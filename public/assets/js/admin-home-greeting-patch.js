@@ -1,7 +1,7 @@
 /**
- * admin-home-greeting-patch.js v5.0
+ * admin-home-greeting-patch.js v5.1
+ * v5.1: FIX BUG-E — Doppelter Skeleton-CSS entfernt (admin-home.js definiert ihn bereits)
  * v5.0: Briefing-Label (Morgen/Mittag/Abend) + briefing_type Badge
- * v4.1: Besserer Fallback bei API-Fehler
  * v4.0: /admin/intelligence statt /bubble/message
  */
 (function(){
@@ -13,19 +13,7 @@ function showSkeleton(bub){
         '<span class="ah-skel ah-skel-l"></span>' +
         '<span class="ah-skel ah-skel-m"></span>' +
         '<span class="ah-skel ah-skel-s"></span>';
-    injectSkeletonCSS();
-}
-
-function injectSkeletonCSS(){
-    if(document.getElementById('ah-skel-css')) return;
-    var s = document.createElement('style'); s.id = 'ah-skel-css';
-    s.textContent =
-        '.ah-skel{display:block;border-radius:6px;margin:5px 0;animation:ahSk 1.4s ease-in-out infinite}' +
-        '.dark .ah-skel{background:rgba(255,255,255,0.07)}' +
-        'body:not(.dark) .ah-skel{background:rgba(0,0,0,0.07)}' +
-        '.ah-skel-l{height:14px;width:92%}.ah-skel-m{height:14px;width:75%}.ah-skel-s{height:14px;width:55%}' +
-        '@keyframes ahSk{0%,100%{opacity:.5}50%{opacity:1}}';
-    document.head.appendChild(s);
+    // v5.1: Skeleton-CSS kommt bereits aus admin-home.js — kein Doppel-Inject
 }
 
 function injectBriefingCSS(){
@@ -50,14 +38,12 @@ function briefingIcon(type){
     return '&#128202;';
 }
 
-/** v4.1: Fallback-Greeting mit echten Dashboard-Daten */
 async function buildFallbackGreeting(){
     var u = State.user || {};
     var name = u.first_name || u.name || 'Admin';
     var hour = new Date().getHours();
     var greet = hour < 12 ? 'Guten Morgen' : hour < 17 ? 'Hallo' : 'Guten Abend';
     var msg = greet + ', <strong>' + (typeof H !== 'undefined' ? H.esc(name) : name) + '</strong>! ';
-
     try {
         var dash = await API.get('/admin/dashboard');
         if(dash){
@@ -76,7 +62,6 @@ async function buildFallbackGreeting(){
             return msg;
         }
     } catch(e){}
-
     msg += 'Was m&ouml;chtest du heute angehen?';
     return msg;
 }
@@ -99,16 +84,12 @@ async function dynamicGreeting(targetBub){
 
         if(res && res.message){
             var html = '';
-
-            // v5.0: Briefing-Label anzeigen
             if(res.briefing_label){
                 html += '<div class="ah-brief-label"><span class="ah-brief-icon">' + briefingIcon(res.briefing_type) + '</span> ' + res.briefing_label + '</div>';
             }
-
             var body = typeof renderMarkdown === 'function' ? renderMarkdown(res.message) : res.message;
             if(typeof window.parseAndRenderActions === 'function') body = window.parseAndRenderActions(body);
             html += body;
-
             finalBub.innerHTML = html;
             finalBub.dataset.intelLoaded = '1';
 
@@ -125,13 +106,10 @@ async function dynamicGreeting(targetBub){
     } catch(e){
         var fallBub = targetBub || document.querySelector('#ah-msgs .ah-msg-ai:first-child .ah-bub');
         if(fallBub) fallBub.innerHTML = await buildFallbackGreeting();
-        console.warn('[Intelligence]', e);
     }
-
     _running = false;
 }
 
-/* Anomalie-Popup */
 window._ahShowAnomalies = function(list){
     var old = document.getElementById('ah-anomaly-pop'); if(old) old.remove();
     var pop = document.createElement('div'); pop.id = 'ah-anomaly-pop';
@@ -173,6 +151,7 @@ var _obs = new MutationObserver(function(muts){
 });
 _obs.observe(document.body, {childList:true, subtree:true});
 
+// BUG-F FIX: 400ms → 1000ms (weniger CPU, Navigation ist nicht zeitkritisch)
 var _lastPath = location.pathname;
 setInterval(function(){
     var p = location.pathname;
@@ -184,6 +163,6 @@ setInterval(function(){
         }
         _lastPath = p;
     }
-}, 400);
+}, 1000);
 
 })();
