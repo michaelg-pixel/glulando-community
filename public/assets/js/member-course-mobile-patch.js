@@ -1,5 +1,6 @@
 /**
- * member-course-mobile-patch.js v1.5
+ * member-course-mobile-patch.js v1.6
+ * v1.6: Fix Header-Overlap, Zurueck zu Kursen, Quiz-Button
  * v1.5: Mobile Tab-Bar immer sichtbar (bottom:56px statt inset:0)
  * v1.4: Browser-Zurueck-Button Cleanup via popstate
  */
@@ -17,18 +18,16 @@ sty.textContent=
 'body.gl-immersive .bubble-agent-wrap,body.gl-immersive .ba-bubble,body.gl-immersive .ba-wrap,body.gl-immersive #ba-bubble,body.gl-immersive [class*="bubble-agent"],body.gl-immersive [id*="ba-bubble"]{display:none!important}'+
 'body.gl-immersive .topbar,body.gl-immersive .sidebar,body.gl-immersive #ba-feature-wrap,.gl-player-layout .gl-video-topbar,.gl-player-layout a[href="/courses"]{display:none!important}'+
 
-/* Mobile Tabs UEBER dem Kurs-Overlay */
 'body.gl-immersive #wa-mob-tabs{display:flex!important;position:fixed!important;bottom:0!important;left:0!important;right:0!important;z-index:200!important;background:#fff!important;border-top:1px solid #e5e7eb!important}'+
 
-/* Layout: Platz fuer Tab-Bar unten lassen (56px) */
 '.gl-player-layout{display:flex!important;flex-direction:column!important;position:fixed!important;top:0!important;left:0!important;right:0!important;bottom:56px!important;z-index:100!important;background:#1a1a2e!important;overflow:hidden!important}'+
 '.gl-player-sidebar{display:none!important}'+
 '.gl-player-main{width:100%!important;display:flex!important;flex-direction:column!important;flex:1!important;overflow:hidden!important;min-height:0!important}'+
 
-'.glm-course-head{display:flex;align-items:center;gap:6px;padding:6px 10px;background:#1a1a2e;flex-shrink:0}'+
-'.glm-course-head .glm-back{background:none;border:1px solid rgba(255,255,255,.2);color:#fff;border-radius:20px;padding:4px 10px;font-size:11px;cursor:pointer;white-space:nowrap}'+
-'.glm-course-head .glm-title{flex:1;color:#fff;font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}'+
-'.glm-course-head .glm-next{background:#25d366;color:#fff;border:none;border-radius:20px;padding:4px 10px;font-size:11px;font-weight:600;cursor:pointer;white-space:nowrap}'+
+'.glm-course-head{display:flex;align-items:center;gap:4px;padding:8px 10px 4px;background:#1a1a2e;flex-shrink:0;min-height:36px}'+
+'.glm-course-head .glm-back{background:none;border:1px solid rgba(255,255,255,.2);color:#fff;border-radius:20px;padding:5px 10px;font-size:12px;cursor:pointer;white-space:nowrap;flex-shrink:0}'+
+'.glm-course-head .glm-title{flex:1;color:#fff;font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;text-align:center}'+
+'.glm-course-head .glm-next{background:#25d366;color:#fff;border:none;border-radius:20px;padding:5px 10px;font-size:12px;font-weight:600;cursor:pointer;white-space:nowrap;flex-shrink:0}'+
 
 '.glm-lessons{display:flex;gap:5px;padding:4px 10px;background:#12122a;overflow-x:auto;-webkit-overflow-scrolling:touch;flex-shrink:0;scrollbar-width:none}'+
 '.glm-lessons::-webkit-scrollbar{display:none}'+
@@ -61,10 +60,13 @@ sty.textContent=
 '.glm-combo-btn.recording{background:#ef4444!important;color:#fff!important;animation:glm-pulse 1s infinite!important}'+
 '@keyframes glm-pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.1)}}'+
 
+'.glm-quiz-bar{display:flex;gap:6px;padding:6px 10px;background:#fff;border-top:1px solid #e5e7eb;flex-shrink:0}'+
+'.glm-quiz-btn{flex:1;padding:8px;border-radius:10px;border:1px solid #25d366;background:#f0fdf4;color:#166534;font-size:13px;font-weight:600;cursor:pointer;text-align:center}'+
+'.glm-quiz-btn:active{background:#dcfce7}'+
+
 '.gl-subtitle-bar{padding:2px 10px!important;font-size:11px!important;flex-shrink:0!important}'+
 '}'+
 
-/* Querformat: Tabs verstecken, volle Hoehe */
 '@media(max-height:500px) and (orientation:landscape){'+
 'body.gl-immersive #wa-mob-tabs{display:none!important}'+
 '.gl-player-layout{bottom:0!important}'+
@@ -83,6 +85,7 @@ sty.textContent=
 '.gl-input-row{padding:4px 8px!important}'+
 '.gl-input-row input{padding:7px 10px!important;font-size:13px!important}'+
 '.glm-combo-btn{width:36px!important;height:36px!important;min-width:36px!important;font-size:16px!important}'+
+'.glm-quiz-bar{display:none!important}'+
 '}';
 document.head.appendChild(sty);
 
@@ -130,6 +133,7 @@ function hideBubble(){
 function patchMobileLayout(root){
  var main=root.querySelector('.gl-player-main');
  if(!main)return;
+ var courseId=root.dataset.courseId||'';
  var sidebarItems=root.querySelectorAll('.gl-sidebar-item');
  var videos=[];
  sidebarItems.forEach(function(el,i){
@@ -146,7 +150,7 @@ function patchMobileLayout(root){
 
  var head=document.createElement('div');
  head.className='glm-course-head';
- head.innerHTML='<button class="glm-back" id="glm-back">\u2190</button>'+
+ head.innerHTML='<button class="glm-back" id="glm-back">\u2190 Kurse</button>'+
   '<span class="glm-title" id="glm-title">'+esc(videos[activeIdx].title)+'</span>'+
   '<button class="glm-next" id="glm-next">Weiter \u203a</button>';
  main.insertBefore(head,main.firstChild);
@@ -164,12 +168,16 @@ function patchMobileLayout(root){
   '<div class="glm-progress-label">'+totalDone+'/'+videos.length+'</div>';
  scroll.after(prog);
 
+ // Quiz-Button laden
+ if(courseId) loadQuizButton(courseId, root);
+
  setupComboButton(root);
  setupLandscape(root, main);
 
  document.getElementById('glm-back')?.addEventListener('click',function(){
   cleanup();
-  Router.navigate('/dashboard');
+  if(typeof WaDash!=='undefined'){ Router.navigate('/dashboard'); setTimeout(function(){ WaDash.switchSection('courses'); },300); }
+  else Router.navigate('/dashboard');
  });
  document.getElementById('glm-next')?.addEventListener('click',function(){
   if(activeIdx+1<videos.length) switchLesson(activeIdx+1);
@@ -189,6 +197,27 @@ function patchMobileLayout(root){
   var pill=scroll.querySelectorAll('.glm-lesson-pill')[idx];
   if(pill) pill.scrollIntoView({inline:'center',behavior:'smooth'});
  }
+}
+
+function loadQuizButton(courseId, root){
+ API.get('/quizzes/course/'+courseId).then(function(r){
+  var quizzes=r?.quizzes||r||[];
+  if(!quizzes.length)return;
+  var agentBox=root.querySelector('.gl-agent-box');
+  if(!agentBox)return;
+  var bar=document.createElement('div');
+  bar.className='glm-quiz-bar';
+  bar.innerHTML=quizzes.map(function(q){
+   return '<button class="glm-quiz-btn" data-qid="'+q.id+'">\uD83C\uDFAF '+esc(q.title||'Quiz starten')+'</button>';
+  }).join('');
+  agentBox.parentNode.insertBefore(bar,agentBox);
+  bar.querySelectorAll('.glm-quiz-btn').forEach(function(btn){
+   btn.addEventListener('click',function(){
+    cleanup();
+    Router.navigate('/quiz/'+btn.dataset.qid);
+   });
+  });
+ }).catch(function(){});
 }
 
 function setupComboButton(root){
