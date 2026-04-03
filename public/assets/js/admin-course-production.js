@@ -1,5 +1,6 @@
 /**
- * glulando.de — Admin Course Production Dashboard v1.0
+ * glulando.de — Admin Course Production Dashboard v1.1
+ * v1.1: Zurueck zu /admin/courses
  * Zeigt Fortschritt der Massen-Kursproduktion, Voice-Auswahl, Start/Pause
  * Mobile-first, max 300 Zeilen
  */
@@ -26,7 +27,7 @@
         app.innerHTML = `
         <div class="cp-page">
             <div class="cp-header">
-                <button class="cp-back" onclick="Router.navigate('/admin/course-niche-finder')">&larr;</button>
+                <button class="cp-back" onclick="Router.navigate('/admin/courses')">&larr;</button>
                 <h1>&#x1F3AC; Kurs-Produktion</h1>
             </div>
             <div id="cp-content"><div class="cp-loading"><div class="nf-spinner"></div></div></div>
@@ -65,7 +66,6 @@
         }
         html += '</div>';
 
-        // Noch nicht gestartet: Voice-Auswahl + Start-Button
         if (isReady) {
             html += `<div class="cp-voice-card">
                 <h3>&#x1F3A4; Stimme w&auml;hlen</h3>
@@ -79,7 +79,6 @@
             </div>`;
         }
 
-        // Produktion laeuft: Steuerungs-Buttons
         if (isProducing) {
             html += `<div class="cp-actions">
                 <button class="cp-action-btn cp-btn-pause" onclick="window._cpPause()">&#x23F8; Pausieren</button>
@@ -87,7 +86,6 @@
             </div>`;
         }
 
-        // Kurs-Liste (fertige Kurse)
         if (d.courses && d.courses.length > 0) {
             html += '<h3 class="cp-section-title">Erstellte Kurse</h3><div class="cp-course-list">';
             d.courses.forEach(c => {
@@ -101,7 +99,6 @@
             html += '</div>';
         }
 
-        // Ausgewaehlte Kurse (vor Start)
         if (isReady && d.selected.length > 0) {
             html += '<h3 class="cp-section-title">Ausgew&auml;hlte Kurse</h3><div class="cp-course-list">';
             d.selected.forEach((s, i) => {
@@ -152,7 +149,7 @@
     };
 
     window._cpPause = async function() {
-        if (!confirm('Produktion pausieren? Laufende Tasks werden noch fertiggestellt.')) return;
+        if (!confirm('Produktion pausieren?')) return;
         await api('/' + researchId + '/pause', {});
         await loadStatus();
     };
