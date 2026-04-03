@@ -1,9 +1,9 @@
 <?php
 /**
- * glulando.de — Course Generator Pipeline v1.5
+ * glulando.de — Course Generator Pipeline v1.6
+ * v1.6: FIX BUG-C Smart Image Count (Pexels verfuegbar → 1 Bild, sonst 3)
  * v1.5: EnhancedVideoRenderer — Stock B-Roll + Multi-Slide Ken Burns
  * v1.4: Language DE/EN + SRT-Untertitel → Bunny Captions
- * v1.3: Skills-Integration via SkillPromptHelper
  */
 
 namespace Glulando\Services;
@@ -64,7 +64,6 @@ class CourseGeneratorPipeline
                 $audioResult = $tts->synthesize($script);
                 if (!$audioResult['success']) return $this->fail("TTS Lektion {$chapNum}: " . $audioResult['error']);
 
-                // v1.5: Enhanced Render — B-Roll oder Multi-Slide Ken Burns
                 $this->updateStep("image_{$chapNum}", 1 + ($i*4) + 2);
                 $images = $this->generateChapterImages($chapTitle, $courseTitle, $chapNum, count($chaptersData));
 
@@ -76,7 +75,6 @@ class CourseGeneratorPipeline
                     'topic' => $topic ?: $courseTitle, 'images' => $images,
                 ]);
                 if (!$videoResult['success']) return $this->fail("Render Lektion {$chapNum}: " . ($videoResult['error'] ?? 'Fehler'));
-                // Temp-Bilder aufraeumen
                 foreach ($images as $img) { if (file_exists($img)) @unlink($img); }
 
                 $this->updateStep("upload_{$chapNum}", 1 + ($i*4) + 4);
@@ -131,30 +129,35 @@ class CourseGeneratorPipeline
     }
 
     /**
-     * v1.5: Mehrere Bilder generieren fuer Ken Burns (3 Stueck bei fal.ai, 1 als Fallback)
+     * BUG-C FIX: Smart Image Count
+     * Pexels verfuegbar → 1 Bild als Fallback (Stock-Video wird bevorzugt, spart fal.ai Kosten)
+     * Kein Pexels → 3 Bilder fuer Ken Burns Slideshow
      */
     private function generateChapterImages(string $chapTitle, string $courseTitle, int $num, int $total): array
     {
         $falKey = IntegrationKeyHelper::getKeySafe('fal', $this->webappId);
         $images = [];
+
+        // BUG-C FIX: Pexels vorhanden → nur 1 Bild (Stock-Video wird eh genutzt)
+        $pexels = new PexelsService();
+        $imgCount = $pexels->isConfigured() ? 1 : 3;
+
         if (!empty($falKey)) {
             $fal = new FalAiService($falKey);
             $prompts = [
                 "Professional course visual for '{$chapTitle}'. Modern, cinematic, 16:9, no text.",
-                "Abstract background related to '{$courseTitle}', concept of '{$chapTitle}'. Gradient, 16:9, no text.",
-                "Inspiring scene for online education about '{$chapTitle}'. Clean, professional, 16:9, no text.",
+                "Abstract background for '{$courseTitle}', concept of '{$chapTitle}'. Gradient, 16:9, no text.",
+                "Inspiring scene about '{$chapTitle}'. Clean, professional, 16:9, no text.",
             ];
-            foreach ($prompts as $p) {
+            foreach (array_slice($prompts, 0, $imgCount) as $p) {
                 $result = $fal->generateImage($p, ['size' => 'landscape_16_9']);
                 if ($result['success'] && !empty($result['data']['images'][0]['url'])) {
                     $localFile = '/home/glulando/htdocs/glulando.de/storage/videos/' . uniqid('bg_') . '.jpg';
                     $imgData = @file_get_contents($result['data']['images'][0]['url']);
                     if ($imgData) { file_put_contents($localFile, $imgData); $images[] = $localFile; }
                 }
-                if (count($images) >= 3) break;
             }
         }
-        // Fallback: mindestens 1 Slide-Bild
         if (empty($images)) {
             $renderer = new VideoRenderService();
             $lbl = ($this->language === 'en' ? "Lesson {$num} of {$total}" : "Lektion {$num} von {$total}");
@@ -187,9 +190,7 @@ class CourseGeneratorPipeline
 
     private function flattenOutline(array $o, string $t): array { if ($t !== 'modular' || empty($o[0]['module'])) return $o; $f=[]; foreach ($o as $mi=>$m) { foreach ($m['lessons']??[] as $l) { $l['_module_title']=$m['module']; $l['_module_index']=$mi; $f[]=$l; } } return $f; }
     private function injectModuleMetadata(array $ch, array $fl): array { foreach ($ch as $i=>&$c) { if (isset($fl[$i])) { $c['_module_title']=$fl[$i]['_module_title']??null; $c['_module_index']=$fl[$i]['_module_index']??null; } } return $ch; }
-
-    private function generateCourseThumbnail(string $title): ?string
-    { $k=IntegrationKeyHelper::getKeySafe('fal',$this->webappId); if(empty($k))return null; $f=new FalAiService($k); $r=$f->generateThumbnail($title); return $r['success']?($r['data']['images'][0]['url']??null):null; }
+    private function generateCourseThumbnail(string $title): ?string { $k=IntegrationKeyHelper::getKeySafe('fal',$this->webappId); if(empty($k))return null; $f=new FalAiService($k); $r=$f->generateThumbnail($title); return $r['success']?($r['data']['images'][0]['url']??null):null; }
 
     private function saveCourseToDb(array $structure, array $chapters, array $input): int
     {
