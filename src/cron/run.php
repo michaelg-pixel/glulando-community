@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Cron Runner v4.3
+ * glulando.de — Cron Runner v4.4
+ * v4.4: + GC-Lifecycle (minutely) — Auto-Start, Auto-Pitch, Auto-End
  * v4.3: + GC-Autopilot (daily) — KI erstellt selbstständig Gruppencoachings
  * v4.2: + CourseEngagement (hourly) — Meilensteine feiern, Erfolgs-Posts
  * v4.1: + SalesSignalDetector (minutely) — Kaufsignale → private Push
@@ -46,6 +47,7 @@ if ($mode === 'minutely') {
     runGcReminders();
     runCourseGenerationQueue();
     runSalesSignalDetector();
+    runGcLifecycle(); // v4.4: Auto-Start, Auto-Pitch, Auto-End
 }
 
 if ($mode === 'hourly') {
@@ -69,7 +71,7 @@ if ($mode === 'hourly') {
     runFakeMemberMaintenance();
     runReferralFraudCheck();
     runAccountabilityPartner();
-    runCourseEngagement(); // v4.2: Meilensteine + Erfolgs-Posts
+    runCourseEngagement();
 }
 
 if ($mode === 'daily') {
@@ -82,7 +84,7 @@ if ($mode === 'daily') {
     runFunnelAnalysis();
     runContentRecommendations();
     runContentMetricsCollector();
-    runGcAutopilot(); // v4.3: KI-Autopilot für Gruppencoaching
+    runGcAutopilot();
     $cleaned = $db->execute("DELETE FROM comment_auto_reply_queue WHERE created_at < DATE_SUB(NOW(), INTERVAL 7 DAY) AND status IN ('done','skipped','failed')");
     echo "  Auto-Reply Queue: {$cleaned} alte Eintraege\n";
     $bClean = $db->execute("DELETE FROM behavioral_notifications_sent WHERE sent_at < DATE_SUB(NOW(), INTERVAL 90 DAY)");
