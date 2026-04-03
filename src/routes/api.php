@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Route Loader v6.9
+ * glulando.de — Route Loader v7.0
+ * v7.0: + routes-gc-autopilot.php (KI-Autopilot für Gruppencoaching)
  * v6.9: + routes-course-tools.php (Kurs-Mini-Tools + Datenpersistenz)
  * v6.8: + routes-tool-data.php (persistente Tool-User-Daten API)
  */
@@ -28,6 +29,7 @@ return function (\Glulando\Core\Router $router) {
     (require $dir . '/routes-business-builder.php')($router);
     (require $dir . '/routes-smart-ai.php')($router);
     (require $dir . '/routes-tool-data.php')($router);
+    (require $dir . '/routes-gc-autopilot.php')($router);
     (require $dir . '/routes-admin.php')($router);
     (require $dir . '/routes-superadmin.php')($router);
     (require $dir . '/routes-tools.php')($router);
