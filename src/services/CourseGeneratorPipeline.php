@@ -1,9 +1,10 @@
 <?php
 /**
- * glulando.de — Course Generator Pipeline v1.3
- * v1.3: ★ Skills-Integration via SkillPromptHelper
+ * glulando.de — Course Generator Pipeline v1.4
+ * v1.4: FIX-A Language support (DE/EN dynamisch)
+ *       FIX-B Untertitel: SRT generieren + Bunny addCaptions
+ * v1.3: Skills-Integration via SkillPromptHelper
  * v1.2: Modul-Struktur (Module → Lektionen), Limit 30 Videos
- * v1.1: Alle Keys via IntegrationKeyHelper
  */
 
 namespace Glulando\Services;
@@ -18,6 +19,7 @@ class CourseGeneratorPipeline
     private int $jobId;
     private string $voiceProvider;
     private array $voiceConfig;
+    private string $language = 'de';
 
     public function __construct(int $webappId, int $userId, string $voiceProvider = 'google', array $voiceConfig = [])
     {
@@ -31,6 +33,7 @@ class CourseGeneratorPipeline
     public function execute(array $input): array
     {
         $chapters = max(3, min(30, (int)($input['chapters'] ?? 5)));
+        $this->language = in_array($input['language'] ?? '', ['de','en']) ? $input['language'] : 'de';
         $totalSteps = 1 + $chapters * 4;
 
         $this->jobId = $this->db->insert(
@@ -75,6 +78,12 @@ class CourseGeneratorPipeline
                 $bunny = BunnyService::fromWebApp($this->webappId);
                 $uploadResult = $bunny ? $bunny->uploadFile($videoResult['file'], "{$courseTitle} — {$chapTitle}") : null;
 
+                // v1.4 FIX-B: Untertitel generieren + zu Bunny hochladen
+                $captionUploaded = false;
+                if ($bunny && ($uploadResult['success'] ?? false) && !empty($uploadResult['video_id'])) {
+                    $captionUploaded = $this->uploadCaptions($bunny, $uploadResult['video_id'], $script, $videoResult['duration_seconds'] ?? 0);
+                }
+
                 $chapterResults[] = [
                     'chapter' => $chapNum, 'title' => $chapTitle,
                     'description' => $chapter['description'] ?? '', 'script' => $script,
@@ -86,6 +95,7 @@ class CourseGeneratorPipeline
                     'embed_url' => $uploadResult['success'] ?? false ? $uploadResult['embed_url'] : null,
                     'bunny_video_id' => $uploadResult['video_id'] ?? null,
                     'is_free_preview' => $i === 0,
+                    'has_captions' => $captionUploaded,
                 ];
                 @unlink($audioResult['file']);
             }
@@ -113,6 +123,30 @@ class CourseGeneratorPipeline
         }
     }
 
+    /**
+     * v1.4 FIX-B: SRT generieren + als Caption zu Bunny hochladen
+     */
+    private function uploadCaptions(BunnyService $bunny, string $videoId, string $script, int $durationSec): bool
+    {
+        if ($durationSec < 3 || empty($script)) return false;
+        try {
+            $srt = SrtGeneratorService::fromScript($script, $durationSec * 1000);
+            if (empty($srt)) return false;
+            $lang = $this->language === 'en' ? 'en' : 'de';
+            $label = $lang === 'en' ? 'English' : 'Deutsch';
+            // Bunny braucht etwas Zeit nach Upload bevor Captions akzeptiert werden
+            sleep(2);
+            $result = $bunny->addCaptions($videoId, $srt, $lang, $label);
+            return $result['success'] ?? false;
+        } catch (\Throwable $e) {
+            error_log("Caption upload failed: " . $e->getMessage());
+            return false;
+        }
+    }
+
+    /**
+     * v1.4 FIX-A: Sprache dynamisch (DE/EN)
+     */
     private function generateStructureAndScripts(array $input): ?array
     {
         $topic = $input['topic'];
@@ -129,24 +163,32 @@ class CourseGeneratorPipeline
             $outlineHint = "\n\nVorgegebene Gliederung (bitte exakt uebernehmen):\n" . implode("\n", array_map(fn($t,$i)=>($i+1).". {$t}", $titles, array_keys($titles)));
         }
 
-        // ★ Skills als Leitplanken fuer Kurs-Content
         $skillCtx = SkillPromptHelper::forWizard($this->webappId, 'course');
 
-        $system = "Du bist ein Experte fuer Online-Kurse. Erstelle Skripte fuer einen Videokurs.
-WICHTIG: Antworte NUR mit validem JSON. Kein Markdown, keine Backticks.
-Jedes Skript: 800-1500 Woerter (5-10 Min Voice-Over). Deutsch, professionell.";
+        // v1.4 FIX-A: Sprache dynamisch
+        $isEn = $this->language === 'en';
+        $langInstr = $isEn
+            ? 'Write ALL scripts in English. Professional, engaging tone.'
+            : 'Schreibe ALLE Skripte auf Deutsch. Professionell, du-Form.';
+        $wordRange = $isEn ? '800-1500 words' : '800-1500 Woerter';
+
+        $system = ($isEn
+            ? "You are an expert for online video courses. Respond ONLY with valid JSON. No Markdown, no backticks."
+            : "Du bist ein Experte fuer Online-Kurse. Antworte NUR mit validem JSON. Kein Markdown, keine Backticks.")
+            . "\n{$langInstr} Each script: {$wordRange} (5-10 min voice-over).";
         if ($skillCtx) $system .= "\n" . $skillCtx;
 
-        $user = "Videokurs: \"{$topic}\"
-Lektionen: {$chapters}, Level: {$level}" . ($niche ? ", Zielgruppe: {$niche}" : "") . "{$outlineHint}
+        $promptLang = $isEn ? 'en' : 'de';
+        $user = ($isEn ? "Video course" : "Videokurs") . ": \"{$topic}\"
+" . ($isEn ? "Lessons" : "Lektionen") . ": {$chapters}, Level: {$level}" . ($niche ? ", " . ($isEn ? "Target audience" : "Zielgruppe") . ": {$niche}" : "") . "{$outlineHint}
 
 JSON-Format:
 {
-  \"title\": \"Kurstitel\",
-  \"description\": \"3 Saetze\",
-  \"category\": \"Kategorie\",
+  \"title\": \"" . ($isEn ? "Course title" : "Kurstitel") . "\",
+  \"description\": \"3 " . ($isEn ? "sentences" : "Saetze") . "\",
+  \"category\": \"" . ($isEn ? "Category" : "Kategorie") . "\",
   \"chapters\": [
-    {\"title\": \"...\", \"description\": \"...\", \"script\": \"VOLLSTAENDIGES Skript 800+ Woerter\"}
+    {\"title\": \"...\", \"description\": \"...\", \"script\": \"" . ($isEn ? "COMPLETE script 800+ words" : "VOLLSTAENDIGES Skript 800+ Woerter") . "\"}
   ],
   \"learning_outcomes\": [\"...\"]
 }";
@@ -206,7 +248,7 @@ JSON-Format:
             }
         }
         $renderer = new VideoRenderService();
-        return $renderer->generateSlideImage($chapTitle, "Lektion {$num} von {$total}") ?: '';
+        return $renderer->generateSlideImage($chapTitle, ($this->language === 'en' ? "Lesson" : "Lektion") . " {$num} " . ($this->language === 'en' ? "of" : "von") . " {$total}") ?: '';
     }
 
     private function generateCourseThumbnail(string $title): ?string
