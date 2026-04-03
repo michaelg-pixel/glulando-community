@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — Admin Generator & Wizard Routes v2.1
+ * glulando — Admin Generator & Wizard Routes v2.2
+ * v2.2: + course-tiers PUT (update) + DELETE
  * v2.1: + Course Checkout (Preisstufen + Checkout-Links)
  * v2.0: + Course Production (Massen-Kursproduktion Dashboard)
  * v1.9: + Niche Research (KI-Nischen-Finder)
@@ -31,6 +32,7 @@ return function ($r) {
     // ═══ Course Checkout (Preisstufen) ═══
     $r->get('/course-tiers', [CourseCheckoutController::class, 'listTiers']);
     $r->post('/course-tiers', [CourseCheckoutController::class, 'createTier']);
+    $r->put('/course-tiers/{id}', [CourseCheckoutController::class, 'updateTier']);
     $r->post('/course-tiers/assign', [CourseCheckoutController::class, 'assignTier']);
     $r->post('/course-tiers/auto-assign', [CourseCheckoutController::class, 'autoAssign']);
     $r->post('/course-checkout', [CourseCheckoutController::class, 'createCheckout']);
