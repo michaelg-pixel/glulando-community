@@ -1,5 +1,6 @@
 /**
- * admin-home-greeting-patch.js v5.1
+ * admin-home-greeting-patch.js v5.2
+ * v5.2: FIX — Fallback-Greeting liest korrekte API-Struktur (credits.balance, members.total)
  * v5.1: FIX BUG-E — Doppelter Skeleton-CSS entfernt (admin-home.js definiert ihn bereits)
  * v5.0: Briefing-Label (Morgen/Mittag/Abend) + briefing_type Badge
  * v4.0: /admin/intelligence statt /bubble/message
@@ -47,8 +48,9 @@ async function buildFallbackGreeting(){
     try {
         var dash = await API.get('/admin/dashboard');
         if(dash){
-            var cr = dash.credits_balance || dash.credits || 0;
-            var mb = dash.member_count || dash.members || 0;
+            // v5.2 FIX: API liefert dash.credits.balance und dash.members.total
+            var cr = (dash.credits && dash.credits.balance) ? dash.credits.balance : 0;
+            var mb = (dash.members && dash.members.total) ? dash.members.total : 0;
             var parts = [];
             if(cr > 0) parts.push(cr.toLocaleString('de-DE') + ' Credits');
             if(mb > 0) parts.push(mb + ' Members');
