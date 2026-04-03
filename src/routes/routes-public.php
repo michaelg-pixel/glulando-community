@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — Public Routes v5.9
+ * glulando — Public Routes v6.0
+ * v6.0: + TEMP debug/course/{id} endpoint
  * v5.9: + GET /api/v1/coach-profile (oeffentliches Coach-Profil)
  * v5.8: + GET /api/v1/vsl-public/{id}
  */
@@ -31,6 +32,9 @@ use Glulando\Controllers\JoinController;
 return function ($router) {
 
     $router->get('/join', [JoinController::class, 'show']);
+
+    // TEMP DEBUG — nach Diagnose wieder entfernen!
+    $router->get('/api/v1/debug/course/{id}', [\Glulando\Controllers\CourseDebugController::class, 'diagnose']);
 
     // Auth
     $router->post('/api/v1/auth/register', [AuthController::class, 'register']);
