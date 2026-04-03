@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Member Digistore24 Webhook Controller v2.4
+ * glulando.de — Member Digistore24 Webhook Controller v2.5
+ * v2.5: Fix Refund-Edge-Case — Fallback via order_id in course_enrollments
  * v2.4: + Tier-basierter Kursverkauf (custom=course_{id} + Preisstufen)
  * v2.3: + Booking-Checkout Erkennung (custom=booking_{id})
  * v2.2: + signup_source_id, DigistoreTrackingService
@@ -179,6 +180,7 @@ class MemberDigistoreController
     private function handleRefund(array $data, int $webappId): void
     {
         $email = trim($data['email'] ?? ''); $productId = $data['product_id'] ?? '';
+        $orderId = $data['order_id'] ?? '';
         $custom = $data['custom'] ?? '';
         if (empty($email)) return;
 
@@ -190,19 +192,35 @@ class MemberDigistoreController
         if (!$user) return;
         if ($creditPkg) { (new CreditService())->deduct($user->id, $webappId, (int) $creditPkg->credits, 'refund', "Digistore24 Refund: -{$creditPkg->credits} Credits ({$creditPkg->name})"); return; }
 
-        // Tier-basierter Refund: Kurs-ID aus custom-Parameter
-        $courseId = null;
+        // 1. Kurs-ID aus custom-Parameter (bevorzugt)
         if (str_starts_with($custom, 'course_')) {
             $courseId = (int)substr($custom, 7);
-        }
-        if ($courseId) {
-            (new ProductDeliveryService())->revokeCourse((int)$user->id, $courseId, $webappId);
-            return;
+            if ($courseId) {
+                (new ProductDeliveryService())->revokeCourse((int)$user->id, $courseId, $webappId);
+                error_log("[MemberDS24] Refund via custom: Kurs #{$courseId}, User {$user->id}");
+                return;
+            }
         }
 
-        // Direkter Kurs-Refund
+        // 2. Fallback: Enrollment ueber order_id finden (wenn custom fehlt)
+        if (!empty($orderId)) {
+            $enrollment = $this->db->queryOne(
+                "SELECT course_id FROM course_enrollments WHERE order_id = ? AND user_id = ? AND webapp_id = ? AND source = 'digistore24'",
+                [$orderId, $user->id, $webappId]
+            );
+            if ($enrollment) {
+                (new ProductDeliveryService())->revokeCourse((int)$user->id, (int)$enrollment->course_id, $webappId);
+                error_log("[MemberDS24] Refund via order_id: Kurs #{$enrollment->course_id}, User {$user->id}");
+                return;
+            }
+        }
+
+        // 3. Direkter Kurs-Refund (1:1 Produkt-Mapping)
         $course = $this->db->queryOne("SELECT id FROM courses WHERE webapp_id = ? AND digistore_product_id = ?", [$webappId, $productId]);
-        if ($course) { (new ProductDeliveryService())->revokeCourse((int)$user->id, (int)$course->id, $webappId); }
+        if ($course) {
+            (new ProductDeliveryService())->revokeCourse((int)$user->id, (int)$course->id, $webappId);
+            error_log("[MemberDS24] Refund via product_id: Kurs #{$course->id}, User {$user->id}");
+        }
     }
 
     private function sendAccessEmail(object $user, object $webapp, ?object $course, ?string $tempPassword, bool $isNew): void
