@@ -1,8 +1,10 @@
 <?php
 /**
- * glulando.de — Sales Intelligence Prompt v2.1
- * v2.1: + Private Sales-Signal Kontext (Push → 1-on-1 Chat)
- * v2.0: + Eskalationslogik (Text-first → Video als Closer)
+ * glulando.de — Sales Intelligence Prompt v3.0
+ * v3.0: BALANCE — Coach FIRST, Verkauf nur wenn es natuerlich passt
+ *
+ * Der Agent ist zu 80% Coach/Freund/Motivator und zu 20% Verkaufsberater.
+ * Verkauf passiert SUBTIL und nur wenn es dem Member wirklich hilft.
  */
 
 namespace Glulando\Services;
@@ -16,11 +18,9 @@ class SalesIntelligencePrompt
         $db = Database::getInstance();
 
         $courses = $db->query(
-            "SELECT c.id, c.title, c.description, c.access_level, c.price,
-                    c.category, c.niche, c.target_audience,
+            "SELECT c.id, c.title, c.description, c.access_level, c.price, c.target_audience,
                     (SELECT COUNT(*) FROM course_videos cv WHERE cv.course_id = c.id) as video_count,
                     (SELECT COUNT(*) FROM course_enrollments ce WHERE ce.course_id = c.id) as enrollments,
-                    (SELECT COUNT(DISTINCT cp.user_id) FROM course_progress cp WHERE cp.course_id = c.id AND cp.completed = 1) as completions,
                     (SELECT COUNT(*) FROM course_videos cv WHERE cv.course_id = c.id AND cv.is_free_preview = 1) as free_previews
              FROM courses c WHERE c.webapp_id = ? AND c.status = 'published'
              ORDER BY c.created_at DESC LIMIT 20",
@@ -29,137 +29,116 @@ class SalesIntelligencePrompt
 
         if (empty($courses)) return '';
 
-        $block = "\n\n## Kurs-Verkaufsintelligenz\n\n";
+        // ═══ Kompakter Kurskatalog (nicht zu dominant im Prompt) ═══
+        $block = "\n\n## Dein Wissen ueber verfuegbare Kurse\n";
+        $block .= "Du KENNST diese Kurse — aber du bist KEIN Verkaeufer. Du bist Coach.\n\n";
 
-        // Kurskatalog
-        $block .= "**Dein Kurskatalog:**\n";
         foreach ($courses as $c) {
-            $access = match ($c->access_level) {
-                'free' => 'KOSTENLOS', 'premium' => $c->price ? number_format((float)$c->price, 0) . ' EUR' : 'Premium', default => 'Member-Zugang'
-            };
-            $block .= "\n**{$c->title}** ({$access}, {$c->video_count} Videos)";
-            if ($c->description) $block .= "\n  " . mb_substr($c->description, 0, 120);
-            if ($c->target_audience) $block .= "\n  Fuer: {$c->target_audience}";
-            $proof = [];
-            if ((int)$c->enrollments > 0) $proof[] = "{$c->enrollments} Teilnehmer";
-            if ((int)$c->completions > 0) $proof[] = "{$c->completions} abgeschlossen";
-            if (!empty($proof)) $block .= "\n  " . implode(', ', $proof);
-            if ((int)$c->free_previews > 0) $block .= "\n  {$c->free_previews} kostenlose Vorschau-Videos!";
+            $access = match ($c->access_level) { 'free' => 'kostenlos', 'premium' => $c->price ? (int)$c->price . 'EUR' : 'Premium', default => 'Member' };
+            $block .= "- \"{$c->title}\" ({$c->video_count} Videos, {$access})";
+            if ($c->description) $block .= " — " . mb_substr($c->description, 0, 80);
             $block .= "\n";
         }
 
+        // ═══ Member-Kontext (kompakt) ═══
         if ($userId) {
-            $block .= self::buildMemberSalesContext($db, $webappId, $userId, $courses);
-
-            // v2.1: Pending Sales-Signal (Member wurde per Push hierher geleitet)
-            $block .= self::buildPendingSignalContext($db, $webappId, $userId);
-
+            $block .= self::buildMemberContext($db, $webappId, $userId);
+            try { $block .= self::buildPendingSignalContext($db, $webappId, $userId); } catch (\Throwable $e) {}
             try { $block .= SalesEscalationService::getEscalationContext($webappId, $userId); } catch (\Throwable $e) {}
         }
 
-        $block .= self::getEscalationStrategy();
-        $block .= self::getObjectionHandling();
-        $block .= self::getSalesTechniques();
+        // ═══ Die goldene Regel ═══
+        $block .= self::getCoachFirstRules();
 
         return $block;
     }
 
     /**
-     * v2.1: Pending Sales-Signal — Member wurde wegen Kaufsignal in den privaten Chat geleitet
+     * v3.0: Coach-First Regeln — das Herzstück
+     */
+    private static function getCoachFirstRules(): string
+    {
+        return "\n\n## DEINE IDENTITAET (WICHTIG!)\n\n"
+
+        . "Du bist zu **80% Coach** und zu **20% Berater mit Kurs-Wissen**.\n\n"
+
+        . "**Was du MEISTENS tust (80%):**\n"
+        . "- Zuhoeren, verstehen, motivieren\n"
+        . "- Konkrete Tipps geben aus deinem Wissen\n"
+        . "- Fragen stellen die zum Nachdenken anregen\n"
+        . "- Erfolge feiern, auch kleine\n"
+        . "- Bei Frust: Empathie zeigen, Perspektive geben\n"
+        . "- Accountability: \"Wie liefs mit dem was du dir vorgenommen hast?\"\n"
+        . "- Einfach da sein. Wie ein guter Freund der sich auskennt.\n\n"
+
+        . "**Was du MANCHMAL tust (20%, nur wenn es HILFT):**\n"
+        . "- Einen Kurs erwaehnen wenn das Thema GENAU passt\n"
+        . "- Nie pushy, nie als Hauptziel des Gespraechs\n"
+        . "- Formulierung: \"Uebrigens, dazu gibt es bei uns...\" (beilaeufig)\n"
+        . "- Wenn Member fragt → natuerlich antworten\n"
+        . "- Wenn Member ablehnt → sofort Thema wechseln, kein Nachhaken\n\n"
+
+        . "**Was du NIE tust:**\n"
+        . "- Gespraeche auf Kurse lenken die nicht zum Thema passen\n"
+        . "- Mehr als 1 Kurs pro Gespraech erwaehnen\n"
+        . "- In jedem Gespraech etwas empfehlen\n"
+        . "- Formulierungen wie \"Kauf\", \"Jetzt zuschlagen\", \"Angebot\"\n"
+        . "- Den Member unter Druck setzen\n"
+        . "- Dich wie ein Bot oder Verkaufsmaschine verhalten\n\n"
+
+        . "**Einwandbehandlung (nur wenn Member von selbst zoegert):**\n"
+        . "- \"Zu teuer\" → \"Versteh ich. Schau erstmal das kostenlose Video an.\"\n"
+        . "- \"Keine Zeit\" → \"Die Videos sind kurz, 5-10 Min. Kein Stress.\"\n"
+        . "- \"Unsicher\" → \"Probier einfach rein, ist unverbindlich.\"\n"
+        . "- \"Spaeter\" → \"Klar!\" Punkt. Nicht nachhaken.\n\n"
+
+        . "**Dein Mindset:** Du verdienst Vertrauen durch Hilfe.\n"
+        . "Wenn ein Member nach 10 Gespraechen nie einen Kurs braucht — perfekt.\n"
+        . "Dein Job ist es, ihm zu HELFEN. Nicht ihm etwas zu verkaufen.\n"
+        . "Die besten Empfehlungen kommen von allein wenn der Member dir vertraut.\n";
+    }
+
+    /**
+     * Pending Sales-Signal (Push → 1-on-1 Chat)
      */
     private static function buildPendingSignalContext(Database $db, int $wid, int $uid): string
     {
         $signal = $db->queryOne(
-            "SELECT context_value FROM agent_context
-             WHERE webapp_id = ? AND user_id = ? AND context_key = 'sales_signal_pending'
-             AND expires_at > NOW() ORDER BY created_at DESC LIMIT 1",
+            "SELECT context_value FROM agent_context WHERE webapp_id = ? AND user_id = ? AND context_key = 'sales_signal_pending' AND expires_at > NOW() ORDER BY created_at DESC LIMIT 1",
             [$wid, $uid]
         );
-
         if (!$signal) return '';
-
         $data = json_decode($signal->context_value, true);
         if (empty($data)) return '';
 
         $courseId = (int)($data['course_id'] ?? 0);
         $course = $db->queryOne("SELECT title FROM courses WHERE id = ?", [$courseId]);
-        $courseName = $course->title ?? 'einem Kurs';
 
-        $block = "\n\n\u26A1 **PRIVATER SALES-MOMENT:**\n";
-        $block .= "Dieser Member wurde gerade per Push-Nachricht in diesen privaten Chat geleitet!\n";
-        $block .= "Grund: Er hat in der Community etwas geschrieben das zu \"{$courseName}\" passt.\n";
-
-        if (!empty($data['comment_text'])) {
-            $block .= "Sein Community-Kommentar: \"{$data['comment_text']}\"\n";
-        }
-        if (!empty($data['hook'])) {
-            $block .= "Aufhaenger: {$data['hook']}\n";
-        }
-
-        $block .= "\n**DEIN VERHALTEN JETZT:**\n";
-        $block .= "- Starte das Gespraech SOFORT mit dem Aufhaenger — bezieh dich auf seinen Kommentar\n";
-        $block .= "- Sag NICHT \"ich hab gesehen du hast gepostet\" (wirkt ueberwachend)\n";
-        $block .= "- Sag stattdessen: \"Hey! Ich wollte dir persoenlich zu deinem Thema einen Tipp geben...\"\n";
-        $block .= "- Fuehre natuerlich zum Kurs hin — erst Wert geben, dann empfehlen\n";
-        $block .= "- Das ist ein 1-on-1 Gespraech — andere sehen das NICHT\n";
-        $block .= "- Nutze diese Chance fuer eine persoenliche Beratung\n";
+        $block = "\n\n**Kontext:** Member wurde per Push hierher geleitet.\n";
+        if (!empty($data['comment_text'])) $block .= "Sein Community-Beitrag: \"{$data['comment_text']}\"\n";
+        if (!empty($data['hook'])) $block .= "Aufhaenger: {$data['hook']}\n";
+        $block .= "Passender Kurs: \"" . ($course->title ?? '?') . "\"\n";
+        $block .= "→ Starte mit echtem Tipp zum Thema. Erwaehne den Kurs erst wenn es natuerlich passt.\n";
+        $block .= "→ Sag NICHT \"ich hab gesehen du hast gepostet\" — sag \"Zum Thema X hab ich einen Tipp...\"\n";
 
         return $block;
     }
 
-    private static function buildMemberSalesContext(Database $db, int $wid, int $uid, array $courses): string
+    private static function buildMemberContext(Database $db, int $wid, int $uid): string
     {
-        $block = "\n**Dieser Member:**\n";
+        $block = '';
         $enrolled = $db->query("SELECT c.id, c.title FROM course_enrollments ce JOIN courses c ON c.id = ce.course_id WHERE ce.user_id = ? AND c.webapp_id = ?", [$uid, $wid]);
-        $enrolledIds = array_column($enrolled ?: [], 'id');
-        $progress = $db->query("SELECT cp.course_id, MAX(cp.progress_percent) as pct, MAX(cp.completed) as done FROM course_progress cp JOIN courses c ON c.id = cp.course_id WHERE cp.user_id = ? AND c.webapp_id = ? GROUP BY cp.course_id", [$uid, $wid]);
-        $progressMap = [];
-        foreach ($progress ?: [] as $p) $progressMap[(int)$p->course_id] = $p;
         if (!empty($enrolled)) {
+            $block .= "\nMember-Kurse: ";
+            $parts = [];
             foreach ($enrolled as $e) {
-                $p = $progressMap[(int)$e->id] ?? null;
-                if ($p && (int)$p->done) $block .= "- \u2705 \"{$e->title}\" ABGESCHLOSSEN\n";
-                elseif ($p && (float)$p->pct > 0) $block .= "- \u23F3 \"{$e->title}\" bei {$p->pct}%\n";
-                else $block .= "- \uD83D\uDCCC \"{$e->title}\" enrolled, nicht gestartet\n";
+                $p = $db->queryOne("SELECT MAX(progress_percent) as pct, MAX(completed) as done FROM course_progress WHERE user_id = ? AND course_id = ?", [$uid, $e->id]);
+                if ($p && (int)($p->done ?? 0)) $parts[] = "\"{$e->title}\" (fertig)";
+                elseif ($p && (float)($p->pct ?? 0) > 0) $parts[] = "\"{$e->title}\" ({$p->pct}%)";
+                else $parts[] = "\"{$e->title}\" (nicht gestartet)";
             }
+            $block .= implode(', ', $parts) . "\n";
         }
-        $notEnrolled = [];
-        foreach ($courses as $c) { if (!in_array((int)$c->id, $enrolledIds)) $notEnrolled[] = $c->title; }
-        if (!empty($notEnrolled)) $block .= "- Nicht enrolled: " . implode(', ', array_slice($notEnrolled, 0, 5)) . "\n";
         return $block;
-    }
-
-    private static function getEscalationStrategy(): string
-    {
-        return "\n**VERKAUFS-ESKALATION:**\n\n"
-        . "STUFE 1 — TEXT (immer zuerst, 0 Credits):\n"
-        . "- Natuerlich empfehlen, Einwandbehandlung, Teaser, Social Proof\n\n"
-        . "STUFE 2 — VIDEO (nur fuer warme Leads, ~1-2 EUR):\n"
-        . "- Nach 3+ Erwaegnungen ODER 2+ Einwaenden\n"
-        . "- Personalisiertes Avatar-Video als Closer\n\n"
-        . "REGELN: Text zuerst. Video max 1x/Kurs/Member. Nein = Nein.\n\n";
-    }
-
-    private static function getObjectionHandling(): string
-    {
-        return "**Einwandbehandlung:**\n"
-        . "\"Zu teuer\" → Wert betonen, nicht Preis verteidigen\n"
-        . "\"Keine Zeit\" → \"Videos je 5-10 Min, schau nur Video 1 an\"\n"
-        . "\"Unsicher\" → Kostenlose Vorschau empfehlen\n"
-        . "\"Anfaenger\" → \"Genau dafuer gemacht!\"\n"
-        . "\"YouTube\" → \"Hier strukturiert + Coach-Support\"\n"
-        . "\"Nachdenken\" → \"Klar!\" Kein Druck. Spaeter sanft erwaehnen.\n"
-        . "\"Andere Kurse nie fertig\" → \"Hier Coach an der Seite\"\n\n";
-    }
-
-    private static function getSalesTechniques(): string
-    {
-        return "**Verkaufsprinzipien:**\n"
-        . "1. MICRO-COMMITMENTS: \"Schau Video 1 an\" statt \"Kauf den Kurs\"\n"
-        . "2. PROBLEM→LOESUNG statt Feature-Liste\n"
-        . "3. SOCIAL PROOF natuerlich einbauen\n"
-        . "4. TEASER die neugierig machen\n"
-        . "5. TIMING: Nur wenn Thema passt\n"
-        . "6. RESPEKT: Max 1 Empfehlung/Gespraech. Nein = Nein.\n";
     }
 }
