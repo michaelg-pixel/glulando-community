@@ -1,9 +1,8 @@
 <?php
 /**
  * glulando.de — Course Generation Queue Handler v1.6
- * v1.6: FIX BUG-B Parallelitaet 1→3 (100 Kurse: 8h→3h)
+ * v1.6: FIX BUG-B Parallelitaet 1→3, FIX BUG-C image_count=1 fuer Massenproduktion
  * v1.5: Language durchreichen
- * v1.4: Personalisierte Tools
  */
 
 namespace Glulando\Cron;
@@ -23,7 +22,6 @@ class CourseGenerationQueueHandler
 
     public function run(): void
     {
-        // BUG-B FIX: Max 3 parallele Jobs statt 1 (100 Kurse: ~3h statt ~8h)
         $running = $this->db->queryOne("SELECT COUNT(*) as cnt FROM course_generation_queue WHERE status = 'processing'");
         if ($running && (int)$running->cnt >= 3) return;
         $task = $this->db->queryOne("SELECT * FROM course_generation_queue WHERE status = 'pending' ORDER BY priority ASC, id ASC LIMIT 1");
@@ -46,12 +44,15 @@ class CourseGenerationQueueHandler
         $cr = 1 + ($chapters * $pl); $bal = $this->getCredits($wid);
         if ($bal < $cr) { $this->fail($task->id, "Credits: {$bal}/{$cr}"); return; }
         $pipe = new CourseGeneratorPipeline($wid, $uid, $vp, []); set_time_limit(900); ignore_user_abort(true);
+        // BUG-C FIX: Massenproduktion = 1 Bild/Lektion (kosteneffizient)
+        // Stock-Video B-Roll funktioniert weiterhin (braucht keine Bilder)
         $result = $pipe->execute([
-            'topic'    => $payload['title'] ?? 'Kurs',
-            'chapters' => $chapters,
-            'level'    => $payload['difficulty'] ?? 'beginner',
-            'niche'    => $payload['target_audience'] ?? '',
-            'language' => $lang,
+            'topic'       => $payload['title'] ?? 'Kurs',
+            'chapters'    => $chapters,
+            'level'       => $payload['difficulty'] ?? 'beginner',
+            'niche'       => $payload['target_audience'] ?? '',
+            'language'    => $lang,
+            'image_count' => 1,
         ]);
         if ($result['success'] && !empty($result['course_id'])) {
             $cid = (int)$result['course_id']; $this->deductCredits($wid, $cr, 'course_mass_production'); $this->postProcessCourse($wid, $cid, $payload);
@@ -63,25 +64,19 @@ class CourseGenerationQueueHandler
 
     private function processTools(object $task, array $payload): void
     {
-        $wid = (int)$task->webapp_id;
-        $courseId = (int)($payload['course_id'] ?? 0);
-        $userId = (int)($payload['user_id'] ?? 0);
-        $personalized = !empty($payload['personalized']);
+        $wid = (int)$task->webapp_id; $courseId = (int)($payload['course_id'] ?? 0);
+        $userId = (int)($payload['user_id'] ?? 0); $personalized = !empty($payload['personalized']);
         $toolId = (int)($payload['tool_id'] ?? 0);
         if (!$courseId) { $this->fail($task->id, 'Keine course_id.'); return; }
         $bal = $this->getCredits($wid);
         if ($bal < 2) { $this->fail($task->id, "Credits: {$bal}/2"); return; }
-        set_time_limit(300);
-        $svc = new CourseToolGeneratorService();
+        set_time_limit(300); $svc = new CourseToolGeneratorService();
         if ($personalized && $toolId) {
-            $ok = $svc->buildTool($toolId, $wid);
-            $this->deductCredits($wid, 2, 'personalized_tool');
+            $ok = $svc->buildTool($toolId, $wid); $this->deductCredits($wid, 2, 'personalized_tool');
             $result = ['ideas' => 0, 'built' => $ok ? 1 : 0, 'personalized' => true];
             if ($ok && $userId) {
                 $tool = $this->db->queryOne("SELECT name FROM course_tools WHERE id = ?", [$toolId]);
-                $toolName = $tool->name ?? 'Dein Tool';
-                $this->db->insert("INSERT INTO notifications (user_id, webapp_id, type, title, message, link, is_read, created_at) VALUES (?, ?, 'course_tools', ?, ?, ?, 0, NOW())", [$userId, $wid, "\xE2\x9A\xA1 {$toolName} ist fertig!", "Dein persoenliches Tool wurde erstellt!", "/dashboard?course={$courseId}&tab=tools"]);
-                $this->db->insert("INSERT INTO agent_proactive_queue (webapp_id, user_id, trigger_event, message, priority, created_at) VALUES (?, ?, ?, ?, 9, NOW())", [$wid, $userId, "tool_built_{$toolId}", "Dein \"{$toolName}\" ist fertig!"]);
+                $this->db->insert("INSERT INTO notifications (user_id, webapp_id, type, title, message, link, is_read, created_at) VALUES (?, ?, 'course_tools', ?, ?, ?, 0, NOW())", [$userId, $wid, "\xE2\x9A\xA1 " . ($tool->name ?? 'Tool') . " ist fertig!", "Tool wurde erstellt!", "/dashboard?course={$courseId}&tab=tools"]);
             }
         } else {
             $existing = $this->db->queryOne("SELECT COUNT(*) as cnt FROM course_tools WHERE course_id = ? AND code_status = 'ready'", [$courseId]);
@@ -90,8 +85,7 @@ class CourseGenerationQueueHandler
             $this->deductCredits($wid, min(3 + $result['built'], 8), 'course_tool_generation');
             if ($userId && $result['built'] > 0) {
                 $course = $this->db->queryOne("SELECT title FROM courses WHERE id = ?", [$courseId]);
-                $this->db->insert("INSERT INTO notifications (user_id, webapp_id, type, title, message, link, is_read, created_at) VALUES (?, ?, 'course_tools', ?, ?, ?, 0, NOW())", [$userId, $wid, "\xF0\x9F\x9B\xA0 Bonus-Tools freigeschaltet!", "{$result['built']} Tools bereit!", "/dashboard?course={$courseId}&tab=tools"]);
-                $this->db->insert("INSERT INTO agent_proactive_queue (webapp_id, user_id, trigger_event, message, priority, created_at) VALUES (?, ?, ?, ?, 8, NOW())", [$wid, $userId, "tools_ready_{$courseId}", "Deine Bonus-Tools sind fertig! {$result['built']} Tools warten."]);
+                $this->db->insert("INSERT INTO notifications (user_id, webapp_id, type, title, message, link, is_read, created_at) VALUES (?, ?, 'course_tools', ?, ?, ?, 0, NOW())", [$userId, $wid, "\xF0\x9F\x9B\xA0 Bonus-Tools!", "{$result['built']} Tools bereit!", "/dashboard?course={$courseId}&tab=tools"]);
             }
         }
         $this->db->execute("UPDATE course_generation_queue SET status = 'done', course_id = ?, result = ?, finished_at = NOW() WHERE id = ?", [$courseId, json_encode($result), $task->id]);
