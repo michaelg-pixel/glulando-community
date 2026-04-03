@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando.de — Route Loader v6.8
+ * glulando.de — Route Loader v6.9
+ * v6.9: + routes-course-tools.php (Kurs-Mini-Tools + Datenpersistenz)
  * v6.8: + routes-tool-data.php (persistente Tool-User-Daten API)
- * v6.7: + routes-smart-ai.php (Lernpfad, Content-Rating, Funnel-Optimizer)
  */
 
 return function (\Glulando\Core\Router $router) {
@@ -31,5 +31,6 @@ return function (\Glulando\Core\Router $router) {
     (require $dir . '/routes-admin.php')($router);
     (require $dir . '/routes-superadmin.php')($router);
     (require $dir . '/routes-tools.php')($router);
+    (require $dir . '/routes-course-tools.php')($router);
     (require $dir . '/routes-avatar.php')($router);
 };
