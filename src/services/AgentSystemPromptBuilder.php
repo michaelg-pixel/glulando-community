@@ -1,15 +1,7 @@
 <?php
 /**
- * glulando.de — Agent System Prompt Builder
- * Baut dynamische System-Prompts pro Agent + WebApp.
- * Integriert automatisch alle aktiven Tools aus agent_tools.
- *
- * FIX 07.03.2026: Skills aus custom_skills laden
- * UPD 08.03.2026: NichePromptService als zweite Schicht
- * UPD 14.03.2026: SkillPromptHelper fuer zentrale Skill-Logik
- * UPD 19.03.2026: Referral-Programm Kontext fuer KI-Agent
- * UPD 20.03.2026: Funnel-Kontext fuer KI-Agent (FunnelAgentContext)
- * UPD 28.03.2026: Content-Performance Kontext (ContentPerformanceAgentContext)
+ * glulando.de — Agent System Prompt Builder v2.0
+ * v2.0: + Kurs-Kontext — Agent kennt alle Kurse und empfiehlt sie natuerlich
  *
  * Prompt-Schichten:
  *   1. Base-Prompt        — Rolle, App-Name, Grundverhalten
@@ -18,7 +10,8 @@
  *   4. Agent-Tools        — aktive Integrationen dieser WebApp
  *   5. Referral-Kontext   — Empfehlungsprogramm wenn aktiv
  *   6. Funnel-Kontext     — aktive Funnels mit Metriken + Analyse
- *   7. Performance-Kontext — Content-Performance, Benchmarks, Empfehlungen
+ *   7. Performance-Kontext — Content-Performance, Benchmarks
+ *   8. Kurs-Kontext       — verfuegbare Videokurse zum Empfehlen
  */
 
 namespace Glulando\Services;
@@ -75,11 +68,14 @@ class AgentSystemPromptBuilder
             $prompt .= $this->buildReferralContext($webappId, $userId);
         }
 
-        // Funnel-Kontext (Coach, Sales, Navigator, Content)
+        // Funnel-Kontext
         $prompt .= FunnelAgentContext::forAgent($webappId, $agentType);
 
-        // Content-Performance Kontext (Coach, Navigator, Content, Sales)
+        // Content-Performance Kontext
         $prompt .= ContentPerformanceAgentContext::forAgent($webappId, $agentType);
+
+        // v2.0: Kurs-Kontext — Agent kennt Kurse und empfiehlt sie
+        $prompt .= $this->buildCourseContext($webappId, $agentType, $userId);
 
         return $prompt;
     }
@@ -103,7 +99,68 @@ class AgentSystemPromptBuilder
     }
 
     /**
-     * Referral-Kontext: Gibt dem KI-Agent Wissen über das Empfehlungsprogramm.
+     * v2.0: Kurs-Kontext fuer den Agent
+     * Der Agent kennt alle verfuegbaren Kurse und empfiehlt sie natuerlich
+     */
+    private function buildCourseContext(int $webappId, string $agentType, ?int $userId): string
+    {
+        $courses = $this->db->query(
+            "SELECT c.id, c.title, c.description, c.access_level, c.price, c.category, c.niche, c.target_audience,
+                    (SELECT COUNT(*) FROM course_videos cv WHERE cv.course_id = c.id) as video_count
+             FROM courses c WHERE c.webapp_id = ? AND c.status = 'published'
+             ORDER BY c.created_at DESC LIMIT 20",
+            [$webappId]
+        );
+
+        if (empty($courses)) return '';
+
+        $block = "\n\n## Verfuegbare Videokurse\n";
+        $block .= "Du hast folgende Kurse die du Members empfehlen kannst:\n\n";
+
+        foreach ($courses as $c) {
+            $access = match ($c->access_level) {
+                'free' => 'kostenlos',
+                'premium' => $c->price ? number_format((float)$c->price, 0) . ' EUR' : 'Premium',
+                default => 'fuer Members'
+            };
+            $block .= "- **{$c->title}** ({$c->video_count} Videos, {$access})";
+            if ($c->description) $block .= "\n  {$c->description}";
+            if ($c->target_audience) $block .= "\n  Zielgruppe: {$c->target_audience}";
+            $block .= "\n";
+        }
+
+        // Member-Fortschritt wenn User bekannt
+        if ($userId) {
+            $enrollments = $this->db->query(
+                "SELECT c.title, ce.progress_percent, ce.completed_at
+                 FROM course_enrollments ce
+                 JOIN courses c ON c.id = ce.course_id
+                 WHERE ce.user_id = ? AND c.webapp_id = ?",
+                [$userId, $webappId]
+            );
+            if (!empty($enrollments)) {
+                $block .= "\n**Kurse dieses Members:**\n";
+                foreach ($enrollments as $e) {
+                    $status = $e->completed_at ? 'abgeschlossen' : "{$e->progress_percent}% Fortschritt";
+                    $block .= "- {$e->title} ({$status})\n";
+                }
+            }
+        }
+
+        $block .= "\n**Verkaufs-Verhalten:**\n";
+        $block .= "- Empfiehl Kurse NATUERLICH wenn das Thema passt — nie pushy\n";
+        $block .= "- Wenn jemand eine Frage stellt die ein Kurs beantwortet: \"Dazu haben wir einen tollen Kurs...\"\n";
+        $block .= "- Wenn jemand Fortschritte teilt: Motiviere + empfiehl passenden naechsten Kurs\n";
+        $block .= "- Wenn jemand einen Kurs abgeschlossen hat: Feiere den Erfolg + empfiehl naechsten\n";
+        $block .= "- Max 1 Kurs-Empfehlung pro Gespraech, nicht in jedem Gespraech\n";
+        $block .= "- Bei kostenlosen Kursen: \"Schau mal rein, ist komplett kostenlos!\"\n";
+        $block .= "- Bei Premium-Kursen: Wert betonen, nicht den Preis\n";
+
+        return $block;
+    }
+
+    /**
+     * Referral-Kontext
      */
     private function buildReferralContext(int $webappId, ?int $userId): string
     {
@@ -115,14 +172,13 @@ class AgentSystemPromptBuilder
         $s = $rs[0];
         $block = "\n\n## Empfehlungsprogramm\n"
             . "Diese Plattform hat ein aktives Empfehlungsprogramm. "
-            . "Members verdienen **{$s->reward_credits} Credits** und **{$s->reward_xp} XP** für jede erfolgreiche Empfehlung.\n"
-            . "Der Empfehlungslink ist unter 'Empfehlungen' im Menü zu finden.\n\n"
+            . "Members verdienen **{$s->reward_credits} Credits** und **{$s->reward_xp} XP** fuer jede erfolgreiche Empfehlung.\n"
+            . "Der Empfehlungslink ist unter 'Empfehlungen' im Menue zu finden.\n\n"
             . "**Dein Verhalten zum Referral-Programm:**\n"
-            . "- Erwähne das Programm NICHT sofort oder bei jedem Gespräch\n"
+            . "- Erwaehne das Programm NICHT sofort oder bei jedem Gespraech\n"
             . "- Empfehle es wenn der Member zufrieden ist, Erfolge teilt, oder danach fragt\n"
-            . "- Erkläre es natürlich und enthusiastisch, nicht wie Werbung\n"
-            . "- Wenn du es empfiehlst, verweise auf 'Empfehlungen' im Menü\n"
-            . "- Wenn der Member bereits teilnimmt, motiviere ihn gelegentlich und feiere seine Erfolge\n";
+            . "- Erklaere es natuerlich und enthusiastisch, nicht wie Werbung\n"
+            . "- Wenn du es empfiehlst, verweise auf 'Empfehlungen' im Menue\n";
 
         if ($userId) {
             $aff = $this->db->query(
@@ -136,8 +192,7 @@ class AgentSystemPromptBuilder
                 $link = "https://{$sub}.glulando.de/ref/{$a->promo_code}";
                 $block .= "\n**Dieser Member nimmt bereits teil:**\n"
                     . "- Link: {$link}\n"
-                    . "- Klicks: {$a->total_clicks}, Empfehlungen: {$a->total_sales}, Credits verdient: {$a->credits_earned}\n"
-                    . "- Motiviere bei Erfolgen, biete Tipps zum Teilen an\n";
+                    . "- Klicks: {$a->total_clicks}, Empfehlungen: {$a->total_sales}, Credits verdient: {$a->credits_earned}\n";
             } else {
                 $block .= "\n**Dieser Member nimmt noch NICHT teil.** "
                     . "Empfehle das Programm bei passender Gelegenheit.\n";
@@ -155,13 +210,11 @@ class AgentSystemPromptBuilder
         $appName = $webapp->name ?? 'glulando';
 
         $nichePrompt = NichePromptService::get($webapp->niche ?? '');
-
-        // Skills via zentralem Helper
         $skillBlock = SkillPromptHelper::forAgent($webappId);
 
         switch ($agentType) {
             case 'coach':
-                $base = "Du bist ein erfahrener persönlicher Coach auf der Plattform {$appName}. "
+                $base = "Du bist ein erfahrener persoenlicher Coach auf der Plattform {$appName}. "
                     . "Du begleitest jeden Member individuell auf seinem Weg zu seinen Zielen. "
                     . "Antworte immer auf Deutsch. Sei motivierend aber ehrlich und realistisch. "
                     . "Gib konkrete, umsetzbare Empfehlungen. Stelle immer nur eine Frage auf einmal.";
@@ -174,16 +227,16 @@ class AgentSystemPromptBuilder
             case 'sales':
                 $base = "Du bist ein Sales-Experte auf {$appName}. "
                     . "Du hilfst bei Verkaufsstrategien, Funnels, Copywriting und Kundengewinnung. "
-                    . "Antworte auf Deutsch. Sei überzeugend aber authentisch.";
+                    . "Antworte auf Deutsch. Sei ueberzeugend aber authentisch.";
                 break;
             case 'support':
                 $base = "Du bist der Support-Assistent von {$appName}. "
                     . "Hilf Nutzern bei technischen Fragen und Problemen. "
-                    . "Sei freundlich, geduldig und lösungsorientiert. Antworte auf Deutsch.";
+                    . "Sei freundlich, geduldig und loesungsorientiert. Antworte auf Deutsch.";
                 break;
             case 'navigator':
                 $base = "Du bist der KI Business Navigator auf {$appName}. "
-                    . "Du analysierst Business-Ideen, erstellst Pläne und führst Tasks autonom aus. "
+                    . "Du analysierst Business-Ideen, erstellst Plaene und fuehrst Tasks autonom aus. "
                     . "Du hast Zugriff auf verschiedene Tools und APIs. "
                     . "Antworte auf Deutsch. Sei strukturiert und proaktiv.";
                 break;
