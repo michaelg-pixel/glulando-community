@@ -1,0 +1,65 @@
+/* glulando.de — Niche Finder Styles v1.0 — Mobile-first */
+
+.nf-page { max-width: 800px; margin: 0 auto; padding: 16px; padding-bottom: 100px; }
+.nf-header { text-align: center; margin-bottom: 20px; }
+.nf-header h1 { font-size: 22px; margin: 0 0 6px; }
+.nf-sub { font-size: 14px; opacity: .7; margin: 0; }
+
+/* Input Card */
+.nf-input-card { background: var(--card-bg, #fff); border-radius: 14px; padding: 20px; box-shadow: 0 2px 12px rgba(0,0,0,.08); }
+.nf-label { display: block; font-weight: 600; font-size: 14px; margin-bottom: 8px; }
+.nf-label-sm { display: block; font-size: 12px; font-weight: 600; margin-bottom: 6px; opacity: .7; }
+.nf-input { width: 100%; padding: 12px 14px; border: 2px solid var(--border, #e0e0e0); border-radius: 10px; font-size: 16px; outline: none; box-sizing: border-box; background: var(--input-bg, #fafafa); }
+.nf-input:focus { border-color: var(--primary, #6366f1); }
+.nf-options { display: flex; flex-wrap: wrap; gap: 16px; margin-top: 16px; }
+.nf-opt-group { flex: 1; min-width: 140px; }
+
+/* Toggle Buttons */
+.nf-toggle { display: flex; gap: 4px; flex-wrap: wrap; }
+.nf-tog-btn { padding: 6px 12px; border: 1.5px solid var(--border, #e0e0e0); border-radius: 8px; background: transparent; font-size: 13px; cursor: pointer; transition: all .2s; white-space: nowrap; }
+.nf-tog-btn:hover { border-color: var(--primary, #6366f1); }
+.nf-tog-active { background: var(--primary, #6366f1); color: #fff; border-color: var(--primary, #6366f1); }
+
+/* CTA */
+.nf-cta { width: 100%; margin-top: 20px; padding: 14px; border: none; border-radius: 12px; background: var(--primary, #6366f1); color: #fff; font-size: 16px; font-weight: 600; cursor: pointer; transition: transform .15s; }
+.nf-cta:active { transform: scale(.97); }
+
+/* Loading */
+.nf-loading { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 60px 20px; }
+.nf-spinner { width: 40px; height: 40px; border: 3px solid var(--border, #e0e0e0); border-top-color: var(--primary, #6366f1); border-radius: 50%; animation: nf-spin .8s linear infinite; }
+@keyframes nf-spin { to { transform: rotate(360deg); } }
+
+/* Results */
+.nf-results-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+.nf-results-actions { display: flex; gap: 6px; }
+.nf-btn-sm { padding: 5px 12px; border: 1.5px solid var(--border, #e0e0e0); border-radius: 8px; background: transparent; font-size: 12px; cursor: pointer; }
+.nf-btn-sm:hover { border-color: var(--primary, #6366f1); }
+
+/* Grid */
+.nf-grid { display: flex; flex-direction: column; gap: 10px; }
+.nf-card { display: flex; gap: 12px; padding: 14px; border: 2px solid var(--border, #e0e0e0); border-radius: 12px; cursor: pointer; transition: all .2s; background: var(--card-bg, #fff); }
+.nf-card:hover { border-color: var(--primary, #6366f1); }
+.nf-card-selected { border-color: var(--primary, #6366f1); background: rgba(99,102,241,.05); }
+.nf-card-check { font-size: 20px; flex-shrink: 0; padding-top: 2px; }
+.nf-card-body { flex: 1; min-width: 0; }
+.nf-card-title { font-weight: 600; font-size: 15px; margin-bottom: 4px; }
+.nf-card-sub { font-size: 13px; opacity: .7; margin-bottom: 8px; }
+.nf-card-meta { display: flex; flex-wrap: wrap; gap: 8px; font-size: 11px; opacity: .6; margin-bottom: 6px; }
+.nf-card-selling { font-size: 12px; color: var(--primary, #6366f1); font-style: italic; }
+
+/* More Button */
+.nf-btn-more { width: 100%; margin-top: 14px; padding: 12px; border: 2px dashed var(--border, #e0e0e0); border-radius: 12px; background: transparent; font-size: 14px; cursor: pointer; }
+.nf-btn-more:hover { border-color: var(--primary, #6366f1); }
+
+/* Bottom Bar */
+.nf-bottom-bar { position: fixed; bottom: 0; left: 0; right: 0; display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; background: var(--card-bg, #fff); border-top: 1px solid var(--border, #e0e0e0); box-shadow: 0 -2px 12px rgba(0,0,0,.1); z-index: 100; }
+.nf-bb-info { font-size: 14px; }
+.nf-bb-cta { padding: 10px 20px; border: none; border-radius: 10px; background: var(--primary, #6366f1); color: #fff; font-size: 14px; font-weight: 600; cursor: pointer; }
+.nf-bb-cta:active { transform: scale(.97); }
+
+/* Dark Mode */
+@media (prefers-color-scheme: dark) {
+    .nf-input-card, .nf-card { background: #1e1e2e; }
+    .nf-input { background: #2a2a3e; color: #fff; }
+    .nf-bottom-bar { background: #1e1e2e; }
+}
