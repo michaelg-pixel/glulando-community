@@ -1,7 +1,7 @@
 /**
- * glulando — Admin Courses Mobile Patch v1.0
+ * glulando — Admin Courses Mobile Patch v1.1
+ * v1.1: + "100 Kurse" Button → Nischen-Finder fuer Massen-Kursproduktion
  * Mobile-optimierte Kursübersicht nach LP-Vorlage
- * Überschreibt PageAdminCourses Route aus admin-pages.js
  */
 
 function _courseCard(c) {
@@ -46,9 +46,11 @@ async function PageAdminCoursesMobile(_, el) {
     Layout.setTitle('Kurse verwalten');
     el.innerHTML = '<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:16px">'
         + '<h1 class="page-title" style="margin:0;font-size:20px">\uD83D\uDCDA Kurse verwalten</h1>'
-        + '<div style="display:flex;gap:8px">'
+        + '<div style="display:flex;gap:8px;flex-wrap:wrap">'
         + '<button id="cw-btn-ki2" style="display:flex;align-items:center;gap:6px;padding:10px 16px;background:linear-gradient(135deg,#10B981,#059669);color:#fff;border:none;border-radius:10px;font-size:14px;font-weight:600;cursor:pointer">'
         + '\uD83E\uDD16 Mit KI</button>'
+        + '<button id="cw-btn-mass" style="display:flex;align-items:center;gap:6px;padding:10px 16px;background:linear-gradient(135deg,#8B5CF6,#6366F1);color:#fff;border:none;border-radius:10px;font-size:14px;font-weight:600;cursor:pointer">'
+        + '\uD83D\uDD25 100 Kurse</button>'
         + '<button id="cw-btn-manual2" style="display:flex;align-items:center;gap:6px;padding:10px 16px;background:#EFF6FF;color:#3B82F6;border:1px solid #BFDBFE;border-radius:10px;font-size:14px;font-weight:600;cursor:pointer">'
         + '\u270F\uFE0F Manuell</button>'
         + '</div></div>'
@@ -63,10 +65,15 @@ async function PageAdminCoursesMobile(_, el) {
                 + '<div style="font-size:56px;margin-bottom:12px">\uD83D\uDCDA</div>'
                 + '<h3 style="font-size:20px;margin-bottom:8px">Erstelle deinen ersten Kurs</h3>'
                 + '<p style="color:#888;max-width:400px;margin:0 auto 24px">Der KI-Coach f\u00fchrt dich Schritt f\u00fcr Schritt.</p>'
-                + '<button class="btn btn-primary btn-lg" id="cw-empty-ki" style="font-size:16px;padding:14px 32px;border-radius:14px;background:linear-gradient(135deg,#10B981,#059669);border:none">\uD83E\uDD16 Jetzt mit KI erstellen</button>'
-                + '</div>';
+                + '<div style="display:flex;gap:12px;justify-content:center;flex-wrap:wrap">'
+                + '<button class="btn btn-primary btn-lg" id="cw-empty-ki" style="font-size:16px;padding:14px 32px;border-radius:14px;background:linear-gradient(135deg,#10B981,#059669);border:none">\uD83E\uDD16 Einzelnen Kurs erstellen</button>'
+                + '<button class="btn btn-lg" id="cw-empty-mass" style="font-size:16px;padding:14px 32px;border-radius:14px;background:linear-gradient(135deg,#8B5CF6,#6366F1);color:#fff;border:none">\uD83D\uDD25 100 Kurse auf einmal</button>'
+                + '</div></div>';
             document.getElementById('cw-empty-ki')?.addEventListener('click', function() {
                 if (window.CourseWizard) CourseWizard.open(); else Toast.error('KI-Wizard nicht geladen');
+            });
+            document.getElementById('cw-empty-mass')?.addEventListener('click', function() {
+                Router.navigate('/admin/course-niche-finder');
             });
             return;
         }
@@ -98,6 +105,9 @@ async function PageAdminCoursesMobile(_, el) {
 
     document.getElementById('cw-btn-ki2').addEventListener('click', function() {
         if (window.CourseWizard) CourseWizard.open(); else Toast.error('KI-Wizard nicht geladen');
+    });
+    document.getElementById('cw-btn-mass').addEventListener('click', function() {
+        Router.navigate('/admin/course-niche-finder');
     });
     document.getElementById('cw-btn-manual2').addEventListener('click', function() {
         openCourseEditor(null, null, loadCourses);
