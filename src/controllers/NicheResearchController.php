@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando.de — Niche Research Controller v1.0
- * KI-Nischen-Finder: Admin gibt Nische ein, KI schlaegt bis zu 100 Kursthemen vor
+ * glulando.de — Niche Research Controller v1.1
+ * v1.1: + Preisstruktur-Awareness — KI kennt 9 Stufen und passt Kurslaenge an
  */
 
 namespace Glulando\Controllers;
@@ -9,6 +9,7 @@ namespace Glulando\Controllers;
 use Glulando\Core\Database;
 use Glulando\Core\Response;
 use Glulando\Services\AiService;
+use Glulando\Services\CoursePricingStrategy;
 
 class NicheResearchController
 {
@@ -17,169 +18,100 @@ class NicheResearchController
 
     public function __construct()
     {
-        $this->db  = Database::getInstance();
-        $this->ai  = new AiService();
+        $this->db = Database::getInstance();
+        $this->ai = new AiService();
     }
 
-    /**
-     * POST /api/v1/admin/niche-research/analyze
-     * Body: { niche: string, language: 'de'|'en', count: 10-100 }
-     */
     public function analyze(array $params): void
     {
         $user = $this->auth();
         $wid  = $GLOBALS['webapp_id'] ?? 0;
         $input = json_decode(file_get_contents('php://input'), true) ?: [];
-
         $niche    = trim($input['niche'] ?? '');
         $language = in_array($input['language'] ?? '', ['de','en']) ? $input['language'] : 'de';
         $count    = max(5, min(100, (int)($input['count'] ?? 20)));
-
         if (empty($niche)) { Response::error('Bitte gib eine Nische ein.', 422); return; }
 
-        // Nische in DB speichern
-        $researchId = $this->db->insert(
-            "INSERT INTO niche_research (webapp_id, niche_input, language, status, total_courses) VALUES (?, ?, ?, 'researching', ?)",
-            [$wid, $niche, $language, $count]
-        );
+        $researchId = $this->db->insert("INSERT INTO niche_research (webapp_id, niche_input, language, status, total_courses) VALUES (?, ?, ?, 'researching', ?)", [$wid, $niche, $language, $count]);
 
-        // KI-Analyse: Erste Batch (max 20 pro Call)
         $batchSize = min($count, 20);
         $suggestions = $this->generateSuggestions($wid, $niche, $language, $batchSize, []);
 
-        $this->db->execute(
-            "UPDATE niche_research SET course_suggestions = ?, status = 'ready' WHERE id = ?",
-            [json_encode($suggestions), $researchId]
-        );
+        $this->db->execute("UPDATE niche_research SET course_suggestions = ?, status = 'ready' WHERE id = ?", [json_encode($suggestions), $researchId]);
 
-        Response::success([
-            'research_id'  => $researchId,
-            'niche'        => $niche,
-            'suggestions'  => $suggestions,
-            'count'        => count($suggestions),
-            'total_target' => $count,
-        ]);
+        Response::success(['research_id' => $researchId, 'niche' => $niche, 'suggestions' => $suggestions, 'count' => count($suggestions), 'total_target' => $count]);
     }
 
-    /**
-     * POST /api/v1/admin/niche-research/more
-     * Body: { research_id: int, count: 10-30 }
-     * Laedt weitere Kursvorschlaege nach
-     */
     public function loadMore(array $params): void
     {
         $this->auth();
         $wid   = $GLOBALS['webapp_id'] ?? 0;
         $input = json_decode(file_get_contents('php://input'), true) ?: [];
-
         $researchId = (int)($input['research_id'] ?? 0);
         $count      = max(5, min(30, (int)($input['count'] ?? 20)));
 
-        $research = $this->db->queryOne(
-            "SELECT * FROM niche_research WHERE id = ? AND webapp_id = ?",
-            [$researchId, $wid]
-        );
-        if (!$research) { Response::error('Recherche nicht gefunden.', 404); return; }
+        $research = $this->db->queryOne("SELECT * FROM niche_research WHERE id = ? AND webapp_id = ?", [$researchId, $wid]);
+        if (!$research) { Response::error('Nicht gefunden.', 404); return; }
 
         $existing    = json_decode($research->course_suggestions ?: '[]', true);
         $existTitles = array_column($existing, 'title');
-
         $newBatch = $this->generateSuggestions($wid, $research->niche_input, $research->language, $count, $existTitles);
         $merged   = array_merge($existing, $newBatch);
 
-        $this->db->execute(
-            "UPDATE niche_research SET course_suggestions = ?, total_courses = ? WHERE id = ?",
-            [json_encode($merged), count($merged), $researchId]
-        );
-
-        Response::success([
-            'new_suggestions' => $newBatch,
-            'total'           => count($merged),
-        ]);
+        $this->db->execute("UPDATE niche_research SET course_suggestions = ?, total_courses = ? WHERE id = ?", [json_encode($merged), count($merged), $researchId]);
+        Response::success(['new_suggestions' => $newBatch, 'total' => count($merged)]);
     }
 
-    /**
-     * POST /api/v1/admin/niche-research/select
-     * Body: { research_id: int, selected: [indices] }
-     */
     public function selectCourses(array $params): void
     {
         $this->auth();
         $wid   = $GLOBALS['webapp_id'] ?? 0;
         $input = json_decode(file_get_contents('php://input'), true) ?: [];
-
         $researchId = (int)($input['research_id'] ?? 0);
         $selected   = $input['selected'] ?? [];
 
-        $research = $this->db->queryOne(
-            "SELECT * FROM niche_research WHERE id = ? AND webapp_id = ?",
-            [$researchId, $wid]
-        );
+        $research = $this->db->queryOne("SELECT * FROM niche_research WHERE id = ? AND webapp_id = ?", [$researchId, $wid]);
         if (!$research) { Response::error('Nicht gefunden.', 404); return; }
 
         $all = json_decode($research->course_suggestions ?: '[]', true);
         $picked = [];
-        foreach ($selected as $idx) {
-            if (isset($all[$idx])) $picked[] = $all[$idx];
+        foreach ($selected as $idx) { if (isset($all[$idx])) $picked[] = $all[$idx]; }
+
+        $this->db->execute("UPDATE niche_research SET selected_courses = ?, total_courses = ? WHERE id = ?", [json_encode($picked), count($picked), $researchId]);
+
+        // v1.1: Credit-Schaetzung basierend auf tatsaechlicher Kapitelzahl
+        $totalCredits = 0;
+        foreach ($picked as $p) {
+            $ch = (int)($p['chapters'] ?? 5);
+            $totalCredits += 1 + ($ch * 7); // Google TTS Default
         }
+        $balance = $this->getCredits($wid);
 
-        $this->db->execute(
-            "UPDATE niche_research SET selected_courses = ?, total_courses = ? WHERE id = ?",
-            [json_encode($picked), count($picked), $researchId]
-        );
-
-        // Credit-Schaetzung
-        $creditsPerCourse = 56; // 5 Kapitel Durchschnitt
-        $totalCredits     = count($picked) * $creditsPerCourse;
-        $balance          = $this->getCredits($wid);
-
-        Response::success([
-            'selected_count'  => count($picked),
-            'credits_needed'  => $totalCredits,
-            'credits_balance' => $balance,
-            'can_produce'     => $balance >= $totalCredits,
-        ]);
+        Response::success(['selected_count' => count($picked), 'credits_needed' => $totalCredits, 'credits_balance' => $balance, 'can_produce' => $balance >= $totalCredits]);
     }
 
-    /**
-     * GET /api/v1/admin/niche-research/list
-     */
     public function listResearch(array $params): void
     {
         $this->auth();
         $wid = $GLOBALS['webapp_id'] ?? 0;
-
-        $list = $this->db->query(
-            "SELECT id, niche_input, language, status, total_courses, completed_courses, created_at FROM niche_research WHERE webapp_id = ? ORDER BY created_at DESC LIMIT 20",
-            [$wid]
-        );
-
+        $list = $this->db->query("SELECT id, niche_input, language, status, total_courses, completed_courses, created_at FROM niche_research WHERE webapp_id = ? ORDER BY created_at DESC LIMIT 20", [$wid]);
         Response::success(['researches' => $list]);
     }
 
-    /**
-     * GET /api/v1/admin/niche-research/{id}
-     */
     public function getResearch(array $params): void
     {
         $this->auth();
         $wid = $GLOBALS['webapp_id'] ?? 0;
         $id  = (int)($params['id'] ?? 0);
-
-        $research = $this->db->queryOne(
-            "SELECT * FROM niche_research WHERE id = ? AND webapp_id = ?",
-            [$id, $wid]
-        );
+        $research = $this->db->queryOne("SELECT * FROM niche_research WHERE id = ? AND webapp_id = ?", [$id, $wid]);
         if (!$research) { Response::error('Nicht gefunden.', 404); return; }
-
         $research->course_suggestions = json_decode($research->course_suggestions ?: '[]', true);
         $research->selected_courses   = json_decode($research->selected_courses ?: '[]', true);
-
         Response::success($research);
     }
 
     // ═══════════════════════════════════════════
-    // KI-Generierung
+    // v1.1: KI kennt Preisstruktur
     // ═══════════════════════════════════════════
 
     private function generateSuggestions(int $wid, string $niche, string $lang, int $count, array $exclude): array
@@ -191,19 +123,24 @@ class NicheResearchController
             $excludeBlock = "\n\nBereits vorgeschlagen (NICHT wiederholen): {$list}";
         }
 
+        // v1.1: Preisstruktur in den Prompt injizieren
+        $pricingBlock = CoursePricingStrategy::getPromptBlock($wid);
+
         $system = "Du bist ein Experte fuer profitable Online-Videokurse. Antworte NUR mit einem JSON-Array, kein Markdown, kein Text drumherum.";
 
         $prompt = "Analysiere die Nische \"{$niche}\" und schlage {$count} profitable Videokurs-Themen vor.
 Sprache der Kurse: {$langLabel}
+{$pricingBlock}
 
-Kriterien:
-- Hohe Zahlungsbereitschaft der Zielgruppe
-- Konkretes, loesbares Problem
-- Einfach in 5-10 Video-Lektionen erklaerbar
-- Mix aus Einsteiger- und Fortgeschrittenen-Kursen
+WICHTIG — Erstelle einen STRATEGISCHEN MIX:
+- Viele guenstige Einstiegskurse (Leads generieren)
+- Mittlere Kurse als Hauptumsatz
+- Wenige teure Premium-Kurse (hohe Marge)
+- Passe 'chapters' EXAKT an die Preisstufe an!
+- Guenstige Kurse: wenige kurze Videos. Teure Kurse: viele tiefe Videos.
 
 Ausgabe NUR als JSON-Array:
-[{
+[{{
   \"title\": \"Kurstitel\",
   \"subtitle\": \"Kurze Beschreibung (1 Satz)\",
   \"target_audience\": \"Fuer wen\",
@@ -211,18 +148,24 @@ Ausgabe NUR als JSON-Array:
   \"difficulty\": \"beginner|intermediate|advanced\",
   \"price_suggestion\": 47,
   \"selling_point\": \"Warum kauft jemand das\"
-}]{$excludeBlock}";
+}}]{$excludeBlock}";
 
         try {
             $r = $this->ai->chat($system, [['role' => 'user', 'content' => $prompt]], '', $wid, 0.9, 4096);
             $parsed = $this->parseJson($r['content'] ?? '');
-            if (is_array($parsed) && count($parsed) > 0) return $parsed;
+            if (is_array($parsed) && count($parsed) > 0) {
+                // v1.1: Tier auto-zuordnen
+                foreach ($parsed as &$course) {
+                    $tierId = CoursePricingStrategy::suggestTier($wid, (int)($course['chapters'] ?? 5), (float)($course['price_suggestion'] ?? 0));
+                    if ($tierId) $course['tier_id'] = $tierId;
+                }
+                return $parsed;
+            }
         } catch (\Throwable $e) {
             error_log("NicheResearch AI Error: " . $e->getMessage());
         }
 
-        // Fallback
-        return [['title' => "{$niche} — Grundlagen", 'subtitle' => 'Einstiegskurs', 'target_audience' => 'Einsteiger', 'chapters' => 5, 'difficulty' => 'beginner', 'price_suggestion' => 47, 'selling_point' => 'Schneller Einstieg']];
+        return [['title' => "{$niche} \u2014 Grundlagen", 'subtitle' => 'Einstiegskurs', 'target_audience' => 'Einsteiger', 'chapters' => 5, 'difficulty' => 'beginner', 'price_suggestion' => 47, 'selling_point' => 'Schneller Einstieg']];
     }
 
     private function parseJson(string $c): ?array
