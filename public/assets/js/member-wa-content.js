@@ -1,10 +1,13 @@
 /**
- * member-wa-content.js v1.7 — WhatsApp Desktop Right Panel
+ * member-wa-content.js v1.8 — WhatsApp Desktop Right Panel
+ * v1.8: Fix Kurs-Klick — Mobile navigiert direkt zu /courses/{id}
  * v1.7: Fix sendCoach response key (message statt response), agent statt agent_type
  * v1.6: Fix space posts loading, sendFeedPost uses reloadCurrent
  */
 (function(){
 var WaContent={},_sending=false,_ctx=null;
+
+function isMobile(){return window.innerWidth<=768;}
 
 WaContent.open=function(item){
  var ct=document.getElementById('wa-ct');if(!ct||!item)return;
@@ -73,8 +76,44 @@ async function loadSpacePosts(s){
  }catch(e){m.innerHTML='<div class="wa-empty">Fehler</div>';}
 }
 
-/* Course */
-function openCourse(ct,item){var c=item.raw;ct.innerHTML=panelHead(item.ico,c?.thumbnail_url,item.name,(c?.video_count||0)+' Videos')+'<div class="wa-ct-body" id="wa-msgs"><div class="wa-empty">Lade...</div></div>';bindBack();API.get('/courses/'+c.id).then(function(r){var l=r?.lessons||r?.videos||[];var m=document.getElementById('wa-msgs');if(!m)return;if(!l.length){m.innerHTML='<div style="text-align:center;padding:30px"><a href="/courses/'+c.id+'" data-link style="color:#00a884;font-weight:600">Kurs &ouml;ffnen</a></div>';return;}m.innerHTML='<div style="padding:8px">'+l.map(function(x,i){var d=x.completed||x.watched;return '<div style="display:flex;align-items:center;gap:12px;padding:10px;border-radius:10px;margin-bottom:4px;background:'+(d?'rgba(0,168,132,.06)':'#f0f2f5')+';cursor:pointer" onclick="Router.navigate(\'/courses/'+c.id+'\')"><div style="width:32px;height:32px;border-radius:50%;background:'+(d?'#00a884':'#dfe5e7')+';color:'+(d?'#fff':'#54656f')+';display:flex;align-items:center;justify-content:center;font-size:14px">'+(d?'&#10003;':(i+1))+'</div><div style="flex:1"><div style="font-weight:600;font-size:14px">'+H.esc(x.title||'Lektion '+(i+1))+'</div></div></div>';}).join('')+'</div>';}).catch(function(){});}
+/* Course — Mobile: direkt navigieren, Desktop: Panel */
+function openCourse(ct,item){
+ var c=item.raw;
+ // Mobile: direkt zur immersiven Kurs-Detailseite
+ if(isMobile()){
+  Router.navigate('/courses/'+c.id);
+  return;
+ }
+ // Desktop: Panel-Ansicht mit Lektions-Liste
+ var ico=c.thumbnail_url?'':'&#128218;';
+ ct.innerHTML=panelHead(ico,c?.thumbnail_url,item.name,(c?.video_count||0)+' Videos')+
+  '<div class="wa-ct-body" id="wa-msgs"><div class="wa-empty">Lade...</div></div>';
+ bindBack();
+ API.get('/courses/'+c.id).then(function(r){
+  var l=r?.lessons||r?.videos||[];
+  var m=document.getElementById('wa-msgs');if(!m)return;
+  if(!l.length){
+   m.innerHTML='<div style="text-align:center;padding:40px">'+
+    '<div style="font-size:48px;margin-bottom:12px">&#128218;</div>'+
+    '<div style="font-weight:600;margin-bottom:8px">'+H.esc(c.title||'Kurs')+'</div>'+
+    '<div style="color:#667781;font-size:14px;margin-bottom:16px">Keine Lektionen vorhanden</div>'+
+    '<a href="/courses/'+c.id+'" data-link style="color:#00a884;font-weight:600;font-size:15px">Kurs &ouml;ffnen &rarr;</a></div>';
+   return;
+  }
+  m.innerHTML='<div style="padding:8px">'+l.map(function(x,i){
+   var d=x.progress?.completed||x.completed||x.watched;
+   return '<div style="display:flex;align-items:center;gap:12px;padding:12px;border-radius:10px;margin-bottom:4px;background:'+(d?'rgba(0,168,132,.06)':'#f0f2f5')+';cursor:pointer" onclick="Router.navigate(\'/courses/'+c.id+'\')">'+
+    '<div style="width:32px;height:32px;border-radius:50%;background:'+(d?'#00a884':'#dfe5e7')+';color:'+(d?'#fff':'#54656f')+';display:flex;align-items:center;justify-content:center;font-size:14px;flex-shrink:0">'+(d?'&#10003;':(i+1))+'</div>'+
+    '<div style="flex:1;min-width:0"><div style="font-weight:600;font-size:14px">'+H.esc(x.title||'Lektion '+(i+1))+'</div></div></div>';
+  }).join('')+'</div>';
+ }).catch(function(e){
+  var m=document.getElementById('wa-msgs');
+  if(m) m.innerHTML='<div style="text-align:center;padding:40px">'+
+   '<div style="font-size:48px;margin-bottom:12px">&#9888;&#65039;</div>'+
+   '<div style="color:#667781;font-size:14px;margin-bottom:16px">Kurs konnte nicht geladen werden</div>'+
+   '<a href="/courses/'+c.id+'" data-link style="color:#00a884;font-weight:600">Trotzdem &ouml;ffnen &rarr;</a></div>';
+ });
+}
 
 /* Coach */
 async function loadCoachHistory(){var m=document.getElementById('wa-msgs');if(!m)return;try{var r=await API.get('/chat/history?agent=coach');var items=r?.messages||[];if(!items.length){m.innerHTML='<div style="text-align:center;padding:40px;opacity:.4"><div style="font-size:48px;margin-bottom:8px">&#129302;</div><div>Starte eine Unterhaltung!</div></div>';return;}m.innerHTML='';items.forEach(function(x){appendMsg(x.content,x.role==='user'?'out':'in',false);});scrollBottom();}catch(e){m.innerHTML='<div class="wa-empty">Fehler</div>';}}
