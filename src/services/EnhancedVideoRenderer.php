@@ -1,8 +1,9 @@
 <?php
 /**
  * glulando.de — Enhanced Video Renderer v1.1
- * v1.1: FIX BUG-A FFmpeg Input-Index Mismatch in renderMultiSlide
- *       FIX BUG-D Pexels Rate-Limit (usleep zwischen Calls)
+ * v1.1: FIX BUG-A — Sequentieller FFmpeg-Index statt PHP-Array-Index
+ *       FIX BUG-D — usleep zwischen Pexels-Calls
+ *       FIX zoompan x-Ausdruck clamped (kein Out-of-Bounds)
  * v1.0: Stock-Video B-Roll vs Multi-Slide Ken Burns
  */
 
@@ -23,6 +24,9 @@ class EnhancedVideoRenderer
         if (!is_dir(self::VIDEO_DIR)) @mkdir(self::VIDEO_DIR, 0755, true);
     }
 
+    /**
+     * Haupt-Methode: Rendert Kurs-Video mit bestmoeglicher Qualitaet
+     */
     public function render(string $audioPath, array $opts): array
     {
         $title = $opts['title'] ?? '';
@@ -34,7 +38,7 @@ class EnhancedVideoRenderer
         // 1. Stock-Video wenn visuelles Thema + Pexels Key
         $pexels = new PexelsService();
         if ($pexels->isConfigured() && $this->isVisualTopic($topic)) {
-            usleep(300000); // BUG-D FIX: Rate-Limit Schutz
+            usleep(300000); // BUG-D FIX: 300ms Pause gegen Rate-Limit
             $keywords = $this->extractKeywords($topic);
             $videoPath = $pexels->fetchBestMatch($keywords);
             if ($videoPath) {
@@ -44,7 +48,7 @@ class EnhancedVideoRenderer
             }
         }
 
-        // 2. Multi-Slide Ken Burns (wenn >= 2 gueltige Bilder)
+        // 2. Multi-Slide Ken Burns (nur mit existierenden Bildern)
         $validImages = array_values(array_filter($images, 'file_exists'));
         if (count($validImages) >= 2) {
             $result = $this->renderMultiSlide($validImages, $audioPath, $title, $chapNum, $totalChaps);
@@ -87,15 +91,13 @@ class EnhancedVideoRenderer
 
         exec($cmd, $output, $code);
         if ($code !== 0 || !file_exists($outFile)) {
-            return ['success' => false, 'error' => 'B-Roll render failed: ' . implode("\n", array_slice($output, -3))];
+            return ['success' => false, 'error' => 'B-Roll render: ' . implode("\n", array_slice($output, -3))];
         }
         return ['success' => true, 'file' => $outFile, 'duration_seconds' => $this->getDuration($outFile)];
     }
 
     /**
-     * BUG-A FIX: Sequentieller Counter $idx statt PHP-Array-Index $i
-     * Vorher: $images mit Luecken → FFmpeg [2:v] referenziert obwohl nur Input 0,1 existieren
-     * Jetzt: $images ist schon pre-filtered (array_values), $idx = 0,1,2,... sequentiell
+     * BUG-A FIX: $images ist pre-filtered via array_values → Indices 0,1,2... korrekt
      */
     private function renderMultiSlide(array $images, string $audioPath, string $title, int $chapNum, int $total): array
     {
@@ -106,46 +108,38 @@ class EnhancedVideoRenderer
         $n = count($images);
         $durPerSlide = $audioDur / $n;
         $fps = 25;
-        $framesPerSlide = max(1, (int)ceil($durPerSlide * $fps));
+        $frames = max(1, (int)ceil($durPerSlide * $fps));
 
         $inputs = '';
         $filters = '';
-        $concatInputs = '';
+        $concat = '';
 
-        // BUG-A FIX: $images ist bereits gefiltert (nur existierende Dateien)
-        // $idx laeuft sequentiell 0,1,2... = korrekte FFmpeg Input-Indices
         foreach ($images as $idx => $img) {
             $inputs .= sprintf(' -loop 1 -t %s -i %s', $durPerSlide + 0.5, escapeshellarg($img));
-
-            $zoomExpr = match ($idx % 3) {
+            $zoom = match ($idx % 3) {
                 0 => "z='min(zoom+0.0008,1.25)'",
                 1 => "z='if(eq(on,1),1.25,max(1.001,zoom-0.0008))'",
-                2 => "z='1.15':x='min(iw,max(0,(iw-iw/zoom)/2+((iw/zoom)*0.1)*on/{$framesPerSlide}))'",
+                2 => "z='1.15':x='min(iw-iw/zoom,max(0,(iw-iw/zoom)*on/{$frames}))'",
             };
-
-            $filters .= "[{$idx}:v]scale=3840:2160,zoompan={$zoomExpr}:d={$framesPerSlide}:s=1920x1080:fps={$fps}[v{$idx}];";
-            $concatInputs .= "[v{$idx}]";
+            $filters .= "[{$idx}:v]scale=3840:2160,zoompan={$zoom}:d={$frames}:s=1920x1080:fps={$fps}[v{$idx}];";
+            $concat .= "[v{$idx}]";
         }
 
-        $filters .= "{$concatInputs}concat=n={$n}:v=1:a=0[slideshow]";
+        $filters .= "{$concat}concat=n={$n}:v=1:a=0[slideshow]";
 
-        $overlays = '';
         if ($title) {
             $safe = $this->esc($title);
-            $overlays .= ";[slideshow]drawbox=y=ih-100:w=iw:h=100:color=black@0.55:t=fill,"
+            $filters .= ";[slideshow]drawbox=y=ih-100:w=iw:h=100:color=black@0.55:t=fill,"
                 . "drawtext=fontfile=" . self::FONT . ":text='{$safe}':fontcolor=white:fontsize=32:x=(w-text_w)/2:y=h-72[final]";
         } else {
-            $overlays .= ";[slideshow]null[final]";
+            $filters .= ";[slideshow]null[final]";
         }
 
-        // Audio-Input ist nach allen Bild-Inputs → Index = $n
         $cmd = sprintf(
-            'ffmpeg -y%s -i %s -filter_complex "%s%s" -map "[final]" -map %d:a '
+            'ffmpeg -y%s -i %s -filter_complex "%s" -map "[final]" -map %d:a '
             . '-c:v libx264 -preset fast -crf 22 -c:a aac -b:a 128k '
             . '-shortest -pix_fmt yuv420p -movflags +faststart %s 2>&1',
-            $inputs, escapeshellarg($audioPath),
-            $filters, $overlays, $n,
-            escapeshellarg($outFile)
+            $inputs, escapeshellarg($audioPath), $filters, $n, escapeshellarg($outFile)
         );
 
         exec($cmd, $output, $code);
@@ -171,11 +165,11 @@ class EnhancedVideoRenderer
     private function extractKeywords(string $topic): string
     {
         $stop = ['der','die','das','und','fuer','mit','von','zu','ein','eine','wie','dein','your','the','and','for','with','how','to','a','an'];
-        $words = preg_split('/[\s\-\x{2014}:]+/u', mb_strtolower($topic));
+        $words = preg_split('/[\s\-:]+/', mb_strtolower($topic));
         $words = array_filter($words, fn($w) => mb_strlen($w) > 2 && !in_array($w, $stop));
         return implode(' ', array_slice(array_values($words), 0, 3));
     }
 
     private function esc(string $t): string { return str_replace(["'",":","\\","%"], ["'\\\\''","\\\\:","\\\\\\\\","%%"], $t); }
-    private function getDuration(string $file): int { $o = shell_exec("ffprobe -v error -show_entries format=duration -of csv=p=0 " . escapeshellarg($file) . " 2>/dev/null"); return (int)round((float)trim($o ?: '0')); }
+    private function getDuration(string $f): int { $o = shell_exec("ffprobe -v error -show_entries format=duration -of csv=p=0 " . escapeshellarg($f) . " 2>/dev/null"); return (int)round((float)trim($o ?: '0')); }
 }
