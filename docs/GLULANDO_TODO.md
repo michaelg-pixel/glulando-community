@@ -1,67 +1,81 @@
 # GLULANDO — Vollstaendige TODO-Liste
-## Stand: 27. Maerz 2026
+## Stand: 03. April 2026
 
-> Letztes Update: **Mobile Admin UX Fix + AutoPost KI-Autopilot** (27.03.2026)
-
----
-
-## SEIT LETZTEM UPDATE ERLEDIGT (27.03.2026)
-
-### Mobile Admin: Sidebar-Backdrop Bug-Fix
-- `.sidebar-backdrop` blockierte alle Klicks + Touch auf Mobile (unsichtbares Overlay z-index:45)
-- Fix: `pointer-events:none` default, nur bei `.visible` aktiv
-- `admin-layout-rail.js` v1.2 → v1.3
-
-### Mobile Admin: Neue Sidebar-Navigation
-- Altes Menue (Quizze, Webinare etc.) durch neue Rail-Navigation ersetzt
-- 18 Eintraege identisch zum Desktop-Rail + SmartCRM
-- Eigenes `#ams-nav` Element, originale `.sidebar-nav` per CSS versteckt
-- Weisses Light-Theme, gruener Active-State, Polling-Persistenz
-- `admin-mobile-sidebar-sync.js` v2.1 (NEU)
-
-### Mobile Admin Home: AutoPost-Box optimiert
-- Obere AutoPost-Box (`#ap-home-widget`) auf Mobile versteckt
-- Untere AutoPost-Box (`#ask-autopost`) bleibt sichtbar
-- Chat-Bereich 420px statt 280-320px Hoehe
-- `admin-home-mobile-autopost-hide.js` v1.1 (NEU)
-
-### AutoPost KI-Autopilot (NEUES FEATURE)
-- KI analysiert Community-Daten woechentlich und waehlt besten Kampagnen-Modus
-- Score-basierte Entscheidungslogik (7 Signale → 7 Kampagnen-Typen)
-- Toggle + KI-Reasoning-Display im Frontend
-- Kampagnen-Karten ausgegraut bei Autopilot
-- Backend: `AutoPostAutopilotController.php`, 2 neue API-Endpoints
-- Frontend: `admin-autopost-autopilot.js`
-- DB: 3 neue Spalten (`autopost_autopilot`, `autopost_autopilot_reason`, `autopost_autopilot_updated_at`)
-- Cron: `cronWeekly()` fuer automatische woechentliche Neuanalyse
-
-### Dateien (27.03.2026)
-- PHP Neu (1): `AutoPostAutopilotController.php`
-- PHP Aktualisiert (1): `routes-admin-content.php` v1.6
-- JS Neu (3): `admin-mobile-sidebar-sync.js` v2.1, `admin-home-mobile-autopost-hide.js` v1.1, `admin-autopost-autopilot.js` v1.0
-- JS Aktualisiert (1): `admin-layout-rail.js` v1.3
-- scripts.json: v733 → v740
+> Letztes Update: **Bug-Fixes + Kurs-Pipeline Upgrade** (03.04.2026)
 
 ---
 
-## VORHER ERLEDIGT (22.–23.03.2026)
+## SEIT LETZTEM UPDATE ERLEDIGT (03.04.2026)
 
-### Vision Dual-Provider + RAG-Speicherung (23.03)
-- Gemini + OpenAI Fallback, BubbleConfigController restored
-- Bild-Analysen automatisch in RAG indexiert
+### Login-Blocker gefixt
+- `routes-gc-autopilot.php` nutzte String-Format `"$gc@method"` statt `[Class::class, 'method']`
+- Crashte den Router bei JEDEM Request → Login unmoeglich
 
-### Bubble UX Overhaul + Streaming + Security (22.03)
-- SSE Streaming, Security Layer, WOW Effects, Widget Reorder
-- Actions Parser Fix, Chat-History Fix, Nacht-Aufgaben
+### Admin Home: 3 Bugs gefixt (v4.1)
+- **BUG-1 Umsatz:** `purchase_30d * 0.09` statt `usage_30d * 0.09` (Frontend + Widgets)
+- **BUG-2 Voice:** Fake-Timer durch echte `SpeechRecognition` API (de-DE) ersetzt
+- **BUG-4 Community-Switch:** CustomEvent wird jetzt dispatcht → `admin-home-community-switch.js` reagiert
 
-### DSGVO + Chat-Aktionen + Memory-Fix (21.03)
-- PromptAnonymizerService, Emoji-Reactions, Chat loeschen
+### Niche-Finder CSS Redesign (v2.0)
+- Light-first Design mit expliziten `body.dark` Selektoren
+- Vorher: `@media (prefers-color-scheme: dark)` wurde ignoriert → immer dunkel
 
-### KI-Bubble v3.2 — 15 Phasen KOMPLETT (21.03)
-- ~30 PHP, ~14 JS, 8 DB-Tabellen, 18 API-Endpoints
+### Kurs-Pipeline v1.5: Language + Untertitel + Enhanced Video
+- **Language:** Pipeline-Prompt ist jetzt dynamisch DE/EN, durchgereicht von Niche-Finder → Queue → Pipeline
+- **Untertitel:** `SrtGeneratorService` generiert SRT aus Skripten, `BunnyService::addCaptions()` laedt sie hoch
+- **Enhanced Video:** `EnhancedVideoRenderer` entscheidet automatisch:
+  - Visuelles Thema + PEXELS_API_KEY → Stock-Video B-Roll
+  - fal.ai Key → 3 KI-Bilder mit Ken Burns (Zoom/Pan)
+  - Fallback → Standbild (wie bisher)
+- Neuer Service: `PexelsService` (kostenlose Stock-Videos)
 
-### Funnel Builder 3.0 (20.03)
-- 19 Node-Typen, Canvas, KI-Wizard, 9 Templates
+### Dateien (03.04.2026)
+- PHP Neu (3): `SrtGeneratorService.php`, `PexelsService.php`, `EnhancedVideoRenderer.php`
+- PHP Aktualisiert (3): `CourseGeneratorPipeline.php` v1.5, `CourseGenerationQueueHandler.php` v1.5, `routes-gc-autopilot.php`
+- JS Aktualisiert (1): `admin-home.js` v4.1
+- CSS Aktualisiert (1): `niche-finder.css` v2.0
+- app.php: CSS v158
+- scripts.json: v924 → v925
+
+---
+
+## BUG-REPORT: Gefundene Bugs in neuem Code (03.04.2026)
+
+### BUG-A: EnhancedVideoRenderer — FFmpeg Input-Index Mismatch (HOCH)
+**Datei:** `EnhancedVideoRenderer.php` → `renderMultiSlide()`
+**Problem:** Loop nutzt PHP-Array-Index `$i` fuer FFmpeg Input-Referenz `[{$i}:v]`. Wenn ein Bild in der Mitte fehlt (file_exists false → continue), stimmen die Indices nicht mehr. FFmpeg bekommt z.B. Input 0,1 aber Filter referenziert `[0:v]` und `[2:v]`.
+**Fix:** Separaten Counter `$inputIdx` einfuehren statt `$i`.
+
+### BUG-B: Kurs-Massenproduktion — 1 Kurs pro Cron-Run (MITTEL)
+**Datei:** `CourseGenerationQueueHandler.php` → `run()`
+**Problem:** `if ($running->cnt >= 1) return;` → maximal 1 Kurs gleichzeitig. Bei 100 Kursen × ~5 Min = **8+ Stunden** sequentiell.
+**Fix:** Parallelitaet auf 2-3 erhoehen oder Worker-Pool mit Background-Prozessen.
+
+### BUG-C: 3 fal.ai Bilder pro Lektion = hohe Kosten (MITTEL)
+**Datei:** `CourseGeneratorPipeline.php` → `generateChapterImages()`
+**Problem:** 100 Kurse × 5 Lektionen × 3 Bilder = 1500 fal.ai API-Calls. Kostet ca. $15-30 je nach Modell.
+**Fix:** Konfigurierbar machen: Admin waehlt zwischen 1 Bild (guenstig) und 3 Bilder (Ken Burns).
+
+### BUG-D: Pexels API ohne Rate-Limiting (NIEDRIG)
+**Datei:** `PexelsService.php`
+**Problem:** Bei 500 Lektionen koennte Pexels rate-limiten. Kein `sleep()` zwischen Calls.
+**Fix:** `usleep(200000)` zwischen Suchen einfuegen.
+
+---
+
+## VORHER ERLEDIGT (27.03.2026)
+
+### Admin Home Bug-Audit — Backend-Fixes
+- KI-9: Credit-Tracking bei Intelligence ✅
+- KI-10: Smart Focus basierend auf Anomalien ✅
+- KI-11: Gestern-Hinweis bei altem Briefing ✅
+- KI-12: COALESCE fuer NULL Credits ✅
+- BUG-3: queryOne statt query ✅
+- BUG-5/6: #ah-wave + 100ms Interval entfernt ✅
+
+### Mobile Admin + AutoPost KI-Autopilot (27.03)
+- Sidebar-Backdrop Fix, neue Rail-Navigation
+- AutoPost-Box Mobile optimiert, KI-Autopilot Feature
 
 ---
 
@@ -70,19 +84,29 @@
 ### 1. Auth und Token-System — Refresh-Mismatch
 **Problem:** Backend liest Refresh-Token aus HttpOnly-Cookie, Frontend sendet per POST-Body aus localStorage.
 **Loesung:** Frontend auf Cookie umstellen — fetch mit `credentials: 'include'`.
-**Dateien:** `app.js` → `API.refreshToken()`, `AuthController.php` → `refresh()`
 
 ### 2. SuperAdmin Route-Absicherung
 **Problem:** Kein separates `superadmin`-Flag im Router — jeder Admin kann auf `/superadmin/*` zugreifen.
 **Loesung:** `{ superadmin: true }` Flag + Pruefung in `Router.resolve()`.
 
 ### 3. Stripe Setup (Launch-Blocker!)
-**Aufwand:** `STRIPE_SECRET_KEY` + `STRIPE_WEBHOOK_SECRET` in `.env`, Webhook registrieren
+`STRIPE_SECRET_KEY` + `STRIPE_WEBHOOK_SECRET` in `.env`, Webhook registrieren.
 
 ### 4. DSGVO: DPAs mit KI-Providern
-**Problem:** Keine Auftragsverarbeitungsvertraege mit Google (Gemini), OpenAI, Anthropic.
-**Loesung:** DPAs abschliessen + Datenschutzerklaerung erweitern.
-**Status:** Pseudonymisierung technisch umgesetzt, rechtliche Vertraege offen
+Keine Auftragsverarbeitungsvertraege mit Google (Gemini), OpenAI, Anthropic.
+
+---
+
+## OFFENE BUGS (Prioritaet)
+
+| # | Bug | Datei | Prioritaet |
+|---|-----|-------|-----------|
+| A | FFmpeg Index-Mismatch Multi-Slide | EnhancedVideoRenderer.php | HOCH |
+| B | 1 Kurs/Cron-Run → 8h fuer 100 Kurse | CourseGenerationQueueHandler.php | MITTEL |
+| C | 3 fal.ai Bilder/Lektion = teuer | CourseGeneratorPipeline.php | MITTEL |
+| D | Pexels ohne Rate-Limit | PexelsService.php | NIEDRIG |
+| E | BUG-7 Doppelter Skeleton CSS | admin-home.js + greeting-patch | NIEDRIG |
+| F | BUG-8 Cleanup Interval Race Condition | admin-home.js (300ms setInterval) | NIEDRIG |
 
 ---
 
@@ -90,13 +114,12 @@
 
 | # | Massnahme | Status |
 |---|-----------|--------|
-| 1 | PromptAnonymizerService (PII-Pseudonymisierung) | Erledigt |
-| 2 | DPA mit Google (Gemini API) abschliessen | TODO |
-| 3 | DPA mit OpenAI abschliessen | TODO |
-| 4 | DPA mit Anthropic (Claude API) abschliessen | TODO |
-| 5 | Datenschutzerklaerung: KI-Hinweis-Textbaustein | TODO |
-| 6 | Consent-Banner beim ersten Chat-Oeffnen | TODO |
-| 7 | EU-gehostete Modelle als Option (Mistral EU) | Spaeter |
+| 1 | PromptAnonymizerService (PII) | Erledigt |
+| 2 | DPA Google (Gemini) | TODO |
+| 3 | DPA OpenAI | TODO |
+| 4 | DPA Anthropic (Claude) | TODO |
+| 5 | Datenschutzerklaerung KI-Hinweis | TODO |
+| 6 | Consent-Banner Chat | TODO |
 
 ---
 
@@ -118,12 +141,10 @@
 | # | Aufgabe | Status |
 |---|---------|--------|
 | 1 | Stripe Setup (.env + Webhook) | Launch-Blocker |
-| 2 | Digistore24 Setup (Produkte + IPN) | TODO |
+| 2 | PEXELS_API_KEY in .env setzen | TODO (kostenlos) |
 | 3 | Cronjobs einrichten (CloudPanel) | TODO |
-| 4 | composer dump-autoload (neue Services) | Nach Deploy |
+| 4 | Monitoring (UptimeRobot) | TODO |
 | 5 | SSL Wildcard | ERLEDIGT |
-| 6 | Monitoring (UptimeRobot) | TODO |
-| 7 | AutoPost Autopilot Cron (woechentlich) | TODO |
 
 ---
 
@@ -131,40 +152,26 @@
 
 | # | Feature | Prioritaet |
 |---|---------|-----------|
-| 1 | Avatar-Videos (MuseTalk + RunPod) | Q3 |
-| 2 | Live Avatar 1:1 (Tavus CVI) | Q4 |
-| 3 | Remotion Video-Generierung | Q2 |
-| 4 | Funnel-Marktplatz | Q2 |
-| 5 | Custom Domains (White-Label) | Q3 |
-| 6 | API fuer Entwickler | Q4 |
-| 7 | EU-Modelle (Mistral/Aleph Alpha) | Q2 |
+| 1 | Kurs-Preview vor Produktion | Q2 |
+| 2 | Avatar-Videos (MuseTalk + RunPod) | Q3 |
+| 3 | Live Avatar 1:1 (Tavus CVI) | Q4 |
+| 4 | Remotion Video-Generierung | Q2 |
+| 5 | Funnel-Marktplatz | Q2 |
+| 6 | Custom Domains (White-Label) | Q3 |
+| 7 | Ad Analytics (Google Ads OAuth) | Q2 |
+| 8 | Parallele Kursproduktion (Worker-Pool) | Q2 |
+| 9 | Kurs-Video Qualitaets-Score | Q2 |
 
 ---
 
-## ZUSAMMENFASSUNG (Stand 27.03.2026)
+## ZUSAMMENFASSUNG (Stand 03.04.2026)
 
 | Kategorie | Gesamt | Erledigt | Offen |
 |-----------|--------|----------|-------|
 | Kritische Fixes | 4 | 0 | 4 |
-| DSGVO-Massnahmen | 7 | 1 | 6 |
+| Offene Bugs | 6 | 0 | 6 |
+| DSGVO-Massnahmen | 6 | 1 | 5 |
 | Fehlende Seiten | 6 | 0 | 6 |
-| Server/Deployment | 7 | 1 | 6 |
-| Nach Launch | 7 | 0 | 7 |
-| **GESAMT** | **31** | **2** | **29** |
-
----
-
-## NAECHSTE SCHRITTE (Prioritaet)
-
-```
-1. Deploy + composer dump-autoload                → 5 Min
-2. scripts.json: admin-autopost-autopilot.js reg. → 2 Min
-3. Stripe Setup (.env + Webhook)                  → 30 Min
-4. Auth-Fix (Token-Refresh Cookie)                → 30 Min
-5. SuperAdmin Route-Absicherung                   → 15 Min
-6. Cronjobs einrichten (inkl. Autopilot weekly)   → 15 Min
-7. DPAs abschliessen (Google/OpenAI/Anthropic)    → 1 Std
-8. Consent-Banner beim ersten Chat                → 30 Min
-9. Monitoring (UptimeRobot)                       → 15 Min
-10. Finaler Mobile-Test (alle Admin-Seiten)       → 1 Std
-```
+| Server/Deployment | 5 | 1 | 4 |
+| Nach Launch | 9 | 0 | 9 |
+| **GESAMT** | **36** | **2** | **34** |
