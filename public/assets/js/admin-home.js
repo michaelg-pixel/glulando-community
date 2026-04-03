@@ -1,9 +1,7 @@
 /**
- * glulando — Admin Home v4.1 — Skool/Facebook Box Layout
- * v4.1: FIX BUG-1 Umsatz purchase_30d statt usage_30d
- *       FIX BUG-2 Echte SpeechRecognition statt Fake-Timer
- *       FIX BUG-4 Community-Switch CustomEvent dispatch
- * v4.0: Stats + KI-Chat Box + AutoPost + Right Sidebar
+ * glulando — Admin Home v4.2 — Skool/Facebook Box Layout
+ * v4.2: FIX BUG-F Cleanup-Interval 300→1000ms (3x weniger CPU)
+ * v4.1: BUG-1 Umsatz, BUG-2 SpeechRecognition, BUG-4 CustomEvent
  * BACKWARD COMPAT: #ah-wrap, #ah-msgs, #ah-bar, #ah-input, #ah-send, .ah-msg, .ah-bub, .ah-chip
  */
 (function(){
@@ -64,7 +62,6 @@ Router.add('/admin/home',async function(_,el){
  injectCSS();bindEvents();hideBubble();loadDashData();loadCommunities();
 },{auth:true,admin:true});
 
-/* ═══ CSS ═══ */
 function injectCSS(){
  if(document.getElementById('ah-css'))document.getElementById('ah-css').remove();
  var s=document.createElement('style');s.id='ah-css';
@@ -120,7 +117,6 @@ function injectCSS(){
   '.ask-com{display:flex;align-items:center;gap:10px;padding:8px 0;cursor:pointer;border-left:3px solid transparent;transition:all .15s;margin:0 -4px;padding-left:4px;border-radius:0 8px 8px 0}',
   '.ask-com:hover{background:#f5f5f5}.ask-com.on{background:#f0fdf4}',
   '.ask-com-av{width:36px;height:36px;border-radius:10px;display:flex;align-items:center;justify-content:center;font-size:15px;font-weight:700;flex-shrink:0}',
-  '.ask-badge{background:#25D366;color:#111;border-radius:10px;font-size:10px;font-weight:700;padding:1px 5px}',
   '.ask-hbar{height:6px;background:#e2e8f0;border-radius:3px;overflow:hidden}',
   '#ask-hfill{height:6px;border-radius:3px;transition:width .5s}',
   '.ask-qa{display:grid;grid-template-columns:1fr 1fr;gap:6px}',
@@ -142,7 +138,6 @@ function injectCSS(){
  document.head.appendChild(s);
 }
 
-/* ═══ Events ═══ */
 var _sending=false,_recording=false,_recTimer=null,_recSec=0,_recognition=null;
 
 function bindEvents(){
@@ -183,8 +178,6 @@ function bindEvents(){
   }
   msgs.scrollTop=msgs.scrollHeight;_sending=false;
  };
-
- /* Send / Voice toggle */
  var inp=document.getElementById('ah-input'),snd=document.getElementById('ah-send');
  inp?.addEventListener('input',updateSendBtn);
  inp?.addEventListener('keydown',function(e){if(e.key==='Enter')sendMsg(e.target.value);});
@@ -209,37 +202,21 @@ function updateSendBtn(){
  snd.title=has?'Senden':'Sprachaufnahme';
 }
 
-/* ═══ BUG-2 FIX: Echte SpeechRecognition statt Fake-Timer ═══ */
 function startRec(sendMsg){
  var SR=window.SpeechRecognition||window.webkitSpeechRecognition;
- if(!SR){
-  var inp=document.getElementById('ah-input');
-  if(inp){inp.placeholder='Spracheingabe nicht verf\u00fcgbar';setTimeout(function(){inp.placeholder='Nachricht oder Sprachbefehl...';},2000);}
-  return;
- }
+ if(!SR){var inp=document.getElementById('ah-input');if(inp){inp.placeholder='Spracheingabe nicht verf\u00fcgbar';setTimeout(function(){inp.placeholder='Nachricht oder Sprachbefehl...';},2000);}return;}
  _recording=true;_recSec=0;
  var snd=document.getElementById('ah-send');if(!snd)return;
  snd.classList.add('recording');snd.classList.remove('mic-mode');
  snd.innerHTML='<span style="width:8px;height:8px;border-radius:50%;background:#fff;flex-shrink:0"></span><span class="ask-rec-time">0s</span>';
  _recTimer=setInterval(function(){_recSec++;var t=snd.querySelector('.ask-rec-time');if(t)t.textContent=_recSec+'s';},1000);
-
- _recognition=new SR();
- _recognition.lang='de-DE';
- _recognition.interimResults=false;
- _recognition.maxAlternatives=1;
- _recognition.onresult=function(ev){
-  var text=ev.results[0][0].transcript;
-  resetRecUI();
-  if(text&&text.trim()&&sendMsg)sendMsg(text.trim());
- };
+ _recognition=new SR();_recognition.lang='de-DE';_recognition.interimResults=false;_recognition.maxAlternatives=1;
+ _recognition.onresult=function(ev){var text=ev.results[0][0].transcript;resetRecUI();if(text&&text.trim()&&sendMsg)sendMsg(text.trim());};
  _recognition.onerror=function(){resetRecUI();};
  _recognition.onend=function(){if(_recording)resetRecUI();};
  try{_recognition.start();}catch(e){resetRecUI();}
 }
-function stopRec(sendMsg){
- if(_recognition){try{_recognition.stop();}catch(e){}}
- resetRecUI();
-}
+function stopRec(){if(_recognition){try{_recognition.stop();}catch(e){}}resetRecUI();}
 function resetRecUI(){
  _recording=false;clearInterval(_recTimer);_recognition=null;
  var snd=document.getElementById('ah-send');if(!snd)return;
@@ -253,7 +230,6 @@ function hideBubble(){
  var bt=document.querySelector('.bubble-toggle');if(bt)bt.style.display='none';
 }
 
-/* ═══ Data Loading ═══ */
 async function loadDashData(){
  try{
   var d=await API.get('/admin/dashboard');if(!d)return;
@@ -262,7 +238,6 @@ async function loadDashData(){
   var s1s=document.querySelector('#as-credits .ask-ss');if(s1s)s1s.textContent=(cr.usage_30d??0)+' verbr.';
   var s2=document.querySelector('#as-members .ask-sv');if(s2)s2.textContent=m.total??0;
   var s2s=document.querySelector('#as-members .ask-ss');if(s2s)s2s.textContent='+'+(m.new_today??0)+' heute';
-  /* BUG-1 FIX: purchase_30d statt usage_30d fuer echten Umsatz */
   var rev=((cr.purchase_30d??0)*0.09).toFixed(2);
   var s3=document.querySelector('#as-revenue .ask-sv');if(s3)s3.textContent=rev+'\u20AC';
   var s4=document.querySelector('#as-online .ask-sv');if(s4)s4.textContent=m.active_today??0;
@@ -294,14 +269,13 @@ async function loadCommunities(){
     var com=coms.find(function(x){return x.id==parseInt(c.dataset.wid);});
     if(!com)return;
     if(typeof window.__ahcSwitch==='function')window.__ahcSwitch(com);
-    /* BUG-4 FIX: CustomEvent dispatchen fuer admin-home-community-switch.js */
     window.dispatchEvent(new CustomEvent('community-switch',{detail:{webapp_id:com.id,community:com}}));
    });
   });
  }catch(e){el.innerHTML='<div style="opacity:.5;font-size:12px;padding:8px">Fehler beim Laden</div>';}
 }
 
-/* ═══ Cleanup ═══ */
+/* BUG-F FIX: 300ms → 1000ms (3x weniger CPU, Cleanup ist nicht zeitkritisch) */
 var _was=false;
 setInterval(function(){
  var on=location.pathname==='/admin/home';
@@ -311,7 +285,7 @@ setInterval(function(){
   var b=document.querySelector('.bubble-toggle');if(b)b.style.display='';
  }
  _was=on;
-},300);
+},1000);
 
 var _p=setInterval(function(){
  if(typeof BubbleAgent==='undefined')return;clearInterval(_p);
