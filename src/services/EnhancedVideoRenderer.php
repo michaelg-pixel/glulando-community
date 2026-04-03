@@ -1,8 +1,9 @@
 <?php
 /**
- * glulando.de — Enhanced Video Renderer v1.0
- * Entscheidet automatisch: Stock-Video B-Roll vs Multi-Slide Ken Burns
- * Visuelles Thema → Pexels B-Roll. Abstraktes Thema → Ken Burns Slideshow.
+ * glulando.de — Enhanced Video Renderer v1.1
+ * v1.1: FIX BUG-A FFmpeg Input-Index Mismatch in renderMultiSlide
+ *       FIX BUG-D Pexels Rate-Limit (usleep zwischen Calls)
+ * v1.0: Stock-Video B-Roll vs Multi-Slide Ken Burns
  */
 
 namespace Glulando\Services;
@@ -22,21 +23,18 @@ class EnhancedVideoRenderer
         if (!is_dir(self::VIDEO_DIR)) @mkdir(self::VIDEO_DIR, 0755, true);
     }
 
-    /**
-     * Haupt-Methode: Rendert ein Kurs-Video mit bestmoeglicher Qualitaet
-     * Gibt zurueck: ['success','file','duration_seconds','render_mode']
-     */
     public function render(string $audioPath, array $opts): array
     {
         $title = $opts['title'] ?? '';
         $topic = $opts['topic'] ?? $title;
         $chapNum = $opts['chapter_number'] ?? 0;
         $totalChaps = $opts['total_chapters'] ?? 0;
-        $images = $opts['images'] ?? []; // vorab generierte Bilder
+        $images = $opts['images'] ?? [];
 
-        // 1. Versuche Stock-Video wenn visuelles Thema + Pexels Key vorhanden
+        // 1. Stock-Video wenn visuelles Thema + Pexels Key
         $pexels = new PexelsService();
         if ($pexels->isConfigured() && $this->isVisualTopic($topic)) {
+            usleep(300000); // BUG-D FIX: Rate-Limit Schutz
             $keywords = $this->extractKeywords($topic);
             $videoPath = $pexels->fetchBestMatch($keywords);
             if ($videoPath) {
@@ -46,23 +44,21 @@ class EnhancedVideoRenderer
             }
         }
 
-        // 2. Fallback: Multi-Slide Ken Burns (wenn mehrere Bilder)
-        if (count($images) >= 2) {
-            $result = $this->renderMultiSlide($images, $audioPath, $title, $chapNum, $totalChaps);
+        // 2. Multi-Slide Ken Burns (wenn >= 2 gueltige Bilder)
+        $validImages = array_values(array_filter($images, 'file_exists'));
+        if (count($validImages) >= 2) {
+            $result = $this->renderMultiSlide($validImages, $audioPath, $title, $chapNum, $totalChaps);
             if ($result['success']) { $result['render_mode'] = 'multi_slide'; return $result; }
         }
 
-        // 3. Letzter Fallback: Standard-Standbild (alte Methode)
+        // 3. Fallback: Standbild
         $renderer = new VideoRenderService();
-        $image = $images[0] ?? $renderer->generateSlideImage($title, ($this->language === 'en' ? 'Lesson' : 'Lektion') . " {$chapNum}");
+        $image = $validImages[0] ?? $renderer->generateSlideImage($title, ($this->language === 'en' ? 'Lesson' : 'Lektion') . " {$chapNum}");
         $result = $renderer->render($image, $audioPath, $opts);
         $result['render_mode'] = 'static_slide';
         return $result;
     }
 
-    /**
-     * Stock-Video B-Roll + TTS Audio + Titel-Overlay
-     */
     private function renderWithBRoll(string $videoPath, string $audioPath, string $title, int $chapNum, int $total): array
     {
         $outFile = self::VIDEO_DIR . '/' . uniqid('broll_') . '.mp4';
@@ -72,7 +68,6 @@ class EnhancedVideoRenderer
         $safeTitle = $this->esc($title);
         $chapLabel = $chapNum > 0 ? $this->esc(($this->language === 'en' ? "Lesson {$chapNum}" : "Lektion {$chapNum}") . ($total ? ($this->language === 'en' ? " of {$total}" : " von {$total}") : '')) : '';
 
-        // Filter: Scale + Loop + Titel-Bar + Kapitel-Label
         $vf = "scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2:color=#0F172A";
         if ($title) {
             $vf .= ",drawbox=y=ih-100:w=iw:h=100:color=black@0.55:t=fill";
@@ -82,7 +77,6 @@ class EnhancedVideoRenderer
             $vf .= ",drawtext=fontfile=" . self::FONT . ":text='{$chapLabel}':fontcolor=white@0.8:fontsize=22:x=30:y=25:box=1:boxcolor=black@0.4:boxborderw=6";
         }
 
-        // -stream_loop -1 = endlos loopen, -shortest = stop bei Audio-Ende
         $cmd = sprintf(
             'ffmpeg -y -stream_loop -1 -i %s -i %s -vf "%s" '
             . '-c:v libx264 -preset fast -crf 22 -c:a aac -b:a 128k '
@@ -99,7 +93,9 @@ class EnhancedVideoRenderer
     }
 
     /**
-     * Multi-Slide Ken Burns: Mehrere Bilder mit Zoom/Pan-Effekt
+     * BUG-A FIX: Sequentieller Counter $idx statt PHP-Array-Index $i
+     * Vorher: $images mit Luecken → FFmpeg [2:v] referenziert obwohl nur Input 0,1 existieren
+     * Jetzt: $images ist schon pre-filtered (array_values), $idx = 0,1,2,... sequentiell
      */
     private function renderMultiSlide(array $images, string $audioPath, string $title, int $chapNum, int $total): array
     {
@@ -110,34 +106,29 @@ class EnhancedVideoRenderer
         $n = count($images);
         $durPerSlide = $audioDur / $n;
         $fps = 25;
-        $framesPerSlide = (int)ceil($durPerSlide * $fps);
+        $framesPerSlide = max(1, (int)ceil($durPerSlide * $fps));
 
-        // Zoompan-Filter pro Bild erstellen
         $inputs = '';
         $filters = '';
         $concatInputs = '';
 
-        foreach ($images as $i => $img) {
-            if (!file_exists($img)) continue;
+        // BUG-A FIX: $images ist bereits gefiltert (nur existierende Dateien)
+        // $idx laeuft sequentiell 0,1,2... = korrekte FFmpeg Input-Indices
+        foreach ($images as $idx => $img) {
             $inputs .= sprintf(' -loop 1 -t %s -i %s', $durPerSlide + 0.5, escapeshellarg($img));
 
-            // Abwechselnd: zoom in, zoom out, pan rechts
-            $zoomExpr = match ($i % 3) {
-                0 => "z='min(zoom+0.0008,1.25)'",       // langsam reinzoomen
-                1 => "z='if(eq(on,1),1.25,max(1.001,zoom-0.0008))'", // rauszoomen
-                2 => "z='1.15':x='(iw-iw/zoom)/2+((iw/zoom)*0.15)*on/{$framesPerSlide}'", // pan
+            $zoomExpr = match ($idx % 3) {
+                0 => "z='min(zoom+0.0008,1.25)'",
+                1 => "z='if(eq(on,1),1.25,max(1.001,zoom-0.0008))'",
+                2 => "z='1.15':x='min(iw,max(0,(iw-iw/zoom)/2+((iw/zoom)*0.1)*on/{$framesPerSlide}))'",
             };
 
-            $filters .= "[{$i}:v]scale=3840:2160,{$zoomExpr}:d={$framesPerSlide}:s=1920x1080:fps={$fps}[v{$i}];";
-            $concatInputs .= "[v{$i}]";
+            $filters .= "[{$idx}:v]scale=3840:2160,zoompan={$zoomExpr}:d={$framesPerSlide}:s=1920x1080:fps={$fps}[v{$idx}];";
+            $concatInputs .= "[v{$idx}]";
         }
 
-        $actualN = count(array_filter($images, 'file_exists'));
-        if ($actualN < 2) return ['success' => false, 'error' => 'Zu wenige Bilder'];
+        $filters .= "{$concatInputs}concat=n={$n}:v=1:a=0[slideshow]";
 
-        $filters .= "{$concatInputs}concat=n={$actualN}:v=1:a=0[slideshow]";
-
-        // Titel-Overlay
         $overlays = '';
         if ($title) {
             $safe = $this->esc($title);
@@ -147,26 +138,24 @@ class EnhancedVideoRenderer
             $overlays .= ";[slideshow]null[final]";
         }
 
+        // Audio-Input ist nach allen Bild-Inputs → Index = $n
         $cmd = sprintf(
             'ffmpeg -y%s -i %s -filter_complex "%s%s" -map "[final]" -map %d:a '
             . '-c:v libx264 -preset fast -crf 22 -c:a aac -b:a 128k '
             . '-shortest -pix_fmt yuv420p -movflags +faststart %s 2>&1',
             $inputs, escapeshellarg($audioPath),
-            $filters, $overlays, $actualN,
+            $filters, $overlays, $n,
             escapeshellarg($outFile)
         );
 
         exec($cmd, $output, $code);
         if ($code !== 0 || !file_exists($outFile)) {
-            error_log("MultiSlide FFmpeg error: " . implode("\n", array_slice($output, -5)));
+            error_log("MultiSlide FFmpeg: " . implode("\n", array_slice($output, -5)));
             return ['success' => false, 'error' => 'Multi-slide render failed'];
         }
         return ['success' => true, 'file' => $outFile, 'duration_seconds' => $this->getDuration($outFile)];
     }
 
-    /**
-     * Erkennt ob ein Thema visuell ist (= Stock-Video sinnvoll)
-     */
     private function isVisualTopic(string $topic): bool
     {
         $visual = ['fitness','sport','yoga','workout','kochen','cooking','food','rezept','recipe',
@@ -179,26 +168,14 @@ class EnhancedVideoRenderer
         return false;
     }
 
-    /**
-     * Suchbegriffe fuer Pexels aus Kurstitel extrahieren
-     */
     private function extractKeywords(string $topic): string
     {
-        // Stoppwoerter entfernen, max 3 Keywords
         $stop = ['der','die','das','und','fuer','mit','von','zu','ein','eine','wie','dein','your','the','and','for','with','how','to','a','an'];
-        $words = preg_split('/[\s\-—:]+/', mb_strtolower($topic));
+        $words = preg_split('/[\s\-\x{2014}:]+/u', mb_strtolower($topic));
         $words = array_filter($words, fn($w) => mb_strlen($w) > 2 && !in_array($w, $stop));
         return implode(' ', array_slice(array_values($words), 0, 3));
     }
 
-    private function esc(string $t): string
-    {
-        return str_replace(["'",":","\\","%"], ["'\\\\''","\\\\:","\\\\\\\\","%%"], $t);
-    }
-
-    private function getDuration(string $file): int
-    {
-        $out = shell_exec("ffprobe -v error -show_entries format=duration -of csv=p=0 " . escapeshellarg($file) . " 2>/dev/null");
-        return (int)round((float)trim($out ?: '0'));
-    }
+    private function esc(string $t): string { return str_replace(["'",":","\\","%"], ["'\\\\''","\\\\:","\\\\\\\\","%%"], $t); }
+    private function getDuration(string $file): int { $o = shell_exec("ffprobe -v error -show_entries format=duration -of csv=p=0 " . escapeshellarg($file) . " 2>/dev/null"); return (int)round((float)trim($o ?: '0')); }
 }
