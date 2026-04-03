@@ -1,9 +1,9 @@
 <?php
 /**
- * glulando — Admin Generator & Wizard Routes v1.9
+ * glulando — Admin Generator & Wizard Routes v2.0
+ * v2.0: + Course Production (Massen-Kursproduktion Dashboard)
  * v1.9: + Niche Research (KI-Nischen-Finder fuer Massen-Kursproduktion)
  * v1.8: + Content Toolkit (Carousel, QuoteCard, Thumbnail, Batch, Repurpose, Hooks)
- * v1.7: + Story-Slides + Story→Reel
  */
 
 use Glulando\Controllers\ContentGeneratorController;
@@ -11,6 +11,7 @@ use Glulando\Controllers\CourseGeneratorController;
 use Glulando\Controllers\CourseWizardController;
 use Glulando\Controllers\CourseCoachController;
 use Glulando\Controllers\NicheResearchController;
+use Glulando\Controllers\CourseProductionController;
 use Glulando\Controllers\WebinarWizardController;
 use Glulando\Controllers\VslWizardController;
 use Glulando\Controllers\VslWizardExtController;
@@ -32,6 +33,12 @@ return function ($r) {
     $r->post('/niche-research/select', [NicheResearchController::class, 'selectCourses']);
     $r->get('/niche-research/list', [NicheResearchController::class, 'listResearch']);
     $r->get('/niche-research/{id}', [NicheResearchController::class, 'getResearch']);
+
+    // ═══ Course Production (Massen-Produktion steuern) ═══
+    $r->get('/course-production/{id}', [CourseProductionController::class, 'getStatus']);
+    $r->post('/course-production/{id}/start', [CourseProductionController::class, 'startProduction']);
+    $r->post('/course-production/{id}/pause', [CourseProductionController::class, 'pauseProduction']);
+    $r->post('/course-production/{id}/retry-failed', [CourseProductionController::class, 'retryFailed']);
 
     // ═══ Reel / Short Generator ═══
     $r->post('/generate/reel-preview', [ReelGeneratorController::class, 'preview']);
