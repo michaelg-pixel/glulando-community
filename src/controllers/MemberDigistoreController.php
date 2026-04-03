@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Member Digistore24 Webhook Controller v2.3
+ * glulando.de — Member Digistore24 Webhook Controller v2.4
+ * v2.4: + Tier-basierter Kursverkauf (custom=course_{id} + Preisstufen)
  * v2.3: + Booking-Checkout Erkennung (custom=booking_{id})
  * v2.2: + signup_source_id, DigistoreTrackingService
  * v2.1: + ProductDeliveryService
@@ -68,8 +69,9 @@ class MemberDigistoreController
         $orderId = $data['order_id'] ?? '';
         if (empty($email) || empty($productId)) return;
 
-        // === BOOKING CHECKOUT (custom=booking_{id}) ===
         $custom = $data['custom'] ?? '';
+
+        // === BOOKING CHECKOUT (custom=booking_{id}) ===
         if (str_starts_with($custom, 'booking_')) {
             $bookingId = (int)substr($custom, 8);
             if ($bookingId > 0) {
@@ -86,12 +88,39 @@ class MemberDigistoreController
         );
         if ($creditPkg) { $this->handleCreditPurchase($creditPkg, $email, $webappId, $orderId, $firstName, $lastName); return; }
 
-        // === KURS-ZUGANG ===
+        // === TIER-BASIERTER KURSVERKAUF (custom=course_{id}) ===
+        $tier = $this->db->queryOne(
+            "SELECT id, name, price_eur FROM course_price_tiers WHERE digistore_product_id = ? AND webapp_id = ? AND active = 1",
+            [$productId, $webappId]
+        );
+        if ($tier && str_starts_with($custom, 'course_')) {
+            $courseId = (int)substr($custom, 7);
+            $course = $this->db->queryOne(
+                "SELECT id, title, access_level FROM courses WHERE id = ? AND webapp_id = ? AND status = 'published'",
+                [$courseId, $webappId]
+            );
+            if ($course) {
+                error_log("[MemberDS24] Tier-Kauf: Tier '{$tier->name}' ({$tier->price_eur} EUR), Kurs #{$courseId}");
+                $this->enrollMember($email, $firstName, $lastName, $orderId, $course, $webappId);
+                return;
+            }
+            error_log("[MemberDS24] Tier-Kauf: Kurs #{$courseId} nicht gefunden fuer Webapp {$webappId}");
+        }
+
+        // === DIREKTER KURS-ZUGANG (1:1 Produkt-Mapping) ===
         $course = $this->db->queryOne("SELECT id, title, access_level FROM courses WHERE webapp_id = ? AND digistore_product_id = ? AND status = 'published'", [$webappId, $productId]);
         $mapping = null;
         if (!$course) { $mapping = $this->db->queryOne("SELECT * FROM digistore_product_mappings WHERE webapp_id = ? AND digistore_product_id = ? AND active = 1", [$webappId, $productId]); }
         if (!$course && !$mapping) { error_log("[MemberDS24] Unbekanntes Produkt {$productId}"); return; }
 
+        $this->enrollMember($email, $firstName, $lastName, $orderId, $course, $webappId, $mapping);
+    }
+
+    /**
+     * Shared: Member anlegen/finden + Kurs freischalten + E-Mail senden
+     */
+    private function enrollMember(string $email, string $firstName, string $lastName, string $orderId, ?object $course, int $webappId, ?object $mapping = null): void
+    {
         $webapp = $this->db->queryOne("SELECT tenant_id, subdomain, name FROM webapps WHERE id = ?", [$webappId]);
         if (!$webapp) return;
         $tenantId = (int)$webapp->tenant_id;
@@ -150,13 +179,28 @@ class MemberDigistoreController
     private function handleRefund(array $data, int $webappId): void
     {
         $email = trim($data['email'] ?? ''); $productId = $data['product_id'] ?? '';
+        $custom = $data['custom'] ?? '';
         if (empty($email)) return;
+
+        // Credit-Refund
         $creditPkg = $this->db->queryOne("SELECT id, credits, name FROM credit_packages WHERE digistore_product_id = ? AND active = 1 AND (webapp_id = ? OR webapp_id IS NULL) ORDER BY webapp_id DESC LIMIT 1", [$productId, $webappId]);
         $webapp = $this->db->queryOne("SELECT tenant_id FROM webapps WHERE id = ?", [$webappId]);
         if (!$webapp) return;
         $user = $this->db->queryOne("SELECT id FROM users WHERE email = ? AND tenant_id = ?", [$email, $webapp->tenant_id]);
         if (!$user) return;
         if ($creditPkg) { (new CreditService())->deduct($user->id, $webappId, (int) $creditPkg->credits, 'refund', "Digistore24 Refund: -{$creditPkg->credits} Credits ({$creditPkg->name})"); return; }
+
+        // Tier-basierter Refund: Kurs-ID aus custom-Parameter
+        $courseId = null;
+        if (str_starts_with($custom, 'course_')) {
+            $courseId = (int)substr($custom, 7);
+        }
+        if ($courseId) {
+            (new ProductDeliveryService())->revokeCourse((int)$user->id, $courseId, $webappId);
+            return;
+        }
+
+        // Direkter Kurs-Refund
         $course = $this->db->queryOne("SELECT id FROM courses WHERE webapp_id = ? AND digistore_product_id = ?", [$webappId, $productId]);
         if ($course) { (new ProductDeliveryService())->revokeCourse((int)$user->id, (int)$course->id, $webappId); }
     }
