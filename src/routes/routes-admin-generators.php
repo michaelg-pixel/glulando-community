@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — Admin Generator & Wizard Routes v1.8
+ * glulando — Admin Generator & Wizard Routes v1.9
+ * v1.9: + Niche Research (KI-Nischen-Finder fuer Massen-Kursproduktion)
  * v1.8: + Content Toolkit (Carousel, QuoteCard, Thumbnail, Batch, Repurpose, Hooks)
  * v1.7: + Story-Slides + Story→Reel
  */
@@ -9,6 +10,7 @@ use Glulando\Controllers\ContentGeneratorController;
 use Glulando\Controllers\CourseGeneratorController;
 use Glulando\Controllers\CourseWizardController;
 use Glulando\Controllers\CourseCoachController;
+use Glulando\Controllers\NicheResearchController;
 use Glulando\Controllers\WebinarWizardController;
 use Glulando\Controllers\VslWizardController;
 use Glulando\Controllers\VslWizardExtController;
@@ -24,6 +26,13 @@ use Glulando\Controllers\StoryGeneratorController;
 use Glulando\Controllers\ContentToolkitController;
 
 return function ($r) {
+    // ═══ Niche Research (Massen-Kursproduktion) ═══
+    $r->post('/niche-research/analyze', [NicheResearchController::class, 'analyze']);
+    $r->post('/niche-research/more', [NicheResearchController::class, 'loadMore']);
+    $r->post('/niche-research/select', [NicheResearchController::class, 'selectCourses']);
+    $r->get('/niche-research/list', [NicheResearchController::class, 'listResearch']);
+    $r->get('/niche-research/{id}', [NicheResearchController::class, 'getResearch']);
+
     // ═══ Reel / Short Generator ═══
     $r->post('/generate/reel-preview', [ReelGeneratorController::class, 'preview']);
     $r->post('/generate/reel', [ReelGeneratorController::class, 'generate']);
