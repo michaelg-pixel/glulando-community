@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Course Checkout Controller v1.1
+ * glulando.de — Course Checkout Controller v1.2
+ * v1.2: Fix redundante DB-Init in updateTier
  * v1.1: + digistore_product_id bei Tier-Erstellung
  */
 
@@ -66,7 +67,6 @@ class CourseCheckoutController
         if (empty($fields)) { Response::error('Keine Felder zum Aktualisieren.', 422); return; }
 
         $vals[] = $tierId; $vals[] = $wid;
-        $this->db = Database::getInstance();
         $this->db->execute("UPDATE course_price_tiers SET " . implode(', ', $fields) . " WHERE id = ? AND webapp_id = ?", $vals);
 
         Response::success(null, 'Preisstufe aktualisiert.');
