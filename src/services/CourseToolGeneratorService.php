@@ -1,19 +1,13 @@
 <?php
 /**
- * glulando.de — Course Tool Generator Service v1.0
- * KI generiert Mini-Tools passend zu Videokursen:
+ * glulando.de — Course Tool Generator Service v1.1
+ * v1.1: Tools sind 100% client-side — KEINE API-Kosten im Betrieb
+ *        Nur die einmalige Erstellung kostet Credits (KI schreibt Code)
+ *        Danach laeuft alles mit purem HTML/CSS/JS — ohne KI, ohne API
  *
  * Phase 1: generateIdeas() — KI schlaegt 1-2 Tools pro Kurs vor
- * Phase 2: buildTool() — KI schreibt funktionsfaehigen HTML/JS Code
- *
- * Tool-Typen: Calculator, Tracker, Planner, Generator, Checker, Quiz, Template
- * Persistenz: Tools koennen User-Daten dauerhaft speichern (course_tool_user_data)
- *
- * Beispiele:
- *   Instagram-Kurs → Hashtag-Generator, Content-Kalender
- *   Fitness-Kurs → Workout-Tracker, BMI-Rechner
- *   Finance-Kurs → Budget-Planer, ROI-Rechner
- *   Koch-Kurs → Rezept-Skalierer, Ernaehrungsrechner
+ * Phase 2: buildTool() — KI schreibt HTML/JS Code (einmalig)
+ * Runtime: Tool laeuft standalone, KEINE laufenden Kosten
  */
 
 namespace Glulando\Services;
@@ -32,71 +26,64 @@ class CourseToolGeneratorService
     }
 
     // ═══════════════════════════════════════════
-    // Phase 1: Tool-Ideen generieren
+    // Phase 1: Tool-Ideen (einmalig, ~1 Credit)
     // ═══════════════════════════════════════════
 
-    /**
-     * KI schlaegt 1-2 Mini-Tools pro Kurs vor
-     * Wird nach Kurserstellung aufgerufen
-     */
     public function generateIdeas(int $courseId, int $webappId): array
     {
         $course = $this->db->queryOne(
-            "SELECT title, description, niche, target_audience, category FROM courses WHERE id = ?",
+            "SELECT title, description, niche, target_audience FROM courses WHERE id = ?",
             [$courseId]
         );
         if (!$course) return [];
 
-        // Lektionen laden fuer Kontext
         $lessons = $this->db->query(
-            "SELECT title, description FROM course_videos WHERE course_id = ? ORDER BY sort_order LIMIT 10",
+            "SELECT title FROM course_videos WHERE course_id = ? ORDER BY sort_order LIMIT 10",
             [$courseId]
         );
         $lessonList = implode(', ', array_map(fn($l) => $l->title, $lessons ?: []));
 
         $prompt = "Kurs: \"{$course->title}\"\n"
-            . "Beschreibung: {$course->description}\n"
             . "Zielgruppe: {$course->target_audience}\n"
             . "Lektionen: {$lessonList}\n\n"
-            . "Schlage 1-2 kleine Web-Tools vor die perfekt zu diesem Kurs passen.\n"
-            . "Die Tools sollen dem Kursteilnehmer einen echten Mehrwert bieten.\n\n"
-            . "Tool-Typen: calculator, tracker, planner, generator, checker, quiz, template\n\n"
-            . "Beispiele guter Tools:\n"
-            . "- Instagram-Kurs → Hashtag-Generator, Posting-Zeitplaner\n"
-            . "- Fitness-Kurs → Workout-Tracker, Kalorien-Rechner\n"
-            . "- Finance-Kurs → Budget-Planer, Zinseszins-Rechner\n"
-            . "- Ernaehrungs-Kurs → Makro-Rechner, Meal-Planer\n\n"
-            . "NUR JSON-Array:\n"
-            . "[{\"name\": \"Tool-Name\", \"description\": \"Was es tut (1 Satz)\", "
-            . "\"tool_type\": \"calculator\", \"icon\": \"📊\", "
-            . "\"has_persistence\": true, \"storage_fields\": [\"field1\", \"field2\"], "
-            . "\"wow_factor\": \"Warum der User begeistert sein wird\"}]";
+            . "Schlage 1-2 kleine OFFLINE-Tools vor die zum Kurs passen.\n\n"
+            . "WICHTIG — die Tools muessen OHNE KI und OHNE externe APIs funktionieren!\n"
+            . "Nur reine JavaScript-Logik: Berechnungen, Formeln, Zufallsgeneratoren, Tracker, Timer.\n\n"
+            . "Gute Beispiele (funktionieren rein mit JS):\n"
+            . "- BMI-Rechner (Formel: kg / m²)\n"
+            . "- Kalorien-Rechner (Harris-Benedict-Formel)\n"
+            . "- Hashtag-Generator (zufaellige Kombination aus Wortlisten)\n"
+            . "- Posting-Zeitplaner (Kalender + localStorage)\n"
+            . "- Workout-Tracker (Saetze/Wiederholungen zaehlen)\n"
+            . "- Zinseszins-Rechner (Zinsformel)\n"
+            . "- Farb-Palette-Generator (HSL-Algorithmus)\n"
+            . "- Checkliste (abhakbare Items + Fortschrittsbalken)\n"
+            . "- Quiz (vordefinierte Fragen + Auswertung)\n"
+            . "- Timer/Stoppuhr (setInterval)\n\n"
+            . "VERBOTEN: Tools die KI-APIs, externe Dienste oder fetch() zu Drittanbietern brauchen!\n\n"
+            . "NUR JSON:\n"
+            . "[{\"name\": \"Name\", \"description\": \"Was es tut\", "
+            . "\"tool_type\": \"calculator\", \"icon\": \"\xF0\x9F\x93\x8A\", "
+            . "\"has_persistence\": true, \"storage_fields\": [\"entries\"], "
+            . "\"js_logic\": \"Kurz: welche Formel/Logik wird genutzt\"}]";
 
         try {
             $r = $this->ai->chat(
-                'Du bist ein Produkt-Designer. Erstelle Mini-Tool-Ideen. NUR JSON, kein Markdown.',
+                'Erstelle Tool-Ideen die rein mit JavaScript funktionieren. KEINE APIs, KEINE KI. NUR JSON.',
                 [['role' => 'user', 'content' => $prompt]],
-                '', $webappId, 0.8, 800
+                '', $webappId, 0.8, 600
             );
             $ideas = $this->parseJson($r['content'] ?? '');
             if (!is_array($ideas) || empty($ideas)) return [];
 
-            // In DB speichern
             foreach ($ideas as $idea) {
                 $this->db->insert(
                     "INSERT INTO course_tools (webapp_id, course_id, name, description, tool_type, icon, has_persistence, storage_schema, code_status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'idea')",
-                    [
-                        $webappId, $courseId,
-                        $idea['name'] ?? 'Tool',
-                        $idea['description'] ?? '',
-                        $idea['tool_type'] ?? 'calculator',
-                        $idea['icon'] ?? "\xF0\x9F\x9B\xA0",
-                        !empty($idea['has_persistence']) ? 1 : 0,
-                        json_encode($idea['storage_fields'] ?? []),
-                    ]
+                    [$webappId, $courseId, $idea['name'] ?? 'Tool', $idea['description'] ?? '',
+                     $idea['tool_type'] ?? 'calculator', $idea['icon'] ?? "\xF0\x9F\x9B\xA0",
+                     !empty($idea['has_persistence']) ? 1 : 0, json_encode($idea['storage_fields'] ?? [])]
                 );
             }
-
             return $ideas;
         } catch (\Throwable $e) {
             error_log("CourseToolGen Ideas: " . $e->getMessage());
@@ -105,56 +92,61 @@ class CourseToolGeneratorService
     }
 
     // ═══════════════════════════════════════════
-    // Phase 2: Tool-Code generieren
+    // Phase 2: Code generieren (einmalig, ~2 Credits)
     // ═══════════════════════════════════════════
 
-    /**
-     * KI schreibt den kompletten HTML/CSS/JS Code fuer ein Tool
-     */
     public function buildTool(int $toolId, int $webappId): bool
     {
         $tool = $this->db->queryOne("SELECT * FROM course_tools WHERE id = ?", [$toolId]);
         if (!$tool) return false;
 
         $this->db->execute("UPDATE course_tools SET code_status = 'generating' WHERE id = ?", [$toolId]);
-
         $course = $this->db->queryOne("SELECT title FROM courses WHERE id = ?", [$tool->course_id]);
-        $storageFields = json_decode($tool->storage_schema ?: '[]', true);
 
-        $persistenceApi = '';
+        // Persistenz-Code: nur internes Glulando API (kostenlos)
+        $persistBlock = '';
         if ($tool->has_persistence) {
-            $persistenceApi = "\n\nDas Tool hat Datenpersistenz. Nutze diese JS-Funktionen:\n"
-                . "async function loadData(key) {\n"
-                . "  const r = await fetch('/api/v1/tool-data/{$toolId}/' + key, {headers: {'Authorization': 'Bearer ' + getToken()}});\n"
-                . "  return r.ok ? (await r.json()).data?.value : null;\n"
+            $persistBlock = "\n\nDATEN SPEICHERN (optional, Glulando-intern, kostet nichts):\n"
+                . "Nutze localStorage als primaeren Speicher.\n"
+                . "Zusaetzlich Server-Sync ueber diese Funktionen:\n"
+                . "```\n"
+                . "async function serverLoad(key) {\n"
+                . "  try { const r = await fetch('/api/v1/tool-data/{$toolId}/' + key,\n"
+                . "    {headers:{'Authorization':'Bearer '+localStorage.getItem('jwt_token')}})\n"
+                . "    return r.ok ? (await r.json()).data?.value : null } catch(e) { return null }\n"
                 . "}\n"
-                . "async function saveData(key, value) {\n"
-                . "  await fetch('/api/v1/tool-data/{$toolId}/' + key, {method:'POST', headers:{'Content-Type':'application/json','Authorization':'Bearer '+getToken()}, body:JSON.stringify({value})});\n"
-                . "}\n"
-                . "function getToken() { return localStorage.getItem('jwt_token') || ''; }\n"
-                . "Speicherbare Felder: " . implode(', ', $storageFields);
+                . "async function serverSave(key, val) {\n"
+                . "  try { await fetch('/api/v1/tool-data/{$toolId}/' + key,\n"
+                . "    {method:'POST', headers:{'Content-Type':'application/json',\n"
+                . "    'Authorization':'Bearer '+localStorage.getItem('jwt_token')},\n"
+                . "    body:JSON.stringify({value:val})}) } catch(e) {}\n"
+                . "}\n```\n"
+                . "Lade beim Start aus localStorage (schnell) und dann aus Server (Backup).\n"
+                . "Speichere bei jeder Aenderung in localStorage + debounced zum Server.\n";
         }
 
-        $prompt = "Erstelle ein komplettes, funktionsfaehiges Mini-Web-Tool:\n\n"
+        $prompt = "Erstelle ein KOMPLETT STANDALONE Mini-Web-Tool:\n\n"
             . "Tool: \"{$tool->name}\"\n"
             . "Beschreibung: {$tool->description}\n"
             . "Typ: {$tool->tool_type}\n"
             . "Fuer Kurs: \"" . ($course->title ?? '') . "\"\n"
-            . "{$persistenceApi}\n\n"
-            . "ANFORDERUNGEN:\n"
-            . "- Komplettes HTML mit inline CSS + JS in EINER Datei\n"
-            . "- Modernes, schickes Design (dunkler Hintergrund, Glassmorphism oder Gradient)\n"
-            . "- 100% MOBIL-OPTIMIERT (Touch-freundlich, responsive)\n"
-            . "- Maximal 250 Zeilen Code\n"
-            . "- Sofort funktionsfaehig ohne externe Abhaengigkeiten\n"
-            . "- Deutsche Sprache\n"
-            . "- WOW-Effekt: Animationen, schoene UX, professionelles Feeling\n"
-            . "- Wenn Persistenz: Lade gespeicherte Daten beim Start, speichere bei Aenderung\n\n"
-            . "Antworte NUR mit dem HTML-Code, kein Markdown, keine Erklaerung.";
+            . "{$persistBlock}\n\n"
+            . "STRENGE REGELN:\n"
+            . "1. EINE HTML-Datei mit inline CSS + JS — keine externen Dateien\n"
+            . "2. KEINE externen APIs, KEINE KI-Aufrufe, KEINE CDN-Libraries\n"
+            . "3. Alle Berechnungen/Logik in purem JavaScript\n"
+            . "4. 100% MOBIL-OPTIMIERT (min-width: 320px, Touch-freundlich)\n"
+            . "5. Maximal 200 Zeilen Code\n"
+            . "6. Modernes Design: CSS-Variablen, Gradient, border-radius, box-shadow\n"
+            . "7. Deutsche UI-Texte\n"
+            . "8. Sofort funktionsfaehig beim Oeffnen\n"
+            . "9. WOW-Effekt: smooth transitions, schoene Farbgebung\n"
+            . "10. KEIN fetch() zu externen Domains — nur zu /api/v1/ wenn Persistenz\n\n"
+            . "Antworte NUR mit dem HTML-Code. Kein Markdown, keine Erklaerung.";
 
         try {
             $r = $this->ai->chat(
-                'Du bist ein Senior Frontend-Entwickler. Erstelle ein komplettes Mini-Tool als HTML. NUR Code, kein Markdown.',
+                'Senior Frontend-Dev. Erstelle ein standalone HTML-Tool. Pures JS, keine externen APIs. NUR Code.',
                 [['role' => 'user', 'content' => $prompt]],
                 '', $webappId, 0.7, 4096
             );
@@ -165,10 +157,7 @@ class CourseToolGeneratorService
                 return false;
             }
 
-            $this->db->execute(
-                "UPDATE course_tools SET code_html = ?, code_status = 'ready' WHERE id = ?",
-                [$code, $toolId]
-            );
+            $this->db->execute("UPDATE course_tools SET code_html = ?, code_status = 'ready' WHERE id = ?", [$code, $toolId]);
             return true;
         } catch (\Throwable $e) {
             error_log("CourseToolGen Build: " . $e->getMessage());
@@ -178,39 +167,25 @@ class CourseToolGeneratorService
     }
 
     // ═══════════════════════════════════════════
-    // Batch: Fuer ganzen Kurs Ideen + Code erstellen
+    // Batch
     // ═══════════════════════════════════════════
 
-    /**
-     * Kompletter Ablauf: Ideen generieren → Code bauen
-     * Wird vom CourseGenerationQueueHandler aufgerufen
-     */
     public function generateForCourse(int $courseId, int $webappId): array
     {
         $ideas = $this->generateIdeas($courseId, $webappId);
         $built = 0;
-
-        $tools = $this->db->query(
-            "SELECT id FROM course_tools WHERE course_id = ? AND code_status = 'idea'",
-            [$courseId]
-        );
-
+        $tools = $this->db->query("SELECT id FROM course_tools WHERE course_id = ? AND code_status = 'idea'", [$courseId]);
         foreach ($tools ?: [] as $t) {
             if ($this->buildTool((int)$t->id, $webappId)) $built++;
-            usleep(500000); // 0.5s Pause zwischen Builds
+            usleep(500000);
         }
-
         return ['ideas' => count($ideas), 'built' => $built];
     }
 
-    // ═══════════════════════════════════════════
-    // Helpers
-    // ═══════════════════════════════════════════
-
-    private function extractHtml(string $content): string
+    private function extractHtml(string $c): string
     {
-        $content = preg_replace('/^```(?:html)?\s*/m', '', preg_replace('/\s*```$/m', '', trim($content)));
-        if (preg_match('/<(!DOCTYPE|html|div|section|main|body)/i', $content)) return $content;
+        $c = preg_replace('/^```(?:html)?\s*/m', '', preg_replace('/\s*```$/m', '', trim($c)));
+        if (preg_match('/<(!DOCTYPE|html|div|section|main|body)/i', $c)) return $c;
         return '';
     }
 
