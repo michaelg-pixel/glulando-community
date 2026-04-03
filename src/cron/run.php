@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Cron Runner v3.9
+ * glulando.de — Cron Runner v4.0
+ * v4.0: + CourseGenerationQueue (minutely) — Massen-Kursproduktion
  * v3.9: + GC-Reminders (minutely) + AccountabilityPartner (hourly 8-10h)
  * v3.8: + ReferralFraudService (hourly)
  * v3.7: + ContentMetricsCollector (daily) + PerformanceLearningService (weekly)
@@ -15,6 +16,7 @@ require_once __DIR__ . '/bubble-enhanced-cron.php';
 require_once __DIR__ . '/space-autoreply-post-runner.php';
 require_once __DIR__ . '/content-push-runner.php';
 require_once __DIR__ . '/autoreply-queue-v3.php';
+require_once __DIR__ . '/course-queue-runner.php';
 
 use Glulando\Core\Database;
 
@@ -40,6 +42,7 @@ if ($mode === 'minutely') {
     runScheduledMessages();
     runFakeMemberActivity();
     runGcReminders(); // v3.9: Group-Coaching Push-Reminder (1h + 5min vorher)
+    runCourseGenerationQueue(); // v4.0: Massen-Kursproduktion Queue
 }
 
 if ($mode === 'hourly') {
@@ -116,9 +119,11 @@ if ($mode === 'daily') {
     runScheduledMessagesCleanup();
     $fmClean = $db->execute("DELETE FROM fake_member_activities WHERE created_at < DATE_SUB(NOW(), INTERVAL 30 DAY)");
     if ($fmClean) echo "  FakeMember Cleanup: {$fmClean} alte Eintraege\n";
-    // v3.9: Alte GC-Reminders aufraeumen
     $gcClean = $db->execute("DELETE FROM group_coaching_reminders WHERE status IN ('sent','failed') AND created_at < DATE_SUB(NOW(), INTERVAL 30 DAY)");
     if ($gcClean) echo "  GC-Reminder Cleanup: {$gcClean} alte Eintraege\n";
+    // v4.0: Alte Queue-Eintraege aufraeumen
+    $cqClean = $db->execute("DELETE FROM course_generation_queue WHERE status IN ('done','failed') AND finished_at < DATE_SUB(NOW(), INTERVAL 30 DAY)");
+    if ($cqClean) echo "  CourseQueue Cleanup: {$cqClean} alte Eintraege\n";
 }
 
 if ($mode === 'weekly') {
@@ -148,7 +153,7 @@ function runGcReminders(): void
 function runAccountabilityPartner(): void
 {
     $hour = (int)date('G');
-    if ($hour < 8 || $hour > 10) return; // Nur morgens senden
+    if ($hour < 8 || $hour > 10) return;
     try {
         $svc = new \Glulando\Services\AccountabilityPartnerService();
         $stats = $svc->runDaily();
