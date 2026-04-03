@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Member Digistore24 Webhook Controller v2.5
+ * glulando.de — Member Digistore24 Webhook Controller v2.6
+ * v2.6: Fix Idempotenz — Event-Typ im Dedup-Key (payment/refund gleiche order_id)
  * v2.5: Fix Refund-Edge-Case — Fallback via order_id in course_enrollments
  * v2.4: + Tier-basierter Kursverkauf (custom=course_{id} + Preisstufen)
  * v2.3: + Booking-Checkout Erkennung (custom=booking_{id})
@@ -43,8 +44,10 @@ class MemberDigistoreController
 
         error_log("[MemberDS24] Event: {$event}, Product: {$productId}, Email: {$email}, Webapp: {$webappId}");
 
+        // Dedup: event:order_id als Schluessel (payment + refund haben gleiche order_id)
+        $dedupKey = "{$event}:{$orderId}";
         if ($orderId) {
-            $dup = $this->db->queryOne("SELECT id FROM audit_log WHERE action = 'member_ds24_ipn' AND entity_id = ? AND old_value = ?", [$webappId, $orderId]);
+            $dup = $this->db->queryOne("SELECT id FROM audit_log WHERE action = 'member_ds24_ipn' AND entity_id = ? AND old_value = ?", [$webappId, $dedupKey]);
             if ($dup) { Response::success(['message' => 'Already processed']); return; }
         }
 
@@ -56,7 +59,7 @@ class MemberDigistoreController
 
         $this->db->insert(
             "INSERT INTO audit_log (admin_user_id, action, entity_type, entity_id, old_value, new_value, ip_address) VALUES (0, 'member_ds24_ipn', 'order', ?, ?, ?, ?)",
-            [$webappId, $orderId, json_encode(['event'=>$event,'product_id'=>$productId,'email'=>$email]), $_SERVER['REMOTE_ADDR'] ?? '']
+            [$webappId, $dedupKey, json_encode(['event'=>$event,'product_id'=>$productId,'email'=>$email]), $_SERVER['REMOTE_ADDR'] ?? '']
         );
         Response::success(['message' => 'OK']);
     }
