@@ -1,10 +1,10 @@
 <?php
 /**
- * glulando.de — Course Checkout Service v1.1
- * v1.1: 7 Preisstufen + smarte Auto-Zuordnung nach Video-Anzahl
+ * glulando.de — Course Checkout Service v1.2
+ * v1.2: 9 Preisstufen inkl. Platin + Diamond
  *
- * 7 Stufen: 27€ → 47€ → 97€ → 197€ → 297€ → 397€ → 497€
- * Checkout per Metadata: 7 Stripe-Produkte fuer 100+ Kurse
+ * 27€ → 47€ → 97€ → 197€ → 297€ → 397€ → 497€ → 799€ → 999€
+ * 9 Stripe-Produkte fuer unbegrenzt viele Kurse
  */
 
 namespace Glulando\Services;
@@ -33,22 +33,13 @@ class CourseCheckoutService
     public function createTier(string $name, float $price, string $description = ''): ?int
     {
         $stripeKey = $this->getStripeKey();
-        $stripeProductId = null;
-        $stripePriceId = null;
-
+        $spId = null; $prId = null;
         if ($stripeKey) {
-            $product = $this->stripeRequest('products', ['name' => $name, 'description' => $description ?: "Kurs-Preisstufe: {$name}"], $stripeKey);
-            $stripeProductId = $product['id'] ?? null;
-            if ($stripeProductId) {
-                $priceObj = $this->stripeRequest('prices', ['product' => $stripeProductId, 'unit_amount' => (int)($price * 100), 'currency' => 'eur'], $stripeKey);
-                $stripePriceId = $priceObj['id'] ?? null;
-            }
+            $p = $this->stripeRequest('products', ['name' => $name, 'description' => $description ?: $name], $stripeKey);
+            $spId = $p['id'] ?? null;
+            if ($spId) { $pr = $this->stripeRequest('prices', ['product' => $spId, 'unit_amount' => (int)($price * 100), 'currency' => 'eur'], $stripeKey); $prId = $pr['id'] ?? null; }
         }
-
-        return $this->db->insert(
-            "INSERT INTO course_price_tiers (webapp_id, name, price_eur, stripe_product_id, stripe_price_id, description, created_at) VALUES (?, ?, ?, ?, ?, ?, NOW())",
-            [$this->webappId, $name, $price, $stripeProductId, $stripePriceId, $description]
-        );
+        return $this->db->insert("INSERT INTO course_price_tiers (webapp_id, name, price_eur, stripe_product_id, stripe_price_id, description, created_at) VALUES (?, ?, ?, ?, ?, ?, NOW())", [$this->webappId, $name, $price, $spId, $prId, $description]);
     }
 
     public function assignTier(int $courseId, int $tierId): bool
@@ -60,14 +51,12 @@ class CourseCheckoutService
     }
 
     /**
-     * v1.1: Smarte Auto-Zuordnung fuer 7 Stufen nach Video-Anzahl
-     *   1-3 Videos  → Stufe 1 (27€ Kompakt)
-     *   4-5 Videos  → Stufe 2 (47€ Standard)
-     *   6-8 Videos  → Stufe 3 (97€ Premium)
-     *   9-12 Videos → Stufe 4 (197€ Masterclass)
-     *   13-18 Videos → Stufe 5 (297€ Expert)
-     *   19-25 Videos → Stufe 6 (397€ Business)
-     *   26+ Videos  → Stufe 7 (497€ Elite)
+     * v1.2: Auto-Zuordnung fuer 9 Stufen
+     *   1-3   → 27€ Kompakt       5-6   → 97€ Premium
+     *   4     → 47€ Standard       7-10  → 197€ Masterclass
+     *   11-15 → 297€ Expert       16-22 → 397€ Business
+     *   23-30 → 497€ Elite        31-40 → 799€ Platin
+     *   41+   → 999€ Diamond
      */
     public function autoAssignTiers(): int
     {
@@ -80,7 +69,8 @@ class CourseCheckoutService
             [$this->webappId]
         );
 
-        $thresholds = [3, 5, 8, 12, 18, 25, 999];
+        // Schwellenwerte: Videos bis → Stufe
+        $thresholds = [3, 4, 6, 10, 15, 22, 30, 40, 9999];
         $assigned = 0;
 
         foreach ($courses ?: [] as $c) {
@@ -93,23 +83,13 @@ class CourseCheckoutService
             $this->assignTier((int)$c->id, (int)$tiers[$tierIdx]->id);
             $assigned++;
         }
-
         return $assigned;
     }
 
-    /**
-     * Stripe Checkout Session erstellen — Agent oder Frontend
-     */
     public function generateCheckoutUrl(int $courseId, int $userId, ?string $email = null): ?string
     {
-        $course = $this->db->queryOne(
-            "SELECT c.*, cpt.stripe_price_id, cpt.price_eur as tier_price, cpt.name as tier_name
-             FROM courses c LEFT JOIN course_price_tiers cpt ON cpt.id = c.price_tier_id
-             WHERE c.id = ? AND c.webapp_id = ?",
-            [$courseId, $this->webappId]
-        );
+        $course = $this->db->queryOne("SELECT c.*, cpt.stripe_price_id, cpt.price_eur as tier_price, cpt.name as tier_name FROM courses c LEFT JOIN course_price_tiers cpt ON cpt.id = c.price_tier_id WHERE c.id = ? AND c.webapp_id = ?", [$courseId, $this->webappId]);
         if (!$course || $course->access_level === 'free') return null;
-
         $enrolled = $this->db->queryOne("SELECT id FROM course_enrollments WHERE user_id = ? AND course_id = ?", [$userId, $courseId]);
         if ($enrolled) return null;
 
@@ -119,7 +99,6 @@ class CourseCheckoutService
 
         $stripeKey = $this->getStripeKey();
         if (!$stripeKey) return null;
-
         if (!$email) { $user = $this->db->queryOne("SELECT email FROM users WHERE id = ?", [$userId]); $email = $user->email ?? null; }
 
         $webapp = $this->db->queryOne("SELECT subdomain FROM webapps WHERE id = ?", [$this->webappId]);
@@ -127,69 +106,38 @@ class CourseCheckoutService
         $sub = $tenant->subdomain ?? $webapp->subdomain ?? 'app';
         $baseUrl = "https://{$sub}.glulando.de";
 
-        $sessionData = [
-            'mode' => 'payment',
-            'success_url' => "{$baseUrl}/dashboard?course_purchased={$courseId}&checkout=success",
-            'cancel_url'  => "{$baseUrl}/dashboard?checkout=cancelled",
-            'customer_creation' => 'always',
-            'metadata[course_id]' => $courseId,
-            'metadata[user_id]'   => $userId,
-            'metadata[webapp_id]' => $this->webappId,
-            'metadata[type]'      => 'course_purchase',
-        ];
-        if ($email) $sessionData['customer_email'] = $email;
+        $sd = ['mode'=>'payment', 'success_url'=>"{$baseUrl}/dashboard?course_purchased={$courseId}&checkout=success", 'cancel_url'=>"{$baseUrl}/dashboard?checkout=cancelled", 'customer_creation'=>'always', 'metadata[course_id]'=>$courseId, 'metadata[user_id]'=>$userId, 'metadata[webapp_id]'=>$this->webappId, 'metadata[type]'=>'course_purchase'];
+        if ($email) $sd['customer_email'] = $email;
+        if (!empty($stripePriceId)) { $sd['line_items[0][price]'] = $stripePriceId; $sd['line_items[0][quantity]'] = 1; }
+        else { $sd['line_items[0][quantity]'] = 1; $sd['line_items[0][price_data][currency]'] = 'eur'; $sd['line_items[0][price_data][unit_amount]'] = (int)($price * 100); $sd['line_items[0][price_data][product_data][name]'] = $course->title; }
 
-        if (!empty($stripePriceId)) {
-            $sessionData['line_items[0][price]'] = $stripePriceId;
-            $sessionData['line_items[0][quantity]'] = 1;
-        } else {
-            $sessionData['line_items[0][quantity]'] = 1;
-            $sessionData['line_items[0][price_data][currency]'] = 'eur';
-            $sessionData['line_items[0][price_data][unit_amount]'] = (int)($price * 100);
-            $sessionData['line_items[0][price_data][product_data][name]'] = $course->title;
-        }
-
-        $session = $this->stripeRequest('checkout/sessions', $sessionData, $stripeKey);
+        $session = $this->stripeRequest('checkout/sessions', $sd, $stripeKey);
         return $session['url'] ?? null;
     }
 
-    /**
-     * Webhook: Kurs nach Kauf freischalten
-     */
     public static function handleWebhook(array $session): bool
     {
-        $metadata = $session['metadata'] ?? [];
-        if (($metadata['type'] ?? '') !== 'course_purchase') return false;
-
-        $courseId = (int)($metadata['course_id'] ?? 0);
-        $userId   = (int)($metadata['user_id'] ?? 0);
-        $webappId = (int)($metadata['webapp_id'] ?? 0);
-        if (!$courseId || !$userId || !$webappId) return false;
-
+        $m = $session['metadata'] ?? [];
+        if (($m['type'] ?? '') !== 'course_purchase') return false;
+        $cid = (int)($m['course_id'] ?? 0); $uid = (int)($m['user_id'] ?? 0); $wid = (int)($m['webapp_id'] ?? 0);
+        if (!$cid || !$uid || !$wid) return false;
         $db = Database::getInstance();
-        $existing = $db->queryOne("SELECT id FROM course_enrollments WHERE user_id = ? AND course_id = ?", [$userId, $courseId]);
-        if ($existing) return true;
-
-        $orderId = $session['id'] ?? $session['payment_intent'] ?? '';
-        $db->insert("INSERT INTO course_enrollments (user_id, course_id, webapp_id, source, status, order_id, enrolled_at) VALUES (?, ?, ?, 'stripe', 'active', ?, NOW())", [$userId, $courseId, $webappId, $orderId]);
-
-        try { SalesEscalationService::trackSignal($webappId, $userId, $courseId, 'enrolled', ['source' => 'stripe', 'order_id' => $orderId, 'amount' => ($session['amount_total'] ?? 0) / 100]); } catch (\Throwable $e) {}
-
+        if ($db->queryOne("SELECT id FROM course_enrollments WHERE user_id = ? AND course_id = ?", [$uid, $cid])) return true;
+        $oid = $session['id'] ?? $session['payment_intent'] ?? '';
+        $db->insert("INSERT INTO course_enrollments (user_id, course_id, webapp_id, source, status, order_id, enrolled_at) VALUES (?, ?, ?, 'stripe', 'active', ?, NOW())", [$uid, $cid, $wid, $oid]);
+        try { SalesEscalationService::trackSignal($wid, $uid, $cid, 'enrolled', ['source'=>'stripe', 'amount'=>($session['amount_total'] ?? 0) / 100]); } catch (\Throwable $e) {}
         return true;
     }
 
-    private function stripeRequest(string $endpoint, array $data, string $key): array
+    private function stripeRequest(string $ep, array $d, string $k): array
     {
-        $ch = curl_init("https://api.stripe.com/v1/{$endpoint}");
-        curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_POSTFIELDS => http_build_query($data), CURLOPT_RETURNTRANSFER => true, CURLOPT_HTTPHEADER => ["Authorization: Bearer {$key}"], CURLOPT_TIMEOUT => 30]);
-        $body = curl_exec($ch); curl_close($ch);
-        return json_decode($body, true) ?: [];
+        $ch = curl_init("https://api.stripe.com/v1/{$ep}"); curl_setopt_array($ch, [CURLOPT_POST=>true, CURLOPT_POSTFIELDS=>http_build_query($d), CURLOPT_RETURNTRANSFER=>true, CURLOPT_HTTPHEADER=>["Authorization: Bearer {$k}"], CURLOPT_TIMEOUT=>30]); $b = curl_exec($ch); curl_close($ch); return json_decode($b, true) ?: [];
     }
 
     private function getStripeKey(): string
     {
-        $config = $this->db->queryOne("SELECT stripe_secret_key FROM webapp_api_configs WHERE webapp_id = ?", [$this->webappId]);
-        if ($config && !empty($config->stripe_secret_key)) { $dec = EncryptionService::getInstance()->decryptSafe($config->stripe_secret_key); if ($dec) return $dec; }
+        $c = $this->db->queryOne("SELECT stripe_secret_key FROM webapp_api_configs WHERE webapp_id = ?", [$this->webappId]);
+        if ($c && !empty($c->stripe_secret_key)) { $d = EncryptionService::getInstance()->decryptSafe($c->stripe_secret_key); if ($d) return $d; }
         $ps = $this->db->queryOne("SELECT `value` FROM platform_settings WHERE `key` = 'stripe_secret_key'");
         if ($ps && !empty($ps->value)) return $ps->value;
         return getenv('STRIPE_SECRET_KEY') ?: '';
