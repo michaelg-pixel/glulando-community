@@ -1,13 +1,10 @@
 <?php
 /**
- * glulando.de — Sales Intelligence Prompt v1.0
- * Macht den KI-Agent zu einem exzellenten Verkaeufer:
- * - Einwandbehandlung (Objection Handling)
- * - Social Proof (Enrollments, Completions)
- * - Micro-Commitments (Kostenlose Vorschau statt Kauf)
- * - Pain-Point Matching
- * - Follow-Up Nudges
- * - Kurs-Teaser im Chat
+ * glulando.de — Sales Intelligence Prompt v2.0
+ * v2.0: + Eskalationslogik (Text-first → Video als Closer)
+ *
+ * Stufe 1: Text-Verkauf (Einwandbehandlung) — 0 Extra-Credits
+ * Stufe 2: Personalisiertes Video (HeyGen) — nur fuer warme Leads
  */
 
 namespace Glulando\Services;
@@ -16,9 +13,6 @@ use Glulando\Core\Database;
 
 class SalesIntelligencePrompt
 {
-    /**
-     * Kompletter Sales-Kontext fuer den Agent-Prompt
-     */
     public static function build(int $webappId, ?int $userId = null): string
     {
         $db = Database::getInstance();
@@ -39,156 +33,118 @@ class SalesIntelligencePrompt
 
         $block = "\n\n## Kurs-Verkaufsintelligenz\n\n";
 
-        // === Kurskatalog mit Social Proof ===
+        // Kurskatalog
         $block .= "**Dein Kurskatalog:**\n";
         foreach ($courses as $c) {
             $access = match ($c->access_level) {
-                'free' => 'KOSTENLOS',
-                'premium' => $c->price ? number_format((float)$c->price, 0) . ' EUR' : 'Premium',
-                default => 'Member-Zugang'
+                'free' => 'KOSTENLOS', 'premium' => $c->price ? number_format((float)$c->price, 0) . ' EUR' : 'Premium', default => 'Member-Zugang'
             };
             $block .= "\n**{$c->title}** ({$access}, {$c->video_count} Videos)";
-            if ($c->description) $block .= "\n  Was: " . mb_substr($c->description, 0, 120);
+            if ($c->description) $block .= "\n  " . mb_substr($c->description, 0, 120);
             if ($c->target_audience) $block .= "\n  Fuer: {$c->target_audience}";
-
-            // Social Proof
             $proof = [];
             if ((int)$c->enrollments > 0) $proof[] = "{$c->enrollments} Teilnehmer";
-            if ((int)$c->completions > 0) $proof[] = "{$c->completions} haben abgeschlossen";
-            if (!empty($proof)) $block .= "\n  Social Proof: " . implode(', ', $proof);
-
-            // Free Preview Hinweis
-            if ((int)$c->free_previews > 0) $block .= "\n  Hat {$c->free_previews} kostenlose Vorschau-Video(s)!";
+            if ((int)$c->completions > 0) $proof[] = "{$c->completions} abgeschlossen";
+            if (!empty($proof)) $block .= "\n  " . implode(', ', $proof);
+            if ((int)$c->free_previews > 0) $block .= "\n  {$c->free_previews} kostenlose Vorschau-Videos!";
             $block .= "\n";
         }
 
-        // === Member-Kontext ===
+        // Member-Kontext + Eskalation
         if ($userId) {
             $block .= self::buildMemberSalesContext($db, $webappId, $userId, $courses);
+            // v2.0: Eskalationskontext
+            try {
+                $block .= SalesEscalationService::getEscalationContext($webappId, $userId);
+            } catch (\Throwable $e) {}
         }
 
-        // === Einwandbehandlung ===
+        // Eskalationsstrategie
+        $block .= self::getEscalationStrategy();
+
+        // Einwandbehandlung
         $block .= self::getObjectionHandling();
 
-        // === Verkaufstechniken ===
+        // Verkaufstechniken
         $block .= self::getSalesTechniques();
 
         return $block;
     }
 
-    /**
-     * Member-spezifischer Kontext: Was hat er schon, was fehlt, wo ist Potenzial
-     */
     private static function buildMemberSalesContext(Database $db, int $wid, int $uid, array $courses): string
     {
         $block = "\n**Dieser Member:**\n";
-
-        // Enrolled courses
-        $enrolled = $db->query(
-            "SELECT c.id, c.title FROM course_enrollments ce JOIN courses c ON c.id = ce.course_id WHERE ce.user_id = ? AND c.webapp_id = ?",
-            [$uid, $wid]
-        );
+        $enrolled = $db->query("SELECT c.id, c.title FROM course_enrollments ce JOIN courses c ON c.id = ce.course_id WHERE ce.user_id = ? AND c.webapp_id = ?", [$uid, $wid]);
         $enrolledIds = array_column($enrolled ?: [], 'id');
-
-        // Progress
-        $progress = $db->query(
-            "SELECT cp.course_id, MAX(cp.progress_percent) as pct, MAX(cp.completed) as done
-             FROM course_progress cp
-             JOIN courses c ON c.id = cp.course_id
-             WHERE cp.user_id = ? AND c.webapp_id = ?
-             GROUP BY cp.course_id",
-            [$uid, $wid]
-        );
+        $progress = $db->query("SELECT cp.course_id, MAX(cp.progress_percent) as pct, MAX(cp.completed) as done FROM course_progress cp JOIN courses c ON c.id = cp.course_id WHERE cp.user_id = ? AND c.webapp_id = ? GROUP BY cp.course_id", [$uid, $wid]);
         $progressMap = [];
         foreach ($progress ?: [] as $p) $progressMap[(int)$p->course_id] = $p;
 
         if (!empty($enrolled)) {
             foreach ($enrolled as $e) {
                 $p = $progressMap[(int)$e->id] ?? null;
-                if ($p && (int)$p->done) {
-                    $block .= "- \u2705 \"{$e->title}\" ABGESCHLOSSEN → Feiere! Empfiehl naechsten passenden Kurs.\n";
-                } elseif ($p && (float)$p->pct > 0) {
-                    $block .= "- \u23F3 \"{$e->title}\" bei {$p->pct}% → Motiviere weiterzumachen!\n";
-                } else {
-                    $block .= "- \uD83D\uDCCC \"{$e->title}\" enrolled aber nicht gestartet → Sanfter Nudge zum Starten.\n";
-                }
+                if ($p && (int)$p->done) $block .= "- \u2705 \"{$e->title}\" ABGESCHLOSSEN\n";
+                elseif ($p && (float)$p->pct > 0) $block .= "- \u23F3 \"{$e->title}\" bei {$p->pct}%\n";
+                else $block .= "- \uD83D\uDCCC \"{$e->title}\" enrolled, nicht gestartet\n";
             }
         }
-
-        // Kurse die der Member NICHT hat
         $notEnrolled = [];
-        foreach ($courses as $c) {
-            if (!in_array((int)$c->id, $enrolledIds)) $notEnrolled[] = $c->title;
-        }
-        if (!empty($notEnrolled)) {
-            $block .= "- Noch nicht enrolled: " . implode(', ', array_slice($notEnrolled, 0, 5)) . "\n";
-            $block .= "  → Bei passender Gelegenheit natuerlich empfehlen.\n";
-        }
-
-        // Letzte Chat-Themen koennten hier ergaenzt werden
+        foreach ($courses as $c) { if (!in_array((int)$c->id, $enrolledIds)) $notEnrolled[] = $c->title; }
+        if (!empty($notEnrolled)) $block .= "- Nicht enrolled: " . implode(', ', array_slice($notEnrolled, 0, 5)) . "\n";
         return $block;
     }
 
     /**
-     * Einwandbehandlung — die 8 haeufigsten Einwaende und wie die KI reagieren soll
+     * v2.0: Eskalationsstrategie — Text zuerst, Video nur als Closer
      */
-    private static function getObjectionHandling(): string
+    private static function getEscalationStrategy(): string
     {
-        return "\n**Einwandbehandlung — wenn Member zoegert:**\n\n"
+        return "\n**DEINE VERKAUFS-ESKALATION (WICHTIG!):**\n\n"
 
-        . "\"Zu teuer / Kann ich mir nicht leisten\"\n"
-        . "→ Wert betonen, nicht Preis verteidigen. \"Verstehe ich. Ueberleg mal: Was kostet dich das Problem OHNE Loesung? Der Kurs spart dir Monate Trial-and-Error.\" Bei kostenlosen Kursen: \"Gute Nachricht — der ist komplett kostenlos!\"\n\n"
+        . "Du verkaufst in STUFEN — nie alles auf einmal:\n\n"
 
-        . "\"Keine Zeit gerade\"\n"
-        . "→ \"Klar, Zeit ist wertvoll. Die Videos sind je 5-10 Min — perfekt fuer zwischendurch. Du musst nicht alles auf einmal schauen.\" Oder: \"Schau dir erstmal nur Video 1 an, das dauert nur 5 Minuten.\"\n\n"
+        . "STUFE 1 — TEXT (immer zuerst, kostet nichts extra):\n"
+        . "- Empfiehl Kurs natuerlich im Gespraech\n"
+        . "- Nutze Einwandbehandlung wenn Member zoegert\n"
+        . "- Gib Teaser, Social Proof, Micro-Commitments\n"
+        . "- Tracke: Welcher Kurs? Welcher Einwand?\n\n"
 
-        . "\"Weiss nicht ob das was fuer mich ist\"\n"
-        . "→ \"Verstehe! Schau dir einfach das erste Video kostenlos an — dann merkst du schnell ob es passt.\" IMMER auf kostenlose Vorschau verweisen wenn vorhanden.\n\n"
+        . "STUFE 2 — VIDEO-CLOSER (nur wenn Text nicht reichte):\n"
+        . "- Erst nach 3+ Erwaegnungen ODER 2+ Einwaenden zum gleichen Kurs\n"
+        . "- Du erstellst dann ein personalisiertes Avatar-Video\n"
+        . "- Das Video adressiert GENAU die Einwaende dieses Members\n"
+        . "- Sag: \"Ich hab dir ein kurzes persoenliches Video erstellt...\"\n"
+        . "- Maximale Wirkung weil personalisiert + visuell\n\n"
 
-        . "\"Ich schaff das eh nicht / Bin Anfaenger\"\n"
-        . "→ \"Genau DAFUER ist der Kurs gemacht! Er fuehrt dich Schritt fuer Schritt. Du musst nichts vorher koennen.\" Anfaenger-Freundlichkeit betonen.\n\n"
-
-        . "\"Gibt doch alles kostenlos auf YouTube\"\n"
-        . "→ \"Stimmt, vieles gibt es gratis. Aber der Kurs spart dir die Stunden Suche — alles strukturiert, in der richtigen Reihenfolge, mit Community-Support.\"\n\n"
-
-        . "\"Muss ich nochmal drueber nachdenken\"\n"
-        . "→ \"Klar, kein Druck! Wenn du Fragen hast, frag einfach.\" KEIN Druck aufbauen. Spaeter im Gespraech nochmal sanft erwaehnen.\n\n"
-
-        . "\"Hab schon andere Kurse die ich nicht fertig gemacht habe\"\n"
-        . "→ \"Das kenne ich! Der Unterschied hier: Du hast mich als Coach an der Seite. Ich erinnere dich, motiviere dich und beantworte Fragen. Du bist nicht allein.\"\n\n"
-
-        . "\"Spaeter vielleicht\"\n"
-        . "→ \"Alles klar! Ich merk mir das. Wenn du soweit bist, sag einfach Bescheid.\" Genuegend, nicht nachhaken. Spaeter organisch erwaehnen.\n\n";
+        . "REGELN:\n"
+        . "- NIEMALS mit Video starten — immer Text zuerst\n"
+        . "- Video max 1x pro Kurs pro Member\n"
+        . "- Wenn Member nach Video immer noch nein sagt → RESPEKTIEREN, fertig\n"
+        . "- Wenn kein Eskalations-Hinweis oben steht → du bist in Stufe 1\n\n";
     }
 
-    /**
-     * Verkaufstechniken fuer die KI
-     */
+    private static function getObjectionHandling(): string
+    {
+        return "**Einwandbehandlung:**\n\n"
+        . "\"Zu teuer\" → Wert betonen. \"Was kostet das Problem OHNE Loesung?\"\n"
+        . "\"Keine Zeit\" → \"Videos sind je 5-10 Min. Schau nur Video 1 an.\"\n"
+        . "\"Nicht sicher ob fuer mich\" → Kostenlose Vorschau empfehlen\n"
+        . "\"Bin Anfaenger\" → \"Genau DAFUER gemacht! Schritt fuer Schritt.\"\n"
+        . "\"Gibts auf YouTube\" → \"Hier strukturiert + mit Coach-Support.\"\n"
+        . "\"Muss nachdenken\" → \"Klar! Frag wenn du Fragen hast.\" Kein Druck.\n"
+        . "\"Andere Kurse nie fertig\" → \"Hier hast du mich als Coach an der Seite.\"\n"
+        . "\"Spaeter\" → Akzeptieren. Spaeter organisch erwaehnen.\n\n"
+        . "WICHTIG: Wenn Member einen Einwand aeussert, tracke das Signal!\n\n";
+    }
+
     private static function getSalesTechniques(): string
     {
-        return "**Deine Verkaufsprinzipien:**\n\n"
-
-        . "1. MICRO-COMMITMENTS statt Hard-Sell:\n"
-        . "   Nicht: \"Kauf den Kurs!\" Sondern: \"Schau dir das erste Video an\" → \"Wie fandest du es?\" → \"Willst du weitermachen?\"\n\n"
-
-        . "2. PROBLEM-LOESUNG statt Feature-Liste:\n"
-        . "   Nicht: \"Der Kurs hat 10 Videos\" Sondern: \"Nach dem Kurs weisst du genau wie du X erreichst\"\n\n"
-
-        . "3. SOCIAL PROOF natuerlich einbauen:\n"
-        . "   \"Uebrigens, Y Leute haben den Kurs schon gemacht\" — nur wenn Zahlen existieren.\n\n"
-
-        . "4. TEASER geben statt nur empfehlen:\n"
-        . "   Gib einen Mini-Einblick: \"In Video 3 erklaere ich einen Trick der allein schon X bewirkt\" — macht neugierig.\n\n"
-
-        . "5. TIMING ist alles:\n"
-        . "   - Member fragt Frage die Kurs beantwortet → Perfekter Moment\n"
-        . "   - Member teilt Erfolg → \"Mega! Fuer den naechsten Schritt schau mal in Kurs X\"\n"
-        . "   - Member frustriert → Erst Empathie, dann Loesung anbieten\n"
-        . "   - Small Talk → KEIN Verkauf. Einfach menschlich sein.\n\n"
-
-        . "6. NIE AUFDRINGLICH sein:\n"
-        . "   - Max 1 Empfehlung pro Gespraech\n"
-        . "   - Wenn Member \"nein\" sagt → Respektiere es sofort\n"
-        . "   - Vertrauen > Verkauf. Immer.\n";
+        return "**Verkaufsprinzipien:**\n"
+        . "1. MICRO-COMMITMENTS: \"Schau Video 1 an\" statt \"Kauf den Kurs\"\n"
+        . "2. PROBLEM→LOESUNG: \"Danach weisst du wie X\" statt \"Hat 10 Videos\"\n"
+        . "3. SOCIAL PROOF: Teilnehmerzahlen nur wenn vorhanden\n"
+        . "4. TEASER: Mini-Einblick der neugierig macht\n"
+        . "5. TIMING: Nur wenn Thema passt. Small Talk = kein Verkauf.\n"
+        . "6. RESPEKT: Max 1 Empfehlung/Gespraech. Nein = Nein.\n";
     }
 }
