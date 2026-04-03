@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — WebApp Controller v2.1
+ * glulando.de — WebApp Controller v2.2
+ * v2.2: + language in current() Response + update() Whitelist
  * v2.1: /webapp/stats — Member-safe (gibt nur eigene Stats zurück)
  */
 
@@ -39,6 +40,7 @@ class WebAppController
             'webapp' => [
                 'id' => $webapp->id, 'name' => $webapp->name, 'subdomain' => $webapp->subdomain,
                 'description' => $webapp->description, 'niche' => $webapp->niche,
+                'language' => $webapp->language ?? 'de',
                 'logo_url' => $webapp->logo_url, 'primary_color' => $webapp->primary_color,
                 'status' => $webapp->status, 'billing_plan' => $webapp->billing_plan, 'billing_type' => $webapp->billing_type,
             ],
@@ -54,8 +56,14 @@ class WebAppController
         $webapp = $this->db->queryOne("SELECT * FROM webapps WHERE tenant_id = ? AND status = 'active' LIMIT 1", [$authUser->tid]);
         if (!$webapp) Response::error('WebApp nicht gefunden', 404);
         $input = json_decode(file_get_contents('php://input'), true) ?: [];
+
+        // v2.2: language validieren
+        if (isset($input['language']) && !in_array($input['language'], ['de', 'en'])) {
+            unset($input['language']);
+        }
+
         $updates = []; $values = [];
-        foreach (['name', 'description', 'niche', 'logo_url', 'primary_color'] as $field) {
+        foreach (['name', 'description', 'niche', 'logo_url', 'primary_color', 'language'] as $field) {
             if (isset($input[$field])) { $updates[] = "$field = ?"; $values[] = $input[$field]; }
         }
         if (empty($updates)) Response::error('Keine Änderungen', 422);
@@ -64,11 +72,6 @@ class WebAppController
         Response::success(null, 'WebApp aktualisiert');
     }
 
-    /**
-     * GET /api/v1/webapp/stats
-     * Admin: volle Plattform-Stats
-     * Member: nur eigene Stats (Posts, Credits, Unread)
-     */
     public function stats(array $params): void
     {
         $authUser = $GLOBALS['auth_user'];
@@ -102,13 +105,10 @@ class WebAppController
                 'community' => ['posts' => (int)($communityStats->total_posts ?? 0), 'likes' => (int)($communityStats->total_likes ?? 0)],
             ]);
         } else {
-            // Member: eigene Stats
             $webapp = $this->db->queryOne("SELECT id FROM webapps WHERE tenant_id = ? AND status = 'active' LIMIT 1", [$tenantId]);
             $wid = $webapp ? $webapp->id : 0;
-
             $myPosts = $this->db->queryOne("SELECT COUNT(*) as cnt FROM posts WHERE user_id = ? AND webapp_id = ?", [$authUser->sub, $wid]);
             $members = $this->db->queryOne("SELECT COUNT(*) as cnt FROM users WHERE tenant_id = ? AND role = 'member'", [$tenantId]);
-
             Response::success([
                 'members_count' => (int)($members->cnt ?? 0),
                 'posts_count' => (int)($myPosts->cnt ?? 0),
@@ -116,18 +116,12 @@ class WebAppController
         }
     }
 
-    // ── Widget API (Member Dashboard Widgets) ──
-
     public function getWidgets(array $params): void
     {
         $authUser = $GLOBALS['auth_user'];
         $webapp = $this->db->queryOne("SELECT id FROM webapps WHERE tenant_id = ? AND status = 'active' LIMIT 1", [$authUser->tid]);
         if (!$webapp) { Response::success(['widgets' => []]); return; }
-
-        $rows = $this->db->query(
-            "SELECT widget_key, position FROM user_dashboard_widgets WHERE user_id = ? AND webapp_id = ? ORDER BY position ASC",
-            [$authUser->sub, $webapp->id]
-        );
+        $rows = $this->db->query("SELECT widget_key, position FROM user_dashboard_widgets WHERE user_id = ? AND webapp_id = ? ORDER BY position ASC", [$authUser->sub, $webapp->id]);
         Response::success(['widgets' => $rows ?: []]);
     }
 
@@ -136,19 +130,12 @@ class WebAppController
         $authUser = $GLOBALS['auth_user'];
         $webapp = $this->db->queryOne("SELECT id FROM webapps WHERE tenant_id = ? AND status = 'active' LIMIT 1", [$authUser->tid]);
         if (!$webapp) Response::error('Keine WebApp', 404);
-
         $input = json_decode(file_get_contents('php://input'), true) ?: [];
         $key = trim($input['widget_key'] ?? '');
-
         $allowed = ['course_continue','community_feed','webinar_next','progress','support','credits','coach','streak','group_coaching','content_planner','bookmarks','daily_quote'];
         if (!in_array($key, $allowed)) Response::error('Unbekanntes Widget', 422);
-
         $maxPos = $this->db->queryOne("SELECT COALESCE(MAX(position),0) as mx FROM user_dashboard_widgets WHERE user_id = ? AND webapp_id = ?", [$authUser->sub, $webapp->id]);
-
-        $this->db->execute(
-            "INSERT IGNORE INTO user_dashboard_widgets (user_id, webapp_id, widget_key, position) VALUES (?, ?, ?, ?)",
-            [$authUser->sub, $webapp->id, $key, ($maxPos->mx ?? 0) + 1]
-        );
+        $this->db->execute("INSERT IGNORE INTO user_dashboard_widgets (user_id, webapp_id, widget_key, position) VALUES (?, ?, ?, ?)", [$authUser->sub, $webapp->id, $key, ($maxPos->mx ?? 0) + 1]);
         Response::success(null, 'Widget hinzugefügt');
     }
 
@@ -157,11 +144,9 @@ class WebAppController
         $authUser = $GLOBALS['auth_user'];
         $webapp = $this->db->queryOne("SELECT id FROM webapps WHERE tenant_id = ? AND status = 'active' LIMIT 1", [$authUser->tid]);
         if (!$webapp) Response::error('Keine WebApp', 404);
-
         $input = json_decode(file_get_contents('php://input'), true) ?: [];
         $key = trim($input['widget_key'] ?? '');
         if (!$key) Response::error('widget_key fehlt', 422);
-
         $this->db->execute("DELETE FROM user_dashboard_widgets WHERE user_id = ? AND webapp_id = ? AND widget_key = ?", [$authUser->sub, $webapp->id, $key]);
         Response::success(null, 'Widget entfernt');
     }
@@ -171,16 +156,11 @@ class WebAppController
         $authUser = $GLOBALS['auth_user'];
         $webapp = $this->db->queryOne("SELECT id FROM webapps WHERE tenant_id = ? AND status = 'active' LIMIT 1", [$authUser->tid]);
         if (!$webapp) Response::error('Keine WebApp', 404);
-
         $input = json_decode(file_get_contents('php://input'), true) ?: [];
         $order = $input['order'] ?? [];
         if (!is_array($order)) Response::error('order muss Array sein', 422);
-
         foreach ($order as $i => $key) {
-            $this->db->execute(
-                "UPDATE user_dashboard_widgets SET position = ? WHERE user_id = ? AND webapp_id = ? AND widget_key = ?",
-                [$i, $authUser->sub, $webapp->id, $key]
-            );
+            $this->db->execute("UPDATE user_dashboard_widgets SET position = ? WHERE user_id = ? AND webapp_id = ? AND widget_key = ?", [$i, $authUser->sub, $webapp->id, $key]);
         }
         Response::success(null, 'Reihenfolge gespeichert');
     }
