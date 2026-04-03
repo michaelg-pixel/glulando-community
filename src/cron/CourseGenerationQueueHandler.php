@@ -1,7 +1,8 @@
 <?php
 /**
- * glulando.de — Course Generation Queue Handler v1.2
- * v1.2: + Auto-Generate Mini-Tools nach Kurserstellung (80% der Kurse)
+ * glulando.de — Course Generation Queue Handler v1.3
+ * v1.3: Tools werden NICHT bei Erstellung generiert — erst beim KAUF
+ *        → Spart Credits, nur fuer tatsaechlich verkaufte Kurse
  * v1.1: + Auto-Assign Preisstufe + Launch-Preis + Free-Preview
  */
 
@@ -74,13 +75,8 @@ class CourseGenerationQueueHandler
             $this->deductCredits($wid, $creditsNeeded, 'course_mass_production');
             $this->postProcessCourse($wid, $courseId, $payload);
 
-            // v1.2: Mini-Tools Queue (80% der Kurse)
-            if (rand(1, 100) <= 80) {
-                $this->db->insert(
-                    "INSERT INTO course_generation_queue (webapp_id, task_type, payload, priority, status) VALUES (?, 'tools', ?, 20, 'pending')",
-                    [$wid, json_encode(['course_id' => $courseId, 'user_id' => $userId])]
-                );
-            }
+            // v1.3: KEINE Tools bei Erstellung — erst beim Kauf!
+            // Tools werden von CourseCheckoutService::handleWebhook() getriggert
 
             $rid = $payload['research_id'] ?? null;
             if ($rid) {
@@ -97,15 +93,27 @@ class CourseGenerationQueueHandler
     }
 
     /**
-     * v1.2: Mini-Tools fuer einen Kurs generieren
+     * Tools-Task: Wird nach Kauf getriggert, nicht bei Erstellung
+     * Generiert Tools + benachrichtigt den Member
      */
     private function processTools(object $task, array $payload): void
     {
         $wid = (int)$task->webapp_id;
         $courseId = (int)($payload['course_id'] ?? 0);
+        $userId = (int)($payload['user_id'] ?? 0);
         if (!$courseId) { $this->fail($task->id, 'Keine course_id.'); return; }
 
-        // Credits fuer Tool-Generation: ~3 Credits (2 KI-Calls)
+        // Schon Tools vorhanden? (Kurs wurde schon mal gekauft)
+        $existing = $this->db->queryOne(
+            "SELECT COUNT(*) as cnt FROM course_tools WHERE course_id = ? AND code_status = 'ready'",
+            [$courseId]
+        );
+        if ($existing && (int)$existing->cnt > 0) {
+            // Tools existieren bereits — kein erneutes Generieren noetig
+            $this->db->execute("UPDATE course_generation_queue SET status = 'done', result = '{\"skipped\":\"tools_exist\"}', finished_at = NOW() WHERE id = ?", [$task->id]);
+            return;
+        }
+
         $balance = $this->getCredits($wid);
         if ($balance < 3) { $this->fail($task->id, "Credits: {$balance}/3"); return; }
 
@@ -113,12 +121,31 @@ class CourseGenerationQueueHandler
         $svc = new CourseToolGeneratorService();
         $result = $svc->generateForCourse($courseId, $wid);
 
-        $this->deductCredits($wid, 3, 'course_tool_generation');
+        $this->deductCredits($wid, min(3 + $result['built'], 8), 'course_tool_generation');
+
+        // Push an Member: "Deine Bonus-Tools sind fertig!"
+        if ($userId && $result['built'] > 0) {
+            $course = $this->db->queryOne("SELECT title FROM courses WHERE id = ?", [$courseId]);
+            $admin = $this->db->queryOne("SELECT bubble_coach_name FROM webapps WHERE id = ?", [$wid]);
+            $coachName = $admin->bubble_coach_name ?? 'Coach';
+
+            $this->db->insert(
+                "INSERT INTO notifications (user_id, webapp_id, type, title, message, link, is_read, created_at) VALUES (?, ?, 'course_tools', ?, ?, ?, 0, NOW())",
+                [$userId, $wid, "\xF0\x9F\x9B\xA0 Bonus-Tools freigeschaltet!",
+                 "{$result['built']} Tools fuer \"" . ($course->title ?? 'deinen Kurs') . "\" sind bereit!",
+                 "/dashboard?course={$courseId}&tab=tools"]
+            );
+
+            // Proaktive Nachricht im Chat
+            $this->db->insert(
+                "INSERT INTO agent_proactive_queue (webapp_id, user_id, trigger_event, message, priority, created_at) VALUES (?, ?, ?, ?, 8, NOW())",
+                [$wid, $userId, "tools_ready_{$courseId}",
+                 "Deine Bonus-Tools fuer \"" . ($course->title ?? 'den Kurs') . "\" sind fertig! {$result['built']} interaktive Tools warten auf dich. Schau sie dir an — sie helfen dir das Gelernte direkt umzusetzen."]
+            );
+        }
 
         $this->db->execute("UPDATE course_generation_queue SET status = 'done', course_id = ?, result = ?, finished_at = NOW() WHERE id = ?",
             [$courseId, json_encode($result), $task->id]);
-
-        error_log("[CourseQueue] Tools: Course {$courseId} → {$result['ideas']} Ideen, {$result['built']} gebaut");
     }
 
     private function postProcessCourse(int $wid, int $courseId, array $payload): void
