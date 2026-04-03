@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Auth Controller v2.8
+ * glulando.de — Auth Controller v2.9
+ * v2.9: + language Feld in /me Response (webapp.language)
  * v2.8: FIX — signupAdmin erstellt jetzt webapp_credits (5 Start-Credits)
  * v2.7: ReferralFraudService Hook bei Member-Registrierung
  * v2.6: bio-Feld in updateMe() + sanitizeUser()
@@ -229,14 +230,12 @@ class AuthController
 
         $this->trackReferral($userId, $webappId);
 
-        // User-Credits (persönliches Guthaben)
         $signupCredits = 50;
         $setting = $this->db->queryOne("SELECT `value` FROM platform_settings WHERE `key` = 'signup_credits'");
         if ($setting) $signupCredits = (int) $setting->value;
         $this->db->insert("INSERT INTO user_credits (user_id, webapp_id, balance, total_purchased, total_used) VALUES (?, ?, ?, 0, 0)", [$userId, $webappId, $signupCredits]);
         $this->db->insert("INSERT INTO credit_transactions (user_id, webapp_id, amount, type, description, balance_after, created_at) VALUES (?, ?, ?, 'signup_bonus', 'Admin Signup-Bonus', ?, NOW())", [$userId, $webappId, $signupCredits, $signupCredits]);
 
-        // v2.8: WebApp-Credits (für KI-Features auf Plattform-Ebene)
         $webappStartCredits = 5;
         $waSetting = $this->db->queryOne("SELECT `value` FROM platform_settings WHERE `key` = 'webapp_signup_credits'");
         if ($waSetting) $webappStartCredits = (int) $waSetting->value;
@@ -266,7 +265,8 @@ class AuthController
         if (!$user) Response::error('Benutzer nicht gefunden', 404);
 
         $tenant = $this->db->queryOne("SELECT id, name, subdomain, plan, status, primary_color, logo_url, dark_mode_default FROM tenants WHERE id = ?", [$user->tenant_id]);
-        $webapp = $this->db->queryOne("SELECT id, name, subdomain, niche, logo_url, primary_color, status FROM webapps WHERE tenant_id = ? AND status = 'active' LIMIT 1", [$user->tenant_id]);
+        // v2.9: + language fuer i18n
+        $webapp = $this->db->queryOne("SELECT id, name, subdomain, niche, language, logo_url, primary_color, status FROM webapps WHERE tenant_id = ? AND status = 'active' LIMIT 1", [$user->tenant_id]);
         $credits = $this->db->queryOne("SELECT balance, total_purchased, total_used FROM user_credits WHERE user_id = ? AND webapp_id = ?", [$user->id, $webapp->id ?? 0]);
         $intent = $this->db->queryOne("SELECT intent, niche, experience_level, monthly_goal_eur, onboarding_completed, onboarding_step, onboarding_answers, first_quick_win_at, first_quick_win_type FROM user_intent_profiles WHERE user_id = ?", [$user->id]);
 
@@ -276,7 +276,6 @@ class AuthController
             foreach ($flagRows as $f) $flags[$f->feature] = (bool) $f->enabled;
         }
 
-        // v2.8: webapp_credits für Admins mitliefern
         $webappCredits = null;
         if ($webapp && in_array($user->role, ['admin', 'superadmin'])) {
             $wc = $this->db->queryOne("SELECT balance FROM webapp_credits WHERE webapp_id = ?", [$webapp->id]);
@@ -319,7 +318,8 @@ class AuthController
         Response::success([
             'user'    => $this->sanitizeUser($user),
             'tenant'  => $tenant ? ['id'=>$tenant->id,'name'=>$tenant->name,'subdomain'=>$tenant->subdomain,'plan'=>$tenant->plan,'status'=>$tenant->status,'primary_color'=>$tenant->primary_color,'logo_url'=>$tenant->logo_url??null,'dark_mode'=>(bool)($tenant->dark_mode_default??false)] : null,
-            'webapp'  => $webapp ? ['id'=>$webapp->id,'name'=>$webapp->name,'subdomain'=>$webapp->subdomain,'niche'=>$webapp->niche,'logo_url'=>$webapp->logo_url??null,'primary_color'=>$webapp->primary_color??null] : null,
+            // v2.9: + language
+            'webapp'  => $webapp ? ['id'=>$webapp->id,'name'=>$webapp->name,'subdomain'=>$webapp->subdomain,'niche'=>$webapp->niche,'language'=>$webapp->language??'de','logo_url'=>$webapp->logo_url??null,'primary_color'=>$webapp->primary_color??null] : null,
             'credits' => ['balance'=>(int)($credits->balance??0),'total_purchased'=>(int)($credits->total_purchased??0),'total_used'=>(int)($credits->total_used??0)],
             'webapp_credits' => $webappCredits,
             'intent'  => $intent ? ['type'=>$intent->intent,'niche'=>$intent->niche,'level'=>$intent->experience_level,'monthly_goal'=>$intent->monthly_goal_eur,'onboarding_done'=>(bool)$intent->onboarding_completed,'onboarding_step'=>(int)$intent->onboarding_step,'first_quick_win'=>$intent->first_quick_win_at?true:false] : null,
