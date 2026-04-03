@@ -1,5 +1,6 @@
 /**
- * glulando.de — Admin Course Niche Finder v1.0
+ * glulando.de — Admin Course Niche Finder v1.1
+ * v1.1: Zur\u00fcck-Button zu /admin/courses, integriert in Kurs-Seite
  * KI-Nischen-Finder: Admin gibt Nische ein, KI schlaegt Kursthemen vor
  * Mobile-first, max 300 Zeilen
  */
@@ -29,8 +30,11 @@
         app.innerHTML = `
         <div class="nf-page">
             <div class="nf-header">
-                <h1>&#x1F50D; KI Nischen-Finder</h1>
-                <p class="nf-sub">Finde lukrative Kursthemen &mdash; die KI analysiert den Markt f&uuml;r dich.</p>
+                <div style="display:flex;align-items:center;gap:10px;margin-bottom:6px">
+                    <button onclick="Router.navigate('/admin/courses')" style="background:none;border:none;font-size:20px;cursor:pointer;padding:4px 8px;opacity:.7">&larr;</button>
+                    <h1 style="font-size:20px;margin:0">&#x1F525; Massen-Kursproduktion</h1>
+                </div>
+                <p class="nf-sub">Gib deine Nische ein &mdash; die KI findet lukrative Kursthemen f&uuml;r dich.</p>
             </div>
             <div class="nf-input-card" id="nf-input-card">
                 <label class="nf-label">Deine Nische / Branche</label>
@@ -78,6 +82,7 @@
             </div>
         </div>`;
         initToggles();
+        setTimeout(() => document.getElementById('nf-niche')?.focus(), 200);
     });
 
     function initToggles() {
@@ -115,7 +120,6 @@
             researchId = data.research_id;
             suggestions = data.suggestions || [];
             renderResults();
-            // Noch mehr laden wenn > 20 angefragt
             if (count > 20 && suggestions.length >= 15) {
                 const remaining = count - suggestions.length;
                 if (remaining > 0) await loadMoreBatch(remaining);
@@ -209,7 +213,6 @@
         const count = selected.size;
         bar.style.display = count > 0 ? 'flex' : 'none';
         document.getElementById('nf-sel-count').textContent = count;
-        // ~56 Credits pro 5-Kapitel-Kurs (Google TTS)
         const avgCredits = 56;
         document.getElementById('nf-sel-credits').textContent = count * avgCredits;
     }
