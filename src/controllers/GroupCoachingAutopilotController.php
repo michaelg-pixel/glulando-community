@@ -1,8 +1,8 @@
 <?php
 /**
- * GroupCoachingAutopilotController v2.0 — Vollautonomer Modus
- * KI steuert kompletten Lifecycle: Create → Announce → Start → Welcome → Pitch → End
- * Admin-Eingriff: 0%. Skaliert auf 100+ Communities.
+ * GroupCoachingAutopilotController v2.1 — Voice-Clone Fix
+ * v2.1: Voice-Config (ElevenLabs Voice ID + Provider) wird beim Auto-Create gesetzt
+ * v2.0: Vollautonomer Lifecycle: Create → Announce → Start → Welcome → Pitch → End
  */
 
 namespace Glulando\Controllers;
@@ -18,18 +18,16 @@ class GroupCoachingAutopilotController
     private Database $db;
     public function __construct() { $this->db = Database::getInstance(); }
 
-    /** Status + Vorschläge laden */
     public function getStatus(): void
     {
         $wid = $this->wid();
         $cfg = $this->db->queryOne("SELECT gc_autopilot_enabled,gc_autopilot_auto_approve,gc_autopilot_max_per_week,gc_autopilot_last_run FROM community_ai_config WHERE webapp_id=?",[$wid]);
         $proposals = $this->db->query("SELECT p.*,r.status AS room_status FROM gc_autopilot_proposals p LEFT JOIN group_coaching_rooms r ON p.room_id=r.id WHERE p.webapp_id=? ORDER BY p.created_at DESC LIMIT 10",[$wid]);
         $thisWeek = (int)($this->db->queryOne("SELECT COUNT(*) AS c FROM group_coaching_rooms WHERE webapp_id=? AND ai_generated=1 AND created_at>=DATE_SUB(NOW(),INTERVAL 7 DAY)",[$wid])->c??0);
-        $lifecycle = $this->db->query("SELECT id,title,status,scheduled_at,duration_minutes,ai_generated FROM group_coaching_rooms WHERE webapp_id=? AND ai_generated=1 AND status IN('scheduled','live') ORDER BY scheduled_at ASC",[$wid]);
+        $lifecycle = $this->db->query("SELECT id,title,status,scheduled_at,duration_minutes,voice_enabled,voice_id FROM group_coaching_rooms WHERE webapp_id=? AND ai_generated=1 AND status IN('scheduled','live') ORDER BY scheduled_at ASC",[$wid]);
         Response::success(['enabled'=>(bool)($cfg->gc_autopilot_enabled??0),'auto_approve'=>(bool)($cfg->gc_autopilot_auto_approve??1),'max_per_week'=>(int)($cfg->gc_autopilot_max_per_week??3),'last_run'=>$cfg->gc_autopilot_last_run??null,'proposals'=>$proposals,'created_this_week'=>$thisWeek,'active_sessions'=>$lifecycle]);
     }
 
-    /** Autopilot an/aus */
     public function toggle(): void
     {
         $wid = $this->wid(); $d = $this->input();
@@ -38,7 +36,6 @@ class GroupCoachingAutopilotController
         Response::success(['ok'=>true]);
     }
 
-    /** Manuell Vorschlag generieren (Admin kann, muss aber nicht) */
     public function generateProposal(): void
     {
         $wid = $this->wid();
@@ -46,28 +43,23 @@ class GroupCoachingAutopilotController
         $result ? Response::success($result,'Session erstellt') : Response::error('KI konnte keinen Vorschlag erstellen.',500);
     }
 
-    /** Vorschlag genehmigen (Fallback wenn Auto-Approve aus) */
     public function approveProposal(array $params): void
     {
         $wid = $this->wid(); $pid = (int)($params['id']??0);
         $p = $this->db->queryOne("SELECT * FROM gc_autopilot_proposals WHERE id=? AND webapp_id=? AND status='pending'",[$pid,$wid]);
         if (!$p) { Response::error('Nicht gefunden',404); return; }
         $roomId = self::createRoomFromProposal($this->db, $p, $wid);
-        Response::success(['room_id'=>$roomId],'Session erstellt & angek\u00fcndigt');
+        Response::success(['room_id'=>$roomId],'Session erstellt');
     }
 
     public function rejectProposal(array $params): void
     {
-        $wid = $this->wid();
-        $this->db->execute("UPDATE gc_autopilot_proposals SET status='rejected' WHERE id=? AND webapp_id=?",[(int)($params['id']??0),$wid]);
+        $this->db->execute("UPDATE gc_autopilot_proposals SET status='rejected' WHERE id=? AND webapp_id=?",[(int)($params['id']??0),$this->wid()]);
         Response::success(['ok'=>true]);
     }
 
-    // ═══════════════════════════════════════════════════════════
-    // VOLLAUTONOMER LIFECYCLE — Cron-Methoden
-    // ═══════════════════════════════════════════════════════════
+    // ═══ CRON: Vollautonomer Lifecycle ═══
 
-    /** Daily Cron: Neue Sessions erstellen wenn Community bereit */
     public static function cronCheck(): int
     {
         $db = Database::getInstance();
@@ -79,11 +71,9 @@ class GroupCoachingAutopilotController
                 $thisWeek = (int)($db->queryOne("SELECT COUNT(*) AS c FROM group_coaching_rooms WHERE webapp_id=? AND ai_generated=1 AND created_at>=DATE_SUB(NOW(),INTERVAL 7 DAY)",[$wid])->c??0);
                 $max = (int)($db->queryOne("SELECT gc_autopilot_max_per_week FROM community_ai_config WHERE webapp_id=?",[$wid])->gc_autopilot_max_per_week??3);
                 if ($thisWeek >= $max) continue;
-
                 $ctrl = new self();
                 $signals = $ctrl->gatherSignals($wid);
                 if (!$ctrl->communityReady($signals)) continue;
-
                 self::createAndApprove($wid);
                 $db->execute("UPDATE community_ai_config SET gc_autopilot_last_run=NOW() WHERE webapp_id=?",[$wid]);
                 $count++;
@@ -92,53 +82,40 @@ class GroupCoachingAutopilotController
         return $count;
     }
 
-    /** Minutely Cron: Auto-Start + Auto-Welcome + Auto-End + Auto-Pitch */
     public static function cronLifecycle(): array
     {
         $db = Database::getInstance();
         $stats = ['started'=>0,'ended'=>0,'pitched'=>0];
 
-        // 1) Auto-Start: scheduled Rooms deren Zeit gekommen ist
         $toStart = $db->query("SELECT id,webapp_id,title FROM group_coaching_rooms WHERE ai_generated=1 AND status='scheduled' AND scheduled_at<=NOW()");
         foreach ($toStart as $r) {
             try {
                 $db->execute("UPDATE group_coaching_rooms SET status='live',started_at=NOW() WHERE id=?",[$r->id]);
                 (new GroupCoachingLiveService())->onGoLive($r->id);
-                // Auto-Welcome: KI begrüsst die Teilnehmer
                 try { (new GroupCoachingEnhanceService())->autoWelcome($r->id); } catch (\Throwable $e) {}
                 $stats['started']++;
             } catch (\Throwable $e) { error_log("[GC-Life] start #{$r->id}: ".$e->getMessage()); }
         }
 
-        // 2) Auto-End: Live Rooms deren Dauer abgelaufen ist
         $toEnd = $db->query("SELECT id,webapp_id,title,auto_pitch_enabled FROM group_coaching_rooms WHERE ai_generated=1 AND status='live' AND started_at IS NOT NULL AND DATE_ADD(started_at, INTERVAL duration_minutes MINUTE) <= NOW()");
         foreach ($toEnd as $r) {
             try {
-                // Auto-Pitch: Kurse empfehlen BEVOR Session endet
                 if ($r->auto_pitch_enabled) {
                     $pitch = (new CoachingPitchService())->generateEndPitch($r->id);
                     if ($pitch) $stats['pitched']++;
                 }
-                // Auto-WrapUp: KI fasst zusammen
                 try { (new GroupCoachingEnhanceService())->autoWrapUp($r->id); } catch (\Throwable $e) {}
-                // Session beenden
                 $db->execute("UPDATE group_coaching_rooms SET status='ended',ended_at=NOW() WHERE id=?",[$r->id]);
-                // Summary generieren (passiert in Controller)
                 try { self::generateSummary($db, $r->id); } catch (\Throwable $e) {}
-                // No-Show Follow-Up
                 try { (new \Glulando\Services\CoachingNotificationService())->onSessionEnded($r->id); } catch (\Throwable $e) {}
                 $stats['ended']++;
             } catch (\Throwable $e) { error_log("[GC-Life] end #{$r->id}: ".$e->getMessage()); }
         }
-
         return $stats;
     }
 
-    // ═══════════════════════════════════════════════════════════
-    // INTERNE METHODEN
-    // ═══════════════════════════════════════════════════════════
+    // ═══ INTERNE METHODEN ═══
 
-    /** Vorschlag erstellen + sofort genehmigen (vollautonomer Flow) */
     private static function createAndApprove(int $wid): ?array
     {
         $db = Database::getInstance();
@@ -153,21 +130,46 @@ class GroupCoachingAutopilotController
         $roomId = self::createRoomFromProposal($db, (object)array_merge($proposal,['id'=>$pid,'suggested_max_participants'=>(int)($proposal['max_participants']??10),'suggested_duration_minutes'=>(int)($proposal['duration']??45),'suggested_scheduled_at'=>$proposal['scheduled_at']??null,'ai_system_prompt'=>$proposal['system_prompt'],'push_text'=>$proposal['push_text']??'']), $wid);
 
         $db->execute("UPDATE gc_autopilot_proposals SET room_id=? WHERE id=?",[$roomId,$pid]);
-
         return ['proposal_id'=>$pid,'room_id'=>$roomId,'title'=>$proposal['title'],'scheduled_at'=>$proposal['scheduled_at']];
     }
 
-    /** Raum aus Proposal erstellen + Community-Post + Push */
+    /**
+     * ★ Raum erstellen — MIT Voice-Clone (ElevenLabs) aus Admin-Config
+     */
     private static function createRoomFromProposal(Database $db, object $p, int $wid): int
     {
         $admin = $db->queryOne("SELECT id FROM users WHERE tenant_id=(SELECT tenant_id FROM webapps WHERE id=?) AND role='admin' LIMIT 1",[$wid]);
-        $roomId = $db->insert(
-            "INSERT INTO group_coaching_rooms (webapp_id,title,description,scheduled_at,duration_minutes,max_participants,ai_enabled,ai_system_prompt,rag_enabled,voice_enabled,context_loading_enabled,pre_questions_enabled,reminder_enabled,waitlist_enabled,auto_pitch_enabled,ai_generated,status,created_by) VALUES (?,?,?,?,?,?,1,?,1,1,1,1,1,1,1,1,'scheduled',?)",
-            [$wid,$p->title,$p->description??null,$p->suggested_scheduled_at,(int)($p->suggested_duration_minutes??45),(int)($p->suggested_max_participants??10),$p->ai_system_prompt??null,$admin->id??null]);
 
-        // Community-Post + Notifications
+        // ★ Voice-Config laden: ElevenLabs Voice ID + Provider
+        $voiceCfg = $db->queryOne("SELECT elevenlabs_voice_id, elevenlabs_api_key FROM webapp_api_configs WHERE webapp_id=?",[$wid]);
+        $voiceId = $voiceCfg->elevenlabs_voice_id ?? null;
+        $hasElevenlabs = !empty($voiceCfg->elevenlabs_api_key) && strlen($voiceCfg->elevenlabs_api_key) > 10;
+        $voiceEnabled = $hasElevenlabs && $voiceId ? 1 : 0;
+        $voiceProvider = $voiceEnabled ? 'elevenlabs' : 'openai_tts';
+
+        // Fallback: wenn kein ElevenLabs, OpenAI TTS prüfen
+        if (!$voiceEnabled) {
+            $oaiKey = $voiceCfg->openai_api_key ?? null;
+            if (!$oaiKey) {
+                $oaiCfg = $db->queryOne("SELECT openai_api_key FROM webapp_api_configs WHERE webapp_id=?",[$wid]);
+                $oaiKey = $oaiCfg->openai_api_key ?? null;
+            }
+            if ($oaiKey && strlen($oaiKey) > 10) {
+                $voiceEnabled = 1;
+                $voiceProvider = 'openai_tts';
+                $voiceId = 'alloy'; // Default OpenAI voice
+            }
+        }
+
+        // ★ Credit-Tier: smart wenn Voice aktiv, sonst basic
+        $creditTier = $voiceEnabled ? 'smart' : 'basic';
+
+        $roomId = $db->insert(
+            "INSERT INTO group_coaching_rooms (webapp_id,title,description,scheduled_at,duration_minutes,max_participants,ai_enabled,ai_provider,ai_model,ai_system_prompt,rag_enabled,voice_enabled,voice_provider,voice_id,voice_auto_play,context_loading_enabled,pre_questions_enabled,reminder_enabled,waitlist_enabled,auto_pitch_enabled,ai_generated,credit_tier,status,created_by) VALUES (?,?,?,?,?,?,1,'gemini','gemini-2.0-flash',?,1,?,?,?,1,1,1,1,1,1,1,?,'scheduled',?)",
+            [$wid,$p->title,$p->description??null,$p->suggested_scheduled_at,(int)($p->suggested_duration_minutes??45),(int)($p->suggested_max_participants??10),$p->ai_system_prompt??null,$voiceEnabled,$voiceProvider,$voiceId,$creditTier,$admin->id??null]);
+
+        // Community-Post + Push
         try { (new GroupCoachingLiveService())->onScheduled($roomId); } catch (\Throwable $e) {}
-        // Push an alle Members
         if (!empty($p->push_text)) {
             try {
                 $push = new \Glulando\Services\PushService();
@@ -177,7 +179,6 @@ class GroupCoachingAutopilotController
         return $roomId;
     }
 
-    /** Summary nach Session-Ende */
     private static function generateSummary(Database $db, int $roomId): void
     {
         $room = $db->queryOne("SELECT * FROM group_coaching_rooms WHERE id=?",[$roomId]);
@@ -201,7 +202,7 @@ class GroupCoachingAutopilotController
         }
     }
 
-    // ═══ Signale sammeln ═══
+    // ═══ Signale ═══
     private function gatherSignals(int $wid): array
     {
         $s = [];
@@ -217,7 +218,6 @@ class GroupCoachingAutopilotController
         $s['top_topics'] = array_map(fn($p) => mb_substr($p->content,0,100), $topics);
         $questions = $this->db->query("SELECT content FROM chat_messages WHERE session_id IN (SELECT id FROM chat_sessions WHERE webapp_id=?) AND role='user' AND content LIKE '%?%' AND created_at>=DATE_SUB(NOW(),INTERVAL 7 DAY) ORDER BY created_at DESC LIMIT 5",[$wid]);
         $s['recent_questions'] = array_map(fn($q) => mb_substr($q->content,0,100), $questions);
-        // Kurs-Daten für Pitch-Optimierung
         $s['course_titles'] = array_map(fn($c) => $c->title, $this->db->query("SELECT title FROM courses WHERE webapp_id=? AND status='published' ORDER BY sort_order LIMIT 5",[$wid]));
         return $s;
     }
@@ -229,7 +229,6 @@ class GroupCoachingAutopilotController
         return true;
     }
 
-    /** KI generiert Vorschlag — optimiert auf Kursverkauf */
     private function askAiForProposal(int $wid, array $s): ?array
     {
         $key = \Glulando\Helpers\IntegrationKeyHelper::getKey('gemini',$wid);
@@ -244,19 +243,15 @@ Fragen: ".implode(' | ',array_slice($s['recent_questions'],0,3))."
 Verfuegbare Kurse: {$courseTitles}
 Tage seit letztem GC: {$s['days_since_gc']}
 
-ZIELE (Prioritaet):
-1. Members sollen echten Mehrwert bekommen und begeistert sein
-2. Session soll natuerlich zu einem Kursverkauf fuehren (nicht aufdringlich!)
-3. Thema muss zu den Trends UND zu den verfuegbaren Kursen passen
+ZIELE: 1. Members echten Mehrwert geben 2. Natuerlich zum Kursverkauf fuehren 3. Thema passt zu Kursen
 
 REGELN:
-- Teilnehmerzahl: min 3, max ".min(30,$s['members_total'])." (passend zur Community-Groesse)
-- Dauer: 30-60 Min (optimal fuer Engagement)
-- System-Prompt: Der KI-Coach soll die Session moderieren, auf Fragen eingehen, und am Ende den passenden Kurs empfehlen
-- Push-Text: max 160 Zeichen, weckt Neugier und Dringlichkeit
+- Teilnehmer: min 3, max ".min(30,$s['members_total'])."
+- Dauer: 30-60 Min
+- System-Prompt: KI-Coach moderiert, geht auf Fragen ein, empfiehlt am Ende passenden Kurs
+- Push-Text: max 160 Zeichen, Neugier + Dringlichkeit
 
-Antworte NUR als JSON:
-{\"title\":\"...\",\"description\":\"...\",\"system_prompt\":\"Du bist ein KI-Coach. Moderiere die Session zum Thema [X]. Gehe auf jede Frage ein. Sei motivierend und praxisnah. Am Ende empfehle den passenden Kurs mit konkretem Nutzen.\",\"max_participants\":N,\"duration\":N,\"scheduled_at\":\"{$nextSlot}\",\"pitch_text\":\"...\",\"push_text\":\"...\",\"reasoning\":\"...\",\"target_course\":\"...\"}";
+NUR JSON: {\"title\":\"...\",\"description\":\"...\",\"system_prompt\":\"...\",\"max_participants\":N,\"duration\":N,\"scheduled_at\":\"{$nextSlot}\",\"pitch_text\":\"...\",\"push_text\":\"...\",\"reasoning\":\"...\",\"target_course\":\"...\"}";
 
         $ch = curl_init("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key={$key}");
         curl_setopt_array($ch,[CURLOPT_RETURNTRANSFER=>true,CURLOPT_POST=>true,CURLOPT_HTTPHEADER=>['Content-Type: application/json'],CURLOPT_TIMEOUT=>30,
