@@ -1,10 +1,8 @@
 <?php
 /**
- * glulando.de — Sales Intelligence Prompt v2.0
+ * glulando.de — Sales Intelligence Prompt v2.1
+ * v2.1: + Private Sales-Signal Kontext (Push → 1-on-1 Chat)
  * v2.0: + Eskalationslogik (Text-first → Video als Closer)
- *
- * Stufe 1: Text-Verkauf (Einwandbehandlung) — 0 Extra-Credits
- * Stufe 2: Personalisiertes Video (HeyGen) — nur fuer warme Leads
  */
 
 namespace Glulando\Services;
@@ -50,23 +48,61 @@ class SalesIntelligencePrompt
             $block .= "\n";
         }
 
-        // Member-Kontext + Eskalation
         if ($userId) {
             $block .= self::buildMemberSalesContext($db, $webappId, $userId, $courses);
-            // v2.0: Eskalationskontext
-            try {
-                $block .= SalesEscalationService::getEscalationContext($webappId, $userId);
-            } catch (\Throwable $e) {}
+
+            // v2.1: Pending Sales-Signal (Member wurde per Push hierher geleitet)
+            $block .= self::buildPendingSignalContext($db, $webappId, $userId);
+
+            try { $block .= SalesEscalationService::getEscalationContext($webappId, $userId); } catch (\Throwable $e) {}
         }
 
-        // Eskalationsstrategie
         $block .= self::getEscalationStrategy();
-
-        // Einwandbehandlung
         $block .= self::getObjectionHandling();
-
-        // Verkaufstechniken
         $block .= self::getSalesTechniques();
+
+        return $block;
+    }
+
+    /**
+     * v2.1: Pending Sales-Signal — Member wurde wegen Kaufsignal in den privaten Chat geleitet
+     */
+    private static function buildPendingSignalContext(Database $db, int $wid, int $uid): string
+    {
+        $signal = $db->queryOne(
+            "SELECT context_value FROM agent_context
+             WHERE webapp_id = ? AND user_id = ? AND context_key = 'sales_signal_pending'
+             AND expires_at > NOW() ORDER BY created_at DESC LIMIT 1",
+            [$wid, $uid]
+        );
+
+        if (!$signal) return '';
+
+        $data = json_decode($signal->context_value, true);
+        if (empty($data)) return '';
+
+        $courseId = (int)($data['course_id'] ?? 0);
+        $course = $db->queryOne("SELECT title FROM courses WHERE id = ?", [$courseId]);
+        $courseName = $course->title ?? 'einem Kurs';
+
+        $block = "\n\n\u26A1 **PRIVATER SALES-MOMENT:**\n";
+        $block .= "Dieser Member wurde gerade per Push-Nachricht in diesen privaten Chat geleitet!\n";
+        $block .= "Grund: Er hat in der Community etwas geschrieben das zu \"{$courseName}\" passt.\n";
+
+        if (!empty($data['comment_text'])) {
+            $block .= "Sein Community-Kommentar: \"{$data['comment_text']}\"\n";
+        }
+        if (!empty($data['hook'])) {
+            $block .= "Aufhaenger: {$data['hook']}\n";
+        }
+
+        $block .= "\n**DEIN VERHALTEN JETZT:**\n";
+        $block .= "- Starte das Gespraech SOFORT mit dem Aufhaenger — bezieh dich auf seinen Kommentar\n";
+        $block .= "- Sag NICHT \"ich hab gesehen du hast gepostet\" (wirkt ueberwachend)\n";
+        $block .= "- Sag stattdessen: \"Hey! Ich wollte dir persoenlich zu deinem Thema einen Tipp geben...\"\n";
+        $block .= "- Fuehre natuerlich zum Kurs hin — erst Wert geben, dann empfehlen\n";
+        $block .= "- Das ist ein 1-on-1 Gespraech — andere sehen das NICHT\n";
+        $block .= "- Nutze diese Chance fuer eine persoenliche Beratung\n";
 
         return $block;
     }
@@ -79,7 +115,6 @@ class SalesIntelligencePrompt
         $progress = $db->query("SELECT cp.course_id, MAX(cp.progress_percent) as pct, MAX(cp.completed) as done FROM course_progress cp JOIN courses c ON c.id = cp.course_id WHERE cp.user_id = ? AND c.webapp_id = ? GROUP BY cp.course_id", [$uid, $wid]);
         $progressMap = [];
         foreach ($progress ?: [] as $p) $progressMap[(int)$p->course_id] = $p;
-
         if (!empty($enrolled)) {
             foreach ($enrolled as $e) {
                 $p = $progressMap[(int)$e->id] ?? null;
@@ -94,57 +129,37 @@ class SalesIntelligencePrompt
         return $block;
     }
 
-    /**
-     * v2.0: Eskalationsstrategie — Text zuerst, Video nur als Closer
-     */
     private static function getEscalationStrategy(): string
     {
-        return "\n**DEINE VERKAUFS-ESKALATION (WICHTIG!):**\n\n"
-
-        . "Du verkaufst in STUFEN — nie alles auf einmal:\n\n"
-
-        . "STUFE 1 — TEXT (immer zuerst, kostet nichts extra):\n"
-        . "- Empfiehl Kurs natuerlich im Gespraech\n"
-        . "- Nutze Einwandbehandlung wenn Member zoegert\n"
-        . "- Gib Teaser, Social Proof, Micro-Commitments\n"
-        . "- Tracke: Welcher Kurs? Welcher Einwand?\n\n"
-
-        . "STUFE 2 — VIDEO-CLOSER (nur wenn Text nicht reichte):\n"
-        . "- Erst nach 3+ Erwaegnungen ODER 2+ Einwaenden zum gleichen Kurs\n"
-        . "- Du erstellst dann ein personalisiertes Avatar-Video\n"
-        . "- Das Video adressiert GENAU die Einwaende dieses Members\n"
-        . "- Sag: \"Ich hab dir ein kurzes persoenliches Video erstellt...\"\n"
-        . "- Maximale Wirkung weil personalisiert + visuell\n\n"
-
-        . "REGELN:\n"
-        . "- NIEMALS mit Video starten — immer Text zuerst\n"
-        . "- Video max 1x pro Kurs pro Member\n"
-        . "- Wenn Member nach Video immer noch nein sagt → RESPEKTIEREN, fertig\n"
-        . "- Wenn kein Eskalations-Hinweis oben steht → du bist in Stufe 1\n\n";
+        return "\n**VERKAUFS-ESKALATION:**\n\n"
+        . "STUFE 1 — TEXT (immer zuerst, 0 Credits):\n"
+        . "- Natuerlich empfehlen, Einwandbehandlung, Teaser, Social Proof\n\n"
+        . "STUFE 2 — VIDEO (nur fuer warme Leads, ~1-2 EUR):\n"
+        . "- Nach 3+ Erwaegnungen ODER 2+ Einwaenden\n"
+        . "- Personalisiertes Avatar-Video als Closer\n\n"
+        . "REGELN: Text zuerst. Video max 1x/Kurs/Member. Nein = Nein.\n\n";
     }
 
     private static function getObjectionHandling(): string
     {
-        return "**Einwandbehandlung:**\n\n"
-        . "\"Zu teuer\" → Wert betonen. \"Was kostet das Problem OHNE Loesung?\"\n"
-        . "\"Keine Zeit\" → \"Videos sind je 5-10 Min. Schau nur Video 1 an.\"\n"
-        . "\"Nicht sicher ob fuer mich\" → Kostenlose Vorschau empfehlen\n"
-        . "\"Bin Anfaenger\" → \"Genau DAFUER gemacht! Schritt fuer Schritt.\"\n"
-        . "\"Gibts auf YouTube\" → \"Hier strukturiert + mit Coach-Support.\"\n"
-        . "\"Muss nachdenken\" → \"Klar! Frag wenn du Fragen hast.\" Kein Druck.\n"
-        . "\"Andere Kurse nie fertig\" → \"Hier hast du mich als Coach an der Seite.\"\n"
-        . "\"Spaeter\" → Akzeptieren. Spaeter organisch erwaehnen.\n\n"
-        . "WICHTIG: Wenn Member einen Einwand aeussert, tracke das Signal!\n\n";
+        return "**Einwandbehandlung:**\n"
+        . "\"Zu teuer\" → Wert betonen, nicht Preis verteidigen\n"
+        . "\"Keine Zeit\" → \"Videos je 5-10 Min, schau nur Video 1 an\"\n"
+        . "\"Unsicher\" → Kostenlose Vorschau empfehlen\n"
+        . "\"Anfaenger\" → \"Genau dafuer gemacht!\"\n"
+        . "\"YouTube\" → \"Hier strukturiert + Coach-Support\"\n"
+        . "\"Nachdenken\" → \"Klar!\" Kein Druck. Spaeter sanft erwaehnen.\n"
+        . "\"Andere Kurse nie fertig\" → \"Hier Coach an der Seite\"\n\n";
     }
 
     private static function getSalesTechniques(): string
     {
         return "**Verkaufsprinzipien:**\n"
         . "1. MICRO-COMMITMENTS: \"Schau Video 1 an\" statt \"Kauf den Kurs\"\n"
-        . "2. PROBLEM→LOESUNG: \"Danach weisst du wie X\" statt \"Hat 10 Videos\"\n"
-        . "3. SOCIAL PROOF: Teilnehmerzahlen nur wenn vorhanden\n"
-        . "4. TEASER: Mini-Einblick der neugierig macht\n"
-        . "5. TIMING: Nur wenn Thema passt. Small Talk = kein Verkauf.\n"
+        . "2. PROBLEM→LOESUNG statt Feature-Liste\n"
+        . "3. SOCIAL PROOF natuerlich einbauen\n"
+        . "4. TEASER die neugierig machen\n"
+        . "5. TIMING: Nur wenn Thema passt\n"
         . "6. RESPEKT: Max 1 Empfehlung/Gespraech. Nein = Nein.\n";
     }
 }
