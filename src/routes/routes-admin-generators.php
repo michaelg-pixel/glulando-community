@@ -1,9 +1,9 @@
 <?php
 /**
- * glulando — Admin Generator & Wizard Routes v2.0
+ * glulando — Admin Generator & Wizard Routes v2.1
+ * v2.1: + Course Checkout (Preisstufen + Checkout-Links)
  * v2.0: + Course Production (Massen-Kursproduktion Dashboard)
- * v1.9: + Niche Research (KI-Nischen-Finder fuer Massen-Kursproduktion)
- * v1.8: + Content Toolkit (Carousel, QuoteCard, Thumbnail, Batch, Repurpose, Hooks)
+ * v1.9: + Niche Research (KI-Nischen-Finder)
  */
 
 use Glulando\Controllers\ContentGeneratorController;
@@ -12,6 +12,7 @@ use Glulando\Controllers\CourseWizardController;
 use Glulando\Controllers\CourseCoachController;
 use Glulando\Controllers\NicheResearchController;
 use Glulando\Controllers\CourseProductionController;
+use Glulando\Controllers\CourseCheckoutController;
 use Glulando\Controllers\WebinarWizardController;
 use Glulando\Controllers\VslWizardController;
 use Glulando\Controllers\VslWizardExtController;
@@ -27,14 +28,21 @@ use Glulando\Controllers\StoryGeneratorController;
 use Glulando\Controllers\ContentToolkitController;
 
 return function ($r) {
-    // ═══ Niche Research (Massen-Kursproduktion) ═══
+    // ═══ Course Checkout (Preisstufen) ═══
+    $r->get('/course-tiers', [CourseCheckoutController::class, 'listTiers']);
+    $r->post('/course-tiers', [CourseCheckoutController::class, 'createTier']);
+    $r->post('/course-tiers/assign', [CourseCheckoutController::class, 'assignTier']);
+    $r->post('/course-tiers/auto-assign', [CourseCheckoutController::class, 'autoAssign']);
+    $r->post('/course-checkout', [CourseCheckoutController::class, 'createCheckout']);
+
+    // ═══ Niche Research ═══
     $r->post('/niche-research/analyze', [NicheResearchController::class, 'analyze']);
     $r->post('/niche-research/more', [NicheResearchController::class, 'loadMore']);
     $r->post('/niche-research/select', [NicheResearchController::class, 'selectCourses']);
     $r->get('/niche-research/list', [NicheResearchController::class, 'listResearch']);
     $r->get('/niche-research/{id}', [NicheResearchController::class, 'getResearch']);
 
-    // ═══ Course Production (Massen-Produktion steuern) ═══
+    // ═══ Course Production ═══
     $r->get('/course-production/{id}', [CourseProductionController::class, 'getStatus']);
     $r->post('/course-production/{id}/start', [CourseProductionController::class, 'startProduction']);
     $r->post('/course-production/{id}/pause', [CourseProductionController::class, 'pauseProduction']);
@@ -47,11 +55,9 @@ return function ($r) {
     $r->get('/reels', [ReelGeneratorController::class, 'list']);
     $r->get('/reels/{id}/download', [ReelGeneratorController::class, 'download']);
 
-    // ═══ Story Generator ═══
+    // ═══ Story / Content Toolkit ═══
     $r->post('/generate/story-slides', [StoryGeneratorController::class, 'generateSlides']);
     $r->post('/generate/story-to-reel', [StoryGeneratorController::class, 'toReel']);
-
-    // ═══ Content Toolkit ═══
     $r->post('/generate/carousel', [ContentToolkitController::class, 'carousel']);
     $r->post('/generate/quote-card', [ContentToolkitController::class, 'quoteCard']);
     $r->post('/generate/thumbnail', [ContentToolkitController::class, 'thumbnail']);
