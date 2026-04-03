@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando.de — Course Generation Queue Handler v1.4
+ * glulando.de — Course Generation Queue Handler v1.5
+ * v1.5: FIX Language — payload['language'] an Pipeline durchreichen
  * v1.4: + Personalisierte Tools aus dem Verkaufsgespraech
- *        Agent empfiehlt Tool → Member sagt ja → Tool wird gebaut
  * v1.3: Tools erst beim KAUF, nicht bei Erstellung
  */
 
@@ -37,6 +37,7 @@ class CourseGenerationQueueHandler
     {
         $wid = (int)$task->webapp_id; $uid = (int)($payload['user_id'] ?? 0);
         $chapters = max(3, min(60, (int)($payload['chapters'] ?? 5)));
+        $lang = $payload['language'] ?? 'de';
         $vp = $payload['voice_provider'] ?? 'google';
         $tts = TtsService::create($wid, $vp); if (!$tts) { $vp = 'google'; $tts = TtsService::create($wid, 'google'); }
         if (!$tts) { $this->fail($task->id, 'Kein TTS.'); return; }
@@ -44,7 +45,14 @@ class CourseGenerationQueueHandler
         $cr = 1 + ($chapters * $pl); $bal = $this->getCredits($wid);
         if ($bal < $cr) { $this->fail($task->id, "Credits: {$bal}/{$cr}"); return; }
         $pipe = new CourseGeneratorPipeline($wid, $uid, $vp, []); set_time_limit(900); ignore_user_abort(true);
-        $result = $pipe->execute(['topic'=>$payload['title']??'Kurs','chapters'=>$chapters,'level'=>$payload['difficulty']??'beginner','niche'=>$payload['target_audience']??'']);
+        // v1.5 FIX: language aus Payload an Pipeline durchreichen
+        $result = $pipe->execute([
+            'topic'    => $payload['title'] ?? 'Kurs',
+            'chapters' => $chapters,
+            'level'    => $payload['difficulty'] ?? 'beginner',
+            'niche'    => $payload['target_audience'] ?? '',
+            'language' => $lang,
+        ]);
         if ($result['success'] && !empty($result['course_id'])) {
             $cid = (int)$result['course_id']; $this->deductCredits($wid, $cr, 'course_mass_production'); $this->postProcessCourse($wid, $cid, $payload);
             $rid = $payload['research_id'] ?? null;
@@ -53,9 +61,6 @@ class CourseGenerationQueueHandler
         } else { $this->handleError($task, $result['error'] ?? 'Pipeline fehlgeschlagen'); }
     }
 
-    /**
-     * v1.4: Zwei Modi — personalisiert (aus Chat) oder standard (aus Kauf)
-     */
     private function processTools(object $task, array $payload): void
     {
         $wid = (int)$task->webapp_id;
@@ -72,7 +77,6 @@ class CourseGenerationQueueHandler
         $svc = new CourseToolGeneratorService();
 
         if ($personalized && $toolId) {
-            // v1.4: PERSONALISIERTES Tool — Agent hat es im Chat vorgeschlagen
             $ok = $svc->buildTool($toolId, $wid);
             $this->deductCredits($wid, 2, 'personalized_tool');
             $result = ['ideas' => 0, 'built' => $ok ? 1 : 0, 'personalized' => true];
@@ -80,16 +84,12 @@ class CourseGenerationQueueHandler
             if ($ok && $userId) {
                 $tool = $this->db->queryOne("SELECT name FROM course_tools WHERE id = ?", [$toolId]);
                 $toolName = $tool->name ?? 'Dein Tool';
-
-                // Push: "Dein persoenliches Tool ist fertig!"
                 $this->db->insert("INSERT INTO notifications (user_id, webapp_id, type, title, message, link, is_read, created_at) VALUES (?, ?, 'course_tools', ?, ?, ?, 0, NOW())",
                     [$userId, $wid, "\xE2\x9A\xA1 {$toolName} ist fertig!", "Dein persoenliches Tool wurde erstellt! Probier es gleich aus.", "/dashboard?course={$courseId}&tab=tools"]);
-
                 $this->db->insert("INSERT INTO agent_proactive_queue (webapp_id, user_id, trigger_event, message, priority, created_at) VALUES (?, ?, ?, ?, 9, NOW())",
                     [$wid, $userId, "tool_built_{$toolId}", "Dein \"{$toolName}\" ist fertig! Ich hab ihn genau fuer dich gebaut. Schau ihn dir an und sag mir wie du ihn findest!"]);
             }
         } else {
-            // Standard-Modus: Alle Tools fuer Kurs generieren (bei Kauf)
             $existing = $this->db->queryOne("SELECT COUNT(*) as cnt FROM course_tools WHERE course_id = ? AND code_status = 'ready'", [$courseId]);
             if ($existing && (int)$existing->cnt > 0) {
                 $this->db->execute("UPDATE course_generation_queue SET status = 'done', result = '{\"skipped\":\"exist\"}', finished_at = NOW() WHERE id = ?", [$task->id]);
