@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando.de — Chat Controller v5.3
+ * glulando.de — Chat Controller v5.4
+ * v5.4: + remaining_messages + daily_limit in Response fuer Frontend-Limit-Anzeige
  * v5.3: + Kurs-Transkript-Suche — KI durchsucht automatisch Kursinhalte
- *        wenn der User nach Themen in Kursen fragt
  * v5.2: deleteMessage, korrekte Member-Credit-Info, Credit-Low Action-Hint
  * v5.1: no_save = no credit charge (fuer Nudges + interne Anfragen)
  */
@@ -70,17 +70,18 @@ class ChatController
             Response::error('Der KI-Agent ist aktuell deaktiviert.', 403);
         }
 
-        if (!$noSave) {
-            $dailyLimit = $adminSettings->daily_message_limit ?? 20;
-            $todayCount = $this->db->queryOne(
-                "SELECT COUNT(*) as cnt FROM chat_messages WHERE webapp_id = ? AND user_id = ? AND role = 'user' AND created_at >= CURDATE()",
-                [$webapp->id, $user->sub]
-            );
-            if ($todayCount && (int) $todayCount->cnt >= $dailyLimit) {
-                Response::error("Tageslimit erreicht ($dailyLimit Nachrichten pro Tag).", 429, [
-                    'limit' => $dailyLimit, 'used' => (int) $todayCount->cnt, 'reset' => 'Mitternacht',
-                ]);
-            }
+        // v5.4: Limit-Berechnung immer (fuer Response), Blocking nur bei !$noSave
+        $dailyLimit = $adminSettings->daily_message_limit ?? 20;
+        $todayCount = $this->db->queryOne(
+            "SELECT COUNT(*) as cnt FROM chat_messages WHERE webapp_id = ? AND user_id = ? AND role = 'user' AND created_at >= CURDATE()",
+            [$webapp->id, $user->sub]
+        );
+        $messagesUsedToday = (int) ($todayCount->cnt ?? 0);
+
+        if (!$noSave && $messagesUsedToday >= $dailyLimit) {
+            Response::error("Tageslimit erreicht ($dailyLimit Nachrichten pro Tag).", 429, [
+                'limit' => $dailyLimit, 'used' => $messagesUsedToday, 'reset' => 'Mitternacht',
+            ]);
         }
 
         $usePro     = !empty($input['use_pro']);
@@ -139,11 +140,6 @@ class ChatController
             }
         }
 
-        /* ═══════════════════════════════════════════════════════
-         * v5.3: KURS-TRANSKRIPT-SUCHE
-         * Erkennt automatisch wenn der User nach Kursinhalten fragt
-         * und durchsucht die Transkripte aller Kurse.
-         * ═══════════════════════════════════════════════════════ */
         $courseSearchUsed = false;
         if (!empty($userMessage)) {
             try {
@@ -171,7 +167,6 @@ class ChatController
 
                         $systemPrompt .= "\n\n---\n\n" . $searchBlock;
                     } else {
-                        // Kein Treffer — KI soll dem User das sagen
                         $systemPrompt .= "\n\n---\n\nKURS-INHALTSSUCHE: Der User fragt nach einem Thema in den Kursen. "
                             . "Es wurden KEINE Treffer in den Transkripten gefunden. "
                             . "Sage dem User freundlich, dass dieses Thema in den aktuellen Kursen nicht behandelt wird. "
@@ -242,6 +237,9 @@ class ChatController
             $this->ai->saveMessage($webapp->id, $user->sub, $agentKey, 'assistant', $responseText, $aiResponse['tokens_used'], $aiResponse['model']);
         }
 
+        // v5.4: remaining_messages fuer Frontend-Limit-Badge
+        $usedAfterThis = $noSave ? $messagesUsedToday : ($messagesUsedToday + 1);
+
         $result = [
             'message'  => $responseText,
             'agent'    => $agentKey,
@@ -250,6 +248,8 @@ class ChatController
             'rag_used' => $ragUsed,
             'course_search_used' => $courseSearchUsed,
             'credits'  => ['used' => $cost, 'balance' => $newBalance],
+            'daily_limit'        => $dailyLimit,
+            'remaining_messages' => max(0, $dailyLimit - $usedAfterThis),
         ];
 
         if ($vslResult) { $result['vsl_created'] = $vslResult; }
@@ -257,8 +257,6 @@ class ChatController
 
         Response::success($result);
     }
-
-    /* ── v5.2: Einzelne Nachricht loeschen ────────────────── */
 
     public function deleteMessage(array $params = []): void
     {
@@ -364,8 +362,6 @@ class ChatController
         $this->memory->deleteMemory($user->sub, $webapp->id, $key);
         Response::success(null, "Memory geloescht.");
     }
-
-    /* ── SYSTEM PROMPT ───────────────────────────────────────── */
 
     private function buildSystemPrompt(object $agent, object $user, object $webapp, ?object $adminSettings): string
     {
