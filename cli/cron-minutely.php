@@ -1,7 +1,8 @@
 <?php
 /**
- * glulando.de — Cron: Minutely v1.1
- * v1.1: + Space Post Push Notifications
+ * glulando.de — Cron: Minutely v1.2
+ * v1.2: + CommunityPushService (Coach-Posts, Gamification, Reactions, Space-Posts)
+ * v1.1: + Space Post Push
  * v1.0: Auto-Reply Queue, Space Seeding, Sales Signals
  *
  * CloudPanel Crontab (jede Minute):
@@ -19,6 +20,6 @@ register_shutdown_function(fn() => @unlink($lockFile));
 
 require __DIR__ . '/../src/cron/run.php';
 
-// v1.1: Push fuer neue Space-Posts
-require_once __DIR__ . '/../src/cron/space-push-runner.php';
-runSpacePostNotifications();
+// v1.2: Zentraler Community Push (ersetzt space-push-runner)
+require_once __DIR__ . '/../src/cron/community-push-runner.php';
+runCommunityPush();
