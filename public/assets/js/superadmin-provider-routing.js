@@ -1,15 +1,16 @@
 /**
- * glulando — SuperAdmin Provider Routing v1.0
+ * glulando — SuperAdmin Provider Routing v1.1
+ * v1.1: FIX API.del statt API.delete, Kostenfilter per cost_unit
  * KI-Provider-Routing Dashboard mit Kostenvergleich
  * Abhängig von: superadmin-core.js
  */
 
 const FUNC_LABELS = {
-    coach_chat: '💬 Coach Chat', content_gen: '📝 Content', auto_reply: '🔄 Auto-Reply',
-    summarize: '📊 Zusammenfassung', autopilot: '🤖 Autopilot', briefing: '📋 Briefing',
-    course_gen: '🎓 Kurs-Generator', funnel_copy: '🔧 Funnel-Copy',
+    coach_chat: '\uD83D\uDCAC Coach Chat', content_gen: '\uD83D\uDCDD Content', auto_reply: '\uD83D\uDD04 Auto-Reply',
+    summarize: '\uD83D\uDCCA Zusammenfassung', autopilot: '\uD83E\uDD16 Autopilot', briefing: '\uD83D\uDCCB Briefing',
+    course_gen: '\uD83C\uDF93 Kurs-Generator', funnel_copy: '\uD83D\uDD27 Funnel-Copy',
 };
-const REGION_LABELS = { global: '🌍 Global', eu: '🇪🇺 EU (DSGVO)', us: '🇺🇸 US', asia: '🌏 Asien' };
+const REGION_LABELS = { global: '\uD83C\uDF0D Global', eu: '\uD83C\uDDEA\uD83C\uDDFA EU (DSGVO)', us: '\uD83C\uDDFA\uD83C\uDDF8 US', asia: '\uD83C\uDF0F Asien' };
 const REGION_COLORS = { global: '#3B82F6', eu: '#10B981', us: '#8B5CF6', asia: '#F59E0B' };
 
 async function PageSAProviderRouting(_, el) {
@@ -34,17 +35,15 @@ async function PageSAProviderRouting(_, el) {
 
     function renderCostCompare(costs, providers) {
         const textCosts = (costs || []).filter(c =>
-            ['chat_flash','chat_flash_lite','chat_v3','chat_v3_cached','chat_4o_mini',
-             'chat_llama8b','chat_llama70b','chat_llama4_scout','chat_small','chat_router',
-             'chat_sonnet','chat_haiku'].includes(c.action_key)
-        ).sort((a,b) => a.cost_eur - b.cost_eur);
+            c.cost_unit === 'per_1k_tokens'
+        ).sort((a,b) => Number(a.cost_eur) - Number(b.cost_eur));
 
         const provMap = {};
         (providers||[]).forEach(p => provMap[p.slug] = p);
 
         document.getElementById('pr-costs-compare').innerHTML = `
         <div class="card"><div class="card-header" style="cursor:pointer" id="pr-toggle-costs">
-            <h3 style="margin:0;font-size:14px;">💰 Kostenvergleich Text/Chat Provider
+            <h3 style="margin:0;font-size:14px;">\uD83D\uDCB0 Kostenvergleich Text/Chat Provider
             <span class="text-muted text-xs" style="margin-left:8px;">(\u2193 aufklappen)</span></h3>
         </div>
         <div class="card-body" id="pr-costs-body" style="display:none;padding:0;overflow-x:auto;">
@@ -52,21 +51,23 @@ async function PageSAProviderRouting(_, el) {
             <thead><tr style="background:var(--bg-secondary);">
                 <th style="padding:6px 10px;text-align:left;">Provider</th>
                 <th style="padding:6px 10px;text-align:left;">Modell</th>
-                <th style="padding:6px 10px;text-align:right;">€/1K Tokens</th>
-                <th style="padding:6px 10px;text-align:right;">€/1M Tokens</th>
+                <th style="padding:6px 10px;text-align:right;">\u20AC/1K Tokens</th>
+                <th style="padding:6px 10px;text-align:right;">\u20AC/1M Tokens</th>
                 <th style="padding:6px 10px;text-align:center;">Faktor</th>
             </tr></thead>
             <tbody>${textCosts.map((c, i) => {
                 const p = provMap[c.provider] || {};
-                const eur1m = (c.cost_eur * 1000).toFixed(2);
-                const cheapest = textCosts[0]?.cost_eur || 1;
-                const factor = (c.cost_eur / cheapest).toFixed(1);
-                const barW = Math.min(100, (c.cost_eur / (textCosts[textCosts.length-1]?.cost_eur||1)) * 100);
+                const costNum = Number(c.cost_eur);
+                const eur1m = (costNum * 1000).toFixed(2);
+                const cheapest = Number(textCosts[0]?.cost_eur) || 1;
+                const factor = (costNum / cheapest).toFixed(1);
+                const maxCost = Number(textCosts[textCosts.length-1]?.cost_eur) || 1;
+                const barW = Math.min(100, (costNum / maxCost) * 100);
                 return `<tr style="border-bottom:1px solid var(--border);">
-                    <td style="padding:6px 10px;"><span style="font-size:14px;">${p.logo_emoji||'🔌'}</span> ${H.esc(p.name||c.provider)}</td>
+                    <td style="padding:6px 10px;"><span style="font-size:14px;">${p.logo_emoji||'\uD83D\uDD0C'}</span> ${H.esc(p.name||c.provider)}</td>
                     <td style="padding:6px 10px;font-family:monospace;font-size:11px;">${H.esc(c.description)}</td>
-                    <td style="padding:6px 10px;text-align:right;font-weight:600;">€${Number(c.cost_eur).toFixed(6)}</td>
-                    <td style="padding:6px 10px;text-align:right;">€${eur1m}</td>
+                    <td style="padding:6px 10px;text-align:right;font-weight:600;">\u20AC${costNum.toFixed(6)}</td>
+                    <td style="padding:6px 10px;text-align:right;">\u20AC${eur1m}</td>
                     <td style="padding:6px 10px;text-align:center;">
                         <div style="display:flex;align-items:center;gap:4px;">
                             <div style="flex:1;height:6px;background:var(--border);border-radius:3px;">
@@ -107,22 +108,21 @@ async function PageSAProviderRouting(_, el) {
                 return `<div class="flex items-center gap-2" style="padding:8px 14px;border-bottom:1px solid var(--border);flex-wrap:wrap;">
                     <span style="font-size:10px;padding:2px 6px;border-radius:4px;background:${REGION_COLORS[r.region]||'#666'};color:#fff;">${REGION_LABELS[r.region]||r.region}</span>
                     <span class="text-xs text-muted">P${r.priority}</span>
-                    <span style="font-size:14px;">${p.logo_emoji||'🔌'}</span>
+                    <span style="font-size:14px;">${p.logo_emoji||'\uD83D\uDD0C'}</span>
                     <span class="text-sm font-semibold" style="flex:1;min-width:80px;">${H.esc(p.name||r.provider_slug)}</span>
                     <span class="text-xs" style="font-family:monospace;color:var(--text-muted);min-width:90px;">${H.esc(r.model)}</span>
-                    <span class="text-xs" style="min-width:60px;text-align:right;">~€${costEst}/1K</span>
+                    <span class="text-xs" style="min-width:60px;text-align:right;">~\u20AC${costEst}/1K</span>
                     <label class="toggle-switch" style="margin:0;transform:scale(0.8);">
                         <input type="checkbox" ${r.active?'checked':''} data-id="${r.id}" class="pr-toggle">
                         <span class="toggle-slider"></span>
                     </label>
-                    <button class="btn btn-ghost btn-xs pr-edit" data-id="${r.id}" title="Bearbeiten">✏️</button>
-                    <button class="btn btn-ghost btn-xs pr-del" data-id="${r.id}" title="L\u00f6schen">🗑️</button>
+                    <button class="btn btn-ghost btn-xs pr-edit" data-id="${r.id}" title="Bearbeiten">\u270F\uFE0F</button>
+                    <button class="btn btn-ghost btn-xs pr-del" data-id="${r.id}" title="L\u00f6schen">\uD83D\uDDD1\uFE0F</button>
                 </div>`;
             }).join('')}
             </div>
         </div>`).join('') || '<div class="card"><div class="card-body text-muted text-sm">Keine Routing-Regeln vorhanden.</div></div>';
 
-        // Toggle handlers
         document.querySelectorAll('.pr-toggle').forEach(cb => {
             cb.onchange = async () => {
                 await API.patch('/superadmin/provider-routing', { id: +cb.dataset.id, active: cb.checked ? 1 : 0 });
@@ -130,7 +130,6 @@ async function PageSAProviderRouting(_, el) {
             };
         });
 
-        // Edit handlers
         document.querySelectorAll('.pr-edit').forEach(btn => {
             btn.onclick = () => {
                 const r = routes.find(x => x.id === +btn.dataset.id);
@@ -138,11 +137,10 @@ async function PageSAProviderRouting(_, el) {
             };
         });
 
-        // Delete handlers
         document.querySelectorAll('.pr-del').forEach(btn => {
             btn.onclick = async () => {
                 if (!confirm('Routing-Regel wirklich l\u00f6schen?')) return;
-                await API.delete(`/superadmin/provider-routing/${btn.dataset.id}`);
+                await API.del('/superadmin/provider-routing/' + btn.dataset.id);
                 Toast.success('Gel\u00f6scht'); load();
             };
         });
@@ -151,7 +149,7 @@ async function PageSAProviderRouting(_, el) {
     function showEditModal(route, providers) {
         const ov = document.createElement('div'); ov.className = 'modal-overlay';
         ov.innerHTML = `<div class="modal" style="max-width:480px;">
-            <div class="modal-header"><h3>✏️ Routing bearbeiten</h3><button class="btn btn-ghost" id="pre-close">\u2715</button></div>
+            <div class="modal-header"><h3>\u270F\uFE0F Routing bearbeiten</h3><button class="btn btn-ghost" id="pre-close">\u2715</button></div>
             <div class="modal-body">
                 <div class="form-group mb-3"><label class="form-label">Funktion</label>
                     <input class="form-input" value="${H.esc(route.function_key)}" disabled></div>
@@ -172,9 +170,9 @@ async function PageSAProviderRouting(_, el) {
                 <div class="form-group mb-3"><label class="form-label">Modell</label>
                     <input class="form-input" id="pre-model" value="${H.esc(route.model)}" style="font-family:monospace;font-size:12px;"></div>
                 <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
-                    <div class="form-group mb-3"><label class="form-label">Input €/1M</label>
+                    <div class="form-group mb-3"><label class="form-label">Input \u20AC/1M</label>
                         <input class="form-input" id="pre-cin" type="number" step="0.01" value="${(route.cost_input*1000000).toFixed(2)}"></div>
-                    <div class="form-group mb-3"><label class="form-label">Output €/1M</label>
+                    <div class="form-group mb-3"><label class="form-label">Output \u20AC/1M</label>
                         <input class="form-input" id="pre-cout" type="number" step="0.01" value="${(route.cost_output*1000000).toFixed(2)}"></div>
                 </div>
                 <div class="form-group mb-3"><label class="form-label">Notizen</label>
@@ -205,7 +203,6 @@ async function PageSAProviderRouting(_, el) {
         };
     }
 
-    // Add new rule
     document.getElementById('pr-add').onclick = () => {
         showEditModal({
             id: 0, function_key: 'coach_chat', region: 'global', priority: 1,
@@ -213,7 +210,6 @@ async function PageSAProviderRouting(_, el) {
             cost_input: 0.0001, cost_output: 0.0004, notes: '', active: true,
         }, routeData?.providers || []);
 
-        // Override save for create
         setTimeout(() => {
             const saveBtn = document.getElementById('pre-save');
             if (!saveBtn) return;
