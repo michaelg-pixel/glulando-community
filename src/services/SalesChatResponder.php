@@ -1,9 +1,9 @@
 <?php
 /**
- * glulando.de — Sales Chat Responder v3.0
+ * glulando.de — Sales Chat Responder v3.1
+ * v3.1: Bugfix — ungueltiges UTF-8 Emoji \xF0\x9F\xCE\x9F → \xF0\x9F\x8E\xAB (Ticket)
  * v3.0: + Dynamische Gutscheine bei Preis-Einwaenden (SalesCouponService)
  * v2.1: user_intent_profiles Spalten korrigiert
- * v2.0: Dynamische Einwandbehandlung mit RAG, Member-Kontext
  */
 
 namespace Glulando\Services;
@@ -54,7 +54,6 @@ class SalesChatResponder
         $intent = $intentData['intent'] ?? 'neutral';
         $objType = $intentData['objection_type'] ?? null;
 
-        // v3.0: Bei wiederholtem Preis-Einwand → Gutschein generieren
         $couponData = null;
         if ($intent === 'objection' && $objType === 'price') {
             $couponData = $this->handlePriceEscalation($wid, $senderId, (int)$sales->course_id);
@@ -64,9 +63,9 @@ class SalesChatResponder
         $response = $this->generateResponse($wid, $sales, $content, $context, $intent);
         if (!$response) return false;
 
-        // v3.0: Gutschein-Link in Antwort einfuegen wenn vorhanden
+        // v3.1: Fix — gueltiges UTF-8 Emoji fuer Gutschein-Anhang
         if ($couponData && !empty($couponData['checkout_url']) && !str_contains($response, $couponData['code'])) {
-            $response .= "\n\n\xF0\x9F\xCE\x9F Code: {$couponData['code']} — {$couponData['discount_percent']}% Rabatt"
+            $response .= "\n\n\xF0\x9F\x8E\xAB Code: {$couponData['code']} \xE2\x80\x94 {$couponData['discount_percent']}% Rabatt"
                 . "\n\xF0\x9F\x91\x89 {$couponData['checkout_url']}";
         }
 
@@ -87,26 +86,18 @@ class SalesChatResponder
         return true;
     }
 
-    /**
-     * v3.0: Preis-Eskalation — generiert Gutschein wenn Bedingungen erfuellt.
-     */
     private function handlePriceEscalation(int $wid, int $userId, int $courseId): ?array
     {
-        // Wie viele Preis-Einwaende bisher?
         $priceCount = $this->db->queryOne(
             "SELECT COUNT(*) as cnt FROM course_interest_signals
              WHERE webapp_id = ? AND user_id = ? AND course_id = ? AND signal_type = 'objection'
                AND JSON_UNQUOTE(JSON_EXTRACT(signal_data, '$.type')) = 'price'",
             [$wid, $userId, $courseId]
         );
-
-        // Erst ab dem 2. Preis-Einwand einen Gutschein anbieten
-        // (1. Einwand → Wert-Argumentation, 2. → Rabatt)
         if ((int)($priceCount->cnt ?? 0) < 1) return null;
 
         try {
-            $couponService = new SalesCouponService();
-            return $couponService->generateCoupon($wid, $userId, $courseId);
+            return (new SalesCouponService())->generateCoupon($wid, $userId, $courseId);
         } catch (\Throwable $e) {
             error_log("SalesChatResponder Coupon: " . $e->getMessage());
             return null;
@@ -144,7 +135,6 @@ class SalesChatResponder
     {
         $ctx = '';
 
-        // 1. RAG
         if (in_array($intent, ['objection', 'question'])) {
             try {
                 $rag = new RagService();
@@ -153,7 +143,6 @@ class SalesChatResponder
             } catch (\Throwable $e) {}
         }
 
-        // 2. Member-Profil
         $profile = $this->db->queryOne("SELECT intent, niche, experience_level, monthly_goal_eur, onboarding_answers FROM user_intent_profiles WHERE user_id = ?", [$memberId]);
         if ($profile) {
             $ctx .= "\nMEMBER: ";
@@ -168,49 +157,37 @@ class SalesChatResponder
             $ctx .= implode(', ', $parts) . "\n";
         }
 
-        // 3. Bisherige Einwaende
         $prevObj = $this->db->query(
             "SELECT signal_data FROM course_interest_signals WHERE webapp_id = ? AND user_id = ? AND course_id = ? AND signal_type = 'objection' ORDER BY created_at DESC LIMIT 5",
             [$wid, $memberId, (int)$sales->course_id]
         );
         if (!empty($prevObj)) {
             $types = array_unique(array_filter(array_map(fn($o) => json_decode($o->signal_data, true)['type'] ?? null, $prevObj)));
-            if (!empty($types)) $ctx .= "BEREITS BEHANDELT: " . implode(', ', $types) . " → Neuer Winkel!\n";
+            if (!empty($types)) $ctx .= "BEREITS BEHANDELT: " . implode(', ', $types) . " \xE2\x86\x92 Neuer Winkel!\n";
         }
 
-        // 4. v3.0: Gutschein-Kontext
         if ($couponData) {
             $ctx .= "\n\xF0\x9F\x8E\x81 GUTSCHEIN BEREIT:\n"
-                . "- Code: {$couponData['code']}\n"
-                . "- Rabatt: {$couponData['discount_percent']}%\n"
-                . "- Neuer Preis: {$couponData['discounted_price']} EUR (statt {$couponData['original_price']} EUR)\n"
-                . "- Gueltig: {$couponData['expires_hours']}h\n"
-                . (isset($couponData['checkout_url']) ? "- Link: {$couponData['checkout_url']}\n" : '')
-                . "→ Biete den Gutschein JETZT an! Sage z.B.: 'Weisst du was, ich hab einen Rabatt fuer dich...'\n"
-                . "→ Betone die Zeitbegrenzung (Urgency).\n"
-                . ($couponData['existing'] ?? false ? "→ ACHTUNG: Gutschein wurde schon frueher ausgestellt. Erinnere daran!\n" : '');
+                . "Code: {$couponData['code']} | {$couponData['discount_percent']}% Rabatt\n"
+                . "Neuer Preis: {$couponData['discounted_price']} EUR (statt {$couponData['original_price']} EUR)\n"
+                . "Gueltig: {$couponData['expires_hours']}h\n"
+                . (isset($couponData['checkout_url']) ? "Link: {$couponData['checkout_url']}\n" : '')
+                . "Biete den Gutschein JETZT an mit Urgency!\n"
+                . ($couponData['existing'] ?? false ? "Gutschein wurde schon frueher ausgestellt \xE2\x80\x94 erinnere daran!\n" : '');
         } elseif ($objType === 'price') {
-            // Pruefen ob Gutschein moeglich waere (fuer naechstes Mal)
-            try {
-                $couponSvc = new SalesCouponService();
-                $ctx .= $couponSvc->buildCouponContext($wid, $memberId, (int)$sales->course_id);
-            } catch (\Throwable $e) {}
-
-            // Alternativen
+            try { $ctx .= (new SalesCouponService())->buildCouponContext($wid, $memberId, (int)$sales->course_id); } catch (\Throwable $e) {}
             $cheaper = $this->db->query("SELECT title, price FROM courses WHERE webapp_id = ? AND status = 'published' AND id != ? AND price > 0 AND price < ? ORDER BY price ASC LIMIT 2", [$wid, (int)$sales->course_id, (float)$sales->price]);
             if (!empty($cheaper)) { $ctx .= "GUENSTIGER: "; foreach ($cheaper as $c) $ctx .= "\"{$c->title}\" ({$c->price} EUR) "; $ctx .= "\n"; }
             if ((int)($sales->free_preview_count ?? 0) > 0) $ctx .= "VORSCHAU: {$sales->free_preview_count} Videos gratis\n";
         }
 
-        // 5. Social Proof
         if ($intent === 'objection' && in_array($objType, ['trust', 'relevance', 'experience'])) {
             $done = $this->db->queryOne("SELECT COUNT(*) as cnt FROM course_progress WHERE course_id = ? AND completed = 1", [(int)$sales->course_id]);
             if ($done && (int)$done->cnt > 0) $ctx .= "ABGESCHLOSSEN: {$done->cnt} Members\n";
         }
 
-        // 6. Eskalation
         if (count($prevObj ?? []) >= 3) {
-            $ctx .= "ESKALATION: 3+ Einwaende. Gutschein anbieten oder loslassen.\n";
+            $ctx .= "ESKALATION: 3+ Einwaende. Gutschein oder loslassen.\n";
         }
 
         return $ctx;
@@ -236,7 +213,7 @@ class SalesChatResponder
         $sys = "Du bist '{$coachName}'. Stil: {$style}\n"
             . "Kurs: \"{$sales->course_title}\" ({$sales->video_count} Videos, {$priceStr})\n"
             . "Checkout: {$sales->checkout_url}\n\n"
-            . "INTENT: {$intent} → {$intentBlock}\n{$context}\n"
+            . "INTENT: {$intent} \xE2\x86\x92 {$intentBlock}\n{$context}\n"
             . "REGELN: Max 4 Saetze. WhatsApp-Stil. Personalisiert. Nie luegen. Max 1 Emoji. Kein Markdown.\n"
             . "Wenn Gutschein vorhanden: Code + reduzierten Preis + Ablaufzeit erwaehnen!";
 
