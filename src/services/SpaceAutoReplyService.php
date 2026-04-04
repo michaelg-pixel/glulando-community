@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Space Auto-Reply Service v2.2
+ * glulando.de — Space Auto-Reply Service v2.3
+ * v2.3: + Kollisions-Check mit SalesSignalDetector (verhindert Doppel-Replies)
  * v2.2: Bump last_activity_at bei Kommentar (Feed-Sortierung)
  * v2.1: @mention Stil + Autorenname an generateReply uebergeben
  */
@@ -61,6 +62,13 @@ class SpaceAutoReplyService
         foreach ($pending as $item) {
             $affected = $this->db->execute("UPDATE comment_auto_reply_queue SET status = 'processing' WHERE id = ? AND status = 'pending'", [$item->id]);
             if (!$affected) continue;
+
+            // v2.3: Kollisions-Check — SalesSignalDetector hat Vorrang
+            if (SalesSignalDetector::isHandled((int)$item->webapp_id, (int)$item->post_id, $item->comment_id ? (int)$item->comment_id : null)) {
+                $this->db->execute("UPDATE comment_auto_reply_queue SET status = 'skipped', processed_at = NOW() WHERE id = ?", [$item->id]);
+                continue;
+            }
+
             try {
                 $result = $this->executeReply($item);
                 $status = $result ? 'done' : 'skipped';
@@ -123,7 +131,6 @@ class SpaceAutoReplyService
                 [$item->post_id, $adminUser->id, $reply]
             );
         }
-        // v2.2: + last_activity_at
         $this->db->execute("UPDATE posts SET comments_count = comments_count + 1, last_activity_at = NOW() WHERE id = ?", [$item->post_id]);
 
         if ($commentId) {
@@ -171,30 +178,20 @@ class SpaceAutoReplyService
             $firstName = explode(' ', trim($authorName))[0];
             $styleInstruction = str_replace('AUTHOR_NAME', $firstName, $styleInstruction);
         } else {
-            if ($chosenKey === 'direkte_ansprache') {
-                $styleInstruction = self::REPLY_STYLES['inhaltlich'];
-            }
+            if ($chosenKey === 'direkte_ansprache') $styleInstruction = self::REPLY_STYLES['inhaltlich'];
         }
 
         $sys = "Du bist '{$personaName}' in der Community '{$spaceName}'. Stil: {$style}";
         if ($spaceDesc) $sys .= " | Thema: {$spaceDesc}";
         if ($customPrompt) $sys .= "\nAdmin-Vorgabe: {$customPrompt}";
-        $sys .= "\n\n{$modeInstruction}";
-        $sys .= "\n\nDEINE AUFGABE: {$styleInstruction}";
-        $sys .= "\n\nSTRIKTE REGELN:";
-        $sys .= "\n- MAX " . self::MAX_REPLY_CHARS . " Zeichen. NIEMALS laenger.";
-        $sys .= "\n- Keine Aufzaehlungen, keine Bullet-Points, keine Tool-Listen.";
-        $sys .= "\n- Max 1 Emoji. Oft gar keins. Wie WhatsApp, nicht wie ein Blog.";
-        $sys .= "\n\nBEISPIELE guter Kommentare:";
-        $sys .= "\n- \"Guter Punkt! Bei mir hats geholfen, erstmal klein anzufangen.\"";
+        $sys .= "\n\n{$modeInstruction}\n\nDEINE AUFGABE: {$styleInstruction}";
+        $sys .= "\n\nSTRIKTE REGELN:\n- MAX " . self::MAX_REPLY_CHARS . " Zeichen.\n- Keine Aufzaehlungen.\n- Max 1 Emoji. Wie WhatsApp.";
+        $sys .= "\n\nBEISPIELE:\n- \"Guter Punkt! Bei mir hats geholfen, erstmal klein anzufangen.\"";
         $sys .= "\n- \"Spannend \xF0\x9F\x91\x80 Welche Nische hast du dir ausgeguckt?\"";
         if ($authorName) {
             $fn = explode(' ', trim($authorName))[0];
             $sys .= "\n- \"@{$fn} das kenn ich, die ersten Monate waren bei mir auch wild.\"";
-            $sys .= "\n- \"@{$fn} probier mal Buffer dafuer \xF0\x9F\x91\x8D\"";
         }
-        $sys .= "\n- \"100% \xF0\x9F\x94\xA5\"";
-        $sys .= "\n- \"Das wuerde ich auch gern wissen!\"";
 
         $sys .= $this->buildReferralHint($webappId, $authorId);
 
@@ -229,8 +226,8 @@ class SpaceAutoReplyService
         if (empty($rs)) return '';
         $isAffiliate = $this->db->query("SELECT 1 FROM affiliates WHERE user_id = ? AND webapp_id = ? AND status = 'active'", [$authorId, $webappId]);
         $credits = (int)$rs[0]->reward_credits; $xp = (int)$rs[0]->reward_xp;
-        if (!empty($isAffiliate)) return "\n\nEMPFEHLUNGSPROGRAMM: Member nimmt teil. Bei Erfolgen Empfehlungslink erwaehnen.";
-        return "\n\nEMPFEHLUNGSPROGRAMM: Programm vorhanden ({$credits} Credits + {$xp} XP). Bei positiven Posts dezent erwaehnen.";
+        if (!empty($isAffiliate)) return "\n\nEMPFEHLUNGSPROGRAMM: Member nimmt teil.";
+        return "\n\nEMPFEHLUNGSPROGRAMM: Vorhanden ({$credits} Credits + {$xp} XP). Bei positiven Posts dezent erwaehnen.";
     }
 
     private function getAdminUser(int $webappId): ?object
