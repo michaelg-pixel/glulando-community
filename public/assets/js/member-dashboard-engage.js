@@ -1,8 +1,7 @@
 /**
- * member-dashboard-engage.js v1.4 — Engagement Widgets
- * FIX: blockAutoOpen entfernt — verhinderte Gamification-Init.
- * Engagement erscheint bei jedem Section-Wechsel als Welcome-Screen.
- * Wird automatisch versteckt wenn User ein Item anklickt.
+ * member-dashboard-engage.js v1.5 — Engagement Widgets
+ * FIX: Nur generisches wa-welcome ersetzen, NICHT section-spezifische
+ *      (Rewards, Coach etc. erstellen eigene wa-welcome Divs)
  */
 (function(){
 if(typeof Router==='undefined')return;
@@ -11,7 +10,18 @@ var _injected=false,_data=null;
 function ensureCSS(){
  if(document.getElementById('engage-css'))return;
  var l=document.createElement('link');l.id='engage-css';l.rel='stylesheet';
- l.href='/assets/css/member-engage.css?v=20260404-v004';document.head.appendChild(l);
+ l.href='/assets/css/member-engage.css?v=20260404-v005';document.head.appendChild(l);
+}
+
+/* --- Pruefen ob generisches Welcome (nicht section-spezifisch) --- */
+function isGenericWelcome(el){
+ var h3=el.querySelector('h3');
+ if(!h3)return true;
+ var t=h3.textContent.toLowerCase();
+ // Section-spezifische Welcomes NICHT ersetzen
+ var skip=['rewards','coach','einstellungen','settings','medien'];
+ for(var i=0;i<skip.length;i++){if(t.indexOf(skip[i])!==-1)return false;}
+ return true;
 }
 
 /* --- Streak via localStorage --- */
@@ -37,7 +47,7 @@ function weekDots(streak){
  }return h;
 }
 
-/* --- Daten laden (bestehende Endpoints) --- */
+/* --- Daten laden --- */
 async function loadAll(){
  var r={courses:[],progress:[],achievements:[],feed:[]};
  try{
@@ -81,14 +91,12 @@ function buildHTML(data){
  html+='<div class="engage-greeting">'+g+(name?', '+H.esc(name):'')+'!</div>';
  html+='<div class="engage-sub">Dein \u00dcberblick f\u00fcr heute</div>';
 
- // Streak
  html+='<div class="engage-streak"><div class="engage-streak-fire">\uD83D\uDD25</div>';
  html+='<div style="flex:1"><div style="display:flex;align-items:baseline;gap:6px">';
  html+='<span class="engage-streak-num">'+streak.count+'</span>';
  html+='<span class="engage-streak-label">Tage Streak</span></div>';
  html+='<div class="engage-streak-days">'+weekDots(streak)+'</div></div></div>';
 
- // N\u00e4chster Schritt
  if(next){
   html+='<div class="engage-card"><div class="engage-card-title"><span>\u25B6\uFE0F</span> Dein n\u00e4chster Schritt</div>';
   html+='<div class="engage-next" data-cid="'+next.course.id+'">';
@@ -100,7 +108,6 @@ function buildHTML(data){
   html+='</div><div class="engage-next-arrow">\u203A</div></div></div>';
  }
 
- // Kurs-Teasers
  if(data.courses.length){
   html+='<div class="engage-card"><div class="engage-card-title"><span>\uD83C\uDF93</span> Kurse f\u00fcr dich</div>';
   html+='<div class="engage-courses">';
@@ -113,7 +120,6 @@ function buildHTML(data){
   html+='</div></div>';
  }
 
- // Community Highlights
  if(data.feed.length){
   html+='<div class="engage-card"><div class="engage-card-title"><span>\uD83D\uDCAC</span> Community Highlights</div>';
   data.feed.slice(0,4).forEach(function(p){
@@ -126,7 +132,6 @@ function buildHTML(data){
   html+='</div>';
  }
 
- // Badges
  if(data.achievements.length){
   html+='<div class="engage-card"><div class="engage-card-title"><span>\uD83C\uDFC6</span> Deine Badges</div>';
   html+='<div class="engage-badges">';
@@ -145,9 +150,9 @@ function bindClicks(container){
  });
 }
 
-/* --- Welcome ersetzen --- */
-function injectWelcome(wel){
- if(!_data)return;
+/* --- Welcome ersetzen (nur generisches) --- */
+function tryInject(wel){
+ if(!_data||!isGenericWelcome(wel))return;
  wel.style.cssText='width:100%;height:100%;overflow-y:auto;display:block;padding:0';
  wel.innerHTML=buildHTML(_data);
  bindClicks(wel);
@@ -159,25 +164,23 @@ async function init(){
  ensureCSS();
  _data=await loadAll();
  var wel=document.getElementById('wa-welcome');
- if(wel)injectWelcome(wel);
+ if(wel)tryInject(wel);
 }
 
-/* MutationObserver: wa-welcome immer ersetzen */
+/* MutationObserver: nur generisches wa-welcome ersetzen */
 new MutationObserver(function(muts){
  muts.forEach(function(m){m.addedNodes.forEach(function(n){
   if(n.nodeType!==1)return;
   var w=n.id==='wa-welcome'?n:n.querySelector&&n.querySelector('#wa-welcome');
-  if(w&&_data)injectWelcome(w);
+  if(w&&_data)setTimeout(function(){tryInject(w);},50);
  });});
 }).observe(document.body,{childList:true,subtree:true});
 
-/* Warten bis Dashboard geladen */
 var _poll=setInterval(function(){
  if(location.pathname!=='/dashboard')return;
  if(!document.getElementById('wa-shell'))return;
  clearInterval(_poll);init();
 },200);
-/* Re-Init bei Navigation */
 var _lastPath='';setInterval(function(){
  if(location.pathname===_lastPath)return;_lastPath=location.pathname;
  if(location.pathname==='/dashboard'){_injected=false;init();}
