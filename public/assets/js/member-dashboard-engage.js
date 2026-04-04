@@ -1,116 +1,96 @@
 /**
- * member-dashboard-engage.js v1.0 — Engagement Widgets
- * Ersetzt den leeren Welcome-Screen mit:
+ * member-dashboard-engage.js v1.1 — Engagement Widgets
  * 1. Dein n\u00e4chster Schritt (Kursfortschritt)
- * 2. Login-Streak + Badges
- * 3. Community-Highlights
+ * 2. Login-Streak + Wochentags-Dots
+ * 3. Community-Highlights (Feed)
  * 4. Kurs-Teaser Cards
- * Null API-Kosten — nur DB-Endpoints.
+ * Null API-Kosten — nur bestehende DB-Endpoints.
+ * Desktop: Welcome-Bereich ersetzen + Auto-Open verhindern
+ * Mobile: Engagement-Header \u00fcber Community-Liste
  */
 (function(){
 if(typeof Router==='undefined')return;
+var _injected=false,_data=null,_blocked=false;
 
-var _loaded=false,_data={};
+/* --- CSS lazy load --- */
+function ensureCSS(){
+ if(document.getElementById('engage-css'))return;
+ var l=document.createElement('link');l.id='engage-css';l.rel='stylesheet';
+ l.href='/assets/css/member-engage.css?v=20260404-v001';document.head.appendChild(l);
+}
 
 /* --- Streak via localStorage --- */
 function updateStreak(){
  var key='gl_streak',today=new Date().toISOString().slice(0,10);
- var raw=null;try{raw=JSON.parse(localStorage.getItem(key));}catch(e){}
+ var raw;try{raw=JSON.parse(localStorage.getItem(key));}catch(e){}
  if(!raw)raw={days:[],count:0};
  if(raw.days[raw.days.length-1]===today)return raw;
- var yest=new Date();yest.setDate(yest.getDate()-1);
- var yestStr=yest.toISOString().slice(0,10);
- if(raw.days[raw.days.length-1]===yestStr){
-  raw.days.push(today);raw.count++;
- }else{
-  raw.days=[today];raw.count=1;
- }
+ var y=new Date();y.setDate(y.getDate()-1);
+ var ys=y.toISOString().slice(0,10);
+ if(raw.days[raw.days.length-1]===ys){raw.days.push(today);raw.count++;}
+ else{raw.days=[today];raw.count=1;}
  if(raw.days.length>7)raw.days=raw.days.slice(-7);
  try{localStorage.setItem(key,JSON.stringify(raw));}catch(e){}
  return raw;
 }
-
-function getWeekDots(streak){
- var days=['Mo','Di','Mi','Do','Fr','Sa','So'];
- var todayIdx=new Date().getDay();todayIdx=todayIdx===0?6:todayIdx-1;
- var html='';
+function weekDots(streak){
+ var d=['Mo','Di','Mi','Do','Fr','Sa','So'],ti=new Date().getDay();
+ ti=ti===0?6:ti-1;var h='';
  for(var i=0;i<7;i++){
-  var isActive=i<=todayIdx&&streak.count>todayIdx-i;
-  var isToday=i===todayIdx;
-  html+='<div class="engage-streak-dot'+(isActive?' active':'')+(isToday?' today':'')+'" title="'+days[i]+'">'+days[i][0]+'</div>';
- }
- return html;
+  var a=i<=ti&&streak.count>ti-i,t=i===ti;
+  h+='<div class="engage-streak-dot'+(a?' active':'')+(t?' today':'')+'" title="'+d[i]+'">'+d[i][0]+'</div>';
+ }return h;
 }
 
-/* --- Daten laden --- */
+/* --- Daten laden (bestehende Endpoints) --- */
 async function loadAll(){
- var results={courses:[],progress:[],achievements:[],feed:[]};
+ var r={courses:[],progress:[],achievements:[],feed:[]};
  try{
   var p=await Promise.allSettled([
-   API.get('/courses'),
-   API.get('/courses/my/progress'),
-   API.get('/engagement/achievements'),
-   API.get('/feed?limit=5')
+   API.get('/courses'),API.get('/courses/my/progress'),
+   API.get('/engagement/achievements'),API.get('/feed?limit=5')
   ]);
-  results.courses=(p[0].status==='fulfilled'?(p[0].value?.courses||[]):[]);
-  results.progress=(p[1].status==='fulfilled'?(p[1].value?.progress||p[1].value||[]):[]);
-  results.achievements=(p[2].status==='fulfilled'?(p[2].value?.achievements||[]):[]);
-  results.feed=(p[3].status==='fulfilled'?(p[3].value?.posts||[]):[]);
+  r.courses=p[0].status==='fulfilled'?(p[0].value?.courses||[]):[];
+  r.progress=p[1].status==='fulfilled'?(p[1].value?.progress||p[1].value||[]):[];
+  r.achievements=p[2].status==='fulfilled'?(p[2].value?.achievements||[]):[];
+  r.feed=p[3].status==='fulfilled'?(p[3].value?.posts||[]):[];
  }catch(e){}
- return results;
+ return r;
 }
 
 /* --- N\u00e4chsten Schritt finden --- */
-function findNextStep(courses,progress){
+function findNext(courses,progress){
  if(!courses.length)return null;
- var progMap={};
- if(Array.isArray(progress)){
-  progress.forEach(function(p){
-   var cid=p.course_id||p.courseId;
-   if(!progMap[cid])progMap[cid]={pct:0,total:0,done:0};
-   progMap[cid].total++;
-   if(p.completed)progMap[cid].done++;
-   var pp=parseFloat(p.progress_percent)||0;
-   if(pp>progMap[cid].pct)progMap[cid].pct=pp;
-  });
- }
- // Finde Kurs mit Progress > 0 aber < 100
- var active=null,activePct=0;
+ var pm={};
+ if(Array.isArray(progress))progress.forEach(function(p){
+  var c=p.course_id||p.courseId;if(!pm[c])pm[c]={done:0,total:0};
+  pm[c].total++;if(p.completed)pm[c].done++;
+ });
+ var best=null,bestPct=0;
  courses.forEach(function(c){
-  var pm=progMap[c.id];
-  var pct=c.progress_pct||(pm?Math.round((pm.done/Math.max(pm.total,1))*100):0);
-  if(pct>0&&pct<100&&pct>activePct){active=c;activePct=pct;}
+  var m=pm[c.id],pct=c.progress_pct||(m?Math.round(m.done/Math.max(m.total,1)*100):0);
+  if(pct>0&&pct<100&&pct>bestPct){best=c;bestPct=pct;}
  });
- if(active)return{course:active,pct:activePct};
- // Kein aktiver? Ersten ungestarteten
- var unstarted=courses.find(function(c){
-  var pm=progMap[c.id];
-  var pct=c.progress_pct||(pm?Math.round((pm.done/Math.max(pm.total,1))*100):0);
-  return pct===0;
- });
- if(unstarted)return{course:unstarted,pct:0};
- return null;
+ if(best)return{course:best,pct:bestPct};
+ var un=courses.find(function(c){var m=pm[c.id];return!(c.progress_pct||(m?Math.round(m.done/Math.max(m.total,1)*100):0));});
+ return un?{course:un,pct:0}:null;
 }
 
-/* --- Render --- */
-function render(el,data){
+/* --- HTML rendern --- */
+function buildHTML(data,full){
  var u=State.user,name=u?(u.first_name||u.name||''):'';
- var hour=new Date().getHours();
- var greet=hour<12?'Guten Morgen':'Guten Tag';
- if(hour>=17)greet='Guten Abend';
- var streak=updateStreak();
- var next=findNextStep(data.courses,data.progress);
+ var h=new Date().getHours(),g=h<12?'Guten Morgen':h>=17?'Guten Abend':'Guten Tag';
+ var streak=updateStreak(),next=findNext(data.courses,data.progress);
+ var html='<div class="engage-wrap'+(full?'':' engage-compact')+'">';
 
- var html='<div class="engage-wrap">';
- // Greeting
- html+='<div class="engage-greeting">'+greet+(name?', '+H.esc(name):'')+'!</div>';
+ // Greeting + Streak
+ html+='<div class="engage-greeting">'+g+(name?', '+H.esc(name):'')+'!</div>';
  html+='<div class="engage-sub">Dein \u00dcberblick f\u00fcr heute</div>';
-
- // Streak
- html+='<div class="engage-streak">';
- html+='<div class="engage-streak-fire">\uD83D\uDD25</div>';
- html+='<div style="flex:1"><div style="display:flex;align-items:baseline;gap:6px"><span class="engage-streak-num">'+streak.count+'</span><span class="engage-streak-label">Tage Streak</span></div>';
- html+='<div class="engage-streak-days">'+getWeekDots(streak)+'</div></div></div>';
+ html+='<div class="engage-streak"><div class="engage-streak-fire">\uD83D\uDD25</div>';
+ html+='<div style="flex:1"><div style="display:flex;align-items:baseline;gap:6px">';
+ html+='<span class="engage-streak-num">'+streak.count+'</span>';
+ html+='<span class="engage-streak-label">Tage Streak</span></div>';
+ html+='<div class="engage-streak-days">'+weekDots(streak)+'</div></div></div>';
 
  // N\u00e4chster Schritt
  if(next){
@@ -138,22 +118,20 @@ function render(el,data){
  }
 
  // Community Highlights
- if(data.feed.length){
+ if(full&&data.feed.length){
   html+='<div class="engage-card"><div class="engage-card-title"><span>\uD83D\uDCAC</span> Community Highlights</div>';
   data.feed.slice(0,4).forEach(function(p){
-   var aName=(p.author&&p.author.name)||H.fullName(p)||'Mitglied';
-   var aAvatar=(p.author&&p.author.avatar)||p.avatar_url;
-   var txt=H.truncate(p.content||'',80);
-   html+='<div class="engage-hl">';
-   html+='<div class="engage-hl-av">'+(aAvatar?'<img src="'+H.esc(aAvatar)+'">':'\uD83D\uDC64')+'</div>';
-   html+='<div class="engage-hl-txt"><strong>'+H.esc(aName)+'</strong> '+H.esc(txt)+'</div>';
+   var an=(p.author&&p.author.name)||H.fullName(p)||'Mitglied';
+   var av=(p.author&&p.author.avatar)||p.avatar_url;
+   html+='<div class="engage-hl"><div class="engage-hl-av">'+(av?'<img src="'+H.esc(av)+'">':'\uD83D\uDC64')+'</div>';
+   html+='<div class="engage-hl-txt"><strong>'+H.esc(an)+'</strong> '+H.esc(H.truncate(p.content||'',80))+'</div>';
    html+='<div class="engage-hl-time">'+H.ago(p.created_at)+'</div></div>';
   });
   html+='</div>';
  }
 
  // Badges
- if(data.achievements.length){
+ if(full&&data.achievements.length){
   html+='<div class="engage-card"><div class="engage-card-title"><span>\uD83C\uDFC6</span> Deine Badges</div>';
   html+='<div class="engage-badges">';
   data.achievements.slice(0,8).forEach(function(a){
@@ -161,56 +139,80 @@ function render(el,data){
   });
   html+='</div></div>';
  }
-
  html+='</div>';
- el.innerHTML=html;
+ return html;
+}
 
- // Klick-Handler
- el.querySelectorAll('[data-cid]').forEach(function(card){
-  card.addEventListener('click',function(){
-   Router.navigate('/courses/'+card.dataset.cid);
-  });
+function bindClicks(container){
+ container.querySelectorAll('[data-cid]').forEach(function(el){
+  el.addEventListener('click',function(){Router.navigate('/courses/'+el.dataset.cid);});
  });
 }
 
-/* --- Hook: Welcome-Screen ersetzen --- */
-function hookWelcome(){
- var obs=new MutationObserver(function(muts){
-  muts.forEach(function(m){
-   m.addedNodes.forEach(function(n){
-    if(n.id==='wa-welcome'||n.nodeType===1&&n.querySelector&&n.querySelector('#wa-welcome')){
-     var wel=n.id==='wa-welcome'?n:n.querySelector('#wa-welcome');
-     if(wel&&!wel.dataset.engaged){
-      wel.dataset.engaged='1';
-      injectEngagement(wel);
-     }
-    }
-   });
-  });
- });
- obs.observe(document.body,{childList:true,subtree:true});
-
- // Auch initial pruefen
- setTimeout(function(){
-  var w=document.getElementById('wa-welcome');
-  if(w&&!w.dataset.engaged){w.dataset.engaged='1';injectEngagement(w);}
- },600);
-}
-
-async function injectEngagement(wel){
- // CSS laden
- if(!document.getElementById('engage-css')){
-  var l=document.createElement('link');l.id='engage-css';l.rel='stylesheet';
-  l.href='/assets/css/member-engage.css?v=20260404-v001';document.head.appendChild(l);
- }
- // Styling anpassen
+/* --- Desktop: Welcome ersetzen --- */
+function injectWelcome(wel){
+ if(!_data)return;
  wel.style.cssText='width:100%;height:100%;overflow-y:auto;display:block;padding:0';
- wel.innerHTML='<div class="engage-wrap" style="opacity:.5">Lade...</div>';
-
- _data=await loadAll();
- render(wel,_data);
- _loaded=true;
+ wel.innerHTML=buildHTML(_data,true);
+ bindClicks(wel);
 }
 
-hookWelcome();
+/* --- Mobile: Compact-Header \u00fcber Liste --- */
+function injectMobileHeader(){
+ if(!_data||window.innerWidth>768)return;
+ var items=document.getElementById('wa-items');if(!items)return;
+ var old=items.querySelector('.engage-mobile-header');if(old)old.remove();
+ var div=document.createElement('div');div.className='engage-mobile-header';
+ div.innerHTML=buildHTML(_data,false);
+ items.insertBefore(div,items.firstChild);
+ bindClicks(div);
+}
+
+/* --- Auto-Open auf Desktop verhindern --- */
+function blockAutoOpen(){
+ if(_blocked)return;_blocked=true;
+ var wait=setInterval(function(){
+  if(typeof WaDash==='undefined')return;
+  clearInterval(wait);
+  var orig=WaDash.selectItem;var firstCall=true;
+  WaDash.selectItem=function(id,item){
+   // Auf Desktop: ersten Auto-Open-Call \u00fcberspringen
+   if(firstCall&&window.innerWidth>768){firstCall=false;return;}
+   firstCall=false;orig.call(WaDash,id,item);
+  };
+ },50);
+}
+
+/* --- Hauptlogik --- */
+async function init(){
+ if(_injected)return;_injected=true;
+ ensureCSS();blockAutoOpen();
+ _data=await loadAll();
+ // Desktop: Welcome sofort rendern
+ var wel=document.getElementById('wa-welcome');
+ if(wel)injectWelcome(wel);
+ // Mobile: Header injizieren
+ injectMobileHeader();
+}
+
+/* MutationObserver: wa-welcome erneut ersetzen (nach Section-Switch) */
+new MutationObserver(function(muts){
+ muts.forEach(function(m){m.addedNodes.forEach(function(n){
+  if(n.nodeType!==1)return;
+  var w=n.id==='wa-welcome'?n:n.querySelector&&n.querySelector('#wa-welcome');
+  if(w&&_data){injectWelcome(w);injectMobileHeader();}
+ });});
+}).observe(document.body,{childList:true,subtree:true});
+
+/* Warten bis Dashboard geladen */
+var _poll=setInterval(function(){
+ if(location.pathname!=='/dashboard')return;
+ if(!document.getElementById('wa-shell'))return;
+ clearInterval(_poll);init();
+},200);
+/* Re-Init bei Navigation */
+var _lastPath='';setInterval(function(){
+ if(location.pathname===_lastPath)return;_lastPath=location.pathname;
+ if(location.pathname==='/dashboard'){_injected=false;init();}
+},300);
 })();
