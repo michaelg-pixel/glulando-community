@@ -1,9 +1,8 @@
 <?php
 /**
- * glulando — Admin Engagement Routes v2.8
- * + v2.8: Voice Clone Upload (POST /coaching/clone-voice)
- * + v2.7: Group Coaching Ext (Coach-Nachrichten, KI-AutoPilot)
- * + v2.6: Referral Leaderboard + KI-Tipp Route
+ * glulando — Admin Engagement Routes v2.9
+ * v2.9: + POST /spaces/{id}/moderate/{postId} (Admin-Moderation fuer Premium Spaces)
+ * v2.8: Voice Clone Upload
  */
 
 use Glulando\Controllers\CoachingController;
@@ -22,7 +21,6 @@ use Glulando\Controllers\ReferralController;
 use Glulando\Controllers\BehavioralController;
 
 return function ($r) {
-    // Behavioral AI Engine
     $r->get('/behavioral/rules', [BehavioralController::class, 'list']);
     $r->post('/behavioral/seed', [BehavioralController::class, 'seed']);
     $r->patch('/behavioral/rules/{id}', [BehavioralController::class, 'update']);
@@ -38,21 +36,19 @@ return function ($r) {
     $r->post('/spaces/{id}/members', [SpacesController::class, 'adminAddMember']);
     $r->delete('/spaces/{id}/members/{userId}', [SpacesController::class, 'adminRemoveMember']);
     $r->post('/spaces/{id}/regen-invite', [SpacesController::class, 'adminRegenInvite']);
+    $r->post('/spaces/{id}/moderate/{postId}', [SpacesController::class, 'adminModeratePost']);
     $r->get('/spaces/{id}/ai-config', [CommunityAiController::class, 'getSpaceAiConfig']);
     $r->post('/spaces/{id}/ai-config', [CommunityAiController::class, 'saveSpaceAiConfig']);
 
-    // Referral-Programm
     $r->get('/referral/settings', [ReferralController::class, 'adminGetSettings']);
     $r->patch('/referral/settings', [ReferralController::class, 'adminUpdateSettings']);
     $r->get('/referral/members', [ReferralController::class, 'adminMembers']);
     $r->get('/referral/leaderboard', [ReferralController::class, 'adminLeaderboard']);
 
-    // Coaching Agent Config + Voice Clone
     $r->get('/coaching/agent-config', [CoachingAgentController::class, 'getConfig']);
     $r->post('/coaching/agent-config', [CoachingAgentController::class, 'saveConfig']);
     $r->post('/coaching/clone-voice', [CoachingAgentController::class, 'cloneVoice']);
 
-    // 1:1 Coaching Sessions
     $r->get('/coaching/sessions', [CoachingController::class, 'adminSessions']);
     $r->post('/coaching/sessions', [CoachingController::class, 'adminCreateSession']);
     $r->get('/coaching/sessions/{id}', [CoachingController::class, 'adminShowSession']);
@@ -60,7 +56,6 @@ return function ($r) {
     $r->post('/coaching/sessions/{id}/messages', [CoachingController::class, 'adminSendMessage']);
     $r->post('/coaching/sessions/{id}/end', [CoachingController::class, 'adminEndSession']);
 
-    // Group Coaching — Core
     $r->get('/group-coaching', [GroupCoachingController::class, 'adminListRooms']);
     $r->post('/group-coaching', [GroupCoachingController::class, 'adminCreateRoom']);
     $r->get('/group-coaching/credit-preview', [GroupCoachingController::class, 'adminCreditPreview']);
@@ -73,14 +68,11 @@ return function ($r) {
     $r->get('/group-coaching/{id}/pre-questions', [GroupCoachingController::class, 'adminPreQuestions']);
     $r->post('/group-coaching/{id}/generate-agenda', [GroupCoachingController::class, 'adminGenerateAgenda']);
     $r->get('/group-coaching/{id}/bookings', [CoachingCheckoutController::class, 'adminListBookings']);
-
-    // Group Coaching — Coach-Nachrichten + KI-AutoPilot
     $r->post('/group-coaching/{id}/coach-message', [GroupCoachingExtController::class, 'adminSendMessage']);
     $r->post('/group-coaching/{id}/auto-welcome', [GroupCoachingExtController::class, 'adminAutoWelcome']);
     $r->post('/group-coaching/{id}/auto-progress', [GroupCoachingExtController::class, 'adminAutoProgress']);
     $r->post('/group-coaching/{id}/auto-wrapup', [GroupCoachingExtController::class, 'adminAutoWrapUp']);
 
-    // Support
     $r->get('/support/tickets', [SupportController::class, 'adminTickets']);
     $r->get('/support/tickets/{id}', [SupportController::class, 'adminShowTicket']);
     $r->patch('/support/tickets/{id}', [SupportController::class, 'adminUpdateTicket']);
@@ -95,7 +87,6 @@ return function ($r) {
     $r->post('/support/canned-responses', [SupportController::class, 'createCannedResponse']);
     $r->delete('/support/canned-responses/{id}', [SupportController::class, 'deleteCannedResponse']);
 
-    // Booking
     $r->get('/booking/slots', [BookingController::class, 'bookingSlots']);
     $r->post('/booking/slots', [BookingController::class, 'bookingCreateSlot']);
     $r->patch('/booking/slots/{id}', [BookingController::class, 'bookingUpdateSlot']);
@@ -104,7 +95,6 @@ return function ($r) {
     $r->patch('/booking/appointments/{id}', [BookingController::class, 'bookingUpdateAppointment']);
     $r->get('/booking/stats', [BookingController::class, 'bookingStats']);
 
-    // Gamification
     $r->get('/gamification/rewards', [GamificationController::class, 'adminRewards']);
     $r->post('/gamification/rewards', [GamificationController::class, 'adminCreateReward']);
     $r->patch('/gamification/rewards/{id}', [GamificationController::class, 'adminUpdateReward']);
@@ -113,7 +103,6 @@ return function ($r) {
     $r->get('/gamification/leaderboard', [GamificationController::class, 'adminLeaderboard']);
     $r->get('/gamification/stats', [GamificationController::class, 'adminStats']);
 
-    // Product Catalog
     $r->get('/product-catalog', [ProductCatalogController::class, 'index']);
     $r->get('/product-catalog/conversions', [ProductCatalogController::class, 'conversionReport']);
     $r->get('/product-catalog/chart-data', [ProductCatalogController::class, 'chartData']);
@@ -125,7 +114,6 @@ return function ($r) {
     $r->post('/product-catalog/track/{id}/click', [ProductCatalogController::class, 'trackClick']);
     $r->post('/product-catalog/track/{id}/purchase', [ProductCatalogController::class, 'trackPurchase']);
 
-    // Telephony
     $r->get('/telephony/providers', [TelephonyController::class, 'providers']);
     $r->get('/telephony/agents', [TelephonyController::class, 'agents']);
     $r->get('/telephony/config', [TelephonyController::class, 'getConfig']);
