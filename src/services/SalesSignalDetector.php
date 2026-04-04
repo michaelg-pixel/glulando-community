@@ -1,14 +1,14 @@
 <?php
 /**
- * glulando.de — Sales Signal Detector v1.0
- * Erkennt Kaufsignale in Community-Posts/Kommentaren und sendet
- * dem Member eine private Push → 1-on-1 Chat mit dem KI-Coach.
+ * glulando.de — Sales Signal Detector v2.0
+ * v2.0: + Community-Reply mit Checkout-Link via SalesReplyService
+ * v1.0: Erkennt Kaufsignale → private Push
  *
- * Kaufsignale:
- * - Fragen zu Themen die ein Kurs abdeckt
- * - Frustration/Struggle mit einem Thema
- * - "Wie macht man X?" / "Kann mir jemand helfen bei Y?"
- * - Wunsch zu lernen / sich weiterzubilden
+ * Flow:
+ *  1. Scannt neue Kommentare auf Kaufsignale (KI-Matching)
+ *  2. Postet ueberzeugenden Community-Reply mit Checkout-Link (NEU)
+ *  3. Sendet private Push → Member landet im KI-Coach-Chat
+ *  4. Agent-Kontext gesetzt → KI fuehrt 1:1 Verkaufsgespraech
  *
  * Wird vom minutely Cron aufgerufen.
  */
@@ -30,11 +30,10 @@ class SalesSignalDetector
 
     /**
      * Hauptmethode — vom Cron aufgerufen
-     * Prueft neue Posts/Kommentare auf Kaufsignale
      */
     public function run(): array
     {
-        $stats = ['detected' => 0, 'pushed' => 0, 'skipped' => 0];
+        $stats = ['detected' => 0, 'pushed' => 0, 'replied' => 0, 'skipped' => 0];
 
         $webapps = $this->db->query(
             "SELECT w.id, cac.recommend_products FROM webapps w
@@ -45,7 +44,6 @@ class SalesSignalDetector
         foreach ($webapps ?: [] as $wa) {
             $wid = (int)$wa->id;
 
-            // Kurse dieser Community laden
             $courses = $this->db->query(
                 "SELECT id, title, description, category, niche, target_audience
                  FROM courses WHERE webapp_id = ? AND status = 'published'",
@@ -74,12 +72,28 @@ class SalesSignalDetector
 
             foreach ($comments ?: [] as $comment) {
                 $result = $this->analyzeSignal($wid, $comment, $courses);
-                if ($result) {
-                    $stats['detected']++;
-                    $pushed = $this->sendPrivatePush($wid, $comment, $result);
-                    if ($pushed) $stats['pushed']++;
-                    else $stats['skipped']++;
+                if (!$result) continue;
+
+                $stats['detected']++;
+                $courseId = (int)$result['course_id'];
+                $hook = $result['hook'] ?? 'Ich hab einen Tipp fuer dich';
+
+                // 1. Community-Reply mit Checkout-Link posten
+                try {
+                    $replyService = new SalesReplyService();
+                    $commentId = $replyService->postSalesReply(
+                        $wid, (int)$comment->post_id, (int)$comment->user_id,
+                        $courseId, $comment->content, $hook
+                    );
+                    if ($commentId) $stats['replied']++;
+                } catch (\Throwable $e) {
+                    error_log("SalesSignal Reply: " . $e->getMessage());
                 }
+
+                // 2. Private Push → KI-Coach-Chat
+                $pushed = $this->sendPrivatePush($wid, $comment, $result);
+                if ($pushed) $stats['pushed']++;
+                else $stats['skipped']++;
             }
         }
 
@@ -88,11 +102,9 @@ class SalesSignalDetector
 
     /**
      * Analysiert ob ein Kommentar ein Kaufsignal enthaelt
-     * Nutzt KI fuer semantisches Matching
      */
     private function analyzeSignal(int $wid, object $comment, array $courses): ?array
     {
-        // Schneller Vorfilter: Mindestlaenge + Fragezeichen oder Schluesswoerter
         $text = $comment->content;
         if (mb_strlen($text) < 20) return null;
 
@@ -100,23 +112,23 @@ class SalesSignalDetector
         $keywords = ['wie', 'hilfe', 'problem', 'schwierig', 'verstehe nicht', 'tipps',
                      'empfehl', 'lernen', 'kurs', 'tutorial', 'anleitung', 'frust',
                      'schaffe', 'klappt nicht', 'woher', 'wo finde', 'kennt jemand',
-                     'hat jemand', 'brauche', 'suche', 'wuensche', 'moechte'];
+                     'hat jemand', 'brauche', 'suche', 'wuensche', 'moechte',
+                     'how', 'help', 'struggle', 'recommend', 'learn', 'course', 'need'];
         $lower = mb_strtolower($text);
         $hasKeyword = false;
         foreach ($keywords as $kw) {
             if (str_contains($lower, $kw)) { $hasKeyword = true; break; }
         }
-
         if (!$hasQuestion && !$hasKeyword) return null;
 
-        // Bereits heute Push an diesen Member geschickt?
+        // Max 1 Sales-Push pro Tag pro Member
         $todayPush = $this->db->queryOne(
             "SELECT id FROM agent_push_queue WHERE webapp_id = ? AND user_id = ? AND push_type = 'sales_signal' AND created_at > CURDATE() LIMIT 1",
             [$wid, $comment->user_id]
         );
-        if ($todayPush) return null; // Max 1 Sales-Push pro Tag pro Member
+        if ($todayPush) return null;
 
-        // KI-Matching: Passt der Kommentar zu einem Kurs?
+        // KI-Matching
         $courseList = implode("\n", array_map(
             fn($c) => "ID:{$c->id} \"{$c->title}\" — {$c->description}",
             $courses
@@ -147,7 +159,7 @@ class SalesSignalDetector
     }
 
     /**
-     * Sendet private Push-Nachricht + speichert Kontext fuer den Agent
+     * Sendet private Push + setzt Agent-Kontext fuer 1:1 Verkaufsgespraech
      */
     private function sendPrivatePush(int $wid, object $comment, array $signal): bool
     {
@@ -156,7 +168,6 @@ class SalesSignalDetector
         $firstName = $comment->first_name ?: explode(' ', $comment->user_name ?? '')[0] ?: 'Hey';
         $hook = $signal['hook'] ?? 'Ich hab einen Tipp fuer dich';
 
-        // Coach-Name laden
         $admin = $this->db->queryOne(
             "SELECT u.first_name, u.name, w.bubble_coach_name FROM users u
              JOIN webapps w ON w.tenant_id = u.tenant_id
@@ -165,14 +176,14 @@ class SalesSignalDetector
         );
         $coachName = $admin->bubble_coach_name ?: $admin->first_name ?: $admin->name ?: 'Dein Coach';
 
-        // 1. Signal tracken
+        // Signal tracken
         SalesEscalationService::trackSignal($wid, $userId, $courseId, 'detected', [
             'comment_id' => $comment->id,
             'reason' => $signal['reason'] ?? '',
             'hook' => $hook,
         ]);
 
-        // 2. Agent-Kontext setzen → wenn Member den Chat oeffnet, weiss der Agent Bescheid
+        // Agent-Kontext → KI weiss beim Chat-Oeffnen Bescheid
         $this->db->execute(
             "INSERT INTO agent_context (webapp_id, user_id, context_key, context_value, expires_at, created_at)
              VALUES (?, ?, 'sales_signal_pending', ?, DATE_ADD(NOW(), INTERVAL 48 HOUR), NOW())
@@ -186,7 +197,7 @@ class SalesSignalDetector
             ])]
         );
 
-        // 3. Push-Nachricht in Queue
+        // Push + In-App Notification
         $pushBody = mb_substr($hook, 0, 100);
 
         try {
@@ -202,11 +213,10 @@ class SalesSignalDetector
                 ]
             );
 
-            // 4. In-App Notification
             $this->db->insert(
                 "INSERT INTO notifications (user_id, webapp_id, type, title, message, link, is_read, created_at)
                  VALUES (?, ?, 'private_coach', ?, ?, '/dashboard', 0, NOW())",
-                [$userId, $wid, "\uD83D\uDCAC {$coachName}", $pushBody]
+                [$userId, $wid, "\xF0\x9F\x92\xAC {$coachName}", $pushBody]
             );
 
             return true;
