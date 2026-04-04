@@ -1,7 +1,8 @@
 <?php
 /**
- * glulando — ChatRoom Message Controller v1.0
- * Nachrichten senden, laden, bearbeiten, loeschen + Member-Verwaltung
+ * glulando — ChatRoom Message Controller v1.1
+ * v1.1: + Sales-Chat-Responder Hook (KI antwortet auf Member-Nachrichten in Sales-Rooms)
+ * v1.0: Nachrichten senden, laden, bearbeiten, loeschen + Member-Verwaltung
  */
 
 namespace Glulando\Controllers;
@@ -14,7 +15,7 @@ class ChatRoomMessageController
     private Database $db;
     private const MSG_LIMIT = 40;
     private const MAX_MSG = 2000;
-    private const EDIT_WINDOW = 900; // 15 Min
+    private const EDIT_WINDOW = 900;
 
     public function __construct()
     {
@@ -47,7 +48,6 @@ class ChatRoomMessageController
 
         $result = array_map(fn($m) => $this->fmt($m, $u->sub), array_reverse($msgs));
 
-        // Room-Details mitliefern
         $room = $this->db->queryOne("SELECT cr.*, (SELECT COUNT(*) FROM chat_room_members WHERE room_id = cr.id) as member_count FROM chat_rooms cr WHERE cr.id = ?", [$roomId]);
         $roomData = ['id' => $room->id, 'type' => $room->type, 'name' => $room->name, 'emoji' => $room->avatar_emoji, 'member_count' => (int) $room->member_count];
 
@@ -59,7 +59,6 @@ class ChatRoomMessageController
             $roomData['partner'] = $partner ? ['id' => $partner->id, 'name' => $partner->first_name ?: $partner->name, 'avatar' => $partner->avatar_url] : null;
         }
 
-        // Members bei Gruppen
         if ($room->type === 'group') {
             $members = $this->db->query(
                 "SELECT u.id, u.name, u.first_name, u.avatar_url, cm.role
@@ -106,6 +105,17 @@ class ChatRoomMessageController
         );
 
         Response::success(['message' => $this->fmt($msg, $u->sub)], '', 201);
+
+        // v1.1: Sales-Chat-Responder — KI antwortet nach Response (non-blocking fuer Member)
+        if ($type === 'text' && !empty($content)) {
+            if (function_exists('fastcgi_finish_request')) fastcgi_finish_request();
+            try {
+                $responder = new \Glulando\Services\SalesChatResponder();
+                $responder->handleMessage($roomId, (int)$u->sub, $content);
+            } catch (\Throwable $e) {
+                error_log("SalesChatResponder Hook: " . $e->getMessage());
+            }
+        }
     }
 
     /** PATCH /chat-rooms/messages/{id} */
@@ -139,7 +149,7 @@ class ChatRoomMessageController
         Response::success(null, 'Geloescht.');
     }
 
-    /** POST /chat-rooms/{id}/members — Member einladen (Gruppe) */
+    /** POST /chat-rooms/{id}/members */
     public function addMember(array $params = []): void
     {
         $u = $this->auth();
