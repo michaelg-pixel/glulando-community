@@ -1,14 +1,8 @@
 <?php
 /**
- * glulando.de — Proactive Sales Post Service v1.0
- * KI erkennt Community-Muster und postet eigenstaendig Coach-Posts
- * mit Kurs-Empfehlung + Checkout-Link.
- *
- * Trigger:
- *  - Viele Members stecken bei gleichem Thema fest
- *  - Kurs hat 0 Enrollments aber passt zur Community
- *  - Members fragen wiederholt nach demselben Thema
- *  - Saisonale Gelegenheit (Neujahr, Sommer, etc.)
+ * glulando.de — Proactive Sales Post Service v1.1
+ * v1.1: Bugfix — cp.last_watched_at existiert nicht, nutze cp.updated_at
+ * v1.0: KI erkennt Muster → eigenstaendige Coach-Posts
  *
  * Wird vom hourly Cron aufgerufen. Max 1 proaktiver Post pro Tag pro WebApp.
  */
@@ -51,11 +45,9 @@ class ProactiveSalesPostService
             );
             if ($todayPost) { $stats['skipped']++; continue; }
 
-            // Pattern erkennen
             $pattern = $this->detectPattern($wid);
             if (!$pattern) { $stats['skipped']++; continue; }
 
-            // Post generieren + posten
             $posted = $this->createProactivePost($wid, $wa, $pattern);
             if ($posted) $stats['posted']++;
             else $stats['skipped']++;
@@ -64,9 +56,6 @@ class ProactiveSalesPostService
         return $stats;
     }
 
-    /**
-     * Erkennt Community-Muster die einen proaktiven Post rechtfertigen.
-     */
     private function detectPattern(int $wid): ?array
     {
         // Pattern 1: Haeufiges Thema in letzten 3 Tagen
@@ -108,13 +97,13 @@ class ProactiveSalesPostService
             ];
         }
 
-        // Pattern 3: Members stecken bei gleichem Kapitel fest
+        // Pattern 3: Members stecken fest (nutze updated_at statt last_watched_at)
         $stuckMembers = $this->db->queryOne(
             "SELECT cp.course_id, co.title, COUNT(DISTINCT cp.user_id) as stuck_count
              FROM course_progress cp
              JOIN courses co ON co.id = cp.course_id
              WHERE co.webapp_id = ? AND cp.completed = 0
-               AND cp.last_watched_at < DATE_SUB(NOW(), INTERVAL 5 DAY)
+               AND cp.updated_at < DATE_SUB(NOW(), INTERVAL 5 DAY)
                AND cp.progress_percent BETWEEN 20 AND 80
              GROUP BY cp.course_id ORDER BY stuck_count DESC LIMIT 1",
             [$wid]
@@ -132,9 +121,6 @@ class ProactiveSalesPostService
         return null;
     }
 
-    /**
-     * Erstellt den proaktiven Coach-Post.
-     */
     private function createProactivePost(int $wid, object $wa, array $pattern): bool
     {
         $courseId = (int)$pattern['course_id'];
@@ -188,7 +174,6 @@ class ProactiveSalesPostService
                 $content .= "\n\n\xF0\x9F\x91\x89 {$checkoutUrl}";
             }
 
-            // Post erstellen (als Admin)
             $metadata = json_encode(['type' => 'proactive_sales', 'pattern' => $pattern['type'], 'course_id' => $courseId]);
             $postId = $this->db->insert(
                 "INSERT INTO posts (webapp_id, user_id, content, is_ai_generated, metadata, likes_count, comments_count, created_at, last_activity_at)
@@ -197,7 +182,6 @@ class ProactiveSalesPostService
             );
 
             if ($postId) {
-                // Conversion-Tracking
                 $this->db->insert(
                     "INSERT INTO sales_reply_conversions (webapp_id, user_id, course_id, checkout_url, hook_type, source, created_at)
                      VALUES (?, 0, ?, ?, ?, 'proactive_post', NOW())",
