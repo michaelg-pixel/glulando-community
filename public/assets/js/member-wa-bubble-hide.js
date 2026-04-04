@@ -1,20 +1,17 @@
 /**
- * member-wa-bubble-hide.js v1.1
- * Versteckt BubbleAgent (#ba-feature-wrap) auf /dashboard (mobil),
- * da Coach bereits ueber Tab-Navigation erreichbar ist.
+ * member-wa-bubble-hide.js v1.2
+ * Versteckt BubbleAgent auf /dashboard (Community) und /referral.
+ * v1.2: Immer verstecken auf /dashboard + /referral (nicht nur mobil)
  * v1.1: Target #ba-feature-wrap + .ba-circle (BubbleAgent v2)
  */
 (function(){
-var _int=setInterval(function(){
- var onDash=location.pathname==='/dashboard';
- var isMobile=window.innerWidth<=768;
- var hide=onDash&&isMobile;
+setInterval(function(){
+ var p=location.pathname;
+ var hide=p==='/dashboard'||p==='/referral';
 
- // BubbleAgent v2 floating circle + panel
  var fw=document.getElementById('ba-feature-wrap');
  if(fw)fw.style.display=hide?'none':'';
 
- // AgentBubble v1 wrapper
  var ab=document.getElementById('gl-agent-bubble-wrap');
  if(ab)ab.style.display=hide?'none':'';
 },500);
