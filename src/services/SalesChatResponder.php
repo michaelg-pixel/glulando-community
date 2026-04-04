@@ -1,9 +1,8 @@
 <?php
 /**
- * glulando.de — Sales Chat Responder v2.0
- * v2.0: Dynamische Einwandbehandlung mit RAG, Member-Kontext,
- *        Wiederholungs-Vermeidung, alternativen Angeboten, Social Proof
- * v1.0: Keyword-basierte Intent-Erkennung + statische Antwort-Templates
+ * glulando.de — Sales Chat Responder v2.1
+ * v2.1: Bugfix — user_intent_profiles Spalten korrigiert (goal→intent+monthly_goal_eur, kein webapp_id)
+ * v2.0: Dynamische Einwandbehandlung mit RAG, Member-Kontext, Wiederholungs-Vermeidung
  *
  * Wird vom ChatRoomMessageController::send() aufgerufen.
  */
@@ -45,10 +44,8 @@ class SalesChatResponder
         );
         if (!$admin || (int)$senderId === (int)$admin->id) return false;
 
-        // Follow-Up stoppen
         $this->db->execute("UPDATE sales_chat_rooms SET next_followup_at = NULL WHERE id = ?", [$sales->id]);
 
-        // Chatverlauf (letzte 12)
         $history = $this->db->query(
             "SELECT sender_id, content, message_type FROM chat_room_messages
              WHERE room_id = ? AND is_deleted = 0 AND message_type = 'text'
@@ -56,15 +53,12 @@ class SalesChatResponder
         );
         $history = array_reverse($history ?: []);
 
-        // v2.0: KI-basierte Intent-Erkennung (nicht nur Keywords)
         $intentData = $this->detectIntentWithAi($wid, $content, $history, $admin->id);
         $intent = $intentData['intent'] ?? 'neutral';
         $objectionType = $intentData['objection_type'] ?? null;
 
-        // v2.0: Kontext anreichern
         $context = $this->buildRichContext($wid, $sales, $senderId, $admin->id, $history, $intent, $objectionType);
 
-        // KI-Antwort generieren
         $response = $this->generateResponse($wid, $sales, $content, $context, $intent);
         if (!$response) return false;
 
@@ -87,20 +81,15 @@ class SalesChatResponder
 
         if ($intent === 'objection') {
             SalesEscalationService::trackSignal($wid, $senderId, (int)$sales->course_id, 'objection', [
-                'text' => mb_substr($content, 0, 200),
-                'type' => $objectionType,
+                'text' => mb_substr($content, 0, 200), 'type' => $objectionType,
             ]);
         }
 
         return true;
     }
 
-    /**
-     * v2.0: KI-basierte Intent-Erkennung — versteht Nuancen, nicht nur Keywords.
-     */
     private function detectIntentWithAi(int $wid, string $text, array $history, int $adminId): array
     {
-        // Schneller Keyword-Vorfilter fuer offensichtliche Faelle
         $lower = mb_strtolower($text);
         $quickReject = ['nein danke', 'kein interesse', 'lass mal', 'brauch ich nicht', 'will ich nicht', 'no thanks'];
         foreach ($quickReject as $r) { if (str_contains($lower, $r)) return ['intent' => 'rejection']; }
@@ -108,70 +97,60 @@ class SalesChatResponder
         $quickInterest = ['ja', 'kaufen', 'will ich', 'mach ich', 'link bitte', 'wo klicke'];
         foreach ($quickInterest as $i) { if ($lower === $i || str_starts_with($lower, $i . ' ')) return ['intent' => 'interest']; }
 
-        // Fuer alles andere: KI analysiert den Intent
         $chatSnippet = '';
-        $lastMsgs = array_slice($history, -4);
-        foreach ($lastMsgs as $m) {
+        foreach (array_slice($history, -4) as $m) {
             $role = ((int)$m->sender_id === $adminId) ? 'Coach' : 'Member';
             $chatSnippet .= "{$role}: " . mb_substr($m->content, 0, 100) . "\n";
         }
 
-        $prompt = "Letzte Chat-Nachrichten:\n{$chatSnippet}\nNeue Nachricht vom Member:\n\"{$text}\"\n\n"
-            . "Analysiere den Intent. NUR JSON:\n"
-            . "{\"intent\":\"objection|interest|rejection|question|neutral\","
+        $prompt = "Chat:\n{$chatSnippet}\nNeue Nachricht:\n\"{$text}\"\n\n"
+            . "Intent? JSON: {\"intent\":\"objection|interest|rejection|question|neutral\","
             . "\"objection_type\":\"price|time|trust|relevance|alternative|experience|null\","
             . "\"emotion\":\"skeptisch|frustriert|neugierig|begeistert|neutral\","
-            . "\"summary\":\"1 Satz was der Member meint\"}";
+            . "\"summary\":\"1 Satz\"}";
 
         try {
-            $r = $this->ai->chat(
-                'Intent-Analyst. Erkenne Kaufabsicht/Einwaende. NUR JSON, kein Markdown.',
-                [['role' => 'user', 'content' => $prompt]],
-                '', $wid, 0.2, 120
-            );
-            $parsed = json_decode(
-                preg_replace('/^```(?:json)?\s*|\s*```$/m', '', trim($r['content'] ?? '')),
-                true
-            );
+            $r = $this->ai->chat('Intent-Analyst. NUR JSON.',
+                [['role' => 'user', 'content' => $prompt]], '', $wid, 0.2, 120);
+            $parsed = json_decode(preg_replace('/^```(?:json)?\s*|\s*```$/m', '', trim($r['content'] ?? '')), true);
             if ($parsed && !empty($parsed['intent'])) return $parsed;
-        } catch (\Throwable $e) {
-            error_log("SalesChatResponder Intent: " . $e->getMessage());
-        }
+        } catch (\Throwable $e) { error_log("SalesChatResponder Intent: " . $e->getMessage()); }
 
         return ['intent' => str_contains($text, '?') ? 'question' : 'neutral'];
     }
 
-    /**
-     * v2.0: Reicher Kontext — RAG, Member-Profil, bisherige Einwaende, Alternativen.
-     */
     private function buildRichContext(int $wid, object $sales, int $memberId, int $adminId, array $history, string $intent, ?string $objType): string
     {
         $ctx = '';
 
-        // 1. RAG: Kurs-Wissen laden (was der Coach dazu weiss)
-        if ($intent === 'objection' || $intent === 'question') {
+        // 1. RAG: Kurs-Wissen
+        if (in_array($intent, ['objection', 'question'])) {
             try {
                 $rag = new RagService();
-                $query = $sales->course_title . ' ' . ($objType ?? '');
-                $chunks = $rag->retrieve($wid, $query);
+                $chunks = $rag->retrieve($wid, $sales->course_title . ' ' . ($objType ?? ''));
                 if (!empty($chunks)) {
-                    $ctx .= "\nKURS-WISSEN (aus Coach-Wissensbasis):\n" . $rag->buildContextBlock($chunks) . "\n";
+                    $ctx .= "\nKURS-WISSEN:\n" . $rag->buildContextBlock($chunks) . "\n";
                 }
             } catch (\Throwable $e) {}
         }
 
-        // 2. Member-Profil laden
+        // 2. Member-Profil (v2.1: korrekte Spalten — kein webapp_id, kein goal/available_hours)
         $profile = $this->db->queryOne(
-            "SELECT goal, experience_level, available_hours, niche
-             FROM user_intent_profiles WHERE user_id = ? AND webapp_id = ?",
-            [$memberId, $wid]
+            "SELECT intent, niche, experience_level, monthly_goal_eur, onboarding_answers
+             FROM user_intent_profiles WHERE user_id = ?",
+            [$memberId]
         );
         if ($profile) {
             $ctx .= "\nMEMBER-PROFIL:\n";
-            if ($profile->goal) $ctx .= "- Ziel: {$profile->goal}\n";
+            if ($profile->intent) $ctx .= "- Typ: " . match($profile->intent) { 'buyer' => 'Kaeufer', 'business_builder' => 'Business-Aufbauer', default => 'Explorer' } . "\n";
             if ($profile->experience_level) $ctx .= "- Level: {$profile->experience_level}\n";
-            if ($profile->available_hours) $ctx .= "- Zeit: {$profile->available_hours}\n";
             if ($profile->niche) $ctx .= "- Nische: {$profile->niche}\n";
+            if ($profile->monthly_goal_eur) $ctx .= "- Monatsziel: {$profile->monthly_goal_eur} EUR\n";
+            if ($profile->onboarding_answers) {
+                $answers = json_decode($profile->onboarding_answers, true);
+                if (!empty($answers['goal'])) $ctx .= "- Ziel: {$answers['goal']}\n";
+                if (!empty($answers['available_hours'])) $ctx .= "- Zeit: {$answers['available_hours']}\n";
+            }
         }
 
         // 3. Bisherige Einwaende (Wiederholung vermeiden)
@@ -189,12 +168,12 @@ class SalesChatResponder
             }
             $types = array_unique($types);
             if (!empty($types)) {
-                $ctx .= "\nBEREITS BEHANDELTE EINWAENDE: " . implode(', ', $types) . "\n";
-                $ctx .= "WICHTIG: Wiederhole NICHT dieselbe Argumentation. Probiere einen neuen Winkel.\n";
+                $ctx .= "\nBEREITS BEHANDELT: " . implode(', ', $types) . "\n";
+                $ctx .= "→ Wiederhole NICHT dieselbe Argumentation. Neuer Winkel.\n";
             }
         }
 
-        // 4. Alternative Angebote (guenstigere Kurse, Bundles)
+        // 4. Alternativen bei Preis-Einwand
         if ($objType === 'price') {
             $cheaper = $this->db->query(
                 "SELECT title, price FROM courses WHERE webapp_id = ? AND status = 'published'
@@ -202,48 +181,32 @@ class SalesChatResponder
                 [$wid, (int)$sales->course_id, (float)$sales->price]
             );
             if (!empty($cheaper)) {
-                $ctx .= "\nGUENSTIGERE ALTERNATIVEN:\n";
-                foreach ($cheaper as $c) {
-                    $ctx .= "- \"{$c->title}\" fuer " . number_format((float)$c->price, 0) . " EUR\n";
-                }
+                $ctx .= "\nGUENSTIGER:\n";
+                foreach ($cheaper as $c) $ctx .= "- \"{$c->title}\" ({$c->price} EUR)\n";
             }
-
-            // Launch-Preis?
             if ($sales->launch_price && $sales->launch_price_until && strtotime($sales->launch_price_until) > time()) {
-                $days = (int)ceil((strtotime($sales->launch_price_until) - time()) / 86400);
-                $ctx .= "AKTIONSPREIS: {$sales->launch_price} EUR (noch {$days} Tage)\n";
+                $ctx .= "AKTION: {$sales->launch_price} EUR (noch " . (int)ceil((strtotime($sales->launch_price_until) - time()) / 86400) . " Tage)\n";
             }
-
-            // Kostenlose Vorschau?
             if ((int)($sales->free_preview_count ?? 0) > 0) {
-                $ctx .= "KOSTENLOSE VORSCHAU: {$sales->free_preview_count} Videos gratis\n";
+                $ctx .= "VORSCHAU: {$sales->free_preview_count} Videos gratis\n";
             }
         }
 
-        // 5. Social Proof (echte Daten)
+        // 5. Social Proof
         if ($intent === 'objection' && in_array($objType, ['trust', 'relevance', 'experience'])) {
-            $completions = $this->db->queryOne(
-                "SELECT COUNT(*) as cnt FROM course_progress
-                 WHERE course_id = ? AND completed = 1", [(int)$sales->course_id]
-            );
-            if ($completions && (int)$completions->cnt > 0) {
-                $ctx .= "SOCIAL PROOF: {$completions->cnt} Members haben den Kurs abgeschlossen\n";
-            }
+            $done = $this->db->queryOne("SELECT COUNT(*) as cnt FROM course_progress WHERE course_id = ? AND completed = 1", [(int)$sales->course_id]);
+            if ($done && (int)$done->cnt > 0) $ctx .= "ABGESCHLOSSEN: {$done->cnt} Members\n";
         }
 
-        // 6. Eskalationsstufe (wie viele Einwaende bisher?)
+        // 6. Eskalation
         $objCount = count($prevObjections ?? []);
         if ($objCount >= 3) {
-            $ctx .= "\nESKALATION: {$objCount} Einwaende bisher. Member ist schwer zu ueberzeugen.\n"
-                . "Strategie: Nicht mehr pushen. Anbieten: 'Soll ich dir eine kostenlose Probe schicken?' oder respektvoll loslassen.\n";
+            $ctx .= "\nESKALATION: {$objCount} Einwaende. Nicht mehr pushen. Probe anbieten oder respektvoll loslassen.\n";
         }
 
         return $ctx;
     }
 
-    /**
-     * v2.0: Dynamische KI-Antwort mit vollem Kontext.
-     */
     private function generateResponse(int $wid, object $sales, string $memberMsg, string $context, string $intent): ?string
     {
         $coach = $this->db->queryOne(
@@ -254,40 +217,24 @@ class SalesChatResponder
         );
         $coachName = $coach->bubble_coach_name ?: $coach->first_name ?: 'Coach';
         $style = $coach->comment_style ?? 'empathisch, kompetent, locker';
-
-        $priceStr = (float)($sales->price ?? 0) > 0
-            ? number_format((float)$sales->price, 0, ',', '.') . ' EUR' : 'kostenlos';
+        $priceStr = (float)($sales->price ?? 0) > 0 ? number_format((float)$sales->price, 0, ',', '.') . ' EUR' : 'kostenlos';
 
         $intentBlock = match ($intent) {
-            'rejection' => "AKTION: Akzeptiere respektvoll. Max 2 Saetze. Tuer offen lassen. KEIN Verkauf.",
-
-            'objection' => "AKTION: Behandle den Einwand dynamisch.\n"
-                . "- Verstehe GENAU was ihn stoert (nicht generisch antworten)\n"
-                . "- Nutze die Kurs-Wissensbasis und Member-Profil fuer personalisierte Argumente\n"
-                . "- Wenn du den Einwand schon behandelt hast: neuen Winkel finden\n"
-                . "- Bei Preis: Alternativen/Vorschau anbieten, nicht nur 'ist es wert'\n"
-                . "- Bei Vertrauen: Echte Zahlen/Ergebnisse nennen\n"
-                . "- Bei Relevanz: Auf sein konkretes Ziel eingehen\n"
-                . "- Nach 3+ Einwaenden: Nicht mehr verkaufen, stattdessen Probe anbieten oder respektvoll loslassen",
-
-            'interest' => "AKTION: Closer. Checkout-Link hervorheben. Konkreten naechsten Schritt erklaeren.",
-
-            'question' => "AKTION: Ehrlich beantworten. Kurs-Wissen nutzen. Wenn du es nicht weisst: sag es.",
-
-            default => "AKTION: Natuerlich reagieren. Zum Kurs-Thema lenken wenn passend.",
+            'rejection' => "Akzeptiere respektvoll. Max 2 Saetze. Tuer offen. KEIN Verkauf.",
+            'objection' => "Einwand dynamisch behandeln. Kurs-Wissen + Member-Profil nutzen. "
+                . "Schon behandelte Einwaende NICHT wiederholen — neuen Winkel finden. "
+                . "Bei 3+ Einwaenden: Probe anbieten oder loslassen.",
+            'interest' => "Closer! Checkout-Link klar nennen. Naechsten Schritt erklaeren.",
+            'question' => "Ehrlich beantworten. Kurs-Wissen nutzen.",
+            default => "Natuerlich reagieren. Kurs-Thema wenn passend.",
         };
 
         $sys = "Du bist '{$coachName}'. Stil: {$style}\n"
             . "Kurs: \"{$sales->course_title}\" ({$sales->video_count} Videos, {$priceStr})\n"
             . "Teilnehmer: {$sales->enrollments}\nCheckout: {$sales->checkout_url}\n\n"
-            . "{$intentBlock}\n{$context}\n"
-            . "REGELN:\n"
-            . "- Max 4 Saetze. WhatsApp-Stil.\n"
-            . "- PERSONALISIERT antworten (Member-Profil + seine Worte aufgreifen)\n"
-            . "- Checkout-Link nur bei Interest/Closer\n"
-            . "- Ablehnung sofort respektieren\n"
-            . "- Kein Markdown. Max 1 Emoji.\n"
-            . "- Nie luegen oder versprechen was der Kurs nicht haelt.";
+            . "INTENT: {$intent} → {$intentBlock}\n{$context}\n"
+            . "REGELN: Max 4 Saetze. WhatsApp. Personalisiert. Checkout nur bei Interest. "
+            . "Ablehnung sofort respektieren. Nie luegen. Max 1 Emoji. Kein Markdown.";
 
         try {
             $result = $this->ai->chat($sys,
