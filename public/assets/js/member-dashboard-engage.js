@@ -1,7 +1,8 @@
 /**
- * member-dashboard-engage.js v1.5 — Engagement Widgets
- * FIX: Nur generisches wa-welcome ersetzen, NICHT section-spezifische
- *      (Rewards, Coach etc. erstellen eigene wa-welcome Divs)
+ * member-dashboard-engage.js v1.6 — Engagement Widgets
+ * v1.6: FIX Engage NICHT bei Section-Platzhalter anzeigen
+ *       Nur beim initialen Welcome (erste Anzeige nach Dashboard-Load)
+ * v1.5: Nur generisches wa-welcome ersetzen
  */
 (function(){
 if(typeof Router==='undefined')return;
@@ -10,16 +11,26 @@ var _injected=false,_data=null;
 function ensureCSS(){
  if(document.getElementById('engage-css'))return;
  var l=document.createElement('link');l.id='engage-css';l.rel='stylesheet';
- l.href='/assets/css/member-engage.css?v=20260404-v005';document.head.appendChild(l);
+ l.href='/assets/css/member-engage.css?v=20260404-v006';document.head.appendChild(l);
 }
 
 /* --- Pruefen ob generisches Welcome (nicht section-spezifisch) --- */
 function isGenericWelcome(el){
+ /* v1.6: Section-Platzhalter NICHT ersetzen */
+ if(el.dataset.sectionPlaceholder === '1') return false;
+
+ /* Platzhalter-Text erkennen */
+ var p = el.querySelector('p');
+ if(p){
+  var pt = p.textContent || '';
+  if(pt.indexOf('hle eine Community') !== -1) return false;
+  if(pt.indexOf('starte einen Chat') !== -1) return false;
+ }
+
  var h3=el.querySelector('h3');
  if(!h3)return true;
  var t=h3.textContent.toLowerCase();
- // Section-spezifische Welcomes NICHT ersetzen
- var skip=['rewards','coach','einstellungen','settings','medien'];
+ var skip=['rewards','coach','einstellungen','settings','medien','glulando'];
  for(var i=0;i<skip.length;i++){if(t.indexOf(skip[i])!==-1)return false;}
  return true;
 }
@@ -63,7 +74,7 @@ async function loadAll(){
  return r;
 }
 
-/* --- N\u00e4chsten Schritt finden --- */
+/* --- Naechsten Schritt finden --- */
 function findNext(courses,progress){
  if(!courses.length)return null;
  var pm={};
@@ -150,7 +161,7 @@ function bindClicks(container){
  });
 }
 
-/* --- Welcome ersetzen (nur generisches) --- */
+/* --- Welcome ersetzen (nur echtes initiales Welcome) --- */
 function tryInject(wel){
  if(!_data||!isGenericWelcome(wel))return;
  wel.style.cssText='width:100%;height:100%;overflow-y:auto;display:block;padding:0';
