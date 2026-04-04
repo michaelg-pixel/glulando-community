@@ -1,15 +1,15 @@
 <?php
 /**
- * glulando.de — CommunityPushService v1.0
- * Zentraler Push-Service fuer Community-Events.
+ * glulando.de — CommunityPushService v1.1
+ * v1.1: Bugfix — Coach-Post Log per User + Umlaut-Fix in Gamification
+ * v1.0: Coach-Posts, Gamification, Reactions, Space-Posts Push
  *
  * Trigger 1: Coach postet im Haupt-Feed  → Push an alle Members
  * Trigger 2: Gamification-Punkte verdient → Push an den Member
  * Trigger 3: Reaction auf deinen Post     → Push an Post-Autor
  * Trigger 4: Neuer Post im Space          → delegiert an SpaceNotificationService
  *
- * Wird minutely vom Cron aufgerufen. Erkennt Events der letzten 10 Min.
- * Duplikat-Schutz: community_push_log Tabelle (auto-created).
+ * Minutely Cron. Duplikat-Schutz: community_push_log (auto-created).
  */
 namespace Glulando\Services;
 
@@ -40,6 +40,7 @@ class CommunityPushService
     // ═══ Trigger 1: Coach postet im Haupt-Feed ═══
     private function processCoachPosts(): int
     {
+        // Neue Coach-Posts der letzten 10 Min, die noch nicht verarbeitet wurden
         $posts = $this->db->query(
             "SELECT p.id, p.webapp_id, p.user_id, LEFT(p.content, 80) as snippet,
                     COALESCE(p.display_name_override, u.first_name, u.name) as coach_name,
@@ -50,7 +51,7 @@ class CommunityPushService
                AND u.role IN ('admin','superadmin')
                AND p.created_at > DATE_SUB(NOW(), INTERVAL 10 MINUTE)
                AND p.moderation_status = 'approved'
-               AND p.id NOT IN (SELECT ref_id FROM community_push_log WHERE event_type = 'coach_post' AND created_at > DATE_SUB(NOW(), INTERVAL 1 HOUR))"
+               AND p.id NOT IN (SELECT ref_id FROM community_push_log WHERE event_type = 'coach_post' AND user_id = 0 AND created_at > DATE_SUB(NOW(), INTERVAL 1 HOUR))"
         );
 
         $total = 0;
@@ -60,11 +61,12 @@ class CommunityPushService
 
             $variants = [
                 ['t' => "{$p->coach_name} hat gepostet", 'b' => mb_substr($p->snippet, 0, 60) . '...'],
-                ['t' => "Neuer Beitrag von {$p->coach_name}" . ($hasVideo ? ' \u{1F3AC}' : ''), 'b' => mb_substr($p->snippet, 0, 60) . '...'],
+                ['t' => "Neuer Beitrag von {$p->coach_name}" . ($hasVideo ? " \xF0\x9F\x8E\xAC" : ''), 'b' => mb_substr($p->snippet, 0, 60) . '...'],
             ];
             $v = $variants[array_rand($variants)];
             $icon = $this->getIcon($wid);
 
+            // Alle Community-Members (keine Admins, nicht der Poster)
             $members = $this->db->query(
                 "SELECT ucm.user_id FROM user_community_memberships ucm
                  WHERE ucm.webapp_id = ? AND ucm.user_id != ?
@@ -74,18 +76,22 @@ class CommunityPushService
             );
 
             foreach ($members as $m) {
-                if ($this->alreadyPushedToday($wid, $m->user_id, 'coach_post')) continue;
+                // v1.1: Per-User daily check funktioniert jetzt korrekt
+                if ($this->alreadyPushedToday($wid, (int)$m->user_id, 'coach_post')) continue;
                 try {
                     $r = $this->push->sendToUser($m->user_id, $wid, [
                         'title' => $v['t'], 'body' => $v['b'], 'icon' => $icon,
                         'tag' => 'coach-post-' . $p->id,
                         'data' => ['url' => '/dashboard'],
-                        'actions' => [['action' => 'open', 'title' => 'Ansehen'], ['action' => 'later', 'title' => 'Sp\u00E4ter']],
+                        'actions' => [['action' => 'open', 'title' => 'Ansehen'], ['action' => 'later', 'title' => "Sp\xC3\xA4ter"]],
                     ]);
                     if (($r['sent'] ?? 0) > 0) $total++;
                 } catch (\Throwable $e) {}
+                // v1.1: Log per User fuer daily-limit
+                $this->logEvent($wid, 'coach_post', (int)$p->id, (int)$m->user_id);
             }
 
+            // Post-Level Log (fuer NOT IN Dedup)
             $this->logEvent($wid, 'coach_post', (int)$p->id);
         }
         return $total;
@@ -109,17 +115,18 @@ class CommunityPushService
             $uid = (int)$p->user_id;
             if ($this->alreadyPushedToday($wid, $uid, 'points_earned')) continue;
 
-            $reason = $p->reason ?: 'Community-Aktivit\u00E4t';
+            // v1.1: ASCII-safe Fallback statt kaputter Unicode-Escape
+            $reason = $p->reason ?: 'Community-Aktivitaet';
             $totalPts = (int)($p->total_points ?? $p->points);
 
             try {
                 $r = $this->push->sendToUser($uid, $wid, [
-                    'title' => "+{$p->points} Pinke verdient! \u{1F389}",
+                    'title' => "+{$p->points} Pinke verdient! \xF0\x9F\x8E\x89",
                     'body' => "{$reason} — Du hast jetzt {$totalPts} Pinke insgesamt!",
                     'icon' => $this->getIcon($wid),
                     'tag' => 'points-' . date('Ymd'),
                     'data' => ['url' => '/rewards'],
-                    'actions' => [['action' => 'open', 'title' => 'Belohnungen'], ['action' => 'later', 'title' => 'Sp\u00E4ter']],
+                    'actions' => [['action' => 'open', 'title' => 'Belohnungen'], ['action' => 'later', 'title' => "Sp\xC3\xA4ter"]],
                 ]);
                 if (($r['sent'] ?? 0) > 0) $total++;
             } catch (\Throwable $e) {}
@@ -146,7 +153,6 @@ class CommunityPushService
         );
 
         $total = 0;
-        // Gruppiere Reactions pro Post-Autor (max 1 Push pro Autor)
         $grouped = [];
         foreach ($reactions as $r) {
             $key = $r->post_author_id . '-' . $r->webapp_id;
@@ -162,8 +168,8 @@ class CommunityPushService
             $cnt = count($g['reactions']);
             $first = $g['reactions'][0];
             $emoji = match ($first->reaction_type ?? 'like') {
-                'love' => "\u{2764}\u{FE0F}", 'laugh' => "\u{1F602}", 'fire' => "\u{1F525}",
-                'clap' => "\u{1F44F}", 'think' => "\u{1F914}", default => "\u{1F44D}"
+                'love' => "\xE2\x9D\xA4\xEF\xB8\x8F", 'laugh' => "\xF0\x9F\x98\x82", 'fire' => "\xF0\x9F\x94\xA5",
+                'clap' => "\xF0\x9F\x91\x8F", 'think' => "\xF0\x9F\xA4\x94", default => "\xF0\x9F\x91\x8D"
             };
 
             $body = $cnt === 1
@@ -212,8 +218,7 @@ class CommunityPushService
     private function alreadyPushedToday(int $wid, int $userId, string $type): bool
     {
         $r = $this->db->queryOne(
-            "SELECT id FROM community_push_log WHERE webapp_id = ? AND user_id = ? AND event_type = ?
-             AND DATE(created_at) = CURDATE()",
+            "SELECT id FROM community_push_log WHERE webapp_id = ? AND user_id = ? AND event_type = ? AND DATE(created_at) = CURDATE()",
             [$wid, $userId, $type]
         );
         return (bool)$r;
