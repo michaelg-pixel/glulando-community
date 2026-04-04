@@ -1,35 +1,53 @@
 /**
- * glulando — SuperAdmin No-Bubble Patch v1.0
+ * glulando — SuperAdmin No-Bubble Patch v2.0
+ * v2.0: Robuster Fix — patcht SOWOHL BubbleAgent.checkRoute
+ *       ALS AUCH Router.resolve Wrapper. Verhindert Timing-Race
+ *       mit admin-home.js setInterval-Patches.
  * Deaktiviert die KI-Bubble komplett auf /superadmin/* Seiten.
- * SuperAdmin bekommt stattdessen das normale Sidebar-Menue.
- * Muss NACH member-agent-bubble-v2.js geladen werden.
  */
 (function(){
 if(typeof BubbleAgent==='undefined') return;
 
+/* ── 1) checkRoute patchen ── */
 var _origCheckRoute = BubbleAgent.checkRoute.bind(BubbleAgent);
-
 BubbleAgent.checkRoute = async function(){
-    var path = location.pathname;
-
-    // SuperAdmin-Seiten: Bubble komplett deaktivieren
-    if(path.startsWith('/superadmin')){
+    if(location.pathname.startsWith('/superadmin')){
         this.destroy();
-        // Chrome (Sidebar + Topbar) wiederherstellen
         this._restoreChrome();
         return;
     }
-
-    // Alle anderen Seiten: Original-Logik
     return _origCheckRoute();
 };
 
-// isHomePage: /superadmin entfernen (Fallback-Sicherheit)
-var _origIsHome = BubbleAgent.isHomePage;
+/* ── 2) isHomePage: /superadmin ausschliessen ── */
+var _origIsHome = BubbleAgent.isHomePage.bind(BubbleAgent);
 BubbleAgent.isHomePage = function(){
-    if(location.pathname === '/superadmin') return false;
-    return _origIsHome.call(this);
+    if(location.pathname.startsWith('/superadmin')) return false;
+    return _origIsHome();
 };
 
-console.log('[SA-NoBubble] v1.0 — Bubble auf /superadmin deaktiviert');
+/* ── 3) Router.resolve Wrapper — letzte Verteidigungslinie ── */
+var _wrappedResolve = Router.resolve.bind(Router);
+Router.resolve = async function(){
+    await _wrappedResolve();
+    if(location.pathname.startsWith('/superadmin')){
+        BubbleAgent.destroy();
+        BubbleAgent._restoreChrome();
+    }
+};
+
+/* ── 4) Spaete Patches abfangen (admin-home.js setInterval) ── */
+var _guardInterval = setInterval(function(){
+    if(typeof BubbleAgent === 'undefined') return;
+    var iHP = BubbleAgent.isHomePage;
+    if(iHP && iHP.toString().indexOf('superadmin') === -1){
+        var _prev = iHP.bind(BubbleAgent);
+        BubbleAgent.isHomePage = function(){
+            if(location.pathname.startsWith('/superadmin')) return false;
+            return _prev();
+        };
+    }
+}, 200);
+setTimeout(function(){ clearInterval(_guardInterval); }, 5000);
+
 })();
