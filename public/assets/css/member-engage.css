@@ -1,4 +1,4 @@
-/* member-engage.css v1.0 — Engagement Widgets im Welcome-Bereich */
+/* member-engage.css v1.1 — Engagement Widgets */
 .engage-wrap{padding:16px;max-width:640px;margin:0 auto;overflow-y:auto;height:100%}
 .engage-greeting{font-size:20px;font-weight:700;color:#111b21;margin-bottom:4px}
 .engage-sub{font-size:13px;color:#667781;margin-bottom:16px}
@@ -17,8 +17,8 @@
 .engage-streak-dot.today{background:#4caf50;box-shadow:0 0 0 2px #fff,0 0 0 4px #4caf50}
 
 /* Next Step */
-.engage-next{display:flex;align-items:center;gap:14px;cursor:pointer;transition:background .15s}
-.engage-next:hover{background:#f0f2f5;border-radius:10px;margin:-8px;padding:8px}
+.engage-next{display:flex;align-items:center;gap:14px;cursor:pointer;transition:background .15s;padding:8px;margin:-8px;border-radius:10px}
+.engage-next:hover{background:#f0f2f5}
 .engage-next-thumb{width:56px;height:56px;border-radius:10px;background:#e9edef;flex-shrink:0;display:flex;align-items:center;justify-content:center;font-size:24px;overflow:hidden}
 .engage-next-thumb img{width:100%;height:100%;object-fit:cover}
 .engage-next-info{flex:1;min-width:0}
@@ -26,8 +26,6 @@
 .engage-next-title{font-size:15px;font-weight:600;color:#111b21;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .engage-next-meta{font-size:12px;color:#667781;margin-top:2px}
 .engage-next-arrow{font-size:20px;color:#00a884;flex-shrink:0}
-
-/* Progress bar mini */
 .engage-pbar{height:4px;background:#e9edef;border-radius:2px;margin-top:6px;overflow:hidden}
 .engage-pbar-fill{height:100%;background:#00a884;border-radius:2px;transition:width .3s}
 
@@ -55,7 +53,21 @@
 .engage-badge{display:flex;align-items:center;gap:6px;background:#f0f2f5;border-radius:20px;padding:6px 12px;font-size:12px;color:#111b21;font-weight:500}
 .engage-badge-ico{font-size:16px}
 
-/* Responsive */
+/* Mobile Header (Compact-Modus) */
+.engage-mobile-header{padding:0 0 4px}
+.engage-mobile-header .engage-wrap{height:auto;padding:12px 12px 0;overflow:visible}
+.engage-mobile-header .engage-card{margin-bottom:8px;padding:12px}
+.engage-mobile-header .engage-streak{padding:10px 12px;margin-bottom:8px}
+.engage-mobile-header .engage-streak-fire{font-size:24px}
+.engage-mobile-header .engage-streak-num{font-size:22px}
+.engage-mobile-header .engage-greeting{font-size:17px}
+.engage-mobile-header .engage-course{flex:0 0 120px}
+.engage-mobile-header .engage-course-img{height:65px}
+
+/* Compact: weniger Abstand */
+.engage-compact .engage-card{margin-bottom:8px;padding:12px}
+.engage-compact .engage-greeting{font-size:17px}
+
 @media(max-width:768px){
  .engage-wrap{padding:12px}
  .engage-greeting{font-size:18px}
