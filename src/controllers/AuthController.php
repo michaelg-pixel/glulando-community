@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Auth Controller v2.9
+ * glulando.de — Auth Controller v3.0
+ * v3.0: + Gamification daily_login Hook in me()
  * v2.9: + language Feld in /me Response (webapp.language)
  * v2.8: FIX — signupAdmin erstellt jetzt webapp_credits (5 Start-Credits)
  * v2.7: ReferralFraudService Hook bei Member-Registrierung
@@ -15,6 +16,7 @@ use Glulando\Core\Response;
 use Glulando\Services\MailService;
 use Glulando\Services\AutoresponderService;
 use Glulando\Services\ReferralFraudService;
+use Glulando\Services\MemberActivityHooks;
 use Glulando\Helpers\ContractHelper;
 
 class AuthController
@@ -265,10 +267,12 @@ class AuthController
         if (!$user) Response::error('Benutzer nicht gefunden', 404);
 
         $tenant = $this->db->queryOne("SELECT id, name, subdomain, plan, status, primary_color, logo_url, dark_mode_default FROM tenants WHERE id = ?", [$user->tenant_id]);
-        // v2.9: + language fuer i18n
         $webapp = $this->db->queryOne("SELECT id, name, subdomain, niche, language, logo_url, primary_color, status FROM webapps WHERE tenant_id = ? AND status = 'active' LIMIT 1", [$user->tenant_id]);
         $credits = $this->db->queryOne("SELECT balance, total_purchased, total_used FROM user_credits WHERE user_id = ? AND webapp_id = ?", [$user->id, $webapp->id ?? 0]);
         $intent = $this->db->queryOne("SELECT intent, niche, experience_level, monthly_goal_eur, onboarding_completed, onboarding_step, onboarding_answers, first_quick_win_at, first_quick_win_type FROM user_intent_profiles WHERE user_id = ?", [$user->id]);
+
+        // v3.0: Gamification daily_login (fire-and-forget, 1x/Tag)
+        try { if ($webapp) MemberActivityHooks::onDailyLogin((int)$user->id, (int)$webapp->id); } catch (\Throwable $e) {}
 
         $flags = [];
         if ($webapp) {
@@ -318,7 +322,6 @@ class AuthController
         Response::success([
             'user'    => $this->sanitizeUser($user),
             'tenant'  => $tenant ? ['id'=>$tenant->id,'name'=>$tenant->name,'subdomain'=>$tenant->subdomain,'plan'=>$tenant->plan,'status'=>$tenant->status,'primary_color'=>$tenant->primary_color,'logo_url'=>$tenant->logo_url??null,'dark_mode'=>(bool)($tenant->dark_mode_default??false)] : null,
-            // v2.9: + language
             'webapp'  => $webapp ? ['id'=>$webapp->id,'name'=>$webapp->name,'subdomain'=>$webapp->subdomain,'niche'=>$webapp->niche,'language'=>$webapp->language??'de','logo_url'=>$webapp->logo_url??null,'primary_color'=>$webapp->primary_color??null] : null,
             'credits' => ['balance'=>(int)($credits->balance??0),'total_purchased'=>(int)($credits->total_purchased??0),'total_used'=>(int)($credits->total_used??0)],
             'webapp_credits' => $webappCredits,
