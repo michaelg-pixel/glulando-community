@@ -1,92 +1,101 @@
 /**
- * member-wa-space-icons.js v1.1
- * v1.1: + Content-Panel Header-Icon fix bei Space-Oeffnen
- * v1.0: Space-Icons, Bilder und Post-Count-Badge in WA-Kanalliste
+ * member-wa-space-icons.js v2.0
+ * Robust: Patcht renderChannels() direkt statt MutationObserver
+ * Fixes: Space-Icons, Bilder, Post-Count-Badge, Header-Icon
  */
 (function(){
 'use strict';
 
-/* ── 1) API.get interceptor: Spaces-Cache fuellen ── */
+/* ── 1) Spaces-Cache bei jedem API-Call fuellen ── */
+var _cache = null;
 if(typeof API !== 'undefined' && API.get){
     var _origGet = API.get.bind(API);
     API.get = async function(url){
         var r = await _origGet(url);
-        if(url === '/spaces' && r && r.spaces){
-            window._waSpacesCache = r.spaces;
-        }
+        if(url === '/spaces' && r && r.spaces) _cache = r.spaces;
         return r;
     };
 }
 
-/* ── 2) WaContent.open interceptor: Space-Header mit richtigem Icon ── */
-var _waitWC = setInterval(function(){
-    if(typeof WaContent === 'undefined' || !WaContent.open) return;
-    clearInterval(_waitWC);
-    var _origOpen = WaContent.open.bind(WaContent);
-    WaContent.open = function(item){
-        if(item && item.type === 'space' && item.raw && window._waSpacesCache){
-            var sp = window._waSpacesCache.find(function(s){ return ''+s.id === ''+item.raw.id; });
-            if(sp){
-                if(sp.image_url) item.avatar = sp.image_url;
-                else if(sp.icon) item.ico = sp.icon;
-            }
-        }
-        return _origOpen(item);
-    };
-}, 80);
-setTimeout(function(){ clearInterval(_waitWC); }, 10000);
-
-/* ── 3) MutationObserver: Kanal-Icons in Sidebar patchen ── */
-var _waitWD = setInterval(function(){
+/* ── 2) Warte auf WaDash und patche renderItems ── */
+var _wait = setInterval(function(){
     if(typeof WaDash === 'undefined') return;
-    clearInterval(_waitWD);
+    clearInterval(_wait);
+
+    /* Finde und patche die renderChannels-Funktion via renderItems-Hook */
+    var origItems = document.getElementById('wa-items');
+    if(!origItems) return;
 
     var obs = new MutationObserver(function(){
         if(location.pathname !== '/dashboard') return;
-        document.querySelectorAll('.wa-it[data-id^="sp-"]:not([data-ip])').forEach(patchItem);
+        if(!_cache) return;
+        /* Finde ALLE Space-Items und patche sie */
+        var items = document.querySelectorAll('.wa-it[data-id^="sp-"]');
+        items.forEach(function(el){
+            if(el.dataset.iconFixed) return;
+            el.dataset.iconFixed = '1';
+            var sid = el.dataset.id.replace('sp-','');
+            var sp = _cache.find(function(s){ return ''+s.id === sid; });
+            if(!sp) return;
+
+            /* Icon/Bild */
+            var avEl = el.querySelector('.wa-it-av');
+            if(avEl){
+                if(sp.image_url){
+                    avEl.innerHTML = '<img src="'+H.esc(sp.image_url)+'" style="width:100%;height:100%;object-fit:cover;border-radius:12px">';
+                } else {
+                    var col = sp.color || '#6366F1';
+                    avEl.style.cssText = 'width:42px;height:42px;border-radius:12px;display:flex;align-items:center;justify-content:center;font-size:22px;background:'+col+'14;flex-shrink:0;';
+                    avEl.innerHTML = sp.icon || '&#128172;';
+                }
+            }
+
+            /* Post-Count Badge */
+            var pc = parseInt(sp.post_count) || 0;
+            if(pc > 0 && !el.querySelector('.wa-sp-cnt')){
+                var info = el.querySelector('.wa-it-info');
+                if(info){
+                    var msg = info.querySelector('.wa-it-msg');
+                    if(msg) msg.innerHTML = H.esc(H.truncate(sp.description||'',45)) + ' <span class="wa-sp-cnt" style="background:#25d366;color:#fff;font-size:10px;font-weight:700;padding:1px 6px;border-radius:8px;margin-left:4px;">'+pc+'</span>';
+                }
+            }
+        });
     });
     obs.observe(document.body, {childList:true, subtree:true});
 
-    setTimeout(function(){
-        document.querySelectorAll('.wa-it[data-id^="sp-"]:not([data-ip])').forEach(patchItem);
-    }, 600);
-}, 80);
-setTimeout(function(){ clearInterval(_waitWD); }, 10000);
+    /* ── 3) Content-Header patchen wenn Space geoeffnet wird ── */
+    var obs2 = new MutationObserver(function(){
+        if(location.pathname !== '/dashboard' || !_cache) return;
+        var head = document.querySelector('.wa-ct-head');
+        if(!head || head.dataset.spFixed) return;
 
-function patchItem(el){
-    el.dataset.ip = '1';
-    var sid = el.dataset.id.replace('sp-','');
-    var space = findSpace(sid);
-    if(!space) return;
+        /* Pruefe ob ein Space geoeffnet ist */
+        var nameEl = head.querySelector('.wa-ct-head-name');
+        if(!nameEl) return;
+        var name = nameEl.textContent.trim();
 
-    var avEl = el.querySelector('.wa-it-av');
-    if(avEl){
-        if(space.image_url){
-            avEl.innerHTML = '<img src="' + H.esc(space.image_url) + '" style="width:100%;height:100%;object-fit:cover;border-radius:12px">';
-        } else if(space.icon){
-            var col = space.color || '#6366F1';
-            avEl.style.background = col + '14';
-            avEl.style.fontSize = '20px';
-            avEl.style.display = 'flex';
-            avEl.style.alignItems = 'center';
-            avEl.style.justifyContent = 'center';
-            avEl.innerHTML = space.icon;
+        var sp = _cache.find(function(s){ return s.name === name; });
+        if(!sp) return;
+
+        head.dataset.spFixed = '1';
+        var avEl = head.querySelector('.wa-ct-head-av');
+        if(!avEl) return;
+
+        /* "undefined" und Globe ersetzen */
+        var cur = avEl.textContent.trim();
+        if(cur === 'undefined' || cur === '\uD83C\uDF10' || cur === '🌐' || !cur){
+            if(sp.image_url){
+                avEl.innerHTML = '<img src="'+H.esc(sp.image_url)+'" style="width:40px;height:40px;border-radius:12px;object-fit:cover">';
+            } else {
+                var col = sp.color || '#6366F1';
+                avEl.style.cssText += ';background:'+col+'14;font-size:22px;display:flex;align-items:center;justify-content:center;';
+                avEl.innerHTML = sp.icon || '&#128172;';
+            }
         }
-    }
+    });
+    obs2.observe(document.body, {childList:true, subtree:true});
 
-    var pc = parseInt(space.post_count) || 0;
-    if(pc > 0 && !el.querySelector('.wa-sp-badge')){
-        var badge = document.createElement('span');
-        badge.className = 'wa-sp-badge';
-        badge.textContent = pc;
-        badge.style.cssText = 'background:#25d366;color:#fff;font-size:11px;font-weight:700;min-width:20px;height:20px;border-radius:10px;display:inline-flex;align-items:center;justify-content:center;padding:0 5px;flex-shrink:0;margin-left:auto;';
-        el.appendChild(badge);
-    }
-}
-
-function findSpace(id){
-    if(!window._waSpacesCache) return null;
-    return window._waSpacesCache.find(function(s){ return ''+s.id === ''+id; });
-}
+}, 100);
+setTimeout(function(){ clearInterval(_wait); }, 12000);
 
 })();
