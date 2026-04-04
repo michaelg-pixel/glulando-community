@@ -1,13 +1,9 @@
 <?php
 /**
- * glulando.de — Sales Reply Service v1.0
- * Generiert ueberzeugende Community-Replies mit Kurs-Empfehlung + Checkout-Link.
- *
- * Aufgerufen vom SalesSignalDetector wenn ein Kaufsignal erkannt wird.
- * Postet als Admin/Coach im Community-Feed — oeffentlich, mit Social Proof.
- *
- * Kein plumpes "Ich hab da einen Kurs" — sondern:
- * Problem ansprechen → Loesung zeigen → Social Proof → CTA mit Checkout-Link
+ * glulando.de — Sales Reply Service v2.0
+ * v2.0: + Queue-Verarbeitung (verzögerter Reply), CTA-Button-Markup,
+ *         Conversion-Tracking, Best-Hook-Feedback
+ * v1.0: Ueberzeugender Community-Reply mit Checkout-Link
  */
 
 namespace Glulando\Services;
@@ -26,12 +22,44 @@ class SalesReplyService
     }
 
     /**
-     * Erstellt einen ueberzeugenden Community-Reply mit Checkout-Link.
-     * Returnt comment_id oder null bei Fehler/Skip.
+     * Verarbeitet die sales_reply_queue — aufgerufen vom minutely Cron.
      */
+    public function processQueue(int $limit = 3): array
+    {
+        $stats = ['posted' => 0, 'failed' => 0];
+
+        $pending = $this->db->query(
+            "SELECT * FROM sales_reply_queue
+             WHERE status = 'pending' AND process_after <= NOW()
+             ORDER BY created_at ASC LIMIT ?",
+            [$limit]
+        );
+
+        foreach ($pending ?: [] as $item) {
+            $this->db->execute("UPDATE sales_reply_queue SET status = 'processing' WHERE id = ? AND status = 'pending'", [$item->id]);
+
+            try {
+                $commentId = $this->postSalesReply(
+                    (int)$item->webapp_id, (int)$item->post_id, (int)$item->user_id,
+                    (int)$item->course_id, $item->member_text, $item->hook ?? ''
+                );
+                if ($commentId) {
+                    $this->db->execute("UPDATE sales_reply_queue SET status = 'done', result_comment_id = ?, processed_at = NOW() WHERE id = ?", [$commentId, $item->id]);
+                    $stats['posted']++;
+                } else {
+                    $this->db->execute("UPDATE sales_reply_queue SET status = 'skipped', processed_at = NOW() WHERE id = ?", [$item->id]);
+                }
+            } catch (\Throwable $e) {
+                error_log("SalesReply Queue #{$item->id}: " . $e->getMessage());
+                $this->db->execute("UPDATE sales_reply_queue SET status = 'failed', processed_at = NOW() WHERE id = ?", [$item->id]);
+                $stats['failed']++;
+            }
+        }
+        return $stats;
+    }
+
     public function postSalesReply(int $wid, int $postId, int $memberId, int $courseId, string $memberComment, string $hook): ?int
     {
-        // Kurs laden
         $course = $this->db->queryOne(
             "SELECT c.id, c.title, c.description, c.price, c.access_level, c.target_audience,
                     c.launch_price, c.launch_price_until, c.free_preview_count,
@@ -43,75 +71,59 @@ class SalesReplyService
         );
         if (!$course) return null;
 
-        // Admin laden
         $admin = $this->db->queryOne(
             "SELECT u.id, u.first_name, u.name, w.bubble_coach_name, w.subdomain
              FROM users u JOIN webapps w ON w.tenant_id = u.tenant_id
-             WHERE w.id = ? AND u.role = 'admin' LIMIT 1",
-            [$wid]
+             WHERE w.id = ? AND u.role = 'admin' LIMIT 1", [$wid]
         );
         if (!$admin) return null;
 
-        // Checkout-URL bauen
         $checkoutUrl = $this->buildCheckoutUrl($wid, $course, $admin);
-
-        // Member-Name fuer @mention
         $member = $this->db->queryOne("SELECT first_name, name FROM users WHERE id = ?", [$memberId]);
         $memberFirst = $member->first_name ?: explode(' ', $member->name ?? '')[0] ?: '';
 
-        // Social Proof
         $enrollCount = (int)$course->enrollments;
-        $socialProof = $enrollCount > 5
-            ? "{$enrollCount} Members machen den Kurs bereits"
-            : ($enrollCount > 0 ? "Andere Members arbeiten bereits damit" : "");
+        $socialProof = $enrollCount > 5 ? "{$enrollCount} Members machen den Kurs bereits" : ($enrollCount > 0 ? "Andere Members arbeiten bereits damit" : "");
 
-        // Launch-Preis?
         $launchHint = '';
         if ($course->launch_price && $course->launch_price_until && strtotime($course->launch_price_until) > time()) {
             $days = (int)ceil((strtotime($course->launch_price_until) - time()) / 86400);
             $launchHint = "Launch-Preis: {$course->launch_price} EUR (noch {$days} Tage)";
         }
 
-        // Free Preview?
-        $previewHint = '';
-        if ((int)($course->free_preview_count ?? 0) > 0) {
-            $previewHint = "Die ersten {$course->free_preview_count} Videos kannst du kostenlos anschauen";
-        }
+        $previewHint = (int)($course->free_preview_count ?? 0) > 0
+            ? "Die ersten {$course->free_preview_count} Videos kannst du kostenlos anschauen" : '';
 
-        // KI-Prompt fuer ueberzeugenden Reply
+        // Best-Hook Feedback laden
+        $bestHookHint = $this->getBestHookFeedback($wid);
+
         $reply = $this->generateSalesReply(
             $wid, $memberComment, $memberFirst, $course, $checkoutUrl,
-            $socialProof, $launchHint, $previewHint, $hook
+            $socialProof, $launchHint, $previewHint, $hook, $bestHookHint
         );
-
         if (!$reply) return null;
 
-        // Als Kommentar posten (vom Admin)
         $commentId = $this->db->insert(
-            "INSERT INTO comments (post_id, user_id, content, is_ai_reply, created_at)
-             VALUES (?, ?, ?, 1, NOW())",
+            "INSERT INTO comments (post_id, user_id, content, is_ai_reply, created_at) VALUES (?, ?, ?, 1, NOW())",
             [$postId, $admin->id, $reply]
         );
+        $this->db->execute("UPDATE posts SET comments_count = comments_count + 1, last_activity_at = NOW() WHERE id = ?", [$postId]);
 
-        $this->db->execute(
-            "UPDATE posts SET comments_count = comments_count + 1, last_activity_at = NOW() WHERE id = ?",
-            [$postId]
-        );
-
-        // Notification an den Member
         if ($commentId) {
             $coachName = $admin->bubble_coach_name ?: $admin->first_name ?: $admin->name ?: 'Coach';
-            try {
-                (new CommentNotificationService())->notify($postId, $commentId, $coachName, (int)$admin->id);
-            } catch (\Throwable $e) {}
-        }
+            try { (new CommentNotificationService())->notify($postId, $commentId, $coachName, (int)$admin->id); } catch (\Throwable $e) {}
 
-        // Revenue-Event tracken
-        ProductRecommendationService::logEvent($wid, 'sales_reply_posted', $memberId, $courseId, 0, 1, [
-            'post_id' => $postId,
-            'comment_id' => $commentId,
-            'checkout_url' => $checkoutUrl,
-        ]);
+            // Conversion-Tracking anlegen
+            $this->db->insert(
+                "INSERT INTO sales_reply_conversions (webapp_id, user_id, course_id, reply_comment_id, checkout_url, hook_type, source, created_at)
+                 VALUES (?, ?, ?, ?, ?, ?, 'community_reply', NOW())",
+                [$wid, $memberId, $courseId, $commentId, $checkoutUrl, $this->extractHookType($hook)]
+            );
+
+            ProductRecommendationService::logEvent($wid, 'sales_reply_posted', $memberId, $courseId, 0, 1, [
+                'post_id' => $postId, 'comment_id' => $commentId, 'checkout_url' => $checkoutUrl,
+            ]);
+        }
 
         return $commentId;
     }
@@ -119,101 +131,114 @@ class SalesReplyService
     private function generateSalesReply(
         int $wid, string $comment, string $memberFirst, object $course,
         string $checkoutUrl, string $socialProof, string $launchHint,
-        string $previewHint, string $hook
+        string $previewHint, string $hook, string $bestHookHint
     ): ?string {
-        $coachStyle = $this->db->queryOne(
-            "SELECT comment_style, comment_prompt FROM community_ai_config WHERE webapp_id = ?",
-            [$wid]
-        );
+        $coachStyle = $this->db->queryOne("SELECT comment_style FROM community_ai_config WHERE webapp_id = ?", [$wid]);
         $style = $coachStyle->comment_style ?? 'motivierend, kompetent, nahbar';
-
         $mention = $memberFirst ? "@{$memberFirst} " : '';
 
-        $sys = "Du bist ein erfahrener Coach der in der Community antwortet.\n"
-            . "Stil: {$style}\n\n"
-            . "DEINE AUFGABE:\n"
-            . "Schreibe einen ueberzeugenden Community-Kommentar der:\n"
-            . "1. Das Problem/die Frage des Members ernst nimmt\n"
-            . "2. Einen konkreten Tipp gibt (echten Mehrwert)\n"
-            . "3. Den Kurs als natuerliche Loesung empfiehlt\n"
-            . "4. Den Checkout-Link einbaut\n\n"
-            . "KURS-DETAILS:\n"
-            . "- Titel: \"{$course->title}\"\n"
-            . "- Videos: {$course->video_count}\n"
-            . "- Beschreibung: " . mb_substr($course->description ?? '', 0, 150) . "\n";
+        $sys = "Du bist Coach in einer Community. Stil: {$style}\n\n"
+            . "AUFGABE: Ueberzeugender Kommentar mit Kurs-Empfehlung.\n"
+            . "1. Problem/Frage ernst nehmen + konkreter Tipp\n"
+            . "2. Kurs als natuerliche Loesung empfehlen\n"
+            . "3. Checkout-Link als CTA einbauen\n\n"
+            . "KURS: \"{$course->title}\" ({$course->video_count} Videos)\n"
+            . "Beschreibung: " . mb_substr($course->description ?? '', 0, 120) . "\n";
 
-        if ($socialProof) $sys .= "- Social Proof: {$socialProof}\n";
-        if ($launchHint) $sys .= "- {$launchHint}\n";
-        if ($previewHint) $sys .= "- {$previewHint}\n";
-        if ($course->target_audience) $sys .= "- Zielgruppe: {$course->target_audience}\n";
+        if ($socialProof) $sys .= "Social Proof: {$socialProof}\n";
+        if ($launchHint) $sys .= "{$launchHint}\n";
+        if ($previewHint) $sys .= "{$previewHint}\n";
+        if ($bestHookHint) $sys .= "\nFEEDBACK: {$bestHookHint}\n";
 
-        $sys .= "\n- Checkout-Link: {$checkoutUrl}\n\n"
-            . "REGELN:\n"
-            . "- Starte mit {$mention} (direkte Ansprache)\n"
-            . "- Max 400 Zeichen. Knackig, nicht lang.\n"
-            . "- KEIN 'Ich hab da einen Kurs'. Stattdessen: Zeig WARUM der Kurs hilft.\n"
-            . "- Nutzen und Ergebnis betonen, nicht Features.\n"
-            . "- Checkout-Link am Ende als klarer CTA einbauen.\n"
-            . "- Kein Markdown. Klartext mit dem Link als URL.\n"
-            . "- Maximal 1 Emoji.\n"
-            . "- Wie ein echter Coach der einem Freund einen Rat gibt.\n\n"
-            . "BEISPIEL-STRUKTUR (nicht kopieren, nur Inspiration):\n"
-            . "\"@Max genau das Thema hatte ich letzte Woche mit 3 Members. "
-            . "Kurz-Tipp: [konkreter Tipp]. Wenn du das komplett durchziehen willst, "
-            . "schau dir [Kurstitel] an — [Ergebnis/Nutzen]. "
-            . "[Social Proof]. Hier: [Link]\"";
+        $sys .= "\nCheckout: {$checkoutUrl}\n\n"
+            . "REGELN:\n- Starte mit {$mention}\n- Max 400 Zeichen\n"
+            . "- KEIN 'Ich hab da einen Kurs'\n- Nutzen betonen\n"
+            . "- Link am Ende als: \xF0\x9F\x91\x89 [Link]\n- Max 1 Emoji\n- Kein Markdown";
 
-        $result = $this->ai->chat(
-            $sys,
-            [['role' => 'user', 'content' => "Kommentar des Members:\n\"{$comment}\"\n\nAufhaenger: {$hook}"]],
+        $result = $this->ai->chat($sys,
+            [['role' => 'user', 'content' => "Beitrag:\n\"{$comment}\"\nAufhaenger: {$hook}"]],
             '', $wid, 0.85, 200
         );
 
         $reply = trim($result['content'] ?? '');
         if (empty($reply) || mb_strlen($reply) < 30) return null;
 
-        // Sicherstellen dass der Checkout-Link enthalten ist
         if (!str_contains($reply, $checkoutUrl)) {
-            $reply .= "\n\n\xF0\x9F\x91\x89 {$checkoutUrl}";
+            $reply .= "\n\xF0\x9F\x91\x89 {$checkoutUrl}";
         }
 
-        // Char-Limit
         if (mb_strlen($reply) > 500) {
-            $cut = mb_substr($reply, 0, 480);
+            $cut = mb_substr($reply, 0, 470);
             $lastDot = max((int)mb_strrpos($cut, '.'), (int)mb_strrpos($cut, '!'), (int)mb_strrpos($cut, '?'));
             $reply = $lastDot > 50 ? mb_substr($cut, 0, $lastDot + 1) : $cut;
-            if (!str_contains($reply, $checkoutUrl)) {
-                $reply .= "\n\xF0\x9F\x91\x89 {$checkoutUrl}";
-            }
+            if (!str_contains($reply, $checkoutUrl)) $reply .= "\n\xF0\x9F\x91\x89 {$checkoutUrl}";
         }
 
         return $reply;
     }
 
     /**
-     * Baut die Checkout-URL basierend auf verfuegbaren Payment-Providern.
+     * Feedback-Loop: Welcher Hook-Typ konvertiert am besten?
      */
+    private function getBestHookFeedback(int $wid): string
+    {
+        $best = $this->db->queryOne(
+            "SELECT hook_type, COUNT(*) as total,
+                    SUM(CASE WHEN clicked_at IS NOT NULL THEN 1 ELSE 0 END) as clicks,
+                    SUM(CASE WHEN purchased_at IS NOT NULL THEN 1 ELSE 0 END) as sales
+             FROM sales_reply_conversions WHERE webapp_id = ? AND hook_type IS NOT NULL
+             GROUP BY hook_type ORDER BY sales DESC, clicks DESC LIMIT 1",
+            [$wid]
+        );
+        if (!$best || (int)$best->total < 3) return '';
+        $ctr = $best->total > 0 ? round(($best->clicks / $best->total) * 100) : 0;
+        return "Hook-Typ '{$best->hook_type}' hat {$ctr}% CTR und {$best->sales} Verkaeufe — bevorzuge diesen Stil.";
+    }
+
+    /**
+     * Checkout-Klick tracken (vom Frontend aufgerufen via API).
+     */
+    public static function trackClick(int $wid, int $userId, int $courseId): void
+    {
+        $db = Database::getInstance();
+        $db->execute(
+            "UPDATE sales_reply_conversions SET clicked_at = NOW()
+             WHERE webapp_id = ? AND user_id = ? AND course_id = ? AND clicked_at IS NULL
+             ORDER BY created_at DESC LIMIT 1",
+            [$wid, $userId, $courseId]
+        );
+    }
+
+    /**
+     * Kauf tracken (vom Webhook aufgerufen).
+     */
+    public static function trackPurchase(int $wid, int $userId, int $courseId, float $value): void
+    {
+        $db = Database::getInstance();
+        $db->execute(
+            "UPDATE sales_reply_conversions SET purchased_at = NOW(), purchase_value_eur = ?
+             WHERE webapp_id = ? AND user_id = ? AND course_id = ? AND purchased_at IS NULL
+             ORDER BY created_at DESC LIMIT 1",
+            [$value, $wid, $userId, $courseId]
+        );
+    }
+
+    private function extractHookType(string $hook): string
+    {
+        $lower = mb_strtolower($hook);
+        if (preg_match('/(frust|problem|klappt nicht|schwierig)/i', $lower)) return 'frustration';
+        if (preg_match('/(wie|frage|versteh)/i', $lower)) return 'frage';
+        if (preg_match('/(lernen|weiterbilden|kurs|wissen)/i', $lower)) return 'lernwunsch';
+        if (preg_match('/(hilfe|brauche|suche)/i', $lower)) return 'hilfe';
+        return 'allgemein';
+    }
+
     private function buildCheckoutUrl(int $wid, object $course, object $admin): string
     {
         $sub = $admin->subdomain ?? 'app';
         $base = "https://{$sub}.glulando.de";
-
-        // Stripe hat Prioritaet (embedded checkout)
-        if (!empty($course->stripe_price_id)) {
-            return "{$base}/courses/{$course->id}/checkout";
-        }
-
-        // Digistore24 Fallback
-        if (!empty($course->digistore_product_id)) {
-            return "https://www.digistore24.com/product/{$course->digistore_product_id}";
-        }
-
-        // Free oder kein Payment → Kurs-Detailseite
-        if ($course->access_level === 'free' || (float)($course->price ?? 0) === 0.0) {
-            return "{$base}/courses/{$course->id}";
-        }
-
-        // Fallback: Kurs-Detailseite
+        if (!empty($course->stripe_price_id)) return "{$base}/courses/{$course->id}/checkout";
+        if (!empty($course->digistore_product_id)) return "https://www.digistore24.com/product/{$course->digistore_product_id}";
         return "{$base}/courses/{$course->id}";
     }
 }
