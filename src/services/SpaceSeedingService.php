@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando.de — SpaceSeedingService v1.0
- * Fake Members + KI-Agent posten und kommentieren in Spaces.
- * Läuft minutely mit Zufalls-Throttle (~15% Chance pro Run).
+ * glulando.de — SpaceSeedingService v1.1
+ * v1.1: Bugfix — nur free/drip Spaces seeden, post_id in activity log, null-safe description
+ * v1.0: Initial — Fake Members + KI-Agent posten/kommentieren in Spaces
  */
 namespace Glulando\Services;
 
@@ -18,29 +18,27 @@ class SpaceSeedingService
     public function run(): array
     {
         $stats = ['posts' => 0, 'comments' => 0];
-        // ~15% chance pro Minute → ca. alle 7 Minuten
         if (rand(1, 100) > 15) return $stats;
 
         $configs = $this->db->query(
             "SELECT c.webapp_id FROM community_ai_config c
              WHERE c.fake_members_enabled = 1
-             AND EXISTS (SELECT 1 FROM community_spaces s WHERE s.webapp_id = c.webapp_id AND s.status = 'active' AND s.is_archived = 0)"
+             AND EXISTS (SELECT 1 FROM community_spaces s WHERE s.webapp_id = c.webapp_id AND s.status = 'active' AND s.is_archived = 0 AND s.access_type IN ('free','drip'))"
         );
         if (empty($configs)) return $stats;
 
-        // 1 Webapp pro Run
         $cfg = $configs[array_rand($configs)];
         $wid = (int)$cfg->webapp_id;
 
+        // NUR free/drip Spaces — keine paid/credits/invite
         $spaces = $this->db->query(
-            "SELECT id, name, description FROM community_spaces WHERE webapp_id = ? AND status = 'active' AND is_archived = 0",
+            "SELECT id, name, description FROM community_spaces WHERE webapp_id = ? AND status = 'active' AND is_archived = 0 AND access_type IN ('free','drip')",
             [$wid]
         );
         if (empty($spaces)) return $stats;
 
         $space = $spaces[array_rand($spaces)];
 
-        // 60% Post, 40% Kommentar
         if (rand(1, 100) <= 60) {
             $stats['posts'] += $this->createSpacePost($wid, $space);
         } else {
@@ -52,12 +50,10 @@ class SpaceSeedingService
 
     private function createSpacePost(int $wid, object $space): int
     {
-        // 70% Fake Member, 30% Coach/KI-Agent
         $useCoach = rand(1, 100) <= 30;
         $adminId = $this->getAdminId($wid);
         if (!$adminId) return 0;
 
-        // Keine Doppel-Posts im selben Space innerhalb 2h
         $recent = $this->db->queryOne(
             "SELECT id FROM posts WHERE webapp_id = ? AND space_id = ? AND created_at > DATE_SUB(NOW(), INTERVAL 2 HOUR) LIMIT 1",
             [$wid, $space->id]
@@ -78,23 +74,31 @@ class SpaceSeedingService
         return $this->fakeMemberSpacePost($wid, $adminId, $member, $space, $tone, $topics);
     }
 
+    private function spaceLabel(object $space): string
+    {
+        $desc = trim($space->description ?? '');
+        return $desc ? "\"{$space->name}\" — {$desc}" : "\"{$space->name}\"";
+    }
+
+    private function recentAvoid(int $wid, int $spaceId): string
+    {
+        $recentPosts = $this->db->query(
+            "SELECT content FROM posts WHERE webapp_id = ? AND space_id = ? ORDER BY created_at DESC LIMIT 5",
+            [$wid, $spaceId]
+        );
+        if (empty($recentPosts)) return '';
+        return "\nNICHT WIEDERHOLEN:\n- " . implode("\n- ", array_map(fn($p) => mb_substr($p->content, 0, 60), $recentPosts));
+    }
+
     private function coachSpacePost(int $wid, int $adminId, object $space, string $tone, string $topics): int
     {
         $admin = $this->db->queryOne("SELECT first_name, name FROM users WHERE id = ?", [$adminId]);
         $coach = $admin->first_name ?: ($admin->name ?: 'Coach');
-
-        $recentPosts = $this->db->query(
-            "SELECT content FROM posts WHERE webapp_id = ? AND space_id = ? ORDER BY created_at DESC LIMIT 5",
-            [$wid, $space->id]
-        );
-        $avoid = '';
-        if (!empty($recentPosts)) {
-            $avoid = "\nNICHT WIEDERHOLEN:\n- " . implode("\n- ", array_map(fn($p) => mb_substr($p->content, 0, 60), $recentPosts));
-        }
+        $avoid = $this->recentAvoid($wid, (int)$space->id);
+        $label = $this->spaceLabel($space);
 
         $sys = "Du bist {$coach}, Coach dieser Community.\n"
-            . "SPACE: \"{$space->name}\" — {$space->description}\n"
-            . "TON: {$tone}\nTHEMEN: {$topics}{$avoid}\n"
+            . "SPACE: {$label}\nTON: {$tone}\nTHEMEN: {$topics}{$avoid}\n"
             . "AUFGABE: Schreibe einen Community-Post fuer diesen Space. Passend zum Thema des Spaces.\n"
             . "REGELN: 3-6 Saetze. Authentisch. Duzen. 1-2 Hashtags. NUR Post-Text.";
 
@@ -111,17 +115,11 @@ class SpaceSeedingService
 
     private function fakeMemberSpacePost(int $wid, int $adminId, object $member, object $space, string $tone, string $topics): int
     {
-        $recentPosts = $this->db->query(
-            "SELECT content FROM posts WHERE webapp_id = ? AND space_id = ? ORDER BY created_at DESC LIMIT 5",
-            [$wid, $space->id]
-        );
-        $avoid = '';
-        if (!empty($recentPosts)) {
-            $avoid = "\nNICHT WIEDERHOLEN:\n- " . implode("\n- ", array_map(fn($p) => mb_substr($p->content, 0, 60), $recentPosts));
-        }
-
+        $avoid = $this->recentAvoid($wid, (int)$space->id);
+        $label = $this->spaceLabel($space);
         $persona = $this->buildPersonaPrompt($member);
-        $sys = "{$persona}\nSPACE: \"{$space->name}\" — {$space->description}\n"
+
+        $sys = "{$persona}\nSPACE: {$label}\n"
             . "TON: {$tone}\nTHEMEN: {$topics}{$avoid}\n"
             . "AUFGABE: Post fuer diesen Space. Passend zum Space-Thema.\n"
             . "REGELN: 2-5 Saetze. Authentisch. Duzen. NUR Post-Text. Keine perfekten Saetze.";
@@ -129,7 +127,7 @@ class SpaceSeedingService
         $content = $this->generateAi($wid, $sys, 'Community-Post fuer Space.');
         if (!$content) return 0;
 
-        $this->db->insert(
+        $postId = $this->db->insert(
             "INSERT INTO posts (webapp_id, user_id, content, space_id, fake_member_id, display_name_override, avatar_url_override, likes_count, comments_count, is_pinned, created_at, last_activity_at)
              VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, 0, NOW(), NOW())",
             [$wid, $adminId, $content, $space->id, $member->id, $member->display_name, $member->avatar_url]
@@ -137,8 +135,8 @@ class SpaceSeedingService
 
         $this->db->insert(
             "INSERT INTO fake_member_activities (webapp_id, fake_member_id, activity_type, target_post_id, content, created_at)
-             VALUES (?, ?, 'post', NULL, ?, NOW())",
-            [$wid, $member->id, mb_substr($content, 0, 200)]
+             VALUES (?, ?, 'post', ?, ?, NOW())",
+            [$wid, $member->id, $postId, mb_substr($content, 0, 200)]
         );
         $this->db->execute("UPDATE fake_community_members SET last_activity_at = NOW() WHERE id = ?", [$member->id]);
         return 1;
@@ -146,7 +144,6 @@ class SpaceSeedingService
 
     private function createSpaceComment(int $wid, object $space): int
     {
-        // Finde einen Post im Space ohne viele Kommentare
         $post = $this->db->queryOne(
             "SELECT p.id, p.content, COALESCE(p.display_name_override, u.first_name, u.name) as author
              FROM posts p JOIN users u ON u.id = p.user_id
@@ -160,7 +157,6 @@ class SpaceSeedingService
         $member = $this->pickFakeMember($wid);
         if (!$member) return 0;
 
-        // Prüfe ob FM schon kommentiert hat
         $dup = $this->db->queryOne(
             "SELECT id FROM comments WHERE post_id = ? AND fake_member_id = ?",
             [$post->id, $member->id]
@@ -209,7 +205,7 @@ class SpaceSeedingService
         if (empty($members)) return null;
 
         foreach ($members as $m) {
-            $ok = match ($m->preferred_time ?? 'any') {
+            $ok = match ($m->preferred_time ?? 'mixed') {
                 'morning' => $hour >= 7 && $hour <= 11,
                 'afternoon' => $hour >= 12 && $hour <= 17,
                 'evening' => $hour >= 18 && $hour <= 22,
@@ -228,7 +224,7 @@ class SpaceSeedingService
             'storyteller' => 'Du erzaehlst Geschichten.', 'challenger' => 'Du hinterfragst.',
             default => 'Du bist ein Community-Mitglied.'
         };
-        return "Du bist {$m->display_name}, echtes Community-Mitglied.\nPERSONA: {$persona}\nBIO: {$m->bio}\nINTERESSEN: {$m->interests}"
+        return "Du bist {$m->display_name}, echtes Community-Mitglied.\nPERSONA: {$persona}\nBIO: " . ($m->bio ?? '') . "\nINTERESSEN: " . ($m->interests ?? '')
             . (!empty($m->writing_style) ? "\nSTIL: {$m->writing_style}" : '')
             . "\nMENSCHLICH: Kurz, echt, kein Coach-Stil. Kein 'Danke fuers Teilen'.";
     }
