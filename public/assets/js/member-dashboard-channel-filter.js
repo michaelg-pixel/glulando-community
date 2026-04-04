@@ -1,6 +1,7 @@
 /**
- * member-dashboard-channel-filter.js v1.1
- * v1.1: FIX — ico + image_url im Item-Objekt beim Space-Klick (behebt "undefined" Header)
+ * member-dashboard-channel-filter.js v1.2
+ * v1.2: FIX Race-Condition — kein _origSwitch fuer channels, eigene UI-Updates
+ * v1.1: ico/avatar im Item, Post-Count Badge, image_url Support
  * v1.0: Community filter pills for channels section
  */
 (function(){
@@ -11,7 +12,17 @@ var _allSpaces=[],_communities=[],_selCom='all',_origSwitch=WaDash.switchSection
 WaDash.switchSection=function(s,isInit){
  if(s==='channels'){
   _selCom='all';
-  _origSwitch.call(WaDash,s,isInit);
+  /* v1.2: KEIN _origSwitch — verhindert Race-Condition mit loadSection */
+  /* Stattdessen manuelle UI-Updates */
+  document.querySelectorAll('.wa-rb[data-s]').forEach(function(b){b.classList.toggle('active',b.dataset.s==='channels');});
+  document.querySelectorAll('.wa-mob-tabs button').forEach(function(b){b.classList.toggle('active',b.dataset.s==='channels');});
+  var t=document.getElementById('wa-lh-title');if(t)t.textContent='Kan\u00e4le';
+  var fl=document.getElementById('wa-filters');if(fl)fl.innerHTML='';
+  if(!isInit){
+   var w=document.getElementById('wa-welcome');if(w)w.style.display='';
+   var ct=document.getElementById('wa-ct');if(ct)ct.innerHTML='<div class="wa-welcome" id="wa-welcome"><div class="wa-welcome-ico">&#128172;</div><h3>Kan\u00e4le</h3><p>W\u00e4hle einen Kanal.</p></div>';
+   document.getElementById('wa-shell')?.classList.remove('wa-show-ct');
+  }
   loadAllChannels();
   return;
  }
@@ -29,8 +40,19 @@ async function loadAllChannels(){
   _communities=(r&&r.communities)?r.communities:[];
  }catch(e){_communities=[];}
 
+ /* Fallback: wenn /hub/communities leer, nutze Standard-Spaces API */
  if(!_communities.length){
-  box.innerHTML='<div class="wa-empty">Keine Communities</div>';
+  try{
+   var sr=await API.get('/spaces');
+   var spaces=(sr&&sr.spaces)?sr.spaces:[];
+   if(spaces.length){
+    _allSpaces=spaces;
+    window._waSpacesCache=_allSpaces;
+    renderFilteredChannels(box);
+    return;
+   }
+  }catch(e){}
+  box.innerHTML='<div class="wa-empty">Keine Kan\u00e4le</div>';
   return;
  }
 
@@ -43,9 +65,7 @@ async function loadAllChannels(){
  });
  var results=await Promise.all(promises);
  _allSpaces=[].concat.apply([],results);
-
- /* Global cache fuer Space-Icons Patch */
- window._waSpacesCache = _allSpaces;
+ window._waSpacesCache=_allSpaces;
 
  renderCommunityPills(fl);
  renderFilteredChannels(box);
@@ -94,8 +114,8 @@ function renderFilteredChannels(box){
  if(_selCom==='all'&&_communities.length>1){
   var grouped={};
   spaces.forEach(function(s){
-   var key=s._community_id;
-   if(!grouped[key])grouped[key]={name:s._community_name,color:s._community_color,spaces:[]};
+   var key=s._community_id||'default';
+   if(!grouped[key])grouped[key]={name:s._community_name||'Community',color:s._community_color||'#00a884',spaces:[]};
    grouped[key].spaces.push(s);
   });
   Object.keys(grouped).forEach(function(key){
@@ -115,7 +135,6 @@ function renderFilteredChannels(box){
    var sp=_allSpaces.find(function(s){return''+s.id===sid;});
    if(!sp)return;
    try{localStorage.setItem('gl_last_community',''+sp._community_id);}catch(e){}
-   /* v1.1: ico + avatar im Item damit panelHead korrekt rendert */
    var item={
     id:el.dataset.id,
     type:'space',
@@ -146,16 +165,5 @@ function spaceItemHtml(s){
   +(pc>0?' <span style="background:#25d366;color:#fff;font-size:10px;font-weight:700;padding:1px 6px;border-radius:8px">'+pc+'</span>':'')
   +'</div>'
   +'</div></div>';
-}
-
-var _currentSection='community';
-var _origSwitchTrack=WaDash.switchSection;
-var _alreadyWrapped=(_origSwitchTrack!==_origSwitch);
-if(!_alreadyWrapped){
- var __sw=WaDash.switchSection;
- WaDash.switchSection=function(s,init){
-  _currentSection=s;
-  __sw.call(WaDash,s,init);
- };
 }
 })();
