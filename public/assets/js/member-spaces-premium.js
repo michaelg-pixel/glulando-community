@@ -1,10 +1,7 @@
 /**
- * member-spaces-premium.js — Premium Spaces UI v1.0
- * 1) Gold-Badge + visuelles Upgrade fuer Paid Spaces
- * 2) Teaser-Seite mit Benefits, Preis, CTA
- * 3) Blurred Preview-Posts (FOMO)
- * 4) Social Proof (Avatare + Aktivitaet)
- * 5) Teaser-Text fuer Nicht-Mitglieder
+ * member-spaces-premium.js — Premium Spaces UI v1.1
+ * v1.1: + Stripe Checkout Redirect fuer Paid Spaces + Success-Handler
+ * v1.0: Badge, Teaser-Seite, Blurred Posts, Social Proof, Teaser-Text
  * Abhaengig von: member-spaces.js
  */
 (function(){
@@ -34,8 +31,21 @@ function priceLabel(s){
     return '';
 }
 
+// ═══ Checkout-Success Detection ═══
+function checkCheckoutSuccess(){
+    const url = new URL(location.href);
+    if(url.searchParams.get('checkout')==='success'){
+        setTimeout(()=>Toast.success('Zahlung erfolgreich! Willkommen im Space.'),500);
+        url.searchParams.delete('checkout');
+        history.replaceState(null,'',url.pathname);
+    } else if(url.searchParams.get('checkout')==='cancelled'){
+        setTimeout(()=>Toast.info('Zahlung abgebrochen.'),500);
+        url.searchParams.delete('checkout');
+        history.replaceState(null,'',url.pathname);
+    }
+}
+
 // ═══ Override: Space-Liste mit Premium-Features ═══
-const _origPageSpaces = window.PageSpaces;
 window.PageSpaces = async function(_,el){
     Layout.setTitle('Spaces');
     el.innerHTML='<div class="skeleton" style="height:200px"></div>';
@@ -47,12 +57,9 @@ window.PageSpaces = async function(_,el){
     el.innerHTML=`<h1 class="page-title" style="margin-bottom:4px;">Spaces</h1>
         <p class="text-muted text-sm" style="margin-bottom:20px;">Themenkan\u00E4le deiner Community</p>
         <div id="sp-channels">${renderOpenList(open)}${locked.length?`<div style="margin:20px 0 10px;display:flex;align-items:center;gap:8px;"><span style="color:#F59E0B;">${SVG_CROWN}</span><span class="text-sm" style="font-weight:700;text-transform:uppercase;letter-spacing:.5px;color:#F59E0B;">Premium Spaces</span></div>${renderLockedList(locked)}`:''}</div>`;
-    el.querySelectorAll('.ch-row[data-locked="0"]').forEach(r=>{
-        r.onclick=()=>Router.navigate('/spaces/'+r.dataset.id);
-    });
-    el.querySelectorAll('.ch-row[data-locked="1"]').forEach(r=>{
-        r.onclick=()=>Router.navigate('/spaces/'+r.dataset.id+'/preview');
-    });
+    el.querySelectorAll('.ch-row[data-locked="0"]').forEach(r=>{r.onclick=()=>Router.navigate('/spaces/'+r.dataset.id);});
+    el.querySelectorAll('.ch-row[data-locked="1"]').forEach(r=>{r.onclick=()=>Router.navigate('/spaces/'+r.dataset.id+'/preview');});
+    checkCheckoutSuccess();
 };
 
 function renderOpenList(list){
@@ -97,6 +104,8 @@ window.PageSpacePreview = async function(params,el){
     Layout.setTitle(sp.name);
     const benefits=(sp.teaser_benefits||[]);
     const memberRing=members.slice(0,6).map(m=>miniAv(m.avatar_url,m.first_name||m.name,28)).join('');
+    const isSub=sp.price_interval==='monthly'||sp.price_interval==='yearly';
+    const ctaText=sp.access_type==='paid'?(isSub?'Jetzt abonnieren':'Jetzt kaufen'):'Jetzt freischalten';
     const blurredPosts=posts.map(p=>`<div style="position:relative;padding:12px;border-radius:8px;border:1px solid var(--border);margin-bottom:8px;overflow:hidden;">
         <div style="filter:blur(5px);pointer-events:none;user-select:none;">
             <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;">
@@ -129,25 +138,34 @@ window.PageSpacePreview = async function(params,el){
                 ${benefits.length?`<div style="margin-bottom:14px;">${benefits.map(b=>`<div style="display:flex;align-items:flex-start;gap:8px;margin-bottom:6px;"><span style="color:#10B981;flex-shrink:0;margin-top:2px;">${SVG_CHECK}</span><span style="font-size:14px;">${H.esc(b)}</span></div>`).join('')}</div>`:''}
                 ${memberRing?`<div style="display:flex;align-items:center;margin-bottom:14px;padding-left:6px;">${memberRing}${parseInt(sp.member_count)>6?`<span class="text-sm text-muted" style="margin-left:8px;">+${sp.member_count-6} weitere</span>`:''}</div>`:''}
                 <div style="display:flex;align-items:center;justify-content:space-between;padding-top:12px;border-top:1px solid var(--border);flex-wrap:wrap;gap:8px;">
-                    <div style="font-size:20px;font-weight:800;color:#D97706;">${priceLabel(sp)}</div>
-                    <button class="btn btn-primary" id="sp-preview-cta" style="background:linear-gradient(135deg,#F59E0B,#D97706);border:none;font-weight:700;padding:10px 24px;border-radius:10px;">Jetzt freischalten</button>
+                    <div><div style="font-size:20px;font-weight:800;color:#D97706;">${priceLabel(sp)}</div>${isSub?'<div class="text-sm text-muted">Jederzeit k\u00FCndbar</div>':''}</div>
+                    <button class="btn btn-primary" id="sp-preview-cta" style="background:linear-gradient(135deg,#F59E0B,#D97706);border:none;font-weight:700;padding:10px 24px;border-radius:10px;">${ctaText}</button>
                 </div>
             </div>
         </div>
-        ${posts.length?`<div style="margin-bottom:16px;"><div class="text-sm" style="font-weight:600;margin-bottom:8px;color:var(--text-muted);">Vorschau der Beitr\u00E4ge</div><div style="position:relative;">${blurredPosts}<div style="position:absolute;bottom:0;left:0;right:0;height:60px;background:linear-gradient(transparent,var(--bg));pointer-events:none;"></div></div></div>`:''}`;
-    document.getElementById('sp-preview-cta')?.addEventListener('click',()=>{
-        if(sp.access_type==='credits'){
+        ${posts.length?`<div style="margin-bottom:16px;"><div class="text-sm" style="font-weight:600;margin-bottom:8px;color:var(--text-muted);">Vorschau</div><div style="position:relative;">${blurredPosts}<div style="position:absolute;bottom:0;left:0;right:0;height:60px;background:linear-gradient(transparent,var(--bg));pointer-events:none;"></div></div></div>`:''}`;
+
+    document.getElementById('sp-preview-cta')?.addEventListener('click', async function(){
+        const btn=this;
+        if(sp.access_type==='paid'){
+            btn.disabled=true; btn.textContent='Wird geladen...';
+            try {
+                const r=await API.post('/spaces/'+sid+'/checkout');
+                if(r?.checkout_url){ window.location.href=r.checkout_url; }
+                else { Toast.error(r?.message||'Checkout nicht verf\u00FCgbar'); btn.disabled=false; btn.textContent=ctaText; }
+            } catch(e){ Toast.error(e?.message||'Fehler beim Checkout'); btn.disabled=false; btn.textContent=ctaText; }
+        } else if(sp.access_type==='credits'){
             if(!confirm('Dieser Space kostet '+sp.credit_cost+' Credits. Beitreten?')) return;
-            API.post('/spaces/'+sid+'/join').then(r=>{if(r){Toast.success('Willkommen!');Router.navigate('/spaces/'+sid);}});
+            const r=await API.post('/spaces/'+sid+'/join');
+            if(r){Toast.success('Willkommen!');Router.navigate('/spaces/'+sid);}
         } else if(sp.access_type==='invite'){
             const code=prompt('Einladungscode:');
-            if(code) API.post('/spaces/'+sid+'/join',{invite_code:code}).then(r=>{if(r){Toast.success('Willkommen!');Router.navigate('/spaces/'+sid);}});
-        } else if(sp.access_type==='paid'){
-            Toast.info('Bezahlung wird in K\u00FCrze verf\u00FCgbar sein.');
+            if(code){const r=await API.post('/spaces/'+sid+'/join',{invite_code:code});if(r){Toast.success('Willkommen!');Router.navigate('/spaces/'+sid);}}
         } else if(sp.access_type==='drip'){
             Toast.info('Wird nach '+sp.drip_days+' Tagen freigeschaltet.');
         }
     });
+    checkCheckoutSuccess();
 };
 
 // ═══ CSS ═══
