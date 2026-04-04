@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — SpaceSeedingService v1.1
+ * glulando.de — SpaceSeedingService v1.2
+ * v1.2: Hoehere Frequenz (60% statt 15%), bevorzugt leere Spaces, matched Member-Interessen mit Space-Thema
  * v1.1: Bugfix — nur free/drip Spaces seeden, post_id in activity log, null-safe description
  * v1.0: Initial — Fake Members + KI-Agent posten/kommentieren in Spaces
  */
@@ -18,7 +19,8 @@ class SpaceSeedingService
     public function run(): array
     {
         $stats = ['posts' => 0, 'comments' => 0];
-        if (rand(1, 100) > 15) return $stats;
+        // v1.2: 60% Wahrscheinlichkeit statt 15%
+        if (rand(1, 100) > 60) return $stats;
 
         $configs = $this->db->query(
             "SELECT c.webapp_id FROM community_ai_config c
@@ -30,22 +32,41 @@ class SpaceSeedingService
         $cfg = $configs[array_rand($configs)];
         $wid = (int)$cfg->webapp_id;
 
-        // NUR free/drip Spaces — keine paid/credits/invite
         $spaces = $this->db->query(
             "SELECT id, name, description FROM community_spaces WHERE webapp_id = ? AND status = 'active' AND is_archived = 0 AND access_type IN ('free','drip')",
             [$wid]
         );
         if (empty($spaces)) return $stats;
 
-        $space = $spaces[array_rand($spaces)];
+        // v1.2: Bevorzugt Spaces mit weniger Posts (ausgewogenere Verteilung)
+        $space = $this->pickSmartSpace($wid, $spaces);
 
-        if (rand(1, 100) <= 60) {
+        if (rand(1, 100) <= 65) {
             $stats['posts'] += $this->createSpacePost($wid, $space);
         } else {
             $stats['comments'] += $this->createSpaceComment($wid, $space);
         }
 
         return $stats;
+    }
+
+    /**
+     * v1.2: Intelligente Space-Auswahl — Spaces mit weniger Posts werden bevorzugt
+     */
+    private function pickSmartSpace(int $wid, array $spaces): object
+    {
+        $weighted = [];
+        foreach ($spaces as $s) {
+            $cnt = $this->db->queryOne(
+                "SELECT COUNT(*) as c FROM posts WHERE space_id = ? AND webapp_id = ? AND created_at > DATE_SUB(NOW(), INTERVAL 7 DAY)",
+                [$s->id, $wid]
+            );
+            $postCount = (int)($cnt->c ?? 0);
+            // Weniger Posts = hoehere Gewichtung (max 10, min 1)
+            $weight = max(1, 10 - $postCount);
+            for ($i = 0; $i < $weight; $i++) $weighted[] = $s;
+        }
+        return $weighted[array_rand($weighted)];
     }
 
     private function createSpacePost(int $wid, object $space): int
@@ -68,10 +89,56 @@ class SpaceSeedingService
             return $this->coachSpacePost($wid, $adminId, $space, $tone, $topics);
         }
 
-        $member = $this->pickFakeMember($wid);
+        // v1.2: Member-Interessen mit Space-Thema matchen
+        $member = $this->pickMatchingMember($wid, $space);
+        if (!$member) $member = $this->pickFakeMember($wid);
         if (!$member) return 0;
 
         return $this->fakeMemberSpacePost($wid, $adminId, $member, $space, $tone, $topics);
+    }
+
+    /**
+     * v1.2: Versuche Member zu finden dessen Interessen zum Space passen
+     */
+    private function pickMatchingMember(int $wid, object $space): ?object
+    {
+        $spaceText = mb_strtolower(($space->name ?? '') . ' ' . ($space->description ?? ''));
+        $members = $this->db->query(
+            "SELECT * FROM fake_community_members WHERE webapp_id = ? AND is_active = 1
+             AND (last_activity_at IS NULL OR last_activity_at < DATE_SUB(NOW(), INTERVAL 30 MINUTE))
+             ORDER BY RAND() LIMIT 10",
+            [$wid]
+        );
+        if (empty($members)) return null;
+
+        $hour = (int)(new \DateTime('now', new \DateTimeZone('Europe/Berlin')))->format('H');
+        $best = null;
+        $bestScore = 0;
+
+        foreach ($members as $m) {
+            $ok = match ($m->preferred_time ?? 'mixed') {
+                'morning' => $hour >= 7 && $hour <= 11,
+                'afternoon' => $hour >= 12 && $hour <= 17,
+                'evening' => $hour >= 18 && $hour <= 22,
+                default => $hour >= 7 && $hour <= 22
+            };
+            if (!$ok) continue;
+
+            $score = 1;
+            $interests = mb_strtolower($m->interests ?? '');
+            $bio = mb_strtolower($m->bio ?? '');
+            // Einfaches Keyword-Matching
+            $keywords = array_filter(explode(',', $interests));
+            foreach ($keywords as $kw) {
+                $kw = trim($kw);
+                if ($kw && str_contains($spaceText, $kw)) $score += 3;
+            }
+            if ($score > $bestScore) {
+                $bestScore = $score;
+                $best = $m;
+            }
+        }
+        return $best;
     }
 
     private function spaceLabel(object $space): string
@@ -99,7 +166,7 @@ class SpaceSeedingService
 
         $sys = "Du bist {$coach}, Coach dieser Community.\n"
             . "SPACE: {$label}\nTON: {$tone}\nTHEMEN: {$topics}{$avoid}\n"
-            . "AUFGABE: Schreibe einen Community-Post fuer diesen Space. Passend zum Thema des Spaces.\n"
+            . "AUFGABE: Schreibe einen Community-Post fuer diesen Space. Der Post MUSS thematisch zum Space passen.\n"
             . "REGELN: 3-6 Saetze. Authentisch. Duzen. 1-2 Hashtags. NUR Post-Text.";
 
         $content = $this->generateAi($wid, $sys, 'Neuer Space-Post.');
@@ -121,7 +188,7 @@ class SpaceSeedingService
 
         $sys = "{$persona}\nSPACE: {$label}\n"
             . "TON: {$tone}\nTHEMEN: {$topics}{$avoid}\n"
-            . "AUFGABE: Post fuer diesen Space. Passend zum Space-Thema.\n"
+            . "AUFGABE: Post fuer diesen Space. Der Inhalt MUSS zum Space-Thema \"{$space->name}\" passen.\n"
             . "REGELN: 2-5 Saetze. Authentisch. Duzen. NUR Post-Text. Keine perfekten Saetze.";
 
         $content = $this->generateAi($wid, $sys, 'Community-Post fuer Space.');
@@ -168,7 +235,7 @@ class SpaceSeedingService
 
         $persona = $this->buildPersonaPrompt($member);
         $sys = "{$persona}\nSPACE: \"{$space->name}\"\n"
-            . "Kommentiere diesen Post. Kurz und echt.\n"
+            . "Kommentiere diesen Post. Passend zum Space-Thema. Kurz und echt.\n"
             . "REGELN: Max 1-2 Saetze. Duzen. KEIN 'Toller Post'. NUR Kommentar-Text.";
 
         $content = $this->generateAi($wid, $sys, "Post von {$post->author}:\n\"{$post->content}\"\n\nDein Kommentar:", 100);
