@@ -1,10 +1,9 @@
 <?php
 /**
- * glulando.de — Cron: Hourly v1.4
+ * glulando.de — Cron: Hourly v1.5
+ * v1.5: + PremiumSpaceContentEngine (KI-Posts + Videos in Paid Spaces)
  * v1.4: + Autopilot (Feed-Posts, Reports, Budget)
  * v1.3: + Feed-Reactions + Buddy Cleanup
- * v1.2: + 7-Tage Onboarding-Sequenz
- * v1.1: + Micro-Content-Engine
  *
  * CloudPanel Crontab (jede Stunde):
  *   /usr/bin/php /home/glulando/htdocs/glulando.de/cli/cron-hourly.php
@@ -30,3 +29,7 @@ runFeedReactions();
 
 require_once __DIR__ . '/../src/cron/autopilot-runner.php';
 runAutopilot();
+
+// v1.5: Premium Space Content (KI-Posts + Videos)
+require_once __DIR__ . '/../src/cron/premium-space-content-runner.php';
+runPremiumSpaceContent();
