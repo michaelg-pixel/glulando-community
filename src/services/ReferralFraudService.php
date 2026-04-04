@@ -1,18 +1,8 @@
 <?php
 /**
- * glulando — ReferralFraudService v2
+ * glulando — ReferralFraudService v2.1
+ * v2.1: FIX countLoginDays (Multi-Source), FIX credits_earned trackt XP
  * v2: Nur XP-Punkte, verschärfte Anti-Fraud (9 Checks), 48h Delay
- *
- * Checks:
- * 1. Same IP (exakt)
- * 2. Same Subnet /24
- * 3. Wegwerf-E-Mail-Domains
- * 4. Rate-Limit (Burst + Daily)
- * 5. Self-Referral (Gmail+Alias, gleiche Basis-Mail)
- * 6. Email-Domain-Clustering (3+ gleiche Domain)
- * 7. Aktivitäts-Pflicht (min. 2 echte Aktionen, kein Like)
- * 8. Multi-Day-Login (min. 2 verschiedene Tage)
- * 9. 48h Verzögerung mit pending_review
  */
 
 namespace Glulando\Services;
@@ -44,7 +34,6 @@ class ReferralFraudService
         'a1.net','chello.at','outlook.de','msn.com',
     ];
 
-    // Fraud-Score ab 3 → sofort blockiert
     private const BLOCK_THRESHOLD = 3;
 
     public function __construct()
@@ -88,14 +77,14 @@ class ReferralFraudService
         $flags = [];
         $score = 0;
 
-        // ═══════ CHECK 1: Exakt gleiche IP ═══════
+        // CHECK 1: Exakt gleiche IP
         if ($referrer->referrer_ip && $newUser->registration_ip
             && $referrer->referrer_ip === $newUser->registration_ip) {
             $flags[] = 'same_ip';
             $score += 4;
         }
 
-        // ═══════ CHECK 2: Gleiches /24 Subnet ═══════
+        // CHECK 2: Gleiches /24 Subnet
         if (!in_array('same_ip', $flags)
             && $referrer->referrer_ip && $newUser->registration_ip
             && $this->sameSubnet($referrer->referrer_ip, $newUser->registration_ip)) {
@@ -103,27 +92,24 @@ class ReferralFraudService
             $score += 2;
         }
 
-        // ═══════ CHECK 3: Wegwerf-E-Mail ═══════
+        // CHECK 3: Wegwerf-E-Mail
         $emailDomain = strtolower(substr($newUser->email, strpos($newUser->email, '@') + 1));
         if (in_array($emailDomain, self::DISPOSABLE_DOMAINS)) {
             $flags[] = 'disposable_email';
             $score += 5;
         }
 
-        // ═══════ CHECK 4: Rate-Limit ═══════
+        // CHECK 4: Rate-Limit
         $hourCount = $this->db->query(
-            "SELECT COUNT(*) as cnt FROM affiliate_rewards
-             WHERE affiliate_id = ? AND created_at >= DATE_SUB(NOW(), INTERVAL 1 HOUR)",
+            "SELECT COUNT(*) as cnt FROM affiliate_rewards WHERE affiliate_id = ? AND created_at >= DATE_SUB(NOW(), INTERVAL 1 HOUR)",
             [$affiliateId]
         );
         if (((int)($hourCount[0]->cnt ?? 0)) >= 2) {
             $flags[] = 'burst_rate_limit';
             $score += 3;
         }
-
         $dayCount = $this->db->query(
-            "SELECT COUNT(*) as cnt FROM affiliate_rewards
-             WHERE affiliate_id = ? AND created_at >= CURDATE()",
+            "SELECT COUNT(*) as cnt FROM affiliate_rewards WHERE affiliate_id = ? AND created_at >= CURDATE()",
             [$affiliateId]
         );
         if (((int)($dayCount[0]->cnt ?? 0)) >= $settings['max_per_day']) {
@@ -131,7 +117,7 @@ class ReferralFraudService
             $score += 3;
         }
 
-        // ═══════ CHECK 5: Self-Referral ═══════
+        // CHECK 5: Self-Referral
         if ($this->isSameEmailBasis($referrer->referrer_email, $newUser->email)) {
             $flags[] = 'self_referral_email';
             $score += 5;
@@ -141,12 +127,10 @@ class ReferralFraudService
             $score += 5;
         }
 
-        // ═══════ CHECK 6: Email-Domain-Clustering ═══════
+        // CHECK 6: Email-Domain-Clustering
         if (!in_array($emailDomain, self::MAJOR_EMAIL_DOMAINS)) {
             $domainCount = $this->db->query(
-                "SELECT COUNT(*) as cnt FROM affiliate_rewards ar
-                 JOIN users u ON u.id = ar.referred_user_id
-                 WHERE ar.affiliate_id = ? AND u.email LIKE ?",
+                "SELECT COUNT(*) as cnt FROM affiliate_rewards ar JOIN users u ON u.id = ar.referred_user_id WHERE ar.affiliate_id = ? AND u.email LIKE ?",
                 [$affiliateId, '%@' . $emailDomain]
             );
             if (((int)($domainCount[0]->cnt ?? 0)) >= 2) {
@@ -159,32 +143,19 @@ class ReferralFraudService
         $status  = $score >= self::BLOCK_THRESHOLD ? 'blocked' : 'pending_review';
 
         $this->db->query(
-            "INSERT INTO affiliate_rewards
-             (affiliate_id, webapp_id, referred_user_id, reward_type, credits_granted, fraud_score, fraud_flags, ip_match, status)
-             VALUES (?, ?, ?, 'community_join', 0, ?, ?, ?, ?)",
+            "INSERT INTO affiliate_rewards (affiliate_id, webapp_id, referred_user_id, reward_type, credits_granted, fraud_score, fraud_flags, ip_match, status) VALUES (?, ?, ?, 'community_join', 0, ?, ?, ?, ?)",
             [$affiliateId, $webappId, $referredUserId, $score, json_encode($flags), $ipMatch, $status]
         );
 
-        return [
-            'rewarded' => false,
-            'reason'   => $status === 'blocked' ? 'fraud_blocked' : 'pending_48h',
-            'score'    => $score,
-            'flags'    => $flags,
-            'status'   => $status,
-        ];
+        return ['rewarded' => false, 'reason' => $status === 'blocked' ? 'fraud_blocked' : 'pending_48h', 'score' => $score, 'flags' => $flags, 'status' => $status];
     }
 
-    /**
-     * CRON: Pending Rewards nach 48h prüfen + strenger Aktivitäts-Check.
-     */
     public function cronProcessPending(): array
     {
         $pending = $this->db->query(
-            "SELECT ar.id, ar.affiliate_id, ar.webapp_id, ar.referred_user_id,
-                    ar.fraud_score, ar.fraud_flags
+            "SELECT ar.id, ar.affiliate_id, ar.webapp_id, ar.referred_user_id, ar.fraud_score, ar.fraud_flags
              FROM affiliate_rewards ar
-             WHERE ar.status = 'pending_review'
-               AND ar.reward_type = 'community_join'
+             WHERE ar.status = 'pending_review' AND ar.reward_type = 'community_join'
                AND ar.created_at <= DATE_SUB(NOW(), INTERVAL 48 HOUR)
              LIMIT 50"
         );
@@ -202,9 +173,9 @@ class ReferralFraudService
                 $score += 3;
             }
 
-            // Check 8: Multi-Day-Login (min. 2 verschiedene Tage)
-            $loginDays = $this->countLoginDays((int)$r->referred_user_id);
-            if ($loginDays < 2) {
+            // Check 8: Multi-Day — min. 2 verschiedene aktive Tage
+            $activeDays = $this->countActiveDays((int)$r->referred_user_id, (int)$r->webapp_id);
+            if ($activeDays < 2) {
                 $flags[] = 'single_day_only';
                 $score += 2;
             }
@@ -224,7 +195,7 @@ class ReferralFraudService
 
             $this->db->query(
                 "UPDATE affiliate_rewards SET status = 'granted', credits_granted = ?, fraud_score = ?, fraud_flags = ? WHERE id = ?",
-                [$credits, $score, json_encode($flags), $r->id]
+                [$xp, $score, json_encode($flags), $r->id]
             );
 
             $this->grantReward((int)$r->affiliate_id, (int)$r->webapp_id, $credits, $xp, (int)$r->referred_user_id);
@@ -236,35 +207,25 @@ class ReferralFraudService
 
     /**
      * Zählt echte Aktionen (kein Like — zu leicht zu faken).
-     * Post, Kommentar, KI-Coach-Chat, Kurs-Fortschritt.
      */
     private function countMemberActivity(int $userId, int $webappId): int
     {
         $count = 0;
 
-        $posts = $this->db->query(
-            "SELECT COUNT(*) as cnt FROM posts WHERE user_id = ? AND webapp_id = ?",
-            [$userId, $webappId]
-        );
+        $posts = $this->db->query("SELECT COUNT(*) as cnt FROM posts WHERE user_id = ? AND webapp_id = ?", [$userId, $webappId]);
         $count += min(2, (int)($posts[0]->cnt ?? 0));
 
         $comments = $this->db->query(
-            "SELECT COUNT(*) as cnt FROM comments c JOIN posts p ON p.id = c.post_id
-             WHERE c.user_id = ? AND p.webapp_id = ?",
+            "SELECT COUNT(*) as cnt FROM comments c JOIN posts p ON p.id = c.post_id WHERE c.user_id = ? AND p.webapp_id = ?",
             [$userId, $webappId]
         );
         $count += min(2, (int)($comments[0]->cnt ?? 0));
 
-        $chats = $this->db->query(
-            "SELECT COUNT(*) as cnt FROM coaching_messages
-             WHERE user_id = ? AND webapp_id = ? AND role = 'user'",
-            [$userId, $webappId]
-        );
+        $chats = $this->db->query("SELECT COUNT(*) as cnt FROM coaching_messages WHERE user_id = ? AND webapp_id = ? AND role = 'user'", [$userId, $webappId]);
         $count += min(1, (int)($chats[0]->cnt ?? 0));
 
         $course = $this->db->query(
-            "SELECT COUNT(*) as cnt FROM course_progress cp JOIN courses c ON c.id = cp.course_id
-             WHERE cp.user_id = ? AND c.webapp_id = ?",
+            "SELECT COUNT(*) as cnt FROM course_progress cp JOIN courses c ON c.id = cp.course_id WHERE cp.user_id = ? AND c.webapp_id = ?",
             [$userId, $webappId]
         );
         $count += min(1, (int)($course[0]->cnt ?? 0));
@@ -273,19 +234,42 @@ class ReferralFraudService
     }
 
     /**
-     * Zählt verschiedene Login-Tage des Users.
+     * v2.1 FIX: Zählt verschiedene aktive Tage aus mehreren Quellen.
+     * users.last_login_at ist nur 1 Wert, daher Multi-Source nötig.
      */
-    private function countLoginDays(int $userId): int
+    private function countActiveDays(int $userId, int $webappId): int
     {
-        $r = $this->db->query(
-            "SELECT COUNT(DISTINCT DATE(last_login_at)) as days FROM users WHERE id = ? AND last_login_at IS NOT NULL
-             UNION ALL
-             SELECT COUNT(DISTINCT DATE(created_at)) FROM coaching_messages WHERE user_id = ?",
-            [$userId, $userId]
+        $days = [];
+
+        // Registrierungstag
+        $u = $this->db->query("SELECT created_at, last_login_at FROM users WHERE id = ?", [$userId]);
+        if (!empty($u)) {
+            if ($u[0]->created_at) $days[substr($u[0]->created_at, 0, 10)] = true;
+            if ($u[0]->last_login_at) $days[substr($u[0]->last_login_at, 0, 10)] = true;
+        }
+
+        // Tage mit KI-Coach-Nachrichten
+        $chats = $this->db->query(
+            "SELECT DISTINCT DATE(created_at) as d FROM coaching_messages WHERE user_id = ? AND webapp_id = ? AND role = 'user' ORDER BY d DESC LIMIT 7",
+            [$userId, $webappId]
         );
-        $loginDay = (int)($r[0]->days ?? 0);
-        $chatDays = (int)($r[1]->days ?? 0);
-        return max($loginDay, $chatDays);
+        foreach ($chats as $c) { if ($c->d) $days[$c->d] = true; }
+
+        // Tage mit Posts
+        $posts = $this->db->query(
+            "SELECT DISTINCT DATE(created_at) as d FROM posts WHERE user_id = ? AND webapp_id = ? ORDER BY d DESC LIMIT 7",
+            [$userId, $webappId]
+        );
+        foreach ($posts as $p) { if ($p->d) $days[$p->d] = true; }
+
+        // Tage mit Kommentaren
+        $comments = $this->db->query(
+            "SELECT DISTINCT DATE(c.created_at) as d FROM comments c JOIN posts p ON p.id = c.post_id WHERE c.user_id = ? AND p.webapp_id = ? ORDER BY d DESC LIMIT 7",
+            [$userId, $webappId]
+        );
+        foreach ($comments as $c) { if ($c->d) $days[$c->d] = true; }
+
+        return count($days);
     }
 
     private function sameSubnet(string $ip1, string $ip2): bool
@@ -294,11 +278,9 @@ class ReferralFraudService
             || !filter_var($ip2, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) {
             return false;
         }
-        $parts1 = explode('.', $ip1);
-        $parts2 = explode('.', $ip2);
-        return $parts1[0] === $parts2[0]
-            && $parts1[1] === $parts2[1]
-            && $parts1[2] === $parts2[2];
+        $p1 = explode('.', $ip1);
+        $p2 = explode('.', $ip2);
+        return $p1[0] === $p2[0] && $p1[1] === $p2[1] && $p1[2] === $p2[2];
     }
 
     private function isSameEmailBasis(string $email1, string $email2): bool
@@ -332,23 +314,20 @@ class ReferralFraudService
                 error_log("[Referral] Pool zu niedrig: webapp={$webappId}, noetig={$credits}");
                 return;
             }
-            $this->db->query("UPDATE webapp_credits SET balance = balance - ?, total_used = total_used + ? WHERE webapp_id = ?",
-                [$credits, $credits, $webappId]);
-            $this->db->query("INSERT INTO user_credits (user_id, webapp_id, balance, total_purchased, total_used) VALUES (?, ?, ?, 0, 0)
-                ON DUPLICATE KEY UPDATE balance = balance + ?", [$referrerId, $webappId, $credits, $credits]);
+            $this->db->query("UPDATE webapp_credits SET balance = balance - ?, total_used = total_used + ? WHERE webapp_id = ?", [$credits, $credits, $webappId]);
+            $this->db->query("INSERT INTO user_credits (user_id, webapp_id, balance, total_purchased, total_used) VALUES (?, ?, ?, 0, 0) ON DUPLICATE KEY UPDATE balance = balance + ?", [$referrerId, $webappId, $credits, $credits]);
             $bal = $this->db->query("SELECT balance FROM user_credits WHERE user_id = ? AND webapp_id = ?", [$referrerId, $webappId]);
-            $this->db->query("INSERT INTO credit_transactions (webapp_id, user_id, type, amount, feature_key, description, balance_after)
-                VALUES (?, ?, 'referral_join', ?, 'referral', ?, ?)",
+            $this->db->query("INSERT INTO credit_transactions (webapp_id, user_id, type, amount, feature_key, description, balance_after) VALUES (?, ?, 'referral_join', ?, 'referral', ?, ?)",
                 [$webappId, $referrerId, $credits, "Einladung angenommen (User #{$referredUserId})", (int)($bal[0]->balance ?? $credits)]);
         }
 
         if ($xp > 0) {
-            $this->db->query("INSERT INTO gamification_points (user_id, webapp_id, points, type, reason, reference_type) VALUES (?, ?, ?, 'earn', 'Freund eingeladen', 'referral')",
-                [$referrerId, $webappId, $xp]);
+            $this->db->query("INSERT INTO gamification_points (user_id, webapp_id, points, type, reason, reference_type) VALUES (?, ?, ?, 'earn', 'Freund eingeladen', 'referral')", [$referrerId, $webappId, $xp]);
         }
 
-        $this->db->query("UPDATE affiliates SET total_sales = total_sales + 1, credits_earned = credits_earned + ? WHERE id = ?",
-            [$credits, $affiliateId]);
+        // v2.1 FIX: credits_earned trackt Gesamtbelohnung (Credits + Punkte)
+        $totalReward = $credits + $xp;
+        $this->db->query("UPDATE affiliates SET total_sales = total_sales + 1, credits_earned = credits_earned + ? WHERE id = ?", [$totalReward, $affiliateId]);
     }
 
     private function getSettings(int $webappId): array
@@ -356,12 +335,7 @@ class ReferralFraudService
         $rs = $this->db->query("SELECT * FROM referral_settings WHERE webapp_id = ?", [$webappId]);
         if (!empty($rs)) {
             $s = $rs[0];
-            return [
-                'enabled'        => (bool)$s->enabled,
-                'reward_credits' => (int)$s->reward_credits,
-                'reward_xp'      => (int)$s->reward_xp,
-                'max_per_day'    => (int)$s->max_rewards_per_day,
-            ];
+            return ['enabled' => (bool)$s->enabled, 'reward_credits' => (int)$s->reward_credits, 'reward_xp' => (int)$s->reward_xp, 'max_per_day' => (int)$s->max_rewards_per_day];
         }
         return ['enabled' => false, 'reward_credits' => 0, 'reward_xp' => 0, 'max_per_day' => 3];
     }
