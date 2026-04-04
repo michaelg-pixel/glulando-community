@@ -15,30 +15,30 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/assets/css/app.css?v=20260403-v158" onload="document.documentElement.style.opacity='1'">
-    <link rel="stylesheet" href="/assets/css/member.css?v=20260403-v158">
-    <link rel="stylesheet" href="/assets/css/course-wizard.css?v=20260403-v158">
-    <link rel="stylesheet" href="/assets/css/member-enhancements.css?v=20260403-v158">
-    <link rel="stylesheet" href="/assets/css/member-action-cards.css?v=20260403-v158">
-    <link rel="stylesheet" href="/assets/css/admin-members-responsive.css?v=20260403-v158">
-    <link rel="stylesheet" href="/assets/css/admin-members-modal-dark.css?v=20260403-v158">
-    <link rel="stylesheet" href="/assets/css/admin-integrations-mobile.css?v=20260403-v158">
-    <link rel="stylesheet" href="/assets/css/admin-help-center.css?v=20260403-v158">
-    <link rel="stylesheet" href="/assets/css/bubble-agent.css?v=20260403-v158">
-    <link rel="stylesheet" href="/assets/css/bubble-panel-light.css?v=20260403-v158">
-    <link rel="stylesheet" href="/assets/css/bubble-widgets.css?v=20260403-v158">
-    <link rel="stylesheet" href="/assets/css/chat-v3-ui.css?v=20260403-v158">
-    <link rel="stylesheet" href="/assets/css/sidebar-autopin.css?v=20260403-v158">
-    <link rel="stylesheet" href="/assets/css/mobile-bottom-fix.css?v=20260403-v158">
-    <link rel="stylesheet" href="/assets/css/mobile-responsive-patch.css?v=20260403-v158">
-    <link rel="stylesheet" href="/assets/css/admin-home-communities.css?v=20260403-v158">
-    <link rel="stylesheet" href="/assets/css/member-dashboard-mobile.css?v=20260403-v158">
-    <link rel="stylesheet" href="/assets/css/branding-contrast.css?v=20260403-v158">
-    <link rel="stylesheet" href="/assets/css/member-rewards.css?v=20260403-v158">
-    <link rel="stylesheet" href="/assets/css/course-reward-lock.css?v=20260403-v158">
-    <link rel="stylesheet" href="/assets/css/group-coaching.css?v=20260403-v158">
-    <link rel="stylesheet" href="/assets/css/niche-finder.css?v=20260403-v158">
-    <link rel="stylesheet" href="/assets/css/course-production.css?v=20260403-v158">
+    <link rel="stylesheet" href="/assets/css/app.css?v=20260404-v159" onload="document.documentElement.style.opacity='1'">
+    <link rel="stylesheet" href="/assets/css/member.css?v=20260404-v159">
+    <link rel="stylesheet" href="/assets/css/course-wizard.css?v=20260404-v159">
+    <link rel="stylesheet" href="/assets/css/member-enhancements.css?v=20260404-v159">
+    <link rel="stylesheet" href="/assets/css/member-action-cards.css?v=20260404-v159">
+    <link rel="stylesheet" href="/assets/css/admin-members-responsive.css?v=20260404-v159">
+    <link rel="stylesheet" href="/assets/css/admin-members-modal-dark.css?v=20260404-v159">
+    <link rel="stylesheet" href="/assets/css/admin-integrations-mobile.css?v=20260404-v159">
+    <link rel="stylesheet" href="/assets/css/admin-help-center.css?v=20260404-v159">
+    <link rel="stylesheet" href="/assets/css/bubble-agent.css?v=20260404-v159">
+    <link rel="stylesheet" href="/assets/css/bubble-panel-light.css?v=20260404-v159">
+    <link rel="stylesheet" href="/assets/css/bubble-widgets.css?v=20260404-v159">
+    <link rel="stylesheet" href="/assets/css/chat-v3-ui.css?v=20260404-v159">
+    <link rel="stylesheet" href="/assets/css/sidebar-autopin.css?v=20260404-v159">
+    <link rel="stylesheet" href="/assets/css/mobile-bottom-fix.css?v=20260404-v159">
+    <link rel="stylesheet" href="/assets/css/mobile-responsive-patch.css?v=20260404-v159">
+    <link rel="stylesheet" href="/assets/css/admin-home-communities.css?v=20260404-v159">
+    <link rel="stylesheet" href="/assets/css/member-dashboard-mobile.css?v=20260404-v159">
+    <link rel="stylesheet" href="/assets/css/branding-contrast.css?v=20260404-v159">
+    <link rel="stylesheet" href="/assets/css/member-rewards.css?v=20260404-v159">
+    <link rel="stylesheet" href="/assets/css/course-reward-lock.css?v=20260404-v159">
+    <link rel="stylesheet" href="/assets/css/group-coaching.css?v=20260404-v159">
+    <link rel="stylesheet" href="/assets/css/niche-finder.css?v=20260404-v159">
+    <link rel="stylesheet" href="/assets/css/course-production.css?v=20260404-v159">
     <style>
         html { opacity: 0; transition: opacity 0.12s ease; }
         *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
@@ -64,6 +64,17 @@
         #ba-pin-btn{display:none!important;}
         body.ah-active #ba-back-btn,body.ah-active #ah-back-btn{display:none!important;visibility:hidden!important;width:0!important;height:0!important;overflow:hidden!important;position:absolute!important;left:-9999px!important;pointer-events:none!important;}
         body.gl-dash .topbar{display:none!important;}body.gl-dash .sidebar{display:none!important;}body.gl-dash .sidebar-backdrop{display:none!important;}body.gl-dash #ah-back-btn{display:none!important;}body.gl-dash #ba-back-btn{display:none!important;}body.gl-dash #ba-feature-wrap{display:none!important;}body.gl-dash .page-content{padding:0!important;margin:0!important;height:100vh!important;height:100dvh!important;overflow:hidden!important;}body.gl-dash .main-content{margin:0!important;padding:0!important;}
+        /* SuperAdmin: Bubble komplett blockieren */
+        body.sa-active .ba-home{display:none!important;height:0!important;overflow:hidden!important;}
+        body.sa-active #ba-feature-wrap{display:none!important;}
+        body.sa-active #ba-back-btn{display:none!important;}
+        body.sa-active .ba-circle{display:none!important;}
+        body.sa-active .ba-panel{display:none!important;}
+        body.sa-active .bubble-toggle{display:none!important;}
+        body.sa-active .ba-topbar-home{display:none!important;}
+        body.sa-active .ba-input-wrap{display:none!important;}
+        body.sa-active .ba-home-top{display:none!important;}
+        body.sa-active .ba-quick-menu{display:none!important;}
     </style>
     <script>
     (function(){
@@ -79,6 +90,7 @@
             if(!document.body) return;
             document.body.classList.toggle('ah-active',location.pathname==='/admin/home');
             document.body.classList.toggle('gl-dash',location.pathname==='/dashboard');
+            document.body.classList.toggle('sa-active',location.pathname.indexOf('/superadmin')===0);
         }
         document.addEventListener('DOMContentLoaded', sync);
         setInterval(sync, 500);
