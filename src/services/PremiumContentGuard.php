@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando.de — PremiumContentGuard v1.1
- * v1.1: In Paid Spaces darf NUR der Admin/Coach posten — Members koennen nur kommentieren
- * v1.0: Qualitaets-Gate (Regeln + KI + Moderation)
+ * glulando.de — PremiumContentGuard v1.2
+ * v1.2: Bugfix — aiQualityCheck bekommt jetzt webappId fuer korrektes Model-Resolving
+ * v1.1: In Paid Spaces darf NUR der Admin/Coach posten
  */
 namespace Glulando\Services;
 
@@ -14,9 +14,6 @@ class PremiumContentGuard
 
     public function __construct() { $this->db = Database::getInstance(); }
 
-    /**
-     * @return array{pass:bool, score:?int, feedback:?string, moderation_status:string}
-     */
     public function check(int $webappId, ?int $spaceId, string $content, ?string $mediaUrl = null): array
     {
         if (!$spaceId) return self::pass();
@@ -27,7 +24,6 @@ class PremiumContentGuard
         );
         if (!$space) return self::pass();
 
-        // Kein Paid Space → nur Quality-Gate fuer Credits/andere
         $isPaid = in_array($space->access_type, ['paid', 'credits']);
 
         // Admins duerfen IMMER posten
@@ -37,16 +33,11 @@ class PremiumContentGuard
             if ($role && in_array($role->role, ['admin', 'superadmin'])) return self::pass();
         }
 
-        // v1.1: In Paid Spaces duerfen NUR Admins posten — Members nur kommentieren
+        // In Paid Spaces duerfen NUR Admins posten
         if ($isPaid) {
-            return self::fail(null,
-                "In Premium-Spaces postet nur dein Coach exklusive Inhalte. "
-                . "Du kannst Beitraege kommentieren und Fragen stellen — "
-                . "der Coach und die Community antworten dir!"
-            );
+            return self::fail(null, "In Premium-Spaces postet nur dein Coach exklusive Inhalte. Du kannst Beitraege kommentieren und Fragen stellen!");
         }
 
-        // Ab hier: Nur noch Free/Drip/Invite Spaces mit Quality-Settings
         if ($space->access_type === 'free') return self::pass();
 
         // ═══ Stufe 1: Regel-Check ═══
@@ -69,7 +60,7 @@ class PremiumContentGuard
         // ═══ Stufe 2: KI-Bewertung ═══
         $score = null;
         if ($space->quality_ai_check) {
-            $aiResult = $this->aiQualityCheck($content, $space->name, $space->description ?? '');
+            $aiResult = $this->aiQualityCheck($webappId, $content, $space->name, $space->description ?? '');
             $score = $aiResult['score'] ?? null;
             if ($score !== null && $score < 5) {
                 return self::fail($score, $aiResult['feedback'] ?? "Dein Beitrag hat noch Verbesserungspotenzial (Score: {$score}/10).");
@@ -84,7 +75,6 @@ class PremiumContentGuard
         return self::pass($score);
     }
 
-    /** Prueft ob ein User in einem Space posten darf */
     public function canPost(int $webappId, int $spaceId, int $userId): bool
     {
         $space = $this->db->queryOne("SELECT access_type FROM community_spaces WHERE id = ? AND webapp_id = ?", [$spaceId, $webappId]);
@@ -94,14 +84,16 @@ class PremiumContentGuard
         return $role && in_array($role->role, ['admin', 'superadmin']);
     }
 
-    private function aiQualityCheck(string $content, string $spaceName, string $spaceDesc): array
+    // v1.2: webappId wird jetzt korrekt uebergeben
+    private function aiQualityCheck(int $webappId, string $content, string $spaceName, string $spaceDesc): array
     {
         try {
             $ai = new AiService();
+            $model = $ai->resolveModel($webappId, 'coaching');
             $sys = "Du bewertest die Qualitaet eines Community-Beitrags fuer den Space \"{$spaceName}\".\n"
                 . ($spaceDesc ? "Thema: {$spaceDesc}\n" : '')
                 . "Antworte NUR mit JSON: {\"score\": 1-10, \"feedback\": \"Verbesserungsvorschlag\"}";
-            $result = $ai->chat($sys, [['role' => 'user', 'content' => $content]], '', 0, 0.3, 100);
+            $result = $ai->chat($sys, [['role' => 'user', 'content' => $content]], $model, $webappId, 0.3, 100);
             $text = preg_replace('/```json\s*|\s*```/', '', trim($result['content'] ?? ''));
             $data = json_decode($text, true);
             if (isset($data['score'])) return ['score' => max(1, min(10, (int)$data['score'])), 'feedback' => $data['feedback'] ?? null];
