@@ -1,11 +1,8 @@
 <?php
 /**
- * glulando.de — PremiumSpaceContentEngine v1.0
- * Automatische KI-Content-Erstellung fuer kostenpflichtige Spaces.
- * - Generiert hochwertige Text-Posts zum Space-Thema
- * - Optional: KI-Video (Reel) zum Thema erstellen + zu Bunny hochladen
- * - Laeuft als hourly Cron, max 1 Post pro Space pro Tag
- * - Postet als Admin/Coach
+ * glulando.de — PremiumSpaceContentEngine v1.1
+ * v1.1: + Push-Benachrichtigung an Space-Members nach jedem Post
+ * v1.0: Auto KI-Posts + Videos fuer Paid Spaces
  */
 namespace Glulando\Services;
 
@@ -15,60 +12,34 @@ class PremiumSpaceContentEngine
 {
     private Database $db;
     private const MAX_POSTS_PER_DAY = 2;
-    private const VIDEO_CHANCE = 30; // 30% Chance auf Video-Post
+    private const VIDEO_CHANCE = 30;
 
     public function __construct() { $this->db = Database::getInstance(); }
 
     public function run(): array
     {
         $stats = ['text_posts' => 0, 'video_posts' => 0, 'skipped' => 0];
-
         $spaces = $this->db->query(
             "SELECT s.*, w.id as webapp_id, w.name as webapp_name, w.subdomain
-             FROM community_spaces s
-             JOIN webapps w ON w.id = s.webapp_id
-             WHERE s.access_type IN ('paid','credits')
-               AND s.status = 'active' AND s.is_archived = 0 AND w.status = 'active'"
+             FROM community_spaces s JOIN webapps w ON w.id = s.webapp_id
+             WHERE s.access_type IN ('paid','credits') AND s.status = 'active' AND s.is_archived = 0 AND w.status = 'active'"
         );
 
         foreach ($spaces as $space) {
-            $wid = (int)$space->webapp_id;
-            $sid = (int)$space->id;
-
-            // Max-Posts pro Tag pruefen
-            $todayCount = $this->db->queryOne(
-                "SELECT COUNT(*) as c FROM posts WHERE space_id = ? AND webapp_id = ? AND is_ai_generated = 1
-                 AND created_at > CURDATE()",
-                [$sid, $wid]
-            );
-            if ((int)($todayCount->c ?? 0) >= self::MAX_POSTS_PER_DAY) {
-                $stats['skipped']++;
-                continue;
-            }
-
-            // Nur posten zwischen 8-21 Uhr (Berlin)
+            $wid = (int)$space->webapp_id; $sid = (int)$space->id;
+            $todayCount = $this->db->queryOne("SELECT COUNT(*) as c FROM posts WHERE space_id = ? AND webapp_id = ? AND is_ai_generated = 1 AND created_at > CURDATE()", [$sid, $wid]);
+            if ((int)($todayCount->c ?? 0) >= self::MAX_POSTS_PER_DAY) { $stats['skipped']++; continue; }
             $hour = (int)(new \DateTime('now', new \DateTimeZone('Europe/Berlin')))->format('H');
             if ($hour < 8 || $hour > 21) { $stats['skipped']++; continue; }
-
-            // 50% Chance pro Stunde, damit nicht jede Stunde gepostet wird
             if (rand(1, 100) > 50) { $stats['skipped']++; continue; }
-
             $adminId = $this->getAdminId($wid);
             if (!$adminId) { $stats['skipped']++; continue; }
 
-            // Video oder Text?
             $doVideo = rand(1, 100) <= self::VIDEO_CHANCE;
-            if ($doVideo) {
-                $ok = $this->createVideoPost($wid, $sid, $space, $adminId);
-                if ($ok) { $stats['video_posts']++; continue; }
-                // Fallback auf Text wenn Video fehlschlaegt
-            }
-
+            if ($doVideo) { $ok = $this->createVideoPost($wid, $sid, $space, $adminId); if ($ok) { $stats['video_posts']++; continue; } }
             $ok = $this->createTextPost($wid, $sid, $space, $adminId);
-            if ($ok) $stats['text_posts']++;
-            else $stats['skipped']++;
+            if ($ok) $stats['text_posts']++; else $stats['skipped']++;
         }
-
         return $stats;
     }
 
@@ -95,18 +66,21 @@ class PremiumSpaceContentEngine
             . "- Schliesse mit einer Frage an die Community.\n"
             . "- Duzen. Kein Marketing-Blabla. Max 2 Emojis. Kein Markdown.\n"
             . "- Schreibe wie ein erfahrener Mentor, nicht wie ChatGPT.\n"
-            . ($recent ? "\nNICHT WIEDERHOLEN (letzte Posts):\n{$recent}" : '');
+            . ($recent ? "\nNICHT WIEDERHOLEN:\n{$recent}" : '');
 
-        $content = $this->generateAi($wid, $sys, "Erstelle den Premium-Post. Thema: {$space->name}");
+        $content = $this->generateAi($wid, $sys, "Premium-Post erstellen. Thema: {$space->name}");
         if (!$content || mb_strlen($content) < 100) return false;
 
-        $this->db->insert(
+        $postId = $this->db->insert(
             "INSERT INTO posts (webapp_id, user_id, content, space_id, is_ai_generated, moderation_status, quality_score, likes_count, comments_count, is_pinned, created_at, last_activity_at)
              VALUES (?, ?, ?, ?, 1, 'approved', 8, 0, 0, 0, NOW(), NOW())",
             [$wid, $adminId, $content, $sid]
         );
 
-        error_log("[PremiumContent] Text-Post in Space '{$space->name}' (wid={$wid})");
+        // v1.1: Push an Members
+        if ($postId) { try { (new SpaceNotificationService())->onNewSpacePost($postId, $wid, $sid); } catch (\Throwable $e) {} }
+
+        error_log("[PremiumContent] Text-Post in '{$space->name}' (wid={$wid})");
         return true;
     }
 
@@ -115,54 +89,34 @@ class PremiumSpaceContentEngine
         try {
             $reel = new ReelGeneratorService($wid, $adminId);
             $topic = trim($space->name . ' — ' . ($space->description ?: ''));
-            $result = $reel->generate([
-                'topic' => $topic,
-                'format' => 'reel',
-                'duration' => 30,
-                'style' => 'educational',
-                'language' => 'de',
-            ]);
-
+            $result = $reel->generate(['topic' => $topic, 'format' => 'reel', 'duration' => 30, 'style' => 'educational', 'language' => 'de']);
             if (!$result['success'] || empty($result['video_file'])) return false;
 
-            // Video zu Bunny hochladen
             $videoUrl = null;
             $bunny = BunnyService::fromWebApp($wid);
-            if ($bunny) {
-                $upload = $bunny->uploadFile($result['video_file'], "Premium: {$space->name} — " . date('d.m.Y'));
-                if ($upload['success']) {
-                    $videoUrl = $upload['stream_url'] ?? $upload['embed_url'] ?? null;
-                }
-            }
-
-            // Fallback: Lokale URL
-            if (!$videoUrl && !empty($result['video_url'])) {
-                $videoUrl = $result['video_url'];
-            }
-
+            if ($bunny) { $upload = $bunny->uploadFile($result['video_file'], "Premium: {$space->name} — " . date('d.m.Y')); if ($upload['success']) $videoUrl = $upload['stream_url'] ?? $upload['embed_url'] ?? null; }
+            if (!$videoUrl && !empty($result['video_url'])) $videoUrl = $result['video_url'];
             if (!$videoUrl) return false;
 
-            // Post-Text zum Video
             $script = $result['script'] ?? [];
-            $caption = $script['caption'] ?? '';
-            $hook = $script['hook'] ?? '';
-            $text = $hook ?: $caption ?: "Neues Video zum Thema: {$space->name}";
+            $caption = $script['caption'] ?? ''; $hook = $script['hook'] ?? '';
+            $text = $hook ?: $caption ?: "Neues Video: {$space->name}";
             if ($caption && $hook && $caption !== $hook) $text = "{$hook}\n\n{$caption}";
             $hashtags = $script['hashtags'] ?? [];
             if (!empty($hashtags)) $text .= "\n\n" . implode(' ', array_slice($hashtags, 0, 3));
 
-            $this->db->insert(
+            $postId = $this->db->insert(
                 "INSERT INTO posts (webapp_id, user_id, content, space_id, media_url, media_type, is_ai_generated, moderation_status, quality_score, likes_count, comments_count, is_pinned, created_at, last_activity_at)
                  VALUES (?, ?, ?, ?, ?, 'video', 1, 'approved', 9, 0, 0, 0, NOW(), NOW())",
                 [$wid, $adminId, $text, $sid, $videoUrl]
             );
 
-            // Lokale Datei aufraeumen
-            if (!empty($result['video_file']) && file_exists($result['video_file'])) {
-                @unlink($result['video_file']);
-            }
+            if (!empty($result['video_file']) && file_exists($result['video_file'])) @unlink($result['video_file']);
 
-            error_log("[PremiumContent] Video-Post in Space '{$space->name}' (wid={$wid})");
+            // v1.1: Push an Members
+            if ($postId) { try { (new SpaceNotificationService())->onNewSpacePost($postId, $wid, $sid); } catch (\Throwable $e) {} }
+
+            error_log("[PremiumContent] Video-Post in '{$space->name}' (wid={$wid})");
             return true;
         } catch (\Throwable $e) {
             error_log("[PremiumContent] Video Error: " . $e->getMessage());
@@ -182,35 +136,17 @@ class PremiumSpaceContentEngine
 
     private function getRecentTopics(int $wid, int $sid): string
     {
-        $recent = $this->db->query(
-            "SELECT LEFT(content, 80) as preview FROM posts WHERE webapp_id = ? AND space_id = ?
-             ORDER BY created_at DESC LIMIT 5",
-            [$wid, $sid]
-        );
+        $recent = $this->db->query("SELECT LEFT(content, 80) as preview FROM posts WHERE webapp_id = ? AND space_id = ? ORDER BY created_at DESC LIMIT 5", [$wid, $sid]);
         if (empty($recent)) return '';
         return implode("\n", array_map(fn($p) => "- {$p->preview}", $recent));
     }
 
     private function generateAi(int $wid, string $sys, string $userMsg): ?string
     {
-        try {
-            $ai = new AiService();
-            $model = $ai->resolveModel($wid, 'content');
-            $r = $ai->chat($sys, [['role' => 'user', 'content' => $userMsg]], $model, $wid, 0.85, 600);
-            $t = trim($r['content'] ?? '');
-            return !empty($t) ? $t : null;
-        } catch (\Throwable $e) {
-            error_log("[PremiumContent] AI Error: " . $e->getMessage());
-            return null;
-        }
+        try { $ai = new AiService(); $model = $ai->resolveModel($wid, 'content'); $r = $ai->chat($sys, [['role' => 'user', 'content' => $userMsg]], $model, $wid, 0.85, 600); $t = trim($r['content'] ?? ''); return !empty($t) ? $t : null;
+        } catch (\Throwable $e) { error_log("[PremiumContent] AI: " . $e->getMessage()); return null; }
     }
 
     private function getAdminId(int $wid): ?int
-    {
-        $a = $this->db->queryOne(
-            "SELECT u.id FROM users u JOIN webapps w ON w.tenant_id = u.tenant_id WHERE w.id = ? AND u.role = 'admin' LIMIT 1",
-            [$wid]
-        );
-        return $a ? (int)$a->id : null;
-    }
+    { $a = $this->db->queryOne("SELECT u.id FROM users u JOIN webapps w ON w.tenant_id = u.tenant_id WHERE w.id = ? AND u.role = 'admin' LIMIT 1", [$wid]); return $a ? (int)$a->id : null; }
 }
