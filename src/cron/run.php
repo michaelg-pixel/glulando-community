@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Cron Runner v4.6
+ * glulando.de — Cron Runner v4.7
+ * v4.7: + SalesChatRoom Follow-Ups (minutely via runner), Cleanup (daily)
  * v4.6: + ProactiveSalesPosts (hourly), SalesReply Queue Cleanup (daily)
  * v4.5: + SpaceSeeding (minutely) — Fake Members + KI posten in Spaces
  * v4.4: + GC-Lifecycle (minutely) — Auto-Start, Auto-Pitch, Auto-End
@@ -50,7 +51,7 @@ if ($mode === 'minutely') {
     runSpaceSeeding();
     runGcReminders();
     runCourseGenerationQueue();
-    runSalesSignalDetector();
+    runSalesSignalDetector(); // v4.7: inkl. Follow-Ups + Reply-Queue
     runGcLifecycle();
 }
 
@@ -76,7 +77,7 @@ if ($mode === 'hourly') {
     runReferralFraudCheck();
     runAccountabilityPartner();
     runCourseEngagement();
-    runProactiveSalesPosts(); // v4.6: KI postet eigenstaendig Kurs-Empfehlungen
+    runProactiveSalesPosts();
 }
 
 if ($mode === 'daily') {
@@ -107,11 +108,11 @@ if ($mode === 'daily') {
     if ($cqClean) echo "  CourseQueue Cleanup: {$cqClean} alte Eintraege\n";
     $ssClean = $db->execute("DELETE FROM course_interest_signals WHERE created_at < DATE_SUB(NOW(), INTERVAL 90 DAY)");
     if ($ssClean) echo "  SalesSignal Cleanup: {$ssClean} alte Eintraege\n";
-    // v4.6: Sales Reply Queue + Conversion Cleanup
     $srClean = $db->execute("DELETE FROM sales_reply_queue WHERE created_at < DATE_SUB(NOW(), INTERVAL 14 DAY) AND status IN ('done','skipped','failed')");
     if ($srClean) echo "  SalesReply Queue Cleanup: {$srClean} alte Eintraege\n";
     $scClean = $db->execute("DELETE FROM sales_reply_conversions WHERE created_at < DATE_SUB(NOW(), INTERVAL 180 DAY) AND purchased_at IS NULL AND clicked_at IS NULL");
     if ($scClean) echo "  SalesConversion Cleanup: {$scClean} alte Eintraege\n";
+    runSalesChatCleanup(); // v4.7: Archivierte Sales-Chatraeume deaktivieren
 }
 
 if ($mode === 'weekly') { syncStripePayoutFees($db); runWeeklyReports(); runPerformanceLearning(); }
