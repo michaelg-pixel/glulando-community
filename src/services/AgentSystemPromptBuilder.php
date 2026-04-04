@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Agent System Prompt Builder v2.1
+ * glulando.de — Agent System Prompt Builder v2.2
+ * v2.2: + SpaceRecommendationContext — Agent kennt Premium Spaces + empfiehlt dynamisch
  * v2.1: SalesIntelligencePrompt — Einwandbehandlung, Social Proof, Micro-Commitments
  * v2.0: Kurs-Kontext
  *
@@ -13,6 +14,7 @@
  *   6. Funnel-Kontext     — aktive Funnels mit Metriken + Analyse
  *   7. Performance-Kontext — Content-Performance, Benchmarks
  *   8. Sales-Intelligence — Kurse, Einwandbehandlung, Verkaufstechniken
+ *   9. Space-Empfehlungen — Premium Spaces dynamisch empfehlen
  */
 
 namespace Glulando\Services;
@@ -60,11 +62,18 @@ class AgentSystemPromptBuilder
         $prompt .= FunnelAgentContext::forAgent($webappId, $agentType);
         $prompt .= ContentPerformanceAgentContext::forAgent($webappId, $agentType);
 
-        // v2.1: Sales Intelligence statt einfachem Kurs-Kontext
+        // v2.1: Sales Intelligence
         try {
             $prompt .= SalesIntelligencePrompt::build($webappId, $userId);
         } catch (\Throwable $e) {
             error_log("SalesIntelligence Error: " . $e->getMessage());
+        }
+
+        // v2.2: Premium Space Empfehlungen
+        try {
+            $prompt .= SpaceRecommendationContext::forAgent($webappId, $userId);
+        } catch (\Throwable $e) {
+            error_log("SpaceRecommendation Error: " . $e->getMessage());
         }
 
         return $prompt;
