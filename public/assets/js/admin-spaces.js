@@ -1,7 +1,7 @@
 /**
- * admin-spaces.js — Community Spaces Verwaltung v1.2
- * v1.2: + Teaser-Text + Benefits fuer Premium Spaces
- * v1.1: + Bild-Upload fuer Space (image_url)
+ * admin-spaces.js — Community Spaces Verwaltung v1.3
+ * v1.3: + Quality Gate Settings (Min. Zeichen, KI-Check, Admin-Freigabe)
+ * v1.2: + Teaser-Text + Benefits
  */
 (function(){
 const ICONS = ['&#x1F4AC;','&#x1F525;','&#x2B50;','&#x1F3AF;','&#x1F48E;','&#x1F3C6;','&#x1F4DA;','&#x1F393;','&#x1F4A1;','&#x1F680;','&#x1F3A8;','&#x1F4AA;','&#x1F9E0;','&#x2764;&#xFE0F;','&#x1F451;','&#x1F31F;'];
@@ -24,15 +24,11 @@ async function loadList(){
     const data = await API.get('/admin/spaces');
     const list = document.getElementById('spaces-list');
     const spaces = data?.spaces || [];
-    if(!spaces.length){
-        list.innerHTML = '<div class="empty-state"><div class="icon">&#x1F3E0;</div><h3>Noch keine Spaces</h3><p class="text-muted">Erstelle deinen ersten Community Space!</p></div>';
-        return;
-    }
+    if(!spaces.length){ list.innerHTML = '<div class="empty-state"><div class="icon">&#x1F3E0;</div><h3>Noch keine Spaces</h3></div>'; return; }
     list.innerHTML = spaces.map(s => {
-        const thumb = s.image_url
-            ? `<img src="${H.esc(s.image_url)}" style="width:48px;height:48px;border-radius:10px;object-fit:cover;flex-shrink:0;">`
-            : `<div style="font-size:32px;flex-shrink:0;width:48px;text-align:center;">${H.esc(s.icon)}</div>`;
+        const thumb = s.image_url ? `<img src="${H.esc(s.image_url)}" style="width:48px;height:48px;border-radius:10px;object-fit:cover;flex-shrink:0;">` : `<div style="font-size:32px;flex-shrink:0;width:48px;text-align:center;">${H.esc(s.icon)}</div>`;
         const isPremium = s.access_type!=='free';
+        const pending = parseInt(s.pending_count||0);
         return `<div class="card mb-3 space-card" data-id="${s.id}" style="border-left:4px solid ${H.esc(s.color)}${isPremium?';border:1.5px solid #F59E0B40':''}">
             <div class="card-body" style="display:flex;align-items:center;gap:16px;flex-wrap:wrap;">
                 ${thumb}
@@ -43,7 +39,7 @@ async function loadList(){
                         <span class="badge ${ABADGE[s.access_type]||'badge-neutral'}">${ACCESS[s.access_type]||s.access_type}</span>
                         ${s.access_type==='paid'?`<span class="badge badge-warning">${H.formatEur(s.price_eur)}/${s.price_interval==='monthly'?'Mo':'Jahr'}</span>`:''}
                         ${s.access_type==='credits'?`<span class="badge badge-info">${s.credit_cost} Cr${s.credit_interval==='monthly'?'/Mo':''}</span>`:''}
-                        ${s.access_type==='drip'?`<span class="badge badge-neutral">ab Tag ${s.drip_days}</span>`:''}
+                        ${pending>0?`<span class="badge badge-danger">${pending} ausstehend</span>`:''}
                         ${s.is_archived?'<span class="badge badge-danger">Archiviert</span>':''}
                         <span class="text-sm text-muted">${s.member_count||0} Mitgl.</span>
                         <span class="text-sm text-muted">${s.post_count||0} Posts</span>
@@ -51,21 +47,21 @@ async function loadList(){
                 </div>
                 <div class="flex gap-2 flex-shrink-0">
                     <button class="btn btn-secondary btn-sm edit-space" data-id="${s.id}" title="Bearbeiten">${icon('settings')}</button>
-                    <button class="btn btn-ghost btn-sm del-space" data-id="${s.id}" title="Loeschen" style="color:var(--danger);">${icon('close')}</button>
+                    <button class="btn btn-ghost btn-sm del-space" data-id="${s.id}" title="L\u00F6schen" style="color:var(--danger);">${icon('close')}</button>
                 </div>
             </div>
         </div>`;
     }).join('');
     list.querySelectorAll('.edit-space').forEach(b=> b.onclick = ()=> openModal(spaces.find(s=>s.id==b.dataset.id)));
     list.querySelectorAll('.del-space').forEach(b=> b.onclick = async()=>{
-        if(!confirm('Space wirklich loeschen?')) return;
-        await API.del('/admin/spaces/'+b.dataset.id); Toast.success('Space geloescht'); loadList();
+        if(!confirm('Space wirklich l\u00F6schen?')) return;
+        await API.del('/admin/spaces/'+b.dataset.id); Toast.success('Space gel\u00F6scht'); loadList();
     });
 }
 
 function openModal(space){
     const isEdit = !!space;
-    const s = space || {name:'',description:'',teaser_text:'',teaser_benefits:null,icon:'&#x1F4AC;',color:'#6366F1',image_url:null,access_type:'free',price_eur:0,price_interval:'monthly',credit_cost:0,credit_interval:'once',drip_days:0,sort_order:0};
+    const s = space || {name:'',description:'',teaser_text:'',teaser_benefits:null,icon:'&#x1F4AC;',color:'#6366F1',image_url:null,access_type:'free',price_eur:0,price_interval:'monthly',credit_cost:0,credit_interval:'once',drip_days:0,sort_order:0,quality_min_chars:0,quality_ai_check:0,quality_admin_approval:0};
     const benefits = (()=>{try{const b=typeof s.teaser_benefits==='string'?JSON.parse(s.teaser_benefits):s.teaser_benefits;return Array.isArray(b)?b.join('\n'):'';}catch{return '';}})();
     let imageUrl = s.image_url || null;
     const isPaid = s.access_type!=='free';
@@ -76,113 +72,82 @@ function openModal(space){
         <div class="modal-body">
             <div class="form-group"><label class="form-label">Name</label><input class="form-input" id="sp-name" value="${H.esc(s.name)}" placeholder="z.B. Masterclass"></div>
             <div class="form-group"><label class="form-label">Beschreibung</label><textarea class="form-textarea" id="sp-desc" rows="2" placeholder="Worum geht es?">${H.esc(s.description)}</textarea></div>
-
             <div class="form-group"><label class="form-label">Space-Bild</label>
                 <div id="sp-img-area" style="display:flex;align-items:center;gap:12px;">
-                    <div id="sp-img-preview" style="width:80px;height:80px;border-radius:12px;border:2px dashed var(--border);display:flex;align-items:center;justify-content:center;overflow:hidden;background:var(--bg-hover);flex-shrink:0;">
-                        ${imageUrl ? `<img src="${H.esc(imageUrl)}" style="width:100%;height:100%;object-fit:cover;">` : '<span class="text-muted" style="font-size:24px;">&#x1F4F7;</span>'}
-                    </div>
-                    <div>
-                        <label class="btn btn-secondary btn-sm" style="cursor:pointer;">&#x1F4F7; Bild hochladen<input type="file" id="sp-img-input" accept="image/*" style="display:none;"></label>
-                        ${imageUrl ? '<button class="btn btn-ghost btn-sm" id="sp-img-remove" style="color:var(--danger);margin-left:4px;">Entfernen</button>' : ''}
-                        <div class="text-sm text-muted" style="margin-top:4px;">Optional. Wird im Header angezeigt.</div>
-                    </div>
+                    <div id="sp-img-preview" style="width:80px;height:80px;border-radius:12px;border:2px dashed var(--border);display:flex;align-items:center;justify-content:center;overflow:hidden;background:var(--bg-hover);flex-shrink:0;">${imageUrl?`<img src="${H.esc(imageUrl)}" style="width:100%;height:100%;object-fit:cover;">`:'<span class="text-muted" style="font-size:24px;">&#x1F4F7;</span>'}</div>
+                    <div><label class="btn btn-secondary btn-sm" style="cursor:pointer;">&#x1F4F7; Bild<input type="file" id="sp-img-input" accept="image/*" style="display:none;"></label>${imageUrl?'<button class="btn btn-ghost btn-sm" id="sp-img-remove" style="color:var(--danger);margin-left:4px;">Entf.</button>':''}</div>
                 </div>
             </div>
-
-            <div class="form-group"><label class="form-label">Icon</label><div class="flex gap-2 flex-wrap" id="sp-icons">${ICONS.map(i=>{const raw=decodeHTMLEntities(i);return `<button class="btn btn-ghost btn-sm sp-icon-btn ${raw===s.icon?'active':''}" data-icon="${raw}" style="font-size:20px;padding:6px;${raw===s.icon?'outline:2px solid var(--primary);border-radius:8px;':''}">${i}</button>`;}).join('')}</div></div>
+            <div class="form-group"><label class="form-label">Icon</label><div class="flex gap-2 flex-wrap" id="sp-icons">${ICONS.map(i=>{const raw=decodeHTMLEntities(i);return `<button class="btn btn-ghost btn-sm sp-icon-btn" data-icon="${raw}" style="font-size:20px;padding:6px;${raw===s.icon?'outline:2px solid var(--primary);border-radius:8px;':''}">${i}</button>`;}).join('')}</div></div>
             <div class="form-group"><label class="form-label">Farbe</label><div class="flex gap-2 flex-wrap" id="sp-colors">${COLORS.map(c=>`<button class="btn btn-ghost btn-sm sp-color-btn" data-color="${c}" style="width:32px;height:32px;border-radius:8px;background:${c};${c===s.color?'outline:3px solid var(--text);outline-offset:2px;':''}"></button>`).join('')}</div></div>
             <div class="form-group"><label class="form-label">Zugangstyp</label><select class="form-input" id="sp-access">${Object.entries(ACCESS).map(([k,v])=>`<option value="${k}" ${k===s.access_type?'selected':''}>${v}</option>`).join('')}</select></div>
             <div id="sp-paid-opts" class="${s.access_type==='paid'?'':'hidden'}">
                 <div class="form-row"><div class="form-group"><label class="form-label">Preis (EUR)</label><input class="form-input" id="sp-price" type="number" step="0.01" value="${s.price_eur}"></div>
-                <div class="form-group"><label class="form-label">Intervall</label><select class="form-input" id="sp-price-int"><option value="monthly" ${s.price_interval==='monthly'?'selected':''}>Monatlich</option><option value="yearly" ${s.price_interval==='yearly'?'selected':''}>Jaehrlich</option><option value="once" ${s.price_interval==='once'?'selected':''}>Einmalig</option></select></div></div>
+                <div class="form-group"><label class="form-label">Intervall</label><select class="form-input" id="sp-price-int"><option value="monthly" ${s.price_interval==='monthly'?'selected':''}>Monatlich</option><option value="yearly" ${s.price_interval==='yearly'?'selected':''}>J\u00E4hrlich</option><option value="once" ${s.price_interval==='once'?'selected':''}>Einmalig</option></select></div></div>
             </div>
-            <div id="sp-credit-opts" class="${s.access_type==='credits'?'':'hidden'}">
-                <div class="form-row"><div class="form-group"><label class="form-label">Credit-Kosten</label><input class="form-input" id="sp-credits" type="number" value="${s.credit_cost}"></div>
-                <div class="form-group"><label class="form-label">Intervall</label><select class="form-input" id="sp-credit-int"><option value="once" ${s.credit_interval==='once'?'selected':''}>Einmalig</option><option value="monthly" ${s.credit_interval==='monthly'?'selected':''}>Monatlich</option></select></div></div>
-            </div>
-            <div id="sp-drip-opts" class="${s.access_type==='drip'?'':'hidden'}">
-                <div class="form-group"><label class="form-label">Freischaltung nach X Tagen</label><input class="form-input" id="sp-drip" type="number" value="${s.drip_days}" min="0"></div>
-            </div>
+            <div id="sp-credit-opts" class="${s.access_type==='credits'?'':'hidden'}"><div class="form-row"><div class="form-group"><label class="form-label">Credits</label><input class="form-input" id="sp-credits" type="number" value="${s.credit_cost}"></div><div class="form-group"><label class="form-label">Intervall</label><select class="form-input" id="sp-credit-int"><option value="once" ${s.credit_interval==='once'?'selected':''}>Einmalig</option><option value="monthly" ${s.credit_interval==='monthly'?'selected':''}>Monatlich</option></select></div></div></div>
+            <div id="sp-drip-opts" class="${s.access_type==='drip'?'':'hidden'}"><div class="form-group"><label class="form-label">Freischaltung nach X Tagen</label><input class="form-input" id="sp-drip" type="number" value="${s.drip_days}" min="0"></div></div>
             ${isEdit&&s.access_type==='invite'?`<div class="form-group"><label class="form-label">Einladungscode</label><div class="flex gap-2"><input class="form-input" id="sp-invite" value="${H.esc(s.invite_code||'')}" readonly><button class="btn btn-secondary btn-sm" id="sp-regen">Neu</button></div></div>`:''}
 
             <div id="sp-teaser-section" style="border-top:1px solid var(--border);padding-top:14px;margin-top:14px;${isPaid?'':'display:none;'}">
-                <div style="display:flex;align-items:center;gap:6px;margin-bottom:10px;"><span style="color:#F59E0B;">&#x1F451;</span><span class="form-label" style="margin:0;font-weight:700;">Premium-Vorschau f\u00FCr Nicht-Mitglieder</span></div>
-                <div class="form-group"><label class="form-label">Teaser-Text</label><textarea class="form-textarea" id="sp-teaser" rows="3" placeholder="Was erwartet den Member in diesem Space? z.B. 'Exklusive w\u00F6chentliche Strategien...'">${H.esc(s.teaser_text||'')}</textarea></div>
-                <div class="form-group"><label class="form-label">Benefits (eine pro Zeile)</label><textarea class="form-textarea" id="sp-benefits" rows="4" placeholder="W\u00F6chentliche Live-Q&amp;As\nExklusive Templates\nDirekter Coach-Zugang\n...">${H.esc(benefits)}</textarea><div class="text-sm text-muted" style="margin-top:4px;">Jede Zeile wird als Vorteil mit Checkmark angezeigt.</div></div>
+                <div style="display:flex;align-items:center;gap:6px;margin-bottom:10px;"><span style="color:#F59E0B;">&#x1F451;</span><span class="form-label" style="margin:0;font-weight:700;">Premium-Einstellungen</span></div>
+                <div class="form-group"><label class="form-label">Teaser-Text</label><textarea class="form-textarea" id="sp-teaser" rows="2" placeholder="Was erwartet den Member?">${H.esc(s.teaser_text||'')}</textarea></div>
+                <div class="form-group"><label class="form-label">Benefits (eine pro Zeile)</label><textarea class="form-textarea" id="sp-benefits" rows="3" placeholder="W\u00F6chentliche Live-Q&amp;As\nExklusive Templates">${H.esc(benefits)}</textarea></div>
+
+                <div style="display:flex;align-items:center;gap:6px;margin:14px 0 8px;"><span style="color:#10B981;">&#x2705;</span><span class="form-label" style="margin:0;font-weight:700;">Qualit\u00E4tssicherung</span></div>
+                <div class="form-group"><label class="form-label">Min. Zeichenl\u00E4nge f\u00FCr Posts</label><input class="form-input" id="sp-qmin" type="number" value="${s.quality_min_chars||0}" min="0" placeholder="0 = kein Minimum"><div class="text-sm text-muted" style="margin-top:2px;">0 = Standard (80 Zeichen f\u00FCr Paid Spaces)</div></div>
+                <div class="form-group" style="display:flex;align-items:center;gap:10px;"><input type="checkbox" id="sp-qai" ${parseInt(s.quality_ai_check)?'checked':''}><label for="sp-qai" class="form-label" style="margin:0;cursor:pointer;">KI-Qualit\u00E4tspr\u00FCfung</label></div>
+                <div class="text-sm text-muted" style="margin:-8px 0 10px 28px;">KI bewertet jeden Post auf Mehrwert (Score 1-10). Unter 5 wird abgelehnt.</div>
+                <div class="form-group" style="display:flex;align-items:center;gap:10px;"><input type="checkbox" id="sp-qapproval" ${parseInt(s.quality_admin_approval)?'checked':''}><label for="sp-qapproval" class="form-label" style="margin:0;cursor:pointer;">Admin-Freigabe erforderlich</label></div>
+                <div class="text-sm text-muted" style="margin:-8px 0 10px 28px;">Posts von Members m\u00FCssen erst von dir genehmigt werden.</div>
             </div>
 
             <div class="form-group"><label class="form-label">Sortierung</label><input class="form-input" id="sp-sort" type="number" value="${s.sort_order}" min="0"></div>
         </div>
         <div class="modal-footer"><button class="btn btn-ghost modal-close">Abbrechen</button><button class="btn btn-primary" id="sp-save">${isEdit?'Speichern':'Erstellen'}</button></div>
     </div>`;
-    document.body.appendChild(overlay);
-    setTimeout(()=>overlay.classList.add('visible'),10);
+    document.body.appendChild(overlay); setTimeout(()=>overlay.classList.add('visible'),10);
 
     overlay.querySelector('#sp-img-input')?.addEventListener('change', async e => {
-        const file = e.target.files[0]; if(!file) return;
-        if(file.size > 5*1024*1024){ Toast.error('Max 5 MB'); return; }
-        Toast.info('Bild wird hochgeladen...');
-        const fd = new FormData(); fd.append('file',file); fd.append('purpose','space');
-        try {
-            const res = await fetch(API.base+'/admin/upload/image',{method:'POST',headers:{'Authorization':'Bearer '+State.token},credentials:'include',body:fd});
-            const d = await res.json();
-            if(res.ok && d.data?.url){ imageUrl = d.data.url; overlay.querySelector('#sp-img-preview').innerHTML = `<img src="${H.esc(imageUrl)}" style="width:100%;height:100%;object-fit:cover;">`; Toast.success('Bild hochgeladen!'); }
-            else Toast.error('Upload fehlgeschlagen');
-        } catch{ Toast.error('Upload-Fehler'); }
-        e.target.value = '';
+        const file=e.target.files[0];if(!file)return;if(file.size>5*1024*1024){Toast.error('Max 5 MB');return;}
+        Toast.info('Upload...');const fd=new FormData();fd.append('file',file);fd.append('purpose','space');
+        try{const res=await fetch(API.base+'/admin/upload/image',{method:'POST',headers:{'Authorization':'Bearer '+State.token},credentials:'include',body:fd});const d=await res.json();if(res.ok&&d.data?.url){imageUrl=d.data.url;overlay.querySelector('#sp-img-preview').innerHTML=`<img src="${H.esc(imageUrl)}" style="width:100%;height:100%;object-fit:cover;">`;Toast.success('OK!');}else Toast.error('Fehler');}catch{Toast.error('Fehler');}e.target.value='';
     });
-    overlay.querySelector('#sp-img-remove')?.addEventListener('click', () => {
-        imageUrl = null; overlay.querySelector('#sp-img-preview').innerHTML = '<span class="text-muted" style="font-size:24px;">&#x1F4F7;</span>';
-    });
+    overlay.querySelector('#sp-img-remove')?.addEventListener('click',()=>{imageUrl=null;overlay.querySelector('#sp-img-preview').innerHTML='<span class="text-muted" style="font-size:24px;">&#x1F4F7;</span>';});
 
-    let selIcon = s.icon, selColor = s.color;
-    overlay.querySelectorAll('.sp-icon-btn').forEach(b=> b.onclick = ()=>{
-        overlay.querySelectorAll('.sp-icon-btn').forEach(x=>{x.style.outline='';x.classList.remove('active');});
-        b.style.outline='2px solid var(--primary)'; b.style.borderRadius='8px'; b.classList.add('active'); selIcon = b.dataset.icon;
-    });
-    overlay.querySelectorAll('.sp-color-btn').forEach(b=> b.onclick = ()=>{
-        overlay.querySelectorAll('.sp-color-btn').forEach(x=>x.style.outlineWidth='0');
-        b.style.outline='3px solid var(--text)'; b.style.outlineOffset='2px'; selColor = b.dataset.color;
-    });
-    const access = overlay.querySelector('#sp-access');
-    access.onchange = ()=>{
-        overlay.querySelector('#sp-paid-opts').classList.toggle('hidden', access.value!=='paid');
-        overlay.querySelector('#sp-credit-opts').classList.toggle('hidden', access.value!=='credits');
-        overlay.querySelector('#sp-drip-opts').classList.toggle('hidden', access.value!=='drip');
-        overlay.querySelector('#sp-teaser-section').style.display = access.value==='free'?'none':'';
-    };
-    overlay.querySelectorAll('.modal-close').forEach(b=> b.onclick = close);
-    overlay.addEventListener('click', e=>{ if(e.target===overlay) close(); });
-    if(isEdit && overlay.querySelector('#sp-regen')){
-        overlay.querySelector('#sp-regen').onclick = async()=>{
-            const r = await API.post(`/admin/spaces/${s.id}/regen-invite`);
-            if(r?.invite_code){ overlay.querySelector('#sp-invite').value = r.invite_code; Toast.success('Neuer Code!'); }
+    let selIcon=s.icon,selColor=s.color;
+    overlay.querySelectorAll('.sp-icon-btn').forEach(b=>b.onclick=()=>{overlay.querySelectorAll('.sp-icon-btn').forEach(x=>x.style.outline='');b.style.outline='2px solid var(--primary)';b.style.borderRadius='8px';selIcon=b.dataset.icon;});
+    overlay.querySelectorAll('.sp-color-btn').forEach(b=>b.onclick=()=>{overlay.querySelectorAll('.sp-color-btn').forEach(x=>x.style.outlineWidth='0');b.style.outline='3px solid var(--text)';b.style.outlineOffset='2px';selColor=b.dataset.color;});
+    const access=overlay.querySelector('#sp-access');
+    access.onchange=()=>{overlay.querySelector('#sp-paid-opts').classList.toggle('hidden',access.value!=='paid');overlay.querySelector('#sp-credit-opts').classList.toggle('hidden',access.value!=='credits');overlay.querySelector('#sp-drip-opts').classList.toggle('hidden',access.value!=='drip');overlay.querySelector('#sp-teaser-section').style.display=access.value==='free'?'none':'';};
+    overlay.querySelectorAll('.modal-close').forEach(b=>b.onclick=close);
+    overlay.addEventListener('click',e=>{if(e.target===overlay)close();});
+    if(isEdit&&overlay.querySelector('#sp-regen')){overlay.querySelector('#sp-regen').onclick=async()=>{const r=await API.post(`/admin/spaces/${s.id}/regen-invite`);if(r?.invite_code){overlay.querySelector('#sp-invite').value=r.invite_code;Toast.success('Neu!');}};}
+    overlay.querySelector('#sp-save').onclick=async()=>{
+        const benefitsRaw=(overlay.querySelector('#sp-benefits')?.value||'').split('\n').map(l=>l.trim()).filter(Boolean);
+        const body={
+            name:overlay.querySelector('#sp-name').value.trim(),
+            description:overlay.querySelector('#sp-desc').value.trim(),
+            teaser_text:overlay.querySelector('#sp-teaser')?.value.trim()||null,
+            teaser_benefits:benefitsRaw.length?benefitsRaw:null,
+            quality_min_chars:parseInt(overlay.querySelector('#sp-qmin')?.value||0),
+            quality_ai_check:overlay.querySelector('#sp-qai')?.checked?1:0,
+            quality_admin_approval:overlay.querySelector('#sp-qapproval')?.checked?1:0,
+            icon:selIcon,color:selColor,image_url:imageUrl,access_type:access.value,
+            price_eur:parseFloat(overlay.querySelector('#sp-price')?.value||0),
+            price_interval:overlay.querySelector('#sp-price-int')?.value||'monthly',
+            credit_cost:parseInt(overlay.querySelector('#sp-credits')?.value||0),
+            credit_interval:overlay.querySelector('#sp-credit-int')?.value||'once',
+            drip_days:parseInt(overlay.querySelector('#sp-drip')?.value||0),
+            sort_order:parseInt(overlay.querySelector('#sp-sort')?.value||0),
         };
-    }
-    overlay.querySelector('#sp-save').onclick = async ()=>{
-        const benefitsRaw = (overlay.querySelector('#sp-benefits')?.value||'').split('\n').map(l=>l.trim()).filter(Boolean);
-        const body = {
-            name: overlay.querySelector('#sp-name').value.trim(),
-            description: overlay.querySelector('#sp-desc').value.trim(),
-            teaser_text: overlay.querySelector('#sp-teaser')?.value.trim()||null,
-            teaser_benefits: benefitsRaw.length?benefitsRaw:null,
-            icon: selIcon, color: selColor, image_url: imageUrl,
-            access_type: access.value,
-            price_eur: parseFloat(overlay.querySelector('#sp-price')?.value||0),
-            price_interval: overlay.querySelector('#sp-price-int')?.value||'monthly',
-            credit_cost: parseInt(overlay.querySelector('#sp-credits')?.value||0),
-            credit_interval: overlay.querySelector('#sp-credit-int')?.value||'once',
-            drip_days: parseInt(overlay.querySelector('#sp-drip')?.value||0),
-            sort_order: parseInt(overlay.querySelector('#sp-sort')?.value||0),
-        };
-        if(!body.name){ Toast.error('Name erforderlich'); return; }
-        const res = isEdit ? await API.patch(`/admin/spaces/${s.id}`, body) : await API.post('/admin/spaces', body);
-        if(res){ Toast.success(isEdit?'Gespeichert':'Erstellt'); close(); loadList(); }
+        if(!body.name){Toast.error('Name erforderlich');return;}
+        const res=isEdit?await API.patch(`/admin/spaces/${s.id}`,body):await API.post('/admin/spaces',body);
+        if(res){Toast.success(isEdit?'Gespeichert':'Erstellt');close();loadList();}
     };
-    function close(){ overlay.classList.remove('visible'); setTimeout(()=>overlay.remove(),300); }
+    function close(){overlay.classList.remove('visible');setTimeout(()=>overlay.remove(),300);}
 }
 
-function decodeHTMLEntities(str){ const el=document.createElement('span');el.innerHTML=str;return el.textContent; }
-Router.add('/admin/spaces', window.PageAdminSpaces, {auth:true, admin:true});
+function decodeHTMLEntities(str){const el=document.createElement('span');el.innerHTML=str;return el.textContent;}
+Router.add('/admin/spaces',window.PageAdminSpaces,{auth:true,admin:true});
 })();
