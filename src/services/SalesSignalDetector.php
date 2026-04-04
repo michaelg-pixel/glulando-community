@@ -1,14 +1,9 @@
 <?php
 /**
- * glulando.de — Sales Signal Detector v4.0
- * v4.0: + Dedizierter Sales-Chatraum mit Voice-Clone statt generischer Push
+ * glulando.de — Sales Signal Detector v4.1
+ * v4.1: Bugfix — doppeltes p.id in Posts-Query bereinigt
+ * v4.0: + Dedizierter Sales-Chatraum mit Voice-Clone
  * v3.0: + Posts scannen, verzögerter Reply, Kollisions-Flag
- *
- * Flow:
- *  1. Scannt Posts + Kommentare auf Kaufsignale (KI-Matching)
- *  2. Queued Sales-Reply im Community-Feed (3-8 Min Delay)
- *  3. Erstellt privaten Sales-Chatraum mit Voice-Nachricht
- *  4. Push → Member landet im dedizierten Verkaufs-Chat
  */
 
 namespace Glulando\Services;
@@ -44,6 +39,7 @@ class SalesSignalDetector
             );
             if (empty($courses)) continue;
 
+            // Kommentare scannen
             $comments = $this->db->query(
                 "SELECT c.id, c.content, c.user_id, c.post_id, 'comment' as src, u.name as user_name, u.first_name
                  FROM comments c JOIN users u ON u.id = c.user_id JOIN posts p ON p.id = c.post_id
@@ -53,8 +49,9 @@ class SalesSignalDetector
                  ORDER BY c.created_at DESC LIMIT 10", [$wid, $wid]
             );
 
+            // Posts scannen — BUGFIX v4.1: kein doppeltes p.id
             $posts = $this->db->query(
-                "SELECT p.id as post_id, p.content, p.user_id, p.id, 'post' as src, u.name as user_name, u.first_name
+                "SELECT p.id, p.id as post_id, p.content, p.user_id, 'post' as src, u.name as user_name, u.first_name
                  FROM posts p JOIN users u ON u.id = p.user_id
                  WHERE p.webapp_id = ? AND p.is_ai_generated = 0 AND p.created_at > DATE_SUB(NOW(), INTERVAL 20 MINUTE) AND u.role = 'member'
                    AND p.id NOT IN (SELECT CAST(JSON_UNQUOTE(JSON_EXTRACT(signal_data, '$.post_id')) AS UNSIGNED)
@@ -73,7 +70,6 @@ class SalesSignalDetector
                 $postId = (int)$item->post_id;
                 $commentId = $src === 'comment' ? (int)$item->id : null;
 
-                // 1. Community-Reply queuen (oeffentlich, verzögert)
                 $delayMin = rand(3, 8);
                 try {
                     $this->db->insert(
@@ -86,13 +82,11 @@ class SalesSignalDetector
 
                 $this->markAsSalesHandled($wid, $postId, $commentId);
 
-                // 2. Signal tracken
                 SalesEscalationService::trackSignal($wid, (int)$item->user_id, $courseId, 'detected', [
                     'comment_id' => $commentId, 'post_id' => $postId, 'source' => $src,
                     'reason' => $result['reason'] ?? '', 'hook' => $hook, 'hook_type' => $result['hook_type'] ?? 'unknown',
                 ]);
 
-                // 3. Dedizierter Sales-Chatraum mit Voice-Clone (NEU v4.0)
                 try {
                     $salesRoom = new SalesChatRoomService();
                     $roomId = $salesRoom->createSalesRoom($wid, (int)$item->user_id, $courseId, $hook, $item->content);
@@ -124,7 +118,6 @@ class SalesSignalDetector
         foreach ($keywords as $kw) { if (str_contains($lower, $kw)) { $hasKeyword = true; break; } }
         if (!$hasQuestion && !$hasKeyword) return null;
 
-        // Max 1 Sales-Room pro Tag pro Member
         $today = $this->db->queryOne(
             "SELECT id FROM sales_chat_rooms WHERE webapp_id = ? AND user_id = ? AND created_at > CURDATE() LIMIT 1",
             [$wid, $item->user_id]
