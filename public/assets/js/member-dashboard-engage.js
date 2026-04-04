@@ -1,16 +1,17 @@
 /**
- * member-dashboard-engage.js v1.3 — Engagement Widgets
- * FIX: Widgets auf ALLEN Sections als Welcome-Screen zeigen.
- * Wird automatisch versteckt wenn User ein Item anklickt (Coach-Prompt, Chat etc.)
+ * member-dashboard-engage.js v1.4 — Engagement Widgets
+ * FIX: blockAutoOpen entfernt — verhinderte Gamification-Init.
+ * Engagement erscheint bei jedem Section-Wechsel als Welcome-Screen.
+ * Wird automatisch versteckt wenn User ein Item anklickt.
  */
 (function(){
 if(typeof Router==='undefined')return;
-var _injected=false,_data=null,_blocked=false;
+var _injected=false,_data=null;
 
 function ensureCSS(){
  if(document.getElementById('engage-css'))return;
  var l=document.createElement('link');l.id='engage-css';l.rel='stylesheet';
- l.href='/assets/css/member-engage.css?v=20260404-v003';document.head.appendChild(l);
+ l.href='/assets/css/member-engage.css?v=20260404-v004';document.head.appendChild(l);
 }
 
 /* --- Streak via localStorage --- */
@@ -144,7 +145,7 @@ function bindClicks(container){
  });
 }
 
-/* --- Welcome ersetzen (alle Sections) --- */
+/* --- Welcome ersetzen --- */
 function injectWelcome(wel){
  if(!_data)return;
  wel.style.cssText='width:100%;height:100%;overflow-y:auto;display:block;padding:0';
@@ -152,24 +153,10 @@ function injectWelcome(wel){
  bindClicks(wel);
 }
 
-/* --- Auto-Open auf Desktop verhindern --- */
-function blockAutoOpen(){
- if(_blocked)return;_blocked=true;
- var wait=setInterval(function(){
-  if(typeof WaDash==='undefined')return;
-  clearInterval(wait);
-  var orig=WaDash.selectItem;var firstCall=true;
-  WaDash.selectItem=function(id,item){
-   if(firstCall&&window.innerWidth>768){firstCall=false;return;}
-   firstCall=false;orig.call(WaDash,id,item);
-  };
- },50);
-}
-
 /* --- Hauptlogik --- */
 async function init(){
  if(_injected)return;_injected=true;
- ensureCSS();blockAutoOpen();
+ ensureCSS();
  _data=await loadAll();
  var wel=document.getElementById('wa-welcome');
  if(wel)injectWelcome(wel);
