@@ -1,5 +1,6 @@
 /**
- * admin-spaces.js — Community Spaces Verwaltung v1.1
+ * admin-spaces.js — Community Spaces Verwaltung v1.2
+ * v1.2: + Teaser-Text + Benefits fuer Premium Spaces
  * v1.1: + Bild-Upload fuer Space (image_url)
  */
 (function(){
@@ -31,11 +32,12 @@ async function loadList(){
         const thumb = s.image_url
             ? `<img src="${H.esc(s.image_url)}" style="width:48px;height:48px;border-radius:10px;object-fit:cover;flex-shrink:0;">`
             : `<div style="font-size:32px;flex-shrink:0;width:48px;text-align:center;">${H.esc(s.icon)}</div>`;
-        return `<div class="card mb-3 space-card" data-id="${s.id}" style="border-left:4px solid ${H.esc(s.color)}">
+        const isPremium = s.access_type!=='free';
+        return `<div class="card mb-3 space-card" data-id="${s.id}" style="border-left:4px solid ${H.esc(s.color)}${isPremium?';border:1.5px solid #F59E0B40':''}">
             <div class="card-body" style="display:flex;align-items:center;gap:16px;flex-wrap:wrap;">
                 ${thumb}
                 <div style="flex:1;min-width:150px;">
-                    <div class="font-semibold" style="font-size:16px;">${H.esc(s.name)}</div>
+                    <div class="font-semibold" style="font-size:16px;">${H.esc(s.name)}${isPremium?' <span style="display:inline-flex;align-items:center;gap:2px;background:linear-gradient(135deg,#F59E0B,#D97706);color:#fff;font-size:9px;font-weight:700;padding:1px 6px;border-radius:8px;vertical-align:middle;">Premium</span>':''}</div>
                     <div class="text-sm text-muted">${H.truncate(s.description,80)}</div>
                     <div class="flex gap-2 mt-2 flex-wrap">
                         <span class="badge ${ABADGE[s.access_type]||'badge-neutral'}">${ACCESS[s.access_type]||s.access_type}</span>
@@ -63,9 +65,10 @@ async function loadList(){
 
 function openModal(space){
     const isEdit = !!space;
-    const s = space || {name:'',description:'',icon:'&#x1F4AC;',color:'#6366F1',image_url:null,access_type:'free',price_eur:0,price_interval:'monthly',credit_cost:0,credit_interval:'once',drip_days:0,sort_order:0};
-
+    const s = space || {name:'',description:'',teaser_text:'',teaser_benefits:null,icon:'&#x1F4AC;',color:'#6366F1',image_url:null,access_type:'free',price_eur:0,price_interval:'monthly',credit_cost:0,credit_interval:'once',drip_days:0,sort_order:0};
+    const benefits = (()=>{try{const b=typeof s.teaser_benefits==='string'?JSON.parse(s.teaser_benefits):s.teaser_benefits;return Array.isArray(b)?b.join('\n'):'';}catch{return '';}})();
     let imageUrl = s.image_url || null;
+    const isPaid = s.access_type!=='free';
     const overlay = document.createElement('div');
     overlay.className = 'modal-overlay';
     overlay.innerHTML = `<div class="modal" style="max-width:520px;max-height:90vh;overflow-y:auto;">
@@ -82,7 +85,7 @@ function openModal(space){
                     <div>
                         <label class="btn btn-secondary btn-sm" style="cursor:pointer;">&#x1F4F7; Bild hochladen<input type="file" id="sp-img-input" accept="image/*" style="display:none;"></label>
                         ${imageUrl ? '<button class="btn btn-ghost btn-sm" id="sp-img-remove" style="color:var(--danger);margin-left:4px;">Entfernen</button>' : ''}
-                        <div class="text-sm text-muted" style="margin-top:4px;">Optional. Max 5 MB. Wird im Header angezeigt.</div>
+                        <div class="text-sm text-muted" style="margin-top:4px;">Optional. Wird im Header angezeigt.</div>
                     </div>
                 </div>
             </div>
@@ -102,6 +105,13 @@ function openModal(space){
                 <div class="form-group"><label class="form-label">Freischaltung nach X Tagen</label><input class="form-input" id="sp-drip" type="number" value="${s.drip_days}" min="0"></div>
             </div>
             ${isEdit&&s.access_type==='invite'?`<div class="form-group"><label class="form-label">Einladungscode</label><div class="flex gap-2"><input class="form-input" id="sp-invite" value="${H.esc(s.invite_code||'')}" readonly><button class="btn btn-secondary btn-sm" id="sp-regen">Neu</button></div></div>`:''}
+
+            <div id="sp-teaser-section" style="border-top:1px solid var(--border);padding-top:14px;margin-top:14px;${isPaid?'':'display:none;'}">
+                <div style="display:flex;align-items:center;gap:6px;margin-bottom:10px;"><span style="color:#F59E0B;">&#x1F451;</span><span class="form-label" style="margin:0;font-weight:700;">Premium-Vorschau f\u00FCr Nicht-Mitglieder</span></div>
+                <div class="form-group"><label class="form-label">Teaser-Text</label><textarea class="form-textarea" id="sp-teaser" rows="3" placeholder="Was erwartet den Member in diesem Space? z.B. 'Exklusive w\u00F6chentliche Strategien...'">${H.esc(s.teaser_text||'')}</textarea></div>
+                <div class="form-group"><label class="form-label">Benefits (eine pro Zeile)</label><textarea class="form-textarea" id="sp-benefits" rows="4" placeholder="W\u00F6chentliche Live-Q&amp;As\nExklusive Templates\nDirekter Coach-Zugang\n...">${H.esc(benefits)}</textarea><div class="text-sm text-muted" style="margin-top:4px;">Jede Zeile wird als Vorteil mit Checkmark angezeigt.</div></div>
+            </div>
+
             <div class="form-group"><label class="form-label">Sortierung</label><input class="form-input" id="sp-sort" type="number" value="${s.sort_order}" min="0"></div>
         </div>
         <div class="modal-footer"><button class="btn btn-ghost modal-close">Abbrechen</button><button class="btn btn-primary" id="sp-save">${isEdit?'Speichern':'Erstellen'}</button></div>
@@ -109,7 +119,6 @@ function openModal(space){
     document.body.appendChild(overlay);
     setTimeout(()=>overlay.classList.add('visible'),10);
 
-    // Bild-Upload
     overlay.querySelector('#sp-img-input')?.addEventListener('change', async e => {
         const file = e.target.files[0]; if(!file) return;
         if(file.size > 5*1024*1024){ Toast.error('Max 5 MB'); return; }
@@ -118,35 +127,30 @@ function openModal(space){
         try {
             const res = await fetch(API.base+'/admin/upload/image',{method:'POST',headers:{'Authorization':'Bearer '+State.token},credentials:'include',body:fd});
             const d = await res.json();
-            if(res.ok && d.data?.url){
-                imageUrl = d.data.url;
-                overlay.querySelector('#sp-img-preview').innerHTML = `<img src="${H.esc(imageUrl)}" style="width:100%;height:100%;object-fit:cover;">`;
-                Toast.success('Bild hochgeladen!');
-            } else Toast.error('Upload fehlgeschlagen');
+            if(res.ok && d.data?.url){ imageUrl = d.data.url; overlay.querySelector('#sp-img-preview').innerHTML = `<img src="${H.esc(imageUrl)}" style="width:100%;height:100%;object-fit:cover;">`; Toast.success('Bild hochgeladen!'); }
+            else Toast.error('Upload fehlgeschlagen');
         } catch{ Toast.error('Upload-Fehler'); }
         e.target.value = '';
     });
     overlay.querySelector('#sp-img-remove')?.addEventListener('click', () => {
-        imageUrl = null;
-        overlay.querySelector('#sp-img-preview').innerHTML = '<span class="text-muted" style="font-size:24px;">&#x1F4F7;</span>';
+        imageUrl = null; overlay.querySelector('#sp-img-preview').innerHTML = '<span class="text-muted" style="font-size:24px;">&#x1F4F7;</span>';
     });
 
     let selIcon = s.icon, selColor = s.color;
     overlay.querySelectorAll('.sp-icon-btn').forEach(b=> b.onclick = ()=>{
         overlay.querySelectorAll('.sp-icon-btn').forEach(x=>{x.style.outline='';x.classList.remove('active');});
-        b.style.outline='2px solid var(--primary)'; b.style.borderRadius='8px'; b.classList.add('active');
-        selIcon = b.dataset.icon;
+        b.style.outline='2px solid var(--primary)'; b.style.borderRadius='8px'; b.classList.add('active'); selIcon = b.dataset.icon;
     });
     overlay.querySelectorAll('.sp-color-btn').forEach(b=> b.onclick = ()=>{
         overlay.querySelectorAll('.sp-color-btn').forEach(x=>x.style.outlineWidth='0');
-        b.style.outline='3px solid var(--text)'; b.style.outlineOffset='2px';
-        selColor = b.dataset.color;
+        b.style.outline='3px solid var(--text)'; b.style.outlineOffset='2px'; selColor = b.dataset.color;
     });
     const access = overlay.querySelector('#sp-access');
     access.onchange = ()=>{
         overlay.querySelector('#sp-paid-opts').classList.toggle('hidden', access.value!=='paid');
         overlay.querySelector('#sp-credit-opts').classList.toggle('hidden', access.value!=='credits');
         overlay.querySelector('#sp-drip-opts').classList.toggle('hidden', access.value!=='drip');
+        overlay.querySelector('#sp-teaser-section').style.display = access.value==='free'?'none':'';
     };
     overlay.querySelectorAll('.modal-close').forEach(b=> b.onclick = close);
     overlay.addEventListener('click', e=>{ if(e.target===overlay) close(); });
@@ -157,9 +161,12 @@ function openModal(space){
         };
     }
     overlay.querySelector('#sp-save').onclick = async ()=>{
+        const benefitsRaw = (overlay.querySelector('#sp-benefits')?.value||'').split('\n').map(l=>l.trim()).filter(Boolean);
         const body = {
             name: overlay.querySelector('#sp-name').value.trim(),
             description: overlay.querySelector('#sp-desc').value.trim(),
+            teaser_text: overlay.querySelector('#sp-teaser')?.value.trim()||null,
+            teaser_benefits: benefitsRaw.length?benefitsRaw:null,
             icon: selIcon, color: selColor, image_url: imageUrl,
             access_type: access.value,
             price_eur: parseFloat(overlay.querySelector('#sp-price')?.value||0),
@@ -176,11 +183,6 @@ function openModal(space){
     function close(){ overlay.classList.remove('visible'); setTimeout(()=>overlay.remove(),300); }
 }
 
-function decodeHTMLEntities(str){
-    const el = document.createElement('span');
-    el.innerHTML = str;
-    return el.textContent;
-}
-
+function decodeHTMLEntities(str){ const el=document.createElement('span');el.innerHTML=str;return el.textContent; }
 Router.add('/admin/spaces', window.PageAdminSpaces, {auth:true, admin:true});
 })();
