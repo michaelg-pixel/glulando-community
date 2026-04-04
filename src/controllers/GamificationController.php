@@ -111,9 +111,27 @@ class GamificationController
         // Counter erhöhen
         $this->db->execute("UPDATE gamification_rewards SET current_redemptions = current_redemptions + 1 WHERE id = ?", [$rewardId]);
 
-        // Falls course: access_level auf 'free' für diesen User ist nicht direkt möglich,
-        // stattdessen prüfen wir bei Kursanzeige ob redeemed
-        Response::success(['reward' => $reward->title, 'points_spent' => $reward->points_cost], '🎉 Erfolgreich eingelöst!');
+        // Kurs-Enrollment anlegen (für Drip-Content-Startpunkt)
+        if ($reward->reward_type === 'course' && $reward->reward_reference_id) {
+            $courseId = (int)$reward->reward_reference_id;
+            $alreadyEnrolled = $this->db->queryOne(
+                "SELECT id FROM course_enrollments WHERE user_id = ? AND course_id = ? AND webapp_id = ?",
+                [$user->sub, $courseId, $webapp->id]
+            );
+            if (!$alreadyEnrolled) {
+                $this->db->insert(
+                    "INSERT INTO course_enrollments (user_id, course_id, webapp_id, source, status) VALUES (?, ?, ?, 'points', 'active')",
+                    [$user->sub, $courseId, $webapp->id]
+                );
+            }
+        }
+
+        $remaining = (int)$bal->total - $reward->points_cost;
+        Response::success([
+            'reward' => $reward->title,
+            'points_spent' => $reward->points_cost,
+            'points_remaining' => $remaining
+        ], '🎉 Erfolgreich eingelöst!');
     }
 
     // ─── MEMBER: Meine Einlösungen ──────────────────────────
