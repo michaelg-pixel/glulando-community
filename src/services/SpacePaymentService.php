@@ -1,7 +1,8 @@
 <?php
 /**
- * glulando.de — SpacePaymentService v1.0
- * Verarbeitet Stripe Webhooks fuer Space-Kaeufe + Abo-Verwaltung
+ * glulando.de — SpacePaymentService v1.1
+ * v1.1: + static dispatch() fuer Webhook-Integration
+ * v1.0: Verarbeitet Stripe Webhooks fuer Space-Kaeufe + Abo-Verwaltung
  */
 namespace Glulando\Services;
 
@@ -13,6 +14,19 @@ class SpacePaymentService
 
     public function __construct() { $this->db = Database::getInstance(); }
 
+    /** Zentraler Dispatcher — wird von BillingController::stripeWebhook aufgerufen */
+    public static function dispatch(string $type, array $object): void
+    {
+        $svc = new self();
+        match ($type) {
+            'checkout.session.completed'    => $svc->handleCheckoutCompleted($object),
+            'customer.subscription.deleted' => $svc->handleSubscriptionDeleted($object),
+            'invoice.payment_failed'        => $svc->handleInvoiceFailed($object),
+            'invoice.payment_succeeded'     => $svc->handleInvoicePaid($object),
+            default => null,
+        };
+    }
+
     /** Checkout abgeschlossen → Zugang gewaehren */
     public function handleCheckoutCompleted(array $session): void
     {
@@ -21,7 +35,6 @@ class SpacePaymentService
 
         $spaceId  = (int)($meta['space_id'] ?? 0);
         $userId   = (int)($meta['user_id'] ?? 0);
-        $webappId = (int)($meta['webapp_id'] ?? 0);
         if (!$spaceId || !$userId) return;
 
         $mode        = $session['mode'] ?? 'payment';
@@ -29,7 +42,6 @@ class SpacePaymentService
         $customerId  = $session['customer'] ?? null;
         $payType     = $mode === 'subscription' ? 'subscription' : 'once';
 
-        // Existierende Membership updaten oder neu erstellen
         $existing = $this->db->queryOne(
             "SELECT id FROM community_space_members WHERE space_id = ? AND user_id = ?",
             [$spaceId, $userId]
@@ -49,7 +61,6 @@ class SpacePaymentService
                 [$spaceId, $userId, $payType, $subId, $customerId]
             );
         }
-
         error_log("[SpacePayment] Zugang gewaehrt: User {$userId} → Space {$spaceId} ({$payType})");
     }
 
@@ -58,24 +69,23 @@ class SpacePaymentService
     {
         $subId = $sub['id'] ?? '';
         if (!$subId) return;
+        $member = $this->db->queryOne(
+            "SELECT id FROM community_space_members WHERE stripe_subscription_id = ?", [$subId]
+        );
+        if (!$member) return;
 
-        $affected = $this->db->execute(
-            "UPDATE community_space_members SET payment_status = 'cancelled'
-             WHERE stripe_subscription_id = ? AND payment_type = 'subscription'",
+        $this->db->execute(
+            "UPDATE community_space_members SET payment_status = 'cancelled' WHERE stripe_subscription_id = ?",
             [$subId]
         );
-
-        if ($affected) {
-            error_log("[SpacePayment] Abo gekuendigt, Zugang gesperrt: Sub {$subId}");
-        }
+        error_log("[SpacePayment] Abo gekuendigt, Zugang gesperrt: Sub {$subId}");
     }
 
-    /** Zahlung fehlgeschlagen → past_due markieren */
+    /** Zahlung fehlgeschlagen → past_due */
     public function handleInvoiceFailed(array $invoice): void
     {
         $subId = $invoice['subscription'] ?? '';
         if (!$subId) return;
-
         $this->db->execute(
             "UPDATE community_space_members SET payment_status = 'past_due'
              WHERE stripe_subscription_id = ? AND payment_type = 'subscription'",
@@ -88,27 +98,10 @@ class SpacePaymentService
     {
         $subId = $invoice['subscription'] ?? '';
         if (!$subId) return;
-
         $this->db->execute(
             "UPDATE community_space_members SET payment_status = 'active'
              WHERE stripe_subscription_id = ? AND payment_type = 'subscription'",
             [$subId]
         );
-    }
-
-    /** Pruefen ob ein Webhook Space-relevant ist */
-    public static function isSpacePurchase(array $session): bool
-    {
-        return ($session['metadata']['type'] ?? '') === 'space_purchase';
-    }
-
-    public static function isSpaceSubscription(string $subscriptionId): bool
-    {
-        $db = Database::getInstance();
-        $row = $db->queryOne(
-            "SELECT id FROM community_space_members WHERE stripe_subscription_id = ?",
-            [$subscriptionId]
-        );
-        return (bool)$row;
     }
 }
