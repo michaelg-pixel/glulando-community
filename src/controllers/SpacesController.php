@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando.de — Community Spaces Controller v1.8
- * v1.8: Members no longer charged credits — credit spaces are free to join
- * v1.7: auth() accepts ?webapp_id= for multi-community filtering (membership verified)
+ * glulando.de — Community Spaces Controller v1.9
+ * v1.9: memberFeed sucht Space per ID (kein webapp_id noetig), Access via Membership
+ * v1.8: Members no longer charged credits
  */
 namespace Glulando\Controllers;
 
@@ -12,14 +12,9 @@ use Glulando\Core\Response;
 class SpacesController
 {
     private Database $db;
-
-    public function __construct()
-    {
-        $this->db = Database::getInstance();
-    }
+    public function __construct() { $this->db = Database::getInstance(); }
 
     // ═══════ ADMIN: CRUD ═══════════════════════════════
-
     public function adminList(array $params): void
     {
         [, $webapp] = $this->auth();
@@ -151,29 +146,55 @@ class SpacesController
         if ($space->access_type === 'invite') { $code = trim($d['invite_code'] ?? ''); if ($code !== $space->invite_code) Response::error('Ungueltiger Einladungscode.', 403); }
         if ($space->access_type === 'drip') { $ms = $this->db->queryOne("SELECT created_at FROM users WHERE id = ?", [$user->sub]); $days = $ms ? (int)((time() - strtotime($ms->created_at)) / 86400) : 0; if ($days < $space->drip_days) Response::error("Freischaltung nach {$space->drip_days} Tagen.", 403); }
         if ($space->access_type === 'paid') Response::error('Bezahlte Spaces noch nicht aktiviert.', 501);
-        // v1.8: Credits-Spaces sind jetzt kostenlos — kein Abzug mehr
         $this->db->insert("INSERT INTO community_space_members (space_id, user_id, expires_at) VALUES (?, ?, ?)", [$id, $user->sub, null]);
         Response::success(null, 'Willkommen im Space!');
     }
 
+    /**
+     * v1.9: Space-Feed — sucht Space per ID ohne webapp_id-Einschraenkung.
+     * Access wird ueber Community-Membership oder Tenant-Zugehoerigkeit verifiziert.
+     */
     public function memberFeed(array $params): void
     {
-        [$user, $webapp] = $this->auth();
+        $user = $GLOBALS['auth_user'] ?? null;
+        if (!$user) { Response::error('Nicht autorisiert', 401); return; }
+
         $id = (int)($params['id'] ?? 0);
-        $space = $this->db->queryOne("SELECT * FROM community_spaces WHERE id = ? AND webapp_id = ? AND status = 'active'", [$id, $webapp->id]);
-        if (!$space) Response::error('Space nicht gefunden.', 404);
+
+        // v1.9: Space per ID finden (ohne webapp_id Filter)
+        $space = $this->db->queryOne("SELECT * FROM community_spaces WHERE id = ? AND status = 'active'", [$id]);
+        if (!$space) { Response::error('Space nicht gefunden.', 404); return; }
+
+        $spaceWebappId = (int)$space->webapp_id;
+
+        // Access pruefen: User muss Tenant ODER Community-Mitglied sein
+        $isTenant = $this->db->queryOne(
+            "SELECT id FROM users WHERE id = ? AND tenant_id = (SELECT tenant_id FROM webapps WHERE id = ?)",
+            [$user->sub, $spaceWebappId]
+        );
+        $isCommunityMember = $this->db->queryOne(
+            "SELECT id FROM user_community_memberships WHERE user_id = ? AND webapp_id = ?",
+            [$user->sub, $spaceWebappId]
+        );
+        if (!$isTenant && !$isCommunityMember) { Response::error('Kein Zugang.', 403); return; }
+
+        // Auto-Join fuer free/credits Spaces
         $isMember = $this->db->queryOne("SELECT id FROM community_space_members WHERE space_id = ? AND user_id = ?", [$id, $user->sub]);
-        if (!$isMember && ($space->access_type === 'free' || $space->access_type === 'credits')) { $this->db->insert("INSERT INTO community_space_members (space_id, user_id) VALUES (?, ?)", [$id, $user->sub]); $isMember = true; }
-        if (!$isMember) Response::error('Kein Zugang.', 403);
+        if (!$isMember && ($space->access_type === 'free' || $space->access_type === 'credits')) {
+            $this->db->insert("INSERT INTO community_space_members (space_id, user_id) VALUES (?, ?)", [$id, $user->sub]);
+            $isMember = true;
+        }
+        if (!$isMember) { Response::error('Kein Zugang.', 403); return; }
 
         $page = max(1, (int)($_GET['page'] ?? 1)); $limit = 20; $offset = ($page - 1) * $limit;
 
         $posts = $this->db->query(
-            "SELECT p.*, u.name, u.first_name, u.last_name, u.avatar_url, u.role as author_role
+            "SELECT p.*, u.name, u.first_name, u.last_name, u.avatar_url, u.role as author_role,
+                    p.display_name_override, p.avatar_url_override
              FROM posts p JOIN users u ON u.id = p.user_id
              WHERE p.space_id = ? AND p.webapp_id = ?
              ORDER BY p.is_pinned DESC, p.created_at DESC LIMIT ? OFFSET ?",
-            [$id, $webapp->id, $limit, $offset]
+            [$id, $spaceWebappId, $limit, $offset]
         );
 
         $postIds = array_column($posts, 'id');
@@ -186,7 +207,20 @@ class SpacesController
             foreach ($rows as $r) $reactionCounts[$r->post_id][$r->reaction_type] = (int)$r->cnt;
         }
         $formattedPosts = array_map(function($p) use ($user, $myReactions, $reactionCounts) {
-            return ['id'=>$p->id,'user_id'=>$p->user_id,'content'=>$p->content,'image_url'=>$p->image_url,'media_url'=>$p->media_url,'media_type'=>$p->media_type,'likes_count'=>(int)$p->likes_count,'comments_count'=>(int)$p->comments_count,'is_pinned'=>(bool)$p->is_pinned,'created_at'=>$p->created_at,'is_mine'=>(int)$p->user_id===(int)$user->sub,'liked_by_me'=>isset($myReactions[$p->id]),'my_reaction'=>$myReactions[$p->id]??null,'reaction_counts'=>$reactionCounts[$p->id]??[],'author'=>['name'=>$p->first_name?trim($p->first_name.' '.$p->last_name):$p->name,'avatar'=>$p->avatar_url,'role'=>$p->author_role]];
+            // v1.9: Fake-Member display_name_override nutzen
+            $authorName = $p->display_name_override ?: ($p->first_name ? trim($p->first_name.' '.$p->last_name) : $p->name);
+            $authorAvatar = $p->avatar_url_override ?: $p->avatar_url;
+            return [
+                'id'=>$p->id,'user_id'=>$p->user_id,'content'=>$p->content,
+                'image_url'=>$p->image_url,'media_url'=>$p->media_url,'media_type'=>$p->media_type,
+                'likes_count'=>(int)$p->likes_count,'comments_count'=>(int)$p->comments_count,
+                'is_pinned'=>(bool)$p->is_pinned,'created_at'=>$p->created_at,
+                'is_mine'=>(int)$p->user_id===(int)$user->sub,
+                'liked_by_me'=>isset($myReactions[$p->id]),
+                'my_reaction'=>$myReactions[$p->id]??null,
+                'reaction_counts'=>$reactionCounts[$p->id]??[],
+                'author'=>['name'=>$authorName,'avatar'=>$authorAvatar,'role'=>$p->author_role,'id'=>$p->user_id]
+            ];
         }, $posts);
         $members = $this->db->query("SELECT u.id, u.name, u.first_name, u.last_name, u.avatar_url FROM community_space_members sm JOIN users u ON u.id = sm.user_id WHERE sm.space_id = ? ORDER BY sm.joined_at DESC LIMIT 8", [$id]);
         $mc = $this->db->queryOne("SELECT COUNT(*) as cnt FROM community_space_members WHERE space_id = ?", [$id]);
