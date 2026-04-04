@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Cron Runner v4.4
+ * glulando.de — Cron Runner v4.5
+ * v4.5: + SpaceSeeding (minutely) — Fake Members + KI posten in Spaces
  * v4.4: + GC-Lifecycle (minutely) — Auto-Start, Auto-Pitch, Auto-End
  * v4.3: + GC-Autopilot (daily) — KI erstellt selbstständig Gruppencoachings
  * v4.2: + CourseEngagement (hourly) — Meilensteine feiern, Erfolgs-Posts
@@ -14,6 +15,7 @@ require_once __DIR__ . '/micro-content-runner.php';
 require_once __DIR__ . '/night-task-cron.php';
 require_once __DIR__ . '/bubble-enhanced-cron.php';
 require_once __DIR__ . '/space-autoreply-post-runner.php';
+require_once __DIR__ . '/space-seeding-runner.php';
 require_once __DIR__ . '/content-push-runner.php';
 require_once __DIR__ . '/autoreply-queue-v3.php';
 require_once __DIR__ . '/course-queue-runner.php';
@@ -44,6 +46,7 @@ if ($mode === 'minutely') {
     runHabitReminders();
     runScheduledMessages();
     runFakeMemberActivity();
+    runSpaceSeeding();
     runGcReminders();
     runCourseGenerationQueue();
     runSalesSignalDetector();
