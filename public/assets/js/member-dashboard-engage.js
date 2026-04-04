@@ -1,11 +1,7 @@
 /**
- * member-dashboard-engage.js v1.2 — Engagement Widgets
- * FIX: Nur bei Section "community" injizieren, nicht bei Coach/Rewards/etc.
- * 1. Dein n\u00e4chster Schritt (Kursfortschritt)
- * 2. Login-Streak + Wochentags-Dots
- * 3. Community-Highlights (Feed)
- * 4. Kurs-Teaser Cards
- * Null API-Kosten — nur bestehende DB-Endpoints.
+ * member-dashboard-engage.js v1.3 — Engagement Widgets
+ * FIX: Widgets auf ALLEN Sections als Welcome-Screen zeigen.
+ * Wird automatisch versteckt wenn User ein Item anklickt (Coach-Prompt, Chat etc.)
  */
 (function(){
 if(typeof Router==='undefined')return;
@@ -14,13 +10,7 @@ var _injected=false,_data=null,_blocked=false;
 function ensureCSS(){
  if(document.getElementById('engage-css'))return;
  var l=document.createElement('link');l.id='engage-css';l.rel='stylesheet';
- l.href='/assets/css/member-engage.css?v=20260404-v002';document.head.appendChild(l);
-}
-
-/* --- Aktive Section ermitteln --- */
-function getActiveSection(){
- var btn=document.querySelector('.wa-rb.active[data-s]');
- return btn?btn.dataset.s:'';
+ l.href='/assets/css/member-engage.css?v=20260404-v003';document.head.appendChild(l);
 }
 
 /* --- Streak via localStorage --- */
@@ -81,11 +71,11 @@ function findNext(courses,progress){
 }
 
 /* --- HTML rendern --- */
-function buildHTML(data,full){
+function buildHTML(data){
  var u=State.user,name=u?(u.first_name||u.name||''):'';
  var h=new Date().getHours(),g=h<12?'Guten Morgen':h>=17?'Guten Abend':'Guten Tag';
  var streak=updateStreak(),next=findNext(data.courses,data.progress);
- var html='<div class="engage-wrap'+(full?'':' engage-compact')+'">';
+ var html='<div class="engage-wrap">';
 
  html+='<div class="engage-greeting">'+g+(name?', '+H.esc(name):'')+'!</div>';
  html+='<div class="engage-sub">Dein \u00dcberblick f\u00fcr heute</div>';
@@ -123,7 +113,7 @@ function buildHTML(data,full){
  }
 
  // Community Highlights
- if(full&&data.feed.length){
+ if(data.feed.length){
   html+='<div class="engage-card"><div class="engage-card-title"><span>\uD83D\uDCAC</span> Community Highlights</div>';
   data.feed.slice(0,4).forEach(function(p){
    var an=(p.author&&p.author.name)||H.fullName(p)||'Mitglied';
@@ -136,7 +126,7 @@ function buildHTML(data,full){
  }
 
  // Badges
- if(full&&data.achievements.length){
+ if(data.achievements.length){
   html+='<div class="engage-card"><div class="engage-card-title"><span>\uD83C\uDFC6</span> Deine Badges</div>';
   html+='<div class="engage-badges">';
   data.achievements.slice(0,8).forEach(function(a){
@@ -154,28 +144,12 @@ function bindClicks(container){
  });
 }
 
-/* --- Desktop: Welcome ersetzen (NUR bei community-Section) --- */
-function tryInjectWelcome(wel){
+/* --- Welcome ersetzen (alle Sections) --- */
+function injectWelcome(wel){
  if(!_data)return;
- var sec=getActiveSection();
- // Nur bei community oder initial (kein aktiver Button)
- if(sec&&sec!=='community')return;
  wel.style.cssText='width:100%;height:100%;overflow-y:auto;display:block;padding:0';
- wel.innerHTML=buildHTML(_data,true);
+ wel.innerHTML=buildHTML(_data);
  bindClicks(wel);
-}
-
-/* --- Mobile: Compact-Header \u00fcber Liste --- */
-function injectMobileHeader(){
- if(!_data||window.innerWidth>768)return;
- var sec=getActiveSection();
- if(sec&&sec!=='community')return;
- var items=document.getElementById('wa-items');if(!items)return;
- var old=items.querySelector('.engage-mobile-header');if(old)old.remove();
- var div=document.createElement('div');div.className='engage-mobile-header';
- div.innerHTML=buildHTML(_data,false);
- items.insertBefore(div,items.firstChild);
- bindClicks(div);
 }
 
 /* --- Auto-Open auf Desktop verhindern --- */
@@ -198,16 +172,15 @@ async function init(){
  ensureCSS();blockAutoOpen();
  _data=await loadAll();
  var wel=document.getElementById('wa-welcome');
- if(wel)tryInjectWelcome(wel);
- injectMobileHeader();
+ if(wel)injectWelcome(wel);
 }
 
-/* MutationObserver: wa-welcome nur bei community-Section ersetzen */
+/* MutationObserver: wa-welcome immer ersetzen */
 new MutationObserver(function(muts){
  muts.forEach(function(m){m.addedNodes.forEach(function(n){
   if(n.nodeType!==1)return;
   var w=n.id==='wa-welcome'?n:n.querySelector&&n.querySelector('#wa-welcome');
-  if(w&&_data)tryInjectWelcome(w);
+  if(w&&_data)injectWelcome(w);
  });});
 }).observe(document.body,{childList:true,subtree:true});
 
