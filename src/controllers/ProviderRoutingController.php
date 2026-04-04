@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando.de — Provider Routing Controller v1.0
- * SuperAdmin: KI-Provider-Routing verwalten
+ * glulando.de — Provider Routing Controller v1.1
+ * v1.1: FIX ON DUPLICATE KEY UPDATE aktualisiert jetzt alle Felder
  * GET  /superadmin/provider-routing          → Alle Routen + Provider + Kosten
  * PATCH /superadmin/provider-routing         → Routing-Regel aktualisieren
  * POST /superadmin/provider-routing          → Neue Routing-Regel
@@ -122,20 +122,24 @@ class ProviderRoutingController
 
         $region   = $d['region'] ?? 'global';
         $priority = (int) ($d['priority'] ?? 1);
+        $costIn   = (float) ($d['cost_per_1k_input'] ?? 0);
+        $costOut  = (float) ($d['cost_per_1k_output'] ?? 0);
+        $maxTok   = (int) ($d['max_tokens'] ?? 4096);
+        $notes    = trim($d['notes'] ?? '');
 
         $this->db->execute(
             "INSERT INTO provider_routing
              (function_key, region, priority, provider_slug, model,
               cost_per_1k_input, cost_per_1k_output, max_tokens, active, notes)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
-             ON DUPLICATE KEY UPDATE provider_slug=VALUES(provider_slug), model=VALUES(model)",
-            [
-                $fk, $region, $priority, $prov, $mod,
-                (float)($d['cost_per_1k_input'] ?? 0),
-                (float)($d['cost_per_1k_output'] ?? 0),
-                (int)($d['max_tokens'] ?? 4096),
-                trim($d['notes'] ?? ''),
-            ]
+             ON DUPLICATE KEY UPDATE
+              provider_slug     = VALUES(provider_slug),
+              model             = VALUES(model),
+              cost_per_1k_input = VALUES(cost_per_1k_input),
+              cost_per_1k_output= VALUES(cost_per_1k_output),
+              max_tokens        = VALUES(max_tokens),
+              notes             = VALUES(notes)",
+            [$fk, $region, $priority, $prov, $mod, $costIn, $costOut, $maxTok, $notes]
         );
 
         Response::success(['message' => 'Routing-Regel erstellt.'], 201);
