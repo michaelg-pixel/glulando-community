@@ -1,22 +1,26 @@
 /**
- * member-dashboard-engage.js v1.1 — Engagement Widgets
+ * member-dashboard-engage.js v1.2 — Engagement Widgets
+ * FIX: Nur bei Section "community" injizieren, nicht bei Coach/Rewards/etc.
  * 1. Dein n\u00e4chster Schritt (Kursfortschritt)
  * 2. Login-Streak + Wochentags-Dots
  * 3. Community-Highlights (Feed)
  * 4. Kurs-Teaser Cards
  * Null API-Kosten — nur bestehende DB-Endpoints.
- * Desktop: Welcome-Bereich ersetzen + Auto-Open verhindern
- * Mobile: Engagement-Header \u00fcber Community-Liste
  */
 (function(){
 if(typeof Router==='undefined')return;
 var _injected=false,_data=null,_blocked=false;
 
-/* --- CSS lazy load --- */
 function ensureCSS(){
  if(document.getElementById('engage-css'))return;
  var l=document.createElement('link');l.id='engage-css';l.rel='stylesheet';
- l.href='/assets/css/member-engage.css?v=20260404-v001';document.head.appendChild(l);
+ l.href='/assets/css/member-engage.css?v=20260404-v002';document.head.appendChild(l);
+}
+
+/* --- Aktive Section ermitteln --- */
+function getActiveSection(){
+ var btn=document.querySelector('.wa-rb.active[data-s]');
+ return btn?btn.dataset.s:'';
 }
 
 /* --- Streak via localStorage --- */
@@ -83,9 +87,10 @@ function buildHTML(data,full){
  var streak=updateStreak(),next=findNext(data.courses,data.progress);
  var html='<div class="engage-wrap'+(full?'':' engage-compact')+'">';
 
- // Greeting + Streak
  html+='<div class="engage-greeting">'+g+(name?', '+H.esc(name):'')+'!</div>';
  html+='<div class="engage-sub">Dein \u00dcberblick f\u00fcr heute</div>';
+
+ // Streak
  html+='<div class="engage-streak"><div class="engage-streak-fire">\uD83D\uDD25</div>';
  html+='<div style="flex:1"><div style="display:flex;align-items:baseline;gap:6px">';
  html+='<span class="engage-streak-num">'+streak.count+'</span>';
@@ -149,9 +154,12 @@ function bindClicks(container){
  });
 }
 
-/* --- Desktop: Welcome ersetzen --- */
-function injectWelcome(wel){
+/* --- Desktop: Welcome ersetzen (NUR bei community-Section) --- */
+function tryInjectWelcome(wel){
  if(!_data)return;
+ var sec=getActiveSection();
+ // Nur bei community oder initial (kein aktiver Button)
+ if(sec&&sec!=='community')return;
  wel.style.cssText='width:100%;height:100%;overflow-y:auto;display:block;padding:0';
  wel.innerHTML=buildHTML(_data,true);
  bindClicks(wel);
@@ -160,6 +168,8 @@ function injectWelcome(wel){
 /* --- Mobile: Compact-Header \u00fcber Liste --- */
 function injectMobileHeader(){
  if(!_data||window.innerWidth>768)return;
+ var sec=getActiveSection();
+ if(sec&&sec!=='community')return;
  var items=document.getElementById('wa-items');if(!items)return;
  var old=items.querySelector('.engage-mobile-header');if(old)old.remove();
  var div=document.createElement('div');div.className='engage-mobile-header';
@@ -176,7 +186,6 @@ function blockAutoOpen(){
   clearInterval(wait);
   var orig=WaDash.selectItem;var firstCall=true;
   WaDash.selectItem=function(id,item){
-   // Auf Desktop: ersten Auto-Open-Call \u00fcberspringen
    if(firstCall&&window.innerWidth>768){firstCall=false;return;}
    firstCall=false;orig.call(WaDash,id,item);
   };
@@ -188,19 +197,17 @@ async function init(){
  if(_injected)return;_injected=true;
  ensureCSS();blockAutoOpen();
  _data=await loadAll();
- // Desktop: Welcome sofort rendern
  var wel=document.getElementById('wa-welcome');
- if(wel)injectWelcome(wel);
- // Mobile: Header injizieren
+ if(wel)tryInjectWelcome(wel);
  injectMobileHeader();
 }
 
-/* MutationObserver: wa-welcome erneut ersetzen (nach Section-Switch) */
+/* MutationObserver: wa-welcome nur bei community-Section ersetzen */
 new MutationObserver(function(muts){
  muts.forEach(function(m){m.addedNodes.forEach(function(n){
   if(n.nodeType!==1)return;
   var w=n.id==='wa-welcome'?n:n.querySelector&&n.querySelector('#wa-welcome');
-  if(w&&_data){injectWelcome(w);injectMobileHeader();}
+  if(w&&_data)tryInjectWelcome(w);
  });});
 }).observe(document.body,{childList:true,subtree:true});
 
