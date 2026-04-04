@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — SuperAdmin Routes v7
+ * glulando — SuperAdmin Routes v8
+ * v8: + Provider Routing (GET/PATCH/POST/DELETE)
  * v7: + GET affiliates/fraud-stats
  */
 
@@ -13,6 +14,7 @@ use Glulando\Controllers\ComplianceController;
 use Glulando\Controllers\SupportController;
 use Glulando\Controllers\TutorialVideoController;
 use Glulando\Controllers\PayoutController;
+use Glulando\Controllers\ProviderRoutingController;
 use Glulando\Middleware\AuthMiddleware;
 use Glulando\Middleware\RoleMiddleware;
 
@@ -49,6 +51,12 @@ return function ($router) {
         $r->get('/credit-costs', [SuperAdminCreditCostController::class, 'index']);
         $r->patch('/credit-costs', [SuperAdminCreditCostController::class, 'bulkUpdate']);
         $r->post('/credit-costs', [SuperAdminCreditCostController::class, 'create']);
+
+        // Provider Routing — static routes BEFORE {id}
+        $r->get('/provider-routing', [ProviderRoutingController::class, 'index']);
+        $r->patch('/provider-routing', [ProviderRoutingController::class, 'update']);
+        $r->post('/provider-routing', [ProviderRoutingController::class, 'create']);
+        $r->delete('/provider-routing/{id}', [ProviderRoutingController::class, 'delete']);
 
         // Settings
         $r->get('/settings', [SuperAdminController::class, 'settings']);
