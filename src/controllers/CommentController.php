@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Comment Controller v1.8
+ * glulando.de — Comment Controller v1.9
+ * v1.9: + Gamification-Hook onCommentCreated
  * v1.8: Bump last_activity_at auf Post bei neuem Kommentar (Feed-Sortierung)
  * v1.7: CommentNotificationService — push + in-app for post/comment authors
  */
@@ -11,6 +12,7 @@ use Glulando\Core\Database;
 use Glulando\Core\Response;
 use Glulando\Services\SpaceAiConfigService;
 use Glulando\Services\CommentNotificationService;
+use Glulando\Services\MemberActivityHooks;
 
 class CommentController
 {
@@ -61,6 +63,9 @@ class CommentController
             $userName = $this->db->queryOne("SELECT name FROM users WHERE id = ?", [$user->sub]);
             (new CommentNotificationService())->notify($postId, $commentId, $userName->name ?? 'Jemand', (int)$user->sub);
         } catch (\Throwable $e) { error_log("CommentCtrl notify: " . $e->getMessage()); }
+
+        // v1.9: Gamification-Hook
+        try { MemberActivityHooks::onCommentCreated((int)$user->sub, (int)$webapp->id, $commentId); } catch (\Throwable $e) {}
 
         $aiQueued = false;
         if (!$post->chat_room_id) {
