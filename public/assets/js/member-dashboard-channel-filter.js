@@ -1,15 +1,13 @@
 /**
- * member-dashboard-channel-filter.js v1.0
- * Adds community filter pills to the channels section.
- * When member is in multiple communities, they can filter channels by community.
- * Loads AFTER member-dashboard-wa.js + member-dashboard-community-filter.js
+ * member-dashboard-channel-filter.js v1.1
+ * v1.1: FIX — ico + image_url im Item-Objekt beim Space-Klick (behebt "undefined" Header)
+ * v1.0: Community filter pills for channels section
  */
 (function(){
 if(typeof WaDash==='undefined')return;
 
 var _allSpaces=[],_communities=[],_selCom='all',_origSwitch=WaDash.switchSection;
 
-/* Override switchSection to intercept channels */
 WaDash.switchSection=function(s,isInit){
  if(s==='channels'){
   _selCom='all';
@@ -26,7 +24,6 @@ async function loadAllChannels(){
  if(!box)return;
  box.innerHTML='<div class="wa-empty">Lade Kan\u00e4le...</div>';
 
- /* 1. Get joined communities */
  try{
   var r=await API.get('/hub/communities');
   _communities=(r&&r.communities)?r.communities:[];
@@ -37,7 +34,6 @@ async function loadAllChannels(){
   return;
  }
 
- /* 2. Fetch spaces from each community in parallel */
  var promises=_communities.map(function(c){
   return API.get('/spaces?webapp_id='+c.webapp_id).then(function(res){
    var spaces=(res&&res.spaces)?res.spaces:[];
@@ -48,10 +44,10 @@ async function loadAllChannels(){
  var results=await Promise.all(promises);
  _allSpaces=[].concat.apply([],results);
 
- /* 3. Render filter pills */
- renderCommunityPills(fl);
+ /* Global cache fuer Space-Icons Patch */
+ window._waSpacesCache = _allSpaces;
 
- /* 4. Render filtered list */
+ renderCommunityPills(fl);
  renderFilteredChannels(box);
 }
 
@@ -94,7 +90,6 @@ function renderFilteredChannels(box){
   return;
  }
 
- /* Group by community if showing all */
  var html='';
  if(_selCom==='all'&&_communities.length>1){
   var grouped={};
@@ -114,37 +109,49 @@ function renderFilteredChannels(box){
 
  box.innerHTML=html;
 
- /* Bind clicks */
  box.querySelectorAll('.wa-it[data-id]').forEach(function(el){
   el.addEventListener('click',function(){
    var sid=el.dataset.id.replace('sp-','');
    var sp=_allSpaces.find(function(s){return''+s.id===sid;});
    if(!sp)return;
-   /* Store community context for API filter */
    try{localStorage.setItem('gl_last_community',''+sp._community_id);}catch(e){}
-   var item={id:el.dataset.id,type:'space',name:sp.name||'Space',raw:sp};
+   /* v1.1: ico + avatar im Item damit panelHead korrekt rendert */
+   var item={
+    id:el.dataset.id,
+    type:'space',
+    name:sp.name||'Space',
+    ico:sp.icon||'&#128172;',
+    avatar:sp.image_url||null,
+    raw:sp
+   };
    if(typeof WaDash!=='undefined')WaDash.selectItem(el.dataset.id,item);
   });
  });
 }
 
 function spaceItemHtml(s){
- var ico=s.icon||'&#127760;';
  var col=s.color||'#6366F1';
+ var pc=parseInt(s.post_count)||0;
+ var avHtml='';
+ if(s.image_url){
+  avHtml='<img src="'+H.esc(s.image_url)+'" style="width:100%;height:100%;object-fit:cover;border-radius:12px">';
+ } else {
+  avHtml=s.icon||'&#128172;';
+ }
  return '<div class="wa-it" data-id="sp-'+s.id+'">'
-  +'<div class="wa-it-av" style="border-radius:12px;background:'+col+'15;color:'+col+';font-size:20px">'+ico+'</div>'
+  +'<div class="wa-it-av" style="border-radius:12px;background:'+col+'15;font-size:20px;display:flex;align-items:center;justify-content:center">'+avHtml+'</div>'
   +'<div class="wa-it-info">'
   +'<div class="wa-it-name">'+H.esc(s.name||'Space')+'</div>'
-  +'<div class="wa-it-msg">'+(s.description?H.truncate(s.description,50):(s.member_count||0)+' Mitglieder')+'</div>'
+  +'<div class="wa-it-msg">'+H.esc(s.description?H.truncate(s.description,45):'')
+  +(pc>0?' <span style="background:#25d366;color:#fff;font-size:10px;font-weight:700;padding:1px 6px;border-radius:8px">'+pc+'</span>':'')
+  +'</div>'
   +'</div></div>';
 }
 
-/* Prevent the original community-filter from restricting /spaces in channels mode */
 var _currentSection='community';
 var _origSwitchTrack=WaDash.switchSection;
 var _alreadyWrapped=(_origSwitchTrack!==_origSwitch);
 if(!_alreadyWrapped){
- /* Track current section for API filter bypass */
  var __sw=WaDash.switchSection;
  WaDash.switchSection=function(s,init){
   _currentSection=s;
