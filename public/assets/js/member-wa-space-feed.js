@@ -1,8 +1,7 @@
 /**
- * member-wa-space-feed.js v1.0
- * Patches WaContent.open for type==='space' to use card-feed layout
- * with full composer (text, image, video, AI) and correct API endpoints.
- * Uses /spaces/{id}/feed (GET) and POST /posts with space_id.
+ * member-wa-space-feed.js v1.1
+ * v1.1: Reactions, Kommentare, Bookmark, Delete — nutzt shared community-helpers
+ * v1.0: Card layout, correct API endpoints, composer
  */
 (function(){
 'use strict';
@@ -44,7 +43,6 @@ function openSpaceFeed(item){
      '<label style="display:flex;align-items:center;gap:4px;padding:5px 10px;border-radius:8px;border:none;background:#f3f4f6;cursor:pointer;font-size:12px;color:#374151">&#127909; Video<input type="file" id="sf-vid" accept="video/mp4,video/webm" style="display:none"></label>'+
      '<button id="sf-ai" style="display:flex;align-items:center;gap:4px;padding:5px 10px;border-radius:8px;border:none;background:#f3f4f6;cursor:pointer;font-size:12px;color:#374151;font-family:inherit">&#10024; KI</button>'+
     '</div><div style="display:flex;align-items:center;gap:8px">'+
-     '<span style="font-size:11px;color:#9ca3af" id="sf-char">0/5000</span>'+
      '<button class="btn btn-ghost btn-sm" id="sf-cancel">Abbrechen</button>'+
      '<button class="btn btn-primary btn-sm" id="sf-send" style="border-radius:8px;padding:6px 18px">Posten</button>'+
     '</div></div>'+
@@ -59,10 +57,6 @@ function openSpaceFeed(item){
   e.stopPropagation();toggleComposer();
  });
  document.getElementById('sf-cancel')?.addEventListener('click',function(){toggleComposer(false);clearMedia();});
- var ta=document.getElementById('sf-ta');
- if(ta)ta.addEventListener('input',function(){
-  var ch=document.getElementById('sf-char');if(ch)ch.textContent=ta.value.length+'/5000';
- });
  document.getElementById('sf-img')?.addEventListener('change',function(e){handleUpload(e.target.files[0],'image');e.target.value='';});
  document.getElementById('sf-vid')?.addEventListener('change',function(e){handleUpload(e.target.files[0],'video');e.target.value='';});
  document.getElementById('sf-ai')?.addEventListener('click',doAI);
@@ -76,7 +70,6 @@ function toggleComposer(force){
  c.style.display=_composerOpen?'block':'none';
  if(_composerOpen){var ta=document.getElementById('sf-ta');if(ta)ta.focus();}
 }
-
 function clearMedia(){
  _mediaUrl=null;_mediaType=null;
  var p=document.getElementById('sf-preview');if(p){p.innerHTML='';p.style.display='none';}
@@ -86,19 +79,19 @@ async function handleUpload(file,type){
  if(!file)return;
  var max=type==='video'?50:5;
  if(file.size>max*1024*1024){Toast.error('Max '+max+' MB');return;}
- Toast.info((type==='video'?'Video':'Bild')+' wird hochgeladen...');
+ Toast.info('Wird hochgeladen...');
  var fd=new FormData();fd.append('file',file);fd.append('type',type);
  try{
   var r=await fetch(API.base+'/upload/media',{method:'POST',headers:{'Authorization':'Bearer '+State.token},credentials:'include',body:fd});
   if(!r.ok){Toast.error('Upload fehlgeschlagen');return;}
   var d=await r.json();var url=d?.data?.url||d?.url;
-  if(!url){Toast.error('Keine URL erhalten');return;}
+  if(!url){Toast.error('Keine URL');return;}
   _mediaUrl=url;_mediaType=type;
   var p=document.getElementById('sf-preview');if(p){
    p.style.display='block';
    p.innerHTML='<div style="position:relative;display:inline-block;border-radius:8px;overflow:hidden;border:1px solid #e5e7eb">'+
-    (type==='video'?'<video src="'+H.esc(url)+'" controls muted style="height:80px;max-width:140px;display:block;object-fit:cover"></video>':'<img src="'+H.esc(url)+'" style="height:80px;max-width:140px;display:block;object-fit:cover">')+
-    '<button onclick="this.parentElement.remove();document.getElementById(\'sf-preview\').style.display=\'none\'" style="position:absolute;top:3px;right:3px;width:20px;height:20px;border-radius:50%;background:rgba(0,0,0,.7);color:#fff;border:none;cursor:pointer;font-size:10px;display:flex;align-items:center;justify-content:center">&#10005;</button></div>';
+    (type==='video'?'<video src="'+H.esc(url)+'" controls muted style="height:80px;display:block"></video>':'<img src="'+H.esc(url)+'" style="height:80px;display:block;object-fit:cover">')+
+    '<button onclick="this.parentElement.remove();document.getElementById(\'sf-preview\').style.display=\'none\'" style="position:absolute;top:2px;right:2px;width:18px;height:18px;border-radius:50%;background:rgba(0,0,0,.7);color:#fff;border:none;cursor:pointer;font-size:9px">&#10005;</button></div>';
   }
   Toast.success('Bereit!');
  }catch(e){Toast.error('Upload-Fehler');}
@@ -108,7 +101,7 @@ async function doAI(){
  var ta=document.getElementById('sf-ta');if(!ta||!ta.value.trim()){Toast.error('Schreib zuerst etwas');return;}
  var btn=document.getElementById('sf-ai');if(btn){btn.disabled=true;btn.textContent='...';}
  try{var r=await API.post('/community/improve-text',{text:ta.value.trim()});
-  if(r?.improved_text){ta.value=r.improved_text;ta.dispatchEvent(new Event('input'));Toast.success('Verbessert!');}
+  if(r?.improved_text){ta.value=r.improved_text;Toast.success('Verbessert!');}
  }catch(e){Toast.error('KI-Fehler');}
  if(btn){btn.disabled=false;btn.innerHTML='&#10024; KI';}
 }
@@ -133,32 +126,19 @@ async function loadSpaceFeed(append){
  var box=document.getElementById('sf-cards');if(!box)return;
  if(!append){_page=1;_hasMore=true;box.innerHTML='<div style="text-align:center;padding:20px;opacity:.4">Lade...</div>';}
  if(_loading||!_hasMore)return;_loading=true;
- var sid=_spaceCtx.raw.id;
  try{
-  var r=await API.get('/spaces/'+sid+'/feed?page='+_page);
-  var posts=r?.posts||[];
+  var r=await API.get('/spaces/'+_spaceCtx.raw.id+'/feed?page='+_page);
+  var posts=r?.posts||[];var uid=r?.current_user_id||State.user?.id;
   if(!append)box.innerHTML='';
   if(!posts.length&&_page===1){
-   box.innerHTML='<div style="text-align:center;padding:40px;opacity:.4"><div style="font-size:32px;margin-bottom:6px">&#128221;</div>Noch keine Beitr\u00e4ge — sei der Erste!</div>';
+   box.innerHTML='<div style="text-align:center;padding:40px;opacity:.4"><div style="font-size:32px;margin-bottom:6px">&#128221;</div>Noch keine Beitr\u00e4ge &mdash; sei der Erste!</div>';
    _loading=false;return;
   }
-  posts.forEach(function(p){
-   var el=document.createElement('div');el.className='wfc-card';el.dataset.postId=p.id;
-   var a=p.author||{},isCoach=a.role==='admin'||a.role==='superadmin';
-   var avBg=isCoach?'#00a884':'#6366f1';
-   var avH=a.avatar?'<img src="'+H.esc(a.avatar)+'" loading="lazy">':(a.name||'?')[0].toUpperCase();
-   el.innerHTML='<div class="wfc-head"><div class="wfc-av" style="background:'+avBg+'">'+avH+'</div>'+
-    '<div style="flex:1;min-width:0"><div class="wfc-name">'+H.esc(a.name||'Mitglied')+
-    (isCoach?' <span class="wfc-badge">Coach</span>':'')+'</div>'+
-    '<div class="wfc-time">'+H.ago(p.created_at)+'</div></div></div>'+
-    '<div class="wfc-body">'+H.esc(p.content||'').replace(/\n/g,'<br>')+'</div>'+
-    (p.image_url?'<div class="wfc-media"><img src="'+H.esc(p.image_url)+'" loading="lazy"></div>':'')+
-    (p.media_url&&p.media_type==='video'?'<div class="wfc-media"><video src="'+H.esc(p.media_url)+'" controls></video></div>':'')+
-    '<div class="wfc-stats"><span>'+(p.likes_count||0)+' Likes</span><span>'+(p.comments_count||0)+' Kommentare</span></div>';
-   box.appendChild(el);
-  });
-  var tp=r?.pagination?.total_pages||Math.ceil((r?.member_count||posts.length)/20)||1;
-  if(_page>=tp||posts.length<20)_hasMore=false;
+  var frag=document.createElement('div');
+  frag.innerHTML=posts.map(function(p){return renderCard(p,uid);}).join('');
+  bindCardEvents(frag);
+  while(frag.firstChild)box.appendChild(frag.firstChild);
+  if(posts.length<20)_hasMore=false;
   if(_hasMore){
    var lm=document.createElement('div');lm.style.cssText='text-align:center;padding:16px;cursor:pointer;color:#00a884;font-weight:600;font-size:14px';
    lm.textContent='\u2193 Mehr laden';
@@ -167,5 +147,53 @@ async function loadSpaceFeed(append){
   }
  }catch(e){if(!append)box.innerHTML='<div style="text-align:center;padding:40px;opacity:.4">Fehler beim Laden</div>';}
  _loading=false;
+}
+
+function renderCard(p,uid){
+ var a=p.author||{},isCoach=a.role==='admin'||a.role==='superadmin';
+ var avBg=isCoach?'#00a884':'#6366f1';
+ var avH=a.avatar?'<img src="'+H.esc(a.avatar)+'" loading="lazy">':(a.name||'?')[0].toUpperCase();
+ var isMine=(parseInt(p.user_id)===parseInt(uid));
+ var rc=p.reaction_counts||{};
+ var badge=isCoach?'<span class="wfc-badge">Coach</span>':'';
+ var pin=p.is_pinned?'<span class="wfc-pin">&#128204;</span>':'';
+ var media=(typeof renderMedia==='function')?renderMedia(p):'';
+ var rBar=(typeof reactionBar==='function')?reactionBar(p.id,p.my_reaction,rc):'';
+ var cCount=p.comments_count||0;
+ var acts=[];
+ if(isMine)acts.push('<button class="delete-post" data-id="'+p.id+'" style="background:none;border:none;cursor:pointer;padding:2px;color:#8696a0;font-size:14px">&#128465;</button>');
+ acts.push('<button class="bookmark-btn" data-id="'+p.id+'" style="background:none;border:none;cursor:pointer;padding:2px;color:'+(p.bookmarked_by_me?'#00a884':'#8696a0')+';font-size:14px">'+(p.bookmarked_by_me?'&#128278;':'&#127991;')+'</button>');
+
+ return '<div class="wfc-card feed-post" data-post-id="'+p.id+'" data-author-id="'+(a.id||'')+'">'+
+  '<div class="wfc-head"><div class="wfc-av" style="background:'+avBg+'">'+avH+'</div>'+
+  '<div style="flex:1;min-width:0"><div class="wfc-name">'+H.esc(a.name||'Mitglied')+' '+badge+' '+pin+'</div>'+
+  '<div class="wfc-time">'+(typeof glTime==='function'?glTime(p.created_at):H.ago(p.created_at))+'</div></div>'+
+  '<div style="display:flex;gap:2px">'+acts.join('')+'</div></div>'+
+  '<div class="wfc-body post-content" data-raw="'+H.esc(p.content||'')+'" data-role="'+(a.role||'member')+'">'+(typeof renderContent==='function'?renderContent(p.content,a.role):H.esc(p.content||''))+'</div>'+
+  media+
+  '<div class="wfc-stats"><span>'+rBar+'</span>'+
+  '<span class="comment-toggle" data-id="'+p.id+'" style="cursor:pointer">'+cCount+' Kommentar'+(cCount!==1?'e':'')+'</span></div>'+
+  '<div class="wfc-actions"><button class="comment-toggle" data-id="'+p.id+'" style="flex:1;padding:8px 0;background:none;border:none;cursor:pointer;font-size:12px;color:#8696a0;font-family:inherit">&#128172; Kommentieren</button></div>'+
+  '<div class="wfc-comments comments-section" id="comments-'+p.id+'" style="display:none;border-top:1px solid #e5e7eb;padding:10px 12px;background:#f0f2f5"></div>'+
+  '</div>';
+}
+
+function bindCardEvents(container){
+ if(typeof bindSharedPostEvents==='function')bindSharedPostEvents(container,loadSpaceFeed,false);
+ container.querySelectorAll('.comment-toggle').forEach(function(b){
+  b.addEventListener('click',async function(){
+   var id=b.dataset.id,sec=document.getElementById('comments-'+id);if(!sec)return;
+   if(sec.style.display!=='none'){sec.style.display='none';return;}
+   sec.style.display='block';
+   if(typeof loadAndRenderComments==='function')await loadAndRenderComments(id,sec,false);
+  });
+ });
+ container.querySelectorAll('.post-img').forEach(function(img){
+  img.addEventListener('click',function(){
+   var ov=document.createElement('div');ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.85);display:flex;align-items:center;justify-content:center;z-index:9999;cursor:zoom-out;padding:16px';
+   ov.innerHTML='<img src="'+img.src+'" style="max-width:95%;max-height:90vh;border-radius:8px;object-fit:contain">';
+   ov.onclick=function(){ov.remove();};document.body.appendChild(ov);
+  });
+ });
 }
 })();
