@@ -1,7 +1,8 @@
 <?php
 /**
- * glulando — CommunityNicheController v1.1
- * v1.1: Fix — Auth erlaubt admin + superadmin (nicht nur superadmin)
+ * glulando — CommunityNicheController v1.2
+ * v1.2: Fix — Nische-Keyword akzeptieren + an Service weiterleiten
+ * v1.1: Fix — Auth erlaubt admin + superadmin
  * Endpoints: Nischen-Recherche + Fake-Member-Seed f\u{00fc}r Bulk-Generator
  */
 namespace Glulando\Controllers;
@@ -30,7 +31,7 @@ class CommunityNicheController
 
     /**
      * POST /admin/communities/niche-research
-     * KI recherchiert lukrative Nischen
+     * KI recherchiert lukrative Nischen (optional gefiltert nach Keyword)
      */
     public function researchNiches(array $params = []): void
     {
@@ -40,10 +41,11 @@ class CommunityNicheController
 
         $count = max(3, min(20, (int)($d['count'] ?? 8)));
         $lang = in_array($d['language'] ?? '', ['de', 'en']) ? $d['language'] : 'de';
+        $niche = trim($d['niche'] ?? '');
 
         try {
             $svc = new BulkNicheResearchService();
-            $niches = $svc->researchNiches($count, $lang, $wid);
+            $niches = $svc->researchNiches($count, $lang, $wid, $niche);
             Response::success([
                 'niches' => $niches,
                 'count' => count($niches),
@@ -56,7 +58,6 @@ class CommunityNicheController
 
     /**
      * POST /admin/communities/seed-fake-members
-     * Erstellt Fake Members f\u{00fc}r mehrere Communities gleichzeitig
      */
     public function seedFakeMembers(array $params = []): void
     {
