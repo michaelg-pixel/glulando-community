@@ -1,7 +1,8 @@
 <?php
 /**
- * glulando.de — Niche Research Controller v1.2
- * v1.2: + Zielmarkt-Awareness — KI passt Nischen & Preise an Kaufkraft an
+ * glulando.de — Niche Research Controller v1.3
+ * v1.3: Markt wird in DB gespeichert + bei loadMore wiederverwendet
+ * v1.2: + Zielmarkt-Awareness
  * v1.1: + Preisstruktur-Awareness
  */
 
@@ -17,7 +18,7 @@ class NicheResearchController
     private Database $db;
     private AiService $ai;
 
-    private const MARKET_CONTEXT = [
+    public const MARKET_CONTEXT = [
         'DE' => ['name' => 'Deutschland/DACH', 'currency' => 'EUR', 'symbol' => "\u{20AC}", 'ppp' => 1.0,
             'notes' => 'Hohe Kaufkraft. Zertifikate/Weiterbildung sehr gefragt. Datenschutz wichtig. Preise wie EU-Standard.'],
         'US' => ['name' => 'USA', 'currency' => 'USD', 'symbol' => '$', 'ppp' => 1.0,
@@ -73,7 +74,10 @@ class NicheResearchController
         $market   = trim($input['market'] ?? '');
         if (empty($niche)) { Response::error('Bitte gib eine Nische ein.', 422); return; }
 
-        $researchId = $this->db->insert("INSERT INTO niche_research (webapp_id, niche_input, language, status, total_courses) VALUES (?, ?, ?, 'researching', ?)", [$wid, $niche, $language, $count]);
+        $researchId = $this->db->insert(
+            "INSERT INTO niche_research (webapp_id, niche_input, language, market, status, total_courses) VALUES (?, ?, ?, ?, 'researching', ?)",
+            [$wid, $niche, $language, $market, $count]
+        );
 
         $batchSize = min($count, 20);
         $suggestions = $this->generateSuggestions($wid, $niche, $language, $batchSize, [], $market);
@@ -96,7 +100,8 @@ class NicheResearchController
 
         $existing    = json_decode($research->course_suggestions ?: '[]', true);
         $existTitles = array_column($existing, 'title');
-        $newBatch = $this->generateSuggestions($wid, $research->niche_input, $research->language, $count, $existTitles, '');
+        $storedMarket = $research->market ?? '';
+        $newBatch = $this->generateSuggestions($wid, $research->niche_input, $research->language, $count, $existTitles, $storedMarket);
         $merged   = array_merge($existing, $newBatch);
 
         $this->db->execute("UPDATE niche_research SET course_suggestions = ?, total_courses = ? WHERE id = ?", [json_encode($merged), count($merged), $researchId]);
@@ -134,7 +139,7 @@ class NicheResearchController
     {
         $this->auth();
         $wid = $GLOBALS['webapp_id'] ?? 0;
-        $list = $this->db->query("SELECT id, niche_input, language, status, total_courses, completed_courses, created_at FROM niche_research WHERE webapp_id = ? ORDER BY created_at DESC LIMIT 20", [$wid]);
+        $list = $this->db->query("SELECT id, niche_input, language, market, status, total_courses, completed_courses, created_at FROM niche_research WHERE webapp_id = ? ORDER BY created_at DESC LIMIT 20", [$wid]);
         Response::success(['researches' => $list]);
     }
 
@@ -150,6 +155,16 @@ class NicheResearchController
         Response::success($research);
     }
 
+    /**
+     * Baut den Markt-Prompt-Block fuer externe Nutzung (z.B. Pipeline)
+     */
+    public static function getMarketPromptBlock(string $market): string
+    {
+        if (empty($market) || !isset(self::MARKET_CONTEXT[$market])) return '';
+        $m = self::MARKET_CONTEXT[$market];
+        return "\nZIELMARKT: {$m['name']}\nWaehrung: {$m['currency']} ({$m['symbol']})\nKaufkraft: {$m['ppp']}x\nMarkt-Info: {$m['notes']}\nWICHTIG: Passe alle Inhalte, Beispiele und Referenzen an diesen Markt an. Verwende kulturell relevante Beispiele.";
+    }
+
     private function generateSuggestions(int $wid, string $niche, string $lang, int $count, array $exclude, string $market = ''): array
     {
         $langLabel = $lang === 'en' ? 'English' : 'German';
@@ -160,8 +175,6 @@ class NicheResearchController
         }
 
         $pricingBlock = CoursePricingStrategy::getPromptBlock($wid);
-
-        // v1.2: Markt-Kontext
         $marketBlock = '';
         if (!empty($market) && isset(self::MARKET_CONTEXT[$market])) {
             $m = self::MARKET_CONTEXT[$market];
@@ -184,7 +197,6 @@ WICHTIG — Erstelle einen STRATEGISCHEN MIX:
 - Mittlere Kurse als Hauptumsatz
 - Wenige teure Premium-Kurse (hohe Marge)
 - Passe 'chapters' EXAKT an die Preisstufe an!
-- Guenstige Kurse: wenige kurze Videos. Teure Kurse: viele tiefe Videos.
 
 Ausgabe NUR als JSON-Array:
 [{{
