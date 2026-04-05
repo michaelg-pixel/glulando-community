@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando — GroupInviteController v1.0
- * Mitglieder laden andere per Profil in Gruppen ein.
- * 3 Follow-Up Push Notifications, Stop bei Accept/Decline.
+ * glulando — GroupInviteController v1.1
+ * v1.1: Bug-Fixes — tid-Subquery, Follow-Up membership check
+ * v1.0: Initial — member-to-member group invitations
  */
 namespace Glulando\Controllers;
 
@@ -19,7 +19,7 @@ class GroupInviteController
         $this->db = Database::getInstance();
     }
 
-    /** GET /group-invitations/my-groups — Gruppen des Users (fuer Invite-Picker) */
+    /** GET /group-invitations/my-groups */
     public function myGroups(array $params = []): void
     {
         $u = $this->auth();
@@ -37,7 +37,7 @@ class GroupInviteController
         Response::success(['groups' => $groups]);
     }
 
-    /** POST /group-invitations — Einladung erstellen + erste Push senden */
+    /** POST /group-invitations */
     public function create(array $params = []): void
     {
         $u = $this->auth();
@@ -47,15 +47,12 @@ class GroupInviteController
         $inviteeId = (int)($in['invitee_id'] ?? 0);
 
         if (!$roomId || !$inviteeId) {
-            Response::error('room_id und invitee_id erforderlich.', 422);
-            return;
+            Response::error('room_id und invitee_id erforderlich.', 422); return;
         }
         if ($inviteeId === (int)$u->sub) {
-            Response::error('Du kannst dich nicht selbst einladen.', 422);
-            return;
+            Response::error('Du kannst dich nicht selbst einladen.', 422); return;
         }
 
-        // Pruefen: User ist Owner/Admin der Gruppe
         $mem = $this->db->queryOne(
             "SELECT crm.role FROM chat_room_members crm
              JOIN chat_rooms cr ON cr.id = crm.room_id
@@ -63,48 +60,39 @@ class GroupInviteController
             [$roomId, $u->sub, $wid]
         );
         if (!$mem || !in_array($mem->role, ['owner', 'admin'])) {
-            Response::error('Nur Owner/Admin duerfen einladen.', 403);
-            return;
+            Response::error('Nur Owner/Admin duerfen einladen.', 403); return;
         }
 
-        // Pruefen: Invitee existiert im gleichen Tenant
-        $tid = (int)($u->tid ?? 0);
+        // v1.1: Tenant-Check via Subquery statt $u->tid
         $invitee = $this->db->queryOne(
-            "SELECT id, name FROM users WHERE id = ? AND tenant_id = ?",
-            [$inviteeId, $tid]
+            "SELECT id, name FROM users WHERE id = ? AND tenant_id = (SELECT tenant_id FROM webapps WHERE id = ?)",
+            [$inviteeId, $wid]
         );
         if (!$invitee) {
-            Response::error('Benutzer nicht gefunden.', 404);
-            return;
+            Response::error('Benutzer nicht gefunden.', 404); return;
         }
 
-        // Schon Mitglied?
         $already = $this->db->queryOne(
             "SELECT id FROM chat_room_members WHERE room_id = ? AND user_id = ?",
             [$roomId, $inviteeId]
         );
         if ($already) {
-            Response::error('Bereits Mitglied dieser Gruppe.', 422);
-            return;
+            Response::error('Bereits Mitglied dieser Gruppe.', 422); return;
         }
 
-        // Existierende pending-Einladung?
         $existing = $this->db->queryOne(
             "SELECT id FROM group_invitations WHERE room_id = ? AND invitee_id = ? AND status = 'pending'",
             [$roomId, $inviteeId]
         );
         if ($existing) {
-            Response::error('Einladung bereits gesendet.', 422);
-            return;
+            Response::error('Einladung bereits gesendet.', 422); return;
         }
 
-        // Reset bei declined (erneut einladen erlauben)
         $this->db->execute(
             "DELETE FROM group_invitations WHERE room_id = ? AND invitee_id = ? AND status = 'declined'",
             [$roomId, $inviteeId]
         );
 
-        // Einladung erstellen — naechster Follow-Up in 24h
         $nextFu = date('Y-m-d H:i:s', strtotime('+24 hours'));
         $this->db->insert(
             "INSERT INTO group_invitations (room_id, inviter_id, invitee_id, webapp_id, status, follow_ups_sent, next_follow_up_at)
@@ -112,7 +100,6 @@ class GroupInviteController
             [$roomId, $u->sub, $inviteeId, $wid, $nextFu]
         );
 
-        // Invite-Token sicherstellen
         $room = $this->db->queryOne("SELECT name, invite_token FROM chat_rooms WHERE id = ?", [$roomId]);
         $token = $room->invite_token;
         if (!$token) {
@@ -120,12 +107,10 @@ class GroupInviteController
             $this->db->execute("UPDATE chat_rooms SET invite_token = ? WHERE id = ?", [$token, $roomId]);
         }
 
-        // Erste Push senden
         $senderName = $this->db->queryOne("SELECT name, first_name FROM users WHERE id = ?", [$u->sub]);
         $sName = $senderName->first_name ?: $senderName->name ?: 'Jemand';
         $this->sendInvitePush($inviteeId, $wid, $sName, $room->name ?? 'Gruppe', $token, $roomId);
 
-        // In-App Notification
         $this->db->insert(
             "INSERT INTO notifications (user_id, webapp_id, type, title, message, link)
              VALUES (?,?,'group_invite',?,?,?)",
@@ -147,11 +132,9 @@ class GroupInviteController
             [$id, $u->sub]
         );
         if (!$inv) {
-            Response::error('Einladung nicht gefunden.', 404);
-            return;
+            Response::error('Einladung nicht gefunden.', 404); return;
         }
 
-        // Beitreten
         $already = $this->db->queryOne(
             "SELECT id FROM chat_room_members WHERE room_id = ? AND user_id = ?",
             [$inv->room_id, $u->sub]
@@ -169,10 +152,8 @@ class GroupInviteController
         }
 
         $this->db->execute(
-            "UPDATE group_invitations SET status = 'accepted', responded_at = NOW() WHERE id = ?",
-            [$id]
+            "UPDATE group_invitations SET status = 'accepted', responded_at = NOW() WHERE id = ?", [$id]
         );
-
         Response::success(['room_id' => $inv->room_id], 'Beigetreten!');
     }
 
@@ -186,19 +167,16 @@ class GroupInviteController
             [$id, $u->sub]
         );
         if (!$inv) {
-            Response::error('Einladung nicht gefunden.', 404);
-            return;
+            Response::error('Einladung nicht gefunden.', 404); return;
         }
 
         $this->db->execute(
-            "UPDATE group_invitations SET status = 'declined', responded_at = NOW() WHERE id = ?",
-            [$id]
+            "UPDATE group_invitations SET status = 'declined', responded_at = NOW() WHERE id = ?", [$id]
         );
-
         Response::success(null, 'Einladung abgelehnt.');
     }
 
-    /** GET /group-invitations/pending — offene Einladungen des Users */
+    /** GET /group-invitations/pending */
     public function pending(array $params = []): void
     {
         $u = $this->auth();
@@ -217,7 +195,7 @@ class GroupInviteController
         Response::success(['invitations' => $rows]);
     }
 
-    /** Cron: Follow-Up Push senden (aufgerufen via run.php) */
+    /** Cron: Follow-Up Push — v1.1: membership-check vor dem Senden */
     public static function processFollowUps(): void
     {
         $db = Database::getInstance();
@@ -236,6 +214,19 @@ class GroupInviteController
         );
 
         foreach ($pending as $inv) {
+            // v1.1: Pruefen ob User bereits beigetreten ist (z.B. via Token-Link)
+            $isMember = $db->queryOne(
+                "SELECT id FROM chat_room_members WHERE room_id = ? AND user_id = ?",
+                [$inv->room_id, $inv->invitee_id]
+            );
+            if ($isMember) {
+                $db->execute(
+                    "UPDATE group_invitations SET status = 'accepted', responded_at = NOW() WHERE id = ?",
+                    [$inv->id]
+                );
+                continue;
+            }
+
             $num = (int)$inv->follow_ups_sent + 1;
             $sName = $inv->inviter_first ?: $inv->inviter_name ?: 'Jemand';
             $rName = $inv->room_name ?: 'Gruppe';
@@ -288,7 +279,6 @@ class GroupInviteController
         $host = ($webapp->subdomain ?? '') ? $webapp->subdomain . '.glulando.de' : 'glulando.de';
         $joinUrl = 'https://' . $host . '/messages/join/' . $token;
 
-        // Decline-URL: wird im Frontend per API gehandelt
         $inv = $this->db->queryOne(
             "SELECT id FROM group_invitations WHERE room_id = ? AND invitee_id = ? AND status = 'pending' ORDER BY id DESC LIMIT 1",
             [$roomId, $uid]
