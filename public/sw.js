@@ -1,5 +1,6 @@
 /**
- * glulando — Service Worker v1.1
+ * glulando — Service Worker v1.2
+ * v1.2: Push action buttons (actions + actionUrls), tag, image support
  * v1.1: Cache-First für Assets, Network-First für API, Push Support
  */
 const CACHE = 'gl-v1';
@@ -36,18 +37,41 @@ self.addEventListener('push', e => {
   if (!e.data) return;
   try {
     const d = e.data.json();
-    e.waitUntil(self.registration.showNotification(d.title || 'glulando', {
-      body: d.body || '', icon: '/assets/icons/icon-192.png',
-      badge: '/assets/icons/icon-192.png', data: { url: d.url || '/dashboard' }
-    }));
+    const opts = {
+      body: d.body || '',
+      icon: d.icon || '/assets/icons/icon-192.png',
+      badge: '/assets/icons/icon-192.png',
+      data: { url: d.url || '/dashboard', actionUrls: d.actionUrls || {} }
+    };
+    // v1.2: Action buttons
+    if (d.actions && Array.isArray(d.actions)) {
+      opts.actions = d.actions;
+    }
+    if (d.tag) {
+      opts.tag = d.tag;
+      opts.renotify = true;
+    }
+    if (d.image) {
+      opts.image = d.image;
+    }
+    e.waitUntil(self.registration.showNotification(d.title || 'glulando', opts));
   } catch (_) {}
 });
 
 self.addEventListener('notificationclick', e => {
   e.notification.close();
-  const url = e.notification.data?.url || '/dashboard';
+
+  // v1.2: Action-basiertes Routing
+  let url = e.notification.data?.url || '/dashboard';
+  if (e.action && e.notification.data?.actionUrls) {
+    const actionUrl = e.notification.data.actionUrls[e.action];
+    if (actionUrl) url = actionUrl;
+  }
+
   e.waitUntil(clients.matchAll({ type: 'window' }).then(cls => {
-    for (const c of cls) { if (c.url.includes(url) && 'focus' in c) return c.focus(); }
+    for (const c of cls) {
+      if (c.url.includes(url) && 'focus' in c) return c.focus();
+    }
     return clients.openWindow(url);
   }));
 });
