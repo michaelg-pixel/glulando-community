@@ -1,6 +1,7 @@
 <?php
 /**
  * glulando.de — KundenAdmin Controller
+ * UPDATE 05.04.2026: Razorpay-Integration — Keys + Test-Methode
  * UPDATE 30.03.2026: Security — Mailjet keys nur fuer SuperAdmin aenderbar
  * UPDATE 30.03.2026: FIX testEmailSettings — ENV-Key-Fallback bei DB-Key 401
  * UPDATE 28.03.2026: BUG-1 purchase_30d + BUG-3 queryOne statt query
@@ -30,6 +31,7 @@ class CustomerAdminController
         'email_api_key', 'mailjet_api_key', 'mailjet_api_secret',
         'google_tts_key',
         'stripe_publishable_key', 'stripe_secret_key', 'stripe_webhook_secret',
+        'razorpay_key_id', 'razorpay_key_secret', 'razorpay_webhook_secret',
         'google_slides_credentials', 'youtube_api_key',
     ];
 
@@ -213,7 +215,7 @@ class CustomerAdminController
         $updates = []; $params = [];
         foreach ($data as $key => $value) {
             if (!in_array($key, $allAllowed)) continue;
-            if (str_contains($value, '•') || str_contains($value, '*')) continue;
+            if (str_contains($value, "\xe2\x80\xa2") || str_contains($value, '*')) continue;
             $value = trim($value); if (empty($value)) continue;
             if (in_array($key, self::ENCRYPTED_FIELDS)) { $value = $enc->encrypt($value); }
             $updates[] = "`{$key}` = ?"; $params[] = $value;
@@ -242,6 +244,7 @@ class CustomerAdminController
             case 'bunny': $testResult = $this->testBunnyKey($decryptField('bunny_api_key'), $config->bunny_library_id ?? null); break;
             case 'mailjet': $testResult = $this->testMailjetKey($decryptField('mailjet_api_key'), $decryptField('mailjet_api_secret')); break;
             case 'stripe': $testResult = $this->testStripeKey($decryptField('stripe_secret_key')); break;
+            case 'razorpay': $testResult = $this->testRazorpayKey($decryptField('razorpay_key_id'), $decryptField('razorpay_key_secret')); break;
             default: $testResult['message'] = "Provider '{$provider}' nicht unterstuetzt.";
         }
         Response::success($testResult);
@@ -307,9 +310,9 @@ class CustomerAdminController
         $enc = EncryptionService::getInstance();
         $this->db->query("INSERT INTO webapp_api_configs (webapp_id) VALUES (?) ON DUPLICATE KEY UPDATE webapp_id = webapp_id", [$webappId]);
         $updates = []; $params = [];
-        if (!empty($data['api_key']) && !str_contains($data['api_key'], '•')) { $updates[] = "digistore_api_key = ?"; $params[] = $enc->encrypt($data['api_key']); }
+        if (!empty($data['api_key']) && !str_contains($data['api_key'], "\xe2\x80\xa2")) { $updates[] = "digistore_api_key = ?"; $params[] = $enc->encrypt($data['api_key']); }
         if (!empty($data['vendor_id'])) { $updates[] = "digistore_vendor_id = ?"; $params[] = $data['vendor_id']; }
-        if (!empty($data['ipn_password']) && !str_contains($data['ipn_password'], '•')) { $updates[] = "digistore_ipn_password = ?"; $params[] = $enc->encrypt($data['ipn_password']); }
+        if (!empty($data['ipn_password']) && !str_contains($data['ipn_password'], "\xe2\x80\xa2")) { $updates[] = "digistore_ipn_password = ?"; $params[] = $enc->encrypt($data['ipn_password']); }
         if (empty($updates)) { Response::error('Keine Zugangsdaten angegeben.', 422); return; }
         $params[] = $webappId;
         $this->db->query("UPDATE webapp_api_configs SET " . implode(', ', $updates) . " WHERE webapp_id = ?", $params);
@@ -372,8 +375,8 @@ class CustomerAdminController
         if (!empty($data['sender_name'])) { $this->db->query("UPDATE tenants SET name = ? WHERE id = ?", [$data['sender_name'], $GLOBALS['tenant_id']]); }
         $this->db->query("INSERT INTO webapp_api_configs (webapp_id) VALUES (?) ON DUPLICATE KEY UPDATE webapp_id = webapp_id", [$webappId]);
         $updates = []; $params = [];
-        if (!empty($data['mailjet_api_key']) && !str_contains($data['mailjet_api_key'], '•')) { $updates[] = "mailjet_api_key = ?"; $params[] = $enc->encrypt($data['mailjet_api_key']); $updates[] = "email_provider = 'mailjet'"; }
-        if (!empty($data['mailjet_secret_key']) && !str_contains($data['mailjet_secret_key'], '•')) { $updates[] = "mailjet_api_secret = ?"; $params[] = $enc->encrypt($data['mailjet_secret_key']); }
+        if (!empty($data['mailjet_api_key']) && !str_contains($data['mailjet_api_key'], "\xe2\x80\xa2")) { $updates[] = "mailjet_api_key = ?"; $params[] = $enc->encrypt($data['mailjet_api_key']); $updates[] = "email_provider = 'mailjet'"; }
+        if (!empty($data['mailjet_secret_key']) && !str_contains($data['mailjet_secret_key'], "\xe2\x80\xa2")) { $updates[] = "mailjet_api_secret = ?"; $params[] = $enc->encrypt($data['mailjet_secret_key']); }
         if (!empty($updates)) { $params[] = $webappId; $this->db->query("UPDATE webapp_api_configs SET " . implode(', ', $updates) . " WHERE webapp_id = ?", $params); }
         Response::success(['message' => 'E-Mail-Einstellungen gespeichert.']);
     }
@@ -466,7 +469,7 @@ class CustomerAdminController
         if (!in_array($provider, self::AR_PROVIDERS)) { Response::error('Unbekannter Provider.', 422); return; }
         $this->db->query("INSERT INTO webapp_api_configs (webapp_id) VALUES (?) ON DUPLICATE KEY UPDATE webapp_id = webapp_id", [$webappId]);
         $updates = ["email_provider = ?"]; $params = [$provider];
-        if (!empty($data['api_key']) && !str_contains($data['api_key'], '•')) { $updates[] = "email_api_key = ?"; $params[] = $enc->encrypt($data['api_key']); }
+        if (!empty($data['api_key']) && !str_contains($data['api_key'], "\xe2\x80\xa2")) { $updates[] = "email_api_key = ?"; $params[] = $enc->encrypt($data['api_key']); }
         if (isset($data['api_url'])) { $updates[] = "email_api_url = ?"; $params[] = trim($data['api_url']); }
         if (isset($data['list_id'])) { $updates[] = "email_list_id = ?"; $params[] = trim($data['list_id']); }
         $params[] = $webappId;
@@ -518,6 +521,7 @@ class CustomerAdminController
     private function testBunnyKey(?string $key, ?string $libraryId): array { if (empty($key)) return ['provider' => 'bunny', 'success' => false, 'message' => 'Kein API-Key hinterlegt.']; $ch = curl_init("https://video.bunnycdn.com/library/{$libraryId}"); curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 10, CURLOPT_HTTPHEADER => ["AccessKey: {$key}"]]); curl_exec($ch); $code = curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch); return ['provider' => 'bunny', 'success' => $code === 200, 'message' => $code === 200 ? 'OK' : "HTTP {$code}"]; }
     private function testMailjetKey(?string $key, ?string $secret): array { if (empty($key) || empty($secret)) return ['provider' => 'mailjet', 'success' => false, 'message' => 'Key/Secret fehlt.']; $ch = curl_init("https://api.mailjet.com/v3/REST/message?Limit=1"); curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 10, CURLOPT_USERPWD => "{$key}:{$secret}"]); curl_exec($ch); $code = curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch); return ['provider' => 'mailjet', 'success' => $code === 200, 'message' => $code === 200 ? 'OK' : "HTTP {$code}"]; }
     private function testStripeKey(?string $key): array { if (empty($key)) return ['provider' => 'stripe', 'success' => false, 'message' => 'Kein Secret Key.']; $ch = curl_init("https://api.stripe.com/v1/balance"); curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 10, CURLOPT_USERPWD => "{$key}:"]); curl_exec($ch); $code = curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch); return ['provider' => 'stripe', 'success' => $code === 200, 'message' => $code === 200 ? 'OK' : "HTTP {$code}"]; }
+    private function testRazorpayKey(?string $keyId, ?string $keySecret): array { if (empty($keyId) || empty($keySecret)) return ['provider' => 'razorpay', 'success' => false, 'message' => 'Key ID oder Key Secret fehlt.']; $ch = curl_init("https://api.razorpay.com/v1/payments?count=1"); curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 10, CURLOPT_USERPWD => "{$keyId}:{$keySecret}"]); curl_exec($ch); $code = curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch); return ['provider' => 'razorpay', 'success' => $code === 200, 'message' => $code === 200 ? 'OK' : "HTTP {$code}"]; }
 
     private function logAudit(string $action, string $entityType, ?string $oldValue = null, ?string $newValue = null): void
     {
