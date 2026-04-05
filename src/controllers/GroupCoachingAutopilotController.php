@@ -1,7 +1,9 @@
 <?php
 /**
- * GroupCoachingAutopilotController v4.1 — Autonomer Verkaufszyklus
- * v4.1: + Community-Ankuendigungs-Post + Sales-Kontext in KI-Prompt + Follow-up
+ * GroupCoachingAutopilotController v4.2 — CTA-Fix + Kurs-Titel
+ * v4.2: FIX CTA-Felder werden gesetzt (cta_enabled, cta_url, cta_text)
+ *        FIX Kurs-Titel in target_course_title fuer Frontend
+ * v4.1: + Community-Post + Sales-Kontext + Follow-up
  * v4.0: Kurs-Katalog-aware Workshop-Videos
  */
 
@@ -59,7 +61,6 @@ class GroupCoachingAutopilotController
         Response::success(['ok'=>true]);
     }
 
-    // ═══ CRON ═══
     public static function cronCheck(): int
     {
         $db = Database::getInstance(); $count = 0;
@@ -69,16 +70,12 @@ class GroupCoachingAutopilotController
                 $tw = (int)($db->queryOne("SELECT COUNT(*) AS c FROM group_coaching_rooms WHERE webapp_id=? AND ai_generated=1 AND created_at>=DATE_SUB(NOW(),INTERVAL 7 DAY)",[$wid])->c??0);
                 $max = (int)($db->queryOne("SELECT gc_autopilot_max_per_week FROM community_ai_config WHERE webapp_id=?",[$wid])->gc_autopilot_max_per_week??3);
                 if ($tw >= $max) continue;
-                if (self::createAndApprove($wid)) {
-                    $db->execute("UPDATE community_ai_config SET gc_autopilot_last_run=NOW() WHERE webapp_id=?",[$wid]);
-                    $count++;
-                }
+                if (self::createAndApprove($wid)) { $db->execute("UPDATE community_ai_config SET gc_autopilot_last_run=NOW() WHERE webapp_id=?",[$wid]); $count++; }
             } catch (\Throwable $e) { error_log("[GC-Auto] wid={$cfg->webapp_id}: ".$e->getMessage()); }
         }
         return $count;
     }
 
-    /** v4.1: + Follow-up nach Session-Ende */
     public static function cronLifecycle(): array
     {
         $db = Database::getInstance(); $stats = ['started'=>0,'ended'=>0,'pitched'=>0,'followups'=>0];
@@ -89,16 +86,11 @@ class GroupCoachingAutopilotController
                 if ($r->auto_pitch_enabled) { if ((new CoachingPitchService())->generateEndPitch($r->id)) $stats['pitched']++; }
                 $db->execute("UPDATE group_coaching_rooms SET status='ended',ended_at=NOW() WHERE id=?",[$r->id]);
                 try { (new \Glulando\Services\CoachingNotificationService())->onSessionEnded($r->id); } catch (\Throwable $e) {}
-
-                // v4.1: Follow-up an Teilnehmer die nicht gekauft haben
                 try { $stats['followups'] += GcAutonomousSalesService::followUpAfterSession($r->id); } catch (\Throwable $e) { error_log("[GC-Followup] Room {$r->id}: ".$e->getMessage()); }
-
                 $stats['ended']++;
             } catch (\Throwable $e) {} }
         return $stats;
     }
-
-    // ═══ KERN-LOGIK ═══
 
     private static function createAndApprove(int $wid): ?array
     {
@@ -146,38 +138,49 @@ class GroupCoachingAutopilotController
         return $c?(int)$c->id:null;
     }
 
-    /** v4.1: + Community-Post + Sales-Kontext in ai_system_prompt */
+    /** v4.2: CTA-Felder + Kurs-Titel automatisch setzen */
     private static function createEvergreenRoom(Database $db, object $p, int $wid): int
     {
         $admin = $db->queryOne("SELECT id FROM users WHERE tenant_id=(SELECT tenant_id FROM webapps WHERE id=?) AND role='admin' LIMIT 1",[$wid]);
         $scheduledAt = $p->suggested_scheduled_at ?? date('Y-m-d\TH:i:s', strtotime('+3 days'));
         $targetCourseId = $p->target_course_id ?? null;
-
-        // v4.1: Sales-Kontext in den KI-Prompt injizieren
         $aiPrompt = $p->ai_system_prompt ?? '';
 
         $roomId = $db->insert(
-            "INSERT INTO group_coaching_rooms (webapp_id,title,description,scheduled_at,duration_minutes,max_participants,ai_enabled,ai_provider,ai_model,ai_system_prompt,rag_enabled,voice_enabled,voice_provider,context_loading_enabled,pre_questions_enabled,reminder_enabled,waitlist_enabled,auto_pitch_enabled,ai_generated,target_course_id,evergreen_enabled,session_mode,credit_tier,status,created_by) VALUES (?,?,?,?,?,?,1,'gemini','gemini-2.0-flash',?,1,0,'none',1,1,1,0,1,1,?,1,'evergreen','basic','scheduled',?)",
+            "INSERT INTO group_coaching_rooms (webapp_id,title,description,scheduled_at,duration_minutes,max_participants,ai_enabled,ai_provider,ai_model,ai_system_prompt,rag_enabled,voice_enabled,voice_provider,context_loading_enabled,pre_questions_enabled,reminder_enabled,waitlist_enabled,auto_pitch_enabled,ai_generated,target_course_id,evergreen_enabled,session_mode,credit_tier,status,created_by) VALUES (?,?,?,?,?,?,1,'gemini','gemini-2.5-flash-lite',?,1,0,'none',1,1,1,0,1,1,?,1,'evergreen','basic','scheduled',?)",
             [$wid,$p->title,$p->description??null,$scheduledAt,(int)($p->suggested_duration_minutes??45),(int)($p->suggested_max_participants??20),$aiPrompt,$targetCourseId,$admin->id??null]);
 
-        // v4.1: Sales-Kontext NACH Room-Erstellung generieren (braucht roomId)
+        // v4.2 FIX: CTA-Felder + Kurs-Titel automatisch setzen
+        if ($targetCourseId) {
+            $course = $db->queryOne("SELECT c.title, c.price, cpt.price_eur, pc.purchase_url FROM courses c LEFT JOIN course_price_tiers cpt ON cpt.id = c.price_tier_id LEFT JOIN product_catalog pc ON pc.ref_course_id = c.id AND pc.webapp_id = c.webapp_id AND pc.active = 1 WHERE c.id = ?", [$targetCourseId]);
+
+            if ($course) {
+                $tn = $db->queryOne("SELECT subdomain FROM tenants WHERE id = (SELECT tenant_id FROM webapps WHERE id = ?)", [$wid]);
+                $sub = $tn->subdomain ?? 'app';
+                $checkoutUrl = $course->purchase_url ?: "https://{$sub}.glulando.de/courses/{$targetCourseId}/checkout";
+                $price = (float)($course->price_eur ?: $course->price ?: 0);
+                $priceStr = $price > 0 ? number_format($price, 0, ',', '.') . ' EUR' : '';
+                $ctaText = $priceStr ? "Jetzt sichern — {$priceStr}" : 'Jetzt Kurs sichern';
+
+                $db->execute(
+                    "UPDATE group_coaching_rooms SET cta_enabled = 1, cta_text = ?, cta_url = ?, target_course_title = ? WHERE id = ?",
+                    [$ctaText, $checkoutUrl, $course->title ?? '', $roomId]
+                );
+            }
+        }
+
+        // Sales-Kontext in KI-Prompt
         try {
             $salesCtx = GcAutonomousSalesService::enrichPrompt($wid, $roomId);
-            if ($salesCtx) {
-                $db->execute("UPDATE group_coaching_rooms SET ai_system_prompt = CONCAT(COALESCE(ai_system_prompt,''), ?) WHERE id = ?", [$salesCtx, $roomId]);
-            }
-        } catch (\Throwable $e) { error_log("[GC-Sales] Prompt enrich: ".$e->getMessage()); }
+            if ($salesCtx) $db->execute("UPDATE group_coaching_rooms SET ai_system_prompt = CONCAT(COALESCE(ai_system_prompt,''), ?) WHERE id = ?", [$salesCtx, $roomId]);
+        } catch (\Throwable $e) { error_log("[GC-Sales] Prompt: ".$e->getMessage()); }
 
-        // Workshop-Video in Queue
+        // Workshop-Video Queue
         $db->insert("INSERT INTO course_generation_queue (webapp_id,task_type,status,priority,payload,created_at) VALUES (?,'workshop','pending',5,?,NOW())",
             [$wid, json_encode(['room_id'=>$roomId,'title'=>$p->title,'description'=>$p->description??'','target_course_id'=>$targetCourseId,'duration_minutes'=>(int)($p->suggested_duration_minutes??45)])]);
 
         try { (new GroupCoachingLiveService())->onScheduled($roomId); } catch (\Throwable $e) {}
-
-        // Push-Notification
         if (!empty($p->push_text)) { try { (new \Glulando\Services\PushService())->sendToWebapp($wid,$p->title,$p->push_text,'/group-coaching/'.$roomId,'member'); } catch (\Throwable $e) {} }
-
-        // v4.1: Community-Ankuendigungs-Post
         try { GcAutonomousSalesService::announceInFeed($wid, $roomId); } catch (\Throwable $e) { error_log("[GC-Announce] ".$e->getMessage()); }
 
         return $roomId;
@@ -210,21 +213,7 @@ class GroupCoachingAutopilotController
             if ($c['price']) $courseList .= "\n  Preis: " . number_format($c['price'],0,',','.') . " EUR";
             $courseList .= "\n";
         }
-
-        $prompt = "Du bist der KI-Community-Agent. Erstelle einen Workshop der Members begeistert und am Ende zum KAUF eines bestimmten Kurses fuehrt.
-
-COMMUNITY: {$s['members_total']} Members, {$s['active_7d']} aktiv letzte Woche
-Trending: " . implode(' | ', array_slice($s['top_topics'],0,3)) . "
-Fragen: " . implode(' | ', array_slice($s['recent_questions'],0,3)) . "
-
-═══ KURS-KATALOG ═══{$courseList}
-═══ AUFGABE ═══
-1. Waehle den BESTEN Kurs (basierend auf Trends + Fragen)
-2. Workshop-Thema das zum Kurs passt + echten Mehrwert liefert
-3. Dauer: 30-60 Min. 4. Gibt 3 umsetzbare Tipps + natuerlicher Pitch
-
-NUR JSON:
-{\"title\":\"...\",\"description\":\"2-3 Saetze\",\"system_prompt\":\"Du bist der KI-Coach...\",\"max_participants\":20,\"duration\":45,\"scheduled_at\":\"{$nextSlot}\",\"pitch_text\":\"...\",\"push_text\":\"Max 160 Zeichen\",\"reasoning\":\"...\",\"target_course\":\"Kurs-ID oder Titel\"}";
+        $prompt = "Du bist der KI-Community-Agent. Erstelle einen Workshop der Members begeistert und am Ende zum KAUF eines bestimmten Kurses fuehrt.\n\nCOMMUNITY: {$s['members_total']} Members, {$s['active_7d']} aktiv\nTrending: " . implode(' | ', array_slice($s['top_topics'],0,3)) . "\nFragen: " . implode(' | ', array_slice($s['recent_questions'],0,3)) . "\n\n{$courseList}\n\nNUR JSON:\n{\"title\":\"...\",\"description\":\"2-3 Saetze\",\"system_prompt\":\"Du bist der KI-Coach...\",\"max_participants\":20,\"duration\":45,\"scheduled_at\":\"{$nextSlot}\",\"pitch_text\":\"...\",\"push_text\":\"Max 160 Zeichen\",\"reasoning\":\"...\",\"target_course\":\"Kurs-ID oder Titel\"}";
 
         $ch = curl_init("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key={$key}");
         curl_setopt_array($ch,[CURLOPT_RETURNTRANSFER=>true,CURLOPT_POST=>true,CURLOPT_HTTPHEADER=>['Content-Type: application/json'],CURLOPT_TIMEOUT=>45,
