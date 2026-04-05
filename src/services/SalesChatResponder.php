@@ -1,9 +1,9 @@
 <?php
 /**
- * glulando.de — Sales Chat Responder v3.1
- * v3.1: Bugfix — ungueltiges UTF-8 Emoji \xF0\x9F\xCE\x9F → \xF0\x9F\x8E\xAB (Ticket)
- * v3.0: + Dynamische Gutscheine bei Preis-Einwaenden (SalesCouponService)
- * v2.1: user_intent_profiles Spalten korrigiert
+ * glulando.de — Sales Chat Responder v3.2
+ * v3.2: + Bonus-Tools als Verkaufsargument (Kurs-Tools laden + Prompt-Regeln)
+ * v3.1: Bugfix UTF-8 Emoji
+ * v3.0: + Dynamische Gutscheine bei Preis-Einwaenden
  */
 
 namespace Glulando\Services;
@@ -63,7 +63,6 @@ class SalesChatResponder
         $response = $this->generateResponse($wid, $sales, $content, $context, $intent);
         if (!$response) return false;
 
-        // v3.1: Fix — gueltiges UTF-8 Emoji fuer Gutschein-Anhang
         if ($couponData && !empty($couponData['checkout_url']) && !str_contains($response, $couponData['code'])) {
             $response .= "\n\n\xF0\x9F\x8E\xAB Code: {$couponData['code']} \xE2\x80\x94 {$couponData['discount_percent']}% Rabatt"
                 . "\n\xF0\x9F\x91\x89 {$couponData['checkout_url']}";
@@ -135,6 +134,17 @@ class SalesChatResponder
     {
         $ctx = '';
 
+        // v3.2: Bonus-Tools laden
+        $tools = $this->db->query(
+            "SELECT name, icon, tool_type FROM course_tools WHERE course_id = ? AND webapp_id = ? AND code_status = 'ready' AND active = 1",
+            [(int)$sales->course_id, $wid]
+        );
+        if (!empty($tools)) {
+            $toolList = array_map(fn($t) => ($t->icon ?: "\xF0\x9F\x9B\xA0") . ' ' . $t->name, $tools);
+            $ctx .= "\nBONUS-TOOLS im Kurs: " . implode(', ', $toolList) . "\n"
+                . "Erwaehne Tools als Mehrwert! Rechner/Tracker/Planer direkt im Browser, kostet nichts extra.\n";
+        }
+
         if (in_array($intent, ['objection', 'question'])) {
             try {
                 $rag = new RagService();
@@ -179,6 +189,9 @@ class SalesChatResponder
             $cheaper = $this->db->query("SELECT title, price FROM courses WHERE webapp_id = ? AND status = 'published' AND id != ? AND price > 0 AND price < ? ORDER BY price ASC LIMIT 2", [$wid, (int)$sales->course_id, (float)$sales->price]);
             if (!empty($cheaper)) { $ctx .= "GUENSTIGER: "; foreach ($cheaper as $c) $ctx .= "\"{$c->title}\" ({$c->price} EUR) "; $ctx .= "\n"; }
             if ((int)($sales->free_preview_count ?? 0) > 0) $ctx .= "VORSCHAU: {$sales->free_preview_count} Videos gratis\n";
+
+            // v3.2: Bei Preis-Einwand Tools als Bonus-Argument
+            if (!empty($tools)) $ctx .= "BONUS-ARGUMENT: Erwaehne die kostenlosen Bonus-Tools als extra Wert!\n";
         }
 
         if ($intent === 'objection' && in_array($objType, ['trust', 'relevance', 'experience'])) {
@@ -215,7 +228,8 @@ class SalesChatResponder
             . "Checkout: {$sales->checkout_url}\n\n"
             . "INTENT: {$intent} \xE2\x86\x92 {$intentBlock}\n{$context}\n"
             . "REGELN: Max 4 Saetze. WhatsApp-Stil. Personalisiert. Nie luegen. Max 1 Emoji. Kein Markdown.\n"
-            . "Wenn Gutschein vorhanden: Code + reduzierten Preis + Ablaufzeit erwaehnen!";
+            . "Wenn Gutschein vorhanden: Code + reduzierten Preis + Ablaufzeit erwaehnen!\n"
+            . "Wenn Bonus-Tools vorhanden: Natuerlich erwaehnen als Mehrwert (z.B. 'Plus ein interaktiver Rechner dabei!').";
 
         try {
             $result = $this->ai->chat($sys,
