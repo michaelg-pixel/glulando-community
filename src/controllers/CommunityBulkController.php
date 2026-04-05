@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando — Community Bulk Controller v2.2
- * v2.2: Fix — Auth erlaubt admin + superadmin (nicht nur superadmin)
- * v2.1: Bugfix — queryOne liefert Objekt, nicht Array
+ * glulando — Community Bulk Controller v2.3
+ * v2.3: Prompt-Constraint — nur Pr\u{00e4}sentations-kompatible Nischen (Slides+Voice)
+ * v2.2: Fix — Auth erlaubt admin + superadmin
  * v2.0: Enhanced — Coach-Persona, Full Branding, Language, Welcome Msg, Avatar-Queue
  */
 
@@ -65,6 +65,19 @@ Create {$count} unique online community concepts for the niche "{$niche}".
 Each community targets a different sub-niche or audience segment.
 Language for all names, descriptions and texts: {$langLabel}
 
+CRITICAL CONSTRAINT — Presentation-Style Video Courses:
+Each community will include AI-generated video courses using SLIDE PRESENTATIONS
+with voice-over narration (no camera, no hands-on demos, no tutorials showing
+physical actions). All sub-niches MUST be teachable through slides, diagrams,
+frameworks, strategies, and spoken explanations.
+
+If the user's niche involves physical/practical skills (e.g. Fitness, Music, Cooking),
+reframe each sub-niche toward the KNOWLEDGE & STRATEGY side:
+- Fitness → "Nutrition Science", "Training Psychology", "Body Composition Strategy"
+- Music → "Music Business & Marketing", "Songwriting Theory", "Music Production Concepts"
+- Cooking → "Food Business Strategy", "Nutrition & Meal Planning", "Recipe Development Theory"
+NEVER create communities that would require showing physical demonstrations.
+
 Output: ONLY this JSON array (no markdown):
 [{
   "name": "Community Name",
@@ -77,25 +90,23 @@ Output: ONLY this JSON array (no markdown):
   "description": "Short description max 80 chars",
   "coach_name": "Dr. Sarah Mitchell",
   "coach_headline": "Certified Expert in X",
-  "coach_bio": "2-3 sentences about the fictional coach, their expertise and approach",
+  "coach_bio": "2-3 sentences about the coach, expertise and approach",
   "welcome_message": "Welcome message for new members, max 120 chars",
   "onboarding_text": "What members can expect, max 150 chars"
 }]
 
 Rules:
-- subdomain: lowercase, only a-z 0-9 and hyphens, 3-35 chars, SEO-rich keywords
+- subdomain: lowercase, a-z 0-9 hyphens only, 3-35 chars, SEO keywords
 - name: 2-5 words, clear and memorable
-- primary_color: thematically fitting hex color (no black/white/gray)
+- primary_color: thematically fitting hex (no black/white/gray)
 - secondary_color: complementary muted color
-- accent_color: vibrant highlight color that pairs well
-- All 3 colors must form a harmonious palette per community
+- accent_color: vibrant highlight that pairs well
 - coach_name: realistic full name with optional title (Dr., Prof.)
 - coach_headline: 5-10 words, professional title
-- coach_bio: 2-3 sentences, fictional but believable expert background
-- Each coach must be unique with different gender, background, expertise
-- welcome_message: warm, inviting, in {$langLabel}
-- onboarding_text: what members will learn/achieve, in {$langLabel}
-- Every subdomain must be unique and different
+- coach_bio: 2-3 sentences, believable expert background
+- Each coach unique: different gender, background, expertise
+- welcome_message + onboarding_text: in {$langLabel}
+- Every subdomain must be unique
 PROMPT;
 
         try {
@@ -247,9 +258,7 @@ PROMPT;
                 "INSERT INTO bulk_avatar_queue (webapp_id, coach_name, coach_headline, niche, status, created_at) VALUES (?, ?, ?, ?, 'pending', NOW())",
                 [$webappId, $coachName, $headline, $niche]
             );
-        } catch (\Throwable $e) {
-            // Queue-Fehler nicht kritisch
-        }
+        } catch (\Throwable $e) {}
     }
 
     // GET /admin/communities/bulk-avatar-status
