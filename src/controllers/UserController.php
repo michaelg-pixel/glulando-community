@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — User Controller v1.4
+ * glulando.de — User Controller v1.5
+ * v1.5: publicProfile() — Cross-Community-Support + Coach-Bio aus webapps
  * v1.4: + getProfile() / updateProfile() mit phone-Feld fuer KI-Telefonie
  * v1.3: + searchMembers() — combined real + fake member search
  */
@@ -15,7 +16,7 @@ class UserController
     private Database $db;
     public function __construct() { $this->db = Database::getInstance(); }
 
-    /** v1.4: GET /api/v1/profile — Eigenes Profil laden */
+    /** v1.4: GET /api/v1/profile */
     public function getProfile(array $params = []): void
     {
         $u = $GLOBALS['auth_user'] ?? null;
@@ -25,14 +26,13 @@ class UserController
         Response::success($user);
     }
 
-    /** v1.4: PATCH /api/v1/profile — Eigenes Profil updaten (inkl. phone) */
+    /** v1.4: PATCH /api/v1/profile */
     public function updateProfile(array $params = []): void
     {
         $u = $GLOBALS['auth_user'] ?? null;
         if (!$u) { Response::error('Nicht autorisiert', 401); return; }
         $input = json_decode(file_get_contents('php://input'), true) ?: [];
         $updates = []; $values = [];
-
         $allowed = ['name', 'first_name', 'bio', 'avatar_url', 'phone'];
         foreach ($allowed as $f) {
             if (array_key_exists($f, $input)) {
@@ -68,21 +68,114 @@ class UserController
         Response::success(['members' => array_slice($results, 0, 15)]);
     }
 
+    /**
+     * v1.5: publicProfile — Cross-Community + Coach-Bio Enrichment
+     * 1) Fake Members (>= 900000)
+     * 2) Same tenant
+     * 3) Shared community (user_community_memberships)
+     * 4) Admin/Coach: Coach-Bio aus webapps anreichern
+     */
     public function publicProfile(array $params): void
     {
         $authUser = $GLOBALS['auth_user'] ?? null;
-        if (!$authUser) Response::error('Nicht autorisiert', 401);
-        $userId = (int)$params['id'];
+        if (!$authUser) { Response::error('Nicht autorisiert', 401); return; }
+
+        $userId = (int)($params['id'] ?? 0);
+
+        // Fake Members
         if ($userId >= 900000) {
             $fakeId = $userId - 900000;
             $fm = $this->db->queryOne("SELECT id, display_name, avatar_url, bio, interests, persona_type, created_at FROM fake_community_members WHERE id = ?", [$fakeId]);
-            if (!$fm) Response::error('Benutzer nicht gefunden', 404);
+            if (!$fm) { Response::error('Benutzer nicht gefunden', 404); return; }
             Response::success(['id' => $userId, 'name' => $fm->display_name, 'first_name' => explode(' ', $fm->display_name)[0], 'avatar_url' => $fm->avatar_url, 'bio' => $fm->bio, 'interests' => $fm->interests, 'role' => 'member', 'member_since' => $fm->created_at]);
             return;
         }
-        $user = $this->db->queryOne("SELECT id, name, first_name, avatar_url, bio, role, created_at FROM users WHERE id = ? AND tenant_id = ?", [$userId, $authUser->tid]);
-        if (!$user) Response::error('Benutzer nicht gefunden', 404);
-        Response::success(['id' => (int)$user->id, 'name' => $user->name, 'first_name' => $user->first_name, 'avatar_url' => $user->avatar_url, 'bio' => $user->bio, 'role' => $user->role, 'member_since' => $user->created_at]);
+
+        // 1) Same tenant
+        $user = $this->db->queryOne(
+            "SELECT id, name, first_name, last_name, avatar_url, bio, role, tenant_id, created_at FROM users WHERE id = ?",
+            [$userId]
+        );
+        if (!$user) { Response::error('Benutzer nicht gefunden', 404); return; }
+
+        // Zugriffs-Check: same tenant ODER shared community
+        $tid = $authUser->tid ?? null;
+        $allowed = ($tid && (int)$user->tenant_id === (int)$tid);
+
+        if (!$allowed) {
+            // Check: teilen sich beide eine Community?
+            $wid = $GLOBALS['webapp_id'] ?? 0;
+            if ($wid) {
+                // Admin der Webapp?
+                $adminWa = $this->db->queryOne(
+                    "SELECT id FROM webapps WHERE id = ? AND tenant_id = ?",
+                    [$wid, $user->tenant_id]
+                );
+                if ($adminWa) $allowed = true;
+
+                // Oder beide Mitglieder dieser Webapp?
+                if (!$allowed) {
+                    $mem = $this->db->queryOne(
+                        "SELECT id FROM user_community_memberships WHERE user_id = ? AND webapp_id = ?",
+                        [$userId, $wid]
+                    );
+                    if ($mem) $allowed = true;
+                }
+            }
+        }
+
+        if (!$allowed) { Response::error('Benutzer nicht gefunden', 404); return; }
+
+        $displayName = trim(($user->first_name ?? '') . ' ' . ($user->last_name ?? '')) ?: $user->name;
+        $bio = $user->bio;
+        $headline = null;
+        $credentials = [];
+        $socialLinks = [];
+
+        // Admin/Coach: Coach-Profil aus webapps anreichern
+        if (in_array($user->role, ['admin', 'superadmin'])) {
+            $wid = $GLOBALS['webapp_id'] ?? 0;
+            $coach = null;
+            if ($wid) {
+                $coach = $this->db->queryOne(
+                    "SELECT coach_display_name, coach_avatar_url, coach_headline, coach_bio, coach_credentials, coach_social_links FROM webapps WHERE id = ?",
+                    [$wid]
+                );
+            }
+            if (!$coach) {
+                $coach = $this->db->queryOne(
+                    "SELECT coach_display_name, coach_avatar_url, coach_headline, coach_bio, coach_credentials, coach_social_links FROM webapps WHERE tenant_id = ? AND status = 'active' LIMIT 1",
+                    [$user->tenant_id]
+                );
+            }
+
+            if ($coach) {
+                if ($coach->coach_display_name) $displayName = $coach->coach_display_name;
+                if ($coach->coach_bio) $bio = $coach->coach_bio;
+                if ($coach->coach_headline) $headline = $coach->coach_headline;
+                if ($coach->coach_avatar_url && !$user->avatar_url) {
+                    $user->avatar_url = $coach->coach_avatar_url;
+                }
+                $credentials = json_decode($coach->coach_credentials ?: '[]', true) ?? [];
+                $socialLinks = json_decode($coach->coach_social_links ?: '{}', true) ?? [];
+            }
+        }
+
+        $result = [
+            'id'           => (int)$user->id,
+            'name'         => $displayName,
+            'first_name'   => $user->first_name,
+            'avatar_url'   => $user->avatar_url,
+            'bio'          => $bio,
+            'headline'     => $headline,
+            'role'         => $user->role,
+            'member_since' => $user->created_at,
+        ];
+
+        if (!empty($credentials)) $result['credentials'] = $credentials;
+        if (!empty($socialLinks)) $result['social_links'] = $socialLinks;
+
+        Response::success($result);
     }
 
     public function index(array $params): void
