@@ -1,9 +1,8 @@
 <?php
 /**
- * glulando — BulkNicheResearchService v1.3
- * v1.3: Fix — Nische-Keyword nutzen f\u{00fc}r gezielte Sub-Nischen-Recherche + Count durchsetzen
- * v1.2: Nischen-Filter — nur Pr\u{00e4}sentations-kompatible Themen
- * v1.1: Optimiert — k\u{00fc}rzerer Prompt + max_tokens reduziert
+ * glulando — BulkNicheResearchService v1.4
+ * v1.4: Nur lukrative Nischen (Score>=70), Fake Members bis 1000 (Batch-Generierung)
+ * v1.3: Fix — Nische-Keyword nutzen
  */
 namespace Glulando\Services;
 
@@ -20,144 +19,105 @@ class BulkNicheResearchService
         $this->ai = new AiService();
     }
 
-    /**
-     * KI recherchiert lukrative Nischen — optional gefiltert nach Keyword
-     */
     public function researchNiches(int $count, string $lang, int $webappId, string $niche = ''): array
     {
         $count = max(3, min(20, $count));
         $langLabel = $lang === 'en' ? 'English' : 'Deutsch';
-
-        $system = 'You are a market research analyst for online coaching communities. Respond ONLY with a valid JSON array.';
-
-        if (!empty($niche)) {
-            $prompt = $this->buildNichePrompt($niche, $count, $langLabel);
-        } else {
-            $prompt = $this->buildGeneralPrompt($count, $langLabel);
-        }
-
+        $system = 'You are a market research analyst. Respond ONLY with a valid JSON array.';
+        $prompt = !empty($niche) ? $this->nichePrompt($niche, $count, $langLabel) : $this->generalPrompt($count, $langLabel);
         $maxTokens = min(8000, max(2000, $count * 250 + 500));
 
         $r = $this->ai->chat($system, [['role' => 'user', 'content' => $prompt]], '', $webappId, 0.8, $maxTokens);
         $raw = trim($r['content'] ?? '');
         $raw = preg_replace('/^```(?:json)?\s*/m', '', preg_replace('/\s*```\s*$/m', '', $raw));
-        if (preg_match('/\[[\s\S]*\]/m', $raw, $m)) {
-            $raw = $m[0];
-        }
-
+        if (preg_match('/\[[\s\S]*\]/m', $raw, $m)) $raw = $m[0];
         $list = json_decode($raw, true);
-        if (!is_array($list) || empty($list)) {
-            throw new \RuntimeException('KI-Antwort nicht parsbar');
-        }
+        if (!is_array($list) || empty($list)) throw new \RuntimeException('KI-Antwort nicht parsbar');
 
+        // Nur lukrative Nischen (Score >= 70)
+        $list = array_values(array_filter($list, fn($i) => ($i['profitability_score'] ?? 0) >= 70));
         foreach ($list as &$item) {
             $item['profitability_score'] = max(0, min(100, (int)($item['profitability_score'] ?? 50)));
             $item['avg_price_eur'] = max(0, (int)($item['avg_price_eur'] ?? 97));
             $item['sub_niches'] = array_slice($item['sub_niches'] ?? [], 0, 5);
             $item['seo_keywords'] = array_slice($item['seo_keywords'] ?? [], 0, 5);
-            if (!in_array($item['demand_trend'] ?? '', ['growing','stable','declining'])) {
-                $item['demand_trend'] = 'stable';
-            }
-            if (!in_array($item['competition'] ?? '', ['low','medium','high'])) {
-                $item['competition'] = 'medium';
-            }
+            if (!in_array($item['demand_trend'] ?? '', ['growing','stable','declining'])) $item['demand_trend'] = 'growing';
+            if (!in_array($item['competition'] ?? '', ['low','medium','high'])) $item['competition'] = 'low';
         }
         unset($item);
-
         usort($list, fn($a, $b) => ($b['profitability_score'] ?? 0) - ($a['profitability_score'] ?? 0));
-
         return $list;
     }
 
-    /**
-     * Prompt MIT Nische-Keyword — Sub-Nischen innerhalb der Nische finden
-     */
-    private function buildNichePrompt(string $niche, int $count, string $langLabel): string
+    private function nichePrompt(string $niche, int $count, string $lang): string
     {
-        return <<<PROMPT
-Find EXACTLY {$count} profitable sub-niches WITHIN the niche "{$niche}" for online coaching communities.
+        return "Find EXACTLY {$count} HIGHLY PROFITABLE sub-niches within \"{$niche}\" for online coaching.\n\n"
+            . "CRITICAL: Only suggest niches with HIGH profitability (score 75-100). NO mediocre niches.\n"
+            . "Focus on: high demand, low-medium competition, high willingness to pay, recurring revenue potential.\n"
+            . "Prefer sub-niches suitable for slide-based video courses. All text in {$lang}.\n\n"
+            . "Return ONLY JSON array:\n"
+            . "[{\"niche\":\"Sub-Niche\",\"sub_niches\":[\"a\",\"b\",\"c\"],\"avg_price_eur\":197,"
+            . "\"demand_trend\":\"growing|stable\",\"competition\":\"low|medium\","
+            . "\"pain_urgency\":\"medium|high\",\"recurring_potential\":\"medium|high\","
+            . "\"profitability_score\":85,\"audience\":\"Target, 10 words\","
+            . "\"revenue_model\":\"courses|coaching|membership|hybrid\","
+            . "\"quick_win\":\"Quick monetization, 10 words\",\"seo_keywords\":[\"k1\",\"k2\",\"k3\"]}]\n\n"
+            . "Sort by profitability_score DESC. Be specific. EXACTLY {$count} items!";
+    }
 
-IMPORTANT:
-- You MUST return EXACTLY {$count} items. Not fewer, not more.
-- Every sub-niche MUST be directly related to "{$niche}".
-- Each targets a different audience segment or specialization within "{$niche}".
-- Prefer sub-niches suitable for slide-based video courses with voice-over narration.
-- All text in {$langLabel}.
-
-Return ONLY this JSON array (no markdown):
-[{"niche":"Sub-Niche Name related to {$niche}","sub_niches":["a","b","c"],"avg_price_eur":197,"demand_trend":"growing|stable|declining","competition":"low|medium|high","pain_urgency":"low|medium|high","recurring_potential":"low|medium|high","profitability_score":92,"audience":"Target audience, 10 words","revenue_model":"courses|coaching|membership|hybrid","quick_win":"Quick monetization idea, 10 words","seo_keywords":["k1","k2","k3"]}]
-
-Rules: profitability_score 0-100, sort desc. Be specific (not just "{$niche}" but e.g. "{$niche} for Beginners 40+").
-REMINDER: EXACTLY {$count} items!
-PROMPT;
+    private function generalPrompt(int $count, string $lang): string
+    {
+        return "List EXACTLY {$count} HIGHLY PROFITABLE niches for online coaching communities in {$lang}.\n\n"
+            . "CRITICAL: Only highly profitable niches (score 75-100). NO mediocre results.\n"
+            . "Focus on: strong buyer intent, high ticket potential, recurring revenue.\n"
+            . "Prefer slide-based course niches.\n\n"
+            . "Return ONLY JSON array:\n"
+            . "[{\"niche\":\"Name\",\"sub_niches\":[\"a\",\"b\",\"c\"],\"avg_price_eur\":197,"
+            . "\"demand_trend\":\"growing|stable\",\"competition\":\"low|medium\","
+            . "\"pain_urgency\":\"medium|high\",\"recurring_potential\":\"medium|high\","
+            . "\"profitability_score\":85,\"audience\":\"10 words\","
+            . "\"revenue_model\":\"courses|coaching|membership|hybrid\","
+            . "\"quick_win\":\"10 words\",\"seo_keywords\":[\"k1\",\"k2\",\"k3\"]}]\n\n"
+            . "Sort DESC. Be specific (not 'Health' but 'Hormone Balance Women 40+'). EXACTLY {$count} items!";
     }
 
     /**
-     * Prompt OHNE Keyword — allgemeine lukrative Nischen finden
+     * Fake Members erstellen — bis 1000 pro Community (Batch-KI + programmatische Multiplikation)
      */
-    private function buildGeneralPrompt(int $count, string $langLabel): string
+    public function seedFakeMembers(int $webappId, string $niche, string $lang, int $count = 50): array
     {
-        return <<<PROMPT
-List EXACTLY {$count} profitable niches for online coaching communities in {$langLabel}.
-
-Prefer niches where knowledge can be taught through slide presentations with voice-over.
-Good: Digital Marketing, Personal Finance, Mindset, Business Strategy, Leadership, SEO, Sales Psychology, Copywriting, E-Commerce, Career Development, Health Theory, Stress Management, Crypto/Investing.
-
-Return ONLY this JSON array (no markdown):
-[{"niche":"Name","sub_niches":["a","b","c"],"avg_price_eur":197,"demand_trend":"growing|stable|declining","competition":"low|medium|high","pain_urgency":"low|medium|high","recurring_potential":"low|medium|high","profitability_score":92,"audience":"10 words","revenue_model":"courses|coaching|membership|hybrid","quick_win":"Quick monetization idea, 10 words","seo_keywords":["k1","k2","k3"]}]
-
-Rules: profitability_score 0-100, sort desc. Be specific (not "Health" but "Hormone Balance Women 40+"). All text in {$langLabel}.
-You MUST return EXACTLY {$count} items!
-PROMPT;
-    }
-
-    /**
-     * Erstellt Fake Members f\u{00fc}r eine neue Community
-     */
-    public function seedFakeMembers(int $webappId, string $niche, string $lang, int $count = 5): array
-    {
-        $count = max(3, min(15, $count));
+        $count = max(5, min(1000, $count));
         $langLabel = $lang === 'en' ? 'English' : 'Deutsch';
 
-        $sys = "Generate {$count} fake community member profiles for a {$langLabel} community about '{$niche}'. JSON array only.\n"
-            . "Each: {\"name\":\"Full Name\",\"persona\":\"motivator|questioner|expert|newbie|storyteller|challenger\","
-            . "\"gender\":\"male|female\",\"bio\":\"1 sentence\",\"writing_style\":\"style\","
-            . "\"interests\":\"comma-separated\",\"activity\":\"low|medium|high\","
-            . "\"time\":\"morning|afternoon|evening|mixed\"}\n"
-            . "50/50 gender, unique names, bios in {$langLabel}.";
+        // Phase 1: KI generiert 25 Basis-Profile (Vorlagen)
+        $templateCount = min($count, 25);
+        $templates = $this->generateProfilesViaAi($webappId, $niche, $langLabel, $templateCount);
+        if (empty($templates)) return [];
 
-        try {
-            $r = $this->ai->chat($sys, [['role' => 'user', 'content' => "Generate {$count} profiles."]], '', $webappId, 0.9, 1500);
-            $text = trim($r['content'] ?? '');
-            if (preg_match('/\[.*\]/s', $text, $m)) {
-                $text = $m[0];
-            }
-            $profiles = json_decode($text, true);
-            if (!is_array($profiles)) return [];
-        } catch (\Throwable $e) {
-            return [];
-        }
+        // Phase 2: Programmatisch auf $count erweitern
+        $allProfiles = $this->expandProfiles($templates, $count, $lang);
 
-        $waves = [null, null];
-        for ($i = 2; $i < $count; $i++) {
-            $waves[] = date('Y-m-d H:i:s', time() + rand(6, 72) * 3600 + rand(0, 3599));
-        }
-
+        // Phase 3: In DB eintragen
         $styles = ['notionists-neutral','avataaars-neutral','personas','adventurer-neutral','lorelei-neutral','micah'];
         $created = [];
 
-        foreach ($profiles as $idx => $p) {
-            if (empty($p['name'])) continue;
+        foreach ($allProfiles as $idx => $p) {
             $name = trim(mb_substr($p['name'], 0, 100));
+            if (empty($name)) continue;
             $style = $styles[array_rand($styles)];
             $seed = urlencode($name . '-' . rand(1000, 9999));
             $avatarUrl = "https://api.dicebear.com/9.x/{$style}/svg?seed={$seed}&size=128";
-            $joinAfter = $waves[$idx] ?? null;
 
-            $persona = in_array($p['persona'] ?? '', ['motivator','questioner','expert','newbie','storyteller','challenger'])
-                ? $p['persona'] : 'motivator';
-            $activity = in_array($p['activity'] ?? '', ['low','medium','high']) ? $p['activity'] : 'medium';
-            $time = in_array($p['time'] ?? '', ['morning','afternoon','evening','mixed']) ? $p['time'] : 'mixed';
+            // Gestaffelte Join-Zeiten (erste 5 sofort, Rest verteilt \u{00fc}ber 1-14 Tage)
+            $joinAfter = null;
+            if ($idx >= 5) {
+                $maxHours = min(336, $count * 0.5); // bis 14 Tage
+                $joinAfter = date('Y-m-d H:i:s', time() + rand(1, (int)$maxHours) * 3600 + rand(0, 3599));
+            }
+
+            $persona = $p['persona'] ?? 'motivator';
+            $activity = $p['activity'] ?? 'medium';
+            $time = $p['time'] ?? 'mixed';
 
             try {
                 $id = $this->db->insert(
@@ -173,16 +133,98 @@ PROMPT;
             if ($exists) {
                 $this->db->execute(
                     "UPDATE community_ai_config SET fake_members_enabled = 1, fake_members_count = ?, autopost_enabled = 1, autopost_topics = ?, updated_at = NOW() WHERE webapp_id = ?",
-                    [$count, $niche, $webappId]
+                    [count($created), $niche, $webappId]
                 );
             } else {
                 $this->db->insert(
                     "INSERT INTO community_ai_config (webapp_id, enabled, fake_members_enabled, fake_members_count, autopost_enabled, autopost_topics) VALUES (?, 1, 1, ?, 1, ?)",
-                    [$webappId, $count, $niche]
+                    [$webappId, count($created), $niche]
                 );
             }
         }
 
         return $created;
+    }
+
+    private function generateProfilesViaAi(int $wid, string $niche, string $langLabel, int $count): array
+    {
+        $sys = "Generate {$count} fake community member profiles for a {$langLabel} community about '{$niche}'. JSON array only.\n"
+            . "Each: {\"name\":\"Full Name\",\"persona\":\"motivator|questioner|expert|newbie|storyteller|challenger\","
+            . "\"gender\":\"male|female\",\"bio\":\"1 sentence about them in context of {$niche}\","
+            . "\"writing_style\":\"their communication style\","
+            . "\"interests\":\"3 interests related to {$niche}, comma-separated\","
+            . "\"activity\":\"low|medium|high\",\"time\":\"morning|afternoon|evening|mixed\"}\n"
+            . "50/50 gender, unique names, bios in {$langLabel}. All content MUST relate to '{$niche}'.";
+
+        try {
+            $r = $this->ai->chat($sys, [['role' => 'user', 'content' => "Generate {$count} profiles."]], '', $wid, 0.9, 3000);
+            $text = trim($r['content'] ?? '');
+            if (preg_match('/\[.*\]/s', $text, $m)) $text = $m[0];
+            $profiles = json_decode($text, true);
+            return is_array($profiles) ? $profiles : [];
+        } catch (\Throwable $e) {
+            return [];
+        }
+    }
+
+    /**
+     * Erweitere KI-Profile auf Zielanzahl mit programmatischen Namensvariationen
+     */
+    private function expandProfiles(array $templates, int $targetCount, string $lang): array
+    {
+        $personas = ['motivator','questioner','expert','newbie','storyteller','challenger'];
+        $activities = ['low','medium','high'];
+        $times = ['morning','afternoon','evening','mixed'];
+
+        // Validiere Templates
+        foreach ($templates as &$t) {
+            if (!in_array($t['persona'] ?? '', $personas)) $t['persona'] = $personas[array_rand($personas)];
+            if (!in_array($t['activity'] ?? '', $activities)) $t['activity'] = 'medium';
+            if (!in_array($t['time'] ?? '', $times)) $t['time'] = 'mixed';
+        }
+        unset($t);
+
+        if (count($templates) >= $targetCount) return array_slice($templates, 0, $targetCount);
+
+        $firstDe = ['Anna','Lukas','Marie','Jonas','Laura','Felix','Sophie','Tim','Clara','Nico',
+            'Jan','Lisa','Markus','Sara','Peter','Julia','Tom','Emma','Daniel','Nina',
+            'Max','Lena','Ben','Mia','Paul','Hanna','Finn','Lea','Leon','Sarah',
+            'Elias','Amelie','Noah','Emilia','Luis','Johanna','David','Lara','Jakob','Charlotte'];
+        $firstEn = ['James','Emily','Michael','Sarah','David','Emma','Chris','Olivia','Alex','Sophie',
+            'Ryan','Jessica','Daniel','Rachel','Kevin','Ashley','Brandon','Lauren','Tyler','Madison',
+            'Jake','Megan','Nathan','Hannah','Ethan','Chloe','Mason','Abigail','Logan','Grace',
+            'Aiden','Lily','Lucas','Zoe','Owen','Ella','Caleb','Nora','Dylan','Aria'];
+        $lastDe = ['M\u{00fc}ller','Schmidt','Weber','Fischer','Meyer','Wagner','Becker','Hoffmann','Schulz','Koch',
+            'Richter','Klein','Braun','Zimmermann','Kr\u{00fc}ger','Werner','Hartmann','Schwarz','Schmitt','Lange'];
+        $lastEn = ['Smith','Johnson','Williams','Brown','Jones','Miller','Davis','Wilson','Moore','Taylor',
+            'Anderson','Thomas','Jackson','White','Harris','Martin','Thompson','Garcia','Robinson','Clark'];
+
+        $firsts = $lang === 'en' ? $firstEn : $firstDe;
+        $lasts = $lang === 'en' ? $lastEn : $lastDe;
+        $usedNames = array_map(fn($t) => $t['name'] ?? '', $templates);
+        $all = $templates;
+
+        while (count($all) < $targetCount) {
+            $tpl = $templates[array_rand($templates)];
+            $attempts = 0;
+            do {
+                $name = $firsts[array_rand($firsts)] . ' ' . $lasts[array_rand($lasts)];
+                $attempts++;
+            } while (in_array($name, $usedNames) && $attempts < 20);
+            if (in_array($name, $usedNames)) continue;
+            $usedNames[] = $name;
+
+            $all[] = [
+                'name' => $name,
+                'persona' => $personas[array_rand($personas)],
+                'bio' => $tpl['bio'] ?? '',
+                'writing_style' => $tpl['writing_style'] ?? '',
+                'interests' => $tpl['interests'] ?? '',
+                'activity' => $activities[array_rand($activities)],
+                'time' => $times[array_rand($times)],
+            ];
+        }
+
+        return $all;
     }
 }
