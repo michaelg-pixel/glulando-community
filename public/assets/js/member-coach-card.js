@@ -1,5 +1,6 @@
 /**
- * glulando.de — Member Coach Card v1.1
+ * glulando.de — Member Coach Card v1.2
+ * v1.2: FIX — auch auf Community-Seite anzeigen, window.Router Bug gefixt
  * v1.1: Bugfix — nur auf Dashboard anzeigen, API-Response cachen
  * v1.0: Initial
  */
@@ -8,20 +9,21 @@
     'use strict';
 
     var _coachCache = null;
-    var _cacheTTL = 5 * 60 * 1000; // 5 Minuten
+    var _cacheTTL = 5 * 60 * 1000;
     var _cacheTime = 0;
 
-    function isDashboard() {
+    function shouldShow() {
         var p = location.pathname;
-        return p === '/' || p === '/dashboard' || p === '/dashboard/';
+        if (p.startsWith('/admin') || p.startsWith('/superadmin')) return false;
+        return p === '/' || p === '/dashboard' || p === '/dashboard/'
+            || p === '/feed' || p === '/feed/'
+            || p.startsWith('/community');
     }
 
     async function loadCoachCard() {
-        if (!isDashboard()) return;
-        if (location.pathname.startsWith('/admin') || location.pathname.startsWith('/superadmin')) return;
+        if (!shouldShow()) return;
 
         var coach, community;
-        // Cache pruefen
         if (_coachCache && (Date.now() - _cacheTime) < _cacheTTL) {
             coach = _coachCache.coach;
             community = _coachCache.community;
@@ -118,7 +120,7 @@
         html += '<div style="height:12px;"></div>';
         card.innerHTML = html;
 
-        var target = document.querySelector('.wa-feed, .community-feed, #dashboard-content, .main-content');
+        var target = document.querySelector('#page-content .wa-feed, #page-content .community-feed, #page-content');
         if (target) {
             target.insertBefore(card, target.firstChild);
         }
@@ -143,27 +145,20 @@
         return d.innerHTML;
     }
 
-    // Initiales Laden
-    if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', function() { setTimeout(loadCoachCard, 500); });
-    } else {
-        setTimeout(loadCoachCard, 500);
-    }
-
-    // SPA-Navigation: Card entfernen + bei Dashboard neu laden
-    var origNav = window.Router?.navigate;
-    if (origNav && !window._coachCardPatched) {
+    // SPA-Navigation: bei Seitenwechsel Card entfernen + neu laden
+    if (typeof Router !== 'undefined' && !window._coachCardPatched) {
         window._coachCardPatched = true;
-        var orig = Router.navigate;
-        Router.navigate = function() {
+        var origResolve = Router.resolve.bind(Router);
+        Router.resolve = async function() {
             var el = document.getElementById('gl-coach-card');
             if (el) el.remove();
-            var result = orig.apply(this, arguments);
-            // Nur auf Dashboard neu laden (mit Delay fuer DOM-Update)
+            await origResolve();
             setTimeout(function() {
-                if (isDashboard()) loadCoachCard();
+                if (shouldShow()) loadCoachCard();
             }, 600);
-            return result;
         };
     }
+
+    // Initiales Laden
+    setTimeout(loadCoachCard, 800);
 })();
