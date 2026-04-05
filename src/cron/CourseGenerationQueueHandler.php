@@ -1,9 +1,8 @@
 <?php
 /**
- * glulando.de — Course Generation Queue Handler v1.7
- * v1.7: Auto-queue tools nach Blueprint-Erfolg (wenn auto_tools=true)
- * v1.6: FIX BUG-B Parallelitaet 1→3, FIX BUG-C image_count=1 fuer Massenproduktion
- * v1.5: Language durchreichen
+ * glulando.de — Course Generation Queue Handler v1.8
+ * v1.8: + Workshop Video-Generierung via Queue (task_type='workshop')
+ * v1.7: Auto-queue tools nach Blueprint-Erfolg
  */
 
 namespace Glulando\Cron;
@@ -13,6 +12,7 @@ use Glulando\Services\CourseGeneratorPipeline;
 use Glulando\Services\CoursePricingStrategy;
 use Glulando\Services\CourseUpsellService;
 use Glulando\Services\CourseToolGeneratorService;
+use Glulando\Services\WorkshopVideoService;
 use Glulando\Services\TtsService;
 
 class CourseGenerationQueueHandler
@@ -32,9 +32,58 @@ class CourseGenerationQueueHandler
             match ($task->task_type) {
                 'blueprint', 'course_complete' => $this->processBlueprint($task, $payload),
                 'tools', 'tool_generation' => $this->processTools($task, $payload),
+                'workshop' => $this->processWorkshop($task, $payload),
                 default => $this->fail($task->id, "Unbekannter Typ: {$task->task_type}")
             };
         } catch (\Throwable $e) { $this->handleError($task, $e->getMessage()); }
+    }
+
+    /** v1.8: Workshop-Video generieren */
+    private function processWorkshop(object $task, array $payload): void
+    {
+        $wid = (int)$task->webapp_id;
+        $roomId = (int)($payload['room_id'] ?? 0);
+        if (!$roomId) { $this->fail($task->id, 'Keine room_id.'); return; }
+
+        // Credits: Workshop kostet ~15-25 Credits (Skript + TTS + Bilder + Render)
+        $bal = $this->getCredits($wid);
+        if ($bal < 15) { $this->fail($task->id, "Credits: {$bal}/15"); return; }
+
+        set_time_limit(600);
+        ignore_user_abort(true);
+
+        $svc = new WorkshopVideoService();
+        $result = $svc->generate($roomId, $wid);
+
+        if ($result['success']) {
+            // Credits basierend auf Dauer: ~0.5 Credits pro Minute
+            $duration = (int)($result['duration'] ?? 0);
+            $credits = max(10, min(30, (int)ceil($duration / 120) * 5 + 10));
+            $this->deductCredits($wid, $credits, 'workshop_video');
+
+            $this->db->execute(
+                "UPDATE course_generation_queue SET status = 'done', result = ?, finished_at = NOW() WHERE id = ?",
+                [json_encode([
+                    'video_url'   => $result['video_url'] ?? null,
+                    'duration'    => $duration,
+                    'sections'    => $result['sections'] ?? 0,
+                    'render_mode' => $result['render_mode'] ?? 'unknown',
+                    'credits'     => $credits,
+                ]), $task->id]
+            );
+
+            // Admin benachrichtigen
+            $admin = $this->db->queryOne("SELECT u.id FROM users u JOIN webapps w ON w.tenant_id = u.tenant_id WHERE w.id = ? AND u.role = 'admin' LIMIT 1", [$wid]);
+            if ($admin) {
+                $room = $this->db->queryOne("SELECT title FROM group_coaching_rooms WHERE id = ?", [$roomId]);
+                $this->db->insert(
+                    "INSERT INTO notifications (user_id, webapp_id, type, title, message, link, is_read, created_at) VALUES (?, ?, 'workshop', ?, ?, ?, 0, NOW())",
+                    [$admin->id, $wid, "\xF0\x9F\x8E\xAC Workshop-Video fertig!", ($room->title ?? 'Workshop') . " ist bereit.", "/group-coaching/{$roomId}"]
+                );
+            }
+        } else {
+            $this->handleError($task, $result['error'] ?? 'Workshop-Video fehlgeschlagen');
+        }
     }
 
     private function processBlueprint(object $task, array $payload): void
@@ -63,7 +112,6 @@ class CourseGenerationQueueHandler
             if ($rid) { $this->db->execute("UPDATE niche_research SET completed_courses = completed_courses + 1 WHERE id = ?", [$rid]); $r = $this->db->queryOne("SELECT total_courses, completed_courses FROM niche_research WHERE id = ?", [$rid]); if ($r && (int)$r->completed_courses >= (int)$r->total_courses) $this->db->execute("UPDATE niche_research SET status = 'done' WHERE id = ?", [$rid]); }
             $this->db->execute("UPDATE course_generation_queue SET status = 'done', course_id = ?, result = ?, finished_at = NOW() WHERE id = ?", [$cid, json_encode(['chapters' => $result['chapters_created']]), $task->id]);
 
-            // v1.7: Auto-queue Tools nach Blueprint-Erfolg
             if (!empty($payload['auto_tools'])) {
                 $this->db->insert(
                     "INSERT INTO course_generation_queue (webapp_id, course_id, task_type, status, priority, payload, created_at) VALUES (?, ?, 'tools', 'pending', 5, ?, NOW())",
