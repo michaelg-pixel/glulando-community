@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando — CommunityNicheController v1.3
- * v1.3: Fake Members bis 1000, Nischen bis 100, Community-Nische automatisch nutzen
- * v1.2: Fix — Nische-Keyword akzeptieren
+ * glulando — CommunityNicheController v1.4
+ * v1.4: Country-Param f\u{00fc}r l\u{00e4}nderspezifische Nischen-Recherche
+ * v1.3: Fake Members bis 1000, Community-Nische automatisch nutzen
  */
 namespace Glulando\Controllers;
 
@@ -28,9 +28,6 @@ class CommunityNicheController
         }
     }
 
-    /**
-     * POST /admin/communities/niche-research
-     */
     public function researchNiches(array $params = []): void
     {
         $this->authAdmin();
@@ -40,23 +37,17 @@ class CommunityNicheController
         $count = max(3, min(100, (int)($d['count'] ?? 10)));
         $lang = in_array($d['language'] ?? '', ['de', 'en']) ? $d['language'] : 'de';
         $niche = trim($d['niche'] ?? '');
+        $country = ($lang === 'en') ? trim($d['country'] ?? '') : '';
 
         try {
             $svc = new BulkNicheResearchService();
-            $niches = $svc->researchNiches($count, $lang, $wid, $niche);
-            Response::success([
-                'niches' => $niches,
-                'count' => count($niches),
-                'language' => $lang,
-            ]);
+            $niches = $svc->researchNiches($count, $lang, $wid, $niche, $country);
+            Response::success(['niches' => $niches, 'count' => count($niches), 'language' => $lang]);
         } catch (\Throwable $e) {
             Response::error('Nischen-Recherche fehlgeschlagen: ' . $e->getMessage(), 500);
         }
     }
 
-    /**
-     * POST /admin/communities/seed-fake-members
-     */
     public function seedFakeMembers(array $params = []): void
     {
         $this->authAdmin();
@@ -78,20 +69,11 @@ class CommunityNicheController
         foreach ($webappIds as $wid) {
             $webapp = $this->db->queryOne("SELECT niche, name FROM webapps WHERE id = ?", [$wid]);
             $communityNiche = $webapp->niche ?? $webapp->name ?? 'General';
-
             $created = $svc->seedFakeMembers($wid, $communityNiche, $lang, $countPer);
-            $results[] = [
-                'webapp_id' => $wid,
-                'name' => $webapp->name ?? '',
-                'fake_members_created' => count($created),
-            ];
+            $results[] = ['webapp_id' => $wid, 'name' => $webapp->name ?? '', 'fake_members_created' => count($created)];
         }
 
         $total = array_sum(array_column($results, 'fake_members_created'));
-        Response::success([
-            'communities_processed' => count($results),
-            'total_fake_members' => $total,
-            'results' => $results,
-        ]);
+        Response::success(['communities_processed' => count($results), 'total_fake_members' => $total, 'results' => $results]);
     }
 }
