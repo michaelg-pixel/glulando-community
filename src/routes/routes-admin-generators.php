@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — Admin Generator & Wizard Routes v2.2
+ * glulando — Admin Generator & Wizard Routes v2.3
+ * v2.3: + Course Batch (Massen-Kursproduktion Queue)
  * v2.2: + course-tiers PUT (update) + DELETE
  * v2.1: + Course Checkout (Preisstufen + Checkout-Links)
  * v2.0: + Course Production (Massen-Kursproduktion Dashboard)
@@ -14,6 +15,7 @@ use Glulando\Controllers\CourseCoachController;
 use Glulando\Controllers\NicheResearchController;
 use Glulando\Controllers\CourseProductionController;
 use Glulando\Controllers\CourseCheckoutController;
+use Glulando\Controllers\CourseBatchController;
 use Glulando\Controllers\WebinarWizardController;
 use Glulando\Controllers\VslWizardController;
 use Glulando\Controllers\VslWizardExtController;
@@ -36,6 +38,12 @@ return function ($r) {
     $r->post('/course-tiers/assign', [CourseCheckoutController::class, 'assignTier']);
     $r->post('/course-tiers/auto-assign', [CourseCheckoutController::class, 'autoAssign']);
     $r->post('/course-checkout', [CourseCheckoutController::class, 'createCheckout']);
+
+    // ═══ Course Batch (Massenproduktion) ═══
+    $r->post('/course-batch/niches', [CourseBatchController::class, 'generateNiches']);
+    $r->post('/course-batch/start', [CourseBatchController::class, 'startBatch']);
+    $r->get('/course-batch/status', [CourseBatchController::class, 'getStatus']);
+    $r->post('/course-batch/cancel', [CourseBatchController::class, 'cancelBatch']);
 
     // ═══ Niche Research ═══
     $r->post('/niche-research/analyze', [NicheResearchController::class, 'analyze']);
