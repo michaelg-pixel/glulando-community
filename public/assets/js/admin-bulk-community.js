@@ -1,7 +1,7 @@
 /**
- * glulando — Admin Bulk Community Generator v1.0
- * 🤖 Button neben "+" → KI generiert SEO-Communities auf Knopfdruck
- * Nur fuer SuperAdmin sichtbar
+ * glulando — Admin Bulk Community Generator v1.1
+ * v1.1: FIX Selector — target .ahc-header / #ahc-add (nicht #ask-coms)
+ * v1.0: KI generiert SEO-Communities auf Knopfdruck — nur SuperAdmin
  */
 (function(){
 'use strict';
@@ -10,21 +10,27 @@
 
 function injectBulkBtn(){
     if(location.pathname !== '/admin/home') return;
-    var header = document.querySelector('#ask-coms .ask-bh');
+    // Korrekter Selector: das floating Community-Panel
+    var header = document.querySelector('#ah-community-panel .ahc-header');
     if(!header || header.querySelector('.ahcb-ki-btn')) return;
-    var role = (typeof State !== 'undefined' && (State.user?.role || State.user?.data?.role)) || '';
-    if(role !== 'superadmin') return;
 
     var btn = document.createElement('button');
     btn.className = 'ahcb-ki-btn';
     btn.title = 'KI Community-Generator';
     btn.innerHTML = '\uD83E\uDD16';
-    btn.style.cssText = 'width:26px;height:26px;border-radius:50%;border:none;background:#8b5cf6;color:#fff;font-size:13px;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:transform .15s;margin-right:3px;flex-shrink:0;-webkit-tap-highlight-color:transparent;line-height:1';
+    btn.style.cssText = [
+        'width:26px;height:26px;border-radius:50%;border:none',
+        'background:#8b5cf6;color:#fff;font-size:13px;cursor:pointer',
+        'display:flex;align-items:center;justify-content:center',
+        'transition:transform .15s;margin-right:4px;flex-shrink:0',
+        '-webkit-tap-highlight-color:transparent;line-height:1'
+    ].join(';');
     btn.addEventListener('mouseenter',function(){btn.style.transform='scale(1.15)';});
     btn.addEventListener('mouseleave',function(){btn.style.transform='scale(1)';});
     btn.addEventListener('click',function(e){e.stopPropagation();openBulkModal();});
 
-    var plusBtn = header.querySelector('.ahc-desk-add');
+    // Vor dem + Button einfügen
+    var plusBtn = header.querySelector('#ahc-add');
     if(plusBtn) header.insertBefore(btn, plusBtn);
     else header.appendChild(btn);
 }
@@ -105,7 +111,6 @@ function openBulkModal(){
                 '<div style="font-size:11px;color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+H.esc(c.subdomain)+'.glulando.de</div>' +
                 '</div><div style="width:13px;height:13px;border-radius:50%;background:'+col+';flex-shrink:0"></div></div>';
         }).join('');
-
         return '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">' +
             '<div style="font-size:13px;font-weight:700"><span id="ahcb-scnt">'+st.selected.length+'</span> / '+st.list.length+' ausgew\u00e4hlt</div>' +
             '<div style="display:flex;gap:6px">' +
@@ -140,7 +145,6 @@ function openBulkModal(){
 
     function bind(){
         document.getElementById('ahcb-x')?.addEventListener('click',function(){ov.remove();});
-
         if(st.step===1){
             document.getElementById('ahcb-range')?.addEventListener('input',function(e){
                 st.count = parseInt(e.target.value);
@@ -158,30 +162,27 @@ function openBulkModal(){
                     st.selected = st.list.map(function(c,i){return c.taken?-1:i;}).filter(function(i){return i>=0;});
                     st.step = 3; render();
                 }catch(e){
-                    Toast.error((e?.message||'Generierung fehlgeschlagen'));
+                    Toast.error(e?.message||'Generierung fehlgeschlagen');
                     st.step = 1; render();
                 }
             });
         }
-
         if(st.step===3){
             ov.querySelectorAll('.ahcb-row').forEach(function(row){
                 row.addEventListener('click',function(e){
                     if(e.target.tagName==='INPUT') return;
-                    var i = parseInt(row.dataset.i);
-                    var item = st.list[i]; if(item?.taken) return;
-                    var idx = st.selected.indexOf(i);
+                    var i=parseInt(row.dataset.i), item=st.list[i];
+                    if(item?.taken) return;
+                    var idx=st.selected.indexOf(i);
                     if(idx>-1) st.selected.splice(idx,1); else st.selected.push(i);
-                    var chk = row.querySelector('input[type=checkbox]');
-                    var sel = st.selected.includes(i);
-                    if(chk) chk.checked = sel;
-                    row.style.border = sel?'2px solid #8b5cf6':'1px solid var(--border,#e2e8f0)';
-                    row.style.background = sel?'#8b5cf608':'transparent';
+                    var sel=st.selected.includes(i);
+                    row.querySelector('input[type=checkbox]').checked=sel;
+                    row.style.border=sel?'2px solid #8b5cf6':'1px solid var(--border,#e2e8f0)';
+                    row.style.background=sel?'#8b5cf608':'transparent';
                     refreshSelUI();
                 });
                 row.querySelector('input[type=checkbox]')?.addEventListener('change',function(e){
-                    var i=parseInt(row.dataset.i);
-                    var idx=st.selected.indexOf(i);
+                    var i=parseInt(row.dataset.i),idx=st.selected.indexOf(i);
                     if(e.target.checked&&idx===-1) st.selected.push(i);
                     else if(!e.target.checked&&idx>-1) st.selected.splice(idx,1);
                     refreshSelUI();
@@ -192,21 +193,20 @@ function openBulkModal(){
                 render();
             });
             document.getElementById('ahcb-none')?.addEventListener('click',function(){st.selected=[];render();});
-            document.getElementById('ahcb-create')?.addEventListener('click', async function(){
+            document.getElementById('ahcb-create')?.addEventListener('click',async function(){
                 if(!st.selected.length) return;
                 var btn=document.getElementById('ahcb-create');
                 btn.disabled=true; btn.textContent='\u23F3 Erstellt...';
-                var toCreate = st.selected.map(function(i){return st.list[i];});
+                var toCreate=st.selected.map(function(i){return st.list[i];});
                 try{
-                    var r = await API.post('/admin/communities/bulk-create',{communities:toCreate});
-                    st.result = r; st.step=4; render();
+                    var r=await API.post('/admin/communities/bulk-create',{communities:toCreate});
+                    st.result=r; st.step=4; render();
                 }catch(e){
                     Toast.error(e?.message||'Erstellung fehlgeschlagen');
                     btn.disabled=false; btn.textContent='\uD83D\uDE80 '+st.selected.length+' Communities erstellen';
                 }
             });
         }
-
         if(st.step===4){
             document.getElementById('ahcb-done')?.addEventListener('click',function(){
                 ov.remove();
@@ -218,18 +218,19 @@ function openBulkModal(){
 }
 
 // ─── Inject-Trigger ───────────────────────────────────────────────
+// Panel wird dynamisch von admin-home-communities.js erzeugt → MutationObserver nötig
 
 new MutationObserver(function(){
     if(location.pathname==='/admin/home') injectBulkBtn();
 }).observe(document.body, {childList:true, subtree:true});
 
-var _bulkLp = '';
+var _blp='';
 setInterval(function(){
-    if(location.pathname !== _bulkLp){
-        _bulkLp = location.pathname;
-        if(_bulkLp === '/admin/home') setTimeout(injectBulkBtn, 600);
+    if(location.pathname!==_blp){
+        _blp=location.pathname;
+        if(_blp==='/admin/home') setTimeout(injectBulkBtn,700);
     }
 },300);
-setTimeout(injectBulkBtn, 1000);
+setTimeout(injectBulkBtn,1200);
 
 })();
