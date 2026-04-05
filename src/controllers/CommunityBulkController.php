@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — Community Bulk Controller v2.1
+ * glulando — Community Bulk Controller v2.2
+ * v2.2: Fix — Auth erlaubt admin + superadmin (nicht nur superadmin)
  * v2.1: Bugfix — queryOne liefert Objekt, nicht Array
  * v2.0: Enhanced — Coach-Persona, Full Branding, Language, Welcome Msg, Avatar-Queue
  */
@@ -25,8 +26,8 @@ class CommunityBulkController
     private function auth(): void
     {
         $user = $GLOBALS['auth_user'] ?? null;
-        if (!$user || ($user->role ?? '') !== 'superadmin') {
-            Response::error('Nur SuperAdmin', 403);
+        if (!$user || !in_array($user->role ?? '', ['admin', 'superadmin'])) {
+            Response::error('Nur Admin/SuperAdmin', 403);
             exit;
         }
     }
