@@ -1,9 +1,8 @@
 /**
- * glulando — Admin Home Communities Panel v1.8
+ * glulando — Admin Home Communities Panel v1.9
+ * v1.9: + KI Bulk-Generator Button (🤖) neben + direkt in injectPanel()
  * v1.8: MOBILE FIX — Panel + adjustLayout nur auf Desktop (>768px)
- *       Auf Mobile: Panel hidden, #ah-wrap behaelt volle Breite
  * v1.7: switchCommunity ruft POST /admin/switch-context auf (server-seitig!)
- *       Sidebar-Stats aktualisieren sich nach Switch
  */
 (function() {
 'use strict';
@@ -45,12 +44,7 @@ function cleanup() {
 function adjustLayout() {
     var wrap = document.getElementById('ah-wrap');
     if (!wrap) return;
-    /* v1.8: Auf Mobile volle Breite, Panel ist hidden */
-    if (isMobile()) {
-        wrap.style.width = '';
-        wrap.style.maxWidth = '';
-        return;
-    }
+    if (isMobile()) { wrap.style.width = ''; wrap.style.maxWidth = ''; return; }
     wrap.style.width = 'calc(100% - '+PANEL_W+'px)';
     wrap.style.maxWidth = 'calc(100% - '+PANEL_W+'px)';
 }
@@ -58,7 +52,6 @@ function adjustLayout() {
 var _lt = 0;
 var _li = setInterval(function() {
     if (location.pathname !== '/admin/home') return;
-    /* v1.8: Skip auf Mobile */
     if (isMobile()) {
         var w2 = document.getElementById('ah-wrap');
         if (w2 && w2.style.width) { w2.style.width = ''; w2.style.maxWidth = ''; }
@@ -70,7 +63,6 @@ var _li = setInterval(function() {
     if (++_lt > 20) clearInterval(_li);
 }, 200);
 
-/* v1.8: Resize-Listener — bei Wechsel Desktop/Mobile Layout korrigieren */
 window.addEventListener('resize', function(){
     if (location.pathname !== '/admin/home') return;
     adjustLayout();
@@ -78,17 +70,50 @@ window.addEventListener('resize', function(){
     if (panel) panel.style.display = isMobile() ? 'none' : '';
 });
 
+var KI_BTN_STYLE = [
+    'width:22px;height:22px;border-radius:50%;border:none',
+    'background:#8b5cf6;color:#fff;font-size:12px;line-height:1',
+    'cursor:pointer;display:inline-flex;align-items:center;justify-content:center',
+    'transition:transform .15s;margin-right:4px;flex-shrink:0',
+    '-webkit-tap-highlight-color:transparent;vertical-align:middle'
+].join(';');
+
 function injectPanel() {
     if (document.getElementById('ah-community-panel')) return;
     var panel = document.createElement('div');
     panel.id = 'ah-community-panel';
-    /* v1.8: Auf Mobile von Anfang an hidden */
     if (isMobile()) panel.style.display = 'none';
-    panel.innerHTML = '<div class="ahc-header"><span class="ahc-title">Communities</span><button class="ahc-add-btn" id="ahc-add" title="Neue Community">+</button></div><div class="ahc-list" id="ahc-list"></div><div class="ahc-footer" id="ahc-footer"></div>';
+    // v1.9: KI-Button (🤖) direkt neben + eingefügt
+    panel.innerHTML = '<div class="ahc-header">' +
+        '<span class="ahc-title">Communities</span>' +
+        '<button id="ahcb-ki-open" title="KI Community-Generator" style="' + KI_BTN_STYLE + '">\uD83E\uDD16</button>' +
+        '<button class="ahc-add-btn" id="ahc-add" title="Neue Community">+</button>' +
+        '</div>' +
+        '<div class="ahc-list" id="ahc-list"></div>' +
+        '<div class="ahc-footer" id="ahc-footer"></div>';
     document.body.appendChild(panel);
+
     document.getElementById('ahc-add')?.addEventListener('click', function() {
         if (typeof window.__ahcOpenCreate === 'function') window.__ahcOpenCreate(function() { loadCommunities(); });
     });
+
+    // v1.9: KI-Button öffnet Bulk-Generator
+    var kiBtn = document.getElementById('ahcb-ki-open');
+    if (kiBtn) {
+        kiBtn.addEventListener('mouseenter', function(){ kiBtn.style.transform='scale(1.15)'; });
+        kiBtn.addEventListener('mouseleave', function(){ kiBtn.style.transform='scale(1)'; });
+        kiBtn.addEventListener('click', function(e) {
+            e.stopPropagation();
+            if (typeof window.__ahcOpenBulk === 'function') {
+                window.__ahcOpenBulk();
+            } else {
+                if (typeof Toast !== 'undefined') Toast.info('KI-Generator wird geladen...');
+                setTimeout(function(){
+                    if (typeof window.__ahcOpenBulk === 'function') window.__ahcOpenBulk();
+                }, 800);
+            }
+        });
+    }
 }
 
 async function loadCommunities() {
@@ -143,9 +168,7 @@ function renderList() {
             var c = _communities.find(function(x){return x.id===parseInt(btn.dataset.edit);});
             if (c) {
                 var doNav = function() { if(typeof Router!=='undefined') Router.navigate('/admin/branding'); };
-                if (!_active || _active.id !== c.id) {
-                    switchCommunity(c).then(doNav);
-                } else { doNav(); }
+                if (!_active || _active.id !== c.id) { switchCommunity(c).then(doNav); } else { doNav(); }
             }
         });
     });
@@ -165,14 +188,12 @@ function injectContextBadge() {
     var ex = document.getElementById('ahc-badge'); if (ex) ex.remove();
     var color = _active.primary_color || '#6b7280';
     var b = document.createElement('div'); b.id = 'ahc-badge'; b.className = 'ahc-context-badge';
-    /* v1.8: Mobile-optimierte Margins */
     var m = isMobile() ? '6px 10px 0' : '8px 20px 0';
     b.style.cssText = 'background:'+color+'18;border:1px solid '+color+'44;color:'+color+';margin:'+m+';font-size:12px;padding:4px 10px;border-radius:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis';
     b.textContent = (_active.emoji||'')+' Kontext: '+_active.name;
     msgs.parentNode.insertBefore(b, msgs);
 }
 
-/** KERN: Server-seitiger Context-Switch */
 async function switchCommunity(c) {
     try {
         await API.post('/admin/switch-context', { webapp_id: c.id });
@@ -181,20 +202,13 @@ async function switchCommunity(c) {
         if (typeof Toast !== 'undefined') Toast.error('Switch fehlgeschlagen');
         return;
     }
-
     _active = c;
     window.__activeWebappId = c.id;
     window.__activeCommunity = c;
     if (typeof State !== 'undefined' && State.webapp) State.webapp.id = c.id;
-
-    renderList();
-    renderFooter();
-    injectContextBadge();
-    setGlobalContext();
+    renderList(); renderFooter(); injectContextBadge(); setGlobalContext();
     updateSidebarStats(c);
-
     window.dispatchEvent(new CustomEvent('community-switch', { detail: { webapp_id: c.id, community: c } }));
-
     return Promise.resolve();
 }
 
