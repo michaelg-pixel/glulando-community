@@ -1,9 +1,8 @@
 <?php
 /**
- * glulando.de — Sales Reply Service v2.0
- * v2.0: + Queue-Verarbeitung (verzögerter Reply), CTA-Button-Markup,
- *         Conversion-Tracking, Best-Hook-Feedback
- * v1.0: Ueberzeugender Community-Reply mit Checkout-Link
+ * glulando.de — Sales Reply Service v2.1
+ * v2.1: + Bonus-Tools als Verkaufsargument in Community-Kommentaren
+ * v2.0: + Queue-Verarbeitung, CTA-Button, Conversion-Tracking, Best-Hook-Feedback
  */
 
 namespace Glulando\Services;
@@ -21,23 +20,15 @@ class SalesReplyService
         $this->ai  = new AiService();
     }
 
-    /**
-     * Verarbeitet die sales_reply_queue — aufgerufen vom minutely Cron.
-     */
     public function processQueue(int $limit = 3): array
     {
         $stats = ['posted' => 0, 'failed' => 0];
-
         $pending = $this->db->query(
-            "SELECT * FROM sales_reply_queue
-             WHERE status = 'pending' AND process_after <= NOW()
-             ORDER BY created_at ASC LIMIT ?",
+            "SELECT * FROM sales_reply_queue WHERE status = 'pending' AND process_after <= NOW() ORDER BY created_at ASC LIMIT ?",
             [$limit]
         );
-
         foreach ($pending ?: [] as $item) {
             $this->db->execute("UPDATE sales_reply_queue SET status = 'processing' WHERE id = ? AND status = 'pending'", [$item->id]);
-
             try {
                 $commentId = $this->postSalesReply(
                     (int)$item->webapp_id, (int)$item->post_id, (int)$item->user_id,
@@ -94,12 +85,22 @@ class SalesReplyService
         $previewHint = (int)($course->free_preview_count ?? 0) > 0
             ? "Die ersten {$course->free_preview_count} Videos kannst du kostenlos anschauen" : '';
 
-        // Best-Hook Feedback laden
         $bestHookHint = $this->getBestHookFeedback($wid);
+
+        // v2.1: Bonus-Tools laden
+        $toolHint = '';
+        $tools = $this->db->query(
+            "SELECT name, icon FROM course_tools WHERE course_id = ? AND webapp_id = ? AND code_status = 'ready' AND active = 1 LIMIT 3",
+            [$courseId, $wid]
+        );
+        if (!empty($tools)) {
+            $names = array_map(fn($t) => ($t->icon ?: "\xF0\x9F\x9B\xA0") . ' ' . $t->name, $tools);
+            $toolHint = "Bonus-Tools inklusive: " . implode(', ', $names);
+        }
 
         $reply = $this->generateSalesReply(
             $wid, $memberComment, $memberFirst, $course, $checkoutUrl,
-            $socialProof, $launchHint, $previewHint, $hook, $bestHookHint
+            $socialProof, $launchHint, $previewHint, $hook, $bestHookHint, $toolHint
         );
         if (!$reply) return null;
 
@@ -112,14 +113,10 @@ class SalesReplyService
         if ($commentId) {
             $coachName = $admin->bubble_coach_name ?: $admin->first_name ?: $admin->name ?: 'Coach';
             try { (new CommentNotificationService())->notify($postId, $commentId, $coachName, (int)$admin->id); } catch (\Throwable $e) {}
-
-            // Conversion-Tracking anlegen
             $this->db->insert(
-                "INSERT INTO sales_reply_conversions (webapp_id, user_id, course_id, reply_comment_id, checkout_url, hook_type, source, created_at)
-                 VALUES (?, ?, ?, ?, ?, ?, 'community_reply', NOW())",
+                "INSERT INTO sales_reply_conversions (webapp_id, user_id, course_id, reply_comment_id, checkout_url, hook_type, source, created_at) VALUES (?, ?, ?, ?, ?, ?, 'community_reply', NOW())",
                 [$wid, $memberId, $courseId, $commentId, $checkoutUrl, $this->extractHookType($hook)]
             );
-
             ProductRecommendationService::logEvent($wid, 'sales_reply_posted', $memberId, $courseId, 0, 1, [
                 'post_id' => $postId, 'comment_id' => $commentId, 'checkout_url' => $checkoutUrl,
             ]);
@@ -131,7 +128,7 @@ class SalesReplyService
     private function generateSalesReply(
         int $wid, string $comment, string $memberFirst, object $course,
         string $checkoutUrl, string $socialProof, string $launchHint,
-        string $previewHint, string $hook, string $bestHookHint
+        string $previewHint, string $hook, string $bestHookHint, string $toolHint = ''
     ): ?string {
         $coachStyle = $this->db->queryOne("SELECT comment_style FROM community_ai_config WHERE webapp_id = ?", [$wid]);
         $style = $coachStyle->comment_style ?? 'motivierend, kompetent, nahbar';
@@ -145,6 +142,7 @@ class SalesReplyService
             . "KURS: \"{$course->title}\" ({$course->video_count} Videos)\n"
             . "Beschreibung: " . mb_substr($course->description ?? '', 0, 120) . "\n";
 
+        if ($toolHint) $sys .= "{$toolHint} \xE2\x80\x94 erwaehne 1 Tool als Bonus wenn es zum Thema passt\n";
         if ($socialProof) $sys .= "Social Proof: {$socialProof}\n";
         if ($launchHint) $sys .= "{$launchHint}\n";
         if ($previewHint) $sys .= "{$previewHint}\n";
@@ -163,9 +161,7 @@ class SalesReplyService
         $reply = trim($result['content'] ?? '');
         if (empty($reply) || mb_strlen($reply) < 30) return null;
 
-        if (!str_contains($reply, $checkoutUrl)) {
-            $reply .= "\n\xF0\x9F\x91\x89 {$checkoutUrl}";
-        }
+        if (!str_contains($reply, $checkoutUrl)) $reply .= "\n\xF0\x9F\x91\x89 {$checkoutUrl}";
 
         if (mb_strlen($reply) > 500) {
             $cut = mb_substr($reply, 0, 470);
@@ -177,17 +173,10 @@ class SalesReplyService
         return $reply;
     }
 
-    /**
-     * Feedback-Loop: Welcher Hook-Typ konvertiert am besten?
-     */
     private function getBestHookFeedback(int $wid): string
     {
         $best = $this->db->queryOne(
-            "SELECT hook_type, COUNT(*) as total,
-                    SUM(CASE WHEN clicked_at IS NOT NULL THEN 1 ELSE 0 END) as clicks,
-                    SUM(CASE WHEN purchased_at IS NOT NULL THEN 1 ELSE 0 END) as sales
-             FROM sales_reply_conversions WHERE webapp_id = ? AND hook_type IS NOT NULL
-             GROUP BY hook_type ORDER BY sales DESC, clicks DESC LIMIT 1",
+            "SELECT hook_type, COUNT(*) as total, SUM(CASE WHEN clicked_at IS NOT NULL THEN 1 ELSE 0 END) as clicks, SUM(CASE WHEN purchased_at IS NOT NULL THEN 1 ELSE 0 END) as sales FROM sales_reply_conversions WHERE webapp_id = ? AND hook_type IS NOT NULL GROUP BY hook_type ORDER BY sales DESC, clicks DESC LIMIT 1",
             [$wid]
         );
         if (!$best || (int)$best->total < 3) return '';
@@ -195,32 +184,16 @@ class SalesReplyService
         return "Hook-Typ '{$best->hook_type}' hat {$ctr}% CTR und {$best->sales} Verkaeufe — bevorzuge diesen Stil.";
     }
 
-    /**
-     * Checkout-Klick tracken (vom Frontend aufgerufen via API).
-     */
     public static function trackClick(int $wid, int $userId, int $courseId): void
     {
         $db = Database::getInstance();
-        $db->execute(
-            "UPDATE sales_reply_conversions SET clicked_at = NOW()
-             WHERE webapp_id = ? AND user_id = ? AND course_id = ? AND clicked_at IS NULL
-             ORDER BY created_at DESC LIMIT 1",
-            [$wid, $userId, $courseId]
-        );
+        $db->execute("UPDATE sales_reply_conversions SET clicked_at = NOW() WHERE webapp_id = ? AND user_id = ? AND course_id = ? AND clicked_at IS NULL ORDER BY created_at DESC LIMIT 1", [$wid, $userId, $courseId]);
     }
 
-    /**
-     * Kauf tracken (vom Webhook aufgerufen).
-     */
     public static function trackPurchase(int $wid, int $userId, int $courseId, float $value): void
     {
         $db = Database::getInstance();
-        $db->execute(
-            "UPDATE sales_reply_conversions SET purchased_at = NOW(), purchase_value_eur = ?
-             WHERE webapp_id = ? AND user_id = ? AND course_id = ? AND purchased_at IS NULL
-             ORDER BY created_at DESC LIMIT 1",
-            [$value, $wid, $userId, $courseId]
-        );
+        $db->execute("UPDATE sales_reply_conversions SET purchased_at = NOW(), purchase_value_eur = ? WHERE webapp_id = ? AND user_id = ? AND course_id = ? AND purchased_at IS NULL ORDER BY created_at DESC LIMIT 1", [$value, $wid, $userId, $courseId]);
     }
 
     private function extractHookType(string $hook): string
