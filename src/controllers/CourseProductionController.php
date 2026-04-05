@@ -1,7 +1,8 @@
 <?php
 /**
- * glulando.de — Course Production Controller v1.0
- * Massen-Kursproduktion: Nimmt ausgewaehlte Kurse und queued sie
+ * glulando.de — Course Production Controller v1.1
+ * v1.1: + market wird im Payload an Pipeline durchgereicht
+ * v1.0: Massen-Kursproduktion: Nimmt ausgewaehlte Kurse und queued sie
  */
 
 namespace Glulando\Controllers;
@@ -19,10 +20,6 @@ class CourseProductionController
         $this->db = Database::getInstance();
     }
 
-    /**
-     * GET /api/v1/admin/course-production/{id}
-     * Laedt Research + Status
-     */
     public function getStatus(array $params): void
     {
         $this->auth();
@@ -40,7 +37,6 @@ class CourseProductionController
             [$wid, (string)$id]
         );
 
-        // Fortschritt berechnen
         $total = count($queueItems ?: []);
         $done  = 0;
         $failed = 0;
@@ -49,7 +45,6 @@ class CourseProductionController
             if ($qi->status === 'failed') $failed++;
         }
 
-        // Erstellte Kurse laden
         $courses = [];
         if ($research->status === 'producing' || $research->status === 'done') {
             $courses = $this->db->query(
@@ -62,6 +57,7 @@ class CourseProductionController
             'research'       => [
                 'id'        => $research->id,
                 'niche'     => $research->niche_input,
+                'market'    => $research->market ?? '',
                 'status'    => $research->status,
                 'total'     => $research->total_courses,
                 'completed' => $research->completed_courses,
@@ -76,10 +72,6 @@ class CourseProductionController
         ]);
     }
 
-    /**
-     * POST /api/v1/admin/course-production/{id}/start
-     * Startet Massenproduktion: Queued alle ausgewaehlten Kurse
-     */
     public function startProduction(array $params): void
     {
         $user = $this->auth();
@@ -97,7 +89,6 @@ class CourseProductionController
         $selected = json_decode($research->selected_courses ?: '[]', true);
         if (empty($selected)) { Response::error('Keine Kurse ausgew\u00e4hlt.', 422); return; }
 
-        // Credit-Check
         $creditsPerCourse = $this->estimateCreditsPerCourse($voiceProvider);
         $totalCredits = count($selected) * $creditsPerCourse;
         $balance = $this->getCredits($wid);
@@ -106,8 +97,9 @@ class CourseProductionController
             return;
         }
 
-        // Queue fuellen: Pro Kurs wird ein "blueprint" Task erstellt
-        // Der Cron-Handler erstellt daraus dann die weiteren Tasks
+        // v1.1: market aus Research-Datensatz durchreichen
+        $market = $research->market ?? '';
+
         $queued = 0;
         foreach ($selected as $idx => $course) {
             $payload = json_encode([
@@ -120,6 +112,7 @@ class CourseProductionController
                 'difficulty'     => $course['difficulty'] ?? 'beginner',
                 'niche'          => $research->niche_input,
                 'language'       => $research->language ?? 'de',
+                'market'         => $market,
                 'voice_provider' => $voiceProvider,
                 'user_id'        => $user->sub,
             ]);
@@ -131,7 +124,6 @@ class CourseProductionController
             $queued++;
         }
 
-        // Status updaten
         $this->db->execute(
             "UPDATE niche_research SET status = 'producing', total_courses = ?, completed_courses = 0 WHERE id = ?",
             [count($selected), $id]
@@ -144,16 +136,12 @@ class CourseProductionController
         ]);
     }
 
-    /**
-     * POST /api/v1/admin/course-production/{id}/pause
-     */
     public function pauseProduction(array $params): void
     {
         $this->auth();
         $wid = $GLOBALS['webapp_id'] ?? 0;
         $id  = (int)($params['id'] ?? 0);
 
-        // Alle pending Tasks auf 'paused' setzen (via status trick)
         $this->db->execute(
             "UPDATE course_generation_queue SET status = 'failed', error_message = 'Pausiert vom Admin' WHERE webapp_id = ? AND payload->>'$.research_id' = ? AND status = 'pending'",
             [$wid, (string)$id]
@@ -162,16 +150,13 @@ class CourseProductionController
         Response::success(['paused' => true]);
     }
 
-    /**
-     * POST /api/v1/admin/course-production/{id}/retry-failed
-     */
     public function retryFailed(array $params): void
     {
         $this->auth();
         $wid = $GLOBALS['webapp_id'] ?? 0;
         $id  = (int)($params['id'] ?? 0);
 
-        $updated = $this->db->execute(
+        $this->db->execute(
             "UPDATE course_generation_queue SET status = 'pending', retry_count = 0, error_message = NULL WHERE webapp_id = ? AND payload->>'$.research_id' = ? AND status = 'failed'",
             [$wid, (string)$id]
         );
@@ -182,7 +167,7 @@ class CourseProductionController
     private function estimateCreditsPerCourse(string $provider): int
     {
         $perLesson = match ($provider) { 'elevenlabs'=>12, 'cartesia'=>8, 'openai'=>9, default=>7 };
-        return 1 + (5 * $perLesson); // Durchschnitt 5 Lektionen
+        return 1 + (5 * $perLesson);
     }
 
     private function getCredits(int $wid): int
