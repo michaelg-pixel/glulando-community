@@ -1,7 +1,8 @@
 <?php
 /**
- * glulando — Community Bulk Controller v1.0
- * v1.0: bulkGenerate() per KI + bulkCreate() — nur SuperAdmin
+ * glulando — Community Bulk Controller v2.0
+ * v2.0: Enhanced — Coach-Persona, Full Branding, Language, Welcome Msg, Avatar-Queue
+ * v1.0: bulkGenerate() per KI + bulkCreate()
  */
 
 namespace Glulando\Controllers;
@@ -55,24 +56,49 @@ class CommunityBulkController
 
         $langLabel = $lang === 'en' ? 'English' : 'Deutsch';
 
-        $system = 'Du bist ein SEO-Experte fuer Online-Communities. Antworte NUR mit einem JSON-Array, kein Markdown, kein Text drumherum.';
+        $system = 'You are an expert community strategist and branding specialist. '
+            . 'Respond ONLY with a JSON array, no markdown, no text around it.';
 
-        $prompt = "Erstelle {$count} unterschiedliche Community-Konzepte fuer die Nische \"{$niche}\".
-Jede Community soll eine andere Sub-Nische oder Zielgruppe ansprechen.
-Sprache der Namen und Beschreibungen: {$langLabel}
+        $prompt = <<<PROMPT
+Create {$count} unique online community concepts for the niche "{$niche}".
+Each community targets a different sub-niche or audience segment.
+Language for all names, descriptions and texts: {$langLabel}
 
-Ausgabe: NUR dieses JSON-Array (kein Markdown):
-[{{\"name\":\"Community Name\",\"subdomain\":\"seo-slug\",\"emoji\":\"\uD83C\uDFCB\uFE0F\",\"niche_tag\":\"Sub-Nischen-Tag\",\"primary_color\":\"#0d9488\",\"description\":\"Kurzbeschreibung\"}}]
+Output: ONLY this JSON array (no markdown):
+[{
+  "name": "Community Name",
+  "subdomain": "seo-slug",
+  "emoji": "\ud83c\udfcb\ufe0f",
+  "niche_tag": "Sub-Niche Tag",
+  "primary_color": "#0d9488",
+  "secondary_color": "#64748b",
+  "accent_color": "#f59e0b",
+  "description": "Short description max 80 chars",
+  "coach_name": "Dr. Sarah Mitchell",
+  "coach_headline": "Certified Expert in X",
+  "coach_bio": "2-3 sentences about the fictional coach, their expertise and approach",
+  "welcome_message": "Welcome message for new members, max 120 chars",
+  "onboarding_text": "What members can expect, max 150 chars"
+}]
 
-Regeln:
-- subdomain: lowercase, nur a-z 0-9 und Bindestrich, 3-35 Zeichen, SEO-relevant und keyword-reich
-- name: 2-5 Woerter, klar und einpraegbar
-- primary_color: thematisch passende Hex-Farbe (kein Schwarz/Weiss)
-- description: 1 Satz, max 80 Zeichen
-- Jede subdomain muss einzigartig und unterschiedlich sein";
+Rules:
+- subdomain: lowercase, only a-z 0-9 and hyphens, 3-35 chars, SEO-rich keywords
+- name: 2-5 words, clear and memorable
+- primary_color: thematically fitting hex color (no black/white/gray)
+- secondary_color: complementary muted color
+- accent_color: vibrant highlight color that pairs well
+- All 3 colors must form a harmonious palette per community
+- coach_name: realistic full name with optional title (Dr., Prof.)
+- coach_headline: 5-10 words, professional title
+- coach_bio: 2-3 sentences, fictional but believable expert background
+- Each coach must be unique with different gender, background, expertise
+- welcome_message: warm, inviting, in {$langLabel}
+- onboarding_text: what members will learn/achieve, in {$langLabel}
+- Every subdomain must be unique and different
+PROMPT;
 
         try {
-            $r   = $this->ai->chat($system, [['role' => 'user', 'content' => $prompt]], '', $wid, 0.85, 3000);
+            $r   = $this->ai->chat($system, [['role' => 'user', 'content' => $prompt]], '', $wid, 0.85, 4000);
             $raw = trim($r['content'] ?? '');
             $raw = preg_replace('/^```(?:json)?\s*/m', '', preg_replace('/\s*```\s*$/m', '', $raw));
             if (preg_match('/\[[\s\S]*\]/m', $raw, $m)) $raw = $m[0];
@@ -83,7 +109,6 @@ Regeln:
                 return;
             }
 
-            // Subdomains bereinigen + Duplikate pruefen
             $usedSlugs = [];
             foreach ($list as &$item) {
                 $slug = strtolower(preg_replace('/[^a-z0-9\-]/', '', str_replace(' ', '-', $item['subdomain'] ?? '')));
@@ -91,21 +116,27 @@ Regeln:
                     $slug = strtolower(preg_replace('/[^a-z0-9]/', '-', substr($item['name'] ?? 'community', 0, 30)));
                     $slug = preg_replace('/-+/', '-', trim($slug, '-'));
                 }
-                // Eindeutigkeit in dieser Batch-Antwort
                 $base = substr($slug, 0, 33);
                 $final = $base;
                 $n = 2;
                 while (in_array($final, $usedSlugs)) { $final = $base . '-' . $n++; }
                 $usedSlugs[] = $final;
-                $item['subdomain']    = $final;
-                // DB-Check: schon vergeben?
+                $item['subdomain'] = $final;
+
                 $exists = $this->db->queryOne("SELECT id FROM webapps WHERE subdomain = ?", [$final]);
                 $item['taken']     = (bool)$exists;
                 $item['available'] = !(bool)$exists;
+
+                // Sanitize colors
+                foreach (['primary_color','secondary_color','accent_color'] as $ck) {
+                    if (empty($item[$ck]) || !preg_match('/^#[0-9a-fA-F]{6}$/', $item[$ck])) {
+                        $item[$ck] = $ck === 'accent_color' ? '#f59e0b' : ($ck === 'secondary_color' ? '#64748b' : '#0d9488');
+                    }
+                }
             }
             unset($item);
 
-            Response::success(['communities' => $list, 'count' => count($list)]);
+            Response::success(['communities' => $list, 'count' => count($list), 'language' => $lang]);
         } catch (\Throwable $e) {
             Response::error('KI-Fehler: ' . $e->getMessage(), 500);
         }
@@ -120,6 +151,9 @@ Regeln:
 
         $d = json_decode(file_get_contents('php://input'), true) ?: [];
         $communities = $d['communities'] ?? [];
+        $lang = in_array($d['language'] ?? '', ['de','en']) ? $d['language'] : 'de';
+        $generateAvatars = (bool)($d['generate_avatars'] ?? false);
+
         if (empty($communities) || !is_array($communities)) {
             Response::error('communities-Array erforderlich', 422);
             return;
@@ -134,7 +168,7 @@ Regeln:
             $slug = strtolower(preg_replace('/[^a-z0-9\-]/', '', $c['subdomain'] ?? ''));
 
             if (empty($name) || strlen($slug) < 3) {
-                $failed[] = ['name' => $name, 'reason' => 'Name/Subdomain ung\u00fcltig'];
+                $failed[] = ['name' => $name, 'reason' => 'Name/Subdomain ung\u{00fc}ltig'];
                 continue;
             }
 
@@ -149,21 +183,50 @@ Regeln:
                     "INSERT INTO tenants (owner_user_id, name, subdomain, status, plan, created_at) VALUES (?, ?, ?, 'active', 'starter', NOW())",
                     [$userId, $name, $slug]
                 );
+
+                $coachName = trim($c['coach_name'] ?? '');
+                $coachHead = trim($c['coach_headline'] ?? '');
+                $coachBio  = trim($c['coach_bio'] ?? '');
+                $welcome   = trim($c['welcome_message'] ?? '');
+                $onboard   = trim($c['onboarding_text'] ?? '');
+                $secColor  = $c['secondary_color'] ?? '#64748b';
+                $accColor  = $c['accent_color'] ?? '#f59e0b';
+                $priColor  = $c['primary_color'] ?? '#0d9488';
+
                 $webappId = $this->db->insert(
-                    "INSERT INTO webapps (tenant_id, name, emoji, subdomain, niche, description, primary_color, secondary_color, accent_color, visibility, is_discoverable, join_type, status, created_at)
-                     VALUES (?, ?, ?, ?, ?, ?, ?, '#64748b', '#f59e0b', 'public', 1, 'free', 'active', NOW())",
+                    "INSERT INTO webapps (
+                        tenant_id, name, emoji, subdomain, niche, description,
+                        language, primary_color, secondary_color, accent_color,
+                        coach_display_name, coach_headline, coach_bio,
+                        bubble_coach_name, bubble_chat_color,
+                        welcome_message, onboarding_text,
+                        visibility, is_discoverable, join_type, status, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'public', 1, 'free', 'active', NOW())",
                     [
                         $tenantId, $name, $c['emoji'] ?? null, $slug,
                         $c['niche_tag'] ?? null, $c['description'] ?? null,
-                        $c['primary_color'] ?? '#0d9488',
+                        $lang, $priColor, $secColor, $accColor,
+                        $coachName ?: null, $coachHead ?: null, $coachBio ?: null,
+                        $coachName ?: null, $priColor,
+                        $welcome ?: null, $onboard ?: null,
                     ]
                 );
+
                 $this->db->insert(
                     "INSERT INTO user_community_memberships (user_id, webapp_id, role, joined_at) VALUES (?, ?, 'moderator', NOW())",
                     [$userId, $webappId]
                 );
                 $this->db->execute("INSERT IGNORE INTO webapp_credits (webapp_id, balance) VALUES (?, 0)", [$webappId]);
-                $created[] = ['name' => $name, 'subdomain' => $slug, 'webapp_id' => $webappId];
+
+                // Avatar-Queue eintragen wenn gewuenscht
+                if ($generateAvatars && $coachName) {
+                    $this->queueAvatarGeneration($webappId, $coachName, $coachHead, $c['niche_tag'] ?? $name);
+                }
+
+                $created[] = [
+                    'name' => $name, 'subdomain' => $slug,
+                    'webapp_id' => $webappId, 'coach_name' => $coachName,
+                ];
             } catch (\Throwable $e) {
                 $failed[] = ['name' => $name, 'subdomain' => $slug, 'reason' => $e->getMessage()];
             }
@@ -174,6 +237,34 @@ Regeln:
             'failed'  => count($failed),
             'results' => $created,
             'errors'  => $failed,
+            'avatars_queued' => $generateAvatars,
+        ]);
+    }
+
+    private function queueAvatarGeneration(int $webappId, string $coachName, string $headline, string $niche): void
+    {
+        try {
+            $this->db->insert(
+                "INSERT INTO bulk_avatar_queue (webapp_id, coach_name, coach_headline, niche, status, created_at) VALUES (?, ?, ?, ?, 'pending', NOW())",
+                [$webappId, $coachName, $headline, $niche]
+            );
+        } catch (\Throwable $e) {
+            // Queue-Fehler nicht kritisch — ignorieren
+        }
+    }
+
+    // GET /admin/communities/bulk-avatar-status
+    public function avatarStatus(array $params = []): void
+    {
+        $this->auth();
+        $pending = $this->db->queryOne("SELECT COUNT(*) as cnt FROM bulk_avatar_queue WHERE status = 'pending'");
+        $done    = $this->db->queryOne("SELECT COUNT(*) as cnt FROM bulk_avatar_queue WHERE status = 'done'");
+        $failed  = $this->db->queryOne("SELECT COUNT(*) as cnt FROM bulk_avatar_queue WHERE status = 'failed'");
+
+        Response::success([
+            'pending' => (int)($pending['cnt'] ?? 0),
+            'done'    => (int)($done['cnt'] ?? 0),
+            'failed'  => (int)($failed['cnt'] ?? 0),
         ]);
     }
 }
