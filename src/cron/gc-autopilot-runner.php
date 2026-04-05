@@ -1,6 +1,7 @@
 <?php
 /**
- * gc-autopilot-runner.php v3.0 — Workshop-Video Pipeline
+ * gc-autopilot-runner.php v3.1 — Workshop-Video Pipeline
+ * v3.1: + Auto-Unpin abgelaufener Coaching-Posts im Community Feed
  * Daily: Neue Evergreen-Sessions erstellen
  * Minutely: Workshop-Videos generieren + Lifecycle (Auto-Start/End/Pitch)
  */
@@ -32,6 +33,24 @@ function runGcLifecycle(): void
         if (!empty($parts)) echo "  GC-Lifecycle: " . implode(', ', $parts) . "\n";
     } catch (\Throwable $e) {
         echo "  GC-Lifecycle Error: " . $e->getMessage() . "\n";
+    }
+
+    // v3.1: Angepinnte Coaching-Posts entpinnen wenn Session beendet
+    try {
+        $db = \Glulando\Core\Database::getInstance();
+        $unpinned = $db->execute(
+            "UPDATE posts p
+             JOIN group_coaching_rooms g ON p.linked_id = g.id
+             SET p.is_pinned = 0
+             WHERE p.linked_type = 'coaching'
+               AND p.is_pinned = 1
+               AND (g.status IN ('ended','archived')
+                    OR (g.scheduled_at IS NOT NULL
+                        AND DATE_ADD(g.scheduled_at, INTERVAL COALESCE(g.duration_minutes, 60) MINUTE) < NOW()))"
+        );
+        if ($unpinned) echo "  GC-Post Cleanup: {$unpinned} entpinnt\n";
+    } catch (\Throwable $e) {
+        echo "  GC-Post Cleanup Error: " . $e->getMessage() . "\n";
     }
 
     // Workshop-Video Queue verarbeiten
