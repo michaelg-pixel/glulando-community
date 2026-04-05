@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando — BulkNicheResearchService v1.1
- * v1.1: Optimiert — k\u{00fc}rzerer Prompt f\u{00fc}r schnellere AI-Antwort + max_tokens reduziert
- * KI-gest\u{00fc}tzte Nischen-Recherche + Auto-Seed Fake Members
+ * glulando — BulkNicheResearchService v1.2
+ * v1.2: Nischen-Filter — nur Pr\u{00e4}sentations-kompatible Themen (Slides+Voice-Over)
+ * v1.1: Optimiert — k\u{00fc}rzerer Prompt + max_tokens reduziert
  */
 namespace Glulando\Services;
 
@@ -20,17 +20,36 @@ class BulkNicheResearchService
     }
 
     /**
-     * KI recherchiert die lukrativsten Nischen — optimiert f\u{00fc}r Speed
+     * KI recherchiert lukrative Nischen — NUR Pr\u{00e4}sentations-kompatibel
      */
     public function researchNiches(int $count, string $lang, int $webappId): array
     {
         $count = max(3, min(20, $count));
         $langLabel = $lang === 'en' ? 'English' : 'Deutsch';
 
-        $system = 'You are a market research analyst for online coaching communities. Respond ONLY with a valid JSON array.';
+        $system = 'You are a market research analyst for online coaching communities with video courses. Respond ONLY with a valid JSON array.';
 
         $prompt = <<<PROMPT
 List {$count} profitable niches for online coaching communities in {$langLabel}.
+
+CRITICAL CONSTRAINT — Presentation-Style Courses Only:
+Our video courses are generated as SLIDE PRESENTATIONS with AI voice-over narration.
+We CANNOT create practical tutorial/demo videos showing physical actions.
+
+ONLY suggest niches where knowledge can be fully taught through:
+- Slides with text, charts, diagrams, bullet points
+- Voice-over explanations and storytelling
+- Conceptual frameworks and step-by-step strategies
+- Screen-based content (no camera/hands-on required)
+
+GOOD niches: Digital Marketing, Personal Finance, Mindset & Motivation, Business Strategy,
+Leadership, Productivity, SEO, Real Estate Investing, Sales Psychology, Copywriting,
+E-Commerce Strategy, Relationship Coaching, Career Development, Health & Nutrition Theory,
+Stress Management, Time Management, Crypto/Investing, Parenting Strategies, Self-Confidence
+
+BAD niches (NEVER suggest): Piano/Music instruments, Dance, Cooking, Yoga, Fitness exercises,
+Art/Drawing, Photography technique, Handcraft, Sports training, Martial Arts, Gardening,
+Sewing, Woodworking — anything requiring visual physical demonstration
 
 JSON array only:
 [{"niche":"Name","sub_niches":["a","b","c"],"avg_price_eur":197,"demand_trend":"growing|stable|declining","competition":"low|medium|high","pain_urgency":"low|medium|high","recurring_potential":"low|medium|high","profitability_score":92,"audience":"10 words","revenue_model":"courses|coaching|membership|hybrid","quick_win":"Quick monetization idea, 10 words","seo_keywords":["k1","k2","k3"]}]
