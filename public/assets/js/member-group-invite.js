@@ -1,8 +1,7 @@
 /**
- * member-group-invite.js v1.0
- * Mitglieder ueber Profil-Popup in Gruppen einladen
- * + Push mit Accept/Decline + Follow-Up Cron (3x)
- * + Pending-Einladungen Badge + Accept/Decline UI
+ * member-group-invite.js v1.1
+ * v1.1: Bug-Fixes — try/catch override, banner close selector
+ * v1.0: Mitglieder ueber Profil-Popup in Gruppen einladen
  */
 (function(){
 'use strict';
@@ -18,19 +17,18 @@ sty.textContent = `
 .gi-invite-btn{width:100%;margin-top:8px}
 .gi-pending-card{padding:14px;border-radius:12px;background:var(--bg-hover,#f8fafc);margin-bottom:10px;border-left:4px solid #00a884}
 .gi-pending-actions{display:flex;gap:8px;margin-top:10px}
+.gi-banner{position:fixed;top:16px;left:16px;right:16px;z-index:10000;animation:mpSlideUp .3s}
 `;
 document.head.appendChild(sty);
 
-/* ── Override showMemberProfile — Gruppen-Einladen Button ergaenzen ── */
+/* ── Override showMemberProfile ── */
 var _origShow = window.showMemberProfile;
 window.showMemberProfile = async function(uid){
-    await _origShow(uid);
+    try { await _origShow(uid); } catch(e){ return; } // v1.1: try/catch
 
-    /* Nicht fuer eigenes Profil oder Fake-Members */
     if(!uid || (State.user && +uid === +State.user.id)) return;
     if(parseInt(uid) >= 900000) return;
 
-    /* Button einfuegen nach DM-Button */
     var modal = document.querySelector('.mp-modal');
     if(!modal) return;
     var dmBtn = document.getElementById('mp-dm-btn');
@@ -49,7 +47,6 @@ window.showMemberProfile = async function(uid){
 
 /* ── Gruppen-Picker Modal ── */
 async function showGroupPicker(targetUid){
-    /* Overlay schliessen */
     document.querySelector('.mp-overlay')?.remove();
 
     var ov = document.createElement('div');
@@ -115,11 +112,12 @@ async function showGroupPicker(targetUid){
             }
         });
     } catch(e){
-        document.getElementById('gi-picker-list').innerHTML = '<div class="text-sm" style="color:var(--danger)">Fehler beim Laden</div>';
+        var el = document.getElementById('gi-picker-list');
+        if(el) el.innerHTML = '<div class="text-sm" style="color:var(--danger)">Fehler beim Laden</div>';
     }
 }
 
-/* ── Route: /group-invite-decline/{id} — Ablehnen via Push-Button ── */
+/* ── Route: /group-invite-decline/{id} ── */
 Router.add('/group-invite-decline/:id', async function(params){
     var id = params.id;
     if(!id){ Router.navigate('/dashboard'); return; }
@@ -132,47 +130,36 @@ Router.add('/group-invite-decline/:id', async function(params){
     Router.navigate('/dashboard');
 }, { auth: true });
 
-/* ── Pending-Einladungen Widget (Dashboard) ── */
+/* ── Pending-Einladungen Banner ── */
 async function checkPendingInvites(){
     try {
         var res = await API.get('/group-invitations/pending');
         var invites = res?.invitations || [];
         if(!invites.length) return;
 
-        /* Badge am Chats-Tab */
-        var chatTab = document.querySelector('.wa-nav [data-tab="chats"], .wa-bottom-nav [data-tab="chats"]');
-        if(chatTab){
-            var existing = chatTab.querySelector('.gi-badge');
-            if(!existing){
-                var badge = document.createElement('span');
-                badge.className = 'gi-badge';
-                badge.style.cssText = 'position:absolute;top:-2px;right:-2px;width:8px;height:8px;border-radius:50%;background:#ef4444;';
-                chatTab.style.position = 'relative';
-                chatTab.appendChild(badge);
-            }
-        }
-
-        /* In-App Banner (einmal pro Session) */
         if(sessionStorage.getItem('gi-shown')) return;
         sessionStorage.setItem('gi-shown', '1');
 
-        var inv = invites[0]; // Neueste anzeigen
+        var inv = invites[0];
         var banner = document.createElement('div');
-        banner.style.cssText = 'position:fixed;top:16px;left:16px;right:16px;z-index:10000;animation:mpSlideUp .3s;';
+        banner.className = 'gi-banner'; // v1.1: eigene Klasse
         banner.innerHTML = '<div class="gi-pending-card" style="background:#fff;box-shadow:0 4px 20px rgba(0,0,0,.15);border-radius:14px;">'
             + '<div class="flex items-center gap-3 mb-1">'
             + (inv.inviter_avatar ? '<img src="'+H.esc(inv.inviter_avatar)+'" style="width:36px;height:36px;border-radius:50%;object-fit:cover;">' : '<div class="avatar" style="width:36px;height:36px;font-size:14px;">'+(inv.inviter_first||inv.inviter_name||'?')[0].toUpperCase()+'</div>')
-            + '<div><div class="font-semibold text-sm">'+H.esc(inv.inviter_first || inv.inviter_name || 'Jemand')+'</div>'
+            + '<div style="flex:1;min-width:0;"><div class="font-semibold text-sm">'+H.esc(inv.inviter_first || inv.inviter_name || 'Jemand')+'</div>'
             + '<div class="text-sm text-muted">l\u00e4dt dich in "'+H.esc(inv.room_name || 'Gruppe')+'" ein</div></div>'
-            + '<button onclick="this.closest(\'div[style]\').remove()" style="margin-left:auto;background:none;border:none;font-size:18px;color:#94a3b8;cursor:pointer;">&times;</button>'
+            + '<button class="gi-banner-close" style="background:none;border:none;font-size:18px;color:#94a3b8;cursor:pointer;flex-shrink:0;">&times;</button>'
             + '</div>'
             + '<div class="gi-pending-actions">'
-            + '<button class="btn btn-primary btn-sm" id="gi-accept-banner" style="flex:1;">Beitreten</button>'
-            + '<button class="btn btn-ghost btn-sm" id="gi-decline-banner" style="flex:1;">Ablehnen</button>'
+            + '<button class="btn btn-primary btn-sm gi-accept-btn" style="flex:1;">Beitreten</button>'
+            + '<button class="btn btn-ghost btn-sm gi-decline-btn" style="flex:1;">Ablehnen</button>'
             + '</div></div>';
         document.body.appendChild(banner);
 
-        document.getElementById('gi-accept-banner')?.addEventListener('click', async function(){
+        // v1.1: Selektoren via Klasse statt ID
+        banner.querySelector('.gi-banner-close')?.addEventListener('click', function(){ banner.remove(); });
+
+        banner.querySelector('.gi-accept-btn')?.addEventListener('click', async function(){
             this.disabled = true;
             this.textContent = '...';
             try {
@@ -183,7 +170,7 @@ async function checkPendingInvites(){
             } catch(e){ Toast.error('Fehler'); this.disabled = false; this.textContent = 'Beitreten'; }
         });
 
-        document.getElementById('gi-decline-banner')?.addEventListener('click', async function(){
+        banner.querySelector('.gi-decline-btn')?.addEventListener('click', async function(){
             this.disabled = true;
             try {
                 await API.post('/group-invitations/' + inv.id + '/decline');
@@ -192,13 +179,11 @@ async function checkPendingInvites(){
             } catch(e){ Toast.error('Fehler'); this.disabled = false; }
         });
 
-        /* Auto-hide nach 15s */
         setTimeout(function(){ if(banner.parentNode) banner.remove(); }, 15000);
 
     } catch(e){ /* silent */ }
 }
 
-/* Pending-Check nach Seitenload */
 setTimeout(function(){
     if(State.user && State.user.role !== 'admin') checkPendingInvites();
 }, 3000);
