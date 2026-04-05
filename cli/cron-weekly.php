@@ -1,7 +1,8 @@
 <?php
 /**
- * glulando.de — Cron: Weekly v1.0
- * Stripe Payout Fees synchronisieren.
+ * glulando.de — Cron: Weekly v1.1
+ * v1.1: + Affiliate Auto-Recruiter (Growth Features)
+ * v1.0: Stripe Payout Fees
  *
  * CloudPanel Crontab (montags 04:00):
  *   /usr/bin/php /home/glulando/htdocs/glulando.de/cli/cron-weekly.php
@@ -17,3 +18,7 @@ file_put_contents($lockFile, getmypid());
 register_shutdown_function(fn() => @unlink($lockFile));
 
 require __DIR__ . '/../src/cron/run.php';
+
+// v1.1: Growth Features (Affiliate Auto-Recruiter)
+require_once __DIR__ . '/../src/cron/growth-features-runner.php';
+runAffiliateRecruiter();
