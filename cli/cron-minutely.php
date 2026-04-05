@@ -1,9 +1,8 @@
 <?php
 /**
- * glulando.de — Cron: Minutely v1.2
- * v1.2: + CommunityPushService (Coach-Posts, Gamification, Reactions, Space-Posts)
- * v1.1: + Space Post Push
- * v1.0: Auto-Reply Queue, Space Seeding, Sales Signals
+ * glulando.de — Cron: Minutely v1.3
+ * v1.3: + FunnelAutopilot Queue (Growth Features)
+ * v1.2: + CommunityPushService
  *
  * CloudPanel Crontab (jede Minute):
  *   /usr/bin/php /home/glulando/htdocs/glulando.de/cli/cron-minutely.php
@@ -20,6 +19,10 @@ register_shutdown_function(fn() => @unlink($lockFile));
 
 require __DIR__ . '/../src/cron/run.php';
 
-// v1.2: Zentraler Community Push (ersetzt space-push-runner)
+// v1.2: Zentraler Community Push
 require_once __DIR__ . '/../src/cron/community-push-runner.php';
 runCommunityPush();
+
+// v1.3: Growth Features (Funnel-Autopilot Queue)
+require_once __DIR__ . '/../src/cron/growth-features-runner.php';
+runFunnelAutopilotQueue();
