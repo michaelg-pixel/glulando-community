@@ -1,15 +1,13 @@
 /**
- * glulando — Admin Bulk Community Enhance v1.3
- * v1.3: Fix — Nische-Keyword + Slider-Count an API senden statt hardcoded 5
- * v1.2: Mobile-Fix — Skeleton-Loading, auto-scroll, bessere Touch-Targets
- * v1.1: Fix — DOM-basierte Injection statt Boolean-Flags (re-render safe)
- * Patch: Nischen-Recherche + Auto Fake-Member-Seed
+ * glulando — Admin Bulk Community Enhance v1.4
+ * v1.4: Nur lukrative Nischen, Fake-Member-Slider (5-1000), passend zur Community
+ * v1.3: Fix — Nische-Keyword + Slider-Count an API senden
  * Loads after: admin-bulk-community.js
  */
 (function(){
 'use strict';
 
-var _enh = { seedFake:true, fakePer:5, nicheData:null, createdIds:[] };
+var _enh = { seedFake:true, fakePer:50, nicheData:null, createdIds:[] };
 
 var _origOpen = window.__ahcOpenBulk;
 if(!_origOpen) return;
@@ -32,7 +30,6 @@ function pollInject(){
     setTimeout(function(){ clearInterval(tid); }, 300000);
 }
 
-/* --- STEP 1: Nische finden + Fake Member Toggle --- */
 function injectStep1(){
     var goBtn = document.getElementById('ahcb-go');
     if(!goBtn || document.getElementById('ahcbe-niche-btn')) return;
@@ -50,16 +47,35 @@ function injectStep1(){
     rc.style.cssText = 'display:none;margin-bottom:12px';
     goBtn.parentElement.insertBefore(rc, goBtn);
 
-    var fmWrap = document.createElement('label');
+    /* Fake Member Slider */
+    var fmWrap = document.createElement('div');
     fmWrap.id = 'ahcbe-fake-wrap';
-    fmWrap.style.cssText = 'display:flex;align-items:center;gap:8px;padding:10px 12px;border-radius:10px;border:1px solid var(--border,#e2e8f0);cursor:pointer;margin-bottom:12px';
-    fmWrap.innerHTML = '<input type="checkbox" id="ahcbe-fake"' + (_enh.seedFake ? ' checked' : '') + ' style="accent-color:#8b5cf6;width:16px;height:16px">'
-        + '<div><span style="font-weight:600;font-size:13px">\uD83D\uDC65 Fake Members erstellen</span>'
-        + '<div style="font-size:11px;color:var(--text-muted)">5 Members pro Community (0 Credits)</div></div>';
+    fmWrap.style.cssText = 'padding:10px 12px;border-radius:10px;border:1px solid var(--border,#e2e8f0);margin-bottom:12px';
+    fmWrap.innerHTML = '<label style="display:flex;align-items:center;gap:8px;cursor:pointer;margin-bottom:8px">'
+        + '<input type="checkbox" id="ahcbe-fake"' + (_enh.seedFake ? ' checked' : '') + ' style="accent-color:#8b5cf6;width:16px;height:16px">'
+        + '<div><span style="font-weight:600;font-size:13px">\uD83D\uDC65 Fake Members erstellen</span></div></label>'
+        + '<div id="ahcbe-fake-slider-wrap">'
+        + '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">'
+        + '<span style="font-size:12px;color:var(--text-muted)">Anzahl pro Community:</span>'
+        + '<strong id="ahcbe-fake-lbl" style="font-size:13px;color:#8b5cf6">' + _enh.fakePer + '</strong></div>'
+        + '<input type="range" id="ahcbe-fake-range" min="5" max="1000" step="5" value="' + _enh.fakePer + '" style="width:100%;accent-color:#8b5cf6">'
+        + '<div style="display:flex;justify-content:space-between;font-size:10px;color:var(--text-muted)">'
+        + '<span>5</span><span>250</span><span>500</span><span>750</span><span>1000</span></div>'
+        + '</div>';
     var infoBox = goBtn.parentElement.querySelector('[style*="8b5cf608"]');
     if(infoBox) goBtn.parentElement.insertBefore(fmWrap, infoBox);
     else goBtn.parentElement.insertBefore(fmWrap, goBtn);
-    fmWrap.querySelector('#ahcbe-fake')?.addEventListener('change', function(e){ _enh.seedFake = e.target.checked; });
+
+    document.getElementById('ahcbe-fake')?.addEventListener('change', function(e){
+        _enh.seedFake = e.target.checked;
+        var sw = document.getElementById('ahcbe-fake-slider-wrap');
+        if(sw) sw.style.opacity = e.target.checked ? '1' : '0.4';
+    });
+    document.getElementById('ahcbe-fake-range')?.addEventListener('input', function(e){
+        _enh.fakePer = parseInt(e.target.value);
+        var lbl = document.getElementById('ahcbe-fake-lbl');
+        if(lbl) lbl.textContent = _enh.fakePer;
+    });
 
     if(_enh.nicheData && _enh.nicheData.length){
         var lang = document.querySelector('input[name="ahcb-lang"]:checked')?.value || 'de';
@@ -78,8 +94,7 @@ function showSkeleton(cnt){
             + '<div style="height:13px;width:'+(50+Math.random()*30)+'%;background:var(--border,#e2e8f0);border-radius:4px;margin-bottom:6px"></div>'
             + '<div style="display:flex;gap:6px;align-items:center">'
             + '<div style="flex:1;height:4px;background:var(--border,#e2e8f0);border-radius:2px"></div>'
-            + '<div style="width:24px;height:10px;background:var(--border,#e2e8f0);border-radius:3px"></div>'
-            + '<div style="width:36px;height:10px;background:var(--border,#e2e8f0);border-radius:3px"></div></div>'
+            + '<div style="width:24px;height:10px;background:var(--border,#e2e8f0);border-radius:3px"></div></div>'
             + '<div style="height:10px;width:'+(60+Math.random()*30)+'%;background:var(--border,#e2e8f0);border-radius:3px;margin-top:4px"></div></div>';
     }
     c.innerHTML = '<div style="font-weight:700;font-size:13px;margin-bottom:8px">\u23F3 KI analysiert M\u00e4rkte...</div>'
@@ -112,10 +127,10 @@ async function doNicheResearch(){
         _enh.nicheData = r?.niches || [];
         if(_enh.nicheData.length){
             renderNicheResults(_enh.nicheData, lang);
-            Toast.success(_enh.nicheData.length + ' Nischen gefunden!');
+            Toast.success(_enh.nicheData.length + ' lukrative Nischen gefunden!');
         } else {
             var c = document.getElementById('ahcbe-niche-results');
-            if(c){ c.style.display = 'block'; c.innerHTML = '<div style="text-align:center;padding:16px;color:var(--text-muted);font-size:13px">\u26A0\uFE0F Keine Nischen gefunden. Bitte erneut versuchen.</div>'; }
+            if(c){ c.style.display = 'block'; c.innerHTML = '<div style="text-align:center;padding:16px;color:var(--text-muted);font-size:13px">\u26A0\uFE0F Keine Nischen gefunden.</div>'; }
         }
     } catch(e) {
         Toast.error(e?.message || 'Recherche fehlgeschlagen');
@@ -135,12 +150,12 @@ function renderNicheResults(niches, lang){
     var trendIco = {growing:'\uD83D\uDCC8', stable:'\u2796', declining:'\uD83D\uDCC9'};
     var compCol = {low:'#22c55e', medium:'#f59e0b', high:'#ef4444'};
 
-    c.innerHTML = '<div style="font-weight:700;font-size:13px;margin-bottom:8px">\uD83C\uDFAF Top Nischen \u2014 antippen zum \u00dcbernehmen</div>'
+    c.innerHTML = '<div style="font-weight:700;font-size:13px;margin-bottom:8px">\uD83D\uDCB0 Top-Nischen \u2014 antippen zum \u00dcbernehmen</div>'
         + '<div style="max-height:320px;overflow-y:auto;-webkit-overflow-scrolling:touch;display:flex;flex-direction:column;gap:5px">'
         + niches.map(function(n, i){
             var score = n.profitability_score || 0;
             var barW = Math.max(10, score) + '%';
-            var barCol = score >= 80 ? '#22c55e' : score >= 60 ? '#f59e0b' : '#ef4444';
+            var barCol = score >= 80 ? '#22c55e' : '#f59e0b';
             var comp = n.competition || 'medium';
             return '<div class="ahcbe-niche" data-i="'+i+'" style="padding:10px 12px;border-radius:10px;border:1px solid var(--border,#e2e8f0);cursor:pointer;transition:all .15s;-webkit-tap-highlight-color:transparent">'
                 + '<div style="display:flex;align-items:center;justify-content:space-between;gap:6px">'
@@ -177,7 +192,6 @@ function renderNicheResults(niches, lang){
     scrollToResults();
 }
 
-/* --- STEP 3: SEO-Subdomain Badges --- */
 function injectStep3(){
     var createBtn = document.getElementById('ahcb-create');
     if(!createBtn || createBtn.parentElement.querySelector('.ahcbe-seo-badge')) return;
@@ -196,7 +210,6 @@ function injectStep3(){
     });
 }
 
-/* --- STEP 4: Auto Fake-Member Seed --- */
 var _s4Done = false;
 function hookStep4(){
     var doneBtn = document.getElementById('ahcb-done');
@@ -215,11 +228,11 @@ async function triggerFakeMemberSeed(){
     var el = document.createElement('div');
     el.id = 'ahcbe-seed-status';
     el.style.cssText = 'padding:8px 10px;border-radius:8px;background:#eff6ff;border:1px solid #bfdbfe;font-size:12px;color:#1e40af;margin-bottom:10px;text-align:center';
-    el.textContent = '\uD83D\uDC65 Fake Members werden erstellt...';
+    el.textContent = '\uD83D\uDC65 ' + _enh.fakePer + ' Fake Members werden erstellt...';
     doneBtn.parentElement.insertBefore(el, doneBtn);
     try {
         var r = await API.post('/admin/communities/seed-fake-members', {
-            webapp_ids: _enh.createdIds, niche:'General', language:lang, count_per_community:_enh.fakePer
+            webapp_ids: _enh.createdIds, language: lang, count_per_community: _enh.fakePer
         });
         el.style.background = '#f0fdf4'; el.style.borderColor = '#bbf7d0'; el.style.color = '#15803d';
         el.innerHTML = '\u2705 <strong>'+(r?.total_fake_members||0)+' Fake Members</strong> erstellt';
@@ -229,7 +242,6 @@ async function triggerFakeMemberSeed(){
     }
 }
 
-/* --- Hook API.post to capture created webapp_ids --- */
 var _origPost = window.API?.post;
 if(_origPost){
     window.API.post = async function(url){
