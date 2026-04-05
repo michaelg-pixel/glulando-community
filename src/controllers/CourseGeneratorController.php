@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Course Generator Controller v1.3
+ * glulando.de — Course Generator Controller v1.4
+ * v1.4: Tool-Generierung von synchron auf Queue umgestellt (non-blocking)
  * v1.3: + Auto-Tool-Generierung nach Kurs-Erstellung (PipelineToolGeneratorPatch)
  * v1.2: + PipelineTranscriptPatch (KI-Skripte als Transkripte) + Background-Transcribe
  * v1.1: Limit 15 -> 30 Lektionen, Timeout 900s fuer grosse Kurse
@@ -12,7 +13,6 @@ use Glulando\Core\Database;
 use Glulando\Core\Response;
 use Glulando\Services\CourseGeneratorPipeline;
 use Glulando\Services\PipelineTranscriptPatch;
-use Glulando\Services\PipelineToolGeneratorPatch;
 use Glulando\Services\TtsService;
 
 class CourseGeneratorController
@@ -71,12 +71,19 @@ class CourseGeneratorController
                 error_log("PipelineTranscriptPatch Error: " . $e->getMessage());
             }
 
-            // v1.3: Bonus-Tools automatisch generieren
-            $toolResult = ['ideas' => 0, 'built' => 0, 'skipped' => true];
+            // v1.4: Tools via Queue statt synchron — Response kommt sofort zurueck
+            $toolsQueued = false;
             try {
-                $toolResult = PipelineToolGeneratorPatch::run($result['course_id'], $webappId);
+                $this->db->insert(
+                    "INSERT INTO course_generation_queue (webapp_id, course_id, task_type, status, priority, payload, created_at) VALUES (?, ?, 'tool_generation', 'pending', 5, ?, NOW())",
+                    [$webappId, $result['course_id'], json_encode([
+                        'course_id' => $result['course_id'],
+                        'user_id'   => $user->sub,
+                    ])]
+                );
+                $toolsQueued = true;
             } catch (\Throwable $e) {
-                error_log("PipelineToolGen Error: " . $e->getMessage());
+                error_log("Tool-Queue Error: " . $e->getMessage());
             }
 
             // v1.2: Background-Transkription fuer Bunny-Videos starten
@@ -86,7 +93,7 @@ class CourseGeneratorController
                 'job_id' => $result['job_id'], 'course_id' => $result['course_id'],
                 'chapters_created' => $result['chapters_created'],
                 'credits_used' => $creditsNeeded, 'voice_provider' => $result['voice_provider'],
-                'tools_generated' => $toolResult['built'] ?? 0,
+                'tools_queued' => $toolsQueued,
             ], 'Videokurs wurde erfolgreich generiert!');
         } else {
             Response::error('Pipeline fehlgeschlagen: ' . ($result['error'] ?? 'Unbekannter Fehler'), 500);
