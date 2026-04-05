@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — Bulk Avatar Queue Handler v1.1
+ * glulando — Bulk Avatar Queue Handler v1.2
+ * v1.2: Bugfix — getKeySafe() statt resolve(), Slug 'fal' statt 'fal_ai'
  * v1.1: Bugfix — query() statt queryAll(), Objekt-Zugriff, CLI-Pfad
  * v1.0: Cron: minutely — generiert Coach-Avatare via fal.ai
  */
@@ -29,7 +30,7 @@ class BulkAvatarQueueHandler
 
         if (empty($pending)) return;
 
-        $apiKey = IntegrationKeyHelper::resolve('fal_ai', 1);
+        $apiKey = IntegrationKeyHelper::getKeySafe('fal', 1);
         if (!$apiKey) {
             error_log('[BulkAvatar] fal.ai API key not found');
             return;
