@@ -1,7 +1,8 @@
 /**
- * glulando.de — Admin Course Niche Finder v1.2
- * v1.2: + Zielmarkt-Selector (Land) — KI passt Nischen & Preise an Kaufkraft an
- * v1.1: Zurueck-Button zu /admin/courses, integriert in Kurs-Seite
+ * glulando.de — Admin Course Niche Finder v1.3
+ * v1.3: Auto-Sprache bei Marktwechsel (DACH→DE, sonst→EN)
+ * v1.2: + Zielmarkt-Selector
+ * v1.1: Zurueck-Button, integriert in Kurs-Seite
  * Mobile-first, max 300 Zeilen
  */
 
@@ -26,31 +27,44 @@
     }
 
     const MARKETS = [
-        { code: '', label: '\u{1F30D} Kein Markt (global)' },
-        { code: 'DE', label: '\u{1F1E9}\u{1F1EA} Deutschland / DACH' },
-        { code: 'US', label: '\u{1F1FA}\u{1F1F8} USA' },
-        { code: 'UK', label: '\u{1F1EC}\u{1F1E7} Gro\u{00df}britannien' },
-        { code: 'IN', label: '\u{1F1EE}\u{1F1F3} Indien' },
-        { code: 'BR', label: '\u{1F1E7}\u{1F1F7} Brasilien' },
-        { code: 'MX', label: '\u{1F1F2}\u{1F1FD} Mexiko' },
-        { code: 'NG', label: '\u{1F1F3}\u{1F1EC} Nigeria' },
-        { code: 'PH', label: '\u{1F1F5}\u{1F1ED} Philippinen' },
-        { code: 'ID', label: '\u{1F1EE}\u{1F1E9} Indonesien' },
-        { code: 'TR', label: '\u{1F1F9}\u{1F1F7} T\u{00fc}rkei' },
-        { code: 'PL', label: '\u{1F1F5}\u{1F1F1} Polen' },
-        { code: 'ZA', label: '\u{1F1FF}\u{1F1E6} S\u{00fc}dafrika' },
-        { code: 'AE', label: '\u{1F1E6}\u{1F1EA} VAE / Arabisch' },
-        { code: 'JP', label: '\u{1F1EF}\u{1F1F5} Japan' },
-        { code: 'KR', label: '\u{1F1F0}\u{1F1F7} S\u{00fc}dkorea' },
-        { code: 'AU', label: '\u{1F1E6}\u{1F1FA} Australien' },
-        { code: 'FR', label: '\u{1F1EB}\u{1F1F7} Frankreich' },
-        { code: 'ES', label: '\u{1F1EA}\u{1F1F8} Spanien / Latam' }
+        { code: '', label: '\u{1F30D} Kein Markt (global)', lang: '' },
+        { code: 'DE', label: '\u{1F1E9}\u{1F1EA} Deutschland / DACH', lang: 'de' },
+        { code: 'US', label: '\u{1F1FA}\u{1F1F8} USA', lang: 'en' },
+        { code: 'UK', label: '\u{1F1EC}\u{1F1E7} Gro\u00dfbritannien', lang: 'en' },
+        { code: 'IN', label: '\u{1F1EE}\u{1F1F3} Indien', lang: 'en' },
+        { code: 'BR', label: '\u{1F1E7}\u{1F1F7} Brasilien', lang: 'en' },
+        { code: 'MX', label: '\u{1F1F2}\u{1F1FD} Mexiko', lang: 'en' },
+        { code: 'NG', label: '\u{1F1F3}\u{1F1EC} Nigeria', lang: 'en' },
+        { code: 'PH', label: '\u{1F1F5}\u{1F1ED} Philippinen', lang: 'en' },
+        { code: 'ID', label: '\u{1F1EE}\u{1F1E9} Indonesien', lang: 'en' },
+        { code: 'TR', label: '\u{1F1F9}\u{1F1F7} T\u00fcrkei', lang: 'en' },
+        { code: 'PL', label: '\u{1F1F5}\u{1F1F1} Polen', lang: 'en' },
+        { code: 'ZA', label: '\u{1F1FF}\u{1F1E6} S\u00fcdafrika', lang: 'en' },
+        { code: 'AE', label: '\u{1F1E6}\u{1F1EA} VAE / Arabisch', lang: 'en' },
+        { code: 'JP', label: '\u{1F1EF}\u{1F1F5} Japan', lang: 'en' },
+        { code: 'KR', label: '\u{1F1F0}\u{1F1F7} S\u00fcdkorea', lang: 'en' },
+        { code: 'AU', label: '\u{1F1E6}\u{1F1FA} Australien', lang: 'en' },
+        { code: 'FR', label: '\u{1F1EB}\u{1F1F7} Frankreich', lang: 'en' },
+        { code: 'ES', label: '\u{1F1EA}\u{1F1F8} Spanien / Latam', lang: 'en' }
     ];
 
     function marketOptions() {
-        return MARKETS.map(m =>
-            '<option value="' + m.code + '">' + m.label + '</option>'
-        ).join('');
+        return MARKETS.map(m => '<option value="' + m.code + '">' + m.label + '</option>').join('');
+    }
+
+    // v1.3: Auto-Sprache bei Marktwechsel
+    function setLangToggle(val) {
+        const wrap = document.getElementById('nf-lang');
+        if (!wrap) return;
+        wrap.querySelectorAll('.nf-tog-btn').forEach(b => {
+            b.classList.toggle('nf-tog-active', b.dataset.val === val);
+        });
+    }
+
+    function onMarketChange() {
+        const code = document.getElementById('nf-market')?.value || '';
+        const m = MARKETS.find(x => x.code === code);
+        if (m && m.lang) setLangToggle(m.lang);
     }
 
     Router.add('/admin/course-niche-finder', async () => {
@@ -115,6 +129,7 @@
         </div>`;
         initToggles();
         applySelectStyle();
+        document.getElementById('nf-market')?.addEventListener('change', onMarketChange);
         setTimeout(() => document.getElementById('nf-niche')?.focus(), 200);
     });
 
@@ -149,18 +164,14 @@
         const niche = document.getElementById('nf-niche')?.value?.trim();
         if (!niche) { document.getElementById('nf-niche').focus(); return; }
         if (isLoading) return;
-
         const lang = getToggleVal('nf-lang');
         const count = parseInt(getToggleVal('nf-count')) || 20;
         const market = document.getElementById('nf-market')?.value || '';
 
-        isLoading = true;
-        suggestions = [];
-        selected.clear();
+        isLoading = true; suggestions = []; selected.clear();
         document.getElementById('nf-input-card').style.display = 'none';
         document.getElementById('nf-loading').style.display = 'flex';
         document.getElementById('nf-results').style.display = 'none';
-
         try {
             const data = await api('/analyze', { niche, language: lang, count: Math.min(count, 20), market });
             researchId = data.research_id;
@@ -172,10 +183,7 @@
             }
         } catch (e) {
             document.getElementById('nf-loading-text').textContent = '\u274C ' + e.message;
-            setTimeout(() => {
-                document.getElementById('nf-loading').style.display = 'none';
-                document.getElementById('nf-input-card').style.display = '';
-            }, 2000);
+            setTimeout(() => { document.getElementById('nf-loading').style.display = 'none'; document.getElementById('nf-input-card').style.display = ''; }, 2000);
         }
         isLoading = false;
     };
@@ -187,9 +195,7 @@
             const data = await api('/more', { research_id: researchId, count: batchSize });
             suggestions = suggestions.concat(data.new_suggestions || []);
             renderResults();
-            if (count > batchSize && (data.new_suggestions || []).length >= 10) {
-                await loadMoreBatch(count - batchSize);
-            }
+            if (count > batchSize && (data.new_suggestions || []).length >= 10) await loadMoreBatch(count - batchSize);
         } catch (e) { console.error('LoadMore:', e); }
     }
 
@@ -197,11 +203,7 @@
         if (isLoading || !researchId) return;
         isLoading = true;
         document.getElementById('nf-more').textContent = 'Lade...';
-        try {
-            const data = await api('/more', { research_id: researchId, count: 20 });
-            suggestions = suggestions.concat(data.new_suggestions || []);
-            renderResults();
-        } catch (e) { alert(e.message); }
+        try { const data = await api('/more', { research_id: researchId, count: 20 }); suggestions = suggestions.concat(data.new_suggestions || []); renderResults(); } catch (e) { alert(e.message); }
         isLoading = false;
         document.getElementById('nf-more').textContent = '+ Mehr laden';
     };
@@ -211,7 +213,6 @@
         document.getElementById('nf-results').style.display = '';
         document.getElementById('nf-count-label').textContent = suggestions.length + ' Vorschl\u00e4ge';
         document.getElementById('nf-more').style.display = suggestions.length >= 10 ? '' : 'none';
-
         const grid = document.getElementById('nf-grid');
         const currency = getCurrencySymbol();
         grid.innerHTML = suggestions.map((s, i) => {
@@ -243,22 +244,17 @@
     window._nfToggle = function(idx) {
         if (selected.has(idx)) selected.delete(idx); else selected.add(idx);
         const card = document.querySelector('.nf-card[data-idx="' + idx + '"]');
-        if (card) {
-            card.classList.toggle('nf-card-selected', selected.has(idx));
-            card.querySelector('.nf-card-check').innerHTML = selected.has(idx) ? '&#x2705;' : '&#x2B1C;';
-        }
+        if (card) { card.classList.toggle('nf-card-selected', selected.has(idx)); card.querySelector('.nf-card-check').innerHTML = selected.has(idx) ? '&#x2705;' : '&#x2B1C;'; }
         updateBottomBar();
     };
-
     window._nfSelectAll = function() { suggestions.forEach((_, i) => selected.add(i)); renderResults(); };
     window._nfDeselectAll = function() { selected.clear(); renderResults(); };
 
     function updateBottomBar() {
         const bar = document.getElementById('nf-bottom-bar');
-        const count = selected.size;
-        bar.style.display = count > 0 ? 'flex' : 'none';
-        document.getElementById('nf-sel-count').textContent = count;
-        document.getElementById('nf-sel-credits').textContent = count * 56;
+        bar.style.display = selected.size > 0 ? 'flex' : 'none';
+        document.getElementById('nf-sel-count').textContent = selected.size;
+        document.getElementById('nf-sel-credits').textContent = selected.size * 56;
     }
 
     window._nfConfirmSelection = async function() {
@@ -266,13 +262,8 @@
         try {
             const data = await api('/select', { research_id: researchId, selected: Array.from(selected) });
             const msg = data.selected_count + ' Kurse ausgew\u00e4hlt\n~' + data.credits_needed + ' Credits\nGuthaben: ' + data.credits_balance + ' Credits';
-            if (data.can_produce) {
-                if (confirm(msg + '\n\nProduktion starten?')) {
-                    Router.navigate('/admin/course-production/' + researchId);
-                }
-            } else {
-                alert(msg + '\n\n\u26A0\uFE0F Nicht genug Credits!');
-            }
+            if (data.can_produce) { if (confirm(msg + '\n\nProduktion starten?')) Router.navigate('/admin/course-production/' + researchId); }
+            else alert(msg + '\n\n\u26A0\uFE0F Nicht genug Credits!');
         } catch (e) { alert(e.message); }
     };
 })();
