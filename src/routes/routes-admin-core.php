@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — Admin Core Routes v2.0
+ * glulando — Admin Core Routes v2.1
+ * v2.1: + KI-Avatar-Generator (generate-avatar, avatar-styles)
  * v2.0: + Coach Profile (GET + PATCH)
  * v1.9: + Branding Presets
  */
@@ -23,6 +24,7 @@ use Glulando\Controllers\BubbleConfigController;
 use Glulando\Controllers\AdminIntelligenceController;
 use Glulando\Controllers\KiAutoTaskController;
 use Glulando\Controllers\CoachProfileController;
+use Glulando\Controllers\CoachAvatarGenController;
 
 return function ($r) {
     $r->get('/intelligence', [AdminIntelligenceController::class, 'analyze']);
@@ -85,7 +87,9 @@ return function ($r) {
     $r->patch('/settings/autoresponder', [CustomerAdminController::class, 'updateAutoresponderSettings']);
     $r->post('/settings/autoresponder/test', [CustomerAdminController::class, 'testAutoresponder']);
 
-    // Coach Profile
+    // Coach Profile — statische Sub-Routes VOR Haupt-Route
+    $r->get('/coach-profile/avatar-styles', [CoachAvatarGenController::class, 'styles']);
+    $r->post('/coach-profile/generate-avatar', [CoachAvatarGenController::class, 'generate']);
     $r->get('/coach-profile', [CoachProfileController::class, 'get']);
     $r->patch('/coach-profile', [CoachProfileController::class, 'update']);
 
