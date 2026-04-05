@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando — Bulk Avatar Queue Handler v1.0
- * Cron: minutely — generiert Coach-Avatare via fal.ai
- * Max 2 pro Durchlauf (Rate Limit schonen)
+ * glulando — Bulk Avatar Queue Handler v1.1
+ * v1.1: Bugfix — query() statt queryAll(), Objekt-Zugriff, CLI-Pfad
+ * v1.0: Cron: minutely — generiert Coach-Avatare via fal.ai
  */
 
 namespace Glulando\Cron;
@@ -15,14 +15,16 @@ class BulkAvatarQueueHandler
 {
     private Database $db;
     private int $batchSize = 2;
+    private string $publicDir;
 
     public function run(): void
     {
         $this->db = Database::getInstance();
+        // CLI-sicher: __DIR__ ist src/cron/ → 2x hoch + public
+        $this->publicDir = dirname(__DIR__, 2) . '/public';
 
-        $pending = $this->db->queryAll(
-            "SELECT * FROM bulk_avatar_queue WHERE status = 'pending' ORDER BY id ASC LIMIT ?",
-            [$this->batchSize]
+        $pending = $this->db->query(
+            "SELECT * FROM bulk_avatar_queue WHERE status = 'pending' ORDER BY id ASC LIMIT " . $this->batchSize
         );
 
         if (empty($pending)) return;
@@ -40,18 +42,16 @@ class BulkAvatarQueueHandler
         }
     }
 
-    private function processItem(FalAiService $fal, array $item): void
+    private function processItem(FalAiService $fal, object $item): void
     {
-        $id = (int)$item['id'];
+        $id = (int)$item->id;
         $this->db->execute(
             "UPDATE bulk_avatar_queue SET status = 'processing', processed_at = NOW() WHERE id = ?",
             [$id]
         );
 
-        $name  = $item['coach_name'] ?? 'Coach';
-        $niche = $item['niche'] ?? 'coaching';
-
-        // Geschlecht aus Name ableiten (heuristisch)
+        $name  = $item->coach_name ?? 'Coach';
+        $niche = $item->niche ?? 'coaching';
         $gender = $this->guessGender($name);
 
         $prompt = "Professional headshot portrait photo of a {$gender} expert coach named {$name}. "
@@ -76,15 +76,13 @@ class BulkAvatarQueueHandler
                 throw new \RuntimeException('No image URL in response');
             }
 
-            // Bild herunterladen und lokal speichern
-            $webappId = (int)$item['webapp_id'];
+            $webappId = (int)$item->webapp_id;
             $localPath = $this->downloadAndSave($imageUrl, $webappId);
 
             if (!$localPath) {
                 throw new \RuntimeException('Download/Save failed');
             }
 
-            // In webapps updaten
             $this->db->execute(
                 "UPDATE webapps SET coach_avatar_url = ?, agent_avatar_url = ? WHERE id = ?",
                 [$localPath, $localPath, $webappId]
@@ -96,7 +94,7 @@ class BulkAvatarQueueHandler
             );
 
         } catch (\Throwable $e) {
-            $retry = (int)($item['retry_count'] ?? 0) + 1;
+            $retry = (int)($item->retry_count ?? 0) + 1;
             $newStatus = $retry >= 3 ? 'failed' : 'pending';
 
             $this->db->execute(
@@ -111,7 +109,7 @@ class BulkAvatarQueueHandler
         $imgData = @file_get_contents($url);
         if (!$imgData) return null;
 
-        $uploadDir = $_SERVER['DOCUMENT_ROOT'] . '/uploads/' . $webappId;
+        $uploadDir = $this->publicDir . '/uploads/' . $webappId;
         if (!is_dir($uploadDir)) {
             mkdir($uploadDir, 0755, true);
         }
