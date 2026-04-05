@@ -1,10 +1,8 @@
 <?php
 /**
- * glulando — Community Bulk Controller v2.4
+ * glulando — Community Bulk Controller v2.5
+ * v2.5: Englisch-L\u{00e4}nderauswahl — Country-spezifische Nischen + Coach-Namen
  * v2.4: Fix — Keywords korrekt nutzen, Anzahl durchsetzen, max_tokens skalieren
- * v2.3: Prompt-Constraint — nur Pr\u{00e4}sentations-kompatible Nischen
- * v2.2: Fix — Auth erlaubt admin + superadmin
- * v2.0: Enhanced — Coach-Persona, Full Branding, Language, Welcome Msg, Avatar-Queue
  */
 
 namespace Glulando\Controllers;
@@ -17,6 +15,15 @@ class CommunityBulkController
 {
     private Database $db;
     private AiService $ai;
+
+    private const COUNTRY_MAP = [
+        'us' => 'United States (USA)',
+        'gb' => 'United Kingdom (England)',
+        'ca' => 'Canada',
+        'au' => 'Australia',
+        'in' => 'India',
+        'ie' => 'Ireland',
+    ];
 
     public function __construct()
     {
@@ -43,6 +50,18 @@ class CommunityBulkController
         return 0;
     }
 
+    private function countryContext(string $lang, array $d): string
+    {
+        if ($lang !== 'en') return '';
+        $code = $d['country'] ?? '';
+        $name = self::COUNTRY_MAP[$code] ?? '';
+        if (!$name) return '';
+        return "\nTARGET MARKET: {$name}\n"
+            . "- All niches, coach names, pricing, and cultural references must be relevant to {$name}.\n"
+            . "- Coach names should reflect typical names from {$name}.\n"
+            . "- Use {$name}-specific terminology, spelling, and cultural context.\n";
+    }
+
     // POST /admin/communities/bulk-generate
     public function bulkGenerate(array $params = []): void
     {
@@ -57,6 +76,7 @@ class CommunityBulkController
         if (empty($niche)) { Response::error('Nische erforderlich', 422); return; }
 
         $langLabel = $lang === 'en' ? 'English' : 'Deutsch';
+        $countryCtx = $this->countryContext($lang, $d);
 
         $system = 'You are an expert community strategist and branding specialist. '
             . 'Respond ONLY with a JSON array, no markdown, no explanation.';
@@ -66,13 +86,12 @@ Generate EXACTLY {$count} unique online community concepts directly related to "
 
 IMPORTANT RULES:
 - You MUST return EXACTLY {$count} items in the JSON array. Not fewer, not more.
-- Every community MUST stay within the "{$niche}" niche. The keyword "{$niche}" must be central to each concept.
-- Each community targets a different sub-niche, audience segment, or specialization WITHIN "{$niche}".
-- Do NOT drift to unrelated topics. If the niche is "Fitness", all communities must be about fitness-related topics.
-- Language for all names, descriptions and texts: {$langLabel}
-
-The communities will feature AI-generated slide-based video courses with voice-over.
-Prefer sub-niches that work well with educational slide content (theory, strategy, knowledge).
+- Every community MUST stay within the "{$niche}" niche.
+- Each community targets a different sub-niche or audience segment WITHIN "{$niche}".
+- Do NOT drift to unrelated topics.
+- Language for all texts: {$langLabel}
+{$countryCtx}
+Prefer sub-niches suitable for slide-based video courses with voice-over.
 
 Return ONLY this JSON array (no markdown, no backticks):
 [{
@@ -86,28 +105,22 @@ Return ONLY this JSON array (no markdown, no backticks):
   "description": "Short description max 80 chars",
   "coach_name": "Dr. Sarah Mitchell",
   "coach_headline": "Certified Expert in X",
-  "coach_bio": "2-3 sentences about the coach, expertise and approach",
-  "welcome_message": "Welcome message for new members, max 120 chars",
+  "coach_bio": "2-3 sentences about the coach",
+  "welcome_message": "Welcome message, max 120 chars",
   "onboarding_text": "What members can expect, max 150 chars"
 }]
 
 Rules:
-- subdomain: lowercase, a-z 0-9 hyphens only, 3-35 chars, SEO-optimized for "{$niche}"
-- name: 2-5 words, must relate to "{$niche}", clear and memorable
-- primary_color: thematically fitting hex (no black/white/gray)
-- secondary_color: complementary muted color
-- accent_color: vibrant highlight that pairs well
-- coach_name: realistic full name with optional title (Dr., Prof.)
-- coach_headline: 5-10 words, professional title related to "{$niche}"
-- coach_bio: 2-3 sentences, believable expert background in "{$niche}"
+- subdomain: lowercase, a-z 0-9 hyphens only, 3-35 chars, SEO-optimized
+- name: 2-5 words, relate to "{$niche}", memorable
+- coach_name: realistic full name (culturally appropriate)
+- coach_bio: believable expert background in "{$niche}"
 - Each coach unique: different gender, background, expertise
-- welcome_message + onboarding_text: in {$langLabel}
 - Every subdomain must be unique
 
-REMINDER: Return EXACTLY {$count} community objects in the array!
+REMINDER: EXACTLY {$count} items!
 PROMPT;
 
-        // Skaliere max_tokens: ~250 Tokens pro Community + Buffer
         $maxTokens = min(16000, max(4000, $count * 280 + 500));
 
         try {
@@ -171,109 +184,58 @@ PROMPT;
             return;
         }
         $communities = array_slice($communities, 0, 100);
-
         $created = [];
         $failed  = [];
 
         foreach ($communities as $c) {
             $name = trim($c['name'] ?? '');
             $slug = strtolower(preg_replace('/[^a-z0-9\-]/', '', $c['subdomain'] ?? ''));
-
             if (empty($name) || strlen($slug) < 3) {
                 $failed[] = ['name' => $name, 'reason' => "Name/Subdomain ung\u{00fc}ltig"];
                 continue;
             }
-
             $exists = $this->db->queryOne("SELECT id FROM webapps WHERE subdomain = ?", [$slug]);
             if ($exists) {
                 $failed[] = ['name' => $name, 'subdomain' => $slug, 'reason' => 'Subdomain bereits vergeben'];
                 continue;
             }
-
             try {
                 $tenantId = $this->db->insert(
                     "INSERT INTO tenants (owner_user_id, name, subdomain, status, plan, created_at) VALUES (?, ?, ?, 'active', 'starter', NOW())",
                     [$userId, $name, $slug]
                 );
-
-                $coachName = trim($c['coach_name'] ?? '');
-                $coachHead = trim($c['coach_headline'] ?? '');
-                $coachBio  = trim($c['coach_bio'] ?? '');
-                $welcome   = trim($c['welcome_message'] ?? '');
-                $onboard   = trim($c['onboarding_text'] ?? '');
-                $secColor  = $c['secondary_color'] ?? '#64748b';
-                $accColor  = $c['accent_color'] ?? '#f59e0b';
-                $priColor  = $c['primary_color'] ?? '#0d9488';
-
+                $priColor = $c['primary_color'] ?? '#0d9488';
                 $webappId = $this->db->insert(
-                    "INSERT INTO webapps (
-                        tenant_id, name, emoji, subdomain, niche, description,
-                        language, primary_color, secondary_color, accent_color,
-                        coach_display_name, coach_headline, coach_bio,
-                        bubble_coach_name, bubble_chat_color,
-                        welcome_message, onboarding_text,
-                        visibility, is_discoverable, join_type, status, created_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'public', 1, 'free', 'active', NOW())",
-                    [
-                        $tenantId, $name, $c['emoji'] ?? null, $slug,
-                        $c['niche_tag'] ?? null, $c['description'] ?? null,
-                        $lang, $priColor, $secColor, $accColor,
-                        $coachName ?: null, $coachHead ?: null, $coachBio ?: null,
-                        $coachName ?: null, $priColor,
-                        $welcome ?: null, $onboard ?: null,
-                    ]
+                    "INSERT INTO webapps (tenant_id, name, emoji, subdomain, niche, description, language, primary_color, secondary_color, accent_color, coach_display_name, coach_headline, coach_bio, bubble_coach_name, bubble_chat_color, welcome_message, onboarding_text, visibility, is_discoverable, join_type, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'public', 1, 'free', 'active', NOW())",
+                    [$tenantId, $name, $c['emoji'] ?? null, $slug, $c['niche_tag'] ?? null, $c['description'] ?? null, $lang, $priColor, $c['secondary_color'] ?? '#64748b', $c['accent_color'] ?? '#f59e0b', trim($c['coach_name'] ?? '') ?: null, trim($c['coach_headline'] ?? '') ?: null, trim($c['coach_bio'] ?? '') ?: null, trim($c['coach_name'] ?? '') ?: null, $priColor, trim($c['welcome_message'] ?? '') ?: null, trim($c['onboarding_text'] ?? '') ?: null]
                 );
-
-                $this->db->insert(
-                    "INSERT INTO user_community_memberships (user_id, webapp_id, role, joined_at) VALUES (?, ?, 'moderator', NOW())",
-                    [$userId, $webappId]
-                );
+                $this->db->insert("INSERT INTO user_community_memberships (user_id, webapp_id, role, joined_at) VALUES (?, ?, 'moderator', NOW())", [$userId, $webappId]);
                 $this->db->execute("INSERT IGNORE INTO webapp_credits (webapp_id, balance) VALUES (?, 0)", [$webappId]);
-
-                if ($generateAvatars && $coachName) {
-                    $this->queueAvatarGeneration($webappId, $coachName, $coachHead, $c['niche_tag'] ?? $name);
+                if ($generateAvatars && !empty(trim($c['coach_name'] ?? ''))) {
+                    $this->queueAvatarGeneration($webappId, trim($c['coach_name']), trim($c['coach_headline'] ?? ''), $c['niche_tag'] ?? $name);
                 }
-
-                $created[] = [
-                    'name' => $name, 'subdomain' => $slug,
-                    'webapp_id' => $webappId, 'coach_name' => $coachName,
-                ];
+                $created[] = ['name' => $name, 'subdomain' => $slug, 'webapp_id' => $webappId, 'coach_name' => trim($c['coach_name'] ?? '')];
             } catch (\Throwable $e) {
                 $failed[] = ['name' => $name, 'subdomain' => $slug, 'reason' => $e->getMessage()];
             }
         }
 
-        Response::success([
-            'created' => count($created),
-            'failed'  => count($failed),
-            'results' => $created,
-            'errors'  => $failed,
-            'avatars_queued' => $generateAvatars,
-        ]);
+        Response::success(['created' => count($created), 'failed' => count($failed), 'results' => $created, 'errors' => $failed, 'avatars_queued' => $generateAvatars]);
     }
 
     private function queueAvatarGeneration(int $webappId, string $coachName, string $headline, string $niche): void
     {
         try {
-            $this->db->insert(
-                "INSERT INTO bulk_avatar_queue (webapp_id, coach_name, coach_headline, niche, status, created_at) VALUES (?, ?, ?, ?, 'pending', NOW())",
-                [$webappId, $coachName, $headline, $niche]
-            );
+            $this->db->insert("INSERT INTO bulk_avatar_queue (webapp_id, coach_name, coach_headline, niche, status, created_at) VALUES (?, ?, ?, ?, 'pending', NOW())", [$webappId, $coachName, $headline, $niche]);
         } catch (\Throwable $e) {}
     }
 
-    // GET /admin/communities/bulk-avatar-status
     public function avatarStatus(array $params = []): void
     {
         $this->auth();
         $pending = $this->db->queryOne("SELECT COUNT(*) as cnt FROM bulk_avatar_queue WHERE status = 'pending'");
         $done    = $this->db->queryOne("SELECT COUNT(*) as cnt FROM bulk_avatar_queue WHERE status = 'done'");
         $failed  = $this->db->queryOne("SELECT COUNT(*) as cnt FROM bulk_avatar_queue WHERE status = 'failed'");
-
-        Response::success([
-            'pending' => (int)($pending->cnt ?? 0),
-            'done'    => (int)($done->cnt ?? 0),
-            'failed'  => (int)($failed->cnt ?? 0),
-        ]);
+        Response::success(['pending' => (int)($pending->cnt ?? 0), 'done' => (int)($done->cnt ?? 0), 'failed' => (int)($failed->cnt ?? 0)]);
     }
 }
