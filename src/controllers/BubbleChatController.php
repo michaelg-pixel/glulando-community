@@ -1,13 +1,10 @@
 <?php
 /**
- * glulando.de — Bubble Chat Controller v4.6
+ * glulando.de — Bubble Chat Controller v4.7
+ * v4.7: + ToolRequestHandler — KI kann tool_request auslösen → Queue-Generierung
  * v4.6: VA-Integration — KI kann Aktionen auf Seiten ausfuehren via ##VA_ACTION##
- * v4.5: Action-Chip Prompt Fix — konkrete Beispiele statt Platzhalter, keine Endlos-Fragen
- * v4.4: PlatformSummaryService — KI kennt alle Seiten-Daten
- * v4.3: Aktionen immer als followup
- * v4.2: messageWithImage() Vision + Ad-Memory
- * v4.1: balance-Fix Admins
- * v4.0: Gender-Erkennung
+ * v4.5: Action-Chip Prompt Fix
+ * v4.4: PlatformSummaryService
  */
 
 namespace Glulando\Controllers;
@@ -35,6 +32,7 @@ use Glulando\Services\PromptAnonymizerService;
 use Glulando\Services\EncryptionService;
 use Glulando\Services\PlatformSummaryService;
 use Glulando\Services\VaPromptService;
+use Glulando\Services\ToolRequestHandler;
 
 class BubbleChatController
 {
@@ -137,7 +135,6 @@ class BubbleChatController
             $systemPrompt .= "\n\nAKTUELLE SEITE ({$ctxType}, " . ($context['page'] ?? '') . "):\nTitel: " . ($context['page_title'] ?? '') . "\n" . mb_substr(strip_tags($context['page_content']), 0, 3000);
         }
 
-        /* v4.6: VA-Aktionen — wenn Frontend can_do sendet, VA-Prompt hinzufuegen */
         $canDo = $context['can_do'] ?? '';
         if (!empty($canDo)) {
             try { $vaBlock = VaPromptService::getPromptBlock($canDo); if ($vaBlock) $systemPrompt .= "\n\n" . $vaBlock; } catch (\Throwable $e) {}
@@ -164,6 +161,9 @@ class BubbleChatController
 
         $responseText = $result['content'];
         if (!$isSilent) { try { $responseText = (new CoachMemoryService())->extractAndSaveFromResponse($user->sub, $wid, $responseText); } catch (\Exception $e) {} }
+
+        // v4.7: tool_request aus KI-Antwort parsen und Tool-Generierung queuen
+        try { $responseText = ToolRequestHandler::process($responseText, $wid, $user->sub); } catch (\Throwable $e) {}
 
         Response::success([
             'message'       => $responseText,
@@ -344,19 +344,11 @@ class BubbleChatController
         return "ZEIT: ".$days[(int)$now->format('w')].", ".$now->format('d').". ".$months[(int)$now->format('n')-1]." ".$now->format('Y, H:i')." (Europe/Berlin)\nGRUSS: {$g}";
     }
 
-    /**
-     * v4.4: Nutzt PlatformSummaryService fuer umfassende Plattform-Analyse
-     */
     private function getAdminDashboardBlock(int $wid): string
     {
         $tid = $GLOBALS['tenant_id'] ?? null;
         if (!$tid) return '';
-        try {
-            return (new PlatformSummaryService())->getSummary($wid, $tid);
-        } catch (\Throwable $e) {
-            error_log("[PlatformSummary] Error: " . $e->getMessage());
-            return '';
-        }
+        try { return (new PlatformSummaryService())->getSummary($wid, $tid); } catch (\Throwable $e) { return ''; }
     }
 
     private function getMemberContextBlock(int $userId, int $wid): string
@@ -418,10 +410,6 @@ class BubbleChatController
         return implode("\n\n---\n\n", $p);
     }
 
-    /**
-     * v4.5: Klare Regeln mit konkreten Beispielen statt Platzhalter.
-     * WICHTIG: Zuerst antworten, dann optional Aktionen anbieten.
-     */
     private function buildRulesBlock(bool $isAdmin): string
     {
         if ($isAdmin) {
