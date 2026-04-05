@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Cron: Minutely v1.3
+ * glulando.de — Cron: Minutely v1.4
+ * v1.4: + BulkAvatarQueue (Coach-Avatar-Generierung)
  * v1.3: + FunnelAutopilot Queue (Growth Features)
  * v1.2: + CommunityPushService
  *
@@ -26,3 +27,7 @@ runCommunityPush();
 // v1.3: Growth Features (Funnel-Autopilot Queue)
 require_once __DIR__ . '/../src/cron/growth-features-runner.php';
 runFunnelAutopilotQueue();
+
+// v1.4: Bulk Avatar Queue (Coach-Avatare via fal.ai)
+require_once __DIR__ . '/../src/cron/bulk-avatar-runner.php';
+runBulkAvatarQueue();
