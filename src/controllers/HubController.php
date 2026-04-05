@@ -1,10 +1,9 @@
 <?php
 /**
- * glulando — Hub Controller v1.7
- * v1.7: secret community isolation — members in secret communities
- *       only see that one community, discover is empty for them
+ * glulando — Hub Controller v1.8
+ * v1.8: FIX unread_count — Fake-Member-Posts zaehlen als "von anderen"
+ * v1.7: secret community isolation
  * v1.6: member_count includes active fake members
- * v1.5: channels() accepts ?webapp_id= for multi-community filtering
  */
 
 namespace Glulando\Controllers;
@@ -43,9 +42,6 @@ class HubController
         return (int)($GLOBALS['webapp_id'] ?? 0);
     }
 
-    /**
-     * Check if user is currently in a secret community
-     */
     private function isInSecretCommunity(int $userId): bool
     {
         $wid = (int)($GLOBALS['webapp_id'] ?? 0);
@@ -121,9 +117,6 @@ class HubController
         Response::success(null, 'ok');
     }
 
-    /**
-     * v1.7: If member is in a secret community, only return that one
-     */
     public function communities(array $params = []): void
     {
         $userId = $this->getUserId();
@@ -133,7 +126,6 @@ class HubController
         $currentWid = (int)($GLOBALS['webapp_id'] ?? 0);
 
         if ($isSecret && $currentWid) {
-            // Secret mode: only show the current community
             $coms = $this->db->query(
                 "SELECT w.id as webapp_id, w.name, w.emoji, w.logo_url, w.subdomain,
                         w.primary_color, w.niche, w.description, w.cover_image_url,
@@ -162,10 +154,11 @@ class HubController
 
         if (!$coms) $coms = [];
 
+        // v1.8: Fake-Member-Posts zaehlen als "von anderen" (nicht als eigene)
         foreach ($coms as &$c) {
             $ls = $c->last_seen_at ?: '2000-01-01';
             $u = $this->db->queryOne(
-                "SELECT COUNT(*) as cnt FROM posts WHERE webapp_id = ? AND created_at > ? AND user_id != ?",
+                "SELECT COUNT(*) as cnt FROM posts WHERE webapp_id = ? AND created_at > ? AND (user_id != ? OR fake_member_id IS NOT NULL)",
                 [$c->webapp_id, $ls, $userId]
             );
             $c->unread_count = (int)($u->cnt ?? 0);
@@ -174,14 +167,10 @@ class HubController
         Response::success(['communities' => $coms, 'is_secret' => $isSecret]);
     }
 
-    /**
-     * v1.7: Never show secret communities in discover, empty if user is in secret community
-     */
     public function discover(array $params = []): void
     {
         $userId = $this->getUserId();
 
-        // If user is in a secret community, return empty discover
         if ($this->isInSecretCommunity($userId)) {
             Response::success(['communities' => []]);
             return;
@@ -210,7 +199,6 @@ class HubController
         if (!$wid) { Response::error('webapp_id erforderlich.', 422); return; }
         $wa = $this->db->queryOne("SELECT id, name, visibility FROM webapps WHERE id = ? AND status = 'active'", [$wid]);
         if (!$wa) { Response::error('Community nicht gefunden.', 404); return; }
-        // Block joining secret communities via discover
         if (($wa->visibility ?? 'public') === 'secret') {
             Response::error('Diese Community ist nur per Einladung erreichbar.', 403);
             return;
