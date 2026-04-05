@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Course Controller v6.1
+ * glulando.de — Course Controller v6.2
+ * v6.2: + lemonsqueezy_variant_id, razorpay_plan_id Support
  * v6.1: transcript + summary in course_videos lesen/schreiben
  * v6.0: UMBAU auf course_modules + course_videos Tabellen
  *        Drip-Content (drip_type, drip_days) pro Modul
@@ -120,6 +121,8 @@ class CourseController
                 'payment_provider' => $c->payment_provider ?? 'none',
                 'stripe_price_id' => $c->stripe_price_id ?? null,
                 'digistore_product_id' => $c->digistore_product_id ?? null,
+                'lemonsqueezy_variant_id' => $c->lemonsqueezy_variant_id ?? null,
+                'razorpay_plan_id' => $c->razorpay_plan_id ?? null,
             ];
             if (!$hasAccess && isset($courseRewards[$cid])) {
                 $item['reward_points_cost'] = (int) $courseRewards[$cid]->points_cost;
@@ -204,7 +207,7 @@ class CourseController
             }
         }
 
-        // Drip-Freischaltung prüfen fuer Members
+        // Drip-Freischaltung pruefen fuer Members
         $enrollment = null;
         if (!$isAdmin) {
             $enrollment = $this->db->queryOne(
@@ -285,6 +288,8 @@ class CourseController
                 'payment_provider' => $course->payment_provider ?? 'none',
                 'stripe_price_id' => $course->stripe_price_id ?? null,
                 'digistore_product_id' => $course->digistore_product_id ?? null,
+                'lemonsqueezy_variant_id' => $course->lemonsqueezy_variant_id ?? null,
+                'razorpay_plan_id' => $course->razorpay_plan_id ?? null,
             ],
             'modules' => $modules, 'videos' => $flatVideos,
             'total_videos' => count($flatVideos), 'completed' => $completedCount,
@@ -309,8 +314,8 @@ class CourseController
         $points = (int) ($input['gamification_points'] ?? 0);
 
         $courseId = $this->db->insert(
-            "INSERT INTO courses (webapp_id, title, description, thumbnail_url, video_ids, access_level, category, sort_order, status, gamification_points, price, payment_provider, stripe_price_id, digistore_product_id, created_by, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())",
+            "INSERT INTO courses (webapp_id, title, description, thumbnail_url, video_ids, access_level, category, sort_order, status, gamification_points, price, payment_provider, stripe_price_id, digistore_product_id, lemonsqueezy_variant_id, razorpay_plan_id, created_by, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())",
             [
                 $webapp->id, $title, $input['description'] ?? '', $input['thumbnail_url'] ?? null,
                 json_encode($videoIds), $input['access_level'] ?? 'member', $input['category'] ?? null,
@@ -318,6 +323,7 @@ class CourseController
                 !empty($input['price']) ? (float) $input['price'] : null,
                 $input['payment_provider'] ?? 'none',
                 $input['stripe_price_id'] ?? null, $input['digistore_product_id'] ?? null,
+                $input['lemonsqueezy_variant_id'] ?? null, $input['razorpay_plan_id'] ?? null,
                 $user->sub
             ]
         );
@@ -342,7 +348,7 @@ class CourseController
         if (!$course) Response::error('Kurs nicht gefunden.', 404);
 
         $fields = []; $values = [];
-        foreach (['title', 'description', 'thumbnail_url', 'access_level', 'category', 'status', 'payment_provider', 'stripe_price_id', 'digistore_product_id'] as $field) {
+        foreach (['title', 'description', 'thumbnail_url', 'access_level', 'category', 'status', 'payment_provider', 'stripe_price_id', 'digistore_product_id', 'lemonsqueezy_variant_id', 'razorpay_plan_id'] as $field) {
             if (array_key_exists($field, $input)) { $fields[] = "{$field} = ?"; $values[] = $input[$field]; }
         }
         if (isset($input['sort_order'])) { $fields[] = "sort_order = ?"; $values[] = (int) $input['sort_order']; }
