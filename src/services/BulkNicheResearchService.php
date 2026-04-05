@@ -1,7 +1,8 @@
 <?php
 /**
- * glulando — BulkNicheResearchService v1.2
- * v1.2: Nischen-Filter — nur Pr\u{00e4}sentations-kompatible Themen (Slides+Voice-Over)
+ * glulando — BulkNicheResearchService v1.3
+ * v1.3: Fix — Nische-Keyword nutzen f\u{00fc}r gezielte Sub-Nischen-Recherche + Count durchsetzen
+ * v1.2: Nischen-Filter — nur Pr\u{00e4}sentations-kompatible Themen
  * v1.1: Optimiert — k\u{00fc}rzerer Prompt + max_tokens reduziert
  */
 namespace Glulando\Services;
@@ -20,44 +21,24 @@ class BulkNicheResearchService
     }
 
     /**
-     * KI recherchiert lukrative Nischen — NUR Pr\u{00e4}sentations-kompatibel
+     * KI recherchiert lukrative Nischen — optional gefiltert nach Keyword
      */
-    public function researchNiches(int $count, string $lang, int $webappId): array
+    public function researchNiches(int $count, string $lang, int $webappId, string $niche = ''): array
     {
         $count = max(3, min(20, $count));
         $langLabel = $lang === 'en' ? 'English' : 'Deutsch';
 
-        $system = 'You are a market research analyst for online coaching communities with video courses. Respond ONLY with a valid JSON array.';
+        $system = 'You are a market research analyst for online coaching communities. Respond ONLY with a valid JSON array.';
 
-        $prompt = <<<PROMPT
-List {$count} profitable niches for online coaching communities in {$langLabel}.
+        if (!empty($niche)) {
+            $prompt = $this->buildNichePrompt($niche, $count, $langLabel);
+        } else {
+            $prompt = $this->buildGeneralPrompt($count, $langLabel);
+        }
 
-CRITICAL CONSTRAINT — Presentation-Style Courses Only:
-Our video courses are generated as SLIDE PRESENTATIONS with AI voice-over narration.
-We CANNOT create practical tutorial/demo videos showing physical actions.
+        $maxTokens = min(8000, max(2000, $count * 250 + 500));
 
-ONLY suggest niches where knowledge can be fully taught through:
-- Slides with text, charts, diagrams, bullet points
-- Voice-over explanations and storytelling
-- Conceptual frameworks and step-by-step strategies
-- Screen-based content (no camera/hands-on required)
-
-GOOD niches: Digital Marketing, Personal Finance, Mindset & Motivation, Business Strategy,
-Leadership, Productivity, SEO, Real Estate Investing, Sales Psychology, Copywriting,
-E-Commerce Strategy, Relationship Coaching, Career Development, Health & Nutrition Theory,
-Stress Management, Time Management, Crypto/Investing, Parenting Strategies, Self-Confidence
-
-BAD niches (NEVER suggest): Piano/Music instruments, Dance, Cooking, Yoga, Fitness exercises,
-Art/Drawing, Photography technique, Handcraft, Sports training, Martial Arts, Gardening,
-Sewing, Woodworking — anything requiring visual physical demonstration
-
-JSON array only:
-[{"niche":"Name","sub_niches":["a","b","c"],"avg_price_eur":197,"demand_trend":"growing|stable|declining","competition":"low|medium|high","pain_urgency":"low|medium|high","recurring_potential":"low|medium|high","profitability_score":92,"audience":"10 words","revenue_model":"courses|coaching|membership|hybrid","quick_win":"Quick monetization idea, 10 words","seo_keywords":["k1","k2","k3"]}]
-
-Rules: profitability_score 0-100, sort desc. Be specific (not "Health" but "Hormone Balance Women 40+"). All text in {$langLabel}.
-PROMPT;
-
-        $r = $this->ai->chat($system, [['role' => 'user', 'content' => $prompt]], '', $webappId, 0.8, 2000);
+        $r = $this->ai->chat($system, [['role' => 'user', 'content' => $prompt]], '', $webappId, 0.8, $maxTokens);
         $raw = trim($r['content'] ?? '');
         $raw = preg_replace('/^```(?:json)?\s*/m', '', preg_replace('/\s*```\s*$/m', '', $raw));
         if (preg_match('/\[[\s\S]*\]/m', $raw, $m)) {
@@ -86,6 +67,48 @@ PROMPT;
         usort($list, fn($a, $b) => ($b['profitability_score'] ?? 0) - ($a['profitability_score'] ?? 0));
 
         return $list;
+    }
+
+    /**
+     * Prompt MIT Nische-Keyword — Sub-Nischen innerhalb der Nische finden
+     */
+    private function buildNichePrompt(string $niche, int $count, string $langLabel): string
+    {
+        return <<<PROMPT
+Find EXACTLY {$count} profitable sub-niches WITHIN the niche "{$niche}" for online coaching communities.
+
+IMPORTANT:
+- You MUST return EXACTLY {$count} items. Not fewer, not more.
+- Every sub-niche MUST be directly related to "{$niche}".
+- Each targets a different audience segment or specialization within "{$niche}".
+- Prefer sub-niches suitable for slide-based video courses with voice-over narration.
+- All text in {$langLabel}.
+
+Return ONLY this JSON array (no markdown):
+[{"niche":"Sub-Niche Name related to {$niche}","sub_niches":["a","b","c"],"avg_price_eur":197,"demand_trend":"growing|stable|declining","competition":"low|medium|high","pain_urgency":"low|medium|high","recurring_potential":"low|medium|high","profitability_score":92,"audience":"Target audience, 10 words","revenue_model":"courses|coaching|membership|hybrid","quick_win":"Quick monetization idea, 10 words","seo_keywords":["k1","k2","k3"]}]
+
+Rules: profitability_score 0-100, sort desc. Be specific (not just "{$niche}" but e.g. "{$niche} for Beginners 40+").
+REMINDER: EXACTLY {$count} items!
+PROMPT;
+    }
+
+    /**
+     * Prompt OHNE Keyword — allgemeine lukrative Nischen finden
+     */
+    private function buildGeneralPrompt(int $count, string $langLabel): string
+    {
+        return <<<PROMPT
+List EXACTLY {$count} profitable niches for online coaching communities in {$langLabel}.
+
+Prefer niches where knowledge can be taught through slide presentations with voice-over.
+Good: Digital Marketing, Personal Finance, Mindset, Business Strategy, Leadership, SEO, Sales Psychology, Copywriting, E-Commerce, Career Development, Health Theory, Stress Management, Crypto/Investing.
+
+Return ONLY this JSON array (no markdown):
+[{"niche":"Name","sub_niches":["a","b","c"],"avg_price_eur":197,"demand_trend":"growing|stable|declining","competition":"low|medium|high","pain_urgency":"low|medium|high","recurring_potential":"low|medium|high","profitability_score":92,"audience":"10 words","revenue_model":"courses|coaching|membership|hybrid","quick_win":"Quick monetization idea, 10 words","seo_keywords":["k1","k2","k3"]}]
+
+Rules: profitability_score 0-100, sort desc. Be specific (not "Health" but "Hormone Balance Women 40+"). All text in {$langLabel}.
+You MUST return EXACTLY {$count} items!
+PROMPT;
     }
 
     /**
