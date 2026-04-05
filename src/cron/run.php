@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Cron Runner v4.7
+ * glulando.de — Cron Runner v4.8
+ * v4.8: + GroupInvite Follow-Ups (hourly) + Cleanup (daily)
  * v4.7: + SalesChatRoom Follow-Ups (minutely via runner), Cleanup (daily)
  * v4.6: + ProactiveSalesPosts (hourly), SalesReply Queue Cleanup (daily)
  * v4.5: + SpaceSeeding (minutely) — Fake Members + KI posten in Spaces
@@ -24,6 +25,7 @@ require_once __DIR__ . '/course-queue-runner.php';
 require_once __DIR__ . '/sales-signal-runner.php';
 require_once __DIR__ . '/course-engagement-runner.php';
 require_once __DIR__ . '/gc-autopilot-runner.php';
+require_once __DIR__ . '/group-invite-runner.php';
 
 use Glulando\Core\Database;
 
@@ -78,6 +80,7 @@ if ($mode === 'hourly') {
     runAccountabilityPartner();
     runCourseEngagement();
     runProactiveSalesPosts();
+    runGroupInviteFollowUps(); // v4.8
 }
 
 if ($mode === 'daily') {
@@ -113,6 +116,7 @@ if ($mode === 'daily') {
     $scClean = $db->execute("DELETE FROM sales_reply_conversions WHERE created_at < DATE_SUB(NOW(), INTERVAL 180 DAY) AND purchased_at IS NULL AND clicked_at IS NULL");
     if ($scClean) echo "  SalesConversion Cleanup: {$scClean} alte Eintraege\n";
     runSalesChatCleanup(); // v4.7: Archivierte Sales-Chatraeume deaktivieren
+    cleanupGroupInvitations(); // v4.8
 }
 
 if ($mode === 'weekly') { syncStripePayoutFees($db); runWeeklyReports(); runPerformanceLearning(); }
