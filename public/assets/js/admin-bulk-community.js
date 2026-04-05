@@ -1,14 +1,23 @@
 /**
- * glulando — Admin Bulk Community Generator v2.0
+ * glulando — Admin Bulk Community Generator v2.1
+ * v2.1: Englisch-Länderauswahl (USA, UK, Canada, Australia, India, Ireland)
  * v2.0: Coach-Preview, Avatar-Toggle, Full Branding, Language-Persistenz
- * v1.3: Kein Inject — Button in admin-home-communities.js
  */
 (function(){
 'use strict';
 
+var COUNTRIES = [
+    {code:'us',flag:'\uD83C\uDDFA\uD83C\uDDF8',label:'USA'},
+    {code:'gb',flag:'\uD83C\uDDEC\uD83C\uDDE7',label:'England'},
+    {code:'ca',flag:'\uD83C\uDDE8\uD83C\uDDE6',label:'Canada'},
+    {code:'au',flag:'\uD83C\uDDE6\uD83C\uDDFA',label:'Australia'},
+    {code:'in',flag:'\uD83C\uDDEE\uD83C\uDDF3',label:'India'},
+    {code:'ie',flag:'\uD83C\uDDEE\uD83C\uDDEA',label:'Ireland'}
+];
+
 function openBulkModal(){
     if(document.getElementById('ahcb-modal')) return;
-    var st = {step:1,niche:'',count:10,lang:'en',list:[],selected:[],result:null,genAvatars:true};
+    var st = {step:1,niche:'',count:10,lang:'en',country:'us',list:[],selected:[],result:null,genAvatars:true};
     var ov = document.createElement('div');
     ov.id = 'ahcb-modal';
     ov.className = 'modal-overlay';
@@ -40,7 +49,18 @@ function openBulkModal(){
             }).join('') + '</div>';
     }
 
+    function countryGrid(){
+        return '<div id="ahcb-countries" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px">' +
+            COUNTRIES.map(function(c){
+                var sel = st.country===c.code;
+                return '<div class="ahcb-country" data-code="'+c.code+'" style="flex:0 0 calc(33.33% - 4px);display:flex;align-items:center;gap:6px;padding:8px 10px;border-radius:10px;border:'+(sel?'2px solid #8b5cf6':'1px solid var(--border,#e2e8f0)')+';cursor:pointer;background:'+(sel?'#8b5cf60a':'transparent')+';-webkit-tap-highlight-color:transparent">' +
+                    '<span style="font-size:18px">'+c.flag+'</span>' +
+                    '<span style="font-weight:600;font-size:12px">'+c.label+'</span></div>';
+            }).join('') + '</div>';
+    }
+
     function s1(){
+        var isEn = st.lang === 'en';
         return '<div class="form-group"><label class="form-label">Nische / Thema</label>' +
             '<input class="form-input" id="ahcb-niche" placeholder="z.B. Fitness, Marketing, Kochen..." value="' + H.esc(st.niche) + '" maxlength="100" autocomplete="off"></div>' +
             '<div class="form-group"><label class="form-label">Anzahl: <strong id="ahcb-clbl">' + st.count + '</strong></label>' +
@@ -50,20 +70,24 @@ function openBulkModal(){
                 var s=st.lang===l;
                 return '<label style="flex:1;display:flex;align-items:center;gap:8px;padding:10px 12px;border-radius:10px;border:'+(s?'2px solid #8b5cf6':'1px solid var(--border,#e2e8f0)')+';cursor:pointer;background:'+(s?'#8b5cf60a':'transparent')+'">' +
                     '<input type="radio" name="ahcb-lang" value="'+l+'"'+(s?' checked':'')+' style="accent-color:#8b5cf6"><span style="font-weight:600;font-size:13px">'+(l==='de'?'\uD83C\uDDE9\uD83C\uDDEA Deutsch':'\uD83C\uDDEC\uD83C\uDDE7 English')+'</span></label>';
-            }).join('') + '</div></div>' +
+            }).join('') + '</div>' +
+            (isEn ? '<label class="form-label" style="margin-top:10px">\uD83C\uDF0D Zielmarkt</label>' + countryGrid() : '') +
+            '</div>' +
             '<label style="display:flex;align-items:center;gap:8px;padding:10px 12px;border-radius:10px;border:1px solid var(--border,#e2e8f0);cursor:pointer;margin-bottom:12px">' +
             '<input type="checkbox" id="ahcb-avatars"'+(st.genAvatars?' checked':'')+' style="accent-color:#8b5cf6;width:16px;height:16px">' +
             '<div><span style="font-weight:600;font-size:13px">\uD83C\uDFA8 KI-Avatare generieren</span>' +
-            '<div style="font-size:11px;color:var(--text-muted)">Fotorealistische Coach-Portraits (fal.ai, ~1 Credit/Avatar)</div></div></label>' +
+            '<div style="font-size:11px;color:var(--text-muted)">Fotorealistische Coach-Portraits (~1 Credit/Avatar)</div></div></label>' +
             '<div style="padding:10px 12px;border-radius:10px;background:#8b5cf608;border:1px solid #8b5cf622;margin-bottom:14px;font-size:12px;color:var(--text-muted)">' +
             '\uD83D\uDCA1 Pro Community: Name, Subdomain, Coach-Persona, Farbpalette &amp; Welcome Message</div>' +
             '<button class="btn btn-primary" id="ahcb-go" style="width:100%;background:#8b5cf6;border-color:#8b5cf6">\u2728 Communities generieren</button>';
     }
 
     function s2(){
+        var countryLabel = '';
+        if(st.lang==='en'){ var c = COUNTRIES.find(function(x){return x.code===st.country;}); countryLabel = c ? ' ('+c.flag+' '+c.label+')' : ''; }
         return '<div style="text-align:center;padding:40px 20px">' +
             '<div style="font-size:48px;margin-bottom:14px;display:inline-block;animation:ahcb-spin 1.5s linear infinite">\u2699\uFE0F</div>' +
-            '<div style="font-size:16px;font-weight:700;margin-bottom:6px">KI erstellt '+st.count+' Communities...</div>' +
+            '<div style="font-size:16px;font-weight:700;margin-bottom:6px">KI erstellt '+st.count+' Communities'+countryLabel+'...</div>' +
             '<div style="font-size:13px;color:var(--text-muted)">Coach-Personas, Branding &amp; Content</div>' +
             '</div><style>@keyframes ahcb-spin{0%{transform:rotate(0)}100%{transform:rotate(360deg)}}</style>';
     }
@@ -84,12 +108,9 @@ function openBulkModal(){
                 '<div style="flex:1;min-width:0">' +
                 '<div style="font-weight:600;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+H.esc(c.name)+tb+'</div>' +
                 '<div style="font-size:10px;color:var(--text-muted)">'+H.esc(c.subdomain)+'.glulando.de</div>' +
-                coach + '</div>' +
-                colors + '</div>';
+                coach + '</div>' + colors + '</div>';
         }).join('');
-
         var expandBtn='<button class="btn btn-secondary btn-sm" id="ahcb-preview" style="font-size:11px">\uD83D\uDC41 Preview</button>';
-
         return '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px">' +
             '<div style="font-size:13px;font-weight:700"><span id="ahcb-scnt">'+st.selected.length+'</span> / '+st.list.length+'</div>' +
             '<div style="display:flex;gap:4px">'+expandBtn+'<button class="btn btn-secondary btn-sm" id="ahcb-all">Alle</button><button class="btn btn-secondary btn-sm" id="ahcb-none">Keine</button></div></div>' +
@@ -126,12 +147,10 @@ function openBulkModal(){
             (first.description?'<div style="font-size:12px;margin-bottom:8px;color:var(--text-secondary)">'+H.esc(first.description)+'</div>':'')+
             '<div style="padding:8px 10px;border-radius:8px;background:var(--bg,#fff);border:1px solid var(--border,#e2e8f0)">' +
             '<div style="font-size:11px;font-weight:700;color:var(--text-muted);margin-bottom:4px">\uD83D\uDC64 KI-Coach</div>' +
-            '<div style="font-weight:600;font-size:13px">'+H.esc(first.coach_name||'—')+'</div>' +
+            '<div style="font-weight:600;font-size:13px">'+H.esc(first.coach_name||'\u2014')+'</div>' +
             (first.coach_headline?'<div style="font-size:11px;color:var(--text-muted)">'+H.esc(first.coach_headline)+'</div>':'')+
             (first.coach_bio?'<div style="font-size:11px;color:var(--text-secondary);margin-top:4px">'+H.esc(first.coach_bio)+'</div>':'')+
-            '</div>' +
-            (first.welcome_message?'<div style="margin-top:6px;font-size:11px;color:var(--text-muted)">\uD83D\uDC4B '+H.esc(first.welcome_message)+'</div>':'')+
-            '</div>';
+            '</div></div>';
     }
 
     function refreshSel(){
@@ -147,6 +166,21 @@ function openBulkModal(){
                 st.count=parseInt(e.target.value);
                 var l=document.getElementById('ahcb-clbl'); if(l)l.textContent=st.count;
             });
+            /* Sprache wechseln → Country-Grid ein/ausblenden */
+            document.querySelectorAll('input[name="ahcb-lang"]').forEach(function(r){
+                r.addEventListener('change',function(){ st.lang=r.value; render(); });
+            });
+            /* Country-Auswahl */
+            document.querySelectorAll('.ahcb-country').forEach(function(el){
+                el.addEventListener('click',function(){
+                    st.country = el.dataset.code;
+                    document.querySelectorAll('.ahcb-country').forEach(function(c){
+                        var sel = c.dataset.code === st.country;
+                        c.style.border = sel ? '2px solid #8b5cf6' : '1px solid var(--border,#e2e8f0)';
+                        c.style.background = sel ? '#8b5cf60a' : 'transparent';
+                    });
+                });
+            });
             document.getElementById('ahcb-go')?.addEventListener('click',async function(){
                 st.niche=(document.getElementById('ahcb-niche')?.value||'').trim();
                 if(!st.niche){Toast.error('Bitte Nische eingeben');return;}
@@ -155,7 +189,9 @@ function openBulkModal(){
                 st.genAvatars=document.getElementById('ahcb-avatars')?.checked??true;
                 st.step=2; render();
                 try{
-                    var r=await API.post('/admin/communities/bulk-generate',{niche:st.niche,count:st.count,language:st.lang});
+                    var payload = {niche:st.niche,count:st.count,language:st.lang};
+                    if(st.lang==='en') payload.country = st.country;
+                    var r=await API.post('/admin/communities/bulk-generate',payload);
                     st.list=r?.communities||[];
                     st.selected=st.list.map(function(c,i){return c.taken?-1:i;}).filter(function(i){return i>=0;});
                     st.step=3; render();
@@ -194,11 +230,8 @@ function openBulkModal(){
                 var btn=document.getElementById('ahcb-create');
                 btn.disabled=true; btn.textContent='\u23F3 Erstellt...';
                 try{
-                    var payload={
-                        communities:st.selected.map(function(i){return st.list[i];}),
-                        language:st.lang,
-                        generate_avatars:st.genAvatars
-                    };
+                    var payload={communities:st.selected.map(function(i){return st.list[i];}),language:st.lang,generate_avatars:st.genAvatars};
+                    if(st.lang==='en') payload.country = st.country;
                     var r=await API.post('/admin/communities/bulk-create',payload);
                     st.result=r; st.step=4; render();
                 }catch(e){
@@ -218,5 +251,4 @@ function openBulkModal(){
 }
 
 window.__ahcOpenBulk = openBulkModal;
-
 })();
