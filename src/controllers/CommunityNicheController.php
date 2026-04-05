@@ -1,9 +1,8 @@
 <?php
 /**
- * glulando — CommunityNicheController v1.2
- * v1.2: Fix — Nische-Keyword akzeptieren + an Service weiterleiten
- * v1.1: Fix — Auth erlaubt admin + superadmin
- * Endpoints: Nischen-Recherche + Fake-Member-Seed f\u{00fc}r Bulk-Generator
+ * glulando — CommunityNicheController v1.3
+ * v1.3: Fake Members bis 1000, Nischen bis 100, Community-Nische automatisch nutzen
+ * v1.2: Fix — Nische-Keyword akzeptieren
  */
 namespace Glulando\Controllers;
 
@@ -31,7 +30,6 @@ class CommunityNicheController
 
     /**
      * POST /admin/communities/niche-research
-     * KI recherchiert lukrative Nischen (optional gefiltert nach Keyword)
      */
     public function researchNiches(array $params = []): void
     {
@@ -39,7 +37,7 @@ class CommunityNicheController
         $wid = (int)($GLOBALS['webapp_id'] ?? 1);
         $d = json_decode(file_get_contents('php://input'), true) ?: [];
 
-        $count = max(3, min(20, (int)($d['count'] ?? 8)));
+        $count = max(3, min(100, (int)($d['count'] ?? 10)));
         $lang = in_array($d['language'] ?? '', ['de', 'en']) ? $d['language'] : 'de';
         $niche = trim($d['niche'] ?? '');
 
@@ -65,9 +63,8 @@ class CommunityNicheController
         $d = json_decode(file_get_contents('php://input'), true) ?: [];
 
         $webappIds = $d['webapp_ids'] ?? [];
-        $niche = trim($d['niche'] ?? 'General');
         $lang = in_array($d['language'] ?? '', ['de', 'en']) ? $d['language'] : 'de';
-        $countPer = max(3, min(15, (int)($d['count_per_community'] ?? 5)));
+        $countPer = max(5, min(1000, (int)($d['count_per_community'] ?? 50)));
 
         if (empty($webappIds) || !is_array($webappIds)) {
             Response::error('webapp_ids erforderlich', 422);
@@ -80,7 +77,7 @@ class CommunityNicheController
 
         foreach ($webappIds as $wid) {
             $webapp = $this->db->queryOne("SELECT niche, name FROM webapps WHERE id = ?", [$wid]);
-            $communityNiche = $webapp->niche ?? $webapp->name ?? $niche;
+            $communityNiche = $webapp->niche ?? $webapp->name ?? 'General';
 
             $created = $svc->seedFakeMembers($wid, $communityNiche, $lang, $countPer);
             $results[] = [
