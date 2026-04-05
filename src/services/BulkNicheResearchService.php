@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando — BulkNicheResearchService v1.0
- * KI-gestützte Nischen-Recherche für Community-Generator
- * + Auto-Seed Fake Members für neue Communities
+ * glulando — BulkNicheResearchService v1.1
+ * v1.1: Optimiert — k\u{00fc}rzerer Prompt f\u{00fc}r schnellere AI-Antwort + max_tokens reduziert
+ * KI-gest\u{00fc}tzte Nischen-Recherche + Auto-Seed Fake Members
  */
 namespace Glulando\Services;
 
@@ -20,54 +20,25 @@ class BulkNicheResearchService
     }
 
     /**
-     * KI recherchiert die lukrativsten Nischen
+     * KI recherchiert die lukrativsten Nischen — optimiert f\u{00fc}r Speed
      */
     public function researchNiches(int $count, string $lang, int $webappId): array
     {
         $count = max(3, min(20, $count));
         $langLabel = $lang === 'en' ? 'English' : 'Deutsch';
 
-        $system = 'You are a market research analyst specializing in online communities and digital coaching. '
-            . 'You identify profitable niches with high willingness to pay. '
-            . 'Respond ONLY with a JSON array, no markdown, no text.';
+        $system = 'You are a market research analyst for online coaching communities. Respond ONLY with a valid JSON array.';
 
         $prompt = <<<PROMPT
-Research and rank the {$count} most profitable niches for online coaching communities in {$langLabel}.
+List {$count} profitable niches for online coaching communities in {$langLabel}.
 
-Analyze each niche for:
-- Monthly search volume trend (growing/stable/declining)
-- Average willingness to pay for coaching/courses (EUR)
-- Competition saturation (low/medium/high)
-- Recurring revenue potential (one-time vs ongoing engagement)
-- Audience pain urgency (how desperate is the audience for solutions)
+JSON array only:
+[{"niche":"Name","sub_niches":["a","b","c"],"avg_price_eur":197,"demand_trend":"growing|stable|declining","competition":"low|medium|high","pain_urgency":"low|medium|high","recurring_potential":"low|medium|high","profitability_score":92,"audience":"10 words","revenue_model":"courses|coaching|membership|hybrid","quick_win":"Quick monetization idea, 10 words","seo_keywords":["k1","k2","k3"]}]
 
-Output ONLY this JSON array:
-[{
-  "niche": "Niche Name",
-  "sub_niches": ["Sub-niche 1", "Sub-niche 2", "Sub-niche 3"],
-  "avg_price_eur": 197,
-  "demand_trend": "growing",
-  "competition": "medium",
-  "pain_urgency": "high",
-  "recurring_potential": "high",
-  "profitability_score": 92,
-  "audience": "Target audience description, 10-15 words",
-  "revenue_model": "courses|coaching|membership|hybrid",
-  "quick_win": "What can be monetized within 30 days, 10-15 words",
-  "seo_keywords": ["keyword1", "keyword2", "keyword3"]
-}]
-
-Rules:
-- profitability_score: 0-100 based on (demand * price * low_competition * urgency)
-- Sort by profitability_score descending (most profitable first)
-- Include mix of evergreen and trending niches
-- sub_niches: 3 specific sub-segments per niche
-- seo_keywords: 3 high-intent keywords for subdomain inspiration
-- All text in {$langLabel}
-- Be specific — not "Health" but "Hormone Balance for Women 40+"
+Rules: profitability_score 0-100, sort desc. Be specific (not "Health" but "Hormone Balance Women 40+"). All text in {$langLabel}.
 PROMPT;
 
-        $r = $this->ai->chat($system, [['role' => 'user', 'content' => $prompt]], '', $webappId, 0.8, 4000);
+        $r = $this->ai->chat($system, [['role' => 'user', 'content' => $prompt]], '', $webappId, 0.8, 2000);
         $raw = trim($r['content'] ?? '');
         $raw = preg_replace('/^```(?:json)?\s*/m', '', preg_replace('/\s*```\s*$/m', '', $raw));
         if (preg_match('/\[[\s\S]*\]/m', $raw, $m)) {
@@ -79,7 +50,6 @@ PROMPT;
             throw new \RuntimeException('KI-Antwort nicht parsbar');
         }
 
-        // Validierung + Defaults
         foreach ($list as &$item) {
             $item['profitability_score'] = max(0, min(100, (int)($item['profitability_score'] ?? 50)));
             $item['avg_price_eur'] = max(0, (int)($item['avg_price_eur'] ?? 97));
@@ -94,52 +64,43 @@ PROMPT;
         }
         unset($item);
 
-        // Sort by score
         usort($list, fn($a, $b) => ($b['profitability_score'] ?? 0) - ($a['profitability_score'] ?? 0));
 
         return $list;
     }
 
     /**
-     * Erstellt Fake Members für eine neue Community
-     * Lightweight-Version ohne Credits (kostenlos bei Bulk-Create)
+     * Erstellt Fake Members f\u{00fc}r eine neue Community
      */
     public function seedFakeMembers(int $webappId, string $niche, string $lang, int $count = 5): array
     {
         $count = max(3, min(15, $count));
         $langLabel = $lang === 'en' ? 'English' : 'Deutsch';
 
-        $sys = "Generate {$count} realistic fake community member profiles for a {$langLabel} "
-            . "online community about '{$niche}'. Respond ONLY with JSON array.\n"
-            . "Persona types: motivator, questioner, expert, newbie, storyteller, challenger\n"
-            . "Each: {\"name\":\"Full Name\",\"persona\":\"type\",\"gender\":\"male|female\","
-            . "\"bio\":\"1-2 sentences\",\"writing_style\":\"concrete writing habit\","
+        $sys = "Generate {$count} fake community member profiles for a {$langLabel} community about '{$niche}'. JSON array only.\n"
+            . "Each: {\"name\":\"Full Name\",\"persona\":\"motivator|questioner|expert|newbie|storyteller|challenger\","
+            . "\"gender\":\"male|female\",\"bio\":\"1 sentence\",\"writing_style\":\"style\","
             . "\"interests\":\"comma-separated\",\"activity\":\"low|medium|high\","
             . "\"time\":\"morning|afternoon|evening|mixed\"}\n"
-            . "Rules: 50/50 gender, unique names, realistic bios in {$langLabel}.";
+            . "50/50 gender, unique names, bios in {$langLabel}.";
 
         try {
-            $r = $this->ai->chat($sys, [['role' => 'user', 'content' => "Generate {$count} profiles."]], '', $webappId, 0.9);
+            $r = $this->ai->chat($sys, [['role' => 'user', 'content' => "Generate {$count} profiles."]], '', $webappId, 0.9, 1500);
             $text = trim($r['content'] ?? '');
             if (preg_match('/\[.*\]/s', $text, $m)) {
                 $text = $m[0];
             }
             $profiles = json_decode($text, true);
-            if (!is_array($profiles)) {
-                return [];
-            }
+            if (!is_array($profiles)) return [];
         } catch (\Throwable $e) {
             return [];
         }
 
-        // Wave-Schedule: sofort, 6h, 24h, 48h, 72h
-        $waves = [null, null]; // Erste 2 sofort
+        $waves = [null, null];
         for ($i = 2; $i < $count; $i++) {
-            $hours = rand(6, 72);
-            $waves[] = date('Y-m-d H:i:s', time() + $hours * 3600 + rand(0, 3599));
+            $waves[] = date('Y-m-d H:i:s', time() + rand(6, 72) * 3600 + rand(0, 3599));
         }
 
-        $colors = ['0ea5e9','6366f1','8b5cf6','ec4899','f59e0b','22c55e','14b8a6','ef4444'];
         $styles = ['notionists-neutral','avataaars-neutral','personas','adventurer-neutral','lorelei-neutral','micah'];
         $created = [];
 
@@ -162,12 +123,9 @@ PROMPT;
                     [$webappId, $name, $avatarUrl, $persona, $p['bio'] ?? '', $p['writing_style'] ?? '', $p['interests'] ?? '', $activity, $time, $joinAfter ? 0 : 1, $joinAfter]
                 );
                 $created[] = ['id' => $id, 'name' => $name];
-            } catch (\Throwable $e) {
-                continue;
-            }
+            } catch (\Throwable $e) { continue; }
         }
 
-        // Enable fake members + autopost in community_ai_config
         if (!empty($created)) {
             $exists = $this->db->queryOne("SELECT id FROM community_ai_config WHERE webapp_id = ?", [$webappId]);
             if ($exists) {
