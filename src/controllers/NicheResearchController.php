@@ -1,7 +1,8 @@
 <?php
 /**
- * glulando.de — Niche Research Controller v1.1
- * v1.1: + Preisstruktur-Awareness — KI kennt 9 Stufen und passt Kurslaenge an
+ * glulando.de — Niche Research Controller v1.2
+ * v1.2: + Zielmarkt-Awareness — KI passt Nischen & Preise an Kaufkraft an
+ * v1.1: + Preisstruktur-Awareness
  */
 
 namespace Glulando\Controllers;
@@ -15,6 +16,45 @@ class NicheResearchController
 {
     private Database $db;
     private AiService $ai;
+
+    private const MARKET_CONTEXT = [
+        'DE' => ['name' => 'Deutschland/DACH', 'currency' => 'EUR', 'symbol' => "\u{20AC}", 'ppp' => 1.0,
+            'notes' => 'Hohe Kaufkraft. Zertifikate/Weiterbildung sehr gefragt. Datenschutz wichtig. Preise wie EU-Standard.'],
+        'US' => ['name' => 'USA', 'currency' => 'USD', 'symbol' => '$', 'ppp' => 1.0,
+            'notes' => 'Groesster Markt. High-Ticket Coaching beliebt. Preise koennen hoch sein ($97-$2000). Self-improvement Kultur.'],
+        'UK' => ['name' => 'Grossbritannien', 'currency' => 'GBP', 'symbol' => "\u{00A3}", 'ppp' => 0.95,
+            'notes' => 'Aehnlich wie USA, etwas preissensibler. Professional Development stark.'],
+        'IN' => ['name' => 'Indien', 'currency' => 'INR', 'symbol' => "\u{20B9}", 'ppp' => 0.22,
+            'notes' => 'SEHR preissensibel. Kurse typisch 299-4999 INR (3-55 EUR). Exam Prep, Spoken English, Govt Job Coaching, IT/Coding extrem beliebt. Mobile-first Markt. Grosse Volumina moeglich.'],
+        'BR' => ['name' => 'Brasilien', 'currency' => 'BRL', 'symbol' => 'R$', 'ppp' => 0.30,
+            'notes' => 'Preise typisch R$47-497 (8-90 EUR). Social Media Marketing, Confeitaria, Emagrecimento beliebt. Instagram-Kultur.'],
+        'MX' => ['name' => 'Mexiko/Latam', 'currency' => 'MXN', 'symbol' => '$', 'ppp' => 0.35,
+            'notes' => 'Preise typisch $297-2997 MXN (15-150 EUR). Emprendimiento, Marketing Digital, Desarrollo Personal beliebt.'],
+        'NG' => ['name' => 'Nigeria/Westafrika', 'currency' => 'NGN', 'symbol' => "\u{20A6}", 'ppp' => 0.15,
+            'notes' => 'Sehr preissensibel. Tech Skills, Forex Trading, Social Media Marketing, Side Hustle beliebt. Mobile-only Markt.'],
+        'PH' => ['name' => 'Philippinen', 'currency' => 'PHP', 'symbol' => "\u{20B1}", 'ppp' => 0.25,
+            'notes' => 'VA/Freelancing Skills, English Teaching, E-Commerce beliebt. Preise 500-5000 PHP (8-80 EUR).'],
+        'ID' => ['name' => 'Indonesien', 'currency' => 'IDR', 'symbol' => 'Rp', 'ppp' => 0.20,
+            'notes' => 'Digital Marketing, Desain Grafis, Programming beliebt. Preise Rp50k-500k (3-30 EUR). Grosse Bevoelkerung.'],
+        'TR' => ['name' => 'Tuerkei', 'currency' => 'TRY', 'symbol' => "\u{20BA}", 'ppp' => 0.25,
+            'notes' => 'E-Ticaret, Dijital Pazarlama, Yazilim beliebt. Inflation beachten. Preise 199-2999 TRY.'],
+        'PL' => ['name' => 'Polen', 'currency' => 'PLN', 'symbol' => "z\u{0142}", 'ppp' => 0.50,
+            'notes' => 'IT/Programming, Business, Marketing beliebt. Preise 97-997 PLN (22-220 EUR).'],
+        'ZA' => ['name' => 'Suedafrika', 'currency' => 'ZAR', 'symbol' => 'R', 'ppp' => 0.30,
+            'notes' => 'Entrepreneurship, Digital Skills, Financial Literacy beliebt. Preise R199-R4999 (10-250 EUR).'],
+        'AE' => ['name' => 'VAE/Golfregion', 'currency' => 'AED', 'symbol' => 'AED', 'ppp' => 0.90,
+            'notes' => 'Hohe Kaufkraft. Business, Real Estate, Luxury Lifestyle beliebt. Premium-Preise moeglich.'],
+        'JP' => ['name' => 'Japan', 'currency' => 'JPY', 'symbol' => "\u{00A5}", 'ppp' => 0.70,
+            'notes' => 'Qualitaetsbewusst. Business Skills, Programmierung, Selbstentwicklung. Preise 2980-49800 JPY.'],
+        'KR' => ['name' => 'Suedkorea', 'currency' => 'KRW', 'symbol' => "\u{20A9}", 'ppp' => 0.65,
+            'notes' => 'Zertifikats-Kultur, Pruefungsvorbereitung, Tech Skills. Preise 19900-390000 KRW.'],
+        'AU' => ['name' => 'Australien', 'currency' => 'AUD', 'symbol' => 'A$', 'ppp' => 0.90,
+            'notes' => 'Aehnlich wie USA/UK. Preise A$47-997. Professional Development, Wellness, Business.'],
+        'FR' => ['name' => 'Frankreich', 'currency' => 'EUR', 'symbol' => "\u{20AC}", 'ppp' => 0.85,
+            'notes' => 'Aehnlich DACH. Formation professionnelle, CPF-foerderbar. Preise wie EU-Standard.'],
+        'ES' => ['name' => 'Spanien/Latam', 'currency' => 'EUR', 'symbol' => "\u{20AC}", 'ppp' => 0.70,
+            'notes' => 'Marketing Digital, Desarrollo Personal, Emprendimiento. Preise etwas unter DACH.'],
+    ];
 
     public function __construct()
     {
@@ -30,12 +70,13 @@ class NicheResearchController
         $niche    = trim($input['niche'] ?? '');
         $language = in_array($input['language'] ?? '', ['de','en']) ? $input['language'] : 'de';
         $count    = max(5, min(100, (int)($input['count'] ?? 20)));
+        $market   = trim($input['market'] ?? '');
         if (empty($niche)) { Response::error('Bitte gib eine Nische ein.', 422); return; }
 
         $researchId = $this->db->insert("INSERT INTO niche_research (webapp_id, niche_input, language, status, total_courses) VALUES (?, ?, ?, 'researching', ?)", [$wid, $niche, $language, $count]);
 
         $batchSize = min($count, 20);
-        $suggestions = $this->generateSuggestions($wid, $niche, $language, $batchSize, []);
+        $suggestions = $this->generateSuggestions($wid, $niche, $language, $batchSize, [], $market);
 
         $this->db->execute("UPDATE niche_research SET course_suggestions = ?, status = 'ready' WHERE id = ?", [json_encode($suggestions), $researchId]);
 
@@ -55,7 +96,7 @@ class NicheResearchController
 
         $existing    = json_decode($research->course_suggestions ?: '[]', true);
         $existTitles = array_column($existing, 'title');
-        $newBatch = $this->generateSuggestions($wid, $research->niche_input, $research->language, $count, $existTitles);
+        $newBatch = $this->generateSuggestions($wid, $research->niche_input, $research->language, $count, $existTitles, '');
         $merged   = array_merge($existing, $newBatch);
 
         $this->db->execute("UPDATE niche_research SET course_suggestions = ?, total_courses = ? WHERE id = ?", [json_encode($merged), count($merged), $researchId]);
@@ -79,11 +120,10 @@ class NicheResearchController
 
         $this->db->execute("UPDATE niche_research SET selected_courses = ?, total_courses = ? WHERE id = ?", [json_encode($picked), count($picked), $researchId]);
 
-        // v1.1: Credit-Schaetzung basierend auf tatsaechlicher Kapitelzahl
         $totalCredits = 0;
         foreach ($picked as $p) {
             $ch = (int)($p['chapters'] ?? 5);
-            $totalCredits += 1 + ($ch * 7); // Google TTS Default
+            $totalCredits += 1 + ($ch * 7);
         }
         $balance = $this->getCredits($wid);
 
@@ -110,11 +150,7 @@ class NicheResearchController
         Response::success($research);
     }
 
-    // ═══════════════════════════════════════════
-    // v1.1: KI kennt Preisstruktur
-    // ═══════════════════════════════════════════
-
-    private function generateSuggestions(int $wid, string $niche, string $lang, int $count, array $exclude): array
+    private function generateSuggestions(int $wid, string $niche, string $lang, int $count, array $exclude, string $market = ''): array
     {
         $langLabel = $lang === 'en' ? 'English' : 'German';
         $excludeBlock = '';
@@ -123,14 +159,25 @@ class NicheResearchController
             $excludeBlock = "\n\nBereits vorgeschlagen (NICHT wiederholen): {$list}";
         }
 
-        // v1.1: Preisstruktur in den Prompt injizieren
         $pricingBlock = CoursePricingStrategy::getPromptBlock($wid);
+
+        // v1.2: Markt-Kontext
+        $marketBlock = '';
+        if (!empty($market) && isset(self::MARKET_CONTEXT[$market])) {
+            $m = self::MARKET_CONTEXT[$market];
+            $marketBlock = "\n\nZIELMARKT: {$m['name']}
+Waehrung: {$m['currency']} ({$m['symbol']})
+Kaufkraft-Faktor: {$m['ppp']} (1.0 = EU/USA Niveau)
+Markt-Info: {$m['notes']}
+WICHTIG: Passe ALLE price_suggestion Werte an diesen Markt an! Verwende die lokale Waehrung.
+Schlage Nischen vor, die in DIESEM Markt tatsaechlich gefragt sind — nicht generische westliche Themen.";
+        }
 
         $system = "Du bist ein Experte fuer profitable Online-Videokurse. Antworte NUR mit einem JSON-Array, kein Markdown, kein Text drumherum.";
 
         $prompt = "Analysiere die Nische \"{$niche}\" und schlage {$count} profitable Videokurs-Themen vor.
 Sprache der Kurse: {$langLabel}
-{$pricingBlock}
+{$pricingBlock}{$marketBlock}
 
 WICHTIG — Erstelle einen STRATEGISCHEN MIX:
 - Viele guenstige Einstiegskurse (Leads generieren)
@@ -154,7 +201,6 @@ Ausgabe NUR als JSON-Array:
             $r = $this->ai->chat($system, [['role' => 'user', 'content' => $prompt]], '', $wid, 0.9, 4096);
             $parsed = $this->parseJson($r['content'] ?? '');
             if (is_array($parsed) && count($parsed) > 0) {
-                // v1.1: Tier auto-zuordnen
                 foreach ($parsed as &$course) {
                     $tierId = CoursePricingStrategy::suggestTier($wid, (int)($course['chapters'] ?? 5), (float)($course['price_suggestion'] ?? 0));
                     if ($tierId) $course['tier_id'] = $tierId;
@@ -165,7 +211,7 @@ Ausgabe NUR als JSON-Array:
             error_log("NicheResearch AI Error: " . $e->getMessage());
         }
 
-        return [['title' => "{$niche} \u2014 Grundlagen", 'subtitle' => 'Einstiegskurs', 'target_audience' => 'Einsteiger', 'chapters' => 5, 'difficulty' => 'beginner', 'price_suggestion' => 47, 'selling_point' => 'Schneller Einstieg']];
+        return [['title' => "{$niche} — Grundlagen", 'subtitle' => 'Einstiegskurs', 'target_audience' => 'Einsteiger', 'chapters' => 5, 'difficulty' => 'beginner', 'price_suggestion' => 47, 'selling_point' => 'Schneller Einstieg']];
     }
 
     private function parseJson(string $c): ?array
