@@ -1,6 +1,7 @@
 /**
- * glulando — Admin Bulk Community Enhance v1.2
- * v1.2: Mobile-Fix — Skeleton-Loading, 5 statt 8 Nischen, auto-scroll, bessere Touch-Targets
+ * glulando — Admin Bulk Community Enhance v1.3
+ * v1.3: Fix — Nische-Keyword + Slider-Count an API senden statt hardcoded 5
+ * v1.2: Mobile-Fix — Skeleton-Loading, auto-scroll, bessere Touch-Targets
  * v1.1: Fix — DOM-basierte Injection statt Boolean-Flags (re-render safe)
  * Patch: Nischen-Recherche + Auto Fake-Member-Seed
  * Loads after: admin-bulk-community.js
@@ -66,12 +67,13 @@ function injectStep1(){
     }
 }
 
-function showSkeleton(){
+function showSkeleton(cnt){
     var c = document.getElementById('ahcbe-niche-results');
     if(!c) return;
     c.style.display = 'block';
+    var num = Math.min(cnt || 5, 8);
     var skels = '';
-    for(var i = 0; i < 5; i++){
+    for(var i = 0; i < num; i++){
         skels += '<div style="padding:10px;border-radius:8px;border:1px solid var(--border,#e2e8f0);animation:ahcbe-pulse 1.2s ease-in-out infinite">'
             + '<div style="height:13px;width:'+(50+Math.random()*30)+'%;background:var(--border,#e2e8f0);border-radius:4px;margin-bottom:6px"></div>'
             + '<div style="display:flex;gap:6px;align-items:center">'
@@ -96,13 +98,17 @@ async function doNicheResearch(){
     var btn = document.getElementById('ahcbe-niche-btn');
     if(!btn || btn.disabled) return;
     var lang = document.querySelector('input[name="ahcb-lang"]:checked')?.value || 'de';
+    var nicheVal = (document.getElementById('ahcb-niche')?.value || '').trim();
+    var countVal = parseInt(document.getElementById('ahcb-range')?.value || '10');
     btn.disabled = true;
     btn.style.opacity = '0.6';
     btn.innerHTML = '\u23F3 Wird geladen...';
-    showSkeleton();
+    showSkeleton(countVal);
 
     try {
-        var r = await API.post('/admin/communities/niche-research', {count:5, language:lang});
+        var payload = {count: countVal, language: lang};
+        if(nicheVal) payload.niche = nicheVal;
+        var r = await API.post('/admin/communities/niche-research', payload);
         _enh.nicheData = r?.niches || [];
         if(_enh.nicheData.length){
             renderNicheResults(_enh.nicheData, lang);
@@ -130,7 +136,7 @@ function renderNicheResults(niches, lang){
     var compCol = {low:'#22c55e', medium:'#f59e0b', high:'#ef4444'};
 
     c.innerHTML = '<div style="font-weight:700;font-size:13px;margin-bottom:8px">\uD83C\uDFAF Top Nischen \u2014 antippen zum \u00dcbernehmen</div>'
-        + '<div style="max-height:280px;overflow-y:auto;-webkit-overflow-scrolling:touch;display:flex;flex-direction:column;gap:5px">'
+        + '<div style="max-height:320px;overflow-y:auto;-webkit-overflow-scrolling:touch;display:flex;flex-direction:column;gap:5px">'
         + niches.map(function(n, i){
             var score = n.profitability_score || 0;
             var barW = Math.max(10, score) + '%';
