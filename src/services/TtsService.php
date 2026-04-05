@@ -1,10 +1,9 @@
 <?php
 /**
- * glulando.de — TTS Service v3.1
- * Text-to-Speech: OpenAI TTS → Google TTS → ElevenLabs
- * 
- * v3.1: getProviderName() hinzugefuegt
- * v3.0: Cartesia entfernt, Provider-Stack bereinigt
+ * glulando.de — TTS Service v3.2
+ * v3.2: + setMarketLocale() — Google TTS Stimme passend zum Zielmarkt (en-IN, en-GB, etc.)
+ * v3.1: getProviderName()
+ * v3.0: Provider-Stack bereinigt
  */
 
 namespace Glulando\Services;
@@ -19,12 +18,50 @@ class TtsService
 
     private const AUDIO_DIR = '/home/glulando/htdocs/glulando.de/storage/audio';
 
+    // v3.2: Google TTS Stimmen pro Markt (nur fuer language=en relevant)
+    private const MARKET_VOICES_EN = [
+        'IN' => ['lang' => 'en-IN', 'voice' => 'en-IN-Standard-B'],
+        'US' => ['lang' => 'en-US', 'voice' => 'en-US-Studio-M'],
+        'UK' => ['lang' => 'en-GB', 'voice' => 'en-GB-Studio-B'],
+        'AU' => ['lang' => 'en-AU', 'voice' => 'en-AU-Standard-B'],
+        'NG' => ['lang' => 'en-US', 'voice' => 'en-US-Studio-M'],
+        'ZA' => ['lang' => 'en-GB', 'voice' => 'en-GB-Studio-B'],
+        'PH' => ['lang' => 'en-US', 'voice' => 'en-US-Studio-M'],
+        'AE' => ['lang' => 'en-GB', 'voice' => 'en-GB-Studio-B'],
+    ];
+
     public function __construct(string $provider, string $apiKey, array $config = [])
     {
         $this->provider = $provider;
         $this->apiKey = $apiKey;
         $this->config = $config;
         if (!is_dir(self::AUDIO_DIR)) @mkdir(self::AUDIO_DIR, 0755, true);
+    }
+
+    /**
+     * v3.2: Setzt Google TTS Voice/Language passend zum Zielmarkt
+     * Fuer OpenAI/ElevenLabs irrelevant (multilingual)
+     */
+    public function setMarketLocale(string $market, string $courseLang): void
+    {
+        if ($this->provider !== 'google') return;
+
+        if ($courseLang === 'de') {
+            $this->config['language'] = 'de-DE';
+            $this->config['voice'] = $this->config['voice'] ?? 'de-DE-Studio-B';
+            return;
+        }
+
+        // English: Markt-spezifische Stimme
+        if (isset(self::MARKET_VOICES_EN[$market])) {
+            $mv = self::MARKET_VOICES_EN[$market];
+            $this->config['language'] = $mv['lang'];
+            $this->config['voice'] = $mv['voice'];
+        } else {
+            // Fallback: en-US
+            $this->config['language'] = 'en-US';
+            $this->config['voice'] = 'en-US-Studio-M';
+        }
     }
 
     public function getProviderName(): string
