@@ -1,5 +1,6 @@
 /**
- * glulando.de — Admin Coach Profile Editor v1.0
+ * glulando.de — Admin Coach Profile Editor v1.1
+ * v1.1: FIX Router-Registrierung (window.Router → Router direkt)
  * Eigene Seite: /admin/coach-profile
  * - Name, Avatar, Headline, Bio
  * - Credentials (dynamische Liste)
@@ -167,8 +168,6 @@
 
     function esc(s) { if (!s) return ''; var d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
 
-    // Route registrieren
-    if (window.Router) {
-        Router.add('/admin/coach-profile', PageAdminCoachProfile, { auth: true, admin: true });
-    }
+    // Route registrieren — direkt Router.add() (nicht window.Router, da const)
+    Router.add('/admin/coach-profile', PageAdminCoachProfile, { auth: true, admin: true });
 })();
