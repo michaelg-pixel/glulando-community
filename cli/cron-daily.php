@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando.de — Cron: Daily v1.1
- * v1.1: + AutonomousSpaceCreator (KI erstellt Paid Spaces)
- * v1.0: Sessions beenden, Bookings, DSGVO Cleanup
+ * glulando.de — Cron: Daily v1.2
+ * v1.2: + Winback, Email-Trigger, Challenges (Growth Features)
+ * v1.1: + AutonomousSpaceCreator
  *
  * CloudPanel Crontab (taeglich 03:00):
  *   /usr/bin/php /home/glulando/htdocs/glulando.de/cli/cron-daily.php
@@ -22,3 +22,9 @@ require __DIR__ . '/../src/cron/run.php';
 // v1.1: Autonomer Space-Creator
 require_once __DIR__ . '/../src/cron/auto-space-creator-runner.php';
 runAutonomousSpaceCreator();
+
+// v1.2: Growth Features (Winback + Email-Trigger + Challenges)
+require_once __DIR__ . '/../src/cron/growth-features-runner.php';
+runWinback();
+runEmailSequenceTriggers();
+runChallenges();
