@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando — Community Bulk Controller v2.0
+ * glulando — Community Bulk Controller v2.1
+ * v2.1: Bugfix — queryOne liefert Objekt, nicht Array
  * v2.0: Enhanced — Coach-Persona, Full Branding, Language, Welcome Msg, Avatar-Queue
- * v1.0: bulkGenerate() per KI + bulkCreate()
  */
 
 namespace Glulando\Controllers;
@@ -127,7 +127,6 @@ PROMPT;
                 $item['taken']     = (bool)$exists;
                 $item['available'] = !(bool)$exists;
 
-                // Sanitize colors
                 foreach (['primary_color','secondary_color','accent_color'] as $ck) {
                     if (empty($item[$ck]) || !preg_match('/^#[0-9a-fA-F]{6}$/', $item[$ck])) {
                         $item[$ck] = $ck === 'accent_color' ? '#f59e0b' : ($ck === 'secondary_color' ? '#64748b' : '#0d9488');
@@ -168,7 +167,7 @@ PROMPT;
             $slug = strtolower(preg_replace('/[^a-z0-9\-]/', '', $c['subdomain'] ?? ''));
 
             if (empty($name) || strlen($slug) < 3) {
-                $failed[] = ['name' => $name, 'reason' => 'Name/Subdomain ung\u{00fc}ltig'];
+                $failed[] = ['name' => $name, 'reason' => "Name/Subdomain ung\u{00fc}ltig"];
                 continue;
             }
 
@@ -218,7 +217,6 @@ PROMPT;
                 );
                 $this->db->execute("INSERT IGNORE INTO webapp_credits (webapp_id, balance) VALUES (?, 0)", [$webappId]);
 
-                // Avatar-Queue eintragen wenn gewuenscht
                 if ($generateAvatars && $coachName) {
                     $this->queueAvatarGeneration($webappId, $coachName, $coachHead, $c['niche_tag'] ?? $name);
                 }
@@ -249,7 +247,7 @@ PROMPT;
                 [$webappId, $coachName, $headline, $niche]
             );
         } catch (\Throwable $e) {
-            // Queue-Fehler nicht kritisch — ignorieren
+            // Queue-Fehler nicht kritisch
         }
     }
 
@@ -262,9 +260,9 @@ PROMPT;
         $failed  = $this->db->queryOne("SELECT COUNT(*) as cnt FROM bulk_avatar_queue WHERE status = 'failed'");
 
         Response::success([
-            'pending' => (int)($pending['cnt'] ?? 0),
-            'done'    => (int)($done['cnt'] ?? 0),
-            'failed'  => (int)($failed['cnt'] ?? 0),
+            'pending' => (int)($pending->cnt ?? 0),
+            'done'    => (int)($done->cnt ?? 0),
+            'failed'  => (int)($failed->cnt ?? 0),
         ]);
     }
 }
