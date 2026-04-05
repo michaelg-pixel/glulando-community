@@ -1,9 +1,8 @@
 <?php
 /**
- * GroupCoachingAutopilotController v4.0 — Kurs-Katalog-aware Workshop-Videos
- * v4.0: KI kennt ALLE Kurse mit Details (Lektionen, Preis, Zielgruppe, Pain Points)
- *        Wählt gezielt Kurs → erstellt 30-60 Min Workshop → Pitch am Ende
- *        Keine Duplikate: Kurse die schon einen Workshop haben werden übersprungen
+ * GroupCoachingAutopilotController v4.1 — Autonomer Verkaufszyklus
+ * v4.1: + Community-Ankuendigungs-Post + Sales-Kontext in KI-Prompt + Follow-up
+ * v4.0: Kurs-Katalog-aware Workshop-Videos
  */
 
 namespace Glulando\Controllers;
@@ -11,6 +10,7 @@ namespace Glulando\Controllers;
 use Glulando\Core\Database;
 use Glulando\Core\Response;
 use Glulando\Services\CoachingPitchService;
+use Glulando\Services\GcAutonomousSalesService;
 use Glulando\Services\GroupCoachingLiveService;
 
 class GroupCoachingAutopilotController
@@ -78,15 +78,23 @@ class GroupCoachingAutopilotController
         return $count;
     }
 
+    /** v4.1: + Follow-up nach Session-Ende */
     public static function cronLifecycle(): array
     {
-        $db = Database::getInstance(); $stats = ['started'=>0,'ended'=>0,'pitched'=>0];
+        $db = Database::getInstance(); $stats = ['started'=>0,'ended'=>0,'pitched'=>0,'followups'=>0];
         foreach ($db->query("SELECT id,webapp_id FROM group_coaching_rooms WHERE ai_generated=1 AND status='scheduled' AND evergreen_enabled=1 AND evergreen_video_url IS NOT NULL AND scheduled_at<=NOW()") as $r) {
             try { $db->execute("UPDATE group_coaching_rooms SET status='live',started_at=NOW() WHERE id=?",[$r->id]); (new GroupCoachingLiveService())->onGoLive($r->id); $stats['started']++; } catch (\Throwable $e) {} }
         foreach ($db->query("SELECT id,auto_pitch_enabled FROM group_coaching_rooms WHERE ai_generated=1 AND status='live' AND started_at IS NOT NULL AND DATE_ADD(started_at, INTERVAL GREATEST(duration_minutes,1440) MINUTE)<=NOW()") as $r) {
-            try { if ($r->auto_pitch_enabled) { if ((new CoachingPitchService())->generateEndPitch($r->id)) $stats['pitched']++; }
+            try {
+                if ($r->auto_pitch_enabled) { if ((new CoachingPitchService())->generateEndPitch($r->id)) $stats['pitched']++; }
                 $db->execute("UPDATE group_coaching_rooms SET status='ended',ended_at=NOW() WHERE id=?",[$r->id]);
-                try { (new \Glulando\Services\CoachingNotificationService())->onSessionEnded($r->id); } catch (\Throwable $e) {} $stats['ended']++; } catch (\Throwable $e) {} }
+                try { (new \Glulando\Services\CoachingNotificationService())->onSessionEnded($r->id); } catch (\Throwable $e) {}
+
+                // v4.1: Follow-up an Teilnehmer die nicht gekauft haben
+                try { $stats['followups'] += GcAutonomousSalesService::followUpAfterSession($r->id); } catch (\Throwable $e) { error_log("[GC-Followup] Room {$r->id}: ".$e->getMessage()); }
+
+                $stats['ended']++;
+            } catch (\Throwable $e) {} }
         return $stats;
     }
 
@@ -98,10 +106,9 @@ class GroupCoachingAutopilotController
         $courseCatalog = $ctrl->loadFullCourseCatalog($wid);
         if (empty($courseCatalog)) return null;
 
-        // Kurse ohne Workshop finden
         $coveredIds = array_map(fn($r) => (int)$r->target_course_id, $db->query("SELECT DISTINCT target_course_id FROM group_coaching_rooms WHERE webapp_id=? AND ai_generated=1 AND target_course_id IS NOT NULL",[$wid]));
         $uncovered = array_filter($courseCatalog, fn($c) => !in_array((int)$c['id'], $coveredIds));
-        if (empty($uncovered)) $uncovered = $courseCatalog; // Alle abgedeckt → Rotation
+        if (empty($uncovered)) $uncovered = $courseCatalog;
 
         $signals = $ctrl->gatherSignals($wid);
         $proposal = $ctrl->askAiForProposal($wid, $signals, array_values($uncovered));
@@ -118,66 +125,64 @@ class GroupCoachingAutopilotController
         return ['proposal_id'=>$pid,'room_id'=>$roomId,'title'=>$proposal['title'],'target_course'=>$proposal['target_course']??null];
     }
 
-    /** ★ Kompletten Kurs-Katalog laden mit Lektionen + Produkt-Daten */
     private function loadFullCourseCatalog(int $wid): array
     {
-        $courses = $this->db->query(
-            "SELECT c.id, c.title, c.description, c.category, c.niche, c.target_audience, c.course_goal, c.price,
-                    (SELECT COUNT(*) FROM course_videos cv WHERE cv.course_id=c.id) AS lessons,
-                    (SELECT COALESCE(SUM(duration_seconds),0) FROM course_videos cv WHERE cv.course_id=c.id) AS total_secs,
-                    (SELECT GROUP_CONCAT(cv.title ORDER BY cv.sort_order SEPARATOR ', ') FROM course_videos cv WHERE cv.course_id=c.id LIMIT 10) AS lesson_list
-             FROM courses c WHERE c.webapp_id=? AND c.status='published' ORDER BY c.sort_order", [$wid]);
-
-        // Produkt-Katalog dazu laden (Preis, Benefits, Pain Points, Pitch-Hints)
+        $courses = $this->db->query("SELECT c.id, c.title, c.description, c.category, c.niche, c.target_audience, c.course_goal, c.price, (SELECT COUNT(*) FROM course_videos cv WHERE cv.course_id=c.id) AS lessons, (SELECT COALESCE(SUM(duration_seconds),0) FROM course_videos cv WHERE cv.course_id=c.id) AS total_secs, (SELECT GROUP_CONCAT(cv.title ORDER BY cv.sort_order SEPARATOR ', ') FROM course_videos cv WHERE cv.course_id=c.id LIMIT 10) AS lesson_list FROM courses c WHERE c.webapp_id=? AND c.status='published' ORDER BY c.sort_order", [$wid]);
         $products = $this->db->query("SELECT ref_course_id, price_eur, benefits, pain_points, target_audience AS prod_audience, ai_pitch_hint, purchase_url FROM product_catalog WHERE webapp_id=? AND active=1 AND ref_course_id IS NOT NULL",[$wid]);
         $prodMap = []; foreach ($products as $p) $prodMap[(int)$p->ref_course_id] = $p;
-
         $catalog = [];
         foreach ($courses as $c) {
             $prod = $prodMap[(int)$c->id] ?? null;
-            $catalog[] = [
-                'id' => (int)$c->id, 'title' => $c->title,
-                'description' => mb_substr($c->description ?? '', 0, 300),
-                'niche' => $c->niche, 'target_audience' => $c->target_audience ?: ($prod->prod_audience ?? ''),
-                'course_goal' => $c->course_goal, 'lessons' => (int)$c->lessons,
-                'duration_min' => $c->total_secs ? round($c->total_secs / 60) : null,
-                'lesson_titles' => $c->lesson_list,
-                'price' => $prod ? (float)$prod->price_eur : ($c->price ? (float)$c->price : null),
-                'benefits' => $prod->benefits ?? null, 'pain_points' => $prod->pain_points ?? null,
-                'pitch_hint' => $prod->ai_pitch_hint ?? null, 'purchase_url' => $prod->purchase_url ?? null,
-            ];
+            $catalog[] = ['id'=>(int)$c->id,'title'=>$c->title,'description'=>mb_substr($c->description??'',0,300),'niche'=>$c->niche,'target_audience'=>$c->target_audience?:($prod->prod_audience??''),'course_goal'=>$c->course_goal,'lessons'=>(int)$c->lessons,'duration_min'=>$c->total_secs?round($c->total_secs/60):null,'lesson_titles'=>$c->lesson_list,'price'=>$prod?(float)$prod->price_eur:($c->price?(float)$c->price:null),'benefits'=>$prod->benefits??null,'pain_points'=>$prod->pain_points??null,'pitch_hint'=>$prod->ai_pitch_hint??null,'purchase_url'=>$prod->purchase_url??null];
         }
         return $catalog;
     }
 
-    /** Kurs-ID aus KI-Antwort matchen */
     private function matchCourseId(int $wid, string $courseRef): ?int
     {
         if (empty($courseRef)) return null;
-        if (is_numeric($courseRef)) { $c = $this->db->queryOne("SELECT id FROM courses WHERE id=? AND webapp_id=?",[(int)$courseRef,$wid]); return $c ? (int)$c->id : null; }
+        if (is_numeric($courseRef)) { $c = $this->db->queryOne("SELECT id FROM courses WHERE id=? AND webapp_id=?",[(int)$courseRef,$wid]); return $c?(int)$c->id:null; }
         $c = $this->db->queryOne("SELECT id FROM courses WHERE webapp_id=? AND title LIKE ? AND status='published' LIMIT 1",[$wid,'%'.mb_substr($courseRef,0,50).'%']);
-        return $c ? (int)$c->id : null;
+        return $c?(int)$c->id:null;
     }
 
+    /** v4.1: + Community-Post + Sales-Kontext in ai_system_prompt */
     private static function createEvergreenRoom(Database $db, object $p, int $wid): int
     {
         $admin = $db->queryOne("SELECT id FROM users WHERE tenant_id=(SELECT tenant_id FROM webapps WHERE id=?) AND role='admin' LIMIT 1",[$wid]);
         $scheduledAt = $p->suggested_scheduled_at ?? date('Y-m-d\TH:i:s', strtotime('+3 days'));
         $targetCourseId = $p->target_course_id ?? null;
 
+        // v4.1: Sales-Kontext in den KI-Prompt injizieren
+        $aiPrompt = $p->ai_system_prompt ?? '';
+
         $roomId = $db->insert(
             "INSERT INTO group_coaching_rooms (webapp_id,title,description,scheduled_at,duration_minutes,max_participants,ai_enabled,ai_provider,ai_model,ai_system_prompt,rag_enabled,voice_enabled,voice_provider,context_loading_enabled,pre_questions_enabled,reminder_enabled,waitlist_enabled,auto_pitch_enabled,ai_generated,target_course_id,evergreen_enabled,session_mode,credit_tier,status,created_by) VALUES (?,?,?,?,?,?,1,'gemini','gemini-2.0-flash',?,1,0,'none',1,1,1,0,1,1,?,1,'evergreen','basic','scheduled',?)",
-            [$wid,$p->title,$p->description??null,$scheduledAt,(int)($p->suggested_duration_minutes??45),(int)($p->suggested_max_participants??20),$p->ai_system_prompt??null,$targetCourseId,$admin->id??null]);
+            [$wid,$p->title,$p->description??null,$scheduledAt,(int)($p->suggested_duration_minutes??45),(int)($p->suggested_max_participants??20),$aiPrompt,$targetCourseId,$admin->id??null]);
 
+        // v4.1: Sales-Kontext NACH Room-Erstellung generieren (braucht roomId)
+        try {
+            $salesCtx = GcAutonomousSalesService::enrichPrompt($wid, $roomId);
+            if ($salesCtx) {
+                $db->execute("UPDATE group_coaching_rooms SET ai_system_prompt = CONCAT(COALESCE(ai_system_prompt,''), ?) WHERE id = ?", [$salesCtx, $roomId]);
+            }
+        } catch (\Throwable $e) { error_log("[GC-Sales] Prompt enrich: ".$e->getMessage()); }
+
+        // Workshop-Video in Queue
         $db->insert("INSERT INTO course_generation_queue (webapp_id,task_type,status,priority,payload,created_at) VALUES (?,'workshop','pending',5,?,NOW())",
             [$wid, json_encode(['room_id'=>$roomId,'title'=>$p->title,'description'=>$p->description??'','target_course_id'=>$targetCourseId,'duration_minutes'=>(int)($p->suggested_duration_minutes??45)])]);
 
         try { (new GroupCoachingLiveService())->onScheduled($roomId); } catch (\Throwable $e) {}
+
+        // Push-Notification
         if (!empty($p->push_text)) { try { (new \Glulando\Services\PushService())->sendToWebapp($wid,$p->title,$p->push_text,'/group-coaching/'.$roomId,'member'); } catch (\Throwable $e) {} }
+
+        // v4.1: Community-Ankuendigungs-Post
+        try { GcAutonomousSalesService::announceInFeed($wid, $roomId); } catch (\Throwable $e) { error_log("[GC-Announce] ".$e->getMessage()); }
+
         return $roomId;
     }
 
-    // ═══ Signale + KI-Prompt ═══
     private function gatherSignals(int $wid): array
     {
         $s = [];
@@ -190,26 +195,19 @@ class GroupCoachingAutopilotController
         return $s;
     }
 
-    private function communityReady(array $s): bool { return $s['members_total'] >= 2; }
-
-    /** ★ KI bekommt ALLE Kurse und wählt den besten für einen Workshop */
     private function askAiForProposal(int $wid, array $s, array $courses): ?array
     {
         $key = \Glulando\Helpers\IntegrationKeyHelper::getKey('gemini',$wid);
         if (!$key) return null;
         $nextSlot = date('Y-m-d',strtotime('+3 days')).'T18:00:00';
-
-        // Kurs-Katalog als kompakte Liste
         $courseList = '';
-        foreach ($courses as $i => $c) {
+        foreach ($courses as $c) {
             $courseList .= "\n[KURS #{$c['id']}] {$c['title']}";
             if ($c['description']) $courseList .= "\n  Beschreibung: " . mb_substr($c['description'],0,200);
             if ($c['lessons']) $courseList .= "\n  Lektionen: {$c['lessons']}" . ($c['lesson_titles'] ? " ({$c['lesson_titles']})" : '');
             if ($c['target_audience']) $courseList .= "\n  Zielgruppe: {$c['target_audience']}";
             if ($c['pain_points']) $courseList .= "\n  Pain Points: " . mb_substr($c['pain_points'],0,150);
-            if ($c['benefits']) $courseList .= "\n  Benefits: " . mb_substr($c['benefits'],0,150);
             if ($c['price']) $courseList .= "\n  Preis: " . number_format($c['price'],0,',','.') . " EUR";
-            if ($c['pitch_hint']) $courseList .= "\n  Pitch-Hinweis: " . mb_substr($c['pitch_hint'],0,100);
             $courseList .= "\n";
         }
 
@@ -219,18 +217,14 @@ COMMUNITY: {$s['members_total']} Members, {$s['active_7d']} aktiv letzte Woche
 Trending: " . implode(' | ', array_slice($s['top_topics'],0,3)) . "
 Fragen: " . implode(' | ', array_slice($s['recent_questions'],0,3)) . "
 
-═══ KURS-KATALOG (waehle EINEN Kurs als Ziel) ═══{$courseList}
+═══ KURS-KATALOG ═══{$courseList}
 ═══ AUFGABE ═══
-1. Waehle den BESTEN Kurs aus dem Katalog (basierend auf Trends + Fragen)
-2. Erstelle ein Workshop-Thema das zum Kurs passt und echten Mehrwert liefert
-3. Workshop-Dauer: 30-60 Minuten (komplex = laenger, einfach = kuerzer)
-   - 3-5 Lektionen Kurs → 30 Min Workshop
-   - 6-15 Lektionen → 40-45 Min
-   - 16+ Lektionen → 50-60 Min
-4. Der Workshop gibt 3 umsetzbare Tipps und fuehrt NATUERLICH zum Kurs-Pitch
+1. Waehle den BESTEN Kurs (basierend auf Trends + Fragen)
+2. Workshop-Thema das zum Kurs passt + echten Mehrwert liefert
+3. Dauer: 30-60 Min. 4. Gibt 3 umsetzbare Tipps + natuerlicher Pitch
 
 NUR JSON:
-{\"title\":\"Workshop-Titel\",\"description\":\"2-3 Saetze fuer Community-Post\",\"system_prompt\":\"Du bist der KI-Coach. Beantworte Fragen zum Workshop-Thema. Empfehle den Kurs [Titel] wenn passend.\",\"max_participants\":20,\"duration\":45,\"scheduled_at\":\"{$nextSlot}\",\"pitch_text\":\"Pitch-Text fuer das Video-Ende\",\"push_text\":\"Max 160 Zeichen Push\",\"reasoning\":\"Warum dieser Kurs + dieses Thema jetzt\",\"target_course\":\"Kurs-ID oder Titel\"}";
+{\"title\":\"...\",\"description\":\"2-3 Saetze\",\"system_prompt\":\"Du bist der KI-Coach...\",\"max_participants\":20,\"duration\":45,\"scheduled_at\":\"{$nextSlot}\",\"pitch_text\":\"...\",\"push_text\":\"Max 160 Zeichen\",\"reasoning\":\"...\",\"target_course\":\"Kurs-ID oder Titel\"}";
 
         $ch = curl_init("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key={$key}");
         curl_setopt_array($ch,[CURLOPT_RETURNTRANSFER=>true,CURLOPT_POST=>true,CURLOPT_HTTPHEADER=>['Content-Type: application/json'],CURLOPT_TIMEOUT=>45,
