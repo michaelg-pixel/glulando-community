@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — CommunityNicheController v1.0
+ * glulando — CommunityNicheController v1.1
+ * v1.1: Fix — Auth erlaubt admin + superadmin (nicht nur superadmin)
  * Endpoints: Nischen-Recherche + Fake-Member-Seed f\u{00fc}r Bulk-Generator
  */
 namespace Glulando\Controllers;
@@ -18,11 +19,11 @@ class CommunityNicheController
         $this->db = Database::getInstance();
     }
 
-    private function authSuperAdmin(): void
+    private function authAdmin(): void
     {
         $user = $GLOBALS['auth_user'] ?? null;
-        if (!$user || ($user->role ?? '') !== 'superadmin') {
-            Response::error('Nur SuperAdmin', 403);
+        if (!$user || !in_array($user->role ?? '', ['admin', 'superadmin'])) {
+            Response::error('Nur Admin/SuperAdmin', 403);
             exit;
         }
     }
@@ -33,7 +34,7 @@ class CommunityNicheController
      */
     public function researchNiches(array $params = []): void
     {
-        $this->authSuperAdmin();
+        $this->authAdmin();
         $wid = (int)($GLOBALS['webapp_id'] ?? 1);
         $d = json_decode(file_get_contents('php://input'), true) ?: [];
 
@@ -59,7 +60,7 @@ class CommunityNicheController
      */
     public function seedFakeMembers(array $params = []): void
     {
-        $this->authSuperAdmin();
+        $this->authAdmin();
         $d = json_decode(file_get_contents('php://input'), true) ?: [];
 
         $webappIds = $d['webapp_ids'] ?? [];
@@ -77,7 +78,6 @@ class CommunityNicheController
         $results = [];
 
         foreach ($webappIds as $wid) {
-            // Nische der Community lesen
             $webapp = $this->db->queryOne("SELECT niche, name FROM webapps WHERE id = ?", [$wid]);
             $communityNiche = $webapp->niche ?? $webapp->name ?? $niche;
 
