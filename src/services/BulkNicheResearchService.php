@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando — BulkNicheResearchService v1.6
- * v1.6: Kulturell spezifische Country-Prompts (India ≠ USA ≠ UK)
- * v1.5: Country-spezifische Nischen
+ * glulando — BulkNicheResearchService v1.7
+ * v1.7: Bugfix — Endlosschleife bei >800 Fake Members (Suffix-Fallback)
+ * v1.6: Kulturell spezifische Country-Prompts
  */
 namespace Glulando\Services;
 
@@ -32,7 +32,6 @@ class BulkNicheResearchService
             : $this->generalPrompt($count, $langLabel, $countryCtx);
 
         $maxTokens = min(16000, max(2000, $count * 250 + 500));
-
         $r = $this->ai->chat($system, [['role' => 'user', 'content' => $prompt]], '', $webappId, 0.8, $maxTokens);
         $raw = trim($r['content'] ?? '');
         $raw = preg_replace('/^```(?:json)?\s*/m', '', preg_replace('/\s*```\s*$/m', '', $raw));
@@ -54,40 +53,26 @@ class BulkNicheResearchService
         return $list;
     }
 
-    private function nichePrompt(string $niche, int $count, string $lang, string $countryCtx): string
+    private function nichePrompt(string $niche, int $count, string $lang, string $ctx): string
     {
         return "Find EXACTLY {$count} HIGHLY PROFITABLE sub-niches within \"{$niche}\" for online coaching.\n"
-            . $countryCtx
-            . "\nCRITICAL: Only niches with HIGH profitability (score 75-100) for this specific market.\n"
-            . "Consider local culture, buying power, pain points, and what people actually pay for.\n"
-            . "A niche profitable in the USA may be worthless in India and vice versa.\n"
+            . $ctx . "\nCRITICAL: Only niches with HIGH profitability (score 75-100) for this specific market.\n"
+            . "Consider local culture, buying power, pain points. A niche profitable in the USA may be worthless in India.\n"
             . "Prefer sub-niches for slide-based video courses. All text in {$lang}.\n\n"
             . "JSON array only:\n"
-            . "[{\"niche\":\"Sub-Niche\",\"sub_niches\":[\"a\",\"b\",\"c\"],\"avg_price_eur\":197,"
-            . "\"demand_trend\":\"growing|stable\",\"competition\":\"low|medium\","
-            . "\"pain_urgency\":\"medium|high\",\"recurring_potential\":\"medium|high\","
-            . "\"profitability_score\":85,\"audience\":\"Target, 10 words\","
-            . "\"revenue_model\":\"courses|coaching|membership|hybrid\","
-            . "\"quick_win\":\"10 words\",\"seo_keywords\":[\"k1\",\"k2\",\"k3\"]}]\n\n"
-            . "Sort DESC. Be market-specific. EXACTLY {$count} items!";
+            . "[{\"niche\":\"Sub-Niche\",\"sub_niches\":[\"a\",\"b\",\"c\"],\"avg_price_eur\":197,\"demand_trend\":\"growing|stable\",\"competition\":\"low|medium\",\"pain_urgency\":\"medium|high\",\"recurring_potential\":\"medium|high\",\"profitability_score\":85,\"audience\":\"10 words\",\"revenue_model\":\"courses|coaching|membership|hybrid\",\"quick_win\":\"10 words\",\"seo_keywords\":[\"k1\",\"k2\",\"k3\"]}]\n\n"
+            . "Sort DESC. Market-specific. EXACTLY {$count} items!";
     }
 
-    private function generalPrompt(int $count, string $lang, string $countryCtx): string
+    private function generalPrompt(int $count, string $lang, string $ctx): string
     {
         return "List EXACTLY {$count} HIGHLY PROFITABLE niches for online coaching in {$lang}.\n"
-            . $countryCtx
-            . "\nCRITICAL: Only niches scoring 75-100 for THIS specific market.\n"
-            . "Consider what people in this market actually struggle with and pay money to solve.\n"
+            . $ctx . "\nCRITICAL: Only niches scoring 75-100 for THIS specific market.\n"
             . "Different countries = different top niches. Be culturally accurate.\n"
             . "Prefer slide-based course niches.\n\n"
             . "JSON array only:\n"
-            . "[{\"niche\":\"Name\",\"sub_niches\":[\"a\",\"b\",\"c\"],\"avg_price_eur\":197,"
-            . "\"demand_trend\":\"growing|stable\",\"competition\":\"low|medium\","
-            . "\"pain_urgency\":\"medium|high\",\"recurring_potential\":\"medium|high\","
-            . "\"profitability_score\":85,\"audience\":\"10 words\","
-            . "\"revenue_model\":\"courses|coaching|membership|hybrid\","
-            . "\"quick_win\":\"10 words\",\"seo_keywords\":[\"k1\",\"k2\",\"k3\"]}]\n\n"
-            . "Sort DESC. Be specific and market-relevant. EXACTLY {$count} items!";
+            . "[{\"niche\":\"Name\",\"sub_niches\":[\"a\",\"b\",\"c\"],\"avg_price_eur\":197,\"demand_trend\":\"growing|stable\",\"competition\":\"low|medium\",\"pain_urgency\":\"medium|high\",\"recurring_potential\":\"medium|high\",\"profitability_score\":85,\"audience\":\"10 words\",\"revenue_model\":\"courses|coaching|membership|hybrid\",\"quick_win\":\"10 words\",\"seo_keywords\":[\"k1\",\"k2\",\"k3\"]}]\n\n"
+            . "Sort DESC. Be specific. EXACTLY {$count} items!";
     }
 
     public function seedFakeMembers(int $webappId, string $niche, string $lang, int $count = 50): array
@@ -107,7 +92,7 @@ class BulkNicheResearchService
             if (empty($name)) continue;
             $seed = urlencode($name . '-' . rand(1000, 9999));
             $avatarUrl = "https://api.dicebear.com/9.x/" . $styles[array_rand($styles)] . "/svg?seed={$seed}&size=128";
-            $joinAfter = $idx >= 5 ? date('Y-m-d H:i:s', time() + rand(1, (int)min(336, $count * 0.5)) * 3600 + rand(0, 3599)) : null;
+            $joinAfter = $idx >= 5 ? date('Y-m-d H:i:s', time() + rand(1, max(1, (int)min(336, $count * 0.5))) * 3600 + rand(0, 3599)) : null;
             try {
                 $id = $this->db->insert(
                     "INSERT INTO fake_community_members (webapp_id,display_name,avatar_url,persona_type,bio,writing_style,interests,activity_level,preferred_time,is_active,join_after) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
@@ -157,23 +142,46 @@ class BulkNicheResearchService
         unset($t);
         if (count($templates) >= $target) return array_slice($templates, 0, $target);
 
-        $fDe = ['Anna','Lukas','Marie','Jonas','Laura','Felix','Sophie','Tim','Clara','Nico','Jan','Lisa','Markus','Sara','Peter','Julia','Tom','Emma','Daniel','Nina','Max','Lena','Ben','Mia','Paul','Hanna','Finn','Lea','Leon','Sarah','Elias','Amelie','Noah','Emilia','Luis','Johanna','David','Lara','Jakob','Charlotte'];
-        $fEn = ['James','Emily','Michael','Sarah','David','Emma','Chris','Olivia','Alex','Sophie','Ryan','Jessica','Daniel','Rachel','Kevin','Ashley','Brandon','Lauren','Tyler','Madison','Jake','Megan','Nathan','Hannah','Ethan','Chloe','Mason','Abigail','Logan','Grace','Aiden','Lily','Lucas','Zoe','Owen','Ella','Caleb','Nora','Dylan','Aria'];
-        $lDe = ['M\u{00fc}ller','Schmidt','Weber','Fischer','Meyer','Wagner','Becker','Hoffmann','Schulz','Koch','Richter','Klein','Braun','Zimmermann','Kr\u{00fc}ger','Werner','Hartmann','Schwarz','Schmitt','Lange'];
-        $lEn = ['Smith','Johnson','Williams','Brown','Jones','Miller','Davis','Wilson','Moore','Taylor','Anderson','Thomas','Jackson','White','Harris','Martin','Thompson','Garcia','Robinson','Clark'];
+        $fDe = ['Anna','Lukas','Marie','Jonas','Laura','Felix','Sophie','Tim','Clara','Nico','Jan','Lisa','Markus','Sara','Peter','Julia','Tom','Emma','Daniel','Nina','Max','Lena','Ben','Mia','Paul','Hanna','Finn','Lea','Leon','Sarah','Elias','Amelie','Noah','Emilia','Luis','Johanna','David','Lara','Jakob','Charlotte','Hannah','Moritz','Ida','Theo','Greta','Oscar','Klara','Anton','Frieda','Hugo','Nele','Erik','Mila','Oskar','Romy','Timo','Alina','Jona','Lilli','Hannes'];
+        $fEn = ['James','Emily','Michael','Sarah','David','Emma','Chris','Olivia','Alex','Sophie','Ryan','Jessica','Daniel','Rachel','Kevin','Ashley','Brandon','Lauren','Tyler','Madison','Jake','Megan','Nathan','Hannah','Ethan','Chloe','Mason','Abigail','Logan','Grace','Aiden','Lily','Lucas','Zoe','Owen','Ella','Caleb','Nora','Dylan','Aria','Liam','Harper','Carter','Riley','Jack','Layla','Luke','Stella','Henry','Violet','Wyatt','Hazel','Leo','Aurora','Grayson','Savannah','Jack','Penelope','Sebastian','Brooklyn'];
+        $lDe = ['M\u{00fc}ller','Schmidt','Weber','Fischer','Meyer','Wagner','Becker','Hoffmann','Schulz','Koch','Richter','Klein','Braun','Zimmermann','Kr\u{00fc}ger','Werner','Hartmann','Schwarz','Schmitt','Lange','Lehmann','Krause','Schreiber','Wolf','Frank','Berger','Kaiser','Fuchs','Scholz','Vogel'];
+        $lEn = ['Smith','Johnson','Williams','Brown','Jones','Miller','Davis','Wilson','Moore','Taylor','Anderson','Thomas','Jackson','White','Harris','Martin','Thompson','Garcia','Robinson','Clark','Lewis','Walker','Hall','Allen','Young','King','Wright','Lopez','Hill','Scott'];
 
-        $firsts = $lang==='en' ? $fEn : $fDe;
-        $lasts = $lang==='en' ? $lEn : $lDe;
-        $used = array_map(fn($t) => $t['name']??'', $templates);
+        $firsts = $lang === 'en' ? $fEn : $fDe;
+        $lasts = $lang === 'en' ? $lEn : $lDe;
+        $usedSet = [];
+        foreach ($templates as $t) $usedSet[$t['name'] ?? ''] = true;
         $all = $templates;
+        $suffix = 0; // Suffix-Z\u{00e4}hler f\u{00fc}r Fallback wenn Namen aufgebraucht
+        $failStreak = 0;
 
         while (count($all) < $target) {
             $tpl = $templates[array_rand($templates)];
-            $att = 0;
-            do { $name = $firsts[array_rand($firsts)].' '.$lasts[array_rand($lasts)]; $att++; } while (in_array($name,$used) && $att<20);
-            if (in_array($name,$used)) continue;
-            $used[] = $name;
-            $all[] = ['name'=>$name,'persona'=>$personas[array_rand($personas)],'bio'=>$tpl['bio']??'','writing_style'=>$tpl['writing_style']??'','interests'=>$tpl['interests']??'','activity'=>$activities[array_rand($activities)],'time'=>$times[array_rand($times)]];
+            $name = $firsts[array_rand($firsts)] . ' ' . $lasts[array_rand($lasts)];
+
+            // Wenn Name schon vergeben: Suffix anh\u{00e4}ngen statt Endlosschleife
+            if (isset($usedSet[$name])) {
+                $failStreak++;
+                if ($failStreak > 30) {
+                    $suffix++;
+                    $name = $firsts[array_rand($firsts)] . ' ' . $lasts[array_rand($lasts)] . ' ' . chr(64 + (($suffix % 26) + 1));
+                    $failStreak = 0;
+                }
+                if (isset($usedSet[$name])) continue;
+            } else {
+                $failStreak = 0;
+            }
+
+            $usedSet[$name] = true;
+            $all[] = [
+                'name' => $name,
+                'persona' => $personas[array_rand($personas)],
+                'bio' => $tpl['bio'] ?? '',
+                'writing_style' => $tpl['writing_style'] ?? '',
+                'interests' => $tpl['interests'] ?? '',
+                'activity' => $activities[array_rand($activities)],
+                'time' => $times[array_rand($times)],
+            ];
         }
         return $all;
     }
