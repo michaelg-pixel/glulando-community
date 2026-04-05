@@ -1,7 +1,8 @@
 <?php
 /**
- * glulando — Community Bulk Controller v2.3
- * v2.3: Prompt-Constraint — nur Pr\u{00e4}sentations-kompatible Nischen (Slides+Voice)
+ * glulando — Community Bulk Controller v2.4
+ * v2.4: Fix — Keywords korrekt nutzen, Anzahl durchsetzen, max_tokens skalieren
+ * v2.3: Prompt-Constraint — nur Pr\u{00e4}sentations-kompatible Nischen
  * v2.2: Fix — Auth erlaubt admin + superadmin
  * v2.0: Enhanced — Coach-Persona, Full Branding, Language, Welcome Msg, Avatar-Queue
  */
@@ -58,27 +59,22 @@ class CommunityBulkController
         $langLabel = $lang === 'en' ? 'English' : 'Deutsch';
 
         $system = 'You are an expert community strategist and branding specialist. '
-            . 'Respond ONLY with a JSON array, no markdown, no text around it.';
+            . 'Respond ONLY with a JSON array, no markdown, no explanation.';
 
         $prompt = <<<PROMPT
-Create {$count} unique online community concepts for the niche "{$niche}".
-Each community targets a different sub-niche or audience segment.
-Language for all names, descriptions and texts: {$langLabel}
+Generate EXACTLY {$count} unique online community concepts directly related to "{$niche}".
 
-CRITICAL CONSTRAINT — Presentation-Style Video Courses:
-Each community will include AI-generated video courses using SLIDE PRESENTATIONS
-with voice-over narration (no camera, no hands-on demos, no tutorials showing
-physical actions). All sub-niches MUST be teachable through slides, diagrams,
-frameworks, strategies, and spoken explanations.
+IMPORTANT RULES:
+- You MUST return EXACTLY {$count} items in the JSON array. Not fewer, not more.
+- Every community MUST stay within the "{$niche}" niche. The keyword "{$niche}" must be central to each concept.
+- Each community targets a different sub-niche, audience segment, or specialization WITHIN "{$niche}".
+- Do NOT drift to unrelated topics. If the niche is "Fitness", all communities must be about fitness-related topics.
+- Language for all names, descriptions and texts: {$langLabel}
 
-If the user's niche involves physical/practical skills (e.g. Fitness, Music, Cooking),
-reframe each sub-niche toward the KNOWLEDGE & STRATEGY side:
-- Fitness → "Nutrition Science", "Training Psychology", "Body Composition Strategy"
-- Music → "Music Business & Marketing", "Songwriting Theory", "Music Production Concepts"
-- Cooking → "Food Business Strategy", "Nutrition & Meal Planning", "Recipe Development Theory"
-NEVER create communities that would require showing physical demonstrations.
+The communities will feature AI-generated slide-based video courses with voice-over.
+Prefer sub-niches that work well with educational slide content (theory, strategy, knowledge).
 
-Output: ONLY this JSON array (no markdown):
+Return ONLY this JSON array (no markdown, no backticks):
 [{
   "name": "Community Name",
   "subdomain": "seo-slug",
@@ -96,21 +92,26 @@ Output: ONLY this JSON array (no markdown):
 }]
 
 Rules:
-- subdomain: lowercase, a-z 0-9 hyphens only, 3-35 chars, SEO keywords
-- name: 2-5 words, clear and memorable
+- subdomain: lowercase, a-z 0-9 hyphens only, 3-35 chars, SEO-optimized for "{$niche}"
+- name: 2-5 words, must relate to "{$niche}", clear and memorable
 - primary_color: thematically fitting hex (no black/white/gray)
 - secondary_color: complementary muted color
 - accent_color: vibrant highlight that pairs well
 - coach_name: realistic full name with optional title (Dr., Prof.)
-- coach_headline: 5-10 words, professional title
-- coach_bio: 2-3 sentences, believable expert background
+- coach_headline: 5-10 words, professional title related to "{$niche}"
+- coach_bio: 2-3 sentences, believable expert background in "{$niche}"
 - Each coach unique: different gender, background, expertise
 - welcome_message + onboarding_text: in {$langLabel}
 - Every subdomain must be unique
+
+REMINDER: Return EXACTLY {$count} community objects in the array!
 PROMPT;
 
+        // Skaliere max_tokens: ~250 Tokens pro Community + Buffer
+        $maxTokens = min(16000, max(4000, $count * 280 + 500));
+
         try {
-            $r   = $this->ai->chat($system, [['role' => 'user', 'content' => $prompt]], '', $wid, 0.85, 4000);
+            $r   = $this->ai->chat($system, [['role' => 'user', 'content' => $prompt]], '', $wid, 0.85, $maxTokens);
             $raw = trim($r['content'] ?? '');
             $raw = preg_replace('/^```(?:json)?\s*/m', '', preg_replace('/\s*```\s*$/m', '', $raw));
             if (preg_match('/\[[\s\S]*\]/m', $raw, $m)) $raw = $m[0];
