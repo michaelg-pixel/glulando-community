@@ -1,7 +1,8 @@
 <?php
 /**
- * ProductAgentController.php v2.1 — Markt-Awareness: Lokale Preise im Agent-Kontext
- * v2.0: Agent + Member Produktabfragen, 4 Kategorien
+ * ProductAgentController.php v2.2 — Dynamic Pricing: KI bestimmt Preis
+ * v2.1: Markt-spezifische Preise
+ * v2.0: Agent + Member Produktabfragen
  */
 
 namespace Glulando\Controllers;
@@ -9,6 +10,7 @@ namespace Glulando\Controllers;
 use Glulando\Core\Database;
 use Glulando\Core\Response;
 use Glulando\Services\MarketPricingService;
+use Glulando\Services\DynamicPricingContext;
 
 class ProductAgentController
 {
@@ -32,7 +34,6 @@ class ProductAgentController
         $db = Database::getInstance();
         $lines = [];
 
-        // v2.1: Zielmarkt der Community laden
         $market = MarketPricingService::getWebappMarket($webappId);
 
         $products = $db->query(
@@ -55,46 +56,39 @@ class ProductAgentController
         );
         $purchasedIds = array_map(fn($r) => (int) $r->product_id, $purchased);
 
-        $pointsRow = $db->queryOne(
-            "SELECT COALESCE(SUM(CASE WHEN type='earn' THEN points WHEN type IN ('spend','refund') THEN -points ELSE 0 END),0) as balance
-             FROM `gamification_points` WHERE webapp_id = ? AND user_id = ?",
-            [$webappId, $userId]
-        );
-        $pointsBalance = (int) ($pointsRow->balance ?? 0);
+        // v2.2: Dynamischer Pricing-Kontext (Member-Verhalten)
+        $lines[] = DynamicPricingContext::build($webappId, $userId);
 
         $catLabels = [
-            'product'     => 'Produkt',
-            'coaching'    => 'Coaching',
-            'credit_pack' => 'Credit-Paket',
-            'affiliate'   => 'Empfohlenes Produkt',
+            'product' => 'Produkt', 'coaching' => 'Coaching',
+            'credit_pack' => 'Credit-Paket', 'affiliate' => 'Empfohlenes Produkt',
         ];
 
-        $lines[] = "PRODUKTKATALOG \u2014 Verf\u00fcgbare Angebote:";
+        $lines[] = "\nPRODUKTKATALOG \u2014 Verf\u00fcgbare Angebote:";
         $hasProducts = false;
 
         foreach ($products as $p) {
             if (in_array((int) $p->id, $purchasedIds)) continue;
             $hasProducts = true;
             $catLabel = $catLabels[$p->category] ?? $p->category;
-
-            // v2.1: Markt-spezifische Preise
             $priceEur = (float) $p->price_eur;
+
+            // v2.2: Preisspanne statt Fixpreis
             if ($priceEur > 0) {
-                $priceStr = MarketPricingService::agentPriceLabel($priceEur, $market);
+                $rangeStr = DynamicPricingContext::rangeLabel($priceEur, $market);
             } else {
-                $priceStr = 'Kostenlos';
+                $rangeStr = 'Kostenlos';
             }
             if ($p->billing_type === 'recurring' && $p->billing_interval) {
-                $priceStr .= match($p->billing_interval) { 'month'=>'/Monat','year'=>'/Jahr',default=>'' };
+                $rangeStr .= match($p->billing_interval) { 'month'=>'/Mo','year'=>'/J',default=>'' };
             }
-            $line = "\n[{$catLabel}] {$p->name} \u2014 {$priceStr}";
-            if ($p->points_redeemable && $p->points_cost) $line .= " | Einloesbar fuer {$p->points_cost} Punkte";
+            $line = "\n[{$catLabel}] {$p->name} \u2014 Spanne: {$rangeStr}";
+            if ($p->points_redeemable && $p->points_cost) $line .= " | {$p->points_cost} Pkt";
             $lines[] = $line;
-            if (!empty($p->description)) $lines[] = "  Beschreibung: " . mb_substr($p->description, 0, 150);
-            if (!empty($p->target_audience)) $lines[] = "  Zielgruppe: " . $p->target_audience;
-            if (!empty($p->pain_points)) $lines[] = "  Schmerzpunkte: " . mb_substr($p->pain_points, 0, 200);
-            if (!empty($p->benefits)) $lines[] = "  Nutzen: " . mb_substr($p->benefits, 0, 200);
-            if (!empty($p->ai_pitch_hint)) $lines[] = "  EMPFEHLUNGS-HINWEIS: " . $p->ai_pitch_hint;
+            if (!empty($p->description)) $lines[] = "  " . mb_substr($p->description, 0, 120);
+            if (!empty($p->target_audience)) $lines[] = "  Fuer: " . $p->target_audience;
+            if (!empty($p->benefits)) $lines[] = "  Nutzen: " . mb_substr($p->benefits, 0, 150);
+            if (!empty($p->ai_pitch_hint)) $lines[] = "  HINT: " . $p->ai_pitch_hint;
             $link = $p->purchase_url ?: $p->affiliate_promo_url;
             if ($link) $lines[] = "  Link: " . $link;
         }
@@ -109,28 +103,29 @@ class ProductAgentController
             [$webappId]
         );
         if (!empty($coachings)) {
-            $lines[] = "\nKOMMENDE GRUPPEN-COACHINGS:";
+            $lines[] = "\nGRUPPEN-COACHINGS:";
             foreach ($coachings as $c) {
-                $date = date('d.m.Y H:i', strtotime($c->scheduled_at));
+                $date = date('d.m. H:i', strtotime($c->scheduled_at));
                 $spots = max(0, (int) $c->max_participants - (int) $c->cnt);
-                $lines[] = "  - {$c->title} \u2014 {$date}, {$spots} Plaetze frei" . ($c->access_level==='premium'?' [Premium]':'');
+                $lines[] = "  {$c->title} \u2014 {$date}, {$spots} frei" . ($c->access_level==='premium'?' [Premium]':'');
             }
         }
 
-        $lines[] = "\nUSER: {$pointsBalance} Punkte" . (count($purchasedIds) ? ', ' . count($purchasedIds) . ' Produkte gekauft' : '');
-        $lines[] = "\nREGELN: Beratend empfehlen, max 1 pro Antwort. Nutzen vor Preis. Nie aufdringlich.";
-        $lines[] = "Kaufsignale: Premium-Frage\u2192Produkt, Credits knapp\u2192Credit-Paket, steckt fest\u2192Coaching, viele Punkte\u2192Einloesung.";
-        $lines[] = "Nenne IMMER den Preis in der gezeigten Waehrung. Biete den Checkout-Link an.";
+        $lines[] = "\nVERKAUFS-REGELN:";
+        $lines[] = "- Max 1 Empfehlung pro Antwort, beratend, nie aufdringlich";
+        $lines[] = "- Nenne deinen gewaehlten Preis selbstsicher, nie die Spanne";
+        $lines[] = "- Rahme Rabatte als persoenliches/exklusives Angebot";
+        $lines[] = "- Kaufsignale: Frage nach Premium/Features/Preis \u2192 empfehlen";
 
         return implode("\n", $lines);
     }
 
-    public static function logRecommendation(int $webappId, int $userId, int $productId, string $agentKey, string $context = ''): int
+    public static function logRecommendation(int $wid, int $uid, int $pid, string $key, string $ctx = ''): int
     {
         $db = Database::getInstance();
         return self::dbInsert($db, 'product_recommendations', [
-            'webapp_id' => $webappId, 'user_id' => $userId, 'product_id' => $productId,
-            'agent_key' => $agentKey, 'context_summary' => mb_substr($context, 0, 500),
+            'webapp_id' => $wid, 'user_id' => $uid, 'product_id' => $pid,
+            'agent_key' => $key, 'context_summary' => mb_substr($ctx, 0, 500),
         ]);
     }
 
@@ -152,12 +147,10 @@ class ProductAgentController
 
         $result = array_map(function($p) use ($pIds, $market) {
             $p->already_purchased = in_array((int)$p->id, $pIds);
-            // v2.1: Lokalisierte Preise hinzufuegen
             if (!empty($market)) {
                 $conv = MarketPricingService::convert((float)$p->price_eur, $market);
                 $p->local_price = $conv['price'];
                 $p->local_currency = $conv['currency'];
-                $p->local_symbol = $conv['symbol'];
                 $p->local_formatted = $conv['formatted'];
             }
             return $p;
