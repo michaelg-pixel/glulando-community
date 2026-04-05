@@ -1,9 +1,10 @@
 <?php
 /**
- * glulando.de — Course Generator Pipeline v1.7
- * v1.7: + Markt-Awareness — KI passt Kursinhalte und Beispiele an Zielmarkt an
+ * glulando.de — Course Generator Pipeline v1.8
+ * v1.8: + TTS Voice Locale passend zum Zielmarkt (en-IN, en-GB, etc.)
+ * v1.7: + Markt-Awareness im KI-Prompt
  * v1.6: FIX BUG-C Smart Image Count
- * v1.5: EnhancedVideoRenderer — Stock B-Roll + Multi-Slide Ken Burns
+ * v1.5: EnhancedVideoRenderer
  * v1.4: Language DE/EN + SRT-Untertitel
  */
 
@@ -65,6 +66,8 @@ class CourseGeneratorPipeline
                 $this->updateStep("tts_{$chapNum}", 1 + ($i*4) + 1);
                 $tts = TtsService::create($this->webappId, $this->voiceProvider);
                 if (!$tts) return $this->fail("TTS '{$this->voiceProvider}' nicht verfuegbar.");
+                // v1.8: TTS-Stimme an Zielmarkt anpassen
+                $tts->setMarketLocale($this->market, $this->language);
                 $audioResult = $tts->synthesize($script);
                 if (!$audioResult['success']) return $this->fail("TTS Lektion {$chapNum}: " . $audioResult['error']);
 
@@ -178,7 +181,6 @@ class CourseGeneratorPipeline
         $system = ($isEn ? "You are an expert for online video courses. Respond ONLY with valid JSON." : "Du bist ein Experte fuer Online-Kurse. Antworte NUR mit validem JSON.") . "\n{$langInstr} Each script: 800-1500 words (5-10 min voice-over).";
         if ($skillCtx) $system .= "\n" . $skillCtx;
 
-        // v1.7: Markt-Kontext in Prompt injizieren
         $marketBlock = NicheResearchController::getMarketPromptBlock($this->market);
 
         $user = ($isEn ? "Video course" : "Videokurs") . ": \"{$topic}\"\n" . ($isEn ? "Lessons" : "Lektionen") . ": {$chapters}, Level: {$level}" . ($niche ? ", " . ($isEn ? "Target" : "Zielgruppe") . ": {$niche}" : "") . "{$outlineHint}{$marketBlock}\n\nJSON: {\"title\":\"...\",\"description\":\"3 sentences\",\"category\":\"...\",\"chapters\":[{\"title\":\"...\",\"description\":\"...\",\"script\":\"COMPLETE 800+ words\"}],\"learning_outcomes\":[\"...\"]}";
