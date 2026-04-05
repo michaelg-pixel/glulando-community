@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Course Generation Queue Handler v1.6
+ * glulando.de — Course Generation Queue Handler v1.7
+ * v1.7: Auto-queue tools nach Blueprint-Erfolg (wenn auto_tools=true)
  * v1.6: FIX BUG-B Parallelitaet 1→3, FIX BUG-C image_count=1 fuer Massenproduktion
  * v1.5: Language durchreichen
  */
@@ -28,7 +29,11 @@ class CourseGenerationQueueHandler
         if (!$task) return;
         $this->db->execute("UPDATE course_generation_queue SET status = 'processing', started_at = NOW() WHERE id = ?", [$task->id]);
         try { $payload = json_decode($task->payload ?: '{}', true);
-            match ($task->task_type) { 'blueprint' => $this->processBlueprint($task, $payload), 'tools' => $this->processTools($task, $payload), default => $this->fail($task->id, "Unbekannter Typ: {$task->task_type}") };
+            match ($task->task_type) {
+                'blueprint', 'course_complete' => $this->processBlueprint($task, $payload),
+                'tools', 'tool_generation' => $this->processTools($task, $payload),
+                default => $this->fail($task->id, "Unbekannter Typ: {$task->task_type}")
+            };
         } catch (\Throwable $e) { $this->handleError($task, $e->getMessage()); }
     }
 
@@ -44,8 +49,6 @@ class CourseGenerationQueueHandler
         $cr = 1 + ($chapters * $pl); $bal = $this->getCredits($wid);
         if ($bal < $cr) { $this->fail($task->id, "Credits: {$bal}/{$cr}"); return; }
         $pipe = new CourseGeneratorPipeline($wid, $uid, $vp, []); set_time_limit(900); ignore_user_abort(true);
-        // BUG-C FIX: Massenproduktion = 1 Bild/Lektion (kosteneffizient)
-        // Stock-Video B-Roll funktioniert weiterhin (braucht keine Bilder)
         $result = $pipe->execute([
             'topic'       => $payload['title'] ?? 'Kurs',
             'chapters'    => $chapters,
@@ -59,12 +62,20 @@ class CourseGenerationQueueHandler
             $rid = $payload['research_id'] ?? null;
             if ($rid) { $this->db->execute("UPDATE niche_research SET completed_courses = completed_courses + 1 WHERE id = ?", [$rid]); $r = $this->db->queryOne("SELECT total_courses, completed_courses FROM niche_research WHERE id = ?", [$rid]); if ($r && (int)$r->completed_courses >= (int)$r->total_courses) $this->db->execute("UPDATE niche_research SET status = 'done' WHERE id = ?", [$rid]); }
             $this->db->execute("UPDATE course_generation_queue SET status = 'done', course_id = ?, result = ?, finished_at = NOW() WHERE id = ?", [$cid, json_encode(['chapters' => $result['chapters_created']]), $task->id]);
+
+            // v1.7: Auto-queue Tools nach Blueprint-Erfolg
+            if (!empty($payload['auto_tools'])) {
+                $this->db->insert(
+                    "INSERT INTO course_generation_queue (webapp_id, course_id, task_type, status, priority, payload, created_at) VALUES (?, ?, 'tools', 'pending', 5, ?, NOW())",
+                    [$wid, $cid, json_encode(['course_id' => $cid, 'user_id' => $uid])]
+                );
+            }
         } else { $this->handleError($task, $result['error'] ?? 'Pipeline fehlgeschlagen'); }
     }
 
     private function processTools(object $task, array $payload): void
     {
-        $wid = (int)$task->webapp_id; $courseId = (int)($payload['course_id'] ?? 0);
+        $wid = (int)$task->webapp_id; $courseId = (int)($task->course_id ?: ($payload['course_id'] ?? 0));
         $userId = (int)($payload['user_id'] ?? 0); $personalized = !empty($payload['personalized']);
         $toolId = (int)($payload['tool_id'] ?? 0);
         if (!$courseId) { $this->fail($task->id, 'Keine course_id.'); return; }
