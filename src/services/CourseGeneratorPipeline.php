@@ -1,14 +1,16 @@
 <?php
 /**
- * glulando.de — Course Generator Pipeline v1.6
- * v1.6: FIX BUG-C Smart Image Count (Pexels verfuegbar → 1 Bild, sonst 3)
+ * glulando.de — Course Generator Pipeline v1.7
+ * v1.7: + Markt-Awareness — KI passt Kursinhalte und Beispiele an Zielmarkt an
+ * v1.6: FIX BUG-C Smart Image Count
  * v1.5: EnhancedVideoRenderer — Stock B-Roll + Multi-Slide Ken Burns
- * v1.4: Language DE/EN + SRT-Untertitel → Bunny Captions
+ * v1.4: Language DE/EN + SRT-Untertitel
  */
 
 namespace Glulando\Services;
 
 use Glulando\Core\Database;
+use Glulando\Controllers\NicheResearchController;
 
 class CourseGeneratorPipeline
 {
@@ -19,6 +21,7 @@ class CourseGeneratorPipeline
     private string $voiceProvider;
     private array $voiceConfig;
     private string $language = 'de';
+    private string $market = '';
 
     public function __construct(int $webappId, int $userId, string $voiceProvider = 'google', array $voiceConfig = [])
     {
@@ -33,6 +36,7 @@ class CourseGeneratorPipeline
     {
         $chapters = max(3, min(30, (int)($input['chapters'] ?? 5)));
         $this->language = in_array($input['language'] ?? '', ['de','en']) ? $input['language'] : 'de';
+        $this->market = trim($input['market'] ?? '');
         $totalSteps = 1 + $chapters * 4;
         $topic = $input['niche'] ?? $input['topic'] ?? '';
 
@@ -128,17 +132,10 @@ class CourseGeneratorPipeline
         } catch (\Throwable $e) { error_log("Caption upload: " . $e->getMessage()); return false; }
     }
 
-    /**
-     * BUG-C FIX: Smart Image Count
-     * Pexels verfuegbar → 1 Bild als Fallback (Stock-Video wird bevorzugt, spart fal.ai Kosten)
-     * Kein Pexels → 3 Bilder fuer Ken Burns Slideshow
-     */
     private function generateChapterImages(string $chapTitle, string $courseTitle, int $num, int $total): array
     {
         $falKey = IntegrationKeyHelper::getKeySafe('fal', $this->webappId);
         $images = [];
-
-        // BUG-C FIX: Pexels vorhanden → nur 1 Bild (Stock-Video wird eh genutzt)
         $pexels = new PexelsService();
         $imgCount = $pexels->isConfigured() ? 1 : 3;
 
@@ -180,7 +177,11 @@ class CourseGeneratorPipeline
         $langInstr = $isEn ? 'Write ALL scripts in English. Professional, engaging tone.' : 'Schreibe ALLE Skripte auf Deutsch. Professionell, du-Form.';
         $system = ($isEn ? "You are an expert for online video courses. Respond ONLY with valid JSON." : "Du bist ein Experte fuer Online-Kurse. Antworte NUR mit validem JSON.") . "\n{$langInstr} Each script: 800-1500 words (5-10 min voice-over).";
         if ($skillCtx) $system .= "\n" . $skillCtx;
-        $user = ($isEn ? "Video course" : "Videokurs") . ": \"{$topic}\"\n" . ($isEn ? "Lessons" : "Lektionen") . ": {$chapters}, Level: {$level}" . ($niche ? ", " . ($isEn ? "Target" : "Zielgruppe") . ": {$niche}" : "") . "{$outlineHint}\n\nJSON: {\"title\":\"...\",\"description\":\"3 sentences\",\"category\":\"...\",\"chapters\":[{\"title\":\"...\",\"description\":\"...\",\"script\":\"COMPLETE 800+ words\"}],\"learning_outcomes\":[\"...\"]}";
+
+        // v1.7: Markt-Kontext in Prompt injizieren
+        $marketBlock = NicheResearchController::getMarketPromptBlock($this->market);
+
+        $user = ($isEn ? "Video course" : "Videokurs") . ": \"{$topic}\"\n" . ($isEn ? "Lessons" : "Lektionen") . ": {$chapters}, Level: {$level}" . ($niche ? ", " . ($isEn ? "Target" : "Zielgruppe") . ": {$niche}" : "") . "{$outlineHint}{$marketBlock}\n\nJSON: {\"title\":\"...\",\"description\":\"3 sentences\",\"category\":\"...\",\"chapters\":[{\"title\":\"...\",\"description\":\"...\",\"script\":\"COMPLETE 800+ words\"}],\"learning_outcomes\":[\"...\"]}";
         foreach ($this->resolveProviders() as $p) {
             $result = $this->callProvider($p['name'], $p['key'], $p['model'], $system, $user);
             if ($result['success']) { $parsed = $this->parseJson($result['content']); if ($parsed) { $parsed['chapters'] = $this->injectModuleMetadata($parsed['chapters'] ?? [], $flatOutline); $parsed['structure_type'] = $structureType; $parsed['modules_outline'] = $outline; return $parsed; } }
