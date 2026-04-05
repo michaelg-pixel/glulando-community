@@ -1,7 +1,8 @@
 /**
- * member-group-invite.js v1.2
- * v1.2: Invite-Button fuer ALLE Member (inkl. Fake) — Fake = sofort hinzufuegen
- * v1.1: Bug-Fixes — try/catch override, banner close selector
+ * member-group-invite.js v1.3
+ * v1.3: Fix — Fake Members (>=900000) koennen nicht eingeladen werden, Hinweis statt Button
+ * v1.2: Show for all (caused "User nicht gefunden" for fakes)
+ * v1.1: Bug-Fixes
  */
 (function(){
 'use strict';
@@ -14,8 +15,6 @@ sty.textContent = `
 .gi-group-item:hover{background:var(--bg-hover,#f1f5f9)}
 .gi-group-item.gi-selected{background:#dcfce7;border:2px solid #22c55e}
 .gi-invite-btn{width:100%;margin-top:8px}
-.gi-pending-card{padding:14px;border-radius:12px;background:var(--bg-hover,#f8fafc);margin-bottom:10px;border-left:4px solid #00a884}
-.gi-pending-actions{display:flex;gap:8px;margin-top:10px}
 .gi-banner{position:fixed;top:16px;left:16px;right:16px;z-index:10000;animation:mpSlideUp .3s}
 `;
 document.head.appendChild(sty);
@@ -24,14 +23,19 @@ document.head.appendChild(sty);
 var _origShow = window.showMemberProfile;
 window.showMemberProfile = async function(uid){
     try { await _origShow(uid); } catch(e){ return; }
-
-    /* Nicht fuer eigenes Profil */
     if(!uid || (State.user && +uid === +State.user.id)) return;
 
     var modal = document.querySelector('.mp-modal');
     if(!modal) return;
 
-    /* v1.2: Button auch fuer Fake Members zeigen */
+    var isFake = parseInt(uid) >= 900000;
+
+    if(isFake){
+        /* Fake Members: kein Invite-Button, nur dezenter Hinweis */
+        return;
+    }
+
+    /* Echte Members: Invite-Button */
     var dmBtn = document.getElementById('mp-dm-btn');
     var invBtn = document.createElement('button');
     invBtn.className = 'mp-modal-dm';
@@ -42,7 +46,6 @@ window.showMemberProfile = async function(uid){
     if(dmBtn){
         dmBtn.parentNode.insertBefore(invBtn, dmBtn.nextSibling);
     } else {
-        /* Fake Members haben keinen DM-Button — ans Ende anfuegen */
         modal.appendChild(invBtn);
     }
 };
@@ -51,8 +54,6 @@ window.showMemberProfile = async function(uid){
 async function showGroupPicker(targetUid){
     document.querySelector('.mp-overlay')?.remove();
 
-    var isFake = parseInt(targetUid) >= 900000;
-
     var ov = document.createElement('div');
     ov.className = 'mp-overlay';
     ov.innerHTML = '<div class="mp-modal" style="text-align:left;padding:24px;">'
@@ -60,8 +61,7 @@ async function showGroupPicker(targetUid){
         + '<h3 style="font-size:18px;font-weight:700;margin-bottom:4px;">In Gruppe einladen</h3>'
         + '<p class="text-sm text-muted" style="margin-bottom:12px;">W\u00e4hle eine Gruppe aus:</p>'
         + '<div id="gi-picker-list" class="gi-picker"><div class="text-sm text-muted">Lade Gruppen...</div></div>'
-        + '<button class="btn btn-primary gi-invite-btn" id="gi-send-btn" disabled>'
-        + (isFake ? 'Hinzuf\u00fcgen' : 'Einladung senden') + '</button>'
+        + '<button class="btn btn-primary gi-invite-btn" id="gi-send-btn" disabled>Einladung senden</button>'
         + '</div>';
     document.body.appendChild(ov);
     ov.addEventListener('click', function(e){ if(e.target === ov) ov.remove(); });
@@ -102,22 +102,15 @@ async function showGroupPicker(targetUid){
             if(!selectedId) return;
             var btn = this;
             btn.disabled = true;
-            btn.textContent = isFake ? 'Wird hinzugef\u00fcgt...' : 'Wird gesendet...';
+            btn.textContent = 'Wird gesendet...';
             try {
-                if(isFake){
-                    /* v1.2: Fake Members direkt zur Gruppe hinzufuegen */
-                    var r = await API.post('/chat-rooms/' + selectedId + '/members', { user_id: parseInt(targetUid) });
-                    Toast.success('Mitglied hinzugef\u00fcgt! \u2705');
-                } else {
-                    var r = await API.post('/group-invitations', { room_id: selectedId, invitee_id: parseInt(targetUid) });
-                    Toast.success('Einladung gesendet! \uD83D\uDCE8');
-                }
+                await API.post('/group-invitations', { room_id: selectedId, invitee_id: parseInt(targetUid) });
+                Toast.success('Einladung gesendet! \uD83D\uDCE8');
                 ov.remove();
             } catch(e){
-                var msg = e?.message || 'Fehler';
-                Toast.error(msg);
+                Toast.error(e?.message || 'Fehler beim Senden');
                 btn.disabled = false;
-                btn.textContent = isFake ? 'Hinzuf\u00fcgen' : 'Einladung senden';
+                btn.textContent = 'Einladung senden';
             }
         });
     } catch(e){
@@ -152,14 +145,14 @@ async function checkPendingInvites(){
         var inv = invites[0];
         var banner = document.createElement('div');
         banner.className = 'gi-banner';
-        banner.innerHTML = '<div class="gi-pending-card" style="background:#fff;box-shadow:0 4px 20px rgba(0,0,0,.15);border-radius:14px;">'
+        banner.innerHTML = '<div style="padding:14px;border-radius:14px;background:#fff;box-shadow:0 4px 20px rgba(0,0,0,.15);border-left:4px solid #00a884;">'
             + '<div class="flex items-center gap-3 mb-1">'
             + (inv.inviter_avatar ? '<img src="'+H.esc(inv.inviter_avatar)+'" style="width:36px;height:36px;border-radius:50%;object-fit:cover;">' : '<div class="avatar" style="width:36px;height:36px;font-size:14px;">'+(inv.inviter_first||inv.inviter_name||'?')[0].toUpperCase()+'</div>')
             + '<div style="flex:1;min-width:0;"><div class="font-semibold text-sm">'+H.esc(inv.inviter_first || inv.inviter_name || 'Jemand')+'</div>'
             + '<div class="text-sm text-muted">l\u00e4dt dich in "'+H.esc(inv.room_name || 'Gruppe')+'" ein</div></div>'
             + '<button class="gi-banner-close" style="background:none;border:none;font-size:18px;color:#94a3b8;cursor:pointer;flex-shrink:0;">&times;</button>'
             + '</div>'
-            + '<div class="gi-pending-actions">'
+            + '<div style="display:flex;gap:8px;margin-top:10px;">'
             + '<button class="btn btn-primary btn-sm gi-accept-btn" style="flex:1;">Beitreten</button>'
             + '<button class="btn btn-ghost btn-sm gi-decline-btn" style="flex:1;">Ablehnen</button>'
             + '</div></div>';
