@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Coach Profile Controller v1.1
+ * glulando.de — Coach Profile Controller v1.2
+ * v1.2: Avatar + Name sync zu users-Tabelle (Community-Posts zeigen Coach-Avatar)
  * v1.1: Bugfix — array $params in Methoden, json_decode Fallback
  * v1.0: Initial
  */
@@ -104,6 +105,7 @@ class CoachProfileController
 
     /**
      * PATCH /api/v1/admin/coach-profile
+     * Speichert Coach-Profil UND synct Avatar + Name zum User-Account
      */
     public function update(array $params = []): void
     {
@@ -146,6 +148,39 @@ class CoachProfileController
             "UPDATE webapps SET " . implode(', ', $fields) . " WHERE id = ?",
             $values
         );
+
+        // ── Avatar + Name zum User-Account synchronisieren ──
+        // Damit das Coach-Bild auch in Community-Posts/Feed erscheint
+        $userId = $authUser->id ?? $authUser['id'] ?? null;
+        if ($userId) {
+            $userUpdates = [];
+            $userValues = [];
+
+            // Avatar sync
+            if (isset($input['coach_avatar_url']) && $input['coach_avatar_url']) {
+                $userUpdates[] = 'avatar_url = ?';
+                $userValues[] = $input['coach_avatar_url'];
+            }
+
+            // Name sync (coach_display_name → first_name)
+            if (isset($input['coach_display_name']) && $input['coach_display_name']) {
+                $nameParts = explode(' ', trim($input['coach_display_name']), 2);
+                $userUpdates[] = 'first_name = ?';
+                $userValues[] = $nameParts[0];
+                if (isset($nameParts[1])) {
+                    $userUpdates[] = 'last_name = ?';
+                    $userValues[] = $nameParts[1];
+                }
+            }
+
+            if (!empty($userUpdates)) {
+                $userValues[] = $userId;
+                $this->db->execute(
+                    "UPDATE users SET " . implode(', ', $userUpdates) . " WHERE id = ?",
+                    $userValues
+                );
+            }
+        }
 
         Response::success(null, 'Coach-Profil aktualisiert.');
     }
