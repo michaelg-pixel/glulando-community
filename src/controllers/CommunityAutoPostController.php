@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Community AutoPost Controller v5.1
+ * glulando.de — Community AutoPost Controller v5.2
+ * v5.2: Fix — Korrekte URLs fuer Kurse/Webinare/VSLs im KI-Prompt (keine halluzinierten Links)
  * v5.1: Credit-Abzug pro generiertem Post (feature_key: community_autopost)
  * v5.0: Time distribution + Campaign types
  * v4.2: Push-URL /post/{id}
@@ -24,8 +25,8 @@ class CommunityAutoPostController
         'value_8020'   => 'VERKAUFSKAMPAGNE 80/20: 80% reiner Mehrwert (Tipps, Anleitungen, Erfahrungen) und nur 20% sanfte Produkt-Empfehlungen. Baue zuerst Vertrauen auf, dann empfehle dezent.',
         'launch'       => 'LAUNCH-KAMPAGNE: Poste in dieser Reihenfolge: 1) Teaser/Neugier wecken 2) Problem benennen 3) Loesung andeuten 4) Reveal/Launch 5) Social Proof 6) Last-Call. Jeder Post baut auf dem vorherigen auf.',
         'storytelling'  => 'STORYTELLING-SERIE: Erzaehle eine zusammenhaengende Geschichte ueber mehrere Posts. Jeder Post endet mit einem Cliffhanger oder einer Frage. Persoenlich, emotional, authentisch.',
-        'expert_series' => 'EXPERT-SERIE: Deep-Dive in ein Thema. Jeder Post ist ein Kapitel: Grundlagen → Fortgeschritten → Profi-Tipps → Haeufige Fehler → Zusammenfassung. Lehrreich und konkret.',
-        'engagement'   => 'ENGAGEMENT-BOOST: Maximale Interaktion! Nutze: kontroverse Fragen, "Dies oder Das", Meinungsumfragen, Erfahrungsaustausch, Challenges, Schätzfragen. Jeder Post MUSS eine Handlungsaufforderung haben.',
+        'expert_series' => 'EXPERT-SERIE: Deep-Dive in ein Thema. Jeder Post ist ein Kapitel: Grundlagen \xe2\x86\x92 Fortgeschritten \xe2\x86\x92 Profi-Tipps \xe2\x86\x92 Haeufige Fehler \xe2\x86\x92 Zusammenfassung. Lehrreich und konkret.',
+        'engagement'   => 'ENGAGEMENT-BOOST: Maximale Interaktion! Nutze: kontroverse Fragen, "Dies oder Das", Meinungsumfragen, Erfahrungsaustausch, Challenges, Schaetzfragen. Jeder Post MUSS eine Handlungsaufforderung haben.',
         'onboarding'   => 'WILLKOMMENS-KAMPAGNE: Posts fuer neue Mitglieder: Vorstellung, Community-Regeln, erste Schritte, Tipps fuer Anfaenger, Ermutigung. Warm und einladend.',
     ];
 
@@ -43,7 +44,6 @@ class CommunityAutoPostController
         $data['challenge_deadline'] = $active->deadline ?? null;
         $data['challenge_budget_spent'] = (int)($weeklySpent->t ?? 0);
         $data['campaign_types'] = array_keys(self::$CAMPAIGNS);
-        // Credit info
         $cs = new CreditService();
         $data['credit_cost_per_post'] = $cs->getCost('community_autopost', $wid);
         $data['credit_balance'] = $cs->getWebappBalance($wid);
@@ -68,7 +68,6 @@ class CommunityAutoPostController
         Response::success(null, 'Gespeichert.');
     }
 
-    /** Vorschau — generiert Post, kein Abzug */
     public function preview(): void
     {
         $user = $this->auth(); $wid = $this->webappId($user);
@@ -78,7 +77,6 @@ class CommunityAutoPostController
         Response::success(['content' => $post]);
     }
 
-    /** Jetzt testen — postet + zieht 1 Credit ab */
     public function testNow(): void
     {
         $user = $this->auth(); $wid = $this->webappId($user);
@@ -99,7 +97,6 @@ class CommunityAutoPostController
         Response::success(['content' => $content, 'post_id' => $postId, 'push_sent' => $pushResult, 'credits_remaining' => $balance]);
     }
 
-    /** Posts generieren (geplant) — 1 Credit pro Post */
     public function generate(): void
     {
         $user = $this->auth(); $wid = $this->webappId($user);
@@ -110,10 +107,9 @@ class CommunityAutoPostController
         $totalCost = $costPer * $count;
         $balance = $cs->getWebappBalance($wid);
         if ($balance < $costPer) {
-            Response::error("Nicht genug Credits. Benötigt: {$totalCost}, Vorhanden: {$balance}", 402);
+            Response::error("Nicht genug Credits. Ben\xc3\xb6tigt: {$totalCost}, Vorhanden: {$balance}", 402);
             return;
         }
-        // Klammern auf verfügbare Credits
         $affordable = min($count, (int)floor($balance / $costPer));
         $posts = [];
         for ($i = 0; $i < $affordable; $i++) { $c = $this->generatePost($wid, '', $posts); if ($c) $posts[] = $c; }
@@ -150,7 +146,6 @@ class CommunityAutoPostController
         return array_unique($slots);
     }
 
-    /** Cron: AutoPost + Credit-Abzug pro Post */
     public static function cronAutoPost(): int
     {
         $db = Database::getInstance();
@@ -211,7 +206,7 @@ class CommunityAutoPostController
         if (preg_match('/challenge|wettbewerb/i', $tc)) $rec[] = 'Challenges kommen gut an';
         if (preg_match('/umfrage|abstimm/i', $tc)) $rec[] = 'Umfragen erzeugen Engagement';
         if (preg_match('/\?/', $tc)) $rec[] = 'Fragen generieren Kommentare';
-        if (str_contains($trend, 'fallend')) $rec[] = 'Engagement sinkt — mehr interaktive Formate';
+        if (str_contains($trend, 'fallend')) $rec[] = 'Engagement sinkt \xe2\x80\x94 mehr interaktive Formate';
         return ['total'=>$cnt,'avg_reactions'=>round($totalR/$cnt,1),'avg_comments'=>round($totalC/$cnt,1),'trend'=>$trend,'top_posts'=>$top,'low_posts'=>$low,'recommendations'=>$rec];
     }
 
@@ -229,10 +224,22 @@ class CommunityAutoPostController
         } catch (\Throwable $e) { return 0; }
     }
 
+    /** Webapp-Base-URL ermitteln (Custom Domain > Subdomain) */
+    private function getWebappBaseUrl(int $wid): string
+    {
+        $webapp = $this->db->queryOne("SELECT subdomain FROM webapps WHERE id = ?", [$wid]);
+        $customDom = $this->db->queryOne("SELECT domain FROM custom_domains WHERE webapp_id = ? AND status = 'active' AND verified = 1 LIMIT 1", [$wid]);
+        if ($customDom && !empty($customDom->domain)) {
+            return 'https://' . $customDom->domain;
+        }
+        return 'https://' . ($webapp->subdomain ?? 'app') . '.glulando.de';
+    }
+
     private function generatePost(int $wid, string $topic = '', array $existing = []): ?string
     {
         $cfg = $this->db->queryOne("SELECT * FROM community_ai_config WHERE webapp_id = ?", [$wid]);
         $ctx = [];
+        $baseUrl = $this->getWebappBaseUrl($wid);
         $an = self::analyzeEngagement($wid);
         if ($an['total'] > 5) {
             $e = "ENGAGEMENT (letzte {$an['total']} Posts): {$an['avg_reactions']} Reaktionen, {$an['avg_comments']} Kommentare/Post. Trend: {$an['trend']}.";
@@ -243,16 +250,16 @@ class CommunityAutoPostController
         $recent = $this->db->query("SELECT content FROM posts WHERE webapp_id = ? ORDER BY created_at DESC LIMIT 15", [$wid]);
         if (!empty($recent)) $ctx[] = "NICHT WIEDERHOLEN:\n- " . implode("\n- ", array_map(fn($p)=>mb_substr($p->content,0,80), $recent));
         if (!empty($existing)) $ctx[] = "BEREITS GENERIERT:\n- " . implode("\n- ", array_map(fn($p)=>mb_substr($p,0,80), $existing));
-        if (!$cfg || $cfg->autopost_use_courses) { $c = $this->db->query("SELECT title FROM courses WHERE webapp_id = ? AND status = 'published' LIMIT 5", [$wid]); if (!empty($c)) $ctx[] = "KURSE: " . implode(', ', array_map(fn($x)=>$x->title, $c)); }
-        $w = $this->db->query("SELECT title FROM webinars WHERE webapp_id = ? AND status IN ('active','published','live') LIMIT 5", [$wid]);
-        if (!empty($w)) $ctx[] = "WEBINARE: " . implode(', ', array_map(fn($x)=>$x->title, $w));
-        $v = $this->db->query("SELECT title FROM vsls WHERE webapp_id = ? AND status IN ('active','published') LIMIT 5", [$wid]);
-        if (!empty($v)) $ctx[] = "VIDEOS: " . implode(', ', array_map(fn($x)=>$x->title, $v));
+        if (!$cfg || $cfg->autopost_use_courses) { $c = $this->db->query("SELECT id, title FROM courses WHERE webapp_id = ? AND status = 'published' LIMIT 5", [$wid]); if (!empty($c)) $ctx[] = "KURSE (verwende EXAKT diese Links): " . implode(', ', array_map(fn($x)=>"\"{$x->title}\" ({$baseUrl}/courses/{$x->id})", $c)); }
+        $w = $this->db->query("SELECT id, title FROM webinars WHERE webapp_id = ? AND status IN ('active','published','live') LIMIT 5", [$wid]);
+        if (!empty($w)) $ctx[] = "WEBINARE (verwende EXAKT diese Links): " . implode(', ', array_map(fn($x)=>"\"{$x->title}\" ({$baseUrl}/webinars/{$x->id})", $w));
+        $v = $this->db->query("SELECT id, title FROM vsls WHERE webapp_id = ? AND status IN ('active','published') LIMIT 5", [$wid]);
+        if (!empty($v)) $ctx[] = "VIDEOS (verwende EXAKT diese Links): " . implode(', ', array_map(fn($x)=>"\"{$x->title}\" ({$baseUrl}/vsl/{$x->id})", $v));
         if (!$cfg || $cfg->autopost_use_products) { $p = $this->db->query("SELECT name FROM product_catalog WHERE webapp_id = ? AND active = 1 LIMIT 5", [$wid]); if (!empty($p)) $ctx[] = "PRODUKTE: " . implode(', ', array_map(fn($x)=>$x->name, $p)); }
         if (!$cfg || $cfg->use_rag) { try { $rag = new RagService(); $ch = $rag->retrieve($wid, $topic ?: $this->pickRagQuery($cfg)); if (!empty($ch)) $ctx[] = "WISSEN:\n" . $rag->buildContextBlock($ch); } catch (\Throwable $e) {} }
         $th = '';
         if ($topic) $th = "THEMA: {$topic}";
-        elseif ($cfg && !empty($cfg->autopost_topics)) { $ts = json_decode($cfg->autopost_topics, true) ?: explode(',', $cfg->autopost_topics); if (!empty($ts)) $th = "THEMA (wähle eins): " . implode(', ', array_map('trim', $ts)); }
+        elseif ($cfg && !empty($cfg->autopost_topics)) { $ts = json_decode($cfg->autopost_topics, true) ?: explode(',', $cfg->autopost_topics); if (!empty($ts)) $th = "THEMA (waehle eins): " . implode(', ', array_map('trim', $ts)); }
         $campType = $cfg->autopost_campaign_type ?? 'mixed';
         $campInst = self::$CAMPAIGNS[$campType] ?? self::$CAMPAIGNS['mixed'];
         $admin = $this->db->queryOne("SELECT first_name, name FROM users WHERE tenant_id = (SELECT tenant_id FROM webapps WHERE id = ?) AND role = 'admin' LIMIT 1", [$wid]);
@@ -271,11 +278,11 @@ class CommunityAutoPostController
         $types = ['normaler Post (Tipp, Erfahrung, Frage, Motivation, Quick-Tip, Mini-Tutorial, Checkliste, Behind-the-Scenes, kontroverse Meinung, Zitat+Reflexion)'];
         if ($allowP) $types[] = 'UMFRAGE (2-4 Optionen, Reaktion-Voting)';
         if ($canChallenge) $types[] = "CHALLENGE (Aufgabe + Deadline 5 Tage + {$cr} Credits Gewinn)";
-        $typeInst = count($types) > 1 ? "WÄHLE: " . implode(' ODER ', $types) . ". Abwechslung!" : '';
+        $typeInst = count($types) > 1 ? "WAEHLE: " . implode(' ODER ', $types) . ". Abwechslung!" : '';
         $fmt = '';
         if ($allowP) $fmt .= "\nUMFRAGE-FORMAT: Frage + Optionen, Members reagieren.";
-        if ($canChallenge) $fmt .= "\nCHALLENGE-FORMAT: Titel, Aufgabe, 'Deadline: in 5 Tagen', '{$cr} Credits für den Gewinner'.";
-        $sys = "Du bist {$coach}, Coach.\n\nKAMPAGNE: {$campInst}\n\nTON: {$tone}\n" . ($th ? "{$th}\n" : '') . ($typeInst ? "{$typeInst}\n" : '') . implode("\n\n", $ctx) . "\n\nREGELN: 3-8 Sätze, authentisch, Duzen. Engagement-Analyse beachten. Kurs/Webinar erwähnen wenn passend. 1-3 Hashtags. NUR Post-Text." . $fmt;
+        if ($canChallenge) $fmt .= "\nCHALLENGE-FORMAT: Titel, Aufgabe, 'Deadline: in 5 Tagen', '{$cr} Credits fuer den Gewinner'.";
+        $sys = "Du bist {$coach}, Coach.\n\nKAMPAGNE: {$campInst}\n\nTON: {$tone}\n" . ($th ? "{$th}\n" : '') . ($typeInst ? "{$typeInst}\n" : '') . implode("\n\n", $ctx) . "\n\nREGELN: 3-8 Saetze, authentisch, Duzen. Engagement-Analyse beachten. Wenn du Kurse/Webinare/Videos erwaehst, verwende EXAKT die bereitgestellten Links. Erfinde KEINE eigenen URLs. 1-3 Hashtags. NUR Post-Text." . $fmt;
         try { $ai = new AiService(); $m = $ai->resolveModel($wid, 'coaching');
             $r = $ai->chat($sys, [['role'=>'user','content'=>'Neuer Community-Post.']], $m, $wid, 0.9);
             $t = trim($r['content'] ?? ''); return !empty($t) ? $t : null;
@@ -301,7 +308,7 @@ class CommunityAutoPostController
         return $r;
     }
 
-    private function pickRagQuery(?object $cfg): string { $q=['Erfolg','Motivation','Fehler vermeiden','Mindset','Produktivität']; if($cfg&&!empty($cfg->autopost_topics)){$t=json_decode($cfg->autopost_topics,true)?:explode(',',$cfg->autopost_topics);if(!empty($t))$q=array_map('trim',$t);}return $q[array_rand($q)]; }
+    private function pickRagQuery(?object $cfg): string { $q=['Erfolg','Motivation','Fehler vermeiden','Mindset','Produktivitaet']; if($cfg&&!empty($cfg->autopost_topics)){$t=json_decode($cfg->autopost_topics,true)?:explode(',',$cfg->autopost_topics);if(!empty($t))$q=array_map('trim',$t);}return $q[array_rand($q)]; }
     private function getAdminId(int $wid): ?int { $a=$this->db->queryOne("SELECT u.id FROM users u JOIN webapps w ON w.tenant_id=u.tenant_id WHERE w.id=? AND u.role='admin' LIMIT 1",[$wid]);return $a?(int)$a->id:null; }
     private function auth(): object { $u=$GLOBALS['auth_user']??null;if(!$u){Response::error('Auth',401);exit;}return $u; }
     private function webappId(object $u): int { $w=$this->db->queryOne("SELECT w.id FROM webapps w JOIN users u ON u.tenant_id=w.tenant_id WHERE u.id=? AND w.status='active' LIMIT 1",[$u->sub]);if(!$w){Response::error('WebApp',404);exit;}return(int)$w->id; }
