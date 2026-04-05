@@ -1,11 +1,8 @@
 <?php
 /**
- * glulando.de — GC Autonomous Sales Service v1.0
- * Schliesst die 3 Luecken im autonomen Gruppencoaching-Verkaufszyklus:
- *
- * 1. announceInFeed()  — Community-Post wenn Workshop erstellt wird
- * 2. enrichPrompt()    — Sales-Kontext + Einwandbehandlung in KI-Antworten
- * 3. followUpAfter()   — Nachfass an Teilnehmer die nicht gekauft haben
+ * glulando.de — GC Autonomous Sales Service v1.1
+ * v1.1: + KI-Sales-Anrufe fuer Premium-Kurse (>= 197 EUR) via SalesCallTriggerService
+ * v1.0: Community-Post + Sales-Kontext + Follow-up
  */
 
 namespace Glulando\Services;
@@ -98,20 +95,25 @@ class GcAutonomousSalesService
             . ((int)$course->enrollments > 3 ? "Social Proof: {$course->enrollments} Teilnehmer\n" : '')
             . ($checkoutUrl ? "Checkout: {$checkoutUrl}\n" : '')
             . "\nEINWANDBEHANDLUNG:\n"
-            . "- \"Zu teuer\" → Wert betonen, Tools als Bonus, ggf. Ratenzahlung erwaehnen\n"
+            . "- \"Zu teuer\" → Wert betonen, Tools als Bonus\n"
             . "- \"Keine Zeit\" → \"Videos sind 5-10 Min, flexibel abrufbar\"\n"
-            . "- \"Unsicher\" → \"Die ersten 2 Videos sind kostenlos — probier rein!\"\n"
+            . "- \"Unsicher\" → \"Die ersten 2 Videos sind kostenlos\"\n"
             . "- \"Spaeter\" → \"Klar!\" Punkt. Nicht draengen.\n\n"
-            . "REGELN: Empfehle den Kurs NUR wenn ein Teilnehmer eine Frage stellt die der Kurs beantwortet.\n"
-            . "Nie pushy. Mehrwert zuerst. Checkout-Link nur wenn genuines Interesse da ist.\n";
+            . "REGELN: Empfehle den Kurs NUR wenn ein Teilnehmer eine passende Frage stellt.\n"
+            . "Nie pushy. Mehrwert zuerst. Checkout-Link nur bei genuinem Interesse.\n";
 
         return $block;
     }
 
     // ═══════════════════════════════════════════
-    // 3. Follow-up nach Session-Ende
+    // 3. Follow-up nach Session-Ende + Sales-Calls
     // ═══════════════════════════════════════════
 
+    /**
+     * v1.1: Zweistufiges Follow-up:
+     * 1. Notification an alle aktiven Nicht-Kaeufer (sofort)
+     * 2. KI-Sales-Anruf bei Premium-Kursen >= 197 EUR (2h spaeter, nur mit Consent)
+     */
     public static function followUpAfterSession(int $roomId): int
     {
         $db = self::db();
@@ -121,37 +123,40 @@ class GcAutonomousSalesService
         $wid = (int)$room->webapp_id;
         $cid = (int)$room->target_course_id;
 
-        // Teilnehmer die den Kurs NICHT gekauft haben
         $nonBuyers = $db->query(
             "SELECT p.user_id, u.first_name, u.name
              FROM group_coaching_participants p
              JOIN users u ON p.user_id = u.id
-             WHERE p.room_id = ?
-               AND p.user_id NOT IN (SELECT ce.user_id FROM course_enrollments ce WHERE ce.course_id = ?)
-               AND p.messages_sent > 0",
+             WHERE p.room_id = ? AND p.messages_sent > 0
+               AND p.user_id NOT IN (SELECT ce.user_id FROM course_enrollments ce WHERE ce.course_id = ?)",
             [$roomId, $cid]
         );
         if (empty($nonBuyers)) return 0;
 
         $course = $db->queryOne("SELECT title FROM courses WHERE id = ?", [$cid]);
         $courseTitle = $course->title ?? 'Kurs';
-        $admin = $db->queryOne("SELECT u.id FROM users u JOIN webapps w ON w.tenant_id = u.tenant_id WHERE w.id = ? AND u.role = 'admin' LIMIT 1", [$wid]);
-        if (!$admin) return 0;
 
+        // Stufe 1: Notification an alle
         $sent = 0;
         foreach ($nonBuyers as $member) {
             $firstName = $member->first_name ?: explode(' ', $member->name ?? '')[0] ?: 'Hey';
-
             $db->insert(
                 "INSERT INTO notifications (user_id, webapp_id, type, title, message, link, is_read, created_at) VALUES (?, ?, 'gc_followup', ?, ?, ?, 0, NOW())",
-                [
-                    $member->user_id, $wid,
-                    "\xF0\x9F\x92\xAC Workshop-Nachbereitung",
-                    "{$firstName}, hattest du noch Fragen zu \"{$courseTitle}\"? Schreib mir gerne!",
-                    "/group-coaching/{$roomId}",
-                ]
+                [$member->user_id, $wid, "\xF0\x9F\x92\xAC Workshop-Nachbereitung",
+                 "{$firstName}, hattest du noch Fragen zu \"{$courseTitle}\"? Schreib mir gerne!",
+                 "/group-coaching/{$roomId}"]
             );
             $sent++;
+        }
+
+        // Stufe 2: KI-Sales-Anrufe fuer Premium-Kurse (>= 197 EUR)
+        try {
+            $callStats = SalesCallTriggerService::afterCoachingSession($roomId);
+            if ($callStats['scheduled'] > 0) {
+                error_log("[GcFollowup] Room #{$roomId}: {$callStats['scheduled']} Sales-Calls geplant");
+            }
+        } catch (\Throwable $e) {
+            error_log("[GcFollowup] Call-Trigger Fehler: " . $e->getMessage());
         }
 
         return $sent;
