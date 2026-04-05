@@ -1,13 +1,14 @@
 <?php
 /**
- * ProductAgentController.php v2.0 — Agent + Member Produktabfragen
- * 4 Kategorien: product, coaching, credit_pack, affiliate
+ * ProductAgentController.php v2.1 — Markt-Awareness: Lokale Preise im Agent-Kontext
+ * v2.0: Agent + Member Produktabfragen, 4 Kategorien
  */
 
 namespace Glulando\Controllers;
 
 use Glulando\Core\Database;
 use Glulando\Core\Response;
+use Glulando\Services\MarketPricingService;
 
 class ProductAgentController
 {
@@ -23,16 +24,16 @@ class ProductAgentController
         $cols = array_keys($data);
         $placeholders = implode(', ', array_fill(0, count($cols), '?'));
         $colStr = implode(', ', array_map(fn($c) => "`$c`", $cols));
-        return $db->insert(
-            "INSERT INTO `$table` ($colStr) VALUES ($placeholders)",
-            array_values($data)
-        );
+        return $db->insert("INSERT INTO `$table` ($colStr) VALUES ($placeholders)", array_values($data));
     }
 
     public static function getAgentContext(int $webappId, int $userId): ?string
     {
         $db = Database::getInstance();
         $lines = [];
+
+        // v2.1: Zielmarkt der Community laden
+        $market = MarketPricingService::getWebappMarket($webappId);
 
         $products = $db->query(
             "SELECT id, name, description, price_eur, billing_type, billing_interval,
@@ -68,19 +69,25 @@ class ProductAgentController
             'affiliate'   => 'Empfohlenes Produkt',
         ];
 
-        $lines[] = "PRODUKTKATALOG — Verfuegbare Angebote:";
+        $lines[] = "PRODUKTKATALOG \u2014 Verf\u00fcgbare Angebote:";
         $hasProducts = false;
 
         foreach ($products as $p) {
             if (in_array((int) $p->id, $purchasedIds)) continue;
             $hasProducts = true;
             $catLabel = $catLabels[$p->category] ?? $p->category;
-            $priceStr = (float) $p->price_eur > 0
-                ? number_format((float) $p->price_eur, 2, ',', '.') . ' EUR' : 'Kostenlos';
+
+            // v2.1: Markt-spezifische Preise
+            $priceEur = (float) $p->price_eur;
+            if ($priceEur > 0) {
+                $priceStr = MarketPricingService::agentPriceLabel($priceEur, $market);
+            } else {
+                $priceStr = 'Kostenlos';
+            }
             if ($p->billing_type === 'recurring' && $p->billing_interval) {
                 $priceStr .= match($p->billing_interval) { 'month'=>'/Monat','year'=>'/Jahr',default=>'' };
             }
-            $line = "\n[{$catLabel}] {$p->name} — {$priceStr}";
+            $line = "\n[{$catLabel}] {$p->name} \u2014 {$priceStr}";
             if ($p->points_redeemable && $p->points_cost) $line .= " | Einloesbar fuer {$p->points_cost} Punkte";
             $lines[] = $line;
             if (!empty($p->description)) $lines[] = "  Beschreibung: " . mb_substr($p->description, 0, 150);
@@ -106,14 +113,14 @@ class ProductAgentController
             foreach ($coachings as $c) {
                 $date = date('d.m.Y H:i', strtotime($c->scheduled_at));
                 $spots = max(0, (int) $c->max_participants - (int) $c->cnt);
-                $lines[] = "  - {$c->title} — {$date}, {$spots} Plaetze frei" . ($c->access_level==='premium'?' [Premium]':'');
+                $lines[] = "  - {$c->title} \u2014 {$date}, {$spots} Plaetze frei" . ($c->access_level==='premium'?' [Premium]':'');
             }
         }
 
         $lines[] = "\nUSER: {$pointsBalance} Punkte" . (count($purchasedIds) ? ', ' . count($purchasedIds) . ' Produkte gekauft' : '');
-
         $lines[] = "\nREGELN: Beratend empfehlen, max 1 pro Antwort. Nutzen vor Preis. Nie aufdringlich.";
-        $lines[] = "Kaufsignale: Premium-Frage→Produkt, Credits knapp→Credit-Paket, steckt fest→Coaching, viele Punkte→Einloesung.";
+        $lines[] = "Kaufsignale: Premium-Frage\u2192Produkt, Credits knapp\u2192Credit-Paket, steckt fest\u2192Coaching, viele Punkte\u2192Einloesung.";
+        $lines[] = "Nenne IMMER den Preis in der gezeigten Waehrung. Biete den Checkout-Link an.";
 
         return implode("\n", $lines);
     }
@@ -130,6 +137,8 @@ class ProductAgentController
     public function memberProducts(array $params = []): void
     {
         $user = $GLOBALS['auth_user']; $wid = $GLOBALS['webapp_id'];
+        $market = MarketPricingService::getWebappMarket($wid);
+
         $products = $this->db->query(
             "SELECT id, name, description, image_url, price_eur, billing_type, category,
                     purchase_url, affiliate_promo_url, points_redeemable, points_cost
@@ -140,8 +149,21 @@ class ProductAgentController
         $purchased = $this->db->query(
             "SELECT product_id FROM `product_user_purchases` WHERE webapp_id = ? AND user_id = ?", [$wid, $user->sub]);
         $pIds = array_map(fn($r) => (int) $r->product_id, $purchased);
-        $result = array_map(function($p) use($pIds) { $p->already_purchased = in_array((int)$p->id, $pIds); return $p; }, $products);
-        Response::success(['products' => $result]);
+
+        $result = array_map(function($p) use ($pIds, $market) {
+            $p->already_purchased = in_array((int)$p->id, $pIds);
+            // v2.1: Lokalisierte Preise hinzufuegen
+            if (!empty($market)) {
+                $conv = MarketPricingService::convert((float)$p->price_eur, $market);
+                $p->local_price = $conv['price'];
+                $p->local_currency = $conv['currency'];
+                $p->local_symbol = $conv['symbol'];
+                $p->local_formatted = $conv['formatted'];
+            }
+            return $p;
+        }, $products);
+
+        Response::success(['products' => $result, 'market' => $market]);
     }
 
     public function redeemWithPoints(string $id = ''): void
