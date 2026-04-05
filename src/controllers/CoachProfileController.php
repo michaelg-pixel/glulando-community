@@ -1,9 +1,8 @@
 <?php
 /**
- * glulando.de — Coach Profile Controller v1.2
- * v1.2: Avatar + Name sync zu users-Tabelle (Community-Posts zeigen Coach-Avatar)
- * v1.1: Bugfix — array $params in Methoden, json_decode Fallback
- * v1.0: Initial
+ * glulando.de — Coach Profile Controller v1.3
+ * v1.3: FIX — stdClass array access Bug ($authUser['id'] → $authUser->sub)
+ * v1.2: Avatar + Name sync zu users-Tabelle
  */
 
 namespace Glulando\Controllers;
@@ -38,7 +37,7 @@ class CoachProfileController
                     w.coach_profile_visible,
                     u.first_name, u.last_name, u.bio AS user_bio, u.avatar_url AS user_avatar
              FROM webapps w
-             LEFT JOIN users u ON u.tenant_id = w.tenant_id AND u.role = 'admin'
+             LEFT JOIN users u ON u.tenant_id = w.tenant_id AND u.role IN ('admin','superadmin')
              WHERE w.id = ? AND w.status = 'active'
              LIMIT 1",
             [$webappId]
@@ -71,9 +70,7 @@ class CoachProfileController
         ]);
     }
 
-    /**
-     * GET /api/v1/admin/coach-profile
-     */
+    /** GET /api/v1/admin/coach-profile */
     public function get(array $params = []): void
     {
         $authUser = $GLOBALS['auth_user'] ?? null;
@@ -103,10 +100,7 @@ class CoachProfileController
         ]);
     }
 
-    /**
-     * PATCH /api/v1/admin/coach-profile
-     * Speichert Coach-Profil UND synct Avatar + Name zum User-Account
-     */
+    /** PATCH /api/v1/admin/coach-profile */
     public function update(array $params = []): void
     {
         $authUser = $GLOBALS['auth_user'] ?? null;
@@ -149,20 +143,17 @@ class CoachProfileController
             $values
         );
 
-        // ── Avatar + Name zum User-Account synchronisieren ──
-        // Damit das Coach-Bild auch in Community-Posts/Feed erscheint
-        $userId = $authUser->id ?? $authUser['id'] ?? null;
+        // v1.3: FIX — $authUser->sub statt $authUser['id']
+        $userId = $authUser->sub ?? $authUser->id ?? null;
         if ($userId) {
             $userUpdates = [];
             $userValues = [];
 
-            // Avatar sync
             if (isset($input['coach_avatar_url']) && $input['coach_avatar_url']) {
                 $userUpdates[] = 'avatar_url = ?';
                 $userValues[] = $input['coach_avatar_url'];
             }
 
-            // Name sync (coach_display_name → first_name)
             if (isset($input['coach_display_name']) && $input['coach_display_name']) {
                 $nameParts = explode(' ', trim($input['coach_display_name']), 2);
                 $userUpdates[] = 'first_name = ?';
