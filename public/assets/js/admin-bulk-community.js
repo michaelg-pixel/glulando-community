@@ -1,80 +1,12 @@
 /**
- * glulando — Admin Bulk Community Generator v1.2
- * v1.2: Robusteres Inject — polling statt MutationObserver, keine Role-Guard im JS
- * v1.1: Selector-Fix #ah-community-panel .ahc-header
+ * glulando — Admin Bulk Community Generator v1.3
+ * v1.3: Kein Inject mehr — Button jetzt direkt in admin-home-communities.js v1.9
+ *       Nur window.__ahcOpenBulk exponieren
+ * v1.2: Polling-Ansatz (deprecated)
  * v1.0: KI generiert SEO-Communities auf Knopfdruck
  */
 (function(){
 'use strict';
-
-// ─── 🤖 Button neben + Button ─────────────────────────────────────
-
-var _injected = false;
-
-function injectBulkBtn(){
-    if(location.pathname !== '/admin/home') return;
-    if(_injected && document.querySelector('.ahcb-ki-btn')) return;
-
-    // Ziel: #ahc-add Button (der + Button im Community-Panel)
-    var plusBtn = document.getElementById('ahc-add');
-    if(!plusBtn) return;
-
-    // Vermeide Doppel-Inject
-    if(plusBtn.parentNode && plusBtn.parentNode.querySelector('.ahcb-ki-btn')) return;
-
-    var btn = document.createElement('button');
-    btn.className = 'ahcb-ki-btn';
-    btn.title = 'KI Community-Generator';
-    btn.innerHTML = '\uD83E\uDD16';
-    btn.style.cssText = [
-        'width:26px;height:26px;border-radius:50%;border:none',
-        'background:#8b5cf6;color:#fff;font-size:14px;line-height:1',
-        'cursor:pointer;display:inline-flex;align-items:center;justify-content:center',
-        'transition:transform .15s;margin-right:4px;vertical-align:middle',
-        'flex-shrink:0;-webkit-tap-highlight-color:transparent'
-    ].join(';');
-
-    btn.addEventListener('mouseenter',function(){btn.style.transform='scale(1.15)';});
-    btn.addEventListener('mouseleave',function(){btn.style.transform='scale(1)';});
-    btn.addEventListener('click',function(e){ e.stopPropagation(); openBulkModal(); });
-
-    plusBtn.parentNode.insertBefore(btn, plusBtn);
-    _injected = true;
-}
-
-// Polling — Panel wird dynamisch gerendert, Timing unvorhersehbar
-var _pollCount = 0;
-var _pollTimer = setInterval(function(){
-    if(location.pathname === '/admin/home'){
-        injectBulkBtn();
-    } else {
-        // Andere Seite → Reset
-        _injected = false;
-        var old = document.querySelector('.ahcb-ki-btn');
-        if(old) old.remove();
-    }
-    if(++_pollCount > 60) clearInterval(_pollTimer); // 30s max
-}, 500);
-
-// Bei Route-Wechsel zurück zu /admin/home erneut starten
-var _lastPath = location.pathname;
-setInterval(function(){
-    var cur = location.pathname;
-    if(cur !== _lastPath){
-        _lastPath = cur;
-        _injected = false;
-        _pollCount = 0;
-        clearInterval(_pollTimer);
-        if(cur === '/admin/home'){
-            _pollTimer = setInterval(function(){
-                injectBulkBtn();
-                if(++_pollCount > 60) clearInterval(_pollTimer);
-            }, 500);
-        }
-    }
-}, 300);
-
-// ─── Modal ────────────────────────────────────────────────────────
 
 function openBulkModal(){
     if(document.getElementById('ahcb-modal')) return;
@@ -241,5 +173,8 @@ function openBulkModal(){
         }
     }
 }
+
+// Modal-Funktion global exposieren — wird von admin-home-communities.js v1.9 aufgerufen
+window.__ahcOpenBulk = openBulkModal;
 
 })();
