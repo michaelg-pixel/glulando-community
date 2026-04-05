@@ -1,10 +1,8 @@
 <?php
 /**
- * glulando — Member Routes v6.6 (Auth Required)
+ * glulando — Member Routes v6.7 (Auth Required)
+ * v6.7: + GET/PATCH /profile mit phone-Feld fuer KI-Telefonie
  * v6.6: + POST /referral/ai-text (KI-Einladungstext-Generator)
- * v6.5: + Kapitelmarken, Quiz-Generierung, Lesson-Diskussionen
- * v6.4: + POST /courses/search-content (Transkript-Suche)
- * v6.3: + lesson-chat persistence (GET/POST/DELETE)
  */
 
 use Glulando\Controllers\AuthController;
@@ -62,6 +60,10 @@ use Glulando\Middleware\AuthMiddleware;
 return function ($router) {
 
     $router->group('/api/v1', function ($r) {
+        // v6.7: Profile (inkl. phone fuer Telefonie)
+        $r->get('/profile', [UserController::class, 'getProfile']);
+        $r->patch('/profile', [UserController::class, 'updateProfile']);
+
         $r->get('/users/me', [AuthController::class, 'me']);
         $r->patch('/users/me', [AuthController::class, 'updateMe']);
         $r->get('/members/search', [UserController::class, 'searchMembers']);
