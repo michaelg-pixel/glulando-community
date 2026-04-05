@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Course Generator Controller v1.2
+ * glulando.de — Course Generator Controller v1.3
+ * v1.3: + Auto-Tool-Generierung nach Kurs-Erstellung (PipelineToolGeneratorPatch)
  * v1.2: + PipelineTranscriptPatch (KI-Skripte als Transkripte) + Background-Transcribe
  * v1.1: Limit 15 -> 30 Lektionen, Timeout 900s fuer grosse Kurse
  */
@@ -11,6 +12,7 @@ use Glulando\Core\Database;
 use Glulando\Core\Response;
 use Glulando\Services\CourseGeneratorPipeline;
 use Glulando\Services\PipelineTranscriptPatch;
+use Glulando\Services\PipelineToolGeneratorPatch;
 use Glulando\Services\TtsService;
 
 class CourseGeneratorController
@@ -69,6 +71,14 @@ class CourseGeneratorController
                 error_log("PipelineTranscriptPatch Error: " . $e->getMessage());
             }
 
+            // v1.3: Bonus-Tools automatisch generieren
+            $toolResult = ['ideas' => 0, 'built' => 0, 'skipped' => true];
+            try {
+                $toolResult = PipelineToolGeneratorPatch::run($result['course_id'], $webappId);
+            } catch (\Throwable $e) {
+                error_log("PipelineToolGen Error: " . $e->getMessage());
+            }
+
             // v1.2: Background-Transkription fuer Bunny-Videos starten
             $this->triggerBackgroundTranscribe($result['course_id']);
 
@@ -76,6 +86,7 @@ class CourseGeneratorController
                 'job_id' => $result['job_id'], 'course_id' => $result['course_id'],
                 'chapters_created' => $result['chapters_created'],
                 'credits_used' => $creditsNeeded, 'voice_provider' => $result['voice_provider'],
+                'tools_generated' => $toolResult['built'] ?? 0,
             ], 'Videokurs wurde erfolgreich generiert!');
         } else {
             Response::error('Pipeline fehlgeschlagen: ' . ($result['error'] ?? 'Unbekannter Fehler'), 500);
