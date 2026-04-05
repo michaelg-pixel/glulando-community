@@ -1,18 +1,13 @@
 <?php
 /**
- * CourseBatchService v1.0
+ * CourseBatchService v1.1
  * Queut bis zu 100 Kurse fuer asynchrone Verarbeitung.
+ * Nutzt bestehende CourseGenerationQueueHandler (task_type=blueprint).
  *
- * Flow:
- *   1. Admin waehlt Nische(n) oder gibt eigene ein
- *   2. Pro Nische: course_complete Task in Queue
- *   3. Cron verarbeitet 1 Kurs alle 3-5 Minuten
- *   4. Nach jedem Kurs: tool_generation Task in Queue
- *   5. Ergebnis: 100 Kurse + Tools in 3-4 Tagen
- *
- * POST /api/v1/admin/course-batch/start   → Queue fuellen
- * GET  /api/v1/admin/course-batch/status   → Fortschritt
- * POST /api/v1/admin/course-batch/cancel   → Abbrechen
+ * POST /api/v1/admin/course-batch/start     → Queue fuellen
+ * POST /api/v1/admin/course-batch/niches    → Nischen generieren
+ * GET  /api/v1/admin/course-batch/status    → Fortschritt
+ * POST /api/v1/admin/course-batch/cancel    → Abbrechen
  */
 
 namespace Glulando\Services;
@@ -29,14 +24,13 @@ class CourseBatchService
     }
 
     /**
-     * Batch starten: Nischen-Liste → Queue fuellen
+     * Batch starten: Kursliste → Queue fuellen (task_type=blueprint)
      *
-     * @param array $courses [{topic, chapters, level, niche, language}]
+     * @param array $courses [{topic, chapters, level, niche, language, ...}]
      */
-    public function queueBatch(int $webappId, int $userId, array $courses, string $voiceProvider = 'google', array $voiceConfig = []): array
+    public function queueBatch(int $webappId, int $userId, array $courses, string $voiceProvider = 'google'): array
     {
-        $limit = 100;
-        $courses = array_slice($courses, 0, $limit);
+        $courses = array_slice($courses, 0, 100);
         $queued = 0;
 
         foreach ($courses as $i => $c) {
@@ -44,22 +38,23 @@ class CourseBatchService
             if (empty($topic)) continue;
 
             $payload = [
-                'topic'          => $topic,
-                'chapters'       => max(3, min(15, (int)($c['chapters'] ?? 5))),
-                'level'          => $c['level'] ?? 'beginner',
-                'niche'          => $c['niche'] ?? '',
-                'language'       => $c['language'] ?? 'en',
-                'voice_provider' => $voiceProvider,
-                'voice_config'   => $voiceConfig,
-                'user_id'        => $userId,
-                'batch_index'    => $i,
-                'auto_tools'     => true,
+                'title'           => $topic,
+                'chapters'        => max(3, min(15, (int)($c['chapters'] ?? 5))),
+                'difficulty'      => $c['level'] ?? 'beginner',
+                'target_audience' => $c['target_audience'] ?? $c['niche'] ?? '',
+                'niche'           => $c['niche'] ?? '',
+                'language'        => $c['language'] ?? 'en',
+                'voice_provider'  => $voiceProvider,
+                'user_id'         => $userId,
+                'batch_index'     => $i,
+                'auto_tools'      => true,
+                'price_suggestion'=> (float)($c['suggested_price'] ?? 97),
             ];
 
             $this->db->insert(
                 "INSERT INTO course_generation_queue
                  (webapp_id, task_type, status, priority, payload, created_at)
-                 VALUES (?, 'course_complete', 'pending', ?, ?, NOW())",
+                 VALUES (?, 'blueprint', 'pending', ?, ?, NOW())",
                 [$webappId, 10 + $i, json_encode($payload)]
             );
             $queued++;
@@ -80,7 +75,7 @@ class CourseBatchService
             . "- Each topic must be specific enough for a 5-10 chapter video course\n"
             . "- Target audience: English-speaking, 25-55 years old\n"
             . "- Price range: \$47-\$297\n"
-            . "- Mix of beginner and intermediate level\n"
+            . "- Mix of beginner and intermediate\n"
             . "- No duplicate concepts\n\n"
             . "Return ONLY JSON array:\n"
             . "[{\"topic\":\"...\",\"chapters\":5,\"level\":\"beginner\","
@@ -122,15 +117,14 @@ class CourseBatchService
         );
 
         $recent = $this->db->query(
-            "SELECT id, task_type, status, payload, error_message,
-                    created_at, started_at, finished_at
+            "SELECT id, task_type, status, payload, result, error_message,
+                    course_id, created_at, started_at, finished_at
              FROM course_generation_queue
              WHERE webapp_id = ?
-             ORDER BY id DESC LIMIT 20",
+             ORDER BY id DESC LIMIT 30",
             [$webappId]
         );
 
-        // Fortschrittsbalken-Daten
         $total = (int)($stats->total ?? 0);
         $done  = (int)($stats->done ?? 0);
 
@@ -143,31 +137,39 @@ class CourseBatchService
             'percent'    => $total > 0 ? round(($done / $total) * 100) : 0,
             'recent'     => array_map(function($r) {
                 $p = json_decode($r->payload ?? '{}', true);
+                $res = json_decode($r->result ?? '{}', true);
                 return [
-                    'id'      => $r->id,
-                    'type'    => $r->task_type,
-                    'status'  => $r->status,
-                    'topic'   => $p['topic'] ?? '—',
-                    'error'   => $r->error_message,
-                    'started' => $r->started_at,
-                    'done'    => $r->finished_at,
+                    'id'        => $r->id,
+                    'type'      => $r->task_type,
+                    'status'    => $r->status,
+                    'topic'     => $p['title'] ?? $p['topic'] ?? '-',
+                    'course_id' => $r->course_id,
+                    'chapters'  => $res['chapters'] ?? null,
+                    'error'     => $r->error_message,
+                    'started'   => $r->started_at,
+                    'done'      => $r->finished_at,
                 ];
             }, $recent ?: []),
         ];
     }
 
     /**
-     * Alle pending Tasks einer WebApp abbrechen
+     * Alle pending Tasks abbrechen
      */
     public function cancelPending(int $webappId): int
     {
         $this->db->execute(
-            "UPDATE course_generation_queue SET status = 'failed', error_message = 'Abgebrochen'
+            "UPDATE course_generation_queue
+             SET status = 'failed', error_message = 'Abgebrochen vom Admin'
              WHERE webapp_id = ? AND status = 'pending'",
             [$webappId]
         );
-        return $this->db->queryOne(
-            "SELECT ROW_COUNT() as cnt", []
-        )->cnt ?? 0;
+        $row = $this->db->queryOne(
+            "SELECT COUNT(*) as cnt FROM course_generation_queue
+             WHERE webapp_id = ? AND error_message = 'Abgebrochen vom Admin'
+             AND finished_at IS NULL",
+            [$webappId]
+        );
+        return (int)($row->cnt ?? 0);
     }
 }
