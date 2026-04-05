@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Route Loader v7.1
+ * glulando.de — Route Loader v7.2
+ * v7.2: + routes-group-invitations.php (Member-zu-Member Gruppeneinladungen)
  * v7.1: + routes-sales.php (Sales-Tracking + Admin-Sales-Stats)
  * v7.0: + routes-gc-autopilot.php (KI-Autopilot für Gruppencoaching)
  * v6.9: + routes-course-tools.php (Kurs-Mini-Tools + Datenpersistenz)
@@ -20,6 +21,7 @@ return function (\Glulando\Core\Router $router) {
     (require $dir . '/routes-gamification-earn.php')($router);
     (require $dir . '/routes-hub.php')($router);
     (require $dir . '/routes-push.php')($router);
+    (require $dir . '/routes-group-invitations.php')($router);
     (require $dir . '/routes-proactive.php')($router);
     (require $dir . '/routes-bubble.php')($router);
     (require $dir . '/routes-bubble-enhanced.php')($router);
