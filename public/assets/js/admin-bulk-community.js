@@ -1,7 +1,7 @@
 /**
- * glulando — Admin Bulk Community Generator v2.1
+ * glulando — Admin Bulk Community Generator v2.2
+ * v2.2: Bugfix — Nische-Input bleibt bei Sprachwechsel erhalten
  * v2.1: Englisch-Länderauswahl (USA, UK, Canada, Australia, India, Ireland)
- * v2.0: Coach-Preview, Avatar-Toggle, Full Branding, Language-Persistenz
  */
 (function(){
 'use strict';
@@ -25,6 +25,14 @@ function openBulkModal(){
     ov.addEventListener('click',function(e){if(e.target===ov)ov.remove();});
     document.body.appendChild(ov);
     render();
+
+    /* State aus DOM sichern vor re-render */
+    function saveFormState(){
+        var ni = document.getElementById('ahcb-niche');
+        if(ni) st.niche = ni.value.trim();
+        var av = document.getElementById('ahcb-avatars');
+        if(av) st.genAvatars = av.checked;
+    }
 
     function render(){
         ov.innerHTML = '<div class="modal" style="max-width:580px;max-height:92vh;overflow-y:auto;">' +
@@ -98,38 +106,29 @@ function openBulkModal(){
             var s=selSet.has(i),col=c.primary_color||'#8b5cf6';
             var tb=c.taken?'<span style="font-size:9px;padding:2px 5px;border-radius:6px;background:#fef2f2;color:#ef4444;margin-left:4px">vergeben</span>':'';
             var coach=c.coach_name?'<div style="font-size:10px;color:var(--text-muted);margin-top:1px">\uD83D\uDC64 '+H.esc(c.coach_name)+'</div>':'';
-            var colors='<div style="display:flex;gap:2px;margin-top:2px">' +
-                '<div style="width:10px;height:10px;border-radius:3px;background:'+(c.primary_color||'#0d9488')+'"></div>' +
-                '<div style="width:10px;height:10px;border-radius:3px;background:'+(c.secondary_color||'#64748b')+'"></div>' +
-                '<div style="width:10px;height:10px;border-radius:3px;background:'+(c.accent_color||'#f59e0b')+'"></div></div>';
+            var colors='<div style="display:flex;gap:2px;margin-top:2px"><div style="width:10px;height:10px;border-radius:3px;background:'+(c.primary_color||'#0d9488')+'"></div><div style="width:10px;height:10px;border-radius:3px;background:'+(c.secondary_color||'#64748b')+'"></div><div style="width:10px;height:10px;border-radius:3px;background:'+(c.accent_color||'#f59e0b')+'"></div></div>';
             return '<div class="ahcb-row" data-i="'+i+'" style="display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:10px;border:'+(s?'2px solid #8b5cf6':'1px solid var(--border,#e2e8f0)')+';cursor:pointer;background:'+(s?'#8b5cf608':'transparent')+';margin-bottom:4px">' +
                 '<input type="checkbox" data-i="'+i+'"'+(s?' checked':'')+(c.taken?' disabled':'')+' style="accent-color:#8b5cf6;width:14px;height:14px;flex-shrink:0">' +
                 '<div style="width:28px;height:28px;border-radius:8px;background:'+col+'22;display:flex;align-items:center;justify-content:center;font-size:15px;flex-shrink:0">'+(c.emoji||'\uD83C\uDF0D')+'</div>' +
-                '<div style="flex:1;min-width:0">' +
-                '<div style="font-weight:600;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+H.esc(c.name)+tb+'</div>' +
-                '<div style="font-size:10px;color:var(--text-muted)">'+H.esc(c.subdomain)+'.glulando.de</div>' +
-                coach + '</div>' + colors + '</div>';
+                '<div style="flex:1;min-width:0"><div style="font-weight:600;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+H.esc(c.name)+tb+'</div>' +
+                '<div style="font-size:10px;color:var(--text-muted)">'+H.esc(c.subdomain)+'.glulando.de</div>'+coach+'</div>'+colors+'</div>';
         }).join('');
-        var expandBtn='<button class="btn btn-secondary btn-sm" id="ahcb-preview" style="font-size:11px">\uD83D\uDC41 Preview</button>';
         return '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px">' +
             '<div style="font-size:13px;font-weight:700"><span id="ahcb-scnt">'+st.selected.length+'</span> / '+st.list.length+'</div>' +
-            '<div style="display:flex;gap:4px">'+expandBtn+'<button class="btn btn-secondary btn-sm" id="ahcb-all">Alle</button><button class="btn btn-secondary btn-sm" id="ahcb-none">Keine</button></div></div>' +
+            '<div style="display:flex;gap:4px"><button class="btn btn-secondary btn-sm" id="ahcb-preview" style="font-size:11px">\uD83D\uDC41 Preview</button><button class="btn btn-secondary btn-sm" id="ahcb-all">Alle</button><button class="btn btn-secondary btn-sm" id="ahcb-none">Keine</button></div></div>' +
             '<div id="ahcb-detail" style="display:none;margin-bottom:10px"></div>' +
             '<div style="max-height:320px;overflow-y:auto;padding-right:2px">'+rows+'</div>' +
-            '<button class="btn btn-primary" id="ahcb-create" style="width:100%;background:#8b5cf6;border-color:#8b5cf6;margin-top:10px"'+(st.selected.length===0?' disabled':'')+'>'+
-            '\uD83D\uDE80 '+st.selected.length+' Communities erstellen</button>';
+            '<button class="btn btn-primary" id="ahcb-create" style="width:100%;background:#8b5cf6;border-color:#8b5cf6;margin-top:10px"'+(st.selected.length===0?' disabled':'')+'>\uD83D\uDE80 '+st.selected.length+' Communities erstellen</button>';
     }
 
     function s4(){
         var ok=st.result||{created:0,failed:0,errors:[],avatars_queued:false};
         var avInfo=ok.avatars_queued?'<div style="padding:8px 10px;border-radius:8px;background:#eff6ff;border:1px solid #bfdbfe;font-size:12px;color:#1e40af;margin-bottom:10px">\uD83C\uDFA8 Avatare werden im Hintergrund generiert (~2/Min)</div>':'';
         var errHtml=ok.errors&&ok.errors.length?'<div style="text-align:left;padding:8px 10px;border-radius:8px;background:#fef2f2;border:1px solid #fecaca;font-size:11px;color:#b91c1c;margin-bottom:10px"><strong>Fehler:</strong><br>'+ok.errors.slice(0,5).map(function(e){return '\u2022 '+H.esc(e.name||'?')+': '+H.esc(e.reason||'');}).join('<br>')+'</div>':'';
-        return '<div style="text-align:center;padding:16px 0">' +
-            '<div style="font-size:48px;margin-bottom:10px">'+(ok.created>0?'\uD83C\uDF89':'\u26A0\uFE0F')+'</div>' +
+        return '<div style="text-align:center;padding:16px 0"><div style="font-size:48px;margin-bottom:10px">'+(ok.created>0?'\uD83C\uDF89':'\u26A0\uFE0F')+'</div>' +
             '<div style="font-size:18px;font-weight:800;margin-bottom:6px">'+(ok.created>0?'Fertig!':'Teilweise erstellt')+'</div>' +
             '<div style="font-size:14px;color:var(--text-muted);margin-bottom:14px">'+(ok.created>0?'<strong style="color:#22c55e">'+ok.created+' Communities</strong> erstellt':'')+(ok.failed>0?' \u00B7 <strong style="color:#ef4444">'+ok.failed+' fehlgeschlagen</strong>':'')+'</div>'+
-            avInfo+errHtml+
-            '<button class="btn btn-primary" id="ahcb-done" style="width:100%">Dashboard aktualisieren \u2192</button></div>';
+            avInfo+errHtml+'<button class="btn btn-primary" id="ahcb-done" style="width:100%">Dashboard aktualisieren \u2192</button></div>';
     }
 
     function showPreview(){
@@ -139,18 +138,7 @@ function openBulkModal(){
         if(!first){d.style.display='none';return;}
         var col=first.primary_color||'#0d9488';
         d.style.display='block';
-        d.innerHTML='<div style="padding:12px;border-radius:10px;border:1px solid '+col+'33;background:'+col+'08">' +
-            '<div style="display:flex;align-items:center;gap:10px;margin-bottom:8px">' +
-            '<div style="width:40px;height:40px;border-radius:50%;background:'+col+'22;display:flex;align-items:center;justify-content:center;font-size:20px">'+(first.emoji||'\uD83C\uDF0D')+'</div>' +
-            '<div><div style="font-weight:700;font-size:14px">'+H.esc(first.name)+'</div>' +
-            '<div style="font-size:11px;color:var(--text-muted)">'+H.esc(first.subdomain)+'.glulando.de</div></div></div>' +
-            (first.description?'<div style="font-size:12px;margin-bottom:8px;color:var(--text-secondary)">'+H.esc(first.description)+'</div>':'')+
-            '<div style="padding:8px 10px;border-radius:8px;background:var(--bg,#fff);border:1px solid var(--border,#e2e8f0)">' +
-            '<div style="font-size:11px;font-weight:700;color:var(--text-muted);margin-bottom:4px">\uD83D\uDC64 KI-Coach</div>' +
-            '<div style="font-weight:600;font-size:13px">'+H.esc(first.coach_name||'\u2014')+'</div>' +
-            (first.coach_headline?'<div style="font-size:11px;color:var(--text-muted)">'+H.esc(first.coach_headline)+'</div>':'')+
-            (first.coach_bio?'<div style="font-size:11px;color:var(--text-secondary);margin-top:4px">'+H.esc(first.coach_bio)+'</div>':'')+
-            '</div></div>';
+        d.innerHTML='<div style="padding:12px;border-radius:10px;border:1px solid '+col+'33;background:'+col+'08"><div style="display:flex;align-items:center;gap:10px;margin-bottom:8px"><div style="width:40px;height:40px;border-radius:50%;background:'+col+'22;display:flex;align-items:center;justify-content:center;font-size:20px">'+(first.emoji||'\uD83C\uDF0D')+'</div><div><div style="font-weight:700;font-size:14px">'+H.esc(first.name)+'</div><div style="font-size:11px;color:var(--text-muted)">'+H.esc(first.subdomain)+'.glulando.de</div></div></div>'+(first.description?'<div style="font-size:12px;margin-bottom:8px;color:var(--text-secondary)">'+H.esc(first.description)+'</div>':'')+'<div style="padding:8px 10px;border-radius:8px;background:var(--bg,#fff);border:1px solid var(--border,#e2e8f0)"><div style="font-size:11px;font-weight:700;color:var(--text-muted);margin-bottom:4px">\uD83D\uDC64 KI-Coach</div><div style="font-weight:600;font-size:13px">'+H.esc(first.coach_name||'\u2014')+'</div>'+(first.coach_headline?'<div style="font-size:11px;color:var(--text-muted)">'+H.esc(first.coach_headline)+'</div>':'')+(first.coach_bio?'<div style="font-size:11px;color:var(--text-secondary);margin-top:4px">'+H.esc(first.coach_bio)+'</div>':'')+'</div></div>';
     }
 
     function refreshSel(){
@@ -166,11 +154,9 @@ function openBulkModal(){
                 st.count=parseInt(e.target.value);
                 var l=document.getElementById('ahcb-clbl'); if(l)l.textContent=st.count;
             });
-            /* Sprache wechseln → Country-Grid ein/ausblenden */
             document.querySelectorAll('input[name="ahcb-lang"]').forEach(function(r){
-                r.addEventListener('change',function(){ st.lang=r.value; render(); });
+                r.addEventListener('change',function(){ saveFormState(); st.lang=r.value; render(); });
             });
-            /* Country-Auswahl */
             document.querySelectorAll('.ahcb-country').forEach(function(el){
                 el.addEventListener('click',function(){
                     st.country = el.dataset.code;
@@ -182,11 +168,8 @@ function openBulkModal(){
                 });
             });
             document.getElementById('ahcb-go')?.addEventListener('click',async function(){
-                st.niche=(document.getElementById('ahcb-niche')?.value||'').trim();
+                saveFormState();
                 if(!st.niche){Toast.error('Bitte Nische eingeben');return;}
-                st.lang=document.querySelector('input[name="ahcb-lang"]:checked')?.value||'en';
-                st.count=parseInt(document.getElementById('ahcb-range')?.value||'10');
-                st.genAvatars=document.getElementById('ahcb-avatars')?.checked??true;
                 st.step=2; render();
                 try{
                     var payload = {niche:st.niche,count:st.count,language:st.lang};
@@ -220,10 +203,7 @@ function openBulkModal(){
                     refreshSel();
                 });
             });
-            document.getElementById('ahcb-all')?.addEventListener('click',function(){
-                st.selected=st.list.map(function(c,i){return c.taken?-1:i;}).filter(function(i){return i>=0;});
-                render();
-            });
+            document.getElementById('ahcb-all')?.addEventListener('click',function(){ st.selected=st.list.map(function(c,i){return c.taken?-1:i;}).filter(function(i){return i>=0;}); render(); });
             document.getElementById('ahcb-none')?.addEventListener('click',function(){st.selected=[];render();});
             document.getElementById('ahcb-create')?.addEventListener('click',async function(){
                 if(!st.selected.length) return;
@@ -234,18 +214,11 @@ function openBulkModal(){
                     if(st.lang==='en') payload.country = st.country;
                     var r=await API.post('/admin/communities/bulk-create',payload);
                     st.result=r; st.step=4; render();
-                }catch(e){
-                    Toast.error(e?.message||'Erstellung fehlgeschlagen');
-                    btn.disabled=false; btn.textContent='\uD83D\uDE80 '+st.selected.length+' Communities erstellen';
-                }
+                }catch(e){ Toast.error(e?.message||'Erstellung fehlgeschlagen'); btn.disabled=false; btn.textContent='\uD83D\uDE80 '+st.selected.length+' Communities erstellen'; }
             });
         }
         if(st.step===4){
-            document.getElementById('ahcb-done')?.addEventListener('click',function(){
-                ov.remove();
-                if(typeof window.__ahcReload==='function') window.__ahcReload();
-                else location.reload();
-            });
+            document.getElementById('ahcb-done')?.addEventListener('click',function(){ ov.remove(); if(typeof window.__ahcReload==='function') window.__ahcReload(); else location.reload(); });
         }
     }
 }
