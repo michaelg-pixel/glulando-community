@@ -1,9 +1,10 @@
 <?php
 /**
- * glulando.de — Route Loader v7.2
+ * glulando.de — Route Loader v7.3
+ * v7.3: + routes-refund.php (3-Stufen R\u00fcckgabe-Flow f\u00fcr Kurse)
  * v7.2: + routes-group-invitations.php (Member-zu-Member Gruppeneinladungen)
  * v7.1: + routes-sales.php (Sales-Tracking + Admin-Sales-Stats)
- * v7.0: + routes-gc-autopilot.php (KI-Autopilot für Gruppencoaching)
+ * v7.0: + routes-gc-autopilot.php (KI-Autopilot f\u00fcr Gruppencoaching)
  * v6.9: + routes-course-tools.php (Kurs-Mini-Tools + Datenpersistenz)
  * v6.8: + routes-tool-data.php (persistente Tool-User-Daten API)
  */
@@ -34,6 +35,7 @@ return function (\Glulando\Core\Router $router) {
     (require $dir . '/routes-tool-data.php')($router);
     (require $dir . '/routes-gc-autopilot.php')($router);
     (require $dir . '/routes-sales.php')($router);
+    (require $dir . '/routes-refund.php')($router);
     (require $dir . '/routes-admin.php')($router);
     (require $dir . '/routes-superadmin.php')($router);
     (require $dir . '/routes-tools.php')($router);
