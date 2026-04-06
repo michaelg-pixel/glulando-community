@@ -1,7 +1,8 @@
 <?php
 /**
- * glulando.de — Fake Community Members Controller v3.2
- * v3.2: Community-Auswahl — wid() akzeptiert webapp_id Parameter, neuer communities()-Endpoint
+ * glulando.de — Fake Community Members Controller v3.3
+ * v3.3: wid() nur via $_GET (kein Body-Read, verhindert php://input Doppel-Lesen)
+ * v3.2: Community-Auswahl, communities()-Endpoint
  * v3.1: KI-Portraits via fal.ai
  */
 namespace Glulando\Controllers;
@@ -32,7 +33,6 @@ class FakeMemberController
     private function guessGender(string $name, string $country = 'DE'): string
     { $female = FakeMemberCountryHelper::femaleNames($country); return in_array(mb_strtolower(explode(' ', $name)[0]), $female) ? 'female' : 'male'; }
 
-    /** v3.2: Alle Communities des Users auflisten */
     public function communities(): void
     {
         $u = $this->auth();
@@ -172,28 +172,19 @@ class FakeMemberController
 
     private function auth(): object { $u = $GLOBALS['auth_user'] ?? null; if (!$u) { Response::error('Auth', 401); exit; } return $u; }
 
-    /** v3.2: Accept webapp_id from GET/POST with ownership check */
+    /** v3.3: Nur $_GET — kein Body-Read, damit php://input fuer die eigentliche Methode erhalten bleibt */
     private function wid(): int
     {
         $u = $this->auth();
         $uid = (int)$u->sub;
 
-        // Check for webapp_id override (GET param or POST body)
-        $override = null;
-        if (!empty($_GET['webapp_id'])) {
-            $override = (int)$_GET['webapp_id'];
-        } else {
-            $body = json_decode(file_get_contents('php://input'), true) ?: [];
-            if (!empty($body['webapp_id'])) $override = (int)$body['webapp_id'];
-        }
+        $override = !empty($_GET['webapp_id']) ? (int)$_GET['webapp_id'] : 0;
 
-        // Use GLOBALS if set (from community switching middleware)
         if (!$override && !empty($GLOBALS['webapp_id'])) {
             $override = (int)$GLOBALS['webapp_id'];
         }
 
         if ($override) {
-            // Verify user owns this webapp via tenant
             $w = $this->db->queryOne(
                 "SELECT w.id FROM webapps w JOIN tenants t ON t.id = w.tenant_id WHERE w.id = ? AND t.owner_user_id = ? AND w.status = 'active'",
                 [$override, $uid]
@@ -201,7 +192,6 @@ class FakeMemberController
             if ($w) return (int)$w->id;
         }
 
-        // Fallback: first active webapp for user's tenant
         $w = $this->db->queryOne("SELECT w.id FROM webapps w JOIN users u ON u.tenant_id = w.tenant_id WHERE u.id = ? AND w.status = 'active' LIMIT 1", [$uid]);
         if (!$w) { Response::error('WebApp', 404); exit; }
         return (int)$w->id;
