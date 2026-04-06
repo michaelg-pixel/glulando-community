@@ -1,19 +1,18 @@
 /**
- * glulando — Admin Bulk Community Enhance v1.5
+ * glulando — Admin Bulk Community Enhance v1.6
+ * v1.6: Fake-Member-Sektion entfernt (jetzt in community-autopost)
  * v1.5: Country-Param bei Nischen-Recherche mitsenden
- * v1.4: Nur lukrative Nischen, Fake-Member-Slider (5-1000)
  * Loads after: admin-bulk-community.js
  */
 (function(){
 'use strict';
 
-var _enh = { seedFake:true, fakePer:50, nicheData:null, createdIds:[] };
+var _enh = { nicheData:null };
 
 var _origOpen = window.__ahcOpenBulk;
 if(!_origOpen) return;
 
 window.__ahcOpenBulk = function(){
-    _enh.createdIds = [];
     _enh.nicheData = null;
     _origOpen();
     pollInject();
@@ -25,7 +24,6 @@ function pollInject(){
         if(!document.getElementById('ahcb-modal')){ clearInterval(tid); return; }
         injectStep1();
         injectStep3();
-        hookStep4();
     }, 250);
     setTimeout(function(){ clearInterval(tid); }, 300000);
 }
@@ -51,34 +49,6 @@ function injectStep1(){
     rc.id = 'ahcbe-niche-results';
     rc.style.cssText = 'display:none;margin-bottom:12px';
     goBtn.parentElement.insertBefore(rc, goBtn);
-
-    var fmWrap = document.createElement('div');
-    fmWrap.id = 'ahcbe-fake-wrap';
-    fmWrap.style.cssText = 'padding:10px 12px;border-radius:10px;border:1px solid var(--border,#e2e8f0);margin-bottom:12px';
-    fmWrap.innerHTML = '<label style="display:flex;align-items:center;gap:8px;cursor:pointer;margin-bottom:8px">'
-        + '<input type="checkbox" id="ahcbe-fake"' + (_enh.seedFake ? ' checked' : '') + ' style="accent-color:#8b5cf6;width:16px;height:16px">'
-        + '<div><span style="font-weight:600;font-size:13px">\uD83D\uDC65 Fake Members erstellen</span></div></label>'
-        + '<div id="ahcbe-fake-slider-wrap">'
-        + '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">'
-        + '<span style="font-size:12px;color:var(--text-muted)">Anzahl pro Community:</span>'
-        + '<strong id="ahcbe-fake-lbl" style="font-size:13px;color:#8b5cf6">' + _enh.fakePer + '</strong></div>'
-        + '<input type="range" id="ahcbe-fake-range" min="5" max="1000" step="5" value="' + _enh.fakePer + '" style="width:100%;accent-color:#8b5cf6">'
-        + '<div style="display:flex;justify-content:space-between;font-size:10px;color:var(--text-muted)">'
-        + '<span>5</span><span>250</span><span>500</span><span>750</span><span>1000</span></div></div>';
-    var infoBox = goBtn.parentElement.querySelector('[style*="8b5cf608"]');
-    if(infoBox) goBtn.parentElement.insertBefore(fmWrap, infoBox);
-    else goBtn.parentElement.insertBefore(fmWrap, goBtn);
-
-    document.getElementById('ahcbe-fake')?.addEventListener('change', function(e){
-        _enh.seedFake = e.target.checked;
-        var sw = document.getElementById('ahcbe-fake-slider-wrap');
-        if(sw) sw.style.opacity = e.target.checked ? '1' : '0.4';
-    });
-    document.getElementById('ahcbe-fake-range')?.addEventListener('input', function(e){
-        _enh.fakePer = parseInt(e.target.value);
-        var lbl = document.getElementById('ahcbe-fake-lbl');
-        if(lbl) lbl.textContent = _enh.fakePer;
-    });
 }
 
 function showSkeleton(cnt){
@@ -175,48 +145,6 @@ function injectStep3(){
             b.textContent = 'SEO'; sub.appendChild(b);
         }
     });
-}
-
-var _s4Done = false;
-function hookStep4(){
-    var doneBtn = document.getElementById('ahcb-done');
-    if(!doneBtn || _s4Done) return;
-    if(!_enh.seedFake || !_enh.createdIds.length) return;
-    _s4Done = true;
-    triggerFakeMemberSeed();
-}
-
-async function triggerFakeMemberSeed(){
-    if(!_enh.createdIds.length) return;
-    var lang = 'de';
-    try { lang = document.querySelector('input[name="ahcb-lang"]:checked')?.value || 'de'; } catch(e){}
-    var doneBtn = document.getElementById('ahcb-done'); if(!doneBtn) return;
-    var el = document.createElement('div');
-    el.id = 'ahcbe-seed-status';
-    el.style.cssText = 'padding:8px 10px;border-radius:8px;background:#eff6ff;border:1px solid #bfdbfe;font-size:12px;color:#1e40af;margin-bottom:10px;text-align:center';
-    el.textContent = '\uD83D\uDC65 '+_enh.fakePer+' Fake Members werden erstellt...';
-    doneBtn.parentElement.insertBefore(el, doneBtn);
-    try {
-        var r = await API.post('/admin/communities/seed-fake-members', {
-            webapp_ids: _enh.createdIds, language: lang, count_per_community: _enh.fakePer
-        });
-        el.style.background='#f0fdf4'; el.style.borderColor='#bbf7d0'; el.style.color='#15803d';
-        el.innerHTML = '\u2705 <strong>'+(r?.total_fake_members||0)+' Fake Members</strong> erstellt';
-    } catch(e) {
-        el.style.background='#fef2f2'; el.style.borderColor='#fecaca'; el.style.color='#b91c1c';
-        el.textContent = '\u26A0\uFE0F Fake Members fehlgeschlagen';
-    }
-}
-
-var _origPost = window.API?.post;
-if(_origPost){
-    window.API.post = async function(url){
-        var result = await _origPost.apply(this, arguments);
-        if(url === '/admin/communities/bulk-create' && result?.results){
-            _enh.createdIds = result.results.map(function(r){ return r.webapp_id; }).filter(Boolean);
-        }
-        return result;
-    };
 }
 
 })();
