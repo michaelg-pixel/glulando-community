@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Route Loader v7.3
+ * glulando.de — Route Loader v7.4
+ * v7.4: + routes-cross-community.php (KI-Cross-Community-Funnel)
  * v7.3: + routes-refund.php (3-Stufen R\u00fcckgabe-Flow f\u00fcr Kurse)
  * v7.2: + routes-group-invitations.php (Member-zu-Member Gruppeneinladungen)
  * v7.1: + routes-sales.php (Sales-Tracking + Admin-Sales-Stats)
@@ -23,6 +24,7 @@ return function (\Glulando\Core\Router $router) {
     (require $dir . '/routes-hub.php')($router);
     (require $dir . '/routes-push.php')($router);
     (require $dir . '/routes-group-invitations.php')($router);
+    (require $dir . '/routes-cross-community.php')($router);
     (require $dir . '/routes-proactive.php')($router);
     (require $dir . '/routes-bubble.php')($router);
     (require $dir . '/routes-bubble-enhanced.php')($router);
