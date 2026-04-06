@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando — Admin Content Routes v2.0
+ * glulando — Admin Content Routes v2.1
+ * v2.1: + GET /fake-members/communities (Community-Auswahl fuer Fake Members)
  * v2.0: + fake-members/refresh-avatars
- * v1.9: + fake-members/{id} update (bio, name)
  */
 
 use Glulando\Controllers\CourseController;
@@ -74,6 +74,7 @@ return function ($r) {
     $r->post('/community-autopost/autopilot/analyze', [AutoPostAutopilotController::class, 'analyze']);
     $r->post('/community-autopost/autopilot/toggle', [AutoPostAutopilotController::class, 'toggle']);
     // Fake Community Members — static routes BEFORE {id}
+    $r->get('/fake-members/communities', [FakeMemberController::class, 'communities']);
     $r->get('/fake-members', [FakeMemberController::class, 'index']);
     $r->get('/fake-members/config', [FakeMemberController::class, 'getConfig']);
     $r->post('/fake-members/config', [FakeMemberController::class, 'saveConfig']);
