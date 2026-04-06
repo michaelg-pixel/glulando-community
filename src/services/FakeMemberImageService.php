@@ -1,9 +1,8 @@
 <?php
 /**
- * glulando.de — FakeMemberImageService v1.0
- * Generates KI images for fake member posts via fal.ai Flux.
- * Only runs if admin has enabled fake_members_ai_images + fal.ai key exists.
- * ~25% of posts get an image — only when the topic fits.
+ * glulando.de — FakeMemberImageService v2.0
+ * v2.0: Country-aware — länderspezifische Bildthemen + Kontext im Prompt
+ * v1.0: KI-Bilder via fal.ai Flux für Fake Member Posts
  */
 namespace Glulando\Services;
 
@@ -13,51 +12,38 @@ class FakeMemberImageService
 {
     private Database $db;
 
-    /** Topics that benefit from images */
-    private const IMAGE_TOPICS = [
-        'erfolg','ergebnis','vorher','nachher','screenshot','tool','workspace',
-        'setup','workflow','dashboard','erfahrung','meilenstein','challenge',
-        'motivation','tipp','anleitung','behind the scenes','arbeitsplatz',
-        'routine','morgen','abend','strategie','content','social media',
-        'instagram','youtube','video','grafik','design','canva','laptop',
-        'buero','homeoffice','kaffee','natur','sport','fitness','essen',
-        'reise','team','community','feier','gewinn','umsatz','wachstum'
-    ];
-
     public function __construct() { $this->db = Database::getInstance(); }
 
     /**
      * Decide if this post should get an image, and generate one if yes.
-     * Returns ['media_url' => '/uploads/...', 'media_type' => 'image'] or null.
+     * v2.0: Uses member country for culturally appropriate images.
      */
     public function maybeGenerateImage(int $wid, string $postContent, object $member): ?array
     {
-        // Check if feature is enabled
         $cfg = $this->db->queryOne("SELECT fake_members_ai_images FROM community_ai_config WHERE webapp_id = ?", [$wid]);
         if (!$cfg || !$cfg->fake_members_ai_images) return null;
 
-        // Check if fal.ai key exists
         $falKey = IntegrationKeyHelper::getKeySafe('fal', $wid);
         if (empty($falKey)) return null;
 
-        // ~25% chance for an image (not every post)
         if (rand(1, 100) > 25) return null;
 
-        // Check if topic fits an image
+        /** v2.0: Country-aware topic matching */
+        $country = $member->country ?? 'DE';
+        $topics = FakeMemberLangPatch::imageTopics($country);
         $lower = mb_strtolower($postContent);
         $fits = false;
-        foreach (self::IMAGE_TOPICS as $topic) {
+        foreach ($topics as $topic) {
             if (str_contains($lower, $topic)) { $fits = true; break; }
         }
         if (!$fits) return null;
 
-        // Check credits
         $credits = new CreditService();
         $cost = $credits->getCost('fake_member_image', $wid) ?: 2;
         if (!$credits->webappHasCredits($wid, $cost)) return null;
 
-        // Generate image prompt from post content
-        $prompt = $this->buildImagePrompt($postContent, $member);
+        /** v2.0: Country context in image prompt */
+        $prompt = $this->buildImagePrompt($postContent, $member, $country);
 
         try {
             $fal = new FalAiService($falKey, 30);
@@ -72,15 +58,10 @@ class FakeMemberImageService
                 return null;
             }
 
-            $imageUrl = $result['data']['images'][0]['url'];
-
-            // Download image to server
-            $localPath = $this->downloadImage($imageUrl, $wid);
+            $localPath = $this->downloadImage($result['data']['images'][0]['url'], $wid);
             if (!$localPath) return null;
 
-            // Deduct credits
-            $credits->deductWebapp($wid, 'fake_member_image', "KI-Bild: {$member->display_name}");
-
+            $credits->deductWebapp($wid, 'fake_member_image', "KI-Bild: {$member->display_name} ({$country})");
             return ['media_url' => $localPath, 'media_type' => 'image'];
 
         } catch (\Throwable $e) {
@@ -89,12 +70,9 @@ class FakeMemberImageService
         }
     }
 
-    /**
-     * Build a clean image prompt from post content + member persona
-     */
-    private function buildImagePrompt(string $postContent, object $member): string
+    /** v2.0: Country-aware image prompt */
+    private function buildImagePrompt(string $postContent, object $member, string $country): string
     {
-        // Extract key theme (first 100 chars is enough for context)
         $snippet = mb_substr(strip_tags($postContent), 0, 100);
 
         $style = match ($member->persona_type) {
@@ -107,16 +85,16 @@ class FakeMemberImageService
             default => 'modern, clean, professional'
         };
 
+        $culturalHint = FakeMemberLangPatch::imageContextHint($country);
+
         return "Photo-realistic image for a social media community post about: \"{$snippet}\". "
             . "Style: {$style}. "
+            . "Setting: {$culturalHint} "
             . "No text overlay, no watermarks, no faces, no hands. "
             . "Clean composition, natural lighting, suitable for online business community. "
             . "High quality, modern aesthetic.";
     }
 
-    /**
-     * Download remote image to local server
-     */
     private function downloadImage(string $url, int $wid): ?string
     {
         try {
