@@ -1,14 +1,14 @@
 /**
- * admin-fake-members.js v5.0
+ * admin-fake-members.js v5.1
+ * v5.1: KI-Portraits Toggle — realistische Profilbilder via fal.ai
  * v5.0: Länderspezifische Fake Members — Country Selector, bis 2000, Flaggen-Badges
- * v4.7: Einstellungen speichern Button mit btn-primary
  */
 (function(){
 'use strict';
 var PERSONAS={motivator:{l:'Motivator',i:'&#128170;',c:'#22c55e'},questioner:{l:'Fragensteller',i:'&#10067;',c:'#3b82f6'},expert:{l:'Experte',i:'&#127891;',c:'#8b5cf6'},newbie:{l:'Neuling',i:'&#128075;',c:'#f59e0b'},storyteller:{l:'Erz\u00e4hler',i:'&#128214;',c:'#ec4899'},challenger:{l:'Challenger',i:'&#127942;',c:'#ef4444'}};
 var COUNT_OPTIONS=[5,10,20,30,50,75,100,150,200,300,500,750,1000,1500,2000];
 var creditCost=1;var _allMembers=[];var _countries={};var _countryFilter='ALL';
-var STATUS_MSGS=['&#129302; KI erstellt Pers\u00f6nlichkeiten...','&#9998; Schreibstile werden generiert...','&#127912; Avatare werden zusammengestellt...','&#128100; Bios werden geschrieben...','&#127891; Personas werden zugewiesen...','&#128172; Jedes Profil bekommt eigenen Charakter...','&#128640; Community-Mitglieder erwachen zum Leben...','&#127775; Fast geschafft...','&#128161; Interessen werden verteilt...','&#127793; Deine Community w\u00e4chst...'];
+var STATUS_MSGS=['&#129302; KI erstellt Pers\u00f6nlichkeiten...','&#9998; Schreibstile werden generiert...','&#127912; Avatare werden zusammengestellt...','&#128247; KI-Portraits werden generiert...','&#128100; Bios werden geschrieben...','&#127891; Personas werden zugewiesen...','&#128172; Jedes Profil bekommt eigenen Charakter...','&#128640; Community-Mitglieder erwachen zum Leben...','&#127775; Fast geschafft...','&#128161; Interessen werden verteilt...','&#127793; Deine Community w\u00e4chst...'];
 
 var sty=document.createElement('style');sty.textContent='.fm-overlay{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px;animation:fmFI .2s}.fm-modal{background:var(--bg-card,#fff);border-radius:16px;width:100%;max-width:420px;padding:24px 20px 20px;position:relative;animation:fmSU .25s;max-height:90vh;overflow-y:auto}.fm-modal-close{position:absolute;top:10px;right:14px;background:none;border:none;font-size:20px;color:#94a3b8;cursor:pointer}.fm-status{font-size:13px;color:var(--primary);margin-top:8px;min-height:20px;transition:opacity .3s}.fm-country-badge{font-size:10px;padding:1px 5px;border-radius:3px;background:rgba(59,130,246,.08);color:#3b82f6;font-weight:600;margin-left:4px}.fm-filter-btn{padding:4px 10px;border-radius:6px;border:1px solid var(--border);background:transparent;font-size:12px;cursor:pointer;white-space:nowrap;transition:all .15s}.fm-filter-btn.active{background:var(--primary);color:#fff;border-color:var(--primary)}@keyframes fmFI{from{opacity:0}to{opacity:1}}@keyframes fmSU{from{transform:translateY(16px);opacity:0}to{transform:translateY(0);opacity:1}}@media(max-width:480px){.fm-modal{max-width:100%;border-radius:12px;padding:20px 16px 16px}}';
 document.head.appendChild(sty);
@@ -20,7 +20,8 @@ function countryLabel(code){var c=_countries[code];return c?c.flag+' '+c.label:c
 
 function memberCard(m){
  var p=PERSONAS[m.persona_type]||PERSONAS.motivator;var avUrl=H.esc(m.avatar_url||'');var cc=m.country||'DE';
- return '<div class="fm-card" data-id="'+m.id+'" style="padding:10px;border:1px solid var(--border);border-radius:10px;background:'+(m.is_active?'transparent':'rgba(0,0,0,.03)')+';opacity:'+(m.is_active?'1':'.5')+';display:flex;align-items:center;gap:8px;cursor:pointer;transition:box-shadow .2s"><img src="'+avUrl+'" style="width:36px;height:36px;border-radius:50%;object-fit:cover;flex-shrink:0" onerror="this.style.display=\'none\'"><div style="flex:1;min-width:0"><div style="font-weight:600;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+H.esc(m.display_name)+' <span style="font-size:10px;padding:1px 5px;border-radius:3px;background:'+p.c+'18;color:'+p.c+';font-weight:600">'+p.l+'</span> <span class="fm-country-badge">'+countryFlag(cc)+'</span></div><div class="text-sm text-muted" style="font-size:11px;overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical">'+(m.bio?H.esc(m.bio):'')+'</div>'+(m.writing_style?'<div style="font-size:10px;color:#8b5cf6;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">&#9998; '+H.esc(m.writing_style)+'</div>':'')+'</div><button class="btn btn-ghost btn-sm fm-toggle" style="padding:2px 6px;font-size:12px">'+(m.is_active?'&#9899;':'&#9898;')+'</button><button class="btn btn-ghost btn-sm fm-delete" style="padding:2px 6px;font-size:12px;color:#ef4444">&#128465;</button></div>';
+ var isPortrait=avUrl&&avUrl.indexOf('/portraits/')!==-1;
+ return '<div class="fm-card" data-id="'+m.id+'" style="padding:10px;border:1px solid var(--border);border-radius:10px;background:'+(m.is_active?'transparent':'rgba(0,0,0,.03)')+';opacity:'+(m.is_active?'1':'.5')+';display:flex;align-items:center;gap:8px;cursor:pointer;transition:box-shadow .2s"><img src="'+avUrl+'" style="width:36px;height:36px;border-radius:50%;object-fit:cover;flex-shrink:0;'+(isPortrait?'border:2px solid var(--primary)':'')+'" onerror="this.style.display=\'none\'"><div style="flex:1;min-width:0"><div style="font-weight:600;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+H.esc(m.display_name)+' <span style="font-size:10px;padding:1px 5px;border-radius:3px;background:'+p.c+'18;color:'+p.c+';font-weight:600">'+p.l+'</span> <span class="fm-country-badge">'+countryFlag(cc)+'</span>'+(isPortrait?' <span style="font-size:9px;color:var(--primary)" title="KI-Portrait">&#128247;</span>':'')+'</div><div class="text-sm text-muted" style="font-size:11px;overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical">'+(m.bio?H.esc(m.bio):'')+'</div>'+(m.writing_style?'<div style="font-size:10px;color:#8b5cf6;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">&#9998; '+H.esc(m.writing_style)+'</div>':'')+'</div><button class="btn btn-ghost btn-sm fm-toggle" style="padding:2px 6px;font-size:12px">'+(m.is_active?'&#9899;':'&#9898;')+'</button><button class="btn btn-ghost btn-sm fm-delete" style="padding:2px 6px;font-size:12px;color:#ef4444">&#128465;</button></div>';
 }
 
 function openEditModal(memberId){
@@ -33,7 +34,7 @@ function openEditModal(memberId){
  ov.addEventListener('click',function(e){if(e.target===ov)ov.remove();});
  ov.querySelector('.fm-modal-close').onclick=function(){ov.remove();};
  ov.querySelector('#fm-edit-cancel').onclick=function(){ov.remove();};
- ov.querySelector('#fm-edit-refresh-av').onclick=async function(){this.disabled=true;this.textContent='...';await API.patch('/admin/fake-members/'+m.id,{refresh_avatar:true});Toast.success('Neues Avatar!');await refreshMembers();this.disabled=false;this.textContent='&#127922; Neues Avatar';};
+ ov.querySelector('#fm-edit-refresh-av').onclick=async function(){this.disabled=true;this.textContent='&#128247; Generiere...';await API.patch('/admin/fake-members/'+m.id,{refresh_avatar:true});Toast.success('Neues Avatar!');await refreshMembers();ov.remove();};
  ov.querySelector('#fm-edit-save').onclick=async function(){var btn=this;btn.disabled=true;var pl={display_name:ov.querySelector('#fm-edit-name').value.trim(),bio:ov.querySelector('#fm-edit-bio').value,writing_style:ov.querySelector('#fm-edit-style').value,persona_type:ov.querySelector('#fm-edit-persona').value};if(!pl.display_name){Toast.error('Name leer');btn.disabled=false;return;}var r=await API.patch('/admin/fake-members/'+m.id,pl);if(r){Toast.success('Aktualisiert!');ov.remove();refreshMembers();}else btn.disabled=false;};
 }
 
@@ -60,7 +61,6 @@ function bindCardEvents(){
   openEditModal(id);};
  var delAll=document.getElementById('fm-delete-all');
  if(delAll)delAll.onclick=async function(){if(!confirm('ALLE l\u00f6schen?'))return;delAll.disabled=true;await API.post('/admin/fake-members/delete-all');refreshMembers();};
- // Country filter buttons
  document.querySelectorAll('.fm-filter-btn').forEach(function(btn){btn.onclick=function(){_countryFilter=btn.dataset.filter;var mDiv=document.getElementById('fm-members');if(mDiv){mDiv.innerHTML=renderMemberList(_allMembers);bindCardEvents();}};});
 }
 
@@ -84,26 +84,28 @@ function countrySelect(countries){
 function bindEvents(currentTotal,countries){
  var enCb=document.getElementById('fm-enabled');
  if(enCb)enCb.onchange=function(){var bg=enCb.parentElement.querySelector('.tog-bg'),dot=enCb.parentElement.querySelector('.tog-dot');if(bg)bg.style.background=enCb.checked?'var(--primary)':'#ccc';if(dot)dot.style.left=enCb.checked?'22px':'2px';var cfg=document.getElementById('fm-config');if(cfg)cfg.style.display=enCb.checked?'':'none';};
- bindToggle('fm-retire');bindToggle('fm-ai-images');
+ bindToggle('fm-retire');bindToggle('fm-ai-images');bindToggle('fm-ai-portraits');
  var retCb=document.getElementById('fm-retire');
  if(retCb){var origHandler=retCb.onchange;retCb.onchange=function(){if(origHandler)origHandler.call(this);var opts=document.getElementById('fm-retire-opts');if(opts)opts.style.display=retCb.checked?'':'none';};}
  var saveBtn=document.getElementById('fm-save-cfg');
- if(saveBtn)saveBtn.onclick=async function(){saveBtn.disabled=true;saveBtn.textContent='...';await API.post('/admin/fake-members/config',{fake_members_enabled:document.getElementById('fm-enabled')?.checked?1:0,fake_members_count:parseInt(document.getElementById('fm-count')?.value)||5,fake_members_auto_retire:document.getElementById('fm-retire')?.checked?1:0,fake_members_retire_threshold:parseInt(document.getElementById('fm-threshold')?.value)||10,fake_members_min_active:parseInt(document.getElementById('fm-min-active')?.value??5),fake_members_ai_images:document.getElementById('fm-ai-images')?.checked?1:0});Toast.success('Gespeichert!');saveBtn.disabled=false;saveBtn.textContent='Einstellungen speichern';};
+ if(saveBtn)saveBtn.onclick=async function(){saveBtn.disabled=true;saveBtn.textContent='...';await API.post('/admin/fake-members/config',{fake_members_enabled:document.getElementById('fm-enabled')?.checked?1:0,fake_members_count:parseInt(document.getElementById('fm-count')?.value)||5,fake_members_auto_retire:document.getElementById('fm-retire')?.checked?1:0,fake_members_retire_threshold:parseInt(document.getElementById('fm-threshold')?.value)||10,fake_members_min_active:parseInt(document.getElementById('fm-min-active')?.value??5),fake_members_ai_images:document.getElementById('fm-ai-images')?.checked?1:0,fake_members_ai_portraits:document.getElementById('fm-ai-portraits')?.checked?1:0});Toast.success('Gespeichert!');saveBtn.disabled=false;saveBtn.textContent='Einstellungen speichern';};
  var genBtn=document.getElementById('fm-generate');
  if(genBtn)genBtn.onclick=async function(){
   var target=parseInt(document.getElementById('fm-count')?.value)||5;var needed=Math.max(0,target-currentTotal);
   var country=document.getElementById('fm-country')?.value||'DE';var cLabel=countryLabel(country);
   if(needed===0){Toast.success('Bereits '+currentTotal+' Profile vorhanden!');return;}
-  if(!confirm(needed+' Profile ('+cLabel+') generieren?\nKosten: '+(needed*creditCost)+' Credits'))return;
+  var hasPortrait=document.getElementById('fm-ai-portraits')?.checked;
+  var costInfo=needed+' Profile ('+cLabel+') generieren?\nKosten: '+(needed*creditCost)+' Credits'+(hasPortrait?'\n+ KI-Portraits (je ~2 Credits extra)':'');
+  if(!confirm(costInfo))return;
   genBtn.disabled=true;
   var prog=document.getElementById('fm-progress'),progText=document.getElementById('fm-prog-text'),progPct=document.getElementById('fm-prog-pct'),progBar=document.getElementById('fm-prog-bar'),statusEl=document.getElementById('fm-status');
   if(prog)prog.style.display='block';
   var msgIdx=0;if(statusEl)statusEl.innerHTML=STATUS_MSGS[0];
   var statusIv=setInterval(function(){msgIdx=(msgIdx+1)%STATUS_MSGS.length;if(statusEl){statusEl.style.opacity='0';setTimeout(function(){statusEl.innerHTML=STATUS_MSGS[msgIdx];statusEl.style.opacity='1';},300);}},3000);
   var created=0,batches=Math.ceil(needed/10);
-  for(var i=0;i<batches;i++){var bs=Math.min(10,needed-created);if(progText)progText.textContent='Batch '+(i+1)+'/'+batches+' ('+bs+' '+cLabel+')...';if(progPct)progPct.textContent=Math.round(created/needed*100)+'%';if(progBar)progBar.style.width=Math.round(created/needed*100)+'%';
+  for(var i=0;i<batches;i++){var bs=Math.min(10,needed-created);if(progText)progText.textContent='Batch '+(i+1)+'/'+batches+' ('+bs+' '+cLabel+')'+(hasPortrait?' + Portraits':'')+'...';if(progPct)progPct.textContent=Math.round(created/needed*100)+'%';if(progBar)progBar.style.width=Math.round(created/needed*100)+'%';
    try{var r=await API.post('/admin/fake-members/generate',{count:bs,country:country});if(r?.created?.length)created+=r.created.length;}catch(e){if(progText)progText.textContent='Fehler Batch '+(i+1);await new Promise(function(res){setTimeout(res,1000);});}
-   if(i<batches-1)await new Promise(function(res){setTimeout(res,500);});}
+   if(i<batches-1)await new Promise(function(res){setTimeout(res,hasPortrait?1500:500);});}
   clearInterval(statusIv);if(progPct)progPct.textContent='100%';if(progBar)progBar.style.width='100%';if(progText)progText.textContent='\u2713 '+created+' Profile erstellt!';if(statusEl)statusEl.innerHTML='&#127881; Fertig!';
   if(created>0)Toast.success(created+' Fake Members ('+cLabel+') generiert!');genBtn.disabled=false;currentTotal+=created;await refreshMembers();
   var grid=document.getElementById('fm-grid');if(grid)grid.scrollIntoView({behavior:'smooth',block:'start'});
@@ -121,14 +123,17 @@ window._loadFakeMembers=function(parentEl){
   var imgCost=cfg.credit_cost_per_image||2;var falAvail=cfg.fal_key_available||false;
   var retireThreshold=cfg.fake_members_retire_threshold||10;var minActive=cfg.fake_members_min_active??5;
   var wrap=document.createElement('div');wrap.id='fm-section';wrap.style.marginTop='24px';
-  var imgNote=falAvail?'&#128142; '+imgCost+' Credits pro Bild \u00b7 ~25% der Posts bekommen ein KI-Bild':'&#9888; Fal.ai Key fehlt \u2014 bitte unter Integrationen eintragen';
-  var imgToggle=tog('fm-ai-images','KI-Bilder in Posts','Fake Members posten automatisch passende KI-generierte Bilder',cfg.fake_members_ai_images,!falAvail);
+  var imgNote=falAvail?'&#128142; '+imgCost+' Credits pro Bild':'&#9888; Fal.ai Key fehlt \u2014 bitte unter Integrationen eintragen';
+  var imgToggle=tog('fm-ai-images','KI-Bilder in Posts','~25% der Posts bekommen ein KI-generiertes Bild',cfg.fake_members_ai_images,!falAvail);
+  var portraitToggle=tog('fm-ai-portraits','&#128247; KI-Portraits','Realistische, l\u00e4nderspezifische Profilfotos statt Cartoon-Avatare',cfg.fake_members_ai_portraits,!falAvail);
   wrap.innerHTML='<div class="card mb-4"><div class="card-header" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px"><h3 style="margin:0">&#129302; Community Seeding</h3><span class="text-sm text-muted" id="fm-stats">'+active+'/'+total+' aktiv \u00b7 '+realActive+' echte \u00b7 '+(data.activities_7d||0)+' Aktionen (7T)</span></div><div class="card-body">'+
    tog('fm-enabled','Fake Members aktivieren','KI-Phantom-Nutzer mit eigenem Schreibstil &amp; Avataren',cfg.fake_members_enabled)+
    '<div id="fm-config" style="'+(cfg.fake_members_enabled?'':'display:none')+'"><div style="margin-top:14px"><label class="form-label">Wie viele Fake Members?</label><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><select class="form-input" id="fm-count" style="max-width:160px">'+COUNT_OPTIONS.map(function(n){return '<option value="'+n+'"'+(n==(cfg.fake_members_count||5)?' selected':'')+'>'+n+'</option>';}).join('')+'</select><button class="btn btn-primary btn-sm" id="fm-generate" style="white-space:nowrap">&#9889; Generieren</button></div><div class="text-sm text-muted" style="margin-top:4px">&#128142; '+creditCost+' Credit pro Profil</div></div>'+
    countrySelect(_countries)+
    '<div id="fm-progress" style="display:none;margin-top:12px"><div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:4px"><span id="fm-prog-text">Generiere...</span><span id="fm-prog-pct">0%</span></div><div style="height:6px;background:var(--border);border-radius:3px;overflow:hidden"><div id="fm-prog-bar" style="height:100%;width:0%;background:var(--primary);border-radius:3px;transition:width .3s"></div></div><div class="fm-status" id="fm-status"></div></div>'+
-   '<div style="margin-top:14px">'+imgToggle+'</div><div class="text-sm text-muted" style="margin-top:4px;font-size:12px">'+imgNote+'</div>'+
+   '<div style="margin-top:14px">'+portraitToggle+'</div>'+
+   '<div style="margin-top:6px">'+imgToggle+'</div>'+
+   '<div class="text-sm text-muted" style="margin-top:4px;font-size:12px">'+imgNote+'</div>'+
    '<div style="margin-top:14px">'+tog('fm-retire','Auto-R\u00fcckzug','Gradueller R\u00fcckzug wenn echte Members aktiv werden',cfg.fake_members_auto_retire)+'</div>'+
    '<div id="fm-retire-opts" style="'+(cfg.fake_members_auto_retire?'':'display:none')+';margin-top:10px;padding:12px 14px;background:var(--bg,#f8fafc);border-radius:10px;border:1px solid var(--border)"><div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><div class="form-group" style="margin:0"><label class="form-label" style="font-size:12px">R\u00fcckzug ab ... echten Members</label><input class="form-input" type="number" id="fm-threshold" value="'+retireThreshold+'" min="3" max="100" style="font-size:13px"></div><div class="form-group" style="margin:0"><label class="form-label" style="font-size:12px">Mindestens ... Fakes behalten</label><input class="form-input" type="number" id="fm-min-active" value="'+minActive+'" min="0" max="50" style="font-size:13px"></div></div><div class="text-sm text-muted" style="margin-top:6px">Aktuell <strong>'+realActive+'</strong> echte aktive Members (Login &lt; 14 Tage).</div></div>'+
    '<button class="btn btn-primary btn-sm" id="fm-save-cfg" style="margin-top:12px">Einstellungen speichern</button>'+
