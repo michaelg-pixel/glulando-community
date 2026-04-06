@@ -1,10 +1,8 @@
 /**
- * glulando — Community Helpers v3.4
- * v3.4: + data-author-id auf comment-node (fuer AI-Labels EU AI Act Art. 50)
+ * glulando — Community Helpers v3.5
+ * v3.5: AI-Badge DIREKT in renderCommentNode eingebaut (kein nachtraegliches Patchen)
+ * v3.4: + data-author-id auf comment-node
  * v3.3: Avatar-Bild in Kommentaren
- * v3.2: KI-Button aus Kommentaren entfernt
- * v3.1: Senden-Button + Input sofort disabled bei Kommentar-Submit
- * v3.0: KI-Button nur unter fremden Kommentaren + Kommentar-Debounce
  */
 
 function glTime(dateStr) {
@@ -34,6 +32,14 @@ if (typeof H !== 'undefined') H.ago = glTime;
 const REACTIONS = {like:'\u2764\uFE0F', fire:'\uD83D\uDD25', lightbulb:'\uD83D\uDCA1', clap:'\uD83D\uDC4F', target:'\uD83C\uDFAF'};
 const LINKED_ICONS = {course:'\uD83C\uDF93',webinar:'\uD83C\uDF99\uFE0F',vsl:'\uD83C\uDFAC',coaching:'\uD83D\uDC65'};
 const LINKED_LABELS = {course:'Zum Kurs',webinar:'Zum Webinar',vsl:'Zum Video',coaching:'Zum Coaching'};
+
+/** v3.5: Inline AI-Badge fuer Fake-Member-Inhalte */
+function _aiBadgeHtml(authorId, small) {
+    if (!authorId || parseInt(authorId, 10) < 900000) return '';
+    var lbl = (window.GL_LANG || 'de') === 'en' ? 'AI' : 'KI';
+    var cls = small ? 'ai-badge ai-badge-sm' : 'ai-badge';
+    return ' <span class="' + cls + '" title="' + ((window.GL_LANG || 'de') === 'en' ? 'AI-generated content' : 'KI-generierter Inhalt') + '">\u{1F916} ' + lbl + '</span>';
+}
 
 function renderContent(text, authorRole) {
     if (!text) return '';
@@ -87,7 +93,7 @@ function buildCommentTree(comments) {
     return roots;
 }
 
-/** v3.4: + data-author-id fuer AI-Labels */
+/** v3.5: AI-Badge direkt im HTML wenn authorId >= 900000 */
 function renderCommentNode(c, postId, depth, isAdmin) {
     const indent = Math.min(depth, 2) * 24;
     const aInit = (c.author?.name||'?')[0].toUpperCase();
@@ -95,14 +101,15 @@ function renderCommentNode(c, postId, depth, isAdmin) {
     const nameSlug = (c.author?.name||'').replace(/\s+/g,'').substring(0,20);
     const canDel = c.is_mine || isAdmin;
     const authorId = c.author?.id || '';
+    const badge = _aiBadgeHtml(authorId, true);
     const avatarHtml = (c.author?.avatar && c.author.avatar.length > 4)
         ? `<img src="${H.esc(c.author.avatar)}" style="width:28px;height:28px;border-radius:50%;object-fit:cover;display:block;" loading="lazy">`
         : aInit;
-    let html = `<div class="comment-node" data-cid="${c.id}" data-author-id="${authorId}" style="padding-left:${indent}px;margin-bottom:10px">
+    let html = `<div class="comment-node" data-cid="${c.id}" data-author-id="${authorId}" data-ai-labeled="${badge?'1':''}" style="padding-left:${indent}px;margin-bottom:10px">
         <div class="flex gap-2">
             <div class="avatar" style="width:28px;height:28px;font-size:11px;flex-shrink:0;overflow:hidden;">${avatarHtml}</div>
             <div style="flex:1;min-width:0">
-                <div class="text-sm"><strong>${aName}</strong> <span class="text-muted">${glTime(c.created_at)}</span></div>
+                <div class="text-sm"><strong>${aName}</strong>${badge} <span class="text-muted">${glTime(c.created_at)}</span></div>
                 <div class="text-sm" style="white-space:pre-wrap;margin-top:2px">${renderContent(c.content,'member')}</div>
                 <div class="flex gap-3" style="margin-top:4px">
                     <button class="reply-btn" data-cid="${c.id}" data-name="${H.esc(nameSlug)}" data-post="${postId}" style="background:none;border:none;color:var(--primary-light);font-size:12px;cursor:pointer;padding:2px 0;font-weight:600">\u21A9 Antworten</button>
