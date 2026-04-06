@@ -1,6 +1,7 @@
 /**
- * glulando — AI Transparency Labels v1.1
- * v1.1: FIX — korrekte Selektoren fuer WA-Feed (.wfc-name) + Kommentare (comment-node)
+ * glulando — AI Transparency Labels v1.2
+ * v1.2: + .wa-sender Selektor (WA Bubble Feed) + robustere Kommentar-Erkennung
+ * v1.1: + .wfc-name Selektor (WA Card Feed)
  * EU AI Act Art. 50: Kennzeichnung von KI-generierten Inhalten.
  */
 (function() {
@@ -25,20 +26,32 @@
         return b;
     }
 
+    // Name-Selektoren fuer alle Feed-Varianten (Prioritaet)
+    const NAME_SELECTORS = [
+        '.wa-sender',        // WA Bubble Feed
+        '.wfc-name',         // WA Card Feed (Space Feed)
+        '.cf-card-author',   // Community Card Feed
+        '.sp-msg-name',      // Space Messages
+        '.post-author-name'  // Fallback
+    ];
+
+    function findNameEl(container) {
+        for (const sel of NAME_SELECTORS) {
+            const el = container.querySelector(sel);
+            if (el) return el;
+        }
+        return null;
+    }
+
     // === Posts labeln (alle Feed-Varianten) ===
     function labelPosts() {
-        // Universeller Selektor: alle Elemente mit data-author-id
         document.querySelectorAll('[data-author-id]').forEach(el => {
             if (el.hasAttribute(ATTR)) return;
             const aid = parseInt(el.dataset.authorId, 10);
             if (!aid || aid < FAKE_THRESHOLD) return;
             el.setAttribute(ATTR, '1');
 
-            // Name-Element finden (verschiedene Feed-Layouts)
-            const nameEl = el.querySelector('.wfc-name')       // WA-Community-Feed
-                        || el.querySelector('.cf-card-author') // Card-Feed
-                        || el.querySelector('.sp-msg-name')    // Space-Messages
-                        || el.querySelector('.post-author-name');
+            const nameEl = findNameEl(el);
             if (nameEl && !nameEl.querySelector('.ai-badge')) {
                 nameEl.appendChild(makeBadge(false));
             }
@@ -47,18 +60,13 @@
 
     // === Kommentare labeln ===
     function labelComments() {
-        document.querySelectorAll('.comment-node').forEach(el => {
+        document.querySelectorAll('.comment-node[data-author-id]').forEach(el => {
             if (el.hasAttribute(ATTR)) return;
-
-            // Author-ID aus data-attribute oder aus dem DOM-Kontext
-            let aid = parseInt(el.dataset.authorId || '0', 10);
-
-            // Fallback: Name-Link/strong suchen und pruefen ob es ein bekannter Fake ist
-            // Fake-Member-Kommentare haben author.id >= 900000 im API-Response
-            // Da renderCommentNode kein data-author-id hat, patchen wir es dynamisch
+            const aid = parseInt(el.dataset.authorId, 10);
             if (!aid || aid < FAKE_THRESHOLD) return;
-
             el.setAttribute(ATTR, '1');
+
+            // In Kommentaren ist der Name im ersten <strong> Tag
             const nameEl = el.querySelector('strong');
             if (nameEl && !nameEl.querySelector('.ai-badge')) {
                 nameEl.appendChild(makeBadge(true));
@@ -68,8 +76,8 @@
 
     // === KI-Coach Bubble labeln ===
     function labelBubble() {
-        const headers = document.querySelectorAll('.bubble-header, .gl-bubble-header, .bubble-title, #gl-bubble-header, .gl-bubble-name');
-        headers.forEach(h => {
+        const selectors = '.bubble-header, .gl-bubble-header, .bubble-title, #gl-bubble-header, .gl-bubble-name';
+        document.querySelectorAll(selectors).forEach(h => {
             if (h.hasAttribute(ATTR)) return;
             h.setAttribute(ATTR, '1');
             if (!h.querySelector('.ai-badge-bubble')) {
@@ -81,7 +89,6 @@
             }
         });
 
-        // Disclosure-Footer
         const bubble = document.querySelector('#gl-bubble, .gl-bubble-container, .bubble-wrap');
         if (bubble && !bubble.querySelector('.ai-disclosure')) {
             const d = document.createElement('div');
@@ -111,8 +118,8 @@
         const s = document.createElement('style');
         s.id = 'ai-label-css';
         s.textContent = `
-.ai-badge{display:inline-flex;align-items:center;gap:2px;font-size:10px;font-weight:700;color:#8b5cf6;background:rgba(139,92,246,.1);padding:1px 7px;border-radius:6px;margin-left:5px;white-space:nowrap;vertical-align:middle;letter-spacing:.3px}
-.ai-badge-sm{font-size:9px;padding:1px 5px;margin-left:4px}
+.ai-badge{display:inline-flex;align-items:center;gap:2px;font-size:10px;font-weight:700;color:#8b5cf6;background:rgba(139,92,246,.12);padding:2px 8px;border-radius:6px;margin-left:6px;white-space:nowrap;vertical-align:middle;letter-spacing:.3px}
+.ai-badge-sm{font-size:9px;padding:1px 6px;margin-left:4px}
 .ai-badge-bubble{display:inline-flex;align-items:center;gap:2px;font-size:10px;font-weight:700;color:#8b5cf6;background:rgba(139,92,246,.15);padding:2px 8px;border-radius:6px;margin-left:8px;white-space:nowrap}
 .ai-disclosure{text-align:center;padding:4px 8px;font-size:10px;color:#94a3b8;border-top:1px solid rgba(148,163,184,.15);background:rgba(0,0,0,.02)}`;
         document.head.appendChild(s);
@@ -126,11 +133,11 @@
         labelGc();
     }
 
-    // Init + periodisch (fuer dynamisch geladene Inhalte)
+    // Init + 1.5s Intervall fuer dynamisch geladene Inhalte
     if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', () => setTimeout(run, 800));
+        document.addEventListener('DOMContentLoaded', () => setTimeout(run, 600));
     } else {
-        setTimeout(run, 800);
+        setTimeout(run, 600);
     }
-    setInterval(run, 2000);
+    setInterval(run, 1500);
 })();
