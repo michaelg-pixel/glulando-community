@@ -1,7 +1,8 @@
 /**
- * glulando — Community Helpers v3.3
- * v3.3: Avatar-Bild in Kommentaren (renderCommentNode nutzt c.author.avatar)
- * v3.2: KI-Button aus Kommentaren entfernt (Cron antwortet automatisch)
+ * glulando — Community Helpers v3.4
+ * v3.4: + data-author-id auf comment-node (fuer AI-Labels EU AI Act Art. 50)
+ * v3.3: Avatar-Bild in Kommentaren
+ * v3.2: KI-Button aus Kommentaren entfernt
  * v3.1: Senden-Button + Input sofort disabled bei Kommentar-Submit
  * v3.0: KI-Button nur unter fremden Kommentaren + Kommentar-Debounce
  */
@@ -86,17 +87,18 @@ function buildCommentTree(comments) {
     return roots;
 }
 
+/** v3.4: + data-author-id fuer AI-Labels */
 function renderCommentNode(c, postId, depth, isAdmin) {
     const indent = Math.min(depth, 2) * 24;
     const aInit = (c.author?.name||'?')[0].toUpperCase();
     const aName = H.esc(c.author?.name||'');
     const nameSlug = (c.author?.name||'').replace(/\s+/g,'').substring(0,20);
     const canDel = c.is_mine || isAdmin;
-    // v3.3: Avatar-Bild wenn vorhanden, sonst Initiale
+    const authorId = c.author?.id || '';
     const avatarHtml = (c.author?.avatar && c.author.avatar.length > 4)
         ? `<img src="${H.esc(c.author.avatar)}" style="width:28px;height:28px;border-radius:50%;object-fit:cover;display:block;" loading="lazy">`
         : aInit;
-    let html = `<div class="comment-node" data-cid="${c.id}" style="padding-left:${indent}px;margin-bottom:10px">
+    let html = `<div class="comment-node" data-cid="${c.id}" data-author-id="${authorId}" style="padding-left:${indent}px;margin-bottom:10px">
         <div class="flex gap-2">
             <div class="avatar" style="width:28px;height:28px;font-size:11px;flex-shrink:0;overflow:hidden;">${avatarHtml}</div>
             <div style="flex:1;min-width:0">
@@ -113,7 +115,6 @@ function renderCommentNode(c, postId, depth, isAdmin) {
     return html;
 }
 
-/* v3.1: Button + Input sofort disabled bei Kommentar-Submit */
 var _commentSending = {};
 function initCommentSection(sec, postId, reloadFn, isAdmin) {
     let replyParentId = null;
@@ -138,19 +139,15 @@ function initCommentSection(sec, postId, reloadFn, isAdmin) {
         const inp = sec.querySelector('.comment-input');
         const sendBtn = sec.querySelector('.send-c');
         const val = inp?.value?.trim(); if (!val) return;
-        /* v3.1: Sofort alles sperren */
         _commentSending[postId] = true;
         if (inp) inp.disabled = true;
         if (sendBtn) { sendBtn.disabled = true; sendBtn.style.opacity = '.5'; }
         const body = { content: val }; if (replyParentId) body.parent_id = replyParentId;
-        try {
-            await API.post(`/posts/${postId}/comments`, body);
-        } catch(e) { /* ignore */ }
+        try { await API.post(`/posts/${postId}/comments`, body); } catch(e) {}
         if (inp) { inp.value = ''; inp.disabled = false; }
         if (sendBtn) { sendBtn.disabled = false; sendBtn.style.opacity = '1'; }
         replyParentId = null;
         const indicator = sec.querySelector('.reply-indicator'); if (indicator) indicator.style.display = 'none';
-        /* v3.1: 500ms Cooldown bevor neuer Kommentar moeglich */
         setTimeout(() => { _commentSending[postId] = false; }, 500);
         reloadFn();
     };
