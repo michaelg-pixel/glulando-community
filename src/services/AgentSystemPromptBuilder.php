@@ -1,20 +1,11 @@
 <?php
 /**
- * glulando.de — Agent System Prompt Builder v2.2
- * v2.2: + SpaceRecommendationContext — Agent kennt Premium Spaces + empfiehlt dynamisch
- * v2.1: SalesIntelligencePrompt — Einwandbehandlung, Social Proof, Micro-Commitments
+ * glulando.de — Agent System Prompt Builder v2.3
+ * v2.3: i18n — Sprache aus coaching_agent_config.language / webapps.language
+ *        Nischen-Prompts werden mit Sprach-Override versehen statt komplett uebersetzt
+ * v2.2: + SpaceRecommendationContext
+ * v2.1: SalesIntelligencePrompt
  * v2.0: Kurs-Kontext
- *
- * Prompt-Schichten:
- *   1. Base-Prompt        — Rolle, App-Name, Grundverhalten
- *   2. Nischen-Prompt     — Zielgruppe, Kommunikationsstil, Grenzen
- *   3. Custom Skills      — via SkillPromptHelper::forAgent()
- *   4. Agent-Tools        — aktive Integrationen dieser WebApp
- *   5. Referral-Kontext   — Empfehlungsprogramm wenn aktiv
- *   6. Funnel-Kontext     — aktive Funnels mit Metriken + Analyse
- *   7. Performance-Kontext — Content-Performance, Benchmarks
- *   8. Sales-Intelligence — Kurse, Einwandbehandlung, Verkaufstechniken
- *   9. Space-Empfehlungen — Premium Spaces dynamisch empfehlen
  */
 
 namespace Glulando\Services;
@@ -30,9 +21,21 @@ class AgentSystemPromptBuilder
         $this->db = Database::getInstance();
     }
 
+    /**
+     * Ermittelt die Sprache: coaching_agent_config.language -> webapps.language -> 'de'
+     */
+    private function resolveLanguage(int $webappId): string
+    {
+        $cfg = $this->db->queryOne("SELECT language FROM coaching_agent_config WHERE webapp_id = ?", [$webappId]);
+        if ($cfg && $cfg->language && in_array($cfg->language, ['de','en'])) return $cfg->language;
+        $wa = $this->db->queryOne("SELECT language FROM webapps WHERE id = ?", [$webappId]);
+        return ($wa && $wa->language === 'en') ? 'en' : 'de';
+    }
+
     public function build(int $webappId, string $agentType, ?int $userId = null): string
     {
-        $prompt = $this->getBasePrompt($agentType, $webappId);
+        $lang = $this->resolveLanguage($webappId);
+        $prompt = $this->getBasePrompt($agentType, $webappId, $lang);
 
         $tools = $this->db->query(
             "SELECT * FROM agent_tools WHERE webapp_id = ? AND active = 1 AND FIND_IN_SET(?, agent_types) > 0 ORDER BY provider_name, tool_name",
@@ -40,41 +43,33 @@ class AgentSystemPromptBuilder
         );
 
         if (!empty($tools)) {
-            $prompt .= "\n\n## Deine zusaetzlichen Faehigkeiten:\n";
+            $toolsHeader = $lang === 'en' ? "\n\n## Your additional capabilities:\n" : "\n\n## Deine zusaetzlichen Faehigkeiten:\n";
+            $prompt .= $toolsHeader;
             $byProvider = [];
             foreach ($tools as $tool) $byProvider[$tool->provider_name][] = $tool;
             foreach ($byProvider as $provider => $providerTools) {
                 $prompt .= "\n### {$provider}\n";
                 foreach ($providerTools as $t) {
                     if ($t->prompt_extension) { $prompt .= "{$t->prompt_extension}\n"; }
-                    else { $prompt .= "- **{$t->tool_name}**: {$t->tool_description}\n"; if ($t->trigger_condition) $prompt .= "  \u2192 {$t->trigger_condition}\n"; }
-                    if ($t->credits_per_use > 0) $prompt .= "  Kosten: {$t->credits_per_use} Credits pro Nutzung\n";
+                    else { $prompt .= "- **{$t->tool_name}**: {$t->tool_description}\n"; if ($t->trigger_condition) $prompt .= "  \u{2192} {$t->trigger_condition}\n"; }
+                    $costLabel = $lang === 'en' ? 'Cost' : 'Kosten';
+                    if ($t->credits_per_use > 0) $prompt .= "  {$costLabel}: {$t->credits_per_use} Credits\n";
                 }
             }
-            $prompt .= "\nNutze diese Faehigkeiten proaktiv wenn sie zum Kontext passen.";
-            $prompt .= "\nPruefe immer zuerst ob der User genug Credits hat bevor du eine kostenpflichtige Aktion ausfuehrst.";
+            $prompt .= $lang === 'en'
+                ? "\nUse these capabilities proactively when they fit the context.\nAlways check if the user has enough credits before performing a paid action."
+                : "\nNutze diese Faehigkeiten proaktiv wenn sie zum Kontext passen.\nPruefe immer zuerst ob der User genug Credits hat bevor du eine kostenpflichtige Aktion ausfuehrst.";
         }
 
         if (in_array($agentType, ['coach', 'support', 'navigator'])) {
-            $prompt .= $this->buildReferralContext($webappId, $userId);
+            $prompt .= $this->buildReferralContext($webappId, $userId, $lang);
         }
 
         $prompt .= FunnelAgentContext::forAgent($webappId, $agentType);
         $prompt .= ContentPerformanceAgentContext::forAgent($webappId, $agentType);
 
-        // v2.1: Sales Intelligence
-        try {
-            $prompt .= SalesIntelligencePrompt::build($webappId, $userId);
-        } catch (\Throwable $e) {
-            error_log("SalesIntelligence Error: " . $e->getMessage());
-        }
-
-        // v2.2: Premium Space Empfehlungen
-        try {
-            $prompt .= SpaceRecommendationContext::forAgent($webappId, $userId);
-        } catch (\Throwable $e) {
-            error_log("SpaceRecommendation Error: " . $e->getMessage());
-        }
+        try { $prompt .= SalesIntelligencePrompt::build($webappId, $userId); } catch (\Throwable $e) { error_log("SalesIntelligence Error: " . $e->getMessage()); }
+        try { $prompt .= SpaceRecommendationContext::forAgent($webappId, $userId); } catch (\Throwable $e) { error_log("SpaceRecommendation Error: " . $e->getMessage()); }
 
         return $prompt;
     }
@@ -90,40 +85,73 @@ class AgentSystemPromptBuilder
         return $definitions;
     }
 
-    private function buildReferralContext(int $webappId, ?int $userId): string
+    private function buildReferralContext(int $webappId, ?int $userId, string $lang): string
     {
         $rs = $this->db->query("SELECT * FROM referral_settings WHERE webapp_id = ? AND enabled = 1", [$webappId]);
         if (empty($rs)) return '';
         $s = $rs[0];
-        $block = "\n\n## Empfehlungsprogramm\n"
-            . "Members verdienen **{$s->reward_credits} Credits** und **{$s->reward_xp} XP** fuer jede erfolgreiche Empfehlung.\n"
-            . "Link unter 'Empfehlungen' im Menue.\n"
-            . "Erwaehne es nur wenn Member zufrieden ist oder danach fragt.\n";
+
+        if ($lang === 'en') {
+            $block = "\n\n## Referral Program\n"
+                . "Members earn **{$s->reward_credits} Credits** and **{$s->reward_xp} XP** for every successful referral.\n"
+                . "Link under 'Referrals' in the menu.\n"
+                . "Only mention it when a member is satisfied or asks about it.\n";
+        } else {
+            $block = "\n\n## Empfehlungsprogramm\n"
+                . "Members verdienen **{$s->reward_credits} Credits** und **{$s->reward_xp} XP** fuer jede erfolgreiche Empfehlung.\n"
+                . "Link unter 'Empfehlungen' im Menue.\n"
+                . "Erwaehne es nur wenn Member zufrieden ist oder danach fragt.\n";
+        }
+
         if ($userId) {
             $aff = $this->db->query("SELECT promo_code, total_clicks, total_sales, credits_earned FROM affiliates WHERE user_id = ? AND webapp_id = ?", [$userId, $webappId]);
             if (!empty($aff)) {
                 $a = $aff[0]; $webapp = $this->db->query("SELECT subdomain FROM webapps WHERE id = ?", [$webappId]); $sub = $webapp[0]->subdomain ?? 'app';
-                $block .= "Member-Link: https://{$sub}.glulando.de/ref/{$a->promo_code} ({$a->total_sales} Empfehlungen)\n";
-            } else { $block .= "Member nimmt noch nicht teil.\n"; }
+                $refLabel = $lang === 'en' ? 'referrals' : 'Empfehlungen';
+                $block .= "Member-Link: https://{$sub}.glulando.de/ref/{$a->promo_code} ({$a->total_sales} {$refLabel})\n";
+            } else {
+                $block .= ($lang === 'en' ? "Member is not participating yet.\n" : "Member nimmt noch nicht teil.\n");
+            }
         }
         return $block;
     }
 
-    private function getBasePrompt(string $agentType, int $webappId): string
+    private function getBasePrompt(string $agentType, int $webappId, string $lang): string
     {
         $webapp = $this->db->queryOne("SELECT name, description, niche FROM webapps WHERE id = ?", [$webappId]);
         $appName = $webapp->name ?? 'glulando';
         $nichePrompt = NichePromptService::get($webapp->niche ?? '');
         $skillBlock = SkillPromptHelper::forAgent($webappId);
 
+        // v2.3: Sprach-Anweisung basierend auf Community-Sprache
+        $langInstr = $lang === 'en' ? 'Respond in English.' : 'Antworte auf Deutsch.';
+
         $base = match ($agentType) {
-            'coach' => "Du bist ein erfahrener persoenlicher Coach auf {$appName}. Du begleitest jeden Member individuell. Antworte auf Deutsch. Sei motivierend aber ehrlich. Gib konkrete Empfehlungen. Stelle nur eine Frage auf einmal.",
-            'content' => "Du bist ein Content-Spezialist auf {$appName}. Du erstellst hochwertige Texte und Marketingmaterial. Antworte auf Deutsch.",
-            'sales' => "Du bist ein Sales-Experte auf {$appName}. Du hilfst bei Verkaufsstrategien und Kundengewinnung. Antworte auf Deutsch. Sei ueberzeugend aber authentisch.",
-            'support' => "Du bist der Support-Assistent von {$appName}. Hilf bei technischen Fragen. Sei freundlich und loesungsorientiert. Antworte auf Deutsch.",
-            'navigator' => "Du bist der KI Business Navigator auf {$appName}. Du analysierst Business-Ideen und fuehrst Tasks autonom aus. Antworte auf Deutsch. Sei proaktiv.",
-            default => "Du bist ein hilfreicher KI-Assistent auf {$appName}. Antworte auf Deutsch.",
+            'coach' => $lang === 'en'
+                ? "You are an experienced personal coach on {$appName}. You guide each member individually. {$langInstr} Be motivating but honest. Give specific recommendations. Ask only one question at a time."
+                : "Du bist ein erfahrener persoenlicher Coach auf {$appName}. Du begleitest jeden Member individuell. {$langInstr} Sei motivierend aber ehrlich. Gib konkrete Empfehlungen. Stelle nur eine Frage auf einmal.",
+            'content' => $lang === 'en'
+                ? "You are a content specialist on {$appName}. You create high-quality copy and marketing materials. {$langInstr}"
+                : "Du bist ein Content-Spezialist auf {$appName}. Du erstellst hochwertige Texte und Marketingmaterial. {$langInstr}",
+            'sales' => $lang === 'en'
+                ? "You are a sales expert on {$appName}. You help with sales strategies and customer acquisition. {$langInstr} Be persuasive but authentic."
+                : "Du bist ein Sales-Experte auf {$appName}. Du hilfst bei Verkaufsstrategien und Kundengewinnung. {$langInstr} Sei ueberzeugend aber authentisch.",
+            'support' => $lang === 'en'
+                ? "You are the support assistant for {$appName}. Help with technical questions. Be friendly and solution-oriented. {$langInstr}"
+                : "Du bist der Support-Assistent von {$appName}. Hilf bei technischen Fragen. Sei freundlich und loesungsorientiert. {$langInstr}",
+            'navigator' => $lang === 'en'
+                ? "You are the AI Business Navigator on {$appName}. You analyze business ideas and execute tasks autonomously. {$langInstr} Be proactive."
+                : "Du bist der KI Business Navigator auf {$appName}. Du analysierst Business-Ideen und fuehrst Tasks autonom aus. {$langInstr} Sei proaktiv.",
+            default => $lang === 'en'
+                ? "You are a helpful AI assistant on {$appName}. {$langInstr}"
+                : "Du bist ein hilfreicher KI-Assistent auf {$appName}. {$langInstr}",
         };
+
+        // v2.3: Wenn Sprache EN ist aber Nischen-Prompt deutsch,
+        // Sprachoverride voranstellen damit KI trotzdem auf Englisch antwortet
+        if ($lang === 'en' && $nichePrompt) {
+            $nichePrompt = "\n\n**IMPORTANT: The following coaching context may be written in German but you MUST respond in English at all times. Translate any German concepts naturally.**\n" . $nichePrompt;
+        }
 
         return $base . $nichePrompt . $skillBlock;
     }
