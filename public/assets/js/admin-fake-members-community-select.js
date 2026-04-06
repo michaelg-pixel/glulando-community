@@ -1,6 +1,6 @@
 /**
- * admin-fake-members-community-select.js v1.0
- * Community-Dropdown fuer Fake Members — waehle welche Community geseeded wird
+ * admin-fake-members-community-select.js v1.1
+ * v1.1: Fix — webapp_id immer als Query-Param (nie im Body), Default auf Community mit meisten Fake Members
  * Loads after: admin-fake-members.js
  */
 (function(){
@@ -12,7 +12,7 @@ if(!_origLoad) return;
 var _selectedWid = 0;
 var _communities = [];
 
-/* Patch API calls to include webapp_id for fake-member endpoints */
+/* Patch API calls — webapp_id IMMER als Query-Param, nie im Body (php://input Problem) */
 var _origGet = API.get, _origPost = API.post, _origPatch = API.patch, _origDel = API.del;
 
 function isFmUrl(url){ return typeof url === 'string' && url.indexOf('/fake-members') !== -1; }
@@ -23,38 +23,32 @@ function appendWid(url){
     return url + sep + 'webapp_id=' + _selectedWid;
 }
 
-function injectWid(data){
-    if(!_selectedWid) return data;
-    if(!data || typeof data !== 'object') data = {};
-    data.webapp_id = _selectedWid;
-    return data;
-}
-
 API.get = function(url){ return _origGet.call(this, appendWid(url)); };
 API.post = function(url, data){
-    if(isFmUrl(url)) return _origPost.call(this, url, injectWid(data));
-    return _origPost.apply(this, arguments);
+    return _origPost.call(this, appendWid(url), data);
 };
 API.patch = function(url, data){
-    if(isFmUrl(url)) return _origPatch.call(this, url, injectWid(data));
-    return _origPatch.apply(this, arguments);
+    return _origPatch.call(this, appendWid(url), data);
 };
 API.del = function(url){
     return _origDel.call(this, appendWid(url));
 };
 
 window._loadFakeMembers = async function(parentEl){
-    /* Load communities first */
     try {
         var r = await _origGet.call(API, '/admin/fake-members/communities');
         _communities = r?.communities || [];
     } catch(e){ _communities = []; }
 
     if(_communities.length > 1){
-        /* Set default to first community */
-        if(!_selectedWid) _selectedWid = _communities[0]?.id || 0;
+        /* Default: Community mit meisten Fake Members, sonst erste */
+        if(!_selectedWid){
+            var best = _communities.slice().sort(function(a,b){
+                return (b.fake_count||0) - (a.fake_count||0);
+            })[0];
+            _selectedWid = best?.id || _communities[0]?.id || 0;
+        }
 
-        /* Inject community selector */
         var sel = document.getElementById('fmcs-wrap');
         if(!sel){
             sel = document.createElement('div');
@@ -68,7 +62,6 @@ window._loadFakeMembers = async function(parentEl){
         _selectedWid = _communities[0].id;
     }
 
-    /* Now load fake members for selected community */
     _origLoad(parentEl);
 };
 
@@ -102,14 +95,12 @@ function bindSelector(parentEl){
             if(newWid === _selectedWid) return;
             _selectedWid = newWid;
 
-            /* Visual update */
             document.querySelectorAll('.fmcs-opt').forEach(function(o){
                 var s = parseInt(o.dataset.wid) === _selectedWid;
                 o.style.border = s ? '2px solid var(--primary)' : '1px solid var(--border,#e2e8f0)';
                 o.style.background = s ? 'rgba(var(--primary-rgb,26,158,122),.05)' : 'transparent';
             });
 
-            /* Remove old FM section and reload */
             var old = document.getElementById('fm-section');
             if(old) old.remove();
 
