@@ -1,9 +1,9 @@
 <?php
 /**
- * glulando.de — Cross-Community Funnel Controller v1.0
+ * glulando.de — Cross-Community Funnel Controller v1.1
+ * v1.1: i18n — Email + Match-Reasons sprachgesteuert via webapps.language
  * 
- * Flow: Ad → Landing → Registration → KI empfiehlt 5 Communities → Auto-Join
- * Nutzt Niche-Matching + Description-Analyse fuer Empfehlungen.
+ * Flow: Ad -> Landing -> Registration -> KI empfiehlt 5 Communities -> Auto-Join
  */
 
 namespace Glulando\Controllers;
@@ -16,9 +16,44 @@ class CrossCommunityFunnelController
 {
     private Database $db;
 
+    private const T = [
+        'de' => [
+            'match_interest'  => 'Passt zu deinem Interesse an %s',
+            'match_popular'   => 'Beliebte Community mit %d+ Mitgliedern',
+            'match_topic'     => 'Thema: %s',
+            'match_default'   => 'Empfohlen f\u{00fc}r dich',
+            'email_subject'   => 'Entdecke Communities die zu dir passen',
+            'email_greeting'  => 'Hey %s,',
+            'email_intro'     => 'du hast dich gerade bei <strong>%s</strong> angemeldet \u{2014} super!',
+            'email_found'     => 'Wir haben <strong>%d weitere Communities</strong> gefunden, die perfekt zu dir passen:',
+            'email_cta'       => 'Jetzt entdecken &rarr;',
+            'email_footer'    => 'Mit einem Klick bist du dabei \u{2014} kostenlos und unverbindlich.',
+            'welcome'         => 'Willkommen bei %s!',
+        ],
+        'en' => [
+            'match_interest'  => 'Matches your interest in %s',
+            'match_popular'   => 'Popular community with %d+ members',
+            'match_topic'     => 'Topic: %s',
+            'match_default'   => 'Recommended for you',
+            'email_subject'   => 'Discover communities that match your interests',
+            'email_greeting'  => 'Hey %s,',
+            'email_intro'     => 'you just signed up for <strong>%s</strong> \u{2014} awesome!',
+            'email_found'     => 'We found <strong>%d more communities</strong> that are a perfect fit for you:',
+            'email_cta'       => 'Discover now &rarr;',
+            'email_footer'    => 'Join with one click \u{2014} free and no commitment.',
+            'welcome'         => 'Welcome to %s!',
+        ],
+    ];
+
     public function __construct()
     {
         $this->db = Database::getInstance();
+    }
+
+    private static function t(string $lang, string $key, mixed ...$args): string
+    {
+        $tpl = self::T[$lang][$key] ?? self::T['en'][$key] ?? $key;
+        return $args ? sprintf($tpl, ...$args) : $tpl;
     }
 
     private function getUserId(): int
@@ -29,9 +64,16 @@ class CrossCommunityFunnelController
         return (int)($GLOBALS['auth_user_id'] ?? 0);
     }
 
+    private function getWebappLang(int $wid): string
+    {
+        if (!$wid) return 'de';
+        $wa = $this->db->queryOne("SELECT language FROM webapps WHERE id = ?", [$wid]);
+        $lang = $wa->language ?? 'de';
+        return in_array($lang, ['de', 'en']) ? $lang : 'de';
+    }
+
     /**
      * GET /api/v1/cross-community/recommendations
-     * Liefert KI-Empfehlungen fuer den eingeloggten User
      */
     public function recommendations(array $params = []): void
     {
@@ -39,8 +81,8 @@ class CrossCommunityFunnelController
         if (!$userId) { Response::error('Nicht authentifiziert.', 401); return; }
 
         $wid = (int)($GLOBALS['webapp_id'] ?? 0);
+        $lang = $this->getWebappLang($wid);
 
-        // Bereits vorhandene Empfehlungen laden
         $existing = $this->db->query(
             "SELECT r.*, w.name, w.emoji, w.logo_url, w.subdomain, w.primary_color,
                     w.description, w.niche, w.cover_image_url,
@@ -53,26 +95,20 @@ class CrossCommunityFunnelController
         );
 
         if (!empty($existing)) {
-            // Status auf 'shown' setzen
             $this->db->execute(
                 "UPDATE cross_community_recommendations SET status = 'shown', shown_at = NOW() WHERE user_id = ? AND status = 'pending'",
                 [$userId]
             );
-            Response::success(['recommendations' => $existing, 'source' => 'cached']);
+            Response::success(['recommendations' => $existing, 'source' => 'cached', 'lang' => $lang]);
             return;
         }
 
-        // Neue Empfehlungen generieren
         $recs = $this->generateRecommendations($userId, $wid);
-        Response::success(['recommendations' => $recs, 'source' => 'generated']);
+        Response::success(['recommendations' => $recs, 'source' => 'generated', 'lang' => $lang]);
     }
 
-    /**
-     * Generiert Empfehlungen basierend auf Niche-Matching
-     */
     private function generateRecommendations(int $userId, int $sourceWid): array
     {
-        // Aktuelle Community-Infos holen
         $source = $sourceWid ? $this->db->queryOne(
             "SELECT niche, description, language FROM webapps WHERE id = ?", [$sourceWid]
         ) : null;
@@ -80,48 +116,33 @@ class CrossCommunityFunnelController
         $sourceNiche = $source->niche ?? '';
         $sourceLang = $source->language ?? 'de';
 
-        // Bereits beigetretene Communities
-        $joinedIds = $this->db->query(
-            "SELECT webapp_id FROM user_community_memberships WHERE user_id = ?", [$userId]
-        );
+        $joinedIds = $this->db->query("SELECT webapp_id FROM user_community_memberships WHERE user_id = ?", [$userId]);
         $excludeIds = array_map(fn($j) => (int)$j->webapp_id, $joinedIds ?: []);
         if ($sourceWid && !in_array($sourceWid, $excludeIds)) $excludeIds[] = $sourceWid;
-
         $placeholders = $excludeIds ? implode(',', $excludeIds) : '0';
 
-        // Discoverable Communities laden, nach Relevanz sortiert
         $candidates = $this->db->query(
             "SELECT w.id, w.name, w.emoji, w.logo_url, w.subdomain, w.primary_color,
                     w.description, w.niche, w.cover_image_url, w.language,
                     w.members_count + COALESCE((SELECT COUNT(*) FROM fake_community_members f WHERE f.webapp_id = w.id AND f.is_active = 1), 0) as member_count
              FROM webapps w
-             WHERE w.status = 'active'
-               AND w.is_discoverable = 1
-               AND w.visibility != 'secret'
+             WHERE w.status = 'active' AND w.is_discoverable = 1 AND w.visibility != 'secret'
                AND w.id NOT IN ({$placeholders})
-             ORDER BY w.members_count DESC
-             LIMIT 20"
+             ORDER BY w.members_count DESC LIMIT 20"
         );
 
         if (empty($candidates)) return [];
 
-        // Niche-Matching Score berechnen
         $scored = [];
         foreach ($candidates as $c) {
             $score = $this->calcMatchScore($sourceNiche, $sourceLang, $c);
-            $reason = $this->buildMatchReason($sourceNiche, $c);
-            $scored[] = [
-                'community' => $c,
-                'score' => $score,
-                'reason' => $reason
-            ];
+            $reason = $this->buildMatchReason($sourceNiche, $sourceLang, $c);
+            $scored[] = ['community' => $c, 'score' => $score, 'reason' => $reason];
         }
 
-        // Nach Score sortieren, Top 5 nehmen
         usort($scored, fn($a, $b) => $b['score'] <=> $a['score']);
         $top = array_slice($scored, 0, 5);
 
-        // In DB speichern
         $results = [];
         foreach ($top as $item) {
             $c = $item['community'];
@@ -155,47 +176,33 @@ class CrossCommunityFunnelController
 
     private function calcMatchScore(string $sourceNiche, string $sourceLang, object $c): float
     {
-        $score = 50.0; // Basis
-
-        // Sprach-Match
+        $score = 50.0;
         if ($sourceLang === ($c->language ?? 'de')) $score += 15;
-
-        // Niche-Keyword-Match
         if ($sourceNiche && ($c->niche ?? '')) {
             $srcWords = array_map('mb_strtolower', preg_split('/[\s,;\/\-]+/', $sourceNiche));
             $tgtWords = array_map('mb_strtolower', preg_split('/[\s,;\/\-]+/', $c->niche));
-            $overlap = count(array_intersect($srcWords, $tgtWords));
-            $score += min($overlap * 10, 25);
+            $score += min(count(array_intersect($srcWords, $tgtWords)) * 10, 25);
         }
-
-        // Member-Popularitaet (log-skaliert)
         $members = (int)($c->member_count ?? 0);
         if ($members > 100) $score += 10;
         elseif ($members > 20) $score += 5;
-
         return min($score, 100);
     }
 
-    private function buildMatchReason(string $sourceNiche, object $c): string
+    private function buildMatchReason(string $sourceNiche, string $lang, object $c): string
     {
         $niche = $c->niche ?? '';
-        if ($sourceNiche && $niche) {
-            return "Passt zu deinem Interesse an {$sourceNiche}";
-        }
+        if ($sourceNiche && $niche) return self::t($lang, 'match_interest', $sourceNiche);
         $members = (int)($c->member_count ?? 0);
-        if ($members > 50) return "Beliebte Community mit {$members}+ Mitgliedern";
-        return $niche ? "Thema: {$niche}" : 'Empfohlen f\u{00fc}r dich';
+        if ($members > 50) return self::t($lang, 'match_popular', $members);
+        return $niche ? self::t($lang, 'match_topic', $niche) : self::t($lang, 'match_default');
     }
 
-    /**
-     * POST /api/v1/cross-community/join/{webappId}
-     * Member tritt empfohlener Community bei
-     */
+    /** POST /api/v1/cross-community/join/{webappId} */
     public function joinRecommended(array $params = []): void
     {
         $userId = $this->getUserId();
         if (!$userId) { Response::error('Nicht authentifiziert.', 401); return; }
-
         $wid = (int)($params['webappId'] ?? 0);
         if (!$wid) { Response::error('webapp_id fehlt.', 422); return; }
 
@@ -206,7 +213,7 @@ class CrossCommunityFunnelController
         $ex = $this->db->queryOne("SELECT id FROM user_community_memberships WHERE user_id = ? AND webapp_id = ?", [$userId, $wid]);
         if ($ex) {
             $this->db->execute("UPDATE cross_community_recommendations SET status = 'joined', acted_at = NOW() WHERE user_id = ? AND target_webapp_id = ?", [$userId, $wid]);
-            Response::success(['webapp_id' => $wid, 'already' => true], 'Bereits beigetreten.');
+            Response::success(['webapp_id' => $wid, 'already' => true]);
             return;
         }
 
@@ -214,13 +221,11 @@ class CrossCommunityFunnelController
         $this->db->execute("UPDATE webapps SET members_count = members_count + 1 WHERE id = ?", [$wid]);
         $this->db->execute("UPDATE cross_community_recommendations SET status = 'joined', acted_at = NOW() WHERE user_id = ? AND target_webapp_id = ?", [$userId, $wid]);
 
-        Response::success(['webapp_id' => $wid, 'name' => $wa->name], 'Willkommen bei ' . $wa->name . '!');
+        $lang = $this->getWebappLang((int)($GLOBALS['webapp_id'] ?? 0));
+        Response::success(['webapp_id' => $wid, 'name' => $wa->name], self::t($lang, 'welcome', $wa->name));
     }
 
-    /**
-     * POST /api/v1/cross-community/join-all
-     * Alle empfohlenen Communities auf einmal beitreten
-     */
+    /** POST /api/v1/cross-community/join-all */
     public function joinAll(array $params = []): void
     {
         $userId = $this->getUserId();
@@ -245,12 +250,10 @@ class CrossCommunityFunnelController
             $joined[] = ['webapp_id' => $wid, 'name' => $r->name];
         }
 
-        Response::success(['joined' => $joined, 'count' => count($joined)], count($joined) . ' Communities beigetreten!');
+        Response::success(['joined' => $joined, 'count' => count($joined)]);
     }
 
-    /**
-     * POST /api/v1/cross-community/dismiss/{webappId}
-     */
+    /** POST /api/v1/cross-community/dismiss/{webappId} */
     public function dismiss(array $params = []): void
     {
         $userId = $this->getUserId();
@@ -260,17 +263,15 @@ class CrossCommunityFunnelController
     }
 
     /**
-     * Cron: Sendet Discovery-Email an neue User die noch keine Empfehlungen gesehen haben.
-     * Aufgerufen aus cron-hourly: CrossCommunityFunnelController::cronSendDiscoveryEmails()
+     * Cron: Discovery-Email — sprachgesteuert via webapps.language
      */
     public static function cronSendDiscoveryEmails(): void
     {
         $db = Database::getInstance();
 
-        // User die vor 2-6h registriert wurden, noch keine Email bekommen haben
         $users = $db->query(
             "SELECT u.id, u.email, u.name, u.first_name, u.active_webapp_id,
-                    w.name as community_name, w.subdomain, w.primary_color
+                    w.name as community_name, w.subdomain, w.primary_color, w.language
              FROM users u
              JOIN webapps w ON w.id = u.active_webapp_id
              WHERE u.role IN ('free','member')
@@ -284,15 +285,14 @@ class CrossCommunityFunnelController
         foreach ($users as $u) {
             $uid = (int)$u->id;
             $wid = (int)($u->active_webapp_id ?? 0);
+            $lang = in_array($u->language ?? 'de', ['de', 'en']) ? $u->language : 'de';
 
-            // Empfehlungen generieren falls noetig
             $ctrl = new self();
             $existing = $db->query("SELECT id FROM cross_community_recommendations WHERE user_id = ? LIMIT 1", [$uid]);
             if (empty($existing)) {
                 $ctrl->generateRecommendations($uid, $wid);
             }
 
-            // Empfehlungen fuer Email laden
             $recs = $db->query(
                 "SELECT w.name, w.emoji, w.niche, w.subdomain
                  FROM cross_community_recommendations r
@@ -315,18 +315,19 @@ class CrossCommunityFunnelController
                 $listHtml .= "<tr><td style=\"padding:8px 0;border-bottom:1px solid #f1f5f9\">{$emoji} <strong>{$r->name}</strong>{$niche}</td></tr>";
             }
 
-            $html = "<p>Hey {$displayName},</p>
-<p>du hast dich gerade bei <strong>{$u->community_name}</strong> angemeldet \u{2014} super!</p>
-<p>Wir haben <strong>" . count($recs) . " weitere Communities</strong> gefunden, die perfekt zu dir passen:</p>
+            $recCount = count($recs);
+            $html = "<p>" . self::t($lang, 'email_greeting', $displayName) . "</p>
+<p>" . self::t($lang, 'email_intro', $u->community_name) . "</p>
+<p>" . self::t($lang, 'email_found', $recCount) . "</p>
 <table style=\"width:100%;margin:16px 0\">{$listHtml}</table>
 <p style=\"text-align:center;margin:24px 0\">
-  <a href=\"{$link}\" style=\"display:inline-block;padding:14px 32px;background:{$color};color:#fff;text-decoration:none;border-radius:10px;font-weight:700;font-size:16px\">Jetzt entdecken &rarr;</a>
+  <a href=\"{$link}\" style=\"display:inline-block;padding:14px 32px;background:{$color};color:#fff;text-decoration:none;border-radius:10px;font-weight:700;font-size:16px\">" . self::t($lang, 'email_cta') . "</a>
 </p>
-<p style=\"color:#64748b;font-size:13px\">Mit einem Klick bist du dabei \u{2014} kostenlos und unverbindlich.</p>";
+<p style=\"color:#64748b;font-size:13px\">" . self::t($lang, 'email_footer') . "</p>";
 
             try {
                 $mail = new MailService();
-                $mail->send($wid, $u->email, "Entdecke Communities die zu dir passen", $html);
+                $mail->send($wid, $u->email, self::t($lang, 'email_subject'), $html);
 
                 $db->execute(
                     "UPDATE cross_community_recommendations SET email_sent = 1, email_sent_at = NOW() WHERE user_id = ?",
