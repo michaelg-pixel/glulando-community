@@ -1,12 +1,8 @@
 <?php
 /**
- * glulando — Community List Controller v2.1
- * v2.1: FIX — list() filtert jetzt auch für Admins nach status='active'
- * v2.0: + Payment-Felder in create() (join_price_eur, stripe_price_id, digistore_product_id, payment_type)
- * v1.9: + visibility (public/paid/secret) in create(), updateVisibility()
- * v1.8: + delete() — Soft-Delete mit Sicherheitsprüfungen
- * v1.7: member_count includes active fake members
- * v1.6: + switchContext()
+ * glulando — Community List Controller v2.2
+ * v2.2: create() wechselt NICHT mehr active_webapp_id + legt community_ai_config an
+ * v2.1: FIX — list() filtert nach status='active'
  */
 
 namespace Glulando\Controllers;
@@ -73,12 +69,10 @@ class CommunityListController
             if ($role === 'superadmin') {
                 $communities = $this->db->query("SELECT id, name, emoji, subdomain, logo_url, primary_color, secondary_color, accent_color, status, visibility, join_price_eur, stripe_price_id, digistore_product_id, payment_type FROM webapps WHERE status = 'active' ORDER BY id ASC");
             } elseif ($userId) {
-                // v2.1 FIX: + AND w.status = 'active' — gelöschte Communities nicht mehr anzeigen
                 $communities = $this->db->query("SELECT w.id, w.name, w.emoji, w.subdomain, w.logo_url, w.primary_color, w.secondary_color, w.accent_color, w.status, w.visibility, w.join_price_eur, w.stripe_price_id, w.digistore_product_id, w.payment_type FROM webapps w JOIN user_community_memberships ucm ON ucm.webapp_id = w.id WHERE ucm.user_id = ? AND ucm.role = 'moderator' AND w.status = 'active' ORDER BY w.id ASC", [$userId]);
                 if (empty($communities)) {
                     $tenantId = is_object($user) ? (int)($user->tenant_id ?? 0) : 0;
                     if ($tenantId) {
-                        // v2.1 FIX: + AND status = 'active' im Tenant-Fallback
                         $communities = $this->db->query("SELECT id, name, emoji, subdomain, logo_url, primary_color, secondary_color, accent_color, status, visibility, join_price_eur, stripe_price_id, digistore_product_id, payment_type FROM webapps WHERE tenant_id = ? AND status = 'active' ORDER BY id ASC", [$tenantId]);
                         foreach ($communities as $c) { $this->db->execute("INSERT IGNORE INTO user_community_memberships (user_id, webapp_id, role, joined_at) VALUES (?, ?, 'moderator', NOW())", [$userId, $c->id]); }
                     }
@@ -105,9 +99,7 @@ class CommunityListController
         }
     }
 
-    /**
-     * v2.0: + Payment-Felder (join_price_eur, stripe_price_id, digistore_product_id, payment_type)
-     */
+    /** v2.2: Kein active_webapp_id-Switch mehr + community_ai_config anlegen */
     public function create(array $params = []): void
     {
         $userId = $this->getUserId();
@@ -123,11 +115,7 @@ class CommunityListController
         $visibility = in_array($d['visibility'] ?? '', ['public','paid','secret']) ? $d['visibility'] : 'public';
         $vf = $this->visibilityFields($visibility);
 
-        $joinPrice = null;
-        $stripePriceId = null;
-        $digistoreProductId = null;
-        $paymentType = 'one_time';
-
+        $joinPrice = null; $stripePriceId = null; $digistoreProductId = null; $paymentType = 'one_time';
         if ($visibility === 'paid') {
             $joinPrice = isset($d['join_price_eur']) ? round((float)$d['join_price_eur'], 2) : null;
             $stripePriceId = !empty($d['stripe_price_id']) ? trim($d['stripe_price_id']) : null;
@@ -143,7 +131,9 @@ class CommunityListController
             );
             $this->db->insert("INSERT INTO user_community_memberships (user_id, webapp_id, role, joined_at) VALUES (?, ?, 'moderator', NOW())", [$userId, $webappId]);
             $this->db->execute("INSERT IGNORE INTO webapp_credits (webapp_id, balance) VALUES (?, 0)", [$webappId]);
-            $this->db->execute("UPDATE users SET active_webapp_id = ? WHERE id = ?", [$webappId, $userId]);
+            // v2.2: Default community_ai_config anlegen
+            $this->db->execute("INSERT IGNORE INTO community_ai_config (webapp_id, fake_members_enabled, fake_members_count, fake_members_auto_retire, created_at, updated_at) VALUES (?, 0, 5, 1, NOW(), NOW())", [$webappId]);
+            // v2.2: NICHT active_webapp_id umschalten — User bleibt im aktuellen Kontext
 
             $responseData = [
                 'webapp_id' => $webappId,
@@ -181,7 +171,6 @@ class CommunityListController
         if (!$visibility) { Response::error('Ungueltige Visibility.', 422); return; }
 
         $vf = $this->visibilityFields($visibility);
-
         $updates = "visibility = ?, is_discoverable = ?, join_type = ?";
         $params_arr = [$visibility, $vf['is_discoverable'], $vf['join_type']];
 
@@ -209,7 +198,6 @@ class CommunityListController
     {
         $userId = $this->getUserId();
         if (!$userId) { Response::error('Nicht authentifiziert.', 401); return; }
-
         $id = (int)($params['id'] ?? 0);
         if (!$id) { Response::error('ID fehlt.', 422); return; }
 
