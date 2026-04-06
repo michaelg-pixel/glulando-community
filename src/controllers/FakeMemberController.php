@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando.de — Fake Community Members Controller v3.5
- * v3.5: SuperAdmin sieht ALLE Communities + darf auf alle zugreifen
- * v3.4: wid() liest users.active_webapp_id
+ * glulando.de — Fake Community Members Controller v3.6
+ * v3.6: SuperAdmin Credit-Fallback — nutzt Haupt-Community Credits wenn Ziel-Community leer
+ * v3.5: SuperAdmin sieht ALLE Communities
  */
 namespace Glulando\Controllers;
 
@@ -26,6 +26,18 @@ class FakeMemberController
     private function isSuperAdmin(): bool
     { return ($GLOBALS['auth_user']->role ?? '') === 'superadmin'; }
 
+    /** v3.6: Credit-Quelle — fuer SuperAdmin Fallback auf Haupt-Community */
+    private function creditSourceWid(int $targetWid): int
+    {
+        if (!$this->isSuperAdmin()) return $targetWid;
+        $cs = new CreditService();
+        if ($cs->getWebappBalance($targetWid) > 0) return $targetWid;
+        // Fallback: erstes Webapp im Tenant des Users (= Haupt-Community)
+        $u = $this->auth();
+        $main = $this->db->queryOne("SELECT w.id FROM webapps w JOIN users u ON u.tenant_id = w.tenant_id WHERE u.id = ? AND w.status = 'active' ORDER BY w.id ASC LIMIT 1", [$u->sub]);
+        return $main ? (int)$main->id : $targetWid;
+    }
+
     private function generateAvatar(string $name, string $gender = 'male'): string
     { $roll = rand(1, 100); if ($roll <= 55) { $style = self::$REALISTIC_STYLES[array_rand(self::$REALISTIC_STYLES)]; $seed = urlencode($name . '-' . rand(1000, 9999)); $flip = $gender === 'female' ? '&flip=true' : ''; return "https://api.dicebear.com/9.x/{$style}/svg?seed={$seed}&size=128{$flip}"; } if ($roll <= 80) { $style = self::$FUN_STYLES[array_rand(self::$FUN_STYLES)]; $seed = urlencode($name . '-' . rand(1000, 9999)); return "https://api.dicebear.com/9.x/{$style}/svg?seed={$seed}&size=128"; } $bg = self::$COLORS[array_rand(self::$COLORS)]; $short = explode(' ', $name); $ini = mb_substr($short[0], 0, 1) . (isset($short[1]) ? mb_substr($short[1], 0, 1) : ''); return 'https://ui-avatars.com/api/?name=' . urlencode($ini) . '&background=' . $bg . '&color=fff&size=128&bold=true&format=svg'; }
 
@@ -35,31 +47,16 @@ class FakeMemberController
     private function guessGender(string $name, string $country = 'DE'): string
     { $female = FakeMemberCountryHelper::femaleNames($country); return in_array(mb_strtolower(explode(' ', $name)[0]), $female) ? 'female' : 'male'; }
 
-    /** v3.5: SuperAdmin sieht ALLE Communities */
     public function communities(): void
     {
         $u = $this->auth();
         $activeWid = $this->db->queryOne("SELECT active_webapp_id FROM users WHERE id = ?", [$u->sub]);
-
         if ($this->isSuperAdmin()) {
-            $list = $this->db->query(
-                "SELECT w.id, w.name, w.emoji, w.subdomain, w.language, w.primary_color,
-                        (SELECT COUNT(*) FROM fake_community_members WHERE webapp_id = w.id) as fake_count
-                 FROM webapps w WHERE w.status = 'active' ORDER BY w.name ASC"
-            );
+            $list = $this->db->query("SELECT w.id, w.name, w.emoji, w.subdomain, w.language, w.primary_color, (SELECT COUNT(*) FROM fake_community_members WHERE webapp_id = w.id) as fake_count FROM webapps w WHERE w.status = 'active' ORDER BY w.name ASC");
         } else {
-            $list = $this->db->query(
-                "SELECT w.id, w.name, w.emoji, w.subdomain, w.language, w.primary_color,
-                        (SELECT COUNT(*) FROM fake_community_members WHERE webapp_id = w.id) as fake_count
-                 FROM webapps w JOIN tenants t ON t.id = w.tenant_id
-                 WHERE t.owner_user_id = ? AND w.status = 'active'
-                 ORDER BY w.name ASC", [$u->sub]
-            );
+            $list = $this->db->query("SELECT w.id, w.name, w.emoji, w.subdomain, w.language, w.primary_color, (SELECT COUNT(*) FROM fake_community_members WHERE webapp_id = w.id) as fake_count FROM webapps w JOIN tenants t ON t.id = w.tenant_id WHERE t.owner_user_id = ? AND w.status = 'active' ORDER BY w.name ASC", [$u->sub]);
         }
-        Response::success([
-            'communities' => $list ?: [],
-            'active_webapp_id' => (int)($activeWid->active_webapp_id ?? 0)
-        ]);
+        Response::success(['communities' => $list ?: [], 'active_webapp_id' => (int)($activeWid->active_webapp_id ?? 0)]);
     }
 
     public function index(): void
@@ -96,21 +93,14 @@ class FakeMemberController
 
     public function update(array $params): void
     { $id = (int)($params['id'] ?? 0); $wid = $this->wid(); $m = $this->db->queryOne("SELECT id, display_name, country, persona_type FROM fake_community_members WHERE id = ? AND webapp_id = ?", [$id, $wid]); if (!$m) { Response::error('Nicht gefunden.', 404); return; } $input = json_decode(file_get_contents('php://input'), true) ?: []; $sets = []; $vals = []; $nameChanged = false; $newName = $m->display_name; if (isset($input['display_name']) && trim($input['display_name']) !== '') { $newName = trim(mb_substr($input['display_name'], 0, 100)); $sets[] = 'display_name = ?'; $vals[] = $newName; $nameChanged = true; } if (array_key_exists('bio', $input)) { $sets[] = 'bio = ?'; $vals[] = trim(mb_substr($input['bio'] ?? '', 0, 500)); } if (array_key_exists('writing_style', $input)) { $sets[] = 'writing_style = ?'; $vals[] = trim(mb_substr($input['writing_style'] ?? '', 0, 500)); } if (isset($input['persona_type']) && in_array($input['persona_type'], ['motivator','questioner','expert','newbie','storyteller','challenger'])) { $sets[] = 'persona_type = ?'; $vals[] = $input['persona_type']; }
-    if ($nameChanged || !empty($input['refresh_avatar'])) {
-        $gender = $this->guessGender($newName, $m->country ?? 'DE');
-        $cfg = $this->db->queryOne("SELECT fake_members_ai_portraits FROM community_ai_config WHERE webapp_id = ?", [$wid]);
-        $url = null;
-        if ($cfg && $cfg->fake_members_ai_portraits) {
-            try { $url = (new FakeMemberPortraitService())->generate($wid, $newName, $gender, $m->country ?? 'DE', $m->persona_type ?? 'motivator'); } catch (\Throwable $e) {}
-        }
-        if (!$url) $url = $this->generateAvatar($newName, $gender);
-        $sets[] = 'avatar_url = ?'; $vals[] = $url;
-    }
+    if ($nameChanged || !empty($input['refresh_avatar'])) { $gender = $this->guessGender($newName, $m->country ?? 'DE'); $cfg = $this->db->queryOne("SELECT fake_members_ai_portraits FROM community_ai_config WHERE webapp_id = ?", [$wid]); $url = null; if ($cfg && $cfg->fake_members_ai_portraits) { try { $url = (new FakeMemberPortraitService())->generate($wid, $newName, $gender, $m->country ?? 'DE', $m->persona_type ?? 'motivator'); } catch (\Throwable $e) {} } if (!$url) $url = $this->generateAvatar($newName, $gender); $sets[] = 'avatar_url = ?'; $vals[] = $url; }
     if (empty($sets)) { Response::error('Keine Aenderungen.', 422); return; } $vals[] = $id; $this->db->execute("UPDATE fake_community_members SET " . implode(', ', $sets) . " WHERE id = ?", $vals); Response::success(null, 'Aktualisiert.'); }
 
+    /** v3.6: Credit-Check + Deduction mit SuperAdmin-Fallback */
     public function generate(): void
     {
         $wid = $this->wid();
+        $chargeWid = $this->creditSourceWid($wid);
         $input = json_decode(file_get_contents('php://input'), true) ?: [];
         $count = min(10, max(1, (int)($input['count'] ?? 5)));
         $country = strtoupper(trim($input['country'] ?? 'DE'));
@@ -119,8 +109,8 @@ class FakeMemberController
         $lang = FakeMemberCountryHelper::getLanguage($country);
         $staggered = (bool)($input['staggered'] ?? true);
         $credits = new CreditService();
-        $costPer = $credits->getCost('fake_member_generate', $wid);
-        if (!$credits->webappHasCredits($wid, $costPer * $count)) { Response::error("Nicht genug Credits.", 402); return; }
+        $costPer = $credits->getCost('fake_member_generate', $chargeWid);
+        if (!$credits->webappHasCredits($chargeWid, $costPer * $count)) { Response::error("Nicht genug Credits.", 402); return; }
         $cfg = $this->db->queryOne("SELECT autopost_topics, autopost_tone, fake_members_ai_portraits FROM community_ai_config WHERE webapp_id = ?", [$wid]);
         $usePortraits = $cfg && $cfg->fake_members_ai_portraits && !empty(IntegrationKeyHelper::getKeySafe('fal', $wid));
         $portraitSvc = $usePortraits ? new FakeMemberPortraitService() : null;
@@ -129,8 +119,8 @@ class FakeMemberController
         $sys = FakeMemberCountryHelper::buildPrompt($country, $count, $cfg->autopost_topics ?? 'allgemein', $existingNames);
         try {
             $ai = new AiService();
-            $model = $ai->resolveModel($wid, 'coaching');
-            $r = $ai->chat($sys, [['role' => 'user', 'content' => "Generiere {$count} Profile als JSON-Array."]], $model, $wid, 0.9);
+            $model = $ai->resolveModel($chargeWid, 'coaching');
+            $r = $ai->chat($sys, [['role' => 'user', 'content' => "Generiere {$count} Profile als JSON-Array."]], $model, $chargeWid, 0.9);
             $text = trim($r['content'] ?? '');
             if (preg_match('/\[.*\]/s', $text, $m)) $text = $m[0];
             $profiles = json_decode($text, true);
@@ -146,12 +136,12 @@ class FakeMemberController
                 if (!$avatarUrl) $avatarUrl = $this->generateAvatar($p['name'], $gender);
                 $joinAfter = $waves[$idx] ?? null; $isActive = $joinAfter ? 0 : 1;
                 $id = $this->db->insert("INSERT INTO fake_community_members (webapp_id, display_name, avatar_url, persona_type, bio, writing_style, interests, country, language, activity_level, preferred_time, is_active, join_after) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", [$wid, $p['name'], $avatarUrl, $persona, $p['bio'] ?? '', $p['writing_style'] ?? '', $p['interests'] ?? '', $country, $lang, in_array($p['activity'] ?? '', ['low','medium','high']) ? $p['activity'] : 'medium', in_array($p['time'] ?? '', ['morning','afternoon','evening','mixed']) ? $p['time'] : 'mixed', $isActive, $joinAfter]);
-                try { $credits->deductWebapp($wid, 'fake_member_generate', "Fake Member: {$p['name']} ({$country})"); } catch (\Throwable $e) {}
+                try { $credits->deductWebapp($chargeWid, 'fake_member_generate', "Fake Member: {$p['name']} ({$country}) -> wid:{$wid}"); } catch (\Throwable $e) {}
                 $created[] = ['id' => $id, 'name' => $p['name'], 'persona' => $persona, 'country' => $country, 'portrait' => ($avatarUrl && !str_contains($avatarUrl, 'dicebear') && !str_contains($avatarUrl, 'ui-avatars')), 'active_now' => (bool)$isActive, 'join_after' => $joinAfter];
                 $existingNames[] = $p['name']; $idx++;
             }
             $portraits = count(array_filter($created, fn($c) => $c['portrait'] ?? false));
-            Response::success(['created' => $created, 'count' => count($created), 'portraits' => $portraits, 'active_now' => count(array_filter($created, fn($c) => $c['active_now'])), 'scheduled' => count(array_filter($created, fn($c) => !$c['active_now'])), 'credits_used' => count($created) * $costPer]);
+            Response::success(['created' => $created, 'count' => count($created), 'portraits' => $portraits, 'active_now' => count(array_filter($created, fn($c) => $c['active_now'])), 'scheduled' => count(array_filter($created, fn($c) => !$c['active_now'])), 'credits_used' => count($created) * $costPer, 'charged_from' => $chargeWid]);
         } catch (\Throwable $e) { error_log("[FakeMember] generate: " . $e->getMessage()); Response::error('Fehler bei der Generierung.', 500); }
     }
 
@@ -171,44 +161,17 @@ class FakeMemberController
 
     private function auth(): object { $u = $GLOBALS['auth_user'] ?? null; if (!$u) { Response::error('Auth', 401); exit; } return $u; }
 
-    /** v3.5: SuperAdmin darf auf JEDE Community zugreifen */
     private function wid(): int
     {
-        $u = $this->auth();
-        $uid = (int)$u->sub;
-        $sa = $this->isSuperAdmin();
-
-        // 1. Expliziter Query-Parameter
+        $u = $this->auth(); $uid = (int)$u->sub; $sa = $this->isSuperAdmin();
         $override = !empty($_GET['webapp_id']) ? (int)$_GET['webapp_id'] : 0;
-
-        // 2. Globaler Kontext
-        if (!$override && !empty($GLOBALS['webapp_id'])) {
-            $override = (int)$GLOBALS['webapp_id'];
-        }
-
-        // 3. Gespeicherter Kontext aus Admin Home
-        if (!$override) {
-            $activeRow = $this->db->queryOne("SELECT active_webapp_id FROM users WHERE id = ?", [$uid]);
-            if ($activeRow && $activeRow->active_webapp_id) {
-                $override = (int)$activeRow->active_webapp_id;
-            }
-        }
-
+        if (!$override && !empty($GLOBALS['webapp_id'])) $override = (int)$GLOBALS['webapp_id'];
+        if (!$override) { $activeRow = $this->db->queryOne("SELECT active_webapp_id FROM users WHERE id = ?", [$uid]); if ($activeRow && $activeRow->active_webapp_id) $override = (int)$activeRow->active_webapp_id; }
         if ($override) {
-            if ($sa) {
-                // SuperAdmin: nur pruefen ob webapp existiert und aktiv ist
-                $w = $this->db->queryOne("SELECT id FROM webapps WHERE id = ? AND status = 'active'", [$override]);
-            } else {
-                // Admin: Ownership via tenant pruefen
-                $w = $this->db->queryOne(
-                    "SELECT w.id FROM webapps w JOIN tenants t ON t.id = w.tenant_id WHERE w.id = ? AND t.owner_user_id = ? AND w.status = 'active'",
-                    [$override, $uid]
-                );
-            }
+            if ($sa) { $w = $this->db->queryOne("SELECT id FROM webapps WHERE id = ? AND status = 'active'", [$override]); }
+            else { $w = $this->db->queryOne("SELECT w.id FROM webapps w JOIN tenants t ON t.id = w.tenant_id WHERE w.id = ? AND t.owner_user_id = ? AND w.status = 'active'", [$override, $uid]); }
             if ($w) return (int)$w->id;
         }
-
-        // 4. Fallback
         $w = $this->db->queryOne("SELECT w.id FROM webapps w JOIN users u ON u.tenant_id = w.tenant_id WHERE u.id = ? AND w.status = 'active' LIMIT 1", [$uid]);
         if (!$w) { Response::error('WebApp', 404); exit; }
         return (int)$w->id;
