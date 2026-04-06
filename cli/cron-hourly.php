@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Cron: Hourly v1.6
+ * glulando.de — Cron: Hourly v1.7
+ * v1.7: + Cross-Community Discovery Emails
  * v1.6: + Email Sequence Queue (Growth Features)
  * v1.5: + PremiumSpaceContentEngine
  *
@@ -36,3 +37,7 @@ runPremiumSpaceContent();
 // v1.6: Growth Features (Email-Sequenz-Queue)
 require_once __DIR__ . '/../src/cron/growth-features-runner.php';
 runEmailSequenceQueue();
+
+// v1.7: Cross-Community Discovery Emails (2-6h nach Registration)
+require_once __DIR__ . '/../src/cron/cross-community-runner.php';
+runCrossCommunityEmails();
