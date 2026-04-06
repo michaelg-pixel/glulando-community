@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — Admin Content Routes v2.1
+ * glulando — Admin Content Routes v2.2
+ * v2.2: + Fake Member Agent Routes (Expert-Team Konfiguration)
  * v2.1: + GET /fake-members/communities (Community-Auswahl fuer Fake Members)
  * v2.0: + fake-members/refresh-avatars
  */
@@ -20,6 +21,7 @@ use Glulando\Controllers\CommunityAiController;
 use Glulando\Controllers\CommunityAutoPostController;
 use Glulando\Controllers\AutoPostAutopilotController;
 use Glulando\Controllers\FakeMemberController;
+use Glulando\Controllers\FakeMemberAgentController;
 
 return function ($r) {
     $r->get('/courses', [CourseController::class, 'index']);
@@ -73,6 +75,13 @@ return function ($r) {
     $r->post('/community-autopost/generate', [CommunityAutoPostController::class, 'generate']);
     $r->post('/community-autopost/autopilot/analyze', [AutoPostAutopilotController::class, 'analyze']);
     $r->post('/community-autopost/autopilot/toggle', [AutoPostAutopilotController::class, 'toggle']);
+
+    // Fake Member Agents — static routes BEFORE {id} wildcards!
+    $r->get('/fake-members/agents', [FakeMemberAgentController::class, 'index']);
+    $r->put('/fake-members/agents/{id}', [FakeMemberAgentController::class, 'update']);
+    $r->post('/fake-members/agents/{id}/promote', [FakeMemberAgentController::class, 'promote']);
+    $r->post('/fake-members/agents/{id}/demote', [FakeMemberAgentController::class, 'demote']);
+
     // Fake Community Members — static routes BEFORE {id}
     $r->get('/fake-members/communities', [FakeMemberController::class, 'communities']);
     $r->get('/fake-members', [FakeMemberController::class, 'index']);
@@ -85,6 +94,7 @@ return function ($r) {
     $r->patch('/fake-members/{id}', [FakeMemberController::class, 'update']);
     $r->patch('/fake-members/{id}/toggle', [FakeMemberController::class, 'toggle']);
     $r->delete('/fake-members/{id}', [FakeMemberController::class, 'destroy']);
+
     // Quizzes
     $r->post('/quizzes/suggest-question', [QuizRagController::class, 'suggestQuestion']);
     $r->get('/quizzes', [QuizController::class, 'index']);
