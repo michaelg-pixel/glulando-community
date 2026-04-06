@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando.de — Fake Community Members Controller v3.6
- * v3.6: SuperAdmin Credit-Fallback — nutzt Haupt-Community Credits wenn Ziel-Community leer
- * v3.5: SuperAdmin sieht ALLE Communities
+ * glulando.de — Fake Community Members Controller v3.7
+ * v3.7: Trennung Credit-Source vs AI-Source — AI immer ueber Haupt-Community
+ * v3.6: SuperAdmin Credit-Fallback
  */
 namespace Glulando\Controllers;
 
@@ -26,16 +26,21 @@ class FakeMemberController
     private function isSuperAdmin(): bool
     { return ($GLOBALS['auth_user']->role ?? '') === 'superadmin'; }
 
-    /** v3.6: Credit-Quelle — fuer SuperAdmin Fallback auf Haupt-Community */
+    /** Haupt-Community des Users (fuer API-Keys + Credits-Fallback) */
+    private function mainWid(): int
+    {
+        $u = $this->auth();
+        $w = $this->db->queryOne("SELECT w.id FROM webapps w JOIN users u ON u.tenant_id = w.tenant_id WHERE u.id = ? AND w.status = 'active' ORDER BY w.id ASC LIMIT 1", [$u->sub]);
+        return $w ? (int)$w->id : 1;
+    }
+
+    /** Credit-Quelle: Ziel-Community wenn Credits vorhanden, sonst Haupt-Community */
     private function creditSourceWid(int $targetWid): int
     {
         if (!$this->isSuperAdmin()) return $targetWid;
         $cs = new CreditService();
         if ($cs->getWebappBalance($targetWid) > 0) return $targetWid;
-        // Fallback: erstes Webapp im Tenant des Users (= Haupt-Community)
-        $u = $this->auth();
-        $main = $this->db->queryOne("SELECT w.id FROM webapps w JOIN users u ON u.tenant_id = w.tenant_id WHERE u.id = ? AND w.status = 'active' ORDER BY w.id ASC LIMIT 1", [$u->sub]);
-        return $main ? (int)$main->id : $targetWid;
+        return $this->mainWid();
     }
 
     private function generateAvatar(string $name, string $gender = 'male'): string
@@ -96,11 +101,12 @@ class FakeMemberController
     if ($nameChanged || !empty($input['refresh_avatar'])) { $gender = $this->guessGender($newName, $m->country ?? 'DE'); $cfg = $this->db->queryOne("SELECT fake_members_ai_portraits FROM community_ai_config WHERE webapp_id = ?", [$wid]); $url = null; if ($cfg && $cfg->fake_members_ai_portraits) { try { $url = (new FakeMemberPortraitService())->generate($wid, $newName, $gender, $m->country ?? 'DE', $m->persona_type ?? 'motivator'); } catch (\Throwable $e) {} } if (!$url) $url = $this->generateAvatar($newName, $gender); $sets[] = 'avatar_url = ?'; $vals[] = $url; }
     if (empty($sets)) { Response::error('Keine Aenderungen.', 422); return; } $vals[] = $id; $this->db->execute("UPDATE fake_community_members SET " . implode(', ', $sets) . " WHERE id = ?", $vals); Response::success(null, 'Aktualisiert.'); }
 
-    /** v3.6: Credit-Check + Deduction mit SuperAdmin-Fallback */
+    /** v3.7: $chargeWid fuer Credits, $aiWid (=mainWid) fuer AI-Calls */
     public function generate(): void
     {
         $wid = $this->wid();
         $chargeWid = $this->creditSourceWid($wid);
+        $aiWid = $this->mainWid(); // AI immer ueber Haupt-Community (hat API-Keys)
         $input = json_decode(file_get_contents('php://input'), true) ?: [];
         $count = min(10, max(1, (int)($input['count'] ?? 5)));
         $country = strtoupper(trim($input['country'] ?? 'DE'));
@@ -112,15 +118,15 @@ class FakeMemberController
         $costPer = $credits->getCost('fake_member_generate', $chargeWid);
         if (!$credits->webappHasCredits($chargeWid, $costPer * $count)) { Response::error("Nicht genug Credits.", 402); return; }
         $cfg = $this->db->queryOne("SELECT autopost_topics, autopost_tone, fake_members_ai_portraits FROM community_ai_config WHERE webapp_id = ?", [$wid]);
-        $usePortraits = $cfg && $cfg->fake_members_ai_portraits && !empty(IntegrationKeyHelper::getKeySafe('fal', $wid));
+        $usePortraits = $cfg && $cfg->fake_members_ai_portraits && !empty(IntegrationKeyHelper::getKeySafe('fal', $aiWid));
         $portraitSvc = $usePortraits ? new FakeMemberPortraitService() : null;
         $existing = $this->db->query("SELECT display_name FROM fake_community_members WHERE webapp_id = ? ORDER BY created_at DESC LIMIT 200", [$wid]);
         $existingNames = array_map(fn($m) => $m->display_name, $existing ?: []);
         $sys = FakeMemberCountryHelper::buildPrompt($country, $count, $cfg->autopost_topics ?? 'allgemein', $existingNames);
         try {
             $ai = new AiService();
-            $model = $ai->resolveModel($chargeWid, 'coaching');
-            $r = $ai->chat($sys, [['role' => 'user', 'content' => "Generiere {$count} Profile als JSON-Array."]], $model, $chargeWid, 0.9);
+            $model = $ai->resolveModel($aiWid, 'coaching');
+            $r = $ai->chat($sys, [['role' => 'user', 'content' => "Generiere {$count} Profile als JSON-Array."]], $model, $aiWid, 0.9);
             $text = trim($r['content'] ?? '');
             if (preg_match('/\[.*\]/s', $text, $m)) $text = $m[0];
             $profiles = json_decode($text, true);
@@ -132,17 +138,16 @@ class FakeMemberController
                 $gender = in_array($p['gender'] ?? '', ['male','female']) ? $p['gender'] : $this->guessGender($p['name'], $country);
                 $persona = in_array($p['persona'] ?? '', ['motivator','questioner','expert','newbie','storyteller','challenger']) ? $p['persona'] : 'motivator';
                 $avatarUrl = null;
-                if ($portraitSvc) { try { $avatarUrl = $portraitSvc->generate($wid, $p['name'], $gender, $country, $persona); } catch (\Throwable $e) {} }
+                if ($portraitSvc) { try { $avatarUrl = $portraitSvc->generate($aiWid, $p['name'], $gender, $country, $persona); } catch (\Throwable $e) {} }
                 if (!$avatarUrl) $avatarUrl = $this->generateAvatar($p['name'], $gender);
                 $joinAfter = $waves[$idx] ?? null; $isActive = $joinAfter ? 0 : 1;
                 $id = $this->db->insert("INSERT INTO fake_community_members (webapp_id, display_name, avatar_url, persona_type, bio, writing_style, interests, country, language, activity_level, preferred_time, is_active, join_after) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", [$wid, $p['name'], $avatarUrl, $persona, $p['bio'] ?? '', $p['writing_style'] ?? '', $p['interests'] ?? '', $country, $lang, in_array($p['activity'] ?? '', ['low','medium','high']) ? $p['activity'] : 'medium', in_array($p['time'] ?? '', ['morning','afternoon','evening','mixed']) ? $p['time'] : 'mixed', $isActive, $joinAfter]);
-                try { $credits->deductWebapp($chargeWid, 'fake_member_generate', "Fake Member: {$p['name']} ({$country}) -> wid:{$wid}"); } catch (\Throwable $e) {}
-                $created[] = ['id' => $id, 'name' => $p['name'], 'persona' => $persona, 'country' => $country, 'portrait' => ($avatarUrl && !str_contains($avatarUrl, 'dicebear') && !str_contains($avatarUrl, 'ui-avatars')), 'active_now' => (bool)$isActive, 'join_after' => $joinAfter];
+                try { $credits->deductWebapp($chargeWid, 'fake_member_generate', "FM: {$p['name']} ({$country}) wid:{$wid}"); } catch (\Throwable $e) {}
+                $created[] = ['id' => $id, 'name' => $p['name'], 'persona' => $persona, 'country' => $country, 'active_now' => (bool)$isActive];
                 $existingNames[] = $p['name']; $idx++;
             }
-            $portraits = count(array_filter($created, fn($c) => $c['portrait'] ?? false));
-            Response::success(['created' => $created, 'count' => count($created), 'portraits' => $portraits, 'active_now' => count(array_filter($created, fn($c) => $c['active_now'])), 'scheduled' => count(array_filter($created, fn($c) => !$c['active_now'])), 'credits_used' => count($created) * $costPer, 'charged_from' => $chargeWid]);
-        } catch (\Throwable $e) { error_log("[FakeMember] generate: " . $e->getMessage()); Response::error('Fehler bei der Generierung.', 500); }
+            Response::success(['created' => $created, 'count' => count($created), 'credits_used' => count($created) * $costPer, 'charged_from' => $chargeWid]);
+        } catch (\Throwable $e) { error_log("[FakeMember] generate: " . $e->getMessage()); Response::error('Fehler: ' . $e->getMessage(), 500); }
     }
 
     private function buildWaveSchedule(int $total): array
