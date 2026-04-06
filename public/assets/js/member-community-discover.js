@@ -1,6 +1,6 @@
 /**
- * glulando — Member Community Discover Overlay v1.0
- * Zeigt KI-Empfehlungen nach Registration als Fullscreen-Overlay.
+ * glulando — Member Community Discover Overlay v1.1
+ * v1.1: i18n DE/EN — Sprache kommt aus API-Response (webapps.language)
  * Trigger: Automatisch 3s nach erstem Dashboard-Load fuer neue User.
  */
 (function() {
@@ -9,6 +9,38 @@
     const KEY = 'gl_discover_shown';
     const DELAY_MS = 3000;
     let overlay = null;
+
+    const I18N = {
+        de: {
+            title: 'Entdecke Communities f\u00fcr dich',
+            sub: 'Basierend auf deinen Interessen \u2014 mit einem Klick beitreten.',
+            joinAll: 'Alle beitreten',
+            later: 'Sp\u00e4ter',
+            join: 'Beitreten',
+            joining: 'Wird beigetreten...',
+            joined: 'beigetreten!',
+            footer: 'Kostenlos & jederzeit wieder verlassen',
+            error: 'Fehler',
+            member: 'Member',
+            members: 'Members'
+        },
+        en: {
+            title: 'Discover communities for you',
+            sub: 'Based on your interests \u2014 join with one click.',
+            joinAll: 'Join all',
+            later: 'Maybe later',
+            join: 'Join',
+            joining: 'Joining...',
+            joined: 'joined!',
+            footer: 'Free & you can leave anytime',
+            error: 'Error',
+            member: 'Member',
+            members: 'Members'
+        }
+    };
+
+    function getLang() { return window.GL_LANG || 'de'; }
+    function t(key) { const l = getLang(); return (I18N[l] || I18N.en)[key] || (I18N.en)[key] || key; }
 
     function shouldShow() {
         if (sessionStorage.getItem(KEY)) return false;
@@ -22,7 +54,6 @@
 
     function init() {
         if (!shouldShow()) {
-            // Hash-Trigger: Email-Link mit #discover-communities
             if (location.hash === '#discover-communities') showOverlay();
             return;
         }
@@ -35,6 +66,8 @@
             const res = await API.get('/api/v1/cross-community/recommendations');
             const recs = res?.data?.recommendations || [];
             if (recs.length === 0) return;
+            // Sprache aus API-Response setzen
+            if (res?.data?.lang) window.GL_LANG = res.data.lang;
             renderOverlay(recs);
         } catch (e) {
             console.warn('[Discover] Fehler:', e);
@@ -49,15 +82,15 @@
             <div class="gd-panel">
                 <div class="gd-header">
                     <div class="gd-icon">\u{1F31F}</div>
-                    <h2 class="gd-title">Entdecke Communities f\u00fcr dich</h2>
-                    <p class="gd-sub">Basierend auf deinen Interessen \u2014 mit einem Klick beitreten.</p>
+                    <h2 class="gd-title">${t('title')}</h2>
+                    <p class="gd-sub">${t('sub')}</p>
                 </div>
                 <div class="gd-list" id="gd-rec-list"></div>
                 <div class="gd-actions">
-                    <button class="gd-btn gd-btn-primary" id="gd-join-all">Alle beitreten</button>
-                    <button class="gd-btn gd-btn-ghost" id="gd-close">Sp\u00e4ter</button>
+                    <button class="gd-btn gd-btn-primary" id="gd-join-all">${t('joinAll')}</button>
+                    <button class="gd-btn gd-btn-ghost" id="gd-close">${t('later')}</button>
                 </div>
-                <div class="gd-footer">Kostenlos & jederzeit wieder verlassen</div>
+                <div class="gd-footer">${t('footer')}</div>
             </div>`;
         document.body.appendChild(overlay);
         injectStyles();
@@ -80,7 +113,7 @@
             ? `<img src="${esc(r.logo_url)}" class="gd-card-logo" alt="">`
             : `<div class="gd-card-logo gd-logo-placeholder" style="background:${esc(r.primary_color || '#6366f1')}">${r.emoji || r.name?.charAt(0) || '?'}</div>`;
         const members = Number(r.member_count || 0);
-        const mLabel = members === 1 ? '1 Member' : members + ' Members';
+        const mLabel = members === 1 ? `1 ${t('member')}` : `${members} ${t('members')}`;
         const niche = r.niche ? `<span class="gd-tag">${esc(r.niche)}</span>` : '';
         const reason = r.match_reason ? `<span class="gd-reason">${esc(r.match_reason)}</span>` : '';
 
@@ -93,7 +126,7 @@
                     ${reason}
                 </div>
             </div>
-            <button class="gd-card-btn" data-wid="${r.target_webapp_id}">Beitreten</button>`;
+            <button class="gd-card-btn" data-wid="${r.target_webapp_id}">${t('join')}</button>`;
 
         el.querySelector('.gd-card-btn').onclick = (e) => {
             e.stopPropagation();
@@ -112,14 +145,14 @@
             btn.classList.add('gd-joined');
             cardEl.classList.add('gd-card-joined');
         } catch (e) {
-            btn.textContent = 'Fehler';
-            setTimeout(() => { btn.textContent = 'Beitreten'; btn.disabled = false; }, 2000);
+            btn.textContent = t('error');
+            setTimeout(() => { btn.textContent = t('join'); btn.disabled = false; }, 2000);
         }
     }
 
     async function joinAll() {
         const btn = document.getElementById('gd-join-all');
-        btn.textContent = 'Wird beigetreten...';
+        btn.textContent = t('joining');
         btn.disabled = true;
         try {
             const res = await API.post('/api/v1/cross-community/join-all');
@@ -130,11 +163,11 @@
                 b.disabled = true;
             });
             document.querySelectorAll('.gd-card').forEach(c => c.classList.add('gd-card-joined'));
-            btn.textContent = `${count} Communities beigetreten!`;
-            if (window.showToast) showToast(`${count} Communities beigetreten!`, 'success');
+            btn.textContent = `${count} ${t('joined')}`;
+            if (window.showToast) showToast(`${count} Communities ${t('joined')}`, 'success');
             setTimeout(close, 1800);
         } catch (e) {
-            btn.textContent = 'Alle beitreten';
+            btn.textContent = t('joinAll');
             btn.disabled = false;
         }
     }
@@ -192,7 +225,6 @@
         document.head.appendChild(s);
     }
 
-    // Init wenn DOM ready + User geladen
     if (document.readyState === 'loading') {
         document.addEventListener('DOMContentLoaded', () => setTimeout(init, 500));
     } else {
