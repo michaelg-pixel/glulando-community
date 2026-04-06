@@ -1,9 +1,8 @@
 <?php
 /**
- * glulando.de — FakeMemberExpertReplyService v1.3
- * v1.3: @name mentions, 200 char enforceLimit, WhatsApp-kurze Antworten
- * v1.2: CommentNotificationService — push + in-app for post/comment authors
- * v1.1: STRICT duplicate guard
+ * glulando.de — FakeMemberExpertReplyService v2.0
+ * v2.0: Specialty-based expert routing, analysis/strategy modes, substantive replies
+ * v1.x: Legacy keyword matching + WhatsApp-kurze Antworten (replaced)
  */
 namespace Glulando\Services;
 
@@ -12,151 +11,309 @@ use Glulando\Core\Database;
 class FakeMemberExpertReplyService
 {
     private Database $db;
-    private const MAX_CHARS = 200;
 
-    private const REPLY_STYLES = [
-        'tipp'       => 'Nenne genau EIN Tool oder EINEN Tipp. Ein Satz reicht.',
-        'erfahrung'  => 'Teile kurz deine Erfahrung. 1 Satz. Wie WhatsApp.',
-        'zustimmung' => 'Stimme kurz zu und ergaenze einen Gedanken. Max 1 Satz.',
-        'mention'    => 'Sprich den Fragenden mit @AUTHOR_FIRST an. Z.B. "@lisa probier mal X, das hat bei mir super funktioniert"',
-        'emoji'      => 'Reagiere kurz mit maximal 10-15 Woertern. 1 Emoji erlaubt.',
+    /** Specialty → keyword mapping for auto-routing */
+    private const SPECIALTY_KEYWORDS = [
+        'seo'        => ['seo','google','ranking','keyword','backlink','serp','indexier','organic','search console','sitemap'],
+        'copywriting'=> ['text','headline','hook','copy','landing page','cta','conversion text','ueberschrift','verkaufstext','werbetexte'],
+        'ads'        => ['facebook ads','meta ads','google ads','tiktok ads','werbung','anzeige','ad spend','roas','cpc','cpm','kampagne','targeting'],
+        'analytics'  => ['analytics','tracking','daten','metrik','kpi','conversion rate','bounce','dashboard','report','auswertung','statistik','pixel'],
+        'finance'    => ['budget','umsatz','gewinn','marge','kosten','roi','cashflow','steuer','buchhaltung','pricing','preis','revenue','profit'],
+        'mindset'    => ['motivation','mindset','angst','zweifel','blockade','prokrastin','burnout','fokus','disziplin','selbstzweifel','imposter'],
+        'tech'       => ['code','api','server','hosting','website','wordpress','html','css','javascript','plugin','integration','automat','tool','software'],
+        'design'     => ['design','logo','farbe','brand','canva','figma','layout','visuell','grafik','thumbnail','aesthetic','ui','ux'],
+        'sales'      => ['verkauf','sales','closing','einwand','kunde','akquise','kaltakquise','pitch','angebot','funnel','lead','prospect'],
+        'strategy'   => ['strategie','plan','roadmap','skalier','wachstum','positionier','nische','markt','wettbewerb','business model','zielgruppe'],
+        'content'    => ['content','video','youtube','instagram','tiktok','reel','post','social media','reichweite','algorithmus','viral','podcast'],
+        'email'      => ['email','newsletter','betreffzeile','oeffnungsrate','autoresponder','sequenz','liste','subscriber','opt-in','lead magnet'],
     ];
 
     public function __construct() { $this->db = Database::getInstance(); }
 
     public function handleExpertReplies(int $wid): int
     {
-        $members = $this->db->query("SELECT id, display_name, avatar_url, bio, interests, persona_type, writing_style, last_activity_at FROM fake_community_members WHERE webapp_id = ? AND is_active = 1 AND persona_type IN ('expert','motivator','storyteller')", [$wid]);
-        if (empty($members)) return 0;
-        $questions = $this->db->query("SELECT c.id, c.post_id, c.content, c.fake_member_id as asker_fm_id, COALESCE(c.display_name_override, u.name) as asker_name FROM comments c JOIN users u ON u.id = c.user_id JOIN posts p ON p.id = c.post_id WHERE p.webapp_id = ? AND c.created_at >= DATE_SUB(NOW(), INTERVAL 6 HOUR) AND c.created_at <= DATE_SUB(NOW(), INTERVAL 5 MINUTE) AND (c.content LIKE '%?%' OR c.content REGEXP '(tool|strategie|tipp|empfehl|wie |welche |was nutzt)') ORDER BY c.created_at DESC LIMIT 8", [$wid]);
-        if (empty($questions)) return 0;
+        $agents = $this->db->query(
+            "SELECT id, display_name, avatar_url, bio, interests, persona_type, writing_style,
+                    specialty, expertise_prompt, can_analyze, can_strategize, agent_role, max_response_chars, last_activity_at, country, language
+             FROM fake_community_members
+             WHERE webapp_id = ? AND is_active = 1 AND specialty IS NOT NULL",
+            [$wid]
+        );
+        if (empty($agents)) return 0;
+
+        // Find unanswered questions/requests from real members (last 12h)
+        $questions = $this->db->query(
+            "SELECT c.id, c.post_id, c.content, c.user_id, c.fake_member_id as asker_fm_id,
+                    COALESCE(c.display_name_override, u.name) as asker_name
+             FROM comments c
+             JOIN users u ON u.id = c.user_id
+             JOIN posts p ON p.id = c.post_id
+             WHERE p.webapp_id = ?
+               AND c.created_at >= DATE_SUB(NOW(), INTERVAL 12 HOUR)
+               AND c.created_at <= DATE_SUB(NOW(), INTERVAL 3 MINUTE)
+               AND c.fake_member_id IS NULL AND c.is_ai_reply = 0
+               AND (c.content LIKE '%?%'
+                    OR c.content REGEXP '(hilfe|tipp|empfehl|wie |welche |was |kennt|strategy|strategi|analy|check|schau|bewert|meinung|feedback|help|how|what|which|review|suggest|recommend|advise)')
+             ORDER BY c.created_at DESC LIMIT 10",
+            [$wid]
+        );
+
+        // Also check posts (not just comments)
+        $postQuestions = $this->db->query(
+            "SELECT p.id as post_id, 0 as id, p.content, p.user_id, p.fake_member_id as asker_fm_id,
+                    COALESCE(p.display_name_override, u.name) as asker_name
+             FROM posts p
+             JOIN users u ON u.id = p.user_id
+             WHERE p.webapp_id = ?
+               AND p.created_at >= DATE_SUB(NOW(), INTERVAL 12 HOUR)
+               AND p.created_at <= DATE_SUB(NOW(), INTERVAL 5 MINUTE)
+               AND p.fake_member_id IS NULL
+               AND p.comments_count = 0
+               AND (p.content LIKE '%?%'
+                    OR p.content REGEXP '(hilfe|tipp|empfehl|wie |strategi|analy|feedback|help|how|strategy|suggest|review)')
+             ORDER BY p.created_at DESC LIMIT 5",
+            [$wid]
+        );
+
+        $allQuestions = array_merge($questions, $postQuestions);
+        if (empty($allQuestions)) return 0;
+
         $adminId = $this->getAdminId($wid);
         if (!$adminId) return 0;
         $replied = 0;
 
-        foreach ($questions as $q) {
-            $hasReply = $this->db->queryOne("SELECT id FROM comments WHERE post_id = ? AND parent_id = ? AND fake_member_id IS NOT NULL", [$q->post_id, $q->id]);
+        foreach ($allQuestions as $q) {
+            $isPost = ((int)($q->id ?? 0) === 0);
+            $targetId = $isPost ? null : (int)$q->id;
+
+            // Skip if already has agent reply
+            if ($isPost) {
+                $hasReply = $this->db->queryOne(
+                    "SELECT id FROM comments WHERE post_id = ? AND fake_member_id IS NOT NULL LIMIT 1",
+                    [$q->post_id]
+                );
+            } else {
+                $hasReply = $this->db->queryOne(
+                    "SELECT id FROM comments WHERE post_id = ? AND parent_id = ? AND fake_member_id IS NOT NULL LIMIT 1",
+                    [$q->post_id, $q->id]
+                );
+            }
             if ($hasReply) continue;
-            $post = $this->db->queryOne("SELECT comments_count FROM posts WHERE id = ?", [$q->post_id]);
-            $maxC = ($q->post_id % 5) + 2;
-            if (($post->comments_count ?? 0) >= $maxC + 1) continue;
-            $expert = $this->findMatchingExpert($q->content, $q->post_id, $members, (int)($q->asker_fm_id ?? 0));
-            if (!$expert) continue;
-            if ($expert->last_activity_at && (time() - strtotime($expert->last_activity_at)) < 600) continue;
-            $reply = $this->generateExpertReply($wid, $expert, $q);
+
+            // Find best matching agent by specialty
+            $agent = $this->findBestAgent($q->content, (int)$q->post_id, $agents, (int)($q->asker_fm_id ?? 0));
+            if (!$agent) continue;
+
+            // Cooldown: 10 min between actions
+            if ($agent->last_activity_at && (time() - strtotime($agent->last_activity_at)) < 600) continue;
+
+            $reply = $this->generateExpertResponse($wid, $agent, $q);
             if (!$reply) continue;
-            $dup = $this->db->queryOne("SELECT id FROM comments WHERE post_id = ? AND fake_member_id = ? LIMIT 1", [$q->post_id, $expert->id]);
+
+            // Duplicate guard
+            $dup = $this->db->queryOne(
+                "SELECT id FROM comments WHERE post_id = ? AND fake_member_id = ? LIMIT 1",
+                [$q->post_id, $agent->id]
+            );
             if ($dup) continue;
 
-            $commentId = $this->db->insert("INSERT INTO comments (post_id, user_id, parent_id, content, fake_member_id, display_name_override, avatar_url_override, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, NOW())", [$q->post_id, $adminId, $q->id, $reply, $expert->id, $expert->display_name, $expert->avatar_url]);
-            $this->db->execute("UPDATE posts SET comments_count = comments_count + 1 WHERE id = ?", [$q->post_id]);
-            $this->db->execute("UPDATE fake_community_members SET last_activity_at = NOW() WHERE id = ?", [$expert->id]);
-            $this->db->insert("INSERT INTO fake_member_activities (webapp_id, fake_member_id, activity_type, target_post_id, content, created_at) VALUES (?, ?, 'comment', ?, ?, NOW())", [$wid, $expert->id, $q->post_id, mb_substr($reply, 0, 200)]);
+            $commentId = $this->db->insert(
+                "INSERT INTO comments (post_id, user_id, parent_id, content, fake_member_id, display_name_override, avatar_url_override, created_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, NOW())",
+                [$q->post_id, $adminId, $targetId, $reply, $agent->id, $agent->display_name, $agent->avatar_url]
+            );
+            $this->db->execute("UPDATE posts SET comments_count = comments_count + 1, last_activity_at = NOW() WHERE id = ?", [$q->post_id]);
+            $this->db->execute("UPDATE fake_community_members SET last_activity_at = NOW() WHERE id = ?", [$agent->id]);
 
-            try { (new CommentNotificationService())->notify($q->post_id, $commentId, $expert->display_name, $adminId, $expert->id); } catch (\Throwable $e) {}
+            // Determine activity type
+            $actType = 'comment';
+            if ($agent->can_analyze && $this->isAnalysisRequest($q->content)) $actType = 'expert_analysis';
+            elseif ($agent->can_strategize && $this->isStrategyRequest($q->content)) $actType = 'strategy';
+
+            $this->db->insert(
+                "INSERT INTO fake_member_activities (webapp_id, fake_member_id, activity_type, target_post_id, content, created_at)
+                 VALUES (?, ?, ?, ?, ?, NOW())",
+                [$wid, $agent->id, $actType, $q->post_id, mb_substr($reply, 0, 500)]
+            );
+
+            try { (new CommentNotificationService())->notify($q->post_id, $commentId, $agent->display_name, $adminId, $agent->id); } catch (\Throwable $e) {}
 
             $replied++;
-            if ($replied >= 2) break;
+            if ($replied >= 3) break;
         }
         return $replied;
     }
 
-    private function findMatchingExpert(string $question, int $postId, array $members, int $excludeFmId): ?object
+    /** Match agent by specialty keywords — much more precise than old keyword-in-bio matching */
+    private function findBestAgent(string $question, int $postId, array $agents, int $excludeFmId): ?object
     {
         $qLower = mb_strtolower($question);
-        $qWords = preg_split('/[\s,;.!?]+/', $qLower);
         $scored = [];
-        foreach ($members as $m) {
-            if ((int)$m->id === $excludeFmId) continue;
-            $already = $this->db->queryOne("SELECT id FROM comments WHERE post_id = ? AND fake_member_id = ? LIMIT 1", [$postId, $m->id]);
+
+        foreach ($agents as $a) {
+            if ((int)$a->id === $excludeFmId) continue;
+            $already = $this->db->queryOne("SELECT id FROM comments WHERE post_id = ? AND fake_member_id = ? LIMIT 1", [$postId, $a->id]);
             if ($already) continue;
-            $pool = mb_strtolower($m->bio . ' ' . $m->interests);
+
             $score = 0;
-            foreach ($qWords as $w) {
-                if (mb_strlen($w) < 3) continue;
-                if (str_contains($pool, $w)) $score += 2;
+            $spec = $a->specialty ?? '';
+
+            // Primary: match specialty keywords
+            if (isset(self::SPECIALTY_KEYWORDS[$spec])) {
+                foreach (self::SPECIALTY_KEYWORDS[$spec] as $kw) {
+                    if (str_contains($qLower, $kw)) $score += 5;
+                }
             }
-            if ($m->persona_type === 'expert') $score += 3;
-            if ($score >= 4) $scored[] = ['member' => $m, 'score' => $score];
+
+            // Secondary: bio/interests fallback
+            $pool = mb_strtolower(($a->bio ?? '') . ' ' . ($a->interests ?? ''));
+            $words = preg_split('/[\s,;.!?]+/', $qLower);
+            foreach ($words as $w) {
+                if (mb_strlen($w) < 4) continue;
+                if (str_contains($pool, $w)) $score += 1;
+            }
+
+            // Bonus for support_agent role
+            if ($a->agent_role === 'support_agent') $score += 2;
+
+            if ($score >= 5) $scored[] = ['agent' => $a, 'score' => $score];
         }
+
         if (empty($scored)) return null;
         usort($scored, fn($a, $b) => $b['score'] - $a['score']);
-        $top = array_slice($scored, 0, min(3, count($scored)));
-        return $top[array_rand($top)]['member'];
+
+        // Pick from top 2 for variety
+        $top = array_slice($scored, 0, min(2, count($scored)));
+        return $top[array_rand($top)]['agent'];
     }
 
-    private function generateExpertReply(int $wid, object $expert, object $question): ?string
+    /** Generate substantive expert response based on agent role + capabilities */
+    private function generateExpertResponse(int $wid, object $agent, object $question): ?string
     {
+        $isAnalysis = $agent->can_analyze && $this->isAnalysisRequest($question->content);
+        $isStrategy = $agent->can_strategize && $this->isStrategyRequest($question->content);
+        $maxChars = (int)($agent->max_response_chars ?: 500);
+        $c = $agent->country ?? 'DE';
+        $isDE = in_array($c, ['DE','AT','CH']);
         $askerFirst = explode(' ', trim($question->asker_name))[0] ?? '';
 
-        // v1.3: Stil zufaellig waehlen + @name einsetzen
-        $styleKeys = array_keys(self::REPLY_STYLES);
-        $styleKey = $styleKeys[array_rand($styleKeys)];
-        $style = self::REPLY_STYLES[$styleKey];
-        if ($styleKey === 'mention' && empty($askerFirst)) {
-            $style = self::REPLY_STYLES['tipp'];
-        } elseif ($askerFirst) {
-            $style = str_replace('AUTHOR_FIRST', $askerFirst, $style);
+        // Build expertise-aware system prompt
+        $sys = $this->buildAgentPrompt($agent, $isDE);
+
+        if ($isAnalysis) {
+            $sys .= $isDE
+                ? "\n\nMODUS: ANALYSE. Gib eine strukturierte Einsch\u{00e4}tzung. Nenne St\u{00e4}rken, Schw\u{00e4}chen und 2-3 konkrete Verbesserungen."
+                : "\n\nMODE: ANALYSIS. Give structured assessment. Name strengths, weaknesses, and 2-3 concrete improvements.";
+        } elseif ($isStrategy) {
+            $sys .= $isDE
+                ? "\n\nMODUS: STRATEGIE. Erarbeite einen kurzen Aktionsplan mit 3-5 konkreten Schritten."
+                : "\n\nMODE: STRATEGY. Create a brief action plan with 3-5 concrete steps.";
+        } else {
+            $sys .= $isDE
+                ? "\n\nMODUS: EXPERTENTIPP. Gib einen fundierten, konkreten Rat aus deinem Fachgebiet."
+                : "\n\nMODE: EXPERT TIP. Give well-founded, concrete advice from your specialty.";
         }
 
-        $persona = match ($expert->persona_type) {
-            'expert'      => 'Experte, gibst kurze konkrete Tipps.',
-            'motivator'   => 'Motivator, ermutigst kurz.',
-            'storyteller' => 'Erzaehlst mini-Anekdoten.',
-            default       => 'Hilfreiches Mitglied.'
-        };
-
-        $sys = "Du bist {$expert->display_name}, Community-Mitglied (kein Bot). {$persona}";
-        if (!empty($expert->writing_style)) $sys .= "\nStil: {$expert->writing_style}";
-
-        $sys .= "\n\nAUFGABE: {$style}";
-        $sys .= "\n\nSTRIKTE REGELN:";
-        $sys .= "\n- MAX " . self::MAX_CHARS . " Zeichen. Das ist HART.";
-        $sys .= "\n- Max 1-2 Saetze. KEINE Aufzaehlungen.";
-        $sys .= "\n- Nenne hoechstens EIN Tool/Ressource.";
-        $sys .= "\n- Max 1 Emoji. Wie WhatsApp-Nachricht.";
-        $sys .= "\n- Du-Form. NUR Antwort-Text, kein Drumherum.";
+        $sys .= "\n\nREGELN:";
+        $sys .= "\n- MAX {$maxChars} Zeichen.";
+        $sys .= $isDE ? "\n- Du-Form. Spreche den Fragenden direkt an." : "\n- Casual tone. Address the asker directly.";
+        $sys .= "\n- KONKRET. Nenne Tools, Zahlen, Beispiele.";
+        $sys .= $isDE ? "\n- NUR Antwort-Text. Kein 'Toller Beitrag'." : "\n- ONLY answer text. No 'Great question'.";
+        $sys .= "\n- Signiere NICHT mit deinem Namen.";
 
         if ($askerFirst) {
-            $sys .= "\n\nBEISPIELE guter Antworten:";
-            $sys .= "\n- \"@{$askerFirst} probier mal Canva dafuer, hat bei mir super funktioniert \xF0\x9F\x91\x8D\"";
-            $sys .= "\n- \"Ich nutz dafuer TubeBuddy, macht echt den Unterschied!\"";
-            $sys .= "\n- \"@{$askerFirst} 100%, genau so hab ich auch angefangen\"";
-            $sys .= "\n- \"Oh ja, kenn ich! Buffer hat mir da mega geholfen.\"";
+            $sys .= $isDE
+                ? "\n- Beginne mit @{$askerFirst} (optional, nicht erzwungen)."
+                : "\n- Optionally start with @{$askerFirst}.";
         }
 
         try {
             $ai = new AiService();
             $model = $ai->resolveModel($wid, 'coaching');
+            $maxTokens = $isAnalysis || $isStrategy ? 300 : 200;
             $r = $ai->chat($sys, [
-                ['role' => 'user', 'content' => "{$question->asker_name} fragt: \"{$question->content}\"\n\nDeine kurze Antwort:"]
-            ], $model, $wid, 0.9, 100);
+                ['role' => 'user', 'content' => "{$question->asker_name}: \"{$question->content}\"\n\nDeine fachliche Antwort:"]
+            ], $model, $wid, 0.85, $maxTokens);
             $reply = trim($r['content'] ?? '');
             if (empty($reply)) return null;
-            return self::enforceCharLimit($reply);
+            return self::enforceCharLimit($reply, $maxChars);
         } catch (\Throwable $e) {
+            error_log("[ExpertAgent] generate error: " . $e->getMessage());
             return null;
         }
     }
 
-    /** v1.3: Harte Zeichenbegrenzung wie CommunityAiController */
-    private static function enforceCharLimit(string $text): string
+    private function buildAgentPrompt(object $agent, bool $isDE): string
     {
-        // Anfuehrungszeichen entfernen falls KI die Antwort in Quotes wrapped
+        $spec = $agent->specialty ?? 'general';
+        $specLabel = $isDE ? self::specialtyLabelDE($spec) : $spec;
+
+        // Use expertise_prompt if set, otherwise build from specialty
+        if (!empty($agent->expertise_prompt)) {
+            $base = $agent->expertise_prompt;
+        } else {
+            $base = $isDE
+                ? "Du bist {$agent->display_name}, Experte f\u{00fc}r {$specLabel} in dieser Community."
+                : "You are {$agent->display_name}, expert in {$spec} in this community.";
+        }
+
+        $roleLabel = match ($agent->agent_role) {
+            'support_agent' => $isDE ? 'KI-Assistent' : 'AI Assistant',
+            'hybrid' => $isDE ? 'Community-Experte' : 'Community Expert',
+            default => $isDE ? 'Community-Mitglied' : 'Community Member',
+        };
+
+        return "{$base}\nROLLE: {$roleLabel}\nFACHGEBIET: {$specLabel}"
+            . (!empty($agent->bio) ? "\nBIO: {$agent->bio}" : '')
+            . (!empty($agent->writing_style) ? "\nSTIL: {$agent->writing_style}" : '');
+    }
+
+    private static function specialtyLabelDE(string $spec): string
+    {
+        return match ($spec) {
+            'seo' => 'Suchmaschinenoptimierung (SEO)',
+            'copywriting' => 'Werbetexte & Copywriting',
+            'ads' => 'Bezahlte Werbung (Ads)',
+            'analytics' => 'Datenanalyse & Tracking',
+            'finance' => 'Finanzen & Kalkulation',
+            'mindset' => 'Mindset & Pers\u{00f6}nlichkeitsentwicklung',
+            'tech' => 'Technik & Automatisierung',
+            'design' => 'Design & Branding',
+            'sales' => 'Vertrieb & Verkauf',
+            'strategy' => 'Business-Strategie',
+            'content' => 'Content-Erstellung & Social Media',
+            'email' => 'E-Mail-Marketing',
+            default => $spec,
+        };
+    }
+
+    private function isAnalysisRequest(string $text): bool
+    {
+        return (bool)preg_match('/(analy|check|bewert|schau.*an|pr\u{00fc}f|audit|review|evaluate|assess|look at|inspect)/i', $text);
+    }
+
+    private function isStrategyRequest(string $text): bool
+    {
+        return (bool)preg_match('/(strategi|plan|roadmap|schritt|vorgehen|how to start|action plan|next steps|aktionsplan|fahrplan)/i', $text);
+    }
+
+    private static function enforceCharLimit(string $text, int $max = 500): string
+    {
         $text = trim($text, "\"'\xE2\x80\x9C\xE2\x80\x9D");
-        if (mb_strlen($text) <= self::MAX_CHARS) return $text;
-        $cut = mb_substr($text, 0, self::MAX_CHARS);
-        $lastDot = max(
-            (int)mb_strrpos($cut, '.'),
-            (int)mb_strrpos($cut, '!'),
-            (int)mb_strrpos($cut, '?')
-        );
+        if (mb_strlen($text) <= $max) return $text;
+        $cut = mb_substr($text, 0, $max);
+        $lastDot = max((int)mb_strrpos($cut, '.'), (int)mb_strrpos($cut, '!'), (int)mb_strrpos($cut, '?'));
         return $lastDot > 40 ? mb_substr($cut, 0, $lastDot + 1) : $cut;
     }
 
     private function getAdminId(int $wid): ?int
     {
-        $a = $this->db->queryOne("SELECT u.id FROM users u JOIN webapps w ON w.tenant_id = u.tenant_id WHERE w.id = ? AND u.role = 'admin' LIMIT 1", [$wid]);
-        return $a ? (int)$a->id : null;
+        $a = $this->db->queryOne(
+            "SELECT u.id FROM users u JOIN webapps w ON w.tenant_id = u.tenant_id WHERE w.id = ? AND u.role IN ('admin','superadmin') LIMIT 1",
+            [$wid]
+        );
+        if ($a) return (int)$a->id;
+        $t = $this->db->queryOne("SELECT t.owner_user_id FROM tenants t JOIN webapps w ON w.tenant_id = t.id WHERE w.id = ?", [$wid]);
+        return $t ? (int)$t->owner_user_id : null;
     }
 }
