@@ -1,9 +1,8 @@
 <?php
 /**
- * glulando.de — Fake Community Members Controller v3.4
- * v3.4: wid() liest users.active_webapp_id als Fallback (Admin Home Switch-Kontext)
- * v3.3: wid() nur via $_GET
- * v3.2: Community-Auswahl, communities()-Endpoint
+ * glulando.de — Fake Community Members Controller v3.5
+ * v3.5: SuperAdmin sieht ALLE Communities + darf auf alle zugreifen
+ * v3.4: wid() liest users.active_webapp_id
  */
 namespace Glulando\Controllers;
 
@@ -24,6 +23,9 @@ class FakeMemberController
 
     public function __construct() { $this->db = Database::getInstance(); }
 
+    private function isSuperAdmin(): bool
+    { return ($GLOBALS['auth_user']->role ?? '') === 'superadmin'; }
+
     private function generateAvatar(string $name, string $gender = 'male'): string
     { $roll = rand(1, 100); if ($roll <= 55) { $style = self::$REALISTIC_STYLES[array_rand(self::$REALISTIC_STYLES)]; $seed = urlencode($name . '-' . rand(1000, 9999)); $flip = $gender === 'female' ? '&flip=true' : ''; return "https://api.dicebear.com/9.x/{$style}/svg?seed={$seed}&size=128{$flip}"; } if ($roll <= 80) { $style = self::$FUN_STYLES[array_rand(self::$FUN_STYLES)]; $seed = urlencode($name . '-' . rand(1000, 9999)); return "https://api.dicebear.com/9.x/{$style}/svg?seed={$seed}&size=128"; } $bg = self::$COLORS[array_rand(self::$COLORS)]; $short = explode(' ', $name); $ini = mb_substr($short[0], 0, 1) . (isset($short[1]) ? mb_substr($short[1], 0, 1) : ''); return 'https://ui-avatars.com/api/?name=' . urlencode($ini) . '&background=' . $bg . '&color=fff&size=128&bold=true&format=svg'; }
 
@@ -33,18 +35,27 @@ class FakeMemberController
     private function guessGender(string $name, string $country = 'DE'): string
     { $female = FakeMemberCountryHelper::femaleNames($country); return in_array(mb_strtolower(explode(' ', $name)[0]), $female) ? 'female' : 'male'; }
 
+    /** v3.5: SuperAdmin sieht ALLE Communities */
     public function communities(): void
     {
         $u = $this->auth();
         $activeWid = $this->db->queryOne("SELECT active_webapp_id FROM users WHERE id = ?", [$u->sub]);
-        $list = $this->db->query(
-            "SELECT w.id, w.name, w.emoji, w.subdomain, w.language, w.primary_color,
-                    (SELECT COUNT(*) FROM fake_community_members WHERE webapp_id = w.id) as fake_count
-             FROM webapps w
-             JOIN tenants t ON t.id = w.tenant_id
-             WHERE t.owner_user_id = ? AND w.status = 'active'
-             ORDER BY w.name ASC", [$u->sub]
-        );
+
+        if ($this->isSuperAdmin()) {
+            $list = $this->db->query(
+                "SELECT w.id, w.name, w.emoji, w.subdomain, w.language, w.primary_color,
+                        (SELECT COUNT(*) FROM fake_community_members WHERE webapp_id = w.id) as fake_count
+                 FROM webapps w WHERE w.status = 'active' ORDER BY w.name ASC"
+            );
+        } else {
+            $list = $this->db->query(
+                "SELECT w.id, w.name, w.emoji, w.subdomain, w.language, w.primary_color,
+                        (SELECT COUNT(*) FROM fake_community_members WHERE webapp_id = w.id) as fake_count
+                 FROM webapps w JOIN tenants t ON t.id = w.tenant_id
+                 WHERE t.owner_user_id = ? AND w.status = 'active'
+                 ORDER BY w.name ASC", [$u->sub]
+            );
+        }
         Response::success([
             'communities' => $list ?: [],
             'active_webapp_id' => (int)($activeWid->active_webapp_id ?? 0)
@@ -160,21 +171,22 @@ class FakeMemberController
 
     private function auth(): object { $u = $GLOBALS['auth_user'] ?? null; if (!$u) { Response::error('Auth', 401); exit; } return $u; }
 
-    /** v3.4: Fallback-Kette: $_GET → $GLOBALS → users.active_webapp_id → erstes Webapp */
+    /** v3.5: SuperAdmin darf auf JEDE Community zugreifen */
     private function wid(): int
     {
         $u = $this->auth();
         $uid = (int)$u->sub;
+        $sa = $this->isSuperAdmin();
 
         // 1. Expliziter Query-Parameter
         $override = !empty($_GET['webapp_id']) ? (int)$_GET['webapp_id'] : 0;
 
-        // 2. Globaler Kontext (Middleware)
+        // 2. Globaler Kontext
         if (!$override && !empty($GLOBALS['webapp_id'])) {
             $override = (int)$GLOBALS['webapp_id'];
         }
 
-        // 3. Gespeicherter Kontext aus Admin Home Switch
+        // 3. Gespeicherter Kontext aus Admin Home
         if (!$override) {
             $activeRow = $this->db->queryOne("SELECT active_webapp_id FROM users WHERE id = ?", [$uid]);
             if ($activeRow && $activeRow->active_webapp_id) {
@@ -183,14 +195,20 @@ class FakeMemberController
         }
 
         if ($override) {
-            $w = $this->db->queryOne(
-                "SELECT w.id FROM webapps w JOIN tenants t ON t.id = w.tenant_id WHERE w.id = ? AND t.owner_user_id = ? AND w.status = 'active'",
-                [$override, $uid]
-            );
+            if ($sa) {
+                // SuperAdmin: nur pruefen ob webapp existiert und aktiv ist
+                $w = $this->db->queryOne("SELECT id FROM webapps WHERE id = ? AND status = 'active'", [$override]);
+            } else {
+                // Admin: Ownership via tenant pruefen
+                $w = $this->db->queryOne(
+                    "SELECT w.id FROM webapps w JOIN tenants t ON t.id = w.tenant_id WHERE w.id = ? AND t.owner_user_id = ? AND w.status = 'active'",
+                    [$override, $uid]
+                );
+            }
             if ($w) return (int)$w->id;
         }
 
-        // 4. Fallback: erstes aktives Webapp
+        // 4. Fallback
         $w = $this->db->queryOne("SELECT w.id FROM webapps w JOIN users u ON u.tenant_id = w.tenant_id WHERE u.id = ? AND w.status = 'active' LIMIT 1", [$uid]);
         if (!$w) { Response::error('WebApp', 404); exit; }
         return (int)$w->id;
