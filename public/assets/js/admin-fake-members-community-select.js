@@ -1,7 +1,7 @@
 /**
- * admin-fake-members-community-select.js v1.2
- * v1.2: Default = aktive Community aus Admin Home (window.__activeWebappId / State.webapp.id)
- * v1.1: webapp_id immer als Query-Param
+ * admin-fake-members-community-select.js v1.3
+ * v1.3: Nutzt active_webapp_id aus Backend-Response (ueberlebt Page-Reload)
+ * v1.2: Default = aktive Community aus Admin Home
  * Loads after: admin-fake-members.js
  */
 (function(){
@@ -28,27 +28,23 @@ API.post = function(url, data){ return _origPost.call(this, appendWid(url), data
 API.patch = function(url, data){ return _origPatch.call(this, appendWid(url), data); };
 API.del = function(url){ return _origDel.call(this, appendWid(url)); };
 
-/** Aktive Community aus Admin Home / State ermitteln */
-function getActiveWid(){
-    if(window.__activeWebappId) return parseInt(window.__activeWebappId);
-    if(typeof State !== 'undefined' && State.webapp && State.webapp.id) return parseInt(State.webapp.id);
-    return 0;
-}
-
 window._loadFakeMembers = async function(parentEl){
+    var serverActiveWid = 0;
     try {
         var r = await _origGet.call(API, '/admin/fake-members/communities');
         _communities = r?.communities || [];
+        serverActiveWid = r?.active_webapp_id || 0;
     } catch(e){ _communities = []; }
 
     if(_communities.length > 1){
         if(!_selectedWid){
-            /* 1. Prioritaet: Aktive Community aus Admin Home Switch */
-            var activeWid = getActiveWid();
-            if(activeWid && _communities.find(function(c){ return c.id === activeWid; })){
-                _selectedWid = activeWid;
+            /* Prioritaet: 1. JS-Global, 2. Server active_webapp_id, 3. meiste Fakes */
+            var clientWid = window.__activeWebappId ? parseInt(window.__activeWebappId) : 0;
+            var targetWid = clientWid || serverActiveWid;
+
+            if(targetWid && _communities.find(function(c){ return c.id == targetWid; })){
+                _selectedWid = targetWid;
             } else {
-                /* 2. Fallback: Community mit meisten Fake Members */
                 var best = _communities.slice().sort(function(a,b){
                     return (b.fake_count||0) - (a.fake_count||0);
                 })[0];
