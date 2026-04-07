@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Cron: Minutely v1.5
+ * glulando.de — Cron: Minutely v1.6
+ * v1.6: FIX — register() entfernt (existierte nicht, crashte den gesamten Cron)
  * v1.5: + FakeMemberLangPatch registrieren (EN-Communities posten auf Englisch)
  * v1.4: + BulkAvatarQueue (Coach-Avatar-Generierung)
  * v1.3: + FunnelAutopilot Queue (Growth Features)
@@ -19,9 +20,8 @@ if (file_exists($lockFile) && (time() - filemtime($lockFile)) < 120) {
 file_put_contents($lockFile, getmypid());
 register_shutdown_function(fn() => @unlink($lockFile));
 
-// Autoloader laden + LangPatch registrieren BEVOR run.php Fake Members ausfuehrt
+// Autoloader laden (LangPatch wird automatisch per Autoloader geladen wenn benoetigt)
 require_once __DIR__ . '/../vendor/autoload.php';
-\Glulando\Services\FakeMemberLangPatch::register();
 
 require __DIR__ . '/../src/cron/run.php';
 
