@@ -1,14 +1,35 @@
 /**
- * glulando.de — Price Box V2 Patch v1.2
- * Colors, highlight animation, layout hint, toggle-support
+ * glulando.de — Price Box V2 Patch v1.3
+ * v1.3: Dark Mode Fix — dynamic color defaults, context-aware secondary text/borders
+ * v1.2: Colors, highlight animation, layout hint, toggle-support
  */
 (function() {
     var E = window.LPBuilderElements, S = window.LPBuilderSettings;
     if (!E || !S) return;
 
+    // ─── Helper: detect dark background ──────────────────────────────────────
+    function isDark(hex) {
+        var h = (hex || '#fff').replace('#', '');
+        if (h.length === 3) h = h[0]+h[0]+h[1]+h[1]+h[2]+h[2];
+        if (h.length < 6) return false;
+        var r = parseInt(h.substr(0,2),16), g = parseInt(h.substr(2,2),16), b = parseInt(h.substr(4,2),16);
+        return (r*0.299 + g*0.587 + b*0.114) < 128;
+    }
+
+    // ─── Read current global styles from builder ──────────────────────────────
+    function getGlobalStyles() {
+        try {
+            var d = window.LPBuilder && LPBuilder.getData && LPBuilder.getData();
+            return (d && d.globalStyles) || {};
+        } catch(e) { return {}; }
+    }
+
     var _create = E.create;
     E.create = function(type) {
         if (type !== 'price_box') return _create(type);
+        var gs = getGlobalStyles();
+        var defBg  = gs.bgColor   || '#ffffff';
+        var defTxt = gs.textColor || '#1f2937';
         return {
             id: 'e_' + Math.random().toString(36).substr(2, 6), type: 'price_box',
             content: {
@@ -22,11 +43,12 @@
                 period_monthly: '/Monat', period_yearly: '/Monat',
                 hl_animation: 'none'
             },
-            styles: { bgColor: '#ffffff', textColor: '#1f2937', priceColor: '', btnColor: '', btnTextColor: '#ffffff', badgeColor: '', borderColor: '' }
+            styles: { bgColor: defBg, textColor: defTxt, priceColor: '', btnColor: '', btnTextColor: '#ffffff', badgeColor: '', borderColor: '' }
         };
     };
 
     function migrate(c, s) {
+        var gs = getGlobalStyles();
         if (typeof c.highlight === 'undefined') c.highlight = !!c.badge;
         c.original_price = c.original_price || '';
         c.period = c.period || c.label || 'einmalig';
@@ -40,8 +62,9 @@
         c.period_monthly = c.period_monthly || '/Monat';
         c.period_yearly = c.period_yearly || '/Monat';
         c.hl_animation = c.hl_animation || 'none';
-        s.bgColor = s.bgColor || '#ffffff';
-        s.textColor = s.textColor || '#1f2937';
+        // Use global styles as fallback (not hardcoded white/dark)
+        s.bgColor   = s.bgColor   || gs.bgColor   || '#ffffff';
+        s.textColor = s.textColor || gs.textColor || '#1f2937';
         return c;
     }
 
@@ -55,20 +78,27 @@
         if (el.type !== 'price_box') return _render(el);
         var c = migrate(el.content || {}, el.styles || {}), s = el.styles || {}, hl = c.highlight;
         var bg = s.bgColor || '#fff', txt = s.textColor || '#1f2937';
-        var priceCol = s.priceColor || (hl ? 'var(--primary,#8b5cf6)' : txt);
-        var btnCol = s.btnColor || (hl ? 'var(--primary,#8b5cf6)' : '#1e293b');
-        var btnTxt = s.btnTextColor || '#fff';
-        var badgeCol = s.badgeColor || (hl ? 'var(--primary,#8b5cf6)' : '#1e293b');
-        var borderCol = s.borderColor || (hl ? 'var(--primary,#8b5cf6)' : '#e2e8f0');
-        var checkCol = s.priceColor || (hl ? 'var(--primary,#8b5cf6)' : '#10b981');
 
-        var anim = (hl && c.hl_animation !== 'none') ? ANIMS[c.hl_animation] || '' : '';
-        var shadow = hl ? '0 8px 40px rgba(139,92,246,.15)' : '0 1px 8px rgba(0,0,0,.06)';
-        var scale = hl ? 'transform:scale(1.04);z-index:2;' : '';
+        // Context-aware colors based on bg darkness
+        var dark = isDark(bg);
+        var featureBorder = dark ? 'rgba(255,255,255,.12)' : 'rgba(0,0,0,.06)';
+        var txtSecondary  = dark ? 'rgba(255,255,255,.55)' : '#64748b';
+        var txtMuted      = dark ? 'rgba(255,255,255,.4)'  : '#94a3b8';
+
+        var priceCol = s.priceColor || (hl ? 'var(--primary,#8b5cf6)' : txt);
+        var btnCol   = s.btnColor   || (hl ? 'var(--primary,#8b5cf6)' : (dark ? '#38bdf8' : '#1e293b'));
+        var btnTxt   = s.btnTextColor || '#fff';
+        var badgeCol = s.badgeColor || (hl ? 'var(--primary,#8b5cf6)' : (dark ? '#38bdf8' : '#1e293b'));
+        var borderCol = s.borderColor || (hl ? 'var(--primary,#8b5cf6)' : (dark ? 'rgba(255,255,255,.15)' : '#e2e8f0'));
+        var checkCol  = s.priceColor || (hl ? 'var(--primary,#8b5cf6)' : '#10b981');
+
+        var anim   = (hl && c.hl_animation !== 'none') ? ANIMS[c.hl_animation] || '' : '';
+        var shadow = hl ? '0 8px 40px rgba(139,92,246,.15)' : (dark ? '0 1px 8px rgba(0,0,0,.3)' : '0 1px 8px rgba(0,0,0,.06)');
+        var scale  = hl ? 'transform:scale(1.04);z-index:2;' : '';
 
         var features = (c.features || []).map(function(f) {
             var t = typeof f === 'string' ? f : (f.text || '');
-            return '<div style="display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid rgba(0,0,0,.05);font-size:14px;color:' + txt + '">'
+            return '<div style="display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid '+ featureBorder +';font-size:14px;color:' + txt + '">'
                 + '<span style="width:20px;height:20px;border-radius:50%;background:' + checkCol + ';color:#fff;display:flex;align-items:center;justify-content:center;font-size:11px;flex-shrink:0">\u2713</span>'
                 + '<span>' + esc(t) + '</span></div>';
         }).join('');
@@ -85,15 +115,15 @@
         html += '<div style="padding:28px 24px;text-align:center">';
         if (c.title) html += '<div style="font-size:18px;font-weight:700;color:' + txt + ';margin-bottom:12px">' + esc(c.title) + '</div>';
 
-        if (c.original_price) html += '<div class="pb-orig" style="font-size:16px;color:#94a3b8;text-decoration:line-through;margin-bottom:2px">' + esc(c.original_price) + esc(c.currency || '\u20AC') + '</div>';
+        if (c.original_price) html += '<div class="pb-orig" style="font-size:16px;color:' + txtMuted + ';text-decoration:line-through;margin-bottom:2px">' + esc(c.original_price) + esc(c.currency || '\u20AC') + '</div>';
 
         html += '<span class="pb-price" style="font-size:48px;font-weight:800;color:' + priceCol + ';line-height:1">'
             + esc(c.price || '0') + '<span style="font-size:20px;font-weight:600">' + esc(c.currency || '\u20AC') + '</span></span>';
-        html += '<div class="pb-period" style="font-size:13px;color:#64748b;margin:4px 0 20px">' + esc(c.period || '') + '</div>';
+        html += '<div class="pb-period" style="font-size:13px;color:' + txtSecondary + ';margin:4px 0 20px">' + esc(c.period || '') + '</div>';
         html += '<div style="text-align:left;margin-bottom:20px">' + features + '</div>';
         html += '<span style="display:block;background:' + btnCol + ';color:' + btnTxt + ';padding:14px 28px;border-radius:12px;font-weight:700;font-size:16px;text-align:center">' + esc(c.button_text || 'Kaufen') + '</span>';
 
-        if (c.guarantee) html += '<div style="display:flex;align-items:center;justify-content:center;gap:6px;margin-top:12px;font-size:12px;color:#94a3b8"><i class="fas fa-shield-alt" style="color:#10b981"></i> ' + esc(c.guarantee) + '</div>';
+        if (c.guarantee) html += '<div style="display:flex;align-items:center;justify-content:center;gap:6px;margin-top:12px;font-size:12px;color:' + txtMuted + '"><i class="fas fa-shield-alt" style="color:#10b981"></i> ' + esc(c.guarantee) + '</div>';
 
         html += '</div></div>';
         return html;
@@ -158,9 +188,8 @@
         h += '<button class="b-set-btn-sm" onclick="PriceBoxV2.addFeature()"><i class="fas fa-plus"></i> Feature</button></div>';
         h += tf('Garantie', c.guarantee || '', 'guarantee');
 
-        // Layout hint
         h += '<div style="background:#f0f9ff;border-radius:8px;padding:10px;margin-top:8px;font-size:12px;color:#0369a1">'
-            + '<i class="fas fa-info-circle"></i> Tipp: Nutze ein <strong>2- oder 3-Spalten Layout</strong> in der Section, um Preis-Boxen nebeneinander anzuzeigen. Die hervorgehobene Box skaliert automatisch groesser.</div>';
+            + '<i class="fas fa-info-circle"></i> Tipp: Nutze ein <strong>2- oder 3-Spalten Layout</strong> in der Section, um Preis-Boxen nebeneinander anzuzeigen.</div>';
 
         panel.innerHTML = h;
     };
