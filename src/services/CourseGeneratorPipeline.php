@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando.de — Course Generator Pipeline v2.2
- * v2.2: Modul-Struktur + 3 Bilder/Lektion (Ken Burns) + "no text" Fix
- * v2.1: Standard-Modul + status=published
+ * glulando.de — Course Generator Pipeline v2.3
+ * v2.3: Infografik-Slides statt fal.ai (kein kaputter KI-Text mehr)
+ * v2.2: Modul-Struktur + 3 Bilder/Lektion
  * v2.0: ZWEIPHASEN — Struktur + einzelne Skripte
  */
 
@@ -38,7 +38,6 @@ class CourseGeneratorPipeline
             $structure = $this->generateStructure($input);
             if (!$structure) return $this->fail('Kursstruktur konnte nicht generiert werden.');
 
-            // Lektionen aus Modulen flach extrahieren
             $lessons = $this->flattenModules($structure);
             $courseTitle = $structure['title'] ?? $topic;
             $actualTotal = 1 + count($lessons) * 5;
@@ -63,8 +62,9 @@ class CourseGeneratorPipeline
                 $audio = $tts->synthesize($script);
                 if (!$audio['success']) return $this->fail("TTS {$num}: " . $audio['error']);
 
+                // v2.3: Infografik-Slides aus Skript extrahieren
                 $this->updateStep("image_{$num}", $base + 3);
-                $images = $this->generateChapterImages($title, $courseTitle, $num, count($lessons));
+                $images = $this->generateInfographicSlides($title, $script, $num, count($lessons));
 
                 $this->updateStep("render_{$num}", $base + 4);
                 $renderer = new EnhancedVideoRenderer($this->webappId, $this->language);
@@ -103,103 +103,71 @@ class CourseGeneratorPipeline
         } catch (\Throwable $e) { return $this->fail($e->getMessage()); }
     }
 
-    /** v2.2: Struktur mit Modulen + Lektionen */
     private function generateStructure(array $input): ?array
     {
         $topic = $input['topic']; $chapters = (int)($input['chapters'] ?? 5);
         $level = $input['level'] ?? 'beginner'; $niche = $input['niche'] ?? '';
         $isEn = $this->language === 'en';
-        $modCount = max(2, min(6, (int)ceil($chapters / 4)));
+        $modCount = max(1, min(6, (int)ceil($chapters / 4)));
         $system = ($isEn ? "You are an expert for online video courses. Respond ONLY with valid JSON." : "Du bist ein Experte fuer Online-Kurse. Antworte NUR mit validem JSON.")
-            . ($isEn ? "\nCreate EXACTLY {$modCount} modules with lessons. Total lessons: EXACTLY {$chapters}." : "\nErstelle GENAU {$modCount} Module mit Lektionen. Gesamtlektionen: GENAU {$chapters}.");
+            . ($isEn ? "\nCreate {$modCount} modules with total EXACTLY {$chapters} lessons." : "\nErstelle {$modCount} Module mit insgesamt GENAU {$chapters} Lektionen.");
         $marketBlock = NicheResearchController::getMarketPromptBlock($this->market);
-        $user = ($isEn ? "Video course" : "Videokurs") . ": \"{$topic}\"\n"
-            . ($isEn ? "Modules" : "Module") . ": {$modCount}, " . ($isEn ? "Total lessons" : "Lektionen gesamt") . ": {$chapters}, Level: {$level}"
+        $user = ($isEn ? "Video course" : "Videokurs") . ": \"{$topic}\"\nModules: {$modCount}, " . ($isEn ? "Total lessons" : "Lektionen") . ": {$chapters}, Level: {$level}"
             . ($niche ? ", " . ($isEn ? "Target" : "Zielgruppe") . ": {$niche}" : "") . "{$marketBlock}\n\n"
-            . ($isEn ? "Structure with modules containing lessons. NO scripts." : "Struktur mit Modulen und Lektionen. KEINE Skripte.") . "\n"
             . "JSON: {\"title\":\"...\",\"description\":\"...\",\"category\":\"...\","
-            . "\"modules\":[{\"title\":\"Modul-Titel\",\"description\":\"...\",\"lessons\":[{\"title\":\"...\",\"description\":\"...\"}]}],"
+            . "\"modules\":[{\"title\":\"...\",\"description\":\"...\",\"lessons\":[{\"title\":\"...\",\"description\":\"...\"}]}],"
             . "\"learning_outcomes\":[\"...\"]}";
         foreach ($this->resolveProviders() as $p) {
-            $result = $this->callProvider($p['name'], $p['key'], $p['model'], $system, $user, 4096);
-            if ($result['success']) { $parsed = $this->parseJson($result['content']); if ($parsed && (!empty($parsed['modules']) || !empty($parsed['chapters']))) return $parsed; }
+            $r = $this->callProvider($p['name'], $p['key'], $p['model'], $system, $user, 4096);
+            if ($r['success']) { $parsed = $this->parseJson($r['content']); if ($parsed && (!empty($parsed['modules']) || !empty($parsed['chapters']))) return $parsed; }
         }
         return null;
     }
 
-    /** Module → flache Lektionsliste mit _mod_idx */
-    private function flattenModules(array $structure): array
+    private function flattenModules(array $s): array
     {
-        $lessons = [];
-        $modules = $structure['modules'] ?? [];
-        if (empty($modules) && !empty($structure['chapters'])) {
-            // Fallback: flache Kapitel ohne Module
-            foreach ($structure['chapters'] as $i => $ch) { $ch['_mod_idx'] = 0; $lessons[] = $ch; }
-            return $lessons;
-        }
-        foreach ($modules as $mi => $mod) {
-            foreach ($mod['lessons'] ?? [] as $l) { $l['_mod_idx'] = $mi; $l['_mod_title'] = $mod['title'] ?? ''; $lessons[] = $l; }
-        }
-        return $lessons;
+        $out = [];
+        if (!empty($s['modules'])) { foreach ($s['modules'] as $mi => $mod) { foreach ($mod['lessons'] ?? [] as $l) { $l['_mod_idx'] = $mi; $l['_mod_title'] = $mod['title'] ?? ''; $out[] = $l; } } }
+        elseif (!empty($s['chapters'])) { foreach ($s['chapters'] as $i => $ch) { $ch['_mod_idx'] = 0; $out[] = $ch; } }
+        return $out;
     }
 
     private function generateChapterScript(string $ct, string $t, string $d, int $n, int $tot, array $in): string
     {
-        $isEn = $this->language === 'en'; $lv = $in['level'] ?? 'beginner';
-        $sys = $isEn ? "You are a scriptwriter for video courses. Respond with script text ONLY, no JSON." : "Du bist Skriptautor fuer Videokurse. Antworte NUR mit Skript-Text, kein JSON.";
+        $isEn = $this->language === 'en';
+        $sys = $isEn ? "You are a scriptwriter for video courses. Respond with script text ONLY." : "Du bist Skriptautor fuer Videokurse. Antworte NUR mit Skript-Text, kein JSON.";
         $usr = ($isEn?"Course":"Kurs").": \"{$ct}\"\n".($isEn?"Lesson {$n}/{$tot}":"Lektion {$n}/{$tot}").": \"{$t}\"\n"
-            .($isEn?"Description":"Beschreibung").": {$d}\nLevel: {$lv}\n\n"
+            .($isEn?"Description":"Beschreibung").": {$d}\nLevel: ".($in['level']??'beginner')."\n\n"
             .($isEn?"Write a COMPLETE voice-over script, 800-1200 words.":"Schreibe ein KOMPLETTES Voice-Over-Skript, 800-1200 Woerter.");
         foreach ($this->resolveProviders() as $p) { $r = $this->callProvider($p['name'], $p['key'], $p['model'], $sys, $usr, 8192); if ($r['success'] && strlen($r['content']??'') > 200) return $r['content']; }
         return '';
     }
 
-    private function uploadCaptions(BunnyService $b, string $vid, string $s, int $d): bool
-    { if ($d < 3) return false; try { $srt = SrtGeneratorService::fromScript($s, $d*1000); if (!$srt) return false; sleep(2); return $b->addCaptions($vid, $srt, $this->language==='en'?'en':'de', $this->language==='en'?'English':'Deutsch')['success']??false; } catch (\Throwable $e) { return false; } }
-
-    /** v2.2: 3 Bilder pro Lektion fuer Ken Burns Multi-Slide */
-    private function generateChapterImages(string $t, string $ct, int $n, int $tot): array
+    /** v2.3: Infografik-Slides aus Skript — kein fal.ai Text-Murks */
+    private function generateInfographicSlides(string $title, string $script, int $num, int $total): array
     {
-        $k = IntegrationKeyHelper::getKeySafe('fal', $this->webappId); $imgs = [];
-        if ($k) {
-            $fal = new FalAiService($k);
-            $prompts = [
-                "Cinematic photo related to '{$t}'. Professional, warm lighting, 16:9 aspect ratio. ABSOLUTELY NO TEXT, NO WORDS, NO LETTERS, NO TYPOGRAPHY anywhere.",
-                "Abstract conceptual image about '{$t}'. Soft gradients, professional mood, 16:9. ABSOLUTELY NO TEXT, NO WORDS, NO LETTERS anywhere in the image.",
-                "Inspiring lifestyle scene about the concept of '{$t}'. Natural, editorial style, 16:9. ABSOLUTELY NO TEXT, NO LETTERS, NO WRITING visible.",
-            ];
-            foreach ($prompts as $prompt) {
-                $r = $fal->generateImage($prompt, ['size'=>'landscape_16_9']);
-                if ($r['success'] && ($r['data']['images'][0]['url'] ?? '')) {
-                    $p = '/home/glulando/htdocs/glulando.de/storage/videos/' . uniqid('bg_') . '.jpg';
-                    $d = @file_get_contents($r['data']['images'][0]['url']);
-                    if ($d) { file_put_contents($p, $d); $imgs[] = $p; }
-                }
-                usleep(200000); // 200ms Rate-Limit Pause
-            }
-        }
-        if (count($imgs) < 2) { $r = new VideoRenderService(); for ($x = count($imgs); $x < 3; $x++) { $lbl = ($this->language==='en'?"Lesson {$n}/{$tot}":"Lektion {$n}/{$tot}"); $i = $r->generateSlideImage($t, $lbl); if ($i) $imgs[] = $i; } }
+        $slideData = InfographicSlideService::extractFromScript($script, $title, $this->language);
+        $slides = InfographicSlideService::generateForLesson($slideData, $num, $total);
+        if (count($slides) >= 2) return $slides;
+        // Fallback: einfache Slides per VideoRenderService
+        $r = new VideoRenderService(); $imgs = [];
+        $i = $r->generateSlideImage($title, "Lektion {$num}/{$total}"); if ($i) $imgs[] = $i;
         return $imgs;
     }
 
+    private function uploadCaptions(BunnyService $b, string $vid, string $s, int $d): bool
+    { if ($d < 3) return false; try { $srt = SrtGeneratorService::fromScript($s, $d*1000); if (!$srt) return false; sleep(2); return $b->addCaptions($vid, $srt, $this->language==='en'?'en':'de', $this->language==='en'?'English':'Deutsch')['success']??false; } catch (\Throwable $e) { return false; } }
+
     private function generateCourseThumbnail(string $t): ?string { $k=IntegrationKeyHelper::getKeySafe('fal',$this->webappId); if(!$k)return null; $f=new FalAiService($k); $r=$f->generateThumbnail($t); return $r['success']?($r['data']['images'][0]['url']??null):null; }
 
-    /** v2.2: Modul-Struktur in DB speichern */
     private function saveCourseToDb(array $structure, array $chapters, array $input): int
     {
         $cid = $this->db->insert("INSERT INTO courses (webapp_id, title, description, access_level, status, created_by, created_at) VALUES (?, ?, ?, 'member', 'published', ?, NOW())",
             [$this->webappId, $structure['title']??$input['topic'], $structure['description']??'', $this->userId]);
         $modules = $structure['modules'] ?? [];
         $modMap = [];
-        if (!empty($modules)) {
-            foreach ($modules as $mi => $mod) {
-                $modMap[$mi] = $this->db->insert("INSERT INTO course_modules (course_id, title, description, sort_order, drip_type, drip_days) VALUES (?, ?, ?, ?, 'immediate', 0)",
-                    [$cid, $mod['title']??'Modul '.($mi+1), $mod['description']??'', $mi]);
-            }
-        } else {
-            $modMap[0] = $this->db->insert("INSERT INTO course_modules (course_id, title, description, sort_order, drip_type, drip_days) VALUES (?, ?, '', 0, 'immediate', 0)",
-                [$cid, $structure['title'] ?? 'Kurs']);
-        }
+        if (!empty($modules)) { foreach ($modules as $mi => $mod) { $modMap[$mi] = $this->db->insert("INSERT INTO course_modules (course_id, title, description, sort_order, drip_type, drip_days) VALUES (?, ?, ?, ?, 'immediate', 0)", [$cid, $mod['title']??'Modul '.($mi+1), $mod['description']??'', $mi]); } }
+        else { $modMap[0] = $this->db->insert("INSERT INTO course_modules (course_id, title, description, sort_order, drip_type, drip_days) VALUES (?, ?, '', 0, 'immediate', 0)", [$cid, $structure['title'] ?? 'Kurs']); }
         $vids = [];
         foreach ($chapters as $i => $ch) { if (empty($ch['title']) || !empty($ch['error'])) continue;
             $mi = $ch['_mod_idx'] ?? 0; $modId = $modMap[$mi] ?? ($modMap[0] ?? null);
