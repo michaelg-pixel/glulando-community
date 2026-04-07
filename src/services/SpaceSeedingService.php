@@ -1,8 +1,9 @@
 <?php
 /**
- * glulando.de — SpaceSeedingService v2.0
+ * glulando.de — SpaceSeedingService v2.1
+ * v2.1: coaching_army_mode — Specialty-Experts vom zufälligen Space-Kommentieren ausgeschlossen.
+ *        Sie reagieren nur noch wenn ein echter Member etwas postet (via ExpertReplyService/CoachingArmy).
  * v2.0: KI-Agent postet NICHT in Spaces — nur noch Kommentare auf bestehende Posts
- * v1.2: Hoehere Frequenz, bevorzugt leere Spaces, matched Member-Interessen
  * v1.0: Initial
  */
 namespace Glulando\Services;
@@ -22,14 +23,15 @@ class SpaceSeedingService
         if (rand(1, 100) > 60) return $stats;
 
         $configs = $this->db->query(
-            "SELECT c.webapp_id FROM community_ai_config c
+            "SELECT c.webapp_id, c.coaching_army_mode FROM community_ai_config c
              WHERE c.fake_members_enabled = 1
              AND EXISTS (SELECT 1 FROM community_spaces s WHERE s.webapp_id = c.webapp_id AND s.status = 'active' AND s.is_archived = 0 AND s.access_type IN ('free','drip'))"
         );
         if (empty($configs)) return $stats;
 
         $cfg = $configs[array_rand($configs)];
-        $wid = (int)$cfg->webapp_id;
+        $wid       = (int)$cfg->webapp_id;
+        $armyMode  = (bool)($cfg->coaching_army_mode ?? false);
 
         $spaces = $this->db->query(
             "SELECT id, name, description FROM community_spaces WHERE webapp_id = ? AND status = 'active' AND is_archived = 0 AND access_type IN ('free','drip')",
@@ -37,14 +39,13 @@ class SpaceSeedingService
         );
         if (empty($spaces)) return $stats;
 
-        // v2.0: Nur noch Kommentare, keine Posts
         $space = $spaces[array_rand($spaces)];
-        $stats['comments'] += $this->createSpaceComment($wid, $space);
+        $stats['comments'] += $this->createSpaceComment($wid, $space, $armyMode);
 
         return $stats;
     }
 
-    private function createSpaceComment(int $wid, object $space): int
+    private function createSpaceComment(int $wid, object $space, bool $armyMode): int
     {
         $post = $this->db->queryOne(
             "SELECT p.id, p.content, COALESCE(p.display_name_override, u.first_name, u.name) as author
@@ -56,7 +57,8 @@ class SpaceSeedingService
         );
         if (!$post) return 0;
 
-        $member = $this->pickFakeMember($wid);
+        // v2.1: armyMode → nur Non-Specialty-Members für zufällige Kommentare
+        $member = $this->pickFakeMember($wid, $armyMode);
         if (!$member) return 0;
 
         $dup = $this->db->queryOne(
@@ -95,11 +97,19 @@ class SpaceSeedingService
         return 1;
     }
 
-    private function pickFakeMember(int $wid): ?object
+    /**
+     * v2.1: $armyMode = true → Specialty-Experts ausschließen (nur Social-Proof-Members)
+     */
+    private function pickFakeMember(int $wid, bool $armyMode = false): ?object
     {
         $hour = (int)(new \DateTime('now', new \DateTimeZone('Europe/Berlin')))->format('H');
+
+        // Army-Mode: Experts reagieren nur auf echte Member-Posts — nicht zufällig in Spaces
+        $specialtyFilter = $armyMode ? "AND specialty IS NULL" : "";
+
         $members = $this->db->query(
-            "SELECT * FROM fake_community_members WHERE webapp_id = ? AND is_active = 1
+            "SELECT * FROM fake_community_members
+             WHERE webapp_id = ? AND is_active = 1 {$specialtyFilter}
              AND (last_activity_at IS NULL OR last_activity_at < DATE_SUB(NOW(), INTERVAL 30 MINUTE))
              ORDER BY RAND() LIMIT 5",
             [$wid]
@@ -108,10 +118,10 @@ class SpaceSeedingService
 
         foreach ($members as $m) {
             $ok = match ($m->preferred_time ?? 'mixed') {
-                'morning' => $hour >= 7 && $hour <= 11,
+                'morning'   => $hour >= 7  && $hour <= 11,
                 'afternoon' => $hour >= 12 && $hour <= 17,
-                'evening' => $hour >= 18 && $hour <= 22,
-                default => $hour >= 7 && $hour <= 22
+                'evening'   => $hour >= 18 && $hour <= 22,
+                default     => $hour >= 7  && $hour <= 22
             };
             if ($ok) return $m;
         }
@@ -121,12 +131,16 @@ class SpaceSeedingService
     private function buildPersonaPrompt(object $m): string
     {
         $persona = match ($m->persona_type ?? 'motivator') {
-            'motivator' => 'Du motivierst andere.', 'questioner' => 'Du stellst Fragen.',
-            'expert' => 'Du teilst Fachwissen.', 'newbie' => 'Du bist neu und begeistert.',
-            'storyteller' => 'Du erzaehlst Geschichten.', 'challenger' => 'Du hinterfragst.',
-            default => 'Du bist ein Community-Mitglied.'
+            'motivator'   => 'Du motivierst andere.',
+            'questioner'  => 'Du stellst Fragen.',
+            'expert'      => 'Du teilst Fachwissen.',
+            'newbie'      => 'Du bist neu und begeistert.',
+            'storyteller' => 'Du erzaehlst Geschichten.',
+            'challenger'  => 'Du hinterfragst.',
+            default       => 'Du bist ein Community-Mitglied.'
         };
-        return "Du bist {$m->display_name}, echtes Community-Mitglied.\nPERSONA: {$persona}\nBIO: " . ($m->bio ?? '') . "\nINTERESSEN: " . ($m->interests ?? '')
+        return "Du bist {$m->display_name}, echtes Community-Mitglied.\nPERSONA: {$persona}\nBIO: " . ($m->bio ?? '')
+            . "\nINTERESSEN: " . ($m->interests ?? '')
             . (!empty($m->writing_style) ? "\nSTIL: {$m->writing_style}" : '')
             . "\nMENSCHLICH: Kurz, echt, kein Coach-Stil. Kein 'Danke fuers Teilen'.";
     }
@@ -134,10 +148,10 @@ class SpaceSeedingService
     private function generateAi(int $wid, string $sys, string $userMsg, int $maxTokens = 250): ?string
     {
         try {
-            $ai = new AiService();
+            $ai    = new AiService();
             $model = $ai->resolveModel($wid, 'coaching');
-            $r = $ai->chat($sys, [['role' => 'user', 'content' => $userMsg]], $model, $wid, 0.95, $maxTokens);
-            $t = trim($r['content'] ?? '');
+            $r     = $ai->chat($sys, [['role' => 'user', 'content' => $userMsg]], $model, $wid, 0.95, $maxTokens);
+            $t     = trim($r['content'] ?? '');
             return !empty($t) ? $t : null;
         } catch (\Throwable $e) {
             error_log("[SpaceSeeding] AI: " . $e->getMessage());
@@ -149,7 +163,7 @@ class SpaceSeedingService
     {
         $text = trim($text, "\"'\xE2\x80\x9C\xE2\x80\x9D");
         if (mb_strlen($text) <= self::MAX_COMMENT_CHARS) return $text;
-        $cut = mb_substr($text, 0, self::MAX_COMMENT_CHARS);
+        $cut  = mb_substr($text, 0, self::MAX_COMMENT_CHARS);
         $last = max((int)mb_strrpos($cut, '.'), (int)mb_strrpos($cut, '!'), (int)mb_strrpos($cut, '?'));
         return $last > 40 ? mb_substr($cut, 0, $last + 1) : $cut;
     }
