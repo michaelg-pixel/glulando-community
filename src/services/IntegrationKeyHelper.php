@@ -1,9 +1,8 @@
 <?php
 /**
- * glulando.de — Integration Key Helper v2.0
- * v2.0: BREAKING — .env Fallback entfernt. Alle API-Keys NUR aus DB (Admin → Integrationen).
- *       Verhindert dass alte .env Keys aktive DB-Keys überschreiben.
- * v1.2: openai_tts + cartesia Fallbacks
+ * glulando.de — Integration Key Helper v2.1
+ * v2.1: .env Fallback NUR fuer Infrastruktur (bunny, qdrant) — NICHT fuer AI-Provider
+ * v2.0: .env Fallback komplett entfernt (zu aggressiv — Bunny/Qdrant brauchen es)
  */
 
 namespace Glulando\Services;
@@ -12,10 +11,13 @@ use Glulando\Core\Database;
 
 class IntegrationKeyHelper
 {
-    /** Endpoint-only Fallbacks (kein Key!) fuer Infrastruktur */
-    private static array $endpointFallbacks = [
-        'qdrant' => 'QDRANT_URL',
-        'bunny'  => 'BUNNY_LIBRARY_ID',
+    /**
+     * Infrastruktur-Fallbacks: SuperAdmin-Keys die NICHT per Admin-UI konfiguriert werden.
+     * AI-Provider (openai, gemini, anthropic, elevenlabs etc.) haben KEINEN .env Fallback!
+     */
+    private static array $infraFallbacks = [
+        'bunny'  => ['key' => 'BUNNY_API_KEY', 'endpoint' => 'BUNNY_LIBRARY_ID'],
+        'qdrant' => ['key' => 'QDRANT_API_KEY', 'endpoint' => 'QDRANT_URL'],
     ];
 
     private static array $cache = [];
@@ -33,6 +35,13 @@ class IntegrationKeyHelper
             } catch (\Throwable $e) {
                 error_log("IntegrationKeyHelper: Encryption-Fehler fuer '{$providerSlug}': " . $e->getMessage());
             }
+        }
+
+        // .env Fallback NUR fuer Infrastruktur (bunny, qdrant)
+        $infra = self::$infraFallbacks[$providerSlug] ?? null;
+        if ($infra && !empty($infra['key'])) {
+            $envKey = getenv($infra['key']);
+            if ($envKey) return $envKey;
         }
 
         throw new \RuntimeException(
@@ -58,10 +67,9 @@ class IntegrationKeyHelper
             return rtrim($integration->api_endpoint, '/');
         }
 
-        // Endpoint-Fallback nur fuer Infrastruktur (Qdrant URL, Bunny Library)
-        $envVar = self::$endpointFallbacks[$providerSlug] ?? null;
-        if ($envVar) {
-            $val = getenv($envVar);
+        $infra = self::$infraFallbacks[$providerSlug] ?? null;
+        if ($infra && !empty($infra['endpoint'])) {
+            $val = getenv($infra['endpoint']);
             if ($val) return rtrim($val, '/');
         }
 
