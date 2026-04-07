@@ -1,7 +1,9 @@
 <?php
 /**
- * glulando.de — CoachingArmyService v1.1
- * v1.1: NicheCapabilityMap integration — niche-aware agent selection & response style
+ * glulando.de — CoachingArmyService v1.2
+ * v1.2: Bug fix — pass $wid to NicheCapabilityMap calls (generated niches now resolved correctly)
+ *        Simplify exists() check — use getNicheForWebapp() directly
+ * v1.1: NicheCapabilityMap integration
  * v1.0: Coordinated expert agent response to every real member post.
  */
 namespace Glulando\Services;
@@ -26,16 +28,13 @@ class CoachingArmyService
     public function run(int $wid): int
     {
         $cfg = $this->db->queryOne(
-            "SELECT coaching_army_mode, coaching_army_agents_per_post, coaching_army_niche, fake_members_enabled
+            "SELECT coaching_army_mode, coaching_army_agents_per_post, fake_members_enabled
              FROM community_ai_config WHERE webapp_id = ?", [$wid]
         );
         if (!$cfg || !$cfg->coaching_army_mode || !$cfg->fake_members_enabled) return 0;
 
-        // v1.1: Auto-detect niche if not set
-        $niche = !empty($cfg->coaching_army_niche) && NicheCapabilityMap::exists($cfg->coaching_army_niche)
-            ? $cfg->coaching_army_niche
-            : NicheCapabilityMap::getNicheForWebapp($wid);
-
+        // Bug 4 fix: use getNicheForWebapp() directly — handles DB-generated + hardcoded + auto-detect
+        $niche         = NicheCapabilityMap::getNicheForWebapp($wid);
         $agentsPerPost = max(1, min(5, (int)($cfg->coaching_army_agents_per_post ?? 3)));
 
         $posts = $this->db->query(
@@ -68,7 +67,7 @@ class CoachingArmyService
 
         $roles = array_keys(self::RESPONSE_ROLES);
         shuffle($roles);
-        $deployed = 0;
+        $deployed     = 0;
         $delayMinutes = 0;
 
         foreach ($agents as $i => $agent) {
@@ -89,10 +88,10 @@ class CoachingArmyService
 
     private function pickAgentsForPost(int $wid, string $content, string $niche, int $count): array
     {
-        // v1.1: Use NicheCapabilityMap for specialty list + keyword scoring
-        $nicheSpecs   = NicheCapabilityMap::getSpecialties($niche);
-        $allKeywords  = NicheCapabilityMap::getAllKeywords($niche);
-        $contentLower = mb_strtolower($content);
+        // Bug 2 fix: pass $wid so generated niche profiles are resolved from DB
+        $nicheSpecs  = NicheCapabilityMap::getSpecialties($niche, $wid);
+        $allKeywords = NicheCapabilityMap::getAllKeywords($niche, $wid);
+        $contentLow  = mb_strtolower($content);
 
         $agents = $this->db->query(
             "SELECT id, display_name, avatar_url, specialty, expertise_prompt,
@@ -107,23 +106,18 @@ class CoachingArmyService
         $scored = [];
         foreach ($agents as $a) {
             if ($a->last_activity_at && (time() - strtotime($a->last_activity_at)) < 1800) continue;
-
             $score = 0;
             if (in_array($a->specialty, $nicheSpecs)) $score += 3;
-
-            // v1.1: Score via NicheCapabilityMap keywords (precision)
-            $keywords = $allKeywords[$a->specialty] ?? [];
-            foreach ($keywords as $kw) {
-                if (str_contains($contentLower, $kw)) $score += 4;
+            foreach ($allKeywords[$a->specialty] ?? [] as $kw) {
+                if (str_contains($contentLow, $kw)) $score += 4;
             }
             $score += ($a->last_activity_at ? 0 : 2);
             $scored[] = ['agent' => $a, 'score' => $score];
         }
-
         if (empty($scored)) return [];
-        usort($scored, fn($a, $b) => $b['score'] - $a['score']);
 
-        $picked = [];
+        usort($scored, fn($a, $b) => $b['score'] - $a['score']);
+        $picked    = [];
         $usedSpecs = [];
         foreach ($scored as $s) {
             if (count($picked) >= $count) break;
@@ -141,8 +135,8 @@ class CoachingArmyService
         $memberFirst = explode(' ', trim($post->member_name ?? ''))[0] ?? '';
         $roleInstr   = self::RESPONSE_ROLES[$role];
 
-        // v1.1: Niche tone from NicheCapabilityMap
-        $nicheTone = NicheCapabilityMap::getTone($niche);
+        // Bug 2 fix: pass $wid for generated niche tone
+        $nicheTone = NicheCapabilityMap::getTone($niche, $wid);
 
         $agentBase  = !empty($agent->expertise_prompt)
             ? $agent->expertise_prompt
@@ -222,7 +216,6 @@ class CoachingArmyService
         return $flushed;
     }
 
-    /** v1.1: Delegate to NicheCapabilityMap */
     public static function autoAssignSpecialties(string $niche, int $totalCount): array
     {
         $specs  = NicheCapabilityMap::getSpecialties($niche);
