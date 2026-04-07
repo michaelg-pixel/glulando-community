@@ -1,7 +1,8 @@
 <?php
 /**
- * glulando.de — Course Generator Pipeline v2.1
- * v2.1: saveCourseToDb() erstellt Standard-Modul (Fix fuer CourseController::show)
+ * glulando.de — Course Generator Pipeline v2.2
+ * v2.2: Modul-Struktur + 3 Bilder/Lektion (Ken Burns) + "no text" Fix
+ * v2.1: Standard-Modul + status=published
  * v2.0: ZWEIPHASEN — Struktur + einzelne Skripte
  */
 
@@ -25,12 +26,11 @@ class CourseGeneratorPipeline
         $chapters = max(3, min(30, (int)($input['chapters'] ?? 5)));
         $this->language = in_array($input['language'] ?? '', ['de','en']) ? $input['language'] : 'de';
         $this->market = trim($input['market'] ?? '');
-        $totalSteps = 1 + $chapters * 5;
         $topic = $input['niche'] ?? $input['topic'] ?? '';
 
         $this->jobId = $this->db->insert(
             "INSERT INTO content_generation_jobs (webapp_id, user_id, content_type, prompt, parameters, status, pipeline_step, pipeline_progress, pipeline_total, voice_provider, created_at, started_at) VALUES (?, ?, 'course_complete', ?, ?, 'processing', 'structure', 0, ?, ?, NOW(), NOW())",
-            [$this->webappId, $this->userId, $input['topic'], json_encode($input), $totalSteps, $this->voiceProvider]
+            [$this->webappId, $this->userId, $topic, json_encode($input), 1 + $chapters * 5, $this->voiceProvider]
         );
 
         try {
@@ -38,63 +38,63 @@ class CourseGeneratorPipeline
             $structure = $this->generateStructure($input);
             if (!$structure) return $this->fail('Kursstruktur konnte nicht generiert werden.');
 
-            $chaptersData = $structure['chapters'] ?? [];
-            $courseTitle = $structure['title'] ?? $input['topic'];
-            $actualTotal = 1 + count($chaptersData) * 5;
+            // Lektionen aus Modulen flach extrahieren
+            $lessons = $this->flattenModules($structure);
+            $courseTitle = $structure['title'] ?? $topic;
+            $actualTotal = 1 + count($lessons) * 5;
             $this->db->execute("UPDATE content_generation_jobs SET pipeline_total = ? WHERE id = ?", [$actualTotal, $this->jobId]);
             $this->updateStep('structure_done', 1);
 
             $chapterResults = [];
-            foreach ($chaptersData as $i => $chapter) {
-                $chapNum = $i + 1;
-                $chapTitle = $chapter['title'] ?? "Lektion {$chapNum}";
-                $chapDesc = $chapter['description'] ?? '';
-                $baseStep = 1 + ($i * 5);
+            foreach ($lessons as $i => $lesson) {
+                $num = $i + 1;
+                $title = $lesson['title'] ?? "Lektion {$num}";
+                $desc = $lesson['description'] ?? '';
+                $base = 1 + ($i * 5);
 
-                $this->updateStep("script_{$chapNum}", $baseStep + 1);
-                $script = $this->generateChapterScript($courseTitle, $chapTitle, $chapDesc, $chapNum, count($chaptersData), $input);
-                if (empty($script)) { $chapterResults[] = ['chapter'=>$chapNum,'title'=>$chapTitle,'error'=>'Skript fehlgeschlagen']; continue; }
+                $this->updateStep("script_{$num}", $base + 1);
+                $script = $this->generateChapterScript($courseTitle, $title, $desc, $num, count($lessons), $input);
+                if (empty($script)) { $chapterResults[] = ['chapter'=>$num,'title'=>$title,'error'=>'Skript fehlgeschlagen','_mod_idx'=>$lesson['_mod_idx']??0]; continue; }
 
-                $this->updateStep("tts_{$chapNum}", $baseStep + 2);
-                $tts = TtsService::create($this->webappId, $this->voiceProvider);
-                if (!$tts) $tts = TtsService::createBestAvailable($this->webappId);
+                $this->updateStep("tts_{$num}", $base + 2);
+                $tts = TtsService::create($this->webappId, $this->voiceProvider) ?: TtsService::createBestAvailable($this->webappId);
                 if (!$tts) return $this->fail("Kein TTS-Provider.");
                 $tts->setMarketLocale($this->market, $this->language);
-                $audioResult = $tts->synthesize($script);
-                if (!$audioResult['success']) return $this->fail("TTS {$chapNum}: " . $audioResult['error']);
+                $audio = $tts->synthesize($script);
+                if (!$audio['success']) return $this->fail("TTS {$num}: " . $audio['error']);
 
-                $this->updateStep("image_{$chapNum}", $baseStep + 3);
-                $images = $this->generateChapterImages($chapTitle, $courseTitle, $chapNum, count($chaptersData));
+                $this->updateStep("image_{$num}", $base + 3);
+                $images = $this->generateChapterImages($title, $courseTitle, $num, count($lessons));
 
-                $this->updateStep("render_{$chapNum}", $baseStep + 4);
-                $enhanced = new EnhancedVideoRenderer($this->webappId, $this->language);
-                $videoResult = $enhanced->render($audioResult['file'], ['title'=>$chapTitle,'chapter_number'=>$chapNum,'total_chapters'=>count($chaptersData),'topic'=>$topic?:$courseTitle,'images'=>$images]);
-                if (!$videoResult['success']) return $this->fail("Render {$chapNum}: " . ($videoResult['error'] ?? 'Fehler'));
+                $this->updateStep("render_{$num}", $base + 4);
+                $renderer = new EnhancedVideoRenderer($this->webappId, $this->language);
+                $video = $renderer->render($audio['file'], ['title'=>$title,'chapter_number'=>$num,'total_chapters'=>count($lessons),'topic'=>$topic?:$courseTitle,'images'=>$images]);
+                if (!$video['success']) return $this->fail("Render {$num}: " . ($video['error'] ?? 'Fehler'));
                 foreach ($images as $img) { if (file_exists($img)) @unlink($img); }
 
-                $this->updateStep("upload_{$chapNum}", $baseStep + 5);
+                $this->updateStep("upload_{$num}", $base + 5);
                 $bunny = BunnyService::fromWebApp($this->webappId);
-                $uploadResult = $bunny ? $bunny->uploadFile($videoResult['file'], "{$courseTitle} — {$chapTitle}") : null;
-                $captionUploaded = false;
-                if ($bunny && ($uploadResult['success'] ?? false) && !empty($uploadResult['video_id'])) {
-                    $captionUploaded = $this->uploadCaptions($bunny, $uploadResult['video_id'], $script, $videoResult['duration_seconds'] ?? 0);
+                $upload = $bunny ? $bunny->uploadFile($video['file'], "{$courseTitle} — {$title}") : null;
+                $captions = false;
+                if ($bunny && ($upload['success'] ?? false) && ($upload['video_id'] ?? '')) {
+                    $captions = $this->uploadCaptions($bunny, $upload['video_id'], $script, $video['duration_seconds'] ?? 0);
                 }
 
                 $chapterResults[] = [
-                    'chapter'=>$chapNum,'title'=>$chapTitle,'description'=>$chapDesc,'script'=>$script,
-                    'duration_seconds'=>$videoResult['duration_seconds'],'video_file'=>$videoResult['file'],
-                    'video_url'=>$uploadResult['success']??false?$uploadResult['stream_url']:null,
-                    'embed_url'=>$uploadResult['success']??false?$uploadResult['embed_url']:null,
-                    'bunny_video_id'=>$uploadResult['video_id']??null,'is_free_preview'=>$i===0,
-                    'has_captions'=>$captionUploaded,'render_mode'=>$videoResult['render_mode']??'unknown',
+                    'chapter'=>$num,'title'=>$title,'description'=>$desc,'script'=>$script,
+                    'duration_seconds'=>$video['duration_seconds'],'video_file'=>$video['file'],
+                    'embed_url'=>$upload['success']??false?$upload['embed_url']:null,
+                    'bunny_video_id'=>$upload['video_id']??null,'is_free_preview'=>$i===0,
+                    'has_captions'=>$captions,'render_mode'=>$video['render_mode']??'unknown',
+                    '_mod_idx'=>$lesson['_mod_idx']??0,
                 ];
-                @unlink($audioResult['file']);
+                @unlink($audio['file']);
             }
 
             $this->updateStep('db_save', $actualTotal);
             $courseId = $this->saveCourseToDb($structure, $chapterResults, $input);
-            $thumbUrl = $this->generateCourseThumbnail($courseTitle);
-            if ($thumbUrl) $this->db->execute("UPDATE courses SET thumbnail_url = ? WHERE id = ?", [$thumbUrl, $courseId]);
+            $thumb = $this->generateCourseThumbnail($courseTitle);
+            if ($thumb) $this->db->execute("UPDATE courses SET thumbnail_url = ? WHERE id = ?", [$thumb, $courseId]);
 
             $this->db->execute("UPDATE content_generation_jobs SET status='completed', pipeline_step='done', pipeline_progress=pipeline_total, result=?, chapter_results=?, completed_at=NOW() WHERE id=?",
                 [json_encode($structure), json_encode($chapterResults), $this->jobId]);
@@ -103,62 +103,108 @@ class CourseGeneratorPipeline
         } catch (\Throwable $e) { return $this->fail($e->getMessage()); }
     }
 
+    /** v2.2: Struktur mit Modulen + Lektionen */
     private function generateStructure(array $input): ?array
     {
         $topic = $input['topic']; $chapters = (int)($input['chapters'] ?? 5);
         $level = $input['level'] ?? 'beginner'; $niche = $input['niche'] ?? '';
         $isEn = $this->language === 'en';
+        $modCount = max(2, min(6, (int)ceil($chapters / 4)));
         $system = ($isEn ? "You are an expert for online video courses. Respond ONLY with valid JSON." : "Du bist ein Experte fuer Online-Kurse. Antworte NUR mit validem JSON.")
-            . ($isEn ? "\nIMPORTANT: Generate EXACTLY {$chapters} chapters." : "\nWICHTIG: Generiere GENAU {$chapters} Kapitel.");
+            . ($isEn ? "\nCreate EXACTLY {$modCount} modules with lessons. Total lessons: EXACTLY {$chapters}." : "\nErstelle GENAU {$modCount} Module mit Lektionen. Gesamtlektionen: GENAU {$chapters}.");
         $marketBlock = NicheResearchController::getMarketPromptBlock($this->market);
-        $user = ($isEn ? "Video course" : "Videokurs") . ": \"{$topic}\"\n" . ($isEn ? "Chapters" : "Kapitel") . ": EXACTLY {$chapters}, Level: {$level}"
+        $user = ($isEn ? "Video course" : "Videokurs") . ": \"{$topic}\"\n"
+            . ($isEn ? "Modules" : "Module") . ": {$modCount}, " . ($isEn ? "Total lessons" : "Lektionen gesamt") . ": {$chapters}, Level: {$level}"
             . ($niche ? ", " . ($isEn ? "Target" : "Zielgruppe") . ": {$niche}" : "") . "{$marketBlock}\n\n"
-            . ($isEn ? "Generate ONLY structure, NO scripts. " : "Generiere NUR die Struktur, KEINE Skripte. ")
-            . "JSON: {\"title\":\"...\",\"description\":\"...\",\"category\":\"...\",\"chapters\":[{\"title\":\"...\",\"description\":\"...\"}],\"learning_outcomes\":[\"...\"]}";
+            . ($isEn ? "Structure with modules containing lessons. NO scripts." : "Struktur mit Modulen und Lektionen. KEINE Skripte.") . "\n"
+            . "JSON: {\"title\":\"...\",\"description\":\"...\",\"category\":\"...\","
+            . "\"modules\":[{\"title\":\"Modul-Titel\",\"description\":\"...\",\"lessons\":[{\"title\":\"...\",\"description\":\"...\"}]}],"
+            . "\"learning_outcomes\":[\"...\"]}";
         foreach ($this->resolveProviders() as $p) {
             $result = $this->callProvider($p['name'], $p['key'], $p['model'], $system, $user, 4096);
-            if ($result['success']) { $parsed = $this->parseJson($result['content']); if ($parsed && !empty($parsed['chapters'])) return $parsed; }
+            if ($result['success']) { $parsed = $this->parseJson($result['content']); if ($parsed && (!empty($parsed['modules']) || !empty($parsed['chapters']))) return $parsed; }
         }
         return null;
     }
 
-    private function generateChapterScript(string $courseTitle, string $chapTitle, string $chapDesc, int $num, int $total, array $input): string
+    /** Module → flache Lektionsliste mit _mod_idx */
+    private function flattenModules(array $structure): array
     {
-        $isEn = $this->language === 'en'; $level = $input['level'] ?? 'beginner';
-        $system = $isEn ? "You are a professional scriptwriter for video courses. Respond with the script text ONLY." : "Du bist ein Skriptautor fuer Videokurse. Antworte NUR mit dem Skript-Text, kein JSON.";
-        $user = ($isEn ? "Course" : "Kurs") . ": \"{$courseTitle}\"\n" . ($isEn ? "Chapter {$num}/{$total}" : "Kapitel {$num}/{$total}") . ": \"{$chapTitle}\"\n"
-            . ($isEn ? "Description" : "Beschreibung") . ": {$chapDesc}\nLevel: {$level}\n\n"
-            . ($isEn ? "Write a COMPLETE voice-over script, 800-1200 words." : "Schreibe ein KOMPLETTES Voice-Over-Skript, 800-1200 Woerter.");
-        foreach ($this->resolveProviders() as $p) {
-            $result = $this->callProvider($p['name'], $p['key'], $p['model'], $system, $user, 8192);
-            if ($result['success'] && strlen($result['content'] ?? '') > 200) return $result['content'];
+        $lessons = [];
+        $modules = $structure['modules'] ?? [];
+        if (empty($modules) && !empty($structure['chapters'])) {
+            // Fallback: flache Kapitel ohne Module
+            foreach ($structure['chapters'] as $i => $ch) { $ch['_mod_idx'] = 0; $lessons[] = $ch; }
+            return $lessons;
         }
+        foreach ($modules as $mi => $mod) {
+            foreach ($mod['lessons'] ?? [] as $l) { $l['_mod_idx'] = $mi; $l['_mod_title'] = $mod['title'] ?? ''; $lessons[] = $l; }
+        }
+        return $lessons;
+    }
+
+    private function generateChapterScript(string $ct, string $t, string $d, int $n, int $tot, array $in): string
+    {
+        $isEn = $this->language === 'en'; $lv = $in['level'] ?? 'beginner';
+        $sys = $isEn ? "You are a scriptwriter for video courses. Respond with script text ONLY, no JSON." : "Du bist Skriptautor fuer Videokurse. Antworte NUR mit Skript-Text, kein JSON.";
+        $usr = ($isEn?"Course":"Kurs").": \"{$ct}\"\n".($isEn?"Lesson {$n}/{$tot}":"Lektion {$n}/{$tot}").": \"{$t}\"\n"
+            .($isEn?"Description":"Beschreibung").": {$d}\nLevel: {$lv}\n\n"
+            .($isEn?"Write a COMPLETE voice-over script, 800-1200 words.":"Schreibe ein KOMPLETTES Voice-Over-Skript, 800-1200 Woerter.");
+        foreach ($this->resolveProviders() as $p) { $r = $this->callProvider($p['name'], $p['key'], $p['model'], $sys, $usr, 8192); if ($r['success'] && strlen($r['content']??'') > 200) return $r['content']; }
         return '';
     }
 
-    private function uploadCaptions(BunnyService $bunny, string $videoId, string $script, int $dur): bool
-    { if ($dur < 3) return false; try { $srt = SrtGeneratorService::fromScript($script, $dur * 1000); if (!$srt) return false; $lang = $this->language === 'en' ? 'en' : 'de'; sleep(2); return $bunny->addCaptions($videoId, $srt, $lang, $lang === 'en' ? 'English' : 'Deutsch')['success'] ?? false; } catch (\Throwable $e) { return false; } }
+    private function uploadCaptions(BunnyService $b, string $vid, string $s, int $d): bool
+    { if ($d < 3) return false; try { $srt = SrtGeneratorService::fromScript($s, $d*1000); if (!$srt) return false; sleep(2); return $b->addCaptions($vid, $srt, $this->language==='en'?'en':'de', $this->language==='en'?'English':'Deutsch')['success']??false; } catch (\Throwable $e) { return false; } }
 
+    /** v2.2: 3 Bilder pro Lektion fuer Ken Burns Multi-Slide */
     private function generateChapterImages(string $t, string $ct, int $n, int $tot): array
     {
         $k = IntegrationKeyHelper::getKeySafe('fal', $this->webappId); $imgs = [];
-        if ($k) { $f = new FalAiService($k); $r = $f->generateImage("Professional course visual: '{$t}'. Cinematic, 16:9, no text.", ['size'=>'landscape_16_9']); if ($r['success'] && ($r['data']['images'][0]['url'] ?? '')) { $p = '/home/glulando/htdocs/glulando.de/storage/videos/' . uniqid('bg_') . '.jpg'; $d = @file_get_contents($r['data']['images'][0]['url']); if ($d) { file_put_contents($p, $d); $imgs[] = $p; } } }
-        if (!$imgs) { $r = new VideoRenderService(); $i = $r->generateSlideImage($t, "Lektion {$n}/{$tot}"); if ($i) $imgs[] = $i; }
+        if ($k) {
+            $fal = new FalAiService($k);
+            $prompts = [
+                "Cinematic photo related to '{$t}'. Professional, warm lighting, 16:9 aspect ratio. ABSOLUTELY NO TEXT, NO WORDS, NO LETTERS, NO TYPOGRAPHY anywhere.",
+                "Abstract conceptual image about '{$t}'. Soft gradients, professional mood, 16:9. ABSOLUTELY NO TEXT, NO WORDS, NO LETTERS anywhere in the image.",
+                "Inspiring lifestyle scene about the concept of '{$t}'. Natural, editorial style, 16:9. ABSOLUTELY NO TEXT, NO LETTERS, NO WRITING visible.",
+            ];
+            foreach ($prompts as $prompt) {
+                $r = $fal->generateImage($prompt, ['size'=>'landscape_16_9']);
+                if ($r['success'] && ($r['data']['images'][0]['url'] ?? '')) {
+                    $p = '/home/glulando/htdocs/glulando.de/storage/videos/' . uniqid('bg_') . '.jpg';
+                    $d = @file_get_contents($r['data']['images'][0]['url']);
+                    if ($d) { file_put_contents($p, $d); $imgs[] = $p; }
+                }
+                usleep(200000); // 200ms Rate-Limit Pause
+            }
+        }
+        if (count($imgs) < 2) { $r = new VideoRenderService(); for ($x = count($imgs); $x < 3; $x++) { $lbl = ($this->language==='en'?"Lesson {$n}/{$tot}":"Lektion {$n}/{$tot}"); $i = $r->generateSlideImage($t, $lbl); if ($i) $imgs[] = $i; } }
         return $imgs;
     }
 
     private function generateCourseThumbnail(string $t): ?string { $k=IntegrationKeyHelper::getKeySafe('fal',$this->webappId); if(!$k)return null; $f=new FalAiService($k); $r=$f->generateThumbnail($t); return $r['success']?($r['data']['images'][0]['url']??null):null; }
 
-    /** v2.1: Erstellt Standard-Modul damit CourseController::show() Videos findet */
+    /** v2.2: Modul-Struktur in DB speichern */
     private function saveCourseToDb(array $structure, array $chapters, array $input): int
     {
-        $cid = $this->db->insert("INSERT INTO courses (webapp_id, title, description, access_level, status, created_by, created_at) VALUES (?, ?, ?, 'member', 'published', ?, NOW())", [$this->webappId, $structure['title']??$input['topic'], $structure['description']??'', $this->userId]);
-        // Standard-Modul erstellen
-        $modId = $this->db->insert("INSERT INTO course_modules (course_id, title, description, sort_order, drip_type, drip_days) VALUES (?, ?, '', 0, 'immediate', 0)", [$cid, $structure['title'] ?? 'Kurs']);
+        $cid = $this->db->insert("INSERT INTO courses (webapp_id, title, description, access_level, status, created_by, created_at) VALUES (?, ?, ?, 'member', 'published', ?, NOW())",
+            [$this->webappId, $structure['title']??$input['topic'], $structure['description']??'', $this->userId]);
+        $modules = $structure['modules'] ?? [];
+        $modMap = [];
+        if (!empty($modules)) {
+            foreach ($modules as $mi => $mod) {
+                $modMap[$mi] = $this->db->insert("INSERT INTO course_modules (course_id, title, description, sort_order, drip_type, drip_days) VALUES (?, ?, ?, ?, 'immediate', 0)",
+                    [$cid, $mod['title']??'Modul '.($mi+1), $mod['description']??'', $mi]);
+            }
+        } else {
+            $modMap[0] = $this->db->insert("INSERT INTO course_modules (course_id, title, description, sort_order, drip_type, drip_days) VALUES (?, ?, '', 0, 'immediate', 0)",
+                [$cid, $structure['title'] ?? 'Kurs']);
+        }
         $vids = [];
         foreach ($chapters as $i => $ch) { if (empty($ch['title']) || !empty($ch['error'])) continue;
+            $mi = $ch['_mod_idx'] ?? 0; $modId = $modMap[$mi] ?? ($modMap[0] ?? null);
             $vids[] = $this->db->insert("INSERT INTO course_videos (course_id, module_id, title, description, video_url, duration_seconds, sort_order, is_free_preview, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NOW())",
-                [$cid, $modId, $ch['title'], $ch['description']??'', $ch['embed_url']??$ch['video_url']??'', $ch['duration_seconds']??0, $i, $ch['is_free_preview']?1:0]); }
+                [$cid, $modId, $ch['title'], $ch['description']??'', $ch['embed_url']??'', $ch['duration_seconds']??0, $i, $ch['is_free_preview']?1:0]); }
         $this->db->execute("UPDATE courses SET video_ids = ? WHERE id = ?", [json_encode($vids), $cid]);
         return $cid;
     }
