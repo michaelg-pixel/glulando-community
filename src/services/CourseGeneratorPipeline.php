@@ -1,9 +1,9 @@
 <?php
 /**
- * glulando.de — Course Generator Pipeline v2.6
- * v2.6: VisualQualityEngine — nischen-aware Farben, B-Roll, AI-Images pro Preis-Tier
- * v2.5: FIX PHP-Fatal-Handler + try-catch image-Schritt + 512M
- * v2.4: 3D-Box-Cover als Thumbnail + TTS-saubere Skripte
+ * glulando.de — Course Generator Pipeline v2.7
+ * v2.7: Mehrere fal.ai Bilder pro Lektion (2-4 je Tier), verschiedene Prompt-Typen
+ * v2.6: VisualQualityEngine — nischen-aware Farben, B-Roll, AI-Images
+ * v2.5: FIX PHP-Fatal-Handler + try-catch + 512M
  */
 
 namespace Glulando\Services;
@@ -29,9 +29,9 @@ class CourseGeneratorPipeline
         $topic = $input['niche'] ?? $input['topic'] ?? '';
         $price = (float)($input['price'] ?? $input['price_suggestion'] ?? 0);
 
-        // v2.6: Visual Quality Engine — Nische + Preis bestimmen das visuelle Level
         $this->visualConfig = VisualQualityEngine::resolve($this->webappId, $price, $topic);
-        error_log("CourseGeneratorPipeline: Visual tier={$this->visualConfig['tier']}, niche={$this->visualConfig['niche_category']}, broll=" . ($this->visualConfig['use_broll'] ? 'yes' : 'no'));
+        $aiCount = $this->visualConfig['ai_images'] ?? 0;
+        error_log("Pipeline: tier={$this->visualConfig['tier']}, niche={$this->visualConfig['niche_category']}, ai_images={$aiCount}");
 
         $this->jobId = $this->db->insert(
             "INSERT INTO content_generation_jobs (webapp_id, user_id, content_type, prompt, parameters, status, pipeline_step, pipeline_progress, pipeline_total, voice_provider, created_at, started_at) VALUES (?, ?, 'course_complete', ?, ?, 'processing', 'structure', 0, ?, ?, NOW(), NOW())",
@@ -51,7 +51,6 @@ class CourseGeneratorPipeline
             $this->updateStep('structure', 0);
             $structure = $this->generateStructure($input);
             if (!$structure) return $this->fail('Kursstruktur konnte nicht generiert werden.');
-
             $lessons = $this->flattenModules($structure);
             $courseTitle = $structure['title'] ?? $topic;
             $actualTotal = 1 + count($lessons) * 5;
@@ -60,10 +59,7 @@ class CourseGeneratorPipeline
 
             $chapterResults = [];
             foreach ($lessons as $i => $lesson) {
-                $num = $i + 1;
-                $title = $lesson['title'] ?? "Lektion {$num}";
-                $desc = $lesson['description'] ?? '';
-                $base = 1 + ($i * 5);
+                $num = $i + 1; $title = $lesson['title'] ?? "Lektion {$num}"; $desc = $lesson['description'] ?? ''; $base = 1 + ($i * 5);
 
                 $this->updateStep("script_{$num}", $base + 1);
                 $script = $this->generateChapterScript($courseTitle, $title, $desc, $num, count($lessons), $input);
@@ -77,17 +73,11 @@ class CourseGeneratorPipeline
                 if (!$audio['success']) return $this->fail("TTS {$num}: " . $audio['error']);
 
                 $this->updateStep("image_{$num}", $base + 3);
-                try {
-                    // v2.6: Nischen-Theme an Slide-Service durchreichen
-                    $images = $this->generateVisuals($title, $script, $num, count($lessons));
-                } catch (\Throwable $e) {
-                    error_log("Pipeline visual error Lektion #{$num}: " . $e->getMessage());
-                    $images = [];
-                }
+                try { $images = $this->generateVisuals($title, $script, $num, count($lessons)); }
+                catch (\Throwable $e) { error_log("Pipeline visual error #{$num}: " . $e->getMessage()); $images = []; }
 
                 $this->updateStep("render_{$num}", $base + 4);
                 $renderer = new EnhancedVideoRenderer($this->webappId, $this->language);
-                // v2.6: Visual-Config an Renderer übergeben — steuert B-Roll + Mix
                 $lessonPexels = VisualQualityEngine::lessonSearchTerms($title, $topic);
                 $vConf = array_merge($this->visualConfig, ['pexels_keywords' => $lessonPexels]);
                 $video = $renderer->render($audio['file'], ['title'=>$title,'chapter_number'=>$num,'total_chapters'=>count($lessons),'topic'=>$topic?:$courseTitle,'images'=>$images,'visual'=>$vConf]);
@@ -101,7 +91,6 @@ class CourseGeneratorPipeline
                 if ($bunny && ($upload['success'] ?? false) && ($upload['video_id'] ?? '')) {
                     $captions = $this->uploadCaptions($bunny, $upload['video_id'], $script, $video['duration_seconds'] ?? 0);
                 }
-
                 $chapterResults[] = [
                     'chapter'=>$num,'title'=>$title,'description'=>$desc,'script'=>$script,
                     'duration_seconds'=>$video['duration_seconds'],'video_file'=>$video['file'],
@@ -117,7 +106,6 @@ class CourseGeneratorPipeline
             $courseId = $this->saveCourseToDb($structure, $chapterResults, $input);
             $thumb = $this->generateCourseThumbnail($courseTitle);
             if ($thumb) $this->db->execute("UPDATE courses SET thumbnail_url = ? WHERE id = ?", [$thumb, $courseId]);
-
             $this->db->execute("UPDATE content_generation_jobs SET status='completed', pipeline_step='done', pipeline_progress=pipeline_total, result=?, chapter_results=?, completed_at=NOW() WHERE id=?",
                 [json_encode($structure), json_encode($chapterResults), $this->jobId]);
             foreach ($chapterResults as $cr) { if (!empty($cr['video_file']) && file_exists($cr['video_file'])) @unlink($cr['video_file']); }
@@ -125,85 +113,94 @@ class CourseGeneratorPipeline
         } catch (\Throwable $e) { return $this->fail($e->getMessage()); }
     }
 
-    /** v2.6: Visuals generieren — Slides + optional AI-Images basierend auf Tier */
+    /**
+     * v2.7: Visuals = GD-Slides + fal.ai KI-Bilder (fuer ALLE Tiers)
+     * Generiert mehrere AI-Bilder mit verschiedenen Prompt-Typen,
+     * verteilt sie gleichmaessig zwischen den GD-Slides
+     */
     private function generateVisuals(string $title, string $script, int $num, int $total): array
     {
         $theme = $this->visualConfig['theme'] ?? null;
         $slideData = InfographicSlideService::extractFromScript($script, $title, $this->language);
         $slides = InfographicSlideService::generateForLesson($slideData, $num, $total, -1, $theme);
 
-        // Premium-Tier: fal.ai KI-Bilder hinzufuegen
-        if (($this->visualConfig['use_ai_images'] ?? false) && ($this->visualConfig['ai_images'] ?? 0) > 0) {
+        $aiCount = (int)($this->visualConfig['ai_images'] ?? 0);
+        if ($aiCount <= 0 || !($this->visualConfig['use_ai_images'] ?? false)) return $slides;
+
+        $falKey = IntegrationKeyHelper::getKeySafe('fal', $this->webappId);
+        if (!$falKey) return $slides;
+
+        $niche = $this->visualConfig['niche_category'] ?? 'general';
+        $style = $this->visualConfig['slide_style'] ?? 'professional';
+        $fal = new FalAiService($falKey);
+
+        // v2.7: Mehrere Prompts — cinematic, infographic, lifestyle, icon-based
+        $prompts = VisualQualityEngine::aiImagePrompts($title, mb_substr($script, 0, 300), $niche, $style, $aiCount);
+        $aiFiles = [];
+
+        foreach ($prompts as $prompt) {
             try {
-                $falKey = IntegrationKeyHelper::getKeySafe('fal', $this->webappId);
-                if ($falKey) {
-                    $niche = $this->visualConfig['niche_category'] ?? 'general';
-                    $style = $this->visualConfig['slide_style'] ?? 'professional';
-                    $fal = new FalAiService($falKey);
-                    $prompt = VisualQualityEngine::aiImagePrompt($title, $niche, $style);
-                    $result = $fal->generateImage($prompt, ['model'=>'fal-ai/flux/schnell','size'=>'landscape_16_9']);
-                    if ($result['success'] && !empty($result['data']['images'][0]['url'])) {
-                        $imgUrl = $result['data']['images'][0]['url'];
-                        $localFile = '/home/glulando/htdocs/glulando.de/storage/videos/' . uniqid('ai_') . '.png';
-                        $imgData = @file_get_contents($imgUrl);
-                        if ($imgData && file_put_contents($localFile, $imgData)) {
-                            // AI-Bild in die Mitte der Slides einfuegen
-                            $mid = (int)(count($slides) / 2);
-                            array_splice($slides, $mid, 0, [$localFile]);
-                        }
+                $result = $fal->generateImage($prompt, ['model' => 'fal-ai/flux/schnell', 'size' => 'landscape_16_9']);
+                if ($result['success'] && !empty($result['data']['images'][0]['url'])) {
+                    $imgUrl = $result['data']['images'][0]['url'];
+                    $localFile = '/home/glulando/htdocs/glulando.de/storage/videos/' . uniqid('ai_') . '.png';
+                    $imgData = @file_get_contents($imgUrl);
+                    if ($imgData && file_put_contents($localFile, $imgData)) {
+                        $aiFiles[] = $localFile;
                     }
                 }
             } catch (\Throwable $e) {
-                error_log("Pipeline AI-Image error: " . $e->getMessage());
+                error_log("Pipeline fal.ai image error: " . $e->getMessage());
             }
         }
 
-        if (count($slides) >= 2) return $slides;
-        // Fallback
-        $r = new VideoRenderService(); $imgs = [];
-        $i = $r->generateSlideImage($title, "Lektion {$num}/{$total}"); if ($i) $imgs[] = $i;
-        return $imgs;
+        if (empty($aiFiles)) return $slides;
+
+        // AI-Bilder gleichmaessig zwischen GD-Slides verteilen
+        $merged = [];
+        $aiIdx = 0;
+        $gap = max(1, (int)ceil(count($slides) / (count($aiFiles) + 1)));
+        foreach ($slides as $si => $slide) {
+            $merged[] = $slide;
+            if (($si + 1) % $gap === 0 && $aiIdx < count($aiFiles)) {
+                $merged[] = $aiFiles[$aiIdx++];
+            }
+        }
+        // Restliche AI-Bilder ans Ende
+        while ($aiIdx < count($aiFiles)) { $merged[] = $aiFiles[$aiIdx++]; }
+
+        error_log("Pipeline visuals: " . count($slides) . " slides + " . count($aiFiles) . " AI = " . count($merged) . " total");
+        return $merged;
     }
 
     private function generateStructure(array $input): ?array
     {
-        $topic = $input['topic']; $chapters = (int)($input['chapters'] ?? 5);
-        $level = $input['level'] ?? 'beginner'; $niche = $input['niche'] ?? '';
-        $isEn = $this->language === 'en';
-        $modCount = max(1, min(6, (int)ceil($chapters / 4)));
+        $topic = $input['topic']; $chapters = (int)($input['chapters'] ?? 5); $level = $input['level'] ?? 'beginner'; $niche = $input['niche'] ?? '';
+        $isEn = $this->language === 'en'; $modCount = max(1, min(6, (int)ceil($chapters / 4)));
         $system = ($isEn ? "You are an expert for online video courses. Respond ONLY with valid JSON." : "Du bist ein Experte fuer Online-Kurse. Antworte NUR mit validem JSON.")
             . ($isEn ? "\nCreate {$modCount} modules with total EXACTLY {$chapters} lessons." : "\nErstelle {$modCount} Module mit insgesamt GENAU {$chapters} Lektionen.");
         $marketBlock = NicheResearchController::getMarketPromptBlock($this->market);
         $user = ($isEn ? "Video course" : "Videokurs") . ": \"{$topic}\"\nModules: {$modCount}, " . ($isEn ? "Total lessons" : "Lektionen") . ": {$chapters}, Level: {$level}"
             . ($niche ? ", " . ($isEn ? "Target" : "Zielgruppe") . ": {$niche}" : "") . "{$marketBlock}\n\n"
-            . "JSON: {\"title\":\"...\",\"description\":\"...\",\"category\":\"...\","
-            . "\"modules\":[{\"title\":\"...\",\"description\":\"...\",\"lessons\":[{\"title\":\"...\",\"description\":\"...\"}]}],"
-            . "\"learning_outcomes\":[\"...\"]}";
-        foreach ($this->resolveProviders() as $p) {
-            $r = $this->callProvider($p['name'], $p['key'], $p['model'], $system, $user, 4096);
-            if ($r['success']) { $parsed = $this->parseJson($r['content']); if ($parsed && (!empty($parsed['modules']) || !empty($parsed['chapters']))) return $parsed; }
-        }
+            . "JSON: {\"title\":\"...\",\"description\":\"...\",\"category\":\"...\",\"modules\":[{\"title\":\"...\",\"description\":\"...\",\"lessons\":[{\"title\":\"...\",\"description\":\"...\"}]}],\"learning_outcomes\":[\"...\"]}";
+        foreach ($this->resolveProviders() as $p) { $r = $this->callProvider($p['name'], $p['key'], $p['model'], $system, $user, 4096);
+            if ($r['success']) { $parsed = $this->parseJson($r['content']); if ($parsed && (!empty($parsed['modules']) || !empty($parsed['chapters']))) return $parsed; } }
         return null;
     }
 
     private function flattenModules(array $s): array
-    {
-        $out = [];
-        if (!empty($s['modules'])) { foreach ($s['modules'] as $mi => $mod) { foreach ($mod['lessons'] ?? [] as $l) { $l['_mod_idx'] = $mi; $l['_mod_title'] = $mod['title'] ?? ''; $out[] = $l; } } }
-        elseif (!empty($s['chapters'])) { foreach ($s['chapters'] as $i => $ch) { $ch['_mod_idx'] = 0; $out[] = $ch; } }
-        return $out;
-    }
+    { $out = [];
+        if (!empty($s['modules'])) { foreach ($s['modules'] as $mi => $mod) { foreach ($mod['lessons'] ?? [] as $l) { $l['_mod_idx'] = $mi; $out[] = $l; } } }
+        elseif (!empty($s['chapters'])) { foreach ($s['chapters'] as $ch) { $ch['_mod_idx'] = 0; $out[] = $ch; } }
+        return $out; }
 
     private function generateChapterScript(string $ct, string $t, string $d, int $n, int $tot, array $in): string
     {
         $isEn = $this->language === 'en';
-        $noMd = $isEn
-            ? "\n\nCRITICAL: This script is for TEXT-TO-SPEECH only. Do NOT use any markdown. Write ONLY plain spoken text. Never write 'Lesson 1:' as prefix."
-            : "\n\nWICHTIG: Dieses Skript ist NUR fuer TTS. Verwende KEIN Markdown. Schreibe NUR reinen Sprechtext. Schreibe nie 'Lektion 1:' als Prefix.";
-        $sys = ($isEn ? "You are a scriptwriter for video courses. Respond with plain speech text ONLY." : "Du bist Skriptautor fuer Videokurse. Antworte NUR mit reinem Sprechtext.") . $noMd;
-        $usr = ($isEn?"Course":"Kurs").": \"{$ct}\"\n".($isEn?"Lesson {$n}/{$tot}":"Lektion {$n}/{$tot}").": \"{$t}\"\n"
-            .($isEn?"Description":"Beschreibung").": {$d}\nLevel: ".($in['level']??'beginner')."\n\n"
-            .($isEn?"Write a COMPLETE voice-over script, 800-1200 words. Plain text only.":"Schreibe ein KOMPLETTES Voice-Over-Skript, 800-1200 Woerter. Nur Fliesstext.");
+        $noMd = $isEn ? "\n\nCRITICAL: TTS only. No markdown, no formatting. Plain spoken text only." : "\n\nWICHTIG: NUR TTS. Kein Markdown. Nur Sprechtext.";
+        $sys = ($isEn ? "You are a scriptwriter. Plain speech text ONLY." : "Du bist Skriptautor. NUR reiner Sprechtext.") . $noMd;
+        $usr = ($isEn?"Course":"Kurs").": \"{$ct}\"\n".($isEn?"Lesson {$n}/{$tot}":"Lektion {$n}/{$tot}").": \"{$t}\"\n".($isEn?"Desc":"Beschreibung").": {$d}\nLevel: ".($in['level']??'beginner')
+            ."\n\n".($isEn?"Write COMPLETE voice-over, 800-1200 words. Plain text.":"Komplettes Voice-Over-Skript, 800-1200 Woerter. Nur Fliesstext.");
         foreach ($this->resolveProviders() as $p) { $r = $this->callProvider($p['name'], $p['key'], $p['model'], $sys, $usr, 8192); if ($r['success'] && strlen($r['content']??'') > 200) return $r['content']; }
         return '';
     }
@@ -212,15 +209,9 @@ class CourseGeneratorPipeline
     { if ($d < 3) return false; try { $srt = SrtGeneratorService::fromScript($s, $d*1000); if (!$srt) return false; sleep(2); return $b->addCaptions($vid, $srt, $this->language==='en'?'en':'de', $this->language==='en'?'English':'Deutsch')['success']??false; } catch (\Throwable $e) { return false; } }
 
     private function generateCourseThumbnail(string $t): ?string
-    {
-        $boxResult = CourseBoxCoverService::generate($t);
-        if ($boxResult['success']) return $boxResult['url'];
-        $k = IntegrationKeyHelper::getKeySafe('fal', $this->webappId);
-        if (!$k) return null;
-        $f = new FalAiService($k);
-        $r = $f->generateThumbnail($t);
-        return $r['success'] ? ($r['data']['images'][0]['url'] ?? null) : null;
-    }
+    { $box = CourseBoxCoverService::generate($t); if ($box['success']) return $box['url'];
+        $k = IntegrationKeyHelper::getKeySafe('fal', $this->webappId); if (!$k) return null;
+        $r = (new FalAiService($k))->generateThumbnail($t); return $r['success'] ? ($r['data']['images'][0]['url'] ?? null) : null; }
 
     private function saveCourseToDb(array $structure, array $chapters, array $input): int
     {
