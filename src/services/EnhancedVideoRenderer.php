@@ -1,9 +1,8 @@
 <?php
 /**
- * glulando.de — Enhanced Video Renderer v1.1
- * v1.1: FIX BUG-A — Sequentieller FFmpeg-Index statt PHP-Array-Index
- *       FIX BUG-D — usleep zwischen Pexels-Calls
- *       FIX zoompan x-Ausdruck clamped (kein Out-of-Bounds)
+ * glulando.de — Enhanced Video Renderer v1.2
+ * v1.2: FIX zoompan-Zentrierung + weniger Upscale (2x statt 3x) + sanftere Zoom-Range
+ * v1.1: FIX BUG-A — Sequentieller FFmpeg-Index, BUG-D — usleep Pexels
  * v1.0: Stock-Video B-Roll vs Multi-Slide Ken Burns
  */
 
@@ -24,9 +23,6 @@ class EnhancedVideoRenderer
         if (!is_dir(self::VIDEO_DIR)) @mkdir(self::VIDEO_DIR, 0755, true);
     }
 
-    /**
-     * Haupt-Methode: Rendert Kurs-Video mit bestmoeglicher Qualitaet
-     */
     public function render(string $audioPath, array $opts): array
     {
         $title = $opts['title'] ?? '';
@@ -38,7 +34,7 @@ class EnhancedVideoRenderer
         // 1. Stock-Video wenn visuelles Thema + Pexels Key
         $pexels = new PexelsService();
         if ($pexels->isConfigured() && $this->isVisualTopic($topic)) {
-            usleep(300000); // BUG-D FIX: 300ms Pause gegen Rate-Limit
+            usleep(300000);
             $keywords = $this->extractKeywords($topic);
             $videoPath = $pexels->fetchBestMatch($keywords);
             if ($videoPath) {
@@ -48,7 +44,7 @@ class EnhancedVideoRenderer
             }
         }
 
-        // 2. Multi-Slide Ken Burns (nur mit existierenden Bildern)
+        // 2. Multi-Slide Ken Burns (mind. 2 Bilder)
         $validImages = array_values(array_filter($images, 'file_exists'));
         if (count($validImages) >= 2) {
             $result = $this->renderMultiSlide($validImages, $audioPath, $title, $chapNum, $totalChaps);
@@ -97,7 +93,10 @@ class EnhancedVideoRenderer
     }
 
     /**
-     * BUG-A FIX: $images ist pre-filtered via array_values → Indices 0,1,2... korrekt
+     * v1.2: Ken Burns mit zentriertem Zoom + sanfterem Upscale
+     * - 2560x1440 statt 3840x2160 (weniger Unschaerfe)
+     * - Alle zoompan-Ausdruecke mit x/y-Zentrierung
+     * - Zoom-Range 1.0-1.12 statt 1.0-1.25
      */
     private function renderMultiSlide(array $images, string $audioPath, string $title, int $chapNum, int $total): array
     {
@@ -110,18 +109,26 @@ class EnhancedVideoRenderer
         $fps = 25;
         $frames = max(1, (int)ceil($durPerSlide * $fps));
 
+        // v1.2: Zentrierung — x/y immer so dass Viewport mittig auf dem Bild liegt
+        $cx = "'iw/2-(iw/zoom/2)'";
+        $cy = "'ih/2-(ih/zoom/2)'";
+
         $inputs = '';
         $filters = '';
         $concat = '';
 
         foreach ($images as $idx => $img) {
             $inputs .= sprintf(' -loop 1 -t %s -i %s', $durPerSlide + 0.5, escapeshellarg($img));
+
+            // v1.2: Sanftere Zoom-Range (max 1.12), immer zentriert
             $zoom = match ($idx % 3) {
-                0 => "z='min(zoom+0.0008,1.25)'",
-                1 => "z='if(eq(on,1),1.25,max(1.001,zoom-0.0008))'",
-                2 => "z='1.15':x='min(iw-iw/zoom,max(0,(iw-iw/zoom)*on/{$frames}))'",
+                0 => "z='min(zoom+0.0005,1.12)':x={$cx}:y={$cy}",
+                1 => "z='if(eq(on,1),1.12,max(1.001,zoom-0.0005))':x={$cx}:y={$cy}",
+                2 => "z='1.08':x='iw/2-(iw/zoom/2)+((iw/zoom)*0.08)*(on/{$frames}-0.5)':y={$cy}",
             };
-            $filters .= "[{$idx}:v]scale=3840:2160,zoompan={$zoom}:d={$frames}:s=1920x1080:fps={$fps}[v{$idx}];";
+
+            // v1.2: 2x Upscale statt 3x → weniger Blur
+            $filters .= "[{$idx}:v]scale=2560:1440,zoompan={$zoom}:d={$frames}:s=1920x1080:fps={$fps}[v{$idx}];";
             $concat .= "[v{$idx}]";
         }
 
@@ -129,8 +136,8 @@ class EnhancedVideoRenderer
 
         if ($title) {
             $safe = $this->esc($title);
-            $filters .= ";[slideshow]drawbox=y=ih-100:w=iw:h=100:color=black@0.55:t=fill,"
-                . "drawtext=fontfile=" . self::FONT . ":text='{$safe}':fontcolor=white:fontsize=32:x=(w-text_w)/2:y=h-72[final]";
+            $filters .= ";[slideshow]drawbox=y=ih-80:w=iw:h=80:color=black@0.5:t=fill,"
+                . "drawtext=fontfile=" . self::FONT . ":text='{$safe}':fontcolor=white:fontsize=26:x=(w-text_w)/2:y=h-52[final]";
         } else {
             $filters .= ";[slideshow]null[final]";
         }
