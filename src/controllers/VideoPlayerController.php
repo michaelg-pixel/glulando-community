@@ -1,9 +1,9 @@
 <?php
 /**
- * glulando.de — VideoPlayerController v1.2
- * FIX v1.2: webapp_id aus course_progress INSERT entfernt (Spalte existiert nicht)
- *           gamification_points: action → type + reason (korrekte Spaltennamen)
- * v1.1: + Video-Watch Credit-Billing (1x pro Video/Tag)
+ * glulando.de — VideoPlayerController v1.3
+ * v1.3: + getSubtitle (VTT), + getVideoContext (transcript für KI)
+ * v1.2: FIX webapp_id aus course_progress, gamification_points fix
+ * v1.1: + Video-Watch Credit-Billing
  */
 
 namespace Glulando\Controllers;
@@ -21,43 +21,55 @@ class VideoPlayerController
         $this->db = Database::getInstance();
     }
 
-    /**
-     * GET /api/v1/member/watch-progress/{video_id}
-     */
+    /** GET /api/v1/member/watch-progress/{video_id} */
     public function getProgress(string $videoId = ''): void
     {
-        $user    = $this->getAuthUser();
-        $videoId = (int) $videoId;
-
-        $row = $this->db->queryOne(
-            "SELECT progress_seconds, completed FROM course_progress
-             WHERE user_id = ? AND video_id = ? LIMIT 1",
-            [$user->sub, $videoId]
+        $user = $this->getAuthUser();
+        $row  = $this->db->queryOne(
+            "SELECT progress_seconds, completed FROM course_progress WHERE user_id = ? AND video_id = ? LIMIT 1",
+            [$user->sub, (int) $videoId]
         );
-
         Response::success([
             'last_second' => $row ? (int) $row->progress_seconds : 0,
             'completed'   => $row ? (bool) $row->completed : false,
         ]);
     }
 
-    /**
-     * POST /api/v1/member/watch-progress
-     * Speichert Fortschritt + Credit-Billing (1x/Video/Tag)
-     */
+    /** GET /api/v1/member/video/{id}/subtitle — VTT-URL + kurzer Transcript-Kontext */
+    public function getSubtitle(string $id = ''): void
+    {
+        $this->getAuthUser();
+        $vid = (int) $id;
+        if (!$vid) { Response::error('video_id fehlt', 422); }
+
+        $row = $this->db->queryOne(
+            "SELECT subtitle_vtt_url, transcript, title FROM course_videos WHERE id = ?",
+            [$vid]
+        );
+
+        if (!$row) { Response::error('Video nicht gefunden', 404); }
+
+        Response::success([
+            'vtt_url'    => $row->subtitle_vtt_url ?? null,
+            'has_vtt'    => !empty($row->subtitle_vtt_url),
+            'transcript' => $row->transcript ? mb_substr($row->transcript, 0, 4000) : null,
+            'title'      => $row->title ?? '',
+        ]);
+    }
+
+    /** POST /api/v1/member/watch-progress */
     public function saveProgress(): void
     {
-        $user  = $this->getAuthUser();
-        $input = $this->getJson();
+        $user   = $this->getAuthUser();
+        $input  = $this->getJson();
+        $webapp = $this->getWebapp($user);
 
         $courseId = (int) ($input['course_id'] ?? 0);
         $videoId  = (int) ($input['video_id'] ?? 0);
         $seconds  = (int) ($input['last_second'] ?? 0);
-        $webapp   = $this->getWebapp($user);
 
         if (!$videoId) { Response::error('video_id fehlt', 422); }
 
-        // v1.2 FIX: webapp_id entfernt (existiert nicht in course_progress)
         $this->db->execute(
             "INSERT INTO course_progress (user_id, course_id, video_id, progress_seconds, completed, updated_at)
              VALUES (?, ?, ?, ?, 0, NOW())
@@ -65,7 +77,6 @@ class VideoPlayerController
             [$user->sub, $courseId, $videoId, $seconds, $seconds]
         );
 
-        // Credit-Billing: 1x pro Video pro User
         $billing = VideoWatchBilling::chargeIfNeeded(
             (int) $webapp->id, (int) $user->sub, (string) $videoId, $courseId
         );
@@ -73,28 +84,24 @@ class VideoPlayerController
         Response::success(['saved' => true, 'billing' => $billing]);
     }
 
-    /**
-     * POST /api/v1/agent/video-complete
-     */
+    /** POST /api/v1/agent/video-complete */
     public function videoComplete(): void
     {
-        $user  = $this->getAuthUser();
-        $input = $this->getJson();
+        $user   = $this->getAuthUser();
+        $input  = $this->getJson();
+        $webapp = $this->getWebapp($user);
+
         $videoId  = (int) ($input['video_id'] ?? 0);
         $courseId = (int) ($input['course_id'] ?? 0);
-        $webapp   = $this->getWebapp($user);
 
         if (!$videoId) { Response::error('video_id fehlt', 422); }
 
-        // v1.2 FIX: webapp_id entfernt (existiert nicht in course_progress)
         $this->db->execute(
             "INSERT INTO course_progress (user_id, course_id, video_id, progress_seconds, completed, completed_at, updated_at)
              VALUES (?, ?, ?, 0, 1, NOW(), NOW())
              ON DUPLICATE KEY UPDATE completed = 1, completed_at = IF(completed = 0, NOW(), completed_at), updated_at = NOW()",
             [$user->sub, $courseId, $videoId]
         );
-
-        // v1.2 FIX: action → type + reason (korrekte Spaltennamen)
         $this->db->insert(
             "INSERT INTO gamification_points (user_id, webapp_id, points, type, reason, reference_type, reference_id)
              VALUES (?, ?, 10, 'earn', 'Video abgeschlossen', 'video_complete', ?)",
@@ -104,9 +111,7 @@ class VideoPlayerController
         Response::success(['completed' => true, 'xp_earned' => 10]);
     }
 
-    /**
-     * GET /api/v1/member/webinar/{id}/config
-     */
+    /** GET /api/v1/member/webinar/{id}/config */
     public function webinarConfig(string $id = ''): void
     {
         $user      = $this->getAuthUser();
@@ -120,8 +125,7 @@ class VideoPlayerController
         if (!$w) { Response::error('Webinar nicht gefunden', 404); }
 
         $chats = $this->db->query(
-            "SELECT name, message, show_at_second FROM webinar_fake_chats
-             WHERE webinar_id = ? AND webapp_id = ? ORDER BY show_at_second ASC",
+            "SELECT name, message, show_at_second FROM webinar_fake_chats WHERE webinar_id = ? AND webapp_id = ? ORDER BY show_at_second ASC",
             [$webinarId, $webapp->id]
         );
 
@@ -153,36 +157,28 @@ class VideoPlayerController
             'seats_left'           => $seatsLeft,
             'last_second'          => $prog ? (int) $prog->last_second : 0,
             'fake_chats'           => array_map(fn($c) => [
-                'name'           => $c->name,
-                'message'        => $c->message,
-                'show_at_second' => (int) $c->show_at_second,
+                'name' => $c->name, 'message' => $c->message, 'show_at_second' => (int) $c->show_at_second,
             ], $chats),
         ]);
     }
 
-    /**
-     * POST /api/v1/member/webinar-expired
-     */
+    /** POST /api/v1/member/webinar-expired */
     public function webinarExpired(): void
     {
         $user      = $this->getAuthUser();
         $webapp    = $this->getWebapp($user);
         $input     = $this->getJson();
         $webinarId = (int) ($input['webinar_id'] ?? 0);
-
         $this->db->execute(
             "INSERT INTO webinar_watch_progress (webinar_id, member_id, webapp_id, completed, updated_at)
              VALUES (?, ?, ?, 1, NOW())
              ON DUPLICATE KEY UPDATE completed = 1, updated_at = NOW()",
             [$webinarId, $user->sub, $webapp->id]
         );
-
         Response::success(['expired_logged' => true]);
     }
 
-    /**
-     * POST /api/v1/member/webinar/{id}/progress
-     */
+    /** POST /api/v1/member/webinar/{id}/progress */
     public function saveWebinarProgress(string $id = ''): void
     {
         $user      = $this->getAuthUser();
@@ -190,14 +186,12 @@ class VideoPlayerController
         $input     = $this->getJson();
         $webinarId = (int) $id;
         $seconds   = (int) ($input['last_second'] ?? 0);
-
         $this->db->execute(
             "INSERT INTO webinar_watch_progress (webinar_id, member_id, webapp_id, last_second, updated_at)
              VALUES (?, ?, ?, ?, NOW())
              ON DUPLICATE KEY UPDATE last_second = ?, updated_at = NOW()",
             [$webinarId, $user->sub, $webapp->id, $seconds, $seconds]
         );
-
         Response::success(['saved' => true]);
     }
 
@@ -216,8 +210,7 @@ class VideoPlayerController
             if ($w) return $w;
         }
         $w = $this->db->queryOne(
-            "SELECT w.id FROM webapps w JOIN users u ON u.tenant_id = w.tenant_id
-             WHERE u.id = ? AND w.status = 'active' LIMIT 1",
+            "SELECT w.id FROM webapps w JOIN users u ON u.tenant_id = w.tenant_id WHERE u.id = ? AND w.status = 'active' LIMIT 1",
             [$user->sub]
         );
         if (!$w) { Response::error('WebApp nicht gefunden', 404); exit; }
