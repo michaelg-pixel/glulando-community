@@ -1,8 +1,9 @@
 <?php
 /**
- * glulando.de — VideoPlayerController v1.4
+ * glulando.de — VideoPlayerController v1.5
+ * v1.5: FIX toggleSubtitles — Existence-Check vor UPDATE (execute() gibt 0 bei unverändertem Wert)
  * v1.4: + subtitles_enabled in getSubtitle + toggleSubtitles (Admin)
- * v1.3: + getSubtitle (VTT), + getVideoContext
+ * v1.3: + getSubtitle (VTT)
  * v1.2: FIX webapp_id aus course_progress, gamification_points fix
  * v1.1: + Video-Watch Credit-Billing
  */
@@ -36,10 +37,7 @@ class VideoPlayerController
         ]);
     }
 
-    /**
-     * GET /api/v1/member/video/{id}/subtitle
-     * Liefert VTT-URL + subtitles_enabled Flag + kurzer Transcript für KI
-     */
+    /** GET /api/v1/member/video/{id}/subtitle */
     public function getSubtitle(string $id = ''): void
     {
         $this->getAuthUser();
@@ -52,12 +50,10 @@ class VideoPlayerController
         );
         if (!$row) { Response::error('Video nicht gefunden', 404); }
 
-        $enabled = (bool) ($row->subtitles_enabled ?? 1); // Standard: ein
-
         Response::success([
             'vtt_url'           => $row->subtitle_vtt_url ?? null,
             'has_vtt'           => !empty($row->subtitle_vtt_url),
-            'subtitles_enabled' => $enabled,
+            'subtitles_enabled' => (bool) ($row->subtitles_enabled ?? 1),
             'transcript'        => $row->transcript ? mb_substr($row->transcript, 0, 4000) : null,
             'title'             => $row->title ?? '',
         ]);
@@ -65,12 +61,12 @@ class VideoPlayerController
 
     /**
      * PATCH /api/v1/admin/courses/videos/{id}/subtitles
-     * Body: { enabled: true|false }
-     * Admin-Only: Untertitel ein-/ausschalten
+     * FIX v1.5: Existence-Check via SELECT statt execute()-Rückgabe
+     * Grund: execute() gibt 0 zurück wenn Wert schon gleich war → false 404
      */
     public function toggleSubtitles(string $id = ''): void
     {
-        $user = $this->getAuthUser();
+        $user  = $this->getAuthUser();
         $this->requireAdmin($user);
         $vid   = (int) $id;
         $input = $this->getJson();
@@ -80,12 +76,14 @@ class VideoPlayerController
         $enabled = isset($input['enabled']) ? (int) (bool) $input['enabled'] : null;
         if ($enabled === null) { Response::error('enabled (true/false) erforderlich.', 422); }
 
-        $affected = $this->db->execute(
+        // FIX: Erst Existenz prüfen, dann UPDATE ohne Rückgabe-Check
+        $exists = $this->db->queryOne("SELECT id FROM course_videos WHERE id = ?", [$vid]);
+        if (!$exists) { Response::error('Video nicht gefunden.', 404); }
+
+        $this->db->execute(
             "UPDATE course_videos SET subtitles_enabled = ? WHERE id = ?",
             [$enabled, $vid]
         );
-
-        if (!$affected) { Response::error('Video nicht gefunden.', 404); }
 
         Response::success([
             'video_id'          => $vid,
@@ -139,27 +137,21 @@ class VideoPlayerController
     /** GET /api/v1/member/webinar/{id}/config */
     public function webinarConfig(string $id = ''): void
     {
-        $user      = $this->getAuthUser();
-        $webapp    = $this->getWebapp($user);
+        $user = $this->getAuthUser(); $webapp = $this->getWebapp($user);
         $webinarId = (int) $id;
         $w = $this->db->queryOne("SELECT * FROM webinars WHERE id = ? AND webapp_id = ?", [$webinarId, $webapp->id]);
         if (!$w) { Response::error('Webinar nicht gefunden', 404); }
-        $chats = $this->db->query(
-            "SELECT name, message, show_at_second FROM webinar_fake_chats WHERE webinar_id = ? AND webapp_id = ? ORDER BY show_at_second ASC",
-            [$webinarId, $webapp->id]
-        );
+        $chats = $this->db->query("SELECT name, message, show_at_second FROM webinar_fake_chats WHERE webinar_id = ? AND webapp_id = ? ORDER BY show_at_second ASC", [$webinarId, $webapp->id]);
         $seatsLeft = null;
         if ($w->seats_display !== null) $seatsLeft = (int) $w->seats_display;
         elseif ($w->seats_total !== null) $seatsLeft = max(0, (int) $w->seats_total - (int) $w->seats_sold);
         $prog = $this->db->queryOne("SELECT last_second FROM webinar_watch_progress WHERE webinar_id = ? AND member_id = ?", [$webinarId, $user->sub]);
         Response::success([
             'title' => $w->title, 'video_url' => $w->video_url,
-            'fake_viewer_count' => (int) ($w->fake_viewer_count ?? 0),
-            'fake_viewer_growth' => (float) ($w->fake_viewer_growth ?? 0.1),
-            'cta_reveal_at_second' => (int) ($w->cta_timestamp ?? 0),
-            'cta_text' => $w->cta_text ?? '', 'cta_button_text' => $w->cta_button_text ?? 'Jetzt sichern',
-            'cta_url' => $w->cta_url ?? '', 'countdown_expires_at' => $w->countdown_expires_at,
-            'scarcity_text' => $w->scarcity_text ?? '',
+            'fake_viewer_count' => (int) ($w->fake_viewer_count ?? 0), 'fake_viewer_growth' => (float) ($w->fake_viewer_growth ?? 0.1),
+            'cta_reveal_at_second' => (int) ($w->cta_timestamp ?? 0), 'cta_text' => $w->cta_text ?? '',
+            'cta_button_text' => $w->cta_button_text ?? 'Jetzt sichern', 'cta_url' => $w->cta_url ?? '',
+            'countdown_expires_at' => $w->countdown_expires_at, 'scarcity_text' => $w->scarcity_text ?? '',
             'scarcity_at_second' => $w->scarcity_at_second ? (int) $w->scarcity_at_second : null,
             'seats_total' => $w->seats_total ? (int) $w->seats_total : null, 'seats_left' => $seatsLeft,
             'last_second' => $prog ? (int) $prog->last_second : 0,
@@ -170,8 +162,7 @@ class VideoPlayerController
     /** POST /api/v1/member/webinar-expired */
     public function webinarExpired(): void
     {
-        $user = $this->getAuthUser(); $webapp = $this->getWebapp($user);
-        $input = $this->getJson(); $webinarId = (int) ($input['webinar_id'] ?? 0);
+        $user = $this->getAuthUser(); $webapp = $this->getWebapp($user); $input = $this->getJson(); $webinarId = (int) ($input['webinar_id'] ?? 0);
         $this->db->execute("INSERT INTO webinar_watch_progress (webinar_id, member_id, webapp_id, completed, updated_at) VALUES (?, ?, ?, 1, NOW()) ON DUPLICATE KEY UPDATE completed = 1, updated_at = NOW()", [$webinarId, $user->sub, $webapp->id]);
         Response::success(['expired_logged' => true]);
     }
@@ -179,8 +170,7 @@ class VideoPlayerController
     /** POST /api/v1/member/webinar/{id}/progress */
     public function saveWebinarProgress(string $id = ''): void
     {
-        $user = $this->getAuthUser(); $webapp = $this->getWebapp($user);
-        $input = $this->getJson(); $webinarId = (int) $id; $seconds = (int) ($input['last_second'] ?? 0);
+        $user = $this->getAuthUser(); $webapp = $this->getWebapp($user); $input = $this->getJson(); $webinarId = (int) $id; $seconds = (int) ($input['last_second'] ?? 0);
         $this->db->execute("INSERT INTO webinar_watch_progress (webinar_id, member_id, webapp_id, last_second, updated_at) VALUES (?, ?, ?, ?, NOW()) ON DUPLICATE KEY UPDATE last_second = ?, updated_at = NOW()", [$webinarId, $user->sub, $webapp->id, $seconds, $seconds]);
         Response::success(['saved' => true]);
     }
@@ -188,8 +178,7 @@ class VideoPlayerController
     private function requireAdmin(object $user): void
     {
         $u = $this->db->queryOne("SELECT role FROM users WHERE id = ?", [$user->sub]);
-        $allowed = ['admin', 'superadmin', 'customer_admin'];
-        if (!$u || !in_array($u->role, $allowed)) { Response::error('Keine Berechtigung.', 403); exit; }
+        if (!$u || !in_array($u->role, ['admin', 'superadmin', 'customer_admin'])) { Response::error('Keine Berechtigung.', 403); exit; }
     }
 
     private function getAuthUser(): object
