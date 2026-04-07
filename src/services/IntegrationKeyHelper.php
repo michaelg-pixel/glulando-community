@@ -1,8 +1,7 @@
 <?php
 /**
- * glulando.de — Integration Key Helper v2.1
- * v2.1: .env Fallback NUR fuer Infrastruktur (bunny, qdrant) — NICHT fuer AI-Provider
- * v2.0: .env Fallback komplett entfernt (zu aggressiv — Bunny/Qdrant brauchen es)
+ * glulando.de — Integration Key Helper v3.0
+ * v3.0: KOMPLETT DB-only. Null .env Fallbacks. Alles ueber Admin-Integrationen.
  */
 
 namespace Glulando\Services;
@@ -11,15 +10,6 @@ use Glulando\Core\Database;
 
 class IntegrationKeyHelper
 {
-    /**
-     * Infrastruktur-Fallbacks: SuperAdmin-Keys die NICHT per Admin-UI konfiguriert werden.
-     * AI-Provider (openai, gemini, anthropic, elevenlabs etc.) haben KEINEN .env Fallback!
-     */
-    private static array $infraFallbacks = [
-        'bunny'  => ['key' => 'BUNNY_API_KEY', 'endpoint' => 'BUNNY_LIBRARY_ID'],
-        'qdrant' => ['key' => 'QDRANT_API_KEY', 'endpoint' => 'QDRANT_URL'],
-    ];
-
     private static array $cache = [];
 
     public static function getKey(string $providerSlug, int $webappId): string
@@ -37,53 +27,47 @@ class IntegrationKeyHelper
             }
         }
 
-        // .env Fallback NUR fuer Infrastruktur (bunny, qdrant)
-        $infra = self::$infraFallbacks[$providerSlug] ?? null;
-        if ($infra && !empty($infra['key'])) {
-            $envKey = getenv($infra['key']);
-            if ($envKey) return $envKey;
-        }
-
         throw new \RuntimeException(
             "Kein API-Key fuer '{$providerSlug}' konfiguriert. " .
-            "Bitte unter Admin → Integrationen eintragen."
+            "Bitte unter SuperAdmin → Integrationen eintragen."
         );
     }
 
     public static function getKeySafe(string $providerSlug, int $webappId): string
     {
-        try {
-            return self::getKey($providerSlug, $webappId);
-        } catch (\RuntimeException $e) {
-            return '';
-        }
+        try { return self::getKey($providerSlug, $webappId); }
+        catch (\RuntimeException $e) { return ''; }
     }
 
     public static function getEndpoint(string $providerSlug, int $webappId): ?string
     {
         $integration = self::getIntegration($providerSlug, $webappId);
-
         if ($integration && !empty($integration->api_endpoint)) {
             return rtrim($integration->api_endpoint, '/');
         }
-
-        $infra = self::$infraFallbacks[$providerSlug] ?? null;
-        if ($infra && !empty($infra['endpoint'])) {
-            $val = getenv($infra['endpoint']);
-            if ($val) return rtrim($val, '/');
-        }
-
         return null;
+    }
+
+    /** Config-JSON auslesen (z.B. library_id, cdn_hostname fuer Bunny) */
+    public static function getConfig(string $providerSlug, int $webappId): array
+    {
+        $integration = self::getIntegration($providerSlug, $webappId);
+        if ($integration && !empty($integration->config_json)) {
+            $cfg = is_string($integration->config_json)
+                ? json_decode($integration->config_json, true)
+                : (array)$integration->config_json;
+            return $cfg ?: [];
+        }
+        return [];
     }
 
     private static function getIntegration(string $providerSlug, int $webappId): ?object
     {
         $cacheKey = "{$webappId}_{$providerSlug}";
-
         if (!isset(self::$cache[$cacheKey])) {
             $db = Database::getInstance();
             self::$cache[$cacheKey] = $db->queryOne(
-                "SELECT wai.api_key_enc, wai.api_endpoint, wai.active
+                "SELECT wai.api_key_enc, wai.api_endpoint, wai.config_json, wai.active
                  FROM webapp_api_integrations wai
                  JOIN api_providers ap ON ap.id = wai.provider_id
                  WHERE wai.webapp_id = ? AND ap.slug = ? AND wai.active = 1
@@ -91,12 +75,8 @@ class IntegrationKeyHelper
                 [$webappId, $providerSlug]
             );
         }
-
         return self::$cache[$cacheKey];
     }
 
-    public static function clearCache(): void
-    {
-        self::$cache = [];
-    }
+    public static function clearCache(): void { self::$cache = []; }
 }
