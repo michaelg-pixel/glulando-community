@@ -5,6 +5,7 @@
  * UPD 11.03.2026: OpenAI TTS, Google TTS, Cartesia provider tests
  * FIX 30.03.2026: Fal.ai — korrekter Test-Endpoint + Auth-Header (Key statt Bearer)
  * UPD 07.04.2026: config_json in create() + index(), Bunny.net API test
+ * FIX 07.04.2026: lastInsertId() → insert() returns ID directly
  */
 
 namespace Glulando\Controllers;
@@ -142,7 +143,7 @@ class ApiIntegrationController
 
         $configJsonStr = $configJson ? json_encode($configJson) : null;
 
-        $this->db->insert(
+        $id = $this->db->insert(
             "INSERT INTO webapp_api_integrations
              (webapp_id, provider_id, custom_name, custom_category, api_key_enc,
               api_endpoint, auth_type, auth_header, auth_prefix, config_json, active)
@@ -151,7 +152,6 @@ class ApiIntegrationController
              $encKey, $endpoint, $authType, $authHeader, $authPrefix, $configJsonStr]
         );
 
-        $id = $this->db->lastInsertId();
         Response::success(['id' => $id, 'message' => 'Integration aktiviert.'], 201);
     }
 
