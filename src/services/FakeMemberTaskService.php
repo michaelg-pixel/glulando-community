@@ -1,7 +1,8 @@
 <?php
 /**
- * glulando.de — FakeMemberTaskService v1.1
- * v1.1: Fix hasReply scope (post vs comment), in-memory cooldown, unused param removed
+ * glulando.de — FakeMemberTaskService v1.2
+ * v1.2: Added 'analytics' specialty to SPECIALTY_TASKS
+ * v1.1: Fix hasReply scope, in-memory cooldown, unused param removed
  * v1.0: Expert Agents detect task requests and deliver structured output
  */
 namespace Glulando\Services;
@@ -41,13 +42,11 @@ class FakeMemberTaskService
         'content'    => ['create_plan','create_template','create_checklist','explain_concept'],
         'email'      => ['create_template','create_plan','create_checklist','analyze_request'],
         'design'     => ['create_checklist','explain_concept','create_template'],
+        'analytics'  => ['analyze_request','create_checklist','explain_concept','calculate'], // v1.2
     ];
 
     public function __construct() { $this->db = Database::getInstance(); }
 
-    /**
-     * Main entry: scan recent posts/comments for task requests, route to expert agent
-     */
     public function handleTaskRequests(int $wid): int
     {
         $agents = $this->db->query(
@@ -61,7 +60,6 @@ class FakeMemberTaskService
         );
         if (empty($agents)) return 0;
 
-        // Index agents by id for in-memory cooldown updates (Bug 3 fix)
         $agentMap = [];
         foreach ($agents as $a) { $agentMap[$a->id] = $a; }
 
@@ -96,7 +94,6 @@ class FakeMemberTaskService
             $taskKey = $this->detectTask($item->content);
             if (!$taskKey) continue;
 
-            // Bug 2 fix: scope hasReply check to post vs comment level
             if ($item->item_type === 'post') {
                 $hasReply = $this->db->queryOne(
                     "SELECT id FROM comments WHERE post_id = ? AND fake_member_id IS NOT NULL AND parent_id IS NULL LIMIT 1",
@@ -113,7 +110,6 @@ class FakeMemberTaskService
             $agent = $this->findTaskAgent($agents, $taskKey);
             if (!$agent) continue;
 
-            // Bug 3 fix: use in-memory map to respect cooldown within same cron run
             $liveAgent = $agentMap[$agent->id];
             if ($liveAgent->last_activity_at && (time() - strtotime($liveAgent->last_activity_at)) < 900) continue;
 
@@ -136,8 +132,6 @@ class FakeMemberTaskService
                 "UPDATE fake_community_members SET last_activity_at = NOW() WHERE id = ?",
                 [$liveAgent->id]
             );
-
-            // Bug 3 fix: update in-memory timestamp so same agent isn't reused this run
             $agentMap[$liveAgent->id]->last_activity_at = date('Y-m-d H:i:s');
 
             $this->db->insert(
@@ -158,7 +152,6 @@ class FakeMemberTaskService
         return $executed;
     }
 
-    /** Detect which task type is requested in the message */
     public function detectTask(string $text): ?string
     {
         foreach (self::TASK_PATTERNS as $taskKey => $pattern) {
@@ -167,12 +160,10 @@ class FakeMemberTaskService
         return null;
     }
 
-    /** Find agent that supports this task type */
     private function findTaskAgent(array $agents, string $taskKey): ?object
     {
         $candidates = [];
         foreach ($agents as $a) {
-            // Bug 4 fix: use $a->specialty directly, no dead $specialty param
             $allowed = json_decode($a->task_types ?? '[]', true) ?: (self::SPECIALTY_TASKS[$a->specialty] ?? []);
             if (in_array($taskKey, $allowed)) {
                 $candidates[] = $a;
@@ -182,7 +173,6 @@ class FakeMemberTaskService
         return $candidates[array_rand($candidates)];
     }
 
-    /** Generate structured task output via AI */
     private function executeTask(int $wid, object $agent, object $item, string $taskKey): ?string
     {
         $isDE = in_array($agent->country ?? 'DE', ['DE','AT','CH']);
@@ -193,8 +183,8 @@ class FakeMemberTaskService
 
         $langNote = $isDE ? 'Antworte auf Deutsch.' : 'Reply in English.';
         $sys .= $isDE
-            ? "\n\nFORMAT: Strukturiert mit ✅ oder 📌 als Aufzählungszeichen. Überschriften fett mit **. Max 1200 Zeichen. Schließe mit einer motivierenden Zeile ab. {$langNote}"
-            : "\n\nFORMAT: Structured with ✅ or 📌 as bullets. Bold headers with **. Max 1200 chars. Close with motivating line. {$langNote}";
+            ? "\n\nFORMAT: Strukturiert mit ✅ oder 📌 als Aufzählungszeichen. Überschriften fett mit **. Max 1200 Zeichen. Motivierende Schlusszeile. {$langNote}"
+            : "\n\nFORMAT: Structured with ✅ or 📌 as bullets. Bold headers with **. Max 1200 chars. Motivating closing line. {$langNote}";
 
         try {
             $ai = new AiService();
@@ -212,7 +202,6 @@ class FakeMemberTaskService
         }
     }
 
-    /** Build task instruction — Bug 4 fix: removed unused $specialty param */
     private function buildTaskInstruction(string $taskKey, bool $isDE): string
     {
         $map = $isDE ? [
