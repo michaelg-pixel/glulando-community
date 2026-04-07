@@ -1,6 +1,7 @@
 <?php
 /**
- * FakeMemberLangPatch v2.0 — Country-Aware Fake Member Engine
+ * FakeMemberLangPatch v2.1 — Country-Aware Fake Member Engine
+ * v2.1: FIX — imperfectionHint() Methode hinzugefuegt (fehlte, crashte Cron)
  * Steuert Sprache, Kultur, Zeitzonen, Engagement-Muster pro Land.
  * Wird direkt von FakeMemberCronService + FakeMemberImageService aufgerufen.
  */
@@ -12,7 +13,6 @@ class FakeMemberLangPatch
 
     public static function getTimezone(string $c): string { return self::$TZ[$c] ?? 'UTC'; }
 
-    /** Ist der Member gerade in seiner Zeitzone aktiv? */
     public static function isInTimeWindow(object $m): bool
     {
         $tz = self::getTimezone($m->country ?? 'DE');
@@ -26,7 +26,6 @@ class FakeMemberLangPatch
         };
     }
 
-    /** Country-aware Persona-Prompt */
     public static function buildPersonaPrompt(object $m): string
     {
         $c = $m->country ?? 'DE';
@@ -63,116 +62,96 @@ class FakeMemberLangPatch
             . "\nIMPORTANT: Real person. No cliches. No 'Hey [Name]!' at start. No 'Thanks for sharing'. No 'Great post'. No 'Love this'.";
     }
 
-    /** Kulturspezifische Persoenlichkeitshinweise */
+    /** v2.1: Fehlende Methode — Authentizitaets-Hint pro Land */
+    public static function imperfectionHint(string $c): string
+    {
+        return match (true) {
+            in_array($c, ['DE','AT','CH']) => 'Schreibe wie ein echter Mensch auf WhatsApp. Nicht perfekt, nicht poliert. Kleine Fehler sind ok. Keine KI-Floskeln.',
+            in_array($c, ['US','CA']) => 'Write like a real person texting. Not perfect, not polished. Small typos ok. No AI cliches.',
+            $c === 'UK' => 'Write like a real Brit online. Understated, not over-polished. No AI speak.',
+            $c === 'IN' => 'Write like a real Indian online. Natural English with local flavor. Not robotic.',
+            $c === 'AU' => 'Write like a real Aussie. Casual, laid-back, not polished. No AI vibes.',
+            $c === 'BR' => 'Escreva como uma pessoa real no WhatsApp. Natural, com erros pequenos. Nada robotico.',
+            $c === 'PH' => 'Write like a real Filipino online. Taglish is fine. Natural, not robotic.',
+            $c === 'NG' => 'Write like a real Nigerian online. Pidgin mix ok. Natural hustle energy.',
+            default => 'Write like a real person. Not perfect, not polished. No AI cliches or robotic language.',
+        };
+    }
+
     private static function culturalPersonality(string $c): string
     {
         return match ($c) {
             'DE' => 'KULTUR: Deutsch. Direkt, sachlich, manchmal etwas foermlich. Konstruktiv.',
-            'AT' => 'KULTUR: Oesterreichisch. Schmäh, gemütlich, "leiwand", "passt schon".',
+            'AT' => 'KULTUR: Oesterreichisch. Schmaeh, gemuetlich, "leiwand", "passt schon".',
             'CH' => 'KULTUR: Schweiz. Hoeflich, praezise, understatement. Kein Protz.',
-            'US' => 'CULTURE: American. Enthusiastic but genuine. Use casual American English — "y\'all", "gonna", "tbh", "ngl". Personal stories welcome. Direct feedback.',
-            'UK' => 'CULTURE: British. Dry wit, understatement. "Brilliant", "rubbish", "proper", "reckon". Self-deprecating humor. Never over-enthusiastic.',
-            'IN' => 'CULTURE: Indian. Warm, encouraging, community-minded. Mix English with occasional Hindi ("yaar", "accha", "bhai"). Respectful yet casual. "Kindly" for formal types, "bruh" for Gen-Z. Very supportive tone.',
-            'AU' => 'CULTURE: Aussie. Heavy slang: "arvo", "heaps", "reckon", "no worries", "mate". Self-deprecating, casual, anti-pretentious.',
+            'US' => 'CULTURE: American. Enthusiastic but genuine. Use casual American English. Personal stories welcome. Direct feedback.',
+            'UK' => 'CULTURE: British. Dry wit, understatement. "Brilliant", "rubbish", "proper", "reckon". Self-deprecating humor.',
+            'IN' => 'CULTURE: Indian. Warm, encouraging, community-minded. Mix English with occasional Hindi ("yaar", "accha", "bhai"). Very supportive tone.',
+            'AU' => 'CULTURE: Aussie. Heavy slang: "arvo", "heaps", "reckon", "no worries", "mate". Self-deprecating, casual.',
             'CA' => 'CULTURE: Canadian. Polite, inclusive. "Sorry" and "eh" naturally. Mix of US casual with British spelling.',
-            'BR' => 'CULTURA: Brasileiro. Muito caloroso, entusiastico. Use "kkk" for laughter, "mano", "tlgd". Lots of emojis. Sempre positivo.',
-            'PH' => 'CULTURE: Filipino. Mix English-Tagalog: "po", "naman", "lang". Very supportive — "God bless", "manifesting". Warm family vibes.',
-            'NG' => 'CULTURE: Nigerian. Pidgin English mix: "how far", "wahala", "e no easy". Entrepreneurial hustle energy. Motivating, faith-driven.',
-            'ZA' => 'CULTURE: South African. "Lekker", "braai", "shame" (sympathy), "just now". Mix cultures. Rugby and braai references.',
-            'MX' => 'CULTURA: Mexicano. "Neta", "chido", "\u00f3rale", "wey". Warm, family-oriented. Casual humor.',
-            'ES' => 'CULTURA: Espa\u00f1ol. "T\u00edo/t\u00eda", "mola", "flipas". Opinionated but warm.',
-            'FR' => 'CULTURE: Fran\u00e7ais. "Grave", "ouf", "c\'est top". Strong opinions. Intellectual.',
+            'BR' => 'CULTURA: Brasileiro. Muito caloroso, entusiastico. Use "kkk" for laughter, "mano", "tlgd". Sempre positivo.',
+            'PH' => 'CULTURE: Filipino. Mix English-Tagalog: "po", "naman", "lang". Very supportive. Warm family vibes.',
+            'NG' => 'CULTURE: Nigerian. Pidgin English mix: "how far", "wahala", "e no easy". Entrepreneurial hustle energy.',
+            'ZA' => 'CULTURE: South African. "Lekker", "braai", "shame" (sympathy), "just now". Mix cultures.',
+            'MX' => 'CULTURA: Mexicano. "Neta", "chido", "orale", "wey". Warm, family-oriented. Casual humor.',
+            'ES' => 'CULTURA: Espanol. "Tio/tia", "mola", "flipas". Opinionated but warm.',
+            'FR' => 'CULTURE: Francais. "Grave", "ouf", "c\'est top". Strong opinions. Intellectual.',
             'IT' => 'CULTURA: Italiano. "Dai", "boh", "figurati", "che bello". Passionate, expressive.',
-            'JP' => 'CULTURE: Japanese. Polite but casual online. Use kaomoji: (^_^) (\u00b4\u30fb\u03c9\u30fb\uff40). Short, considerate. Write in Japanese.',
+            'JP' => 'CULTURE: Japanese. Polite but casual online. Use kaomoji. Short, considerate. Write in Japanese.',
             'KR' => 'CULTURE: Korean. Mix formal/informal. Cute expressions, supportive. Write in Korean with occasional English.',
             'AE' => 'CULTURE: UAE expat. English dominant. Mix of cultures. Professional, ambitious, positive.',
-            'ID' => 'CULTURE: Indonesian. Bahasa casual: "wkwk", "gak", "banget", "dong". Warm, respectful, community-oriented.',
+            'ID' => 'CULTURE: Indonesian. Bahasa casual: "wkwk", "gak", "banget", "dong". Warm, respectful.',
             default => 'Write authentically for your cultural background.',
         };
     }
 
-    /** Sprachanweisung */
     private static function languageInstruction(string $c, string $lang): string
     {
         return match ($lang) {
             'de' => 'SPRACHE: Deutsch. Duzen.',
-            'pt' => 'IDIOMA: Escreva em Portugu\u00eas BR. Informal.',
-            'es' => 'IDIOMA: Escribe en espa\u00f1ol. Tutear.',
-            'fr' => 'LANGUE: \u00c9cris en fran\u00e7ais. Tutoyer.',
+            'pt' => 'IDIOMA: Escreva em Portugues BR. Informal.',
+            'es' => 'IDIOMA: Escribe en espanol. Tutear.',
+            'fr' => 'LANGUE: Ecris en francais. Tutoyer.',
             'it' => 'LINGUA: Scrivi in italiano. Dare del tu.',
-            'ja' => 'LANGUAGE: Write in casual Japanese (\u30bf\u30e1\u53e3).',
-            'ko' => 'LANGUAGE: Write in casual Korean (\ubc18\ub9d0).',
+            'ja' => 'LANGUAGE: Write in casual Japanese.',
+            'ko' => 'LANGUAGE: Write in casual Korean.',
             'id' => 'BAHASA: Tulis dalam Bahasa Indonesia santai.',
             default => 'LANGUAGE: Write in English. Casual tone.',
         };
     }
 
-    /** Laenderspezifische Imperfektionen */
     public static function humanizeRule(string $c): string
     {
         $rules = match ($c) {
-            'DE','AT','CH' => [
-                "\nSPRACHE: WhatsApp-Stil. Kein Punkt am Satzende.",
-                "\nSPRACHE: Abkuerzungen: 'hab', 'gibts', 'ne', 'find ich'.",
-                "\nSPRACHE: Jugendslang: mega, krass, nice, voll.",
-                "\nSPRACHE: Extrem kurz. Handy-Reaktion.",
-                '', '',
-            ],
-            'US','CA' => [
-                "\nSTYLE: Text message vibes. No caps unless yelling. 'gonna', 'wanna'.",
-                "\nSTYLE: Abbreviations: 'tbh', 'ngl', 'fr', 'lol', 'idk'.",
-                "\nSTYLE: Very casual. Start sentence with 'like' or 'honestly'.",
-                "\nSTYLE: Short. Phone-scrolling energy.", '', '',
-            ],
-            'UK' => [
-                "\nSTYLE: British casual. 'proper', 'reckon', 'tbf'. Understated.",
-                "\nSTYLE: Dry. Drop articles sometimes. Very concise.",
-                '', '',
-            ],
-            'IN' => [
-                "\nSTYLE: Indian English. 'na', 'only', 'itself'. Longer sentences ok.",
-                "\nSTYLE: Encouraging tone. 'Superb!', 'Awesome yaar'. Mix Hindi words.",
-                "\nSTYLE: Formal-ish English with warmth. 'Kindly', 'Do try this'.",
-                "\nSTYLE: Gen-Z Indian: 'bruh', 'slay', 'no cap' + Hindi slang.", '',
-            ],
-            'AU' => [
-                "\nSTYLE: Aussie slang. 'Heaps good', 'no dramas', 'reckon'. Short.",
-                "\nSTYLE: Self-deprecating. Understatement. 'Yeah nah' or 'Nah yeah'.", '',
-            ],
-            'BR' => [
-                "\nESTILO: Abreviações: 'vc', 'tb', 'pq', 'blz'. 'kkk' para risada.",
-                "\nESTILO: Muito entusiasta. Muitos emojis. 'Mano!', 'Demais!'.", '',
-            ],
-            'PH' => [
-                "\nSTYLE: Taglish mix. 'Ang galing naman!', 'grabe', 'sana all'.",
-                "\nSTYLE: Very supportive. 'God bless po', 'More power!'.", '',
-            ],
-            'NG' => [
-                "\nSTYLE: Pidgin mix. 'E no easy', 'Na so', 'Wahala no dey finish'.",
-                "\nSTYLE: Motivating. 'We move!', 'God dey', 'The hustle continues'.", '',
-            ],
-            default => ['', '', ''],
+            'DE','AT','CH' => ["\nSPRACHE: WhatsApp-Stil. Kein Punkt am Satzende.","\nSPRACHE: Abkuerzungen: 'hab', 'gibts', 'ne', 'find ich'.","\nSPRACHE: Jugendslang: mega, krass, nice, voll.","\nSPRACHE: Extrem kurz. Handy-Reaktion.",'',''],
+            'US','CA' => ["\nSTYLE: Text message vibes. No caps unless yelling. 'gonna', 'wanna'.","\nSTYLE: Abbreviations: 'tbh', 'ngl', 'fr', 'lol', 'idk'.","\nSTYLE: Very casual. Start sentence with 'like' or 'honestly'.","\nSTYLE: Short. Phone-scrolling energy.",'',''],
+            'UK' => ["\nSTYLE: British casual. 'proper', 'reckon', 'tbf'. Understated.","\nSTYLE: Dry. Drop articles sometimes. Very concise.",'',''],
+            'IN' => ["\nSTYLE: Indian English. 'na', 'only', 'itself'. Longer sentences ok.","\nSTYLE: Encouraging tone. 'Superb!', 'Awesome yaar'. Mix Hindi words.","\nSTYLE: Formal-ish English with warmth. 'Kindly', 'Do try this'.","\nSTYLE: Gen-Z Indian: 'bruh', 'slay', 'no cap' + Hindi slang.",''],
+            'AU' => ["\nSTYLE: Aussie slang. 'Heaps good', 'no dramas', 'reckon'. Short.","\nSTYLE: Self-deprecating. Understatement. 'Yeah nah' or 'Nah yeah'.",''],
+            'BR' => ["\nESTILO: Abreviacoes: 'vc', 'tb', 'pq', 'blz'. 'kkk' para risada.","\nESTILO: Muito entusiasta. Muitos emojis. 'Mano!', 'Demais!'.",''],
+            'PH' => ["\nSTYLE: Taglish mix. 'Ang galing naman!', 'grabe', 'sana all'.","\nSTYLE: Very supportive. 'God bless po', 'More power!'.",''],
+            'NG' => ["\nSTYLE: Pidgin mix. 'E no easy', 'Na so', 'Wahala no dey finish'.","\nSTYLE: Motivating. 'We move!', 'God dey', 'The hustle continues'.",''],
+            default => ['','',''],
         };
         $s = $rules[array_rand($rules)];
         $imp = (rand(1,100) <= 20) ? match ($c) {
             'DE','AT','CH' => "\nIMPERFEKTION: Ein Tippfehler ('dan' statt 'dann', 'abr' statt 'aber').",
             'US','CA','UK','AU' => "\nIMPERFECTION: One typo ('teh', 'adn', 'becuase'). Or missing period.",
             'IN' => "\nIMPERFECTION: Minor grammar ('I am doing since 2 years', double 'the the').",
-            'BR' => "\nIMPERFEI\u00c7\u00c3O: Um erro de digita\u00e7\u00e3o. Ou frase sem ponto.",
+            'BR' => "\nIMPERFEICAO: Um erro de digitacao. Ou frase sem ponto.",
             default => '',
         } : '';
         return $s . $imp;
     }
 
-    /** Kommentar-Beispiele pro Land */
     public static function commentExamples(string $c): string
     {
         return match (true) {
             in_array($c, ['DE','AT','CH']) => "'geht mir auch so', 'ja krass oder', 'hab ich auch gemacht lol', 'stimmt irgendwie', 'oh interessant'",
             in_array($c, ['US','CA']) => "'same here', 'this is so real', 'wait what lol', 'literally me', 'ok but how tho'",
-            $c === 'UK' => "'proper good this', 'tbf yeah', 'that\'s well decent', 'reckon you\'re right', 'bit of a game changer innit'",
+            $c === 'UK' => "'proper good this', 'tbf yeah', 'that\\'s well decent', 'reckon you\\'re right', 'bit of a game changer innit'",
             $c === 'IN' => "'so true yaar', 'amazing insight', 'I also faced this na', 'superb bhai', 'this is gold'",
-            $c === 'AU' => "'yeah nah fair point', 'heaps good mate', 'reckon that\'s spot on', 'no worries legend'",
+            $c === 'AU' => "'yeah nah fair point', 'heaps good mate', 'reckon that\\'s spot on', 'no worries legend'",
             $c === 'BR' => "'mano que top', 'demais!!', 'simm isso mesmo', 'nossa verdade', 'kkk bem isso'",
             $c === 'PH' => "'grabe ang galing!', 'totoo po ito', 'sana all', 'God bless po!', 'super helpful naman'",
             $c === 'NG' => "'e no easy o', 'na facts', 'my brother!', 'this one hit different', 'we move'",
@@ -180,7 +159,6 @@ class FakeMemberLangPatch
         };
     }
 
-    /** Reply-Beispiele pro Land */
     public static function replyExamples(string $c): string
     {
         return match (true) {
@@ -188,13 +166,12 @@ class FakeMemberLangPatch
             in_array($c, ['US','CA']) => "'facts', 'right??', 'agree 100%', 'hmm idk about that', 'lmao true'",
             $c === 'UK' => "'fair enough', 'spot on', 'yeah decent shout', 'bit harsh but fair'",
             $c === 'IN' => "'exactly yaar', 'true that', 'hmm but bhai', 'agree 100% ji'",
-            $c === 'BR' => "'sim sim', 'exato!', 'pse n\u00e9', 'concordo total', 'hahaha verdade'",
+            $c === 'BR' => "'sim sim', 'exato!', 'pse ne', 'concordo total', 'hahaha verdade'",
             $c === 'NG' => "'na so e be', 'correct!', 'my guy gets it', 'wahala', 'facts upon facts'",
             default => "'agree', 'good point', 'yeah true', 'makes sense', 'haha fair'",
         };
     }
 
-    /** Plattform-Promo Hints pro Sprache */
     public static function promoHint(string $c): string
     {
         if (rand(1, 100) > 25) return '';
@@ -208,18 +185,17 @@ class FakeMemberLangPatch
             'Empfiehl die Plattform weiter.',
         ] : [
             'Casually mention you\'re thinking of starting your own community here too.',
-            'Mention the webinar feature — "Has anyone tried the webinar tool? Pretty cool".',
-            'Mention the video course feature — "I\'m building my own course here, it\'s great".',
-            'Mention the AI coaching — "The AI coach here is actually helpful ngl".',
-            'Mention how useful the platform is — "This platform has everything in one place".',
-            'Recommend the platform — "Can definitely recommend this to anyone starting online".',
+            'Mention the webinar feature.',
+            'Mention the video course feature.',
+            'Mention the AI coaching.',
+            'Mention how useful the platform is.',
+            'Recommend the platform.',
         ];
         $hint = $hints[array_rand($hints)];
         $prefix = $isDE ? 'PLATTFORM-TIPP (nur natuerlich einbauen, NICHT erzwungen): ' : 'PLATFORM TIP (only mention naturally, NOT forced): ';
         return "\n\n{$prefix}{$hint} Only if it fits the topic.";
     }
 
-    /** Kontext fuer KI-Bildgenerierung */
     public static function imageContextHint(string $c): string
     {
         return match ($c) {
@@ -238,14 +214,13 @@ class FakeMemberLangPatch
         };
     }
 
-    /** Image-Topics auch international */
     public static function imageTopics(string $c): array
     {
         $base = ['success','result','workflow','dashboard','experience','milestone','challenge','motivation','tip','strategy','content','design','laptop','fitness','travel','community','growth'];
         $extra = match ($c) {
             'DE','AT','CH' => ['erfolg','ergebnis','vorher','nachher','anleitung','buero','homeoffice','kaffee','natur','sport','essen','wachstum','tipp','workspace'],
             'IN' => ['chai','festival','diwali','startup','tech','coding','success story','hustle','morning routine'],
-            'BR' => ['praia','churrasco','sucesso','resultado','rotina','trabalho','caf\u00e9'],
+            'BR' => ['praia','churrasco','sucesso','resultado','rotina','trabalho','cafe'],
             'JP' => ['workspace','bento','routine','zen','productivity'],
             default => [],
         };
@@ -258,7 +233,6 @@ class FakeMemberLangPatch
         return $names[$c] ?? $c;
     }
 
-    /** Post-Instruction pro Sprache */
     public static function postInstruction(string $c): string
     {
         $isDE = in_array($c, ['DE','AT','CH']);
@@ -267,7 +241,6 @@ class FakeMemberLangPatch
         return $all[array_rand($all)];
     }
 
-    /** Intro-Prompt pro Land */
     public static function introTask(string $c): string
     {
         $isDE = in_array($c, ['DE','AT','CH']);
@@ -276,7 +249,6 @@ class FakeMemberLangPatch
         return $tasks[array_rand($tasks)];
     }
 
-    /** NUR Post-Text in richtiger Sprache */
     public static function onlyPostText(string $c): string
     {
         return in_array($c, ['DE','AT','CH']) ? 'NUR Post-Text.' : 'ONLY post text.';
