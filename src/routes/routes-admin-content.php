@@ -1,12 +1,14 @@
 <?php
 /**
- * glulando — Admin Content Routes v2.2
+ * glulando — Admin Content Routes v2.3
+ * v2.3: + 3D-Box Cover Generierung + Download fuer Kurse
  * v2.2: + Fake Member Agent Routes (Expert-Team Konfiguration)
  * v2.1: + GET /fake-members/communities (Community-Auswahl fuer Fake Members)
  * v2.0: + fake-members/refresh-avatars
  */
 
 use Glulando\Controllers\CourseController;
+use Glulando\Controllers\CourseCoverController;
 use Glulando\Controllers\WebinarController;
 use Glulando\Controllers\WebinarWizardController;
 use Glulando\Controllers\WebinarEnhanceController;
@@ -26,6 +28,8 @@ use Glulando\Controllers\FakeMemberAgentController;
 return function ($r) {
     $r->get('/courses', [CourseController::class, 'index']);
     $r->post('/courses', [CourseController::class, 'create']);
+    $r->post('/courses/{id}/generate-cover', [CourseCoverController::class, 'generate']);
+    $r->get('/courses/{id}/cover-download', [CourseCoverController::class, 'download']);
     $r->patch('/courses/{id}', [CourseController::class, 'update']);
     $r->delete('/courses/{id}', [CourseController::class, 'delete']);
     $r->patch('/courses/{id}/publish', [CourseController::class, 'togglePublish']);
