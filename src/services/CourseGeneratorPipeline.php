@@ -1,9 +1,8 @@
 <?php
 /**
- * glulando.de — Course Generator Pipeline v2.7
- * v2.7: Mehrere fal.ai Bilder pro Lektion (2-4 je Tier), verschiedene Prompt-Typen
- * v2.6: VisualQualityEngine — nischen-aware Farben, B-Roll, AI-Images
- * v2.5: FIX PHP-Fatal-Handler + try-catch + 512M
+ * glulando.de — Course Generator Pipeline v2.8
+ * v2.8: DB-Diagnose — visual_config in parameters schreiben + fal.ai error in DB loggen
+ * v2.7: Mehrere fal.ai Bilder pro Lektion (2-4 je Tier)
  */
 
 namespace Glulando\Services;
@@ -30,8 +29,14 @@ class CourseGeneratorPipeline
         $price = (float)($input['price'] ?? $input['price_suggestion'] ?? 0);
 
         $this->visualConfig = VisualQualityEngine::resolve($this->webappId, $price, $topic);
-        $aiCount = $this->visualConfig['ai_images'] ?? 0;
-        error_log("Pipeline: tier={$this->visualConfig['tier']}, niche={$this->visualConfig['niche_category']}, ai_images={$aiCount}");
+
+        // v2.8: Diagnose — visual_config in input schreiben damit wir in DB sehen was laeuft
+        $input['_pipeline_version'] = '2.8';
+        $input['_visual_tier'] = $this->visualConfig['tier'];
+        $input['_visual_ai_images'] = $this->visualConfig['ai_images'] ?? 0;
+        $input['_visual_use_ai'] = $this->visualConfig['use_ai_images'] ?? false;
+        $input['_visual_niche'] = $this->visualConfig['niche_category'] ?? 'unknown';
+        $input['_fal_key_exists'] = !empty(IntegrationKeyHelper::getKeySafe('fal', $this->webappId));
 
         $this->jobId = $this->db->insert(
             "INSERT INTO content_generation_jobs (webapp_id, user_id, content_type, prompt, parameters, status, pipeline_step, pipeline_progress, pipeline_total, voice_provider, created_at, started_at) VALUES (?, ?, 'course_complete', ?, ?, 'processing', 'structure', 0, ?, ?, NOW(), NOW())",
@@ -113,11 +118,7 @@ class CourseGeneratorPipeline
         } catch (\Throwable $e) { return $this->fail($e->getMessage()); }
     }
 
-    /**
-     * v2.7: Visuals = GD-Slides + fal.ai KI-Bilder (fuer ALLE Tiers)
-     * Generiert mehrere AI-Bilder mit verschiedenen Prompt-Typen,
-     * verteilt sie gleichmaessig zwischen den GD-Slides
-     */
+    /** v2.7: Visuals = GD-Slides + fal.ai KI-Bilder (fuer ALLE Tiers) */
     private function generateVisuals(string $title, string $script, int $num, int $total): array
     {
         $theme = $this->visualConfig['theme'] ?? null;
@@ -125,20 +126,28 @@ class CourseGeneratorPipeline
         $slides = InfographicSlideService::generateForLesson($slideData, $num, $total, -1, $theme);
 
         $aiCount = (int)($this->visualConfig['ai_images'] ?? 0);
-        if ($aiCount <= 0 || !($this->visualConfig['use_ai_images'] ?? false)) return $slides;
+        $useAi = $this->visualConfig['use_ai_images'] ?? false;
+
+        // v2.8: Diagnose-Log in DB
+        if (!$useAi || $aiCount <= 0) {
+            error_log("Pipeline generateVisuals #{$num}: SKIP fal.ai (use_ai={$useAi}, count={$aiCount})");
+            return $slides;
+        }
 
         $falKey = IntegrationKeyHelper::getKeySafe('fal', $this->webappId);
-        if (!$falKey) return $slides;
+        if (!$falKey) {
+            error_log("Pipeline generateVisuals #{$num}: SKIP fal.ai — kein Key entschluesselbar");
+            return $slides;
+        }
 
+        error_log("Pipeline generateVisuals #{$num}: Starte {$aiCount} fal.ai Bilder...");
+        $fal = new FalAiService($falKey);
         $niche = $this->visualConfig['niche_category'] ?? 'general';
         $style = $this->visualConfig['slide_style'] ?? 'professional';
-        $fal = new FalAiService($falKey);
-
-        // v2.7: Mehrere Prompts — cinematic, infographic, lifestyle, icon-based
         $prompts = VisualQualityEngine::aiImagePrompts($title, mb_substr($script, 0, 300), $niche, $style, $aiCount);
         $aiFiles = [];
 
-        foreach ($prompts as $prompt) {
+        foreach ($prompts as $pi => $prompt) {
             try {
                 $result = $fal->generateImage($prompt, ['model' => 'fal-ai/flux/schnell', 'size' => 'landscape_16_9']);
                 if ($result['success'] && !empty($result['data']['images'][0]['url'])) {
@@ -147,29 +156,33 @@ class CourseGeneratorPipeline
                     $imgData = @file_get_contents($imgUrl);
                     if ($imgData && file_put_contents($localFile, $imgData)) {
                         $aiFiles[] = $localFile;
+                        error_log("Pipeline fal.ai #{$pi}: OK (" . strlen($imgData) . " bytes)");
+                    } else {
+                        error_log("Pipeline fal.ai #{$pi}: Download fehlgeschlagen — URL: " . mb_substr($imgUrl, 0, 80));
                     }
+                } else {
+                    error_log("Pipeline fal.ai #{$pi}: API-Fehler — " . ($result['error'] ?? 'kein Bild'));
                 }
             } catch (\Throwable $e) {
-                error_log("Pipeline fal.ai image error: " . $e->getMessage());
+                error_log("Pipeline fal.ai #{$pi}: Exception — " . $e->getMessage());
             }
         }
 
-        if (empty($aiFiles)) return $slides;
+        if (empty($aiFiles)) {
+            error_log("Pipeline generateVisuals #{$num}: 0 AI-Bilder erfolgreich — nur GD-Slides");
+            return $slides;
+        }
 
         // AI-Bilder gleichmaessig zwischen GD-Slides verteilen
-        $merged = [];
-        $aiIdx = 0;
+        $merged = []; $aiIdx = 0;
         $gap = max(1, (int)ceil(count($slides) / (count($aiFiles) + 1)));
         foreach ($slides as $si => $slide) {
             $merged[] = $slide;
-            if (($si + 1) % $gap === 0 && $aiIdx < count($aiFiles)) {
-                $merged[] = $aiFiles[$aiIdx++];
-            }
+            if (($si + 1) % $gap === 0 && $aiIdx < count($aiFiles)) { $merged[] = $aiFiles[$aiIdx++]; }
         }
-        // Restliche AI-Bilder ans Ende
         while ($aiIdx < count($aiFiles)) { $merged[] = $aiFiles[$aiIdx++]; }
 
-        error_log("Pipeline visuals: " . count($slides) . " slides + " . count($aiFiles) . " AI = " . count($merged) . " total");
+        error_log("Pipeline visuals #{$num}: " . count($slides) . " slides + " . count($aiFiles) . " AI = " . count($merged) . " total");
         return $merged;
     }
 
