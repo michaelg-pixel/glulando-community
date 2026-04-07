@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando.de — FakeMemberTaskService v1.0
- * Expert Agents detect task requests and deliver structured output
- * (plans, checklists, analyses) as community comments.
+ * glulando.de — FakeMemberTaskService v1.1
+ * v1.1: Fix hasReply scope (post vs comment), in-memory cooldown, unused param removed
+ * v1.0: Expert Agents detect task requests and deliver structured output
  */
 namespace Glulando\Services;
 
@@ -61,10 +61,14 @@ class FakeMemberTaskService
         );
         if (empty($agents)) return 0;
 
+        // Index agents by id for in-memory cooldown updates (Bug 3 fix)
+        $agentMap = [];
+        foreach ($agents as $a) { $agentMap[$a->id] = $a; }
+
         $items = $this->db->query(
             "SELECT p.id as post_id, p.content, p.user_id,
                     COALESCE(p.display_name_override, u.name) as asker_name,
-                    0 as comment_id, NULL as parent_id
+                    0 as comment_id, NULL as parent_id, 'post' as item_type
              FROM posts p JOIN users u ON u.id = p.user_id
              WHERE p.webapp_id = ? AND p.fake_member_id IS NULL
                AND p.created_at >= DATE_SUB(NOW(), INTERVAL 8 HOUR)
@@ -73,7 +77,7 @@ class FakeMemberTaskService
              UNION ALL
              SELECT c.post_id, c.content, c.user_id,
                     COALESCE(c.display_name_override, u.name) as asker_name,
-                    c.id as comment_id, c.id as parent_id
+                    c.id as comment_id, c.id as parent_id, 'comment' as item_type
              FROM comments c JOIN users u ON u.id = c.user_id
              JOIN posts p ON p.id = c.post_id
              WHERE p.webapp_id = ? AND c.fake_member_id IS NULL AND c.is_ai_reply = 0
@@ -92,20 +96,28 @@ class FakeMemberTaskService
             $taskKey = $this->detectTask($item->content);
             if (!$taskKey) continue;
 
-            // Skip if already has agent reply on this post
-            $hasReply = $this->db->queryOne(
-                "SELECT id FROM comments WHERE post_id = ? AND fake_member_id IS NOT NULL LIMIT 1",
-                [$item->post_id]
-            );
+            // Bug 2 fix: scope hasReply check to post vs comment level
+            if ($item->item_type === 'post') {
+                $hasReply = $this->db->queryOne(
+                    "SELECT id FROM comments WHERE post_id = ? AND fake_member_id IS NOT NULL AND parent_id IS NULL LIMIT 1",
+                    [$item->post_id]
+                );
+            } else {
+                $hasReply = $this->db->queryOne(
+                    "SELECT id FROM comments WHERE post_id = ? AND fake_member_id IS NOT NULL AND parent_id = ? LIMIT 1",
+                    [$item->post_id, $item->comment_id]
+                );
+            }
             if ($hasReply) continue;
 
             $agent = $this->findTaskAgent($agents, $taskKey);
             if (!$agent) continue;
 
-            // Cooldown 15 min for task agents (heavier workload)
-            if ($agent->last_activity_at && (time() - strtotime($agent->last_activity_at)) < 900) continue;
+            // Bug 3 fix: use in-memory map to respect cooldown within same cron run
+            $liveAgent = $agentMap[$agent->id];
+            if ($liveAgent->last_activity_at && (time() - strtotime($liveAgent->last_activity_at)) < 900) continue;
 
-            $output = $this->executeTask($wid, $agent, $item, $taskKey);
+            $output = $this->executeTask($wid, $liveAgent, $item, $taskKey);
             if (!$output) continue;
 
             $commentId = $this->db->insert(
@@ -113,7 +125,7 @@ class FakeMemberTaskService
                   display_name_override, avatar_url_override, is_ai_reply, created_at)
                  VALUES (?, ?, ?, ?, ?, ?, ?, 1, NOW())",
                 [$item->post_id, $adminId, $item->parent_id ?? null, $output,
-                 $agent->id, $agent->display_name, $agent->avatar_url]
+                 $liveAgent->id, $liveAgent->display_name, $liveAgent->avatar_url]
             );
 
             $this->db->execute(
@@ -122,16 +134,23 @@ class FakeMemberTaskService
             );
             $this->db->execute(
                 "UPDATE fake_community_members SET last_activity_at = NOW() WHERE id = ?",
-                [$agent->id]
+                [$liveAgent->id]
             );
+
+            // Bug 3 fix: update in-memory timestamp so same agent isn't reused this run
+            $agentMap[$liveAgent->id]->last_activity_at = date('Y-m-d H:i:s');
+
             $this->db->insert(
                 "INSERT INTO fake_member_activities (webapp_id, fake_member_id, activity_type, target_post_id, content, created_at)
                  VALUES (?, ?, 'task_execution', ?, ?, NOW())",
-                [$wid, $agent->id, $item->post_id, mb_substr($output, 0, 300)]
+                [$wid, $liveAgent->id, $item->post_id, mb_substr($output, 0, 300)]
             );
 
-            try { (new CommentNotificationService())->notify($item->post_id, $commentId, $agent->display_name, $adminId, $agent->id); }
-            catch (\Throwable $e) {}
+            try {
+                (new CommentNotificationService())->notify(
+                    $item->post_id, $commentId, $liveAgent->display_name, $adminId, $liveAgent->id
+                );
+            } catch (\Throwable $e) {}
 
             $executed++;
             if ($executed >= 2) break;
@@ -148,11 +167,12 @@ class FakeMemberTaskService
         return null;
     }
 
-    /** Find agent that supports this task type and has matching specialty */
+    /** Find agent that supports this task type */
     private function findTaskAgent(array $agents, string $taskKey): ?object
     {
         $candidates = [];
         foreach ($agents as $a) {
+            // Bug 4 fix: use $a->specialty directly, no dead $specialty param
             $allowed = json_decode($a->task_types ?? '[]', true) ?: (self::SPECIALTY_TASKS[$a->specialty] ?? []);
             if (in_array($taskKey, $allowed)) {
                 $candidates[] = $a;
@@ -166,14 +186,12 @@ class FakeMemberTaskService
     private function executeTask(int $wid, object $agent, object $item, string $taskKey): ?string
     {
         $isDE = in_array($agent->country ?? 'DE', ['DE','AT','CH']);
-        $askerFirst = explode(' ', trim($item->asker_name))[0] ?? '';
+        $askerFirst = explode(' ', trim($item->asker_name ?? ''))[0] ?? '';
 
-        $taskInstruction = $this->buildTaskInstruction($taskKey, $agent->specialty, $isDE);
+        $taskInstruction = $this->buildTaskInstruction($taskKey, $isDE);
         $sys = $this->buildAgentSystem($agent, $isDE) . "\n\n" . $taskInstruction;
 
-        $prefix = $askerFirst ? "@{$askerFirst} " : '';
         $langNote = $isDE ? 'Antworte auf Deutsch.' : 'Reply in English.';
-
         $sys .= $isDE
             ? "\n\nFORMAT: Strukturiert mit ✅ oder 📌 als Aufzählungszeichen. Überschriften fett mit **. Max 1200 Zeichen. Schließe mit einer motivierenden Zeile ab. {$langNote}"
             : "\n\nFORMAT: Structured with ✅ or 📌 as bullets. Bold headers with **. Max 1200 chars. Close with motivating line. {$langNote}";
@@ -186,6 +204,7 @@ class FakeMemberTaskService
             ], $model, $wid, 0.8, 500);
             $reply = trim($r['content'] ?? '');
             if (empty($reply)) return null;
+            $prefix = $askerFirst ? "@{$askerFirst} " : '';
             return $prefix . $reply;
         } catch (\Throwable $e) {
             error_log("[TaskService] error: " . $e->getMessage());
@@ -193,24 +212,25 @@ class FakeMemberTaskService
         }
     }
 
-    private function buildTaskInstruction(string $taskKey, string $specialty, bool $isDE): string
+    /** Build task instruction — Bug 4 fix: removed unused $specialty param */
+    private function buildTaskInstruction(string $taskKey, bool $isDE): string
     {
         $map = $isDE ? [
-            'create_plan'      => "AUFGABE: Erstelle einen konkreten, personalisierten Plan für das Anliegen des Users. Nummerierte Schritte, realistisch umsetzbar.",
-            'create_checklist' => "AUFGABE: Erstelle eine praktische Checkliste mit 6-10 konkreten Punkten. Jeder Punkt ist sofort umsetzbar.",
-            'analyze_request'  => "AUFGABE: Analysiere die Situation des Users. Nenne 2 Stärken, 2 Schwächen, 3 konkrete nächste Schritte.",
-            'create_template'  => "AUFGABE: Erstelle eine fertig nutzbare Vorlage/ein Template das der User sofort verwenden kann.",
-            'explain_concept'  => "AUFGABE: Erkläre das Konzept klar und praxisnah. Nutze ein konkretes Beispiel aus dem Alltag.",
+            'create_plan'      => "AUFGABE: Erstelle einen konkreten, personalisierten Plan. Nummerierte Schritte, realistisch umsetzbar.",
+            'create_checklist' => "AUFGABE: Erstelle eine praktische Checkliste mit 6-10 konkreten, sofort umsetzbaren Punkten.",
+            'analyze_request'  => "AUFGABE: Analysiere die Situation. Nenne 2 Stärken, 2 Schwächen, 3 konkrete nächste Schritte.",
+            'create_template'  => "AUFGABE: Erstelle eine fertig nutzbare Vorlage die der User sofort verwenden kann.",
+            'explain_concept'  => "AUFGABE: Erkläre das Konzept klar und praxisnah mit einem konkreten Alltagsbeispiel.",
             'calculate'        => "AUFGABE: Führe die gewünschte Berechnung durch. Zeige den Rechenweg, gib konkrete Zahlen.",
         ] : [
             'create_plan'      => "TASK: Create a concrete, personalized plan. Numbered steps, realistically actionable.",
-            'create_checklist' => "TASK: Create a practical checklist with 6-10 concrete items. Each item immediately actionable.",
-            'analyze_request'  => "TASK: Analyze the user's situation. Name 2 strengths, 2 weaknesses, 3 concrete next steps.",
+            'create_checklist' => "TASK: Create a practical checklist with 6-10 concrete, immediately actionable items.",
+            'analyze_request'  => "TASK: Analyze the situation. Name 2 strengths, 2 weaknesses, 3 concrete next steps.",
             'create_template'  => "TASK: Create a ready-to-use template the user can immediately apply.",
             'explain_concept'  => "TASK: Explain the concept clearly with a real-world example.",
             'calculate'        => "TASK: Perform the requested calculation. Show the approach, give concrete numbers.",
         ];
-        return $map[$taskKey] ?? ($isDE ? "AUFGABE: Hilf dem User mit einer fundierten, konkreten Antwort." : "TASK: Help with a well-founded, concrete answer.");
+        return $map[$taskKey] ?? ($isDE ? "AUFGABE: Hilf mit einer fundierten, konkreten Antwort." : "TASK: Help with a well-founded, concrete answer.");
     }
 
     private function buildAgentSystem(object $agent, bool $isDE): string
