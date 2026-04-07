@@ -1,8 +1,7 @@
 /**
- * glulando.de — Course Queue Status Banner v2.2
- * v2.2: Auto-Reload Kursliste wenn Kurs fertig wird
- * v2.1: + script_N Step-Label
- * v2.0: Gesamt-Fortschritt fuer 100+ Kurse
+ * glulando.de — Course Queue Status Banner v2.3
+ * v2.3: Kapitelzahl aus Pipeline-Total + ETA-Fix
+ * v2.2: Auto-Reload Kursliste
  */
 (function() {
     const API_URL = '/api/v1/admin/course-queue/active';
@@ -15,19 +14,16 @@
         if (m) { var l = { script: 'Skript', tts: 'Voice', image: 'Bild', render: 'Video', upload: 'Upload' }; return (l[m[1]] || m[1]) + ' Lekt. ' + m[2]; }
         return step;
     }
+    function actualChapters(t) {
+        // Tatsaechliche Kapitelzahl aus Pipeline-Total ableiten (total = 1 + N*5)
+        if (t.progress && t.progress.total > 1) return Math.round((t.progress.total - 1) / 5);
+        return t.chapters || 5;
+    }
     function renderBanner(d) {
         var el = document.getElementById('cq-status-banner');
-        if (!d.active) {
-            if (el) el.remove();
-            // Kurs wurde gerade fertig — Kursliste neu laden
-            if (prevActive > 0) { prevActive = 0; reloadCourseList(); }
-            return;
-        }
-        // Neuer Kurs fertig geworden? (done stieg)
+        if (!d.active) { if (el) el.remove(); if (prevActive > 0) { prevActive = 0; reloadCourseList(); } return; }
         if (prevDone >= 0 && d.done > prevDone) reloadCourseList();
-        prevActive = d.active;
-        prevDone = d.done || 0;
-
+        prevActive = d.active; prevDone = d.done || 0;
         if (!el) { el = document.createElement('div'); el.id = 'cq-status-banner'; var t = document.getElementById('admin-courses'); if (t) t.parentNode.insertBefore(el, t); else return; }
         var processing = d.tasks.filter(function(t) { return t.status === 'processing'; });
         var pending = d.tasks.filter(function(t) { return t.status === 'pending'; });
@@ -43,19 +39,13 @@
         if (showOverall) { html += '<div class="cq-overall"><div class="cq-prog-wrap cq-prog-lg"><div class="cq-prog-fill cq-prog-green" style="width:' + overallPct + '%"></div></div><div class="cq-overall-meta">' + overallPct + '% · ' + d.processing + ' aktiv · ' + (d.pending || 0) + ' warten</div></div>'; }
         processing.forEach(function(t) {
             var p = t.progress; var pct = p ? p.percent : 0; var eta = p ? formatEta(p.eta_sec) : '';
-            html += '<div class="cq-task"><div class="cq-task-head"><span class="cq-task-title">' + (t.title || 'Kurs') + '</span><span class="cq-task-meta">' + t.chapters + ' Lekt.' + (eta ? ' · ~' + eta : '') + '</span></div><div class="cq-prog-wrap"><div class="cq-prog-fill" style="width:' + pct + '%"></div></div><div class="cq-task-step">' + (p ? stepLabel(p.step) + ' — ' + pct + '%' : 'Startet...') + '</div></div>';
+            var chaps = actualChapters(t);
+            html += '<div class="cq-task"><div class="cq-task-head"><span class="cq-task-title">' + (t.title || 'Kurs') + '</span><span class="cq-task-meta">' + chaps + ' Lekt.' + (eta ? ' · ~' + eta : '') + '</span></div><div class="cq-prog-wrap"><div class="cq-prog-fill" style="width:' + pct + '%"></div></div><div class="cq-task-step">' + (p ? stepLabel(p.step) + ' — ' + pct + '%' : 'Startet...') + '</div></div>';
         });
         if (!showOverall && pending.length) { html += '<div class="cq-pending">' + pending.length + ' weitere' + (pending.length > 1 ? '' : 'r') + ' Kurs' + (pending.length > 1 ? 'e' : '') + ' wartet</div>'; }
         html += '</div>'; el.innerHTML = html;
     }
-
-    /** Kursliste neu laden ohne Seiten-Refresh */
-    function reloadCourseList() {
-        if (typeof Router !== 'undefined' && location.pathname === '/admin/courses') {
-            setTimeout(function() { Router.resolve(); }, 500);
-        }
-    }
-
+    function reloadCourseList() { if (typeof Router !== 'undefined' && location.pathname === '/admin/courses') setTimeout(function() { Router.resolve(); }, 500); }
     async function poll() { if (location.pathname !== '/admin/courses') { stop(); return; } try { var r = await fetch(API_URL, { headers: { 'Authorization': 'Bearer ' + token() } }); var j = await r.json(); if (j.success || j.data) renderBanner(j.data || j); } catch(e) {} }
     function start() { if (timer) return; prevActive = -1; prevDone = -1; poll(); timer = setInterval(poll, 15000); }
     function stop() { if (timer) { clearInterval(timer); timer = null; } prevActive = -1; prevDone = -1; var el = document.getElementById('cq-status-banner'); if (el) el.remove(); }
