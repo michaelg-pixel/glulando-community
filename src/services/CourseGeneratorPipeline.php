@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Course Generator Pipeline v2.3
+ * glulando.de — Course Generator Pipeline v2.4
+ * v2.4: 3D-Box-Cover als Thumbnail + TTS-saubere Skripte (kein Markdown)
  * v2.3: Infografik-Slides statt fal.ai (kein kaputter KI-Text mehr)
  * v2.2: Modul-Struktur + 3 Bilder/Lektion
  * v2.0: ZWEIPHASEN — Struktur + einzelne Skripte
@@ -62,7 +63,6 @@ class CourseGeneratorPipeline
                 $audio = $tts->synthesize($script);
                 if (!$audio['success']) return $this->fail("TTS {$num}: " . $audio['error']);
 
-                // v2.3: Infografik-Slides aus Skript extrahieren
                 $this->updateStep("image_{$num}", $base + 3);
                 $images = $this->generateInfographicSlides($title, $script, $num, count($lessons));
 
@@ -132,24 +132,28 @@ class CourseGeneratorPipeline
         return $out;
     }
 
+    /**
+     * v2.4: Prompt verbietet Markdown — Skript ist NUR fuer TTS (gesprochener Text)
+     */
     private function generateChapterScript(string $ct, string $t, string $d, int $n, int $tot, array $in): string
     {
         $isEn = $this->language === 'en';
-        $sys = $isEn ? "You are a scriptwriter for video courses. Respond with script text ONLY." : "Du bist Skriptautor fuer Videokurse. Antworte NUR mit Skript-Text, kein JSON.";
+        $noMd = $isEn
+            ? "\n\nCRITICAL: This script is for TEXT-TO-SPEECH only. Do NOT use any markdown formatting: no **, no *, no #, no -, no numbered lists, no URLs, no special characters. Write ONLY plain spoken text as if you are speaking to a camera. Never write 'Lesson 1:' as prefix."
+            : "\n\nWICHTIG: Dieses Skript ist NUR fuer Sprachausgabe (TTS). Verwende KEIN Markdown: keine **, keine *, keine #, keine Aufzaehlungszeichen, keine URLs, keine Sonderzeichen. Schreibe NUR reinen Sprechtext als wuerdest du vor einer Kamera sprechen. Schreibe nie 'Lektion 1:' als Prefix.";
+        $sys = ($isEn ? "You are a scriptwriter for video courses. Respond with plain speech text ONLY. No markdown, no formatting, no bullet points." : "Du bist Skriptautor fuer Videokurse. Antworte NUR mit reinem Sprechtext. Kein Markdown, keine Formatierung, keine Aufzaehlungen.") . $noMd;
         $usr = ($isEn?"Course":"Kurs").": \"{$ct}\"\n".($isEn?"Lesson {$n}/{$tot}":"Lektion {$n}/{$tot}").": \"{$t}\"\n"
             .($isEn?"Description":"Beschreibung").": {$d}\nLevel: ".($in['level']??'beginner')."\n\n"
-            .($isEn?"Write a COMPLETE voice-over script, 800-1200 words.":"Schreibe ein KOMPLETTES Voice-Over-Skript, 800-1200 Woerter.");
+            .($isEn?"Write a COMPLETE voice-over script, 800-1200 words. Plain text only, no formatting.":"Schreibe ein KOMPLETTES Voice-Over-Skript, 800-1200 Woerter. Nur Fliesstext, keine Formatierung.");
         foreach ($this->resolveProviders() as $p) { $r = $this->callProvider($p['name'], $p['key'], $p['model'], $sys, $usr, 8192); if ($r['success'] && strlen($r['content']??'') > 200) return $r['content']; }
         return '';
     }
 
-    /** v2.3: Infografik-Slides aus Skript — kein fal.ai Text-Murks */
     private function generateInfographicSlides(string $title, string $script, int $num, int $total): array
     {
         $slideData = InfographicSlideService::extractFromScript($script, $title, $this->language);
         $slides = InfographicSlideService::generateForLesson($slideData, $num, $total);
         if (count($slides) >= 2) return $slides;
-        // Fallback: einfache Slides per VideoRenderService
         $r = new VideoRenderService(); $imgs = [];
         $i = $r->generateSlideImage($title, "Lektion {$num}/{$total}"); if ($i) $imgs[] = $i;
         return $imgs;
@@ -158,7 +162,22 @@ class CourseGeneratorPipeline
     private function uploadCaptions(BunnyService $b, string $vid, string $s, int $d): bool
     { if ($d < 3) return false; try { $srt = SrtGeneratorService::fromScript($s, $d*1000); if (!$srt) return false; sleep(2); return $b->addCaptions($vid, $srt, $this->language==='en'?'en':'de', $this->language==='en'?'English':'Deutsch')['success']??false; } catch (\Throwable $e) { return false; } }
 
-    private function generateCourseThumbnail(string $t): ?string { $k=IntegrationKeyHelper::getKeySafe('fal',$this->webappId); if(!$k)return null; $f=new FalAiService($k); $r=$f->generateThumbnail($t); return $r['success']?($r['data']['images'][0]['url']??null):null; }
+    /**
+     * v2.4: 3D-Box-Cover als primaeres Thumbnail, fal.ai als Fallback
+     */
+    private function generateCourseThumbnail(string $t): ?string
+    {
+        // Primaer: 3D Produktbox-Cover (lokal, kostenlos, sauberer Text)
+        $boxResult = CourseBoxCoverService::generate($t);
+        if ($boxResult['success']) return $boxResult['url'];
+
+        // Fallback: fal.ai KI-Bild
+        $k = IntegrationKeyHelper::getKeySafe('fal', $this->webappId);
+        if (!$k) return null;
+        $f = new FalAiService($k);
+        $r = $f->generateThumbnail($t);
+        return $r['success'] ? ($r['data']['images'][0]['url'] ?? null) : null;
+    }
 
     private function saveCourseToDb(array $structure, array $chapters, array $input): int
     {
