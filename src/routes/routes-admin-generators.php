@@ -1,8 +1,9 @@
 <?php
 /**
- * glulando — Admin Generator & Wizard Routes v2.4
- * v2.4: + GET /course-queue/active (Produktions-Status fuer Kurse-Seite)
- * v2.3: + Course Batch (Massen-Kursproduktion Queue)
+ * glulando — Admin Generator & Wizard Routes v2.5
+ * v2.5: + Infographic Routes (Gemini prompt + fal.ai generate)
+ * v2.4: + GET /course-queue/active
+ * v2.3: + Course Batch
  */
 
 use Glulando\Controllers\ContentGeneratorController;
@@ -26,12 +27,17 @@ use Glulando\Controllers\ContentGeneratorV2Controller;
 use Glulando\Controllers\ReelGeneratorController;
 use Glulando\Controllers\StoryGeneratorController;
 use Glulando\Controllers\ContentToolkitController;
+use Glulando\Controllers\InfographicController;
 
 return function ($r) {
-    // ═══ Course Queue Overview (static before wildcards!) ═══
+    // ═══ Infographic (Gemini + fal.ai) — v2.5 ═══
+    $r->post('/infographic/prompt',   [InfographicController::class, 'generatePrompt']);
+    $r->post('/infographic/generate', [InfographicController::class, 'generateImage']);
+
+    // ═══ Course Queue Overview ═══
     $r->get('/course-queue/active', [CourseProductionController::class, 'queueOverview']);
 
-    // ═══ Course Checkout (Preisstufen) ═══
+    // ═══ Course Checkout ═══
     $r->get('/course-tiers', [CourseCheckoutController::class, 'listTiers']);
     $r->post('/course-tiers', [CourseCheckoutController::class, 'createTier']);
     $r->put('/course-tiers/{id}', [CourseCheckoutController::class, 'updateTier']);
@@ -39,7 +45,7 @@ return function ($r) {
     $r->post('/course-tiers/auto-assign', [CourseCheckoutController::class, 'autoAssign']);
     $r->post('/course-checkout', [CourseCheckoutController::class, 'createCheckout']);
 
-    // ═══ Course Batch (Massenproduktion) ═══
+    // ═══ Course Batch ═══
     $r->post('/course-batch/niches', [CourseBatchController::class, 'generateNiches']);
     $r->post('/course-batch/start', [CourseBatchController::class, 'startBatch']);
     $r->get('/course-batch/status', [CourseBatchController::class, 'getStatus']);
@@ -86,7 +92,7 @@ return function ($r) {
     $r->post('/content-v2/preview/action', [ContentGeneratorV2Controller::class, 'previewAction']);
     $r->get('/content-v2/preview/{id}', [ContentGeneratorV2Controller::class, 'previewState']);
 
-    // ═══ Content Generation (V1) ═══
+    // ═══ Content Generation V1 ═══
     $r->post('/generate/webinar', [ContentGeneratorController::class, 'generateWebinar']);
     $r->post('/generate/webinar-landing', [WebinarLandingGeneratorController::class, 'generate']);
     $r->post('/generate/course', [ContentGeneratorController::class, 'generateCourse']);
