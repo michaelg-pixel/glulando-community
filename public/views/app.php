@@ -38,8 +38,14 @@
     <link rel="stylesheet" href="/assets/css/course-reward-lock.css?v=20260404-v160">
     <link rel="stylesheet" href="/assets/css/group-coaching.css?v=20260404-v160">
     <link rel="stylesheet" href="/assets/css/niche-finder.css?v=20260404-v160">
-    <link rel="stylesheet" href="/assets/css/course-production.css?v=20260404-v160">
+    <link rel="stylesheet" href="/assets/css/course-production.css?v=20260407-v161">
     <link rel="stylesheet" href="/assets/css/sales-cta-button.css?v=20260404-v160">
+    <link rel="stylesheet" href="/assets/css/member-wa-chat.css?v=20260404-v160">
+    <link rel="stylesheet" href="/assets/css/member-wa-desktop.css?v=20260404-v160">
+    <link rel="stylesheet" href="/assets/css/member-wa-mobile.css?v=20260404-v160">
+    <link rel="stylesheet" href="/assets/css/member-engage.css?v=20260404-v160">
+    <link rel="stylesheet" href="/assets/css/lp-builder.css?v=20260404-v160">
+    <link rel="stylesheet" href="/assets/css/webinar-landing.css?v=20260404-v160">
     <style>
         html { opacity: 0; transition: opacity 0.12s ease; }
         *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
