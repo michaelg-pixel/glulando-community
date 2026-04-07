@@ -1,8 +1,9 @@
 <?php
 /**
- * glulando — Member Routes v6.7 (Auth Required)
+ * glulando — Member Routes v6.8 (Auth Required)
+ * v6.8: + GET /member/video/{id}/subtitle (VTT + Transcript fuer KI)
  * v6.7: + GET/PATCH /profile mit phone-Feld fuer KI-Telefonie
- * v6.6: + POST /referral/ai-text (KI-Einladungstext-Generator)
+ * v6.6: + POST /referral/ai-text
  */
 
 use Glulando\Controllers\AuthController;
@@ -60,10 +61,8 @@ use Glulando\Middleware\AuthMiddleware;
 return function ($router) {
 
     $router->group('/api/v1', function ($r) {
-        // v6.7: Profile (inkl. phone fuer Telefonie)
         $r->get('/profile', [UserController::class, 'getProfile']);
         $r->patch('/profile', [UserController::class, 'updateProfile']);
-
         $r->get('/users/me', [AuthController::class, 'me']);
         $r->patch('/users/me', [AuthController::class, 'updateMe']);
         $r->get('/members/search', [UserController::class, 'searchMembers']);
@@ -181,7 +180,7 @@ return function ($router) {
         $r->post('/group-coaching/pre-questions/{questionId}/upvote', [GroupCoachingController::class, 'upvotePreQuestion']);
         $r->post('/coaching/{id}/checkout', [CoachingCheckoutController::class, 'createCheckout']);
         $r->get('/coaching/{id}/booking-status', [CoachingCheckoutController::class, 'bookingStatus']);
-        $r->post('/credits/estimate', [CreditController::class, 'estimate']);
+        $r->get('/credits/estimate', [CreditController::class, 'estimate']);
         $r->get('/credits/costs', [CreditController::class, 'costs']);
         $r->get('/credits/balance', [CreditController::class, 'balance']);
         $r->get('/credits/history', [CreditController::class, 'history']);
@@ -221,6 +220,8 @@ return function ($router) {
         $r->get('/my-vsls', [MemberVslController::class, 'index']);
         $r->get('/my-vsls/{id}', [MemberVslController::class, 'show']);
         $r->get('/my-vsls/{id}/status', [MemberVslController::class, 'status']);
+        // v6.8: Video Player + Subtitle
+        $r->get('/member/video/{id}/subtitle', [VideoPlayerController::class, 'getSubtitle']);
         $r->get('/member/watch-progress/{video_id}', [VideoPlayerController::class, 'getProgress']);
         $r->post('/member/watch-progress', [VideoPlayerController::class, 'saveProgress']);
         $r->post('/agent/video-complete', [VideoPlayerController::class, 'videoComplete']);
