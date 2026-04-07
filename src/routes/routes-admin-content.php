@@ -1,14 +1,16 @@
 <?php
 /**
- * glulando — Admin Content Routes v2.3
- * v2.3: + 3D-Box Cover Generierung + Download fuer Kurse
- * v2.2: + Fake Member Agent Routes (Expert-Team Konfiguration)
- * v2.1: + GET /fake-members/communities (Community-Auswahl fuer Fake Members)
+ * glulando — Admin Content Routes v2.4
+ * v2.4: + PATCH /courses/videos/{id}/subtitles (Untertitel ein/aus)
+ * v2.3: + 3D-Box Cover Generierung + Download
+ * v2.2: + Fake Member Agent Routes
+ * v2.1: + GET /fake-members/communities
  * v2.0: + fake-members/refresh-avatars
  */
 
 use Glulando\Controllers\CourseController;
 use Glulando\Controllers\CourseCoverController;
+use Glulando\Controllers\VideoPlayerController;
 use Glulando\Controllers\WebinarController;
 use Glulando\Controllers\WebinarWizardController;
 use Glulando\Controllers\WebinarEnhanceController;
@@ -36,6 +38,8 @@ return function ($r) {
     $r->get('/courses/{courseId}/certificate', [CertificateController::class, 'getTemplate']);
     $r->post('/courses/{courseId}/certificate', [CertificateController::class, 'saveTemplate']);
     $r->get('/courses/{courseId}/certificate/issued', [CertificateController::class, 'listIssued']);
+    // v2.4: Untertitel-Toggle pro Lektion (Admin)
+    $r->patch('/courses/videos/{id}/subtitles', [VideoPlayerController::class, 'toggleSubtitles']);
     $r->get('/webinars', [WebinarController::class, 'index']);
     $r->post('/webinars', [WebinarController::class, 'create']);
     $r->post('/webinars/{id}/fake-chats', [WebinarController::class, 'saveFakeChats']);
@@ -80,13 +84,10 @@ return function ($r) {
     $r->post('/community-autopost/autopilot/analyze', [AutoPostAutopilotController::class, 'analyze']);
     $r->post('/community-autopost/autopilot/toggle', [AutoPostAutopilotController::class, 'toggle']);
 
-    // Fake Member Agents — static routes BEFORE {id} wildcards!
     $r->get('/fake-members/agents', [FakeMemberAgentController::class, 'index']);
     $r->put('/fake-members/agents/{id}', [FakeMemberAgentController::class, 'update']);
     $r->post('/fake-members/agents/{id}/promote', [FakeMemberAgentController::class, 'promote']);
     $r->post('/fake-members/agents/{id}/demote', [FakeMemberAgentController::class, 'demote']);
-
-    // Fake Community Members — static routes BEFORE {id}
     $r->get('/fake-members/communities', [FakeMemberController::class, 'communities']);
     $r->get('/fake-members', [FakeMemberController::class, 'index']);
     $r->get('/fake-members/config', [FakeMemberController::class, 'getConfig']);
@@ -99,7 +100,6 @@ return function ($r) {
     $r->patch('/fake-members/{id}/toggle', [FakeMemberController::class, 'toggle']);
     $r->delete('/fake-members/{id}', [FakeMemberController::class, 'destroy']);
 
-    // Quizzes
     $r->post('/quizzes/suggest-question', [QuizRagController::class, 'suggestQuestion']);
     $r->get('/quizzes', [QuizController::class, 'index']);
     $r->get('/quizzes/{id}', [QuizController::class, 'show']);
