@@ -1,10 +1,9 @@
 <?php
 /**
- * glulando.de — FakeMemberTaskService v1.4
- * v1.4: Bug fix — pass $wid to NicheCapabilityMap calls (getTaskTypes, getTone)
+ * glulando.de — FakeMemberTaskService v1.5
+ * v1.5: agent_documents record + download_token in comment on every task execution
+ * v1.4: Bug fix — pass $wid to NicheCapabilityMap calls
  * v1.3: NicheCapabilityMap integration
- * v1.2: Added analytics specialty
- * v1.1: Bug fixes (hasReply scope, cooldown, unused param)
  */
 namespace Glulando\Services;
 
@@ -21,6 +20,15 @@ class FakeMemberTaskService
         'create_template' => '/(vorlage|template|muster|beispiel|sample|example|script|skript)/i',
         'explain_concept' => '/(erkläre?|was ist|what is|how does|wie funk|what.{0,5}mean|erklär)/i',
         'calculate'       => '/(rechne?|kalkulier|berechne?|calculator|how much|wieviel|how many|wieviele)/i',
+    ];
+
+    private const TASK_TITLES = [
+        'create_plan'      => ['de' => 'Dein persönlicher Plan', 'en' => 'Your Personal Plan'],
+        'create_checklist' => ['de' => 'Deine Checkliste',       'en' => 'Your Checklist'],
+        'analyze_request'  => ['de' => 'Deine Analyse',          'en' => 'Your Analysis'],
+        'create_template'  => ['de' => 'Deine Vorlage',          'en' => 'Your Template'],
+        'explain_concept'  => ['de' => 'Erklärung',              'en' => 'Explanation'],
+        'calculate'        => ['de' => 'Deine Berechnung',       'en' => 'Your Calculation'],
     ];
 
     public function __construct() { $this->db = Database::getInstance(); }
@@ -81,7 +89,6 @@ class FakeMemberTaskService
             }
             if ($hasReply) continue;
 
-            // Bug 2 fix: pass $wid to findTaskAgent
             $agent = $this->findTaskAgent($agents, $taskKey, $niche, $wid);
             if (!$agent) continue;
 
@@ -91,15 +98,37 @@ class FakeMemberTaskService
             $output = $this->executeTask($wid, $liveAgent, $item, $taskKey, $niche);
             if (!$output) continue;
 
+            // v1.5: Download-Token generieren
+            $token = bin2hex(random_bytes(24));
+            $isDE  = in_array($liveAgent->country ?? 'DE', ['DE','AT','CH']);
+            $lang  = $isDE ? 'de' : 'en';
+
             $commentId = $this->db->insert(
-                "INSERT INTO comments (post_id, user_id, parent_id, content, fake_member_id, display_name_override, avatar_url_override, is_ai_reply, created_at)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, 1, NOW())",
+                "INSERT INTO comments (post_id, user_id, parent_id, content, fake_member_id,
+                  display_name_override, avatar_url_override, is_ai_reply, download_token, created_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, NOW())",
                 [$item->post_id, $adminId, $item->parent_id ?? null, $output,
-                 $liveAgent->id, $liveAgent->display_name, $liveAgent->avatar_url]
+                 $liveAgent->id, $liveAgent->display_name, $liveAgent->avatar_url, $token]
             );
+
+            // v1.5: agent_documents Record
+            $docTitle = (self::TASK_TITLES[$taskKey][$lang] ?? 'Dokument')
+                . ' von ' . ($liveAgent->display_name ?? 'Experte');
+
+            $this->db->insert(
+                "INSERT INTO agent_documents
+                 (webapp_id, comment_id, post_id, user_id, fake_member_id, agent_name,
+                  title, task_type, content, download_token)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                [$wid, $commentId, $item->post_id, $item->user_id,
+                 $liveAgent->id, $liveAgent->display_name,
+                 $docTitle, $taskKey, $output, $token]
+            );
+
             $this->db->execute("UPDATE posts SET comments_count = comments_count + 1, last_activity_at = NOW() WHERE id = ?", [$item->post_id]);
             $this->db->execute("UPDATE fake_community_members SET last_activity_at = NOW() WHERE id = ?", [$liveAgent->id]);
             $agentMap[$liveAgent->id]->last_activity_at = date('Y-m-d H:i:s');
+
             $this->db->insert(
                 "INSERT INTO fake_member_activities (webapp_id, fake_member_id, activity_type, target_post_id, content, created_at) VALUES (?, ?, 'task_execution', ?, ?, NOW())",
                 [$wid, $liveAgent->id, $item->post_id, mb_substr($output, 0, 300)]
@@ -120,7 +149,6 @@ class FakeMemberTaskService
         return null;
     }
 
-    /** Bug 2 fix: $wid now passed through to NicheCapabilityMap::getTaskTypes() */
     private function findTaskAgent(array $agents, string $taskKey, string $niche, int $wid): ?object
     {
         $candidates = [];
@@ -137,9 +165,7 @@ class FakeMemberTaskService
     {
         $isDE       = in_array($agent->country ?? 'DE', ['DE','AT','CH']);
         $askerFirst = explode(' ', trim($item->asker_name ?? ''))[0] ?? '';
-
-        // Bug 2 fix: pass $wid for generated niche tone
-        $nicheTone = NicheCapabilityMap::getTone($niche, $wid);
+        $nicheTone  = NicheCapabilityMap::getTone($niche, $wid);
 
         $taskInstruction = $this->buildTaskInstruction($taskKey, $isDE);
         $sys = $this->buildAgentSystem($agent, $isDE, $nicheTone) . "\n\n" . $taskInstruction;
