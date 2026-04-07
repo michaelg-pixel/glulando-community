@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando.de — DynamicPricingContext v1.1
+ * glulando.de — DynamicPricingContext v1.2
+ * v1.2: FIX product_user_purchases.purchased_at statt created_at
  * v1.1: FIX course_enrollments hat kein progress-Feld
- * Liefert Verhaltens-Signale + Preisspannen fuer KI-gesteuerte Preisfindung
  */
 
 namespace Glulando\Services;
@@ -72,8 +72,9 @@ class DynamicPricingContext
         );
         $msgs30 = (int)($msgRow->cnt ?? 0);
 
+        // v1.2 FIX: purchased_at statt created_at (korrekte Spalte)
         $purchRow = $db->queryOne(
-            "SELECT COUNT(*) as cnt, MAX(created_at) as last_at FROM product_user_purchases WHERE webapp_id = ? AND user_id = ?",
+            "SELECT COUNT(*) as cnt, MAX(purchased_at) as last_at FROM product_user_purchases WHERE webapp_id = ? AND user_id = ?",
             [$wid, $uid]
         );
         $purchCount = (int)($purchRow->cnt ?? 0);
@@ -87,7 +88,6 @@ class DynamicPricingContext
         );
         $totalSpent = (float)($spendRow->total ?? 0);
 
-        // v1.1: Nur Enrollments zaehlen, kein progress-Feld
         $courseRow = $db->queryOne(
             "SELECT COUNT(*) as enrolled FROM course_enrollments WHERE webapp_id = ? AND user_id = ? AND status = 'active'",
             [$wid, $uid]
