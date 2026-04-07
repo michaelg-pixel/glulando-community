@@ -1,8 +1,9 @@
 <?php
 /**
- * glulando.de — Course Generator Pipeline v2.4
+ * glulando.de — Course Generator Pipeline v2.5
+ * v2.5: FIX PHP-Fatal-Handler (kein stuck 'processing' mehr) + try-catch image-Schritt + 512M
  * v2.4: 3D-Box-Cover als Thumbnail + TTS-saubere Skripte (kein Markdown)
- * v2.3: Infografik-Slides statt fal.ai (kein kaputter KI-Text mehr)
+ * v2.3: Infografik-Slides statt fal.ai
  * v2.2: Modul-Struktur + 3 Bilder/Lektion
  * v2.0: ZWEIPHASEN — Struktur + einzelne Skripte
  */
@@ -34,6 +35,18 @@ class CourseGeneratorPipeline
             [$this->webappId, $this->userId, $topic, json_encode($input), 1 + $chapters * 5, $this->voiceProvider]
         );
 
+        // v2.5: Shutdown-Handler — PHP-Fatal markiert Job als failed statt ihn stuck zu lassen
+        $jid = $this->jobId; $db = $this->db;
+        register_shutdown_function(function() use ($jid, $db) {
+            $err = error_get_last();
+            if ($err && in_array($err['type'], [E_ERROR, E_CORE_ERROR, E_COMPILE_ERROR, E_PARSE])) {
+                try { $db->execute("UPDATE content_generation_jobs SET status='failed', error_message=?, completed_at=NOW() WHERE id=? AND status='processing'", ['PHP Fatal: ' . substr($err['message'], 0, 400) . ' in ' . basename($err['file'] ?? '') . ':' . ($err['line'] ?? 0), $jid]); } catch(\Throwable $e) {}
+            }
+        });
+
+        // v2.5: Mehr Memory fuer GD-Bildgenerierung
+        @ini_set('memory_limit', '512M');
+
         try {
             $this->updateStep('structure', 0);
             $structure = $this->generateStructure($input);
@@ -63,8 +76,14 @@ class CourseGeneratorPipeline
                 $audio = $tts->synthesize($script);
                 if (!$audio['success']) return $this->fail("TTS {$num}: " . $audio['error']);
 
+                // v2.5: try-catch — GD-Fehler/Font-Fehler stoppt nie mehr die ganze Pipeline
                 $this->updateStep("image_{$num}", $base + 3);
-                $images = $this->generateInfographicSlides($title, $script, $num, count($lessons));
+                try {
+                    $images = $this->generateInfographicSlides($title, $script, $num, count($lessons));
+                } catch (\Throwable $e) {
+                    error_log("CourseGeneratorPipeline: Slide-Generierung fehlgeschlagen Lektion #{$num}: " . $e->getMessage());
+                    $images = []; // Weiter ohne Bilder — VideoRenderer kann leeres Array
+                }
 
                 $this->updateStep("render_{$num}", $base + 4);
                 $renderer = new EnhancedVideoRenderer($this->webappId, $this->language);
@@ -132,9 +151,6 @@ class CourseGeneratorPipeline
         return $out;
     }
 
-    /**
-     * v2.4: Prompt verbietet Markdown — Skript ist NUR fuer TTS (gesprochener Text)
-     */
     private function generateChapterScript(string $ct, string $t, string $d, int $n, int $tot, array $in): string
     {
         $isEn = $this->language === 'en';
@@ -162,16 +178,10 @@ class CourseGeneratorPipeline
     private function uploadCaptions(BunnyService $b, string $vid, string $s, int $d): bool
     { if ($d < 3) return false; try { $srt = SrtGeneratorService::fromScript($s, $d*1000); if (!$srt) return false; sleep(2); return $b->addCaptions($vid, $srt, $this->language==='en'?'en':'de', $this->language==='en'?'English':'Deutsch')['success']??false; } catch (\Throwable $e) { return false; } }
 
-    /**
-     * v2.4: 3D-Box-Cover als primaeres Thumbnail, fal.ai als Fallback
-     */
     private function generateCourseThumbnail(string $t): ?string
     {
-        // Primaer: 3D Produktbox-Cover (lokal, kostenlos, sauberer Text)
         $boxResult = CourseBoxCoverService::generate($t);
         if ($boxResult['success']) return $boxResult['url'];
-
-        // Fallback: fal.ai KI-Bild
         $k = IntegrationKeyHelper::getKeySafe('fal', $this->webappId);
         if (!$k) return null;
         $f = new FalAiService($k);
