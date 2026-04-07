@@ -1,5 +1,6 @@
 /**
- * glulando.de — Admin Course Production Dashboard v1.1
+ * glulando.de — Admin Course Production Dashboard v1.2
+ * v1.2: FIX Route-Param Format :id statt {id} + auth/admin options
  * v1.1: Zurueck zu /admin/courses
  * Zeigt Fortschritt der Massen-Kursproduktion, Voice-Auswahl, Start/Pause
  * Mobile-first, max 300 Zeilen
@@ -21,10 +22,10 @@
         return (await r.json());
     }
 
-    Router.add('/admin/course-production/{id}', async (params) => {
+    Router.add('/admin/course-production/:id', async (params, content) => {
         researchId = params.id;
-        const app = document.getElementById('app');
-        app.innerHTML = `
+        const wrap = content || document.getElementById('page-content') || document.getElementById('app');
+        wrap.innerHTML = `
         <div class="cp-page">
             <div class="cp-header">
                 <button class="cp-back" onclick="Router.navigate('/admin/courses')">&larr;</button>
@@ -33,7 +34,7 @@
             <div id="cp-content"><div class="cp-loading"><div class="nf-spinner"></div></div></div>
         </div>`;
         await loadStatus();
-    });
+    }, { auth: true, admin: true });
 
     async function loadStatus() {
         const j = await api('/' + researchId);
