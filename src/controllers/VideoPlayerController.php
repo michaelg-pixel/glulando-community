@@ -1,7 +1,9 @@
 <?php
 /**
- * glulando.de — VideoPlayerController v1.1
- * + Video-Watch Credit-Billing (1x pro Video/Tag)
+ * glulando.de — VideoPlayerController v1.2
+ * FIX v1.2: webapp_id aus course_progress INSERT entfernt (Spalte existiert nicht)
+ *           gamification_points: action → type + reason (korrekte Spaltennamen)
+ * v1.1: + Video-Watch Credit-Billing (1x pro Video/Tag)
  */
 
 namespace Glulando\Controllers;
@@ -55,15 +57,15 @@ class VideoPlayerController
 
         if (!$videoId) { Response::error('video_id fehlt', 422); }
 
-        // Fortschritt speichern
+        // v1.2 FIX: webapp_id entfernt (existiert nicht in course_progress)
         $this->db->execute(
-            "INSERT INTO course_progress (user_id, course_id, video_id, webapp_id, progress_seconds, completed, updated_at)
-             VALUES (?, ?, ?, ?, ?, 0, NOW())
+            "INSERT INTO course_progress (user_id, course_id, video_id, progress_seconds, completed, updated_at)
+             VALUES (?, ?, ?, ?, 0, NOW())
              ON DUPLICATE KEY UPDATE progress_seconds = ?, updated_at = NOW()",
-            [$user->sub, $courseId, $videoId, $webapp->id, $seconds, $seconds]
+            [$user->sub, $courseId, $videoId, $seconds, $seconds]
         );
 
-        // Credit-Billing: 1x pro Video pro Tag
+        // Credit-Billing: 1x pro Video pro User
         $billing = VideoWatchBilling::chargeIfNeeded(
             (int) $webapp->id, (int) $user->sub, (string) $videoId, $courseId
         );
@@ -84,16 +86,18 @@ class VideoPlayerController
 
         if (!$videoId) { Response::error('video_id fehlt', 422); }
 
+        // v1.2 FIX: webapp_id entfernt (existiert nicht in course_progress)
         $this->db->execute(
-            "INSERT INTO course_progress (user_id, course_id, video_id, webapp_id, progress_seconds, completed, completed_at, updated_at)
-             VALUES (?, ?, ?, ?, 0, 1, NOW(), NOW())
+            "INSERT INTO course_progress (user_id, course_id, video_id, progress_seconds, completed, completed_at, updated_at)
+             VALUES (?, ?, ?, 0, 1, NOW(), NOW())
              ON DUPLICATE KEY UPDATE completed = 1, completed_at = IF(completed = 0, NOW(), completed_at), updated_at = NOW()",
-            [$user->sub, $courseId, $videoId, $webapp->id]
+            [$user->sub, $courseId, $videoId]
         );
 
-        $this->db->execute(
-            "INSERT INTO gamification_points (user_id, webapp_id, action, points, reference_id, created_at)
-             VALUES (?, ?, 'video_complete', 10, ?, NOW())",
+        // v1.2 FIX: action → type + reason (korrekte Spaltennamen)
+        $this->db->insert(
+            "INSERT INTO gamification_points (user_id, webapp_id, points, type, reason, reference_type, reference_id)
+             VALUES (?, ?, 10, 'earn', 'Video abgeschlossen', 'video_complete', ?)",
             [$user->sub, $webapp->id, $videoId]
         );
 
@@ -206,6 +210,11 @@ class VideoPlayerController
 
     private function getWebapp(object $user): object
     {
+        $wid = $GLOBALS['webapp_id'] ?? null;
+        if ($wid) {
+            $w = $this->db->queryOne("SELECT id FROM webapps WHERE id = ? AND status = 'active'", [$wid]);
+            if ($w) return $w;
+        }
         $w = $this->db->queryOne(
             "SELECT w.id FROM webapps w JOIN users u ON u.tenant_id = w.tenant_id
              WHERE u.id = ? AND w.status = 'active' LIMIT 1",
