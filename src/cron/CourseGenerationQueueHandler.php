@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Course Generation Queue Handler v1.9
+ * glulando.de — Course Generation Queue Handler v2.0
+ * v2.0: Stale-Job-Recovery — processing-Jobs >15 Min automatisch zurücksetzen
  * v1.9: FIX TTS-Fallback — createBestAvailable() statt hartkodiert 'google'
  * v1.8: + Workshop Video-Generierung via Queue (task_type='workshop')
  * v1.7: Auto-queue tools nach Blueprint-Erfolg
@@ -24,6 +25,7 @@ class CourseGenerationQueueHandler
 
     public function run(): void
     {
+        $this->resetStaleJobs();
         $running = $this->db->queryOne("SELECT COUNT(*) as cnt FROM course_generation_queue WHERE status = 'processing'");
         if ($running && (int)$running->cnt >= 3) return;
         $task = $this->db->queryOne("SELECT * FROM course_generation_queue WHERE status = 'pending' ORDER BY priority ASC, id ASC LIMIT 1");
@@ -37,6 +39,20 @@ class CourseGenerationQueueHandler
                 default => $this->fail($task->id, "Unbekannter Typ: {$task->task_type}")
             };
         } catch (\Throwable $e) { $this->handleError($task, $e->getMessage()); }
+    }
+
+    /** v2.0: Zombie-Jobs erkennen und zurücksetzen (>15 Min processing) */
+    private function resetStaleJobs(): void
+    {
+        $stale = $this->db->query("SELECT id, retry_count, max_retries FROM course_generation_queue WHERE status = 'processing' AND started_at < DATE_SUB(NOW(), INTERVAL 15 MINUTE)");
+        foreach ($stale as $job) {
+            $retry = (int)$job->retry_count + 1;
+            if ($retry >= (int)$job->max_retries) {
+                $this->db->execute("UPDATE course_generation_queue SET status = 'failed', error_message = 'Stale-Recovery: Timeout nach 15 Min', finished_at = NOW() WHERE id = ?", [$job->id]);
+            } else {
+                $this->db->execute("UPDATE course_generation_queue SET status = 'pending', retry_count = ?, error_message = 'Stale-Recovery: Retry nach Timeout', started_at = NULL WHERE id = ?", [$retry, $job->id]);
+            }
+        }
     }
 
     /** v1.8: Workshop-Video generieren */
