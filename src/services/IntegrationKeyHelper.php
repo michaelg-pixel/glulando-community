@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando.de — Integration Key Helper v1.2
- * Liest API-Keys aus webapp_api_integrations (verschlüsselt) mit .env Fallback.
- *
+ * glulando.de — Integration Key Helper v2.0
+ * v2.0: BREAKING — .env Fallback entfernt. Alle API-Keys NUR aus DB (Admin → Integrationen).
+ *       Verhindert dass alte .env Keys aktive DB-Keys überschreiben.
  * v1.2: openai_tts + cartesia Fallbacks
  */
 
@@ -12,17 +12,10 @@ use Glulando\Core\Database;
 
 class IntegrationKeyHelper
 {
-    private static array $envFallbacks = [
-        'openai'     => ['key' => 'OPENAI_API_KEY'],
-        'openai_tts' => ['key' => 'OPENAI_API_KEY'],
-        'gemini'     => ['key' => 'GEMINI_API_KEY'],
-        'anthropic'  => ['key' => 'CLAUDE_API_KEY'],
-        'elevenlabs' => ['key' => 'ELEVENLABS_API_KEY'],
-        'qdrant'     => ['key' => 'QDRANT_API_KEY', 'endpoint' => 'QDRANT_URL'],
-        'fal'        => ['key' => 'FAL_API_KEY'],
-        'google_tts' => ['key' => 'GOOGLE_TTS_API_KEY'],
-        'cartesia'   => ['key' => 'CARTESIA_API_KEY'],
-        'bunny'      => ['key' => 'BUNNY_API_KEY', 'endpoint' => 'BUNNY_LIBRARY_ID'],
+    /** Endpoint-only Fallbacks (kein Key!) fuer Infrastruktur */
+    private static array $endpointFallbacks = [
+        'qdrant' => 'QDRANT_URL',
+        'bunny'  => 'BUNNY_LIBRARY_ID',
     ];
 
     private static array $cache = [];
@@ -36,21 +29,15 @@ class IntegrationKeyHelper
                 $enc = EncryptionService::getInstance();
                 $decrypted = $enc->decryptSafe($integration->api_key_enc);
                 if (!empty($decrypted)) return $decrypted;
-            } catch (\RuntimeException $e) {
-                error_log("IntegrationKeyHelper: Encryption-Fehler für {$providerSlug}: " . $e->getMessage());
-                return $integration->api_key_enc;
+                error_log("IntegrationKeyHelper: Entschluesselung leer fuer '{$providerSlug}' (webapp {$webappId})");
+            } catch (\Throwable $e) {
+                error_log("IntegrationKeyHelper: Encryption-Fehler fuer '{$providerSlug}': " . $e->getMessage());
             }
         }
 
-        $envVar = self::$envFallbacks[$providerSlug]['key'] ?? null;
-        if ($envVar) {
-            $envKey = getenv($envVar);
-            if ($envKey) return $envKey;
-        }
-
         throw new \RuntimeException(
-            "Kein API-Key für '{$providerSlug}' konfiguriert. " .
-            "Bitte unter Admin → Integrationen eintragen oder .env prüfen."
+            "Kein API-Key fuer '{$providerSlug}' konfiguriert. " .
+            "Bitte unter Admin → Integrationen eintragen."
         );
     }
 
@@ -71,7 +58,8 @@ class IntegrationKeyHelper
             return rtrim($integration->api_endpoint, '/');
         }
 
-        $envVar = self::$envFallbacks[$providerSlug]['endpoint'] ?? null;
+        // Endpoint-Fallback nur fuer Infrastruktur (Qdrant URL, Bunny Library)
+        $envVar = self::$endpointFallbacks[$providerSlug] ?? null;
         if ($envVar) {
             $val = getenv($envVar);
             if ($val) return rtrim($val, '/');
