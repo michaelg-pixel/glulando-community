@@ -1,7 +1,11 @@
 <?php
 /**
- * glulando — Public Routes v5.9
- * v5.9: + GET /api/v1/coach-profile (oeffentliches Coach-Profil)
+ * glulando — Public Routes v6.0
+ * v6.0: + Agent Document Download (token-based, no auth required)
+ *         GET /api/agent-documents/comment/{id} — check if document exists
+ *         GET /api/agent-documents/{token}       — download styled HTML
+ *         WICHTIG: static route vor wildcard registriert (Bug 2 fix)
+ * v5.9: + GET /api/v1/coach-profile
  * v5.8: + GET /api/v1/vsl-public/{id}
  */
 
@@ -27,10 +31,16 @@ use Glulando\Controllers\FunnelCheckoutController;
 use Glulando\Controllers\VslController;
 use Glulando\Controllers\CoachProfileController;
 use Glulando\Controllers\JoinController;
+use Glulando\Controllers\AgentDocumentController;
 
 return function ($router) {
 
     $router->get('/join', [JoinController::class, 'show']);
+
+    // ── Agent Documents (öffentlich, Token-geschützt) ─────────────────────
+    // Bug 2 fix: static route VOR wildcard registrieren
+    $router->get('/api/agent-documents/comment/{commentId}', [AgentDocumentController::class, 'byComment']);
+    $router->get('/api/agent-documents/{token}', [AgentDocumentController::class, 'download']);
 
     // Auth
     $router->post('/api/v1/auth/register', [AuthController::class, 'register']);
