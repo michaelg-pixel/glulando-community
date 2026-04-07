@@ -1,11 +1,8 @@
 <?php
 /**
- * glulando — Admin Generator & Wizard Routes v2.3
+ * glulando — Admin Generator & Wizard Routes v2.4
+ * v2.4: + GET /course-queue/active (Produktions-Status fuer Kurse-Seite)
  * v2.3: + Course Batch (Massen-Kursproduktion Queue)
- * v2.2: + course-tiers PUT (update) + DELETE
- * v2.1: + Course Checkout (Preisstufen + Checkout-Links)
- * v2.0: + Course Production (Massen-Kursproduktion Dashboard)
- * v1.9: + Niche Research (KI-Nischen-Finder)
  */
 
 use Glulando\Controllers\ContentGeneratorController;
@@ -31,6 +28,9 @@ use Glulando\Controllers\StoryGeneratorController;
 use Glulando\Controllers\ContentToolkitController;
 
 return function ($r) {
+    // ═══ Course Queue Overview (static before wildcards!) ═══
+    $r->get('/course-queue/active', [CourseProductionController::class, 'queueOverview']);
+
     // ═══ Course Checkout (Preisstufen) ═══
     $r->get('/course-tiers', [CourseCheckoutController::class, 'listTiers']);
     $r->post('/course-tiers', [CourseCheckoutController::class, 'createTier']);
