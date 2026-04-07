@@ -1,7 +1,8 @@
 <?php
 /**
  * AiKeyResolver — Liest KI-API-Keys aus allen verfuegbaren Quellen
- * Reihenfolge: webapp_api_configs → webapp_api_integrations (verschluesselt) → platform_settings
+ * Reihenfolge: webapp_api_configs → webapp_api_integrations (verschluesselt) → platform_settings → .env
+ * v1.1 — .env als finaler Fallback (GEMINI_API_KEY, OPENAI_API_KEY, CLAUDE_API_KEY, FAL_API_KEY)
  * v1.0 — 2026-03-06
  */
 
@@ -19,7 +20,7 @@ class AiKeyResolver
     {
         $db = Database::getInstance();
         $result = new \stdClass();
-        $result->fal_api_key = null;
+        $result->fal_api_key    = null;
         $result->gemini_api_key = null;
         $result->claude_api_key = null;
         $result->openai_api_key = null;
@@ -86,6 +87,24 @@ class AiKeyResolver
             foreach ($rows as $r) {
                 if (!empty($r->value) && strlen($r->value) > 10) {
                     $result->{$r->key} = $r->value;
+                }
+            }
+        }
+
+        // 4) .env Fallback (letzter Ausweg — greift wenn nichts anderes konfiguriert)
+        $envMap = [
+            'gemini_api_key' => ['GEMINI_API_KEY'],
+            'openai_api_key' => ['OPENAI_API_KEY'],
+            'claude_api_key' => ['CLAUDE_API_KEY', 'ANTHROPIC_API_KEY'],
+            'fal_api_key'    => ['FAL_API_KEY'],
+        ];
+        foreach ($envMap as $prop => $envKeys) {
+            if (!empty($result->$prop)) continue;
+            foreach ($envKeys as $envKey) {
+                $val = getenv($envKey);
+                if ($val && strlen($val) > 10) {
+                    $result->$prop = $val;
+                    break;
                 }
             }
         }
