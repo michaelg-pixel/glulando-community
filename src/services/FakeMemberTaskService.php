@@ -1,7 +1,8 @@
 <?php
 /**
- * glulando.de — FakeMemberTaskService v1.3
- * v1.3: NicheCapabilityMap integration — niche-aware task types & keywords
+ * glulando.de — FakeMemberTaskService v1.4
+ * v1.4: Bug fix — pass $wid to NicheCapabilityMap calls (getTaskTypes, getTone)
+ * v1.3: NicheCapabilityMap integration
  * v1.2: Added analytics specialty
  * v1.1: Bug fixes (hasReply scope, cooldown, unused param)
  */
@@ -26,7 +27,6 @@ class FakeMemberTaskService
 
     public function handleTaskRequests(int $wid): int
     {
-        // v1.3: Auto-detect niche for this webapp
         $niche = NicheCapabilityMap::getNicheForWebapp($wid);
 
         $agents = $this->db->query(
@@ -81,8 +81,8 @@ class FakeMemberTaskService
             }
             if ($hasReply) continue;
 
-            // v1.3: Pass niche to findTaskAgent
-            $agent = $this->findTaskAgent($agents, $taskKey, $niche);
+            // Bug 2 fix: pass $wid to findTaskAgent
+            $agent = $this->findTaskAgent($agents, $taskKey, $niche, $wid);
             if (!$agent) continue;
 
             $liveAgent = $agentMap[$agent->id];
@@ -120,26 +120,26 @@ class FakeMemberTaskService
         return null;
     }
 
-    /** v1.3: Niche-aware agent matching via NicheCapabilityMap */
-    private function findTaskAgent(array $agents, string $taskKey, string $niche): ?object
+    /** Bug 2 fix: $wid now passed through to NicheCapabilityMap::getTaskTypes() */
+    private function findTaskAgent(array $agents, string $taskKey, string $niche, int $wid): ?object
     {
         $candidates = [];
         foreach ($agents as $a) {
-            // Custom task_types override → then NicheCapabilityMap → fallback
             $allowed = json_decode($a->task_types ?? '[]', true)
-                ?: NicheCapabilityMap::getTaskTypes($a->specialty, $niche);
+                ?: NicheCapabilityMap::getTaskTypes($a->specialty, $niche, $wid);
             if (in_array($taskKey, $allowed)) $candidates[] = $a;
         }
         if (empty($candidates)) return null;
         return $candidates[array_rand($candidates)];
     }
 
-    /** v1.3: Niche-aware task execution with niche tone */
     private function executeTask(int $wid, object $agent, object $item, string $taskKey, string $niche): ?string
     {
-        $isDE        = in_array($agent->country ?? 'DE', ['DE','AT','CH']);
-        $askerFirst  = explode(' ', trim($item->asker_name ?? ''))[0] ?? '';
-        $nicheTone   = NicheCapabilityMap::getTone($niche);
+        $isDE       = in_array($agent->country ?? 'DE', ['DE','AT','CH']);
+        $askerFirst = explode(' ', trim($item->asker_name ?? ''))[0] ?? '';
+
+        // Bug 2 fix: pass $wid for generated niche tone
+        $nicheTone = NicheCapabilityMap::getTone($niche, $wid);
 
         $taskInstruction = $this->buildTaskInstruction($taskKey, $isDE);
         $sys = $this->buildAgentSystem($agent, $isDE, $nicheTone) . "\n\n" . $taskInstruction;
@@ -188,9 +188,7 @@ class FakeMemberTaskService
     {
         $base = !empty($agent->expertise_prompt)
             ? $agent->expertise_prompt
-            : ($isDE
-                ? "Du bist {$agent->display_name}, Experte für {$agent->specialty}."
-                : "You are {$agent->display_name}, expert in {$agent->specialty}.");
+            : ($isDE ? "Du bist {$agent->display_name}, Experte für {$agent->specialty}." : "You are {$agent->display_name}, expert in {$agent->specialty}.");
         return $base
             . (!empty($agent->bio) ? "\nBIO: {$agent->bio}" : '')
             . (!empty($agent->writing_style) ? "\nSTIL: {$agent->writing_style}" : '')
