@@ -4,6 +4,7 @@
  * FIX 07.03.2026: Router v2.3 compat (array $params)
  * UPD 11.03.2026: OpenAI TTS, Google TTS, Cartesia provider tests
  * FIX 30.03.2026: Fal.ai — korrekter Test-Endpoint + Auth-Header (Key statt Bearer)
+ * UPD 07.04.2026: config_json in create() + index(), Bunny.net API test
  */
 
 namespace Glulando\Controllers;
@@ -37,6 +38,10 @@ class ApiIntegrationController
         );
 
         $result = array_map(function ($i) {
+            $configJson = null;
+            if (!empty($i->config_json)) {
+                $configJson = is_string($i->config_json) ? json_decode($i->config_json, true) : (array)$i->config_json;
+            }
             return [
                 'id'            => (int)$i->id,
                 'provider_id'   => $i->provider_id ? (int)$i->provider_id : null,
@@ -51,6 +56,7 @@ class ApiIntegrationController
                 'website_url'   => $i->website_url,
                 'docs_url'      => $i->docs_url,
                 'endpoint'      => $i->api_endpoint,
+                'config_json'   => $configJson,
                 'added_at'      => $i->added_at,
             ];
         }, $integrations);
@@ -106,6 +112,7 @@ class ApiIntegrationController
         $customName = trim($data['custom_name'] ?? '');
         $customCategory = $data['custom_category'] ?? 'other';
         $endpoint = trim($data['api_endpoint'] ?? '');
+        $configJson = $data['config_json'] ?? null;
 
         if (!$providerId && !$customName) {
             Response::error('Provider oder Custom-Name erforderlich.', 422); return;
@@ -133,13 +140,15 @@ class ApiIntegrationController
             }
         }
 
+        $configJsonStr = $configJson ? json_encode($configJson) : null;
+
         $this->db->insert(
             "INSERT INTO webapp_api_integrations
              (webapp_id, provider_id, custom_name, custom_category, api_key_enc,
-              api_endpoint, auth_type, auth_header, auth_prefix, active)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)",
+              api_endpoint, auth_type, auth_header, auth_prefix, config_json, active)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)",
             [$webappId, $providerId, $customName ?: null, $customCategory,
-             $encKey, $endpoint, $authType, $authHeader, $authPrefix]
+             $encKey, $endpoint, $authType, $authHeader, $authPrefix, $configJsonStr]
         );
 
         $id = $this->db->lastInsertId();
@@ -304,17 +313,14 @@ class ApiIntegrationController
                         : ['success' => false, 'message' => "HTTP {$code} — " . $this->extractError($response)];
 
                 case 'fal':
-                    // FIX 30.03.2026: Fal.ai Auth = "Key {apiKey}", Test-Endpoint = user info
                     $ch = curl_init('https://fal.run/models');
                     curl_setopt_array($ch, [
-                        CURLOPT_RETURNTRANSFER => true,
-                        CURLOPT_TIMEOUT => 10,
+                        CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 10,
                         CURLOPT_HTTPHEADER => ["Authorization: Key {$apiKey}"],
                     ]);
                     $response = curl_exec($ch);
                     $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
                     curl_close($ch);
-                    // Fal.ai liefert 200 oder 401/403 — alles < 500 und != 401/403 = OK
                     if ($code === 401 || $code === 403) {
                         return ['success' => false, 'message' => "Fal.ai: Key ungültig (HTTP {$code})."];
                     }
@@ -325,6 +331,33 @@ class ApiIntegrationController
 
                 case 'replicate':
                     return $this->testBearer('https://api.replicate.com/v1/models', $apiKey, 'Replicate');
+
+                case 'bunny':
+                    $config = [];
+                    if (!empty($integration->config_json)) {
+                        $config = is_string($integration->config_json)
+                            ? json_decode($integration->config_json, true) : (array)$integration->config_json;
+                    }
+                    $libraryId = $config['library_id'] ?? '';
+                    if (!$libraryId) {
+                        return ['success' => false, 'message' => 'Library-ID fehlt. Bitte in den Einstellungen eintragen.'];
+                    }
+                    $ch = curl_init("https://video.bunnycdn.com/library/{$libraryId}");
+                    curl_setopt_array($ch, [
+                        CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 10,
+                        CURLOPT_HTTPHEADER => ["AccessKey: {$apiKey}"],
+                    ]);
+                    $response = curl_exec($ch);
+                    $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+                    curl_close($ch);
+                    if ($code === 200) {
+                        $data = json_decode($response, true);
+                        $name = $data['Name'] ?? 'Unbekannt';
+                        $count = $data['VideoCount'] ?? 0;
+                        return ['success' => true, 'message' => "Bunny.net verbunden! Library: {$name} ({$count} Videos)",
+                                'details' => ['library_name' => $name, 'video_count' => $count]];
+                    }
+                    return ['success' => false, 'message' => "Bunny.net: HTTP {$code} — Key oder Library-ID ungültig."];
 
                 default:
                     $url = $integration->api_endpoint ?: ($integration->base_url ?? '');
