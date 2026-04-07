@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Infographic Slide Service v1.1
+ * glulando.de — Infographic Slide Service v1.2
+ * v1.2: FIX PHP 8.5 Fatal — kein positionales Arg nach ...$arr (imagecolorallocatealpha)
  * v1.1: FIX Font-Autodetektion (kein hardcoded Pfad), Auflösung 1280x720, try-catch
  * v1.0: PHP GD Infografik-PNGs
  */
@@ -9,14 +10,13 @@ namespace Glulando\Services;
 
 class InfographicSlideService
 {
-    private const W = 1280; // v1.1: von 1920 auf 1280 (Speicher: 50% weniger)
-    private const H = 720;  // v1.1: von 1080 auf 720
+    private const W = 1280;
+    private const H = 720;
     private const OUT_DIR = '/home/glulando/htdocs/glulando.de/storage/videos';
 
-    /** Bekannte Font-Pfade auf verschiedenen Ubuntu-Versionen */
     private static array $fontCandidates = [
         '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf',
-        '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf', // Bold als Regular-Fallback
+        '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf',
         '/usr/share/fonts/dejavu/DejaVuSans.ttf',
         '/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf',
         '/usr/share/fonts/truetype/ubuntu/Ubuntu-R.ttf',
@@ -42,7 +42,18 @@ class InfographicSlideService
         ['bg1'=>[30,41,59],  'bg2'=>[14,116,144], 'accent'=>[6,182,212],  'text'=>[255,255,255], 'muted'=>[165,243,252]],
     ];
 
-    /** Prüft GD + FreeType Verfügbarkeit */
+    /** v1.2: Helper — imagecolorallocatealpha ohne ...-Unpacking-Problem */
+    private static function allocAlpha(\GdImage $img, array $rgb, int $alpha): int
+    {
+        return imagecolorallocatealpha($img, $rgb[0], $rgb[1], $rgb[2], $alpha);
+    }
+
+    /** v1.2: Helper — imagecolorallocate ohne ...-Unpacking-Problem */
+    private static function alloc(\GdImage $img, array $rgb): int
+    {
+        return imagecolorallocate($img, $rgb[0], $rgb[1], $rgb[2]);
+    }
+
     private static function isAvailable(): bool
     {
         if (self::$_gdChecked) return self::$_gdOk;
@@ -50,7 +61,6 @@ class InfographicSlideService
         if (!function_exists('imagecreatetruecolor') || !function_exists('imagettftext')) {
             return self::$_gdOk = false;
         }
-        // Font suchen
         foreach (self::$fontCandidates as $f) {
             if (file_exists($f)) { self::$_font = $f; break; }
         }
@@ -108,7 +118,7 @@ class InfographicSlideService
     private static function renderTitle(string $title, string $sub, array $pal): ?string
     {
         $img = self::grad($pal['bg1'], $pal['bg2']);
-        $acc = imagecolorallocate($img, ...$pal['accent']);
+        $acc = self::alloc($img, $pal['accent']);
         imagefilledrectangle($img, 0, self::H/2-2, self::W, self::H/2+2, $acc);
         self::txtCenter($img, $title, self::$_fontBold, 42, $pal['text'], self::H/2-60, 60);
         self::txtCenter($img, $sub, self::$_font, 22, $pal['muted'], self::H/2+30, 0);
@@ -118,15 +128,16 @@ class InfographicSlideService
     private static function renderKeyPoints(array $points, string $heading, array $pal): ?string
     {
         $img = self::grad($pal['bg1'], $pal['bg2'], 'vertical');
-        $white = imagecolorallocate($img, ...$pal['text']);
-        $muted = imagecolorallocate($img, ...$pal['muted']);
-        $acc   = imagecolorallocate($img, ...$pal['accent']);
+        $white = self::alloc($img, $pal['text']);
+        $muted = self::alloc($img, $pal['muted']);
+        $acc   = self::alloc($img, $pal['accent']);
         imagettftext($img, 26, 0, 90, 110, $muted, self::$_font, mb_strtoupper($heading));
         imagefilledrectangle($img, 90, 126, 260, 130, $acc);
         $y = 175;
         foreach (array_slice($points, 0, 4) as $i => $pt) {
             imagefilledellipse($img, 115, $y+10, 18, 18, $acc);
-            imagettftext($img, 11, 0, 108, $y+15, imagecolorallocate($img,15,23,42), self::$_fontBold, (string)($i+1));
+            $numCol = imagecolorallocate($img, 15, 23, 42);
+            imagettftext($img, 11, 0, 108, $y+15, $numCol, self::$_fontBold, (string)($i+1));
             $wrapped = self::wrap($pt, self::$_font, 22, self::W-280);
             imagettftext($img, 22, 0, 148, $y+17, $white, self::$_font, $wrapped);
             $y += 44 + (substr_count($wrapped,"\n") * 30);
@@ -137,14 +148,15 @@ class InfographicSlideService
     private static function renderSteps(array $steps, string $heading, array $pal): ?string
     {
         $img = self::grad($pal['bg2'], $pal['bg1']);
-        $white = imagecolorallocate($img, ...$pal['text']);
-        $acc   = imagecolorallocate($img, ...$pal['accent']);
-        $muted = imagecolorallocate($img, ...$pal['muted']);
+        $white = self::alloc($img, $pal['text']);
+        $acc   = self::alloc($img, $pal['accent']);
+        $muted = self::alloc($img, $pal['muted']);
         imagettftext($img, 26, 0, 90, 110, $muted, self::$_font, mb_strtoupper($heading));
         $y = 170;
         foreach (array_slice($steps, 0, 4) as $i => $step) {
             imagefilledrectangle($img, 90, $y-16, 130, $y+24, $acc);
-            imagettftext($img, 18, 0, 100, $y+14, imagecolorallocate($img,255,255,255), self::$_fontBold, (string)($i+1));
+            $stepNumCol = imagecolorallocate($img, 255, 255, 255);
+            imagettftext($img, 18, 0, 100, $y+14, $stepNumCol, self::$_fontBold, (string)($i+1));
             $wrapped = self::wrap($step, self::$_font, 20, self::W-300);
             imagettftext($img, 20, 0, 155, $y+11, $white, self::$_font, $wrapped);
             $y += 74 + (substr_count($wrapped,"\n") * 26);
@@ -155,8 +167,9 @@ class InfographicSlideService
     private static function renderQuote(string $quote, string $source, array $pal): ?string
     {
         $img = self::grad($pal['bg1'], $pal['bg2'], 'diagonal');
-        $acc = imagecolorallocate($img, ...$pal['accent']);
-        imagettftext($img, 140, 0, 80, 300, imagecolorallocatealpha($img, ...$pal['accent'], 90), self::$_fontBold, "\xe2\x80\x9c");
+        $acc = self::alloc($img, $pal['accent']);
+        $quoteCol = self::allocAlpha($img, $pal['accent'], 90);
+        imagettftext($img, 140, 0, 80, 300, $quoteCol, self::$_fontBold, "\xe2\x80\x9c");
         self::txtCenter($img, self::wrap($quote, self::$_font, 30, self::W-300), self::$_font, 30, $pal['text'], self::H/2-30, 0);
         if ($source) self::txtCenter($img, "— " . $source, self::$_font, 18, $pal['muted'], self::H-140, 0);
         imagefilledrectangle($img, self::W/2-50, self::H-96, self::W/2+50, self::H-92, $acc);
@@ -180,7 +193,7 @@ class InfographicSlideService
 
     private static function txtCenter(\GdImage $img, string $text, string $font, int $sz, array $rgb, int $y, int $maxW): void
     {
-        $col = imagecolorallocate($img, ...$rgb);
+        $col = self::alloc($img, $rgb);
         if ($maxW > 0) $text = self::wrap($text, $font, $sz, $maxW);
         foreach (explode("\n", $text) as $i => $line) {
             $box = imagettfbbox($sz, 0, $font, $line);
@@ -205,7 +218,7 @@ class InfographicSlideService
     private static function save(\GdImage $img): ?string
     {
         $path = self::OUT_DIR . '/' . uniqid('slide_') . '.png';
-        $ok = imagepng($img, $path, 6); // v1.1: compression 6 statt 5 (kleiner)
+        $ok = imagepng($img, $path, 6);
         imagedestroy($img);
         return $ok ? $path : null;
     }
