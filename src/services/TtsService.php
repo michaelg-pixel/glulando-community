@@ -1,7 +1,9 @@
 <?php
 /**
- * glulando.de — TTS Service v3.2
- * v3.2: + setMarketLocale() — Google TTS Stimme passend zum Zielmarkt (en-IN, en-GB, etc.)
+ * glulando.de — TTS Service v3.3
+ * v3.3: + cleanForSpeech() — entfernt Markdown/Sonderzeichen vor TTS
+ *        Kein "Sternchen Sternchen", "Bindestrich" mehr in der Ausgabe
+ * v3.2: + setMarketLocale()
  * v3.1: getProviderName()
  * v3.0: Provider-Stack bereinigt
  */
@@ -18,7 +20,6 @@ class TtsService
 
     private const AUDIO_DIR = '/home/glulando/htdocs/glulando.de/storage/audio';
 
-    // v3.2: Google TTS Stimmen pro Markt (nur fuer language=en relevant)
     private const MARKET_VOICES_EN = [
         'IN' => ['lang' => 'en-IN', 'voice' => 'en-IN-Standard-B'],
         'US' => ['lang' => 'en-US', 'voice' => 'en-US-Studio-M'],
@@ -38,27 +39,19 @@ class TtsService
         if (!is_dir(self::AUDIO_DIR)) @mkdir(self::AUDIO_DIR, 0755, true);
     }
 
-    /**
-     * v3.2: Setzt Google TTS Voice/Language passend zum Zielmarkt
-     * Fuer OpenAI/ElevenLabs irrelevant (multilingual)
-     */
     public function setMarketLocale(string $market, string $courseLang): void
     {
         if ($this->provider !== 'google') return;
-
         if ($courseLang === 'de') {
             $this->config['language'] = 'de-DE';
             $this->config['voice'] = $this->config['voice'] ?? 'de-DE-Studio-B';
             return;
         }
-
-        // English: Markt-spezifische Stimme
         if (isset(self::MARKET_VOICES_EN[$market])) {
             $mv = self::MARKET_VOICES_EN[$market];
             $this->config['language'] = $mv['lang'];
             $this->config['voice'] = $mv['voice'];
         } else {
-            // Fallback: en-US
             $this->config['language'] = 'en-US';
             $this->config['voice'] = 'en-US-Studio-M';
         }
@@ -67,17 +60,19 @@ class TtsService
     public function getProviderName(): string
     {
         return match ($this->provider) {
-            'openai'     => 'OpenAI TTS',
-            'google'     => 'Google TTS',
-            'elevenlabs' => 'ElevenLabs',
-            default      => $this->provider,
+            'openai' => 'OpenAI TTS', 'google' => 'Google TTS',
+            'elevenlabs' => 'ElevenLabs', default => $this->provider,
         };
     }
 
     public function getProvider(): string { return $this->provider; }
 
+    /**
+     * v3.3: Text wird vor Synthese automatisch bereinigt
+     */
     public function synthesize(string $text, string $outputFile = ''): array
     {
+        $text = self::cleanForSpeech($text);
         if (!$outputFile) $outputFile = self::AUDIO_DIR . '/' . uniqid('tts_') . '.mp3';
         return match ($this->provider) {
             'openai'     => $this->openAiTts($text, $outputFile),
@@ -85,6 +80,71 @@ class TtsService
             'elevenlabs' => $this->elevenLabs($text, $outputFile),
             default      => ['success' => false, 'error' => "Unbekannter Provider: {$this->provider}"],
         };
+    }
+
+    /**
+     * v3.3: Entfernt Markdown, Sonderzeichen und alles was nicht gesprochen werden soll.
+     * Verhindert "Sternchen Sternchen", "Bindestrich", "Hashtag" in TTS-Ausgabe.
+     */
+    public static function cleanForSpeech(string $text): string
+    {
+        // Code-Bloecke komplett entfernen
+        $text = preg_replace('/```[\s\S]*?```/', '', $text);
+        $text = preg_replace('/`[^`]+`/', '', $text);
+
+        // Markdown Headings: "# Titel" → "Titel"
+        $text = preg_replace('/^#{1,6}\s+/m', '', $text);
+
+        // Bold/Italic: **text**, *text*, __text__, _text_ → text
+        $text = preg_replace('/\*{1,3}([^*]+)\*{1,3}/', '$1', $text);
+        $text = preg_replace('/_{1,3}([^_]+)_{1,3}/', '$1', $text);
+
+        // Uebrige alleinstehende Sternchen/Unterstriche
+        $text = str_replace(['**', '__', '*'], '', $text);
+
+        // Bullet Points: "- Text" oder "• Text" → "Text"
+        $text = preg_replace('/^[\s]*[-•]\s+/m', '', $text);
+
+        // Nummerierte Listen: "1. Text" → "Text" (aber nicht "z.B. 3.5")
+        $text = preg_replace('/^(\s*)\d+\.\s+/m', '$1', $text);
+
+        // "Lektion 1:" Prefix am Zeilenanfang (wird als Slide gezeigt, nicht gesprochen)
+        $text = preg_replace('/^(Lektion|Lesson|Kapitel|Chapter|Modul|Module)\s+\d+[\.:]\s*/im', '', $text);
+
+        // Markdown Links: [Text](url) → Text
+        $text = preg_replace('/\[([^\]]+)\]\([^)]+\)/', '$1', $text);
+
+        // URLs entfernen
+        $text = preg_replace('#https?://\S+#', '', $text);
+
+        // HTML-Tags entfernen
+        $text = strip_tags($text);
+
+        // Horizontale Linien: ---, ***, ===
+        $text = preg_replace('/^[-*=]{3,}\s*$/m', '', $text);
+
+        // Blockquotes: "> Text" → "Text"
+        $text = preg_replace('/^>\s*/m', '', $text);
+
+        // Emojis behalten (TTS ignoriert sie oder spricht beschreibend)
+        // Aber spezielle Unicode-Symbole entfernen die stoeren
+        $text = str_replace(['→', '←', '↑', '↓', '—', '–', '…'], ['. ', '. ', '. ', '. ', ', ', ', ', '...'], $text);
+
+        // Doppelpunkte nach Nummern normalisieren: "1:" → ""
+        $text = preg_replace('/^\d+:\s*/m', '', $text);
+
+        // Mehrfache Leerzeilen → eine Pause (Punkt + Leerzeile)
+        $text = preg_replace('/\n{3,}/', "\n\n", $text);
+
+        // Mehrfache Leerzeichen
+        $text = preg_replace('/[ \t]{2,}/', ' ', $text);
+
+        // Zeilen trimmen
+        $lines = array_map('trim', explode("\n", $text));
+        $lines = array_filter($lines, fn($l) => $l !== '');
+        $text = implode("\n", $lines);
+
+        return trim($text);
     }
 
     private function openAiTts(string $text, string $outFile): array
@@ -241,10 +301,7 @@ class TtsService
 
     public static function createBestAvailable(int $webappId): ?self
     {
-        foreach (['openai', 'google', 'elevenlabs'] as $p) {
-            $svc = self::create($webappId, $p);
-            if ($svc) return $svc;
-        }
+        foreach (['openai', 'google', 'elevenlabs'] as $p) { $svc = self::create($webappId, $p); if ($svc) return $svc; }
         return null;
     }
 
