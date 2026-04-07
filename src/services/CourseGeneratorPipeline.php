@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando.de — Course Generator Pipeline v2.8
- * v2.8: DB-Diagnose — visual_config in parameters schreiben + fal.ai error in DB loggen
- * v2.7: Mehrere fal.ai Bilder pro Lektion (2-4 je Tier)
+ * glulando.de — Course Generator Pipeline v2.9
+ * v2.9: fal.ai Diagnose direkt in chapter_results (kein Log noetig)
+ * v2.8: DB-Diagnose in parameters
  */
 
 namespace Glulando\Services;
@@ -16,6 +16,7 @@ class CourseGeneratorPipeline
     private int $webappId, $userId, $jobId;
     private string $voiceProvider, $language = 'de', $market = '';
     private array $voiceConfig, $visualConfig = [];
+    private array $visualDiag = []; // v2.9: Diagnose pro Lektion
 
     public function __construct(int $wid, int $uid, string $vp = 'google', array $vc = [])
     { $this->db = Database::getInstance(); $this->webappId = $wid; $this->userId = $uid; $this->voiceProvider = $vp; $this->voiceConfig = $vc; }
@@ -30,8 +31,7 @@ class CourseGeneratorPipeline
 
         $this->visualConfig = VisualQualityEngine::resolve($this->webappId, $price, $topic);
 
-        // v2.8: Diagnose — visual_config in input schreiben damit wir in DB sehen was laeuft
-        $input['_pipeline_version'] = '2.8';
+        $input['_pipeline_version'] = '2.9';
         $input['_visual_tier'] = $this->visualConfig['tier'];
         $input['_visual_ai_images'] = $this->visualConfig['ai_images'] ?? 0;
         $input['_visual_use_ai'] = $this->visualConfig['use_ai_images'] ?? false;
@@ -78,8 +78,9 @@ class CourseGeneratorPipeline
                 if (!$audio['success']) return $this->fail("TTS {$num}: " . $audio['error']);
 
                 $this->updateStep("image_{$num}", $base + 3);
+                $this->visualDiag = [];
                 try { $images = $this->generateVisuals($title, $script, $num, count($lessons)); }
-                catch (\Throwable $e) { error_log("Pipeline visual error #{$num}: " . $e->getMessage()); $images = []; }
+                catch (\Throwable $e) { $this->visualDiag['exception'] = $e->getMessage(); $images = []; }
 
                 $this->updateStep("render_{$num}", $base + 4);
                 $renderer = new EnhancedVideoRenderer($this->webappId, $this->language);
@@ -96,14 +97,17 @@ class CourseGeneratorPipeline
                 if ($bunny && ($upload['success'] ?? false) && ($upload['video_id'] ?? '')) {
                     $captions = $this->uploadCaptions($bunny, $upload['video_id'], $script, $video['duration_seconds'] ?? 0);
                 }
-                $chapterResults[] = [
+                $cr = [
                     'chapter'=>$num,'title'=>$title,'description'=>$desc,'script'=>$script,
                     'duration_seconds'=>$video['duration_seconds'],'video_file'=>$video['file'],
                     'embed_url'=>$upload['success']??false?$upload['embed_url']:null,
                     'bunny_video_id'=>$upload['video_id']??null,'is_free_preview'=>$i===0,
                     'has_captions'=>$captions,'render_mode'=>$video['render_mode']??'unknown',
                     '_mod_idx'=>$lesson['_mod_idx']??0,
+                    '_images_total'=>count($images),
+                    '_visual_diag'=>$this->visualDiag,
                 ];
+                $chapterResults[] = $cr;
                 @unlink($audio['file']);
             }
 
@@ -118,62 +122,72 @@ class CourseGeneratorPipeline
         } catch (\Throwable $e) { return $this->fail($e->getMessage()); }
     }
 
-    /** v2.7: Visuals = GD-Slides + fal.ai KI-Bilder (fuer ALLE Tiers) */
+    /** v2.9: Diagnose direkt in $this->visualDiag schreiben */
     private function generateVisuals(string $title, string $script, int $num, int $total): array
     {
         $theme = $this->visualConfig['theme'] ?? null;
         $slideData = InfographicSlideService::extractFromScript($script, $title, $this->language);
         $slides = InfographicSlideService::generateForLesson($slideData, $num, $total, -1, $theme);
+        $this->visualDiag['gd_slides'] = count($slides);
 
         $aiCount = (int)($this->visualConfig['ai_images'] ?? 0);
         $useAi = $this->visualConfig['use_ai_images'] ?? false;
+        $this->visualDiag['ai_requested'] = $aiCount;
+        $this->visualDiag['use_ai'] = $useAi;
 
-        // v2.8: Diagnose-Log in DB
         if (!$useAi || $aiCount <= 0) {
-            error_log("Pipeline generateVisuals #{$num}: SKIP fal.ai (use_ai={$useAi}, count={$aiCount})");
+            $this->visualDiag['skip_reason'] = 'use_ai=false or count=0';
             return $slides;
         }
 
         $falKey = IntegrationKeyHelper::getKeySafe('fal', $this->webappId);
+        $this->visualDiag['fal_key_len'] = strlen($falKey);
         if (!$falKey) {
-            error_log("Pipeline generateVisuals #{$num}: SKIP fal.ai — kein Key entschluesselbar");
+            $this->visualDiag['skip_reason'] = 'fal_key_empty';
             return $slides;
         }
 
-        error_log("Pipeline generateVisuals #{$num}: Starte {$aiCount} fal.ai Bilder...");
         $fal = new FalAiService($falKey);
         $niche = $this->visualConfig['niche_category'] ?? 'general';
         $style = $this->visualConfig['slide_style'] ?? 'professional';
         $prompts = VisualQualityEngine::aiImagePrompts($title, mb_substr($script, 0, 300), $niche, $style, $aiCount);
+        $this->visualDiag['prompts_count'] = count($prompts);
         $aiFiles = [];
+        $apiResults = [];
 
         foreach ($prompts as $pi => $prompt) {
+            $apiResult = ['idx' => $pi, 'prompt_start' => mb_substr($prompt, 0, 60)];
             try {
                 $result = $fal->generateImage($prompt, ['model' => 'fal-ai/flux/schnell', 'size' => 'landscape_16_9']);
+                $apiResult['success'] = $result['success'];
+                $apiResult['error'] = $result['error'] ?? null;
                 if ($result['success'] && !empty($result['data']['images'][0]['url'])) {
                     $imgUrl = $result['data']['images'][0]['url'];
+                    $apiResult['img_url'] = mb_substr($imgUrl, 0, 80);
                     $localFile = '/home/glulando/htdocs/glulando.de/storage/videos/' . uniqid('ai_') . '.png';
                     $imgData = @file_get_contents($imgUrl);
+                    $apiResult['download_bytes'] = $imgData ? strlen($imgData) : 0;
                     if ($imgData && file_put_contents($localFile, $imgData)) {
                         $aiFiles[] = $localFile;
-                        error_log("Pipeline fal.ai #{$pi}: OK (" . strlen($imgData) . " bytes)");
+                        $apiResult['saved'] = true;
                     } else {
-                        error_log("Pipeline fal.ai #{$pi}: Download fehlgeschlagen — URL: " . mb_substr($imgUrl, 0, 80));
+                        $apiResult['saved'] = false;
                     }
                 } else {
-                    error_log("Pipeline fal.ai #{$pi}: API-Fehler — " . ($result['error'] ?? 'kein Bild'));
+                    $apiResult['no_image_url'] = true;
+                    $apiResult['data_keys'] = $result['data'] ? array_keys($result['data']) : [];
                 }
             } catch (\Throwable $e) {
-                error_log("Pipeline fal.ai #{$pi}: Exception — " . $e->getMessage());
+                $apiResult['exception'] = $e->getMessage();
             }
+            $apiResults[] = $apiResult;
         }
 
-        if (empty($aiFiles)) {
-            error_log("Pipeline generateVisuals #{$num}: 0 AI-Bilder erfolgreich — nur GD-Slides");
-            return $slides;
-        }
+        $this->visualDiag['fal_results'] = $apiResults;
+        $this->visualDiag['ai_success'] = count($aiFiles);
 
-        // AI-Bilder gleichmaessig zwischen GD-Slides verteilen
+        if (empty($aiFiles)) return $slides;
+
         $merged = []; $aiIdx = 0;
         $gap = max(1, (int)ceil(count($slides) / (count($aiFiles) + 1)));
         foreach ($slides as $si => $slide) {
@@ -181,8 +195,7 @@ class CourseGeneratorPipeline
             if (($si + 1) % $gap === 0 && $aiIdx < count($aiFiles)) { $merged[] = $aiFiles[$aiIdx++]; }
         }
         while ($aiIdx < count($aiFiles)) { $merged[] = $aiFiles[$aiIdx++]; }
-
-        error_log("Pipeline visuals #{$num}: " . count($slides) . " slides + " . count($aiFiles) . " AI = " . count($merged) . " total");
+        $this->visualDiag['merged_total'] = count($merged);
         return $merged;
     }
 
@@ -210,8 +223,7 @@ class CourseGeneratorPipeline
     private function generateChapterScript(string $ct, string $t, string $d, int $n, int $tot, array $in): string
     {
         $isEn = $this->language === 'en';
-        $noMd = $isEn ? "\n\nCRITICAL: TTS only. No markdown, no formatting. Plain spoken text only." : "\n\nWICHTIG: NUR TTS. Kein Markdown. Nur Sprechtext.";
-        $sys = ($isEn ? "You are a scriptwriter. Plain speech text ONLY." : "Du bist Skriptautor. NUR reiner Sprechtext.") . $noMd;
+        $sys = ($isEn ? "You are a scriptwriter. Plain speech text ONLY. No markdown." : "Du bist Skriptautor. NUR Sprechtext. Kein Markdown.");
         $usr = ($isEn?"Course":"Kurs").": \"{$ct}\"\n".($isEn?"Lesson {$n}/{$tot}":"Lektion {$n}/{$tot}").": \"{$t}\"\n".($isEn?"Desc":"Beschreibung").": {$d}\nLevel: ".($in['level']??'beginner')
             ."\n\n".($isEn?"Write COMPLETE voice-over, 800-1200 words. Plain text.":"Komplettes Voice-Over-Skript, 800-1200 Woerter. Nur Fliesstext.");
         foreach ($this->resolveProviders() as $p) { $r = $this->callProvider($p['name'], $p['key'], $p['model'], $sys, $usr, 8192); if ($r['success'] && strlen($r['content']??'') > 200) return $r['content']; }
