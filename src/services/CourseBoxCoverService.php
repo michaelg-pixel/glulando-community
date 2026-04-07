@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando.de — Course Box Cover Service v1.0
- * Generiert 3D-Produktbox-Cover fuer Kurse (PHP GD).
- * Professionelle Digistore-taugliche Covers.
+ * glulando.de — Course Box Cover Service v1.1
+ * v1.1: FIX crc32 negativ, robustere Font-Fallbacks
+ * v1.0: 3D-Produktbox-Cover fuer Kurse (PHP GD)
  */
 namespace Glulando\Services;
 
@@ -23,64 +23,58 @@ class CourseBoxCoverService
         ['front1'=>[55,48,163],  'front2'=>[129,140,248],'side'=>[40,35,120],  'top'=>[160,170,255], 'accent'=>[244,114,182]],
     ];
 
-    /**
-     * 3D-Box-Cover generieren
-     * @return array{success:bool, file:string, url:string}
-     */
     public static function generate(string $title, string $subtitle = '', int $paletteIdx = -1): array
     {
         if (!is_dir(self::OUT_DIR)) @mkdir(self::OUT_DIR, 0755, true);
-        if ($paletteIdx < 0) $paletteIdx = crc32($title) % count(self::$palettes);
+
+        // v1.1 FIX: abs() — crc32 kann negativ sein
+        if ($paletteIdx < 0) $paletteIdx = abs(crc32($title)) % count(self::$palettes);
         $pal = self::$palettes[$paletteIdx];
+
+        // v1.1: Font-Existenz pruefen
+        $font = file_exists(self::FONT_BOLD) ? self::FONT_BOLD : self::FONT;
+        $fontRegular = file_exists(self::FONT) ? self::FONT : $font;
 
         $img = imagecreatetruecolor(self::W, self::H);
         imagesavealpha($img, true);
         imagealphablending($img, true);
 
-        // Transparenter Hintergrund
         $transparent = imagecolorallocatealpha($img, 0, 0, 0, 127);
         imagefill($img, 0, 0, $transparent);
 
-        // Box-Dimensionen (perspektivisch)
         $boxW = 460; $boxH = 620; $depth = 70;
         $boxX = 140; $boxY = 180;
-        $skewY = 40; // Perspektive
+        $skewY = 40;
 
-        // ── Schatten ──
+        // Schatten
         $shadow = imagecolorallocatealpha($img, 0, 0, 0, 100);
-        $shadowPts = [
+        imagefilledpolygon($img, [
             $boxX + 15, $boxY + $boxH + 15,
             $boxX + $boxW + 15, $boxY + $boxH + 15,
             $boxX + $boxW + $depth + 15, $boxY + $boxH - $skewY + 15,
             $boxX + $depth + 15, $boxY + $boxH - $skewY + 15,
-        ];
-        imagefilledpolygon($img, $shadowPts, $shadow);
+        ], $shadow);
 
-        // ── Seite (rechts) ──
+        // Seite (rechts)
         $sideColor = imagecolorallocate($img, ...$pal['side']);
-        $sidePts = [
+        imagefilledpolygon($img, [
             $boxX + $boxW, $boxY,
             $boxX + $boxW + $depth, $boxY - $skewY,
             $boxX + $boxW + $depth, $boxY + $boxH - $skewY,
             $boxX + $boxW, $boxY + $boxH,
-        ];
-        imagefilledpolygon($img, $sidePts, $sideColor);
-        // Seite Kanten
+        ], $sideColor);
         $edgeColor = imagecolorallocatealpha($img, 255, 255, 255, 110);
         imageline($img, $boxX+$boxW, $boxY, $boxX+$boxW+$depth, $boxY-$skewY, $edgeColor);
         imageline($img, $boxX+$boxW+$depth, $boxY-$skewY, $boxX+$boxW+$depth, $boxY+$boxH-$skewY, $edgeColor);
 
-        // ── Oberseite ──
+        // Oberseite
         $topColor = imagecolorallocate($img, ...$pal['top']);
-        $topPts = [
-            $boxX, $boxY,
-            $boxX + $depth, $boxY - $skewY,
-            $boxX + $boxW + $depth, $boxY - $skewY,
-            $boxX + $boxW, $boxY,
-        ];
-        imagefilledpolygon($img, $topPts, $topColor);
+        imagefilledpolygon($img, [
+            $boxX, $boxY, $boxX + $depth, $boxY - $skewY,
+            $boxX + $boxW + $depth, $boxY - $skewY, $boxX + $boxW, $boxY,
+        ], $topColor);
 
-        // ── Vorderseite (Gradient) ──
+        // Vorderseite (Gradient)
         for ($y = 0; $y < $boxH; $y++) {
             $ratio = $y / $boxH;
             $r = (int)($pal['front1'][0] + ($pal['front2'][0] - $pal['front1'][0]) * $ratio);
@@ -90,85 +84,77 @@ class CourseBoxCoverService
             imageline($img, $boxX, $boxY + $y, $boxX + $boxW - 1, $boxY + $y, $col);
         }
 
-        // ── Vorderseite Rand ──
+        // Rand
         $border = imagecolorallocatealpha($img, 255, 255, 255, 90);
         imagerectangle($img, $boxX, $boxY, $boxX + $boxW, $boxY + $boxH, $border);
 
-        // ── Akzent-Streifen oben ──
+        // Akzent-Streifen
         $accentColor = imagecolorallocate($img, ...$pal['accent']);
         imagefilledrectangle($img, $boxX, $boxY, $boxX + $boxW, $boxY + 8, $accentColor);
 
-        // ── Badge "VIDEO KURS" ──
-        $badgeBg = $accentColor;
+        // Badge
         $badgeY = $boxY + 40;
-        imagefilledrectangle($img, $boxX + 25, $badgeY, $boxX + 195, $badgeY + 36, $badgeBg);
+        imagefilledrectangle($img, $boxX + 25, $badgeY, $boxX + 195, $badgeY + 36, $accentColor);
         $badgeText = imagecolorallocate($img, 20, 20, 20);
-        imagettftext($img, 13, 0, $boxX + 38, $badgeY + 25, $badgeText, self::FONT_BOLD, 'VIDEO KURS');
+        imagettftext($img, 13, 0, $boxX + 38, $badgeY + 25, $badgeText, $font, 'VIDEO KURS');
 
-        // ── Titel (mehrzeilig, zentriert) ──
+        // Titel
         $white = imagecolorallocate($img, 255, 255, 255);
-        $titleLines = self::wrapText($title, self::FONT_BOLD, 30, $boxW - 60);
+        $titleLines = self::wrapText($title, $font, 30, $boxW - 60);
         $titleY = $boxY + 140;
         foreach (explode("\n", $titleLines) as $line) {
-            $box = imagettfbbox(30, 0, self::FONT_BOLD, $line);
+            $box = imagettfbbox(30, 0, $font, $line);
             $tw = abs($box[2] - $box[0]);
             $tx = $boxX + ($boxW - $tw) / 2;
-            imagettftext($img, 30, 0, (int)$tx, $titleY, $white, self::FONT_BOLD, $line);
+            imagettftext($img, 30, 0, (int)$tx, $titleY, $white, $font, $line);
             $titleY += 44;
         }
 
-        // ── Trennlinie ──
+        // Trennlinie
         $lineY = $titleY + 15;
         imagefilledrectangle($img, $boxX + 60, $lineY, $boxX + $boxW - 60, $lineY + 2, $accentColor);
 
-        // ── Subtitle ──
+        // Subtitle
         if ($subtitle) {
             $muted = imagecolorallocatealpha($img, 220, 220, 230, 30);
-            $subLines = self::wrapText($subtitle, self::FONT, 16, $boxW - 80);
+            $subLines = self::wrapText($subtitle, $fontRegular, 16, $boxW - 80);
             $subY = $lineY + 30;
             foreach (explode("\n", $subLines) as $sl) {
-                $box2 = imagettfbbox(16, 0, self::FONT, $sl);
+                $box2 = imagettfbbox(16, 0, $fontRegular, $sl);
                 $sw = abs($box2[2] - $box2[0]);
                 $sx = $boxX + ($boxW - $sw) / 2;
-                imagettftext($img, 16, 0, (int)$sx, $subY, $muted, self::FONT, $sl);
+                imagettftext($img, 16, 0, (int)$sx, $subY, $muted, $fontRegular, $sl);
                 $subY += 24;
             }
         }
 
-        // ── Unterer Bereich: Glulando Branding ──
+        // Branding
         $bottomY = $boxY + $boxH - 50;
         $brandColor = imagecolorallocatealpha($img, 200, 200, 210, 50);
-        imagettftext($img, 12, 0, $boxX + 25, $bottomY, $brandColor, self::FONT, 'glulando.de');
+        imagettftext($img, 12, 0, $boxX + 25, $bottomY, $brandColor, $fontRegular, 'glulando.de');
 
-        // ── 3D Glanzeffekt auf Vorderseite ──
+        // Glanzeffekt
         for ($y = 0; $y < 120; $y++) {
             $alpha = (int)(115 + ($y / 120) * 12);
             $gloss = imagecolorallocatealpha($img, 255, 255, 255, min(127, $alpha));
             imageline($img, $boxX + 1, $boxY + $y + 1, $boxX + $boxW - 1, $boxY + $y + 1, $gloss);
         }
 
-        // Speichern
         $filename = 'cover_' . md5($title . time()) . '.png';
         $filepath = self::OUT_DIR . '/' . $filename;
         imagepng($img, $filepath, 5);
         imagedestroy($img);
 
-        $url = '/uploads/covers/' . $filename;
-        return ['success' => true, 'file' => $filepath, 'url' => $url, 'filename' => $filename];
+        return ['success' => true, 'file' => $filepath, 'url' => '/uploads/covers/' . $filename, 'filename' => $filename];
     }
 
-    /**
-     * Cover fuer existierenden Kurs generieren + als Thumbnail setzen
-     */
     public static function generateForCourse(int $courseId): ?string
     {
         $db = \Glulando\Core\Database::getInstance();
-        $course = $db->queryOne("SELECT title, description, category FROM courses WHERE id = ?", [$courseId]);
+        $course = $db->queryOne("SELECT title, description FROM courses WHERE id = ?", [$courseId]);
         if (!$course) return null;
-
-        $result = self::generate($course->title, $course->description ?? '', -1);
+        $result = self::generate($course->title, $course->description ?? '');
         if (!$result['success']) return null;
-
         $db->execute("UPDATE courses SET thumbnail_url = ? WHERE id = ?", [$result['url'], $courseId]);
         return $result['url'];
     }
