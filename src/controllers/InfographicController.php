@@ -1,8 +1,11 @@
 <?php
 /**
- * InfographicController v1.0
- * POST /api/v1/admin/infographic/prompt — Gemini erstellt detaillierten Bild-Prompt
- * POST /api/v1/admin/infographic/generate — fal.ai generiert das Bild
+ * InfographicController v1.1
+ * v1.1: FIX fal_ai → fal (korrekte DB-Slug)
+ * v1.0: Gemini prompt + fal.ai Bild-Generierung
+ *
+ * POST /api/v1/admin/infographic/prompt
+ * POST /api/v1/admin/infographic/generate
  */
 
 namespace Glulando\Controllers;
@@ -11,6 +14,7 @@ use Glulando\Core\Database;
 use Glulando\Core\Response;
 use Glulando\Services\AiService;
 use Glulando\Services\CreditService;
+use Glulando\Services\EncryptionService;
 
 class InfographicController
 {
@@ -27,7 +31,7 @@ class InfographicController
         $this->credits = new CreditService();
     }
 
-    /** POST /admin/infographic/prompt */
+    /** POST /admin/infographic/prompt — Gemini erstellt detaillierten Bild-Prompt */
     public function generatePrompt(array $params = []): void
     {
         $user   = $this->auth();
@@ -39,14 +43,14 @@ class InfographicController
         if (empty($topic)) { Response::error('Thema fehlt.', 422); }
 
         if (!$this->credits->hasCredits($user->sub, $webapp->id, self::CREDITS_COST)) {
-            Response::error('Nicht genug Credits.', 402);
+            Response::error('Nicht genug Credits (benoetigt: ' . self::CREDITS_COST . ').', 402);
         }
 
-        $systemPrompt = "Du bist ein Experte fuer visuelle Kommunikation und Infografiken. Erstelle einen praezisen englischen Bild-Prompt fuer fal.ai/flux, der eine professionelle Infografik generiert. Der Prompt soll maximal 200 Wörter sein. Antworte NUR mit dem Prompt, keine Erklaerung.";
-        $userMsg = "Erstelle einen fal.ai Bild-Prompt fuer eine Infografik zum Thema: \"{$topic}\"\nStil: {$style}\n\nDie Infografik soll: klar strukturiert sein, Schlüsselpunkte visuell darstellen, gut lesbar sein, professionell aussehen.";
+        $systemPrompt = "You are an expert visual designer. Create a precise English image prompt for fal.ai/flux that generates a professional infographic. Maximum 200 words. Reply ONLY with the prompt, no explanation.";
+        $userMsg = "Create a fal.ai image prompt for an infographic about: \"{$topic}\"\nStyle: {$style}\n\nThe infographic should: be clearly structured, visually show key points, be readable, look professional.";
 
         try {
-            $model = $this->ai->resolveModel($webapp->id, 'content');
+            $model  = $this->ai->resolveModel($webapp->id, 'content');
             $result = $this->ai->chat($systemPrompt, [['role' => 'user', 'content' => $userMsg]], $model, $webapp->id, 0.8);
             $prompt = trim($result['content']);
         } catch (\Exception $e) {
@@ -57,7 +61,7 @@ class InfographicController
         Response::success(['prompt' => $prompt, 'topic' => $topic]);
     }
 
-    /** POST /admin/infographic/generate */
+    /** POST /admin/infographic/generate — fal.ai generiert Bild + Credits abziehen */
     public function generateImage(array $params = []): void
     {
         $user   = $this->auth();
@@ -72,16 +76,14 @@ class InfographicController
             Response::error('Nicht genug Credits.', 402);
         }
 
-        // fal.ai API-Key
         $falKey = $this->getFalKey($webapp->id);
-        if (!$falKey) { Response::error('Kein fal.ai API-Key konfiguriert.', 400); }
+        if (!$falKey) { Response::error('Kein fal.ai API-Key konfiguriert. Bitte unter Integrationen eintragen.', 400); }
 
-        // fal.ai Flux-Schnell Request
         $payload = json_encode([
-            'prompt'       => $prompt,
-            'image_size'   => 'landscape_16_9',
-            'num_images'   => 1,
-            'enable_safety_checker' => false,
+            'prompt'                 => $prompt,
+            'image_size'             => 'landscape_16_9',
+            'num_images'             => 1,
+            'enable_safety_checker'  => false,
         ]);
 
         $ch = curl_init('https://fal.run/fal-ai/flux/schnell');
@@ -98,17 +100,16 @@ class InfographicController
         curl_close($ch);
 
         if ($err || $code >= 400) {
-            $msg = $err ?: (json_decode($body, true)['detail'] ?? "HTTP $code");
-            Response::error("fal.ai Fehler: $msg", 502);
+            $errMsg = $err ?: (json_decode($body, true)['detail'] ?? "HTTP $code");
+            Response::error("fal.ai Fehler: $errMsg", 502);
             return;
         }
 
-        $data = json_decode($body, true);
+        $data     = json_decode($body, true);
         $imageUrl = $data['images'][0]['url'] ?? null;
-        if (!$imageUrl) { Response::error('Kein Bild erhalten.', 502); }
+        if (!$imageUrl) { Response::error('Kein Bild in der Antwort von fal.ai.', 502); }
 
-        // Credits abziehen
-        $this->credits->deduct($user->sub, $webapp->id, 'image_generation', "Infografik: $topic");
+        $this->credits->deduct($user->sub, $webapp->id, 'image_generation', "Infografik: " . mb_substr($topic, 0, 50));
 
         Response::success([
             'image_url'    => $imageUrl,
@@ -117,17 +118,18 @@ class InfographicController
         ], 'Infografik erstellt.');
     }
 
+    /** FIX v1.1: slug = 'fal' (nicht 'fal_ai') */
     private function getFalKey(int $webappId): ?string
     {
         $row = $this->db->queryOne(
             "SELECT wai.api_key_enc FROM webapp_api_integrations wai
              JOIN api_providers ap ON ap.id = wai.provider_id
-             WHERE wai.webapp_id = ? AND ap.slug = 'fal_ai' AND wai.active = 1 LIMIT 1",
+             WHERE wai.webapp_id = ? AND ap.slug = 'fal' AND wai.active = 1 LIMIT 1",
             [$webappId]
         );
         if ($row && !empty($row->api_key_enc)) {
             try {
-                $key = \Glulando\Services\EncryptionService::getInstance()->decryptSafe($row->api_key_enc);
+                $key = EncryptionService::getInstance()->decryptSafe($row->api_key_enc);
                 if ($key) return $key;
             } catch (\Exception $e) {}
         }
