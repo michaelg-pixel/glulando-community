@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Course Generation Queue Handler v1.8
+ * glulando.de — Course Generation Queue Handler v1.9
+ * v1.9: FIX TTS-Fallback — createBestAvailable() statt hartkodiert 'google'
  * v1.8: + Workshop Video-Generierung via Queue (task_type='workshop')
  * v1.7: Auto-queue tools nach Blueprint-Erfolg
  */
@@ -45,7 +46,6 @@ class CourseGenerationQueueHandler
         $roomId = (int)($payload['room_id'] ?? 0);
         if (!$roomId) { $this->fail($task->id, 'Keine room_id.'); return; }
 
-        // Credits: Workshop kostet ~15-25 Credits (Skript + TTS + Bilder + Render)
         $bal = $this->getCredits($wid);
         if ($bal < 15) { $this->fail($task->id, "Credits: {$bal}/15"); return; }
 
@@ -56,7 +56,6 @@ class CourseGenerationQueueHandler
         $result = $svc->generate($roomId, $wid);
 
         if ($result['success']) {
-            // Credits basierend auf Dauer: ~0.5 Credits pro Minute
             $duration = (int)($result['duration'] ?? 0);
             $credits = max(10, min(30, (int)ceil($duration / 120) * 5 + 10));
             $this->deductCredits($wid, $credits, 'workshop_video');
@@ -72,7 +71,6 @@ class CourseGenerationQueueHandler
                 ]), $task->id]
             );
 
-            // Admin benachrichtigen
             $admin = $this->db->queryOne("SELECT u.id FROM users u JOIN webapps w ON w.tenant_id = u.tenant_id WHERE w.id = ? AND u.role = 'admin' LIMIT 1", [$wid]);
             if ($admin) {
                 $room = $this->db->queryOne("SELECT title FROM group_coaching_rooms WHERE id = ?", [$roomId]);
@@ -92,8 +90,19 @@ class CourseGenerationQueueHandler
         $chapters = max(3, min(60, (int)($payload['chapters'] ?? 5)));
         $lang = $payload['language'] ?? 'de';
         $vp = $payload['voice_provider'] ?? 'google';
-        $tts = TtsService::create($wid, $vp); if (!$tts) { $vp = 'google'; $tts = TtsService::create($wid, 'google'); }
-        if (!$tts) { $this->fail($task->id, 'Kein TTS.'); return; }
+
+        // v1.9: Smart TTS-Fallback — erst gewaehlten Provider, dann besten verfuegbaren
+        $tts = TtsService::create($wid, $vp);
+        if (!$tts) {
+            $tts = TtsService::createBestAvailable($wid);
+            if ($tts) $vp = $tts->getProvider();
+        }
+        if (!$tts) {
+            $avail = implode(', ', ['google_tts', 'openai_tts', 'elevenlabs']);
+            $this->fail($task->id, "Kein TTS-Provider konfiguriert. Bitte einen Voice-Provider hinterlegen ({$avail}).");
+            return;
+        }
+
         $pl = match ($vp) { 'elevenlabs'=>12, 'cartesia'=>8, 'openai'=>9, default=>7 };
         $cr = 1 + ($chapters * $pl); $bal = $this->getCredits($wid);
         if ($bal < $cr) { $this->fail($task->id, "Credits: {$bal}/{$cr}"); return; }
@@ -110,7 +119,7 @@ class CourseGenerationQueueHandler
             $cid = (int)$result['course_id']; $this->deductCredits($wid, $cr, 'course_mass_production'); $this->postProcessCourse($wid, $cid, $payload);
             $rid = $payload['research_id'] ?? null;
             if ($rid) { $this->db->execute("UPDATE niche_research SET completed_courses = completed_courses + 1 WHERE id = ?", [$rid]); $r = $this->db->queryOne("SELECT total_courses, completed_courses FROM niche_research WHERE id = ?", [$rid]); if ($r && (int)$r->completed_courses >= (int)$r->total_courses) $this->db->execute("UPDATE niche_research SET status = 'done' WHERE id = ?", [$rid]); }
-            $this->db->execute("UPDATE course_generation_queue SET status = 'done', course_id = ?, result = ?, finished_at = NOW() WHERE id = ?", [$cid, json_encode(['chapters' => $result['chapters_created']]), $task->id]);
+            $this->db->execute("UPDATE course_generation_queue SET status = 'done', course_id = ?, result = ?, finished_at = NOW() WHERE id = ?", [$cid, json_encode(['chapters' => $result['chapters_created'], 'voice_provider' => $vp]), $task->id]);
 
             if (!empty($payload['auto_tools'])) {
                 $this->db->insert(
