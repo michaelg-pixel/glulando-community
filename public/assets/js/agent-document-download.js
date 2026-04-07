@@ -1,7 +1,7 @@
 /**
- * agent-document-download.js v1.0
- * Erkennt Agent-Task-Kommentare im Feed und zeigt Download-Button.
- * Beim Klick wird das Dokument als gedruckte HTML-Seite geöffnet (→ PDF).
+ * agent-document-download.js v1.1
+ * v1.1: Bug 5 fix — Auth-Token im fetch Header, Bug 6 fix — sicheres comment-ID parsing
+ * v1.0: Download-Button für Agent-Task-Kommentare im Feed
  */
 (function () {
   'use strict';
@@ -21,12 +21,30 @@
     'background:rgba(37,211,102,0.08);border-color:rgba(37,211,102,0.25)}';
   document.head.appendChild(sty);
 
-  // ─── Erkennung: Hat dieser Kommentar-Text Task-Struktur? ─────────────────
+  // ─── Auth-Token aus Storage lesen (Bug 5 fix) ─────────────────────────────
+  function getAuthToken() {
+    try {
+      return localStorage.getItem('access_token')
+        || localStorage.getItem('token')
+        || sessionStorage.getItem('access_token')
+        || '';
+    } catch (e) { return ''; }
+  }
+
+  // ─── Erkennung: Task-Struktur im Text? ───────────────────────────────────
   function isTaskContent(text) {
     if (!text || text.length < 80) return false;
-    // Mindestens 2 strukturierte Zeilen (✅, 📌, nummeriert, **)
     var matches = (text.match(/^[✅📌📍➡️🔢🏃🥗💡⚠️🎯🔑📋🏆🔄💪🧠]|^\d+\.\s|\*\*/gm) || []).length;
     return matches >= 2;
+  }
+
+  // ─── Comment-ID sicher aus Element lesen (Bug 6 fix) ─────────────────────
+  function extractCommentId(el) {
+    // Nur explizite data-comment-id oder data-id Attribute verwenden
+    var id = el.dataset.commentId || el.dataset.id || '';
+    // Validierung: muss reine Zahl sein
+    if (/^\d+$/.test(id)) return id;
+    return null;
   }
 
   // ─── Download-Button erstellen ────────────────────────────────────────────
@@ -42,9 +60,11 @@
       btn.classList.add('loading');
       btn.innerHTML = '⏳ Lädt...';
 
-      fetch('/api/agent-documents/comment/' + commentId, {
-        headers: { 'X-Requested-With': 'XMLHttpRequest' }
-      })
+      var headers = { 'X-Requested-With': 'XMLHttpRequest' };
+      var token = getAuthToken();
+      if (token) headers['Authorization'] = 'Bearer ' + token;
+
+      fetch('/api/agent-documents/comment/' + commentId, { headers: headers })
         .then(function (r) { return r.json(); })
         .then(function (data) {
           if (data.success && data.data && data.data.exists) {
@@ -67,34 +87,27 @@
     return btn;
   }
 
-  // ─── Kommentare im DOM scannen und Button injizieren ─────────────────────
+  // ─── Kommentare im DOM scannen ────────────────────────────────────────────
   function scanComments(root) {
     var scope = root || document;
-
-    // Kommentar-Elemente suchen — verschiedene mögliche Selektoren
     var candidates = scope.querySelectorAll(
       '[data-comment-id]:not([data-dl-checked]),' +
-      '.wa-comment:not([data-dl-checked]),' +
-      '.comment-item:not([data-dl-checked])'
+      '[data-id]:not([data-dl-checked]).wa-comment,' +
+      '[data-id]:not([data-dl-checked]).comment-item'
     );
 
     candidates.forEach(function (el) {
       el.setAttribute('data-dl-checked', '1');
 
-      var textEl = el.querySelector('.wa-comment-text, .comment-body, .comment-content, .wa-msg-body');
+      var textEl = el.querySelector('.wa-comment-text,.comment-body,.comment-content,.wa-msg-body');
       var text = textEl ? (textEl.textContent || '') : '';
-
       if (!isTaskContent(text)) return;
 
-      // Comment-ID aus data-Attributen extrahieren
-      var commentId = el.dataset.commentId
-        || el.dataset.id
-        || (el.id || '').replace(/\D/g, '');
-
+      // Bug 6 fix: nur explizite data-comment-id / data-id
+      var commentId = extractCommentId(el);
       if (!commentId) return;
       if (el.querySelector('.agent-dl-btn')) return;
 
-      // Button-Container einfügen
       var container = document.createElement('div');
       container.style.cssText = 'display:flex;justify-content:flex-end;padding:2px 0 4px';
       container.appendChild(createDownloadBtn(commentId));
@@ -108,38 +121,33 @@
     });
   }
 
-  // ─── MutationObserver auf den Feed ───────────────────────────────────────
-  var _observer = null;
+  // ─── MutationObserver ─────────────────────────────────────────────────────
+  var _observedFeed = null;
 
   function startObserver() {
     var feed = document.getElementById('wa-items')
       || document.getElementById('feed-container')
-      || document.querySelector('.wa-feed, .community-feed, main');
-    if (!feed || feed === _observer) return;
-    _observer = feed;
+      || document.querySelector('.wa-feed,.community-feed');
+    if (!feed || feed === _observedFeed) return;
+    _observedFeed = feed;
 
-    var obs = new MutationObserver(function (mutations) {
+    new MutationObserver(function (mutations) {
       mutations.forEach(function (m) {
         m.addedNodes.forEach(function (n) {
-          if (n.nodeType === 1) {
-            setTimeout(function () { scanComments(n); }, 150);
-          }
+          if (n.nodeType === 1) setTimeout(function () { scanComments(n); }, 150);
         });
       });
-    });
-    obs.observe(feed, { childList: true, subtree: true });
+    }).observe(feed, { childList: true, subtree: true });
 
-    // Initiales Scan
     setTimeout(function () { scanComments(feed); }, 400);
   }
 
-  // ─── Init: Route-basierter Start + Polling ────────────────────────────────
+  // ─── Init ─────────────────────────────────────────────────────────────────
   setInterval(function () {
-    var path = location.pathname || '';
-    if (path.indexOf('/dashboard') !== -1 || path.indexOf('/spaces') !== -1 || path === '/') {
+    var p = location.pathname || '';
+    if (p.indexOf('/dashboard') !== -1 || p.indexOf('/spaces') !== -1 || p === '/') {
       startObserver();
-      scanComments();
     }
-  }, 800);
+  }, 1000);
 
 })();
