@@ -1,9 +1,9 @@
 <?php
 /**
- * glulando.de — FakeMemberTaskService v1.2
- * v1.2: Added 'analytics' specialty to SPECIALTY_TASKS
- * v1.1: Fix hasReply scope, in-memory cooldown, unused param removed
- * v1.0: Expert Agents detect task requests and deliver structured output
+ * glulando.de — FakeMemberTaskService v1.3
+ * v1.3: NicheCapabilityMap integration — niche-aware task types & keywords
+ * v1.2: Added analytics specialty
+ * v1.1: Bug fixes (hasReply scope, cooldown, unused param)
  */
 namespace Glulando\Services;
 
@@ -13,7 +13,6 @@ class FakeMemberTaskService
 {
     private Database $db;
 
-    /** Task-Trigger Patterns → task_key */
     private const TASK_PATTERNS = [
         'create_plan'     => '/(erstell|mach|bau|gib mir|schreib|help me|create|make|build|give me).{0,30}(plan|programm|program|schedule|routine|roadmap)/i',
         'create_checklist'=> '/(checkliste|checklist|liste|list|schritt.{0,10}schritt|step.{0,10}step|was (muss|brauche)|what (do|should) i)/i',
@@ -23,32 +22,13 @@ class FakeMemberTaskService
         'calculate'       => '/(rechne?|kalkulier|berechne?|calculator|how much|wieviel|how many|wieviele)/i',
     ];
 
-    /** Specialty → available task_types */
-    public const SPECIALTY_TASKS = [
-        'fitness'    => ['create_plan','create_checklist','calculate','explain_concept'],
-        'nutrition'  => ['create_plan','create_checklist','calculate','create_template'],
-        'weightloss' => ['create_plan','create_checklist','calculate','analyze_request'],
-        'crypto'     => ['analyze_request','explain_concept','create_checklist','calculate'],
-        'investing'  => ['analyze_request','create_plan','calculate','explain_concept'],
-        'marketing'  => ['create_plan','create_checklist','create_template','analyze_request'],
-        'sales'      => ['create_template','create_plan','analyze_request','explain_concept'],
-        'copywriting'=> ['create_template','explain_concept','analyze_request'],
-        'seo'        => ['analyze_request','create_checklist','create_plan','explain_concept'],
-        'ads'        => ['analyze_request','create_plan','create_checklist','calculate'],
-        'mindset'    => ['create_plan','explain_concept','create_checklist'],
-        'tech'       => ['explain_concept','create_checklist','analyze_request','create_template'],
-        'finance'    => ['calculate','create_plan','analyze_request','explain_concept'],
-        'strategy'   => ['create_plan','analyze_request','create_checklist','explain_concept'],
-        'content'    => ['create_plan','create_template','create_checklist','explain_concept'],
-        'email'      => ['create_template','create_plan','create_checklist','analyze_request'],
-        'design'     => ['create_checklist','explain_concept','create_template'],
-        'analytics'  => ['analyze_request','create_checklist','explain_concept','calculate'], // v1.2
-    ];
-
     public function __construct() { $this->db = Database::getInstance(); }
 
     public function handleTaskRequests(int $wid): int
     {
+        // v1.3: Auto-detect niche for this webapp
+        $niche = NicheCapabilityMap::getNicheForWebapp($wid);
+
         $agents = $this->db->query(
             "SELECT id, display_name, avatar_url, specialty, expertise_prompt,
                     task_types, writing_style, bio, country, language,
@@ -95,56 +75,36 @@ class FakeMemberTaskService
             if (!$taskKey) continue;
 
             if ($item->item_type === 'post') {
-                $hasReply = $this->db->queryOne(
-                    "SELECT id FROM comments WHERE post_id = ? AND fake_member_id IS NOT NULL AND parent_id IS NULL LIMIT 1",
-                    [$item->post_id]
-                );
+                $hasReply = $this->db->queryOne("SELECT id FROM comments WHERE post_id = ? AND fake_member_id IS NOT NULL AND parent_id IS NULL LIMIT 1", [$item->post_id]);
             } else {
-                $hasReply = $this->db->queryOne(
-                    "SELECT id FROM comments WHERE post_id = ? AND fake_member_id IS NOT NULL AND parent_id = ? LIMIT 1",
-                    [$item->post_id, $item->comment_id]
-                );
+                $hasReply = $this->db->queryOne("SELECT id FROM comments WHERE post_id = ? AND fake_member_id IS NOT NULL AND parent_id = ? LIMIT 1", [$item->post_id, $item->comment_id]);
             }
             if ($hasReply) continue;
 
-            $agent = $this->findTaskAgent($agents, $taskKey);
+            // v1.3: Pass niche to findTaskAgent
+            $agent = $this->findTaskAgent($agents, $taskKey, $niche);
             if (!$agent) continue;
 
             $liveAgent = $agentMap[$agent->id];
             if ($liveAgent->last_activity_at && (time() - strtotime($liveAgent->last_activity_at)) < 900) continue;
 
-            $output = $this->executeTask($wid, $liveAgent, $item, $taskKey);
+            $output = $this->executeTask($wid, $liveAgent, $item, $taskKey, $niche);
             if (!$output) continue;
 
             $commentId = $this->db->insert(
-                "INSERT INTO comments (post_id, user_id, parent_id, content, fake_member_id,
-                  display_name_override, avatar_url_override, is_ai_reply, created_at)
+                "INSERT INTO comments (post_id, user_id, parent_id, content, fake_member_id, display_name_override, avatar_url_override, is_ai_reply, created_at)
                  VALUES (?, ?, ?, ?, ?, ?, ?, 1, NOW())",
                 [$item->post_id, $adminId, $item->parent_id ?? null, $output,
                  $liveAgent->id, $liveAgent->display_name, $liveAgent->avatar_url]
             );
-
-            $this->db->execute(
-                "UPDATE posts SET comments_count = comments_count + 1, last_activity_at = NOW() WHERE id = ?",
-                [$item->post_id]
-            );
-            $this->db->execute(
-                "UPDATE fake_community_members SET last_activity_at = NOW() WHERE id = ?",
-                [$liveAgent->id]
-            );
+            $this->db->execute("UPDATE posts SET comments_count = comments_count + 1, last_activity_at = NOW() WHERE id = ?", [$item->post_id]);
+            $this->db->execute("UPDATE fake_community_members SET last_activity_at = NOW() WHERE id = ?", [$liveAgent->id]);
             $agentMap[$liveAgent->id]->last_activity_at = date('Y-m-d H:i:s');
-
             $this->db->insert(
-                "INSERT INTO fake_member_activities (webapp_id, fake_member_id, activity_type, target_post_id, content, created_at)
-                 VALUES (?, ?, 'task_execution', ?, ?, NOW())",
+                "INSERT INTO fake_member_activities (webapp_id, fake_member_id, activity_type, target_post_id, content, created_at) VALUES (?, ?, 'task_execution', ?, ?, NOW())",
                 [$wid, $liveAgent->id, $item->post_id, mb_substr($output, 0, 300)]
             );
-
-            try {
-                (new CommentNotificationService())->notify(
-                    $item->post_id, $commentId, $liveAgent->display_name, $adminId, $liveAgent->id
-                );
-            } catch (\Throwable $e) {}
+            try { (new CommentNotificationService())->notify($item->post_id, $commentId, $liveAgent->display_name, $adminId, $liveAgent->id); } catch (\Throwable $e) {}
 
             $executed++;
             if ($executed >= 2) break;
@@ -160,42 +120,44 @@ class FakeMemberTaskService
         return null;
     }
 
-    private function findTaskAgent(array $agents, string $taskKey): ?object
+    /** v1.3: Niche-aware agent matching via NicheCapabilityMap */
+    private function findTaskAgent(array $agents, string $taskKey, string $niche): ?object
     {
         $candidates = [];
         foreach ($agents as $a) {
-            $allowed = json_decode($a->task_types ?? '[]', true) ?: (self::SPECIALTY_TASKS[$a->specialty] ?? []);
-            if (in_array($taskKey, $allowed)) {
-                $candidates[] = $a;
-            }
+            // Custom task_types override → then NicheCapabilityMap → fallback
+            $allowed = json_decode($a->task_types ?? '[]', true)
+                ?: NicheCapabilityMap::getTaskTypes($a->specialty, $niche);
+            if (in_array($taskKey, $allowed)) $candidates[] = $a;
         }
         if (empty($candidates)) return null;
         return $candidates[array_rand($candidates)];
     }
 
-    private function executeTask(int $wid, object $agent, object $item, string $taskKey): ?string
+    /** v1.3: Niche-aware task execution with niche tone */
+    private function executeTask(int $wid, object $agent, object $item, string $taskKey, string $niche): ?string
     {
-        $isDE = in_array($agent->country ?? 'DE', ['DE','AT','CH']);
-        $askerFirst = explode(' ', trim($item->asker_name ?? ''))[0] ?? '';
+        $isDE        = in_array($agent->country ?? 'DE', ['DE','AT','CH']);
+        $askerFirst  = explode(' ', trim($item->asker_name ?? ''))[0] ?? '';
+        $nicheTone   = NicheCapabilityMap::getTone($niche);
 
         $taskInstruction = $this->buildTaskInstruction($taskKey, $isDE);
-        $sys = $this->buildAgentSystem($agent, $isDE) . "\n\n" . $taskInstruction;
+        $sys = $this->buildAgentSystem($agent, $isDE, $nicheTone) . "\n\n" . $taskInstruction;
 
         $langNote = $isDE ? 'Antworte auf Deutsch.' : 'Reply in English.';
         $sys .= $isDE
-            ? "\n\nFORMAT: Strukturiert mit ✅ oder 📌 als Aufzählungszeichen. Überschriften fett mit **. Max 1200 Zeichen. Motivierende Schlusszeile. {$langNote}"
-            : "\n\nFORMAT: Structured with ✅ or 📌 as bullets. Bold headers with **. Max 1200 chars. Motivating closing line. {$langNote}";
+            ? "\n\nFORMAT: ✅ oder 📌 Aufzählung. **Fette Überschriften**. Max 1200 Zeichen. Motivierende Schlusszeile. {$langNote}"
+            : "\n\nFORMAT: ✅ or 📌 bullets. **Bold headers**. Max 1200 chars. Motivating closing. {$langNote}";
 
         try {
-            $ai = new AiService();
+            $ai    = new AiService();
             $model = $ai->resolveModel($wid, 'coaching');
-            $r = $ai->chat($sys, [
+            $r     = $ai->chat($sys, [
                 ['role' => 'user', 'content' => "{$item->asker_name}: \"{$item->content}\"\n\nErstelle jetzt den Output:"]
             ], $model, $wid, 0.8, 500);
             $reply = trim($r['content'] ?? '');
             if (empty($reply)) return null;
-            $prefix = $askerFirst ? "@{$askerFirst} " : '';
-            return $prefix . $reply;
+            return ($askerFirst ? "@{$askerFirst} " : '') . $reply;
         } catch (\Throwable $e) {
             error_log("[TaskService] error: " . $e->getMessage());
             return null;
@@ -205,45 +167,41 @@ class FakeMemberTaskService
     private function buildTaskInstruction(string $taskKey, bool $isDE): string
     {
         $map = $isDE ? [
-            'create_plan'      => "AUFGABE: Erstelle einen konkreten, personalisierten Plan. Nummerierte Schritte, realistisch umsetzbar.",
-            'create_checklist' => "AUFGABE: Erstelle eine praktische Checkliste mit 6-10 konkreten, sofort umsetzbaren Punkten.",
-            'analyze_request'  => "AUFGABE: Analysiere die Situation. Nenne 2 Stärken, 2 Schwächen, 3 konkrete nächste Schritte.",
-            'create_template'  => "AUFGABE: Erstelle eine fertig nutzbare Vorlage die der User sofort verwenden kann.",
-            'explain_concept'  => "AUFGABE: Erkläre das Konzept klar und praxisnah mit einem konkreten Alltagsbeispiel.",
-            'calculate'        => "AUFGABE: Führe die gewünschte Berechnung durch. Zeige den Rechenweg, gib konkrete Zahlen.",
+            'create_plan'      => "AUFGABE: Konkreten, personalisierten Plan erstellen. Nummerierte Schritte.",
+            'create_checklist' => "AUFGABE: Checkliste mit 6-10 sofort umsetzbaren Punkten.",
+            'analyze_request'  => "AUFGABE: 2 Stärken, 2 Schwächen, 3 konkrete nächste Schritte.",
+            'create_template'  => "AUFGABE: Fertig nutzbare Vorlage die sofort einsetzbar ist.",
+            'explain_concept'  => "AUFGABE: Klar und praxisnah erklären mit Alltagsbeispiel.",
+            'calculate'        => "AUFGABE: Berechnung durchführen. Rechenweg zeigen, konkrete Zahlen.",
         ] : [
-            'create_plan'      => "TASK: Create a concrete, personalized plan. Numbered steps, realistically actionable.",
-            'create_checklist' => "TASK: Create a practical checklist with 6-10 concrete, immediately actionable items.",
-            'analyze_request'  => "TASK: Analyze the situation. Name 2 strengths, 2 weaknesses, 3 concrete next steps.",
-            'create_template'  => "TASK: Create a ready-to-use template the user can immediately apply.",
-            'explain_concept'  => "TASK: Explain the concept clearly with a real-world example.",
-            'calculate'        => "TASK: Perform the requested calculation. Show the approach, give concrete numbers.",
+            'create_plan'      => "TASK: Concrete, personalized plan. Numbered steps.",
+            'create_checklist' => "TASK: Checklist with 6-10 immediately actionable items.",
+            'analyze_request'  => "TASK: 2 strengths, 2 weaknesses, 3 concrete next steps.",
+            'create_template'  => "TASK: Ready-to-use template, immediately applicable.",
+            'explain_concept'  => "TASK: Explain clearly with real-world example.",
+            'calculate'        => "TASK: Perform calculation. Show approach, give concrete numbers.",
         ];
-        return $map[$taskKey] ?? ($isDE ? "AUFGABE: Hilf mit einer fundierten, konkreten Antwort." : "TASK: Help with a well-founded, concrete answer.");
+        return $map[$taskKey] ?? ($isDE ? "AUFGABE: Fundierte, konkrete Antwort liefern." : "TASK: Provide well-founded, concrete answer.");
     }
 
-    private function buildAgentSystem(object $agent, bool $isDE): string
+    private function buildAgentSystem(object $agent, bool $isDE, string $nicheTone): string
     {
         $base = !empty($agent->expertise_prompt)
             ? $agent->expertise_prompt
             : ($isDE
-                ? "Du bist {$agent->display_name}, erfahrener Experte für {$agent->specialty} in dieser Community."
-                : "You are {$agent->display_name}, experienced expert in {$agent->specialty} in this community.");
+                ? "Du bist {$agent->display_name}, Experte für {$agent->specialty}."
+                : "You are {$agent->display_name}, expert in {$agent->specialty}.");
         return $base
             . (!empty($agent->bio) ? "\nBIO: {$agent->bio}" : '')
-            . (!empty($agent->writing_style) ? "\nSTIL: {$agent->writing_style}" : '');
+            . (!empty($agent->writing_style) ? "\nSTIL: {$agent->writing_style}" : '')
+            . "\nCOMMUNITY-TON: {$nicheTone}";
     }
 
     private function getAdminId(int $wid): ?int
     {
-        $a = $this->db->queryOne(
-            "SELECT u.id FROM users u JOIN webapps w ON w.tenant_id = u.tenant_id
-             WHERE w.id = ? AND u.role IN ('admin','superadmin') LIMIT 1", [$wid]
-        );
+        $a = $this->db->queryOne("SELECT u.id FROM users u JOIN webapps w ON w.tenant_id = u.tenant_id WHERE w.id = ? AND u.role IN ('admin','superadmin') LIMIT 1", [$wid]);
         if ($a) return (int)$a->id;
-        $t = $this->db->queryOne(
-            "SELECT t.owner_user_id FROM tenants t JOIN webapps w ON w.tenant_id = t.id WHERE w.id = ?", [$wid]
-        );
+        $t = $this->db->queryOne("SELECT t.owner_user_id FROM tenants t JOIN webapps w ON w.tenant_id = t.id WHERE w.id = ?", [$wid]);
         return $t ? (int)$t->owner_user_id : null;
     }
 }
