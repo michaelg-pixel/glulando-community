@@ -1,9 +1,8 @@
 <?php
 /**
- * glulando.de — Enhanced Video Renderer v1.2
- * v1.2: FIX zoompan-Zentrierung + weniger Upscale (2x statt 3x) + sanftere Zoom-Range
- * v1.1: FIX BUG-A — Sequentieller FFmpeg-Index, BUG-D — usleep Pexels
- * v1.0: Stock-Video B-Roll vs Multi-Slide Ken Burns
+ * glulando.de — Enhanced Video Renderer v1.3
+ * v1.3: VisualQualityEngine-Integration — nischen-aware B-Roll + Multi-Clip Mix
+ * v1.2: FIX zoompan-Zentrierung + 2x Upscale + sanftere Zoom-Range
  */
 
 namespace Glulando\Services;
@@ -23,6 +22,10 @@ class EnhancedVideoRenderer
         if (!is_dir(self::VIDEO_DIR)) @mkdir(self::VIDEO_DIR, 0755, true);
     }
 
+    /**
+     * v1.3: opts['visual'] = VisualQualityEngine Config
+     *   visual.use_broll, visual.broll_clips, visual.pexels_keywords
+     */
     public function render(string $audioPath, array $opts): array
     {
         $title = $opts['title'] ?? '';
@@ -30,28 +33,31 @@ class EnhancedVideoRenderer
         $chapNum = $opts['chapter_number'] ?? 0;
         $totalChaps = $opts['total_chapters'] ?? 0;
         $images = $opts['images'] ?? [];
+        $visual = $opts['visual'] ?? [];
+        $useBroll = $visual['use_broll'] ?? false;
+        $brollCount = (int)($visual['broll_clips'] ?? 0);
 
-        // 1. Stock-Video wenn visuelles Thema + Pexels Key
-        $pexels = new PexelsService();
-        if ($pexels->isConfigured() && $this->isVisualTopic($topic)) {
-            usleep(300000);
-            $keywords = $this->extractKeywords($topic);
-            $videoPath = $pexels->fetchBestMatch($keywords);
-            if ($videoPath) {
-                $result = $this->renderWithBRoll($videoPath, $audioPath, $title, $chapNum, $totalChaps);
-                @unlink($videoPath);
-                if ($result['success']) { $result['render_mode'] = 'stock_broll'; return $result; }
-            }
+        // 1. B-Roll wenn visual config es erlaubt (standard/premium)
+        $brollFiles = [];
+        if ($useBroll && $brollCount > 0) {
+            $brollFiles = $this->fetchBrollClips($topic, $visual, $brollCount);
         }
 
-        // 2. Multi-Slide Ken Burns (mind. 2 Bilder)
+        // 2. Slides + B-Roll mixen (standard/premium)
         $validImages = array_values(array_filter($images, 'file_exists'));
+        if (count($validImages) >= 2 || count($brollFiles) > 0) {
+            $result = $this->renderMixedVisuals($validImages, $brollFiles, $audioPath, $title, $chapNum, $totalChaps);
+            foreach ($brollFiles as $bf) { if (file_exists($bf)) @unlink($bf); }
+            if ($result['success']) return $result;
+        }
+
+        // 3. Nur Slides ohne B-Roll (basic)
         if (count($validImages) >= 2) {
             $result = $this->renderMultiSlide($validImages, $audioPath, $title, $chapNum, $totalChaps);
             if ($result['success']) { $result['render_mode'] = 'multi_slide'; return $result; }
         }
 
-        // 3. Fallback: Standbild
+        // 4. Fallback: Standbild
         $renderer = new VideoRenderService();
         $image = $validImages[0] ?? $renderer->generateSlideImage($title, ($this->language === 'en' ? 'Lesson' : 'Lektion') . " {$chapNum}");
         $result = $renderer->render($image, $audioPath, $opts);
@@ -59,76 +65,78 @@ class EnhancedVideoRenderer
         return $result;
     }
 
-    private function renderWithBRoll(string $videoPath, string $audioPath, string $title, int $chapNum, int $total): array
+    /** v1.3: Nischen-aware B-Roll Clips von Pexels holen */
+    private function fetchBrollClips(string $topic, array $visual, int $count): array
     {
-        $outFile = self::VIDEO_DIR . '/' . uniqid('broll_') . '.mp4';
-        $audioDur = $this->getDuration($audioPath);
-        if ($audioDur < 3) return ['success' => false, 'error' => 'Audio zu kurz'];
+        $pexels = new PexelsService();
+        if (!$pexels->isConfigured()) return [];
 
-        $safeTitle = $this->esc($title);
-        $chapLabel = $chapNum > 0 ? $this->esc(($this->language === 'en' ? "Lesson {$chapNum}" : "Lektion {$chapNum}") . ($total ? ($this->language === 'en' ? " of {$total}" : " von {$total}") : '')) : '';
+        // Pexels-Keywords: erst nischen-spezifisch, dann aus Lektionstitel
+        $keywords = $visual['pexels_keywords'] ?? [];
+        if (empty($keywords)) $keywords = [$this->extractKeywords($topic)];
 
-        $vf = "scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2:color=#0F172A";
-        if ($title) {
-            $vf .= ",drawbox=y=ih-100:w=iw:h=100:color=black@0.55:t=fill";
-            $vf .= ",drawtext=fontfile=" . self::FONT . ":text='{$safeTitle}':fontcolor=white:fontsize=32:x=(w-text_w)/2:y=h-72";
+        $files = [];
+        foreach (array_slice($keywords, 0, $count) as $kw) {
+            usleep(300000); // Rate-Limit Pexels
+            $results = $pexels->search($kw, 2);
+            if (!empty($results)) {
+                $file = $pexels->download($results[0]['url']);
+                if ($file) $files[] = $file;
+            }
+            if (count($files) >= $count) break;
         }
-        if ($chapLabel) {
-            $vf .= ",drawtext=fontfile=" . self::FONT . ":text='{$chapLabel}':fontcolor=white@0.8:fontsize=22:x=30:y=25:box=1:boxcolor=black@0.4:boxborderw=6";
-        }
-
-        $cmd = sprintf(
-            'ffmpeg -y -stream_loop -1 -i %s -i %s -vf "%s" '
-            . '-c:v libx264 -preset fast -crf 22 -c:a aac -b:a 128k '
-            . '-t %s -shortest -pix_fmt yuv420p -movflags +faststart %s 2>&1',
-            escapeshellarg($videoPath), escapeshellarg($audioPath),
-            $vf, $audioDur + 1, escapeshellarg($outFile)
-        );
-
-        exec($cmd, $output, $code);
-        if ($code !== 0 || !file_exists($outFile)) {
-            return ['success' => false, 'error' => 'B-Roll render: ' . implode("\n", array_slice($output, -3))];
-        }
-        return ['success' => true, 'file' => $outFile, 'duration_seconds' => $this->getDuration($outFile)];
+        return $files;
     }
 
     /**
-     * v1.2: Ken Burns mit zentriertem Zoom + sanfterem Upscale
-     * - 2560x1440 statt 3840x2160 (weniger Unschaerfe)
-     * - Alle zoompan-Ausdruecke mit x/y-Zentrierung
-     * - Zoom-Range 1.0-1.12 statt 1.0-1.25
+     * v1.3: Slides + B-Roll gemischt — Infografiken + Stock-Video abwechselnd
+     * Pattern: Slide → B-Roll → Slide → B-Roll → Slide...
      */
-    private function renderMultiSlide(array $images, string $audioPath, string $title, int $chapNum, int $total): array
+    private function renderMixedVisuals(array $slides, array $broll, string $audioPath, string $title, int $chapNum, int $total): array
     {
-        $outFile = self::VIDEO_DIR . '/' . uniqid('slides_') . '.mp4';
+        if (empty($slides) && empty($broll)) return ['success' => false, 'error' => 'Keine Visuals'];
+
+        $outFile = self::VIDEO_DIR . '/' . uniqid('mixed_') . '.mp4';
         $audioDur = $this->getDuration($audioPath);
         if ($audioDur < 3) return ['success' => false, 'error' => 'Audio zu kurz'];
 
-        $n = count($images);
-        $durPerSlide = $audioDur / $n;
-        $fps = 25;
-        $frames = max(1, (int)ceil($durPerSlide * $fps));
+        // Visuals abwechselnd anordnen: Slide, BRoll, Slide, BRoll...
+        $sequence = []; $si = 0; $bi = 0;
+        $totalVisuals = count($slides) + count($broll);
+        for ($v = 0; $v < $totalVisuals; $v++) {
+            if ($v % 2 === 0 && $si < count($slides)) { $sequence[] = ['type'=>'slide','file'=>$slides[$si++]]; }
+            elseif ($bi < count($broll)) { $sequence[] = ['type'=>'broll','file'=>$broll[$bi++]]; }
+            elseif ($si < count($slides)) { $sequence[] = ['type'=>'slide','file'=>$slides[$si++]]; }
+            elseif ($bi < count($broll)) { $sequence[] = ['type'=>'broll','file'=>$broll[$bi++]]; }
+        }
+        if (empty($sequence)) return ['success' => false, 'error' => 'Sequence leer'];
 
-        // v1.2: Zentrierung — x/y immer so dass Viewport mittig auf dem Bild liegt
+        $n = count($sequence);
+        $durPerVisual = $audioDur / $n;
+        $fps = 25;
+        $frames = max(1, (int)ceil($durPerVisual * $fps));
+
         $cx = "'iw/2-(iw/zoom/2)'";
         $cy = "'ih/2-(ih/zoom/2)'";
-
         $inputs = '';
         $filters = '';
         $concat = '';
 
-        foreach ($images as $idx => $img) {
-            $inputs .= sprintf(' -loop 1 -t %s -i %s', $durPerSlide + 0.5, escapeshellarg($img));
-
-            // v1.2: Sanftere Zoom-Range (max 1.12), immer zentriert
-            $zoom = match ($idx % 3) {
-                0 => "z='min(zoom+0.0005,1.12)':x={$cx}:y={$cy}",
-                1 => "z='if(eq(on,1),1.12,max(1.001,zoom-0.0005))':x={$cx}:y={$cy}",
-                2 => "z='1.08':x='iw/2-(iw/zoom/2)+((iw/zoom)*0.08)*(on/{$frames}-0.5)':y={$cy}",
-            };
-
-            // v1.2: 2x Upscale statt 3x → weniger Blur
-            $filters .= "[{$idx}:v]scale=2560:1440,zoompan={$zoom}:d={$frames}:s=1920x1080:fps={$fps}[v{$idx}];";
+        foreach ($sequence as $idx => $item) {
+            if ($item['type'] === 'broll') {
+                // B-Roll: Video-Input, scale + crop to 1920x1080
+                $inputs .= sprintf(' -t %s -i %s', $durPerVisual + 0.5, escapeshellarg($item['file']));
+                $filters .= "[{$idx}:v]scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2:color=#0F172A,fps={$fps},setpts=PTS-STARTPTS[v{$idx}];";
+            } else {
+                // Slide: Ken Burns
+                $inputs .= sprintf(' -loop 1 -t %s -i %s', $durPerVisual + 0.5, escapeshellarg($item['file']));
+                $zoom = match ($idx % 3) {
+                    0 => "z='min(zoom+0.0005,1.12)':x={$cx}:y={$cy}",
+                    1 => "z='if(eq(on,1),1.12,max(1.001,zoom-0.0005))':x={$cx}:y={$cy}",
+                    2 => "z='1.08':x='iw/2-(iw/zoom/2)+((iw/zoom)*0.08)*(on/{$frames}-0.5)':y={$cy}",
+                };
+                $filters .= "[{$idx}:v]scale=2560:1440,zoompan={$zoom}:d={$frames}:s=1920x1080:fps={$fps}[v{$idx}];";
+            }
             $concat .= "[v{$idx}]";
         }
 
@@ -151,22 +159,41 @@ class EnhancedVideoRenderer
 
         exec($cmd, $output, $code);
         if ($code !== 0 || !file_exists($outFile)) {
-            error_log("MultiSlide FFmpeg: " . implode("\n", array_slice($output, -5)));
-            return ['success' => false, 'error' => 'Multi-slide render failed'];
+            error_log("MixedVisuals FFmpeg: " . implode("\n", array_slice($output, -5)));
+            return ['success' => false, 'error' => 'Mixed render failed'];
         }
-        return ['success' => true, 'file' => $outFile, 'duration_seconds' => $this->getDuration($outFile)];
+        $mode = count($broll) > 0 ? 'mixed_broll' : 'multi_slide';
+        return ['success' => true, 'file' => $outFile, 'duration_seconds' => $this->getDuration($outFile), 'render_mode' => $mode];
     }
 
-    private function isVisualTopic(string $topic): bool
+    /** Fallback: Nur Slides ohne B-Roll */
+    private function renderMultiSlide(array $images, string $audioPath, string $title, int $chapNum, int $total): array
     {
-        $visual = ['fitness','sport','yoga','workout','kochen','cooking','food','rezept','recipe',
-            'natur','nature','reise','travel','fotografie','photography','garten','garden',
-            'tier','animal','hund','dog','katze','cat','tanz','dance','musik','music',
-            'handwerk','craft','diy','malen','painting','architektur','architecture',
-            'mode','fashion','beauty','makeup','meditation','wellness','schwimm','swim'];
-        $lower = mb_strtolower($topic);
-        foreach ($visual as $kw) { if (str_contains($lower, $kw)) return true; }
-        return false;
+        $outFile = self::VIDEO_DIR . '/' . uniqid('slides_') . '.mp4';
+        $audioDur = $this->getDuration($audioPath);
+        if ($audioDur < 3) return ['success' => false, 'error' => 'Audio zu kurz'];
+        $n = count($images); $durPerSlide = $audioDur / $n; $fps = 25;
+        $frames = max(1, (int)ceil($durPerSlide * $fps));
+        $cx = "'iw/2-(iw/zoom/2)'"; $cy = "'ih/2-(ih/zoom/2)'";
+        $inputs = ''; $filters = ''; $concat = '';
+        foreach ($images as $idx => $img) {
+            $inputs .= sprintf(' -loop 1 -t %s -i %s', $durPerSlide + 0.5, escapeshellarg($img));
+            $zoom = match ($idx % 3) {
+                0 => "z='min(zoom+0.0005,1.12)':x={$cx}:y={$cy}",
+                1 => "z='if(eq(on,1),1.12,max(1.001,zoom-0.0005))':x={$cx}:y={$cy}",
+                2 => "z='1.08':x='iw/2-(iw/zoom/2)+((iw/zoom)*0.08)*(on/{$frames}-0.5)':y={$cy}",
+            };
+            $filters .= "[{$idx}:v]scale=2560:1440,zoompan={$zoom}:d={$frames}:s=1920x1080:fps={$fps}[v{$idx}];";
+            $concat .= "[v{$idx}]";
+        }
+        $filters .= "{$concat}concat=n={$n}:v=1:a=0[slideshow]";
+        if ($title) { $safe = $this->esc($title); $filters .= ";[slideshow]drawbox=y=ih-80:w=iw:h=80:color=black@0.5:t=fill,drawtext=fontfile=".self::FONT.":text='{$safe}':fontcolor=white:fontsize=26:x=(w-text_w)/2:y=h-52[final]"; }
+        else { $filters .= ";[slideshow]null[final]"; }
+        $cmd = sprintf('ffmpeg -y%s -i %s -filter_complex "%s" -map "[final]" -map %d:a -c:v libx264 -preset fast -crf 22 -c:a aac -b:a 128k -shortest -pix_fmt yuv420p -movflags +faststart %s 2>&1',
+            $inputs, escapeshellarg($audioPath), $filters, $n, escapeshellarg($outFile));
+        exec($cmd, $output, $code);
+        if ($code !== 0 || !file_exists($outFile)) return ['success' => false, 'error' => 'Multi-slide render failed'];
+        return ['success' => true, 'file' => $outFile, 'duration_seconds' => $this->getDuration($outFile)];
     }
 
     private function extractKeywords(string $topic): string
