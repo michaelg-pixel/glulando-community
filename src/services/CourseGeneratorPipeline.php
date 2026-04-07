@@ -1,11 +1,10 @@
 <?php
 /**
- * glulando.de — Course Generator Pipeline v1.8
+ * glulando.de — Course Generator Pipeline v1.9
+ * v1.9: FIX maxOutputTokens 8192→65536 (Gemini) / 16384 (OpenAI/Anthropic)
+ *       + CURL Timeout 180→300s fuer grosse Kurse
  * v1.8: + TTS Voice Locale passend zum Zielmarkt (en-IN, en-GB, etc.)
  * v1.7: + Markt-Awareness im KI-Prompt
- * v1.6: FIX BUG-C Smart Image Count
- * v1.5: EnhancedVideoRenderer
- * v1.4: Language DE/EN + SRT-Untertitel
  */
 
 namespace Glulando\Services;
@@ -57,6 +56,12 @@ class CourseGeneratorPipeline
             $courseTitle = $structure['title'] ?? $input['topic'];
             $chaptersData = $structure['chapters'] ?? [];
 
+            // v1.9: pipeline_total korrigieren falls AI weniger Kapitel liefert
+            $actualTotal = 1 + count($chaptersData) * 4;
+            if ($actualTotal !== $totalSteps) {
+                $this->db->execute("UPDATE content_generation_jobs SET pipeline_total = ? WHERE id = ?", [$actualTotal, $this->jobId]);
+            }
+
             foreach ($chaptersData as $i => $chapter) {
                 $chapNum = $i + 1;
                 $chapTitle = $chapter['title'] ?? "Lektion {$chapNum}";
@@ -65,8 +70,8 @@ class CourseGeneratorPipeline
 
                 $this->updateStep("tts_{$chapNum}", 1 + ($i*4) + 1);
                 $tts = TtsService::create($this->webappId, $this->voiceProvider);
-                if (!$tts) return $this->fail("TTS '{$this->voiceProvider}' nicht verfuegbar.");
-                // v1.8: TTS-Stimme an Zielmarkt anpassen
+                if (!$tts) { $tts = TtsService::createBestAvailable($this->webappId); }
+                if (!$tts) return $this->fail("Kein TTS-Provider verfuegbar.");
                 $tts->setMarketLocale($this->market, $this->language);
                 $audioResult = $tts->synthesize($script);
                 if (!$audioResult['success']) return $this->fail("TTS Lektion {$chapNum}: " . $audioResult['error']);
@@ -110,7 +115,7 @@ class CourseGeneratorPipeline
                 @unlink($audioResult['file']);
             }
 
-            $this->updateStep('db_save', $totalSteps);
+            $this->updateStep('db_save', $actualTotal);
             $courseId = $this->saveCourseToDb($structure, $chapterResults, $input);
             $thumbUrl = $this->generateCourseThumbnail($courseTitle);
             if ($thumbUrl) $this->db->execute("UPDATE courses SET thumbnail_url = ? WHERE id = ?", [$thumbUrl, $courseId]);
@@ -211,13 +216,19 @@ class CourseGeneratorPipeline
     private function updateStep(string $s, int $p): void { $this->db->execute("UPDATE content_generation_jobs SET pipeline_step=?, pipeline_progress=? WHERE id=?", [$s,$p,$this->jobId]); }
     private function fail(string $e): array { $this->db->execute("UPDATE content_generation_jobs SET status='failed', error_message=?, completed_at=NOW() WHERE id=?", [$e,$this->jobId]); return ['success'=>false,'error'=>$e,'job_id'=>$this->jobId]; }
 
+    /** v1.9: maxOutputTokens massiv erhoeht + Timeout verlaengert */
     private function callProvider(string $n, string $k, string $m, string $sys, string $usr): array
     {
-        $payload = match($n) { 'gemini'=>['system_instruction'=>['parts'=>[['text'=>$sys]]],'contents'=>[['role'=>'user','parts'=>[['text'=>$usr]]]],'generationConfig'=>['temperature'=>0.7,'maxOutputTokens'=>8192,'responseMimeType'=>'application/json']], 'anthropic'=>['model'=>$m,'max_tokens'=>8192,'system'=>$sys,'messages'=>[['role'=>'user','content'=>$usr]]], 'openai'=>['model'=>$m,'max_tokens'=>8192,'messages'=>[['role'=>'system','content'=>$sys],['role'=>'user','content'=>$usr]],'response_format'=>['type'=>'json_object']], default=>[] };
+        $payload = match($n) {
+            'gemini'=>['system_instruction'=>['parts'=>[['text'=>$sys]]],'contents'=>[['role'=>'user','parts'=>[['text'=>$usr]]]],'generationConfig'=>['temperature'=>0.7,'maxOutputTokens'=>65536,'responseMimeType'=>'application/json']],
+            'anthropic'=>['model'=>$m,'max_tokens'=>16384,'system'=>$sys,'messages'=>[['role'=>'user','content'=>$usr]]],
+            'openai'=>['model'=>$m,'max_tokens'=>16384,'messages'=>[['role'=>'system','content'=>$sys],['role'=>'user','content'=>$usr]],'response_format'=>['type'=>'json_object']],
+            default=>[]
+        };
         $url = match($n) { 'gemini'=>"https://generativelanguage.googleapis.com/v1beta/models/{$m}:generateContent?key={$k}", 'anthropic'=>'https://api.anthropic.com/v1/messages', 'openai'=>'https://api.openai.com/v1/chat/completions', default=>'' };
         $h = match($n) { 'gemini'=>['Content-Type: application/json'], 'anthropic'=>['x-api-key: '.$k,'anthropic-version: 2023-06-01','Content-Type: application/json'], 'openai'=>['Authorization: Bearer '.$k,'Content-Type: application/json'], default=>[] };
         if(empty($url))return ['success'=>false,'error'=>'Provider?'];
-        $ch=curl_init($url); curl_setopt_array($ch,[CURLOPT_POST=>true,CURLOPT_POSTFIELDS=>json_encode($payload),CURLOPT_HTTPHEADER=>$h,CURLOPT_RETURNTRANSFER=>true,CURLOPT_TIMEOUT=>180]);
+        $ch=curl_init($url); curl_setopt_array($ch,[CURLOPT_POST=>true,CURLOPT_POSTFIELDS=>json_encode($payload),CURLOPT_HTTPHEADER=>$h,CURLOPT_RETURNTRANSFER=>true,CURLOPT_TIMEOUT=>300]);
         $body=curl_exec($ch);$code=curl_getinfo($ch,CURLINFO_HTTP_CODE);curl_close($ch);
         if($code>=400)return['success'=>false,'error'=>"HTTP {$code}"];
         $d=json_decode($body,true); $t=match($n){'gemini'=>$d['candidates'][0]['content']['parts'][0]['text']??null,'anthropic'=>$d['content'][0]['text']??null,'openai'=>$d['choices'][0]['message']['content']??null,default=>null};
