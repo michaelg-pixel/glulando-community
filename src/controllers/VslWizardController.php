@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando.de — VSL Wizard Controller v4.4
- * v4.4: ★ max_tokens dynamisch nach Dauer (Cloudflare 100s Timeout)
- *        5min=1500, 10min=2500, 20min=3500, 30min=4000
+ * glulando.de — VSL Wizard Controller v4.5
+ * v4.5: 30 Min entfernt, 25 Min stattdessen (Cloudflare-sicher)
+ * v4.4: max_tokens dynamisch
  */
 
 namespace Glulando\Controllers;
@@ -128,7 +128,8 @@ class VslWizardController
         if ($action && str_starts_with($action, 'select:')) $msg = substr($action, 7);
         if (empty($msg)) return ['reply'=>'Waehle Stil:', 'phase'=>'style', 'state'=>$s, 'style_cards'=>$this->getStyleCards()];
         $s['style'] = $msg;
-        return ['reply'=>'**' . $msg . '**! Wie lang?', 'phase'=>'script', 'state'=>$s, 'buttons'=>[['label'=>'5 Min','action'=>'duration:5'],['label'=>'10 Min','action'=>'duration:10','primary'=>true],['label'=>'20 Min','action'=>'duration:20'],['label'=>'30 Min','action'=>'duration:30']]];
+        // v4.5: 30 Min entfernt, 25 Min stattdessen
+        return ['reply'=>'**' . $msg . '**! Wie lang?', 'phase'=>'script', 'state'=>$s, 'buttons'=>[['label'=>'5 Min','action'=>'duration:5'],['label'=>'10 Min','action'=>'duration:10','primary'=>true],['label'=>'20 Min','action'=>'duration:20'],['label'=>'25 Min','action'=>'duration:25']]];
     }
 
     private function handleScript(string $msg, ?string $action, array $s, int $wid, object $user): array
@@ -138,7 +139,8 @@ class VslWizardController
         if ($action === 'accept_script') { $p = $s['available_providers'] ?? TtsService::availableProviders($wid); $p = array_values(array_filter($p, fn($x)=>$x!=='cartesia')); if (empty($p)) { $s['voice_provider']='none'; return $this->showCtaPhase($s); } return $this->showVoiceOptions($s, $p); }
         if ($action === 'optimize_headline') return $this->optimizeHeadline($s, $wid, $user);
         if (!empty($msg) && !empty($s['script'])) { $cr = new CreditService(); if ($cr->getBalance($user->sub, $wid) < 3) return ['reply'=>'Credits reichen nicht.','phase'=>'script','state'=>$s]; $cr->deduct($user->sub, $wid, 3, 'VSL Edit'); $s = $this->applyScriptEdit($msg, $s, $wid); return ['reply'=>'Angepasst!','phase'=>'script','state'=>$s,'script_preview'=>$s['script'],'buttons'=>[['label'=>'Perfekt!','action'=>'accept_script','primary'=>true],['label'=>'Neu','action'=>'regenerate_script']]]; }
-        return ['reply'=>'Waehle Dauer:', 'phase'=>'script', 'state'=>$s, 'buttons'=>[['label'=>'5 Min','action'=>'duration:5'],['label'=>'10 Min','action'=>'duration:10']]];
+        // v4.5: 30 Min entfernt
+        return ['reply'=>'Waehle Dauer:', 'phase'=>'script', 'state'=>$s, 'buttons'=>[['label'=>'5 Min','action'=>'duration:5'],['label'=>'10 Min','action'=>'duration:10','primary'=>true],['label'=>'20 Min','action'=>'duration:20'],['label'=>'25 Min','action'=>'duration:25']]];
     }
 
     private function handleVoice(string $msg, ?string $action, array $s, int $wid): array
@@ -173,19 +175,17 @@ class VslWizardController
     }
 
     /**
-     * v4.4: max_tokens dynamisch — Cloudflare killt nach 100s
-     * 5min=1500tok (~40s), 10min=2500tok (~60s), 20min=3500tok (~80s)
+     * v4.5: max_tokens — 5min=1500, 10min=2500, 20min=3500, 25min=3800
      */
     private function generateScript(array $s, int $wid): array
     {
         $topic = $s['topic'] ?? ''; $dur = (int)($s['duration_minutes'] ?? 10); $wt = $dur * 140;
 
-        // v4.4: Token-Limit nach Dauer — bleibt unter Cloudflare 100s
         $maxTokens = match (true) {
             $dur <= 5  => 1500,
             $dur <= 10 => 2500,
             $dur <= 20 => 3500,
-            default    => 4000,
+            default    => 3800,  // 25 Min max
         };
 
         try {
