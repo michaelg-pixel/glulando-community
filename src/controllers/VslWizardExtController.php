@@ -1,7 +1,8 @@
 <?php
 /**
- * glulando.de — VSL Wizard Extensions v1.1
- * v1.1: Dual-RAG-Query (Inhalt + Design getrennt), bessere Design-Referenz-Nutzung
+ * glulando.de — VSL Wizard Extensions v1.2
+ * v1.2: ★ Bugfix — queryOne statt fetch, insert mit SQL-String
+ * v1.1: Dual-RAG-Query (Inhalt + Design getrennt)
  * Voice-Preview (30 Sek kostenlos) + Salespage-Generierung (Page Builder)
  */
 
@@ -29,9 +30,6 @@ class VslWizardExtController
         $this->rag = new RagService();
     }
 
-    /**
-     * 30-Sekunden Voice-Preview — kostenlos
-     */
     public function voicePreview(array $params): void
     {
         $user = $this->getAuthUser();
@@ -69,10 +67,6 @@ class VslWizardExtController
         }
     }
 
-    /**
-     * VSL-Salespage im Page Builder erstellen
-     * Dual-RAG: 1) Inhaltliches Wissen (Topic) 2) Design-Referenzen (Farben, Layout, Sections)
-     */
     public function createSalespage(array $params): void
     {
         $user = $this->getAuthUser();
@@ -89,7 +83,7 @@ class VslWizardExtController
             Response::error("Nicht genuegend Credits. Benoetigt: " . self::SALESPAGE_COST . ", Guthaben: {$balance}", 402); return;
         }
 
-        $vsl = $this->db->fetch("SELECT * FROM vsls WHERE id = ? AND webapp_id = ?", [$vslId, $wid]);
+        $vsl = $this->db->queryOne("SELECT * FROM vsls WHERE id = ? AND webapp_id = ?", [$vslId, $wid]);
         if (!$vsl) { Response::error('VSL nicht gefunden.', 404); return; }
 
         $headline = $vsl->headline ?: $vsl->title;
@@ -102,14 +96,10 @@ class VslWizardExtController
         $audience = $s['audience'] ?? '';
         $topic = $s['topic'] ?? $vsl->title;
 
-        // ═══════════════════════════════════════════════
-        // DUAL-RAG: Inhalt + Design getrennt abfragen
-        // ═══════════════════════════════════════════════
         $contentRag = '';
         $designRag = '';
 
         try {
-            // Query 1: Inhaltliches Wissen (Produkt, Zielgruppe, Branche)
             $contentChunks = $this->rag->retrieve($wid, "{$topic} {$audience} Verkauf Angebot");
             if (!empty($contentChunks)) {
                 $contentRag = $this->buildLabeledContext($contentChunks, 'Inhaltliches Fachwissen');
@@ -117,10 +107,8 @@ class VslWizardExtController
         } catch (\Throwable $e) {}
 
         try {
-            // Query 2: Design-Referenzen (Screenshots, Farben, Layout, Sections, CTA-Stil)
             $designChunks = $this->rag->retrieve($wid, "Salespage Landing Page Design Farbpalette Hero Section CTA Layout Typografie");
             if (!empty($designChunks)) {
-                // Nur Chunks mit Design-Relevanz behalten (Score > 0.65 oder Design-Keywords)
                 $filtered = array_filter($designChunks, function ($chunk) {
                     if ($chunk['score'] >= 0.72) return true;
                     $lower = strtolower($chunk['text']);
@@ -136,9 +124,6 @@ class VslWizardExtController
             }
         } catch (\Throwable $e) {}
 
-        // ═══════════════════════════════════════════════
-        // Prompt mit getrennten RAG-Bloecken
-        // ═══════════════════════════════════════════════
         $prompt = <<<PROMPT
 Erstelle eine VSL-Salespage als JSON fuer den Page Builder.
 Produkt: "{$topic}"
@@ -170,7 +155,7 @@ PROMPT;
 
         if ($designRag) {
             $prompt .= "\n\n" . $designRag;
-            $system .= "\n\nWICHTIG: Nutze die Design-Referenzen als Vorlage! Uebernimm Farbpalette, Section-Reihenfolge, CTA-Stil, Layout und Typografie-Entscheidungen aus den Referenzen wenn passend. Die Referenzen stammen von erfolgreichen Seiten die der Admin als Vorlage hochgeladen hat.";
+            $system .= "\n\nWICHTIG: Nutze die Design-Referenzen als Vorlage! Uebernimm Farbpalette, Section-Reihenfolge, CTA-Stil, Layout und Typografie-Entscheidungen aus den Referenzen wenn passend.";
         }
         if ($contentRag) {
             $prompt .= "\n\n" . $contentRag;
@@ -193,21 +178,20 @@ PROMPT;
             $slug = 'vsl-' . substr(trim($slug, '-'), 0, 40) . '-' . substr(uniqid(), -4);
 
             $pageDataJson = base64_encode(json_encode($pageData));
-            $pageId = $this->db->insert('landing_pages', [
-                'webapp_id'   => $wid,
-                'user_id'     => $user->sub ?? null,
-                'title'       => "VSL: {$headline}",
-                'slug'        => $slug,
-                'page_type'   => 'vsl_page',
-                'headline'    => $headline,
-                'subheadline' => $sub,
-                'page_data'   => $pageDataJson,
-                'cta_text'    => $ctaText,
-                'cta_url'     => $ctaUrl,
-                'background_color' => $bgColor,
-                'text_color'  => $textColor,
-                'status'      => 'draft',
-            ]);
+
+            $pageId = $this->db->insert(
+                "INSERT INTO landing_pages (webapp_id, user_id, title, slug, page_type, headline, subheadline,
+                 page_data, cta_text, cta_url, background_color, text_color, status)
+                 VALUES (?, ?, ?, ?, 'vsl_page', ?, ?, ?, ?, ?, ?, ?, 'draft')",
+                [
+                    $wid, $user->sub ?? null,
+                    "VSL: {$headline}", $slug,
+                    $headline, $sub,
+                    $pageDataJson,
+                    $ctaText, $ctaUrl,
+                    $bgColor, $textColor,
+                ]
+            );
 
             $credits->deduct($user->sub, $wid, self::SALESPAGE_COST, "VSL-Salespage: {$headline}");
 
@@ -223,9 +207,6 @@ PROMPT;
         }
     }
 
-    /**
-     * Labeled RAG-Context (unterscheidet Inhalt vs Design im Prompt)
-     */
     private function buildLabeledContext(array $chunks, string $label): string
     {
         if (empty($chunks)) return '';
