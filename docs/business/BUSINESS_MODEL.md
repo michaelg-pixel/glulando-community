@@ -1,12 +1,10 @@
-# 💡 Glulando Geschäftsmodell — Finales Konzept
+# 💡 Glulando Geschäftsmodell — Finales Konzept (April 2026)
 
 ## Grundprinzip
 
-Glulando ist primär ein **KI-Content-Creation-Tool**.
-Die Community ist ein optionales Feature obendrauf.
-
-Kein Admin zahlt eine klassische monatliche Rechnung.
-Umsatz entsteht ausschließlich durch **Credit-Käufe**.
+Glulando ist eine **All-in-One KI-Plattform** für Online-Unternehmer und Coaches.
+Admin zahlt ein monatliches Abo — je nach Plan unterschiedliche Features.
+**Admins bringen ihre eigenen API-Keys mit** (OpenAI, Gemini etc.) → keine API-Kosten für Michael.
 
 ---
 
@@ -14,162 +12,142 @@ Umsatz entsteht ausschließlich durch **Credit-Käufe**.
 
 ### SuperAdmin (Michael)
 - Verwaltet die Plattform
-- Sieht alle Tenants, Revenue, Credits
-- Kein eigener Content-Bereich
+- Verdient am monatlichen Abo der Admins
+- Keine API-Kosten, da Admin eigene Keys nutzt
 
-### Admin (Coach)
-- Registriert sich kostenlos auf glulando.de/signup
-- Bekommt automatisch eine eigene Subdomain
-- Zahlt **keine klassische Monatsgebühr**
-- Kauft Credits — diese decken alles ab (Platform + KI + Content)
-- Kann Kurse, Webinare, VSLs, Salespages erstellen
+### Admin (Coach / Online-Unternehmer)
+- Registriert sich, wählt Plan, trägt eigene API-Keys ein
+- Zahlt monatliches Abo (€49 / €97 / €197)
+- Nutzt alle KI-Features über seine eigenen API-Keys
 - Kann eigene Produkte verkaufen und behält 100% des Erlöses
 
 ### Member (Endkunde des Coaches)
 - Tritt der Community kostenlos bei
 - Konsumiert Content des Coaches (Kurse, Webinare)
-- Nutzt KI-Coach täglich
-- Kauft Credits für KI-Nutzung
+- Nutzt KI-Coach (aus dem API-Pool des Admins)
 
 ---
 
-## Täglicher Community-Abzug (statt Monatsgebühr)
+## Monatspläne
 
-Solange eine Community aktiv ist (mind. 1 Member in den letzten 30 Tagen eingeloggt),
-werden täglich automatisch Credits vom Admin-Guthaben abgezogen.
+| Plan | Preis | Zielgruppe |
+|---|---|---|
+| **Starter** | €49/Monat | Einsteiger, erste Community |
+| **Pro** | €97/Monat | Wachsende Coaches mit mehr Features |
+| **Business** | €197/Monat | Profis, voller Funktionsumfang |
 
-```
-Aktiv = mind. 1 Member im letzten Monat eingeloggt
-Inaktiv = kein Abzug, Credits bleiben erhalten
-```
+### Feature-Verteilung
 
-### Staffelung nach aktiven Members
-
-| Aktive Members | Credits/Tag | Credits/Monat | In Euro/Monat |
+| Feature | Starter | Pro | Business |
 |---|---|---|---|
-| 1–50 | 3 Cr/Tag | ~100 Cr | ~€9 |
-| 51–200 | 7 Cr/Tag | ~200 Cr | ~€18 |
-| 201–500 | 13 Cr/Tag | ~400 Cr | ~€36 |
-| 500+ | 23 Cr/Tag | ~700 Cr | ~€63 |
-
-### Warum das fair ist
-
-```
-Klassisches Abo:  €49/Monat — egal ob 10 oder 400 Members
-Credit-Modell:     3 Cr/Tag bei 10 Members vs. 23 Cr/Tag bei 400 Members
-```
-
-Der Admin zahlt **proportional zur Größe seiner Community** — nicht pauschal.
-Je größer seine Community wächst, desto mehr Credits braucht er — automatisch.
-
-### Warum das für uns besser ist
-
-- ✅ Stabiler, planbarer Cashflow (wie MRR)
-- ✅ Umsatz wächst automatisch mit der Community des Admins
-- ✅ Kein Abo-Gefühl → weniger Churn, niedrigere Einstiegshürde
-- ✅ Eine Währung für alles — kein Wirrwarr mit Tarifen
+| Community + Member-Management | ✅ | ✅ | ✅ |
+| KI-Coach für Members | ✅ | ✅ | ✅ |
+| Videokurse (Bunny Hosting) | 10 GB | 50 GB | Unlimited |
+| Eigene API-Keys eintragen | ✅ | ✅ | ✅ |
+| Funnel Builder + Landingpages | 1 Funnel | 10 Funnels | Unlimited |
+| Webinar-System (Evergreen) | ❌ | ✅ | ✅ |
+| SmartCRM | ❌ | ✅ | ✅ |
+| KI-Telefonie | ❌ | ❌ | ✅ |
+| SmartBooking (Calendly-Alternative) | ❌ | ✅ | ✅ |
+| ContentFlow | ❌ | ✅ | ✅ |
+| Custom Domain | ❌ | ✅ | ✅ |
+| White-Label (kein Glulando-Branding) | ❌ | ❌ | ✅ |
 
 ---
 
-## Wo Geld fließt
+## 7-Tage-Trial
 
 ```
-ADMIN kauft Credits für:
-  → Täglicher Community-Abzug (Platform-Fee in Credits)
-  → Videokurs per KI generieren
-  → Webinar erstellen
-  → VSL produzieren
-  → Salespages generieren
-  → KI-Retention-Nachrichten an Members
-  → Alle weiteren KI-Generierungen
-
-MEMBER kauft Credits für:
-  → KI-Coach Chat (nach 5 kostenlosen Nachrichten/Tag)
-  → Fragen zu Videolektionen
-  → Fragen im Webinar
-  → Persönliche Pläne (Training, Ernährung, Business etc.)
+Admin registriert sich kostenlos.
+→ 7 Tage alle Features des gewählten Plans testen.
+→ Eigene API-Keys eintragen (Anleitung mit Screenshots inklusive).
+→ Nach 7 Tagen: Abo starten oder Community wird pausiert.
 ```
+
+**Warum API-Keys kein Problem sind:**
+Zielgruppe kennt Digistore24, FunnelCockpit, Mentio — sind tech-affin.
+Eine Anleitung mit 3 Screenshots reicht (OpenAI: Konto → API Keys → Create → kopieren).
 
 ---
 
-## Marge
+## Warum eigene API-Keys ein Verkaufsargument sind
 
-| Credit-Paket | Preis | API-Kosten ca. | Netto-Marge |
-|---|---|---|---|
-| 100 Cr / €9 | €9 | ~€1–2 | ~78–89% |
-| 1.000 Cr / €69 | €69 | ~€12–18 | ~74–83% |
-| 3.000 Cr / €179 | €179 | ~€35–50 | ~72–80% |
+```
+"Deine Daten bleiben zwischen dir und OpenAI.
+ Kein Dritter (auch nicht wir) sieht deine Inhalte."
+```
+
+Starkes DSGVO- und Vertrauensargument — gerade im DACH-Markt.
+Kein EU AI Act Risiko für Michael. Keine DSGVO-Pflichten für KI-Verarbeitung.
+
+---
+
+## Kosten & Marge
+
+| Kostenblock | Monatlich |
+|---|---|
+| Hetzner VPS | ~€20 |
+| Cloudflare | ~€5 |
+| Bunny.net (pro 100 Admins) | ~€500–600 |
+| Digistore24 Gebühren (~8,9%) | variabel |
+
+### Was netto ankommt (nach Digistore + Bunny)
+
+| Plan | Brutto | −Digistore | −Bunny ca. | **Netto** |
+|---|---|---|---|---|
+| Starter €49 | €49 | −€4,36 | −€6 | **~€38** |
+| Pro €97 | €97 | −€8,63 | −€12 | **~€76** |
+| Business €197 | €197 | −€17,52 | −€20 | **~€159** |
+
+### Projektion bei 100 Admins (Mischung)
+
+```
+50× Starter:   50 × €38  = €1.900/Monat
+30× Pro:       30 × €76  = €2.280/Monat
+20× Business:  20 × €159 = €3.180/Monat
+→ Gesamt: ~€7.360/Monat netto bei 100 Admins
+```
 
 ---
 
 ## Warum Coaches sich darauf einlassen
 
 ```
-Kajabi / Teachable heute:
-  500 Members → €150–300/Monat Plattformgebühr (fix)
-  1.000 Members → €300–500/Monat (fix)
+Kajabi / Teachable:
+  500 Members → €150–300/Monat (fix, egal was)
+  Kein KI-Coach für Members
+  Kein Funnel Builder
+  Kein Webinar-System
 
-Glulando:
-  500 Members → ~€36/Monat (nur wenn aktiv genutzt)
-  1.000 Members → ~€63/Monat (wächst fair mit der Community)
-  + KI-Coach für Members inklusive → starkes Verkaufsargument
+Glulando Pro (€97/Monat):
+  Community + Kurse + Webinar + CRM + Booking + Funnel
+  KI-Coach für Members inklusive (eigene API-Keys)
+  → Alles in einem. Deutlich günstiger.
 ```
 
 ---
 
-## Umsatz-Schichten
+## Umsatzprojektion
 
-```
-Schicht 1 — Täglicher Community-Abzug
-  Stabiler täglicher Credit-Verbrauch basierend auf Community-Größe
-  Kalkulierbar und wächst mit dem Admin
-
-Schicht 2 — Admin Content-Credits
-  Coach erstellt Kurse, Webinare, VSLs
-  Ø €27/Monat pro Coach
-
-Schicht 3 — Admin Retention-Credits
-  KI schreibt proaktiv an inaktive Members
-  Ø €40/Monat pro Coach
-
-Schicht 4 — Member Chat-Credits
-  5 Nachrichten/Tag kostenlos → dann Credits
-  Ø €9/Monat pro aktivem Member (30% Conversion)
-
-Schicht 5 — Member Kurs/Webinar-Credits
-  KI beantwortet Fragen zu Lektionen und Webinaren
-  Ø 30–60 Credits pro Kurs-Durchlauf
-```
+| Szenario | Admins | Umsatz/Monat (netto) | Umsatz/Jahr |
+|---|---|---|---|
+| Konservativ | 100 | ~€7.000 | ~€84.000 |
+| Realistisch | 500 | ~€35.000 | ~€420.000 |
+| Optimistisch | 1.000 | ~€70.000 | ~€840.000 |
 
 ---
 
 ## Inaktivitäts-Regel
 
 ```
-60 Tage kein Credit-Verbrauch → freundliche Erinnerung an Admin
-90 Tage kein Credit-Verbrauch → Community wird automatisch pausiert
-Admin kann jederzeit reaktivieren durch Credit-Kauf
+60 Tage kein Login des Admins → freundliche Erinnerung
+90 Tage kein aktives Abo → Community wird automatisch pausiert
+Admin kann jederzeit reaktivieren durch Abo-Neustart
 ```
 
 ---
 
-## Umsatzprojektion (monatlich, Vollauslastung)
+## Zahlungsabwicklung
 
-| Szenario | Coaches | Members | Umsatz/Monat | Umsatz/Jahr |
-|---|---|---|---|---|
-| Konservativ | 100 | 10.000 | €28.000 | €336.000 |
-| Realistisch | 500 | 150.000 | €472.000 | €5.664.000 |
-| Optimistisch | 1.000 | 300.000 | €877.000 | €10.524.000 |
-
----
-
-## Viraler Wachstumsmechanismus
-
-```
-Coach baut Community auf
-→ Members konsumieren Content + nutzen KI
-→ Aktive Members empfehlen Community weiter (Referral)
-→ Neue Members kommen rein → kaufen Credits
-→ Coach sieht Wachstum → kauft mehr Credits für Content
-→ Loop beginnt von vorne
-```
+- **Digistore24** → Start (Affiliate-Netzwerk, MwSt. automatisch)
+- **Stripe** → Mittelfristig ergänzen (günstigere Gebühren für Direktzahler)
