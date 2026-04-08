@@ -1,9 +1,8 @@
 <?php
 /**
- * glulando.de — VSL Video Pipeline v1.2
- * v1.2: ★ Pexels-FOTOS + KI-Bilder als Hauptvisuals statt identischer Infografik-Slides
- *        Drastisch verschiedene Bilder = sichtbare Szenenwechsel
- * v1.1: Multi-Section (zu aehnlich), v1.0: Basis
+ * glulando.de — VSL Video Pipeline v1.3
+ * v1.3: ★ Max 8 Bilder (FFmpeg-Limit), Resize auf 1920x1080, Render-Fehler-Log
+ * v1.2: Pexels-Fotos als Hauptvisuals
  */
 
 namespace Glulando\Services;
@@ -14,6 +13,7 @@ class VslVideoPipeline
     private array $log = [];
     private const LOG_FILE = '/tmp/vsl-pipeline.log';
     private const VID_DIR = '/home/glulando/htdocs/glulando.de/storage/videos';
+    private const MAX_IMAGES = 8;
 
     public function __construct(int $webappId) { $this->wid = $webappId; }
     public function getLog(): array { return $this->log; }
@@ -45,63 +45,76 @@ class VslVideoPipeline
         $audioDur = (int)($ttsResult['duration_seconds'] ?? 0);
         $this->plog($vslId, 'TTS OK: ' . filesize($audioPath) . 'B ' . $audioDur . 's');
 
-        // 2) Visuals sammeln — VISUELL VERSCHIEDENE Bilder
+        // 2) Visuals sammeln (max 8 total)
         $allImages = [];
         $cleanupImages = [];
         $nicheProfile = VisualQualityEngine::nicheProfile($topic);
         $style = $nicheProfile['style'] ?? 'professional';
+        $remaining = self::MAX_IMAGES;
 
-        // 2a) Pexels FOTOS (kostenlos, schnell, visuell verschieden)
+        // 2a) Pexels FOTOS (max 4)
         $pexels = PexelsService::fromWebApp($this->wid);
-        if ($pexels) {
+        if ($pexels && $remaining > 0) {
             $keywords = $nicheProfile['pexels'] ?? ['professional workspace'];
-            $this->plog($vslId, 'Pexels photos: searching ' . count($keywords) . ' keywords');
-            foreach ($keywords as $kw) {
+            $pexelsMax = min(4, $remaining);
+            $this->plog($vslId, 'Pexels: searching...');
+            foreach (array_slice($keywords, 0, 3) as $kw) {
+                if (count($allImages) >= $pexelsMax) break;
                 $photos = $pexels->searchPhotos($kw, 2, 'landscape');
                 foreach ($photos as $photo) {
-                    if (count($allImages) >= 8) break;
-                    $localFile = $pexels->downloadPhoto($photo['url'] ?? '');
+                    if (count($allImages) >= $pexelsMax) break;
+                    $url = $photo['url'] ?? '';
+                    if (empty($url)) continue;
+                    $localFile = $this->downloadAndResize($url, 'pexels');
                     if ($localFile) {
                         $allImages[] = $localFile;
                         $cleanupImages[] = $localFile;
                     }
                 }
-                usleep(200000);
+                usleep(300000);
             }
+            $remaining -= count($allImages);
             $this->plog($vslId, 'Pexels photos: ' . count($allImages));
         }
 
-        // 2b) KI-Bilder via fal.ai (visuell einzigartig)
+        // 2b) KI-Bilder via fal.ai (max 2)
         $falKey = IntegrationKeyHelper::getKeySafe('fal', $this->wid);
-        if ($falKey) {
+        if ($falKey && $remaining > 0) {
+            $aiCount = 0;
+            $imgTarget = min(2, $remaining);
             try {
                 $fal = new FalAiService($falKey);
-                $imgCount = min(4, max(2, (int)($audioDur / 60)));
-                $prompts = VisualQualityEngine::aiImagePrompts($headline, mb_substr($script, 0, 400), $nicheProfile['category'] ?? 'general', $style, $imgCount);
+                $prompts = VisualQualityEngine::aiImagePrompts($headline, mb_substr($script, 0, 400), $nicheProfile['category'] ?? 'general', $style, $imgTarget);
                 $this->plog($vslId, 'fal.ai: ' . count($prompts) . ' prompts');
                 foreach ($prompts as $prompt) {
                     $result = $fal->generateImage($prompt, ['model' => 'fal-ai/flux/schnell', 'size' => 'landscape_16_9']);
                     if (isset($result['success']) && $result['success'] && isset($result['data']['images'][0]['url'])) {
-                        $localFile = self::VID_DIR . '/' . uniqid('ai_') . '.png';
-                        $imgData = @file_get_contents($result['data']['images'][0]['url']);
-                        if ($imgData && file_put_contents($localFile, $imgData)) {
+                        $localFile = $this->downloadAndResize($result['data']['images'][0]['url'], 'ai');
+                        if ($localFile) {
                             $allImages[] = $localFile;
                             $cleanupImages[] = $localFile;
+                            $aiCount++;
                         }
                     }
                 }
-                $this->plog($vslId, 'AI images: ' . (count($allImages) - count($cleanupImages) + count(array_filter($cleanupImages, fn($f) => str_contains($f, 'ai_')))));
+                $remaining -= $aiCount;
+                $this->plog($vslId, 'AI images: ' . $aiCount);
             } catch (\Throwable $e) { $this->plog($vslId, 'fal.ai skip: ' . $e->getMessage()); }
         }
 
-        // 2c) Nur 2-3 Infografik-Slides als Akzent (nicht als Hauptcontent)
-        $slideData = InfographicSlideService::extractFromScript($script, $headline, 'de');
-        $infoSlides = InfographicSlideService::generateForLesson($slideData, 1, 1, -1, $nicheProfile['theme'] ?? null);
-        $this->plog($vslId, 'Infographic accent slides: ' . count($infoSlides));
+        // 2c) Infografik-Slides als Akzent (max 2)
+        if ($remaining > 0) {
+            $slideData = InfographicSlideService::extractFromScript($script, $headline, 'de');
+            $infoSlides = InfographicSlideService::generateForLesson($slideData, 1, 1, -1, $nicheProfile['theme'] ?? null);
+            $infoSlides = array_slice($infoSlides, 0, min(2, $remaining));
+            $cleanupImages = array_merge($cleanupImages, $infoSlides);
+            $this->plog($vslId, 'Infographic slides: ' . count($infoSlides));
+        } else {
+            $infoSlides = [];
+        }
 
-        // 2d) Alles mischen: Pexels/AI abwechselnd, Infografik-Slides als Akzent
+        // 2d) Alles mischen
         $allImages = $this->shuffleVisuals($allImages, $infoSlides);
-        $cleanupImages = array_merge($cleanupImages, $infoSlides);
 
         // Fallback
         if (count($allImages) < 2) {
@@ -109,25 +122,40 @@ class VslVideoPipeline
             $fb = $renderer->generateSlideImage($headline, '', ['bg_color_1' => '#0F172A', 'bg_color_2' => '#1E40AF']);
             if ($fb) { $allImages[] = $fb; $cleanupImages[] = $fb; }
         }
-        $this->plog($vslId, 'Total visuals: ' . count($allImages));
+        $this->plog($vslId, 'Total visuals: ' . count($allImages) . ' (max ' . self::MAX_IMAGES . ')');
         $steps[] = 'slides_created';
 
-        // 3) EnhancedVideoRenderer
-        $visual = VisualQualityEngine::resolve($this->wid, 0, $topic, true);
-        $visual['use_broll'] = false;
-        $visual['broll_clips'] = 0;
-
+        // 3) EnhancedVideoRenderer — DIREKT renderMultiSlide (kein B-Roll)
         $renderer = new EnhancedVideoRenderer($this->wid, 'de');
         $videoResult = $renderer->render($audioPath, [
             'title' => $headline, 'topic' => $topic,
             'chapter_number' => 1, 'total_chapters' => 1,
-            'images' => $allImages, 'visual' => $visual,
+            'images' => $allImages,
+            'visual' => ['use_broll' => false, 'broll_clips' => 0],
         ]);
 
+        // v1.3: Render-Fehler loggen
         if (!($videoResult['success'] ?? false)) {
-            $errors[] = 'Render: ' . ($videoResult['error'] ?? '?');
-            $this->plog($vslId, 'Render FAIL: ' . ($videoResult['error'] ?? '?'));
-        } else {
+            $renderErr = $videoResult['error'] ?? 'unbekannt';
+            $this->plog($vslId, 'Render FAIL (1. Versuch): ' . $renderErr);
+
+            // Retry mit weniger Bildern (halbieren)
+            $halfImages = array_slice($allImages, 0, (int)ceil(count($allImages) / 2));
+            $this->plog($vslId, 'Retry mit ' . count($halfImages) . ' Bildern...');
+            $videoResult = $renderer->render($audioPath, [
+                'title' => $headline, 'topic' => $topic,
+                'chapter_number' => 1, 'total_chapters' => 1,
+                'images' => $halfImages,
+                'visual' => ['use_broll' => false, 'broll_clips' => 0],
+            ]);
+
+            if (!($videoResult['success'] ?? false)) {
+                $this->plog($vslId, 'Render FAIL (2. Versuch): ' . ($videoResult['error'] ?? '?'));
+                $errors[] = 'Render: ' . ($videoResult['error'] ?? '?');
+            }
+        }
+
+        if ($videoResult['success'] ?? false) {
             $steps[] = 'video_rendered';
             $this->plog($vslId, 'Render OK: ' . filesize($videoResult['file']) . 'B ' . ($videoResult['duration_seconds'] ?? 0) . 's mode=' . ($videoResult['render_mode'] ?? '?'));
 
@@ -138,7 +166,7 @@ class VslVideoPipeline
                 $this->plog($vslId, 'Upload start...');
                 $uploadResult = $bunny->uploadFile($videoResult['file'], 'VSL: ' . $topic);
                 if (!($uploadResult['success'] ?? false)) {
-                    $errors[] = 'Upload: ' . ($uploadResult['error'] ?? '?');
+                    $errors[] = 'Upload fail';
                     $this->plog($vslId, 'Upload FAIL');
                 } else {
                     $videoUrl = $uploadResult['embed_url'] ?? '';
@@ -157,7 +185,6 @@ class VslVideoPipeline
             if (isset($videoResult['file'])) @unlink($videoResult['file']);
         }
 
-        // Cleanup
         @unlink($audioPath);
         foreach ($cleanupImages as $img) { if (file_exists($img)) @unlink($img); }
 
@@ -165,28 +192,67 @@ class VslVideoPipeline
     }
 
     /**
-     * Pexels/AI-Bilder mit Infografik-Akzenten mischen
-     * Ergebnis: visuell drastisch verschiedene Slides
+     * Bild herunterladen und auf 1920x1080 skalieren (verhindert FFmpeg-Speicherprobleme)
      */
+    private function downloadAndResize(string $url, string $prefix): ?string
+    {
+        $imgData = @file_get_contents($url);
+        if (!$imgData || strlen($imgData) < 1000) return null;
+
+        $tmpFile = self::VID_DIR . '/' . uniqid($prefix . '_') . '.jpg';
+        file_put_contents($tmpFile, $imgData);
+
+        // GD resize auf 1920x1080
+        $info = @getimagesize($tmpFile);
+        if (!$info) { @unlink($tmpFile); return null; }
+
+        $srcW = $info[0]; $srcH = $info[1];
+        if ($srcW > 1920 || $srcH > 1080) {
+            $src = match ($info['mime']) {
+                'image/jpeg' => @imagecreatefromjpeg($tmpFile),
+                'image/png' => @imagecreatefrompng($tmpFile),
+                'image/webp' => function_exists('imagecreatefromwebp') ? @imagecreatefromwebp($tmpFile) : false,
+                default => false,
+            };
+            if ($src) {
+                $dst = imagecreatetruecolor(1920, 1080);
+                // Cover-Crop: Bild fuellt 1920x1080 komplett
+                $srcRatio = $srcW / $srcH;
+                $dstRatio = 1920 / 1080;
+                if ($srcRatio > $dstRatio) {
+                    $cropH = $srcH;
+                    $cropW = (int)($srcH * $dstRatio);
+                    $cropX = (int)(($srcW - $cropW) / 2);
+                    $cropY = 0;
+                } else {
+                    $cropW = $srcW;
+                    $cropH = (int)($srcW / $dstRatio);
+                    $cropX = 0;
+                    $cropY = (int)(($srcH - $cropH) / 2);
+                }
+                imagecopyresampled($dst, $src, 0, 0, $cropX, $cropY, 1920, 1080, $cropW, $cropH);
+                imagejpeg($dst, $tmpFile, 90);
+                imagedestroy($src);
+                imagedestroy($dst);
+            }
+        }
+        return file_exists($tmpFile) ? $tmpFile : null;
+    }
+
     private function shuffleVisuals(array $photoImages, array $infoSlides): array
     {
         if (empty($photoImages)) return $infoSlides;
         if (empty($infoSlides)) return $photoImages;
-
-        // Infografik-Slides gleichmaessig zwischen Fotos verteilen
         $result = [];
         $infoIdx = 0;
         $gap = max(2, (int)ceil(count($photoImages) / (count($infoSlides) + 1)));
-
         foreach ($photoImages as $i => $photo) {
             $result[] = $photo;
             if (($i + 1) % $gap === 0 && $infoIdx < count($infoSlides)) {
                 $result[] = $infoSlides[$infoIdx++];
             }
         }
-        while ($infoIdx < count($infoSlides)) {
-            $result[] = $infoSlides[$infoIdx++];
-        }
+        while ($infoIdx < count($infoSlides)) { $result[] = $infoSlides[$infoIdx++]; }
         return $result;
     }
 }
