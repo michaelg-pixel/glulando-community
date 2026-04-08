@@ -1,225 +1,110 @@
-# 🎁 Credit-Gifting & Referral-System
+# 🎁 Gifting & Referral-System
 
-## Grundprinzip
+## Überblick
 
-Zwei sich ergänzende Wachstumsmechaniken die virales Wachstum erzeugen —
-ohne Werbebudget und ohne dass Michael direkt akquirieren muss.
+Zwei Wachstumsmechaniken ohne Werbebudget:
+
+1. **Admin-Referral** — Admin wirbt neuen Admin → bekommt 30 Tage gratis
+2. **Member-Referral** — Member wirbt Member → Bonus-Credits (nur wenn Admin Member-Credits aktiviert hat)
 
 ---
 
-## Mechanik 1 — Coach verschenkt Credits an Members
+## Mechanik 1 — Admin wirbt Admin (Referral)
 
-### Was passiert
-
-Der Coach kauft Credits bei Glulando und verteilt sie als
-Willkommensgeschenk an seine Members.
+Jeder Admin bekommt einen persönlichen Referral-Link.
 
 ```
-Coach kauft 500 Credits bei Glulando     → Michael verdient
-Coach verteilt Ø 20 Credits pro Member   → Member erlebt KI sofort
-Member nutzt Credits                     → kauft nach wenn leer
+Admin A teilt seinen Referral-Link
+→ Admin B registriert sich darüber
+→ Admin B startet bezahltes Abo (€67/Monat)
+→ Admin A bekommt automatisch 30 Tage kostenlos gutgeschrieben
 ```
 
 ### Warum das funktioniert
 
-- Coach positioniert sich als großzügig gegenüber seiner Community
-- Member erlebt den KI-Coach ohne eigenes Risiko
-- Erste Erfahrung ist positiv → höhere Bereitschaft nachzukaufen
-- Coach hat aktives Interesse daran Credits zu kaufen — nicht nur für sich
+- Coaches kennen andere Coaches — natürliches Netzwerk
+- 30 Tage gratis = fast €67 Wert — starker Anreiz
+- Kein Budget nötig — läuft automatisch
 
-### Technische Umsetzung
-
-```
-Admin-Dashboard → "Credits an Members verteilen"
-  Optionen:
-    A) Alle Members gleichmäßig (z.B. 20 Credits pro Member)
-    B) Neuen Members automatisch bei Registrierung (z.B. 10 Credits)
-    C) Manuell an einzelne Members
-
-Quelle: immer das Credit-Konto des Admins
-→ Admin kauft Credits → verteilt sie → Glulando verdient
-```
-
-### Credit-Abzug
+### UX — Admin-Sicht
 
 ```
-Admin hat 500 Credits
-Verteilt 20 Credits × 25 Members = 500 Credits abgezogen
-Admin-Konto: 0 Credits → muss nachkaufen
+Admin-Dashboard → "Glulando empfehlen"
+
+┌─────────────────────────────────────────────────────┐
+│ 🔗 Empfehle Glulando — du bekommst 30 Tage gratis  │
+│                                                     │
+│ Dein Link: glulando.de/register?ref=ABC123          │
+│ [Link kopieren]  [WhatsApp]  [Email]                │
+│                                                     │
+│ Bereits geworben: 2 Admins · 1 aktiv bezahlend ✅  │
+│ Gutgeschrieben:   30 Tage kostenlos                 │
+└─────────────────────────────────────────────────────┘
 ```
 
 ---
 
-## Mechanik 2 — Member wirbt Member (Referral)
+## Mechanik 2 — Member wirbt Member (nur mit Member-Credit-System)
 
-### Was passiert
-
-Jeder Member bekommt einen persönlichen Einladungslink.
-Wenn ein geworbener Member beitritt und Credits kauft —
-bekommt der werbende Member Bonus-Credits.
+Nur relevant wenn der Admin das optionale Member-Credit-System aktiviert hat.
 
 ```
-Member A teilt seinen Link
+Member A teilt seinen Einladungslink
 → Member B tritt über den Link bei
-→ Member B kauft erstes Credit-Paket (€9)
-→ Member A bekommt automatisch 10 Bonus-Credits
-→ Member B bekommt 5 Willkommens-Credits extra
+→ Member B kauft erstes Credit-Paket
+→ Member A bekommt automatisch Bonus-Credits
+→ Member B bekommt Willkommens-Credits extra
 ```
 
-### Wichtig — wer zahlt die Bonus-Credits?
+### Kosten für den Admin
 
 ```
-NICHT Michael direkt.
-
-Die Bonus-Credits kommen aus dem Credit-Budget des Admins
-ODER Michael gibt einen kleinen Anteil des Verkaufserlöses zurück.
-
-Empfehlung:
-  Member B kauft 100 Credits für €9,00
-  → Michael behält €8,10 (90%)
-  → 10 Bonus-Credits (€0,90) gehen an Member A
-  → kostet Michael maximal 10% des Erlöses
-  → generiert aber einen neuen zahlenden Member
+Member B kauft Credits beim Admin
+→ Admin zahlt Bonus-Credits aus seinem Budget an Member A
+→ Admin konfiguriert selbst wie viele Bonus-Credits vergeben werden
+→ Michael verdient nur am monatlichen Abo — nicht an Member-Credit-Käufen
 ```
 
-### Warum das funktioniert
-
-- Member A hat aktiven Anreiz die Community zu empfehlen
-- Coach wächst organisch ohne eigenen Aufwand
-- Jeder neue Member durch Referral ist bereits warm — kein Kaltakquise
-- Kosten für Michael minimal — nur bei erfolgreichem Kauf
-
-### Technische Umsetzung
-
-```sql
--- Referral-Tracking Tabelle
-CREATE TABLE member_referrals (
-    id              BIGINT PRIMARY KEY AUTO_INCREMENT,
-    referrer_id     BIGINT NOT NULL,   -- Member der geworben hat
-    referred_id     BIGINT NOT NULL,   -- neu geworbener Member
-    webapp_id       BIGINT NOT NULL,
-    bonus_granted   BOOLEAN DEFAULT FALSE,
-    bonus_credits   INT DEFAULT 10,
-    created_at      TIMESTAMP DEFAULT NOW(),
-    converted_at    TIMESTAMP NULL     -- wann erster Kauf erfolgte
-);
-```
+### UX — Member-Sicht
 
 ```
-Einladungslink: lars-fitness.glulando.de/register?ref=ABC123
-
-Bei Registrierung:
-  → referrer_id in member_referrals speichern
-
-Bei erstem Credit-Kauf des geworbenen Members:
-  → Bonus-Credits automatisch an Referrer gutschreiben
-  → member_referrals.bonus_granted = TRUE
-  → member_referrals.converted_at = NOW()
-```
-
----
-
-## Der kombinierte Effekt
-
-```
-Coach verschenkt 20 Credits an 50 Members
-→ 50 Members erleben KI → 20 kaufen nach (40%)
-→ 20 Members teilen Referral-Link
-→ 40 neue Members kommen rein
-→ 15 davon kaufen Credits
-→ 15 × €9 = €135 neuer Umsatz
-→ Referrer bekommen je 10 Bonus-Credits (kostet Michael ~€13,50)
-→ Netto-Umsatz: ~€121,50 ohne einen Euro Werbung
-```
-
----
-
-## Viraler Loop
-
-```
-Coach kauft Credits → verschenkt an Members
-        ↓
-Members erleben KI → kaufen selbst Credits
-        ↓
-Members werben neue Members → Referral-Bonus
-        ↓
-Neue Members erleben KI → kaufen Credits
-        ↓
-Coach hat mehr aktive Members → verkauft mehr Kurse
-        ↓
-Coach kauft mehr Credits für neuen Content
-        ↓
-Loop beginnt von vorne
-```
-
----
-
-## UX — Admin-Sicht
-
-```
-Admin-Dashboard → Bereich "Community wachsen lassen"
-
-┌─────────────────────────────────────────────────────┐
-│ 🎁 Credits verschenken                              │
-│                                                     │
-│ Dein Guthaben: 847 Credits                          │
-│                                                     │
-│ Neuen Members automatisch geben:  [10 Credits ▾]   │
-│ Allen aktiven Members jetzt geben: [20 Credits ▾]  │
-│                                                     │
-│ [Jetzt verteilen — kostet 500 Credits]              │
-└─────────────────────────────────────────────────────┘
-
-┌─────────────────────────────────────────────────────┐
-│ 🔗 Referral-Programm                               │
-│                                                     │
-│ Deine Members werben gerade:                        │
-│ 12 aktive Referral-Links                            │
-│ 8 neue Members diese Woche gewonnen                 │
-│ 3 davon haben bereits Credits gekauft               │
-│                                                     │
-│ Bonus pro erfolgreichem Referral: 10 Credits        │
-│ [Einstellungen anpassen]                            │
-└─────────────────────────────────────────────────────┘
-```
-
----
-
-## UX — Member-Sicht
-
-```
-Member-Dashboard → "Freunde einladen"
-
 ┌─────────────────────────────────────────────────────┐
 │ 🎁 Lade Freunde ein — beide gewinnen               │
 │                                                     │
-│ Dein Link:                                          │
-│ lars-fitness.glulando.de/register?ref=XYZ789        │
+│ Dein Link: lars-fitness.glulando.de/join?ref=XYZ789 │
 │ [Link kopieren]  [WhatsApp]  [Instagram]            │
 │                                                     │
 │ Dein Freund bekommt: 5 Bonus-Credits beim Start     │
 │ Du bekommst:         10 Credits wenn er kauft       │
 │                                                     │
-│ Bereits eingeladen: 3 Freunde · 1 hat gekauft ✅   │
-│ Verdient:           10 Credits                      │
+│ Bereits eingeladen: 3 · 1 hat gekauft ✅            │
 └─────────────────────────────────────────────────────┘
 ```
 
 ---
 
-## Einordnung in die Umsetzungs-Reihenfolge
+## DB — Referral-Tracking
 
-```
-Phase 7 — Nach Launch (Wachstum):
-  ├── 7.1 Credit-Gifting (Admin verteilt Credits)
-  │       DB: webapp_credits Abzug bei Verteilung
-  │       Frontend: Admin-Widget "Credits verschenken"
-  │       Logic: Auto-Gift bei Member-Registrierung (optional)
-  │
-  └── 7.2 Referral-System
-          DB: member_referrals Tabelle
-          Logic: Referral-Link generieren bei Registrierung
-          Logic: Bonus-Gutschrift bei erstem Kauf des Geworbenen
-          Frontend: Member-Widget "Freunde einladen"
-          Frontend: Admin-Stats "Referral-Übersicht"
+```sql
+-- Admin-Referrals
+CREATE TABLE admin_referrals (
+    id              BIGINT PRIMARY KEY AUTO_INCREMENT,
+    referrer_id     BIGINT NOT NULL,
+    referred_id     BIGINT NOT NULL,
+    bonus_granted   BOOLEAN DEFAULT FALSE,
+    created_at      TIMESTAMP DEFAULT NOW(),
+    converted_at    TIMESTAMP NULL
+);
+
+-- Member-Referrals (nur wenn Member-Credit-System aktiv)
+CREATE TABLE member_referrals (
+    id              BIGINT PRIMARY KEY AUTO_INCREMENT,
+    referrer_id     BIGINT NOT NULL,
+    referred_id     BIGINT NOT NULL,
+    webapp_id       BIGINT NOT NULL,
+    bonus_granted   BOOLEAN DEFAULT FALSE,
+    bonus_credits   INT DEFAULT 10,
+    created_at      TIMESTAMP DEFAULT NOW(),
+    converted_at    TIMESTAMP NULL
+);
 ```
