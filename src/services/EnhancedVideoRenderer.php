@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando.de — Enhanced Video Renderer v1.3
+ * glulando.de — Enhanced Video Renderer v1.4
+ * v1.4: ★ PexelsService::fromWebApp() statt new PexelsService() — DB-Key statt .env
  * v1.3: VisualQualityEngine-Integration — nischen-aware B-Roll + Multi-Clip Mix
- * v1.2: FIX zoompan-Zentrierung + 2x Upscale + sanftere Zoom-Range
  */
 
 namespace Glulando\Services;
@@ -22,10 +22,6 @@ class EnhancedVideoRenderer
         if (!is_dir(self::VIDEO_DIR)) @mkdir(self::VIDEO_DIR, 0755, true);
     }
 
-    /**
-     * v1.3: opts['visual'] = VisualQualityEngine Config
-     *   visual.use_broll, visual.broll_clips, visual.pexels_keywords
-     */
     public function render(string $audioPath, array $opts): array
     {
         $title = $opts['title'] ?? '';
@@ -37,13 +33,11 @@ class EnhancedVideoRenderer
         $useBroll = $visual['use_broll'] ?? false;
         $brollCount = (int)($visual['broll_clips'] ?? 0);
 
-        // 1. B-Roll wenn visual config es erlaubt (standard/premium)
         $brollFiles = [];
         if ($useBroll && $brollCount > 0) {
             $brollFiles = $this->fetchBrollClips($topic, $visual, $brollCount);
         }
 
-        // 2. Slides + B-Roll mixen (standard/premium)
         $validImages = array_values(array_filter($images, 'file_exists'));
         if (count($validImages) >= 2 || count($brollFiles) > 0) {
             $result = $this->renderMixedVisuals($validImages, $brollFiles, $audioPath, $title, $chapNum, $totalChaps);
@@ -51,13 +45,11 @@ class EnhancedVideoRenderer
             if ($result['success']) return $result;
         }
 
-        // 3. Nur Slides ohne B-Roll (basic)
         if (count($validImages) >= 2) {
             $result = $this->renderMultiSlide($validImages, $audioPath, $title, $chapNum, $totalChaps);
             if ($result['success']) { $result['render_mode'] = 'multi_slide'; return $result; }
         }
 
-        // 4. Fallback: Standbild
         $renderer = new VideoRenderService();
         $image = $validImages[0] ?? $renderer->generateSlideImage($title, ($this->language === 'en' ? 'Lesson' : 'Lektion') . " {$chapNum}");
         $result = $renderer->render($image, $audioPath, $opts);
@@ -65,19 +57,18 @@ class EnhancedVideoRenderer
         return $result;
     }
 
-    /** v1.3: Nischen-aware B-Roll Clips von Pexels holen */
+    /** v1.4: PexelsService::fromWebApp() — Key aus DB */
     private function fetchBrollClips(string $topic, array $visual, int $count): array
     {
-        $pexels = new PexelsService();
-        if (!$pexels->isConfigured()) return [];
+        $pexels = PexelsService::fromWebApp($this->webappId);
+        if (!$pexels) return [];
 
-        // Pexels-Keywords: erst nischen-spezifisch, dann aus Lektionstitel
         $keywords = $visual['pexels_keywords'] ?? [];
         if (empty($keywords)) $keywords = [$this->extractKeywords($topic)];
 
         $files = [];
         foreach (array_slice($keywords, 0, $count) as $kw) {
-            usleep(300000); // Rate-Limit Pexels
+            usleep(300000);
             $results = $pexels->search($kw, 2);
             if (!empty($results)) {
                 $file = $pexels->download($results[0]['url']);
@@ -88,10 +79,6 @@ class EnhancedVideoRenderer
         return $files;
     }
 
-    /**
-     * v1.3: Slides + B-Roll gemischt — Infografiken + Stock-Video abwechselnd
-     * Pattern: Slide → B-Roll → Slide → B-Roll → Slide...
-     */
     private function renderMixedVisuals(array $slides, array $broll, string $audioPath, string $title, int $chapNum, int $total): array
     {
         if (empty($slides) && empty($broll)) return ['success' => false, 'error' => 'Keine Visuals'];
@@ -100,7 +87,6 @@ class EnhancedVideoRenderer
         $audioDur = $this->getDuration($audioPath);
         if ($audioDur < 3) return ['success' => false, 'error' => 'Audio zu kurz'];
 
-        // Visuals abwechselnd anordnen: Slide, BRoll, Slide, BRoll...
         $sequence = []; $si = 0; $bi = 0;
         $totalVisuals = count($slides) + count($broll);
         for ($v = 0; $v < $totalVisuals; $v++) {
@@ -124,11 +110,9 @@ class EnhancedVideoRenderer
 
         foreach ($sequence as $idx => $item) {
             if ($item['type'] === 'broll') {
-                // B-Roll: Video-Input, scale + crop to 1920x1080
                 $inputs .= sprintf(' -t %s -i %s', $durPerVisual + 0.5, escapeshellarg($item['file']));
                 $filters .= "[{$idx}:v]scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2:color=#0F172A,fps={$fps},setpts=PTS-STARTPTS[v{$idx}];";
             } else {
-                // Slide: Ken Burns
                 $inputs .= sprintf(' -loop 1 -t %s -i %s', $durPerVisual + 0.5, escapeshellarg($item['file']));
                 $zoom = match ($idx % 3) {
                     0 => "z='min(zoom+0.0005,1.12)':x={$cx}:y={$cy}",
@@ -166,7 +150,6 @@ class EnhancedVideoRenderer
         return ['success' => true, 'file' => $outFile, 'duration_seconds' => $this->getDuration($outFile), 'render_mode' => $mode];
     }
 
-    /** Fallback: Nur Slides ohne B-Roll */
     private function renderMultiSlide(array $images, string $audioPath, string $title, int $chapNum, int $total): array
     {
         $outFile = self::VIDEO_DIR . '/' . uniqid('slides_') . '.mp4';
