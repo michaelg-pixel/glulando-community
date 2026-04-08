@@ -1,7 +1,9 @@
 /**
- * glulando SPA — Admin E-Mail Einstellungen v2.2
- * v2.2: Mailjet aus Autoresponder-Liste entfernt (Plattform-intern),
- *       DACH-Provider oben, Standard-Tab = Autoresponder
+ * glulando SPA — Admin E-Mail Einstellungen v2.3
+ * v2.3: bugfix — mailgun wieder rein, rapidmail api_secret im Payload,
+ *       renderMailjetTab Kontext-Fix
+ * v2.2: Mailjet aus Autoresponder-Liste entfernt, DACH-Provider oben,
+ *       Standard-Tab = Autoresponder
  */
 
 async function PageAdminEmailSettings(_, el) {
@@ -45,8 +47,13 @@ async function PageAdminEmailSettings(_, el) {
     loadEmailTab('autoresponder');
 }
 
+function getTabArea() {
+    return document.getElementById('email-tab-content');
+}
+
 async function loadEmailTab(tab) {
-    const area = document.getElementById('email-tab-content');
+    const area = getTabArea();
+    if (!area) return;
     area.innerHTML = '<div class="skeleton" style="height:300px"></div>';
     if (tab === 'autoresponder') await renderAutoresponderTab(area);
     else if (tab === 'ki') await renderKiNotificationTab(area);
@@ -57,15 +64,16 @@ async function loadEmailTab(tab) {
 
 // DACH-Provider zuerst, Mailjet bewusst NICHT drin (Plattform-intern)
 const PROVIDER_INFO = {
-    klicktipp:      { name: 'Klick-Tipp',          url_label: '',          url_hint: '',                                     list_hint: 'Tag-ID (optional)',        flag: 'DACH' },
-    quentn:         { name: 'Quentn',               url_label: 'API-URL',  url_hint: 'https://app.quentn.com',               list_hint: 'Term-ID / Listen-ID',      flag: 'DACH' },
-    cleverreach:    { name: 'CleverReach',          url_label: '',          url_hint: '',                                     list_hint: 'Gruppen-ID *',             flag: 'DACH' },
-    rapidmail:      { name: 'rapidmail',            url_label: '',          url_hint: '',                                     list_hint: 'Empfaengerlisten-ID *',    flag: 'DACH' },
-    activecampaign: { name: 'ActiveCampaign',       url_label: 'API-URL *', url_hint: 'https://youraccountname.api-us1.com',  list_hint: 'Listen-ID (optional)',      flag: '' },
-    getresponse:    { name: 'GetResponse',          url_label: '',          url_hint: '',                                     list_hint: 'Kampagnen-ID (optional)',   flag: '' },
-    mailchimp:      { name: 'Mailchimp',            url_label: '',          url_hint: '',                                     list_hint: 'Audience-ID *',            flag: '' },
-    sendinblue:     { name: 'Brevo / Sendinblue',  url_label: '',          url_hint: '',                                     list_hint: 'Listen-ID (optional)',      flag: '' },
-    custom:         { name: 'Custom API / Webhook', url_label: 'Webhook-URL *', url_hint: 'https://dein-anbieter.de/api/subscribe', list_hint: '',               flag: '' },
+    klicktipp:      { name: 'Klick-Tipp',           url_label: '',              url_hint: '',                                     list_hint: 'Tag-ID (optional)',        flag: 'DACH' },
+    quentn:         { name: 'Quentn',                url_label: 'API-URL',       url_hint: 'https://app.quentn.com',               list_hint: 'Term-ID / Listen-ID',      flag: 'DACH' },
+    cleverreach:    { name: 'CleverReach',           url_label: '',              url_hint: '',                                     list_hint: 'Gruppen-ID *',             flag: 'DACH' },
+    rapidmail:      { name: 'rapidmail',             url_label: '',              url_hint: '',                                     list_hint: 'Empfaengerlisten-ID *',    flag: 'DACH', needs_secret: true },
+    activecampaign: { name: 'ActiveCampaign',        url_label: 'API-URL *',     url_hint: 'https://youraccountname.api-us1.com',  list_hint: 'Listen-ID (optional)',      flag: '' },
+    getresponse:    { name: 'GetResponse',           url_label: '',              url_hint: '',                                     list_hint: 'Kampagnen-ID (optional)',   flag: '' },
+    mailchimp:      { name: 'Mailchimp',             url_label: '',              url_hint: '',                                     list_hint: 'Audience-ID *',            flag: '' },
+    sendinblue:     { name: 'Brevo / Sendinblue',   url_label: '',              url_hint: '',                                     list_hint: 'Listen-ID (optional)',      flag: '' },
+    mailgun:        { name: 'Mailgun',               url_label: 'Domain *',      url_hint: 'z.B. mg.deinedomain.de',               list_hint: 'Mailing-List Adresse',     flag: '' },
+    custom:         { name: 'Custom API / Webhook', url_label: 'Webhook-URL *', url_hint: 'https://dein-anbieter.de/api/subscribe', list_hint: '',                        flag: '' },
 };
 
 async function renderAutoresponderTab(area) {
@@ -82,7 +90,7 @@ async function renderAutoresponderTab(area) {
                 <div class="font-semibold text-lg">Marketing-Autoresponder</div>
                 <div class="text-sm text-muted">Members automatisch in deine E-Mail-Liste eintragen</div>
             </div>
-            <span class="ems-header-badge badge badge-${ar.api_key_set ? 'success' : 'neutral'}">${ar.api_key_set ? '&#10004; ' + providerName : '&#9711; Nicht konfiguriert'}</span>
+            <span class="ems-header-badge badge badge-${ar.api_key_set ? 'success' : 'neutral'}">${ar.api_key_set ? '&#10004; ' + H.esc(providerName) : '&#9711; Nicht konfiguriert'}</span>
         </div>
         <div class="alert mb-4" style="background:rgba(16,185,129,0.08);border:1px solid rgba(16,185,129,0.2);border-radius:8px;padding:12px 16px;font-size:13px;line-height:1.5">
             &#128260; <strong>Auto-Sync:</strong> Jeder neue Member wird automatisch in deine Liste eingetragen.<br>
@@ -92,10 +100,7 @@ async function renderAutoresponderTab(area) {
             <label class="form-label">Dein E-Mail-Anbieter *</label>
             <select class="form-select" id="ar-provider">
                 <option value="">-- Anbieter waehlen --</option>
-                ${Object.entries(PROVIDER_INFO).map(([k, v]) => `
-                    <option value="${k}" ${k === currentProvider ? 'selected' : ''}>
-                        ${v.name}${v.flag ? ' \u2022 ' + v.flag : ''}
-                    </option>`).join('')}
+                ${Object.entries(PROVIDER_INFO).map(([k, v]) => `<option value="${k}" ${k === currentProvider ? 'selected' : ''}>${v.name}${v.flag ? ' \u2022 ' + v.flag : ''}</option>`).join('')}
             </select>
         </div>
         <div id="ar-fields">${renderArFields(currentProvider, ar)}</div>
@@ -114,14 +119,17 @@ async function renderAutoresponderTab(area) {
         if (!provider) { Toast.error('Bitte Anbieter waehlen.'); return; }
         const btn = document.getElementById('ar-save-btn');
         btn.disabled = true; btn.textContent = 'Speichert...';
-        const res = await API.patch('/admin/settings/autoresponder', {
+        // Bug fix: api_secret für rapidmail mitschicken
+        const payload = {
             provider,
-            api_key: document.getElementById('ar-api-key')?.value?.trim() || '',
-            api_url: document.getElementById('ar-api-url')?.value?.trim() || '',
-            list_id: document.getElementById('ar-list-id')?.value?.trim() || '',
-        });
+            api_key:    document.getElementById('ar-api-key')?.value?.trim()    || '',
+            api_url:    document.getElementById('ar-api-url')?.value?.trim()    || '',
+            list_id:    document.getElementById('ar-list-id')?.value?.trim()    || '',
+            api_secret: document.getElementById('ar-api-secret')?.value?.trim() || '',
+        };
+        const res = await API.patch('/admin/settings/autoresponder', payload);
         btn.disabled = false; btn.innerHTML = '&#128190; Speichern';
-        if (res) { Toast.success('Autoresponder gespeichert!'); renderAutoresponderTab(document.getElementById('email-tab-content')); }
+        if (res) { Toast.success('Autoresponder gespeichert!'); renderAutoresponderTab(getTabArea()); }
     });
 
     document.getElementById('ar-test-btn')?.addEventListener('click', async () => {
@@ -137,19 +145,18 @@ async function renderAutoresponderTab(area) {
 function renderArFields(provider, ar) {
     if (!provider) return '<div class="text-sm text-muted" style="padding:8px 0">Bitte erst Anbieter waehlen.</div>';
     const info = PROVIDER_INFO[provider] || {};
-    const needsSecret = (provider === 'rapidmail');
     const saved = ar.api_key_set ? '\u25CF\u25CF\u25CF\u25CF\u25CF\u25CF (gespeichert)' : 'API-Key eingeben...';
     return `
         <div class="form-group mb-3">
             <label class="form-label">API-Key *</label>
             <input type="password" class="form-input" id="ar-api-key" placeholder="${saved}">
         </div>
-        ${needsSecret ? `<div class="form-group mb-3"><label class="form-label">API-Secret *</label>
+        ${info.needs_secret ? `<div class="form-group mb-3"><label class="form-label">API-Secret *</label>
             <input type="password" class="form-input" id="ar-api-secret" placeholder="Secret eingeben..."></div>` : ''}
-        ${info.url_label ? `<div class="form-group mb-3"><label class="form-label">${info.url_label}</label>
-            <input type="text" class="form-input" id="ar-api-url" value="${ar.api_url || ''}" placeholder="${info.url_hint}"></div>` : '<input type="hidden" id="ar-api-url">'}
-        ${info.list_hint ? `<div class="form-group mb-3"><label class="form-label">${info.list_hint}</label>
-            <input type="text" class="form-input" id="ar-list-id" value="${ar.list_id || ''}" placeholder="z.B. 123456"></div>` : '<input type="hidden" id="ar-list-id">'}`;
+        ${info.url_label ? `<div class="form-group mb-3"><label class="form-label">${H.esc(info.url_label)}</label>
+            <input type="text" class="form-input" id="ar-api-url" value="${H.esc(ar.api_url || '')}" placeholder="${H.esc(info.url_hint)}"></div>` : '<input type="hidden" id="ar-api-url">'}
+        ${info.list_hint ? `<div class="form-group mb-3"><label class="form-label">${H.esc(info.list_hint)}</label>
+            <input type="text" class="form-input" id="ar-list-id" value="${H.esc(ar.list_id || '')}" placeholder="z.B. 123456"></div>` : '<input type="hidden" id="ar-list-id">'}`;
 }
 
 // ─── TAB 2: KI-Benachrichtigung ──────────────────────────────
@@ -194,7 +201,9 @@ async function renderKiNotificationTab(area) {
         const btn = document.getElementById('ki-send-btn');
         btn.disabled = true; btn.textContent = 'Sendet...';
         const res = await API.post('/admin/mail/ki-notification', {
-            user_id: parseInt(userId), subject, message,
+            user_id:  parseInt(userId),
+            subject,
+            message,
             cta_text: document.getElementById('ki-cta-text').value.trim(),
             cta_url:  document.getElementById('ki-cta-url').value.trim(),
         });
@@ -221,7 +230,7 @@ async function renderMailjetTab(area) {
             <span class="ems-header-badge badge badge-${configured ? 'success' : 'warning'}">${configured ? '&#10004; Verbunden' : '&#9888; Nicht konfiguriert'}</span>
         </div>
         <div class="alert mb-4" style="background:rgba(59,130,246,0.08);border:1px solid rgba(59,130,246,0.2);border-radius:8px;padding:12px 16px;font-size:13px;line-height:1.5">
-            &#128161; Mailjet versendet automatische System-Mails deiner Community (Passwort vergessen, Zugangsdaten, Willkommen).
+            &#128161; Mailjet versendet automatische System-Mails (Passwort vergessen, Zugangsdaten, Willkommen).
             Fuer Newsletter &amp; Marketing &rarr; Tab "Autoresponder".
         </div>
         <div class="ems-grid mb-4">
@@ -239,15 +248,17 @@ async function renderMailjetTab(area) {
     </div></div>`;
 
     document.getElementById('mj-save-btn').addEventListener('click', async () => {
-        const key = document.getElementById('mj-key').value.trim();
+        const key    = document.getElementById('mj-key').value.trim();
         const secret = document.getElementById('mj-secret').value.trim();
         if (!key && !secret) { Toast.error('Bitte Key und Secret eingeben.'); return; }
         const btn = document.getElementById('mj-save-btn');
         btn.disabled = true; btn.textContent = 'Speichert...';
         const res = await API.patch('/admin/settings/email', { mailjet_api_key: key, mailjet_secret_key: secret });
         btn.disabled = false; btn.innerHTML = '&#128190; Speichern';
-        if (res) { Toast.success('Mailjet gespeichert!'); renderMailjetTab(document.getElementById('email-tab-content')); }
+        // Bug fix: getTabArea() statt fest verdrahtetem Selektor
+        if (res) { Toast.success('Mailjet gespeichert!'); renderMailjetTab(getTabArea()); }
     });
+
     document.getElementById('mj-test-btn')?.addEventListener('click', async () => {
         const btn = document.getElementById('mj-test-btn');
         btn.disabled = true; btn.textContent = 'Sendet...';
