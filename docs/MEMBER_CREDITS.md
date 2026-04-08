@@ -3,7 +3,7 @@
 ## Kernprinzip (Final)
 
 ```
-Admin zahlt monatliches Abo (€49 / €97 / €197).
+Admin zahlt €67/Monat (Flat — alle Features).
 Admin trägt seine eigenen API-Keys ein.
 KI-Kosten für Members laufen über die API-Keys des Admins.
 Member zahlt NIE direkt für KI.
@@ -62,7 +62,7 @@ KI-Presence (Erinnerungen)    [OFF] ←→ [ON]
 ## Zwei Admin-Typen
 
 **Typ A — Nur Plattform**
-KI deaktiviert. Zahlt nur Monatsbeitrag.
+KI deaktiviert. Zahlt nur €67/Monat.
 Klassische Community ohne KI-Features.
 
 **Typ B — KI-First Community**
@@ -115,6 +115,6 @@ Flow:
 
 | Wer | Was |
 |---|---|
-| Michael | Verkauft Abo (€49/97/197). Keine API-Kosten. |
+| Michael | Verkauft Abo (€67/Monat). Keine API-Kosten. |
 | Admin | Zahlt Abo. Trägt eigene API-Keys ein. Trägt eigene KI-Kosten. |
 | Member | Nutzt KI kostenlos bis Freigrenze. Sieht nie glulando.de direkt. |
