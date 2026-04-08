@@ -16,42 +16,16 @@ Admin zahlt ein monatliches Abo — je nach Plan unterschiedliche Features.
 - Keine API-Kosten, da Admin eigene Keys nutzt
 
 ### Admin (Coach / Online-Unternehmer)
-- Registriert sich, wählt Plan, trägt eigene API-Keys ein
+- 7 Tage kostenlos testen (Trial)
+- Trägt eigene API-Keys ein (Anleitung mit Screenshots)
 - Zahlt monatliches Abo (€49 / €97 / €197)
 - Nutzt alle KI-Features über seine eigenen API-Keys
-- Kann eigene Produkte verkaufen und behält 100% des Erlöses
+- Verkauft eigene Produkte und behält 100% des Erlöses
 
 ### Member (Endkunde des Coaches)
 - Tritt der Community kostenlos bei
-- Konsumiert Content des Coaches (Kurse, Webinare)
-- Nutzt KI-Coach (aus dem API-Pool des Admins)
-
----
-
-## Monatspläne
-
-| Plan | Preis | Zielgruppe |
-|---|---|---|
-| **Starter** | €49/Monat | Einsteiger, erste Community |
-| **Pro** | €97/Monat | Wachsende Coaches mit mehr Features |
-| **Business** | €197/Monat | Profis, voller Funktionsumfang |
-
-### Feature-Verteilung
-
-| Feature | Starter | Pro | Business |
-|---|---|---|---|
-| Community + Member-Management | ✅ | ✅ | ✅ |
-| KI-Coach für Members | ✅ | ✅ | ✅ |
-| Videokurse (Bunny Hosting) | 10 GB | 50 GB | Unlimited |
-| Eigene API-Keys eintragen | ✅ | ✅ | ✅ |
-| Funnel Builder + Landingpages | 1 Funnel | 10 Funnels | Unlimited |
-| Webinar-System (Evergreen) | ❌ | ✅ | ✅ |
-| SmartCRM | ❌ | ✅ | ✅ |
-| KI-Telefonie | ❌ | ❌ | ✅ |
-| SmartBooking (Calendly-Alternative) | ❌ | ✅ | ✅ |
-| ContentFlow | ❌ | ✅ | ✅ |
-| Custom Domain | ❌ | ✅ | ✅ |
-| White-Label (kein Glulando-Branding) | ❌ | ❌ | ✅ |
+- Konsumiert Content (Kurse, Webinare)
+- Nutzt KI-Coach (läuft über API-Key des Admins)
 
 ---
 
@@ -65,20 +39,39 @@ Admin registriert sich kostenlos.
 ```
 
 **Warum API-Keys kein Problem sind:**
-Zielgruppe kennt Digistore24, FunnelCockpit, Mentio — sind tech-affin.
-Eine Anleitung mit 3 Screenshots reicht (OpenAI: Konto → API Keys → Create → kopieren).
+Zielgruppe kennt Digistore24, FunnelCockpit, Mentio — sind tech-affin genug.
+Eine Anleitung mit 3 Screenshots reicht (OpenAI → API Keys → Create → kopieren).
+
+**Datenschutz-Argument:**
+> *„Deine Daten bleiben zwischen dir und OpenAI. Wir sehen deine Inhalte nicht."*
+Starkes DSGVO-Argument — kein EU AI Act Risiko für Michael.
 
 ---
 
-## Warum eigene API-Keys ein Verkaufsargument sind
+## Monatspläne & Feature-Matrix
 
-```
-"Deine Daten bleiben zwischen dir und OpenAI.
- Kein Dritter (auch nicht wir) sieht deine Inhalte."
-```
-
-Starkes DSGVO- und Vertrauensargument — gerade im DACH-Markt.
-Kein EU AI Act Risiko für Michael. Keine DSGVO-Pflichten für KI-Verarbeitung.
+| Feature | Starter €49 | Pro €97 | Business €197 |
+|---|---|---|---|
+| Community Feed + Member-Management | ✅ | ✅ | ✅ |
+| KI-Coach für Members | ✅ | ✅ | ✅ |
+| Videokurse (Bunny Hosting) | ✅ 10 GB | ✅ 50 GB | ✅ Unlimited |
+| Webinar-System (Evergreen) | ✅ | ✅ | ✅ |
+| VSL (Video Sales Letter) | ✅ | ✅ | ✅ |
+| Landing Pages / Funnel Builder | ✅ 1 Funnel | ✅ 10 Funnels | ✅ Unlimited |
+| Email-Automation | ✅ | ✅ | ✅ |
+| Eigene API-Keys (OpenAI, Gemini etc.) | ✅ | ✅ | ✅ |
+| SmartBooking (Calendly-Alternative) | ❌ | ✅ | ✅ |
+| ContentFlow (Content-Kalender) | ❌ | ✅ | ✅ |
+| SmartCRM (Lead-Pipeline) | ❌ | ✅ | ✅ |
+| Custom Domain (eigene Domain) | ❌ | ✅ 2x | ✅ Unlimited |
+| Voice Clone (KI-Stimme des Coachs) | ❌ | ✅ | ✅ |
+| RAG Wissensdatenbank | ❌ | ✅ | ✅ |
+| Support-System (KI-Tickets) | ❌ | ✅ | ✅ |
+| Affiliate-System | ❌ | ✅ | ✅ |
+| Erweiterte Analytics | ❌ | ✅ | ✅ |
+| KI-Telefonie | ❌ | ❌ | ✅ |
+| Auto-Pilot Mode (KI baut Business auf) | ❌ | ❌ | ✅ |
+| White-Label (kein Glulando-Branding) | ❌ | ❌ | ✅ |
 
 ---
 
@@ -88,7 +81,7 @@ Kein EU AI Act Risiko für Michael. Keine DSGVO-Pflichten für KI-Verarbeitung.
 |---|---|
 | Hetzner VPS | ~€20 |
 | Cloudflare | ~€5 |
-| Bunny.net (pro 100 Admins) | ~€500–600 |
+| Bunny.net (bei 100 Admins) | ~€500–600 |
 | Digistore24 Gebühren (~8,9%) | variabel |
 
 ### Was netto ankommt (nach Digistore + Bunny)
@@ -114,26 +107,34 @@ Kein EU AI Act Risiko für Michael. Keine DSGVO-Pflichten für KI-Verarbeitung.
 
 ```
 Kajabi / Teachable:
-  500 Members → €150–300/Monat (fix, egal was)
-  Kein KI-Coach für Members
-  Kein Funnel Builder
-  Kein Webinar-System
+  500 Members → €150–300/Monat (fix, kein KI-Coach)
+  Kein Funnel Builder, kein Webinar, kein CRM
 
-Glulando Pro (€97/Monat):
+FunnelCockpit:
+  Kein Community-Feature, keine Members, kein KI-Coach
+
+Glulando Pro €97/Monat:
   Community + Kurse + Webinar + CRM + Booking + Funnel
-  KI-Coach für Members inklusive (eigene API-Keys)
-  → Alles in einem. Deutlich günstiger.
+  + KI-Coach für Members (eigene API-Keys)
+  → Alles in einem. Günstiger als Kajabi allein.
 ```
 
 ---
 
 ## Umsatzprojektion
 
-| Szenario | Admins | Umsatz/Monat (netto) | Umsatz/Jahr |
+| Szenario | Admins | Netto/Monat | Netto/Jahr |
 |---|---|---|---|
 | Konservativ | 100 | ~€7.000 | ~€84.000 |
 | Realistisch | 500 | ~€35.000 | ~€420.000 |
 | Optimistisch | 1.000 | ~€70.000 | ~€840.000 |
+
+---
+
+## Zahlungsabwicklung
+
+- **Digistore24** → Start (Affiliate-Netzwerk, MwSt. automatisch, einfacher Setup)
+- **Stripe** → Mittelfristig ergänzen (günstigere Gebühren ~1,5% für Direktzahler)
 
 ---
 
@@ -142,12 +143,5 @@ Glulando Pro (€97/Monat):
 ```
 60 Tage kein Login des Admins → freundliche Erinnerung
 90 Tage kein aktives Abo → Community wird automatisch pausiert
-Admin kann jederzeit reaktivieren durch Abo-Neustart
+Admin reaktiviert durch Abo-Neustart
 ```
-
----
-
-## Zahlungsabwicklung
-
-- **Digistore24** → Start (Affiliate-Netzwerk, MwSt. automatisch)
-- **Stripe** → Mittelfristig ergänzen (günstigere Gebühren für Direktzahler)
