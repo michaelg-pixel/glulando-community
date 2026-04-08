@@ -3,8 +3,8 @@
 ## Grundprinzip
 
 Glulando ist eine **All-in-One KI-Plattform** für Online-Unternehmer und Coaches.
-Admin zahlt ein monatliches Abo — je nach Plan unterschiedliche Features.
-**Admins bringen ihre eigenen API-Keys mit** (OpenAI, Gemini etc.) → keine API-Kosten für Michael.
+**Ein Preis. Alle Features. Kein Credit-Tracking.**
+Admins bringen ihre eigenen API-Keys mit (BYOK) → keine API-Kosten für Michael.
 
 ---
 
@@ -12,14 +12,13 @@ Admin zahlt ein monatliches Abo — je nach Plan unterschiedliche Features.
 
 ### SuperAdmin (Michael)
 - Verwaltet die Plattform
-- Verdient am monatlichen Abo der Admins
-- Keine API-Kosten, da Admin eigene Keys nutzt
+- Verdient €67/Monat netto pro Admin
+- Keine API-Kosten — Admin nutzt eigene Keys
 
 ### Admin (Coach / Online-Unternehmer)
 - 7 Tage kostenlos testen (Trial)
 - Trägt eigene API-Keys ein (Anleitung mit Screenshots)
-- Zahlt monatliches Abo (€49 / €97 / €197)
-- Nutzt alle KI-Features über seine eigenen API-Keys
+- Zahlt **€67/Monat** — voller Zugang zu allen Features
 - Verkauft eigene Produkte und behält 100% des Erlöses
 
 ### Member (Endkunde des Coaches)
@@ -33,7 +32,7 @@ Admin zahlt ein monatliches Abo — je nach Plan unterschiedliche Features.
 
 ```
 Admin registriert sich kostenlos.
-→ 7 Tage alle Features des gewählten Plans testen.
+→ 7 Tage alle Features testen.
 → Eigene API-Keys eintragen (Anleitung mit Screenshots inklusive).
 → Nach 7 Tagen: Abo starten oder Community wird pausiert.
 ```
@@ -48,58 +47,48 @@ Starkes DSGVO-Argument — kein EU AI Act Risiko für Michael.
 
 ---
 
-## Monatspläne & Feature-Matrix
+## Was ist enthalten (alle Features)
 
-| Feature | Starter €49 | Pro €97 | Business €197 |
-|---|---|---|---|
-| Community Feed + Member-Management | ✅ | ✅ | ✅ |
-| KI-Coach für Members | ✅ | ✅ | ✅ |
-| Videokurse (Bunny Hosting) | ✅ 10 GB | ✅ 50 GB | ✅ Unlimited |
-| Webinar-System (Evergreen) | ✅ | ✅ | ✅ |
-| VSL (Video Sales Letter) | ✅ | ✅ | ✅ |
-| Landing Pages / Funnel Builder | ✅ 1 Funnel | ✅ 10 Funnels | ✅ Unlimited |
-| Email-Automation | ✅ | ✅ | ✅ |
-| Eigene API-Keys (OpenAI, Gemini etc.) | ✅ | ✅ | ✅ |
-| SmartBooking (Calendly-Alternative) | ❌ | ✅ | ✅ |
-| ContentFlow (Content-Kalender) | ❌ | ✅ | ✅ |
-| SmartCRM (Lead-Pipeline) | ❌ | ✅ | ✅ |
-| Custom Domain (eigene Domain) | ❌ | ✅ 2x | ✅ Unlimited |
-| Voice Clone (KI-Stimme des Coachs) | ❌ | ✅ | ✅ |
-| RAG Wissensdatenbank | ❌ | ✅ | ✅ |
-| Support-System (KI-Tickets) | ❌ | ✅ | ✅ |
-| Affiliate-System | ❌ | ✅ | ✅ |
-| Erweiterte Analytics | ❌ | ✅ | ✅ |
-| KI-Telefonie | ❌ | ❌ | ✅ |
-| Auto-Pilot Mode (KI baut Business auf) | ❌ | ❌ | ✅ |
-| White-Label (kein Glulando-Branding) | ❌ | ❌ | ✅ |
+| Feature | Enthalten |
+|---|---|
+| Community Feed + Member-Management | ✅ |
+| KI-Coach für Members | ✅ |
+| Videokurse (Bunny Hosting) | ✅ |
+| Webinar-System (Evergreen) | ✅ |
+| VSL (Video Sales Letter) | ✅ |
+| Landing Pages / Funnel Builder | ✅ |
+| Email-Automation | ✅ |
+| Eigene API-Keys (OpenAI, Gemini etc.) | ✅ |
+| SmartBooking (Calendly-Alternative) | ✅ |
+| ContentFlow (Content-Kalender) | ✅ |
+| SmartCRM (Lead-Pipeline) | ✅ |
+| Custom Domain | ✅ |
+| Voice Clone (KI-Stimme des Coachs) | ✅ |
+| RAG Wissensdatenbank | ✅ |
+| Support-System (KI-Tickets) | ✅ |
+| Affiliate-System | ✅ |
+| Erweiterte Analytics | ✅ |
+| KI-Telefonie | ✅ |
+| Auto-Pilot Mode | ✅ |
+| White-Label (kein Glulando-Branding) | ✅ |
 
 ---
 
 ## Kosten & Marge
 
-| Kostenblock | Monatlich |
+| Abzug | Betrag |
 |---|---|
-| Hetzner VPS | ~€20 |
-| Cloudflare | ~€5 |
-| Bunny.net (bei 100 Admins) | ~€500–600 |
-| Digistore24 Gebühren (~8,9%) | variabel |
+| Digistore24 (~7,9% + €1) | ~€6,30 |
+| Affiliate 20% | ~€13,40 |
+| **Dir bleibt netto** | **~€47,30/Monat** |
 
-### Was netto ankommt (nach Digistore + Bunny)
+### Projektion
 
-| Plan | Brutto | −Digistore | −Bunny ca. | **Netto** |
-|---|---|---|---|---|
-| Starter €49 | €49 | −€4,36 | −€6 | **~€38** |
-| Pro €97 | €97 | −€8,63 | −€12 | **~€76** |
-| Business €197 | €197 | −€17,52 | −€20 | **~€159** |
-
-### Projektion bei 100 Admins (Mischung)
-
-```
-50× Starter:   50 × €38  = €1.900/Monat
-30× Pro:       30 × €76  = €2.280/Monat
-20× Business:  20 × €159 = €3.180/Monat
-→ Gesamt: ~€7.360/Monat netto bei 100 Admins
-```
+| Szenario | Admins | Netto/Monat | Netto/Jahr |
+|---|---|---|---|
+| Konservativ | 100 | ~€4.730 | ~€56.760 |
+| Realistisch | 500 | ~€23.650 | ~€283.800 |
+| Optimistisch | 1.000 | ~€47.300 | ~€567.600 |
 
 ---
 
@@ -107,13 +96,15 @@ Starkes DSGVO-Argument — kein EU AI Act Risiko für Michael.
 
 ```
 Kajabi / Teachable:
-  500 Members → €150–300/Monat (fix, kein KI-Coach)
-  Kein Funnel Builder, kein Webinar, kein CRM
+  500 Members → €150–300/Monat (kein KI-Coach, kein Funnel, kein CRM)
 
 FunnelCockpit:
   Kein Community-Feature, keine Members, kein KI-Coach
 
-Glulando Pro €97/Monat:
+MentorTools:
+  Ähnliches Modell, weniger Features, ähnlicher Preis
+
+Glulando €67/Monat:
   Community + Kurse + Webinar + CRM + Booking + Funnel
   + KI-Coach für Members (eigene API-Keys)
   → Alles in einem. Günstiger als Kajabi allein.
@@ -121,27 +112,25 @@ Glulando Pro €97/Monat:
 
 ---
 
-## Umsatzprojektion
+## Affiliate-Programm
 
-| Szenario | Admins | Netto/Monat | Netto/Jahr |
-|---|---|---|---|
-| Konservativ | 100 | ~€7.000 | ~€84.000 |
-| Realistisch | 500 | ~€35.000 | ~€420.000 |
-| Optimistisch | 1.000 | ~€70.000 | ~€840.000 |
+- 20% recurring = **€13,40/Monat pro Admin** solange er zahlt
+- Abwicklung via Digistore24
+- Launch-Option: Lifetime Deal €497 einmalig (~7 Monate)
 
 ---
 
 ## Zahlungsabwicklung
 
-- **Digistore24** → Start (Affiliate-Netzwerk, MwSt. automatisch, einfacher Setup)
-- **Stripe** → Mittelfristig ergänzen (günstigere Gebühren ~1,5% für Direktzahler)
+- **Digistore24** → Start (Affiliate-Netzwerk, MwSt. automatisch)
+- **Stripe** → Mittelfristig ergänzen (günstigere Gebühren ~1,5%)
 
 ---
 
 ## Inaktivitäts-Regel
 
 ```
-60 Tage kein Login des Admins → freundliche Erinnerung
-90 Tage kein aktives Abo → Community wird automatisch pausiert
-Admin reaktiviert durch Abo-Neustart
+60 Tage kein Login → freundliche Erinnerung
+90 Tage kein aktives Abo → Community automatisch pausiert
+Reaktivierung durch Abo-Neustart
 ```
