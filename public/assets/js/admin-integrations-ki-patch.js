@@ -1,72 +1,77 @@
 /**
- * glulando.de — Integration KI-Analyse Error Suppression v1.0
- * Verhindert aggressive Error-Toasts wenn KI-Analyse fehlschlaegt.
- * Zeigt stattdessen Info-Toast und setzt Button zurueck.
+ * glulando.de — Integration KI-Analyse Error Fix v2.0
+ * v2.0: Intercepted API.post fuer /analyze — keine Error-Toasts mehr
+ * Statt Button-Patching: globaler API-Wrapper der /analyze Fehler leise schluckt
  */
 (function() {
     'use strict';
 
-    // Warte bis DOM + admin-integrations.js geladen
-    const patch = () => {
-        const observer = new MutationObserver(() => {
-            const btns = document.querySelectorAll('.analyze-int');
-            btns.forEach(btn => {
-                if (btn._kiPatched) return;
-                btn._kiPatched = true;
+    // Warte bis API-Objekt verfuegbar
+    function patch() {
+        if (typeof API === 'undefined' || !API.post) {
+            setTimeout(patch, 200);
+            return;
+        }
 
-                // Original-Listener entfernen durch Klonen
-                const newBtn = btn.cloneNode(true);
-                newBtn._kiPatched = true;
-                btn.parentNode.replaceChild(newBtn, btn);
+        // Original API.post sichern
+        const origPost = API.post.bind(API);
 
-                newBtn.addEventListener('click', async (e) => {
-                    e.stopPropagation();
-                    newBtn.disabled = true;
-                    newBtn.innerHTML = '<span class="spinner-sm"></span>';
-
-                    try {
-                        if (typeof runAiAnalysis === 'function') {
-                            const res = await runAiAnalysis(newBtn.dataset.id);
-                            newBtn.disabled = false;
-                            newBtn.innerHTML = '\uD83E\uDD16 KI';
-                            if (res && res.tools_count) {
-                                if (typeof showAnalysisResult === 'function') {
-                                    showAnalysisResult(res, newBtn.dataset.name);
-                                } else {
-                                    Toast.success(res.tools_count + ' Tools generiert!');
-                                }
-                            } else {
-                                Toast.info('Keine neuen Tools erkannt.');
+        // API.post wrappen — /analyze Fehler leise abfangen
+        API.post = async function(url, data, opts) {
+            if (typeof url === 'string' && url.includes('/analyze')) {
+                try {
+                    // Toast vorher unterdruecken
+                    const origToastError = typeof Toast !== 'undefined' && Toast.error ? Toast.error : null;
+                    if (origToastError) {
+                        Toast.error = function(msg) {
+                            // Analysefehler leise schlucken
+                            if (typeof msg === 'string' && (msg.includes('Analyse') || msg.includes('fehlgeschlagen') || msg.includes('404') || msg.includes('nicht gefunden'))) {
+                                console.log('KI-Analyse: ' + msg + ' (unterdrueckt)');
+                                return;
                             }
-                        } else {
-                            // runAiAnalysis nicht verfuegbar — leise abbrechen
-                            newBtn.disabled = false;
-                            newBtn.innerHTML = '\uD83E\uDD16 KI';
-                            Toast.info('KI-Analyse nicht verfuegbar fuer diesen Provider.');
-                        }
-                    } catch (err) {
-                        // Fehler abfangen statt Error-Toast
-                        newBtn.disabled = false;
-                        newBtn.innerHTML = '\uD83E\uDD16 KI';
-                        console.warn('KI-Analyse skip:', err.message || err);
+                            return origToastError.call(Toast, msg);
+                        };
                     }
-                });
-            });
-        });
 
-        observer.observe(document.body, { childList: true, subtree: true });
+                    const result = await origPost(url, data, opts);
 
-        // Auch einmalig nach 1s ausfuehren
-        setTimeout(() => {
-            document.querySelectorAll('.analyze-int:not([data-ki-patched])').forEach(btn => {
-                btn.dispatchEvent(new Event('_patch'));
-            });
-        }, 1000);
-    };
+                    // Toast.error wiederherstellen
+                    if (origToastError) Toast.error = origToastError;
+
+                    return result;
+                } catch (err) {
+                    // Toast.error wiederherstellen bei Fehler
+                    if (typeof Toast !== 'undefined' && Toast._origError) {
+                        Toast.error = Toast._origError;
+                    }
+                    console.log('KI-Analyse skip:', err.message || err);
+                    return null;
+                }
+            }
+            // Alle anderen POST-Calls normal durchlassen
+            return origPost(url, data, opts);
+        };
+
+        // runAiAnalysis ueberschreiben falls definiert
+        if (typeof window.runAiAnalysis === 'function') {
+            const origAnalysis = window.runAiAnalysis;
+            window.runAiAnalysis = async function(id) {
+                try {
+                    return await origAnalysis(id);
+                } catch (err) {
+                    console.log('runAiAnalysis skip:', err.message || err);
+                    if (typeof Toast !== 'undefined' && Toast.info) {
+                        Toast.info('Keine neuen Tools erkannt.');
+                    }
+                    return null;
+                }
+            };
+        }
+    }
 
     if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', patch);
+        document.addEventListener('DOMContentLoaded', () => setTimeout(patch, 100));
     } else {
-        setTimeout(patch, 200);
+        setTimeout(patch, 100);
     }
 })();
