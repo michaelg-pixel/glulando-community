@@ -16,7 +16,7 @@ Admins bringen ihre eigenen API-Keys mit (BYOK) → keine API-Kosten für Michae
 - Keine API-Kosten — Admin nutzt eigene Keys
 
 ### Admin (Coach / Online-Unternehmer)
-- 7 Tage kostenlos testen (Trial)
+- 7 Tage kostenlos testen (Trial) — voller Zugang, keine Einschränkungen
 - Trägt eigene API-Keys ein (Anleitung mit Screenshots)
 - Zahlt **€67/Monat** — voller Zugang zu allen Features
 - Verkauft eigene Produkte und behält 100% des Erlöses
@@ -30,20 +30,47 @@ Admins bringen ihre eigenen API-Keys mit (BYOK) → keine API-Kosten für Michae
 
 ## 7-Tage-Trial
 
+### Ablauf
+
 ```
-Admin registriert sich kostenlos.
-→ 7 Tage alle Features testen.
-→ Eigene API-Keys eintragen (Anleitung mit Screenshots inklusive).
-→ Nach 7 Tagen: Abo starten oder Community wird pausiert.
+Tag 0    → Admin registriert sich → sofort voller Zugang
+Tag 1–7  → Alle Features nutzbar, keine Einschränkungen
+Tag 5    → Automatische Erinnerungsmail: "Noch 2 Tage"
+Tag 7    → Zahlung eingegangen → alles bleibt, weiter wie bisher
+Tag 7    → Keine Zahlung → Zugang gesperrt, alle Daten gelöscht
 ```
 
-**Warum API-Keys kein Problem sind:**
-Zielgruppe kennt Digistore24, FunnelCockpit, Mentio — sind tech-affin genug.
-Eine Anleitung mit 3 Screenshots reicht (OpenAI → API Keys → Create → kopieren).
+### Was nach Ablauf ohne Zahlung passiert
 
-**Datenschutz-Argument:**
-> *„Deine Daten bleiben zwischen dir und OpenAI. Wir sehen deine Inhalte nicht."*
-Starkes DSGVO-Argument — kein EU AI Act Risiko für Michael.
+```
+✗ Admin-Zugang sofort gesperrt
+✗ Community nicht mehr erreichbar
+✗ Alle Daten gelöscht (Kurse, Members, Einstellungen, API-Keys)
+✗ Keine Wiederherstellung möglich
+```
+
+### Was nach Zahlung passiert
+
+```
+✓ Alles bleibt erhalten
+✓ Abo läuft monatlich, jederzeit kündbar
+✓ Kündigung → Zugang bis Ende des bezahlten Monats, dann Datenlöschung
+```
+
+### E-Mail-Sequenz während Trial
+
+| Tag | Mail |
+|---|---|
+| Tag 0 | Willkommen + Anleitung API-Keys eintragen |
+| Tag 3 | Tipp: Erste Community-Schritte |
+| Tag 5 | Erinnerung: Noch 2 Tage — jetzt upgraden |
+| Tag 7 | Letzte Chance — danach werden alle Daten gelöscht |
+
+### Warum harte Löschung?
+
+- Kein "schlummernder" Datenmüll auf dem Server
+- Klare Erwartung für den Admin von Anfang an
+- Kein Support-Aufwand für pausierte Accounts
 
 ---
 
@@ -124,13 +151,3 @@ Glulando €67/Monat:
 
 - **Digistore24** → Start (Affiliate-Netzwerk, MwSt. automatisch)
 - **Stripe** → Mittelfristig ergänzen (günstigere Gebühren ~1,5%)
-
----
-
-## Inaktivitäts-Regel
-
-```
-60 Tage kein Login → freundliche Erinnerung
-90 Tage kein aktives Abo → Community automatisch pausiert
-Reaktivierung durch Abo-Neustart
-```
