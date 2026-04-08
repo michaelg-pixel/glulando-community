@@ -1,19 +1,18 @@
 <?php
 /**
- * glulando.de — Infographic Slide Service v3.1
- * v3.1: ★ Keine leeren Titel-Slides mehr — NUR Content-Slides
- *        Jeder Slide zeigt echten Inhalt (Punkte, Zitate, Zusammenfassungen)
- *        Gamma.app-Style: Glaseffekt, Orbs, diagonaler Gradient
+ * glulando.de — Infographic Slide Service v3.2
+ * v3.2: Zurück auf 1280x720 (schneller, kleinere Dateien)
+ * v3.1: Keine leeren Titel-Slides, Gamma-Style
  */
 
 namespace Glulando\Services;
 
 class InfographicSlideService
 {
-    private const W = 1920;
-    private const H = 1080;
+    private const W = 1280;
+    private const H = 720;
     private const OUT = '/home/glulando/htdocs/glulando.de/storage/videos';
-    private const PAD = 120;
+    private const PAD = 80;
 
     private static ?string $f = null;
     private static ?string $fb = null;
@@ -54,9 +53,6 @@ class InfographicSlideService
         return ['title'=>$title,'key_points'=>$pts,'highlight'=>$hl,'summary'=>$sum];
     }
 
-    /**
-     * v3.1: Generiert NUR Content-Slides — kein leerer Titel-Slide
-     */
     public static function generateForLesson(array $d, int $ch, int $tot, int $ti = -1, ?array $theme = null): array
     {
         if (!self::init()) return [];
@@ -65,63 +61,41 @@ class InfographicSlideService
         if (!isset($t['bg2'])) $t['bg2'] = $t['card'];
         $files = [];
         try {
-            // v3.1: KEIN leerer Titel-Slide — direkt Content
-            if (!empty($d['key_points'])) {
-                $heading = $d['title'] ?? '';
-                $f = self::slidePoints($d['key_points'], $heading, $ch, $tot, $t);
-                if ($f) $files[] = $f;
-            }
-            if (!empty($d['highlight'])) {
-                $f = self::slideQuote($d['highlight'], $t);
-                if ($f) $files[] = $f;
-            }
-            if (!empty($d['summary']) && count($files) < 2) {
-                $f = self::slideSummary($d['summary'], $ch, $tot, $t);
-                if ($f) $files[] = $f;
-            }
-            // Fallback: wenn gar kein Content, Headline als grossen Text
-            if (empty($files) && !empty($d['title'])) {
-                $f = self::slideHeadline($d['title'], $ch, $tot, $t);
-                if ($f) $files[] = $f;
-            }
+            if (!empty($d['key_points'])) { $f = self::slidePoints($d['key_points'], $d['title'] ?? '', $ch, $tot, $t); if ($f) $files[] = $f; }
+            if (!empty($d['highlight'])) { $f = self::slideQuote($d['highlight'], $t); if ($f) $files[] = $f; }
+            if (!empty($d['summary']) && count($files) < 2) { $f = self::slideSummary($d['summary'], $ch, $tot, $t); if ($f) $files[] = $f; }
+            if (empty($files) && !empty($d['title'])) { $f = self::slideHeadline($d['title'], $ch, $tot, $t); if ($f) $files[] = $f; }
         } catch (\Throwable $e) {}
         return array_filter($files);
     }
 
-    // ═══ CONTENT SLIDES ═══
-
     private static function slidePoints(array $pts, string $heading, int $ch, int $tot, array $t): ?string
     {
         $img = self::canvas($t);
-        self::orb($img, self::W - 80, self::H - 80, 220, $t['acc2'], 55);
-        // Section label
+        self::orb($img, self::W - 50, self::H - 50, 150, $t['acc2'], 55);
         if ($heading) {
-            $label = mb_strtoupper(mb_substr($heading, 0, 60));
-            imagettftext($img, 15, 0, self::PAD, 100, self::c($img, $t['sub']), self::$f, $label);
-            imagefilledrectangle($img, self::PAD, 115, self::PAD + 60, 119, self::c($img, $t['acc']));
+            imagettftext($img, 10, 0, self::PAD, 65, self::c($img, $t['sub']), self::$f, mb_strtoupper(mb_substr($heading, 0, 55)));
+            imagefilledrectangle($img, self::PAD, 75, self::PAD + 40, 78, self::c($img, $t['acc']));
         }
-        // Heading — aus erstem Punkt ableiten oder generisch
         $h = count($pts) > 3 ? 'Wichtige Erkenntnisse' : 'Kernpunkte';
-        imagettftext($img, 36, 0, self::PAD, 175, self::c($img, $t['txt']), self::$fb, $h);
-        // Progress
+        imagettftext($img, 24, 0, self::PAD, 115, self::c($img, $t['txt']), self::$fb, $h);
         self::progress($img, $ch, $tot, $t);
-        // Cards
-        $y = 220; $cw = self::W - self::PAD * 2;
+        $y = 150; $cw = self::W - self::PAD * 2;
         foreach (array_slice($pts, 0, 4) as $i => $pt) {
-            $wrapped = self::wrap($pt, self::$f, 22, $cw - 110);
+            $wrapped = self::wrap($pt, self::$f, 15, $cw - 75);
             $lc = substr_count($wrapped, "\n") + 1;
-            $cardH = max(75, 30 + $lc * 34);
+            $cardH = max(50, 20 + $lc * 24);
             self::glass($img, self::PAD, $y, self::PAD + $cw, $y + $cardH, $t);
-            $cx = self::PAD + 42; $cy = $y + (int)($cardH / 2);
-            imagefilledellipse($img, $cx, $cy, 44, 44, self::c($img, $t['acc']));
-            $nw = self::tw((string)($i+1), self::$fb, 18);
-            imagettftext($img, 18, 0, $cx - (int)($nw/2), $cy + 7, self::c($img, [255,255,255]), self::$fb, (string)($i+1));
-            $ty = $y + 38;
+            $cx = self::PAD + 28; $cy = $y + (int)($cardH / 2);
+            imagefilledellipse($img, $cx, $cy, 30, 30, self::c($img, $t['acc']));
+            $nw = self::tw((string)($i+1), self::$fb, 12);
+            imagettftext($img, 12, 0, $cx - (int)($nw/2), $cy + 5, self::c($img, [255,255,255]), self::$fb, (string)($i+1));
+            $ty = $y + 26;
             foreach (explode("\n", $wrapped) as $line) {
-                imagettftext($img, 22, 0, self::PAD + 80, $ty, self::c($img, $t['txt']), self::$f, $line);
-                $ty += 34;
+                imagettftext($img, 15, 0, self::PAD + 55, $ty, self::c($img, $t['txt']), self::$f, $line);
+                $ty += 24;
             }
-            $y += $cardH + 18;
+            $y += $cardH + 12;
         }
         return self::save($img);
     }
@@ -129,18 +103,15 @@ class InfographicSlideService
     private static function slideQuote(string $quote, array $t): ?string
     {
         $img = self::canvas($t);
-        self::orb($img, self::W / 2, self::H / 2, 500, $t['acc'], 85);
-        self::orb($img, 200, 200, 200, $t['acc2'], 70);
-        // Quote mark
-        imagettftext($img, 180, 0, self::PAD, 400, imagecolorallocatealpha($img, $t['acc'][0], $t['acc'][1], $t['acc'][2], 70), self::$fb, "\xe2\x80\x9c");
-        // Accent line
-        imagefilledrectangle($img, self::PAD + 20, 300, self::PAD + 25, self::H - 300, self::c($img, $t['acc']));
-        // Text
-        $wrapped = self::wrap($quote, self::$f, 34, self::W - self::PAD * 2 - 120);
+        self::orb($img, (int)(self::W / 2), (int)(self::H / 2), 320, $t['acc'], 85);
+        self::orb($img, 130, 130, 130, $t['acc2'], 70);
+        imagettftext($img, 120, 0, self::PAD, 280, imagecolorallocatealpha($img, $t['acc'][0], $t['acc'][1], $t['acc'][2], 70), self::$fb, "\xe2\x80\x9c");
+        imagefilledrectangle($img, self::PAD + 14, 210, self::PAD + 18, self::H - 210, self::c($img, $t['acc']));
+        $wrapped = self::wrap($quote, self::$f, 22, self::W - self::PAD * 2 - 80);
         $lines = explode("\n", $wrapped);
-        $startY = (int)((self::H - count($lines) * 52) / 2) + 30;
+        $startY = (int)((self::H - count($lines) * 36) / 2) + 20;
         foreach ($lines as $i => $line) {
-            imagettftext($img, 34, 0, self::PAD + 60, $startY + $i * 52, self::c($img, $t['txt']), self::$f, $line);
+            imagettftext($img, 22, 0, self::PAD + 40, $startY + $i * 36, self::c($img, $t['txt']), self::$f, $line);
         }
         return self::save($img);
     }
@@ -148,38 +119,33 @@ class InfographicSlideService
     private static function slideSummary(string $text, int $ch, int $tot, array $t): ?string
     {
         $img = self::canvas($t);
-        self::orb($img, self::W - 200, 150, 250, $t['acc2'], 50);
-        // Badge
-        self::pill($img, self::PAD, 340, 280, 42, $t['acc']);
-        imagettftext($img, 16, 0, self::PAD + 20, 368, self::c($img, [255,255,255]), self::$fb, 'ZUSAMMENFASSUNG');
-        // Glass card
-        $wrapped = self::wrap($text, self::$f, 30, self::W - self::PAD * 2 - 100);
+        self::orb($img, self::W - 130, 100, 170, $t['acc2'], 50);
+        self::pill($img, self::PAD, 225, 190, 30, $t['acc']);
+        imagettftext($img, 11, 0, self::PAD + 14, 246, self::c($img, [255,255,255]), self::$fb, 'ZUSAMMENFASSUNG');
+        $wrapped = self::wrap($text, self::$f, 20, self::W - self::PAD * 2 - 70);
         $lines = explode("\n", $wrapped);
-        $cardH = max(120, count($lines) * 46 + 60);
-        self::glass($img, self::PAD, 410, self::W - self::PAD, 410 + $cardH, $t);
-        $y = 460;
+        $cardH = max(80, count($lines) * 32 + 40);
+        self::glass($img, self::PAD, 275, self::W - self::PAD, 275 + $cardH, $t);
+        $y = 310;
         foreach ($lines as $line) {
-            imagettftext($img, 30, 0, self::PAD + 40, $y, self::c($img, $t['txt']), self::$f, $line);
-            $y += 46;
+            imagettftext($img, 20, 0, self::PAD + 28, $y, self::c($img, $t['txt']), self::$f, $line);
+            $y += 32;
         }
         self::progress($img, $ch, $tot, $t);
         return self::save($img);
     }
 
-    /** Fallback: Großer Text-Slide wenn kein anderer Content vorhanden */
     private static function slideHeadline(string $title, int $ch, int $tot, array $t): ?string
     {
         $img = self::canvas($t);
-        self::orb($img, self::W - 250, 200, 350, $t['acc'], 50);
-        self::orb($img, 200, self::H - 200, 250, $t['acc2'], 60);
-        // Großer Text zentriert
-        $wrapped = self::wrap($title, self::$fb, 52, self::W - self::PAD * 2 - 100);
+        self::orb($img, self::W - 170, 140, 230, $t['acc'], 50);
+        self::orb($img, 130, self::H - 130, 170, $t['acc2'], 60);
+        $wrapped = self::wrap($title, self::$fb, 36, self::W - self::PAD * 2 - 60);
         $lines = explode("\n", $wrapped);
-        $startY = (int)((self::H - count($lines) * 74) / 2);
-        // Accent line über Text
-        imagefilledrectangle($img, self::PAD, $startY - 30, self::PAD + 80, $startY - 26, self::c($img, $t['acc']));
+        $startY = (int)((self::H - count($lines) * 50) / 2);
+        imagefilledrectangle($img, self::PAD, $startY - 20, self::PAD + 55, $startY - 17, self::c($img, $t['acc']));
         foreach ($lines as $i => $line) {
-            imagettftext($img, 52, 0, self::PAD, $startY + $i * 74, self::c($img, $t['txt']), self::$fb, $line);
+            imagettftext($img, 36, 0, self::PAD, $startY + $i * 50, self::c($img, $t['txt']), self::$fb, $line);
         }
         self::progress($img, $ch, $tot, $t);
         return self::save($img);
@@ -196,10 +162,10 @@ class InfographicSlideService
             $r = $y / self::H;
             for ($x = 0; $x < self::W; $x += 4) {
                 $mix = ($r * 0.7 + ($x / self::W) * 0.3);
-                $cr = max(0, min(255, (int)($bg[0] + ($bg2[0] - $bg[0]) * $mix)));
-                $cg = max(0, min(255, (int)($bg[1] + ($bg2[1] - $bg[1]) * $mix)));
-                $cb = max(0, min(255, (int)($bg[2] + ($bg2[2] - $bg[2]) * $mix)));
-                imagefilledrectangle($img, $x, $y, $x + 3, $y, imagecolorallocate($img, $cr, $cg, $cb));
+                imagefilledrectangle($img, $x, $y, $x + 3, $y, imagecolorallocate($img,
+                    max(0, min(255, (int)($bg[0] + ($bg2[0] - $bg[0]) * $mix))),
+                    max(0, min(255, (int)($bg[1] + ($bg2[1] - $bg[1]) * $mix))),
+                    max(0, min(255, (int)($bg[2] + ($bg2[2] - $bg[2]) * $mix)))));
             }
         }
         return $img;
@@ -207,19 +173,15 @@ class InfographicSlideService
 
     private static function glass(\GdImage $img, int $x1, int $y1, int $x2, int $y2, array $t): void
     {
-        $card = imagecolorallocatealpha($img, $t['card'][0], $t['card'][1], $t['card'][2], 40);
-        self::rr($img, $x1, $y1, $x2, $y2, 16, $card);
-        $glow = imagecolorallocatealpha($img, $t['acc'][0], $t['acc'][1], $t['acc'][2], 80);
-        imagefilledrectangle($img, $x1 + 16, $y1, $x2 - 16, $y1 + 2, $glow);
-        $border = imagecolorallocatealpha($img, 255, 255, 255, 110);
-        imagerectangle($img, $x1 + 1, $y1 + 1, $x2 - 1, $y2 - 1, $border);
+        self::rr($img, $x1, $y1, $x2, $y2, 12, imagecolorallocatealpha($img, $t['card'][0], $t['card'][1], $t['card'][2], 40));
+        imagefilledrectangle($img, $x1 + 12, $y1, $x2 - 12, $y1 + 2, imagecolorallocatealpha($img, $t['acc'][0], $t['acc'][1], $t['acc'][2], 80));
+        imagerectangle($img, $x1 + 1, $y1 + 1, $x2 - 1, $y2 - 1, imagecolorallocatealpha($img, 255, 255, 255, 110));
     }
 
     private static function orb(\GdImage $img, int $cx, int $cy, int $size, array $col, int $alpha): void
     {
-        for ($r = $size; $r > 10; $r -= 6) {
-            $a = (int)($alpha + (127 - $alpha) * (1 - $r / $size));
-            imagefilledellipse($img, $cx, $cy, $r, $r, imagecolorallocatealpha($img, $col[0], $col[1], $col[2], min(126, $a)));
+        for ($r = $size; $r > 8; $r -= 5) {
+            imagefilledellipse($img, $cx, $cy, $r, $r, imagecolorallocatealpha($img, $col[0], $col[1], $col[2], min(126, (int)($alpha + (127 - $alpha) * (1 - $r / $size)))));
         }
     }
 
@@ -231,14 +193,11 @@ class InfographicSlideService
     private static function progress(\GdImage $img, int $ch, int $tot, array $t): void
     {
         if ($tot < 2) return;
-        $barW = min(300, $tot * 40);
-        $x = (int)((self::W - $barW) / 2);
-        $y = self::H - 70;
-        // Track
-        self::rr($img, $x, $y, $x + $barW, $y + 8, 4, imagecolorallocatealpha($img, 255, 255, 255, 100));
-        // Fill
+        $barW = min(200, $tot * 28);
+        $x = (int)((self::W - $barW) / 2); $y = self::H - 48;
+        self::rr($img, $x, $y, $x + $barW, $y + 6, 3, imagecolorallocatealpha($img, 255, 255, 255, 100));
         $fillW = (int)($barW * $ch / $tot);
-        if ($fillW > 0) self::rr($img, $x, $y, $x + $fillW, $y + 8, 4, self::c($img, $t['acc']));
+        if ($fillW > 0) self::rr($img, $x, $y, $x + $fillW, $y + 6, 3, self::c($img, $t['acc']));
     }
 
     private static function rr(\GdImage $img, int $x1, int $y1, int $x2, int $y2, int $r, int $col): void
