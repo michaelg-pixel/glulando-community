@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — VSL Wizard Controller v3.4
+ * glulando.de — VSL Wizard Controller v3.5
+ * v3.5: ★ Bugfix — insert() mit korrektem SQL-String statt Tabellennamen
  * v3.4: ★ Skills-Integration via SkillPromptHelper
  * v3.3: Telephony Discovery
  * v3.2: credit_balance in Response, Voice-Preview
@@ -121,23 +122,29 @@ class VslWizardController
         $ctaTs = (int)($s['cta_timestamp'] ?? ($duration * 0.75 * 60));
         $videoUrl = ''; $steps = [];
 
-        $vslId = $this->db->insert('vsls', [
-            'webapp_id' => $wid, 'user_id' => $user->sub ?? null,
-            'title' => $s['topic'], 'headline' => $s['headline'] ?? $s['topic'],
-            'subheadline' => $s['subheadline'] ?? '', 'script' => $s['script'],
-            'video_url' => '', 'voice_provider' => $voiceProvider,
-            'duration_minutes' => $duration,
-            'cta_enabled' => 1, 'cta_timestamp' => $ctaTs,
-            'cta_text' => $s['cta_text'] ?? 'Jetzt sichern!',
-            'cta_url' => $s['cta_url'] ?? '',
-            'countdown_enabled' => !empty($s['countdown']) ? 1 : 0,
-            'countdown_minutes' => (int)($s['countdown_minutes'] ?? 15),
-            'exit_popup_enabled' => !empty($s['exit_popup_text']) ? 1 : 0,
-            'exit_popup_text' => $s['exit_popup_text'] ?? '',
-            'background_color' => $s['bg_color'] ?? '#000000',
-            'text_color' => $s['text_color'] ?? '#FFFFFF',
-            'status' => 'draft',
-        ]);
+        $vslId = $this->db->insert(
+            "INSERT INTO vsls (webapp_id, user_id, title, headline, subheadline, script,
+             video_url, voice_provider, duration_minutes, cta_enabled, cta_timestamp,
+             cta_text, cta_url, countdown_enabled, countdown_minutes,
+             exit_popup_enabled, exit_popup_text, background_color, text_color, status)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft')",
+            [
+                $wid, $user->sub ?? null,
+                $s['topic'], $s['headline'] ?? $s['topic'],
+                $s['subheadline'] ?? '', $s['script'],
+                '', $voiceProvider,
+                $duration,
+                1, $ctaTs,
+                $s['cta_text'] ?? 'Jetzt sichern!',
+                $s['cta_url'] ?? '',
+                !empty($s['countdown']) ? 1 : 0,
+                (int)($s['countdown_minutes'] ?? 15),
+                !empty($s['exit_popup_text']) ? 1 : 0,
+                $s['exit_popup_text'] ?? '',
+                $s['bg_color'] ?? '#000000',
+                $s['text_color'] ?? '#FFFFFF',
+            ]
+        );
         $steps[] = 'vsl_created';
         $credits->deduct($user->sub, $wid, self::CREDIT_MAP['script_gen'], "VSL Skript: {$s['topic']}");
 
