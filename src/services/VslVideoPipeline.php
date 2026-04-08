@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando.de — VSL Video Pipeline v2.3
- * v2.3: ★ Sektionsnamen aus echtem Content statt generischer Labels
- * v2.2: Infografik-Slides + KI-Bilder, v2.1: concat demuxer
+ * glulando.de — VSL Video Pipeline v2.4
+ * v2.4: 1280x720 statt 1920x1080 (schneller, kleinere Dateien)
+ * v2.3: Content-Titel, v2.2: Infografik+KI, v2.1: concat demuxer
  */
 
 namespace Glulando\Services;
@@ -47,11 +47,11 @@ class VslVideoPipeline
         $infoSlides = [];
         foreach ($sections as $i => $section) {
             $slideData = InfographicSlideService::extractFromScript($section['text'], $section['title'], 'de');
-            $sectionSlides = InfographicSlideService::generateForLesson($slideData, $i + 1, count($sections), $i, $nicheProfile['theme'] ?? null);
-            $infoSlides = array_merge($infoSlides, $sectionSlides);
-            $cleanup = array_merge($cleanup, $sectionSlides);
+            $sSlides = InfographicSlideService::generateForLesson($slideData, $i + 1, count($sections), $i, $nicheProfile['theme'] ?? null);
+            $infoSlides = array_merge($infoSlides, $sSlides);
+            $cleanup = array_merge($cleanup, $sSlides);
         }
-        $this->plog($vslId, 'Infografik-Slides: ' . count($infoSlides));
+        $this->plog($vslId, 'Slides: ' . count($infoSlides));
 
         $aiImages = [];
         $falKey = IntegrationKeyHelper::getKeySafe('fal', $this->wid);
@@ -74,8 +74,7 @@ class VslVideoPipeline
 
         $allImages = $this->interleave($infoSlides, $aiImages);
         if (count($allImages) < 2) {
-            $this->plog($vslId, 'FAIL: <2 Visuals');
-            @unlink($audioPath); foreach ($cleanup as $f) @unlink($f);
+            $this->plog($vslId, 'FAIL: <2'); @unlink($audioPath); foreach ($cleanup as $f) @unlink($f);
             return ['video_url'=>'','steps'=>$steps,'errors'=>['Zu wenig Visuals']];
         }
         if (count($allImages) > 10) $allImages = array_slice($allImages, 0, 10);
@@ -83,20 +82,19 @@ class VslVideoPipeline
         $steps[] = 'slides_created';
 
         $outFile = self::VID_DIR . '/' . uniqid('vsl_') . '.mp4';
-        $renderOk = $this->renderClipConcat($vslId, $allImages, $audioPath, $outFile, $audioDur);
+        $ok = $this->renderClipConcat($vslId, $allImages, $audioPath, $outFile, $audioDur);
 
-        if (!$renderOk) { $this->plog($vslId, 'Render FAIL'); $errors[] = 'Render'; }
+        if (!$ok) { $this->plog($vslId, 'Render FAIL'); $errors[] = 'Render'; }
         else {
             $vDur = $this->getDuration($outFile);
             $this->plog($vslId, 'Render OK: ' . filesize($outFile) . 'B ' . $vDur . 's');
-            $steps[] = 'video_rendered';
+            $steps[] = 'rendered';
             $bunny = BunnyService::fromWebApp($this->wid);
             if ($bunny) {
                 $this->plog($vslId, 'Upload...');
                 $up = $bunny->uploadFile($outFile, 'VSL: ' . $topic);
                 if ($up['success'] ?? false) {
-                    $videoUrl = $up['embed_url'] ?? '';
-                    $steps[] = 'uploaded';
+                    $videoUrl = $up['embed_url'] ?? ''; $steps[] = 'uploaded';
                     $this->plog($vslId, 'Upload OK: ' . $videoUrl);
                     try { $vid = $up['video_id'] ?? ''; if ($vid && $vDur > 3) { $srt = SrtGeneratorService::fromScript($script, $vDur * 1000); if ($srt) { sleep(2); $bunny->addCaptions($vid, $srt, 'de', 'Deutsch'); } } } catch (\Throwable $e) {}
                 } else { $this->plog($vslId, 'Upload FAIL'); $errors[] = 'Upload'; }
@@ -119,8 +117,9 @@ class VslVideoPipeline
 
         foreach ($images as $idx => $img) {
             $clipFile = self::VID_DIR . '/' . uniqid('clip_') . '.mp4';
+            // v2.4: 1280x720
             exec('ffmpeg -y -loop 1 -t ' . ($durPerSlide + 1) . ' -i ' . escapeshellarg($img)
-                . ' -vf "scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2:black,fps=25"'
+                . ' -vf "scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2:black,fps=25"'
                 . ' -c:v libx264 -preset fast -crf 23 -pix_fmt yuv420p -t ' . $durPerSlide
                 . ' ' . escapeshellarg($clipFile) . ' 2>&1', $out, $code);
             if ($code === 0 && file_exists($clipFile) && filesize($clipFile) > 1000) {
@@ -138,15 +137,11 @@ class VslVideoPipeline
 
         exec('ffmpeg -y -i ' . escapeshellarg($concatFile) . ' -i ' . escapeshellarg($audioPath)
             . ' -c:v copy -c:a aac -b:a 128k -shortest -movflags +faststart ' . escapeshellarg($outFile) . ' 2>&1', $o3, $c3);
-        @unlink($concatFile);
-        foreach ($clipFiles as $cf) @unlink($cf);
+        @unlink($concatFile); foreach ($clipFiles as $cf) @unlink($cf);
         if ($c3 !== 0 || !file_exists($outFile) || filesize($outFile) < 10000) return false;
 
-        // Verify
-        $t1 = max(1, (int)($durPerSlide * 0.5));
-        $t2 = max(2, (int)($durPerSlide * 1.5));
-        $f1 = self::VID_DIR . '/' . uniqid('v_') . '.png';
-        $f2 = self::VID_DIR . '/' . uniqid('v_') . '.png';
+        $t1 = max(1, (int)($durPerSlide * 0.5)); $t2 = max(2, (int)($durPerSlide * 1.5));
+        $f1 = self::VID_DIR . '/' . uniqid('v_') . '.png'; $f2 = self::VID_DIR . '/' . uniqid('v_') . '.png';
         exec('ffmpeg -y -ss ' . $t1 . ' -i ' . escapeshellarg($outFile) . ' -frames:v 1 ' . escapeshellarg($f1) . ' 2>/dev/null');
         exec('ffmpeg -y -ss ' . $t2 . ' -i ' . escapeshellarg($outFile) . ' -frames:v 1 ' . escapeshellarg($f2) . ' 2>/dev/null');
         $ok = (file_exists($f1) && file_exists($f2)) ? (md5_file($f1) !== md5_file($f2)) : false;
@@ -155,9 +150,6 @@ class VslVideoPipeline
         return true;
     }
 
-    /**
-     * v2.3: ★ Sektionsnamen aus erstem Satz statt generischer Labels
-     */
     private function splitScript(string $script, string $headline): array
     {
         $paragraphs = preg_split('/\n{2,}/', trim($script));
@@ -171,10 +163,7 @@ class VslVideoPipeline
             $sections = [];
             for ($i = 0; $i < $target; $i++) {
                 $chunk = array_slice($sentences, $i * $per, $per);
-                if (!empty($chunk)) {
-                    $title = $this->extractTitle($chunk[0]);
-                    $sections[] = ['title' => $title, 'text' => implode(' ', $chunk)];
-                }
+                if (!empty($chunk)) $sections[] = ['title' => $this->extractTitle($chunk[0]), 'text' => implode(' ', $chunk)];
             }
             return $sections;
         }
@@ -186,47 +175,28 @@ class VslVideoPipeline
             $chunk = array_slice($paragraphs, $i * $per, $per);
             if (!empty($chunk)) {
                 $firstSent = preg_split('/(?<=[.!?])\s+/', $chunk[0], 2);
-                $title = $this->extractTitle($firstSent[0] ?? $headline);
-                $sections[] = ['title' => $title, 'text' => implode("\n\n", $chunk)];
+                $sections[] = ['title' => $this->extractTitle($firstSent[0] ?? $headline), 'text' => implode("\n\n", $chunk)];
             }
         }
         return $sections;
     }
 
-    /**
-     * Kurzen Titel aus einem Satz extrahieren (max 50 Zeichen)
-     */
-    private function extractTitle(string $sentence): string
+    private function extractTitle(string $s): string
     {
-        $sentence = trim($sentence);
-        // Satzzeichen am Ende entfernen
-        $sentence = rtrim($sentence, '.!?:,;');
-        // Zu lang? Ersten Teilsatz nehmen
-        if (mb_strlen($sentence) > 50) {
-            $parts = preg_split('/[,\-–—:]/', $sentence, 2);
-            $sentence = trim($parts[0]);
-        }
-        // Immer noch zu lang? Abschneiden
-        if (mb_strlen($sentence) > 50) {
-            $sentence = mb_substr($sentence, 0, 47) . '...';
-        }
-        return $sentence;
+        $s = rtrim(trim($s), '.!?:,;');
+        if (mb_strlen($s) > 50) { $p = preg_split('/[,\-–—:]/', $s, 2); $s = trim($p[0]); }
+        return mb_strlen($s) > 50 ? mb_substr($s, 0, 47) . '...' : $s;
     }
 
-    private function interleave(array $slides, array $aiImages): array
+    private function interleave(array $slides, array $ai): array
     {
-        if (empty($aiImages)) return $slides;
-        if (empty($slides)) return $aiImages;
-        $result = []; $aiIdx = 0;
-        $gap = max(2, (int)ceil(count($slides) / (count($aiImages) + 1)));
-        foreach ($slides as $i => $slide) {
-            $result[] = $slide;
-            if (($i + 1) % $gap === 0 && $aiIdx < count($aiImages)) $result[] = $aiImages[$aiIdx++];
-        }
-        while ($aiIdx < count($aiImages)) $result[] = $aiImages[$aiIdx++];
-        return $result;
+        if (empty($ai)) return $slides; if (empty($slides)) return $ai;
+        $r = []; $ii = 0; $gap = max(2, (int)ceil(count($slides) / (count($ai) + 1)));
+        foreach ($slides as $i => $s) { $r[] = $s; if (($i+1) % $gap === 0 && $ii < count($ai)) $r[] = $ai[$ii++]; }
+        while ($ii < count($ai)) $r[] = $ai[$ii++]; return $r;
     }
 
+    // v2.4: 1280x720
     private function downloadAndResize(string $url): ?string
     {
         if (empty($url)) return null;
@@ -239,12 +209,12 @@ class VslVideoPipeline
         $src = match ($info['mime']) { 'image/jpeg'=>@imagecreatefromjpeg($f), 'image/png'=>@imagecreatefrompng($f), 'image/webp'=>function_exists('imagecreatefromwebp')?@imagecreatefromwebp($f):false, default=>false };
         if ($src) {
             $sW = imagesx($src); $sH = imagesy($src);
-            $dst = imagecreatetruecolor(1920, 1080);
-            $sR = $sW/$sH; $dR = 1920/1080;
+            $dst = imagecreatetruecolor(1280, 720);
+            $sR = $sW/$sH; $dR = 1280/720;
             if ($sR > $dR) { $cH=$sH; $cW=(int)($sH*$dR); $cX=(int)(($sW-$cW)/2); $cY=0; }
             else { $cW=$sW; $cH=(int)($sW/$dR); $cX=0; $cY=(int)(($sH-$cH)/2); }
-            imagecopyresampled($dst, $src, 0, 0, $cX, $cY, 1920, 1080, $cW, $cH);
-            imagejpeg($dst, $f, 90); imagedestroy($src); imagedestroy($dst);
+            imagecopyresampled($dst, $src, 0, 0, $cX, $cY, 1280, 720, $cW, $cH);
+            imagejpeg($dst, $f, 85); imagedestroy($src); imagedestroy($dst);
         }
         return file_exists($f) ? $f : null;
     }
