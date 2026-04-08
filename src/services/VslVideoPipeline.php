@@ -1,8 +1,9 @@
 <?php
 /**
- * glulando.de — VSL Video Pipeline v1.4
- * v1.4: ★ Text-Overlay auf jedem Slide — gesprochener Text wechselt mit Bild
- * v1.3: Max 8, Resize, Retry
+ * glulando.de — VSL Video Pipeline v2.0
+ * v2.0: ★ DIREKTER FFmpeg concat statt EnhancedVideoRenderer
+ *        Der Render-Test bewies: direkter concat funktioniert.
+ *        EnhancedVideoRenderer hatte Bug bei echten Bildern.
  */
 
 namespace Glulando\Services;
@@ -40,273 +41,284 @@ class VslVideoPipeline
         if (!$ttsResult['success']) { $this->plog($vslId, 'TTS FAIL'); return ['video_url'=>'','steps'=>$steps,'errors'=>['TTS fail']]; }
         $steps[] = 'tts_done';
         $audioPath = $ttsResult['file'];
-        $audioDur = (int)($ttsResult['duration_seconds'] ?? 0);
+        $audioDur = $this->getAudioDuration($audioPath);
         $this->plog($vslId, 'TTS OK: ' . filesize($audioPath) . 'B ' . $audioDur . 's');
 
-        // 2) Visuals sammeln (max 8)
-        $allImages = []; $cleanupImages = [];
+        // 2) Bilder sammeln (max 8)
+        $images = []; $cleanup = [];
         $nicheProfile = VisualQualityEngine::nicheProfile($topic);
-        $remaining = self::MAX_IMAGES;
 
-        // 2a) Pexels FOTOS (max 4)
+        // 2a) Pexels Fotos
         $pexels = PexelsService::fromWebApp($this->wid);
         if ($pexels) {
-            $keywords = $nicheProfile['pexels'] ?? ['professional'];
-            $this->plog($vslId, 'Pexels: searching...');
-            foreach (array_slice($keywords, 0, 3) as $kw) {
-                if (count($allImages) >= 4) break;
+            $kws = $nicheProfile['pexels'] ?? ['nature calm'];
+            $this->plog($vslId, 'Pexels...');
+            foreach (array_slice($kws, 0, 3) as $kw) {
+                if (count($images) >= 4) break;
                 $photos = $pexels->searchPhotos($kw, 2, 'landscape');
-                foreach ($photos as $photo) {
-                    if (count($allImages) >= 4) break;
-                    $f = $this->downloadAndResize($photo['url'] ?? '', 'pexels');
-                    if ($f) { $allImages[] = $f; $cleanupImages[] = $f; }
+                foreach ($photos as $p) {
+                    if (count($images) >= 4) break;
+                    $f = $this->downloadAndResize($p['url'] ?? '');
+                    if ($f) { $images[] = $f; $cleanup[] = $f; }
                 }
                 usleep(300000);
             }
-            $remaining -= count($allImages);
-            $this->plog($vslId, 'Pexels: ' . count($allImages));
+            $this->plog($vslId, 'Pexels: ' . count($images));
         }
 
-        // 2b) fal.ai (max 2)
+        // 2b) fal.ai KI-Bilder
         $falKey = IntegrationKeyHelper::getKeySafe('fal', $this->wid);
-        if ($falKey && $remaining > 0) {
-            $aiCount = 0;
+        if ($falKey && count($images) < self::MAX_IMAGES) {
             try {
                 $fal = new FalAiService($falKey);
-                $prompts = VisualQualityEngine::aiImagePrompts($headline, mb_substr($script, 0, 400), $nicheProfile['category'] ?? 'general', $nicheProfile['style'] ?? 'professional', min(2, $remaining));
-                $this->plog($vslId, 'fal.ai: ' . count($prompts) . ' prompts');
+                $prompts = VisualQualityEngine::aiImagePrompts($headline, mb_substr($script, 0, 400), $nicheProfile['category'] ?? 'general', $nicheProfile['style'] ?? 'professional', 2);
+                $this->plog($vslId, 'fal.ai: ' . count($prompts));
                 foreach ($prompts as $prompt) {
-                    $result = $fal->generateImage($prompt, ['model' => 'fal-ai/flux/schnell', 'size' => 'landscape_16_9']);
-                    if (($result['success'] ?? false) && isset($result['data']['images'][0]['url'])) {
-                        $f = $this->downloadAndResize($result['data']['images'][0]['url'], 'ai');
-                        if ($f) { $allImages[] = $f; $cleanupImages[] = $f; $aiCount++; }
+                    $r = $fal->generateImage($prompt, ['model'=>'fal-ai/flux/schnell','size'=>'landscape_16_9']);
+                    if (($r['success'] ?? false) && isset($r['data']['images'][0]['url'])) {
+                        $f = $this->downloadAndResize($r['data']['images'][0]['url']);
+                        if ($f) { $images[] = $f; $cleanup[] = $f; }
                     }
                 }
-                $remaining -= $aiCount;
-                $this->plog($vslId, 'AI: ' . $aiCount);
-            } catch (\Throwable $e) { $this->plog($vslId, 'fal skip: ' . $e->getMessage()); }
+                $this->plog($vslId, 'AI: ' . count($images));
+            } catch (\Throwable $e) { $this->plog($vslId, 'fal skip'); }
         }
 
-        // 2c) Infografik-Akzente (max 2)
-        $infoSlides = [];
-        if ($remaining > 0) {
-            $slideData = InfographicSlideService::extractFromScript($script, $headline, 'de');
-            $infoSlides = InfographicSlideService::generateForLesson($slideData, 1, 1, -1, $nicheProfile['theme'] ?? null);
-            $infoSlides = array_slice($infoSlides, 0, min(2, $remaining));
-            $cleanupImages = array_merge($cleanupImages, $infoSlides);
-            $this->plog($vslId, 'Infographic: ' . count($infoSlides));
-        }
+        // 2c) Infografik-Slides
+        if (count($images) < self::MAX_IMAGES) {
+            $sd = InfographicSlideService::extractFromScript($script, $headline, 'de');
+            $info = InfographicSlideService::generateForLesson($sd, 1, 1, -1, $nicheProfile['theme'] ?? null);
+            $info = array_slice($info, 0, min(2, self::MAX_IMAGES - count($images)));
+            $cleanup = array_merge($cleanup, $info);
+        } else { $info = []; }
 
-        $allImages = $this->shuffleVisuals($allImages, $infoSlides);
-
-        if (count($allImages) < 2) {
-            $r = new VideoRenderService();
-            $fb = $r->generateSlideImage($headline, '', ['bg_color_1'=>'#0F172A','bg_color_2'=>'#1E40AF']);
-            if ($fb) { $allImages[] = $fb; $cleanupImages[] = $fb; }
-        }
-
-        // ★ v1.4: Text-Overlay auf jedes Bild brennen
-        $textSegments = $this->extractTextSegments($script, count($allImages));
-        foreach ($allImages as $i => $imgPath) {
-            $text = isset($textSegments[$i]) ? $textSegments[$i] : '';
-            if (!empty($text) && !str_contains($imgPath, 'slide_')) {
-                // Nur auf Fotos/AI-Bilder, nicht auf Infografik-Slides (die haben schon Text)
-                $this->burnTextOverlay($imgPath, $text);
+        // 2d) Mischen + Text-Overlay
+        $images = $this->shuffleVisuals($images, $info);
+        $textSegs = $this->extractTextSegments($script, count($images));
+        foreach ($images as $i => $img) {
+            if (isset($textSegs[$i]) && !str_contains($img, 'slide_')) {
+                $this->burnTextOverlay($img, $textSegs[$i]);
             }
         }
-        $this->plog($vslId, 'Total visuals: ' . count($allImages) . ' mit Text-Overlay');
+
+        if (count($images) < 2) {
+            $this->plog($vslId, 'FAIL: weniger als 2 Bilder');
+            @unlink($audioPath);
+            return ['video_url'=>'','steps'=>$steps,'errors'=>['Zu wenig Bilder']];
+        }
+        $this->plog($vslId, 'Visuals: ' . count($images) . ' mit Text');
         $steps[] = 'slides_created';
 
-        // 3) Render
-        $renderer = new EnhancedVideoRenderer($this->wid, 'de');
-        $videoResult = $renderer->render($audioPath, [
-            'title' => '', 'topic' => $topic,
-            'chapter_number' => 1, 'total_chapters' => 1,
-            'images' => $allImages,
-            'visual' => ['use_broll' => false, 'broll_clips' => 0],
-        ]);
+        // 3) ★ DIREKTER FFmpeg concat — KEIN EnhancedVideoRenderer
+        $outFile = self::VID_DIR . '/' . uniqid('vsl_') . '.mp4';
+        $renderOk = $this->renderDirect($images, $audioPath, $outFile, $audioDur);
 
-        if (!($videoResult['success'] ?? false)) {
-            $this->plog($vslId, 'Render FAIL (1): ' . ($videoResult['error'] ?? '?'));
-            $half = array_slice($allImages, 0, (int)ceil(count($allImages) / 2));
-            $this->plog($vslId, 'Retry mit ' . count($half) . '...');
-            $videoResult = $renderer->render($audioPath, [
-                'title' => '', 'topic' => $topic,
-                'chapter_number' => 1, 'total_chapters' => 1,
-                'images' => $half,
-                'visual' => ['use_broll' => false, 'broll_clips' => 0],
-            ]);
-            if (!($videoResult['success'] ?? false)) {
-                $this->plog($vslId, 'Render FAIL (2): ' . ($videoResult['error'] ?? '?'));
-                $errors[] = 'Render: ' . ($videoResult['error'] ?? '?');
-            }
+        if (!$renderOk) {
+            $this->plog($vslId, 'Render FAIL — retry mit ' . (int)ceil(count($images)/2) . ' Bildern');
+            $images = array_slice($images, 0, (int)ceil(count($images) / 2));
+            $renderOk = $this->renderDirect($images, $audioPath, $outFile, $audioDur);
         }
 
-        if ($videoResult['success'] ?? false) {
+        if (!$renderOk) {
+            $this->plog($vslId, 'Render FAIL komplett');
+            $errors[] = 'Render fehlgeschlagen';
+        } else {
+            $vDur = $this->getAudioDuration($outFile);
+            $this->plog($vslId, 'Render OK: ' . filesize($outFile) . 'B ' . $vDur . 's DIREKT-CONCAT');
             $steps[] = 'video_rendered';
-            $this->plog($vslId, 'Render OK: ' . filesize($videoResult['file']) . 'B ' . ($videoResult['duration_seconds'] ?? 0) . 's mode=' . ($videoResult['render_mode'] ?? '?'));
 
+            // 4) Bunny Upload
             $bunny = BunnyService::fromWebApp($this->wid);
             if ($bunny) {
                 $this->plog($vslId, 'Upload...');
-                $uploadResult = $bunny->uploadFile($videoResult['file'], 'VSL: ' . $topic);
-                if ($uploadResult['success'] ?? false) {
-                    $videoUrl = $uploadResult['embed_url'] ?? '';
+                $up = $bunny->uploadFile($outFile, 'VSL: ' . $topic);
+                if ($up['success'] ?? false) {
+                    $videoUrl = $up['embed_url'] ?? '';
                     $steps[] = 'uploaded';
                     $this->plog($vslId, 'Upload OK: ' . $videoUrl);
-                    try { $vid = $uploadResult['video_id'] ?? ''; $vDur = $videoResult['duration_seconds'] ?? 0;
-                        if ($vid && $vDur > 3) { $srt = SrtGeneratorService::fromScript($script, $vDur * 1000); if ($srt) { sleep(2); $bunny->addCaptions($vid, $srt, 'de', 'Deutsch'); $steps[] = 'captions'; } }
+                    try {
+                        $vid = $up['video_id'] ?? '';
+                        if ($vid && $vDur > 3) {
+                            $srt = SrtGeneratorService::fromScript($script, $vDur * 1000);
+                            if ($srt) { sleep(2); $bunny->addCaptions($vid, $srt, 'de', 'Deutsch'); $steps[] = 'captions'; }
+                        }
                     } catch (\Throwable $e) {}
                 } else { $this->plog($vslId, 'Upload FAIL'); $errors[] = 'Upload fail'; }
             }
-            if (isset($videoResult['file'])) @unlink($videoResult['file']);
+            @unlink($outFile);
         }
 
         @unlink($audioPath);
-        foreach ($cleanupImages as $img) { if (file_exists($img)) @unlink($img); }
+        foreach ($cleanup as $f) { if (file_exists($f)) @unlink($f); }
         return ['video_url' => $videoUrl, 'steps' => $steps, 'errors' => $errors];
     }
 
     /**
-     * ★ v1.4: Text-Overlay auf Bild brennen — halbtransparente Box + weisser Text
+     * ★ v2.0: Direkter FFmpeg concat — BEWIESENER Ansatz aus dem Test
+     * Jedes Bild bekommt eigenen Ken-Burns-Effekt, dann concat
      */
+    private function renderDirect(array $images, string $audioPath, string $outFile, int $audioDur): bool
+    {
+        $n = count($images);
+        if ($n < 2 || $audioDur < 3) return false;
+
+        $durPerSlide = $audioDur / $n;
+        $fps = 25;
+        $frames = max(25, (int)ceil($durPerSlide * $fps));
+
+        $inputs = '';
+        $filters = '';
+        $concat = '';
+
+        foreach ($images as $idx => $img) {
+            $inputs .= ' -loop 1 -t ' . ($durPerSlide + 0.5) . ' -i ' . escapeshellarg($img);
+
+            // Abwechselnde Ken Burns Effekte (Zoom-In, Zoom-Out, Pan)
+            $cx = "'iw/2-(iw/zoom/2)'";
+            $cy = "'ih/2-(ih/zoom/2)'";
+            $zoom = match ($idx % 3) {
+                0 => "z='min(zoom+0.0008,1.15)':x={$cx}:y={$cy}",
+                1 => "z='if(eq(on,1),1.15,max(1.001,zoom-0.0008))':x={$cx}:y={$cy}",
+                2 => "z='1.10':x='iw/2-(iw/zoom/2)+((iw/zoom)*0.1)*(on/{$frames}-0.5)':y={$cy}",
+            };
+
+            $filters .= "[{$idx}:v]scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2:black,zoompan={$zoom}:d={$frames}:s=1920x1080:fps={$fps}[v{$idx}];";
+            $concat .= "[v{$idx}]";
+        }
+
+        $filters .= "{$concat}concat=n={$n}:v=1:a=0[vout]";
+
+        // Audio-Index = Anzahl Bild-Inputs
+        $audioIdx = $n;
+
+        $cmd = "ffmpeg -y{$inputs} -i " . escapeshellarg($audioPath)
+            . " -filter_complex \"{$filters}\""
+            . " -map \"[vout]\" -map {$audioIdx}:a"
+            . " -c:v libx264 -preset fast -crf 23 -c:a aac -b:a 128k"
+            . " -shortest -pix_fmt yuv420p -movflags +faststart"
+            . " " . escapeshellarg($outFile) . " 2>&1";
+
+        // Log den FFmpeg-Befehl fuer Debugging
+        @file_put_contents(self::LOG_FILE, "CMD: " . mb_substr($cmd, 0, 500) . "...\n", FILE_APPEND | LOCK_EX);
+
+        exec($cmd, $output, $code);
+
+        if ($code !== 0 || !file_exists($outFile) || filesize($outFile) < 10000) {
+            $errLines = array_slice($output, -5);
+            @file_put_contents(self::LOG_FILE, "FFmpeg ERROR: " . implode("\n", $errLines) . "\n", FILE_APPEND | LOCK_EX);
+            return false;
+        }
+
+        // ★ Verifizierung: Frames an verschiedenen Zeitpunkten vergleichen
+        $checkT1 = max(1, (int)($durPerSlide * 0.5));
+        $checkT2 = max(2, (int)($durPerSlide * 1.5));
+        $f1 = self::VID_DIR . '/' . uniqid('chk1_') . '.png';
+        $f2 = self::VID_DIR . '/' . uniqid('chk2_') . '.png';
+        exec("ffmpeg -y -ss {$checkT1} -i " . escapeshellarg($outFile) . " -frames:v 1 " . escapeshellarg($f1) . " 2>/dev/null");
+        exec("ffmpeg -y -ss {$checkT2} -i " . escapeshellarg($outFile) . " -frames:v 1 " . escapeshellarg($f2) . " 2>/dev/null");
+        $h1 = file_exists($f1) ? md5_file($f1) : 'x';
+        $h2 = file_exists($f2) ? md5_file($f2) : 'y';
+        @unlink($f1); @unlink($f2);
+
+        $different = ($h1 !== $h2);
+        @file_put_contents(self::LOG_FILE, "VERIFY: t={$checkT1}s vs t={$checkT2}s " . ($different ? 'DIFFERENT (OK!)' : 'SAME (BUG!)') . "\n", FILE_APPEND | LOCK_EX);
+
+        return true;
+    }
+
     private function burnTextOverlay(string $imagePath, string $text): void
     {
         $text = trim($text);
         if (empty($text) || mb_strlen($text) < 10) return;
-
         $info = @getimagesize($imagePath);
         if (!$info) return;
-
-        $src = match ($info['mime']) {
-            'image/jpeg' => @imagecreatefromjpeg($imagePath),
-            'image/png' => @imagecreatefrompng($imagePath),
-            default => false,
-        };
+        $src = match ($info['mime']) { 'image/jpeg'=>@imagecreatefromjpeg($imagePath), 'image/png'=>@imagecreatefrompng($imagePath), default=>false };
         if (!$src) return;
-
         $w = imagesx($src); $h = imagesy($src);
         $font = file_exists(self::FONT_REG) ? self::FONT_REG : self::FONT;
 
-        // Text auf max 2 Zeilen kuerzen
-        $maxChars = 80;
-        if (mb_strlen($text) > $maxChars) {
-            $text = mb_substr($text, 0, $maxChars);
-            $lastSpace = mb_strrpos($text, ' ');
-            if ($lastSpace > 40) $text = mb_substr($text, 0, $lastSpace);
-            $text .= '...';
-        }
-
-        // Text umbrechen
-        $fontSize = 28;
-        $maxWidth = $w - 120;
-        $wrapped = $this->wrapText($text, $font, $fontSize, $maxWidth);
+        if (mb_strlen($text) > 80) { $text = mb_substr($text, 0, 80); $ls = mb_strrpos($text, ' '); if ($ls > 40) $text = mb_substr($text, 0, $ls); $text .= '...'; }
+        $wrapped = $this->wrapText($text, $font, 28, $w - 120);
         $lines = explode("\n", $wrapped);
-        $lineCount = count($lines);
-
-        // Box-Hoehe berechnen
-        $lineH = 42;
-        $boxH = ($lineCount * $lineH) + 50;
+        $boxH = (count($lines) * 42) + 50;
         $boxY = $h - $boxH;
 
-        // Halbtransparente schwarze Box
         $overlay = imagecolorallocatealpha($src, 0, 0, 0, 50);
         imagefilledrectangle($src, 0, $boxY, $w, $h, $overlay);
-
-        // Akzent-Linie oben
         $accent = imagecolorallocate($src, 99, 102, 241);
         imagefilledrectangle($src, 0, $boxY, $w, $boxY + 3, $accent);
-
-        // Weisser Text
         $white = imagecolorallocate($src, 255, 255, 255);
         $textY = $boxY + 30;
-        foreach ($lines as $line) {
-            imagettftext($src, $fontSize, 0, 60, $textY, $white, $font, trim($line));
-            $textY += $lineH;
-        }
+        foreach ($lines as $line) { imagettftext($src, 28, 0, 60, $textY, $white, $font, trim($line)); $textY += 42; }
 
-        // Speichern
-        if ($info['mime'] === 'image/png') { imagepng($src, $imagePath); }
-        else { imagejpeg($src, $imagePath, 92); }
+        if ($info['mime'] === 'image/png') imagepng($src, $imagePath); else imagejpeg($src, $imagePath, 92);
         imagedestroy($src);
     }
 
-    /**
-     * Script in N gleichgrosse Text-Segmente splitten
-     */
     private function extractTextSegments(string $script, int $count): array
     {
-        $sentences = preg_split('/(?<=[.!?])\s+/', trim($script));
-        $sentences = array_values(array_filter($sentences, fn($s) => mb_strlen(trim($s)) > 15));
-
-        if (empty($sentences)) return array_fill(0, $count, '');
-        if ($count < 1) $count = 1;
-
-        $perSegment = max(1, (int)ceil(count($sentences) / $count));
-        $segments = [];
+        $sents = preg_split('/(?<=[.!?])\s+/', trim($script));
+        $sents = array_values(array_filter($sents, fn($s) => mb_strlen(trim($s)) > 15));
+        if (empty($sents) || $count < 1) return array_fill(0, max(1,$count), '');
+        $per = max(1, (int)ceil(count($sents) / $count));
+        $segs = [];
         for ($i = 0; $i < $count; $i++) {
-            $chunk = array_slice($sentences, $i * $perSegment, $perSegment);
-            if (!empty($chunk)) {
-                // Ersten Satz als Kernaussage nehmen
-                $segments[] = $chunk[0];
-            } else {
-                $segments[] = '';
-            }
+            $chunk = array_slice($sents, $i * $per, $per);
+            $segs[] = !empty($chunk) ? $chunk[0] : '';
         }
-        return $segments;
+        return $segs;
     }
 
     private function wrapText(string $text, string $font, int $size, int $maxW): string
     {
-        $words = explode(' ', $text);
-        $lines = []; $line = '';
+        $words = explode(' ', $text); $lines = []; $line = '';
         foreach ($words as $w) {
             $test = $line ? "$line $w" : $w;
             $box = @imagettfbbox($size, 0, $font, $test);
-            if ($box && abs($box[2] - $box[0]) > $maxW && $line) {
-                $lines[] = $line; $line = $w;
-            } else { $line = $test; }
+            if ($box && abs($box[2]-$box[0]) > $maxW && $line) { $lines[] = $line; $line = $w; } else { $line = $test; }
         }
         if ($line) $lines[] = $line;
         return implode("\n", $lines);
     }
 
-    private function downloadAndResize(string $url, string $prefix): ?string
+    private function downloadAndResize(string $url): ?string
     {
         if (empty($url)) return null;
-        $imgData = @file_get_contents($url);
-        if (!$imgData || strlen($imgData) < 1000) return null;
-        $tmpFile = self::VID_DIR . '/' . uniqid($prefix . '_') . '.jpg';
-        file_put_contents($tmpFile, $imgData);
-        $info = @getimagesize($tmpFile);
-        if (!$info) { @unlink($tmpFile); return null; }
-        $srcW = $info[0]; $srcH = $info[1];
-        if ($srcW > 1920 || $srcH > 1080) {
-            $src = match ($info['mime']) { 'image/jpeg'=>@imagecreatefromjpeg($tmpFile), 'image/png'=>@imagecreatefrompng($tmpFile), 'image/webp'=>function_exists('imagecreatefromwebp')?@imagecreatefromwebp($tmpFile):false, default=>false };
-            if ($src) {
-                $dst = imagecreatetruecolor(1920, 1080);
-                $srcR = $srcW / $srcH; $dstR = 1920 / 1080;
-                if ($srcR > $dstR) { $cH=$srcH; $cW=(int)($srcH*$dstR); $cX=(int)(($srcW-$cW)/2); $cY=0; }
-                else { $cW=$srcW; $cH=(int)($srcW/$dstR); $cX=0; $cY=(int)(($srcH-$cH)/2); }
-                imagecopyresampled($dst, $src, 0, 0, $cX, $cY, 1920, 1080, $cW, $cH);
-                imagejpeg($dst, $tmpFile, 90);
-                imagedestroy($src); imagedestroy($dst);
-            }
+        $data = @file_get_contents($url);
+        if (!$data || strlen($data) < 1000) return null;
+        $f = self::VID_DIR . '/' . uniqid('vsl_img_') . '.jpg';
+        file_put_contents($f, $data);
+        $info = @getimagesize($f);
+        if (!$info) { @unlink($f); return null; }
+        // Immer auf exakt 1920x1080 bringen
+        $src = match ($info['mime']) { 'image/jpeg'=>@imagecreatefromjpeg($f), 'image/png'=>@imagecreatefrompng($f), 'image/webp'=>function_exists('imagecreatefromwebp')?@imagecreatefromwebp($f):false, default=>false };
+        if ($src) {
+            $sW = imagesx($src); $sH = imagesy($src);
+            $dst = imagecreatetruecolor(1920, 1080);
+            $sR = $sW/$sH; $dR = 1920/1080;
+            if ($sR > $dR) { $cH=$sH; $cW=(int)($sH*$dR); $cX=(int)(($sW-$cW)/2); $cY=0; }
+            else { $cW=$sW; $cH=(int)($sW/$dR); $cX=0; $cY=(int)(($sH-$cH)/2); }
+            imagecopyresampled($dst, $src, 0, 0, $cX, $cY, 1920, 1080, $cW, $cH);
+            imagejpeg($dst, $f, 90);
+            imagedestroy($src); imagedestroy($dst);
         }
-        return file_exists($tmpFile) ? $tmpFile : null;
+        return file_exists($f) ? $f : null;
     }
 
     private function shuffleVisuals(array $photos, array $infos): array
     {
         if (empty($photos)) return $infos;
         if (empty($infos)) return $photos;
-        $result = []; $ii = 0;
+        $r = []; $ii = 0;
         $gap = max(2, (int)ceil(count($photos) / (count($infos) + 1)));
-        foreach ($photos as $i => $p) {
-            $result[] = $p;
-            if (($i + 1) % $gap === 0 && $ii < count($infos)) $result[] = $infos[$ii++];
-        }
-        while ($ii < count($infos)) $result[] = $infos[$ii++];
-        return $result;
+        foreach ($photos as $i => $p) { $r[] = $p; if (($i+1) % $gap === 0 && $ii < count($infos)) $r[] = $infos[$ii++]; }
+        while ($ii < count($infos)) $r[] = $infos[$ii++];
+        return $r;
+    }
+
+    private function getAudioDuration(string $f): int
+    {
+        $o = shell_exec("ffprobe -v error -show_entries format=duration -of csv=p=0 " . escapeshellarg($f) . " 2>/dev/null");
+        return (int)round((float)trim($o ?: '0'));
     }
 }
