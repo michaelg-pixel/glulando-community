@@ -1,132 +1,57 @@
 # 💰 Pricing-Strategie
 
-## Kernprinzip
+## Modell: Flat-Price BYOK (Bring Your Own Key)
 
-```
-Monatsbeitrag = Plattform mieten (nach Community-Größe)
-Credits       = KI nutzen (pay as you go, optional)
-```
+Ein Preis. Alle Features. Keine Credits, keine Pläne.
 
-Kein Admin zahlt für KI die er nicht nutzt.
-Wer KI will, kauft Credits. Wer nur die Plattform braucht, zahlt wenig.
-
----
-
-## Monatliche Abo-Preise (nach Community-Größe)
-
-| Plan | Members | Preis/Monat | KI inklusive |
-|---|---|---|---|
-| Starter | bis 25 | €19 | ❌ nur Plattform |
-| Growth | bis 100 | €39 | ❌ nur Plattform |
-| Pro | bis 300 | €69 | ❌ nur Plattform |
-| Scale | bis 1.000 | €119 | ❌ nur Plattform |
-
-**KI ist immer optional — wird über Credits separat bezahlt.**
+| | |
+|---|---|
+| **Monatspreis** | €67/Monat (netto) |
+| **Affiliate-Provision** | 20% (~€13,40/M recurring) |
+| **Digistore24-Gebühr** | ~€6,30/M |
+| **Dir bleibt netto** | ~€47,30/M pro Admin |
 
 ---
 
-## Was im Monatsbeitrag inklusive ist
+## Was ist enthalten
 
-```
-✅ Community Feed (Posts, Likes, Kommentare)
-✅ Kurse & Webinare (erstellen + ansehen)
-✅ Member-Verwaltung
-✅ Funnel Builder (manuell)
-✅ VSL, Landing Pages (manuell)
-✅ SmartBooking
-✅ SmartCRM (manuell)
-✅ Dashboard & Analytics
-✅ Eigene Domain
-✅ Branding (Logo, Farben)
-✅ Support-System
-```
+- Vollständiger Zugang zu allen Glulando-Features
+- Community, Kurse, Webinare, VSLs, Funnels, Landing Pages
+- KI-Features laufen mit den **eigenen API-Keys des Admins**
+- Kein Credit-Tracking, keine Verbrauchslimits
+- Member-Credit-System bleibt als optionales Admin-Feature
 
----
+## API-Keys (BYOK)
 
-## Was Credits kostet (KI-Features)
+Der Admin hinterlegt seine eigenen Keys unter `/admin/integrations`:
 
-```
-💎 KI-Begrüßung neuer Members (pulsierende Bubble)
-💎 KI-Navigation (AI-First Shell)
-💎 KI-Chat für Members (ab 6. Nachricht/Tag)
-💎 KI-Presence (Erinnerungen, Check-ins, Kommentare)
-💎 Content-Generierung (Webinar, Kurs, VSL, Texte)
-💎 Voice-Over (ElevenLabs)
-💎 Bild-Generierung
-💎 Video-Rendering
-💎 Auto-Pilot Mode
-💎 ContentFlow KI-Features
-💎 SmartCRM KI-Analyse
-```
+| Anbieter | Zweck |
+|---|---|
+| Gemini / OpenAI / Claude | KI-Generierungen (Text) |
+| ElevenLabs | Voice-Over |
+| fal.ai | Bild- / Video-Generierung |
+| Bunny.net | Video-CDN |
+| Stripe / Digistore24 | Zahlungen für eigene Members |
+| Mailjet | Transaktions-Emails |
+
+Kein Key hinterlegt → Feature deaktiviert, Admin wird informiert.
 
 ---
 
-## KI-Chat Regelung (Members)
+## Launch: Lifetime Deal (optional)
 
-```
-Bis 5 Nachrichten/Tag pro Member → kostenlos (Admin-Abo)
-Ab 6. Nachricht                  → 1 Credit pro 5 Nachrichten
-                                   (läuft über Admin-Credits)
-```
+Einmaliger Frühbucher-Preis zum Launch:
 
-Der Member zahlt nie direkt — der Admin trägt die KI-Kosten seiner Community.
-
----
-
-## Credit-Pakete (Zukauf)
-
-| Paket | Credits | Preis | Preis/Credit |
-|---|---|---|---|
-| Small | 100 | €9 | €0,09 |
-| Medium | 300 | €24 | €0,08 |
-| Large | 1.000 | €69 | €0,069 |
-| XL | 3.000 | €179 | €0,060 |
-
-Credits verfallen nie und kumulieren sich.
+| | |
+|---|---|
+| **Lifetime-Preis** | €497 einmalig |
+| **Entspricht** | ~7 Monate |
+| **Affiliate** | 20% = ~€99 einmalig |
 
 ---
 
-## Zwei Admin-Typen
+## Affiliate-Programm
 
-**Typ A — "Nur Plattform"**
-Zahlt €19–€119/Monat. Klassische Navigation. Keine KI.
-Community läuft normal. Kein Credit-Verbrauch.
-
-**Typ B — "KI-First Community"**
-Aktiviert die KI-Bubble + KI-Features.
-Zahlt Abo + Credits nach Verbrauch.
-Members werden persönlich durch die Community geführt — in der Stimme des Coaches, 24/7.
-
----
-
-## KI-Features im Admin aktivieren/deaktivieren
-
-```
-Admin-Einstellungen → KI für meine Community:
-
-KI-Begrüßung neuer Members    [OFF] ←→ [ON]
-KI-Navigation (Bubble)        [OFF] ←→ [ON]
-KI-Chat für Members           [OFF] ←→ [ON]
-KI-Presence (Erinnerungen)    [OFF] ←→ [ON]
-
-⚠️ Aktivierte KI-Features verbrauchen Credits
-```
-
----
-
-## Launch: Lifetime Deals (unverändert)
-
-| Plan | Preis | Entspricht |
-|---|---|---|
-| Starter LTD | €499 | Growth-Plan forever |
-| Professional LTD | €999 | Pro-Plan forever + 3 Add-Ons |
-| Enterprise LTD | €1.999 | Scale-Plan forever + alle Add-Ons |
-
----
-
-## Add-Ons (unverändert)
-
-- SmartBooking: €9/M
-- ContentFlow: €19/M
-- SmartCRM: €15/M
-- VideoClip: €19/M
+- 20% recurring auf €67/Monat = **€13,40/Monat pro geworbener Admin**
+- Abwicklung über Digistore24
+- Auszahlung monatlich, solange der Admin aktiv bleibt
