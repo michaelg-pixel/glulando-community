@@ -1,10 +1,9 @@
 <?php
 /**
- * glulando.de — Bubble Chat Controller v4.7
- * v4.7: + ToolRequestHandler — KI kann tool_request auslösen → Queue-Generierung
- * v4.6: VA-Integration — KI kann Aktionen auf Seiten ausfuehren via ##VA_ACTION##
- * v4.5: Action-Chip Prompt Fix
- * v4.4: PlatformSummaryService
+ * glulando.de — Bubble Chat Controller v4.8
+ * v4.8: Admin-Regeln aktualisiert — Auto-Push-Hinweis, keine Member-Namen, strategischer Fokus
+ * v4.7: + ToolRequestHandler
+ * v4.6: VA-Integration
  */
 
 namespace Glulando\Controllers;
@@ -42,30 +41,9 @@ class BubbleChatController
     private BubbleCreditGuard $guard;
 
     private const SILENT_TYPES = ['admin_home_greeting', 'admin_explore'];
-
-    private const FEMALE_NAMES = [
-        'anna','lena','laura','maria','sarah','julia','lisa','sophie','hannah','lea','emma','nina',
-        'mia','claire','claudia','petra','sabine','monika','andrea','stefanie','katharina','jasmin',
-        'melanie','nadine','jessica','sandra','karin','jennifer','susanne','birgit','anja','tanja',
-        'eva','helga','brigitte','ursula','ingrid','margit','renate','hildegard','gertrude','elfriede',
-        'leonie','amelie','lara','nora','maja','johanna','luisa','alina','selina','valentina','vanessa',
-        'michelle','chantal','mandy','jacqueline','marina','elena','natalia','tatjana','olga','irina',
-    ];
-    private const MALE_NAMES = [
-        'michael','thomas','andreas','stefan','christian','markus','peter','jan','daniel','tobias',
-        'sebastian','alex','alexander','florian','martin','oliver','matthias','max','maximilian',
-        'felix','simon','julian','lukas','tim','ben','noah','leon','paul','luca','nico','niklas',
-        'philipp','david','kevin','dennis','patrick','marc','marco','robert','christoph','hans',
-        'werner','dieter','helmut','manfred','rainer','juergen','horst','walter','heinz','gerhard',
-        'franz','karl','norbert','bernd','uwe','frank','joerg','holger','torsten','dirk','sven',
-        'luigi','giuseppe','giovanni','ibrahim','mehmet','mustafa','ali','hassan','ahmed','mohammed',
-    ];
-    private const AD_KEYWORDS = [
-        'facebook ads','facebook werbung','instagram ads','google ads','tiktok ads',
-        'werbung schalten','werbeanzeige','ad budget','werbebudget','ads schalten',
-        'kampagne starten','retargeting','lookalike','cpm','cpc','roas','conversion',
-        'paid traffic','paid ads','meta ads','youtube ads',
-    ];
+    private const FEMALE_NAMES = ['anna','lena','laura','maria','sarah','julia','lisa','sophie','hannah','lea','emma','nina','mia','claire','claudia','petra','sabine','monika','andrea','stefanie','katharina','jasmin','melanie','nadine','jessica','sandra','karin','jennifer','susanne','birgit','anja','tanja','eva','helga','brigitte','ursula','ingrid','margit','renate','hildegard','gertrude','elfriede','leonie','amelie','lara','nora','maja','johanna','luisa','alina','selina','valentina','vanessa','michelle','chantal','mandy','jacqueline','marina','elena','natalia','tatjana','olga','irina'];
+    private const MALE_NAMES = ['michael','thomas','andreas','stefan','christian','markus','peter','jan','daniel','tobias','sebastian','alex','alexander','florian','martin','oliver','matthias','max','maximilian','felix','simon','julian','lukas','tim','ben','noah','leon','paul','luca','nico','niklas','philipp','david','kevin','dennis','patrick','marc','marco','robert','christoph','hans','werner','dieter','helmut','manfred','rainer','juergen','horst','walter','heinz','gerhard','franz','karl','norbert','bernd','uwe','frank','joerg','holger','torsten','dirk','sven','luigi','giuseppe','giovanni','ibrahim','mehmet','mustafa','ali','hassan','ahmed','mohammed'];
+    private const AD_KEYWORDS = ['facebook ads','facebook werbung','instagram ads','google ads','tiktok ads','werbung schalten','werbeanzeige','ad budget','werbebudget','ads schalten','kampagne starten','retargeting','lookalike','cpm','cpc','roas','conversion','paid traffic','paid ads','meta ads','youtube ads'];
 
     public function __construct()
     {
@@ -82,12 +60,12 @@ class BubbleChatController
         $wid = $GLOBALS['webapp_id'] ?? null;
         if (!$wid) { Response::error('Keine WebApp.', 404); return; }
 
-        $input    = json_decode(file_get_contents('php://input'), true) ?: [];
-        $msg      = trim($input['message'] ?? '');
+        $input = json_decode(file_get_contents('php://input'), true) ?: [];
+        $msg = trim($input['message'] ?? '');
         if (empty($msg) || mb_strlen($msg) > 5000) { Response::error('Nachricht erforderlich.', 422); return; }
 
-        $context  = $input['context'] ?? [];
-        $ctxType  = $context['type'] ?? '';
+        $context = $input['context'] ?? [];
+        $ctxType = $context['type'] ?? '';
         $isSilent = in_array($ctxType, self::SILENT_TYPES);
 
         $creditCheck = $this->guard->checkChatCost($user->sub, $wid);
@@ -98,11 +76,11 @@ class BubbleChatController
             }
         }
 
-        $sentiment  = AgentSentimentService::analyze($msg);
-        $mood       = MoodDetectorService::detect($msg);
+        $sentiment = AgentSentimentService::analyze($msg);
+        $mood = MoodDetectorService::detect($msg);
         $memberLang = MultiLanguageService::detect($msg);
         $intentHint = BubbleEnhancements::detectIntent($msg);
-        $coach      = $this->loadCoachConfig($wid);
+        $coach = $this->loadCoachConfig($wid);
 
         if (!$isSilent && AgentEscalationService::isUserRequesting($msg)) {
             $this->handleEscalation($user->sub, $wid, $msg, 'user_requested');
@@ -110,14 +88,14 @@ class BubbleChatController
             return;
         }
 
-        $userRow  = $this->db->queryOne("SELECT role FROM users WHERE id = ?", [$user->sub]);
+        $userRow = $this->db->queryOne("SELECT role FROM users WHERE id = ?", [$user->sub]);
         $userRole = $userRow->role ?? 'member';
-        $isAdmin  = in_array($userRole, ['admin', 'superadmin']);
+        $isAdmin = in_array($userRole, ['admin', 'superadmin']);
 
         $buddyBlock = ''; $recommendation = null;
         try { $buddyBlock = BubbleEnhancements::checkBuddyMatch($wid, $user->sub, $msg); } catch (\Exception $e) {}
         try {
-            $history   = $this->ai->getChatHistory($wid, $user->sub, 'coach', 10);
+            $history = $this->ai->getChatHistory($wid, $user->sub, 'coach', 10);
             $recentCtx = $msg . ' ' . implode(' ', array_map(fn($h) => $h['content'], array_slice($history, -4)));
             $recommendation = (new ProductRecommendationService())->getBestMatch($wid, $user->sub, $recentCtx);
         } catch (\Exception $e) {}
@@ -136,13 +114,11 @@ class BubbleChatController
         }
 
         $canDo = $context['can_do'] ?? '';
-        if (!empty($canDo)) {
-            try { $vaBlock = VaPromptService::getPromptBlock($canDo); if ($vaBlock) $systemPrompt .= "\n\n" . $vaBlock; } catch (\Throwable $e) {}
-        }
+        if (!empty($canDo)) { try { $vaBlock = VaPromptService::getPromptBlock($canDo); if ($vaBlock) $systemPrompt .= "\n\n" . $vaBlock; } catch (\Throwable $e) {} }
 
-        $fullHistory  = $isSilent ? [] : $this->ai->getChatHistory($wid, $user->sub, 'coach', 20);
-        $anon         = new PromptAnonymizerService();
-        $anonPrompt   = $anon->anonymize($systemPrompt, $user->sub, $wid);
+        $fullHistory = $isSilent ? [] : $this->ai->getChatHistory($wid, $user->sub, 'coach', 20);
+        $anon = new PromptAnonymizerService();
+        $anonPrompt = $anon->anonymize($systemPrompt, $user->sub, $wid);
         $anonMessages = $anon->anonymizeMessages(array_merge($fullHistory, [['role' => 'user', 'content' => $msg]]), $user->sub, $wid);
 
         try {
@@ -151,7 +127,7 @@ class BubbleChatController
 
         $result['content'] = $anon->restore($result['content']);
         $chargeResult = $this->guard->chargeIfNeeded($user->sub, $wid, 'Bubble: ' . mb_substr($msg, 0, 50));
-        $newBalance   = $this->resolveBalance($chargeResult, $isAdmin, $user->sub, $wid);
+        $newBalance = $this->resolveBalance($chargeResult, $isAdmin, $user->sub, $wid);
 
         if (!$isSilent) {
             $this->ai->saveMessage($wid, $user->sub, 'coach', 'user', $msg);
@@ -161,20 +137,13 @@ class BubbleChatController
 
         $responseText = $result['content'];
         if (!$isSilent) { try { $responseText = (new CoachMemoryService())->extractAndSaveFromResponse($user->sub, $wid, $responseText); } catch (\Exception $e) {} }
-
-        // v4.7: tool_request aus KI-Antwort parsen und Tool-Generierung queuen
         try { $responseText = ToolRequestHandler::process($responseText, $wid, $user->sub); } catch (\Throwable $e) {}
 
         Response::success([
-            'message'       => $responseText,
-            'model'         => $result['model'],
-            'tokens'        => $result['tokens_used'],
-            'rag_used'      => $ragUsed,
-            'mood'          => $mood['mood'],
-            'sentiment'     => $sentiment['sentiment'],
-            'lang'          => $memberLang,
-            'coach_name'    => $coach['name'],
-            'credits'       => ['used' => $chargeResult['cost'] ?? 0, 'balance' => $newBalance, 'free_remaining' => $creditCheck['remaining_free'] ?? 0, 'was_free' => $chargeResult['charged'] === false && ($chargeResult['warning'] ?? '') !== 'no_credits'],
+            'message' => $responseText, 'model' => $result['model'], 'tokens' => $result['tokens_used'],
+            'rag_used' => $ragUsed, 'mood' => $mood['mood'], 'sentiment' => $sentiment['sentiment'],
+            'lang' => $memberLang, 'coach_name' => $coach['name'],
+            'credits' => ['used' => $chargeResult['cost'] ?? 0, 'balance' => $newBalance, 'free_remaining' => $creditCheck['remaining_free'] ?? 0, 'was_free' => $chargeResult['charged'] === false && ($chargeResult['warning'] ?? '') !== 'no_credits'],
             'pii_protected' => $anon->getReplacementCount(),
         ]);
     }
@@ -186,46 +155,42 @@ class BubbleChatController
         $wid = $GLOBALS['webapp_id'] ?? null;
         if (!$wid) { Response::error('Keine WebApp.', 404); return; }
 
-        $input     = json_decode(file_get_contents('php://input'), true) ?: [];
-        $msg       = trim($input['message'] ?? 'Analysiere dieses Bild.');
-        $imageB64  = $input['image_base64'] ?? '';
+        $input = json_decode(file_get_contents('php://input'), true) ?: [];
+        $msg = trim($input['message'] ?? 'Analysiere dieses Bild.');
+        $imageB64 = $input['image_base64'] ?? '';
         $mediaType = $input['media_type'] ?? 'image/jpeg';
 
         if (empty($imageB64)) { Response::error('Kein Bild vorhanden.', 422); return; }
         if (!in_array($mediaType, ['image/jpeg','image/png','image/gif','image/webp'])) { Response::error('Ungueltiger Bildtyp.', 422); return; }
 
         $cost = 3;
-        $userBalance   = $this->credits->getBalance($user->sub, $wid);
+        $userBalance = $this->credits->getBalance($user->sub, $wid);
         $webappBalance = $this->credits->getWebappBalance($wid);
         if ($userBalance < $cost && $webappBalance < $cost) { Response::error('Nicht genug Credits. Bild-Analyse kostet 3 Credits.', 402); return; }
 
-        $userRow  = $this->db->queryOne("SELECT role FROM users WHERE id = ?", [$user->sub]);
-        $coach    = $this->loadCoachConfig($wid);
-        $un       = $this->db->queryOne("SELECT name, first_name FROM users WHERE id = ?", [$user->sub]);
+        $coach = $this->loadCoachConfig($wid);
+        $un = $this->db->queryOne("SELECT name, first_name FROM users WHERE id = ?", [$user->sub]);
         $userName = $un->first_name ?? ($un->name ?? 'User');
 
-        $systemPrompt  = "Du bist {$coach['name']} — KI-Business-Assistent. Analysiere das hochgeladene Bild.\n";
-        $systemPrompt .= "Admin: {$userName}. Antworte auf Deutsch, klar und praxisnah.\n";
-        $systemPrompt .= "Wenn es sich um eine Werbeanzeige handelt: Analysiere Zielgruppe, Hook, CTA, geschaetzten CPM/CPC und gib konkrete Optimierungsvorschlaege.\n";
-        $systemPrompt .= "GEDAECHTNIS: Wenn der Admin Werbung macht, speichere: [MEMORY:marketing_channel:platform_name]";
+        $systemPrompt = "Du bist {$coach['name']} — KI-Business-Assistent. Analysiere das hochgeladene Bild.\n"
+            . "Admin: {$userName}. Antworte auf Deutsch, klar und praxisnah.\n"
+            . "Wenn es sich um eine Werbeanzeige handelt: Analysiere Zielgruppe, Hook, CTA, geschaetzten CPM/CPC und gib konkrete Optimierungsvorschlaege.\n"
+            . "GEDAECHTNIS: Wenn der Admin Werbung macht, speichere: [MEMORY:marketing_channel:platform_name]";
 
         $apiKey = $this->resolveGeminiKey($wid);
         if (!$apiKey) { Response::error('Kein Gemini API-Key konfiguriert.', 503); return; }
 
         $payload = ['systemInstruction' => ['parts' => [['text' => $systemPrompt]]], 'contents' => [['role' => 'user', 'parts' => [['text' => $msg], ['inline_data' => ['mime_type' => $mediaType, 'data' => $imageB64]]]]], 'generationConfig' => ['temperature' => 0.7, 'maxOutputTokens' => 1500]];
         $url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key={$apiKey}";
-        $ch  = curl_init($url);
+        $ch = curl_init($url);
         curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_POSTFIELDS => json_encode($payload), CURLOPT_HTTPHEADER => ['Content-Type: application/json'], CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 60]);
-        $body     = curl_exec($ch);
-        $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        curl_close($ch);
+        $body = curl_exec($ch); $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch);
 
         if ($httpCode >= 400) { $d = json_decode($body, true); Response::error('Bild-Analyse fehlgeschlagen: ' . ($d['error']['message'] ?? "HTTP {$httpCode}"), 502); return; }
 
-        $decoded    = json_decode($body, true);
-        $text       = $decoded['candidates'][0]['content']['parts'][0]['text'] ?? 'Keine Antwort erhalten.';
-        $tokens     = ($decoded['usageMetadata']['promptTokenCount'] ?? 0) + ($decoded['usageMetadata']['candidatesTokenCount'] ?? 0);
-        $newBalance = 0;
+        $decoded = json_decode($body, true);
+        $text = $decoded['candidates'][0]['content']['parts'][0]['text'] ?? 'Keine Antwort erhalten.';
+        $tokens = ($decoded['usageMetadata']['promptTokenCount'] ?? 0) + ($decoded['usageMetadata']['candidatesTokenCount'] ?? 0);
 
         if ($userBalance >= $cost) {
             $newBalance = $userBalance - $cost;
@@ -246,7 +211,7 @@ class BubbleChatController
 
     private function resolveGeminiKey(int $wid): ?string
     {
-        try { $row = $this->db->queryOne("SELECT wai.api_key_enc FROM webapp_api_integrations wai JOIN api_providers ap ON ap.id = wai.provider_id WHERE wai.webapp_id = ? AND ap.slug = 'gemini' AND wai.active = 1 LIMIT 1", [$wid]); if ($row && !empty($row->api_key_enc)) { $enc = EncryptionService::getInstance(); return $enc->decryptSafe($row->api_key_enc); } } catch (\Throwable $e) {}
+        try { $row = $this->db->queryOne("SELECT wai.api_key_enc FROM webapp_api_integrations wai JOIN api_providers ap ON ap.id = wai.provider_id WHERE wai.webapp_id = ? AND ap.slug = 'gemini' AND wai.active = 1 LIMIT 1", [$wid]); if ($row && !empty($row->api_key_enc)) { return EncryptionService::getInstance()->decryptSafe($row->api_key_enc); } } catch (\Throwable $e) {}
         return getenv('GEMINI_API_KEY') ?: null;
     }
 
@@ -264,16 +229,16 @@ class BubbleChatController
         try { $l = new AgentLearningService(); $tp = $this->extractTopic($msg); if ($tp) $l->learnTopicPopularity($wid, $tp); $l->learnMemberEngagement($wid, $userId, 'bubble_chat'); } catch (\Exception $e) {}
         try {
             $memService = new AgentMemoryService();
-            $admin      = $this->db->queryOne("SELECT user_id FROM webapps WHERE id = ?", [$wid]);
-            $sessionId  = $memService->getOrCreateBubbleSession($userId, $wid, $admin->user_id ?? 0);
+            $admin = $this->db->queryOne("SELECT user_id FROM webapps WHERE id = ?", [$wid]);
+            $sessionId = $memService->getOrCreateBubbleSession($userId, $wid, $admin->user_id ?? 0);
             $memService->saveMessage($sessionId, $userId, $msg, false, $sentiment['sentiment']);
             $memService->saveMessage($sessionId, $admin->user_id ?? 0, $response, true);
             if ($memService->shouldSummarize($sessionId)) {
                 try {
                     if ($this->guard->hasEnough($wid, 'bubble_memory_summary')) {
-                        $msgs2       = $memService->getMessagesForSummary($sessionId);
+                        $msgs2 = $memService->getMessagesForSummary($sessionId);
                         $summaryText = implode("\n", array_map(fn($m) => ($m->is_ai_generated ? 'Coach' : 'User') . ': ' . mb_substr($m->content, 0, 200), $msgs2));
-                        $summaryRes  = $this->ai->chat('Fasse diesen Chat-Verlauf in 2-3 kurzen Saetzen zusammen.', [['role'=>'user','content'=>$summaryText]], 'claude-haiku', $wid, 0.3);
+                        $summaryRes = $this->ai->chat('Fasse diesen Chat-Verlauf in 2-3 kurzen Saetzen zusammen.', [['role'=>'user','content'=>$summaryText]], 'claude-haiku', $wid, 0.3);
                         if (!empty($summaryRes['content'])) { $memService->saveSummary($msgs2[0]->id, $summaryRes['content']); $this->guard->consume($wid, 'bubble_memory_summary', 'Chat-Zusammenfassung'); }
                     }
                 } catch (\Throwable $e) {}
@@ -301,17 +266,12 @@ class BubbleChatController
     {
         $gender = $dbGender;
         if (!$gender && $firstName) { $fn = mb_strtolower(trim($firstName)); if (in_array($fn, self::FEMALE_NAMES, true)) $gender = 'female'; elseif (in_array($fn, self::MALE_NAMES, true)) $gender = 'male'; }
-        switch ($gender) {
-            case 'female':  return "GESCHLECHT: weiblich. Feminine Anrede.";
-            case 'male':    return "GESCHLECHT: maennlich. Maennliche Anrede.";
-            case 'diverse': return "GESCHLECHT: divers. Geschlechtsneutrale Sprache.";
-            default:        return "GESCHLECHT: unbekannt. Neutrale Sprache.";
-        }
+        return match($gender) { 'female' => "GESCHLECHT: weiblich. Feminine Anrede.", 'male' => "GESCHLECHT: maennlich. Maennliche Anrede.", 'diverse' => "GESCHLECHT: divers. Geschlechtsneutrale Sprache.", default => "GESCHLECHT: unbekannt. Neutrale Sprache." };
     }
 
     private function buildToneHint(string $msg): string
     {
-        $l = mb_strtolower($msg); $scores = ['humor' => 0, 'energisch' => 0, 'einfuehlsam' => 0, 'professionell' => 0];
+        $l = mb_strtolower($msg); $scores = ['humor'=>0,'energisch'=>0,'einfuehlsam'=>0,'professionell'=>0];
         if (preg_match('/haha|hehe|lol|xd|😂|🤣|witzig|lustig/', $l)) $scores['humor'] += 3;
         if (preg_match('/mega|krass|hammer|lets go|🔥|💪|🚀/', $l)) $scores['energisch'] += 3;
         if (preg_match('/\b[A-Z]{3,}\b/', $msg)) $scores['energisch'] += 2;
@@ -320,18 +280,14 @@ class BubbleChatController
         if (mb_strlen($msg) > 120) $scores['professionell'] += 1;
         arsort($scores); $top = array_key_first($scores);
         if ($scores[$top] < 2) return '';
-        $hints = ['humor' => 'TON: humorvoll.', 'energisch' => 'TON: energisch!', 'einfuehlsam' => 'TON: einfuehlsam.', 'professionell' => 'TON: professionell.'];
-        return $hints[$top] ?? '';
+        return match($top) { 'humor'=>'TON: humorvoll.', 'energisch'=>'TON: energisch!', 'einfuehlsam'=>'TON: einfuehlsam.', 'professionell'=>'TON: professionell.', default=>'' };
     }
 
     private function buildAdMemoryHint(int $userId, int $wid, string $msg): string
     {
         $l = mb_strtolower($msg); $detected = false;
         foreach (self::AD_KEYWORDS as $kw) { if (mb_strpos($l, $kw) !== false) { $detected = true; break; } }
-        if (!$detected) {
-            try { $existing = $this->db->queryOne("SELECT value FROM coach_memory WHERE user_id = ? AND webapp_id = ? AND key_name LIKE 'marketing%' LIMIT 1", [$userId, $wid]); if ($existing) return "Admin betreibt Werbung ({$existing->value}). Beziehe das ein und frage proaktiv nach Ergebnissen."; } catch (\Throwable $e) {}
-            return '';
-        }
+        if (!$detected) { try { $existing = $this->db->queryOne("SELECT value FROM coach_memory WHERE user_id = ? AND webapp_id = ? AND key_name LIKE 'marketing%' LIMIT 1", [$userId, $wid]); if ($existing) return "Admin betreibt Werbung ({$existing->value}). Beziehe das ein."; } catch (\Throwable $e) {} return ''; }
         return "WERBUNGS-ERKENNUNG: Admin erwaehnt Werbung. Speichere [MEMORY:marketing_channel:kanalname]. Frage nach Budget, Zielgruppe, ROAS.";
     }
 
@@ -364,26 +320,26 @@ class BubbleChatController
 
     private function buildPrompt(array $coach, int $userId, int $wid, array $mood, ?array $rec, string $buddyBlock, string $msg, string $lang='de', string $intentHint='', string $userRole='member'): string
     {
-        $name    = $coach['name'];
+        $name = $coach['name'];
         $isAdmin = in_array($userRole, ['admin','superadmin']);
-        $p       = [];
+        $p = [];
         $toneHint = $this->buildToneHint($msg);
 
         $p[] = $isAdmin
             ? "Du bist {$name} — KI-Business-Assistent. Deutsch, du/dein. Professionell, datengetrieben, proaktiv."
             : "Du bist {$name} — persoenlicher Coach. Deutsch, du/dein. Motivierend, flexibel.";
 
-        if (!empty($coach['persona']))     $p[] = "PERSOENLICHKEIT:\n".$coach['persona'];
+        if (!empty($coach['persona'])) $p[] = "PERSOENLICHKEIT:\n".$coach['persona'];
         if (!empty($coach['base_prompt'])) $p[] = $coach['base_prompt'];
-        if (!empty($toneHint))             $p[] = $toneHint;
-        if (!empty($intentHint))           $p[] = $intentHint;
+        if (!empty($toneHint)) $p[] = $toneHint;
+        if (!empty($intentHint)) $p[] = $intentHint;
         $langHint = MultiLanguageService::getPromptHint($lang,'de');
         if ($langHint) $p[] = $langHint;
         if (!empty($mood['prompt_hint'])) $p[] = $mood['prompt_hint'];
-        if (!empty($buddyBlock))          $p[] = $buddyBlock;
+        if (!empty($buddyBlock)) $p[] = $buddyBlock;
 
         if ($isAdmin) { $db=$this->getAdminDashboardBlock($wid); if($db) $p[]=$db; }
-        else          { $mb=$this->getMemberContextBlock($userId,$wid); if($mb) $p[]=$mb; }
+        else { $mb=$this->getMemberContextBlock($userId,$wid); if($mb) $p[]=$mb; }
 
         $adHint = $this->buildAdMemoryHint($userId, $wid, $msg);
         if ($adHint) $p[] = $adHint;
@@ -396,7 +352,7 @@ class BubbleChatController
 
         if ($rec && !in_array($mood['mood'],['churn','frustration'])) $p[]=(new ProductRecommendationService())->getRecommendationPromptBlock($rec);
 
-        $un       = $this->db->queryOne("SELECT name, first_name, gender FROM users WHERE id = ?", [$userId]);
+        $un = $this->db->queryOne("SELECT name, first_name, gender FROM users WHERE id = ?", [$userId]);
         $userName = $un->first_name ?? ($un->name ?? 'User');
         $p[] = "Sprichst mit: ".$userName.($isAdmin?" (Admin)":"").". Mit Namen ansprechen.";
         $p[] = $this->buildGenderHint($un->gender ?? null, $userName);
@@ -404,26 +360,30 @@ class BubbleChatController
         $creditBalance = $isAdmin ? $this->credits->getWebappBalance($wid) : $this->credits->getBalance($userId, $wid);
         $p[] = "Credits verfuegbar: ".$creditBalance;
         $p[] = $this->getTimeBlock($toneHint);
-
         $p[] = $this->buildRulesBlock($isAdmin);
 
         return implode("\n\n---\n\n", $p);
     }
 
+    /**
+     * v4.8: Admin-Regeln mit Auto-Push-Hinweis + keine Member-Namen + strategischer Fokus
+     */
     private function buildRulesBlock(bool $isAdmin): string
     {
         if ($isAdmin) {
             return "REGELN:\n"
                 . "- ZUERST die Frage vollstaendig beantworten. Keine Rueckfragen statt Antworten.\n"
                 . "- Kurz, Chat-Format. Nutze Plattform-Daten mit konkreten Zahlen.\n"
+                . "- Nenne KEINE einzelnen Member-Namen — nur aggregierte Zahlen (z.B. '5 Members sind 14d+ inaktiv').\n"
+                . "- Push-Notifications, Re-Engagement und Welcome-Nachrichten werden AUTOMATISCH von der KI gesendet — schlage NIEMALS vor, Push an Member zu senden. Das laeuft im Hintergrund.\n"
+                . "- Fokussiere auf: Strategische Analysen, Content-Ideen, Funnel-Optimierung, Kurs-Vorschlaege, Community-Wachstum.\n"
                 . "- GEDAECHTNIS: [MEMORY:Key:Value] max 2/Antwort.\n"
                 . "- AKTIONEN (optional, nur wenn sinnvoller naechster Schritt existiert):\n"
                 . "  Format: ##ACTIONS##[{\"label\":\"Kurzer Button-Text\",\"action\":\"followup\",\"target\":\"Exakte Nachricht die gesendet wird\"}]##ACTIONS##\n"
                 . "  Beispiele:\n"
-                . "  ##ACTIONS##[{\"label\":\"Funnel erstellen\",\"action\":\"followup\",\"target\":\"Erstelle mir einen Funnel fuer mein Angebot\"},{\"label\":\"Mitglieder analysieren\",\"action\":\"followup\",\"target\":\"Zeig mir eine Analyse meiner aktivsten Mitglieder\"}]##ACTIONS##\n"
-                . "  ##ACTIONS##[{\"label\":\"Landing Page bauen\",\"action\":\"followup\",\"target\":\"Hilf mir eine Landing Page zu erstellen\"},{\"label\":\"E-Mail Sequenz\",\"action\":\"followup\",\"target\":\"Erstelle eine E-Mail Sequenz fuer neue Leads\"}]##ACTIONS##\n"
-                . "  VERBOTEN: Generische Fragen wie 'Was moechtest du?' oder 'Welche Themen interessieren dich?' als Aktionen. Jede Aktion muss eine konkrete Handlung ausloesen.\n"
-                . "  VERBOTEN: Aktionen wenn die Antwort bereits vollstaendig ist und kein logischer naechster Schritt folgt.";
+                . "  ##ACTIONS##[{\"label\":\"Funnel erstellen\",\"action\":\"followup\",\"target\":\"Erstelle mir einen Funnel fuer mein Angebot\"},{\"label\":\"Content-Plan\",\"action\":\"followup\",\"target\":\"Erstelle einen Content-Plan fuer die naechste Woche\"}]##ACTIONS##\n"
+                . "  VERBOTEN: Generische Fragen als Aktionen. Jede Aktion muss eine konkrete Handlung ausloesen.\n"
+                . "  VERBOTEN: Aktionen die Push/E-Mail an Member vorschlagen — das macht die Plattform automatisch.";
         }
 
         return "REGELN:\n"
@@ -432,9 +392,7 @@ class BubbleChatController
             . "- GEDAECHTNIS: [MEMORY:Key:Value] max 1/Antwort.\n"
             . "- AKTIONEN (optional, nur wenn sinnvoller naechster Schritt existiert):\n"
             . "  Format: ##ACTIONS##[{\"label\":\"Kurzer Button-Text\",\"action\":\"followup\",\"target\":\"Exakte Nachricht die gesendet wird\"}]##ACTIONS##\n"
-            . "  Beispiele:\n"
-            . "  ##ACTIONS##[{\"label\":\"Trainingsplan erstellen\",\"action\":\"followup\",\"target\":\"Erstelle mir einen Trainingsplan fuer diese Woche\"},{\"label\":\"Fortschritt checken\",\"action\":\"followup\",\"target\":\"Zeig mir meinen bisherigen Fortschritt\"}]##ACTIONS##\n"
-            . "  VERBOTEN: Generische Fragen wie 'Was moechtest du?' als Aktionen. Jede Aktion muss eine konkrete Handlung ausloesen.";
+            . "  VERBOTEN: Generische Fragen als Aktionen. Jede Aktion muss eine konkrete Handlung ausloesen.";
     }
 
     private function isDeferSignal(string $m): bool { $l=mb_strtolower($m); foreach(['spaeter','morgen','naechste woche','nicht jetzt','irgendwann'] as $s){if(mb_strpos($l,$s)!==false)return true;} return false; }
