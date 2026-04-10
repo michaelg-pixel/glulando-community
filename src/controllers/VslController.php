@@ -1,9 +1,8 @@
 <?php
 /**
- * glulando.de — VSL Controller v3.0
+ * glulando.de — VSL Controller v3.1
+ * v3.1: FIX N+1 query in index, FIX Umlaut slugs
  * v3.0: + Button-Design, Footer, Share-Slug, PPTX-Job-Link
- * v2.3: Bugfix — return nach Response::error()
- * v2.2: + Auto-Post in Community bei Veroeffentlichung
  */
 
 namespace Glulando\Controllers;
@@ -27,7 +26,6 @@ class VslController
         Response::success($this->formatVslResponse($v));
     }
 
-    /** GET /vsls/{slug}/by-slug — Public VSL via Slug */
     public function showBySlug(array $params): void
     {
         $webappId = $GLOBALS['webapp_id'] ?? null;
@@ -48,11 +46,13 @@ class VslController
         Response::success($this->formatVslResponse($v));
     }
 
+    /** FIX v3.1: subdomain nur 1x laden statt N+1 */
     public function index(array $params): void
     {
         $user = $this->getAuthUser(); $webapp = $this->getWebApp($user);
         $vsls = $this->db->query("SELECT * FROM vsls WHERE webapp_id = ? ORDER BY created_at DESC", [$webapp->id]);
-        $items = array_map(fn($v) => $this->formatListItem($v, $webapp->id), $vsls ?: []);
+        $subdomain = $webapp->subdomain ?? '';
+        $items = array_map(fn($v) => $this->formatListItem($v, $subdomain), $vsls ?: []);
         Response::success(['vsls' => $items, 'count' => count($items)]);
     }
 
@@ -141,7 +141,6 @@ class VslController
         if (!$v) { Response::error('VSL nicht gefunden.', 404); return; }
         $oldStatus = $v->status;
         $newStatus = ($input['status'] ?? '') === 'published' ? 'published' : 'draft';
-        // Auto-generate slug if missing on publish
         if ($newStatus === 'published' && empty($v->slug)) {
             $slug = $this->generateSlug($webapp->id, $v->title ?: 'vsl');
             $this->db->execute("UPDATE vsls SET status = ?, slug = ? WHERE id = ?", [$newStatus, $slug, $vslId]);
@@ -158,8 +157,11 @@ class VslController
 
     // ─── Helpers ────────────────────────────────────────────
 
+    /** FIX v3.1: Umlaut transliteration for slugs */
     private function generateSlug(int $webappId, string $title): string
     {
+        $map = ['ä'=>'ae','ö'=>'oe','ü'=>'ue','Ä'=>'Ae','Ö'=>'Oe','Ü'=>'Ue','ß'=>'ss'];
+        $title = strtr($title, $map);
         $base = strtolower(trim(preg_replace('/[^a-z0-9]+/i', '-', $title), '-'));
         if (empty($base)) $base = 'vsl';
         $slug = substr($base, 0, 80);
@@ -179,13 +181,10 @@ class VslController
         return true;
     }
 
-    private function formatListItem(object $v, int $webappId): array
+    /** FIX v3.1: subdomain als Parameter statt N+1 query */
+    private function formatListItem(object $v, string $subdomain): array
     {
-        // Build share URL
-        $tenant = $this->db->queryOne("SELECT subdomain FROM webapps WHERE id = ?", [$webappId]);
-        $subdomain = $tenant->subdomain ?? '';
         $shareUrl = $v->slug ? "https://{$subdomain}.glulando.de/vsl/{$v->slug}" : '';
-
         return [
             'id' => $v->id, 'title' => $v->title, 'video_url' => $v->video_url,
             'headline' => $v->headline, 'subheadline' => $v->subheadline,
