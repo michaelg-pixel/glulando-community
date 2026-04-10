@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Community AutoPost Controller v5.3
+ * glulando.de — Community AutoPost Controller v5.4
+ * v5.4: autopost_mode + comment settings fields
  * v5.3: webappId() respektiert $_GET['webapp_id'] + users.active_webapp_id + SuperAdmin
  * v5.2: Fix — Korrekte URLs fuer Kurse/Webinare/VSLs im KI-Prompt
  */
@@ -33,8 +34,8 @@ class CommunityAutoPostController
     public function getConfig(): void
     {
         $user = $this->auth(); $wid = $this->webappId($user);
-        $cfg = $this->db->queryOne("SELECT autopost_enabled, autopost_frequency, autopost_days, autopost_time, autopost_time_end, autopost_tone, autopost_topics, autopost_campaign_type, autopost_use_courses, autopost_use_products, autopost_allow_polls, autopost_allow_challenges, autopost_challenge_credits, autopost_challenge_budget_weekly, autopost_challenge_max_participants, autopost_challenge_2nd_credits, autopost_challenge_participation_credits, autopost_last_run FROM community_ai_config WHERE webapp_id = ?", [$wid]);
-        $defaults = ['autopost_enabled'=>0,'autopost_frequency'=>3,'autopost_days'=>'1,2,3,4,5,6,7','autopost_time'=>'08:00','autopost_time_end'=>'20:00','autopost_tone'=>'','autopost_topics'=>'','autopost_campaign_type'=>'mixed','autopost_use_courses'=>1,'autopost_use_products'=>1,'autopost_allow_polls'=>1,'autopost_allow_challenges'=>1,'autopost_challenge_credits'=>5,'autopost_challenge_budget_weekly'=>20,'autopost_challenge_max_participants'=>10,'autopost_challenge_2nd_credits'=>2,'autopost_challenge_participation_credits'=>1,'autopost_last_run'=>null];
+        $cfg = $this->db->queryOne("SELECT autopost_enabled, autopost_mode, autopost_comment_enabled, autopost_comment_count, autopost_comment_delay_min, autopost_comment_delay_max, autopost_comment_style, autopost_frequency, autopost_days, autopost_time, autopost_time_end, autopost_tone, autopost_topics, autopost_campaign_type, autopost_use_courses, autopost_use_products, autopost_allow_polls, autopost_allow_challenges, autopost_challenge_credits, autopost_challenge_budget_weekly, autopost_challenge_max_participants, autopost_challenge_2nd_credits, autopost_challenge_participation_credits, autopost_last_run FROM community_ai_config WHERE webapp_id = ?", [$wid]);
+        $defaults = ['autopost_enabled'=>0,'autopost_mode'=>'both','autopost_comment_enabled'=>1,'autopost_comment_count'=>2,'autopost_comment_delay_min'=>5,'autopost_comment_delay_max'=>30,'autopost_comment_style'=>'mixed','autopost_frequency'=>3,'autopost_days'=>'1,2,3,4,5,6,7','autopost_time'=>'08:00','autopost_time_end'=>'20:00','autopost_tone'=>'','autopost_topics'=>'','autopost_campaign_type'=>'mixed','autopost_use_courses'=>1,'autopost_use_products'=>1,'autopost_allow_polls'=>1,'autopost_allow_challenges'=>1,'autopost_challenge_credits'=>5,'autopost_challenge_budget_weekly'=>20,'autopost_challenge_max_participants'=>10,'autopost_challenge_2nd_credits'=>2,'autopost_challenge_participation_credits'=>1,'autopost_last_run'=>null];
         $data = $cfg ? (array)$cfg : $defaults;
         $active = $this->db->queryOne("SELECT id, post_id, deadline FROM community_challenges WHERE webapp_id = ? AND status = 'active' LIMIT 1", [$wid]);
         $weeklySpent = $this->db->queryOne("SELECT COALESCE(SUM(credits_spent),0) as t FROM community_challenges WHERE webapp_id = ? AND status='completed' AND evaluated_at >= DATE_SUB(NOW(), INTERVAL 7 DAY)", [$wid]);
@@ -54,15 +55,15 @@ class CommunityAutoPostController
     {
         $user = $this->auth(); $wid = $this->webappId($user);
         $input = json_decode(file_get_contents('php://input'), true) ?: [];
-        $fields = ['autopost_enabled','autopost_frequency','autopost_days','autopost_time','autopost_time_end','autopost_tone','autopost_topics','autopost_campaign_type','autopost_use_courses','autopost_use_products','autopost_allow_polls','autopost_allow_challenges','autopost_challenge_credits','autopost_challenge_budget_weekly','autopost_challenge_max_participants','autopost_challenge_2nd_credits','autopost_challenge_participation_credits'];
+        $fields = ['autopost_enabled','autopost_mode','autopost_comment_enabled','autopost_comment_count','autopost_comment_delay_min','autopost_comment_delay_max','autopost_comment_style','autopost_frequency','autopost_days','autopost_time','autopost_time_end','autopost_tone','autopost_topics','autopost_campaign_type','autopost_use_courses','autopost_use_products','autopost_allow_polls','autopost_allow_challenges','autopost_challenge_credits','autopost_challenge_budget_weekly','autopost_challenge_max_participants','autopost_challenge_2nd_credits','autopost_challenge_participation_credits'];
         $existing = $this->db->queryOne("SELECT id FROM community_ai_config WHERE webapp_id = ?", [$wid]);
         if ($existing) {
             $sets = []; $vals = [];
             foreach ($fields as $f) { if (array_key_exists($f, $input)) { $sets[] = "$f = ?"; $vals[] = $input[$f]; } }
             if (!empty($sets)) { $vals[] = $wid; $this->db->execute("UPDATE community_ai_config SET " . implode(', ', $sets) . ", updated_at = NOW() WHERE webapp_id = ?", $vals); }
         } else {
-            $this->db->insert("INSERT INTO community_ai_config (webapp_id, enabled, autopost_enabled, autopost_frequency, autopost_days, autopost_time, autopost_time_end, autopost_tone, autopost_topics, autopost_campaign_type, autopost_use_courses, autopost_use_products, autopost_allow_polls, autopost_allow_challenges, autopost_challenge_credits, autopost_challenge_budget_weekly, created_at) VALUES (?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())", [
-                $wid, $input['autopost_enabled']??0, $input['autopost_frequency']??3, $input['autopost_days']??'1,2,3,4,5,6,7', $input['autopost_time']??'08:00', $input['autopost_time_end']??'20:00', $input['autopost_tone']??'', $input['autopost_topics']??'', $input['autopost_campaign_type']??'mixed', $input['autopost_use_courses']??1, $input['autopost_use_products']??1, $input['autopost_allow_polls']??1, $input['autopost_allow_challenges']??1, $input['autopost_challenge_credits']??5, $input['autopost_challenge_budget_weekly']??20
+            $this->db->insert("INSERT INTO community_ai_config (webapp_id, enabled, autopost_enabled, autopost_mode, autopost_comment_enabled, autopost_comment_count, autopost_comment_delay_min, autopost_comment_delay_max, autopost_comment_style, autopost_frequency, autopost_days, autopost_time, autopost_time_end, autopost_tone, autopost_topics, autopost_campaign_type, autopost_use_courses, autopost_use_products, autopost_allow_polls, autopost_allow_challenges, autopost_challenge_credits, autopost_challenge_budget_weekly, created_at) VALUES (?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())", [
+                $wid, $input['autopost_enabled']??0, $input['autopost_mode']??'both', $input['autopost_comment_enabled']??1, $input['autopost_comment_count']??2, $input['autopost_comment_delay_min']??5, $input['autopost_comment_delay_max']??30, $input['autopost_comment_style']??'mixed', $input['autopost_frequency']??3, $input['autopost_days']??'1,2,3,4,5,6,7', $input['autopost_time']??'08:00', $input['autopost_time_end']??'20:00', $input['autopost_tone']??'', $input['autopost_topics']??'', $input['autopost_campaign_type']??'mixed', $input['autopost_use_courses']??1, $input['autopost_use_products']??1, $input['autopost_allow_polls']??1, $input['autopost_allow_challenges']??1, $input['autopost_challenge_credits']??5, $input['autopost_challenge_budget_weekly']??20
             ]);
         }
         Response::success(null, 'Gespeichert.');
@@ -133,11 +134,13 @@ class CommunityAutoPostController
     public static function cronAutoPost(): int
     {
         $db = Database::getInstance(); $cs = new CreditService();
-        $configs = $db->query("SELECT c.webapp_id, c.autopost_frequency, c.autopost_days, c.autopost_time, c.autopost_time_end FROM community_ai_config c WHERE c.autopost_enabled = 1 AND c.autopost_frequency > 0");
+        $configs = $db->query("SELECT c.webapp_id, c.autopost_mode, c.autopost_frequency, c.autopost_days, c.autopost_time, c.autopost_time_end FROM community_ai_config c WHERE c.autopost_enabled = 1 AND c.autopost_frequency > 0");
         if (empty($configs)) return 0;
         $now = new \DateTime(); $today = (int)$now->format('N'); $hour = (int)$now->format('H'); $count = 0;
         foreach ($configs as $cfg) {
             $wid = (int)$cfg->webapp_id;
+            $mode = $cfg->autopost_mode ?? 'both';
+            if ($mode === 'comments') continue; // comments-only mode skips post creation
             if (!$cs->webappHasCredits($wid, $cs->getCost('community_autopost', $wid))) continue;
             if (!in_array($today, array_map('intval', explode(',', $cfg->autopost_days ?: '1,2,3,4,5,6,7')))) continue;
             $freq = max(1, (int)($cfg->autopost_frequency ?: 1));
