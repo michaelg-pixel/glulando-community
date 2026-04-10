@@ -1,10 +1,8 @@
 <?php
 /**
- * glulando — Public Routes v6.0
+ * glulando — Public Routes v6.1
+ * v6.1: + GET /api/v1/vsl-public/slug/{slug} (VSL via Share-Link)
  * v6.0: + Agent Document Download (token-based, no auth required)
- *         GET /api/agent-documents/comment/{id} — check if document exists
- *         GET /api/agent-documents/{token}       — download styled HTML
- *         WICHTIG: static route vor wildcard registriert (Bug 2 fix)
  * v5.9: + GET /api/v1/coach-profile
  * v5.8: + GET /api/v1/vsl-public/{id}
  */
@@ -37,12 +35,9 @@ return function ($router) {
 
     $router->get('/join', [JoinController::class, 'show']);
 
-    // ── Agent Documents (öffentlich, Token-geschützt) ─────────────────────
-    // Bug 2 fix: static route VOR wildcard registrieren
     $router->get('/api/agent-documents/comment/{commentId}', [AgentDocumentController::class, 'byComment']);
     $router->get('/api/agent-documents/{token}', [AgentDocumentController::class, 'download']);
 
-    // Auth
     $router->post('/api/v1/auth/register', [AuthController::class, 'register']);
     $router->post('/api/v1/auth/login', [AuthController::class, 'login']);
     $router->post('/api/v1/auth/logout', [AuthController::class, 'logout']);
@@ -64,10 +59,11 @@ return function ($router) {
     $router->post('/api/v1/auth/guest', [GuestController::class, 'enter']);
 
     // Public Content
+    // v6.1: slug-based VSL access (static route before wildcard)
+    $router->get('/api/v1/vsl-public/slug/{slug}', [VslController::class, 'showBySlug']);
     $router->get('/api/v1/vsl-public/{id}', [VslController::class, 'showPublic']);
     $router->get('/api/v1/coach-profile', [CoachProfileController::class, 'showPublic']);
 
-    // Funnel Step Tracking
     $router->post('/api/v1/funnel-step-track', [FunnelStepStatsController::class, 'trackPublic']);
     $router->post('/api/v1/funnel-split-hit', [FunnelSplitTestController::class, 'recordHit']);
     $router->post('/api/v1/funnel-split-convert', [FunnelSplitTestController::class, 'recordConversion']);
@@ -76,7 +72,6 @@ return function ($router) {
     $router->post('/api/v1/cron/funnel-emails', [FunnelAutomationController::class, 'cronEmails']);
     $router->post('/api/v1/webhooks/funnel-optin', [FunnelAutomationController::class, 'webhookOptin']);
 
-    // Webhooks
     $router->post('/api/v1/webhooks/stripe', [BillingController::class, 'stripeWebhook']);
     $router->post('/api/webhooks/stripe', [BillingController::class, 'stripeWebhook']);
     $router->post('/api/v1/webhooks/digistore24', [BillingController::class, 'digistore24Webhook']);
