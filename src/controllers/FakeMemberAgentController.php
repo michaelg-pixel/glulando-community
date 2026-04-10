@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando.de — FakeMemberAgentController v1.0
+ * glulando.de — FakeMemberAgentController v1.1
+ * v1.1: + trigger_keywords support (JSON column)
  * Manages expert agent configuration (specialty, expertise_prompt, capabilities)
- * Extends the existing FakeMemberController without modifying it.
  */
 namespace Glulando\Controllers;
 
@@ -29,14 +29,19 @@ class FakeMemberAgentController
         $wid = $this->wid();
         $agents = $this->db->query(
             "SELECT id, display_name, avatar_url, persona_type, specialty, expertise_prompt,
-                    can_analyze, can_strategize, peer_review_enabled, agent_role, max_response_chars,
-                    bio, writing_style, interests, country, activity_level, is_active
+                    trigger_keywords, can_analyze, can_strategize, peer_review_enabled,
+                    agent_role, max_response_chars, bio, writing_style, interests,
+                    country, activity_level, is_active
              FROM fake_community_members
              WHERE webapp_id = ? ORDER BY (specialty IS NOT NULL) DESC, specialty ASC, display_name ASC",
             [$wid]
         );
 
-        // Activity stats per agent (last 7 days)
+        // Decode trigger_keywords JSON
+        foreach ($agents as &$a) {
+            $a->trigger_keywords = $a->trigger_keywords ? json_decode($a->trigger_keywords, true) : [];
+        }
+
         $stats = $this->db->query(
             "SELECT fake_member_id, activity_type, COUNT(*) as cnt
              FROM fake_member_activities
@@ -86,6 +91,15 @@ class FakeMemberAgentController
             $vals[] = trim(mb_substr($input['expertise_prompt'] ?? '', 0, 2000)) ?: null;
         }
 
+        if (array_key_exists('trigger_keywords', $input)) {
+            $kw = $input['trigger_keywords'];
+            if (is_array($kw)) {
+                $kw = array_values(array_filter(array_map('trim', $kw)));
+                $sets[] = 'trigger_keywords = ?';
+                $vals[] = !empty($kw) ? json_encode($kw, JSON_UNESCAPED_UNICODE) : null;
+            }
+        }
+
         if (isset($input['agent_role'])) {
             if (!in_array($input['agent_role'], self::VALID_ROLES)) {
                 Response::error('Ung\u00fcltige Rolle.', 422);
@@ -95,32 +109,13 @@ class FakeMemberAgentController
             $vals[] = $input['agent_role'];
         }
 
-        if (isset($input['can_analyze'])) {
-            $sets[] = 'can_analyze = ?';
-            $vals[] = (int)(bool)$input['can_analyze'];
-        }
-        if (isset($input['can_strategize'])) {
-            $sets[] = 'can_strategize = ?';
-            $vals[] = (int)(bool)$input['can_strategize'];
-        }
-        if (isset($input['peer_review_enabled'])) {
-            $sets[] = 'peer_review_enabled = ?';
-            $vals[] = (int)(bool)$input['peer_review_enabled'];
-        }
-        if (isset($input['max_response_chars'])) {
-            $sets[] = 'max_response_chars = ?';
-            $vals[] = min(1500, max(100, (int)$input['max_response_chars']));
-        }
+        if (isset($input['can_analyze'])) { $sets[] = 'can_analyze = ?'; $vals[] = (int)(bool)$input['can_analyze']; }
+        if (isset($input['can_strategize'])) { $sets[] = 'can_strategize = ?'; $vals[] = (int)(bool)$input['can_strategize']; }
+        if (isset($input['peer_review_enabled'])) { $sets[] = 'peer_review_enabled = ?'; $vals[] = (int)(bool)$input['peer_review_enabled']; }
+        if (isset($input['max_response_chars'])) { $sets[] = 'max_response_chars = ?'; $vals[] = min(1500, max(100, (int)$input['max_response_chars'])); }
 
-        // Also allow updating bio + writing_style from agent view
-        if (array_key_exists('bio', $input)) {
-            $sets[] = 'bio = ?';
-            $vals[] = trim(mb_substr($input['bio'] ?? '', 0, 500));
-        }
-        if (array_key_exists('writing_style', $input)) {
-            $sets[] = 'writing_style = ?';
-            $vals[] = trim(mb_substr($input['writing_style'] ?? '', 0, 500));
-        }
+        if (array_key_exists('bio', $input)) { $sets[] = 'bio = ?'; $vals[] = trim(mb_substr($input['bio'] ?? '', 0, 500)); }
+        if (array_key_exists('writing_style', $input)) { $sets[] = 'writing_style = ?'; $vals[] = trim(mb_substr($input['writing_style'] ?? '', 0, 500)); }
 
         if (empty($sets)) { Response::error('Keine \u00c4nderungen.', 422); return; }
 
@@ -129,15 +124,12 @@ class FakeMemberAgentController
         Response::success(null, 'Agent aktualisiert.');
     }
 
-    /** POST /api/fake-members/agents/{id}/promote — quick-promote to support agent */
+    /** POST /api/fake-members/agents/{id}/promote */
     public function promote(array $params = []): void
     {
         $id = (int)($params['id'] ?? 0);
         $wid = $this->wid();
-        $m = $this->db->queryOne(
-            "SELECT id, display_name, bio, interests FROM fake_community_members WHERE id = ? AND webapp_id = ?",
-            [$id, $wid]
-        );
+        $m = $this->db->queryOne("SELECT id FROM fake_community_members WHERE id = ? AND webapp_id = ?", [$id, $wid]);
         if (!$m) { Response::error('Nicht gefunden.', 404); return; }
 
         $input = json_decode(file_get_contents('php://input'), true) ?: [];
@@ -157,7 +149,7 @@ class FakeMemberAgentController
         Response::success(['specialty' => $spec, 'label' => self::SPECIALTY_LABELS[$spec] ?? $spec], 'Zum Experten bef\u00f6rdert.');
     }
 
-    /** POST /api/fake-members/agents/{id}/demote — revert to community member */
+    /** POST /api/fake-members/agents/{id}/demote */
     public function demote(array $params = []): void
     {
         $id = (int)($params['id'] ?? 0);
@@ -167,8 +159,8 @@ class FakeMemberAgentController
 
         $this->db->execute(
             "UPDATE fake_community_members SET specialty = NULL, expertise_prompt = NULL,
-             agent_role = 'community_member', can_analyze = 0, can_strategize = 0,
-             peer_review_enabled = 0, max_response_chars = 500 WHERE id = ?",
+             trigger_keywords = NULL, agent_role = 'community_member', can_analyze = 0,
+             can_strategize = 0, peer_review_enabled = 0, max_response_chars = 500 WHERE id = ?",
             [$id]
         );
         Response::success(null, 'Zur\u00fcck zum Community-Mitglied.');
