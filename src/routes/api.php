@@ -1,13 +1,8 @@
 <?php
 /**
- * glulando.de — Route Loader v7.4
+ * glulando.de — Route Loader v7.5
+ * v7.5: + routes-ai-labels.php (KI-Experten Disclosure Labels fuer Members)
  * v7.4: + routes-cross-community.php (KI-Cross-Community-Funnel)
- * v7.3: + routes-refund.php (3-Stufen R\u00fcckgabe-Flow f\u00fcr Kurse)
- * v7.2: + routes-group-invitations.php (Member-zu-Member Gruppeneinladungen)
- * v7.1: + routes-sales.php (Sales-Tracking + Admin-Sales-Stats)
- * v7.0: + routes-gc-autopilot.php (KI-Autopilot f\u00fcr Gruppencoaching)
- * v6.9: + routes-course-tools.php (Kurs-Mini-Tools + Datenpersistenz)
- * v6.8: + routes-tool-data.php (persistente Tool-User-Daten API)
  */
 
 return function (\Glulando\Core\Router $router) {
@@ -25,6 +20,7 @@ return function (\Glulando\Core\Router $router) {
     (require $dir . '/routes-push.php')($router);
     (require $dir . '/routes-group-invitations.php')($router);
     (require $dir . '/routes-cross-community.php')($router);
+    (require $dir . '/routes-ai-labels.php')($router);
     (require $dir . '/routes-proactive.php')($router);
     (require $dir . '/routes-bubble.php')($router);
     (require $dir . '/routes-bubble-enhanced.php')($router);
