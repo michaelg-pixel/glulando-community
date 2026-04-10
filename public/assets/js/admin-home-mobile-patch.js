@@ -1,9 +1,8 @@
 /**
- * glulando — Admin Home Mobile v2.6
+ * glulando — Admin Home Mobile v2.7
+ * v2.7: FIX — Aggressiver Hamburger-Cleanup: entfernt ALLE unbekannten Elemente aus #ah-bar
  * v2.6: FIX — Hamburger-Button (.ahm-hb) entfernt aus Header + CSS
  * v2.5: Chat-Schrift nochmal groesser (17px Bubbles, 16px Buttons)
- * v2.4: Professionelle Mobile-Typografie
- * v2.2: Swipe-Fix
  */
 (function(){
 if(window.innerWidth > 768) return;
@@ -22,8 +21,12 @@ var CSS = [
 '.ahm-me{background:rgba(168,85,247,0.12);color:#a78bfa;border:1px solid rgba(168,85,247,0.25)}',
 'body:not(.dark) .ahm-cr{background:rgba(30,64,175,0.08);color:#1E40AF;border-color:rgba(30,64,175,0.2)}',
 'body:not(.dark) .ahm-me{background:rgba(99,102,241,0.08);color:#4f46e5;border-color:rgba(99,102,241,0.2)}',
-/* v2.6: Hamburger-Button komplett versteckt */
+/* v2.7: Alle moeglichen Hamburger-Klassen versteckt */
 '.ahm-hb{display:none!important}',
+'#ah-bar #ba-quick-toggle{display:none!important}',
+'#ah-bar .ba-topbar-btn{display:none!important}',
+'#ah-bar .menu-toggle{display:none!important}',
+'#ah-bar #menu-toggle{display:none!important}',
 
 /* Overlay + Drawer */
 '.ahm-ov{position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,0.5);z-index:900;opacity:0;pointer-events:none;transition:opacity .3s}',
@@ -112,11 +115,32 @@ function closeDr(){
     document.querySelector('.ahm-ov')?.classList.remove('show');
 }
 
-/* v2.6: Hamburger-Cleanup — entfernt .ahm-hb falls von anderem Script injected */
-function removeHamburger(){
-    var bar=document.getElementById('ah-bar');
+/**
+ * v2.7: Aggressiver Cleanup — entfernt ALLE Elemente aus #ah-bar
+ * die nicht zu den bekannten gehoeren (Avatar, Name, Badges, Analyse-Toggle, Delete-Btn)
+ */
+var ALLOWED_SELECTORS = [
+    '.ahm-av', '.ahm-name', '.ahm-badge',
+    '#ah-analyse-toggle', '.ah-at-btn',
+    '#ahh-del-btn',
+    '.ask-cdot',
+    '#ah-title', '#ah-status'
+];
+
+function cleanBarElements(){
+    var bar = document.getElementById('ah-bar');
     if(!bar) return;
-    bar.querySelectorAll('.ahm-hb').forEach(function(el){ el.remove(); });
+    var children = Array.from(bar.children);
+    children.forEach(function(child){
+        var dominated = ALLOWED_SELECTORS.some(function(sel){
+            return child.matches && child.matches(sel);
+        });
+        if(!dominated){
+            /* Debug: welches Element wird entfernt */
+            console.log('[ahm-clean] removing from #ah-bar:', child.tagName, child.className, child.id, child.textContent?.substring(0,20));
+            child.remove();
+        }
+    });
 }
 
 function buildHeader(){
@@ -194,15 +218,15 @@ function init(){
     inject();
     setTimeout(function(){
         buildHeader();buildDrawer();wrapBottomInputs();addSwipe();
-        removeHamburger();
+        cleanBarElements();
     },200);
 }
 
-/* v2.6: Kontinuierlicher Hamburger-Cleanup */
+/* v2.7: Kontinuierlicher Cleanup alle 600ms */
 setInterval(function(){
     if(location.pathname!=='/admin/home') return;
-    removeHamburger();
-},800);
+    cleanBarElements();
+},600);
 
 var _lastP='';
 setInterval(function(){
