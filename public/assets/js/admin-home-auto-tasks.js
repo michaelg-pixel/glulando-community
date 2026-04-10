@@ -1,10 +1,11 @@
 /**
- * admin-home-auto-tasks.js v1.0
- * Zeigt KI-Autopilot Tasks als Karten auf /admin/home
- * Admin kann einzeln oder alle bestaetigen/ablehnen
+ * admin-home-auto-tasks.js v1.1
+ * v1.1: Push-Tasks werden nicht mehr angezeigt — KI führt sie automatisch aus
+ * v1.0: KI-Autopilot Tasks als Karten auf /admin/home
  */
 (function(){
 
+var PUSH_TYPES = ['push_inactive', 'push_welcome'];
 var _loaded = false;
 
 async function loadTasks(){
@@ -15,7 +16,10 @@ async function loadTasks(){
     try {
         var res = await API.get('/admin/ki-tasks');
         if(!res || !res.tasks || !res.tasks.length) return;
-        var pending = res.tasks.filter(function(t){ return t.status === 'pending'; });
+        // Filter: Push-Tasks ausblenden (werden automatisch von KI ausgeführt)
+        var pending = res.tasks.filter(function(t){
+            return t.status === 'pending' && PUSH_TYPES.indexOf(t.type) === -1;
+        });
         if(!pending.length) return;
         renderTaskPanel(pending);
     } catch(e){ console.warn('[AutoTasks]', e); }
@@ -25,7 +29,6 @@ function renderTaskPanel(tasks){
     var msgs = document.getElementById('ah-msgs');
     if(!msgs) return;
 
-    /* Bestehende Task-Karte entfernen */
     var old = document.getElementById('ki-auto-panel'); if(old) old.remove();
 
     var panel = document.createElement('div');
@@ -49,26 +52,23 @@ function renderTaskPanel(tasks){
         html += '<span class="kat-card-title">' + H.esc(t.title) + '</span>';
         html += '<span class="kat-prio ' + prio + '">' + (t.priority <= 3 ? 'Hoch' : 'Normal') + '</span>';
         html += '</div>';
-        if(t.payload && t.payload.push_body){
-            html += '<div class="kat-preview">' + H.esc(t.payload.push_body).substring(0, 120) + '</div>';
-        } else if(t.payload && t.payload.post_text){
+        if(t.payload && t.payload.post_text){
             html += '<div class="kat-preview">' + H.esc(t.payload.post_text).substring(0, 120) + '...</div>';
         } else if(t.description){
             html += '<div class="kat-preview">' + H.esc(t.description).substring(0, 120) + '</div>';
         }
         html += '<div class="kat-actions">';
-        html += '<button class="kat-btn kat-btn-go" data-tid="' + t.id + '" data-action="approve">Ausfuehren</button>';
+        html += '<button class="kat-btn kat-btn-go" data-tid="' + t.id + '" data-action="approve">Ausführen</button>';
         html += '<button class="kat-btn kat-btn-no" data-tid="' + t.id + '" data-action="reject">Ablehnen</button>';
         html += '</div></div>';
     });
 
     html += '<div class="kat-footer">';
-    html += '<button class="kat-btn kat-btn-all" id="kat-approve-all">Alle ausfuehren</button>';
+    html += '<button class="kat-btn kat-btn-all" id="kat-approve-all">Alle ausführen</button>';
     html += '</div>';
     html += '</div>';
     panel.innerHTML = html;
 
-    /* Nach der ersten Greeting-Nachricht einfuegen */
     var firstMsg = msgs.querySelector('.ah-msg');
     if(firstMsg && firstMsg.nextSibling) msgs.insertBefore(panel, firstMsg.nextSibling);
     else msgs.appendChild(panel);
@@ -79,8 +79,6 @@ function renderTaskPanel(tasks){
 
 function taskIcon(type){
     switch(type){
-        case 'push_inactive': return '\uD83D\uDD14';
-        case 'push_welcome': return '\uD83C\uDF89';
         case 'create_post': return '\u270D\uFE0F';
         case 'send_email': return '\uD83D\uDCE7';
         case 'admin_alert': return '\u26A0\uFE0F';
@@ -108,14 +106,14 @@ function bindTaskEvents(panel){
                     setTimeout(function(){ card.remove(); checkEmpty(panel); }, 350);
                 }
                 if(action === 'approve' && res?.status === 'done'){
-                    Toast.success('Ausgefuehrt: ' + (res.result || ''));
+                    Toast.success('Ausgeführt: ' + (res.result || ''));
                 } else if(action === 'reject'){
                     Toast.info('Abgelehnt');
                 } else if(res?.status === 'failed'){
                     Toast.error('Fehlgeschlagen: ' + (res.result || ''));
                 }
             } catch(e){
-                btn.disabled = false; btn.textContent = action === 'approve' ? 'Ausfuehren' : 'Ablehnen';
+                btn.disabled = false; btn.textContent = action === 'approve' ? 'Ausführen' : 'Ablehnen';
                 Toast.error('Fehler');
             }
         });
@@ -123,18 +121,18 @@ function bindTaskEvents(panel){
 
     var allBtn = panel.querySelector('#kat-approve-all');
     if(allBtn) allBtn.addEventListener('click', async function(){
-        allBtn.disabled = true; allBtn.textContent = 'Wird ausgefuehrt...';
+        allBtn.disabled = true; allBtn.textContent = 'Wird ausgeführt...';
         try {
             var res = await API.post('/admin/ki-tasks/approve-all');
             if(res){
                 var done = (res.results || []).filter(function(r){ return r.status === 'done'; }).length;
                 var failed = (res.results || []).filter(function(r){ return r.status === 'failed'; }).length;
-                Toast.success(done + ' ausgefuehrt' + (failed ? ', ' + failed + ' fehlgeschlagen' : ''));
+                Toast.success(done + ' ausgeführt' + (failed ? ', ' + failed + ' fehlgeschlagen' : ''));
                 panel.style.transition = 'all .4s';
                 panel.style.opacity = '0';
                 setTimeout(function(){ panel.remove(); }, 400);
             }
-        } catch(e){ allBtn.disabled = false; allBtn.textContent = 'Alle ausfuehren'; Toast.error('Fehler'); }
+        } catch(e){ allBtn.disabled = false; allBtn.textContent = 'Alle ausführen'; Toast.error('Fehler'); }
     });
 }
 
