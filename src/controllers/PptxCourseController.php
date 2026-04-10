@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — PPTX Course Controller v1.0
+ * glulando.de — PPTX Course Controller v1.1
+ * v1.1: FIX getAiKey provider-aware, FIX parsePptx tenant isolation
  * Upload PPTX → Parse Slides → Edit Scripts → TTS → Video → Bunny → Course
  */
 
@@ -30,7 +31,6 @@ class PptxCourseController
         }
         if ($file['size'] > 200 * 1024 * 1024) { Response::error('Max 200 MB.', 422); return; }
 
-        // Save file
         $uploadDir = $_SERVER['DOCUMENT_ROOT'] . "/uploads/{$wid}/pptx";
         if (!is_dir($uploadDir)) mkdir($uploadDir, 0755, true);
         $filename = 'pptx_' . time() . '_' . bin2hex(random_bytes(4)) . '.pptx';
@@ -39,7 +39,6 @@ class PptxCourseController
             Response::error('Upload fehlgeschlagen.', 500); return;
         }
 
-        // Create async job
         $jobId = $this->db->insert(
             "INSERT INTO async_jobs (webapp_id, user_id, job_type, payload, status) VALUES (?, ?, 'pptx_parse', ?, 'pending')",
             [$wid, $user->sub, json_encode([
@@ -50,7 +49,6 @@ class PptxCourseController
             ])]
         );
 
-        // Parse slides synchronously (fast enough for most PPTXs)
         $slides = $this->parsePptx($targetPath, $wid, (int)$jobId, $file['name']);
 
         $this->db->execute(
@@ -66,7 +64,7 @@ class PptxCourseController
         ], 'PPTX erfolgreich geparst.');
     }
 
-    /** GET /pptx-course/slides/{jobId} — Slides eines Jobs laden */
+    /** GET /pptx-course/slides/{jobId} */
     public function getSlides(array $params = []): void
     {
         $this->auth(); $wid = $this->wid();
@@ -75,10 +73,10 @@ class PptxCourseController
             "SELECT * FROM course_slides WHERE job_id = ? AND webapp_id = ? ORDER BY slide_number ASC",
             [$jobId, $wid]
         );
-        Response::success(['slides' => $slides, 'count' => count($slides)]);
+        Response::success(['slides' => $slides ?: [], 'count' => count($slides ?: [])]);
     }
 
-    /** PUT /pptx-course/slides/{jobId} — Slides aktualisieren (Scripts, Module, Reihenfolge) */
+    /** PUT /pptx-course/slides/{jobId} */
     public function updateSlides(array $params = []): void
     {
         $this->auth(); $wid = $this->wid();
@@ -97,10 +95,10 @@ class PptxCourseController
         Response::success(null, 'Slides aktualisiert.');
     }
 
-    /** POST /pptx-course/generate-scripts/{jobId} — KI generiert TTS-Scripts aus Slide-Content */
+    /** POST /pptx-course/generate-scripts/{jobId} */
     public function generateScripts(array $params = []): void
     {
-        $user = $this->auth(); $wid = $this->wid();
+        $this->auth(); $wid = $this->wid();
         $jobId = (int)($params['jobId'] ?? 0);
         $input = json_decode(file_get_contents('php://input'), true) ?: [];
         $tone = $input['tone'] ?? 'professionell';
@@ -112,7 +110,6 @@ class PptxCourseController
         );
         if (empty($slides)) { Response::error('Keine Slides gefunden.', 404); return; }
 
-        // Build prompt for AI
         $slideTexts = [];
         foreach ($slides as $s) {
             $slideTexts[] = "Slide {$s->slide_number}: " . ($s->speaker_notes ?: $s->lesson_title ?: 'Kein Text');
@@ -122,13 +119,13 @@ class PptxCourseController
             . "Ton: {$tone}\nSprache: {$language}\n\nFolien:\n" . implode("\n", $slideTexts)
             . "\n\nAntworte NUR als JSON-Array: [{\"slide_number\": 1, \"script\": \"...\"}]";
 
-        $apiKey = $this->getAiKey($wid);
-        if (!$apiKey) { Response::error('Kein KI-API-Key konfiguriert.', 422); return; }
+        // FIX v1.1: Provider-aware AI key + call
+        $aiConfig = $this->getAiConfig($wid);
+        if (!$aiConfig) { Response::error('Kein KI-API-Key konfiguriert.', 422); return; }
 
-        $scripts = $this->callAi($apiKey, $prompt);
+        $scripts = $this->callAi($aiConfig['key'], $aiConfig['provider'], $prompt);
         if (!$scripts) { Response::error('KI-Generierung fehlgeschlagen.', 500); return; }
 
-        // Save scripts
         foreach ($scripts as $sc) {
             $num = (int)($sc['slide_number'] ?? 0);
             $script = $sc['script'] ?? '';
@@ -139,15 +136,15 @@ class PptxCourseController
                 );
             }
         }
-        // Return updated slides
+
         $updated = $this->db->query(
             "SELECT * FROM course_slides WHERE job_id = ? AND webapp_id = ? ORDER BY slide_number ASC",
             [$jobId, $wid]
         );
-        Response::success(['slides' => $updated], 'Scripts generiert.');
+        Response::success(['slides' => $updated ?: []], 'Scripts generiert.');
     }
 
-    /** POST /pptx-course/create-course/{jobId} — Kurs aus Slides erstellen */
+    /** POST /pptx-course/create-course/{jobId} */
     public function createCourse(array $params = []): void
     {
         $user = $this->auth(); $wid = $this->wid();
@@ -161,13 +158,11 @@ class PptxCourseController
         );
         if (empty($slides)) { Response::error('Keine Slides.', 404); return; }
 
-        // Create course
         $courseId = $this->db->insert(
             "INSERT INTO courses (webapp_id, title, description, status, generation_status, created_by, created_at) VALUES (?, ?, ?, 'draft', 'draft', ?, NOW())",
             [$wid, $title, $input['description'] ?? '', $user->sub]
         );
 
-        // Group slides by module_title
         $modules = [];
         foreach ($slides as $s) {
             $modTitle = $s->module_title ?: 'Modul 1';
@@ -187,7 +182,6 @@ class PptxCourseController
                     "INSERT INTO course_videos (course_id, module_id, title, video_url, transcript, sort_order) VALUES (?, ?, ?, ?, ?, ?)",
                     [$courseId, (int)$moduleId, $slide->lesson_title ?: "Lektion " . ($li + 1), $videoUrl, $slide->tts_script ?: $slide->speaker_notes ?: '', $li]
                 );
-                // Link slide to course
                 $this->db->execute("UPDATE course_slides SET course_id = ? WHERE id = ?", [$courseId, $slide->id]);
             }
             $mi++;
@@ -201,14 +195,12 @@ class PptxCourseController
         ], 'Kurs erstellt.');
     }
 
-    /** POST /pptx-course/start-render/{jobId} — TTS + Video-Rendering starten (async) */
+    /** POST /pptx-course/start-render/{jobId} */
     public function startRender(array $params = []): void
     {
-        $user = $this->auth(); $wid = $this->wid();
+        $this->auth(); $wid = $this->wid();
         $jobId = (int)($params['jobId'] ?? 0);
         $input = json_decode(file_get_contents('php://input'), true) ?: [];
-        $voiceId = $input['voice_id'] ?? 'alloy';
-        $ttsProvider = $input['tts_provider'] ?? 'openai';
 
         $slides = $this->db->query(
             "SELECT id FROM course_slides WHERE job_id = ? AND webapp_id = ? AND tts_script IS NOT NULL AND tts_script != ''",
@@ -216,13 +208,12 @@ class PptxCourseController
         );
         if (empty($slides)) { Response::error('Keine Scripts vorhanden.', 422); return; }
 
-        // Create render job
         $renderJobId = $this->db->insert(
             "INSERT INTO async_jobs (webapp_id, user_id, job_type, payload, status) VALUES (?, ?, 'pptx_render', ?, 'pending')",
-            [$wid, $user->sub, json_encode([
+            [$wid, $this->auth()->sub, json_encode([
                 'parse_job_id' => $jobId,
-                'voice_id' => $voiceId,
-                'tts_provider' => $ttsProvider,
+                'voice_id' => $input['voice_id'] ?? 'alloy',
+                'tts_provider' => $input['tts_provider'] ?? 'openai',
                 'slide_count' => count($slides)
             ])]
         );
@@ -230,10 +221,10 @@ class PptxCourseController
         Response::success([
             'render_job_id' => (int)$renderJobId,
             'slides_to_render' => count($slides)
-        ], 'Rendering gestartet. Cronjob verarbeitet die Slides.');
+        ], 'Rendering gestartet.');
     }
 
-    /** GET /pptx-course/render-progress/{jobId} — Render-Fortschritt abfragen */
+    /** GET /pptx-course/render-progress/{jobId} */
     public function renderProgress(array $params = []): void
     {
         $this->auth(); $wid = $this->wid();
@@ -256,14 +247,12 @@ class PptxCourseController
             [$parseJobId, $wid]
         )->cnt ?? 0);
 
-        $pct = $total > 0 ? round(($done / $total) * 100) : 0;
-
         Response::success([
             'status' => $job->status,
             'total' => $total,
             'done' => $done,
             'failed' => $failed,
-            'percent' => $pct
+            'percent' => $total > 0 ? round(($done / $total) * 100) : 0
         ]);
     }
 
@@ -274,24 +263,18 @@ class PptxCourseController
         $outputDir = $_SERVER['DOCUMENT_ROOT'] . "/uploads/{$wid}/slides/{$jobId}";
         if (!is_dir($outputDir)) mkdir($outputDir, 0755, true);
 
-        // Use Python to parse PPTX (extract slides as images + speaker notes)
         $scriptPath = dirname(__DIR__, 2) . '/scripts/parse-pptx.py';
-        $cmd = sprintf(
-            'python3 %s %s %s 2>&1',
-            escapeshellarg($scriptPath),
-            escapeshellarg($filePath),
-            escapeshellarg($outputDir)
-        );
+        $cmd = sprintf('python3 %s %s %s 2>&1', escapeshellarg($scriptPath), escapeshellarg($filePath), escapeshellarg($outputDir));
         $output = shell_exec($cmd);
         $parsed = json_decode($output, true);
 
         if (!$parsed || !is_array($parsed)) {
-            // Fallback: create single slide entry from filename
             $this->db->insert(
                 "INSERT INTO course_slides (webapp_id, job_id, original_filename, slide_number, lesson_title, module_title, status) VALUES (?, ?, ?, 1, ?, 'Modul 1', 'parsed')",
                 [$wid, $jobId, $origName, pathinfo($origName, PATHINFO_FILENAME)]
             );
-            return $this->db->query("SELECT * FROM course_slides WHERE job_id = ? ORDER BY slide_number", [$jobId]);
+            // FIX v1.1: tenant-scoped fallback query
+            return $this->db->query("SELECT * FROM course_slides WHERE job_id = ? AND webapp_id = ? ORDER BY slide_number", [$jobId, $wid]) ?: [];
         }
 
         foreach ($parsed as $i => $slide) {
@@ -301,53 +284,83 @@ class PptxCourseController
             }
             $this->db->insert(
                 "INSERT INTO course_slides (webapp_id, job_id, original_filename, slide_number, slide_image_url, speaker_notes, lesson_title, module_title, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'parsed')",
-                [
-                    $wid, $jobId, $origName, $i + 1, $imgUrl,
-                    $slide['notes'] ?? null,
-                    $slide['title'] ?? ("Folie " . ($i + 1)),
-                    'Modul 1', // default, admin can change
-                ]
+                [$wid, $jobId, $origName, $i + 1, $imgUrl, $slide['notes'] ?? null, $slide['title'] ?? ("Folie " . ($i + 1)), 'Modul 1']
             );
         }
 
-        return $this->db->query("SELECT * FROM course_slides WHERE job_id = ? ORDER BY slide_number", [$jobId]) ?: [];
+        return $this->db->query("SELECT * FROM course_slides WHERE job_id = ? AND webapp_id = ? ORDER BY slide_number", [$jobId, $wid]) ?: [];
     }
 
-    private function getAiKey(int $wid): ?string
+    /** FIX v1.1: Returns provider + key so callAi can route correctly */
+    private function getAiConfig(int $wid): ?array
     {
-        $row = $this->db->queryOne(
-            "SELECT api_key_encrypted FROM webapp_api_integrations WHERE webapp_id = ? AND provider IN ('openai','gemini') AND status = 'active' LIMIT 1",
-            [$wid]
-        );
-        if (!$row) return null;
-        // IntegrationKeyHelper decrypt
-        if (class_exists('\\Glulando\\Helpers\\IntegrationKeyHelper')) {
-            return \Glulando\Helpers\IntegrationKeyHelper::decrypt($row->api_key_encrypted);
+        // Prefer OpenAI, then Gemini
+        foreach (['openai', 'gemini'] as $provider) {
+            $row = $this->db->queryOne(
+                "SELECT api_key_encrypted, provider FROM webapp_api_integrations WHERE webapp_id = ? AND provider = ? AND status = 'active' LIMIT 1",
+                [$wid, $provider]
+            );
+            if ($row) {
+                $key = class_exists('\\Glulando\\Helpers\\IntegrationKeyHelper')
+                    ? \Glulando\Helpers\IntegrationKeyHelper::decrypt($row->api_key_encrypted)
+                    : $row->api_key_encrypted;
+                return ['key' => $key, 'provider' => $row->provider];
+            }
         }
-        return $row->api_key_encrypted;
+        return null;
     }
 
-    private function callAi(string $apiKey, string $prompt): ?array
+    /** FIX v1.1: Provider-aware AI call (OpenAI or Gemini) */
+    private function callAi(string $apiKey, string $provider, string $prompt): ?array
+    {
+        if ($provider === 'gemini') {
+            return $this->callGemini($apiKey, $prompt);
+        }
+        return $this->callOpenAi($apiKey, $prompt);
+    }
+
+    private function callOpenAi(string $apiKey, string $prompt): ?array
     {
         $ch = curl_init('https://api.openai.com/v1/chat/completions');
         curl_setopt_array($ch, [
             CURLOPT_POST => true,
             CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'Authorization: Bearer ' . $apiKey],
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_TIMEOUT => 90,
+            CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 90,
             CURLOPT_POSTFIELDS => json_encode([
                 'model' => 'gpt-4o-mini',
                 'messages' => [['role' => 'user', 'content' => $prompt]],
-                'temperature' => 0.7,
-                'max_tokens' => 4000,
+                'temperature' => 0.7, 'max_tokens' => 4000,
                 'response_format' => ['type' => 'json_object']
             ])
         ]);
         $resp = curl_exec($ch); curl_close($ch);
         $data = json_decode($resp, true);
         $content = $data['choices'][0]['message']['content'] ?? '';
+        return $this->parseAiJson($content);
+    }
+
+    private function callGemini(string $apiKey, string $prompt): ?array
+    {
+        $url = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=' . urlencode($apiKey);
+        $ch = curl_init($url);
+        curl_setopt_array($ch, [
+            CURLOPT_POST => true,
+            CURLOPT_HTTPHEADER => ['Content-Type: application/json'],
+            CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 90,
+            CURLOPT_POSTFIELDS => json_encode([
+                'contents' => [['parts' => [['text' => $prompt]]]],
+                'generationConfig' => ['temperature' => 0.7, 'maxOutputTokens' => 4000, 'responseMimeType' => 'application/json']
+            ])
+        ]);
+        $resp = curl_exec($ch); curl_close($ch);
+        $data = json_decode($resp, true);
+        $content = $data['candidates'][0]['content']['parts'][0]['text'] ?? '';
+        return $this->parseAiJson($content);
+    }
+
+    private function parseAiJson(string $content): ?array
+    {
         $parsed = json_decode($content, true);
-        // Handle wrapped JSON
         if (isset($parsed['scripts'])) return $parsed['scripts'];
         if (isset($parsed['slides'])) return $parsed['slides'];
         if (is_array($parsed) && isset($parsed[0])) return $parsed;
