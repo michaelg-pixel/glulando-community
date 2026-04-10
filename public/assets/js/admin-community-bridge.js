@@ -1,6 +1,7 @@
 /**
- * admin-community-bridge.js v1.0
- * 1) Switch-Button im Rail: "Zur Community" ↔ "Admin-Bereich"
+ * admin-community-bridge.js v1.1
+ * v1.1: FIX author name from p.author.name, likes from p.likes_count
+ * 1) Switch-Button im Rail: "Zur Community"
  * 2) Community-Posts-Widget auf /admin/home (3 neueste Posts)
  * 3) Deep-Link Hints auf Admin-Seiten
  */
@@ -18,7 +19,6 @@ function injectSwitchBtn(){
  btn.title='Zur Community wechseln';
  btn.innerHTML='<span class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg></span>';
  btn.style.cssText='position:relative;margin-bottom:4px';
- // Unread badge
  var badge=document.createElement('span');
  badge.id='ar-switch-badge';
  badge.style.cssText='display:none;position:absolute;top:4px;right:4px;min-width:14px;height:14px;border-radius:7px;background:#ef4444;color:#fff;font-size:9px;font-weight:700;text-align:center;line-height:14px;padding:0 3px';
@@ -51,7 +51,6 @@ function injectPostsWidget(){
  box.id='ask-posts-widget';
  box.className='ask-box';
  box.innerHTML='<div class="ask-bh"><span>\uD83D\uDCAC Community Feed</span><a href="#" class="acb-link" id="acb-feed-link">Alle &rarr;</a></div><div class="ask-bp" id="acb-posts-body"><div style="text-align:center;padding:8px;color:#94a3b8;font-size:12px">Lade...</div></div>';
- // Insert after communities box
  var coms=document.getElementById('ask-coms');
  if(coms&&coms.nextSibling)side.insertBefore(box,coms.nextSibling);
  else side.appendChild(box);
@@ -72,16 +71,19 @@ async function loadPosts(){
    return;
   }
   el.innerHTML=posts.map(function(p){
-   var name=p.user_name||p.author_name||'Unbekannt';
+   var name=(p.author&&p.author.name)||p.author_name||p.user_name||'Unbekannt';
+   var avatar=(p.author&&p.author.avatar)||p.author_avatar||null;
    var ini=name.charAt(0).toUpperCase();
    var ago=typeof H!=='undefined'&&H.ago?H.ago(p.created_at):'';
-   var preview=(p.content||p.body||'').replace(/<[^>]*>/g,'').substring(0,80);
-   if((p.content||p.body||'').length>80)preview+='...';
-   var likes=p.like_count||p.likes||0;
-   var comments=p.comment_count||p.comments||0;
+   var txt=(p.content||p.body||'').replace(/<[^>]*>/g,'');
+   var preview=txt.length>80?txt.substring(0,80)+'...':txt;
+   var likes=p.likes_count||p.like_count||0;
+   var comments=p.comments_count||p.comment_count||0;
+   var avHtml=avatar
+    ?'<img src="'+H.esc(avatar)+'" class="acb-post-av" style="object-fit:cover" onerror="this.outerHTML=\'<div class=acb-post-av style=background:'+randColor(name)+'>'+H.esc(ini)+'</div>\'">'
+    :'<div class="acb-post-av" style="background:'+randColor(name)+'">'+H.esc(ini)+'</div>';
    return '<div class="acb-post" data-id="'+p.id+'">'+
-    '<div class="acb-post-head">'+
-     '<div class="acb-post-av" style="background:'+randColor(name)+'">'+H.esc(ini)+'</div>'+
+    '<div class="acb-post-head">'+avHtml+
      '<div style="flex:1;min-width:0">'+
       '<div class="acb-post-name">'+H.esc(name)+'</div>'+
       '<div class="acb-post-time">'+ago+'</div>'+
@@ -171,21 +173,18 @@ function init(){
  injectHint();
 }
 
-// Hook into Router
 var _p=setInterval(function(){
  if(typeof Router==='undefined'||typeof API==='undefined')return;
  clearInterval(_p);
  var _o=Router.resolve.bind(Router);
  Router.resolve=async function(){
   await _o();
-  // Remove old hint
   var oh=document.getElementById('acb-hint');if(oh)oh.remove();
   setTimeout(init,150);
  };
  setTimeout(init,200);
 },80);
 
-// Also poll unread every 120s
 setInterval(function(){
  if(document.getElementById('ar-switch-badge'))fetchUnreadCount();
 },120000);
