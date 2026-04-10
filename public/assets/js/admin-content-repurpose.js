@@ -1,7 +1,7 @@
 /**
- * glulando.de — Content Repurpose v2.0
+ * glulando.de — Content Repurpose v2.1
+ * v2.1: Credits-Anzeigen entfernt (Abo-Modell)
  * v2.0: Text-Editor als Haupt-Flow nach Upload
- * Upload → Text-Editor (CapCut-Style) ODER KI-Analyse
  */
 
 window.ContentRepurpose = {
@@ -70,8 +70,6 @@ window.ContentRepurpose = {
                 <button class="btn btn-ghost btn-sm" onclick="ContentRepurpose._clearFile()">\uD83D\uDDD1\uFE0F</button>
             </div></div>`;
         document.getElementById('crp-drop').style.display = 'none';
-
-        // Show action buttons
         const actions = document.getElementById('crp-actions');
         actions.style.display = 'block';
         actions.innerHTML = `
@@ -79,9 +77,8 @@ window.ContentRepurpose = {
                 \u270F\uFE0F Text + Style bearbeiten
             </button>
             <button class="btn btn-ghost w-full" id="crp-ki-analyze" style="font-size:13px;">
-                \uD83E\uDDE0 KI-Analyse &amp; Repurpose (1 Cr)
+                \uD83E\uDDE0 KI-Analyse &amp; Repurpose
             </button>`;
-
         document.getElementById('crp-text-editor').onclick = () => this._openTextEditor();
         document.getElementById('crp-ki-analyze').onclick = () => this._doAnalyze();
     },
@@ -96,11 +93,8 @@ window.ContentRepurpose = {
 
     _openTextEditor() {
         document.getElementById('crp-ov')?.remove();
-        if (window.ContentTextEditor) {
-            ContentTextEditor.open(this._previewUrl, this._file);
-        } else {
-            Toast.error('Text-Editor nicht geladen');
-        }
+        if (window.ContentTextEditor) ContentTextEditor.open(this._previewUrl, this._file);
+        else Toast.error('Text-Editor nicht geladen');
     },
 
     async _doAnalyze() {
@@ -109,23 +103,22 @@ window.ContentRepurpose = {
         const prog = document.getElementById('crp-progress');
         const progTxt = document.getElementById('crp-prog-text');
         btn.disabled = true; btn.innerHTML = '<span class="spinner-sm"></span> Hochladen...';
-        prog.style.display = 'block';
-        progTxt.textContent = '\u2B06\uFE0F Hochladen...';
+        prog.style.display = 'block'; progTxt.textContent = '\u2B06\uFE0F Hochladen...';
         const fd = new FormData(); fd.append('file', this._file); fd.append('purpose', 'repurpose');
         try {
             const token = State.token || localStorage.getItem('gl_token');
             const uploadRes = await fetch('/api/v1/admin/upload/media', { method: 'POST', body: fd, headers: { 'Authorization': 'Bearer ' + token } });
-            if (!uploadRes.ok) { Toast.error('Upload fehlgeschlagen'); btn.disabled = false; btn.innerHTML = '\uD83E\uDDE0 KI-Analyse (1 Cr)'; prog.style.display = 'none'; return; }
+            if (!uploadRes.ok) { Toast.error('Upload fehlgeschlagen'); btn.disabled = false; btn.innerHTML = '\uD83E\uDDE0 KI-Analyse'; prog.style.display = 'none'; return; }
             const upload = await uploadRes.json();
             this._uploadUrl = upload?.data?.url || upload?.url || null;
-            if (!this._uploadUrl) { Toast.error('Keine URL'); btn.disabled = false; btn.innerHTML = '\uD83E\uDDE0 KI-Analyse (1 Cr)'; prog.style.display = 'none'; return; }
+            if (!this._uploadUrl) { Toast.error('Keine URL'); btn.disabled = false; btn.innerHTML = '\uD83E\uDDE0 KI-Analyse'; prog.style.display = 'none'; return; }
             progTxt.textContent = '\uD83E\uDDE0 KI analysiert...';
             const analysis = await API.post('/admin/content/repurpose/analyze', { media_url: this._uploadUrl, media_type: this._file.type.startsWith('video') ? 'video' : 'image', filename: this._file.name });
             prog.style.display = 'none';
-            if (!analysis?.suggestions) { Toast.error(analysis?.message || 'Analyse fehlgeschlagen'); btn.disabled = false; btn.innerHTML = '\uD83E\uDDE0 KI-Analyse (1 Cr)'; return; }
+            if (!analysis?.suggestions) { Toast.error(analysis?.message || 'Analyse fehlgeschlagen'); btn.disabled = false; btn.innerHTML = '\uD83E\uDDE0 KI-Analyse'; return; }
             this._analysis = { ...analysis, media_url: this._uploadUrl, media_type: this._file.type.startsWith('video') ? 'video' : 'image' };
             this._showOptions();
-        } catch (err) { Toast.error('Fehler: ' + err.message); btn.disabled = false; btn.innerHTML = '\uD83E\uDDE0 KI-Analyse (1 Cr)'; prog.style.display = 'none'; }
+        } catch (err) { Toast.error('Fehler: ' + err.message); btn.disabled = false; btn.innerHTML = '\uD83E\uDDE0 KI-Analyse'; prog.style.display = 'none'; }
     },
 
     _showOptions() {
@@ -136,7 +129,7 @@ window.ContentRepurpose = {
         <button class="btn w-full mb-2 crp-opt" data-idx="${i}" style="text-align:left;padding:12px;border:1px solid var(--border);border-radius:10px;background:var(--card-bg);display:flex;gap:10px;align-items:center;">
             <div style="font-size:24px;">${s.icon || '\uD83C\uDFAC'}</div>
             <div style="flex:1;"><div class="font-semibold" style="font-size:13px;">${this._esc(s.title)}</div>
-            <div class="text-xs text-muted">\uD83D\uDC8E ${s.credits} Cr \u2022 ${this._esc(s.format)}</div></div>
+            <div class="text-xs text-muted">${this._esc(s.format)}</div></div>
         </button>`).join('');
         b.innerHTML = descHtml + opts + `<button class="btn btn-ghost w-full mt-2" onclick="ContentRepurpose._showUpload();">\u2190</button>`;
         b.querySelectorAll('.crp-opt').forEach(btn => { btn.onclick = () => this._executeOption(parseInt(btn.dataset.idx)); });
@@ -152,7 +145,7 @@ window.ContentRepurpose = {
         const res = await API.post('/admin/content/repurpose/execute', { media_url: this._analysis.media_url, media_type: this._analysis.media_type, action: s.action, title: s.title, format: s.format });
         clearInterval(timer);
         if (!res?.outputs?.length) { b.innerHTML = `<div class="text-center">\u274C ${res?.message || 'Fehler'}</div><button class="btn btn-ghost w-full mt-4" onclick="ContentRepurpose._showOptions();">\u2190</button>`; return; }
-        Toast.success(res.credits_used + ' Cr \u2014 Fertig!');
+        Toast.success(s.title + ' fertig!');
         this._showResult(res, s);
     },
 
