@@ -1,8 +1,7 @@
 /**
- * glulando.de — ContentFlow Buttons Patch v6.0
- * v6.0: + Vorlagen, Brand Kit, Pipeline, Score Buttons + Repost in Liste
- * v5.0: + Upload & Repurpose Button
- * Buttons: Upload, Pipeline, KI-Content, Reel, Story, Toolkit, Vorlagen, BrandKit, Neu
+ * glulando.de — ContentFlow Buttons Patch v7.0
+ * v7.0: Reel/Story/Toolkit/Pipeline entfernt — Upload & Repurpose ersetzt alles
+ * Buttons: Upload, KI-Content, Vorlagen, Brand Kit, Neu
  */
 
 (function() {
@@ -22,11 +21,7 @@
 
         const btns = [
             { id:'acf-upload', label:'\u2B06\uFE0F Upload', bg:'linear-gradient(135deg,#10B981,#3B82F6)', fn:()=>window.ContentRepurpose?.open() },
-            { id:'acf-pipeline', label:'\uD83C\uDFAC Pipeline', bg:'linear-gradient(135deg,#EF4444,#F59E0B)', fn:()=>window.VideoPipeline?.open() },
-            { id:'acf-ki-content', label:'\uD83D\uDE80 KI', bg:'linear-gradient(135deg,#8B5CF6,#EC4899)', fn:()=>window.KiContentCreator?.open() },
-            { id:'acf-reel', label:'\uD83C\uDFAC Reel', bg:'linear-gradient(135deg,#EC4899,#8B5CF6)', fn:()=>window.ReelGenerator?.open() },
-            { id:'acf-story', label:'\uD83D\uDCF7 Story', bg:'linear-gradient(135deg,#F59E0B,#EC4899)', fn:()=>window.StoryGenerator?.open() },
-            { id:'acf-toolkit', label:'\uD83D\uDEE0 Toolkit', bg:'linear-gradient(135deg,#06B6D4,#3B82F6)', fn:()=>window.ContentToolkit?.open('carousel') },
+            { id:'acf-ki-content', label:'\uD83D\uDE80 KI-Content', bg:'linear-gradient(135deg,#8B5CF6,#EC4899)', fn:()=>window.KiContentCreator?.open() },
         ];
 
         btns.forEach(cfg => {
