@@ -1,5 +1,5 @@
 /**
- * glulando.de — Content Upload Video Patch v1.0
+ * glulando.de — Content Upload Video Patch v1.1
  * Extends ContentRepurpose to accept video uploads (MP4, MOV, WEBM)
  * Works with ContentVideoText for animated text overlay on videos
  */
@@ -12,21 +12,27 @@
     window.ContentRepurpose.open = function() {
         origOpen();
 
-        // Patch accept attribute to include video
         setTimeout(() => {
+            // Patch file input accept
             const inp = document.getElementById('crp-file');
             if (inp) inp.setAttribute('accept', 'image/*,video/mp4,video/webm,video/quicktime,video/x-m4v');
 
-            // Update drop zone text
+            // Update header subtitle
+            const ov = document.getElementById('crp-ov');
+            if (ov) {
+                const sub = ov.querySelector('.text-xs.text-muted');
+                if (sub && sub.textContent.includes('Bild hochladen')) {
+                    sub.textContent = 'Bild oder Video hochladen \u2192 Text + Animation';
+                }
+            }
+
+            // Update drop zone
             const drop = document.getElementById('crp-drop');
             if (drop) {
                 const hint = drop.querySelector('.text-xs');
                 if (hint) hint.textContent = 'PNG, JPG, WEBP, MP4, MOV, WEBM \u2022 max 100MB';
                 const title = drop.querySelector('[style*="font-size:16px"]');
                 if (title) title.textContent = 'Bild oder Video hochladen';
-                const sub = drop.querySelector('.text-sm');
-                if (sub) sub.textContent = 'Drag & Drop oder klicken';
-                // Change icon to include video
                 const icon = drop.querySelector('[style*="font-size:40px"]');
                 if (icon) icon.textContent = '\uD83D\uDCF7';
             }
@@ -48,13 +54,9 @@
 
         this._file = file;
         this._previewUrl = URL.createObjectURL(file);
-
-        // Close upload modal
         document.getElementById('crp-ov')?.remove();
 
         if (window.ContentTextEditor) {
-            // ContentVideoText monkey-patches ContentTextEditor.open()
-            // so videos are automatically routed to the video editor
             window.ContentTextEditor.open(this._previewUrl);
         } else {
             Toast.error('Text-Editor nicht geladen');
