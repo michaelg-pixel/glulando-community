@@ -1,11 +1,8 @@
 <?php
 /**
- * glulando — Admin Content Routes v2.4
+ * glulando — Admin Content Routes v2.5
+ * v2.5: + Content Repurpose Routes (Upload → KI-Analyse → Reel/Story/Carousel)
  * v2.4: + PATCH /courses/videos/{id}/subtitles (Untertitel ein/aus)
- * v2.3: + 3D-Box Cover Generierung + Download
- * v2.2: + Fake Member Agent Routes
- * v2.1: + GET /fake-members/communities
- * v2.0: + fake-members/refresh-avatars
  */
 
 use Glulando\Controllers\CourseController;
@@ -26,8 +23,13 @@ use Glulando\Controllers\CommunityAutoPostController;
 use Glulando\Controllers\AutoPostAutopilotController;
 use Glulando\Controllers\FakeMemberController;
 use Glulando\Controllers\FakeMemberAgentController;
+use Glulando\Controllers\ContentRepurposeController;
 
 return function ($r) {
+    // ═══ Content Repurpose (Upload → KI) — v2.5 ═══
+    $r->post('/content/repurpose/analyze', [ContentRepurposeController::class, 'analyze']);
+    $r->post('/content/repurpose/execute', [ContentRepurposeController::class, 'execute']);
+
     $r->get('/courses', [CourseController::class, 'index']);
     $r->post('/courses', [CourseController::class, 'create']);
     $r->post('/courses/{id}/generate-cover', [CourseCoverController::class, 'generate']);
@@ -38,7 +40,6 @@ return function ($r) {
     $r->get('/courses/{courseId}/certificate', [CertificateController::class, 'getTemplate']);
     $r->post('/courses/{courseId}/certificate', [CertificateController::class, 'saveTemplate']);
     $r->get('/courses/{courseId}/certificate/issued', [CertificateController::class, 'listIssued']);
-    // v2.4: Untertitel-Toggle pro Lektion (Admin)
     $r->patch('/courses/videos/{id}/subtitles', [VideoPlayerController::class, 'toggleSubtitles']);
     $r->get('/webinars', [WebinarController::class, 'index']);
     $r->post('/webinars', [WebinarController::class, 'create']);
@@ -83,7 +84,6 @@ return function ($r) {
     $r->post('/community-autopost/generate', [CommunityAutoPostController::class, 'generate']);
     $r->post('/community-autopost/autopilot/analyze', [AutoPostAutopilotController::class, 'analyze']);
     $r->post('/community-autopost/autopilot/toggle', [AutoPostAutopilotController::class, 'toggle']);
-
     $r->get('/fake-members/agents', [FakeMemberAgentController::class, 'index']);
     $r->put('/fake-members/agents/{id}', [FakeMemberAgentController::class, 'update']);
     $r->post('/fake-members/agents/{id}/promote', [FakeMemberAgentController::class, 'promote']);
@@ -99,7 +99,6 @@ return function ($r) {
     $r->patch('/fake-members/{id}', [FakeMemberController::class, 'update']);
     $r->patch('/fake-members/{id}/toggle', [FakeMemberController::class, 'toggle']);
     $r->delete('/fake-members/{id}', [FakeMemberController::class, 'destroy']);
-
     $r->post('/quizzes/suggest-question', [QuizRagController::class, 'suggestQuestion']);
     $r->get('/quizzes', [QuizController::class, 'index']);
     $r->get('/quizzes/{id}', [QuizController::class, 'show']);
