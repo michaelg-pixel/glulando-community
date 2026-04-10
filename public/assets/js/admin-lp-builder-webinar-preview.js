@@ -1,18 +1,16 @@
 /**
- * glulando.de — Webinar Preview Renderers v1.1
- * v1.1: Post-process iframe DOM statt rEl-Hook (rEl ist lokal/nicht patchbar)
- * Rendert webinar_embed + webinar_optin in der LP-Vorschau + oeffentlichen Seite
+ * glulando.de — Webinar Preview Renderers v1.2
+ * v1.2: FIX video_url direkt rendern (kein iframe-API-Call), FIX multi-element matching
+ * Rendert webinar_embed + webinar_optin in der LP-Vorschau
  */
 (function() {
 if (typeof LPBuilder === 'undefined') return;
 
 function esc(s) { return (s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
 
-// ── Patch openPreview: nach dem Rendern Platzhalter ersetzen ──
 var _origOpen = LPBuilder.openPreview;
 LPBuilder.openPreview = function() {
     _origOpen.call(LPBuilder);
-    // Wait for iframe to be written, then replace placeholders + inject JS
     setTimeout(postProcessPreview, 300);
 };
 
@@ -25,65 +23,84 @@ function postProcessPreview() {
     var data = LPBuilder.getData();
     if (!data || !data.sections) return;
 
-    // Collect all webinar elements from page data
-    var webinarEls = [];
+    // FIX v1.2: Collect ALL webinar elements in order
+    var webinarQueue = [];
     (data.sections || []).forEach(function(sec) {
         (sec.columns || []).forEach(function(col) {
             (col.elements || []).forEach(function(el) {
                 if (el.type === 'webinar_embed' || el.type === 'webinar_optin') {
-                    webinarEls.push(el);
+                    webinarQueue.push(el);
                 }
             });
         });
     });
+    if (!webinarQueue.length) return;
 
-    if (!webinarEls.length) return;
-
-    // Find placeholder divs in iframe and replace them
+    // FIX v1.2: Match placeholders in order (index-based)
+    var embedIdx = 0, optinIdx = 0;
     var placeholders = doc.querySelectorAll('.ew');
-    var wpIdx = 0;
     placeholders.forEach(function(ph) {
-        var inner = ph.innerHTML.trim();
-        // Match the default placeholder pattern: [webinar_embed] or [webinar_optin]
+        var inner = ph.innerHTML;
         if (inner.indexOf('[webinar_embed]') >= 0) {
-            var el = webinarEls.find(function(e) { return e.type === 'webinar_embed'; });
-            if (el) { ph.innerHTML = renderWebinarPlayer(el.content || {}, el.styles || {}); }
+            var el = webinarQueue.filter(function(e) { return e.type === 'webinar_embed'; })[embedIdx];
+            if (el) { ph.innerHTML = renderWebinarPlayer(el.content || {}, el.styles || {}); embedIdx++; }
         } else if (inner.indexOf('[webinar_optin]') >= 0) {
-            var el = webinarEls.find(function(e) { return e.type === 'webinar_optin'; });
-            if (el) { ph.innerHTML = renderWebinarOptin(el.content || {}, el.styles || {}); }
+            var el = webinarQueue.filter(function(e) { return e.type === 'webinar_optin'; })[optinIdx];
+            if (el) { ph.innerHTML = renderWebinarOptin(el.content || {}, el.styles || {}); optinIdx++; }
         }
     });
 
-    // Inject webinar JS functions into iframe
     injectWebinarScripts(doc);
 }
 
-// ═══════════════════════════════════════════
-// WEBINAR EMBED — Player + Chat + CTA
-// ═══════════════════════════════════════════
 function renderWebinarPlayer(c, s) {
     if (!c.webinar_id) return '<div style="padding:40px;text-align:center;color:#8b5cf6;font-size:14px">Kein Webinar ausgew&auml;hlt</div>';
 
     var uid = 'we_' + Math.random().toString(36).substr(2, 6);
     var rad = s.borderRadius || '12px';
     var aspect = c.aspect === '4:3' ? '75%' : '56.25%';
+
+    // FIX v1.2: Fetch video_url from cache (loaded by builder settings)
+    var videoUrl = '';
+    if (window._webinarCache) {
+        var w = window._webinarCache.find(function(x) { return x.id == c.webinar_id; });
+        if (w) videoUrl = w.video_url || '';
+    }
+
     var thumb = c.webinar_thumb
         ? '<img src="' + esc(c.webinar_thumb) + '" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover">'
         : '<div style="position:absolute;inset:0;background:linear-gradient(135deg,#1e1b4b,#312e81)"></div>';
 
+    // FIX v1.2: Embed video directly if URL available, otherwise show click-to-play
+    var playerContent;
+    if (videoUrl) {
+        if (videoUrl.indexOf('iframe') >= 0 || videoUrl.indexOf('bunny') >= 0 || videoUrl.indexOf('mediadelivery') >= 0) {
+            playerContent = '<iframe src="' + esc(videoUrl) + '" style="position:absolute;inset:0;width:100%;height:100%;border:none" allow="autoplay;fullscreen" allowfullscreen></iframe>';
+        } else if (videoUrl.indexOf('youtube') >= 0 || videoUrl.indexOf('youtu.be') >= 0) {
+            var ytMatch = videoUrl.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/|youtube\.com\/embed\/)([a-zA-Z0-9_-]{11})/);
+            if (ytMatch) playerContent = '<iframe src="https://www.youtube-nocookie.com/embed/' + ytMatch[1] + '?rel=0" style="position:absolute;inset:0;width:100%;height:100%;border:none" allow="autoplay;fullscreen" allowfullscreen></iframe>';
+        } else if (videoUrl.indexOf('vimeo') >= 0) {
+            var vmMatch = videoUrl.match(/vimeo\.com\/(\d+)/);
+            if (vmMatch) playerContent = '<iframe src="https://player.vimeo.com/video/' + vmMatch[1] + '" style="position:absolute;inset:0;width:100%;height:100%;border:none" allow="autoplay;fullscreen" allowfullscreen></iframe>';
+        }
+        if (!playerContent) {
+            playerContent = '<video src="' + esc(videoUrl) + '" style="position:absolute;inset:0;width:100%;height:100%;object-fit:contain" controls></video>';
+        }
+    } else {
+        playerContent = thumb
+            + '<div style="position:relative;z-index:2;width:72px;height:72px;border-radius:50%;background:rgba(255,255,255,.15);backdrop-filter:blur(8px);display:flex;align-items:center;justify-content:center">'
+            + '<span style="font-size:32px;margin-left:4px">\u25B6</span></div>';
+    }
+
     var html = '<div style="border-radius:' + rad + ';overflow:hidden;border:1px solid #1e1b4b;background:#0f0f23">';
 
-    // Player + optional Chat side by side
     if (c.show_chat) {
         html += '<div style="display:grid;grid-template-columns:1fr 280px;gap:0">'
             + '<div style="position:relative;padding-bottom:' + aspect + ';background:#000">'
-            + '<div id="' + uid + '-player" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#fff;cursor:pointer" onclick="glWPlay(\'' + uid + '\',' + c.webinar_id + ')">'
-            + thumb
-            + '<div style="position:relative;z-index:2;width:72px;height:72px;border-radius:50%;background:rgba(255,255,255,.15);backdrop-filter:blur(8px);display:flex;align-items:center;justify-content:center">'
-            + '<span style="font-size:32px;margin-left:4px">\u25B6</span></div></div></div>'
+            + '<div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#fff">' + playerContent + '</div></div>'
             + '<div style="background:#1a1a2e;display:flex;flex-direction:column;border-left:1px solid #2d2d44">'
             + '<div style="padding:10px 14px;border-bottom:1px solid #2d2d44;font-size:12px;font-weight:600;color:#a5b4fc;display:flex;align-items:center;justify-content:space-between">'
-            + '<span>\uD83D\uDCAC Live-Chat</span><span id="' + uid + '-viewers" style="font-size:10px;color:#6366f1">\uD83D\uDC64 --</span></div>'
+            + '<span>\uD83D\uDCAC Live-Chat</span><span style="font-size:10px;color:#6366f1">\uD83D\uDC64 --</span></div>'
             + '<div id="' + uid + '-chat" style="flex:1;overflow-y:auto;padding:10px 14px;font-size:12px;color:#94a3b8;min-height:200px">'
             + '<div style="text-align:center;padding:20px 0;opacity:.4;font-size:11px">Willkommen im Chat!</div></div>'
             + '<div style="padding:8px 10px;border-top:1px solid #2d2d44;display:flex;gap:6px">'
@@ -92,29 +109,21 @@ function renderWebinarPlayer(c, s) {
             + '</div></div></div>';
     } else {
         html += '<div style="position:relative;padding-bottom:' + aspect + ';background:#000">'
-            + '<div id="' + uid + '-player" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#fff;cursor:pointer" onclick="glWPlay(\'' + uid + '\',' + c.webinar_id + ')">'
-            + thumb
-            + '<div style="position:relative;z-index:2;width:72px;height:72px;border-radius:50%;background:rgba(255,255,255,.15);backdrop-filter:blur(8px);display:flex;align-items:center;justify-content:center">'
-            + '<span style="font-size:32px;margin-left:4px">\u25B6</span></div></div></div>';
+            + '<div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#fff">' + playerContent + '</div></div>';
     }
 
-    // CTA Bar (hidden, shows after delay)
     if (c.show_cta) {
-        html += '<div id="' + uid + '-cta" style="padding:14px 16px;background:linear-gradient(135deg,#6366f1,#8b5cf6);text-align:center;display:none">'
-            + '<span style="color:#fff;font-size:15px;font-weight:700">\uD83C\uDFAF Angebot wird freigeschaltet...</span></div>';
+        html += '<div id="' + uid + '-cta" style="padding:14px 16px;background:linear-gradient(135deg,#6366f1,#8b5cf6);text-align:center">'
+            + '<span style="color:#fff;font-size:15px;font-weight:700">\uD83C\uDFAF Jetzt Angebot sichern!</span></div>';
     }
 
     html += '<div style="padding:8px 14px;background:#1e1b4b;display:flex;align-items:center;justify-content:space-between">'
         + '<span style="color:#a5b4fc;font-size:11px">' + esc(c.webinar_title || 'Webinar') + '</span>'
-        + '<span style="color:#6366f1;font-size:10px">\uD83D\uDD34 LIVE</span></div>';
+        + '<span style="color:#6366f1;font-size:10px">\uD83D\uDD34 LIVE</span></div></div>';
 
-    html += '</div>';
     return html;
 }
 
-// ═══════════════════════════════════════════
-// WEBINAR OPTIN — Anmeldeformular
-// ═══════════════════════════════════════════
 function renderWebinarOptin(c, s) {
     var acc = s.accentColor || '#8b5cf6';
     var rad = s.borderRadius || '16px';
@@ -154,30 +163,11 @@ function renderWebinarOptin(c, s) {
     return html;
 }
 
-// ═══════════════════════════════════════════
-// Iframe JS injection
-// ═══════════════════════════════════════════
 function injectWebinarScripts(doc) {
     if (doc.getElementById('gl-webinar-scripts')) return;
     var s = doc.createElement('script');
     s.id = 'gl-webinar-scripts';
     s.textContent = [
-        'function glWPlay(uid, wid) {',
-        '  var el = document.getElementById(uid + "-player"); if (!el) return;',
-        '  el.style.cursor = "default";',
-        '  el.onclick = null;',
-        '  fetch("/api/v1/vsl-public/" + wid).then(function(r){return r.json()}).then(function(d){',
-        '    var url = d && d.data && d.data.vsl ? d.data.vsl.video_url : (d && d.data && d.data.webinar ? d.data.webinar.video_url : "");',
-        '    if (!url) { el.innerHTML = "<div style=\\"padding:40px;text-align:center;color:#fff\\">Kein Video</div>"; return; }',
-        '    if (url.indexOf("iframe") >= 0 || url.indexOf("bunny") >= 0) {',
-        '      el.innerHTML = "<iframe src=\\"" + url + "\\" style=\\"position:absolute;inset:0;width:100%;height:100%;border:none\\" allow=\\"autoplay;fullscreen\\" allowfullscreen></iframe>";',
-        '    } else {',
-        '      el.innerHTML = "<video src=\\"" + url + "\\" style=\\"position:absolute;inset:0;width:100%;height:100%;object-fit:contain\\" controls autoplay></video>";',
-        '    }',
-        '    var cta = document.getElementById(uid + "-cta");',
-        '    if (cta) setTimeout(function(){ cta.style.display = "block"; }, 5000);',
-        '  }).catch(function(){ el.innerHTML = "<div style=\\"padding:40px;text-align:center;color:#ef4444\\">Ladefehler</div>"; });',
-        '}',
         'function glWChat(uid) {',
         '  var inp = document.getElementById(uid + "-input"); if (!inp) return;',
         '  var msg = inp.value.trim(); if (!msg) return; inp.value = "";',
@@ -198,5 +188,14 @@ function injectWebinarScripts(doc) {
     ].join('\n');
     doc.body.appendChild(s);
 }
+
+// ── Populate webinar cache for video_url access ──
+(async function() {
+    try {
+        var r = await fetch('/api/v1/admin/webinars', { headers: { 'Authorization': 'Bearer ' + localStorage.getItem('gl_token') } });
+        var d = await r.json();
+        window._webinarCache = d?.webinars || d?.data?.webinars || [];
+    } catch(e) { window._webinarCache = []; }
+})();
 
 })();
