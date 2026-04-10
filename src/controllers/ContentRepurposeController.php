@@ -1,9 +1,8 @@
 <?php
 /**
- * glulando.de — Content Repurpose Controller v1.1
+ * glulando.de — Content Repurpose Controller v1.2
+ * v1.2: FIX IntegrationKeyHelper parameter order + getKeySafe
  * v1.1: FIX multi_carousel action + user_id in saveToCalendar
- * Upload eigene Medien → KI analysiert → Reel/Story/Carousel erzeugen
- * REGEL: < 400 Zeilen
  */
 
 namespace Glulando\Controllers;
@@ -27,6 +26,15 @@ class ContentRepurposeController
         return 0;
     }
 
+    private function resolveAiKey(int $webappId): array
+    {
+        $key = IntegrationKeyHelper::getKeySafe('gemini', $webappId);
+        if ($key) return ['key' => $key, 'provider' => 'gemini'];
+        $key = IntegrationKeyHelper::getKeySafe('openai', $webappId);
+        if ($key) return ['key' => $key, 'provider' => 'openai'];
+        return ['key' => '', 'provider' => ''];
+    }
+
     public function analyze(array $params = []): void
     {
         $webappId = (int)($GLOBALS['webapp_id'] ?? 0);
@@ -40,16 +48,14 @@ class ContentRepurposeController
         if (!$mediaUrl) { Response::error('media_url fehlt.', 422); return; }
         if (!CreditHelper::check($webappId, 1)) { Response::error('Nicht genug Credits.', 402); return; }
 
-        $apiKey = IntegrationKeyHelper::getKey($webappId, 'gemini');
-        $provider = 'gemini';
-        if (!$apiKey) { $apiKey = IntegrationKeyHelper::getKey($webappId, 'openai'); $provider = 'openai'; }
-        if (!$apiKey) { Response::error('Kein KI-API-Key konfiguriert.', 422); return; }
+        $ai = $this->resolveAiKey($webappId);
+        if (!$ai['key']) { Response::error('Kein KI-API-Key konfiguriert.', 422); return; }
 
         $isVideo = ($mediaType === 'video');
         $prompt = $this->buildAnalyzePrompt($isVideo, $filename);
 
         try {
-            $analysis = $this->callVisionApi($provider, $apiKey, $mediaUrl, $prompt, $isVideo);
+            $analysis = $this->callVisionApi($ai['provider'], $ai['key'], $mediaUrl, $prompt, $isVideo);
         } catch (\Throwable $e) {
             error_log('ContentRepurpose analyze error: ' . $e->getMessage());
             Response::error('KI-Analyse fehlgeschlagen: ' . $e->getMessage(), 500); return;
@@ -87,18 +93,16 @@ class ContentRepurposeController
             Response::error('Nicht genug Credits (' . $creditCost . ' noetig).', 402); return;
         }
 
-        $apiKey = IntegrationKeyHelper::getKey($webappId, 'gemini');
-        $provider = 'gemini';
-        if (!$apiKey) { $apiKey = IntegrationKeyHelper::getKey($webappId, 'openai'); $provider = 'openai'; }
-        if (!$apiKey) { Response::error('Kein KI-API-Key.', 422); return; }
+        $ai = $this->resolveAiKey($webappId);
+        if (!$ai['key']) { Response::error('Kein KI-API-Key.', 422); return; }
 
         try {
             $result = match($action) {
-                'reel'            => $this->createReel($webappId, $provider, $apiKey, $mediaUrl, $mediaType, $title),
-                'story'           => $this->createStorySlides($webappId, $provider, $apiKey, $mediaUrl, $mediaType, $title),
-                'carousel'        => $this->createCarousel($webappId, $provider, $apiKey, $mediaUrl, $mediaType, $title),
-                'multi_carousel'  => $this->createMultiCarousel($webappId, $provider, $apiKey, $multiUrls, $title),
-                'thumbnail'       => $this->createThumbnail($webappId, $provider, $apiKey, $mediaUrl, $title),
+                'reel'            => $this->createReel($webappId, $ai['provider'], $ai['key'], $mediaUrl, $mediaType, $title),
+                'story'           => $this->createStorySlides($webappId, $ai['provider'], $ai['key'], $mediaUrl, $mediaType, $title),
+                'carousel'        => $this->createCarousel($webappId, $ai['provider'], $ai['key'], $mediaUrl, $mediaType, $title),
+                'multi_carousel'  => $this->createMultiCarousel($webappId, $ai['provider'], $ai['key'], $multiUrls, $title),
+                'thumbnail'       => $this->createThumbnail($webappId, $ai['provider'], $ai['key'], $mediaUrl, $title),
                 default           => throw new \RuntimeException('Unbekannte Aktion: ' . $action),
             };
         } catch (\Throwable $e) {
@@ -112,25 +116,17 @@ class ContentRepurposeController
         Response::success(array_merge($result, ['credits_used' => $creditCost]));
     }
 
-    // ═══ CONTENT CREATORS ═══
-
     private function createReel(int $wid, string $prov, string $key, string $url, string $type, string $title): array
     {
         $script = $this->generateScript($prov, $key, $title, 'reel', 30);
-        return [
-            'outputs' => [['url' => $url, 'type' => $type, 'label' => 'Original', 'aspect' => '9/16']],
-            'caption' => $script['caption'] ?? '', 'hashtags' => $script['hashtags'] ?? [],
-            'script' => $script, 'note' => 'Reel-Script erstellt. Nutze den Reel Generator fuer Video-Rendering.',
-        ];
+        return ['outputs' => [['url' => $url, 'type' => $type, 'label' => 'Original', 'aspect' => '9/16']], 'caption' => $script['caption'] ?? '', 'hashtags' => $script['hashtags'] ?? [], 'script' => $script];
     }
 
     private function createStorySlides(int $wid, string $prov, string $key, string $url, string $type, string $title): array
     {
         $script = $this->generateScript($prov, $key, $title, 'story', 5);
         $outputs = [['url' => $url, 'type' => ($type === 'video' ? 'video' : 'image'), 'label' => 'Slide 1 (Original)', 'aspect' => '9/16']];
-        foreach (($script['slides'] ?? []) as $i => $sl) {
-            $outputs[] = ['url' => $url, 'type' => 'image', 'label' => 'Slide ' . ($i+2) . ': ' . ($sl['text'] ?? ''), 'aspect' => '9/16'];
-        }
+        foreach (($script['slides'] ?? []) as $i => $sl) { $outputs[] = ['url' => $url, 'type' => 'image', 'label' => 'Slide ' . ($i+2) . ': ' . ($sl['text'] ?? ''), 'aspect' => '9/16']; }
         return ['outputs' => $outputs, 'caption' => $script['caption'] ?? '', 'hashtags' => $script['hashtags'] ?? [], 'script' => $script];
     }
 
@@ -138,33 +134,17 @@ class ContentRepurposeController
     {
         $script = $this->generateScript($prov, $key, $title, 'carousel', 5);
         $outputs = [['url' => $url, 'type' => 'image', 'label' => 'Cover', 'aspect' => '1']];
-        foreach (($script['slides'] ?? []) as $i => $sl) {
-            $outputs[] = ['url' => $url, 'type' => 'image', 'label' => 'Slide ' . ($i+2) . ': ' . ($sl['text'] ?? ''), 'aspect' => '1'];
-        }
+        foreach (($script['slides'] ?? []) as $i => $sl) { $outputs[] = ['url' => $url, 'type' => 'image', 'label' => 'Slide ' . ($i+2) . ': ' . ($sl['text'] ?? ''), 'aspect' => '1']; }
         return ['outputs' => $outputs, 'caption' => $script['caption'] ?? '', 'hashtags' => $script['hashtags'] ?? []];
     }
 
     private function createMultiCarousel(int $wid, string $prov, string $key, array $urls, string $title): array
     {
-        if (empty($urls)) throw new \RuntimeException('Keine Bilder fuer Multi-Carousel.');
-
-        // Generate caption + hashtags via KI
+        if (empty($urls)) throw new \RuntimeException('Keine Bilder.');
         $script = $this->generateScript($prov, $key, $title, 'carousel', count($urls));
-
         $outputs = [];
-        foreach ($urls as $i => $url) {
-            $outputs[] = [
-                'url' => $url, 'type' => 'image',
-                'label' => $i === 0 ? 'Cover' : ('Slide ' . ($i+1)),
-                'aspect' => '1',
-            ];
-        }
-
-        return [
-            'outputs'  => $outputs,
-            'caption'  => $script['caption'] ?? '',
-            'hashtags' => $script['hashtags'] ?? [],
-        ];
+        foreach ($urls as $i => $url) { $outputs[] = ['url' => $url, 'type' => 'image', 'label' => $i === 0 ? 'Cover' : ('Slide ' . ($i+1)), 'aspect' => '1']; }
+        return ['outputs' => $outputs, 'caption' => $script['caption'] ?? '', 'hashtags' => $script['hashtags'] ?? []];
     }
 
     private function createThumbnail(int $wid, string $prov, string $key, string $url, string $title): array
@@ -172,25 +152,21 @@ class ContentRepurposeController
         return ['outputs' => [['url' => $url, 'type' => 'image', 'label' => 'Thumbnail', 'aspect' => '16/9']], 'caption' => $title, 'hashtags' => []];
     }
 
-    // ═══ HELPERS ═══
-
     private function buildAnalyzePrompt(bool $isVideo, string $filename): string
     {
         $type = $isVideo ? 'Video' : 'Bild';
-        return "Analysiere dieses {$type} (Dateiname: {$filename}) fuer Content-Repurposing.
-Antworte NUR als JSON:
-{\"description\":\"Kurze Beschreibung (1-2 Saetze, deutsch)\",\"keywords\":[\"k1\",\"k2\",\"k3\"],\"mood\":\"energetic|calm|professional\",\"best_format\":\"reel|story|carousel\",\"caption_suggestion\":\"Caption (deutsch)\"}";
+        return "Analysiere dieses {$type} (Dateiname: {$filename}) fuer Content-Repurposing.\nAntworte NUR als JSON:\n{\"description\":\"Kurze Beschreibung (1-2 Saetze, deutsch)\",\"keywords\":[\"k1\",\"k2\",\"k3\"],\"mood\":\"energetic|calm|professional\",\"best_format\":\"reel|story|carousel\",\"caption_suggestion\":\"Caption (deutsch)\"}";
     }
 
     private function buildSuggestions(bool $isVideo, array $analysis): array
     {
         $s = [];
         if ($isVideo) {
-            $s[] = ['action'=>'reel','icon'=>"\xF0\x9F\x8E\xAC",'title'=>'Reel / Short schneiden','description'=>'KI schneidet die besten 15-60s mit Text-Overlay','format'=>'1080x1920 (9:16)','credits'=>4];
-            $s[] = ['action'=>'story','icon'=>"\xF0\x9F\x93\xB7",'title'=>'Story Slides','description'=>'Key-Frames als Story-Slides mit Text','format'=>'1080x1920 (9:16)','credits'=>3];
+            $s[] = ['action'=>'reel','icon'=>'🎬','title'=>'Reel / Short schneiden','description'=>'KI schneidet die besten 15-60s mit Text-Overlay','format'=>'1080x1920 (9:16)','credits'=>4];
+            $s[] = ['action'=>'story','icon'=>'📷','title'=>'Story Slides','description'=>'Key-Frames als Story-Slides mit Text','format'=>'1080x1920 (9:16)','credits'=>3];
         }
-        $s[] = ['action'=>'carousel','icon'=>"\xF0\x9F\x93\x9A",'title'=>'Carousel Post','description'=>$isVideo?'Szenen als Carousel mit Texten':'Varianten + Text-Overlays als Carousel','format'=>'1080x1080 (1:1)','credits'=>3];
-        $s[] = ['action'=>'thumbnail','icon'=>"\xF0\x9F\x96\xBC\xEF\xB8\x8F",'title'=>'Thumbnail mit Text','description'=>'Optimiertes Thumbnail mit Headline-Overlay','format'=>'1280x720 (16:9)','credits'=>1];
+        $s[] = ['action'=>'carousel','icon'=>'📚','title'=>'Carousel Post','description'=>$isVideo?'Szenen als Carousel mit Texten':'Varianten + Text-Overlays als Carousel','format'=>'1080x1080 (1:1)','credits'=>3];
+        $s[] = ['action'=>'thumbnail','icon'=>'🖼️','title'=>'Thumbnail mit Text','description'=>'Optimiertes Thumbnail mit Headline-Overlay','format'=>'1280x720 (16:9)','credits'=>1];
         return $s;
     }
 
@@ -205,13 +181,11 @@ Antworte NUR als JSON:
     {
         $url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key={$apiKey}";
         $parts = [['text' => $prompt]];
-        if ($isVideo && str_starts_with($mediaUrl, 'http')) {
-            $parts[] = ['text' => "Video-URL: {$mediaUrl} — Analysiere basierend auf Titel und Kontext."];
-        } else {
+        if (!$isVideo) {
             $imageData = @file_get_contents($mediaUrl);
-            if ($imageData) {
-                $parts[] = ['inline_data' => ['mime_type' => $this->detectMime($mediaUrl), 'data' => base64_encode($imageData)]];
-            }
+            if ($imageData) { $parts[] = ['inline_data' => ['mime_type' => $this->detectMime($mediaUrl), 'data' => base64_encode($imageData)]]; }
+        } else {
+            $parts[] = ['text' => "Video-URL: {$mediaUrl} — Analysiere basierend auf Titel und Kontext."];
         }
         $payload = ['contents' => [['parts' => $parts]], 'generationConfig' => ['temperature' => 0.4, 'maxOutputTokens' => 500]];
         $ch = curl_init($url);
@@ -233,27 +207,23 @@ Antworte NUR als JSON:
 
     private function generateScript(string $provider, string $apiKey, string $title, string $format, int $slideCount): array
     {
-        $prompt = "Erstelle ein Social-Media Script fuer '{$title}' im Format '{$format}'.
-Antworte NUR als JSON:
-{\"hook\":\"Hook\",\"slides\":[{\"text\":\"Slide-Text\",\"speaker_text\":\"Sprechtext\"}],\"caption\":\"Caption (deutsch)\",\"hashtags\":[\"#tag1\"],\"cta\":\"CTA\"}
-Erstelle {$slideCount} Slides. Deutsch.";
-
+        $prompt = "Erstelle ein Social-Media Script fuer '{$title}' im Format '{$format}'.\nAntworte NUR als JSON:\n{\"hook\":\"Hook\",\"slides\":[{\"text\":\"Slide-Text\",\"speaker_text\":\"Sprechtext\"}],\"caption\":\"Caption (deutsch)\",\"hashtags\":[\"#tag1\"],\"cta\":\"CTA\"}\nErstelle {$slideCount} Slides. Deutsch.";
         $isGemini = strlen($apiKey) > 30 && !str_starts_with($apiKey, 'sk-');
         if ($isGemini) {
             $url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key={$apiKey}";
             $payload = ['contents'=>[['parts'=>[['text'=>$prompt]]]],'generationConfig'=>['temperature'=>0.7,'maxOutputTokens'=>800]];
-            $ch = curl_init($url);
-            curl_setopt_array($ch, [CURLOPT_POST=>true,CURLOPT_RETURNTRANSFER=>true,CURLOPT_TIMEOUT=>25,CURLOPT_HTTPHEADER=>['Content-Type: application/json'],CURLOPT_POSTFIELDS=>json_encode($payload)]);
-            $resp = curl_exec($ch); curl_close($ch);
-            $r = json_decode($resp, true);
-            return $this->parseJson($r['candidates'][0]['content']['parts'][0]['text'] ?? '');
+        } else {
+            $url = 'https://api.openai.com/v1/chat/completions';
+            $payload = ['model'=>'gpt-4o-mini','messages'=>[['role'=>'user','content'=>$prompt]],'max_tokens'=>800];
         }
-        $payload = ['model'=>'gpt-4o-mini','messages'=>[['role'=>'user','content'=>$prompt]],'max_tokens'=>800];
-        $ch = curl_init('https://api.openai.com/v1/chat/completions');
-        curl_setopt_array($ch, [CURLOPT_POST=>true,CURLOPT_RETURNTRANSFER=>true,CURLOPT_TIMEOUT=>25,CURLOPT_HTTPHEADER=>['Content-Type: application/json','Authorization: Bearer '.$apiKey],CURLOPT_POSTFIELDS=>json_encode($payload)]);
+        $headers = ['Content-Type: application/json'];
+        if (!$isGemini) $headers[] = 'Authorization: Bearer ' . $apiKey;
+        $ch = curl_init($isGemini ? $url : 'https://api.openai.com/v1/chat/completions');
+        curl_setopt_array($ch, [CURLOPT_POST=>true,CURLOPT_RETURNTRANSFER=>true,CURLOPT_TIMEOUT=>25,CURLOPT_HTTPHEADER=>$headers,CURLOPT_POSTFIELDS=>json_encode($payload)]);
         $resp = curl_exec($ch); curl_close($ch);
         $r = json_decode($resp, true);
-        return $this->parseJson($r['choices'][0]['message']['content'] ?? '');
+        $text = $isGemini ? ($r['candidates'][0]['content']['parts'][0]['text'] ?? '') : ($r['choices'][0]['message']['content'] ?? '');
+        return $this->parseJson($text);
     }
 
     private function saveToCalendar(int $webappId, string $title, string $action, array $result): void
@@ -263,9 +233,7 @@ Erstelle {$slideCount} Slides. Deutsch.";
             $mediaUrls = array_map(fn($o) => $o['url'] ?? '', $result['outputs'] ?? []);
             $this->db->insert(
                 "INSERT INTO content_calendar (webapp_id, user_id, title, content, platform, post_type, status, media_urls, hashtags, ai_generated, created_at) VALUES (?,?,?,?,'instagram',?,'draft',?,?,1,NOW())",
-                [$webappId, $userId, $title . ' (' . $action . ')', $result['caption'] ?? '',
-                 $action === 'reel' ? 'reel' : ($action === 'story' ? 'story' : 'carousel'),
-                 json_encode(array_filter($mediaUrls)), json_encode($result['hashtags'] ?? [])]
+                [$webappId, $userId, $title . ' (' . $action . ')', $result['caption'] ?? '', $action === 'reel' ? 'reel' : ($action === 'story' ? 'story' : 'carousel'), json_encode(array_filter($mediaUrls)), json_encode($result['hashtags'] ?? [])]
             );
         } catch (\Throwable $e) { error_log('ContentRepurpose saveToCalendar: ' . $e->getMessage()); }
     }
