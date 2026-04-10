@@ -1,5 +1,6 @@
 /**
- * glulando — Admin Home Mobile v2.5
+ * glulando — Admin Home Mobile v2.6
+ * v2.6: FIX — Hamburger-Button (.ahm-hb) entfernt aus Header + CSS
  * v2.5: Chat-Schrift nochmal groesser (17px Bubbles, 16px Buttons)
  * v2.4: Professionelle Mobile-Typografie
  * v2.2: Swipe-Fix
@@ -21,10 +22,8 @@ var CSS = [
 '.ahm-me{background:rgba(168,85,247,0.12);color:#a78bfa;border:1px solid rgba(168,85,247,0.25)}',
 'body:not(.dark) .ahm-cr{background:rgba(30,64,175,0.08);color:#1E40AF;border-color:rgba(30,64,175,0.2)}',
 'body:not(.dark) .ahm-me{background:rgba(99,102,241,0.08);color:#4f46e5;border-color:rgba(99,102,241,0.2)}',
-'.ahm-hb{width:28px;height:28px;border-radius:7px;background:rgba(255,255,255,0.06);color:#888;display:flex;align-items:center;justify-content:center;font-size:16px;cursor:pointer;flex-shrink:0;transition:all .2s}',
-'.ahm-hb.active{background:rgba(249,115,22,0.12);color:#f97316}',
-'body:not(.dark) .ahm-hb{background:#f1f5f9;color:#64748b}',
-'body:not(.dark) .ahm-hb.active{background:rgba(30,64,175,0.08);color:#1E40AF}',
+/* v2.6: Hamburger-Button komplett versteckt */
+'.ahm-hb{display:none!important}',
 
 /* Overlay + Drawer */
 '.ahm-ov{position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,0.5);z-index:900;opacity:0;pointer-events:none;transition:opacity .3s}',
@@ -106,13 +105,18 @@ function togDr(){
     _drOpen=!_drOpen;
     document.querySelector('.ahm-dr')?.classList.toggle('show',_drOpen);
     document.querySelector('.ahm-ov')?.classList.toggle('show',_drOpen);
-    document.querySelector('.ahm-hb')?.classList.toggle('active',_drOpen);
 }
 function closeDr(){
     _drOpen=false;
     document.querySelector('.ahm-dr')?.classList.remove('show');
     document.querySelector('.ahm-ov')?.classList.remove('show');
-    document.querySelector('.ahm-hb')?.classList.remove('active');
+}
+
+/* v2.6: Hamburger-Cleanup — entfernt .ahm-hb falls von anderem Script injected */
+function removeHamburger(){
+    var bar=document.getElementById('ah-bar');
+    if(!bar) return;
+    bar.querySelectorAll('.ahm-hb').forEach(function(el){ el.remove(); });
 }
 
 function buildHeader(){
@@ -190,8 +194,15 @@ function init(){
     inject();
     setTimeout(function(){
         buildHeader();buildDrawer();wrapBottomInputs();addSwipe();
+        removeHamburger();
     },200);
 }
+
+/* v2.6: Kontinuierlicher Hamburger-Cleanup */
+setInterval(function(){
+    if(location.pathname!=='/admin/home') return;
+    removeHamburger();
+},800);
 
 var _lastP='';
 setInterval(function(){
