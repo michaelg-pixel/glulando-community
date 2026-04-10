@@ -1,9 +1,9 @@
 <?php
 /**
- * glulando.de — Platform Summary Service v1.2
- * v1.2: + Content-Performance Block (Kurse, Webinare, VSLs, Funnels)
- * v1.1: KEINE einzelnen Member-Namen mehr — nur aggregierte Zahlen.
- * v1.0: Initial
+ * glulando.de — Platform Summary Service v1.3
+ * v1.3: Credits + CreditUsage entfernt (Abo-Modell, keine Credits mehr)
+ * v1.2: + Content-Performance Block
+ * v1.1: KEINE einzelnen Member-Namen mehr
  */
 
 namespace Glulando\Services;
@@ -23,7 +23,7 @@ class PlatformSummaryService
     {
         $blocks = [];
         $blocks[] = "=== PLATTFORM-ANALYSE (Live-Daten) ===";
-        $blocks[] = "WICHTIG: Nenne bei Member-Analysen KEINE einzelnen Namen. Nutze nur aggregierte Zahlen (z.B. '12 Members sind seit 14+ Tagen inaktiv'). Gib konkrete Handlungsempfehlungen mit Zahlen. Die Plattform kuemmert sich im Hintergrund bereits mit Push-Nachrichten um Reaktivierung.";
+        $blocks[] = "WICHTIG: Nenne bei Member-Analysen KEINE einzelnen Namen. Nutze nur aggregierte Zahlen (z.B. '12 Members sind seit 14+ Tagen inaktiv'). Gib konkrete Handlungsempfehlungen mit Zahlen. Die Plattform kuemmert sich im Hintergrund bereits mit Push-Nachrichten um Reaktivierung. Erwaehne KEINE Credits — das System nutzt ein Abo-Modell.";
 
         $blocks[] = $this->members($wid, $tenantId);
         $blocks[] = $this->courses($wid);
@@ -32,14 +32,12 @@ class PlatformSummaryService
         $blocks[] = $this->landingPages($wid);
         $blocks[] = $this->vsls($wid);
         $blocks[] = $this->community($wid);
-        $blocks[] = $this->credits($wid);
         $blocks[] = $this->spaces($wid);
         $blocks[] = $this->quizzes($wid);
         $blocks[] = $this->support($wid);
-        $blocks[] = $this->creditUsage($wid);
         $blocks[] = $this->contentPerformance($wid);
 
-        $blocks[] = "Nutze diese Daten fuer konkrete, datengetriebene Empfehlungen. Nenne echte Zahlen, keine Namen.";
+        $blocks[] = "Nutze diese Daten fuer konkrete, datengetriebene Empfehlungen. Nenne echte Zahlen, keine Namen. Erwaehne KEINE Credits.";
 
         return implode("\n", array_filter($blocks));
     }
@@ -187,24 +185,6 @@ class PlatformSummaryService
         } catch (\Throwable $e) { return ''; }
     }
 
-    private function credits(int $wid): string
-    {
-        try {
-            $bal = $this->db->queryOne(
-                "SELECT balance, total_used FROM webapp_credits WHERE webapp_id = ?", [$wid]
-            );
-            $spent7d = $this->db->queryOne(
-                "SELECT COALESCE(SUM(ABS(amount)),0) as spent
-                 FROM credit_transactions
-                 WHERE webapp_id = ? AND type = 'usage'
-                 AND created_at >= DATE_SUB(NOW(), INTERVAL 7 DAY)", [$wid]
-            );
-            return "[CREDITS] Guthaben: " . (int)($bal->balance ?? 0) .
-                " | Gesamt verbraucht: " . (int)($bal->total_used ?? 0) .
-                " | Letzten 7 Tage: " . (int)($spent7d->spent ?? 0) . " verbraucht";
-        } catch (\Throwable $e) { return ''; }
-    }
-
     private function spaces(int $wid): string
     {
         try {
@@ -238,29 +218,6 @@ class PlatformSummaryService
         } catch (\Throwable $e) { return ''; }
     }
 
-    private function creditUsage(int $wid): string
-    {
-        try {
-            $top = $this->db->query(
-                "SELECT feature_key, SUM(ABS(amount)) as spent, COUNT(*) as cnt
-                 FROM credit_transactions
-                 WHERE webapp_id = ? AND type = 'usage'
-                 AND created_at >= DATE_SUB(NOW(), INTERVAL 30 DAY)
-                 GROUP BY feature_key ORDER BY spent DESC LIMIT 5", [$wid]
-            );
-            if (empty($top)) return '';
-            $lines = ["[TOP FEATURES 30d]"];
-            foreach ($top as $r) {
-                $lines[] = "- " . ($r->feature_key ?: 'unknown') .
-                    ": " . (int)$r->spent . " Credits (" . (int)$r->cnt . "x)";
-            }
-            return implode("\n", $lines);
-        } catch (\Throwable $e) { return ''; }
-    }
-
-    /**
-     * v1.2: Content-Performance — zeigt der Bubble echte Metriken.
-     */
     private function contentPerformance(int $wid): string
     {
         try {
