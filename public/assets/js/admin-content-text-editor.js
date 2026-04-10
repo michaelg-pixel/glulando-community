@@ -1,7 +1,7 @@
 /**
- * glulando.de — Content Text Editor v1.0
+ * glulando.de — Content Text Editor v1.1
+ * v1.1: FIX — delayed overlay close handler (touch propagation fix)
  * CapCut-Style: 20 Text-Vorlagen, Drag-Position, Live-Preview, PNG Download
- * Rein client-seitig via Canvas API
  */
 
 window.ContentTextEditor = {
@@ -34,32 +34,49 @@ window.ContentTextEditor = {
 
     open(imageUrl, file) {
         this._text = ''; this._subtext = ''; this._textX = 0.5; this._textY = 0.75; this._styleIdx = 0;
-        const ov = document.createElement('div'); ov.className = 'modal-overlay'; ov.id = 'cte-ov';
-        ov.innerHTML = `<div class="modal" style="max-width:560px;width:calc(100% - 16px);margin:8px auto;max-height:96vh;overflow-y:auto;padding:0;">
-            <div style="padding:12px 16px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;">
+
+        // Remove any existing editor
+        document.getElementById('cte-ov')?.remove();
+
+        const ov = document.createElement('div');
+        ov.id = 'cte-ov';
+        ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:10001;display:flex;align-items:flex-start;justify-content:center;overflow-y:auto;padding:8px;';
+
+        ov.innerHTML = `<div id="cte-modal" style="background:var(--card-bg,#fff);border-radius:16px;max-width:560px;width:100%;max-height:calc(100vh - 16px);overflow-y:auto;box-shadow:0 20px 60px rgba(0,0,0,.3);">
+            <div style="padding:12px 16px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;position:sticky;top:0;background:var(--card-bg,#fff);z-index:2;border-radius:16px 16px 0 0;">
                 <div class="font-semibold" style="font-size:15px;">\u270F\uFE0F Text-Editor</div>
-                <button class="btn btn-ghost btn-sm" onclick="document.getElementById('cte-ov')?.remove()">\u2715</button>
+                <button class="btn btn-ghost btn-sm" id="cte-close">\u2715</button>
             </div>
-            <div style="padding:12px 16px;" id="cte-body">
+            <div style="padding:12px 16px 20px;">
                 <div style="position:relative;background:#000;border-radius:10px;overflow:hidden;touch-action:none;" id="cte-wrap">
                     <canvas id="cte-canvas" style="width:100%;display:block;"></canvas>
                 </div>
                 <div style="margin-top:12px;">
-                    <input class="form-input" id="cte-input" placeholder="Headline eingeben..." style="font-size:16px;font-weight:600;">
-                    <input class="form-input mt-2" id="cte-sub" placeholder="Untertitel (optional)" style="font-size:14px;">
+                    <input class="form-input" id="cte-input" placeholder="Headline eingeben..." style="font-size:16px;font-weight:600;" autocomplete="off">
+                    <input class="form-input mt-2" id="cte-sub" placeholder="Untertitel (optional)" style="font-size:14px;" autocomplete="off">
                 </div>
-                <div style="margin-top:10px;"><div class="text-xs text-muted mb-1">Stil w\u00e4hlen</div>
+                <div style="margin-top:10px;">
+                    <div class="text-xs text-muted mb-2">Stil w\u00e4hlen \u2192</div>
                     <div id="cte-styles" style="display:flex;gap:6px;overflow-x:auto;padding-bottom:8px;-webkit-overflow-scrolling:touch;"></div>
                 </div>
-                <div class="text-xs text-muted mt-2" style="text-align:center;">\uD83D\uDC46 Text auf dem Bild verschieben</div>
-                <div class="flex gap-2 mt-3">
+                <div class="text-xs text-muted mt-2 mb-3" style="text-align:center;">\uD83D\uDC46 Tippe auf das Bild um den Text zu verschieben</div>
+                <div class="flex gap-2">
                     <button class="btn btn-primary flex-1" id="cte-download">\u2B07\uFE0F Download PNG</button>
-                    <button class="btn btn-secondary flex-1" id="cte-save">\uD83D\uDCBE Im Kalender speichern</button>
+                    <button class="btn btn-secondary flex-1" id="cte-save">\uD83D\uDCBE Speichern</button>
                 </div>
             </div>
         </div>`;
+
         document.body.appendChild(ov);
-        ov.addEventListener('click', e => { if (e.target === ov) ov.remove(); });
+
+        // Delayed close handler — prevents touch event from immediately closing
+        setTimeout(() => {
+            ov.addEventListener('click', e => {
+                if (e.target === ov) ov.remove();
+            });
+        }, 600);
+
+        document.getElementById('cte-close').onclick = () => ov.remove();
 
         this._canvas = document.getElementById('cte-canvas');
         this._ctx = this._canvas.getContext('2d');
@@ -74,6 +91,9 @@ window.ContentTextEditor = {
 
         document.getElementById('cte-download').onclick = () => this._download();
         document.getElementById('cte-save').onclick = () => this._saveToCalendar();
+
+        // Focus headline after a short delay
+        setTimeout(() => document.getElementById('cte-input')?.focus(), 400);
     },
 
     _resize() {
@@ -103,7 +123,6 @@ window.ContentTextEditor = {
 
         ctx.save();
         ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-
         if (text) this._drawStyledText(ctx, text, x, y, font, fontSize, s);
         if (sub) {
             const subSize = Math.round(fontSize * 0.6);
@@ -123,7 +142,6 @@ window.ContentTextEditor = {
         const tw = metrics.width;
         const pad = s.pad || 0;
 
-        // Background
         if (s.bg) {
             const r = s.radius || 6;
             const bx = x - tw/2 - pad, by = y - fontSize/2 - pad/2;
@@ -134,10 +152,8 @@ window.ContentTextEditor = {
             ctx.fill();
         }
 
-        // Shadow
         if (s.shadow) { ctx.shadowColor = s.shadow; ctx.shadowBlur = s.blur || 4; ctx.shadowOffsetX = 0; ctx.shadowOffsetY = 2; }
 
-        // Gradient fill
         if (s.grad) {
             const g = ctx.createLinearGradient(x - tw/2, y, x + tw/2, y);
             g.addColorStop(0, s.grad[0]); g.addColorStop(1, s.grad[1]);
@@ -148,7 +164,6 @@ window.ContentTextEditor = {
 
         ctx.fillText(displayText, x, y);
 
-        // Stroke/Outline
         if (s.stroke) {
             ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0;
             ctx.strokeStyle = s.stroke; ctx.lineWidth = Math.max(2, fontSize * 0.06);
@@ -164,18 +179,18 @@ window.ContentTextEditor = {
         wrap.innerHTML = this.styles.map((s, i) => {
             const bg = s.bg || (s.grad ? `linear-gradient(90deg,${s.grad[0]},${s.grad[1]})` : '#1E293B');
             const color = s.color || '#fff';
-            return `<button class="cte-st" data-idx="${i}" style="flex-shrink:0;width:64px;height:64px;border-radius:10px;
-                border:2px solid ${i === this._styleIdx ? 'var(--primary)' : 'var(--border)'};
+            return `<button class="cte-st" data-idx="${i}" style="flex-shrink:0;width:60px;height:60px;border-radius:10px;
+                border:2px solid ${i === this._styleIdx ? '#3B82F6' : 'var(--border)'};
                 background:${bg};display:flex;flex-direction:column;align-items:center;justify-content:center;cursor:pointer;padding:4px;">
                 <span style="font-size:14px;font-weight:700;color:${color};text-shadow:${s.shadow ? '0 1px 3px ' + s.shadow : 'none'};">Aa</span>
-                <span style="font-size:8px;color:${color};opacity:.8;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:56px;">${s.name}</span>
+                <span style="font-size:7px;color:${color};opacity:.8;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:52px;">${s.name}</span>
             </button>`;
         }).join('');
         wrap.querySelectorAll('.cte-st').forEach(b => {
             b.onclick = () => {
                 this._styleIdx = parseInt(b.dataset.idx);
                 wrap.querySelectorAll('.cte-st').forEach(x => x.style.borderColor = 'var(--border)');
-                b.style.borderColor = 'var(--primary)';
+                b.style.borderColor = '#3B82F6';
                 this._render();
             };
         });
@@ -197,8 +212,12 @@ window.ContentTextEditor = {
         const onMove = (e) => { if (!this._dragging) return; e.preventDefault(); const p = getPos(e); this._textX = Math.max(0.1, Math.min(0.9, p.x)); this._textY = Math.max(0.1, Math.min(0.95, p.y)); this._render(); };
         const onEnd = () => { this._dragging = false; };
 
-        wrap.addEventListener('mousedown', onStart); wrap.addEventListener('mousemove', onMove); wrap.addEventListener('mouseup', onEnd);
-        wrap.addEventListener('touchstart', onStart, {passive:false}); wrap.addEventListener('touchmove', onMove, {passive:false}); wrap.addEventListener('touchend', onEnd);
+        wrap.addEventListener('mousedown', onStart);
+        wrap.addEventListener('mousemove', onMove);
+        wrap.addEventListener('mouseup', onEnd);
+        wrap.addEventListener('touchstart', onStart, {passive:false});
+        wrap.addEventListener('touchmove', onMove, {passive:false});
+        wrap.addEventListener('touchend', onEnd);
     },
 
     _download() {
@@ -209,7 +228,6 @@ window.ContentTextEditor = {
         link.href = this._canvas.toDataURL('image/png');
         link.click();
         Toast.success('PNG heruntergeladen!');
-        // Restore preview size
         this._resize(); this._render();
     },
 
