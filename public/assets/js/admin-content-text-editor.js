@@ -1,13 +1,13 @@
 /**
- * glulando.de — Content Text Editor v2.1
- * v2.1: FIX Save (CORS blob), + Emoji-Picker mit Drag-Platzierung
+ * glulando.de — Content Text Editor v2.2
+ * v2.2: FIX Speichern-Buttons (PNG + Kalender), Emojis mit Drag
  * Fullscreen Editor, Text + Emojis direkt auf Bild, Groessen-Slider
  */
 
 window.ContentTextEditor = {
     _canvas: null, _ctx: null, _img: null,
     _text: '', _textX: 0.5, _textY: 0.7, _styleIdx: 0, _fontSize: 48,
-    _emojis: [], _dragTarget: null, _dragType: null,
+    _emojis: [], _dragTarget: null,
 
     styles: [
         {name:'Bold Wei\u00df',w:700,fam:'Inter,sans-serif',color:'#fff',stroke:null,shadow:'rgba(0,0,0,.9)',blur:6,bg:null},
@@ -46,14 +46,17 @@ window.ContentTextEditor = {
         <div style="display:flex;justify-content:space-between;align-items:center;padding:6px 12px;flex-shrink:0;">
             <button id="cte-close" style="background:none;border:none;color:#fff;font-size:22px;padding:6px;cursor:pointer;">\u2715</button>
             <span style="color:#fff;font-size:14px;font-weight:600;">\u270F\uFE0F Text-Editor</span>
-            <button id="cte-dl" style="background:#3B82F6;color:#fff;border:none;border-radius:8px;padding:6px 14px;font-size:13px;font-weight:600;cursor:pointer;">\u2B07\uFE0F Speichern</button>
+            <div style="display:flex;gap:6px;">
+                <button id="cte-dl-png" style="background:#333;color:#fff;border:none;border-radius:8px;padding:6px 10px;font-size:12px;cursor:pointer;">\u2B07\uFE0F PNG</button>
+                <button id="cte-save" style="background:#10B981;color:#fff;border:none;border-radius:8px;padding:6px 10px;font-size:12px;font-weight:600;cursor:pointer;">\uD83D\uDCBE Speichern</button>
+            </div>
         </div>
-        <div style="flex:1;display:flex;align-items:center;justify-content:center;overflow:hidden;position:relative;" id="cte-wrap">
+        <div style="flex:1;display:flex;align-items:center;justify-content:center;overflow:hidden;" id="cte-wrap">
             <canvas id="cte-canvas" style="max-width:100%;max-height:100%;touch-action:none;"></canvas>
         </div>
         <div style="flex-shrink:0;background:#111;padding:8px 12px 14px;">
             <input id="cte-input" placeholder="Text eingeben..." autocomplete="off"
-                style="width:100%;background:#222;border:1px solid #444;border-radius:8px;color:#fff;font-size:16px;font-weight:600;text-align:center;padding:10px;margin-bottom:8px;outline:none;">
+                style="width:100%;background:#222;border:1px solid #444;border-radius:8px;color:#fff;font-size:16px;font-weight:600;text-align:center;padding:10px;margin-bottom:8px;outline:none;box-sizing:border-box;">
             <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;">
                 <span style="color:#888;font-size:10px;">Aa</span>
                 <input type="range" id="cte-size" min="16" max="120" value="48" style="flex:1;accent-color:#3B82F6;">
@@ -71,6 +74,7 @@ window.ContentTextEditor = {
         this._canvas = document.getElementById('cte-canvas');
         this._ctx = this._canvas.getContext('2d');
         this._img = new Image();
+        // NO crossOrigin for blob URLs — prevents SecurityError on toDataURL/toBlob
         this._img.onload = () => { this._resize(); this._render(); };
         this._img.src = imageUrl;
 
@@ -78,7 +82,8 @@ window.ContentTextEditor = {
         this._renderEmojiPicker();
         this._bindEvents();
 
-        document.getElementById('cte-dl').onclick = () => this._downloadPng();
+        document.getElementById('cte-dl-png').onclick = () => this._downloadPng();
+        document.getElementById('cte-save').onclick = () => this._saveToCalendar();
         setTimeout(() => document.getElementById('cte-input')?.focus(), 500);
     },
 
@@ -126,7 +131,7 @@ window.ContentTextEditor = {
     _renderEmojiPicker() {
         const picker = document.getElementById('cte-emoji-picker');
         picker.innerHTML = `<div style="display:flex;flex-wrap:wrap;gap:4px;max-height:120px;overflow-y:auto;background:#222;border-radius:10px;padding:8px;">
-            ${this.popularEmojis.map(e => `<button data-em="${e}" style="background:none;border:none;font-size:24px;cursor:pointer;padding:4px;border-radius:6px;">${e}</button>`).join('')}
+            ${this.popularEmojis.map(e => `<button data-em="${e}" style="background:none;border:none;font-size:24px;cursor:pointer;padding:4px;">${e}</button>`).join('')}
         </div>`;
         picker.querySelectorAll('button').forEach(b => {
             b.onclick = () => {
@@ -172,83 +177,77 @@ window.ContentTextEditor = {
             const t = e.touches ? e.touches[0] : e;
             return { x: (t.clientX - r.left) / r.width, y: (t.clientY - r.top) / r.height };
         };
-
         const findTarget = (p) => {
             for (let i = this._emojis.length - 1; i >= 0; i--) {
                 const em = this._emojis[i];
                 if (Math.abs(p.x - em.x) < 0.08 && Math.abs(p.y - em.y) < 0.08) return { type: 'emoji', idx: i };
             }
-            if (this._text && Math.abs(p.x - this._textX) < 0.2 && Math.abs(p.y - this._textY) < 0.08) return { type: 'text' };
             return { type: 'text' };
         };
-
         const onStart = (e) => {
             const p = getPos(e);
             this._dragTarget = findTarget(p);
             if (this._dragTarget.type === 'emoji') {
                 this._emojis[this._dragTarget.idx].x = p.x;
                 this._emojis[this._dragTarget.idx].y = p.y;
-            } else {
-                this._textX = p.x; this._textY = p.y;
-            }
+            } else { this._textX = p.x; this._textY = p.y; }
             this._render();
         };
         const onMove = (e) => {
             if (!this._dragTarget) return;
             e.preventDefault();
             const p = getPos(e);
-            const px = Math.max(0.05, Math.min(0.95, p.x));
-            const py = Math.max(0.05, Math.min(0.95, p.y));
-            if (this._dragTarget.type === 'emoji') {
-                this._emojis[this._dragTarget.idx].x = px;
-                this._emojis[this._dragTarget.idx].y = py;
-            } else {
-                this._textX = px; this._textY = py;
-            }
+            const px = Math.max(0.05, Math.min(0.95, p.x)), py = Math.max(0.05, Math.min(0.95, p.y));
+            if (this._dragTarget.type === 'emoji') { this._emojis[this._dragTarget.idx].x = px; this._emojis[this._dragTarget.idx].y = py; }
+            else { this._textX = px; this._textY = py; }
             this._render();
         };
         const onEnd = () => { this._dragTarget = null; };
-
-        canvas.addEventListener('mousedown', onStart);
-        canvas.addEventListener('mousemove', onMove);
-        canvas.addEventListener('mouseup', onEnd);
-        canvas.addEventListener('touchstart', onStart, {passive:true});
-        canvas.addEventListener('touchmove', onMove, {passive:false});
-        canvas.addEventListener('touchend', onEnd);
+        canvas.addEventListener('mousedown', onStart); canvas.addEventListener('mousemove', onMove); canvas.addEventListener('mouseup', onEnd);
+        canvas.addEventListener('touchstart', onStart, {passive:true}); canvas.addEventListener('touchmove', onMove, {passive:false}); canvas.addEventListener('touchend', onEnd);
     },
 
     _downloadPng() {
         if (!this._text && !this._emojis.length) { Toast.error('Text oder Emoji hinzuf\u00fcgen'); return; }
         this._render();
         try {
-            const link = document.createElement('a');
-            link.download = 'content_' + Date.now() + '.png';
-            link.href = this._canvas.toDataURL('image/png');
-            link.click();
-            Toast.success('PNG heruntergeladen!');
-        } catch (err) {
-            Toast.error('Download fehlgeschlagen — versuche Kalender-Speichern');
-            console.error('Canvas toDataURL error:', err);
-        }
+            this._canvas.toBlob(blob => {
+                if (!blob) { Toast.error('Konnte PNG nicht erstellen'); return; }
+                const url = URL.createObjectURL(blob);
+                const link = document.createElement('a');
+                link.href = url; link.download = 'content_' + Date.now() + '.png';
+                document.body.appendChild(link); link.click();
+                setTimeout(() => { link.remove(); URL.revokeObjectURL(url); }, 1000);
+                Toast.success('PNG heruntergeladen!');
+            }, 'image/png');
+        } catch (err) { Toast.error('Download fehlgeschlagen: ' + err.message); }
     },
 
     async _saveToCalendar() {
         if (!this._text && !this._emojis.length) { Toast.error('Text oder Emoji hinzuf\u00fcgen'); return; }
+        const btn = document.getElementById('cte-save');
+        btn.disabled = true; btn.textContent = '\u23F3...';
         this._render();
         try {
-            const blob = await new Promise(r => this._canvas.toBlob(r, 'image/png'));
+            const blob = await new Promise((res, rej) => {
+                this._canvas.toBlob(b => b ? res(b) : rej(new Error('toBlob failed')), 'image/png');
+            });
             const fd = new FormData();
             fd.append('file', blob, 'content_' + Date.now() + '.png');
             fd.append('purpose', 'content');
             const token = State.token || localStorage.getItem('gl_token');
             const uploadRes = await fetch('/api/v1/admin/upload/media', { method: 'POST', body: fd, headers: { 'Authorization': 'Bearer ' + token } });
+            if (!uploadRes.ok) throw new Error('Upload ' + uploadRes.status);
             const upload = await uploadRes.json();
             const url = upload?.data?.url || upload?.url;
-            if (!url) { Toast.error('Upload fehlgeschlagen'); return; }
+            if (!url) throw new Error('Keine URL');
             await API.post('/content-calendar', { title: this._text || 'Content', platform: 'instagram', status: 'draft', media_urls: [url] });
-            Toast.success('Im Kalender gespeichert!');
+            Toast.success('\u2705 Im Kalender gespeichert!');
             document.getElementById('cte-ov')?.remove();
             if (window._acfRefresh) window._acfRefresh();
-        } catch (err) { Toast.error('Fehler: ' + err.message); }
+        } catch (err) {
+            Toast.error('Speichern fehlgeschlagen: ' + err.message);
+            btn.disabled = false; btn.textContent = '\uD83D\uDCBE Speichern';
+        }
     }
 };
