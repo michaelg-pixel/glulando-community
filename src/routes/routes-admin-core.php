@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — Admin Core Routes v2.1
+ * glulando — Admin Core Routes v2.2
+ * v2.2: + Home Insights (Sparklines, Online-User, Burn-Rate, proaktive Insights)
  * v2.1: + KI-Avatar-Generator (generate-avatar, avatar-styles)
  * v2.0: + Coach Profile (GET + PATCH)
  * v1.9: + Branding Presets
@@ -22,12 +23,18 @@ use Glulando\Controllers\BrandingPresetController;
 use Glulando\Controllers\SidebarLabelController;
 use Glulando\Controllers\BubbleConfigController;
 use Glulando\Controllers\AdminIntelligenceController;
+use Glulando\Controllers\AdminHomeInsightsController;
 use Glulando\Controllers\KiAutoTaskController;
 use Glulando\Controllers\CoachProfileController;
 use Glulando\Controllers\CoachAvatarGenController;
 
 return function ($r) {
     $r->get('/intelligence', [AdminIntelligenceController::class, 'analyze']);
+
+    // Home Insights — Sparklines, Online-User, Burn-Rate, proaktive KI-Insights
+    $r->get('/home-insights', [AdminHomeInsightsController::class, 'index']);
+    $r->get('/home-insights/sparklines', [AdminHomeInsightsController::class, 'sparklines']);
+    $r->get('/home-insights/online', [AdminHomeInsightsController::class, 'online']);
 
     // KI-Autopilot Tasks
     $r->get('/ki-tasks', [KiAutoTaskController::class, 'list']);
