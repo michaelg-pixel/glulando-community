@@ -12,6 +12,7 @@
             "Glulando\\Controllers\\": "src/controllers/",
             "Glulando\\Middleware\\": "src/middleware/",
             "Glulando\\Services\\": "src/services/",
+            "Glulando\\Helpers\\": "src/helpers/",
             "Glulando\\Cron\\": "src/cron/"
         }
     },
