@@ -1,7 +1,7 @@
 /**
- * admin-expert-team.js v1.1
- * v1.1: fix API paths (no /api/v1/ prefix — API wrapper adds it)
- * Replaces old fake-member generator on /admin/community-autopost
+ * admin-expert-team.js v2.0
+ * Overrides _loadFakeMembers to show KI-Experten-Team instead of fake member generator
+ * Loads at bottom of /admin/community-autopost page
  */
 (function(){
 'use strict';
@@ -18,32 +18,25 @@ const SI = {
 };
 let DATA = null;
 
-function init() {
-  if (location.pathname !== '/admin/community-autopost') return;
-  setTimeout(tryInject, 800);
-  const obs = new MutationObserver(() => { if (location.pathname === '/admin/community-autopost') tryInject(); });
-  obs.observe(document.body, { childList: true, subtree: true });
-}
+// Override the old fake members loader
+window._loadFakeMembers = function(parentEl) {
+  if (!parentEl) return;
+  const wrap = document.createElement('div');
+  wrap.id = 'expert-team-root';
+  wrap.innerHTML = '<p style="padding:20px;color:#888">Lade Experten-Team...</p>';
+  parentEl.appendChild(wrap);
+  loadTeam(wrap);
+};
 
-function tryInject() {
-  if (document.getElementById('expert-team-root')) return;
-  const page = document.querySelector('[data-page="community-autopost"], [data-page="fake-members"], .page-content, main .content');
-  if (!page) return;
-  page.innerHTML = '<div id="expert-team-root"><p style="padding:24px;color:#888">Lade Experten-Team...</p></div>';
-  load();
-}
-
-async function load() {
-  const root = document.getElementById('expert-team-root');
-  if (!root) return;
+async function loadTeam(root) {
   try {
     const wid = window.fakeMemberSelectedWid || '';
     const qs = wid ? `?webapp_id=${wid}` : '';
     const r = await API.get(`/admin/fake-members/agents${qs}`);
-    if (!r || !r.agents) { root.innerHTML = '<p style="padding:24px;color:#f59e0b">Keine Agenten gefunden. Erstelle zuerst Fake Members.</p>'; return; }
+    if (!r || !r.agents) { root.innerHTML = '<div class="card mt-4"><div class="card-body"><p style="color:#888">Keine Experten gefunden.</p></div></div>'; return; }
     DATA = r;
     render(root, r);
-  } catch(e) { root.innerHTML = `<p style="padding:24px;color:#ef4444">Fehler: ${e.message}</p>`; }
+  } catch(e) { root.innerHTML = `<div class="card mt-4"><div class="card-body"><p style="color:#ef4444">Fehler: ${e.message}</p></div></div>`; }
 }
 
 function render(el, d) {
@@ -53,27 +46,15 @@ function render(el, d) {
   const totalActs = Object.values(stats).reduce((s, m) => s + Object.values(m).reduce((a,b) => a+b, 0), 0);
 
   el.innerHTML = `
-  <div style="padding:16px;max-width:800px;margin:0 auto">
-    <div style="display:flex;align-items:center;gap:12px;margin-bottom:16px;flex-wrap:wrap">
-      <h2 style="margin:0;font-size:20px;color:var(--text,#e2e8f0)">\ud83e\uddd1\u200d\ud83d\udcbb KI-Experten-Team</h2>
-      <span style="background:var(--primary,#6366f1)22;color:var(--primary,#6366f1);font-size:12px;padding:4px 10px;border-radius:20px;font-weight:600">${active}/${agents.length} aktiv</span>
+  <div class="card mt-4">
+    <div class="card-header" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px">
+      <h3 style="margin:0">\ud83e\uddd1\u200d\ud83d\udcbb KI-Experten-Team</h3>
+      <span class="text-sm text-muted">${active}/${agents.length} aktiv \u00b7 ${totalActs} Aktionen (7T)</span>
     </div>
-    <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:20px">
-      <div style="background:var(--card,#1a1a2e);border-radius:10px;padding:12px;text-align:center">
-        <div style="font-size:22px;font-weight:700;color:var(--primary,#6366f1)">${agents.length}</div>
-        <div style="font-size:11px;color:#888">Experten</div>
-      </div>
-      <div style="background:var(--card,#1a1a2e);border-radius:10px;padding:12px;text-align:center">
-        <div style="font-size:22px;font-weight:700;color:#22c55e">${active}</div>
-        <div style="font-size:11px;color:#888">Aktiv</div>
-      </div>
-      <div style="background:var(--card,#1a1a2e);border-radius:10px;padding:12px;text-align:center">
-        <div style="font-size:22px;font-weight:700;color:#f59e0b">${totalActs}</div>
-        <div style="font-size:11px;color:#888">Aktionen 7T</div>
-      </div>
+    <div class="card-body">
+      <p class="text-sm text-muted" style="margin:0 0 14px">12 KI-Experten mit echten Marketing-Frameworks. Sie reagieren automatisch auf Member-Fragen basierend auf Trigger-Keywords.</p>
+      <div id="expert-cards" style="display:grid;gap:10px"></div>
     </div>
-    <p style="color:#888;font-size:13px;margin:0 0 16px">Deine KI-Experten reagieren automatisch auf Member-Fragen basierend auf Trigger-Keywords. Jeder Experte kennt echte Marketing-Frameworks.</p>
-    <div id="expert-cards" style="display:grid;gap:12px"></div>
   </div>`;
   const grid = document.getElementById('expert-cards');
   agents.forEach(a => grid.appendChild(buildCard(a, stats)));
@@ -89,47 +70,47 @@ function buildCard(a, stats) {
   const inactive = !+a.is_active;
 
   const card = document.createElement('div');
-  card.style.cssText = `background:var(--card,#1a1a2e);border-radius:14px;border-left:3px solid ${col};overflow:hidden;${inactive ? 'opacity:.5;' : ''}`;
+  card.style.cssText = `border:1px solid var(--border);border-radius:12px;border-left:3px solid ${col};overflow:hidden;${inactive ? 'opacity:.5;' : ''}`;
   card.innerHTML = `
-    <div style="padding:14px;cursor:pointer" data-toggle="${a.id}">
+    <div style="padding:12px 14px;cursor:pointer" data-toggle="${a.id}">
       <div style="display:flex;align-items:center;gap:10px">
-        <img src="${esc(a.avatar_url||'')}" style="width:40px;height:40px;border-radius:50%;object-fit:cover;flex-shrink:0" onerror="this.style.display='none'">
+        <img src="${esc(a.avatar_url||'')}" style="width:38px;height:38px;border-radius:50%;object-fit:cover;flex-shrink:0" onerror="this.style.display='none'">
         <div style="flex:1;min-width:0">
           <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
-            <strong style="color:var(--text,#e2e8f0);font-size:14px">${esc(a.display_name)}</strong>
-            <span style="background:${col}22;color:${col};font-size:11px;padding:2px 8px;border-radius:20px;font-weight:600">${ico} ${lbl}</span>
+            <strong style="font-size:14px">${esc(a.display_name)}</strong>
+            <span style="background:${col}18;color:${col};font-size:11px;padding:2px 8px;border-radius:20px;font-weight:600">${ico} ${lbl}</span>
           </div>
-          <p style="color:#888;font-size:12px;margin:2px 0 0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(a.bio||'Kein Bio')}</p>
+          <p class="text-sm text-muted" style="margin:2px 0 0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(a.bio||'')}</p>
         </div>
-        <div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px;flex-shrink:0">
-          <span style="font-size:11px;color:#666">${total} Akt.</span>
-          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" style="transition:transform .2s" class="chev-${a.id}"><path d="M4 6l4 4 4-4" stroke="#666" stroke-width="1.5" stroke-linecap="round"/></svg>
+        <div style="text-align:right;flex-shrink:0">
+          <div class="text-sm text-muted">${total} Akt.</div>
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" class="chev-${a.id}" style="transition:transform .2s"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" opacity=".4"/></svg>
         </div>
       </div>
-      ${kw.length ? `<div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:8px">${kw.slice(0,6).map(k => `<span style="font-size:10px;padding:2px 6px;border-radius:6px;background:${col}15;color:${col};border:1px solid ${col}33">${esc(k)}</span>`).join('')}${kw.length > 6 ? `<span style="font-size:10px;color:#666">+${kw.length-6}</span>` : ''}</div>` : ''}
+      ${kw.length ? `<div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:8px">${kw.slice(0,5).map(k => `<span style="font-size:10px;padding:1px 6px;border-radius:6px;background:${col}10;color:${col};border:1px solid ${col}25">${esc(k)}</span>`).join('')}${kw.length > 5 ? `<span class="text-sm text-muted">+${kw.length-5}</span>` : ''}</div>` : ''}
     </div>
-    <div id="det-${a.id}" style="display:none;padding:0 14px 14px;border-top:1px solid #ffffff0a">
+    <div id="det-${a.id}" style="display:none;padding:0 14px 14px;border-top:1px solid var(--border)">
       <div style="display:grid;gap:10px;margin-top:12px">
         <div>
-          <label style="color:#aaa;font-size:11px;font-weight:600">TRIGGER-KEYWORDS</label>
-          <input id="kw-${a.id}" value="${esc(kw.join(', '))}" placeholder="seo, ranking, google..." style="width:100%;padding:8px 10px;border-radius:8px;border:1px solid #333;background:var(--bg,#0f0f23);color:var(--text,#e2e8f0);font-size:13px;margin-top:4px;box-sizing:border-box">
-          <span style="font-size:10px;color:#666">Kommagetrennt</span>
+          <label class="form-label" style="font-size:12px">Trigger-Keywords</label>
+          <input class="form-input" id="kw-${a.id}" value="${esc(kw.join(', '))}" placeholder="seo, ranking, google..." style="font-size:13px">
+          <div class="text-sm text-muted" style="margin-top:2px">Kommagetrennt \u2014 Agent reagiert bei diesen W\u00f6rtern</div>
         </div>
         <div>
-          <label style="color:#aaa;font-size:11px;font-weight:600">EXPERTISE-PROMPT</label>
-          <textarea id="ep-${a.id}" rows="4" style="width:100%;padding:8px 10px;border-radius:8px;border:1px solid #333;background:var(--bg,#0f0f23);color:var(--text,#e2e8f0);font-size:12px;resize:vertical;margin-top:4px;box-sizing:border-box;font-family:inherit">${esc(a.expertise_prompt||'')}</textarea>
+          <label class="form-label" style="font-size:12px">Expertise-Prompt</label>
+          <textarea class="form-textarea" id="ep-${a.id}" rows="4" style="font-size:12px;resize:vertical">${esc(a.expertise_prompt||'')}</textarea>
         </div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap">
-          <label style="color:#ccc;font-size:12px;display:flex;align-items:center;gap:4px"><input type="checkbox" id="ca-${a.id}" ${+a.can_analyze?'checked':''}> Analyse</label>
-          <label style="color:#ccc;font-size:12px;display:flex;align-items:center;gap:4px"><input type="checkbox" id="cs-${a.id}" ${+a.can_strategize?'checked':''}> Strategie</label>
-          <label style="color:#ccc;font-size:12px;display:flex;align-items:center;gap:4px"><input type="checkbox" id="pr-${a.id}" ${+a.peer_review_enabled?'checked':''}> Peer Review</label>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+          <label style="font-size:12px;display:flex;align-items:center;gap:4px"><input type="checkbox" id="ca-${a.id}" ${+a.can_analyze?'checked':''}> Analyse</label>
+          <label style="font-size:12px;display:flex;align-items:center;gap:4px"><input type="checkbox" id="cs-${a.id}" ${+a.can_strategize?'checked':''}> Strategie</label>
+          <label style="font-size:12px;display:flex;align-items:center;gap:4px"><input type="checkbox" id="pr-${a.id}" ${+a.peer_review_enabled?'checked':''}> Peer Review</label>
           <div style="margin-left:auto;display:flex;align-items:center;gap:4px">
-            <label style="color:#888;font-size:11px">Max:</label>
-            <input id="mc-${a.id}" type="number" min="100" max="1500" value="${a.max_response_chars||500}" style="width:56px;padding:4px 6px;border-radius:6px;border:1px solid #333;background:var(--bg,#0f0f23);color:var(--text,#e2e8f0);font-size:12px">
+            <span class="text-sm text-muted">Max:</span>
+            <input class="form-input" id="mc-${a.id}" type="number" min="100" max="1500" value="${a.max_response_chars||500}" style="width:60px;font-size:12px;padding:4px 6px">
           </div>
         </div>
-        <div style="display:flex;gap:8px;justify-content:flex-end">
-          <button onclick="window._saveExp(${a.id})" style="padding:8px 16px;border-radius:8px;border:none;background:var(--primary,#6366f1);color:#fff;cursor:pointer;font-size:13px;font-weight:600">\ud83d\udcbe Speichern</button>
+        <div style="text-align:right">
+          <button class="btn btn-primary btn-sm" onclick="window._saveExp(${a.id})">\ud83d\udcbe Speichern</button>
         </div>
       </div>
     </div>`;
@@ -163,8 +144,4 @@ window._saveExp = async function(id) {
 };
 
 function esc(s) { const d = document.createElement('div'); d.textContent = s||''; return d.innerHTML; }
-
-if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
-else init();
-window.addEventListener('popstate', () => { if (location.pathname === '/admin/community-autopost') setTimeout(tryInject, 400); });
 })();
