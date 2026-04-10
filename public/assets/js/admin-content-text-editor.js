@@ -1,13 +1,13 @@
 /**
- * glulando.de — Content Text Editor v2.0
- * v2.0: Text direkt auf Bild tippen + Groessen-Slider + Drag
- * CapCut-Style: 20 Vorlagen, mobil-optimiert
+ * glulando.de — Content Text Editor v2.1
+ * v2.1: FIX Save (CORS blob), + Emoji-Picker mit Drag-Platzierung
+ * Fullscreen Editor, Text + Emojis direkt auf Bild, Groessen-Slider
  */
 
 window.ContentTextEditor = {
     _canvas: null, _ctx: null, _img: null,
-    _text: '', _subtext: '',
-    _textX: 0.5, _textY: 0.7, _styleIdx: 0, _fontSize: 48, _dragging: false,
+    _text: '', _textX: 0.5, _textY: 0.7, _styleIdx: 0, _fontSize: 48,
+    _emojis: [], _dragTarget: null, _dragType: null,
 
     styles: [
         {name:'Bold Wei\u00df',w:700,fam:'Inter,sans-serif',color:'#fff',stroke:null,shadow:'rgba(0,0,0,.9)',blur:6,bg:null},
@@ -32,77 +32,59 @@ window.ContentTextEditor = {
         {name:'Highlight',w:700,fam:'Inter,sans-serif',color:'#1E293B',stroke:null,shadow:null,blur:0,bg:'#FBBF24',pad:10},
     ],
 
+    popularEmojis: ['\uD83D\uDD25','\u2764\uFE0F','\uD83D\uDE80','\u2B50','\uD83D\uDCAF','\uD83C\uDF89','\uD83D\uDCA1','\uD83D\uDCAA','\u2705','\uD83C\uDFC6','\uD83D\uDCB0','\uD83C\uDF1F','\uD83D\uDE0D','\uD83D\uDE4C','\uD83D\uDC4F','\uD83C\uDFAF','\u26A1','\uD83D\uDC8E','\uD83C\uDF08','\uD83C\uDF3F','\uD83D\uDCF8','\uD83C\uDFAC','\uD83C\uDFA4','\uD83D\uDCDA','\uD83D\uDDE3\uFE0F','\u2728','\uD83D\uDE4F','\uD83D\uDC49','\uD83D\uDC40','\u274C'],
+
     open(imageUrl) {
-        this._text = ''; this._subtext = ''; this._textX = 0.5; this._textY = 0.7;
-        this._styleIdx = 0; this._fontSize = 48; this._dragging = false;
+        this._text = ''; this._textX = 0.5; this._textY = 0.7;
+        this._styleIdx = 0; this._fontSize = 48; this._emojis = [];
         document.getElementById('cte-ov')?.remove();
 
         const ov = document.createElement('div');
         ov.id = 'cte-ov';
-        ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.85);z-index:10001;display:flex;flex-direction:column;';
+        ov.style.cssText = 'position:fixed;inset:0;background:#000;z-index:10001;display:flex;flex-direction:column;';
         ov.innerHTML = `
-        <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 12px;flex-shrink:0;">
-            <button class="btn btn-ghost btn-sm" id="cte-close" style="color:#fff;">\u2715</button>
+        <div style="display:flex;justify-content:space-between;align-items:center;padding:6px 12px;flex-shrink:0;">
+            <button id="cte-close" style="background:none;border:none;color:#fff;font-size:22px;padding:6px;cursor:pointer;">\u2715</button>
             <span style="color:#fff;font-size:14px;font-weight:600;">\u270F\uFE0F Text-Editor</span>
-            <button class="btn btn-sm" id="cte-download" style="background:#3B82F6;color:#fff;border:0;font-size:13px;">\u2B07\uFE0F Speichern</button>
+            <button id="cte-dl" style="background:#3B82F6;color:#fff;border:none;border-radius:8px;padding:6px 14px;font-size:13px;font-weight:600;cursor:pointer;">\u2B07\uFE0F Speichern</button>
         </div>
-        <div style="flex:1;display:flex;align-items:center;justify-content:center;overflow:hidden;position:relative;padding:4px;" id="cte-wrap">
-            <canvas id="cte-canvas" style="max-width:100%;max-height:100%;border-radius:8px;touch-action:none;"></canvas>
-            <input id="cte-overlay-input" placeholder="Text eingeben..." autocomplete="off"
-                style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
-                background:transparent;border:2px dashed rgba(255,255,255,.5);border-radius:8px;
-                color:#fff;font-size:18px;font-weight:700;text-align:center;padding:8px 16px;
-                width:80%;max-width:400px;outline:none;z-index:2;">
+        <div style="flex:1;display:flex;align-items:center;justify-content:center;overflow:hidden;position:relative;" id="cte-wrap">
+            <canvas id="cte-canvas" style="max-width:100%;max-height:100%;touch-action:none;"></canvas>
         </div>
-        <div style="flex-shrink:0;background:rgba(0,0,0,.6);padding:8px 12px 12px;backdrop-filter:blur(10px);">
+        <div style="flex-shrink:0;background:#111;padding:8px 12px 14px;">
+            <input id="cte-input" placeholder="Text eingeben..." autocomplete="off"
+                style="width:100%;background:#222;border:1px solid #444;border-radius:8px;color:#fff;font-size:16px;font-weight:600;text-align:center;padding:10px;margin-bottom:8px;outline:none;">
             <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;">
-                <span style="color:#fff;font-size:11px;min-width:24px;">Aa</span>
-                <input type="range" id="cte-size" min="16" max="120" value="48" style="flex:1;accent-color:#3B82F6;height:4px;">
-                <span style="color:#fff;font-size:18px;font-weight:800;min-width:24px;">Aa</span>
+                <span style="color:#888;font-size:10px;">Aa</span>
+                <input type="range" id="cte-size" min="16" max="120" value="48" style="flex:1;accent-color:#3B82F6;">
+                <span style="color:#888;font-size:18px;font-weight:800;">Aa</span>
+                <button id="cte-emoji-btn" style="background:#222;border:1px solid #444;border-radius:8px;padding:6px 10px;font-size:18px;cursor:pointer;">\uD83D\uDE00</button>
             </div>
-            <div id="cte-styles" style="display:flex;gap:6px;overflow-x:auto;padding-bottom:6px;-webkit-overflow-scrolling:touch;"></div>
-            <div style="display:flex;gap:8px;margin-top:8px;">
-                <button class="btn btn-sm flex-1" id="cte-dl-png" style="background:#10B981;color:#fff;border:0;">\u2B07\uFE0F PNG</button>
-                <button class="btn btn-sm flex-1" id="cte-save-cal" style="background:#3B82F6;color:#fff;border:0;">\uD83D\uDCBE Kalender</button>
-            </div>
+            <div id="cte-emoji-picker" style="display:none;margin-bottom:8px;"></div>
+            <div id="cte-styles" style="display:flex;gap:5px;overflow-x:auto;-webkit-overflow-scrolling:touch;padding-bottom:4px;"></div>
         </div>`;
 
         document.body.appendChild(ov);
-        setTimeout(() => {
-            ov.addEventListener('click', e => { if (e.target === ov) ov.remove(); });
-        }, 800);
-
+        setTimeout(() => { ov.addEventListener('click', e => { if (e.target === ov) ov.remove(); }); }, 800);
         document.getElementById('cte-close').onclick = () => ov.remove();
 
         this._canvas = document.getElementById('cte-canvas');
         this._ctx = this._canvas.getContext('2d');
         this._img = new Image();
-        this._img.crossOrigin = 'anonymous';
-        this._img.onload = () => { this._resize(); this._render(); this._positionInput(); };
+        this._img.onload = () => { this._resize(); this._render(); };
         this._img.src = imageUrl;
 
         this._renderStyles();
+        this._renderEmojiPicker();
         this._bindEvents();
 
-        document.getElementById('cte-dl-png').onclick = () => this._downloadPng();
-        document.getElementById('cte-download').onclick = () => this._downloadPng();
-        document.getElementById('cte-save-cal').onclick = () => this._saveToCalendar();
+        document.getElementById('cte-dl').onclick = () => this._downloadPng();
+        setTimeout(() => document.getElementById('cte-input')?.focus(), 500);
     },
 
     _resize() {
-        const w = this._img.naturalWidth || 1080;
-        const h = this._img.naturalHeight || 1080;
+        const w = this._img.naturalWidth || 1080, h = this._img.naturalHeight || 1080;
         this._canvas.width = w; this._canvas.height = h;
-    },
-
-    _positionInput() {
-        const inp = document.getElementById('cte-overlay-input');
-        const r = this._canvas.getBoundingClientRect();
-        if (!inp || !r.width) return;
-        const px = r.left + this._textX * r.width;
-        const py = r.top + this._textY * r.height;
-        inp.style.left = px + 'px';
-        inp.style.top = py + 'px';
     },
 
     _render() {
@@ -110,50 +92,52 @@ window.ContentTextEditor = {
         if (!img.complete || !c.width) return;
         ctx.clearRect(0, 0, c.width, c.height);
         ctx.drawImage(img, 0, 0, c.width, c.height);
-
-        const text = this._text || '';
-        if (!text) return;
-
-        const s = this.styles[this._styleIdx];
-        const x = this._textX * c.width;
-        const y = this._textY * c.height;
-        const fs = this._fontSize * (c.width / 400);
-        const font = `${s.italic?'italic ':''}${s.w} ${Math.round(fs)}px ${s.fam}`;
-
-        ctx.save();
-        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-        this._drawText(ctx, text, x, y, font, Math.round(fs), s);
-        ctx.restore();
+        if (this._text) {
+            const s = this.styles[this._styleIdx];
+            const fs = Math.round(this._fontSize * (c.width / 400));
+            const font = `${s.italic?'italic ':''}${s.w} ${fs}px ${s.fam}`;
+            ctx.save(); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+            this._drawText(ctx, this._text, this._textX * c.width, this._textY * c.height, font, fs, s);
+            ctx.restore();
+        }
+        this._emojis.forEach(em => {
+            const sz = Math.round(em.size * (c.width / 400));
+            ctx.font = `${sz}px sans-serif`;
+            ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+            ctx.fillText(em.emoji, em.x * c.width, em.y * c.height);
+        });
     },
 
     _drawText(ctx, text, x, y, font, fs, s) {
         const dt = s.upper ? text.toUpperCase() : text;
         ctx.font = font;
         if (s.spacing) ctx.letterSpacing = s.spacing + 'px';
-        const tw = ctx.measureText(dt).width;
-        const pad = s.pad || 0;
-
-        if (s.bg) {
-            const r = s.radius || 6;
-            ctx.fillStyle = s.bg;
-            ctx.beginPath();
-            ctx.roundRect(x - tw/2 - pad, y - fs/2 - pad/2, tw + pad*2, fs + pad, r);
-            ctx.fill();
-        }
-        if (s.shadow) { ctx.shadowColor = s.shadow; ctx.shadowBlur = s.blur || 4; ctx.shadowOffsetY = 2; }
-        if (s.grad) {
-            const g = ctx.createLinearGradient(x - tw/2, y, x + tw/2, y);
-            g.addColorStop(0, s.grad[0]); g.addColorStop(1, s.grad[1]);
-            ctx.fillStyle = g;
-        } else { ctx.fillStyle = s.color || '#fff'; }
+        const tw = ctx.measureText(dt).width, pad = s.pad || 0;
+        if (s.bg) { ctx.fillStyle = s.bg; ctx.beginPath(); ctx.roundRect(x-tw/2-pad, y-fs/2-pad/2, tw+pad*2, fs+pad, s.radius||6); ctx.fill(); }
+        if (s.shadow) { ctx.shadowColor = s.shadow; ctx.shadowBlur = s.blur||4; ctx.shadowOffsetY = 2; }
+        if (s.grad) { const g = ctx.createLinearGradient(x-tw/2,y,x+tw/2,y); g.addColorStop(0,s.grad[0]); g.addColorStop(1,s.grad[1]); ctx.fillStyle = g; }
+        else { ctx.fillStyle = s.color || '#fff'; }
         ctx.fillText(dt, x, y);
-        if (s.stroke) {
-            ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0;
-            ctx.strokeStyle = s.stroke; ctx.lineWidth = Math.max(2, fs * 0.05);
-            ctx.strokeText(dt, x, y);
-        }
-        ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0;
+        if (s.stroke) { ctx.shadowColor='transparent'; ctx.shadowBlur=0; ctx.strokeStyle=s.stroke; ctx.lineWidth=Math.max(2,fs*0.05); ctx.strokeText(dt,x,y); }
+        ctx.shadowColor='transparent'; ctx.shadowBlur=0;
         if (s.spacing) ctx.letterSpacing = '0px';
+    },
+
+    _renderEmojiPicker() {
+        const picker = document.getElementById('cte-emoji-picker');
+        picker.innerHTML = `<div style="display:flex;flex-wrap:wrap;gap:4px;max-height:120px;overflow-y:auto;background:#222;border-radius:10px;padding:8px;">
+            ${this.popularEmojis.map(e => `<button data-em="${e}" style="background:none;border:none;font-size:24px;cursor:pointer;padding:4px;border-radius:6px;">${e}</button>`).join('')}
+        </div>`;
+        picker.querySelectorAll('button').forEach(b => {
+            b.onclick = () => {
+                this._emojis.push({ emoji: b.dataset.em, x: 0.3 + Math.random()*0.4, y: 0.3 + Math.random()*0.4, size: 48 });
+                this._render();
+                picker.style.display = 'none';
+            };
+        });
+        document.getElementById('cte-emoji-btn').onclick = () => {
+            picker.style.display = picker.style.display === 'none' ? 'block' : 'none';
+        };
     },
 
     _renderStyles() {
@@ -161,17 +145,17 @@ window.ContentTextEditor = {
         wrap.innerHTML = this.styles.map((s, i) => {
             const bg = s.bg || (s.grad ? `linear-gradient(90deg,${s.grad[0]},${s.grad[1]})` : '#1E293B');
             const color = s.color || '#fff';
-            return `<button data-idx="${i}" style="flex-shrink:0;width:56px;height:56px;border-radius:10px;
-                border:2px solid ${i===this._styleIdx?'#3B82F6':'#444'};
+            return `<button data-idx="${i}" style="flex-shrink:0;width:52px;height:52px;border-radius:10px;
+                border:2px solid ${i===this._styleIdx?'#3B82F6':'#333'};
                 background:${bg};display:flex;flex-direction:column;align-items:center;justify-content:center;cursor:pointer;">
-                <span style="font-size:16px;font-weight:${s.w};color:${color};${s.italic?'font-style:italic;':''}text-shadow:${s.shadow?'0 1px 3px '+s.shadow:'none'};">Aa</span>
-                <span style="font-size:6px;color:${color};opacity:.7;margin-top:1px;">${s.name}</span>
+                <span style="font-size:14px;font-weight:${s.w};color:${color};${s.italic?'font-style:italic;':''}text-shadow:${s.shadow?'0 1px 3px '+s.shadow:'none'};">Aa</span>
+                <span style="font-size:6px;color:${color};opacity:.6;">${s.name}</span>
             </button>`;
         }).join('');
         wrap.querySelectorAll('button').forEach(b => {
             b.onclick = () => {
                 this._styleIdx = parseInt(b.dataset.idx);
-                wrap.querySelectorAll('button').forEach(x => x.style.borderColor = '#444');
+                wrap.querySelectorAll('button').forEach(x => x.style.borderColor = '#333');
                 b.style.borderColor = '#3B82F6';
                 this._render();
             };
@@ -179,80 +163,89 @@ window.ContentTextEditor = {
     },
 
     _bindEvents() {
-        // Text input on overlay
-        const inp = document.getElementById('cte-overlay-input');
-        inp.addEventListener('input', () => { this._text = inp.value; this._render(); });
+        document.getElementById('cte-input').addEventListener('input', (e) => { this._text = e.target.value; this._render(); });
+        document.getElementById('cte-size').addEventListener('input', (e) => { this._fontSize = parseInt(e.target.value); this._render(); });
 
-        // Font size slider
-        document.getElementById('cte-size').addEventListener('input', (e) => {
-            this._fontSize = parseInt(e.target.value);
-            this._render();
-        });
-
-        // Drag text position on canvas
-        const wrap = document.getElementById('cte-wrap');
+        const canvas = this._canvas;
         const getPos = (e) => {
-            const r = this._canvas.getBoundingClientRect();
+            const r = canvas.getBoundingClientRect();
             const t = e.touches ? e.touches[0] : e;
-            return { x: Math.max(0.05, Math.min(0.95, (t.clientX - r.left) / r.width)),
-                     y: Math.max(0.05, Math.min(0.95, (t.clientY - r.top) / r.height)) };
+            return { x: (t.clientX - r.left) / r.width, y: (t.clientY - r.top) / r.height };
         };
+
+        const findTarget = (p) => {
+            for (let i = this._emojis.length - 1; i >= 0; i--) {
+                const em = this._emojis[i];
+                if (Math.abs(p.x - em.x) < 0.08 && Math.abs(p.y - em.y) < 0.08) return { type: 'emoji', idx: i };
+            }
+            if (this._text && Math.abs(p.x - this._textX) < 0.2 && Math.abs(p.y - this._textY) < 0.08) return { type: 'text' };
+            return { type: 'text' };
+        };
+
         const onStart = (e) => {
-            if (e.target === inp) return;
-            this._dragging = true;
             const p = getPos(e);
-            this._textX = p.x; this._textY = p.y;
-            this._render(); this._positionInput();
+            this._dragTarget = findTarget(p);
+            if (this._dragTarget.type === 'emoji') {
+                this._emojis[this._dragTarget.idx].x = p.x;
+                this._emojis[this._dragTarget.idx].y = p.y;
+            } else {
+                this._textX = p.x; this._textY = p.y;
+            }
+            this._render();
         };
         const onMove = (e) => {
-            if (!this._dragging || e.target === inp) return;
+            if (!this._dragTarget) return;
             e.preventDefault();
             const p = getPos(e);
-            this._textX = p.x; this._textY = p.y;
-            this._render(); this._positionInput();
+            const px = Math.max(0.05, Math.min(0.95, p.x));
+            const py = Math.max(0.05, Math.min(0.95, p.y));
+            if (this._dragTarget.type === 'emoji') {
+                this._emojis[this._dragTarget.idx].x = px;
+                this._emojis[this._dragTarget.idx].y = py;
+            } else {
+                this._textX = px; this._textY = py;
+            }
+            this._render();
         };
-        const onEnd = () => { this._dragging = false; };
+        const onEnd = () => { this._dragTarget = null; };
 
-        this._canvas.addEventListener('mousedown', onStart);
-        this._canvas.addEventListener('mousemove', onMove);
-        this._canvas.addEventListener('mouseup', onEnd);
-        this._canvas.addEventListener('touchstart', onStart, {passive:true});
-        this._canvas.addEventListener('touchmove', onMove, {passive:false});
-        this._canvas.addEventListener('touchend', onEnd);
+        canvas.addEventListener('mousedown', onStart);
+        canvas.addEventListener('mousemove', onMove);
+        canvas.addEventListener('mouseup', onEnd);
+        canvas.addEventListener('touchstart', onStart, {passive:true});
+        canvas.addEventListener('touchmove', onMove, {passive:false});
+        canvas.addEventListener('touchend', onEnd);
     },
 
     _downloadPng() {
-        if (!this._text) { Toast.error('Text eingeben'); return; }
-        // Hide overlay input for clean render
-        const inp = document.getElementById('cte-overlay-input');
-        if (inp) inp.style.display = 'none';
+        if (!this._text && !this._emojis.length) { Toast.error('Text oder Emoji hinzuf\u00fcgen'); return; }
         this._render();
-        const link = document.createElement('a');
-        link.download = 'content_' + Date.now() + '.png';
-        link.href = this._canvas.toDataURL('image/png');
-        link.click();
-        Toast.success('PNG heruntergeladen!');
-        if (inp) inp.style.display = '';
+        try {
+            const link = document.createElement('a');
+            link.download = 'content_' + Date.now() + '.png';
+            link.href = this._canvas.toDataURL('image/png');
+            link.click();
+            Toast.success('PNG heruntergeladen!');
+        } catch (err) {
+            Toast.error('Download fehlgeschlagen — versuche Kalender-Speichern');
+            console.error('Canvas toDataURL error:', err);
+        }
     },
 
     async _saveToCalendar() {
-        if (!this._text) { Toast.error('Text eingeben'); return; }
-        const inp = document.getElementById('cte-overlay-input');
-        if (inp) inp.style.display = 'none';
+        if (!this._text && !this._emojis.length) { Toast.error('Text oder Emoji hinzuf\u00fcgen'); return; }
         this._render();
-        const blob = await new Promise(r => this._canvas.toBlob(r, 'image/png'));
-        if (inp) inp.style.display = '';
-
-        const fd = new FormData();
-        fd.append('file', blob, 'content_' + Date.now() + '.png');
-        fd.append('purpose', 'content');
-        const token = State.token || localStorage.getItem('gl_token');
         try {
+            const blob = await new Promise(r => this._canvas.toBlob(r, 'image/png'));
+            const fd = new FormData();
+            fd.append('file', blob, 'content_' + Date.now() + '.png');
+            fd.append('purpose', 'content');
+            const token = State.token || localStorage.getItem('gl_token');
             const uploadRes = await fetch('/api/v1/admin/upload/media', { method: 'POST', body: fd, headers: { 'Authorization': 'Bearer ' + token } });
             const upload = await uploadRes.json();
             const url = upload?.data?.url || upload?.url;
             if (!url) { Toast.error('Upload fehlgeschlagen'); return; }
-            await API.post('/content-calendar', { title: this._text, platform: 'instagram', status: 'draft', media_urls: [url] });
+            await API.post('/content-calendar', { title: this._text || 'Content', platform: 'instagram', status: 'draft', media_urls: [url] });
             Toast.success('Im Kalender gespeichert!');
             document.getElementById('cte-ov')?.remove();
             if (window._acfRefresh) window._acfRefresh();
