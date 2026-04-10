@@ -1,13 +1,11 @@
 <?php
 /**
- * AdminIntelligenceController v3.2
- * v3.2: BUG-FIXES aus ADMIN_HOME_BUGAUDIT_20260327:
- *       KI-9:  Credit-Tracking bei Live-Analyse
- *       KI-10: Smart Focus basierend auf Anomalien statt deterministisch
- *       KI-11: Gestern-Hinweis bei altem Briefing
- *       KI-12: COALESCE fuer NULL Credits bei LEFT JOIN
- * v3.1: Akzeptiert ?webapp_id= Query-Parameter fuer Community-Switch
- * v3.0: Multi-Briefing (morning/midday/evening) + Zeitfenster-Erkennung
+ * AdminIntelligenceController v3.3
+ * v3.3: Prompt-Update — KI weiß dass Push automatisch läuft, fokussiert auf Berichte/Analysen/Vorschläge
+ *       Keine Vorschläge wie "Sende Push an Member" — das macht die KI eigenständig.
+ * v3.2: BUG-FIXES KI-9 bis KI-12
+ * v3.1: Akzeptiert ?webapp_id= Query-Parameter
+ * v3.0: Multi-Briefing (morning/midday/evening)
  */
 
 namespace Glulando\Controllers;
@@ -23,7 +21,7 @@ class AdminIntelligenceController
 
     private const FOCUS_POOL = [
         'growth'     => 'Analysiere Wachstums-Potenziale: neue Members, Aktivierungsrate, Conversion.',
-        'retention'  => 'Fokus auf Retention: Wer ist inaktiv? Welche Members drohen zu churnen?',
+        'retention'  => 'Fokus auf Retention: Wie viele Members sind inaktiv? Welche Muster erkennst du?',
         'revenue'    => 'Umsatz-Perspektive: Credit-Verbrauch, welche Features bringen Wert?',
         'content'    => 'Content-Luecken: Wo fehlen Kurse, Webinare oder Funnels?',
         'activity'   => 'Community-Health: Posts, Chats, Kurs-Fortschritt.',
@@ -54,11 +52,7 @@ class AdminIntelligenceController
             $typeLabels = ['morning' => 'Morgen-Briefing', 'midday' => 'Mittags-Update', 'evening' => 'Abend-Zusammenfassung'];
             $label = $typeLabels[$briefing->briefing_type] ?? 'Briefing';
             if ($communityName) $label .= ' — ' . trim($communityName);
-
-            // KI-11 FIX: Gestern-Hinweis wenn Briefing von gestern
-            if (!empty($briefing->is_yesterday)) {
-                $label .= ' (Gestern)';
-            }
+            if (!empty($briefing->is_yesterday)) $label .= ' (Gestern)';
 
             Response::success([
                 'message'        => $briefing->briefing_text,
@@ -77,9 +71,6 @@ class AdminIntelligenceController
         $this->liveAnalyze($user, $wid, $communityName);
     }
 
-    /**
-     * KI-11 FIX: Markiert gestern-Briefings mit is_yesterday Flag
-     */
     private function getStoredBriefing(int $wid): ?object
     {
         $currentType = $this->detectCurrentType();
@@ -121,9 +112,6 @@ class AdminIntelligenceController
         return 'morning';
     }
 
-    /**
-     * KI-9 FIX: Credit-Verbrauch aus AiService::chat() Response durchreichen
-     */
     private function liveAnalyze(object $user, int $wid, string $communityName = ''): void
     {
         $snapshot = $this->collectSnapshot($wid);
@@ -139,9 +127,7 @@ class AdminIntelligenceController
                 $model, $wid, 0.75, 600
             );
 
-            // KI-9 FIX: Credits aus AiService-Response extrahieren
             $creditsUsed = (int)($result['credits_used'] ?? $result['usage']['credits'] ?? 0);
-
             $label = 'Live-Analyse';
             if ($communityName) $label .= ' — ' . trim($communityName);
 
@@ -165,22 +151,14 @@ class AdminIntelligenceController
             $label = 'Status';
             if ($communityName) $label .= ' — ' . trim($communityName);
             Response::success([
-                'message'        => $msg,
-                'focus'          => 'fallback',
-                'briefing_type'  => $this->detectCurrentType(),
-                'briefing_label' => $label,
-                'snapshot'       => $s,
-                'model'          => 'none',
-                'source'         => 'fallback',
+                'message' => $msg, 'focus' => 'fallback', 'briefing_type' => $this->detectCurrentType(),
+                'briefing_label' => $label, 'snapshot' => $s, 'model' => 'none', 'source' => 'fallback',
                 'community_name' => trim($communityName),
-                'credits'        => ['used' => 0, 'balance' => $this->getCredits($wid)],
+                'credits' => ['used' => 0, 'balance' => $this->getCredits($wid)],
             ]);
         }
     }
 
-    /**
-     * KI-12 FIX: COALESCE fuer NULL-sichere Credits-Abfrage
-     */
     private function collectSnapshot(int $wid): array
     {
         $tid = $this->getTenantId($wid);
@@ -204,16 +182,13 @@ class AdminIntelligenceController
             [$wid, $wid, $wid]
         );
 
-        // KI-12 FIX: Separate Queries statt fragiler LEFT JOIN
         $creditRow = $this->db->queryOne(
-            "SELECT COALESCE(balance, 0) as balance FROM webapp_credits WHERE webapp_id = ?",
-            [$wid]
+            "SELECT COALESCE(balance, 0) as balance FROM webapp_credits WHERE webapp_id = ?", [$wid]
         );
         $creditUsage = $this->db->queryOne(
             "SELECT COALESCE(SUM(ABS(amount)), 0) as used_7d
              FROM credit_transactions
-             WHERE webapp_id = ? AND type = 'usage' AND created_at >= DATE_SUB(NOW(), INTERVAL 7 DAY)",
-            [$wid]
+             WHERE webapp_id = ? AND type = 'usage' AND created_at >= DATE_SUB(NOW(), INTERVAL 7 DAY)", [$wid]
         );
 
         $balance = (int)($creditRow->balance ?? 0);
@@ -227,29 +202,17 @@ class AdminIntelligenceController
         if ($inactive > 0) $anomalies[] = $inactive . ' Members 14d+ inaktiv.';
 
         return ['summary' => [
-            'members_total'        => (int)($members->total ?? 0),
-            'members_new_7d'       => (int)($members->new_7d ?? 0),
-            'members_active_7d'    => (int)($members->active_7d ?? 0),
-            'members_inactive_14d' => $inactive,
-            'courses'              => (int)($content->courses ?? 0),
-            'webinars'             => (int)($content->webinars ?? 0),
-            'funnels'              => (int)($content->funnels ?? 0),
-            'posts_7d'             => (int)($activity->posts_7d ?? 0),
-            'chats_7d'             => (int)($activity->chats_7d ?? 0),
-            'open_tickets'         => (int)($activity->open_tickets ?? 0),
-            'credits_balance'      => $balance,
-            'credits_used_7d'      => $used7d,
-            'anomalies'            => $anomalies,
+            'members_total' => (int)($members->total ?? 0), 'members_new_7d' => (int)($members->new_7d ?? 0),
+            'members_active_7d' => (int)($members->active_7d ?? 0), 'members_inactive_14d' => $inactive,
+            'courses' => (int)($content->courses ?? 0), 'webinars' => (int)($content->webinars ?? 0),
+            'funnels' => (int)($content->funnels ?? 0), 'posts_7d' => (int)($activity->posts_7d ?? 0),
+            'chats_7d' => (int)($activity->chats_7d ?? 0), 'open_tickets' => (int)($activity->open_tickets ?? 0),
+            'credits_balance' => $balance, 'credits_used_7d' => $used7d, 'anomalies' => $anomalies,
         ]];
     }
 
-    /**
-     * KI-10 FIX: Smart Focus basierend auf echten Anomalien
-     * Prioritaet: Credits kritisch → Retention → Revenue → Content → Fallback rotierend
-     */
     private function pickFocus(array $summary = []): array
     {
-        // Datenbasierte Priorisierung
         if (!empty($summary)) {
             $balance  = $summary['credits_balance'] ?? 999;
             $inactive = $summary['members_inactive_14d'] ?? 0;
@@ -258,39 +221,22 @@ class AdminIntelligenceController
             $funnels  = $summary['funnels'] ?? 0;
             $posts    = $summary['posts_7d'] ?? 0;
 
-            // Credits kritisch → Revenue-Fokus
-            if ($balance < 20) {
-                return ['key' => 'revenue', 'instruction' => self::FOCUS_POOL['revenue']];
-            }
-
-            // Viele Inaktive (>30%) → Retention
-            if ($total > 0 && $inactive / $total > 0.3) {
-                return ['key' => 'retention', 'instruction' => self::FOCUS_POOL['retention']];
-            }
-
-            // Keine Kurse und keine Funnels → Content
-            if ($courses === 0 && $funnels === 0) {
-                return ['key' => 'content', 'instruction' => self::FOCUS_POOL['content']];
-            }
-
-            // Wenig Community-Aktivitaet → Activity
-            if ($total > 5 && $posts < 3) {
-                return ['key' => 'activity', 'instruction' => self::FOCUS_POOL['activity']];
-            }
-
-            // Keine Funnels → Funnel-Fokus
-            if ($funnels === 0 && $courses > 0) {
-                return ['key' => 'funnel', 'instruction' => self::FOCUS_POOL['funnel']];
-            }
+            if ($balance < 20) return ['key' => 'revenue', 'instruction' => self::FOCUS_POOL['revenue']];
+            if ($total > 0 && $inactive / $total > 0.3) return ['key' => 'retention', 'instruction' => self::FOCUS_POOL['retention']];
+            if ($courses === 0 && $funnels === 0) return ['key' => 'content', 'instruction' => self::FOCUS_POOL['content']];
+            if ($total > 5 && $posts < 3) return ['key' => 'activity', 'instruction' => self::FOCUS_POOL['activity']];
+            if ($funnels === 0 && $courses > 0) return ['key' => 'funnel', 'instruction' => self::FOCUS_POOL['funnel']];
         }
 
-        // Fallback: Rotation (altes Verhalten)
         $keys = array_keys(self::FOCUS_POOL);
         $idx  = ((int)date('N') + (int)floor((int)date('G') / 6)) % count($keys);
         $key  = $keys[$idx];
         return ['key' => $key, 'instruction' => self::FOCUS_POOL[$key]];
     }
 
+    /**
+     * v3.3: Prompt mit Auto-Push Hinweis + keine einzelnen Member-Namen
+     */
     private function buildPrompt(array $snapshot, array $focus, string $communityName = ''): string
     {
         $s   = $snapshot['summary'];
@@ -310,10 +256,18 @@ class AdminIntelligenceController
         $dataBlock = implode("\n", array_filter($lines));
         $communityCtx = $communityName ? " Du analysierst die Community '{$communityName}'." : '';
 
-        return "Du bist ein Business-Intelligence-Assistent.{$communityCtx} Kurze, personalisierte Analyse.\n"
-            . "Deutsch, du-Form. Konkrete Zahlen. Anomalien zuerst. {$focus['instruction']}\n"
-            . "Max 4 kurze Abschnitte. Abschluss: 2-3 ##ACTIONS##-Chips.\n"
-            . "Erlaubte Routen: /admin/members, /admin/courses, /admin/funnels, /admin/credits, /admin/analytics, /admin/support\n\n"
+        return "Du bist ein Business-Intelligence-Assistent fuer eine Community-Plattform.{$communityCtx}\n"
+            . "Deine Aufgabe: Kurze, personalisierte Analyse mit konkreten Zahlen und Handlungsempfehlungen.\n\n"
+            . "WICHTIGE REGELN:\n"
+            . "- Deutsch, du-Form, motivierend aber ehrlich\n"
+            . "- Nenne KEINE einzelnen Member-Namen — nur aggregierte Zahlen\n"
+            . "- Push-Notifications werden AUTOMATISCH von der KI gesendet — schlage NIEMALS vor, Push-Nachrichten an Member zu senden\n"
+            . "- Re-Engagement, Welcome-Push und Inaktivitaets-Benachrichtigungen laufen vollautomatisch im Hintergrund\n"
+            . "- Fokussiere dich auf: Berichte, Analysen, strategische Vorschlaege, Content-Ideen, Optimierungen\n"
+            . "- Anomalien zuerst. {$focus['instruction']}\n"
+            . "- Max 4 kurze Abschnitte\n"
+            . "- Abschluss: 2-3 ##ACTIONS##-Chips (nur Navigations-Aktionen)\n"
+            . "- Erlaubte Routen: /admin/members, /admin/courses, /admin/funnels, /admin/credits, /admin/analytics, /admin/contentflow, /admin/community-autopost\n\n"
             . $dataBlock;
     }
 
