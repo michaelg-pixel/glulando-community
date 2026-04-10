@@ -1,9 +1,8 @@
 <?php
 /**
- * glulando.de — FakeMemberExpertReplyService v2.2
- * v2.2: Credit-Check + Daily-Limit + Member-Throttle. Jede Antwort kostet Credits.
- * v2.1: DB trigger_keywords support
- * v2.0: Specialty-based expert routing, analysis/strategy modes
+ * glulando.de — FakeMemberExpertReplyService v2.3
+ * v2.3: Fix credit queries — use webapp_credits.balance instead of webapps.credit_balance
+ * v2.2: Credit-Check + Daily-Limit + Member-Throttle
  */
 namespace Glulando\Services;
 
@@ -30,9 +29,20 @@ class FakeMemberExpertReplyService
 
     public function __construct() { $this->db = Database::getInstance(); }
 
+    private function getBalance(int $wid): int
+    {
+        $r = $this->db->queryOne("SELECT balance FROM webapp_credits WHERE webapp_id = ?", [$wid]);
+        return (int)($r->balance ?? 0);
+    }
+
+    private function deductCredits(int $wid, int $amount, string $desc): void
+    {
+        $this->db->execute("UPDATE webapp_credits SET balance = balance - ?, total_used = total_used + ? WHERE webapp_id = ? AND balance >= ?", [$amount, $amount, $wid, $amount]);
+        $this->db->insert("INSERT INTO credit_transactions (webapp_id, amount, type, description, created_at) VALUES (?, ?, 'debit', ?, NOW())", [$wid, -$amount, $desc]);
+    }
+
     public function handleExpertReplies(int $wid): int
     {
-        // v2.2: Load config with cost limits
         $cfg = $this->db->queryOne(
             "SELECT expert_replies_max_per_day, expert_reply_credit_cost, expert_replies_max_per_member_day
              FROM community_ai_config WHERE webapp_id = ?", [$wid]
@@ -41,7 +51,7 @@ class FakeMemberExpertReplyService
         $creditCost = (int)($cfg->expert_reply_credit_cost ?? 1);
         $maxPerMemberDay = (int)($cfg->expert_replies_max_per_member_day ?? 3);
 
-        // v2.2: Check daily webapp limit
+        // Daily webapp limit
         $todayCount = $this->db->queryOne(
             "SELECT COUNT(*) as cnt FROM fake_member_activities
              WHERE webapp_id = ? AND activity_type IN ('comment','expert_analysis','strategy')
@@ -51,15 +61,10 @@ class FakeMemberExpertReplyService
         if ((int)($todayCount->cnt ?? 0) >= $maxPerDay) return 0;
         $remaining = $maxPerDay - (int)($todayCount->cnt ?? 0);
 
-        // v2.2: Check credit balance
-        if ($creditCost > 0) {
-            $balance = $this->db->queryOne(
-                "SELECT credit_balance FROM webapps WHERE id = ?", [$wid]
-            );
-            if ((int)($balance->credit_balance ?? 0) < $creditCost) {
-                error_log("[ExpertAgent] wid={$wid} — nicht genug Credits ({$balance->credit_balance ?? 0})");
-                return 0;
-            }
+        // v2.3: Fixed credit check — use webapp_credits table
+        if ($creditCost > 0 && $this->getBalance($wid) < $creditCost) {
+            error_log("[ExpertAgent] wid={$wid} — nicht genug Credits");
+            return 0;
         }
 
         $agents = $this->db->query(
@@ -110,33 +115,20 @@ class FakeMemberExpertReplyService
         foreach ($allQuestions as $q) {
             if ($replied >= $remaining) break;
 
-            // v2.2: Per-member daily throttle
-            $memberUserId = (int)$q->user_id;
+            // Per-member daily throttle
             if ($maxPerMemberDay > 0) {
-                $memberToday = $this->db->queryOne(
-                    "SELECT COUNT(*) as cnt FROM comments c
-                     WHERE c.fake_member_id IS NOT NULL AND DATE(c.created_at) = CURDATE()
-                     AND c.post_id IN (SELECT id FROM posts WHERE user_id = ? AND webapp_id = ?
-                       UNION SELECT post_id FROM comments WHERE user_id = ? AND webapp_id = (SELECT w.id FROM webapps w JOIN posts p2 ON p2.webapp_id = w.id LIMIT 1))",
-                    [$memberUserId, $wid, $memberUserId]
-                );
-                // Simpler check: count expert replies to this member's posts/comments today
                 $memberToday = $this->db->queryOne(
                     "SELECT COUNT(*) as cnt FROM fake_member_activities fa
                      JOIN fake_community_members fm ON fm.id = fa.fake_member_id AND fm.specialty IS NOT NULL
                      WHERE fa.webapp_id = ? AND DATE(fa.created_at) = CURDATE()
-                     AND fa.target_post_id IN (
-                       SELECT id FROM posts WHERE user_id = ? AND webapp_id = ?
-                     )", [$wid, $memberUserId, $wid]
+                     AND fa.target_post_id IN (SELECT id FROM posts WHERE user_id = ? AND webapp_id = ?)",
+                    [$wid, (int)$q->user_id, $wid]
                 );
                 if ((int)($memberToday->cnt ?? 0) >= $maxPerMemberDay) continue;
             }
 
-            // v2.2: Credit check before each reply
-            if ($creditCost > 0) {
-                $bal = $this->db->queryOne("SELECT credit_balance FROM webapps WHERE id = ?", [$wid]);
-                if ((int)($bal->credit_balance ?? 0) < $creditCost) break;
-            }
+            // v2.3: Fixed credit check per reply
+            if ($creditCost > 0 && $this->getBalance($wid) < $creditCost) break;
 
             $isPost = ((int)($q->id ?? 0) === 0);
             $targetId = $isPost ? null : (int)$q->id;
@@ -158,13 +150,9 @@ class FakeMemberExpertReplyService
             $dup = $this->db->queryOne("SELECT id FROM comments WHERE post_id = ? AND fake_member_id = ? LIMIT 1", [$q->post_id, $agent->id]);
             if ($dup) continue;
 
-            // v2.2: Deduct credits BEFORE posting
+            // v2.3: Deduct from webapp_credits
             if ($creditCost > 0) {
-                $this->db->execute("UPDATE webapps SET credit_balance = credit_balance - ? WHERE id = ? AND credit_balance >= ?", [$creditCost, $wid, $creditCost]);
-                $this->db->insert(
-                    "INSERT INTO credit_transactions (webapp_id, amount, type, description, created_at) VALUES (?, ?, 'debit', ?, NOW())",
-                    [$wid, -$creditCost, "KI-Experte: {$agent->display_name} ({$agent->specialty})"]
-                );
+                $this->deductCredits($wid, $creditCost, "KI-Experte: {$agent->display_name} ({$agent->specialty})");
             }
 
             $commentId = $this->db->insert(
@@ -190,39 +178,21 @@ class FakeMemberExpertReplyService
     {
         $qLower = mb_strtolower($question);
         $scored = [];
-
         foreach ($agents as $a) {
             if ((int)$a->id === $excludeFmId) continue;
             $already = $this->db->queryOne("SELECT id FROM comments WHERE post_id = ? AND fake_member_id = ? LIMIT 1", [$postId, $a->id]);
             if ($already) continue;
-
             $score = 0;
             $spec = $a->specialty ?? '';
-
             $dbKeywords = $a->_trigger_kw ?? [];
-            if (!empty($dbKeywords)) {
-                foreach ($dbKeywords as $kw) {
-                    if (str_contains($qLower, mb_strtolower($kw))) $score += 5;
-                }
-            }
-
-            if ($score === 0 && isset(self::SPECIALTY_KEYWORDS[$spec])) {
-                foreach (self::SPECIALTY_KEYWORDS[$spec] as $kw) {
-                    if (str_contains($qLower, $kw)) $score += 4;
-                }
-            }
-
+            if (!empty($dbKeywords)) { foreach ($dbKeywords as $kw) { if (str_contains($qLower, mb_strtolower($kw))) $score += 5; } }
+            if ($score === 0 && isset(self::SPECIALTY_KEYWORDS[$spec])) { foreach (self::SPECIALTY_KEYWORDS[$spec] as $kw) { if (str_contains($qLower, $kw)) $score += 4; } }
             $pool = mb_strtolower(($a->bio ?? '') . ' ' . ($a->interests ?? ''));
             $words = preg_split('/[\s,;.!?]+/', $qLower);
-            foreach ($words as $w) {
-                if (mb_strlen($w) < 4) continue;
-                if (str_contains($pool, $w)) $score += 1;
-            }
-
+            foreach ($words as $w) { if (mb_strlen($w) < 4) continue; if (str_contains($pool, $w)) $score += 1; }
             if ($a->agent_role === 'support_agent') $score += 2;
             if ($score >= 5) $scored[] = ['agent' => $a, 'score' => $score];
         }
-
         if (empty($scored)) return null;
         usort($scored, fn($a, $b) => $b['score'] - $a['score']);
         $top = array_slice($scored, 0, min(2, count($scored)));
@@ -234,53 +204,33 @@ class FakeMemberExpertReplyService
         $isAnalysis = $agent->can_analyze && $this->isAnalysisRequest($question->content);
         $isStrategy = $agent->can_strategize && $this->isStrategyRequest($question->content);
         $maxChars = (int)($agent->max_response_chars ?: 500);
-        $c = $agent->country ?? 'DE';
-        $isDE = in_array($c, ['DE','AT','CH']);
+        $c = $agent->country ?? 'DE'; $isDE = in_array($c, ['DE','AT','CH']);
         $askerFirst = explode(' ', trim($question->asker_name))[0] ?? '';
-
         $sys = $this->buildAgentPrompt($agent, $isDE);
-
-        if ($isAnalysis) {
-            $sys .= $isDE ? "\n\nMODUS: ANALYSE. Strukturierte Einsch\u{00e4}tzung. St\u{00e4}rken, Schw\u{00e4}chen, 2-3 Verbesserungen." : "\n\nMODE: ANALYSIS.";
-        } elseif ($isStrategy) {
-            $sys .= $isDE ? "\n\nMODUS: STRATEGIE. Aktionsplan mit 3-5 konkreten Schritten." : "\n\nMODE: STRATEGY.";
-        } else {
-            $sys .= $isDE ? "\n\nMODUS: EXPERTENTIPP. Fundierter, konkreter Rat aus deinem Fachgebiet." : "\n\nMODE: EXPERT TIP.";
-        }
-
-        $sys .= "\n\nREGELN:\n- MAX {$maxChars} Zeichen.\n- Du-Form. Direkt ansprechen.\n- KONKRET. Tools, Zahlen, Beispiele.\n- NUR Antwort-Text.\n- Signiere NICHT mit deinem Namen.";
-        if ($askerFirst) $sys .= "\n- Beginne optional mit @{$askerFirst}.";
-
+        if ($isAnalysis) { $sys .= $isDE ? "\n\nMODUS: ANALYSE. Strukturierte Einsch\u{00e4}tzung." : "\n\nMODE: ANALYSIS."; }
+        elseif ($isStrategy) { $sys .= $isDE ? "\n\nMODUS: STRATEGIE. Aktionsplan 3-5 Schritte." : "\n\nMODE: STRATEGY."; }
+        else { $sys .= $isDE ? "\n\nMODUS: EXPERTENTIPP. Konkreter Rat." : "\n\nMODE: EXPERT TIP."; }
+        $sys .= "\n\nREGELN:\n- MAX {$maxChars} Zeichen.\n- Du-Form.\n- KONKRET. Tools, Zahlen.\n- NUR Antwort-Text.\n- Nicht signieren.";
+        if ($askerFirst) $sys .= "\n- Optional mit @{$askerFirst} beginnen.";
         try {
-            $ai = new AiService();
-            $model = $ai->resolveModel($wid, 'coaching');
-            $r = $ai->chat($sys, [['role' => 'user', 'content' => "{$question->asker_name}: \"{$question->content}\"\n\nDeine fachliche Antwort:"]], $model, $wid, 0.85, $isAnalysis || $isStrategy ? 300 : 200);
+            $ai = new AiService(); $model = $ai->resolveModel($wid, 'coaching');
+            $r = $ai->chat($sys, [['role'=>'user','content'=>"{$question->asker_name}: \"{$question->content}\"\n\nDeine fachliche Antwort:"]], $model, $wid, 0.85, $isAnalysis||$isStrategy ? 300 : 200);
             $reply = trim($r['content'] ?? '');
             return empty($reply) ? null : self::enforceCharLimit($reply, $maxChars);
-        } catch (\Throwable $e) {
-            error_log("[ExpertAgent] generate: " . $e->getMessage());
-            return null;
-        }
+        } catch (\Throwable $e) { error_log("[ExpertAgent] " . $e->getMessage()); return null; }
     }
 
     private function buildAgentPrompt(object $agent, bool $isDE): string
     {
-        $spec = $agent->specialty ?? 'general';
-        $specLabel = $isDE ? self::specialtyLabelDE($spec) : $spec;
+        $spec = $agent->specialty ?? 'general'; $specLabel = $isDE ? self::specialtyLabelDE($spec) : $spec;
         $base = !empty($agent->expertise_prompt) ? $agent->expertise_prompt : ($isDE ? "Du bist {$agent->display_name}, Experte f\u{00fc}r {$specLabel}." : "You are {$agent->display_name}, expert in {$spec}.");
-        $roleLabel = match ($agent->agent_role) { 'support_agent' => $isDE ? 'KI-Assistent' : 'AI Assistant', 'hybrid' => 'Community-Experte', default => 'Community-Mitglied' };
+        $roleLabel = match($agent->agent_role) { 'support_agent'=>$isDE?'KI-Assistent':'AI Assistant', 'hybrid'=>'Community-Experte', default=>'Community-Mitglied' };
         return "{$base}\nROLLE: {$roleLabel}\nFACHGEBIET: {$specLabel}" . (!empty($agent->bio) ? "\nBIO: {$agent->bio}" : '') . (!empty($agent->writing_style) ? "\nSTIL: {$agent->writing_style}" : '');
     }
 
-    private static function specialtyLabelDE(string $s): string
-    { return match($s) { 'seo'=>'SEO','copywriting'=>'Copywriting','ads'=>'Bezahlte Werbung','analytics'=>'Datenanalyse','finance'=>'Finanzen','mindset'=>'Mindset','tech'=>'Technik & KI','design'=>'Design & Branding','sales'=>'Vertrieb','strategy'=>'Business-Strategie','content'=>'Content & Social Media','email'=>'E-Mail-Marketing',default=>$s }; }
-
+    private static function specialtyLabelDE(string $s): string { return match($s) { 'seo'=>'SEO','copywriting'=>'Copywriting','ads'=>'Bezahlte Werbung','analytics'=>'Datenanalyse','finance'=>'Finanzen','mindset'=>'Mindset','tech'=>'Technik & KI','design'=>'Design & Branding','sales'=>'Vertrieb','strategy'=>'Business-Strategie','content'=>'Content & Social Media','email'=>'E-Mail-Marketing',default=>$s }; }
     private function isAnalysisRequest(string $t): bool { return (bool)preg_match('/(analy|check|bewert|schau.*an|pr\u{00fc}f|audit|review|evaluate)/i', $t); }
     private function isStrategyRequest(string $t): bool { return (bool)preg_match('/(strategi|plan|roadmap|schritt|vorgehen|action plan|aktionsplan)/i', $t); }
-
-    private static function enforceCharLimit(string $text, int $max = 500): string
-    { $text = trim($text, "\"'\xE2\x80\x9C\xE2\x80\x9D"); if (mb_strlen($text) <= $max) return $text; $cut = mb_substr($text, 0, $max); $lastDot = max((int)mb_strrpos($cut, '.'), (int)mb_strrpos($cut, '!'), (int)mb_strrpos($cut, '?')); return $lastDot > 40 ? mb_substr($cut, 0, $lastDot + 1) : $cut; }
-
-    private function getAdminId(int $wid): ?int
-    { $a = $this->db->queryOne("SELECT u.id FROM users u JOIN webapps w ON w.tenant_id = u.tenant_id WHERE w.id = ? AND u.role IN ('admin','superadmin') LIMIT 1", [$wid]); if ($a) return (int)$a->id; $t = $this->db->queryOne("SELECT t.owner_user_id FROM tenants t JOIN webapps w ON w.tenant_id = t.id WHERE w.id = ?", [$wid]); return $t ? (int)$t->owner_user_id : null; }
+    private static function enforceCharLimit(string $text, int $max = 500): string { $text = trim($text, "\"'\xE2\x80\x9C\xE2\x80\x9D"); if (mb_strlen($text) <= $max) return $text; $cut = mb_substr($text, 0, $max); $lastDot = max((int)mb_strrpos($cut, '.'), (int)mb_strrpos($cut, '!'), (int)mb_strrpos($cut, '?')); return $lastDot > 40 ? mb_substr($cut, 0, $lastDot + 1) : $cut; }
+    private function getAdminId(int $wid): ?int { $a = $this->db->queryOne("SELECT u.id FROM users u JOIN webapps w ON w.tenant_id = u.tenant_id WHERE w.id = ? AND u.role IN ('admin','superadmin') LIMIT 1", [$wid]); if ($a) return (int)$a->id; $t = $this->db->queryOne("SELECT t.owner_user_id FROM tenants t JOIN webapps w ON w.tenant_id = t.id WHERE w.id = ?", [$wid]); return $t ? (int)$t->owner_user_id : null; }
 }
