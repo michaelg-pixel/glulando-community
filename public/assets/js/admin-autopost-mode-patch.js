@@ -1,6 +1,7 @@
 /**
- * admin-autopost-mode-patch.js v1.0
- * Adds mode selector: nur Posts, nur Kommentare, oder beides
+ * admin-autopost-mode-patch.js v1.1
+ * v1.1: Fix double API call, preview btn hide, safer save hook
+ * v1.0: Mode selector: nur Posts, nur Kommentare, oder beides
  */
 (function(){
 'use strict';
@@ -14,10 +15,9 @@ async function inject(){
  if(!title)return;
  _done=true;
 
- /* Load current mode from config */
- var cfg=null;
- try{var r=await API.get('/admin/community-autopost/config');cfg=r?.config||{};}catch(e){}
- var mode=cfg?.autopost_mode||'both';
+ /* Use shared config — already loaded before inject runs */
+ var cfg=window._apCfgData||{};
+ var mode=cfg.autopost_mode||'both';
 
  var MODES=[
   {v:'posts',   i:'&#128221;',l:'Nur KI-Posts',      d:'KI erstellt neue Beitr&auml;ge in deiner Community'},
@@ -47,8 +47,7 @@ async function inject(){
    '<input type="hidden" id="ap-mode-val" value="'+mode+'">'+
   '</div>';
 
- /* Insert after credit banner or after title row */
- var creditBanner=document.querySelector('[style*="Credit"]')||null;
+ /* Insert before Kampagnen-Modus card */
  var campCard=document.querySelector('#ap-camp-val');
  var target=campCard?campCard.closest('.card'):null;
  if(target){
@@ -76,13 +75,11 @@ async function inject(){
 }
 
 function toggleSections(mode){
- /* Find the Zeitplan card (contains ap-enabled) and Post-Typen card */
- var zeitplan=document.getElementById('ap-enabled');
- var zeitCard=zeitplan?zeitplan.closest('.card'):null;
  var genBtn=document.getElementById('ap-generate');
  var testBtn=document.getElementById('ap-test');
+ var previewBtn=document.getElementById('ap-preview');
 
- /* Post-related sections: Zeitplan, Kampagnen, Post-Typen, Generate */
+ /* Post-related cards */
  var postCards=[];
  document.querySelectorAll('.card-header h3').forEach(function(h){
   var t=h.textContent.trim();
@@ -99,18 +96,18 @@ function toggleSections(mode){
  if(autopilotCard)autopilotCard.style.display=showPosts?'':'none';
  if(genBtn)genBtn.style.display=showPosts?'':'none';
  if(testBtn)testBtn.style.display=showPosts?'':'none';
+ if(previewBtn)previewBtn.style.display=showPosts?'':'none';
 
- /* Show/create comment settings if needed */
+ /* Comment settings card */
  var commentCard=document.getElementById('ap-comment-settings');
  if(showComments&&!commentCard){
-  buildCommentCard();
+  buildCommentCard(window._apCfgData||{});
  }
  commentCard=document.getElementById('ap-comment-settings');
  if(commentCard)commentCard.style.display=showComments?'':'none';
 }
 
-function buildCommentCard(){
- var cfg=window._apCommentCfg||{};
+function buildCommentCard(cfg){
  var card=document.createElement('div');
  card.id='ap-comment-settings';
  card.className='card mb-4';
@@ -119,7 +116,7 @@ function buildCommentCard(){
   '<div class="card-body">'+
    togHtml('ap-comment-enabled','KI-Kommentare aktivieren',
     'Fake Members kommentieren automatisch neue Posts',
-    cfg.autopost_comment_enabled!==0)+
+    cfg.autopost_comment_enabled!=0)+
    '<div class="form-group" style="margin-top:14px">'+
     '<label class="form-label">Kommentare pro Post</label>'+
     '<select class="form-input" id="ap-comment-count" style="max-width:160px">'+
@@ -158,11 +155,9 @@ function buildCommentCard(){
    '</div>'+
   '</div>';
 
- /* Insert before save button */
  var saveBtn=document.getElementById('ap-save');
  if(saveBtn)saveBtn.before(card);
 
- /* Toggle handlers */
  card.querySelectorAll('input[type=checkbox]').forEach(function(cb){
   cb.onchange=function(){
    var bg=cb.parentElement.querySelector('.tog-bg');
@@ -190,38 +185,54 @@ function hookSave(){
  saveBtn._modeHooked=true;
  var origClick=saveBtn.onclick;
  saveBtn.onclick=async function(){
-  /* Inject mode + comment fields into the save payload */
-  var _origPost=API.post;
+  /* Collect extra fields, then call original which internally calls API.post */
+  var modeVal=document.getElementById('ap-mode-val')?.value||'both';
+  var commentData={};
+  var ce=document.getElementById('ap-comment-enabled');
+  if(ce){
+   commentData={
+    autopost_comment_enabled:ce.checked?1:0,
+    autopost_comment_count:parseInt(document.getElementById('ap-comment-count')?.value)||2,
+    autopost_comment_delay_min:parseInt(document.getElementById('ap-comment-delay-min')?.value)||5,
+    autopost_comment_delay_max:parseInt(document.getElementById('ap-comment-delay-max')?.value)||30,
+    autopost_comment_style:document.getElementById('ap-comment-style')?.value||'mixed'
+   };
+  }
+  /* Patch API.post only for the duration of the save */
+  var _orig=API.post;
   API.post=function(url,data){
    if(url==='/admin/community-autopost/config'&&data){
-    data.autopost_mode=document.getElementById('ap-mode-val')?.value||'both';
-    var ce=document.getElementById('ap-comment-enabled');
-    if(ce){
-     data.autopost_comment_enabled=ce.checked?1:0;
-     data.autopost_comment_count=parseInt(document.getElementById('ap-comment-count')?.value)||2;
-     data.autopost_comment_delay_min=parseInt(document.getElementById('ap-comment-delay-min')?.value)||5;
-     data.autopost_comment_delay_max=parseInt(document.getElementById('ap-comment-delay-max')?.value)||30;
-     data.autopost_comment_style=document.getElementById('ap-comment-style')?.value||'mixed';
-    }
+    data.autopost_mode=modeVal;
+    Object.assign(data,commentData);
    }
-   return _origPost.call(API,url,data);
+   var result=_orig.call(API,url,data);
+   API.post=_orig; /* restore immediately after the call is dispatched */
+   return result;
   };
-  if(origClick)await origClick.call(saveBtn);
-  API.post=_origPost;
+  try{
+   if(origClick)await origClick.call(saveBtn);
+  }finally{
+   API.post=_orig; /* safety restore */
+  }
  };
 }
 
-/* Load comment config */
-async function loadCommentCfg(){
+/* Single config load, shared across inject + buildCommentCard */
+async function loadCfg(){
  try{
   var r=await API.get('/admin/community-autopost/config');
-  window._apCommentCfg=r?.config||{};
- }catch(e){}
+  window._apCfgData=r?.config||{};
+ }catch(e){
+  window._apCfgData={};
+ }
 }
 
 setInterval(function(){
  var p=location.pathname;
  if(p!==_lastP){_lastP=p;_done=false;}
- if(isPage()&&!_done){loadCommentCfg();setTimeout(inject,400);}
+ if(isPage()&&!_done){
+  _done=true; /* prevent re-entry during async load */
+  loadCfg().then(function(){inject();});
+ }
 },400);
 })();
