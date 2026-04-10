@@ -1,21 +1,20 @@
 /**
- * admin-autopost-mode-patch.js v1.1
+ * admin-autopost-mode-patch.js v1.2
+ * v1.2: Fix _done guard conflict
  * v1.1: Fix double API call, preview btn hide, safer save hook
- * v1.0: Mode selector: nur Posts, nur Kommentare, oder beides
  */
 (function(){
 'use strict';
-var _done=false,_lastP='';
+var _injected=false,_loading=false,_lastP='';
 
 function isPage(){return location.pathname==='/admin/community-autopost';}
 
 async function inject(){
- if(!isPage()||_done)return;
+ if(!isPage()||_injected)return;
  var title=document.querySelector('.page-title');
  if(!title)return;
- _done=true;
+ _injected=true;
 
- /* Use shared config — already loaded before inject runs */
  var cfg=window._apCfgData||{};
  var mode=cfg.autopost_mode||'both';
 
@@ -47,16 +46,11 @@ async function inject(){
    '<input type="hidden" id="ap-mode-val" value="'+mode+'">'+
   '</div>';
 
- /* Insert before Kampagnen-Modus card */
  var campCard=document.querySelector('#ap-camp-val');
  var target=campCard?campCard.closest('.card'):null;
- if(target){
-  target.before(wrap);
- }else{
-  title.closest('div')?.after(wrap);
- }
+ if(target){target.before(wrap);}
+ else{title.closest('div')?.after(wrap);}
 
- /* Click handlers */
  wrap.querySelectorAll('.ap-mode-opt').forEach(function(opt){
   opt.onclick=function(){
    wrap.querySelectorAll('.ap-mode-opt').forEach(function(o){
@@ -79,7 +73,6 @@ function toggleSections(mode){
  var testBtn=document.getElementById('ap-test');
  var previewBtn=document.getElementById('ap-preview');
 
- /* Post-related cards */
  var postCards=[];
  document.querySelectorAll('.card-header h3').forEach(function(h){
   var t=h.textContent.trim();
@@ -98,7 +91,6 @@ function toggleSections(mode){
  if(testBtn)testBtn.style.display=showPosts?'':'none';
  if(previewBtn)previewBtn.style.display=showPosts?'':'none';
 
- /* Comment settings card */
  var commentCard=document.getElementById('ap-comment-settings');
  if(showComments&&!commentCard){
   buildCommentCard(window._apCfgData||{});
@@ -185,7 +177,6 @@ function hookSave(){
  saveBtn._modeHooked=true;
  var origClick=saveBtn.onclick;
  saveBtn.onclick=async function(){
-  /* Collect extra fields, then call original which internally calls API.post */
   var modeVal=document.getElementById('ap-mode-val')?.value||'both';
   var commentData={};
   var ce=document.getElementById('ap-comment-enabled');
@@ -198,41 +189,33 @@ function hookSave(){
     autopost_comment_style:document.getElementById('ap-comment-style')?.value||'mixed'
    };
   }
-  /* Patch API.post only for the duration of the save */
   var _orig=API.post;
   API.post=function(url,data){
    if(url==='/admin/community-autopost/config'&&data){
     data.autopost_mode=modeVal;
     Object.assign(data,commentData);
    }
-   var result=_orig.call(API,url,data);
-   API.post=_orig; /* restore immediately after the call is dispatched */
-   return result;
+   API.post=_orig;
+   return _orig.call(API,url,data);
   };
-  try{
-   if(origClick)await origClick.call(saveBtn);
-  }finally{
-   API.post=_orig; /* safety restore */
-  }
+  try{if(origClick)await origClick.call(saveBtn);}
+  finally{API.post=_orig;}
  };
-}
-
-/* Single config load, shared across inject + buildCommentCard */
-async function loadCfg(){
- try{
-  var r=await API.get('/admin/community-autopost/config');
-  window._apCfgData=r?.config||{};
- }catch(e){
-  window._apCfgData={};
- }
 }
 
 setInterval(function(){
  var p=location.pathname;
- if(p!==_lastP){_lastP=p;_done=false;}
- if(isPage()&&!_done){
-  _done=true; /* prevent re-entry during async load */
-  loadCfg().then(function(){inject();});
+ if(p!==_lastP){_lastP=p;_injected=false;_loading=false;}
+ if(isPage()&&!_injected&&!_loading){
+  _loading=true;
+  API.get('/admin/community-autopost/config').then(function(r){
+   window._apCfgData=r?.config||{};
+  }).catch(function(){
+   window._apCfgData={};
+  }).finally(function(){
+   _loading=false;
+   setTimeout(inject,200);
+  });
  }
 },400);
 })();
