@@ -1,5 +1,6 @@
 /**
- * glulando.de — Admin Reel Generator v3.0
+ * glulando.de — Admin Reel Generator v3.1
+ * v3.1: FIX API-Pfade — /admin/ prefix fuer Admin-Routes
  * 2-Schritt-Flow: Vorschau (1 Cr) → Texte bearbeiten → Video rendern (3-4 Cr)
  */
 
@@ -46,7 +47,7 @@ window.ReelGenerator = {
         const btn = document.getElementById('rg-preview-btn');
         btn.disabled = true; btn.innerHTML = '<span class="spinner-sm"></span> Generiere Vorschau...';
 
-        const res = await API.post('/generate/reel-preview', {
+        const res = await API.post('/admin/generate/reel-preview', {
             topic, format: document.getElementById('rg-format').value,
             duration: parseInt(document.getElementById('rg-duration').value),
             style: document.getElementById('rg-style').value
@@ -109,7 +110,6 @@ window.ReelGenerator = {
     },
 
     async _doRender() {
-        // Editierte Texte einsammeln
         const slides = [...document.querySelectorAll('.rg-slide-text')].map((inp, i) => ({
             text: inp.value.trim(),
             speaker_text: document.querySelector(`.rg-slide-speaker[data-idx="${i}"]`)?.value?.trim() || ''
@@ -132,7 +132,7 @@ window.ReelGenerator = {
         let si = 0;
         const timer = setInterval(() => { if (si < steps.length) { bar.style.width = steps[si][0]+'%'; txt.textContent = steps[si][1]; si++; } }, 5000);
 
-        const res = await API.post('/generate/reel', {
+        const res = await API.post('/admin/generate/reel', {
             topic: document.getElementById('rg-topic').value.trim(),
             format: document.getElementById('rg-format').value,
             duration: parseInt(document.getElementById('rg-duration').value),
@@ -147,7 +147,7 @@ window.ReelGenerator = {
 
         if (!res?.video_url) { Toast.error(res?.message || 'Rendering fehlgeschlagen'); return; }
         this._showResult(res);
-        Toast.success(res.credits_used + ' Credits — Reel fertig!');
+        Toast.success(res.credits_used + ' Credits \u2014 Reel fertig!');
         if (window._acfRefresh) window._acfRefresh();
     },
 
