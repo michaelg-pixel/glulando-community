@@ -1,13 +1,9 @@
 <?php
 /**
- * AdminHomeInsightsController v1.0
- * Liefert Live-Daten für Admin-Home Chat:
- * - Sparkline-Daten (Member-Wachstum, Credits, Posts 7 Tage)
- * - Online-User mit Avatar
- * - Credit Burn-Rate Warnung
- * - Proaktive Insights (Kurs-Abschlüsse, Top-Posts, Churn, Funnel-Anomalien)
- * 
- * Push-Notifications werden AUTOMATISCH von der KI gesendet (kein Admin-Approval).
+ * AdminHomeInsightsController v1.1
+ * v1.1: FIX Tabellennamen (likes statt post_likes, funnels.total_views statt funnel_visits)
+ *       + try-catch pro Insight für Fehlertoleranz
+ * v1.0: Initial
  */
 
 namespace Glulando\Controllers;
@@ -25,10 +21,7 @@ class AdminHomeInsightsController
         $this->db = Database::getInstance();
     }
 
-    /**
-     * GET /admin/home-insights
-     * Alle Live-Daten für das Chat-Fenster in einem Call
-     */
+    /** GET /admin/home-insights */
     public function index(array $params = []): void
     {
         $wid = $GLOBALS['webapp_id'] ?? null;
@@ -39,8 +32,6 @@ class AdminHomeInsightsController
         $onlineUsers  = $this->getOnlineUsers($tid, $wid);
         $burnRate     = $this->getCreditBurnRate($wid);
         $insights     = $this->getProactiveInsights($wid, $tid);
-
-        // Push-Notifications automatisch senden wenn nötig
         $autoPushCount = $this->autoSendPushNotifications($wid, $tid);
 
         Response::success([
@@ -52,9 +43,7 @@ class AdminHomeInsightsController
         ]);
     }
 
-    /**
-     * GET /admin/home-insights/sparklines
-     */
+    /** GET /admin/home-insights/sparklines */
     public function sparklines(array $params = []): void
     {
         $wid = $GLOBALS['webapp_id'] ?? null;
@@ -62,9 +51,7 @@ class AdminHomeInsightsController
         Response::success($this->getSparklines($wid, $tid));
     }
 
-    /**
-     * GET /admin/home-insights/online
-     */
+    /** GET /admin/home-insights/online */
     public function online(array $params = []): void
     {
         $tid = $GLOBALS['tenant_id'] ?? null;
@@ -72,56 +59,54 @@ class AdminHomeInsightsController
         Response::success($this->getOnlineUsers($tid, $wid));
     }
 
-    /* ═══════════════════════════════════════════════════════════
-     * SPARKLINES — 7-Tage-Daten für Mini-Charts
-     * ═══════════════════════════════════════════════════════════ */
+    /* ═══ SPARKLINES ═══ */
 
     private function getSparklines(int $wid, ?int $tid): array
     {
-        // Member-Wachstum (7 Tage)
-        $memberGrowth = $this->db->query(
-            "SELECT DATE(created_at) as day, COUNT(*) as cnt
-             FROM users WHERE tenant_id = ? AND role IN ('member','free')
-               AND created_at >= DATE_SUB(CURDATE(), INTERVAL 6 DAY)
-             GROUP BY DATE(created_at) ORDER BY day ASC",
-            [$tid]
-        ) ?: [];
+        try {
+            $memberGrowth = $this->db->query(
+                "SELECT DATE(created_at) as day, COUNT(*) as cnt
+                 FROM users WHERE tenant_id = ? AND role IN ('member','free')
+                   AND created_at >= DATE_SUB(CURDATE(), INTERVAL 6 DAY)
+                 GROUP BY DATE(created_at) ORDER BY day ASC", [$tid]
+            ) ?: [];
+        } catch (\Throwable $e) { $memberGrowth = []; }
 
-        // Credit-Verbrauch (7 Tage)
-        $creditUsage = $this->db->query(
-            "SELECT DATE(created_at) as day, COALESCE(SUM(ABS(amount)), 0) as cnt
-             FROM credit_transactions WHERE webapp_id = ? AND type = 'usage'
-               AND created_at >= DATE_SUB(CURDATE(), INTERVAL 6 DAY)
-             GROUP BY DATE(created_at) ORDER BY day ASC",
-            [$wid]
-        ) ?: [];
+        try {
+            $creditUsage = $this->db->query(
+                "SELECT DATE(created_at) as day, COALESCE(SUM(ABS(amount)), 0) as cnt
+                 FROM credit_transactions WHERE webapp_id = ? AND type = 'usage'
+                   AND created_at >= DATE_SUB(CURDATE(), INTERVAL 6 DAY)
+                 GROUP BY DATE(created_at) ORDER BY day ASC", [$wid]
+            ) ?: [];
+        } catch (\Throwable $e) { $creditUsage = []; }
 
-        // Posts (7 Tage)
-        $posts = $this->db->query(
-            "SELECT DATE(created_at) as day, COUNT(*) as cnt
-             FROM posts WHERE webapp_id = ?
-               AND created_at >= DATE_SUB(CURDATE(), INTERVAL 6 DAY)
-             GROUP BY DATE(created_at) ORDER BY day ASC",
-            [$wid]
-        ) ?: [];
+        try {
+            $posts = $this->db->query(
+                "SELECT DATE(created_at) as day, COUNT(*) as cnt
+                 FROM posts WHERE webapp_id = ?
+                   AND created_at >= DATE_SUB(CURDATE(), INTERVAL 6 DAY)
+                 GROUP BY DATE(created_at) ORDER BY day ASC", [$wid]
+            ) ?: [];
+        } catch (\Throwable $e) { $posts = []; }
 
-        // Chat-Messages (7 Tage)
-        $chats = $this->db->query(
-            "SELECT DATE(created_at) as day, COUNT(*) as cnt
-             FROM chat_messages WHERE webapp_id = ?
-               AND created_at >= DATE_SUB(CURDATE(), INTERVAL 6 DAY)
-             GROUP BY DATE(created_at) ORDER BY day ASC",
-            [$wid]
-        ) ?: [];
+        try {
+            $chats = $this->db->query(
+                "SELECT DATE(created_at) as day, COUNT(*) as cnt
+                 FROM chat_messages WHERE webapp_id = ?
+                   AND created_at >= DATE_SUB(CURDATE(), INTERVAL 6 DAY)
+                 GROUP BY DATE(created_at) ORDER BY day ASC", [$wid]
+            ) ?: [];
+        } catch (\Throwable $e) { $chats = []; }
 
-        // Aktive User (7 Tage)
-        $activeUsers = $this->db->query(
-            "SELECT DATE(last_login_at) as day, COUNT(DISTINCT id) as cnt
-             FROM users WHERE tenant_id = ? AND role IN ('member','free')
-               AND last_login_at >= DATE_SUB(CURDATE(), INTERVAL 6 DAY)
-             GROUP BY DATE(last_login_at) ORDER BY day ASC",
-            [$tid]
-        ) ?: [];
+        try {
+            $activeUsers = $this->db->query(
+                "SELECT DATE(last_login_at) as day, COUNT(DISTINCT id) as cnt
+                 FROM users WHERE tenant_id = ? AND role IN ('member','free')
+                   AND last_login_at >= DATE_SUB(CURDATE(), INTERVAL 6 DAY)
+                 GROUP BY DATE(last_login_at) ORDER BY day ASC", [$tid]
+            ) ?: [];
+        } catch (\Throwable $e) { $activeUsers = []; }
 
         return [
             'member_growth' => $this->fillDays($memberGrowth, 7),
@@ -132,16 +117,15 @@ class AdminHomeInsightsController
         ];
     }
 
-    /**
-     * Füllt fehlende Tage mit 0 auf (für lückenlose Sparklines)
-     */
     private function fillDays(array $rows, int $days): array
     {
         $map = [];
         foreach ($rows as $r) {
-            $map[$r->day] = (int)$r->cnt;
+            $d = $r->day ?? null;
+            if ($d instanceof \DateTimeInterface) $d = $d->format('Y-m-d');
+            elseif (is_string($d) && strlen($d) > 10) $d = substr($d, 0, 10);
+            if ($d) $map[$d] = (int)$r->cnt;
         }
-
         $result = [];
         for ($i = $days - 1; $i >= 0; $i--) {
             $d = date('Y-m-d', strtotime("-{$i} days"));
@@ -150,29 +134,27 @@ class AdminHomeInsightsController
         return $result;
     }
 
-    /* ═══════════════════════════════════════════════════════════
-     * ONLINE USERS — Gerade aktive Member mit Avatar
-     * ═══════════════════════════════════════════════════════════ */
+    /* ═══ ONLINE USERS ═══ */
 
     private function getOnlineUsers(?int $tid, int $wid): array
     {
-        // Aktiv in den letzten 15 Minuten
-        $users = $this->db->query(
-            "SELECT id, name, first_name, avatar_url, last_login_at
-             FROM users
-             WHERE tenant_id = ? AND role IN ('member','free') AND status = 'active'
-               AND last_login_at >= DATE_SUB(NOW(), INTERVAL 15 MINUTE)
-             ORDER BY last_login_at DESC
-             LIMIT 20",
-            [$tid]
-        ) ?: [];
+        try {
+            $users = $this->db->query(
+                "SELECT id, name, first_name, avatar_url, last_login_at
+                 FROM users
+                 WHERE tenant_id = ? AND role IN ('member','free') AND status = 'active'
+                   AND last_login_at >= DATE_SUB(NOW(), INTERVAL 15 MINUTE)
+                 ORDER BY last_login_at DESC LIMIT 20", [$tid]
+            ) ?: [];
 
-        $total = $this->db->queryOne(
-            "SELECT COUNT(*) as cnt FROM users
-             WHERE tenant_id = ? AND role IN ('member','free') AND status = 'active'
-               AND last_login_at >= DATE_SUB(NOW(), INTERVAL 15 MINUTE)",
-            [$tid]
-        );
+            $total = $this->db->queryOne(
+                "SELECT COUNT(*) as cnt FROM users
+                 WHERE tenant_id = ? AND role IN ('member','free') AND status = 'active'
+                   AND last_login_at >= DATE_SUB(NOW(), INTERVAL 15 MINUTE)", [$tid]
+            );
+        } catch (\Throwable $e) {
+            return ['users' => [], 'total_online' => 0];
+        }
 
         return [
             'users' => array_map(fn($u) => [
@@ -185,35 +167,36 @@ class AdminHomeInsightsController
         ];
     }
 
-    /* ═══════════════════════════════════════════════════════════
-     * CREDIT BURN-RATE — Warnung bei hohem Verbrauch
-     * ═══════════════════════════════════════════════════════════ */
+    /* ═══ CREDIT BURN-RATE ═══ */
 
     private function getCreditBurnRate(int $wid): array
     {
-        $balance = $this->db->queryOne(
-            "SELECT COALESCE(balance, 0) as balance FROM webapp_credits WHERE webapp_id = ?", [$wid]
-        );
-        $bal = (int)($balance->balance ?? 0);
+        try {
+            $balance = $this->db->queryOne(
+                "SELECT COALESCE(balance, 0) as balance FROM webapp_credits WHERE webapp_id = ?", [$wid]
+            );
+            $bal = (int)($balance->balance ?? 0);
 
-        $usage7d = $this->db->queryOne(
-            "SELECT COALESCE(SUM(ABS(amount)), 0) as used
-             FROM credit_transactions WHERE webapp_id = ? AND type = 'usage'
-               AND created_at >= DATE_SUB(NOW(), INTERVAL 7 DAY)", [$wid]
-        );
-        $used7d = (int)($usage7d->used ?? 0);
+            $usage7d = $this->db->queryOne(
+                "SELECT COALESCE(SUM(ABS(amount)), 0) as used
+                 FROM credit_transactions WHERE webapp_id = ? AND type = 'usage'
+                   AND created_at >= DATE_SUB(NOW(), INTERVAL 7 DAY)", [$wid]
+            );
+            $used7d = (int)($usage7d->used ?? 0);
 
-        $usage24h = $this->db->queryOne(
-            "SELECT COALESCE(SUM(ABS(amount)), 0) as used
-             FROM credit_transactions WHERE webapp_id = ? AND type = 'usage'
-               AND created_at >= DATE_SUB(NOW(), INTERVAL 24 HOUR)", [$wid]
-        );
-        $used24h = (int)($usage24h->used ?? 0);
+            $usage24h = $this->db->queryOne(
+                "SELECT COALESCE(SUM(ABS(amount)), 0) as used
+                 FROM credit_transactions WHERE webapp_id = ? AND type = 'usage'
+                   AND created_at >= DATE_SUB(NOW(), INTERVAL 24 HOUR)", [$wid]
+            );
+            $used24h = (int)($usage24h->used ?? 0);
+        } catch (\Throwable $e) {
+            return ['balance' => 0, 'used_7d' => 0, 'used_24h' => 0, 'daily_avg' => 0, 'days_left' => 999, 'level' => 'ok'];
+        }
 
         $dailyAvg = $used7d > 0 ? round($used7d / 7, 1) : 0;
         $daysLeft = $dailyAvg > 0 ? (int)floor($bal / $dailyAvg) : 999;
 
-        // Warnstufe
         $level = 'ok';
         if ($bal === 0) $level = 'critical';
         elseif ($daysLeft <= 3) $level = 'critical';
@@ -221,224 +204,199 @@ class AdminHomeInsightsController
         elseif ($used24h > $dailyAvg * 2 && $dailyAvg > 0) $level = 'spike';
 
         return [
-            'balance'    => $bal,
-            'used_7d'    => $used7d,
-            'used_24h'   => $used24h,
-            'daily_avg'  => $dailyAvg,
-            'days_left'  => $daysLeft,
-            'level'      => $level,
+            'balance' => $bal, 'used_7d' => $used7d, 'used_24h' => $used24h,
+            'daily_avg' => $dailyAvg, 'days_left' => $daysLeft, 'level' => $level,
         ];
     }
 
-    /* ═══════════════════════════════════════════════════════════
-     * PROAKTIVE INSIGHTS — Automatische Erkenntnisse
-     * ═══════════════════════════════════════════════════════════ */
+    /* ═══ PROAKTIVE INSIGHTS ═══ */
 
     private function getProactiveInsights(int $wid, ?int $tid): array
     {
         $insights = [];
 
         // 1) Kurs-Abschlüsse gestern
-        $completions = $this->db->query(
-            "SELECT u.first_name, u.name, c.title as course_title
-             FROM course_progress cp
-             JOIN users u ON u.id = cp.user_id
-             JOIN courses c ON c.id = cp.course_id
-             WHERE c.webapp_id = ? AND cp.completed = 1
-               AND DATE(cp.updated_at) = DATE_SUB(CURDATE(), INTERVAL 1 DAY)
-             LIMIT 10", [$wid]
-        ) ?: [];
+        try {
+            $completions = $this->db->query(
+                "SELECT u.first_name, u.name, c.title as course_title
+                 FROM course_progress cp
+                 JOIN users u ON u.id = cp.user_id
+                 JOIN courses c ON c.id = cp.course_id
+                 WHERE c.webapp_id = ? AND cp.completed = 1
+                   AND DATE(cp.updated_at) = DATE_SUB(CURDATE(), INTERVAL 1 DAY)
+                 LIMIT 10", [$wid]
+            ) ?: [];
 
-        if (!empty($completions)) {
-            $names = array_map(fn($c) => $c->first_name ?: $c->name, $completions);
-            $courses = array_unique(array_map(fn($c) => $c->course_title, $completions));
-            $insights[] = [
-                'type'    => 'course_completions',
-                'icon'    => '🎓',
-                'title'   => count($completions) . ' Member haben gestern einen Kurs abgeschlossen',
-                'detail'  => implode(', ', array_slice($names, 0, 5)) . (count($names) > 5 ? ' +' . (count($names) - 5) . ' weitere' : ''),
-                'courses' => array_values($courses),
-                'action'  => ['label' => 'Glückwunsch-Post', 'type' => 'create_congratulation_post'],
-                'count'   => count($completions),
-            ];
-        }
-
-        // 2) Top-Post der Woche (höchstes Engagement)
-        $topPost = $this->db->queryOne(
-            "SELECT p.id, p.content, p.created_at, u.name as author,
-                    (SELECT COUNT(*) FROM comments WHERE post_id = p.id) as comment_count,
-                    (SELECT COUNT(*) FROM post_likes WHERE post_id = p.id) as like_count
-             FROM posts p
-             JOIN users u ON u.id = p.user_id
-             WHERE p.webapp_id = ? AND p.created_at >= DATE_SUB(NOW(), INTERVAL 7 DAY)
-             ORDER BY (SELECT COUNT(*) FROM comments WHERE post_id = p.id) + 
-                      (SELECT COUNT(*) FROM post_likes WHERE post_id = p.id) DESC
-             LIMIT 1", [$wid]
-        );
-
-        $avgEngagement = $this->db->queryOne(
-            "SELECT AVG(sub.eng) as avg_eng FROM (
-                SELECT (SELECT COUNT(*) FROM comments WHERE post_id = p.id) + 
-                       (SELECT COUNT(*) FROM post_likes WHERE post_id = p.id) as eng
-                FROM posts p WHERE p.webapp_id = ? AND p.created_at >= DATE_SUB(NOW(), INTERVAL 30 DAY)
-             ) sub", [$wid]
-        );
-
-        if ($topPost && ((int)$topPost->comment_count + (int)$topPost->like_count) > 0) {
-            $engagement = (int)$topPost->comment_count + (int)$topPost->like_count;
-            $avg = max(1, (float)($avgEngagement->avg_eng ?? 1));
-            $multiplier = round($engagement / $avg, 1);
-
-            if ($multiplier >= 1.5) {
+            if (!empty($completions)) {
+                $names = array_map(fn($c) => $c->first_name ?: $c->name, $completions);
+                $courses = array_unique(array_map(fn($c) => $c->course_title, $completions));
                 $insights[] = [
-                    'type'       => 'top_post',
-                    'icon'       => '🔥',
-                    'title'      => 'Top-Post: ' . $multiplier . 'x mehr Engagement als Durchschnitt',
-                    'detail'     => mb_substr(strip_tags($topPost->content ?? ''), 0, 100) . '...',
-                    'author'     => $topPost->author,
-                    'likes'      => (int)$topPost->like_count,
-                    'comments'   => (int)$topPost->comment_count,
-                    'multiplier' => $multiplier,
+                    'type' => 'course_completions', 'icon' => '🎓',
+                    'title' => count($completions) . ' Member haben gestern einen Kurs abgeschlossen',
+                    'detail' => implode(', ', array_slice($names, 0, 5)) . (count($names) > 5 ? ' +' . (count($names) - 5) . ' weitere' : ''),
+                    'courses' => array_values($courses),
+                    'count' => count($completions),
                 ];
             }
-        }
+        } catch (\Throwable $e) { error_log('[Insights] course_completions: ' . $e->getMessage()); }
 
-        // 3) Churn-Warnung — Normalerweise aktive Member plötzlich inaktiv
-        $churnRisk = $this->db->query(
-            "SELECT id, first_name, name, email, last_login_at,
-                    DATEDIFF(NOW(), last_login_at) as days_inactive
-             FROM users
-             WHERE tenant_id = ? AND role IN ('member','free') AND status = 'active'
-               AND last_login_at BETWEEN DATE_SUB(NOW(), INTERVAL 14 DAY) AND DATE_SUB(NOW(), INTERVAL 5 DAY)
-               AND (SELECT COUNT(*) FROM chat_messages WHERE user_id = users.id 
-                    AND created_at >= DATE_SUB(NOW(), INTERVAL 30 DAY)) >= 3
-             ORDER BY days_inactive DESC
-             LIMIT 5", [$tid]
-        ) ?: [];
+        // 2) Top-Post der Woche — FIX: `likes` statt `post_likes`
+        try {
+            $topPost = $this->db->queryOne(
+                "SELECT p.id, p.content, p.created_at, u.name as author,
+                        p.comments_count,
+                        (SELECT COUNT(*) FROM likes WHERE post_id = p.id) as like_count
+                 FROM posts p
+                 JOIN users u ON u.id = p.user_id
+                 WHERE p.webapp_id = ? AND p.created_at >= DATE_SUB(NOW(), INTERVAL 7 DAY)
+                 ORDER BY p.comments_count + (SELECT COUNT(*) FROM likes WHERE post_id = p.id) DESC
+                 LIMIT 1", [$wid]
+            );
 
-        if (!empty($churnRisk)) {
-            $insights[] = [
-                'type'    => 'churn_warning',
-                'icon'    => '⚠️',
-                'title'   => count($churnRisk) . ' aktive Member drohen abzuspringen',
-                'members' => array_map(fn($m) => [
-                    'id'            => (int)$m->id,
-                    'name'          => $m->first_name ?: $m->name,
-                    'days_inactive' => (int)$m->days_inactive,
-                ], $churnRisk),
-                'action'  => ['label' => 'Reaktivieren', 'type' => 'auto_reengage'],
-            ];
-        }
+            if ($topPost) {
+                $engagement = (int)($topPost->comments_count ?? 0) + (int)($topPost->like_count ?? 0);
+                if ($engagement > 0) {
+                    $avgEngagement = $this->db->queryOne(
+                        "SELECT AVG(sub.eng) as avg_eng FROM (
+                            SELECT p.comments_count + (SELECT COUNT(*) FROM likes WHERE post_id = p.id) as eng
+                            FROM posts p WHERE p.webapp_id = ? AND p.created_at >= DATE_SUB(NOW(), INTERVAL 30 DAY)
+                         ) sub", [$wid]
+                    );
+                    $avg = max(1, (float)($avgEngagement->avg_eng ?? 1));
+                    $multiplier = round($engagement / $avg, 1);
 
-        // 4) Funnel-Anomalien — Hohe Drop-off-Rate
-        $funnelStats = $this->db->query(
-            "SELECT f.id, f.name, 
-                    (SELECT COUNT(*) FROM funnel_visits WHERE funnel_id = f.id AND created_at >= DATE_SUB(NOW(), INTERVAL 7 DAY)) as visits,
-                    (SELECT COUNT(*) FROM funnel_conversions WHERE funnel_id = f.id AND created_at >= DATE_SUB(NOW(), INTERVAL 7 DAY)) as conversions
-             FROM funnels f
-             WHERE f.webapp_id = ? AND f.status = 'active'
-             HAVING visits >= 10", [$wid]
-        ) ?: [];
-
-        foreach ($funnelStats as $fs) {
-            $visits = (int)$fs->visits;
-            $conversions = (int)$fs->conversions;
-            if ($visits > 0) {
-                $rate = round(($conversions / $visits) * 100, 1);
-                $dropoff = 100 - $rate;
-                if ($dropoff >= 70) {
-                    $insights[] = [
-                        'type'        => 'funnel_anomaly',
-                        'icon'        => '📉',
-                        'title'       => 'Funnel "' . mb_substr($fs->name, 0, 30) . '" hat ' . $dropoff . '% Drop-off',
-                        'funnel_id'   => (int)$fs->id,
-                        'funnel_name' => $fs->name,
-                        'visits'      => $visits,
-                        'conversions' => $conversions,
-                        'rate'        => $rate,
-                        'dropoff'     => $dropoff,
-                        'action'      => ['label' => 'Funnel optimieren', 'type' => 'navigate', 'to' => '/admin/funnels'],
-                    ];
-                    break; // Nur den schlimmsten
+                    if ($multiplier >= 1.5) {
+                        $insights[] = [
+                            'type' => 'top_post', 'icon' => '🔥',
+                            'title' => 'Top-Post: ' . $multiplier . 'x mehr Engagement als Durchschnitt',
+                            'detail' => mb_substr(strip_tags($topPost->content ?? ''), 0, 100) . '...',
+                            'author' => $topPost->author,
+                            'likes' => (int)$topPost->like_count,
+                            'comments' => (int)$topPost->comments_count,
+                            'multiplier' => $multiplier,
+                        ];
+                    }
                 }
             }
-        }
+        } catch (\Throwable $e) { error_log('[Insights] top_post: ' . $e->getMessage()); }
 
-        // 5) Neue Members ohne Aktivität (Onboarding-Problem)
-        $ghostMembers = $this->db->queryOne(
-            "SELECT COUNT(*) as cnt FROM users
-             WHERE tenant_id = ? AND role IN ('member','free') AND status = 'active'
-               AND created_at >= DATE_SUB(NOW(), INTERVAL 7 DAY)
-               AND (last_login_at IS NULL OR last_login_at <= created_at)",
-            [$tid]
-        );
-        $ghostCount = (int)($ghostMembers->cnt ?? 0);
-        if ($ghostCount >= 2) {
-            $insights[] = [
-                'type'   => 'ghost_members',
-                'icon'   => '👻',
-                'title'  => $ghostCount . ' neue Members waren noch nie aktiv',
-                'detail' => 'Diese Members haben sich registriert, aber nie eingeloggt.',
-                'count'  => $ghostCount,
-                'action' => ['label' => 'Welcome-Push senden', 'type' => 'auto_welcome_push'],
-            ];
-        }
+        // 3) Churn-Warnung
+        try {
+            $churnRisk = $this->db->query(
+                "SELECT id, first_name, name, DATEDIFF(NOW(), last_login_at) as days_inactive
+                 FROM users
+                 WHERE tenant_id = ? AND role IN ('member','free') AND status = 'active'
+                   AND last_login_at BETWEEN DATE_SUB(NOW(), INTERVAL 14 DAY) AND DATE_SUB(NOW(), INTERVAL 5 DAY)
+                 ORDER BY days_inactive DESC
+                 LIMIT 5", [$tid]
+            ) ?: [];
+
+            if (!empty($churnRisk)) {
+                $insights[] = [
+                    'type' => 'churn_warning', 'icon' => '⚠️',
+                    'title' => count($churnRisk) . ' aktive Member drohen abzuspringen',
+                    'members' => array_map(fn($m) => [
+                        'id' => (int)$m->id,
+                        'name' => $m->first_name ?: $m->name,
+                        'days_inactive' => (int)$m->days_inactive,
+                    ], $churnRisk),
+                ];
+            }
+        } catch (\Throwable $e) { error_log('[Insights] churn: ' . $e->getMessage()); }
+
+        // 4) Funnel-Anomalien — FIX: total_views/total_conversions direkt aus funnels-Tabelle
+        try {
+            $funnelStats = $this->db->query(
+                "SELECT id, title, COALESCE(total_views, 0) as visits, COALESCE(total_conversions, 0) as conversions
+                 FROM funnels
+                 WHERE webapp_id = ? AND status = 'active' AND COALESCE(total_views, 0) >= 10", [$wid]
+            ) ?: [];
+
+            foreach ($funnelStats as $fs) {
+                $visits = (int)$fs->visits;
+                $conversions = (int)$fs->conversions;
+                if ($visits > 0) {
+                    $rate = round(($conversions / $visits) * 100, 1);
+                    $dropoff = 100 - $rate;
+                    if ($dropoff >= 70) {
+                        $insights[] = [
+                            'type' => 'funnel_anomaly', 'icon' => '📉',
+                            'title' => 'Funnel "' . mb_substr($fs->title, 0, 30) . '" hat ' . $dropoff . '% Drop-off',
+                            'funnel_id' => (int)$fs->id, 'funnel_name' => $fs->title,
+                            'visits' => $visits, 'conversions' => $conversions,
+                            'rate' => $rate, 'dropoff' => $dropoff,
+                            'action' => ['label' => 'Funnel optimieren', 'type' => 'navigate', 'to' => '/admin/funnels'],
+                        ];
+                        break;
+                    }
+                }
+            }
+        } catch (\Throwable $e) { error_log('[Insights] funnel: ' . $e->getMessage()); }
+
+        // 5) Ghost-Members
+        try {
+            $ghostMembers = $this->db->queryOne(
+                "SELECT COUNT(*) as cnt FROM users
+                 WHERE tenant_id = ? AND role IN ('member','free') AND status = 'active'
+                   AND created_at >= DATE_SUB(NOW(), INTERVAL 7 DAY)
+                   AND (last_login_at IS NULL OR last_login_at <= created_at)", [$tid]
+            );
+            $ghostCount = (int)($ghostMembers->cnt ?? 0);
+            if ($ghostCount >= 2) {
+                $insights[] = [
+                    'type' => 'ghost_members', 'icon' => '👻',
+                    'title' => $ghostCount . ' neue Members waren noch nie aktiv',
+                    'detail' => 'Diese Members haben sich registriert, aber nie eingeloggt.',
+                    'count' => $ghostCount,
+                ];
+            }
+        } catch (\Throwable $e) { error_log('[Insights] ghost: ' . $e->getMessage()); }
 
         return $insights;
     }
 
-    /* ═══════════════════════════════════════════════════════════
-     * AUTO PUSH — KI sendet eigenständig Push-Notifications
-     * ═══════════════════════════════════════════════════════════ */
+    /* ═══ AUTO PUSH ═══ */
 
     private function autoSendPushNotifications(int $wid, ?int $tid): int
     {
         $sent = 0;
+        try {
+            $churnMembers = $this->db->query(
+                "SELECT u.id, u.first_name, u.name
+                 FROM users u
+                 WHERE u.tenant_id = ? AND u.role IN ('member','free') AND u.status = 'active'
+                   AND u.last_login_at BETWEEN DATE_SUB(NOW(), INTERVAL 10 DAY) AND DATE_SUB(NOW(), INTERVAL 5 DAY)
+                   AND u.id NOT IN (
+                       SELECT target_user_id FROM ki_auto_tasks
+                       WHERE webapp_id = ? AND task_type = 'push_inactive'
+                         AND created_at >= DATE_SUB(NOW(), INTERVAL 48 HOUR)
+                   )
+                 LIMIT 5", [$tid, $wid]
+            ) ?: [];
 
-        // Churn-Mitglieder: Push nur wenn noch nicht in letzten 48h gesendet
-        $churnMembers = $this->db->query(
-            "SELECT u.id, u.first_name, u.name
-             FROM users u
-             WHERE u.tenant_id = ? AND u.role IN ('member','free') AND u.status = 'active'
-               AND u.last_login_at BETWEEN DATE_SUB(NOW(), INTERVAL 10 DAY) AND DATE_SUB(NOW(), INTERVAL 5 DAY)
-               AND u.id NOT IN (
-                   SELECT target_user_id FROM ki_auto_tasks
-                   WHERE webapp_id = ? AND task_type = 'push_inactive'
-                     AND created_at >= DATE_SUB(NOW(), INTERVAL 48 HOUR)
-               )
-             LIMIT 5", [$tid, $wid]
-        ) ?: [];
+            if (empty($churnMembers)) return 0;
 
-        $push = null;
-        if (!empty($churnMembers)) {
             $push = new PushService();
-        }
-
-        foreach ($churnMembers as $m) {
-            $firstName = $m->first_name ?: $m->name;
-            $body = "Hey {$firstName}, wir vermissen dich! Schau vorbei — es gibt Neues für dich.";
-
-            try {
-                $result = $push->sendToUser((int)$m->id, $wid, 'Wir vermissen dich! 💜', $body, '/dashboard');
-                
-                // Task protokollieren (als done, nicht pending)
-                $this->db->insert(
-                    "INSERT INTO ki_auto_tasks (webapp_id, task_type, target_user_id, title, description, payload, status, priority, approved_at, executed_at, result_text, created_at)
-                     VALUES (?, 'push_inactive', ?, ?, ?, ?, 'done', 5, NOW(), NOW(), ?, NOW())",
-                    [
-                        $wid, (int)$m->id,
-                        "Re-Engagement Push: {$firstName}",
-                        "Automatische Push-Benachrichtigung an inaktiven Member",
-                        json_encode(['push_title' => 'Wir vermissen dich! 💜', 'push_body' => $body, 'push_url' => '/dashboard']),
-                        $result ? 'Gesendet' : 'Keine Push-Subscription'
-                    ]
-                );
-                if ($result) $sent++;
-            } catch (\Throwable $e) {
-                error_log("[AutoPush] Error for user {$m->id}: " . $e->getMessage());
+            foreach ($churnMembers as $m) {
+                $firstName = $m->first_name ?: $m->name;
+                $body = "Hey {$firstName}, wir vermissen dich! Schau vorbei — es gibt Neues für dich.";
+                try {
+                    $result = $push->sendToUser((int)$m->id, $wid, 'Wir vermissen dich! 💜', $body, '/dashboard');
+                    $this->db->insert(
+                        "INSERT INTO ki_auto_tasks (webapp_id, task_type, target_user_id, title, description, payload, status, priority, approved_at, executed_at, result_text, created_at)
+                         VALUES (?, 'push_inactive', ?, ?, ?, ?, 'done', 5, NOW(), NOW(), ?, NOW())",
+                        [$wid, (int)$m->id, "Re-Engagement Push: {$firstName}", "Auto-Push an inaktiven Member",
+                         json_encode(['push_title' => 'Wir vermissen dich! 💜', 'push_body' => $body, 'push_url' => '/dashboard']),
+                         $result ? 'Gesendet' : 'Keine Push-Subscription']
+                    );
+                    if ($result) $sent++;
+                } catch (\Throwable $e) {
+                    error_log("[AutoPush] Error user {$m->id}: " . $e->getMessage());
+                }
             }
+        } catch (\Throwable $e) {
+            error_log("[AutoPush] Fatal: " . $e->getMessage());
         }
-
         return $sent;
     }
 }
