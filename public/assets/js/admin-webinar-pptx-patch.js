@@ -1,8 +1,7 @@
 /**
- * glulando.de — Webinar PPTX Patch v1.0
+ * glulando.de — Webinar PPTX Patch v1.1
+ * v1.1: FIX batch slide update statt N separate requests, FIX state reset
  * F&uuml;gt den PowerPoint-Upload Button auf der Webinar-Seite hinzu.
- * Nutzt den bestehenden PptxCourseWizard im Webinar-Modus:
- * Upload PPTX → Parse → Scripts → Video → Webinar erstellen → Admin konfiguriert Rest
  */
 (function() {
     const origPage = window.PageAdminWebinars;
@@ -10,26 +9,25 @@
 
     window.PageAdminWebinars = async function(p, el) {
         await origPage(p, el);
-        // Find button row
-        const btnRow = el.querySelector('[style*="display:flex"][style*="gap:8px"]');
+        var btnRow = el.querySelector('[style*="display:flex"][style*="gap:8px"]');
         if (!btnRow) return;
-
-        const pptxBtn = document.createElement('button');
+        var pptxBtn = document.createElement('button');
         pptxBtn.style.cssText = 'display:flex;align-items:center;gap:6px;padding:10px 16px;background:linear-gradient(135deg,#F59E0B,#D97706);color:#fff;border:none;border-radius:10px;font-size:14px;font-weight:600;cursor:pointer';
         pptxBtn.innerHTML = '\uD83D\uDCCA PowerPoint';
-        pptxBtn.addEventListener('click', function() {
-            openWebinarPptxWizard();
-        });
+        pptxBtn.addEventListener('click', openWebinarPptxWizard);
         btnRow.insertBefore(pptxBtn, btnRow.firstChild);
     };
     Router.add('/admin/webinars', window.PageAdminWebinars, { auth: true, admin: true });
 
-    // ─── Webinar PPTX Wizard (lightweight, reuses PPTX course infra) ───
+    var wpwJobId = null, wpwSlides = [], wpwTitle = '';
+
     function openWebinarPptxWizard() {
+        // FIX v1.1: state reset
+        wpwJobId = null; wpwSlides = []; wpwTitle = '';
         document.getElementById('wpw-overlay')?.remove();
         var o = document.createElement('div'); o.id = 'wpw-overlay';
         o.style.cssText = 'position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;opacity:0;transition:opacity .3s';
-        o.innerHTML = '<div class="pcw-panel" style="width:min(95vw,560px);max-height:90vh;display:flex;flex-direction:column;background:var(--bg-primary,#fff);border-radius:16px;box-shadow:0 24px 64px rgba(0,0,0,.3);overflow:hidden">'
+        o.innerHTML = '<div style="width:min(95vw,560px);max-height:90vh;display:flex;flex-direction:column;background:var(--bg-primary,#fff);border-radius:16px;box-shadow:0 24px 64px rgba(0,0,0,.3);overflow:hidden">'
             + '<div style="display:flex;align-items:center;justify-content:space-between;padding:14px 18px;border-bottom:1px solid var(--border-color,#e5e7eb)">'
             + '<div style="display:flex;align-items:center;gap:8px;font-weight:600;font-size:15px"><span style="font-size:20px">\uD83C\uDF99</span>Webinar aus PowerPoint</div>'
             + '<button onclick="document.getElementById(\'wpw-overlay\').remove()" style="background:none;border:none;font-size:22px;cursor:pointer;color:var(--text-secondary,#666)">&times;</button>'
@@ -40,8 +38,6 @@
         requestAnimationFrame(function() { o.style.opacity = '1'; });
         showUploadStep();
     }
-
-    var wpwJobId = null, wpwSlides = [], wpwTitle = '';
 
     function showUploadStep() {
         var body = document.getElementById('wpw-body');
@@ -116,7 +112,6 @@
             + '<button id="wpw-create" style="padding:8px 20px;background:var(--primary,#6366f1);color:#fff;border:none;border-radius:8px;font-size:14px;font-weight:600;cursor:pointer">\uD83C\uDF99 Webinar erstellen</button>'
             + '</div>';
         body.innerHTML = html;
-
         document.getElementById('wpw-gen-scripts').addEventListener('click', generateScripts);
         document.getElementById('wpw-save').addEventListener('click', saveSlides);
         document.getElementById('wpw-create').addEventListener('click', createWebinar);
@@ -142,17 +137,24 @@
         }
     }
 
-    async function saveSlides() {
+    function collectSlideUpdates(moduleLabel) {
         var updates = [];
-        document.querySelectorAll('.wpw-stitle').forEach(function(el, i) {
+        var titles = document.querySelectorAll('.wpw-stitle');
+        var scripts = document.querySelectorAll('.wpw-script');
+        titles.forEach(function(el, i) {
             updates.push({
                 id: parseInt(el.dataset.id),
                 slide_number: i + 1,
                 lesson_title: el.value,
-                tts_script: document.querySelectorAll('.wpw-script')[i]?.value || '',
-                module_title: 'Webinar'
+                tts_script: scripts[i]?.value || '',
+                module_title: moduleLabel || 'Webinar'
             });
         });
+        return updates;
+    }
+
+    async function saveSlides(moduleLabel) {
+        var updates = collectSlideUpdates(moduleLabel);
         try {
             var r = await fetch('/api/v1/admin/pptx-course/slides/' + wpwJobId, {
                 method: 'PUT',
@@ -160,31 +162,29 @@
                 body: JSON.stringify({ slides: updates })
             });
             var j = await r.json();
-            if (j.success) Toast.success('Gespeichert!');
-            else throw new Error(j.message);
+            if (j.success && !moduleLabel) Toast.success('Gespeichert!');
+            else if (!j.success) throw new Error(j.message);
         } catch (e) { Toast.error(e.message); }
     }
 
     async function createWebinar() {
-        await saveSlides();
         var title = document.getElementById('wpw-title')?.value || wpwTitle;
         var btn = document.getElementById('wpw-create');
         btn.disabled = true; btn.textContent = '\u23f3 Erstelle Webinar...';
 
         try {
-            // Concatenate all scripts as webinar transcript
+            // Concatenate all scripts as description
             var scripts = [];
             document.querySelectorAll('.wpw-script').forEach(function(el) {
                 if (el.value.trim()) scripts.push(el.value.trim());
             });
-            var fullScript = scripts.join('\n\n');
 
             var r = await fetch('/api/v1/admin/webinars', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + localStorage.getItem('gl_token') },
                 body: JSON.stringify({
                     title: title,
-                    description: 'Erstellt aus PowerPoint (' + wpwSlides.length + ' Folien)',
+                    description: scripts.join('\n\n').substring(0, 2000) || 'Erstellt aus PowerPoint (' + wpwSlides.length + ' Folien)',
                     type: 'evergreen',
                     chat_enabled: 1,
                     status: 'upcoming',
@@ -193,29 +193,10 @@
             });
             var j = await r.json();
             if (!j.success) throw new Error(j.message);
-
-            // Save script as webinar_scripts entry
             var webinarId = j.data?.id || j.id;
-            if (webinarId && fullScript) {
-                try {
-                    await fetch('/api/v1/admin/webinars/' + webinarId, {
-                        method: 'PATCH',
-                        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + localStorage.getItem('gl_token') },
-                        body: JSON.stringify({ description: fullScript.substring(0, 2000) })
-                    });
-                } catch(e) {}
-            }
 
-            // Link slides to webinar
-            wpwSlides.forEach(function(s) {
-                if (s.id) {
-                    fetch('/api/v1/admin/pptx-course/slides/' + wpwJobId, {
-                        method: 'PUT',
-                        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + localStorage.getItem('gl_token') },
-                        body: JSON.stringify({ slides: [{ id: s.id, module_title: 'Webinar #' + webinarId }] })
-                    }).catch(function(){});
-                }
-            });
+            // FIX v1.1: batch update all slides in one request
+            await saveSlides('Webinar #' + webinarId);
 
             // Done
             document.getElementById('wpw-body').innerHTML = '<div style="text-align:center;padding:40px 20px">'
@@ -229,9 +210,8 @@
                 + '</div></div>';
             document.getElementById('wpw-edit')?.addEventListener('click', function() {
                 document.getElementById('wpw-overlay')?.remove();
-                if (typeof openWebinarEditor === 'function') {
-                    openWebinarEditor(webinarId, j.data || j, function() { Router.navigate('/admin/webinars'); });
-                } else Router.navigate('/admin/webinars');
+                if (typeof openWebinarEditor === 'function') openWebinarEditor(webinarId, j.data || j, function() { Router.navigate('/admin/webinars'); });
+                else Router.navigate('/admin/webinars');
             });
             document.getElementById('wpw-list')?.addEventListener('click', function() {
                 document.getElementById('wpw-overlay')?.remove();
