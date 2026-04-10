@@ -1,7 +1,7 @@
 /**
- * glulando.de — Content Repurpose v1.0
+ * glulando.de — Content Repurpose v1.1
+ * v1.1: FIX upload response parsing (data.url), FIX token fallback (gl_token)
  * Upload eigene Videos/Bilder → KI analysiert → Reel/Story/Carousel
- * REGEL: < 300 Zeilen
  */
 
 window.ContentRepurpose = {
@@ -94,42 +94,61 @@ window.ContentRepurpose = {
     },
 
     async _doAnalyze() {
-        if (!this._file) return;
+        if (!this._file) { Toast.error('Keine Datei'); return; }
         const btn = document.getElementById('crp-analyze');
         const prog = document.getElementById('crp-progress');
         const progTxt = document.getElementById('crp-prog-text');
-        btn.disabled = true; btn.innerHTML = '<span class="spinner-sm"></span>';
+        btn.disabled = true; btn.innerHTML = '<span class="spinner-sm"></span> Hochladen...';
         prog.style.display = 'block';
 
-        // Upload file
         progTxt.textContent = '\u2B06\uFE0F Datei wird hochgeladen...';
         const fd = new FormData();
         fd.append('file', this._file);
         fd.append('purpose', 'repurpose');
 
         try {
+            const token = State.token || localStorage.getItem('gl_token');
             const uploadRes = await fetch('/api/v1/admin/upload/media', {
                 method: 'POST', body: fd,
-                headers: { 'Authorization': 'Bearer ' + (State.token || localStorage.getItem('token')) }
+                headers: { 'Authorization': 'Bearer ' + token }
             });
-            const upload = await uploadRes.json();
-            if (!upload?.url) { Toast.error(upload?.message || 'Upload fehlgeschlagen'); btn.disabled = false; btn.innerHTML = '\uD83E\uDDE0 KI analysieren lassen (1 Cr)'; prog.style.display = 'none'; return; }
 
-            // KI Analyse
+            if (!uploadRes.ok) {
+                const errText = await uploadRes.text().catch(() => '');
+                Toast.error('Upload fehlgeschlagen (' + uploadRes.status + ')');
+                btn.disabled = false; btn.innerHTML = '\uD83E\uDDE0 KI analysieren lassen (1 Cr)';
+                prog.style.display = 'none'; return;
+            }
+
+            const upload = await uploadRes.json();
+            const uploadUrl = upload?.data?.url || upload?.url || null;
+
+            if (!uploadUrl) {
+                Toast.error('Upload: Keine URL erhalten');
+                btn.disabled = false; btn.innerHTML = '\uD83E\uDDE0 KI analysieren lassen (1 Cr)';
+                prog.style.display = 'none'; return;
+            }
+
             progTxt.textContent = '\uD83E\uDDE0 KI analysiert Content...';
+            btn.innerHTML = '<span class="spinner-sm"></span> Analysiere...';
+
             const analysis = await API.post('/admin/content/repurpose/analyze', {
-                media_url: upload.url,
+                media_url: uploadUrl,
                 media_type: this._file.type.startsWith('video') ? 'video' : 'image',
                 filename: this._file.name
             });
 
             prog.style.display = 'none';
-            if (!analysis?.suggestions) { Toast.error('Analyse fehlgeschlagen'); btn.disabled = false; btn.innerHTML = '\uD83E\uDDE0 KI analysieren lassen (1 Cr)'; return; }
+            if (!analysis?.suggestions) {
+                Toast.error(analysis?.message || 'KI-Analyse fehlgeschlagen');
+                btn.disabled = false; btn.innerHTML = '\uD83E\uDDE0 KI analysieren lassen (1 Cr)'; return;
+            }
 
-            this._analysis = { ...analysis, media_url: upload.url, media_type: this._file.type.startsWith('video') ? 'video' : 'image' };
+            this._analysis = { ...analysis, media_url: uploadUrl, media_type: this._file.type.startsWith('video') ? 'video' : 'image' };
             this._showOptions();
         } catch (err) {
-            Toast.error('Fehler: ' + err.message);
+            console.error('ContentRepurpose error:', err);
+            Toast.error('Fehler: ' + (err.message || 'Unbekannt'));
             btn.disabled = false; btn.innerHTML = '\uD83E\uDDE0 KI analysieren lassen (1 Cr)';
             prog.style.display = 'none';
         }
@@ -180,7 +199,6 @@ window.ContentRepurpose = {
         </div>`;
 
         const bar = document.getElementById('crp-bar');
-        const status = document.getElementById('crp-exec-status');
         let pct = 15;
         const timer = setInterval(() => { pct = Math.min(pct + 8, 90); bar.style.width = pct + '%'; }, 3000);
 
@@ -196,12 +214,12 @@ window.ContentRepurpose = {
         bar.style.width = '100%';
 
         if (!res?.outputs?.length) {
-            status.innerHTML = '\u274C ' + (res?.message || 'Fehler');
+            document.getElementById('crp-exec-status').innerHTML = '\u274C ' + (res?.message || 'Fehler');
             b.insertAdjacentHTML('beforeend', '<button class="btn btn-ghost w-full mt-4" onclick="ContentRepurpose._showOptions();">\u2190 Zur\u00fcck</button>');
             return;
         }
 
-        Toast.success((res.credits_used || 0) + ' Credits — ' + s.title + ' fertig!');
+        Toast.success((res.credits_used || 0) + ' Credits \u2014 ' + s.title + ' fertig!');
         this._showResult(res, s);
         if (window._acfRefresh) window._acfRefresh();
     },
