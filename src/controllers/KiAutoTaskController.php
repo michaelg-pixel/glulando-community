@@ -1,7 +1,9 @@
 <?php
 /**
- * KiAutoTaskController v1.0
- * Endpoints: list, approve (einzeln), approveAll, reject, execute
+ * KiAutoTaskController v1.1
+ * v1.1: Push-Tasks (push_inactive, push_welcome) werden automatisch ausgeführt
+ *       und nicht mehr als pending auf /admin/home angezeigt.
+ *       Die KI handelt eigenständig — Admin sieht nur Berichte/Analysen/Vorschläge.
  */
 
 namespace Glulando\Controllers;
@@ -14,22 +16,30 @@ class KiAutoTaskController
 {
     private Database $db;
 
+    /** Task-Typen die automatisch ausgeführt werden (kein Admin-Approval nötig) */
+    private const AUTO_EXECUTE_TYPES = ['push_inactive', 'push_welcome'];
+
     public function __construct()
     {
         $this->db = Database::getInstance();
     }
 
-    /** GET /admin/ki-tasks — Alle pending Tasks */
+    /** GET /admin/ki-tasks — Alle pending Tasks (ohne Push-Tasks, die laufen automatisch) */
     public function list(array $params = []): void
     {
         $wid = $GLOBALS['webapp_id'] ?? null;
         if (!$wid) { Response::error('Keine WebApp.', 404); return; }
 
+        // Auto-Execute: Pending Push-Tasks sofort ausführen
+        $this->autoExecutePushTasks($wid);
+
+        // Nur nicht-Push-Tasks als pending anzeigen
         $tasks = $this->db->query(
             "SELECT t.*, u.name as target_name, u.first_name as target_first_name, u.email as target_email
              FROM ki_auto_tasks t
              LEFT JOIN users u ON u.id = t.target_user_id
              WHERE t.webapp_id = ? AND t.status IN ('pending','approved','executing')
+               AND t.task_type NOT IN ('push_inactive','push_welcome')
              ORDER BY t.priority ASC, t.created_at DESC
              LIMIT 50", [$wid]
         );
@@ -54,7 +64,38 @@ class KiAutoTaskController
         Response::success(['tasks' => $result, 'pending_count' => count(array_filter($result, fn($t) => $t['status'] === 'pending'))]);
     }
 
-    /** POST /admin/ki-tasks/{id}/approve — Einzeln bestaetigen + sofort ausfuehren */
+    /**
+     * Auto-Execute: Alle pending Push-Tasks sofort ausführen
+     * Die KI handelt eigenständig — Push-Nachrichten brauchen kein Admin-Approval.
+     */
+    private function autoExecutePushTasks(int $wid): void
+    {
+        $pushTasks = $this->db->query(
+            "SELECT * FROM ki_auto_tasks
+             WHERE webapp_id = ? AND status = 'pending' AND task_type IN ('push_inactive','push_welcome')
+             ORDER BY priority ASC",
+            [$wid]
+        );
+
+        if (empty($pushTasks)) return;
+
+        foreach ($pushTasks as $task) {
+            $this->db->execute(
+                "UPDATE ki_auto_tasks SET status = 'executing', approved_at = NOW() WHERE id = ?",
+                [$task->id]
+            );
+
+            $result = $this->executeTask($task);
+            $newStatus = $result['success'] ? 'done' : 'failed';
+
+            $this->db->execute(
+                "UPDATE ki_auto_tasks SET status = ?, result_text = ?, executed_at = NOW() WHERE id = ?",
+                [$newStatus, $result['message'] ?? '', $task->id]
+            );
+        }
+    }
+
+    /** POST /admin/ki-tasks/{id}/approve — Einzeln bestätigen + sofort ausführen */
     public function approve(array $params = []): void
     {
         $wid = $GLOBALS['webapp_id'] ?? null;
@@ -79,7 +120,7 @@ class KiAutoTaskController
         Response::success(['task_id' => $id, 'status' => $newStatus, 'result' => $result['message']]);
     }
 
-    /** POST /admin/ki-tasks/approve-all — Alle pending bestaetigen + ausfuehren */
+    /** POST /admin/ki-tasks/approve-all — Alle pending bestätigen + ausführen */
     public function approveAll(array $params = []): void
     {
         $wid = $GLOBALS['webapp_id'] ?? null;
@@ -176,7 +217,6 @@ class KiAutoTaskController
         $spaceId = (int)($payload['space_id'] ?? 0);
         if (empty($text)) return ['success' => false, 'message' => 'Kein Post-Text'];
 
-        // Admin-User der WebApp als Autor
         $admin = $this->db->queryOne(
             "SELECT u.id FROM users u JOIN webapps w ON w.tenant_id = u.tenant_id
              WHERE w.id = ? AND u.role = 'admin' LIMIT 1", [$wid]
@@ -200,7 +240,6 @@ class KiAutoTaskController
 
     private function executeEmail(int $wid, int $userId, array $payload): array
     {
-        // Placeholder — MailService Integration
         return ['success' => true, 'message' => 'E-Mail vorbereitet (Feature in Entwicklung)'];
     }
 }
