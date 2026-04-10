@@ -1,5 +1,5 @@
 /**
- * glulando.de — Content Upload Video Patch v1.1
+ * glulando.de — Content Upload Video Patch v1.2
  * Extends ContentRepurpose to accept video uploads (MP4, MOV, WEBM)
  * Works with ContentVideoText for animated text overlay on videos
  */
@@ -13,11 +13,9 @@
         origOpen();
 
         setTimeout(() => {
-            // Patch file input accept
             const inp = document.getElementById('crp-file');
             if (inp) inp.setAttribute('accept', 'image/*,video/mp4,video/webm,video/quicktime,video/x-m4v');
 
-            // Update header subtitle
             const ov = document.getElementById('crp-ov');
             if (ov) {
                 const sub = ov.querySelector('.text-xs.text-muted');
@@ -26,7 +24,6 @@
                 }
             }
 
-            // Update drop zone
             const drop = document.getElementById('crp-drop');
             if (drop) {
                 const hint = drop.querySelector('.text-xs');
@@ -39,7 +36,6 @@
         }, 50);
     };
 
-    // Override _onFile to accept videos
     window.ContentRepurpose._onFile = function(file) {
         if (file.size > 100 * 1024 * 1024) { Toast.error('Max 100MB'); return; }
 
@@ -56,7 +52,10 @@
         this._previewUrl = URL.createObjectURL(file);
         document.getElementById('crp-ov')?.remove();
 
-        if (window.ContentTextEditor) {
+        if (isVideo && window.ContentVideoText) {
+            // Blob URLs have no extension — call video editor directly
+            ContentVideoText.open(this._previewUrl);
+        } else if (window.ContentTextEditor) {
             window.ContentTextEditor.open(this._previewUrl);
         } else {
             Toast.error('Text-Editor nicht geladen');
