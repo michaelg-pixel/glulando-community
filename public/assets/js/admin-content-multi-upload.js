@@ -1,8 +1,7 @@
 /**
- * glulando.de — Content Multi-Upload Patch v1.1
- * v1.1: FIX — multi_urls im execute-Call mitsenden
- * Erweitert ContentRepurpose um Multi-File Upload
- * REGEL: < 300 Zeilen
+ * glulando.de — Content Multi-Upload Patch v1.2
+ * v1.2: FIX token (gl_token) + upload response (data.url)
+ * v1.1: FIX multi_urls im execute-Call mitsenden
  */
 
 (function() {
@@ -68,12 +67,10 @@
         this._clearFile();
     };
 
-    // Override executeOption to send multi_urls
     window.ContentRepurpose._executeOption = async function(idx) {
         const s = this._analysis?.suggestions?.[idx];
         if (!s) return;
 
-        // If multi_carousel, pass multi_urls
         if (s.action === 'multi_carousel' && this._analysis?.multi_urls?.length) {
             document.getElementById('crp-step').textContent = 'KI erstellt ' + s.title + '...';
             const b = document.getElementById('crp-body');
@@ -99,17 +96,15 @@
                 b.innerHTML = '<div class="text-center text-muted">\u274C ' + (res?.message || 'Fehler') + '</div><button class="btn btn-ghost w-full mt-4" onclick="ContentRepurpose._showOptions();">\u2190</button>';
                 return;
             }
-            Toast.success((res.credits_used || 0) + ' Credits — ' + s.title + ' fertig!');
+            Toast.success((res.credits_used || 0) + ' Credits \u2014 ' + s.title + ' fertig!');
             this._showResult(res, s);
             if (window._acfRefresh) window._acfRefresh();
             return;
         }
 
-        // Default: original flow
         return origExecuteOption(idx);
     };
 
-    // Override analyze for multi-upload
     const origDoAnalyze = window.ContentRepurpose._doAnalyze.bind(window.ContentRepurpose);
 
     window.ContentRepurpose._doAnalyze = async function() {
@@ -121,6 +116,7 @@
         btn.disabled = true; btn.innerHTML = '<span class="spinner-sm"></span>';
         prog.style.display = 'block';
 
+        const token = State.token || localStorage.getItem('gl_token');
         const uploadedUrls = [];
         for (let i = 0; i < this._files.length; i++) {
             progTxt.textContent = `\u2B06\uFE0F Bild ${i+1}/${this._files.length}...`;
@@ -130,10 +126,11 @@
             try {
                 const r = await fetch('/api/v1/admin/upload/media', {
                     method: 'POST', body: fd,
-                    headers: { 'Authorization': 'Bearer ' + (State.token || localStorage.getItem('token')) }
+                    headers: { 'Authorization': 'Bearer ' + token }
                 });
                 const u = await r.json();
-                if (u?.url) uploadedUrls.push(u.url);
+                const url = u?.data?.url || u?.url;
+                if (url) uploadedUrls.push(url);
             } catch (err) { console.error('Upload error:', err); }
         }
 
