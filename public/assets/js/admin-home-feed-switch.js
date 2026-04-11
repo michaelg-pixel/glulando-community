@@ -1,15 +1,13 @@
 /**
- * admin-home-feed-switch.js v1.0
- * FIX: Community Feed auf /admin/home aktualisiert sich bei Community-Switch
- * - Hört auf 'community-switch' Event
- * - Übergibt webapp_id an /feed Endpoint
+ * admin-home-feed-switch.js v1.1
+ * v1.1: FIX post click → /posts/:id statt /community/post/:id
+ * v1.0: Community Feed auf /admin/home aktualisiert sich bei Community-Switch
  */
 (function(){
 'use strict';
 
 var _feedWid = 0;
 
-/* Posts neu laden mit webapp_id */
 async function reloadFeed(webappId){
  var el = document.getElementById('acb-posts-body');
  if(!el) return;
@@ -54,7 +52,7 @@ async function reloadFeed(webappId){
   }).join('');
   el.querySelectorAll('.acb-post').forEach(function(p){
    p.addEventListener('click', function(){
-    Router.navigate('/community/post/' + p.dataset.id);
+    Router.navigate('/posts/' + p.dataset.id);
    });
   });
  } catch(e){
@@ -62,7 +60,6 @@ async function reloadFeed(webappId){
  }
 }
 
-/* Community-Switch abfangen */
 window.addEventListener('community-switch', function(e){
  if(location.pathname !== '/admin/home') return;
  var wid = e.detail?.webapp_id;
