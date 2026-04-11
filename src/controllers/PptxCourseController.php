@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — PPTX Course Controller v1.1
+ * glulando.de — PPTX Course Controller v1.2
+ * v1.2: generateScripts → ~3000 Woerter Gesamt-Script, hoehere max_tokens
  * v1.1: FIX getAiKey provider-aware, FIX parsePptx tenant isolation
  * Upload PPTX → Parse Slides → Edit Scripts → TTS → Video → Bunny → Course
  */
@@ -95,7 +96,7 @@ class PptxCourseController
         Response::success(null, 'Slides aktualisiert.');
     }
 
-    /** POST /pptx-course/generate-scripts/{jobId} */
+    /** POST /pptx-course/generate-scripts/{jobId} — v1.2: ~3000 Woerter gesamt */
     public function generateScripts(array $params = []): void
     {
         $this->auth(); $wid = $this->wid();
@@ -103,6 +104,7 @@ class PptxCourseController
         $input = json_decode(file_get_contents('php://input'), true) ?: [];
         $tone = $input['tone'] ?? 'professionell';
         $language = $input['language'] ?? 'de';
+        $totalWords = (int)($input['total_words'] ?? 3000);
 
         $slides = $this->db->query(
             "SELECT id, slide_number, speaker_notes, lesson_title FROM course_slides WHERE job_id = ? AND webapp_id = ? ORDER BY slide_number ASC",
@@ -110,22 +112,40 @@ class PptxCourseController
         );
         if (empty($slides)) { Response::error('Keine Slides gefunden.', 404); return; }
 
+        $slideCount = count($slides);
+        $wordsPerSlide = (int)round($totalWords / $slideCount);
+
         $slideTexts = [];
         foreach ($slides as $s) {
-            $slideTexts[] = "Slide {$s->slide_number}: " . ($s->speaker_notes ?: $s->lesson_title ?: 'Kein Text');
+            $text = $s->speaker_notes ?: $s->lesson_title ?: 'Kein Text';
+            $slideTexts[] = "Folie {$s->slide_number} (Titel: " . ($s->lesson_title ?: '-') . "): {$text}";
         }
 
-        $prompt = "Du bist ein professioneller Kurs-Sprecher. Erstelle fuer jede Folie ein natuerliches Voiceover-Script.\n"
-            . "Ton: {$tone}\nSprache: {$language}\n\nFolien:\n" . implode("\n", $slideTexts)
-            . "\n\nAntworte NUR als JSON-Array: [{\"slide_number\": 1, \"script\": \"...\"}]";
+        $prompt = "Du bist ein erfahrener Kurs-Dozent und Content-Creator. "
+            . "Analysiere die folgenden {$slideCount} Folien einer PowerPoint-Praesentation und erstelle daraus ein ausfuehrliches, "
+            . "zusammenhaengendes Voiceover-Script fuer einen professionellen Videokurs.\n\n"
+            . "WICHTIGE REGELN:\n"
+            . "- Gesamtlaenge: ca. {$totalWords} Woerter (ca. {$wordsPerSlide} Woerter pro Folie)\n"
+            . "- Jede Folie wird zu einer eigenen Lektion mit ausfuehrlichem Erklaertext\n"
+            . "- Der Text auf den Folien dient als GRUNDLAGE — erweitere und erklaere die Inhalte ausfuehrlich\n"
+            . "- Fuege Beispiele, Analogien und Praxistipps hinzu\n"
+            . "- Schreibe natuerlichen Sprechtext (kein Stichpunkt-Stil), als ob ein Dozent vor einer Klasse spricht\n"
+            . "- Beginne jede Lektion mit einer kurzen Einleitung und ende mit einer Zusammenfassung/Ueberleitung\n"
+            . "- Ton: {$tone}\n"
+            . "- Sprache: {$language}\n\n"
+            . "FOLIEN-INHALTE:\n" . implode("\n\n", $slideTexts) . "\n\n"
+            . "Antworte NUR als JSON-Array: [{\"slide_number\": 1, \"script\": \"...\"}]\n"
+            . "Jedes script muss ca. {$wordsPerSlide} Woerter lang sein. Kein Markdown, nur Fliesstext.";
 
-        // FIX v1.1: Provider-aware AI key + call
         $aiConfig = $this->getAiConfig($wid);
         if (!$aiConfig) { Response::error('Kein KI-API-Key konfiguriert.', 422); return; }
 
-        $scripts = $this->callAi($aiConfig['key'], $aiConfig['provider'], $prompt);
+        // v1.2: Hoehere max_tokens fuer ~3000 Woerter Output (~5000 Tokens)
+        $maxTokens = min(16000, max(8000, (int)($totalWords * 2)));
+        $scripts = $this->callAi($aiConfig['key'], $aiConfig['provider'], $prompt, $maxTokens);
         if (!$scripts) { Response::error('KI-Generierung fehlgeschlagen.', 500); return; }
 
+        $totalGenWords = 0;
         foreach ($scripts as $sc) {
             $num = (int)($sc['slide_number'] ?? 0);
             $script = $sc['script'] ?? '';
@@ -134,6 +154,7 @@ class PptxCourseController
                     "UPDATE course_slides SET tts_script = ?, status = 'scripted' WHERE job_id = ? AND webapp_id = ? AND slide_number = ?",
                     [$script, $jobId, $wid, $num]
                 );
+                $totalGenWords += str_word_count($script);
             }
         }
 
@@ -141,7 +162,11 @@ class PptxCourseController
             "SELECT * FROM course_slides WHERE job_id = ? AND webapp_id = ? ORDER BY slide_number ASC",
             [$jobId, $wid]
         );
-        Response::success(['slides' => $updated ?: []], 'Scripts generiert.');
+        Response::success([
+            'slides' => $updated ?: [],
+            'total_words' => $totalGenWords,
+            'target_words' => $totalWords
+        ], "Scripts generiert (~{$totalGenWords} Woerter).");
     }
 
     /** POST /pptx-course/create-course/{jobId} */
@@ -273,7 +298,6 @@ class PptxCourseController
                 "INSERT INTO course_slides (webapp_id, job_id, original_filename, slide_number, lesson_title, module_title, status) VALUES (?, ?, ?, 1, ?, 'Modul 1', 'parsed')",
                 [$wid, $jobId, $origName, pathinfo($origName, PATHINFO_FILENAME)]
             );
-            // FIX v1.1: tenant-scoped fallback query
             return $this->db->query("SELECT * FROM course_slides WHERE job_id = ? AND webapp_id = ? ORDER BY slide_number", [$jobId, $wid]) ?: [];
         }
 
@@ -291,10 +315,8 @@ class PptxCourseController
         return $this->db->query("SELECT * FROM course_slides WHERE job_id = ? AND webapp_id = ? ORDER BY slide_number", [$jobId, $wid]) ?: [];
     }
 
-    /** FIX v1.1: Returns provider + key so callAi can route correctly */
     private function getAiConfig(int $wid): ?array
     {
-        // Prefer OpenAI, then Gemini
         foreach (['openai', 'gemini'] as $provider) {
             $row = $this->db->queryOne(
                 "SELECT api_key_encrypted, provider FROM webapp_api_integrations WHERE webapp_id = ? AND provider = ? AND status = 'active' LIMIT 1",
@@ -310,16 +332,16 @@ class PptxCourseController
         return null;
     }
 
-    /** FIX v1.1: Provider-aware AI call (OpenAI or Gemini) */
-    private function callAi(string $apiKey, string $provider, string $prompt): ?array
+    /** v1.2: $maxTokens Parameter hinzugefuegt */
+    private function callAi(string $apiKey, string $provider, string $prompt, int $maxTokens = 8000): ?array
     {
         if ($provider === 'gemini') {
-            return $this->callGemini($apiKey, $prompt);
+            return $this->callGemini($apiKey, $prompt, $maxTokens);
         }
-        return $this->callOpenAi($apiKey, $prompt);
+        return $this->callOpenAi($apiKey, $prompt, $maxTokens);
     }
 
-    private function callOpenAi(string $apiKey, string $prompt): ?array
+    private function callOpenAi(string $apiKey, string $prompt, int $maxTokens = 8000): ?array
     {
         $ch = curl_init('https://api.openai.com/v1/chat/completions');
         curl_setopt_array($ch, [
@@ -329,7 +351,7 @@ class PptxCourseController
             CURLOPT_POSTFIELDS => json_encode([
                 'model' => 'gpt-4o-mini',
                 'messages' => [['role' => 'user', 'content' => $prompt]],
-                'temperature' => 0.7, 'max_tokens' => 4000,
+                'temperature' => 0.7, 'max_tokens' => $maxTokens,
                 'response_format' => ['type' => 'json_object']
             ])
         ]);
@@ -339,7 +361,7 @@ class PptxCourseController
         return $this->parseAiJson($content);
     }
 
-    private function callGemini(string $apiKey, string $prompt): ?array
+    private function callGemini(string $apiKey, string $prompt, int $maxTokens = 8000): ?array
     {
         $url = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=' . urlencode($apiKey);
         $ch = curl_init($url);
@@ -349,7 +371,7 @@ class PptxCourseController
             CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 90,
             CURLOPT_POSTFIELDS => json_encode([
                 'contents' => [['parts' => [['text' => $prompt]]]],
-                'generationConfig' => ['temperature' => 0.7, 'maxOutputTokens' => 4000, 'responseMimeType' => 'application/json']
+                'generationConfig' => ['temperature' => 0.7, 'maxOutputTokens' => $maxTokens, 'responseMimeType' => 'application/json']
             ])
         ]);
         $resp = curl_exec($ch); curl_close($ch);
