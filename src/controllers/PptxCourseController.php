@@ -1,9 +1,8 @@
 <?php
 /**
- * glulando.de — PPTX Course Controller v1.9
+ * glulando.de — PPTX Course Controller v2.0
+ * v2.0: Bessere Upload-Fehlerdiagnose + PHP-Limits-Check
  * v1.9: Provider-Fallback — wenn Gemini fehlschlägt → OpenAI → Anthropic
- * v1.8: gemini-2.0-flash → gemini-1.5-flash
- * v1.6: IntegrationKeyHelper::getKey()
  */
 
 namespace Glulando\Controllers;
@@ -20,8 +19,32 @@ class PptxCourseController
     public function upload(array $params = []): void
     {
         $user = $this->auth(); $wid = $this->wid();
-        if (empty($_FILES['file'])) { Response::error('Keine Datei.', 422); return; }
+
+        // v2.0: Detaillierte Upload-Fehlerdiagnose
+        if (empty($_FILES['file'])) {
+            $maxPost = ini_get('post_max_size');
+            $maxUpload = ini_get('upload_max_filesize');
+            $contentLength = (int)($_SERVER['CONTENT_LENGTH'] ?? 0);
+            $maxPostBytes = $this->parseSize($maxPost);
+            $maxUploadBytes = $this->parseSize($maxUpload);
+
+            if ($contentLength > 0 && ($contentLength > $maxPostBytes || $contentLength > $maxUploadBytes)) {
+                Response::error("Datei zu gro\u00df. Max Upload: {$maxUpload}, Max POST: {$maxPost}. Deine Datei: " . round($contentLength/1024/1024, 1) . " MB.", 413);
+            } else {
+                Response::error("Keine Datei empfangen. (post_max_size={$maxPost}, upload_max_filesize={$maxUpload})", 422);
+            }
+            return;
+        }
+
         $file = $_FILES['file'];
+
+        // PHP Upload-Fehler prüfen
+        if ($file['error'] !== UPLOAD_ERR_OK) {
+            $errors = [1=>'Datei überschreitet upload_max_filesize',2=>'Datei überschreitet MAX_FILE_SIZE',3=>'Datei nur teilweise hochgeladen',4=>'Keine Datei hochgeladen',6=>'Temp-Verzeichnis fehlt',7=>'Schreibfehler',8=>'PHP-Extension blockiert'];
+            Response::error('Upload-Fehler: ' . ($errors[$file['error']] ?? "Code {$file['error']}"), 422);
+            return;
+        }
+
         $allowed = ['application/vnd.openxmlformats-officedocument.presentationml.presentation','application/vnd.ms-powerpoint'];
         if (!in_array($file['type'], $allowed) && !str_ends_with(strtolower($file['name']), '.pptx')) { Response::error('Nur PPTX-Dateien erlaubt.', 422); return; }
         if ($file['size'] > 200*1024*1024) { Response::error('Max 200 MB.', 422); return; }
@@ -29,12 +52,21 @@ class PptxCourseController
         if (!is_dir($uploadDir)) mkdir($uploadDir, 0755, true);
         $filename = 'pptx_'.time().'_'.bin2hex(random_bytes(4)).'.pptx';
         $targetPath = "{$uploadDir}/{$filename}";
-        if (!move_uploaded_file($file['tmp_name'], $targetPath)) { Response::error('Upload fehlgeschlagen.', 500); return; }
+        if (!move_uploaded_file($file['tmp_name'], $targetPath)) { Response::error('Upload fehlgeschlagen. Prüfe Verzeichnis-Rechte.', 500); return; }
         $jobId = $this->db->insert("INSERT INTO async_jobs (webapp_id,user_id,job_type,payload,status) VALUES (?,?,'pptx_parse',?,'pending')",
             [$wid, $user->sub, json_encode(['file_path'=>$targetPath,'file_url'=>"/uploads/{$wid}/pptx/{$filename}",'original_name'=>$file['name'],'course_title'=>pathinfo($file['name'],PATHINFO_FILENAME)])]);
         $slides = $this->parsePptx($targetPath, $wid, (int)$jobId, $file['name']);
         $this->db->execute("UPDATE async_jobs SET status='completed', result=?, completed_at=NOW() WHERE id=?", [json_encode(['slide_count'=>count($slides)]), $jobId]);
         Response::success(['job_id'=>(int)$jobId,'slides'=>$slides,'course_title'=>pathinfo($file['name'],PATHINFO_FILENAME),'slide_count'=>count($slides)], 'PPTX erfolgreich geparst.');
+    }
+
+    /** Bytes aus PHP-Größenangabe parsen (z.B. "8M" → 8388608) */
+    private function parseSize(string $size): int
+    {
+        $size = trim($size);
+        $unit = strtolower(substr($size, -1));
+        $val = (int)$size;
+        return match($unit) { 'g' => $val*1073741824, 'm' => $val*1048576, 'k' => $val*1024, default => $val };
     }
 
     public function getSlides(array $params = []): void
@@ -59,19 +91,14 @@ class PptxCourseController
         if(!$slide){Response::error("Folie {$slideNum} nicht gefunden.",404);return;}
         $text=$slide->speaker_notes?:$slide->lesson_title?:'Kein Inhalt';
         $prompt="Du bist ein erfahrener Kurs-Dozent. Erstelle ein ausfuehrliches Voiceover-Script fuer folgende Kurs-Folie.\n\nFOLIE (Titel: ".($slide->lesson_title?:'-')."):\n{$text}\n\nREGELN:\n- Ca. {$wt} Woerter natuerlicher Sprechtext\n- Erklaere ausfuehrlich mit Beispielen, Analogien, Praxistipps\n- Dozent vor Klasse, kein Stichpunkt-Stil\n- Ton: {$tone}, Sprache: {$lang}\n- Kein Markdown, nur Fliesstext\n\nAntworte NUR als JSON: {\"script\": \"...\"}";
-
-        // v1.9: Alle konfigurierten Provider durchprobieren (Fallback-Kette)
         $configs = $this->getAllAiConfigs($wid);
-        if (empty($configs)) { Response::error('Kein KI-API-Key konfiguriert. Bitte unter Admin → Integrationen eintragen.', 422); return; }
-
+        if (empty($configs)) { Response::error('Kein KI-API-Key konfiguriert.', 422); return; }
         $r = null;
         foreach ($configs as $ai) {
             $r = $this->callAiSingle($ai['key'], $ai['provider'], $prompt, max(2000, $wt*2));
             if ($r && !empty($r['script'] ?? '')) break;
-            error_log("[PPTX] Provider {$ai['provider']} fehlgeschlagen, probiere nächsten...");
         }
-
-        if (!$r || empty($r['script'] ?? '')) { Response::error('Alle KI-Provider fehlgeschlagen. Bitte API-Keys prüfen.', 500); return; }
+        if (!$r || empty($r['script'] ?? '')) { Response::error('Alle KI-Provider fehlgeschlagen.', 500); return; }
         $script = $r['script']; $wc = str_word_count($script);
         $this->db->execute("UPDATE course_slides SET tts_script=?,status='scripted' WHERE id=?", [$script, $slide->id]);
         Response::success(['slide_number'=>$slideNum,'script'=>$script,'word_count'=>$wc], "Script Folie {$slideNum} ({$wc} W.).");
@@ -178,7 +205,6 @@ class PptxCourseController
           [$wid,$jobId,$on,$i+1,$img,$sl['notes']??null,$sl['title']??("Folie ".($i+1)),'Modul 1']);}
       return $this->db->query("SELECT * FROM course_slides WHERE job_id=? AND webapp_id=? ORDER BY slide_number",[$jobId,$wid])?:[]; }
 
-    /** v1.9: Alle konfigurierten Text-Provider als Fallback-Liste */
     private function getAllAiConfigs(int $wid): array
     {
         $configs = [];
@@ -186,7 +212,7 @@ class PptxCourseController
             try {
                 $key = IntegrationKeyHelper::getKey($slug, $wid);
                 if (!empty($key)) $configs[] = ['key' => $key, 'provider' => $slug];
-            } catch (\RuntimeException $e) { /* nicht konfiguriert, überspringen */ }
+            } catch (\RuntimeException $e) {}
         }
         return $configs;
     }
