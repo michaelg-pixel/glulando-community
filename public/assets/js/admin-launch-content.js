@@ -1,8 +1,8 @@
 /**
- * glulando — Admin Launch Content Manager v1.0
+ * glulando — Admin Launch Content Manager v1.1
+ * v1.1: fix API response unwrapping (API.get returns data portion directly)
  * Route: /admin/launch-content
- * Generate, preview, edit launch posts + AI images
- * 20260412-v001
+ * 20260412-v002
  */
 
 async function PageAdminLaunchContent(_, el) {
@@ -11,7 +11,7 @@ async function PageAdminLaunchContent(_, el) {
 
     let drafts = [];
     const res = await API.get('/admin/launch/drafts');
-    drafts = res?.data?.drafts || [];
+    drafts = res?.drafts || res?.data?.drafts || [];
 
     const hasDrafts = drafts.length > 0;
 
@@ -37,9 +37,9 @@ async function PageAdminLaunchContent(_, el) {
     .lc-actions .btn{font-size:12px;padding:6px 12px;}
     .lc-edit-area{margin-top:10px;display:none;}
     .lc-edit-area textarea{width:100%;min-height:120px;font-size:13px;font-family:inherit;border-radius:8px;
-        border:1px solid var(--border);padding:10px;resize:vertical;background:var(--bg);}
+        border:1px solid var(--border);padding:10px;resize:vertical;background:var(--bg);color:var(--text-primary);}
     .lc-edit-area input{width:100%;font-size:13px;border-radius:8px;border:1px solid var(--border);
-        padding:8px 10px;margin-bottom:6px;background:var(--bg);}
+        padding:8px 10px;margin-bottom:6px;background:var(--bg);color:var(--text-primary);}
     .lc-progress{margin:16px 0;text-align:center;}
     .lc-progress-bar{height:6px;background:var(--border);border-radius:3px;overflow:hidden;margin-top:8px;}
     .lc-progress-fill{height:100%;background:var(--primary);transition:width .5s;border-radius:3px;}
@@ -48,24 +48,22 @@ async function PageAdminLaunchContent(_, el) {
     <div class="lc-header">
         <h1 class="page-title" style="margin:0">Launch-Content</h1>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            ${hasDrafts ? '<button class="btn btn-secondary btn-sm" id="lc-gen-images">🎨 Alle Bilder generieren</button>' : ''}
-            <button class="btn btn-primary btn-sm" id="lc-generate">${hasDrafts ? '🔄 Neu generieren' : '🚀 Launch-Posts generieren'}</button>
+            ${hasDrafts ? '<button class="btn btn-secondary btn-sm" id="lc-gen-images">\uD83C\uDFA8 Alle Bilder generieren</button>' : ''}
+            <button class="btn btn-primary btn-sm" id="lc-generate">${hasDrafts ? '\uD83D\uDD04 Neu generieren' : '\uD83D\uDE80 Launch-Posts generieren'}</button>
         </div>
     </div>
     ${hasDrafts ? '' : '<div class="card"><div class="card-body text-center" style="padding:40px;"><p style="font-size:15px;margin-bottom:12px;">Noch keine Launch-Drafts vorhanden.</p><p class="text-muted text-sm">Klicke "Launch-Posts generieren" um 9 Posts + Push-Nachrichten als Drafts zu erstellen.</p></div></div>'}
     <div id="lc-progress-wrap"></div>
     <div id="lc-drafts">${hasDrafts ? drafts.map((d, i) => renderDraft(d, i)).join('') : ''}</div>`;
 
-    // Generate drafts
     el.querySelector('#lc-generate')?.addEventListener('click', async function() {
         if (hasDrafts && !confirm('Bestehende Drafts ueberschreiben?')) return;
-        this.disabled = true; this.textContent = '⏳ Generiere...';
+        this.disabled = true; this.textContent = '\u23F3 Generiere...';
         const r = await API.post('/admin/launch/generate-drafts');
         if (r) { Toast.success('Drafts erstellt!'); Router.navigate('/admin/launch-content', true); }
-        else { this.disabled = false; this.textContent = '🚀 Generieren'; }
+        else { this.disabled = false; this.textContent = '\uD83D\uDE80 Generieren'; }
     });
 
-    // Generate ALL images sequentially
     el.querySelector('#lc-gen-images')?.addEventListener('click', async function() {
         this.disabled = true;
         const wrap = el.querySelector('#lc-progress-wrap');
@@ -79,93 +77,75 @@ async function PageAdminLaunchContent(_, el) {
             if (drafts[i].image_url || !drafts[i].post) continue;
             try {
                 const r = await API.post('/admin/launch/drafts/' + i + '/image');
-                if (r?.data?.url) {
-                    drafts[i].image_url = r.data.url;
-                    const card = el.querySelector('#lc-draft-' + i);
-                    if (card) {
-                        const imgSlot = card.querySelector('.lc-img-slot');
-                        if (imgSlot) imgSlot.innerHTML = '<img class="lc-img" src="' + H.esc(r.data.url) + '">';
-                    }
+                const url = r?.url || r?.data?.url;
+                if (url) {
+                    drafts[i].image_url = url;
+                    const imgSlot = el.querySelector('#lc-draft-' + i + ' .lc-img-slot');
+                    if (imgSlot) imgSlot.innerHTML = '<img class="lc-img" src="' + H.esc(url) + '">';
                 }
-            } catch (e) { console.warn('Image gen failed for', i, e); }
+            } catch (e) { console.warn('Image gen failed for', i); }
             done++;
             el.querySelector('#lc-prog-text').textContent = done + ' / ' + total + ' Bilder...';
             el.querySelector('#lc-prog-bar').style.width = Math.round((done / total) * 100) + '%';
         }
-        wrap.innerHTML = '<div class="lc-progress"><span style="color:var(--success)">✅ Alle Bilder generiert!</span></div>';
+        wrap.innerHTML = '<div class="lc-progress"><span style="color:var(--success)">\u2705 Alle Bilder generiert!</span></div>';
         this.disabled = false;
         setTimeout(() => wrap.innerHTML = '', 3000);
     });
 
-    // Delegate events
     el.querySelector('#lc-drafts')?.addEventListener('click', async function(e) {
-        const idx = +e.target.closest('[data-idx]')?.dataset.idx;
+        const wrapper = e.target.closest('[data-idx]');
+        if (!wrapper) return;
+        const idx = +wrapper.dataset.idx;
         if (isNaN(idx)) return;
 
-        // Toggle expand
         if (e.target.closest('.lc-expand')) {
             el.querySelector('#lc-post-' + idx)?.classList.toggle('expanded');
-            return;
-        }
-
-        // Toggle edit
-        if (e.target.closest('.lc-edit-btn')) {
+        } else if (e.target.closest('.lc-edit-btn')) {
             const area = el.querySelector('#lc-edit-' + idx);
             if (area) area.style.display = area.style.display === 'none' ? 'block' : 'none';
-            return;
-        }
-
-        // Save edit
-        if (e.target.closest('.lc-save-btn')) {
+        } else if (e.target.closest('.lc-save-btn')) {
             const card = el.querySelector('#lc-draft-' + idx);
-            const push_title = card.querySelector('.lc-edit-push-title')?.value || '';
-            const push_body = card.querySelector('.lc-edit-push-body')?.value || '';
-            const post = card.querySelector('.lc-edit-post')?.value || '';
             const btn = e.target.closest('.lc-save-btn');
             btn.disabled = true; btn.textContent = '...';
-            await API.patch('/admin/launch/drafts/' + idx, { push_title, push_body, post });
-            btn.disabled = false; btn.textContent = '💾 Speichern';
+            await API.patch('/admin/launch/drafts/' + idx, {
+                push_title: card.querySelector('.lc-edit-push-title')?.value || '',
+                push_body: card.querySelector('.lc-edit-push-body')?.value || '',
+                post: card.querySelector('.lc-edit-post')?.value || ''
+            });
+            btn.disabled = false; btn.textContent = '\uD83D\uDCBE Speichern';
             Toast.success('Gespeichert!');
             Router.navigate('/admin/launch-content', true);
-            return;
-        }
-
-        // Generate single image
-        if (e.target.closest('.lc-img-btn')) {
+        } else if (e.target.closest('.lc-img-btn')) {
             const btn = e.target.closest('.lc-img-btn');
-            btn.disabled = true; btn.textContent = '⏳...';
+            btn.disabled = true; btn.textContent = '\u23F3...';
             const r = await API.post('/admin/launch/drafts/' + idx + '/image');
-            btn.disabled = false; btn.textContent = '🎨 Bild';
-            if (r?.data?.url) {
-                const card = el.querySelector('#lc-draft-' + idx);
-                const imgSlot = card?.querySelector('.lc-img-slot');
-                if (imgSlot) imgSlot.innerHTML = '<img class="lc-img" src="' + H.esc(r.data.url) + '">';
+            const url = r?.url || r?.data?.url;
+            btn.disabled = false; btn.textContent = '\uD83C\uDFA8 Bild';
+            if (url) {
+                const imgSlot = el.querySelector('#lc-draft-' + idx + ' .lc-img-slot');
+                if (imgSlot) imgSlot.innerHTML = '<img class="lc-img" src="' + H.esc(url) + '">';
                 Toast.success('Bild generiert!');
             }
-            return;
-        }
-
-        // Skip/unskip
-        if (e.target.closest('.lc-skip-btn')) {
-            const d = drafts[idx];
-            const newStatus = d.status === 'skipped' ? 'draft' : 'skipped';
+        } else if (e.target.closest('.lc-skip-btn')) {
+            const newStatus = drafts[idx]?.status === 'skipped' ? 'draft' : 'skipped';
             await API.patch('/admin/launch/drafts/' + idx, { status: newStatus });
-            Toast.success(newStatus === 'skipped' ? 'Uebersprungen' : 'Wieder aktiv');
+            Toast.success(newStatus === 'skipped' ? '\u00dcbersprungen' : 'Wieder aktiv');
             Router.navigate('/admin/launch-content', true);
         }
     });
 }
 
 function renderDraft(d, i) {
-    const dayLabel = d.offset === 0 ? 'Launch' : d.offset <= 6 ? 'Welle 1 · Tag ' + (d.offset + 1) : 'Welle 2 · Tag ' + (d.offset - 8);
+    const dayLabel = d.offset <= 6 ? 'Welle 1 \u00b7 Tag ' + (d.offset + 1) : 'Welle 2 \u00b7 Tag ' + (d.offset - 8);
     const statusCls = d.status === 'published' ? 'published' : d.status === 'skipped' ? 'skipped' : '';
-    const statusBadge = d.status === 'published' ? '<span class="lc-badge lc-badge-published">✅ Veroeffentlicht</span>'
-        : d.status === 'skipped' ? '<span class="lc-badge lc-badge-status">⏭ Uebersprungen</span>'
-        : '<span class="lc-badge lc-badge-status">📝 Draft</span>';
+    const statusBadge = d.status === 'published' ? '<span class="lc-badge lc-badge-published">\u2705 Ver\u00f6ffentlicht</span>'
+        : d.status === 'skipped' ? '<span class="lc-badge lc-badge-status">\u23ED \u00dcbersprungen</span>'
+        : '<span class="lc-badge lc-badge-status">\uD83D\uDCDD Draft</span>';
 
     return `<div class="lc-draft ${statusCls}" id="lc-draft-${i}" data-idx="${i}">
         <div class="lc-meta">
-            <span class="lc-badge lc-badge-day">Tag ${d.offset} · ${d.hour}:00</span>
+            <span class="lc-badge lc-badge-day">Tag ${d.offset} \u00b7 ${d.hour}:00</span>
             ${statusBadge}
             <span class="lc-badge lc-badge-status">${dayLabel}</span>
         </div>
@@ -174,18 +154,18 @@ function renderDraft(d, i) {
             <div class="lc-push-body">${H.esc(d.push_body || '')}</div>
         </div>
         <div class="lc-img-slot">${d.image_url ? '<img class="lc-img" src="' + H.esc(d.image_url) + '">' : ''}</div>
-        ${d.post ? '<div class="lc-post-preview" id="lc-post-' + i + '">' + H.esc(d.post) + '</div>' : '<div class="text-sm text-muted" style="margin-bottom:10px;">Nur Push, kein Community-Post</div>'}
+        ${d.post ? '<div class="lc-post-preview" id="lc-post-' + i + '">' + H.esc(d.post) + '</div>' : '<div class="text-sm text-muted" style="margin-bottom:10px;">Nur Push, kein Post</div>'}
         <div class="lc-actions">
-            ${d.post ? '<button class="btn btn-ghost btn-sm lc-expand" data-idx="' + i + '">👁 Mehr/Weniger</button>' : ''}
-            <button class="btn btn-secondary btn-sm lc-edit-btn" data-idx="${i}">✏️ Bearbeiten</button>
-            <button class="btn btn-secondary btn-sm lc-img-btn" data-idx="${i}">🎨 Bild</button>
-            <button class="btn btn-ghost btn-sm lc-skip-btn" data-idx="${i}">${d.status === 'skipped' ? '↩ Aktivieren' : '⏭ Skip'}</button>
+            ${d.post ? '<button class="btn btn-ghost btn-sm lc-expand" data-idx="' + i + '">\uD83D\uDC41 Mehr</button>' : ''}
+            <button class="btn btn-secondary btn-sm lc-edit-btn" data-idx="${i}">\u270F\uFE0F Edit</button>
+            <button class="btn btn-secondary btn-sm lc-img-btn" data-idx="${i}">\uD83C\uDFA8 Bild</button>
+            <button class="btn btn-ghost btn-sm lc-skip-btn" data-idx="${i}">${d.status === 'skipped' ? '\u21A9 Aktiv' : '\u23ED Skip'}</button>
         </div>
         <div class="lc-edit-area" id="lc-edit-${i}">
             <input class="lc-edit-push-title" value="${H.esc(d.push_title || '')}" placeholder="Push-Titel">
             <input class="lc-edit-push-body" value="${H.esc(d.push_body || '')}" placeholder="Push-Body">
             <textarea class="lc-edit-post" placeholder="Community-Post Text">${H.esc(d.post || '')}</textarea>
-            <button class="btn btn-primary btn-sm lc-save-btn" data-idx="${i}" style="margin-top:6px;width:100%;">💾 Speichern</button>
+            <button class="btn btn-primary btn-sm lc-save-btn" data-idx="${i}" style="margin-top:6px;width:100%;">\uD83D\uDCBE Speichern</button>
         </div>
     </div>`;
 }
