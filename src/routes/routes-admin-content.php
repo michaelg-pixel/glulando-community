@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — Admin Content Routes v2.5
+ * glulando — Admin Content Routes v2.6
+ * v2.6: + GET /courses/{id} — Kurs-Editor kann Lektionen/Module laden
  * v2.5: + Content Repurpose Routes (Upload → KI-Analyse → Reel/Story/Carousel)
  * v2.4: + PATCH /courses/videos/{id}/subtitles (Untertitel ein/aus)
  */
@@ -30,8 +31,12 @@ return function ($r) {
     $r->post('/content/repurpose/analyze', [ContentRepurposeController::class, 'analyze']);
     $r->post('/content/repurpose/execute', [ContentRepurposeController::class, 'execute']);
 
+    // Kurse — statische Sub-Routen VOR {id}
     $r->get('/courses', [CourseController::class, 'index']);
     $r->post('/courses', [CourseController::class, 'create']);
+    $r->patch('/courses/videos/{id}/subtitles', [VideoPlayerController::class, 'toggleSubtitles']);
+    // v2.6: GET /courses/{id} — Kurs-Editor lädt Module + Lektionen
+    $r->get('/courses/{id}', [CourseController::class, 'show']);
     $r->post('/courses/{id}/generate-cover', [CourseCoverController::class, 'generate']);
     $r->get('/courses/{id}/cover-download', [CourseCoverController::class, 'download']);
     $r->patch('/courses/{id}', [CourseController::class, 'update']);
@@ -40,7 +45,6 @@ return function ($r) {
     $r->get('/courses/{courseId}/certificate', [CertificateController::class, 'getTemplate']);
     $r->post('/courses/{courseId}/certificate', [CertificateController::class, 'saveTemplate']);
     $r->get('/courses/{courseId}/certificate/issued', [CertificateController::class, 'listIssued']);
-    $r->patch('/courses/videos/{id}/subtitles', [VideoPlayerController::class, 'toggleSubtitles']);
     $r->get('/webinars', [WebinarController::class, 'index']);
     $r->post('/webinars', [WebinarController::class, 'create']);
     $r->post('/webinars/{id}/fake-chats', [WebinarController::class, 'saveFakeChats']);
