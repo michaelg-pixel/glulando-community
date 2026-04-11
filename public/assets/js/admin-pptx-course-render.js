@@ -1,11 +1,16 @@
 /**
- * glulando.de — PPTX Course Render Patch v1.1
+ * glulando.de — PPTX Course Render Patch v1.2
+ * v1.2: FIX _token() statt localStorage direkt, Skip-Button bei hängendem Render
  * v1.1: Dynamische Voice-Listen pro TTS-Provider (inkl. ElevenLabs API)
- * Loads AFTER admin-pptx-course-wizard.js
  */
 (function() {
     if (!window.PptxCourseWizard) return;
     const W = window.PptxCourseWizard;
+
+    // Helper: immer aktuellen Token lesen
+    const _tok = () => (typeof window.getValidToken === 'function')
+        ? window.getValidToken()
+        : (typeof State !== 'undefined' && State.token) || localStorage.getItem('gl_token') || '';
 
     // Override _showDoneStep to add render option
     W._showDoneStep = function(data) {
@@ -46,7 +51,7 @@
         sel.innerHTML = '<option value="">L&auml;dt...</option>';
         try {
             const r = await fetch(`/api/v1/admin/pptx-course/voices/${provider}`, {
-                headers: { 'Authorization': 'Bearer ' + localStorage.getItem('gl_token') }
+                headers: { 'Authorization': 'Bearer ' + _tok() }
             });
             const j = await r.json();
             if (!j.success || !j.data?.voices?.length) {
@@ -68,7 +73,7 @@
         try {
             const r = await fetch(`/api/v1/admin/pptx-course/start-render/${this.jobId}`, {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + localStorage.getItem('gl_token') },
+                headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + _tok() },
                 body: JSON.stringify({ tts_provider: provider, voice_id: voiceId })
             });
             const j = await r.json();
@@ -79,7 +84,7 @@
         } catch (e) { window.showToast?.(e.message, 'error'); }
     };
 
-    // Progress UI
+    // Progress UI — v1.2: Skip-Button, damit Nutzer nicht hängt
     W._showRenderProgress = function() {
         document.getElementById('pcw-body').innerHTML = `
         <div class="pcw-done" style="text-align:center">
@@ -90,6 +95,11 @@
                 <div class="pcw-progress-bar"><div id="pcw-render-fill" class="pcw-progress-fill" style="width:0%"></div></div>
             </div>
             <p id="pcw-render-detail" class="pcw-hint"></p>
+            <div style="margin-top:20px">
+                <button class="pcw-btn" onclick="PptxCourseWizard._skipRender()" style="font-size:13px;opacity:0.75">
+                    &#128218; Kurs ohne Videos &ouml;ffnen
+                </button>
+            </div>
         </div>`;
         if (!document.getElementById('pcw-spin-style')) {
             const s = document.createElement('style'); s.id = 'pcw-spin-style';
@@ -100,12 +110,27 @@
         setTimeout(() => this._pollProgress(), 2000);
     };
 
+    // v1.2: Skip-Button — direkt zu den Kursen ohne auf Worker zu warten
+    W._skipRender = function() {
+        if (this._pollInterval) clearInterval(this._pollInterval);
+        const cd = this._courseData || {};
+        const dest = cd.course_id ? `/admin/courses/${cd.course_id}` : '/admin/courses';
+        this.close();
+        if (typeof Router !== 'undefined') Router.navigate(dest);
+    };
+
     W._pollProgress = async function() {
         if (!this._renderJobId) return;
         try {
+            // v1.2: Token immer frisch lesen
             const r = await fetch(`/api/v1/admin/pptx-course/render-progress/${this._renderJobId}`, {
-                headers: { 'Authorization': 'Bearer ' + localStorage.getItem('gl_token') }
+                headers: { 'Authorization': 'Bearer ' + _tok() }
             });
+            if (r.status === 401) {
+                // Token refresh versuchen, nicht logout
+                if (typeof API !== 'undefined') await API.refreshToken().catch(() => {});
+                return;
+            }
             const j = await r.json(); if (!j.success) return;
             const d = j.data;
             const fill = document.getElementById('pcw-render-fill');
