@@ -1,7 +1,7 @@
 /**
  * glulando — Admin Push Notifications UI
  * Route: /admin/push
- * 20260319-v003 — image upload button + action buttons
+ * 20260412-v004 — + KI-Bild generieren Button
  */
 
 async function PageAdminPush(_, el) {
@@ -44,20 +44,28 @@ async function PageAdminPush(_, el) {
                     <input class="form-input" id="push-url" placeholder="z.B. /webinars/5 oder https://...">
                 </div>
 
-                <!-- Bild-Upload -->
+                <!-- Bild -->
                 <div class="form-group">
                     <label class="form-label">Bild (optional)</label>
                     <div id="push-img-upload-area">
                         <input type="file" id="push-img-file" accept="image/jpeg,image/png,image/webp"
                             style="display:none">
-                        <button class="btn btn-secondary btn-sm" id="push-img-btn" type="button"
-                            style="display:flex;align-items:center;gap:6px;">
-                            <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"
-                                viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline
-                                points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
-                            Bild hochladen
-                        </button>
-                        <div class="text-sm text-muted mt-1">JPG, PNG oder WebP — ideal 720×480px, max 2 MB</div>
+                        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                            <button class="btn btn-secondary btn-sm" id="push-img-btn" type="button"
+                                style="display:flex;align-items:center;gap:6px;">
+                                <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"
+                                    viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline
+                                    points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                                Bild hochladen
+                            </button>
+                            <button class="btn btn-sm" id="push-ai-img-btn" type="button"
+                                style="display:flex;align-items:center;gap:6px;background:linear-gradient(135deg,#8b5cf6,#6366f1);color:#fff;border:none;">
+                                <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"
+                                    viewBox="0 0 24 24"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
+                                KI-Bild generieren
+                            </button>
+                        </div>
+                        <div class="text-sm text-muted mt-1">JPG, PNG oder WebP — ideal 720\u00d7480px, max 2 MB. Oder per KI aus Titel + Nachricht generieren.</div>
                     </div>
                     <div id="push-img-preview" style="display:none;margin-top:8px;">
                         <div style="position:relative;display:inline-block;max-width:280px;border-radius:8px;overflow:hidden;border:1px solid var(--border, #333);">
@@ -122,7 +130,7 @@ async function PageAdminPush(_, el) {
             <div class="card-body text-sm text-muted">
                 <p style="margin-bottom:8px;">Kurze Titel (max. 40 Zeichen) funktionieren am besten.</p>
                 <p style="margin-bottom:8px;">Bilder erhoehen die Klickrate um bis zu 56% (Chrome/Android).</p>
-                <p style="margin-bottom:8px;">Empfohlene Groesse: 720×480px (3:2), JPG oder PNG.</p>
+                <p style="margin-bottom:8px;">Empfohlene Groesse: 720\u00d7480px (3:2), JPG oder PNG.</p>
                 <p>Sende nicht mehr als 1-2 Push pro Woche um Abmeldungen zu vermeiden.</p>
             </div>
         </div>
@@ -140,6 +148,21 @@ async function PageAdminPush(_, el) {
     document.getElementById('push-body').addEventListener('input', e => {
         document.getElementById('push-chars').textContent = e.target.value.length;
     });
+
+    // --- Helper: show uploaded/generated image ---
+    function showImage(url) {
+        pushImageUrl = url;
+        document.getElementById('push-img-thumb').src = url;
+        document.getElementById('push-img-preview').style.display = 'block';
+        document.getElementById('push-img-upload-area').style.display = 'none';
+    }
+
+    function clearImage() {
+        pushImageUrl = '';
+        document.getElementById('push-img-thumb').src = '';
+        document.getElementById('push-img-preview').style.display = 'none';
+        document.getElementById('push-img-upload-area').style.display = 'block';
+    }
 
     // --- Bild-Upload ---
     const fileInput = document.getElementById('push-img-file');
@@ -165,11 +188,7 @@ async function PageAdminPush(_, el) {
             const json = await res.json();
             const url = json?.data?.url || json?.url;
             if (!url) throw new Error(json?.message || 'Upload fehlgeschlagen');
-
-            pushImageUrl = url;
-            document.getElementById('push-img-thumb').src = url;
-            document.getElementById('push-img-preview').style.display = 'block';
-            document.getElementById('push-img-upload-area').style.display = 'none';
+            showImage(url);
             Toast.success('Bild hochgeladen');
         } catch (e) {
             Toast.error('Upload fehlgeschlagen: ' + e.message);
@@ -179,11 +198,43 @@ async function PageAdminPush(_, el) {
         fileInput.value = '';
     });
 
-    document.getElementById('push-img-remove').addEventListener('click', () => {
-        pushImageUrl = '';
-        document.getElementById('push-img-thumb').src = '';
-        document.getElementById('push-img-preview').style.display = 'none';
-        document.getElementById('push-img-upload-area').style.display = 'block';
+    document.getElementById('push-img-remove').addEventListener('click', clearImage);
+
+    // --- KI-Bild generieren ---
+    document.getElementById('push-ai-img-btn').addEventListener('click', async () => {
+        const title = document.getElementById('push-title').value.trim();
+        const body  = document.getElementById('push-body').value.trim();
+
+        if (!title && !body) {
+            Toast.error('Bitte zuerst Titel oder Nachricht eingeben');
+            return;
+        }
+
+        const btn = document.getElementById('push-ai-img-btn');
+        btn.disabled = true;
+        btn.innerHTML = '<span class="spinner-sm"></span> Generiere...';
+
+        try {
+            const token = typeof State !== 'undefined' ? State.token : localStorage.getItem('gl_token');
+            const res = await fetch('/api/v1/admin/push/generate-image', {
+                method: 'POST',
+                headers: {
+                    'Authorization': 'Bearer ' + token,
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify({ title, body })
+            });
+            const json = await res.json();
+            const url = json?.data?.url;
+            if (!url) throw new Error(json?.error || json?.message || 'Generierung fehlgeschlagen');
+            showImage(url);
+            Toast.success('KI-Bild generiert!');
+        } catch (e) {
+            Toast.error(e.message || 'KI-Bild Fehler');
+        }
+
+        btn.disabled = false;
+        btn.innerHTML = '<svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg> KI-Bild generieren';
     });
 
     // --- Action-Buttons Toggle ---
@@ -192,7 +243,7 @@ async function PageAdminPush(_, el) {
         const btn = document.getElementById('push-toggle-actions');
         const open = w.style.display === 'none';
         w.style.display = open ? 'block' : 'none';
-        btn.textContent = open ? '− Buttons' : '+ Buttons';
+        btn.textContent = open ? '\u2212 Buttons' : '+ Buttons';
     });
 
     // --- Vorlagen ---
@@ -206,7 +257,7 @@ async function PageAdminPush(_, el) {
             document.getElementById('push-act1-title').value = btn.dataset.act1 || '';
             document.getElementById('push-act1-url').value = btn.dataset.act1url || '';
             document.getElementById('push-actions-wrap').style.display = 'block';
-            document.getElementById('push-toggle-actions').textContent = '− Buttons';
+            document.getElementById('push-toggle-actions').textContent = '\u2212 Buttons';
         }
     });
 
