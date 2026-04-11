@@ -1,12 +1,18 @@
 /**
- * glulando — Community Post Detail + Bookmarks v1.0
+ * glulando — Community Post Detail + Bookmarks v1.1
+ * v1.1: FIX back-links rollenbasiert: Admin → /dashboard, Member → /feed
  * Abhaengig von community-helpers.js
  */
 
+function _feedRoute(){
+ return (State.user && (State.user.role === 'admin' || State.user.role === 'superadmin')) ? '/dashboard' : '/feed';
+}
+
 Router.add('/feed/bookmarks', async function PageBookmarks(_, el) {
     Layout.setTitle('Gemerkte Posts');
+    var backRoute = _feedRoute();
     let page = 1, loading = false, hasMore = true;
-    el.innerHTML = `<div class="flex items-center gap-3 mb-4"><a href="/feed" data-link class="btn btn-ghost btn-sm">\u2190 Feed</a><h1 class="page-title" style="margin:0">\uD83D\uDD16 Gemerkte Posts</h1></div><div id="bm-list"></div><div id="bm-sentinel" style="height:1px"></div><div id="bm-loader" class="text-center py-4" style="display:none"><div class="skeleton" style="height:80px;border-radius:8px"></div></div>`;
+    el.innerHTML = `<div class="flex items-center gap-3 mb-4"><a href="${backRoute}" data-link class="btn btn-ghost btn-sm">\u2190 Feed</a><h1 class="page-title" style="margin:0">\uD83D\uDD16 Gemerkte Posts</h1></div><div id="bm-list"></div><div id="bm-sentinel" style="height:1px"></div><div id="bm-loader" class="text-center py-4" style="display:none"><div class="skeleton" style="height:80px;border-radius:8px"></div></div>`;
 
     function renderBmPost(p) {
         const aInit = (p.author?.name || '?')[0].toUpperCase(), aName = H.esc(p.author?.name || 'Unbekannt'), aRole = p.author?.role || 'member';
@@ -36,9 +42,10 @@ Router.add('/feed/bookmarks', async function PageBookmarks(_, el) {
 Router.add('/posts/:id', async function PagePostDetail(params, el) {
     Layout.setTitle('Beitrag');
     const isAdmin = State.user?.role === 'admin' || State.user?.role === 'superadmin';
+    const backRoute = _feedRoute();
     el.innerHTML = '<div class="skeleton" style="height:200px"></div>';
     const data = await API.get(`/posts/${params.id}`);
-    if (!data?.post) { el.innerHTML = '<div class="empty-state"><div class="icon">\u274C</div><h3>Nicht gefunden</h3><a href="/feed" data-link class="btn btn-primary mt-3">Zurueck</a></div>'; return; }
+    if (!data?.post) { el.innerHTML = `<div class="empty-state"><div class="icon">\u274C</div><h3>Nicht gefunden</h3><a href="${backRoute}" data-link class="btn btn-primary mt-3">Zurueck</a></div>`; return; }
 
     const p = data.post, comments = data.comments || [], aRole = p.author?.role || 'member';
     const avatar = p.author?.avatar ? `<img src="${H.esc(p.author.avatar)}" style="width:48px;height:48px;border-radius:50%;object-fit:cover">` : `<div class="avatar" style="width:48px;height:48px;font-size:18px">${(p.author?.name || '?')[0].toUpperCase()}</div>`;
@@ -47,7 +54,7 @@ Router.add('/posts/:id', async function PagePostDetail(params, el) {
     const bmActive = p.bookmarked_by_me;
     const tree = buildCommentTree(comments);
 
-    el.innerHTML = `<a href="/feed" data-link class="btn btn-ghost btn-sm mb-3">\u2190 Feed</a>
+    el.innerHTML = `<a href="${backRoute}" data-link class="btn btn-ghost btn-sm mb-3">\u2190 Community</a>
     <div class="card mb-4"><div class="card-body"><div class="flex items-center gap-3 mb-3">${avatar}<div style="flex:1"><div class="font-semibold">${H.esc(p.author?.name || '')}</div><div class="text-sm text-muted">${H.ago(p.created_at)}</div></div>
     <button class="btn btn-ghost btn-sm" id="detail-bm" style="${bmActive ? 'color:var(--primary)' : ''}">${bmActive ? '\uD83D\uDD16' : '\uD83C\uDFF7\uFE0F'}</button></div>
     <div style="white-space:pre-wrap;font-size:16px;line-height:1.6">${renderContent(p.content, aRole)}</div>${media}${salespageLink}
@@ -65,7 +72,7 @@ Router.add('/posts/:id', async function PagePostDetail(params, el) {
     initCommentSection(el.querySelector('#detail-comments-body'), params.id, reloadDetail, isAdmin);
 
     el.querySelector('#detail-bm').onclick = async function () { this.disabled = true; const res = await API.post(`/posts/${params.id}/bookmark`); if (res != null) { const bm = res.bookmarked; this.textContent = bm ? '\uD83D\uDD16' : '\uD83C\uDFF7\uFE0F'; this.style.color = bm ? 'var(--primary)' : ''; Toast.success(bm ? '\uD83D\uDD16 Gemerkt' : 'Entfernt'); } this.disabled = false; };
-    el.addEventListener('click', e => { const tag = e.target.closest('.hashtag'); if (tag) { e.preventDefault(); Router.navigate('/feed'); setTimeout(() => { const si = document.getElementById('feed-search'); if (si) { si.value = '#' + tag.dataset.tag; si.dispatchEvent(new Event('input', { bubbles: true })); } }, 200); } });
+    el.addEventListener('click', e => { const tag = e.target.closest('.hashtag'); if (tag) { e.preventDefault(); Router.navigate(backRoute); setTimeout(() => { const si = document.getElementById('feed-search'); if (si) { si.value = '#' + tag.dataset.tag; si.dispatchEvent(new Event('input', { bubbles: true })); } }, 200); } });
     el.querySelectorAll('.react-btn').forEach(b => { b.onclick = async () => { await API.post(`/posts/${b.dataset.id}/react`, { type: b.dataset.type }); reloadDetail(); }; });
     el.querySelector('#detail-ai-comment')?.addEventListener('click', async function () { this.disabled = true; this.textContent = '\u23F3...'; try { const res = await API.post(`/admin/community-ai/suggest-comment/${params.id}`); if (res?.suggestion && confirm(`KI-Vorschlag (2 Credits):\n\n${res.suggestion}\n\nJetzt posten?`)) { await API.post(`/admin/community-ai/comment/${params.id}`); Toast.success('Gepostet!'); reloadDetail(); } } catch { Toast.error('KI-Fehler'); } this.disabled = false; this.textContent = '\uD83E\uDD16 KI-Kommentar'; });
 }, { auth: true });
