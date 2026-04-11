@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando.de — PPTX Course Controller v1.4
+ * glulando.de — PPTX Course Controller v1.5
+ * v1.5: FIX getAiConfig — korrektes DB-Schema (api_key_enc, provider_id, active)
+ *       FIX getVoices ElevenLabs — selbes Schema
  * v1.4: startVslRender — queues vsl_render job for existing VSL
  * v1.3: generateScriptSingle, getVoices (ElevenLabs)
  */
@@ -56,7 +58,7 @@ class PptxCourseController
       if(!$slide){Response::error("Folie {$slideNum} nicht gefunden.",404);return;}
       $text=$slide->speaker_notes?:$slide->lesson_title?:'Kein Inhalt';
       $prompt="Du bist ein erfahrener Kurs-Dozent. Erstelle ein ausfuehrliches Voiceover-Script fuer folgende Kurs-Folie.\n\nFOLIE (Titel: ".($slide->lesson_title?:'-')."):\n{$text}\n\nREGELN:\n- Ca. {$wt} Woerter natuerlicher Sprechtext\n- Erklaere ausfuehrlich mit Beispielen, Analogien, Praxistipps\n- Dozent vor Klasse, kein Stichpunkt-Stil\n- Kurze Einleitung, Zusammenfassung am Ende\n- Ton: {$tone}, Sprache: {$lang}\n- Kein Markdown, nur Fliesstext\n\nAntworte NUR als JSON: {\"script\": \"...\"}";
-      $ai=$this->getAiConfig($wid); if(!$ai){Response::error('Kein KI-API-Key.',422);return;}
+      $ai=$this->getAiConfig($wid); if(!$ai){Response::error('Kein KI-API-Key konfiguriert.',422);return;}
       $r=$this->callAiSingle($ai['key'],$ai['provider'],$prompt,max(2000,$wt*2));
       if(!$r||empty($r['script']??'')){Response::error('KI-Generierung fehlgeschlagen.',500);return;}
       $script=$r['script']; $wc=str_word_count($script);
@@ -64,19 +66,26 @@ class PptxCourseController
       Response::success(['slide_number'=>$slideNum,'script'=>$script,'word_count'=>$wc],"Script Folie {$slideNum} ({$wc} W.)."); }
 
     public function getVoices(array $params = []): void
-    { $this->auth(); $wid=$this->wid(); $p=$params['provider']??'openai';
-      if($p==='openai'){Response::success(['voices'=>[['id'=>'alloy','name'=>'Alloy (neutral)'],['id'=>'nova','name'=>'Nova (weiblich)'],['id'=>'shimmer','name'=>'Shimmer (weiblich)'],['id'=>'echo','name'=>'Echo (maennlich)'],['id'=>'onyx','name'=>'Onyx (maennlich)'],['id'=>'fable','name'=>'Fable (britisch)']]]);return;}
-      if($p==='google'){Response::success(['voices'=>[['id'=>'de-DE-Standard-A','name'=>'Deutsch Standard A'],['id'=>'de-DE-Standard-B','name'=>'Deutsch Standard B'],['id'=>'de-DE-Wavenet-A','name'=>'Deutsch Wavenet A'],['id'=>'de-DE-Wavenet-B','name'=>'Deutsch Wavenet B'],['id'=>'en-US-Standard-A','name'=>'English Standard A'],['id'=>'en-US-Wavenet-D','name'=>'English Wavenet D']]]);return;}
-      if($p==='elevenlabs'){
-        $row=$this->db->queryOne("SELECT api_key_encrypted FROM webapp_api_integrations WHERE webapp_id=? AND provider='elevenlabs' AND status='active' LIMIT 1",[$wid]);
-        if(!$row){Response::success(['voices'=>[['id'=>'21m00Tcm4TlvDq8ikWAM','name'=>'Rachel'],['id'=>'EXAVITQu4vr4xnSDxMaL','name'=>'Bella']]]);return;}
-        $key=class_exists('\\Glulando\\Helpers\\IntegrationKeyHelper')?\Glulando\Helpers\IntegrationKeyHelper::decrypt($row->api_key_encrypted):$row->api_key_encrypted;
-        $ch=curl_init('https://api.elevenlabs.io/v1/voices');curl_setopt_array($ch,[CURLOPT_HTTPHEADER=>['xi-api-key: '.$key],CURLOPT_RETURNTRANSFER=>true,CURLOPT_TIMEOUT=>15]);
-        $resp=curl_exec($ch);curl_close($ch);$data=json_decode($resp,true);$voices=[];
-        foreach(($data['voices']??[]) as $v){$voices[]=['id'=>$v['voice_id'],'name'=>$v['name'].' ('.($v['labels']['accent']??$v['category']??'').')'];}
-        if(empty($voices)) $voices=[['id'=>'21m00Tcm4TlvDq8ikWAM','name'=>'Rachel (default)']];
-        Response::success(['voices'=>$voices]);return;}
-      Response::success(['voices'=>[]]); }
+    {
+        $this->auth(); $wid=$this->wid(); $p=$params['provider']??'openai';
+        if($p==='openai'){Response::success(['voices'=>[['id'=>'alloy','name'=>'Alloy (neutral)'],['id'=>'nova','name'=>'Nova (weiblich)'],['id'=>'shimmer','name'=>'Shimmer (weiblich)'],['id'=>'echo','name'=>'Echo (maennlich)'],['id'=>'onyx','name'=>'Onyx (maennlich)'],['id'=>'fable','name'=>'Fable (britisch)']]]);return;}
+        if($p==='google'){Response::success(['voices'=>[['id'=>'de-DE-Standard-A','name'=>'Deutsch Standard A'],['id'=>'de-DE-Standard-B','name'=>'Deutsch Standard B'],['id'=>'de-DE-Wavenet-A','name'=>'Deutsch Wavenet A'],['id'=>'de-DE-Wavenet-B','name'=>'Deutsch Wavenet B']]]);return;}
+        if($p==='elevenlabs'){
+            // v1.5: korrektes Schema — api_key_enc, provider_id → slug
+            $row=$this->db->queryOne(
+                "SELECT wai.api_key_enc FROM webapp_api_integrations wai
+                 JOIN api_providers p ON p.id=wai.provider_id
+                 WHERE wai.webapp_id=? AND p.slug='elevenlabs' AND wai.active=1 LIMIT 1", [$wid]);
+            if(!$row){Response::success(['voices'=>[['id'=>'21m00Tcm4TlvDq8ikWAM','name'=>'Rachel'],['id'=>'EXAVITQu4vr4xnSDxMaL','name'=>'Bella']]]);return;}
+            $key=class_exists('\\Glulando\\Helpers\\IntegrationKeyHelper')?\Glulando\Helpers\IntegrationKeyHelper::decrypt($row->api_key_enc):$row->api_key_enc;
+            $ch=curl_init('https://api.elevenlabs.io/v1/voices');curl_setopt_array($ch,[CURLOPT_HTTPHEADER=>['xi-api-key: '.$key],CURLOPT_RETURNTRANSFER=>true,CURLOPT_TIMEOUT=>15]);
+            $resp=curl_exec($ch);curl_close($ch);$data=json_decode($resp,true);$voices=[];
+            foreach(($data['voices']??[]) as $v){$voices[]=['id'=>$v['voice_id'],'name'=>$v['name'].' ('.($v['labels']['accent']??$v['category']??'').')'];}
+            if(empty($voices)) $voices=[['id'=>'21m00Tcm4TlvDq8ikWAM','name'=>'Rachel (default)']];
+            Response::success(['voices'=>$voices]);return;
+        }
+        Response::success(['voices'=>[]]);
+    }
 
     public function generateScripts(array $params = []): void
     { $this->auth(); $wid=$this->wid(); $jobId=(int)($params['jobId']??0);
@@ -118,37 +127,22 @@ class PptxCourseController
         [$wid,$this->auth()->sub,json_encode(['parse_job_id'=>$jobId,'voice_id'=>$input['voice_id']??'alloy','tts_provider'=>$input['tts_provider']??'openai','slide_count'=>count($slides)])]);
       Response::success(['render_job_id'=>(int)$rid,'slides_to_render'=>count($slides)],'Rendering gestartet.'); }
 
-    /** POST /pptx-course/start-vsl-render/{vslId} — v1.4: VSL-Render Job queuen */
     public function startVslRender(array $params = []): void
     {
         $user = $this->auth(); $wid = $this->wid();
         $vslId = (int)($params['vslId'] ?? 0);
         $input = json_decode(file_get_contents('php://input'), true) ?: [];
-
         $vsl = $this->db->queryOne("SELECT id,title,script FROM vsls WHERE id=? AND webapp_id=?", [$vslId, $wid]);
         if (!$vsl) { Response::error('VSL nicht gefunden.', 404); return; }
         if (empty($vsl->script)) { Response::error('VSL hat kein Script.', 422); return; }
-
         $voiceProvider = $input['tts_provider'] ?? 'openai';
         $voiceId = $input['voice_id'] ?? 'alloy';
         $duration = (int)(str_word_count($vsl->script) / 150);
-
         $jobId = $this->db->insert(
             "INSERT INTO async_jobs (webapp_id, user_id, job_type, payload, status) VALUES (?,?,'vsl_render',?,'pending')",
-            [$wid, $user->sub, json_encode([
-                'vsl_id' => $vslId,
-                'topic' => $vsl->title,
-                'voice' => $voiceProvider,
-                'voice_id' => $voiceId,
-                'duration' => min(25, $duration)
-            ])]
+            [$wid, $user->sub, json_encode(['vsl_id'=>$vslId,'topic'=>$vsl->title,'voice'=>$voiceProvider,'voice_id'=>$voiceId,'duration'=>min(25,$duration)])]
         );
-
-        Response::success([
-            'job_id' => (int)$jobId,
-            'vsl_id' => $vslId,
-            'estimated_minutes' => min(25, $duration)
-        ], 'VSL-Rendering gestartet.');
+        Response::success(['job_id'=>(int)$jobId,'vsl_id'=>$vslId,'estimated_minutes'=>min(25,$duration)],'VSL-Rendering gestartet.');
     }
 
     public function renderProgress(array $params = []): void
@@ -156,7 +150,6 @@ class PptxCourseController
       $job=$this->db->queryOne("SELECT * FROM async_jobs WHERE id=? AND webapp_id=?",[$jobId,$wid]);
       if(!$job){Response::error('Job nicht gefunden.',404);return;}
       $payload=json_decode($job->payload,true)?:[];
-      // Support both pptx_render and vsl_render progress
       if($job->job_type==='vsl_render'){
         Response::success(['status'=>$job->status,'total'=>1,'done'=>$job->status==='completed'?1:0,'failed'=>$job->status==='failed'?1:0,'percent'=>$job->status==='completed'?100:($job->status==='processing'?50:0)]);return;}
       $parseJobId=(int)($payload['parse_job_id']??0);$total=(int)($payload['slide_count']??0);
@@ -177,9 +170,26 @@ class PptxCourseController
           [$wid,$jobId,$on,$i+1,$img,$sl['notes']??null,$sl['title']??("Folie ".($i+1)),'Modul 1']);}
       return $this->db->query("SELECT * FROM course_slides WHERE job_id=? AND webapp_id=? ORDER BY slide_number",[$jobId,$wid])?:[]; }
 
+    /** v1.5: FIX — echtes Schema: api_key_enc, provider_id → slug, active=1 */
     private function getAiConfig(int $wid): ?array
-    { foreach(['openai','gemini'] as $p){$row=$this->db->queryOne("SELECT api_key_encrypted,provider FROM webapp_api_integrations WHERE webapp_id=? AND provider=? AND status='active' LIMIT 1",[$wid,$p]);
-        if($row){$key=class_exists('\\Glulando\\Helpers\\IntegrationKeyHelper')?\Glulando\Helpers\IntegrationKeyHelper::decrypt($row->api_key_encrypted):$row->api_key_encrypted;return ['key'=>$key,'provider'=>$row->provider];}}return null; }
+    {
+        foreach (['gemini', 'openai', 'anthropic'] as $slug) {
+            $row = $this->db->queryOne(
+                "SELECT wai.api_key_enc, p.slug AS provider
+                 FROM webapp_api_integrations wai
+                 JOIN api_providers p ON p.id = wai.provider_id
+                 WHERE wai.webapp_id = ? AND p.slug = ? AND wai.active = 1 LIMIT 1",
+                [$wid, $slug]
+            );
+            if ($row && !empty($row->api_key_enc)) {
+                $key = class_exists('\\Glulando\\Helpers\\IntegrationKeyHelper')
+                    ? \Glulando\Helpers\IntegrationKeyHelper::decrypt($row->api_key_enc)
+                    : $row->api_key_enc;
+                return ['key' => $key, 'provider' => $row->provider];
+            }
+        }
+        return null;
+    }
 
     private function callAi(string $k,string $p,string $pr,int $mt=8000):?array{return $p==='gemini'?$this->callGemini($k,$pr,$mt):$this->callOpenAi($k,$pr,$mt);}
     private function callAiSingle(string $k,string $p,string $pr,int $mt=4000):?array{$r=$p==='gemini'?$this->callGeminiRaw($k,$pr,$mt):$this->callOpenAiRaw($k,$pr,$mt);if(!$r)return null;$d=json_decode($r,true);return is_array($d)?$d:null;}
