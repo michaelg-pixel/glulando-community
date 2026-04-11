@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — VSL Controller v3.1
+ * glulando.de — VSL Controller v3.2
+ * v3.2: FIX script + duration_minutes im INSERT (fuer PPTX-Wizard)
  * v3.1: FIX N+1 query in index, FIX Umlaut slugs
  * v3.0: + Button-Design, Footer, Share-Slug, PPTX-Job-Link
  */
@@ -46,7 +47,6 @@ class VslController
         Response::success($this->formatVslResponse($v));
     }
 
-    /** FIX v3.1: subdomain nur 1x laden statt N+1 */
     public function index(array $params): void
     {
         $user = $this->getAuthUser(); $webapp = $this->getWebApp($user);
@@ -56,6 +56,7 @@ class VslController
         Response::success(['vsls' => $items, 'count' => count($items)]);
     }
 
+    /** v3.2: + script, duration_minutes im INSERT */
     public function create(array $params): void
     {
         $user = $this->getAuthUser(); $webapp = $this->getWebApp($user);
@@ -65,17 +66,18 @@ class VslController
 
         $slug = $this->generateSlug($webapp->id, $title);
         $id = $this->db->insert(
-            "INSERT INTO vsls (webapp_id, user_id, title, video_url, headline, subheadline,
+            "INSERT INTO vsls (webapp_id, user_id, title, video_url, headline, subheadline, script, duration_minutes,
              cta_enabled, cta_timestamp, cta_text, cta_url, cta_provider,
              cta_bg_color, cta_text_color, cta_border_radius, cta_font_size,
              countdown_enabled, countdown_minutes,
              exit_popup_enabled, exit_popup_text,
              footer_enabled, footer_text, footer_links, footer_bg_color, footer_text_color,
              background_color, text_color, slug, pptx_job_id, status, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', NOW())",
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', NOW())",
             [
                 $webapp->id, $user->sub, $title,
                 $input['video_url'] ?? null, $input['headline'] ?? null, $input['subheadline'] ?? null,
+                $input['script'] ?? null, (int)($input['duration_minutes'] ?? 10),
                 $input['cta_enabled'] ?? 1, $input['cta_timestamp'] ?? 0,
                 $input['cta_text'] ?? null, $input['cta_url'] ?? null, $input['cta_provider'] ?? 'custom',
                 $input['cta_bg_color'] ?? '#FF6600', $input['cta_text_color'] ?? '#FFFFFF',
@@ -100,7 +102,7 @@ class VslController
         $v = $this->db->queryOne("SELECT id FROM vsls WHERE id = ? AND webapp_id = ?", [$vslId, $webapp->id]);
         if (!$v) { Response::error('VSL nicht gefunden.', 404); return; }
 
-        $allowed = ['title', 'video_url', 'headline', 'subheadline',
+        $allowed = ['title', 'video_url', 'headline', 'subheadline', 'script', 'duration_minutes',
             'cta_enabled', 'cta_timestamp', 'cta_text', 'cta_url', 'cta_provider',
             'cta_bg_color', 'cta_text_color', 'cta_border_radius', 'cta_font_size',
             'countdown_enabled', 'countdown_minutes',
@@ -155,9 +157,6 @@ class VslController
             $newStatus === 'published' ? 'VSL veroeffentlicht!' : 'VSL zurueckgezogen.');
     }
 
-    // ─── Helpers ────────────────────────────────────────────
-
-    /** FIX v3.1: Umlaut transliteration for slugs */
     private function generateSlug(int $webappId, string $title): string
     {
         $map = ['ä'=>'ae','ö'=>'oe','ü'=>'ue','Ä'=>'Ae','Ö'=>'Oe','Ü'=>'Ue','ß'=>'ss'];
@@ -181,7 +180,6 @@ class VslController
         return true;
     }
 
-    /** FIX v3.1: subdomain als Parameter statt N+1 query */
     private function formatListItem(object $v, string $subdomain): array
     {
         $shareUrl = $v->slug ? "https://{$subdomain}.glulando.de/vsl/{$v->slug}" : '';
