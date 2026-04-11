@@ -1,7 +1,7 @@
 /**
- * glulando.de — PPTX Course Wizard v1.0
+ * glulando.de — PPTX Course Wizard v1.1
+ * v1.1: ~3000 Woerter Script-Generierung, Wortanzahl konfigurierbar
  * Upload PowerPoint → Preview Slides → Edit Scripts → Generate Course
- * Replaces old KI-Coach wizard on /admin/courses
  */
 
 window.PptxCourseWizard = {
@@ -25,7 +25,7 @@ window.PptxCourseWizard = {
         o.innerHTML = `
         <div class="pcw-panel">
             <div class="pcw-header">
-                <div class="pcw-header-left"><span style="font-size:20px">📊</span><span>Kurs aus PowerPoint</span></div>
+                <div class="pcw-header-left"><span style="font-size:20px">&#128202;</span><span>Kurs aus PowerPoint</span></div>
                 <button class="pcw-close" onclick="PptxCourseWizard.close()">&times;</button>
             </div>
             <div class="pcw-body" id="pcw-body"></div>
@@ -40,7 +40,7 @@ window.PptxCourseWizard = {
         const body = document.getElementById('pcw-body');
         body.innerHTML = `
         <div class="pcw-upload-zone" id="pcw-dropzone">
-            <div class="pcw-upload-icon">📁</div>
+            <div class="pcw-upload-icon">&#128193;</div>
             <p><strong>PowerPoint-Datei hochladen</strong></p>
             <p class="pcw-hint">PPTX-Datei hierher ziehen oder klicken</p>
             <input type="file" id="pcw-file" accept=".pptx,.ppt" style="display:none">
@@ -92,31 +92,42 @@ window.PptxCourseWizard = {
     // ─── Step 2: Slides Preview + Script Editing ───
     _showSlidesStep() {
         const body = document.getElementById('pcw-body');
+        const n = this.slides.length;
+        const wps = n > 0 ? Math.round(3000 / n) : 300;
         let html = `
         <div class="pcw-step-header">
             <input type="text" id="pcw-title" class="pcw-title-input" value="${this._esc(this.courseTitle)}" placeholder="Kurstitel">
-            <span class="pcw-badge">${this.slides.length} Folien</span>
+            <span class="pcw-badge">${n} Folien</span>
         </div>
-        <div class="pcw-actions-row">
+        <div class="pcw-actions-row" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+            <select id="pcw-word-target" class="pcw-input-sm" style="min-width:130px" title="Gesamt-Wortanzahl f&uuml;r alle Scripts">
+                <option value="1500">~1.500 W&ouml;rter (~10 Min)</option>
+                <option value="3000" selected>~3.000 W&ouml;rter (~20 Min)</option>
+                <option value="5000">~5.000 W&ouml;rter (~35 Min)</option>
+                <option value="8000">~8.000 W&ouml;rter (~55 Min)</option>
+            </select>
             <button class="pcw-btn pcw-btn-secondary" onclick="PptxCourseWizard._generateScripts()">&#x1F916; Scripts generieren</button>
         </div>
+        <p id="pcw-word-info" class="pcw-hint" style="margin:4px 0 12px;font-size:12px"></p>
         <div class="pcw-slides-list" id="pcw-slides">`;
         this.slides.forEach((s, i) => {
-            const notes = s.speaker_notes || s.tts_script || '';
+            const notes = s.tts_script || s.speaker_notes || '';
             const title = s.lesson_title || s.title || `Folie ${i + 1}`;
             const modTitle = s.module_title || 'Modul 1';
+            const wc = notes ? notes.split(/\s+/).length : 0;
             html += `
             <div class="pcw-slide-card" data-idx="${i}">
                 <div class="pcw-slide-header">
                     <span class="pcw-slide-num">${i + 1}</span>
                     <input type="text" class="pcw-slide-title" value="${this._esc(title)}" data-field="lesson_title" data-id="${s.id}">
+                    ${wc > 0 ? `<span class="pcw-badge" style="font-size:11px;margin-left:auto">${wc} W.</span>` : ''}
                 </div>
                 ${s.slide_image_url ? `<img src="${s.slide_image_url}" class="pcw-slide-img" alt="Folie ${i + 1}">` : ''}
                 <div class="pcw-slide-fields">
                     <label>Modul</label>
                     <input type="text" class="pcw-input-sm" value="${this._esc(modTitle)}" data-field="module_title" data-id="${s.id}">
                     <label>Voiceover-Script</label>
-                    <textarea class="pcw-script-area" rows="3" data-field="tts_script" data-id="${s.id}" placeholder="Text f&uuml;r das Voiceover...">${this._esc(notes)}</textarea>
+                    <textarea class="pcw-script-area" rows="${wc > 100 ? 6 : 3}" data-field="tts_script" data-id="${s.id}" placeholder="Text f&uuml;r das Voiceover...">${this._esc(notes)}</textarea>
                 </div>
             </div>`;
         });
@@ -126,22 +137,36 @@ window.PptxCourseWizard = {
             <button class="pcw-btn pcw-btn-primary" onclick="PptxCourseWizard._createCourse()">&#127891; Kurs erstellen</button>
         </div>`;
         body.innerHTML = html;
+        this._updateWordInfo();
+    },
+
+    _updateWordInfo() {
+        const info = document.getElementById('pcw-word-info');
+        if (!info) return;
+        let total = 0;
+        document.querySelectorAll('[data-field="tts_script"]').forEach(ta => {
+            total += (ta.value || '').split(/\s+/).filter(w => w).length;
+        });
+        const mins = Math.round(total / 150);
+        info.textContent = total > 0 ? `Aktuell: ${total.toLocaleString('de')} W\u00f6rter (~${mins} Min Sprechzeit)` : '';
     },
 
     async _generateScripts() {
         const btn = document.querySelector('.pcw-btn-secondary');
         if (btn) { btn.disabled = true; btn.textContent = '\u23f3 Generiere Scripts...'; }
+        const totalWords = parseInt(document.getElementById('pcw-word-target')?.value || '3000');
         try {
             const token = localStorage.getItem('gl_token');
             const r = await fetch(`/api/v1/admin/pptx-course/generate-scripts/${this.jobId}`, {
                 method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
-                body: JSON.stringify({ tone: 'professionell', language: 'de' })
+                body: JSON.stringify({ tone: 'professionell', language: 'de', total_words: totalWords })
             });
             const j = await r.json();
             if (!j.success) throw new Error(j.message);
             this.slides = j.data.slides || this.slides;
+            const genWords = j.data.total_words || 0;
             this._showSlidesStep();
-            window.showToast?.('Scripts generiert!', 'success');
+            window.showToast?.(`Scripts generiert! ~${genWords.toLocaleString('de')} W\u00f6rter`, 'success');
         } catch (e) {
             window.showToast?.(e.message, 'error');
             if (btn) { btn.disabled = false; btn.textContent = '\uD83E\uDD16 Scripts generieren'; }
