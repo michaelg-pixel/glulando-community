@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando.de — PPTX Course Controller v2.1
- * v2.1: Module aus Parser nutzen, Prompt ohne "Herzlich Willkommen"
- * v2.0: Bessere Upload-Fehlerdiagnose + PHP-Limits-Check
+ * glulando.de — PPTX Course Controller v2.2
+ * v2.2: Auto-Cover bei Kurs-Erstellung + video_ids Backward-Compat
+ * v2.1: Module aus Parser, Prompt ohne "Herzlich Willkommen"
  */
 
 namespace Glulando\Controllers;
@@ -10,6 +10,7 @@ namespace Glulando\Controllers;
 use Glulando\Core\Database;
 use Glulando\Core\Response;
 use Glulando\Helpers\IntegrationKeyHelper;
+use Glulando\Services\CourseBoxCoverService;
 
 class PptxCourseController
 {
@@ -64,7 +65,6 @@ class PptxCourseController
           [$s['tts_script']??null,$s['module_title']??null,$s['lesson_title']??null,(int)($s['slide_number']??0),$id,$wid,$jobId]);}
       Response::success(null,'Slides aktualisiert.'); }
 
-    /** v2.1: Verbesserter Prompt — Folienposition + keine repetitive Begruessung */
     public function generateScriptSingle(array $params = []): void
     {
         $this->auth(); $wid=$this->wid(); $jobId=(int)($params['jobId']??0); $slideNum=(int)($params['slideNum']??0);
@@ -72,47 +72,17 @@ class PptxCourseController
         $tone=$input['tone']??'professionell'; $lang=$input['language']??'de'; $wt=(int)($input['words_per_slide']??300);
         $slide=$this->db->queryOne("SELECT * FROM course_slides WHERE job_id=? AND webapp_id=? AND slide_number=?",[$jobId,$wid,$slideNum]);
         if(!$slide){Response::error("Folie {$slideNum} nicht gefunden.",404);return;}
-
-        // Gesamtzahl Folien fuer Kontext
         $totalSlides = (int)($this->db->queryOne("SELECT COUNT(*) as cnt FROM course_slides WHERE job_id=? AND webapp_id=?",[$jobId,$wid])->cnt ?? 1);
         $text = $slide->speaker_notes ?: $slide->text_content ?: $slide->lesson_title ?: 'Kein Inhalt';
-        $isFirst = ($slideNum === 1);
-        $isLast = ($slideNum === $totalSlides);
-
-        $positionHint = $isFirst
-            ? "Dies ist die ERSTE Folie — starte mit einer kurzen, knackigen Einleitung ins Thema (NICHT 'Herzlich Willkommen')."
-            : ($isLast
-                ? "Dies ist die LETZTE Folie — fasse zusammen und gib einen Ausblick oder Call-to-Action."
-                : "Dies ist Folie {$slideNum} von {$totalSlides} — steige direkt ins Thema ein, KEINE Begruessung.");
-
-        $prompt = "Du bist ein erfahrener Kurs-Dozent. Erstelle ein Voiceover-Script fuer diese Kurs-Folie.
-
-KONTEXT: Folie {$slideNum} von {$totalSlides}
-TITEL: " . ($slide->lesson_title ?: '-') . "
-MODUL: " . ($slide->module_title ?: '-') . "
-INHALT:
-{$text}
-
-POSITION: {$positionHint}
-
-REGELN:
-- Ca. {$wt} Woerter natuerlicher Sprechtext
-- Erklaere mit Beispielen, Analogien, Praxistipps
-- Dozent-Stil, kein Stichpunkt-Vorlesen
-- Ton: {$tone}, Sprache: {$lang}
-- Kein Markdown, nur Fliesstext
-- NICHT mit 'Herzlich Willkommen' oder 'Willkommen' beginnen
-- Jede Folie soll einen einzigartigen Einstieg haben
-
-Antworte NUR als JSON: {\"script\": \"...\"}";
-
+        $isFirst = ($slideNum === 1); $isLast = ($slideNum === $totalSlides);
+        $positionHint = $isFirst ? "Dies ist die ERSTE Folie — starte mit einer kurzen Einleitung (NICHT 'Herzlich Willkommen')."
+            : ($isLast ? "Dies ist die LETZTE Folie — fasse zusammen und gib einen Call-to-Action."
+            : "Dies ist Folie {$slideNum} von {$totalSlides} — steige direkt ins Thema ein, KEINE Begruessung.");
+        $prompt = "Du bist ein erfahrener Kurs-Dozent. Erstelle ein Voiceover-Script.\n\nKONTEXT: Folie {$slideNum}/{$totalSlides}\nTITEL: ".($slide->lesson_title?:'-')."\nMODUL: ".($slide->module_title?:'-')."\nINHALT:\n{$text}\n\nPOSITION: {$positionHint}\n\nREGELN:\n- Ca. {$wt} Woerter natuerlicher Sprechtext\n- Beispiele, Analogien, Praxistipps\n- Dozent-Stil, kein Stichpunkt-Vorlesen\n- Ton: {$tone}, Sprache: {$lang}\n- Kein Markdown, nur Fliesstext\n- NICHT mit 'Herzlich Willkommen' beginnen\n- Jede Folie einzigartiger Einstieg\n\nNUR JSON: {\"script\": \"...\"}";
         $configs = $this->getAllAiConfigs($wid);
         if (empty($configs)) { Response::error('Kein KI-API-Key konfiguriert.', 422); return; }
         $r = null;
-        foreach ($configs as $ai) {
-            $r = $this->callAiSingle($ai['key'], $ai['provider'], $prompt, max(2000, $wt*2));
-            if ($r && !empty($r['script'] ?? '')) break;
-        }
+        foreach ($configs as $ai) { $r = $this->callAiSingle($ai['key'], $ai['provider'], $prompt, max(2000, $wt*2)); if ($r && !empty($r['script'] ?? '')) break; }
         if (!$r || empty($r['script'] ?? '')) { Response::error('Alle KI-Provider fehlgeschlagen.', 500); return; }
         $script = $r['script']; $wc = str_word_count($script);
         $this->db->execute("UPDATE course_slides SET tts_script=?,status='scripted' WHERE id=?", [$script, $slide->id]);
@@ -122,7 +92,7 @@ Antworte NUR als JSON: {\"script\": \"...\"}";
     public function getVoices(array $params = []): void
     {
         $this->auth(); $wid=$this->wid(); $p=$params['provider']??'openai';
-        if($p==='openai'){Response::success(['voices'=>[['id'=>'alloy','name'=>'Alloy (neutral)'],['id'=>'nova','name'=>'Nova (weiblich)'],['id'=>'shimmer','name'=>'Shimmer (weiblich)'],['id'=>'echo','name'=>'Echo (maennlich)'],['id'=>'onyx','name'=>'Onyx (maennlich)'],['id'=>'fable','name'=>'Fable (britisch)']]]);return;}
+        if($p==='openai'){Response::success(['voices'=>[['id'=>'alloy','name'=>'Alloy (neutral)'],['id'=>'nova','name'=>'Nova (weiblich)'],['id'=>'shimmer','name'=>'Shimmer (weiblich)'],['id'=>'echo','name'=>'Echo (m\u00e4nnlich)'],['id'=>'onyx','name'=>'Onyx (m\u00e4nnlich)'],['id'=>'fable','name'=>'Fable (britisch)']]]);return;}
         if($p==='google'){Response::success(['voices'=>[['id'=>'de-DE-Standard-A','name'=>'Deutsch Standard A'],['id'=>'de-DE-Standard-B','name'=>'Deutsch Standard B'],['id'=>'de-DE-Wavenet-A','name'=>'Deutsch Wavenet A'],['id'=>'de-DE-Wavenet-B','name'=>'Deutsch Wavenet B']]]);return;}
         if($p==='elevenlabs'){
             $key = IntegrationKeyHelper::getKeySafe('elevenlabs', $wid);
@@ -144,7 +114,7 @@ Antworte NUR als JSON: {\"script\": \"...\"}";
       if(empty($slides)){Response::error('Keine Slides.',404);return;}
       $n=count($slides);$wps=(int)round($tw/$n);$st=[];
       foreach($slides as $s){$st[]="Folie {$s->slide_number} (Titel: ".($s->lesson_title?:'-')."): ".($s->speaker_notes?:$s->lesson_title?:'Kein Text');}
-      $prompt="Du bist ein erfahrener Kurs-Dozent. Analysiere {$n} Folien. ~{$tw} Woerter (~{$wps}/Folie). Ton: {$tone}, Sprache: {$lang}. Natuerlich, kein Markdown. WICHTIG: Nur Folie 1 darf eine Einleitung haben. Alle anderen Folien steigen direkt ins Thema ein — KEINE Begruessung.\n\n".implode("\n\n",$st)."\n\nJSON-Array: [{\"slide_number\":1,\"script\":\"...\"}]";
+      $prompt="Du bist ein Kurs-Dozent. {$n} Folien. ~{$tw} Woerter (~{$wps}/Folie). Ton: {$tone}, Sprache: {$lang}. Natuerlich, kein Markdown. WICHTIG: Nur Folie 1 darf eine Einleitung haben. Alle anderen steigen direkt ins Thema ein.\n\n".implode("\n\n",$st)."\n\nJSON-Array: [{\"slide_number\":1,\"script\":\"...\"}]";
       $configs=$this->getAllAiConfigs($wid); if(empty($configs)){Response::error('Kein KI-API-Key.',422);return;}
       $scripts=null;
       foreach($configs as $ai){$scripts=$this->callAi($ai['key'],$ai['provider'],$prompt,min(16000,max(8000,$tw*2)));if($scripts)break;}
@@ -154,19 +124,52 @@ Antworte NUR als JSON: {\"script\": \"...\"}";
       $updated=$this->db->query("SELECT * FROM course_slides WHERE job_id=? AND webapp_id=? ORDER BY slide_number ASC",[$jobId,$wid]);
       Response::success(['slides'=>$updated?:[],'total_words'=>$tg,'target_words'=>$tw],"~{$tg} Woerter."); }
 
+    /** v2.2: Auto-Cover + video_ids Backward-Compat */
     public function createCourse(array $params = []): void
-    { $user=$this->auth(); $wid=$this->wid(); $jobId=(int)($params['jobId']??0);
-      $input=json_decode(file_get_contents('php://input'),true)?:[]; $title=trim($input['title']??'Neuer Kurs');
-      $slides=$this->db->query("SELECT * FROM course_slides WHERE job_id=? AND webapp_id=? ORDER BY slide_number ASC",[$jobId,$wid]);
-      if(empty($slides)){Response::error('Keine Slides.',404);return;}
-      $courseId=$this->db->insert("INSERT INTO courses (webapp_id,title,description,status,generation_status,created_by,created_at) VALUES (?,?,?,'draft','draft',?,NOW())",[$wid,$title,$input['description']??'',$user->sub]);
-      $modules=[];foreach($slides as $s){$m=$s->module_title?:'Modul 1';if(!isset($modules[$m]))$modules[$m]=[];$modules[$m][]=$s;}
-      $mi=0;foreach($modules as $mt=>$ms){
-        $mid=$this->db->insert("INSERT INTO course_modules (course_id,title,sort_order) VALUES (?,?,?)",[$courseId,$mt,$mi]);
-        foreach($ms as $li=>$sl){$this->db->insert("INSERT INTO course_videos (course_id,module_id,title,video_url,transcript,sort_order) VALUES (?,?,?,?,?,?)",
-          [$courseId,(int)$mid,$sl->lesson_title?:"Lektion ".($li+1),$sl->video_url?:'',$sl->tts_script?:$sl->speaker_notes?:'',$li]);
-          $this->db->execute("UPDATE course_slides SET course_id=? WHERE id=?",[$courseId,$sl->id]);}$mi++;}
-      Response::success(['course_id'=>(int)$courseId,'title'=>$title,'modules'=>count($modules),'lessons'=>count($slides)],'Kurs erstellt.'); }
+    {
+        $user=$this->auth(); $wid=$this->wid(); $jobId=(int)($params['jobId']??0);
+        $input=json_decode(file_get_contents('php://input'),true)?:[]; $title=trim($input['title']??'Neuer Kurs');
+        $slides=$this->db->query("SELECT * FROM course_slides WHERE job_id=? AND webapp_id=? ORDER BY slide_number ASC",[$jobId,$wid]);
+        if(empty($slides)){Response::error('Keine Slides.',404);return;}
+
+        // 1) Kurs anlegen
+        $courseId=$this->db->insert("INSERT INTO courses (webapp_id,title,description,status,generation_status,created_by,created_at) VALUES (?,?,?,'draft','draft',?,NOW())",
+            [$wid,$title,$input['description']??'',$user->sub]);
+
+        // 2) Module + Lektionen
+        $modules=[];$videoIds=[];
+        foreach($slides as $s){$m=$s->module_title?:'Modul 1';if(!isset($modules[$m]))$modules[$m]=[];$modules[$m][]=$s;}
+        $mi=0;foreach($modules as $mt=>$ms){
+            $mid=$this->db->insert("INSERT INTO course_modules (course_id,title,sort_order) VALUES (?,?,?)",[$courseId,$mt,$mi]);
+            foreach($ms as $li=>$sl){
+                $lessonTitle = $sl->lesson_title ?: "Lektion ".($li+1);
+                $this->db->insert("INSERT INTO course_videos (course_id,module_id,title,video_url,transcript,sort_order) VALUES (?,?,?,?,?,?)",
+                    [$courseId,(int)$mid,$lessonTitle,$sl->video_url?:'',$sl->tts_script?:$sl->speaker_notes?:'',$li]);
+                $this->db->execute("UPDATE course_slides SET course_id=? WHERE id=?",[$courseId,$sl->id]);
+                $videoIds[] = ['title'=>$lessonTitle,'video_url'=>$sl->video_url?:'','module_title'=>$mt];
+            }
+            $mi++;
+        }
+
+        // 3) video_ids Backward-Compat
+        $this->db->execute("UPDATE courses SET video_ids=? WHERE id=?", [json_encode($videoIds), $courseId]);
+
+        // 4) Auto-Cover generieren
+        $thumbUrl = null;
+        try {
+            $coverResult = CourseBoxCoverService::generate($title, mb_substr($input['description']??'',0,120));
+            if ($coverResult['success'] ?? false) {
+                $thumbUrl = $coverResult['url'];
+                $this->db->execute("UPDATE courses SET thumbnail_url=? WHERE id=?", [$thumbUrl, $courseId]);
+            }
+        } catch (\Throwable $e) { /* Cover optional */ }
+
+        Response::success([
+            'course_id'=>(int)$courseId, 'title'=>$title,
+            'modules'=>count($modules), 'lessons'=>count($slides),
+            'thumbnail_url'=>$thumbUrl
+        ],'Kurs erstellt.');
+    }
 
     public function startRender(array $params = []): void
     { $this->auth(); $wid=$this->wid(); $jobId=(int)($params['jobId']??0);
@@ -200,8 +203,6 @@ Antworte NUR als JSON: {\"script\": \"...\"}";
       Response::success(['status'=>$job->status,'total'=>$total,'done'=>$done,'failed'=>$failed,'percent'=>$total>0?round(($done/$total)*100):0]); }
 
     // ─── Helpers ───
-
-    /** v2.1: Module aus Parser-Output uebernehmen statt hardcoded 'Modul 1' */
     private function parsePptx(string $fp, int $wid, int $jobId, string $on): array
     { $od=$_SERVER['DOCUMENT_ROOT']."/uploads/{$wid}/slides/{$jobId}"; if(!is_dir($od)) mkdir($od,0755,true);
       $sp=dirname(__DIR__,2).'/scripts/parse-pptx.py';
@@ -222,28 +223,24 @@ Antworte NUR als JSON: {\"script\": \"...\"}";
     private function callAiSingle(string $k,string $p,string $pr,int $mt=4000):?array
     { if($p==='gemini')$r=$this->callGeminiRaw($k,$pr,$mt);elseif($p==='anthropic')$r=$this->callAnthropicRaw($k,$pr,$mt);else $r=$this->callOpenAiRaw($k,$pr,$mt);
       if(!$r)return null;$d=json_decode($r,true);return is_array($d)?$d:null; }
-
     private function callOpenAi(string $k,string $pr,int $mt=8000):?array{$c=$this->callOpenAiRaw($k,$pr,$mt);return $c?$this->parseAiJson($c):null;}
     private function callOpenAiRaw(string $k,string $pr,int $mt=8000):?string
     { $ch=curl_init('https://api.openai.com/v1/chat/completions');
       curl_setopt_array($ch,[CURLOPT_POST=>true,CURLOPT_HTTPHEADER=>['Content-Type: application/json','Authorization: Bearer '.$k],CURLOPT_RETURNTRANSFER=>true,CURLOPT_TIMEOUT=>90,
         CURLOPT_POSTFIELDS=>json_encode(['model'=>'gpt-4o-mini','messages'=>[['role'=>'user','content'=>$pr]],'temperature'=>0.7,'max_tokens'=>$mt,'response_format'=>['type'=>'json_object']])]);
       $r=curl_exec($ch);$d=json_decode($r,true);return $d['choices'][0]['message']['content']??null; }
-
     private function callGemini(string $k,string $pr,int $mt=8000):?array{$c=$this->callGeminiRaw($k,$pr,$mt);return $c?$this->parseAiJson($c):null;}
     private function callGeminiRaw(string $k,string $pr,int $mt=8000):?string
     { $ch=curl_init('https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key='.urlencode($k));
       curl_setopt_array($ch,[CURLOPT_POST=>true,CURLOPT_HTTPHEADER=>['Content-Type: application/json'],CURLOPT_RETURNTRANSFER=>true,CURLOPT_TIMEOUT=>90,
         CURLOPT_POSTFIELDS=>json_encode(['contents'=>[['parts'=>[['text'=>$pr]]]],'generationConfig'=>['temperature'=>0.7,'maxOutputTokens'=>$mt,'responseMimeType'=>'application/json']])]);
       $r=curl_exec($ch);$d=json_decode($r,true);return $d['candidates'][0]['content']['parts'][0]['text']??null; }
-
     private function callAnthropicArr(string $k,string $pr,int $mt=8000):?array{$c=$this->callAnthropicRaw($k,$pr,$mt);return $c?$this->parseAiJson($c):null;}
     private function callAnthropicRaw(string $k,string $pr,int $mt=4000):?string
     { $ch=curl_init('https://api.anthropic.com/v1/messages');
       curl_setopt_array($ch,[CURLOPT_POST=>true,CURLOPT_HTTPHEADER=>['Content-Type: application/json','x-api-key: '.$k,'anthropic-version: 2023-06-01'],CURLOPT_RETURNTRANSFER=>true,CURLOPT_TIMEOUT=>90,
         CURLOPT_POSTFIELDS=>json_encode(['model'=>'claude-haiku-4-5-20251001','max_tokens'=>min($mt,4096),'messages'=>[['role'=>'user','content'=>$pr]]])]);
       $r=curl_exec($ch);$d=json_decode($r,true);return $d['content'][0]['text']??null; }
-
     private function parseAiJson(string $c):?array{$p=json_decode($c,true);if(isset($p['scripts']))return $p['scripts'];if(isset($p['slides']))return $p['slides'];if(is_array($p)&&isset($p[0]))return $p;return null;}
     private function auth():object{$u=$GLOBALS['auth_user']??null;if(!$u){Response::error('Nicht autorisiert',401);exit;}return $u;}
     private function wid():int{$w=$GLOBALS['webapp_id']??0;if(!$w){Response::error('Keine WebApp.',404);exit;}return(int)$w;}
