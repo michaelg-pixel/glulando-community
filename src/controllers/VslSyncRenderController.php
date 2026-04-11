@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando.de — VSL Sync Render Controller v1.0
- * Synchrones VSL-Rendering: TTS → Slides → FFmpeg → Bunny
- * Ersetzt async Job-Queue fuer PPTX-VSL-Rendering
+ * glulando.de — VSL Sync Render Controller v1.1
+ * v1.1: FIX voice_id an Pipeline uebergeben
+ * v1.0: Synchrones VSL-Rendering: TTS → Slides → FFmpeg → Bunny
  */
 
 namespace Glulando\Controllers;
@@ -20,10 +20,6 @@ class VslSyncRenderController
         $this->db = Database::getInstance();
     }
 
-    /**
-     * POST /api/v1/admin/pptx-course/start-vsl-render/{vslId}
-     * Synchrones Rendering — blockiert bis fertig (max 5 Min)
-     */
     public function render(array $params = []): void
     {
         set_time_limit(600);
@@ -35,11 +31,15 @@ class VslSyncRenderController
         $wid = $GLOBALS['webapp_id'] ?? 0;
         $vslId = (int)($params['vslId'] ?? 0);
 
+        if (!$vslId) {
+            Response::error('Keine VSL-ID.', 422);
+            return;
+        }
+
         $input = json_decode(file_get_contents('php://input'), true) ?: [];
         $voiceProvider = $input['tts_provider'] ?? 'openai';
-        $voiceId = $input['voice_id'] ?? 'alloy';
+        $voiceId = $input['voice_id'] ?? '';
 
-        // VSL laden
         $vsl = $this->db->queryOne(
             "SELECT id, title, script, headline, subheadline, background_color, text_color
              FROM vsls WHERE id = ? AND webapp_id = ?",
@@ -56,7 +56,6 @@ class VslSyncRenderController
             return;
         }
 
-        // Status auf rendering setzen
         $this->db->execute(
             "UPDATE vsls SET status = 'rendering', voice_provider = ? WHERE id = ?",
             [$voiceProvider, $vslId]
@@ -65,43 +64,56 @@ class VslSyncRenderController
         $duration = max(5, min(25, (int)(str_word_count($vsl->script) / 150)));
         $headline = $vsl->headline ?: $vsl->title;
 
-        // Pipeline ausfuehren
-        $pipeline = new VslVideoPipeline($wid);
-        $result = $pipeline->execute(
-            $vslId,
-            $vsl->script,
-            $headline,
-            $vsl->title,
-            $voiceProvider,
-            $duration,
-            []
-        );
-
-        $videoUrl = $result['video_url'] ?? '';
-        $steps = $result['steps'] ?? [];
-        $errors = $result['errors'] ?? [];
-        $pipeLog = implode("\n", $pipeline->getLog());
-
-        // VSL aktualisieren
-        $newStatus = !empty($videoUrl) ? 'draft' : 'failed';
-        $this->db->execute(
-            "UPDATE vsls SET video_url = ?, status = ?, duration_minutes = ?, pipeline_log = ? WHERE id = ?",
-            [$videoUrl, $newStatus, $duration, $pipeLog, $vslId]
-        );
-
-        if (empty($videoUrl) && !empty($errors)) {
-            Response::error('Rendering fehlgeschlagen: ' . implode(', ', $errors), 500);
-            return;
+        // v1.1: voice_id in opts fuer Pipeline
+        $opts = [];
+        if (!empty($voiceId)) {
+            $opts['voice_id'] = $voiceId;
         }
 
-        Response::success([
-            'vsl_id'    => $vslId,
-            'video_url' => $videoUrl,
-            'has_video' => !empty($videoUrl),
-            'duration'  => $duration,
-            'steps'     => $steps,
-            'errors'    => $errors,
-        ], 'VSL-Video erfolgreich erstellt!');
+        try {
+            $pipeline = new VslVideoPipeline($wid);
+            $result = $pipeline->execute(
+                $vslId,
+                $vsl->script,
+                $headline,
+                $vsl->title,
+                $voiceProvider,
+                $duration,
+                $opts
+            );
+
+            $videoUrl = $result['video_url'] ?? '';
+            $steps = $result['steps'] ?? [];
+            $errors = $result['errors'] ?? [];
+            $pipeLog = implode("\n", $pipeline->getLog());
+
+            $newStatus = !empty($videoUrl) ? 'draft' : 'failed';
+            $this->db->execute(
+                "UPDATE vsls SET video_url = ?, status = ?, duration_minutes = ?, pipeline_log = ? WHERE id = ?",
+                [$videoUrl, $newStatus, $duration, $pipeLog, $vslId]
+            );
+
+            if (empty($videoUrl) && !empty($errors)) {
+                Response::error('Rendering fehlgeschlagen: ' . implode(', ', $errors), 500);
+                return;
+            }
+
+            Response::success([
+                'vsl_id'    => $vslId,
+                'video_url' => $videoUrl,
+                'has_video' => !empty($videoUrl),
+                'duration'  => $duration,
+                'steps'     => $steps,
+                'errors'    => $errors,
+            ], 'VSL-Video erfolgreich erstellt!');
+
+        } catch (\Throwable $e) {
+            $this->db->execute(
+                "UPDATE vsls SET status = 'failed', pipeline_log = ? WHERE id = ?",
+                ['Exception: ' . $e->getMessage(), $vslId]
+            );
+            Response::error('Rendering-Fehler: ' . $e->getMessage(), 500);
+        }
     }
 
     private function getAuthUser(): object
