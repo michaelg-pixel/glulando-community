@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
 """
-glulando.de — PPTX Parser v1.0
-Extracts slides as PNG images + speaker notes from PPTX files.
+glulando.de — PPTX Parser v1.1
+v1.1: Erkennt PPTX-Sektionen als Module, bessere Titel-Extraktion
 Usage: python3 parse-pptx.py <input.pptx> <output_dir>
 Output: JSON array to stdout
-Requires: pip install python-pptx Pillow
 """
 
 import sys, json, os
@@ -12,56 +11,114 @@ import sys, json, os
 def parse_pptx(pptx_path, output_dir):
     try:
         from pptx import Presentation
-        from pptx.util import Inches
     except ImportError:
-        # Fallback: just extract text without images
         return extract_text_only(pptx_path)
 
     prs = Presentation(pptx_path)
-    slides = []
 
+    # Sektionen aus PPTX extrahieren (falls vorhanden)
+    sections = extract_sections(prs)
+
+    slides = []
     for i, slide in enumerate(prs.slides):
         slide_data = {
             'slide_number': i + 1,
             'title': '',
             'text': '',
             'notes': '',
+            'module': sections.get(i, None),
             'image_file': None
         }
 
-        # Extract title
         if slide.shapes.title:
             slide_data['title'] = slide.shapes.title.text.strip()
 
-        # Extract all text
         texts = []
         for shape in slide.shapes:
             if hasattr(shape, 'text') and shape.text.strip():
                 texts.append(shape.text.strip())
         slide_data['text'] = '\n'.join(texts)
 
-        # If no title found, use first line of text
         if not slide_data['title'] and texts:
             slide_data['title'] = texts[0][:80]
 
-        # Extract speaker notes
         if slide.has_notes_slide and slide.notes_slide.notes_text_frame:
             slide_data['notes'] = slide.notes_slide.notes_text_frame.text.strip()
 
-        # Try to export slide as image using libreoffice
-        # (python-pptx can't render slides natively)
         slides.append(slide_data)
 
-    # Try batch export of all slides as PNG via LibreOffice
+    # Wenn keine Sektionen: Auto-Module aus Slide-Titeln ableiten
+    if not sections:
+        slides = auto_assign_modules(slides)
+
+    # Slide-Bilder via LibreOffice exportieren
+    export_slide_images(pptx_path, output_dir, slides)
+
+    return slides
+
+
+def extract_sections(prs):
+    """PPTX-Sektionen aus der Presentation extrahieren"""
+    sections = {}
+    try:
+        from lxml import etree
+        ns = {'p14': 'http://schemas.microsoft.com/office/powerpoint/2010/main',
+              'p': 'http://schemas.openxmlformats.org/presentationml/2006/main'}
+        pres_xml = prs.presentation.element
+        for ext in pres_xml.findall('.//p:extLst/p:ext', ns):
+            sec_lst = ext.findall('.//p14:sectionLst/p14:section', ns)
+            if not sec_lst:
+                sec_lst = ext.findall('.//{http://schemas.microsoft.com/office/powerpoint/2010/main}section')
+            slide_idx = 0
+            for sec in sec_lst:
+                sec_name = sec.get('name', '').strip()
+                if not sec_name:
+                    continue
+                slide_ids = sec.findall('.//{http://schemas.microsoft.com/office/powerpoint/2010/main}sldId')
+                if slide_ids:
+                    for sid in slide_ids:
+                        sections[slide_idx] = sec_name
+                        slide_idx += 1
+                else:
+                    sections[slide_idx] = sec_name
+                    slide_idx += 1
+    except Exception:
+        pass
+    return sections
+
+
+def auto_assign_modules(slides):
+    """Slides automatisch in Module gruppieren basierend auf Inhalt"""
+    if len(slides) <= 3:
+        for s in slides:
+            s['module'] = 'Hauptteil'
+        return slides
+
+    # Erste Folie = Einleitung, letzte = Zusammenfassung
+    # Rest in Gruppen von 3-4 aufteilen
+    total = len(slides)
+    slides[0]['module'] = 'Einleitung'
+
+    # Mittlere Slides gruppieren
+    middle = slides[1:-1] if total > 2 else slides[1:]
+    group_size = max(2, min(4, len(middle) // 3 + 1))
+    mod_num = 1
+
+    for idx, s in enumerate(middle):
+        if idx % group_size == 0:
+            mod_num = (idx // group_size) + 1
+        s['module'] = f'Modul {mod_num}: {s["title"][:40]}' if idx % group_size == 0 else f'Modul {mod_num}'
+
+    if total > 2:
+        slides[-1]['module'] = 'Zusammenfassung'
+
+    return slides
+
+
+def export_slide_images(pptx_path, output_dir, slides):
+    """Slide-Bilder via LibreOffice PDF-Export + pdftoppm"""
     try:
         import subprocess
-        result = subprocess.run(
-            ['libreoffice', '--headless', '--convert-to', 'png',
-             '--outdir', output_dir, pptx_path],
-            capture_output=True, timeout=120
-        )
-        # LibreOffice exports single file for multi-slide, use pdf intermediate
-        # Better approach: convert to PDF first, then split pages
         pdf_path = os.path.join(output_dir, os.path.splitext(os.path.basename(pptx_path))[0] + '.pdf')
         subprocess.run(
             ['libreoffice', '--headless', '--convert-to', 'pdf',
@@ -69,31 +126,25 @@ def parse_pptx(pptx_path, output_dir):
             capture_output=True, timeout=120
         )
         if os.path.exists(pdf_path):
-            # Use pdftoppm or similar to split PDF into PNGs
             subprocess.run(
                 ['pdftoppm', '-png', '-r', '300', pdf_path,
                  os.path.join(output_dir, 'slide')],
                 capture_output=True, timeout=120
             )
-            # Map generated images to slides
             for slide_data in slides:
                 num = slide_data['slide_number']
-                # pdftoppm names files as slide-01.png, slide-02.png etc
                 for pattern in [f'slide-{num:02d}.png', f'slide-{num}.png', f'slide-{num:03d}.png']:
                     img_path = os.path.join(output_dir, pattern)
                     if os.path.exists(img_path):
                         slide_data['image_file'] = img_path
                         break
-            # Cleanup PDF
             os.remove(pdf_path)
     except Exception:
-        pass  # Images optional, text is primary
-
-    return slides
+        pass
 
 
 def extract_text_only(pptx_path):
-    """Fallback when python-pptx not installed — extract via zip"""
+    """Fallback ohne python-pptx"""
     import zipfile, xml.etree.ElementTree as ET
     slides = []
     try:
@@ -104,7 +155,6 @@ def extract_text_only(pptx_path):
                     tree = ET.parse(f)
                 texts = [el.text for el in tree.iter() if el.text and el.text.strip()]
                 title = texts[0][:80] if texts else f'Folie {i+1}'
-                # Try notes
                 notes = ''
                 nf = sf.replace('slides/slide', 'notesSlides/notesSlide')
                 if nf in z.namelist():
@@ -116,11 +166,12 @@ def extract_text_only(pptx_path):
                     'title': title,
                     'text': '\n'.join(texts),
                     'notes': notes,
+                    'module': None,
                     'image_file': None
                 })
     except Exception as e:
-        slides = [{'slide_number': 1, 'title': 'Parse-Fehler', 'text': str(e), 'notes': '', 'image_file': None}]
-    return slides
+        slides = [{'slide_number': 1, 'title': 'Parse-Fehler', 'text': str(e), 'notes': '', 'module': None, 'image_file': None}]
+    return auto_assign_modules(slides)
 
 
 if __name__ == '__main__':
