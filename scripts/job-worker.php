@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando.de — Async Job Worker v1.0
- * Verarbeitet async_jobs Queue (VSL Render, etc.)
+ * glulando.de — Async Job Worker v1.1
+ * Verarbeitet async_jobs Queue (VSL Render, PPTX Render, etc.)
  * Aufruf: php scripts/job-worker.php
  * Cron: */5 * * * * (alle 5 Minuten)
  */
@@ -28,6 +28,9 @@ use Glulando\Services\AiService;
 use Glulando\Services\TtsService;
 use Glulando\Services\VideoRenderService;
 use Glulando\Services\BunnyService;
+
+// Processors laden
+require_once __DIR__ . '/pptx-render-processor.php';
 
 $db = Database::getInstance();
 $maxJobs = 3; // pro Durchlauf
@@ -62,7 +65,8 @@ foreach ($jobs as $job) {
         $payload = json_decode($job->payload, true) ?: [];
 
         $result = match ($job->job_type) {
-            'vsl_render' => processVslRender($db, $job->webapp_id, $job->user_id, $payload),
+            'vsl_render'  => processVslRender($db, $job->webapp_id, $job->user_id, $payload),
+            'pptx_render' => processPptxRender($db, $job->webapp_id, $job->user_id, $payload),
             default => ['success' => false, 'error' => "Unbekannter Job-Typ: {$job->job_type}"],
         };
 
@@ -155,7 +159,6 @@ function processVslRender(Database $db, int $webappId, int $userId, array $p): a
     echo "  TTS ({$voiceProvider})...\n";
     $tts = TtsService::create($webappId, $voiceProvider);
     if (!$tts) {
-        // Fallback: naechsten verfuegbaren Provider probieren
         $fallbacks = ['openai', 'google', 'elevenlabs'];
         foreach ($fallbacks as $fb) {
             if ($fb === $voiceProvider) continue;
@@ -227,11 +230,9 @@ function processVslRender(Database $db, int $webappId, int $userId, array $p): a
         $steps[] = 'no_bunny';
     }
 
-    // Aufraeumen
     @unlink($audioPath);
     @unlink($videoResult['file']);
 
-    // DB aktualisieren
     $newStatus = $videoUrl ? 'published' : 'draft';
     $db->execute(
         "UPDATE vsls SET video_url = ?, voice_provider = ?, duration_minutes = ?, status = ? WHERE id = ?",
