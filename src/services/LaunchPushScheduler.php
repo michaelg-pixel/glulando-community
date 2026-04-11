@@ -1,12 +1,10 @@
 <?php
 /**
- * glulando.de — Launch Push Scheduler + Auto-Slot-Increment v1.0
+ * glulando.de — Launch Push Scheduler + Auto-Slot-Increment v1.1
+ * v1.1: Launch 11.06.2026 19:00, Video statt Webinar, 7+7 Tage, 200 Lizenzen
  *
  * Cron: GET /api/v1/cron/launch?secret=CRON_SECRET
- * Laeuft 1x taeglich (CloudPanel Cronjob).
- *
- * 1. Auto-Increment: Zaehlt neue DS24-Payments im audit_log seit letztem Check
- * 2. Push-Serie: Sendet vordefinierte Push-Nachrichten basierend auf Launch-Offset
+ * Empfohlen: alle 2 Stunden via CloudPanel Cronjob
  */
 
 namespace Glulando\Services;
@@ -17,57 +15,68 @@ class LaunchPushScheduler
 {
     private Database $db;
 
-    // ══════════════════════════════════════════════════
-    // LAUNCH CONFIG — hier anpassen
-    // ══════════════════════════════════════════════════
-    private const LAUNCH_DATE = '2026-06-01';
+    private const LAUNCH_DATE = '2026-06-11';
+    private const LAUNCH_HOUR = 19;
 
     // Push-Serie: day_offset relativ zum Launch-Tag (0 = Launch-Tag)
     private const PUSH_SERIES = [
-        ['offset' => 0, 'hour' => 9, 'title' => "\xF0\x9F\x94\x93 Der Lifetime Deal ist LIVE!",
-         'body' => "Nur 100 Plaetze verfuegbar — 499\xE2\x82\xAC einmalig, lebenslang Zugang. Jetzt in der Community sichern!",
-         'tag' => 'launch-day1'],
+        // ══ WELLE 1: Tag 0–6 (100 Lizenzen) ══
 
-        ['offset' => 0, 'hour' => 18, 'title' => "\xF0\x9F\x94\xA5 Bereits ueber 30 Plaetze vergeben!",
-         'body' => "Der Ansturm ist riesig. Schau dir das Angebotsvideo in der Community an, bevor es zu spaet ist.",
-         'tag' => 'launch-day1-evening'],
+        ['offset' => 0, 'hour' => 19, 'title' => "\xF0\x9F\x94\x93 DER LIFETIME DEAL IST LIVE!",
+         'body' => "Nur 100 Lizenzen \xe2\x80\x94 499\xe2\x82\xac einmalig, lebenslanger Zugang. Schau dir jetzt das Video in der Community an!",
+         'tag' => 'launch-live'],
 
-        ['offset' => 2, 'hour' => 10, 'title' => "\xF0\x9F\x8E\xAC Live-Webinar: Alles ueber die Plattform",
-         'body' => "Heute Abend zeige ich dir live, was alles moeglich ist. Sei dabei!",
-         'tag' => 'launch-day3-webinar'],
+        ['offset' => 1, 'hour' => 10, 'title' => "\xF0\x9F\x94\xa5 Die ersten Plaetze sind schon weg!",
+         'body' => "Gestern Abend ging es los und der Ansturm ist real. Schau dir das Angebotsvideo an, bevor es zu spaet ist.",
+         'tag' => 'launch-d1-morning'],
 
-        ['offset' => 4, 'hour' => 10, 'title' => "\xE2\x9C\x85 Was andere Members sagen...",
-         'body' => "Schau dir die ersten Erfahrungsberichte an — echte Resultate in nur wenigen Tagen!",
-         'tag' => 'launch-day5-social'],
+        ['offset' => 2, 'hour' => 11, 'title' => "\xF0\x9F\x92\xac Was die ersten Kaeufer sagen...",
+         'body' => "Echte Stimmen aus der Community. Schau rein und ueberzeug dich selbst!",
+         'tag' => 'launch-d2-social'],
 
-        ['offset' => 5, 'hour' => 10, 'title' => "\u26A1 Nur noch wenige Plaetze!",
-         'body' => "Der Lifetime Deal laeuft bald aus. Wer jetzt nicht zuschlaegt, zahlt spaeter deutlich mehr.",
-         'tag' => 'launch-day6-urgency'],
+        ['offset' => 3, 'hour' => 10, 'title' => "\xE2\x9A\xa1 Halbzeit \xe2\x80\x94 ueber die Haelfte vergeben!",
+         'body' => "Die Lizenzen gehen schneller weg als gedacht. Wer noch rein will: jetzt ist der Moment.",
+         'tag' => 'launch-d3-halfpoint'],
 
-        ['offset' => 5, 'hour' => 20, 'title' => "\u23F0 Letzte 24 Stunden!",
-         'body' => "Morgen Abend schliesst der Lifetime Deal fuer immer. 499\xE2\x82\xAC — dann nie wieder.",
-         'tag' => 'launch-day6-countdown'],
+        ['offset' => 4, 'hour' => 18, 'title' => "\xF0\x9F\x92\xa1 3 Gruende warum der Lifetime Deal sich lohnt",
+         'body' => "1 Zahlung, lebenslang Zugang, alle Updates inklusive. Schau dir das Video in der Community an.",
+         'tag' => 'launch-d4-reasons'],
 
-        ['offset' => 6, 'hour' => 9, 'title' => "\xF0\x9F\x9A\xA8 LETZTER TAG — Lifetime Deal endet HEUTE!",
-         'body' => "Heute Abend 23:59 Uhr ist Schluss. Danach nur noch Monatsabo. Jetzt letzte Chance sichern!",
-         'tag' => 'launch-day7-final'],
+        ['offset' => 5, 'hour' => 10, 'title' => "\xE2\x9A\xa0\xef\xb8\x8f Nur noch wenige Plaetze der 1. Welle!",
+         'body' => "Die 100 Lizenzen sind fast weg. Wer jetzt nicht zuschlaegt, muss auf die 2. Welle warten \xe2\x80\x94 falls es eine gibt.",
+         'tag' => 'launch-d5-urgency'],
 
-        ['offset' => 6, 'hour' => 21, 'title' => "\xE2\x8F\xB3 Noch 3 Stunden!",
-         'body' => "Um Mitternacht ist es vorbei. Wer den Lifetime Deal noch will, muss JETZT handeln.",
-         'tag' => 'launch-day7-3h'],
+        ['offset' => 6, 'hour' => 10, 'title' => "\xF0\x9F\x9A\xa8 LETZTER TAG der 1. Welle!",
+         'body' => "Heute Abend 23:59 Uhr schliessen die ersten 100 Lizenzen. Danach erstmal Schluss.",
+         'tag' => 'launch-d6-final-morning'],
 
-        // Zweite Welle (3 Tage nach Ende)
-        ['offset' => 9, 'hour' => 10, 'title' => "\xF0\x9F\x8E\x89 Ueberraschung: 100 weitere Plaetze freigeschaltet!",
-         'body' => "Aufgrund der riesigen Nachfrage: Nochmal 100 Lifetime-Zugaenge — aber nur fuer 3 Tage!",
-         'tag' => 'launch-wave2-open'],
+        ['offset' => 6, 'hour' => 20, 'title' => "\xe2\x8f\xb3 Noch 4 Stunden!",
+         'body' => "Um Mitternacht sind die ersten 100 Lizenzen geschlossen. Letzte Chance fuer 499\xe2\x82\xac Lifetime!",
+         'tag' => 'launch-d6-final-evening'],
 
-        ['offset' => 11, 'hour' => 10, 'title' => "\xF0\x9F\x9B\x91 Letzte Plaetze der 2. Welle!",
-         'body' => "Morgen ist endgueltig Schluss. Danach gibt es den Lifetime Deal nie wieder.",
-         'tag' => 'launch-wave2-urgency'],
+        // ══ PAUSE: Tag 7-8 (kein Push — Spannung aufbauen) ══
 
-        ['offset' => 12, 'hour' => 9, 'title' => "\xF0\x9F\x94\x92 ENDGUELTIG LETZTER TAG",
-         'body' => "Nach heute gibt es nur noch das Monatsabo. 499\xE2\x82\xAC Lifetime — jetzt oder nie.",
-         'tag' => 'launch-wave2-final'],
+        // ══ WELLE 2: Tag 9–15 (weitere 100 Lizenzen = 200 total) ══
+
+        ['offset' => 9, 'hour' => 10, 'title' => "\xF0\x9F\x8E\x89 ZWEITE WELLE: 100 weitere Lizenzen!",
+         'body' => "Aufgrund der riesigen Nachfrage: Nochmal 100 Lifetime-Zugaenge fuer 499\xe2\x82\xac. Aber nur fuer 7 Tage!",
+         'tag' => 'launch-w2-open'],
+
+        ['offset' => 11, 'hour' => 10, 'title' => "\xF0\x9F\x92\xaa Die 2. Welle laeuft \xe2\x80\x94 greif zu!",
+         'body' => "Wer beim ersten Mal gezuegert hat: Das ist deine zweite und letzte Chance auf den Lifetime Deal.",
+         'tag' => 'launch-w2-reminder'],
+
+        ['offset' => 13, 'hour' => 10, 'title' => "\xE2\x9A\xa1 Nur noch wenige der 200 Lizenzen uebrig!",
+         'body' => "Wenn alle 200 weg sind, ist Schluss. Fuer immer. Danach gibt es nur noch das Monatsabo.",
+         'tag' => 'launch-w2-urgency'],
+
+        ['offset' => 14, 'hour' => 10, 'title' => "\xF0\x9F\x94\x92 ALLERLETZTER TAG \xe2\x80\x94 499\xe2\x82\xac Lifetime endet HEUTE!",
+         'body' => "Heute 23:59 Uhr ist endgueltig Schluss. Danach nie wieder zu diesem Preis. Jetzt oder nie!",
+         'tag' => 'launch-w2-final-morning'],
+
+        ['offset' => 14, 'hour' => 21, 'title' => "\xe2\x8f\xb0 Noch 3 Stunden \xe2\x80\x94 dann ist der Deal Geschichte!",
+         'body' => "Um Mitternacht schliesst der Lifetime Deal fuer immer. 499\xe2\x82\xac, lebenslang. Letzte Chance.",
+         'tag' => 'launch-w2-final-evening'],
     ];
 
     public function __construct()
@@ -75,26 +84,20 @@ class LaunchPushScheduler
         $this->db = Database::getInstance();
     }
 
-    /**
-     * Main cron entry — call daily
-     */
     public function run(): array
     {
         $results = [];
         $results['slots'] = $this->autoIncrementSlots();
         $results['pushes'] = $this->sendScheduledPushes();
+        $results['soldout'] = $this->checkSoldOut();
         return $results;
     }
 
-    /**
-     * 1. Auto-Increment: Count new DS24 payments since last check
-     */
     private function autoIncrementSlots(): array
     {
         $lastCheck = $this->getSetting('launch_slot_last_check');
         $since = $lastCheck ?: '2026-01-01 00:00:00';
 
-        // Count new payment events in audit_log
         $rows = $this->db->query(
             "SELECT COUNT(*) as cnt FROM audit_log
              WHERE action = 'member_ds24_ipn'
@@ -110,21 +113,58 @@ class LaunchPushScheduler
         }
 
         $this->setSetting('launch_slot_last_check', date('Y-m-d H:i:s'));
-
         return ['new_sales' => $newSales, 'since' => $since];
     }
 
     /**
-     * 2. Push-Serie: Send scheduled pushes based on day offset
+     * Check if all 200 sold — if yes, stop all future pushes
      */
+    private function checkSoldOut(): array
+    {
+        $total = (int)$this->getSetting('launch_slots_total');
+        $sold  = (int)$this->getSetting('launch_slots_sold');
+
+        if ($sold >= $total && $total > 0) {
+            // Send one final "sold out" push if not already sent
+            $sentLog = json_decode($this->getSetting('launch_pushes_sent') ?: '[]', true);
+            if (!in_array('launch-soldout', $sentLog)) {
+                $webapps = $this->db->query("SELECT id FROM webapps WHERE status = 'active'");
+                $push = new PushService();
+                foreach ($webapps as $wa) {
+                    $wid = is_object($wa) ? (int)$wa->id : (int)$wa['id'];
+                    $push->sendToWebApp($wid, [
+                        'title' => "\xF0\x9F\x9B\x91 AUSVERKAUFT \xe2\x80\x94 Alle {$total} Lizenzen vergeben!",
+                        'body'  => "Der Lifetime Deal ist Geschichte. Danke an alle die dabei sind! Wer es verpasst hat: Warteliste fuer das Monatsabo ist offen.",
+                        'url'   => '/dashboard',
+                        'tag'   => 'launch-soldout',
+                    ]);
+                }
+                $sentLog[] = 'launch-soldout';
+                $this->setSetting('launch_pushes_sent', json_encode($sentLog));
+                return ['sold_out' => true, 'push_sent' => true];
+            }
+            return ['sold_out' => true, 'push_sent' => false];
+        }
+        return ['sold_out' => false];
+    }
+
     private function sendScheduledPushes(): array
     {
+        $total = (int)$this->getSetting('launch_slots_total');
+        $sold  = (int)$this->getSetting('launch_slots_sold');
+        if ($sold >= $total && $total > 0) return ['skipped' => 'sold_out'];
+
         $launchDate = new \DateTime(self::LAUNCH_DATE);
         $today = new \DateTime('today');
-        $dayOffset = (int)$today->diff($launchDate)->format('%r%a');
-        // dayOffset is negative before launch, 0 on launch day, positive after
-        $dayOffset = -$dayOffset; // flip: 0 = launch, 1 = day after, etc.
+        $diff = $launchDate->diff($today);
+        $dayOffset = (int)$diff->format('%r%a');
+        $dayOffset = -$dayOffset;
         $currentHour = (int)date('H');
+
+        // Before launch hour on launch day — don't send yet
+        if ($dayOffset === 0 && $currentHour < self::LAUNCH_HOUR) {
+            return ['day_offset' => 0, 'waiting' => 'before_launch_hour', 'sent' => []];
+        }
 
         $sent = [];
         $sentLog = json_decode($this->getSetting('launch_pushes_sent') ?: '[]', true);
@@ -134,20 +174,18 @@ class LaunchPushScheduler
             if ($currentHour < $push['hour']) continue;
             if (in_array($push['tag'], $sentLog)) continue;
 
-            // Find all active webapps to broadcast
             $webapps = $this->db->query("SELECT id FROM webapps WHERE status = 'active'");
             $pushService = new PushService();
 
             foreach ($webapps as $wa) {
                 $wid = is_object($wa) ? (int)$wa->id : (int)$wa['id'];
-                $payload = [
-                    'title' => $push['title'],
-                    'body'  => $push['body'],
-                    'url'   => '/dashboard',
-                    'tag'   => $push['tag'],
-                ];
                 try {
-                    $pushService->sendToWebApp($wid, $payload);
+                    $pushService->sendToWebApp($wid, [
+                        'title' => $push['title'],
+                        'body'  => $push['body'],
+                        'url'   => '/dashboard',
+                        'tag'   => $push['tag'],
+                    ]);
                 } catch (\Throwable $e) {
                     error_log("[LaunchPush] Error webapp {$wid}: " . $e->getMessage());
                 }
