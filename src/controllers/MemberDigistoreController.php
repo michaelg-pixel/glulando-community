@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Member Digistore24 Webhook Controller v2.6
+ * glulando.de — Member Digistore24 Webhook Controller v2.7
+ * v2.7: + AI Learning Path Kauf/Refund (custom=lp_{id})
  * v2.6: Fix Idempotenz — Event-Typ im Dedup-Key (payment/refund gleiche order_id)
  * v2.5: Fix Refund-Edge-Case — Fallback via order_id in course_enrollments
  * v2.4: + Tier-basierter Kursverkauf (custom=course_{id} + Preisstufen)
@@ -20,6 +21,7 @@ use Glulando\Services\CreditService;
 use Glulando\Services\MailService;
 use Glulando\Services\ProductDeliveryService;
 use Glulando\Services\DigistoreTrackingService;
+use Glulando\Services\LearningPathPaymentHandler;
 
 class MemberDigistoreController
 {
@@ -75,6 +77,11 @@ class MemberDigistoreController
 
         $custom = $data['custom'] ?? '';
 
+        // === v2.7: AI LEARNING PATH (custom=lp_{id}) ===
+        if (str_starts_with($custom, 'lp_')) {
+            if (LearningPathPaymentHandler::handleDigistorePayment($data, $webappId)) return;
+        }
+
         // === BOOKING CHECKOUT (custom=booking_{id}) ===
         if (str_starts_with($custom, 'booking_')) {
             $bookingId = (int)substr($custom, 8);
@@ -120,9 +127,6 @@ class MemberDigistoreController
         $this->enrollMember($email, $firstName, $lastName, $orderId, $course, $webappId, $mapping);
     }
 
-    /**
-     * Shared: Member anlegen/finden + Kurs freischalten + E-Mail senden
-     */
     private function enrollMember(string $email, string $firstName, string $lastName, string $orderId, ?object $course, int $webappId, ?object $mapping = null): void
     {
         $webapp = $this->db->queryOne("SELECT tenant_id, subdomain, name FROM webapps WHERE id = ?", [$webappId]);
@@ -187,6 +191,11 @@ class MemberDigistoreController
         $custom = $data['custom'] ?? '';
         if (empty($email)) return;
 
+        // v2.7: Learning Path Refund
+        if (str_starts_with($custom, 'lp_')) {
+            if (LearningPathPaymentHandler::handleDigistorePayment($data, $webappId)) return;
+        }
+
         // Credit-Refund
         $creditPkg = $this->db->queryOne("SELECT id, credits, name FROM credit_packages WHERE digistore_product_id = ? AND active = 1 AND (webapp_id = ? OR webapp_id IS NULL) ORDER BY webapp_id DESC LIMIT 1", [$productId, $webappId]);
         $webapp = $this->db->queryOne("SELECT tenant_id FROM webapps WHERE id = ?", [$webappId]);
@@ -195,7 +204,6 @@ class MemberDigistoreController
         if (!$user) return;
         if ($creditPkg) { (new CreditService())->deduct($user->id, $webappId, (int) $creditPkg->credits, 'refund', "Digistore24 Refund: -{$creditPkg->credits} Credits ({$creditPkg->name})"); return; }
 
-        // 1. Kurs-ID aus custom-Parameter (bevorzugt)
         if (str_starts_with($custom, 'course_')) {
             $courseId = (int)substr($custom, 7);
             if ($courseId) {
@@ -205,7 +213,6 @@ class MemberDigistoreController
             }
         }
 
-        // 2. Fallback: Enrollment ueber order_id finden (wenn custom fehlt)
         if (!empty($orderId)) {
             $enrollment = $this->db->queryOne(
                 "SELECT course_id FROM course_enrollments WHERE order_id = ? AND user_id = ? AND webapp_id = ? AND source = 'digistore24'",
@@ -218,7 +225,6 @@ class MemberDigistoreController
             }
         }
 
-        // 3. Direkter Kurs-Refund (1:1 Produkt-Mapping)
         $course = $this->db->queryOne("SELECT id FROM courses WHERE webapp_id = ? AND digistore_product_id = ?", [$webappId, $productId]);
         if ($course) {
             (new ProductDeliveryService())->revokeCourse((int)$user->id, (int)$course->id, $webappId);
