@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando.de — Agent System Prompt Builder v2.3
+ * glulando.de — Agent System Prompt Builder v2.4
+ * v2.4: + LearningPathAgentContext (AI-kuratierte Lernpfade)
  * v2.3: i18n — Sprache aus coaching_agent_config.language / webapps.language
- *        Nischen-Prompts werden mit Sprach-Override versehen statt komplett uebersetzt
  * v2.2: + SpaceRecommendationContext
  * v2.1: SalesIntelligencePrompt
  * v2.0: Kurs-Kontext
@@ -70,6 +70,7 @@ class AgentSystemPromptBuilder
 
         try { $prompt .= SalesIntelligencePrompt::build($webappId, $userId); } catch (\Throwable $e) { error_log("SalesIntelligence Error: " . $e->getMessage()); }
         try { $prompt .= SpaceRecommendationContext::forAgent($webappId, $userId); } catch (\Throwable $e) { error_log("SpaceRecommendation Error: " . $e->getMessage()); }
+        try { $prompt .= LearningPathAgentContext::build($webappId, $userId ?? 0); } catch (\Throwable $e) { error_log("LearningPath Error: " . $e->getMessage()); }
 
         return $prompt;
     }
