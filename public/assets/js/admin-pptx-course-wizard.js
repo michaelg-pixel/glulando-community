@@ -1,7 +1,8 @@
 /**
- * glulando.de — PPTX Course Wizard v1.2
+ * glulando.de — PPTX Course Wizard v1.3
+ * v1.3: FIX — Token wird per getValidToken() bei JEDEM Request frisch gelesen
+ *       (verhindert Logout nach langer Kurs-Erstellung via PPTX)
  * v1.2: Slide-by-Slide Script-Generierung (kein Timeout), Wort-Counter
- * Upload PowerPoint → Preview Slides → Edit Scripts → Generate Course
  */
 
 window.PptxCourseWizard = {
@@ -12,6 +13,13 @@ window.PptxCourseWizard = {
     close() {
         const o = document.getElementById('pcw-overlay');
         if (o) { o.classList.remove('pcw-visible'); setTimeout(() => o.remove(), 300); }
+    },
+
+    // Immer den aktuellen Token holen (State.token > localStorage)
+    _token() {
+        return (typeof window.getValidToken === 'function')
+            ? window.getValidToken()
+            : (typeof State !== 'undefined' && State.token) || localStorage.getItem('gl_token') || '';
     },
 
     _renderOverlay() {
@@ -55,15 +63,22 @@ window.PptxCourseWizard = {
         try {
             const xhr = new XMLHttpRequest();
             xhr.upload.onprogress = e => { if (e.lengthComputable) { const p = Math.round(e.loaded/e.total*100); fill.style.width=p+'%'; text.textContent=`Upload: ${p}%`; } };
-            const resp = await new Promise((res,rej) => {
-                xhr.onload = () => res(JSON.parse(xhr.responseText)); xhr.onerror = () => rej(new Error('Upload fehlgeschlagen'));
-                xhr.open('POST','/api/v1/admin/pptx-course/upload'); xhr.setRequestHeader('Authorization','Bearer '+localStorage.getItem('gl_token')); xhr.send(fd);
+            const resp = await new Promise((res, rej) => {
+                xhr.onload = () => {
+                    try { res(JSON.parse(xhr.responseText)); }
+                    catch (e) { rej(new Error('Server-Antwort konnte nicht gelesen werden')); }
+                };
+                xhr.onerror = () => rej(new Error('Upload fehlgeschlagen'));
+                xhr.open('POST', '/api/v1/admin/pptx-course/upload');
+                // Token immer frisch lesen
+                xhr.setRequestHeader('Authorization', 'Bearer ' + this._token());
+                xhr.send(fd);
             });
             if (!resp.success) throw new Error(resp.message || 'Fehler');
             this.jobId = resp.data.job_id; this.slides = resp.data.slides || []; this.courseTitle = resp.data.course_title || 'Neuer Kurs';
-            fill.style.width='100%'; text.textContent=`${this.slides.length} Folien erkannt!`;
+            fill.style.width = '100%'; text.textContent = `${this.slides.length} Folien erkannt!`;
             setTimeout(() => this._showSlidesStep(), 800);
-        } catch (e) { text.textContent='\u274c '+e.message; document.getElementById('pcw-dropzone').style.display=''; }
+        } catch (e) { text.textContent = '\u274c ' + e.message; document.getElementById('pcw-dropzone').style.display = ''; }
     },
 
     _showSlidesStep() {
@@ -96,14 +111,14 @@ window.PptxCourseWizard = {
                 <div class="pcw-slide-header">
                     <span class="pcw-slide-num">${i+1}</span>
                     <input type="text" class="pcw-slide-title" value="${this._esc(title)}" data-field="lesson_title" data-id="${s.id}">
-                    ${wc>0?`<span class="pcw-badge" style="font-size:11px;margin-left:auto" data-wc="${i}">${wc} W.</span>`:''}
+                    ${wc > 0 ? `<span class="pcw-badge" style="font-size:11px;margin-left:auto" data-wc="${i}">${wc} W.</span>` : ''}
                 </div>
-                ${s.slide_image_url?`<img src="${s.slide_image_url}" class="pcw-slide-img" alt="Folie ${i+1}">`:''}
+                ${s.slide_image_url ? `<img src="${s.slide_image_url}" class="pcw-slide-img" alt="Folie ${i+1}">` : ''}
                 <div class="pcw-slide-fields">
                     <label>Modul</label>
                     <input type="text" class="pcw-input-sm" value="${this._esc(modTitle)}" data-field="module_title" data-id="${s.id}">
                     <label>Voiceover-Script</label>
-                    <textarea class="pcw-script-area" rows="${wc>100?6:3}" data-field="tts_script" data-id="${s.id}" placeholder="Text f&uuml;r das Voiceover...">${this._esc(notes)}</textarea>
+                    <textarea class="pcw-script-area" rows="${wc > 100 ? 6 : 3}" data-field="tts_script" data-id="${s.id}" placeholder="Text f&uuml;r das Voiceover...">${this._esc(notes)}</textarea>
                 </div>
             </div>`;
         });
@@ -118,11 +133,11 @@ window.PptxCourseWizard = {
     _updateWordInfo() {
         const info = document.getElementById('pcw-word-info'); if (!info) return;
         let total = 0;
-        document.querySelectorAll('[data-field="tts_script"]').forEach(ta => { total += (ta.value||'').split(/\s+/).filter(w=>w).length; });
-        info.textContent = total>0 ? `Aktuell: ${total.toLocaleString('de')} W\u00f6rter (~${Math.round(total/150)} Min Sprechzeit)` : '';
+        document.querySelectorAll('[data-field="tts_script"]').forEach(ta => { total += (ta.value || '').split(/\s+/).filter(w => w).length; });
+        info.textContent = total > 0 ? `Aktuell: ${total.toLocaleString('de')} W\u00f6rter (~${Math.round(total / 150)} Min Sprechzeit)` : '';
     },
 
-    /** v1.2: Slide-by-Slide — kein Cloudflare Timeout mehr */
+    /** v1.3: Token wird pro Slide-Request frisch gelesen — kein abgelaufener Token mehr */
     async _generateScriptsSlideBySlide() {
         const btn = document.getElementById('pcw-gen-btn');
         const progWrap = document.getElementById('pcw-gen-progress');
@@ -134,23 +149,46 @@ window.PptxCourseWizard = {
         const totalWords = parseInt(document.getElementById('pcw-word-target')?.value || '3000');
         const n = this.slides.length;
         const wps = Math.round(totalWords / n);
-        const token = localStorage.getItem('gl_token');
         let totalGen = 0, done = 0, failed = 0;
 
         for (let i = 0; i < n; i++) {
             const slideNum = this.slides[i].slide_number || (i + 1);
             if (progStatus) progStatus.textContent = `Folie ${slideNum}/${n} wird generiert...`;
-            if (progFill) progFill.style.width = Math.round((i/n)*100) + '%';
+            if (progFill) progFill.style.width = Math.round((i / n) * 100) + '%';
+
+            // v1.3 FIX: Token bei jeder Iteration frisch lesen
+            const currentToken = this._token();
 
             try {
                 const r = await fetch(`/api/v1/admin/pptx-course/generate-script-single/${this.jobId}/${slideNum}`, {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
+                    headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + currentToken },
                     body: JSON.stringify({ tone: 'professionell', language: 'de', words_per_slide: wps })
                 });
+
+                // Bei 401: Token aktualisieren und einmal wiederholen
+                if (r.status === 401) {
+                    if (typeof API !== 'undefined') await API.refreshToken().catch(() => {});
+                    const retryToken = this._token();
+                    const r2 = await fetch(`/api/v1/admin/pptx-course/generate-script-single/${this.jobId}/${slideNum}`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + retryToken },
+                        body: JSON.stringify({ tone: 'professionell', language: 'de', words_per_slide: wps })
+                    });
+                    if (!r2.ok) { failed++; continue; }
+                    const j2 = await r2.json();
+                    if (j2.success && j2.data?.script) {
+                        const ta = document.querySelector(`[data-field="tts_script"][data-id="${this.slides[i].id}"]`);
+                        if (ta) { ta.value = j2.data.script; ta.rows = Math.max(3, Math.ceil(j2.data.script.length / 200)); }
+                        totalGen += j2.data.word_count || 0;
+                        this.slides[i].tts_script = j2.data.script;
+                        done++;
+                    } else { failed++; }
+                    continue;
+                }
+
                 const j = await r.json();
                 if (j.success && j.data?.script) {
-                    // Update textarea live
                     const ta = document.querySelector(`[data-field="tts_script"][data-id="${this.slides[i].id}"]`);
                     if (ta) { ta.value = j.data.script; ta.rows = Math.max(3, Math.ceil(j.data.script.length / 200)); }
                     totalGen += j.data.word_count || 0;
@@ -171,19 +209,22 @@ window.PptxCourseWizard = {
         const cards = document.querySelectorAll('.pcw-slide-card'), updates = [];
         cards.forEach((card, i) => {
             const id = card.querySelector('[data-id]')?.dataset.id;
-            updates.push({ id: parseInt(id), slide_number: i+1,
-                lesson_title: card.querySelector('[data-field="lesson_title"]')?.value||'',
-                module_title: card.querySelector('[data-field="module_title"]')?.value||'',
-                tts_script: card.querySelector('[data-field="tts_script"]')?.value||'' });
+            updates.push({
+                id: parseInt(id), slide_number: i + 1,
+                lesson_title: card.querySelector('[data-field="lesson_title"]')?.value || '',
+                module_title: card.querySelector('[data-field="module_title"]')?.value || '',
+                tts_script: card.querySelector('[data-field="tts_script"]')?.value || ''
+            });
         });
         try {
             const r = await fetch(`/api/v1/admin/pptx-course/slides/${this.jobId}`, {
-                method:'PUT', headers:{'Content-Type':'application/json','Authorization':'Bearer '+localStorage.getItem('gl_token')},
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + this._token() },
                 body: JSON.stringify({ slides: updates })
             });
             const j = await r.json(); if (!j.success) throw new Error(j.message);
-            window.showToast?.('Gespeichert!','success');
-        } catch (e) { window.showToast?.(e.message,'error'); }
+            window.showToast?.('Gespeichert!', 'success');
+        } catch (e) { window.showToast?.(e.message, 'error'); }
     },
 
     async _createCourse() {
@@ -191,22 +232,23 @@ window.PptxCourseWizard = {
         const title = document.getElementById('pcw-title')?.value || this.courseTitle;
         try {
             const r = await fetch(`/api/v1/admin/pptx-course/create-course/${this.jobId}`, {
-                method:'POST', headers:{'Content-Type':'application/json','Authorization':'Bearer '+localStorage.getItem('gl_token')},
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + this._token() },
                 body: JSON.stringify({ title })
             });
             const j = await r.json(); if (!j.success) throw new Error(j.message);
             this._showDoneStep(j.data);
-        } catch (e) { window.showToast?.(e.message,'error'); }
+        } catch (e) { window.showToast?.(e.message, 'error'); }
     },
 
     _showDoneStep(data) {
         document.getElementById('pcw-body').innerHTML = `<div class="pcw-done">
             <div style="font-size:48px;margin-bottom:12px">&#127881;</div>
-            <h3>Kurs erstellt!</h3><p><strong>${this._esc(data.title||this.courseTitle)}</strong></p>
+            <h3>Kurs erstellt!</h3><p><strong>${this._esc(data.title || this.courseTitle)}</strong></p>
             <p class="pcw-hint">${data.modules} Module &middot; ${data.lessons} Lektionen</p>
             <div class="pcw-done-actions"><button class="pcw-btn pcw-btn-primary" onclick="PptxCourseWizard.close();Router.navigate('/admin/courses')">&#128218; Zu meinen Kursen</button></div>
         </div>`;
     },
 
-    _esc(s) { return (s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+    _esc(s) { return (s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
 };
