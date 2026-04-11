@@ -1,8 +1,9 @@
 <?php
 /**
- * glulando — Push Notification Routes
+ * glulando — Push Notification Routes v2
+ * v2: + generate-image endpoint
  * Member: vapid-key (public), subscribe/unsubscribe (auth)
- * Admin: test, broadcast, stats
+ * Admin: test, broadcast, stats, generate-image
  */
 
 use Glulando\Controllers\PushController;
@@ -25,5 +26,6 @@ return function ($router) {
         $r->post('/test', [PushController::class, 'testPush']);
         $r->post('/broadcast', [PushController::class, 'broadcast']);
         $r->get('/stats', [PushController::class, 'stats']);
+        $r->post('/generate-image', [PushController::class, 'generateImage']);
     }, [new AuthMiddleware(), RoleMiddleware::admin()]);
 };
