@@ -1,7 +1,8 @@
 <?php
 /**
- * glulando.de — VSL Wizard Controller v4.7
- * v4.7: ★ Design-Auswahl (wie Gamma.app) + KI-Bilder ohne Text
+ * glulando.de — VSL Wizard Controller v4.8
+ * v4.8: ★ VSL-Prompt im Stil großer Online-Marketer (Brunson/Kern Style)
+ * v4.7: Design-Auswahl (wie Gamma.app) + KI-Bilder ohne Text
  * v4.6: Umlaute, v4.5: 25 Min, v4.4: max_tokens
  */
 
@@ -133,13 +134,9 @@ class VslWizardController
         if ($action && str_starts_with($action, 'select:')) $msg = substr($action, 7);
         if (empty($msg)) return ['reply'=>'Wähle einen Stil:', 'phase'=>'style', 'state'=>$s, 'style_cards'=>$this->getStyleCards()];
         $s['style'] = $msg;
-        // v4.7: → Design-Auswahl statt direkt Script
         return $this->showDesignPicker($s);
     }
 
-    /**
-     * v4.7: ★ Design-Auswahl wie Gamma.app
-     */
     private function handleDesign(string $msg, ?string $action, array $s, int $wid): array
     {
         if ($action && str_starts_with($action, 'design:')) {
@@ -201,17 +198,56 @@ class VslWizardController
         return $this->showFinalConfirm($s);
     }
 
+    /**
+     * v4.8: ★ High-Converting VSL-Prompt im Stil großer Online-Marketer
+     */
     private function generateScript(array $s, int $wid): array
     {
         $topic = $s['topic'] ?? ''; $dur = (int)($s['duration_minutes'] ?? 10); $wt = $dur * 140;
         $maxTokens = match (true) { $dur <= 5 => 1500, $dur <= 10 => 2500, $dur <= 20 => 3500, default => 3800 };
+        $style = $s['style'] ?? 'Emotional & Storytelling';
         try {
             $ragCtx = $this->getRagContext($wid, $s, $topic);
             $skillCtx = ''; try { $skillCtx = SkillPromptHelper::forWizard($wid, 'vsl'); } catch (\Throwable $e) {}
-            $prompt = "VSL-Skript auf Deutsch. Produkt: \"{$topic}\"\nZielgruppe: " . ($s['audience'] ?? '') . "\nStil: " . ($s['style'] ?? '') . "\n{$dur} Min (~{$wt} Wörter). NUR Sprechtext.\nHOOK > PROBLEM > AGITATION > LÖSUNG > SOCIAL PROOF > CTA > SCARCITY\nDu-Form. Mind. {$wt} Wörter.\nAM ENDE nach %%JSON%%: {\"headline\":\"...\",\"subheadline\":\"...\",\"cta_text\":\"...\",\"exit_popup_text\":\"...\"}";
-            if ($ragCtx) $prompt .= "\n\n" . $ragCtx;
+
+            $sysPrompt = 'Du bist ein Elite-VSL-Copywriter auf dem Niveau von Russell Brunson, Frank Kern und Sam Ovens. '
+                . 'Du schreibst Video Sales Letters, die verkaufen — keine Lehrvideos, keine Tutorials. '
+                . 'Dein Skript ist reiner Sprechtext fuer TTS — KEIN Markdown, KEINE Ueberschriften, KEINE Aufzaehlungen, KEINE Sternchen. '
+                . 'Du schreibst fliessende, gesprochene Sprache in kurzen, punchigen Saetzen. '
+                . 'Jeder Absatz ist ein Gedanke. Pausen entstehen durch Absaetze. '
+                . 'WICHTIG: Das ist ein VSL, KEIN Videokurs. Du lehrst NICHTS. Du verkaufst. '
+                . 'Du oeffnest Loops, erzeugst Neugier, baust Spannung auf und schliesst sie strategisch.';
+
+            $prompt = "Schreibe ein hochkonvertierendes VSL-Skript auf Deutsch.\n\n"
+                . "PRODUKT: \"{$topic}\"\n"
+                . "ZIELGRUPPE: " . ($s['audience'] ?? 'Online-Unternehmer') . "\n"
+                . "STIL: {$style}\n"
+                . "LAENGE: {$dur} Minuten (~{$wt} Woerter). Schreibe MINDESTENS {$wt} Woerter.\n\n"
+                . "STRUKTUR (halte dich exakt daran):\n\n"
+                . "1. PATTERN INTERRUPT & HOOK (erste 30 Sek): Starte mit einer provokanten Frage oder einer mutigen Behauptung, die den Zuschauer sofort fesselt. Kein langweiliges Intro. Kein 'Hallo, mein Name ist'. Direkt rein.\n\n"
+                . "2. STORY & IDENTIFIKATION: Erzaehle eine nachvollziehbare Geschichte. Der Zuschauer muss denken: 'Das bin ja ich!' Zeige, dass du den Schmerz kennst.\n\n"
+                . "3. PROBLEM AGITATION: Bohre in die Wunde. Male das Problem in lebhaften Farben. Zeige die Konsequenzen, wenn nichts passiert. Lass den Zuschauer den Schmerz FUEHLEN.\n\n"
+                . "4. FEHLVERSUCHE & EPIPHANY: Zeige, was alles NICHT funktioniert hat (und warum). Dann der Aha-Moment — die Entdeckung, die alles veraendert hat.\n\n"
+                . "5. DIE LOESUNG (ohne zu viel zu verraten): Stelle das Produkt als den logischen naechsten Schritt vor. Zeige Ergebnisse, nicht Features. Was veraendert sich im Leben des Zuschauers?\n\n"
+                . "6. SOCIAL PROOF & ERGEBNISSE: Konkrete Zahlen, Resultate, Transformationen. 'Stell dir vor...' und 'Was waere, wenn...' Sequenzen.\n\n"
+                . "7. ANGEBOT & STACK: Praesentiere das Angebot als unwiderstehlich. Zeige den Wert jeder einzelnen Komponente. Der Gesamtwert muss das Angebot laecherlich guenstig erscheinen lassen.\n\n"
+                . "8. URGENCY, SCARCITY & CTA: Warum JETZT? Was verliert der Zuschauer, wenn er wartet? Klarer, direkter Call-to-Action.\n\n"
+                . "STILREGELN:\n"
+                . "- Du-Ansprache, direkt und persoenlich\n"
+                . "- Kurze Saetze. Punchig. Wie gesprochen.\n"
+                . "- Rhetorische Fragen einbauen, die zum Nicken bringen\n"
+                . "- Open Loops: 'Gleich zeige ich dir...' / 'Aber dazu kommen wir noch...'\n"
+                . "- Future Pacing: Den Zuschauer seine Transformation ERLEBEN lassen\n"
+                . "- Kontrast nutzen: Vorher vs. Nachher, Alt vs. Neu\n"
+                . "- KEINE Aufzaehlungen oder Listen — alles als Fliesstext\n"
+                . "- KEIN Markdown, KEINE Sternchen, KEINE Hashtags\n"
+                . "- Schreibe wie ein Mensch spricht, nicht wie ein Roboter\n\n"
+                . "AM ENDE nach %%JSON%%:\n{\"headline\":\"...\",\"subheadline\":\"...\",\"cta_text\":\"...\",\"exit_popup_text\":\"...\"}";
+
+            if ($ragCtx) $prompt .= "\n\nKONTEXT:\n" . $ragCtx;
             if ($skillCtx) $prompt .= "\n" . $skillCtx;
-            $result = $this->ai->chat('Elite-VSL-Copywriter. NUR Fließtext, kein Markdown.', [['role'=>'user','content'=>$prompt]], '', $wid, 0.8, $maxTokens);
+
+            $result = $this->ai->chat($sysPrompt, [['role'=>'user','content'=>$prompt]], '', $wid, 0.85, $maxTokens);
             $content = trim($result['content'] ?? '');
             $jsonPos = strrpos($content, '%%JSON%%');
             if ($jsonPos !== false && $jsonPos > 100) { $s['script'] = trim(substr($content, 0, $jsonPos)); $meta = $this->parseJson(trim(substr($content, $jsonPos + 8))); }
@@ -240,7 +276,7 @@ class VslWizardController
 
     private function applyScriptEdit(string $msg, array $s, int $wid): array
     {
-        try { $r = $this->ai->chat('Copywriter.', [['role'=>'user','content'=>"Skript:\n".$s['script']."\n\nÄnderung: ".$msg."\n\nKomplettes Skript:"]], '', $wid, 0.7, 2500); $s['script'] = trim($r['content'] ?? $s['script']); } catch (\Throwable $e) {}
+        try { $r = $this->ai->chat('Du bist ein VSL-Copywriter. Aendere das Skript wie gewuenscht, behalte den verkaufsstarken Ton bei. NUR Fliesstext, kein Markdown.', [['role'=>'user','content'=>"Skript:\n".$s['script']."\n\nÄnderung: ".$msg."\n\nKomplettes Skript:"]], '', $wid, 0.7, 2500); $s['script'] = trim($r['content'] ?? $s['script']); } catch (\Throwable $e) {}
         return $s;
     }
 
