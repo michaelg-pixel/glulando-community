@@ -1,8 +1,8 @@
 /**
- * admin-feed-post-link-fix.js v2.0
+ * admin-feed-post-link-fix.js v2.1
+ * v2.1: FIX "Alle" link → /dashboard statt /community
  * v2.0: Komplett — Widget erstellen falls noetig, Feed bei Community-Switch
  *       neu laden, Posts korrekt auf /posts/:id verlinken
- * v1.0: Nur Link-Fix
  */
 (function(){
 'use strict';
@@ -57,7 +57,6 @@ function renderPosts(el, posts){
 async function loadFeed(webappId){
  var el = document.getElementById('acb-posts-body');
  if(!el){
-  /* Widget erstellen falls nicht vorhanden */
   var side = document.querySelector('.ask-side');
   if(!side) return;
   var box = document.createElement('div');
@@ -68,7 +67,7 @@ async function loadFeed(webappId){
   if(coms && coms.nextSibling) side.insertBefore(box, coms.nextSibling);
   else side.appendChild(box);
   box.querySelector('#acb-feed-link')?.addEventListener('click', function(e){
-   e.preventDefault(); Router.navigate('/community');
+   e.preventDefault(); Router.navigate('/dashboard');
   });
   el = document.getElementById('acb-posts-body');
  }
@@ -99,7 +98,6 @@ function tryInitFeed(){
  }
 }
 
-/* Nach Page-Render pruefen */
 var _initObs = new MutationObserver(function(){
  if(location.pathname !== '/admin/home') return;
  if(document.querySelector('.ask-side') && !document.getElementById('ask-posts-widget')){
@@ -109,7 +107,6 @@ var _initObs = new MutationObserver(function(){
 });
 _initObs.observe(document.body, {childList:true, subtree:true});
 
-/* Route-Wechsel */
 var _lastP = '';
 setInterval(function(){
  var p = location.pathname;
