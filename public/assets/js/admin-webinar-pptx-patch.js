@@ -1,7 +1,8 @@
 /**
- * glulando.de — Webinar PPTX Patch v2.0
+ * glulando.de — Webinar PPTX Patch v2.1
+ * v2.1: FIX close-button pollIv cleanup, FIX title not updated from input
  * v2.0: Slide-by-Slide Scripts, Wortanzahl-Auswahl, TTS/Voice-Auswahl,
- *        Video-Rendering + Progress, Bunny Upload — gleicher Stand wie Kurs-Wizard
+ *        Video-Rendering + Progress, Bunny Upload
  */
 (function() {
     const origPage = window.PageAdminWebinars;
@@ -30,7 +31,7 @@
             o.innerHTML = `<div style="width:min(95vw,560px);max-height:90vh;display:flex;flex-direction:column;background:var(--bg-primary,#fff);border-radius:16px;box-shadow:0 24px 64px rgba(0,0,0,.3);overflow:hidden">
                 <div style="display:flex;align-items:center;justify-content:space-between;padding:14px 18px;border-bottom:1px solid var(--border-color,#e5e7eb)">
                     <div style="display:flex;align-items:center;gap:8px;font-weight:600;font-size:15px"><span style="font-size:20px">&#127897;</span>Webinar aus PowerPoint</div>
-                    <button onclick="document.getElementById('wpw-overlay').remove()" style="background:none;border:none;font-size:22px;cursor:pointer;color:var(--text-secondary,#666)">&times;</button>
+                    <button onclick="WPW.close()" style="background:none;border:none;font-size:22px;cursor:pointer;color:var(--text-secondary,#666)">&times;</button>
                 </div>
                 <div id="wpw-body" style="flex:1;overflow-y:auto;padding:18px;-webkit-overflow-scrolling:touch"></div>
             </div>`;
@@ -39,7 +40,7 @@
             this._upload();
         },
 
-        close() { if (this.pollIv) clearInterval(this.pollIv); document.getElementById('wpw-overlay')?.remove(); },
+        close() { if (this.pollIv) clearInterval(this.pollIv); this.pollIv = null; document.getElementById('wpw-overlay')?.remove(); },
         _h() { return { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + localStorage.getItem('gl_token') }; },
         _esc(s) { return (s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); },
 
@@ -184,6 +185,7 @@
         async _createWebinar() {
             await this._saveSlides();
             const title = document.getElementById('wpw-title')?.value||this.title;
+            this.title = title; // FIX v2.1: Titel fuer _showDone aktualisieren
             const btn = document.getElementById('wpw-create');
             if (btn) { btn.disabled=true; btn.textContent='\u23f3 Erstelle...'; }
             try {
@@ -278,12 +280,13 @@
                 if (fill) fill.style.width=d.percent+'%';
                 if (det) det.textContent=`${d.done}/${d.total} fertig`+(d.failed>0?` \u00b7 ${d.failed} fehlgeschlagen`:'');
                 if (d.status==='completed') {
-                    clearInterval(this.pollIv);
+                    clearInterval(this.pollIv); this.pollIv = null;
                     if (fill) fill.style.width='100%'; if (st) st.textContent='Alle Videos fertig!';
                     const sp=document.getElementById('wpw-spinner'); if(sp){sp.style.animation='none';sp.textContent='\u2705';}
                     setTimeout(() => this._showDone(), 1500);
                 } else if (d.status==='failed') {
-                    clearInterval(this.pollIv); if(st) st.textContent='Rendering fehlgeschlagen';
+                    clearInterval(this.pollIv); this.pollIv = null;
+                    if(st) st.textContent='Rendering fehlgeschlagen';
                     const sp=document.getElementById('wpw-spinner'); if(sp){sp.style.animation='none';sp.textContent='\u274c';}
                 }
             } catch(e){}
