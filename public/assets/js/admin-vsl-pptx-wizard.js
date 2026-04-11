@@ -1,7 +1,7 @@
 /**
- * glulando.de — VSL PPTX Wizard v1.2
+ * glulando.de — VSL PPTX Wizard v1.3
+ * v1.3: FIX voice_id, retry-button, XSS-safe onclick
  * v1.2: Synchrones Rendering (kein Polling, kein Cronjob noetig)
- * v1.1: FIX _startRender uses dedicated start-vsl-render endpoint
  * Upload PowerPoint → Slide-by-Slide Scripts → VSL erstellen → TTS Render → Bunny
  */
 (function() {
@@ -22,9 +22,9 @@
     Router.add('/admin/vsls', window.PageAdminVSLs, { auth: true, admin: true });
 
     const VPW = {
-        jobId:null, slides:[], title:'', vslId:null,
+        jobId:null, slides:[], title:'', vslId:null, lastDur:0,
 
-        open() { this.jobId=null;this.slides=[];this.title='';this.vslId=null;
+        open() { this.jobId=null;this.slides=[];this.title='';this.vslId=null;this.lastDur=0;
             document.getElementById('vpw-overlay')?.remove();
             const o=document.createElement('div');o.id='vpw-overlay';
             o.style.cssText='position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;opacity:0;transition:opacity .3s';
@@ -37,7 +37,7 @@
 
         close(){document.getElementById('vpw-overlay')?.remove();},
         _h(){return{'Content-Type':'application/json','Authorization':'Bearer '+localStorage.getItem('gl_token')};},
-        _esc(s){return(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');},
+        _esc(s){return(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');},
 
         _upload(){
             document.getElementById('vpw-body').innerHTML=`<div id="vpw-dz" style="border:2px dashed var(--border-color,#d1d5db);border-radius:12px;padding:40px 24px;text-align:center">
@@ -133,6 +133,7 @@
             const btn=document.getElementById('vpw-create');if(btn){btn.disabled=true;btn.textContent='\u23f3 Erstelle VSL...';}
             const allScript=[];document.querySelectorAll('.vpw-script').forEach(el=>{if(el.value.trim())allScript.push(el.value.trim());});
             const fullScript=allScript.join('\n\n'),dur=Math.min(25,Math.round(fullScript.split(/\s+/).length/150));
+            this.lastDur=dur;
             try{const r=await fetch('/api/v1/admin/vsls',{method:'POST',headers:this._h(),
                 body:JSON.stringify({title,script:fullScript,headline:title,subheadline:`${dur} Min Video Sales Letter`,duration_minutes:dur,status:'draft',pptx_job_id:this.jobId})});
                 const j=await r.json();if(!j.success)throw new Error(j.message);
@@ -140,10 +141,11 @@
             }catch(e){window.showToast?.(e.message,'error');if(btn){btn.disabled=false;btn.textContent='\uD83C\uDFA5 VSL erstellen';}}},
 
         _showRenderStep(title,dur){
+            this.lastDur=dur||this.lastDur;
             document.getElementById('vpw-body').innerHTML=`<div style="text-align:center;padding:20px 0">
                 <div style="font-size:48px;margin-bottom:12px">&#127916;</div>
                 <h3 style="margin:0 0 4px;font-size:18px">VSL angelegt!</h3>
-                <p style="color:var(--text-tertiary,#9ca3af);font-size:13px;margin-bottom:20px">${this._esc(title)} &middot; ~${dur} Min</p>
+                <p style="color:var(--text-tertiary,#9ca3af);font-size:13px;margin-bottom:20px">${this._esc(title)} &middot; ~${dur||this.lastDur} Min</p>
                 <div style="padding:16px;border-radius:12px;background:var(--bg-secondary,#f9fafb);border:1px solid var(--border-color,#e5e7eb);text-align:left">
                     <p style="margin:0 0 12px;font-weight:600;font-size:14px">&#127908; VSL-Video generieren</p>
                     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
@@ -161,20 +163,16 @@
                 sel.innerHTML=j.data.voices.map(v=>`<option value="${v.id}">${this._esc(v.name)}</option>`).join('');
             }catch(e){sel.innerHTML='<option value="">Fehler</option>';}},
 
-        /**
-         * v1.2: Synchrones Rendering — wartet auf Server-Antwort
-         */
         async _startRender(){
             const prov=document.getElementById('vpw-tts')?.value||'openai';
             const voice=document.getElementById('vpw-voice')?.value;
             if(!voice){window.showToast?.('Bitte Voice w\u00e4hlen','error');return;}
             if(!this.vslId){window.showToast?.('VSL nicht gefunden','error');return;}
 
-            // Spinner anzeigen
             document.getElementById('vpw-body').innerHTML=`<div style="text-align:center;padding:30px 0">
                 <div style="font-size:48px;margin-bottom:12px;animation:vpw-spin 2s linear infinite">&#9881;</div>
                 <h3 style="margin:0 0 8px">VSL-Video wird erstellt...</h3>
-                <p id="vpw-rstatus" style="color:var(--text-tertiary,#9ca3af);font-size:13px">TTS + Slides + Video-Rendering...</p>
+                <p style="color:var(--text-tertiary,#9ca3af);font-size:13px">TTS + Slides + Video-Rendering...</p>
                 <p style="color:var(--text-tertiary,#9ca3af);font-size:12px;margin-top:8px">Das kann 2\u20135 Minuten dauern.</p>
                 <div style="margin-top:16px"><div style="width:40px;height:40px;margin:0 auto;border:3px solid var(--border-color,#e5e7eb);border-top-color:#F59E0B;border-radius:50%;animation:vpw-spin 1s linear infinite"></div></div></div>`;
             if(!document.getElementById('vpw-spin-css')){const s=document.createElement('style');s.id='vpw-spin-css';
@@ -192,14 +190,22 @@
                     throw new Error(j.message||'Rendering fehlgeschlagen');
                 }
             }catch(e){
-                document.getElementById('vpw-body').innerHTML=`<div style="text-align:center;padding:30px 0">
-                    <div style="font-size:48px;margin-bottom:12px">&#10060;</div>
-                    <h3 style="margin:0 0 8px">Rendering fehlgeschlagen</h3>
-                    <p style="color:var(--text-tertiary,#9ca3af);font-size:13px;margin-bottom:16px">${this._esc(e.message)}</p>
-                    <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap">
-                        <button onclick="VPW._showRenderStep('${this._esc(VPW.title)}',0)" style="padding:8px 16px;background:var(--primary,#6366f1);color:#fff;border:none;border-radius:8px;font-size:13px;font-weight:600;cursor:pointer">Erneut versuchen</button>
-                        <button onclick="VPW.close();Router.navigate('/admin/vsls')" style="padding:8px 16px;border:1px solid var(--border-color,#d1d5db);border-radius:8px;font-size:13px;cursor:pointer;background:var(--bg-primary,#fff)">Schlie\u00dfen</button></div></div>`;
+                this._showError(e.message);
             }
+        },
+
+        /** v1.3: Eigene Methode statt inline onclick — XSS-safe */
+        _showError(msg){
+            const body=document.getElementById('vpw-body');
+            body.innerHTML=`<div style="text-align:center;padding:30px 0">
+                <div style="font-size:48px;margin-bottom:12px">&#10060;</div>
+                <h3 style="margin:0 0 8px">Rendering fehlgeschlagen</h3>
+                <p style="color:var(--text-tertiary,#9ca3af);font-size:13px;margin-bottom:16px">${this._esc(msg)}</p>
+                <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap">
+                    <button id="vpw-retry" style="padding:8px 16px;background:var(--primary,#6366f1);color:#fff;border:none;border-radius:8px;font-size:13px;font-weight:600;cursor:pointer">Erneut versuchen</button>
+                    <button id="vpw-err-close" style="padding:8px 16px;border:1px solid var(--border-color,#d1d5db);border-radius:8px;font-size:13px;cursor:pointer;background:var(--bg-primary,#fff)">Schlie\u00dfen</button></div></div>`;
+            document.getElementById('vpw-retry')?.addEventListener('click',()=>this._showRenderStep(this.title,this.lastDur));
+            document.getElementById('vpw-err-close')?.addEventListener('click',()=>{this.close();Router.navigate('/admin/vsls');});
         },
 
         _showDone(videoUrl){document.getElementById('vpw-body').innerHTML=`<div style="text-align:center;padding:30px 0">
