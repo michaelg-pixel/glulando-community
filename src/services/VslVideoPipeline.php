@@ -1,9 +1,9 @@
 <?php
 /**
- * glulando.de — VSL Video Pipeline v2.6
- * v2.6: ★ Voice-ID Support via opts['voice_id']
+ * glulando.de — VSL Video Pipeline v2.7
+ * v2.7: ★ Detailliertes Bunny-Upload Error-Logging
+ * v2.6: Voice-ID Support via opts['voice_id']
  * v2.5: Untertitel eingebrannt (Reels-Style)
- * v2.4: 1280x720, v2.3: Content-Titel
  */
 
 namespace Glulando\Services;
@@ -29,7 +29,7 @@ class VslVideoPipeline
     {
         $steps = []; $errors = []; $videoUrl = '';
 
-        // 1) TTS — v2.6: Voice-ID aus opts bevorzugen
+        // 1) TTS
         $tts = null;
         if (!empty($opts['voice_id'])) {
             $tts = $this->createTtsWithVoice($voiceProvider, $opts['voice_id']);
@@ -64,7 +64,7 @@ class VslVideoPipeline
         }
         $this->plog($vslId, 'Slides: ' . count($infoSlides));
 
-        // 3) KI-Bilder (ohne Text)
+        // 3) KI-Bilder
         $aiImages = [];
         $falKey = IntegrationKeyHelper::getKeySafe('fal', $this->wid);
         if ($falKey) {
@@ -93,29 +93,44 @@ class VslVideoPipeline
         if (count($allImages) > 10) $allImages = array_slice($allImages, 0, 10);
         $steps[] = 'slides_created';
 
-        // 5) SRT generieren (Reels-Style: kurze Bloecke a 8 Woerter)
+        // 5) SRT
         $srt = SrtGeneratorService::fromScript($script, $audioDur * 1000, 8);
         $srtPath = self::DIR . '/' . uniqid('srt_') . '.srt';
         file_put_contents($srtPath, $srt);
         $this->plog($vslId, 'SRT: ' . strlen($srt) . ' chars');
 
-        // 6) Video rendern mit eingebrannten Untertiteln
+        // 6) Video rendern
         $outFile = self::DIR . '/' . uniqid('vsl_') . '.mp4';
         $ok = $this->render($vslId, $allImages, $audioPath, $srtPath, $outFile, $audioDur);
 
         if (!$ok) { $this->plog($vslId, 'Render FAIL'); $errors[] = 'Render'; }
         else {
             $vDur = $this->getDuration($outFile);
-            $this->plog($vslId, 'Render OK: ' . filesize($outFile) . 'B ' . $vDur . 's');
+            $fSize = filesize($outFile);
+            $this->plog($vslId, "Render OK: {$fSize}B {$vDur}s");
             $steps[] = 'rendered';
+
+            // v2.7: Bunny Upload mit detailliertem Error-Logging
             $bunny = BunnyService::fromWebApp($this->wid);
-            if ($bunny) {
+            if (!$bunny) {
+                $this->plog($vslId, 'BUNNY: nicht konfiguriert (fromWebApp=null)');
+                $errors[] = 'Bunny nicht konfiguriert';
+            } else {
+                $this->plog($vslId, 'BUNNY: Upload starten (' . round($fSize/1024/1024, 1) . ' MB)...');
                 $up = $bunny->uploadFile($outFile, 'VSL: ' . $topic);
                 if ($up['success'] ?? false) {
-                    $videoUrl = $up['embed_url'] ?? ''; $steps[] = 'uploaded';
-                    $this->plog($vslId, 'OK: ' . $videoUrl);
-                    try { $vid = $up['video_id'] ?? ''; if ($vid && $srt) { sleep(2); $bunny->addCaptions($vid, $srt, 'de', 'Deutsch'); } } catch (\Throwable $e) {}
-                } else { $errors[] = 'Upload'; }
+                    $videoUrl = $up['embed_url'] ?? '';
+                    $steps[] = 'uploaded';
+                    $this->plog($vslId, 'BUNNY OK: ' . $videoUrl);
+                    try {
+                        $vid = $up['video_id'] ?? '';
+                        if ($vid && $srt) { sleep(2); $bunny->addCaptions($vid, $srt, 'de', 'Deutsch'); }
+                    } catch (\Throwable $e) {}
+                } else {
+                    $bunnyErr = $up['error'] ?? 'Unbekannt';
+                    $this->plog($vslId, 'BUNNY FAIL: ' . $bunnyErr);
+                    $errors[] = 'Upload: ' . $bunnyErr;
+                }
             }
             @unlink($outFile);
         }
@@ -125,9 +140,6 @@ class VslVideoPipeline
         return ['video_url' => $videoUrl, 'steps' => $steps, 'errors' => $errors];
     }
 
-    /**
-     * v2.6: TTS mit spezifischer Voice erstellen
-     */
     private function createTtsWithVoice(string $provider, string $voiceId): ?TtsService
     {
         $slugMap = ['openai' => ['openai_tts', 'openai'], 'google' => ['google_tts'], 'elevenlabs' => ['elevenlabs']];
