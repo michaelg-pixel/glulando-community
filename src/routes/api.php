@@ -1,11 +1,8 @@
 <?php
 /**
- * glulando.de — Route Loader v7.8
+ * glulando.de — Route Loader v7.9
+ * v7.9: + routes-launch-counter.php (Live Slot Counter fuer Launch)
  * v7.8: + routes-countdown-posts.php (Countdown-Timer in Community Posts)
- * v7.7: + routes-learning-paths.php (AI-kuratierte Lernpfade)
- * v7.6: + routes-admin-pptx-course.php (fehlte — PPTX Script-Generierung war nicht erreichbar)
- * v7.5: + routes-ai-labels.php (KI-Experten Disclosure Labels fuer Members)
- * v7.4: + routes-cross-community.php (KI-Cross-Community-Funnel)
  */
 
 return function (\Glulando\Core\Router $router) {
@@ -22,6 +19,7 @@ return function (\Glulando\Core\Router $router) {
     (require $dir . '/routes-gamification-earn.php')($router);
     (require $dir . '/routes-hub.php')($router);
     (require $dir . '/routes-push.php')($router);
+    (require $dir . '/routes-launch-counter.php')($router);
     (require $dir . '/routes-group-invitations.php')($router);
     (require $dir . '/routes-cross-community.php')($router);
     (require $dir . '/routes-ai-labels.php')($router);
