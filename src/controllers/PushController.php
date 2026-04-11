@@ -1,14 +1,16 @@
 <?php
 /**
- * glulando.de — Push Controller v2.0
+ * glulando.de — Push Controller v2.1
+ * v2.1: + generateImage endpoint for AI push images
  * v2.0: Absolute URLs in push payloads for cross-subdomain navigation
- * v1.x: Basic push with image + actions support
  */
 
 namespace Glulando\Controllers;
 
 use Glulando\Services\PushService;
+use Glulando\Services\ImageService;
 use Glulando\Core\Database;
+use Glulando\Core\Response;
 
 class PushController
 {
@@ -37,9 +39,6 @@ class PushController
         return '/assets/img/icon-192.png';
     }
 
-    /**
-     * Resolve base URL for a webapp (absolute https://subdomain.glulando.de)
-     */
     private function resolveBaseUrl(int $webappId): string
     {
         if (!$webappId) return 'https://glulando.de';
@@ -51,9 +50,6 @@ class PushController
         return 'https://glulando.de';
     }
 
-    /**
-     * Make a URL absolute using webapp's base URL
-     */
     private function makeAbsolute(string $url, int $webappId): string
     {
         if (str_starts_with($url, 'http://') || str_starts_with($url, 'https://')) {
@@ -62,9 +58,6 @@ class PushController
         return $this->resolveBaseUrl($webappId) . $url;
     }
 
-    /**
-     * Build push payload — all URLs are made absolute
-     */
     private function buildPayload(array $data, array $defaults = [], int $webappId = 0): array
     {
         $iconFallback = $webappId ? $this->resolveIcon($webappId) : '/assets/img/icon-192.png';
@@ -163,6 +156,44 @@ class PushController
         $row   = $rows[0] ?? null;
         $total = $row ? (is_array($row) ? (int)$row['cnt'] : (int)$row->cnt) : 0;
         echo json_encode(['subscribers' => $total]);
+    }
+
+    /**
+     * Generate AI image for push notification based on title + body
+     */
+    public function generateImage(array $params = []): void
+    {
+        $webappId = (int)($GLOBALS['webapp_id'] ?? 0);
+        if (!$webappId) { Response::error('Keine WebApp', 400); return; }
+
+        $data  = json_decode(file_get_contents('php://input'), true) ?? [];
+        $title = trim($data['title'] ?? '');
+        $body  = trim($data['body']  ?? '');
+
+        if (!$title && !$body) {
+            Response::error('Titel oder Nachricht eingeben, damit ein passendes Bild generiert werden kann.', 422);
+            return;
+        }
+
+        // Build a concise English prompt from the push content
+        $context = $title . ($body ? ' — ' . $body : '');
+        $prompt = "Eye-catching notification banner image for: {$context}. " .
+                  "Modern, vibrant, clean design with subtle gradients. No text in the image.";
+
+        try {
+            $imgService = new ImageService();
+            $url = $imgService->generate($webappId, $prompt, 'landscape_16_9');
+
+            if (!$url) {
+                Response::error('Bildgenerierung fehlgeschlagen. Bitte pr\u00fcfe deine KI-API-Keys unter Integrationen.', 500);
+                return;
+            }
+
+            Response::success(['url' => $url], 'Bild generiert');
+        } catch (\Throwable $e) {
+            error_log('[PushController] generateImage error: ' . $e->getMessage());
+            Response::error('Fehler bei der Bildgenerierung: ' . $e->getMessage(), 500);
+        }
     }
 
     public function inviteNotify(array $params = []): void
