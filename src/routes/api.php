@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Route Loader v7.6
+ * glulando.de — Route Loader v7.7
+ * v7.7: + routes-learning-paths.php (AI-kuratierte Lernpfade)
  * v7.6: + routes-admin-pptx-course.php (fehlte — PPTX Script-Generierung war nicht erreichbar)
  * v7.5: + routes-ai-labels.php (KI-Experten Disclosure Labels fuer Members)
  * v7.4: + routes-cross-community.php (KI-Cross-Community-Funnel)
@@ -22,6 +23,7 @@ return function (\Glulando\Core\Router $router) {
     (require $dir . '/routes-group-invitations.php')($router);
     (require $dir . '/routes-cross-community.php')($router);
     (require $dir . '/routes-ai-labels.php')($router);
+    (require $dir . '/routes-learning-paths.php')($router);
     (require $dir . '/routes-proactive.php')($router);
     (require $dir . '/routes-bubble.php')($router);
     (require $dir . '/routes-bubble-enhanced.php')($router);
