@@ -1,16 +1,17 @@
 <?php
 /**
- * glulando.de — PPTX Course Controller v1.5
- * v1.5: FIX getAiConfig — korrektes DB-Schema (api_key_enc, provider_id, active)
- *       FIX getVoices ElevenLabs — selbes Schema
- * v1.4: startVslRender — queues vsl_render job for existing VSL
- * v1.3: generateScriptSingle, getVoices (ElevenLabs)
+ * glulando.de — PPTX Course Controller v1.6
+ * v1.6: FIX getAiConfig — IntegrationKeyHelper::getKey() statt nicht-existierender decrypt()
+ * v1.5: FIX DB-Schema (api_key_enc, provider_id, active)
+ * v1.4: startVslRender
+ * v1.3: generateScriptSingle, getVoices
  */
 
 namespace Glulando\Controllers;
 
 use Glulando\Core\Database;
 use Glulando\Core\Response;
+use Glulando\Helpers\IntegrationKeyHelper;
 
 class PptxCourseController
 {
@@ -58,7 +59,7 @@ class PptxCourseController
       if(!$slide){Response::error("Folie {$slideNum} nicht gefunden.",404);return;}
       $text=$slide->speaker_notes?:$slide->lesson_title?:'Kein Inhalt';
       $prompt="Du bist ein erfahrener Kurs-Dozent. Erstelle ein ausfuehrliches Voiceover-Script fuer folgende Kurs-Folie.\n\nFOLIE (Titel: ".($slide->lesson_title?:'-')."):\n{$text}\n\nREGELN:\n- Ca. {$wt} Woerter natuerlicher Sprechtext\n- Erklaere ausfuehrlich mit Beispielen, Analogien, Praxistipps\n- Dozent vor Klasse, kein Stichpunkt-Stil\n- Kurze Einleitung, Zusammenfassung am Ende\n- Ton: {$tone}, Sprache: {$lang}\n- Kein Markdown, nur Fliesstext\n\nAntworte NUR als JSON: {\"script\": \"...\"}";
-      $ai=$this->getAiConfig($wid); if(!$ai){Response::error('Kein KI-API-Key konfiguriert.',422);return;}
+      $ai=$this->getAiConfig($wid); if(!$ai){Response::error('Kein KI-API-Key konfiguriert. Bitte unter Integrationen eintragen.',422);return;}
       $r=$this->callAiSingle($ai['key'],$ai['provider'],$prompt,max(2000,$wt*2));
       if(!$r||empty($r['script']??'')){Response::error('KI-Generierung fehlgeschlagen.',500);return;}
       $script=$r['script']; $wc=str_word_count($script);
@@ -71,13 +72,8 @@ class PptxCourseController
         if($p==='openai'){Response::success(['voices'=>[['id'=>'alloy','name'=>'Alloy (neutral)'],['id'=>'nova','name'=>'Nova (weiblich)'],['id'=>'shimmer','name'=>'Shimmer (weiblich)'],['id'=>'echo','name'=>'Echo (maennlich)'],['id'=>'onyx','name'=>'Onyx (maennlich)'],['id'=>'fable','name'=>'Fable (britisch)']]]);return;}
         if($p==='google'){Response::success(['voices'=>[['id'=>'de-DE-Standard-A','name'=>'Deutsch Standard A'],['id'=>'de-DE-Standard-B','name'=>'Deutsch Standard B'],['id'=>'de-DE-Wavenet-A','name'=>'Deutsch Wavenet A'],['id'=>'de-DE-Wavenet-B','name'=>'Deutsch Wavenet B']]]);return;}
         if($p==='elevenlabs'){
-            // v1.5: korrektes Schema — api_key_enc, provider_id → slug
-            $row=$this->db->queryOne(
-                "SELECT wai.api_key_enc FROM webapp_api_integrations wai
-                 JOIN api_providers p ON p.id=wai.provider_id
-                 WHERE wai.webapp_id=? AND p.slug='elevenlabs' AND wai.active=1 LIMIT 1", [$wid]);
-            if(!$row){Response::success(['voices'=>[['id'=>'21m00Tcm4TlvDq8ikWAM','name'=>'Rachel'],['id'=>'EXAVITQu4vr4xnSDxMaL','name'=>'Bella']]]);return;}
-            $key=class_exists('\\Glulando\\Helpers\\IntegrationKeyHelper')?\Glulando\Helpers\IntegrationKeyHelper::decrypt($row->api_key_enc):$row->api_key_enc;
+            $key = IntegrationKeyHelper::getKeySafe('elevenlabs', $wid);
+            if(!$key){Response::success(['voices'=>[['id'=>'21m00Tcm4TlvDq8ikWAM','name'=>'Rachel'],['id'=>'EXAVITQu4vr4xnSDxMaL','name'=>'Bella']]]);return;}
             $ch=curl_init('https://api.elevenlabs.io/v1/voices');curl_setopt_array($ch,[CURLOPT_HTTPHEADER=>['xi-api-key: '.$key],CURLOPT_RETURNTRANSFER=>true,CURLOPT_TIMEOUT=>15]);
             $resp=curl_exec($ch);curl_close($ch);$data=json_decode($resp,true);$voices=[];
             foreach(($data['voices']??[]) as $v){$voices[]=['id'=>$v['voice_id'],'name'=>$v['name'].' ('.($v['labels']['accent']??$v['category']??'').')'];}
@@ -170,22 +166,20 @@ class PptxCourseController
           [$wid,$jobId,$on,$i+1,$img,$sl['notes']??null,$sl['title']??("Folie ".($i+1)),'Modul 1']);}
       return $this->db->query("SELECT * FROM course_slides WHERE job_id=? AND webapp_id=? ORDER BY slide_number",[$jobId,$wid])?:[]; }
 
-    /** v1.5: FIX — echtes Schema: api_key_enc, provider_id → slug, active=1 */
+    /**
+     * v1.6: IntegrationKeyHelper::getKey() — handhabt Entschlüsselung intern
+     */
     private function getAiConfig(int $wid): ?array
     {
         foreach (['gemini', 'openai', 'anthropic'] as $slug) {
-            $row = $this->db->queryOne(
-                "SELECT wai.api_key_enc, p.slug AS provider
-                 FROM webapp_api_integrations wai
-                 JOIN api_providers p ON p.id = wai.provider_id
-                 WHERE wai.webapp_id = ? AND p.slug = ? AND wai.active = 1 LIMIT 1",
-                [$wid, $slug]
-            );
-            if ($row && !empty($row->api_key_enc)) {
-                $key = class_exists('\\Glulando\\Helpers\\IntegrationKeyHelper')
-                    ? \Glulando\Helpers\IntegrationKeyHelper::decrypt($row->api_key_enc)
-                    : $row->api_key_enc;
-                return ['key' => $key, 'provider' => $row->provider];
+            try {
+                $key = IntegrationKeyHelper::getKey($slug, $wid);
+                if (!empty($key)) {
+                    return ['key' => $key, 'provider' => $slug];
+                }
+            } catch (\RuntimeException $e) {
+                // Key nicht konfiguriert — nächsten Provider probieren
+                continue;
             }
         }
         return null;
@@ -193,10 +187,10 @@ class PptxCourseController
 
     private function callAi(string $k,string $p,string $pr,int $mt=8000):?array{return $p==='gemini'?$this->callGemini($k,$pr,$mt):$this->callOpenAi($k,$pr,$mt);}
     private function callAiSingle(string $k,string $p,string $pr,int $mt=4000):?array{$r=$p==='gemini'?$this->callGeminiRaw($k,$pr,$mt):$this->callOpenAiRaw($k,$pr,$mt);if(!$r)return null;$d=json_decode($r,true);return is_array($d)?$d:null;}
-    private function callOpenAi(string $k,string $pr,int $mt=8000):?array{$c=$this->callOpenAiRaw($k,$pr,$mt);return $c?$this->parseAiJson($c):null;}
+    private function callOpenAi(string $k,string $p,string $pr,int $mt=8000):?array{$c=$this->callOpenAiRaw($k,$pr,$mt);return $c?$this->parseAiJson($c):null;}
     private function callOpenAiRaw(string $k,string $pr,int $mt=8000):?string
     { $ch=curl_init('https://api.openai.com/v1/chat/completions');curl_setopt_array($ch,[CURLOPT_POST=>true,CURLOPT_HTTPHEADER=>['Content-Type: application/json','Authorization: Bearer '.$k],CURLOPT_RETURNTRANSFER=>true,CURLOPT_TIMEOUT=>90,CURLOPT_POSTFIELDS=>json_encode(['model'=>'gpt-4o-mini','messages'=>[['role'=>'user','content'=>$pr]],'temperature'=>0.7,'max_tokens'=>$mt,'response_format'=>['type'=>'json_object']])]);$resp=curl_exec($ch);curl_close($ch);$data=json_decode($resp,true);return $data['choices'][0]['message']['content']??null; }
-    private function callGemini(string $k,string $pr,int $mt=8000):?array{$c=$this->callGeminiRaw($k,$pr,$mt);return $c?$this->parseAiJson($c):null;}
+    private function callGemini(string $k,string $p,string $pr,int $mt=8000):?array{$c=$this->callGeminiRaw($k,$pr,$mt);return $c?$this->parseAiJson($c):null;}
     private function callGeminiRaw(string $k,string $pr,int $mt=8000):?string
     { $ch=curl_init('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key='.urlencode($k));curl_setopt_array($ch,[CURLOPT_POST=>true,CURLOPT_HTTPHEADER=>['Content-Type: application/json'],CURLOPT_RETURNTRANSFER=>true,CURLOPT_TIMEOUT=>90,CURLOPT_POSTFIELDS=>json_encode(['contents'=>[['parts'=>[['text'=>$pr]]]],'generationConfig'=>['temperature'=>0.7,'maxOutputTokens'=>$mt,'responseMimeType'=>'application/json']])]);$resp=curl_exec($ch);curl_close($ch);$data=json_decode($resp,true);return $data['candidates'][0]['content']['parts'][0]['text']??null; }
     private function parseAiJson(string $c):?array{$p=json_decode($c,true);if(isset($p['scripts']))return $p['scripts'];if(isset($p['slides']))return $p['slides'];if(is_array($p)&&isset($p[0]))return $p;return null;}
