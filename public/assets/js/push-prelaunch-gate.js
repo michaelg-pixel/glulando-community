@@ -1,29 +1,23 @@
 /**
- * glulando — Pre-Launch Push Gate v1.0
- * All-in-One: 5 aggressive push opt-in strategies for pre-launch phase
+ * glulando — Pre-Launch Push Gate v1.1
+ * v1.1: fix observer leaks, scroll on small screens, session guard, safer cooldown override
  *
- * 1. Onboarding Gate — Fullscreen push step before KI-Chat starts
- * 2. Exklusiv-Vorteil — "Nur mit Push bekommst du den Early-Bird-Preis"
- * 3. Countdown — "In X Tagen ist Launch — Push = Sneak Peeks"
- * 4. Aggressive Reminder — Banner bei JEDEM Login, kein 7-Tage-Cooldown
- * 5. Social Proof — "Bereits X Members haben Push aktiviert"
+ * 1. Onboarding Gate  2. Exklusiv-Vorteil  3. Countdown
+ * 4. Aggressive Reminder  5. Social Proof
  *
- * 20260412-v001
+ * 20260412-v002
  */
 (function() {
 'use strict';
 
 if (!('serviceWorker' in navigator) || !('PushManager' in window)) return;
 
-/* ══════════════════════════════════════════════════════════
-   CONFIG — Launch-Datum hier anpassen
-   ══════════════════════════════════════════════════════════ */
 const LAUNCH_DATE = new Date('2026-06-01T10:00:00+02:00');
 const PRE_LAUNCH  = Date.now() < LAUNCH_DATE.getTime();
+if (!PRE_LAUNCH) return;
 
 function daysUntilLaunch() {
-    const diff = LAUNCH_DATE.getTime() - Date.now();
-    return Math.max(0, Math.ceil(diff / 86400000));
+    return Math.max(0, Math.ceil((LAUNCH_DATE.getTime() - Date.now()) / 86400000));
 }
 
 function isPushGranted() {
@@ -69,44 +63,45 @@ async function doActivatePush() {
     return true;
 }
 
-/* ══════════════════════════════════════════════════════════
-   1. ONBOARDING GATE — Fullscreen Push Step
-   ══════════════════════════════════════════════════════════ */
+/* ══ 1. ONBOARDING GATE ══════════════════════════════════ */
 
 function injectOnboardingGate() {
-    if (!PRE_LAUNCH || isPushGranted()) return;
+    if (isPushGranted()) return;
 
-    const origRoute = window.PageOnboardingV3;
-    // Watch for onboarding page render
     const obs = new MutationObserver(() => {
-        const path = location.hash?.replace('#','') || location.pathname;
+        const path = location.hash?.replace('#', '') || location.pathname;
         if (!path.includes('/onboarding')) return;
+        if (document.getElementById('push-gate-overlay')) return;
+        if (sessionStorage.getItem('gl_push_gate_done')) return;
         const header = document.querySelector('.gl-onboard-header');
-        if (!header || document.getElementById('push-gate-overlay')) return;
+        if (!header) return;
+        obs.disconnect();
         showPushGate();
     });
     obs.observe(document.body, { childList: true, subtree: true });
 }
 
 async function showPushGate() {
+    sessionStorage.setItem('gl_push_gate_done', '1');
     const days = daysUntilLaunch();
     const count = await fetchSubCount();
-    const communityName = (typeof State !== 'undefined' && State.webapp?.name)
-        || (typeof State !== 'undefined' && State.tenant?.name) || 'der Community';
 
     const overlay = document.createElement('div');
     overlay.id = 'push-gate-overlay';
     overlay.innerHTML = `
     <style>
-    #push-gate-overlay{position:fixed;inset:0;z-index:999999;background:linear-gradient(135deg,#0f172a 0%,#1e1b4b 50%,#0f172a 100%);
-        display:flex;align-items:center;justify-content:center;padding:20px;}
-    .pg-card{max-width:420px;width:100%;text-align:center;color:#e2e8f0;}
+    #push-gate-overlay{position:fixed;inset:0;z-index:999999;
+        background:linear-gradient(135deg,#0f172a 0%,#1e1b4b 50%,#0f172a 100%);
+        display:flex;align-items:center;justify-content:center;padding:20px;
+        overflow-y:auto;-webkit-overflow-scrolling:touch;}
+    .pg-card{max-width:420px;width:100%;text-align:center;color:#e2e8f0;margin:auto;}
     .pg-icon{font-size:64px;margin-bottom:16px;animation:pgBounce 2s ease infinite;}
     @keyframes pgBounce{0%,100%{transform:translateY(0)}50%{transform:translateY(-8px)}}
     .pg-title{font-size:22px;font-weight:800;margin-bottom:8px;color:#fff;}
     .pg-sub{font-size:15px;line-height:1.6;color:#94a3b8;margin-bottom:20px;}
     .pg-benefit{display:flex;align-items:center;gap:10px;text-align:left;padding:10px 14px;
-        background:rgba(99,102,241,.12);border:1px solid rgba(99,102,241,.25);border-radius:10px;margin-bottom:8px;font-size:14px;}
+        background:rgba(99,102,241,.12);border:1px solid rgba(99,102,241,.25);
+        border-radius:10px;margin-bottom:8px;font-size:14px;}
     .pg-benefit-icon{font-size:20px;flex-shrink:0;}
     .pg-btn{width:100%;padding:16px;border:none;border-radius:12px;font-size:16px;font-weight:700;
         cursor:pointer;margin-top:16px;transition:all .2s;}
@@ -127,7 +122,7 @@ async function showPushGate() {
             damit du nichts Wichtiges verpasst.</div>
         ${days > 0 ? `<div class="pg-countdown">\uD83D\uDE80 Launch in ${days} Tagen \u2014 Sneak Peeks & Countdown direkt aufs Handy!</div>` : ''}
         <div class="pg-benefit"><span class="pg-benefit-icon">\uD83C\uDFF7\uFE0F</span>
-            <span><strong>Early-Bird-Preis</strong> \u2014 Nur wer Push aktiviert hat, bekommt den exklusiven Launch-Rabatt!</span></div>
+            <span><strong>Early-Bird-Preis</strong> \u2014 Nur mit Push bekommst du den exklusiven Launch-Rabatt!</span></div>
         <div class="pg-benefit"><span class="pg-benefit-icon">\uD83D\uDD12</span>
             <span><strong>Exklusive Inhalte</strong> \u2014 Behind-the-Scenes, Previews & Bonus-Material per Push</span></div>
         <div class="pg-benefit"><span class="pg-benefit-icon">\uD83D\uDCF5</span>
@@ -138,7 +133,6 @@ async function showPushGate() {
     </div>`;
     document.body.appendChild(overlay);
 
-    // Skip-Button nach 10 Sekunden sichtbar
     setTimeout(() => {
         const skip = document.getElementById('pg-skip');
         if (skip) skip.classList.add('visible');
@@ -159,48 +153,43 @@ async function showPushGate() {
         }
     });
 
-    document.getElementById('pg-skip').addEventListener('click', () => {
-        overlay.remove();
-        sessionStorage.setItem('gl_push_gate_skipped', '1');
-    });
+    document.getElementById('pg-skip').addEventListener('click', () => overlay.remove());
 }
 
-/* ══════════════════════════════════════════════════════════
-   4. AGGRESSIVE REMINDER — Banner bei jedem Login
-   ══════════════════════════════════════════════════════════ */
+/* ══ 4. AGGRESSIVE REMINDER ══════════════════════════════ */
 
 function overrideBannerCooldown() {
-    if (!PRE_LAUNCH || isPushGranted()) return;
-
-    // Remove the 7-day cooldown — show banner every session
-    const asked = localStorage.getItem('gl_push_asked');
-    if (asked === 'later') {
+    if (isPushGranted()) return;
+    // Clear any existing 7-day cooldown so banner shows this session
+    if (localStorage.getItem('gl_push_asked') === 'later') {
         localStorage.removeItem('gl_push_asked');
     }
-
-    // Override "Nein danke" to only hide for current session (not 7 days)
-    const origSetItem = localStorage.setItem.bind(localStorage);
-    const origLS = Storage.prototype.setItem;
-    Storage.prototype.setItem = function(key, val) {
-        if (key === 'gl_push_asked' && val === 'later') {
-            sessionStorage.setItem('gl_push_asked_session', '1');
-            return; // Don't persist to localStorage
+    // After banner "Nein danke", prevent 7-day persist — only hide for this session
+    const origRemove = document.getElementById.bind(document);
+    document.addEventListener('click', function(e) {
+        if (e.target?.id === 'gl-push-no') {
+            // The original handler sets localStorage 'later' + 7-day timeout.
+            // We undo it after a tick so next session shows again.
+            setTimeout(() => {
+                if (localStorage.getItem('gl_push_asked') === 'later') {
+                    localStorage.removeItem('gl_push_asked');
+                    sessionStorage.setItem('gl_push_asked_session', '1');
+                }
+            }, 50);
         }
-        return origLS.call(this, key, val);
-    };
+    }, true);
 }
 
-/* ══════════════════════════════════════════════════════════
-   5. SOCIAL PROOF — Inject counter into existing push banner
-   ══════════════════════════════════════════════════════════ */
+/* ══ 5. SOCIAL PROOF in existing banner ══════════════════ */
 
 function injectSocialProof() {
-    if (!PRE_LAUNCH || isPushGranted()) return;
+    if (isPushGranted()) return;
 
     const obs = new MutationObserver(async () => {
         const bar = document.getElementById('gl-push-bar');
         if (!bar || bar.dataset.socialDone) return;
         bar.dataset.socialDone = '1';
+        obs.disconnect();
 
         const count = await fetchSubCount();
         if (count < 3) return;
@@ -209,7 +198,6 @@ function injectSocialProof() {
         const textEl = bar.querySelector('div[style*="flex:1"]');
         if (!textEl) return;
 
-        // Append countdown + social proof
         const extra = document.createElement('div');
         extra.style.cssText = 'margin-top:6px;font-size:12px;opacity:.9;display:flex;flex-wrap:wrap;gap:8px;';
         let html = '';
@@ -221,18 +209,18 @@ function injectSocialProof() {
     obs.observe(document.body, { childList: true, subtree: true });
 }
 
-/* ══════════════════════════════════════════════════════════
-   3. DASHBOARD REMINDER — Sticky mini-bar on dashboard
-   ══════════════════════════════════════════════════════════ */
+/* ══ 3. DASHBOARD REMINDER ═══════════════════════════════ */
 
 function injectDashboardReminder() {
-    if (!PRE_LAUNCH || isPushGranted()) return;
+    if (isPushGranted()) return;
 
     const check = setInterval(() => {
+        if (isPushGranted()) { clearInterval(check); return; }
         const path = location.hash?.replace('#', '') || location.pathname;
         if (!path.includes('/dashboard')) return;
         if (document.getElementById('push-dash-remind')) return;
-        if (Notification.permission === 'granted') { clearInterval(check); return; }
+
+        clearInterval(check);
 
         const bar = document.createElement('div');
         bar.id = 'push-dash-remind';
@@ -254,28 +242,25 @@ function injectDashboardReminder() {
 
         const main = document.querySelector('#app-content') || document.querySelector('.dashboard-content')
             || document.querySelector('.page-content');
-        if (main && main.firstChild) main.insertBefore(bar, main.firstChild);
-        else { clearInterval(check); return; }
+        if (!main || !main.firstChild) return;
+        main.insertBefore(bar, main.firstChild);
 
         document.getElementById('push-dash-btn').addEventListener('click', async function() {
             this.textContent = '...';
             const ok = await doActivatePush();
-            if (ok) { bar.innerHTML = '<span style="padding:8px;">\u2705 Push aktiviert! Du bist dabei.</span>';
-                setTimeout(() => bar.remove(), 3000); }
-            else this.textContent = '\u274C Blockiert';
+            if (ok) {
+                bar.innerHTML = '<span style="padding:8px;">\u2705 Push aktiviert! Du bist dabei.</span>';
+                setTimeout(() => bar.remove(), 3000);
+            } else { this.textContent = '\u274C Blockiert'; }
         });
         document.getElementById('push-dash-x').addEventListener('click', () => bar.remove());
     }, 2000);
 }
 
-/* ══════════════════════════════════════════════════════════
-   INIT
-   ══════════════════════════════════════════════════════════ */
+/* ══ INIT ═════════════════════════════════════════════════ */
 
 function init() {
-    if (!PRE_LAUNCH) return;
     if (isPushGranted()) return;
-
     overrideBannerCooldown();
     injectSocialProof();
     injectOnboardingGate();
