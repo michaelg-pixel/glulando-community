@@ -2,7 +2,7 @@
 /**
  * glulando.de — Auth Configuration
  * JWT + Security Settings
- * UPDATE 28.02.2026: Remember-Me (60d) + Password Reset TTL
+ * UPDATE 11.04.2026: Cross-Subdomain Cookie (.glulando.de) + Remember-Me (60d)
  */
 
 return [
@@ -21,14 +21,14 @@ return [
         'threads'     => 3,
     ],
     'password_reset' => [
-        'ttl'          => 3600,    // Token 1 Stunde gültig
-        'rate_limit'   => 3,       // Max 3 Anfragen pro Stunde
-        'rate_window'  => 3600,    // Zeitfenster in Sekunden
+        'ttl'          => 3600,
+        'rate_limit'   => 3,
+        'rate_window'  => 3600,
     ],
     'rate_limit' => [
-        'login'    => ['max' => 5, 'window' => 300],   // 5 pro 5min
-        'register' => ['max' => 3, 'window' => 3600],  // 3 pro Stunde
-        'api'      => ['max' => 60, 'window' => 60],   // 60 pro Minute
+        'login'    => ['max' => 5, 'window' => 300],
+        'register' => ['max' => 3, 'window' => 3600],
+        'api'      => ['max' => 60, 'window' => 60],
     ],
     'cookie' => [
         'name'     => 'gl_refresh',
@@ -36,6 +36,7 @@ return [
         'secure'   => true,
         'samesite' => 'Lax',
         'path'     => '/api/v1/auth',
+        'domain'   => '.glulando.de',
     ],
     'csrf' => [
         'header' => 'X-CSRF-Token',
