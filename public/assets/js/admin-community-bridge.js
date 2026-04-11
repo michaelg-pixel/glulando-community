@@ -1,5 +1,6 @@
 /**
- * admin-community-bridge.js v1.1
+ * admin-community-bridge.js v1.2
+ * v1.2: FIX post click → /posts/:id, "Alle" → /dashboard
  * v1.1: FIX author name from p.author.name, likes from p.likes_count
  * 1) Switch-Button im Rail: "Zur Community"
  * 2) Community-Posts-Widget auf /admin/home (3 neueste Posts)
@@ -55,7 +56,7 @@ function injectPostsWidget(){
  if(coms&&coms.nextSibling)side.insertBefore(box,coms.nextSibling);
  else side.appendChild(box);
  document.getElementById('acb-feed-link')?.addEventListener('click',function(e){
-  e.preventDefault();Router.navigate('/community');
+  e.preventDefault();Router.navigate('/dashboard');
  });
  loadPosts();
 }
@@ -98,7 +99,7 @@ async function loadPosts(){
   }).join('');
   el.querySelectorAll('.acb-post').forEach(function(p){
    p.addEventListener('click',function(){
-    Router.navigate('/community/post/'+p.dataset.id);
+    Router.navigate('/posts/'+p.dataset.id);
    });
   });
  }catch(e){
@@ -114,11 +115,11 @@ function randColor(name){
 
 // ── 3. DEEP-LINK HINTS ──
 var HINTS={
- '/admin/courses':{text:'Tutorial: So erstellst du deinen ersten Kurs',link:'/community',icon:'\uD83C\uDF93'},
- '/admin/funnels':{text:'Funnel-Strategien aus der Community',link:'/community',icon:'\uD83D\uDD17'},
- '/admin/landing-pages':{text:'Conversion-Tipps aus der Community',link:'/community',icon:'\uD83C\uDFAF'},
- '/admin/contentflow':{text:'Content-Ideen aus deiner Community',link:'/community',icon:'\uD83D\uDCA1'},
- '/admin/content':{text:'Content-Ideen aus deiner Community',link:'/community',icon:'\uD83D\uDCA1'}
+ '/admin/courses':{text:'Tutorial: So erstellst du deinen ersten Kurs',link:'/dashboard',icon:'\uD83C\uDF93'},
+ '/admin/funnels':{text:'Funnel-Strategien aus der Community',link:'/dashboard',icon:'\uD83D\uDD17'},
+ '/admin/landing-pages':{text:'Conversion-Tipps aus der Community',link:'/dashboard',icon:'\uD83C\uDFAF'},
+ '/admin/contentflow':{text:'Content-Ideen aus deiner Community',link:'/dashboard',icon:'\uD83D\uDCA1'},
+ '/admin/content':{text:'Content-Ideen aus deiner Community',link:'/dashboard',icon:'\uD83D\uDCA1'}
 };
 
 function injectHint(){
