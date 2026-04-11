@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Bubble Chat Controller v4.9
+ * glulando.de — Bubble Chat Controller v5.0
+ * v5.0: + BubbleChatSecurityService — Prompt-Injection-Schutz, Response-Sanitierung, Payload-Filter
  * v4.9: Action-Regeln verschärft — datenrelevant, kurze Labels (2-4 Wörter), max 2 Actions
  * v4.8: Auto-Push-Hinweis, keine Member-Namen, strategischer Fokus
  * v4.7: + ToolRequestHandler
@@ -32,6 +33,7 @@ use Glulando\Services\EncryptionService;
 use Glulando\Services\PlatformSummaryService;
 use Glulando\Services\VaPromptService;
 use Glulando\Services\ToolRequestHandler;
+use Glulando\Services\BubbleChatSecurityService;
 
 class BubbleChatController
 {
@@ -58,6 +60,16 @@ class BubbleChatController
         $msg = trim($input['message'] ?? '');
         if (empty($msg) || mb_strlen($msg) > 5000) { Response::error('Nachricht erforderlich.', 422); return; }
 
+        // v5.0: Prompt-Injection-Erkennung
+        $userRow = $this->db->queryOne("SELECT role FROM users WHERE id = ?", [$user->sub]);
+        $userRole = $userRow->role ?? 'member';
+        $isAdmin = in_array($userRole, ['admin', 'superadmin']);
+
+        if (!$isAdmin && BubbleChatSecurityService::detectInjection($msg)) {
+            Response::success(['message' => 'Das kann ich dir leider nicht beantworten. Kann ich dir bei etwas anderem helfen?', 'coach_name' => 'KI-Coach', 'credits' => ['used' => 0]]);
+            return;
+        }
+
         $context = $input['context'] ?? [];
         $ctxType = $context['type'] ?? '';
         $isSilent = in_array($ctxType, self::SILENT_TYPES);
@@ -82,15 +94,15 @@ class BubbleChatController
             return;
         }
 
-        $userRow = $this->db->queryOne("SELECT role FROM users WHERE id = ?", [$user->sub]);
-        $userRole = $userRow->role ?? 'member';
-        $isAdmin = in_array($userRole, ['admin', 'superadmin']);
-
         $buddyBlock = ''; $recommendation = null;
         try { $buddyBlock = BubbleEnhancements::checkBuddyMatch($wid, $user->sub, $msg); } catch (\Exception $e) {}
         try { $history = $this->ai->getChatHistory($wid, $user->sub, 'coach', 10); $recentCtx = $msg . ' ' . implode(' ', array_map(fn($h) => $h['content'], array_slice($history, -4))); $recommendation = (new ProductRecommendationService())->getBestMatch($wid, $user->sub, $recentCtx); } catch (\Exception $e) {}
 
         $systemPrompt = $this->buildPrompt($coach, $user->sub, $wid, $mood, $recommendation, $buddyBlock, $msg, $memberLang, $intentHint, $userRole);
+
+        // v5.0: Security-Preamble fuer Members
+        $secPreamble = BubbleChatSecurityService::getSecurityPreamble($isAdmin);
+        if ($secPreamble) { $systemPrompt = $secPreamble . "\n\n---\n\n" . $systemPrompt; }
 
         try { $memService = new AgentMemoryService(); $mb = $memService->getFullContext($user->sub, $wid); if ($mb) $systemPrompt .= "\n\n---\n\n" . $mb; } catch (\Throwable $e) {}
         try { $cb = (new AgentContextStackService())->getPromptBlock($user->sub, $wid); if ($cb) $systemPrompt .= "\n\n---\n\n" . $cb; } catch (\Throwable $e) {}
@@ -126,13 +138,19 @@ class BubbleChatController
         if (!$isSilent) { try { $responseText = (new CoachMemoryService())->extractAndSaveFromResponse($user->sub, $wid, $responseText); } catch (\Exception $e) {} }
         try { $responseText = ToolRequestHandler::process($responseText, $wid, $user->sub); } catch (\Throwable $e) {}
 
-        Response::success([
+        // v5.0: Response sanitieren
+        $responseText = BubbleChatSecurityService::sanitizeResponse($responseText, $isAdmin);
+
+        $payload = [
             'message' => $responseText, 'model' => $result['model'], 'tokens' => $result['tokens_used'],
             'rag_used' => $ragUsed, 'mood' => $mood['mood'], 'sentiment' => $sentiment['sentiment'],
             'lang' => $memberLang, 'coach_name' => $coach['name'],
             'credits' => ['used' => $chargeResult['cost'] ?? 0, 'balance' => $newBalance, 'free_remaining' => $creditCheck['remaining_free'] ?? 0, 'was_free' => $chargeResult['charged'] === false && ($chargeResult['warning'] ?? '') !== 'no_credits'],
             'pii_protected' => $anon->getReplacementCount(),
-        ]);
+        ];
+
+        // v5.0: Payload filtern — Members sehen keine internen Daten
+        Response::success(BubbleChatSecurityService::filterResponsePayload($payload, $isAdmin));
     }
 
     public function messageWithImage(array $params = []): void
@@ -150,6 +168,14 @@ class BubbleChatController
         if (empty($imageB64)) { Response::error('Kein Bild vorhanden.', 422); return; }
         if (!in_array($mediaType, ['image/jpeg','image/png','image/gif','image/webp'])) { Response::error('Ungueltiger Bildtyp.', 422); return; }
 
+        // v5.0: Injection-Check auch bei Bild-Upload
+        $userRow = $this->db->queryOne("SELECT role FROM users WHERE id = ?", [$user->sub]);
+        $isAdmin = in_array($userRow->role ?? 'member', ['admin', 'superadmin']);
+        if (!$isAdmin && BubbleChatSecurityService::detectInjection($msg)) {
+            Response::success(['message' => 'Das kann ich dir leider nicht beantworten.', 'coach_name' => 'KI-Coach', 'credits' => ['used' => 0]]);
+            return;
+        }
+
         $cost = 3;
         $userBalance = $this->credits->getBalance($user->sub, $wid);
         $webappBalance = $this->credits->getWebappBalance($wid);
@@ -160,6 +186,10 @@ class BubbleChatController
         $userName = $un->first_name ?? ($un->name ?? 'User');
 
         $systemPrompt = "Du bist {$coach['name']} — KI-Business-Assistent. Analysiere das hochgeladene Bild.\nAdmin: {$userName}. Deutsch, klar, praxisnah.\nBei Werbeanzeigen: Zielgruppe, Hook, CTA, CPM/CPC, Optimierung.\nGEDAECHTNIS: [MEMORY:marketing_channel:platform_name]";
+
+        // v5.0: Security-Preamble fuer Members bei Bild-Chat
+        $secPreamble = BubbleChatSecurityService::getSecurityPreamble($isAdmin);
+        if ($secPreamble) { $systemPrompt = $secPreamble . "\n\n" . $systemPrompt; }
 
         $apiKey = $this->resolveGeminiKey($wid);
         if (!$apiKey) { Response::error('Kein Gemini API-Key.', 503); return; }
@@ -174,13 +204,18 @@ class BubbleChatController
         $text = $decoded['candidates'][0]['content']['parts'][0]['text'] ?? 'Keine Antwort.';
         $tokens = ($decoded['usageMetadata']['promptTokenCount'] ?? 0) + ($decoded['usageMetadata']['candidatesTokenCount'] ?? 0);
 
+        // v5.0: Response sanitieren bei Bild-Chat
+        $text = BubbleChatSecurityService::sanitizeResponse($text, $isAdmin);
+
         if ($userBalance >= $cost) { $newBalance = $userBalance - $cost; $this->db->execute("UPDATE user_credits SET balance = balance - ?, total_used = total_used + ? WHERE user_id = ? AND webapp_id = ?", [$cost, $cost, $user->sub, $wid]); $this->db->insert("INSERT INTO credit_transactions (user_id, webapp_id, amount, type, feature_key, description, balance_after, created_at) VALUES (?, ?, ?, 'usage', 'bubble_image_analysis', 'Bild-Analyse', ?, NOW())", [$user->sub, $wid, -$cost, $newBalance]);
         } else { $newBalance = $webappBalance - $cost; $this->db->execute("UPDATE webapp_credits SET balance = balance - ?, total_used = total_used + ? WHERE webapp_id = ?", [$cost, $cost, $wid]); $this->db->insert("INSERT INTO credit_transactions (webapp_id, user_id, amount, type, feature_key, description, balance_after, created_at) VALUES (?, NULL, ?, 'usage', 'bubble_image_analysis', 'Bild-Analyse', ?, NOW())", [$wid, -$cost, $newBalance]); }
 
         $this->ai->saveMessage($wid, $user->sub, 'coach', 'user', "[Bild] " . $msg);
         $this->ai->saveMessage($wid, $user->sub, 'coach', 'assistant', $text, $tokens, 'gemini-2.0-flash');
         try { $text = (new CoachMemoryService())->extractAndSaveFromResponse($user->sub, $wid, $text); } catch (\Exception $e) {}
-        Response::success(['message' => $text, 'model' => 'gemini-2.0-flash-vision', 'tokens' => $tokens, 'coach_name' => $coach['name'], 'credits' => ['used' => $cost, 'balance' => $newBalance]]);
+
+        $imgPayload = ['message' => $text, 'model' => 'gemini-2.0-flash-vision', 'tokens' => $tokens, 'coach_name' => $coach['name'], 'credits' => ['used' => $cost, 'balance' => $newBalance]];
+        Response::success(BubbleChatSecurityService::filterResponsePayload($imgPayload, $isAdmin));
     }
 
     private function resolveGeminiKey(int $wid): ?string { try { $row = $this->db->queryOne("SELECT wai.api_key_enc FROM webapp_api_integrations wai JOIN api_providers ap ON ap.id = wai.provider_id WHERE wai.webapp_id = ? AND ap.slug = 'gemini' AND wai.active = 1 LIMIT 1", [$wid]); if ($row && !empty($row->api_key_enc)) { return EncryptionService::getInstance()->decryptSafe($row->api_key_enc); } } catch (\Throwable $e) {} return getenv('GEMINI_API_KEY') ?: null; }
@@ -235,8 +270,8 @@ class BubbleChatController
         $userName = $un->first_name ?? ($un->name ?? 'User');
         $p[] = "Sprichst mit: ".$userName.($isAdmin?" (Admin)":"").". Mit Namen ansprechen.";
         $p[] = $this->buildGenderHint($un->gender ?? null, $userName);
-        $creditBalance = $isAdmin ? $this->credits->getWebappBalance($wid) : $this->credits->getBalance($userId, $wid);
-        $p[] = "Credits: ".$creditBalance;
+        // v5.0: Credit-Balance nur fuer Admins im Prompt
+        if ($isAdmin) { $creditBalance = $this->credits->getWebappBalance($wid); $p[] = "Credits: ".$creditBalance; }
         $p[] = $this->getTimeBlock($toneHint);
         $p[] = $this->buildRulesBlock($isAdmin);
         return implode("\n\n---\n\n", $p);
