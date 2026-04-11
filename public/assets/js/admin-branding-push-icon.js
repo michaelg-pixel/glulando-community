@@ -1,12 +1,17 @@
 /**
- * glulando — Push Notification Icon Upload Patch v2
- * v2: Uses MutationObserver to inject into push tab (Router keeps direct fn ref)
- * 20260411-v002
+ * glulando — Push Notification Icon Upload Patch v2.1
+ * v2.1: Debounced observer, disconnect when not on branding page
+ * 20260412-v003
  */
 (function(){
 'use strict';
 
 let injected = false;
+let debounceTimer = null;
+
+function isBrandingPage() {
+    return location.hash === '#/admin/branding' || location.pathname === '/admin/branding';
+}
 
 function injectPushIcon() {
     if (injected) return;
@@ -15,11 +20,10 @@ function injectPushIcon() {
     const pushGrid = pushTab.querySelector('.br-grid');
     if (!pushGrid) return;
     const leftCol = pushGrid.children[0];
-    if (!leftCol || leftCol.querySelector('#push-icon-section')) return;
+    if (!leftCol || leftCol.querySelector('#push-icon-section')) { injected = true; return; }
 
     injected = true;
 
-    // Fetch current push_icon_url
     API.get('/admin/branding').then(data => {
         const iconUrl = data?.branding?.push_icon_url || '';
 
@@ -52,10 +56,8 @@ function injectPushIcon() {
                 <button class="btn btn-primary btn-sm" id="push-icon-save" style="margin-top:12px;">Speichern</button>
             </div>`;
 
-        // Insert at top of left column for visibility
         leftCol.insertBefore(card, leftCol.firstChild);
 
-        // Upload handler
         card.querySelector('#br-push-icon-upload').addEventListener('click', function() {
             const inp = document.createElement('input');
             inp.type = 'file';
@@ -91,7 +93,6 @@ function injectPushIcon() {
             inp.click();
         });
 
-        // Save handler
         card.querySelector('#push-icon-save').addEventListener('click', async function() {
             const btn = this;
             btn.disabled = true; btn.textContent = 'Speichern...';
@@ -100,25 +101,27 @@ function injectPushIcon() {
             btn.disabled = false; btn.textContent = 'Speichern';
             if (res) Toast.success('Push-Icon gespeichert!');
         });
-    }).catch(() => {});
+    }).catch(() => { injected = false; });
 }
 
-// Observe DOM for branding page render
+// Debounced observer — only active on branding page
 const obs = new MutationObserver(() => {
-    if (location.hash === '#/admin/branding' || location.pathname === '/admin/branding') {
-        const pushTab = document.querySelector('.br-tab-content[data-tab="push"]');
-        if (pushTab && !pushTab.querySelector('#push-icon-section')) {
+    if (!isBrandingPage()) return;
+    clearTimeout(debounceTimer);
+    debounceTimer = setTimeout(() => {
+        if (!document.querySelector('#push-icon-section')) {
             injected = false;
             injectPushIcon();
         }
-    }
+    }, 150);
 });
 obs.observe(document.body, { childList: true, subtree: true });
 
-// Also try on tab clicks
+// Tab click trigger
 document.addEventListener('click', function(e) {
-    const tab = e.target.closest('.br-tab[data-tab="push"]');
-    if (tab) setTimeout(injectPushIcon, 100);
+    if (e.target.closest('.br-tab[data-tab="push"]')) {
+        setTimeout(injectPushIcon, 100);
+    }
 });
 
 })();
