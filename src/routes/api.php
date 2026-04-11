@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Route Loader v7.5
+ * glulando.de — Route Loader v7.6
+ * v7.6: + routes-admin-pptx-course.php (fehlte — PPTX Script-Generierung war nicht erreichbar)
  * v7.5: + routes-ai-labels.php (KI-Experten Disclosure Labels fuer Members)
  * v7.4: + routes-cross-community.php (KI-Cross-Community-Funnel)
  */
@@ -35,6 +36,7 @@ return function (\Glulando\Core\Router $router) {
     (require $dir . '/routes-sales.php')($router);
     (require $dir . '/routes-refund.php')($router);
     (require $dir . '/routes-admin.php')($router);
+    (require $dir . '/routes-admin-pptx-course.php')($router);
     (require $dir . '/routes-superadmin.php')($router);
     (require $dir . '/routes-tools.php')($router);
     (require $dir . '/routes-course-tools.php')($router);
