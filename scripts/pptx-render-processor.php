@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — PPTX Render Processor v1.0
+ * glulando.de — PPTX Render Processor v1.1
+ * v1.1: FIX synthesize() param, FIX voice passthrough, FIX DOCUMENT_ROOT in CLI
  * Verarbeitet einzelne course_slides: TTS → Video → Bunny Upload
  * Wird von job-worker.php aufgerufen fuer job_type = 'pptx_render'
  */
@@ -9,6 +10,7 @@ use Glulando\Core\Database;
 use Glulando\Services\TtsService;
 use Glulando\Services\VideoRenderService;
 use Glulando\Services\BunnyService;
+use Glulando\Services\IntegrationKeyHelper;
 
 function processPptxRender(Database $db, int $webappId, int $userId, array $p): array
 {
@@ -18,6 +20,11 @@ function processPptxRender(Database $db, int $webappId, int $userId, array $p): 
 
     if (!$parseJobId) return ['success' => false, 'error' => 'Kein parse_job_id'];
 
+    // FIX v1.1: DOCUMENT_ROOT fuer CLI setzen
+    if (empty($_SERVER['DOCUMENT_ROOT'])) {
+        $_SERVER['DOCUMENT_ROOT'] = '/home/glulando/htdocs/glulando.de/public';
+    }
+
     // Alle Slides mit Script holen
     $slides = $db->query(
         "SELECT * FROM course_slides WHERE job_id = ? AND webapp_id = ? AND tts_script IS NOT NULL AND tts_script != '' AND status IN ('parsed','scripted') ORDER BY slide_number ASC",
@@ -26,13 +33,13 @@ function processPptxRender(Database $db, int $webappId, int $userId, array $p): 
 
     if (empty($slides)) return ['success' => false, 'error' => 'Keine Slides mit Script gefunden'];
 
-    // TTS Service erstellen
-    $tts = TtsService::create($webappId, $ttsProvider);
+    // FIX v1.1: TTS mit korrekter Voice erstellen
+    $tts = createTtsWithVoice($webappId, $ttsProvider, $voiceId);
     if (!$tts) {
-        // Fallback
+        // Fallback: andere Provider probieren
         foreach (['openai', 'google', 'elevenlabs'] as $fb) {
             if ($fb === $ttsProvider) continue;
-            $tts = TtsService::create($webappId, $fb);
+            $tts = createTtsWithVoice($webappId, $fb, $voiceId);
             if ($tts) { $ttsProvider = $fb; break; }
         }
         if (!$tts) return ['success' => false, 'error' => 'Kein TTS-Provider verfuegbar'];
@@ -50,9 +57,9 @@ function processPptxRender(Database $db, int $webappId, int $userId, array $p): 
         echo "  Slide #{$slide->slide_number}...\n";
 
         try {
-            // 1) TTS — Script zu Audio
-            echo "    TTS...\n";
-            $ttsResult = $tts->synthesize($slide->tts_script, $voiceId);
+            // 1) TTS — Script zu Audio (FIX v1.1: kein voiceId als 2. param!)
+            echo "    TTS ({$ttsProvider})...\n";
+            $ttsResult = $tts->synthesize($slide->tts_script);
             if (!$ttsResult['success']) throw new \Exception('TTS: ' . ($ttsResult['error'] ?? 'unbekannt'));
 
             $audioPath = $ttsResult['file'];
@@ -93,10 +100,7 @@ function processPptxRender(Database $db, int $webappId, int $userId, array $p): 
 
             if (!$videoResult['success']) throw new \Exception('Render: ' . ($videoResult['error'] ?? ''));
 
-            $db->execute(
-                "UPDATE course_slides SET status = 'video_done' WHERE id = ?",
-                [$slideId]
-            );
+            $db->execute("UPDATE course_slides SET status = 'video_done' WHERE id = ?", [$slideId]);
 
             // 4) Bunny Upload
             $videoUrl = '';
@@ -148,4 +152,36 @@ function processPptxRender(Database $db, int $webappId, int $userId, array $p): 
         'done' => $done,
         'failed' => $failed,
     ];
+}
+
+/**
+ * FIX v1.1: TtsService mit korrekter Voice-Config erstellen
+ * TtsService::create() laedt Voice aus DB-Config, aber wir brauchen die Admin-Auswahl.
+ */
+function createTtsWithVoice(int $webappId, string $provider, string $voiceId): ?TtsService
+{
+    // Key-Slugs je Provider
+    $slugMap = ['openai' => ['openai_tts', 'openai'], 'google' => ['google_tts'], 'elevenlabs' => ['elevenlabs']];
+    $slugs = $slugMap[$provider] ?? [];
+
+    $key = null;
+    foreach ($slugs as $slug) {
+        try { $key = IntegrationKeyHelper::getKey($slug, $webappId); } catch (\RuntimeException $e) {}
+        if (!empty($key) && strlen($key) >= 10) break;
+        $key = null;
+    }
+    if (!$key) return null;
+
+    // Config mit gewaehlter Voice bauen
+    $config = [];
+    if ($provider === 'openai') {
+        $config['voice'] = $voiceId; // alloy, nova, shimmer, echo, onyx, fable
+    } elseif ($provider === 'google') {
+        $config['voice'] = $voiceId; // de-DE-Standard-A etc.
+        $config['language'] = str_starts_with($voiceId, 'de-') ? 'de-DE' : 'en-US';
+    } elseif ($provider === 'elevenlabs') {
+        $config['voice_id'] = $voiceId; // ElevenLabs voice UUID
+    }
+
+    return new TtsService($provider, $key, $config);
 }
