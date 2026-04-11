@@ -1,7 +1,8 @@
 /**
- * admin-course-editor-cover-modules-patch.js v1.0
- * FIX 1: 3D-Cover Download-Button im Info-Tab
- * FIX 2: Lektionen-Tab laedt Module aus API falls state.modules leer
+ * admin-course-editor-cover-modules-patch.js v2.0
+ * v2.0: Module werden SOFORT beim Oeffnen geladen (nicht erst bei Tab-Klick)
+ *       + Retry-Logik fuer async Timing des v2-Editors
+ * v1.0: Cover-Download + Lektionen-Tab Fix
  * Laedt NACH admin-course-editor-v2.js + admin-course-editor-enhance.js
  */
 (function () {
@@ -11,43 +12,89 @@
     window.openCourseEditor = function (courseId, courseData, onSave) {
         _origOpen(courseId, courseData, onSave);
         if (!courseId) return;
-
-        setTimeout(() => {
-            injectCoverDownload(courseId);
-            fixLektionenTab(courseId);
-            patchTabCounts();
-        }, 350);
+        // Retry: Modal braucht Zeit wegen async fetch in v2
+        waitForModal(courseId, 0);
     };
 
-    /** FIX 1: 3D-Cover Download im Info-Tab anzeigen */
+    function waitForModal(courseId, attempt) {
+        if (attempt > 20) return; // max 4s
+        const tabs = document.getElementById('ce2-tabs');
+        const state = window._ce2State;
+        if (!tabs || !state) {
+            setTimeout(() => waitForModal(courseId, attempt + 1), 200);
+            return;
+        }
+        injectCoverDownload(courseId);
+        ensureModulesLoaded(courseId);
+        patchTabCounts();
+    }
+
+    /** Module sofort laden falls state leer */
+    async function ensureModulesLoaded(courseId) {
+        const state = window._ce2State;
+        if (!state) return;
+        const totalLessons = state.modules.reduce((s, m) => s + (m.lessons || []).length, 0);
+        if (totalLessons > 0) { patchTabCounts(); return; }
+        // Leer — aus API nachladen
+        try {
+            const token = localStorage.getItem('gl_token');
+            const resp = await fetch(`/api/v1/admin/courses/${courseId}`, {
+                headers: { 'Authorization': 'Bearer ' + token }
+            });
+            const json = await resp.json();
+            const data = json.data || json;
+            const apiModules = data.modules || [];
+            if (apiModules.length > 0 && apiModules.some(m => (m.lessons || []).length > 0)) {
+                state.modules = apiModules.map(m => ({
+                    id: m.id || null,
+                    title: m.title,
+                    description: m.description || '',
+                    sort_order: m.sort_order || 0,
+                    drip_type: m.drip_type || 'immediate',
+                    drip_days: m.drip_days || 0,
+                    lessons: (m.lessons || []).map(l => ({
+                        id: l.id || null,
+                        title: l.title,
+                        video_url: l.video_url || '',
+                        is_free_preview: !!l.is_free_preview,
+                        summary: l.summary || '',
+                        transcript: l.transcript || '',
+                        drip_days: l.drip_days || 0
+                    }))
+                }));
+                patchTabCounts();
+                // Falls Modules-Tab gerade aktiv ist, neu rendern
+                const activeTab = document.querySelector('#ce2-tabs .tab.active');
+                if (activeTab && activeTab.dataset.tab === 'modules') {
+                    activeTab.click();
+                }
+            }
+        } catch (e) {
+            console.warn('Module reload failed:', e);
+        }
+    }
+
+    /** 3D-Cover Download im Info-Tab */
     function injectCoverDownload(courseId) {
         const thumbPreview = document.getElementById('ce2-thumb-preview');
         if (!thumbPreview || thumbPreview.querySelector('.ce2-cover-dl')) return;
-
         const state = window._ce2State;
         const thumbUrl = state?.thumbnail_url || '';
         if (!thumbUrl) return;
-
         const dlWrap = document.createElement('div');
         dlWrap.className = 'ce2-cover-dl';
         dlWrap.style.cssText = 'margin-top:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;';
-
-        // Vorschau-Bild groesser machen
         const img = thumbPreview.querySelector('img');
         if (img) { img.style.maxHeight = '140px'; img.style.borderRadius = '10px'; img.style.boxShadow = '0 4px 16px rgba(0,0,0,.15)'; }
-
         dlWrap.innerHTML = `
             <a href="${H.esc(thumbUrl)}" download="kurs-cover-${courseId}.png"
                class="btn btn-secondary btn-sm" style="text-decoration:none;display:inline-flex;align-items:center;gap:4px;">
-                📥 Cover herunterladen
+                \uD83D\uDCE5 Cover herunterladen
             </a>
             <button class="btn btn-sm ce2-cover-regen" style="background:linear-gradient(135deg,#8b5cf6,#3b82f6);color:#fff;border:none;display:inline-flex;align-items:center;gap:4px;">
-                🎨 Neues 3D-Cover generieren
+                \uD83C\uDFA8 Neues 3D-Cover generieren
             </button>`;
-
         thumbPreview.appendChild(dlWrap);
-
-        // 3D-Cover Regeneration
         dlWrap.querySelector('.ce2-cover-regen')?.addEventListener('click', async () => {
             const btn = dlWrap.querySelector('.ce2-cover-regen');
             btn.disabled = true;
@@ -72,70 +119,7 @@
                 }
             } catch (e) { Toast.error('Fehler: ' + e.message); }
             btn.disabled = false;
-            btn.innerHTML = '🎨 Neues 3D-Cover generieren';
-        });
-    }
-
-    /** FIX 2: Beim Klick auf Lektionen-Tab Module aus API nachladen falls leer */
-    function fixLektionenTab(courseId) {
-        const tabs = document.getElementById('ce2-tabs');
-        if (!tabs) return;
-
-        tabs.addEventListener('click', async (e) => {
-            const btn = e.target.closest('[data-tab="modules"]');
-            if (!btn) return;
-
-            const state = window._ce2State;
-            if (!state) return;
-
-            // Pruefen ob Module leer oder alle ohne Lektionen
-            const totalLessons = state.modules.reduce((s, m) => s + (m.lessons || []).length, 0);
-            if (totalLessons > 0) return; // Alles OK
-
-            // Module per API nachladen
-            try {
-                const token = localStorage.getItem('gl_token');
-                const resp = await fetch(`/api/v1/admin/courses/${courseId}`, {
-                    headers: { 'Authorization': 'Bearer ' + token }
-                });
-                const json = await resp.json();
-                const data = json.data || json;
-                const apiModules = data.modules || [];
-
-                if (apiModules.length > 0) {
-                    const hasLessons = apiModules.some(m => (m.lessons || []).length > 0);
-                    if (hasLessons) {
-                        state.modules = apiModules.map(m => ({
-                            id: m.id || null,
-                            title: m.title,
-                            description: m.description || '',
-                            sort_order: m.sort_order || 0,
-                            drip_type: m.drip_type || 'immediate',
-                            drip_days: m.drip_days || 0,
-                            lessons: (m.lessons || []).map(l => ({
-                                id: l.id || null,
-                                title: l.title,
-                                video_url: l.video_url || '',
-                                is_free_preview: !!l.is_free_preview,
-                                summary: l.summary || '',
-                                transcript: l.transcript || '',
-                                drip_days: l.drip_days || 0
-                            }))
-                        }));
-                        // Tab-Content sofort neu rendern — kleiner Delay fuer Tab-Switch
-                        setTimeout(() => {
-                            const tc = document.getElementById('ce2-tab-content');
-                            if (tc) {
-                                const newTotal = state.modules.reduce((s, m) => s + m.lessons.length, 0);
-                                Toast.success(`${newTotal} Lektionen geladen`);
-                            }
-                            patchTabCounts();
-                        }, 100);
-                    }
-                }
-            } catch (e) {
-                console.warn('Module reload failed:', e);
-            }
+            btn.innerHTML = '\uD83C\uDFA8 Neues 3D-Cover generieren';
         });
     }
 
@@ -150,7 +134,6 @@
             if (countBadge) {
                 countBadge.textContent = total;
             } else {
-                modTab.innerHTML = modTab.innerHTML.replace(/\d+\s*$/, '').trim();
                 const badge = document.createElement('span');
                 badge.className = 'tab-count';
                 badge.style.cssText = 'background:var(--primary);color:#fff;font-size:11px;padding:1px 7px;border-radius:10px;margin-left:6px;';
