@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Route Loader v7.7
+ * glulando.de — Route Loader v7.8
+ * v7.8: + routes-countdown-posts.php (Countdown-Timer in Community Posts)
  * v7.7: + routes-learning-paths.php (AI-kuratierte Lernpfade)
  * v7.6: + routes-admin-pptx-course.php (fehlte — PPTX Script-Generierung war nicht erreichbar)
  * v7.5: + routes-ai-labels.php (KI-Experten Disclosure Labels fuer Members)
@@ -17,6 +18,7 @@ return function (\Glulando\Core\Router $router) {
     (require $dir . '/routes-member-actions.php')($router);
     (require $dir . '/routes-community-intel-member.php')($router);
     (require $dir . '/routes-community-challenges.php')($router);
+    (require $dir . '/routes-countdown-posts.php')($router);
     (require $dir . '/routes-gamification-earn.php')($router);
     (require $dir . '/routes-hub.php')($router);
     (require $dir . '/routes-push.php')($router);
