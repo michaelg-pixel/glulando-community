@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando.de — VSL Video Pipeline v2.5
- * v2.5: ★ Untertitel ins Video eingebrannt (Reels-Style)
- *        Fett, weiß, schwarzer Hintergrund-Box, zentriert unten
+ * glulando.de — VSL Video Pipeline v2.6
+ * v2.6: ★ Voice-ID Support via opts['voice_id']
+ * v2.5: Untertitel eingebrannt (Reels-Style)
  * v2.4: 1280x720, v2.3: Content-Titel
  */
 
@@ -29,8 +29,15 @@ class VslVideoPipeline
     {
         $steps = []; $errors = []; $videoUrl = '';
 
-        // 1) TTS
-        $tts = TtsService::create($this->wid, $voiceProvider) ?? TtsService::createBestAvailable($this->wid);
+        // 1) TTS — v2.6: Voice-ID aus opts bevorzugen
+        $tts = null;
+        if (!empty($opts['voice_id'])) {
+            $tts = $this->createTtsWithVoice($voiceProvider, $opts['voice_id']);
+            $this->plog($vslId, "TTS voice: {$voiceProvider}/{$opts['voice_id']}");
+        }
+        if (!$tts) {
+            $tts = TtsService::create($this->wid, $voiceProvider) ?? TtsService::createBestAvailable($this->wid);
+        }
         if (!$tts) { $this->plog($vslId, 'FAIL: Kein TTS'); return ['video_url'=>'','steps'=>$steps,'errors'=>['Kein TTS']]; }
         $ttsResult = $tts->synthesize($script);
         if (!$ttsResult['success']) { $this->plog($vslId, 'TTS FAIL'); return ['video_url'=>'','steps'=>$steps,'errors'=>['TTS fail']]; }
@@ -86,7 +93,7 @@ class VslVideoPipeline
         if (count($allImages) > 10) $allImages = array_slice($allImages, 0, 10);
         $steps[] = 'slides_created';
 
-        // 5) SRT generieren (Reels-Style: kurze Blöcke à 8 Wörter)
+        // 5) SRT generieren (Reels-Style: kurze Bloecke a 8 Woerter)
         $srt = SrtGeneratorService::fromScript($script, $audioDur * 1000, 8);
         $srtPath = self::DIR . '/' . uniqid('srt_') . '.srt';
         file_put_contents($srtPath, $srt);
@@ -107,7 +114,6 @@ class VslVideoPipeline
                 if ($up['success'] ?? false) {
                     $videoUrl = $up['embed_url'] ?? ''; $steps[] = 'uploaded';
                     $this->plog($vslId, 'OK: ' . $videoUrl);
-                    // SRT auch als Fallback an Bunny
                     try { $vid = $up['video_id'] ?? ''; if ($vid && $srt) { sleep(2); $bunny->addCaptions($vid, $srt, 'de', 'Deutsch'); } } catch (\Throwable $e) {}
                 } else { $errors[] = 'Upload'; }
             }
@@ -120,8 +126,25 @@ class VslVideoPipeline
     }
 
     /**
-     * v2.5: Clips → Concat → Audio + Untertitel einbrennen (Reels-Style)
+     * v2.6: TTS mit spezifischer Voice erstellen
      */
+    private function createTtsWithVoice(string $provider, string $voiceId): ?TtsService
+    {
+        $slugMap = ['openai' => ['openai_tts', 'openai'], 'google' => ['google_tts'], 'elevenlabs' => ['elevenlabs']];
+        $key = null;
+        foreach ($slugMap[$provider] ?? [] as $slug) {
+            $key = IntegrationKeyHelper::getKeySafe($slug, $this->wid);
+            if ($key && strlen($key) >= 10) break;
+            $key = null;
+        }
+        if (!$key) return null;
+        $config = [];
+        if ($provider === 'openai') $config['voice'] = $voiceId;
+        elseif ($provider === 'google') { $config['voice'] = $voiceId; $config['language'] = str_starts_with($voiceId, 'de-') ? 'de-DE' : 'en-US'; }
+        elseif ($provider === 'elevenlabs') $config['voice_id'] = $voiceId;
+        return new TtsService($provider, $key, $config);
+    }
+
     private function render(int $vslId, array $images, string $audio, string $srt, string $out, int $dur): bool
     {
         $n = count($images);
@@ -130,7 +153,6 @@ class VslVideoPipeline
         $clips = []; $list = '';
         $listFile = self::DIR . '/' . uniqid('list_') . '.txt';
 
-        // Einzelne Clips
         foreach ($images as $idx => $img) {
             $clip = self::DIR . '/' . uniqid('clip_') . '.mp4';
             exec('ffmpeg -y -loop 1 -t ' . ($dps + 1) . ' -i ' . escapeshellarg($img)
@@ -142,17 +164,14 @@ class VslVideoPipeline
                 $list .= "file " . escapeshellarg($clip) . "\n";
             } else { foreach ($clips as $cf) @unlink($cf); return false; }
         }
-        $this->plog($vslId, 'Clips: ' . count($clips) . ' à ' . $dps . 's');
+        $this->plog($vslId, 'Clips: ' . count($clips) . ' a ' . $dps . 's');
 
-        // Concat
         file_put_contents($listFile, $list);
         $concat = self::DIR . '/' . uniqid('concat_') . '.mp4';
         exec('ffmpeg -y -f concat -safe 0 -i ' . escapeshellarg($listFile) . ' -c copy ' . escapeshellarg($concat) . ' 2>&1', $o2, $c2);
         @unlink($listFile);
         if ($c2 !== 0 || !file_exists($concat)) { foreach ($clips as $cf) @unlink($cf); return false; }
 
-        // v2.5: Audio + Untertitel einbrennen (Reels-Style)
-        // Sonderzeichen im SRT-Pfad escapen für FFmpeg subtitles filter
         $srtEsc = str_replace([':', "'", '[', ']'], ['\\:', "\\'", '\\[', '\\]'], $srt);
         $subStyle = "FontName=DejaVu Sans Bold,FontSize=22,PrimaryColour=&H00FFFFFF,"
             . "OutlineColour=&H00000000,BackColour=&H80000000,BorderStyle=4,"
@@ -164,7 +183,6 @@ class VslVideoPipeline
             . ' -c:a aac -b:a 128k -shortest -movflags +faststart'
             . ' ' . escapeshellarg($out) . ' 2>&1', $o3, $c3);
 
-        // Fallback: ohne Untertitel wenn Filter fehlschlägt
         if ($c3 !== 0 || !file_exists($out) || filesize($out) < 10000) {
             $this->plog($vslId, 'Sub-Burn fail, Fallback ohne Subs');
             exec('ffmpeg -y -i ' . escapeshellarg($concat) . ' -i ' . escapeshellarg($audio)
@@ -178,7 +196,6 @@ class VslVideoPipeline
 
         @unlink($concat); foreach ($clips as $cf) @unlink($cf);
 
-        // Verify
         $t1 = max(1, (int)($dps * 0.5)); $t2 = max(2, (int)($dps * 1.5));
         $f1 = self::DIR . '/' . uniqid('v_') . '.png'; $f2 = self::DIR . '/' . uniqid('v_') . '.png';
         exec('ffmpeg -y -ss ' . $t1 . ' -i ' . escapeshellarg($out) . ' -frames:v 1 ' . escapeshellarg($f1) . ' 2>/dev/null');
@@ -214,7 +231,7 @@ class VslVideoPipeline
     private function exT(string $s): string
     {
         $s = rtrim(trim($s), '.!?:,;');
-        if (mb_strlen($s) > 50) { $p = preg_split('/[,\-–—:]/', $s, 2); $s = trim($p[0]); }
+        if (mb_strlen($s) > 50) { $p = preg_split('/[,\-\x{2013}\x{2014}:]/u', $s, 2); $s = trim($p[0]); }
         return mb_strlen($s) > 50 ? mb_substr($s, 0, 47) . '...' : $s;
     }
 
