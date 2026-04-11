@@ -1,8 +1,8 @@
 /**
- * glulando.de — VSL PPTX Wizard v1.1
- * v1.1: FIX _startRender uses dedicated start-vsl-render endpoint + progress polling
+ * glulando.de — VSL PPTX Wizard v1.2
+ * v1.2: Synchrones Rendering (kein Polling, kein Cronjob noetig)
+ * v1.1: FIX _startRender uses dedicated start-vsl-render endpoint
  * Upload PowerPoint → Slide-by-Slide Scripts → VSL erstellen → TTS Render → Bunny
- * Max 25 Minuten (~3.500 Woerter). Nutzt vorhandenen vsl_render Job.
  */
 (function() {
     const origPage = window.PageAdminVSLs;
@@ -22,9 +22,9 @@
     Router.add('/admin/vsls', window.PageAdminVSLs, { auth: true, admin: true });
 
     const VPW = {
-        jobId:null, slides:[], title:'', vslId:null, renderJobId:null, pollIv:null,
+        jobId:null, slides:[], title:'', vslId:null,
 
-        open() { this.jobId=null;this.slides=[];this.title='';this.vslId=null;this.renderJobId=null;
+        open() { this.jobId=null;this.slides=[];this.title='';this.vslId=null;
             document.getElementById('vpw-overlay')?.remove();
             const o=document.createElement('div');o.id='vpw-overlay';
             o.style.cssText='position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;opacity:0;transition:opacity .3s';
@@ -35,7 +35,7 @@
                 </div><div id="vpw-body" style="flex:1;overflow-y:auto;padding:18px;-webkit-overflow-scrolling:touch"></div></div>`;
             document.body.appendChild(o);requestAnimationFrame(()=>o.style.opacity='1');this._upload();},
 
-        close(){if(this.pollIv)clearInterval(this.pollIv);this.pollIv=null;document.getElementById('vpw-overlay')?.remove();},
+        close(){document.getElementById('vpw-overlay')?.remove();},
         _h(){return{'Content-Type':'application/json','Authorization':'Bearer '+localStorage.getItem('gl_token')};},
         _esc(s){return(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');},
 
@@ -150,7 +150,7 @@
                         <select id="vpw-tts" style="flex:1;min-width:130px;padding:6px 10px;border:1px solid var(--border-color,#d1d5db);border-radius:8px;font-size:13px" onchange="VPW._loadVoices()">
                             <option value="openai">OpenAI TTS</option><option value="google">Google TTS</option><option value="elevenlabs">ElevenLabs</option></select>
                         <select id="vpw-voice" style="flex:1;min-width:120px;padding:6px 10px;border:1px solid var(--border-color,#d1d5db);border-radius:8px;font-size:13px"><option value="">L&auml;dt...</option></select></div>
-                    <button onclick="VPW._startRender()" style="width:100%;padding:10px;background:linear-gradient(135deg,#F59E0B,#D97706);color:#fff;border:none;border-radius:8px;font-size:14px;font-weight:600;cursor:pointer">&#9654; Rendering starten</button></div>
+                    <button id="vpw-render-btn" onclick="VPW._startRender()" style="width:100%;padding:10px;background:linear-gradient(135deg,#F59E0B,#D97706);color:#fff;border:none;border-radius:8px;font-size:14px;font-weight:600;cursor:pointer">&#9654; Rendering starten</button></div>
                 <div style="margin-top:14px"><button onclick="VPW.close();Router.navigate('/admin/vsls')" style="padding:8px 16px;border:1px solid var(--border-color,#d1d5db);border-radius:8px;font-size:13px;cursor:pointer;background:var(--bg-primary,#fff)">Sp&auml;ter</button></div></div>`;
             this._loadVoices();},
 
@@ -161,47 +161,51 @@
                 sel.innerHTML=j.data.voices.map(v=>`<option value="${v.id}">${this._esc(v.name)}</option>`).join('');
             }catch(e){sel.innerHTML='<option value="">Fehler</option>';}},
 
-        // FIX v1.1: Dedicated VSL render endpoint statt vsl-wizard/create
+        /**
+         * v1.2: Synchrones Rendering — wartet auf Server-Antwort
+         */
         async _startRender(){
-            const prov=document.getElementById('vpw-tts')?.value||'openai',voice=document.getElementById('vpw-voice')?.value;
+            const prov=document.getElementById('vpw-tts')?.value||'openai';
+            const voice=document.getElementById('vpw-voice')?.value;
             if(!voice){window.showToast?.('Bitte Voice w\u00e4hlen','error');return;}
             if(!this.vslId){window.showToast?.('VSL nicht gefunden','error');return;}
-            try{const r=await fetch(`/api/v1/admin/pptx-course/start-vsl-render/${this.vslId}`,{method:'POST',headers:this._h(),
-                body:JSON.stringify({tts_provider:prov,voice_id:voice})});
-                const j=await r.json();if(!j.success)throw new Error(j.message);
-                this.renderJobId=j.data.job_id;this._showProgress();
-            }catch(e){window.showToast?.(e.message,'error');}},
 
-        _showProgress(){
+            // Spinner anzeigen
             document.getElementById('vpw-body').innerHTML=`<div style="text-align:center;padding:30px 0">
-                <div id="vpw-spinner" style="font-size:48px;margin-bottom:12px;animation:vpw-spin 2s linear infinite">&#9881;</div>
+                <div style="font-size:48px;margin-bottom:12px;animation:vpw-spin 2s linear infinite">&#9881;</div>
                 <h3 style="margin:0 0 8px">VSL-Video wird erstellt...</h3>
-                <p id="vpw-rstatus" style="color:var(--text-tertiary,#9ca3af);font-size:13px">TTS + Video-Rendering...</p>
-                <div style="height:6px;background:var(--bg-tertiary,#e5e7eb);border-radius:3px;overflow:hidden;margin:16px 0">
-                    <div id="vpw-rfill" style="height:100%;background:#F59E0B;border-radius:3px;width:0;transition:width .3s"></div></div>
-                <p id="vpw-rdetail" style="color:var(--text-tertiary,#9ca3af);font-size:12px"></p></div>`;
+                <p id="vpw-rstatus" style="color:var(--text-tertiary,#9ca3af);font-size:13px">TTS + Slides + Video-Rendering...</p>
+                <p style="color:var(--text-tertiary,#9ca3af);font-size:12px;margin-top:8px">Das kann 2\u20135 Minuten dauern.</p>
+                <div style="margin-top:16px"><div style="width:40px;height:40px;margin:0 auto;border:3px solid var(--border-color,#e5e7eb);border-top-color:#F59E0B;border-radius:50%;animation:vpw-spin 1s linear infinite"></div></div></div>`;
             if(!document.getElementById('vpw-spin-css')){const s=document.createElement('style');s.id='vpw-spin-css';
                 s.textContent='@keyframes vpw-spin{from{transform:rotate(0)}to{transform:rotate(360deg)}}';document.head.appendChild(s);}
-            this.pollIv=setInterval(()=>this._poll(),5000);setTimeout(()=>this._poll(),3000);},
 
-        async _poll(){if(!this.renderJobId)return;
-            try{const r=await fetch(`/api/v1/admin/pptx-course/render-progress/${this.renderJobId}`,{headers:{'Authorization':'Bearer '+localStorage.getItem('gl_token')}});
-                const j=await r.json();if(!j.success)return;const d=j.data;
-                const fill=document.getElementById('vpw-rfill'),st=document.getElementById('vpw-rstatus');
-                if(fill)fill.style.width=d.percent+'%';
-                if(d.status==='completed'){clearInterval(this.pollIv);this.pollIv=null;
-                    if(fill)fill.style.width='100%';if(st)st.textContent='VSL-Video fertig!';
-                    const sp=document.getElementById('vpw-spinner');if(sp){sp.style.animation='none';sp.textContent='\u2705';}
-                    setTimeout(()=>this._showDone(),1500);}
-                else if(d.status==='failed'){clearInterval(this.pollIv);this.pollIv=null;
-                    if(st)st.textContent='Rendering fehlgeschlagen';
-                    const sp=document.getElementById('vpw-spinner');if(sp){sp.style.animation='none';sp.textContent='\u274c';}}
-            }catch(e){}},
+            try{
+                const r=await fetch(`/api/v1/admin/pptx-course/start-vsl-render/${this.vslId}`,{
+                    method:'POST',headers:this._h(),
+                    body:JSON.stringify({tts_provider:prov,voice_id:voice})
+                });
+                const j=await r.json();
+                if(j.success){
+                    this._showDone(j.data?.video_url||'');
+                }else{
+                    throw new Error(j.message||'Rendering fehlgeschlagen');
+                }
+            }catch(e){
+                document.getElementById('vpw-body').innerHTML=`<div style="text-align:center;padding:30px 0">
+                    <div style="font-size:48px;margin-bottom:12px">&#10060;</div>
+                    <h3 style="margin:0 0 8px">Rendering fehlgeschlagen</h3>
+                    <p style="color:var(--text-tertiary,#9ca3af);font-size:13px;margin-bottom:16px">${this._esc(e.message)}</p>
+                    <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap">
+                        <button onclick="VPW._showRenderStep('${this._esc(VPW.title)}',0)" style="padding:8px 16px;background:var(--primary,#6366f1);color:#fff;border:none;border-radius:8px;font-size:13px;font-weight:600;cursor:pointer">Erneut versuchen</button>
+                        <button onclick="VPW.close();Router.navigate('/admin/vsls')" style="padding:8px 16px;border:1px solid var(--border-color,#d1d5db);border-radius:8px;font-size:13px;cursor:pointer;background:var(--bg-primary,#fff)">Schlie\u00dfen</button></div></div>`;
+            }
+        },
 
-        _showDone(){document.getElementById('vpw-body').innerHTML=`<div style="text-align:center;padding:30px 0">
+        _showDone(videoUrl){document.getElementById('vpw-body').innerHTML=`<div style="text-align:center;padding:30px 0">
                 <div style="font-size:48px;margin-bottom:12px">&#127881;</div>
                 <h3 style="margin:0 0 4px">VSL ist fertig!</h3>
-                <p style="color:var(--text-tertiary,#9ca3af);font-size:13px">${this._esc(this.title)} &middot; Video auf Bunny.net</p>
+                <p style="color:var(--text-tertiary,#9ca3af);font-size:13px">${this._esc(this.title)}${videoUrl?' \u2014 Video auf Bunny.net':''}</p>
                 <div style="display:flex;gap:8px;justify-content:center;margin-top:20px;flex-wrap:wrap">
                     <button onclick="VPW.close();Router.navigate('/admin/vsls')" style="padding:10px 20px;background:linear-gradient(135deg,#F59E0B,#D97706);color:#fff;border:none;border-radius:8px;font-size:14px;font-weight:600;cursor:pointer">&#128218; Zu meinen VSLs</button></div></div>`;}
     };
