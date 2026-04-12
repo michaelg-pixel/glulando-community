@@ -1,11 +1,13 @@
 /**
- * glulando.de — Page Builder Start Wizard v4.0
+ * glulando.de — Page Builder Start Wizard v4.1
+ * v4.1: BLUEPRINTS lazy init (PBTemplates loads after this file)
  * v4.0: Templates ausgelagert nach admin-lp-builder-templates.js (15 Templates)
  * v3.2: Jedes Blueprint hat eigenes visuelles Design
  */
 (function() {
 if (typeof Router === 'undefined') return;
-var BLUEPRINTS = (window.PBTemplates && window.PBTemplates.list) || [];
+
+function getBP() { return (window.PBTemplates && window.PBTemplates.list) || []; }
 
 var STYLES = [
     { id:'light',bg:'#ffffff',text:'#1f2937',primary:'#8B5CF6',name:'Clean Light' },
@@ -25,11 +27,12 @@ function loadFA() {
 }
 
 Router.add('/admin/page-builder/new', function(_, el) {
+    var BLUEPRINTS = getBP();
     Layout.setTitle('Neue Seite'); loadFA(); injectCSS();
     state = { mode:'', blueprint:null, style:'light' };
     el.innerHTML = '<div id="pb-root" class="pbr">'
         + '<div class="pbr-head"><button class="btn btn-ghost btn-sm" onclick="Router.navigate(\'/admin/landing-pages\')"><i class="fas fa-arrow-left"></i> Zur\u00fcck</button>'
-        + '<h1 class="pbr-title">Neue Seite erstellen</h1><p class="pbr-subtitle">15 professionelle Templates \u2014 sofort einsatzbereit</p></div>'
+        + '<h1 class="pbr-title">Neue Seite erstellen</h1><p class="pbr-subtitle">'+BLUEPRINTS.length+' professionelle Templates \u2014 sofort einsatzbereit</p></div>'
         + '<div id="pb-modes" class="pbr-modes">'
         + modeCard('empty','fas fa-square','Leere Seite','Starte mit leerem Canvas','#6b7280',false)
         + modeCard('template','fas fa-th-large','Template w\u00e4hlen','Fertige Vorlage mit Inhalten','#6366f1',false)
@@ -49,6 +52,7 @@ function modeCard(id,icon,title,desc,color,badge) {
 }
 
 function pickMode(id) {
+    var BLUEPRINTS = getBP();
     state.mode=id; state.blueprint=null;
     document.querySelectorAll('.pbr-mode-card').forEach(function(c){c.classList.toggle('sel',c.dataset.id===id);});
     var s2=document.getElementById('pb-step2'),bar=document.getElementById('pb-bar');
@@ -58,6 +62,7 @@ function pickMode(id) {
 }
 
 function renderBlueprints(mode) {
+    var BLUEPRINTS = getBP();
     var s2=document.getElementById('pb-step2');
     var label=mode==='ki'?'<div class="pbr-sec-label"><i class="fas fa-wand-magic-sparkles" style="color:#8b5cf6"></i> Blueprint w\u00e4hlen</div>':'<div class="pbr-sec-label"><i class="fas fa-th-large" style="color:#6366f1"></i> Template w\u00e4hlen <span style="color:var(--text-muted);font-weight:400">('+BLUEPRINTS.length+')</span></div>';
     var cards=BLUEPRINTS.map(function(bp){var secBadges=bp.sections.slice(0,6).map(function(s){return'<span class="pbr-sec-badge">'+s+'</span>';}).join('');return'<button class="pbr-bp-card" data-id="'+bp.id+'" onclick="PBStart.pickBP(\''+bp.id+'\')" style="--bpc:'+bp.color+'"><div class="pbr-bp-top"><div class="pbr-bp-ico" style="background:'+bp.color+'15"><i class="'+bp.icon+'" style="color:'+bp.color+'"></i></div><div><div class="pbr-bp-name">'+bp.label+'</div><div class="pbr-bp-count">'+bp.sections.length+' Sections</div></div></div><div class="pbr-bp-hl">\u201e'+bp.headline+'\u201c</div><div class="pbr-bp-sub">'+bp.sub+'</div><div class="pbr-bp-secs">'+secBadges+'</div></button>';}).join('');
@@ -68,6 +73,7 @@ function renderStyles(){var c=document.getElementById('pb-styles');if(!c)return;
 function pickStyle(id){state.style=id;document.querySelectorAll('.pbr-sty').forEach(function(c){c.classList.toggle('sel',c.dataset.id===id);});}
 
 async function go() {
+    var BLUEPRINTS = getBP();
     var btn=document.getElementById('pb-go-btn');if(btn){btn.disabled=true;btn.innerHTML='<i class="fas fa-spinner fa-spin"></i> L\u00e4dt...';}
     var s=STYLES.find(function(x){return x.id===state.style;})||STYLES[0];
     var colors={primary:s.primary,bg:s.bg,text:s.text};
