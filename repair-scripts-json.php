@@ -1,20 +1,14 @@
 <?php
 /**
- * scripts.json Repair — liest ALLE .js Dateien aus public/assets/js/
- * und baut scripts.json mit korrekter Reihenfolge neu auf.
- *
- * Aufruf: php repair-scripts-json.php
- * DANACH: git add + commit + push
+ * scripts.json Repair v2 — korrekte Lade-Reihenfolge
+ * Base-Files IMMER vor ihren Patches/Extensions
+ * Aufruf: php8.5 repair-scripts-json.php
  */
 
 $jsDir = __DIR__ . '/public/assets/js';
 $outFile = $jsDir . '/scripts.json';
+if (!is_dir($jsDir)) die("ERROR: {$jsDir} nicht gefunden.\n");
 
-if (!is_dir($jsDir)) {
-    die("ERROR: Verzeichnis {$jsDir} nicht gefunden.\n");
-}
-
-// Alle .js Dateien sammeln (ohne Unterverzeichnisse, ohne scripts.json selbst)
 $allFiles = [];
 foreach (scandir($jsDir) as $f) {
     if ($f === '.' || $f === '..' || $f === 'scripts.json') continue;
@@ -23,66 +17,61 @@ foreach (scandir($jsDir) as $f) {
     $allFiles[] = $f;
 }
 
-// Sortierung: app.js zuerst, dann boot-*, dann Alphabetisch
-$priority = [];
-$rest = [];
+// Sortierung: Base-Files VOR Derivaten
+// member-agent-bubble.js MUSS vor member-agent-bubble-buddy.js laden
+usort($allFiles, function($a, $b) {
+    $aBase = pathinfo($a, PATHINFO_FILENAME);
+    $bBase = pathinfo($b, PATHINFO_FILENAME);
+    // Wenn a ein Prefix von b ist → a zuerst
+    if (str_starts_with($bBase, $aBase . '-')) return -1;
+    if (str_starts_with($aBase, $bBase . '-')) return 1;
+    return strcmp($a, $b);
+});
 
-// 1. app.js MUSS zuerst
-$priority[] = 'app.js';
+// Priority: app.js ganz vorne, dann boot/auth, dann core
+$priority = ['app.js'];
+$bootAuth = []; $core = []; $rest = [];
 
-// 2. boot-* und auth-* Files
-$bootFiles = array_filter($allFiles, fn($f) => str_starts_with($f, 'boot-') || str_starts_with($f, 'auth-'));
-sort($bootFiles);
-$priority = array_merge($priority, $bootFiles);
-
-// 3. Core-Files die frueher geladen werden muessen
-$coreFirst = [
-    'toast-fix.js',
-    'dark-mode-kill.js',
-    'timezone-fix.js',
-    'api-resilience-patch.js',
-    'admin-editors.js',
-    'admin-pages.js',
-];
-foreach ($coreFirst as $cf) {
-    if (in_array($cf, $allFiles) && !in_array($cf, $priority)) {
-        $priority[] = $cf;
-    }
-}
-
-// 4. Rest alphabetisch (ohne Duplikate)
-$already = array_flip($priority);
 foreach ($allFiles as $f) {
-    if (!isset($already[$f])) {
-        $rest[] = $f;
+    if ($f === 'app.js') continue;
+    if (str_starts_with($f, 'boot-') || str_starts_with($f, 'auth-')) { $bootAuth[] = $f; continue; }
+    if (in_array($f, ['toast-fix.js','dark-mode-kill.js','timezone-fix.js','api-resilience-patch.js',
+                       'admin-editors.js','admin-pages.js','guest-mode.js','impersonate-pickup.js'])) {
+        $core[] = $f; continue;
     }
-}
-sort($rest);
-
-$scripts = array_merge($priority, $rest);
-
-// Sicherstellen dass ALLE Dateien enthalten sind
-$missing = array_diff($allFiles, $scripts);
-if (!empty($missing)) {
-    $scripts = array_merge($scripts, $missing);
+    $rest[] = $f;
 }
 
-// Version: heutiges Datum + v1
+$scripts = array_merge($priority, $bootAuth, $core, $rest);
+$scripts = array_values(array_unique($scripts));
+
 $version = date('Ymd') . '-v' . (count($scripts) + 1000);
-
-$data = [
-    'version' => $version,
-    'scripts' => array_values(array_unique($scripts)),
-];
-
-$json = json_encode($data, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
+$json = json_encode(['version' => $version, 'scripts' => $scripts], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
 file_put_contents($outFile, $json);
 
-echo "OK: scripts.json repariert!\n";
+echo "OK: scripts.json repariert (v2)!\n";
 echo "Version: {$version}\n";
-echo "Dateien: " . count($data['scripts']) . "\n";
+echo "Dateien: " . count($scripts) . "\n";
+
+// Verifizierung: Base-vor-Patch Check
+$errors = 0;
+$idx = array_flip($scripts);
+$checks = [
+    'member-agent-bubble.js' => 'member-agent-bubble-buddy.js',
+    'admin-pages.js' => 'admin-pptx-course-btn-patch.js',
+    'admin-pages.js' => 'admin-webinar-pptx-patch.js',
+    'admin-editors.js' => 'admin-webinar-schedule.js',
+    'community-v2.js' => 'community-enhance.js',
+];
+foreach ($checks as $base => $patch) {
+    if (isset($idx[$base]) && isset($idx[$patch])) {
+        if ($idx[$base] > $idx[$patch]) {
+            echo "WARNUNG: {$base} (#{$idx[$base]}) laedt NACH {$patch} (#{$idx[$patch]})\n";
+            $errors++;
+        }
+    }
+}
+if ($errors === 0) echo "Reihenfolge OK!\n";
+
 echo "\nNaechste Schritte:\n";
-echo "1. git add public/assets/js/scripts.json\n";
-echo "2. git commit -m 'fix: rebuild scripts.json manifest'\n";
-echo "3. git push origin main\n";
-echo "4. Cloudflare Cache purgen\n";
+echo "git add public/assets/js/scripts.json && git commit -m 'fix: scripts.json v2 correct load order' && git push origin main\n";
