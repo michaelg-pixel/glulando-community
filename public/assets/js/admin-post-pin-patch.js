@@ -1,6 +1,6 @@
 /**
- * admin-post-pin-patch.js v1.5
- * v1.5: fix reorder (video→countdown→counter), dynamic buyer rotation
+ * admin-post-pin-patch.js v1.6
+ * v1.6: show counter when no countdown OR countdown done (starts hidden)
  */
 (function(){
 'use strict';
@@ -36,8 +36,7 @@ if(!document.getElementById('cd-lock-css')){
   '.cd-lock-blur{filter:blur(8px)!important;pointer-events:none!important}'+
   '.cd-lock-overlay{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;background:rgba(0,0,0,.5);border-radius:8px;z-index:10;pointer-events:none}'+
   '.cd-lock-overlay .lock-icon{font-size:36px}'+
-  '.cd-lock-overlay .lock-text{color:#fff;font-size:14px;font-weight:700;margin-top:6px;text-shadow:0 1px 4px rgba(0,0,0,.5)}'+
-  '.lc-countdown-hidden{display:none!important}';
+  '.cd-lock-overlay .lock-text{color:#fff;font-size:14px;font-weight:700;margin-top:6px;text-shadow:0 1px 4px rgba(0,0,0,.5)}';
  document.head.appendChild(s);
 }
 
@@ -50,10 +49,13 @@ function isCountdownActive(card){
  return boxes&&boxes.children.length>0;
 }
 
-function lockMedia(){
+function processCards(){
  document.querySelectorAll('.wfc-card[data-post-id]').forEach(function(card){
   var active=isCountdownActive(card);
+  var hasCountdown=!!card.querySelector('.cd-countdown-widget');
   var media=card.querySelector('.wfc-media');
+
+  /* ── Video lock ── */
   if(media&&active&&!media.dataset.cdLocked){
    var vid=media.querySelector('video');
    var bv=media.querySelector('.bv-embed');
@@ -68,61 +70,48 @@ function lockMedia(){
     }
    }
   }
+
+  /* ── Video unlock ── */
+  if(media&&media.dataset.cdLocked&&!active){
+   media.removeAttribute('data-cd-locked');media.classList.remove('cd-lock-wrap');
+   var vid=media.querySelector('video');
+   if(vid){vid.classList.remove('cd-lock-blur');vid.setAttribute('controls','');}
+   var bv=media.querySelector('.bv-embed');
+   if(bv){bv.classList.remove('cd-lock-blur');var ifr=bv.querySelector('iframe');if(ifr)ifr.style.pointerEvents='';}
+   var ov=media.querySelector('.cd-lock-overlay');if(ov)ov.remove();
+  }
+
+  /* ── Counter show/hide ── */
   var counters=card.querySelectorAll('[data-lc-widget],.lc-widget');
   counters.forEach(function(lc){
-   if(active)lc.classList.add('lc-countdown-hidden');
-   else lc.classList.remove('lc-countdown-hidden');
+   if(active){
+    /* Countdown active → hide counter */
+    lc.classList.add('lc-countdown-hidden');
+   } else {
+    /* No countdown OR countdown done → show counter */
+    lc.classList.remove('lc-countdown-hidden');
+   }
   });
- });
-}
 
-function unlockMedia(){
- document.querySelectorAll('.wfc-media[data-cd-locked]').forEach(function(media){
-  var card=media.closest('.wfc-card[data-post-id]');
-  if(!card||isCountdownActive(card))return;
-  media.removeAttribute('data-cd-locked');media.classList.remove('cd-lock-wrap');
-  var vid=media.querySelector('video');
-  if(vid){vid.classList.remove('cd-lock-blur');vid.setAttribute('controls','');}
-  var bv=media.querySelector('.bv-embed');
-  if(bv){bv.classList.remove('cd-lock-blur');var ifr=bv.querySelector('iframe');if(ifr)ifr.style.pointerEvents='';}
-  var ov=media.querySelector('.cd-lock-overlay');if(ov)ov.remove();
- });
-}
-
-/* ── Reorder: Video → Countdown → Counter ── */
-function reorderElements(){
- document.querySelectorAll('.wfc-card[data-post-id]').forEach(function(card){
-  if(card.dataset.reordered)return;
-  var cd=card.querySelector('.cd-countdown-widget');
-  var media=card.querySelector('.wfc-media');
-  var lc=card.querySelector('[data-lc-widget],.lc-widget');
-  if(!cd&&!lc)return;
-
-  var body=card.querySelector('.wfc-body');
-  if(!body)return;
-  var parent=body.parentElement;
-
-  /* 1. Media (video) direkt nach body */
-  if(media&&cd){
-   parent.insertBefore(media,body.nextSibling);
+  /* ── Reorder: Video → Countdown → Counter ── */
+  if(!card.dataset.reordered){
+   var cd=card.querySelector('.cd-countdown-widget');
+   var lc=card.querySelector('[data-lc-widget],.lc-widget');
+   var body=card.querySelector('.wfc-body');
+   if(body&&(cd||lc)){
+    var parent=body.parentElement;
+    if(media)parent.insertBefore(media,body.nextSibling);
+    if(cd){var after=media||body;parent.insertBefore(cd,after.nextSibling);}
+    if(lc){var anchor=cd||media||body;parent.insertBefore(lc,anchor.nextSibling);}
+    card.dataset.reordered='1';
+   }
   }
-  /* 2. Countdown nach media (oder nach body wenn kein media) */
-  if(cd){
-   var after=media||body;
-   parent.insertBefore(cd,after.nextSibling);
-  }
-  /* 3. Counter nach countdown (oder nach media/body) */
-  if(lc){
-   var anchor=cd||media||body;
-   parent.insertBefore(lc,anchor.nextSibling);
-  }
-  card.dataset.reordered='1';
  });
 }
 
 setInterval(function(){
  if(location.pathname!=='/dashboard'&&location.pathname!=='/feed')return;
- injectPinButtons();reorderElements();lockMedia();unlockMedia();
+ injectPinButtons();processCards();
 },800);
 
 })();
