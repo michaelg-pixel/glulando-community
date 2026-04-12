@@ -1,7 +1,7 @@
 <?php
 /**
- * glulando.de — Countdown Post Controller v1.1
- * v1.1: + countdown_url Feld (CTA-Link bei Countdown-Ablauf)
+ * Countdown Post Controller v1.2
+ * v1.2: + countdown_cta_expires, countdown_expired_text
  */
 
 namespace Glulando\Controllers;
@@ -12,27 +12,19 @@ use Glulando\Core\Response;
 class CountdownPostController
 {
     private Database $db;
-
-    public function __construct()
-    {
-        $this->db = Database::getInstance();
-    }
+    public function __construct() { $this->db = Database::getInstance(); }
 
     public function active(array $params = []): void
     {
         $user = $this->getAuthUser();
         $webapp = $this->getWebApp($user);
-        $requestedWid = isset($_GET['webapp_id']) ? (int)$_GET['webapp_id'] : 0;
-        $wid = $requestedWid ?: (int)$webapp->id;
+        $wid = isset($_GET['webapp_id']) ? (int)$_GET['webapp_id'] : (int)$webapp->id;
 
         $posts = $this->db->query(
-            "SELECT p.id AS post_id, p.metadata, p.is_pinned
-             FROM posts p
-             WHERE p.webapp_id = ?
-               AND p.metadata IS NOT NULL
-               AND JSON_EXTRACT(p.metadata, '$.countdown_target') IS NOT NULL
-             ORDER BY p.is_pinned DESC, p.created_at DESC",
-            [$wid]
+            "SELECT p.id AS post_id, p.metadata, p.is_pinned FROM posts p
+             WHERE p.webapp_id = ? AND p.metadata IS NOT NULL
+             AND JSON_EXTRACT(p.metadata, '$.countdown_target') IS NOT NULL
+             ORDER BY p.is_pinned DESC, p.created_at DESC", [$wid]
         );
 
         $items = [];
@@ -40,15 +32,16 @@ class CountdownPostController
             $meta = json_decode($p->metadata, true);
             if (empty($meta['countdown_target'])) continue;
             $items[] = [
-                'post_id'          => (int)$p->post_id,
-                'countdown_target' => $meta['countdown_target'],
-                'countdown_label'  => $meta['countdown_label'] ?? 'Launch Countdown',
-                'countdown_emoji'  => $meta['countdown_emoji'] ?? "\xF0\x9F\x9A\x80",
-                'countdown_url'    => $meta['countdown_url'] ?? null,
-                'is_pinned'        => (bool)$p->is_pinned,
+                'post_id'                => (int)$p->post_id,
+                'countdown_target'       => $meta['countdown_target'],
+                'countdown_label'        => $meta['countdown_label'] ?? 'Launch Countdown',
+                'countdown_emoji'        => $meta['countdown_emoji'] ?? "\xF0\x9F\x9A\x80",
+                'countdown_url'          => $meta['countdown_url'] ?? null,
+                'countdown_cta_expires'  => $meta['countdown_cta_expires'] ?? null,
+                'countdown_expired_text' => $meta['countdown_expired_text'] ?? null,
+                'is_pinned'              => (bool)$p->is_pinned,
             ];
         }
-
         Response::success(['countdowns' => $items]);
     }
 
@@ -57,7 +50,6 @@ class CountdownPostController
         $user = $this->getAuthUser();
         $this->requireAdmin($user);
         $webapp = $this->getWebApp($user);
-
         $postId = (int)($params['id'] ?? 0);
         $post = $this->db->queryOne("SELECT id, webapp_id, metadata FROM posts WHERE id = ?", [$postId]);
         if (!$post) { Response::error('Post nicht gefunden.', 404); return; }
@@ -65,30 +57,20 @@ class CountdownPostController
 
         $input = json_decode(file_get_contents('php://input'), true) ?: [];
         $target = $input['countdown_target'] ?? null;
-
-        if (!$target || strtotime($target) === false) {
-            Response::error('Ungültiges Datum.', 422);
-            return;
-        }
+        if (!$target || strtotime($target) === false) { Response::error('Ung\u00fcltiges Datum.', 422); return; }
 
         $meta = $post->metadata ? json_decode($post->metadata, true) : [];
-        $meta['countdown_target'] = $target;
-        $meta['countdown_label']  = trim($input['countdown_label'] ?? 'Launch Countdown');
-        $meta['countdown_emoji']  = trim($input['countdown_emoji'] ?? "\xF0\x9F\x9A\x80");
-        $meta['countdown_url']    = trim($input['countdown_url'] ?? '');
+        $meta['countdown_target']       = $target;
+        $meta['countdown_label']        = trim($input['countdown_label'] ?? 'Launch Countdown');
+        $meta['countdown_emoji']        = trim($input['countdown_emoji'] ?? "\xF0\x9F\x9A\x80");
+        $meta['countdown_url']          = trim($input['countdown_url'] ?? '');
+        $meta['countdown_cta_expires']  = trim($input['countdown_cta_expires'] ?? '');
+        $meta['countdown_expired_text'] = trim($input['countdown_expired_text'] ?? '');
 
-        $this->db->execute(
-            "UPDATE posts SET metadata = ? WHERE id = ?",
-            [json_encode($meta, JSON_UNESCAPED_UNICODE), $postId]
-        );
+        $this->db->execute("UPDATE posts SET metadata = ? WHERE id = ?",
+            [json_encode($meta, JSON_UNESCAPED_UNICODE), $postId]);
 
-        Response::success([
-            'post_id'          => $postId,
-            'countdown_target' => $meta['countdown_target'],
-            'countdown_label'  => $meta['countdown_label'],
-            'countdown_emoji'  => $meta['countdown_emoji'],
-            'countdown_url'    => $meta['countdown_url'],
-        ], 'Countdown gesetzt.');
+        Response::success($meta, 'Countdown gesetzt.');
     }
 
     public function remove(array $params = []): void
@@ -96,18 +78,14 @@ class CountdownPostController
         $user = $this->getAuthUser();
         $this->requireAdmin($user);
         $webapp = $this->getWebApp($user);
-
         $postId = (int)($params['id'] ?? 0);
         $post = $this->db->queryOne("SELECT id, webapp_id, metadata FROM posts WHERE id = ?", [$postId]);
         if (!$post) { Response::error('Post nicht gefunden.', 404); return; }
         if ((int)$post->webapp_id !== (int)$webapp->id) { Response::error('Kein Zugang.', 403); return; }
-
         $meta = $post->metadata ? json_decode($post->metadata, true) : [];
-        unset($meta['countdown_target'], $meta['countdown_label'], $meta['countdown_emoji'], $meta['countdown_url']);
-
+        unset($meta['countdown_target'],$meta['countdown_label'],$meta['countdown_emoji'],$meta['countdown_url'],$meta['countdown_cta_expires'],$meta['countdown_expired_text']);
         $metaJson = empty($meta) ? null : json_encode($meta, JSON_UNESCAPED_UNICODE);
         $this->db->execute("UPDATE posts SET metadata = ? WHERE id = ?", [$metaJson, $postId]);
-
         Response::success(null, 'Countdown entfernt.');
     }
 
