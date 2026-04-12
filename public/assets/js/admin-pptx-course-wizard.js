@@ -26,7 +26,7 @@ window.PptxCourseWizard = {
         document.getElementById('pcw-overlay')?.remove();
         const o = document.createElement('div'); o.id = 'pcw-overlay';
         o.innerHTML = `<div class="pcw-panel"><div class="pcw-header">
-            <div class="pcw-header-left"><span style="font-size:20px">&#128202;</span><span>Kurs aus PDF/PowerPoint</span></div>
+            <div class="pcw-header-left"><span style="font-size:20px">&#128202;</span><span>Kurs aus PDF</span></div>
             <button class="pcw-close" onclick="PptxCourseWizard.close()">&times;</button>
         </div><div class="pcw-body" id="pcw-body"></div></div>`;
         document.body.appendChild(o);
@@ -38,8 +38,8 @@ window.PptxCourseWizard = {
         const body = document.getElementById('pcw-body');
         body.innerHTML = `<div class="pcw-upload-zone" id="pcw-dropzone">
             <div class="pcw-upload-icon">&#128193;</div>
-            <p><strong>PDF oder PowerPoint hochladen</strong></p>
-            <p class="pcw-hint">PDF oder PPTX hierher ziehen</p>
+            <p><strong>PDF hochladen</strong></p>
+            <p class="pcw-hint">PDF hierher ziehen</p>
             <input type="file" id="pcw-file" accept=".pdf,.pptx,.ppt" style="display:none">
             <button class="pcw-btn pcw-btn-primary" onclick="document.getElementById('pcw-file').click()">Datei w&auml;hlen</button>
         </div>
