@@ -1,10 +1,9 @@
 <?php
 /**
- * glulando.de — PPTX Course Controller v2.4
- * v2.4: FIX Race-Condition — Job als 'processing' erstellen (Cron ignoriert),
- *       try-catch um parsePptx damit Fehler sauber zurueckgegeben werden
- * v2.3: FIX parsePptx() stderr-Trennung, reParse-Endpoint, text_content-Feld
- * v2.2: Auto-Cover bei Kurs-Erstellung + video_ids Backward-Compat
+ * glulando.de — PPTX Course Controller v2.5
+ * v2.5: --no-images beim Upload (Text-Only in <2s, kein Cloudflare-Timeout)
+ *       Bilder werden separat via Re-Parse generiert
+ * v2.4: FIX Race-Condition — Job als 'processing', try-catch
  */
 
 namespace Glulando\Controllers;
@@ -44,15 +43,14 @@ class PptxCourseController
         $targetPath = "{$uploadDir}/{$filename}";
         if (!move_uploaded_file($file['tmp_name'], $targetPath)) { Response::error('Upload fehlgeschlagen.', 500); return; }
 
-        // v2.4: Job sofort als 'processing' erstellen — Cron ignoriert processing-Jobs
         $jobId = $this->db->insert(
             "INSERT INTO async_jobs (webapp_id,user_id,job_type,payload,status,started_at) VALUES (?,?,'pptx_parse',?,'processing',NOW())",
             [$wid, $user->sub, json_encode(['file_path'=>$targetPath,'file_url'=>"/uploads/{$wid}/pptx/{$filename}",'original_name'=>$file['name'],'course_title'=>pathinfo($file['name'],PATHINFO_FILENAME)])]
         );
 
-        // v2.4: try-catch damit Fehler sauber als JSON zurueckkommen
         try {
-            $slides = $this->parsePptx($targetPath, $wid, (int)$jobId, $file['name']);
+            // v2.5: --no-images fuer schnellen Upload (<2 Sek statt 2-5 Min)
+            $slides = $this->parsePptx($targetPath, $wid, (int)$jobId, $file['name'], true);
         } catch (\Throwable $e) {
             error_log("[PPTX Upload] Job {$jobId} Exception: " . $e->getMessage());
             $this->db->execute("UPDATE async_jobs SET status='failed', error_message=? WHERE id=?", [mb_substr($e->getMessage(), 0, 500), $jobId]);
@@ -68,7 +66,6 @@ class PptxCourseController
             'slide_count'=>count($slides),'images_extracted'=>$imgCount], 'PPTX erfolgreich geparst.');
     }
 
-    /** v2.3: Existierende Slides neu parsen (Bilder nachgenerieren) */
     public function reParse(array $params = []): void
     {
         $this->auth(); $wid = $this->wid(); $jobId = (int)($params['jobId'] ?? 0);
@@ -81,11 +78,12 @@ class PptxCourseController
         if (!is_dir($od)) mkdir($od, 0755, true);
         $sp = dirname(__DIR__, 2) . '/scripts/parse-pptx.py';
         $descriptors = [0 => ['pipe','r'], 1 => ['pipe','w'], 2 => ['pipe','w']];
+        // Re-Parse MIT Bildern (kein --no-images)
         $proc = proc_open(sprintf('python3 %s %s %s', escapeshellarg($sp), escapeshellarg($filePath), escapeshellarg($od)), $descriptors, $pipes);
         if (!is_resource($proc)) { Response::error('Python-Prozess konnte nicht gestartet werden.', 500); return; }
         $stdout = stream_get_contents($pipes[1]); fclose($pipes[1]);
         $stderr = stream_get_contents($pipes[2]); fclose($pipes[2]);
-        $exitCode = proc_close($proc);
+        proc_close($proc);
         $parsed = json_decode($stdout, true);
         if (!$parsed || !is_array($parsed)) {
             Response::error('Re-Parse fehlgeschlagen. stderr: ' . mb_substr($stderr, 0, 500), 500); return;
@@ -178,7 +176,6 @@ class PptxCourseController
       $updated=$this->db->query("SELECT * FROM course_slides WHERE job_id=? AND webapp_id=? ORDER BY slide_number ASC",[$jobId,$wid]);
       Response::success(['slides'=>$updated?:[],'total_words'=>$tg,'target_words'=>$tw],"~{$tg} Woerter."); }
 
-    /** v2.2: Auto-Cover + video_ids Backward-Compat */
     public function createCourse(array $params = []): void
     {
         $user=$this->auth(); $wid=$this->wid(); $jobId=(int)($params['jobId']??0);
@@ -243,17 +240,19 @@ class PptxCourseController
       $failed=(int)($this->db->queryOne("SELECT COUNT(*) as cnt FROM course_slides WHERE job_id=? AND webapp_id=? AND status='failed'",[$pjid,$wid])->cnt??0);
       Response::success(['status'=>$job->status,'total'=>$total,'done'=>$done,'failed'=>$failed,'percent'=>$total>0?round(($done/$total)*100):0]); }
 
-    private function parsePptx(string $fp, int $wid, int $jobId, string $on): array
+    // v2.5: $noImages-Parameter — beim Upload true, beim Re-Parse false
+    private function parsePptx(string $fp, int $wid, int $jobId, string $on, bool $noImages = false): array
     {
         $od = $_SERVER['DOCUMENT_ROOT'] . "/uploads/{$wid}/slides/{$jobId}";
         if (!is_dir($od)) mkdir($od, 0755, true);
         $sp = dirname(__DIR__, 2) . '/scripts/parse-pptx.py';
 
+        // v2.5: --no-images beim Upload fuer schnelle Antwort
+        $cmd = sprintf('python3 %s %s %s', escapeshellarg($sp), escapeshellarg($fp), escapeshellarg($od));
+        if ($noImages) $cmd .= ' --no-images';
+
         $descriptors = [0 => ['pipe','r'], 1 => ['pipe','w'], 2 => ['pipe','w']];
-        $proc = proc_open(
-            sprintf('python3 %s %s %s', escapeshellarg($sp), escapeshellarg($fp), escapeshellarg($od)),
-            $descriptors, $pipes
-        );
+        $proc = proc_open($cmd, $descriptors, $pipes);
 
         $stdout = ''; $stderr = '';
         if (is_resource($proc)) {
@@ -290,12 +289,6 @@ class PptxCourseController
                 "INSERT INTO course_slides (webapp_id,job_id,original_filename,slide_number,slide_image_url,speaker_notes,text_content,lesson_title,module_title,status) VALUES (?,?,?,?,?,?,?,?,?,'parsed')",
                 [$wid, $jobId, $on, $i + 1, $img, $sl['notes'] ?? null, $textContent, $sl['title'] ?? ("Folie " . ($i + 1)), $modTitle]
             );
-        }
-
-        if ($imgCount === 0) {
-            error_log("[PPTX Parser] Job {$jobId}: KEINE Slide-Bilder extrahiert! Pruefe LibreOffice + pdftoppm + Pillow.");
-        } else {
-            error_log("[PPTX Parser] Job {$jobId}: {$imgCount}/" . count($parsed) . " Slide-Bilder OK.");
         }
 
         return $this->db->query("SELECT * FROM course_slides WHERE job_id=? AND webapp_id=? ORDER BY slide_number", [$jobId, $wid]) ?: [];
