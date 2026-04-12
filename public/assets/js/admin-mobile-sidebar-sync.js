@@ -1,9 +1,7 @@
 /**
- * admin-mobile-sidebar-sync.js v2.7
- * v2.7: FIX Leerraum — sidebar scrollt als Ganzes, Footer sitzt direkt
- *       unter den Nav-Items statt am Bildschirmrand fixiert.
- * v2.6: Kompaktere Nav-Items
- * v2.5: + Scroll-Hinweis Pfeil
+ * admin-mobile-sidebar-sync.js v2.8
+ * v2.8: + Community, Push, Launch, Coach-Profil, Tools Einträge
+ * v2.7: FIX Leerraum — sidebar scrollt als Ganzes
  */
 (function(){
 'use strict';
@@ -14,25 +12,35 @@ var SVG_PHONE='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke
 var SVG_COACH='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4"/><path d="M16 3.13a4 4 0 010 7.75"/></svg>';
 var SVG_GROUP='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87"/><path d="M16 3.13a4 4 0 010 7.75"/></svg>';
 var SVG_WEBINAR='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/><circle cx="12" cy="10" r="2"/><path d="M8 10a4 4 0 018 0" opacity=".5"/></svg>';
+var SVG_COMMUNITY='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg>';
+var SVG_TOOLS='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M14.7 6.3a1 1 0 000 1.4l1.6 1.6a1 1 0 001.4 0l3.77-3.77a6 6 0 01-7.94 7.94l-6.91 6.91a2.12 2.12 0 01-3-3l6.91-6.91a6 6 0 017.94-7.94l-3.76 3.76z"/></svg>';
+var SVG_TROPHY='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 9H4.5a2.5 2.5 0 010-5H6"/><path d="M18 9h1.5a2.5 2.5 0 000-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0012 0V2z"/></svg>';
+var SVG_ROCKET='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 00-2.91-.09z"/><path d="M12 15l-3-3a22 22 0 012-3.95A12.88 12.88 0 0122 2c0 2.72-.78 7.5-6 11.5A22.18 22.18 0 0112 15z"/><path d="M9 12H4s.55-3.03 2-4c1.62-1.08 4 0 4 0"/><path d="M12 15v5s3.03-.55 4-2c1.08-1.62 0-4 0-4"/></svg>';
+var SVG_PUSH='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 01-3.46 0"/></svg>';
 
 var NAV=[
  {p:'/admin/home',i:'home',l:'Home'},
+ {p:'/dashboard',i:'_community',l:'Community'},
  {p:'/admin/courses',i:'book',l:'Kurse'},
  {p:'/admin/webinars',i:'_webinar',l:'Webinare'},
  {p:'/admin/landing-pages',i:'globe',l:'Landing Pages'},
  {p:'/admin/branding',i:'_pal',l:'Branding'},
+ {p:'/admin/coach-profile',i:'_trophy',l:'Coach-Profil'},
  {p:'/admin/members',i:'users',l:'Members'},
  {p:'/admin/analytics',i:'chart',l:'Analytics'},
  {p:'/admin/content',i:'zap',l:'ContentFlow'},
  {p:'/admin/rag',i:'_brain',l:'Wissen (RAG)'},
  {p:'/admin/funnels',i:'link',l:'Funnels'},
  {p:'/admin/vsls',i:'video',l:'VSLs'},
+ {p:'/admin/tools',i:'_tools',l:'Tools'},
  {p:'/admin/crm',i:'target',l:'SmartCRM'},
  {p:'/admin/telephony',i:'_phone',l:'KI-Telefonie'},
  {p:'/admin/coaching',i:'_coach',l:'1:1 Coaching'},
  {p:'/admin/group-coaching',i:'_group',l:'Gruppen Coaching'},
  {p:'/admin/integrations',i:'plug',l:'Integrationen'},
  {p:'/admin/credits',i:'credit',l:'Credits'},
+ {p:'/admin/push',i:'_push',l:'Push'},
+ {p:'/admin/launch-content',i:'_rocket',l:'Launch'},
  {p:'/admin/referral',i:'share',l:'Affiliate'},
  {p:'/admin/settings',i:'settings',l:'Einstellungen'},
  {p:'/admin/support',i:'support',l:'Support'}
@@ -45,11 +53,16 @@ function ico(k){
  if(k==='_coach')return SVG_COACH;
  if(k==='_group')return SVG_GROUP;
  if(k==='_webinar')return SVG_WEBINAR;
+ if(k==='_community')return SVG_COMMUNITY;
+ if(k==='_tools')return SVG_TOOLS;
+ if(k==='_trophy')return SVG_TROPHY;
+ if(k==='_rocket')return SVG_ROCKET;
+ if(k==='_push')return SVG_PUSH;
  if(typeof Icons!=='undefined'&&Icons[k])return Icons[k];
  return '';
 }
 
-function isAdm(){return location.pathname==='/admin'||location.pathname.startsWith('/admin/');}
+function isAdm(){return location.pathname==='/admin'||location.pathname.startsWith('/admin/')||location.pathname==='/dashboard'||location.pathname.startsWith('/posts/');}
 
 function injectCSS(){
  if(document.getElementById('ams-css'))return;
@@ -93,6 +106,7 @@ function injectCSS(){
 function buildNav(){
  if(window.innerWidth>768)return;
  if(!isAdm())return;
+ if(!State.user||(State.user.role!=='admin'&&State.user.role!=='superadmin'))return;
  var sidebar=document.getElementById('sidebar');
  if(!sidebar)return;
 
@@ -109,7 +123,7 @@ function buildNav(){
   var a=document.createElement('div');
   a.className='ams-i';
   a.dataset.path=n.p;
-  var on=(cur===n.p)||(n.p==='/admin/home'&&cur==='/admin')||(n.p!=='/admin/home'&&n.p.length>6&&cur.startsWith(n.p));
+  var on=(cur===n.p)||(n.p==='/admin/home'&&cur==='/admin')||(n.p==='/dashboard'&&cur.startsWith('/posts/'))||(n.p!=='/admin/home'&&n.p!=='/dashboard'&&n.p.length>6&&cur.startsWith(n.p));
   if(on)a.classList.add('on');
   a.innerHTML='<span class="icon">'+ico(n.i)+'</span>'+n.l;
   a.addEventListener('click',function(){
@@ -121,7 +135,6 @@ function buildNav(){
   el.appendChild(a);
  });
 
- // Direkt nach sidebar-nav einfuegen (kein Wrapper noetig)
  var sn=sidebar.querySelector('.sidebar-nav');
  if(sn)sn.after(el);
  else sidebar.insertBefore(el,sidebar.querySelector('.sidebar-footer'));
@@ -131,7 +144,7 @@ function updateActive(){
  var cur=location.pathname;
  document.querySelectorAll('#ams-nav .ams-i').forEach(function(a){
   var p=a.dataset.path;
-  var on=(cur===p)||(p==='/admin/home'&&cur==='/admin')||(p!=='/admin/home'&&p.length>6&&cur.startsWith(p));
+  var on=(cur===p)||(p==='/admin/home'&&cur==='/admin')||(p==='/dashboard'&&cur.startsWith('/posts/'))||(p!=='/admin/home'&&p!=='/dashboard'&&p.length>6&&cur.startsWith(p));
   a.classList.toggle('on',on);
  });
 }
