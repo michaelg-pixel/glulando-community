@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando.de — Tool Generator Controller v1.1
+ * glulando.de — Tool Generator Controller v1.2
+ * v1.2: + renderPublic (oeffentliche Tool-Anzeige fuer Embed/iFrame)
  * v1.1: + linked_course_id + tool_type im generate, + listCourses Endpoint
- * v1.0: KI-generierte HTML/CSS/JS Tools (ohne DB, rein clientseitig)
  */
 
 namespace Glulando\Controllers;
@@ -28,6 +28,38 @@ class ToolGeneratorController
     }
 
     /**
+     * GET /tool/{id} — Oeffentliche Tool-Anzeige (Embed/iFrame)
+     * Kein Auth noetig, zaehlt Views
+     */
+    public function renderPublic(array $params = []): void
+    {
+        $id = (int)($params['id'] ?? 0);
+        if (!$id) { http_response_code(404); echo 'Tool nicht gefunden.'; exit; }
+
+        $tool = $this->db->queryOne(
+            "SELECT html_content, status FROM generated_tools WHERE id = ? AND status = 'active'",
+            [$id]
+        );
+
+        if (!$tool || empty($tool->html_content)) {
+            http_response_code(404);
+            echo '<!DOCTYPE html><html><body style="font-family:sans-serif;text-align:center;padding:3rem;"><h2>Tool nicht gefunden</h2><p>Dieses Tool existiert nicht oder wurde deaktiviert.</p></body></html>';
+            exit;
+        }
+
+        // View-Counter erhoehen (async, kein Fehler wenn es nicht klappt)
+        try {
+            $this->db->execute("UPDATE generated_tools SET views = views + 1 WHERE id = ?", [$id]);
+        } catch (\Throwable $e) { /* ignore */ }
+
+        header('Content-Type: text/html; charset=utf-8');
+        header('X-Frame-Options: ALLOWALL');
+        header('Cache-Control: public, max-age=300');
+        echo $tool->html_content;
+        exit;
+    }
+
+    /**
      * POST /api/v1/admin/tools/generate
      */
     public function generate(array $params = []): void
@@ -45,7 +77,6 @@ class ToolGeneratorController
             Response::error('Beschreibe dein Tool in mindestens 10 Zeichen.', 422);
         }
 
-        // Credit-Check
         $cost = $this->credits->getCost(self::FEATURE_KEY);
         if ($cost <= 0) { $cost = 5; }
         if (!$this->credits->hasCredits($user->sub, $webapp->id, $cost)) {
@@ -55,7 +86,6 @@ class ToolGeneratorController
             ]);
         }
 
-        // Brand-Farben laden
         $settings = $this->db->queryOne(
             "SELECT primary_color, community_name FROM webapps WHERE id = ?",
             [$webapp->id]
@@ -63,14 +93,11 @@ class ToolGeneratorController
         $brandColor = $settings->primary_color ?? '#6366f1';
         $brandName  = $settings->community_name ?? 'glulando';
 
-        // System-Prompt
         $systemPrompt = $this->buildToolSystemPrompt($brandColor, $brandName, $category);
-
         $messages = [['role' => 'user', 'content' => $prompt]];
-        $model = 'claude-sonnet-4';
 
         try {
-            $aiResponse = $this->ai->chat($systemPrompt, $messages, $model, $webapp->id, 0.4);
+            $aiResponse = $this->ai->chat($systemPrompt, $messages, 'claude-sonnet-4', $webapp->id, 0.4);
         } catch (\RuntimeException $e) {
             Response::error('KI-Fehler: ' . $e->getMessage(), 502);
             return;
@@ -82,7 +109,6 @@ class ToolGeneratorController
             return;
         }
 
-        // Credits abziehen
         $newBalance = $this->credits->deduct(
             $user->sub, $webapp->id, self::FEATURE_KEY,
             "Tool generiert: " . mb_substr($prompt, 0, 50)
@@ -151,7 +177,7 @@ class ToolGeneratorController
 
         $fullPrompt = $tool->prompt;
         if ($extraPrompt) {
-            $fullPrompt .= "\n\n\u00c4NDERUNGSWUNSCH: " . $extraPrompt;
+            $fullPrompt .= "\n\nAENDERUNGSWUNSCH: " . $extraPrompt;
         }
 
         $systemPrompt = $this->buildToolSystemPrompt($brandColor, $brandName, $tool->category);
@@ -343,10 +369,7 @@ PROMPT;
     private function generateSlug(string $text): string
     {
         $slug = mb_strtolower(trim($text));
-        $slug = preg_replace('/[\u00e4\u00c4]/', 'ae', $slug);
-        $slug = preg_replace('/[\u00f6\u00d6]/', 'oe', $slug);
-        $slug = preg_replace('/[\u00fc\u00dc]/', 'ue', $slug);
-        $slug = preg_replace('/\u00df/', 'ss', $slug);
+        $slug = str_replace(['ae','oe','ue'], ['ae','oe','ue'], $slug);
         $slug = preg_replace('/[^a-z0-9]+/', '-', $slug);
         $slug = trim($slug, '-');
         return mb_substr($slug, 0, 80) . '-' . substr(uniqid(), -4);
