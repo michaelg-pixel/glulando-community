@@ -1,8 +1,8 @@
 /**
- * glulando — Admin Launch Content Manager v1.1
- * v1.1: fix API response unwrapping (API.get returns data portion directly)
+ * glulando — Admin Launch Content Manager v1.2
+ * v1.2: fix umlauts (ue/oe/ae → proper unicode)
+ * v1.1: fix API response unwrapping
  * Route: /admin/launch-content
- * 20260412-v002
  */
 
 async function PageAdminLaunchContent(_, el) {
@@ -57,7 +57,7 @@ async function PageAdminLaunchContent(_, el) {
     <div id="lc-drafts">${hasDrafts ? drafts.map((d, i) => renderDraft(d, i)).join('') : ''}</div>`;
 
     el.querySelector('#lc-generate')?.addEventListener('click', async function() {
-        if (hasDrafts && !confirm('Bestehende Drafts ueberschreiben?')) return;
+        if (hasDrafts && !confirm('Bestehende Drafts \u00fcberschreiben?')) return;
         this.disabled = true; this.textContent = '\u23F3 Generiere...';
         const r = await API.post('/admin/launch/generate-drafts');
         if (r) { Toast.success('Drafts erstellt!'); Router.navigate('/admin/launch-content', true); }
