@@ -1,6 +1,6 @@
 /**
- * glulando.de — PPTX Course Wizard Styles v1.0
- * Injiziert CSS fuer den PPTX Upload Wizard
+ * glulando.de — PPTX Course Wizard Styles v1.1
+ * v1.1: + Spinner fuer Bild-Generierung, slide-img-wrap
  */
 (function(){
 const css = `
@@ -35,6 +35,7 @@ const css = `
 .pcw-slide-num{width:26px;height:26px;border-radius:50%;background:var(--primary,#6366f1);color:#fff;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;flex-shrink:0}
 .pcw-slide-title{flex:1;font-weight:500;border:1px solid transparent;border-radius:6px;padding:4px 8px;font-size:14px;background:transparent}
 .pcw-slide-title:focus{border-color:var(--primary,#6366f1);background:var(--bg-primary,#fff);outline:none}
+.pcw-slide-img-wrap{min-height:0}
 .pcw-slide-img{width:100%;border-radius:8px;margin-bottom:8px;border:1px solid var(--border-color,#e5e7eb)}
 .pcw-slide-fields{display:flex;flex-direction:column;gap:6px}
 .pcw-slide-fields label{font-size:11px;font-weight:600;color:var(--text-secondary,#6b7280);text-transform:uppercase;letter-spacing:.3px}
@@ -45,6 +46,8 @@ const css = `
 .pcw-done{text-align:center;padding:40px 20px}
 .pcw-done h3{margin:0 0 4px;font-size:18px}
 .pcw-done-actions{margin-top:20px;display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
+.pcw-spinner{display:inline-block;width:16px;height:16px;border:2px solid #3b82f6;border-top-color:transparent;border-radius:50%;animation:pcw-spin .8s linear infinite}
+@keyframes pcw-spin{to{transform:rotate(360deg)}}
 @media(max-width:640px){.pcw-panel{width:100vw;height:100vh;max-height:100vh;border-radius:0}.pcw-body{padding:14px}}
 body.dark .pcw-slide-card{background:var(--bg-tertiary,#1e1e1e)}
 `;
