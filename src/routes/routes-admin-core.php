@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — Admin Core Routes v2.2
+ * glulando — Admin Core Routes v2.3
+ * v2.3: + Bunny.net Video-Upload Route (VSL / Webinar)
  * v2.2: + Home Insights (Sparklines, Online-User, Burn-Rate, proaktive Insights)
  * v2.1: + KI-Avatar-Generator (generate-avatar, avatar-styles)
  * v2.0: + Coach Profile (GET + PATCH)
@@ -16,6 +17,7 @@ use Glulando\Controllers\MemberActionsController;
 use Glulando\Controllers\MemberInsightController;
 use Glulando\Controllers\PlanController;
 use Glulando\Controllers\UploadController;
+use Glulando\Controllers\AdminBunnyUploadController;
 use Glulando\Controllers\CustomDomainController;
 use Glulando\Controllers\NotificationController;
 use Glulando\Controllers\BrandingController;
@@ -122,8 +124,9 @@ return function ($r) {
     $r->patch('/plan/access', [PlanController::class, 'updateAccess']);
     $r->patch('/plan/features/{feature}', [PlanController::class, 'toggleFeature']);
 
-    $r->post('/upload/image', [UploadController::class, 'uploadImage']);
-    $r->post('/upload/media', [UploadController::class, 'uploadMedia']);
+    $r->post('/upload/image',       [UploadController::class,           'uploadImage']);
+    $r->post('/upload/media',       [UploadController::class,           'uploadMedia']);
+    $r->post('/upload/bunny-video', [AdminBunnyUploadController::class, 'uploadVideo']);
 
     $r->post('/domains', [CustomDomainController::class, 'create']);
     $r->patch('/domains/{id}', [CustomDomainController::class, 'update']);
