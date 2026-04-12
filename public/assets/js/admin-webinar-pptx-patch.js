@@ -45,7 +45,7 @@
             const body = document.getElementById('wpw-body');
             body.innerHTML = `<div id="wpw-dz" style="border:2px dashed var(--border-color,#d1d5db);border-radius:12px;padding:40px 24px;text-align:center">
                 <div style="font-size:40px;margin-bottom:8px">&#128193;</div>
-                <p><strong>PDF oder PowerPoint f&uuml;r dein Webinar</strong></p>
+                <p><strong>PDF oder PDF oder PowerPoint f&uuml;r dein Webinar</strong></p>
                 <p style="color:var(--text-tertiary,#9ca3af);font-size:13px">PDF oder PPTX hierher ziehen</p>
                 <input type="file" id="wpw-file" accept=".pdf,.pptx,.ppt" style="display:none">
                 <button onclick="document.getElementById('wpw-file').click()" style="margin-top:12px;padding:8px 20px;background:var(--primary,#6366f1);color:#fff;border:none;border-radius:8px;font-size:14px;font-weight:600;cursor:pointer">Datei w&auml;hlen</button>
@@ -61,7 +61,7 @@
             fi.addEventListener('change', () => { if (fi.files[0]) this._doUpload(fi.files[0]); });
         },
         async _doUpload(file) {
-            if (!file.name.toLowerCase().match(/\.pptx?$/)) { window.showToast?.('Nur PDF oder PPTX','error'); return; }
+            if (!file.name.toLowerCase().match(/\.(pdf|pptx?)$/)) { window.showToast?.('Nur PDF oder PPTX','error'); return; }
             document.getElementById('wpw-dz').style.display = 'none';
             document.getElementById('wpw-prog').style.display = 'block';
             const fill = document.getElementById('wpw-fill'), text = document.getElementById('wpw-text');

@@ -55,7 +55,7 @@ window.PptxCourseWizard = {
     },
 
     async _uploadFile(file) {
-        if (!file.name.toLowerCase().endsWith('.pptx') && !file.name.toLowerCase().endsWith('.ppt')) { window.showToast?.('Nur PDF- oder PPTX-Dateien','error'); return; }
+        if (!file.name.toLowerCase().endsWith('.pptx') && !file.name.toLowerCase().endsWith('.ppt') && !file.name.toLowerCase().endsWith('.pdf') && !file.name.toLowerCase().endsWith('.pdf')) { window.showToast?.('Nur PDF- oder PPTX-Dateien','error'); return; }
         document.getElementById('pcw-dropzone').style.display = 'none';
         document.getElementById('pcw-upload-progress').style.display = 'block';
         const fill = document.getElementById('pcw-prog-fill'), text = document.getElementById('pcw-prog-text');

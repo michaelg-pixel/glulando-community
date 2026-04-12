@@ -42,7 +42,7 @@
         _upload(){
             document.getElementById('vpw-body').innerHTML=`<div id="vpw-dz" style="border:2px dashed var(--border-color,#d1d5db);border-radius:12px;padding:40px 24px;text-align:center">
                 <div style="font-size:40px;margin-bottom:8px">&#128193;</div>
-                <p><strong>PDF oder PowerPoint f&uuml;r dein VSL</strong></p>
+                <p><strong>PDF oder PDF oder PowerPoint f&uuml;r dein VSL</strong></p>
                 <p style="color:var(--text-tertiary,#9ca3af);font-size:13px">Video Sales Letter (max. 25 Min)</p>
                 <input type="file" id="vpw-file" accept=".pdf,.pptx,.ppt" style="display:none">
                 <button onclick="document.getElementById('vpw-file').click()" style="margin-top:12px;padding:8px 20px;background:var(--primary,#6366f1);color:#fff;border:none;border-radius:8px;font-size:14px;font-weight:600;cursor:pointer">Datei w&auml;hlen</button>
@@ -56,7 +56,7 @@
             fi.addEventListener('change',()=>{if(fi.files[0])this._doUpload(fi.files[0]);});},
 
         async _doUpload(file){
-            if(!file.name.toLowerCase().match(/\.pptx?$/)){window.showToast?.('Nur PDF oder PPTX','error');return;}
+            if(!file.name.toLowerCase().match(/\.(pdf|pptx?)$/)){window.showToast?.('Nur PDF oder PPTX','error');return;}
             document.getElementById('vpw-dz').style.display='none';document.getElementById('vpw-prog').style.display='block';
             const fill=document.getElementById('vpw-fill'),text=document.getElementById('vpw-text');const fd=new FormData();fd.append('file',file);
             try{const xhr=new XMLHttpRequest();xhr.upload.onprogress=e=>{if(e.lengthComputable){const p=Math.round(e.loaded/e.total*100);fill.style.width=p+'%';text.textContent=`Upload: ${p}%`;}};
