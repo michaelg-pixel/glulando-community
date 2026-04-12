@@ -1,13 +1,22 @@
 <?php
 /**
- * routes-countdown-posts.php v1.0
- * Countdown-Timer auf Community-Posts
+ * routes-countdown-posts.php v1.1
+ * v1.1: AuthMiddleware hinzugefuegt
  */
 
 use Glulando\Controllers\CountdownPostController;
+use Glulando\Middleware\AuthMiddleware;
+use Glulando\Middleware\RoleMiddleware;
 
 return function (\Glulando\Core\Router $router) {
-    $router->get('/community/countdown-posts',      [CountdownPostController::class, 'active']);
-    $router->post('/community/countdown-posts/{id}', [CountdownPostController::class, 'set']);
-    $router->delete('/community/countdown-posts/{id}', [CountdownPostController::class, 'remove']);
+    // Member: aktive Countdowns abrufen (braucht Auth fuer webapp_id)
+    $router->group('/community', function ($r) {
+        $r->get('/countdown-posts', [CountdownPostController::class, 'active']);
+    }, [new AuthMiddleware()]);
+
+    // Admin: Countdown setzen/entfernen
+    $router->group('/community/countdown-posts', function ($r) {
+        $r->post('/{id}', [CountdownPostController::class, 'set']);
+        $r->delete('/{id}', [CountdownPostController::class, 'remove']);
+    }, [new AuthMiddleware(), RoleMiddleware::admin()]);
 };
