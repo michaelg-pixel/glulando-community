@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — Admin Services Routes v1.3
+ * glulando — Admin Services Routes v1.4
+ * v1.4: + /rag/reindex-all (alle Quellen neu embedden)
  * v1.3: + RAG document import (PDF/PPTX/DOCX/TXT) via RagDocumentController
  */
 
@@ -70,9 +71,10 @@ return function ($r) {
     $r->get('/skills/analytics', [SkillController::class, 'analytics']);
     $r->get('/skills/gaps', [SkillController::class, 'gaps']);
 
-    // RAG (v1.3: + document für PDF/PPTX/DOCX)
+    // RAG (v1.4: + reindex-all)
     $r->get('/rag/stats', [RagController::class, 'stats']);
     $r->get('/rag/sources', [RagController::class, 'listSources']);
+    $r->post('/rag/reindex-all', [RagController::class, 'reindexAll']);
     $r->post('/rag/sources/text', [RagController::class, 'importText']);
     $r->post('/rag/sources/pdf', [RagController::class, 'importPdf']);
     $r->post('/rag/sources/document', [RagDocumentController::class, 'importDocument']);
