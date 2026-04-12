@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """
-glulando.de — PPTX Parser v2.3
-v2.3: FIX output_dir auto-create (makedirs), besseres Logging
-v2.2: cwd=lo_profile fuer LibreOffice unter PHP-FPM
-v2.1: HOME env, UserInstallation, DPI 150
+glulando.de — PPTX Parser v2.4
+v2.4: FIX absolute Pfade fuer LibreOffice (cwd != Quellverzeichnis)
+v2.3: output_dir auto-create, besseres Logging
+v2.2: cwd=lo_profile fuer PHP-FPM
 Usage: python3 parse-pptx.py <input.pptx> <output_dir>
 Output: JSON array to stdout
 """
@@ -11,12 +11,15 @@ Output: JSON array to stdout
 import sys, json, os, subprocess, shutil, tempfile
 
 def parse_pptx(pptx_path, output_dir):
+    # v2.4: Absolute Pfade — LO laeuft mit cwd=tempdir, braucht absolute Pfade
+    pptx_path = os.path.abspath(pptx_path)
+    output_dir = os.path.abspath(output_dir)
     os.makedirs(output_dir, exist_ok=True)
 
     try:
         from pptx import Presentation
     except ImportError:
-        print("WARN: python-pptx nicht installiert, Fallback auf ZIP-Parser", file=sys.stderr)
+        print("WARN: python-pptx nicht installiert", file=sys.stderr)
         return extract_text_only(pptx_path, output_dir)
 
     prs = Presentation(pptx_path)
@@ -56,7 +59,6 @@ def find_libreoffice():
 
 
 def export_slide_images_libreoffice(pptx_path, output_dir, slides):
-    """Slide-Bilder via LibreOffice PDF-Export + pdftoppm"""
     lo = find_libreoffice()
     if not lo:
         print("WARN: LibreOffice nicht gefunden", file=sys.stderr)
@@ -74,7 +76,7 @@ def export_slide_images_libreoffice(pptx_path, output_dir, slides):
         pdf_path = os.path.join(output_dir, pdf_name)
 
         timeout_lo = max(240, len(slides) * 25)
-        print(f"INFO: LO start: {lo} slides={len(slides)} timeout={timeout_lo}s cwd={lo_profile}", file=sys.stderr)
+        print(f"INFO: LO start: slides={len(slides)} timeout={timeout_lo}s file={pptx_path}", file=sys.stderr)
         r = subprocess.run(
             [lo, '--headless', '--norestore',
              f'-env:UserInstallation=file://{lo_profile}',
@@ -82,26 +84,24 @@ def export_slide_images_libreoffice(pptx_path, output_dir, slides):
             capture_output=True, timeout=timeout_lo, text=True,
             env=env, cwd=lo_profile
         )
-        print(f"INFO: LO exit={r.returncode} stdout={r.stdout[:200]} stderr={r.stderr[:200]}", file=sys.stderr)
+        print(f"INFO: LO exit={r.returncode} stderr={r.stderr[:300]}", file=sys.stderr)
         if r.returncode != 0:
             return False
         if not os.path.exists(pdf_path):
             pdfs = [f for f in os.listdir(output_dir) if f.endswith('.pdf')]
             if pdfs:
                 pdf_path = os.path.join(output_dir, pdfs[0])
-                print(f"INFO: PDF gefunden als: {pdfs[0]}", file=sys.stderr)
             else:
-                print(f"WARN: PDF nicht erstellt in {output_dir}", file=sys.stderr)
+                print(f"WARN: Kein PDF in {output_dir}", file=sys.stderr)
                 return False
 
         timeout_pdf = max(240, len(slides) * 20)
-        print(f"INFO: pdftoppm start: DPI=150 timeout={timeout_pdf}s", file=sys.stderr)
         r2 = subprocess.run(
             ['pdftoppm', '-png', '-r', '150', pdf_path, os.path.join(output_dir, 'slide')],
             capture_output=True, timeout=timeout_pdf, text=True, cwd=lo_profile
         )
-        print(f"INFO: pdftoppm exit={r2.returncode}", file=sys.stderr)
         if r2.returncode != 0:
+            print(f"WARN: pdftoppm exit={r2.returncode}", file=sys.stderr)
             try: os.remove(pdf_path)
             except: pass
             return False
@@ -116,14 +116,14 @@ def export_slide_images_libreoffice(pptx_path, output_dir, slides):
         try: os.remove(pdf_path)
         except: pass
 
-        print(f"INFO: {found}/{len(slides)} Slide-Bilder via LibreOffice OK", file=sys.stderr)
+        print(f"INFO: {found}/{len(slides)} Slide-Bilder OK", file=sys.stderr)
         return found > 0
 
     except subprocess.TimeoutExpired:
-        print(f"WARN: Timeout bei LibreOffice/pdftoppm", file=sys.stderr)
+        print("WARN: Timeout", file=sys.stderr)
         return False
     except Exception as e:
-        print(f"WARN: LibreOffice Fehler: {e}", file=sys.stderr)
+        print(f"WARN: LO Fehler: {e}", file=sys.stderr)
         return False
     finally:
         try: shutil.rmtree(lo_profile, ignore_errors=True)
@@ -134,58 +134,53 @@ def export_slide_images_pillow(prs, output_dir, slides):
     try:
         from PIL import Image, ImageDraw, ImageFont
     except ImportError:
-        print("WARN: Pillow nicht installiert", file=sys.stderr)
         return
 
     W, H = 1920, 1080
-    font_path, font_reg = None, None
+    fp, fr = None, None
     for f in ['/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf', '/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf']:
-        if os.path.exists(f): font_path = f; break
+        if os.path.exists(f): fp = f; break
     for f in ['/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf', '/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf']:
-        if os.path.exists(f): font_reg = f; break
+        if os.path.exists(f): fr = f; break
 
-    colors = [((15,23,42),(30,58,138),(99,102,241)),((17,24,39),(88,28,135),(168,85,247)),
-              ((2,44,34),(6,95,70),(16,185,129)),((15,23,42),(12,74,110),(6,182,212)),((30,20,10),(120,53,15),(245,158,11))]
+    cols = [((15,23,42),(30,58,138),(99,102,241)),((17,24,39),(88,28,135),(168,85,247)),
+            ((2,44,34),(6,95,70),(16,185,129)),((15,23,42),(12,74,110),(6,182,212)),((30,20,10),(120,53,15),(245,158,11))]
 
     for sd in slides:
-        idx = sd['slide_number'] - 1
-        bg1, bg2, accent = colors[idx % len(colors)]
+        bg1, bg2, acc = cols[(sd['slide_number']-1) % len(cols)]
         img = Image.new('RGB', (W, H), bg1)
         draw = ImageDraw.Draw(img)
         for y in range(H):
             r = y / H
-            c = tuple(int(bg1[j] + (bg2[j] - bg1[j]) * r) for j in range(3))
-            draw.line([(0, y), (W, y)], fill=c)
-        draw.ellipse([W-280, H-280, W-30, H-30], fill=accent)
+            draw.line([(0,y),(W,y)], fill=tuple(int(bg1[j]+(bg2[j]-bg1[j])*r) for j in range(3)))
+        draw.ellipse([W-280,H-280,W-30,H-30], fill=acc)
         try:
-            tf = ImageFont.truetype(font_path, 48) if font_path else ImageFont.load_default()
-            bf = ImageFont.truetype(font_reg or font_path, 24) if (font_reg or font_path) else ImageFont.load_default()
+            tf = ImageFont.truetype(fp, 48) if fp else ImageFont.load_default()
+            bf = ImageFont.truetype(fr or fp, 24) if (fr or fp) else ImageFont.load_default()
         except: tf = bf = ImageFont.load_default()
         title = sd['title'] or f"Folie {sd['slide_number']}"
-        draw.text((80, 80), title[:60], fill='white', font=tf)
-        draw.rectangle([80, 140, 180, 144], fill=accent)
+        draw.text((80,80), title[:60], fill='white', font=tf)
+        draw.rectangle([80,140,180,144], fill=acc)
         y = 180
         for line in [l.strip() for l in (sd['text'] or '').split('\n') if l.strip() and l.strip() != title][:12]:
-            if y > H - 100: break
-            for wl in wrap_text(line, bf, W - 160, draw):
-                if y > H - 100: break
-                draw.text((80, y), wl, fill=(200, 210, 225), font=bf); y += 34
-        out = os.path.join(output_dir, f'slide-{sd["slide_number"]:02d}.png')
-        img.save(out, 'PNG', optimize=True)
-        sd['image_file'] = out
-    print(f"INFO: {len(slides)}/{len(slides)} Pillow-Fallback", file=sys.stderr)
+            if y > H-100: break
+            for wl in wrap_text(line, bf, W-160, draw):
+                if y > H-100: break
+                draw.text((80,y), wl, fill=(200,210,225), font=bf); y += 34
+        img.save(os.path.join(output_dir, f'slide-{sd["slide_number"]:02d}.png'), 'PNG', optimize=True)
+        sd['image_file'] = os.path.join(output_dir, f'slide-{sd["slide_number"]:02d}.png')
+    print(f"INFO: {len(slides)} Pillow-Fallback", file=sys.stderr)
 
 
 def wrap_text(text, font, max_width, draw):
     words = text.split(' ')
-    lines, current = [], ''
+    lines, cur = [], ''
     for w in words:
-        test = f'{current} {w}'.strip() if current else w
-        bbox = draw.textbbox((0, 0), test, font=font)
-        if bbox[2] - bbox[0] > max_width and current:
-            lines.append(current); current = w
-        else: current = test
-    if current: lines.append(current)
+        t = f'{cur} {w}'.strip() if cur else w
+        if draw.textbbox((0,0), t, font=font)[2] > max_width and cur:
+            lines.append(cur); cur = w
+        else: cur = t
+    if cur: lines.append(cur)
     return lines
 
 
@@ -195,16 +190,15 @@ def extract_sections(prs):
         ns = {'p14': 'http://schemas.microsoft.com/office/powerpoint/2010/main',
               'p': 'http://schemas.openxmlformats.org/presentationml/2006/main'}
         for ext in prs.presentation.element.findall('.//p:extLst/p:ext', ns):
-            sec_lst = ext.findall('.//p14:sectionLst/p14:section', ns) or \
-                      ext.findall('.//{http://schemas.microsoft.com/office/powerpoint/2010/main}section')
-            si = 0
-            for sec in sec_lst:
+            for sec in (ext.findall('.//p14:sectionLst/p14:section', ns) or
+                        ext.findall('.//{http://schemas.microsoft.com/office/powerpoint/2010/main}section')):
                 name = sec.get('name', '').strip()
                 if not name: continue
                 sids = sec.findall('.//{http://schemas.microsoft.com/office/powerpoint/2010/main}sldId')
+                si = len(sections)
                 if sids:
                     for _ in sids: sections[si] = name; si += 1
-                else: sections[si] = name; si += 1
+                else: sections[si] = name
     except: pass
     return sections
 
@@ -228,17 +222,15 @@ def extract_text_only(pptx_path, output_dir):
     slides = []
     try:
         with zipfile.ZipFile(pptx_path) as z:
-            sfs = sorted([f for f in z.namelist() if f.startswith('ppt/slides/slide') and f.endswith('.xml')])
-            for i, sf in enumerate(sfs):
+            for i, sf in enumerate(sorted(f for f in z.namelist() if f.startswith('ppt/slides/slide') and f.endswith('.xml'))):
                 with z.open(sf) as f: tree = ET.parse(f)
                 texts = [el.text for el in tree.iter() if el.text and el.text.strip()]
-                title = texts[0][:80] if texts else f'Folie {i+1}'
                 notes = ''
                 nf = sf.replace('slides/slide', 'notesSlides/notesSlide')
                 if nf in z.namelist():
-                    with z.open(nf) as nfh: ntree = ET.parse(nfh)
-                    notes = ' '.join([el.text for el in ntree.iter() if el.text and el.text.strip()])
-                slides.append({'slide_number': i+1, 'title': title, 'text': '\n'.join(texts), 'notes': notes, 'module': None, 'image_file': None})
+                    with z.open(nf) as nfh: notes = ' '.join(el.text for el in ET.parse(nfh).iter() if el.text and el.text.strip())
+                slides.append({'slide_number': i+1, 'title': (texts[0][:80] if texts else f'Folie {i+1}'),
+                               'text': '\n'.join(texts), 'notes': notes, 'module': None, 'image_file': None})
     except Exception as e:
         slides = [{'slide_number': 1, 'title': 'Parse-Fehler', 'text': str(e), 'notes': '', 'module': None, 'image_file': None}]
     return auto_assign_modules(slides)
@@ -248,5 +240,4 @@ if __name__ == '__main__':
     if len(sys.argv) < 3:
         print(json.dumps([{'error': 'Usage: parse-pptx.py <file> <output_dir>'}]))
         sys.exit(1)
-    result = parse_pptx(sys.argv[1], sys.argv[2])
-    print(json.dumps(result, ensure_ascii=False))
+    print(json.dumps(parse_pptx(sys.argv[1], sys.argv[2]), ensure_ascii=False))
