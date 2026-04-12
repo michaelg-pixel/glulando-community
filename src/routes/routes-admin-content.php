@@ -1,15 +1,13 @@
 <?php
 /**
- * glulando — Admin Content Routes v2.0
+ * glulando — Admin Content Routes v2.1
+ * v2.1: FIX VSL route adminIndex -> index
  * v2.0: + Course CRUD + VSL CRUD + Landing Pages CRUD
- * v1.1: + Webinar CRUD + Fake-Chats + Status
  */
 
 use Glulando\Controllers\CourseController;
 use Glulando\Controllers\CourseCoverController;
 use Glulando\Controllers\WebinarController;
-use Glulando\Controllers\WebinarEnhanceController;
-use Glulando\Controllers\WebinarChatController;
 use Glulando\Controllers\VslController;
 use Glulando\Controllers\LandingPageController;
 
@@ -20,8 +18,6 @@ return function ($r) {
     $r->get('/courses/{id}',                   [CourseController::class, 'show']);
     $r->patch('/courses/{id}',                 [CourseController::class, 'update']);
     $r->delete('/courses/{id}',                [CourseController::class, 'delete']);
-
-    // Kurs-Cover
     $r->post('/courses/{id}/generate-cover',   [CourseCoverController::class, 'generate']);
     $r->post('/courses/{id}/regenerate-cover', [CourseCoverController::class, 'generate']);
     $r->get('/courses/{id}/cover-download',    [CourseCoverController::class, 'download']);
@@ -37,7 +33,7 @@ return function ($r) {
     $r->post('/webinars/{id}/fake-chats',      [WebinarController::class, 'saveFakeChats']);
 
     // === VSLs ===
-    $r->get('/vsls',                           [VslController::class, 'adminIndex']);
+    $r->get('/vsls',                           [VslController::class, 'index']);
     $r->post('/vsls',                          [VslController::class, 'create']);
     $r->get('/vsls/{id}',                      [VslController::class, 'show']);
     $r->patch('/vsls/{id}',                    [VslController::class, 'update']);
