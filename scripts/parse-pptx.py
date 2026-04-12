@@ -1,17 +1,15 @@
 #!/usr/bin/env python3
 """
-glulando.de — PPTX Parser v2.4
+glulando.de — PPTX Parser v2.5
+v2.5: --no-images Flag — Text-Only Parse in <2 Sek (fuer Upload-Endpoint)
 v2.4: FIX absolute Pfade fuer LibreOffice (cwd != Quellverzeichnis)
-v2.3: output_dir auto-create, besseres Logging
-v2.2: cwd=lo_profile fuer PHP-FPM
-Usage: python3 parse-pptx.py <input.pptx> <output_dir>
+Usage: python3 parse-pptx.py <input.pptx> <output_dir> [--no-images]
 Output: JSON array to stdout
 """
 
 import sys, json, os, subprocess, shutil, tempfile
 
-def parse_pptx(pptx_path, output_dir):
-    # v2.4: Absolute Pfade — LO laeuft mit cwd=tempdir, braucht absolute Pfade
+def parse_pptx(pptx_path, output_dir, no_images=False):
     pptx_path = os.path.abspath(pptx_path)
     output_dir = os.path.abspath(output_dir)
     os.makedirs(output_dir, exist_ok=True)
@@ -43,10 +41,14 @@ def parse_pptx(pptx_path, output_dir):
     if not sections:
         slides = auto_assign_modules(slides)
 
-    ok = export_slide_images_libreoffice(pptx_path, output_dir, slides)
-    if not ok:
-        print("WARN: LibreOffice fehlgeschlagen, Pillow-Fallback", file=sys.stderr)
-        export_slide_images_pillow(prs, output_dir, slides)
+    # v2.5: Bilder nur generieren wenn nicht --no-images
+    if not no_images:
+        ok = export_slide_images_libreoffice(pptx_path, output_dir, slides)
+        if not ok:
+            print("WARN: LibreOffice fehlgeschlagen, Pillow-Fallback", file=sys.stderr)
+            export_slide_images_pillow(prs, output_dir, slides)
+    else:
+        print(f"INFO: --no-images: {len(slides)} Folien nur Text", file=sys.stderr)
 
     return slides
 
@@ -238,6 +240,7 @@ def extract_text_only(pptx_path, output_dir):
 
 if __name__ == '__main__':
     if len(sys.argv) < 3:
-        print(json.dumps([{'error': 'Usage: parse-pptx.py <file> <output_dir>'}]))
+        print(json.dumps([{'error': 'Usage: parse-pptx.py <file> <output_dir> [--no-images]'}]))
         sys.exit(1)
-    print(json.dumps(parse_pptx(sys.argv[1], sys.argv[2]), ensure_ascii=False))
+    no_img = '--no-images' in sys.argv
+    print(json.dumps(parse_pptx(sys.argv[1], sys.argv[2], no_images=no_img), ensure_ascii=False))
