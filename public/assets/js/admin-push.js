@@ -1,7 +1,7 @@
 /**
- * glulando — Admin Push Notifications UI
+ * glulando — Admin Push Notifications UI v1.1
+ * v1.1: fix umlauts, remove Credit-Warnung template
  * Route: /admin/push
- * 20260412-v004 — + KI-Bild generieren Button
  */
 
 async function PageAdminPush(_, el) {
@@ -23,7 +23,7 @@ async function PageAdminPush(_, el) {
             <div class="card-header"><h3>Nachricht senden</h3></div>
             <div class="card-body">
                 <div class="form-group">
-                    <label class="form-label">Empfaenger</label>
+                    <label class="form-label">Empf\u00e4nger</label>
                     <select class="form-input" id="push-target">
                         <option value="broadcast">Alle Abonnenten</option>
                         <option value="self">Nur ich (Test)</option>
@@ -31,12 +31,12 @@ async function PageAdminPush(_, el) {
                 </div>
                 <div class="form-group">
                     <label class="form-label">Titel</label>
-                    <input class="form-input" id="push-title" placeholder="z.B. Neues Webinar verfuegbar!" maxlength="80">
+                    <input class="form-input" id="push-title" placeholder="z.B. Neues Webinar verf\u00fcgbar!" maxlength="80">
                 </div>
                 <div class="form-group">
                     <label class="form-label">Nachricht</label>
                     <textarea class="form-textarea" id="push-body" rows="3"
-                        placeholder="z.B. Melde dich jetzt an — nur noch 3 Plaetze!" maxlength="200"></textarea>
+                        placeholder="z.B. Melde dich jetzt an \u2014 nur noch 3 Pl\u00e4tze!" maxlength="200"></textarea>
                     <div class="text-sm text-muted mt-1"><span id="push-chars">0</span>/200 Zeichen</div>
                 </div>
                 <div class="form-group">
@@ -65,7 +65,7 @@ async function PageAdminPush(_, el) {
                                 KI-Bild generieren
                             </button>
                         </div>
-                        <div class="text-sm text-muted mt-1">JPG, PNG oder WebP — ideal 720\u00d7480px, max 2 MB. Oder per KI aus Titel + Nachricht generieren.</div>
+                        <div class="text-sm text-muted mt-1">JPG, PNG oder WebP \u2014 ideal 720\u00d7480px, max 2 MB. Oder per KI aus Titel + Nachricht generieren.</div>
                     </div>
                     <div id="push-img-preview" style="display:none;margin-top:8px;">
                         <div style="position:relative;display:inline-block;max-width:280px;border-radius:8px;overflow:hidden;border:1px solid var(--border, #333);">
@@ -109,29 +109,25 @@ async function PageAdminPush(_, el) {
             <div class="card-body flex flex-col gap-2" id="push-templates">
                 <button class="btn btn-secondary btn-sm push-tpl"
                     data-title="Neues Webinar"
-                    data-body="Dein naechstes Webinar startet bald — sei dabei!"
+                    data-body="Dein n\u00e4chstes Webinar startet bald \u2014 sei dabei!"
                     data-act1="Jetzt anmelden" data-act1url="/webinars">Webinar-Erinnerung</button>
                 <button class="btn btn-secondary btn-sm push-tpl"
-                    data-title="Neuer Kurs verfuegbar"
+                    data-title="Neuer Kurs verf\u00fcgbar"
                     data-body="Ein neuer Kurs wartet auf dich. Starte jetzt!"
                     data-act1="Kurs ansehen" data-act1url="/courses">Neuer Kurs</button>
                 <button class="btn btn-secondary btn-sm push-tpl"
                     data-title="Dein Coach hat eine Nachricht"
-                    data-body="Dein KI-Coach hat einen Tipp fuer dich. Schau mal rein!">Coach-Nachricht</button>
-                <button class="btn btn-secondary btn-sm push-tpl"
-                    data-title="Credits fast leer"
-                    data-body="Dein Credit-Guthaben ist niedrig. Sichere dir jetzt Nachschub!"
-                    data-act1="Credits kaufen" data-act1url="/credits">Credit-Warnung</button>
+                    data-body="Dein KI-Coach hat einen Tipp f\u00fcr dich. Schau mal rein!">Coach-Nachricht</button>
                 <button class="btn btn-secondary btn-sm push-tpl"
                     data-title="Community-Update"
-                    data-body="Es gibt neue Beitraege in der Community. Schau vorbei!">Community-Update</button>
+                    data-body="Es gibt neue Beitr\u00e4ge in der Community. Schau vorbei!">Community-Update</button>
             </div>
             <div class="card-header mt-4"><h3>Tipps</h3></div>
             <div class="card-body text-sm text-muted">
                 <p style="margin-bottom:8px;">Kurze Titel (max. 40 Zeichen) funktionieren am besten.</p>
-                <p style="margin-bottom:8px;">Bilder erhoehen die Klickrate um bis zu 56% (Chrome/Android).</p>
-                <p style="margin-bottom:8px;">Empfohlene Groesse: 720\u00d7480px (3:2), JPG oder PNG.</p>
-                <p>Sende nicht mehr als 1-2 Push pro Woche um Abmeldungen zu vermeiden.</p>
+                <p style="margin-bottom:8px;">Bilder erh\u00f6hen die Klickrate um bis zu 56% (Chrome/Android).</p>
+                <p style="margin-bottom:8px;">Empfohlene Gr\u00f6\u00dfe: 720\u00d7480px (3:2), JPG oder PNG.</p>
+                <p>Sende nicht mehr als 1\u20132 Push pro Woche um Abmeldungen zu vermeiden.</p>
             </div>
         </div>
     </div>`;
