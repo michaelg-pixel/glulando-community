@@ -1,12 +1,12 @@
 /**
- * launch-counter-widget.js v2.0
- * v2.0: Social-Proof-Feed, WFC selector fix, faster polling, pulse animation
+ * launch-counter-widget.js v2.1
+ * v2.1: fix regex lastIndex bug, scan both raw + escaped brackets, robust init
+ * v2.0: Social-Proof-Feed, WFC selector fix, faster polling
  * Rendert [live-counter] im Post-Text als animiertes Slot-Widget.
  */
 (function(){
 'use strict';
 
-var SHORTCODE=/\[live-counter\]/gi;
 var POLL_MS=15000;
 var lastData=null,pollTimer=null;
 
@@ -28,34 +28,22 @@ function widget(d){
  var pct=d.pct||Math.round(sold/tot*100);
  var urg=rem<=10?'lc-urgent':rem<=30?'lc-warm':'';
  var out=rem<=0;
-
  var proofHtml='';
  if(sold>0&&!out){
   var names=['Lisa M.','Tom K.','Sarah B.','Max W.','Julia R.','Chris H.','Anna L.','David S.'];
   var mins=[1,2,3,5,8,12,18,25];
-  var count=Math.min(sold,4);
-  var items=[];
-  for(var i=0;i<count;i++){
-   items.push('<div class="lc-proof-item"><span class="lc-proof-dot"></span><strong>'+names[i%names.length]+'</strong> hat sich vor '+mins[i%mins.length]+' Min. gesichert</div>');
-  }
+  var count=Math.min(sold,4);var items=[];
+  for(var i=0;i<count;i++) items.push('<div class="lc-proof-item"><span class="lc-proof-dot"></span><strong>'+names[i%names.length]+'</strong> hat sich vor '+mins[i%mins.length]+' Min. gesichert</div>');
   proofHtml='<div class="lc-proof">'+items.join('')+'</div>';
  }
-
  return '<div class="lc-widget '+urg+'" data-lc-widget>'+
-  '<div class="lc-header">'+
-   '<span class="lc-fire">'+(out?'\uD83D\uDED1':'\uD83D\uDD25')+'</span>'+
-   '<span class="lc-title">'+(out?'Ausverkauft!':'Limitierte Pl\u00e4tze')+'</span>'+
-  '</div>'+
+  '<div class="lc-header"><span class="lc-fire">'+(out?'\uD83D\uDED1':'\uD83D\uDD25')+'</span><span class="lc-title">'+(out?'Ausverkauft!':'Limitierte Pl\u00e4tze')+'</span></div>'+
   '<div class="lc-num">'+(out?'0':String(rem))+'</div>'+
   '<div class="lc-numsub">von '+tot+' Pl\u00e4tzen noch verf\u00fcgbar</div>'+
   '<div class="lc-bar-wrap"><div class="lc-bar" style="width:'+Math.min(pct,100)+'%"></div></div>'+
-  '<div class="lc-stats">'+
-   '<span class="lc-sold"><strong>'+sold+'</strong> vergeben</span>'+
-   '<span class="lc-remain">'+(out?'<span style="color:#ef4444;font-weight:700">Keine Pl\u00e4tze mehr</span>':'<strong>'+rem+'</strong> noch frei')+'</span>'+
-  '</div>'+
+  '<div class="lc-stats"><span class="lc-sold"><strong>'+sold+'</strong> vergeben</span><span class="lc-remain">'+(out?'<span style="color:#ef4444;font-weight:700">Keine Pl\u00e4tze mehr</span>':'<strong>'+rem+'</strong> noch frei')+'</span></div>'+
   (rem>0&&rem<=20?'<div class="lc-urgency-text">\u26A1 Nur noch '+rem+' \u2014 sichere dir deinen jetzt!</div>':'')+
-  proofHtml+
- '</div>';
+  proofHtml+'</div>';
 }
 
 function css(){
@@ -89,14 +77,24 @@ function css(){
  document.head.appendChild(s);
 }
 
+function hasShortcode(html){
+ return html.indexOf('[live-counter]')!==-1 || html.indexOf('&#91;live-counter&#93;')!==-1;
+}
+
+function replaceShortcode(html){
+ var w=widget(lastData);
+ return html.replace(/\[live-counter\]/g,w).replace(/&#91;live-counter&#93;/g,w);
+}
+
 function scan(){
  if(!lastData)return;
- /* WFC cards + standard post selectors */
- var els=document.querySelectorAll('.post-content:not([data-lc-s]),.wfc-body:not([data-lc-s]),.post-text:not([data-lc-s]),.wa-msg-text:not([data-lc-s])');
+ var els=document.querySelectorAll('.post-content:not([data-lc-s]),.wfc-body:not([data-lc-s]),.post-text:not([data-lc-s]),.wa-msg-text:not([data-lc-s]),.wfc-card .wfc-body:not([data-lc-s])');
  els.forEach(function(el){
-  if(!SHORTCODE.test(el.innerHTML))return;
+  if(el.querySelector('[data-lc-widget]'))return;
+  var html=el.innerHTML;
+  if(!hasShortcode(html))return;
   el.dataset.lcS='1';
-  el.innerHTML=el.innerHTML.replace(SHORTCODE,widget(lastData));
+  el.innerHTML=replaceShortcode(html);
  });
 }
 
@@ -123,7 +121,14 @@ async function init(){
  obs.observe(document.body,{childList:true,subtree:true});
 }
 
-if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',function(){setTimeout(init,1000);});
-else setTimeout(init,1000);
+/* Multiple init attempts — feed loads async */
+var _initDone=false;
+function tryInit(){
+ if(_initDone)return;_initDone=true;
+ init();
+}
+setTimeout(tryInit,1000);
+setTimeout(tryInit,3000);
+setTimeout(tryInit,6000);
 
 })();
