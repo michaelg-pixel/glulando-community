@@ -1,10 +1,9 @@
 /**
- * member-wa-feed-cards-patch.js v5.7
- * v5.7: Pagination — "Mehr laden" Button nach Posts, l\u00e4dt weitere Seiten
- * v5.6: Umlaut-Fix in Credit-Beschreibung (fuer -> f\u00fcr)
+ * member-wa-feed-cards-patch.js v5.8
+ * v5.8: Admin Countdown + CTA buttons inline im Composer
+ * v5.7: Pagination — "Mehr laden" Button nach Posts
+ * v5.6: Umlaut-Fix in Credit-Beschreibung
  * v5.5: Credit-Integration — Balance-Check, Kosten-Anzeige, Deduct nach Upload, Vorschau
- * v5.4: Upload-Fix — try/catch erweitert, content-type nicht setzen
- * v5.3: Umlaute fix + Upload-Endpoint /upload/media statt /admin/upload/image
  */
 (function(){
 'use strict';
@@ -21,7 +20,8 @@ function formatTime(dateStr){
  return d.toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'});
 }
 
-/* Dynamische Kosten laden */
+function isAdm(){return State.user&&(State.user.role==='admin'||State.user.role==='superadmin');}
+
 (function loadCosts(){
  if(typeof API==='undefined'){setTimeout(loadCosts,500);return;}
  API.get('/credits/upload-costs').then(function(r){
@@ -77,6 +77,7 @@ function openCardFeed(item){
  var w=document.getElementById('wa-welcome');if(w)w.style.display='none';
  var u=State.user,ini=(typeof H!=='undefined'&&H.initials)?H.initials(u):(u?.name||'?')[0].toUpperCase();
  var uAv=u?.avatar_url?'<img src="'+H.esc(u.avatar_url)+'">':ini;
+ var admBtns=isAdm()?'<button type="button" id="wfc-cd-btn">\u23f0 Countdown</button><button type="button" id="wfc-cta-btn">\uD83D\uDD17 CTA</button>':'';
 
  ct.innerHTML='<div class="wa-ct-head"><button class="wa-back" id="wa-back-btn">&#8592;</button><div class="wa-ct-head-av" style="border-radius:14px;background:'+col+'18">'+avC+'</div><div class="wa-ct-head-info"><div class="wa-ct-head-name">'+H.esc(c.name)+'</div><div class="wa-ct-head-sub">'+(c.member_count||0)+' Mitglieder</div></div></div>'+
   '<div class="wa-ct-body wfc-scroll" id="wfc-feed" style="padding:10px 12px">'+
@@ -88,6 +89,7 @@ function openCardFeed(item){
      '<label>&#128247; Bild <span class="wfc-cr-hint">'+UPLOAD_COSTS.image+' Cr.</span><input type="file" id="wfc-img" accept="image/*"></label>'+
      '<label>&#127909; Video <span class="wfc-cr-hint">'+UPLOAD_COSTS.video+' Cr.</span><input type="file" id="wfc-vid" accept="video/mp4,video/webm"></label>'+
      '<button id="wfc-ai">&#10024; KI</button>'+
+     admBtns+
     '</div><div class="wfc-comp-right">'+
      '<span style="font-size:11px;color:#9ca3af" id="wfc-char">0/5000</span>'+
      '<button class="btn btn-ghost btn-sm" id="wfc-cancel">Abbrechen</button>'+
@@ -138,131 +140,59 @@ async function handleUpload(file,type){
  if(!file)return;
  var maxMB=type==='video'?50:5;
  if(file.size>maxMB*1024*1024){Toast.error('Max '+maxMB+' MB');return;}
-
- /* Credit-Check */
  var cost=UPLOAD_COSTS[type]||1;
  try{
   var bal=await API.get('/credits/balance');
   var balance=bal?.balance||0;
-  if(balance<cost){
-   Toast.error('Nicht gen\u00fcgend Credits ('+cost+' ben\u00f6tigt, '+balance+' vorhanden)');
-   return;
-  }
- }catch(e){
-  /* Balance-Check fehlgeschlagen — trotzdem versuchen */
- }
-
+  if(balance<cost){Toast.error('Nicht gen\u00fcgend Credits ('+cost+' ben\u00f6tigt, '+balance+' vorhanden)');return;}
+ }catch(e){}
  Toast.info((type==='video'?'Video':'Bild')+' wird hochgeladen...');
- var fd=new FormData();
- fd.append('file',file);
- fd.append('type',type);
-
+ var fd=new FormData();fd.append('file',file);fd.append('type',type);
  try{
-  var r=await fetch(API.base+'/upload/media',{
-   method:'POST',
-   headers:{'Authorization':'Bearer '+State.token},
-   credentials:'include',
-   body:fd
-  });
-
-  if(!r.ok){
-   var errData=null;
-   try{errData=await r.json();}catch(e){}
-   Toast.error(errData?.message || 'Upload fehlgeschlagen ('+r.status+')');
-   return;
-  }
-
-  var d=await r.json();
-  var url=d?.data?.url || d?.url;
-  if(!url){
-   Toast.error('Keine URL vom Server erhalten');
-   return;
-  }
-
-  _mediaUrl=url;
-  _mediaType=type;
-  showPreview(url,type);
+  var r=await fetch(API.base+'/upload/media',{method:'POST',headers:{'Authorization':'Bearer '+State.token},credentials:'include',body:fd});
+  if(!r.ok){var errData=null;try{errData=await r.json();}catch(e){}Toast.error(errData?.message||'Upload fehlgeschlagen ('+r.status+')');return;}
+  var d=await r.json();var url=d?.data?.url||d?.url;
+  if(!url){Toast.error('Keine URL vom Server erhalten');return;}
+  _mediaUrl=url;_mediaType=type;showPreview(url,type);
   Toast.success('Bereit! (-'+cost+' Credits beim Posten)');
-
- }catch(ex){
-  Toast.error('Upload-Fehler: ' + (ex.message||'Netzwerkproblem'));
- }
+ }catch(ex){Toast.error('Upload-Fehler: '+(ex.message||'Netzwerkproblem'));}
 }
 
 async function sendPost(){
- var ta=document.getElementById('wfc-ta');
- var val=ta?ta.value.trim():'';
+ var ta=document.getElementById('wfc-ta');var val=ta?ta.value.trim():'';
  if(!val&&!_mediaUrl){Toast.error('Beitrag darf nicht leer sein');return;}
-
  var btn=document.getElementById('wfc-send');
  if(btn){btn.disabled=true;btn.textContent='...';}
-
  var body={content:val};
  if(_mediaUrl){body.media_url=_mediaUrl;body.media_type=_mediaType||'image';}
  if(_activeWid)body.webapp_id=_activeWid;
-
  try{
   var res=await API.post('/posts',body);
   if(res){
-   /* Credits abziehen wenn Medien angehaengt */
-   if(_mediaUrl&&_mediaType){
-    var cost=UPLOAD_COSTS[_mediaType]||0;
-    if(cost>0){
-     try{
-      await API.post('/credits/deduct',{
-       amount:cost,
-       reason:_mediaType+'_upload',
-       description:(_mediaType==='video'?'Video':'Bild')+'-Upload f\u00fcr Post'
-      });
-     }catch(e){}
-    }
-   }
+   if(_mediaUrl&&_mediaType){var cost=UPLOAD_COSTS[_mediaType]||0;if(cost>0){try{await API.post('/credits/deduct',{amount:cost,reason:_mediaType+'_upload',description:(_mediaType==='video'?'Video':'Bild')+'-Upload f\u00fcr Post'});}catch(e){}}}
    Toast.success('Gepostet!');
-   if(ta)ta.value='';
-   var ch=document.getElementById('wfc-char');if(ch)ch.textContent='0/5000';
-   clearPreview();
-   toggleComposer(false);
-   loadCards();
+   if(ta)ta.value='';var ch=document.getElementById('wfc-char');if(ch)ch.textContent='0/5000';
+   clearPreview();toggleComposer(false);loadCards();
   }
- }catch(e){
-  Toast.error('Fehler beim Posten');
- }
+ }catch(e){Toast.error('Fehler beim Posten');}
  if(btn){btn.disabled=false;btn.textContent='Posten';}
 }
 
 async function loadCards(append){
  var box=document.getElementById('wfc-cards');if(!box)return;
  if(!append){_feedPage=1;_feedHasMore=true;box.innerHTML='<div class="wfc-empty">Lade...</div>';}
- if(_feedLoading||!_feedHasMore)return;
- _feedLoading=true;
+ if(_feedLoading||!_feedHasMore)return;_feedLoading=true;
  var old=document.getElementById('wfc-loadmore');if(old)old.remove();
- var url='/feed?limit=20&page='+_feedPage;
- if(_activeWid)url+='&webapp_id='+_activeWid;
+ var url='/feed?limit=20&page='+_feedPage;if(_activeWid)url+='&webapp_id='+_activeWid;
  try{
   var r=await API.get(url);var posts=r?.posts||[];
   if(!append)box.innerHTML='';
-  if(!posts.length&&_feedPage===1){
-   box.innerHTML='<div class="wfc-empty"><div style="font-size:32px;margin-bottom:6px">&#128221;</div>Noch keine Beitr\u00e4ge</div>';
-   _feedLoading=false;return;
-  }
-  if(posts.length){
-   var frag=document.createElement('div');
-   frag.innerHTML=posts.map(renderCard).join('');
-   bindCardEvents(frag);
-   while(frag.firstChild)box.appendChild(frag.firstChild);
-  }
+  if(!posts.length&&_feedPage===1){box.innerHTML='<div class="wfc-empty"><div style="font-size:32px;margin-bottom:6px">&#128221;</div>Noch keine Beitr\u00e4ge</div>';_feedLoading=false;return;}
+  if(posts.length){var frag=document.createElement('div');frag.innerHTML=posts.map(renderCard).join('');bindCardEvents(frag);while(frag.firstChild)box.appendChild(frag.firstChild);}
   var tp=r?.pagination?.total_pages||1;
   if(_feedPage>=tp||!posts.length)_feedHasMore=false;
-  if(_feedHasMore){
-   var lm=document.createElement('div');lm.id='wfc-loadmore';lm.className='wfc-loadmore';
-   lm.textContent='\u2193 Mehr laden';
-   lm.addEventListener('click',function(){_feedPage++;loadCards(true);});
-   box.appendChild(lm);
-  } else if(_feedPage>1){
-   var done=document.createElement('div');done.id='wfc-loadmore';done.className='wfc-loadmore done';
-   done.textContent='\u2713 Alle Beitr\u00e4ge geladen';
-   box.appendChild(done);
-  }
+  if(_feedHasMore){var lm=document.createElement('div');lm.id='wfc-loadmore';lm.className='wfc-loadmore';lm.textContent='\u2193 Mehr laden';lm.addEventListener('click',function(){_feedPage++;loadCards(true);});box.appendChild(lm);}
+  else if(_feedPage>1){var done=document.createElement('div');done.id='wfc-loadmore';done.className='wfc-loadmore done';done.textContent='\u2713 Alle Beitr\u00e4ge geladen';box.appendChild(done);}
  }catch(e){if(!append)box.innerHTML='<div class="wfc-empty">Fehler beim Laden</div>';}
  _feedLoading=false;
 }
