@@ -1,11 +1,12 @@
 <?php
 /**
  * glulando.de — Video Extractor Service
- * Erkennt eingebettete Videos in HTML-Seiten, lädt sie herunter
- * und transkribiert sie für die RAG-Wissensdatenbank.
+ * Erkennt eingebettete Videos in HTML-Seiten, laedt sie herunter
+ * und transkribiert sie fuer die RAG-Wissensdatenbank.
  *
- * Unterstützt: YouTube, Vimeo, Wistia, Bunny.net, HTML5 <video>
- * Tools: yt-dlp, Whisper (OpenAI API), Gemini (für YouTube)
+ * UPDATE 12.04.2026: YouTube nutzt jetzt GeminiYouTubeHelper (Model-Fallback)
+ * Unterstuetzt: YouTube, Vimeo, Wistia, Bunny.net, HTML5 <video>
+ * Tools: yt-dlp, Whisper (OpenAI API), Gemini (fuer YouTube)
  */
 
 namespace Glulando\Services;
@@ -106,44 +107,21 @@ class VideoExtractorService
     }
 
     /**
-     * Lädt Audio von Video-URL herunter und transkribiert.
-     * YouTube → Gemini (nativ), Andere → yt-dlp + Whisper.
+     * Laedt Audio von Video-URL herunter und transkribiert.
+     * YouTube -> GeminiYouTubeHelper (nativ), Andere -> yt-dlp + Whisper.
      * @return string Transkript-Text
      */
     public function extractTranscript(string $videoUrl, string $platform, int $webappId): string
     {
         if ($platform === 'youtube') {
-            return $this->transcribeWithGemini($videoUrl, $webappId);
+            return GeminiYouTubeHelper::transcribe($videoUrl, $webappId);
         }
 
         return $this->downloadAndTranscribe($videoUrl, $webappId);
     }
 
     /**
-     * YouTube via Gemini (nativ — kein Download nötig)
-     */
-    private function transcribeWithGemini(string $url, int $webappId): string
-    {
-        $geminiKey = IntegrationKeyHelper::getKey('gemini', $webappId);
-        if (!$geminiKey) throw new \RuntimeException('GEMINI_API_KEY fehlt');
-
-        $apiUrl = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key={$geminiKey}";
-        $payload = [
-            'contents' => [['parts' => [['text' =>
-                "Analysiere dieses YouTube-Video und erstelle ein vollständiges Transkript auf Deutsch. " .
-                "Extrahiere ALLES Gesprochene. Strukturiere in Absätze. Am Ende: 5 Kernaussagen.\n\n{$url}"
-            ]]]],
-            'generationConfig' => ['temperature' => 0.1, 'maxOutputTokens' => 8192],
-        ];
-
-        $result = $this->curlPost($apiUrl, $payload, 120);
-        $text = $result['candidates'][0]['content']['parts'][0]['text'] ?? '';
-        if (empty(trim($text))) throw new \RuntimeException('Gemini konnte das Video nicht verarbeiten.');
-        return $text;
-    }
-
-    /**
-     * Nicht-YouTube: yt-dlp Audio-Download → Whisper API Transkription
+     * Nicht-YouTube: yt-dlp Audio-Download -> Whisper API Transkription
      */
     private function downloadAndTranscribe(string $videoUrl, int $webappId): string
     {
@@ -245,24 +223,5 @@ class VideoExtractorService
         if (str_contains($url, 'wistia.')) return 'wistia';
         if (str_contains($url, 'mediadelivery.net')) return 'bunny';
         return 'direct';
-    }
-
-    private function curlPost(string $url, array $payload, int $timeout = 60): array
-    {
-        $ch = curl_init($url);
-        curl_setopt_array($ch, [
-            CURLOPT_POST => true,
-            CURLOPT_POSTFIELDS => json_encode($payload),
-            CURLOPT_HTTPHEADER => ['Content-Type: application/json'],
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_TIMEOUT => $timeout,
-        ]);
-        $result = curl_exec($ch);
-        $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        $err = curl_error($ch);
-        curl_close($ch);
-        if ($err) throw new \RuntimeException("cURL Error: {$err}");
-        if ($code >= 400) throw new \RuntimeException("HTTP {$code}: " . mb_substr($result, 0, 500));
-        return json_decode($result, true) ?: [];
     }
 }
