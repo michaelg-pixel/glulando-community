@@ -1,5 +1,6 @@
 /**
- * admin-layout-rail.js v1.6
+ * admin-layout-rail.js v1.7
+ * v1.7: + Community-Eintrag im Rail → /dashboard
  * v1.6: +Tools nach VSLs, +Coach-Profil nach Branding
  * v1.5: +Webinare Eintrag nach Kurse
  * v1.4: +VSL Eintrag nach Funnels
@@ -18,9 +19,11 @@ var SVG_GROUP='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke
 var SVG_WEBINAR='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/><circle cx="12" cy="10" r="2"/><path d="M8 10a4 4 0 018 0" opacity=".5"/></svg>';
 var SVG_TOOLS='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M14.7 6.3a1 1 0 000 1.4l1.6 1.6a1 1 0 001.4 0l3.77-3.77a6 6 0 01-7.94 7.94l-6.91 6.91a2.12 2.12 0 01-3-3l6.91-6.91a6 6 0 017.94-7.94l-3.76 3.76z"/></svg>';
 var SVG_TROPHY='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 9H4.5a2.5 2.5 0 010-5H6"/><path d="M18 9h1.5a2.5 2.5 0 000-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0012 0V2z"/></svg>';
+var SVG_COMMUNITY='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg>';
 
 var NAV=[
  {p:'/admin/home',i:'home',l:'Home'},
+ {p:'/dashboard',i:'_community',l:'Community'},
  {p:'/admin/courses',i:'book',l:'Kurse'},
  {p:'/admin/webinars',i:'_webinar',l:'Webinare'},
  {p:'/admin/landing-pages',i:'globe',l:'Landing Pages'},
@@ -51,9 +54,10 @@ function ico(k){
  if(k==='_webinar')return SVG_WEBINAR;
  if(k==='_tools')return SVG_TOOLS;
  if(k==='_trophy')return SVG_TROPHY;
+ if(k==='_community')return SVG_COMMUNITY;
  return(typeof Icons!=='undefined'&&Icons[k])||'';
 }
-function isA(){var p=location.pathname;return p==='/admin'||p.startsWith('/admin/');}
+function isA(){var p=location.pathname;return p==='/admin'||p.startsWith('/admin/')||p==='/dashboard'||p.startsWith('/posts/');}
 var _wasDark=false;
 
 function forceLight(){
@@ -116,6 +120,7 @@ function injectCSS(){
 
 function injectRail(){
  if(!isA())return;
+ if(!State.user || (State.user.role !== 'admin' && State.user.role !== 'superadmin')) return;
  forceLight();injectCSS();
  if(document.getElementById('admin-rail')){updateActive();return;}
  var rail=document.createElement('div');rail.id='admin-rail';
@@ -145,7 +150,7 @@ function updateActive(){
  var p=location.pathname;
  document.querySelectorAll('#admin-rail .ar-btn[data-path]').forEach(function(b){
   var m=b.dataset.path;
-  var on=(p===m)||(m==='/admin/home'&&p==='/admin')||(m!=='/admin/home'&&m.length>6&&p.startsWith(m));
+  var on=(p===m)||(m==='/admin/home'&&p==='/admin')||(m==='/dashboard'&&p.startsWith('/posts/'))||(m!=='/admin/home'&&m!=='/dashboard'&&m.length>6&&p.startsWith(m));
   b.classList.toggle('on',on);
  });
 }
