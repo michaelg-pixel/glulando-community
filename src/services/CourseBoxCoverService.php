@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Course Box Cover Service v1.1
+ * glulando.de — Course Box Cover Service v1.2
+ * v1.2: Fallback auf imagestring() wenn FreeType/Fonts fehlen; Directory-Check; Exception-safe
  * v1.1: FIX crc32 negativ, robustere Font-Fallbacks
  * v1.0: 3D-Produktbox-Cover fuer Kurse (PHP GD)
  */
@@ -10,9 +11,19 @@ class CourseBoxCoverService
 {
     private const W = 800;
     private const H = 1000;
-    private const FONT = '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf';
-    private const FONT_BOLD = '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf';
     private const OUT_DIR = '/home/glulando/htdocs/glulando.de/public/uploads/covers';
+
+    // Moegliche Font-Pfade (erster existierende wird genutzt)
+    private static array $fontCandidates = [
+        '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf',
+        '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf',
+        '/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf',
+        '/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf',
+        '/usr/share/fonts/truetype/ubuntu/Ubuntu-B.ttf',
+        '/usr/share/fonts/truetype/ubuntu/Ubuntu-R.ttf',
+        '/usr/share/fonts/TTF/DejaVuSans-Bold.ttf',
+        '/usr/share/fonts/TTF/DejaVuSans.ttf',
+    ];
 
     private static array $palettes = [
         ['front1'=>[30,64,175],  'front2'=>[99,102,241], 'side'=>[20,44,120],  'top'=>[120,130,230], 'accent'=>[250,204,21]],
@@ -25,148 +36,161 @@ class CourseBoxCoverService
 
     public static function generate(string $title, string $subtitle = '', int $paletteIdx = -1): array
     {
-        if (!is_dir(self::OUT_DIR)) @mkdir(self::OUT_DIR, 0755, true);
+        // Verzeichnis sicherstellen
+        if (!is_dir(self::OUT_DIR)) {
+            if (!mkdir(self::OUT_DIR, 0755, true) && !is_dir(self::OUT_DIR)) {
+                throw new \RuntimeException('Cover-Verzeichnis konnte nicht erstellt werden: ' . self::OUT_DIR);
+            }
+        }
+        if (!is_writable(self::OUT_DIR)) {
+            throw new \RuntimeException('Cover-Verzeichnis nicht beschreibbar: ' . self::OUT_DIR);
+        }
 
-        // v1.1 FIX: abs() — crc32 kann negativ sein
         if ($paletteIdx < 0) $paletteIdx = abs(crc32($title)) % count(self::$palettes);
         $pal = self::$palettes[$paletteIdx];
 
-        // v1.1: Font-Existenz pruefen
-        $font = file_exists(self::FONT_BOLD) ? self::FONT_BOLD : self::FONT;
-        $fontRegular = file_exists(self::FONT) ? self::FONT : $font;
+        // Font suchen
+        $font = null;
+        foreach (self::$fontCandidates as $f) {
+            if (file_exists($f)) { $font = $f; break; }
+        }
+        $hasTtf = $font !== null && function_exists('imagettftext');
 
         $img = imagecreatetruecolor(self::W, self::H);
-        imagesavealpha($img, true);
         imagealphablending($img, true);
+        imagesavealpha($img, true);
 
-        $transparent = imagecolorallocatealpha($img, 0, 0, 0, 127);
-        imagefill($img, 0, 0, $transparent);
+        // Hintergrund transparent
+        $bg = imagecolorallocatealpha($img, 0, 0, 0, 127);
+        imagefill($img, 0, 0, $bg);
 
         $boxW = 460; $boxH = 620; $depth = 70;
-        $boxX = 140; $boxY = 180;
-        $skewY = 40;
+        $boxX = 140; $boxY = 180; $skewY = 40;
 
         // Schatten
         $shadow = imagecolorallocatealpha($img, 0, 0, 0, 100);
-        imagefilledpolygon($img, [
-            $boxX + 15, $boxY + $boxH + 15,
-            $boxX + $boxW + 15, $boxY + $boxH + 15,
-            $boxX + $boxW + $depth + 15, $boxY + $boxH - $skewY + 15,
-            $boxX + $depth + 15, $boxY + $boxH - $skewY + 15,
-        ], $shadow);
+        imagefilledpolygon($img, [$boxX+15,$boxY+$boxH+15, $boxX+$boxW+15,$boxY+$boxH+15, $boxX+$boxW+$depth+15,$boxY+$boxH-$skewY+15, $boxX+$depth+15,$boxY+$boxH-$skewY+15], $shadow);
 
-        // Seite (rechts)
+        // Seite
         $sideColor = imagecolorallocate($img, ...$pal['side']);
-        imagefilledpolygon($img, [
-            $boxX + $boxW, $boxY,
-            $boxX + $boxW + $depth, $boxY - $skewY,
-            $boxX + $boxW + $depth, $boxY + $boxH - $skewY,
-            $boxX + $boxW, $boxY + $boxH,
-        ], $sideColor);
-        $edgeColor = imagecolorallocatealpha($img, 255, 255, 255, 110);
-        imageline($img, $boxX+$boxW, $boxY, $boxX+$boxW+$depth, $boxY-$skewY, $edgeColor);
-        imageline($img, $boxX+$boxW+$depth, $boxY-$skewY, $boxX+$boxW+$depth, $boxY+$boxH-$skewY, $edgeColor);
+        imagefilledpolygon($img, [$boxX+$boxW,$boxY, $boxX+$boxW+$depth,$boxY-$skewY, $boxX+$boxW+$depth,$boxY+$boxH-$skewY, $boxX+$boxW,$boxY+$boxH], $sideColor);
 
         // Oberseite
         $topColor = imagecolorallocate($img, ...$pal['top']);
-        imagefilledpolygon($img, [
-            $boxX, $boxY, $boxX + $depth, $boxY - $skewY,
-            $boxX + $boxW + $depth, $boxY - $skewY, $boxX + $boxW, $boxY,
-        ], $topColor);
+        imagefilledpolygon($img, [$boxX,$boxY, $boxX+$depth,$boxY-$skewY, $boxX+$boxW+$depth,$boxY-$skewY, $boxX+$boxW,$boxY], $topColor);
 
-        // Vorderseite (Gradient)
+        // Vorderseite Gradient
         for ($y = 0; $y < $boxH; $y++) {
+            $r = $pal['front1'][0]; $g = $pal['front1'][1]; $b = $pal['front1'][2];
+            $r2 = $pal['front2'][0]; $g2 = $pal['front2'][1]; $b2 = $pal['front2'][2];
             $ratio = $y / $boxH;
-            $r = (int)($pal['front1'][0] + ($pal['front2'][0] - $pal['front1'][0]) * $ratio);
-            $g = (int)($pal['front1'][1] + ($pal['front2'][1] - $pal['front1'][1]) * $ratio);
-            $b = (int)($pal['front1'][2] + ($pal['front2'][2] - $pal['front1'][2]) * $ratio);
-            $col = imagecolorallocate($img, $r, $g, $b);
-            imageline($img, $boxX, $boxY + $y, $boxX + $boxW - 1, $boxY + $y, $col);
+            $col = imagecolorallocate($img, (int)($r+($r2-$r)*$ratio), (int)($g+($g2-$g)*$ratio), (int)($b+($b2-$b)*$ratio));
+            imageline($img, $boxX, $boxY+$y, $boxX+$boxW-1, $boxY+$y, $col);
         }
 
-        // Rand
-        $border = imagecolorallocatealpha($img, 255, 255, 255, 90);
-        imagerectangle($img, $boxX, $boxY, $boxX + $boxW, $boxY + $boxH, $border);
-
-        // Akzent-Streifen
         $accentColor = imagecolorallocate($img, ...$pal['accent']);
-        imagefilledrectangle($img, $boxX, $boxY, $boxX + $boxW, $boxY + 8, $accentColor);
+        imagefilledrectangle($img, $boxX, $boxY, $boxX+$boxW, $boxY+8, $accentColor);
 
         // Badge
         $badgeY = $boxY + 40;
-        imagefilledrectangle($img, $boxX + 25, $badgeY, $boxX + 195, $badgeY + 36, $accentColor);
-        $badgeText = imagecolorallocate($img, 20, 20, 20);
-        imagettftext($img, 13, 0, $boxX + 38, $badgeY + 25, $badgeText, $font, 'VIDEO KURS');
+        imagefilledrectangle($img, $boxX+25, $badgeY, $boxX+185, $badgeY+32, $accentColor);
+        $white  = imagecolorallocate($img, 255, 255, 255);
+        $dark   = imagecolorallocate($img, 20, 20, 20);
 
-        // Titel
-        $white = imagecolorallocate($img, 255, 255, 255);
-        $titleLines = self::wrapText($title, $font, 30, $boxW - 60);
+        if ($hasTtf) {
+            imagettftext($img, 12, 0, $boxX+36, $badgeY+23, $dark, $font, 'VIDEO KURS');
+        } else {
+            imagestring($img, 4, $boxX+36, $badgeY+8, 'VIDEO KURS', $dark);
+        }
+
+        // Titel (zentriert)
+        $titleText = mb_substr($title, 0, 40);
         $titleY = $boxY + 140;
-        foreach (explode("\n", $titleLines) as $line) {
-            $box = imagettfbbox(30, 0, $font, $line);
-            $tw = abs($box[2] - $box[0]);
-            $tx = $boxX + ($boxW - $tw) / 2;
-            imagettftext($img, 30, 0, (int)$tx, $titleY, $white, $font, $line);
-            $titleY += 44;
+        if ($hasTtf) {
+            $lines = self::wrapText($titleText, $font, 28, $boxW - 60);
+            foreach (explode("\n", $lines) as $line) {
+                $bbox = imagettfbbox(28, 0, $font, $line);
+                $tw   = abs($bbox[2] - $bbox[0]);
+                imagettftext($img, 28, 0, (int)($boxX+($boxW-$tw)/2), $titleY, $white, $font, $line);
+                $titleY += 42;
+            }
+        } else {
+            // imagestring Fallback — kein Wrapping noetig
+            $cx = (int)($boxX + ($boxW - strlen($titleText) * 9) / 2);
+            imagestring($img, 5, max($boxX+10, $cx), $titleY, $titleText, $white);
+            $titleY += 28;
         }
 
         // Trennlinie
-        $lineY = $titleY + 15;
-        imagefilledrectangle($img, $boxX + 60, $lineY, $boxX + $boxW - 60, $lineY + 2, $accentColor);
+        $lineY = $titleY + 10;
+        imagefilledrectangle($img, $boxX+60, $lineY, $boxX+$boxW-60, $lineY+2, $accentColor);
 
         // Subtitle
         if ($subtitle) {
-            $muted = imagecolorallocatealpha($img, 220, 220, 230, 30);
-            $subLines = self::wrapText($subtitle, $fontRegular, 16, $boxW - 80);
-            $subY = $lineY + 30;
-            foreach (explode("\n", $subLines) as $sl) {
-                $box2 = imagettfbbox(16, 0, $fontRegular, $sl);
-                $sw = abs($box2[2] - $box2[0]);
-                $sx = $boxX + ($boxW - $sw) / 2;
-                imagettftext($img, 16, 0, (int)$sx, $subY, $muted, $fontRegular, $sl);
-                $subY += 24;
+            $subText = mb_substr($subtitle, 0, 60);
+            $muted   = imagecolorallocate($img, 200, 200, 220);
+            if ($hasTtf) {
+                $subLines = self::wrapText($subText, $font, 14, $boxW - 80);
+                $subY = $lineY + 24;
+                foreach (explode("\n", $subLines) as $sl) {
+                    $b2 = imagettfbbox(14, 0, $font, $sl);
+                    $sw = abs($b2[2]-$b2[0]);
+                    imagettftext($img, 14, 0, (int)($boxX+($boxW-$sw)/2), $subY, $muted, $font, $sl);
+                    $subY += 20;
+                }
+            } else {
+                imagestring($img, 3, $boxX+20, $lineY+20, $subText, $muted);
             }
         }
 
         // Branding
-        $bottomY = $boxY + $boxH - 50;
-        $brandColor = imagecolorallocatealpha($img, 200, 200, 210, 50);
-        imagettftext($img, 12, 0, $boxX + 25, $bottomY, $brandColor, $fontRegular, 'glulando.de');
-
-        // Glanzeffekt
-        for ($y = 0; $y < 120; $y++) {
-            $alpha = (int)(115 + ($y / 120) * 12);
-            $gloss = imagecolorallocatealpha($img, 255, 255, 255, min(127, $alpha));
-            imageline($img, $boxX + 1, $boxY + $y + 1, $boxX + $boxW - 1, $boxY + $y + 1, $gloss);
+        $brand = imagecolorallocate($img, 180, 180, 200);
+        if ($hasTtf) {
+            imagettftext($img, 11, 0, $boxX+20, $boxY+$boxH-30, $brand, $font, 'glulando.de');
+        } else {
+            imagestring($img, 2, $boxX+20, $boxY+$boxH-30, 'glulando.de', $brand);
         }
 
-        $filename = 'cover_' . md5($title . time()) . '.png';
+        // Glanzeffekt
+        for ($y = 0; $y < 100; $y++) {
+            $gloss = imagecolorallocatealpha($img, 255, 255, 255, min(127, 120 + $y));
+            imageline($img, $boxX+1, $boxY+$y+1, $boxX+$boxW-1, $boxY+$y+1, $gloss);
+        }
+
+        $filename = 'cover_' . md5($title . microtime()) . '.png';
         $filepath = self::OUT_DIR . '/' . $filename;
-        imagepng($img, $filepath, 5);
+        $saved    = imagepng($img, $filepath, 6);
         imagedestroy($img);
+
+        if (!$saved || !file_exists($filepath)) {
+            throw new \RuntimeException('imagepng() konnte Datei nicht schreiben: ' . $filepath);
+        }
 
         return ['success' => true, 'file' => $filepath, 'url' => '/uploads/covers/' . $filename, 'filename' => $filename];
     }
 
     public static function generateForCourse(int $courseId): ?string
     {
-        $db = \Glulando\Core\Database::getInstance();
+        $db     = \Glulando\Core\Database::getInstance();
         $course = $db->queryOne("SELECT title, description FROM courses WHERE id = ?", [$courseId]);
         if (!$course) return null;
-        $result = self::generate($course->title, $course->description ?? '');
-        if (!$result['success']) return null;
-        $db->execute("UPDATE courses SET thumbnail_url = ? WHERE id = ?", [$result['url'], $courseId]);
-        return $result['url'];
+        try {
+            $result = self::generate($course->title, $course->description ?? '');
+            $db->execute("UPDATE courses SET thumbnail_url = ? WHERE id = ?", [$result['url'], $courseId]);
+            return $result['url'];
+        } catch (\Throwable $e) {
+            error_log("CourseBoxCoverService::generateForCourse: " . $e->getMessage());
+            return null;
+        }
     }
 
     private static function wrapText(string $text, string $font, int $size, int $maxW): string
     {
-        $words = explode(' ', $text);
-        $lines = []; $line = '';
+        $words = explode(' ', $text); $lines = []; $line = '';
         foreach ($words as $w) {
             $test = $line ? "$line $w" : $w;
-            $box = imagettfbbox($size, 0, $font, $test);
-            if (abs($box[2] - $box[0]) > $maxW && $line) { $lines[] = $line; $line = $w; }
+            $box  = imagettfbbox($size, 0, $font, $test);
+            if ($box && abs($box[2]-$box[0]) > $maxW && $line) { $lines[] = $line; $line = $w; }
             else $line = $test;
         }
         if ($line) $lines[] = $line;
