@@ -1,21 +1,20 @@
 /**
- * glulando.de — PPTX Course Wizard v1.3
- * v1.3: FIX — Token wird per getValidToken() bei JEDEM Request frisch gelesen
- *       (verhindert Logout nach langer Kurs-Erstellung via PPTX)
+ * glulando.de — PPTX Course Wizard v1.4
+ * v1.4: Slide-Bild-Status anzeigen, Re-Parse-Button wenn Bilder fehlen
+ * v1.3: Token per getValidToken() bei JEDEM Request frisch gelesen
  * v1.2: Slide-by-Slide Script-Generierung (kein Timeout), Wort-Counter
  */
 
 window.PptxCourseWizard = {
-    jobId: null, slides: [], courseTitle: '',
+    jobId: null, slides: [], courseTitle: '', imagesExtracted: 0,
 
-    open() { this.jobId = null; this.slides = []; this.courseTitle = ''; this._renderOverlay(); },
+    open() { this.jobId = null; this.slides = []; this.courseTitle = ''; this.imagesExtracted = 0; this._renderOverlay(); },
 
     close() {
         const o = document.getElementById('pcw-overlay');
         if (o) { o.classList.remove('pcw-visible'); setTimeout(() => o.remove(), 300); }
     },
 
-    // Immer den aktuellen Token holen (State.token > localStorage)
     _token() {
         return (typeof window.getValidToken === 'function')
             ? window.getValidToken()
@@ -64,30 +63,42 @@ window.PptxCourseWizard = {
             const xhr = new XMLHttpRequest();
             xhr.upload.onprogress = e => { if (e.lengthComputable) { const p = Math.round(e.loaded/e.total*100); fill.style.width=p+'%'; text.textContent=`Upload: ${p}%`; } };
             const resp = await new Promise((res, rej) => {
-                xhr.onload = () => {
-                    try { res(JSON.parse(xhr.responseText)); }
-                    catch (e) { rej(new Error('Server-Antwort konnte nicht gelesen werden')); }
-                };
+                xhr.onload = () => { try { res(JSON.parse(xhr.responseText)); } catch (e) { rej(new Error('Server-Antwort nicht lesbar')); } };
                 xhr.onerror = () => rej(new Error('Upload fehlgeschlagen'));
                 xhr.open('POST', '/api/v1/admin/pptx-course/upload');
-                // Token immer frisch lesen
                 xhr.setRequestHeader('Authorization', 'Bearer ' + this._token());
                 xhr.send(fd);
             });
             if (!resp.success) throw new Error(resp.message || 'Fehler');
-            this.jobId = resp.data.job_id; this.slides = resp.data.slides || []; this.courseTitle = resp.data.course_title || 'Neuer Kurs';
-            fill.style.width = '100%'; text.textContent = `${this.slides.length} Folien erkannt!`;
+            this.jobId = resp.data.job_id;
+            this.slides = resp.data.slides || [];
+            this.courseTitle = resp.data.course_title || 'Neuer Kurs';
+            this.imagesExtracted = resp.data.images_extracted || 0;
+            fill.style.width = '100%';
+            text.textContent = `${this.slides.length} Folien erkannt` + (this.imagesExtracted > 0 ? ` \u00b7 ${this.imagesExtracted} Bilder` : '');
             setTimeout(() => this._showSlidesStep(), 800);
         } catch (e) { text.textContent = '\u274c ' + e.message; document.getElementById('pcw-dropzone').style.display = ''; }
     },
 
     _showSlidesStep() {
         const body = document.getElementById('pcw-body'), n = this.slides.length;
+        const hasImages = this.slides.some(s => s.slide_image_url);
         let html = `<div class="pcw-step-header">
             <input type="text" id="pcw-title" class="pcw-title-input" value="${this._esc(this.courseTitle)}" placeholder="Kurstitel">
             <span class="pcw-badge">${n} Folien</span>
-        </div>
-        <div class="pcw-actions-row" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+        </div>`;
+
+        // v1.4: Warnung wenn keine Slide-Bilder
+        if (!hasImages) {
+            html += `<div id="pcw-img-warn" style="background:var(--card-bg,#1e293b);border:1px solid #f59e0b;border-radius:10px;padding:12px 16px;margin:0 0 12px;font-size:13px">
+                <strong style="color:#f59e0b">&#9888; Keine Slide-Bilder extrahiert</strong>
+                <p class="pcw-hint" style="margin:4px 0 8px">Die Videos verwenden dann generierte Hintergrundbilder statt der Original-Folien.</p>
+                <button class="pcw-btn pcw-btn-secondary" style="font-size:12px;padding:6px 14px" onclick="PptxCourseWizard._reParse()">&#128260; Bilder neu generieren</button>
+                <span id="pcw-reparse-status" class="pcw-hint" style="margin-left:8px"></span>
+            </div>`;
+        }
+
+        html += `<div class="pcw-actions-row" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
             <select id="pcw-word-target" class="pcw-input-sm" style="min-width:130px">
                 <option value="1500">~1.500 W. (~10 Min)</option>
                 <option value="3000" selected>~3.000 W. (~20 Min)</option>
@@ -107,13 +118,15 @@ window.PptxCourseWizard = {
             const title = s.lesson_title || s.title || `Folie ${i+1}`;
             const modTitle = s.module_title || 'Modul 1';
             const wc = notes ? notes.split(/\s+/).filter(w=>w).length : 0;
+            const hasImg = !!s.slide_image_url;
             html += `<div class="pcw-slide-card" data-idx="${i}">
                 <div class="pcw-slide-header">
                     <span class="pcw-slide-num">${i+1}</span>
                     <input type="text" class="pcw-slide-title" value="${this._esc(title)}" data-field="lesson_title" data-id="${s.id}">
+                    ${hasImg ? '<span style="font-size:11px;color:#22c55e" title="Slide-Bild vorhanden">&#127912;</span>' : '<span style="font-size:11px;color:#f59e0b" title="Kein Slide-Bild">&#9888;</span>'}
                     ${wc > 0 ? `<span class="pcw-badge" style="font-size:11px;margin-left:auto" data-wc="${i}">${wc} W.</span>` : ''}
                 </div>
-                ${s.slide_image_url ? `<img src="${s.slide_image_url}" class="pcw-slide-img" alt="Folie ${i+1}">` : ''}
+                ${hasImg ? `<img src="${s.slide_image_url}" class="pcw-slide-img" alt="Folie ${i+1}" loading="lazy">` : ''}
                 <div class="pcw-slide-fields">
                     <label>Modul</label>
                     <input type="text" class="pcw-input-sm" value="${this._esc(modTitle)}" data-field="module_title" data-id="${s.id}">
@@ -130,6 +143,34 @@ window.PptxCourseWizard = {
         this._updateWordInfo();
     },
 
+    /** v1.4: Re-Parse — Slide-Bilder nachgenerieren */
+    async _reParse() {
+        const status = document.getElementById('pcw-reparse-status');
+        if (status) status.textContent = 'Generiere Bilder...';
+        try {
+            const r = await fetch(`/api/v1/admin/pptx-course/re-parse/${this.jobId}`, {
+                method: 'POST', headers: { 'Authorization': 'Bearer ' + this._token() }
+            });
+            const j = await r.json();
+            if (!j.success) throw new Error(j.message || 'Fehler');
+            const updated = j.data?.updated || 0;
+            if (updated > 0) {
+                window.showToast?.(`${updated} Slide-Bilder generiert!`, 'success');
+                // Slides neu laden
+                const sr = await fetch(`/api/v1/admin/pptx-course/slides/${this.jobId}`, {
+                    headers: { 'Authorization': 'Bearer ' + this._token() }
+                });
+                const sj = await sr.json();
+                if (sj.success) { this.slides = sj.data.slides || []; this._showSlidesStep(); }
+            } else {
+                if (status) status.textContent = 'Keine Bilder erstellt. LibreOffice/Pillow installiert?';
+                window.showToast?.('Keine Bilder generiert. Pr\u00fcfe Server-Pakete.', 'warning');
+            }
+        } catch (e) {
+            if (status) status.textContent = '\u274c ' + e.message;
+        }
+    },
+
     _updateWordInfo() {
         const info = document.getElementById('pcw-word-info'); if (!info) return;
         let total = 0;
@@ -137,7 +178,6 @@ window.PptxCourseWizard = {
         info.textContent = total > 0 ? `Aktuell: ${total.toLocaleString('de')} W\u00f6rter (~${Math.round(total / 150)} Min Sprechzeit)` : '';
     },
 
-    /** v1.3: Token wird pro Slide-Request frisch gelesen — kein abgelaufener Token mehr */
     async _generateScriptsSlideBySlide() {
         const btn = document.getElementById('pcw-gen-btn');
         const progWrap = document.getElementById('pcw-gen-progress');
@@ -145,48 +185,26 @@ window.PptxCourseWizard = {
         const progStatus = document.getElementById('pcw-gen-status');
         if (btn) { btn.disabled = true; btn.textContent = '\u23f3 Generiere...'; }
         if (progWrap) progWrap.style.display = 'block';
-
         const totalWords = parseInt(document.getElementById('pcw-word-target')?.value || '3000');
-        const n = this.slides.length;
-        const wps = Math.round(totalWords / n);
+        const n = this.slides.length, wps = Math.round(totalWords / n);
         let totalGen = 0, done = 0, failed = 0;
-
         for (let i = 0; i < n; i++) {
             const slideNum = this.slides[i].slide_number || (i + 1);
             if (progStatus) progStatus.textContent = `Folie ${slideNum}/${n} wird generiert...`;
             if (progFill) progFill.style.width = Math.round((i / n) * 100) + '%';
-
-            // v1.3 FIX: Token bei jeder Iteration frisch lesen
             const currentToken = this._token();
-
             try {
-                const r = await fetch(`/api/v1/admin/pptx-course/generate-script-single/${this.jobId}/${slideNum}`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + currentToken },
+                let r = await fetch(`/api/v1/admin/pptx-course/generate-script-single/${this.jobId}/${slideNum}`, {
+                    method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + currentToken },
                     body: JSON.stringify({ tone: 'professionell', language: 'de', words_per_slide: wps })
                 });
-
-                // Bei 401: Token aktualisieren und einmal wiederholen
                 if (r.status === 401) {
                     if (typeof API !== 'undefined') await API.refreshToken().catch(() => {});
-                    const retryToken = this._token();
-                    const r2 = await fetch(`/api/v1/admin/pptx-course/generate-script-single/${this.jobId}/${slideNum}`, {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + retryToken },
+                    r = await fetch(`/api/v1/admin/pptx-course/generate-script-single/${this.jobId}/${slideNum}`, {
+                        method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + this._token() },
                         body: JSON.stringify({ tone: 'professionell', language: 'de', words_per_slide: wps })
                     });
-                    if (!r2.ok) { failed++; continue; }
-                    const j2 = await r2.json();
-                    if (j2.success && j2.data?.script) {
-                        const ta = document.querySelector(`[data-field="tts_script"][data-id="${this.slides[i].id}"]`);
-                        if (ta) { ta.value = j2.data.script; ta.rows = Math.max(3, Math.ceil(j2.data.script.length / 200)); }
-                        totalGen += j2.data.word_count || 0;
-                        this.slides[i].tts_script = j2.data.script;
-                        done++;
-                    } else { failed++; }
-                    continue;
                 }
-
                 const j = await r.json();
                 if (j.success && j.data?.script) {
                     const ta = document.querySelector(`[data-field="tts_script"][data-id="${this.slides[i].id}"]`);
@@ -197,29 +215,25 @@ window.PptxCourseWizard = {
                 } else { failed++; }
             } catch (e) { failed++; }
         }
-
         if (progFill) progFill.style.width = '100%';
-        if (progStatus) progStatus.textContent = `Fertig! ${totalGen.toLocaleString('de')} W\u00f6rter generiert` + (failed > 0 ? ` (${failed} fehlgeschlagen)` : '');
+        if (progStatus) progStatus.textContent = `Fertig! ${totalGen.toLocaleString('de')} W\u00f6rter` + (failed > 0 ? ` (${failed} fehlgeschlagen)` : '');
         if (btn) { btn.disabled = false; btn.textContent = '\uD83E\uDD16 Scripts neu generieren'; }
         this._updateWordInfo();
-        window.showToast?.(`${done}/${n} Scripts generiert (~${totalGen.toLocaleString('de')} W\u00f6rter)`, failed > 0 ? 'warning' : 'success');
+        window.showToast?.(`${done}/${n} Scripts (~${totalGen.toLocaleString('de')} W.)`, failed > 0 ? 'warning' : 'success');
     },
 
     async _saveSlides() {
         const cards = document.querySelectorAll('.pcw-slide-card'), updates = [];
         cards.forEach((card, i) => {
             const id = card.querySelector('[data-id]')?.dataset.id;
-            updates.push({
-                id: parseInt(id), slide_number: i + 1,
+            updates.push({ id: parseInt(id), slide_number: i + 1,
                 lesson_title: card.querySelector('[data-field="lesson_title"]')?.value || '',
                 module_title: card.querySelector('[data-field="module_title"]')?.value || '',
-                tts_script: card.querySelector('[data-field="tts_script"]')?.value || ''
-            });
+                tts_script: card.querySelector('[data-field="tts_script"]')?.value || '' });
         });
         try {
             const r = await fetch(`/api/v1/admin/pptx-course/slides/${this.jobId}`, {
-                method: 'PUT',
-                headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + this._token() },
+                method: 'PUT', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + this._token() },
                 body: JSON.stringify({ slides: updates })
             });
             const j = await r.json(); if (!j.success) throw new Error(j.message);
@@ -232,8 +246,7 @@ window.PptxCourseWizard = {
         const title = document.getElementById('pcw-title')?.value || this.courseTitle;
         try {
             const r = await fetch(`/api/v1/admin/pptx-course/create-course/${this.jobId}`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + this._token() },
+                method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + this._token() },
                 body: JSON.stringify({ title })
             });
             const j = await r.json(); if (!j.success) throw new Error(j.message);
@@ -250,5 +263,5 @@ window.PptxCourseWizard = {
         </div>`;
     },
 
-    _esc(s) { return (s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+    _esc(s) { return (s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
 };
