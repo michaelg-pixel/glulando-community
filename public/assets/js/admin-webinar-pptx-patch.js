@@ -1,5 +1,6 @@
 /**
- * glulando.de — Webinar PPTX Patch v2.1
+ * glulando.de — Webinar PPTX Patch v2.2
+ * v2.2: FIX "nichts passiert" nach Upload 100% — Server-Verarbeitung visuell + Timeout
  * v2.1: FIX close-button pollIv cleanup, FIX title not updated from input
  * v2.0: Slide-by-Slide Scripts, Wortanzahl-Auswahl, TTS/Voice-Auswahl,
  *        Video-Rendering + Progress, Bunny Upload
@@ -70,18 +71,55 @@
             document.getElementById('wpw-prog').style.display = 'block';
             const fill = document.getElementById('wpw-fill'), text = document.getElementById('wpw-text');
             const fd = new FormData(); fd.append('file', file);
+            let uploadDone = false;
+            // v2.2: Animierte Punkte waehrend Server-Verarbeitung
+            let dotIv = null;
+            const startProcessingAnim = () => {
+                fill.style.width = '100%';
+                fill.style.transition = 'none';
+                fill.style.background = 'linear-gradient(90deg, var(--primary,#6366f1) 30%, #a5b4fc 50%, var(--primary,#6366f1) 70%)';
+                fill.style.backgroundSize = '200% 100%';
+                fill.style.animation = 'wpw-shimmer 1.5s ease-in-out infinite';
+                if (!document.getElementById('wpw-shimmer-css')) {
+                    const st = document.createElement('style'); st.id = 'wpw-shimmer-css';
+                    st.textContent = '@keyframes wpw-shimmer{0%{background-position:200% 0}100%{background-position:-200% 0}}';
+                    document.head.appendChild(st);
+                }
+                let dots = 0;
+                text.textContent = 'Folien werden analysiert';
+                dotIv = setInterval(() => { dots = (dots + 1) % 4; text.textContent = 'Folien werden analysiert' + '.'.repeat(dots); }, 600);
+            };
             try {
                 const xhr = new XMLHttpRequest();
-                xhr.upload.onprogress = e => { if (e.lengthComputable) { const p = Math.round(e.loaded/e.total*100); fill.style.width=p+'%'; text.textContent=`Upload: ${p}%`; } };
-                const resp = await new Promise((res,rej) => {
-                    xhr.onload = () => res(JSON.parse(xhr.responseText)); xhr.onerror = () => rej(new Error('Upload fehlgeschlagen'));
-                    xhr.open('POST','/api/v1/admin/pptx-course/upload'); xhr.setRequestHeader('Authorization','Bearer '+localStorage.getItem('gl_token')); xhr.send(fd);
+                xhr.timeout = 300000; // v2.2: 5 Min Timeout
+                xhr.upload.onprogress = e => {
+                    if (e.lengthComputable) {
+                        const p = Math.round(e.loaded / e.total * 100);
+                        if (!uploadDone) { fill.style.width = p + '%'; text.textContent = 'Upload: ' + p + '%'; }
+                    }
+                };
+                // v2.2: Sobald Upload fertig → Verarbeitungs-Animation starten
+                xhr.upload.onload = () => { uploadDone = true; startProcessingAnim(); };
+                const resp = await new Promise((res, rej) => {
+                    xhr.onload = () => { try { res(JSON.parse(xhr.responseText)); } catch(e) { rej(new Error('Ung\u00fcltige Server-Antwort')); } };
+                    xhr.onerror = () => rej(new Error('Upload fehlgeschlagen'));
+                    xhr.ontimeout = () => rej(new Error('Timeout \u2014 Server antwortet nicht (max. 5 Min)'));
+                    xhr.open('POST', '/api/v1/admin/pptx-course/upload');
+                    xhr.setRequestHeader('Authorization', 'Bearer ' + localStorage.getItem('gl_token'));
+                    xhr.send(fd);
                 });
+                if (dotIv) clearInterval(dotIv);
                 if (!resp.success) throw new Error(resp.message);
-                this.jobId = resp.data.job_id; this.slides = resp.data.slides||[]; this.title = resp.data.course_title||'Webinar';
-                fill.style.width='100%'; text.textContent=`${this.slides.length} Folien erkannt!`;
-                setTimeout(() => this._showSlides(), 600);
-            } catch(e) { text.textContent='\u274c '+e.message; document.getElementById('wpw-dz').style.display=''; }
+                this.jobId = resp.data.job_id; this.slides = resp.data.slides || []; this.title = resp.data.course_title || 'Webinar';
+                fill.style.animation = 'none'; fill.style.background = '#22c55e'; fill.style.width = '100%';
+                text.textContent = '\u2705 ' + this.slides.length + ' Folien erkannt!';
+                setTimeout(() => this._showSlides(), 800);
+            } catch(e) {
+                if (dotIv) clearInterval(dotIv);
+                fill.style.animation = 'none'; fill.style.background = '#ef4444';
+                text.textContent = '\u274c ' + e.message;
+                document.getElementById('wpw-dz').style.display = '';
+            }
         },
 
         _showSlides() {
@@ -185,7 +223,7 @@
         async _createWebinar() {
             await this._saveSlides();
             const title = document.getElementById('wpw-title')?.value||this.title;
-            this.title = title; // FIX v2.1: Titel fuer _showDone aktualisieren
+            this.title = title;
             const btn = document.getElementById('wpw-create');
             if (btn) { btn.disabled=true; btn.textContent='\u23f3 Erstelle...'; }
             try {
