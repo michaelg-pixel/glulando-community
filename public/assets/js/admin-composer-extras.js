@@ -1,14 +1,13 @@
 /**
- * admin-composer-extras.js v1.0
+ * admin-composer-extras.js v2.0
+ * v2.0: REWRITE — no API.post hook, plain URL for CTA, reliable countdown
  * Adds Countdown + CTA buttons to post composer (admin only)
- * Works on /dashboard and /feed
  */
 (function(){
 'use strict';
 
-var _countdownTarget = null;
-var _ctaType = null;
-var _ctaId = null;
+var _cdTarget = null, _cdLabel = '', _cdEmoji = '\ud83d\ude80';
+var _ctaUrl = '';
 
 function isAdmin(){
  return State.user && (State.user.role === 'admin' || State.user.role === 'superadmin');
@@ -18,228 +17,240 @@ function injectCSS(){
  if(document.getElementById('ace-css')) return;
  var s = document.createElement('style'); s.id = 'ace-css';
  s.textContent = [
+  '.ace-wrap{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}',
   '.ace-btn{display:inline-flex;align-items:center;gap:4px;padding:5px 10px;border-radius:8px;border:1px solid var(--border,#e2e8f0);background:var(--bg,#f5f6f8);color:var(--text-muted,#64748b);font-size:12px;font-weight:600;cursor:pointer;transition:all .15s;font-family:inherit;white-space:nowrap}',
   '.ace-btn:hover{border-color:var(--primary,#00a884);color:var(--primary,#00a884)}',
   '.ace-btn.active{border-color:var(--primary,#00a884);background:rgba(0,168,132,.08);color:var(--primary,#00a884)}',
   '.ace-panel{background:var(--bg,#f5f6f8);border:1px solid var(--border,#e2e8f0);border-radius:10px;padding:10px 12px;margin-top:8px;font-size:13px}',
-  '.ace-panel label{display:block;font-size:12px;font-weight:600;color:var(--text-muted);margin-bottom:4px}',
+  '.ace-panel label{display:block;font-size:12px;font-weight:600;color:var(--text-muted);margin-bottom:3px}',
   '.ace-panel input,.ace-panel select{width:100%;padding:7px 10px;border:1px solid var(--border);border-radius:8px;font-size:13px;background:var(--bg-card,#fff);color:var(--text);font-family:inherit;box-sizing:border-box;margin-bottom:6px}',
-  '.ace-panel .ace-row{display:flex;gap:8px}',
-  '.ace-panel .ace-row>*{flex:1}',
-  '@media(max-width:480px){.ace-panel .ace-row{flex-direction:column}}'
+  '.ace-row{display:flex;gap:8px}',
+  '.ace-row>*{flex:1;min-width:0}',
+  '@media(max-width:480px){.ace-row{flex-direction:column}}'
  ].join('\n');
  document.head.appendChild(s);
 }
 
-function findComposer(){
- // Card feed composer
- var full = document.getElementById('cf-composer-full');
- if(full && full.style.display !== 'none') return full;
- // WA-style composer (member-wa-upload-credits adds buttons)
- var waComp = document.querySelector('.wfc-compose-form, .wa-compose-expanded');
- if(waComp) return waComp;
- return null;
-}
-
-function findToolbar(composer){
- if(!composer) return null;
- // Look for the button row with Bild/Video/KI
- var rows = composer.querySelectorAll('.flex, div');
- for(var i = 0; i < rows.length; i++){
-  var r = rows[i];
-  if(r.querySelector('label[class*="btn"], button[id*="ai"], .wfc-upload-btn, [id="cf-ai-btn"]')){
-   return r;
-  }
- }
- // Fallback: find row with multiple buttons before the submit button
- var btns = composer.querySelectorAll('.btn');
- for(var j = 0; j < btns.length; j++){
-  if(btns[j].textContent.includes('Bild') || btns[j].textContent.includes('KI')){
-   return btns[j].parentElement;
-  }
- }
- return null;
-}
-
+/* ── Inject buttons into composer ── */
 function inject(){
  if(!isAdmin()) return;
  injectCSS();
 
- // Find all composer toolbars on page
- var targets = [];
+ // Find composer areas
+ var composers = [];
  var cf = document.getElementById('cf-composer-full');
- if(cf) targets.push(cf);
- document.querySelectorAll('.wfc-compose-form, .wa-compose-expanded, [id*="compose"]').forEach(function(el){
-  if(el.id !== 'cf-compose-trigger') targets.push(el);
- });
+ if(cf && cf.offsetParent !== null) composers.push(cf);
+ document.querySelectorAll('.wfc-compose-form').forEach(function(el){ composers.push(el); });
 
- targets.forEach(function(composer){
-  if(composer.dataset.aceInjected) return;
+ composers.forEach(function(comp){
+  if(comp.querySelector('.ace-wrap')) return;
 
-  var toolbar = findToolbar(composer);
+  // Find the toolbar row (has Bild/Video/KI buttons)
+  var toolbar = null;
+  var allBtns = comp.querySelectorAll('.btn, button, label');
+  for(var i = 0; i < allBtns.length; i++){
+   var t = allBtns[i].textContent || '';
+   if(t.includes('Bild') || t.includes('KI') || t.includes('Video')){
+    toolbar = allBtns[i].parentElement;
+    break;
+   }
+  }
   if(!toolbar) return;
-  composer.dataset.aceInjected = '1';
 
-  // Create buttons container
   var wrap = document.createElement('div');
-  wrap.style.cssText = 'display:flex;gap:6px;flex-wrap:wrap;margin-top:6px';
+  wrap.className = 'ace-wrap';
 
   // Countdown button
   var cdBtn = document.createElement('button');
   cdBtn.type = 'button';
   cdBtn.className = 'ace-btn';
-  cdBtn.id = 'ace-cd-btn-' + Math.random().toString(36).substr(2,4);
   cdBtn.innerHTML = '\u23f0 Countdown';
-  cdBtn.addEventListener('click', function(){ toggleCountdown(composer, cdBtn); });
+  cdBtn.addEventListener('click', function(){ togglePanel(comp, 'cd', cdBtn); });
   wrap.appendChild(cdBtn);
 
   // CTA button
   var ctaBtn = document.createElement('button');
   ctaBtn.type = 'button';
   ctaBtn.className = 'ace-btn';
-  ctaBtn.id = 'ace-cta-btn-' + Math.random().toString(36).substr(2,4);
-  ctaBtn.innerHTML = '\uD83D\uDD17 CTA';
-  ctaBtn.addEventListener('click', function(){ toggleCta(composer, ctaBtn); });
+  ctaBtn.innerHTML = '\uD83D\uDD17 CTA-Link';
+  ctaBtn.addEventListener('click', function(){ togglePanel(comp, 'cta', ctaBtn); });
   wrap.appendChild(ctaBtn);
 
-  // Insert after toolbar
   toolbar.parentNode.insertBefore(wrap, toolbar.nextSibling);
  });
 }
 
-function toggleCountdown(composer, btn){
- var panel = composer.querySelector('.ace-cd-panel');
- if(panel){ panel.remove(); btn.classList.remove('active'); _countdownTarget = null; return; }
-
+function togglePanel(comp, type, btn){
+ var cls = 'ace-' + type + '-panel';
+ var existing = comp.querySelector('.' + cls);
+ if(existing){
+  existing.remove();
+  btn.classList.remove('active');
+  if(type === 'cd') _cdTarget = null;
+  if(type === 'cta') _ctaUrl = '';
+  return;
+ }
  btn.classList.add('active');
- var def = new Date(); def.setDate(def.getDate() + 60);
- var defVal = def.toISOString().slice(0,16);
 
- panel = document.createElement('div');
- panel.className = 'ace-panel ace-cd-panel';
- panel.innerHTML =
-  '<label>Countdown-Ziel</label>'+
-  '<input type="datetime-local" class="ace-cd-target" value="'+defVal+'">'+
-  '<div class="ace-row">'+
-   '<div><label>Label</label><input class="ace-cd-label" value="Launch Countdown" maxlength="60" placeholder="z.B. Launch Countdown"></div>'+
-   '<div><label>Emoji</label><select class="ace-cd-emoji">'+
-    '<option value="\ud83d\ude80">\ud83d\ude80 Rakete</option>'+
-    '<option value="\ud83d\udd25">\ud83d\udd25 Feuer</option>'+
-    '<option value="\u23f0">\u23f0 Wecker</option>'+
-    '<option value="\ud83c\udf89">\ud83c\udf89 Party</option>'+
-    '<option value="\u26a1">\u26a1 Blitz</option>'+
-   '</select></div>'+
-  '</div>';
- composer.appendChild(panel);
+ var panel = document.createElement('div');
+ panel.className = 'ace-panel ' + cls;
 
- _countdownTarget = defVal;
- panel.querySelector('.ace-cd-target').addEventListener('change', function(){ _countdownTarget = this.value; });
+ if(type === 'cd'){
+  var def = new Date();
+  def.setDate(def.getDate() + 60);
+  _cdTarget = def.toISOString().slice(0,16);
+  _cdLabel = 'Launch Countdown';
+  _cdEmoji = '\ud83d\ude80';
+
+  panel.innerHTML =
+   '<label>Countdown-Ziel</label>'+
+   '<input type="datetime-local" id="ace-cd-target" value="' + _cdTarget + '">'+
+   '<div class="ace-row">'+
+    '<div><label>Label</label><input id="ace-cd-label" value="Launch Countdown" maxlength="60"></div>'+
+    '<div><label>Emoji</label><select id="ace-cd-emoji">'+
+     '<option value="\ud83d\ude80">\ud83d\ude80 Rakete</option>'+
+     '<option value="\ud83d\udd25">\ud83d\udd25 Feuer</option>'+
+     '<option value="\u23f0">\u23f0 Wecker</option>'+
+     '<option value="\ud83c\udf89">\ud83c\udf89 Party</option>'+
+     '<option value="\u26a1">\u26a1 Blitz</option>'+
+    '</select></div>'+
+   '</div>';
+  comp.appendChild(panel);
+  panel.querySelector('#ace-cd-target').addEventListener('change', function(){ _cdTarget = this.value; });
+  panel.querySelector('#ace-cd-label').addEventListener('input', function(){ _cdLabel = this.value; });
+  panel.querySelector('#ace-cd-emoji').addEventListener('change', function(){ _cdEmoji = this.value; });
+ }
+
+ if(type === 'cta'){
+  panel.innerHTML =
+   '<label>CTA-Link URL</label>'+
+   '<input type="url" id="ace-cta-url" placeholder="https://example.com/angebot" value="">'+
+   '<label>Button-Text (optional)</label>'+
+   '<input type="text" id="ace-cta-text" placeholder="Jetzt sichern" value="Jetzt sichern" maxlength="40">'+
+   '<div style="font-size:11px;color:var(--text-muted);margin-top:2px">' +
+    'Der Link wird als CTA-Button unter dem Post angezeigt.</div>';
+  comp.appendChild(panel);
+  panel.querySelector('#ace-cta-url').addEventListener('input', function(){ _ctaUrl = this.value.trim(); });
+ }
 }
 
-function toggleCta(composer, btn){
- var panel = composer.querySelector('.ace-cta-panel');
- if(panel){ panel.remove(); btn.classList.remove('active'); _ctaType = null; _ctaId = null; return; }
+/* ── Intercept post submit buttons ── */
+function hookSendButtons(){
+ // Hook: before native send, inject CTA into content
+ document.addEventListener('click', function(e){
+  var btn = e.target.closest('#cf-send, .wfc-send-btn, #wa-send-btn');
+  if(!btn || !isAdmin()) return;
+  if(!_ctaUrl && !_cdTarget) return;
 
- btn.classList.add('active');
- panel = document.createElement('div');
- panel.className = 'ace-panel ace-cta-panel';
- panel.innerHTML =
-  '<label>Verlinkung (CTA-Button im Post)</label>'+
-  '<div class="ace-row">'+
-   '<div><select class="ace-cta-type">'+
-    '<option value="">Kein CTA</option>'+
-    '<option value="course">Kurs</option>'+
-    '<option value="webinar">Webinar</option>'+
-    '<option value="vsl">VSL</option>'+
-    '<option value="coaching">Coaching</option>'+
-   '</select></div>'+
-   '<div><input class="ace-cta-id" type="number" placeholder="ID" min="1"></div>'+
-  '</div>'+
-  '<div class="text-sm text-muted" style="margin-top:2px">Die ID findest du in der URL des Kurses/Webinars.</div>';
- composer.appendChild(panel);
-
- panel.querySelector('.ace-cta-type').addEventListener('change', function(){ _ctaType = this.value || null; });
- panel.querySelector('.ace-cta-id').addEventListener('input', function(){ _ctaId = parseInt(this.value) || null; });
+  // Inject CTA URL into textarea content
+  if(_ctaUrl){
+   var ctaText = document.getElementById('ace-cta-text')?.value?.trim() || 'Jetzt sichern';
+   var ta = document.querySelector('#cf-post-ta, .wfc-textarea, #wa-input');
+   if(ta){
+    var sep = ta.value.trim() ? '\n\n' : '';
+    ta.value = ta.value + sep + '\ud83d\udc49 ' + ctaText + ': ' + _ctaUrl;
+    ta.dispatchEvent(new Event('input', {bubbles: true}));
+   }
+   _ctaUrl = '';
+  }
+ }, true); // capture phase — runs BEFORE native handlers
 }
 
-// Hook into post creation to apply countdown + CTA
-function hookPostCreation(){
- if(window._aceHooked) return;
- window._aceHooked = true;
-
- var origPost = API.post.bind(API);
- API.post = async function(path, body){
-  // Intercept post creation
-  if(path === '/posts' && body && isAdmin()){
-   if(_ctaType && _ctaId){
-    body.linked_type = _ctaType;
-    body.linked_id = _ctaId;
-   }
+/* ── After post creation: set countdown on newest post ── */
+function watchForNewPost(){
+ var origToastSuccess = Toast.success.bind(Toast);
+ Toast.success = function(msg){
+  origToastSuccess(msg);
+  if(!isAdmin() || !_cdTarget) return;
+  if(msg === 'Gepostet!' || msg === 'Beitrag erstellt!' || msg.includes('Gepostet')){
+   setTimeout(applyCountdownToNewest, 800);
   }
-  var result = await origPost(path, body);
-
-  // After post created, set countdown
-  if(path === '/posts' && result && _countdownTarget && isAdmin()){
-   var postId = result.post?.id || result.id;
-   if(postId){
-    var composer = findComposer() || document.querySelector('[data-ace-injected]');
-    var label = 'Launch Countdown';
-    var emoji = '\ud83d\ude80';
-    if(composer){
-     var lEl = composer.querySelector('.ace-cd-label');
-     var eEl = composer.querySelector('.ace-cd-emoji');
-     if(lEl) label = lEl.value || label;
-     if(eEl) emoji = eEl.value || emoji;
-    }
-    try{
-     await origPost('/community/countdown-posts/' + postId, {
-      countdown_target: _countdownTarget,
-      countdown_label: label,
-      countdown_emoji: emoji
-     });
-    }catch(e){ console.warn('Countdown set failed:', e); }
-   }
-   _countdownTarget = null;
-  }
-
-  // Reset after successful post
-  if(path === '/posts' && result){
-   _ctaType = null; _ctaId = null; _countdownTarget = null;
-   document.querySelectorAll('.ace-cd-panel, .ace-cta-panel').forEach(function(p){ p.remove(); });
-   document.querySelectorAll('.ace-btn.active').forEach(function(b){ b.classList.remove('active'); });
-   document.querySelectorAll('[data-ace-injected]').forEach(function(c){ delete c.dataset.aceInjected; });
-  }
-
-  return result;
  };
 }
 
-// Observer — inject when composer appears
-var _obs = new MutationObserver(function(){ inject(); });
+async function applyCountdownToNewest(){
+ if(!_cdTarget) return;
+ try{
+  var res = await API.get('/feed?limit=1');
+  var posts = res?.posts || [];
+  if(!posts.length) return;
+  var newest = posts[0];
+  if(!newest.id) return;
 
-function init(){
- if(!isAdmin()) return;
- hookPostCreation();
- inject();
- _obs.observe(document.body, { childList: true, subtree: true });
+  await API.post('/community/countdown-posts/' + newest.id, {
+   countdown_target: _cdTarget,
+   countdown_label: _cdLabel || 'Launch Countdown',
+   countdown_emoji: _cdEmoji || '\ud83d\ude80'
+  });
+  Toast.info('\u23f0 Countdown gesetzt!');
+ }catch(e){
+  console.warn('Countdown set failed:', e);
+ }
+ // Reset
+ _cdTarget = null;
+ _cdLabel = '';
+ _cdEmoji = '\ud83d\ude80';
+ document.querySelectorAll('.ace-cd-panel').forEach(function(p){ p.remove(); });
+ document.querySelectorAll('.ace-btn.active').forEach(function(b){
+  if(b.textContent.includes('Countdown')) b.classList.remove('active');
+ });
 }
 
-// Boot
+/* ── Reset UI after post ── */
+function watchReset(){
+ var origSuccess = Toast.success;
+ // Already wrapped in watchForNewPost, so just add cleanup
+ var _resetTimer = null;
+ new MutationObserver(function(){
+  // If composer disappears or resets, clean up state
+  var panels = document.querySelectorAll('.ace-cta-panel');
+  panels.forEach(function(p){
+   if(!p.closest('#cf-composer-full, .wfc-compose-form')){
+    p.remove();
+    _ctaUrl = '';
+   }
+  });
+ }).observe(document.body, {childList: true, subtree: true});
+}
+
+/* ── Init ── */
+function init(){
+ if(!isAdmin()) return;
+ inject();
+}
+
+var _hooked = false;
+function boot(){
+ if(_hooked) return;
+ _hooked = true;
+ hookSendButtons();
+ watchForNewPost();
+}
+
+// Observer for dynamic composer
+new MutationObserver(function(){
+ if(!isAdmin()) return;
+ if(location.pathname !== '/dashboard' && location.pathname !== '/feed') return;
+ inject();
+}).observe(document.body, {childList: true, subtree: true});
+
+// Route changes
 var _lastP = '';
 setInterval(function(){
  var p = location.pathname;
  if(p !== _lastP){
   _lastP = p;
   if(p === '/dashboard' || p === '/feed'){
-   document.querySelectorAll('[data-ace-injected]').forEach(function(c){ delete c.dataset.aceInjected; });
    setTimeout(init, 600);
   }
  }
 }, 400);
 
-var _boot = setInterval(function(){
- if(typeof API === 'undefined' || typeof State === 'undefined') return;
- clearInterval(_boot);
+// Boot
+var _bootI = setInterval(function(){
+ if(typeof API === 'undefined' || typeof State === 'undefined' || typeof Toast === 'undefined') return;
+ clearInterval(_bootI);
+ boot();
  if(location.pathname === '/dashboard' || location.pathname === '/feed') setTimeout(init, 800);
 }, 100);
 
