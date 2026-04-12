@@ -1,10 +1,8 @@
 <?php
 /**
- * glulando.de — Qdrant Cloud Service
- * Verwaltet Collections + Punkte in Qdrant Cloud.
- * 
- * Keys: webapp_api_integrations (qdrant) → .env Fallback
- * UPDATE 03.03.2026: healthCheck Fix — /healthz gibt Plaintext, kein JSON
+ * glulando.de — Qdrant Cloud Service v1.1
+ * v1.1: getCollectionInfoFast (3s Timeout fuer Stats-Page), reduzierte Default-Timeouts
+ * Keys: webapp_api_integrations (qdrant)
  */
 
 namespace Glulando\Services;
@@ -45,7 +43,7 @@ class QdrantService
     public function upsertPoints(int $webappId, array $points): bool
     {
         $collection = $this->getCollectionName($webappId);
-        return $this->request($webappId, 'PUT', "/collections/{$collection}/points", ['points' => $points]) !== null;
+        return $this->request($webappId, 'PUT', "/collections/{$collection}/points", ['points' => $points], 60) !== null;
     }
 
     public function search(int $webappId, array $queryVector, int $limit = 5, float $scoreThreshold = 0.70, ?array $filter = null): array
@@ -70,22 +68,26 @@ class QdrantService
         return $response['result'] ?? null;
     }
 
-    /**
-     * Health-Check — /healthz gibt Plaintext zurück, kein JSON.
-     * Deshalb eigene cURL-Logik statt request().
-     */
+    /** Schneller Check (3s Timeout) fuer Stats-Seite — blockiert UI nicht */
+    public function getCollectionInfoFast(int $webappId): ?array
+    {
+        $collection = $this->getCollectionName($webappId);
+        $response = $this->request($webappId, 'GET', "/collections/{$collection}", null, 3);
+        return $response['result'] ?? null;
+    }
+
     public function healthCheck(int $webappId): bool
     {
         $baseUrl = IntegrationKeyHelper::getEndpoint('qdrant', $webappId);
-        $apiKey = IntegrationKeyHelper::getKey('qdrant', $webappId);
+        $apiKey = IntegrationKeyHelper::getKeySafe('qdrant', $webappId);
         if (!$baseUrl) return false;
 
         $ch = curl_init($baseUrl . '/healthz');
         curl_setopt_array($ch, [
             CURLOPT_HTTPHEADER     => ["api-key: {$apiKey}"],
             CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_TIMEOUT        => 10,
-            CURLOPT_CONNECTTIMEOUT => 5,
+            CURLOPT_TIMEOUT        => 3,
+            CURLOPT_CONNECTTIMEOUT => 2,
         ]);
         $result = curl_exec($ch);
         $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
@@ -94,10 +96,10 @@ class QdrantService
         return $httpCode === 200;
     }
 
-    private function request(int $webappId, string $method, string $path, ?array $body = null): ?array
+    private function request(int $webappId, string $method, string $path, ?array $body = null, int $timeout = 10): ?array
     {
         $baseUrl = IntegrationKeyHelper::getEndpoint('qdrant', $webappId);
-        $apiKey = IntegrationKeyHelper::getKey('qdrant', $webappId);
+        $apiKey = IntegrationKeyHelper::getKeySafe('qdrant', $webappId);
 
         if (!$baseUrl) {
             error_log("QdrantService: Kein Endpoint konfiguriert (webapp_id={$webappId})");
@@ -105,13 +107,14 @@ class QdrantService
         }
 
         $url = $baseUrl . $path;
+        $connectTimeout = max(2, (int)($timeout / 2));
         $ch = curl_init($url);
         curl_setopt_array($ch, [
             CURLOPT_CUSTOMREQUEST  => $method,
             CURLOPT_HTTPHEADER     => ['Content-Type: application/json', "api-key: {$apiKey}"],
             CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_TIMEOUT        => 30,
-            CURLOPT_CONNECTTIMEOUT => 10,
+            CURLOPT_TIMEOUT        => $timeout,
+            CURLOPT_CONNECTTIMEOUT => $connectTimeout,
         ]);
         if ($body !== null) curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($body));
 
