@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando.de — PPTX Course Controller v2.6
- * v2.6: Background image generation via exec() — upload returns in <5s
- * v2.5: --no-images beim Upload (Text-Only, kein Cloudflare-Timeout)
+ * glulando.de — PPTX Course Controller v2.7
+ * v2.7: PDF-Upload — pdftoppm direkt, kein LibreOffice noetig, Bilder sofort da
+ * v2.6: Background image generation via exec()
  */
 
 namespace Glulando\Controllers;
@@ -33,39 +33,81 @@ class PptxCourseController
             $errors = [1=>'upload_max_filesize',2=>'MAX_FILE_SIZE',3=>'Teilweise',4=>'Keine Datei',6=>'Temp fehlt',7=>'Schreibfehler',8=>'Extension'];
             Response::error('Upload-Fehler: ' . ($errors[$file['error']] ?? "Code {$file['error']}"), 422); return;
         }
-        $allowed = ['application/vnd.openxmlformats-officedocument.presentationml.presentation','application/vnd.ms-powerpoint'];
-        if (!in_array($file['type'], $allowed) && !str_ends_with(strtolower($file['name']), '.pptx')) { Response::error('Nur PPTX-Dateien erlaubt.', 422); return; }
+        $nameLower = strtolower($file['name']);
+        $isPdf = str_ends_with($nameLower, '.pdf');
+        $isPptx = str_ends_with($nameLower, '.pptx') || str_ends_with($nameLower, '.ppt');
+        $allowedMime = ['application/pdf','application/vnd.openxmlformats-officedocument.presentationml.presentation','application/vnd.ms-powerpoint'];
+        if (!in_array($file['type'], $allowedMime) && !$isPdf && !$isPptx) { Response::error('Nur PDF- oder PPTX-Dateien erlaubt.', 422); return; }
         if ($file['size'] > 200*1024*1024) { Response::error('Max 200 MB.', 422); return; }
         $uploadDir = $_SERVER['DOCUMENT_ROOT'] . "/uploads/{$wid}/pptx";
         if (!is_dir($uploadDir)) mkdir($uploadDir, 0755, true);
-        $filename = 'pptx_'.time().'_'.bin2hex(random_bytes(4)).'.pptx';
+        $ext = $isPdf ? 'pdf' : 'pptx';
+        $filename = "pptx_".time().'_'.bin2hex(random_bytes(4)).".{$ext}";
         $targetPath = "{$uploadDir}/{$filename}";
         if (!move_uploaded_file($file['tmp_name'], $targetPath)) { Response::error('Upload fehlgeschlagen.', 500); return; }
 
         $jobId = $this->db->insert(
             "INSERT INTO async_jobs (webapp_id,user_id,job_type,payload,status,started_at) VALUES (?,?,'pptx_parse',?,'processing',NOW())",
-            [$wid, $user->sub, json_encode(['file_path'=>$targetPath,'file_url'=>"/uploads/{$wid}/pptx/{$filename}",'original_name'=>$file['name'],'course_title'=>pathinfo($file['name'],PATHINFO_FILENAME)])]
+            [$wid, $user->sub, json_encode(['file_path'=>$targetPath,'file_url'=>"/uploads/{$wid}/pptx/{$filename}",'original_name'=>$file['name'],'course_title'=>pathinfo($file['name'],PATHINFO_FILENAME),'format'=>$ext])]
         );
 
         try {
-            $slides = $this->parsePptx($targetPath, $wid, (int)$jobId, $file['name'], true);
+            if ($isPdf) {
+                $slides = $this->parsePdf($targetPath, $wid, (int)$jobId, $file['name']);
+                $imagesReady = true;
+            } else {
+                $slides = $this->parsePptx($targetPath, $wid, (int)$jobId, $file['name'], true);
+                $imagesReady = false;
+                $bgScript = dirname(__DIR__, 2) . '/scripts/pptx-bg-images.php';
+                exec(sprintf('/usr/bin/php8.5 %s %d %d >> /tmp/pptx-bg.log 2>&1 &', escapeshellarg($bgScript), $jobId, $wid));
+            }
         } catch (\Throwable $e) {
             error_log("[PPTX Upload] Job {$jobId} Exception: " . $e->getMessage());
             $this->db->execute("UPDATE async_jobs SET status='failed', error_message=? WHERE id=?", [mb_substr($e->getMessage(), 0, 500), $jobId]);
-            Response::error('PPTX-Parsing fehlgeschlagen: ' . mb_substr($e->getMessage(), 0, 200), 500);
+            Response::error('Parsing fehlgeschlagen: ' . mb_substr($e->getMessage(), 0, 200), 500);
             return;
         }
 
-        $this->db->execute("UPDATE async_jobs SET status='completed', result=?, completed_at=NOW() WHERE id=?",
-            [json_encode(['slide_count'=>count($slides),'images_extracted'=>0,'images_pending'=>true]), $jobId]);
+        $imgCount = 0;
+        foreach ($slides as $s) { if (!empty($s->slide_image_url)) $imgCount++; }
 
-        // v2.6: Starte Bildgenerierung im Hintergrund (LibreOffice, 2-5 Min)
-        $bgScript = dirname(__DIR__, 2) . '/scripts/pptx-bg-images.php';
-        $phpBin = PHP_BINARY ?: '/usr/bin/php8.5';
-        exec(sprintf('%s %s %d %d >> /tmp/pptx-bg.log 2>&1 &', escapeshellarg($phpBin), escapeshellarg($bgScript), $jobId, $wid));
+        $this->db->execute("UPDATE async_jobs SET status='completed', result=?, completed_at=NOW() WHERE id=?",
+            [json_encode(['slide_count'=>count($slides),'images_extracted'=>$imgCount,'images_pending'=>!$imagesReady]), $jobId]);
 
         Response::success(['job_id'=>(int)$jobId,'slides'=>$slides,'course_title'=>pathinfo($file['name'],PATHINFO_FILENAME),
-            'slide_count'=>count($slides),'images_extracted'=>0,'images_pending'=>true], 'PPTX erfolgreich geparst. Bilder werden im Hintergrund generiert.');
+            'slide_count'=>count($slides),'images_extracted'=>$imgCount,'images_pending'=>!$imagesReady],
+            $isPdf ? 'PDF geparst — Bilder sofort verfuegbar.' : 'PPTX geparst — Bilder werden im Hintergrund generiert.');
+    }
+
+    private function parsePdf(string $fp, int $wid, int $jobId, string $on): array
+    {
+        $od = $_SERVER['DOCUMENT_ROOT'] . "/uploads/{$wid}/slides/{$jobId}";
+        if (!is_dir($od)) mkdir($od, 0755, true);
+
+        exec(sprintf('pdftoppm -png -r 150 %s %s/slide 2>&1', escapeshellarg($fp), escapeshellarg($od)), $out, $rc);
+        if ($rc !== 0) error_log("[PDF Parser] pdftoppm exit={$rc}: " . implode(' ', $out));
+
+        $pngs = glob("{$od}/slide-*.png");
+        sort($pngs);
+        $pageCount = count($pngs);
+        if ($pageCount < 1) {
+            $pi = trim(shell_exec(sprintf('pdfinfo %s 2>/dev/null | grep -i "^Pages:" | awk \'{print $2}\'', escapeshellarg($fp))) ?: '1');
+            $pageCount = max(1, (int)$pi);
+        }
+
+        for ($i = 1; $i <= $pageCount; $i++) {
+            $text = trim(shell_exec(sprintf('pdftotext -f %d -l %d -enc UTF-8 %s - 2>/dev/null', $i, $i, escapeshellarg($fp))) ?: '');
+            $lines = array_values(array_filter(array_map('trim', explode("\n", $text))));
+            $title = !empty($lines[0]) ? mb_substr($lines[0], 0, 80) : "Folie {$i}";
+            $imgUrl = isset($pngs[$i - 1]) ? "/uploads/{$wid}/slides/{$jobId}/" . basename($pngs[$i - 1]) : null;
+            $module = ($i === 1) ? 'Einleitung' : (($i === $pageCount && $pageCount > 2) ? 'Zusammenfassung' : 'Modul ' . ((int)floor(($i - 1) / 3) + 1));
+
+            $this->db->insert(
+                "INSERT INTO course_slides (webapp_id,job_id,original_filename,slide_number,slide_image_url,text_content,lesson_title,module_title,status) VALUES (?,?,?,?,?,?,?,?,'parsed')",
+                [$wid, $jobId, $on, $i, $imgUrl, $text, $title, $module]
+            );
+        }
+        return $this->db->query("SELECT * FROM course_slides WHERE job_id=? AND webapp_id=? ORDER BY slide_number", [$jobId, $wid]) ?: [];
     }
 
     public function reParse(array $params = []): void
@@ -73,11 +115,17 @@ class PptxCourseController
         $this->auth(); $wid = $this->wid(); $jobId = (int)($params['jobId'] ?? 0);
         $job = $this->db->queryOne("SELECT * FROM async_jobs WHERE id=? AND webapp_id=? AND job_type='pptx_parse'", [$jobId, $wid]);
         if (!$job) { Response::error('Job nicht gefunden.', 404); return; }
-        // v2.6: Auch Re-Parse async starten
+        $payload = json_decode($job->payload, true) ?: [];
+        $fmt = $payload['format'] ?? 'pptx';
+        if ($fmt === 'pdf') {
+            $this->db->execute("DELETE FROM course_slides WHERE job_id=? AND webapp_id=?", [$jobId, $wid]);
+            $slides = $this->parsePdf($payload['file_path'], $wid, $jobId, $payload['original_name'] ?? '');
+            Response::success(['slides' => $slides, 'count' => count($slides)], 'PDF neu geparst.');
+            return;
+        }
         $bgScript = dirname(__DIR__, 2) . '/scripts/pptx-bg-images.php';
-        $phpBin = PHP_BINARY ?: '/usr/bin/php8.5';
-        exec(sprintf('%s %s %d %d >> /tmp/pptx-bg.log 2>&1 &', escapeshellarg($phpBin), escapeshellarg($bgScript), $jobId, $wid));
-        Response::success(['status' => 'started', 'message' => 'Bildgenerierung gestartet'], 'Bilder werden im Hintergrund generiert.');
+        exec(sprintf('/usr/bin/php8.5 %s %d %d >> /tmp/pptx-bg.log 2>&1 &', escapeshellarg($bgScript), $jobId, $wid));
+        Response::success(['status' => 'started'], 'Bildgenerierung gestartet.');
     }
 
     private function parseSize(string $size): int
