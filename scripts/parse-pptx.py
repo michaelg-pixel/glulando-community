@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """
-glulando.de — PPTX Parser v2.2
-v2.2: FIX cwd=/tmp fuer LibreOffice unter PHP-FPM (cd-Fehler behoben)
+glulando.de — PPTX Parser v2.3
+v2.3: FIX output_dir auto-create (makedirs), besseres Logging
+v2.2: cwd=lo_profile fuer LibreOffice unter PHP-FPM
 v2.1: HOME env, UserInstallation, DPI 150
 Usage: python3 parse-pptx.py <input.pptx> <output_dir>
 Output: JSON array to stdout
@@ -10,6 +11,8 @@ Output: JSON array to stdout
 import sys, json, os, subprocess, shutil, tempfile
 
 def parse_pptx(pptx_path, output_dir):
+    os.makedirs(output_dir, exist_ok=True)
+
     try:
         from pptx import Presentation
     except ImportError:
@@ -53,7 +56,7 @@ def find_libreoffice():
 
 
 def export_slide_images_libreoffice(pptx_path, output_dir, slides):
-    """Slide-Bilder via LibreOffice PDF-Export + pdftoppm — v2.2 PHP-FPM safe"""
+    """Slide-Bilder via LibreOffice PDF-Export + pdftoppm"""
     lo = find_libreoffice()
     if not lo:
         print("WARN: LibreOffice nicht gefunden", file=sys.stderr)
@@ -70,10 +73,8 @@ def export_slide_images_libreoffice(pptx_path, output_dir, slides):
         pdf_name = os.path.splitext(os.path.basename(pptx_path))[0] + '.pdf'
         pdf_path = os.path.join(output_dir, pdf_name)
 
-        # v2.2: cwd=lo_profile — LibreOffice Launcher macht cd ins CWD,
-        # PHP-FPM CWD ist oft nicht zugreifbar => "cd: can't cd to ..."
         timeout_lo = max(240, len(slides) * 25)
-        print(f"INFO: LibreOffice starten: {lo} DPI=150 timeout={timeout_lo}s slides={len(slides)}", file=sys.stderr)
+        print(f"INFO: LO start: {lo} slides={len(slides)} timeout={timeout_lo}s cwd={lo_profile}", file=sys.stderr)
         r = subprocess.run(
             [lo, '--headless', '--norestore',
              f'-env:UserInstallation=file://{lo_profile}',
@@ -81,11 +82,10 @@ def export_slide_images_libreoffice(pptx_path, output_dir, slides):
             capture_output=True, timeout=timeout_lo, text=True,
             env=env, cwd=lo_profile
         )
+        print(f"INFO: LO exit={r.returncode} stdout={r.stdout[:200]} stderr={r.stderr[:200]}", file=sys.stderr)
         if r.returncode != 0:
-            print(f"WARN: LibreOffice exit {r.returncode}: {r.stderr[:300]}", file=sys.stderr)
             return False
         if not os.path.exists(pdf_path):
-            # Manchmal erzeugt LO den PDF-Namen anders
             pdfs = [f for f in os.listdir(output_dir) if f.endswith('.pdf')]
             if pdfs:
                 pdf_path = os.path.join(output_dir, pdfs[0])
@@ -95,31 +95,28 @@ def export_slide_images_libreoffice(pptx_path, output_dir, slides):
                 return False
 
         timeout_pdf = max(240, len(slides) * 20)
-        print(f"INFO: pdftoppm starten: DPI=150 timeout={timeout_pdf}s", file=sys.stderr)
+        print(f"INFO: pdftoppm start: DPI=150 timeout={timeout_pdf}s", file=sys.stderr)
         r2 = subprocess.run(
             ['pdftoppm', '-png', '-r', '150', pdf_path, os.path.join(output_dir, 'slide')],
-            capture_output=True, timeout=timeout_pdf, text=True,
-            cwd=lo_profile
+            capture_output=True, timeout=timeout_pdf, text=True, cwd=lo_profile
         )
+        print(f"INFO: pdftoppm exit={r2.returncode}", file=sys.stderr)
         if r2.returncode != 0:
-            print(f"WARN: pdftoppm exit {r2.returncode}: {r2.stderr[:200]}", file=sys.stderr)
             try: os.remove(pdf_path)
             except: pass
             return False
 
-        # Slide-PNGs den Slides zuordnen
         found = 0
         all_pngs = sorted([f for f in os.listdir(output_dir) if f.startswith('slide-') and f.endswith('.png')])
-        if all_pngs:
-            for idx, png in enumerate(all_pngs):
-                if idx < len(slides):
-                    slides[idx]['image_file'] = os.path.join(output_dir, png)
-                    found += 1
+        for idx, png in enumerate(all_pngs):
+            if idx < len(slides):
+                slides[idx]['image_file'] = os.path.join(output_dir, png)
+                found += 1
 
         try: os.remove(pdf_path)
         except: pass
 
-        print(f"INFO: {found}/{len(slides)} Slide-Bilder via LibreOffice extrahiert", file=sys.stderr)
+        print(f"INFO: {found}/{len(slides)} Slide-Bilder via LibreOffice OK", file=sys.stderr)
         return found > 0
 
     except subprocess.TimeoutExpired:
@@ -134,7 +131,6 @@ def export_slide_images_libreoffice(pptx_path, output_dir, slides):
 
 
 def export_slide_images_pillow(prs, output_dir, slides):
-    """Fallback: Slide-Bilder mit Pillow rendern"""
     try:
         from PIL import Image, ImageDraw, ImageFont
     except ImportError:
@@ -177,8 +173,7 @@ def export_slide_images_pillow(prs, output_dir, slides):
         out = os.path.join(output_dir, f'slide-{sd["slide_number"]:02d}.png')
         img.save(out, 'PNG', optimize=True)
         sd['image_file'] = out
-
-    print(f"INFO: {len(slides)}/{len(slides)} Slide-Bilder via Pillow generiert", file=sys.stderr)
+    print(f"INFO: {len(slides)}/{len(slides)} Pillow-Fallback", file=sys.stderr)
 
 
 def wrap_text(text, font, max_width, draw):
@@ -199,18 +194,17 @@ def extract_sections(prs):
     try:
         ns = {'p14': 'http://schemas.microsoft.com/office/powerpoint/2010/main',
               'p': 'http://schemas.openxmlformats.org/presentationml/2006/main'}
-        pres_xml = prs.presentation.element
-        for ext in pres_xml.findall('.//p:extLst/p:ext', ns):
+        for ext in prs.presentation.element.findall('.//p:extLst/p:ext', ns):
             sec_lst = ext.findall('.//p14:sectionLst/p14:section', ns) or \
                       ext.findall('.//{http://schemas.microsoft.com/office/powerpoint/2010/main}section')
-            slide_idx = 0
+            si = 0
             for sec in sec_lst:
-                sec_name = sec.get('name', '').strip()
-                if not sec_name: continue
-                slide_ids = sec.findall('.//{http://schemas.microsoft.com/office/powerpoint/2010/main}sldId')
-                if slide_ids:
-                    for _ in slide_ids: sections[slide_idx] = sec_name; slide_idx += 1
-                else: sections[slide_idx] = sec_name; slide_idx += 1
+                name = sec.get('name', '').strip()
+                if not name: continue
+                sids = sec.findall('.//{http://schemas.microsoft.com/office/powerpoint/2010/main}sldId')
+                if sids:
+                    for _ in sids: sections[si] = name; si += 1
+                else: sections[si] = name; si += 1
     except: pass
     return sections
 
