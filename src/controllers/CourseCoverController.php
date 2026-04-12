@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando.de — Course Cover Controller v1.0
- * POST /admin/courses/{id}/generate-cover — 3D-Box generieren
- * GET  /admin/courses/{id}/cover-download  — Cover als PNG herunterladen
+ * glulando.de — Course Cover Controller v1.1
+ * v1.1: BUG FIX — webapp_id Fallback via User-Tenant (wie CourseController)
+ * v1.0: 3D-Box generieren + Cover-Download
  */
 namespace Glulando\Controllers;
 
@@ -18,9 +18,11 @@ class CourseCoverController
     /** POST /admin/courses/{id}/generate-cover */
     public function generate(array $params): void
     {
-        $user = $this->auth();
-        $wid = $GLOBALS['webapp_id'] ?? 0;
+        $user     = $this->auth();
+        $wid      = $this->resolveWebappId($user);
         $courseId = (int)($params['id'] ?? 0);
+
+        if (!$wid) { Response::error('Keine aktive WebApp gefunden.', 400); return; }
 
         $course = $this->db->queryOne(
             "SELECT title, description FROM courses WHERE id = ? AND webapp_id = ?",
@@ -38,7 +40,6 @@ class CourseCoverController
             return;
         }
 
-        // Als Thumbnail setzen
         $this->db->execute(
             "UPDATE courses SET thumbnail_url = ? WHERE id = ?",
             [$result['url'], $courseId]
@@ -46,15 +47,15 @@ class CourseCoverController
 
         Response::success([
             'thumbnail_url' => $result['url'],
-            'download_url' => "/api/v1/admin/courses/{$courseId}/cover-download",
+            'download_url'  => "/api/v1/admin/courses/{$courseId}/cover-download",
         ], '3D-Cover generiert!');
     }
 
     /** GET /admin/courses/{id}/cover-download */
     public function download(array $params): void
     {
-        $this->auth();
-        $wid = $GLOBALS['webapp_id'] ?? 0;
+        $user     = $this->auth();
+        $wid      = $this->resolveWebappId($user);
         $courseId = (int)($params['id'] ?? 0);
 
         $course = $this->db->queryOne(
@@ -67,7 +68,6 @@ class CourseCoverController
 
         $filePath = '/home/glulando/htdocs/glulando.de/public' . $course->thumbnail_url;
         if (!file_exists($filePath)) {
-            // Cover neu generieren
             $result = CourseBoxCoverService::generate($course->title);
             if (!$result['success']) { Response::error('Cover nicht verfuegbar.', 404); return; }
             $filePath = $result['file'];
@@ -81,6 +81,19 @@ class CourseCoverController
         header('Cache-Control: no-cache');
         readfile($filePath);
         exit;
+    }
+
+    /** webapp_id aus Global oder via User-Tenant-Fallback */
+    private function resolveWebappId(object $user): int
+    {
+        $wid = $GLOBALS['webapp_id'] ?? null;
+        if ($wid) return (int) $wid;
+        $row = $this->db->queryOne(
+            "SELECT w.id FROM webapps w JOIN users u ON u.tenant_id = w.tenant_id
+             WHERE u.id = ? AND w.status = 'active' LIMIT 1",
+            [$user->sub]
+        );
+        return $row ? (int) $row->id : 0;
     }
 
     private function auth(): object
