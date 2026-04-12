@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
-glulando.de — PPTX Parser v2.1
-v2.1: FIX LibreOffice unter PHP-FPM (HOME env, UserInstallation, DPI 150)
-v2.0: Robuste Bild-Extraktion mit Pillow-Fallback wenn LibreOffice fehlt
+glulando.de — PPTX Parser v2.2
+v2.2: FIX cwd=/tmp fuer LibreOffice unter PHP-FPM (cd-Fehler behoben)
+v2.1: HOME env, UserInstallation, DPI 150
 Usage: python3 parse-pptx.py <input.pptx> <output_dir>
 Output: JSON array to stdout
 """
@@ -46,14 +46,14 @@ def parse_pptx(pptx_path, output_dir):
 
 
 def find_libreoffice():
-    for cmd in ['libreoffice', 'soffice', '/usr/bin/libreoffice', '/usr/bin/soffice']:
+    for cmd in ['/usr/bin/libreoffice', '/usr/bin/soffice', 'libreoffice', 'soffice']:
         if shutil.which(cmd):
             return cmd
     return None
 
 
 def export_slide_images_libreoffice(pptx_path, output_dir, slides):
-    """Slide-Bilder via LibreOffice PDF-Export + pdftoppm — v2.1 PHP-FPM safe"""
+    """Slide-Bilder via LibreOffice PDF-Export + pdftoppm — v2.2 PHP-FPM safe"""
     lo = find_libreoffice()
     if not lo:
         print("WARN: LibreOffice nicht gefunden", file=sys.stderr)
@@ -62,7 +62,6 @@ def export_slide_images_libreoffice(pptx_path, output_dir, slides):
         print("WARN: pdftoppm nicht gefunden", file=sys.stderr)
         return False
 
-    # v2.1: Eigenes User-Profile-Dir fuer LibreOffice (PHP-FPM hat kein HOME)
     lo_profile = tempfile.mkdtemp(prefix='lo_profile_')
     env = os.environ.copy()
     env['HOME'] = lo_profile
@@ -71,26 +70,36 @@ def export_slide_images_libreoffice(pptx_path, output_dir, slides):
         pdf_name = os.path.splitext(os.path.basename(pptx_path))[0] + '.pdf'
         pdf_path = os.path.join(output_dir, pdf_name)
 
-        # v2.1: UserInstallation verhindert Profile-Lock-Konflikte
-        timeout_lo = max(180, len(slides) * 20)
+        # v2.2: cwd=lo_profile — LibreOffice Launcher macht cd ins CWD,
+        # PHP-FPM CWD ist oft nicht zugreifbar => "cd: can't cd to ..."
+        timeout_lo = max(240, len(slides) * 25)
+        print(f"INFO: LibreOffice starten: {lo} DPI=150 timeout={timeout_lo}s slides={len(slides)}", file=sys.stderr)
         r = subprocess.run(
             [lo, '--headless', '--norestore',
              f'-env:UserInstallation=file://{lo_profile}',
              '--convert-to', 'pdf', '--outdir', output_dir, pptx_path],
-            capture_output=True, timeout=timeout_lo, text=True, env=env
+            capture_output=True, timeout=timeout_lo, text=True,
+            env=env, cwd=lo_profile
         )
         if r.returncode != 0:
             print(f"WARN: LibreOffice exit {r.returncode}: {r.stderr[:300]}", file=sys.stderr)
             return False
         if not os.path.exists(pdf_path):
-            print(f"WARN: PDF nicht erstellt: {pdf_path}", file=sys.stderr)
-            return False
+            # Manchmal erzeugt LO den PDF-Namen anders
+            pdfs = [f for f in os.listdir(output_dir) if f.endswith('.pdf')]
+            if pdfs:
+                pdf_path = os.path.join(output_dir, pdfs[0])
+                print(f"INFO: PDF gefunden als: {pdfs[0]}", file=sys.stderr)
+            else:
+                print(f"WARN: PDF nicht erstellt in {output_dir}", file=sys.stderr)
+                return False
 
-        # v2.1: DPI 150 statt 300 (schneller, reicht fuer Vorschau)
-        timeout_pdf = max(180, len(slides) * 15)
+        timeout_pdf = max(240, len(slides) * 20)
+        print(f"INFO: pdftoppm starten: DPI=150 timeout={timeout_pdf}s", file=sys.stderr)
         r2 = subprocess.run(
             ['pdftoppm', '-png', '-r', '150', pdf_path, os.path.join(output_dir, 'slide')],
-            capture_output=True, timeout=timeout_pdf, text=True
+            capture_output=True, timeout=timeout_pdf, text=True,
+            cwd=lo_profile
         )
         if r2.returncode != 0:
             print(f"WARN: pdftoppm exit {r2.returncode}: {r2.stderr[:200]}", file=sys.stderr)
@@ -106,15 +115,6 @@ def export_slide_images_libreoffice(pptx_path, output_dir, slides):
                 if idx < len(slides):
                     slides[idx]['image_file'] = os.path.join(output_dir, png)
                     found += 1
-        else:
-            for sd in slides:
-                num = sd['slide_number']
-                for pat in [f'slide-{num:02d}.png', f'slide-{num}.png', f'slide-{num:03d}.png']:
-                    img_path = os.path.join(output_dir, pat)
-                    if os.path.exists(img_path):
-                        sd['image_file'] = img_path
-                        found += 1
-                        break
 
         try: os.remove(pdf_path)
         except: pass
@@ -129,7 +129,6 @@ def export_slide_images_libreoffice(pptx_path, output_dir, slides):
         print(f"WARN: LibreOffice Fehler: {e}", file=sys.stderr)
         return False
     finally:
-        # v2.1: Temp-Profil aufraeumen
         try: shutil.rmtree(lo_profile, ignore_errors=True)
         except: pass
 
