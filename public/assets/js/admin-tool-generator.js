@@ -1,6 +1,7 @@
 /**
- * glulando — Admin Tool Generator v2.1
- * v2.1: FIX showModal maxH Parameter, FIX showEmbed Escaping
+ * glulando — Admin Tool Generator v2.2
+ * v2.2: FIX page-content Container, FIX API-Pfade (kein /api/v1 Prefix), FIX Route el-Parameter
+ * v2.1: FIX showModal maxH, FIX showEmbed Escaping
  * v2.0: Professionelles UI, Templates, Kurs-Verlinkung, Embed-Code
  */
 window.AdminToolGenerator = {
@@ -16,7 +17,7 @@ window.AdminToolGenerator = {
     ],
 
     async renderPage() {
-        const app = document.getElementById('app-content') || document.getElementById('main-content');
+        const app = document.getElementById('page-content');
         if (!app) return;
         app.innerHTML = '<div style="max-width:900px;margin:0 auto;padding:1rem;"><p style="color:var(--text-muted,#6b7280);">Lade Tools...</p></div>';
         await Promise.all([this.loadTools(), this.loadCourses()]);
@@ -24,6 +25,8 @@ window.AdminToolGenerator = {
     },
 
     render(app) {
+        if (!app) app = document.getElementById('page-content');
+        if (!app) return;
         const stats = { total: this.tools.length, views: 0, leads: 0 };
         this.tools.forEach(t => { stats.views += (t.views || 0); stats.leads += (t.leads_captured || 0); });
 
@@ -112,24 +115,22 @@ window.AdminToolGenerator = {
         const prompt = document.getElementById('tg-prompt')?.value?.trim();
         const category = document.getElementById('tg-category')?.value;
         const courseId = document.getElementById('tg-course')?.value;
-        if (!prompt || prompt.length < 10) return this.toast('Bitte beschreibe dein Tool genauer.', 'warn');
+        if (!prompt || prompt.length < 10) return this.toast('Bitte beschreibe dein Tool genauer.', 'error');
         const btn = document.getElementById('tg-submit-btn');
         btn.disabled = true; btn.textContent = '\u23f3 KI generiert...';
         try {
-            const res = await API.post('/api/v1/admin/tools/generate', { prompt, category, linked_course_id: courseId || null, tool_type: 'static' });
-            const data = res?.data || res;
-            if (data?.success === false || data?.error) { this.toast(data?.message || 'Fehler bei der Generierung.', 'error'); btn.disabled = false; btn.textContent = '\u2728 Tool generieren'; return; }
+            const data = await API.post('/admin/tools/generate', { prompt, category, linked_course_id: courseId || null, tool_type: 'static' });
+            if (!data || data.error) { this.toast(data?.message || 'Fehler bei der Generierung.', 'error'); btn.disabled = false; btn.textContent = '\u2728 Tool generieren'; return; }
             this.closeModal();
-            this.showPreview(data?.data || data);
-            this.loadTools().then(() => this.updateList());
+            this.showPreview(data);
+            this.loadTools().then(() => this.render());
         } catch (e) { this.toast('Netzwerkfehler.', 'error'); btn.disabled = false; btn.textContent = '\u2728 Tool generieren'; }
     },
 
     async preview(id) {
         try {
-            const res = await API.get(`/api/v1/admin/tools/generated/${id}`);
-            const d = res?.data?.data || res?.data;
-            if (d?.tool) this.showPreview({ id: d.tool.id, html: d.tool.html_content, title: d.tool.title });
+            const data = await API.get('/admin/tools/generated/' + id);
+            if (data?.tool) this.showPreview({ id: data.tool.id, html: data.tool.html_content, title: data.tool.title });
         } catch (e) { this.toast('Fehler beim Laden.', 'error'); }
     },
 
@@ -143,20 +144,17 @@ window.AdminToolGenerator = {
             <iframe id="tg-pf" sandbox="allow-scripts" style="width:100%;max-width:100%;height:55vh;border:1px solid var(--border,#e5e7eb);border-radius:10px;background:#fff;margin:0 auto;display:block;transition:max-width .3s;"></iframe>
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:.4rem;">
                 <button onclick="AdminToolGenerator.downloadTool(${data.id})" style="padding:.45rem;border-radius:8px;border:1px solid var(--border,#d1d5db);background:var(--bg-card,#fff);cursor:pointer;font-size:.85rem;">\u2b07\ufe0f Download</button>
-                <button onclick="AdminToolGenerator.showEmbed(${data.id})" style="padding:.45rem;border-radius:8px;border:1px solid var(--border,#d1d5db);background:var(--bg-card,#fff);cursor:pointer;font-size:.85rem;">\ud83d\udd17 Embed-Code</button>
+                <button onclick="AdminToolGenerator.showEmbed(${data.id})" style="padding:.45rem;border-radius:8px;border:1px solid var(--border,#d1d5db);background:var(--bg-card,#fff);cursor:pointer;font-size:.85rem;">\ud83d\udd17 Embed</button>
                 <button onclick="AdminToolGenerator.openRegenerate(${data.id})" style="padding:.45rem;border-radius:8px;border:1px solid var(--border,#d1d5db);background:var(--bg-card,#fff);cursor:pointer;font-size:.85rem;">\ud83d\udd04 Anpassen</button>
-                <button onclick="AdminToolGenerator.openLinkCourse(${data.id})" style="padding:.45rem;border-radius:8px;border:1px solid var(--border,#d1d5db);background:var(--bg-card,#fff);cursor:pointer;font-size:.85rem;">\ud83c\udf93 Kurs zuweisen</button>
+                <button onclick="AdminToolGenerator.openLinkCourse(${data.id})" style="padding:.45rem;border-radius:8px;border:1px solid var(--border,#d1d5db);background:var(--bg-card,#fff);cursor:pointer;font-size:.85rem;">\ud83c\udf93 Kurs</button>
             </div>
         </div>`, '95vw', '90vh');
         setTimeout(() => { const f = document.getElementById('tg-pf'); if (f && data.html) f.srcdoc = data.html; }, 80);
-        this._currentHtml = data.html;
     },
 
     showEmbed(id) {
         const url = location.origin + '/tool/' + id;
         const code = '<iframe src="' + url + '" width="100%" height="600" frameborder="0" style="border-radius:12px;max-width:600px;"></iframe>';
-        this._embedUrl = url;
-        this._embedCode = code;
         this.showModal('\ud83d\udd17 Embed-Code', `
         <div style="display:flex;flex-direction:column;gap:.75rem;">
             <div><label style="font-weight:600;font-size:.85rem;">Tool-URL</label>
@@ -176,8 +174,8 @@ window.AdminToolGenerator = {
     openRegenerate(id) {
         this.showModal('\ud83d\udd04 Tool anpassen', `
         <div style="display:flex;flex-direction:column;gap:.85rem;">
-            <div><label style="font-weight:600;font-size:.85rem;">Was soll ge\u00e4ndert werden?</label>
-            <textarea id="tg-regen" rows="3" placeholder="z.B. Andere Farbe, neues Feld hinzuf\u00fcgen..." style="width:100%;border:1px solid var(--border,#d1d5db);border-radius:10px;padding:.65rem;font-size:.88rem;resize:vertical;margin-top:.25rem;box-sizing:border-box;"></textarea></div>
+            <div><label style="font-weight:600;font-size:.85rem;">Was soll geaendert werden?</label>
+            <textarea id="tg-regen" rows="3" placeholder="z.B. Andere Farbe, neues Feld..." style="width:100%;border:1px solid var(--border,#d1d5db);border-radius:10px;padding:.65rem;font-size:.88rem;resize:vertical;margin-top:.25rem;box-sizing:border-box;"></textarea></div>
             <button onclick="AdminToolGenerator.submitRegen(${id})" id="tg-regen-btn" style="padding:.7rem;border-radius:10px;border:none;background:var(--primary,#6366f1);color:#fff;font-weight:600;cursor:pointer;">\ud83d\udd04 Neu generieren</button>
         </div>`);
     },
@@ -187,12 +185,11 @@ window.AdminToolGenerator = {
         const btn = document.getElementById('tg-regen-btn');
         btn.disabled = true; btn.textContent = '\u23f3 Generiert...';
         try {
-            const res = await API.post(`/api/v1/admin/tools/generated/${id}/regenerate`, { prompt });
-            const data = res?.data?.data || res?.data;
+            const data = await API.post('/admin/tools/generated/' + id + '/regenerate', { prompt });
             if (!data?.html) { this.toast('Fehler bei Regenerierung.', 'error'); btn.disabled = false; btn.textContent = '\ud83d\udd04 Neu generieren'; return; }
             this.closeModal();
-            this.showPreview({ id, html: data.html, credits: data.credits });
-            this.loadTools().then(() => this.updateList());
+            this.showPreview({ id, html: data.html });
+            this.loadTools().then(() => this.render());
         } catch (e) { this.toast('Netzwerkfehler.', 'error'); btn.disabled = false; btn.textContent = '\ud83d\udd04 Neu generieren'; }
     },
 
@@ -209,41 +206,35 @@ window.AdminToolGenerator = {
     async submitLinkCourse(id) {
         const courseId = document.getElementById('tg-link-course')?.value;
         try {
-            await API.request('PUT', `/api/v1/admin/tools/generated/${id}/link-course`, { course_id: courseId || null });
+            await API.request('PUT', '/admin/tools/generated/' + id + '/link-course', { course_id: courseId || null });
             this.closeModal(); this.toast('Kurs-Verlinkung aktualisiert!');
-            this.loadTools().then(() => this.updateList());
+            this.loadTools().then(() => this.render());
         } catch (e) { this.toast('Fehler.', 'error'); }
     },
 
     async downloadTool(id) {
         try {
-            const res = await API.get(`/api/v1/admin/tools/generated/${id}`);
-            const d = res?.data?.data || res?.data;
-            const html = d?.tool?.html_content;
-            if (!html) return this.toast('Kein HTML vorhanden.', 'warn');
+            const data = await API.get('/admin/tools/generated/' + id);
+            const html = data?.tool?.html_content;
+            if (!html) return this.toast('Kein HTML vorhanden.', 'error');
             const blob = new Blob([html], { type: 'text/html' });
             const a = document.createElement('a');
             a.href = URL.createObjectURL(blob);
-            a.download = (d.tool.tool_slug || 'tool') + '.html';
+            a.download = (data.tool.tool_slug || 'tool') + '.html';
             a.click(); URL.revokeObjectURL(a.href);
         } catch (e) { this.toast('Download-Fehler.', 'error'); }
     },
 
     async deleteTool(id) {
-        if (!confirm('Tool wirklich l\u00f6schen?')) return;
-        try { await API.del(`/api/v1/admin/tools/generated/${id}`); this.loadTools().then(() => this.updateList()); } catch (e) { this.toast('Fehler.', 'error'); }
+        if (!confirm('Tool wirklich loeschen?')) return;
+        try { await API.del('/admin/tools/generated/' + id); this.loadTools().then(() => this.render()); } catch (e) { this.toast('Fehler.', 'error'); }
     },
 
     async loadTools() {
-        try { const r = await API.get('/api/v1/admin/tools/generated'); this.tools = r?.data?.data?.tools || r?.data?.tools || []; } catch (e) { this.tools = []; }
+        try { const d = await API.get('/admin/tools/generated'); this.tools = d?.tools || []; } catch (e) { this.tools = []; }
     },
     async loadCourses() {
-        try { const r = await API.get('/api/v1/admin/tools/courses'); this.courses = r?.data?.data?.courses || r?.data?.courses || []; } catch (e) { this.courses = []; }
-    },
-
-    updateList() {
-        const app = document.getElementById('app-content') || document.getElementById('main-content');
-        if (app) this.render(app);
+        try { const d = await API.get('/admin/tools/courses'); this.courses = d?.courses || []; } catch (e) { this.courses = []; }
     },
 
     showModal(title, content, maxW = '540px', maxH = '92vh') {
@@ -277,8 +268,8 @@ window.AdminToolGenerator = {
 };
 
 if (typeof Router !== 'undefined') {
-    Router.add('/admin/tools', () => {
-        if (typeof Layout !== 'undefined') Layout.setTitle('Software-Tools');
+    Router.add('/admin/tools', (params, el) => {
+        Layout.setTitle('Software-Tools');
         AdminToolGenerator.renderPage();
     }, { auth: true, admin: true });
 }
