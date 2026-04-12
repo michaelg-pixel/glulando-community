@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando.de — PPTX Course Controller v2.2
+ * glulando.de — PPTX Course Controller v2.3
+ * v2.3: FIX parsePptx() stderr-Trennung, reParse-Endpoint, text_content-Feld
  * v2.2: Auto-Cover bei Kurs-Erstellung + video_ids Backward-Compat
- * v2.1: Module aus Parser, Prompt ohne "Herzlich Willkommen"
  */
 
 namespace Glulando\Controllers;
@@ -24,7 +24,7 @@ class PptxCourseController
             $maxPost = ini_get('post_max_size'); $maxUpload = ini_get('upload_max_filesize');
             $cl = (int)($_SERVER['CONTENT_LENGTH'] ?? 0);
             if ($cl > 0 && ($cl > $this->parseSize($maxPost) || $cl > $this->parseSize($maxUpload))) {
-                Response::error("Datei zu gro\u00df. Max: {$maxUpload}. Deine: " . round($cl/1048576, 1) . " MB.", 413);
+                Response::error("Datei zu gross. Max: {$maxUpload}. Deine: " . round($cl/1048576, 1) . " MB.", 413);
             } else { Response::error("Keine Datei empfangen. (post_max_size={$maxPost}, upload_max_filesize={$maxUpload})", 422); }
             return;
         }
@@ -44,8 +44,46 @@ class PptxCourseController
         $jobId = $this->db->insert("INSERT INTO async_jobs (webapp_id,user_id,job_type,payload,status) VALUES (?,?,'pptx_parse',?,'pending')",
             [$wid, $user->sub, json_encode(['file_path'=>$targetPath,'file_url'=>"/uploads/{$wid}/pptx/{$filename}",'original_name'=>$file['name'],'course_title'=>pathinfo($file['name'],PATHINFO_FILENAME)])]);
         $slides = $this->parsePptx($targetPath, $wid, (int)$jobId, $file['name']);
-        $this->db->execute("UPDATE async_jobs SET status='completed', result=?, completed_at=NOW() WHERE id=?", [json_encode(['slide_count'=>count($slides)]), $jobId]);
-        Response::success(['job_id'=>(int)$jobId,'slides'=>$slides,'course_title'=>pathinfo($file['name'],PATHINFO_FILENAME),'slide_count'=>count($slides)], 'PPTX erfolgreich geparst.');
+        $imgCount = 0;
+        foreach ($slides as $s) { if (!empty($s->slide_image_url)) $imgCount++; }
+        $this->db->execute("UPDATE async_jobs SET status='completed', result=?, completed_at=NOW() WHERE id=?",
+            [json_encode(['slide_count'=>count($slides),'images_extracted'=>$imgCount]), $jobId]);
+        Response::success(['job_id'=>(int)$jobId,'slides'=>$slides,'course_title'=>pathinfo($file['name'],PATHINFO_FILENAME),
+            'slide_count'=>count($slides),'images_extracted'=>$imgCount], 'PPTX erfolgreich geparst.');
+    }
+
+    /** v2.3: Existierende Slides neu parsen (Bilder nachgenerieren) */
+    public function reParse(array $params = []): void
+    {
+        $this->auth(); $wid = $this->wid(); $jobId = (int)($params['jobId'] ?? 0);
+        $job = $this->db->queryOne("SELECT * FROM async_jobs WHERE id=? AND webapp_id=? AND job_type='pptx_parse'", [$jobId, $wid]);
+        if (!$job) { Response::error('Job nicht gefunden.', 404); return; }
+        $payload = json_decode($job->payload, true) ?: [];
+        $filePath = $payload['file_path'] ?? '';
+        if (!$filePath || !file_exists($filePath)) { Response::error('PPTX-Datei nicht mehr vorhanden: ' . basename($filePath), 404); return; }
+        $od = $_SERVER['DOCUMENT_ROOT'] . "/uploads/{$wid}/slides/{$jobId}";
+        if (!is_dir($od)) mkdir($od, 0755, true);
+        $sp = dirname(__DIR__, 2) . '/scripts/parse-pptx.py';
+        $descriptors = [0 => ['pipe','r'], 1 => ['pipe','w'], 2 => ['pipe','w']];
+        $proc = proc_open(sprintf('python3 %s %s %s', escapeshellarg($sp), escapeshellarg($filePath), escapeshellarg($od)), $descriptors, $pipes);
+        if (!is_resource($proc)) { Response::error('Python-Prozess konnte nicht gestartet werden.', 500); return; }
+        $stdout = stream_get_contents($pipes[1]); fclose($pipes[1]);
+        $stderr = stream_get_contents($pipes[2]); fclose($pipes[2]);
+        $exitCode = proc_close($proc);
+        $parsed = json_decode($stdout, true);
+        if (!$parsed || !is_array($parsed)) {
+            Response::error('Re-Parse fehlgeschlagen. stderr: ' . mb_substr($stderr, 0, 500), 500); return;
+        }
+        $updated = 0;
+        foreach ($parsed as $sl) {
+            $num = (int)($sl['slide_number'] ?? 0);
+            $img = (!empty($sl['image_file']) && file_exists($sl['image_file'])) ? "/uploads/{$wid}/slides/{$jobId}/" . basename($sl['image_file']) : null;
+            if ($img && $num > 0) {
+                $this->db->execute("UPDATE course_slides SET slide_image_url=? WHERE job_id=? AND webapp_id=? AND slide_number=?", [$img, $jobId, $wid, $num]);
+                $updated++;
+            }
+        }
+        Response::success(['updated' => $updated, 'total' => count($parsed), 'stderr' => $stderr], "{$updated} Slide-Bilder aktualisiert.");
     }
 
     private function parseSize(string $size): int
@@ -73,7 +111,7 @@ class PptxCourseController
         $slide=$this->db->queryOne("SELECT * FROM course_slides WHERE job_id=? AND webapp_id=? AND slide_number=?",[$jobId,$wid,$slideNum]);
         if(!$slide){Response::error("Folie {$slideNum} nicht gefunden.",404);return;}
         $totalSlides = (int)($this->db->queryOne("SELECT COUNT(*) as cnt FROM course_slides WHERE job_id=? AND webapp_id=?",[$jobId,$wid])->cnt ?? 1);
-        $text = $slide->speaker_notes ?: $slide->text_content ?: $slide->lesson_title ?: 'Kein Inhalt';
+        $text = $slide->speaker_notes ?: ($slide->text_content ?? '') ?: $slide->lesson_title ?: 'Kein Inhalt';
         $isFirst = ($slideNum === 1); $isLast = ($slideNum === $totalSlides);
         $positionHint = $isFirst ? "Dies ist die ERSTE Folie — starte mit einer kurzen Einleitung (NICHT 'Herzlich Willkommen')."
             : ($isLast ? "Dies ist die LETZTE Folie — fasse zusammen und gib einen Call-to-Action."
@@ -92,7 +130,7 @@ class PptxCourseController
     public function getVoices(array $params = []): void
     {
         $this->auth(); $wid=$this->wid(); $p=$params['provider']??'openai';
-        if($p==='openai'){Response::success(['voices'=>[['id'=>'alloy','name'=>'Alloy (neutral)'],['id'=>'nova','name'=>'Nova (weiblich)'],['id'=>'shimmer','name'=>'Shimmer (weiblich)'],['id'=>'echo','name'=>'Echo (m\u00e4nnlich)'],['id'=>'onyx','name'=>'Onyx (m\u00e4nnlich)'],['id'=>'fable','name'=>'Fable (britisch)']]]);return;}
+        if($p==='openai'){Response::success(['voices'=>[['id'=>'alloy','name'=>'Alloy (neutral)'],['id'=>'nova','name'=>'Nova (weiblich)'],['id'=>'shimmer','name'=>'Shimmer (weiblich)'],['id'=>'echo','name'=>'Echo (maennlich)'],['id'=>'onyx','name'=>'Onyx (maennlich)'],['id'=>'fable','name'=>'Fable (britisch)']]]);return;}
         if($p==='google'){Response::success(['voices'=>[['id'=>'de-DE-Standard-A','name'=>'Deutsch Standard A'],['id'=>'de-DE-Standard-B','name'=>'Deutsch Standard B'],['id'=>'de-DE-Wavenet-A','name'=>'Deutsch Wavenet A'],['id'=>'de-DE-Wavenet-B','name'=>'Deutsch Wavenet B']]]);return;}
         if($p==='elevenlabs'){
             $key = IntegrationKeyHelper::getKeySafe('elevenlabs', $wid);
@@ -131,12 +169,8 @@ class PptxCourseController
         $input=json_decode(file_get_contents('php://input'),true)?:[]; $title=trim($input['title']??'Neuer Kurs');
         $slides=$this->db->query("SELECT * FROM course_slides WHERE job_id=? AND webapp_id=? ORDER BY slide_number ASC",[$jobId,$wid]);
         if(empty($slides)){Response::error('Keine Slides.',404);return;}
-
-        // 1) Kurs anlegen
         $courseId=$this->db->insert("INSERT INTO courses (webapp_id,title,description,status,generation_status,created_by,created_at) VALUES (?,?,?,'draft','draft',?,NOW())",
             [$wid,$title,$input['description']??'',$user->sub]);
-
-        // 2) Module + Lektionen
         $modules=[];$videoIds=[];
         foreach($slides as $s){$m=$s->module_title?:'Modul 1';if(!isset($modules[$m]))$modules[$m]=[];$modules[$m][]=$s;}
         $mi=0;foreach($modules as $mt=>$ms){
@@ -150,11 +184,7 @@ class PptxCourseController
             }
             $mi++;
         }
-
-        // 3) video_ids Backward-Compat
         $this->db->execute("UPDATE courses SET video_ids=? WHERE id=?", [json_encode($videoIds), $courseId]);
-
-        // 4) Auto-Cover generieren
         $thumbUrl = null;
         try {
             $coverResult = CourseBoxCoverService::generate($title, mb_substr($input['description']??'',0,120));
@@ -162,13 +192,8 @@ class PptxCourseController
                 $thumbUrl = $coverResult['url'];
                 $this->db->execute("UPDATE courses SET thumbnail_url=? WHERE id=?", [$thumbUrl, $courseId]);
             }
-        } catch (\Throwable $e) { /* Cover optional */ }
-
-        Response::success([
-            'course_id'=>(int)$courseId, 'title'=>$title,
-            'modules'=>count($modules), 'lessons'=>count($slides),
-            'thumbnail_url'=>$thumbUrl
-        ],'Kurs erstellt.');
+        } catch (\Throwable $e) {}
+        Response::success(['course_id'=>(int)$courseId,'title'=>$title,'modules'=>count($modules),'lessons'=>count($slides),'thumbnail_url'=>$thumbUrl],'Kurs erstellt.');
     }
 
     public function startRender(array $params = []): void
@@ -202,19 +227,65 @@ class PptxCourseController
       $failed=(int)($this->db->queryOne("SELECT COUNT(*) as cnt FROM course_slides WHERE job_id=? AND webapp_id=? AND status='failed'",[$pjid,$wid])->cnt??0);
       Response::success(['status'=>$job->status,'total'=>$total,'done'=>$done,'failed'=>$failed,'percent'=>$total>0?round(($done/$total)*100):0]); }
 
-    // ─── Helpers ───
+    // ─── v2.3: Robuste parsePptx mit stderr-Trennung ───
     private function parsePptx(string $fp, int $wid, int $jobId, string $on): array
-    { $od=$_SERVER['DOCUMENT_ROOT']."/uploads/{$wid}/slides/{$jobId}"; if(!is_dir($od)) mkdir($od,0755,true);
-      $sp=dirname(__DIR__,2).'/scripts/parse-pptx.py';
-      $out=shell_exec(sprintf('python3 %s %s %s 2>&1',escapeshellarg($sp),escapeshellarg($fp),escapeshellarg($od)));
-      $parsed=json_decode($out,true);
-      if(!$parsed||!is_array($parsed)){$this->db->insert("INSERT INTO course_slides (webapp_id,job_id,original_filename,slide_number,lesson_title,module_title,status) VALUES (?,?,?,1,?,'Einleitung','parsed')",[$wid,$jobId,$on,pathinfo($on,PATHINFO_FILENAME)]);
-        return $this->db->query("SELECT * FROM course_slides WHERE job_id=? AND webapp_id=? ORDER BY slide_number",[$jobId,$wid])?:[];}
-      foreach($parsed as $i=>$sl){$img=(!empty($sl['image_file'])&&file_exists($sl['image_file']))?"/uploads/{$wid}/slides/{$jobId}/".basename($sl['image_file']):null;
-        $modTitle = $sl['module'] ?? 'Modul '.((int)floor($i/3)+1);
-        $this->db->insert("INSERT INTO course_slides (webapp_id,job_id,original_filename,slide_number,slide_image_url,speaker_notes,lesson_title,module_title,status) VALUES (?,?,?,?,?,?,?,?,'parsed')",
-          [$wid,$jobId,$on,$i+1,$img,$sl['notes']??null,$sl['title']??("Folie ".($i+1)),$modTitle]);}
-      return $this->db->query("SELECT * FROM course_slides WHERE job_id=? AND webapp_id=? ORDER BY slide_number",[$jobId,$wid])?:[]; }
+    {
+        $od = $_SERVER['DOCUMENT_ROOT'] . "/uploads/{$wid}/slides/{$jobId}";
+        if (!is_dir($od)) mkdir($od, 0755, true);
+        $sp = dirname(__DIR__, 2) . '/scripts/parse-pptx.py';
+
+        // v2.3: stdout/stderr trennen — stderr enthielt Warnings die JSON kaputt machten
+        $descriptors = [0 => ['pipe','r'], 1 => ['pipe','w'], 2 => ['pipe','w']];
+        $proc = proc_open(
+            sprintf('python3 %s %s %s', escapeshellarg($sp), escapeshellarg($fp), escapeshellarg($od)),
+            $descriptors, $pipes
+        );
+
+        $stdout = ''; $stderr = '';
+        if (is_resource($proc)) {
+            $stdout = stream_get_contents($pipes[1]); fclose($pipes[1]);
+            $stderr = stream_get_contents($pipes[2]); fclose($pipes[2]);
+            proc_close($proc);
+        }
+
+        if ($stderr) {
+            error_log("[PPTX Parser] Job {$jobId}: {$stderr}");
+        }
+
+        $parsed = json_decode($stdout, true);
+
+        if (!$parsed || !is_array($parsed)) {
+            error_log("[PPTX Parser] Job {$jobId}: JSON-Parse fehlgeschlagen. stdout=" . mb_substr($stdout, 0, 200));
+            $this->db->insert(
+                "INSERT INTO course_slides (webapp_id,job_id,original_filename,slide_number,lesson_title,module_title,status) VALUES (?,?,?,1,?,'Einleitung','parsed')",
+                [$wid, $jobId, $on, pathinfo($on, PATHINFO_FILENAME)]
+            );
+            return $this->db->query("SELECT * FROM course_slides WHERE job_id=? AND webapp_id=? ORDER BY slide_number", [$jobId, $wid]) ?: [];
+        }
+
+        $imgCount = 0;
+        foreach ($parsed as $i => $sl) {
+            $img = null;
+            if (!empty($sl['image_file']) && file_exists($sl['image_file'])) {
+                $img = "/uploads/{$wid}/slides/{$jobId}/" . basename($sl['image_file']);
+                $imgCount++;
+            }
+            $modTitle = $sl['module'] ?? 'Modul ' . ((int)floor($i / 3) + 1);
+            $textContent = $sl['text'] ?? null;
+            $this->db->insert(
+                "INSERT INTO course_slides (webapp_id,job_id,original_filename,slide_number,slide_image_url,speaker_notes,text_content,lesson_title,module_title,status) VALUES (?,?,?,?,?,?,?,?,?,'parsed')",
+                [$wid, $jobId, $on, $i + 1, $img, $sl['notes'] ?? null, $textContent, $sl['title'] ?? ("Folie " . ($i + 1)), $modTitle]
+            );
+        }
+
+        if ($imgCount === 0) {
+            error_log("[PPTX Parser] Job {$jobId}: KEINE Slide-Bilder extrahiert! Pruefe LibreOffice + pdftoppm + Pillow.");
+        } else {
+            error_log("[PPTX Parser] Job {$jobId}: {$imgCount}/" . count($parsed) . " Slide-Bilder OK.");
+        }
+
+        return $this->db->query("SELECT * FROM course_slides WHERE job_id=? AND webapp_id=? ORDER BY slide_number", [$jobId, $wid]) ?: [];
+    }
 
     private function getAllAiConfigs(int $wid): array
     { $c=[]; foreach(['gemini','openai','anthropic'] as $s){try{$k=IntegrationKeyHelper::getKey($s,$wid);if(!empty($k))$c[]=['key'=>$k,'provider'=>$s];}catch(\RuntimeException $e){}} return $c; }
