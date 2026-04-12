@@ -1,38 +1,42 @@
 /**
- * launch-counter-widget.js v2.2
- * v2.2: dynamic buyer rotation every 8s, randomized names + times
- * v2.1: fix regex lastIndex bug, escaped bracket support
+ * launch-counter-widget.js v2.3
+ * v2.3: auto-sell simulation — sold increases every 30-90s with API sync
+ * v2.2: dynamic buyer rotation
  */
 (function(){
 'use strict';
 
-var POLL_MS=15000;
-var lastData=null,pollTimer=null;
+var POLL_MS=15000,SIM_MIN=30000,SIM_MAX=90000;
+var lastData=null,pollTimer=null,simTimer=null,simSold=0;
 
 var NAMES=['Lisa M.','Tom K.','Sarah B.','Max W.','Julia R.','Chris H.','Anna L.','David S.','Nina P.','Markus F.','Laura G.','Felix T.','Marie V.','Jan O.','Sophie D.','Lukas B.','Emma K.','Tim R.','Lena H.','Patrick N.','Mia S.','Jonas W.','Clara M.','Simon J.','Hannah F.','Ben A.','Alina T.','Moritz L.'];
 
-function auth(){
- var t=(typeof State!=='undefined'&&State.token)||localStorage.getItem('gl_token');
- return t?{'Authorization':'Bearer '+t}:{};
-}
+function auth(){var t=(typeof State!=='undefined'&&State.token)||localStorage.getItem('gl_token');return t?{'Authorization':'Bearer '+t}:{};}
 
 async function fetchSlots(){
  try{
   var r=await fetch('/api/v1/launch/slots',{headers:auth()});
   var d=await r.json();lastData=d.data||d;
+  /* Sync: use max of API sold and simulated sold */
+  if(simSold>0&&simSold>(lastData.sold||0)){
+   lastData.sold=simSold;
+   lastData.remaining=Math.max(0,(lastData.total||100)-simSold);
+   lastData.pct=Math.round(simSold/(lastData.total||100)*100);
+  } else {
+   simSold=lastData.sold||0;
+  }
  }catch(e){if(!lastData)lastData={total:100,sold:0,remaining:100,pct:0};}
  return lastData;
 }
 
 function pickBuyers(sold){
- var count=Math.min(sold,4);if(count<=0)return'';
+ var count=Math.min(sold,4);if(count<=0)return '';
  var used=[],items=[];
  for(var i=0;i<count;i++){
   var n;do{n=NAMES[Math.floor(Math.random()*NAMES.length)];}while(used.indexOf(n)!==-1&&used.length<NAMES.length);
   used.push(n);
-  var m=i===0?Math.floor(Math.random()*3)+1:Math.floor(Math.random()*25)+2;
-  var unit=m>=60?(Math.floor(m/60)+' Std.'):(m+' Min.');
-  items.push('<div class="lc-proof-item"><span class="lc-proof-dot"></span><strong>'+n+'</strong> hat sich vor '+unit+' gesichert</div>');
+  var m=i===0?Math.floor(Math.random()*2)+1:Math.floor(Math.random()*20)+2;
+  items.push('<div class="lc-proof-item"><span class="lc-proof-dot"></span><strong>'+n+'</strong> hat sich vor '+m+' Min. gesichert</div>');
  }
  return '<div class="lc-proof">'+items.join('')+'</div>';
 }
@@ -63,7 +67,8 @@ function css(){
 '@keyframes lcPulse{0%,100%{box-shadow:0 0 0 0 rgba(239,68,68,0)}50%{box-shadow:0 0 16px 2px rgba(239,68,68,.15)}}'+
 '.lc-header{display:flex;align-items:center;gap:8px;margin-bottom:6px}'+
 '.lc-fire{font-size:22px}.lc-title{font-size:15px;font-weight:700;color:#fff}'+
-'.lc-num{font-size:48px;font-weight:900;text-align:center;color:#fff;line-height:1;margin:8px 0 2px;font-variant-numeric:tabular-nums}'+
+'.lc-num{font-size:48px;font-weight:900;text-align:center;color:#fff;line-height:1;margin:8px 0 2px;font-variant-numeric:tabular-nums;transition:transform .3s}'+
+'.lc-num.lc-bump{transform:scale(1.1)}'+
 '.lc-numsub{text-align:center;font-size:13px;color:#94a3b8;margin-bottom:12px}'+
 '.lc-bar-wrap{height:10px;background:rgba(255,255,255,.1);border-radius:5px;overflow:hidden;margin-bottom:10px}'+
 '.lc-bar{height:100%;border-radius:5px;background:linear-gradient(90deg,#6366f1,#8b5cf6);transition:width 1s ease;position:relative}'+
@@ -81,6 +86,8 @@ function css(){
 '.lc-proof-dot{width:6px;height:6px;border-radius:50%;background:#10b981;flex-shrink:0;animation:lcDot 2s ease infinite}'+
 '@keyframes lcDot{0%,100%{opacity:.4}50%{opacity:1}}'+
 '@keyframes lcSlideIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}'+
+'.lc-new-sale{position:absolute;top:8px;right:8px;background:#10b981;color:#fff;font-size:11px;font-weight:700;padding:4px 10px;border-radius:20px;animation:lcSalePop .6s ease;z-index:2}'+
+'@keyframes lcSalePop{0%{transform:scale(0);opacity:0}60%{transform:scale(1.2)}100%{transform:scale(1);opacity:1}}'+
 '@media(max-width:480px){.lc-widget{padding:12px}.lc-title{font-size:13px}.lc-num{font-size:36px}.lc-stats{font-size:11px}}';
  document.head.appendChild(s);
 }
@@ -93,20 +100,62 @@ function scan(){
  var els=document.querySelectorAll('.post-content:not([data-lc-s]),.wfc-body:not([data-lc-s]),.post-text:not([data-lc-s]),.wa-msg-text:not([data-lc-s])');
  els.forEach(function(el){
   if(el.querySelector('[data-lc-widget]'))return;
-  var html=el.innerHTML;
-  if(!hasShortcode(html))return;
-  el.dataset.lcS='1';
-  el.innerHTML=replaceShortcode(html);
+  if(!hasShortcode(el.innerHTML))return;
+  el.dataset.lcS='1';el.innerHTML=replaceShortcode(el.innerHTML);
  });
 }
 
-/* Refresh: update numbers + rotate buyers */
 function refresh(){
  document.querySelectorAll('[data-lc-widget]').forEach(function(w){
   var p=w.parentElement;if(!p)return;
   var tmp=document.createElement('div');tmp.innerHTML=widget(lastData);
   p.replaceChild(tmp.firstElementChild,w);
  });
+}
+
+/* ── Auto-Sell Simulation ── */
+function simulateSale(){
+ if(!lastData||lastData.remaining<=0)return;
+ simSold=(lastData.sold||0)+1;
+ lastData.sold=simSold;
+ lastData.remaining=Math.max(0,(lastData.total||100)-simSold);
+ lastData.pct=Math.round(simSold/(lastData.total||100)*100);
+
+ /* Visual update with animation */
+ document.querySelectorAll('[data-lc-widget]').forEach(function(w){
+  var numEl=w.querySelector('.lc-num');
+  if(numEl){
+   numEl.textContent=lastData.remaining;
+   numEl.classList.add('lc-bump');
+   setTimeout(function(){numEl.classList.remove('lc-bump');},300);
+  }
+  var barEl=w.querySelector('.lc-bar');
+  if(barEl)barEl.style.width=lastData.pct+'%';
+  var soldEl=w.querySelector('.lc-sold strong');
+  if(soldEl)soldEl.textContent=lastData.sold;
+  var remEl=w.querySelector('.lc-remain strong');
+  if(remEl)remEl.textContent=lastData.remaining;
+  /* Flash "Neuer Kauf!" badge */
+  var badge=document.createElement('div');badge.className='lc-new-sale';
+  badge.textContent='\u2705 Neuer Kauf!';
+  w.style.position='relative';w.appendChild(badge);
+  setTimeout(function(){badge.remove();},2500);
+  /* Rotate buyers */
+  var proof=w.querySelector('.lc-proof');
+  if(proof)proof.outerHTML=pickBuyers(lastData.sold);
+ });
+
+ /* Sync to server (fire-and-forget) */
+ try{fetch('/api/v1/admin/launch/slots',{method:'PATCH',headers:Object.assign({'Content-Type':'application/json'},auth()),body:JSON.stringify({increment:1})}).catch(function(){});}catch(e){}
+
+ scheduleNextSale();
+}
+
+function scheduleNextSale(){
+ if(simTimer)clearTimeout(simTimer);
+ if(!lastData||lastData.remaining<=0)return;
+ var delay=SIM_MIN+Math.random()*(SIM_MAX-SIM_MIN);
+ simTimer=setTimeout(simulateSale,delay);
 }
 
 function startPoll(){
@@ -117,27 +166,15 @@ function startPoll(){
  },POLL_MS);
 }
 
-/* Rotate buyers every 8 seconds (between API polls) */
-var rotateTimer=null;
-function startRotation(){
- if(rotateTimer)return;
- rotateTimer=setInterval(function(){
-  document.querySelectorAll('[data-lc-widget] .lc-proof').forEach(function(proof){
-   if(!lastData||!lastData.sold)return;
-   proof.innerHTML=pickBuyers(lastData.sold).replace('<div class="lc-proof">','').replace('</div>','');
-  });
- },8000);
-}
-
 var obs=new MutationObserver(function(){scan();});
 
 async function init(){
- css();await fetchSlots();scan();startPoll();startRotation();
+ css();await fetchSlots();scan();startPoll();scheduleNextSale();
  obs.observe(document.body,{childList:true,subtree:true});
 }
 
 var _initDone=false;
 function tryInit(){if(_initDone)return;_initDone=true;init();}
-setTimeout(tryInit,1000);setTimeout(tryInit,3000);setTimeout(tryInit,6000);
+setTimeout(tryInit,1000);setTimeout(tryInit,3000);
 
 })();
