@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Route Loader v7.9
+ * glulando.de — Route Loader v8.0
+ * v8.0: + routes-course-rag-sync.php (Batch-RAG fuer Kurs-Transkripte)
  * v7.9: + routes-launch-counter.php (Live Slot Counter fuer Launch)
  * v7.8: + routes-countdown-posts.php (Countdown-Timer in Community Posts)
  */
@@ -42,5 +43,6 @@ return function (\Glulando\Core\Router $router) {
     (require $dir . '/routes-superadmin.php')($router);
     (require $dir . '/routes-tools.php')($router);
     (require $dir . '/routes-course-tools.php')($router);
+    (require $dir . '/routes-course-rag-sync.php')($router);
     (require $dir . '/routes-avatar.php')($router);
 };
