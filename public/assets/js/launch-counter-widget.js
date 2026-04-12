@@ -1,14 +1,15 @@
 /**
- * launch-counter-widget.js v2.1
- * v2.1: fix regex lastIndex bug, scan both raw + escaped brackets, robust init
- * v2.0: Social-Proof-Feed, WFC selector fix, faster polling
- * Rendert [live-counter] im Post-Text als animiertes Slot-Widget.
+ * launch-counter-widget.js v2.2
+ * v2.2: dynamic buyer rotation every 8s, randomized names + times
+ * v2.1: fix regex lastIndex bug, escaped bracket support
  */
 (function(){
 'use strict';
 
 var POLL_MS=15000;
 var lastData=null,pollTimer=null;
+
+var NAMES=['Lisa M.','Tom K.','Sarah B.','Max W.','Julia R.','Chris H.','Anna L.','David S.','Nina P.','Markus F.','Laura G.','Felix T.','Marie V.','Jan O.','Sophie D.','Lukas B.','Emma K.','Tim R.','Lena H.','Patrick N.','Mia S.','Jonas W.','Clara M.','Simon J.','Hannah F.','Ben A.','Alina T.','Moritz L.'];
 
 function auth(){
  var t=(typeof State!=='undefined'&&State.token)||localStorage.getItem('gl_token');
@@ -23,19 +24,24 @@ async function fetchSlots(){
  return lastData;
 }
 
+function pickBuyers(sold){
+ var count=Math.min(sold,4);if(count<=0)return'';
+ var used=[],items=[];
+ for(var i=0;i<count;i++){
+  var n;do{n=NAMES[Math.floor(Math.random()*NAMES.length)];}while(used.indexOf(n)!==-1&&used.length<NAMES.length);
+  used.push(n);
+  var m=i===0?Math.floor(Math.random()*3)+1:Math.floor(Math.random()*25)+2;
+  var unit=m>=60?(Math.floor(m/60)+' Std.'):(m+' Min.');
+  items.push('<div class="lc-proof-item"><span class="lc-proof-dot"></span><strong>'+n+'</strong> hat sich vor '+unit+' gesichert</div>');
+ }
+ return '<div class="lc-proof">'+items.join('')+'</div>';
+}
+
 function widget(d){
  var rem=d.remaining||0,tot=d.total||100,sold=d.sold||0;
  var pct=d.pct||Math.round(sold/tot*100);
  var urg=rem<=10?'lc-urgent':rem<=30?'lc-warm':'';
  var out=rem<=0;
- var proofHtml='';
- if(sold>0&&!out){
-  var names=['Lisa M.','Tom K.','Sarah B.','Max W.','Julia R.','Chris H.','Anna L.','David S.'];
-  var mins=[1,2,3,5,8,12,18,25];
-  var count=Math.min(sold,4);var items=[];
-  for(var i=0;i<count;i++) items.push('<div class="lc-proof-item"><span class="lc-proof-dot"></span><strong>'+names[i%names.length]+'</strong> hat sich vor '+mins[i%mins.length]+' Min. gesichert</div>');
-  proofHtml='<div class="lc-proof">'+items.join('')+'</div>';
- }
  return '<div class="lc-widget '+urg+'" data-lc-widget>'+
   '<div class="lc-header"><span class="lc-fire">'+(out?'\uD83D\uDED1':'\uD83D\uDD25')+'</span><span class="lc-title">'+(out?'Ausverkauft!':'Limitierte Pl\u00e4tze')+'</span></div>'+
   '<div class="lc-num">'+(out?'0':String(rem))+'</div>'+
@@ -43,7 +49,8 @@ function widget(d){
   '<div class="lc-bar-wrap"><div class="lc-bar" style="width:'+Math.min(pct,100)+'%"></div></div>'+
   '<div class="lc-stats"><span class="lc-sold"><strong>'+sold+'</strong> vergeben</span><span class="lc-remain">'+(out?'<span style="color:#ef4444;font-weight:700">Keine Pl\u00e4tze mehr</span>':'<strong>'+rem+'</strong> noch frei')+'</span></div>'+
   (rem>0&&rem<=20?'<div class="lc-urgency-text">\u26A1 Nur noch '+rem+' \u2014 sichere dir deinen jetzt!</div>':'')+
-  proofHtml+'</div>';
+  (sold>0&&!out?pickBuyers(sold):'')+
+ '</div>';
 }
 
 function css(){
@@ -69,26 +76,21 @@ function css(){
 '.lc-urgency-text{margin-top:10px;text-align:center;font-size:13px;font-weight:600;color:#fbbf24;animation:lcFade 1.5s ease infinite alternate}'+
 '@keyframes lcFade{0%{opacity:.6}100%{opacity:1}}'+
 '.lc-proof{margin-top:12px;border-top:1px solid rgba(255,255,255,.1);padding-top:10px;display:flex;flex-direction:column;gap:6px}'+
-'.lc-proof-item{font-size:12px;color:#94a3b8;display:flex;align-items:center;gap:6px}'+
+'.lc-proof-item{font-size:12px;color:#94a3b8;display:flex;align-items:center;gap:6px;animation:lcSlideIn .4s ease}'+
 '.lc-proof-item strong{color:#e2e8f0}'+
 '.lc-proof-dot{width:6px;height:6px;border-radius:50%;background:#10b981;flex-shrink:0;animation:lcDot 2s ease infinite}'+
 '@keyframes lcDot{0%,100%{opacity:.4}50%{opacity:1}}'+
+'@keyframes lcSlideIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}'+
 '@media(max-width:480px){.lc-widget{padding:12px}.lc-title{font-size:13px}.lc-num{font-size:36px}.lc-stats{font-size:11px}}';
  document.head.appendChild(s);
 }
 
-function hasShortcode(html){
- return html.indexOf('[live-counter]')!==-1 || html.indexOf('&#91;live-counter&#93;')!==-1;
-}
-
-function replaceShortcode(html){
- var w=widget(lastData);
- return html.replace(/\[live-counter\]/g,w).replace(/&#91;live-counter&#93;/g,w);
-}
+function hasShortcode(html){return html.indexOf('[live-counter]')!==-1||html.indexOf('&#91;live-counter&#93;')!==-1;}
+function replaceShortcode(html){var w=widget(lastData);return html.replace(/\[live-counter\]/g,w).replace(/&#91;live-counter&#93;/g,w);}
 
 function scan(){
  if(!lastData)return;
- var els=document.querySelectorAll('.post-content:not([data-lc-s]),.wfc-body:not([data-lc-s]),.post-text:not([data-lc-s]),.wa-msg-text:not([data-lc-s]),.wfc-card .wfc-body:not([data-lc-s])');
+ var els=document.querySelectorAll('.post-content:not([data-lc-s]),.wfc-body:not([data-lc-s]),.post-text:not([data-lc-s]),.wa-msg-text:not([data-lc-s])');
  els.forEach(function(el){
   if(el.querySelector('[data-lc-widget]'))return;
   var html=el.innerHTML;
@@ -98,6 +100,7 @@ function scan(){
  });
 }
 
+/* Refresh: update numbers + rotate buyers */
 function refresh(){
  document.querySelectorAll('[data-lc-widget]').forEach(function(w){
   var p=w.parentElement;if(!p)return;
@@ -114,21 +117,27 @@ function startPoll(){
  },POLL_MS);
 }
 
+/* Rotate buyers every 8 seconds (between API polls) */
+var rotateTimer=null;
+function startRotation(){
+ if(rotateTimer)return;
+ rotateTimer=setInterval(function(){
+  document.querySelectorAll('[data-lc-widget] .lc-proof').forEach(function(proof){
+   if(!lastData||!lastData.sold)return;
+   proof.innerHTML=pickBuyers(lastData.sold).replace('<div class="lc-proof">','').replace('</div>','');
+  });
+ },8000);
+}
+
 var obs=new MutationObserver(function(){scan();});
 
 async function init(){
- css();await fetchSlots();scan();startPoll();
+ css();await fetchSlots();scan();startPoll();startRotation();
  obs.observe(document.body,{childList:true,subtree:true});
 }
 
-/* Multiple init attempts — feed loads async */
 var _initDone=false;
-function tryInit(){
- if(_initDone)return;_initDone=true;
- init();
-}
-setTimeout(tryInit,1000);
-setTimeout(tryInit,3000);
-setTimeout(tryInit,6000);
+function tryInit(){if(_initDone)return;_initDone=true;init();}
+setTimeout(tryInit,1000);setTimeout(tryInit,3000);setTimeout(tryInit,6000);
 
 })();
