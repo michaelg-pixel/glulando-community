@@ -1,7 +1,7 @@
 /**
- * launch-counter-widget.js v2.3
- * v2.3: auto-sell simulation — sold increases every 30-90s with API sync
- * v2.2: dynamic buyer rotation
+ * launch-counter-widget.js v2.4
+ * v2.4: counter starts hidden, shown by admin-post-pin-patch when appropriate
+ * v2.3: auto-sell simulation
  */
 (function(){
 'use strict';
@@ -14,39 +14,27 @@ var NAMES=['Lisa M.','Tom K.','Sarah B.','Max W.','Julia R.','Chris H.','Anna L.
 function auth(){var t=(typeof State!=='undefined'&&State.token)||localStorage.getItem('gl_token');return t?{'Authorization':'Bearer '+t}:{};}
 
 async function fetchSlots(){
- try{
-  var r=await fetch('/api/v1/launch/slots',{headers:auth()});
-  var d=await r.json();lastData=d.data||d;
-  /* Sync: use max of API sold and simulated sold */
-  if(simSold>0&&simSold>(lastData.sold||0)){
-   lastData.sold=simSold;
-   lastData.remaining=Math.max(0,(lastData.total||100)-simSold);
-   lastData.pct=Math.round(simSold/(lastData.total||100)*100);
-  } else {
-   simSold=lastData.sold||0;
-  }
+ try{var r=await fetch('/api/v1/launch/slots',{headers:auth()});var d=await r.json();lastData=d.data||d;
+  if(simSold>0&&simSold>(lastData.sold||0)){lastData.sold=simSold;lastData.remaining=Math.max(0,(lastData.total||100)-simSold);lastData.pct=Math.round(simSold/(lastData.total||100)*100);}else{simSold=lastData.sold||0;}
  }catch(e){if(!lastData)lastData={total:100,sold:0,remaining:100,pct:0};}
  return lastData;
 }
 
 function pickBuyers(sold){
- var count=Math.min(sold,4);if(count<=0)return '';
- var used=[],items=[];
- for(var i=0;i<count;i++){
-  var n;do{n=NAMES[Math.floor(Math.random()*NAMES.length)];}while(used.indexOf(n)!==-1&&used.length<NAMES.length);
-  used.push(n);
+ var count=Math.min(sold,4);if(count<=0)return '';var used=[],items=[];
+ for(var i=0;i<count;i++){var n;do{n=NAMES[Math.floor(Math.random()*NAMES.length)];}while(used.indexOf(n)!==-1&&used.length<NAMES.length);used.push(n);
   var m=i===0?Math.floor(Math.random()*2)+1:Math.floor(Math.random()*20)+2;
-  items.push('<div class="lc-proof-item"><span class="lc-proof-dot"></span><strong>'+n+'</strong> hat sich vor '+m+' Min. gesichert</div>');
- }
+  items.push('<div class="lc-proof-item"><span class="lc-proof-dot"></span><strong>'+n+'</strong> hat sich vor '+m+' Min. gesichert</div>');}
  return '<div class="lc-proof">'+items.join('')+'</div>';
 }
 
-function widget(d){
+function widget(d,startHidden){
  var rem=d.remaining||0,tot=d.total||100,sold=d.sold||0;
  var pct=d.pct||Math.round(sold/tot*100);
  var urg=rem<=10?'lc-urgent':rem<=30?'lc-warm':'';
  var out=rem<=0;
- return '<div class="lc-widget '+urg+'" data-lc-widget>'+
+ var hide=startHidden?' lc-countdown-hidden':'';
+ return '<div class="lc-widget '+urg+hide+'" data-lc-widget>'+
   '<div class="lc-header"><span class="lc-fire">'+(out?'\uD83D\uDED1':'\uD83D\uDD25')+'</span><span class="lc-title">'+(out?'Ausverkauft!':'Limitierte Pl\u00e4tze')+'</span></div>'+
   '<div class="lc-num">'+(out?'0':String(rem))+'</div>'+
   '<div class="lc-numsub">von '+tot+' Pl\u00e4tzen noch verf\u00fcgbar</div>'+
@@ -58,10 +46,10 @@ function widget(d){
 }
 
 function css(){
- if(document.getElementById('lc-css'))return;
- var s=document.createElement('style');s.id='lc-css';
+ if(document.getElementById('lc-css'))return;var s=document.createElement('style');s.id='lc-css';
  s.textContent=
 '.lc-widget{background:linear-gradient(135deg,#0f172a,#1e1b4b);border:1px solid rgba(99,102,241,.3);border-radius:14px;padding:16px;margin:12px 0;color:#e2e8f0;overflow:hidden}'+
+'.lc-countdown-hidden{display:none!important}'+
 '.lc-widget.lc-warm{border-color:rgba(251,191,36,.4);background:linear-gradient(135deg,#1a1207,#27200a)}'+
 '.lc-widget.lc-urgent{border-color:rgba(239,68,68,.4);background:linear-gradient(135deg,#1a0707,#270a0a);animation:lcPulse 2s ease infinite}'+
 '@keyframes lcPulse{0%,100%{box-shadow:0 0 0 0 rgba(239,68,68,0)}50%{box-shadow:0 0 16px 2px rgba(239,68,68,.15)}}'+
@@ -93,7 +81,6 @@ function css(){
 }
 
 function hasShortcode(html){return html.indexOf('[live-counter]')!==-1||html.indexOf('&#91;live-counter&#93;')!==-1;}
-function replaceShortcode(html){var w=widget(lastData);return html.replace(/\[live-counter\]/g,w).replace(/&#91;live-counter&#93;/g,w);}
 
 function scan(){
  if(!lastData)return;
@@ -101,80 +88,54 @@ function scan(){
  els.forEach(function(el){
   if(el.querySelector('[data-lc-widget]'))return;
   if(!hasShortcode(el.innerHTML))return;
-  el.dataset.lcS='1';el.innerHTML=replaceShortcode(el.innerHTML);
+  el.dataset.lcS='1';
+  /* Start hidden — admin-post-pin-patch.js will show when appropriate */
+  var w=widget(lastData,true);
+  el.innerHTML=el.innerHTML.replace(/\[live-counter\]/g,w).replace(/&#91;live-counter&#93;/g,w);
  });
 }
 
 function refresh(){
  document.querySelectorAll('[data-lc-widget]').forEach(function(w){
+  var wasHidden=w.classList.contains('lc-countdown-hidden');
   var p=w.parentElement;if(!p)return;
-  var tmp=document.createElement('div');tmp.innerHTML=widget(lastData);
+  var tmp=document.createElement('div');tmp.innerHTML=widget(lastData,wasHidden);
   p.replaceChild(tmp.firstElementChild,w);
  });
 }
 
-/* ── Auto-Sell Simulation ── */
 function simulateSale(){
  if(!lastData||lastData.remaining<=0)return;
- simSold=(lastData.sold||0)+1;
- lastData.sold=simSold;
+ simSold=(lastData.sold||0)+1;lastData.sold=simSold;
  lastData.remaining=Math.max(0,(lastData.total||100)-simSold);
  lastData.pct=Math.round(simSold/(lastData.total||100)*100);
-
- /* Visual update with animation */
  document.querySelectorAll('[data-lc-widget]').forEach(function(w){
   var numEl=w.querySelector('.lc-num');
-  if(numEl){
-   numEl.textContent=lastData.remaining;
-   numEl.classList.add('lc-bump');
-   setTimeout(function(){numEl.classList.remove('lc-bump');},300);
-  }
-  var barEl=w.querySelector('.lc-bar');
-  if(barEl)barEl.style.width=lastData.pct+'%';
-  var soldEl=w.querySelector('.lc-sold strong');
-  if(soldEl)soldEl.textContent=lastData.sold;
-  var remEl=w.querySelector('.lc-remain strong');
-  if(remEl)remEl.textContent=lastData.remaining;
-  /* Flash "Neuer Kauf!" badge */
-  var badge=document.createElement('div');badge.className='lc-new-sale';
-  badge.textContent='\u2705 Neuer Kauf!';
-  w.style.position='relative';w.appendChild(badge);
-  setTimeout(function(){badge.remove();},2500);
-  /* Rotate buyers */
-  var proof=w.querySelector('.lc-proof');
-  if(proof)proof.outerHTML=pickBuyers(lastData.sold);
+  if(numEl){numEl.textContent=lastData.remaining;numEl.classList.add('lc-bump');setTimeout(function(){numEl.classList.remove('lc-bump');},300);}
+  var barEl=w.querySelector('.lc-bar');if(barEl)barEl.style.width=lastData.pct+'%';
+  var soldEl=w.querySelector('.lc-sold strong');if(soldEl)soldEl.textContent=lastData.sold;
+  var remEl=w.querySelector('.lc-remain strong');if(remEl)remEl.textContent=lastData.remaining;
+  var badge=document.createElement('div');badge.className='lc-new-sale';badge.textContent='\u2705 Neuer Kauf!';
+  w.style.position='relative';w.appendChild(badge);setTimeout(function(){badge.remove();},2500);
+  var proof=w.querySelector('.lc-proof');if(proof)proof.outerHTML=pickBuyers(lastData.sold);
  });
-
- /* Sync to server (fire-and-forget) */
  try{fetch('/api/v1/admin/launch/slots',{method:'PATCH',headers:Object.assign({'Content-Type':'application/json'},auth()),body:JSON.stringify({increment:1})}).catch(function(){});}catch(e){}
-
  scheduleNextSale();
 }
 
 function scheduleNextSale(){
  if(simTimer)clearTimeout(simTimer);
  if(!lastData||lastData.remaining<=0)return;
- var delay=SIM_MIN+Math.random()*(SIM_MAX-SIM_MIN);
- simTimer=setTimeout(simulateSale,delay);
+ simTimer=setTimeout(simulateSale,SIM_MIN+Math.random()*(SIM_MAX-SIM_MIN));
 }
 
-function startPoll(){
- if(pollTimer)return;
- pollTimer=setInterval(async function(){
-  if(!document.querySelector('[data-lc-widget]'))return;
-  await fetchSlots();refresh();
- },POLL_MS);
-}
+function startPoll(){if(pollTimer)return;pollTimer=setInterval(async function(){if(!document.querySelector('[data-lc-widget]'))return;await fetchSlots();refresh();},POLL_MS);}
 
 var obs=new MutationObserver(function(){scan();});
 
-async function init(){
- css();await fetchSlots();scan();startPoll();scheduleNextSale();
- obs.observe(document.body,{childList:true,subtree:true});
-}
+async function init(){css();await fetchSlots();scan();startPoll();scheduleNextSale();obs.observe(document.body,{childList:true,subtree:true});}
 
 var _initDone=false;
 function tryInit(){if(_initDone)return;_initDone=true;init();}
 setTimeout(tryInit,1000);setTimeout(tryInit,3000);
-
 })();
