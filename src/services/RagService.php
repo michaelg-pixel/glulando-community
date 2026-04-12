@@ -5,8 +5,8 @@
  * 
  * UPDATE 03.03.2026: Keys aus DB via IntegrationKeyHelper
  * UPDATE 10.03.2026: ingestUrl erkennt eingebettete Videos (VideoExtractorService)
- * UPDATE 12.04.2026: YouTube fix — gemini-2.5-flash + file_data statt Text-URL
- * Abh\u00e4ngigkeiten: QdrantService, EmbeddingService, IntegrationKeyHelper, VideoExtractorService
+ * UPDATE 12.04.2026: YouTube fix — GeminiYouTubeHelper mit Model-Fallback
+ * Abhaengigkeiten: QdrantService, EmbeddingService, IntegrationKeyHelper, VideoExtractorService, GeminiYouTubeHelper
  * Tabellen: knowledge_sources, knowledge_chunks, webapp_rag_settings
  */
 
@@ -68,7 +68,7 @@ class RagService
     {
         $this->ensureCollection($webappId);
         $text = $this->extractTextFromPdf($filePath);
-        if (empty(trim($text))) throw new \RuntimeException("PDF enth\u00e4lt keinen extrahierbaren Text.");
+        if (empty(trim($text))) throw new \RuntimeException("PDF enthaelt keinen extrahierbaren Text.");
         $this->checkDuplicate($webappId, $text);
         $hash = hash('sha256', $text);
         $sourceId = $this->db->insert("INSERT INTO knowledge_sources (webapp_id, source_type, title, file_path, file_size, raw_text, content_hash, status) VALUES (?, 'pdf', ?, ?, ?, ?, ?, 'processing')", [$webappId, $title, $filePath, filesize($filePath) ?: 0, $text, $hash]);
@@ -88,7 +88,6 @@ class RagService
 
     /**
      * URL importieren — erkennt eingebettete Videos und transkribiert sie.
-     * Kombiniert Seitentext + Video-Transkripte f\u00fcr maximales Wissen.
      */
     public function ingestUrl(int $webappId, string $url, string $title = ''): int
     {
@@ -97,22 +96,15 @@ class RagService
         if ($this->db->queryOne("SELECT id FROM knowledge_sources WHERE webapp_id = ? AND content_hash = ? AND status = 'active'", [$webappId, $hash])) {
             throw new \RuntimeException("Diese URL wurde bereits importiert.");
         }
-
-        // 1. Raw HTML laden
         $rawHtml = $this->fetchRawHtml($url);
         if (empty($rawHtml)) throw new \RuntimeException("Seite konnte nicht geladen werden.");
-
-        // 2. Text aus HTML extrahieren
         $pageText = $this->extractTextFromHtml($rawHtml);
-
-        // 3. Eingebettete Videos erkennen
         $videoExtractor = new VideoExtractorService();
         $detectedVideos = $videoExtractor->detectVideos($rawHtml, $url);
         $videoTranscripts = [];
         $videoCount = 0;
-
         foreach ($detectedVideos as $video) {
-            if ($videoCount >= 3) break; // Max 3 Videos pro Seite
+            if ($videoCount >= 3) break;
             try {
                 $transcript = $videoExtractor->extractTranscript($video['url'], $video['platform'], $webappId);
                 if (!empty(trim($transcript))) {
@@ -123,27 +115,20 @@ class RagService
                 error_log("RagService: Video-Transkription fehlgeschlagen ({$video['url']}): {$e->getMessage()}");
             }
         }
-
-        // 4. Text + Transkripte kombinieren
         $combinedText = trim($pageText);
         if (!empty($videoTranscripts)) {
             $combinedText .= "\n\n" . implode("\n\n", $videoTranscripts);
         }
-
         if (empty(trim($combinedText))) {
             throw new \RuntimeException("Kein verwertbarer Inhalt auf der Seite gefunden.");
         }
-
-        // 5. Source-Type bestimmen
-        $sourceType = !empty($videoTranscripts) ? 'url' : 'url';
         $autoTitle = $title ?: $this->extractPageTitle($rawHtml, $url);
         if (!empty($videoTranscripts)) {
             $autoTitle .= " (+{$videoCount} Video" . ($videoCount > 1 ? 's' : '') . ")";
         }
-
         $sourceId = $this->db->insert(
-            "INSERT INTO knowledge_sources (webapp_id, source_type, title, source_url, raw_text, content_hash, status) VALUES (?, ?, ?, ?, ?, ?, 'processing')",
-            [$webappId, $sourceType, $autoTitle, $url, $combinedText, $hash]
+            "INSERT INTO knowledge_sources (webapp_id, source_type, title, source_url, raw_text, content_hash, status) VALUES (?, 'url', ?, ?, ?, ?, 'processing')",
+            [$webappId, $autoTitle, $url, $combinedText, $hash]
         );
         $this->processSource($webappId, $sourceId, $combinedText);
         return $sourceId;
@@ -237,58 +222,12 @@ class RagService
     }
 
     /**
-     * YouTube via Gemini verarbeiten
-     * v2: gemini-2.5-flash + file_data (native YouTube-Verarbeitung)
+     * YouTube via GeminiYouTubeHelper (mit Model-Fallback)
      */
     private function processYouTubeWithGemini(int $webappId, int $sourceId, string $url): void
     {
         try {
-            $geminiKey = IntegrationKeyHelper::getKey('gemini', $webappId);
-
-            // Gemini 2.5 Flash — stabil, YouTube-nativ, bis Juni 2026+
-            $apiUrl = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={$geminiKey}";
-
-            // YouTube-URL als file_data \u00fcbergeben (nicht als Text!)
-            // Gemini versteht YouTube-URLs nativ \u00fcber file_data
-            $payload = [
-                'contents' => [[
-                    'parts' => [
-                        ['text' => "Analysiere dieses YouTube-Video und erstelle ein vollst\u00e4ndiges Transkript auf Deutsch. Extrahiere ALLES Gesprochene. Strukturiere in Abs\u00e4tze. Am Ende: 5 Kernaussagen."],
-                        ['file_data' => [
-                            'file_uri' => $url,
-                            'mime_type' => 'video/mp4',
-                        ]],
-                    ],
-                ]],
-                'generationConfig' => [
-                    'temperature' => 0.1,
-                    'maxOutputTokens' => 8192,
-                ],
-            ];
-
-            $ch = curl_init($apiUrl);
-            curl_setopt_array($ch, [
-                CURLOPT_POST           => true,
-                CURLOPT_POSTFIELDS     => json_encode($payload),
-                CURLOPT_HTTPHEADER     => ['Content-Type: application/json'],
-                CURLOPT_RETURNTRANSFER => true,
-                CURLOPT_TIMEOUT        => 180, // 3 Min f\u00fcr lange Videos
-            ]);
-            $result = curl_exec($ch);
-            $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-            $error = curl_error($ch);
-            curl_close($ch);
-
-            if ($error) throw new \RuntimeException("Gemini cURL: {$error}");
-            if ($httpCode >= 400) {
-                $body = json_decode($result, true);
-                $msg = $body['error']['message'] ?? "HTTP {$httpCode}";
-                throw new \RuntimeException("Gemini: {$msg}");
-            }
-
-            $data = json_decode($result, true);
-            $text = $data['candidates'][0]['content']['parts'][0]['text'] ?? '';
-            if (empty(trim($text))) throw new \RuntimeException('Gemini konnte das Video nicht verarbeiten.');
+            $text = GeminiYouTubeHelper::transcribe($url, $webappId);
 
             // Titel aus erstem Absatz ableiten
             $source = $this->db->queryOne("SELECT title FROM knowledge_sources WHERE id = ?", [$sourceId]);
@@ -336,9 +275,6 @@ class RagService
         return shell_exec("pdftotext -enc UTF-8 " . escapeshellarg($fp) . " - 2>&1") ?: '';
     }
 
-    /**
-     * Raw HTML einer URL laden (f\u00fcr Video-Erkennung + Text-Extraktion)
-     */
     private function fetchRawHtml(string $url): string
     {
         $ch = curl_init($url);
@@ -354,9 +290,6 @@ class RagService
         return $html ?: '';
     }
 
-    /**
-     * Text aus rohem HTML extrahieren (strips tags, scripts, styles)
-     */
     private function extractTextFromHtml(string $html): string
     {
         if (empty($html)) return '';
@@ -365,15 +298,8 @@ class RagService
         return trim(preg_replace('/\n{3,}/', "\n\n", preg_replace('/[ \t]+/', ' ', $text)));
     }
 
-    /** @deprecated Nutze fetchRawHtml + extractTextFromHtml */
-    private function extractTextFromUrl(string $url): string
-    {
-        return $this->extractTextFromHtml($this->fetchRawHtml($url));
-    }
-
     private function extractPageTitle(string $htmlOrText, string $url): string
     {
-        // Versuche <title> aus HTML zu extrahieren
         if (preg_match('/<title[^>]*>([^<]+)<\/title>/i', $htmlOrText, $m)) {
             $title = trim(html_entity_decode($m[1], ENT_QUOTES, 'UTF-8'));
             if (mb_strlen($title) >= 5 && mb_strlen($title) <= 200) return $title;
