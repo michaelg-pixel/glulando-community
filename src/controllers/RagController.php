@@ -1,8 +1,9 @@
 <?php
 /**
- * glulando.de — RAG Controller v2.0
+ * glulando.de — RAG Controller v2.1
+ * v2.1: + reindexAll (alle Quellen neu embedden + Qdrant pushen)
+ *        + resilientere stats() mit schnellem Qdrant-Check
  * v2.0: + importImage (Screenshots/Bilder via Vision-Analyse ins RAG)
- * Admin-Endpoints für Wissensdatenbank-Verwaltung.
  */
 
 namespace Glulando\Controllers;
@@ -22,16 +23,42 @@ class RagController
     public function stats(mixed $params = []): void
     {
         try {
-            $wid = $this->getWebappId(); $rag = new RagService();
-            $stats = $rag->getStats($wid); $stats['limits'] = $this->getRagLimits($wid);
+            $wid = $this->getWebappId();
+            // DB-Stats immer laden (unabhaengig von Qdrant)
+            $totals = $this->db->queryOne("SELECT COUNT(*) as total, SUM(chunks_count) as chunks, SUM(tokens_total) as tokens FROM knowledge_sources WHERE webapp_id = ? AND status = 'active'", [$wid]);
+            $pending = $this->db->queryOne("SELECT COUNT(*) as cnt FROM knowledge_sources WHERE webapp_id = ? AND status IN ('pending','processing')", [$wid]);
+            $errors = $this->db->queryOne("SELECT COUNT(*) as cnt FROM knowledge_sources WHERE webapp_id = ? AND status = 'error'", [$wid]);
+            // Qdrant-Check mit kurzem Timeout (3s)
+            $qdrantInfo = null;
+            try {
+                $qdrant = new \Glulando\Services\QdrantService();
+                $qdrantInfo = $qdrant->getCollectionInfoFast($wid);
+            } catch (\Exception $e) {}
+            $stats = [
+                'total_sources' => (int)($totals->total ?? 0),
+                'total_chunks'  => (int)($totals->chunks ?? 0),
+                'total_tokens'  => (int)($totals->tokens ?? 0),
+                'pending_count' => (int)($pending->cnt ?? 0),
+                'error_count'   => (int)($errors->cnt ?? 0),
+                'qdrant_points' => $qdrantInfo['points_count'] ?? 0,
+                'qdrant_status' => $qdrantInfo ? 'connected' : 'unavailable',
+            ];
+            $stats['limits'] = $this->getRagLimits($wid);
             $this->json(['success' => true, 'data' => $stats]);
         } catch (\Exception $e) { $this->error($e->getMessage()); }
     }
 
     public function listSources(mixed $params = []): void
     {
-        try { $this->json(['success' => true, 'data' => (new RagService())->getSources($this->getWebappId(), $_GET['status'] ?? '')]); }
-        catch (\Exception $e) { $this->error($e->getMessage()); }
+        try {
+            $wid = $this->getWebappId();
+            $status = $_GET['status'] ?? '';
+            $sql = "SELECT id, source_type, title, source_url, status, error_message, chunks_count, tokens_total, processing_time_ms, created_at, updated_at FROM knowledge_sources WHERE webapp_id = ?";
+            $p = [$wid];
+            if ($status) { $sql .= " AND status = ?"; $p[] = $status; }
+            $sources = $this->db->query($sql . " ORDER BY created_at DESC", $p);
+            $this->json(['success' => true, 'data' => $sources]);
+        } catch (\Exception $e) { $this->error($e->getMessage()); }
     }
 
     public function importText(mixed $params = []): void
@@ -87,69 +114,39 @@ class RagController
         catch (\Exception $e) { $this->error('URL-Import fehlgeschlagen: ' . $e->getMessage()); }
     }
 
-    /**
-     * v2.0: Screenshot/Bild ins RAG importieren
-     * POST /admin/rag/import-image
-     * Body: {base64: "...", media_type: "image/png", title: "...", purpose: "salespage_example|course_slide|..."}
-     * Oder: multipart/form-data mit file + title + purpose
-     */
     public function importImage(mixed $params = []): void
     {
         try {
-            $wid = $this->getWebappId();
-            $this->checkRagLimits($wid);
-
+            $wid = $this->getWebappId(); $this->checkRagLimits($wid);
             $bridge = new \Glulando\Services\RagVisionBridge();
-
-            // Variante 1: File-Upload
             if (isset($_FILES['file']) && $_FILES['file']['error'] === UPLOAD_ERR_OK) {
                 $file = $_FILES['file'];
                 $allowed = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
                 $mime = mime_content_type($file['tmp_name']) ?: $file['type'];
                 if (!in_array($mime, $allowed)) { $this->error('Nur Bilder erlaubt (JPG, PNG, WebP)', 422); return; }
                 if ($file['size'] > 20 * 1024 * 1024) { $this->error('Max. 20 MB', 422); return; }
-
                 $base64 = base64_encode(file_get_contents($file['tmp_name']));
                 $title = $_POST['title'] ?? pathinfo($file['name'], PATHINFO_FILENAME);
-                $purpose = $_POST['purpose'] ?? 'general';
-
-                $sourceId = $bridge->ingestImage($wid, $base64, $mime, $title, $purpose);
-                $rag = new RagService();
-                $this->json(['success' => true, 'message' => 'Bild analysiert und importiert', 'data' => $rag->getSource($wid, $sourceId)], 201);
+                $sourceId = $bridge->ingestImage($wid, $base64, $mime, $title, $_POST['purpose'] ?? 'general');
+                $this->json(['success' => true, 'message' => 'Bild analysiert und importiert', 'data' => (new RagService())->getSource($wid, $sourceId)], 201);
                 return;
             }
-
-            // Variante 2: JSON mit Base64
             $input = $this->getJsonInput();
             if (empty($input['base64'])) { $this->error('base64 oder Datei-Upload erforderlich', 422); return; }
-
-            $mediaType = $input['media_type'] ?? 'image/png';
-            $title = $input['title'] ?? '';
-            $purpose = $input['purpose'] ?? 'general';
-
-            $sourceId = $bridge->ingestImage($wid, $input['base64'], $mediaType, $title, $purpose);
-            $rag = new RagService();
-            $this->json(['success' => true, 'message' => 'Bild analysiert und importiert', 'data' => $rag->getSource($wid, $sourceId)], 201);
-
+            $sourceId = $bridge->ingestImage($wid, $input['base64'], $input['media_type'] ?? 'image/png', $input['title'] ?? '', $input['purpose'] ?? 'general');
+            $this->json(['success' => true, 'message' => 'Bild analysiert und importiert', 'data' => (new RagService())->getSource($wid, $sourceId)], 201);
         } catch (\RuntimeException $e) { $this->error($e->getMessage(), 400); }
         catch (\Exception $e) { $this->error('Bild-Import fehlgeschlagen: ' . $e->getMessage()); }
     }
 
-    /**
-     * v2.0: Bild von URL ins RAG importieren
-     * POST /admin/rag/import-image-url
-     * Body: {url: "https://...", title: "...", purpose: "salespage_example"}
-     */
     public function importImageUrl(mixed $params = []): void
     {
         try {
             $wid = $this->getWebappId(); $this->checkRagLimits($wid); $input = $this->getJsonInput();
             if (empty($input['url'])) { $this->error('URL erforderlich', 422); return; }
-
             $bridge = new \Glulando\Services\RagVisionBridge();
             $sourceId = $bridge->ingestImageUrl($wid, $input['url'], $input['title'] ?? '', $input['purpose'] ?? 'general');
-            $rag = new RagService();
-            $this->json(['success' => true, 'message' => 'Bild-URL analysiert und importiert', 'data' => $rag->getSource($wid, $sourceId)], 201);
+            $this->json(['success' => true, 'message' => 'Bild-URL analysiert und importiert', 'data' => (new RagService())->getSource($wid, $sourceId)], 201);
         } catch (\RuntimeException $e) { $this->error($e->getMessage(), 400); }
         catch (\Exception $e) { $this->error('Bild-URL-Import fehlgeschlagen: ' . $e->getMessage()); }
     }
@@ -171,6 +168,33 @@ class RagController
             if (!$rag->reindexSource($wid, $sid)) { $this->error('Nicht gefunden', 404); return; }
             $this->json(['success' => true, 'message' => 'Neu indexiert', 'data' => $rag->getSource($wid, $sid)]);
         } catch (\Exception $e) { $this->error('Fehler: ' . $e->getMessage()); }
+    }
+
+    /**
+     * v2.1: Alle aktiven + fehlgeschlagenen Quellen neu embedden + in Qdrant pushen
+     * POST /admin/rag/reindex-all
+     * Nutzen: Nach Qdrant-Cluster-Neustart oder Datenverlust
+     */
+    public function reindexAll(mixed $params = []): void
+    {
+        try {
+            $wid = $this->getWebappId();
+            set_time_limit(300); // max 5 Min
+            $sources = $this->db->query(
+                "SELECT id, title FROM knowledge_sources WHERE webapp_id = ? AND status IN ('active','error') AND raw_text IS NOT NULL AND LENGTH(raw_text) > 10",
+                [$wid]
+            );
+            if (empty($sources)) { $this->json(['success' => true, 'message' => 'Keine Quellen zum Re-Indexieren', 'data' => ['total' => 0, 'processed' => 0, 'errors' => 0]]); return; }
+            $rag = new RagService();
+            $ok = 0; $fail = 0; $errMsgs = [];
+            foreach ($sources as $s) {
+                try { $rag->reindexSource($wid, $s->id); $ok++; }
+                catch (\Exception $e) { $fail++; $errMsgs[] = "{$s->title}: {$e->getMessage()}"; }
+            }
+            $msg = "{$ok} von " . count($sources) . " Quellen neu indexiert";
+            if ($fail) $msg .= " ({$fail} fehlgeschlagen)";
+            $this->json(['success' => true, 'message' => $msg, 'data' => ['total' => count($sources), 'processed' => $ok, 'errors' => $fail, 'error_details' => array_slice($errMsgs, 0, 5)]]);
+        } catch (\Exception $e) { $this->error('Reindex fehlgeschlagen: ' . $e->getMessage()); }
     }
 
     public function getSettings(mixed $params = []): void
