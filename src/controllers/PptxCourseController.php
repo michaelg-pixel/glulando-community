@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando.de — PPTX Course Controller v2.3
+ * glulando.de — PPTX Course Controller v2.4
+ * v2.4: FIX Race-Condition — Job als 'processing' erstellen (Cron ignoriert),
+ *       try-catch um parsePptx damit Fehler sauber zurueckgegeben werden
  * v2.3: FIX parsePptx() stderr-Trennung, reParse-Endpoint, text_content-Feld
  * v2.2: Auto-Cover bei Kurs-Erstellung + video_ids Backward-Compat
  */
@@ -41,9 +43,23 @@ class PptxCourseController
         $filename = 'pptx_'.time().'_'.bin2hex(random_bytes(4)).'.pptx';
         $targetPath = "{$uploadDir}/{$filename}";
         if (!move_uploaded_file($file['tmp_name'], $targetPath)) { Response::error('Upload fehlgeschlagen.', 500); return; }
-        $jobId = $this->db->insert("INSERT INTO async_jobs (webapp_id,user_id,job_type,payload,status) VALUES (?,?,'pptx_parse',?,'pending')",
-            [$wid, $user->sub, json_encode(['file_path'=>$targetPath,'file_url'=>"/uploads/{$wid}/pptx/{$filename}",'original_name'=>$file['name'],'course_title'=>pathinfo($file['name'],PATHINFO_FILENAME)])]);
-        $slides = $this->parsePptx($targetPath, $wid, (int)$jobId, $file['name']);
+
+        // v2.4: Job sofort als 'processing' erstellen — Cron ignoriert processing-Jobs
+        $jobId = $this->db->insert(
+            "INSERT INTO async_jobs (webapp_id,user_id,job_type,payload,status,started_at) VALUES (?,?,'pptx_parse',?,'processing',NOW())",
+            [$wid, $user->sub, json_encode(['file_path'=>$targetPath,'file_url'=>"/uploads/{$wid}/pptx/{$filename}",'original_name'=>$file['name'],'course_title'=>pathinfo($file['name'],PATHINFO_FILENAME)])]
+        );
+
+        // v2.4: try-catch damit Fehler sauber als JSON zurueckkommen
+        try {
+            $slides = $this->parsePptx($targetPath, $wid, (int)$jobId, $file['name']);
+        } catch (\Throwable $e) {
+            error_log("[PPTX Upload] Job {$jobId} Exception: " . $e->getMessage());
+            $this->db->execute("UPDATE async_jobs SET status='failed', error_message=? WHERE id=?", [mb_substr($e->getMessage(), 0, 500), $jobId]);
+            Response::error('PPTX-Parsing fehlgeschlagen: ' . mb_substr($e->getMessage(), 0, 200), 500);
+            return;
+        }
+
         $imgCount = 0;
         foreach ($slides as $s) { if (!empty($s->slide_image_url)) $imgCount++; }
         $this->db->execute("UPDATE async_jobs SET status='completed', result=?, completed_at=NOW() WHERE id=?",
@@ -227,14 +243,12 @@ class PptxCourseController
       $failed=(int)($this->db->queryOne("SELECT COUNT(*) as cnt FROM course_slides WHERE job_id=? AND webapp_id=? AND status='failed'",[$pjid,$wid])->cnt??0);
       Response::success(['status'=>$job->status,'total'=>$total,'done'=>$done,'failed'=>$failed,'percent'=>$total>0?round(($done/$total)*100):0]); }
 
-    // ─── v2.3: Robuste parsePptx mit stderr-Trennung ───
     private function parsePptx(string $fp, int $wid, int $jobId, string $on): array
     {
         $od = $_SERVER['DOCUMENT_ROOT'] . "/uploads/{$wid}/slides/{$jobId}";
         if (!is_dir($od)) mkdir($od, 0755, true);
         $sp = dirname(__DIR__, 2) . '/scripts/parse-pptx.py';
 
-        // v2.3: stdout/stderr trennen — stderr enthielt Warnings die JSON kaputt machten
         $descriptors = [0 => ['pipe','r'], 1 => ['pipe','w'], 2 => ['pipe','w']];
         $proc = proc_open(
             sprintf('python3 %s %s %s', escapeshellarg($sp), escapeshellarg($fp), escapeshellarg($od)),
