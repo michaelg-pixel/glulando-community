@@ -1,10 +1,12 @@
 <?php
 /**
- * glulando — Push Notification Routes v2.1
+ * glulando — Push Notification Routes v2.2
+ * v2.2: + Push Funnel Routes (KI-Serien Generator)
  * v2.1: + subscriber-count for social proof (member auth)
  */
 
 use Glulando\Controllers\PushController;
+use Glulando\Controllers\PushFunnelController;
 use Glulando\Middleware\AuthMiddleware;
 use Glulando\Middleware\RoleMiddleware;
 
@@ -23,5 +25,11 @@ return function ($router) {
         $r->post('/broadcast', [PushController::class, 'broadcast']);
         $r->get('/stats', [PushController::class, 'stats']);
         $r->post('/generate-image', [PushController::class, 'generateImage']);
+
+        // Push Funnel — KI-Serien Generator
+        $r->post('/funnel/generate',        [PushFunnelController::class, 'generate']);
+        $r->get('/funnel/series',           [PushFunnelController::class, 'listSeries']);
+        $r->post('/funnel/series',          [PushFunnelController::class, 'saveSeries']);
+        $r->delete('/funnel/series/{id}',   [PushFunnelController::class, 'deleteSeries']);
     }, [new AuthMiddleware(), RoleMiddleware::admin()]);
 };
