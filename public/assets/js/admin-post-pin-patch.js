@@ -1,14 +1,12 @@
 /**
- * admin-post-pin-patch.js v1.4
- * v1.4: + hide [live-counter] while countdown active, show at zero
- * v1.3: robust Bunny iframe lock
+ * admin-post-pin-patch.js v1.5
+ * v1.5: fix reorder (video→countdown→counter), dynamic buyer rotation
  */
 (function(){
 'use strict';
 
 function isAdm(){return State.user&&(State.user.role==='admin'||State.user.role==='superadmin');}
 
-/* ── Pin Button ── */
 function injectPinButtons(){
  if(!isAdm())return;
  document.querySelectorAll('.wfc-card[data-post-id]').forEach(function(card){
@@ -31,7 +29,6 @@ function injectPinButtons(){
  });
 }
 
-/* ── CSS ── */
 if(!document.getElementById('cd-lock-css')){
  var s=document.createElement('style');s.id='cd-lock-css';
  s.textContent=
@@ -44,7 +41,6 @@ if(!document.getElementById('cd-lock-css')){
  document.head.appendChild(s);
 }
 
-/* ── Is countdown still active? ── */
 function isCountdownActive(card){
  var w=card.querySelector('.cd-countdown-widget');
  if(!w)return false;
@@ -54,19 +50,15 @@ function isCountdownActive(card){
  return boxes&&boxes.children.length>0;
 }
 
-/* ── Lock video + hide counter while countdown active ── */
 function lockMedia(){
  document.querySelectorAll('.wfc-card[data-post-id]').forEach(function(card){
   var active=isCountdownActive(card);
-
-  /* ── Video lock ── */
   var media=card.querySelector('.wfc-media');
   if(media&&active&&!media.dataset.cdLocked){
    var vid=media.querySelector('video');
    var bv=media.querySelector('.bv-embed');
    if(vid||bv){
-    media.dataset.cdLocked='1';
-    media.classList.add('cd-lock-wrap');
+    media.dataset.cdLocked='1';media.classList.add('cd-lock-wrap');
     if(vid){vid.classList.add('cd-lock-blur');vid.removeAttribute('controls');vid.pause();}
     if(bv){bv.classList.add('cd-lock-blur');var ifr=bv.querySelector('iframe');if(ifr)ifr.style.pointerEvents='none';}
     if(!media.querySelector('.cd-lock-overlay')){
@@ -76,23 +68,19 @@ function lockMedia(){
     }
    }
   }
-
-  /* ── Counter hide/show ── */
   var counters=card.querySelectorAll('[data-lc-widget],.lc-widget');
   counters.forEach(function(lc){
-   if(active) lc.classList.add('lc-countdown-hidden');
+   if(active)lc.classList.add('lc-countdown-hidden');
    else lc.classList.remove('lc-countdown-hidden');
   });
  });
 }
 
-/* ── Unlock video + show counter when countdown reaches zero ── */
 function unlockMedia(){
  document.querySelectorAll('.wfc-media[data-cd-locked]').forEach(function(media){
   var card=media.closest('.wfc-card[data-post-id]');
   if(!card||isCountdownActive(card))return;
-  media.removeAttribute('data-cd-locked');
-  media.classList.remove('cd-lock-wrap');
+  media.removeAttribute('data-cd-locked');media.classList.remove('cd-lock-wrap');
   var vid=media.querySelector('video');
   if(vid){vid.classList.remove('cd-lock-blur');vid.setAttribute('controls','');}
   var bv=media.querySelector('.bv-embed');
@@ -101,29 +89,40 @@ function unlockMedia(){
  });
 }
 
-/* ── Reorder: move media ABOVE countdown widget ── */
+/* ── Reorder: Video → Countdown → Counter ── */
 function reorderElements(){
  document.querySelectorAll('.wfc-card[data-post-id]').forEach(function(card){
   if(card.dataset.reordered)return;
   var cd=card.querySelector('.cd-countdown-widget');
   var media=card.querySelector('.wfc-media');
-  if(!cd||!media)return;
-  /* Media should be BEFORE countdown */
-  if(media.compareDocumentPosition(cd)&Node.DOCUMENT_POSITION_PRECEDING){
-   /* countdown is before media — swap: put media before countdown */
-   cd.parentElement.insertBefore(media,cd);
-   card.dataset.reordered='1';
+  var lc=card.querySelector('[data-lc-widget],.lc-widget');
+  if(!cd&&!lc)return;
+
+  var body=card.querySelector('.wfc-body');
+  if(!body)return;
+  var parent=body.parentElement;
+
+  /* 1. Media (video) direkt nach body */
+  if(media&&cd){
+   parent.insertBefore(media,body.nextSibling);
   }
+  /* 2. Countdown nach media (oder nach body wenn kein media) */
+  if(cd){
+   var after=media||body;
+   parent.insertBefore(cd,after.nextSibling);
+  }
+  /* 3. Counter nach countdown (oder nach media/body) */
+  if(lc){
+   var anchor=cd||media||body;
+   parent.insertBefore(lc,anchor.nextSibling);
+  }
+  card.dataset.reordered='1';
  });
 }
 
-/* ── Poll ── */
 setInterval(function(){
  if(location.pathname!=='/dashboard'&&location.pathname!=='/feed')return;
- injectPinButtons();
- reorderElements();
- lockMedia();
- unlockMedia();
+ injectPinButtons();reorderElements();lockMedia();unlockMedia();
 },800);
 
 })();
