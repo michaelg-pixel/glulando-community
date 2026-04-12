@@ -5,7 +5,8 @@
  * 
  * UPDATE 03.03.2026: Keys aus DB via IntegrationKeyHelper
  * UPDATE 10.03.2026: ingestUrl erkennt eingebettete Videos (VideoExtractorService)
- * Abhängigkeiten: QdrantService, EmbeddingService, IntegrationKeyHelper, VideoExtractorService
+ * UPDATE 12.04.2026: YouTube fix — gemini-2.5-flash + file_data statt Text-URL
+ * Abh\u00e4ngigkeiten: QdrantService, EmbeddingService, IntegrationKeyHelper, VideoExtractorService
  * Tabellen: knowledge_sources, knowledge_chunks, webapp_rag_settings
  */
 
@@ -67,7 +68,7 @@ class RagService
     {
         $this->ensureCollection($webappId);
         $text = $this->extractTextFromPdf($filePath);
-        if (empty(trim($text))) throw new \RuntimeException("PDF enthält keinen extrahierbaren Text.");
+        if (empty(trim($text))) throw new \RuntimeException("PDF enth\u00e4lt keinen extrahierbaren Text.");
         $this->checkDuplicate($webappId, $text);
         $hash = hash('sha256', $text);
         $sourceId = $this->db->insert("INSERT INTO knowledge_sources (webapp_id, source_type, title, file_path, file_size, raw_text, content_hash, status) VALUES (?, 'pdf', ?, ?, ?, ?, ?, 'processing')", [$webappId, $title, $filePath, filesize($filePath) ?: 0, $text, $hash]);
@@ -87,7 +88,7 @@ class RagService
 
     /**
      * URL importieren — erkennt eingebettete Videos und transkribiert sie.
-     * Kombiniert Seitentext + Video-Transkripte für maximales Wissen.
+     * Kombiniert Seitentext + Video-Transkripte f\u00fcr maximales Wissen.
      */
     public function ingestUrl(int $webappId, string $url, string $title = ''): int
     {
@@ -235,22 +236,66 @@ class RagService
         }
     }
 
+    /**
+     * YouTube via Gemini verarbeiten
+     * v2: gemini-2.5-flash + file_data (native YouTube-Verarbeitung)
+     */
     private function processYouTubeWithGemini(int $webappId, int $sourceId, string $url): void
     {
         try {
             $geminiKey = IntegrationKeyHelper::getKey('gemini', $webappId);
-            $apiUrl = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key={$geminiKey}";
-            $payload = ['contents' => [['parts' => [['text' => "Analysiere dieses YouTube-Video und erstelle ein vollständiges Transkript auf Deutsch. Extrahiere ALLES Gesprochene. Strukturiere in Absätze. Am Ende: 5 Kernaussagen.\n\n{$url}"]]]], 'generationConfig' => ['temperature' => 0.1, 'maxOutputTokens' => 8192]];
+
+            // Gemini 2.5 Flash — stabil, YouTube-nativ, bis Juni 2026+
+            $apiUrl = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={$geminiKey}";
+
+            // YouTube-URL als file_data \u00fcbergeben (nicht als Text!)
+            // Gemini versteht YouTube-URLs nativ \u00fcber file_data
+            $payload = [
+                'contents' => [[
+                    'parts' => [
+                        ['text' => "Analysiere dieses YouTube-Video und erstelle ein vollst\u00e4ndiges Transkript auf Deutsch. Extrahiere ALLES Gesprochene. Strukturiere in Abs\u00e4tze. Am Ende: 5 Kernaussagen."],
+                        ['file_data' => [
+                            'file_uri' => $url,
+                            'mime_type' => 'video/mp4',
+                        ]],
+                    ],
+                ]],
+                'generationConfig' => [
+                    'temperature' => 0.1,
+                    'maxOutputTokens' => 8192,
+                ],
+            ];
+
             $ch = curl_init($apiUrl);
-            curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_POSTFIELDS => json_encode($payload), CURLOPT_HTTPHEADER => ['Content-Type: application/json'], CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 120]);
-            $result = curl_exec($ch); $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE); $error = curl_error($ch); curl_close($ch);
+            curl_setopt_array($ch, [
+                CURLOPT_POST           => true,
+                CURLOPT_POSTFIELDS     => json_encode($payload),
+                CURLOPT_HTTPHEADER     => ['Content-Type: application/json'],
+                CURLOPT_RETURNTRANSFER => true,
+                CURLOPT_TIMEOUT        => 180, // 3 Min f\u00fcr lange Videos
+            ]);
+            $result = curl_exec($ch);
+            $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            $error = curl_error($ch);
+            curl_close($ch);
+
             if ($error) throw new \RuntimeException("Gemini cURL: {$error}");
-            if ($httpCode >= 400) throw new \RuntimeException("Gemini HTTP {$httpCode}");
+            if ($httpCode >= 400) {
+                $body = json_decode($result, true);
+                $msg = $body['error']['message'] ?? "HTTP {$httpCode}";
+                throw new \RuntimeException("Gemini: {$msg}");
+            }
+
             $data = json_decode($result, true);
             $text = $data['candidates'][0]['content']['parts'][0]['text'] ?? '';
             if (empty(trim($text))) throw new \RuntimeException('Gemini konnte das Video nicht verarbeiten.');
+
+            // Titel aus erstem Absatz ableiten
             $source = $this->db->queryOne("SELECT title FROM knowledge_sources WHERE id = ?", [$sourceId]);
-            if ($source && $source->title === 'YouTube Video') $this->db->execute("UPDATE knowledge_sources SET title = ? WHERE id = ?", [mb_substr(strtok($text, "\n"), 0, 200), $sourceId]);
+            if ($source && $source->title === 'YouTube Video') {
+                $this->db->execute("UPDATE knowledge_sources SET title = ? WHERE id = ?", [mb_substr(strtok($text, "\n"), 0, 200), $sourceId]);
+            }
+
             $this->db->execute("UPDATE knowledge_sources SET raw_text = ? WHERE id = ?", [$text, $sourceId]);
             $this->processSource($webappId, $sourceId, $text);
         } catch (\Exception $e) {
@@ -292,7 +337,7 @@ class RagService
     }
 
     /**
-     * Raw HTML einer URL laden (für Video-Erkennung + Text-Extraktion)
+     * Raw HTML einer URL laden (f\u00fcr Video-Erkennung + Text-Extraktion)
      */
     private function fetchRawHtml(string $url): string
     {
