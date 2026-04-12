@@ -1,9 +1,7 @@
 /**
- * glulando.de — Webinar PPTX Patch v2.2
- * v2.2: FIX "nichts passiert" nach Upload 100% — Server-Verarbeitung visuell + Timeout
- * v2.1: FIX close-button pollIv cleanup, FIX title not updated from input
- * v2.0: Slide-by-Slide Scripts, Wortanzahl-Auswahl, TTS/Voice-Auswahl,
- *        Video-Rendering + Progress, Bunny Upload
+ * glulando.de — Webinar PPTX Patch v2.3
+ * v2.3: Erweiterte Webinar-Laenge (bis 90 Min + freies Minutenfeld)
+ * v2.2: FIX "nichts passiert" nach Upload 100%
  */
 (function() {
     const origPage = window.PageAdminWebinars;
@@ -45,6 +43,16 @@
         _h() { return { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + localStorage.getItem('gl_token') }; },
         _esc(s) { return (s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); },
 
+        // v2.3: Ziel-Woerter aus Dropdown oder freiem Feld
+        _getTargetWords() {
+            const sel = document.getElementById('wpw-words')?.value || '3000';
+            if (sel === 'custom') {
+                const min = parseInt(document.getElementById('wpw-custom-min')?.value || '20');
+                return Math.max(500, Math.round(min * 150));
+            }
+            return parseInt(sel);
+        },
+
         _upload() {
             const body = document.getElementById('wpw-body');
             body.innerHTML = `<div id="wpw-dz" style="border:2px dashed var(--border-color,#d1d5db);border-radius:12px;padding:40px 24px;text-align:center">
@@ -71,42 +79,29 @@
             document.getElementById('wpw-prog').style.display = 'block';
             const fill = document.getElementById('wpw-fill'), text = document.getElementById('wpw-text');
             const fd = new FormData(); fd.append('file', file);
-            let uploadDone = false;
-            // v2.2: Animierte Punkte waehrend Server-Verarbeitung
-            let dotIv = null;
+            let uploadDone = false, dotIv = null;
             const startProcessingAnim = () => {
-                fill.style.width = '100%';
-                fill.style.transition = 'none';
+                fill.style.width = '100%'; fill.style.transition = 'none';
                 fill.style.background = 'linear-gradient(90deg, var(--primary,#6366f1) 30%, #a5b4fc 50%, var(--primary,#6366f1) 70%)';
-                fill.style.backgroundSize = '200% 100%';
-                fill.style.animation = 'wpw-shimmer 1.5s ease-in-out infinite';
+                fill.style.backgroundSize = '200% 100%'; fill.style.animation = 'wpw-shimmer 1.5s ease-in-out infinite';
                 if (!document.getElementById('wpw-shimmer-css')) {
                     const st = document.createElement('style'); st.id = 'wpw-shimmer-css';
                     st.textContent = '@keyframes wpw-shimmer{0%{background-position:200% 0}100%{background-position:-200% 0}}';
                     document.head.appendChild(st);
                 }
-                let dots = 0;
-                text.textContent = 'Folien werden analysiert';
+                let dots = 0; text.textContent = 'Folien werden analysiert';
                 dotIv = setInterval(() => { dots = (dots + 1) % 4; text.textContent = 'Folien werden analysiert' + '.'.repeat(dots); }, 600);
             };
             try {
                 const xhr = new XMLHttpRequest();
-                xhr.timeout = 300000; // v2.2: 5 Min Timeout
-                xhr.upload.onprogress = e => {
-                    if (e.lengthComputable) {
-                        const p = Math.round(e.loaded / e.total * 100);
-                        if (!uploadDone) { fill.style.width = p + '%'; text.textContent = 'Upload: ' + p + '%'; }
-                    }
-                };
-                // v2.2: Sobald Upload fertig → Verarbeitungs-Animation starten
+                xhr.timeout = 300000;
+                xhr.upload.onprogress = e => { if (e.lengthComputable && !uploadDone) { const p = Math.round(e.loaded/e.total*100); fill.style.width=p+'%'; text.textContent='Upload: '+p+'%'; } };
                 xhr.upload.onload = () => { uploadDone = true; startProcessingAnim(); };
                 const resp = await new Promise((res, rej) => {
                     xhr.onload = () => { try { res(JSON.parse(xhr.responseText)); } catch(e) { rej(new Error('Ung\u00fcltige Server-Antwort')); } };
                     xhr.onerror = () => rej(new Error('Upload fehlgeschlagen'));
-                    xhr.ontimeout = () => rej(new Error('Timeout \u2014 Server antwortet nicht (max. 5 Min)'));
-                    xhr.open('POST', '/api/v1/admin/pptx-course/upload');
-                    xhr.setRequestHeader('Authorization', 'Bearer ' + localStorage.getItem('gl_token'));
-                    xhr.send(fd);
+                    xhr.ontimeout = () => rej(new Error('Timeout (max. 5 Min)'));
+                    xhr.open('POST', '/api/v1/admin/pptx-course/upload'); xhr.setRequestHeader('Authorization', 'Bearer ' + localStorage.getItem('gl_token')); xhr.send(fd);
                 });
                 if (dotIv) clearInterval(dotIv);
                 if (!resp.success) throw new Error(resp.message);
@@ -114,12 +109,7 @@
                 fill.style.animation = 'none'; fill.style.background = '#22c55e'; fill.style.width = '100%';
                 text.textContent = '\u2705 ' + this.slides.length + ' Folien erkannt!';
                 setTimeout(() => this._showSlides(), 800);
-            } catch(e) {
-                if (dotIv) clearInterval(dotIv);
-                fill.style.animation = 'none'; fill.style.background = '#ef4444';
-                text.textContent = '\u274c ' + e.message;
-                document.getElementById('wpw-dz').style.display = '';
-            }
+            } catch(e) { if (dotIv) clearInterval(dotIv); fill.style.animation='none'; fill.style.background='#ef4444'; text.textContent='\u274c '+e.message; document.getElementById('wpw-dz').style.display=''; }
         },
 
         _showSlides() {
@@ -129,12 +119,19 @@
                 <span style="background:var(--primary-bg,#eef2ff);color:var(--primary,#6366f1);padding:4px 10px;border-radius:20px;font-size:12px;font-weight:600;white-space:nowrap">${n} Folien</span>
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px">
-                <select id="wpw-words" style="padding:6px 10px;border:1px solid var(--border-color,#d1d5db);border-radius:8px;font-size:13px;background:var(--bg-primary,#fff)">
-                    <option value="1500">~1.500 W. (~10 Min)</option>
-                    <option value="3000" selected>~3.000 W. (~20 Min)</option>
-                    <option value="5000">~5.000 W. (~35 Min)</option>
-                    <option value="8000">~8.000 W. (~55 Min)</option>
+                <select id="wpw-words" onchange="document.getElementById('wpw-custom-wrap').style.display=this.value==='custom'?'flex':'none'" style="padding:6px 10px;border:1px solid var(--border-color,#d1d5db);border-radius:8px;font-size:13px;background:var(--bg-primary,#fff)">
+                    <option value="1500">~10 Min</option>
+                    <option value="3000" selected>~20 Min</option>
+                    <option value="5000">~35 Min</option>
+                    <option value="8000">~55 Min</option>
+                    <option value="10500">~70 Min</option>
+                    <option value="13500">~90 Min</option>
+                    <option value="custom">Eigene L&auml;nge...</option>
                 </select>
+                <div id="wpw-custom-wrap" style="display:none;align-items:center;gap:4px">
+                    <input type="number" id="wpw-custom-min" min="5" max="180" value="45" style="width:60px;padding:6px 8px;border:1px solid var(--border-color,#d1d5db);border-radius:8px;font-size:13px;text-align:center">
+                    <span style="font-size:12px;color:var(--text-tertiary,#9ca3af)">Min</span>
+                </div>
                 <button id="wpw-gen" style="padding:6px 14px;border:1px solid var(--border-color,#d1d5db);border-radius:8px;font-size:13px;font-weight:500;cursor:pointer;background:var(--bg-secondary,#f9fafb)">&#x1F916; Scripts generieren</button>
             </div>
             <div id="wpw-gen-prog" style="display:none;margin-bottom:10px">
@@ -179,13 +176,12 @@
             const fill = document.getElementById('wpw-gen-fill'), status = document.getElementById('wpw-gen-status');
             if (btn) { btn.disabled=true; btn.textContent='\u23f3 Generiere...'; }
             if (pw) pw.style.display='block';
-            const totalWords = parseInt(document.getElementById('wpw-words')?.value||'3000');
-            const n = this.slides.length, wps = Math.round(totalWords/n), token = localStorage.getItem('gl_token');
+            const totalWords = this._getTargetWords();
+            const n = this.slides.length, wps = Math.round(totalWords/n);
             let totalGen=0, done=0, failed=0;
-
             for (let i=0; i<n; i++) {
                 const sn = this.slides[i].slide_number||(i+1);
-                if (status) status.textContent = `Folie ${sn}/${n}...`;
+                if (status) status.textContent = `Folie ${sn}/${n} (~${wps} W/Folie)...`;
                 if (fill) fill.style.width = Math.round((i/n)*100)+'%';
                 try {
                     const r = await fetch(`/api/v1/admin/pptx-course/generate-script-single/${this.jobId}/${sn}`, {
@@ -201,10 +197,10 @@
                 } catch(e) { failed++; }
             }
             if (fill) fill.style.width='100%';
-            if (status) status.textContent = `Fertig! ${totalGen.toLocaleString('de')} W\u00f6rter` + (failed>0?` (${failed} fehlgeschlagen)`:'');
+            if (status) status.textContent = `Fertig! ${totalGen.toLocaleString('de')} W\u00f6rter (~${Math.round(totalGen/150)} Min)` + (failed>0?` (${failed} fehlgeschlagen)`:'');
             if (btn) { btn.disabled=false; btn.textContent='\uD83E\uDD16 Scripts neu generieren'; }
             this._updateWInfo();
-            window.showToast?.(`${done}/${n} Scripts (~${totalGen.toLocaleString('de')} W.)`, failed>0?'warning':'success');
+            window.showToast?.(`${done}/${n} Scripts (~${Math.round(totalGen/150)} Min)`, failed>0?'warning':'success');
         },
 
         async _saveSlides() {
@@ -281,9 +277,7 @@
             const voice = document.getElementById('wpw-voice')?.value;
             if (!voice) { window.showToast?.('Bitte Voice w\u00e4hlen','error'); return; }
             try {
-                const r = await fetch(`/api/v1/admin/pptx-course/start-render/${this.jobId}`, {
-                    method:'POST', headers:this._h(), body:JSON.stringify({ tts_provider:prov, voice_id:voice })
-                });
+                const r = await fetch(`/api/v1/admin/pptx-course/start-render/${this.jobId}`, { method:'POST', headers:this._h(), body:JSON.stringify({ tts_provider:prov, voice_id:voice }) });
                 const j = await r.json(); if (!j.success) throw new Error(j.message);
                 this.renderJobId = j.data.render_job_id;
                 this._showProgress(j.data.slides_to_render);
@@ -295,16 +289,10 @@
                 <div id="wpw-spinner" style="font-size:48px;margin-bottom:12px;animation:wpw-spin 2s linear infinite">&#9881;</div>
                 <h3 style="margin:0 0 8px">Webinar-Video wird erstellt...</h3>
                 <p id="wpw-rstatus" style="color:var(--text-tertiary,#9ca3af);font-size:13px">Starte...</p>
-                <div style="height:6px;background:var(--bg-tertiary,#e5e7eb);border-radius:3px;overflow:hidden;margin:16px 0">
-                    <div id="wpw-rfill" style="height:100%;background:var(--primary,#6366f1);border-radius:3px;width:0;transition:width .3s"></div>
-                </div>
+                <div style="height:6px;background:var(--bg-tertiary,#e5e7eb);border-radius:3px;overflow:hidden;margin:16px 0"><div id="wpw-rfill" style="height:100%;background:var(--primary,#6366f1);border-radius:3px;width:0;transition:width .3s"></div></div>
                 <p id="wpw-rdetail" style="color:var(--text-tertiary,#9ca3af);font-size:12px"></p>
             </div>`;
-            if (!document.getElementById('wpw-spin-css')) {
-                const s = document.createElement('style'); s.id='wpw-spin-css';
-                s.textContent='@keyframes wpw-spin{from{transform:rotate(0)}to{transform:rotate(360deg)}}';
-                document.head.appendChild(s);
-            }
+            if (!document.getElementById('wpw-spin-css')) { const s=document.createElement('style');s.id='wpw-spin-css';s.textContent='@keyframes wpw-spin{from{transform:rotate(0)}to{transform:rotate(360deg)}}';document.head.appendChild(s); }
             this.pollIv = setInterval(() => this._poll(), 5000);
             setTimeout(() => this._poll(), 2000);
         },
@@ -317,16 +305,8 @@
                 const d = j.data, fill = document.getElementById('wpw-rfill'), st = document.getElementById('wpw-rstatus'), det = document.getElementById('wpw-rdetail');
                 if (fill) fill.style.width=d.percent+'%';
                 if (det) det.textContent=`${d.done}/${d.total} fertig`+(d.failed>0?` \u00b7 ${d.failed} fehlgeschlagen`:'');
-                if (d.status==='completed') {
-                    clearInterval(this.pollIv); this.pollIv = null;
-                    if (fill) fill.style.width='100%'; if (st) st.textContent='Alle Videos fertig!';
-                    const sp=document.getElementById('wpw-spinner'); if(sp){sp.style.animation='none';sp.textContent='\u2705';}
-                    setTimeout(() => this._showDone(), 1500);
-                } else if (d.status==='failed') {
-                    clearInterval(this.pollIv); this.pollIv = null;
-                    if(st) st.textContent='Rendering fehlgeschlagen';
-                    const sp=document.getElementById('wpw-spinner'); if(sp){sp.style.animation='none';sp.textContent='\u274c';}
-                }
+                if (d.status==='completed') { clearInterval(this.pollIv); this.pollIv=null; if(fill)fill.style.width='100%'; if(st)st.textContent='Alle Videos fertig!'; const sp=document.getElementById('wpw-spinner');if(sp){sp.style.animation='none';sp.textContent='\u2705';} setTimeout(()=>this._showDone(),1500); }
+                else if (d.status==='failed') { clearInterval(this.pollIv); this.pollIv=null; if(st)st.textContent='Rendering fehlgeschlagen'; const sp=document.getElementById('wpw-spinner');if(sp){sp.style.animation='none';sp.textContent='\u274c';} }
             } catch(e){}
         },
 
