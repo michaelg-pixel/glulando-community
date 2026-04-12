@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando.de — Async Job Runner v1.2
+ * glulando.de — Async Job Runner v1.3
+ * v1.3: pptx_parse als bekannten Typ — wird synchron vom Controller verarbeitet,
+ *       Cron markiert nur als completed wenn noch pending (Fallback)
  * v1.2: Lock-Timeout auf 30 Min fuer lange PPTX-Renders, set_time_limit(0)
  * v1.1: Standalone-faehig — kann direkt als Cron oder aus run.php aufgerufen werden
  * Verarbeitet async_jobs Queue (pptx_render, vsl_render)
@@ -55,14 +57,15 @@ function runAsyncJobWorker(): void
         set_time_limit(0);
         ignore_user_abort(true);
 
-        // Stuck Jobs zuruecksetzen (>45 Min processing)
+        // Stuck Jobs zuruecksetzen (>45 Min processing) — aber NICHT pptx_parse (synchron)
         $db->execute(
-            "UPDATE async_jobs SET status = 'pending' WHERE status = 'processing' AND started_at < DATE_SUB(NOW(), INTERVAL 45 MINUTE)"
+            "UPDATE async_jobs SET status = 'pending' WHERE status = 'processing' AND job_type != 'pptx_parse' AND started_at < DATE_SUB(NOW(), INTERVAL 45 MINUTE)"
         );
 
         // Max 1 Render-Job gleichzeitig (CPU-intensiv)
+        // v1.3: pptx_parse ausschliessen — wird synchron vom Controller verarbeitet
         $jobs = $db->query(
-            "SELECT * FROM async_jobs WHERE status = 'pending' AND attempts < max_attempts ORDER BY created_at ASC LIMIT 1"
+            "SELECT * FROM async_jobs WHERE status = 'pending' AND job_type != 'pptx_parse' AND attempts < max_attempts ORDER BY created_at ASC LIMIT 1"
         );
 
         if (empty($jobs)) { @unlink($lockFile); return; }
