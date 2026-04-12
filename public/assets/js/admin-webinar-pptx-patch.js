@@ -27,7 +27,7 @@
             o.style.cssText = 'position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;opacity:0;transition:opacity .3s';
             o.innerHTML = `<div style="width:min(95vw,560px);max-height:90vh;display:flex;flex-direction:column;background:var(--bg-primary,#fff);border-radius:16px;box-shadow:0 24px 64px rgba(0,0,0,.3);overflow:hidden">
                 <div style="display:flex;align-items:center;justify-content:space-between;padding:14px 18px;border-bottom:1px solid var(--border-color,#e5e7eb)">
-                    <div style="display:flex;align-items:center;gap:8px;font-weight:600;font-size:15px"><span style="font-size:20px">&#127897;</span>Webinar aus PowerPoint</div>
+                    <div style="display:flex;align-items:center;gap:8px;font-weight:600;font-size:15px"><span style="font-size:20px">&#127897;</span>Webinar aus PDF/PowerPoint</div>
                     <button onclick="WPW.close()" style="background:none;border:none;font-size:22px;cursor:pointer;color:var(--text-secondary,#666)">&times;</button>
                 </div>
                 <div id="wpw-body" style="flex:1;overflow-y:auto;padding:18px;-webkit-overflow-scrolling:touch"></div>
@@ -45,9 +45,9 @@
             const body = document.getElementById('wpw-body');
             body.innerHTML = `<div id="wpw-dz" style="border:2px dashed var(--border-color,#d1d5db);border-radius:12px;padding:40px 24px;text-align:center">
                 <div style="font-size:40px;margin-bottom:8px">&#128193;</div>
-                <p><strong>PowerPoint f&uuml;r dein Webinar</strong></p>
-                <p style="color:var(--text-tertiary,#9ca3af);font-size:13px">PPTX hierher ziehen oder klicken</p>
-                <input type="file" id="wpw-file" accept=".pptx,.ppt" style="display:none">
+                <p><strong>PDF oder PowerPoint f&uuml;r dein Webinar</strong></p>
+                <p style="color:var(--text-tertiary,#9ca3af);font-size:13px">PDF oder PPTX hierher ziehen</p>
+                <input type="file" id="wpw-file" accept=".pdf,.pptx,.ppt" style="display:none">
                 <button onclick="document.getElementById('wpw-file').click()" style="margin-top:12px;padding:8px 20px;background:var(--primary,#6366f1);color:#fff;border:none;border-radius:8px;font-size:14px;font-weight:600;cursor:pointer">Datei w&auml;hlen</button>
             </div>
             <div id="wpw-prog" style="display:none;text-align:center;padding:20px 0">
@@ -61,7 +61,7 @@
             fi.addEventListener('change', () => { if (fi.files[0]) this._doUpload(fi.files[0]); });
         },
         async _doUpload(file) {
-            if (!file.name.toLowerCase().match(/\.pptx?$/)) { window.showToast?.('Nur PPTX','error'); return; }
+            if (!file.name.toLowerCase().match(/\.pptx?$/)) { window.showToast?.('Nur PDF oder PPTX','error'); return; }
             document.getElementById('wpw-dz').style.display = 'none';
             document.getElementById('wpw-prog').style.display = 'block';
             const fill = document.getElementById('wpw-fill'), text = document.getElementById('wpw-text');

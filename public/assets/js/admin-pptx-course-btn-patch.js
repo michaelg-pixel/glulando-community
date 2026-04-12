@@ -1,6 +1,6 @@
 /**
  * glulando.de — PPTX Button Patch v1.0
- * F&uuml;gt den "PowerPoint hochladen" Button auf der Kursseite hinzu
+ * F&uuml;gt den "PDF hochladen" Button auf der Kursseite hinzu
  */
 (function() {
     const origPage = window.PageAdminCoursesMobile;
@@ -29,7 +29,7 @@
             pptxEmpty.id = 'cw-empty-pptx';
             pptxEmpty.className = 'btn btn-lg';
             pptxEmpty.style.cssText = 'font-size:16px;padding:14px 32px;border-radius:14px;background:linear-gradient(135deg,#F59E0B,#D97706);color:#fff;border:none';
-            pptxEmpty.textContent = '\uD83D\uDCCA PowerPoint hochladen';
+            pptxEmpty.textContent = '\uD83D\uDCCA PDF hochladen';
             pptxEmpty.addEventListener('click', function() {
                 if (window.PptxCourseWizard) PptxCourseWizard.open();
             });
