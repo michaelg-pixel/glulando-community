@@ -1,13 +1,22 @@
 <?php
 /**
- * routes-countdown-posts.php v1.3
- * v1.3: Back to simple routes — controller handles auth internally
+ * routes-countdown-posts.php v2.0
+ * v2.0: FIX — full /api/v1/ prefix + AuthMiddleware via group
  */
 
 use Glulando\Controllers\CountdownPostController;
+use Glulando\Middleware\AuthMiddleware;
+use Glulando\Middleware\RoleMiddleware;
 
-return function (\Glulando\Core\Router $router) {
-    $router->get('/community/countdown-posts',        [CountdownPostController::class, 'active']);
-    $router->post('/community/countdown-posts/{id}',  [CountdownPostController::class, 'set']);
-    $router->delete('/community/countdown-posts/{id}',[CountdownPostController::class, 'remove']);
+return function ($router) {
+    // Member + Admin: aktive Countdowns lesen
+    $router->group('/api/v1/community', function ($r) {
+        $r->get('/countdown-posts', [CountdownPostController::class, 'active']);
+    }, [new AuthMiddleware()]);
+
+    // Admin only: Countdown setzen/entfernen
+    $router->group('/api/v1/community/countdown-posts', function ($r) {
+        $r->post('/{id}', [CountdownPostController::class, 'set']);
+        $r->delete('/{id}', [CountdownPostController::class, 'remove']);
+    }, [new AuthMiddleware(), RoleMiddleware::admin()]);
 };
