@@ -1,9 +1,8 @@
 <?php
 /**
- * glulando.de — PPTX Course Controller v2.5
- * v2.5: --no-images beim Upload (Text-Only in <2s, kein Cloudflare-Timeout)
- *       Bilder werden separat via Re-Parse generiert
- * v2.4: FIX Race-Condition — Job als 'processing', try-catch
+ * glulando.de — PPTX Course Controller v2.6
+ * v2.6: Background image generation via exec() — upload returns in <5s
+ * v2.5: --no-images beim Upload (Text-Only, kein Cloudflare-Timeout)
  */
 
 namespace Glulando\Controllers;
@@ -49,7 +48,6 @@ class PptxCourseController
         );
 
         try {
-            // v2.5: --no-images fuer schnellen Upload (<2 Sek statt 2-5 Min)
             $slides = $this->parsePptx($targetPath, $wid, (int)$jobId, $file['name'], true);
         } catch (\Throwable $e) {
             error_log("[PPTX Upload] Job {$jobId} Exception: " . $e->getMessage());
@@ -58,12 +56,16 @@ class PptxCourseController
             return;
         }
 
-        $imgCount = 0;
-        foreach ($slides as $s) { if (!empty($s->slide_image_url)) $imgCount++; }
         $this->db->execute("UPDATE async_jobs SET status='completed', result=?, completed_at=NOW() WHERE id=?",
-            [json_encode(['slide_count'=>count($slides),'images_extracted'=>$imgCount]), $jobId]);
+            [json_encode(['slide_count'=>count($slides),'images_extracted'=>0,'images_pending'=>true]), $jobId]);
+
+        // v2.6: Starte Bildgenerierung im Hintergrund (LibreOffice, 2-5 Min)
+        $bgScript = dirname(__DIR__, 2) . '/scripts/pptx-bg-images.php';
+        $phpBin = PHP_BINARY ?: '/usr/bin/php8.5';
+        exec(sprintf('%s %s %d %d >> /tmp/pptx-bg.log 2>&1 &', escapeshellarg($phpBin), escapeshellarg($bgScript), $jobId, $wid));
+
         Response::success(['job_id'=>(int)$jobId,'slides'=>$slides,'course_title'=>pathinfo($file['name'],PATHINFO_FILENAME),
-            'slide_count'=>count($slides),'images_extracted'=>$imgCount], 'PPTX erfolgreich geparst.');
+            'slide_count'=>count($slides),'images_extracted'=>0,'images_pending'=>true], 'PPTX erfolgreich geparst. Bilder werden im Hintergrund generiert.');
     }
 
     public function reParse(array $params = []): void
@@ -71,33 +73,11 @@ class PptxCourseController
         $this->auth(); $wid = $this->wid(); $jobId = (int)($params['jobId'] ?? 0);
         $job = $this->db->queryOne("SELECT * FROM async_jobs WHERE id=? AND webapp_id=? AND job_type='pptx_parse'", [$jobId, $wid]);
         if (!$job) { Response::error('Job nicht gefunden.', 404); return; }
-        $payload = json_decode($job->payload, true) ?: [];
-        $filePath = $payload['file_path'] ?? '';
-        if (!$filePath || !file_exists($filePath)) { Response::error('PPTX-Datei nicht mehr vorhanden: ' . basename($filePath), 404); return; }
-        $od = $_SERVER['DOCUMENT_ROOT'] . "/uploads/{$wid}/slides/{$jobId}";
-        if (!is_dir($od)) mkdir($od, 0755, true);
-        $sp = dirname(__DIR__, 2) . '/scripts/parse-pptx.py';
-        $descriptors = [0 => ['pipe','r'], 1 => ['pipe','w'], 2 => ['pipe','w']];
-        // Re-Parse MIT Bildern (kein --no-images)
-        $proc = proc_open(sprintf('python3 %s %s %s', escapeshellarg($sp), escapeshellarg($filePath), escapeshellarg($od)), $descriptors, $pipes);
-        if (!is_resource($proc)) { Response::error('Python-Prozess konnte nicht gestartet werden.', 500); return; }
-        $stdout = stream_get_contents($pipes[1]); fclose($pipes[1]);
-        $stderr = stream_get_contents($pipes[2]); fclose($pipes[2]);
-        proc_close($proc);
-        $parsed = json_decode($stdout, true);
-        if (!$parsed || !is_array($parsed)) {
-            Response::error('Re-Parse fehlgeschlagen. stderr: ' . mb_substr($stderr, 0, 500), 500); return;
-        }
-        $updated = 0;
-        foreach ($parsed as $sl) {
-            $num = (int)($sl['slide_number'] ?? 0);
-            $img = (!empty($sl['image_file']) && file_exists($sl['image_file'])) ? "/uploads/{$wid}/slides/{$jobId}/" . basename($sl['image_file']) : null;
-            if ($img && $num > 0) {
-                $this->db->execute("UPDATE course_slides SET slide_image_url=? WHERE job_id=? AND webapp_id=? AND slide_number=?", [$img, $jobId, $wid, $num]);
-                $updated++;
-            }
-        }
-        Response::success(['updated' => $updated, 'total' => count($parsed), 'stderr' => $stderr], "{$updated} Slide-Bilder aktualisiert.");
+        // v2.6: Auch Re-Parse async starten
+        $bgScript = dirname(__DIR__, 2) . '/scripts/pptx-bg-images.php';
+        $phpBin = PHP_BINARY ?: '/usr/bin/php8.5';
+        exec(sprintf('%s %s %d %d >> /tmp/pptx-bg.log 2>&1 &', escapeshellarg($phpBin), escapeshellarg($bgScript), $jobId, $wid));
+        Response::success(['status' => 'started', 'message' => 'Bildgenerierung gestartet'], 'Bilder werden im Hintergrund generiert.');
     }
 
     private function parseSize(string $size): int
@@ -107,7 +87,9 @@ class PptxCourseController
     public function getSlides(array $params = []): void
     { $this->auth(); $wid=$this->wid(); $jobId=(int)($params['jobId']??0);
       $slides=$this->db->query("SELECT * FROM course_slides WHERE job_id=? AND webapp_id=? ORDER BY slide_number ASC",[$jobId,$wid]);
-      Response::success(['slides'=>$slides?:[],'count'=>count($slides?:[])]); }
+      $hasImages = false;
+      foreach ($slides ?: [] as $s) { if (!empty($s->slide_image_url)) { $hasImages = true; break; } }
+      Response::success(['slides'=>$slides?:[],'count'=>count($slides?:[]),'has_images'=>$hasImages]); }
 
     public function updateSlides(array $params = []): void
     { $this->auth(); $wid=$this->wid(); $jobId=(int)($params['jobId']??0);
@@ -199,13 +181,7 @@ class PptxCourseController
         }
         $this->db->execute("UPDATE courses SET video_ids=? WHERE id=?", [json_encode($videoIds), $courseId]);
         $thumbUrl = null;
-        try {
-            $coverResult = CourseBoxCoverService::generate($title, mb_substr($input['description']??'',0,120));
-            if ($coverResult['success'] ?? false) {
-                $thumbUrl = $coverResult['url'];
-                $this->db->execute("UPDATE courses SET thumbnail_url=? WHERE id=?", [$thumbUrl, $courseId]);
-            }
-        } catch (\Throwable $e) {}
+        try { $cr = CourseBoxCoverService::generate($title, mb_substr($input['description']??'',0,120)); if ($cr['success'] ?? false) { $thumbUrl=$cr['url']; $this->db->execute("UPDATE courses SET thumbnail_url=? WHERE id=?",[$thumbUrl,$courseId]); } } catch (\Throwable $e) {}
         Response::success(['course_id'=>(int)$courseId,'title'=>$title,'modules'=>count($modules),'lessons'=>count($slides),'thumbnail_url'=>$thumbUrl],'Kurs erstellt.');
     }
 
@@ -240,63 +216,34 @@ class PptxCourseController
       $failed=(int)($this->db->queryOne("SELECT COUNT(*) as cnt FROM course_slides WHERE job_id=? AND webapp_id=? AND status='failed'",[$pjid,$wid])->cnt??0);
       Response::success(['status'=>$job->status,'total'=>$total,'done'=>$done,'failed'=>$failed,'percent'=>$total>0?round(($done/$total)*100):0]); }
 
-    // v2.5: $noImages-Parameter — beim Upload true, beim Re-Parse false
     private function parsePptx(string $fp, int $wid, int $jobId, string $on, bool $noImages = false): array
     {
         $od = $_SERVER['DOCUMENT_ROOT'] . "/uploads/{$wid}/slides/{$jobId}";
         if (!is_dir($od)) mkdir($od, 0755, true);
         $sp = dirname(__DIR__, 2) . '/scripts/parse-pptx.py';
-
-        // v2.5: --no-images beim Upload fuer schnelle Antwort
         $cmd = sprintf('python3 %s %s %s', escapeshellarg($sp), escapeshellarg($fp), escapeshellarg($od));
         if ($noImages) $cmd .= ' --no-images';
-
         $descriptors = [0 => ['pipe','r'], 1 => ['pipe','w'], 2 => ['pipe','w']];
         $proc = proc_open($cmd, $descriptors, $pipes);
-
         $stdout = ''; $stderr = '';
-        if (is_resource($proc)) {
-            $stdout = stream_get_contents($pipes[1]); fclose($pipes[1]);
-            $stderr = stream_get_contents($pipes[2]); fclose($pipes[2]);
-            proc_close($proc);
-        }
-
-        if ($stderr) {
-            error_log("[PPTX Parser] Job {$jobId}: {$stderr}");
-        }
-
+        if (is_resource($proc)) { $stdout = stream_get_contents($pipes[1]); fclose($pipes[1]); $stderr = stream_get_contents($pipes[2]); fclose($pipes[2]); proc_close($proc); }
+        if ($stderr) error_log("[PPTX Parser] Job {$jobId}: {$stderr}");
         $parsed = json_decode($stdout, true);
-
         if (!$parsed || !is_array($parsed)) {
             error_log("[PPTX Parser] Job {$jobId}: JSON-Parse fehlgeschlagen. stdout=" . mb_substr($stdout, 0, 200));
-            $this->db->insert(
-                "INSERT INTO course_slides (webapp_id,job_id,original_filename,slide_number,lesson_title,module_title,status) VALUES (?,?,?,1,?,'Einleitung','parsed')",
-                [$wid, $jobId, $on, pathinfo($on, PATHINFO_FILENAME)]
-            );
+            $this->db->insert("INSERT INTO course_slides (webapp_id,job_id,original_filename,slide_number,lesson_title,module_title,status) VALUES (?,?,?,1,?,'Einleitung','parsed')", [$wid, $jobId, $on, pathinfo($on, PATHINFO_FILENAME)]);
             return $this->db->query("SELECT * FROM course_slides WHERE job_id=? AND webapp_id=? ORDER BY slide_number", [$jobId, $wid]) ?: [];
         }
-
-        $imgCount = 0;
         foreach ($parsed as $i => $sl) {
-            $img = null;
-            if (!empty($sl['image_file']) && file_exists($sl['image_file'])) {
-                $img = "/uploads/{$wid}/slides/{$jobId}/" . basename($sl['image_file']);
-                $imgCount++;
-            }
-            $modTitle = $sl['module'] ?? 'Modul ' . ((int)floor($i / 3) + 1);
-            $textContent = $sl['text'] ?? null;
-            $this->db->insert(
-                "INSERT INTO course_slides (webapp_id,job_id,original_filename,slide_number,slide_image_url,speaker_notes,text_content,lesson_title,module_title,status) VALUES (?,?,?,?,?,?,?,?,?,'parsed')",
-                [$wid, $jobId, $on, $i + 1, $img, $sl['notes'] ?? null, $textContent, $sl['title'] ?? ("Folie " . ($i + 1)), $modTitle]
-            );
+            $img = (!empty($sl['image_file']) && file_exists($sl['image_file'])) ? "/uploads/{$wid}/slides/{$jobId}/" . basename($sl['image_file']) : null;
+            $this->db->insert("INSERT INTO course_slides (webapp_id,job_id,original_filename,slide_number,slide_image_url,speaker_notes,text_content,lesson_title,module_title,status) VALUES (?,?,?,?,?,?,?,?,?,'parsed')",
+                [$wid, $jobId, $on, $i + 1, $img, $sl['notes'] ?? null, $sl['text'] ?? null, $sl['title'] ?? ("Folie " . ($i + 1)), $sl['module'] ?? 'Modul ' . ((int)floor($i / 3) + 1)]);
         }
-
         return $this->db->query("SELECT * FROM course_slides WHERE job_id=? AND webapp_id=? ORDER BY slide_number", [$jobId, $wid]) ?: [];
     }
 
     private function getAllAiConfigs(int $wid): array
     { $c=[]; foreach(['gemini','openai','anthropic'] as $s){try{$k=IntegrationKeyHelper::getKey($s,$wid);if(!empty($k))$c[]=['key'=>$k,'provider'=>$s];}catch(\RuntimeException $e){}} return $c; }
-
     private function callAi(string $k,string $p,string $pr,int $mt=8000):?array{return $p==='gemini'?$this->callGemini($k,$pr,$mt):($p==='anthropic'?$this->callAnthropicArr($k,$pr,$mt):$this->callOpenAi($k,$pr,$mt));}
     private function callAiSingle(string $k,string $p,string $pr,int $mt=4000):?array
     { if($p==='gemini')$r=$this->callGeminiRaw($k,$pr,$mt);elseif($p==='anthropic')$r=$this->callAnthropicRaw($k,$pr,$mt);else $r=$this->callOpenAiRaw($k,$pr,$mt);
