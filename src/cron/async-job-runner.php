@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Async Job Runner v1.1
+ * glulando.de — Async Job Runner v1.2
+ * v1.2: Lock-Timeout auf 30 Min fuer lange PPTX-Renders, set_time_limit(0)
  * v1.1: Standalone-faehig — kann direkt als Cron oder aus run.php aufgerufen werden
  * Verarbeitet async_jobs Queue (pptx_render, vsl_render)
  *
@@ -43,29 +44,30 @@ function runAsyncJobWorker(): void
 
         $db = \Glulando\Core\Database::getInstance();
 
-        // Lock — nur 1 Worker gleichzeitig
+        // v1.2: Lock auf 30 Min — PPTX-Renders brauchen laenger
         $lockFile = sys_get_temp_dir() . '/gl_async_worker.lock';
-        if (file_exists($lockFile) && (time() - filemtime($lockFile)) < 600) {
-            return; // Anderer Worker laeuft noch (max 10 Min)
+        if (file_exists($lockFile) && (time() - filemtime($lockFile)) < 1800) {
+            return;
         }
         touch($lockFile);
 
-        // Stuck Jobs zuruecksetzen (>30 Min processing)
+        // v1.2: Kein Zeitlimit fuer CLI
+        set_time_limit(0);
+        ignore_user_abort(true);
+
+        // Stuck Jobs zuruecksetzen (>45 Min processing)
         $db->execute(
-            "UPDATE async_jobs SET status = 'pending' WHERE status = 'processing' AND started_at < DATE_SUB(NOW(), INTERVAL 30 MINUTE)"
+            "UPDATE async_jobs SET status = 'pending' WHERE status = 'processing' AND started_at < DATE_SUB(NOW(), INTERVAL 45 MINUTE)"
         );
 
-        // Max 2 Jobs pro Durchlauf
+        // Max 1 Render-Job gleichzeitig (CPU-intensiv)
         $jobs = $db->query(
-            "SELECT * FROM async_jobs WHERE status = 'pending' AND attempts < max_attempts ORDER BY created_at ASC LIMIT 2"
+            "SELECT * FROM async_jobs WHERE status = 'pending' AND attempts < max_attempts ORDER BY created_at ASC LIMIT 1"
         );
 
         if (empty($jobs)) { @unlink($lockFile); return; }
 
         echo "  AsyncJobs: " . count($jobs) . " pending\n";
-
-        // job-worker.php Funktionen laden (enthaelt processVslRender)
-        $jobWorker = dirname(__DIR__, 2) . '/scripts/job-worker.php';
 
         foreach ($jobs as $job) {
             $jobId = (int)$job->id;
@@ -75,6 +77,9 @@ function runAsyncJobWorker(): void
                 "UPDATE async_jobs SET status = 'processing', started_at = NOW(), attempts = attempts + 1 WHERE id = ?",
                 [$jobId]
             );
+
+            // v1.2: Lock regelmaessig erneuern damit kein zweiter Worker startet
+            touch($lockFile);
 
             try {
                 $payload = json_decode($job->payload, true) ?: [];
@@ -94,7 +99,7 @@ function runAsyncJobWorker(): void
                         "UPDATE async_jobs SET status = 'completed', result = ?, completed_at = NOW() WHERE id = ?",
                         [json_encode($result), $jobId]
                     );
-                    echo "  ✅ Job #{$jobId}: OK\n";
+                    echo "  Job #{$jobId}: OK\n";
                 } else {
                     $err = $result['error'] ?? 'Unbekannter Fehler';
                     $attempts = (int)$job->attempts + 1;
@@ -103,14 +108,14 @@ function runAsyncJobWorker(): void
                         "UPDATE async_jobs SET status = ?, error_message = ? WHERE id = ?",
                         [$newStatus, $err, $jobId]
                     );
-                    echo "  ❌ Job #{$jobId}: {$err}\n";
+                    echo "  Job #{$jobId}: {$err}\n";
                 }
             } catch (\Throwable $e) {
                 $db->execute(
                     "UPDATE async_jobs SET status = 'failed', error_message = ? WHERE id = ?",
                     [$e->getMessage(), $jobId]
                 );
-                echo "  💥 Job #{$jobId}: {$e->getMessage()}\n";
+                echo "  Job #{$jobId} Exception: {$e->getMessage()}\n";
             }
         }
 
