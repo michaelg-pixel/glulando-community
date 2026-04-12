@@ -1,9 +1,7 @@
 /**
- * member-wa-feed-cards-patch.js v5.8
+ * member-wa-feed-cards-patch.js v5.9
+ * v5.9: Admin video upload limit 500MB (member bleibt 50MB)
  * v5.8: Admin Countdown + CTA buttons inline im Composer
- * v5.7: Pagination — "Mehr laden" Button nach Posts
- * v5.6: Umlaut-Fix in Credit-Beschreibung
- * v5.5: Credit-Integration — Balance-Check, Kosten-Anzeige, Deduct nach Upload, Vorschau
  */
 (function(){
 'use strict';
@@ -138,7 +136,7 @@ function showPreview(url,type){
 
 async function handleUpload(file,type){
  if(!file)return;
- var maxMB=type==='video'?50:5;
+ var maxMB=type==='video'?(isAdm()?500:50):5;
  if(file.size>maxMB*1024*1024){Toast.error('Max '+maxMB+' MB');return;}
  var cost=UPLOAD_COSTS[type]||1;
  try{
