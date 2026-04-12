@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Tool Generator Controller v1.2
+ * glulando.de — Tool Generator Controller v1.3
+ * v1.3: FIX generateSlug (Umlaute), FIX return nach Validation-Errors
  * v1.2: + renderPublic (oeffentliche Tool-Anzeige fuer Embed/iFrame)
  * v1.1: + linked_course_id + tool_type im generate, + listCourses Endpoint
  */
@@ -29,7 +30,6 @@ class ToolGeneratorController
 
     /**
      * GET /tool/{id} — Oeffentliche Tool-Anzeige (Embed/iFrame)
-     * Kein Auth noetig, zaehlt Views
      */
     public function renderPublic(array $params = []): void
     {
@@ -47,7 +47,6 @@ class ToolGeneratorController
             exit;
         }
 
-        // View-Counter erhoehen (async, kein Fehler wenn es nicht klappt)
         try {
             $this->db->execute("UPDATE generated_tools SET views = views + 1 WHERE id = ?", [$id]);
         } catch (\Throwable $e) { /* ignore */ }
@@ -75,15 +74,17 @@ class ToolGeneratorController
 
         if (empty($prompt) || mb_strlen($prompt) < 10) {
             Response::error('Beschreibe dein Tool in mindestens 10 Zeichen.', 422);
+            return;
         }
 
         $cost = $this->credits->getCost(self::FEATURE_KEY);
         if ($cost <= 0) { $cost = 5; }
         if (!$this->credits->hasCredits($user->sub, $webapp->id, $cost)) {
-            Response::error("Nicht genug Credits. Ben\u00f6tigt: $cost.", 402, [
+            Response::error("Nicht genug Credits. Benoetigt: $cost.", 402, [
                 'required' => $cost,
                 'balance'  => $this->credits->getBalance($user->sub, $webapp->id),
             ]);
+            return;
         }
 
         $settings = $this->db->queryOne(
@@ -168,7 +169,8 @@ class ToolGeneratorController
         $cost = $this->credits->getCost(self::FEATURE_KEY);
         if ($cost <= 0) { $cost = 5; }
         if (!$this->credits->hasCredits($user->sub, $webapp->id, $cost)) {
-            Response::error("Nicht genug Credits. Ben\u00f6tigt: $cost.", 402);
+            Response::error("Nicht genug Credits. Benoetigt: $cost.", 402);
+            return;
         }
 
         $settings = $this->db->queryOne("SELECT primary_color, community_name FROM webapps WHERE id = ?", [$webapp->id]);
@@ -232,7 +234,7 @@ class ToolGeneratorController
             [$courseId ?: null, $id]
         );
 
-        Response::success(null, $courseId ? 'Mit Kurs verkn\u00fcpft.' : 'Verkn\u00fcpfung entfernt.');
+        Response::success(null, $courseId ? 'Mit Kurs verknuepft.' : 'Verknuepfung entfernt.');
     }
 
     /**
@@ -319,7 +321,7 @@ class ToolGeneratorController
         }
 
         $this->db->execute("DELETE FROM generated_tools WHERE id = ?", [$id]);
-        Response::success(null, 'Tool gel\u00f6scht.');
+        Response::success(null, 'Tool geloescht.');
     }
 
     // ─── Helpers ─────────────────────────────────────────
@@ -369,7 +371,12 @@ PROMPT;
     private function generateSlug(string $text): string
     {
         $slug = mb_strtolower(trim($text));
-        $slug = str_replace(['ae','oe','ue'], ['ae','oe','ue'], $slug);
+        // Umlaute manuell ersetzen (MCP-sicher, keine Unicode-Escapes)
+        $search  = [chr(0xC3).chr(0xA4), chr(0xC3).chr(0xB6), chr(0xC3).chr(0xBC),
+                    chr(0xC3).chr(0x84), chr(0xC3).chr(0x96), chr(0xC3).chr(0x9C),
+                    chr(0xC3).chr(0x9F)];
+        $replace = ['ae', 'oe', 'ue', 'ae', 'oe', 'ue', 'ss'];
+        $slug = str_replace($search, $replace, $slug);
         $slug = preg_replace('/[^a-z0-9]+/', '-', $slug);
         $slug = trim($slug, '-');
         return mb_substr($slug, 0, 80) . '-' . substr(uniqid(), -4);
