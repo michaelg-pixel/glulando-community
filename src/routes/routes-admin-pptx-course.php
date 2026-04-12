@@ -1,9 +1,8 @@
 <?php
 /**
- * glulando — PPTX Course Routes v1.3
+ * glulando — PPTX Course Routes v1.4
+ * v1.4: + re-parse Endpoint (Slide-Bilder nachgenerieren)
  * v1.3: VSL-Render via VslSyncRenderController (synchron, kein Cronjob noetig)
- * v1.2: + start-vsl-render endpoint
- * v1.1: slide-by-slide script gen + voices endpoint
  */
 
 use Glulando\Controllers\PptxCourseController;
@@ -18,6 +17,8 @@ return function ($r) {
     $r->get('/pptx-course/voices/{provider}', [PptxCourseController::class, 'getVoices']);
     $r->post('/pptx-course/create-course/{jobId}', [PptxCourseController::class, 'createCourse']);
     $r->post('/pptx-course/start-render/{jobId}', [PptxCourseController::class, 'startRender']);
+    // v1.4: Slide-Bilder nachgenerieren fuer bestehende Jobs
+    $r->post('/pptx-course/re-parse/{jobId}', [PptxCourseController::class, 'reParse']);
     // v1.3: Synchrones VSL-Rendering
     $r->post('/pptx-course/start-vsl-render/{vslId}', [VslSyncRenderController::class, 'render']);
     $r->get('/pptx-course/render-progress/{jobId}', [PptxCourseController::class, 'renderProgress']);
