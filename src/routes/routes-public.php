@@ -1,10 +1,9 @@
 <?php
 /**
- * glulando — Public Routes v6.1
+ * glulando — Public Routes v6.2
+ * v6.2: + GET /tool/{id} (oeffentliche Tool-Anzeige fuer Embed/iFrame)
  * v6.1: + GET /api/v1/vsl-public/slug/{slug} (VSL via Share-Link)
  * v6.0: + Agent Document Download (token-based, no auth required)
- * v5.9: + GET /api/v1/coach-profile
- * v5.8: + GET /api/v1/vsl-public/{id}
  */
 
 use Glulando\Controllers\AuthController;
@@ -30,10 +29,14 @@ use Glulando\Controllers\VslController;
 use Glulando\Controllers\CoachProfileController;
 use Glulando\Controllers\JoinController;
 use Glulando\Controllers\AgentDocumentController;
+use Glulando\Controllers\ToolGeneratorController;
 
 return function ($router) {
 
     $router->get('/join', [JoinController::class, 'show']);
+
+    // v6.2: Oeffentliche Tool-Anzeige (Embed/iFrame) — statische Route VOR Wildcards
+    $router->get('/tool/{id}', [ToolGeneratorController::class, 'renderPublic']);
 
     $router->get('/api/agent-documents/comment/{commentId}', [AgentDocumentController::class, 'byComment']);
     $router->get('/api/agent-documents/{token}', [AgentDocumentController::class, 'download']);
@@ -59,7 +62,6 @@ return function ($router) {
     $router->post('/api/v1/auth/guest', [GuestController::class, 'enter']);
 
     // Public Content
-    // v6.1: slug-based VSL access (static route before wildcard)
     $router->get('/api/v1/vsl-public/slug/{slug}', [VslController::class, 'showBySlug']);
     $router->get('/api/v1/vsl-public/{id}', [VslController::class, 'showPublic']);
     $router->get('/api/v1/coach-profile', [CoachProfileController::class, 'showPublic']);
