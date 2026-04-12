@@ -1,25 +1,28 @@
 /**
- * admin-post-pin-patch.js v1.0
- * Adds 📌 Pin button to WFC post cards (admin only)
- * + Video-Lock when countdown is active
+ * admin-post-pin-patch.js v1.1
+ * v1.1: Pin button only on admin/coach posts, not on fake member posts
+ * Adds 📌 Pin button + Video-Lock during countdown
  */
 (function(){
 'use strict';
 
 function isAdm(){return State.user&&(State.user.role==='admin'||State.user.role==='superadmin');}
 
-/* ── Pin Button in Post-Karten ── */
+/* ── Pin Button — nur bei Coach-Posts ── */
 function injectPinButtons(){
  if(!isAdm())return;
  document.querySelectorAll('.wfc-card[data-post-id]').forEach(function(card){
   var menu=card.querySelector('.wfc-menu');
   if(!menu||menu.querySelector('.pin-post'))return;
+  // Nur bei eigenen Posts (Coach-Badge vorhanden)
+  var isCoachPost=!!card.querySelector('.wfc-badge');
+  if(!isCoachPost)return;
   var id=card.dataset.postId;
   var pinned=!!card.querySelector('.wfc-pin');
   var btn=document.createElement('button');
   btn.className='pin-post';
   btn.dataset.id=id;
-  btn.title=pinned?'Loslösen':'Anpinnen';
+  btn.title=pinned?'Losl\u00f6sen':'Anpinnen';
   btn.textContent=pinned?'\uD83D\uDCCC':'\uD83D\uDCCD';
   btn.style.cssText='background:none;border:none;cursor:pointer;padding:2px;color:#8696a0;font-size:14px;line-height:1';
   btn.addEventListener('click',async function(){
@@ -37,17 +40,14 @@ function injectPinButtons(){
 
 /* ── Video-Lock bei aktivem Countdown ── */
 function lockVideos(){
- var widgets=document.querySelectorAll('.cd-countdown-widget');
- widgets.forEach(function(w){
+ document.querySelectorAll('.cd-countdown-widget').forEach(function(w){
   var card=w.closest('[data-post-id]');if(!card)return;
   var vid=card.querySelector('.wfc-media video, .cf-card-media video');
   if(!vid||vid.dataset.cdLocked)return;
-
-  // Check: Countdown noch aktiv?
   var boxes=w.querySelector('.cd-boxes');
-  if(!boxes)return; // schon abgelaufen
+  if(!boxes)return;
   var vals=boxes.querySelectorAll('div[style*="font-size:22px"]');
-  if(!vals.length)return; // kein Timer mehr
+  if(!vals.length)return;
 
   vid.dataset.cdLocked='1';
   vid.removeAttribute('controls');
@@ -55,7 +55,6 @@ function lockVideos(){
   vid.style.filter='blur(8px)';
   vid.style.pointerEvents='none';
 
-  // Lock-Overlay
   var parent=vid.parentElement;
   if(parent.querySelector('.cd-video-lock'))return;
   var lock=document.createElement('div');
@@ -72,10 +71,8 @@ function unlockVideos(){
   var card=vid.closest('[data-post-id]');if(!card)return;
   var w=card.querySelector('.cd-countdown-widget');
   if(!w)return;
-  // Check: countdown abgelaufen? (kein cd-boxes mit Timer)
   var boxes=w.querySelector('.cd-boxes');
   if(boxes&&boxes.querySelectorAll('div[style*="font-size:22px"]').length>0)return;
-  // Abgelaufen → unlock
   vid.removeAttribute('data-cd-locked');
   vid.setAttribute('controls','');
   vid.style.filter='';
@@ -85,7 +82,6 @@ function unlockVideos(){
  });
 }
 
-/* ── Poll ── */
 setInterval(function(){
  if(location.pathname!=='/dashboard'&&location.pathname!=='/feed')return;
  injectPinButtons();
