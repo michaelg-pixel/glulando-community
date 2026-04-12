@@ -1,6 +1,6 @@
 /**
- * admin-composer-extras.js v3.1
- * v3.1: bulletproof injection via #wfc-ai sibling detection
+ * admin-composer-extras.js v4.0
+ * v4.0: Hook WaContent.open — inject after community panel renders
  * Adds Countdown + CTA-Link buttons to WFC composer on /dashboard
  */
 (function(){
@@ -13,8 +13,8 @@ function isAdm(){
  try{return window.State&&State.user&&(State.user.role==='admin'||State.user.role==='superadmin');}catch(e){return false;}
 }
 
-/* CSS */
-(function(){
+/* CSS — inject once */
+function ensureCSS(){
  if(document.getElementById('ace-css'))return;
  var s=document.createElement('style');s.id='ace-css';
  s.textContent=
@@ -27,40 +27,36 @@ function isAdm(){
   '.ace-row{display:flex;gap:8px}.ace-row>*{flex:1;min-width:0}'+
   '@media(max-width:480px){.ace-row{flex-direction:column}}';
  document.head.appendChild(s);
-})();
+}
 
-/* Inject: find #wfc-ai button, add siblings */
-function tryInject(){
+/* Inject buttons next to #wfc-ai */
+function doInject(){
  if(!isAdm())return;
  var ai=document.getElementById('wfc-ai');
- if(!ai)return;
- var parent=ai.parentElement;
- if(!parent)return;
- if(parent.querySelector('.ace-btn'))return;
-
- var comp=document.getElementById('wfc-composer');
- if(!comp)return;
+ if(!ai||!ai.parentElement)return;
+ if(ai.parentElement.querySelector('.ace-btn'))return;
+ ensureCSS();
+ var comp=document.getElementById('wfc-composer');if(!comp)return;
 
  var cd=document.createElement('button');
  cd.type='button';cd.className='ace-btn';cd.innerHTML='\u23f0 Countdown';
  cd.onclick=function(e){e.preventDefault();e.stopPropagation();togPanel(comp,'cd',cd);};
- parent.appendChild(cd);
 
  var cta=document.createElement('button');
  cta.type='button';cta.className='ace-btn';cta.innerHTML='\uD83D\uDD17 CTA';
  cta.onclick=function(e){e.preventDefault();e.stopPropagation();togPanel(comp,'cta',cta);};
- parent.appendChild(cta);
+
+ ai.parentElement.appendChild(cd);
+ ai.parentElement.appendChild(cta);
 }
 
 function togPanel(comp,type,btn){
  var cls='ace-'+type+'-panel';
  var ex=comp.querySelector('.'+cls);
- if(ex){ex.remove();btn.classList.remove('active');if(type==='cd')_cdTarget=null;if(type==='cta')_ctaUrl='';return;}
+ if(ex){ex.remove();btn.classList.remove('active');
+  if(type==='cd')_cdTarget=null;if(type==='cta')_ctaUrl='';return;}
  btn.classList.add('active');
-
- var p=document.createElement('div');
- p.className='ace-panel '+cls;
-
+ var p=document.createElement('div');p.className='ace-panel '+cls;
  if(type==='cd'){
   var d=new Date();d.setDate(d.getDate()+60);
   _cdTarget=d.toISOString().slice(0,16);_cdLabel='Launch Countdown';_cdEmoji='\ud83d\ude80';
@@ -70,10 +66,8 @@ function togPanel(comp,type,btn){
   _ctaText='Jetzt sichern';_ctaUrl='';
   p.innerHTML='<label>CTA-Link URL</label><input type="url" class="ace-cta-u" placeholder="https://example.com/angebot"><label>Button-Text</label><input type="text" class="ace-cta-t" value="Jetzt sichern" maxlength="40"><div style="font-size:11px;color:#9ca3af">Wird als klickbarer Link unter dem Post angezeigt.</div>';
  }
-
  var tb=comp.querySelector('.wfc-comp-toolbar');
  if(tb)comp.insertBefore(p,tb);else comp.appendChild(p);
-
  if(type==='cd'){
   p.querySelector('.ace-cd-t').onchange=function(){_cdTarget=this.value;};
   p.querySelector('.ace-cd-l').oninput=function(){_cdLabel=this.value;};
@@ -85,55 +79,63 @@ function togPanel(comp,type,btn){
  }
 }
 
-/* CTA: capture click on #wfc-send, inject URL */
+/* CTA: capture click on #wfc-send */
 document.addEventListener('click',function(e){
  if(!e.target.closest('#wfc-send'))return;
  if(!isAdm()||!_ctaUrl)return;
  var ta=document.getElementById('wfc-ta');if(!ta)return;
- var sep=ta.value.trim()?'\n\n':'';
- ta.value+=sep+'\ud83d\udc49 '+(_ctaText||'Jetzt sichern')+': '+_ctaUrl;
+ ta.value+=(ta.value.trim()?'\n\n':'')+'\ud83d\udc49 '+(_ctaText||'Jetzt sichern')+': '+_ctaUrl;
  ta.dispatchEvent(new Event('input',{bubbles:true}));
  _ctaUrl='';
- var cp=document.querySelector('.ace-cta-panel');if(cp)cp.remove();
- document.querySelectorAll('.ace-btn').forEach(function(b){if(b.textContent.indexOf('CTA')!==-1)b.classList.remove('active');});
 },true);
 
-/* Countdown: hook Toast.success */
-var _toastHooked=false;
-function hookToast(){
- if(_toastHooked||typeof Toast==='undefined')return;
- _toastHooked=true;
+/* Countdown: hook Toast */
+var _th=false;
+function hookT(){
+ if(_th||typeof Toast==='undefined')return;_th=true;
  var _o=Toast.success;
  Toast.success=function(m){
   _o.call(Toast,m);
-  if(!isAdm()||!_cdTarget)return;
-  if(typeof m==='string'&&m.indexOf('Gepostet')!==-1){
-   var t=_cdTarget,l=_cdLabel,em=_cdEmoji;
-   var el=document.querySelector('.ace-cd-t');if(el)t=el.value;
-   var lE=document.querySelector('.ace-cd-l');if(lE)l=lE.value||l;
-   var eE=document.querySelector('.ace-cd-e');if(eE)em=eE.value||em;
-   _cdTarget=null;
-   var pp=document.querySelector('.ace-cd-panel');if(pp)pp.remove();
-   document.querySelectorAll('.ace-btn').forEach(function(b){if(b.textContent.indexOf('Countdown')!==-1)b.classList.remove('active');});
-   setTimeout(function(){doCD(t,l,em);},1200);
-  }
+  if(!isAdm()||!_cdTarget||typeof m!=='string'||m.indexOf('Gepostet')===-1)return;
+  var t=_cdTarget,l=_cdLabel,em=_cdEmoji;
+  var el=document.querySelector('.ace-cd-t');if(el)t=el.value;
+  var lE=document.querySelector('.ace-cd-l');if(lE)l=lE.value||l;
+  var eE=document.querySelector('.ace-cd-e');if(eE)em=eE.value||em;
+  _cdTarget=null;
+  var pp=document.querySelector('.ace-cd-panel');if(pp)pp.remove();
+  setTimeout(function(){
+   API.get('/feed?limit=1').then(function(r){
+    var ps=r?.posts||[];if(!ps.length)return;
+    API.post('/community/countdown-posts/'+ps[0].id,{countdown_target:t,countdown_label:l||'Launch Countdown',countdown_emoji:em||'\ud83d\ude80'}).then(function(){Toast.info('\u23f0 Countdown gesetzt!');});
+   });
+  },1200);
  };
 }
 
-async function doCD(t,l,em){
- try{
-  var r=await API.get('/feed?limit=1');
-  var ps=r?.posts||[];if(!ps.length)return;
-  await API.post('/community/countdown-posts/'+ps[0].id,{countdown_target:t,countdown_label:l||'Launch Countdown',countdown_emoji:em||'\ud83d\ude80'});
-  Toast.info('\u23f0 Countdown gesetzt!');
- }catch(e){}
-}
+/* ══ HOOK: Wait for WaContent._cardPatched, then wrap .open() ══ */
+var _hookIv=setInterval(function(){
+ if(typeof WaContent==='undefined'||!WaContent._cardPatched)return;
+ if(WaContent._aceHook)return;
+ WaContent._aceHook=true;
+ clearInterval(_hookIv);
 
-/* Poll every 500ms */
-setInterval(function(){
- if(location.pathname!=='/dashboard'&&location.pathname!=='/feed')return;
- tryInject();
- hookToast();
-},500);
+ var _prevOpen=WaContent.open;
+ WaContent.open=function(item){
+  _prevOpen.call(WaContent,item);
+  if(item&&item.type==='community'&&isAdm()){
+   /* Community panel just rendered — inject buttons after short delay */
+   setTimeout(doInject,300);
+   setTimeout(doInject,800); /* retry in case of slow render */
+  }
+ };
+
+ hookT();
+
+ /* If community is already open, inject now */
+ if(location.pathname==='/dashboard'){
+  setTimeout(doInject,500);
+  setTimeout(doInject,1500);
+ }
+},200);
 
 })();
