@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando — Admin Engagement Routes v2.9
- * v2.9: + POST /spaces/{id}/moderate/{postId} (Admin-Moderation fuer Premium Spaces)
- * v2.8: Voice Clone Upload
+ * glulando — Admin Engagement Routes v3.0
+ * v3.0: + Fake Members routes + Community AutoPost config route (were missing, caused 404 spam)
+ * v2.9: + POST /spaces/{id}/moderate/{postId}
  */
 
 use Glulando\Controllers\CoachingController;
@@ -19,6 +19,9 @@ use Glulando\Controllers\SpacesController;
 use Glulando\Controllers\CommunityAiController;
 use Glulando\Controllers\ReferralController;
 use Glulando\Controllers\BehavioralController;
+use Glulando\Controllers\FakeMemberController;
+use Glulando\Controllers\FakeMemberAgentController;
+use Glulando\Controllers\CommunityAutoPostController;
 
 return function ($r) {
     $r->get('/behavioral/rules', [BehavioralController::class, 'list']);
@@ -26,6 +29,23 @@ return function ($r) {
     $r->patch('/behavioral/rules/{id}', [BehavioralController::class, 'update']);
     $r->delete('/behavioral/rules/{id}', [BehavioralController::class, 'delete']);
     $r->get('/behavioral/stats', [BehavioralController::class, 'stats']);
+
+    // Fake Members — static routes BEFORE wildcard {id}!
+    $r->get('/fake-members/communities', [FakeMemberController::class, 'communities']);
+    $r->get('/fake-members/config', [FakeMemberController::class, 'getConfig']);
+    $r->post('/fake-members/config', [FakeMemberController::class, 'saveConfig']);
+    $r->post('/fake-members/generate', [FakeMemberController::class, 'generate']);
+    $r->post('/fake-members/refresh-avatars', [FakeMemberController::class, 'refreshAvatars']);
+    $r->delete('/fake-members/all', [FakeMemberController::class, 'deleteAll']);
+    $r->get('/fake-members/activities', [FakeMemberController::class, 'activities']);
+    $r->get('/fake-members', [FakeMemberController::class, 'index']);
+    $r->patch('/fake-members/{id}', [FakeMemberController::class, 'update']);
+    $r->patch('/fake-members/{id}/toggle', [FakeMemberController::class, 'toggle']);
+    $r->delete('/fake-members/{id}', [FakeMemberController::class, 'destroy']);
+
+    // Community AutoPost config
+    $r->get('/community-autopost/config', [CommunityAutoPostController::class, 'getConfig']);
+    $r->post('/community-autopost/config', [CommunityAutoPostController::class, 'saveConfig']);
 
     // Community Spaces
     $r->get('/spaces', [SpacesController::class, 'adminList']);
