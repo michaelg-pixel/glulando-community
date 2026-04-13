@@ -1,11 +1,9 @@
 <?php
 /**
- * glulando.de — VideoPlayerController v1.5
- * v1.5: FIX toggleSubtitles — Existence-Check vor UPDATE (execute() gibt 0 bei unverändertem Wert)
+ * glulando.de — VideoPlayerController v1.6
+ * v1.6: + feedbackPrompt + storeFeedback (Invisible Form)
+ * v1.5: FIX toggleSubtitles — Existence-Check vor UPDATE
  * v1.4: + subtitles_enabled in getSubtitle + toggleSubtitles (Admin)
- * v1.3: + getSubtitle (VTT)
- * v1.2: FIX webapp_id aus course_progress, gamification_points fix
- * v1.1: + Video-Watch Credit-Billing
  */
 
 namespace Glulando\Controllers;
@@ -13,6 +11,7 @@ namespace Glulando\Controllers;
 use Glulando\Core\Database;
 use Glulando\Core\Response;
 use Glulando\Services\VideoWatchBilling;
+use Glulando\Services\VideoFeedbackService;
 
 class VideoPlayerController
 {
@@ -59,11 +58,7 @@ class VideoPlayerController
         ]);
     }
 
-    /**
-     * PATCH /api/v1/admin/courses/videos/{id}/subtitles
-     * FIX v1.5: Existence-Check via SELECT statt execute()-Rückgabe
-     * Grund: execute() gibt 0 zurück wenn Wert schon gleich war → false 404
-     */
+    /** PATCH /api/v1/admin/courses/videos/{id}/subtitles */
     public function toggleSubtitles(string $id = ''): void
     {
         $user  = $this->getAuthUser();
@@ -72,22 +67,16 @@ class VideoPlayerController
         $input = $this->getJson();
 
         if (!$vid) { Response::error('video_id fehlt', 422); }
-
         $enabled = isset($input['enabled']) ? (int) (bool) $input['enabled'] : null;
         if ($enabled === null) { Response::error('enabled (true/false) erforderlich.', 422); }
 
-        // FIX: Erst Existenz prüfen, dann UPDATE ohne Rückgabe-Check
         $exists = $this->db->queryOne("SELECT id FROM course_videos WHERE id = ?", [$vid]);
         if (!$exists) { Response::error('Video nicht gefunden.', 404); }
 
-        $this->db->execute(
-            "UPDATE course_videos SET subtitles_enabled = ? WHERE id = ?",
-            [$enabled, $vid]
-        );
+        $this->db->execute("UPDATE course_videos SET subtitles_enabled = ? WHERE id = ?", [$enabled, $vid]);
 
         Response::success([
-            'video_id'          => $vid,
-            'subtitles_enabled' => (bool) $enabled,
+            'video_id' => $vid, 'subtitles_enabled' => (bool) $enabled,
         ], $enabled ? 'Untertitel aktiviert.' : 'Untertitel deaktiviert.');
     }
 
@@ -132,6 +121,40 @@ class VideoPlayerController
             [$user->sub, $webapp->id, $videoId]
         );
         Response::success(['completed' => true, 'xp_earned' => 10]);
+    }
+
+    /** GET /api/v1/member/video-feedback/prompt/{videoId} — Invisible Form Frage */
+    public function feedbackPrompt(array $params = []): void
+    {
+        $user = $this->getAuthUser();
+        $webapp = $this->getWebapp($user);
+        $videoId = (int) ($params['videoId'] ?? 0);
+        if (!$videoId) { Response::error('videoId fehlt.', 422); return; }
+
+        // Bereits Feedback gegeben?
+        $existing = $this->db->queryOne(
+            "SELECT id FROM video_feedback WHERE user_id = ? AND video_id = ?",
+            [$user->sub, $videoId]
+        );
+        if ($existing) {
+            Response::success(['already_given' => true, 'question' => null]);
+            return;
+        }
+
+        $svc = new VideoFeedbackService();
+        $result = $svc->getFeedbackPrompt((int) $webapp->id, $videoId);
+        Response::success(['already_given' => false, 'question' => $result['question']]);
+    }
+
+    /** POST /api/v1/member/video-feedback — Feedback speichern */
+    public function storeFeedback(array $params = []): void
+    {
+        $user = $this->getAuthUser();
+        $webapp = $this->getWebapp($user);
+        $input = $this->getJson();
+        $svc = new VideoFeedbackService();
+        $id = $svc->storeFeedback((int) $webapp->id, (int) $user->sub, $input);
+        Response::success(['feedback_id' => $id], 'Danke f\u00fcr dein Feedback!');
     }
 
     /** GET /api/v1/member/webinar/{id}/config */
