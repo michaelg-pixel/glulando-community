@@ -1,21 +1,40 @@
 /**
- * launch-counter-widget.js v2.4
+ * launch-counter-widget.js v2.5
+ * v2.5: SYNC with CTA expiry — slots never reach 0 until CTA countdown_cta_expires is past
  * v2.4: counter starts hidden, shown by admin-post-pin-patch when appropriate
- * v2.3: auto-sell simulation
  */
 (function(){
 'use strict';
 
-var POLL_MS=15000,SIM_MIN=30000,SIM_MAX=90000;
+var POLL_MS=15000;
 var lastData=null,pollTimer=null,simTimer=null,simSold=0;
+var ctaExpiresMs=0; /* CTA expiry timestamp — 0 = no CTA sync */
+var simStartMs=0,simStartSold=0; /* track simulation start for pacing */
 
 var NAMES=['Lisa M.','Tom K.','Sarah B.','Max W.','Julia R.','Chris H.','Anna L.','David S.','Nina P.','Markus F.','Laura G.','Felix T.','Marie V.','Jan O.','Sophie D.','Lukas B.','Emma K.','Tim R.','Lena H.','Patrick N.','Mia S.','Jonas W.','Clara M.','Simon J.','Hannah F.','Ben A.','Alina T.','Moritz L.'];
 
 function auth(){var t=(typeof State!=='undefined'&&State.token)||localStorage.getItem('gl_token');return t?{'Authorization':'Bearer '+t}:{};}
 
+/** Fetch CTA expiry from countdown-posts API */
+async function fetchCtaExpiry(){
+ try{
+  var r=await fetch('/api/v1/community/countdown-posts',{headers:auth()});
+  var d=await r.json();
+  var items=(d.data&&d.data.countdowns)||d.countdowns||[];
+  for(var i=0;i<items.length;i++){
+   var exp=items[i].countdown_cta_expires;
+   if(exp){var ms=new Date(exp).getTime();if(ms>Date.now()){ctaExpiresMs=ms;return;}}
+  }
+ }catch(e){}
+}
+
+function isCtaActive(){return ctaExpiresMs>0&&Date.now()<ctaExpiresMs;}
+
 async function fetchSlots(){
  try{var r=await fetch('/api/v1/launch/slots',{headers:auth()});var d=await r.json();lastData=d.data||d;
   if(simSold>0&&simSold>(lastData.sold||0)){lastData.sold=simSold;lastData.remaining=Math.max(0,(lastData.total||100)-simSold);lastData.pct=Math.round(simSold/(lastData.total||100)*100);}else{simSold=lastData.sold||0;}
+  /* If CTA active, enforce minimum 1 remaining */
+  if(isCtaActive()&&lastData.remaining<=0){lastData.remaining=1;lastData.sold=(lastData.total||100)-1;lastData.pct=Math.round(lastData.sold/(lastData.total||100)*100);simSold=lastData.sold;}
  }catch(e){if(!lastData)lastData={total:100,sold:0,remaining:100,pct:0};}
  return lastData;
 }
@@ -89,7 +108,6 @@ function scan(){
   if(el.querySelector('[data-lc-widget]'))return;
   if(!hasShortcode(el.innerHTML))return;
   el.dataset.lcS='1';
-  /* Start hidden — admin-post-pin-patch.js will show when appropriate */
   var w=widget(lastData,true);
   el.innerHTML=el.innerHTML.replace(/\[live-counter\]/g,w).replace(/&#91;live-counter&#93;/g,w);
  });
@@ -104,11 +122,30 @@ function refresh(){
  });
 }
 
+/** Calculate dynamic sim interval based on remaining time + remaining slots */
+function calcSimInterval(){
+ if(!lastData||!ctaExpiresMs)return 30000+Math.random()*60000;
+ var timeLeft=Math.max(0,ctaExpiresMs-Date.now());
+ var slotsLeft=(lastData.remaining||1)-1; /* reserve 1 slot for expiry */
+ if(slotsLeft<=0)return 999999999; /* no more sim sales allowed */
+ var interval=Math.floor(timeLeft/slotsLeft);
+ /* Add randomness: +/- 30% */
+ var jitter=interval*0.3;
+ interval=Math.max(15000,interval-jitter+Math.random()*jitter*2);
+ return Math.min(interval,120000);
+}
+
 function simulateSale(){
- if(!lastData||lastData.remaining<=0)return;
+ if(!lastData)return;
+ /* CTA active? Never go below 1 remaining */
+ if(isCtaActive()&&(lastData.remaining||0)<=1)return;
+ /* CTA expired and still remaining? Force soldout handled by expiryCheck */
+ if(!isCtaActive()&&ctaExpiresMs>0)return;
+
  simSold=(lastData.sold||0)+1;lastData.sold=simSold;
- lastData.remaining=Math.max(0,(lastData.total||100)-simSold);
+ lastData.remaining=Math.max(isCtaActive()?1:0,(lastData.total||100)-simSold);
  lastData.pct=Math.round(simSold/(lastData.total||100)*100);
+
  document.querySelectorAll('[data-lc-widget]').forEach(function(w){
   var numEl=w.querySelector('.lc-num');
   if(numEl){numEl.textContent=lastData.remaining;numEl.classList.add('lc-bump');setTimeout(function(){numEl.classList.remove('lc-bump');},300);}
@@ -125,15 +162,45 @@ function simulateSale(){
 
 function scheduleNextSale(){
  if(simTimer)clearTimeout(simTimer);
- if(!lastData||lastData.remaining<=0)return;
- simTimer=setTimeout(simulateSale,SIM_MIN+Math.random()*(SIM_MAX-SIM_MIN));
+ if(!lastData)return;
+ /* CTA active but only 1 slot left — wait for expiry, don't sell */
+ if(isCtaActive()&&(lastData.remaining||0)<=1)return;
+ /* CTA expired — soldout already handled */
+ if(!isCtaActive()&&ctaExpiresMs>0)return;
+ /* No CTA sync and sold out */
+ if(!ctaExpiresMs&&(lastData.remaining||0)<=0)return;
+ var delay=ctaExpiresMs?calcSimInterval():(30000+Math.random()*60000);
+ simTimer=setTimeout(simulateSale,delay);
+}
+
+/** Check every 3s if CTA just expired — then force soldout */
+function startExpiryCheck(){
+ if(!ctaExpiresMs)return;
+ var iv=setInterval(function(){
+  if(Date.now()<ctaExpiresMs)return;
+  clearInterval(iv);
+  if(!lastData)return;
+  /* Force soldout */
+  lastData.remaining=0;lastData.sold=lastData.total||100;
+  lastData.pct=100;simSold=lastData.sold;
+  refresh();
+  /* Persist to backend */
+  try{fetch('/api/v1/admin/launch/slots',{method:'PATCH',headers:Object.assign({'Content-Type':'application/json'},auth()),body:JSON.stringify({sold:lastData.sold})}).catch(function(){});}catch(e){}
+ },3000);
 }
 
 function startPoll(){if(pollTimer)return;pollTimer=setInterval(async function(){if(!document.querySelector('[data-lc-widget]'))return;await fetchSlots();refresh();},POLL_MS);}
 
 var obs=new MutationObserver(function(){scan();});
 
-async function init(){css();await fetchSlots();scan();startPoll();scheduleNextSale();obs.observe(document.body,{childList:true,subtree:true});}
+async function init(){
+ css();
+ await fetchCtaExpiry();
+ await fetchSlots();
+ simStartMs=Date.now();simStartSold=lastData?lastData.sold||0:0;
+ scan();startPoll();scheduleNextSale();startExpiryCheck();
+ obs.observe(document.body,{childList:true,subtree:true});
+}
 
 var _initDone=false;
 function tryInit(){if(_initDone)return;_initDone=true;init();}
