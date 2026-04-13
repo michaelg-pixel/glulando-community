@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Route Loader v8.0
+ * glulando.de — Route Loader v8.1
+ * v8.1: + routes-content-insights.php (Pr\u00fcfer, Invisible Form, Deep Dives)
  * v8.0: + routes-course-rag-sync.php (Batch-RAG fuer Kurs-Transkripte)
  * v7.9: + routes-launch-counter.php (Live Slot Counter fuer Launch)
  * v7.8: + routes-countdown-posts.php (Countdown-Timer in Community Posts)
@@ -26,6 +27,7 @@ return function (\Glulando\Core\Router $router) {
     (require $dir . '/routes-ai-labels.php')($router);
     (require $dir . '/routes-learning-paths.php')($router);
     (require $dir . '/routes-proactive.php')($router);
+    (require $dir . '/routes-content-insights.php')($router);
     (require $dir . '/routes-bubble.php')($router);
     (require $dir . '/routes-bubble-enhanced.php')($router);
     (require $dir . '/routes-bubble-intelligence.php')($router);
