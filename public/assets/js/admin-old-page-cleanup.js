@@ -1,8 +1,9 @@
 /**
- * admin-old-page-cleanup.js v1.1
+ * admin-old-page-cleanup.js v1.2
+ * FIX v1.2: SuperAdmin -> /superadmin statt /admin/home
  * FIX v1.1: Router.resolve Wrapper statt Router.add (load-order-sicher)
  * Verhindert, dass Admins alte Seiten sehen:
- * 1) /dashboard -> redirect auf /admin/home fuer Admin-Rolle
+ * 1) /dashboard -> redirect auf /admin/home bzw /superadmin
  * 2) Sidebar-Link "/dashboard" fuer Admins entfernen
  * 3) Credits-Box in Sidebar-Autopin ausblenden (Abo-Modell)
  */
@@ -11,16 +12,17 @@ if(typeof Router==='undefined')return;
 
 /* ================================================================
    1) Router.resolve wrappen: Admins von /dashboard abfangen
-      Funktioniert unabhaengig von der Script-Ladereihenfolge,
-      weil es den Router selbst patcht statt die Route zu ueberschreiben.
    ================================================================ */
 var _prevResolve = Router.resolve.bind(Router);
 Router.resolve = async function(){
     var path = location.pathname;
-    /* Admin/SuperAdmin auf /dashboard? -> sofort zu /admin/home */
-    if(path==='/dashboard' && State.user &&
-       (State.user.role==='admin' || State.user.role==='superadmin')){
-        return Router.navigate('/admin/home', true);
+    if(path==='/dashboard' && State.user){
+        if(State.user.role==='superadmin'){
+            return Router.navigate('/superadmin', true);
+        }
+        if(State.user.role==='admin'){
+            return Router.navigate('/admin/home', true);
+        }
     }
     return _prevResolve();
 };
@@ -34,15 +36,12 @@ function cleanupAdminSidebar(){
 
     var sidebar = document.querySelector('.sidebar-nav');
     if(!sidebar) return;
-    /* Nicht aufraeumen wenn Autopin aktiv (hat eigene Nav) */
     if(sidebar.dataset.autopinActive) return;
 
-    /* /dashboard Link entfernen */
     var dashLink = sidebar.querySelector('a[href="/dashboard"]');
     if(dashLink){
         var prev = dashLink.previousElementSibling;
         dashLink.remove();
-        /* Section-Header entfernen wenn keine Links mehr folgen */
         if(prev && prev.classList.contains('sidebar-section')){
             var next = prev.nextElementSibling;
             if(!next || next.classList.contains('sidebar-section')){
@@ -62,9 +61,7 @@ function cleanupAdminSidebar(){
    3) Sidebar-Autopin: Credits-Stat ausblenden (Abo-Modell)
    ================================================================ */
 function hideAutopinCredits(){
-    var role = State.user && State.user.role;
-    if(role!=='admin') return;
-
+    if(!State.user || State.user.role!=='admin') return;
     var stats = document.querySelectorAll('.sidebar-stat');
     stats.forEach(function(s){
         var label = s.querySelector('.sidebar-stat-label');
@@ -79,8 +76,7 @@ function hideAutopinCredits(){
    ================================================================ */
 function hideAdminHomeCredits(){
     if(location.pathname!=='/admin/home') return;
-    var role = State.user && State.user.role;
-    if(role!=='admin') return;
+    if(!State.user || State.user.role!=='admin') return;
 
     var crBox = document.querySelector('.ask-cr-box');
     if(crBox) crBox.style.display='none';
@@ -90,7 +86,7 @@ function hideAdminHomeCredits(){
 }
 
 /* ================================================================
-   Polling: Sidebar aufraumen sobald DOM bereit
+   Polling: DOM aufraumen sobald User geladen
    ================================================================ */
 var _runs = 0;
 var _iv = setInterval(function(){
