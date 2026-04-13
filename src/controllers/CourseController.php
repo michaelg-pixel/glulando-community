@@ -1,8 +1,9 @@
 <?php
 /**
- * glulando.de — Course Controller v4.0 (Rebuilt)
- * Komplett neu aufgebaut nach Merge-Verlust.
- * Admin CRUD + Member Ansicht + Progress-Tracking
+ * glulando.de — Course Controller v4.1
+ * v4.1: FIX show() — Response unter 'course' key + modules laden
+ *       Frontend erwartet data.course (member-pages.js)
+ * v4.0: Komplett neu aufgebaut nach Merge-Verlust
  */
 
 namespace Glulando\Controllers;
@@ -86,10 +87,29 @@ class CourseController
             'progress' => $progress[$v->id] ?? null,
         ], $videos ?: []);
 
-        $data = $this->formatCourse($course, $isAdmin);
-        $data['videos'] = $videoList;
-        $data['video_ids'] = json_decode($course->video_ids ?? '[]', true) ?: [];
-        Response::success($data);
+        // v4.1: course-Key + Module laden
+        $courseData = $this->formatCourse($course, $isAdmin);
+
+        $modules = [];
+        $moduleRows = $this->db->query(
+            "SELECT * FROM course_modules WHERE course_id = ? ORDER BY sort_order ASC",
+            [$courseId]
+        );
+        foreach ($moduleRows ?: [] as $m) {
+            $lessons = array_values(array_filter($videoList, fn($v) => (int)($v['module_id'] ?? 0) === (int)$m->id));
+            $modules[] = [
+                'id' => $m->id, 'title' => $m->title, 'description' => $m->description ?? '',
+                'sort_order' => (int)$m->sort_order, 'drip_type' => $m->drip_type ?? 'immediate',
+                'drip_days' => (int)($m->drip_days ?? 0), 'lessons' => $lessons,
+            ];
+        }
+
+        Response::success([
+            'course'    => $courseData,
+            'videos'    => $videoList,
+            'modules'   => $modules,
+            'video_ids' => json_decode($course->video_ids ?? '[]', true) ?: [],
+        ]);
     }
 
     // ========== CREATE ==========
