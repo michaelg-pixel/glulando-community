@@ -1,106 +1,75 @@
 /**
- * admin-old-page-cleanup.js v1.3
- * FIX v1.3: + /admin/credits Sidebar-Link fuer Admins ausblenden
- * FIX v1.2: SuperAdmin -> /superadmin statt /admin/home
- * FIX v1.1: Router.resolve Wrapper statt Router.add (load-order-sicher)
- * Verhindert, dass Admins alte Seiten sehen:
- * 1) /dashboard -> redirect auf /admin/home bzw /superadmin
- * 2) Sidebar-Links entfernen: /dashboard, /credits, /admin/credits
- * 3) Credits-Box in Sidebar-Autopin ausblenden (Abo-Modell)
+ * admin-old-page-cleanup.js v1.4
+ * FIX v1.4: + Autopin /admin/credits Pin entfernen
+ * FIX v1.3: + /admin/credits Sidebar-Link ausblenden
+ * FIX v1.2: SuperAdmin -> /superadmin
+ * FIX v1.1: Router.resolve Wrapper (load-order-sicher)
  */
 (function(){
 if(typeof Router==='undefined')return;
 
-/* ================================================================
-   1) Router.resolve wrappen: Admins von /dashboard abfangen
-   ================================================================ */
 var _prevResolve = Router.resolve.bind(Router);
 Router.resolve = async function(){
     var path = location.pathname;
     if(path==='/dashboard' && State.user){
-        if(State.user.role==='superadmin'){
-            return Router.navigate('/superadmin', true);
-        }
-        if(State.user.role==='admin'){
-            return Router.navigate('/admin/home', true);
-        }
+        if(State.user.role==='superadmin') return Router.navigate('/superadmin',true);
+        if(State.user.role==='admin') return Router.navigate('/admin/home',true);
     }
     return _prevResolve();
 };
 
-/* ================================================================
-   2) Sidebar: Alte Links fuer Admins entfernen
-   ================================================================ */
-function cleanupAdminSidebar(){
-    var role = State.user && State.user.role;
-    if(role!=='admin') return;
+var REMOVED = ['/dashboard','/credits','/admin/credits'];
 
-    var sidebar = document.querySelector('.sidebar-nav');
-    if(!sidebar) return;
-    if(sidebar.dataset.autopinActive) return;
-
-    /* Links die Admins nicht mehr brauchen */
-    var removeLinks = ['/dashboard', '/credits', '/admin/credits'];
-    removeLinks.forEach(function(href){
-        var link = sidebar.querySelector('a[href="'+href+'"]');
-        if(!link) return;
-        var prev = link.previousElementSibling;
-        link.remove();
-        /* Section-Header entfernen wenn keine Links mehr folgen */
+function cleanupSidebar(){
+    if(!State.user || State.user.role!=='admin') return;
+    var sb = document.querySelector('.sidebar-nav');
+    if(!sb || sb.dataset.autopinActive) return;
+    REMOVED.forEach(function(href){
+        var a = sb.querySelector('a[href="'+href+'"]');
+        if(!a) return;
+        var prev = a.previousElementSibling;
+        a.remove();
         if(prev && prev.classList.contains('sidebar-section')){
             var next = prev.nextElementSibling;
-            if(!next || next.classList.contains('sidebar-section')){
-                prev.remove();
-            }
+            if(!next || next.classList.contains('sidebar-section')) prev.remove();
         }
     });
 }
 
-/* ================================================================
-   3) Sidebar-Autopin: Credits-Stat ausblenden (Abo-Modell)
-   ================================================================ */
-function hideAutopinCredits(){
+var _apDone = false;
+function cleanupAutopin(){
     if(!State.user || State.user.role!=='admin') return;
-    var stats = document.querySelectorAll('.sidebar-stat');
-    stats.forEach(function(s){
-        var label = s.querySelector('.sidebar-stat-label');
-        if(label && label.textContent.trim()==='Credits'){
-            s.style.display='none';
-        }
+    document.querySelectorAll('.sidebar-stat').forEach(function(s){
+        var l = s.querySelector('.sidebar-stat-label');
+        if(l && l.textContent.trim()==='Credits') s.style.display='none';
     });
+    if(!_apDone && typeof SidebarAutoPin!=='undefined'){
+        _apDone = true;
+        try{
+            var p = SidebarAutoPin.getPinned();
+            var c = p.filter(function(x){ return x.route!=='/admin/credits'; });
+            if(c.length!==p.length){ SidebarAutoPin.savePinned(c); SidebarAutoPin.renderNav(); }
+        }catch(e){}
+    }
+    var pin = document.querySelector('.sidebar-pin-item[data-route="/admin/credits"]');
+    if(pin) pin.style.display='none';
 }
 
-/* ================================================================
-   4) Admin-Home: Credits-Box + Credits-Stat ausblenden
-   ================================================================ */
-function hideAdminHomeCredits(){
+function hideHomeCredits(){
     if(location.pathname!=='/admin/home') return;
     if(!State.user || State.user.role!=='admin') return;
-
-    var crBox = document.querySelector('.ask-cr-box');
-    if(crBox) crBox.style.display='none';
-
-    var crStat = document.getElementById('as-credits');
-    if(crStat) crStat.style.display='none';
+    var b = document.querySelector('.ask-cr-box'); if(b) b.style.display='none';
+    var s = document.getElementById('as-credits'); if(s) s.style.display='none';
 }
 
-/* ================================================================
-   Polling: DOM aufraumen sobald User geladen
-   ================================================================ */
-var _runs = 0;
+var _r = 0;
 var _iv = setInterval(function(){
-    _runs++;
-    if(!State.user){ if(_runs>100) clearInterval(_iv); return; }
-    cleanupAdminSidebar();
-    hideAutopinCredits();
-    hideAdminHomeCredits();
-    if(_runs===50){
+    _r++;
+    if(!State.user){ if(_r>100) clearInterval(_iv); return; }
+    cleanupSidebar(); cleanupAutopin(); hideHomeCredits();
+    if(_r===50){
         clearInterval(_iv);
-        _iv = setInterval(function(){
-            cleanupAdminSidebar();
-            hideAutopinCredits();
-            hideAdminHomeCredits();
-        }, 2000);
+        _iv = setInterval(function(){ cleanupSidebar(); cleanupAutopin(); hideHomeCredits(); }, 2000);
     }
 }, 200);
 
