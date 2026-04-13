@@ -1,10 +1,11 @@
 /**
- * admin-old-page-cleanup.js v1.2
+ * admin-old-page-cleanup.js v1.3
+ * FIX v1.3: + /admin/credits Sidebar-Link fuer Admins ausblenden
  * FIX v1.2: SuperAdmin -> /superadmin statt /admin/home
  * FIX v1.1: Router.resolve Wrapper statt Router.add (load-order-sicher)
  * Verhindert, dass Admins alte Seiten sehen:
  * 1) /dashboard -> redirect auf /admin/home bzw /superadmin
- * 2) Sidebar-Link "/dashboard" fuer Admins entfernen
+ * 2) Sidebar-Links entfernen: /dashboard, /credits, /admin/credits
  * 3) Credits-Box in Sidebar-Autopin ausblenden (Abo-Modell)
  */
 (function(){
@@ -28,33 +29,31 @@ Router.resolve = async function(){
 };
 
 /* ================================================================
-   2) Sidebar: /dashboard Link fuer Admins entfernen
+   2) Sidebar: Alte Links fuer Admins entfernen
    ================================================================ */
 function cleanupAdminSidebar(){
     var role = State.user && State.user.role;
-    if(role!=='admin' && role!=='superadmin') return;
+    if(role!=='admin') return;
 
     var sidebar = document.querySelector('.sidebar-nav');
     if(!sidebar) return;
     if(sidebar.dataset.autopinActive) return;
 
-    var dashLink = sidebar.querySelector('a[href="/dashboard"]');
-    if(dashLink){
-        var prev = dashLink.previousElementSibling;
-        dashLink.remove();
+    /* Links die Admins nicht mehr brauchen */
+    var removeLinks = ['/dashboard', '/credits', '/admin/credits'];
+    removeLinks.forEach(function(href){
+        var link = sidebar.querySelector('a[href="'+href+'"]');
+        if(!link) return;
+        var prev = link.previousElementSibling;
+        link.remove();
+        /* Section-Header entfernen wenn keine Links mehr folgen */
         if(prev && prev.classList.contains('sidebar-section')){
             var next = prev.nextElementSibling;
             if(!next || next.classList.contains('sidebar-section')){
                 prev.remove();
             }
         }
-    }
-
-    /* /credits Member-Link verstecken (Abo-Modell, nicht /admin/credits) */
-    var creditsLink = sidebar.querySelector('a[href="/credits"]');
-    if(creditsLink && role==='admin'){
-        creditsLink.style.display='none';
-    }
+    });
 }
 
 /* ================================================================
