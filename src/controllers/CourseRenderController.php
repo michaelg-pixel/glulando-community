@@ -1,8 +1,9 @@
 <?php
 /**
- * glulando.de — Course Render Controller v1.0
- * Erlaubt nachtraegliches Video-Rendering fuer Kurse,
- * die ohne Rendering erstellt wurden (z.B. "Spaeter" im Wizard).
+ * glulando.de — Course Render Controller v1.1
+ * v1.1: FIX activeJob-Query ohne JSON_EXTRACT JOIN (Type-Mismatch + Performance)
+ *       FIX duplicate-check ohne JSON_EXTRACT
+ * v1.0: Initial
  */
 
 namespace Glulando\Controllers;
@@ -17,7 +18,6 @@ class CourseRenderController
 
     /**
      * GET /admin/courses/{id}/render-status
-     * Prueft ob ein Kurs ungerenderte Slides hat
      */
     public function renderStatus(array $params = []): void
     {
@@ -30,7 +30,6 @@ class CourseRenderController
         );
         if (!$course) { Response::error('Kurs nicht gefunden.', 404); return; }
 
-        // Leere video_urls in course_videos zaehlen
         $empty = (int)($this->db->queryOne(
             "SELECT COUNT(*) as cnt FROM course_videos WHERE course_id = ? AND (video_url IS NULL OR video_url = '')",
             [$courseId]
@@ -41,34 +40,36 @@ class CourseRenderController
             [$courseId]
         )->cnt ?? 0);
 
-        // Slides mit Scripts vorhanden?
         $scripted = (int)($this->db->queryOne(
             "SELECT COUNT(*) as cnt FROM course_slides WHERE course_id = ? AND webapp_id = ? AND tts_script IS NOT NULL AND tts_script != ''",
             [$courseId, $wid]
         )->cnt ?? 0);
 
-        // Laufender Render-Job?
-        $activeJob = $this->db->queryOne(
-            "SELECT aj.id, aj.status, aj.payload FROM async_jobs aj
-             INNER JOIN course_slides cs ON cs.job_id = JSON_UNQUOTE(JSON_EXTRACT(aj.payload, '$.parse_job_id'))
-             WHERE cs.course_id = ? AND aj.webapp_id = ? AND aj.job_type = 'pptx_render' AND aj.status IN ('pending','processing')
-             LIMIT 1",
+        // v1.1: Erst job_id aus Slides holen, dann async_jobs direkt pruefen
+        $activeJob = null;
+        $jobIdRow = $this->db->queryOne(
+            "SELECT DISTINCT job_id FROM course_slides WHERE course_id = ? AND webapp_id = ? AND job_id IS NOT NULL LIMIT 1",
             [$courseId, $wid]
         );
+        if ($jobIdRow && $jobIdRow->job_id) {
+            $activeJob = $this->db->queryOne(
+                "SELECT id, status FROM async_jobs WHERE webapp_id = ? AND job_type = 'pptx_render' AND status IN ('pending','processing') AND payload LIKE ? LIMIT 1",
+                [$wid, '%"parse_job_id":' . (int)$jobIdRow->job_id . '%']
+            );
+        }
 
         Response::success([
-            'course_id'      => $courseId,
-            'total_videos'   => $total,
-            'empty_videos'   => $empty,
+            'course_id'       => $courseId,
+            'total_videos'    => $total,
+            'empty_videos'    => $empty,
             'scripted_slides' => $scripted,
-            'can_render'     => $empty > 0 && $scripted > 0,
-            'active_job'     => $activeJob ? ['id' => (int)$activeJob->id, 'status' => $activeJob->status] : null,
+            'can_render'      => $empty > 0 && $scripted > 0,
+            'active_job'      => $activeJob ? ['id' => (int)$activeJob->id, 'status' => $activeJob->status] : null,
         ]);
     }
 
     /**
      * POST /admin/courses/{id}/render-videos
-     * Startet das Rendering fuer einen bestehenden Kurs
      */
     public function renderVideos(array $params = []): void
     {
@@ -82,7 +83,6 @@ class CourseRenderController
         );
         if (!$course) { Response::error('Kurs nicht gefunden.', 404); return; }
 
-        // Parse-Job der Slides finden
         $slideInfo = $this->db->queryOne(
             "SELECT job_id, COUNT(*) as cnt FROM course_slides
              WHERE course_id = ? AND webapp_id = ? AND tts_script IS NOT NULL AND tts_script != ''
@@ -90,7 +90,7 @@ class CourseRenderController
             [$courseId, $wid]
         );
         if (!$slideInfo || !$slideInfo->job_id) {
-            Response::error('Keine Slides mit Scripts gefunden. Bitte zuerst Scripts generieren.', 422);
+            Response::error('Keine Slides mit Scripts gefunden.', 422);
             return;
         }
 
@@ -99,18 +99,17 @@ class CourseRenderController
         $voiceId = $input['voice_id'] ?? 'de-DE-Wavenet-A';
         $ttsProvider = $input['tts_provider'] ?? 'google';
 
-        // Pruefen ob bereits ein aktiver Job laeuft
+        // v1.1: Duplicate-Check via LIKE statt JSON_EXTRACT
         $existing = $this->db->queryOne(
-            "SELECT id FROM async_jobs WHERE webapp_id = ? AND job_type = 'pptx_render' AND status IN ('pending','processing')
-             AND JSON_UNQUOTE(JSON_EXTRACT(payload, '$.parse_job_id')) = ?",
-            [$wid, (string)$parseJobId]
+            "SELECT id FROM async_jobs WHERE webapp_id = ? AND job_type = 'pptx_render' AND status IN ('pending','processing') AND payload LIKE ?",
+            [$wid, '%"parse_job_id":' . $parseJobId . '%']
         );
         if ($existing) {
-            Response::error('Es l\u{00e4}uft bereits ein Rendering f\u{00fc}r diesen Kurs.', 409);
+            Response::error("Es l\u{00e4}uft bereits ein Rendering (Job #{$existing->id}).", 409);
             return;
         }
 
-        // Slides auf scripted zuruecksetzen falls noetig (failed → scripted)
+        // Failed Slides zuruecksetzen
         $this->db->execute(
             "UPDATE course_slides SET status = 'scripted', error_message = NULL
              WHERE course_id = ? AND webapp_id = ? AND status = 'failed'
@@ -118,7 +117,6 @@ class CourseRenderController
             [$courseId, $wid]
         );
 
-        // Render-Job anlegen
         $jobId = $this->db->insert(
             "INSERT INTO async_jobs (webapp_id, user_id, job_type, payload, status, created_at) VALUES (?,?,'pptx_render',?,'pending',NOW())",
             [$wid, $user->sub, json_encode([
