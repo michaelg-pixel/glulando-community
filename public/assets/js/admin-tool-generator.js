@@ -1,8 +1,7 @@
 /**
- * glulando — Admin Tool Generator v2.2
- * v2.2: FIX page-content Container, FIX API-Pfade (kein /api/v1 Prefix), FIX Route el-Parameter
- * v2.1: FIX showModal maxH, FIX showEmbed Escaping
- * v2.0: Professionelles UI, Templates, Kurs-Verlinkung, Embed-Code
+ * glulando — Admin Tool Generator v2.3
+ * v2.3: Templates always visible (not only in empty state)
+ * v2.2: FIX page-content Container, FIX API-Pfade
  */
 window.AdminToolGenerator = {
     tools: [],
@@ -38,7 +37,8 @@ window.AdminToolGenerator = {
                 <button onclick="AdminToolGenerator.openCreate()" style="padding:.6rem 1.2rem;border-radius:10px;border:none;background:var(--primary,#6366f1);color:#fff;font-weight:600;cursor:pointer;font-size:.9rem;">\u2728 Neues Tool</button>
             </div>
             ${this.tools.length ? this.renderStats(stats) : ''}
-            <div id="tg-list">${this.tools.length ? this.renderList() : this.renderEmpty()}</div>
+            <div id="tg-list">${this.tools.length ? this.renderList() : this.renderEmptyHint()}</div>
+            ${this.renderTemplates()}
         </div>`;
     },
 
@@ -48,19 +48,24 @@ window.AdminToolGenerator = {
         return `<div style="display:flex;gap:.5rem;margin-bottom:1.25rem;flex-wrap:wrap;">${box('Tools', s.total, '\ud83d\udee0\ufe0f')}${box('Aufrufe', s.views, '\ud83d\udc41\ufe0f')}${box('Leads', s.leads, '\ud83c\udfaf')}</div>`;
     },
 
-    renderEmpty() {
-        return `<div style="text-align:center;padding:2rem 1rem;background:var(--bg-card,#f9fafb);border-radius:14px;margin-bottom:1.5rem;">
+    renderEmptyHint() {
+        return `<div style="text-align:center;padding:2rem 1rem;background:var(--bg-card,#f9fafb);border-radius:14px;margin-bottom:1rem;">
             <div style="font-size:2.5rem;margin-bottom:.75rem;">\ud83d\udee0\ufe0f</div>
             <h3 style="margin:0 0 .5rem;font-size:1.05rem;">Erstelle dein erstes Tool</h3>
-            <p style="color:var(--text-muted,#6b7280);margin:0 0 1rem;font-size:.85rem;">W\u00e4hle eine Vorlage oder beschreibe dein Tool frei.</p>
-        </div>
-        <h3 style="font-size:.95rem;margin:0 0 .75rem;">\ud83d\udca1 Vorlagen zum Starten</h3>
-        <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:.5rem;">
-            ${this.templates.map((t, i) => `<div onclick="AdminToolGenerator.useTemplate(${i})" style="background:var(--bg-card,#fff);border:1px solid var(--border,#e5e7eb);border-radius:10px;padding:.75rem;cursor:pointer;transition:box-shadow .2s;" onmouseover="this.style.boxShadow='0 2px 8px rgba(0,0,0,.08)'" onmouseout="this.style.boxShadow='none'">
-                <div style="font-size:1.5rem;margin-bottom:.35rem;">${t.icon}</div>
-                <div style="font-weight:600;font-size:.85rem;">${t.title}</div>
-                <div style="font-size:.75rem;color:var(--text-muted,#6b7280);margin-top:.15rem;">${t.cat}</div>
-            </div>`).join('')}
+            <p style="color:var(--text-muted,#6b7280);margin:0;font-size:.85rem;">W\u00e4hle eine Vorlage unten oder beschreibe dein Tool frei.</p>
+        </div>`;
+    },
+
+    renderTemplates() {
+        return `<div style="margin-top:1.25rem;">
+            <h3 style="font-size:.95rem;margin:0 0 .75rem;">\ud83d\udca1 Vorlagen zum Starten</h3>
+            <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:.5rem;">
+                ${this.templates.map((t, i) => `<div onclick="AdminToolGenerator.useTemplate(${i})" style="background:var(--bg-card,#fff);border:1px solid var(--border,#e5e7eb);border-radius:10px;padding:.75rem;cursor:pointer;transition:box-shadow .2s;" onmouseover="this.style.boxShadow='0 2px 8px rgba(0,0,0,.08)'" onmouseout="this.style.boxShadow='none'">
+                    <div style="font-size:1.5rem;margin-bottom:.35rem;">${t.icon}</div>
+                    <div style="font-weight:600;font-size:.85rem;">${t.title}</div>
+                    <div style="font-size:.75rem;color:var(--text-muted,#6b7280);margin-top:.15rem;">${t.cat}</div>
+                </div>`).join('')}
+            </div>
         </div>`;
     },
 
