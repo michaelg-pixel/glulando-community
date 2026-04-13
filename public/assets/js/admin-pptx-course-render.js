@@ -1,18 +1,17 @@
 /**
- * glulando.de — PPTX Course Render Patch v1.2
- * v1.2: FIX _token() statt localStorage direkt, Skip-Button bei hängendem Render
+ * glulando.de — PPTX Course Render Patch v1.3
+ * v1.3: FIX Navigation — /courses/:id statt /admin/courses/:id (Route existiert nicht)
+ * v1.2: FIX _token() statt localStorage direkt, Skip-Button bei haengendem Render
  * v1.1: Dynamische Voice-Listen pro TTS-Provider (inkl. ElevenLabs API)
  */
 (function() {
     if (!window.PptxCourseWizard) return;
     const W = window.PptxCourseWizard;
 
-    // Helper: immer aktuellen Token lesen
     const _tok = () => (typeof window.getValidToken === 'function')
         ? window.getValidToken()
         : (typeof State !== 'undefined' && State.token) || localStorage.getItem('gl_token') || '';
 
-    // Override _showDoneStep to add render option
     W._showDoneStep = function(data) {
         document.getElementById('pcw-body').innerHTML = `
         <div class="pcw-done">
@@ -43,7 +42,6 @@
         this._loadVoices();
     };
 
-    // Load voices dynamically from API
     W._loadVoices = async function() {
         const sel = document.getElementById('pcw-voice-id');
         const provider = document.getElementById('pcw-tts-provider')?.value || 'openai';
@@ -65,7 +63,6 @@
         }
     };
 
-    // Start Render
     W._startRender = async function() {
         const provider = document.getElementById('pcw-tts-provider')?.value || 'openai';
         const voiceId = document.getElementById('pcw-voice-id')?.value;
@@ -84,7 +81,6 @@
         } catch (e) { window.showToast?.(e.message, 'error'); }
     };
 
-    // Progress UI — v1.2: Skip-Button, damit Nutzer nicht hängt
     W._showRenderProgress = function() {
         document.getElementById('pcw-body').innerHTML = `
         <div class="pcw-done" style="text-align:center">
@@ -97,7 +93,7 @@
             <p id="pcw-render-detail" class="pcw-hint"></p>
             <div style="margin-top:20px">
                 <button class="pcw-btn" onclick="PptxCourseWizard._skipRender()" style="font-size:13px;opacity:0.75">
-                    &#128218; Kurs ohne Videos &ouml;ffnen
+                    &#128218; Zur Kurs&uuml;bersicht
                 </button>
             </div>
         </div>`;
@@ -110,24 +106,19 @@
         setTimeout(() => this._pollProgress(), 2000);
     };
 
-    // v1.2: Skip-Button — direkt zu den Kursen ohne auf Worker zu warten
     W._skipRender = function() {
         if (this._pollInterval) clearInterval(this._pollInterval);
-        const cd = this._courseData || {};
-        const dest = cd.course_id ? `/admin/courses/${cd.course_id}` : '/admin/courses';
         this.close();
-        if (typeof Router !== 'undefined') Router.navigate(dest);
+        if (typeof Router !== 'undefined') Router.navigate('/admin/courses');
     };
 
     W._pollProgress = async function() {
         if (!this._renderJobId) return;
         try {
-            // v1.2: Token immer frisch lesen
             const r = await fetch(`/api/v1/admin/pptx-course/render-progress/${this._renderJobId}`, {
                 headers: { 'Authorization': 'Bearer ' + _tok() }
             });
             if (r.status === 401) {
-                // Token refresh versuchen, nicht logout
                 if (typeof API !== 'undefined') await API.refreshToken().catch(() => {});
                 return;
             }
@@ -156,14 +147,15 @@
 
     W._showFinalDone = function() {
         const cd = this._courseData || {};
+        const cid = cd.course_id || '';
         document.getElementById('pcw-body').innerHTML = `<div class="pcw-done">
             <div style="font-size:48px;margin-bottom:12px">&#127881;</div>
             <h3>Kurs ist fertig!</h3>
             <p><strong>${this._esc(cd.title||this.courseTitle)}</strong></p>
             <p class="pcw-hint">${cd.modules||'?'} Module &middot; ${cd.lessons||'?'} Lektionen &middot; Videos live auf Bunny.net</p>
-            <div class="pcw-done-actions" style="margin-top:20px">
-                <button class="pcw-btn pcw-btn-primary" onclick="PptxCourseWizard.close();Router.navigate('/admin/courses/${cd.course_id||''}')">&#128218; Kurs &ouml;ffnen</button>
-                <button class="pcw-btn" onclick="PptxCourseWizard.close();Router.navigate('/admin/courses')">Zur &Uuml;bersicht</button>
+            <div class="pcw-done-actions" style="margin-top:20px;display:flex;gap:8px;flex-wrap:wrap;justify-content:center">
+                <button class="pcw-btn pcw-btn-primary" onclick="PptxCourseWizard.close();Router.navigate('/courses/${cid}')">&#9654; Kurs ansehen</button>
+                <button class="pcw-btn" onclick="PptxCourseWizard.close();Router.navigate('/admin/courses')">&#128218; Zur &Uuml;bersicht</button>
             </div>
         </div>`;
     };
