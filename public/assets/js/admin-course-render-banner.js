@@ -1,7 +1,8 @@
 /**
- * glulando.de — Course Render Banner v1.0
- * Zeigt "Videos rendern" Banner im Course Editor,
- * wenn Lektionen ohne Video-URL existieren aber Slides mit Scripts vorhanden sind.
+ * glulando.de — Course Render Banner v1.1
+ * v1.1: FIX Polling stoppt wenn Modal geschlossen (kein Memory Leak)
+ *       FIX Voice-Escape in Select-Options
+ * v1.0: Initial
  * Laedt NACH admin-course-editor-v2.js + admin-pptx-course-render.js
  */
 (function() {
@@ -9,8 +10,12 @@
     if (!_origOpen) return;
 
     const _tok = () => localStorage.getItem('gl_token') || '';
+    let _pollTimer = null;
+
+    function clearPoll() { if (_pollTimer) { clearInterval(_pollTimer); _pollTimer = null; } }
 
     window.openCourseEditor = function(courseId, courseData, onSave) {
+        clearPoll();
         _origOpen(courseId, courseData, onSave);
         if (courseId) setTimeout(() => checkRenderStatus(courseId), 400);
     };
@@ -23,19 +28,17 @@
             const j = await r.json();
             if (!j.success) return;
             const d = j.data;
-            if (d.can_render && !d.active_job) {
-                showRenderBanner(courseId, d);
-            } else if (d.active_job) {
-                showProgressBanner(courseId, d.active_job.id, d.scripted_slides);
-            }
+            if (d.can_render && !d.active_job) showRenderBanner(courseId, d);
+            else if (d.active_job) showProgressBanner(courseId, d.active_job.id, d.scripted_slides);
         } catch (e) { /* silent */ }
     }
+
+    function esc(s) { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
 
     function showRenderBanner(courseId, data) {
         const tc = document.getElementById('ce2-tab-content');
         if (!tc) return;
-        const existing = document.getElementById('ce2-render-banner');
-        if (existing) existing.remove();
+        document.getElementById('ce2-render-banner')?.remove();
 
         const banner = document.createElement('div');
         banner.id = 'ce2-render-banner';
@@ -47,7 +50,7 @@
                 <span style="font-weight:700;font-size:14px;color:#f59e0b;">${data.empty_videos} von ${data.total_videos} Videos fehlen</span>
             </div>
             <p style="font-size:13px;color:var(--text-secondary);margin:0 0 12px;">
-                Scripts sind vorhanden (${data.scripted_slides} Slides). KI kann die Videos jetzt generieren.
+                Scripts vorhanden (${data.scripted_slides} Slides). KI kann jetzt Videos generieren.
             </p>
             <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
                 <select id="crb-tts" style="flex:1;min-width:130px;padding:8px 10px;border-radius:8px;border:1px solid var(--border);background:var(--bg-input);color:var(--text);font-size:13px;">
@@ -65,12 +68,12 @@
         </div>`;
 
         tc.parentNode.insertBefore(banner, tc);
-        loadVoicesForBanner();
-        document.getElementById('crb-tts')?.addEventListener('change', loadVoicesForBanner);
+        loadVoices();
+        document.getElementById('crb-tts')?.addEventListener('change', loadVoices);
         document.getElementById('crb-start')?.addEventListener('click', () => startRender(courseId));
     }
 
-    async function loadVoicesForBanner() {
+    async function loadVoices() {
         const sel = document.getElementById('crb-voice');
         const provider = document.getElementById('crb-tts')?.value || 'google';
         if (!sel) return;
@@ -82,7 +85,7 @@
             const j = await r.json();
             const voices = j.data?.voices || [];
             sel.innerHTML = voices.length
-                ? voices.map(v => `<option value="${v.id}">${v.name}</option>`).join('')
+                ? voices.map(v => `<option value="${esc(v.id)}">${esc(v.name)}</option>`).join('')
                 : '<option value="">Keine Voices</option>';
         } catch (e) { sel.innerHTML = '<option value="">Fehler</option>'; }
     }
@@ -112,8 +115,8 @@
     }
 
     function showProgressBanner(courseId, jobId, total) {
-        const existing = document.getElementById('ce2-render-banner');
-        if (existing) existing.remove();
+        clearPoll();
+        document.getElementById('ce2-render-banner')?.remove();
 
         const tc = document.getElementById('ce2-tab-content');
         if (!tc) return;
@@ -139,7 +142,9 @@
             document.head.appendChild(s);
         }
 
-        const poll = setInterval(async () => {
+        _pollTimer = setInterval(async () => {
+            // v1.1: Stop polling wenn Banner nicht mehr im DOM (Modal geschlossen)
+            if (!document.getElementById('ce2-render-banner')) { clearPoll(); return; }
             try {
                 const r = await fetch(`/api/v1/admin/pptx-course/render-progress/${jobId}`, {
                     headers: { 'Authorization': 'Bearer ' + _tok() }
@@ -154,14 +159,14 @@
                 if (detail) detail.textContent = `${d.done}/${d.total} fertig` + (d.failed > 0 ? ` \u00b7 ${d.failed} fehlgeschlagen` : '');
 
                 if (d.status === 'completed') {
-                    clearInterval(poll);
+                    clearPoll();
                     if (fill) fill.style.width = '100%';
                     if (status) status.textContent = 'Alle Videos fertig!';
                     const sp = document.getElementById('crb-spinner');
                     if (sp) { sp.style.animation = 'none'; sp.textContent = '\u2705'; }
                     window.showToast?.('Videos fertig gerendert!', 'success');
                 } else if (d.status === 'failed') {
-                    clearInterval(poll);
+                    clearPoll();
                     if (status) status.textContent = 'Rendering fehlgeschlagen';
                     const sp = document.getElementById('crb-spinner');
                     if (sp) { sp.style.animation = 'none'; sp.textContent = '\u274c'; }
@@ -170,8 +175,8 @@
         }, 6000);
 
         setTimeout(() => {
-            const statusEl = document.getElementById('crb-status');
-            if (statusEl && statusEl.textContent === 'Starte...') statusEl.textContent = 'Worker verarbeitet...';
+            const el = document.getElementById('crb-status');
+            if (el && el.textContent === 'Starte...') el.textContent = 'Worker verarbeitet...';
         }, 3000);
     }
 })();
