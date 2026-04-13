@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — Admin Services Routes v1.4
+ * glulando — Admin Services Routes v1.5
+ * v1.5: + Launch Content routes (generate-drafts, drafts CRUD, image gen)
  * v1.4: + /rag/reindex-all (alle Quellen neu embedden)
  * v1.3: + RAG document import (PDF/PPTX/DOCX/TXT) via RagDocumentController
  */
@@ -17,6 +18,7 @@ use Glulando\Controllers\RagDocumentController;
 use Glulando\Controllers\LegalGeneratorController;
 use Glulando\Controllers\ComplianceController;
 use Glulando\Controllers\HelpCenterController;
+use Glulando\Controllers\LaunchContentController;
 
 return function ($r) {
     // Credits
@@ -86,6 +88,12 @@ return function ($r) {
     $r->post('/rag/sources/{id}/reindex', [RagController::class, 'reindexSource']);
     $r->get('/rag/settings', [RagController::class, 'getSettings']);
     $r->patch('/rag/settings', [RagController::class, 'updateSettings']);
+
+    // Launch Content (static routes before wildcard!)
+    $r->post('/launch/generate-drafts', [LaunchContentController::class, 'generateDrafts']);
+    $r->get('/launch/drafts', [LaunchContentController::class, 'getDrafts']);
+    $r->patch('/launch/drafts/{index}', [LaunchContentController::class, 'updateDraft']);
+    $r->post('/launch/drafts/{index}/image', [LaunchContentController::class, 'generateImage']);
 
     // Legal & Compliance
     $r->post('/legal/generate', [LegalGeneratorController::class, 'generate']);
