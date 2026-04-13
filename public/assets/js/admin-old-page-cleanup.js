@@ -1,5 +1,6 @@
 /**
- * admin-old-page-cleanup.js v1.0
+ * admin-old-page-cleanup.js v1.1
+ * FIX v1.1: Router.resolve Wrapper statt Router.add (load-order-sicher)
  * Verhindert, dass Admins alte Seiten sehen:
  * 1) /dashboard -> redirect auf /admin/home fuer Admin-Rolle
  * 2) Sidebar-Link "/dashboard" fuer Admins entfernen
@@ -9,33 +10,20 @@
 if(typeof Router==='undefined')return;
 
 /* ================================================================
-   1) /dashboard Route: Admins sofort auf /admin/home redirecten
+   1) Router.resolve wrappen: Admins von /dashboard abfangen
+      Funktioniert unabhaengig von der Script-Ladereihenfolge,
+      weil es den Router selbst patcht statt die Route zu ueberschreiben.
    ================================================================ */
-var _origDashHandler = Router.routes['/dashboard']
-    ? Router.routes['/dashboard'].handler : null;
-
-Router.add('/dashboard', async function(params, el){
-    /* Admin/SuperAdmin? -> /admin/home */
-    if(State.user && (State.user.role==='admin'||State.user.role==='superadmin')){
-        Router.navigate('/admin/home', true);
-        return;
+var _prevResolve = Router.resolve.bind(Router);
+Router.resolve = async function(){
+    var path = location.pathname;
+    /* Admin/SuperAdmin auf /dashboard? -> sofort zu /admin/home */
+    if(path==='/dashboard' && State.user &&
+       (State.user.role==='admin' || State.user.role==='superadmin')){
+        return Router.navigate('/admin/home', true);
     }
-    /* Member: normalen Handler aufrufen oder Fallback */
-    if(typeof _origDashHandler==='function'){
-        await _origDashHandler(params, el);
-    } else {
-        el.innerHTML = '<div style="display:flex;align-items:center;justify-content:center;'
-            +'min-height:60vh;color:#94a3b8;font-size:14px;gap:8px">'
-            +'<span class="spinner-sm"></span> Dashboard wird geladen\u2026</div>';
-        /* WaDash nachladen */
-        var tries=0;
-        var iv=setInterval(function(){
-            tries++;
-            if(typeof WaDash!=='undefined'){clearInterval(iv);Router.navigate('/dashboard',true);}
-            if(tries>20)clearInterval(iv);
-        },200);
-    }
-}, {auth:true});
+    return _prevResolve();
+};
 
 /* ================================================================
    2) Sidebar: /dashboard Link fuer Admins entfernen
@@ -46,14 +34,15 @@ function cleanupAdminSidebar(){
 
     var sidebar = document.querySelector('.sidebar-nav');
     if(!sidebar) return;
+    /* Nicht aufraeumen wenn Autopin aktiv (hat eigene Nav) */
+    if(sidebar.dataset.autopinActive) return;
 
     /* /dashboard Link entfernen */
     var dashLink = sidebar.querySelector('a[href="/dashboard"]');
     if(dashLink){
-        /* Section-Header "COMMUNITY" entfernen wenn nur Dashboard drin war */
         var prev = dashLink.previousElementSibling;
         dashLink.remove();
-        /* Pruefen ob Section-Header jetzt leer ist */
+        /* Section-Header entfernen wenn keine Links mehr folgen */
         if(prev && prev.classList.contains('sidebar-section')){
             var next = prev.nextElementSibling;
             if(!next || next.classList.contains('sidebar-section')){
@@ -62,7 +51,7 @@ function cleanupAdminSidebar(){
         }
     }
 
-    /* /credits Link aus Admin-Sidebar verstecken (Abo-Modell) */
+    /* /credits Member-Link verstecken (Abo-Modell, nicht /admin/credits) */
     var creditsLink = sidebar.querySelector('a[href="/credits"]');
     if(creditsLink && role==='admin'){
         creditsLink.style.display='none';
@@ -70,13 +59,12 @@ function cleanupAdminSidebar(){
 }
 
 /* ================================================================
-   3) Sidebar-Autopin: Credits-Box ausblenden (Abo-Modell)
+   3) Sidebar-Autopin: Credits-Stat ausblenden (Abo-Modell)
    ================================================================ */
 function hideAutopinCredits(){
     var role = State.user && State.user.role;
     if(role!=='admin') return;
 
-    /* Credits-Stat in Autopin-Sidebar ausblenden */
     var stats = document.querySelectorAll('.sidebar-stat');
     stats.forEach(function(s){
         var label = s.querySelector('.sidebar-stat-label');
@@ -87,32 +75,33 @@ function hideAutopinCredits(){
 }
 
 /* ================================================================
-   4) Admin-Home: Credits-Box ausblenden
+   4) Admin-Home: Credits-Box + Credits-Stat ausblenden
    ================================================================ */
 function hideAdminHomeCredits(){
     if(location.pathname!=='/admin/home') return;
+    var role = State.user && State.user.role;
+    if(role!=='admin') return;
 
-    /* ask-cr-box (Credit-Guthaben Box rechts) */
     var crBox = document.querySelector('.ask-cr-box');
     if(crBox) crBox.style.display='none';
 
-    /* Credits-Stat in Stats-Grid */
     var crStat = document.getElementById('as-credits');
     if(crStat) crStat.style.display='none';
 }
 
-/* Polling: Sidebar aufraumen sobald geladen */
-var _cleanupRuns = 0;
-var _cleanupIv = setInterval(function(){
-    _cleanupRuns++;
-    if(!State.user){ if(_cleanupRuns>100) clearInterval(_cleanupIv); return; }
+/* ================================================================
+   Polling: Sidebar aufraumen sobald DOM bereit
+   ================================================================ */
+var _runs = 0;
+var _iv = setInterval(function(){
+    _runs++;
+    if(!State.user){ if(_runs>100) clearInterval(_iv); return; }
     cleanupAdminSidebar();
     hideAutopinCredits();
     hideAdminHomeCredits();
-    /* Nach 10s nur noch alle 2s pruefen */
-    if(_cleanupRuns===50){
-        clearInterval(_cleanupIv);
-        _cleanupIv = setInterval(function(){
+    if(_runs===50){
+        clearInterval(_iv);
+        _iv = setInterval(function(){
             cleanupAdminSidebar();
             hideAutopinCredits();
             hideAdminHomeCredits();
