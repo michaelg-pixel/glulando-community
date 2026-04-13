@@ -1,7 +1,7 @@
 /**
- * launch-counter-widget.js v2.5
+ * launch-counter-widget.js v2.6
+ * v2.6: bugfix — fetchSlots CTA-expired guard prevents poll from restoring slots
  * v2.5: SYNC with CTA expiry — slots never reach 0 until CTA countdown_cta_expires is past
- * v2.4: counter starts hidden, shown by admin-post-pin-patch when appropriate
  */
 (function(){
 'use strict';
@@ -9,13 +9,12 @@
 var POLL_MS=15000;
 var lastData=null,pollTimer=null,simTimer=null,simSold=0;
 var ctaExpiresMs=0; /* CTA expiry timestamp — 0 = no CTA sync */
-var simStartMs=0,simStartSold=0; /* track simulation start for pacing */
+var simStartMs=0,simStartSold=0;
 
 var NAMES=['Lisa M.','Tom K.','Sarah B.','Max W.','Julia R.','Chris H.','Anna L.','David S.','Nina P.','Markus F.','Laura G.','Felix T.','Marie V.','Jan O.','Sophie D.','Lukas B.','Emma K.','Tim R.','Lena H.','Patrick N.','Mia S.','Jonas W.','Clara M.','Simon J.','Hannah F.','Ben A.','Alina T.','Moritz L.'];
 
 function auth(){var t=(typeof State!=='undefined'&&State.token)||localStorage.getItem('gl_token');return t?{'Authorization':'Bearer '+t}:{};}
 
-/** Fetch CTA expiry from countdown-posts API */
 async function fetchCtaExpiry(){
  try{
   var r=await fetch('/api/v1/community/countdown-posts',{headers:auth()});
@@ -23,18 +22,24 @@ async function fetchCtaExpiry(){
   var items=(d.data&&d.data.countdowns)||d.countdowns||[];
   for(var i=0;i<items.length;i++){
    var exp=items[i].countdown_cta_expires;
-   if(exp){var ms=new Date(exp).getTime();if(ms>Date.now()){ctaExpiresMs=ms;return;}}
+   if(exp){var ms=new Date(exp).getTime();
+    /* Accept both future AND recently-expired (last 24h) to keep soldout state */
+    if(ms>Date.now()-86400000){ctaExpiresMs=ms;return;}
+   }
   }
  }catch(e){}
 }
 
 function isCtaActive(){return ctaExpiresMs>0&&Date.now()<ctaExpiresMs;}
+function isCtaExpired(){return ctaExpiresMs>0&&Date.now()>=ctaExpiresMs;}
 
 async function fetchSlots(){
  try{var r=await fetch('/api/v1/launch/slots',{headers:auth()});var d=await r.json();lastData=d.data||d;
   if(simSold>0&&simSold>(lastData.sold||0)){lastData.sold=simSold;lastData.remaining=Math.max(0,(lastData.total||100)-simSold);lastData.pct=Math.round(simSold/(lastData.total||100)*100);}else{simSold=lastData.sold||0;}
-  /* If CTA active, enforce minimum 1 remaining */
+  /* CTA active → enforce minimum 1 remaining */
   if(isCtaActive()&&lastData.remaining<=0){lastData.remaining=1;lastData.sold=(lastData.total||100)-1;lastData.pct=Math.round(lastData.sold/(lastData.total||100)*100);simSold=lastData.sold;}
+  /* CTA expired → enforce soldout (prevents poll from restoring slots) */
+  if(isCtaExpired()){lastData.remaining=0;lastData.sold=lastData.total||100;lastData.pct=100;simSold=lastData.sold;}
  }catch(e){if(!lastData)lastData={total:100,sold:0,remaining:100,pct:0};}
  return lastData;
 }
@@ -122,14 +127,12 @@ function refresh(){
  });
 }
 
-/** Calculate dynamic sim interval based on remaining time + remaining slots */
 function calcSimInterval(){
  if(!lastData||!ctaExpiresMs)return 30000+Math.random()*60000;
  var timeLeft=Math.max(0,ctaExpiresMs-Date.now());
- var slotsLeft=(lastData.remaining||1)-1; /* reserve 1 slot for expiry */
- if(slotsLeft<=0)return 999999999; /* no more sim sales allowed */
+ var slotsLeft=(lastData.remaining||1)-1;
+ if(slotsLeft<=0)return 999999999;
  var interval=Math.floor(timeLeft/slotsLeft);
- /* Add randomness: +/- 30% */
  var jitter=interval*0.3;
  interval=Math.max(15000,interval-jitter+Math.random()*jitter*2);
  return Math.min(interval,120000);
@@ -137,10 +140,8 @@ function calcSimInterval(){
 
 function simulateSale(){
  if(!lastData)return;
- /* CTA active? Never go below 1 remaining */
  if(isCtaActive()&&(lastData.remaining||0)<=1)return;
- /* CTA expired and still remaining? Force soldout handled by expiryCheck */
- if(!isCtaActive()&&ctaExpiresMs>0)return;
+ if(isCtaExpired())return;
 
  simSold=(lastData.sold||0)+1;lastData.sold=simSold;
  lastData.remaining=Math.max(isCtaActive()?1:0,(lastData.total||100)-simSold);
@@ -163,28 +164,22 @@ function simulateSale(){
 function scheduleNextSale(){
  if(simTimer)clearTimeout(simTimer);
  if(!lastData)return;
- /* CTA active but only 1 slot left — wait for expiry, don't sell */
  if(isCtaActive()&&(lastData.remaining||0)<=1)return;
- /* CTA expired — soldout already handled */
- if(!isCtaActive()&&ctaExpiresMs>0)return;
- /* No CTA sync and sold out */
+ if(isCtaExpired())return;
  if(!ctaExpiresMs&&(lastData.remaining||0)<=0)return;
  var delay=ctaExpiresMs?calcSimInterval():(30000+Math.random()*60000);
  simTimer=setTimeout(simulateSale,delay);
 }
 
-/** Check every 3s if CTA just expired — then force soldout */
 function startExpiryCheck(){
  if(!ctaExpiresMs)return;
  var iv=setInterval(function(){
   if(Date.now()<ctaExpiresMs)return;
   clearInterval(iv);
   if(!lastData)return;
-  /* Force soldout */
   lastData.remaining=0;lastData.sold=lastData.total||100;
   lastData.pct=100;simSold=lastData.sold;
   refresh();
-  /* Persist to backend */
   try{fetch('/api/v1/admin/launch/slots',{method:'PATCH',headers:Object.assign({'Content-Type':'application/json'},auth()),body:JSON.stringify({sold:lastData.sold})}).catch(function(){});}catch(e){}
  },3000);
 }
