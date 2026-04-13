@@ -1,5 +1,6 @@
 /**
- * admin-old-page-cleanup.js v1.4
+ * admin-old-page-cleanup.js v1.5
+ * FIX v1.5: Links per display:none statt remove() (kein Flicker mit sidebar-patches)
  * FIX v1.4: + Autopin /admin/credits Pin entfernen
  * FIX v1.3: + /admin/credits Sidebar-Link ausblenden
  * FIX v1.2: SuperAdmin -> /superadmin
@@ -18,21 +19,17 @@ Router.resolve = async function(){
     return _prevResolve();
 };
 
-var REMOVED = ['/dashboard','/credits','/admin/credits'];
+/* Links die fuer Admins ausgeblendet werden (display:none statt remove,
+   damit sidebar-patches.js sie nicht staendig neu einfuegt) */
+var HIDDEN = ['/dashboard','/credits','/admin/credits'];
 
 function cleanupSidebar(){
     if(!State.user || State.user.role!=='admin') return;
     var sb = document.querySelector('.sidebar-nav');
     if(!sb || sb.dataset.autopinActive) return;
-    REMOVED.forEach(function(href){
+    HIDDEN.forEach(function(href){
         var a = sb.querySelector('a[href="'+href+'"]');
-        if(!a) return;
-        var prev = a.previousElementSibling;
-        a.remove();
-        if(prev && prev.classList.contains('sidebar-section')){
-            var next = prev.nextElementSibling;
-            if(!next || next.classList.contains('sidebar-section')) prev.remove();
-        }
+        if(a) a.style.display='none';
     });
 }
 
