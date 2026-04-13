@@ -1,11 +1,12 @@
 <?php
 /**
- * glulando.de — Cron: Weekly v1.1
+ * glulando.de — Cron: Weekly v1.2
+ * v1.2: + Video Insights Analyse (Pr\u00fcfer: Frage-Cluster + Vorschl\u00e4ge)
  * v1.1: + Affiliate Auto-Recruiter (Growth Features)
  * v1.0: Stripe Payout Fees
  *
  * CloudPanel Crontab (montags 04:00):
- *   /usr/bin/php /home/glulando/htdocs/glulando.de/cli/cron-weekly.php
+ *   /usr/bin/php8.5 /home/glulando/htdocs/glulando.de/cli/cron-weekly.php
  */
 
 $argv = ['cron', 'weekly'];
@@ -22,3 +23,7 @@ require __DIR__ . '/../src/cron/run.php';
 // v1.1: Growth Features (Affiliate Auto-Recruiter)
 require_once __DIR__ . '/../src/cron/growth-features-runner.php';
 runAffiliateRecruiter();
+
+// v1.2: Video Insights — Pr\u00fcfer-Analyse
+require_once __DIR__ . '/../src/cron/video-insights-runner.php';
+runVideoInsightsAnalysis();
