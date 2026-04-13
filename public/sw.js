@@ -1,84 +1,56 @@
 /**
- * glulando — Service Worker v1.6
- * v1.6: Cache bump gl-v4, force refresh after deploy
- * v1.5: notificationclick handles absolute URLs for cross-subdomain push
+ * glulando Service Worker v2.0 — MINIMAL
+ * Kein Caching mehr! Nur noch Push-Notifications.
+ * Alte Caches werden beim Aktivieren geloescht.
  */
-const CACHE = 'gl-v4';
-const SHELL = ['/assets/favicon.svg'];
 
-self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)));
-  self.skipWaiting();
+// Sofort aktivieren
+self.addEventListener('install', function(e) {
+    self.skipWaiting();
 });
 
-self.addEventListener('activate', e => {
-  e.waitUntil(caches.keys().then(keys =>
-    Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k)))
-  ));
-  self.clients.claim();
-});
-
-self.addEventListener('fetch', e => {
-  const url = new URL(e.request.url);
-  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/auth/')) return;
-  // HTML-Seiten: immer Network-First, nie aus Cache bei navigate
-  if (e.request.mode === 'navigate') {
-    e.respondWith(
-      fetch(e.request).catch(() => caches.match(e.request).then(r => r || new Response('Offline', { status: 503 })))
+// Alle alten Caches loeschen + sofort uebernehmen
+self.addEventListener('activate', function(e) {
+    e.waitUntil(
+        caches.keys().then(function(keys) {
+            return Promise.all(keys.map(function(k) { return caches.delete(k); }));
+        }).then(function() {
+            return self.clients.claim();
+        })
     );
-    return;
-  }
-  e.respondWith(
-    fetch(e.request).then(res => {
-      if (res.ok && e.request.method === 'GET') {
-        const c = res.clone();
-        caches.open(CACHE).then(cache => cache.put(e.request, c));
-      }
-      return res;
-    }).catch(() => caches.match(e.request).then(r => r || new Response('Offline', { status: 503 })))
-  );
 });
 
-self.addEventListener('push', e => {
-  if (!e.data) return;
-  try {
-    const d = e.data.json();
-    const opts = {
-      body: d.body || '',
-      icon: d.icon || '/assets/icons/icon-192.png',
-      badge: '/assets/icons/icon-192.png',
-      data: { url: d.url || '/dashboard', actionUrls: d.actionUrls || {} }
+// KEIN fetch-Handler = Browser holt alles direkt vom Server
+
+// Push-Notifications (bleibt aktiv)
+self.addEventListener('push', function(e) {
+    var data = {};
+    try { data = e.data ? e.data.json() : {}; } catch(err) { data = { title: 'glulando', body: e.data ? e.data.text() : '' }; }
+    var title = data.title || 'glulando';
+    var opts = {
+        body: data.body || '',
+        icon: data.icon || '/assets/icons/icon-192.png',
+        badge: '/assets/icons/icon-72.png',
+        data: { url: data.url || data.click_url || '/' },
+        vibrate: [200, 100, 200],
+        requireInteraction: !!data.requireInteraction
     };
-    if (d.actions && Array.isArray(d.actions)) opts.actions = d.actions;
-    if (d.tag) { opts.tag = d.tag; opts.renotify = true; }
-    if (d.image) opts.image = d.image;
-    e.waitUntil(self.registration.showNotification(d.title || 'glulando', opts));
-  } catch (_) {}
+    if (data.image) opts.image = data.image;
+    if (data.actions) opts.actions = data.actions;
+    e.waitUntil(self.registration.showNotification(title, opts));
 });
 
-self.addEventListener('notificationclick', e => {
-  e.notification.close();
-  let url = e.notification.data?.url || '/dashboard';
-  if (e.action && e.notification.data?.actionUrls) {
-    const actionUrl = e.notification.data.actionUrls[e.action];
-    if (actionUrl) url = actionUrl;
-  }
-  if (url.startsWith('/')) {
-    url = self.location.origin + url;
-  }
-  e.waitUntil(
-    clients.matchAll({ type: 'window', includeUncontrolled: true }).then(cls => {
-      const targetOrigin = new URL(url).origin;
-      for (const c of cls) {
-        try {
-          const cOrigin = new URL(c.url).origin;
-          if (cOrigin === targetOrigin && 'focus' in c) {
-            c.navigate(url);
-            return c.focus();
-          }
-        } catch (_) {}
-      }
-      return clients.openWindow(url);
-    })
-  );
+self.addEventListener('notificationclick', function(e) {
+    e.notification.close();
+    var url = (e.notification.data && e.notification.data.url) || '/';
+    if (e.action === 'open' || !e.action) {
+        e.waitUntil(
+            clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function(list) {
+                for (var i = 0; i < list.length; i++) {
+                    if (list[i].url.indexOf(url) !== -1 && 'focus' in list[i]) return list[i].focus();
+                }
+                if (clients.openWindow) return clients.openWindow(url);
+            })
+        );
+    }
 });
