@@ -8,42 +8,45 @@ use Glulando\Controllers\ContentInsightsController;
 use Glulando\Controllers\DeepDiveController;
 use Glulando\Controllers\VideoPlayerController;
 
-// ─── ADMIN: Content Insights (Pr\u00fcfer) ─────────────────
-$router->get('/api/v1/admin/content-insights',
-    fn($p) => (new ContentInsightsController())->dashboard($p));
+return function (\Glulando\Core\Router $router) {
 
-$router->post('/api/v1/admin/content-insights/analyze',
-    fn($p) => (new ContentInsightsController())->triggerAnalysis($p));
+    // ─── ADMIN: Content Insights (Pr\u00fcfer) ─────────────
+    $router->get('/api/v1/admin/content-insights',
+        fn($p) => (new ContentInsightsController())->dashboard($p));
 
-$router->patch('/api/v1/admin/content-insights/clusters/{id}/resolve',
-    fn($p) => (new ContentInsightsController())->resolveCluster($p));
+    $router->post('/api/v1/admin/content-insights/analyze',
+        fn($p) => (new ContentInsightsController())->triggerAnalysis($p));
 
-$router->get('/api/v1/admin/content-insights/video/{id}',
-    fn($p) => (new ContentInsightsController())->videoDetail($p));
+    $router->patch('/api/v1/admin/content-insights/clusters/{id}/resolve',
+        fn($p) => (new ContentInsightsController())->resolveCluster($p));
 
-// ─── ADMIN: Deep Dives CRUD ──────────────────────────
-$router->get('/api/v1/admin/deep-dives/{videoId}',
-    fn($p) => (new DeepDiveController())->adminList($p));
+    $router->get('/api/v1/admin/content-insights/video/{id}',
+        fn($p) => (new ContentInsightsController())->videoDetail($p));
 
-$router->post('/api/v1/admin/deep-dives',
-    fn($p) => (new DeepDiveController())->adminCreate($p));
+    // ─── ADMIN: Deep Dives CRUD ──────────────────────
+    $router->get('/api/v1/admin/deep-dives/{videoId}',
+        fn($p) => (new DeepDiveController())->adminList($p));
 
-$router->put('/api/v1/admin/deep-dives/{id}',
-    fn($p) => (new DeepDiveController())->adminUpdate($p));
+    $router->post('/api/v1/admin/deep-dives',
+        fn($p) => (new DeepDiveController())->adminCreate($p));
 
-$router->delete('/api/v1/admin/deep-dives/{id}',
-    fn($p) => (new DeepDiveController())->adminDelete($p));
+    $router->put('/api/v1/admin/deep-dives/{id}',
+        fn($p) => (new DeepDiveController())->adminUpdate($p));
 
-// ─── MEMBER: Video Feedback (Invisible Form) ─────────
-$router->get('/api/v1/member/video-feedback/prompt/{videoId}',
-    fn($p) => (new VideoPlayerController())->feedbackPrompt($p));
+    $router->delete('/api/v1/admin/deep-dives/{id}',
+        fn($p) => (new DeepDiveController())->adminDelete($p));
 
-$router->post('/api/v1/member/video-feedback',
-    fn($p) => (new VideoPlayerController())->storeFeedback($p));
+    // ─── MEMBER: Video Feedback (Invisible Form) ─────
+    $router->get('/api/v1/member/video-feedback/prompt/{videoId}',
+        fn($p) => (new VideoPlayerController())->feedbackPrompt($p));
 
-// ─── MEMBER: Deep Dives ──────────────────────────────
-$router->get('/api/v1/member/deep-dives/{videoId}',
-    fn($p) => (new DeepDiveController())->memberList($p));
+    $router->post('/api/v1/member/video-feedback',
+        fn($p) => (new VideoPlayerController())->storeFeedback($p));
 
-$router->get('/api/v1/member/deep-dives/detail/{id}',
-    fn($p) => (new DeepDiveController())->memberDetail($p));
+    // ─── MEMBER: Deep Dives ──────────────────────────
+    $router->get('/api/v1/member/deep-dives/{videoId}',
+        fn($p) => (new DeepDiveController())->memberList($p));
+
+    $router->get('/api/v1/member/deep-dives/detail/{id}',
+        fn($p) => (new DeepDiveController())->memberDetail($p));
+};
