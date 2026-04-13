@@ -1,94 +1,115 @@
 /**
- * admin-autopost-nocredit-patch.js v1.0
+ * admin-autopost-nocredit-patch.js v1.1
  * - Entfernt Credit-Banner, Warnungen und Badges aus AutoPost UI
- * - Fixt KI-Experten-Tab Race Condition (expert team l\u00e4dt nach restructure)
- * Flat-Subscription-Modell: Keine Credits f\u00fcr Admins.
+ * - Fixt KI-Experten-Tab Race Condition
+ * Flat-Subscription: Keine Credits fuer Admins.
  */
 (function(){
 'use strict';
-if(typeof Router==='undefined')return;
 
-var origRoute=null;
-var _routes=Router._routes||[];
-for(var i=0;i<_routes.length;i++){
- if(_routes[i]&&_routes[i].path==='/admin/community-autopost'){
-  origRoute=_routes[i].handler;break;
- }
+var cleaned=false;
+var expertFixed=false;
+
+function isAutopostPage(){
+ return location.pathname==='/admin/community-autopost';
 }
 
-Router.add('/admin/community-autopost',async function(_,el){
- if(origRoute)await origRoute(_,el);
- else return;
+function cleanCredits(){
+ if(!isAutopostPage())return;
+ var el=document.querySelector('.page-content')||document.querySelector('main .content')||document.body;
 
- /* 1) Credit-Banner + Warnung entfernen */
- setTimeout(function(){cleanCredits(el);},50);
- setTimeout(function(){cleanCredits(el);},600);
- setTimeout(function(){cleanCredits(el);fixExpertTab(el);},1200);
-},{auth:true,admin:true});
+ /* Credit-Info-Banner entfernen */
+ el.querySelectorAll('div').forEach(function(d){
+  var s=d.getAttribute('style')||'';
+  var t=d.textContent||'';
+  if(s.indexOf('primary-rgb')!==-1&&(t.indexOf('1 Credit pro')!==-1||t.indexOf('Guthaben:')!==-1)){
+   d.remove();
+  }
+  if(s.indexOf('rgba(239,68,68')!==-1&&t.indexOf('Credit')!==-1){
+   d.remove();
+  }
+ });
 
-function cleanCredits(el){
- /* Credit-Info-Banner (primary-rgb background) */
- el.querySelectorAll('[style*="primary-rgb"]').forEach(function(b){
-  if(b.textContent.indexOf('Credit')!==-1||b.textContent.indexOf('Guthaben')!==-1){
-   b.remove();
+ /* Credit-Badges aus Buttons */
+ el.querySelectorAll('span').forEach(function(sp){
+  var t=sp.textContent||'';
+  var s=sp.getAttribute('style')||'';
+  if(s.indexOf('border-radius')!==-1&&(t.indexOf('Credit')!==-1||t.indexOf('Kostenlos')!==-1)){
+   sp.remove();
   }
  });
- /* Warnung "Nicht genug Credits" */
- el.querySelectorAll('[style*="rgba(239,68,68"]').forEach(function(w){
-  if(w.textContent.indexOf('Credit')!==-1)w.remove();
- });
- /* Credit-Badges aus Buttons entfernen */
- el.querySelectorAll('span').forEach(function(s){
-  if(s.style.borderRadius&&(s.textContent.indexOf('Credit')!==-1||s.textContent.indexOf('Kostenlos')!==-1)){
-   s.remove();
+
+ /* Button-Labels */
+ var test=document.getElementById('ap-test');
+ if(test){
+  test.innerHTML='Jetzt testen';
+  test.style.cssText='background:rgba(var(--primary-rgb,26,158,122),.12);color:var(--primary);border:1px solid var(--primary);font-size:13px;padding:6px 14px;border-radius:8px;cursor:pointer;font-weight:600';
+  test.disabled=false;
+ }
+ var gen=document.getElementById('ap-generate');
+ if(gen&&gen.innerHTML.indexOf('Credit')!==-1){
+  gen.textContent='Posts generieren';
+ }
+ var prev=document.getElementById('ap-preview');
+ if(prev&&prev.innerHTML.indexOf('Credit')!==-1){
+  prev.textContent='Vorschau';
+ }
+
+ /* Toggle-Beschreibung */
+ el.querySelectorAll('.text-sm').forEach(function(m){
+  var t=m.textContent||'';
+  if(t.indexOf('1 Credit pro Post')!==-1){
+   m.textContent=t.replace(/\s*[\u2014\-]\s*1 Credit pro Post/g,'');
+  }
+  if(t.indexOf('kostet 1 Credit')!==-1){
+   m.textContent=t.replace('Posten kostet 1 Credit','Posten ist inklusive');
   }
  });
- /* Button-Labels aufr\u00e4umen */
- var testBtn=el.querySelector('#ap-test');
- if(testBtn&&testBtn.textContent.trim().indexOf('Credit')!==-1){
-  testBtn.textContent='Jetzt testen';
-  testBtn.style.background='rgba(var(--primary-rgb,26,158,122),.12)';
-  testBtn.style.color='var(--primary)';
-  testBtn.style.border='1px solid var(--primary)';
- }
- var genBtn=el.querySelector('#ap-generate');
- if(genBtn&&genBtn.innerHTML.indexOf('Credit')!==-1){
-  genBtn.textContent='Posts generieren';
- }
- var prevBtn=el.querySelector('#ap-preview');
- if(prevBtn&&prevBtn.innerHTML.indexOf('Credit')!==-1){
-  prevBtn.textContent='Vorschau';
- }
- /* Posten-Button in Vorschau-Result */
- var pnBtn=el.querySelector('#ap-pn');
- if(pnBtn&&pnBtn.innerHTML.indexOf('Credit')!==-1){
-  pnBtn.textContent='Jetzt posten';
- }
- /* "1 Credit pro Post" Text aus Toggle-Beschreibung */
- el.querySelectorAll('.text-sm.text-muted').forEach(function(m){
-  if(m.textContent.indexOf('1 Credit pro Post')!==-1){
-   m.textContent=m.textContent.replace(/\s*\u2014\s*1 Credit pro Post/,'');
-  }
-  if(m.textContent.indexOf('kostet 1 Credit')!==-1){
-   m.textContent=m.textContent.replace(/Posten kostet 1 Credit/,'Posten ist kostenlos');
-  }
- });
+
+ cleaned=true;
 }
 
-/* 2) Expert-Tab Race Condition Fix */
-function fixExpertTab(el){
+function fixExpertTab(){
+ if(!isAutopostPage()||expertFixed)return;
  var panel=document.getElementById('panel-experten');
  if(!panel)return;
  var root=document.getElementById('expert-team-root');
- /* Wenn expert-team-root existiert aber nicht im Panel */
+
  if(root&&!panel.contains(root)){
   panel.innerHTML='';
   panel.appendChild(root);
+  expertFixed=true;
   return;
  }
- /* Wenn expert-team-root noch nicht existiert: neu laden */
- if(!root&&typeof window._loadFakeMembers==='function'){
+
+ if(!root&&panel.children.length===0&&typeof window._loadFakeMembers==='function'){
   window._loadFakeMembers(panel);
+  expertFixed=true;
  }
 }
+
+/* Mehrfach pruefen, da Seite schrittweise rendert */
+function run(){
+ if(!isAutopostPage()){cleaned=false;expertFixed=false;return;}
+ cleanCredits();
+ fixExpertTab();
+}
+
+var timers=[200,500,1000,1500,2500];
+function scheduleRuns(){
+ timers.forEach(function(t){setTimeout(run,t);});
+}
+
+/* MutationObserver fuer SPA-Navigation */
+var obs=new MutationObserver(function(){
+ if(isAutopostPage()){
+  cleaned=false;
+  expertFixed=false;
+  scheduleRuns();
+ }
+});
+obs.observe(document.body,{childList:true,subtree:true});
+
+window.addEventListener('popstate',function(){cleaned=false;expertFixed=false;});
+scheduleRuns();
 })();
