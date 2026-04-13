@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando — Admin Engagement Routes v3.0
- * v3.0: + Fake Members routes + Community AutoPost config route (were missing, caused 404 spam)
- * v2.9: + POST /spaces/{id}/moderate/{postId}
+ * glulando — Admin Engagement Routes v3.1
+ * v3.1: + Fake Member Agent routes (GET /agents, PUT /agents/{id})
+ * v3.0: + Fake Members routes + Community AutoPost config route
  */
 
 use Glulando\Controllers\CoachingController;
@@ -38,6 +38,8 @@ return function ($r) {
     $r->post('/fake-members/refresh-avatars', [FakeMemberController::class, 'refreshAvatars']);
     $r->delete('/fake-members/all', [FakeMemberController::class, 'deleteAll']);
     $r->get('/fake-members/activities', [FakeMemberController::class, 'activities']);
+    $r->get('/fake-members/agents', [FakeMemberAgentController::class, 'index']);
+    $r->put('/fake-members/agents/{id}', [FakeMemberAgentController::class, 'update']);
     $r->get('/fake-members', [FakeMemberController::class, 'index']);
     $r->patch('/fake-members/{id}', [FakeMemberController::class, 'update']);
     $r->patch('/fake-members/{id}/toggle', [FakeMemberController::class, 'toggle']);
