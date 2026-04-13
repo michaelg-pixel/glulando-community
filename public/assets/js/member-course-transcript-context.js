@@ -1,19 +1,14 @@
 /**
- * member-course-transcript-context.js v1.0
- * Laedt Transkript der aktuellen Lektion und injiziert es
- * in den Chat-Context, damit die KI den Kursinhalt kennt.
- *
- * Patcht den globalen fetch() um /chat/message Requests
- * automatisch mit lesson_transcript_snippet anzureichern.
+ * member-course-transcript-context.js v1.1
+ * v1.1: FIX lesson_id 'cv' Prefix — Backend erwartet 'cv283', Frontend schickt '283'
+ * v1.0: Laedt Transkript und injiziert in Chat-Context
  */
 (function(){
 'use strict';
 
 var _transcript = '';
 var _videoId = 0;
-var _courseTitle = '';
 
-// Transkript fuer aktuelle Lektion laden
 async function loadTranscript(vid){
  if(!vid || vid === _videoId) return;
  _videoId = vid;
@@ -28,11 +23,9 @@ async function loadTranscript(vid){
  } catch(e){ _transcript = ''; }
 }
 
-// Kurs-Titel aus Sidebar lesen
 function getCourseTitle(){
  var logo = document.querySelector('.gl-player-sidebar .sidebar-logo');
  if(!logo) return '';
- // Letzter Text-Node ist der Titel (nach dem Link)
  var nodes = logo.childNodes;
  for(var i = nodes.length - 1; i >= 0; i--){
   if(nodes[i].nodeType === 3){
@@ -43,27 +36,37 @@ function getCourseTitle(){
  return '';
 }
 
-// Patch: fetch() interceptor fuer /chat/message
+// Patch fetch() fuer /chat/message
 var _origFetch = window.fetch;
 window.fetch = function(url, opts){
  if(typeof url === 'string' && url.indexOf('/chat/message') !== -1 && opts?.body){
   try {
    var body = JSON.parse(opts.body);
    if(body.context && body.context.type === 'course'){
+
+    // FIX: lesson_id braucht 'cv' Prefix fuer Backend
+    var lid = body.context.lesson_id;
+    if(lid && !String(lid).startsWith('cv')){
+     body.context.lesson_id = 'cv' + lid;
+    }
+
     // Transkript einfuegen
     if(_transcript){
      body.context.lesson_transcript_snippet = _transcript;
     }
-    // Kurs-Titel hinzufuegen
+
+    // Kurs-Titel
     var ct = getCourseTitle();
     if(ct) body.context.course_title = ct;
-    // Alle Lektions-Titel als Kontext
+
+    // Alle Lektions-Titel
     var items = document.querySelectorAll('.gl-sidebar-item');
     if(items.length){
      var titles = [];
      items.forEach(function(el){ titles.push(el.dataset.title || ''); });
      body.context.all_lesson_titles = titles.filter(Boolean).join(', ');
     }
+
     opts.body = JSON.stringify(body);
    }
   } catch(e){}
@@ -71,7 +74,7 @@ window.fetch = function(url, opts){
  return _origFetch.apply(this, arguments);
 };
 
-// Watch: Bei Lektionswechsel neues Transkript laden
+// Watch: Lektionswechsel -> neues Transkript laden
 var _lastVid = 0;
 setInterval(function(){
  var root = document.getElementById('gl-course-player');
