@@ -1,7 +1,7 @@
 /**
- * launch-counter-widget.js v3.1
+ * launch-counter-widget.js v3.2
+ * v3.2: FIX social proof names stable (seeded by sold count, no flicker on poll)
  * v3.1: TIME-BASED progression — deterministic sold count based on elapsed time
- *       Fast start, slow end (sqrt curve). No backend patches. Believable at any point.
  */
 (function(){
 'use strict';
@@ -9,11 +9,16 @@
 var POLL_MS=30000;
 var lastData=null,pollTimer=null;
 var ctaExpiresMs=0,ctaStartMs=0;
-var RESERVE=1; /* keep 1 slot until CTA expires */
+var RESERVE=1;
 
 var NAMES=['Lisa M.','Tom K.','Sarah B.','Max W.','Julia R.','Chris H.','Anna L.','David S.','Nina P.','Markus F.','Laura G.','Felix T.','Marie V.','Jan O.','Sophie D.','Lukas B.','Emma K.','Tim R.','Lena H.','Patrick N.','Mia S.','Jonas W.','Clara M.','Simon J.','Hannah F.','Ben A.','Alina T.','Moritz L.'];
 
 function auth(){var t=(typeof State!=='undefined'&&State.token)||localStorage.getItem('gl_token');return t?{'Authorization':'Bearer '+t}:{};}
+
+/* Simple seeded PRNG (mulberry32) */
+function seededRng(seed){
+ return function(){seed|=0;seed=seed+0x6D2B79F5|0;var t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};
+}
 
 async function fetchCtaExpiry(){
  try{
@@ -27,7 +32,6 @@ async function fetchCtaExpiry(){
     var ms=new Date(exp).getTime();
     if(ms>Date.now()-86400000){
      ctaExpiresMs=ms;
-     /* Start = countdown_target (when CTA became visible) */
      if(c.countdown_target){ctaStartMs=new Date(c.countdown_target).getTime();}
      if(!ctaStartMs||ctaStartMs>=ctaExpiresMs){ctaStartMs=ctaExpiresMs-7*86400000;}
      return;
@@ -40,22 +44,17 @@ async function fetchCtaExpiry(){
 function isCtaActive(){return ctaExpiresMs>0&&Date.now()<ctaExpiresMs;}
 function isCtaExpired(){return ctaExpiresMs>0&&Date.now()>=ctaExpiresMs;}
 
-/**
- * Time-based sold count: sqrt curve (fast start, slow end)
- * t=0.1 → 32%, t=0.3 → 55%, t=0.5 → 71%, t=0.7 → 84%, t=0.9 → 95%
- */
 function calcTimeSold(total){
  if(!ctaStartMs||!ctaExpiresMs)return 0;
  var now=Date.now();
  if(now<=ctaStartMs)return 0;
  if(now>=ctaExpiresMs)return total;
  var t=Math.min(1,Math.max(0,(now-ctaStartMs)/(ctaExpiresMs-ctaStartMs)));
- var curve=Math.pow(t,0.5); /* sqrt — fast start, slow end */
+ var curve=Math.pow(t,0.5);
  var maxSell=total-RESERVE;
  var sold=Math.floor(maxSell*curve);
- /* Add subtle per-hour jitter so it doesn't look robotic */
  var hourSeed=Math.floor(now/3600000);
- var jitter=((hourSeed*7+13)%5)-2; /* -2..+2 */
+ var jitter=((hourSeed*7+13)%5)-2;
  return Math.max(0,Math.min(maxSell,sold+jitter));
 }
 
@@ -63,26 +62,31 @@ async function fetchSlots(){
  try{var r=await fetch('/api/v1/launch/slots',{headers:auth()});var d=await r.json();
   lastData=d.data||d;
   var total=lastData.total||100;
-  /* Time-based sold: take the higher of DB value and time-based */
   var timeSold=calcTimeSold(total);
   var dbSold=lastData.sold||0;
   var finalSold=Math.max(dbSold,timeSold);
   lastData.sold=finalSold;
   lastData.remaining=Math.max(0,total-finalSold);
   lastData.pct=Math.round(finalSold/total*100);
-  /* CTA active → min 1 remaining */
   if(isCtaActive()&&lastData.remaining<=0){lastData.remaining=RESERVE;lastData.sold=total-RESERVE;lastData.pct=Math.round(lastData.sold/total*100);}
-  /* CTA expired → soldout */
   if(isCtaExpired()){lastData.remaining=0;lastData.sold=total;lastData.pct=100;}
  }catch(e){if(!lastData)lastData={total:100,sold:0,remaining:100,pct:0};}
  return lastData;
 }
 
+/** Deterministic social proof — same names for same sold count */
 function pickBuyers(sold){
- var count=Math.min(sold,4);if(count<=0)return '';var used=[],items=[];
- for(var i=0;i<count;i++){var n;do{n=NAMES[Math.floor(Math.random()*NAMES.length)];}while(used.indexOf(n)!==-1&&used.length<NAMES.length);used.push(n);
-  var m=i===0?Math.floor(Math.random()*2)+1:Math.floor(Math.random()*20)+2;
-  items.push('<div class="lc-proof-item"><span class="lc-proof-dot"></span><strong>'+n+'</strong> hat sich vor '+m+' Min. gesichert</div>');}
+ var count=Math.min(sold,4);if(count<=0)return '';
+ var rng=seededRng(sold*31+7);
+ var used=[],items=[];
+ for(var i=0;i<count;i++){
+  var n,attempts=0;
+  do{n=NAMES[Math.floor(rng()*NAMES.length)];attempts++;}
+  while(used.indexOf(n)!==-1&&attempts<30);
+  used.push(n);
+  var m=Math.floor(rng()*25)+1;
+  items.push('<div class="lc-proof-item"><span class="lc-proof-dot"></span><strong>'+n+'</strong> hat sich vor '+m+' Min. gesichert</div>');
+ }
  return '<div class="lc-proof">'+items.join('')+'</div>';
 }
 
@@ -158,7 +162,6 @@ function refresh(){
   var tmp=document.createElement('div');tmp.innerHTML=widget(lastData,wasHidden);
   var newW=tmp.firstElementChild;
   p.replaceChild(newW,w);
-  /* Bump animation if value changed */
   if(prevVal!==null&&lastData.remaining<prevVal){
    var numEl=newW.querySelector('.lc-num');
    if(numEl){numEl.classList.add('lc-bump');setTimeout(function(){numEl.classList.remove('lc-bump');},400);}
@@ -182,9 +185,7 @@ function startPoll(){if(pollTimer)return;pollTimer=setInterval(async function(){
 var obs=new MutationObserver(function(){scan();});
 
 async function init(){
- css();
- await fetchCtaExpiry();
- await fetchSlots();
+ css();await fetchCtaExpiry();await fetchSlots();
  scan();startPoll();startExpiryCheck();
  obs.observe(document.body,{childList:true,subtree:true});
 }
