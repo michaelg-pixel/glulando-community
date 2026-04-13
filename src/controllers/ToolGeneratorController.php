@@ -1,9 +1,8 @@
 <?php
 /**
- * glulando.de — Tool Generator Controller v1.3
+ * glulando.de — Tool Generator Controller v1.4
+ * v1.4: FIX community_name → name (column doesnt exist in webapps)
  * v1.3: FIX generateSlug (Umlaute), FIX return nach Validation-Errors
- * v1.2: + renderPublic (oeffentliche Tool-Anzeige fuer Embed/iFrame)
- * v1.1: + linked_course_id + tool_type im generate, + listCourses Endpoint
  */
 
 namespace Glulando\Controllers;
@@ -29,7 +28,7 @@ class ToolGeneratorController
     }
 
     /**
-     * GET /tool/{id} — Oeffentliche Tool-Anzeige (Embed/iFrame)
+     * GET /tool/{id}
      */
     public function renderPublic(array $params = []): void
     {
@@ -88,11 +87,11 @@ class ToolGeneratorController
         }
 
         $settings = $this->db->queryOne(
-            "SELECT primary_color, community_name FROM webapps WHERE id = ?",
+            "SELECT primary_color, name FROM webapps WHERE id = ?",
             [$webapp->id]
         );
         $brandColor = $settings->primary_color ?? '#6366f1';
-        $brandName  = $settings->community_name ?? 'glulando';
+        $brandName  = $settings->name ?? 'glulando';
 
         $systemPrompt = $this->buildToolSystemPrompt($brandColor, $brandName, $category);
         $messages = [['role' => 'user', 'content' => $prompt]];
@@ -173,9 +172,9 @@ class ToolGeneratorController
             return;
         }
 
-        $settings = $this->db->queryOne("SELECT primary_color, community_name FROM webapps WHERE id = ?", [$webapp->id]);
+        $settings = $this->db->queryOne("SELECT primary_color, name FROM webapps WHERE id = ?", [$webapp->id]);
         $brandColor = $settings->primary_color ?? '#6366f1';
-        $brandName  = $settings->community_name ?? 'glulando';
+        $brandName  = $settings->name ?? 'glulando';
 
         $fullPrompt = $tool->prompt;
         if ($extraPrompt) {
@@ -324,7 +323,7 @@ class ToolGeneratorController
         Response::success(null, 'Tool geloescht.');
     }
 
-    // ─── Helpers ─────────────────────────────────────────
+    // Helpers
 
     private function buildToolSystemPrompt(string $brandColor, string $brandName, string $category): string
     {
@@ -371,7 +370,6 @@ PROMPT;
     private function generateSlug(string $text): string
     {
         $slug = mb_strtolower(trim($text));
-        // Umlaute manuell ersetzen (MCP-sicher, keine Unicode-Escapes)
         $search  = [chr(0xC3).chr(0xA4), chr(0xC3).chr(0xB6), chr(0xC3).chr(0xBC),
                     chr(0xC3).chr(0x84), chr(0xC3).chr(0x96), chr(0xC3).chr(0x9C),
                     chr(0xC3).chr(0x9F)];
