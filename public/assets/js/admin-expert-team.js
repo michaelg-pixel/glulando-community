@@ -1,7 +1,7 @@
 /**
- * admin-expert-team.js v2.0
- * Overrides _loadFakeMembers to show KI-Experten-Team instead of fake member generator
- * Loads at bottom of /admin/community-autopost page
+ * admin-expert-team.js v2.1
+ * v2.1: Exposes as _loadExpertTeam (no longer overrides _loadFakeMembers)
+ * v2.0: KI-Experten-Team UI with trigger keywords, expertise prompts
  */
 (function(){
 'use strict';
@@ -18,8 +18,8 @@ const SI = {
 };
 let DATA = null;
 
-// Override the old fake members loader
-window._loadFakeMembers = function(parentEl) {
+/* Expose as own function — NOT overriding _loadFakeMembers anymore */
+window._loadExpertTeam = function(parentEl) {
   if (!parentEl) return;
   const wrap = document.createElement('div');
   wrap.id = 'expert-team-root';
@@ -33,7 +33,7 @@ async function loadTeam(root) {
     const wid = window.fakeMemberSelectedWid || '';
     const qs = wid ? `?webapp_id=${wid}` : '';
     const r = await API.get(`/admin/fake-members/agents${qs}`);
-    if (!r || !r.agents) { root.innerHTML = '<div class="card mt-4"><div class="card-body"><p style="color:#888">Keine Experten gefunden.</p></div></div>'; return; }
+    if (!r || !r.agents) { root.innerHTML = '<div class="card mt-4"><div class="card-body"><p style="color:#888">Keine Experten gefunden. Erstelle zuerst Fake Members, dann werden automatisch Experten zugewiesen.</p></div></div>'; return; }
     DATA = r;
     render(root, r);
   } catch(e) { root.innerHTML = `<div class="card mt-4"><div class="card-body"><p style="color:#ef4444">Fehler: ${e.message}</p></div></div>`; }
@@ -52,7 +52,7 @@ function render(el, d) {
       <span class="text-sm text-muted">${active}/${agents.length} aktiv \u00b7 ${totalActs} Aktionen (7T)</span>
     </div>
     <div class="card-body">
-      <p class="text-sm text-muted" style="margin:0 0 14px">12 KI-Experten mit echten Marketing-Frameworks. Sie reagieren automatisch auf Member-Fragen basierend auf Trigger-Keywords.</p>
+      <p class="text-sm text-muted" style="margin:0 0 14px">Themen-Experten f\u00fcr deine Community. Sie reagieren automatisch auf Member-Fragen basierend auf Trigger-Keywords und ihrem Fachgebiet.</p>
       <div id="expert-cards" style="display:grid;gap:10px"></div>
     </div>
   </div>`;
