@@ -1,15 +1,15 @@
 /**
- * launch-counter-widget.js v2.6
- * v2.6: bugfix — fetchSlots CTA-expired guard prevents poll from restoring slots
- * v2.5: SYNC with CTA expiry — slots never reach 0 until CTA countdown_cta_expires is past
+ * launch-counter-widget.js v3.0
+ * v3.0: VISUAL-ONLY simulation, no backend patches, proper pacing with slowdown
+ * v2.6: CTA-expired guard
  */
 (function(){
 'use strict';
 
-var POLL_MS=15000;
-var lastData=null,pollTimer=null,simTimer=null,simSold=0;
-var ctaExpiresMs=0; /* CTA expiry timestamp — 0 = no CTA sync */
-var simStartMs=0,simStartSold=0;
+var POLL_MS=30000;
+var lastData=null,pollTimer=null,simTimer=null;
+var ctaExpiresMs=0;
+var sessionSimCount=0; /* visual-only sim count this session */
 
 var NAMES=['Lisa M.','Tom K.','Sarah B.','Max W.','Julia R.','Chris H.','Anna L.','David S.','Nina P.','Markus F.','Laura G.','Felix T.','Marie V.','Jan O.','Sophie D.','Lukas B.','Emma K.','Tim R.','Lena H.','Patrick N.','Mia S.','Jonas W.','Clara M.','Simon J.','Hannah F.','Ben A.','Alina T.','Moritz L.'];
 
@@ -22,10 +22,7 @@ async function fetchCtaExpiry(){
   var items=(d.data&&d.data.countdowns)||d.countdowns||[];
   for(var i=0;i<items.length;i++){
    var exp=items[i].countdown_cta_expires;
-   if(exp){var ms=new Date(exp).getTime();
-    /* Accept both future AND recently-expired (last 24h) to keep soldout state */
-    if(ms>Date.now()-86400000){ctaExpiresMs=ms;return;}
-   }
+   if(exp){var ms=new Date(exp).getTime();if(ms>Date.now()-86400000){ctaExpiresMs=ms;return;}}
   }
  }catch(e){}
 }
@@ -34,12 +31,16 @@ function isCtaActive(){return ctaExpiresMs>0&&Date.now()<ctaExpiresMs;}
 function isCtaExpired(){return ctaExpiresMs>0&&Date.now()>=ctaExpiresMs;}
 
 async function fetchSlots(){
- try{var r=await fetch('/api/v1/launch/slots',{headers:auth()});var d=await r.json();lastData=d.data||d;
-  if(simSold>0&&simSold>(lastData.sold||0)){lastData.sold=simSold;lastData.remaining=Math.max(0,(lastData.total||100)-simSold);lastData.pct=Math.round(simSold/(lastData.total||100)*100);}else{simSold=lastData.sold||0;}
-  /* CTA active → enforce minimum 1 remaining */
-  if(isCtaActive()&&lastData.remaining<=0){lastData.remaining=1;lastData.sold=(lastData.total||100)-1;lastData.pct=Math.round(lastData.sold/(lastData.total||100)*100);simSold=lastData.sold;}
-  /* CTA expired → enforce soldout (prevents poll from restoring slots) */
-  if(isCtaExpired()){lastData.remaining=0;lastData.sold=lastData.total||100;lastData.pct=100;simSold=lastData.sold;}
+ try{var r=await fetch('/api/v1/launch/slots',{headers:auth()});var d=await r.json();
+  lastData=d.data||d;
+  /* Apply session sim on top of server value */
+  if(sessionSimCount>0){
+   lastData.sold=(lastData.sold||0)+sessionSimCount;
+   lastData.remaining=Math.max(0,(lastData.total||100)-lastData.sold);
+   lastData.pct=Math.round(lastData.sold/(lastData.total||100)*100);
+  }
+  if(isCtaActive()&&lastData.remaining<=0){lastData.remaining=1;lastData.sold=(lastData.total||100)-1;lastData.pct=Math.round(lastData.sold/(lastData.total||100)*100);}
+  if(isCtaExpired()){lastData.remaining=0;lastData.sold=lastData.total||100;lastData.pct=100;}
  }catch(e){if(!lastData)lastData={total:100,sold:0,remaining:100,pct:0};}
  return lastData;
 }
@@ -127,25 +128,45 @@ function refresh(){
  });
 }
 
+/**
+ * Pacing: spread remaining slots over remaining time
+ * Slower toward the end (quadratic curve)
+ * Max 2 visual sim sales per session to keep it realistic
+ */
 function calcSimInterval(){
- if(!lastData||!ctaExpiresMs)return 30000+Math.random()*60000;
+ if(!lastData||!ctaExpiresMs)return 180000+Math.random()*300000; /* 3-8 min fallback */
  var timeLeft=Math.max(0,ctaExpiresMs-Date.now());
- var slotsLeft=(lastData.remaining||1)-1;
- if(slotsLeft<=0)return 999999999;
- var interval=Math.floor(timeLeft/slotsLeft);
- var jitter=interval*0.3;
- interval=Math.max(15000,interval-jitter+Math.random()*jitter*2);
- return Math.min(interval,120000);
+ var rem=(lastData.remaining||1)-1; /* reserve 1 for CTA expiry */
+ if(rem<=0)return 999999999;
+ /* Base: spread evenly */
+ var base=timeLeft/rem;
+ /* Slowdown curve: fewer remaining → exponentially slower */
+ var pctRemaining=rem/((lastData.total||100));
+ var slowdown=1;
+ if(pctRemaining<0.15)slowdown=4;       /* <15% left: 4x slower */
+ else if(pctRemaining<0.3)slowdown=2.5;  /* <30% left: 2.5x slower */
+ else if(pctRemaining<0.5)slowdown=1.5;  /* <50% left: 1.5x slower */
+ var interval=base*slowdown;
+ /* Jitter +/- 25% */
+ var jitter=interval*0.25;
+ interval=interval-jitter+Math.random()*jitter*2;
+ /* Floor: minimum 2 minutes between sales */
+ return Math.max(120000,interval);
 }
 
 function simulateSale(){
  if(!lastData)return;
  if(isCtaActive()&&(lastData.remaining||0)<=1)return;
  if(isCtaExpired())return;
+ /* Max 3 visual sims per browser session — keeps it realistic */
+ if(sessionSimCount>=3)return;
 
- simSold=(lastData.sold||0)+1;lastData.sold=simSold;
- lastData.remaining=Math.max(isCtaActive()?1:0,(lastData.total||100)-simSold);
- lastData.pct=Math.round(simSold/(lastData.total||100)*100);
+ sessionSimCount++;
+ lastData.sold=(lastData.sold||0)+1;
+ lastData.remaining=Math.max(isCtaActive()?1:0,(lastData.total||100)-lastData.sold);
+ lastData.pct=Math.round(lastData.sold/(lastData.total||100)*100);
+
+ /* NO backend PATCH — simulation is visual-only per session */
 
  document.querySelectorAll('[data-lc-widget]').forEach(function(w){
   var numEl=w.querySelector('.lc-num');
@@ -157,7 +178,6 @@ function simulateSale(){
   w.style.position='relative';w.appendChild(badge);setTimeout(function(){badge.remove();},2500);
   var proof=w.querySelector('.lc-proof');if(proof)proof.outerHTML=pickBuyers(lastData.sold);
  });
- try{fetch('/api/v1/admin/launch/slots',{method:'PATCH',headers:Object.assign({'Content-Type':'application/json'},auth()),body:JSON.stringify({increment:1})}).catch(function(){});}catch(e){}
  scheduleNextSale();
 }
 
@@ -167,7 +187,8 @@ function scheduleNextSale(){
  if(isCtaActive()&&(lastData.remaining||0)<=1)return;
  if(isCtaExpired())return;
  if(!ctaExpiresMs&&(lastData.remaining||0)<=0)return;
- var delay=ctaExpiresMs?calcSimInterval():(30000+Math.random()*60000);
+ if(sessionSimCount>=3)return;
+ var delay=calcSimInterval();
  simTimer=setTimeout(simulateSale,delay);
 }
 
@@ -178,9 +199,8 @@ function startExpiryCheck(){
   clearInterval(iv);
   if(!lastData)return;
   lastData.remaining=0;lastData.sold=lastData.total||100;
-  lastData.pct=100;simSold=lastData.sold;
+  lastData.pct=100;
   refresh();
-  try{fetch('/api/v1/admin/launch/slots',{method:'PATCH',headers:Object.assign({'Content-Type':'application/json'},auth()),body:JSON.stringify({sold:lastData.sold})}).catch(function(){});}catch(e){}
  },3000);
 }
 
@@ -192,7 +212,6 @@ async function init(){
  css();
  await fetchCtaExpiry();
  await fetchSlots();
- simStartMs=Date.now();simStartSold=lastData?lastData.sold||0:0;
  scan();startPoll();scheduleNextSale();startExpiryCheck();
  obs.observe(document.body,{childList:true,subtree:true});
 }
