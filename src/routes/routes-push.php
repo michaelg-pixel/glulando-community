@@ -1,17 +1,21 @@
 <?php
 /**
- * glulando — Push Notification Routes v2.2
+ * glulando — Push Notification Routes v2.3
+ * v2.3: + Push-only registration endpoint (no auth required)
  * v2.2: + Push Funnel Routes (KI-Serien Generator)
  * v2.1: + subscriber-count for social proof (member auth)
  */
 
 use Glulando\Controllers\PushController;
 use Glulando\Controllers\PushFunnelController;
+use Glulando\Controllers\PushRegisterController;
 use Glulando\Middleware\AuthMiddleware;
 use Glulando\Middleware\RoleMiddleware;
 
 return function ($router) {
+    // Public (no auth)
     $router->get('/api/v1/push/vapid-key', [PushController::class, 'vapidKey']);
+    $router->post('/api/v1/push/register', [PushRegisterController::class, 'register']);
 
     $router->group('/api/v1/push', function ($r) {
         $r->post('/subscribe', [PushController::class, 'subscribe']);
