@@ -1,11 +1,8 @@
 <?php
 /**
- * glulando — Admin Core Routes v2.3
+ * glulando — Admin Core Routes v2.4
+ * v2.4: + member gamification PATCH (badges/points from admin detail)
  * v2.3: + Bunny.net Video-Upload Route (VSL / Webinar)
- * v2.2: + Home Insights (Sparklines, Online-User, Burn-Rate, proaktive Insights)
- * v2.1: + KI-Avatar-Generator (generate-avatar, avatar-styles)
- * v2.0: + Coach Profile (GET + PATCH)
- * v1.9: + Branding Presets
  */
 
 use Glulando\Controllers\AdminController;
@@ -33,12 +30,10 @@ use Glulando\Controllers\CoachAvatarGenController;
 return function ($r) {
     $r->get('/intelligence', [AdminIntelligenceController::class, 'analyze']);
 
-    // Home Insights — Sparklines, Online-User, Burn-Rate, proaktive KI-Insights
     $r->get('/home-insights', [AdminHomeInsightsController::class, 'index']);
     $r->get('/home-insights/sparklines', [AdminHomeInsightsController::class, 'sparklines']);
     $r->get('/home-insights/online', [AdminHomeInsightsController::class, 'online']);
 
-    // KI-Autopilot Tasks
     $r->get('/ki-tasks', [KiAutoTaskController::class, 'list']);
     $r->get('/ki-tasks/history', [KiAutoTaskController::class, 'history']);
     $r->post('/ki-tasks/approve-all', [KiAutoTaskController::class, 'approveAll']);
@@ -60,7 +55,6 @@ return function ($r) {
     $r->get('/members/{id}/detail', [MemberDetailController::class, 'detail']);
     $r->get('/members/{id}/insight', [MemberInsightController::class, 'insight']);
     $r->post('/members/{id}/ai-push', [MemberInsightController::class, 'aiPush']);
-    $r->get('/members/{id}/avv-download', [AdminMemberExtController::class, 'avvDownload']);
     $r->post('/members/{id}/login-as', [AdminMemberExtController::class, 'loginAsMember']);
     $r->post('/members/{id}/credits', [MemberActionsController::class, 'adjustCredits']);
     $r->post('/members/{id}/reset-password', [MemberActionsController::class, 'resetPassword']);
@@ -68,6 +62,7 @@ return function ($r) {
     $r->post('/members/{id}/notes', [MemberActionsController::class, 'addNote']);
     $r->delete('/members/{id}/notes/{noteId}', [MemberActionsController::class, 'deleteNote']);
     $r->post('/members/{id}/mail', [MemberActionsController::class, 'sendMail']);
+    $r->patch('/members/{id}/gamification', [MemberActionsController::class, 'updateGamification']);
     $r->patch('/members/{id}', [CustomerAdminController::class, 'updateMember']);
     $r->delete('/members/{id}', [CustomerAdminController::class, 'deleteMember']);
 
@@ -96,7 +91,6 @@ return function ($r) {
     $r->patch('/settings/autoresponder', [CustomerAdminController::class, 'updateAutoresponderSettings']);
     $r->post('/settings/autoresponder/test', [CustomerAdminController::class, 'testAutoresponder']);
 
-    // Coach Profile — statische Sub-Routes VOR Haupt-Route
     $r->get('/coach-profile/avatar-styles', [CoachAvatarGenController::class, 'styles']);
     $r->post('/coach-profile/generate-avatar', [CoachAvatarGenController::class, 'generate']);
     $r->get('/coach-profile', [CoachProfileController::class, 'get']);
@@ -109,7 +103,6 @@ return function ($r) {
     $r->get('/branding', [BrandingController::class, 'get']);
     $r->patch('/branding', [BrandingController::class, 'update']);
 
-    // Branding Presets — statische Routes VOR {id}
     $r->get('/branding/presets', [BrandingPresetController::class, 'list']);
     $r->post('/branding/presets', [BrandingPresetController::class, 'save']);
     $r->post('/branding/presets/{id}/activate', [BrandingPresetController::class, 'activate']);
