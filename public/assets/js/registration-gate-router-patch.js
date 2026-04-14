@@ -1,42 +1,81 @@
 /**
- * glulando — Registration Gate Router Patch v1.0
- * Verhindert den Auth-Redirect /dashboard → /login
- * wenn der User noch nicht registriert ist (kein gl_reg_gate_done).
- * Stattdessen bleibt der User auf der aktuellen Seite
- * und das Registration Gate Popup zeigt sich darueber.
+ * glulando — Registration Gate Router Patch v1.1
+ * Faengt history.pushState/replaceState ab und blockiert den
+ * Redirect zu /login wenn der Registration-Gate aktiv sein soll.
+ * Muss VOR app.js laden (frueh in scripts.json).
  *
- * 20260414-v001
+ * 20260414-v002
  */
 (function() {
 'use strict';
 
-// Nur wenn Registration Gate aktiv sein soll
+// Gate schon abgeschlossen oder User eingeloggt? → nichts tun
 if (localStorage.getItem('gl_reg_gate_done')) return;
 if (localStorage.getItem('gl_token')) return;
 
-// Warte bis Router verfuegbar
-var attempts = 0;
-var patchInterval = setInterval(function() {
-    attempts++;
-    if (attempts > 30) { clearInterval(patchInterval); return; }
+var blocked = false;
 
-    if (typeof Router === 'undefined' || !Router.navigate) return;
-    clearInterval(patchInterval);
+function isLoginPath(url) {
+    if (!url) return false;
+    var s = String(url);
+    return s === '/login' || s.startsWith('/login?') || s.includes('#/login') ||
+           s.includes('#login');
+}
 
-    // Original navigate sichern
-    var origNavigate = Router.navigate.bind(Router);
-
-    Router.navigate = function(path, opts) {
-        // Wenn Redirect nach /login und User hat Gate nicht abgeschlossen
-        if (path === '/login' && !localStorage.getItem('gl_reg_gate_done') && !localStorage.getItem('gl_token')) {
-            // Nicht redirecten — auf aktueller Seite bleiben
-            // Das Registration Gate Popup zeigt sich automatisch
-            console.log('[RegGatePatch] Auth-redirect zu /login blockiert — Gate zeigt sich');
-            return;
+// history.pushState patchen
+var origPush = history.pushState;
+history.pushState = function(state, title, url) {
+    if (isLoginPath(url) && !localStorage.getItem('gl_reg_gate_done') && !localStorage.getItem('gl_token')) {
+        if (!blocked) {
+            blocked = true;
+            console.log('[RegGatePatch] pushState /login blockiert');
         }
-        return origNavigate(path, opts);
-    };
+        return; // Nicht navigieren
+    }
+    return origPush.apply(this, arguments);
+};
 
-    console.log('[RegGatePatch] Router.navigate gepatcht');
-}, 200);
+// history.replaceState patchen
+var origReplace = history.replaceState;
+history.replaceState = function(state, title, url) {
+    if (isLoginPath(url) && !localStorage.getItem('gl_reg_gate_done') && !localStorage.getItem('gl_token')) {
+        if (!blocked) {
+            blocked = true;
+            console.log('[RegGatePatch] replaceState /login blockiert');
+        }
+        return;
+    }
+    return origReplace.apply(this, arguments);
+};
+
+// Fallback: auch Router.navigate abfangen sobald verfuegbar
+var patchDone = false;
+var obs = new MutationObserver(function() {
+    if (patchDone) return;
+    if (typeof Router !== 'undefined' && Router.navigate) {
+        patchDone = true;
+        obs.disconnect();
+        var origNav = Router.navigate.bind(Router);
+        Router.navigate = function(path, opts) {
+            if (isLoginPath(path) && !localStorage.getItem('gl_reg_gate_done') && !localStorage.getItem('gl_token')) {
+                console.log('[RegGatePatch] Router.navigate /login blockiert');
+                return;
+            }
+            return origNav(path, opts);
+        };
+    }
+});
+obs.observe(document.documentElement, { childList: true, subtree: true });
+// Timeout: Observer nach 10s aufgeben
+setTimeout(function() { obs.disconnect(); }, 10000);
+
+// Selbstzerstoerung: Wenn Gate abgeschlossen, Patches entfernen
+window.addEventListener('storage', function(e) {
+    if (e.key === 'gl_reg_gate_done' || e.key === 'gl_token') {
+        history.pushState = origPush;
+        history.replaceState = origReplace;
+        patchDone = true;
+        obs.disconnect();
+    }
+});
 })();
