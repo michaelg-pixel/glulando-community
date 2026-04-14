@@ -1,7 +1,7 @@
 # GLULANDO — Vollstaendige TODO-Liste
-## Stand: 05. April 2026
+## Stand: 14. April 2026
 
-> Letztes Update: **Premium Spaces + Push-System + Autonomer Space-Creator** (05.04.2026)
+> Letztes Update: **Member Magic Link + Onboarding Flow dokumentiert** (14.04.2026)
 
 ---
 
@@ -32,46 +32,10 @@
 - Max 2 Posts/Tag, 8-21 Uhr, 50% Chance/Stunde
 
 ### Push-System komplett ueberarbeitet
-- `CommunityPushService` v1.1 — 4 neue Trigger:
-  - Coach postet im Feed → Push an alle Members
-  - Gamification-Punkte verdient → Push an den Member
-  - Reaction auf Post → Push an Post-Autor (gruppiert)
-  - Neuer Space-Post → Push an Space-Members
+- `CommunityPushService` v1.1 — 4 neue Trigger
 - `SpaceNotificationService` v1.1 — Member-Push + Teaser-Upsell
-- Duplikat-Schutz via `community_push_log` (auto-created)
+- Duplikat-Schutz via `community_push_log`
 - Ersetzt separaten `space-push-runner`
-
-### Bugfixes
-- PremiumContentGuard AI mit webapp_id=0 → v1.2 korrektes resolveModel
-- PostController POST /posts ohne Guard → v3.9 PremiumContentGuard eingefuegt
-- CommunityPush Coach-Post Log user_id=0 → v1.1 Log per User
-- SpaceNotification 4x kaputte Unicode-Escapes → v1.1 UTF-8 Bytes
-- CommunityPush Gamification Umlaut-Escape → v1.1 ASCII-safe
-
-### Dateien (04.–05.04.2026)
-- PHP Neu (8): SpaceCheckoutController, SpacePaymentService, PremiumContentGuard, PremiumSpaceContentEngine, AutonomousSpaceCreator, SpaceNotificationService, CommunityPushService, SpaceRecommendationContext
-- PHP Aktualisiert (6): SpacesController v3.2, PostController v3.9, BillingController v2.2, SpaceSeedingService v2.0, AgentSystemPromptBuilder v2.2, cron-hourly/daily/minutely
-- JS Neu (2): member-spaces-paid-guard.js, member-spaces-premium.js v1.1
-- JS Aktualisiert (1): admin-spaces.js v1.3
-- DB: 5 Migrationen (community_spaces, community_space_members, posts, space_auto_proposals, community_push_log)
-- scripts.json: v975 → v976
-
----
-
-## VORHER ERLEDIGT (03.04.2026)
-
-### Login-Blocker gefixt
-- `routes-gc-autopilot.php` String-Format → Array-Format
-
-### Admin Home v4.1 — 3 Bugs
-- Umsatz: purchase_30d statt usage_30d
-- Voice: echte SpeechRecognition API
-- Community-Switch: CustomEvent dispatch
-
-### Kurs-Pipeline v1.5
-- Language dynamisch DE/EN
-- SRT Untertitel + Bunny Upload
-- Enhanced Video (Pexels Stock + fal.ai KI-Bilder + Ken Burns)
 
 ---
 
@@ -90,6 +54,142 @@
 
 ### 4. DSGVO: DPAs mit KI-Providern
 Keine Auftragsverarbeitungsvertraege mit Google (Gemini), OpenAI, Anthropic.
+
+### 5. Member Magic Link + Onboarding Flow (Launch-Blocker!)
+
+**Hintergrund:**
+Aktuell muessen sich alle Member (und Admins als Tester) klassisch registrieren und einloggen.
+Fuer den Launch-Funnel ist das ein Conversion-Killer. Der komplette Traffic
+(YouTube Ads, Affiliates, Social Media, eigene Bestandskunden) soll per Link
+direkt in die Community kommen — ohne Registrierungsformular, ohne Passwort.
+
+**Was gebaut werden muss:**
+
+#### A) Admin — Einladungslink Generator
+```
+Admin-Panel → Members → "Einladungslink kopieren"
+→ Generiert: https://{subdomain}.glulando.de/join/{token}
+→ Token: UUID, 30 Tage gueltig, unbegrenzte Nutzung
+→ Admin kann Link jederzeit deaktivieren oder neu generieren
+→ Separate Links moeglich pro Kampagne (Tracking)
+```
+
+DB-Erweiterung:
+```sql
+CREATE TABLE member_invite_links (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    webapp_id INT NOT NULL,
+    token VARCHAR(64) NOT NULL UNIQUE,
+    label VARCHAR(255),              -- z.B. "YouTube Kampagne", "Affiliate"
+    created_by INT NOT NULL,         -- admin user_id
+    expires_at TIMESTAMP NULL,       -- NULL = kein Ablauf
+    max_uses INT NULL,               -- NULL = unbegrenzt
+    use_count INT DEFAULT 0,
+    active BOOLEAN DEFAULT TRUE,
+    created_at TIMESTAMP DEFAULT NOW()
+);
+```
+
+#### B) Onboarding Pop-up (beim ersten Link-Aufruf)
+
+Flow:
+```
+User klickt /join/{token}
+        ↓
+Token validieren (existiert, aktiv, nicht abgelaufen)
+        ↓
+Auto-Session anlegen (guest_id in Cookie)
+        ↓
+Community ist SICHTBAR aber verwischt im Hintergrund
+        ↓
+Pop-up erscheint (nicht schliessbar):
+
+┌─────────────────────────────────────┐
+│  Willkommen in der Community!       │
+│                                     │
+│  Dein Vorname: [_______________]    │
+│                                     │
+│  ☐ Ich akzeptiere die AGB          │  ← Pflicht
+│  ☐ Ich stimme der KI-Analyse zu    │  ← Pflicht
+│  ☐ Push Notifications erhalten     │  ← Empfohlen, NICHT Pflicht (DSGVO)
+│                                     │
+│  [Jetzt Community betreten →]      │
+└─────────────────────────────────────┘
+```
+
+Nach Klick:
+- User-Account wird angelegt (name + invite_token, kein Passwort)
+- Consent wird mit Timestamp + IP + User-Agent geloggt
+- Push Checkbox angehakt → Browser-Dialog wird getriggert
+- Community ist sofort vollstaendig sichtbar
+
+DB-Erweiterung:
+```sql
+-- Consent Log (DSGVO-Nachweis)
+CREATE TABLE member_consent_log (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    user_id BIGINT NOT NULL,
+    webapp_id INT NOT NULL,
+    invite_token VARCHAR(64),
+    consent_agb BOOLEAN DEFAULT FALSE,
+    consent_ki_tracking BOOLEAN DEFAULT FALSE,
+    consent_push BOOLEAN DEFAULT FALSE,
+    ip_address VARCHAR(45),
+    user_agent TEXT,
+    consented_at TIMESTAMP DEFAULT NOW()
+);
+```
+
+#### C) Push Prompt — verzoegert nach Beitritt
+
+Fuer Member die Push beim Onboarding NICHT aktiviert haben:
+
+```
+Trigger 1: 5 Minuten nach erstem Login
+Trigger 2: Beim 2. Login-Tag
+Trigger 3: Wenn neuer Content erscheint
+
+Pop-up Text:
+"Du verpasst gerade etwas 🔔
+Heute wurde ein neuer Einblick gepostet.
+Aktiviere Push Notifications um nichts mehr zu verpassen."
+
+[Jetzt aktivieren]   [Spaeter]
+```
+
+DB-Flag:
+```sql
+ALTER TABLE users ADD COLUMN push_prompted_at TIMESTAMP NULL;
+ALTER TABLE users ADD COLUMN push_prompt_count INT DEFAULT 0;
+```
+
+#### D) Neue Routes
+
+```
+GET  /join/{token}                    → MagicLinkController::join()
+POST /join/{token}/complete           → MagicLinkController::complete()
+GET  /admin/members/invite-links      → AdminInviteController::index()
+POST /admin/members/invite-links      → AdminInviteController::create()
+POST /admin/members/invite-links/{id}/toggle → AdminInviteController::toggle()
+```
+
+#### E) Neue PHP-Dateien
+
+```
+src/controllers/MagicLinkController.php     (~150 Zeilen)
+src/controllers/AdminInviteController.php   (~120 Zeilen)
+public/views/join/onboarding.php            (~80 Zeilen)
+public/assets/js/magic-link-onboarding.js  (~200 Zeilen)
+public/assets/js/push-prompt.js            (~80 Zeilen)
+```
+
+**DSGVO-Hinweis:**
+Push Notifications duerfen gemaess Art. 7 Abs. 4 DSGVO (Kopplungsverbot) NICHT
+als Pflichtbedingung fuer den Community-Zugang gesetzt werden. Push-Checkbox
+ist "empfohlen" — Community-Zugang muss auch ohne Push moeglich sein.
+Einwilligung muss freiwillig, informiert und dokumentiert sein.
+Empfehlung: Rechtstexte (AGB-Text, KI-Consent-Formulierung) einmalig von
+einem Datenschutzanwalt pruefen lassen vor Launch (ca. 300-500 EUR).
 
 ---
 
@@ -117,21 +217,8 @@ Keine Auftragsverarbeitungsvertraege mit Google (Gemini), OpenAI, Anthropic.
 | 5 | Datenschutzerklaerung KI-Hinweis | TODO |
 | 6 | Consent-Banner Chat | TODO |
 | 7 | EU AI Act Compliance (Deadline 02.08.2026) | TODO |
-
----
-
-## PENDING DEPLOY (04.–05.04.2026)
-
-```bash
-cd /home/glulando/htdocs/glulando.de
-git pull origin main
-composer dump-autoload
-sudo systemctl restart php8.5-fpm
-```
-
-- community_push_log Tabelle wird beim ersten Cron-Lauf auto-created
-- Stripe-Keys muessen fuer Space-Checkout konfiguriert sein
-- "masterclass" Space (id=1) braucht Teaser-Text + Benefits + Preis im Admin
+| 8 | Consent-Log fuer Magic Link Onboarding | TODO (mit Feature #5) |
+| 9 | Rechtstexte Anwaltspruefung (AGB + KI-Consent) | TODO vor Launch |
 
 ---
 
@@ -146,16 +233,17 @@ sudo systemctl restart php8.5-fpm
 | 5 | Parallele Kursproduktion (Worker-Pool) | Q2 |
 | 6 | Custom Domains (White-Label) | Q3 |
 | 7 | Funnel-Marktplatz | Q2 |
+| 8 | Email Marketing Integration (KlickTipp, ActiveCampaign etc.) | Q2 |
 
 ---
 
-## ZUSAMMENFASSUNG (Stand 05.04.2026)
+## ZUSAMMENFASSUNG (Stand 14.04.2026)
 
 | Kategorie | Gesamt | Erledigt | Offen |
 |-----------|--------|----------|-------|
-| Kritische Fixes | 4 | 0 | 4 |
+| Kritische Fixes | 5 | 0 | 5 |
 | Offene Bugs | 6 | 0 | 6 |
-| DSGVO-Massnahmen | 7 | 1 | 6 |
+| DSGVO-Massnahmen | 9 | 1 | 8 |
 | Server/Deployment | 1 | 0 | 1 |
-| Nach Launch | 7 | 0 | 7 |
-| **GESAMT** | **25** | **1** | **24** |
+| Nach Launch | 8 | 0 | 8 |
+| **GESAMT** | **29** | **1** | **28** |
