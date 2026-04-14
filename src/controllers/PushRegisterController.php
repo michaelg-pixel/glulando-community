@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Push Register Controller v1.2
+ * glulando.de — Push Register Controller v1.3
+ * v1.3: FIX — Push-Consent in consent_log tracken (fehlte bisher)
  * v1.2: DSGVO — ai_profiling Consent in consent_log tracken
  * v1.1: FIX — Membership anlegen bei Push-Registrierung
  * v1.0: Lightweight push-only registration
@@ -73,6 +74,8 @@ class PushRegisterController
         // DSGVO Consent-Logging
         $this->logConsent($userId, $webapp->tenant_id, 'tos', $ip, $ua);
         $this->logConsent($userId, $webapp->tenant_id, 'datenschutz', $ip, $ua);
+        // v1.3: Push-Consent immer loggen bei Push-Registrierung
+        $this->logConsent($userId, $webapp->tenant_id, 'push', $ip, $ua);
 
         if ($aiConsent) {
             $this->logConsent($userId, $webapp->tenant_id, 'ai_profiling', $ip, $ua);
