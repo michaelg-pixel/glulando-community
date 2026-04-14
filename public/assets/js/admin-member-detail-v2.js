@@ -1,7 +1,7 @@
 /**
- * admin-member-detail-v2.js v2.2
+ * admin-member-detail-v2.js v2.3
+ * v2.3: UTC-Timezone-Fix, KI-Tracking (ai_profiling) Nachweis, Push-Status f\u00fcr Push-Subscriber
  * v2.2: AGB+Datenschutz zusammengelegt, Push-Consent-Tracking
- * v2.1: DSGVO fix — AGB/Datenschutz Fallback auf tos_accepted_at, E-Mail/Cookies raus
  */
 (function(){
 
@@ -78,8 +78,16 @@ var BADGES = [
 ];
 
 function esc(s){return H?.esc?H.esc(s):String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}
-function fmtDate(d){return d?new Date(d).toLocaleString('de-DE',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit'}):'\u2013'}
-function fmtShort(d){return d?new Date(d).toLocaleString('de-DE',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}):'\u2013'}
+
+// v2.3: UTC-Fix — MySQL liefert Daten ohne Z-Suffix, JS muss UTC annehmen
+function toUTC(d){
+    if(!d) return null;
+    var s=String(d).trim();
+    if(s.indexOf('Z')>-1||s.indexOf('+')>-1||/\-\d{2}:\d{2}$/.test(s)) return s;
+    return s.replace(' ','T')+'Z';
+}
+function fmtDate(d){return d?new Date(toUTC(d)).toLocaleString('de-DE',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit'}):'\u2013'}
+function fmtShort(d){return d?new Date(toUTC(d)).toLocaleString('de-DE',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}):'\u2013'}
 
 window.showMemberDetailV2 = async function(memberId){
     document.getElementById('amd2')?.remove();
@@ -162,30 +170,40 @@ function renderDetail(d,ins,ov,mid){
     var login=dsgvo.login||{}, consents=dsgvo.consents||[];
     var regIp=login.registration_ip||'\u2013';
 
-    // AGB & Datenschutz zusammen — Fallback-Kette: consent_log > tos_accepted_at > created_at
     var tosConsent=consents.find(function(c){return c.consent_type==='tos'&&c.action==='accepted'});
     var dsConsent=consents.find(function(c){return c.consent_type==='datenschutz'&&c.action==='accepted'});
     var consentDate=tosConsent?tosConsent.created_at:(dsConsent?dsConsent.created_at:(login.tos_accepted_at||login.registered_at));
     var consentIp=tosConsent?tosConsent.ip_address:(dsConsent?dsConsent.ip_address:regIp);
     var consentVersion=tosConsent?tosConsent.version:(dsConsent?dsConsent.version:'bei Registrierung');
 
-    // Push-Consent aus consent_log
+    // Push: consent_log > push_subscriptions > push_*@subscriber E-Mail-Erkennung
     var pushConsent=consents.find(function(c){return c.consent_type==='push'&&c.action==='accepted'});
     var push=dsgvo.push;
-    var pushDate=pushConsent?pushConsent.created_at:(push?push.subscribed_at:null);
-    var pushIp=pushConsent?pushConsent.ip_address:null;
+    var isPushUser=m.email&&m.email.indexOf('push_')===0&&m.email.indexOf('@subscriber.')>0;
+    var pushDate=pushConsent?pushConsent.created_at:(push?push.subscribed_at:(isPushUser?login.registered_at:null));
+    var pushIp=pushConsent?pushConsent.ip_address:(isPushUser?regIp:null);
+
+    // v2.3: KI-Tracking (ai_profiling)
+    var aiConsent=consents.find(function(c){return c.consent_type==='ai_profiling'&&c.action==='accepted'});
 
     html+='<div class="amd2-sec"><p class="amd2-sh">\uD83D\uDD12 DSGVO-Dokumentation</p><div class="amd2-card">';
     html+='<div class="amd2-dsgvo-row"><span>Registrierung</span><span>'+fmtDate(login.registered_at)+'</span></div>';
     html+='<div class="amd2-dsgvo-row"><span>Registrierungs-IP</span><span style="font-family:monospace;font-size:11px">'+esc(regIp)+'</span></div>';
     html+='<div class="amd2-dsgvo-row"><span>Name bei Registrierung</span><span>'+esc(name)+'</span></div>';
 
-    // AGB & Datenschutz — eine Zeile
     if(consentDate){
         html+='<div class="amd2-dsgvo-row"><span>AGB & Datenschutz akzeptiert</span><span class="amd2-dsgvo-ok">\u2713 '+fmtDate(consentDate)+'</span></div>';
         html+='<div class="amd2-dsgvo-sub">IP: '+esc(consentIp)+' \u00b7 Version: '+esc(consentVersion)+'</div>';
     }else{
         html+='<div class="amd2-dsgvo-row"><span>AGB & Datenschutz akzeptiert</span><span class="amd2-dsgvo-no">\u2717 Kein Nachweis</span></div>';
+    }
+
+    // KI-Tracking Nachweis
+    if(aiConsent){
+        html+='<div class="amd2-dsgvo-row"><span>KI-Tracking akzeptiert</span><span class="amd2-dsgvo-ok">\u2713 '+fmtDate(aiConsent.created_at)+'</span></div>';
+        html+='<div class="amd2-dsgvo-sub">IP: '+esc(aiConsent.ip_address)+' \u00b7 Version: '+esc(aiConsent.version)+'</div>';
+    }else{
+        html+='<div class="amd2-dsgvo-row"><span>KI-Tracking akzeptiert</span><span class="amd2-dsgvo-no">\u2717 Nicht akzeptiert</span></div>';
     }
 
     // Push-Benachrichtigungen
