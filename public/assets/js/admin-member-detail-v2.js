@@ -1,6 +1,6 @@
 /**
- * admin-member-detail-v2.js v2.0
- * v2: DSGVO-Dokumentation, Medaillen-Badges, kein Login-As/Email
+ * admin-member-detail-v2.js v2.1
+ * v2.1: DSGVO fix — AGB/Datenschutz Fallback auf tos_accepted_at, E-Mail/Cookies raus
  */
 (function(){
 
@@ -37,7 +37,6 @@ function injectCSS() {
         '.amd2-badge{display:inline-flex;align-items:center;gap:5px;padding:5px 12px;border-radius:20px;font-size:12px;font-weight:700;margin:3px;letter-spacing:.3px}',
         'body:not(.dark) .amd2-badge{background:linear-gradient(135deg,#fef3c7,#fde68a);border:1px solid #f59e0b;color:#78350f;box-shadow:0 1px 3px rgba(245,158,11,.2)}',
         '.dark .amd2-badge{background:linear-gradient(135deg,rgba(251,191,36,.15),rgba(245,158,11,.1));border:1px solid rgba(251,191,36,.3);color:#fbbf24}',
-        '.amd2-row{display:flex;gap:8px;margin-bottom:8px;flex-wrap:wrap}',
         '.amd2-btn{padding:8px 14px;border-radius:8px;font-size:12px;font-weight:600;cursor:pointer;border:none;transition:all .15s}',
         'body:not(.dark) .amd2-btn{background:#f1f5f9;color:#475569;border:1px solid #e2e8f0}',
         '.dark .amd2-btn{background:rgba(255,255,255,.07);color:#e2e8f0;border:1px solid rgba(255,255,255,.1)}',
@@ -53,10 +52,11 @@ function injectCSS() {
         'body:not(.dark) .amd2-mi{background:#f8fafc;border:1px solid #e2e8f0}',
         '.dark .amd2-mi{background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.06)}',
         '.amd2-mi span{display:block;font-size:10px;text-transform:uppercase;opacity:.5;margin-bottom:2px}',
-        '.amd2-dsgvo-row{display:flex;justify-content:space-between;align-items:center;padding:7px 0;border-bottom:1px solid rgba(128,128,128,.1);font-size:12px}',
+        '.amd2-dsgvo-row{display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid rgba(128,128,128,.1);font-size:12px}',
         '.amd2-dsgvo-row:last-child{border-bottom:none}',
         '.amd2-dsgvo-ok{color:#16a34a;font-weight:700}.dark .amd2-dsgvo-ok{color:#4ade80}',
         '.amd2-dsgvo-no{color:#dc2626;font-weight:700}.dark .amd2-dsgvo-no{color:#fca5a5}',
+        '.amd2-dsgvo-sub{font-size:11px;opacity:.55;padding:2px 0 6px 12px;border-bottom:1px solid rgba(128,128,128,.06)}',
         '.amd2-skel{border-radius:8px;animation:amd2p 1.2s infinite}',
         'body:not(.dark) .amd2-skel{background:#f1f5f9}.dark .amd2-skel{background:rgba(255,255,255,.05)}',
         '@keyframes amd2p{0%,100%{opacity:1}50%{opacity:.4}}',
@@ -75,23 +75,21 @@ var BADGES = [
     {id:'mentor',icon:'\uD83E\uDDD1\u200D\uD83C\uDFEB',label:'Mentor'},
     {id:'pioneer',icon:'\uD83D\uDE80',label:'Pioneer'}
 ];
-var CONSENT_LABELS = {tos:'AGB',datenschutz:'Datenschutz',marketing_email:'Marketing E-Mail',cookie_analytics:'Analytics Cookies',cookie_marketing:'Marketing Cookies',ai_disclosure:'KI-Hinweis'};
 
-function esc(s) { return H?.esc ? H.esc(s) : String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
-function fmtDate(d) { return d ? new Date(d).toLocaleString('de-DE',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit'}) : '\u2013'; }
-function fmtShort(d) { return d ? new Date(d).toLocaleString('de-DE',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}) : '\u2013'; }
+function esc(s){return H?.esc?H.esc(s):String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}
+function fmtDate(d){return d?new Date(d).toLocaleString('de-DE',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit'}):'\u2013'}
+function fmtShort(d){return d?new Date(d).toLocaleString('de-DE',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}):'\u2013'}
 
-window.showMemberDetailV2 = async function(memberId) {
+window.showMemberDetailV2 = async function(memberId){
     document.getElementById('amd2')?.remove();
     injectCSS();
-    var ov = document.createElement('div'); ov.id = 'amd2';
-    ov.innerHTML = '<div id="amd2-box"><div class="amd2-hd"><div class="amd2-skel" style="height:20px;width:180px"></div><button class="amd2-x">\u2715</button></div><div class="amd2-bd"><div class="amd2-skel" style="height:300px"></div></div></div>';
+    var ov=document.createElement('div');ov.id='amd2';
+    ov.innerHTML='<div id="amd2-box"><div class="amd2-hd"><div class="amd2-skel" style="height:20px;width:180px"></div><button class="amd2-x">\u2715</button></div><div class="amd2-bd"><div class="amd2-skel" style="height:300px"></div></div></div>';
     document.body.appendChild(ov);
-    ov.querySelector('.amd2-x').onclick = function(){ov.remove()};
-    ov.onclick = function(e){if(e.target===ov)ov.remove()};
+    ov.querySelector('.amd2-x').onclick=function(){ov.remove()};
+    ov.onclick=function(e){if(e.target===ov)ov.remove()};
     document.addEventListener('keydown',function onE(e){if(e.key==='Escape'){ov.remove();document.removeEventListener('keydown',onE)}});
-
-    var [detail,insight] = await Promise.all([
+    var [detail,insight]=await Promise.all([
         API.get('/admin/members/'+memberId+'/detail'),
         API.get('/admin/members/'+memberId+'/insight').catch(function(){return null})
     ]);
@@ -100,7 +98,7 @@ window.showMemberDetailV2 = async function(memberId) {
 };
 
 function renderDetail(d,ins,ov,mid){
-    var m=d.member, g=d.gamification||{}, cr=d.credits||{}, act=d.activity||{}, dsgvo=d.dsgvo||{};
+    var m=d.member,g=d.gamification||{},cr=d.credits||{},act=d.activity||{},dsgvo=d.dsgvo||{};
     var ai=ins?.analysis||{};
     var name=((m.first_name||'')+' '+(m.last_name||'')).trim()||m.name||m.email;
 
@@ -112,17 +110,12 @@ function renderDetail(d,ins,ov,mid){
         '<button class="amd2-x">\u2715</button></div>';
     ov.querySelector('.amd2-x').onclick=function(){ov.remove()};
 
-    var bd=ov.querySelector('.amd2-bd'), html='';
-
-    // Meta
+    var bd=ov.querySelector('.amd2-bd'),html='';
     html+='<div class="amd2-meta">'+mi('Registriert',fmtShort(m.created_at))+mi('Letzter Login',fmtShort(m.last_login_at))+
         mi('IP-Adresse',m.registration_ip||'\u2013')+mi('Level',(m.access_level||'free').toUpperCase())+'</div>';
-
-    // Stats
     html+='<div class="amd2-grid">'+st(act.posts_count||0,'Posts')+st(act.comments_count||0,'Kommentare')+
         st(act.chat_messages||0,'KI-Chats')+st(act.courses_enrolled||0,'Kurse')+'</div>';
 
-    // KI-Analyse
     if(ai.profile){
         html+='<div class="amd2-sec"><p class="amd2-sh">\uD83E\uDD16 KI-Analyse</p><div class="amd2-ai"><p>'+esc(ai.profile)+'</p>';
         var tags='';
@@ -132,7 +125,6 @@ function renderDetail(d,ins,ov,mid){
         html+='</div></div>';
     }
 
-    // Kurse
     if(d.courses&&d.courses.length){
         html+='<div class="amd2-sec"><p class="amd2-sh">\uD83D\uDCDA Kurs-Fortschritt</p>';
         d.courses.slice(0,5).forEach(function(c){
@@ -152,61 +144,67 @@ function renderDetail(d,ins,ov,mid){
     if(badges.length){badges.forEach(function(b){
         var bObj=typeof b==='string'?{id:b}:b;
         var def=BADGES.find(function(x){return x.id===bObj.id})||{icon:'\uD83C\uDFC5',label:bObj.name||bObj.id||'Badge'};
-        html+='<span class="amd2-badge" data-bid="'+esc(bObj.id)+'">'+def.icon+' '+esc(def.label)+' <button style="background:none;border:none;cursor:pointer;font-size:10px;opacity:.5;padding:0 0 0 4px" class="amd2-badge-rm" data-bid="'+esc(bObj.id)+'">\u2715</button></span>';
+        html+='<span class="amd2-badge">'+def.icon+' '+esc(def.label)+' <button style="background:none;border:none;cursor:pointer;font-size:10px;opacity:.5;padding:0 0 0 4px" class="amd2-badge-rm" data-bid="'+esc(bObj.id)+'">\u2715</button></span>';
     })}else{html+='<span style="font-size:12px;opacity:.5">Keine Badges</span>';}
-    html+='</div>';
-    html+='<div style="display:flex;gap:6px;flex-wrap:wrap"><select class="form-input" id="amd2-badge-sel" style="flex:1;min-width:120px;font-size:12px;padding:6px 10px">';
+    html+='</div><div style="display:flex;gap:6px;flex-wrap:wrap"><select class="form-input" id="amd2-badge-sel" style="flex:1;min-width:120px;font-size:12px;padding:6px 10px">';
     BADGES.forEach(function(b){html+='<option value="'+b.id+'">'+b.icon+' '+b.label+'</option>'});
-    html+='</select><button class="amd2-btn amd2-btn-p" id="amd2-badge-add" style="font-size:11px">\uD83C\uDFC5 Vergeben</button></div>';
-    html+='</div></div>';
+    html+='</select><button class="amd2-btn amd2-btn-p" id="amd2-badge-add" style="font-size:11px">\uD83C\uDFC5 Vergeben</button></div></div></div>';
 
-    // Punkte schenken
+    // Punkte
     html+='<div class="amd2-sec"><p class="amd2-sh">\uD83C\uDF81 Punkte schenken</p><div class="amd2-card">'+
         '<div style="display:flex;gap:8px;flex-wrap:wrap">'+
         '<input class="form-input" id="amd2-pts-amt" type="number" placeholder="z.B. 50" style="width:80px;flex:none;font-size:12px;padding:6px 10px">'+
         '<input class="form-input" id="amd2-pts-reason" placeholder="Grund (z.B. Willkommensbonus)" style="flex:1;min-width:120px;font-size:12px;padding:6px 10px">'+
         '<button class="amd2-btn amd2-btn-p" id="amd2-pts-send" style="font-size:11px">\uD83C\uDF81 Vergeben</button></div></div></div>';
 
-    // DSGVO Dokumentation
-    html+='<div class="amd2-sec"><p class="amd2-sh">\uD83D\uDD12 DSGVO-Dokumentation</p><div class="amd2-card">';
-    // Registration
-    var login=dsgvo.login||{};
-    html+='<div class="amd2-dsgvo-row"><span>Registrierung</span><span>'+fmtDate(login.registered_at)+'</span></div>';
-    html+='<div class="amd2-dsgvo-row"><span>Registrierungs-IP</span><span style="font-family:monospace;font-size:11px">'+esc(login.registration_ip||'\u2013')+'</span></div>';
+    // DSGVO — mit Fallback auf tos_accepted_at / created_at
+    var login=dsgvo.login||{}, consents=dsgvo.consents||[];
+    var regIp=login.registration_ip||'\u2013';
 
-    // Consents
-    var consents=dsgvo.consents||[];
-    var consentTypes=['tos','datenschutz','marketing_email','cookie_analytics'];
-    consentTypes.forEach(function(type){
-        var found=consents.find(function(c){return c.consent_type===type&&c.action==='accepted'});
-        var label=CONSENT_LABELS[type]||type;
-        if(found){
-            html+='<div class="amd2-dsgvo-row"><span>'+esc(label)+'</span><span class="amd2-dsgvo-ok">\u2713 '+fmtDate(found.created_at)+'</span></div>';
-            html+='<div class="amd2-dsgvo-row" style="padding-left:12px;opacity:.6"><span>IP: '+esc(found.ip_address||'\u2013')+'</span><span>v'+esc(found.version)+'</span></div>';
-        }else{
-            html+='<div class="amd2-dsgvo-row"><span>'+esc(label)+'</span><span class="amd2-dsgvo-no">\u2717 Nicht akzeptiert</span></div>';
-        }
-    });
+    // AGB: consent_log oder tos_accepted_at Fallback
+    var agbConsent=consents.find(function(c){return c.consent_type==='tos'&&c.action==='accepted'});
+    var agbDate=agbConsent?agbConsent.created_at:login.tos_accepted_at;
+    var agbIp=agbConsent?agbConsent.ip_address:regIp;
+    var agbVersion=agbConsent?agbConsent.version:'bei Registrierung';
+
+    // Datenschutz: consent_log oder created_at Fallback (bei Registrierung akzeptiert)
+    var dsConsent=consents.find(function(c){return c.consent_type==='datenschutz'&&c.action==='accepted'});
+    var dsDate=dsConsent?dsConsent.created_at:login.registered_at;
+    var dsIp=dsConsent?dsConsent.ip_address:regIp;
+    var dsVersion=dsConsent?dsConsent.version:'bei Registrierung';
+
+    html+='<div class="amd2-sec"><p class="amd2-sh">\uD83D\uDD12 DSGVO-Dokumentation</p><div class="amd2-card">';
+    html+='<div class="amd2-dsgvo-row"><span>Registrierung</span><span>'+fmtDate(login.registered_at)+'</span></div>';
+    html+='<div class="amd2-dsgvo-row"><span>Registrierungs-IP</span><span style="font-family:monospace;font-size:11px">'+esc(regIp)+'</span></div>';
+    html+='<div class="amd2-dsgvo-row"><span>Name bei Registrierung</span><span>'+esc(name)+'</span></div>';
+
+    // AGB
+    if(agbDate){
+        html+='<div class="amd2-dsgvo-row"><span>AGB akzeptiert</span><span class="amd2-dsgvo-ok">\u2713 '+fmtDate(agbDate)+'</span></div>';
+        html+='<div class="amd2-dsgvo-sub">IP: '+esc(agbIp)+' \u00b7 Version: '+esc(agbVersion)+'</div>';
+    }else{
+        html+='<div class="amd2-dsgvo-row"><span>AGB akzeptiert</span><span class="amd2-dsgvo-no">\u2717 Kein Nachweis</span></div>';
+    }
+
+    // Datenschutz
+    if(dsDate){
+        html+='<div class="amd2-dsgvo-row"><span>Datenschutz akzeptiert</span><span class="amd2-dsgvo-ok">\u2713 '+fmtDate(dsDate)+'</span></div>';
+        html+='<div class="amd2-dsgvo-sub">IP: '+esc(dsIp)+' \u00b7 Version: '+esc(dsVersion)+'</div>';
+    }else{
+        html+='<div class="amd2-dsgvo-row"><span>Datenschutz akzeptiert</span><span class="amd2-dsgvo-no">\u2717 Kein Nachweis</span></div>';
+    }
 
     // Push
     var push=dsgvo.push;
-    if(push){
-        html+='<div class="amd2-dsgvo-row"><span>Push-Benachrichtigungen</span><span class="amd2-dsgvo-ok">\u2713 '+fmtDate(push.subscribed_at)+'</span></div>';
-    }else{
-        html+='<div class="amd2-dsgvo-row"><span>Push-Benachrichtigungen</span><span class="amd2-dsgvo-no">\u2717 Nicht abonniert</span></div>';
-    }
-
-    // Last Login
+    html+='<div class="amd2-dsgvo-row"><span>Push-Benachrichtigungen</span><span '+(push?'class="amd2-dsgvo-ok">\u2713 '+fmtDate(push.subscribed_at):'class="amd2-dsgvo-no">\u2717 Nicht abonniert')+'</span></div>';
     html+='<div class="amd2-dsgvo-row"><span>Letzter Login</span><span>'+fmtDate(login.last_login_at)+'</span></div>';
-    html+='<div class="amd2-dsgvo-row"><span>E-Mail verifiziert</span><span>'+(login.email_verified_at?'<span class="amd2-dsgvo-ok">\u2713 '+fmtDate(login.email_verified_at)+'</span>':'<span class="amd2-dsgvo-no">\u2717 Nein</span>')+'</span></div>';
     html+='</div></div>';
 
     bd.innerHTML=html;
-    bindActions(mid,g.badges||[],ov);
+    bindActions(mid,badges,ov);
 }
 
 function bindActions(mid,currentBadges,ov){
-    // Badge vergeben
     document.getElementById('amd2-badge-add')?.addEventListener('click',async function(){
         var sel=document.getElementById('amd2-badge-sel');if(!sel)return;
         var badgeId=sel.value;
@@ -216,8 +214,6 @@ function bindActions(mid,currentBadges,ov){
         var res=await API.patch('/admin/members/'+mid+'/gamification',{badges_earned:JSON.stringify(badges)});
         if(res){Toast.success('Badge vergeben!');showMemberDetailV2(mid)}
     });
-
-    // Badge entfernen
     ov.querySelectorAll('.amd2-badge-rm').forEach(function(btn){
         btn.addEventListener('click',async function(e){
             e.stopPropagation();
@@ -227,8 +223,6 @@ function bindActions(mid,currentBadges,ov){
             if(res){Toast.success('Badge entfernt');showMemberDetailV2(mid)}
         });
     });
-
-    // Punkte schenken
     document.getElementById('amd2-pts-send')?.addEventListener('click',async function(){
         var pts=parseInt(document.getElementById('amd2-pts-amt')?.value);
         var reason=(document.getElementById('amd2-pts-reason')?.value||'').trim();
