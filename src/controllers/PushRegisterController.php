@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Push Register Controller v1.1
+ * glulando.de — Push Register Controller v1.2
+ * v1.2: DSGVO — ai_profiling Consent in consent_log tracken
  * v1.1: FIX — Membership anlegen bei Push-Registrierung
  * v1.0: Lightweight push-only registration
  */
@@ -25,7 +26,7 @@ class PushRegisterController
 
     /**
      * POST /api/v1/push/register
-     * Body: { first_name, last_name?, ref_code? }
+     * Body: { first_name, last_name?, ref_code?, ai_consent?, ai_consent_text? }
      * Returns: JWT token for push subscription
      */
     public function register(array $params = []): void
@@ -34,6 +35,8 @@ class PushRegisterController
         $firstName = trim($input['first_name'] ?? '');
         $lastName  = trim($input['last_name'] ?? '');
         $refCode   = trim($input['ref_code'] ?? '');
+        $aiConsent = !empty($input['ai_consent']);
+        $aiConsentText = trim($input['ai_consent_text'] ?? '');
 
         if (empty($firstName)) {
             Response::error('Name ist erforderlich', 422);
@@ -50,11 +53,14 @@ class PushRegisterController
         $uid = substr(md5(microtime(true) . random_bytes(8)), 0, 12);
         $placeholderEmail = "push_{$uid}@subscriber.glulando.de";
 
+        $ip = $_SERVER['REMOTE_ADDR'] ?? '';
+        $ua = substr($_SERVER['HTTP_USER_AGENT'] ?? '', 0, 500);
+
         // Create minimal user
         $userId = $this->db->insert(
             "INSERT INTO users (tenant_id, email, password, name, first_name, last_name, role, access_level, status, signup_source_type, registration_ip, email_verified_at, created_at)
              VALUES (?, ?, NULL, ?, ?, ?, 'free', 'free', 'active', 'direct', ?, NOW(), NOW())",
-            [$webapp->tenant_id, $placeholderEmail, $name, $firstName, $lastName, $_SERVER['REMOTE_ADDR'] ?? '']
+            [$webapp->tenant_id, $placeholderEmail, $name, $firstName, $lastName, $ip]
         );
 
         // v1.1: Community-Mitgliedschaft anlegen
@@ -63,6 +69,14 @@ class PushRegisterController
             [$userId, $webapp->id]
         );
         $this->db->execute("UPDATE webapps SET members_count = members_count + 1 WHERE id = ?", [$webapp->id]);
+
+        // DSGVO Consent-Logging
+        $this->logConsent($userId, $webapp->tenant_id, 'tos', $ip, $ua);
+        $this->logConsent($userId, $webapp->tenant_id, 'datenschutz', $ip, $ua);
+
+        if ($aiConsent) {
+            $this->logConsent($userId, $webapp->tenant_id, 'ai_profiling', $ip, $ua);
+        }
 
         // Track affiliate if ref_code provided
         if ($refCode) {
@@ -84,6 +98,18 @@ class PushRegisterController
             'access_token' => $accessToken,
             'name'         => $name,
         ], 'Push-Registrierung erfolgreich', 201);
+    }
+
+    private function logConsent(int $userId, int $tenantId, string $type, string $ip, string $ua): void
+    {
+        try {
+            $this->db->insert(
+                "INSERT INTO consent_log (user_id, tenant_id, consent_type, version, action, ip_address, user_agent, created_at) VALUES (?, ?, ?, '1.0', 'accepted', ?, ?, NOW())",
+                [$userId, $tenantId, $type, $ip, $ua]
+            );
+        } catch (\Exception $e) {
+            error_log("[PushReg] Consent log failed for {$type}: " . $e->getMessage());
+        }
     }
 
     private function trackRef(int $userId, int $webappId, string $promoCode): void
