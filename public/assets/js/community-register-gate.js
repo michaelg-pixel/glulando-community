@@ -1,7 +1,7 @@
 /**
- * glulando — Community Registration Gate v2.6
- * v2.6: FIX — Background als eigenes div statt ::before, zuverlaessiger
- * 20260414-v008
+ * glulando — Community Registration Gate v2.7
+ * v2.7: DSGVO KI-Consent — Separate Einwilligung fuer KI-Tracking + Kaufempfehlungen
+ * 20260414-v009
  */
 (function() {
 'use strict';
@@ -89,10 +89,21 @@ async function showRegisterGate() {
         '.rg-input:focus{outline:none;border-color:' + color + ';background:#fff;box-shadow:0 0 0 3px ' + color + '18}' +
         '.rg-row .rg-input{flex:1;min-width:0}' +
         '.rg-check{display:flex;align-items:flex-start;gap:10px;margin-bottom:14px;font-size:13px;line-height:1.5;cursor:pointer;color:#475569}' +
+        '.dark .rg-check{color:#94a3b8}' +
         '.rg-check input[type=checkbox]{width:18px;height:18px;margin-top:1px;flex-shrink:0;accent-color:' + color + '}' +
         '.rg-check a{color:' + color + ';text-decoration:none;font-weight:500}' +
+        '.rg-ai-info{background:linear-gradient(135deg,#faf5ff,#f5f3ff);border:1.5px solid #ddd6fe;border-radius:12px;padding:14px;margin-bottom:14px}' +
+        '.dark .rg-ai-info{background:rgba(99,102,241,.08);border-color:rgba(99,102,241,.25)}' +
+        '.rg-ai-info-title{font-size:13px;font-weight:600;color:#6d28d9;margin-bottom:6px;display:flex;align-items:center;gap:6px}' +
+        '.dark .rg-ai-info-title{color:#a78bfa}' +
+        '.rg-ai-info-text{font-size:12px;color:#6b7280;line-height:1.5;margin-bottom:10px}' +
+        '.dark .rg-ai-info-text{color:#9ca3af}' +
+        '.rg-ai-info .rg-check{margin:0;font-size:12px;color:#4b5563}' +
+        '.dark .rg-ai-info .rg-check{color:#9ca3af}' +
         '.rg-push-opt{background:linear-gradient(135deg,#eff6ff,#f0f9ff);border:1.5px solid #bfdbfe;border-radius:12px;padding:12px 14px;margin-bottom:18px}' +
+        '.dark .rg-push-opt{background:rgba(59,130,246,.08);border-color:rgba(59,130,246,.25)}' +
         '.rg-push-opt .rg-check{margin:0;color:#1e40af;font-weight:500}' +
+        '.dark .rg-push-opt .rg-check{color:#60a5fa}' +
         '.rg-btn{width:100%;padding:14px;border:none;border-radius:12px;font-size:16px;font-weight:700;cursor:pointer;color:#fff;transition:all .25s;background:linear-gradient(135deg,' + color + ',' + color + 'cc)}' +
         '.rg-btn:hover{transform:translateY(-2px);box-shadow:0 8px 24px ' + color + '40}' +
         '.rg-btn:disabled{opacity:.5;cursor:not-allowed;transform:none;box-shadow:none}' +
@@ -112,6 +123,11 @@ async function showRegisterGate() {
         '<div class="rg-row"><input class="rg-input" id="rg-first" placeholder="Vorname *" autocomplete="given-name"><input class="rg-input" id="rg-last" placeholder="Nachname" autocomplete="family-name"></div>' +
         '<input type="hidden" id="rg-ref" value="' + esc(ref) + '">' +
         '<label class="rg-check"><input type="checkbox" id="rg-tos"><span>Ich akzeptiere die <a href="/legal/tos" target="_blank">AGB</a> und <a href="/legal/privacy" target="_blank">Datenschutzerkl\u00e4rung</a>. *</span></label>' +
+        '<div class="rg-ai-info">' +
+        '<div class="rg-ai-info-title">\uD83E\uDD16 KI-gest\u00fctzte Plattform</div>' +
+        '<div class="rg-ai-info-text">Diese Community nutzt k\u00fcnstliche Intelligenz, um dein Erlebnis zu personalisieren. Dabei werden dein Nutzungsverhalten, Kursfortschritt und Interaktionen ausgewertet, um dir passende Inhalte und Kaufempfehlungen bereitzustellen. Du kannst diese Einwilligung jederzeit unter Einstellungen \u2192 Datenschutz widerrufen.</div>' +
+        '<label class="rg-check"><input type="checkbox" id="rg-ai-consent"><span>Ich willige in die KI-gest\u00fctzte Analyse meines Nutzungsverhaltens und personalisierte Empfehlungen (inkl. Kaufempfehlungen) ein. <a href="/legal/privacy#ki-profiling" target="_blank">Mehr erfahren</a> *</span></label>' +
+        '</div>' +
         '<div class="rg-push-opt"><label class="rg-check"><input type="checkbox" id="rg-push"><span>\uD83D\uDD14 Push-Benachrichtigungen aktivieren</span></label></div>' +
         '<button class="rg-btn" id="rg-submit">Jetzt eintragen</button></div>' +
         '<div class="rg-footer"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0110 0v4"/></svg>Deine Daten sind sicher &middot; Kein Spam</div></div>';
@@ -125,14 +141,16 @@ async function showRegisterGate() {
         var first = (document.getElementById('rg-first').value || '').trim();
         var last = (document.getElementById('rg-last').value || '').trim();
         var tos = document.getElementById('rg-tos').checked;
+        var aiConsent = document.getElementById('rg-ai-consent').checked;
         var wantPush = document.getElementById('rg-push').checked;
         var refCode = document.getElementById('rg-ref').value || '';
         if (!first) { errEl.textContent = 'Bitte gib deinen Vornamen ein'; errEl.style.display = 'block'; return; }
         if (!tos) { errEl.textContent = 'Bitte akzeptiere die AGB'; errEl.style.display = 'block'; return; }
+        if (!aiConsent) { errEl.textContent = 'Bitte willige in die KI-Nutzung ein, um fortzufahren'; errEl.style.display = 'block'; return; }
         var btn = this;
         btn.disabled = true; btn.textContent = 'Wird eingetragen\u2026';
         try {
-            var payload = { first_name: first, last_name: last };
+            var payload = { first_name: first, last_name: last, ai_consent: true, ai_consent_text: 'KI-Analyse Nutzungsverhalten + personalisierte Kaufempfehlungen' };
             if (refCode) payload.ref_code = refCode;
             var res = await fetch('/api/v1/push/register', {
                 method: 'POST', headers: { 'Content-Type': 'application/json' },
