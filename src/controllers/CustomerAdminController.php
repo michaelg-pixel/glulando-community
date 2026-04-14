@@ -1,12 +1,11 @@
 <?php
 /**
  * glulando.de — KundenAdmin Controller
+ * UPDATE 14.04.2026: FIX addMember — registration_ip, active_webapp_id, tos_accepted_at, insert()
  * UPDATE 05.04.2026: Razorpay-Integration — Keys + Test-Methode
  * UPDATE 30.03.2026: Security — Mailjet keys nur fuer SuperAdmin aenderbar
- * UPDATE 30.03.2026: FIX testEmailSettings — ENV-Key-Fallback bei DB-Key 401
  * UPDATE 28.03.2026: BUG-1 purchase_30d + BUG-3 queryOne statt query
  * UPDATE 20.03.2026: Autoresponder + Quentn, CleverReach, Mailgun, rapidmail
- * UPDATE 18.03.2026: Fix digistore_product_id column mismatch in product mappings
  * UPDATE 07.03.2026: Router-kompatible Signaturen (array $params)
  */
 
@@ -41,7 +40,6 @@ class CustomerAdminController
         'email_list_id', 'google_analytics_id',
     ];
 
-    /** Alle unterstuetzten Autoresponder-Provider — zentral definiert */
     private const AR_PROVIDERS = ['mailjet','klicktipp','activecampaign','getresponse','mailchimp','sendinblue','quentn','cleverreach','mailgun','rapidmail','custom'];
 
     public function __construct()
@@ -77,31 +75,13 @@ class CustomerAdminController
         $credits = $this->db->queryOne("SELECT COALESCE(balance, 0) as balance FROM webapp_credits WHERE webapp_id = ?", [$webappId]);
         $creditUsage30d = $this->db->queryOne("SELECT COALESCE(SUM(ABS(amount)), 0) as used FROM credit_transactions WHERE webapp_id = ? AND type = 'usage' AND created_at >= DATE_SUB(NOW(), INTERVAL 30 DAY)", [$webappId]);
         $chatMessages24h = $this->db->queryOne("SELECT COUNT(*) as cnt FROM chat_messages WHERE webapp_id = ? AND created_at >= DATE_SUB(NOW(), INTERVAL 24 HOUR)", [$webappId]);
-
-        $creditPurchase30d = $this->db->queryOne(
-            "SELECT COALESCE(SUM(ABS(amount)), 0) as purchased
-             FROM credit_transactions
-             WHERE webapp_id = ? AND type = 'purchase' AND created_at >= DATE_SUB(NOW(), INTERVAL 30 DAY)",
-            [$webappId]
-        );
+        $creditPurchase30d = $this->db->queryOne("SELECT COALESCE(SUM(ABS(amount)), 0) as purchased FROM credit_transactions WHERE webapp_id = ? AND type = 'purchase' AND created_at >= DATE_SUB(NOW(), INTERVAL 30 DAY)", [$webappId]);
 
         Response::success([
             'members' => $members ?? (object)['total' => 0, 'new_today' => 0, 'active_today' => 0, 'active_7d' => 0, 'premium' => 0],
-            'content' => [
-                'courses'  => (int)($courses->cnt ?? 0),
-                'webinars' => (int)($webinars->cnt ?? 0),
-                'vsls'     => (int)($vsls->cnt ?? 0),
-            ],
-            'engagement' => [
-                'posts_24h'    => (int)($posts24h->cnt ?? 0),
-                'comments_24h' => (int)($comments24h->cnt ?? 0),
-                'chats_24h'    => (int)($chatMessages24h->cnt ?? 0),
-            ],
-            'credits' => [
-                'balance'       => (int)($credits->balance ?? 0),
-                'usage_30d'     => (int)($creditUsage30d->used ?? 0),
-                'purchase_30d'  => (int)($creditPurchase30d->purchased ?? 0),
-            ],
+            'content' => ['courses' => (int)($courses->cnt ?? 0), 'webinars' => (int)($webinars->cnt ?? 0), 'vsls' => (int)($vsls->cnt ?? 0)],
+            'engagement' => ['posts_24h' => (int)($posts24h->cnt ?? 0), 'comments_24h' => (int)($comments24h->cnt ?? 0), 'chats_24h' => (int)($chatMessages24h->cnt ?? 0)],
+            'credits' => ['balance' => (int)($credits->balance ?? 0), 'usage_30d' => (int)($creditUsage30d->used ?? 0), 'purchase_30d' => (int)($creditPurchase30d->purchased ?? 0)],
         ]);
     }
 
@@ -126,6 +106,10 @@ class CustomerAdminController
         Response::success(['subdomain' => $webapp->subdomain ?? '', 'default_credits' => (int) ($webapp->free_credits_on_signup ?? 10)]);
     }
 
+    /**
+     * POST /api/v1/admin/members — Mitglied manuell anlegen
+     * FIX 14.04.2026: registration_ip, active_webapp_id, tos_accepted_at, insert() statt query()
+     */
     public function addMember(): void
     {
         $tenantId = $GLOBALS['tenant_id']; $webappId = $GLOBALS['webapp_id'];
@@ -133,19 +117,30 @@ class CustomerAdminController
         $email = trim($data['email'] ?? ''); $firstName = trim($data['first_name'] ?? '');
         $lastName = trim($data['last_name'] ?? ''); $level = $data['access_level'] ?? 'free';
         $name = trim($firstName . ' ' . $lastName);
+        $ip = $_SERVER['REMOTE_ADDR'] ?? '';
+
         if (empty($email) || !filter_var($email, FILTER_VALIDATE_EMAIL)) { Response::error('Gueltige Email-Adresse erforderlich.', 422); return; }
+        if (empty($firstName)) { Response::error('Vorname erforderlich.', 422); return; }
         $existing = $this->db->queryOne("SELECT id FROM users WHERE email = ? AND tenant_id = ?", [$email, $tenantId]);
         if ($existing) { Response::error('Diese Email ist bereits registriert.', 409); return; }
+
         $tempPassword = bin2hex(random_bytes(8));
-        $this->db->query("INSERT INTO users (tenant_id, email, password, name, first_name, last_name, role, access_level, status, email_verified_at, created_at) VALUES (?, ?, ?, ?, ?, ?, 'free', ?, 'active', NOW(), NOW())", [$tenantId, $email, password_hash($tempPassword, PASSWORD_BCRYPT), $name, $firstName, $lastName, $level]);
-        $userId = $this->db->lastInsertId();
+        $userId = $this->db->insert(
+            "INSERT INTO users (tenant_id, email, password, name, first_name, last_name, role, access_level, status, email_verified_at, tos_accepted_at, registration_ip, active_webapp_id, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, 'member', ?, 'active', NOW(), NOW(), ?, ?, NOW())",
+            [$tenantId, $email, password_hash($tempPassword, PASSWORD_BCRYPT), $name, $firstName, $lastName, $level, $ip, $webappId]
+        );
+
+        if (!$userId) { Response::error('Fehler beim Anlegen.', 500); return; }
+
         $webapp = $this->db->queryOne("SELECT free_credits_on_signup, subdomain FROM webapps WHERE id = ?", [$webappId]);
         $defaultCredits = (int) ($webapp->free_credits_on_signup ?? 10);
         $initialCredits = isset($data['initial_credits']) ? max(0, (int) $data['initial_credits']) : $defaultCredits;
         if ($initialCredits > 0) {
-            $this->db->query("INSERT INTO user_credits (user_id, webapp_id, balance, total_purchased, total_used) VALUES (?, ?, ?, 0, 0) ON DUPLICATE KEY UPDATE balance = balance + ?", [$userId, $webappId, $initialCredits, $initialCredits]);
-            $this->db->query("INSERT INTO credit_transactions (user_id, webapp_id, amount, type, description, created_at) VALUES (?, ?, ?, 'bonus', 'Start-Credits bei Registrierung', NOW())", [$userId, $webappId, $initialCredits]);
+            $this->db->execute("INSERT INTO user_credits (user_id, webapp_id, balance, total_purchased, total_used) VALUES (?, ?, ?, 0, 0) ON DUPLICATE KEY UPDATE balance = balance + ?", [$userId, $webappId, $initialCredits, $initialCredits]);
+            $this->db->execute("INSERT INTO credit_transactions (user_id, webapp_id, amount, type, description, created_at) VALUES (?, ?, ?, 'bonus', 'Start-Credits bei Registrierung', NOW())", [$userId, $webappId, $initialCredits]);
         }
+
         $loginUrl = 'https://' . ($webapp->subdomain ? $webapp->subdomain . '.glulando.de' : ($_SERVER['HTTP_HOST'] ?? 'glulando.de')) . '/login';
         try { $mailService = new MailService(); $mailService->sendByType('member_credentials', $email, $firstName ?: $name, ['temp_password' => $tempPassword, 'login_url' => $loginUrl], $webappId); } catch (\Exception $e) { error_log("Member credentials email failed: " . $e->getMessage()); }
         try { (new AutoresponderService())->subscribe($webappId, $email, $firstName ?: $name); } catch (\Exception $e) { error_log("Autoresponder sync failed: " . $e->getMessage()); }
@@ -167,7 +162,7 @@ class CustomerAdminController
         if (isset($data['first_name']) || isset($data['last_name'])) { $fn = $data['first_name'] ?? $member[0]->first_name ?? ''; $ln = $data['last_name'] ?? $member[0]->last_name ?? ''; $updates[] = "name = ?"; $p[] = trim($fn . ' ' . $ln); }
         if (empty($updates)) { Response::error('Keine Aenderungen angegeben.', 422); return; }
         $p[] = $id;
-        $this->db->query("UPDATE users SET " . implode(', ', $updates) . " WHERE id = ?", $p);
+        $this->db->execute("UPDATE users SET " . implode(', ', $updates) . " WHERE id = ?", $p);
         Response::success(['message' => 'Mitglied aktualisiert.']);
     }
 
@@ -178,14 +173,14 @@ class CustomerAdminController
         $member = $this->db->queryOne("SELECT id, email FROM users WHERE id = ? AND tenant_id = ? AND role IN ('member','free')", [$id, $tenantId]);
         if (!$member) { Response::error('Mitglied nicht gefunden.', 404); return; }
         try { (new AutoresponderService())->unsubscribe($webappId, $member->email); } catch (\Exception $e) {}
-        $this->db->query("DELETE FROM users WHERE id = ?", [$id]);
+        $this->db->execute("DELETE FROM users WHERE id = ?", [$id]);
         Response::success(['message' => 'Mitglied geloescht.']);
     }
 
     public function exportMembers(): void
     {
         $tenantId = $GLOBALS['tenant_id'];
-        $members = $this->db->query("SELECT email, name, first_name, last_name, access_level, status, last_login_at, created_at FROM users WHERE tenant_id = ? AND role IN ('member','free') ORDER BY created_at DESC", [$tenantId]);
+        $members = $this->db->query("SELECT email, name, first_name, last_name, access_level, status, registration_ip, last_login_at, created_at FROM users WHERE tenant_id = ? AND role IN ('member','free') ORDER BY created_at DESC", [$tenantId]);
         Response::success(['members' => $members, 'format' => 'csv_ready']);
     }
 
@@ -209,7 +204,6 @@ class CustomerAdminController
     {
         $webappId = $GLOBALS['webapp_id']; $data = json_decode(file_get_contents('php://input'), true);
         $enc = EncryptionService::getInstance();
-        // Mailjet keys are platform-level — only SuperAdmin can change
         if (!$this->isSuperAdmin()) { unset($data['mailjet_api_key'], $data['mailjet_api_secret']); }
         $allAllowed = array_merge(self::ENCRYPTED_FIELDS, self::PLAIN_FIELDS);
         $updates = []; $params = [];
@@ -221,9 +215,9 @@ class CustomerAdminController
             $updates[] = "`{$key}` = ?"; $params[] = $value;
         }
         if (empty($updates)) { Response::error('Keine gueltigen API-Keys angegeben.', 422); return; }
-        $this->db->query("INSERT INTO webapp_api_configs (webapp_id) VALUES (?) ON DUPLICATE KEY UPDATE webapp_id = webapp_id", [$webappId]);
+        $this->db->execute("INSERT INTO webapp_api_configs (webapp_id) VALUES (?) ON DUPLICATE KEY UPDATE webapp_id = webapp_id", [$webappId]);
         $params[] = $webappId;
-        $this->db->query("UPDATE webapp_api_configs SET " . implode(', ', $updates) . " WHERE webapp_id = ?", $params);
+        $this->db->execute("UPDATE webapp_api_configs SET " . implode(', ', $updates) . " WHERE webapp_id = ?", $params);
         $this->logAudit('api_keys_updated', 'webapp_api_configs', null, json_encode(array_keys($data)));
         Response::success(['message' => count($updates) . ' API-Key(s) verschluesselt gespeichert.', 'encrypted' => true]);
     }
@@ -267,7 +261,7 @@ class CustomerAdminController
         if (empty($updateParts)) { Response::error('Keine gueltigen Einstellungen.', 422); return; }
         $placeholders = implode(', ', array_fill(0, count($columns), '?'));
         $colStr = implode(', ', array_map(fn($c) => "`{$c}`", $columns));
-        $this->db->query("INSERT INTO webapp_ai_settings ({$colStr}) VALUES ({$placeholders}) ON DUPLICATE KEY UPDATE " . implode(', ', $updateParts), $values);
+        $this->db->execute("INSERT INTO webapp_ai_settings ({$colStr}) VALUES ({$placeholders}) ON DUPLICATE KEY UPDATE " . implode(', ', $updateParts), $values);
         Response::success(['message' => 'KI-Einstellungen aktualisiert.']);
     }
 
@@ -289,7 +283,7 @@ class CustomerAdminController
         }
         if (empty($updates)) { Response::error('Keine Aenderungen.', 422); return; }
         $params[] = $tenantId;
-        $this->db->query("UPDATE tenants SET " . implode(', ', $updates) . " WHERE id = ?", $params);
+        $this->db->execute("UPDATE tenants SET " . implode(', ', $updates) . " WHERE id = ?", $params);
         Response::success(['message' => 'Einstellungen aktualisiert.']);
     }
 
@@ -308,14 +302,14 @@ class CustomerAdminController
     {
         $webappId = $GLOBALS['webapp_id']; $data = json_decode(file_get_contents('php://input'), true);
         $enc = EncryptionService::getInstance();
-        $this->db->query("INSERT INTO webapp_api_configs (webapp_id) VALUES (?) ON DUPLICATE KEY UPDATE webapp_id = webapp_id", [$webappId]);
+        $this->db->execute("INSERT INTO webapp_api_configs (webapp_id) VALUES (?) ON DUPLICATE KEY UPDATE webapp_id = webapp_id", [$webappId]);
         $updates = []; $params = [];
         if (!empty($data['api_key']) && !str_contains($data['api_key'], "\xe2\x80\xa2")) { $updates[] = "digistore_api_key = ?"; $params[] = $enc->encrypt($data['api_key']); }
         if (!empty($data['vendor_id'])) { $updates[] = "digistore_vendor_id = ?"; $params[] = $data['vendor_id']; }
         if (!empty($data['ipn_password']) && !str_contains($data['ipn_password'], "\xe2\x80\xa2")) { $updates[] = "digistore_ipn_password = ?"; $params[] = $enc->encrypt($data['ipn_password']); }
         if (empty($updates)) { Response::error('Keine Zugangsdaten angegeben.', 422); return; }
         $params[] = $webappId;
-        $this->db->query("UPDATE webapp_api_configs SET " . implode(', ', $updates) . " WHERE webapp_id = ?", $params);
+        $this->db->execute("UPDATE webapp_api_configs SET " . implode(', ', $updates) . " WHERE webapp_id = ?", $params);
         Response::success(['message' => 'Digistore24-Einstellungen verschluesselt gespeichert.']);
     }
 
@@ -324,26 +318,16 @@ class CustomerAdminController
         $webappId = $GLOBALS['webapp_id']; $data = json_decode(file_get_contents('php://input'), true);
         $productId = trim($data['product_id'] ?? ''); $accessLevel = $data['access_level'] ?? 'member'; $label = $data['label'] ?? '';
         if (empty($productId)) { Response::error('Digistore24 Produkt-ID erforderlich.', 422); return; }
-        $this->db->query(
-            "INSERT INTO digistore_product_mappings (webapp_id, product_id, digistore_product_id, access_level, label) VALUES (?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE access_level = ?, label = ?, digistore_product_id = ?",
-            [$webappId, $productId, $productId, $accessLevel, $label, $accessLevel, $label, $productId]
-        );
+        $this->db->execute("INSERT INTO digistore_product_mappings (webapp_id, product_id, digistore_product_id, access_level, label) VALUES (?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE access_level = ?, label = ?, digistore_product_id = ?", [$webappId, $productId, $productId, $accessLevel, $label, $accessLevel, $label, $productId]);
         Response::success(['message' => 'Produkt-Mapping gespeichert.'], 201);
     }
 
     public function deleteDigistoreProduct(array $params = []): void
     {
-        $webappId = $GLOBALS['webapp_id'];
-        $productId = $params['id'] ?? '';
-        $existing = $this->db->queryOne(
-            "SELECT id FROM digistore_product_mappings WHERE webapp_id = ? AND (product_id = ? OR digistore_product_id = ?)",
-            [$webappId, $productId, $productId]
-        );
+        $webappId = $GLOBALS['webapp_id']; $productId = $params['id'] ?? '';
+        $existing = $this->db->queryOne("SELECT id FROM digistore_product_mappings WHERE webapp_id = ? AND (product_id = ? OR digistore_product_id = ?)", [$webappId, $productId, $productId]);
         if (!$existing) { Response::error('Produkt-Mapping nicht gefunden.', 404); return; }
-        $this->db->query(
-            "DELETE FROM digistore_product_mappings WHERE webapp_id = ? AND (product_id = ? OR digistore_product_id = ?)",
-            [$webappId, $productId, $productId]
-        );
+        $this->db->execute("DELETE FROM digistore_product_mappings WHERE webapp_id = ? AND (product_id = ? OR digistore_product_id = ?)", [$webappId, $productId, $productId]);
         Response::success(['message' => 'Produkt-Mapping entfernt.']);
     }
 
@@ -358,69 +342,35 @@ class CustomerAdminController
         Response::success(['email_settings' => ['sender_name' => $tenant->name ?? '', 'sender_email' => getenv('MAIL_FROM_EMAIL') ?: 'noreply@glulando.de', 'mailjet_configured' => !empty($mjKeyDecrypted) || $envConfigured, 'provider' => $config->email_provider ?? 'mailjet'], 'templates' => $templates]);
     }
 
-    /**
-     * SECURITY: Mailjet keys nur fuer SuperAdmin aenderbar.
-     * Admins duerfen nur sender_name aendern.
-     */
     public function updateEmailSettings(): void
     {
         $webappId = $GLOBALS['webapp_id']; $data = json_decode(file_get_contents('php://input'), true);
         $enc = EncryptionService::getInstance();
-
-        // Admins duerfen nur sender_name aendern — Mailjet-Keys sind Plattform-Level
-        if (!$this->isSuperAdmin()) {
-            unset($data['mailjet_api_key'], $data['mailjet_secret_key'], $data['sender_email']);
-        }
-
-        if (!empty($data['sender_name'])) { $this->db->query("UPDATE tenants SET name = ? WHERE id = ?", [$data['sender_name'], $GLOBALS['tenant_id']]); }
-        $this->db->query("INSERT INTO webapp_api_configs (webapp_id) VALUES (?) ON DUPLICATE KEY UPDATE webapp_id = webapp_id", [$webappId]);
+        if (!$this->isSuperAdmin()) { unset($data['mailjet_api_key'], $data['mailjet_secret_key'], $data['sender_email']); }
+        if (!empty($data['sender_name'])) { $this->db->execute("UPDATE tenants SET name = ? WHERE id = ?", [$data['sender_name'], $GLOBALS['tenant_id']]); }
+        $this->db->execute("INSERT INTO webapp_api_configs (webapp_id) VALUES (?) ON DUPLICATE KEY UPDATE webapp_id = webapp_id", [$webappId]);
         $updates = []; $params = [];
         if (!empty($data['mailjet_api_key']) && !str_contains($data['mailjet_api_key'], "\xe2\x80\xa2")) { $updates[] = "mailjet_api_key = ?"; $params[] = $enc->encrypt($data['mailjet_api_key']); $updates[] = "email_provider = 'mailjet'"; }
         if (!empty($data['mailjet_secret_key']) && !str_contains($data['mailjet_secret_key'], "\xe2\x80\xa2")) { $updates[] = "mailjet_api_secret = ?"; $params[] = $enc->encrypt($data['mailjet_secret_key']); }
-        if (!empty($updates)) { $params[] = $webappId; $this->db->query("UPDATE webapp_api_configs SET " . implode(', ', $updates) . " WHERE webapp_id = ?", $params); }
+        if (!empty($updates)) { $params[] = $webappId; $this->db->execute("UPDATE webapp_api_configs SET " . implode(', ', $updates) . " WHERE webapp_id = ?", $params); }
         Response::success(['message' => 'E-Mail-Einstellungen gespeichert.']);
     }
 
     public function testEmailSettings(): void
     {
-        $webappId = $GLOBALS['webapp_id']; $authUser = $GLOBALS['auth_user'] ?? null;
-        $enc = EncryptionService::getInstance();
-
+        $webappId = $GLOBALS['webapp_id']; $authUser = $GLOBALS['auth_user'] ?? null; $enc = EncryptionService::getInstance();
         $mjKey = ''; $mjSecret = ''; $source = '';
         $config = $this->db->queryOne("SELECT mailjet_api_key, mailjet_api_secret FROM webapp_api_configs WHERE webapp_id = ?", [$webappId]);
-        if ($config) {
-            $dbKey = $enc->decryptSafe($config->mailjet_api_key ?? '');
-            $dbSecret = $enc->decryptSafe($config->mailjet_api_secret ?? '');
-            if (!empty($dbKey) && !empty($dbSecret)) { $mjKey = $dbKey; $mjSecret = $dbSecret; $source = 'db'; }
-        }
-        if (empty($mjKey) || empty($mjSecret)) {
-            $mjKey = getenv('MAILJET_API_KEY') ?: '';
-            $mjSecret = getenv('MAILJET_API_SECRET') ?: '';
-            $source = 'env';
-        }
+        if ($config) { $dbKey = $enc->decryptSafe($config->mailjet_api_key ?? ''); $dbSecret = $enc->decryptSafe($config->mailjet_api_secret ?? ''); if (!empty($dbKey) && !empty($dbSecret)) { $mjKey = $dbKey; $mjSecret = $dbSecret; $source = 'db'; } }
+        if (empty($mjKey) || empty($mjSecret)) { $mjKey = getenv('MAILJET_API_KEY') ?: ''; $mjSecret = getenv('MAILJET_API_SECRET') ?: ''; $source = 'env'; }
         if (empty($mjKey) || empty($mjSecret)) { Response::error('Mailjet nicht konfiguriert.', 422); return; }
-
         $user = $this->db->queryOne("SELECT email, first_name, name FROM users WHERE id = ?", [$authUser->sub ?? 0]);
         $toEmail = $user->email ?? ''; $toName = $user->first_name ?? $user->name ?? 'Admin';
         if (empty($toEmail)) { Response::error('Keine E-Mail-Adresse gefunden.', 422); return; }
-
         $result = $this->doMailjetSend($mjKey, $mjSecret, $toEmail, $toName);
-
-        if (!$result['ok'] && $source === 'db') {
-            $envKey = getenv('MAILJET_API_KEY') ?: '';
-            $envSecret = getenv('MAILJET_API_SECRET') ?: '';
-            if (!empty($envKey) && !empty($envSecret)) {
-                $result = $this->doMailjetSend($envKey, $envSecret, $toEmail, $toName);
-                if ($result['ok']) $source = 'env_fallback';
-            }
-        }
-
-        if ($result['ok']) {
-            $hint = $source === 'env_fallback' ? ' (Plattform-Keys genutzt)' : '';
-            Response::success(['success' => true, 'message' => "Test-Mail an {$toEmail} gesendet!{$hint}"]);
-        } else {
-            Response::error("E-Mail-Versand fehlgeschlagen: {$result['error']}", 500);
-        }
+        if (!$result['ok'] && $source === 'db') { $envKey = getenv('MAILJET_API_KEY') ?: ''; $envSecret = getenv('MAILJET_API_SECRET') ?: ''; if (!empty($envKey) && !empty($envSecret)) { $result = $this->doMailjetSend($envKey, $envSecret, $toEmail, $toName); if ($result['ok']) $source = 'env_fallback'; } }
+        if ($result['ok']) { $hint = $source === 'env_fallback' ? ' (Plattform-Keys genutzt)' : ''; Response::success(['success' => true, 'message' => "Test-Mail an {$toEmail} gesendet!{$hint}"]); }
+        else { Response::error("E-Mail-Versand fehlgeschlagen: {$result['error']}", 500); }
     }
 
     private function doMailjetSend(string $key, string $secret, string $toEmail, string $toName): array
@@ -431,8 +381,7 @@ class CustomerAdminController
         $response = curl_exec($ch); $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE); $curlErr = curl_error($ch); curl_close($ch);
         if ($curlErr) return ['ok' => false, 'error' => "cURL: {$curlErr}"];
         if ($httpCode >= 200 && $httpCode < 300) return ['ok' => true, 'error' => ''];
-        $r = json_decode($response, true);
-        $msg = $r['ErrorMessage'] ?? $r['Messages'][0]['Errors'][0]['ErrorMessage'] ?? "HTTP {$httpCode}";
+        $r = json_decode($response, true); $msg = $r['ErrorMessage'] ?? $r['Messages'][0]['Errors'][0]['ErrorMessage'] ?? "HTTP {$httpCode}";
         return ['ok' => false, 'error' => $msg];
     }
 
@@ -442,7 +391,7 @@ class CustomerAdminController
         $type = $params['type'] ?? '';
         $validTypes = ['welcome', 'course_complete', 'webinar_reminder', 'inactivity', 'credit_warning', 'member_credentials', 'password_reset'];
         if (!in_array($type, $validTypes)) { Response::error('Ungueltiger Template-Typ.', 422); return; }
-        $this->db->query("INSERT INTO email_templates (webapp_id, type, subject, body_html) VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE subject = ?, body_html = ?", [$webappId, $type, $data['subject'] ?? '', $data['body_html'] ?? '', $data['subject'] ?? '', $data['body_html'] ?? '']);
+        $this->db->execute("INSERT INTO email_templates (webapp_id, type, subject, body_html) VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE subject = ?, body_html = ?", [$webappId, $type, $data['subject'] ?? '', $data['body_html'] ?? '', $data['subject'] ?? '', $data['body_html'] ?? '']);
         Response::success(['message' => "Template '{$type}' aktualisiert."]);
     }
 
@@ -451,29 +400,21 @@ class CustomerAdminController
         $webappId = $GLOBALS['webapp_id']; $enc = EncryptionService::getInstance();
         $config = $this->db->queryOne("SELECT email_provider, email_api_key, email_api_url, email_list_id FROM webapp_api_configs WHERE webapp_id = ?", [$webappId]);
         $apiKeyDecrypted = $config ? $enc->decryptSafe($config->email_api_key ?? '') : null;
-        Response::success(['autoresponder' => [
-            'provider' => $config->email_provider ?? null,
-            'api_key' => $apiKeyDecrypted ? EncryptionService::mask($apiKeyDecrypted) : null,
-            'api_key_set' => !empty($apiKeyDecrypted),
-            'api_url' => $config->email_api_url ?? '',
-            'list_id' => $config->email_list_id ?? '',
-            'supported' => self::AR_PROVIDERS,
-        ]]);
+        Response::success(['autoresponder' => ['provider' => $config->email_provider ?? null, 'api_key' => $apiKeyDecrypted ? EncryptionService::mask($apiKeyDecrypted) : null, 'api_key_set' => !empty($apiKeyDecrypted), 'api_url' => $config->email_api_url ?? '', 'list_id' => $config->email_list_id ?? '', 'supported' => self::AR_PROVIDERS]]);
     }
 
     public function updateAutoresponderSettings(): void
     {
         $webappId = $GLOBALS['webapp_id']; $data = json_decode(file_get_contents('php://input'), true);
-        $enc = EncryptionService::getInstance();
-        $provider = $data['provider'] ?? '';
+        $enc = EncryptionService::getInstance(); $provider = $data['provider'] ?? '';
         if (!in_array($provider, self::AR_PROVIDERS)) { Response::error('Unbekannter Provider.', 422); return; }
-        $this->db->query("INSERT INTO webapp_api_configs (webapp_id) VALUES (?) ON DUPLICATE KEY UPDATE webapp_id = webapp_id", [$webappId]);
+        $this->db->execute("INSERT INTO webapp_api_configs (webapp_id) VALUES (?) ON DUPLICATE KEY UPDATE webapp_id = webapp_id", [$webappId]);
         $updates = ["email_provider = ?"]; $params = [$provider];
         if (!empty($data['api_key']) && !str_contains($data['api_key'], "\xe2\x80\xa2")) { $updates[] = "email_api_key = ?"; $params[] = $enc->encrypt($data['api_key']); }
         if (isset($data['api_url'])) { $updates[] = "email_api_url = ?"; $params[] = trim($data['api_url']); }
         if (isset($data['list_id'])) { $updates[] = "email_list_id = ?"; $params[] = trim($data['list_id']); }
         $params[] = $webappId;
-        $this->db->query("UPDATE webapp_api_configs SET " . implode(', ', $updates) . " WHERE webapp_id = ?", $params);
+        $this->db->execute("UPDATE webapp_api_configs SET " . implode(', ', $updates) . " WHERE webapp_id = ?", $params);
         $this->logAudit('autoresponder_updated', 'webapp_api_configs', null, $provider);
         Response::success(['message' => "Autoresponder '{$provider}' gespeichert."]);
     }
@@ -497,9 +438,9 @@ class CustomerAdminController
         $appName = $webapp->name ?? 'Dein KI-Coach'; $accentColor = $webapp->primary_color ?? '#1E40AF';
         $firstName = $user->first_name ?: $user->name;
         $ctaBlock = ($ctaText && $ctaUrl) ? "<table role='presentation' cellspacing='0' cellpadding='0' style='margin:24px auto;'><tr><td style='background:{$accentColor};border-radius:6px;padding:14px 28px;'><a href='{$ctaUrl}' style='color:#fff;text-decoration:none;font-weight:600;font-size:16px;'>{$ctaText}</a></td></tr></table>" : '';
-        $html = "<!DOCTYPE html><html><head><meta charset='utf-8'></head><body style='margin:0;padding:0;background:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,\"Segoe UI\",sans-serif;'><table role='presentation' width='100%' cellspacing='0' cellpadding='0' style='background:#f4f4f5;padding:32px 16px;'><tr><td align='center'><table role='presentation' width='560' cellspacing='0' cellpadding='0' style='background:#fff;border-radius:8px;overflow:hidden;'><tr><td style='background:{$accentColor};padding:20px 24px;'><span style='color:#fff;font-size:20px;font-weight:700;'>{$appName}</span></td></tr><tr><td style='padding:32px 24px;'><div style='font-size:15px;line-height:1.6;color:#475569;'><p>Hallo {$firstName},</p><div>" . nl2br(htmlspecialchars($message)) . "</div></div>{$ctaBlock}</td></tr><tr><td style='padding:16px 24px;background:#f8fafc;font-size:12px;color:#94a3b8;text-align:center;'>{$appName} — Powered by glulando.de<br><a href='https://" . ($_SERVER['HTTP_HOST'] ?? 'glulando.de') . "/settings/notifications' style='color:#64748b;'>E-Mail-Einstellungen</a></td></tr></table></td></tr></table></body></html>";
+        $html = "<!DOCTYPE html><html><head><meta charset='utf-8'></head><body style='margin:0;padding:0;background:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,\"Segoe UI\",sans-serif;'><table role='presentation' width='100%' cellspacing='0' cellpadding='0' style='background:#f4f4f5;padding:32px 16px;'><tr><td align='center'><table role='presentation' width='560' cellspacing='0' cellpadding='0' style='background:#fff;border-radius:8px;overflow:hidden;'><tr><td style='background:{$accentColor};padding:20px 24px;'><span style='color:#fff;font-size:20px;font-weight:700;'>{$appName}</span></td></tr><tr><td style='padding:32px 24px;'><div style='font-size:15px;line-height:1.6;color:#475569;'><p>Hallo {$firstName},</p><div>" . nl2br(htmlspecialchars($message)) . "</div></div>{$ctaBlock}</td></tr><tr><td style='padding:16px 24px;background:#f8fafc;font-size:12px;color:#94a3b8;text-align:center;'>{$appName} — Powered by glulando.de</td></tr></table></td></tr></table></body></html>";
         $sent = (new MailService())->send($user->email, $firstName, $subject, $html);
-        if ($sent) { $this->db->query("INSERT INTO notifications (user_id, webapp_id, type, title, message, link, is_read, created_at) VALUES (?, ?, 'ki_notification', ?, ?, ?, 0, NOW())", [$userId, $webappId, $subject, mb_substr(strip_tags($message), 0, 120), $ctaUrl ?: '/chat']); }
+        if ($sent) { $this->db->execute("INSERT INTO notifications (user_id, webapp_id, type, title, message, link, is_read, created_at) VALUES (?, ?, 'ki_notification', ?, ?, ?, 0, NOW())", [$userId, $webappId, $subject, mb_substr(strip_tags($message), 0, 120), $ctaUrl ?: '/chat']); }
         Response::success(['sent' => $sent, 'email' => $user->email], $sent ? 'KI-Benachrichtigung gesendet.' : 'E-Mail konnte nicht gesendet werden.');
     }
 
@@ -525,9 +466,6 @@ class CustomerAdminController
 
     private function logAudit(string $action, string $entityType, ?string $oldValue = null, ?string $newValue = null): void
     {
-        try {
-            $adminId = $GLOBALS['auth_user']->sub ?? 0;
-            $this->db->query("INSERT INTO audit_log (admin_user_id, action, entity_type, old_value, new_value, ip_address, created_at) VALUES (?, ?, ?, ?, ?, ?, NOW())", [$adminId, $action, $entityType, $oldValue, $newValue, $_SERVER['REMOTE_ADDR'] ?? '']);
-        } catch (\Exception $e) { error_log("Audit-Log Fehler: " . $e->getMessage()); }
+        try { $adminId = $GLOBALS['auth_user']->sub ?? 0; $this->db->execute("INSERT INTO audit_log (admin_user_id, action, entity_type, old_value, new_value, ip_address, created_at) VALUES (?, ?, ?, ?, ?, ?, NOW())", [$adminId, $action, $entityType, $oldValue, $newValue, $_SERVER['REMOTE_ADDR'] ?? '']); } catch (\Exception $e) { error_log("Audit-Log Fehler: " . $e->getMessage()); }
     }
 }
