@@ -1,0 +1,113 @@
+<?php
+/**
+ * glulando.de — Push Register Controller v1.0
+ * Lightweight push-only registration: Name + AGB + Push.
+ * No email/password required. Creates minimal user for /admin/members tracking.
+ * Auto-generated placeholder email for DB constraint.
+ */
+
+namespace Glulando\Controllers;
+
+use Glulando\Core\Auth;
+use Glulando\Core\Database;
+use Glulando\Core\Response;
+use Glulando\Services\ReferralFraudService;
+
+class PushRegisterController
+{
+    private Database $db;
+    private Auth $auth;
+
+    public function __construct()
+    {
+        $this->db = Database::getInstance();
+        $this->auth = new Auth();
+    }
+
+    /**
+     * POST /api/v1/push/register
+     * Body: { first_name, last_name?, ref_code? }
+     * Returns: JWT token for push subscription
+     */
+    public function register(array $params = []): void
+    {
+        $input = json_decode(file_get_contents('php://input'), true) ?: [];
+        $firstName = trim($input['first_name'] ?? '');
+        $lastName  = trim($input['last_name'] ?? '');
+        $refCode   = trim($input['ref_code'] ?? '');
+
+        if (empty($firstName)) {
+            Response::error('Name ist erforderlich', 422);
+        }
+
+        $name = trim($firstName . ' ' . $lastName);
+
+        // Resolve tenant from host
+        $host = $_SERVER['HTTP_HOST'] ?? 'glulando.de';
+        $webapp = $this->auth->resolveTenant($host);
+        if (!$webapp) Response::error('WebApp nicht gefunden', 404);
+
+        // Auto-generated placeholder email (unique, clearly identifiable)
+        $uid = substr(md5(microtime(true) . random_bytes(8)), 0, 12);
+        $placeholderEmail = "push_{$uid}@subscriber.glulando.de";
+
+        // Create minimal user — no password
+        $userId = $this->db->insert(
+            "INSERT INTO users (tenant_id, email, password, name, first_name, last_name, role, access_level, status, signup_source_type, registration_ip, email_verified_at, created_at)
+             VALUES (?, ?, NULL, ?, ?, ?, 'free', 'free', 'active', 'direct', ?, NOW(), NOW())",
+            [$webapp->tenant_id, $placeholderEmail, $name, $firstName, $lastName, $_SERVER['REMOTE_ADDR'] ?? '']
+        );
+
+        // Track affiliate if ref_code provided
+        if ($refCode) {
+            $this->trackRef($userId, $webapp->id, $refCode);
+        }
+
+        // Intent profile
+        $this->db->insert(
+            "INSERT INTO user_intent_profiles (user_id, intent, detected_via) VALUES (?, 'explorer', 'push_register')",
+            [$userId]
+        );
+
+        // Create JWT for push subscription call
+        $user = $this->auth->getUserById($userId);
+        $accessToken = $this->auth->createAccessToken($user);
+
+        Response::success([
+            'user_id'      => $userId,
+            'access_token' => $accessToken,
+            'name'         => $name,
+        ], 'Push-Registrierung erfolgreich', 201);
+    }
+
+    private function trackRef(int $userId, int $webappId, string $promoCode): void
+    {
+        try {
+            $affiliate = $this->db->query(
+                "SELECT id, webapp_id FROM affiliates WHERE promo_code = ? AND status = 'active'",
+                [$promoCode]
+            );
+            if (empty($affiliate)) return;
+
+            $affiliateId = (int) $affiliate[0]->id;
+            $affWebappId = $affiliate[0]->webapp_id ? (int) $affiliate[0]->webapp_id : null;
+            $ip = $_SERVER['REMOTE_ADDR'] ?? '';
+
+            $this->db->execute(
+                "UPDATE users SET referred_by_affiliate_id = ?, registration_ip = ? WHERE id = ?",
+                [$affiliateId, $ip, $userId]
+            );
+
+            if ($affWebappId) {
+                try {
+                    $fraud = new ReferralFraudService();
+                    $fraud->processJoinReferral($userId, $affiliateId, $affWebappId);
+                } catch (\Exception $e) {
+                    error_log("[PushReg] Fraud check failed: " . $e->getMessage());
+                }
+            }
+        } catch (\Exception $e) {
+            error_log("[PushReg] Referral tracking failed: " . $e->getMessage());
+        }
+    }
+}
