@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Push Controller v2.2
+ * glulando.de — Push Controller v2.3
+ * v2.3: + DSGVO consent_log bei Push-Subscribe
  * v2.2: + subscriberCount endpoint for social proof
  * v2.1: + generateImage endpoint for AI push images
  * v2.0: Absolute URLs in push payloads for cross-subdomain navigation
@@ -95,6 +96,28 @@ class PushController
         $data = json_decode(file_get_contents('php://input'), true) ?? [];
         $data['user_agent'] = $_SERVER['HTTP_USER_AGENT'] ?? '';
         $ok = $this->push->subscribe($userId, $webappId, $data);
+
+        // v2.3: DSGVO — Push-Consent im consent_log tracken
+        if ($ok) {
+            try {
+                $db = Database::getInstance();
+                $tenantId = $GLOBALS['auth_user']->tid ?? null;
+                if (!$tenantId) {
+                    $u = $db->queryOne("SELECT tenant_id FROM users WHERE id = ?", [$userId]);
+                    $tenantId = $u ? $u->tenant_id : null;
+                }
+                $ip = $_SERVER['REMOTE_ADDR'] ?? null;
+                $ua = mb_substr($_SERVER['HTTP_USER_AGENT'] ?? '', 0, 500);
+                // Nur einmal pro User loggen (kein Duplikat bei Re-Subscribe)
+                $existing = $db->queryOne("SELECT id FROM consent_log WHERE user_id = ? AND consent_type = 'push' AND action = 'accepted'", [$userId]);
+                if (!$existing) {
+                    $db->insert("INSERT INTO consent_log (user_id, tenant_id, consent_type, version, action, ip_address, user_agent) VALUES (?, ?, 'push', '1.0', 'accepted', ?, ?)", [$userId, $tenantId, $ip, $ua]);
+                }
+            } catch (\Exception $e) {
+                error_log("[PushController] Consent log failed: " . $e->getMessage());
+            }
+        }
+
         echo json_encode(['success' => $ok]);
     }
 
@@ -140,7 +163,6 @@ class PushController
         echo json_encode(['subscribers' => $total]);
     }
 
-    /** Public subscriber count for social proof (member auth) */
     public function subscriberCount(array $params = []): void
     {
         $webappId = $GLOBALS['webapp_id'] ?? 0;
