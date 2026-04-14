@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — Admin Engagement Routes v3.1
+ * glulando — Admin Engagement Routes v4.0
+ * v4.0: + AutoPost test-now, preview, generate + Autopilot analyze/toggle routes
  * v3.1: + Fake Member Agent routes (GET /agents, PUT /agents/{id})
  * v3.0: + Fake Members routes + Community AutoPost config route
  */
@@ -22,6 +23,7 @@ use Glulando\Controllers\BehavioralController;
 use Glulando\Controllers\FakeMemberController;
 use Glulando\Controllers\FakeMemberAgentController;
 use Glulando\Controllers\CommunityAutoPostController;
+use Glulando\Controllers\AutoPostAutopilotController;
 
 return function ($r) {
     $r->get('/behavioral/rules', [BehavioralController::class, 'list']);
@@ -45,9 +47,14 @@ return function ($r) {
     $r->patch('/fake-members/{id}/toggle', [FakeMemberController::class, 'toggle']);
     $r->delete('/fake-members/{id}', [FakeMemberController::class, 'destroy']);
 
-    // Community AutoPost config
+    // Community AutoPost — static routes BEFORE wildcards!
     $r->get('/community-autopost/config', [CommunityAutoPostController::class, 'getConfig']);
     $r->post('/community-autopost/config', [CommunityAutoPostController::class, 'saveConfig']);
+    $r->post('/community-autopost/test-now', [CommunityAutoPostController::class, 'testNow']);
+    $r->post('/community-autopost/preview', [CommunityAutoPostController::class, 'preview']);
+    $r->post('/community-autopost/generate', [CommunityAutoPostController::class, 'generate']);
+    $r->post('/community-autopost/autopilot/analyze', [AutoPostAutopilotController::class, 'analyze']);
+    $r->post('/community-autopost/autopilot/toggle', [AutoPostAutopilotController::class, 'toggle']);
 
     // Community Spaces
     $r->get('/spaces', [SpacesController::class, 'adminList']);
