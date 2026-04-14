@@ -1,8 +1,8 @@
 /**
- * glulando — Community Registration Gate v2.3
- * v2.3: Premium-Design, Push nicht vorausgewaehlt,
- *       Community im Hintergrund verschwommen sichtbar
- * 20260414-v005
+ * glulando — Community Registration Gate v2.4
+ * v2.4: FIX — Token wird nach Registrierung gespeichert → User wird eingeloggt
+ *       → Page reload nach Eintragung → Community wird sichtbar
+ * 20260414-v006
  */
 (function() {
 'use strict';
@@ -170,7 +170,6 @@ async function showRegisterGate() {
         '</div>';
     document.body.appendChild(overlay);
 
-    // Auto-Focus
     setTimeout(function() { document.getElementById('rg-first')?.focus(); }, 400);
 
     document.getElementById('rg-submit').addEventListener('click', async function() {
@@ -200,14 +199,34 @@ async function showRegisterGate() {
                 errEl.textContent = data.message || 'Fehler bei der Registrierung';
                 errEl.style.display = 'block'; btn.disabled = false; btn.textContent = 'Jetzt eintragen'; return;
             }
+
             var token = data.data ? data.data.access_token : null;
-            if (wantPush && token) { btn.textContent = 'Push wird aktiviert\u2026'; await subscribePush(token); }
+            var userData = data.data ? data.data : null;
+
+            // v2.4 FIX: Token speichern damit User eingeloggt ist
+            if (token) {
+                localStorage.setItem('gl_token', token);
+                if (typeof State !== 'undefined') {
+                    State.token = token;
+                    if (userData) State.user = { id: userData.user_id, name: userData.name };
+                }
+            }
+
+            // Push aktivieren wenn gewuenscht
+            if (wantPush && token) {
+                btn.textContent = 'Push wird aktiviert\u2026';
+                await subscribePush(token);
+            }
+
             btn.textContent = '\u2705 Willkommen!';
             localStorage.setItem('gl_reg_gate_done', '1');
             sessionStorage.removeItem('gl_ref_code');
-            overlay.style.transition = 'opacity .4s';
-            overlay.style.opacity = '0';
-            setTimeout(function() { overlay.remove(); }, 400);
+
+            // v2.4: Seite neu laden damit SPA den Token erkennt und Community zeigt
+            setTimeout(function() {
+                window.location.href = '/dashboard';
+            }, 800);
+
         } catch (e) {
             errEl.textContent = 'Netzwerkfehler \u2014 bitte erneut versuchen';
             errEl.style.display = 'block'; btn.disabled = false; btn.textContent = 'Jetzt eintragen';
