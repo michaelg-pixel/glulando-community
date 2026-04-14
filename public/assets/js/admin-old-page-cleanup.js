@@ -1,27 +1,19 @@
 /**
- * admin-old-page-cleanup.js v1.5
+ * admin-old-page-cleanup.js v1.6
+ * FIX v1.6: /dashboard Redirect ENTFERNT — Admins brauchen Zugang zur Community
  * FIX v1.5: Links per display:none statt remove() (kein Flicker mit sidebar-patches)
  * FIX v1.4: + Autopin /admin/credits Pin entfernen
  * FIX v1.3: + /admin/credits Sidebar-Link ausblenden
- * FIX v1.2: SuperAdmin -> /superadmin
- * FIX v1.1: Router.resolve Wrapper (load-order-sicher)
  */
 (function(){
 if(typeof Router==='undefined')return;
 
-var _prevResolve = Router.resolve.bind(Router);
-Router.resolve = async function(){
-    var path = location.pathname;
-    if(path==='/dashboard' && State.user){
-        if(State.user.role==='superadmin') return Router.navigate('/superadmin',true);
-        if(State.user.role==='admin') return Router.navigate('/admin/home',true);
-    }
-    return _prevResolve();
-};
+/* v1.6: KEIN Redirect von /dashboard mehr!
+   Admins muessen die Community erreichen koennen. */
 
 /* Links die fuer Admins ausgeblendet werden (display:none statt remove,
    damit sidebar-patches.js sie nicht staendig neu einfuegt) */
-var HIDDEN = ['/dashboard','/credits','/admin/credits'];
+var HIDDEN = ['/credits','/admin/credits'];
 
 function cleanupSidebar(){
     if(!State.user || State.user.role!=='admin') return;
