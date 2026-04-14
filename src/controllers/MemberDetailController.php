@@ -1,8 +1,7 @@
 <?php
 /**
- * glulando.de — Member Detail Controller
- * UPDATE 03.03.2026: Mitglied-Detailansicht mit Signup-Source, Consents, Credits, Activity
- * FIX 07.03.2026: Router-kompatible Signatur (array $params)
+ * glulando.de — Member Detail Controller v2
+ * v2: + Gamification-Daten, registration_ip, AVV entfernt
  */
 
 namespace Glulando\Controllers;
@@ -31,7 +30,7 @@ class MemberDetailController
         $user = $this->db->queryOne(
             "SELECT id, email, name, first_name, last_name, access_level, status,
                     signup_source_type, signup_source_id, signup_utm_source, signup_utm_medium, signup_utm_campaign,
-                    email_verified_at, tos_accepted_at, last_login_at, created_at
+                    email_verified_at, tos_accepted_at, last_login_at, created_at, registration_ip
              FROM users WHERE id = ? AND tenant_id = ? AND role IN ('member','free')",
             [$id, $tenantId]
         );
@@ -60,27 +59,6 @@ class MemberDetailController
             [$id, $webappId]
         );
 
-        $consents = $this->db->query(
-            "SELECT consent_type, version, action, ip_address, user_agent, created_at
-             FROM consent_log WHERE user_id = ? ORDER BY created_at DESC",
-            [$id]
-        );
-
-        $optIns = $this->db->query(
-            "SELECT opt_in_type, confirmed, confirmed_at, ip_address, created_at
-             FROM email_opt_ins WHERE email = ? AND webapp_id = ?",
-            [$user->email, $webappId]
-        );
-
-        $webinarRegs = $this->db->query(
-            "SELECT w.title, wr.registered_at, wr.attended
-             FROM webinar_registrations wr
-             JOIN webinars w ON w.id = wr.webinar_id
-             WHERE wr.user_id = ? AND w.webapp_id = ?
-             ORDER BY wr.registered_at DESC LIMIT 10",
-            [$id, $webappId]
-        );
-
         $activity = $this->db->queryOne(
             "SELECT
                 (SELECT COUNT(*) FROM posts WHERE user_id = ? AND webapp_id = ?) as posts_count,
@@ -91,12 +69,47 @@ class MemberDetailController
             [$id, $webappId, $id, $id, $webappId, $id, $id]
         );
 
+        // Gamification
+        $gamification = $this->db->queryOne(
+            "SELECT xp_total, xp_this_week, level, level_name, streak_days, streak_best, badges_earned, last_activity_date
+             FROM user_gamification WHERE user_id = ? AND webapp_id = ?",
+            [$id, $webappId]
+        );
+
+        $pointsBalance = $this->db->queryOne(
+            "SELECT COALESCE(SUM(CASE WHEN type IN ('earn','admin','refund') THEN points ELSE -points END), 0) as total
+             FROM gamification_points WHERE user_id = ? AND webapp_id = ?",
+            [$id, $webappId]
+        );
+
+        $recentPoints = $this->db->query(
+            "SELECT points, type, reason, created_at FROM gamification_points
+             WHERE user_id = ? AND webapp_id = ? ORDER BY created_at DESC LIMIT 10",
+            [$id, $webappId]
+        );
+
+        // Kurse
+        $courses = $this->db->query(
+            "SELECT c.title, cp.progress_percent, cp.completed, cp.updated_at
+             FROM course_progress cp JOIN courses c ON c.id = cp.course_id
+             WHERE cp.user_id = ? AND c.webapp_id = ? ORDER BY cp.updated_at DESC LIMIT 10",
+            [$id, $webappId]
+        );
+
+        // Purchases (course enrollments)
+        $purchases = $this->db->query(
+            "SELECT c.title, ce.source, ce.status, ce.created_at
+             FROM course_enrollments ce JOIN courses c ON c.id = ce.course_id
+             WHERE ce.user_id = ? AND ce.webapp_id = ? ORDER BY ce.created_at DESC LIMIT 10",
+            [$id, $webappId]
+        );
+
         Response::success([
             'member' => $user,
             'signup_source' => [
-                'type'     => $user->signup_source_type ?? 'direct',
-                'name'     => $sourceName,
-                'utm'      => [
+                'type' => $user->signup_source_type ?? 'direct',
+                'name' => $sourceName,
+                'utm'  => [
                     'source'   => $user->signup_utm_source,
                     'medium'   => $user->signup_utm_medium,
                     'campaign' => $user->signup_utm_campaign,
@@ -107,10 +120,20 @@ class MemberDetailController
                 'total_purchased' => (int) ($credits->total_purchased ?? 0),
                 'total_used'      => (int) ($credits->total_used ?? 0),
             ],
-            'consents'    => $consents,
-            'opt_ins'     => $optIns,
-            'webinars'    => $webinarRegs,
-            'activity'    => $activity,
+            'activity'     => $activity,
+            'gamification' => [
+                'xp_total'     => (int) ($gamification->xp_total ?? 0),
+                'xp_this_week' => (int) ($gamification->xp_this_week ?? 0),
+                'level'        => (int) ($gamification->level ?? 1),
+                'level_name'   => $gamification->level_name ?? 'Einsteiger',
+                'streak_days'  => (int) ($gamification->streak_days ?? 0),
+                'streak_best'  => (int) ($gamification->streak_best ?? 0),
+                'badges'       => json_decode($gamification->badges_earned ?? '[]', true) ?: [],
+                'points'       => (int) ($pointsBalance->total ?? 0),
+                'recent_points'=> $recentPoints ?: [],
+            ],
+            'courses'   => $courses ?: [],
+            'purchases' => $purchases ?: [],
         ]);
     }
 }
