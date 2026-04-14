@@ -80,6 +80,14 @@ class Database
         return (int) $this->pdo->lastInsertId();
     }
 
+    /**
+     * Get last insert ID (convenience wrapper)
+     */
+    public function lastInsertId(): int
+    {
+        return (int) $this->pdo->lastInsertId();
+    }
+
     public function beginTransaction(): bool
     {
         return $this->pdo->beginTransaction();
