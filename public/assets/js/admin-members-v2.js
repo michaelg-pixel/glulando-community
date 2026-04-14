@@ -1,17 +1,16 @@
 /**
- * glulando SPA — Admin Members v3.1
- * v3.1: Login-As aus Tabelle entfernt
- * v3: AVV entfernt, IP + Zeitstempel, Gamification-Integration
+ * glulando SPA — Admin Members v3.2
+ * v3.2: Light-Mode Modal, Push-Hinweis nach Anlegen
  */
 (function() {
 
-let membersData = [];
-let searchTerm = '';
-let levelFilter = '';
-let subdomainFilter = '';
-let availableSubdomains = [];
+let membersData = [], searchTerm = '', levelFilter = '', subdomainFilter = '', availableSubdomains = [];
 const isSA = () => State.user?.role === 'superadmin';
 function fmtDate(d) { return d ? new Date(d).toLocaleString('de-DE', { day:'2-digit', month:'2-digit', year:'numeric', hour:'2-digit', minute:'2-digit' }) : '\u2013'; }
+
+// Modal input style — immer hell
+var IS = 'background:#fff;color:#1e293b;border:1px solid #e2e8f0;border-radius:8px;padding:10px 14px;font-size:14px;width:100%;box-sizing:border-box;outline:none;';
+var ISF = IS + 'box-shadow:0 0 0 2px rgba(99,102,241,.15);border-color:#6366f1;';
 
 async function loadMembers() {
     let url = '/admin/members/extended?limit=50';
@@ -103,30 +102,42 @@ async function showAddMemberModal() {
     var info = await API.get('/admin/members/add-info') || {};
     var sub = info.subdomain || location.hostname.split('.')[0];
     var defCr = info.default_credits ?? 10;
+    var dom = sub ? sub + '.glulando.de' : 'glulando.de';
     var modal = document.createElement('div');
     modal.id = 'add-member-modal';
-    modal.style.cssText = 'position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,0.6);padding:16px;';
+    modal.style.cssText = 'position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,0.5);padding:16px;';
     modal.innerHTML =
-    '<div style="background:var(--card-bg,#fff);border-radius:12px;padding:24px;width:100%;max-width:480px;box-shadow:0 20px 60px rgba(0,0,0,0.4);max-height:90vh;overflow-y:auto;color:var(--text-color,#1e293b);">' +
-        '<div class="flex justify-between items-center mb-3"><h2 style="margin:0;font-size:20px;">Mitglied hinzuf\u00fcgen</h2>' +
-        '<button class="btn btn-ghost btn-sm" id="close-add-modal" style="font-size:20px;">\u2715</button></div>' +
-        '<div style="background:var(--bg-secondary,#f1f5f9);border-radius:8px;padding:10px 14px;margin-bottom:16px;border:1px solid var(--border-color,#e2e8f0);">' +
-            '<p style="margin:0;font-size:13px;color:var(--text-muted,#94a3b8);">Community: <strong>' + H.esc(sub + '.glulando.de') + '</strong></p></div>' +
+    '<div style="background:#fff;border-radius:14px;padding:28px;width:100%;max-width:460px;box-shadow:0 20px 60px rgba(0,0,0,0.25);max-height:90vh;overflow-y:auto;color:#1e293b;">' +
+        '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:20px;">' +
+            '<h2 style="margin:0;font-size:20px;font-weight:700;color:#1e293b;">Mitglied hinzuf\u00fcgen</h2>' +
+            '<button id="close-add-modal" style="background:none;border:none;font-size:22px;cursor:pointer;color:#94a3b8;padding:4px 8px;border-radius:6px;line-height:1;" onmouseover="this.style.color=\'#475569\'" onmouseout="this.style.color=\'#94a3b8\'">\u2715</button></div>' +
+        '<div style="background:#f1f5f9;border-radius:8px;padding:10px 14px;margin-bottom:20px;border:1px solid #e2e8f0;">' +
+            '<p style="margin:0;font-size:13px;color:#64748b;">Community: <strong style="color:#1e293b;">' + H.esc(dom) + '</strong></p></div>' +
         '<div id="add-form">' +
-            '<div class="form-group"><label class="form-label">Vorname *</label><input class="form-input" id="add-fn" placeholder="Max" autofocus></div>' +
-            '<div class="form-group"><label class="form-label">Nachname</label><input class="form-input" id="add-ln" placeholder="Mustermann"></div>' +
-            '<div class="form-group"><label class="form-label">E-Mail *</label><input class="form-input" type="email" id="add-em" placeholder="max@beispiel.de"></div>' +
-            '<div style="display:flex;gap:12px;">' +
-                '<div class="form-group" style="flex:1;"><label class="form-label">Level</label><select class="form-input" id="add-lv"><option value="free">Free</option><option value="member">Member</option><option value="premium">Premium</option></select></div>' +
-                '<div class="form-group" style="flex:1;"><label class="form-label">Credits</label><input class="form-input" type="number" id="add-cr" min="0" value="' + defCr + '"></div></div>' +
-            '<button class="btn btn-primary btn-block btn-lg" id="submit-add">Anlegen & E-Mail senden</button></div>' +
-        '<div id="add-ok" class="hidden" style="text-align:center;padding:16px 0;">' +
-            '<div style="font-size:48px;margin-bottom:12px;">\u2705</div><h3 style="margin:0 0 8px;">Angelegt!</h3>' +
-            '<p style="color:var(--text-muted,#94a3b8);" id="ok-email"></p>' +
-            '<div style="background:var(--bg-secondary,#f1f5f9);border:1px solid var(--border-color,#e2e8f0);border-radius:8px;padding:16px;margin:16px 0;">' +
-                '<p style="margin:0 0 4px;font-size:13px;color:var(--text-muted,#94a3b8);">Temp. Passwort:</p>' +
-                '<code id="ok-pw" style="font-size:18px;letter-spacing:2px;color:var(--primary,#3b82f6);"></code></div>' +
-            '<button class="btn btn-primary btn-block mt-4" id="close-ok">Fertig</button></div></div>';
+            '<div style="margin-bottom:14px;"><label style="display:block;font-size:13px;font-weight:600;color:#475569;margin-bottom:5px;">Vorname *</label>' +
+                '<input id="add-fn" placeholder="Max" autofocus style="' + IS + '" onfocus="this.style.cssText=\'' + ISF + '\'" onblur="this.style.cssText=\'' + IS + '\'"></div>' +
+            '<div style="margin-bottom:14px;"><label style="display:block;font-size:13px;font-weight:600;color:#475569;margin-bottom:5px;">Nachname</label>' +
+                '<input id="add-ln" placeholder="Mustermann" style="' + IS + '" onfocus="this.style.cssText=\'' + ISF + '\'" onblur="this.style.cssText=\'' + IS + '\'"></div>' +
+            '<div style="margin-bottom:14px;"><label style="display:block;font-size:13px;font-weight:600;color:#475569;margin-bottom:5px;">E-Mail *</label>' +
+                '<input id="add-em" type="email" placeholder="max@beispiel.de" style="' + IS + '" onfocus="this.style.cssText=\'' + ISF + '\'" onblur="this.style.cssText=\'' + IS + '\'"></div>' +
+            '<div style="display:flex;gap:12px;margin-bottom:20px;">' +
+                '<div style="flex:1;"><label style="display:block;font-size:13px;font-weight:600;color:#475569;margin-bottom:5px;">Level</label>' +
+                    '<select id="add-lv" style="' + IS + '"><option value="free">Free</option><option value="member">Member</option><option value="premium">Premium</option></select></div>' +
+                '<div style="flex:1;"><label style="display:block;font-size:13px;font-weight:600;color:#475569;margin-bottom:5px;">Credits</label>' +
+                    '<input id="add-cr" type="number" min="0" value="' + defCr + '" style="' + IS + '"></div></div>' +
+            '<button id="submit-add" style="width:100%;padding:14px;border:none;border-radius:10px;background:linear-gradient(135deg,#6366f1,#8b5cf6);color:#fff;font-size:15px;font-weight:700;cursor:pointer;transition:all .15s;" onmouseover="this.style.transform=\'translateY(-1px)\'" onmouseout="this.style.transform=\'none\'">Anlegen & E-Mail senden</button>' +
+            '<p style="margin:10px 0 0;font-size:12px;color:#94a3b8;text-align:center;">\u2709\uFE0F Zugangsdaten werden per E-Mail gesendet</p></div>' +
+        '<div id="add-ok" class="hidden" style="text-align:center;padding:20px 0;">' +
+            '<div style="font-size:48px;margin-bottom:12px;">\u2705</div>' +
+            '<h3 style="margin:0 0 8px;color:#1e293b;">Mitglied angelegt!</h3>' +
+            '<p style="color:#64748b;margin:0 0 16px;" id="ok-email"></p>' +
+            '<div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:16px;margin-bottom:16px;">' +
+                '<p style="margin:0 0 6px;font-size:12px;color:#94a3b8;text-transform:uppercase;letter-spacing:.5px;">Tempor\u00e4res Passwort</p>' +
+                '<code id="ok-pw" style="font-size:20px;letter-spacing:3px;color:#6366f1;font-weight:700;"></code></div>' +
+            '<div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:10px;padding:14px;margin-bottom:16px;text-align:left;">' +
+                '<p style="margin:0 0 4px;font-size:13px;font-weight:600;color:#1e40af;">\uD83D\uDD14 Push-Benachrichtigungen</p>' +
+                '<p style="margin:0;font-size:12px;color:#3b82f6;line-height:1.5;">Das Mitglied erh\u00e4lt eine E-Mail mit Zugangsdaten. Beim ersten Login in der Community wird es aufgefordert, Push-Benachrichtigungen zu aktivieren.</p></div>' +
+            '<button id="close-ok" style="width:100%;padding:14px;border:none;border-radius:10px;background:linear-gradient(135deg,#6366f1,#8b5cf6);color:#fff;font-size:15px;font-weight:700;cursor:pointer;">Fertig</button></div></div>';
     document.body.appendChild(modal);
     var close = function() { modal.remove(); };
     document.getElementById('close-add-modal').addEventListener('click', close);
@@ -138,14 +149,18 @@ async function showAddMemberModal() {
         if (!fn) { Toast.error('Vorname erforderlich'); return; }
         if (!em) { Toast.error('E-Mail erforderlich'); return; }
         var btn = document.getElementById('submit-add');
-        btn.disabled = true; btn.innerHTML = '<span class="spinner-sm"></span>';
+        btn.disabled = true; btn.style.opacity = '0.6'; btn.textContent = 'Wird angelegt...';
         var res = await API.post('/admin/members', { first_name: fn, last_name: document.getElementById('add-ln').value.trim(), email: em, access_level: document.getElementById('add-lv').value, initial_credits: parseInt(document.getElementById('add-cr').value) || 0 });
         if (res) {
             document.getElementById('add-form').classList.add('hidden');
             document.getElementById('add-ok').classList.remove('hidden');
-            document.getElementById('ok-email').textContent = 'An ' + em + ' gesendet.';
-            document.getElementById('ok-pw').textContent = res.temp_password || '(E-Mail)';
-        } else { btn.disabled = false; btn.textContent = 'Anlegen & E-Mail senden'; }
+            document.getElementById('ok-email').textContent = 'Zugangsdaten an ' + em + ' gesendet.';
+            document.getElementById('ok-pw').textContent = res.temp_password || '(per E-Mail)';
+        } else { btn.disabled = false; btn.style.opacity = '1'; btn.textContent = 'Anlegen & E-Mail senden'; }
+    });
+    // Enter-Key
+    ['add-fn','add-ln','add-em'].forEach(function(id) {
+        document.getElementById(id)?.addEventListener('keydown', function(e) { if (e.key === 'Enter') document.getElementById('submit-add')?.click(); });
     });
 }
 
