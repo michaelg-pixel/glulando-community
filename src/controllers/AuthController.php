@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando.de — Auth Controller v3.2
+ * glulando.de — Auth Controller v3.3
+ * v3.3: trackReferral accepts ref_code from form input as cookie fallback
+ *        → Affiliate-ID via hidden field (?ref=XYZ) in registration form
  * v3.2: FIX — onDailyLogin aus me() entfernt (blockierte /users/me ~20s)
  *       Nur noch Members bekommen Gamification-Hook, nicht Admins.
  *       Hook läuft jetzt erst NACH Response via register_shutdown_function.
@@ -60,7 +62,7 @@ class AuthController
             [$webapp->tenant_id, strtolower(trim($input['email'])), $this->auth->hashPassword($input['password']), $name, $firstName, $lastName]
         );
 
-        $this->trackReferral($userId, $webapp->id);
+        $this->trackReferral($userId, $webapp->id, $input['ref_code'] ?? null);
         $this->db->insert("INSERT INTO user_intent_profiles (user_id, intent, detected_via) VALUES (?, 'explorer', 'registration')", [$userId]);
         $this->db->insert("INSERT INTO user_credits (user_id, webapp_id, balance, total_purchased, total_used) VALUES (?, ?, 10, 0, 0) ON DUPLICATE KEY UPDATE balance = balance + 10", [$userId, $webapp->id]);
         $this->db->insert("INSERT INTO credit_transactions (user_id, webapp_id, amount, type, description, balance_after, created_at) VALUES (?, ?, 10, 'launch_bonus', 'Willkommens-Bonus: 10 Gratis-Credits', 10, NOW())", [$userId, $webapp->id]);
@@ -231,7 +233,7 @@ class AuthController
         $this->db->execute("UPDATE tenants SET owner_user_id = ? WHERE id = ?", [$userId, $tenantId]);
         $this->db->insert("INSERT INTO user_intent_profiles (user_id, intent, niche, detected_via) VALUES (?, 'business_builder', ?, 'registration')", [$userId, $niche]);
 
-        $this->trackReferral($userId, $webappId);
+        $this->trackReferral($userId, $webappId, $input['ref_code'] ?? null);
 
         $signupCredits = 50;
         $setting = $this->db->queryOne("SELECT `value` FROM platform_settings WHERE `key` = 'signup_credits'");
@@ -272,8 +274,6 @@ class AuthController
         $credits = $this->db->queryOne("SELECT balance, total_purchased, total_used FROM user_credits WHERE user_id = ? AND webapp_id = ?", [$user->id, $webapp->id ?? 0]);
         $intent = $this->db->queryOne("SELECT intent, niche, experience_level, monthly_goal_eur, onboarding_completed, onboarding_step, onboarding_answers, first_quick_win_at, first_quick_win_type FROM user_intent_profiles WHERE user_id = ?", [$user->id]);
 
-        // v3.2 FIX: onDailyLogin NICHT mehr hier aufrufen — hat /users/me ~20s blockiert.
-        // Nur für Members (nicht Admins/SuperAdmins), und nur 1x pro Tag per DB-Check.
         $isMember = in_array($user->role, ['free', 'member']);
         if ($isMember && $webapp) {
             $alreadyToday = $this->db->queryOne(
@@ -281,7 +281,6 @@ class AuthController
                 [$user->id, $webapp->id]
             );
             if (!$alreadyToday) {
-                // Nur wenn noch nicht heute vergeben — und nach Response per shutdown
                 $uid = (int)$user->id; $wid = (int)$webapp->id;
                 register_shutdown_function(function() use ($uid, $wid) {
                     try { MemberActivityHooks::onDailyLogin($uid, $wid); } catch (\Throwable $e) {}
@@ -387,9 +386,16 @@ class AuthController
         Response::success(['user' => $this->sanitizeUser($user)], 'Profil aktualisiert');
     }
 
-    private function trackReferral(int $userId, int $webappId): void
+    /**
+     * v3.3: Accepts optional $inputRefCode from form input as fallback when cookie is missing
+     * Priority: 1. Cookie gl_ref  2. Form input ref_code
+     */
+    private function trackReferral(int $userId, int $webappId, ?string $inputRefCode = null): void
     {
         $promoCode = $_COOKIE['gl_ref'] ?? null;
+        if (!$promoCode && $inputRefCode) {
+            $promoCode = trim($inputRefCode);
+        }
         if (!$promoCode) return;
         try {
             $affiliate = $this->db->query("SELECT id, webapp_id FROM affiliates WHERE promo_code = ? AND status = 'active'", [$promoCode]);
@@ -430,6 +436,6 @@ class AuthController
 
     private function buildResetEmailHtml(string $userName, string $resetUrl): string
     {
-        return "<!DOCTYPE html><html><head><meta charset='utf-8'></head><body style='margin:0;padding:0;background-color:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,\"Segoe UI\",sans-serif;'><table role='presentation' width='100%' cellspacing='0' cellpadding='0' style='background-color:#f4f4f5;padding:32px 16px;'><tr><td align='center'><table role='presentation' width='560' cellspacing='0' cellpadding='0' style='background-color:#ffffff;border-radius:8px;overflow:hidden;'><tr><td style='background-color:#1E40AF;padding:20px 24px;'><span style='color:#ffffff;font-size:20px;font-weight:700;'>glulando</span></td></tr><tr><td style='padding:32px 24px;'><h1 style='margin:0 0 16px;font-size:22px;color:#1e293b;'>Passwort zurücksetzen</h1><div style='font-size:15px;line-height:1.6;color:#475569;'><p>Hallo {$userName},</p><p>du hast eine Anfrage zum Zurücksetzen deines Passworts gestellt.</p></div><table role='presentation' cellspacing='0' cellpadding='0' style='margin:24px auto;'><tr><td style='background-color:#1E40AF;border-radius:6px;padding:14px 28px;'><a href='{$resetUrl}' style='color:#ffffff;text-decoration:none;font-weight:600;font-size:16px;'>Neues Passwort wählen</a></td></tr></table><div style='font-size:13px;line-height:1.5;color:#94a3b8;'><p>Dieser Link ist <strong>1 Stunde</strong> gültig.</p><p style='word-break:break-all;'>URL: {$resetUrl}</p></div></td></tr><tr><td style='padding:16px 24px;background-color:#f8fafc;font-size:12px;color:#94a3b8;text-align:center;'>glulando.de</td></tr></table></td></tr></table></body></html>";
+        return "<!DOCTYPE html><html><head><meta charset='utf-8'></head><body style='margin:0;padding:0;background-color:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,\"Segoe UI\",sans-serif;'><table role='presentation' width='100%' cellspacing='0' cellpadding='0' style='background-color:#f4f4f5;padding:32px 16px;'><tr><td align='center'><table role='presentation' width='560' cellspacing='0' cellpadding='0' style='background-color:#ffffff;border-radius:8px;overflow:hidden;'><tr><td style='background-color:#1E40AF;padding:20px 24px;'><span style='color:#ffffff;font-size:20px;font-weight:700;'>glulando</span></td></tr><tr><td style='padding:32px 24px;'><h1 style='margin:0 0 16px;font-size:22px;color:#1e293b;'>Passwort zur\u00fccksetzen</h1><div style='font-size:15px;line-height:1.6;color:#475569;'><p>Hallo {$userName},</p><p>du hast eine Anfrage zum Zur\u00fccksetzen deines Passworts gestellt.</p></div><table role='presentation' cellspacing='0' cellpadding='0' style='margin:24px auto;'><tr><td style='background-color:#1E40AF;border-radius:6px;padding:14px 28px;'><a href='{$resetUrl}' style='color:#ffffff;text-decoration:none;font-weight:600;font-size:16px;'>Neues Passwort w\u00e4hlen</a></td></tr></table><div style='font-size:13px;line-height:1.5;color:#94a3b8;'><p>Dieser Link ist <strong>1 Stunde</strong> g\u00fcltig.</p><p style='word-break:break-all;'>URL: {$resetUrl}</p></div></td></tr><tr><td style='padding:16px 24px;background-color:#f8fafc;font-size:12px;color:#94a3b8;text-align:center;'>glulando.de</td></tr></table></td></tr></table></body></html>";
     }
 }
