@@ -1,11 +1,9 @@
 <?php
 /**
- * glulando.de — Auth Controller v3.3
+ * glulando.de — Auth Controller v3.4
+ * v3.4: FIX — register() legt user_community_memberships an + members_count++
  * v3.3: trackReferral accepts ref_code from form input as cookie fallback
- *        → Affiliate-ID via hidden field (?ref=XYZ) in registration form
  * v3.2: FIX — onDailyLogin aus me() entfernt (blockierte /users/me ~20s)
- *       Nur noch Members bekommen Gamification-Hook, nicht Admins.
- *       Hook läuft jetzt erst NACH Response via register_shutdown_function.
  * v3.1: Cross-Subdomain Cookie (.glulando.de) via AuthCookieHelper
  * v3.0: + Gamification daily_login Hook in me()
  */
@@ -67,6 +65,10 @@ class AuthController
         $this->db->insert("INSERT INTO user_credits (user_id, webapp_id, balance, total_purchased, total_used) VALUES (?, ?, 10, 0, 0) ON DUPLICATE KEY UPDATE balance = balance + 10", [$userId, $webapp->id]);
         $this->db->insert("INSERT INTO credit_transactions (user_id, webapp_id, amount, type, description, balance_after, created_at) VALUES (?, ?, 10, 'launch_bonus', 'Willkommens-Bonus: 10 Gratis-Credits', 10, NOW())", [$userId, $webapp->id]);
 
+        // v3.4: Community-Mitgliedschaft anlegen
+        $this->db->insert("INSERT IGNORE INTO user_community_memberships (user_id, webapp_id, role, joined_at) VALUES (?, ?, 'member', NOW())", [$userId, $webapp->id]);
+        $this->db->execute("UPDATE webapps SET members_count = members_count + 1 WHERE id = ?", [$webapp->id]);
+
         try { (new MailService())->sendWelcome(strtolower(trim($input['email'])), $firstName ?: $name, 10, $webapp->id); } catch (\Exception $e) { error_log("Welcome email failed for user {$userId}: " . $e->getMessage()); }
         try { (new AutoresponderService())->subscribe($webapp->id, strtolower(trim($input['email'])), $firstName ?: $name); } catch (\Exception $e) { error_log("Autoresponder sync failed for user {$userId}: " . $e->getMessage()); }
 
@@ -91,6 +93,9 @@ class AuthController
         if (!$user || !$this->auth->verifyPassword($input['password'], $user->password)) Response::error('Ungültige Anmeldedaten', 401);
 
         $this->db->execute("UPDATE users SET last_login_at = NOW() WHERE id = ?", [$user->id]);
+
+        // v3.4: Auto-Heal — fehlende Membership bei Login nachholen
+        $this->db->execute("INSERT IGNORE INTO user_community_memberships (user_id, webapp_id, role, joined_at) VALUES (?, ?, 'member', NOW())", [$user->id, $webapp->id]);
 
         $rememberMe = !empty($input['remember_me']);
         $config = require __DIR__ . '/../config/auth.php';
@@ -164,7 +169,7 @@ class AuthController
         $mailService = new MailService();
         $sent = $mailService->sendPasswordReset($email, $user->first_name ?: $user->name ?: $email, $resetUrl, $webapp->id ?? null);
         if (!$sent && $mailService->isConfigured()) {
-            $mailService->send($email, $user->first_name ?: $user->name ?: 'Nutzer', 'Passwort zurücksetzen — glulando', $this->buildResetEmailHtml($user->first_name ?: $user->name ?: 'Nutzer', $resetUrl));
+            $mailService->send($email, $user->first_name ?: $user->name ?: 'Nutzer', "Passwort zur\xC3\xBCcksetzen \xE2\x80\x94 glulando", $this->buildResetEmailHtml($user->first_name ?: $user->name ?: 'Nutzer', $resetUrl));
         }
         Response::success(null, 'Falls ein Konto mit dieser E-Mail existiert, wurde ein Link zum Zurücksetzen gesendet.');
     }
@@ -177,24 +182,24 @@ class AuthController
         if (empty($input['email'])) $errors[] = 'E-Mail ist erforderlich';
         if (empty($input['password'])) $errors[] = 'Neues Passwort ist erforderlich';
         if (!empty($input['password']) && strlen($input['password']) < 8) $errors[] = 'Passwort muss mindestens 8 Zeichen lang sein';
-        if (!empty($input['password']) && !empty($input['password_confirmation']) && $input['password'] !== $input['password_confirmation']) $errors[] = 'Passwörter stimmen nicht überein';
+        if (!empty($input['password']) && !empty($input['password_confirmation']) && $input['password'] !== $input['password_confirmation']) $errors[] = "Passw\xC3\xB6rter stimmen nicht \xC3\xBCberein";
         if ($errors) Response::error('Validierungsfehler', 422, $errors);
 
         $hashedToken = hash('sha256', $input['token']);
         $email = strtolower(trim($input['email']));
         $resetRecord = $this->db->queryOne("SELECT pr.*, u.email as user_email FROM password_resets pr JOIN users u ON u.id = pr.user_id WHERE pr.token = ? AND u.email = ? AND pr.used_at IS NULL AND pr.expires_at > NOW()", [$hashedToken, $email]);
-        if (!$resetRecord) Response::error('Ungültiger oder abgelaufener Link. Bitte fordere einen neuen an.', 400);
+        if (!$resetRecord) Response::error("Ung\xC3\xBCltiger oder abgelaufener Link. Bitte fordere einen neuen an.", 400);
 
         $this->db->execute("UPDATE users SET password = ? WHERE id = ?", [$this->auth->hashPassword($input['password']), $resetRecord->user_id]);
         $this->db->execute("UPDATE password_resets SET used_at = NOW() WHERE id = ?", [$resetRecord->id]);
         $this->auth->revokeAllUserTokens($resetRecord->user_id);
-        Response::success(null, 'Passwort erfolgreich zurückgesetzt. Du kannst dich jetzt anmelden.');
+        Response::success(null, "Passwort erfolgreich zur\xC3\xBCckgesetzt. Du kannst dich jetzt anmelden.");
     }
 
     public function checkSubdomain(array $params): void
     {
         $subdomain = strtolower(trim($_GET['subdomain'] ?? ''));
-        if (strlen($subdomain) < 3 || strlen($subdomain) > 30) { Response::success(['available' => false, 'reason' => 'Länge: 3-30 Zeichen']); return; }
+        if (strlen($subdomain) < 3 || strlen($subdomain) > 30) { Response::success(['available' => false, 'reason' => "L\xC3\xA4nge: 3-30 Zeichen"]); return; }
         if (!preg_match('/^[a-z0-9][a-z0-9-]*[a-z0-9]$/', $subdomain)) { Response::success(['available' => false, 'reason' => 'Nur Kleinbuchstaben, Zahlen und Bindestriche']); return; }
         $reserved = ['www','api','app','admin','mail','ftp','bridge','community','platform','test','demo','staging','blog','docs','help','support','status'];
         if (in_array($subdomain, $reserved)) { Response::success(['available' => false, 'reason' => 'Reserviert']); return; }
@@ -216,12 +221,12 @@ class AuthController
         if (empty($password)) $errors[] = 'Passwort ist erforderlich';
         if (empty($communityName)) $errors[] = 'Community-Name ist erforderlich';
         if (empty($subdomain)) $errors[] = 'Subdomain ist erforderlich';
-        if (!filter_var($email, FILTER_VALIDATE_EMAIL)) $errors[] = 'Ungültige E-Mail';
+        if (!filter_var($email, FILTER_VALIDATE_EMAIL)) $errors[] = "Ung\xC3\xBCltige E-Mail";
         if (strlen($password) < 8) $errors[] = 'Passwort: mind. 8 Zeichen';
         if (strlen($subdomain) < 3 || strlen($subdomain) > 30) $errors[] = 'Subdomain: 3-30 Zeichen';
         if (!preg_match('/^[a-z0-9][a-z0-9-]*[a-z0-9]$/', $subdomain)) $errors[] = 'Subdomain: nur a-z, 0-9, Bindestriche';
-        if (!in_array($plan, ['starter', 'professional', 'enterprise'])) $errors[] = 'Ungültiger Plan';
-        if (empty($input['tos_accepted'])) $errors[] = 'AGB müssen akzeptiert werden';
+        if (!in_array($plan, ['starter', 'professional', 'enterprise'])) $errors[] = "Ung\xC3\xBCltiger Plan";
+        if (empty($input['tos_accepted'])) $errors[] = "AGB m\xC3\xBCssen akzeptiert werden";
         if ($errors) Response::error('Validierungsfehler', 422, $errors);
 
         if ($this->db->queryOne("SELECT id FROM tenants WHERE subdomain = ?", [$subdomain]) || $this->db->queryOne("SELECT id FROM webapps WHERE subdomain = ?", [$subdomain])) Response::error('Diese Subdomain ist bereits vergeben', 409);
@@ -271,6 +276,12 @@ class AuthController
 
         $tenant = $this->db->queryOne("SELECT id, name, subdomain, plan, status, primary_color, logo_url, dark_mode_default FROM tenants WHERE id = ?", [$user->tenant_id]);
         $webapp = $this->db->queryOne("SELECT id, name, subdomain, niche, language, logo_url, primary_color, status FROM webapps WHERE tenant_id = ? AND status = 'active' LIMIT 1", [$user->tenant_id]);
+
+        // v3.4: Auto-Heal — fehlende Membership bei me() nachholen
+        if ($webapp && in_array($user->role, ['free', 'member'])) {
+            $this->db->execute("INSERT IGNORE INTO user_community_memberships (user_id, webapp_id, role, joined_at) VALUES (?, ?, 'member', NOW())", [$user->id, $webapp->id]);
+        }
+
         $credits = $this->db->queryOne("SELECT balance, total_purchased, total_used FROM user_credits WHERE user_id = ? AND webapp_id = ?", [$user->id, $webapp->id ?? 0]);
         $intent = $this->db->queryOne("SELECT intent, niche, experience_level, monthly_goal_eur, onboarding_completed, onboarding_step, onboarding_answers, first_quick_win_at, first_quick_win_type FROM user_intent_profiles WHERE user_id = ?", [$user->id]);
 
@@ -379,17 +390,13 @@ class AuthController
             $updates[] = 'password = ?'; $values[] = $this->auth->hashPassword($input['new_password']);
         }
 
-        if (empty($updates)) Response::error('Keine Änderungen angegeben', 422);
+        if (empty($updates)) Response::error("Keine \xC3\x84nderungen angegeben", 422);
         $values[] = $authUser->sub;
         $this->db->execute("UPDATE users SET " . implode(', ', $updates) . " WHERE id = ?", $values);
         $user = $this->auth->getUserById($authUser->sub);
         Response::success(['user' => $this->sanitizeUser($user)], 'Profil aktualisiert');
     }
 
-    /**
-     * v3.3: Accepts optional $inputRefCode from form input as fallback when cookie is missing
-     * Priority: 1. Cookie gl_ref  2. Form input ref_code
-     */
     private function trackReferral(int $userId, int $webappId, ?string $inputRefCode = null): void
     {
         $promoCode = $_COOKIE['gl_ref'] ?? null;
@@ -436,6 +443,6 @@ class AuthController
 
     private function buildResetEmailHtml(string $userName, string $resetUrl): string
     {
-        return "<!DOCTYPE html><html><head><meta charset='utf-8'></head><body style='margin:0;padding:0;background-color:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,\"Segoe UI\",sans-serif;'><table role='presentation' width='100%' cellspacing='0' cellpadding='0' style='background-color:#f4f4f5;padding:32px 16px;'><tr><td align='center'><table role='presentation' width='560' cellspacing='0' cellpadding='0' style='background-color:#ffffff;border-radius:8px;overflow:hidden;'><tr><td style='background-color:#1E40AF;padding:20px 24px;'><span style='color:#ffffff;font-size:20px;font-weight:700;'>glulando</span></td></tr><tr><td style='padding:32px 24px;'><h1 style='margin:0 0 16px;font-size:22px;color:#1e293b;'>Passwort zur\u00fccksetzen</h1><div style='font-size:15px;line-height:1.6;color:#475569;'><p>Hallo {$userName},</p><p>du hast eine Anfrage zum Zur\u00fccksetzen deines Passworts gestellt.</p></div><table role='presentation' cellspacing='0' cellpadding='0' style='margin:24px auto;'><tr><td style='background-color:#1E40AF;border-radius:6px;padding:14px 28px;'><a href='{$resetUrl}' style='color:#ffffff;text-decoration:none;font-weight:600;font-size:16px;'>Neues Passwort w\u00e4hlen</a></td></tr></table><div style='font-size:13px;line-height:1.5;color:#94a3b8;'><p>Dieser Link ist <strong>1 Stunde</strong> g\u00fcltig.</p><p style='word-break:break-all;'>URL: {$resetUrl}</p></div></td></tr><tr><td style='padding:16px 24px;background-color:#f8fafc;font-size:12px;color:#94a3b8;text-align:center;'>glulando.de</td></tr></table></td></tr></table></body></html>";
+        return "<!DOCTYPE html><html><head><meta charset='utf-8'></head><body style='margin:0;padding:0;background-color:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,\"Segoe UI\",sans-serif;'><table role='presentation' width='100%' cellspacing='0' cellpadding='0' style='background-color:#f4f4f5;padding:32px 16px;'><tr><td align='center'><table role='presentation' width='560' cellspacing='0' cellpadding='0' style='background-color:#ffffff;border-radius:8px;overflow:hidden;'><tr><td style='background-color:#1E40AF;padding:20px 24px;'><span style='color:#ffffff;font-size:20px;font-weight:700;'>glulando</span></td></tr><tr><td style='padding:32px 24px;'><h1 style='margin:0 0 16px;font-size:22px;color:#1e293b;'>Passwort zur\xC3\xBCcksetzen</h1><div style='font-size:15px;line-height:1.6;color:#475569;'><p>Hallo {$userName},</p><p>du hast eine Anfrage zum Zur\xC3\xBCcksetzen deines Passworts gestellt.</p></div><table role='presentation' cellspacing='0' cellpadding='0' style='margin:24px auto;'><tr><td style='background-color:#1E40AF;border-radius:6px;padding:14px 28px;'><a href='{$resetUrl}' style='color:#ffffff;text-decoration:none;font-weight:600;font-size:16px;'>Neues Passwort w\xC3\xA4hlen</a></td></tr></table><div style='font-size:13px;line-height:1.5;color:#94a3b8;'><p>Dieser Link ist <strong>1 Stunde</strong> g\xC3\xBCltig.</p><p style='word-break:break-all;'>URL: {$resetUrl}</p></div></td></tr><tr><td style='padding:16px 24px;background-color:#f8fafc;font-size:12px;color:#94a3b8;text-align:center;'>glulando.de</td></tr></table></td></tr></table></body></html>";
     }
 }
