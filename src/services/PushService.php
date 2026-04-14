@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — PushService v2.1
+ * glulando.de — PushService v2.2
+ * v2.2: FIX — ON DUPLICATE KEY auch user_id + webapp_id updaten (Endpoint-Reuse bei neuem User)
  * v2.1: Auto-inject webapp push_icon_url into payloads missing 'icon'
  */
 
@@ -50,9 +51,6 @@ class PushService
         return $this->webPush;
     }
 
-    /**
-     * Resolve push icon for a webapp (cached per request).
-     */
     private function resolveIcon(int $webappId): string
     {
         if (isset(self::$iconCache[$webappId])) return self::$iconCache[$webappId];
@@ -70,9 +68,6 @@ class PushService
         return $icon;
     }
 
-    /**
-     * Auto-inject icon into payload if missing.
-     */
     private function injectIcon(int $webappId, array $payload): array
     {
         if (empty($payload['icon']) || $payload['icon'] === '/assets/img/icon-192.png') {
@@ -100,10 +95,13 @@ class PushService
 
         if (!$endpoint || !$p256dh || !$auth) return false;
 
+        // v2.2: user_id + webapp_id auch updaten — sonst bleibt bei Endpoint-Reuse
+        // (selber Browser, neuer User) die Subscription am alten User haengen
         $this->db->execute(
             "INSERT INTO push_subscriptions (user_id, webapp_id, endpoint, p256dh, auth, user_agent)
              VALUES (?, ?, ?, ?, ?, ?)
-             ON DUPLICATE KEY UPDATE p256dh = VALUES(p256dh), auth = VALUES(auth), user_agent = VALUES(user_agent)",
+             ON DUPLICATE KEY UPDATE user_id = VALUES(user_id), webapp_id = VALUES(webapp_id),
+                 p256dh = VALUES(p256dh), auth = VALUES(auth), user_agent = VALUES(user_agent)",
             [$userId, $webappId, $endpoint, $p256dh, $auth, $ua]
         );
         return true;
