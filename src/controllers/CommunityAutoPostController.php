@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando.de — Community AutoPost Controller v6.0
- * v6.0: + testNow, preview, generate; fix saveConfig fields + UPSERT; align CAMPAIGNS
- * v5.6: getConfig + saveConfig restored after truncation
+ * glulando.de — Community AutoPost Controller v6.1
+ * v6.1: saveConfig UPSERT via INSERT IGNORE + UPDATE (simpler + safe)
+ * v6.0: + testNow, preview, generate; fix saveConfig fields; align CAMPAIGNS
  */
 
 namespace Glulando\Controllers;
@@ -16,13 +16,13 @@ class CommunityAutoPostController
     private Database $db;
 
     private static array $CAMPAIGNS = [
-        'mixed'        => 'Abwechslungsreicher Mix: Tips, Fragen, Motivation, Erfahrungen.',
-        'value_8020'   => 'VERKAUFSKAMPAGNE 80/20: 80% Mehrwert, 20% sanfte Produktempfehlungen.',
-        'launch'       => 'LAUNCH-KAMPAGNE: Teaser, Reveal, Social Proof, Last-Call.',
-        'storytelling' => 'STORYTELLING-SERIE: Persoenliche Geschichten und Transformationen.',
-        'expert_series'=> 'EXPERT-SERIE: Deep-Dive Wissen, Grundlagen bis Profi-Tipps.',
-        'engagement'   => 'ENGAGEMENT-BOOST: Fragen, Umfragen, Diskussionen — maximale Interaktion.',
-        'onboarding'   => 'WILLKOMMENS-KAMPAGNE: Neue Mitglieder abholen und integrieren.',
+        'mixed'         => 'Abwechslungsreicher Mix: Tips, Fragen, Motivation, Erfahrungen.',
+        'value_8020'    => 'VERKAUFSKAMPAGNE 80/20: 80% Mehrwert, 20% sanfte Produktempfehlungen.',
+        'launch'        => 'LAUNCH-KAMPAGNE: Teaser, Reveal, Social Proof, Last-Call.',
+        'storytelling'  => 'STORYTELLING-SERIE: Persoenliche Geschichten und Transformationen.',
+        'expert_series' => 'EXPERT-SERIE: Deep-Dive Wissen, Grundlagen bis Profi-Tipps.',
+        'engagement'    => 'ENGAGEMENT-BOOST: Fragen, Umfragen, Diskussionen — maximale Interaktion.',
+        'onboarding'    => 'WILLKOMMENS-KAMPAGNE: Neue Mitglieder abholen und integrieren.',
     ];
 
     public function __construct() { $this->db = Database::getInstance(); }
@@ -52,8 +52,9 @@ class CommunityAutoPostController
             'autopost_comment_enabled' => 1, 'autopost_comment_count' => 2,
             'autopost_comment_delay_min' => 5, 'autopost_comment_delay_max' => 30,
             'autopost_comment_style' => 'mixed',
-            'autopost_challenge_2nd_credits' => 2,
+            'autopost_challenge_credits' => 5, 'autopost_challenge_2nd_credits' => 2,
             'autopost_challenge_participation_credits' => 1,
+            'autopost_challenge_budget_weekly' => 20, 'autopost_challenge_max_participants' => 10,
         ];
         $data['campaigns'] = array_keys(self::$CAMPAIGNS);
         Response::success(['config' => $data]);
@@ -86,18 +87,14 @@ class CommunityAutoPostController
             $vals[] = $type === 'int' ? (int)$input[$f] : trim((string)$input[$f]);
         }
         if (empty($sets)) { Response::error('Keine Felder.', 422); return; }
-
-        $existing = $this->db->queryOne("SELECT id FROM community_ai_config WHERE webapp_id = ?", [$wid]);
-        if ($existing) {
-            $vals[] = $wid;
-            $this->db->execute("UPDATE community_ai_config SET " . implode(', ', $sets) . ", updated_at = NOW() WHERE webapp_id = ?", $vals);
-        } else {
-            $this->db->execute("INSERT INTO community_ai_config (webapp_id, " . implode(', ', array_keys(array_intersect_key($fields, array_flip(array_keys($fields))))) . ") VALUES (?," . implode(',', array_fill(0, count($sets), '?')) . ") ON DUPLICATE KEY UPDATE " . implode(', ', $sets), array_merge([$wid], $vals, $vals));
-        }
+        // Ensure row exists (INSERT IGNORE = no-op if already there)
+        $this->db->execute("INSERT IGNORE INTO community_ai_config (webapp_id) VALUES (?)", [$wid]);
+        $vals[] = $wid;
+        $this->db->execute("UPDATE community_ai_config SET " . implode(', ', $sets) . ", updated_at = NOW() WHERE webapp_id = ?", $vals);
         Response::success(null, 'Gespeichert.');
     }
 
-    /** POST /admin/community-autopost/preview — KI-Post generieren ohne speichern */
+    /** POST /admin/community-autopost/preview — Post generieren, nicht speichern */
     public function preview(array $params = []): void
     {
         $wid = $this->webappId();
@@ -108,17 +105,17 @@ class CommunityAutoPostController
         Response::success(['content' => $content]);
     }
 
-    /** POST /admin/community-autopost/test-now — Sofort posten */
+    /** POST /admin/community-autopost/test-now — Sofort in Community posten */
     public function testNow(array $params = []): void
     {
         $wid = $this->webappId();
         $cfg = $this->db->queryOne("SELECT * FROM community_ai_config WHERE webapp_id = ?", [$wid]);
         $content = $this->generatePostContent($wid, $cfg);
         if (!$content) { Response::error('KI konnte keinen Post generieren.', 500); return; }
-
-        $adminId = $this->db->queryOne("SELECT u.id FROM users u JOIN webapps w ON w.tenant_id = u.tenant_id WHERE w.id = ? AND u.role IN ('admin','superadmin') LIMIT 1", [$wid]);
-        $userId = $adminId ? (int)$adminId->id : (int)($GLOBALS['auth_user']->sub ?? 0);
-
+        $adminRow = $this->db->queryOne(
+            "SELECT u.id FROM users u JOIN webapps w ON w.tenant_id = u.tenant_id WHERE w.id = ? AND u.role IN ('admin','superadmin') LIMIT 1", [$wid]
+        );
+        $userId = $adminRow ? (int)$adminRow->id : (int)($GLOBALS['auth_user']->sub ?? 0);
         $postId = $this->db->insert(
             "INSERT INTO posts (webapp_id, user_id, content, media_url, media_type, likes_count, comments_count, is_pinned, created_at, last_activity_at) VALUES (?,?,?,NULL,'none',0,0,0,NOW(),NOW())",
             [$wid, $userId, $content]
@@ -127,27 +124,29 @@ class CommunityAutoPostController
         Response::success(['content' => $content, 'post_id' => $postId], 'Post erstellt.');
     }
 
-    /** POST /admin/community-autopost/generate — N Posts planen */
+    /** POST /admin/community-autopost/generate — N Posts als Scheduled Posts anlegen */
     public function generate(array $params = []): void
     {
         $wid = $this->webappId();
         $input = json_decode(file_get_contents('php://input'), true) ?: [];
         $count = min(max((int)($input['count'] ?? 3), 1), 10);
         $cfg = $this->db->queryOne("SELECT * FROM community_ai_config WHERE webapp_id = ?", [$wid]);
+        $adminRow = $this->db->queryOne(
+            "SELECT u.id FROM users u JOIN webapps w ON w.tenant_id = u.tenant_id WHERE w.id = ? AND u.role IN ('admin','superadmin') LIMIT 1", [$wid]
+        );
+        $userId = $adminRow ? (int)$adminRow->id : (int)($GLOBALS['auth_user']->sub ?? 0);
 
-        $adminId = $this->db->queryOne("SELECT u.id FROM users u JOIN webapps w ON w.tenant_id = u.tenant_id WHERE w.id = ? AND u.role IN ('admin','superadmin') LIMIT 1", [$wid]);
-        $userId = $adminId ? (int)$adminId->id : (int)($GLOBALS['auth_user']->sub ?? 0);
-
-        $timeStart = strtotime(($cfg->autopost_time ?? '09:00') ?: '09:00');
-        $timeEnd   = strtotime(($cfg->autopost_time_end ?? '20:00') ?: '20:00');
-        $interval  = $count > 1 ? (int)(($timeEnd - $timeStart) / ($count - 1)) : 0;
+        // Zeitfenster auf morgen verteilen
+        $dayStart  = strtotime('tomorrow 00:00:00');
+        $winStart  = strtotime(($cfg->autopost_time     ?? '09:00') ?: '09:00') - strtotime('today');
+        $winEnd    = strtotime(($cfg->autopost_time_end ?? '20:00') ?: '20:00') - strtotime('today');
+        $interval  = $count > 1 ? (int)(($winEnd - $winStart) / ($count - 1)) : 0;
 
         $posts = [];
         for ($i = 0; $i < $count; $i++) {
             $content = $this->generatePostContent($wid, $cfg);
             if (!$content) continue;
-            $schedTs  = strtotime('tomorrow') + $timeStart - strtotime('today') + ($i * $interval);
-            $schedAt  = date('Y-m-d H:i:s', $schedTs);
+            $schedAt = date('Y-m-d H:i:s', $dayStart + $winStart + ($i * $interval));
             $spId = $this->db->insert(
                 "INSERT INTO scheduled_posts (webapp_id, user_id, content, media_url, media_type, status, scheduled_at, recurrence) VALUES (?,?,?,NULL,'none','scheduled',?,'none')",
                 [$wid, $userId, $content, $schedAt]
@@ -158,7 +157,7 @@ class CommunityAutoPostController
         Response::success(['posts' => $posts, 'count' => count($posts)], count($posts) . ' Posts geplant.');
     }
 
-    /** KI-Post-Text generieren */
+    /** Hilfsmethode: KI-Post-Text generieren */
     private function generatePostContent(int $wid, ?object $cfg, string $topic = ''): ?string
     {
         $campaign = $cfg->autopost_campaign_type ?? 'mixed';
@@ -166,20 +165,22 @@ class CommunityAutoPostController
         $topics   = trim($topic ?: ($cfg->autopost_topics ?? '')) ?: 'allgemeine Community-Themen';
         $campDesc = self::$CAMPAIGNS[$campaign] ?? self::$CAMPAIGNS['mixed'];
 
-        $adminRow = $this->db->queryOne("SELECT u.name, u.first_name FROM users u JOIN webapps w ON w.tenant_id = u.tenant_id WHERE w.id = ? AND u.role = 'admin' LIMIT 1", [$wid]);
-        $coachName = ($adminRow->first_name ?? '') ?: ($adminRow->name ?? 'Coach');
+        $adminRow  = $this->db->queryOne(
+            "SELECT u.name, u.first_name FROM users u JOIN webapps w ON w.tenant_id = u.tenant_id WHERE w.id = ? AND u.role = 'admin' LIMIT 1", [$wid]
+        );
+        $coachName = trim(($adminRow->first_name ?? '') ?: ($adminRow->name ?? 'Coach'));
 
-        $sys = "Du bist {$coachName}, Coach dieser Community. Schreibe einen authentischen Community-Post.";
+        $sys  = "Du bist {$coachName}, Coach dieser Community. Schreibe einen authentischen Community-Post auf Deutsch.";
         $sys .= "\n\nKAMPAGNEN-MODUS: {$campDesc}";
         $sys .= "\nTONALITÄT: {$tone}";
         $sys .= "\nTHEMA: {$topics}";
-        $sys .= "\n\nREGELN: Max 800 Zeichen. Kein Aufzählen. Max 2 Emojis. Duzen. Am Ende optional eine Frage oder CTA. NUR Post-Text, keine Überschrift.";
+        $sys .= "\n\nREGELN: Max 800 Zeichen. Keine Aufzählungen. Max 2 Emojis. Duzen. Optional CTA oder Frage am Ende. NUR Post-Text, keine Überschrift, kein Label.";
 
         try {
-            $ai = new AiService();
-            $model = $ai->resolveModel($wid, 'coaching');
-            $result = $ai->chat($sys, [['role' => 'user', 'content' => 'Schreibe jetzt den Post.']], $model, $wid, 0.85, 300);
-            $text = trim($result['content'] ?? '');
+            $ai     = new AiService();
+            $model  = $ai->resolveModel($wid, 'coaching');
+            $result = $ai->chat($sys, [['role' => 'user', 'content' => 'Schreibe den Post.']], $model, $wid, 0.85, 300);
+            $text   = trim($result['content'] ?? '');
             return $text ?: null;
         } catch (\Throwable $e) {
             error_log("[AutoPost] AI Error wid={$wid}: " . $e->getMessage());
@@ -192,7 +193,7 @@ class CommunityAutoPostController
         $u = $GLOBALS['auth_user'] ?? null;
         if (!$u) { Response::error('Auth', 401); exit; }
         $uid = (int)$u->sub;
-        $sa = ($u->role ?? '') === 'superadmin';
+        $sa  = ($u->role ?? '') === 'superadmin';
         $override = !empty($_GET['webapp_id']) ? (int)$_GET['webapp_id'] : 0;
         if (!$override && !empty($GLOBALS['webapp_id'])) $override = (int)$GLOBALS['webapp_id'];
         if (!$override) {
