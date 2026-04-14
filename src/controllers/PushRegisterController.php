@@ -1,9 +1,8 @@
 <?php
 /**
- * glulando.de — Push Register Controller v1.0
- * Lightweight push-only registration: Name + AGB + Push.
- * No email/password required. Creates minimal user for /admin/members tracking.
- * Auto-generated placeholder email for DB constraint.
+ * glulando.de — Push Register Controller v1.1
+ * v1.1: FIX — Membership anlegen bei Push-Registrierung
+ * v1.0: Lightweight push-only registration
  */
 
 namespace Glulando\Controllers;
@@ -51,12 +50,19 @@ class PushRegisterController
         $uid = substr(md5(microtime(true) . random_bytes(8)), 0, 12);
         $placeholderEmail = "push_{$uid}@subscriber.glulando.de";
 
-        // Create minimal user — no password
+        // Create minimal user
         $userId = $this->db->insert(
             "INSERT INTO users (tenant_id, email, password, name, first_name, last_name, role, access_level, status, signup_source_type, registration_ip, email_verified_at, created_at)
              VALUES (?, ?, NULL, ?, ?, ?, 'free', 'free', 'active', 'direct', ?, NOW(), NOW())",
             [$webapp->tenant_id, $placeholderEmail, $name, $firstName, $lastName, $_SERVER['REMOTE_ADDR'] ?? '']
         );
+
+        // v1.1: Community-Mitgliedschaft anlegen
+        $this->db->insert(
+            "INSERT IGNORE INTO user_community_memberships (user_id, webapp_id, role, joined_at) VALUES (?, ?, 'member', NOW())",
+            [$userId, $webapp->id]
+        );
+        $this->db->execute("UPDATE webapps SET members_count = members_count + 1 WHERE id = ?", [$webapp->id]);
 
         // Track affiliate if ref_code provided
         if ($refCode) {
