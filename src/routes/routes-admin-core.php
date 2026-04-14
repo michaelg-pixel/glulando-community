@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando — Admin Core Routes v2.4
+ * glulando — Admin Core Routes v2.5
+ * v2.5: addMember + addMemberInfo via MemberAddController (Community-Auswahl + Membership)
  * v2.4: + member gamification PATCH (badges/points from admin detail)
- * v2.3: + Bunny.net Video-Upload Route (VSL / Webinar)
  */
 
 use Glulando\Controllers\AdminController;
@@ -12,6 +12,7 @@ use Glulando\Controllers\AdminMemberExtController;
 use Glulando\Controllers\MemberDetailController;
 use Glulando\Controllers\MemberActionsController;
 use Glulando\Controllers\MemberInsightController;
+use Glulando\Controllers\MemberAddController;
 use Glulando\Controllers\PlanController;
 use Glulando\Controllers\UploadController;
 use Glulando\Controllers\AdminBunnyUploadController;
@@ -48,10 +49,10 @@ return function ($r) {
     $r->get('/analytics', [CustomerAdminController::class, 'analytics']);
 
     $r->get('/members/extended', [AdminMemberExtController::class, 'extendedList']);
-    $r->get('/members/add-info', [CustomerAdminController::class, 'addMemberInfo']);
+    $r->get('/members/add-info', [MemberAddController::class, 'addMemberInfo']);
     $r->get('/members/export', [CustomerAdminController::class, 'exportMembers']);
     $r->get('/members', [CustomerAdminController::class, 'members']);
-    $r->post('/members', [CustomerAdminController::class, 'addMember']);
+    $r->post('/members', [MemberAddController::class, 'addMember']);
     $r->get('/members/{id}/detail', [MemberDetailController::class, 'detail']);
     $r->get('/members/{id}/insight', [MemberInsightController::class, 'insight']);
     $r->post('/members/{id}/ai-push', [MemberInsightController::class, 'aiPush']);
