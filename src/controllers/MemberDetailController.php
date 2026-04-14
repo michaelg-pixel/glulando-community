@@ -1,7 +1,8 @@
 <?php
 /**
- * glulando.de — Member Detail Controller v2
- * v2: + Gamification-Daten, registration_ip, AVV entfernt
+ * glulando.de — Member Detail Controller v3
+ * v3: + DSGVO-Dokumentation (Consents, Push, Login-IP), Login-As entfernt
+ * v2: + Gamification-Daten, registration_ip
  */
 
 namespace Glulando\Controllers;
@@ -18,9 +19,6 @@ class MemberDetailController
         $this->db = Database::getInstance();
     }
 
-    /**
-     * GET /api/v1/admin/members/{id}/detail
-     */
     public function detail(array $params = []): void
     {
         $tenantId = $GLOBALS['tenant_id'];
@@ -29,30 +27,12 @@ class MemberDetailController
 
         $user = $this->db->queryOne(
             "SELECT id, email, name, first_name, last_name, access_level, status,
-                    signup_source_type, signup_source_id, signup_utm_source, signup_utm_medium, signup_utm_campaign,
+                    signup_source_type, signup_source_id, signup_utm_source,
                     email_verified_at, tos_accepted_at, last_login_at, created_at, registration_ip
              FROM users WHERE id = ? AND tenant_id = ? AND role IN ('member','free')",
             [$id, $tenantId]
         );
         if (!$user) { Response::error('Mitglied nicht gefunden.', 404); return; }
-
-        $sourceName = null;
-        if ($user->signup_source_id) {
-            switch ($user->signup_source_type) {
-                case 'webinar':
-                    $src = $this->db->queryOne("SELECT title FROM webinars WHERE id = ?", [$user->signup_source_id]);
-                    $sourceName = $src->title ?? null;
-                    break;
-                case 'vsl':
-                    $src = $this->db->queryOne("SELECT title FROM vsls WHERE id = ?", [$user->signup_source_id]);
-                    $sourceName = $src->title ?? null;
-                    break;
-                case 'landing_page':
-                    $src = $this->db->queryOne("SELECT title FROM landing_pages WHERE id = ?", [$user->signup_source_id]);
-                    $sourceName = $src->title ?? null;
-                    break;
-            }
-        }
 
         $credits = $this->db->queryOne(
             "SELECT balance, total_purchased, total_used FROM user_credits WHERE user_id = ? AND webapp_id = ?",
@@ -82,12 +62,6 @@ class MemberDetailController
             [$id, $webappId]
         );
 
-        $recentPoints = $this->db->query(
-            "SELECT points, type, reason, created_at FROM gamification_points
-             WHERE user_id = ? AND webapp_id = ? ORDER BY created_at DESC LIMIT 10",
-            [$id, $webappId]
-        );
-
         // Kurse
         $courses = $this->db->query(
             "SELECT c.title, cp.progress_percent, cp.completed, cp.updated_at
@@ -96,7 +70,7 @@ class MemberDetailController
             [$id, $webappId]
         );
 
-        // Purchases (course enrollments)
+        // Purchases
         $purchases = $this->db->query(
             "SELECT c.title, ce.source, ce.status, ce.created_at
              FROM course_enrollments ce JOIN courses c ON c.id = ce.course_id
@@ -104,17 +78,31 @@ class MemberDetailController
             [$id, $webappId]
         );
 
+        // DSGVO: Consents (AGB, Datenschutz, etc.)
+        $consents = $this->db->query(
+            "SELECT consent_type, version, action, ip_address, user_agent, created_at
+             FROM consent_log WHERE user_id = ? ORDER BY created_at DESC",
+            [$id]
+        );
+
+        // DSGVO: Push-Subscription
+        $pushSub = $this->db->queryOne(
+            "SELECT id, user_agent, created_at FROM push_subscriptions
+             WHERE user_id = ? AND webapp_id = ? ORDER BY created_at DESC LIMIT 1",
+            [$id, $webappId]
+        );
+
+        // DSGVO: Login-Registrierung
+        $loginInfo = [
+            'registered_at'    => $user->created_at,
+            'registration_ip'  => $user->registration_ip,
+            'tos_accepted_at'  => $user->tos_accepted_at,
+            'email_verified_at'=> $user->email_verified_at,
+            'last_login_at'    => $user->last_login_at,
+        ];
+
         Response::success([
             'member' => $user,
-            'signup_source' => [
-                'type' => $user->signup_source_type ?? 'direct',
-                'name' => $sourceName,
-                'utm'  => [
-                    'source'   => $user->signup_utm_source,
-                    'medium'   => $user->signup_utm_medium,
-                    'campaign' => $user->signup_utm_campaign,
-                ],
-            ],
             'credits' => [
                 'balance'         => (int) ($credits->balance ?? 0),
                 'total_purchased' => (int) ($credits->total_purchased ?? 0),
@@ -130,10 +118,14 @@ class MemberDetailController
                 'streak_best'  => (int) ($gamification->streak_best ?? 0),
                 'badges'       => json_decode($gamification->badges_earned ?? '[]', true) ?: [],
                 'points'       => (int) ($pointsBalance->total ?? 0),
-                'recent_points'=> $recentPoints ?: [],
             ],
             'courses'   => $courses ?: [],
             'purchases' => $purchases ?: [],
+            'dsgvo' => [
+                'consents'   => $consents ?: [],
+                'push'       => $pushSub ? ['subscribed_at' => $pushSub->created_at, 'user_agent' => $pushSub->user_agent] : null,
+                'login'      => $loginInfo,
+            ],
         ]);
     }
 }
