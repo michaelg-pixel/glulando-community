@@ -1,11 +1,12 @@
 /**
- * glulando — Pre-Launch Push Gate v1.2
+ * glulando — Pre-Launch Push Gate v1.3
+ * v1.3: Dashboard-Reminder (oberes Banner) entfernt — unteres Banner reicht
  * v1.2: Launch-Datum 11.06.2026 19:00
  *
  * 1. Onboarding Gate  2. Exklusiv-Vorteil  3. Countdown
  * 4. Aggressive Reminder  5. Social Proof
  *
- * 20260412-v003
+ * 20260414-v004
  */
 (function() {
 'use strict';
@@ -177,39 +178,11 @@ function injectSocialProof() {
     obs.observe(document.body, { childList: true, subtree: true });
 }
 
-/* ══ 3. DASHBOARD REMINDER ═══════════════════════════════ */
-function injectDashboardReminder() {
-    if (isPushGranted()) return;
-    const check = setInterval(() => {
-        if (isPushGranted()) { clearInterval(check); return; }
-        const path = location.hash?.replace('#', '') || location.pathname;
-        if (!path.includes('/dashboard')) return;
-        if (document.getElementById('push-dash-remind')) return;
-        clearInterval(check);
-        const bar = document.createElement('div'); bar.id = 'push-dash-remind';
-        bar.style.cssText = 'background:linear-gradient(90deg,#4f46e5,#7c3aed);color:#fff;padding:10px 16px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;border-radius:10px;margin-bottom:12px;box-shadow:0 2px 12px rgba(79,70,229,.3);font-size:13px;';
-        const days = daysUntilLaunch();
-        bar.innerHTML = `<span style="font-size:18px">\uD83D\uDD14</span>
-            <span style="flex:1;min-width:180px;"><strong>Push ist noch nicht aktiv!</strong>
-            ${days > 0 ? ' Noch ' + days + ' Tage bis zum Launch.' : ''} Aktiviere jetzt, um den Early-Bird-Preis zu sichern.</span>
-            <button id="push-dash-btn" style="background:#fff;color:#4f46e5;border:none;padding:8px 18px;border-radius:8px;font-weight:700;font-size:13px;cursor:pointer;white-space:nowrap;flex-shrink:0;">\uD83D\uDD14 Aktivieren</button>
-            <button id="push-dash-x" style="background:none;border:none;color:rgba(255,255,255,.5);cursor:pointer;font-size:16px;padding:4px;">\u2715</button>`;
-        const main = document.querySelector('#app-content') || document.querySelector('.dashboard-content') || document.querySelector('.page-content');
-        if (!main || !main.firstChild) return;
-        main.insertBefore(bar, main.firstChild);
-        document.getElementById('push-dash-btn').addEventListener('click', async function() {
-            this.textContent = '...'; const ok = await doActivatePush();
-            if (ok) { bar.innerHTML = '<span style="padding:8px;">\u2705 Push aktiviert! Du bist dabei.</span>'; setTimeout(() => bar.remove(), 3000); }
-            else { this.textContent = '\u274C Blockiert'; }
-        });
-        document.getElementById('push-dash-x').addEventListener('click', () => bar.remove());
-    }, 2000);
-}
-
 /* ══ INIT ═════════════════════════════════════════════════ */
+// v1.3: injectDashboardReminder entfernt — unteres Banner (push-notifications.js) reicht
 function init() {
     if (isPushGranted()) return;
-    overrideBannerCooldown(); injectSocialProof(); injectOnboardingGate(); injectDashboardReminder();
+    overrideBannerCooldown(); injectSocialProof(); injectOnboardingGate();
 }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(init, 500));
 else setTimeout(init, 500);
