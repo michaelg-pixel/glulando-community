@@ -1,7 +1,7 @@
 # GLULANDO — Vollstaendige TODO-Liste
 ## Stand: 14. April 2026
 
-> Letztes Update: **Member Magic Link + Onboarding Flow dokumentiert** (14.04.2026)
+> Letztes Update: **Magic Link + Email Provider Integration + weitere Vorschlaege** (14.04.2026)
 
 ---
 
@@ -55,17 +55,18 @@
 ### 4. DSGVO: DPAs mit KI-Providern
 Keine Auftragsverarbeitungsvertraege mit Google (Gemini), OpenAI, Anthropic.
 
-### 5. Member Magic Link + Onboarding Flow (Launch-Blocker!)
+### 5. Member Magic Link + Onboarding Flow + Email Integration (Launch-Blocker!)
 
 **Hintergrund:**
-Aktuell muessen sich alle Member (und Admins als Tester) klassisch registrieren und einloggen.
-Fuer den Launch-Funnel ist das ein Conversion-Killer. Der komplette Traffic
-(YouTube Ads, Affiliates, Social Media, eigene Bestandskunden) soll per Link
-direkt in die Community kommen — ohne Registrierungsformular, ohne Passwort.
+Aktuell muessen sich alle Member klassisch registrieren und einloggen.
+Fuer den Launch-Funnel ist das ein Conversion-Killer. Zusaetzlich soll der
+Admin waehlen koennen ob neue Member automatisch in seinen eigenen
+Email-Anbieter uebertragen werden — parallel zum Magic Link Onboarding.
 
-**Was gebaut werden muss:**
+---
 
 #### A) Admin — Einladungslink Generator
+
 ```
 Admin-Panel → Members → "Einladungslink kopieren"
 → Generiert: https://{subdomain}.glulando.de/join/{token}
@@ -74,58 +75,118 @@ Admin-Panel → Members → "Einladungslink kopieren"
 → Separate Links moeglich pro Kampagne (Tracking)
 ```
 
-DB-Erweiterung:
+DB:
 ```sql
 CREATE TABLE member_invite_links (
     id BIGINT PRIMARY KEY AUTO_INCREMENT,
     webapp_id INT NOT NULL,
     token VARCHAR(64) NOT NULL UNIQUE,
-    label VARCHAR(255),              -- z.B. "YouTube Kampagne", "Affiliate"
-    created_by INT NOT NULL,         -- admin user_id
-    expires_at TIMESTAMP NULL,       -- NULL = kein Ablauf
-    max_uses INT NULL,               -- NULL = unbegrenzt
+    label VARCHAR(255),
+    created_by INT NOT NULL,
+    expires_at TIMESTAMP NULL,
+    max_uses INT NULL,
     use_count INT DEFAULT 0,
     active BOOLEAN DEFAULT TRUE,
     created_at TIMESTAMP DEFAULT NOW()
 );
 ```
 
+---
+
 #### B) Onboarding Pop-up (beim ersten Link-Aufruf)
 
-Flow:
-```
-User klickt /join/{token}
-        ↓
-Token validieren (existiert, aktiv, nicht abgelaufen)
-        ↓
-Auto-Session anlegen (guest_id in Cookie)
-        ↓
-Community ist SICHTBAR aber verwischt im Hintergrund
-        ↓
-Pop-up erscheint (nicht schliessbar):
+Der Admin kann im Panel konfigurieren ob sein Onboarding-Formular
+als reines Magic-Link-Pop-up laeuft ODER als eigenes Registrierungsformular
+mit Email-Feld (fuer Email-Anbieter-Integration):
 
+**Modus A — Magic Link (kein Email-Pflichtfeld):**
+```
 ┌─────────────────────────────────────┐
 │  Willkommen in der Community!       │
-│                                     │
 │  Dein Vorname: [_______________]    │
-│                                     │
 │  ☐ Ich akzeptiere die AGB          │  ← Pflicht
 │  ☐ Ich stimme der KI-Analyse zu    │  ← Pflicht
-│  ☐ Push Notifications erhalten     │  ← Empfohlen, NICHT Pflicht (DSGVO)
-│                                     │
+│  ☐ Push Notifications erhalten     │  ← Empfohlen, nicht Pflicht
 │  [Jetzt Community betreten →]      │
 └─────────────────────────────────────┘
 ```
 
-Nach Klick:
-- User-Account wird angelegt (name + invite_token, kein Passwort)
-- Consent wird mit Timestamp + IP + User-Agent geloggt
-- Push Checkbox angehakt → Browser-Dialog wird getriggert
-- Community ist sofort vollstaendig sichtbar
+**Modus B — Mit Email-Opt-in (Admin hat Email-Anbieter konfiguriert):**
+```
+┌─────────────────────────────────────┐
+│  Willkommen in der Community!       │
+│  Dein Vorname: [_______________]    │
+│  Deine E-Mail: [_______________]    │  ← Pflicht wenn Modus B
+│  ☐ Ich akzeptiere die AGB          │  ← Pflicht
+│  ☐ Ich stimme der KI-Analyse zu    │  ← Pflicht
+│  ☐ Ich moechte Updates per Email   │  ← Empfohlen, nicht Pflicht (DSGVO)
+│  ☐ Push Notifications erhalten     │  ← Empfohlen, nicht Pflicht (DSGVO)
+│  [Jetzt Community betreten →]      │
+└─────────────────────────────────────┘
+```
+
+Admin-Einstellung im Panel:
+```
+Einstellungen → Onboarding
+├── Formular-Modus: [Magic Link] / [Mit Email-Opt-in]
+├── Email-Anbieter: [Dropdown — nur wenn Modus B]
+└── Listen-ID / Tag: [Eingabefeld]
+```
+
+---
+
+#### C) Email-Anbieter Integration (Modus B)
+
+Wenn Member Email eingibt + Email-Checkbox aktiviert:
+
+```
+Member klickt "Community betreten"
+        ↓
+Account wird angelegt
+        ↓
+Glulando sendet per API an Email-Anbieter des Admins:
+- Name + Email → wird in konfigurierte Liste eingetragen
+- Tag wird gesetzt (z.B. "community_beitritt")
+        ↓
+Member landet in Email-Sequenz des Admins
+(Sequenz laeuft komplett im externen Tool — Glulando triggert nur den Opt-in)
+```
+
+Unterstuetzte Anbieter (DACH-Fokus):
+
+| Anbieter | API | Double Opt-in |
+|---|---|---|
+| KlickTipp | REST | Automatisch via API |
+| Quentn | REST | Konfigurierbar |
+| ActiveCampaign | REST | Konfigurierbar |
+| GetResponse | REST | Konfigurierbar |
+| Brevo/Sendinblue | REST | Konfigurierbar |
+| Mailchimp | REST | Konfigurierbar |
+| Custom Webhook | POST | Manuell |
+
+DSGVO-Hinweis: Email-Einwilligung muss separat von AGB-Checkbox sein.
+Double Opt-in wird pro Anbieter automatisch ausgeloest wenn konfiguriert.
+Email-Consent wird im member_consent_log mitgeloggt.
 
 DB-Erweiterung:
 ```sql
--- Consent Log (DSGVO-Nachweis)
+ALTER TABLE member_consent_log ADD COLUMN consent_email BOOLEAN DEFAULT FALSE;
+ALTER TABLE member_consent_log ADD COLUMN email_provider VARCHAR(50) NULL;
+```
+
+Admin-Settings DB:
+```sql
+ALTER TABLE webapp_settings ADD COLUMN onboarding_mode ENUM('magic_link','email_optin') DEFAULT 'magic_link';
+ALTER TABLE webapp_settings ADD COLUMN email_provider_slug VARCHAR(50) NULL;
+ALTER TABLE webapp_settings ADD COLUMN email_provider_list_id VARCHAR(255) NULL;
+ALTER TABLE webapp_settings ADD COLUMN email_provider_tag VARCHAR(255) NULL;
+```
+
+---
+
+#### D) Consent Log (DSGVO-Nachweis)
+
+```sql
 CREATE TABLE member_consent_log (
     id BIGINT PRIMARY KEY AUTO_INCREMENT,
     user_id BIGINT NOT NULL,
@@ -134,13 +195,17 @@ CREATE TABLE member_consent_log (
     consent_agb BOOLEAN DEFAULT FALSE,
     consent_ki_tracking BOOLEAN DEFAULT FALSE,
     consent_push BOOLEAN DEFAULT FALSE,
+    consent_email BOOLEAN DEFAULT FALSE,
+    email_provider VARCHAR(50) NULL,
     ip_address VARCHAR(45),
     user_agent TEXT,
     consented_at TIMESTAMP DEFAULT NOW()
 );
 ```
 
-#### C) Push Prompt — verzoegert nach Beitritt
+---
+
+#### E) Verzoegerter Push Prompt
 
 Fuer Member die Push beim Onboarding NICHT aktiviert haben:
 
@@ -149,47 +214,38 @@ Trigger 1: 5 Minuten nach erstem Login
 Trigger 2: Beim 2. Login-Tag
 Trigger 3: Wenn neuer Content erscheint
 
-Pop-up Text:
-"Du verpasst gerade etwas 🔔
+Pop-up: "Du verpasst gerade etwas 🔔
 Heute wurde ein neuer Einblick gepostet.
-Aktiviere Push Notifications um nichts mehr zu verpassen."
-
-[Jetzt aktivieren]   [Spaeter]
+[Jetzt aktivieren]   [Spaeter]"
 ```
 
-DB-Flag:
 ```sql
 ALTER TABLE users ADD COLUMN push_prompted_at TIMESTAMP NULL;
 ALTER TABLE users ADD COLUMN push_prompt_count INT DEFAULT 0;
 ```
 
-#### D) Neue Routes
+---
 
+#### F) Neue Routes + Dateien
+
+Routes:
 ```
-GET  /join/{token}                    → MagicLinkController::join()
-POST /join/{token}/complete           → MagicLinkController::complete()
-GET  /admin/members/invite-links      → AdminInviteController::index()
-POST /admin/members/invite-links      → AdminInviteController::create()
+GET  /join/{token}                         → MagicLinkController::join()
+POST /join/{token}/complete                → MagicLinkController::complete()
+GET  /admin/members/invite-links           → AdminInviteController::index()
+POST /admin/members/invite-links           → AdminInviteController::create()
 POST /admin/members/invite-links/{id}/toggle → AdminInviteController::toggle()
 ```
 
-#### E) Neue PHP-Dateien
-
+Neue PHP-Dateien:
 ```
-src/controllers/MagicLinkController.php     (~150 Zeilen)
-src/controllers/AdminInviteController.php   (~120 Zeilen)
-public/views/join/onboarding.php            (~80 Zeilen)
-public/assets/js/magic-link-onboarding.js  (~200 Zeilen)
-public/assets/js/push-prompt.js            (~80 Zeilen)
+src/controllers/MagicLinkController.php       (~150 Zeilen)
+src/controllers/AdminInviteController.php     (~120 Zeilen)
+src/services/EmailProviderService.php         (~200 Zeilen, alle Anbieter)
+public/views/join/onboarding.php              (~80 Zeilen)
+public/assets/js/magic-link-onboarding.js    (~200 Zeilen)
+public/assets/js/push-prompt.js              (~80 Zeilen)
 ```
-
-**DSGVO-Hinweis:**
-Push Notifications duerfen gemaess Art. 7 Abs. 4 DSGVO (Kopplungsverbot) NICHT
-als Pflichtbedingung fuer den Community-Zugang gesetzt werden. Push-Checkbox
-ist "empfohlen" — Community-Zugang muss auch ohne Push moeglich sein.
-Einwilligung muss freiwillig, informiert und dokumentiert sein.
-Empfehlung: Rechtstexte (AGB-Text, KI-Consent-Formulierung) einmalig von
-einem Datenschutzanwalt pruefen lassen vor Launch (ca. 300-500 EUR).
 
 ---
 
@@ -217,23 +273,26 @@ einem Datenschutzanwalt pruefen lassen vor Launch (ca. 300-500 EUR).
 | 5 | Datenschutzerklaerung KI-Hinweis | TODO |
 | 6 | Consent-Banner Chat | TODO |
 | 7 | EU AI Act Compliance (Deadline 02.08.2026) | TODO |
-| 8 | Consent-Log fuer Magic Link Onboarding | TODO (mit Feature #5) |
+| 8 | Consent-Log Magic Link + Email Opt-in | TODO (mit Feature #5) |
 | 9 | Rechtstexte Anwaltspruefung (AGB + KI-Consent) | TODO vor Launch |
 
 ---
 
 ## NACH LAUNCH
 
-| # | Feature | Prioritaet |
-|---|---------|-----------|
-| 1 | English-Market Infrastructure (Hetzner Ashburn) | Q2 |
-| 2 | Avatar-Videos (MuseTalk + RunPod) | Q3 |
-| 3 | Live Avatar 1:1 (Tavus CVI) | Q4 |
-| 4 | Ad Analytics (Google Ads + GA4) | Q2 |
-| 5 | Parallele Kursproduktion (Worker-Pool) | Q2 |
-| 6 | Custom Domains (White-Label) | Q3 |
-| 7 | Funnel-Marktplatz | Q2 |
-| 8 | Email Marketing Integration (KlickTipp, ActiveCampaign etc.) | Q2 |
+| # | Feature | Prioritaet | Begruendung |
+|---|---------|-----------|-------------|
+| 1 | English-Market Infrastructure (Hetzner Ashburn) | Q2 | Skalierung USA/UK/AU |
+| 2 | Avatar-Videos (MuseTalk + RunPod) | Q3 | KI-Praesenz |
+| 3 | Live Avatar 1:1 (Tavus CVI) | Q4 | Premium Feature |
+| 4 | Ad Analytics (Google Ads + GA4) | Q2 | Admin-Mehrwert |
+| 5 | Parallele Kursproduktion (Worker-Pool) | Q2 | Performance |
+| 6 | Custom Domains (White-Label) | Q3 | Enterprise |
+| 7 | Funnel-Marktplatz | Q2 | Upsell |
+| 8 | Invite Link Statistiken (Klicks pro Link, Conversion pro Kampagne) | Q2 | Admin-Transparenz |
+| 9 | Member kann spaeter Passwort setzen (Account upgraden) | Q2 | Retention |
+| 10 | Magic Link per QR-Code generierbar | Q2 | Offline/Events |
+| 11 | Webhook fuer externe Systeme bei Member-Beitritt | Q2 | Flexibilitaet |
 
 ---
 
@@ -245,5 +304,5 @@ einem Datenschutzanwalt pruefen lassen vor Launch (ca. 300-500 EUR).
 | Offene Bugs | 6 | 0 | 6 |
 | DSGVO-Massnahmen | 9 | 1 | 8 |
 | Server/Deployment | 1 | 0 | 1 |
-| Nach Launch | 8 | 0 | 8 |
-| **GESAMT** | **29** | **1** | **28** |
+| Nach Launch | 11 | 0 | 11 |
+| **GESAMT** | **32** | **1** | **31** |
