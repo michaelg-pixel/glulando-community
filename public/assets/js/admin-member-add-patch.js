@@ -1,8 +1,8 @@
 /**
- * glulando — Admin Member Add Modal Patch v1.2
- * v1.2: Fallback — Communities via /admin/communities/list laden
- * v1.1: Click-Handler in capture phase abfangen
- * 20260414-v003
+ * glulando — Admin Member Add Modal Patch v1.3
+ * v1.3: Credits → Punkte, klarere E-Mail-Info
+ * v1.2: Fallback Communities via /admin/communities/list
+ * 20260414-v004
  */
 (function() {
 'use strict';
@@ -25,19 +25,17 @@ function injectCSS() {
 function esc(s) { var d = document.createElement('div'); d.textContent = s || ''; return d.innerHTML; }
 
 async function fetchCommunities() {
-    // 1. Versuch: add-info (neuer Controller)
     try {
         var info = await API.get('/admin/members/add-info');
-        if (info?.communities?.length) return { communities: info.communities, credits: info.default_credits ?? 10 };
+        if (info?.communities?.length) return { communities: info.communities, points: info.default_credits ?? 10 };
     } catch (e) {}
-    // 2. Fallback: communities/list (existiert bereits)
     try {
         var data = await API.get('/admin/communities/list');
         if (data?.communities?.length) return { communities: data.communities.map(function(c) {
             return { id: c.id, name: c.name, emoji: c.emoji, subdomain: c.subdomain };
-        }), credits: 10 };
+        }), points: 10 };
     } catch (e) {}
-    return { communities: [], credits: 10 };
+    return { communities: [], points: 10 };
 }
 
 async function openModal() {
@@ -47,12 +45,9 @@ async function openModal() {
 
     var result = await fetchCommunities();
     var coms = result.communities;
-    var defCr = result.credits;
+    var defPts = result.points;
 
-    if (!coms.length) {
-        Toast.error('Keine Communities gefunden');
-        return;
-    }
+    if (!coms.length) { Toast.error('Keine Communities gefunden'); return; }
 
     var opts = coms.map(function(c) {
         var lbl = (c.emoji ? c.emoji + ' ' : '') + (c.name || '');
@@ -76,9 +71,9 @@ async function openModal() {
         '<div style="margin-bottom:14px"><label class="lb">E-Mail *</label><input id="amm2-em" type="email" placeholder="max@beispiel.de"></div>' +
         '<div style="display:flex;gap:12px;margin-bottom:20px">' +
           '<div style="flex:1"><label class="lb">Level</label><select id="amm2-lv"><option value="free">Free</option><option value="member">Member</option><option value="premium">Premium</option></select></div>' +
-          '<div style="flex:1"><label class="lb">Credits</label><input id="amm2-cr" type="number" min="0" value="' + defCr + '"></div></div>' +
-        '<button class="bt" id="amm2-go">\uD83D\uDD14 Anlegen & Push senden</button>' +
-        '<p style="margin:10px 0 0;font-size:12px;color:#94a3b8;text-align:center">Mitglied wird direkt angelegt \u2014 keine Registrierung n\u00f6tig</p></div>' +
+          '<div style="flex:1"><label class="lb">Punkte</label><input id="amm2-cr" type="number" min="0" value="' + defPts + '"></div></div>' +
+        '<button class="bt" id="amm2-go">\u2709\uFE0F Anlegen & E-Mail senden</button>' +
+        '<p style="margin:10px 0 0;font-size:12px;color:#94a3b8;text-align:center">Zugangsdaten werden per E-Mail zugestellt</p></div>' +
       '<div id="amm2-ok" style="display:none;text-align:center;padding:20px 0">' +
         '<div style="font-size:48px;margin-bottom:12px">\u2705</div>' +
         '<h3 style="margin:0 0 8px">Mitglied angelegt!</h3>' +
@@ -88,6 +83,9 @@ async function openModal() {
           '<div style="display:flex;align-items:center;justify-content:center;gap:10px">' +
             '<code id="amm2-pw" style="font-size:20px;letter-spacing:3px;color:#6366f1;font-weight:700"></code>' +
             '<button id="amm2-cp" style="background:#f1f5f9;border:1px solid #e2e8f0;border-radius:6px;padding:6px 10px;cursor:pointer;font-size:12px;color:#475569">\uD83D\uDCCB</button></div></div>' +
+        '<div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:10px;padding:14px;margin-bottom:16px;text-align:left">' +
+          '<p style="margin:0 0 4px;font-size:13px;font-weight:600;color:#1e40af">\u2709\uFE0F E-Mail gesendet</p>' +
+          '<p style="margin:0;font-size:12px;color:#3b82f6;line-height:1.5" id="amm2-email-info">Zugangsdaten wurden per E-Mail zugestellt.</p></div>' +
         '<button class="bt" id="amm2-done">Fertig</button></div></div>';
 
     document.body.appendChild(m);
@@ -114,8 +112,7 @@ async function openModal() {
             email: em,
             access_level: document.getElementById('amm2-lv').value,
             initial_credits: parseInt(document.getElementById('amm2-cr').value) || 0,
-            target_webapp_id: parseInt(document.getElementById('amm2-com').value) || 0,
-            notify_via: 'push'
+            target_webapp_id: parseInt(document.getElementById('amm2-com').value) || 0
         });
 
         if (res) {
@@ -124,13 +121,14 @@ async function openModal() {
             document.getElementById('amm2-ok').style.display = 'block';
             document.getElementById('amm2-info').textContent = fn + ' wurde zur Community hinzugef\u00fcgt.';
             document.getElementById('amm2-pw').textContent = res.temp_password || '';
+            document.getElementById('amm2-email-info').textContent = 'Login-Link + Passwort an ' + em + ' gesendet.';
             document.getElementById('amm2-cp')?.addEventListener('click', function() {
                 navigator.clipboard?.writeText(res.temp_password || '');
-                this.textContent = '\u2705 Kopiert!';
+                this.textContent = '\u2705';
                 Toast.success('Passwort kopiert!');
             });
         } else {
-            btn.disabled = false; btn.textContent = '\uD83D\uDD14 Anlegen & Push senden';
+            btn.disabled = false; btn.textContent = '\u2709\uFE0F Anlegen & E-Mail senden';
         }
     });
 
@@ -143,7 +141,6 @@ async function openModal() {
     setTimeout(function() { document.getElementById('amm2-fn')?.focus(); }, 100);
 }
 
-// Capture-Phase Listener auf document — feuert VOR allen anderen Handlern
 document.addEventListener('click', function(e) {
     var btn = e.target.closest('#add-btn');
     if (!btn) return;
@@ -154,5 +151,5 @@ document.addEventListener('click', function(e) {
     openModal();
 }, true);
 
-console.log('[MemberAddPatch] v1.2 geladen');
+console.log('[MemberAddPatch] v1.3 geladen');
 })();
