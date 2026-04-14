@@ -1,25 +1,15 @@
 /**
- * glulando — Community Registration Gate v2.1
- * v2.1: Works on glulando.de (no subdomain needed), excludes /admin/* paths
+ * glulando — Community Registration Gate v2.2
+ * v2.2: Popup zeigt sich auch auf /login und /dashboard (nach Auth-Redirect)
+ *       ref_code Fallback aus sessionStorage wenn URL-Param verloren geht
  * Push-only Registrierung: Nur Name + AGB + Push.
- * Kein E-Mail, kein Passwort.
- * Hidden Field: Affiliate ref_code aus URL.
- * Tracking: IP, Zeitstempel, Affiliate-ID in /admin/members.
+ * Hidden Field: Affiliate ref_code aus URL oder sessionStorage.
  *
- * Flow:
- * 1. Affiliate teilt: https://glulando.de?ref=PROMO_CODE
- *    oder: https://glulando.de/dashboard?ref=PROMO_CODE
- * 2. Besucher landet → Popup oeffnet sich
- * 3. Name eingeben, AGB akzeptieren, Push aktivieren
- * 4. Backend erstellt minimalen User → Push-Subscription
- * 5. Popup schliesst, alles getrackt unter /admin/members
- *
- * 20260414-v003
+ * 20260414-v004
  */
 (function() {
 'use strict';
 
-// Funktioniert auf glulando.de UND auf Subdomains
 var host = location.hostname;
 var isGlulando = host === 'glulando.de';
 var isSub = host.includes('.glulando.de') && !['www','app','bridge'].includes(host.split('.')[0]);
@@ -31,16 +21,19 @@ function isLoggedIn() {
     return !!localStorage.getItem('gl_token');
 }
 
-function isAdminPath(path) {
+// Nur echte Admin-Bereiche ausschliessen — NICHT /login oder /dashboard
+function isBlockedPath(path) {
     return path.startsWith('/admin') || path.startsWith('/superadmin') ||
-           path.startsWith('/signup') || path.startsWith('/login') ||
-           path.startsWith('/register') || path.startsWith('/reset-password') ||
+           path.startsWith('/signup') || path.startsWith('/reset-password') ||
            path.startsWith('/legal/');
 }
 
-function getRefFromUrl() {
+// ref_code: 1. URL-Param  2. sessionStorage (gesetzt von registration-affiliate-ref.js)
+function getRefCode() {
     var p = new URLSearchParams(location.search);
-    return p.get('ref') || p.get('affiliate') || p.get('aff') || '';
+    var ref = p.get('ref') || p.get('affiliate') || p.get('aff') || '';
+    if (!ref) ref = sessionStorage.getItem('gl_ref_code') || '';
+    return ref;
 }
 
 async function loadBranding() {
@@ -85,7 +78,7 @@ async function showRegisterGate() {
     var color = brand.primary_color || '#6366f1';
     var name = brand.webapp_name || 'glulando';
     var logo = brand.logo_url || '';
-    var ref = getRefFromUrl();
+    var ref = getRefCode();
 
     var overlay = document.createElement('div');
     overlay.id = 'gl-reg-gate';
@@ -188,6 +181,7 @@ async function showRegisterGate() {
 
             btn.textContent = '\u2705 Eingetragen!';
             localStorage.setItem('gl_reg_gate_done', '1');
+            sessionStorage.removeItem('gl_ref_code');
             setTimeout(function() { overlay.remove(); }, 1000);
 
         } catch (e) {
@@ -206,35 +200,30 @@ async function showRegisterGate() {
     });
 }
 
-// Init — pruefen ob Popup gezeigt werden soll
 function init() {
     if (localStorage.getItem('gl_reg_gate_done')) return;
 
-    // Aktuellen Pfad ermitteln (SPA hash oder pathname)
     var path = location.hash ? location.hash.replace('#', '') : location.pathname;
 
-    // Admin/SuperAdmin/Auth-Seiten → kein Popup
-    if (isAdminPath(path)) return;
+    // Nur echte Admin/SuperAdmin-Bereiche blockieren
+    if (isBlockedPath(path)) return;
 
-    // Warten ob User eingeloggt ist (Auth-Check braucht kurz)
+    // /login, /dashboard, /register, / → Popup erlaubt
     var attempts = 0;
     var check = function() {
         attempts++;
-        if (isLoggedIn()) return; // Eingeloggt → kein Popup
-        // Pfad nochmal pruefen (SPA koennte navigiert haben)
+        if (isLoggedIn()) return;
         var currentPath = location.hash ? location.hash.replace('#', '') : location.pathname;
-        if (isAdminPath(currentPath)) return;
+        if (isBlockedPath(currentPath)) return;
         if (attempts < 8) { setTimeout(check, 500); return; }
-        // Nach ~4s: nicht eingeloggt + kein Admin-Pfad → Popup zeigen
         showRegisterGate();
     };
     setTimeout(check, 500);
 }
 
-// Auch bei SPA-Navigation pruefen (Hash-Change)
 window.addEventListener('hashchange', function() {
     var path = location.hash ? location.hash.replace('#', '') : location.pathname;
-    if (!isAdminPath(path) && !isLoggedIn() && !localStorage.getItem('gl_reg_gate_done')) {
+    if (!isBlockedPath(path) && !isLoggedIn() && !localStorage.getItem('gl_reg_gate_done')) {
         setTimeout(function() {
             if (!isLoggedIn()) showRegisterGate();
         }, 1000);
