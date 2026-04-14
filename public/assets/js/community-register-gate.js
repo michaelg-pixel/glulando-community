@@ -1,30 +1,41 @@
 /**
- * glulando — Community Registration Gate v2.0
+ * glulando — Community Registration Gate v2.1
+ * v2.1: Works on glulando.de (no subdomain needed), excludes /admin/* paths
  * Push-only Registrierung: Nur Name + AGB + Push.
  * Kein E-Mail, kein Passwort.
  * Hidden Field: Affiliate ref_code aus URL.
  * Tracking: IP, Zeitstempel, Affiliate-ID in /admin/members.
  *
  * Flow:
- * 1. Affiliate teilt: https://community.glulando.de?ref=PROMO_CODE
- * 2. Besucher landet auf Community → Popup oeffnet sich
+ * 1. Affiliate teilt: https://glulando.de?ref=PROMO_CODE
+ *    oder: https://glulando.de/dashboard?ref=PROMO_CODE
+ * 2. Besucher landet → Popup oeffnet sich
  * 3. Name eingeben, AGB akzeptieren, Push aktivieren
  * 4. Backend erstellt minimalen User → Push-Subscription
- * 5. Popup schliesst, alles getrackt
+ * 5. Popup schliesst, alles getrackt unter /admin/members
  *
- * 20260414-v002
+ * 20260414-v003
  */
 (function() {
 'use strict';
 
+// Funktioniert auf glulando.de UND auf Subdomains
 var host = location.hostname;
+var isGlulando = host === 'glulando.de';
 var isSub = host.includes('.glulando.de') && !['www','app','bridge'].includes(host.split('.')[0]);
-if (!isSub && host !== 'glulando.de') return;
+if (!isGlulando && !isSub) return;
 
 function isLoggedIn() {
     if (typeof State !== 'undefined' && State.user && State.user.id) return true;
     if (window.GL_USER && window.GL_USER.id) return true;
     return !!localStorage.getItem('gl_token');
+}
+
+function isAdminPath(path) {
+    return path.startsWith('/admin') || path.startsWith('/superadmin') ||
+           path.startsWith('/signup') || path.startsWith('/login') ||
+           path.startsWith('/register') || path.startsWith('/reset-password') ||
+           path.startsWith('/legal/');
 }
 
 function getRefFromUrl() {
@@ -42,7 +53,6 @@ async function loadBranding() {
 
 function esc(s) { var d = document.createElement('div'); d.textContent = s || ''; return d.innerHTML; }
 
-// Push subscribe mit Token
 async function subscribePush(token) {
     if (!('serviceWorker' in navigator) || !('PushManager' in window)) return false;
     try {
@@ -73,7 +83,7 @@ async function showRegisterGate() {
     if (document.getElementById('gl-reg-gate')) return;
     var brand = await loadBranding();
     var color = brand.primary_color || '#6366f1';
-    var name = brand.webapp_name || 'Community';
+    var name = brand.webapp_name || 'glulando';
     var logo = brand.logo_url || '';
     var ref = getRefFromUrl();
 
@@ -134,7 +144,6 @@ async function showRegisterGate() {
         '</div>';
     document.body.appendChild(overlay);
 
-    // Submit
     document.getElementById('rg-submit').addEventListener('click', async function() {
         var errEl = document.getElementById('rg-err');
         errEl.style.display = 'none';
@@ -172,15 +181,12 @@ async function showRegisterGate() {
 
             var token = data.data ? data.data.access_token : null;
 
-            // Push aktivieren wenn gewuenscht + Token vorhanden
             if (wantPush && token) {
                 btn.textContent = '\uD83D\uDD14 Push wird aktiviert...';
                 await subscribePush(token);
             }
 
-            // Erfolg — Popup schliessen
             btn.textContent = '\u2705 Eingetragen!';
-            // Speichere dass User sich registriert hat (kein erneutes Popup)
             localStorage.setItem('gl_reg_gate_done', '1');
             setTimeout(function() { overlay.remove(); }, 1000);
 
@@ -192,7 +198,6 @@ async function showRegisterGate() {
         }
     });
 
-    // Enter-Taste
     ['rg-first','rg-last'].forEach(function(id) {
         var el = document.getElementById(id);
         if (el) el.addEventListener('keydown', function(e) {
@@ -201,23 +206,40 @@ async function showRegisterGate() {
     });
 }
 
-// Init
+// Init — pruefen ob Popup gezeigt werden soll
 function init() {
-    // Bereits registriert? Kein Popup
     if (localStorage.getItem('gl_reg_gate_done')) return;
 
+    // Aktuellen Pfad ermitteln (SPA hash oder pathname)
     var path = location.hash ? location.hash.replace('#', '') : location.pathname;
-    if (['/login','/register','/signup','/reset-password','/legal/tos','/legal/privacy'].includes(path)) return;
 
+    // Admin/SuperAdmin/Auth-Seiten → kein Popup
+    if (isAdminPath(path)) return;
+
+    // Warten ob User eingeloggt ist (Auth-Check braucht kurz)
     var attempts = 0;
     var check = function() {
         attempts++;
-        if (isLoggedIn()) return;
+        if (isLoggedIn()) return; // Eingeloggt → kein Popup
+        // Pfad nochmal pruefen (SPA koennte navigiert haben)
+        var currentPath = location.hash ? location.hash.replace('#', '') : location.pathname;
+        if (isAdminPath(currentPath)) return;
         if (attempts < 8) { setTimeout(check, 500); return; }
+        // Nach ~4s: nicht eingeloggt + kein Admin-Pfad → Popup zeigen
         showRegisterGate();
     };
     setTimeout(check, 500);
 }
+
+// Auch bei SPA-Navigation pruefen (Hash-Change)
+window.addEventListener('hashchange', function() {
+    var path = location.hash ? location.hash.replace('#', '') : location.pathname;
+    if (!isAdminPath(path) && !isLoggedIn() && !localStorage.getItem('gl_reg_gate_done')) {
+        setTimeout(function() {
+            if (!isLoggedIn()) showRegisterGate();
+        }, 1000);
+    }
+});
 
 if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', function() { setTimeout(init, 300); });
