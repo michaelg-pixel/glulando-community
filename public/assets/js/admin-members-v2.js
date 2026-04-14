@@ -1,5 +1,6 @@
 /**
- * glulando SPA — Admin Members v3.0
+ * glulando SPA — Admin Members v3.1
+ * v3.1: Login-As aus Tabelle entfernt
  * v3: AVV entfernt, IP + Zeitstempel, Gamification-Integration
  */
 (function() {
@@ -21,13 +22,6 @@ async function loadMembers() {
     membersData = data?.members || [];
     if (data?.subdomains) availableSubdomains = data.subdomains;
     return data;
-}
-
-async function loginAsMember(id) {
-    const res = await API.post('/admin/members/' + id + '/login-as');
-    if (!res?.token) { Toast.error('Login fehlgeschlagen'); return; }
-    window.open(res.url + '?imp_token=' + encodeURIComponent(res.token), '_blank');
-    Toast.success('Als ' + (res.member || 'Member') + ' eingeloggt');
 }
 
 function renderTable(data) {
@@ -53,7 +47,7 @@ function renderTable(data) {
         '<th>Name</th>' + (sa ? '<th>Community</th>' : '') +
         '<th class="hide-mobile">E-Mail</th><th>Level</th><th>Status</th>' +
         '<th class="hide-mobile">IP</th><th class="hide-mobile">Registriert</th>' +
-        '<th style="width:140px;">Aktionen</th></tr></thead><tbody>' +
+        '<th style="width:110px;">Aktionen</th></tr></thead><tbody>' +
     (members.length ? members.map(function(m) {
         var name = H.fullName(m);
         return '<tr>' +
@@ -71,7 +65,6 @@ function renderTable(data) {
             '<td class="hide-mobile text-sm text-muted">' + fmtDate(m.created_at) + '</td>' +
             '<td><div class="flex gap-1">' +
                 '<button class="btn btn-ghost btn-sm member-detail-btn" data-id="' + m.id + '" title="Details">\uD83D\uDC41\uFE0F</button>' +
-                '<button class="btn btn-ghost btn-sm member-login" data-id="' + m.id + '" title="Einloggen als">\uD83D\uDD11</button>' +
                 '<button class="btn btn-ghost btn-sm member-ban" data-id="' + m.id + '" data-status="' + (m.status || 'active') + '" title="' + (m.status === 'banned' ? 'Entsperren' : 'Sperren') + '">' + (m.status === 'banned' ? '\uD83D\uDD13' : '\uD83D\uDD12') + '</button>' +
                 '<button class="btn btn-ghost btn-sm member-del" data-id="' + m.id + '" data-name="' + H.esc(name) + '" title="L\u00f6schen">\uD83D\uDDD1\uFE0F</button>' +
             '</div></td></tr>';
@@ -79,7 +72,6 @@ function renderTable(data) {
     '</tbody></table></div></div>' +
     '<style>@media(max-width:768px){.hide-mobile{display:none!important}.show-mobile{display:block!important}}@media(min-width:769px){.show-mobile{display:none!important}}</style>';
 
-    // Events
     var st;
     document.getElementById('member-search')?.addEventListener('input', function(e) {
         clearTimeout(st); st = setTimeout(async function() { searchTerm = e.target.value.trim(); renderTable(await loadMembers()); }, 400);
@@ -89,7 +81,6 @@ function renderTable(data) {
     list.querySelectorAll('.member-detail-link,.member-detail-btn').forEach(function(el) {
         el.addEventListener('click', function(e) { e.preventDefault(); if (typeof showMemberDetailV2 === 'function') showMemberDetailV2(el.dataset.id); });
     });
-    list.querySelectorAll('.member-login').forEach(function(b) { b.addEventListener('click', function() { loginAsMember(b.dataset.id); }); });
     list.querySelectorAll('.member-level-sel').forEach(function(s) {
         s.addEventListener('change', async function(e) { if (await API.patch('/admin/members/' + e.target.dataset.id, { access_level: e.target.value })) Toast.success('Level aktualisiert'); });
     });
@@ -107,7 +98,6 @@ function renderTable(data) {
     });
 }
 
-// Add Member Modal
 async function showAddMemberModal() {
     document.getElementById('add-member-modal')?.remove();
     var info = await API.get('/admin/members/add-info') || {};
@@ -159,7 +149,6 @@ async function showAddMemberModal() {
     });
 }
 
-// Page Init
 window.PageAdminMembers = async function(_, el) {
     Layout.setTitle('Mitglieder');
     searchTerm = ''; levelFilter = ''; subdomainFilter = '';
@@ -186,5 +175,4 @@ window.PageAdminMembers = async function(_, el) {
 };
 
 if (typeof Router !== 'undefined') Router.add('/admin/members', window.PageAdminMembers, { auth: true, admin: true });
-
 })();
