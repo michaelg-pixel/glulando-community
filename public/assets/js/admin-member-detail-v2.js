@@ -1,5 +1,6 @@
 /**
- * admin-member-detail-v2.js v2.1
+ * admin-member-detail-v2.js v2.2
+ * v2.2: AGB+Datenschutz zusammengelegt, Push-Consent-Tracking
  * v2.1: DSGVO fix — AGB/Datenschutz Fallback auf tos_accepted_at, E-Mail/Cookies raus
  */
 (function(){
@@ -157,46 +158,44 @@ function renderDetail(d,ins,ov,mid){
         '<input class="form-input" id="amd2-pts-reason" placeholder="Grund (z.B. Willkommensbonus)" style="flex:1;min-width:120px;font-size:12px;padding:6px 10px">'+
         '<button class="amd2-btn amd2-btn-p" id="amd2-pts-send" style="font-size:11px">\uD83C\uDF81 Vergeben</button></div></div></div>';
 
-    // DSGVO — mit Fallback auf tos_accepted_at / created_at
+    // DSGVO
     var login=dsgvo.login||{}, consents=dsgvo.consents||[];
     var regIp=login.registration_ip||'\u2013';
 
-    // AGB: consent_log oder tos_accepted_at Fallback
-    var agbConsent=consents.find(function(c){return c.consent_type==='tos'&&c.action==='accepted'});
-    var agbDate=agbConsent?agbConsent.created_at:login.tos_accepted_at;
-    var agbIp=agbConsent?agbConsent.ip_address:regIp;
-    var agbVersion=agbConsent?agbConsent.version:'bei Registrierung';
-
-    // Datenschutz: consent_log oder created_at Fallback (bei Registrierung akzeptiert)
+    // AGB & Datenschutz zusammen — Fallback-Kette: consent_log > tos_accepted_at > created_at
+    var tosConsent=consents.find(function(c){return c.consent_type==='tos'&&c.action==='accepted'});
     var dsConsent=consents.find(function(c){return c.consent_type==='datenschutz'&&c.action==='accepted'});
-    var dsDate=dsConsent?dsConsent.created_at:login.registered_at;
-    var dsIp=dsConsent?dsConsent.ip_address:regIp;
-    var dsVersion=dsConsent?dsConsent.version:'bei Registrierung';
+    var consentDate=tosConsent?tosConsent.created_at:(dsConsent?dsConsent.created_at:(login.tos_accepted_at||login.registered_at));
+    var consentIp=tosConsent?tosConsent.ip_address:(dsConsent?dsConsent.ip_address:regIp);
+    var consentVersion=tosConsent?tosConsent.version:(dsConsent?dsConsent.version:'bei Registrierung');
+
+    // Push-Consent aus consent_log
+    var pushConsent=consents.find(function(c){return c.consent_type==='push'&&c.action==='accepted'});
+    var push=dsgvo.push;
+    var pushDate=pushConsent?pushConsent.created_at:(push?push.subscribed_at:null);
+    var pushIp=pushConsent?pushConsent.ip_address:null;
 
     html+='<div class="amd2-sec"><p class="amd2-sh">\uD83D\uDD12 DSGVO-Dokumentation</p><div class="amd2-card">';
     html+='<div class="amd2-dsgvo-row"><span>Registrierung</span><span>'+fmtDate(login.registered_at)+'</span></div>';
     html+='<div class="amd2-dsgvo-row"><span>Registrierungs-IP</span><span style="font-family:monospace;font-size:11px">'+esc(regIp)+'</span></div>';
     html+='<div class="amd2-dsgvo-row"><span>Name bei Registrierung</span><span>'+esc(name)+'</span></div>';
 
-    // AGB
-    if(agbDate){
-        html+='<div class="amd2-dsgvo-row"><span>AGB akzeptiert</span><span class="amd2-dsgvo-ok">\u2713 '+fmtDate(agbDate)+'</span></div>';
-        html+='<div class="amd2-dsgvo-sub">IP: '+esc(agbIp)+' \u00b7 Version: '+esc(agbVersion)+'</div>';
+    // AGB & Datenschutz — eine Zeile
+    if(consentDate){
+        html+='<div class="amd2-dsgvo-row"><span>AGB & Datenschutz akzeptiert</span><span class="amd2-dsgvo-ok">\u2713 '+fmtDate(consentDate)+'</span></div>';
+        html+='<div class="amd2-dsgvo-sub">IP: '+esc(consentIp)+' \u00b7 Version: '+esc(consentVersion)+'</div>';
     }else{
-        html+='<div class="amd2-dsgvo-row"><span>AGB akzeptiert</span><span class="amd2-dsgvo-no">\u2717 Kein Nachweis</span></div>';
+        html+='<div class="amd2-dsgvo-row"><span>AGB & Datenschutz akzeptiert</span><span class="amd2-dsgvo-no">\u2717 Kein Nachweis</span></div>';
     }
 
-    // Datenschutz
-    if(dsDate){
-        html+='<div class="amd2-dsgvo-row"><span>Datenschutz akzeptiert</span><span class="amd2-dsgvo-ok">\u2713 '+fmtDate(dsDate)+'</span></div>';
-        html+='<div class="amd2-dsgvo-sub">IP: '+esc(dsIp)+' \u00b7 Version: '+esc(dsVersion)+'</div>';
+    // Push-Benachrichtigungen
+    if(pushDate){
+        html+='<div class="amd2-dsgvo-row"><span>Push-Benachrichtigungen</span><span class="amd2-dsgvo-ok">\u2713 '+fmtDate(pushDate)+'</span></div>';
+        if(pushIp) html+='<div class="amd2-dsgvo-sub">IP: '+esc(pushIp)+'</div>';
     }else{
-        html+='<div class="amd2-dsgvo-row"><span>Datenschutz akzeptiert</span><span class="amd2-dsgvo-no">\u2717 Kein Nachweis</span></div>';
+        html+='<div class="amd2-dsgvo-row"><span>Push-Benachrichtigungen</span><span class="amd2-dsgvo-no">\u2717 Nicht abonniert</span></div>';
     }
 
-    // Push
-    var push=dsgvo.push;
-    html+='<div class="amd2-dsgvo-row"><span>Push-Benachrichtigungen</span><span '+(push?'class="amd2-dsgvo-ok">\u2713 '+fmtDate(push.subscribed_at):'class="amd2-dsgvo-no">\u2717 Nicht abonniert')+'</span></div>';
     html+='<div class="amd2-dsgvo-row"><span>Letzter Login</span><span>'+fmtDate(login.last_login_at)+'</span></div>';
     html+='</div></div>';
 
@@ -235,6 +234,6 @@ function bindActions(mid,currentBadges,ov){
 
 function st(v,l){return '<div class="amd2-st"><div class="amd2-sv">'+esc(String(v))+'</div><div class="amd2-sl">'+esc(l)+'</div></div>'}
 function mi(l,v){return '<div class="amd2-mi"><span>'+esc(l)+'</span><strong>'+esc(String(v))+'</strong></div>'}
-function gm(icon,l,v){return '<div>'+icon+' <span style="opacity:.6">'+esc(l)+':</span> <strong>'+esc(String(v))+'</strong></div>'}
+function gm(icon,l,v){return '<div>'+icon+' <span style="opacity:.6">'+esc(l)+'</span> <strong>'+esc(String(v))+'</strong></div>'}
 
 })();
