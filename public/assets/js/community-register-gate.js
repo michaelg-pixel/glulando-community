@@ -1,7 +1,7 @@
 /**
- * glulando — Community Registration Gate v2.5
- * v2.5: Community-Screenshot als verschwommener Hintergrund (/assets/img/community-bg.jpg)
- * 20260414-v007
+ * glulando — Community Registration Gate v2.6
+ * v2.6: FIX — Background als eigenes div statt ::before, zuverlaessiger
+ * 20260414-v008
  */
 (function() {
 'use strict';
@@ -72,76 +72,49 @@ async function showRegisterGate() {
     var overlay = document.createElement('div');
     overlay.id = 'gl-reg-gate';
     overlay.innerHTML = '<style>' +
-        '#gl-reg-gate{position:fixed;inset:0;z-index:999999;' +
-        'display:flex;align-items:center;justify-content:center;padding:16px;' +
-        'overflow-y:auto;-webkit-overflow-scrolling:touch}' +
-        '#gl-reg-gate::before{content:"";position:fixed;inset:0;z-index:-1;' +
-        'background:url(/assets/img/community-bg.jpg) center/cover no-repeat;' +
-        'filter:blur(4px) brightness(.65);transform:scale(1.08)}' +
-
-        '.rg-card{max-width:400px;width:100%;background:rgba(255,255,255,.95);border-radius:20px;' +
-        'overflow:hidden;box-shadow:0 25px 60px rgba(0,0,0,.4),0 0 0 1px rgba(255,255,255,.1);' +
-        'animation:rgSlide .4s cubic-bezier(.16,1,.3,1)}' +
-        '.dark .rg-card{background:rgba(26,31,46,.95);color:#e2e8f0}' +
-        '@keyframes rgSlide{from{transform:translateY(30px) scale(.96);opacity:0}to{transform:translateY(0) scale(1);opacity:1}}' +
-
-        '.rg-header{background:linear-gradient(135deg,' + color + ',' + color + 'dd);' +
-        'padding:28px 24px 22px;text-align:center;position:relative;overflow:hidden}' +
-        '.rg-header::before{content:"";position:absolute;inset:0;' +
-        'background:radial-gradient(circle at 30% 20%,rgba(255,255,255,.15) 0%,transparent 60%)}' +
-        '.rg-header-logo{width:52px;height:52px;border-radius:14px;object-fit:cover;' +
-        'border:2px solid rgba(255,255,255,.3);margin-bottom:12px}' +
-        '.rg-header-icon{font-size:40px;margin-bottom:10px;display:block}' +
+        '#gl-reg-gate{position:fixed;inset:0;z-index:999999;display:flex;align-items:center;justify-content:center;padding:16px;overflow-y:auto;-webkit-overflow-scrolling:touch}' +
+        '.rg-bg{position:fixed;inset:0;z-index:999998;background:url(/assets/img/community-bg.jpg) center/cover no-repeat;filter:blur(4px) brightness(.65);transform:scale(1.08)}' +
+        '.rg-card{max-width:400px;width:100%;background:rgba(255,255,255,.96);border-radius:20px;overflow:hidden;box-shadow:0 25px 60px rgba(0,0,0,.4);animation:rgSlide .4s cubic-bezier(.16,1,.3,1);position:relative;z-index:1000000}' +
+        '.dark .rg-card{background:rgba(26,31,46,.96);color:#e2e8f0}' +
+        '@keyframes rgSlide{from{transform:translateY(30px) scale(.96);opacity:0}to{transform:none;opacity:1}}' +
+        '.rg-header{background:linear-gradient(135deg,' + color + ',' + color + 'dd);padding:28px 24px 22px;text-align:center;position:relative;overflow:hidden}' +
         '.rg-header h2{color:#fff;font-size:20px;font-weight:700;margin:0 0 4px;letter-spacing:-.3px}' +
         '.rg-header p{color:rgba(255,255,255,.8);font-size:13px;margin:0;line-height:1.4}' +
-
+        '.rg-header-icon{font-size:40px;margin-bottom:10px;display:block}' +
+        '.rg-header-logo{width:52px;height:52px;border-radius:14px;object-fit:cover;border:2px solid rgba(255,255,255,.3);margin-bottom:12px}' +
         '.rg-body{padding:24px}' +
         '.rg-row{display:flex;gap:10px;margin-bottom:14px}' +
-        '.rg-input{width:100%;padding:12px 14px;border:1.5px solid #e2e8f0;border-radius:10px;font-size:15px;' +
-        'background:#f8fafc;color:#1e293b;box-sizing:border-box;transition:all .2s}' +
+        '.rg-input{width:100%;padding:12px 14px;border:1.5px solid #e2e8f0;border-radius:10px;font-size:15px;background:#f8fafc;color:#1e293b;box-sizing:border-box;transition:all .2s}' +
         '.dark .rg-input{background:#0f172a;border-color:#334155;color:#e2e8f0}' +
         '.rg-input:focus{outline:none;border-color:' + color + ';background:#fff;box-shadow:0 0 0 3px ' + color + '18}' +
         '.rg-row .rg-input{flex:1;min-width:0}' +
-
         '.rg-check{display:flex;align-items:flex-start;gap:10px;margin-bottom:14px;font-size:13px;line-height:1.5;cursor:pointer;color:#475569}' +
-        '.dark .rg-check{color:#94a3b8}' +
         '.rg-check input[type=checkbox]{width:18px;height:18px;margin-top:1px;flex-shrink:0;accent-color:' + color + '}' +
         '.rg-check a{color:' + color + ';text-decoration:none;font-weight:500}' +
-
         '.rg-push-opt{background:linear-gradient(135deg,#eff6ff,#f0f9ff);border:1.5px solid #bfdbfe;border-radius:12px;padding:12px 14px;margin-bottom:18px}' +
-        '.dark .rg-push-opt{background:linear-gradient(135deg,#1e293b,#172554);border-color:#1e40af44}' +
         '.rg-push-opt .rg-check{margin:0;color:#1e40af;font-weight:500}' +
-
-        '.rg-btn{width:100%;padding:14px;border:none;border-radius:12px;font-size:16px;font-weight:700;' +
-        'cursor:pointer;color:#fff;transition:all .25s;background:linear-gradient(135deg,' + color + ',' + color + 'cc)}' +
+        '.rg-btn{width:100%;padding:14px;border:none;border-radius:12px;font-size:16px;font-weight:700;cursor:pointer;color:#fff;transition:all .25s;background:linear-gradient(135deg,' + color + ',' + color + 'cc)}' +
         '.rg-btn:hover{transform:translateY(-2px);box-shadow:0 8px 24px ' + color + '40}' +
         '.rg-btn:disabled{opacity:.5;cursor:not-allowed;transform:none;box-shadow:none}' +
-
         '.rg-err{color:#ef4444;font-size:13px;margin-bottom:12px;display:none;background:#fef2f2;border:1px solid #fecaca;border-radius:8px;padding:8px 12px}' +
         '.rg-footer{text-align:center;padding:0 24px 20px;font-size:12px;color:#94a3b8}' +
         '.rg-footer svg{vertical-align:middle;margin-right:4px}' +
         '@media(max-width:480px){.rg-card{max-width:100%;border-radius:16px}.rg-header{padding:24px 20px 18px}.rg-body{padding:20px}.rg-header h2{font-size:18px}}' +
         '</style>' +
-
+        '<div class="rg-bg"></div>' +
         '<div class="rg-card">' +
         '<div class="rg-header">' +
         (logo ? '<img class="rg-header-logo" src="' + esc(logo) + '" alt="">' : '<span class="rg-header-icon">\uD83D\uDE80</span>') +
         '<h2>Willkommen bei ' + esc(name) + '</h2>' +
-        '<p>Trag dich ein und erhalte exklusive Updates &amp; Launch-Angebote</p>' +
-        '</div>' +
+        '<p>Trag dich ein und erhalte exklusive Updates &amp; Launch-Angebote</p></div>' +
         '<div class="rg-body">' +
         '<div class="rg-err" id="rg-err"></div>' +
-        '<div class="rg-row">' +
-        '<input class="rg-input" id="rg-first" placeholder="Vorname *" autocomplete="given-name">' +
-        '<input class="rg-input" id="rg-last" placeholder="Nachname" autocomplete="family-name">' +
-        '</div>' +
+        '<div class="rg-row"><input class="rg-input" id="rg-first" placeholder="Vorname *" autocomplete="given-name"><input class="rg-input" id="rg-last" placeholder="Nachname" autocomplete="family-name"></div>' +
         '<input type="hidden" id="rg-ref" value="' + esc(ref) + '">' +
         '<label class="rg-check"><input type="checkbox" id="rg-tos"><span>Ich akzeptiere die <a href="/legal/tos" target="_blank">AGB</a> und <a href="/legal/privacy" target="_blank">Datenschutzerkl\u00e4rung</a>. *</span></label>' +
-        '<div class="rg-push-opt"><label class="rg-check"><input type="checkbox" id="rg-push"><span>\uD83D\uDD14 Push-Benachrichtigungen aktivieren, um nichts zu verpassen</span></label></div>' +
-        '<button class="rg-btn" id="rg-submit">Jetzt eintragen</button>' +
-        '</div>' +
-        '<div class="rg-footer"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0110 0v4"/></svg>Deine Daten sind sicher &middot; Kein Spam &middot; Jederzeit abmeldbar</div>' +
-        '</div>';
+        '<div class="rg-push-opt"><label class="rg-check"><input type="checkbox" id="rg-push"><span>\uD83D\uDD14 Push-Benachrichtigungen aktivieren</span></label></div>' +
+        '<button class="rg-btn" id="rg-submit">Jetzt eintragen</button></div>' +
+        '<div class="rg-footer"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0110 0v4"/></svg>Deine Daten sind sicher &middot; Kein Spam</div></div>';
     document.body.appendChild(overlay);
 
     setTimeout(function() { document.getElementById('rg-first')?.focus(); }, 400);
@@ -154,13 +127,10 @@ async function showRegisterGate() {
         var tos = document.getElementById('rg-tos').checked;
         var wantPush = document.getElementById('rg-push').checked;
         var refCode = document.getElementById('rg-ref').value || '';
-
         if (!first) { errEl.textContent = 'Bitte gib deinen Vornamen ein'; errEl.style.display = 'block'; return; }
-        if (!tos) { errEl.textContent = 'Bitte akzeptiere die AGB und Datenschutzerkl\u00e4rung'; errEl.style.display = 'block'; return; }
-
+        if (!tos) { errEl.textContent = 'Bitte akzeptiere die AGB'; errEl.style.display = 'block'; return; }
         var btn = this;
         btn.disabled = true; btn.textContent = 'Wird eingetragen\u2026';
-
         try {
             var payload = { first_name: first, last_name: last };
             if (refCode) payload.ref_code = refCode;
@@ -169,26 +139,17 @@ async function showRegisterGate() {
                 body: JSON.stringify(payload)
             });
             var data = await res.json();
-            if (!res.ok) {
-                errEl.textContent = data.message || 'Fehler bei der Registrierung';
-                errEl.style.display = 'block'; btn.disabled = false; btn.textContent = 'Jetzt eintragen'; return;
-            }
+            if (!res.ok) { errEl.textContent = data.message || 'Fehler'; errEl.style.display = 'block'; btn.disabled = false; btn.textContent = 'Jetzt eintragen'; return; }
             var token = data.data ? data.data.access_token : null;
-            var userData = data.data ? data.data : null;
             if (token) {
                 localStorage.setItem('gl_token', token);
-                if (typeof State !== 'undefined') { State.token = token; if (userData) State.user = { id: userData.user_id, name: userData.name }; }
+                if (typeof State !== 'undefined') { State.token = token; if (data.data) State.user = { id: data.data.user_id, name: data.data.name }; }
             }
             if (wantPush && token) { btn.textContent = 'Push wird aktiviert\u2026'; await subscribePush(token); }
             btn.textContent = '\u2705 Willkommen!';
             localStorage.setItem('gl_reg_gate_done', '1');
-            sessionStorage.removeItem('gl_ref_code');
-            overlay.style.transition = 'opacity .4s'; overlay.style.opacity = '0';
             setTimeout(function() { window.location.href = '/dashboard'; }, 600);
-        } catch (e) {
-            errEl.textContent = 'Netzwerkfehler \u2014 bitte erneut versuchen';
-            errEl.style.display = 'block'; btn.disabled = false; btn.textContent = 'Jetzt eintragen';
-        }
+        } catch (e) { errEl.textContent = 'Netzwerkfehler'; errEl.style.display = 'block'; btn.disabled = false; btn.textContent = 'Jetzt eintragen'; }
     });
 
     ['rg-first','rg-last'].forEach(function(id) {
@@ -205,8 +166,7 @@ function init() {
     var check = function() {
         attempts++;
         if (isLoggedIn()) return;
-        var currentPath = location.hash ? location.hash.replace('#', '') : location.pathname;
-        if (isBlockedPath(currentPath)) return;
+        if (isBlockedPath(location.hash ? location.hash.replace('#', '') : location.pathname)) return;
         if (attempts < 8) { setTimeout(check, 500); return; }
         showRegisterGate();
     };
@@ -215,11 +175,10 @@ function init() {
 
 window.addEventListener('hashchange', function() {
     var path = location.hash ? location.hash.replace('#', '') : location.pathname;
-    if (!isBlockedPath(path) && !isLoggedIn() && !localStorage.getItem('gl_reg_gate_done')) {
+    if (!isBlockedPath(path) && !isLoggedIn() && !localStorage.getItem('gl_reg_gate_done'))
         setTimeout(function() { if (!isLoggedIn()) showRegisterGate(); }, 1000);
-    }
 });
 
-if (document.readyState === 'loading') { document.addEventListener('DOMContentLoaded', function() { setTimeout(init, 300); }); }
-else { setTimeout(init, 300); }
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function() { setTimeout(init, 300); });
+else setTimeout(init, 300);
 })();
