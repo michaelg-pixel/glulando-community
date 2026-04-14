@@ -1,11 +1,8 @@
 /**
- * glulando — Community Registration Gate v2.2
- * v2.2: Popup zeigt sich auch auf /login und /dashboard (nach Auth-Redirect)
- *       ref_code Fallback aus sessionStorage wenn URL-Param verloren geht
- * Push-only Registrierung: Nur Name + AGB + Push.
- * Hidden Field: Affiliate ref_code aus URL oder sessionStorage.
- *
- * 20260414-v004
+ * glulando — Community Registration Gate v2.3
+ * v2.3: Premium-Design, Push nicht vorausgewaehlt,
+ *       Community im Hintergrund verschwommen sichtbar
+ * 20260414-v005
  */
 (function() {
 'use strict';
@@ -21,14 +18,12 @@ function isLoggedIn() {
     return !!localStorage.getItem('gl_token');
 }
 
-// Nur echte Admin-Bereiche ausschliessen — NICHT /login oder /dashboard
 function isBlockedPath(path) {
     return path.startsWith('/admin') || path.startsWith('/superadmin') ||
            path.startsWith('/signup') || path.startsWith('/reset-password') ||
            path.startsWith('/legal/');
 }
 
-// ref_code: 1. URL-Param  2. sessionStorage (gesetzt von registration-affiliate-ref.js)
 function getRefCode() {
     var p = new URLSearchParams(location.search);
     var ref = p.get('ref') || p.get('affiliate') || p.get('aff') || '';
@@ -37,11 +32,8 @@ function getRefCode() {
 }
 
 async function loadBranding() {
-    try {
-        var r = await fetch('/api/v1/platform/info');
-        var d = await r.json();
-        return d && d.data ? d.data : {};
-    } catch (e) { return {}; }
+    try { var r = await fetch('/api/v1/platform/info'); var d = await r.json(); return d && d.data ? d.data : {}; }
+    catch (e) { return {}; }
 }
 
 function esc(s) { var d = document.createElement('div'); d.textContent = s || ''; return d.innerHTML; }
@@ -52,13 +44,11 @@ async function subscribePush(token) {
         var perm = await Notification.requestPermission();
         if (perm !== 'granted') return false;
         var reg = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
-        var vr = await fetch('/api/v1/push/vapid-key');
-        var vd = await vr.json();
+        var vr = await fetch('/api/v1/push/vapid-key'); var vd = await vr.json();
         if (!vd.publicKey) return false;
         var pad = '='.repeat((4 - vd.publicKey.length % 4) % 4);
         var b64 = (vd.publicKey + pad).replace(/-/g, '+').replace(/_/g, '/');
-        var raw = atob(b64);
-        var arr = new Uint8Array(raw.length);
+        var raw = atob(b64); var arr = new Uint8Array(raw.length);
         for (var i = 0; i < raw.length; i++) arr[i] = raw.charCodeAt(i);
         var sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: arr });
         var json = sub.toJSON();
@@ -69,7 +59,7 @@ async function subscribePush(token) {
         });
         localStorage.setItem('gl_push_asked', 'yes');
         return true;
-    } catch (e) { console.warn('[RegGate] push error', e); return false; }
+    } catch (e) { return false; }
 }
 
 async function showRegisterGate() {
@@ -83,39 +73,78 @@ async function showRegisterGate() {
     var overlay = document.createElement('div');
     overlay.id = 'gl-reg-gate';
     overlay.innerHTML = '<style>' +
-        '#gl-reg-gate{position:fixed;inset:0;z-index:999999;background:rgba(0,0,0,.6);' +
-        'display:flex;align-items:center;justify-content:center;padding:16px;overflow-y:auto;' +
-        '-webkit-overflow-scrolling:touch;backdrop-filter:blur(4px)}' +
-        '.rg-card{max-width:400px;width:100%;background:#fff;border-radius:16px;padding:28px 24px;' +
-        'position:relative;animation:rgSlide .3s ease}' +
-        '.dark .rg-card{background:#1e293b;color:#e2e8f0}' +
-        '@keyframes rgSlide{from{transform:translateY(20px);opacity:0}to{transform:translateY(0);opacity:1}}' +
-        '.rg-logo{text-align:center;margin-bottom:16px}' +
-        '.rg-logo img{height:48px;border-radius:8px}' +
-        '.rg-title{font-size:20px;font-weight:700;text-align:center;margin-bottom:4px}' +
-        '.rg-sub{font-size:14px;color:#64748b;text-align:center;margin-bottom:20px;line-height:1.5}' +
-        '.dark .rg-sub{color:#94a3b8}' +
-        '.rg-input{width:100%;padding:12px 14px;border:1px solid #d1d5db;border-radius:10px;font-size:15px;' +
-        'margin-bottom:12px;background:transparent;color:inherit;box-sizing:border-box}' +
-        '.dark .rg-input{border-color:#475569}' +
-        '.rg-input:focus{outline:none;border-color:' + color + ';box-shadow:0 0 0 3px ' + color + '22}' +
-        '.rg-row{display:flex;gap:10px}' +
+        '#gl-reg-gate{position:fixed;inset:0;z-index:999999;' +
+        'background:rgba(15,23,42,.35);' +
+        'backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);' +
+        'display:flex;align-items:center;justify-content:center;padding:16px;' +
+        'overflow-y:auto;-webkit-overflow-scrolling:touch}' +
+
+        '.rg-card{max-width:400px;width:100%;background:#fff;border-radius:20px;' +
+        'overflow:hidden;box-shadow:0 25px 60px rgba(0,0,0,.3),0 0 0 1px rgba(255,255,255,.1);' +
+        'animation:rgSlide .4s cubic-bezier(.16,1,.3,1)}' +
+        '.dark .rg-card{background:#1a1f2e;color:#e2e8f0;' +
+        'box-shadow:0 25px 60px rgba(0,0,0,.5),0 0 0 1px rgba(255,255,255,.06)}' +
+        '@keyframes rgSlide{from{transform:translateY(30px) scale(.96);opacity:0}to{transform:translateY(0) scale(1);opacity:1}}' +
+
+        '.rg-header{background:linear-gradient(135deg,' + color + ',' + color + 'dd);' +
+        'padding:28px 24px 22px;text-align:center;position:relative;overflow:hidden}' +
+        '.rg-header::before{content:"";position:absolute;inset:0;' +
+        'background:radial-gradient(circle at 30% 20%,rgba(255,255,255,.15) 0%,transparent 60%)}' +
+        '.rg-header-logo{width:52px;height:52px;border-radius:14px;object-fit:cover;' +
+        'border:2px solid rgba(255,255,255,.3);margin-bottom:12px}' +
+        '.rg-header-icon{font-size:40px;margin-bottom:10px;display:block}' +
+        '.rg-header h2{color:#fff;font-size:20px;font-weight:700;margin:0 0 4px;letter-spacing:-.3px}' +
+        '.rg-header p{color:rgba(255,255,255,.8);font-size:13px;margin:0;line-height:1.4}' +
+
+        '.rg-body{padding:24px}' +
+        '.rg-row{display:flex;gap:10px;margin-bottom:14px}' +
+        '.rg-input{width:100%;padding:12px 14px;border:1.5px solid #e2e8f0;border-radius:10px;font-size:15px;' +
+        'background:#f8fafc;color:#1e293b;box-sizing:border-box;transition:all .2s}' +
+        '.dark .rg-input{background:#0f172a;border-color:#334155;color:#e2e8f0}' +
+        '.rg-input:focus{outline:none;border-color:' + color + ';background:#fff;' +
+        'box-shadow:0 0 0 3px ' + color + '18}' +
+        '.dark .rg-input:focus{background:#1e293b}' +
         '.rg-row .rg-input{flex:1;min-width:0}' +
-        '.rg-check{display:flex;align-items:flex-start;gap:10px;margin-bottom:12px;font-size:13px;cursor:pointer}' +
-        '.rg-check input{width:18px;height:18px;margin-top:1px;flex-shrink:0;accent-color:' + color + '}' +
-        '.rg-btn{width:100%;padding:14px;border:none;border-radius:10px;font-size:16px;font-weight:700;' +
-        'cursor:pointer;color:#fff;background:' + color + ';transition:all .2s;margin-top:4px}' +
-        '.rg-btn:hover{filter:brightness(1.1);transform:translateY(-1px)}' +
-        '.rg-btn:disabled{opacity:.5;cursor:not-allowed;transform:none}' +
-        '.rg-err{color:#ef4444;font-size:13px;margin-bottom:10px;display:none}' +
-        '.rg-push-box{background:#f0f9ff;border:1px solid #bae6fd;border-radius:10px;padding:12px 14px;margin-bottom:14px}' +
-        '.dark .rg-push-box{background:#1e3a5f;border-color:#2563eb44}' +
-        '@media(max-width:480px){.rg-card{padding:24px 18px;border-radius:12px}.rg-title{font-size:18px}}' +
+
+        '.rg-check{display:flex;align-items:flex-start;gap:10px;margin-bottom:14px;' +
+        'font-size:13px;line-height:1.5;cursor:pointer;color:#475569}' +
+        '.dark .rg-check{color:#94a3b8}' +
+        '.rg-check input[type=checkbox]{width:18px;height:18px;margin-top:1px;flex-shrink:0;' +
+        'accent-color:' + color + ';border-radius:4px}' +
+        '.rg-check a{color:' + color + ';text-decoration:none;font-weight:500}' +
+        '.rg-check a:hover{text-decoration:underline}' +
+
+        '.rg-push-opt{background:linear-gradient(135deg,#eff6ff,#f0f9ff);' +
+        'border:1.5px solid #bfdbfe;border-radius:12px;padding:12px 14px;margin-bottom:18px}' +
+        '.dark .rg-push-opt{background:linear-gradient(135deg,#1e293b,#172554);border-color:#1e40af44}' +
+        '.rg-push-opt .rg-check{margin:0;color:#1e40af;font-weight:500}' +
+        '.dark .rg-push-opt .rg-check{color:#93c5fd}' +
+
+        '.rg-btn{width:100%;padding:14px;border:none;border-radius:12px;font-size:16px;font-weight:700;' +
+        'cursor:pointer;color:#fff;transition:all .25s;position:relative;overflow:hidden;' +
+        'background:linear-gradient(135deg,' + color + ',' + color + 'cc)}' +
+        '.rg-btn:hover{transform:translateY(-2px);box-shadow:0 8px 24px ' + color + '40}' +
+        '.rg-btn:active{transform:translateY(0)}' +
+        '.rg-btn:disabled{opacity:.5;cursor:not-allowed;transform:none;box-shadow:none}' +
+
+        '.rg-err{color:#ef4444;font-size:13px;margin-bottom:12px;display:none;' +
+        'background:#fef2f2;border:1px solid #fecaca;border-radius:8px;padding:8px 12px}' +
+        '.dark .rg-err{background:#451a1a;border-color:#7f1d1d}' +
+
+        '.rg-footer{text-align:center;padding:0 24px 20px;font-size:12px;color:#94a3b8}' +
+        '.rg-footer svg{vertical-align:middle;margin-right:4px}' +
+
+        '@media(max-width:480px){.rg-card{max-width:100%;border-radius:16px}' +
+        '.rg-header{padding:24px 20px 18px}.rg-body{padding:20px}.rg-header h2{font-size:18px}}' +
         '</style>' +
+
         '<div class="rg-card">' +
-        (logo ? '<div class="rg-logo"><img src="' + esc(logo) + '" alt=""></div>' : '') +
-        '<div class="rg-title">Willkommen bei ' + esc(name) + '</div>' +
-        '<div class="rg-sub">Trag dich ein und verpasse keine Updates, exklusive Inhalte und Launch-Angebote.</div>' +
+        '<div class="rg-header">' +
+        (logo ? '<img class="rg-header-logo" src="' + esc(logo) + '" alt="">' : '<span class="rg-header-icon">\uD83D\uDE80</span>') +
+        '<h2>Willkommen bei ' + esc(name) + '</h2>' +
+        '<p>Trag dich ein und erhalte exklusive Updates &amp; Launch-Angebote</p>' +
+        '</div>' +
+        '<div class="rg-body">' +
         '<div class="rg-err" id="rg-err"></div>' +
         '<div class="rg-row">' +
         '<input class="rg-input" id="rg-first" placeholder="Vorname *" autocomplete="given-name">' +
@@ -123,19 +152,26 @@ async function showRegisterGate() {
         '</div>' +
         '<input type="hidden" id="rg-ref" value="' + esc(ref) + '">' +
         '<label class="rg-check">' +
-        '<input type="checkbox" id="rg-tos" required>' +
-        '<span>Ich akzeptiere die <a href="/legal/tos" target="_blank" style="color:' + color + '">AGB</a> ' +
-        'und <a href="/legal/privacy" target="_blank" style="color:' + color + '">Datenschutzerkl\u00e4rung</a>. *</span>' +
+        '<input type="checkbox" id="rg-tos">' +
+        '<span>Ich akzeptiere die <a href="/legal/tos" target="_blank">AGB</a> und ' +
+        '<a href="/legal/privacy" target="_blank">Datenschutzerkl\u00e4rung</a>. *</span>' +
         '</label>' +
-        '<div class="rg-push-box">' +
-        '<label class="rg-check" style="margin-bottom:0">' +
-        '<input type="checkbox" id="rg-push" checked>' +
+        '<div class="rg-push-opt">' +
+        '<label class="rg-check">' +
+        '<input type="checkbox" id="rg-push">' +
         '<span>\uD83D\uDD14 Push-Benachrichtigungen aktivieren, um nichts zu verpassen</span>' +
-        '</label>' +
+        '</label></div>' +
+        '<button class="rg-btn" id="rg-submit">Jetzt eintragen</button>' +
         '</div>' +
-        '<button class="rg-btn" id="rg-submit">\uD83D\uDE80 Jetzt eintragen</button>' +
+        '<div class="rg-footer">' +
+        '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">' +
+        '<rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0110 0v4"/></svg>' +
+        'Deine Daten sind sicher &middot; Kein Spam &middot; Jederzeit abmeldbar</div>' +
         '</div>';
     document.body.appendChild(overlay);
+
+    // Auto-Focus
+    setTimeout(function() { document.getElementById('rg-first')?.focus(); }, 400);
 
     document.getElementById('rg-submit').addEventListener('click', async function() {
         var errEl = document.getElementById('rg-err');
@@ -147,48 +183,34 @@ async function showRegisterGate() {
         var refCode = document.getElementById('rg-ref').value || '';
 
         if (!first) { errEl.textContent = 'Bitte gib deinen Vornamen ein'; errEl.style.display = 'block'; return; }
-        if (!tos) { errEl.textContent = 'Bitte akzeptiere die AGB'; errEl.style.display = 'block'; return; }
+        if (!tos) { errEl.textContent = 'Bitte akzeptiere die AGB und Datenschutzerkl\u00e4rung'; errEl.style.display = 'block'; return; }
 
         var btn = this;
-        btn.disabled = true;
-        btn.textContent = '\u23F3 Wird eingetragen...';
+        btn.disabled = true; btn.textContent = 'Wird eingetragen\u2026';
 
         try {
             var payload = { first_name: first, last_name: last };
             if (refCode) payload.ref_code = refCode;
-
             var res = await fetch('/api/v1/push/register', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(payload)
             });
             var data = await res.json();
-
             if (!res.ok) {
                 errEl.textContent = data.message || 'Fehler bei der Registrierung';
-                errEl.style.display = 'block';
-                btn.disabled = false;
-                btn.textContent = '\uD83D\uDE80 Jetzt eintragen';
-                return;
+                errEl.style.display = 'block'; btn.disabled = false; btn.textContent = 'Jetzt eintragen'; return;
             }
-
             var token = data.data ? data.data.access_token : null;
-
-            if (wantPush && token) {
-                btn.textContent = '\uD83D\uDD14 Push wird aktiviert...';
-                await subscribePush(token);
-            }
-
-            btn.textContent = '\u2705 Eingetragen!';
+            if (wantPush && token) { btn.textContent = 'Push wird aktiviert\u2026'; await subscribePush(token); }
+            btn.textContent = '\u2705 Willkommen!';
             localStorage.setItem('gl_reg_gate_done', '1');
             sessionStorage.removeItem('gl_ref_code');
-            setTimeout(function() { overlay.remove(); }, 1000);
-
+            overlay.style.transition = 'opacity .4s';
+            overlay.style.opacity = '0';
+            setTimeout(function() { overlay.remove(); }, 400);
         } catch (e) {
             errEl.textContent = 'Netzwerkfehler \u2014 bitte erneut versuchen';
-            errEl.style.display = 'block';
-            btn.disabled = false;
-            btn.textContent = '\uD83D\uDE80 Jetzt eintragen';
+            errEl.style.display = 'block'; btn.disabled = false; btn.textContent = 'Jetzt eintragen';
         }
     });
 
@@ -202,13 +224,8 @@ async function showRegisterGate() {
 
 function init() {
     if (localStorage.getItem('gl_reg_gate_done')) return;
-
     var path = location.hash ? location.hash.replace('#', '') : location.pathname;
-
-    // Nur echte Admin/SuperAdmin-Bereiche blockieren
     if (isBlockedPath(path)) return;
-
-    // /login, /dashboard, /register, / → Popup erlaubt
     var attempts = 0;
     var check = function() {
         attempts++;
@@ -224,15 +241,11 @@ function init() {
 window.addEventListener('hashchange', function() {
     var path = location.hash ? location.hash.replace('#', '') : location.pathname;
     if (!isBlockedPath(path) && !isLoggedIn() && !localStorage.getItem('gl_reg_gate_done')) {
-        setTimeout(function() {
-            if (!isLoggedIn()) showRegisterGate();
-        }, 1000);
+        setTimeout(function() { if (!isLoggedIn()) showRegisterGate(); }, 1000);
     }
 });
 
 if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', function() { setTimeout(init, 300); });
-} else {
-    setTimeout(init, 300);
-}
+} else { setTimeout(init, 300); }
 })();
