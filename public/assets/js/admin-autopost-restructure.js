@@ -1,14 +1,14 @@
 /**
- * admin-autopost-restructure.js v3.1
- * v3.1: FIX - tab bar placed outside panels so it remains visible on switch
- * v3.0: Robust 3-tab system with polling
+ * admin-autopost-restructure.js v3.2
+ * v3.2: FIX - tab text uses fixed dark colors for readability (not var(--primary))
+ * v3.1: tab bar outside panels
  */
 (function(){
 'use strict';
 
 if(!document.getElementById('ap-tabs-css')){
  var s=document.createElement('style');s.id='ap-tabs-css';
- s.textContent='.ap-tabs{display:flex;gap:0;border-bottom:2px solid var(--border);margin-bottom:16px;overflow-x:auto;-webkit-overflow-scrolling:touch}.ap-tab{padding:10px 18px;font-size:14px;font-weight:600;cursor:pointer;border:none;background:none;color:var(--text-muted,#888);white-space:nowrap;border-bottom:2px solid transparent;margin-bottom:-2px;transition:all .2s}.ap-tab.active{color:var(--primary,#6366f1);border-bottom-color:var(--primary,#6366f1)}.ap-tab-panel{display:none}.ap-tab-panel.active{display:block}@media(max-width:600px){.ap-tab{padding:8px 12px;font-size:13px}}';
+ s.textContent='.ap-tabs{display:flex;gap:0;border-bottom:2px solid var(--border,#e2e8f0);margin-bottom:16px;overflow-x:auto;-webkit-overflow-scrolling:touch}.ap-tab{padding:10px 18px;font-size:14px;font-weight:600;cursor:pointer;border:none;background:none;color:#64748b;white-space:nowrap;border-bottom:2px solid transparent;margin-bottom:-2px;transition:all .2s}.ap-tab:hover{color:#334155}.ap-tab.active{color:#1e293b;border-bottom-color:var(--primary,#6366f1)}.ap-tab-panel{display:none}.ap-tab-panel.active{display:block}@media(max-width:600px){.ap-tab{padding:8px 12px;font-size:13px}}';
  document.head.appendChild(s);
 }
 
@@ -38,27 +38,20 @@ function inject(){
  if(document.getElementById('ap-tab-bar'))return;
  done=true;
 
- /* Create tab bar */
  var bar=document.createElement('div');bar.id='ap-tab-bar';bar.className='ap-tabs';
  bar.innerHTML='<button class="ap-tab active" data-tab="autopost">\ud83d\udcdd AutoPost</button><button class="ap-tab" data-tab="fakemembers">\ud83d\udc65 Fake Members</button><button class="ap-tab" data-tab="experten">\ud83e\uddd1\u200d\ud83d\udcbb KI-Experten</button>';
 
- /* Create panels */
  var pAuto=document.createElement('div');pAuto.id='panel-autopost';pAuto.className='ap-tab-panel active';
  var pFake=document.createElement('div');pFake.id='panel-fakemembers';pFake.className='ap-tab-panel';
  pFake.innerHTML='<p style="padding:20px;color:#888">Lade Fake Members...</p>';
  var pExp=document.createElement('div');pExp.id='panel-experten';pExp.className='ap-tab-panel';
 
- /* Find header (title + buttons) to keep above tabs */
  var header=el.querySelector('.page-title')?.closest('div');
  var headerEl=null;
- if(header){
-  headerEl=header;
- }
+ if(header)headerEl=header;
 
- /* Move ALL existing content into autopost panel */
  while(el.firstChild)pAuto.appendChild(el.firstChild);
 
- /* Build structure: header -> tabs -> panels (all in el, not nested) */
  if(headerEl){
   pAuto.removeChild(headerEl);
   el.appendChild(headerEl);
@@ -68,9 +61,7 @@ function inject(){
  el.appendChild(pFake);
  el.appendChild(pExp);
 
- /* Bind tab clicks */
  bar.querySelectorAll('.ap-tab').forEach(function(t){t.onclick=function(){switchTab(t.dataset.tab);};});
-
  watchForFakeMembers();
 }
 
