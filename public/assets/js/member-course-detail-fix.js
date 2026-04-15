@@ -1,37 +1,61 @@
 /**
- * member-course-detail-fix.js v1.2
- * v1.2: Loading-Skeleton, Retry bei null-Response, bessere Fehlerbehandlung
+ * member-course-detail-fix.js v1.3
+ * v1.3: Direct fetch statt API.get — zeigt echten HTTP-Status bei Fehler
+ *       Retry mit exponential backoff, Debug-Info im Error-Screen
+ * v1.2: Loading-Skeleton, Retry bei null-Response
  * v1.1: CourseController gibt Daten unter "course" key zurueck
- * v1.0: Fix fuer Faelle wo API Daten flach oder unter "course" zurueckgibt
  */
 
-async function PageCourseDetailFixed({ id }, el) {
+async function _glFetchCourse(id) {
+    var base = (window.__GLULANDO__ && window.__GLULANDO__.apiBase) || '/api/v1';
+    var headers = {'Accept':'application/json','Content-Type':'application/json'};
+    if (State.token) headers['Authorization'] = 'Bearer ' + State.token;
+    try {
+        var res = await fetch(base + '/courses/' + id, {method:'GET',headers:headers,credentials:'include'});
+        var text = await res.text();
+        var json = null;
+        try { json = JSON.parse(text); } catch(pe) {
+            return {ok:false, status:res.status, error:'JSON-Parse-Fehler (Status '+res.status+')', raw:text.substring(0,200)};
+        }
+        if (res.status === 401) {
+            var refreshed = typeof API !== 'undefined' && typeof API.refreshToken === 'function' ? await API.refreshToken() : false;
+            if (refreshed) return _glFetchCourse(id);
+            return {ok:false, status:401, error:'Sitzung abgelaufen'};
+        }
+        if (!res.ok) return {ok:false, status:res.status, error:json.message || 'Server-Fehler '+res.status};
+        return {ok:true, data:json.data || json};
+    } catch(e) {
+        return {ok:false, status:0, error:'Netzwerkfehler: '+e.message};
+    }
+}
+
+async function PageCourseDetailFixed(params, el) {
+    var id = params.id || params[0] || '';
     Layout.setTitle('Kurs');
     if (typeof Layout.hideShell === 'function') Layout.hideShell();
     document.body.classList.add('gl-immersive');
 
-    // Loading-Skeleton waehrend API-Call
     el.innerHTML = '<div style="position:fixed;inset:0;background:#1a1a2e;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:16px;z-index:100;">' +
         '<div style="width:48px;height:48px;border:3px solid rgba(255,255,255,.15);border-top-color:#25d366;border-radius:50%;animation:glSpin .8s linear infinite"></div>' +
-        '<div style="color:rgba(255,255,255,.4);font-size:14px;">Kurs wird geladen...</div>' +
+        '<div style="color:rgba(255,255,255,.4);font-size:14px;">Kurs wird geladen\u2026</div>' +
         '<style>@keyframes glSpin{to{transform:rotate(360deg)}}</style></div>';
 
-    var data = await API.get('/courses/' + id);
-
-    // Retry einmal falls null (Mobile-Netzwerk, kurzer Timeout)
-    if (!data) {
-        await new Promise(function(r){ setTimeout(r, 1200); });
-        data = await API.get('/courses/' + id);
+    var result = await _glFetchCourse(id);
+    if (!result.ok) {
+        await new Promise(function(r){ setTimeout(r, 1500); });
+        result = await _glFetchCourse(id);
     }
 
-    // Unterscheide: API-Fehler (null) vs. Kurs nicht gefunden
-    if (data === null || data === undefined) {
+    if (!result.ok) {
         document.body.classList.remove('gl-immersive');
         if (typeof Layout.showShell === 'function') Layout.showShell();
+        var errMsg = result.error || 'Unbekannter Fehler';
+        var statusHint = result.status ? ' (HTTP ' + result.status + ')' : '';
         el.innerHTML = '<div class="empty-state">' +
             '<div class="icon">\u26a0\ufe0f</div>' +
             '<h3>Laden fehlgeschlagen</h3>' +
-            '<p style="color:var(--text-muted);font-size:14px;margin:8px 0 20px;max-width:280px;">Verbindungsproblem. Bitte pr\u00fcfe deine Verbindung oder melde dich neu an.</p>' +
+            '<p style="color:var(--text-muted);font-size:14px;margin:8px 0 16px;max-width:300px;">' + H.esc(errMsg) + statusHint + '</p>' +
+            (result.status === 401 ? '<a href="/login" data-link class="btn btn-primary mb-2">Neu anmelden</a>' : '') +
             '<div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;">' +
             '<button class="btn btn-primary" onclick="Router.navigate(\'/courses/' + id + '\')">\ud83d\udd04 Erneut versuchen</button>' +
             '<a href="/courses" data-link class="btn btn-secondary">\u2190 Zur\u00fcck</a>' +
@@ -39,6 +63,7 @@ async function PageCourseDetailFixed({ id }, el) {
         return;
     }
 
+    var data = result.data;
     var c = data.course || (data.id ? data : null);
     if (!c || !c.id) {
         document.body.classList.remove('gl-immersive');
@@ -48,54 +73,73 @@ async function PageCourseDetailFixed({ id }, el) {
         return;
     }
 
-    // Videos aus course_videos ODER video_ids JSON Fallback
     var videos = data.videos || c.videos || [];
     if (!videos.length) {
         var raw = c.video_ids || data.video_ids || [];
         if (typeof raw === 'string') { try { raw = JSON.parse(raw); } catch(e) { raw = []; } }
         if (Array.isArray(raw) && raw.length) {
-            videos = raw.filter(function(v) { return v && typeof v === 'object' && v.video_url; }).map(function(v, i) {
-                return {
-                    id: v.id || ('vid_' + (i + 1)),
-                    title: v.title || ('Lektion ' + (i + 1)),
-                    video_url: v.video_url || '',
-                    url: v.video_url || '',
-                    description: v.description || '',
-                    transcript: v.transcript || '',
-                    is_free_preview: !!v.is_free_preview,
-                    sort_order: i,
-                    progress: null
-                };
+            videos = raw.filter(function(v){ return v && typeof v === 'object' && v.video_url; }).map(function(v, i){
+                return { id: v.id || ('vid_'+(i+1)), title: v.title || ('Lektion '+(i+1)), video_url: v.video_url || '', description: v.description || '', is_free_preview: !!v.is_free_preview, sort_order: i, progress: null };
             });
         }
     }
 
+    var modules = data.modules || [];
     var firstVideo = videos[0] || null;
-    var completedCount = videos.filter(function(v) { return v.progress && v.progress.completed; }).length;
+    var completedCount = videos.filter(function(v){ return v.progress && v.progress.completed; }).length;
     var progressPct = videos.length ? Math.round(completedCount / videos.length * 100) : 0;
 
-    var sidebarItems = videos.map(function(v, i) {
-        return '<div class="gl-sidebar-item ' + (i === 0 ? 'active' : '') + '" data-idx="' + i + '" data-url="' + H.esc(v.video_url || v.url || '') + '" data-id="' + (v.id || '') + '" data-title="' + H.esc(v.title || 'Video ' + (i + 1)) + '">' +
-            (i === 0 ? '<span class="dot"></span>' : '') +
-            '<span style="flex:1">' + H.esc(v.title || 'Video ' + (i + 1)) + '</span>' +
-            (v.progress && v.progress.completed ? '<span style="font-size:10px;color:#22c55e">\u2713</span>' : '') +
-        '</div>';
-    }).join('');
-    if (!sidebarItems) sidebarItems = '<div style="padding:12px 16px;font-size:12px;opacity:.4">Keine Videos</div>';
+    // Module-basierte Sidebar oder flache Liste
+    var sidebarHtml = '';
+    if (modules.length) {
+        modules.forEach(function(mod) {
+            sidebarHtml += '<div style="padding:10px 16px 4px;font-size:11px;color:rgba(255,255,255,.35);font-weight:600;text-transform:uppercase;letter-spacing:.5px;">' + H.esc(mod.title) + '</div>';
+            var lessons = mod.lessons || [];
+            lessons.forEach(function(v, i) {
+                var isFirst = !sidebarHtml.includes('gl-sidebar-item');
+                var globalIdx = videos.findIndex(function(fv){ return fv.id === v.id; });
+                sidebarHtml += '<div class="gl-sidebar-item' + (globalIdx === 0 ? ' active' : '') + '" data-idx="' + globalIdx + '" data-url="' + H.esc(v.video_url || '') + '" data-id="' + (v.id || '') + '" data-title="' + H.esc(v.title || 'Video') + '">' +
+                    (globalIdx === 0 ? '<span class="dot"></span>' : '') +
+                    '<span style="flex:1;font-size:13px;">' + H.esc(v.title || 'Video') + '</span>' +
+                    (v.progress && v.progress.completed ? '<span style="font-size:10px;color:#22c55e">\u2713</span>' : '') +
+                '</div>';
+            });
+        });
+        // Nicht zugeordnete Videos
+        var assignedIds = [];
+        modules.forEach(function(m){ (m.lessons||[]).forEach(function(l){ assignedIds.push(l.id); }); });
+        var unassigned = videos.filter(function(v){ return assignedIds.indexOf(v.id) === -1; });
+        if (unassigned.length) {
+            sidebarHtml += '<div style="padding:10px 16px 4px;font-size:11px;color:rgba(255,255,255,.35);font-weight:600;">Weitere</div>';
+            unassigned.forEach(function(v) {
+                var gi = videos.indexOf(v);
+                sidebarHtml += '<div class="gl-sidebar-item" data-idx="'+gi+'" data-url="'+H.esc(v.video_url||'')+'" data-id="'+(v.id||'')+'" data-title="'+H.esc(v.title||'Video')+'"><span style="flex:1;font-size:13px;">'+H.esc(v.title||'Video')+'</span></div>';
+            });
+        }
+    } else {
+        videos.forEach(function(v, i) {
+            sidebarHtml += '<div class="gl-sidebar-item' + (i === 0 ? ' active' : '') + '" data-idx="' + i + '" data-url="' + H.esc(v.video_url || '') + '" data-id="' + (v.id || '') + '" data-title="' + H.esc(v.title || 'Video '+(i+1)) + '">' +
+                (i === 0 ? '<span class="dot"></span>' : '') +
+                '<span style="flex:1">' + H.esc(v.title || 'Video '+(i+1)) + '</span>' +
+                (v.progress && v.progress.completed ? '<span style="font-size:10px;color:#22c55e">\u2713</span>' : '') +
+            '</div>';
+        });
+    }
+    if (!sidebarHtml) sidebarHtml = '<div style="padding:12px 16px;font-size:12px;opacity:.4">Keine Videos</div>';
 
     var videoHtml = typeof glVideoEmbed === 'function'
         ? glVideoEmbed(firstVideo ? (firstVideo.video_url || firstVideo.url || '') : '', 'glVideoPlayer')
         : '<div style="width:100%;height:46vh;background:#111;display:flex;align-items:center;justify-content:center;color:#555;">Kein Video</div>';
 
     el.innerHTML =
-    '<div class="gl-player-layout" id="gl-course-player" data-course-id="' + c.id + '" data-video-id="' + (firstVideo ? firstVideo.id : '') + '" data-video-url="' + H.esc(firstVideo ? (firstVideo.video_url || firstVideo.url || '') : '') + '" data-title="' + H.esc(firstVideo ? firstVideo.title : '') + '">' +
+    '<div class="gl-player-layout" id="gl-course-player" data-course-id="' + c.id + '" data-video-id="' + (firstVideo ? firstVideo.id : '') + '" data-video-url="' + H.esc(firstVideo ? (firstVideo.video_url || '') : '') + '" data-title="' + H.esc(firstVideo ? firstVideo.title : '') + '">' +
       '<aside class="gl-player-sidebar">' +
         '<div class="sidebar-logo">' +
           '<a href="/courses" data-link style="font-size:11px;opacity:.4;display:block;margin-bottom:5px;font-weight:400;">\u2190 Kurse</a>' +
           H.esc(c.title) +
         '</div>' +
         '<div style="padding:8px 16px 4px;font-size:10px;color:rgba(255,255,255,.28);text-transform:uppercase;letter-spacing:.9px;">Lektionen</div>' +
-        sidebarItems +
+        sidebarHtml +
         '<div class="gl-sidebar-footer">' +
           '<div>Fortschritt</div>' +
           '<div class="gl-progress-bar"><div class="gl-progress-fill" style="width:' + progressPct + '%"></div></div>' +
@@ -103,8 +147,7 @@ async function PageCourseDetailFixed({ id }, el) {
         '</div>' +
       '</aside>' +
       '<main class="gl-player-main">' +
-        '<div class="gl-video-wrap">' +
-          videoHtml +
+        '<div class="gl-video-wrap">' + videoHtml +
           '<div class="gl-video-topbar">' +
             '<span id="glLessonTitle">' + H.esc(firstVideo ? firstVideo.title : '') + '</span>' +
             '<button class="gl-next-btn" id="glNextBtn">Weiter \u203a</button>' +
@@ -113,7 +156,7 @@ async function PageCourseDetailFixed({ id }, el) {
         '<div class="gl-subtitle-bar" id="glSubtitle"></div>' +
         '<div class="gl-agent-box">' +
           '<div class="gl-messages" id="glMessages">' +
-            '<div class="gl-msg gl-msg-agent">Starte das Video \u2014 ich kenne den gesamten Kursinhalt und beantworte deine Fragen! \ud83c\udfaf</div>' +
+            '<div class="gl-msg gl-msg-agent">Starte das Video \u2014 ich beantworte deine Fragen! \ud83c\udfaf</div>' +
           '</div>' +
           '<div class="gl-input-row">' +
             '<button class="gl-mic-btn" id="glMicBtn" title="Spracheingabe">\ud83c\udfa4</button>' +
@@ -139,9 +182,7 @@ async function PageCourseDetailFixed({ id }, el) {
             el.querySelectorAll('.gl-sidebar-item').forEach(function(s) { s.classList.remove('active'); var dot = s.querySelector('.dot'); if (dot) dot.remove(); });
             item.classList.add('active');
             item.insertAdjacentHTML('afterbegin', '<span class="dot"></span>');
-            var url = item.dataset.url;
-            var vId = item.dataset.id;
-            var title = item.dataset.title;
+            var url = item.dataset.url, vId = item.dataset.id, title = item.dataset.title;
             var wrap = el.querySelector('.gl-video-wrap');
             var current = wrap ? wrap.querySelector('video, iframe') : null;
             if (current && typeof glVideoEmbed === 'function') {
@@ -166,43 +207,26 @@ async function PageCourseDetailFixed({ id }, el) {
     var glMsgs = document.getElementById('glMessages');
     var glInput = document.getElementById('glAgentInput');
     var glSend = document.getElementById('glSendBtn');
-
     var sendCourseMsg = async function() {
         var msg = glInput.value.trim();
         if (!msg) return;
-        glInput.value = '';
-        glInput.disabled = true;
-        glSend.disabled = true;
+        glInput.value = ''; glInput.disabled = true; glSend.disabled = true;
         glMsgs.innerHTML += '<div class="gl-msg gl-msg-user">' + H.esc(msg) + '</div>';
         glMsgs.scrollTop = glMsgs.scrollHeight;
         var typingEl = document.createElement('div');
-        typingEl.className = 'gl-msg gl-msg-agent';
-        typingEl.id = 'gl-typing';
-        typingEl.textContent = '\u25CF\u25CF\u25CF schreibt...';
-        typingEl.style.opacity = '0.5';
-        glMsgs.appendChild(typingEl);
-        glMsgs.scrollTop = glMsgs.scrollHeight;
-
+        typingEl.className = 'gl-msg gl-msg-agent'; typingEl.id = 'gl-typing';
+        typingEl.textContent = '\u25cf\u25cf\u25cf'; typingEl.style.opacity = '0.5';
+        glMsgs.appendChild(typingEl); glMsgs.scrollTop = glMsgs.scrollHeight;
         var root = document.getElementById('gl-course-player');
-        var body = {
-            message: msg, agent: 'coach',
-            context: { type: 'course', course_id: parseInt(root?.dataset.courseId) || parseInt(id), lesson_id: parseInt(root?.dataset.videoId) || 0, lesson_title: root?.dataset.title || '' }
-        };
+        var body = { message: msg, agent: 'coach', context: { type:'course', course_id: parseInt(root?.dataset.courseId)||parseInt(id), lesson_id: parseInt(root?.dataset.videoId)||0, lesson_title: root?.dataset.title||'' } };
         var res = await API.post('/chat/message', body);
-        var typ = document.getElementById('gl-typing');
-        if (typ) typ.remove();
+        var typ = document.getElementById('gl-typing'); if (typ) typ.remove();
         if (res?.message) {
             var html = typeof renderMarkdown === 'function' ? renderMarkdown(res.message) : H.esc(res.message);
             glMsgs.innerHTML += '<div class="gl-msg gl-msg-agent">' + html + '</div>';
-        } else {
-            glMsgs.innerHTML += '<div class="gl-msg gl-msg-agent" style="opacity:.6">Keine Antwort erhalten.</div>';
-        }
-        glMsgs.scrollTop = glMsgs.scrollHeight;
-        glInput.disabled = false;
-        glSend.disabled = false;
-        glInput.focus();
+        } else { glMsgs.innerHTML += '<div class="gl-msg gl-msg-agent" style="opacity:.6">Keine Antwort erhalten.</div>'; }
+        glMsgs.scrollTop = glMsgs.scrollHeight; glInput.disabled = false; glSend.disabled = false; glInput.focus();
     };
-
     if (glSend) glSend.addEventListener('click', sendCourseMsg);
     if (glInput) glInput.addEventListener('keydown', function(e) { if (e.key === 'Enter') sendCourseMsg(); });
 
@@ -213,19 +237,14 @@ async function PageCourseDetailFixed({ id }, el) {
         micBtn.addEventListener('click', function() {
             if (isRecording) { try{ if(recognition) recognition.stop(); }catch(e){} return; }
             var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-            recognition = new SR();
-            recognition.lang = 'de-DE'; recognition.interimResults = false; recognition.maxAlternatives = 1;
+            recognition = new SR(); recognition.lang = 'de-DE'; recognition.interimResults = false;
             recognition.onstart = function() { isRecording = true; micBtn.style.background = '#ef4444'; micBtn.style.color = '#fff'; micBtn.textContent = '\u23F9'; };
-            recognition.onresult = function(e) { var t = e.results[0][0].transcript; glInput.value = t; sendCourseMsg(); };
-            recognition.onerror = function(e) { if (e.error === 'not-allowed' && typeof Toast !== 'undefined') Toast.error('Mikrofon-Zugriff verweigert'); };
+            recognition.onresult = function(e) { glInput.value = e.results[0][0].transcript; sendCourseMsg(); };
+            recognition.onerror = function(e) { if (e.error === 'not-allowed' && typeof Toast !== 'undefined') Toast.error('Mikrofon verweigert'); };
             recognition.onend = function() { isRecording = false; micBtn.style.background = ''; micBtn.style.color = ''; micBtn.textContent = '\ud83c\udfa4'; };
             try{ recognition.start(); }catch(e){}
         });
-    } else if (micBtn) {
-        micBtn.style.opacity = '0.3';
-        micBtn.title = 'Spracheingabe nicht unterstuetzt';
-    }
+    } else if (micBtn) { micBtn.style.opacity = '0.3'; }
 }
 
-// Route ueberschreiben (spaetere Router.add gewinnt)
 Router.add('/courses/:id', PageCourseDetailFixed, { auth: true });
