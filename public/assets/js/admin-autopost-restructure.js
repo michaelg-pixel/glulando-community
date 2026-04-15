@@ -1,6 +1,7 @@
 /**
- * admin-autopost-restructure.js v3.0
- * v3.0: Robust 3-tab system with polling — waits for sections to appear
+ * admin-autopost-restructure.js v3.1
+ * v3.1: FIX - tab bar placed outside panels so it remains visible on switch
+ * v3.0: Robust 3-tab system with polling
  */
 (function(){
 'use strict';
@@ -33,9 +34,7 @@ function inject(){
  if(!isPage()||done)return;
  var el=document.getElementById('page-content');
  if(!el)return;
- /* Wait for at least the save button to exist (page fully rendered) */
  if(!document.getElementById('ap-save'))return;
- /* Don't run twice */
  if(document.getElementById('ap-tab-bar'))return;
  done=true;
 
@@ -49,18 +48,22 @@ function inject(){
  pFake.innerHTML='<p style="padding:20px;color:#888">Lade Fake Members...</p>';
  var pExp=document.createElement('div');pExp.id='panel-experten';pExp.className='ap-tab-panel';
 
+ /* Find header (title + buttons) to keep above tabs */
+ var header=el.querySelector('.page-title')?.closest('div');
+ var headerEl=null;
+ if(header){
+  headerEl=header;
+ }
+
  /* Move ALL existing content into autopost panel */
  while(el.firstChild)pAuto.appendChild(el.firstChild);
 
- /* Insert tab bar at top of autopost panel (after header) */
- var header=pAuto.querySelector('.page-title')?.closest('div');
- if(header&&header.nextSibling){
-  header.parentNode.insertBefore(bar,header.nextSibling);
- } else {
-  pAuto.insertBefore(bar,pAuto.firstChild);
+ /* Build structure: header -> tabs -> panels (all in el, not nested) */
+ if(headerEl){
+  pAuto.removeChild(headerEl);
+  el.appendChild(headerEl);
  }
-
- /* Append panels to page */
+ el.appendChild(bar);
  el.appendChild(pAuto);
  el.appendChild(pFake);
  el.appendChild(pExp);
@@ -68,7 +71,6 @@ function inject(){
  /* Bind tab clicks */
  bar.querySelectorAll('.ap-tab').forEach(function(t){t.onclick=function(){switchTab(t.dataset.tab);};});
 
- /* Now watch for fm-section to appear and move it */
  watchForFakeMembers();
 }
 
@@ -76,7 +78,7 @@ function watchForFakeMembers(){
  var attempts=0;
  var iv=setInterval(function(){
   attempts++;
-  if(attempts>30){clearInterval(iv);return;} /* Give up after 15s */
+  if(attempts>30){clearInterval(iv);return;}
   var fmSection=document.getElementById('fm-section');
   var fmcsWrap=document.getElementById('fmcs-wrap');
   var panel=document.getElementById('panel-fakemembers');
@@ -90,7 +92,6 @@ function watchForFakeMembers(){
  },500);
 }
 
-/* Poll for page ready */
 var pollIv=setInterval(function(){
  if(!isPage()){done=false;expertenLoaded=false;activeTab='autopost';return;}
  inject();
