@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — Admin Engagement Routes v4.1
+ * glulando — Admin Engagement Routes v4.2
+ * v4.2: + create-expert route (standalone KI expert creation)
  * v4.1: + promote/demote routes for KI-Experten
  * v4.0: + AutoPost test-now, preview, generate + Autopilot analyze/toggle routes
  */
@@ -37,6 +38,7 @@ return function ($r) {
     $r->post('/fake-members/config', [FakeMemberController::class, 'saveConfig']);
     $r->post('/fake-members/generate', [FakeMemberController::class, 'generate']);
     $r->post('/fake-members/refresh-avatars', [FakeMemberController::class, 'refreshAvatars']);
+    $r->post('/fake-members/create-expert', [FakeMemberAgentController::class, 'createExpert']);
     $r->delete('/fake-members/all', [FakeMemberController::class, 'deleteAll']);
     $r->get('/fake-members/activities', [FakeMemberController::class, 'activities']);
     $r->get('/fake-members/agents', [FakeMemberAgentController::class, 'index']);
