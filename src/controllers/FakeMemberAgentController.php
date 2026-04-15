@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando.de — FakeMemberAgentController v1.1
+ * glulando.de — FakeMemberAgentController v2.0
+ * v2.0: Custom specialties — any community topic supported (fitness, trading, etc.)
  * v1.1: + trigger_keywords support (JSON column)
- * Manages expert agent configuration (specialty, expertise_prompt, capabilities)
  */
 namespace Glulando\Controllers;
 
@@ -12,18 +12,11 @@ use Glulando\Core\Response;
 class FakeMemberAgentController
 {
     private Database $db;
-    private const VALID_SPECIALTIES = ['seo','copywriting','ads','analytics','finance','mindset','tech','design','sales','strategy','content','email'];
     private const VALID_ROLES = ['support_agent','community_member','hybrid'];
-    private const SPECIALTY_LABELS = [
-        'seo' => 'SEO', 'copywriting' => 'Copywriting', 'ads' => 'Ads & Performance',
-        'analytics' => 'Analytics & Tracking', 'finance' => 'Finanzen', 'mindset' => 'Mindset & Coaching',
-        'tech' => 'Technik & KI', 'design' => 'Design & Branding', 'sales' => 'Sales & Vertrieb',
-        'strategy' => 'Business-Strategie', 'content' => 'Content & Social Media', 'email' => 'E-Mail-Marketing',
-    ];
 
     public function __construct() { $this->db = Database::getInstance(); }
 
-    /** GET /api/fake-members/agents — list all agents with specialty info */
+    /** GET /api/fake-members/agents */
     public function index(): void
     {
         $wid = $this->wid();
@@ -37,7 +30,6 @@ class FakeMemberAgentController
             [$wid]
         );
 
-        // Decode trigger_keywords JSON
         foreach ($agents as &$a) {
             $a->trigger_keywords = $a->trigger_keywords ? json_decode($a->trigger_keywords, true) : [];
         }
@@ -56,15 +48,19 @@ class FakeMemberAgentController
             $statMap[$fid][$s->activity_type] = (int)$s->cnt;
         }
 
+        // Get community name for AI suggestions
+        $webapp = $this->db->queryOne("SELECT name, description FROM webapps WHERE id = ?", [$wid]);
+
         Response::success([
             'agents' => $agents ?: [],
             'activity_stats' => $statMap,
-            'specialties' => self::SPECIALTY_LABELS,
             'roles' => self::VALID_ROLES,
+            'community_name' => $webapp->name ?? '',
+            'community_description' => $webapp->description ?? '',
         ]);
     }
 
-    /** PUT /api/fake-members/agents/{id} — update agent configuration */
+    /** PUT /api/fake-members/agents/{id} */
     public function update(array $params = []): void
     {
         $id = (int)($params['id'] ?? 0);
@@ -77,11 +73,7 @@ class FakeMemberAgentController
         $vals = [];
 
         if (isset($input['specialty'])) {
-            $spec = $input['specialty'] ?: null;
-            if ($spec !== null && !in_array($spec, self::VALID_SPECIALTIES)) {
-                Response::error('Ung\u00fcltige Spezialisierung.', 422);
-                return;
-            }
+            $spec = $input['specialty'] ? trim(mb_substr($input['specialty'], 0, 50)) : null;
             $sets[] = 'specialty = ?';
             $vals[] = $spec;
         }
@@ -102,8 +94,7 @@ class FakeMemberAgentController
 
         if (isset($input['agent_role'])) {
             if (!in_array($input['agent_role'], self::VALID_ROLES)) {
-                Response::error('Ung\u00fcltige Rolle.', 422);
-                return;
+                Response::error('Ung\u00fcltige Rolle.', 422); return;
             }
             $sets[] = 'agent_role = ?';
             $vals[] = $input['agent_role'];
@@ -113,7 +104,6 @@ class FakeMemberAgentController
         if (isset($input['can_strategize'])) { $sets[] = 'can_strategize = ?'; $vals[] = (int)(bool)$input['can_strategize']; }
         if (isset($input['peer_review_enabled'])) { $sets[] = 'peer_review_enabled = ?'; $vals[] = (int)(bool)$input['peer_review_enabled']; }
         if (isset($input['max_response_chars'])) { $sets[] = 'max_response_chars = ?'; $vals[] = min(1500, max(100, (int)$input['max_response_chars'])); }
-
         if (array_key_exists('bio', $input)) { $sets[] = 'bio = ?'; $vals[] = trim(mb_substr($input['bio'] ?? '', 0, 500)); }
         if (array_key_exists('writing_style', $input)) { $sets[] = 'writing_style = ?'; $vals[] = trim(mb_substr($input['writing_style'] ?? '', 0, 500)); }
 
@@ -124,7 +114,7 @@ class FakeMemberAgentController
         Response::success(null, 'Agent aktualisiert.');
     }
 
-    /** POST /api/fake-members/agents/{id}/promote */
+    /** POST /api/fake-members/agents/{id}/promote — any custom specialty allowed */
     public function promote(array $params = []): void
     {
         $id = (int)($params['id'] ?? 0);
@@ -133,20 +123,31 @@ class FakeMemberAgentController
         if (!$m) { Response::error('Nicht gefunden.', 404); return; }
 
         $input = json_decode(file_get_contents('php://input'), true) ?: [];
-        $spec = $input['specialty'] ?? null;
-        if (!$spec || !in_array($spec, self::VALID_SPECIALTIES)) {
-            Response::error('Spezialisierung erforderlich.', 422);
-            return;
+        $spec = isset($input['specialty']) ? trim(mb_substr($input['specialty'], 0, 50)) : null;
+        if (!$spec) { Response::error('Fachgebiet erforderlich.', 422); return; }
+
+        $sets = ['specialty = ?', "agent_role = 'support_agent'", 'can_analyze = 1', 'can_strategize = 1', 'peer_review_enabled = 1'];
+        $vals = [$spec];
+
+        // Optional: bio + trigger_keywords + expertise_prompt on promote
+        if (!empty($input['bio'])) {
+            $sets[] = 'bio = ?';
+            $vals[] = trim(mb_substr($input['bio'], 0, 500));
         }
+        if (!empty($input['trigger_keywords']) && is_array($input['trigger_keywords'])) {
+            $kw = array_values(array_filter(array_map('trim', $input['trigger_keywords'])));
+            $sets[] = 'trigger_keywords = ?';
+            $vals[] = json_encode($kw, JSON_UNESCAPED_UNICODE);
+        }
+        if (!empty($input['expertise_prompt'])) {
+            $sets[] = 'expertise_prompt = ?';
+            $vals[] = trim(mb_substr($input['expertise_prompt'], 0, 2000));
+        }
+        $sets[] = 'max_response_chars = 500';
 
-        $this->db->execute(
-            "UPDATE fake_community_members SET specialty = ?, agent_role = 'support_agent',
-             can_analyze = 1, can_strategize = 1, peer_review_enabled = 1, max_response_chars = 500
-             WHERE id = ?",
-            [$spec, $id]
-        );
-
-        Response::success(['specialty' => $spec, 'label' => self::SPECIALTY_LABELS[$spec] ?? $spec], 'Zum Experten bef\u00f6rdert.');
+        $vals[] = $id;
+        $this->db->execute("UPDATE fake_community_members SET " . implode(', ', $sets) . " WHERE id = ?", $vals);
+        Response::success(['specialty' => $spec], 'Zum Experten bef\u00f6rdert.');
     }
 
     /** POST /api/fake-members/agents/{id}/demote */
