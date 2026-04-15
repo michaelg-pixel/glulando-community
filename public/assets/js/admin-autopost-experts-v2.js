@@ -1,8 +1,9 @@
 /**
- * admin-autopost-experts-v2.js v2.0
- * v2.0: REWRITE — self-contained, no dependency on restructure tabs.
- *       Kills _loadFakeMembers, removes fake member sections,
- *       injects KI-Experten panel directly after save button.
+ * admin-autopost-experts-v2.js v3.0
+ * v3.0: FIX — blocks restructure tabs, preserves autopilot, robust cleanup
+ *       Inserts dummy #ap-tab-bar to prevent restructure from wrapping content.
+ *       Kills _loadFakeMembers only on autopost page.
+ *       Injects KI-Experten panel after save btn.
  */
 (function(){
 'use strict';
@@ -10,60 +11,60 @@ var MAX_EXP=10;
 var COLS=['#22c55e','#8b5cf6','#ef4444','#3b82f6','#f59e0b','#ec4899','#06b6d4','#a855f7','#f97316','#14b8a6'];
 function sC(s){if(!s)return'#6366f1';var h=0;for(var i=0;i<s.length;i++)h=s.charCodeAt(i)+((h<<5)-h);return COLS[Math.abs(h)%COLS.length];}
 
-/* 1) Kill _loadFakeMembers globally on autopost page */
+/* Kill _loadFakeMembers on autopost page */
 var _origLFM=window._loadFakeMembers;
 window._loadFakeMembers=function(el){
- if(location.pathname==='/admin/community-autopost')return; // no-op on autopost
+ if(location.pathname==='/admin/community-autopost')return;
  if(_origLFM)_origLFM(el);
 };
 
+/* Block restructure tabs: inject hidden dummy so restructure guard skips */
+var _rBlock=false;
+function blockRestructure(){
+ if(_rBlock)return;
+ if(location.pathname!=='/admin/community-autopost')return;
+ if(!document.getElementById('ap-save'))return;
+ if(document.getElementById('ap-tab-bar'))return;
+ var dummy=document.createElement('div');
+ dummy.id='ap-tab-bar';
+ dummy.style.display='none';
+ document.body.appendChild(dummy);
+ _rBlock=true;
+}
+
 var injected=false;
 var poll=setInterval(function(){
- if(location.pathname!=='/admin/community-autopost'){injected=false;return;}
+ if(location.pathname!=='/admin/community-autopost'){injected=false;_rBlock=false;return;}
+ blockRestructure();
  if(injected)return;
  var saveBtn=document.getElementById('ap-save');
  if(!saveBtn)return;
- injected=true;
- cleanup();
- injectPanel(saveBtn);
-},500);
-window.addEventListener('popstate',function(){injected=false;});
+ /* Wait a tick to not fight with other scripts */
+ if(!document.getElementById('ki-experts-panel')){
+  injected=true;
+  cleanupFakeStuff();
+  injectPanel(saveBtn);
+ }
+},600);
+window.addEventListener('popstate',function(){injected=false;_rBlock=false;});
 
-function cleanup(){
- /* Remove fake member elements */
- ['fmcs-wrap','fm-section','panel-fakemembers'].forEach(function(id){
-  var el=document.getElementById(id);if(el)el.remove();
- });
- /* Remove tab bar if restructure created one */
- var tabBar=document.getElementById('ap-tab-bar');
- if(tabBar)tabBar.remove();
- /* Remove any tab panels wrapper */
- document.querySelectorAll('.ap-tab-panel').forEach(function(p){
-  if(p.id==='panel-autopost'){
-   /* Unwrap: move children back to parent */
-   var parent=p.parentElement;
-   while(p.firstChild)parent.insertBefore(p.firstChild,p);
-   p.remove();
-  } else {
-   p.remove();
-  }
- });
- /* Remove community-select and seeding cards injected by _loadFakeMembers */
+function cleanupFakeStuff(){
  var pc=document.getElementById('page-content');
  if(!pc)return;
+ /* Remove fake-member sections by text match */
  pc.querySelectorAll('.card').forEach(function(card){
-  var h=card.querySelector('.card-header h3');
-  if(!h)return;
-  var t=h.textContent||'';
-  if(t.indexOf('Fake Members')!==-1||t.indexOf('Community Seeding')!==-1||
-     t.indexOf('Experten-Team')!==-1||t.indexOf('Neuen Experten')!==-1){
+  var h3=card.querySelector('.card-header h3, .card-header strong');
+  if(!h3)return;
+  var t=(h3.textContent||'').trim();
+  if(t.indexOf('Fake Members')!==-1||t.indexOf('Community Seeding')!==-1){
    card.remove();
   }
  });
- /* Also remove community selector above fake members */
+ /* Remove community-for-fake-members selector */
  pc.querySelectorAll('div').forEach(function(d){
-  var t=d.textContent||'';
-  if(t.indexOf('Community f\u00fcr Fake Members')!==-1&&d.children.length<6){
+  if(d.id==='fmcs-wrap'||d.id==='fm-section'){d.remove();return;}
+  var txt=d.textContent||'';
+  if(txt.indexOf('Community f\u00fcr Fake Members')!==-1&&d.querySelectorAll('.card').length<=5&&!d.id){
    d.remove();
   }
  });
@@ -72,7 +73,7 @@ function cleanup(){
 function injectPanel(saveBtn){
  var wrap=document.createElement('div');
  wrap.id='ki-experts-panel';
- wrap.style.cssText='margin-top:24px';
+ wrap.style.cssText='margin-top:20px';
  wrap.innerHTML='<div style="text-align:center;padding:20px;color:#64748b">Lade KI-Experten...</div>';
  saveBtn.parentElement.insertBefore(wrap,saveBtn.nextSibling);
  loadExperts(wrap);
@@ -81,29 +82,23 @@ function injectPanel(saveBtn){
 async function loadExperts(wrap){
  try{
   var r=await API.get('/admin/fake-members/agents');
-  var data=r||{};
-  var experts=(data.agents||[]).filter(function(a){return a.specialty;});
-  renderPanel(wrap,experts,data.community_name||'');
- }catch(e){
-  wrap.innerHTML='<div style="padding:16px;color:#ef4444;font-size:13px">Fehler: '+H.esc(e.message)+'</div>';
- }
+  var experts=((r||{}).agents||[]).filter(function(a){return a.specialty;});
+  renderPanel(wrap,experts,(r||{}).community_name||'');
+ }catch(e){wrap.innerHTML='<div style="padding:16px;color:#ef4444;font-size:13px">Fehler: '+H.esc(e.message)+'</div>';}
 }
 
 function renderPanel(wrap,experts,comName){
- var cnt=experts.length;
- var canAdd=cnt<MAX_EXP;
-
+ var cnt=experts.length, canAdd=cnt<MAX_EXP;
  var html='<div class="card"><div class="card-header" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px">'+
   '<h3 style="margin:0">\ud83e\uddd1\u200d\ud83d\udcbb KI-Experten-Team</h3>'+
   '<div style="display:flex;align-items:center;gap:10px">'+
    '<span class="text-sm text-muted">'+cnt+'/'+MAX_EXP+(comName?' \u00b7 '+H.esc(comName):'')+'</span>'+
    (canAdd?'<button class="btn btn-primary btn-sm" id="exp-add-btn">\u2795 Experte erstellen</button>':
-   '<span style="font-size:12px;color:#f59e0b;font-weight:600">\u26a0 Max. erreicht</span>')+
+   '<span style="font-size:12px;color:#f59e0b;font-weight:600">Max. erreicht</span>')+
   '</div></div><div class="card-body">'+
-  '<p class="text-sm text-muted" style="margin:0 0 14px">Jeder KI-Experte postet eigenst\u00e4ndig zu seinem Fachgebiet und reagiert auf Member-Fragen. Keine Fake Members n\u00f6tig.</p>';
-
+  '<p class="text-sm text-muted" style="margin:0 0 14px">Jeder KI-Experte postet eigenst\u00e4ndig und reagiert auf Member-Fragen. Keine Fake Members n\u00f6tig.</p>';
  if(!experts.length){
-  html+='<div style="text-align:center;padding:32px 16px;color:#94a3b8"><div style="font-size:32px;margin-bottom:8px">\ud83e\uddd1\u200d\ud83d\udcbb</div>Noch keine Experten. Klicke oben auf "Experte erstellen".</div>';
+  html+='<div style="text-align:center;padding:24px;color:#94a3b8"><div style="font-size:28px;margin-bottom:6px">\ud83e\uddd1\u200d\ud83d\udcbb</div>Noch keine Experten erstellt.</div>';
  } else {
   html+='<div style="display:grid;gap:10px">';
   experts.forEach(function(a){html+=expertCard(a);});
@@ -111,37 +106,23 @@ function renderPanel(wrap,experts,comName){
  }
  html+='</div></div>';
  wrap.innerHTML=html;
-
- /* Wire events */
  var addBtn=document.getElementById('exp-add-btn');
  if(addBtn)addBtn.onclick=function(){showCreate(wrap);};
  wrap.querySelectorAll('[data-xt]').forEach(function(b){
   b.onclick=function(){
-   var det=document.getElementById('xd-'+b.dataset.xt);
-   if(!det)return;
-   var open=det.style.display==='none';
-   det.style.display=open?'block':'none';
-   var ch=b.querySelector('.xchev');
-   if(ch)ch.style.transform=open?'rotate(180deg)':'';
+   var det=document.getElementById('xd-'+b.dataset.xt);if(!det)return;
+   var open=det.style.display==='none';det.style.display=open?'block':'none';
+   var ch=b.querySelector('.xchev');if(ch)ch.style.transform=open?'rotate(180deg)':'';
   };
  });
- wrap.querySelectorAll('[data-xedit]').forEach(function(b){
-  b.onclick=function(){editExp(parseInt(b.dataset.xedit),experts,wrap);};
- });
- wrap.querySelectorAll('[data-xdel]').forEach(function(b){
-  b.onclick=function(){delExp(parseInt(b.dataset.xdel),wrap);};
- });
+ wrap.querySelectorAll('[data-xedit]').forEach(function(b){b.onclick=function(){editExp(parseInt(b.dataset.xedit),experts,wrap);};});
+ wrap.querySelectorAll('[data-xdel]').forEach(function(b){b.onclick=function(){delExp(parseInt(b.dataset.xdel),wrap);};});
 }
 
 function expertCard(a){
  var col=sC(a.specialty);
- var kw=a.trigger_keywords||[];
- if(typeof kw==='string')try{kw=JSON.parse(kw);}catch(e){kw=[];}
- var caps=[];
- if(+a.can_analyze)caps.push('Analyse');
- if(+a.can_strategize)caps.push('Strategie');
- if(+a.peer_review_enabled)caps.push('Review');
-
+ var kw=a.trigger_keywords||[];if(typeof kw==='string')try{kw=JSON.parse(kw);}catch(e){kw=[];}
+ var caps=[];if(+a.can_analyze)caps.push('Analyse');if(+a.can_strategize)caps.push('Strategie');if(+a.peer_review_enabled)caps.push('Review');
  return '<div style="border:1px solid #e2e8f0;border-radius:12px;border-left:3px solid '+col+';overflow:hidden'+(!+a.is_active?';opacity:.5':'')+'">'+
   '<div style="padding:12px 14px;cursor:pointer" data-xt="'+a.id+'">'+
    '<div style="display:flex;align-items:center;gap:10px">'+
@@ -164,8 +145,7 @@ function expertCard(a){
    '<div style="display:flex;gap:8px">'+
     '<button class="btn btn-sm btn-ghost" data-xedit="'+a.id+'">\u270f\ufe0f Bearbeiten</button>'+
     '<button class="btn btn-sm" data-xdel="'+a.id+'" style="color:#ef4444;border:1px solid #fca5a5;background:rgba(239,68,68,.05)">\ud83d\uddd1 Entfernen</button>'+
-   '</div>'+
-  '</div></div>';
+   '</div></div></div>';
 }
 
 function showCreate(wrap){
@@ -200,24 +180,19 @@ function showCreate(wrap){
   if(!name||!spec){Toast.error('Name und Fachgebiet erforderlich');return;}
   var btn=this;btn.disabled=true;btn.textContent='KI erstellt...';
   try{
-   await API.post('/admin/fake-members/create-expert',{
-    display_name:name,specialty:spec,
+   await API.post('/admin/fake-members/create-expert',{display_name:name,specialty:spec,
     bio:(document.getElementById('nc-b')?.value||'').trim(),
     can_analyze:document.getElementById('nc-a')?.checked?1:0,
     can_strategize:document.getElementById('nc-st')?.checked?1:0,
-    peer_review_enabled:document.getElementById('nc-p')?.checked?1:0
-   });
-   ov.remove();Toast.success('KI-Experte erstellt!');
-   loadExperts(wrap);
+    peer_review_enabled:document.getElementById('nc-p')?.checked?1:0});
+   ov.remove();Toast.success('KI-Experte erstellt!');loadExperts(wrap);
   }catch(e){Toast.error(e.message);btn.disabled=false;btn.textContent='\ud83d\ude80 Erstellen';}
  };
 }
 
 function editExp(id,experts,wrap){
- var a=experts.find(function(x){return +x.id===id;});
- if(!a)return;
- var kw=a.trigger_keywords||[];
- if(typeof kw==='string')try{kw=JSON.parse(kw);}catch(e){kw=[];}
+ var a=experts.find(function(x){return +x.id===id;});if(!a)return;
+ var kw=a.trigger_keywords||[];if(typeof kw==='string')try{kw=JSON.parse(kw);}catch(e){kw=[];}
  closeM();
  var ov=document.createElement('div');ov.className='gl-modal-overlay';
  ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px';
@@ -228,14 +203,13 @@ function editExp(id,experts,wrap){
   '<div style="display:grid;gap:10px">'+
    '<div><label class="form-label">Fachgebiet</label><input class="form-input" id="ed-s" value="'+H.esc(a.specialty||'')+'"></div>'+
    '<div><label class="form-label">Bio</label><input class="form-input" id="ed-b" value="'+H.esc(a.bio||'')+'"></div>'+
-   '<div><label class="form-label">Keywords</label><input class="form-input" id="ed-k" value="'+H.esc(kw.join(', '))+'" placeholder="keyword1, keyword2..."></div>'+
+   '<div><label class="form-label">Keywords</label><input class="form-input" id="ed-k" value="'+H.esc(kw.join(', '))+'"></div>'+
    '<div><label class="form-label">Expertise-Prompt</label><textarea class="form-textarea" id="ed-p" rows="3" style="font-size:12px;resize:vertical">'+H.esc(a.expertise_prompt||'')+'</textarea></div>'+
    '<div style="display:flex;gap:12px;flex-wrap:wrap">'+
     '<label style="font-size:13px;display:flex;align-items:center;gap:4px"><input type="checkbox" id="ed-a"'+(+a.can_analyze?' checked':'')+'> Analyse</label>'+
     '<label style="font-size:13px;display:flex;align-items:center;gap:4px"><input type="checkbox" id="ed-st"'+(+a.can_strategize?' checked':'')+'> Strategie</label>'+
     '<label style="font-size:13px;display:flex;align-items:center;gap:4px"><input type="checkbox" id="ed-pr"'+(+a.peer_review_enabled?' checked':'')+'> Review</label>'+
-   '</div>'+
-  '</div>'+
+   '</div></div>'+
   '<div style="display:flex;gap:8px;margin-top:16px;justify-content:flex-end">'+
    '<button class="btn btn-ghost btn-sm" id="ed-x">Abbrechen</button>'+
    '<button class="btn btn-primary btn-sm" id="ed-go">\ud83d\udcbe Speichern</button>'+
@@ -246,15 +220,12 @@ function editExp(id,experts,wrap){
   var kwArr=(document.getElementById('ed-k')?.value||'').split(',').map(function(k){return k.trim().toLowerCase();}).filter(Boolean);
   var btn=this;btn.disabled=true;btn.textContent='Speichere...';
   try{
-   await API.put('/admin/fake-members/agents/'+id,{
-    specialty:(document.getElementById('ed-s')?.value||'').trim(),
-    bio:(document.getElementById('ed-b')?.value||'').trim(),
-    trigger_keywords:kwArr,
+   await API.put('/admin/fake-members/agents/'+id,{specialty:(document.getElementById('ed-s')?.value||'').trim(),
+    bio:(document.getElementById('ed-b')?.value||'').trim(),trigger_keywords:kwArr,
     expertise_prompt:document.getElementById('ed-p')?.value||'',
     can_analyze:document.getElementById('ed-a')?.checked?1:0,
     can_strategize:document.getElementById('ed-st')?.checked?1:0,
-    peer_review_enabled:document.getElementById('ed-pr')?.checked?1:0
-   });
+    peer_review_enabled:document.getElementById('ed-pr')?.checked?1:0});
    ov.remove();Toast.success('Gespeichert!');loadExperts(wrap);
   }catch(e){Toast.error(e.message);btn.disabled=false;btn.textContent='\ud83d\udcbe Speichern';}
  };
@@ -265,6 +236,5 @@ async function delExp(id,wrap){
  try{await API.post('/admin/fake-members/agents/'+id+'/demote');Toast.success('Entfernt.');loadExperts(wrap);}
  catch(e){Toast.error(e.message);}
 }
-
 function closeM(){document.querySelector('.gl-modal-overlay')?.remove();}
 })();
