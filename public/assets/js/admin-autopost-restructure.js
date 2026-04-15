@@ -1,7 +1,7 @@
 /**
- * admin-autopost-restructure.js v3.5
- * v3.5: FIX SyntaxError — Kommentar in String-Array korrekt escaped
- * v3.4: FIX gelbe Schrift — force dark text on entire autopost page via !important
+ * admin-autopost-restructure.js v3.6
+ * v3.6: FIX — Dark-Text CSS nur auf AutoPost-Seite (body.ap-page), nicht global
+ * v3.5: FIX SyntaxError
  */
 (function(){
 'use strict';
@@ -16,36 +16,37 @@ s.textContent=[
  '.ap-tab.active{color:#1e293b!important;border-bottom-color:var(--primary,#6366f1)}',
  '.ap-tab-panel{display:none}.ap-tab-panel.active{display:block}',
  '@media(max-width:600px){.ap-tab{padding:8px 12px;font-size:13px}}',
- '/* FORCE DARK TEXT */',
- '#page-content h1,#page-content h2,#page-content h3{color:#1e293b!important}',
- '#page-content .page-title{color:#1e293b!important}',
- '#page-content .card-header h3{color:#1e293b!important}',
- '#page-content .card-body{color:#334155!important}',
- '#page-content p{color:#334155!important}',
- '#page-content label{color:#374151!important}',
- '#page-content .form-label{color:#374151!important}',
- '#page-content .form-input,#page-content .form-textarea,#page-content select.form-input{color:#1e293b!important}',
- '#page-content .text-sm{color:#64748b!important}',
- '#page-content .text-muted,#page-content .text-sm.text-muted{color:#64748b!important}',
- '#page-content strong{color:#1e293b!important}',
- '#page-content div{color:#334155}',
- '.ap-camp div,.ap-camp span{color:#334155!important}',
- '.ap-camp [style*="font-weight:600"],.ap-camp [style*="font-weight:700"]{color:#1e293b!important}',
- '.ap-mode-opt div{color:#334155!important}',
- '.ap-mode-opt [style*="font-weight"]{color:#1e293b!important}',
- '#ap-autopilot div{color:#334155}',
- '#ap-autopilot strong{color:#1e293b!important}',
- '#ap-autopilot .text-sm,#ap-autopilot .text-muted{color:#64748b!important}',
- '#page-content [style*="font-weight:600"]{color:#1e293b!important}',
- '#page-content .btn{color:revert}',
- '#page-content .btn-primary{color:#fff!important}',
- '#page-content .btn-ghost{color:#64748b!important}'
+ 'body.ap-page #page-content h1,body.ap-page #page-content h2,body.ap-page #page-content h3{color:#1e293b!important}',
+ 'body.ap-page #page-content .page-title{color:#1e293b!important}',
+ 'body.ap-page #page-content .card-header h3{color:#1e293b!important}',
+ 'body.ap-page #page-content .card-body{color:#334155!important}',
+ 'body.ap-page #page-content p{color:#334155!important}',
+ 'body.ap-page #page-content label{color:#374151!important}',
+ 'body.ap-page #page-content .form-label{color:#374151!important}',
+ 'body.ap-page #page-content .form-input,body.ap-page #page-content .form-textarea,body.ap-page #page-content select.form-input{color:#1e293b!important}',
+ 'body.ap-page #page-content .text-sm{color:#64748b!important}',
+ 'body.ap-page #page-content .text-muted{color:#64748b!important}',
+ 'body.ap-page #page-content strong{color:#1e293b!important}',
+ 'body.ap-page #page-content div{color:#334155}',
+ 'body.ap-page .ap-camp div,body.ap-page .ap-camp span{color:#334155!important}',
+ 'body.ap-page .ap-mode-opt div{color:#334155!important}',
+ 'body.ap-page #ap-autopilot div{color:#334155}',
+ 'body.ap-page #ap-autopilot strong{color:#1e293b!important}',
+ 'body.ap-page #page-content [style*="font-weight:600"]{color:#1e293b!important}',
+ 'body.ap-page #page-content .btn{color:revert}',
+ 'body.ap-page #page-content .btn-primary{color:#fff!important}',
+ 'body.ap-page #page-content .btn-ghost{color:#64748b!important}'
 ].join('\n');
 document.head.appendChild(s);
 
 var done=false,activeTab='autopost',expertenLoaded=false;
 
 function isPage(){return location.pathname==='/admin/community-autopost';}
+
+function syncBodyClass(){
+ if(isPage()) document.body.classList.add('ap-page');
+ else document.body.classList.remove('ap-page');
+}
 
 function switchTab(name){
  activeTab=name;
@@ -114,10 +115,11 @@ function watchForFakeMembers(){
  },500);
 }
 
-var pollIv=setInterval(function(){
+setInterval(function(){
+ syncBodyClass();
  if(!isPage()){done=false;expertenLoaded=false;activeTab='autopost';return;}
  inject();
 },600);
 
-window.addEventListener('popstate',function(){done=false;expertenLoaded=false;activeTab='autopost';});
+window.addEventListener('popstate',function(){done=false;expertenLoaded=false;activeTab='autopost';syncBodyClass();});
 })();
