@@ -1,6 +1,7 @@
 /**
- * member-agent-bubble-css.js v1.0
+ * member-agent-bubble-css.js v1.1
  * Fehlende CSS fuer den KI-Bubble (gl-bubble-*) + Dashboard sichtbar machen
+ * Fix: Mobile bottom-offset erhoeht damit Bottom-Nav nicht ueberdeckt wird
  */
 (function(){
 'use strict';
@@ -37,7 +38,13 @@ body.dark .gl-bubble-panel{background:var(--bg-card,#1E293B);border-color:var(--
 body.dark .gl-bmsg-ai{background:rgba(255,255,255,.08);color:var(--text,#E2E8F0)}
 body.dark .gl-bubble-input-row input{background:rgba(255,255,255,.06);border-color:var(--border,#475569);color:var(--text,#E2E8F0)}
 body.dark .gl-quick-chip{background:rgba(255,255,255,.06);border-color:var(--border,#475569);color:var(--text,#E2E8F0)}
-@media(max-width:640px){#gl-agent-bubble-wrap{bottom:16px;right:16px}.gl-bubble-btn{width:48px;height:48px}.gl-bubble-icon{font-size:22px}.gl-bubble-panel{width:calc(100vw - 24px);right:-8px;bottom:56px;max-height:55vh;border-radius:14px}.gl-bubble-messages{max-height:200px}}
+@media(max-width:640px){
+  #gl-agent-bubble-wrap{bottom:74px;right:12px}
+  .gl-bubble-btn{width:48px;height:48px}
+  .gl-bubble-icon{font-size:22px}
+  .gl-bubble-panel{width:calc(100vw - 24px);right:-4px;bottom:56px;max-height:55vh;border-radius:14px}
+  .gl-bubble-messages{max-height:200px}
+}
 `;
 document.head.appendChild(s);
 
