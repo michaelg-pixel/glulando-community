@@ -1,5 +1,6 @@
 /**
- * launch-counter-widget.js v3.2
+ * launch-counter-widget.js v3.3
+ * v3.3: Realistische Kauf-Zeitstempel — je voller desto seltener, Stunden-Support
  * v3.2: FIX social proof names stable (seeded by sold count, no flicker on poll)
  * v3.1: TIME-BASED progression — deterministic sold count based on elapsed time
  */
@@ -15,7 +16,6 @@ var NAMES=['Lisa M.','Tom K.','Sarah B.','Max W.','Julia R.','Chris H.','Anna L.
 
 function auth(){var t=(typeof State!=='undefined'&&State.token)||localStorage.getItem('gl_token');return t?{'Authorization':'Bearer '+t}:{};}
 
-/* Simple seeded PRNG (mulberry32) */
 function seededRng(seed){
  return function(){seed|=0;seed=seed+0x6D2B79F5|0;var t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};
 }
@@ -26,12 +26,9 @@ async function fetchCtaExpiry(){
   var d=await r.json();
   var items=(d.data&&d.data.countdowns)||d.countdowns||[];
   for(var i=0;i<items.length;i++){
-   var c=items[i];
-   var exp=c.countdown_cta_expires;
-   if(exp){
-    var ms=new Date(exp).getTime();
-    if(ms>Date.now()-86400000){
-     ctaExpiresMs=ms;
+   var c=items[i];var exp=c.countdown_cta_expires;
+   if(exp){var ms=new Date(exp).getTime();
+    if(ms>Date.now()-86400000){ctaExpiresMs=ms;
      if(c.countdown_target){ctaStartMs=new Date(c.countdown_target).getTime();}
      if(!ctaStartMs||ctaStartMs>=ctaExpiresMs){ctaStartMs=ctaExpiresMs-7*86400000;}
      return;
@@ -74,18 +71,50 @@ async function fetchSlots(){
  return lastData;
 }
 
-/** Deterministic social proof — same names for same sold count */
-function pickBuyers(sold){
+/**
+ * v3.3: Realistische Zeitstempel
+ * Frueh (0-30% verkauft): Kaeufe kommen schnell → 2-15 Min. Abstand
+ * Mitte (30-70%): Mittleres Tempo → 8-45 Min. Abstand
+ * Spaet (70-100%): Langsam → 20 Min bis 4 Std. Abstand
+ * Jeder Kaeufer hat einen groesseren Abstand zum vorherigen
+ */
+function pickBuyers(sold,total){
  var count=Math.min(sold,4);if(count<=0)return '';
+ total=total||100;
+ var pct=sold/total;
  var rng=seededRng(sold*31+7);
  var used=[],items=[];
+
+ // Basis-Intervall je nach Verkaufsphase (in Minuten)
+ var baseMin,baseMax;
+ if(pct<0.3){baseMin=1;baseMax=12;}
+ else if(pct<0.6){baseMin=4;baseMax=35;}
+ else if(pct<0.85){baseMin=12;baseMax=90;}
+ else{baseMin=25;baseMax=240;}
+
+ var cumulative=0;
  for(var i=0;i<count;i++){
   var n,attempts=0;
   do{n=NAMES[Math.floor(rng()*NAMES.length)];attempts++;}
   while(used.indexOf(n)!==-1&&attempts<30);
   used.push(n);
-  var m=Math.floor(rng()*25)+1;
-  items.push('<div class="lc-proof-item"><span class="lc-proof-dot"></span><strong>'+n+'</strong> hat sich vor '+m+' Min. gesichert</div>');
+
+  // Neuester Kauf zuerst, aeltere danach mit wachsendem Abstand
+  var gap=baseMin+Math.floor(rng()*(baseMax-baseMin));
+  // Spaetere Eintraege haben groessere Gaps (Multiplikator)
+  gap=Math.round(gap*(1+i*0.6));
+  cumulative+=gap;
+
+  var timeStr;
+  if(cumulative>=120){
+   var hrs=Math.round(cumulative/60*10)/10;
+   if(hrs>=1.5) timeStr=Math.round(hrs)+' Std.';
+   else timeStr=cumulative+' Min.';
+  } else {
+   timeStr=cumulative+' Min.';
+  }
+
+  items.push('<div class="lc-proof-item"><span class="lc-proof-dot"></span><strong>'+n+'</strong> hat sich vor '+timeStr+' gesichert</div>');
  }
  return '<div class="lc-proof">'+items.join('')+'</div>';
 }
@@ -103,7 +132,7 @@ function widget(d,startHidden){
   '<div class="lc-bar-wrap"><div class="lc-bar" style="width:'+Math.min(pct,100)+'%"></div></div>'+
   '<div class="lc-stats"><span class="lc-sold"><strong>'+sold+'</strong> vergeben</span><span class="lc-remain">'+(out?'<span style="color:#ef4444;font-weight:700">Keine Pl\u00e4tze mehr</span>':'<strong>'+rem+'</strong> noch frei')+'</span></div>'+
   (rem>0&&rem<=20?'<div class="lc-urgency-text">\u26A1 Nur noch '+rem+' \u2014 sichere dir deinen jetzt!</div>':'')+
-  (sold>0&&!out?pickBuyers(sold):'')+
+  (sold>0&&!out?pickBuyers(sold,tot):'')+
  '</div>';
 }
 
