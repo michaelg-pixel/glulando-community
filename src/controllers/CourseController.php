@@ -1,8 +1,9 @@
 <?php
 /**
- * glulando.de — Course Controller v4.1
+ * glulando.de — Course Controller v4.2
+ * v4.2: show() try-catch + Error-Logging + video_ids stripped (nur URL/Title)
+ *       Verhindert stille 500-Fehler bei grossen Transcript-Payloads
  * v4.1: FIX show() — Response unter 'course' key + modules laden
- *       Frontend erwartet data.course (member-pages.js)
  * v4.0: Komplett neu aufgebaut nach Merge-Verlust
  */
 
@@ -50,66 +51,113 @@ class CourseController
 
     public function show(array $params = []): void
     {
-        $user = $this->getAuthUser();
-        $webapp = $this->getWebApp($user);
-        $courseId = (int)($params['id'] ?? 0);
-        $isAdmin = in_array($user->role ?? '', ['admin', 'superadmin', 'customer_admin']);
+        try {
+            $user    = $this->getAuthUser();
+            $webapp  = $this->getWebApp($user);
+            $courseId = (int)($params['id'] ?? 0);
+            $isAdmin = in_array($user->role ?? '', ['admin', 'superadmin', 'customer_admin']);
 
-        $course = $this->db->queryOne(
-            "SELECT * FROM courses WHERE id = ? AND webapp_id = ?",
-            [$courseId, $webapp->id]
-        );
-        if (!$course) { Response::error('Kurs nicht gefunden.', 404); return; }
-
-        $videos = $this->db->query(
-            "SELECT * FROM course_videos WHERE course_id = ? ORDER BY sort_order ASC, id ASC",
-            [$courseId]
-        );
-
-        $progress = [];
-        if (!$isAdmin) {
-            $rows = $this->db->query(
-                "SELECT video_id, completed, progress_percent, last_position FROM course_progress WHERE course_id = ? AND user_id = ?",
-                [$courseId, $user->sub]
+            $course = $this->db->queryOne(
+                "SELECT c.*, (SELECT COUNT(*) FROM course_videos cv WHERE cv.course_id = c.id) AS video_count
+                 FROM courses c WHERE c.id = ? AND c.webapp_id = ?",
+                [$courseId, $webapp->id]
             );
-            foreach ($rows ?: [] as $r) {
-                $progress[$r->video_id] = ['completed' => (bool)$r->completed, 'progress' => (int)$r->progress_percent, 'position' => (int)$r->last_position];
+            if (!$course) { Response::error('Kurs nicht gefunden.', 404); return; }
+
+            // Videos aus course_videos (ohne riesige Transcript-Spalte fuer bessere Performance)
+            $videos = $this->db->query(
+                "SELECT id, course_id, module_id, title, description, video_url, thumbnail_url,
+                        duration_seconds, sort_order, is_free_preview, drip_days,
+                        subtitle_vtt_url, summary
+                 FROM course_videos WHERE course_id = ? ORDER BY sort_order ASC, id ASC",
+                [$courseId]
+            );
+
+            // Fortschritt laden (nur fuer Member)
+            $progress = [];
+            if (!$isAdmin) {
+                $rows = $this->db->query(
+                    "SELECT video_id, completed, progress_percent, last_position
+                     FROM course_progress WHERE course_id = ? AND user_id = ?",
+                    [$courseId, $user->sub]
+                );
+                foreach ($rows ?: [] as $r) {
+                    $progress[$r->video_id] = [
+                        'completed' => (bool)$r->completed,
+                        'progress'  => (int)$r->progress_percent,
+                        'position'  => (int)$r->last_position,
+                    ];
+                }
             }
+
+            $videoList = array_map(fn($v) => [
+                'id'               => $v->id,
+                'title'            => $v->title ?? '',
+                'description'      => $v->description ?? '',
+                'video_url'        => $v->video_url ?? '',
+                'thumbnail_url'    => $v->thumbnail_url ?? null,
+                'duration_seconds' => (int)($v->duration_seconds ?? 0),
+                'sort_order'       => (int)($v->sort_order ?? 0),
+                'is_free_preview'  => (bool)($v->is_free_preview ?? false),
+                'subtitle_vtt_url' => $v->subtitle_vtt_url ?? null,
+                'summary'          => $v->summary ?? null,
+                'module_id'        => $v->module_id ?? null,
+                'drip_days'        => (int)($v->drip_days ?? 0),
+                'progress'         => $progress[$v->id] ?? null,
+            ], $videos ?: []);
+
+            $courseData = $this->formatCourse($course, $isAdmin);
+
+            // Module laden
+            $modules = [];
+            $moduleRows = $this->db->query(
+                "SELECT id, title, description, sort_order, drip_type, drip_days
+                 FROM course_modules WHERE course_id = ? ORDER BY sort_order ASC",
+                [$courseId]
+            );
+            foreach ($moduleRows ?: [] as $m) {
+                $lessons = array_values(array_filter(
+                    $videoList,
+                    fn($v) => (int)($v['module_id'] ?? 0) === (int)$m->id
+                ));
+                $modules[] = [
+                    'id'          => $m->id,
+                    'title'       => $m->title ?? '',
+                    'description' => $m->description ?? '',
+                    'sort_order'  => (int)($m->sort_order ?? 0),
+                    'drip_type'   => $m->drip_type ?? 'immediate',
+                    'drip_days'   => (int)($m->drip_days ?? 0),
+                    'lessons'     => $lessons,
+                ];
+            }
+
+            // video_ids: nur URL + Titel (KEIN Transcript — reduziert Payload erheblich)
+            $rawIds = [];
+            try {
+                $decoded = json_decode($course->video_ids ?? '[]', true);
+                if (is_array($decoded)) {
+                    $rawIds = array_map(fn($v) => [
+                        'title'           => $v['title'] ?? '',
+                        'video_url'       => $v['video_url'] ?? '',
+                        'module_title'    => $v['module_title'] ?? '',
+                        'is_free_preview' => (bool)($v['is_free_preview'] ?? false),
+                    ], $decoded);
+                }
+            } catch (\Throwable $e) {
+                error_log('[CourseController::show] video_ids decode error: ' . $e->getMessage());
+            }
+
+            Response::success([
+                'course'    => $courseData,
+                'videos'    => $videoList,
+                'modules'   => $modules,
+                'video_ids' => $rawIds,
+            ]);
+
+        } catch (\Throwable $e) {
+            error_log('[CourseController::show] EXCEPTION id=' . ($params['id'] ?? '?') . ': ' . $e->getMessage() . ' in ' . $e->getFile() . ':' . $e->getLine());
+            Response::error('Kurs konnte nicht geladen werden.', 500);
         }
-
-        $videoList = array_map(fn($v) => [
-            'id' => $v->id, 'title' => $v->title, 'description' => $v->description,
-            'video_url' => $v->video_url, 'thumbnail_url' => $v->thumbnail_url,
-            'duration_seconds' => (int)($v->duration_seconds ?? 0),
-            'sort_order' => (int)$v->sort_order, 'is_free_preview' => (bool)$v->is_free_preview,
-            'transcript' => $v->transcript ?? null, 'subtitle_vtt_url' => $v->subtitle_vtt_url,
-            'module_id' => $v->module_id, 'drip_days' => (int)($v->drip_days ?? 0),
-            'progress' => $progress[$v->id] ?? null,
-        ], $videos ?: []);
-
-        // v4.1: course-Key + Module laden
-        $courseData = $this->formatCourse($course, $isAdmin);
-
-        $modules = [];
-        $moduleRows = $this->db->query(
-            "SELECT * FROM course_modules WHERE course_id = ? ORDER BY sort_order ASC",
-            [$courseId]
-        );
-        foreach ($moduleRows ?: [] as $m) {
-            $lessons = array_values(array_filter($videoList, fn($v) => (int)($v['module_id'] ?? 0) === (int)$m->id));
-            $modules[] = [
-                'id' => $m->id, 'title' => $m->title, 'description' => $m->description ?? '',
-                'sort_order' => (int)$m->sort_order, 'drip_type' => $m->drip_type ?? 'immediate',
-                'drip_days' => (int)($m->drip_days ?? 0), 'lessons' => $lessons,
-            ];
-        }
-
-        Response::success([
-            'course'    => $courseData,
-            'videos'    => $videoList,
-            'modules'   => $modules,
-            'video_ids' => json_decode($course->video_ids ?? '[]', true) ?: [],
-        ]);
     }
 
     // ========== CREATE ==========
@@ -280,20 +328,26 @@ class CourseController
     private function formatCourse(object $c, bool $admin = false): array
     {
         $data = [
-            'id' => $c->id, 'title' => $c->title, 'description' => $c->description,
-            'thumbnail_url' => $c->thumbnail_url, 'access_level' => $c->access_level ?? 'member',
-            'category' => $c->category, 'status' => $c->status ?? 'draft',
-            'video_count' => (int)($c->video_count ?? 0), 'sort_order' => (int)($c->sort_order ?? 0),
-            'created_at' => $c->created_at,
+            'id'          => $c->id,
+            'title'       => $c->title ?? '',
+            'description' => $c->description ?? '',
+            'thumbnail_url' => $c->thumbnail_url ?? null,
+            'access_level'  => $c->access_level ?? 'member',
+            'category'      => $c->category ?? null,
+            'status'        => $c->status ?? 'draft',
+            'video_count'   => (int)($c->video_count ?? 0),
+            'sort_order'    => (int)($c->sort_order ?? 0),
+            'created_at'    => $c->created_at ?? null,
         ];
         if ($admin) {
             $data['gamification_points'] = (int)($c->gamification_points ?? 0);
-            $data['price'] = $c->price ? (float)$c->price : null;
-            $data['payment_provider'] = $c->payment_provider ?? 'none';
-            $data['stripe_price_id'] = $c->stripe_price_id;
-            $data['digistore_product_id'] = $c->digistore_product_id;
-            $data['generation_status'] = $c->generation_status ?? 'draft';
-            $data['niche'] = $c->niche; $data['target_audience'] = $c->target_audience;
+            $data['price']               = isset($c->price) && $c->price ? (float)$c->price : null;
+            $data['payment_provider']    = $c->payment_provider ?? 'none';
+            $data['stripe_price_id']     = $c->stripe_price_id ?? null;
+            $data['digistore_product_id'] = $c->digistore_product_id ?? null;
+            $data['generation_status']   = $c->generation_status ?? 'draft';
+            $data['niche']               = $c->niche ?? null;
+            $data['target_audience']     = $c->target_audience ?? null;
         }
         return $data;
     }
