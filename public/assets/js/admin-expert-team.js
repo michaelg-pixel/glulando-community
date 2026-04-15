@@ -1,10 +1,16 @@
 /**
- * admin-expert-team.js v4.1
- * v4.1: AI loading feedback on promote — "KI generiert Prompt & Keywords..."
- * v4.0: Dynamic specialties for any community topic
+ * admin-expert-team.js v4.2
+ * v4.2: FIX — force dark text colors, override branding variables
  */
 (function(){
 'use strict';
+
+/* Force dark text in expert panel — overrides branding gold/yellow */
+var oldExpCss=document.getElementById('expert-team-css');
+if(oldExpCss)oldExpCss.remove();
+var css=document.createElement('style');css.id='expert-team-css';
+css.textContent='#panel-experten .card-header h3{color:#1e293b!important}#panel-experten .text-sm,#panel-experten .text-muted,#panel-experten .text-sm.text-muted,#panel-experten p{color:#64748b!important}#panel-experten .form-label{color:#374151!important}#panel-experten strong{color:#1e293b!important}#panel-experten label{color:#374151!important}#panel-experten .form-input,#panel-experten .form-textarea,#panel-experten select{color:#1e293b!important}#panel-experten .card{border-color:#e2e8f0!important}#panel-experten .card-header{border-color:#e2e8f0!important}#promote-section .text-sm,#promote-section .text-muted,#promote-section p{color:#64748b!important}#promote-section .form-label{color:#374151!important}#promote-section h3{color:#1e293b!important}';
+document.head.appendChild(css);
 
 var COLORS=['#22c55e','#8b5cf6','#ef4444','#3b82f6','#f59e0b','#ec4899','#06b6d4','#a855f7','#f97316','#14b8a6','#6366f1','#84cc16','#e11d48','#0891b2','#7c3aed','#059669'];
 function specColor(s){if(!s)return'#6366f1';var h=0;for(var i=0;i<s.length;i++)h=s.charCodeAt(i)+((h<<5)-h);return COLORS[Math.abs(h)%COLORS.length];}
@@ -12,25 +18,19 @@ function esc(s){var d=document.createElement('div');d.textContent=s||'';return d
 
 window._loadExpertTeam=function(parentEl){
   if(!parentEl)return;
-  parentEl.innerHTML='<p style="padding:20px;color:#888">Lade KI-Experten...</p>';
+  parentEl.innerHTML='<p style="padding:20px;color:#64748b">Lade KI-Experten...</p>';
   loadTeam(parentEl);
 };
 
 async function loadTeam(root){
   try {
     var r=await API.get('/admin/fake-members/agents');
-    if(!r||!r.agents){root.innerHTML=noDataHtml();return;}
+    if(!r||!r.agents){root.innerHTML='<div class="card mt-3"><div class="card-body"><p style="color:#64748b">Keine Fake Members vorhanden. Erstelle zuerst Fake Members im Tab "Fake Members".</p></div></div>';return;}
     var all=r.agents||[];
     var experts=all.filter(function(a){return a.specialty;});
     var nonExperts=all.filter(function(a){return !a.specialty;});
-    var stats=r.activity_stats||{};
-    var comName=r.community_name||'';
-    render(root,experts,nonExperts,stats,comName);
+    render(root,experts,nonExperts,r.activity_stats||{},r.community_name||'');
   } catch(e){root.innerHTML='<div class="card mt-3"><div class="card-body"><p style="color:#ef4444">Fehler: '+esc(e.message)+'</p></div></div>';}
-}
-
-function noDataHtml(){
-  return '<div class="card mt-3"><div class="card-body"><p class="text-sm text-muted">Keine Fake Members vorhanden. Erstelle zuerst Fake Members im Tab "Fake Members", dann kannst du sie hier als KI-Experten konfigurieren.</p></div></div>';
 }
 
 function render(root,experts,nonExperts,stats,comName){
@@ -40,27 +40,27 @@ function render(root,experts,nonExperts,stats,comName){
   var usedSpecs=experts.map(function(a){return a.specialty;});
 
   var html='<div class="card mt-3"><div class="card-header" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px">'+
-    '<h3 style="margin:0">\ud83e\uddd1\u200d\ud83d\udcbb KI-Experten-Team</h3>'+
-    '<span class="text-sm text-muted">'+active+'/'+experts.length+' aktiv \u00b7 '+totalActs+' Aktionen (7T)</span>'+
+    '<h3 style="margin:0;color:#1e293b">\ud83e\uddd1\u200d\ud83d\udcbb KI-Experten-Team</h3>'+
+    '<span style="font-size:13px;color:#64748b">'+active+'/'+experts.length+' aktiv \u00b7 '+totalActs+' Aktionen (7T)</span>'+
     '</div><div class="card-body">'+
-    '<p class="text-sm text-muted" style="margin:0 0 14px">Themen-Experten f\u00fcr deine Community. Sie reagieren automatisch auf Member-Fragen basierend auf Trigger-Keywords und ihrem Fachgebiet.</p>'+
+    '<p style="margin:0 0 14px;font-size:13px;color:#64748b">Themen-Experten f\u00fcr deine Community. Sie reagieren automatisch auf Member-Fragen basierend auf Trigger-Keywords und ihrem Fachgebiet.</p>'+
     '<div id="expert-cards" style="display:grid;gap:10px"></div>'+
     '</div></div>';
 
   if(nonExperts.length){
-    html+='<div class="card mt-3" id="promote-section"><div class="card-header"><h3 style="margin:0">\u2795 Neuen Experten zuweisen</h3></div><div class="card-body">'+
-      '<p class="text-sm text-muted" style="margin:0 0 12px">W\u00e4hle ein Fake Member und gib ein Fachgebiet ein. Die KI generiert automatisch den Expertise-Prompt und passende Trigger-Keywords.</p>'+
+    html+='<div class="card mt-3" id="promote-section"><div class="card-header"><h3 style="margin:0;color:#1e293b">\u2795 Neuen Experten zuweisen</h3></div><div class="card-body">'+
+      '<p style="margin:0 0 12px;font-size:13px;color:#64748b">W\u00e4hle ein Fake Member und gib ein Fachgebiet ein. Die KI generiert automatisch den Expertise-Prompt und passende Trigger-Keywords.</p>'+
       '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end">'+
-        '<div class="form-group" style="flex:1;min-width:140px;margin:0"><label class="form-label" style="font-size:12px">Fake Member</label>'+
-        '<select class="form-input" id="promo-member" style="font-size:13px">'+
+        '<div style="flex:1;min-width:140px"><label style="font-size:12px;font-weight:600;color:#374151;display:block;margin-bottom:4px">Fake Member</label>'+
+        '<select class="form-input" id="promo-member" style="font-size:13px;color:#1e293b">'+
         nonExperts.map(function(m){return '<option value="'+m.id+'">'+esc(m.display_name)+'</option>';}).join('')+
         '</select></div>'+
-        '<div class="form-group" style="flex:1;min-width:140px;margin:0"><label class="form-label" style="font-size:12px">Fachgebiet</label>'+
-        '<input class="form-input" id="promo-spec" placeholder="z.B. Ern\u00e4hrung, SEO, Trading..." style="font-size:13px"></div>'+
+        '<div style="flex:1;min-width:140px"><label style="font-size:12px;font-weight:600;color:#374151;display:block;margin-bottom:4px">Fachgebiet</label>'+
+        '<input class="form-input" id="promo-spec" placeholder="z.B. Ern\u00e4hrung, SEO, Trading..." style="font-size:13px;color:#1e293b"></div>'+
         '<button class="btn btn-primary btn-sm" id="promo-btn" style="height:38px;white-space:nowrap">\ud83d\ude80 Zuweisen</button>'+
       '</div>'+
       '<div id="spec-suggest-area" style="margin-top:12px"></div>'+
-      (comName?'<button class="btn btn-ghost btn-sm" id="suggest-btn" style="margin-top:8px">\u2728 KI-Vorschl\u00e4ge f\u00fcr "'+esc(comName)+'"</button>':'')+
+      (comName?'<button class="btn btn-ghost btn-sm" id="suggest-btn" style="margin-top:8px;color:#64748b">\u2728 KI-Vorschl\u00e4ge f\u00fcr "'+esc(comName)+'"</button>':'')+
       '</div></div>';
   }
 
@@ -91,7 +91,7 @@ function render(root,experts,nonExperts,stats,comName){
       var suggestions=generateSuggestions(comName,usedSpecs);
       var area=document.getElementById('spec-suggest-area');
       if(area){
-        area.innerHTML='<div class="text-sm text-muted" style="margin-bottom:6px">Vorschl\u00e4ge (klicken zum \u00dcbernehmen):</div>'+
+        area.innerHTML='<div style="margin-bottom:6px;font-size:13px;color:#64748b">Vorschl\u00e4ge (klicken zum \u00dcbernehmen):</div>'+
           '<div style="display:flex;gap:6px;flex-wrap:wrap">'+suggestions.map(function(s){
             var c=specColor(s);
             return '<button class="btn btn-sm" style="background:'+c+'12;color:'+c+';border:1px solid '+c+'30;font-size:12px" data-sug="'+esc(s)+'">'+esc(s)+'</button>';
@@ -121,7 +121,6 @@ function generateSuggestions(name,used){
     'business':['Strategie','Finanzen','Leadership','Skalierung','Operations','Sales','Marketing','Mindset','Networking','Automatisierung','Team','Recht'],
     'kurs':['Kursdesign','Didaktik','Lernmethoden','Technik','Video','Community','Pricing','Launch','Gamification','Feedback','Zertifikate','Marketing'],
     'digital':['Digitalstrategie','Tools','Automatisierung','KI','No-Code','Produktivit\u00e4t','Cloud','Sicherheit','Daten','Websites','Apps','Integration'],
-    'akadem':['Lernstrategie','Wissenschaft','Forschung','Didaktik','Pr\u00e4sentation','Schreiben','Zitation','Zeitmanagement','Pr\u00fcfungsvorbereitung','Networking','Karriere','Technologie'],
   };
   for(var key in maps){if(n.indexOf(key)!==-1){all=maps[key];break;}}
   if(!all.length)all=['Grundlagen','Fortgeschritten','Praxis','Theorie','Tools','Strategie','Mindset','Community','FAQ','Best Practices','Trends','Spezialthemen'];
@@ -134,7 +133,7 @@ function buildCard(a,stats,root){
   var kw=(a.trigger_keywords&&typeof a.trigger_keywords==='string')?JSON.parse(a.trigger_keywords):a.trigger_keywords||[];
   var inactive=!+a.is_active;
   var card=document.createElement('div');
-  card.style.cssText='border:1px solid var(--border);border-radius:12px;border-left:3px solid '+col+';overflow:hidden;'+(inactive?'opacity:.5;':'');
+  card.style.cssText='border:1px solid #e2e8f0;border-radius:12px;border-left:3px solid '+col+';overflow:hidden;'+(inactive?'opacity:.5;':'');
   card.innerHTML=
     '<div style="padding:12px 14px;cursor:pointer" data-toggle="'+a.id+'">'+
       '<div style="display:flex;align-items:center;gap:10px">'+
@@ -142,34 +141,34 @@ function buildCard(a,stats,root){
         '<div style="width:38px;height:38px;border-radius:50%;background:'+col+'18;display:flex;align-items:center;justify-content:center;font-size:16px;font-weight:700;color:'+col+';flex-shrink:0">'+esc((a.specialty||'?')[0].toUpperCase())+'</div>')+
         '<div style="flex:1;min-width:0">'+
           '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">'+
-            '<strong style="font-size:14px">'+esc(a.display_name)+'</strong>'+
+            '<strong style="font-size:14px;color:#1e293b">'+esc(a.display_name)+'</strong>'+
             '<span style="background:'+col+'18;color:'+col+';font-size:11px;padding:2px 8px;border-radius:20px;font-weight:600">'+esc(a.specialty)+'</span>'+
           '</div>'+
-          '<p class="text-sm text-muted" style="margin:2px 0 0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc(a.bio||'')+'</p>'+
+          '<p style="margin:2px 0 0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;color:#64748b">'+esc(a.bio||'')+'</p>'+
         '</div>'+
         '<div style="text-align:right;flex-shrink:0">'+
-          '<div class="text-sm text-muted">'+total+' Akt.</div>'+
-          '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" class="chev-'+a.id+'" style="transition:transform .2s"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" opacity=".4"/></svg>'+
+          '<div style="font-size:13px;color:#64748b">'+total+' Akt.</div>'+
+          '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" class="chev-'+a.id+'" style="transition:transform .2s"><path d="M4 6l4 4 4-4" stroke="#94a3b8" stroke-width="1.5" stroke-linecap="round"/></svg>'+
         '</div>'+
       '</div>'+
-      (kw.length?'<div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:8px">'+kw.slice(0,6).map(function(k){return '<span style="font-size:10px;padding:1px 6px;border-radius:6px;background:'+col+'10;color:'+col+';border:1px solid '+col+'25">'+esc(k)+'</span>';}).join('')+(kw.length>6?'<span class="text-sm text-muted">+'+String(kw.length-6)+'</span>':'')+'</div>':'')+
+      (kw.length?'<div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:8px">'+kw.slice(0,6).map(function(k){return '<span style="font-size:10px;padding:1px 6px;border-radius:6px;background:'+col+'10;color:'+col+';border:1px solid '+col+'25">'+esc(k)+'</span>';}).join('')+(kw.length>6?'<span style="font-size:12px;color:#94a3b8">+'+String(kw.length-6)+'</span>':'')+'</div>':'')+
     '</div>'+
-    '<div id="det-'+a.id+'" style="display:none;padding:0 14px 14px;border-top:1px solid var(--border)">'+
+    '<div id="det-'+a.id+'" style="display:none;padding:0 14px 14px;border-top:1px solid #e2e8f0">'+
       '<div style="display:grid;gap:10px;margin-top:12px">'+
         '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">'+
-          '<div><label class="form-label" style="font-size:12px">Fachgebiet</label>'+
-          '<input class="form-input" id="sp-'+a.id+'" value="'+esc(a.specialty||'')+'" style="font-size:13px"></div>'+
-          '<div><label class="form-label" style="font-size:12px">Trigger-Keywords</label>'+
-          '<input class="form-input" id="kw-'+a.id+'" value="'+esc(kw.join(', '))+'" placeholder="keyword1, keyword2..." style="font-size:13px"></div>'+
+          '<div><label style="font-size:12px;font-weight:600;color:#374151;display:block;margin-bottom:4px">Fachgebiet</label>'+
+          '<input class="form-input" id="sp-'+a.id+'" value="'+esc(a.specialty||'')+'" style="font-size:13px;color:#1e293b"></div>'+
+          '<div><label style="font-size:12px;font-weight:600;color:#374151;display:block;margin-bottom:4px">Trigger-Keywords</label>'+
+          '<input class="form-input" id="kw-'+a.id+'" value="'+esc(kw.join(', '))+'" placeholder="keyword1, keyword2..." style="font-size:13px;color:#1e293b"></div>'+
         '</div>'+
-        '<div><label class="form-label" style="font-size:12px">Expertise-Prompt</label>'+
-        '<textarea class="form-textarea" id="ep-'+a.id+'" rows="3" style="font-size:12px;resize:vertical">'+esc(a.expertise_prompt||'')+'</textarea></div>'+
+        '<div><label style="font-size:12px;font-weight:600;color:#374151;display:block;margin-bottom:4px">Expertise-Prompt</label>'+
+        '<textarea class="form-textarea" id="ep-'+a.id+'" rows="3" style="font-size:12px;resize:vertical;color:#1e293b">'+esc(a.expertise_prompt||'')+'</textarea></div>'+
         '<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">'+
-          '<label style="font-size:12px;display:flex;align-items:center;gap:4px"><input type="checkbox" id="ca-'+a.id+'"'+(+a.can_analyze?' checked':'')+'>Analyse</label>'+
-          '<label style="font-size:12px;display:flex;align-items:center;gap:4px"><input type="checkbox" id="cs-'+a.id+'"'+(+a.can_strategize?' checked':'')+'>Strategie</label>'+
-          '<label style="font-size:12px;display:flex;align-items:center;gap:4px"><input type="checkbox" id="pr-'+a.id+'"'+(+a.peer_review_enabled?' checked':'')+'>Peer Review</label>'+
-          '<div style="margin-left:auto;display:flex;align-items:center;gap:4px"><span class="text-sm text-muted">Max:</span>'+
-          '<input class="form-input" id="mc-'+a.id+'" type="number" min="100" max="1500" value="'+(a.max_response_chars||500)+'" style="width:60px;font-size:12px;padding:4px 6px"></div>'+
+          '<label style="font-size:12px;display:flex;align-items:center;gap:4px;color:#374151"><input type="checkbox" id="ca-'+a.id+'"'+(+a.can_analyze?' checked':'')+'>Analyse</label>'+
+          '<label style="font-size:12px;display:flex;align-items:center;gap:4px;color:#374151"><input type="checkbox" id="cs-'+a.id+'"'+(+a.can_strategize?' checked':'')+'>Strategie</label>'+
+          '<label style="font-size:12px;display:flex;align-items:center;gap:4px;color:#374151"><input type="checkbox" id="pr-'+a.id+'"'+(+a.peer_review_enabled?' checked':'')+'>Peer Review</label>'+
+          '<div style="margin-left:auto;display:flex;align-items:center;gap:4px"><span style="font-size:13px;color:#64748b">Max:</span>'+
+          '<input class="form-input" id="mc-'+a.id+'" type="number" min="100" max="1500" value="'+(a.max_response_chars||500)+'" style="width:60px;font-size:12px;padding:4px 6px;color:#1e293b"></div>'+
         '</div>'+
         '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">'+
           '<button class="btn btn-sm" style="color:#ef4444;border:1px solid #fca5a5;background:rgba(239,68,68,.05)" data-demote="'+a.id+'">Experte entfernen</button>'+
@@ -203,7 +202,7 @@ async function saveExp(id){
 }
 
 async function demoteExp(id,root){
-  if(!confirm('Experte zur\u00fcck zum normalen Fake Member machen?'))return;
+  if(!confirm('Experte zurueck zum normalen Fake Member machen?'))return;
   try {await API.post('/admin/fake-members/agents/'+id+'/demote');Toast.success('Experte entfernt.');loadTeam(root);
   } catch(e){Toast.error(e.message);}
 }
