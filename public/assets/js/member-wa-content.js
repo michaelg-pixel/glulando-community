@@ -1,5 +1,7 @@
 /**
- * member-wa-content.js v1.8 — WhatsApp Desktop Right Panel
+ * member-wa-content.js v1.9 — WhatsApp Desktop Right Panel
+ * v1.9: openCourse Desktop — direkt navigieren (kein API-Preview-Call)
+ *       Zeigt saubere Course-Card mit Klick-Button statt fehleranfaelliger Preview
  * v1.8: Fix Kurs-Klick — Mobile navigiert direkt zu /courses/{id}
  * v1.7: Fix sendCoach response key (message statt response), agent statt agent_type
  * v1.6: Fix space posts loading, sendFeedPost uses reloadCurrent
@@ -37,7 +39,7 @@ function inputBar(ph){return '<div class="wa-ct-foot"><input id="wa-input" place
 function backBtn(){return '<button class="wa-back" id="wa-back-btn">&#8592;</button>';}
 function hideWelcome(){var w=document.getElementById('wa-welcome');if(w)w.style.display='none';}
 
-/* Community — just HTML, chat-patch handles rendering */
+/* Community */
 function openCommunityFeed(ct,item){
  var c=item.raw,col=c.primary_color||'#00a884';
  var avC=c.logo_url?'<img src="'+H.esc(c.logo_url)+'" style="width:40px;height:40px;border-radius:14px;object-fit:cover">':'<span style="color:'+col+';font-weight:700;font-size:18px">'+(c.name||'?')[0].toUpperCase()+'</span>';
@@ -47,14 +49,14 @@ function openCommunityFeed(ct,item){
  bindInput();
 }
 
-/* Chat — just HTML, chat-patch handles rendering */
+/* Chat */
 function openChat(ct,item){
  ct.innerHTML=panelHead(item.ico,item.avatar,item.name,item.type==='room'?'Gruppe':'Online')+
   '<div class="wa-ct-body" id="wa-msgs"><div class="wa-empty">Lade...</div></div>'+inputBar('Nachricht...');
  bindInput();
 }
 
-/* Space — loads posts internally (chat-patch doesn't handle spaces) */
+/* Space */
 function openSpace(ct,item){
  ct.innerHTML=panelHead(item.ico,null,item.name,item.raw?.description||'Space')+
   '<div class="wa-ct-body" id="wa-msgs"><div class="wa-empty">Lade...</div></div>'+inputBar();
@@ -76,43 +78,46 @@ async function loadSpacePosts(s){
  }catch(e){m.innerHTML='<div class="wa-empty">Fehler</div>';}
 }
 
-/* Course — Mobile: direkt navigieren, Desktop: Panel */
+/* Course — v1.9: Navigiert direkt (Mobile + Desktop) */
 function openCourse(ct,item){
  var c=item.raw;
- // Mobile: direkt zur immersiven Kurs-Detailseite
+ var vid=c.video_count||0;
+ var thumb=c.thumbnail_url;
+ var pct=c.progress_pct||0;
+
+ // Direkt navigieren auf Mobile
  if(isMobile()){
   Router.navigate('/courses/'+c.id);
   return;
  }
- // Desktop: Panel-Ansicht mit Lektions-Liste
- var ico=c.thumbnail_url?'':'&#128218;';
- ct.innerHTML=panelHead(ico,c?.thumbnail_url,item.name,(c?.video_count||0)+' Videos')+
-  '<div class="wa-ct-body" id="wa-msgs"><div class="wa-empty">Lade...</div></div>';
+
+ // Desktop: saubere Kurs-Karte ohne API-Call
+ ct.innerHTML=
+  '<div class="wa-ct-head">'+backBtn()+
+   '<div class="wa-ct-head-av" style="border-radius:10px;'+(thumb?'':'background:linear-gradient(135deg,#1E40AF,#7C3AED);font-size:20px;')+'">'+
+    (thumb?'<img src="'+H.esc(thumb)+'" style="width:40px;height:40px;border-radius:10px;object-fit:cover">':'&#128218;')+
+   '</div>'+
+   '<div class="wa-ct-head-info">'+
+    '<div class="wa-ct-head-name">'+H.esc(c.title||'Kurs')+'</div>'+
+    '<div class="wa-ct-head-sub">'+vid+' Videos</div>'+
+   '</div>'+
+  '</div>'+
+  '<div class="wa-ct-body" style="display:flex;align-items:center;justify-content:center;padding:32px 20px;">'+
+   '<div style="text-align:center;max-width:320px;">'+
+    (thumb
+     ?'<img src="'+H.esc(thumb)+'" style="width:100%;max-width:260px;border-radius:16px;margin-bottom:20px;box-shadow:0 8px 24px rgba(0,0,0,.12)">'
+     :'<div style="width:100%;max-width:260px;margin:0 auto 20px;height:140px;border-radius:16px;background:linear-gradient(135deg,#1E40AF,#7C3AED);display:flex;align-items:center;justify-content:center;font-size:56px;">&#128218;</div>'
+    )+
+    '<h3 style="font-size:16px;font-weight:700;margin:0 0 8px;line-height:1.3;">'+H.esc(c.title||'Kurs')+'</h3>'+
+    '<p style="color:#667781;font-size:13px;margin:0 0 16px;">'+vid+' Video'+(vid!==1?'s':'')+(pct?' &bull; '+pct+'% abgeschlossen':'')+'</p>'+
+    (pct?'<div style="height:6px;background:#e9edef;border-radius:3px;margin-bottom:20px;"><div style="height:100%;width:'+pct+'%;background:#00a884;border-radius:3px;"></div></div>':'')+
+    '<button onclick="Router.navigate(\'/courses/'+c.id+'\')" style="display:inline-flex;align-items:center;gap:8px;background:#00a884;color:#fff;border:none;border-radius:10px;padding:12px 28px;font-size:15px;font-weight:600;cursor:pointer;transition:background .15s;" onmouseover="this.style.background=\'#005c4b\'" onmouseout="this.style.background=\'#00a884\'">'+
+     '&#9654; '+(pct>0?'Fortsetzen':'Kurs starten')+
+    '</button>'+
+   '</div>'+
+  '</div>';
+
  bindBack();
- API.get('/courses/'+c.id).then(function(r){
-  var l=r?.lessons||r?.videos||[];
-  var m=document.getElementById('wa-msgs');if(!m)return;
-  if(!l.length){
-   m.innerHTML='<div style="text-align:center;padding:40px">'+
-    '<div style="font-size:48px;margin-bottom:12px">&#128218;</div>'+
-    '<div style="font-weight:600;margin-bottom:8px">'+H.esc(c.title||'Kurs')+'</div>'+
-    '<div style="color:#667781;font-size:14px;margin-bottom:16px">Keine Lektionen vorhanden</div>'+
-    '<a href="/courses/'+c.id+'" data-link style="color:#00a884;font-weight:600;font-size:15px">Kurs &ouml;ffnen &rarr;</a></div>';
-   return;
-  }
-  m.innerHTML='<div style="padding:8px">'+l.map(function(x,i){
-   var d=x.progress?.completed||x.completed||x.watched;
-   return '<div style="display:flex;align-items:center;gap:12px;padding:12px;border-radius:10px;margin-bottom:4px;background:'+(d?'rgba(0,168,132,.06)':'#f0f2f5')+';cursor:pointer" onclick="Router.navigate(\'/courses/'+c.id+'\')">'+
-    '<div style="width:32px;height:32px;border-radius:50%;background:'+(d?'#00a884':'#dfe5e7')+';color:'+(d?'#fff':'#54656f')+';display:flex;align-items:center;justify-content:center;font-size:14px;flex-shrink:0">'+(d?'&#10003;':(i+1))+'</div>'+
-    '<div style="flex:1;min-width:0"><div style="font-weight:600;font-size:14px">'+H.esc(x.title||'Lektion '+(i+1))+'</div></div></div>';
-  }).join('')+'</div>';
- }).catch(function(e){
-  var m=document.getElementById('wa-msgs');
-  if(m) m.innerHTML='<div style="text-align:center;padding:40px">'+
-   '<div style="font-size:48px;margin-bottom:12px">&#9888;&#65039;</div>'+
-   '<div style="color:#667781;font-size:14px;margin-bottom:16px">Kurs konnte nicht geladen werden</div>'+
-   '<a href="/courses/'+c.id+'" data-link style="color:#00a884;font-weight:600">Trotzdem &ouml;ffnen &rarr;</a></div>';
- });
 }
 
 /* Coach */
