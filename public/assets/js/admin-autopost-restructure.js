@@ -1,16 +1,17 @@
 /**
- * admin-autopost-restructure.js v3.2
- * v3.2: FIX - tab text uses fixed dark colors for readability (not var(--primary))
- * v3.1: tab bar outside panels
+ * admin-autopost-restructure.js v3.3
+ * v3.3: FIX - always replace CSS (old version was cached in DOM)
+ * v3.2: fixed dark tab text colors
  */
 (function(){
 'use strict';
 
-if(!document.getElementById('ap-tabs-css')){
- var s=document.createElement('style');s.id='ap-tabs-css';
- s.textContent='.ap-tabs{display:flex;gap:0;border-bottom:2px solid var(--border,#e2e8f0);margin-bottom:16px;overflow-x:auto;-webkit-overflow-scrolling:touch}.ap-tab{padding:10px 18px;font-size:14px;font-weight:600;cursor:pointer;border:none;background:none;color:#64748b;white-space:nowrap;border-bottom:2px solid transparent;margin-bottom:-2px;transition:all .2s}.ap-tab:hover{color:#334155}.ap-tab.active{color:#1e293b;border-bottom-color:var(--primary,#6366f1)}.ap-tab-panel{display:none}.ap-tab-panel.active{display:block}@media(max-width:600px){.ap-tab{padding:8px 12px;font-size:13px}}';
- document.head.appendChild(s);
-}
+/* Always replace CSS to ensure latest styles */
+var oldCss=document.getElementById('ap-tabs-css');
+if(oldCss)oldCss.remove();
+var s=document.createElement('style');s.id='ap-tabs-css';
+s.textContent='.ap-tabs{display:flex;gap:0;border-bottom:2px solid var(--border,#e2e8f0);margin-bottom:16px;overflow-x:auto;-webkit-overflow-scrolling:touch}.ap-tab{padding:10px 18px;font-size:14px;font-weight:600;cursor:pointer;border:none;background:none;color:#64748b;white-space:nowrap;border-bottom:2px solid transparent;margin-bottom:-2px;transition:all .2s}.ap-tab:hover{color:#334155}.ap-tab.active{color:#1e293b;border-bottom-color:var(--primary,#6366f1)}.ap-tab-panel{display:none}.ap-tab-panel.active{display:block}@media(max-width:600px){.ap-tab{padding:8px 12px;font-size:13px}}';
+document.head.appendChild(s);
 
 var done=false,activeTab='autopost',expertenLoaded=false;
 
