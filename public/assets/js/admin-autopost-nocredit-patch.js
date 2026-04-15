@@ -1,5 +1,6 @@
 /**
- * admin-autopost-nocredit-patch.js v2.1
+ * admin-autopost-nocredit-patch.js v2.2
+ * v2.2: Fix Preview "Jetzt posten" — sendet linked_type/linked_id mit (Kurs-Verknuepfung)
  * v2.1: Fix _loadExpertTeam statt _loadFakeMembers; Preview try/catch; Freq-Badge-Fix
  * v2.0: Entfernt Credit-Banner, Warnungen, Badges; canAfford-Bypass
  * Flat-Subscription: Keine Credits fuer Admins.
@@ -112,7 +113,7 @@ function patchHandlers(){
   btn.disabled = false; btn.textContent = 'Posts generieren';
  };
 
- /* Preview-Button: Fix #3 — Error-Handling + korrekter Reset */
+ /* Preview-Button: v2.2 — linked_type/linked_id bei Kursempfehlung */
  if(previewBtn && !previewBtn._ncPatched){
   previewBtn._ncPatched = true;
   previewBtn.onclick = async function(){
@@ -140,7 +141,9 @@ function patchHandlers(){
       if(retryBtn) retryBtn.onclick = function(){ document.getElementById('ap-preview').click(); };
       if(postNowBtn) postNowBtn.onclick = async function(){
        try {
-        var x = await API.post('/posts',{content:r.content});
+        var payload = {content: r.content};
+        if(r.course_id){ payload.linked_type = 'course'; payload.linked_id = r.course_id; }
+        var x = await API.post('/posts', payload);
         if(x){ Toast.success('Gepostet!'); b.style.display='none'; }
        } catch(e2){ Toast.error(e2.message||'Fehler beim Posten'); }
       };
@@ -152,7 +155,7 @@ function patchHandlers(){
   };
  }
 
- /* Freq-onChange: Fix #4 — einfacher Text statt fragiles split */
+ /* Freq-onChange */
  var freqEl = document.getElementById('ap-freq');
  if(freqEl && !freqEl._ncPatched){
   freqEl._ncPatched = true;
@@ -169,24 +172,14 @@ function patchHandlers(){
  genBtn.textContent = 'Posts generieren';
 }
 
-/* ---- 3) KI-Experten Tab: _loadExpertTeam (Bug-Fix v2.1) ---- */
+/* ---- 3) KI-Experten Tab ---- */
 function fixExperts(){
  if(!isAP()) return;
  var panel = document.getElementById('panel-experten');
  if(!panel) return;
  var root = document.getElementById('expert-team-root');
-
- /* root existiert aber nicht im Panel -> verschieben */
- if(root && !panel.contains(root)){
-  panel.innerHTML = '';
-  panel.appendChild(root);
-  return;
- }
-
- /* kein root, Panel leer -> laden mit _loadExpertTeam (nicht _loadFakeMembers!) */
- if(!root && panel.children.length === 0 && typeof window._loadExpertTeam === 'function'){
-  window._loadExpertTeam(panel);
- }
+ if(root && !panel.contains(root)){ panel.innerHTML = ''; panel.appendChild(root); return; }
+ if(!root && panel.children.length === 0 && typeof window._loadExpertTeam === 'function') window._loadExpertTeam(panel);
 }
 
 /* ---- Scheduling ---- */
