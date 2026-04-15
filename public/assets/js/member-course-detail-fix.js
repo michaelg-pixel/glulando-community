@@ -1,8 +1,8 @@
 /**
- * member-course-detail-fix.js v1.0
- * Fix: CourseController gibt Daten flach zurueck (nicht unter "course" key)
- * Fix: course_videos Tabelle kann leer sein - Fallback auf video_ids JSON
- * Ueberschreibt PageCourseDetail Route (spaetere Router.add gewinnt)
+ * member-course-detail-fix.js v1.2
+ * v1.2: Loading-Skeleton, Retry bei null-Response, bessere Fehlerbehandlung
+ * v1.1: CourseController gibt Daten unter "course" key zurueck
+ * v1.0: Fix fuer Faelle wo API Daten flach oder unter "course" zurueckgibt
  */
 
 async function PageCourseDetailFixed({ id }, el) {
@@ -10,18 +10,45 @@ async function PageCourseDetailFixed({ id }, el) {
     if (typeof Layout.hideShell === 'function') Layout.hideShell();
     document.body.classList.add('gl-immersive');
 
-    const data = await API.get('/courses/' + id);
+    // Loading-Skeleton waehrend API-Call
+    el.innerHTML = '<div style="position:fixed;inset:0;background:#1a1a2e;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:16px;z-index:100;">' +
+        '<div style="width:48px;height:48px;border:3px solid rgba(255,255,255,.15);border-top-color:#25d366;border-radius:50%;animation:glSpin .8s linear infinite"></div>' +
+        '<div style="color:rgba(255,255,255,.4);font-size:14px;">Kurs wird geladen...</div>' +
+        '<style>@keyframes glSpin{to{transform:rotate(360deg)}}</style></div>';
 
-    // Fix 1: API gibt Daten flach oder unter "course" zurueck
-    const c = data?.course || (data?.id ? data : null);
-    if (!c || !c.id) {
+    var data = await API.get('/courses/' + id);
+
+    // Retry einmal falls null (Mobile-Netzwerk, kurzer Timeout)
+    if (!data) {
+        await new Promise(function(r){ setTimeout(r, 1200); });
+        data = await API.get('/courses/' + id);
+    }
+
+    // Unterscheide: API-Fehler (null) vs. Kurs nicht gefunden
+    if (data === null || data === undefined) {
         document.body.classList.remove('gl-immersive');
         if (typeof Layout.showShell === 'function') Layout.showShell();
-        el.innerHTML = '<div class="empty-state"><div class="icon">📚</div><h3>Kurs nicht gefunden</h3><a href="/courses" data-link class="btn btn-secondary mt-4">Zurueck zu Kursen</a></div>';
+        el.innerHTML = '<div class="empty-state">' +
+            '<div class="icon">\u26a0\ufe0f</div>' +
+            '<h3>Laden fehlgeschlagen</h3>' +
+            '<p style="color:var(--text-muted);font-size:14px;margin:8px 0 20px;max-width:280px;">Verbindungsproblem. Bitte pr\u00fcfe deine Verbindung oder melde dich neu an.</p>' +
+            '<div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;">' +
+            '<button class="btn btn-primary" onclick="Router.navigate(\'/courses/' + id + '\')">\ud83d\udd04 Erneut versuchen</button>' +
+            '<a href="/courses" data-link class="btn btn-secondary">\u2190 Zur\u00fcck</a>' +
+            '</div></div>';
         return;
     }
 
-    // Fix 2: Videos aus course_videos ODER video_ids JSON Fallback
+    var c = data.course || (data.id ? data : null);
+    if (!c || !c.id) {
+        document.body.classList.remove('gl-immersive');
+        if (typeof Layout.showShell === 'function') Layout.showShell();
+        el.innerHTML = '<div class="empty-state"><div class="icon">\ud83d\udcda</div><h3>Kurs nicht gefunden</h3>' +
+            '<a href="/courses" data-link class="btn btn-secondary mt-4">Zur\u00fcck zu Kursen</a></div>';
+        return;
+    }
+
+    // Videos aus course_videos ODER video_ids JSON Fallback
     var videos = data.videos || c.videos || [];
     if (!videos.length) {
         var raw = c.video_ids || data.video_ids || [];
@@ -80,7 +107,7 @@ async function PageCourseDetailFixed({ id }, el) {
           videoHtml +
           '<div class="gl-video-topbar">' +
             '<span id="glLessonTitle">' + H.esc(firstVideo ? firstVideo.title : '') + '</span>' +
-            '<button class="gl-next-btn" id="glNextBtn">Weiter \u203A</button>' +
+            '<button class="gl-next-btn" id="glNextBtn">Weiter \u203a</button>' +
           '</div>' +
         '</div>' +
         '<div class="gl-subtitle-bar" id="glSubtitle"></div>' +
@@ -184,7 +211,7 @@ async function PageCourseDetailFixed({ id }, el) {
     if (micBtn && ('webkitSpeechRecognition' in window || 'SpeechRecognition' in window)) {
         var recognition = null, isRecording = false;
         micBtn.addEventListener('click', function() {
-            if (isRecording) { if (recognition) recognition.stop(); return; }
+            if (isRecording) { try{ if(recognition) recognition.stop(); }catch(e){} return; }
             var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
             recognition = new SR();
             recognition.lang = 'de-DE'; recognition.interimResults = false; recognition.maxAlternatives = 1;
@@ -192,7 +219,7 @@ async function PageCourseDetailFixed({ id }, el) {
             recognition.onresult = function(e) { var t = e.results[0][0].transcript; glInput.value = t; sendCourseMsg(); };
             recognition.onerror = function(e) { if (e.error === 'not-allowed' && typeof Toast !== 'undefined') Toast.error('Mikrofon-Zugriff verweigert'); };
             recognition.onend = function() { isRecording = false; micBtn.style.background = ''; micBtn.style.color = ''; micBtn.textContent = '\ud83c\udfa4'; };
-            recognition.start();
+            try{ recognition.start(); }catch(e){}
         });
     } else if (micBtn) {
         micBtn.style.opacity = '0.3';
