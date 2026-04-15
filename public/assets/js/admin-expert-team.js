@@ -1,15 +1,13 @@
 /**
- * admin-expert-team.js v4.0
- * v4.0: Dynamic specialties — works for any community topic (fitness, trading, etc.)
- * Admins type custom specialties or use KI suggestions based on community niche
+ * admin-expert-team.js v4.1
+ * v4.1: AI loading feedback on promote — "KI generiert Prompt & Keywords..."
+ * v4.0: Dynamic specialties for any community topic
  */
 (function(){
 'use strict';
 
-/* Color palette for dynamic specialty assignment */
 var COLORS=['#22c55e','#8b5cf6','#ef4444','#3b82f6','#f59e0b','#ec4899','#06b6d4','#a855f7','#f97316','#14b8a6','#6366f1','#84cc16','#e11d48','#0891b2','#7c3aed','#059669'];
 function specColor(s){if(!s)return'#6366f1';var h=0;for(var i=0;i<s.length;i++)h=s.charCodeAt(i)+((h<<5)-h);return COLORS[Math.abs(h)%COLORS.length];}
-
 function esc(s){var d=document.createElement('div');d.textContent=s||'';return d.innerHTML;}
 
 window._loadExpertTeam=function(parentEl){
@@ -49,87 +47,81 @@ function render(root,experts,nonExperts,stats,comName){
     '<div id="expert-cards" style="display:grid;gap:10px"></div>'+
     '</div></div>';
 
-  /* Promote section */
   if(nonExperts.length){
-    html+='<div class="card mt-3" id="promote-section"><div class="card-header" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px">'+
-      '<h3 style="margin:0">\u2795 Neuen Experten zuweisen</h3>'+
-      '</div><div class="card-body">'+
-      '<p class="text-sm text-muted" style="margin:0 0 12px">W\u00e4hle ein Fake Member und gib ein Fachgebiet ein \u2014 z.B. <em>Ern\u00e4hrung, Krafttraining, Chartanalyse, SEO</em> \u2014 passend zu deiner Community.</p>'+
+    html+='<div class="card mt-3" id="promote-section"><div class="card-header"><h3 style="margin:0">\u2795 Neuen Experten zuweisen</h3></div><div class="card-body">'+
+      '<p class="text-sm text-muted" style="margin:0 0 12px">W\u00e4hle ein Fake Member und gib ein Fachgebiet ein. Die KI generiert automatisch den Expertise-Prompt und passende Trigger-Keywords.</p>'+
       '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end">'+
         '<div class="form-group" style="flex:1;min-width:140px;margin:0"><label class="form-label" style="font-size:12px">Fake Member</label>'+
         '<select class="form-input" id="promo-member" style="font-size:13px">'+
         nonExperts.map(function(m){return '<option value="'+m.id+'">'+esc(m.display_name)+'</option>';}).join('')+
         '</select></div>'+
         '<div class="form-group" style="flex:1;min-width:140px;margin:0"><label class="form-label" style="font-size:12px">Fachgebiet</label>'+
-        '<input class="form-input" id="promo-spec" placeholder="z.B. Ern\u00e4hrung, SEO, Trading..." style="font-size:13px" list="spec-suggestions">'+
-        '<datalist id="spec-suggestions"></datalist></div>'+
+        '<input class="form-input" id="promo-spec" placeholder="z.B. Ern\u00e4hrung, SEO, Trading..." style="font-size:13px"></div>'+
         '<button class="btn btn-primary btn-sm" id="promo-btn" style="height:38px;white-space:nowrap">\ud83d\ude80 Zuweisen</button>'+
       '</div>'+
-      /* Vorschläge */
       '<div id="spec-suggest-area" style="margin-top:12px"></div>'+
       (comName?'<button class="btn btn-ghost btn-sm" id="suggest-btn" style="margin-top:8px">\u2728 KI-Vorschl\u00e4ge f\u00fcr "'+esc(comName)+'"</button>':'')+
       '</div></div>';
   }
 
   root.innerHTML=html;
-
   var grid=document.getElementById('expert-cards');
   if(grid){experts.forEach(function(a){grid.appendChild(buildCard(a,stats,root));});}
 
-  /* Bind promote */
   var promoBtn=document.getElementById('promo-btn');
   if(promoBtn){
     promoBtn.onclick=async function(){
       var mid=document.getElementById('promo-member')?.value;
       var spec=(document.getElementById('promo-spec')?.value||'').trim();
       if(!mid||!spec){Toast.error('Bitte Member und Fachgebiet angeben.');return;}
-      promoBtn.disabled=true;promoBtn.textContent='...';
+      promoBtn.disabled=true;
+      promoBtn.innerHTML='\u2728 KI generiert Prompt &amp; Keywords...';
+      promoBtn.style.minWidth=promoBtn.offsetWidth+'px';
       try {
-        await API.post('/admin/fake-members/agents/'+mid+'/promote',{specialty:spec});
-        Toast.success('Zum Experten bef\u00f6rdert!');
+        var r=await API.post('/admin/fake-members/agents/'+mid+'/promote',{specialty:spec});
+        Toast.success('Experte erstellt!'+(r?.ai_generated?' KI hat Prompt & Keywords generiert.':''));
         loadTeam(root);
-      } catch(e){Toast.error(e.message);promoBtn.disabled=false;promoBtn.textContent='\ud83d\ude80 Zuweisen';}
+      } catch(e){Toast.error(e.message);promoBtn.disabled=false;promoBtn.innerHTML='\ud83d\ude80 Zuweisen';promoBtn.style.minWidth='';}
     };
   }
 
-  /* KI suggestions */
   var suggestBtn=document.getElementById('suggest-btn');
   if(suggestBtn){
-    suggestBtn.onclick=async function(){
-      suggestBtn.disabled=true;suggestBtn.textContent='KI denkt...';
-      try {
-        var suggestions=generateSuggestions(comName,usedSpecs);
-        var area=document.getElementById('spec-suggest-area');
-        if(area){
-          area.innerHTML='<div class="text-sm text-muted" style="margin-bottom:6px">Vorschl\u00e4ge (klicken zum \u00dcbernehmen):</div>'+
-            '<div style="display:flex;gap:6px;flex-wrap:wrap">'+suggestions.map(function(s){
-              var c=specColor(s);
-              return '<button class="btn btn-sm" style="background:'+c+'12;color:'+c+';border:1px solid '+c+'30;font-size:12px" data-sug="'+esc(s)+'">'+esc(s)+'</button>';
-            }).join('')+'</div>';
-          area.querySelectorAll('[data-sug]').forEach(function(b){
-            b.onclick=function(){document.getElementById('promo-spec').value=b.dataset.sug;};
-          });
-        }
-      } catch(e){}
-      suggestBtn.disabled=false;suggestBtn.textContent='\u2728 KI-Vorschl\u00e4ge f\u00fcr "'+esc(comName)+'"';
+    suggestBtn.onclick=function(){
+      var suggestions=generateSuggestions(comName,usedSpecs);
+      var area=document.getElementById('spec-suggest-area');
+      if(area){
+        area.innerHTML='<div class="text-sm text-muted" style="margin-bottom:6px">Vorschl\u00e4ge (klicken zum \u00dcbernehmen):</div>'+
+          '<div style="display:flex;gap:6px;flex-wrap:wrap">'+suggestions.map(function(s){
+            var c=specColor(s);
+            return '<button class="btn btn-sm" style="background:'+c+'12;color:'+c+';border:1px solid '+c+'30;font-size:12px" data-sug="'+esc(s)+'">'+esc(s)+'</button>';
+          }).join('')+'</div>';
+        area.querySelectorAll('[data-sug]').forEach(function(b){
+          b.onclick=function(){document.getElementById('promo-spec').value=b.dataset.sug;};
+        });
+      }
     };
   }
 }
 
-/* Local suggestion engine based on community name keywords */
 function generateSuggestions(name,used){
-  var n=(name||'').toLowerCase();
-  var all=[];
+  var n=(name||'').toLowerCase();var all=[];
   var maps={
     'fitness':['Krafttraining','Cardio','Ern\u00e4hrung','Stretching','Motivation','Abnehmen','Supplements','Lauftraining','HIIT','Yoga','Bodybuilding','Regeneration'],
     'abnehm':['Ern\u00e4hrungsplan','Kalorienz\u00e4hlen','Intervallfasten','Motivation','Rezepte','Bewegung','Mindset','Stoffwechsel','Di\u00e4tformen','Meal Prep','Supplements','Erfolgsgeschichten'],
+    'ern\u00e4hr':['Makron\u00e4hrstoffe','Meal Prep','Rezepte','Supplements','Intervallfasten','Allergien','Kinderern\u00e4hrung','Achtsamkeit','Darmgesundheit','Superfoods','Di\u00e4tformen','Kochen'],
+    'keto':['Keto-Grundlagen','Makros','Rezepte','Meal Prep','Supplements','Intermittent Fasting','Keto-Fehler','Einkaufslisten','Keto-Sport','Keto-Desserts','Keto-Drinks','Erfahrungen'],
     'trad':['Chartanalyse','Risikomanagement','Daytrading','Swing Trading','Fundamentalanalyse','Psychologie','Portfolio','Optionen','Forex','Aktien','Krypto','Steuern'],
     'krypto':['Bitcoin','Ethereum','DeFi','NFTs','Wallets','Trading','Mining','Staking','Sicherheit','Altcoins','Chartanalyse','Regulierung'],
     'market':['SEO','Copywriting','Ads','Analytics','E-Mail','Content','Social Media','Funnel','Branding','Sales','Strategie','Design'],
     'coach':['Mindset','Kommunikation','F\u00fchrung','Zeitmanagement','Zielsetzung','Konfliktl\u00f6sung','Motivation','Resilienz','Karriere','Work-Life-Balance','Pr\u00e4sentation','Networking'],
     'immobil':['Kauf-Strategie','Finanzierung','Renditerechnung','Steuern','Mietrecht','Renovierung','Standortanalyse','Verwaltung','Crowdinvesting','Gewerbeimmobilien','Neubau','Verhandlung'],
-    'program':['Frontend','Backend','Datenbanken','DevOps','KI/ML','Mobile Apps','Security','API Design','Testing','Cloud','Performance','Architecture'],
+    'e-com':['Shop-Aufbau','Produktfindung','Conversion','Logistik','Amazon FBA','Dropshipping','Payment','SEO','Ads','Skalierung','Kundenservice','Recht'],
     'social':['Instagram','TikTok','YouTube','LinkedIn','Reels','Storytelling','Hashtags','Analytics','Community','Ads','Influencer','Content-Plan'],
+    'business':['Strategie','Finanzen','Leadership','Skalierung','Operations','Sales','Marketing','Mindset','Networking','Automatisierung','Team','Recht'],
+    'kurs':['Kursdesign','Didaktik','Lernmethoden','Technik','Video','Community','Pricing','Launch','Gamification','Feedback','Zertifikate','Marketing'],
+    'digital':['Digitalstrategie','Tools','Automatisierung','KI','No-Code','Produktivit\u00e4t','Cloud','Sicherheit','Daten','Websites','Apps','Integration'],
+    'akadem':['Lernstrategie','Wissenschaft','Forschung','Didaktik','Pr\u00e4sentation','Schreiben','Zitation','Zeitmanagement','Pr\u00fcfungsvorbereitung','Networking','Karriere','Technologie'],
   };
   for(var key in maps){if(n.indexOf(key)!==-1){all=maps[key];break;}}
   if(!all.length)all=['Grundlagen','Fortgeschritten','Praxis','Theorie','Tools','Strategie','Mindset','Community','FAQ','Best Practices','Trends','Spezialthemen'];
@@ -138,11 +130,9 @@ function generateSuggestions(name,used){
 
 function buildCard(a,stats,root){
   var col=specColor(a.specialty);
-  var s=stats[a.id]||{};
-  var total=0;Object.values(s).forEach(function(v){total+=v;});
+  var s=stats[a.id]||{};var total=0;Object.values(s).forEach(function(v){total+=v;});
   var kw=(a.trigger_keywords&&typeof a.trigger_keywords==='string')?JSON.parse(a.trigger_keywords):a.trigger_keywords||[];
   var inactive=!+a.is_active;
-
   var card=document.createElement('div');
   card.style.cssText='border:1px solid var(--border);border-radius:12px;border-left:3px solid '+col+';overflow:hidden;'+(inactive?'opacity:.5;':'');
   card.innerHTML=
@@ -187,12 +177,9 @@ function buildCard(a,stats,root){
         '</div>'+
       '</div>'+
     '</div>';
-
   card.querySelector('[data-toggle="'+a.id+'"]').onclick=function(){
-    var det=document.getElementById('det-'+a.id);
-    var chev=card.querySelector('.chev-'+a.id);
-    var open=det.style.display==='none';
-    det.style.display=open?'block':'none';
+    var det=document.getElementById('det-'+a.id);var chev=card.querySelector('.chev-'+a.id);
+    var open=det.style.display==='none';det.style.display=open?'block':'none';
     if(chev)chev.style.transform=open?'rotate(180deg)':'';
   };
   card.querySelector('[data-save="'+a.id+'"]').onclick=function(){saveExp(a.id);};
@@ -206,24 +193,18 @@ async function saveExp(id){
   try {
     await API.put('/admin/fake-members/agents/'+id,{
       specialty:(document.getElementById('sp-'+id)?.value||'').trim(),
-      trigger_keywords:keywords,
-      expertise_prompt:document.getElementById('ep-'+id)?.value||'',
+      trigger_keywords:keywords,expertise_prompt:document.getElementById('ep-'+id)?.value||'',
       can_analyze:document.getElementById('ca-'+id)?.checked?1:0,
       can_strategize:document.getElementById('cs-'+id)?.checked?1:0,
       peer_review_enabled:document.getElementById('pr-'+id)?.checked?1:0,
       max_response_chars:+(document.getElementById('mc-'+id)?.value||500)
-    });
-    Toast.success('Experte gespeichert!');
+    });Toast.success('Experte gespeichert!');
   } catch(e){Toast.error(e.message);}
 }
 
 async function demoteExp(id,root){
   if(!confirm('Experte zur\u00fcck zum normalen Fake Member machen?'))return;
-  try {
-    await API.post('/admin/fake-members/agents/'+id+'/demote');
-    Toast.success('Experte entfernt.');
-    loadTeam(root);
+  try {await API.post('/admin/fake-members/agents/'+id+'/demote');Toast.success('Experte entfernt.');loadTeam(root);
   } catch(e){Toast.error(e.message);}
 }
-
 })();
