@@ -1,9 +1,10 @@
 <?php
 /**
- * glulando.de — Community AutoPost Controller v6.2
- * v6.2: FIX null-safe access on $cfg (crash when community_ai_config row missing)
- *       + INSERT IGNORE in testNow/preview/generate to ensure row exists
- * v6.1: saveConfig UPSERT via INSERT IGNORE + UPDATE
+ * glulando.de — Community AutoPost Controller v7.0
+ * v7.0: + cronAutoPost() static method for cron runner
+ *        + Kurs/Produkt-Integration mit Links (Digistore24 / interne Kursseite)
+ *        + linked_type/linked_id in posts bei Kursempfehlung
+ *        + is_ai_generated Flag
  */
 
 namespace Glulando\Controllers;
@@ -28,6 +29,8 @@ class CommunityAutoPostController
 
     public function __construct() { $this->db = Database::getInstance(); }
 
+    /* ═══ API Endpoints ═══ */
+
     public function getConfig(array $params = []): void
     {
         $wid = $this->webappId();
@@ -50,6 +53,7 @@ class CommunityAutoPostController
             'autopost_time' => '09:00', 'autopost_time_end' => '20:00',
             'autopost_tone' => '', 'autopost_topics' => '',
             'autopost_campaign_type' => 'mixed', 'autopost_autopilot' => 0,
+            'autopost_use_courses' => 0, 'autopost_use_products' => 0,
             'autopost_comment_enabled' => 1, 'autopost_comment_count' => 2,
             'autopost_comment_delay_min' => 5, 'autopost_comment_delay_max' => 30,
             'autopost_comment_style' => 'mixed',
@@ -100,9 +104,9 @@ class CommunityAutoPostController
         $this->ensureConfigRow($wid);
         $input = json_decode(file_get_contents('php://input'), true) ?: [];
         $cfg = $this->db->queryOne("SELECT * FROM community_ai_config WHERE webapp_id = ?", [$wid]);
-        $content = $this->generatePostContent($wid, $cfg, $input['topic'] ?? '');
-        if (!$content) { Response::error('KI konnte keinen Post generieren.', 500); return; }
-        Response::success(['content' => $content]);
+        $result = $this->generatePostContent($wid, $cfg, $input['topic'] ?? '');
+        if (!$result) { Response::error('KI konnte keinen Post generieren.', 500); return; }
+        Response::success(['content' => $result['content'], 'course_id' => $result['course_id']]);
     }
 
     public function testNow(array $params = []): void
@@ -110,18 +114,12 @@ class CommunityAutoPostController
         $wid = $this->webappId();
         $this->ensureConfigRow($wid);
         $cfg = $this->db->queryOne("SELECT * FROM community_ai_config WHERE webapp_id = ?", [$wid]);
-        $content = $this->generatePostContent($wid, $cfg);
-        if (!$content) { Response::error('KI konnte keinen Post generieren.', 500); return; }
-        $adminRow = $this->db->queryOne(
-            "SELECT u.id FROM users u JOIN webapps w ON w.tenant_id = u.tenant_id WHERE w.id = ? AND u.role IN ('admin','superadmin') LIMIT 1", [$wid]
-        );
-        $userId = $adminRow ? (int)$adminRow->id : (int)($GLOBALS['auth_user']->sub ?? 0);
-        $postId = $this->db->insert(
-            "INSERT INTO posts (webapp_id, user_id, content, media_url, media_type, likes_count, comments_count, is_pinned, created_at, last_activity_at) VALUES (?,?,?,NULL,'none',0,0,0,NOW(),NOW())",
-            [$wid, $userId, $content]
-        );
+        $result = $this->generatePostContent($wid, $cfg);
+        if (!$result) { Response::error('KI konnte keinen Post generieren.', 500); return; }
+        $userId = $this->getAdminUserId($wid);
+        $postId = $this->insertPost($wid, $userId, $result);
         $this->db->execute("UPDATE community_ai_config SET autopost_last_run = NOW() WHERE webapp_id = ?", [$wid]);
-        Response::success(['content' => $content, 'post_id' => $postId], 'Post erstellt.');
+        Response::success(['content' => $result['content'], 'post_id' => $postId], 'Post erstellt.');
     }
 
     public function generate(array $params = []): void
@@ -131,34 +129,75 @@ class CommunityAutoPostController
         $input = json_decode(file_get_contents('php://input'), true) ?: [];
         $count = min(max((int)($input['count'] ?? 3), 1), 10);
         $cfg = $this->db->queryOne("SELECT * FROM community_ai_config WHERE webapp_id = ?", [$wid]);
-        $adminRow = $this->db->queryOne(
-            "SELECT u.id FROM users u JOIN webapps w ON w.tenant_id = u.tenant_id WHERE w.id = ? AND u.role IN ('admin','superadmin') LIMIT 1", [$wid]
-        );
-        $userId = $adminRow ? (int)$adminRow->id : (int)($GLOBALS['auth_user']->sub ?? 0);
-
+        $userId = $this->getAdminUserId($wid);
         $dayStart  = strtotime('tomorrow 00:00:00');
         $timeStart = ($cfg->autopost_time ?? '09:00') ?: '09:00';
         $timeEnd   = ($cfg->autopost_time_end ?? '20:00') ?: '20:00';
         $winStart  = strtotime($timeStart) - strtotime('today');
         $winEnd    = strtotime($timeEnd) - strtotime('today');
         $interval  = $count > 1 ? (int)(($winEnd - $winStart) / ($count - 1)) : 0;
-
         $posts = [];
         for ($i = 0; $i < $count; $i++) {
-            $content = $this->generatePostContent($wid, $cfg);
-            if (!$content) continue;
+            $result = $this->generatePostContent($wid, $cfg);
+            if (!$result) continue;
             $schedAt = date('Y-m-d H:i:s', $dayStart + $winStart + ($i * $interval));
             $spId = $this->db->insert(
                 "INSERT INTO scheduled_posts (webapp_id, user_id, content, media_url, media_type, status, scheduled_at, recurrence) VALUES (?,?,?,NULL,'none','scheduled',?,'none')",
-                [$wid, $userId, $content, $schedAt]
+                [$wid, $userId, $result['content'], $schedAt]
             );
-            $posts[] = ['id' => $spId, 'content' => $content, 'scheduled_at' => $schedAt];
+            $posts[] = ['id' => $spId, 'content' => $result['content'], 'scheduled_at' => $schedAt];
         }
         if (empty($posts)) { Response::error('KI konnte keine Posts generieren.', 500); return; }
         Response::success(['posts' => $posts, 'count' => count($posts)], count($posts) . ' Posts geplant.');
     }
 
-    private function generatePostContent(int $wid, ?object $cfg, string $topic = ''): ?string
+    /* ═══ CRON: Automatisches Posten ═══ */
+
+    public static function cronAutoPost(): int
+    {
+        $db = Database::getInstance();
+        $configs = $db->query(
+            "SELECT webapp_id, autopost_days, autopost_time, autopost_time_end, autopost_last_run
+             FROM community_ai_config WHERE autopost_enabled = 1"
+        );
+        $today = (int)date('N'); // 1=Mo .. 7=So
+        $now   = date('H:i');
+        $count = 0;
+
+        foreach ($configs as $row) {
+            $wid = (int)$row->webapp_id;
+            $days = array_map('intval', explode(',', $row->autopost_days ?: '1,3,5'));
+            if (!in_array($today, $days)) continue;
+
+            $tStart = $row->autopost_time ?: '09:00';
+            $tEnd   = $row->autopost_time_end ?: '20:00';
+            if ($now < $tStart || $now > $tEnd) continue;
+
+            // Heute schon gepostet?
+            if ($row->autopost_last_run && date('Y-m-d', strtotime($row->autopost_last_run)) === date('Y-m-d')) continue;
+
+            try {
+                $ctrl = new self();
+                $cfg = $db->queryOne("SELECT * FROM community_ai_config WHERE webapp_id = ?", [$wid]);
+                $result = $ctrl->generatePostContent($wid, $cfg);
+                if (!$result) continue;
+
+                $userId = $ctrl->getAdminUserId($wid);
+                if (!$userId) continue;
+
+                $ctrl->insertPost($wid, $userId, $result);
+                $db->execute("UPDATE community_ai_config SET autopost_last_run = NOW() WHERE webapp_id = ?", [$wid]);
+                $count++;
+            } catch (\Throwable $e) {
+                error_log("[AutoPost-Cron] wid={$wid}: " . $e->getMessage());
+            }
+        }
+        return $count;
+    }
+
+    /* ═══ Post-Generierung mit Kurs/Produkt-Integration ═══ */
+
+    private function generatePostContent(int $wid, ?object $cfg, string $topic = ''): ?array
     {
         $campaign = $cfg?->autopost_campaign_type ?? 'mixed';
         $tone     = trim($cfg?->autopost_tone ?? '') ?: 'motivierend und locker';
@@ -170,25 +209,106 @@ class CommunityAutoPostController
         );
         $coachName = trim(($adminRow->first_name ?? '') ?: ($adminRow->name ?? 'Coach'));
 
+        $useCourses  = (int)($cfg?->autopost_use_courses ?? 0);
+        $useProducts = (int)($cfg?->autopost_use_products ?? 0);
+        $courseBlock  = ($useCourses || $useProducts) ? $this->buildCourseBlock($wid, $useCourses, $useProducts) : '';
+
         $sys  = "Du bist {$coachName}, Coach dieser Community. Schreibe einen authentischen Community-Post auf Deutsch.";
         $sys .= "\n\nKAMPAGNEN-MODUS: {$campDesc}";
         $sys .= "\nTONALITAET: {$tone}";
         $sys .= "\nTHEMA: {$topics}";
+        if ($courseBlock) $sys .= "\n\n{$courseBlock}";
         $sys .= "\n\nREGELN: Max 800 Zeichen. Keine Aufzaehlungen. Max 2 Emojis. Duzen. Optional CTA oder Frage am Ende. NUR Post-Text, keine Ueberschrift, kein Label.";
+        if ($courseBlock) {
+            $sys .= "\nWenn du einen Kurs oder ein Produkt empfiehlst, baue den EXAKTEN Link natuerlich in den Text ein. Nicht jeder Post muss ein Produkt empfehlen — nur wenn es zum Thema passt.";
+            $sys .= "\nSchreibe am ENDE des Posts eine separate Zeile: KURS_ID:123 (die tatsaechliche ID des empfohlenen Kurses). Wenn kein Kurs empfohlen wird: KURS_ID:0";
+        }
 
         try {
             $ai     = new AiService();
             $model  = $ai->resolveModel($wid, 'coaching');
-            $result = $ai->chat($sys, [['role' => 'user', 'content' => 'Schreibe den Post.']], $model, $wid, 0.85, 300);
+            $result = $ai->chat($sys, [['role' => 'user', 'content' => 'Schreibe den Post.']], $model, $wid, 0.85, 400);
             $text   = trim($result['content'] ?? '');
-            return $text ?: null;
+            if (!$text) return null;
+
+            $courseId = null;
+            if (preg_match('/KURS_ID:(\d+)/i', $text, $m)) {
+                $courseId = (int)$m[1] ?: null;
+                $text = trim(preg_replace('/\n?KURS_ID:\d+/i', '', $text));
+            }
+            return ['content' => $text, 'course_id' => $courseId];
         } catch (\Throwable $e) {
             error_log("[AutoPost] AI Error wid={$wid}: " . $e->getMessage());
             return null;
         }
     }
 
-    /** Ensure community_ai_config row exists for this webapp */
+    private function buildCourseBlock(int $wid, bool $courses, bool $products): string
+    {
+        $lines = [];
+        $tn = $this->db->queryOne("SELECT subdomain FROM tenants WHERE id = (SELECT tenant_id FROM webapps WHERE id = ?)", [$wid]);
+        $sub = $tn->subdomain ?? 'app';
+        $base = "https://{$sub}.glulando.de";
+
+        if ($courses) {
+            $rows = $this->db->query(
+                "SELECT c.id, c.title, c.description, c.price,
+                        pc.purchase_url, pc.price_eur, pc.ai_pitch_hint
+                 FROM courses c
+                 LEFT JOIN product_catalog pc ON pc.ref_course_id = c.id AND pc.webapp_id = c.webapp_id AND pc.active = 1
+                 WHERE c.webapp_id = ? AND c.status = 'published' ORDER BY RAND() LIMIT 3", [$wid]
+            );
+            if ($rows) {
+                $lines[] = "VERFUEGBARE KURSE (empfiehl max. 1 pro Post):";
+                foreach ($rows as $r) {
+                    $url = $r->purchase_url ?: "{$base}/courses/{$r->id}";
+                    $price = (float)($r->price_eur ?: $r->price ?: 0);
+                    $ps = $price > 0 ? number_format($price, 0, ',', '.') . ' EUR' : 'kostenlos';
+                    $desc = mb_substr($r->description ?? '', 0, 100);
+                    $lines[] = "- [ID:{$r->id}] \"{$r->title}\" ({$ps}) — {$desc}";
+                    $lines[] = "  Link: {$url}";
+                    if ($r->ai_pitch_hint) $lines[] = "  Pitch-Tipp: " . mb_substr($r->ai_pitch_hint, 0, 120);
+                }
+            }
+        }
+        if ($products) {
+            $rows = $this->db->query(
+                "SELECT name, description, price_eur, purchase_url
+                 FROM product_catalog
+                 WHERE webapp_id = ? AND active = 1 AND ref_course_id IS NULL ORDER BY RAND() LIMIT 2", [$wid]
+            );
+            if ($rows) {
+                $lines[] = "\nVERFUEGBARE PRODUKTE:";
+                foreach ($rows as $r) {
+                    $ps = $r->price_eur ? number_format((float)$r->price_eur, 0, ',', '.') . ' EUR' : '';
+                    $lines[] = "- \"{$r->name}\" {$ps}" . ($r->purchase_url ? " — Link: {$r->purchase_url}" : '');
+                }
+            }
+        }
+        return empty($lines) ? '' : implode("\n", $lines);
+    }
+
+    /* ═══ Helper ═══ */
+
+    private function insertPost(int $wid, int $userId, array $result): int
+    {
+        $linkedType = $result['course_id'] ? 'course' : null;
+        $linkedId   = $result['course_id'] ?: null;
+        return $this->db->insert(
+            "INSERT INTO posts (webapp_id, user_id, content, media_url, media_type, likes_count, comments_count, is_pinned, is_ai_generated, linked_type, linked_id, created_at, last_activity_at)
+             VALUES (?,?,?,NULL,'none',0,0,0,1,?,?,NOW(),NOW())",
+            [$wid, $userId, $result['content'], $linkedType, $linkedId]
+        );
+    }
+
+    private function getAdminUserId(int $wid): int
+    {
+        $row = $this->db->queryOne(
+            "SELECT u.id FROM users u JOIN webapps w ON w.tenant_id = u.tenant_id WHERE w.id = ? AND u.role IN ('admin','superadmin') LIMIT 1", [$wid]
+        );
+        return $row ? (int)$row->id : (int)($GLOBALS['auth_user']->sub ?? 0);
+    }
+
     private function ensureConfigRow(int $wid): void
     {
         $this->db->execute("INSERT IGNORE INTO community_ai_config (webapp_id) VALUES (?)", [$wid]);
