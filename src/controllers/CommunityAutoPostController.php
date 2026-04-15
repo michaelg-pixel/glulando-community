@@ -1,8 +1,9 @@
 <?php
 /**
- * glulando.de — Community AutoPost Controller v6.1
- * v6.1: saveConfig UPSERT via INSERT IGNORE + UPDATE (simpler + safe)
- * v6.0: + testNow, preview, generate; fix saveConfig fields; align CAMPAIGNS
+ * glulando.de — Community AutoPost Controller v6.2
+ * v6.2: FIX null-safe access on $cfg (crash when community_ai_config row missing)
+ *       + INSERT IGNORE in testNow/preview/generate to ensure row exists
+ * v6.1: saveConfig UPSERT via INSERT IGNORE + UPDATE
  */
 
 namespace Glulando\Controllers;
@@ -87,17 +88,16 @@ class CommunityAutoPostController
             $vals[] = $type === 'int' ? (int)$input[$f] : trim((string)$input[$f]);
         }
         if (empty($sets)) { Response::error('Keine Felder.', 422); return; }
-        // Ensure row exists (INSERT IGNORE = no-op if already there)
         $this->db->execute("INSERT IGNORE INTO community_ai_config (webapp_id) VALUES (?)", [$wid]);
         $vals[] = $wid;
         $this->db->execute("UPDATE community_ai_config SET " . implode(', ', $sets) . ", updated_at = NOW() WHERE webapp_id = ?", $vals);
         Response::success(null, 'Gespeichert.');
     }
 
-    /** POST /admin/community-autopost/preview — Post generieren, nicht speichern */
     public function preview(array $params = []): void
     {
         $wid = $this->webappId();
+        $this->ensureConfigRow($wid);
         $input = json_decode(file_get_contents('php://input'), true) ?: [];
         $cfg = $this->db->queryOne("SELECT * FROM community_ai_config WHERE webapp_id = ?", [$wid]);
         $content = $this->generatePostContent($wid, $cfg, $input['topic'] ?? '');
@@ -105,10 +105,10 @@ class CommunityAutoPostController
         Response::success(['content' => $content]);
     }
 
-    /** POST /admin/community-autopost/test-now — Sofort in Community posten */
     public function testNow(array $params = []): void
     {
         $wid = $this->webappId();
+        $this->ensureConfigRow($wid);
         $cfg = $this->db->queryOne("SELECT * FROM community_ai_config WHERE webapp_id = ?", [$wid]);
         $content = $this->generatePostContent($wid, $cfg);
         if (!$content) { Response::error('KI konnte keinen Post generieren.', 500); return; }
@@ -124,10 +124,10 @@ class CommunityAutoPostController
         Response::success(['content' => $content, 'post_id' => $postId], 'Post erstellt.');
     }
 
-    /** POST /admin/community-autopost/generate — N Posts als Scheduled Posts anlegen */
     public function generate(array $params = []): void
     {
         $wid = $this->webappId();
+        $this->ensureConfigRow($wid);
         $input = json_decode(file_get_contents('php://input'), true) ?: [];
         $count = min(max((int)($input['count'] ?? 3), 1), 10);
         $cfg = $this->db->queryOne("SELECT * FROM community_ai_config WHERE webapp_id = ?", [$wid]);
@@ -136,10 +136,11 @@ class CommunityAutoPostController
         );
         $userId = $adminRow ? (int)$adminRow->id : (int)($GLOBALS['auth_user']->sub ?? 0);
 
-        // Zeitfenster auf morgen verteilen
         $dayStart  = strtotime('tomorrow 00:00:00');
-        $winStart  = strtotime(($cfg->autopost_time     ?? '09:00') ?: '09:00') - strtotime('today');
-        $winEnd    = strtotime(($cfg->autopost_time_end ?? '20:00') ?: '20:00') - strtotime('today');
+        $timeStart = ($cfg->autopost_time ?? '09:00') ?: '09:00';
+        $timeEnd   = ($cfg->autopost_time_end ?? '20:00') ?: '20:00';
+        $winStart  = strtotime($timeStart) - strtotime('today');
+        $winEnd    = strtotime($timeEnd) - strtotime('today');
         $interval  = $count > 1 ? (int)(($winEnd - $winStart) / ($count - 1)) : 0;
 
         $posts = [];
@@ -157,12 +158,11 @@ class CommunityAutoPostController
         Response::success(['posts' => $posts, 'count' => count($posts)], count($posts) . ' Posts geplant.');
     }
 
-    /** Hilfsmethode: KI-Post-Text generieren */
     private function generatePostContent(int $wid, ?object $cfg, string $topic = ''): ?string
     {
-        $campaign = $cfg->autopost_campaign_type ?? 'mixed';
-        $tone     = trim($cfg->autopost_tone ?? '') ?: 'motivierend und locker';
-        $topics   = trim($topic ?: ($cfg->autopost_topics ?? '')) ?: 'allgemeine Community-Themen';
+        $campaign = $cfg?->autopost_campaign_type ?? 'mixed';
+        $tone     = trim($cfg?->autopost_tone ?? '') ?: 'motivierend und locker';
+        $topics   = trim($topic ?: ($cfg?->autopost_topics ?? '')) ?: 'allgemeine Community-Themen';
         $campDesc = self::$CAMPAIGNS[$campaign] ?? self::$CAMPAIGNS['mixed'];
 
         $adminRow  = $this->db->queryOne(
@@ -172,9 +172,9 @@ class CommunityAutoPostController
 
         $sys  = "Du bist {$coachName}, Coach dieser Community. Schreibe einen authentischen Community-Post auf Deutsch.";
         $sys .= "\n\nKAMPAGNEN-MODUS: {$campDesc}";
-        $sys .= "\nTONALITÄT: {$tone}";
+        $sys .= "\nTONALITAET: {$tone}";
         $sys .= "\nTHEMA: {$topics}";
-        $sys .= "\n\nREGELN: Max 800 Zeichen. Keine Aufzählungen. Max 2 Emojis. Duzen. Optional CTA oder Frage am Ende. NUR Post-Text, keine Überschrift, kein Label.";
+        $sys .= "\n\nREGELN: Max 800 Zeichen. Keine Aufzaehlungen. Max 2 Emojis. Duzen. Optional CTA oder Frage am Ende. NUR Post-Text, keine Ueberschrift, kein Label.";
 
         try {
             $ai     = new AiService();
@@ -186,6 +186,12 @@ class CommunityAutoPostController
             error_log("[AutoPost] AI Error wid={$wid}: " . $e->getMessage());
             return null;
         }
+    }
+
+    /** Ensure community_ai_config row exists for this webapp */
+    private function ensureConfigRow(int $wid): void
+    {
+        $this->db->execute("INSERT IGNORE INTO community_ai_config (webapp_id) VALUES (?)", [$wid]);
     }
 
     private function webappId(): int
