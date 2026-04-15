@@ -1,7 +1,7 @@
 /**
- * admin-autopost-restructure.js v3.4
+ * admin-autopost-restructure.js v3.5
+ * v3.5: FIX SyntaxError — Kommentar in String-Array korrekt escaped
  * v3.4: FIX gelbe Schrift — force dark text on entire autopost page via !important
- * v3.3: FIX - always replace CSS (old version was cached in DOM)
  */
 (function(){
 'use strict';
@@ -10,15 +10,13 @@ var oldCss=document.getElementById('ap-tabs-css');
 if(oldCss)oldCss.remove();
 var s=document.createElement('style');s.id='ap-tabs-css';
 s.textContent=[
- /* Tabs */
  '.ap-tabs{display:flex;gap:0;border-bottom:2px solid #e2e8f0;margin-bottom:16px;overflow-x:auto;-webkit-overflow-scrolling:touch}',
  '.ap-tab{padding:10px 18px;font-size:14px;font-weight:600;cursor:pointer;border:none;background:none;color:#64748b!important;white-space:nowrap;border-bottom:2px solid transparent;margin-bottom:-2px;transition:all .2s}',
  '.ap-tab:hover{color:#334155!important}',
  '.ap-tab.active{color:#1e293b!important;border-bottom-color:var(--primary,#6366f1)}',
  '.ap-tab-panel{display:none}.ap-tab-panel.active{display:block}',
  '@media(max-width:600px){.ap-tab{padding:8px 12px;font-size:13px}}',
-
- /* === FORCE DARK TEXT auf gesamter Autopost-Seite === */',
+ '/* FORCE DARK TEXT */',
  '#page-content h1,#page-content h2,#page-content h3{color:#1e293b!important}',
  '#page-content .page-title{color:#1e293b!important}',
  '#page-content .card-header h3{color:#1e293b!important}',
@@ -31,25 +29,17 @@ s.textContent=[
  '#page-content .text-muted,#page-content .text-sm.text-muted{color:#64748b!important}',
  '#page-content strong{color:#1e293b!important}',
  '#page-content div{color:#334155}',
-
- /* Kampagnen + Mode Cards */
  '.ap-camp div,.ap-camp span{color:#334155!important}',
  '.ap-camp [style*="font-weight:600"],.ap-camp [style*="font-weight:700"]{color:#1e293b!important}',
  '.ap-mode-opt div{color:#334155!important}',
  '.ap-mode-opt [style*="font-weight"]{color:#1e293b!important}',
-
- /* Autopilot Card */
  '#ap-autopilot div{color:#334155}',
  '#ap-autopilot strong{color:#1e293b!important}',
  '#ap-autopilot .text-sm,#ap-autopilot .text-muted{color:#64748b!important}',
-
- /* Toggle labels */
  '#page-content [style*="font-weight:600"]{color:#1e293b!important}',
-
- /* Buttons behalten ihre Farbe */
  '#page-content .btn{color:revert}',
  '#page-content .btn-primary{color:#fff!important}',
- '#page-content .btn-ghost{color:#64748b!important}',
+ '#page-content .btn-ghost{color:#64748b!important}'
 ].join('\n');
 document.head.appendChild(s);
 
