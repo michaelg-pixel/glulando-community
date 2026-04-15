@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando.de — FakeMemberAgentController v3.1
+ * glulando.de — FakeMemberAgentController v4.0
+ * v4.0: + createExpert() — create KI expert directly (no fake member prerequisite)
  * v3.1: Robust AI + local fallback for trigger_keywords if AI fails
- * v3.0: AI auto-generates expertise_prompt + trigger_keywords on promote
  */
 namespace Glulando\Controllers;
 
@@ -52,6 +52,93 @@ class FakeMemberAgentController
             'community_name' => $webapp->name ?? '',
             'community_description' => $webapp->description ?? '',
         ]);
+    }
+
+    /** POST /api/fake-members/create-expert — create KI expert directly */
+    public function createExpert(): void
+    {
+        $wid = $this->wid();
+        $input = json_decode(file_get_contents('php://input'), true) ?: [];
+
+        $name = trim(mb_substr($input['display_name'] ?? '', 0, 100));
+        $spec = trim(mb_substr($input['specialty'] ?? '', 0, 50));
+        if (!$name || !$spec) {
+            Response::error('Name und Fachgebiet erforderlich.', 422);
+            return;
+        }
+
+        // Check max 10 experts
+        $count = $this->db->queryOne(
+            "SELECT COUNT(*) as cnt FROM fake_community_members WHERE webapp_id = ? AND specialty IS NOT NULL",
+            [$wid]
+        );
+        if ($count && (int)$count->cnt >= 10) {
+            Response::error('Maximum 10 KI-Experten pro Community.', 422);
+            return;
+        }
+
+        $webapp = $this->db->queryOne("SELECT name FROM webapps WHERE id = ?", [$wid]);
+        $comName = $webapp->name ?? 'Community';
+
+        // Generate avatar via DiceBear
+        $seed = strtolower(str_replace(' ', '-', $name)) . '-' . rand(1000, 9999);
+        $styles = ['adventurer-neutral', 'avataaars-neutral', 'notionists-neutral', 'personas', 'lorelei-neutral', 'big-smile', 'micah'];
+        $style = $styles[array_rand($styles)];
+        $avatar = "https://api.dicebear.com/9.x/{$style}/svg?seed={$seed}&size=128";
+
+        // Bio from input or fallback
+        $bio = trim(mb_substr($input['bio'] ?? '', 0, 500));
+        $prompt = null;
+        $keywords = null;
+        $aiUsed = false;
+
+        // Try AI generation for prompt + keywords
+        try {
+            $aiData = $this->generateExpertConfig($wid, $name, $spec, $comName);
+            if ($aiData) {
+                $aiUsed = true;
+                $prompt = $aiData['expertise_prompt'] ?? null;
+                $keywords = $aiData['trigger_keywords'] ?? null;
+                if (!$bio && !empty($aiData['bio'])) $bio = $aiData['bio'];
+            }
+        } catch (\Throwable $e) { /* fallback below */ }
+
+        // Fallback prompt
+        if (!$prompt) {
+            $prompt = "Du bist {$name}, Experte fuer {$spec} in der {$comName} Community. Beantworte Member-Fragen zu {$spec} praxisnah und empathisch. Maximal 300 Zeichen pro Antwort. Deutsch.";
+        }
+        // Fallback keywords
+        if (!$keywords || !is_array($keywords) || empty($keywords)) {
+            $specLower = mb_strtolower($spec);
+            $keywords = [$specLower, 'tipps', 'hilfe', 'frage', 'empfehlung', 'erfahrung'];
+        }
+        if (!$bio) $bio = "Experte fuer {$spec}";
+
+        $kwJson = json_encode(array_values(array_filter(array_map('trim', $keywords))), JSON_UNESCAPED_UNICODE);
+
+        $this->db->execute(
+            "INSERT INTO fake_community_members
+             (webapp_id, display_name, avatar_url, persona_type, specialty, expertise_prompt,
+              trigger_keywords, can_analyze, can_strategize, peer_review_enabled,
+              agent_role, max_response_chars, bio, is_ai_agent, is_active, country, language)
+             VALUES (?, ?, ?, 'expert', ?, ?, ?, ?, ?, ?, 'support_agent', 500, ?, 1, 1, 'DE', 'de')",
+            [
+                $wid, $name, $avatar, $spec,
+                trim(mb_substr($prompt, 0, 2000)),
+                $kwJson,
+                (int)(bool)($input['can_analyze'] ?? 1),
+                (int)(bool)($input['can_strategize'] ?? 1),
+                (int)(bool)($input['peer_review_enabled'] ?? 0),
+                trim(mb_substr($bio, 0, 500)),
+            ]
+        );
+
+        $newId = $this->db->lastInsertId();
+
+        Response::success([
+            'id' => $newId, 'display_name' => $name, 'specialty' => $spec,
+            'avatar_url' => $avatar, 'ai_generated' => $aiUsed,
+        ], 'KI-Experte erstellt.');
     }
 
     /** PUT /api/fake-members/agents/{id} */
@@ -105,7 +192,6 @@ class FakeMemberAgentController
         $aiError = null;
         $aiUsed = false;
 
-        // Try AI generation
         if (!$prompt || !$keywords) {
             try {
                 $aiData = $this->generateExpertConfig($wid, $member->display_name, $spec, $comName);
@@ -120,21 +206,14 @@ class FakeMemberAgentController
             }
         }
 
-        // Fallback: generate basic keywords from specialty name
         if (!$keywords || !is_array($keywords) || empty($keywords)) {
             $specLower = mb_strtolower($spec);
             $keywords = [$specLower, 'tipps', 'hilfe', 'frage', 'empfehlung', 'erfahrung', 'anfaenger', 'fortgeschritten'];
         }
-
-        // Fallback: generate basic prompt
         if (!$prompt) {
             $prompt = "Du bist {$member->display_name}, Experte fuer {$spec} in der {$comName} Community. Beantworte Member-Fragen zu {$spec} praxisnah und empathisch. Maximal 300 Zeichen pro Antwort. Deutsch.";
         }
-
-        // Fallback bio
-        if (!$bio) {
-            $bio = "Experte fuer {$spec}";
-        }
+        if (!$bio) { $bio = "Experte fuer {$spec}"; }
 
         $sets = ['specialty = ?', "agent_role = 'support_agent'", 'can_analyze = 1', 'can_strategize = 1', 'peer_review_enabled = 1', 'max_response_chars = 500'];
         $vals = [$spec];
