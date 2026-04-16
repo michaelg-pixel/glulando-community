@@ -1,5 +1,6 @@
 /**
- * glulando — Community Helpers v3.5
+ * glulando — Community Helpers v3.6
+ * v3.6: FIX — URL-Links in Kommentaren klickbar (nicht mehr nur in Admin-Posts)
  * v3.5: AI-Badge DIREKT in renderCommentNode eingebaut (kein nachtraegliches Patchen)
  * v3.4: + data-author-id auf comment-node
  * v3.3: Avatar-Bild in Kommentaren
@@ -45,14 +46,14 @@ function renderContent(text, authorRole) {
     if (!text) return '';
     let s = H.esc(text);
     const isAdminPost = authorRole === 'admin' || authorRole === 'superadmin';
+    // Button-Syntax: nur Admin darf interaktive Buttons einbauen
     if (isAdminPost) {
         s = s.replace(/\[button:([^\]|]+)\|([^\]]+)\]/g, '<a href="$2" target="_blank" rel="noopener" style="display:inline-block;margin:8px 0 4px;padding:10px 20px;background:var(--primary);color:#fff;border-radius:10px;text-decoration:none;font-weight:600;font-size:14px">$1</a>');
     } else {
         s = s.replace(/\[button:([^\]|]+)\|([^\]]+)\]/g, '$1');
     }
-    if (isAdminPost) {
-        s = s.replace(/(https?:\/\/[^\s<"']+)/g, '<a href="$1" target="_blank" rel="noopener" style="color:var(--primary);text-decoration:underline;word-break:break-all">$1</a>');
-    }
+    // v3.6 FIX: URL-Links IMMER klickbar (fuer alle Rollen, inkl. Kommentare)
+    s = s.replace(/(https?:\/\/[^\s<"']+)/g, '<a href="$1" target="_blank" rel="noopener" style="color:var(--primary);text-decoration:underline;word-break:break-all">$1</a>');
     s = s.replace(/#(\w{2,30})/g, '<span class="hashtag" style="color:var(--primary);cursor:pointer;font-weight:600" data-tag="$1">#$1</span>');
     s = s.replace(/@(\w{2,30})/g, '<span class="mention" style="color:var(--primary-light);cursor:pointer;font-weight:600" data-user="$1">@$1</span>');
     return s;
@@ -110,7 +111,7 @@ function renderCommentNode(c, postId, depth, isAdmin) {
             <div class="avatar" style="width:28px;height:28px;font-size:11px;flex-shrink:0;overflow:hidden;">${avatarHtml}</div>
             <div style="flex:1;min-width:0">
                 <div class="text-sm"><strong>${aName}</strong>${badge} <span class="text-muted">${glTime(c.created_at)}</span></div>
-                <div class="text-sm" style="white-space:pre-wrap;margin-top:2px">${renderContent(c.content,'member')}</div>
+                <div class="text-sm comment-text" style="white-space:pre-wrap;margin-top:2px">${renderContent(c.content,'member')}</div>
                 <div class="flex gap-3" style="margin-top:4px">
                     <button class="reply-btn" data-cid="${c.id}" data-name="${H.esc(nameSlug)}" data-post="${postId}" style="background:none;border:none;color:var(--primary-light);font-size:12px;cursor:pointer;padding:2px 0;font-weight:600">\u21A9 Antworten</button>
                     ${canDel?`<button class="del-comment" data-cid="${c.id}" data-pid="${postId}" style="background:none;border:none;color:var(--text-muted);font-size:12px;cursor:pointer;padding:2px 0">\uD83D\uDDD1\uFE0F</button>`:''}
