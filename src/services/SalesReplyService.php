@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando.de — Sales Reply Service v2.2
- * v2.2: FIX — Endlos-Loop-Guard: kein Reply wenn bereits AI-Reply <24h existiert
- *              und seitdem kein echter User geantwortet hat
+ * glulando.de — Sales Reply Service v2.3
+ * v2.3: + Max 2 AI-Replies pro Post | Reply wird von zufaelligem Fake-Expert gepostet statt Admin
+ * v2.2: FIX — Endlos-Loop-Guard: kein Reply wenn AI-Reply <24h ohne User-Reaktion
  * v2.1: + Bonus-Tools als Verkaufsargument in Community-Kommentaren
  * v2.0: + Queue-Verarbeitung, CTA-Button, Conversion-Tracking, Best-Hook-Feedback
  */
@@ -13,6 +13,8 @@ use Glulando\Core\Database;
 
 class SalesReplyService
 {
+    private const MAX_AI_REPLIES_PER_POST = 2;
+
     private Database $db;
     private AiService $ai;
 
@@ -54,12 +56,20 @@ class SalesReplyService
 
     public function postSalesReply(int $wid, int $postId, int $memberId, int $courseId, string $memberComment, string $hook): ?int
     {
-        // v2.2 GUARD: Kein Spam — wenn in den letzten 24h bereits ein AI-Reply auf diesem Post existiert
-        // und seitdem KEIN echter User-Kommentar kam, dann NICHT nochmal posten.
+        // v2.3 GUARD A: Max 2 AI-Replies pro Post — danach definitiv Stop
+        $aiCount = $this->db->queryOne(
+            "SELECT COUNT(*) as cnt FROM comments WHERE post_id = ? AND is_ai_reply = 1",
+            [$postId]
+        );
+        if ($aiCount && (int)$aiCount->cnt >= self::MAX_AI_REPLIES_PER_POST) {
+            error_log("[SalesReply] Skip post {$postId}: Max " . self::MAX_AI_REPLIES_PER_POST . " AI-Replies erreicht");
+            return null;
+        }
+
+        // v2.2 GUARD B: Kein Spam — wenn AI-Reply <24h existiert ohne User-Reaktion -> stop
         $lastAiReply = $this->db->queryOne(
             "SELECT id, created_at FROM comments
-             WHERE post_id = ? AND is_ai_reply = 1
-               AND created_at > DATE_SUB(NOW(), INTERVAL 24 HOUR)
+             WHERE post_id = ? AND is_ai_reply = 1 AND created_at > DATE_SUB(NOW(), INTERVAL 24 HOUR)
              ORDER BY created_at DESC LIMIT 1",
             [$postId]
         );
@@ -81,7 +91,7 @@ class SalesReplyService
         $course = $this->db->queryOne(
             "SELECT c.id, c.title, c.description, c.price, c.access_level, c.target_audience,
                     c.launch_price, c.launch_price_until, c.free_preview_count,
-                    c.stripe_price_id, c.digistore_product_id,
+                    c.stripe_price_id, c.digistore_product_id, c.niche,
                     (SELECT COUNT(*) FROM course_enrollments ce WHERE ce.course_id = c.id) as enrollments,
                     (SELECT COUNT(*) FROM course_videos cv WHERE cv.course_id = c.id) as video_count
              FROM courses c WHERE c.id = ? AND c.webapp_id = ? AND c.status = 'published'",
@@ -114,7 +124,6 @@ class SalesReplyService
 
         $bestHookHint = $this->getBestHookFeedback($wid);
 
-        // v2.1: Bonus-Tools laden
         $toolHint = '';
         $tools = $this->db->query(
             "SELECT name, icon FROM course_tools WHERE course_id = ? AND webapp_id = ? AND code_status = 'ready' AND active = 1 LIMIT 3",
@@ -131,14 +140,27 @@ class SalesReplyService
         );
         if (!$reply) return null;
 
-        $commentId = $this->db->insert(
-            "INSERT INTO comments (post_id, user_id, content, is_ai_reply, created_at) VALUES (?, ?, ?, 1, NOW())",
-            [$postId, $admin->id, $reply]
-        );
+        // v2.3: Zufaelligen Fake-Expert als Absender waehlen (Fallback = Admin)
+        $expert = $this->pickExpertFakeMember($wid, (string)($course->niche ?? ''));
+
+        if ($expert) {
+            $commentId = $this->db->insert(
+                "INSERT INTO comments (post_id, user_id, content, is_ai_reply, fake_member_id, display_name_override, avatar_url_override, created_at)
+                 VALUES (?, ?, ?, 1, ?, ?, ?, NOW())",
+                [$postId, (int)$admin->id, $reply, (int)$expert->id, $expert->display_name, $expert->avatar_url]
+            );
+            $coachName = $expert->display_name;
+        } else {
+            $commentId = $this->db->insert(
+                "INSERT INTO comments (post_id, user_id, content, is_ai_reply, created_at) VALUES (?, ?, ?, 1, NOW())",
+                [$postId, (int)$admin->id, $reply]
+            );
+            $coachName = $admin->bubble_coach_name ?: $admin->first_name ?: $admin->name ?: 'Coach';
+        }
+
         $this->db->execute("UPDATE posts SET comments_count = comments_count + 1, last_activity_at = NOW() WHERE id = ?", [$postId]);
 
         if ($commentId) {
-            $coachName = $admin->bubble_coach_name ?: $admin->first_name ?: $admin->name ?: 'Coach';
             try { (new CommentNotificationService())->notify($postId, $commentId, $coachName, (int)$admin->id); } catch (\Throwable $e) {}
             $this->db->insert(
                 "INSERT INTO sales_reply_conversions (webapp_id, user_id, course_id, reply_comment_id, checkout_url, hook_type, source, created_at) VALUES (?, ?, ?, ?, ?, ?, 'community_reply', NOW())",
@@ -146,10 +168,45 @@ class SalesReplyService
             );
             ProductRecommendationService::logEvent($wid, 'sales_reply_posted', $memberId, $courseId, 0, 1, [
                 'post_id' => $postId, 'comment_id' => $commentId, 'checkout_url' => $checkoutUrl,
+                'fake_member_id' => $expert ? (int)$expert->id : null,
             ]);
         }
 
         return $commentId;
+    }
+
+    /**
+     * v2.3: Zufaelligen aktiven Expert/Storyteller als Absender waehlen.
+     * Priorisiert Fake-Members deren specialty im Kurs-Niche-Slug auftaucht.
+     */
+    private function pickExpertFakeMember(int $wid, string $niche): ?object
+    {
+        $nicheLower = mb_strtolower(trim($niche));
+
+        // 1) Match auf Specialty (wenn Niche-Info vorhanden)
+        if ($nicheLower !== '') {
+            $matched = $this->db->queryOne(
+                "SELECT id, display_name, avatar_url
+                 FROM fake_community_members
+                 WHERE webapp_id = ? AND is_active = 1
+                   AND persona_type IN ('expert','storyteller')
+                   AND specialty IS NOT NULL
+                   AND LOWER(?) LIKE CONCAT('%', LOWER(specialty), '%')
+                 ORDER BY RAND() LIMIT 1",
+                [$wid, $nicheLower]
+            );
+            if ($matched) return $matched;
+        }
+
+        // 2) Fallback: Beliebigen aktiven Expert/Storyteller
+        return $this->db->queryOne(
+            "SELECT id, display_name, avatar_url
+             FROM fake_community_members
+             WHERE webapp_id = ? AND is_active = 1
+               AND persona_type IN ('expert','storyteller')
+             ORDER BY RAND() LIMIT 1",
+            [$wid]
+        );
     }
 
     private function generateSalesReply(
@@ -161,10 +218,10 @@ class SalesReplyService
         $style = $coachStyle->comment_style ?? 'motivierend, kompetent, nahbar';
         $mention = $memberFirst ? "@{$memberFirst} " : '';
 
-        $sys = "Du bist Coach in einer Community. Stil: {$style}\n\n"
-            . "AUFGABE: Ueberzeugender Kommentar mit Kurs-Empfehlung.\n"
+        $sys = "Du bist ein erfahrenes Community-Mitglied. Stil: {$style}\n\n"
+            . "AUFGABE: Hilfreicher Kommentar mit Kurs-Empfehlung aus Peer-Perspektive.\n"
             . "1. Problem/Frage ernst nehmen + konkreter Tipp\n"
-            . "2. Kurs als natuerliche Loesung empfehlen\n"
+            . "2. Kurs als natuerliche Loesung empfehlen (nicht als Coach, sondern als jemand der ihn selbst nutzt)\n"
             . "3. Checkout-Link als CTA einbauen\n\n"
             . "KURS: \"{$course->title}\" ({$course->video_count} Videos)\n"
             . "Beschreibung: " . mb_substr($course->description ?? '', 0, 120) . "\n";
