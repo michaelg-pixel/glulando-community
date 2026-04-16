@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Sales Signal Detector v4.1
+ * glulando.de — Sales Signal Detector v4.2
+ * v4.2: FIX — Queue-Dedup auf DB-Ebene (verhindert Duplikate auch bei failed/skipped)
  * v4.1: Bugfix — doppeltes p.id in Posts-Query bereinigt
  * v4.0: + Dedizierter Sales-Chatraum mit Voice-Clone
  * v3.0: + Posts scannen, verzögerter Reply, Kollisions-Flag
@@ -60,15 +61,31 @@ class SalesSignalDetector
             );
 
             foreach (array_merge($comments ?: [], $posts ?: []) as $item) {
+                // v4.2 GUARD: Bereits ein Queue-Eintrag fuer diesen Post/Comment in den letzten 24h?
+                // Egal welcher Status (pending/processing/done/failed/skipped) — kein Retry-Loop.
+                $src = $item->src ?? 'comment';
+                $pid = (int)$item->post_id;
+                $cid = $src === 'comment' ? (int)$item->id : null;
+                $dupe = $cid
+                    ? $this->db->queryOne(
+                        "SELECT id FROM sales_reply_queue
+                         WHERE comment_id = ? AND created_at > DATE_SUB(NOW(), INTERVAL 24 HOUR) LIMIT 1",
+                        [$cid])
+                    : $this->db->queryOne(
+                        "SELECT id FROM sales_reply_queue
+                         WHERE post_id = ? AND source_type = 'post'
+                           AND created_at > DATE_SUB(NOW(), INTERVAL 24 HOUR) LIMIT 1",
+                        [$pid]);
+                if ($dupe) { $stats['skipped']++; continue; }
+
                 $result = $this->analyzeSignal($wid, $item, $courses);
                 if (!$result) continue;
 
                 $stats['detected']++;
                 $courseId = (int)$result['course_id'];
                 $hook = $result['hook'] ?? 'Ich hab einen Tipp fuer dich';
-                $src = $item->src ?? 'comment';
-                $postId = (int)$item->post_id;
-                $commentId = $src === 'comment' ? (int)$item->id : null;
+                $postId = $pid;
+                $commentId = $cid;
 
                 $delayMin = rand(3, 8);
                 try {
