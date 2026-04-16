@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando.de — Sales Reply Service v2.1
+ * glulando.de — Sales Reply Service v2.2
+ * v2.2: FIX — Endlos-Loop-Guard: kein Reply wenn bereits AI-Reply <24h existiert
+ *              und seitdem kein echter User geantwortet hat
  * v2.1: + Bonus-Tools als Verkaufsargument in Community-Kommentaren
  * v2.0: + Queue-Verarbeitung, CTA-Button, Conversion-Tracking, Best-Hook-Feedback
  */
@@ -22,7 +24,7 @@ class SalesReplyService
 
     public function processQueue(int $limit = 3): array
     {
-        $stats = ['posted' => 0, 'failed' => 0];
+        $stats = ['posted' => 0, 'failed' => 0, 'skipped' => 0];
         $pending = $this->db->query(
             "SELECT * FROM sales_reply_queue WHERE status = 'pending' AND process_after <= NOW() ORDER BY created_at ASC LIMIT ?",
             [$limit]
@@ -39,6 +41,7 @@ class SalesReplyService
                     $stats['posted']++;
                 } else {
                     $this->db->execute("UPDATE sales_reply_queue SET status = 'skipped', processed_at = NOW() WHERE id = ?", [$item->id]);
+                    $stats['skipped']++;
                 }
             } catch (\Throwable $e) {
                 error_log("SalesReply Queue #{$item->id}: " . $e->getMessage());
@@ -51,6 +54,30 @@ class SalesReplyService
 
     public function postSalesReply(int $wid, int $postId, int $memberId, int $courseId, string $memberComment, string $hook): ?int
     {
+        // v2.2 GUARD: Kein Spam — wenn in den letzten 24h bereits ein AI-Reply auf diesem Post existiert
+        // und seitdem KEIN echter User-Kommentar kam, dann NICHT nochmal posten.
+        $lastAiReply = $this->db->queryOne(
+            "SELECT id, created_at FROM comments
+             WHERE post_id = ? AND is_ai_reply = 1
+               AND created_at > DATE_SUB(NOW(), INTERVAL 24 HOUR)
+             ORDER BY created_at DESC LIMIT 1",
+            [$postId]
+        );
+        if ($lastAiReply) {
+            $userReplyAfter = $this->db->queryOne(
+                "SELECT c.id FROM comments c
+                 JOIN users u ON u.id = c.user_id
+                 WHERE c.post_id = ? AND c.is_ai_reply = 0
+                   AND c.created_at > ? AND u.role = 'member'
+                 LIMIT 1",
+                [$postId, $lastAiReply->created_at]
+            );
+            if (!$userReplyAfter) {
+                error_log("[SalesReply] Skip post {$postId}: AI-Reply <24h ohne User-Reaktion");
+                return null;
+            }
+        }
+
         $course = $this->db->queryOne(
             "SELECT c.id, c.title, c.description, c.price, c.access_level, c.target_audience,
                     c.launch_price, c.launch_price_until, c.free_preview_count,
