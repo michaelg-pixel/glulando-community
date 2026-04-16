@@ -1,7 +1,8 @@
 <?php
 /**
- * glulando.de — Sales Reply Service v2.3
- * v2.3: + Max 2 AI-Replies pro Post | Reply wird von zufaelligem Fake-Expert gepostet statt Admin
+ * glulando.de — Sales Reply Service v2.4
+ * v2.4: + SalesGuardService Integration (Kill-Switch, Opt-out, Rate-Limit, Cooldown)
+ * v2.3: + Max 2 AI-Replies pro Post | Reply wird von zufaelligem Fake-Expert gepostet
  * v2.2: FIX — Endlos-Loop-Guard: kein Reply wenn AI-Reply <24h ohne User-Reaktion
  * v2.1: + Bonus-Tools als Verkaufsargument in Community-Kommentaren
  * v2.0: + Queue-Verarbeitung, CTA-Button, Conversion-Tracking, Best-Hook-Feedback
@@ -56,7 +57,14 @@ class SalesReplyService
 
     public function postSalesReply(int $wid, int $postId, int $memberId, int $courseId, string $memberComment, string $hook): ?int
     {
-        // v2.3 GUARD A: Max 2 AI-Replies pro Post — danach definitiv Stop
+        // v2.4: Zentrale Guard-Pruefung (Kill-Switch, Opt-out, Rate-Limit, Cooldown)
+        $block = SalesGuardService::blockReason($wid, $memberId, $postId);
+        if ($block) {
+            error_log("[SalesReply] Skip post {$postId} user {$memberId}: {$block}");
+            return null;
+        }
+
+        // v2.3 GUARD A: Max 2 AI-Replies pro Post
         $aiCount = $this->db->queryOne(
             "SELECT COUNT(*) as cnt FROM comments WHERE post_id = ? AND is_ai_reply = 1",
             [$postId]
@@ -66,7 +74,7 @@ class SalesReplyService
             return null;
         }
 
-        // v2.2 GUARD B: Kein Spam — wenn AI-Reply <24h existiert ohne User-Reaktion -> stop
+        // v2.2 GUARD B: AI-Reply <24h ohne User-Reaktion -> stop
         $lastAiReply = $this->db->queryOne(
             "SELECT id, created_at FROM comments
              WHERE post_id = ? AND is_ai_reply = 1 AND created_at > DATE_SUB(NOW(), INTERVAL 24 HOUR)
@@ -140,9 +148,8 @@ class SalesReplyService
         );
         if (!$reply) return null;
 
-        // v2.3: Zufaelligen Fake-Expert als Absender waehlen (Fallback = Admin)
+        // v2.3: Zufaelligen Fake-Expert als Absender (Fallback = Admin)
         $expert = $this->pickExpertFakeMember($wid, (string)($course->niche ?? ''));
-
         if ($expert) {
             $commentId = $this->db->insert(
                 "INSERT INTO comments (post_id, user_id, content, is_ai_reply, fake_member_id, display_name_override, avatar_url_override, created_at)
@@ -175,35 +182,22 @@ class SalesReplyService
         return $commentId;
     }
 
-    /**
-     * v2.3: Zufaelligen aktiven Expert/Storyteller als Absender waehlen.
-     * Priorisiert Fake-Members deren specialty im Kurs-Niche-Slug auftaucht.
-     */
     private function pickExpertFakeMember(int $wid, string $niche): ?object
     {
         $nicheLower = mb_strtolower(trim($niche));
-
-        // 1) Match auf Specialty (wenn Niche-Info vorhanden)
         if ($nicheLower !== '') {
             $matched = $this->db->queryOne(
-                "SELECT id, display_name, avatar_url
-                 FROM fake_community_members
-                 WHERE webapp_id = ? AND is_active = 1
-                   AND persona_type IN ('expert','storyteller')
-                   AND specialty IS NOT NULL
-                   AND LOWER(?) LIKE CONCAT('%', LOWER(specialty), '%')
+                "SELECT id, display_name, avatar_url FROM fake_community_members
+                 WHERE webapp_id = ? AND is_active = 1 AND persona_type IN ('expert','storyteller')
+                   AND specialty IS NOT NULL AND LOWER(?) LIKE CONCAT('%', LOWER(specialty), '%')
                  ORDER BY RAND() LIMIT 1",
                 [$wid, $nicheLower]
             );
             if ($matched) return $matched;
         }
-
-        // 2) Fallback: Beliebigen aktiven Expert/Storyteller
         return $this->db->queryOne(
-            "SELECT id, display_name, avatar_url
-             FROM fake_community_members
-             WHERE webapp_id = ? AND is_active = 1
-               AND persona_type IN ('expert','storyteller')
+            "SELECT id, display_name, avatar_url FROM fake_community_members
+             WHERE webapp_id = ? AND is_active = 1 AND persona_type IN ('expert','storyteller')
              ORDER BY RAND() LIMIT 1",
             [$wid]
         );
