@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Mail Service v2.1
+ * glulando.de — Mail Service v2.2
+ * v2.2: + sendDoubleOptin() fuer Member-Registrierungs-Bestaetigung
  * v2.1: + Impressum + Abmeldelink in JEDER Email (DSGVO/UWG Pflicht)
  *        + sendRaw() Methode fuer EmailSequenceService
  *        Impressum: https://michael-gluska.de/Impressum
@@ -89,6 +90,17 @@ class MailService
         return $sent;
     }
 
+    /**
+     * v2.2: Double-Opt-in Bestaetigungs-Mail fuer Member-Registrierung.
+     * Nutzt Template 'double_optin' falls vorhanden, sonst Fallback.
+     */
+    public function sendDoubleOptin(string $toEmail, string $toName, string $verifyUrl, ?int $webappId = null): bool
+    {
+        $sent = $this->sendByType('double_optin', $toEmail, $toName, ['verify_url' => $verifyUrl], $webappId);
+        if (!$sent && $this->isConfigured()) return $this->sendDoubleOptinFallback($toEmail, $toName, $verifyUrl);
+        return $sent;
+    }
+
     public function sendCreditWarning(string $toEmail, string $toName, int $balance, ?int $webappId = null): bool
     {
         $sent = $this->sendByType('credit_warning', $toEmail, $toName, ['credits' => $balance], $webappId);
@@ -172,38 +184,25 @@ class MailService
 
     // ═══ v2.1: LEGAL FOOTER (Impressum + Abmeldelink) ═══
 
-    /**
-     * Fuegt Impressum + Abmeldelink an, wenn noch nicht vorhanden.
-     * Wird automatisch in send() aufgerufen — JEDE Email hat diesen Footer.
-     */
     private function ensureLegalFooter(string $html): string
     {
-        // Schon vorhanden? (Check auf Impressum-URL)
         if (str_contains($html, self::IMPRESSUM_URL) || str_contains($html, 'Impressum')) {
             return $html;
         }
-
         $footer = $this->buildLegalFooter();
-
-        // Vor </body> einfuegen wenn vorhanden
         if (str_contains($html, '</body>')) {
             return str_replace('</body>', $footer . '</body>', $html);
         }
-
-        // Vor </table> (letztes) einfuegen wenn Table-Layout
         $lastTable = strrpos($html, '</table>');
         if ($lastTable !== false) {
             return substr($html, 0, $lastTable) . '</table>' . $footer . substr($html, $lastTable + 8);
         }
-
-        // Sonst einfach anfuegen
         return $html . $footer;
     }
 
     private function buildLegalFooter(): string
     {
         $unsubUrl = (getenv('APP_URL') ?: 'https://glulando.de') . '/settings';
-
         return '
 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin-top:24px;">
 <tr><td align="center" style="padding:16px;border-top:1px solid #e2e8f0;">
@@ -226,6 +225,21 @@ class MailService
     {
         $subject = "Willkommen bei glulando, {$toName}!";
         $html = $this->buildEmailHtml("Willkommen bei glulando!", "<p>Hallo {$toName},</p><p>dein Konto ist eingerichtet und du hast <strong>{$credits} Gratis-Credits</strong> bekommen.</p><p>Starte jetzt dein Onboarding!</p>", "Onboarding starten", "https://glulando.de/onboarding");
+        return $this->send($toEmail, $toName, $subject, $html);
+    }
+
+    /**
+     * v2.2: Fallback fuer Double-Opt-in wenn kein DB-Template existiert.
+     */
+    private function sendDoubleOptinFallback(string $toEmail, string $toName, string $verifyUrl): bool
+    {
+        $subject = "Bitte best\xC3\xA4tige deine Email-Adresse";
+        $body = "<p>Hallo {$toName},</p>"
+              . "<p>fast geschafft! Bitte best\xC3\xA4tige deine Email-Adresse mit einem Klick auf den Button. "
+              . "Erst danach ist dein Konto aktiv und du kannst dich einloggen.</p>"
+              . "<p style='color:#64748b;font-size:13px;'>Der Link ist 48 Stunden g\xC3\xBCltig. "
+              . "Falls du dich nicht registriert hast, kannst du diese Email ignorieren.</p>";
+        $html = $this->buildEmailHtml("Email-Adresse best\xC3\xA4tigen", $body, "Jetzt best\xC3\xA4tigen", $verifyUrl);
         return $this->send($toEmail, $toName, $subject, $html);
     }
 
