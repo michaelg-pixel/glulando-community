@@ -1,12 +1,14 @@
 <?php
 /**
- * glulando — Public Routes v6.2
+ * glulando — Public Routes v6.3
+ * v6.3: + Email-Verify Endpoints (Double Opt-in) fuer Member-Registrierung
  * v6.2: + GET /tool/{id} (oeffentliche Tool-Anzeige fuer Embed/iFrame)
  * v6.1: + GET /api/v1/vsl-public/slug/{slug} (VSL via Share-Link)
  * v6.0: + Agent Document Download (token-based, no auth required)
  */
 
 use Glulando\Controllers\AuthController;
+use Glulando\Controllers\EmailVerifyController;
 use Glulando\Controllers\GuestController;
 use Glulando\Controllers\BillingController;
 use Glulando\Controllers\MemberDigistoreController;
@@ -49,6 +51,11 @@ return function ($router) {
     $router->post('/api/v1/auth/reset-password', [AuthController::class, 'resetPassword']);
     $router->post('/api/v1/auth/signup-admin', [AuthController::class, 'signupAdmin']);
     $router->get('/api/v1/auth/check-subdomain', [AuthController::class, 'checkSubdomain']);
+
+    // v6.3: Double Opt-in Flow
+    $router->post('/api/v1/auth/verify-email', [EmailVerifyController::class, 'verify']);
+    $router->post('/api/v1/auth/resend-verification', [EmailVerifyController::class, 'resend']);
+    $router->get('/api/v1/auth/verify-status', [EmailVerifyController::class, 'status']);
 
     $router->get('/api/v1/webapp/login-branding', function () {
         $wid = $GLOBALS['webapp_id'] ?? null;
