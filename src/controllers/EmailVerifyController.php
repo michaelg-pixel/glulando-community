@@ -1,0 +1,222 @@
+<?php
+/**
+ * glulando.de — Email Verify Controller v1.0
+ *
+ * Endpoints:
+ *  - POST /api/v1/auth/verify-email         -> Token einloesen + Login
+ *  - POST /api/v1/auth/resend-verification  -> Neuen Token senden (rate-limited)
+ *  - GET  /api/v1/auth/verify-status        -> Token-Status (gueltig/abgelaufen/schon eingeloest)
+ *
+ * HTML-Render der Verify-Seite laeuft ueber die Haupt-app.php (SPA-Route),
+ * dieser Controller liefert nur JSON fuer den Fetch-Call von der Seite.
+ */
+
+namespace Glulando\Controllers;
+
+use Glulando\Core\Auth;
+use Glulando\Core\Database;
+use Glulando\Core\Response;
+use Glulando\Services\DoubleOptinService;
+use Glulando\Services\ReferralFraudService;
+use Glulando\Helpers\AuthCookieHelper;
+
+class EmailVerifyController
+{
+    private Auth $auth;
+    private Database $db;
+    private DoubleOptinService $optin;
+
+    public function __construct()
+    {
+        $this->auth = new Auth();
+        $this->db = Database::getInstance();
+        $this->optin = new DoubleOptinService();
+    }
+
+    /**
+     * POST /api/v1/auth/verify-email
+     * Body: { "token": "..." }
+     * Bei Erfolg: User wird aktiviert + direkt eingeloggt (access+refresh token).
+     */
+    public function verify(array $params = []): void
+    {
+        $input = $this->getJsonInput();
+        $token = trim($input['token'] ?? '');
+        if (strlen($token) < 32) {
+            Response::error('Ung&#xFC;ltiger Best&#xE4;tigungslink.', 400);
+        }
+
+        $user = $this->optin->confirmToken($token);
+        if (!$user) {
+            Response::error('Dieser Best&#xE4;tigungslink ist ung&#xFC;ltig oder abgelaufen. Bitte fordere einen neuen an.', 410);
+        }
+
+        // Referral-Tracking nachholen (erst nach Verifikation, damit kein Fraud)
+        $this->trackReferral((int)$user->id, (int)($user->signup_webapp_id ?? 0));
+
+        // Auto-Login: Access + Refresh Token
+        $fullUser = $this->auth->getUserById((int)$user->id);
+        if (!$fullUser) {
+            Response::success(['verified' => true, 'auto_login' => false], 'Email best&#xE4;tigt. Bitte logge dich ein.');
+        }
+
+        $accessToken = $this->auth->createAccessToken($fullUser);
+        $refreshToken = $this->auth->createRefreshToken((int)$fullUser->id);
+        AuthCookieHelper::setRefreshCookie($refreshToken);
+
+        $credits = $this->db->queryOne(
+            "SELECT balance FROM user_credits WHERE user_id = ? AND webapp_id = ?",
+            [$fullUser->id, $user->signup_webapp_id ?? 0]
+        );
+
+        Response::success([
+            'verified'      => true,
+            'auto_login'    => true,
+            'user'          => $this->sanitizeUser($fullUser),
+            'access_token'  => $accessToken,
+            'refresh_token' => $refreshToken,
+            'credits'       => (int)($credits->balance ?? 10),
+            'show_push_gate' => true, // Frontend triggert Push-Opt-in Prompt
+        ], 'Email best&#xE4;tigt. Willkommen!');
+    }
+
+    /**
+     * POST /api/v1/auth/resend-verification
+     * Body: { "email": "..." }
+     * Idempotent: gibt immer generische Success-Message zurueck (Email-Enumeration vermeiden).
+     */
+    public function resend(array $params = []): void
+    {
+        $input = $this->getJsonInput();
+        $email = strtolower(trim($input['email'] ?? ''));
+        if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            Response::error('Bitte gib eine g&#xFC;ltige Email-Adresse an.', 422);
+        }
+
+        $host = $_SERVER['HTTP_HOST'] ?? 'glulando.de';
+        $webapp = $this->auth->resolveTenant($host);
+        if (!$webapp) {
+            // Generische Antwort statt 404 — schuetzt vor Subdomain-Enumeration
+            Response::success(null, 'Falls ein Konto existiert, wurde eine neue Best&#xE4;tigung gesendet.');
+        }
+
+        $result = $this->optin->resend($email, (int)$webapp->tenant_id, (int)$webapp->id);
+
+        if (($result['reason'] ?? '') === 'rate_limit') {
+            Response::error(
+                'Zu viele Anfragen. Bitte versuche es in einer Stunde erneut.',
+                429,
+                ['retry_after' => $result['retry_after'] ?? 3600]
+            );
+        }
+
+        // Bei not_found / already_verified: generische Success (Email-Enumeration-Schutz)
+        Response::success(
+            null,
+            'Falls ein Konto mit dieser Email existiert und noch nicht best&#xE4;tigt ist, haben wir eine neue Best&#xE4;tigungs-Email gesendet.'
+        );
+    }
+
+    /**
+     * GET /api/v1/auth/verify-status?token=...
+     * Fuer das Verify-Page UI — zeigt vorab ob Token noch gueltig ist,
+     * ohne ihn einzuloesen (User muss Button klicken).
+     */
+    public function status(array $params = []): void
+    {
+        $token = trim($_GET['token'] ?? '');
+        if (strlen($token) < 32) {
+            Response::success(['state' => 'invalid']);
+        }
+
+        $user = $this->db->queryOne(
+            "SELECT id, email, email_verified_at, email_verification_sent_at
+             FROM users WHERE email_verification_token = ?",
+            [$token]
+        );
+
+        if (!$user) {
+            // Token nicht gefunden — koennte schon eingeloest sein, Token wird nach confirm() auf NULL gesetzt.
+            Response::success(['state' => 'invalid']);
+        }
+
+        if ($user->email_verified_at) {
+            Response::success(['state' => 'already_verified']);
+        }
+
+        if ($user->email_verification_sent_at) {
+            $sentAt = strtotime($user->email_verification_sent_at);
+            $ageHours = $sentAt ? (time() - $sentAt) / 3600 : 999;
+            if ($ageHours > DoubleOptinService::TOKEN_TTL_HOURS) {
+                Response::success([
+                    'state' => 'expired',
+                    'email' => $user->email,
+                ]);
+            }
+        }
+
+        Response::success([
+            'state' => 'valid',
+            'email' => $user->email,
+        ]);
+    }
+
+    // ═══ PRIVATE ═══
+
+    private function trackReferral(int $userId, int $webappId): void
+    {
+        $promoCode = $_COOKIE['gl_ref'] ?? null;
+        if (!$promoCode) return;
+
+        try {
+            $affiliate = $this->db->query(
+                "SELECT id, webapp_id FROM affiliates WHERE promo_code = ? AND status = 'active'",
+                [$promoCode]
+            );
+            if (empty($affiliate)) return;
+
+            $affiliateId = (int)$affiliate[0]->id;
+            $affWebappId = $affiliate[0]->webapp_id ? (int)$affiliate[0]->webapp_id : $webappId;
+            $ip = $_SERVER['REMOTE_ADDR'] ?? '';
+
+            $this->db->execute(
+                "UPDATE users SET referred_by_affiliate_id = ? WHERE id = ? AND referred_by_affiliate_id IS NULL",
+                [$affiliateId, $userId]
+            );
+            setcookie('gl_ref', '', time() - 3600, '/', '.glulando.de', true, true);
+
+            if ($affWebappId) {
+                try {
+                    $fraudService = new ReferralFraudService();
+                    $fraudService->processJoinReferral($userId, $affiliateId, $affWebappId);
+                } catch (\Throwable $e) {
+                    error_log('[EmailVerify] Fraud check failed: ' . $e->getMessage());
+                }
+            }
+        } catch (\Throwable $e) {
+            error_log("[EmailVerify] Referral tracking failed u#{$userId}: " . $e->getMessage());
+        }
+    }
+
+    private function getJsonInput(): array
+    {
+        return json_decode(file_get_contents('php://input'), true) ?: [];
+    }
+
+    private function sanitizeUser(object $user): array
+    {
+        return [
+            'id'           => $user->id,
+            'name'         => $user->name,
+            'first_name'   => $user->first_name ?? null,
+            'last_name'    => $user->last_name ?? null,
+            'email'        => $user->email,
+            'role'         => $user->role,
+            'access_level' => $user->access_level,
+            'status'       => $user->status ?? 'active',
+            'avatar_url'   => $user->avatar_url ?? null,
+            'dark_mode'    => (bool)($user->dark_mode ?? false),
+            'created_at'   => $user->created_at,
+        ];
+    }
+}
