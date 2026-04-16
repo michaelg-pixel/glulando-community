@@ -1,11 +1,11 @@
 <?php
 /**
- * glulando.de — Sales Signal Detector v4.3
+ * glulando.de — Sales Signal Detector v4.4
+ * v4.4: + SalesGuardService Integration (Kill-Switch, Opt-out, Cooldown) | Negativ-Intent -> persistent Opt-out
  * v4.3: + Negativ-Intent-Guard: stoppt Sales-Signal bei Ablehnungs-Keywords
  * v4.2: FIX — Queue-Dedup auf DB-Ebene (verhindert Duplikate auch bei failed/skipped)
  * v4.1: Bugfix — doppeltes p.id in Posts-Query bereinigt
  * v4.0: + Dedizierter Sales-Chatraum mit Voice-Clone
- * v3.0: + Posts scannen, verzögerter Reply, Kollisions-Flag
  */
 
 namespace Glulando\Services;
@@ -14,7 +14,7 @@ use Glulando\Core\Database;
 
 class SalesSignalDetector
 {
-    /** v4.3: Negativ-Keywords — wenn eines vorkommt -> kein Sales-Signal */
+    /** v4.3: Negativ-Keywords — wenn eines vorkommt -> kein Sales-Signal + Opt-out */
     private const NEGATIVE_KEYWORDS = [
         'kein interesse', 'keine interesse', 'nicht interessiert',
         'kein bock', 'nervt', 'spam', 'werbung stoppen', 'keine werbung',
@@ -38,7 +38,7 @@ class SalesSignalDetector
 
     public function run(): array
     {
-        $stats = ['detected' => 0, 'queued' => 0, 'rooms' => 0, 'skipped' => 0];
+        $stats = ['detected' => 0, 'queued' => 0, 'rooms' => 0, 'skipped' => 0, 'opted_out' => 0];
 
         $webapps = $this->db->query(
             "SELECT w.id FROM webapps w
@@ -48,13 +48,19 @@ class SalesSignalDetector
 
         foreach ($webapps ?: [] as $wa) {
             $wid = (int)$wa->id;
+
+            // v4.4: Kill-Switch pro WebApp
+            if (SalesGuardService::isKillSwitchActive($wid)) {
+                $stats['skipped']++;
+                continue;
+            }
+
             $courses = $this->db->query(
                 "SELECT id, title, description, niche, target_audience
                  FROM courses WHERE webapp_id = ? AND status = 'published'", [$wid]
             );
             if (empty($courses)) continue;
 
-            // Kommentare scannen
             $comments = $this->db->query(
                 "SELECT c.id, c.content, c.user_id, c.post_id, 'comment' as src, u.name as user_name, u.first_name
                  FROM comments c JOIN users u ON u.id = c.user_id JOIN posts p ON p.id = c.post_id
@@ -64,7 +70,6 @@ class SalesSignalDetector
                  ORDER BY c.created_at DESC LIMIT 10", [$wid, $wid]
             );
 
-            // Posts scannen — BUGFIX v4.1: kein doppeltes p.id
             $posts = $this->db->query(
                 "SELECT p.id, p.id as post_id, p.content, p.user_id, 'post' as src, u.name as user_name, u.first_name
                  FROM posts p JOIN users u ON u.id = p.user_id
@@ -75,31 +80,38 @@ class SalesSignalDetector
             );
 
             foreach (array_merge($comments ?: [], $posts ?: []) as $item) {
-                // v4.2 GUARD: Bereits ein Queue-Eintrag fuer diesen Post/Comment in den letzten 24h?
                 $src = $item->src ?? 'comment';
                 $pid = (int)$item->post_id;
                 $cid = $src === 'comment' ? (int)$item->id : null;
+                $uid = (int)$item->user_id;
+
+                // v4.4: User-Opt-out pruefen — wenn opt-out, als handled markieren, NICHT queuen
+                if (SalesGuardService::isUserOptedOut($wid, $uid)) {
+                    $this->markAsSalesHandled($wid, $pid, $cid);
+                    $stats['opted_out']++;
+                    continue;
+                }
+
+                // v4.2 GUARD: Bereits ein Queue-Eintrag fuer diesen Post/Comment in den letzten 24h?
                 $dupe = $cid
-                    ? $this->db->queryOne(
-                        "SELECT id FROM sales_reply_queue
-                         WHERE comment_id = ? AND created_at > DATE_SUB(NOW(), INTERVAL 24 HOUR) LIMIT 1",
-                        [$cid])
-                    : $this->db->queryOne(
-                        "SELECT id FROM sales_reply_queue
-                         WHERE post_id = ? AND source_type = 'post'
-                           AND created_at > DATE_SUB(NOW(), INTERVAL 24 HOUR) LIMIT 1",
-                        [$pid]);
+                    ? $this->db->queryOne("SELECT id FROM sales_reply_queue WHERE comment_id = ? AND created_at > DATE_SUB(NOW(), INTERVAL 24 HOUR) LIMIT 1", [$cid])
+                    : $this->db->queryOne("SELECT id FROM sales_reply_queue WHERE post_id = ? AND source_type = 'post' AND created_at > DATE_SUB(NOW(), INTERVAL 24 HOUR) LIMIT 1", [$pid]);
                 if ($dupe) { $stats['skipped']++; continue; }
 
-                // v4.3 GUARD: Negativ-Intent erkennen und sofort abbrechen
+                // v4.4: Negativ-Intent -> persistent Opt-out registrieren
                 if ($this->hasNegativeIntent($item->content)) {
-                    error_log("[SalesSignal] Negativ-Intent erkannt fuer post={$pid} comment=" . ($cid ?? '-'));
-                    // Als 'handled' markieren damit nicht erneut gescannt
+                    SalesGuardService::registerUserOptOut($wid, $uid, 'negative_intent', $item->content);
                     $this->markAsSalesHandled($wid, $pid, $cid);
-                    SalesEscalationService::trackSignal($wid, (int)$item->user_id, 0, 'detected', [
+                    SalesEscalationService::trackSignal($wid, $uid, 0, 'detected', [
                         'comment_id' => $cid, 'post_id' => $pid, 'source' => $src,
                         'reason' => 'negative_intent', 'hook' => 'opt_out', 'hook_type' => 'negative',
                     ]);
+                    $stats['opted_out']++;
+                    continue;
+                }
+
+                // v4.4: Post-Cooldown pruefen
+                if (SalesGuardService::isPostOnCooldown($wid, $pid)) {
                     $stats['skipped']++;
                     continue;
                 }
@@ -110,29 +122,27 @@ class SalesSignalDetector
                 $stats['detected']++;
                 $courseId = (int)$result['course_id'];
                 $hook = $result['hook'] ?? 'Ich hab einen Tipp fuer dich';
-                $postId = $pid;
-                $commentId = $cid;
 
                 $delayMin = rand(3, 8);
                 try {
                     $this->db->insert(
                         "INSERT INTO sales_reply_queue (webapp_id, post_id, comment_id, user_id, course_id, member_text, hook, source_type, process_after, created_at)
                          VALUES (?, ?, ?, ?, ?, ?, ?, ?, DATE_ADD(NOW(), INTERVAL ? MINUTE), NOW())",
-                        [$wid, $postId, $commentId, (int)$item->user_id, $courseId, mb_substr($item->content, 0, 500), $hook, $src, $delayMin]
+                        [$wid, $pid, $cid, $uid, $courseId, mb_substr($item->content, 0, 500), $hook, $src, $delayMin]
                     );
                     $stats['queued']++;
                 } catch (\Throwable $e) { error_log("SalesSignal Queue: " . $e->getMessage()); }
 
-                $this->markAsSalesHandled($wid, $postId, $commentId);
+                $this->markAsSalesHandled($wid, $pid, $cid);
 
-                SalesEscalationService::trackSignal($wid, (int)$item->user_id, $courseId, 'detected', [
-                    'comment_id' => $commentId, 'post_id' => $postId, 'source' => $src,
+                SalesEscalationService::trackSignal($wid, $uid, $courseId, 'detected', [
+                    'comment_id' => $cid, 'post_id' => $pid, 'source' => $src,
                     'reason' => $result['reason'] ?? '', 'hook' => $hook, 'hook_type' => $result['hook_type'] ?? 'unknown',
                 ]);
 
                 try {
                     $salesRoom = new SalesChatRoomService();
-                    $roomId = $salesRoom->createSalesRoom($wid, (int)$item->user_id, $courseId, $hook, $item->content);
+                    $roomId = $salesRoom->createSalesRoom($wid, $uid, $courseId, $hook, $item->content);
                     if ($roomId) $stats['rooms']++;
                     else $stats['skipped']++;
                 } catch (\Throwable $e) {
@@ -145,7 +155,6 @@ class SalesSignalDetector
         return $stats;
     }
 
-    /** v4.3: Prueft ob der Text Ablehnungs-Signale enthaelt */
     private function hasNegativeIntent(string $text): bool
     {
         $lower = mb_strtolower($text);
