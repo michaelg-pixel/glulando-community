@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Sales Signal Detector v4.2
+ * glulando.de — Sales Signal Detector v4.3
+ * v4.3: + Negativ-Intent-Guard: stoppt Sales-Signal bei Ablehnungs-Keywords
  * v4.2: FIX — Queue-Dedup auf DB-Ebene (verhindert Duplikate auch bei failed/skipped)
  * v4.1: Bugfix — doppeltes p.id in Posts-Query bereinigt
  * v4.0: + Dedizierter Sales-Chatraum mit Voice-Clone
@@ -13,6 +14,19 @@ use Glulando\Core\Database;
 
 class SalesSignalDetector
 {
+    /** v4.3: Negativ-Keywords — wenn eines vorkommt -> kein Sales-Signal */
+    private const NEGATIVE_KEYWORDS = [
+        'kein interesse', 'keine interesse', 'nicht interessiert',
+        'kein bock', 'nervt', 'spam', 'werbung stoppen', 'keine werbung',
+        'lass mich', 'lasst mich', 'hoer auf', 'hör auf',
+        'aufhoeren', 'aufhören', 'stopp', 'bitte stop',
+        'nicht mehr', 'unerwuenscht', 'unerwünscht',
+        'verarsch', 'nervig', 'penetrant',
+        'kein verkauf', 'kein kurs', 'keine empfehlung',
+        'ich will nicht', 'kein angebot',
+        'not interested', 'unsubscribe', 'leave me alone',
+    ];
+
     private Database $db;
     private AiService $ai;
 
@@ -62,7 +76,6 @@ class SalesSignalDetector
 
             foreach (array_merge($comments ?: [], $posts ?: []) as $item) {
                 // v4.2 GUARD: Bereits ein Queue-Eintrag fuer diesen Post/Comment in den letzten 24h?
-                // Egal welcher Status (pending/processing/done/failed/skipped) — kein Retry-Loop.
                 $src = $item->src ?? 'comment';
                 $pid = (int)$item->post_id;
                 $cid = $src === 'comment' ? (int)$item->id : null;
@@ -77,6 +90,19 @@ class SalesSignalDetector
                            AND created_at > DATE_SUB(NOW(), INTERVAL 24 HOUR) LIMIT 1",
                         [$pid]);
                 if ($dupe) { $stats['skipped']++; continue; }
+
+                // v4.3 GUARD: Negativ-Intent erkennen und sofort abbrechen
+                if ($this->hasNegativeIntent($item->content)) {
+                    error_log("[SalesSignal] Negativ-Intent erkannt fuer post={$pid} comment=" . ($cid ?? '-'));
+                    // Als 'handled' markieren damit nicht erneut gescannt
+                    $this->markAsSalesHandled($wid, $pid, $cid);
+                    SalesEscalationService::trackSignal($wid, (int)$item->user_id, 0, 'detected', [
+                        'comment_id' => $cid, 'post_id' => $pid, 'source' => $src,
+                        'reason' => 'negative_intent', 'hook' => 'opt_out', 'hook_type' => 'negative',
+                    ]);
+                    $stats['skipped']++;
+                    continue;
+                }
 
                 $result = $this->analyzeSignal($wid, $item, $courses);
                 if (!$result) continue;
@@ -117,6 +143,16 @@ class SalesSignalDetector
         }
 
         return $stats;
+    }
+
+    /** v4.3: Prueft ob der Text Ablehnungs-Signale enthaelt */
+    private function hasNegativeIntent(string $text): bool
+    {
+        $lower = mb_strtolower($text);
+        foreach (self::NEGATIVE_KEYWORDS as $kw) {
+            if (str_contains($lower, $kw)) return true;
+        }
+        return false;
     }
 
     private function analyzeSignal(int $wid, object $item, array $courses): ?array
