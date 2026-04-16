@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando.de — Auth Controller v3.5
+ * glulando.de — Auth Controller v4.0
+ * v4.0: DOUBLE OPT-IN — register() erstellt User mit email_verified_at=NULL,
+ *       generiert Token, versendet Verify-Mail. Credits/Membership/Welcome-Mail
+ *       werden erst bei confirmToken() vergeben (via DoubleOptinService).
+ *       login() blockiert unverifizierte Accounts mit requires_verification=true.
+ *       signupAdmin bleibt unberuehrt — Admins sind sofort verifiziert.
  * v3.5: FIX — register() setzt tos_accepted_at, registration_ip + consent_log
  * v3.4: FIX — register() legt user_community_memberships an + members_count++
  * v3.3: trackReferral accepts ref_code from form input as cookie fallback
@@ -18,6 +23,7 @@ use Glulando\Services\MailService;
 use Glulando\Services\AutoresponderService;
 use Glulando\Services\ReferralFraudService;
 use Glulando\Services\MemberActivityHooks;
+use Glulando\Services\DoubleOptinService;
 use Glulando\Helpers\ContractHelper;
 use Glulando\Helpers\AuthCookieHelper;
 
@@ -32,6 +38,12 @@ class AuthController
         $this->db = Database::getInstance();
     }
 
+    /**
+     * v4.0: Double Opt-in Member Registration.
+     * User wird angelegt mit email_verified_at=NULL + Verification-Token.
+     * KEINE Credits, KEINE Membership, KEINE Welcome-Mail, KEIN Auto-Login —
+     * das passiert alles erst in DoubleOptinService::confirmToken().
+     */
     public function register(array $params): void
     {
         $input = $this->getJsonInput();
@@ -47,46 +59,87 @@ class AuthController
         if (empty($name))              $errors[] = 'Name ist erforderlich';
         if (!empty($input['email']) && !filter_var($input['email'], FILTER_VALIDATE_EMAIL)) $errors[] = 'Ung&#xFC;ltige E-Mail-Adresse';
         if (!empty($input['password']) && strlen($input['password']) < 8) $errors[] = 'Passwort muss mindestens 8 Zeichen lang sein';
+        if (empty($input['tos_accepted'])) $errors[] = 'Du musst den Nutzungsbedingungen und der Datenschutzerkl&#xE4;rung zustimmen';
         if ($errors) Response::error('Validierungsfehler', 422, $errors);
 
         $host = $_SERVER['HTTP_HOST'] ?? 'glulando.de';
         $webapp = $this->auth->resolveTenant($host);
         if (!$webapp) Response::error('WebApp nicht gefunden', 404);
 
-        $existing = $this->auth->getUserByEmail($input['email'], $webapp->tenant_id);
-        if ($existing) Response::error('Diese E-Mail ist bereits registriert', 409);
+        $email = strtolower(trim($input['email']));
+
+        // v4.0: Duplicate-Check erweitert — auch pending Accounts beachten.
+        // Wenn unverified Account existiert, Link neu senden (freundlicher als 409).
+        $existing = $this->auth->getUserByEmail($email, $webapp->tenant_id);
+        if ($existing) {
+            if (empty($existing->email_verified_at)) {
+                // Unverifizierter Account — Bestaetigungs-Mail erneut senden
+                try {
+                    (new DoubleOptinService())->resend($email, (int)$webapp->tenant_id, (int)$webapp->id);
+                } catch (\Throwable $e) {
+                    error_log("[Register] Resend failed for {$email}: " . $e->getMessage());
+                }
+                Response::success([
+                    'status' => 'pending_verification',
+                    'email'  => $email,
+                    'resent' => true,
+                ], 'Wir haben dir eine neue Best&#xE4;tigungs-Email gesendet. Bitte pr&#xFC;fe dein Postfach.', 200);
+            }
+            Response::error('Diese E-Mail ist bereits registriert. Bitte melde dich an.', 409);
+        }
 
         $regIp = $_SERVER['REMOTE_ADDR'] ?? null;
+        $pushOptin = !empty($input['push_optin']);
+        $marketingOptin = !empty($input['marketing_optin']);
+
+        // User anlegen — UNVERIFIZIERT, ohne Credits/Membership
         $userId = $this->db->insert(
-            "INSERT INTO users (tenant_id, email, password, name, first_name, last_name, role, access_level, status, email_verified_at, tos_accepted_at, registration_ip, created_at) VALUES (?, ?, ?, ?, ?, ?, 'free', 'free', 'active', NOW(), NOW(), ?, NOW())",
-            [$webapp->tenant_id, strtolower(trim($input['email'])), $this->auth->hashPassword($input['password']), $name, $firstName, $lastName, $regIp]
+            "INSERT INTO users (tenant_id, email, password, name, first_name, last_name, role, access_level, status, email_verified_at, tos_accepted_at, registration_ip, signup_webapp_id, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, 'free', 'free', 'active', NULL, NOW(), ?, ?, NOW())",
+            [$webapp->tenant_id, $email, $this->auth->hashPassword($input['password']), $name, $firstName, $lastName, $regIp, $webapp->id]
         );
 
-        // v3.5: DSGVO Consent-Log
+        // Consent-Log (bei Registrierung erteilt — finale Bestaetigung folgt bei Verify)
         $ua = mb_substr($_SERVER['HTTP_USER_AGENT'] ?? '', 0, 500);
         $this->db->insert("INSERT INTO consent_log (user_id, tenant_id, consent_type, version, action, ip_address, user_agent) VALUES (?, ?, 'tos', '1.0', 'accepted', ?, ?)", [$userId, $webapp->tenant_id, $regIp, $ua]);
         $this->db->insert("INSERT INTO consent_log (user_id, tenant_id, consent_type, version, action, ip_address, user_agent) VALUES (?, ?, 'datenschutz', '1.0', 'accepted', ?, ?)", [$userId, $webapp->tenant_id, $regIp, $ua]);
 
-        $this->trackReferral($userId, $webapp->id, $input['ref_code'] ?? null);
-        $this->db->insert("INSERT INTO user_intent_profiles (user_id, intent, detected_via) VALUES (?, 'explorer', 'registration')", [$userId]);
-        $this->db->insert("INSERT INTO user_credits (user_id, webapp_id, balance, total_purchased, total_used) VALUES (?, ?, 10, 0, 0) ON DUPLICATE KEY UPDATE balance = balance + 10", [$userId, $webapp->id]);
-        $this->db->insert("INSERT INTO credit_transactions (user_id, webapp_id, amount, type, description, balance_after, created_at) VALUES (?, ?, 10, 'launch_bonus', 'Willkommens-Bonus: 10 Gratis-Credits', 10, NOW())", [$userId, $webapp->id]);
+        // Vorab-Opt-ins mitloggen — UI zeigt sie spaeter in Einstellungen
+        if ($marketingOptin) {
+            $this->db->insert("INSERT INTO consent_log (user_id, tenant_id, consent_type, version, action, ip_address, user_agent) VALUES (?, ?, 'marketing_email', '1.0', 'accepted', ?, ?)", [$userId, $webapp->tenant_id, $regIp, $ua]);
+        }
+        if ($pushOptin) {
+            // Consent nur vormerken — eigentliche Push-Subscription erfolgt nach Verify
+            $this->db->insert("INSERT INTO consent_log (user_id, tenant_id, consent_type, version, action, ip_address, user_agent) VALUES (?, ?, 'push', '1.0', 'accepted', ?, ?)", [$userId, $webapp->tenant_id, $regIp, $ua]);
+        }
 
-        // v3.4: Community-Mitgliedschaft anlegen
-        $this->db->insert("INSERT IGNORE INTO user_community_memberships (user_id, webapp_id, role, joined_at) VALUES (?, ?, 'member', NOW())", [$userId, $webapp->id]);
-        $this->db->execute("UPDATE webapps SET members_count = members_count + 1 WHERE id = ?", [$webapp->id]);
+        // Ref-Code in Cookie zwischenspeichern — wird beim Verify getrackt (kein Fraud durch Nicht-Bestaetigung)
+        if (!empty($input['ref_code']) && empty($_COOKIE['gl_ref'])) {
+            setcookie('gl_ref', trim($input['ref_code']), time() + 2592000, '/', '.glulando.de', true, true);
+        }
 
-        try { (new MailService())->sendWelcome(strtolower(trim($input['email'])), $firstName ?: $name, 10, $webapp->id); } catch (\Exception $e) { error_log("Welcome email failed for user {$userId}: " . $e->getMessage()); }
-        try { (new AutoresponderService())->subscribe($webapp->id, strtolower(trim($input['email'])), $firstName ?: $name); } catch (\Exception $e) { error_log("Autoresponder sync failed for user {$userId}: " . $e->getMessage()); }
+        // Verify-Token + Mail
+        $optin = new DoubleOptinService();
+        $optin->createToken($userId);
+        $mailSent = $optin->sendVerificationEmail($userId, (int)$webapp->id);
 
-        $user = $this->auth->getUserById($userId);
-        $accessToken = $this->auth->createAccessToken($user);
-        $refreshToken = $this->auth->createRefreshToken($userId);
-        AuthCookieHelper::setRefreshCookie($refreshToken);
+        $this->db->insert(
+            "INSERT INTO audit_log (user_id, action, entity_type, entity_id, ip_address, created_at) VALUES (?, 'email_verification_sent', 'user', ?, ?, NOW())",
+            [$userId, $userId, $regIp]
+        );
 
-        Response::success(['user' => $this->sanitizeUser($user), 'access_token' => $accessToken, 'refresh_token' => $refreshToken, 'credits' => 10], 'Registrierung erfolgreich', 201);
+        Response::success([
+            'status'     => 'pending_verification',
+            'email'      => $email,
+            'mail_sent'  => $mailSent,
+            'webapp'     => ['subdomain' => $webapp->subdomain ?? null, 'name' => $webapp->name ?? null],
+        ], 'Fast fertig! Wir haben dir eine Best&#xE4;tigungs-Email geschickt. Bitte pr&#xFC;fe dein Postfach (auch Spam).', 201);
     }
 
+    /**
+     * v4.0: Login blockiert unverifizierte Member-Accounts (HTTP 403).
+     * Admins/Superadmins sind von dieser Pruefung ausgenommen.
+     */
     public function login(array $params): void
     {
         $input = $this->getJsonInput();
@@ -98,6 +151,15 @@ class AuthController
 
         $user = $this->auth->getUserByEmail($input['email'], $webapp->tenant_id);
         if (!$user || !$this->auth->verifyPassword($input['password'], $user->password)) Response::error('Ung&#xFC;ltige Anmeldedaten', 401);
+
+        // v4.0: Email-Verify Check (Admins/Superadmins ausgenommen)
+        if (DoubleOptinService::requiresVerification($user)) {
+            Response::error(
+                'Bitte best&#xE4;tige zuerst deine Email-Adresse. Wir haben dir den Link bei der Registrierung geschickt.',
+                403,
+                ['requires_verification' => true, 'email' => $user->email]
+            );
+        }
 
         $this->db->execute("UPDATE users SET last_login_at = NOW() WHERE id = ?", [$user->id]);
 
@@ -214,6 +276,10 @@ class AuthController
         Response::success(['available' => true, 'subdomain' => $subdomain]);
     }
 
+    /**
+     * Admin-Signup (Digistore24-Kunden). Bleibt unberuehrt:
+     * Admins sind nach Kauf sofort verifiziert, kein Double Opt-in.
+     */
     public function signupAdmin(array $params): void
     {
         $input = $this->getJsonInput();
@@ -245,7 +311,6 @@ class AuthController
         $this->db->execute("UPDATE tenants SET owner_user_id = ? WHERE id = ?", [$userId, $tenantId]);
         $this->db->insert("INSERT INTO user_intent_profiles (user_id, intent, niche, detected_via) VALUES (?, 'business_builder', ?, 'registration')", [$userId, $niche]);
 
-        // v3.5: DSGVO Consent-Log for admin signup
         $adIp = $_SERVER['REMOTE_ADDR'] ?? null;
         $adUa = mb_substr($_SERVER['HTTP_USER_AGENT'] ?? '', 0, 500);
         $this->db->insert("INSERT INTO consent_log (user_id, tenant_id, consent_type, version, action, ip_address, user_agent) VALUES (?, ?, 'tos', '1.0', 'accepted', ?, ?)", [$userId, $tenantId, $adIp, $adUa]);
@@ -290,7 +355,6 @@ class AuthController
         $tenant = $this->db->queryOne("SELECT id, name, subdomain, plan, status, primary_color, logo_url, dark_mode_default FROM tenants WHERE id = ?", [$user->tenant_id]);
         $webapp = $this->db->queryOne("SELECT id, name, subdomain, niche, language, logo_url, primary_color, status FROM webapps WHERE tenant_id = ? AND status = 'active' LIMIT 1", [$user->tenant_id]);
 
-        // v3.4: Auto-Heal — fehlende Membership bei me() nachholen
         if ($webapp && in_array($user->role, ['free', 'member'])) {
             $this->db->execute("INSERT IGNORE INTO user_community_memberships (user_id, webapp_id, role, joined_at) VALUES (?, ?, 'member', NOW())", [$user->id, $webapp->id]);
         }
