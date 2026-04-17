@@ -1,4 +1,8 @@
-/* glulando — Admin-Signup Page (Standalone) v1.0
+/* glulando — Admin-Signup Page (Standalone) v1.1
+ * v1.1: Entferne unnoetige localStorage-Speicherung (Token landet auf falscher Domain
+ *       nach Cross-Subdomain-Redirect; Auth laeuft via gl_refresh Cookie .glulando.de).
+ * v1.0: Initial — Subdomain-Live-Check, Slug-Auto, Submit.
+ *
  * Load: in public/views/admin-signup.php via <script defer>
  * Backend: POST /api/v1/auth/signup-admin
  *          GET  /api/v1/auth/check-subdomain?subdomain=xxx
@@ -195,12 +199,9 @@
         if (ok) {
           var data = body.data || body;
           var sub = data.subdomain || payload.subdomain;
-          if (data.access_token) {
-            try { localStorage.setItem('gl_token', data.access_token); } catch (e) {}
-          }
-          if (data.refresh_token) {
-            try { localStorage.setItem('gl_refresh', data.refresh_token); } catch (e) {}
-          }
+          // Kein localStorage-Schreiben: Token wuerde auf app.glulando.de landen,
+          // User wird aber auf {sub}.glulando.de weitergeleitet. Auth laeuft via
+          // gl_refresh Cookie (.glulando.de) + /auth/refresh auf der Ziel-Subdomain.
           var proto = location.protocol === 'http:' ? 'http:' : 'https:';
           location.href = proto + '//' + sub + '.glulando.de/admin?welcome=1';
           return;
@@ -216,6 +217,15 @@
         btn.disabled = false;
         btn.textContent = origLabel;
       });
+  });
+
+  // bfcache / Back-Button Fix: Form-Button zuruecksetzen wenn Seite aus bfcache kommt
+  window.addEventListener('pageshow', function (e) {
+    if (e.persisted) {
+      btn.disabled = false;
+      btn.textContent = 'Community starten';
+      clearError();
+    }
   });
 
   // Init
