@@ -1,13 +1,11 @@
 <?php
 /**
- * glulando.de — Member Digistore24 Webhook Controller v2.8
- * v2.8: FIX IPN-Passphrase-Lookup. Alter Code las aus nicht existierender
- *       Column webapp_api_integrations.slug -> Query schlug fehl, Fallback
- *       auf leere Passphrase, Signatur-Pruefung wurde still uebersprungen.
- *       Neuer Code liest aus platform_settings mit Prio-Reihenfolge:
- *         1) digistore_ipn_passphrase_w{webappId}  (pro Community)
- *         2) digistore_ipn_passphrase               (global/SuperAdmin)
- *         3) DIGISTORE_IPN_PASSWORD env             (Fallback)
+ * glulando.de — Member Digistore24 Webhook Controller v2.9
+ * v2.9: FIX IPN-Passphrase aus webapp_api_configs.digistore_ipn_password lesen
+ *       (dort speichert die Admin-UI unter /admin/settings > Payment-Tab).
+ *       Wird verschluesselt gespeichert, also mit EncryptionService::decrypt
+ *       zurueckwandeln. ENV-Fallback bleibt fuer Setups ohne UI.
+ * v2.8: (falscher Pfad) platform_settings-Lookup - ersetzt durch v2.9
  * v2.7: + AI Learning Path Kauf/Refund (custom=lp_{id})
  * v2.6: Fix Idempotenz — Event-Typ im Dedup-Key (payment/refund gleiche order_id)
  * v2.5: Fix Refund-Edge-Case — Fallback via order_id in course_enrollments
@@ -30,6 +28,7 @@ use Glulando\Services\MailService;
 use Glulando\Services\ProductDeliveryService;
 use Glulando\Services\DigistoreTrackingService;
 use Glulando\Services\LearningPathPaymentHandler;
+use Glulando\Services\EncryptionService;
 
 class MemberDigistoreController
 {
@@ -252,39 +251,35 @@ class MemberDigistoreController
     }
 
     /**
-     * v2.8: IPN-Passphrase-Lookup korrigiert.
-     * Alter Bug: SELECT ... WHERE slug='digistore24_ipn' -> Column existiert nicht.
-     * Neuer Lookup in Prio-Reihenfolge:
-     *   1) platform_settings.digistore_ipn_passphrase_w{webappId} (pro Community)
-     *   2) platform_settings.digistore_ipn_passphrase             (global)
-     *   3) ENV DIGISTORE_IPN_PASSWORD                              (Fallback)
-     * Wenn keine Passphrase gesetzt: Warnung im Log, Webhook wird akzeptiert
-     * (ermoeglicht Test-Setup; fuer Production muss eine Passphrase gesetzt sein).
+     * v2.9: IPN-Passphrase aus webapp_api_configs.digistore_ipn_password lesen.
+     * Die Admin-UI (/admin/settings -> Payment-Tab -> Digistore24 -> IPN-Passwort)
+     * speichert dort verschluesselt via EncryptionService. Wir entschluesseln
+     * hier wieder und nutzen sie fuer die SHA1-Signaturpruefung.
+     *
+     * Prio-Reihenfolge:
+     *   1) webapp_api_configs.digistore_ipn_password (pro Community, via UI)
+     *   2) ENV DIGISTORE_IPN_PASSWORD                (global/Fallback)
      */
     private function verifyIpn(array $data, int $webappId): bool
     {
         $ipnPassword = '';
         try {
             $row = $this->db->queryOne(
-                "SELECT `value` FROM platform_settings WHERE `key` = ?",
-                ['digistore_ipn_passphrase_w' . $webappId]
+                "SELECT digistore_ipn_password FROM webapp_api_configs WHERE webapp_id = ?",
+                [$webappId]
             );
-            if ($row && !empty($row->value)) $ipnPassword = (string)$row->value;
-
-            if (empty($ipnPassword)) {
-                $row = $this->db->queryOne(
-                    "SELECT `value` FROM platform_settings WHERE `key` = 'digistore_ipn_passphrase'"
-                );
-                if ($row && !empty($row->value)) $ipnPassword = (string)$row->value;
+            if ($row && !empty($row->digistore_ipn_password)) {
+                $decrypted = EncryptionService::getInstance()->decryptSafe($row->digistore_ipn_password);
+                if (!empty($decrypted)) $ipnPassword = $decrypted;
             }
         } catch (\Throwable $e) {
-            error_log("[MemberDS24] IPN-Settings-Lookup Fehler: " . $e->getMessage());
+            error_log("[MemberDS24] IPN-Lookup Fehler: " . $e->getMessage());
         }
 
         if (empty($ipnPassword)) $ipnPassword = getenv('DIGISTORE_IPN_PASSWORD') ?: '';
 
         if (empty($ipnPassword)) {
-            error_log("[MemberDS24] WARN: Keine IPN-Passphrase konfiguriert - Signatur-Pruefung uebersprungen (webapp_id={$webappId}). Setze sie in platform_settings.digistore_ipn_passphrase fuer Production!");
+            error_log("[MemberDS24] WARN: Keine IPN-Passphrase konfiguriert - Signatur-Pruefung uebersprungen (webapp_id={$webappId}). Trage sie unter /admin/settings > Payment > Digistore24 > IPN-Passwort ein.");
             return true;
         }
 
