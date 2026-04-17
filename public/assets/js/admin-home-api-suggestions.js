@@ -1,8 +1,8 @@
 /**
- * admin-home-api-suggestions.js v1.0
- * Rendert API-Alternativen-Vorschlaege als Cards im Admin-Home.
- * Laedt GET /api/v1/admin/api-suggestions, zeigt max. 3 Cards mit Aktions-Buttons.
- * Mobile-first, max 1x pro Session auto-laden.
+ * admin-home-api-suggestions.js v1.1
+ * v1.1: BUGFIX findHost() — removed invalid ':contains()' CSS selector
+ *       (caused SyntaxError, broke entire script on /admin/home)
+ * v1.0: Initial
  */
 (function(){
 'use strict';
@@ -25,13 +25,16 @@ setInterval(function(){
 window.addEventListener('popstate', function(){ LOADED = false; var w = document.getElementById(CONTAINER_ID); if(w) w.remove(); });
 
 function findHost(){
- // Prefer below the briefing chat area, else after autopost widget, else main content area
- var briefing = document.querySelector('[data-briefing-list], .agent-bubble-chat, #admin-home-chat');
+ // Try briefing block first (most natural location, right after evening briefing)
+ var briefing = document.querySelector('[data-briefing-list]')
+             || document.querySelector('.agent-bubble-chat')
+             || document.querySelector('#admin-home-chat');
  if(briefing && briefing.parentElement) return briefing.parentElement;
- var autopost = document.querySelector('.card:has(h3:contains("Community AutoPost"))');
- if(autopost) return autopost.parentElement;
- var main = document.querySelector('.admin-home main, .admin-home .content, main');
- return main || document.body;
+ // Fallback: main content area
+ var main = document.querySelector('.admin-home main')
+         || document.querySelector('.admin-home .content')
+         || document.querySelector('main');
+ return main || null;
 }
 
 async function loadAndRender(host){
@@ -40,7 +43,7 @@ async function loadAndRender(host){
   var items = (r && r.suggestions) || [];
   if(!items.length) return;
   renderCards(host, items.slice(0, 3));
- } catch(e){ /* silent */ }
+ } catch(e){ /* silent - no pending suggestions or auth issue */ }
 }
 
 function renderCards(host, items){
@@ -53,9 +56,14 @@ function renderCards(host, items){
  items.forEach(function(s){ wrap.appendChild(buildCard(s)); });
 
  // Insert right after the briefing block if possible
- var briefing = host.querySelector('[data-briefing-list], .agent-bubble-chat, #admin-home-chat');
+ var briefing = host.querySelector('[data-briefing-list]')
+             || host.querySelector('.agent-bubble-chat')
+             || host.querySelector('#admin-home-chat');
  if(briefing && briefing.nextSibling){
   host.insertBefore(wrap, briefing.nextSibling);
+ } else if(briefing){
+  host.insertBefore(wrap, briefing);
+  host.insertBefore(briefing, wrap); // keep briefing first, suggestions after
  } else {
   host.appendChild(wrap);
  }
