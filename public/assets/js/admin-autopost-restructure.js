@@ -1,13 +1,10 @@
 /**
- * admin-autopost-restructure.js v4.0
- * v4.0: Tabs komplett entfernt - Konzept geaendert.
- *       Keine Fake Members mehr. 10 KI-Experten antworten nur auf Fragen,
- *       posten aber nicht selbst. Die Seite zeigt nur noch den direkten
- *       AutoPost-Inhalt (Modus-Konfiguration), ohne Tabs, ohne Fake-Members.
- *       Defensiver Cleanup: bestehende Tab-Bars aus aelteren Sessions werden
- *       automatisch entfernt.
+ * admin-autopost-restructure.js v4.1
+ * v4.1: KI-Experten-Team wird jetzt INLINE als Section am Ende der Seite
+ *       geladen (nicht mehr als Tab-Panel). Nur Fake-Members bleibt versteckt.
+ * v4.0: Tabs komplett entfernt - Konzept geaendert (keine Fake Members mehr,
+ *       nur noch 10 KI-Experten die auf Fragen antworten).
  * v3.6: FIX - Dark-Text CSS nur auf AutoPost-Seite (body.ap-page), nicht global
- * v3.5: FIX SyntaxError
  */
 (function(){
 'use strict';
@@ -16,11 +13,11 @@ var oldCss=document.getElementById('ap-tabs-css');
 if(oldCss)oldCss.remove();
 var s=document.createElement('style');s.id='ap-tabs-css';
 s.textContent=[
- // v4.0: Alte Tab-Bars und Fake-Members-Sections dauerhaft verstecken
+ // v4.1: Tab-Bar bleibt versteckt, Fake-Members bleiben versteckt,
+ // Experten-Panel ist jetzt eine normale Inline-Section (NICHT versteckt)
  '#ap-tab-bar{display:none!important}',
  '.ap-tabs{display:none!important}',
  '#panel-fakemembers{display:none!important}',
- '#panel-experten{display:none!important}',
  'body.ap-page #fm-section{display:none!important}',
  'body.ap-page #fmcs-wrap{display:none!important}',
  // Dark-Text-Fixes fu\u0308r die AutoPost-Seite bleiben
@@ -55,8 +52,8 @@ function syncBodyClass(){
 }
 
 /**
- * v4.0 Defensive Cleanup: falls alte Tab-Strukturen im DOM haengen
- * (aus alten Sessions / Cache), entfernen und Inhalte zurueck in #page-content.
+ * v4.0 Defensive Cleanup: falls alte Tab-Strukturen im DOM haengen,
+ * entfernen und Inhalte zurueck in #page-content.
  */
 function cleanupLegacyTabs(){
  if(!isPage()) return;
@@ -64,7 +61,7 @@ function cleanupLegacyTabs(){
  var bar=document.getElementById('ap-tab-bar');
  if(bar) bar.remove();
 
- // AutoPost-Panel zurueckloesen (Inhalt wandert zurueck in #page-content)
+ // AutoPost-Panel aufloesen (Inhalt wandert zurueck in #page-content)
  var autoPanel=document.getElementById('panel-autopost');
  if(autoPanel){
   var pc=document.getElementById('page-content');
@@ -74,24 +71,65 @@ function cleanupLegacyTabs(){
   autoPanel.remove();
  }
 
- // Fake-Members & Experten-Panels komplett entfernen
+ // Fake-Members-Panel komplett entfernen
  var fp=document.getElementById('panel-fakemembers');
  if(fp) fp.remove();
- var ep=document.getElementById('panel-experten');
- if(ep) ep.remove();
 
- // Falls eine Fake-Members-Sektion vom Admin-Fake-Members-Script
- // spaeter noch injected wird - direkt im DOM verstecken
+ // Fake-Members-Section direkt verstecken falls spaeter injected
  var fmSec=document.getElementById('fm-section');
  if(fmSec) fmSec.style.display='none';
  var fmcsWrap=document.getElementById('fmcs-wrap');
  if(fmcsWrap) fmcsWrap.style.display='none';
 }
 
+/**
+ * v4.1: KI-Experten-Team inline als Section laden
+ * Statt das Experten-Team in einem Tab zu verstecken, wird es jetzt am Ende
+ * der AutoPost-Seite als normale Section gerendert. Das CSS in admin-expert-team.js
+ * nutzt #panel-experten als Selektor - deshalb behalten wir diese ID.
+ */
+var _expertLoaded=false;
+function ensureExpertSection(){
+ if(!isPage()) return;
+
+ // Nicht doppelt laden
+ if(_expertLoaded && document.getElementById('panel-experten')) return;
+
+ // Warten bis AutoPost-Content fertig geladen ist (Save-Button als Indikator)
+ if(!document.getElementById('ap-save')) return;
+
+ // Warten bis das _loadExpertTeam von admin-expert-team.js verfuegbar ist
+ if(typeof window._loadExpertTeam !== 'function') return;
+
+ var pc=document.getElementById('page-content');
+ if(!pc) return;
+
+ // Falls ein alter panel-experten noch existiert (z.B. als Tab-Panel), entfernen
+ var oldPanel=document.getElementById('panel-experten');
+ if(oldPanel && !oldPanel.dataset.inline) oldPanel.remove();
+
+ var section=document.createElement('div');
+ section.id='panel-experten';
+ section.dataset.inline='1';
+ section.style.cssText='margin-top:24px';
+ pc.appendChild(section);
+
+ try {
+  window._loadExpertTeam(section);
+  _expertLoaded=true;
+ } catch(e){
+  console.error('[AutoPost] Expert-Team Load Error:', e);
+ }
+}
+
 setInterval(function(){
  syncBodyClass();
  cleanupLegacyTabs();
+ ensureExpertSection();
 },600);
 
-window.addEventListener('popstate',function(){syncBodyClass();});
+window.addEventListener('popstate',function(){
+ _expertLoaded=false;
+ syncBodyClass();
+});
 })();
