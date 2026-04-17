@@ -1,10 +1,11 @@
 <?php
 /**
- * glulando — Admin Engagement Routes v4.3
- * v4.3: + bulk-generate-experts route (FakeMemberBulkExpertController)
- * v4.2: + create-expert route (standalone KI expert creation)
+ * glulando — Admin Engagement Routes v4.4
+ * v4.4: + agents/{id}/generate-portrait (fal.ai avatar upgrade)
+ * v4.3: + bulk-generate-experts route
+ * v4.2: + create-expert route
  * v4.1: + promote/demote routes for KI-Experten
- * v4.0: + AutoPost test-now, preview, generate + Autopilot analyze/toggle routes
+ * v4.0: + AutoPost test-now, preview, generate + Autopilot analyze/toggle
  */
 
 use Glulando\Controllers\CoachingController;
@@ -47,6 +48,7 @@ return function ($r) {
     $r->get('/fake-members/agents', [FakeMemberAgentController::class, 'index']);
     $r->post('/fake-members/agents/{id}/promote', [FakeMemberAgentController::class, 'promote']);
     $r->post('/fake-members/agents/{id}/demote', [FakeMemberAgentController::class, 'demote']);
+    $r->post('/fake-members/agents/{id}/generate-portrait', [FakeMemberBulkExpertController::class, 'generatePortrait']);
     $r->put('/fake-members/agents/{id}', [FakeMemberAgentController::class, 'update']);
     $r->get('/fake-members', [FakeMemberController::class, 'index']);
     $r->patch('/fake-members/{id}', [FakeMemberController::class, 'update']);
