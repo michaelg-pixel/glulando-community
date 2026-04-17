@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — Admin Core Routes v2.5
+ * glulando — Admin Core Routes v2.6
+ * v2.6: + digistore/products-list (Produkte von DS24 API abrufen)
  * v2.5: addMember + addMemberInfo via MemberAddController (Community-Auswahl + Membership)
  * v2.4: + member gamification PATCH (badges/points from admin detail)
  */
@@ -27,6 +28,7 @@ use Glulando\Controllers\AdminHomeInsightsController;
 use Glulando\Controllers\KiAutoTaskController;
 use Glulando\Controllers\CoachProfileController;
 use Glulando\Controllers\CoachAvatarGenController;
+use Glulando\Controllers\DigistoreProductsController;
 
 return function ($r) {
     $r->get('/intelligence', [AdminIntelligenceController::class, 'analyze']);
@@ -76,6 +78,10 @@ return function ($r) {
     $r->post('/settings/api-keys/test', [CustomerAdminController::class, 'testApiKey']);
     $r->get('/settings/ai', [CustomerAdminController::class, 'getAiSettings']);
     $r->patch('/settings/ai', [CustomerAdminController::class, 'updateAiSettings']);
+
+    // v2.6: Static route BEFORE /settings/digistore (wildcard-Schutz)
+    $r->get('/settings/digistore/products-list', [DigistoreProductsController::class, 'list']);
+
     $r->get('/settings/digistore', [CustomerAdminController::class, 'getDigistoreSettings']);
     $r->patch('/settings/digistore', [CustomerAdminController::class, 'updateDigistoreSettings']);
     $r->post('/settings/digistore/products', [CustomerAdminController::class, 'addDigistoreProduct']);
