@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — Application Entry Point v3.2
+ * glulando.de — Application Entry Point v3.3
+ * v3.3: /signup und /admin/signup auf app.glulando.de laden die neue Standalone-
+ *       Admin-Signup-View (public/views/admin-signup.php). Design identisch zur
+ *       Member-Registrierung, mit Subdomain-Wahl + Live-Check.
+ *       Vorher: 301-Redirect auf /register (Member-Signup, falsche Zielgruppe).
  * v3.2: + Standalone /verify-email Seite (kein SPA-Overhead, laedt in Millisekunden)
  * v3.1: FIX — Redirects zeigen auf echte SPA-Routen (/login, /register, /admin, /superadmin, /dashboard)
  *       Vorher: /admin/home, /admin/signup, /admin/login (existieren nicht als SPA-Routen)
@@ -85,7 +89,7 @@ if (str_starts_with($requestPath, '/uploads/')) {
 }
 
 // ══════════════════════════════════════════════════════════════════
-// v3.1: SUBDOMAIN-ROUTING + 301-REDIRECTS (korrigiert auf echte SPA-Routen)
+// v3.3: SUBDOMAIN-ROUTING + 301-REDIRECTS + STANDALONE ADMIN-SIGNUP
 // ══════════════════════════════════════════════════════════════════
 $host = strtolower($_SERVER['HTTP_HOST'] ?? '');
 $path = $requestPath;
@@ -124,8 +128,10 @@ if ($host === 'app.glulando.de' && $path === '/admin/login') {
     exit;
 }
 
+// v3.3: Admin-Signup Standalone-View auf app.glulando.de
+// Ersetzt den alten 301-Redirect zu /register (war Member-Signup, falsche Zielgruppe).
 if ($host === 'app.glulando.de' && in_array($path, ['/admin/signup', '/signup'])) {
-    header('Location: /register', true, 301);
+    require __DIR__ . '/views/admin-signup.php';
     exit;
 }
 
