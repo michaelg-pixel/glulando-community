@@ -1,7 +1,9 @@
 <?php
 /**
- * glulando.de — Auth Service
+ * glulando.de — Auth Service v3.0
  * JWT Token Management + Password Hashing (Argon2)
+ * v3.0: resolveTenant() — 'app' Subdomain ausgeschlossen + Fallback-Kette
+ *       (platform → community → first active) für Subdomain-Migration
  * UPDATE 28.02.2026: createRefreshTokenWithTtl() für Remember-Me
  */
 
@@ -113,16 +115,19 @@ class Auth
     }
 
     /**
-     * Tenant Resolution:
+     * Tenant Resolution v3.0:
      * 1. {name}.glulando.de -> WebApp mit subdomain={name}
+     *    (Ausnahmen: bridge, api, www, mail, admin, app → Platform-Tenant)
      * 2. Custom Domain -> WebApp via custom_domains Tabelle
      * 3. Hauptdomain (glulando.de, localhost) -> Platform-Tenant WebApp
+     *    Fallback-Kette: platform (alt) → community (neu) → erster aktiver Tenant
      */
     public function resolveTenant(string $host): ?object
     {
         if (preg_match('/^([a-z0-9-]+)\.glulando\.de$/', $host, $m)) {
             $sub = $m[1];
-            if (!in_array($sub, ['bridge', 'api', 'www', 'mail', 'admin'])) {
+            // v3.0: 'app' hinzugefügt — Admin-App-Subdomain
+            if (!in_array($sub, ['bridge', 'api', 'www', 'mail', 'admin', 'app'])) {
                 $webapp = $this->db->queryOne(
                     "SELECT * FROM webapps WHERE subdomain = ? AND status = 'active'",
                     [$sub]
@@ -142,9 +147,15 @@ class Auth
             );
         }
 
+        // v3.0: Fallback-Kette — platform (alt) → community (neu) → erster aktiver Tenant
         $platformTenant = $this->db->queryOne(
-            "SELECT id FROM tenants WHERE subdomain = 'platform' AND status = 'active'"
+            "SELECT id FROM tenants WHERE subdomain IN ('platform', 'community') AND status = 'active' ORDER BY FIELD(subdomain, 'platform', 'community') LIMIT 1"
         );
+        if (!$platformTenant) {
+            $platformTenant = $this->db->queryOne(
+                "SELECT id FROM tenants WHERE status = 'active' ORDER BY id ASC LIMIT 1"
+            );
+        }
         if ($platformTenant) {
             return $this->db->queryOne(
                 "SELECT * FROM webapps WHERE tenant_id = ? AND status = 'active' LIMIT 1",
