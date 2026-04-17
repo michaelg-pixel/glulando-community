@@ -1,5 +1,7 @@
 /**
- * glulando — Admin Onboarding Tour v1.1
+ * glulando — Admin Onboarding Tour v1.2
+ * v1.2: DEAKTIVIERT per default (Banner wird nicht mehr angezeigt).
+ *        Via window.__glTourRestart() in der Browser-Console reaktivierbar.
  * v1.1: FIX $GLOBALS ReferenceError — use State.user instead
  */
 (function(){
@@ -36,6 +38,8 @@ function lsGet(k,d){try{return JSON.parse(localStorage.getItem(k))||d}catch(_){r
 function lsSet(k,v){localStorage.setItem(k,JSON.stringify(v))}
 
 function shouldShow(){
+  // v1.2: Tour deaktiviert per default. Aktivierbar via window.__glTourRestart() in Browser-Console.
+  if(!lsGet('gl_tour_enabled',false)) return false;
   if(lsGet('gl_tour_dismissed',false)) return false;
   return !lsGet('gl_qs_done',false);
 }
@@ -107,7 +111,21 @@ function injectCSS(){
   document.head.appendChild(s);
 }
 
-window.__glTourRestart=function(){lsSet('gl_tour_dismissed',false);lsSet('gl_qs_done',false);lsSet('gl_tour_phase','tour');lsSet('gl_tour_step',0);phase='tour';step=0;init()};
+// v1.2: Beim Restart auch gl_tour_enabled setzen, damit shouldShow() durchgeht
+window.__glTourRestart=function(){
+  lsSet('gl_tour_enabled',true);
+  lsSet('gl_tour_dismissed',false);
+  lsSet('gl_qs_done',false);
+  lsSet('gl_tour_phase','tour');
+  lsSet('gl_tour_step',0);
+  phase='tour';step=0;init();
+};
+
+// v1.2: Vorhandenen Banner von einer fru\u0308heren Session hart entfernen
+(function removeLegacyBanner(){
+  var existing=document.getElementById('gl-tour-box');
+  if(existing) existing.remove();
+})();
 
 var _ti=setInterval(function(){
   if(typeof State==='undefined'||!State.user) return;
