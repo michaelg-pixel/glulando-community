@@ -1,12 +1,9 @@
 <?php
 /**
- * glulando.de — Auth Controller v4.1
+ * glulando.de — Auth Controller v4.2
+ * v4.2: FIX audit_log column: user_id → admin_user_id (register + signupAdmin)
  * v4.1: + ai_consent Logging (ai_disclosure + ai_profiling) bei Member-Registrierung
- * v4.0: DOUBLE OPT-IN — register() erstellt User mit email_verified_at=NULL,
- *       generiert Token, versendet Verify-Mail. Credits/Membership/Welcome-Mail
- *       werden erst bei confirmToken() vergeben (via DoubleOptinService).
- *       login() blockiert unverifizierte Accounts mit requires_verification=true.
- *       signupAdmin bleibt unberuehrt — Admins sind sofort verifiziert.
+ * v4.0: DOUBLE OPT-IN — register() erstellt User mit email_verified_at=NULL
  * v3.5: FIX — register() setzt tos_accepted_at, registration_ip + consent_log
  * v3.4: FIX — register() legt user_community_memberships an + members_count++
  * v3.3: trackReferral accepts ref_code from form input as cookie fallback
@@ -39,12 +36,6 @@ class AuthController
         $this->db = Database::getInstance();
     }
 
-    /**
-     * v4.1: Double Opt-in Member Registration + AI Consent Logging.
-     * User wird angelegt mit email_verified_at=NULL + Verification-Token.
-     * KEINE Credits, KEINE Membership, KEINE Welcome-Mail, KEIN Auto-Login —
-     * das passiert alles erst in DoubleOptinService::confirmToken().
-     */
     public function register(array $params): void
     {
         $input = $this->getJsonInput();
@@ -68,23 +59,11 @@ class AuthController
         if (!$webapp) Response::error('WebApp nicht gefunden', 404);
 
         $email = strtolower(trim($input['email']));
-
-        // v4.0: Duplicate-Check erweitert — auch pending Accounts beachten.
-        // Wenn unverified Account existiert, Link neu senden (freundlicher als 409).
         $existing = $this->auth->getUserByEmail($email, $webapp->tenant_id);
         if ($existing) {
             if (empty($existing->email_verified_at)) {
-                // Unverifizierter Account — Bestaetigungs-Mail erneut senden
-                try {
-                    (new DoubleOptinService())->resend($email, (int)$webapp->tenant_id, (int)$webapp->id);
-                } catch (\Throwable $e) {
-                    error_log("[Register] Resend failed for {$email}: " . $e->getMessage());
-                }
-                Response::success([
-                    'status' => 'pending_verification',
-                    'email'  => $email,
-                    'resent' => true,
-                ], 'Wir haben dir eine neue Best&#xE4;tigungs-Email gesendet. Bitte pr&#xFC;fe dein Postfach.', 200);
+                try { (new DoubleOptinService())->resend($email, (int)$webapp->tenant_id, (int)$webapp->id); } catch (\Throwable $e) { error_log("[Register] Resend failed for {$email}: " . $e->getMessage()); }
+                Response::success(['status' => 'pending_verification', 'email' => $email, 'resent' => true], 'Wir haben dir eine neue Best&#xE4;tigungs-Email gesendet. Bitte pr&#xFC;fe dein Postfach.', 200);
             }
             Response::error('Diese E-Mail ist bereits registriert. Bitte melde dich an.', 409);
         }
@@ -93,60 +72,46 @@ class AuthController
         $pushOptin = !empty($input['push_optin']);
         $marketingOptin = !empty($input['marketing_optin']);
 
-        // User anlegen — UNVERIFIZIERT, ohne Credits/Membership
         $userId = $this->db->insert(
-            "INSERT INTO users (tenant_id, email, password, name, first_name, last_name, role, access_level, status, email_verified_at, tos_accepted_at, registration_ip, signup_webapp_id, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, 'free', 'free', 'active', NULL, NOW(), ?, ?, NOW())",
+            "INSERT INTO users (tenant_id, email, password, name, first_name, last_name, role, access_level, status, email_verified_at, tos_accepted_at, registration_ip, signup_webapp_id, created_at) VALUES (?, ?, ?, ?, ?, ?, 'free', 'free', 'active', NULL, NOW(), ?, ?, NOW())",
             [$webapp->tenant_id, $email, $this->auth->hashPassword($input['password']), $name, $firstName, $lastName, $regIp, $webapp->id]
         );
 
-        // Consent-Log (bei Registrierung erteilt — finale Bestaetigung folgt bei Verify)
         $ua = mb_substr($_SERVER['HTTP_USER_AGENT'] ?? '', 0, 500);
         $this->db->insert("INSERT INTO consent_log (user_id, tenant_id, consent_type, version, action, ip_address, user_agent) VALUES (?, ?, 'tos', '1.0', 'accepted', ?, ?)", [$userId, $webapp->tenant_id, $regIp, $ua]);
         $this->db->insert("INSERT INTO consent_log (user_id, tenant_id, consent_type, version, action, ip_address, user_agent) VALUES (?, ?, 'datenschutz', '1.0', 'accepted', ?, ?)", [$userId, $webapp->tenant_id, $regIp, $ua]);
 
-        // Vorab-Opt-ins mitloggen — UI zeigt sie spaeter in Einstellungen
         if ($marketingOptin) {
             $this->db->insert("INSERT INTO consent_log (user_id, tenant_id, consent_type, version, action, ip_address, user_agent) VALUES (?, ?, 'marketing_email', '1.0', 'accepted', ?, ?)", [$userId, $webapp->tenant_id, $regIp, $ua]);
         }
         if ($pushOptin) {
-            // Consent nur vormerken — eigentliche Push-Subscription erfolgt nach Verify
             $this->db->insert("INSERT INTO consent_log (user_id, tenant_id, consent_type, version, action, ip_address, user_agent) VALUES (?, ?, 'push', '1.0', 'accepted', ?, ?)", [$userId, $webapp->tenant_id, $regIp, $ua]);
         }
-
-        // v4.1: KI-Consent (AI Disclosure + Profiling)
         if (!empty($input['ai_consent'])) {
             $this->db->insert("INSERT INTO consent_log (user_id, tenant_id, consent_type, version, action, ip_address, user_agent) VALUES (?, ?, 'ai_disclosure', '1.0', 'accepted', ?, ?)", [$userId, $webapp->tenant_id, $regIp, $ua]);
             $this->db->insert("INSERT INTO consent_log (user_id, tenant_id, consent_type, version, action, ip_address, user_agent) VALUES (?, ?, 'ai_profiling', '1.0', 'accepted', ?, ?)", [$userId, $webapp->tenant_id, $regIp, $ua]);
         }
 
-        // Ref-Code in Cookie zwischenspeichern — wird beim Verify getrackt (kein Fraud durch Nicht-Bestaetigung)
         if (!empty($input['ref_code']) && empty($_COOKIE['gl_ref'])) {
             setcookie('gl_ref', trim($input['ref_code']), time() + 2592000, '/', '.glulando.de', true, true);
         }
 
-        // Verify-Token + Mail
         $optin = new DoubleOptinService();
         $optin->createToken($userId);
         $mailSent = $optin->sendVerificationEmail($userId, (int)$webapp->id);
 
+        // v4.2: FIX admin_user_id statt user_id
         $this->db->insert(
-            "INSERT INTO audit_log (user_id, action, entity_type, entity_id, ip_address, created_at) VALUES (?, 'email_verification_sent', 'user', ?, ?, NOW())",
+            "INSERT INTO audit_log (admin_user_id, action, entity_type, entity_id, ip_address, created_at) VALUES (?, 'email_verification_sent', 'user', ?, ?, NOW())",
             [$userId, $userId, $regIp]
         );
 
         Response::success([
-            'status'     => 'pending_verification',
-            'email'      => $email,
-            'mail_sent'  => $mailSent,
-            'webapp'     => ['subdomain' => $webapp->subdomain ?? null, 'name' => $webapp->name ?? null],
+            'status' => 'pending_verification', 'email' => $email, 'mail_sent' => $mailSent,
+            'webapp' => ['subdomain' => $webapp->subdomain ?? null, 'name' => $webapp->name ?? null],
         ], 'Fast fertig! Wir haben dir eine Best&#xE4;tigungs-Email geschickt. Bitte pr&#xFC;fe dein Postfach (auch Spam).', 201);
     }
 
-    /**
-     * v4.0: Login blockiert unverifizierte Member-Accounts (HTTP 403).
-     * Admins/Superadmins sind von dieser Pruefung ausgenommen.
-     */
     public function login(array $params): void
     {
         $input = $this->getJsonInput();
@@ -159,18 +124,11 @@ class AuthController
         $user = $this->auth->getUserByEmail($input['email'], $webapp->tenant_id);
         if (!$user || !$this->auth->verifyPassword($input['password'], $user->password)) Response::error('Ung&#xFC;ltige Anmeldedaten', 401);
 
-        // v4.0: Email-Verify Check (Admins/Superadmins ausgenommen)
         if (DoubleOptinService::requiresVerification($user)) {
-            Response::error(
-                'Bitte best&#xE4;tige zuerst deine Email-Adresse. Wir haben dir den Link bei der Registrierung geschickt.',
-                403,
-                ['requires_verification' => true, 'email' => $user->email]
-            );
+            Response::error('Bitte best&#xE4;tige zuerst deine Email-Adresse. Wir haben dir den Link bei der Registrierung geschickt.', 403, ['requires_verification' => true, 'email' => $user->email]);
         }
 
         $this->db->execute("UPDATE users SET last_login_at = NOW() WHERE id = ?", [$user->id]);
-
-        // v3.4: Auto-Heal — fehlende Membership bei Login nachholen
         $this->db->execute("INSERT IGNORE INTO user_community_memberships (user_id, webapp_id, role, joined_at) VALUES (?, ?, 'member', NOW())", [$user->id, $webapp->id]);
 
         $rememberMe = !empty($input['remember_me']);
@@ -182,7 +140,6 @@ class AuthController
         AuthCookieHelper::setRefreshCookie($refreshToken, $refreshTtl);
 
         $credits = $this->db->queryOne("SELECT balance FROM user_credits WHERE user_id = ? AND webapp_id = ?", [$user->id, $webapp->id]);
-
         Response::success(['user' => $this->sanitizeUser($user), 'access_token' => $accessToken, 'refresh_token' => $refreshToken, 'remember_me' => $rememberMe, 'credits' => (int) ($credits->balance ?? 0)], 'Login erfolgreich');
     }
 
@@ -199,19 +156,15 @@ class AuthController
         $refreshToken = $_COOKIE['gl_refresh'] ?? null;
         if (!$refreshToken) { $input = $this->getJsonInput(); $refreshToken = $input['refresh_token'] ?? null; }
         if (!$refreshToken) Response::error('Kein Refresh-Token vorhanden', 401);
-
         $tokenRecord = $this->auth->validateRefreshToken($refreshToken);
         if (!$tokenRecord) Response::error('Refresh-Token ung&#xFC;ltig oder abgelaufen', 401);
-
         $this->auth->revokeRefreshToken($refreshToken);
         $user = $this->auth->getUserById($tokenRecord->user_id);
         if (!$user) Response::error('Benutzer nicht gefunden', 404);
-
         $remainingTtl = max(strtotime($tokenRecord->expires_at) - time(), 604800);
         $newAccessToken = $this->auth->createAccessToken($user);
         $newRefreshToken = $this->auth->createRefreshTokenWithTtl($user->id, $remainingTtl);
         AuthCookieHelper::setRefreshCookie($newRefreshToken, $remainingTtl);
-
         Response::success(['user' => $this->sanitizeUser($user), 'access_token' => $newAccessToken, 'refresh_token' => $newRefreshToken], 'Token erneuert');
     }
 
@@ -220,28 +173,22 @@ class AuthController
         $input = $this->getJsonInput();
         if (empty($input['email'])) Response::error('E-Mail ist erforderlich', 422);
         $email = strtolower(trim($input['email']));
-
         $host = $_SERVER['HTTP_HOST'] ?? 'glulando.de';
         $webapp = $this->auth->resolveTenant($host);
         if (!$webapp) { Response::success(null, 'Falls ein Konto mit dieser E-Mail existiert, wurde ein Link zum Zur&#xFC;cksetzen gesendet.'); return; }
-
         $user = $this->auth->getUserByEmail($email, $webapp->tenant_id);
         if (!$user) { Response::success(null, 'Falls ein Konto mit dieser E-Mail existiert, wurde ein Link zum Zur&#xFC;cksetzen gesendet.'); return; }
-
         $config = require __DIR__ . '/../config/auth.php';
         $resetConfig = $config['password_reset'] ?? ['ttl' => 3600, 'rate_limit' => 3, 'rate_window' => 3600];
         $recentRequests = $this->db->queryOne("SELECT COUNT(*) as cnt FROM password_resets WHERE user_id = ? AND created_at > DATE_SUB(NOW(), INTERVAL ? SECOND)", [$user->id, $resetConfig['rate_window']]);
         if ($recentRequests && $recentRequests->cnt >= $resetConfig['rate_limit']) Response::error('Zu viele Anfragen. Bitte versuche es sp&#xE4;ter erneut.', 429);
-
         $token = bin2hex(random_bytes(32));
         $hashedToken = hash('sha256', $token);
         $expiresAt = date('Y-m-d H:i:s', time() + $resetConfig['ttl']);
         $this->db->execute("UPDATE password_resets SET used_at = NOW() WHERE user_id = ? AND used_at IS NULL", [$user->id]);
         $this->db->insert("INSERT INTO password_resets (user_id, tenant_id, token, expires_at) VALUES (?, ?, ?, ?)", [$user->id, $webapp->tenant_id, $hashedToken, $expiresAt]);
-
         $protocol = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
         $resetUrl = $protocol . '://' . $host . '/reset-password?token=' . $token . '&email=' . urlencode($email);
-
         $mailService = new MailService();
         $sent = $mailService->sendPasswordReset($email, $user->first_name ?: $user->name ?: $email, $resetUrl, $webapp->id ?? null);
         if (!$sent && $mailService->isConfigured()) {
@@ -260,12 +207,10 @@ class AuthController
         if (!empty($input['password']) && strlen($input['password']) < 8) $errors[] = 'Passwort muss mindestens 8 Zeichen lang sein';
         if (!empty($input['password']) && !empty($input['password_confirmation']) && $input['password'] !== $input['password_confirmation']) $errors[] = "Passw\xC3\xB6rter stimmen nicht \xC3\xBCberein";
         if ($errors) Response::error('Validierungsfehler', 422, $errors);
-
         $hashedToken = hash('sha256', $input['token']);
         $email = strtolower(trim($input['email']));
         $resetRecord = $this->db->queryOne("SELECT pr.*, u.email as user_email FROM password_resets pr JOIN users u ON u.id = pr.user_id WHERE pr.token = ? AND u.email = ? AND pr.used_at IS NULL AND pr.expires_at > NOW()", [$hashedToken, $email]);
         if (!$resetRecord) Response::error("Ung\xC3\xBCltiger oder abgelaufener Link. Bitte fordere einen neuen an.", 400);
-
         $this->db->execute("UPDATE users SET password = ? WHERE id = ?", [$this->auth->hashPassword($input['password']), $resetRecord->user_id]);
         $this->db->execute("UPDATE password_resets SET used_at = NOW() WHERE id = ?", [$resetRecord->id]);
         $this->auth->revokeAllUserTokens($resetRecord->user_id);
@@ -283,10 +228,6 @@ class AuthController
         Response::success(['available' => true, 'subdomain' => $subdomain]);
     }
 
-    /**
-     * Admin-Signup (Digistore24-Kunden). Bleibt unberuehrt:
-     * Admins sind nach Kauf sofort verifiziert, kein Double Opt-in.
-     */
     public function signupAdmin(array $params): void
     {
         $input = $this->getJsonInput();
@@ -294,7 +235,6 @@ class AuthController
         $email = strtolower(trim($input['email'] ?? '')); $password = $input['password'] ?? '';
         $communityName = trim($input['community_name'] ?? ''); $subdomain = strtolower(trim($input['subdomain'] ?? ''));
         $niche = trim($input['niche'] ?? ''); $plan = $input['plan'] ?? 'starter';
-
         $errors = [];
         if (empty($firstName)) $errors[] = 'Vorname ist erforderlich';
         if (empty($email)) $errors[] = 'E-Mail ist erforderlich';
@@ -308,42 +248,34 @@ class AuthController
         if (!in_array($plan, ['starter', 'professional', 'enterprise'])) $errors[] = "Ung\xC3\xBCltiger Plan";
         if (empty($input['tos_accepted'])) $errors[] = "AGB m\xC3\xBCssen akzeptiert werden";
         if ($errors) Response::error('Validierungsfehler', 422, $errors);
-
         if ($this->db->queryOne("SELECT id FROM tenants WHERE subdomain = ?", [$subdomain]) || $this->db->queryOne("SELECT id FROM webapps WHERE subdomain = ?", [$subdomain])) Response::error('Diese Subdomain ist bereits vergeben', 409);
         if ($this->db->queryOne("SELECT id FROM users WHERE email = ? AND role = 'admin'", [$email])) Response::error('Diese E-Mail ist bereits als Admin registriert', 409);
-
         $tenantId = $this->db->insert("INSERT INTO tenants (name, subdomain, plan, plan_billing, status, primary_color, tos_accepted_at, tos_version, created_at) VALUES (?, ?, ?, 'monthly', 'active', '#1E40AF', NOW(), '1.0', NOW())", [$communityName, $subdomain, $plan]);
         $webappId = $this->db->insert("INSERT INTO webapps (tenant_id, name, subdomain, description, niche, primary_color, status, billing_plan, billing_type, created_at) VALUES (?, ?, ?, ?, ?, '#1E40AF', 'active', ?, 'monthly', NOW())", [$tenantId, $communityName, $subdomain, 'Community von ' . $name, $niche, $plan]);
         $userId = $this->db->insert("INSERT INTO users (tenant_id, email, password, name, first_name, last_name, role, access_level, status, onboarding_completed, email_verified_at, tos_accepted_at, registration_ip, created_at) VALUES (?, ?, ?, ?, ?, ?, 'admin', 'premium', 'active', 1, NOW(), NOW(), ?, NOW())", [$tenantId, $email, $this->auth->hashPassword($password), $name, $firstName, $lastName, $_SERVER['REMOTE_ADDR'] ?? null]);
         $this->db->execute("UPDATE tenants SET owner_user_id = ? WHERE id = ?", [$userId, $tenantId]);
         $this->db->insert("INSERT INTO user_intent_profiles (user_id, intent, niche, detected_via) VALUES (?, 'business_builder', ?, 'registration')", [$userId, $niche]);
-
         $adIp = $_SERVER['REMOTE_ADDR'] ?? null;
         $adUa = mb_substr($_SERVER['HTTP_USER_AGENT'] ?? '', 0, 500);
         $this->db->insert("INSERT INTO consent_log (user_id, tenant_id, consent_type, version, action, ip_address, user_agent) VALUES (?, ?, 'tos', '1.0', 'accepted', ?, ?)", [$userId, $tenantId, $adIp, $adUa]);
         $this->db->insert("INSERT INTO consent_log (user_id, tenant_id, consent_type, version, action, ip_address, user_agent) VALUES (?, ?, 'datenschutz', '1.0', 'accepted', ?, ?)", [$userId, $tenantId, $adIp, $adUa]);
-
         $this->trackReferral($userId, $webappId, $input['ref_code'] ?? null);
-
         $signupCredits = 50;
         $setting = $this->db->queryOne("SELECT `value` FROM platform_settings WHERE `key` = 'signup_credits'");
         if ($setting) $signupCredits = (int) $setting->value;
         $this->db->insert("INSERT INTO user_credits (user_id, webapp_id, balance, total_purchased, total_used) VALUES (?, ?, ?, 0, 0)", [$userId, $webappId, $signupCredits]);
         $this->db->insert("INSERT INTO credit_transactions (user_id, webapp_id, amount, type, description, balance_after, created_at) VALUES (?, ?, ?, 'signup_bonus', 'Admin Signup-Bonus', ?, NOW())", [$userId, $webappId, $signupCredits, $signupCredits]);
-
         $webappStartCredits = 5;
         $waSetting = $this->db->queryOne("SELECT `value` FROM platform_settings WHERE `key` = 'webapp_signup_credits'");
         if ($waSetting) $webappStartCredits = (int) $waSetting->value;
         $this->db->insert("INSERT INTO webapp_credits (webapp_id, balance, total_purchased, total_used) VALUES (?, ?, 0, 0) ON DUPLICATE KEY UPDATE balance = balance + ?", [$webappId, $webappStartCredits, $webappStartCredits]);
         $this->db->insert("INSERT INTO credit_transactions (webapp_id, user_id, amount, type, description, balance_after, created_at) VALUES (?, NULL, ?, 'signup_bonus', 'WebApp Willkommens-Credits', ?, NOW())", [$webappId, $webappStartCredits, $webappStartCredits]);
-
         $defaultFeatures = ['community_feed','video_courses','ai_agent','support_system','webinars','vsl','smart_booking','contentflow','smart_crm','gamification'];
         foreach ($defaultFeatures as $feature) $this->db->insert("INSERT IGNORE INTO feature_flags (webapp_id, feature, enabled) VALUES (?, ?, 1)", [$webappId, $feature]);
-        $this->db->insert("INSERT INTO audit_log (user_id, action, entity_type, entity_id, new_value, created_at) VALUES (?, 'admin_signup', 'tenant', ?, ?, NOW())", [$userId, $tenantId, json_encode(['subdomain' => $subdomain, 'plan' => $plan])]);
-
+        // v4.2: FIX admin_user_id statt user_id
+        $this->db->insert("INSERT INTO audit_log (admin_user_id, action, entity_type, entity_id, new_value, created_at) VALUES (?, 'admin_signup', 'tenant', ?, ?, NOW())", [$userId, $tenantId, json_encode(['subdomain' => $subdomain, 'plan' => $plan])]);
         try { ContractHelper::createSignupContracts($tenantId, $userId); } catch (\Exception $e) { error_log("Contract creation failed: " . $e->getMessage()); }
         try { (new MailService())->sendWelcome($email, $firstName ?: $name, $signupCredits, $webappId); } catch (\Exception $e) {}
-
         $user = $this->auth->getUserById($userId);
         $accessToken = $this->auth->createAccessToken($user);
         $refreshToken = $this->auth->createRefreshToken($userId);
@@ -355,125 +287,53 @@ class AuthController
     {
         $authUser = $GLOBALS['auth_user'] ?? null;
         if (!$authUser) Response::error('Nicht autorisiert', 401);
-
         $user = $this->auth->getUserById($authUser->sub);
         if (!$user) Response::error('Benutzer nicht gefunden', 404);
-
         $tenant = $this->db->queryOne("SELECT id, name, subdomain, plan, status, primary_color, logo_url, dark_mode_default FROM tenants WHERE id = ?", [$user->tenant_id]);
         $webapp = $this->db->queryOne("SELECT id, name, subdomain, niche, language, logo_url, primary_color, status FROM webapps WHERE tenant_id = ? AND status = 'active' LIMIT 1", [$user->tenant_id]);
-
         if ($webapp && in_array($user->role, ['free', 'member'])) {
             $this->db->execute("INSERT IGNORE INTO user_community_memberships (user_id, webapp_id, role, joined_at) VALUES (?, ?, 'member', NOW())", [$user->id, $webapp->id]);
         }
-
         $credits = $this->db->queryOne("SELECT balance, total_purchased, total_used FROM user_credits WHERE user_id = ? AND webapp_id = ?", [$user->id, $webapp->id ?? 0]);
         $intent = $this->db->queryOne("SELECT intent, niche, experience_level, monthly_goal_eur, onboarding_completed, onboarding_step, onboarding_answers, first_quick_win_at, first_quick_win_type FROM user_intent_profiles WHERE user_id = ?", [$user->id]);
-
         $isMember = in_array($user->role, ['free', 'member']);
         if ($isMember && $webapp) {
-            $alreadyToday = $this->db->queryOne(
-                "SELECT id FROM gamification_points WHERE user_id=? AND webapp_id=? AND reference_type='daily_login' AND DATE(created_at)=CURDATE() LIMIT 1",
-                [$user->id, $webapp->id]
-            );
-            if (!$alreadyToday) {
-                $uid = (int)$user->id; $wid = (int)$webapp->id;
-                register_shutdown_function(function() use ($uid, $wid) {
-                    try { MemberActivityHooks::onDailyLogin($uid, $wid); } catch (\Throwable $e) {}
-                });
-            }
+            $alreadyToday = $this->db->queryOne("SELECT id FROM gamification_points WHERE user_id=? AND webapp_id=? AND reference_type='daily_login' AND DATE(created_at)=CURDATE() LIMIT 1", [$user->id, $webapp->id]);
+            if (!$alreadyToday) { $uid = (int)$user->id; $wid = (int)$webapp->id; register_shutdown_function(function() use ($uid, $wid) { try { MemberActivityHooks::onDailyLogin($uid, $wid); } catch (\Throwable $e) {} }); }
         }
-
         $flags = [];
-        if ($webapp) {
-            $flagRows = $this->db->query("SELECT feature, enabled FROM feature_flags WHERE webapp_id = ?", [$webapp->id]);
-            foreach ($flagRows as $f) $flags[$f->feature] = (bool) $f->enabled;
-        }
-
+        if ($webapp) { $flagRows = $this->db->query("SELECT feature, enabled FROM feature_flags WHERE webapp_id = ?", [$webapp->id]); foreach ($flagRows as $f) $flags[$f->feature] = (bool) $f->enabled; }
         $webappCredits = null;
-        if ($webapp && in_array($user->role, ['admin', 'superadmin'])) {
-            $wc = $this->db->queryOne("SELECT balance FROM webapp_credits WHERE webapp_id = ?", [$webapp->id]);
-            $webappCredits = (int) ($wc->balance ?? 0);
-        }
-
+        if ($webapp && in_array($user->role, ['admin', 'superadmin'])) { $wc = $this->db->queryOne("SELECT balance FROM webapp_credits WHERE webapp_id = ?", [$webapp->id]); $webappCredits = (int) ($wc->balance ?? 0); }
         $features = $flags;
-
         if ($isMember && $webapp) {
             $wid = $webapp->id; $uid = $user->id; $isPaid = ($user->access_level !== 'free');
             $hasCourses = false;
-            if (!empty($flags['video_courses'])) {
-                $cnt = $isPaid
-                    ? $this->db->queryOne("SELECT COUNT(*) as cnt FROM courses WHERE webapp_id = ? AND status = 'published'", [$wid])
-                    : $this->db->queryOne("SELECT COUNT(*) as cnt FROM courses WHERE webapp_id = ? AND status = 'published' AND (access_level = 'free' OR access_level IS NULL)", [$wid]);
-                $hasCourses = $cnt && (int)$cnt->cnt > 0;
-            }
+            if (!empty($flags['video_courses'])) { $cnt = $isPaid ? $this->db->queryOne("SELECT COUNT(*) as cnt FROM courses WHERE webapp_id = ? AND status = 'published'", [$wid]) : $this->db->queryOne("SELECT COUNT(*) as cnt FROM courses WHERE webapp_id = ? AND status = 'published' AND (access_level = 'free' OR access_level IS NULL)", [$wid]); $hasCourses = $cnt && (int)$cnt->cnt > 0; }
             $hasWebinars = false;
             if (!empty($flags['webinars'])) { $cnt = $this->db->queryOne("SELECT COUNT(*) as cnt FROM webinars WHERE webapp_id = ? AND status = 'published'", [$wid]); $hasWebinars = $cnt && (int)$cnt->cnt > 0; }
             $hasCommunity = false;
-            if (!empty($flags['community_feed'])) {
-                if ($isPaid) { $hasCommunity = true; }
-                else { $cnt = $this->db->queryOne("SELECT COUNT(*) as cnt FROM posts WHERE user_id = ? AND webapp_id = ?", [$uid, $wid]); $hasCommunity = $cnt && (int)$cnt->cnt > 0; }
-            }
+            if (!empty($flags['community_feed'])) { if ($isPaid) { $hasCommunity = true; } else { $cnt = $this->db->queryOne("SELECT COUNT(*) as cnt FROM posts WHERE user_id = ? AND webapp_id = ?", [$uid, $wid]); $hasCommunity = $cnt && (int)$cnt->cnt > 0; } }
             $hasCredits = (int)($credits->balance ?? 0) > 0 || (int)($credits->total_purchased ?? 0) > 0;
-            $features = [
-                'community' => $hasCommunity, 'courses' => $hasCourses, 'webinars' => $hasWebinars,
-                'member_credits' => $hasCredits, 'member_support' => !empty($flags['support_system']),
-                'gamification' => !empty($flags['gamification']) && $isPaid,
-                'contentflow' => !empty($flags['contentflow']) && $isPaid,
-                'smart_crm' => !empty($flags['smart_crm']) && $isPaid,
-                'smart_booking' => !empty($flags['smart_booking']) && $isPaid,
-                'affiliate' => !empty($flags['affiliate']) && $isPaid,
-                'coaching_1on1' => !empty($flags['coaching_1on1']) && $isPaid,
-                'group_coaching' => !empty($flags['group_coaching']) && $isPaid,
-            ];
+            $features = ['community' => $hasCommunity, 'courses' => $hasCourses, 'webinars' => $hasWebinars, 'member_credits' => $hasCredits, 'member_support' => !empty($flags['support_system']), 'gamification' => !empty($flags['gamification']) && $isPaid, 'contentflow' => !empty($flags['contentflow']) && $isPaid, 'smart_crm' => !empty($flags['smart_crm']) && $isPaid, 'smart_booking' => !empty($flags['smart_booking']) && $isPaid, 'affiliate' => !empty($flags['affiliate']) && $isPaid, 'coaching_1on1' => !empty($flags['coaching_1on1']) && $isPaid, 'group_coaching' => !empty($flags['group_coaching']) && $isPaid];
         }
-
-        Response::success([
-            'user'    => $this->sanitizeUser($user),
-            'tenant'  => $tenant ? ['id'=>$tenant->id,'name'=>$tenant->name,'subdomain'=>$tenant->subdomain,'plan'=>$tenant->plan,'status'=>$tenant->status,'primary_color'=>$tenant->primary_color,'logo_url'=>$tenant->logo_url??null,'dark_mode'=>(bool)($tenant->dark_mode_default??false)] : null,
-            'webapp'  => $webapp ? ['id'=>$webapp->id,'name'=>$webapp->name,'subdomain'=>$webapp->subdomain,'niche'=>$webapp->niche,'language'=>$webapp->language??'de','logo_url'=>$webapp->logo_url??null,'primary_color'=>$webapp->primary_color??null] : null,
-            'credits' => ['balance'=>(int)($credits->balance??0),'total_purchased'=>(int)($credits->total_purchased??0),'total_used'=>(int)($credits->total_used??0)],
-            'webapp_credits' => $webappCredits,
-            'intent'  => $intent ? ['type'=>$intent->intent,'niche'=>$intent->niche,'level'=>$intent->experience_level,'monthly_goal'=>$intent->monthly_goal_eur,'onboarding_done'=>(bool)$intent->onboarding_completed,'onboarding_step'=>(int)$intent->onboarding_step,'first_quick_win'=>$intent->first_quick_win_at?true:false] : null,
-            'features'=> $features,
-        ]);
+        Response::success(['user' => $this->sanitizeUser($user), 'tenant' => $tenant ? ['id'=>$tenant->id,'name'=>$tenant->name,'subdomain'=>$tenant->subdomain,'plan'=>$tenant->plan,'status'=>$tenant->status,'primary_color'=>$tenant->primary_color,'logo_url'=>$tenant->logo_url??null,'dark_mode'=>(bool)($tenant->dark_mode_default??false)] : null, 'webapp' => $webapp ? ['id'=>$webapp->id,'name'=>$webapp->name,'subdomain'=>$webapp->subdomain,'niche'=>$webapp->niche,'language'=>$webapp->language??'de','logo_url'=>$webapp->logo_url??null,'primary_color'=>$webapp->primary_color??null] : null, 'credits' => ['balance'=>(int)($credits->balance??0),'total_purchased'=>(int)($credits->total_purchased??0),'total_used'=>(int)($credits->total_used??0)], 'webapp_credits' => $webappCredits, 'intent' => $intent ? ['type'=>$intent->intent,'niche'=>$intent->niche,'level'=>$intent->experience_level,'monthly_goal'=>$intent->monthly_goal_eur,'onboarding_done'=>(bool)$intent->onboarding_completed,'onboarding_step'=>(int)$intent->onboarding_step,'first_quick_win'=>$intent->first_quick_win_at?true:false] : null, 'features'=> $features]);
     }
 
     public function updateMe(array $params): void
     {
         $authUser = $GLOBALS['auth_user'] ?? null;
         if (!$authUser) Response::error('Nicht autorisiert', 401);
-
         $input = $this->getJsonInput();
         $updates = []; $values = [];
-
         if (isset($input['name']) && !empty(trim($input['name']))) { $updates[] = 'name = ?'; $values[] = trim($input['name']); }
         if (isset($input['first_name'])) { $updates[] = 'first_name = ?'; $values[] = trim($input['first_name']); $lastName = $input['last_name'] ?? ''; if (!isset($input['name'])) { $updates[] = 'name = ?'; $values[] = trim($input['first_name'] . ' ' . $lastName); } }
         if (isset($input['last_name'])) { $updates[] = 'last_name = ?'; $values[] = trim($input['last_name']); }
         if (isset($input['avatar_url'])) { $updates[] = 'avatar_url = ?'; $values[] = $input['avatar_url']; }
         if (isset($input['dark_mode'])) { $updates[] = 'dark_mode = ?'; $values[] = $input['dark_mode'] ? 1 : 0; }
-
-        if (array_key_exists('gender', $input)) {
-            $g = $input['gender'];
-            if (in_array($g, ['male', 'female', 'diverse', '', null], true)) {
-                $updates[] = 'gender = ?';
-                $values[] = (in_array($g, ['', null], true)) ? null : $g;
-            }
-        }
-
-        if (array_key_exists('bio', $input)) {
-            $bio = $input['bio'];
-            $updates[] = 'bio = ?';
-            $values[] = ($bio === '' || $bio === null) ? null : mb_substr(trim($bio), 0, 500);
-        }
-
-        if (!empty($input['new_password'])) {
-            if (empty($input['current_password'])) Response::error('Aktuelles Passwort ist erforderlich', 422);
-            $user = $this->auth->getUserById($authUser->sub);
-            if (!$this->auth->verifyPassword($input['current_password'], $user->password)) Response::error('Aktuelles Passwort ist falsch', 422);
-            if (strlen($input['new_password']) < 8) Response::error('Neues Passwort muss mindestens 8 Zeichen lang sein', 422);
-            $updates[] = 'password = ?'; $values[] = $this->auth->hashPassword($input['new_password']);
-        }
-
+        if (array_key_exists('gender', $input)) { $g = $input['gender']; if (in_array($g, ['male', 'female', 'diverse', '', null], true)) { $updates[] = 'gender = ?'; $values[] = (in_array($g, ['', null], true)) ? null : $g; } }
+        if (array_key_exists('bio', $input)) { $bio = $input['bio']; $updates[] = 'bio = ?'; $values[] = ($bio === '' || $bio === null) ? null : mb_substr(trim($bio), 0, 500); }
+        if (!empty($input['new_password'])) { if (empty($input['current_password'])) Response::error('Aktuelles Passwort ist erforderlich', 422); $user = $this->auth->getUserById($authUser->sub); if (!$this->auth->verifyPassword($input['current_password'], $user->password)) Response::error('Aktuelles Passwort ist falsch', 422); if (strlen($input['new_password']) < 8) Response::error('Neues Passwort muss mindestens 8 Zeichen lang sein', 422); $updates[] = 'password = ?'; $values[] = $this->auth->hashPassword($input['new_password']); }
         if (empty($updates)) Response::error("Keine \xC3\x84nderungen angegeben", 422);
         $values[] = $authUser->sub;
         $this->db->execute("UPDATE users SET " . implode(', ', $updates) . " WHERE id = ?", $values);
@@ -484,45 +344,24 @@ class AuthController
     private function trackReferral(int $userId, int $webappId, ?string $inputRefCode = null): void
     {
         $promoCode = $_COOKIE['gl_ref'] ?? null;
-        if (!$promoCode && $inputRefCode) {
-            $promoCode = trim($inputRefCode);
-        }
+        if (!$promoCode && $inputRefCode) $promoCode = trim($inputRefCode);
         if (!$promoCode) return;
         try {
             $affiliate = $this->db->query("SELECT id, webapp_id FROM affiliates WHERE promo_code = ? AND status = 'active'", [$promoCode]);
             if (empty($affiliate)) return;
-            $affiliateId = (int) $affiliate[0]->id;
-            $affWebappId = $affiliate[0]->webapp_id ? (int) $affiliate[0]->webapp_id : null;
-            $ip = $_SERVER['REMOTE_ADDR'] ?? '';
-            $this->db->execute("UPDATE users SET referred_by_affiliate_id = ?, registration_ip = ? WHERE id = ?", [$affiliateId, $ip, $userId]);
+            $affiliateId = (int) $affiliate[0]->id; $affWebappId = $affiliate[0]->webapp_id ? (int) $affiliate[0]->webapp_id : null;
+            $this->db->execute("UPDATE users SET referred_by_affiliate_id = ?, registration_ip = ? WHERE id = ?", [$affiliateId, $_SERVER['REMOTE_ADDR'] ?? '', $userId]);
             setcookie('gl_ref', '', time() - 3600, '/', '.glulando.de', true, true);
-            if ($affWebappId) {
-                try {
-                    $fraudService = new ReferralFraudService();
-                    $result = $fraudService->processJoinReferral($userId, $affiliateId, $affWebappId);
-                    error_log("[Referral] User #{$userId} via affiliate #{$affiliateId}: " . json_encode($result));
-                } catch (\Exception $e) { error_log("[Referral] Fraud check failed: " . $e->getMessage()); }
-            }
+            if ($affWebappId) { try { $result = (new ReferralFraudService())->processJoinReferral($userId, $affiliateId, $affWebappId); error_log("[Referral] User #{$userId} via affiliate #{$affiliateId}: " . json_encode($result)); } catch (\Exception $e) { error_log("[Referral] Fraud check failed: " . $e->getMessage()); } }
         } catch (\Exception $e) { error_log("Referral tracking failed for user {$userId}: " . $e->getMessage()); }
     }
 
     private function getJsonInput(): array { return json_decode(file_get_contents('php://input'), true) ?: []; }
-
-    private function setRefreshCookie(string $token, ?int $ttl = null): void
-    {
-        AuthCookieHelper::setRefreshCookie($token, $ttl);
-    }
+    private function setRefreshCookie(string $token, ?int $ttl = null): void { AuthCookieHelper::setRefreshCookie($token, $ttl); }
 
     private function sanitizeUser(object $user): array
     {
-        return [
-            'id' => $user->id, 'name' => $user->name, 'first_name' => $user->first_name ?? null,
-            'last_name' => $user->last_name ?? null, 'email' => $user->email, 'role' => $user->role,
-            'access_level' => $user->access_level, 'status' => $user->status ?? 'active',
-            'avatar_url' => $user->avatar_url ?? null, 'gender' => $user->gender ?? null,
-            'bio' => $user->bio ?? null, 'dark_mode' => (bool) ($user->dark_mode ?? false),
-            'onboarding_completed' => (bool) ($user->onboarding_completed ?? false), 'created_at' => $user->created_at,
-        ];
+        return ['id' => $user->id, 'name' => $user->name, 'first_name' => $user->first_name ?? null, 'last_name' => $user->last_name ?? null, 'email' => $user->email, 'role' => $user->role, 'access_level' => $user->access_level, 'status' => $user->status ?? 'active', 'avatar_url' => $user->avatar_url ?? null, 'gender' => $user->gender ?? null, 'bio' => $user->bio ?? null, 'dark_mode' => (bool) ($user->dark_mode ?? false), 'onboarding_completed' => (bool) ($user->onboarding_completed ?? false), 'created_at' => $user->created_at];
     }
 
     private function buildResetEmailHtml(string $userName, string $resetUrl): string
