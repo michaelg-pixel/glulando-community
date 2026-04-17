@@ -48,14 +48,13 @@ POST https://{subdomain}.glulando.de/api/v1/webhooks/digistore24/member
 - `payment` / `subscription_payment` — Kurs-Kauf → Zugang gewähren + Zugangsdaten-Mail
 - `refund` — Erstattung → Kurs-Zugang entziehen, ggf. access_level zurücksetzen
 
-### IPN-Passphrase Lookup (ab v2.8, fixed)
-Der alte v2.7-Code las aus `webapp_api_integrations.slug` — diese Column existiert nicht und die Signatur-Prüfung wurde still übersprungen. Der neue Lookup hat drei Stufen (Prio-Reihenfolge):
+### IPN-Passphrase Lookup (ab v2.9)
+1. `webapp_api_configs.digistore_ipn_password` — pro Community, verschlüsselt via `EncryptionService`. Admin trägt das im UI ein: `/admin/settings` → Payment-Tab → Digistore24 → *IPN-Passwort*
+2. ENV `DIGISTORE_IPN_PASSWORD` — globaler Fallback
 
-1. `platform_settings.digistore_ipn_passphrase_w{webappId}` — pro Community
-2. `platform_settings.digistore_ipn_passphrase` — global (SuperAdmin / Shared Setup)
-3. ENV `DIGISTORE_IPN_PASSWORD`
+Wenn nichts gesetzt ist: `WARN` im Log, Webhook wird akzeptiert (Development-Fallback). Für Production unbedingt Stufe 1 setzen.
 
-Wenn nichts gesetzt ist: `WARN` im Log, Webhook wird akzeptiert (Development-Fallback). Für Production unbedingt Stufe 1 oder 2 setzen.
+**Historischer Bug (vor v2.8):** Der alte Code las aus `webapp_api_integrations.slug` — diese Column existiert nicht, Query schlug still fehl, Signatur-Prüfung wurde komplett übersprungen. v2.8 hatte `platform_settings` als Fallback — v2.9 liest jetzt aus der tatsächlich von der UI genutzten Tabelle `webapp_api_configs`.
 
 ### Custom-Parameter-Mapping
 | Custom-Wert bei Digistore | Glulando-Verhalten |
@@ -63,7 +62,7 @@ Wenn nichts gesetzt ist: `WARN` im Log, Webhook wird akzeptiert (Development-Fal
 | `course_{id}` | Kurs-Zugang via `course_price_tiers.digistore_product_id` oder `courses.digistore_product_id` |
 | `lp_{id}` | Learning Path via `LearningPathPaymentHandler` |
 | `booking_{id}` | Booking-Bestätigung via `BookingCheckoutController::confirmPaidBooking` |
-| *(leer)* | Credit-Paket via `credit_packages.digistore_product_id` |
+| *(leer)* | Credit-Paket via `credit_packages.digistore_product_id` oder generisches `digistore_product_mappings` |
 
 ### Flow
 1. IPN an Subdomain des Admins → `TenantMiddleware` setzt `webapp_id`
