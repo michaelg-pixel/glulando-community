@@ -1,13 +1,12 @@
 <?php
 /**
- * glulando.de — Member Digistore24 Webhook Controller v2.9
- * v2.9: FIX IPN-Passphrase aus webapp_api_configs.digistore_ipn_password lesen
- *       (dort speichert die Admin-UI unter /admin/settings > Payment-Tab).
- *       Wird verschluesselt gespeichert, also mit EncryptionService::decrypt
- *       zurueckwandeln. ENV-Fallback bleibt fuer Setups ohne UI.
- * v2.8: (falscher Pfad) platform_settings-Lookup - ersetzt durch v2.9
+ * glulando.de — Member Digistore24 Webhook Controller v3.0
+ * v3.0: Dedup-Key um product_id erweitert -> Upsells werden korrekt
+ *       als eigenstaendige Kaeufe verarbeitet (auch bei gleicher order_id).
+ * v2.9: FIX IPN-Passphrase aus webapp_api_configs.digistore_ipn_password
+ *       (UI-Tabelle, verschluesselt via EncryptionService)
  * v2.7: + AI Learning Path Kauf/Refund (custom=lp_{id})
- * v2.6: Fix Idempotenz — Event-Typ im Dedup-Key (payment/refund gleiche order_id)
+ * v2.6: Fix Idempotenz — Event-Typ im Dedup-Key
  * v2.5: Fix Refund-Edge-Case — Fallback via order_id in course_enrollments
  * v2.4: + Tier-basierter Kursverkauf (custom=course_{id} + Preisstufen)
  * v2.3: + Booking-Checkout Erkennung (custom=booking_{id})
@@ -16,7 +15,7 @@
  * v2.0: + Credit-Paket-Kauf via DS24
  *
  * POST /api/v1/webhooks/digistore24/member
- * POST /webhooks/digistore24  (alias, kuerzere URL fuer Digistore-Admin)
+ * POST /webhooks/digistore24  (alias)
  */
 
 namespace Glulando\Controllers;
@@ -50,11 +49,13 @@ class MemberDigistoreController
         $email = trim($data['email'] ?? '');
         $productId = $data['product_id'] ?? '';
         $orderId = $data['order_id'] ?? '';
+        $isUpgrade = !empty($data['is_upgrade']) || !empty($data['upsell']);
 
-        error_log("[MemberDS24] Event: {$event}, Product: {$productId}, Email: {$email}, Webapp: {$webappId}");
+        error_log("[MemberDS24] Event: {$event}, Product: {$productId}, Email: {$email}, Webapp: {$webappId}" . ($isUpgrade ? ' [UPSELL]' : ''));
 
-        // Dedup: event:order_id als Schluessel (payment + refund haben gleiche order_id)
-        $dedupKey = "{$event}:{$orderId}";
+        // v3.0: Dedup-Key um product_id erweitert, damit Upsells mit gleicher
+        // order_id aber anderer product_id korrekt durchgehen.
+        $dedupKey = "{$event}:{$orderId}:{$productId}";
         if ($orderId) {
             $dup = $this->db->queryOne("SELECT id FROM audit_log WHERE action = 'member_ds24_ipn' AND entity_id = ? AND old_value = ?", [$webappId, $dedupKey]);
             if ($dup) { Response::success(['message' => 'Already processed']); return; }
@@ -68,7 +69,7 @@ class MemberDigistoreController
 
         $this->db->insert(
             "INSERT INTO audit_log (admin_user_id, action, entity_type, entity_id, old_value, new_value, ip_address) VALUES (0, 'member_ds24_ipn', 'order', ?, ?, ?, ?)",
-            [$webappId, $dedupKey, json_encode(['event'=>$event,'product_id'=>$productId,'email'=>$email]), $_SERVER['REMOTE_ADDR'] ?? '']
+            [$webappId, $dedupKey, json_encode(['event'=>$event,'product_id'=>$productId,'email'=>$email,'upsell'=>$isUpgrade]), $_SERVER['REMOTE_ADDR'] ?? '']
         );
         Response::success(['message' => 'OK']);
     }
@@ -84,7 +85,7 @@ class MemberDigistoreController
 
         $custom = $data['custom'] ?? '';
 
-        // === v2.7: AI LEARNING PATH (custom=lp_{id}) ===
+        // === AI LEARNING PATH (custom=lp_{id}) ===
         if (str_starts_with($custom, 'lp_')) {
             if (LearningPathPaymentHandler::handleDigistorePayment($data, $webappId)) return;
         }
@@ -198,12 +199,10 @@ class MemberDigistoreController
         $custom = $data['custom'] ?? '';
         if (empty($email)) return;
 
-        // v2.7: Learning Path Refund
         if (str_starts_with($custom, 'lp_')) {
             if (LearningPathPaymentHandler::handleDigistorePayment($data, $webappId)) return;
         }
 
-        // Credit-Refund
         $creditPkg = $this->db->queryOne("SELECT id, credits, name FROM credit_packages WHERE digistore_product_id = ? AND active = 1 AND (webapp_id = ? OR webapp_id IS NULL) ORDER BY webapp_id DESC LIMIT 1", [$productId, $webappId]);
         $webapp = $this->db->queryOne("SELECT tenant_id FROM webapps WHERE id = ?", [$webappId]);
         if (!$webapp) return;
@@ -250,36 +249,22 @@ class MemberDigistoreController
         try { (new MailService())->send($user->email, $subject, $body); } catch (\Throwable $e) { error_log("[MemberDS24] Mail-Fehler: " . $e->getMessage()); }
     }
 
-    /**
-     * v2.9: IPN-Passphrase aus webapp_api_configs.digistore_ipn_password lesen.
-     * Die Admin-UI (/admin/settings -> Payment-Tab -> Digistore24 -> IPN-Passwort)
-     * speichert dort verschluesselt via EncryptionService. Wir entschluesseln
-     * hier wieder und nutzen sie fuer die SHA1-Signaturpruefung.
-     *
-     * Prio-Reihenfolge:
-     *   1) webapp_api_configs.digistore_ipn_password (pro Community, via UI)
-     *   2) ENV DIGISTORE_IPN_PASSWORD                (global/Fallback)
-     */
+    /** v2.9: IPN-Passphrase aus webapp_api_configs (UI-Tabelle), verschluesselt. */
     private function verifyIpn(array $data, int $webappId): bool
     {
         $ipnPassword = '';
         try {
-            $row = $this->db->queryOne(
-                "SELECT digistore_ipn_password FROM webapp_api_configs WHERE webapp_id = ?",
-                [$webappId]
-            );
+            $row = $this->db->queryOne("SELECT digistore_ipn_password FROM webapp_api_configs WHERE webapp_id = ?", [$webappId]);
             if ($row && !empty($row->digistore_ipn_password)) {
                 $decrypted = EncryptionService::getInstance()->decryptSafe($row->digistore_ipn_password);
                 if (!empty($decrypted)) $ipnPassword = $decrypted;
             }
-        } catch (\Throwable $e) {
-            error_log("[MemberDS24] IPN-Lookup Fehler: " . $e->getMessage());
-        }
+        } catch (\Throwable $e) { error_log("[MemberDS24] IPN-Lookup Fehler: " . $e->getMessage()); }
 
         if (empty($ipnPassword)) $ipnPassword = getenv('DIGISTORE_IPN_PASSWORD') ?: '';
 
         if (empty($ipnPassword)) {
-            error_log("[MemberDS24] WARN: Keine IPN-Passphrase konfiguriert - Signatur-Pruefung uebersprungen (webapp_id={$webappId}). Trage sie unter /admin/settings > Payment > Digistore24 > IPN-Passwort ein.");
+            error_log("[MemberDS24] WARN: Keine IPN-Passphrase konfiguriert (webapp_id={$webappId}). Trage sie unter /admin/settings > Payment > Digistore24 > IPN-Passwort ein.");
             return true;
         }
 
