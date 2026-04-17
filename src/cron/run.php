@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Cron Runner v4.9
+ * glulando.de — Cron Runner v5.0
+ * v5.0: + API-Suggestions Spike-Check (hourly) — ad-hoc Scan bei ungewoehnlicher Nutzung
  * v4.9: + API-Suggestions Scan (daily) — ApiAlternativeEngine findet guenstigere Provider
  * v4.8: + GroupInvite Follow-Ups (hourly) + Cleanup (daily)
  * v4.7: + SalesChatRoom Follow-Ups (minutely via runner), Cleanup (daily)
@@ -82,6 +83,7 @@ if ($mode === 'hourly') {
     runCourseEngagement();
     runProactiveSalesPosts();
     runGroupInviteFollowUps();
+    runApiSpikeCheck(); // v5.0: ad-hoc scan bei Nutzungs-Spikes
 }
 
 if ($mode === 'daily') {
@@ -95,7 +97,7 @@ if ($mode === 'daily') {
     runContentRecommendations();
     runContentMetricsCollector();
     runGcAutopilot();
-    runApiSuggestionsScan(); // v4.9
+    runApiSuggestionsScan();
     $cleaned = $db->execute("DELETE FROM comment_auto_reply_queue WHERE created_at < DATE_SUB(NOW(), INTERVAL 7 DAY) AND status IN ('done','skipped','failed')");
     echo "  Auto-Reply Queue: {$cleaned} alte Eintraege\n";
     $bClean = $db->execute("DELETE FROM behavioral_notifications_sent WHERE sent_at < DATE_SUB(NOW(), INTERVAL 90 DAY)");
@@ -117,9 +119,11 @@ if ($mode === 'daily') {
     if ($srClean) echo "  SalesReply Queue Cleanup: {$srClean} alte Eintraege\n";
     $scClean = $db->execute("DELETE FROM sales_reply_conversions WHERE created_at < DATE_SUB(NOW(), INTERVAL 180 DAY) AND purchased_at IS NULL AND clicked_at IS NULL");
     if ($scClean) echo "  SalesConversion Cleanup: {$scClean} alte Eintraege\n";
-    // API-Suggestions Cleanup: expire alte pending-Eintraege nach 60 Tagen
     $apiClean = $db->execute("UPDATE api_suggestions SET status='expired' WHERE status='pending' AND created_at < DATE_SUB(NOW(), INTERVAL 60 DAY)");
     if ($apiClean) echo "  API-Suggestions Expire: {$apiClean} Eintraege\n";
+    // v5.0: Quality-Feedback Cleanup nach 180 Tagen
+    $qfClean = $db->execute("DELETE FROM ai_quality_feedback WHERE created_at < DATE_SUB(NOW(), INTERVAL 180 DAY)");
+    if ($qfClean) echo "  Quality-Feedback Cleanup: {$qfClean} Eintraege\n";
     runSalesChatCleanup();
     cleanupGroupInvitations();
 }
@@ -129,6 +133,7 @@ echo "  Fertig.\n";
 
 // ═══ Funktionen ═══
 function runApiSuggestionsScan(): void { try { $svc = new \Glulando\Services\ApiAlternativeEngine(); $stats = $svc->runForAll(); echo "  API-Suggestions: {$stats['webapps_scanned']} gescannt, {$stats['suggestions_created']} neue Vorschlaege, {$stats['errors']} Fehler\n"; } catch (\Throwable $e) { echo "  API-Suggestions Error: " . $e->getMessage() . "\n"; } }
+function runApiSpikeCheck(): void { $hour = (int)date('G'); if ($hour < 8 || $hour > 22) return; try { $svc = new \Glulando\Services\ApiAlternativeEngine(); $stats = $svc->checkSpikes(); if ($stats['spikes_triggered'] > 0) echo "  API-Spike-Check: {$stats['spikes_triggered']} neue Vorschlaege von {$stats['scanned']} gescannten Tenants\n"; } catch (\Throwable $e) { echo "  API-Spike-Check Error: " . $e->getMessage() . "\n"; } }
 function runGcReminders(): void { try { $svc = new \Glulando\Services\GroupCoachingLiveService(); $stats = $svc->processReminders(); if ($stats['sent'] > 0 || $stats['failed'] > 0) echo "  GC-Reminder: {$stats['sent']} sent, {$stats['failed']} failed\n"; } catch (\Throwable $e) { echo "  GC-Reminder Error: " . $e->getMessage() . "\n"; } }
 function runAccountabilityPartner(): void { $hour = (int)date('G'); if ($hour < 8 || $hour > 10) return; try { $svc = new \Glulando\Services\AccountabilityPartnerService(); $stats = $svc->runDaily(); if ($stats['sent'] > 0) echo "  Accountability: {$stats['sent']} sent, {$stats['skipped']} skipped\n"; } catch (\Throwable $e) { echo "  Accountability Error: " . $e->getMessage() . "\n"; } }
 function runReferralFraudCheck(): void { try { $svc = new \Glulando\Services\ReferralFraudService(); $stats = $svc->cronProcessPending(); if ($stats['granted'] > 0 || $stats['blocked'] > 0) echo "  Referral-Fraud: {$stats['granted']} granted, {$stats['blocked']} blocked\n"; } catch (\Throwable $e) { echo "  Referral-Fraud Error: " . $e->getMessage() . "\n"; } }
