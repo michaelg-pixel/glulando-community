@@ -1,11 +1,9 @@
 <?php
 /**
- * glulando.de — Application Entry Point v3.0
+ * glulando.de — Application Entry Point v3.1
+ * v3.1: FIX — Redirects zeigen auf echte SPA-Routen (/login, /register, /admin, /superadmin, /dashboard)
+ *       Vorher: /admin/home, /admin/signup, /admin/login (existieren nicht als SPA-Routen)
  * v3.0: Host-Routing + 301-Redirects für Subdomain-Migration
- *       app.glulando.de/ → /admin/home
- *       glulando.de/admin/* → app.glulando.de/admin/*
- *       glulando.de/superadmin/* → app.glulando.de/superadmin/*
- *       glulando.de/dashboard* → community.glulando.de/dashboard*
  * v2.1: FIX cross-tenant webinar SSR — webapp_id filter added
  * v2.0: + SEO-optimierte Standalone-Seiten fuer /p/{slug} (kein SPA-Overhead)
  *       + SSR-Dispatch fuer /w/{slug} und /join
@@ -86,7 +84,7 @@ if (str_starts_with($requestPath, '/uploads/')) {
 }
 
 // ══════════════════════════════════════════════════════════════════
-// v3.0: SUBDOMAIN-ROUTING + 301-REDIRECTS
+// v3.1: SUBDOMAIN-ROUTING + 301-REDIRECTS (korrigiert auf echte SPA-Routen)
 // ══════════════════════════════════════════════════════════════════
 $host = strtolower($_SERVER['HTTP_HOST'] ?? '');
 $path = $requestPath;
@@ -98,9 +96,7 @@ if (str_contains($host, ':')) {
 
 // ── glulando.de/admin/* → app.glulando.de/admin/* (301) ──
 if (($host === 'glulando.de' || $host === 'www.glulando.de') && str_starts_with($path, '/admin')) {
-    $qs = $_SERVER['QUERY_STRING'] ?? '';
-    $target = 'https://app.glulando.de' . $uri;
-    header('Location: ' . $target, true, 301);
+    header('Location: https://app.glulando.de' . $uri, true, 301);
     exit;
 }
 
@@ -116,15 +112,28 @@ if (($host === 'glulando.de' || $host === 'www.glulando.de') && str_starts_with(
     exit;
 }
 
-// ── app.glulando.de/ → /admin/home (302, da Login-Status variabel) ──
-if ($host === 'app.glulando.de' && ($path === '/' || $path === '')) {
-    header('Location: /admin/home', true, 302);
+// ── glulando.de/login → app.glulando.de/login (301) ──
+if (($host === 'glulando.de' || $host === 'www.glulando.de') && $path === '/login') {
+    header('Location: https://app.glulando.de/login', true, 301);
     exit;
 }
 
-// ── app.glulando.de/register|/signup → /admin/signup (302) ──
-if ($host === 'app.glulando.de' && in_array($path, ['/register', '/signup'])) {
-    header('Location: /admin/signup', true, 302);
+// ── app.glulando.de Root → /login (SPA-Route) ──
+// SPA entscheidet dann: eingeloggt → /admin, nicht eingeloggt → /login
+if ($host === 'app.glulando.de' && ($path === '/' || $path === '')) {
+    header('Location: /login', true, 302);
+    exit;
+}
+
+// ── app.glulando.de/admin/login → /login (legacy URL) ──
+if ($host === 'app.glulando.de' && $path === '/admin/login') {
+    header('Location: /login', true, 301);
+    exit;
+}
+
+// ── app.glulando.de/admin/signup → /register ──
+if ($host === 'app.glulando.de' && in_array($path, ['/admin/signup', '/signup'])) {
+    header('Location: /register', true, 301);
     exit;
 }
 
