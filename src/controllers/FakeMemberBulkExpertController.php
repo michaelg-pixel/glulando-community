@@ -1,21 +1,23 @@
 <?php
 /**
- * glulando.de — FakeMemberBulkExpertController v1.0
- * Generates up to 10 KI experts in one call based on a niche input.
- * Each expert gets: name, specialty, bio, expertise_prompt, trigger_keywords,
- * frameworks, resource_links, specialty_topics, writing_tone.
+ * glulando.de — FakeMemberBulkExpertController v2.0
+ * v2.0: + niche presets, + can_generate_images, + preferred_time from AI,
+ *       + portrait endpoint (fal.ai single-expert avatar upgrade)
+ * v1.0: Initial bulk-generate-experts
  */
 namespace Glulando\Controllers;
 
 use Glulando\Core\Database;
 use Glulando\Core\Response;
 use Glulando\Services\AiServiceHelper;
+use Glulando\Services\FakeMemberPortraitService;
 
 class FakeMemberBulkExpertController
 {
     private Database $db;
     private const MAX_EXPERTS = 10;
     private const DICEBEAR_STYLES = ['adventurer-neutral','avataaars-neutral','notionists-neutral','personas','lorelei-neutral','big-smile','micah'];
+    private const VALID_TIMES = ['morning','afternoon','evening','mixed'];
 
     public function __construct() { $this->db = Database::getInstance(); }
 
@@ -25,14 +27,13 @@ class FakeMemberBulkExpertController
         $wid = $this->wid();
         $input = json_decode(file_get_contents('php://input'), true) ?: [];
 
-        $niche = trim(mb_substr($input['niche'] ?? '', 0, 200));
-        if (!$niche) { Response::error('Nische erforderlich.', 422); return; }
+        $niche = trim(mb_substr($input['niche'] ?? '', 0, 400));
+        if (!$niche || mb_strlen($niche) < 10) { Response::error('Nische zu kurz (min. 10 Zeichen).', 422); return; }
 
         $tone = in_array($input['tone'] ?? '', ['casual','professional','inspirational','fatherly','edgy'])
             ? $input['tone'] : 'professional';
         $useRag = (bool)($input['use_rag'] ?? true);
 
-        // Check free slots
         $existing = $this->db->queryOne(
             "SELECT COUNT(*) as cnt FROM fake_community_members WHERE webapp_id = ? AND specialty IS NOT NULL",
             [$wid]
@@ -48,7 +49,6 @@ class FakeMemberBulkExpertController
         $comName = $webapp->name ?? 'Community';
         $comDesc = $webapp->description ?? '';
 
-        // Generate experts via AI
         $experts = $this->generateExpertsConfig($wid, $niche, $tone, $comName, $comDesc, $freeSlots);
         if (!$experts || !is_array($experts) || empty($experts)) {
             Response::error('KI-Generierung fehlgeschlagen. Bitte erneut versuchen.', 500);
@@ -61,7 +61,11 @@ class FakeMemberBulkExpertController
             if ($idx >= $freeSlots) break;
             try {
                 $id = $this->insertExpert($wid, $e, $tone, $useRag);
-                if ($id) $created[] = ['id' => $id, 'name' => $e['display_name'] ?? '—', 'specialty' => $e['specialty'] ?? '—'];
+                if ($id) $created[] = [
+                    'id' => $id,
+                    'name' => $e['display_name'] ?? '—',
+                    'specialty' => $e['specialty'] ?? '—',
+                ];
             } catch (\Throwable $ex) {
                 $errors[] = $ex->getMessage();
             }
@@ -76,10 +80,37 @@ class FakeMemberBulkExpertController
         ], count($created) . ' KI-Experten erstellt.');
     }
 
+    /** POST /api/admin/fake-members/agents/{id}/generate-portrait — upgrade to fal.ai portrait */
+    public function generatePortrait(array $params = []): void
+    {
+        $id = (int)($params['id'] ?? 0);
+        $wid = $this->wid();
+        $agent = $this->db->queryOne(
+            "SELECT id, display_name, specialty, country FROM fake_community_members WHERE id = ? AND webapp_id = ? AND specialty IS NOT NULL",
+            [$id, $wid]
+        );
+        if (!$agent) { Response::error('Experte nicht gefunden.', 404); return; }
+
+        $gender = $this->guessGender($agent->display_name);
+        $portrait = new FakeMemberPortraitService();
+        $newAvatar = $portrait->generate($wid, $agent->display_name, $gender, $agent->country ?: 'DE', 'expert');
+
+        if (!$newAvatar) {
+            Response::error('Portrait-Generierung fehlgeschlagen. Pruefe fal.ai-Key und Credits.', 500);
+            return;
+        }
+
+        $this->db->execute(
+            "UPDATE fake_community_members SET avatar_url = ?, avatar_style = 'falai' WHERE id = ?",
+            [$newAvatar, $id]
+        );
+        Response::success(['avatar_url' => $newAvatar], 'Portrait aktualisiert.');
+    }
+
     private function generateExpertsConfig(int $wid, string $niche, string $tone, string $com, string $desc, int $maxCount): ?array
     {
         $count = min(self::MAX_EXPERTS, $maxCount);
-        $system = 'Du bist Community-Strategie-Experte. Erstelle diverse KI-Experten-Profile fuer eine Nische. Antworte AUSSCHLIESSLICH mit validem JSON (array), kein Markdown, kein Text drumherum. KEINE Umlaute - nutze ae/oe/ue/ss.';
+        $system = 'Du bist Community-Strategie-Experte. Erstelle diverse KI-Experten-Profile fuer eine Nische. Antworte AUSSCHLIESSLICH mit validem JSON-Array. KEINE Umlaute - nutze ae/oe/ue/ss. KEIN Markdown.';
 
         $toneMap = [
             'casual' => 'locker, du-Form, emotional, humorvoll',
@@ -90,23 +121,25 @@ class FakeMemberBulkExpertController
         ];
         $toneDesc = $toneMap[$tone] ?? $toneMap['professional'];
 
-        $user = "Erstelle {$count} DIVERSE KI-Experten fuer eine Community:\n"
+        $user = "Erstelle {$count} DIVERSE KI-Experten fuer diese Community:\n"
               . "Community: {$com}\n"
               . ($desc ? "Beschreibung: " . mb_substr($desc, 0, 300) . "\n" : '')
               . "Nische: {$niche}\n"
-              . "Schreibstil: {$toneDesc}\n\n"
-              . "Jeder Experte muss ein ANDERES Fachgebiet innerhalb der Nische haben. Mische Geschlechter und Namen realistisch.\n\n"
-              . "Antworte als JSON-Array mit genau {$count} Objekten, jedes Objekt:\n"
-              . '{"display_name":"Vor- und Nachname","specialty":"Kurzes Fachgebiet max 40 Zeichen","bio":"Kurze Bio max 120 Zeichen","expertise_prompt":"System-Prompt 800-1500 Zeichen: Rolle, 3-5 Frameworks, Verhaltensregeln, Ton","trigger_keywords":["10-15 deutsche Keywords kleingeschrieben"],"frameworks":["3-5 konkrete Methoden/Strategien die dieser Experte beherrscht"],"resource_links":[{"title":"Ressourcen-Titel","url":"https://...","description":"Kurzbeschreibung"}],"specialty_topics":["5-8 Unterthemen"]}';
+              . "Schreibstil aller Experten: {$toneDesc}\n\n"
+              . "Regeln:\n"
+              . "- Jeder Experte hat ein ANDERES Fachgebiet\n"
+              . "- Mische Geschlechter realistisch (ca. 50/50)\n"
+              . "- Realistische deutsche Vor- und Nachnamen\n"
+              . "- Verteile preferred_time: ca. 1/3 morning, 1/3 afternoon, 1/3 evening\n"
+              . "- Markiere ca. 40% mit can_generate_images=1 (visuelle Themen wie Design, Tutorials, Vorher-Nachher)\n\n"
+              . "JSON-Array mit genau {$count} Objekten, jedes:\n"
+              . '{"display_name":"Vor Nachname","specialty":"max 40 Zeichen","bio":"max 120 Zeichen","expertise_prompt":"800-1500 Zeichen: Rolle, 3-5 Frameworks, Verhalten","trigger_keywords":["10-15 deutsche keywords kleingeschrieben"],"frameworks":["3-5 Methoden"],"resource_links":[{"title":"Titel","url":"https://...","description":"kurz"}],"specialty_topics":["5-8 Unterthemen"],"preferred_time":"morning|afternoon|evening","can_generate_images":0}';
 
         try {
             $data = AiServiceHelper::callJson($wid, $system, $user, 0.8);
-        } catch (\Throwable $e) {
-            return null;
-        }
+        } catch (\Throwable $e) { return null; }
 
-        // Response can be array directly OR object with "experts" key
-        if (isset($data[0])) return $data;
+        if (is_array($data) && isset($data[0])) return $data;
         if (isset($data['experts']) && is_array($data['experts'])) return $data['experts'];
         if (isset($data['data']) && is_array($data['data'])) return $data['data'];
         return null;
@@ -118,7 +151,6 @@ class FakeMemberBulkExpertController
         $spec = trim(mb_substr($e['specialty'] ?? '', 0, 50));
         if (!$name || !$spec) return null;
 
-        // Avatar via DiceBear (SVG, free)
         $seed = strtolower(str_replace(' ', '-', $name)) . '-' . rand(1000, 9999);
         $style = self::DICEBEAR_STYLES[array_rand(self::DICEBEAR_STYLES)];
         $avatar = "https://api.dicebear.com/9.x/{$style}/svg?seed={$seed}&size=128";
@@ -126,7 +158,7 @@ class FakeMemberBulkExpertController
         $bio = trim(mb_substr($e['bio'] ?? "Experte fuer {$spec}", 0, 500));
         $prompt = trim(mb_substr($e['expertise_prompt'] ?? '', 0, 2000));
         if (!$prompt) {
-            $prompt = "Du bist {$name}, Experte fuer {$spec}. Beantworte Member-Fragen praxisnah und empathisch. Max 300 Zeichen. Deutsch.";
+            $prompt = "Du bist {$name}, Experte fuer {$spec}. Beantworte Member-Fragen praxisnah. Max 300 Zeichen. Deutsch.";
         }
 
         $kw = is_array($e['trigger_keywords'] ?? null)
@@ -152,13 +184,17 @@ class FakeMemberBulkExpertController
             }
         }
 
+        $preferredTime = in_array($e['preferred_time'] ?? '', self::VALID_TIMES)
+            ? $e['preferred_time'] : 'mixed';
+        $canGenImg = !empty($e['can_generate_images']) ? 1 : 0;
+
         $this->db->execute(
             "INSERT INTO fake_community_members
-             (webapp_id, display_name, avatar_url, persona_type, specialty, expertise_prompt,
+             (webapp_id, display_name, avatar_url, avatar_style, persona_type, specialty, expertise_prompt,
               trigger_keywords, frameworks, resource_links, specialty_topics, writing_tone,
-              can_analyze, can_strategize, peer_review_enabled,
-              agent_role, max_response_chars, bio, is_ai_agent, is_active, country, language)
-             VALUES (?, ?, ?, 'expert', ?, ?, ?, ?, ?, ?, ?, 1, 1, 1, 'support_agent', 500, ?, 1, 1, 'DE', 'de')",
+              can_analyze, can_strategize, peer_review_enabled, can_generate_images,
+              agent_role, max_response_chars, bio, is_ai_agent, is_active, country, language, preferred_time)
+             VALUES (?, ?, ?, 'dicebear', 'expert', ?, ?, ?, ?, ?, ?, ?, 1, 1, 1, ?, 'support_agent', 500, ?, 1, 1, 'DE', 'de', ?)",
             [
                 $wid, $name, $avatar, $spec, $prompt,
                 json_encode($kw, JSON_UNESCAPED_UNICODE),
@@ -166,10 +202,21 @@ class FakeMemberBulkExpertController
                 json_encode($links, JSON_UNESCAPED_UNICODE),
                 json_encode($topics, JSON_UNESCAPED_UNICODE),
                 $tone,
+                $canGenImg,
                 $bio,
+                $preferredTime,
             ]
         );
         return (int)$this->db->lastInsertId();
+    }
+
+    private function guessGender(string $name): string
+    {
+        $first = strtolower(explode(' ', trim($name))[0] ?? '');
+        $female = ['anna','lisa','sarah','julia','maria','lena','laura','nina','emma','mia','sophie','hannah','clara','eva','leonie','marie','katrin','kathrin','stefanie','petra','sabine','andrea','claudia','martina','susanne','birgit','monika'];
+        foreach ($female as $f) { if (strpos($first, $f) === 0) return 'female'; }
+        if (substr($first, -1) === 'a' || substr($first, -1) === 'e') return 'female';
+        return 'male';
     }
 
     private function auth(): object
