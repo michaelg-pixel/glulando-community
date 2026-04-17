@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Application Entry Point v3.1
+ * glulando.de — Application Entry Point v3.2
+ * v3.2: + Standalone /verify-email Seite (kein SPA-Overhead, laedt in Millisekunden)
  * v3.1: FIX — Redirects zeigen auf echte SPA-Routen (/login, /register, /admin, /superadmin, /dashboard)
  *       Vorher: /admin/home, /admin/signup, /admin/login (existieren nicht als SPA-Routen)
  * v3.0: Host-Routing + 301-Redirects für Subdomain-Migration
@@ -89,49 +90,40 @@ if (str_starts_with($requestPath, '/uploads/')) {
 $host = strtolower($_SERVER['HTTP_HOST'] ?? '');
 $path = $requestPath;
 
-// Port entfernen falls vorhanden
 if (str_contains($host, ':')) {
     $host = explode(':', $host)[0];
 }
 
-// ── glulando.de/admin/* → app.glulando.de/admin/* (301) ──
 if (($host === 'glulando.de' || $host === 'www.glulando.de') && str_starts_with($path, '/admin')) {
     header('Location: https://app.glulando.de' . $uri, true, 301);
     exit;
 }
 
-// ── glulando.de/superadmin/* → app.glulando.de/superadmin/* (301) ──
 if (($host === 'glulando.de' || $host === 'www.glulando.de') && str_starts_with($path, '/superadmin')) {
     header('Location: https://app.glulando.de' . $uri, true, 301);
     exit;
 }
 
-// ── glulando.de/dashboard* → community.glulando.de/dashboard* (301) ──
 if (($host === 'glulando.de' || $host === 'www.glulando.de') && str_starts_with($path, '/dashboard')) {
     header('Location: https://community.glulando.de' . $uri, true, 301);
     exit;
 }
 
-// ── glulando.de/login → app.glulando.de/login (301) ──
 if (($host === 'glulando.de' || $host === 'www.glulando.de') && $path === '/login') {
     header('Location: https://app.glulando.de/login', true, 301);
     exit;
 }
 
-// ── app.glulando.de Root → /login (SPA-Route) ──
-// SPA entscheidet dann: eingeloggt → /admin, nicht eingeloggt → /login
 if ($host === 'app.glulando.de' && ($path === '/' || $path === '')) {
     header('Location: /login', true, 302);
     exit;
 }
 
-// ── app.glulando.de/admin/login → /login (legacy URL) ──
 if ($host === 'app.glulando.de' && $path === '/admin/login') {
     header('Location: /login', true, 301);
     exit;
 }
 
-// ── app.glulando.de/admin/signup → /register ──
 if ($host === 'app.glulando.de' && in_array($path, ['/admin/signup', '/signup'])) {
     header('Location: /register', true, 301);
     exit;
@@ -170,8 +162,15 @@ try {
 }
 
 // ══════════════════════════════════════════════════════════════════
+// v3.2: Standalone /verify-email Seite (kein SPA-Overhead)
+// ══════════════════════════════════════════════════════════════════
+if ($requestPath === '/verify-email') {
+    require __DIR__ . '/views/verify-email.php';
+    exit;
+}
+
+// ══════════════════════════════════════════════════════════════════
 // SEO + PERFORMANCE: Standalone Public Landing Pages
-// Kein SPA-Overhead — direktes HTML mit Meta-Tags + body_html
 // ══════════════════════════════════════════════════════════════════
 if (preg_match('#^/p/([a-z0-9][a-z0-9\-]*)$#i', $requestPath, $slugMatch)) {
     try {
@@ -182,29 +181,23 @@ if (preg_match('#^/p/([a-z0-9][a-z0-9\-]*)$#i', $requestPath, $slugMatch)) {
             [$slugMatch[1], $wid]
         );
         if ($page && !empty($page->body_html)) {
-            // View-Count erhoehen
             $db->execute("UPDATE landing_pages SET view_count = view_count + 1 WHERE id = ?", [$page->id]);
-            // SEO Meta-Tags generieren
             $protocol = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
             $baseUrl = $protocol . '://' . ($_SERVER['HTTP_HOST'] ?? 'glulando.de');
             $seoMeta = \Glulando\Services\SeoService::landingPageMeta($page, $baseUrl);
-            // Standalone-Seite rendern (KEIN SPA!)
             header('Content-Type: text/html; charset=UTF-8');
             header('Cache-Control: public, max-age=300, s-maxage=600');
             header('Vary: Accept-Encoding');
             require __DIR__ . '/views/seo-page.php';
             exit;
         }
-        // Page nicht gefunden → SPA-Fallthrough (zeigt 404)
     } catch (\Throwable $e) {
         error_log("SEO page error: " . $e->getMessage());
-        // Fallthrough zu SPA
     }
 }
 
 // ══════════════════════════════════════════════════════════════════
 // SSR: Webinar Landing Pages + Join Page
-// Werden serverseitig gerendert mit PHP-Templates
 // ══════════════════════════════════════════════════════════════════
 if (preg_match('#^/w/([a-z0-9][a-z0-9\-]*)(/.*)?$#i', $requestPath, $wMatch)) {
     try {
@@ -232,7 +225,6 @@ if (preg_match('#^/w/([a-z0-9][a-z0-9\-]*)(/.*)?$#i', $requestPath, $wMatch)) {
     } catch (\Throwable $e) {
         error_log("Webinar SSR error: " . $e->getMessage());
     }
-    // Fallthrough zu SPA wenn nicht gefunden
 }
 
 if ($requestPath === '/join') {
