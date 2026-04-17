@@ -1,6 +1,9 @@
 <?php
 /**
- * glulando.de — Tenant Middleware v2.1
+ * glulando.de — Tenant Middleware v3.0
+ * v3.0: Subdomain-Migration: 'app' Subdomain als Admin-App-Modus hinzugefügt.
+ *       resolvePlatform() fällt jetzt auf 'community' zurück falls 'platform' Tenant
+ *       nicht mehr existiert (nach DB-Umbenennung). Rückwärtskompatibel.
  * v2.1: FIX www.glulando.de setzt jetzt Platform-Tenant globals
  *       FIX case-insensitive Host-Matching
  *       FIX Fallback: unbekannte Hosts geben kein hartes Error mehr
@@ -33,8 +36,9 @@ class TenantMiddleware
         if (preg_match('/^([a-z0-9-]+)\.glulando\.de$/', $host, $m)) {
             $subdomain = $m[1];
 
-            // www + admin → wie Hauptdomain behandeln (Platform-Tenant)
-            if (in_array($subdomain, ['www', 'admin'])) {
+            // www + admin + app → Admin-App-Modus (kein Tenant-Community)
+            // v3.0: 'app' hinzugefügt für neue Admin-App-Subdomain
+            if (in_array($subdomain, ['www', 'admin', 'app'])) {
                 return $this->resolvePlatform($params);
             }
 
@@ -43,7 +47,7 @@ class TenantMiddleware
                 return true;
             }
 
-            // Tenant-Subdomain auflösen
+            // Tenant-Subdomain auflösen (community, lars-fitness, ...)
             $webapp = $this->db->queryOne(
                 "SELECT w.*, t.name as tenant_name, t.plan, t.status as tenant_status,
                         t.primary_color as tenant_color, t.logo_url as tenant_logo
@@ -111,12 +115,22 @@ class TenantMiddleware
 
     /**
      * Platform-Tenant auflösen und globals setzen
+     * v3.0: Fallback-Kette — platform → community → first active tenant
+     *       damit die Migration ohne Ausfall funktioniert.
      */
     private function resolvePlatform(array &$params): bool
     {
+        // Versuche zuerst 'platform' (Alt), dann 'community' (Neu)
         $platformTenant = $this->db->queryOne(
-            "SELECT * FROM tenants WHERE subdomain = 'platform' AND status = 'active'"
+            "SELECT * FROM tenants WHERE subdomain IN ('platform', 'community') AND status = 'active' ORDER BY FIELD(subdomain, 'platform', 'community') LIMIT 1"
         );
+
+        // Falls nichts gefunden: nimm ersten aktiven Tenant (absoluter Fallback)
+        if (!$platformTenant) {
+            $platformTenant = $this->db->queryOne(
+                "SELECT * FROM tenants WHERE status = 'active' ORDER BY id ASC LIMIT 1"
+            );
+        }
 
         if ($platformTenant) {
             $webapp = $this->db->queryOne(
