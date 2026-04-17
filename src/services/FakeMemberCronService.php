@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — FakeMemberCronService v5.2
+ * glulando.de — FakeMemberCronService v5.3
+ * v5.3: Expert-Replies + Mentions laufen AUCH bei fake_members_enabled=0 (reagieren auf aktive Experten)
  * v5.2: coaching_army_mode — specialty agents skip random activity, only react via CoachingArmyService
  * v5.1: getAdminId() Fallback auf tenant.owner_user_id fuer neue Communities
  * v5.0: Country-aware via LangPatch
@@ -35,6 +36,21 @@ class FakeMemberCronService
     public function run(): array
     {
         $stats = ['posts' => 0, 'comments' => 0, 'reactions' => 0, 'seeded' => 0, 'mentions' => 0, 'expert_replies' => 0, 'army' => 0];
+
+        // v5.3: Expert-Replies + Mentions laufen AUCH bei fake_members_enabled=0
+        // (reagieren reaktiv auf Fragen — soll unabhaengig von zufaelligen Fake-Posts funktionieren)
+        $expertOnlyWids = $this->db->query(
+            "SELECT DISTINCT fm.webapp_id FROM fake_community_members fm
+             LEFT JOIN community_ai_config c ON c.webapp_id = fm.webapp_id
+             WHERE fm.is_active = 1 AND fm.specialty IS NOT NULL
+               AND (c.fake_members_enabled = 0 OR c.fake_members_enabled IS NULL)"
+        );
+        foreach ($expertOnlyWids as $ew) {
+            $wid = (int)$ew->webapp_id;
+            try { $stats['mentions'] += (new FakeMemberMentionService())->handleMentions($wid); } catch (\Throwable $e) { error_log("[FM] mentions: " . $e->getMessage()); }
+            try { $stats['expert_replies'] += (new FakeMemberExpertReplyService())->handleExpertReplies($wid); } catch (\Throwable $e) { error_log("[FM] experts: " . $e->getMessage()); }
+        }
+
         $configs = $this->db->query("SELECT webapp_id, coaching_army_mode FROM community_ai_config WHERE fake_members_enabled = 1");
         if (empty($configs)) return $stats;
 
