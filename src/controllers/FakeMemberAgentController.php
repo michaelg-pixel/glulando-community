@@ -1,9 +1,10 @@
 <?php
 /**
- * glulando.de — FakeMemberAgentController v4.1
- * v4.1: + frameworks, resource_links, specialty_topics, writing_tone (new JSON fields)
- * v4.0: + createExpert() — create KI expert directly (no fake member prerequisite)
- * v3.1: Robust AI + local fallback for trigger_keywords if AI fails
+ * glulando.de — FakeMemberAgentController v4.2
+ * v4.2: + can_generate_images, avatar_style, preferred_time in index/update
+ * v4.1: + frameworks, resource_links, specialty_topics, writing_tone
+ * v4.0: + createExpert() — create KI expert directly
+ * v3.1: Robust AI + local fallback for trigger_keywords
  */
 namespace Glulando\Controllers;
 
@@ -16,6 +17,7 @@ class FakeMemberAgentController
     private Database $db;
     private const VALID_ROLES = ['support_agent','community_member','hybrid'];
     private const VALID_TONES = ['casual','professional','inspirational','fatherly','edgy'];
+    private const VALID_TIMES = ['morning','afternoon','evening','mixed'];
 
     public function __construct() { $this->db = Database::getInstance(); }
 
@@ -24,11 +26,11 @@ class FakeMemberAgentController
     {
         $wid = $this->wid();
         $agents = $this->db->query(
-            "SELECT id, display_name, avatar_url, persona_type, specialty, expertise_prompt,
+            "SELECT id, display_name, avatar_url, avatar_style, persona_type, specialty, expertise_prompt,
                     trigger_keywords, frameworks, resource_links, specialty_topics, writing_tone,
-                    can_analyze, can_strategize, peer_review_enabled,
+                    can_analyze, can_strategize, peer_review_enabled, can_generate_images,
                     agent_role, max_response_chars, bio, writing_style, interests,
-                    country, activity_level, is_active
+                    country, activity_level, preferred_time, is_active
              FROM fake_community_members
              WHERE webapp_id = ? ORDER BY (specialty IS NOT NULL) DESC, specialty ASC, display_name ASC",
             [$wid]
@@ -56,6 +58,7 @@ class FakeMemberAgentController
             'agents' => $agents ?: [], 'activity_stats' => $statMap,
             'roles' => self::VALID_ROLES,
             'tones' => self::VALID_TONES,
+            'times' => self::VALID_TIMES,
             'community_name' => $webapp->name ?? '',
             'community_description' => $webapp->description ?? '',
         ]);
@@ -119,10 +122,10 @@ class FakeMemberAgentController
 
         $this->db->execute(
             "INSERT INTO fake_community_members
-             (webapp_id, display_name, avatar_url, persona_type, specialty, expertise_prompt,
+             (webapp_id, display_name, avatar_url, avatar_style, persona_type, specialty, expertise_prompt,
               trigger_keywords, can_analyze, can_strategize, peer_review_enabled,
               agent_role, max_response_chars, bio, is_ai_agent, is_active, country, language, writing_tone)
-             VALUES (?, ?, ?, 'expert', ?, ?, ?, ?, ?, ?, 'support_agent', 500, ?, 1, 1, 'DE', 'de', 'professional')",
+             VALUES (?, ?, ?, 'dicebear', 'expert', ?, ?, ?, ?, ?, ?, 'support_agent', 500, ?, 1, 1, 'DE', 'de', 'professional')",
             [
                 $wid, $name, $avatar, $spec,
                 trim(mb_substr($prompt, 0, 2000)),
@@ -151,13 +154,16 @@ class FakeMemberAgentController
         if (!$m) { Response::error('Agent nicht gefunden.', 404); return; }
         $input = json_decode(file_get_contents('php://input'), true) ?: [];
         $sets = []; $vals = [];
+        if (array_key_exists('display_name', $input)) {
+            $n = trim(mb_substr($input['display_name'] ?? '', 0, 100));
+            if ($n) { $sets[] = 'display_name = ?'; $vals[] = $n; }
+        }
         if (isset($input['specialty'])) { $sets[] = 'specialty = ?'; $vals[] = $input['specialty'] ? trim(mb_substr($input['specialty'], 0, 50)) : null; }
         if (array_key_exists('expertise_prompt', $input)) { $sets[] = 'expertise_prompt = ?'; $vals[] = trim(mb_substr($input['expertise_prompt'] ?? '', 0, 2000)) ?: null; }
         if (array_key_exists('trigger_keywords', $input) && is_array($input['trigger_keywords'])) {
             $kw = array_values(array_filter(array_map('trim', $input['trigger_keywords'])));
             $sets[] = 'trigger_keywords = ?'; $vals[] = !empty($kw) ? json_encode($kw, JSON_UNESCAPED_UNICODE) : null;
         }
-        // New fields v4.1
         if (array_key_exists('frameworks', $input) && is_array($input['frameworks'])) {
             $fw = array_values(array_filter(array_map('trim', $input['frameworks'])));
             $sets[] = 'frameworks = ?'; $vals[] = !empty($fw) ? json_encode(array_slice($fw, 0, 10), JSON_UNESCAPED_UNICODE) : null;
@@ -184,10 +190,15 @@ class FakeMemberAgentController
         if (isset($input['writing_tone']) && in_array($input['writing_tone'], self::VALID_TONES)) {
             $sets[] = 'writing_tone = ?'; $vals[] = $input['writing_tone'];
         }
+        if (isset($input['preferred_time']) && in_array($input['preferred_time'], self::VALID_TIMES)) {
+            $sets[] = 'preferred_time = ?'; $vals[] = $input['preferred_time'];
+        }
         if (isset($input['agent_role']) && in_array($input['agent_role'], self::VALID_ROLES)) { $sets[] = 'agent_role = ?'; $vals[] = $input['agent_role']; }
         if (isset($input['can_analyze'])) { $sets[] = 'can_analyze = ?'; $vals[] = (int)(bool)$input['can_analyze']; }
         if (isset($input['can_strategize'])) { $sets[] = 'can_strategize = ?'; $vals[] = (int)(bool)$input['can_strategize']; }
         if (isset($input['peer_review_enabled'])) { $sets[] = 'peer_review_enabled = ?'; $vals[] = (int)(bool)$input['peer_review_enabled']; }
+        if (isset($input['can_generate_images'])) { $sets[] = 'can_generate_images = ?'; $vals[] = (int)(bool)$input['can_generate_images']; }
+        if (isset($input['is_active'])) { $sets[] = 'is_active = ?'; $vals[] = (int)(bool)$input['is_active']; }
         if (isset($input['max_response_chars'])) { $sets[] = 'max_response_chars = ?'; $vals[] = min(1500, max(100, (int)$input['max_response_chars'])); }
         if (array_key_exists('bio', $input)) { $sets[] = 'bio = ?'; $vals[] = trim(mb_substr($input['bio'] ?? '', 0, 500)); }
         if (empty($sets)) { Response::error('Keine Aenderungen.', 422); return; }
@@ -261,21 +272,19 @@ class FakeMemberAgentController
 
     private function generateExpertConfig(int $wid, string $name, string $specialty, string $community): ?array
     {
-        $system = 'Du bist ein Experte fuer Community-Management. Erstelle eine KI-Experten-Konfiguration. Antworte NUR mit validem JSON, kein Markdown, kein Text drumherum.';
-        $user = "Erstelle eine Experten-Konfiguration fuer: Name: {$name}, Fachgebiet: {$specialty}, Community: {$community}. Antworte als JSON: {\"bio\": \"Kurze Bio max 120 Zeichen\", \"trigger_keywords\": [\"10-15 relevante deutsche Keywords kleingeschrieben\"], \"expertise_prompt\": \"System-Prompt max 1500 Zeichen: Rollenbeschreibung, 3-5 Frameworks, Verhaltensregeln. Keine Umlaute, nutze ae/oe/ue/ss.\"}";
+        $system = 'Du bist ein Experte fuer Community-Management. Erstelle eine KI-Experten-Konfiguration. Antworte NUR mit validem JSON, kein Markdown.';
+        $user = "Name: {$name}, Fachgebiet: {$specialty}, Community: {$community}. JSON: {\"bio\": \"max 120 Zeichen\", \"trigger_keywords\": [\"10-15 deutsche Keywords kleingeschrieben\"], \"expertise_prompt\": \"max 1500 Zeichen: Rolle, 3-5 Frameworks, Verhalten. Keine Umlaute, nutze ae/oe/ue/ss.\"}";
         return AiServiceHelper::callJson($wid, $system, $user, 0.7);
     }
 
-    /** POST /api/fake-members/agents/{id}/demote */
+    /** POST /api/fake-members/agents/{id}/demote — fully deletes the expert */
     public function demote(array $params = []): void
     {
         $id = (int)($params['id'] ?? 0);
         $wid = $this->wid();
         $m = $this->db->queryOne("SELECT id FROM fake_community_members WHERE id = ? AND webapp_id = ?", [$id, $wid]);
         if (!$m) { Response::error('Nicht gefunden.', 404); return; }
-        $this->db->execute(
-            "DELETE FROM fake_community_members WHERE id = ?", [$id]
-        );
+        $this->db->execute("DELETE FROM fake_community_members WHERE id = ?", [$id]);
         Response::success(null, 'KI-Experte entfernt.');
     }
 
