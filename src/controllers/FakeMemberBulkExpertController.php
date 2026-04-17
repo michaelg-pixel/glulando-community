@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando.de — FakeMemberBulkExpertController v2.0
+ * glulando.de — FakeMemberBulkExpertController v2.1
+ * v2.1: BUGFIX guessGender (exact match, not prefix — fixes Andreas→female)
+ *       + avatar_style propagated from request (falai-pending triggers frontend upgrade)
  * v2.0: + niche presets, + can_generate_images, + preferred_time from AI,
  *       + portrait endpoint (fal.ai single-expert avatar upgrade)
  * v1.0: Initial bulk-generate-experts
@@ -18,6 +20,7 @@ class FakeMemberBulkExpertController
     private const MAX_EXPERTS = 10;
     private const DICEBEAR_STYLES = ['adventurer-neutral','avataaars-neutral','notionists-neutral','personas','lorelei-neutral','big-smile','micah'];
     private const VALID_TIMES = ['morning','afternoon','evening','mixed'];
+    private const VALID_AVATAR_STYLES = ['dicebear','falai'];
 
     public function __construct() { $this->db = Database::getInstance(); }
 
@@ -33,6 +36,8 @@ class FakeMemberBulkExpertController
         $tone = in_array($input['tone'] ?? '', ['casual','professional','inspirational','fatherly','edgy'])
             ? $input['tone'] : 'professional';
         $useRag = (bool)($input['use_rag'] ?? true);
+        $avatarStyle = in_array($input['avatar_style'] ?? '', self::VALID_AVATAR_STYLES)
+            ? $input['avatar_style'] : 'dicebear';
 
         $existing = $this->db->queryOne(
             "SELECT COUNT(*) as cnt FROM fake_community_members WHERE webapp_id = ? AND specialty IS NOT NULL",
@@ -55,16 +60,20 @@ class FakeMemberBulkExpertController
             return;
         }
 
+        // If falai requested: mark DB rows as pending so frontend can upgrade per-expert
+        $storedStyle = $avatarStyle === 'falai' ? 'dicebear-pending-falai' : 'dicebear';
+
         $created = [];
         $errors = [];
         foreach ($experts as $idx => $e) {
             if ($idx >= $freeSlots) break;
             try {
-                $id = $this->insertExpert($wid, $e, $tone, $useRag);
+                $id = $this->insertExpert($wid, $e, $tone, $useRag, $storedStyle);
                 if ($id) $created[] = [
                     'id' => $id,
                     'name' => $e['display_name'] ?? '—',
                     'specialty' => $e['specialty'] ?? '—',
+                    'needs_portrait' => ($avatarStyle === 'falai'),
                 ];
             } catch (\Throwable $ex) {
                 $errors[] = $ex->getMessage();
@@ -77,6 +86,7 @@ class FakeMemberBulkExpertController
             'requested_count' => count($experts),
             'errors' => $errors,
             'niche' => $niche,
+            'avatar_style' => $avatarStyle,
         ], count($created) . ' KI-Experten erstellt.');
     }
 
@@ -145,7 +155,7 @@ class FakeMemberBulkExpertController
         return null;
     }
 
-    private function insertExpert(int $wid, array $e, string $tone, bool $useRag): ?int
+    private function insertExpert(int $wid, array $e, string $tone, bool $useRag, string $avatarStyle = 'dicebear'): ?int
     {
         $name = trim(mb_substr($e['display_name'] ?? '', 0, 100));
         $spec = trim(mb_substr($e['specialty'] ?? '', 0, 50));
@@ -194,9 +204,9 @@ class FakeMemberBulkExpertController
               trigger_keywords, frameworks, resource_links, specialty_topics, writing_tone,
               can_analyze, can_strategize, peer_review_enabled, can_generate_images,
               agent_role, max_response_chars, bio, is_ai_agent, is_active, country, language, preferred_time)
-             VALUES (?, ?, ?, 'dicebear', 'expert', ?, ?, ?, ?, ?, ?, ?, 1, 1, 1, ?, 'support_agent', 500, ?, 1, 1, 'DE', 'de', ?)",
+             VALUES (?, ?, ?, ?, 'expert', ?, ?, ?, ?, ?, ?, ?, 1, 1, 1, ?, 'support_agent', 500, ?, 1, 1, 'DE', 'de', ?)",
             [
-                $wid, $name, $avatar, $spec, $prompt,
+                $wid, $name, $avatar, $avatarStyle, $spec, $prompt,
                 json_encode($kw, JSON_UNESCAPED_UNICODE),
                 json_encode($frameworks, JSON_UNESCAPED_UNICODE),
                 json_encode($links, JSON_UNESCAPED_UNICODE),
@@ -210,12 +220,24 @@ class FakeMemberBulkExpertController
         return (int)$this->db->lastInsertId();
     }
 
+    /**
+     * Gender guess for German first names — exact match on known female names,
+     * fallback on vowel-ending heuristic, with explicit exceptions for male names
+     * ending in 'a' or 'e' (Andreas, Luca, Uwe etc).
+     */
     private function guessGender(string $name): string
     {
         $first = strtolower(explode(' ', trim($name))[0] ?? '');
-        $female = ['anna','lisa','sarah','julia','maria','lena','laura','nina','emma','mia','sophie','hannah','clara','eva','leonie','marie','katrin','kathrin','stefanie','petra','sabine','andrea','claudia','martina','susanne','birgit','monika'];
-        foreach ($female as $f) { if (strpos($first, $f) === 0) return 'female'; }
-        if (substr($first, -1) === 'a' || substr($first, -1) === 'e') return 'female';
+        if (!$first) return 'male';
+
+        $female = ['anna','lisa','sarah','sara','julia','maria','lena','laura','nina','emma','mia','sophie','sophia','hannah','clara','eva','leonie','marie','katrin','kathrin','stefanie','stephanie','petra','sabine','andrea','claudia','martina','susanne','birgit','monika','anja','silke','tanja','jessica','nicole','sandra','michaela','christina','christine','katharina','heike','angelika','gabriele','gabi','ursula','ute','karin','daniela','simone','natalie','natalia','caroline','karolina','carolin','verena','kerstin','melanie','annika','annette','barbara','beate','bianca','brigitte','carmen','cornelia','doris','elena','elisabeth','franziska','helga','ines','inga','ingrid','iris','johanna','judith','kristin','kristina','larissa','lisa','lucia','magdalena','manuela','margarete','margit','marion','marlene','melina','nadine','nora','pauline','rebecca','regina','renate','ricarda','rita','rosa','rosalie','sabrina','selina','sibylle','silvia','sylvia','sonja','stella','svenja','thea','theresa','tina','valentina','victoria','viktoria','yvonne'];
+        $maleExceptions = ['andreas','tobias','lukas','matthias','jonas','mathias','elias','silas','luca','niklas','nikolas','thomas','lars','marcus','markus','uwe','ole','bode','hagen','helge','thore','kolja','mike','frederike'];
+
+        if (in_array($first, $female, true)) return 'female';
+        if (in_array($first, $maleExceptions, true)) return 'male';
+
+        $last = substr($first, -1);
+        if ($last === 'a' || $last === 'e') return 'female';
         return 'male';
     }
 
