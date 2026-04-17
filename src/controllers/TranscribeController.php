@@ -1,10 +1,11 @@
 <?php
 /**
- * glulando.de — Transcribe Controller v3.2
- * v3.2: Bessere Diagnose — stderr Capture, alle Resolutions aus Bunny API,
- *       Token-Auth-Erkennung, klare Fehlermeldungen für Admin
+ * glulando.de — Transcribe Controller v3.3
+ * v3.3: Nutzt library-spezifischen CDN-Hostname aus config_json
+ *       (vz-xxx.b-cdn.net), Token-Auth nur bei >50% 401/403
+ * v3.2: stderr Capture, alle Resolutions aus Bunny API
  * v3.1: Sets rag_ingested=1 after RAG ingest
- * v3.0: Bunny.net URL-Handling — HLS primär, Bunny Stream API Fallback
+ * v3.0: Bunny.net URL-Handling
  * v2.0: Save transcript+VTT to course_videos + RAG ingest
  */
 
@@ -45,7 +46,7 @@ class TranscribeController
         $bunnyInfo = $this->parseBunnyUrl($videoUrl);
         if ($bunnyInfo) {
             [$guid, $libId] = $bunnyInfo;
-            $error = $this->extractBunnyAudio($guid, $libId, $tmpFile, $user);
+            $error = $this->extractBunnyAudio($guid, $libId, $tmpFile);
         } else {
             $error = $this->extractViaYtdlp($videoUrl, $tmpFile);
         }
@@ -137,16 +138,17 @@ class TranscribeController
 
     // ─── Bunny Audio Extraktion ───────────────────────────────────────────────
 
-    private function extractBunnyAudio(string $guid, ?string $libId, string $tmpFile, object $user): ?string
+    private function extractBunnyAudio(string $guid, ?string $libId, string $tmpFile): ?string
     {
         $errors = [];
-        $tokenAuthLikely = false;
-        $resolutions = ['720p', '480p', '360p', '240p', '1080p', '1440p', '2160p'];
+        $resolutions = ['720p', '480p', '360p', '240p', '1080p'];
         $ffmpeg = $this->findFfmpeg();
         if (!$ffmpeg) return 'ffmpeg ist auf dem Server nicht installiert. Bitte via SSH: sudo apt install ffmpeg';
 
-        // 1. Bunny API: verfügbare Resolutions holen
-        $bunnyKey = $libId ? $this->getBunnyKey($user) : null;
+        [$bunnyKey, $cdnHost, $cfgLibId] = $this->getBunnyConfig();
+        if (!$libId && $cfgLibId) $libId = $cfgLibId;
+
+        // 1. Bunny API für verfügbare Resolutions
         if ($libId && $bunnyKey) {
             $ch = curl_init("https://video.bunnycdn.com/library/{$libId}/videos/{$guid}");
             curl_setopt_array($ch, [CURLOPT_HTTPHEADER => ["AccessKey: {$bunnyKey}", "Accept: application/json"], CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 15]);
@@ -157,27 +159,43 @@ class TranscribeController
                     $available = array_map('trim', explode(',', $info['availableResolutions']));
                     $resolutions = array_values(array_unique(array_merge($available, $resolutions)));
                 }
-            } else { $errors[] = "Bunny-API:HTTP{$code}"; }
+            } elseif ($code === 404) {
+                return "Video nicht in Bunny Library {$libId} gefunden (GUID {$guid}).";
+            } else { $errors[] = "BunnyAPI:HTTP{$code}"; }
         }
 
-        // 2. HLS Playlist (iframe + video Host)
-        foreach (['iframe.mediadelivery.net', 'video.mediadelivery.net'] as $host) {
+        // Hosts mit Priorität: library-CDN zuerst, dann Fallbacks
+        $hosts = [];
+        if ($cdnHost) $hosts[] = $cdnHost;
+        $hosts[] = 'iframe.mediadelivery.net';
+        $hosts[] = 'video.mediadelivery.net';
+
+        $failures401or403 = 0; $totalAttempts = 0;
+
+        // 2. HLS + MP4 über alle Hosts / Resolutions
+        foreach ($hosts as $host) {
+            // HLS
             $err = $this->extractViaFfmpeg($ffmpeg, "https://{$host}/{$guid}/playlist.m3u8", $tmpFile);
+            $totalAttempts++;
             if ($err === null) return null;
-            if (stripos($err, '401') !== false || stripos($err, '403') !== false) $tokenAuthLikely = true;
-            $errors[] = "HLS@" . substr($host, 0, 6) . ":" . $err;
+            if (stripos($err, '401') !== false || stripos($err, '403') !== false) $failures401or403++;
+            $errors[] = "HLS@" . substr($host, 0, 14) . ":" . $err;
+
+            // MP4
+            foreach ($resolutions as $res) {
+                $err = $this->extractViaFfmpeg($ffmpeg, "https://{$host}/{$guid}/play_{$res}.mp4", $tmpFile);
+                $totalAttempts++;
+                if ($err === null) return null;
+                if (stripos($err, '401') !== false || stripos($err, '403') !== false) $failures401or403++;
+            }
         }
 
-        // 3. MP4 Fallback über alle Resolutions
-        foreach ($resolutions as $res) {
-            $err = $this->extractViaFfmpeg($ffmpeg, "https://iframe.mediadelivery.net/{$guid}/play_{$res}.mp4", $tmpFile);
-            if ($err === null) return null;
-            if (stripos($err, '401') !== false || stripos($err, '403') !== false) $tokenAuthLikely = true;
-        }
-
+        $tokenAuthLikely = $totalAttempts > 0 && ($failures401or403 / $totalAttempts) > 0.5;
         $hint = $tokenAuthLikely
-            ? 'Token-Authentication ist in der Bunny Library aktiv. Bitte im Bunny Dashboard → Stream → Library → Security → Token Authentication deaktivieren.'
-            : 'Prüfe in Bunny Library: "Allow Direct Play" + "Enable MP4 Fallback" müssen aktiv sein.';
+            ? 'Token-Authentication aktiv. Im Bunny Dashboard → Stream → Library → API → "Token Authentication" deaktivieren.'
+            : (!$cdnHost
+                ? 'CDN-Hostname fehlt in Integration (config_json.cdn_hostname, z.B. vz-xxx.b-cdn.net).'
+                : '"Allow Direct Play" + "Enable MP4 Fallback" in Bunny Library aktivieren.');
         $diag = $errors ? ' [' . implode(' | ', array_slice($errors, 0, 2)) . ']' : '';
         return 'Bunny Download fehlgeschlagen. ' . $hint . $diag;
     }
@@ -200,12 +218,12 @@ class TranscribeController
         $stderr = file_exists($errFile) ? file_get_contents($errFile) : '';
         @unlink($errFile);
 
-        if (stripos($stderr, '401') !== false) return '401 Unauthorized';
-        if (stripos($stderr, '403') !== false) return '403 Forbidden';
-        if (stripos($stderr, '404') !== false) return '404 NotFound';
+        if (stripos($stderr, '401') !== false) return '401';
+        if (stripos($stderr, '403') !== false) return '403';
+        if (stripos($stderr, '404') !== false) return '404';
         if (stripos($stderr, 'connection refused') !== false) return 'ConnRefused';
-        if (stripos($stderr, 'server returned') !== false && preg_match('/(\d{3})/', $stderr, $m)) return "HTTP{$m[1]}";
-        return 'ffmpeg-Exit' . $exit;
+        if (preg_match('/HTTP error (\d{3})/', $stderr, $m)) return "HTTP{$m[1]}";
+        return 'Exit' . $exit;
     }
 
     private function findFfmpeg(): ?string
@@ -245,7 +263,7 @@ class TranscribeController
         return trim($body);
     }
 
-    // ─── API-Keys ─────────────────────────────────────────────────────────────
+    // ─── API-Keys + Config ────────────────────────────────────────────────────
 
     private function getOpenAiKey(object $user): ?string
     {
@@ -257,14 +275,27 @@ class TranscribeController
         return getenv('OPENAI_API_KEY') ?: null;
     }
 
-    private function getBunnyKey(object $user): ?string
+    /** @return array{0:?string,1:?string,2:?string} [apiKey, cdnHostname, libraryId] */
+    private function getBunnyConfig(): array
     {
         $webappId = $GLOBALS['webapp_id'] ?? null;
         if ($webappId) {
-            $row = $this->db->queryOne("SELECT wai.api_key_enc FROM webapp_api_integrations wai JOIN api_providers ap ON ap.id = wai.provider_id WHERE wai.webapp_id = ? AND ap.slug = 'bunny' AND wai.active = 1 LIMIT 1", [$webappId]);
-            if ($row && !empty($row->api_key_enc)) { try { $k = EncryptionService::getInstance()->decryptSafe($row->api_key_enc); if ($k) return $k; } catch (\Exception $e) {} }
+            $row = $this->db->queryOne(
+                "SELECT wai.api_key_enc, wai.config_json FROM webapp_api_integrations wai
+                 JOIN api_providers ap ON ap.id = wai.provider_id
+                 WHERE wai.webapp_id = ? AND ap.slug = 'bunny' AND wai.active = 1 LIMIT 1",
+                [$webappId]
+            );
+            if ($row) {
+                $key = null;
+                if (!empty($row->api_key_enc)) {
+                    try { $key = EncryptionService::getInstance()->decryptSafe($row->api_key_enc); } catch (\Exception $e) {}
+                }
+                $cfg = is_string($row->config_json ?? null) ? (json_decode($row->config_json, true) ?: []) : ((array)($row->config_json ?? []));
+                return [$key, $cfg['cdn_hostname'] ?? null, isset($cfg['library_id']) ? (string)$cfg['library_id'] : null];
+            }
         }
-        return getenv('BUNNY_API_KEY') ?: null;
+        return [getenv('BUNNY_API_KEY') ?: null, null, null];
     }
 
     // ─── Helpers ─────────────────────────────────────────────────────────────
