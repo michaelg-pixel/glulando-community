@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — Admin Routes Loader v5.5
+ * glulando — Admin Routes Loader v5.6
+ * v5.6: + routes-admin-api-suggestions.php (API-Alternativen-Vorschlaege im Home)
  * v5.5: + routes-admin-repurpose.php (Content Upload & KI-Repurposing)
  * v5.4: + routes-admin-pptx-course.php (PPTX-Upload Kurs-Wizard)
  * v5.3: + routes-admin-communities.php (Community-Panel fuer Admin Home)
@@ -25,5 +26,6 @@ return function ($router) {
         (require $dir . '/routes-admin-communities.php')($r);
         (require $dir . '/routes-admin-pptx-course.php')($r);
         (require $dir . '/routes-admin-repurpose.php')($r);
+        (require $dir . '/routes-admin-api-suggestions.php')($r);
     }, [new AuthMiddleware(), RoleMiddleware::admin()]);
 };
