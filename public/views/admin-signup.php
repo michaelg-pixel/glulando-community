@@ -1,11 +1,12 @@
 <?php
 /**
- * glulando — Admin-Signup Standalone Page v1.0
+ * glulando — Admin-Signup Standalone Page v1.1
+ * v1.1: FIX Legal-Links: /api/v1/legal/* (JSON) -> /legal/* (SPA-Route mit lesbarer HTML-Ansicht)
+ *       FIX AVV-Pfad: av-vertrag -> avv (korrekter Typ laut ComplianceController::legalPage)
+ * v1.0: Initial — Standalone Admin-Signup mit Subdomain-Live-Check
  * Route: app.glulando.de/signup  (auch /admin/signup)
  * Backend: POST /api/v1/auth/signup-admin
  *          GET  /api/v1/auth/check-subdomain?subdomain=xxx
- * Design: identisch zu Member-Registrierung auf community.glulando.de,
- *         + Community-Name + Subdomain-Feld mit Live-Check.
  * HINWEIS: Nutzt eigene JS-Datei `admin-signup-page.js` — NICHT `admin-signup.js`
  *          (letztere ist SPA-Route, nicht Standalone).
  */
@@ -118,9 +119,9 @@ h2{font-size:26px;font-weight:800;margin:0 0 8px;letter-spacing:-.4px}
 
     <div class="consent">
       <div class="hd">EINWILLIGUNGEN</div>
-      <label class="ck"><input type="checkbox" name="accept_tos" required><span>Ich akzeptiere die <a href="/api/v1/legal/agb" target="_blank" rel="noopener">AGB</a>.</span></label>
-      <label class="ck"><input type="checkbox" name="accept_privacy" required><span>Ich stimme der <a href="/api/v1/legal/datenschutz" target="_blank" rel="noopener">Datenschutzerkl&auml;rung</a> zu.</span></label>
-      <label class="ck"><input type="checkbox" name="accept_dpa" required><span>Ich akzeptiere den <a href="/api/v1/legal/av-vertrag" target="_blank" rel="noopener">Auftragsverarbeitungsvertrag (AVV)</a>.</span></label>
+      <label class="ck"><input type="checkbox" name="accept_tos" required><span>Ich akzeptiere die <a href="/legal/agb" target="_blank" rel="noopener">AGB</a>.</span></label>
+      <label class="ck"><input type="checkbox" name="accept_privacy" required><span>Ich stimme der <a href="/legal/datenschutz" target="_blank" rel="noopener">Datenschutzerkl&auml;rung</a> zu.</span></label>
+      <label class="ck"><input type="checkbox" name="accept_dpa" required><span>Ich akzeptiere den <a href="/legal/avv" target="_blank" rel="noopener">Auftragsverarbeitungsvertrag (AVV)</a>.</span></label>
       <label class="ck"><input type="checkbox" name="accept_newsletter"><span>News und Produkt-Updates per E-Mail <small>(optional)</small></span></label>
     </div>
 
@@ -130,6 +131,6 @@ h2{font-size:26px;font-weight:800;margin:0 0 8px;letter-spacing:-.4px}
   </form>
 </main>
 
-<script src="/assets/js/admin-signup-page.js?v=20260417-v001" defer></script>
+<script src="/assets/js/admin-signup-page.js?v=20260417-v002" defer></script>
 </body>
 </html>
