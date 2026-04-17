@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Auth Controller v4.0
+ * glulando.de — Auth Controller v4.1
+ * v4.1: + ai_consent Logging (ai_disclosure + ai_profiling) bei Member-Registrierung
  * v4.0: DOUBLE OPT-IN — register() erstellt User mit email_verified_at=NULL,
  *       generiert Token, versendet Verify-Mail. Credits/Membership/Welcome-Mail
  *       werden erst bei confirmToken() vergeben (via DoubleOptinService).
@@ -39,7 +40,7 @@ class AuthController
     }
 
     /**
-     * v4.0: Double Opt-in Member Registration.
+     * v4.1: Double Opt-in Member Registration + AI Consent Logging.
      * User wird angelegt mit email_verified_at=NULL + Verification-Token.
      * KEINE Credits, KEINE Membership, KEINE Welcome-Mail, KEIN Auto-Login —
      * das passiert alles erst in DoubleOptinService::confirmToken().
@@ -111,6 +112,12 @@ class AuthController
         if ($pushOptin) {
             // Consent nur vormerken — eigentliche Push-Subscription erfolgt nach Verify
             $this->db->insert("INSERT INTO consent_log (user_id, tenant_id, consent_type, version, action, ip_address, user_agent) VALUES (?, ?, 'push', '1.0', 'accepted', ?, ?)", [$userId, $webapp->tenant_id, $regIp, $ua]);
+        }
+
+        // v4.1: KI-Consent (AI Disclosure + Profiling)
+        if (!empty($input['ai_consent'])) {
+            $this->db->insert("INSERT INTO consent_log (user_id, tenant_id, consent_type, version, action, ip_address, user_agent) VALUES (?, ?, 'ai_disclosure', '1.0', 'accepted', ?, ?)", [$userId, $webapp->tenant_id, $regIp, $ua]);
+            $this->db->insert("INSERT INTO consent_log (user_id, tenant_id, consent_type, version, action, ip_address, user_agent) VALUES (?, ?, 'ai_profiling', '1.0', 'accepted', ?, ?)", [$userId, $webapp->tenant_id, $regIp, $ua]);
         }
 
         // Ref-Code in Cookie zwischenspeichern — wird beim Verify getrackt (kein Fraud durch Nicht-Bestaetigung)
