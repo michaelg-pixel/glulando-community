@@ -1,6 +1,13 @@
 <?php
 /**
- * glulando.de — Member Digistore24 Webhook Controller v2.7
+ * glulando.de — Member Digistore24 Webhook Controller v2.8
+ * v2.8: FIX IPN-Passphrase-Lookup. Alter Code las aus nicht existierender
+ *       Column webapp_api_integrations.slug -> Query schlug fehl, Fallback
+ *       auf leere Passphrase, Signatur-Pruefung wurde still uebersprungen.
+ *       Neuer Code liest aus platform_settings mit Prio-Reihenfolge:
+ *         1) digistore_ipn_passphrase_w{webappId}  (pro Community)
+ *         2) digistore_ipn_passphrase               (global/SuperAdmin)
+ *         3) DIGISTORE_IPN_PASSWORD env             (Fallback)
  * v2.7: + AI Learning Path Kauf/Refund (custom=lp_{id})
  * v2.6: Fix Idempotenz — Event-Typ im Dedup-Key (payment/refund gleiche order_id)
  * v2.5: Fix Refund-Edge-Case — Fallback via order_id in course_enrollments
@@ -11,6 +18,7 @@
  * v2.0: + Credit-Paket-Kauf via DS24
  *
  * POST /api/v1/webhooks/digistore24/member
+ * POST /webhooks/digistore24  (alias, kuerzere URL fuer Digistore-Admin)
  */
 
 namespace Glulando\Controllers;
@@ -243,14 +251,50 @@ class MemberDigistoreController
         try { (new MailService())->send($user->email, $subject, $body); } catch (\Throwable $e) { error_log("[MemberDS24] Mail-Fehler: " . $e->getMessage()); }
     }
 
+    /**
+     * v2.8: IPN-Passphrase-Lookup korrigiert.
+     * Alter Bug: SELECT ... WHERE slug='digistore24_ipn' -> Column existiert nicht.
+     * Neuer Lookup in Prio-Reihenfolge:
+     *   1) platform_settings.digistore_ipn_passphrase_w{webappId} (pro Community)
+     *   2) platform_settings.digistore_ipn_passphrase             (global)
+     *   3) ENV DIGISTORE_IPN_PASSWORD                              (Fallback)
+     * Wenn keine Passphrase gesetzt: Warnung im Log, Webhook wird akzeptiert
+     * (ermoeglicht Test-Setup; fuer Production muss eine Passphrase gesetzt sein).
+     */
     private function verifyIpn(array $data, int $webappId): bool
     {
         $ipnPassword = '';
-        try { $row = $this->db->queryOne("SELECT api_value FROM webapp_api_integrations WHERE webapp_id = ? AND slug = 'digistore24_ipn'", [$webappId]); if ($row && !empty($row->api_value)) { $ipnPassword = \Glulando\Services\EncryptionService::decrypt($row->api_value); } } catch (\Throwable $e) {}
+        try {
+            $row = $this->db->queryOne(
+                "SELECT `value` FROM platform_settings WHERE `key` = ?",
+                ['digistore_ipn_passphrase_w' . $webappId]
+            );
+            if ($row && !empty($row->value)) $ipnPassword = (string)$row->value;
+
+            if (empty($ipnPassword)) {
+                $row = $this->db->queryOne(
+                    "SELECT `value` FROM platform_settings WHERE `key` = 'digistore_ipn_passphrase'"
+                );
+                if ($row && !empty($row->value)) $ipnPassword = (string)$row->value;
+            }
+        } catch (\Throwable $e) {
+            error_log("[MemberDS24] IPN-Settings-Lookup Fehler: " . $e->getMessage());
+        }
+
         if (empty($ipnPassword)) $ipnPassword = getenv('DIGISTORE_IPN_PASSWORD') ?: '';
-        if (empty($ipnPassword)) return true;
-        $shaSign = $data['sha_sign'] ?? ''; unset($data['sha_sign']); ksort($data);
-        $signString = ''; foreach ($data as $key => $value) { if ($value !== '') $signString .= strtoupper($key) . '=' . $value . $ipnPassword; }
+
+        if (empty($ipnPassword)) {
+            error_log("[MemberDS24] WARN: Keine IPN-Passphrase konfiguriert - Signatur-Pruefung uebersprungen (webapp_id={$webappId}). Setze sie in platform_settings.digistore_ipn_passphrase fuer Production!");
+            return true;
+        }
+
+        $shaSign = $data['sha_sign'] ?? '';
+        unset($data['sha_sign']);
+        ksort($data);
+        $signString = '';
+        foreach ($data as $key => $value) {
+            if ($value !== '') $signString .= strtoupper($key) . '=' . $value . $ipnPassword;
+        }
         return hash_equals(strtoupper(sha1($signString)), strtoupper($shaSign));
     }
 
