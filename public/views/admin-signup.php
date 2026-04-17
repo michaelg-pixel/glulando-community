@@ -1,0 +1,134 @@
+<?php
+/**
+ * glulando — Admin-Signup Standalone Page v1.0
+ * Route: app.glulando.de/signup  (auch /admin/signup)
+ * Backend: POST /api/v1/auth/signup-admin
+ *          GET  /api/v1/auth/check-subdomain?subdomain=xxx
+ * Design: identisch zu Member-Registrierung auf community.glulando.de,
+ *         + Community-Name + Subdomain-Feld mit Live-Check.
+ */
+$csrf = $_COOKIE['gl_csrf'] ?? '';
+$proto = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
+?>
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b0b0b">
+<meta name="robots" content="noindex,nofollow">
+<title>Community starten &mdash; Glulando</title>
+<link rel="icon" href="/favicon.ico">
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;padding:0;background:#f4f5f7;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;color:#111;line-height:1.5;-webkit-font-smoothing:antialiased}
+a{color:#111;text-decoration:underline;text-underline-offset:2px}
+.hero{background:#0b0b0b;color:#fff;padding:28px 22px 36px;border-radius:0 0 6px 6px}
+.hero .logo{width:44px;height:44px;border-radius:10px;background:#1a1a1a;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:22px;margin-bottom:18px;color:#fff}
+.hero h1{font-size:30px;line-height:1.15;margin:0 0 10px;font-weight:800;letter-spacing:-.5px}
+.hero p{margin:0;color:#c9c9c9;font-size:15px;max-width:520px}
+main{max-width:560px;margin:0 auto;padding:26px 22px 80px}
+h2{font-size:26px;font-weight:800;margin:0 0 8px;letter-spacing:-.4px}
+.sub{color:#555;font-size:15px;margin:0 0 22px}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.fld{margin:0 0 10px}
+.fld input[type=text],.fld input[type=email],.fld input[type=password]{width:100%;padding:14px 14px;border:1px solid #d6d8db;border-radius:12px;font-size:16px;background:#fff;color:#111;outline:none;transition:border-color .15s,box-shadow .15s}
+.fld input:focus{border-color:#111;box-shadow:0 0 0 3px rgba(0,0,0,.06)}
+.fld input::placeholder{color:#8a8e94}
+.sd-wrap{display:flex;align-items:stretch;border:1px solid #d6d8db;border-radius:12px;background:#fff;overflow:hidden;transition:border-color .15s,box-shadow .15s}
+.sd-wrap:focus-within{border-color:#111;box-shadow:0 0 0 3px rgba(0,0,0,.06)}
+.sd-wrap input{flex:1;border:none;padding:14px 12px;font-size:16px;background:transparent;outline:none;min-width:0}
+.sd-wrap .suffix{display:flex;align-items:center;padding:0 14px;background:#f4f5f7;color:#555;font-size:14px;border-left:1px solid #e5e7eb;white-space:nowrap}
+.sd-status{font-size:13px;min-height:18px;margin:-4px 0 10px;padding:0 4px;color:#6b7280}
+.sd-status.ok{color:#137f3b}
+.sd-status.err{color:#c1271b}
+.sd-status.loading{color:#6b7280}
+.consent{background:#f4f5f7;border:1px solid #e5e7eb;border-radius:14px;padding:16px 16px 6px;margin:14px 0 18px}
+.consent .hd{font-size:11px;font-weight:700;letter-spacing:1px;color:#6b7280;margin-bottom:10px}
+.ck{display:flex;gap:12px;align-items:flex-start;padding:8px 0;font-size:14px;color:#1f2428;cursor:pointer}
+.ck input{margin:2px 0 0;width:18px;height:18px;accent-color:#111;flex-shrink:0}
+.ck span small{color:#6b7280;font-weight:400}
+.btn{display:block;width:100%;padding:16px;border:none;border-radius:14px;background:#0b0b0b;color:#fff;font-size:16px;font-weight:700;cursor:pointer;transition:transform .08s,background .15s}
+.btn:hover{background:#1e1e1e}
+.btn:active{transform:scale(.99)}
+.btn:disabled{background:#9aa0a6;cursor:not-allowed;transform:none}
+.err-box{background:#fde8e6;border:1px solid #f5b7b1;color:#a31d13;padding:12px 14px;border-radius:12px;font-size:14px;margin:0 0 14px;display:none}
+.err-box.show{display:block}
+.alt{text-align:center;margin:18px 0 0;font-size:14px;color:#6b7280}
+.alt a{color:#0b0b0b;font-weight:600}
+.hint{display:flex;gap:8px;padding:12px 14px;background:#eef5ff;border:1px solid #cfe0ff;border-radius:12px;margin:0 0 16px;font-size:13px;color:#1a3f7a;line-height:1.5}
+.hint b{font-weight:700;word-break:break-all}
+@media (min-width:720px){
+  .hero{padding:40px 40px 48px;border-radius:0 0 12px 12px;max-width:700px;margin:24px auto 0}
+  .hero h1{font-size:36px}
+  main{padding:30px 40px 80px}
+}
+@media (max-width:380px){
+  .row2{grid-template-columns:1fr}
+  .hero h1{font-size:26px}
+  .sd-wrap .suffix{padding:0 10px;font-size:13px}
+}
+</style>
+</head>
+<body>
+<header class="hero">
+  <div class="logo">G</div>
+  <h1>Starte deine eigene Community.</h1>
+  <p>Erstelle dein Glulando-Business mit eigener Subdomain &mdash; in unter 2 Minuten.</p>
+</header>
+
+<main>
+  <h2>Admin-Konto erstellen</h2>
+  <p class="sub">Du bekommst sofort deine eigene Community-Seite mit Admin-Zugang, KI-Agent und allen Features.</p>
+
+  <div class="hint">
+    <span>&#x2139;&#xFE0F;</span>
+    <span>Deine Community ist danach unter <b id="sd-preview">deine-community.glulando.de</b> erreichbar.</span>
+  </div>
+
+  <div class="err-box" id="err"></div>
+
+  <form id="admin-signup" novalidate autocomplete="on">
+    <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf, ENT_QUOTES) ?>">
+
+    <div class="row2">
+      <div class="fld"><input type="text" name="first_name" placeholder="Vorname" autocomplete="given-name" required></div>
+      <div class="fld"><input type="text" name="last_name" placeholder="Nachname" autocomplete="family-name" required></div>
+    </div>
+
+    <div class="fld">
+      <input type="text" name="community_name" placeholder="Community-Name (z.&nbsp;B. Lars Fitness)" required maxlength="80" autocomplete="organization">
+    </div>
+
+    <div class="fld">
+      <div class="sd-wrap">
+        <input type="text" name="subdomain" id="sd-input" placeholder="deine-community" autocomplete="off" autocapitalize="none" spellcheck="false" pattern="[a-z0-9-]{3,30}" required maxlength="30" inputmode="url">
+        <span class="suffix">.glulando.de</span>
+      </div>
+    </div>
+    <div class="sd-status" id="sd-status">3&ndash;30 Zeichen, nur a&ndash;z, 0&ndash;9 und Bindestrich.</div>
+
+    <div class="fld">
+      <input type="email" name="email" placeholder="E-Mail-Adresse" autocomplete="email" required>
+    </div>
+    <div class="fld">
+      <input type="password" name="password" placeholder="Passwort (mind. 8 Zeichen)" autocomplete="new-password" minlength="8" required>
+    </div>
+
+    <div class="consent">
+      <div class="hd">EINWILLIGUNGEN</div>
+      <label class="ck"><input type="checkbox" name="accept_tos" required><span>Ich akzeptiere die <a href="/agb" target="_blank" rel="noopener">AGB</a>.</span></label>
+      <label class="ck"><input type="checkbox" name="accept_privacy" required><span>Ich stimme der <a href="/datenschutz" target="_blank" rel="noopener">Datenschutzerkl&auml;rung</a> zu.</span></label>
+      <label class="ck"><input type="checkbox" name="accept_dpa" required><span>Ich akzeptiere den <a href="/avv" target="_blank" rel="noopener">Auftragsverarbeitungsvertrag (AVV)</a>.</span></label>
+      <label class="ck"><input type="checkbox" name="accept_newsletter"><span>News und Produkt-Updates per E-Mail <small>(optional)</small></span></label>
+    </div>
+
+    <button type="submit" class="btn" id="btn">Community starten</button>
+
+    <p class="alt">Bereits registriert? <a href="/login">Zum Login</a></p>
+  </form>
+</main>
+
+<script src="/assets/js/admin-signup.js?v=20260417-v001" defer></script>
+</body>
+</html>
