@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Cron Runner v5.0
+ * glulando.de — Cron Runner v5.1
+ * v5.1: + ApiBudgetTracker (daily) — monatliche Kosten-Projektion + Budget-Alerts
  * v5.0: + API-Suggestions Spike-Check (hourly) — ad-hoc Scan bei ungewoehnlicher Nutzung
  * v4.9: + API-Suggestions Scan (daily) — ApiAlternativeEngine findet guenstigere Provider
  * v4.8: + GroupInvite Follow-Ups (hourly) + Cleanup (daily)
@@ -83,7 +84,7 @@ if ($mode === 'hourly') {
     runCourseEngagement();
     runProactiveSalesPosts();
     runGroupInviteFollowUps();
-    runApiSpikeCheck(); // v5.0: ad-hoc scan bei Nutzungs-Spikes
+    runApiSpikeCheck();
 }
 
 if ($mode === 'daily') {
@@ -98,6 +99,7 @@ if ($mode === 'daily') {
     runContentMetricsCollector();
     runGcAutopilot();
     runApiSuggestionsScan();
+    runApiBudgetTracker(); // v5.1
     $cleaned = $db->execute("DELETE FROM comment_auto_reply_queue WHERE created_at < DATE_SUB(NOW(), INTERVAL 7 DAY) AND status IN ('done','skipped','failed')");
     echo "  Auto-Reply Queue: {$cleaned} alte Eintraege\n";
     $bClean = $db->execute("DELETE FROM behavioral_notifications_sent WHERE sent_at < DATE_SUB(NOW(), INTERVAL 90 DAY)");
@@ -121,9 +123,11 @@ if ($mode === 'daily') {
     if ($scClean) echo "  SalesConversion Cleanup: {$scClean} alte Eintraege\n";
     $apiClean = $db->execute("UPDATE api_suggestions SET status='expired' WHERE status='pending' AND created_at < DATE_SUB(NOW(), INTERVAL 60 DAY)");
     if ($apiClean) echo "  API-Suggestions Expire: {$apiClean} Eintraege\n";
-    // v5.0: Quality-Feedback Cleanup nach 180 Tagen
     $qfClean = $db->execute("DELETE FROM ai_quality_feedback WHERE created_at < DATE_SUB(NOW(), INTERVAL 180 DAY)");
     if ($qfClean) echo "  Quality-Feedback Cleanup: {$qfClean} Eintraege\n";
+    // v5.1: Budget-Snapshots aelter als 12 Monate loeschen
+    $bgClean = $db->execute("DELETE FROM api_budget_tracking WHERE period_month < DATE_FORMAT(DATE_SUB(NOW(), INTERVAL 12 MONTH), '%Y-%m')");
+    if ($bgClean) echo "  Budget-Snapshots Cleanup: {$bgClean} Eintraege\n";
     runSalesChatCleanup();
     cleanupGroupInvitations();
 }
@@ -134,6 +138,7 @@ echo "  Fertig.\n";
 // ═══ Funktionen ═══
 function runApiSuggestionsScan(): void { try { $svc = new \Glulando\Services\ApiAlternativeEngine(); $stats = $svc->runForAll(); echo "  API-Suggestions: {$stats['webapps_scanned']} gescannt, {$stats['suggestions_created']} neue Vorschlaege, {$stats['errors']} Fehler\n"; } catch (\Throwable $e) { echo "  API-Suggestions Error: " . $e->getMessage() . "\n"; } }
 function runApiSpikeCheck(): void { $hour = (int)date('G'); if ($hour < 8 || $hour > 22) return; try { $svc = new \Glulando\Services\ApiAlternativeEngine(); $stats = $svc->checkSpikes(); if ($stats['spikes_triggered'] > 0) echo "  API-Spike-Check: {$stats['spikes_triggered']} neue Vorschlaege von {$stats['scanned']} gescannten Tenants\n"; } catch (\Throwable $e) { echo "  API-Spike-Check Error: " . $e->getMessage() . "\n"; } }
+function runApiBudgetTracker(): void { try { $svc = new \Glulando\Services\ApiBudgetTracker(); $stats = $svc->runForAll(); echo "  Budget-Tracker: {$stats['webapps']} Tenants, {$stats['updated']} Snapshots, {$stats['alerted']} Alerts, {$stats['errors']} Fehler\n"; } catch (\Throwable $e) { echo "  Budget-Tracker Error: " . $e->getMessage() . "\n"; } }
 function runGcReminders(): void { try { $svc = new \Glulando\Services\GroupCoachingLiveService(); $stats = $svc->processReminders(); if ($stats['sent'] > 0 || $stats['failed'] > 0) echo "  GC-Reminder: {$stats['sent']} sent, {$stats['failed']} failed\n"; } catch (\Throwable $e) { echo "  GC-Reminder Error: " . $e->getMessage() . "\n"; } }
 function runAccountabilityPartner(): void { $hour = (int)date('G'); if ($hour < 8 || $hour > 10) return; try { $svc = new \Glulando\Services\AccountabilityPartnerService(); $stats = $svc->runDaily(); if ($stats['sent'] > 0) echo "  Accountability: {$stats['sent']} sent, {$stats['skipped']} skipped\n"; } catch (\Throwable $e) { echo "  Accountability Error: " . $e->getMessage() . "\n"; } }
 function runReferralFraudCheck(): void { try { $svc = new \Glulando\Services\ReferralFraudService(); $stats = $svc->cronProcessPending(); if ($stats['granted'] > 0 || $stats['blocked'] > 0) echo "  Referral-Fraud: {$stats['granted']} granted, {$stats['blocked']} blocked\n"; } catch (\Throwable $e) { echo "  Referral-Fraud Error: " . $e->getMessage() . "\n"; } }
