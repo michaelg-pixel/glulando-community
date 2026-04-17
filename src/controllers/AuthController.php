@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando.de — Auth Controller v4.2
+ * glulando.de — Auth Controller v4.3
+ * v4.3: + UTM-Parameter (source/medium/campaign) in register() gespeichert
+ *       + trackReferral() jetzt auch bei Member-Registrierung (nicht nur signupAdmin)
  * v4.2: FIX audit_log column: user_id → admin_user_id (register + signupAdmin)
  * v4.1: + ai_consent Logging (ai_disclosure + ai_profiling) bei Member-Registrierung
  * v4.0: DOUBLE OPT-IN — register() erstellt User mit email_verified_at=NULL
@@ -72,9 +74,14 @@ class AuthController
         $pushOptin = !empty($input['push_optin']);
         $marketingOptin = !empty($input['marketing_optin']);
 
+        // v4.3: UTM-Parameter aus Input (Frontend liefert aus URL-Query oder gespeichertem Cookie)
+        $utmSource   = (isset($input['utm_source'])   && $input['utm_source']   !== '') ? mb_substr(trim((string)$input['utm_source']),   0, 100) : null;
+        $utmMedium   = (isset($input['utm_medium'])   && $input['utm_medium']   !== '') ? mb_substr(trim((string)$input['utm_medium']),   0, 100) : null;
+        $utmCampaign = (isset($input['utm_campaign']) && $input['utm_campaign'] !== '') ? mb_substr(trim((string)$input['utm_campaign']), 0, 100) : null;
+
         $userId = $this->db->insert(
-            "INSERT INTO users (tenant_id, email, password, name, first_name, last_name, role, access_level, status, email_verified_at, tos_accepted_at, registration_ip, signup_webapp_id, created_at) VALUES (?, ?, ?, ?, ?, ?, 'free', 'free', 'active', NULL, NOW(), ?, ?, NOW())",
-            [$webapp->tenant_id, $email, $this->auth->hashPassword($input['password']), $name, $firstName, $lastName, $regIp, $webapp->id]
+            "INSERT INTO users (tenant_id, email, password, name, first_name, last_name, role, access_level, status, email_verified_at, tos_accepted_at, registration_ip, signup_webapp_id, signup_utm_source, signup_utm_medium, signup_utm_campaign, created_at) VALUES (?, ?, ?, ?, ?, ?, 'free', 'free', 'active', NULL, NOW(), ?, ?, ?, ?, ?, NOW())",
+            [$webapp->tenant_id, $email, $this->auth->hashPassword($input['password']), $name, $firstName, $lastName, $regIp, $webapp->id, $utmSource, $utmMedium, $utmCampaign]
         );
 
         $ua = mb_substr($_SERVER['HTTP_USER_AGENT'] ?? '', 0, 500);
@@ -95,6 +102,9 @@ class AuthController
         if (!empty($input['ref_code']) && empty($_COOKIE['gl_ref'])) {
             setcookie('gl_ref', trim($input['ref_code']), time() + 2592000, '/', '.glulando.de', true, true);
         }
+
+        // v4.3: Affiliate-Tracking auch bei Member-Registrierung (war vorher nur in signupAdmin)
+        try { $this->trackReferral($userId, (int)$webapp->id, $input['ref_code'] ?? null); } catch (\Throwable $e) { error_log("[Register] Referral tracking failed: " . $e->getMessage()); }
 
         $optin = new DoubleOptinService();
         $optin->createToken($userId);
