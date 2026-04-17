@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — SuperAdmin Routes v8
+ * glulando — SuperAdmin Routes v9
+ * v9: + API Intelligence (cross-tenant stats)
  * v8: + Provider Routing (GET/PATCH/POST/DELETE)
  * v7: + GET affiliates/fraud-stats
  */
@@ -15,6 +16,7 @@ use Glulando\Controllers\SupportController;
 use Glulando\Controllers\TutorialVideoController;
 use Glulando\Controllers\PayoutController;
 use Glulando\Controllers\ProviderRoutingController;
+use Glulando\Controllers\SuperadminApiIntelligenceController;
 use Glulando\Middleware\AuthMiddleware;
 use Glulando\Middleware\RoleMiddleware;
 
@@ -57,6 +59,12 @@ return function ($router) {
         $r->patch('/provider-routing', [ProviderRoutingController::class, 'update']);
         $r->post('/provider-routing', [ProviderRoutingController::class, 'create']);
         $r->delete('/provider-routing/{id}', [ProviderRoutingController::class, 'delete']);
+
+        // API Intelligence (cross-tenant) — v9
+        $r->get('/api-intelligence/overview', [SuperadminApiIntelligenceController::class, 'overview']);
+        $r->get('/api-intelligence/providers', [SuperadminApiIntelligenceController::class, 'providers']);
+        $r->get('/api-intelligence/tenants', [SuperadminApiIntelligenceController::class, 'tenants']);
+        $r->get('/api-intelligence/trends', [SuperadminApiIntelligenceController::class, 'trends']);
 
         // Settings
         $r->get('/settings', [SuperAdminController::class, 'settings']);
