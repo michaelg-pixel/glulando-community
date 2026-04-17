@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando.de — Application Entry Point v2.1
+ * glulando.de — Application Entry Point v3.0
+ * v3.0: Host-Routing + 301-Redirects für Subdomain-Migration
+ *       app.glulando.de/ → /admin/home
+ *       glulando.de/admin/* → app.glulando.de/admin/*
+ *       glulando.de/superadmin/* → app.glulando.de/superadmin/*
+ *       glulando.de/dashboard* → community.glulando.de/dashboard*
  * v2.1: FIX cross-tenant webinar SSR — webapp_id filter added
  * v2.0: + SEO-optimierte Standalone-Seiten fuer /p/{slug} (kein SPA-Overhead)
  *       + SSR-Dispatch fuer /w/{slug} und /join
@@ -80,9 +85,50 @@ if (str_starts_with($requestPath, '/uploads/')) {
     exit;
 }
 
-// Hauptdomain → Coming Soon NUR auf Root-Pfad "/"
-$host = $_SERVER['HTTP_HOST'] ?? '';
+// ══════════════════════════════════════════════════════════════════
+// v3.0: SUBDOMAIN-ROUTING + 301-REDIRECTS
+// ══════════════════════════════════════════════════════════════════
+$host = strtolower($_SERVER['HTTP_HOST'] ?? '');
 $path = $requestPath;
+
+// Port entfernen falls vorhanden
+if (str_contains($host, ':')) {
+    $host = explode(':', $host)[0];
+}
+
+// ── glulando.de/admin/* → app.glulando.de/admin/* (301) ──
+if (($host === 'glulando.de' || $host === 'www.glulando.de') && str_starts_with($path, '/admin')) {
+    $qs = $_SERVER['QUERY_STRING'] ?? '';
+    $target = 'https://app.glulando.de' . $uri;
+    header('Location: ' . $target, true, 301);
+    exit;
+}
+
+// ── glulando.de/superadmin/* → app.glulando.de/superadmin/* (301) ──
+if (($host === 'glulando.de' || $host === 'www.glulando.de') && str_starts_with($path, '/superadmin')) {
+    header('Location: https://app.glulando.de' . $uri, true, 301);
+    exit;
+}
+
+// ── glulando.de/dashboard* → community.glulando.de/dashboard* (301) ──
+if (($host === 'glulando.de' || $host === 'www.glulando.de') && str_starts_with($path, '/dashboard')) {
+    header('Location: https://community.glulando.de' . $uri, true, 301);
+    exit;
+}
+
+// ── app.glulando.de/ → /admin/home (302, da Login-Status variabel) ──
+if ($host === 'app.glulando.de' && ($path === '/' || $path === '')) {
+    header('Location: /admin/home', true, 302);
+    exit;
+}
+
+// ── app.glulando.de/register|/signup → /admin/signup (302) ──
+if ($host === 'app.glulando.de' && in_array($path, ['/register', '/signup'])) {
+    header('Location: /admin/signup', true, 302);
+    exit;
+}
+
+// Hauptdomain → Coming Soon NUR auf Root-Pfad "/"
 if (($host === 'glulando.de' || $host === 'www.glulando.de') && $path === '/') {
     require __DIR__ . '/views/coming-soon.php';
     exit;
