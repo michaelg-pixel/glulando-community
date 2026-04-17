@@ -1,8 +1,9 @@
 <?php
 /**
- * glulando.de — ApiSuggestionController v1.0
- * API-Optimierungsvorschlaege: Liste holen + Aktionen (accept, dismiss, snooze).
- * "Accept" = Provider-Routing anpassen (setze neuen Provider als priority=1).
+ * glulando.de — ApiSuggestionController v1.1
+ * v1.1: FIX apply() - writes directly to webapp_ai_settings.provider_* columns
+ *        (no settings_json field exists; maps function_key to column)
+ * v1.0: Initial
  */
 namespace Glulando\Controllers;
 
@@ -13,9 +14,20 @@ class ApiSuggestionController
 {
     private Database $db;
 
+    // function_key -> column name in webapp_ai_settings
+    private const FN_COLUMN_MAP = [
+        'chat'     => 'provider_coaching',
+        'coaching' => 'provider_coaching',
+        'content'  => 'provider_content',
+        'analysis' => 'provider_content',
+        'support'  => 'provider_support',
+        'image'    => 'provider_image',
+        'voice'    => 'provider_voice',
+    ];
+
     public function __construct() { $this->db = Database::getInstance(); }
 
-    /** GET /api/admin/api-suggestions — active suggestions for current webapp */
+    /** GET /api/admin/api-suggestions */
     public function index(): void
     {
         $wid = $this->wid();
@@ -24,8 +36,7 @@ class ApiSuggestionController
                     function_key, title, reason, estimated_savings_eur, confidence,
                     payload_json, status, created_at
              FROM api_suggestions
-             WHERE webapp_id = ?
-               AND status = 'pending'
+             WHERE webapp_id = ? AND status = 'pending'
                AND (snooze_until IS NULL OR snooze_until <= CURDATE())
              ORDER BY estimated_savings_eur DESC, id DESC LIMIT 10",
             [$wid]
@@ -35,31 +46,27 @@ class ApiSuggestionController
             unset($r->payload_json);
             $r->current_provider_name = $this->providerName($r->current_provider);
             $r->suggested_provider_name = $this->providerName($r->suggested_provider);
+            $r->can_auto_apply = isset(self::FN_COLUMN_MAP[$r->function_key ?? '']);
         }
         Response::success(['suggestions' => $rows ?: []]);
     }
 
-    /** POST /api/admin/api-suggestions/{id}/dismiss — user said "no thanks" */
+    /** POST /api/admin/api-suggestions/{id}/dismiss */
     public function dismiss(array $params = []): void
     {
         $id = (int)($params['id'] ?? 0);
         $wid = $this->wid();
-        $s = $this->load($id, $wid);
-        if (!$s) { Response::error('Vorschlag nicht gefunden.', 404); return; }
-        $this->db->execute(
-            "UPDATE api_suggestions SET status='dismissed', acted_at=NOW() WHERE id=?",
-            [$id]
-        );
+        if (!$this->load($id, $wid)) { Response::error('Vorschlag nicht gefunden.', 404); return; }
+        $this->db->execute("UPDATE api_suggestions SET status='dismissed', acted_at=NOW() WHERE id=?", [$id]);
         Response::success(null, 'Vorschlag abgelehnt.');
     }
 
-    /** POST /api/admin/api-suggestions/{id}/snooze — remind me in 14 days */
+    /** POST /api/admin/api-suggestions/{id}/snooze */
     public function snooze(array $params = []): void
     {
         $id = (int)($params['id'] ?? 0);
         $wid = $this->wid();
-        $s = $this->load($id, $wid);
-        if (!$s) { Response::error('Vorschlag nicht gefunden.', 404); return; }
+        if (!$this->load($id, $wid)) { Response::error('Vorschlag nicht gefunden.', 404); return; }
         $this->db->execute(
             "UPDATE api_suggestions SET status='snoozed', snooze_until=DATE_ADD(CURDATE(), INTERVAL 14 DAY), acted_at=NOW() WHERE id=?",
             [$id]
@@ -67,7 +74,7 @@ class ApiSuggestionController
         Response::success(null, 'Erinnere in 14 Tagen.');
     }
 
-    /** POST /api/admin/api-suggestions/{id}/apply — execute the swap */
+    /** POST /api/admin/api-suggestions/{id}/apply */
     public function apply(array $params = []): void
     {
         $id = (int)($params['id'] ?? 0);
@@ -79,8 +86,13 @@ class ApiSuggestionController
             Response::error('Vorschlag kann nicht automatisch angewendet werden.', 422);
             return;
         }
+        $column = self::FN_COLUMN_MAP[$s->function_key] ?? null;
+        if (!$column) {
+            Response::error('Funktion ' . $s->function_key . ' kann nicht automatisch umgestellt werden.', 422);
+            return;
+        }
 
-        // Check that tenant has the suggested provider integrated & active
+        // Check integration exists + active for suggested provider
         $hasKey = $this->db->queryOne(
             "SELECT wi.id FROM webapp_api_integrations wi
              JOIN api_providers p ON p.id = wi.provider_id
@@ -92,49 +104,46 @@ class ApiSuggestionController
             return;
         }
 
-        // The swap: route this tenant's function to suggested provider.
-        // We do NOT mutate the global provider_routing — instead store override in webapp_ai_settings.
-        $existing = $this->db->queryOne(
-            "SELECT settings_json FROM webapp_ai_settings WHERE webapp_id = ?",
-            [$wid]
+        // Find matching default model for the new provider from provider_routing
+        $model = $this->db->queryOne(
+            "SELECT model FROM provider_routing
+             WHERE function_key = ? AND provider_slug = ? AND active = 1
+             ORDER BY priority ASC LIMIT 1",
+            [$s->function_key, $s->suggested_provider]
         );
-        $settings = [];
-        if ($existing && $existing->settings_json) {
-            $decoded = json_decode($existing->settings_json, true);
-            if (is_array($decoded)) $settings = $decoded;
-        }
-        if (!isset($settings['provider_overrides'])) $settings['provider_overrides'] = [];
-        $settings['provider_overrides'][$s->function_key] = [
-            'provider' => $s->suggested_provider,
-            'set_by' => 'api_suggestion',
-            'suggestion_id' => $id,
-            'set_at' => date('c'),
-        ];
-        $json = json_encode($settings, JSON_UNESCAPED_UNICODE);
+        $newModel = $model->model ?? null;
 
+        // Upsert webapp_ai_settings (unique key on webapp_id)
+        $existing = $this->db->queryOne("SELECT id FROM webapp_ai_settings WHERE webapp_id = ?", [$wid]);
         if ($existing) {
-            $this->db->execute("UPDATE webapp_ai_settings SET settings_json = ? WHERE webapp_id = ?", [$json, $wid]);
+            if ($newModel && $column === 'provider_content') {
+                $this->db->execute("UPDATE webapp_ai_settings SET {$column} = ?, model_content = ? WHERE webapp_id = ?", [$s->suggested_provider, $newModel, $wid]);
+            } elseif ($newModel && $column === 'provider_coaching') {
+                $this->db->execute("UPDATE webapp_ai_settings SET {$column} = ?, model_coaching = ? WHERE webapp_id = ?", [$s->suggested_provider, $newModel, $wid]);
+            } else {
+                $this->db->execute("UPDATE webapp_ai_settings SET {$column} = ? WHERE webapp_id = ?", [$s->suggested_provider, $wid]);
+            }
         } else {
-            $this->db->execute("INSERT INTO webapp_ai_settings (webapp_id, settings_json) VALUES (?, ?)", [$wid, $json]);
+            $this->db->execute(
+                "INSERT INTO webapp_ai_settings (webapp_id, {$column}) VALUES (?, ?)",
+                [$wid, $s->suggested_provider]
+            );
         }
 
-        $this->db->execute(
-            "UPDATE api_suggestions SET status='applied', acted_at=NOW() WHERE id=?",
-            [$id]
-        );
+        $this->db->execute("UPDATE api_suggestions SET status='applied', acted_at=NOW() WHERE id=?", [$id]);
 
         Response::success([
             'function_key' => $s->function_key,
+            'column_updated' => $column,
             'new_provider' => $s->suggested_provider,
             'new_provider_name' => $this->providerName($s->suggested_provider),
-        ], 'Provider umgestellt.');
+            'new_model' => $newModel,
+        ], '✓ ' . $this->providerName($s->suggested_provider) . ' ist jetzt aktiv.');
     }
 
     private function load(int $id, int $wid): ?object
     {
-        return $this->db->queryOne(
-            "SELECT * FROM api_suggestions WHERE id = ? AND webapp_id = ?", [$id, $wid]
-        );
+        return $this->db->queryOne("SELECT * FROM api_suggestions WHERE id = ? AND webapp_id = ?", [$id, $wid]);
     }
 
     private function providerName(string $slug): string
