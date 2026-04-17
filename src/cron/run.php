@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Cron Runner v4.8
+ * glulando.de — Cron Runner v4.9
+ * v4.9: + API-Suggestions Scan (daily) — ApiAlternativeEngine findet guenstigere Provider
  * v4.8: + GroupInvite Follow-Ups (hourly) + Cleanup (daily)
  * v4.7: + SalesChatRoom Follow-Ups (minutely via runner), Cleanup (daily)
  * v4.6: + ProactiveSalesPosts (hourly), SalesReply Queue Cleanup (daily)
@@ -53,7 +54,7 @@ if ($mode === 'minutely') {
     runSpaceSeeding();
     runGcReminders();
     runCourseGenerationQueue();
-    runSalesSignalDetector(); // v4.7: inkl. Follow-Ups + Reply-Queue
+    runSalesSignalDetector();
     runGcLifecycle();
 }
 
@@ -80,7 +81,7 @@ if ($mode === 'hourly') {
     runAccountabilityPartner();
     runCourseEngagement();
     runProactiveSalesPosts();
-    runGroupInviteFollowUps(); // v4.8
+    runGroupInviteFollowUps();
 }
 
 if ($mode === 'daily') {
@@ -94,6 +95,7 @@ if ($mode === 'daily') {
     runContentRecommendations();
     runContentMetricsCollector();
     runGcAutopilot();
+    runApiSuggestionsScan(); // v4.9
     $cleaned = $db->execute("DELETE FROM comment_auto_reply_queue WHERE created_at < DATE_SUB(NOW(), INTERVAL 7 DAY) AND status IN ('done','skipped','failed')");
     echo "  Auto-Reply Queue: {$cleaned} alte Eintraege\n";
     $bClean = $db->execute("DELETE FROM behavioral_notifications_sent WHERE sent_at < DATE_SUB(NOW(), INTERVAL 90 DAY)");
@@ -115,14 +117,18 @@ if ($mode === 'daily') {
     if ($srClean) echo "  SalesReply Queue Cleanup: {$srClean} alte Eintraege\n";
     $scClean = $db->execute("DELETE FROM sales_reply_conversions WHERE created_at < DATE_SUB(NOW(), INTERVAL 180 DAY) AND purchased_at IS NULL AND clicked_at IS NULL");
     if ($scClean) echo "  SalesConversion Cleanup: {$scClean} alte Eintraege\n";
-    runSalesChatCleanup(); // v4.7: Archivierte Sales-Chatraeume deaktivieren
-    cleanupGroupInvitations(); // v4.8
+    // API-Suggestions Cleanup: expire alte pending-Eintraege nach 60 Tagen
+    $apiClean = $db->execute("UPDATE api_suggestions SET status='expired' WHERE status='pending' AND created_at < DATE_SUB(NOW(), INTERVAL 60 DAY)");
+    if ($apiClean) echo "  API-Suggestions Expire: {$apiClean} Eintraege\n";
+    runSalesChatCleanup();
+    cleanupGroupInvitations();
 }
 
 if ($mode === 'weekly') { syncStripePayoutFees($db); runWeeklyReports(); runPerformanceLearning(); }
 echo "  Fertig.\n";
 
 // ═══ Funktionen ═══
+function runApiSuggestionsScan(): void { try { $svc = new \Glulando\Services\ApiAlternativeEngine(); $stats = $svc->runForAll(); echo "  API-Suggestions: {$stats['webapps_scanned']} gescannt, {$stats['suggestions_created']} neue Vorschlaege, {$stats['errors']} Fehler\n"; } catch (\Throwable $e) { echo "  API-Suggestions Error: " . $e->getMessage() . "\n"; } }
 function runGcReminders(): void { try { $svc = new \Glulando\Services\GroupCoachingLiveService(); $stats = $svc->processReminders(); if ($stats['sent'] > 0 || $stats['failed'] > 0) echo "  GC-Reminder: {$stats['sent']} sent, {$stats['failed']} failed\n"; } catch (\Throwable $e) { echo "  GC-Reminder Error: " . $e->getMessage() . "\n"; } }
 function runAccountabilityPartner(): void { $hour = (int)date('G'); if ($hour < 8 || $hour > 10) return; try { $svc = new \Glulando\Services\AccountabilityPartnerService(); $stats = $svc->runDaily(); if ($stats['sent'] > 0) echo "  Accountability: {$stats['sent']} sent, {$stats['skipped']} skipped\n"; } catch (\Throwable $e) { echo "  Accountability Error: " . $e->getMessage() . "\n"; } }
 function runReferralFraudCheck(): void { try { $svc = new \Glulando\Services\ReferralFraudService(); $stats = $svc->cronProcessPending(); if ($stats['granted'] > 0 || $stats['blocked'] > 0) echo "  Referral-Fraud: {$stats['granted']} granted, {$stats['blocked']} blocked\n"; } catch (\Throwable $e) { echo "  Referral-Fraud Error: " . $e->getMessage() . "\n"; } }
