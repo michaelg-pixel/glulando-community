@@ -1,38 +1,50 @@
 /**
- * admin-settings-payment-digistore-load.js v1.0
+ * admin-settings-payment-digistore-load.js v1.1
+ *
+ * v1.1: Robusteres Mount - wartet auf #ds-save (Digistore-Speichern-Button)
+ *       statt nur auf #tab-content. Re-mounted sich wenn Payment-Tab neu
+ *       gerendert wird. Eigene esc() Funktion (kein H-Abhaengigkeit).
+ *       + Debug-Logs fuer Diagnose in DevTools Console.
+ * v1.0: Initial
  *
  * Erweitert den Payment-Tab unter /admin/settings um einen Button
  * "Produkte laden", der via API die Digistore24-Produkte des Vendors holt
- * und in einer Liste anzeigt. Jedes Produkt hat einen Copy-Button fuer die
- * Produkt-ID und zeigt an, ob es bereits verknuepft ist.
- *
- * Laedt sich selbststaendig wenn der Payment-Tab aktiv ist. Nicht invasiv
- * gegenueber admin-settings-payment.js.
+ * und mit Copy/Verknuepfen-Aktionen anzeigt.
  */
 (function(){
 'use strict';
+console.log('[DS-Load] patch loaded v1.1');
 
-var _mounted = false;
-var _loading = false;
+function esc(s){
+    var d = document.createElement('div');
+    d.textContent = s == null ? '' : String(s);
+    return d.innerHTML;
+}
 
 function isPaymentActive(){
     if (location.pathname !== '/admin/settings') return false;
-    var active = document.querySelector('.tab.active[data-tab="payment"]');
-    return !!active;
+    return !!document.querySelector('.tab.active[data-tab="payment"]');
 }
 
-function mount(){
-    if (_mounted) return;
+/**
+ * Mount-Check: panel nur einfuegen wenn
+ * 1) Payment-Tab aktiv
+ * 2) admin-settings-payment.js hat fertig gerendert (#ds-save existiert)
+ * 3) Panel ist noch nicht da
+ */
+function ensurePanel(){
     if (!isPaymentActive()) return;
 
-    // Wir haengen uns unter die Produkt-Mappings-Section
+    // Warten bis Digistore-Speichern-Button existiert (= Payment-Tab gerendert)
+    var dsSave = document.getElementById('ds-save');
+    if (!dsSave) return;
+
+    if (document.getElementById('ds-products-panel')) return; // schon da
+
     var tc = document.getElementById('tab-content');
     if (!tc) return;
-    if (document.getElementById('ds-products-panel')) { _mounted = true; return; }
 
-    // Section nur zeigen wenn Digistore-API-Key konfiguriert ist
-    // (erkennen wir daran dass der "Digistore speichern" Button existiert
-    //  und nicht als "Nicht eingerichtet" markiert)
+    console.log('[DS-Load] injecting products panel');
 
     var panel = document.createElement('div');
     panel.id = 'ds-products-panel';
@@ -42,19 +54,21 @@ function mount(){
         '<div style="display:flex;justify-content:space-between;align-items:center;padding:14px 16px;border-bottom:1px solid var(--border,#e2e8f0);flex-wrap:wrap;gap:8px">' +
           '<div>' +
             '<div style="font-weight:700;font-size:15px">\uD83D\uDCE5 Deine Digistore-Produkte</div>' +
-            '<div style="font-size:12px;color:var(--text-muted);margin-top:2px">Produkte direkt aus deinem Digistore24-Konto — keine IDs mehr manuell kopieren.</div>' +
+            '<div style="font-size:12px;color:var(--text-muted,#64748b);margin-top:2px">Produkte direkt aus deinem Digistore24-Konto \u2014 keine IDs mehr manuell kopieren.</div>' +
           '</div>' +
           '<button class="btn btn-primary btn-sm" id="ds-load-products">\uD83D\uDCE5 Produkte laden</button>' +
         '</div>' +
         '<div id="ds-products-body" style="padding:12px 16px">' +
-          '<div style="font-size:13px;color:var(--text-muted);text-align:center;padding:16px 0">Klicke auf \u201eProdukte laden\u201c um deine Digistore-Produkte abzurufen.</div>' +
+          '<div style="font-size:13px;color:var(--text-muted,#64748b);text-align:center;padding:16px 0">Klicke \u201eProdukte laden\u201c um deine Digistore-Produkte abzurufen.</div>' +
         '</div>';
 
     tc.appendChild(panel);
 
-    document.getElementById('ds-load-products').addEventListener('click', loadProducts);
-    _mounted = true;
+    var btn = document.getElementById('ds-load-products');
+    if (btn) btn.addEventListener('click', loadProducts);
 }
+
+var _loading = false;
 
 async function loadProducts(){
     if (_loading) return;
@@ -69,17 +83,20 @@ async function loadProducts(){
     body.innerHTML = '<div style="padding:16px 0;text-align:center"><div class="skeleton" style="height:48px;margin-bottom:8px"></div><div class="skeleton" style="height:48px;margin-bottom:8px"></div><div class="skeleton" style="height:48px"></div></div>';
 
     try {
+        console.log('[DS-Load] fetching /admin/settings/digistore/products-list');
         var res = await API.get('/admin/settings/digistore/products-list');
-        var products = res?.products || [];
-        var linked = res?.linked_product_ids || [];
+        console.log('[DS-Load] response:', res);
+        var products = res && res.products ? res.products : [];
+        var linked = res && res.linked_product_ids ? res.linked_product_ids : [];
         renderProducts(body, products, linked);
     } catch (e) {
-        var msg = e?.message || 'Unbekannter Fehler';
+        console.error('[DS-Load] error:', e);
+        var msg = (e && e.message) ? e.message : 'Unbekannter Fehler';
         body.innerHTML =
-            '<div class="card" style="border-left:3px solid #ef4444;padding:12px 14px;margin:0">' +
+            '<div style="border-left:3px solid #ef4444;padding:12px 14px;margin:0;border-radius:8px;background:rgba(239,68,68,.05)">' +
               '<div style="font-size:13px;color:#ef4444;font-weight:600;margin-bottom:4px">Konnte Produkte nicht laden</div>' +
-              '<div style="font-size:12px;color:var(--text-muted);margin-bottom:8px">' + H.esc(msg) + '</div>' +
-              '<div style="font-size:12px;color:var(--text-muted)">Pr\u00fcfe: API-Key in Digistore24 Block gespeichert? Key gueltig?</div>' +
+              '<div style="font-size:12px;color:var(--text-muted,#64748b);margin-bottom:8px">' + esc(msg) + '</div>' +
+              '<div style="font-size:12px;color:var(--text-muted,#64748b)">Pr\u00fcfe: API-Key in Digistore24 Block gespeichert? Key gueltig?</div>' +
             '</div>';
     } finally {
         btn.disabled = false;
@@ -90,16 +107,16 @@ async function loadProducts(){
 
 function renderProducts(body, products, linkedIds){
     if (!products || !products.length) {
-        body.innerHTML = '<div style="text-align:center;padding:24px 0;color:var(--text-muted);font-size:13px">Keine Produkte in deinem Digistore24-Konto gefunden.</div>';
+        body.innerHTML = '<div style="text-align:center;padding:24px 0;color:var(--text-muted,#64748b);font-size:13px">Keine Produkte in deinem Digistore24-Konto gefunden.</div>';
         return;
     }
 
     var linkedSet = {};
-    linkedIds.forEach(function(id){ linkedSet[String(id)] = true; });
+    (linkedIds || []).forEach(function(id){ linkedSet[String(id)] = true; });
 
     var rows = products.map(function(p){
-        var isLinked = linkedSet[String(p.product_id)];
-        var priceLabel = p.price !== null && p.price !== undefined
+        var isLinked = !!linkedSet[String(p.product_id)];
+        var priceLabel = (p.price !== null && p.price !== undefined && p.price !== '')
             ? (Number(p.price).toLocaleString('de-DE', {minimumFractionDigits: 2, maximumFractionDigits: 2}) + ' ' + (p.currency || 'EUR'))
             : '\u2014';
         var subHint = p.is_subscription ? '<span style="font-size:11px;padding:1px 6px;border-radius:10px;background:#6366f118;color:#6366f1;margin-left:6px">Abo</span>' : '';
@@ -109,31 +126,31 @@ function renderProducts(body, products, linkedIds){
 
         return '<div style="display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--border,#e2e8f0);border-radius:8px;margin-bottom:6px;flex-wrap:wrap">' +
             '<div style="flex:1;min-width:160px">' +
-              '<div style="font-size:13px;font-weight:600;color:var(--text-primary,#1e293b)">' + H.esc(p.name) + subHint + '</div>' +
+              '<div style="font-size:13px;font-weight:600;color:#1e293b">' + esc(p.name) + subHint + '</div>' +
               '<div style="display:flex;align-items:center;gap:8px;margin-top:4px">' +
-                '<code style="font-size:11px;background:var(--bg-secondary,#f1f5f9);padding:2px 6px;border-radius:4px">' + H.esc(p.product_id) + '</code>' +
-                '<span style="font-size:12px;color:var(--text-muted)">' + priceLabel + '</span>' +
+                '<code style="font-size:11px;background:var(--bg-secondary,#f1f5f9);padding:2px 6px;border-radius:4px">' + esc(p.product_id) + '</code>' +
+                '<span style="font-size:12px;color:var(--text-muted,#64748b)">' + priceLabel + '</span>' +
               '</div>' +
             '</div>' +
             '<div style="display:flex;align-items:center;gap:6px;flex-shrink:0">' +
               linkedBadge +
-              '<button class="btn btn-ghost btn-sm ds-copy-id" data-pid="' + H.esc(p.product_id) + '" title="Produkt-ID kopieren">\uD83D\uDCCB</button>' +
-              '<button class="btn btn-secondary btn-sm ds-link-product" data-pid="' + H.esc(p.product_id) + '" data-name="' + H.esc(p.name) + '" title="Mit Zugangslevel verkn\u00fcpfen">+ Verkn\u00fcpfen</button>' +
+              '<button class="btn btn-ghost btn-sm ds-copy-id" data-pid="' + esc(p.product_id) + '" title="Produkt-ID kopieren">\uD83D\uDCCB</button>' +
+              '<button class="btn btn-secondary btn-sm ds-link-product" data-pid="' + esc(p.product_id) + '" data-name="' + esc(p.name) + '" title="Mit Zugangslevel verkn\u00fcpfen">+ Verkn\u00fcpfen</button>' +
             '</div>' +
         '</div>';
     }).join('');
 
     body.innerHTML =
-        '<div style="font-size:12px;color:var(--text-muted);margin-bottom:10px">' +
-          products.length + ' Produkte gefunden. Kopiere eine Produkt-ID oder verkn\u00fcpfe sie direkt mit einem Zugangslevel.' +
+        '<div style="font-size:12px;color:var(--text-muted,#64748b);margin-bottom:10px">' +
+          products.length + ' Produkte gefunden. Kopiere eine Produkt-ID oder verkn\u00fcpfe direkt mit einem Zugangslevel.' +
         '</div>' +
         rows;
 
-    // Events
     body.querySelectorAll('.ds-copy-id').forEach(function(b){
         b.addEventListener('click', function(){
-            navigator.clipboard?.writeText(b.dataset.pid);
-            Toast.success('Produkt-ID kopiert: ' + b.dataset.pid);
+            var val = b.dataset.pid;
+            if (navigator.clipboard) navigator.clipboard.writeText(val);
+            if (window.Toast) Toast.success('Produkt-ID kopiert: ' + val);
         });
     });
     body.querySelectorAll('.ds-link-product').forEach(function(b){
@@ -149,20 +166,20 @@ function openLinkModal(productId, productName){
         '<div class="modal-header"><h3>\uD83D\uDD17 Produkt verkn\u00fcpfen</h3>' +
         '<button class="btn btn-ghost btn-sm" id="dl-close">\u2715</button></div>' +
         '<div class="modal-body" style="padding:16px 20px">' +
-          '<div style="font-size:13px;margin-bottom:12px;color:var(--text-muted)">' +
-            '<strong>' + H.esc(productName) + '</strong><br>' +
-            '<code style="font-size:11px">' + H.esc(productId) + '</code>' +
+          '<div style="font-size:13px;margin-bottom:12px;color:#64748b">' +
+            '<strong>' + esc(productName) + '</strong><br>' +
+            '<code style="font-size:11px">' + esc(productId) + '</code>' +
           '</div>' +
           '<div class="form-group"><label class="form-label">Label (intern)</label>' +
-            '<input class="form-input" id="dl-label" value="' + H.esc(productName) + '"></div>' +
+            '<input class="form-input" id="dl-label" value="' + esc(productName) + '"></div>' +
           '<div class="form-group"><label class="form-label">Zugangslevel nach Kauf</label>' +
             '<select class="form-select" id="dl-level">' +
               '<option value="free">\uD83C\uDD93 Free</option>' +
               '<option value="member" selected>\uD83D\uDC64 Member</option>' +
               '<option value="premium">\u2B50 Premium</option>' +
             '</select></div>' +
-          '<div style="font-size:11px;color:var(--text-muted);padding:8px;background:var(--bg-secondary,#f1f5f9);border-radius:6px">' +
-            '\u2139\uFE0F Fuer kursspezifische Verkn\u00fcpfung (statt nur Level): Kopiere die ID und trage sie im Kurs-Editor unter "Digistore-Produkt-ID" ein.' +
+          '<div style="font-size:11px;color:#64748b;padding:8px;background:#f1f5f9;border-radius:6px">' +
+            '\u2139\uFE0F Fuer kursspezifische Verkn\u00fcpfung: Kopiere die ID und trage sie im Kurs-Editor unter "Digistore-Produkt-ID" ein.' +
           '</div>' +
         '</div>' +
         '<div style="padding:0 20px 16px;display:flex;gap:8px">' +
@@ -183,31 +200,20 @@ function openLinkModal(productId, productName){
                 label: document.getElementById('dl-label').value.trim(),
                 access_level: document.getElementById('dl-level').value
             });
-            Toast.success('Produkt verkn\u00fcpft!');
+            if (window.Toast) Toast.success('Produkt verkn\u00fcpft!');
             close();
             loadProducts();
         } catch (e) {
-            Toast.error(e?.message || 'Verkn\u00fcpfung fehlgeschlagen.');
+            if (window.Toast) Toast.error((e && e.message) || 'Verkn\u00fcpfung fehlgeschlagen.');
             this.disabled = false; this.textContent = 'Verkn\u00fcpfen';
         }
     });
 }
 
-// Polling — mount sobald Payment-Tab aktiv
-var _lp = '';
-setInterval(function(){
-    var p = location.pathname;
-    if (p !== _lp) { _lp = p; _mounted = false; }
-    if (p !== '/admin/settings') { _mounted = false; return; }
-    if (!_mounted && isPaymentActive()) setTimeout(mount, 100);
-}, 500);
+// Poll alle 600ms - einmal gemountet, wird bei neuem Render von Payment-Tab
+// erneut eingefuegt (weil ensurePanel() selbststaendig prueft ob Panel da ist)
+setInterval(ensurePanel, 600);
 
-// Auch bei Tab-Wechsel innerhalb der Settings
-document.addEventListener('click', function(e){
-    var tab = e.target.closest('.tab[data-tab]');
-    if (!tab) return;
-    if (location.pathname !== '/admin/settings') return;
-    _mounted = false;
-    if (tab.dataset.tab === 'payment') setTimeout(mount, 150);
-});
+// Sofort probieren falls wir schon auf /admin/settings sind
+setTimeout(ensurePanel, 300);
 })();
