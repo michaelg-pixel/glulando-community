@@ -1,6 +1,15 @@
 <?php
 /**
- * glulando.de — Auth Controller v4.3
+ * glulando.de — Auth Controller v4.4
+ * v4.4: signupAdmin() + checkSubdomain() — 4 Fixes aus Admin-Signup Bug-Check (17.04.2026):
+ *       (1) Plan-Validator: 'professional' entfernt, 'pro'+'business' hinzu (Mismatch zu
+ *           tenants.plan / webapps.billing_plan ENUMs). Verhindert MySQL-Fehler beim INSERT.
+ *       (2) Reserved-Subdomain-Check in signupAdmin() (vorher nur in checkSubdomain(),
+ *           API-Clients konnten Frontend umgehen und 'signup'/'login' etc. anlegen).
+ *       (3) AVV-Consent-Logging: 'avv'-Eintrag in consent_log (DSGVO-Nachweis).
+ *       (4) Marketing-Consent-Logging: 'marketing_email'-Eintrag wenn Newsletter
+ *           angehakt (akzeptiert beide Feldnamen: marketing_optin | newsletter).
+ *       + Neue private Helper getReservedSubdomains() — DRY fuer beide Methoden.
  * v4.3: + UTM-Parameter (source/medium/campaign) in register() gespeichert
  *       + trackReferral() jetzt auch bei Member-Registrierung (nicht nur signupAdmin)
  * v4.2: FIX audit_log column: user_id → admin_user_id (register + signupAdmin)
@@ -232,8 +241,8 @@ class AuthController
         $subdomain = strtolower(trim($_GET['subdomain'] ?? ''));
         if (strlen($subdomain) < 3 || strlen($subdomain) > 30) { Response::success(['available' => false, 'reason' => "L\xC3\xA4nge: 3-30 Zeichen"]); return; }
         if (!preg_match('/^[a-z0-9][a-z0-9-]*[a-z0-9]$/', $subdomain)) { Response::success(['available' => false, 'reason' => 'Nur Kleinbuchstaben, Zahlen und Bindestriche']); return; }
-        $reserved = ['www','api','app','admin','mail','ftp','bridge','community','platform','test','demo','staging','blog','docs','help','support','status'];
-        if (in_array($subdomain, $reserved)) { Response::success(['available' => false, 'reason' => 'Reserviert']); return; }
+        // v4.4: Reserved-Liste in Helper extrahiert (shared mit signupAdmin)
+        if (in_array($subdomain, $this->getReservedSubdomains())) { Response::success(['available' => false, 'reason' => 'Reserviert']); return; }
         if ($this->db->queryOne("SELECT id FROM tenants WHERE subdomain = ?", [$subdomain]) || $this->db->queryOne("SELECT id FROM webapps WHERE subdomain = ?", [$subdomain])) { Response::success(['available' => false, 'reason' => 'Bereits vergeben']); return; }
         Response::success(['available' => true, 'subdomain' => $subdomain]);
     }
@@ -255,7 +264,10 @@ class AuthController
         if (strlen($password) < 8) $errors[] = 'Passwort: mind. 8 Zeichen';
         if (strlen($subdomain) < 3 || strlen($subdomain) > 30) $errors[] = 'Subdomain: 3-30 Zeichen';
         if (!preg_match('/^[a-z0-9][a-z0-9-]*[a-z0-9]$/', $subdomain)) $errors[] = 'Subdomain: nur a-z, 0-9, Bindestriche';
-        if (!in_array($plan, ['starter', 'professional', 'enterprise'])) $errors[] = "Ung\xC3\xBCltiger Plan";
+        // v4.4 (Fix #7): Reserved-Check — war bisher nur im Frontend
+        if (in_array($subdomain, $this->getReservedSubdomains())) $errors[] = 'Diese Subdomain ist reserviert';
+        // v4.4 (Fix #4): Plan-ENUM ausgerichtet an tenants.plan / webapps.billing_plan
+        if (!in_array($plan, ['starter', 'pro', 'business', 'enterprise'])) $errors[] = "Ung\xC3\xBCltiger Plan";
         if (empty($input['tos_accepted'])) $errors[] = "AGB m\xC3\xBCssen akzeptiert werden";
         if ($errors) Response::error('Validierungsfehler', 422, $errors);
         if ($this->db->queryOne("SELECT id FROM tenants WHERE subdomain = ?", [$subdomain]) || $this->db->queryOne("SELECT id FROM webapps WHERE subdomain = ?", [$subdomain])) Response::error('Diese Subdomain ist bereits vergeben', 409);
@@ -269,6 +281,14 @@ class AuthController
         $adUa = mb_substr($_SERVER['HTTP_USER_AGENT'] ?? '', 0, 500);
         $this->db->insert("INSERT INTO consent_log (user_id, tenant_id, consent_type, version, action, ip_address, user_agent) VALUES (?, ?, 'tos', '1.0', 'accepted', ?, ?)", [$userId, $tenantId, $adIp, $adUa]);
         $this->db->insert("INSERT INTO consent_log (user_id, tenant_id, consent_type, version, action, ip_address, user_agent) VALUES (?, ?, 'datenschutz', '1.0', 'accepted', ?, ?)", [$userId, $tenantId, $adIp, $adUa]);
+        // v4.4 (Fix #5): AVV-Consent-Logging (DSGVO-Nachweis fuer B2B)
+        if (!empty($input['av_accepted'])) {
+            $this->db->insert("INSERT INTO consent_log (user_id, tenant_id, consent_type, version, action, ip_address, user_agent) VALUES (?, ?, 'avv', '1.0', 'accepted', ?, ?)", [$userId, $tenantId, $adIp, $adUa]);
+        }
+        // v4.4 (Fix #6): Marketing-Consent-Logging (beide Feldnamen akzeptieren: marketing_optin | newsletter)
+        if (!empty($input['marketing_optin']) || !empty($input['newsletter'])) {
+            $this->db->insert("INSERT INTO consent_log (user_id, tenant_id, consent_type, version, action, ip_address, user_agent) VALUES (?, ?, 'marketing_email', '1.0', 'accepted', ?, ?)", [$userId, $tenantId, $adIp, $adUa]);
+        }
         $this->trackReferral($userId, $webappId, $input['ref_code'] ?? null);
         $signupCredits = 50;
         $setting = $this->db->queryOne("SELECT `value` FROM platform_settings WHERE `key` = 'signup_credits'");
@@ -364,6 +384,20 @@ class AuthController
             setcookie('gl_ref', '', time() - 3600, '/', '.glulando.de', true, true);
             if ($affWebappId) { try { $result = (new ReferralFraudService())->processJoinReferral($userId, $affiliateId, $affWebappId); error_log("[Referral] User #{$userId} via affiliate #{$affiliateId}: " . json_encode($result)); } catch (\Exception $e) { error_log("[Referral] Fraud check failed: " . $e->getMessage()); } }
         } catch (\Exception $e) { error_log("Referral tracking failed for user {$userId}: " . $e->getMessage()); }
+    }
+
+    /**
+     * v4.4: Reserved-Subdomains — shared zwischen checkSubdomain() und signupAdmin().
+     * Vorher nur in checkSubdomain() dupliziert; signupAdmin() hatte KEINE Reserved-Pruefung,
+     * wodurch API-Clients das Frontend-Validation-Layer umgehen konnten.
+     */
+    private function getReservedSubdomains(): array
+    {
+        return [
+            'www','api','app','admin','mail','ftp','bridge','community','platform',
+            'test','demo','staging','blog','docs','help','support','status',
+            'cdn','static','assets','signup','login','register','dev','stage','ns1','ns2',
+        ];
     }
 
     private function getJsonInput(): array { return json_decode(file_get_contents('php://input'), true) ?: []; }
