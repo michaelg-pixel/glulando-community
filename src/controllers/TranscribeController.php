@@ -1,8 +1,10 @@
 <?php
 /**
- * glulando.de — Transcribe Controller v3.1
- * v3.1: Sets rag_ingested=1 after RAG ingest; RAG also when video_id=0 (uses webapp_id from context)
- * v3.0: Bunny.net URL-Handling — HLS (ffmpeg) primär, Bunny Stream API Fallback
+ * glulando.de — Transcribe Controller v3.2
+ * v3.2: Bessere Diagnose — stderr Capture, alle Resolutions aus Bunny API,
+ *       Token-Auth-Erkennung, klare Fehlermeldungen für Admin
+ * v3.1: Sets rag_ingested=1 after RAG ingest
+ * v3.0: Bunny.net URL-Handling — HLS primär, Bunny Stream API Fallback
  * v2.0: Save transcript+VTT to course_videos + RAG ingest
  */
 
@@ -38,7 +40,6 @@ class TranscribeController
             Response::error('Kein OpenAI API-Key konfiguriert. Bitte unter Integrationen eintragen.', 400);
         }
 
-        // 1. Audio beschaffen
         $tmpFile   = sys_get_temp_dir() . '/gl_audio_' . uniqid() . '.mp3';
         $error     = null;
         $bunnyInfo = $this->parseBunnyUrl($videoUrl);
@@ -62,7 +63,6 @@ class TranscribeController
             return;
         }
 
-        // 2. Whisper — Text + VTT
         try {
             $transcript = $this->callWhisper($tmpFile, $apiKey, 'text');
             $vttContent = $this->callWhisper($tmpFile, $apiKey, 'vtt');
@@ -77,7 +77,6 @@ class TranscribeController
             Response::error('Kein Transkript erhalten — Video hat keinen Ton.', 400);
         }
 
-        // 3. In course_videos speichern + RAG ingest
         $vttUrl      = null;
         $ragIngested = false;
 
@@ -93,18 +92,10 @@ class TranscribeController
                 [$videoId]
             );
             if ($courseRow) {
-                $ragIngested = $this->ingestRag(
-                    (int) $courseRow->webapp_id,
-                    $courseRow->course_title,
-                    $courseRow->lesson_title,
-                    $transcript
-                );
-                if ($ragIngested) {
-                    $this->db->execute("UPDATE course_videos SET rag_ingested = 1 WHERE id = ?", [$videoId]);
-                }
+                $ragIngested = $this->ingestRag((int) $courseRow->webapp_id, $courseRow->course_title, $courseRow->lesson_title, $transcript);
+                if ($ragIngested) $this->db->execute("UPDATE course_videos SET rag_ingested = 1 WHERE id = ?", [$videoId]);
             }
         } else {
-            // Kein video_id: RAG mit webapp_id aus Kontext + URL als Identifier
             $webappId = $GLOBALS['webapp_id'] ?? null;
             if ($webappId) {
                 $lessonLabel = basename(parse_url($videoUrl, PHP_URL_PATH) ?? 'Video');
@@ -113,12 +104,8 @@ class TranscribeController
         }
 
         Response::success([
-            'transcript'   => $transcript,
-            'vtt_url'      => $vttUrl,
-            'length'       => mb_strlen($transcript),
-            'saved_to_db'  => $videoId > 0,
-            'rag_ingested' => $ragIngested,
-            'audio_size'   => $fileSize,
+            'transcript' => $transcript, 'vtt_url' => $vttUrl, 'length' => mb_strlen($transcript),
+            'saved_to_db' => $videoId > 0, 'rag_ingested' => $ragIngested, 'audio_size' => $fileSize,
         ], 'Transkript erstellt.');
     }
 
@@ -127,9 +114,9 @@ class TranscribeController
     private function ingestRag(int $webappId, string $courseTitle, string $lessonTitle, string $transcript): bool
     {
         try {
-            $rag     = new RagService();
-            $text    = "[KURS-TRANSKRIPT]\nKurs: {$courseTitle}\nLektion: {$lessonTitle}\n\n" . mb_substr($transcript, 0, 60000);
-            $title   = "Transkript: {$courseTitle} \xe2\x80\x94 {$lessonTitle}";
+            $rag   = new RagService();
+            $text  = "[KURS-TRANSKRIPT]\nKurs: {$courseTitle}\nLektion: {$lessonTitle}\n\n" . mb_substr($transcript, 0, 60000);
+            $title = "Transkript: {$courseTitle} \xe2\x80\x94 {$lessonTitle}";
             $rag->ingestText($webappId, $title, $text);
             return true;
         } catch (\Exception $e) {
@@ -142,12 +129,9 @@ class TranscribeController
 
     private function parseBunnyUrl(string $url): ?array
     {
-        if (preg_match('~iframe\.mediadelivery\.net/embed/(\d+)/([a-f0-9-]{36})~i', $url, $m)) {
-            return [$m[2], $m[1]];
-        }
-        if (preg_match('~video\.mediadelivery\.net/([a-f0-9-]{36})~i', $url, $m)) {
-            return [$m[1], null];
-        }
+        if (preg_match('~iframe\.mediadelivery\.net/embed/(\d+)/([a-f0-9-]{36})~i', $url, $m)) return [$m[2], $m[1]];
+        if (preg_match('~mediadelivery\.net/([a-f0-9-]{36})~i', $url, $m)) return [$m[1], null];
+        if (preg_match('~b-cdn\.net/([a-f0-9-]{36})~i', $url, $m)) return [$m[1], null];
         return null;
     }
 
@@ -155,50 +139,80 @@ class TranscribeController
 
     private function extractBunnyAudio(string $guid, ?string $libId, string $tmpFile, object $user): ?string
     {
-        $hlsUrl = "https://video.mediadelivery.net/{$guid}/playlist.m3u8";
-        $err    = $this->extractViaFfmpeg($hlsUrl, $tmpFile);
-        if (!$err && file_exists($tmpFile) && filesize($tmpFile) > 1000) return null;
-        if (file_exists($tmpFile)) @unlink($tmpFile);
+        $errors = [];
+        $tokenAuthLikely = false;
+        $resolutions = ['720p', '480p', '360p', '240p', '1080p', '1440p', '2160p'];
+        $ffmpeg = $this->findFfmpeg();
+        if (!$ffmpeg) return 'ffmpeg ist auf dem Server nicht installiert. Bitte via SSH: sudo apt install ffmpeg';
 
-        $mp4Url = "https://video.mediadelivery.net/{$guid}/play_720p.mp4";
-        $err    = $this->extractViaFfmpeg($mp4Url, $tmpFile);
-        if (!$err && file_exists($tmpFile) && filesize($tmpFile) > 1000) return null;
-        if (file_exists($tmpFile)) @unlink($tmpFile);
-
-        if ($libId) {
-            $bunnyKey = $this->getBunnyKey($user);
-            if ($bunnyKey) {
-                $err = $this->extractViaBunnyApi($guid, $libId, $bunnyKey, $tmpFile);
-                if (!$err && file_exists($tmpFile) && filesize($tmpFile) > 1000) return null;
-                if (file_exists($tmpFile)) @unlink($tmpFile);
-            }
+        // 1. Bunny API: verfügbare Resolutions holen
+        $bunnyKey = $libId ? $this->getBunnyKey($user) : null;
+        if ($libId && $bunnyKey) {
+            $ch = curl_init("https://video.bunnycdn.com/library/{$libId}/videos/{$guid}");
+            curl_setopt_array($ch, [CURLOPT_HTTPHEADER => ["AccessKey: {$bunnyKey}", "Accept: application/json"], CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 15]);
+            $body = curl_exec($ch); $code = curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch);
+            if ($code === 200) {
+                $info = json_decode($body, true);
+                if (!empty($info['availableResolutions'])) {
+                    $available = array_map('trim', explode(',', $info['availableResolutions']));
+                    $resolutions = array_values(array_unique(array_merge($available, $resolutions)));
+                }
+            } else { $errors[] = "Bunny-API:HTTP{$code}"; }
         }
 
-        return 'Bunny.net Video konnte nicht heruntergeladen werden (ffmpeg prüfen).';
+        // 2. HLS Playlist (iframe + video Host)
+        foreach (['iframe.mediadelivery.net', 'video.mediadelivery.net'] as $host) {
+            $err = $this->extractViaFfmpeg($ffmpeg, "https://{$host}/{$guid}/playlist.m3u8", $tmpFile);
+            if ($err === null) return null;
+            if (stripos($err, '401') !== false || stripos($err, '403') !== false) $tokenAuthLikely = true;
+            $errors[] = "HLS@" . substr($host, 0, 6) . ":" . $err;
+        }
+
+        // 3. MP4 Fallback über alle Resolutions
+        foreach ($resolutions as $res) {
+            $err = $this->extractViaFfmpeg($ffmpeg, "https://iframe.mediadelivery.net/{$guid}/play_{$res}.mp4", $tmpFile);
+            if ($err === null) return null;
+            if (stripos($err, '401') !== false || stripos($err, '403') !== false) $tokenAuthLikely = true;
+        }
+
+        $hint = $tokenAuthLikely
+            ? 'Token-Authentication ist in der Bunny Library aktiv. Bitte im Bunny Dashboard → Stream → Library → Security → Token Authentication deaktivieren.'
+            : 'Prüfe in Bunny Library: "Allow Direct Play" + "Enable MP4 Fallback" müssen aktiv sein.';
+        $diag = $errors ? ' [' . implode(' | ', array_slice($errors, 0, 2)) . ']' : '';
+        return 'Bunny Download fehlgeschlagen. ' . $hint . $diag;
     }
 
-    private function extractViaFfmpeg(string $inputUrl, string $outputMp3): ?string
+    private function extractViaFfmpeg(string $ffmpeg, string $inputUrl, string $outputMp3): ?string
     {
-        $ffmpeg = trim(shell_exec('which ffmpeg') ?: '');
-        if (empty($ffmpeg)) return 'ffmpeg nicht installiert';
-        $cmd  = sprintf('%s -y -i %s -vn -acodec libmp3lame -q:a 5 -ar 16000 -ac 1 %s 2>&1',
-            escapeshellarg($ffmpeg), escapeshellarg($inputUrl), escapeshellarg($outputMp3));
-        $out  = shell_exec($cmd . ' &>/dev/null; echo $?');
-        $exit = (int) trim($out ?? '1');
-        return $exit === 0 ? null : 'ffmpeg Fehler (Exit ' . $exit . ')';
+        if (file_exists($outputMp3)) @unlink($outputMp3);
+        $errFile = $outputMp3 . '.err';
+        $cmd = sprintf('%s -y -i %s -vn -acodec libmp3lame -q:a 5 -ar 16000 -ac 1 %s 2>%s',
+            escapeshellarg($ffmpeg), escapeshellarg($inputUrl), escapeshellarg($outputMp3), escapeshellarg($errFile));
+        $exitCode = 0; $outLines = [];
+        exec($cmd . '; echo $?', $outLines, $exitCode);
+        $exit = (int) trim(end($outLines) ?: '1');
+
+        if ($exit === 0 && file_exists($outputMp3) && filesize($outputMp3) > 1000) {
+            @unlink($errFile);
+            return null;
+        }
+        if (file_exists($outputMp3)) @unlink($outputMp3);
+        $stderr = file_exists($errFile) ? file_get_contents($errFile) : '';
+        @unlink($errFile);
+
+        if (stripos($stderr, '401') !== false) return '401 Unauthorized';
+        if (stripos($stderr, '403') !== false) return '403 Forbidden';
+        if (stripos($stderr, '404') !== false) return '404 NotFound';
+        if (stripos($stderr, 'connection refused') !== false) return 'ConnRefused';
+        if (stripos($stderr, 'server returned') !== false && preg_match('/(\d{3})/', $stderr, $m)) return "HTTP{$m[1]}";
+        return 'ffmpeg-Exit' . $exit;
     }
 
-    private function extractViaBunnyApi(string $guid, string $libId, string $apiKey, string $tmpFile): ?string
+    private function findFfmpeg(): ?string
     {
-        $infoUrl = "https://video.bunnycdn.com/library/{$libId}/videos/{$guid}";
-        $ch = curl_init($infoUrl);
-        curl_setopt_array($ch, [CURLOPT_HTTPHEADER => ["AccessKey: {$apiKey}", "Accept: application/json"], CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 30]);
-        $body = curl_exec($ch); $code = curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch);
-        if ($code !== 200) return "Bunny API Fehler: HTTP $code";
-        $info = json_decode($body, true);
-        $cdnHost = $info['storageZoneName'] ?? null;
-        $downloadUrl = $cdnHost ? "https://{$cdnHost}.b-cdn.net/{$guid}/play_720p.mp4" : "https://video.mediadelivery.net/{$guid}/play_720p.mp4";
-        return $this->extractViaFfmpeg($downloadUrl, $tmpFile);
+        foreach (['/usr/bin/ffmpeg', '/usr/local/bin/ffmpeg'] as $p) if (is_executable($p)) return $p;
+        $f = trim(shell_exec('which ffmpeg 2>/dev/null') ?: '');
+        return $f !== '' ? $f : null;
     }
 
     // ─── yt-dlp Fallback ─────────────────────────────────────────────────────
@@ -220,11 +234,10 @@ class TranscribeController
     {
         $ch = curl_init('https://api.openai.com/v1/audio/transcriptions');
         curl_setopt_array($ch, [
-            CURLOPT_POST           => true,
-            CURLOPT_POSTFIELDS     => ['file' => new \CURLFile($audioPath, 'audio/mpeg', 'audio.mp3'), 'model' => 'whisper-1', 'response_format' => $format],
-            CURLOPT_HTTPHEADER     => ["Authorization: Bearer $apiKey"],
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_TIMEOUT        => 180,
+            CURLOPT_POST => true,
+            CURLOPT_POSTFIELDS => ['file' => new \CURLFile($audioPath, 'audio/mpeg', 'audio.mp3'), 'model' => 'whisper-1', 'response_format' => $format],
+            CURLOPT_HTTPHEADER => ["Authorization: Bearer $apiKey"],
+            CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 180,
         ]);
         $body = curl_exec($ch); $code = curl_getinfo($ch, CURLINFO_HTTP_CODE); $err = curl_error($ch); curl_close($ch);
         if ($err) throw new \RuntimeException("Verbindungsfehler: $err");
