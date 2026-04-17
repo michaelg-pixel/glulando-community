@@ -1,11 +1,18 @@
 /**
- * admin-expert-team.js v4.2
- * v4.2: FIX — force dark text colors, override branding variables
+ * admin-expert-team.js v4.3
+ * v4.3: + API.put Polyfill (app.js hat nur get/post/patch/del, put fehlte)
+ *       Fix fuer "API.put is not a function" beim Experten-Bearbeiten
+ * v4.2: FIX - force dark text colors, override branding variables
  */
 (function(){
 'use strict';
 
-/* Force dark text in expert panel — overrides branding gold/yellow */
+// v4.3: Polyfill - API.put fehlt in app.js, wird aber von saveExp() gebraucht
+if (typeof API !== 'undefined' && typeof API.put !== 'function') {
+  API.put = function(path, body) { return this.request('PUT', path, body); };
+}
+
+/* Force dark text in expert panel */
 var oldExpCss=document.getElementById('expert-team-css');
 if(oldExpCss)oldExpCss.remove();
 var css=document.createElement('style');css.id='expert-team-css';
@@ -25,7 +32,7 @@ window._loadExpertTeam=function(parentEl){
 async function loadTeam(root){
   try {
     var r=await API.get('/admin/fake-members/agents');
-    if(!r||!r.agents){root.innerHTML='<div class="card mt-3"><div class="card-body"><p style="color:#64748b">Keine Fake Members vorhanden. Erstelle zuerst Fake Members im Tab "Fake Members".</p></div></div>';return;}
+    if(!r||!r.agents){root.innerHTML='<div class="card mt-3"><div class="card-body"><p style="color:#64748b">Keine KI-Experten vorhanden. Erstelle zuerst Agenten \u00fcber die Experten-Verwaltung.</p></div></div>';return;}
     var all=r.agents||[];
     var experts=all.filter(function(a){return a.specialty;});
     var nonExperts=all.filter(function(a){return !a.specialty;});
@@ -43,15 +50,15 @@ function render(root,experts,nonExperts,stats,comName){
     '<h3 style="margin:0;color:#1e293b">\ud83e\uddd1\u200d\ud83d\udcbb KI-Experten-Team</h3>'+
     '<span style="font-size:13px;color:#64748b">'+active+'/'+experts.length+' aktiv \u00b7 '+totalActs+' Aktionen (7T)</span>'+
     '</div><div class="card-body">'+
-    '<p style="margin:0 0 14px;font-size:13px;color:#64748b">Themen-Experten f\u00fcr deine Community. Sie reagieren automatisch auf Member-Fragen basierend auf Trigger-Keywords und ihrem Fachgebiet.</p>'+
+    '<p style="margin:0 0 14px;font-size:13px;color:#64748b">Themen-Experten f\u00fcr deine Community. Sie antworten automatisch auf Member-Fragen basierend auf Trigger-Keywords und ihrem Fachgebiet \u2014 sie posten nicht selbst\u00e4ndig.</p>'+
     '<div id="expert-cards" style="display:grid;gap:10px"></div>'+
     '</div></div>';
 
   if(nonExperts.length){
     html+='<div class="card mt-3" id="promote-section"><div class="card-header"><h3 style="margin:0;color:#1e293b">\u2795 Neuen Experten zuweisen</h3></div><div class="card-body">'+
-      '<p style="margin:0 0 12px;font-size:13px;color:#64748b">W\u00e4hle ein Fake Member und gib ein Fachgebiet ein. Die KI generiert automatisch den Expertise-Prompt und passende Trigger-Keywords.</p>'+
+      '<p style="margin:0 0 12px;font-size:13px;color:#64748b">W\u00e4hle einen Agenten und gib ein Fachgebiet ein. Die KI generiert automatisch den Expertise-Prompt und passende Trigger-Keywords.</p>'+
       '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end">'+
-        '<div style="flex:1;min-width:140px"><label style="font-size:12px;font-weight:600;color:#374151;display:block;margin-bottom:4px">Fake Member</label>'+
+        '<div style="flex:1;min-width:140px"><label style="font-size:12px;font-weight:600;color:#374151;display:block;margin-bottom:4px">Agent</label>'+
         '<select class="form-input" id="promo-member" style="font-size:13px;color:#1e293b">'+
         nonExperts.map(function(m){return '<option value="'+m.id+'">'+esc(m.display_name)+'</option>';}).join('')+
         '</select></div>'+
@@ -73,7 +80,7 @@ function render(root,experts,nonExperts,stats,comName){
     promoBtn.onclick=async function(){
       var mid=document.getElementById('promo-member')?.value;
       var spec=(document.getElementById('promo-spec')?.value||'').trim();
-      if(!mid||!spec){Toast.error('Bitte Member und Fachgebiet angeben.');return;}
+      if(!mid||!spec){Toast.error('Bitte Agent und Fachgebiet angeben.');return;}
       promoBtn.disabled=true;
       promoBtn.innerHTML='\u2728 KI generiert Prompt &amp; Keywords...';
       promoBtn.style.minWidth=promoBtn.offsetWidth+'px';
@@ -202,7 +209,7 @@ async function saveExp(id){
 }
 
 async function demoteExp(id,root){
-  if(!confirm('Experte zurueck zum normalen Fake Member machen?'))return;
+  if(!confirm('Experte zuru\u0308ck zum normalen Agenten machen?'))return;
   try {await API.post('/admin/fake-members/agents/'+id+'/demote');Toast.success('Experte entfernt.');loadTeam(root);
   } catch(e){Toast.error(e.message);}
 }
