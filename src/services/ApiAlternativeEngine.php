@@ -1,11 +1,11 @@
 <?php
 /**
- * glulando.de — ApiAlternativeEngine v1.0
- * Analysiert pro Tenant die API-Nutzung (via credit_transactions + webapp_api_integrations)
- * und sucht guenstigere Alternativen in provider_routing. Schreibt Vorschlaege in api_suggestions.
- *
- * Aufruf: $engine->runForAll(); (via Cron daily)
- *         $engine->runForWebapp($wid);
+ * glulando.de — ApiAlternativeEngine v2.0
+ * v2.0: + image/video feature mapping (fixes bug B1)
+ *       + quality_score modulation (from ai_quality_feedback)
+ *       + setup_suggestion type (nicht-konfigurierte guenstige Alternativen)
+ *       + checkSpikes() fuer ad-hoc Trigger bei ungewoehnlicher Nutzung
+ * v1.0: Initial
  */
 namespace Glulando\Services;
 
@@ -14,12 +14,14 @@ use Glulando\Core\Database;
 class ApiAlternativeEngine
 {
     private Database $db;
-    private const MIN_SAVINGS_EUR = 2.00;       // unter 2€/Monat Ersparnis = nicht erwaehnen
-    private const DEDUP_DAYS = 14;              // gleicher Vorschlag erst nach 14 Tagen wieder
-    private const USAGE_WINDOW_DAYS = 30;       // Nutzung der letzten 30 Tage analysieren
+    private const MIN_SAVINGS_EUR = 2.00;
+    private const DEDUP_DAYS = 14;
+    private const USAGE_WINDOW_DAYS = 30;
+    private const SPIKE_MULTIPLIER = 3.0;         // 3x normale Nutzung = Spike
+    private const QUALITY_MIN_SAMPLES = 10;       // Min Feedback-Anzahl fuer statistische Aussage
 
-    // Feature-Key -> function_key mapping (in credit_transactions vs provider_routing)
     private const FEATURE_FN_MAP = [
+        // Text/Content
         'community_ai_comment'    => 'content',
         'bubble_chat_message'     => 'chat',
         'chat_message'            => 'chat',
@@ -31,11 +33,21 @@ class ApiAlternativeEngine
         'funnel_analysis'         => 'analysis',
         'onboarding_sequence'     => 'content',
         'course_mass_production'  => 'content',
+        'tool_generate'           => 'content',
+        'landing_wizard'          => 'content',
+        // v2.0: Image
+        'ai_image'                => 'image',
+        'post_image_upload'       => 'image',
+        'lp_ki_image'             => 'image',
+        'cf_image'                => 'image',
+        'fake_member_image'       => 'image',
+        // v2.0: Video
+        'post_video_upload'       => 'video',
+        'cf_video'                => 'video',
     ];
 
     public function __construct() { $this->db = Database::getInstance(); }
 
-    /** Entry point for cron — iterate all active webapps */
     public function runForAll(int $maxWebapps = 200): array
     {
         $wids = $this->db->query(
@@ -50,7 +62,6 @@ class ApiAlternativeEngine
         return ['webapps_scanned' => count($wids), 'suggestions_created' => $total, 'errors' => $errors];
     }
 
-    /** Analyze a single webapp, return count of suggestions created */
     public function runForWebapp(int $wid): int
     {
         $created = 0;
@@ -68,7 +79,46 @@ class ApiAlternativeEngine
         return $created;
     }
 
-    /** Aggregate credit_transactions by feature_key -> function_key for webapp */
+    /** v2.0 — Ad-hoc check for unusual credit usage spikes */
+    public function checkSpikes(int $maxWebapps = 50): array
+    {
+        $wids = $this->db->query(
+            "SELECT DISTINCT ct.webapp_id as id FROM credit_transactions ct
+             JOIN webapps w ON w.id = ct.webapp_id
+             WHERE ct.type IN ('usage','debit') AND ct.created_at >= DATE_SUB(NOW(), INTERVAL 24 HOUR)
+               AND w.status = 'active' LIMIT ?",
+            [$maxWebapps]
+        );
+        $triggered = 0; $scanned = count($wids);
+        foreach ($wids as $w) {
+            if (!$this->hasUsageSpike((int)$w->id)) continue;
+            try {
+                $count = $this->runForWebapp((int)$w->id);
+                if ($count > 0) $triggered++;
+            } catch (\Throwable $e) { /* silent */ }
+        }
+        return ['scanned' => $scanned, 'spikes_triggered' => $triggered];
+    }
+
+    private function hasUsageSpike(int $wid): bool
+    {
+        $r = $this->db->queryOne(
+            "SELECT
+              (SELECT SUM(ABS(amount)) FROM credit_transactions
+               WHERE webapp_id = ? AND type IN ('usage','debit') AND created_at >= DATE_SUB(NOW(), INTERVAL 24 HOUR)) as recent,
+              (SELECT SUM(ABS(amount))/29 FROM credit_transactions
+               WHERE webapp_id = ? AND type IN ('usage','debit')
+                 AND created_at >= DATE_SUB(NOW(), INTERVAL 30 DAY)
+                 AND created_at < DATE_SUB(NOW(), INTERVAL 24 HOUR)) as daily_avg",
+            [$wid, $wid]
+        );
+        if (!$r) return false;
+        $recent = (float)($r->recent ?? 0);
+        $avg = (float)($r->daily_avg ?? 0);
+        if ($avg < 10) return false; // too little baseline data
+        return $recent > ($avg * self::SPIKE_MULTIPLIER);
+    }
+
     private function collectUsage(int $wid): array
     {
         $rows = $this->db->query(
@@ -91,7 +141,6 @@ class ApiAlternativeEngine
         return array_values($byFunction);
     }
 
-    /** Find cheaper provider in provider_routing for this function_key */
     private function findCheaperAlternative(int $wid, array $usage): ?array
     {
         $fn = $usage['function_key'];
@@ -104,7 +153,6 @@ class ApiAlternativeEngine
         );
         if (!$current) return null;
 
-        // Only suggest alternative if the current provider is actually configured in this tenant
         $hasCurrent = $this->db->queryOne(
             "SELECT wi.id FROM webapp_api_integrations wi
              JOIN api_providers p ON p.id = wi.provider_id
@@ -113,19 +161,19 @@ class ApiAlternativeEngine
         );
         if (!$hasCurrent) return null;
 
-        // Find cheaper alternatives for same function_key
         $alts = $this->db->query(
             "SELECT provider_slug, model, cost_per_1k_input, cost_per_1k_output
              FROM provider_routing
              WHERE function_key = ? AND active = 1 AND provider_slug != ?
                AND (cost_per_1k_input + cost_per_1k_output) < (? + ?)
-             ORDER BY (cost_per_1k_input + cost_per_1k_output) ASC LIMIT 1",
+             ORDER BY (cost_per_1k_input + cost_per_1k_output) ASC LIMIT 3",
             [$fn, $current->provider_slug, (float)$current->cost_per_1k_input, (float)$current->cost_per_1k_output]
         );
         if (empty($alts)) return null;
-        $best = $alts[0];
 
-        // Estimate savings: extrapolate 30-day usage to monthly, assume avg 1k tokens in+out per call
+        // v2.0: Pick best alt weighing cost AND quality (if sample data exists)
+        $best = $this->pickBestAlternative($wid, $fn, $alts);
+
         $monthlyCalls = $usage['calls'];
         $currentMonthly = $monthlyCalls * ((float)$current->cost_per_1k_input + (float)$current->cost_per_1k_output);
         $altMonthly = $monthlyCalls * ((float)$best->cost_per_1k_input + (float)$best->cost_per_1k_output);
@@ -133,6 +181,16 @@ class ApiAlternativeEngine
         if ($savings <= 0) return null;
 
         $savingsPct = $currentMonthly > 0 ? round(($savings / $currentMonthly) * 100) : 0;
+
+        // v2.0: Quality-adjusted confidence
+        $quality = $this->getQualityScores($wid, $current->provider_slug, $best->provider_slug, $fn);
+        $confidence = $this->computeConfidence($quality, $savingsPct);
+
+        $reasonExtra = '';
+        if ($quality['current_score'] !== null && $quality['current_score'] < 0.4) {
+            $reasonExtra = ' Zudem: User bewerten die aktuellen Antworten von ' . $this->providerName($current->provider_slug) . ' unterdurchschnittlich.';
+        }
+
         return [
             'suggestion_type' => 'provider_swap',
             'category' => $this->categoryFor($current->provider_slug),
@@ -140,9 +198,9 @@ class ApiAlternativeEngine
             'suggested_provider' => $best->provider_slug,
             'function_key' => $fn,
             'title' => '💡 Spare ~' . number_format($savings, 2, ',', '.') . ' EUR/Monat mit ' . $this->providerName($best->provider_slug),
-            'reason' => "Du nutzt {$this->providerName($current->provider_slug)} ({$current->model}) fuer {$monthlyCalls} Calls/Monat (~" . number_format($currentMonthly, 2, ',', '.') . "€). {$this->providerName($best->provider_slug)} ({$best->model}) waere {$savingsPct}% guenstiger bei vergleichbarer Qualitaet.",
+            'reason' => "Du nutzt {$this->providerName($current->provider_slug)} ({$current->model}) fuer {$monthlyCalls} Calls/Monat (~" . number_format($currentMonthly, 2, ',', '.') . "€). {$this->providerName($best->provider_slug)} ({$best->model}) waere {$savingsPct}% guenstiger bei vergleichbarer Qualitaet." . $reasonExtra,
             'estimated_savings_eur' => $savings,
-            'confidence' => 75,
+            'confidence' => $confidence,
             'payload' => [
                 'current_model' => $current->model,
                 'suggested_model' => $best->model,
@@ -150,8 +208,79 @@ class ApiAlternativeEngine
                 'current_cost_eur' => round($currentMonthly, 2),
                 'suggested_cost_eur' => round($altMonthly, 2),
                 'savings_pct' => $savingsPct,
+                'quality_current' => $quality['current_score'],
+                'quality_suggested' => $quality['suggested_score'],
+                'quality_samples_current' => $quality['current_samples'],
             ],
         ];
+    }
+
+    /** v2.0 — Pick alt considering quality: penalize alts with known bad scores */
+    private function pickBestAlternative(int $wid, string $fn, array $alts): object
+    {
+        if (count($alts) === 1) return $alts[0];
+        $best = $alts[0]; $bestScore = -999;
+        foreach ($alts as $alt) {
+            $cost = (float)$alt->cost_per_1k_input + (float)$alt->cost_per_1k_output;
+            $qScore = $this->getProviderQualityScore($wid, $alt->provider_slug, $fn);
+            // Score: lower cost + higher quality = better. Quality gets weight 0.3.
+            $costScore = 1.0 / max(0.0001, $cost);
+            $score = $costScore + ($qScore !== null ? $qScore * 0.3 : 0);
+            if ($score > $bestScore) { $bestScore = $score; $best = $alt; }
+        }
+        return $best;
+    }
+
+    /** v2.0 — Returns score normalized to 0..1, null if too few samples */
+    private function getProviderQualityScore(int $wid, string $provider, string $fn): ?float
+    {
+        $r = $this->db->queryOne(
+            "SELECT AVG(rating) as avg_rating, COUNT(*) as samples
+             FROM ai_quality_feedback
+             WHERE webapp_id = ? AND provider_slug = ? AND function_key = ?
+               AND created_at >= DATE_SUB(NOW(), INTERVAL 60 DAY)",
+            [$wid, $provider, $fn]
+        );
+        if (!$r || (int)$r->samples < self::QUALITY_MIN_SAMPLES) return null;
+        // rating is -1 or +1, avg ranges -1..1, normalize to 0..1
+        return (float)$r->avg_rating / 2 + 0.5;
+    }
+
+    private function getQualityScores(int $wid, string $currentProv, string $suggestedProv, string $fn): array
+    {
+        $cur = $this->db->queryOne(
+            "SELECT AVG(rating) as avg_rating, COUNT(*) as samples FROM ai_quality_feedback
+             WHERE webapp_id = ? AND provider_slug = ? AND function_key = ?
+               AND created_at >= DATE_SUB(NOW(), INTERVAL 60 DAY)",
+            [$wid, $currentProv, $fn]
+        );
+        $sug = $this->db->queryOne(
+            "SELECT AVG(rating) as avg_rating, COUNT(*) as samples FROM ai_quality_feedback
+             WHERE webapp_id = ? AND provider_slug = ? AND function_key = ?
+               AND created_at >= DATE_SUB(NOW(), INTERVAL 60 DAY)",
+            [$wid, $suggestedProv, $fn]
+        );
+        $norm = function($r){
+            if (!$r || (int)$r->samples < self::QUALITY_MIN_SAMPLES) return null;
+            return round(((float)$r->avg_rating / 2 + 0.5), 2);
+        };
+        return [
+            'current_score' => $norm($cur),
+            'current_samples' => $cur ? (int)$cur->samples : 0,
+            'suggested_score' => $norm($sug),
+            'suggested_samples' => $sug ? (int)$sug->samples : 0,
+        ];
+    }
+
+    private function computeConfidence(array $quality, int $savingsPct): int
+    {
+        $base = 70;
+        if ($savingsPct >= 50) $base += 10;
+        elseif ($savingsPct >= 30) $base += 5;
+        if ($quality['current_score'] !== null && $quality['current_score'] < 0.4) $base += 15; // user unhappy with current
+        if ($quality['suggested_score'] !== null && $quality['suggested_score'] > 0.7) $base += 10;
+        if ($quality['suggested_score'] !== null && $quality['suggested_score'] < 0.4) $base -= 20; // alt is bad
+        return max(30, min(95, $base));
     }
 
     private function isDuplicate(int $wid, array $s): bool
