@@ -6,7 +6,28 @@ Zeitaufwand: ca. 15 Minuten pro Produkt.
 
 ---
 
-## 1. Webhook-URL bei Digistore24 eintragen
+## 1. Zugangsdaten in Glulando eintragen
+
+Gehe in deiner Admin-Oberfläche auf **`/admin/settings`** → Tab **💳 Payment** → Block **🛒 Digistore24**.
+
+Dort trägst du drei Felder ein:
+
+| Feld | Wert | Wo bekommst du das her? |
+|---|---|---|
+| **Vendor-ID** | z.B. `fmd2039` | Digistore24 → *Einstellungen → Kontozugriff* (oben rechts neben deinem Namen) |
+| **API-Key** | z.B. `RjUExNJ...` | Digistore24 → *Einstellungen → API & Schnittstellen → API-Key* |
+| **IPN-Passwort** | Zufällige Passphrase, mindestens 20 Zeichen | **Setzt du selbst** — muss auf beiden Seiten identisch sein (siehe Schritt 2) |
+
+Nach dem Speichern werden die Daten verschlüsselt in der Datenbank abgelegt. Du siehst danach nur noch Sternchen (`••••••••`) — das ist korrekt.
+
+**Tipp für die IPN-Passphrase:** Generiere eine zufällige mit einem Password-Manager oder im Terminal:
+```bash
+openssl rand -hex 24
+```
+
+---
+
+## 2. Webhook-URL bei Digistore24 eintragen
 
 Die Webhook-URL ist für jede Community individuell — sie enthält deine Subdomain.
 
@@ -43,33 +64,13 @@ Beispiele:
 
 5. *Speichern* → *Verbindung testen*. Wenn der Test grün ist: fertig.
 
----
+### IPN-Passphrase auch bei Digistore24 eintragen
 
-## 2. IPN-Passphrase setzen (Sicherheit)
+Die gleiche Passphrase, die du in Schritt 1 in Glulando gespeichert hast, musst du auch in Digistore24 eintragen — sonst schlägt die Signatur-Prüfung fehl.
 
-Damit niemand gefälschte Webhook-Anfragen an deine Community schicken kann, signiert Digistore24 jede Nachricht mit einer Passphrase. Diese muss auf beiden Seiten identisch sein.
-
-### Bei Digistore24
-
-1. *Einstellungen → Integrationen (IPN) konfigurieren → Einstellungen*
-2. Feld **IPN-Passphrase**: Trage hier eine zufällige Passphrase ein (mindestens 20 Zeichen, keine Leerzeichen)
-3. Kopiere die Passphrase — du brauchst sie gleich
-
-*Tipp:* Generiere eine Passphrase mit einem Password-Manager oder über `openssl rand -hex 24` im Terminal.
-
-### In Glulando hinterlegen
-
-Schicke deine Passphrase an deinen Glulando-Kontakt oder trage sie direkt in der Datenbank ein (wird bald ins Admin-UI kommen):
-
-```sql
-INSERT INTO platform_settings (`key`, `value`)
-VALUES ('digistore_ipn_passphrase_w<DEINE_WEBAPP_ID>', 'DEINE_PASSPHRASE')
-ON DUPLICATE KEY UPDATE `value` = VALUES(`value`);
-```
-
-Deine `webapp_id` findest du in den Admin-Einstellungen.
-
-*Wenn keine Passphrase gesetzt ist*, läuft der Webhook trotzdem — aber Glulando schreibt eine Warnung ins Log. **Für Production unbedingt setzen!**
+1. Digistore24 → *Einstellungen → Integrationen (IPN) konfigurieren → Einstellungen* (nicht im Webhook-Edit, sondern eine Ebene höher im IPN-Menü)
+2. Feld **IPN-Passphrase**: Trage hier die gleiche Passphrase ein wie in Glulando
+3. Speichern
 
 ---
 
@@ -100,6 +101,10 @@ Wenn ein Kunde kauft:
 1. **In Digistore24:** Produkt anlegen
 2. **In Digistore24 Produkt-Editor:** *custom* = `lp_{learning-path-id}` (z.B. `lp_7`)
 
+### D) Generisches Produkt-Mapping (Zugangslevel)
+
+Alternativ kannst du in der Payment-UI unter *🛒 Digistore24 → 📦 Produkt-Mappings → + Produkt* eine Digistore-Produkt-ID einem Zugangslevel (Free/Member/Premium) zuordnen. Das ist sinnvoll, wenn ein Produkt nicht direkt einen Kurs freischaltet, sondern den Member generell auf Premium hochstuft.
+
 ---
 
 ## 4. Testen
@@ -109,10 +114,10 @@ Digistore24 bietet einen Test-Modus:
 1. *Produkt-Editor → Einstellungen → Test-Modus aktivieren*
 2. Test-Kauf durchführen (1 €-Testkauf oder Gratis-Gutschein)
 3. In Glulando prüfen: Wurde der Member angelegt? Wurde der Kurs-Zugang freigeschaltet?
-4. Log-Check (falls Glulando-Support nötig): Schau in `audit_log` nach `action='member_ds24_ipn'`
+4. Log-Check: Das IPN-Log findest du unter *Admin → Settings → Payment → 🛒 Digistore24* (ganz unten werden die letzten 10 IPN-Events angezeigt)
 
 **Häufige Fehler:**
-- `403 Ungueltige Signatur` → IPN-Passphrase auf beiden Seiten identisch? Keine Leerzeichen am Ende?
+- `403 Ungueltige Signatur` → IPN-Passphrase auf beiden Seiten identisch? Keine Leerzeichen am Ende? Wirklich gespeichert in Glulando (Payment-Tab checken)?
 - `400 Tenant nicht erkannt` → Webhook-URL falsch, Subdomain passt nicht
 - Member wurde nicht angelegt → Produkt-ID-Mapping fehlt oder Produkt nicht `status='published'`
 
@@ -140,7 +145,7 @@ https://glulando.de/api/v1/webhooks/digistore24
 Dieser läuft über den `BillingController` und legt bei jedem Kauf automatisch Tenant + Admin-User + WebApp an. Konfiguriere dazu separat:
 
 - Produkt-IDs in `platform_settings`: `digistore_product_starter_lifetime`, `digistore_product_professional_lifetime`, `digistore_product_enterprise_lifetime` (und die Monthly-Varianten)
-- Gleiche IPN-Passphrase wie bei den Community-Webhooks (oder eigene via `digistore_ipn_passphrase` global)
+- IPN-Passphrase in ENV (`DIGISTORE_IPN_PASSWORD` in `.env`)
 
 ---
 
@@ -159,7 +164,10 @@ Ja. Digistore sendet bei jeder Zahlung einen `subscription_payment`-Event. Glula
 Nein. Affiliate-Tracking läuft automatisch über den `affiliate`-Parameter, den Digistore mit dem Webhook mitschickt.
 
 **Wie schütze ich meine Webhook-URL vor Missbrauch?**
-Über die IPN-Passphrase (siehe Schritt 2). Ohne gültige SHA1-Signatur wird jede Anfrage mit `403` abgewiesen.
+Über die IPN-Passphrase (siehe Schritte 1 und 2). Ohne gültige SHA1-Signatur wird jede Anfrage mit `403` abgewiesen.
+
+**Wo sehe ich die IPN-Events, die reinkommen?**
+In der Payment-UI unter *Admin → Settings → Payment → 🛒 Digistore24* — unten findest du das IPN-Log mit den letzten 10 Events.
 
 ---
 
