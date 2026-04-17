@@ -1,7 +1,9 @@
 /**
- * member-ai-expert-labels.js v1.1
- * Fetches AI expert labels from /community/ai-labels and replaces
- * generic "🤖 KI" badges with specific ones like "🤖 KI-SEO-Experte"
+ * member-ai-expert-labels.js v1.2
+ * v1.2: FIX — AuthGuard verhindert 401-Loop auf Login-Seite
+ *       Script pausiert wenn kein Token da ist (user nicht eingeloggt)
+ * v1.1: Fetches AI expert labels from /community/ai-labels and replaces
+ *       generic "🤖 KI" badges with specific ones like "🤖 KI-SEO-Experte"
  */
 (function(){
 'use strict';
@@ -9,8 +11,14 @@
 let labelMap = null;
 let loading = false;
 
+function isAuthenticated() {
+  // Nur ausführen wenn Token gesetzt ist
+  return typeof State !== 'undefined' && State && State.token;
+}
+
 async function loadLabels() {
   if (labelMap || loading) return;
+  if (!isAuthenticated()) return; // v1.2: Skip wenn nicht eingeloggt
   loading = true;
   try {
     const r = await API.get('/community/ai-labels');
@@ -51,6 +59,7 @@ function enhance() {
 // Load once after 2s, then enhance every 2s
 setTimeout(loadLabels, 2000);
 setInterval(() => {
+  if (!isAuthenticated()) return; // v1.2: Skip wenn nicht eingeloggt
   if (!labelMap) loadLabels();
   else enhance();
 }, 2000);
