@@ -2,24 +2,38 @@
 /**
  * glulando.de — DNS-Check fuer Mail-Deliverability
  *
- * Prueft per dig/DNS-Lookup:
- *   - SPF   (TXT an glulando.de, muss include:spf.mailjet.com enthalten)
- *   - DKIM  (TXT an mailjet._domainkey.glulando.de)
- *   - DMARC (TXT an _dmarc.glulando.de)
- *
+ * Prueft SPF, DKIM, DMARC, MX
  * Aufruf: php cli/dns-mailcheck.php
- *         php cli/dns-mailcheck.php meine-subdomain.glulando.de  (andere Domain pruefen)
+ *         php cli/dns-mailcheck.php meine-subdomain.glulando.de
  */
 
 $domain = $argv[1] ?? 'glulando.de';
 
 echo "\n\033[1;35m=== DNS-Check fuer {$domain} ===\033[0m\n\n";
 
+/**
+ * Robuster TXT-Lookup: dns_get_record() mit dig-Fallback
+ * PHP dns_get_record() versagt oft bei _dmarc / _domainkey Prefixes
+ */
 function dns_lookup(string $fqdn, string $type = 'TXT'): array
 {
+    // 1) PHP-nativer Lookup
     $records = @dns_get_record($fqdn, DNS_TXT);
-    if (!$records) return [];
-    return array_map(fn($r) => $r['txt'] ?? '', $records);
+    if (!empty($records)) {
+        return array_map(fn($r) => $r['txt'] ?? '', $records);
+    }
+
+    // 2) Fallback: dig ueber Shell (zuverlaessiger bei Underscore-Prefixes)
+    $escaped = escapeshellarg($fqdn);
+    $out = @shell_exec("dig +short TXT {$escaped} @1.1.1.1 2>/dev/null");
+    if (!$out || trim($out) === '') return [];
+
+    $results = [];
+    foreach (explode("\n", trim($out)) as $line) {
+        $clean = trim($line, " \t\n\r\"");
+        if ($clean !== '') $results[] = $clean;
+    }
+    return $results;
 }
 
 function line(string $label, string $value, string $state = 'info'): void
@@ -34,7 +48,7 @@ function line(string $label, string $value, string $state = 'info'): void
 }
 
 // 1) SPF
-echo "\033[1m1) SPF (glulando.de TXT)\033[0m\n";
+echo "\033[1m1) SPF ({$domain} TXT)\033[0m\n";
 $spf = dns_lookup($domain);
 $spfFound = null;
 foreach ($spf as $r) {
@@ -95,7 +109,7 @@ if ($dmarcFound) {
     line('', 'Wert: v=DMARC1; p=none', 'info');
 }
 
-// 4) MX (optional — pruefen ob kontakt@glulando.de Mails empfangen kann)
+// 4) MX
 echo "\n\033[1m4) MX (empfaengt {$domain} ueberhaupt Mails?)\033[0m\n";
 $mx = @dns_get_record($domain, DNS_MX);
 if (!empty($mx)) {
@@ -104,7 +118,6 @@ if (!empty($mx)) {
     }
 } else {
     line('', "Kein MX-Record — {$domain} empfaengt KEINE Mails", 'warn');
-    line('', "Kritisch wenn Mailjet Bestaetigungsmail an kontakt@{$domain} schickt!", 'fail');
     line('', "Fix: Cloudflare Email-Routing aktivieren oder MX setzen", 'info');
 }
 
