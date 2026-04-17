@@ -1,8 +1,8 @@
 # Digistore24 einrichten
 
-**Für Admins und Coaches:** So verkaufst du deine Kurse, Credit-Pakete und Learning Paths in deiner Glulando-Community automatisch über Digistore24.
+**Für Admins und Coaches:** So verkaufst du deine Kurse, Credit-Pakete, Learning Paths und Upsells in deiner Glulando-Community automatisch über Digistore24.
 
-Zeitaufwand: ca. 15 Minuten pro Produkt.
+Zeitaufwand: ca. 15 Minuten für den einmaligen Setup + 2 Minuten pro neuem Produkt.
 
 ---
 
@@ -15,19 +15,40 @@ Dort trägst du drei Felder ein:
 | Feld | Wert | Wo bekommst du das her? |
 |---|---|---|
 | **Vendor-ID** | z.B. `fmd2039` | Digistore24 → *Einstellungen → Kontozugriff* (oben rechts neben deinem Namen) |
-| **API-Key** | z.B. `RjUExNJ...` | Digistore24 → *Einstellungen → API & Schnittstellen → API-Key* |
-| **IPN-Passwort** | Zufällige Passphrase, mindestens 20 Zeichen | **Setzt du selbst** — muss auf beiden Seiten identisch sein (siehe Schritt 2) |
+| **API-Key** | z.B. `RjUExNJ...` | Digistore24 → *Einstellungen → API & Schnittstellen → API-Key* (falls nicht sichtbar: *Einstellungen → Kontozugriff → API-Key*) |
+| **IPN-Passwort** | Zufällige Passphrase, mindestens 20 Zeichen | **Setzt du selbst** — siehe Schritt 2 |
 
 Nach dem Speichern werden die Daten verschlüsselt in der Datenbank abgelegt. Du siehst danach nur noch Sternchen (`••••••••`) — das ist korrekt.
 
-**Tipp für die IPN-Passphrase:** Generiere eine zufällige mit einem Password-Manager oder im Terminal:
+---
+
+## 2. IPN-Passwort festlegen
+
+Das IPN-Passwort ist **ein globales Passwort** in deinem Digistore-Konto. Es gilt für alle IPN-Anbindungen gleichzeitig — du setzt es nur einmal.
+
+### In Digistore24
+
+1. Login bei [digistore24.com](https://www.digistore24.com) als **Vendor**
+2. Linke Sidebar: **Einstellungen → Kontozugriff** (nicht *Integrationen (IPN) konfigurieren* — eine Ebene anders)
+3. Feld **IPN-Passwort** → Trag deine selbst gewählte Passphrase ein
+4. Speichern
+
+**Tipp:** Generiere eine zufällige Passphrase. Terminal:
 ```bash
 openssl rand -hex 24
 ```
 
+Oder via Password-Manager. **Nicht** einen Geburtstag oder ähnliches — das ist der Secret, mit dem Digistore deine Webhooks signiert.
+
+### In Glulando
+
+Gehe zurück zu **`/admin/settings` → Payment-Tab → 🛒 Digistore24 → Feld IPN-Passwort** → **exakt dieselbe Passphrase** eintragen → *Digistore speichern*.
+
+> ⚠️ Wichtig: Die Passphrase muss **zeichengenau identisch** sein. Kein Leerzeichen am Ende, keine Groß-/Klein-Unterschiede. Sonst schlägt die Signaturprüfung fehl und du bekommst `403 Ungueltige Signatur` beim Webhook-Test.
+
 ---
 
-## 2. Webhook-URL bei Digistore24 eintragen
+## 3. Webhook-URL bei Digistore24 eintragen
 
 Die Webhook-URL ist für jede Community individuell — sie enthält deine Subdomain.
 
@@ -43,10 +64,9 @@ Beispiele:
 
 ### So trägst du die URL bei Digistore24 ein
 
-1. Login bei [digistore24.com](https://www.digistore24.com) als **Vendor**
-2. Gehe zu *Einstellungen → Integrationen (IPN) konfigurieren*
-3. Klicke *Anbindung hinzufügen → Webhook*
-4. Fülle aus:
+1. Digistore24 → *Einstellungen → Integrationen (IPN) konfigurieren*
+2. Klicke *Anbindung hinzufügen → Webhook*
+3. Fülle aus:
 
 | Feld | Wert |
 |---|---|
@@ -62,68 +82,117 @@ Beispiele:
 | **Aktiv** | Ja |
 | **E-Mail bei Fehlern** | *Deine E-Mail-Adresse* |
 
-5. *Speichern* → *Verbindung testen*. Wenn der Test grün ist: fertig.
+4. *Speichern* → *Verbindung testen*. Wenn der Test grün ist: fertig.
 
-### IPN-Passphrase auch bei Digistore24 eintragen
-
-Die gleiche Passphrase, die du in Schritt 1 in Glulando gespeichert hast, musst du auch in Digistore24 eintragen — sonst schlägt die Signatur-Prüfung fehl.
-
-1. Digistore24 → *Einstellungen → Integrationen (IPN) konfigurieren → Einstellungen* (nicht im Webhook-Edit, sondern eine Ebene höher im IPN-Menü)
-2. Feld **IPN-Passphrase**: Trage hier die gleiche Passphrase ein wie in Glulando
-3. Speichern
+> 💡 Bei grünem Test wird eine Dummy-Anfrage an Glulando geschickt. Signatur wird geprüft — wenn dein IPN-Passwort in beiden Systemen identisch ist, bekommst du `HTTP 200 OK` zurück.
 
 ---
 
-## 3. Produkt anlegen und mit Glulando verknüpfen
+## 4. Produkte aus Digistore laden & verknüpfen
 
-Je nachdem, was du verkaufst, läuft das Mapping unterschiedlich. Drei häufige Fälle:
+Statt Produkt-IDs händisch zu kopieren, kannst du deine Digistore-Produkte jetzt direkt in der UI laden:
 
-### A) Kurs verkaufen
+1. Gehe zu `/admin/settings` → Payment-Tab
+2. Scroll ganz runter zum Block **📥 Deine Digistore-Produkte**
+3. Klick **📥 Produkte laden**
+4. Liste zeigt alle deine Vendor-Produkte mit Name, Produkt-ID, Preis und Abo-Status
+5. Pro Produkt:
+   - **📋** Kopiert die Produkt-ID (zum Einfügen in Kurs-Editor etc.)
+   - **+ Verknüpfen** öffnet Modal: Label + Zugangslevel (Free/Member/Premium) wählen → erstellt automatisches Mapping
+6. Bereits verknüpfte Produkte sind mit grünem **✅ verknüpft**-Badge markiert
 
-1. **In Digistore24:** Produkt anlegen (Name, Preis, Beschreibung), Produkt-ID merken — z.B. `552987`
-2. **In Glulando Admin:** *Kurse → Kurs auswählen → Einstellungen → Digistore-Produkt-ID*: Trage `552987` ein
-3. **In Digistore24 Produkt-Editor:** Im Bereich *Danach-Seite → Custom Parameter*: Setze `custom` auf `course_{kurs-id}` (z.B. `course_42`)
+---
 
-Wenn ein Kunde kauft:
-- Digistore sendet IPN an deine Webhook-URL
-- Glulando legt (falls neu) automatisch einen Member-Account an
-- Zugang zum Kurs wird freigeschaltet
-- Der Member bekommt eine E-Mail mit Login-Daten
+## 5. Produkt-Mapping-Typen
 
-### B) Credit-Paket verkaufen (für Member-Features wie KI-Chat)
+Je nachdem, was du verkaufst, läuft die Verknüpfung unterschiedlich. Fünf Fälle:
+
+### A) Kurs direkt verkaufen
+
+1. **In Digistore24:** Produkt anlegen, Produkt-ID merken — z.B. `552987`
+2. **In Glulando:** *Kurse → Kurs auswählen → Einstellungen → Digistore-Produkt-ID*: Trage `552987` ein
+3. **In Digistore24 Produkt-Editor:** *Danach-Seite → Custom Parameter*: `custom` = `course_{kurs-id}` (z.B. `course_42`)
+
+### B) Credit-Paket verkaufen
 
 1. **In Digistore24:** Produkt anlegen, Produkt-ID merken
-2. **In Glulando Admin:** *Einstellungen → Credits → Pakete → Paket bearbeiten*: Trage die Digistore-Produkt-ID ein
-3. **Kein Custom-Parameter nötig** — Mapping läuft rein über die Produkt-ID
+2. **In Glulando:** *Einstellungen → Credits → Pakete → Paket bearbeiten*: Trage die Digistore-Produkt-ID ein
+3. Kein Custom-Parameter nötig — Mapping läuft rein über die Produkt-ID
 
 ### C) Learning Path verkaufen
 
 1. **In Digistore24:** Produkt anlegen
 2. **In Digistore24 Produkt-Editor:** *custom* = `lp_{learning-path-id}` (z.B. `lp_7`)
 
-### D) Generisches Produkt-Mapping (Zugangslevel)
+### D) Booking-Checkout verkaufen
 
-Alternativ kannst du in der Payment-UI unter *🛒 Digistore24 → 📦 Produkt-Mappings → + Produkt* eine Digistore-Produkt-ID einem Zugangslevel (Free/Member/Premium) zuordnen. Das ist sinnvoll, wenn ein Produkt nicht direkt einen Kurs freischaltet, sondern den Member generell auf Premium hochstuft.
+1. **In Glulando:** Booking-Slot anlegen
+2. **In Digistore24 Produkt-Editor:** *custom* = `booking_{booking-id}`
+
+### E) Generisches Mapping (Zugangslevel)
+
+Alternativ — in `/admin/settings` → Payment → **📥 Deine Digistore-Produkte** → *+ Verknüpfen* → Zugangslevel wählen (Free/Member/Premium). Sinnvoll, wenn ein Produkt nicht direkt einen Kurs freischaltet, sondern den Member generell hochstuft.
 
 ---
 
-## 4. Testen
+## 6. Upsells & Downsells
+
+Upsells funktionieren **automatisch**. Digistore24 sendet für jedes Produkt im Warenkorb einen eigenen Webhook — Main-Produkt + jeden Upsell + jeden Downsell:
+
+```
+Warenkorb: [Main-Kurs 100 EUR] + [Upsell: Premium-Addon 49 EUR] + [Upsell: Coaching 297 EUR]
+
+→ Digistore sendet 3 Webhooks:
+  1. IPN: product_id=MAIN → Glulando schaltet Haupt-Kurs frei
+  2. IPN: product_id=UPSELL_1 → Glulando schaltet Premium-Addon frei
+  3. IPN: product_id=UPSELL_2 → Glulando schaltet Coaching frei
+```
+
+### Was du tun musst
+
+Damit ein Upsell-Produkt beim Käufer freigeschaltet wird, muss es in Glulando genauso gemappt sein wie ein Hauptprodukt (siehe Schritt 5). Drei Wege:
+
+1. **Kurs als Upsell:** Upsell-Produkt in Digistore anlegen → Produkt-ID im Kurs eintragen → Custom-Parameter `course_{id}` setzen
+2. **Credits als Upsell:** Credit-Paket → Produkt-ID eintragen
+3. **Zugangslevel-Upgrade als Upsell:** Generisches Mapping → Premium-Level
+
+### Upsell-Konfiguration bei Digistore
+
+Digistore-seitig musst du Upsells im Produkt-Editor einrichten: *Produkt → Upsell-Formular → Upsell-Produkt auswählen*. Das ist eine reine Digistore-Einstellung — Glulando muss darüber nichts wissen.
+
+### Technischer Hinweis
+
+Glulando dedupliziert Webhooks per `event:order_id:product_id`. Das bedeutet:
+
+- ✅ Main + Upsell mit **gleicher** `order_id` aber unterschiedlichen `product_id` → beide werden verarbeitet
+- ✅ Digistore-Retries (gleicher Event + gleiche IDs) → sauber geblockt
+- ✅ Jeder Upsell wird als separater Kauf in der Audit-Log mit `upsell: true` markiert
+
+---
+
+## 7. Testen
 
 Digistore24 bietet einen Test-Modus:
 
 1. *Produkt-Editor → Einstellungen → Test-Modus aktivieren*
 2. Test-Kauf durchführen (1 €-Testkauf oder Gratis-Gutschein)
-3. In Glulando prüfen: Wurde der Member angelegt? Wurde der Kurs-Zugang freigeschaltet?
-4. Log-Check: Das IPN-Log findest du unter *Admin → Settings → Payment → 🛒 Digistore24* (ganz unten werden die letzten 10 IPN-Events angezeigt)
+3. In Glulando prüfen:
+   - Wurde der Member angelegt? → `/admin/members`
+   - Wurde der Kurs-Zugang freigeschaltet? → Member-Detail → Kurse
+   - IPN-Log: `/admin/settings` → Payment-Tab → 🛒 Digistore24 → unten die letzten 10 IPN-Events
 
 **Häufige Fehler:**
-- `403 Ungueltige Signatur` → IPN-Passphrase auf beiden Seiten identisch? Keine Leerzeichen am Ende? Wirklich gespeichert in Glulando (Payment-Tab checken)?
-- `400 Tenant nicht erkannt` → Webhook-URL falsch, Subdomain passt nicht
-- Member wurde nicht angelegt → Produkt-ID-Mapping fehlt oder Produkt nicht `status='published'`
+
+| Fehler | Ursache | Lösung |
+|---|---|---|
+| `403 Ungueltige Signatur` | IPN-Passwort stimmt nicht überein | Passwort in Glulando *und* in Digistore neu setzen, achte auf Leerzeichen |
+| `400 Tenant nicht erkannt` | Webhook-URL falsch, Subdomain passt nicht | URL-Pfad prüfen, muss mit deiner Subdomain beginnen |
+| Member wird nicht angelegt | Produkt-ID-Mapping fehlt | Schritt 4 oder 5 noch nicht ausgeführt |
+| Upsell wird nicht freigeschaltet | Upsell-Produkt nicht gemappt | Auch für Upsells musst du das Mapping machen |
 
 ---
 
-## 5. Auf Produktion schalten
+## 8. Auf Produktion schalten
 
 Sobald der Test durchgelaufen ist:
 
@@ -142,32 +211,43 @@ Wenn du *Glulando selbst* als Plattform verkaufst (Lifetime-Deals, B2B-Abos an C
 https://glulando.de/api/v1/webhooks/digistore24
 ```
 
-Dieser läuft über den `BillingController` und legt bei jedem Kauf automatisch Tenant + Admin-User + WebApp an. Konfiguriere dazu separat:
+Dieser läuft über den `BillingController` und legt bei jedem Kauf automatisch Tenant + Admin-User + WebApp an. Separate Konfiguration nötig:
 
 - Produkt-IDs in `platform_settings`: `digistore_product_starter_lifetime`, `digistore_product_professional_lifetime`, `digistore_product_enterprise_lifetime` (und die Monthly-Varianten)
-- IPN-Passphrase in ENV (`DIGISTORE_IPN_PASSWORD` in `.env`)
+- IPN-Passphrase in ENV (`DIGISTORE_IPN_PASSWORD` in `.env` — das gleiche Passwort wie in Digistore24)
+
+Du kannst **dasselbe IPN-Passwort für beide Webhooks** verwenden — das ist empfohlen und reduziert Verwaltungsaufwand.
 
 ---
 
 ## FAQ
 
-**Kann ich mehrere Produkte mit einem Webhook verbinden?**
-Ja. Ein Webhook pro Community reicht — Digistore sendet für alle Produkte an dieselbe URL. Das Mapping passiert in Glulando über die Produkt-ID.
+**Muss ich für jeden Kurs einen eigenen Webhook anlegen?**
+Nein. Ein Webhook pro Community reicht. Digistore sendet für alle Produkte an dieselbe URL. Das Mapping passiert in Glulando über die Produkt-ID.
 
 **Was passiert bei Refund / Rückgabe?**
-Der Kurs-Zugang wird automatisch entzogen, bei Credit-Paketen werden die Credits abgezogen.
+Der Kurs-Zugang wird automatisch entzogen, bei Credit-Paketen werden die Credits abgezogen. Funktioniert auch für Upsells (einzeln pro Produkt-ID).
 
 **Kann ich Abos verkaufen?**
-Ja. Digistore sendet bei jeder Zahlung einen `subscription_payment`-Event. Glulando verlängert den Zugang entsprechend.
+Ja. Digistore sendet bei jeder Zahlung einen `subscription_payment`-Event. Glulando verlängert den Zugang entsprechend. Bei Kündigung (`subscription_cancelled`) passiert nichts automatisch — du kannst in einem Folge-Release eine Grace-Period konfigurieren.
 
 **Muss ich für jeden Affiliate einen eigenen Webhook einrichten?**
 Nein. Affiliate-Tracking läuft automatisch über den `affiliate`-Parameter, den Digistore mit dem Webhook mitschickt.
 
 **Wie schütze ich meine Webhook-URL vor Missbrauch?**
-Über die IPN-Passphrase (siehe Schritte 1 und 2). Ohne gültige SHA1-Signatur wird jede Anfrage mit `403` abgewiesen.
+Über die IPN-Passphrase (Schritt 2). Ohne gültige SHA1-Signatur wird jede Anfrage mit `403` abgewiesen.
 
 **Wo sehe ich die IPN-Events, die reinkommen?**
-In der Payment-UI unter *Admin → Settings → Payment → 🛒 Digistore24* — unten findest du das IPN-Log mit den letzten 10 Events.
+`/admin/settings` → Payment-Tab → 🛒 Digistore24 → unten im Block siehst du die letzten 10 IPN-Events mit Timestamp und Event-Typ.
+
+**Wie teste ich ohne Echtgeld?**
+Digistore-Produkt in den Test-Modus setzen, dann mit einem 0-Euro-Gutschein oder 1-€-Test-Kauf. Der Webhook wird identisch wie bei Live-Käufen ausgeführt.
+
+**Funktioniert auch Digistore's "Payment Plan" (Ratenzahlung)?**
+Ja. Jede Rate triggert einen `subscription_payment`-Event. Glulando hält den Zugang aufrecht, solange Zahlungen eingehen.
+
+**Was passiert wenn eine Rate ausfällt?**
+Digistore sendet einen `payment_missed`-Event (in der aktuellen Implementierung: als `subscription_cancelled` behandelt falls nach X Retries keine Zahlung kommt). Zugang bleibt bis Digistore das Abo final kündigt.
 
 ---
 
