@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — FakeMemberAgentController v4.0
+ * glulando.de — FakeMemberAgentController v4.1
+ * v4.1: + frameworks, resource_links, specialty_topics, writing_tone (new JSON fields)
  * v4.0: + createExpert() — create KI expert directly (no fake member prerequisite)
  * v3.1: Robust AI + local fallback for trigger_keywords if AI fails
  */
@@ -14,6 +15,7 @@ class FakeMemberAgentController
 {
     private Database $db;
     private const VALID_ROLES = ['support_agent','community_member','hybrid'];
+    private const VALID_TONES = ['casual','professional','inspirational','fatherly','edgy'];
 
     public function __construct() { $this->db = Database::getInstance(); }
 
@@ -23,7 +25,8 @@ class FakeMemberAgentController
         $wid = $this->wid();
         $agents = $this->db->query(
             "SELECT id, display_name, avatar_url, persona_type, specialty, expertise_prompt,
-                    trigger_keywords, can_analyze, can_strategize, peer_review_enabled,
+                    trigger_keywords, frameworks, resource_links, specialty_topics, writing_tone,
+                    can_analyze, can_strategize, peer_review_enabled,
                     agent_role, max_response_chars, bio, writing_style, interests,
                     country, activity_level, is_active
              FROM fake_community_members
@@ -32,6 +35,9 @@ class FakeMemberAgentController
         );
         foreach ($agents as &$a) {
             $a->trigger_keywords = $a->trigger_keywords ? json_decode($a->trigger_keywords, true) : [];
+            $a->frameworks       = $a->frameworks ? json_decode($a->frameworks, true) : [];
+            $a->resource_links   = $a->resource_links ? json_decode($a->resource_links, true) : [];
+            $a->specialty_topics = $a->specialty_topics ? json_decode($a->specialty_topics, true) : [];
         }
         $stats = $this->db->query(
             "SELECT fake_member_id, activity_type, COUNT(*) as cnt
@@ -49,6 +55,7 @@ class FakeMemberAgentController
         Response::success([
             'agents' => $agents ?: [], 'activity_stats' => $statMap,
             'roles' => self::VALID_ROLES,
+            'tones' => self::VALID_TONES,
             'community_name' => $webapp->name ?? '',
             'community_description' => $webapp->description ?? '',
         ]);
@@ -67,7 +74,6 @@ class FakeMemberAgentController
             return;
         }
 
-        // Check max 10 experts
         $count = $this->db->queryOne(
             "SELECT COUNT(*) as cnt FROM fake_community_members WHERE webapp_id = ? AND specialty IS NOT NULL",
             [$wid]
@@ -80,19 +86,16 @@ class FakeMemberAgentController
         $webapp = $this->db->queryOne("SELECT name FROM webapps WHERE id = ?", [$wid]);
         $comName = $webapp->name ?? 'Community';
 
-        // Generate avatar via DiceBear
         $seed = strtolower(str_replace(' ', '-', $name)) . '-' . rand(1000, 9999);
         $styles = ['adventurer-neutral', 'avataaars-neutral', 'notionists-neutral', 'personas', 'lorelei-neutral', 'big-smile', 'micah'];
         $style = $styles[array_rand($styles)];
         $avatar = "https://api.dicebear.com/9.x/{$style}/svg?seed={$seed}&size=128";
 
-        // Bio from input or fallback
         $bio = trim(mb_substr($input['bio'] ?? '', 0, 500));
         $prompt = null;
         $keywords = null;
         $aiUsed = false;
 
-        // Try AI generation for prompt + keywords
         try {
             $aiData = $this->generateExpertConfig($wid, $name, $spec, $comName);
             if ($aiData) {
@@ -103,11 +106,9 @@ class FakeMemberAgentController
             }
         } catch (\Throwable $e) { /* fallback below */ }
 
-        // Fallback prompt
         if (!$prompt) {
             $prompt = "Du bist {$name}, Experte fuer {$spec} in der {$comName} Community. Beantworte Member-Fragen zu {$spec} praxisnah und empathisch. Maximal 300 Zeichen pro Antwort. Deutsch.";
         }
-        // Fallback keywords
         if (!$keywords || !is_array($keywords) || empty($keywords)) {
             $specLower = mb_strtolower($spec);
             $keywords = [$specLower, 'tipps', 'hilfe', 'frage', 'empfehlung', 'erfahrung'];
@@ -120,8 +121,8 @@ class FakeMemberAgentController
             "INSERT INTO fake_community_members
              (webapp_id, display_name, avatar_url, persona_type, specialty, expertise_prompt,
               trigger_keywords, can_analyze, can_strategize, peer_review_enabled,
-              agent_role, max_response_chars, bio, is_ai_agent, is_active, country, language)
-             VALUES (?, ?, ?, 'expert', ?, ?, ?, ?, ?, ?, 'support_agent', 500, ?, 1, 1, 'DE', 'de')",
+              agent_role, max_response_chars, bio, is_ai_agent, is_active, country, language, writing_tone)
+             VALUES (?, ?, ?, 'expert', ?, ?, ?, ?, ?, ?, 'support_agent', 500, ?, 1, 1, 'DE', 'de', 'professional')",
             [
                 $wid, $name, $avatar, $spec,
                 trim(mb_substr($prompt, 0, 2000)),
@@ -155,6 +156,33 @@ class FakeMemberAgentController
         if (array_key_exists('trigger_keywords', $input) && is_array($input['trigger_keywords'])) {
             $kw = array_values(array_filter(array_map('trim', $input['trigger_keywords'])));
             $sets[] = 'trigger_keywords = ?'; $vals[] = !empty($kw) ? json_encode($kw, JSON_UNESCAPED_UNICODE) : null;
+        }
+        // New fields v4.1
+        if (array_key_exists('frameworks', $input) && is_array($input['frameworks'])) {
+            $fw = array_values(array_filter(array_map('trim', $input['frameworks'])));
+            $sets[] = 'frameworks = ?'; $vals[] = !empty($fw) ? json_encode(array_slice($fw, 0, 10), JSON_UNESCAPED_UNICODE) : null;
+        }
+        if (array_key_exists('resource_links', $input) && is_array($input['resource_links'])) {
+            $links = [];
+            foreach ($input['resource_links'] as $l) {
+                if (!is_array($l)) continue;
+                $url = trim((string)($l['url'] ?? ''));
+                if (!$url || !filter_var($url, FILTER_VALIDATE_URL)) continue;
+                $links[] = [
+                    'title' => trim(mb_substr((string)($l['title'] ?? $url), 0, 100)),
+                    'url' => $url,
+                    'description' => trim(mb_substr((string)($l['description'] ?? ''), 0, 200)),
+                ];
+                if (count($links) >= 10) break;
+            }
+            $sets[] = 'resource_links = ?'; $vals[] = !empty($links) ? json_encode($links, JSON_UNESCAPED_UNICODE) : null;
+        }
+        if (array_key_exists('specialty_topics', $input) && is_array($input['specialty_topics'])) {
+            $tp = array_values(array_filter(array_map('trim', $input['specialty_topics'])));
+            $sets[] = 'specialty_topics = ?'; $vals[] = !empty($tp) ? json_encode(array_slice($tp, 0, 15), JSON_UNESCAPED_UNICODE) : null;
+        }
+        if (isset($input['writing_tone']) && in_array($input['writing_tone'], self::VALID_TONES)) {
+            $sets[] = 'writing_tone = ?'; $vals[] = $input['writing_tone'];
         }
         if (isset($input['agent_role']) && in_array($input['agent_role'], self::VALID_ROLES)) { $sets[] = 'agent_role = ?'; $vals[] = $input['agent_role']; }
         if (isset($input['can_analyze'])) { $sets[] = 'can_analyze = ?'; $vals[] = (int)(bool)$input['can_analyze']; }
@@ -246,11 +274,9 @@ class FakeMemberAgentController
         $m = $this->db->queryOne("SELECT id FROM fake_community_members WHERE id = ? AND webapp_id = ?", [$id, $wid]);
         if (!$m) { Response::error('Nicht gefunden.', 404); return; }
         $this->db->execute(
-            "UPDATE fake_community_members SET specialty = NULL, expertise_prompt = NULL,
-             trigger_keywords = NULL, agent_role = 'community_member', can_analyze = 0,
-             can_strategize = 0, peer_review_enabled = 0, max_response_chars = 500 WHERE id = ?", [$id]
+            "DELETE FROM fake_community_members WHERE id = ?", [$id]
         );
-        Response::success(null, 'Zurueck zum Community-Mitglied.');
+        Response::success(null, 'KI-Experte entfernt.');
     }
 
     private function auth(): object
