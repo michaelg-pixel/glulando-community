@@ -1,4 +1,6 @@
-# 🔔 Webhooks — Stand: 13. März 2026
+# 🔔 Webhooks — Stand: 17. April 2026
+
+Kurze technische Referenz der Webhook-Endpoints. Admin-Setup-Anleitung siehe [DIGISTORE24_SETUP.md](./DIGISTORE24_SETUP.md).
 
 ---
 
@@ -19,6 +21,9 @@ POST https://glulando.de/api/webhooks/digistore24
 - `subscription_cancelled` / `subscription.cancelled` — Abo gekündigt
 - `refund` — Erstattung → Tenant suspendieren
 
+### IPN-Passphrase
+- ENV: `DIGISTORE_IPN_PASSWORD` in `.env`
+
 ### Flow
 1. IPN kommt rein → Signatur prüfen (sha_sign + IPN-Passwort aus `.env`)
 2. `product_id` → `digistore_product_mappings` oder `platform_settings` matchen → Plan ermitteln
@@ -28,7 +33,7 @@ POST https://glulando.de/api/webhooks/digistore24
 
 ---
 
-## Digistore24 — B2C (Member kauft Kurs eines Admins)
+## Digistore24 — B2C (Member kauft Kurs/Credits eines Admins)
 
 ### IPN Endpoints
 ```
@@ -43,21 +48,37 @@ POST https://{subdomain}.glulando.de/api/v1/webhooks/digistore24/member
 - `payment` / `subscription_payment` — Kurs-Kauf → Zugang gewähren + Zugangsdaten-Mail
 - `refund` — Erstattung → Kurs-Zugang entziehen, ggf. access_level zurücksetzen
 
+### IPN-Passphrase Lookup (ab v2.8, fixed)
+Der alte v2.7-Code las aus `webapp_api_integrations.slug` — diese Column existiert nicht und die Signatur-Prüfung wurde still übersprungen. Der neue Lookup hat drei Stufen (Prio-Reihenfolge):
+
+1. `platform_settings.digistore_ipn_passphrase_w{webappId}` — pro Community
+2. `platform_settings.digistore_ipn_passphrase` — global (SuperAdmin / Shared Setup)
+3. ENV `DIGISTORE_IPN_PASSWORD`
+
+Wenn nichts gesetzt ist: `WARN` im Log, Webhook wird akzeptiert (Development-Fallback). Für Production unbedingt Stufe 1 oder 2 setzen.
+
+### Custom-Parameter-Mapping
+| Custom-Wert bei Digistore | Glulando-Verhalten |
+|---|---|
+| `course_{id}` | Kurs-Zugang via `course_price_tiers.digistore_product_id` oder `courses.digistore_product_id` |
+| `lp_{id}` | Learning Path via `LearningPathPaymentHandler` |
+| `booking_{id}` | Booking-Bestätigung via `BookingCheckoutController::confirmPaidBooking` |
+| *(leer)* | Credit-Paket via `credit_packages.digistore_product_id` |
+
 ### Flow
 1. IPN an Subdomain des Admins → `TenantMiddleware` setzt `webapp_id`
-2. IPN-Passwort prüfen (Admin-spezifisch aus `webapp_api_integrations` Slug `digistore24_ipn`)
-3. `product_id` matchen: erst `courses.digistore_product_id`, dann `digistore_product_mappings`
-4. User finden (email + tenant_id) oder neu anlegen (Argon2, Temp-Passwort)
-5. `access_level` upgraden (free → member → premium)
-6. Kauf in `product_user_purchases` speichern
-7. Zugangsdaten-Mail senden (Login-URL, E-Mail, Temp-Passwort bei neuem User)
-8. Audit-Log schreiben
+2. IPN-Passphrase-Lookup (siehe oben), SHA1-Signatur prüfen
+3. Dedup-Check via `audit_log.member_ds24_ipn` (key = `event:order_id`)
+4. `custom`-Parameter prüfen → spezifischer Handler
+5. Sonst: Produkt-ID-Mapping gegen `courses.digistore_product_id` / `digistore_product_mappings`
+6. User finden (email + tenant_id) oder neu anlegen (Argon2, Temp-Passwort)
+7. `access_level` upgraden (free → member → premium)
+8. `ProductDeliveryService::enrollCourse()` bzw. `CreditService::add()`
+9. Zugangsdaten-Mail senden
+10. Audit-Log schreiben
 
-### Admin-Setup (Digistore24-Seite)
-1. Produkt in Digistore24 anlegen
-2. IPN-URL eintragen: `https://{subdomain}.glulando.de/webhooks/digistore24`
-3. IPN-Passwort in glulando unter Einstellungen → API-Keys → `digistore24_ipn` speichern
-4. Kurs mit `digistore_product_id` verknüpfen (Kurs-Editor oder Wizard)
+### Admin-Setup-Anleitung
+Siehe [DIGISTORE24_SETUP.md](./DIGISTORE24_SETUP.md)
 
 ---
 
