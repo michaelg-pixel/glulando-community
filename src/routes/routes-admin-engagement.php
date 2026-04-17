@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — Admin Engagement Routes v4.2
+ * glulando — Admin Engagement Routes v4.3
+ * v4.3: + bulk-generate-experts route (FakeMemberBulkExpertController)
  * v4.2: + create-expert route (standalone KI expert creation)
  * v4.1: + promote/demote routes for KI-Experten
  * v4.0: + AutoPost test-now, preview, generate + Autopilot analyze/toggle routes
@@ -22,6 +23,7 @@ use Glulando\Controllers\ReferralController;
 use Glulando\Controllers\BehavioralController;
 use Glulando\Controllers\FakeMemberController;
 use Glulando\Controllers\FakeMemberAgentController;
+use Glulando\Controllers\FakeMemberBulkExpertController;
 use Glulando\Controllers\CommunityAutoPostController;
 use Glulando\Controllers\AutoPostAutopilotController;
 
@@ -39,6 +41,7 @@ return function ($r) {
     $r->post('/fake-members/generate', [FakeMemberController::class, 'generate']);
     $r->post('/fake-members/refresh-avatars', [FakeMemberController::class, 'refreshAvatars']);
     $r->post('/fake-members/create-expert', [FakeMemberAgentController::class, 'createExpert']);
+    $r->post('/fake-members/bulk-generate-experts', [FakeMemberBulkExpertController::class, 'bulkGenerate']);
     $r->delete('/fake-members/all', [FakeMemberController::class, 'deleteAll']);
     $r->get('/fake-members/activities', [FakeMemberController::class, 'activities']);
     $r->get('/fake-members/agents', [FakeMemberAgentController::class, 'index']);
