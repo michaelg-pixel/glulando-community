@@ -1,8 +1,9 @@
 <?php
 /**
- * glulando.de — Member Detail Controller v3
- * v3: + DSGVO-Dokumentation (Consents, Push, Login-IP), Login-As entfernt
- * v2: + Gamification-Daten, registration_ip
+ * glulando.de — Member Detail Controller v3.1
+ * v3.1: + phone, gender, bio, avatar_url, utm_medium, utm_campaign, referred_by (Affiliate-Info)
+ * v3:   + DSGVO-Dokumentation (Consents, Push, Login-IP), Login-As entfernt
+ * v2:   + Gamification-Daten, registration_ip
  */
 
 namespace Glulando\Controllers;
@@ -25,14 +26,39 @@ class MemberDetailController
         $webappId = $GLOBALS['webapp_id'];
         $id = (int) ($params['id'] ?? 0);
 
+        // v3.1: Vollständiger SELECT inkl. Profil-Felder und UTM-Medium/Campaign + Affiliate-ID
         $user = $this->db->queryOne(
-            "SELECT id, email, name, first_name, last_name, access_level, status,
-                    signup_source_type, signup_source_id, signup_utm_source,
+            "SELECT id, email, phone, name, first_name, last_name, gender, bio, avatar_url,
+                    access_level, status, onboarding_completed,
+                    signup_source_type, signup_source_id,
+                    signup_utm_source, signup_utm_medium, signup_utm_campaign,
+                    referred_by_affiliate_id,
                     email_verified_at, tos_accepted_at, last_login_at, created_at, registration_ip
              FROM users WHERE id = ? AND tenant_id = ? AND role IN ('member','free')",
             [$id, $tenantId]
         );
         if (!$user) { Response::error('Mitglied nicht gefunden.', 404); return; }
+
+        // v3.1: Affiliate-Referrer auflösen (falls vorhanden)
+        $referredBy = null;
+        if (!empty($user->referred_by_affiliate_id)) {
+            $aff = $this->db->queryOne(
+                "SELECT a.id, a.promo_code, a.status, u.name, u.email
+                 FROM affiliates a
+                 LEFT JOIN users u ON u.id = a.user_id
+                 WHERE a.id = ? LIMIT 1",
+                [(int)$user->referred_by_affiliate_id]
+            );
+            if ($aff) {
+                $referredBy = [
+                    'affiliate_id' => (int)$aff->id,
+                    'promo_code'   => $aff->promo_code,
+                    'status'       => $aff->status,
+                    'name'         => $aff->name,
+                    'email'        => $aff->email,
+                ];
+            }
+        }
 
         $credits = $this->db->queryOne(
             "SELECT balance, total_purchased, total_used FROM user_credits WHERE user_id = ? AND webapp_id = ?",
@@ -121,6 +147,15 @@ class MemberDetailController
             ],
             'courses'   => $courses ?: [],
             'purchases' => $purchases ?: [],
+            // v3.1: UTM-Tracking als eigener Block (einfacher im Frontend zu nutzen)
+            'acquisition' => [
+                'source_type'  => $user->signup_source_type,
+                'source_id'    => $user->signup_source_id,
+                'utm_source'   => $user->signup_utm_source,
+                'utm_medium'   => $user->signup_utm_medium,
+                'utm_campaign' => $user->signup_utm_campaign,
+                'referred_by'  => $referredBy,
+            ],
             'dsgvo' => [
                 'consents'   => $consents ?: [],
                 'push'       => $pushSub ? ['subscribed_at' => $pushSub->created_at, 'user_agent' => $pushSub->user_agent] : null,
