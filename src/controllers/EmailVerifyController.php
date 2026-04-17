@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando.de — Email Verify Controller v1.0
+ * glulando.de — Email Verify Controller v1.1
+ * v1.1: + Mailjet Contact-List Sync nach erfolgreichem Double-Opt-in
+ *        (Member landet automatisch in Liste "Glulando" / ID 10583213)
  *
  * Endpoints:
  *  - POST /api/v1/auth/verify-email         -> Token einloesen + Login
@@ -17,6 +19,7 @@ use Glulando\Core\Auth;
 use Glulando\Core\Database;
 use Glulando\Core\Response;
 use Glulando\Services\DoubleOptinService;
+use Glulando\Services\MailjetContactService;
 use Glulando\Services\ReferralFraudService;
 use Glulando\Helpers\AuthCookieHelper;
 
@@ -58,6 +61,21 @@ class EmailVerifyController
         $fullUser = $this->auth->getUserById((int)$user->id);
         if (!$fullUser) {
             Response::success(['verified' => true, 'auto_login' => false], 'Email best&#xE4;tigt. Bitte logge dich ein.');
+        }
+
+        // v1.1: Mailjet Contact-List Sync — nach erfolgreicher Verifikation (DSGVO-konform).
+        // Fail-silent: Login geht durch, auch wenn Mailjet-Call fehlschlaegt.
+        try {
+            $mjc = new MailjetContactService();
+            if ($mjc->isConfigured()) {
+                $mjc->addToList(
+                    (string)$fullUser->email,
+                    (string)($fullUser->first_name ?? ''),
+                    (string)($fullUser->last_name ?? '')
+                );
+            }
+        } catch (\Throwable $e) {
+            error_log('[EmailVerify] Mailjet contact-list sync failed u#' . $fullUser->id . ': ' . $e->getMessage());
         }
 
         $accessToken = $this->auth->createAccessToken($fullUser);
