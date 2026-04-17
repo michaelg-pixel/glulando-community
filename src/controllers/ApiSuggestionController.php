@@ -1,11 +1,8 @@
 <?php
 /**
- * glulando.de — ApiSuggestionController v2.0
- * v2.0: + rollback() endpoint (undo applied changes)
- *       + applied() endpoint (list applied changes from last 14 days)
- *       + feedback() endpoint (thumbs up/down for ai_quality_feedback)
- *       BUGFIX B3: apply() requires model from provider_routing, otherwise error
- *       Apply speichert previous_provider + previous_model in payload_json
+ * glulando.de — ApiSuggestionController v2.1
+ * v2.1: + settings() GET/PATCH fuer auto_apply_* toggles (Phase 3)
+ * v2.0: + rollback, applied, feedback + B3 fix
  * v1.1: Write to webapp_ai_settings.provider_* columns directly
  * v1.0: Initial
  */
@@ -73,6 +70,7 @@ class ApiSuggestionController
             $r->current_provider_name = $this->providerName($r->current_provider);
             $r->suggested_provider_name = $this->providerName($r->suggested_provider);
             $r->can_rollback = isset(self::FN_COLUMN_MAP[$r->function_key ?? '']) && !empty($r->payload['previous_provider']);
+            $r->auto_applied = !empty($r->payload['auto_applied']);
         }
         Response::success(['applied' => $rows ?: []]);
     }
@@ -131,7 +129,6 @@ class ApiSuggestionController
             return;
         }
 
-        // v2.0 BUGFIX B3: Wenn Model-Column erwartet wird, aber kein Model aus provider_routing kommt → abbrechen
         $newModel = null;
         if ($modelCol) {
             $model = $this->db->queryOne(
@@ -147,12 +144,10 @@ class ApiSuggestionController
             }
         }
 
-        // Snapshot current values for rollback
         $existing = $this->db->queryOne("SELECT * FROM webapp_ai_settings WHERE webapp_id = ?", [$wid]);
         $previousProvider = $existing ? ($existing->{$providerCol} ?? null) : null;
         $previousModel = ($existing && $modelCol) ? ($existing->{$modelCol} ?? null) : null;
 
-        // Apply
         if ($existing) {
             if ($modelCol && $newModel) {
                 $this->db->execute("UPDATE webapp_ai_settings SET {$providerCol} = ?, {$modelCol} = ? WHERE webapp_id = ?",
@@ -171,7 +166,6 @@ class ApiSuggestionController
             }
         }
 
-        // v2.0: Store previous values in payload for rollback
         $payload = $s->payload_json ? json_decode($s->payload_json, true) : [];
         if (!is_array($payload)) $payload = [];
         $payload['previous_provider'] = $previousProvider;
@@ -193,7 +187,7 @@ class ApiSuggestionController
         ], '✓ ' . $this->providerName($s->suggested_provider) . ' ist jetzt aktiv.');
     }
 
-    /** POST /api/admin/api-suggestions/{id}/rollback — undo an applied change */
+    /** POST /api/admin/api-suggestions/{id}/rollback */
     public function rollback(array $params = []): void
     {
         $id = (int)($params['id'] ?? 0);
@@ -220,7 +214,6 @@ class ApiSuggestionController
                 [$prevProvider, $wid]);
         }
 
-        // Mark suggestion as dismissed so engine blocks the same pair for 14d
         $this->db->execute(
             "UPDATE api_suggestions SET status='dismissed', acted_at=NOW() WHERE id=?", [$id]
         );
@@ -231,7 +224,7 @@ class ApiSuggestionController
         ], '✓ Zurueck zu ' . $this->providerName($prevProvider) . '.');
     }
 
-    /** POST /api/admin/ai-feedback — user thumbs up/down auf KI-Antwort */
+    /** POST /api/admin/ai-feedback */
     public function feedback(): void
     {
         $wid = $this->wid();
@@ -259,6 +252,51 @@ class ApiSuggestionController
             ]
         );
         Response::success(null, 'Feedback gespeichert.');
+    }
+
+    /** GET /api/admin/api-suggestions/settings — v2.1 */
+    public function getSettings(): void
+    {
+        $wid = $this->wid();
+        $r = $this->db->queryOne(
+            "SELECT auto_apply_suggestions, auto_apply_min_savings_eur, auto_apply_min_quality
+             FROM webapp_ai_settings WHERE webapp_id = ?",
+            [$wid]
+        );
+        Response::success([
+            'auto_apply_suggestions' => $r ? (int)$r->auto_apply_suggestions : 0,
+            'auto_apply_min_savings_eur' => $r ? (float)$r->auto_apply_min_savings_eur : 10.0,
+            'auto_apply_min_quality' => $r ? (float)$r->auto_apply_min_quality : 0.4,
+        ]);
+    }
+
+    /** PATCH /api/admin/api-suggestions/settings — v2.1 */
+    public function updateSettings(): void
+    {
+        $wid = $this->wid();
+        $input = json_decode(file_get_contents('php://input'), true) ?: [];
+
+        $autoApply = isset($input['auto_apply_suggestions']) ? (int)!!$input['auto_apply_suggestions'] : null;
+        $minSavings = isset($input['auto_apply_min_savings_eur']) ? max(1.0, min(500.0, (float)$input['auto_apply_min_savings_eur'])) : null;
+        $minQuality = isset($input['auto_apply_min_quality']) ? max(0.0, min(1.0, (float)$input['auto_apply_min_quality'])) : null;
+
+        $existing = $this->db->queryOne("SELECT id FROM webapp_ai_settings WHERE webapp_id = ?", [$wid]);
+        if ($existing) {
+            $sets = []; $params = [];
+            if ($autoApply !== null) { $sets[] = "auto_apply_suggestions = ?"; $params[] = $autoApply; }
+            if ($minSavings !== null) { $sets[] = "auto_apply_min_savings_eur = ?"; $params[] = $minSavings; }
+            if ($minQuality !== null) { $sets[] = "auto_apply_min_quality = ?"; $params[] = $minQuality; }
+            if (empty($sets)) { Response::error('Keine Aenderungen.', 422); return; }
+            $params[] = $wid;
+            $this->db->execute("UPDATE webapp_ai_settings SET " . implode(', ', $sets) . " WHERE webapp_id = ?", $params);
+        } else {
+            $this->db->execute(
+                "INSERT INTO webapp_ai_settings (webapp_id, auto_apply_suggestions, auto_apply_min_savings_eur, auto_apply_min_quality) VALUES (?, ?, ?, ?)",
+                [$wid, $autoApply ?? 0, $minSavings ?? 10.0, $minQuality ?? 0.4]
+            );
+        }
+
+        Response::success(null, 'Einstellungen gespeichert.');
     }
 
     private function load(int $id, int $wid): ?object
