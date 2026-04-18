@@ -1,12 +1,16 @@
 <?php
 /**
- * glulando.de — Feature Launch Controller v1.0
+ * glulando.de - Feature Launch Controller v1.1
+ *
+ * v1.1: + backfill() - Nachholen vergangener Launches fuer eine einzelne
+ *         SuperAdmin-WebApp (tenant_id=1). Nur erlaubt fuer SA-Webapps.
  *
  * Typ-C Toggle: Launch-Rollout per Cohort.
  *
- *  - GET  /superadmin/features/launches           : Launches + Statistiken
- *  - POST /superadmin/features/launch             : Cohort ausrollen
- *  - GET  /superadmin/features/launch/{cohort}    : Preview vor Rollout
+ *  - GET  /superadmin/features/launches              : Launches + Statistiken
+ *  - POST /superadmin/features/launch                : Cohort ausrollen
+ *  - GET  /superadmin/features/launch/{cohort}       : Preview vor Rollout
+ *  - POST /superadmin/features/webapp/{id}/backfill  : v1.1 - Vergangene Launches nachholen
  *
  * @author Michael Gluska
  * @since  2026-04-18
@@ -22,6 +26,9 @@ class FeatureLaunchController
 {
     private Database $db;
     private FeatureService $svc;
+
+    /** tenant_id von Michael - nur dessen Webapps duerfen Backfill */
+    private const SUPERADMIN_TENANT_ID = 1;
 
     public function __construct()
     {
@@ -101,6 +108,13 @@ class FeatureLaunchController
             "SELECT COUNT(*) AS n FROM tenants WHERE status = 'active'"
         )->n ?? 0);
 
+        // v1.1 - Auch SuperAdmin-Webapps in Preview zeigen
+        $saWebapps = $this->db->query(
+            "SELECT id, name, subdomain FROM webapps
+             WHERE tenant_id = ? AND status = 'active'",
+            [self::SUPERADMIN_TENANT_ID]
+        );
+
         Response::success([
             'cohort' => $cohort,
             'features' => $features,
@@ -108,6 +122,8 @@ class FeatureLaunchController
             'buyers' => $buyers,
             'lifetime_count' => count($lifetimers),
             'lifetime_tenants' => $lifetimers,
+            'superadmin_count' => count($saWebapps),
+            'superadmin_webapps' => $saWebapps,
             'total_active_tenants' => $totalActive,
             'pending_non_buyers' => $totalActive - count($lifetimers) - count($buyers),
         ]);
@@ -140,6 +156,43 @@ class FeatureLaunchController
         $this->logAudit('launch_rollout', 'cohort', 0, $stats);
 
         $this->sendAdminNotifications($cohort, $stats);
+
+        Response::success($stats);
+    }
+
+    /**
+     * v1.1 - POST /superadmin/features/webapp/{id}/backfill
+     *
+     * Holt fuer eine SuperAdmin-WebApp alle bereits gelaunchten Features nach.
+     * Wichtig: Erlaubt NUR fuer Webapps mit tenant_id=1 (Sicherheits-Check).
+     * Fuer Kunden-Webapps wuerde das die Bezahlschranke umgehen.
+     */
+    public function backfill(array $params = []): void
+    {
+        $webappId = (int)($params['id'] ?? 0);
+        $actorId  = $GLOBALS['auth_user']->sub ?? 0;
+
+        if ($webappId <= 0) {
+            Response::error('webapp_id fehlt', 422);
+            return;
+        }
+
+        $wa = $this->db->queryOne(
+            "SELECT id, tenant_id, name, status
+             FROM webapps WHERE id = ? LIMIT 1",
+            [$webappId]
+        );
+        if (!$wa) {
+            Response::error('WebApp nicht gefunden', 404);
+            return;
+        }
+        if ((int)$wa->tenant_id !== self::SUPERADMIN_TENANT_ID) {
+            Response::error('Backfill ist nur fuer SuperAdmin-Webapps erlaubt.', 403);
+            return;
+        }
+
+        $stats = $this->svc->backfillPastLaunches($webappId, $actorId);
+        $this->logAudit('launch_backfill', 'webapp', $webappId, $stats);
 
         Response::success($stats);
     }
