@@ -1,10 +1,10 @@
 <?php
 /**
- * glulando.de — FakeMemberBulkExpertController v2.1
- * v2.1: BUGFIX guessGender (exact match, not prefix — fixes Andreas→female)
- *       + avatar_style propagated from request (falai-pending triggers frontend upgrade)
- * v2.0: + niche presets, + can_generate_images, + preferred_time from AI,
- *       + portrait endpoint (fal.ai single-expert avatar upgrade)
+ * glulando.de — FakeMemberBulkExpertController v2.2
+ * v2.2: Prompt erlaubt jetzt normale deutsche Umlaute (\u00e4/\u00f6/\u00fc/\u00df)
+ *       + detaillierter Fehlerlog (warum KI fehlschlaegt)
+ * v2.1: BUGFIX guessGender + avatar_style propagated
+ * v2.0: + niche presets, + can_generate_images, + preferred_time, + portrait endpoint
  * v1.0: Initial bulk-generate-experts
  */
 namespace Glulando\Controllers;
@@ -46,7 +46,7 @@ class FakeMemberBulkExpertController
         $existingCount = (int)($existing->cnt ?? 0);
         $freeSlots = self::MAX_EXPERTS - $existingCount;
         if ($freeSlots <= 0) {
-            Response::error('Maximum 10 Experten erreicht. Entferne zuerst Experten.', 422);
+            Response::error('Maximum 10 Experten erreicht. Entferne zuerst einen Experten.', 422);
             return;
         }
 
@@ -54,13 +54,14 @@ class FakeMemberBulkExpertController
         $comName = $webapp->name ?? 'Community';
         $comDesc = $webapp->description ?? '';
 
-        $experts = $this->generateExpertsConfig($wid, $niche, $tone, $comName, $comDesc, $freeSlots);
+        $aiError = null;
+        $experts = $this->generateExpertsConfig($wid, $niche, $tone, $comName, $comDesc, $freeSlots, $aiError);
         if (!$experts || !is_array($experts) || empty($experts)) {
-            Response::error('KI-Generierung fehlgeschlagen. Bitte erneut versuchen.', 500);
+            error_log("[BulkExpert] AI-Generierung fehlgeschlagen wid={$wid}: " . ($aiError ?: 'Leere Response'));
+            Response::error('KI-Generierung fehlgeschlagen: ' . ($aiError ?: 'Keine Antwort von der KI. Bitte erneut versuchen.'), 500);
             return;
         }
 
-        // If falai requested: mark DB rows as pending so frontend can upgrade per-expert
         $storedStyle = $avatarStyle === 'falai' ? 'dicebear-pending-falai' : 'dicebear';
 
         $created = [];
@@ -71,13 +72,19 @@ class FakeMemberBulkExpertController
                 $id = $this->insertExpert($wid, $e, $tone, $useRag, $storedStyle);
                 if ($id) $created[] = [
                     'id' => $id,
-                    'name' => $e['display_name'] ?? '—',
-                    'specialty' => $e['specialty'] ?? '—',
+                    'name' => $e['display_name'] ?? '-',
+                    'specialty' => $e['specialty'] ?? '-',
                     'needs_portrait' => ($avatarStyle === 'falai'),
                 ];
             } catch (\Throwable $ex) {
                 $errors[] = $ex->getMessage();
+                error_log("[BulkExpert] Insert-Fehler wid={$wid}: " . $ex->getMessage());
             }
+        }
+
+        if (empty($created)) {
+            Response::error('Konnte keine Experten speichern. ' . (empty($errors) ? '' : implode(' | ', $errors)), 500);
+            return;
         }
 
         Response::success([
@@ -90,7 +97,7 @@ class FakeMemberBulkExpertController
         ], count($created) . ' KI-Experten erstellt.');
     }
 
-    /** POST /api/admin/fake-members/agents/{id}/generate-portrait — upgrade to fal.ai portrait */
+    /** POST /api/admin/fake-members/agents/{id}/generate-portrait */
     public function generatePortrait(array $params = []): void
     {
         $id = (int)($params['id'] ?? 0);
@@ -117,10 +124,15 @@ class FakeMemberBulkExpertController
         Response::success(['avatar_url' => $newAvatar], 'Portrait aktualisiert.');
     }
 
-    private function generateExpertsConfig(int $wid, string $niche, string $tone, string $com, string $desc, int $maxCount): ?array
+    /**
+     * Generiert via KI eine Liste Experten-Configs.
+     * v2.2: Prompt erlaubt jetzt Umlaute und gibt bei Fehler den Grund zurueck.
+     */
+    private function generateExpertsConfig(int $wid, string $niche, string $tone, string $com, string $desc, int $maxCount, ?string &$errOut = null): ?array
     {
         $count = min(self::MAX_EXPERTS, $maxCount);
-        $system = 'Du bist Community-Strategie-Experte. Erstelle diverse KI-Experten-Profile fuer eine Nische. Antworte AUSSCHLIESSLICH mit validem JSON-Array. KEINE Umlaute - nutze ae/oe/ue/ss. KEIN Markdown.';
+        // v2.2: Umlaute erlaubt (kein MCP-Bridge-Problem hier - laeuft serverseitig)
+        $system = 'Du bist Community-Strategie-Experte. Erstelle diverse KI-Experten-Profile fuer eine Nische. Antworte AUSSCHLIESSLICH mit validem JSON-Array. Nutze normale deutsche Schreibweise mit Umlauten (a, o, u, ss). KEIN Markdown, KEIN Codeblock.';
 
         $toneMap = [
             'casual' => 'locker, du-Form, emotional, humorvoll',
@@ -140,6 +152,7 @@ class FakeMemberBulkExpertController
               . "- Jeder Experte hat ein ANDERES Fachgebiet\n"
               . "- Mische Geschlechter realistisch (ca. 50/50)\n"
               . "- Realistische deutsche Vor- und Nachnamen\n"
+              . "- WICHTIG: Nutze normale deutsche Umlaute in Texten (Ernaehrung -> Ernaehrung mit Umlaut, fuer -> mit Umlaut, usw.)\n"
               . "- Verteile preferred_time: ca. 1/3 morning, 1/3 afternoon, 1/3 evening\n"
               . "- Markiere ca. 40% mit can_generate_images=1 (visuelle Themen wie Design, Tutorials, Vorher-Nachher)\n\n"
               . "JSON-Array mit genau {$count} Objekten, jedes:\n"
@@ -147,11 +160,17 @@ class FakeMemberBulkExpertController
 
         try {
             $data = AiServiceHelper::callJson($wid, $system, $user, 0.8);
-        } catch (\Throwable $e) { return null; }
+        } catch (\Throwable $e) {
+            $errOut = 'KI-Call-Fehler: ' . $e->getMessage();
+            return null;
+        }
 
+        if (!$data) { $errOut = 'Leere Antwort von der KI'; return null; }
         if (is_array($data) && isset($data[0])) return $data;
         if (isset($data['experts']) && is_array($data['experts'])) return $data['experts'];
         if (isset($data['data']) && is_array($data['data'])) return $data['data'];
+
+        $errOut = 'KI-Antwort hat falsches Format (erwartetes JSON-Array)';
         return null;
     }
 
@@ -220,11 +239,6 @@ class FakeMemberBulkExpertController
         return (int)$this->db->lastInsertId();
     }
 
-    /**
-     * Gender guess for German first names — exact match on known female names,
-     * fallback on vowel-ending heuristic, with explicit exceptions for male names
-     * ending in 'a' or 'e' (Andreas, Luca, Uwe etc).
-     */
     private function guessGender(string $name): string
     {
         $first = strtolower(explode(' ', trim($name))[0] ?? '');
