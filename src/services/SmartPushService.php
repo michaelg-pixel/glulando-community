@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Smart Push Service v2.1
+ * glulando.de — Smart Push Service v2.2
+ * v2.2: Error-Messages werden in agent_push_queue.error_message persistiert (Debug-Fähigkeit)
  * v2.1: Push-Icon aus webapp.push_icon_url statt hardcoded Fallback
  * v2.0: Emojis, Action-Buttons, Varianten, Tags, Urgency/FOMO
  *
@@ -149,18 +150,32 @@ class SmartPushService
     public static function processPushQueue(): array
     {
         $db = Database::getInstance();
-        $push = new PushService();
         $stats = ['processed' => 0, 'sent' => 0, 'failed' => 0, 'expired' => 0];
 
+        // v2.2: PushService-Konstruktion außerhalb des Loops, mit eigenem Try/Catch
+        // Fehler wie "VAPID Keys nicht konfiguriert" werden sonst als Exception pro Push verloren
+        try {
+            $push = new PushService();
+        } catch (\Throwable $e) {
+            $msg = 'PushService-Init: ' . $e->getMessage();
+            error_log("SmartPush Init-Error: " . $msg);
+            // Fehler in DB persistieren für offene Queue-Einträge
+            $db->execute(
+                "UPDATE agent_push_queue SET error_message = ? WHERE status = 'scheduled' AND scheduled_at <= NOW()",
+                [substr($msg, 0, 500)]
+            );
+            return $stats;
+        }
+
+        // Alte scheduled Pushes als expired markieren (>24h alt)
         $db->execute(
-            "UPDATE agent_push_queue SET status = 'expired' WHERE status = 'scheduled' AND scheduled_at < DATE_SUB(NOW(), INTERVAL 24 HOUR)"
+            "UPDATE agent_push_queue SET status = 'expired', error_message = COALESCE(error_message, 'scheduled_at >24h old — cron did not run in time') WHERE status = 'scheduled' AND scheduled_at < DATE_SUB(NOW(), INTERVAL 24 HOUR)"
         );
 
         $due = $db->query(
             "SELECT * FROM agent_push_queue WHERE status = 'scheduled' AND scheduled_at <= NOW() ORDER BY scheduled_at ASC LIMIT 50"
         );
 
-        // Pre-load push icons per webapp to avoid N+1 queries
         $iconCache = [];
 
         foreach ($due as $item) {
@@ -176,15 +191,30 @@ class SmartPushService
             try {
                 $result = $push->sendToUser($item->user_id, $wid, $payload);
                 if (($result['sent'] ?? 0) > 0) {
-                    $db->execute("UPDATE agent_push_queue SET status = 'sent', sent_at = NOW() WHERE id = ?", [$item->id]);
+                    $db->execute(
+                        "UPDATE agent_push_queue SET status = 'sent', sent_at = NOW(), error_message = NULL WHERE id = ?",
+                        [$item->id]
+                    );
                     $stats['sent']++;
                 } else {
-                    $db->execute("UPDATE agent_push_queue SET status = 'expired' WHERE id = ?", [$item->id]);
+                    // v2.2: Fehlermeldungen aus PushService persistieren
+                    $errs = $result['errors'] ?? [];
+                    $errMsg = !empty($errs)
+                        ? ('WebPush failed: ' . substr(implode(' | ', array_map('strval', $errs)), 0, 450))
+                        : ('No subscriptions for user_id=' . $item->user_id . ' webapp_id=' . $wid);
+                    $db->execute(
+                        "UPDATE agent_push_queue SET status = 'expired', error_message = ? WHERE id = ?",
+                        [$errMsg, $item->id]
+                    );
                     $stats['failed']++;
                 }
-            } catch (\Exception $e) {
+            } catch (\Throwable $e) {
+                $errMsg = 'Exception: ' . substr($e->getMessage(), 0, 450);
                 error_log("SmartPush Error #{$item->id}: " . $e->getMessage());
-                $db->execute("UPDATE agent_push_queue SET status = 'expired' WHERE id = ?", [$item->id]);
+                $db->execute(
+                    "UPDATE agent_push_queue SET status = 'expired', error_message = ? WHERE id = ?",
+                    [$errMsg, $item->id]
+                );
                 $stats['failed']++;
             }
         }
