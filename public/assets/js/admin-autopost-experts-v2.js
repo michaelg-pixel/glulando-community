@@ -1,5 +1,6 @@
 /**
- * admin-autopost-experts-v2.js v3.0
+ * admin-autopost-experts-v2.js v3.1
+ * v3.1: + window._reloadExperts() exportiert — andere Scripts koennen Panel neu laden ohne Page-Reload
  * v3.0: FIX — blocks restructure tabs, preserves autopilot, robust cleanup
  *       Inserts dummy #ap-tab-bar to prevent restructure from wrapping content.
  *       Kills _loadFakeMembers only on autopost page.
@@ -86,6 +87,13 @@ async function loadExperts(wrap){
   renderPanel(wrap,experts,(r||{}).community_name||'');
  }catch(e){wrap.innerHTML='<div style="padding:16px;color:#ef4444;font-size:13px">Fehler: '+H.esc(e.message)+'</div>';}
 }
+
+/* v3.1: Global exportiert — andere Scripts (z.B. bulk-experts) koennen Panel neu laden */
+window._reloadExperts=function(){
+ var wrap=document.getElementById('ki-experts-panel');
+ if(wrap) return loadExperts(wrap);
+ return null;
+};
 
 function renderPanel(wrap,experts,comName){
  var cnt=experts.length, canAdd=cnt<MAX_EXP;
