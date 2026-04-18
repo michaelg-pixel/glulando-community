@@ -1,11 +1,16 @@
 <?php
 /**
  * generate-briefing.php — KI-Briefing fuer alle aktiven WebApps
- * 
+ *
  * Cronjobs:
  *   0 6 * * *  php8.5 /home/glulando/htdocs/glulando.de/scripts/generate-briefing.php --type=morning
  *   0 13 * * * php8.5 /home/glulando/htdocs/glulando.de/scripts/generate-briefing.php --type=midday
  *   0 19 * * * php8.5 /home/glulando/htdocs/glulando.de/scripts/generate-briefing.php --type=evening
+ *
+ * Push-Regel:
+ *   - morning:  Kein Push wenn Admin in letzten 30 Min aktiv (Admin liest Briefing eh direkt im Dashboard)
+ *   - midday:   IMMER Push (Tagesueberblick zur Mittagszeit ist wichtig, auch wenn Admin arbeitet)
+ *   - evening:  IMMER Push (Tages-Zusammenfassung, auch wenn Admin gerade aktiv)
  */
 
 $envFile = dirname(__DIR__) . '/.env';
@@ -68,11 +73,22 @@ foreach ($webapps as $wa) {
 
     // Bereits generiert?
     $existing = $db->queryOne(
-        "SELECT id FROM admin_daily_briefings WHERE webapp_id = ? AND briefing_date = ? AND briefing_type = ?",
+        "SELECT id, push_sent FROM admin_daily_briefings WHERE webapp_id = ? AND briefing_date = ? AND briefing_type = ?",
         [$wid, $today, $type]
     );
+
     if ($existing) {
-        echo "[Briefing] WebApp {$wid} ({$wa->name}) — {$type} bereits vorhanden, skip.\n";
+        // Falls bereits erzeugt aber Push noch nicht versendet wurde -> Push nachholen
+        if ((int)$existing->push_sent === 0) {
+            $row = $db->queryOne("SELECT briefing_text FROM admin_daily_briefings WHERE id = ?", [$existing->id]);
+            $admin = $db->queryOne("SELECT id, first_name, name FROM users WHERE tenant_id = ? AND role = 'admin' LIMIT 1", [$tid]);
+            if ($row && $admin) {
+                echo "[Briefing] WebApp {$wid} — {$type} bereits vorhanden, aber Push noch offen. Sende nach...\n";
+                sendBriefingPush($db, $push, $admin, $wid, $type, $typeLabels[$type], $row->briefing_text);
+            }
+        } else {
+            echo "[Briefing] WebApp {$wid} ({$wa->name}) — {$type} bereits vorhanden, skip.\n";
+        }
         continue;
     }
 
@@ -102,7 +118,7 @@ foreach ($webapps as $wa) {
 
         echo "[OK] WebApp {$wid} — {$type}-Briefing gespeichert ({$result['model']}, {$result['tokens_used']} Tokens)\n";
 
-        // Push-Notification senden wenn Admin nicht aktiv
+        // Push-Notification senden
         sendBriefingPush($db, $push, $admin, $wid, $type, $typeLabels[$type], $result['content']);
 
     } catch (\Throwable $e) {
@@ -119,14 +135,17 @@ function sendBriefingPush(Database $db, PushService $push, ?object $admin, int $
     if (!$admin || empty($admin->id)) return;
     $adminId = (int) $admin->id;
 
-    // Admin in letzten 2h aktiv? Dann kein Push
-    $recent = $db->queryOne(
-        "SELECT id FROM users WHERE id = ? AND last_login_at >= DATE_SUB(NOW(), INTERVAL 2 HOUR)",
-        [$adminId]
-    );
-    if ($recent) {
-        echo "[Push] Admin {$adminId} ist aktiv — kein Push.\n";
-        return;
+    // FIX v2: Nur bei MORNING den Aktiv-Check machen (30 Min Toleranz),
+    // Midday/Evening werden IMMER gepusht — das sind gezielte Tages-Updates
+    if ($type === 'morning') {
+        $recent = $db->queryOne(
+            "SELECT id FROM users WHERE id = ? AND last_login_at >= DATE_SUB(NOW(), INTERVAL 30 MINUTE)",
+            [$adminId]
+        );
+        if ($recent) {
+            echo "[Push] Admin {$adminId} ist gerade aktiv (morning) — kein Push.\n";
+            return;
+        }
     }
 
     // Ersten Satz des Briefings als Push-Body
@@ -149,7 +168,7 @@ function sendBriefingPush(Database $db, PushService $push, ?object $admin, int $
     $sent   = $result['sent'] ?? 0;
     echo "[Push] Admin {$adminId}: {$sent} Push(es) gesendet.\n";
 
-    // Flag setzen
+    // Flag setzen (auch bei 0, damit wir nicht endlos nachsenden)
     $db->execute(
         "UPDATE admin_daily_briefings SET push_sent = 1 WHERE webapp_id = ? AND briefing_date = ? AND briefing_type = ?",
         [$wid, date('Y-m-d'), $type]
@@ -221,7 +240,6 @@ function collectSnapshot(Database $db, int $wid, int $tid, string $type): array
         "SELECT COUNT(*) as leads FROM funnel_leads WHERE webapp_id=? AND entered_at>=DATE_SUB(NOW(),INTERVAL {$sinceHours} HOUR)", [$wid]
     );
 
-    // Vorheriges Briefing zum Vergleich
     $prevBriefing = $db->queryOne(
         "SELECT snapshot_json FROM admin_daily_briefings WHERE webapp_id = ? AND NOT (briefing_date = ? AND briefing_type = ?) ORDER BY created_at DESC LIMIT 1",
         [$wid, date('Y-m-d'), $type]
@@ -230,7 +248,7 @@ function collectSnapshot(Database $db, int $wid, int $tid, string $type): array
 
     $anomalies = [];
     $bal = (int)($cr->balance ?? 0);
-    if ($bal === 0)            $anomalies[] = "DRINGEND: 0 Credits — KI-Features gesperrt.";
+    if ($bal === 0)                $anomalies[] = "DRINGEND: 0 Credits — KI-Features gesperrt.";
     elseif ($bal > 0 && $bal < 50) $anomalies[] = "Nur {$bal} Credits verbleibend!";
     if ((int)($act->open_tickets ?? 0) > 0) $anomalies[] = (int)$act->open_tickets . " offene Support-Tickets.";
     $inactive = (int)($m->inactive_14d ?? 0);
