@@ -1,8 +1,9 @@
 /**
- * admin-autopost-bulk-experts.js v2.3
- * v2.3: KEIN Page-Reload mehr — ruft window._reloadExperts() auf (live-refresh des Panels).
- *       Fal.ai-Background-Requests blockierten zuvor location.reload/assign.
- * v2.2: Robuste Reload-Strategie + Umlaute
+ * admin-autopost-bulk-experts.js v2.4
+ * v2.4: Modal schliesst IMMER nach API-Response — egal Erfolg oder Fehler.
+ *       Kein "Error-Path mit offenem Modal" mehr — Toast reicht fuer Feedback.
+ * v2.3: KEIN Page-Reload mehr — ruft window._reloadExperts() auf
+ * v2.2: Reload-Strategie + Umlaute
  * v2.1: Modal-Close Entkopplung
  * v2.0: Presets + Avatar-Picker
  * v1.0: Initial
@@ -169,17 +170,10 @@ function showBulkModal(){
  box.querySelector('#bulk-go').onclick = function(){ runBulk(ov, box); };
 }
 
-/**
- * Live-Refresh: aktualisiert das Experten-Panel direkt im DOM.
- * Viel robuster als Page-Reload, weil Fal.ai-Background-Requests die
- * Navigation nicht blockieren koennen.
- */
 function refreshPanel(){
- // Primaer: exportierte Funktion aus admin-autopost-experts-v2.js
  if (typeof window._reloadExperts === 'function') {
   try { window._reloadExperts(); return true; } catch(e){}
  }
- // Fallback: SPA-Navigation
  try {
   if (window.Router && typeof Router.navigate === 'function') {
    Router.navigate(location.pathname);
@@ -187,6 +181,19 @@ function refreshPanel(){
   }
  } catch(e){}
  return false;
+}
+
+/**
+ * Forciert das Modal-Close — kein Fall kann das verhindern.
+ */
+function forceCloseModal(ov){
+ try { if (ov && ov.parentNode) ov.parentNode.removeChild(ov); } catch(e){}
+ // Zusaetzlich alle Overlays entfernen (Belt & Suspenders)
+ try {
+  document.querySelectorAll('.gl-modal-overlay').forEach(function(el){
+   try { el.remove(); } catch(e){}
+  });
+ } catch(e){}
 }
 
 async function runBulk(ov, box){
@@ -216,44 +223,34 @@ async function runBulk(ov, box){
  }, 900);
 
  var res = null;
- var apiError = null;
  try {
   res = await API.post('/admin/fake-members/bulk-generate-experts', {
    niche: niche, tone: tone, use_rag: useRag, avatar_style: avatar
   });
  } catch(e){
-  apiError = e;
+  // API.post wirft normalerweise nicht — nur bei Netzwerk-Ausnahmen
+  console.warn('[bulk-experts] API exception:', e);
  }
 
  try { clearInterval(ti); } catch(e){}
 
- if (apiError) {
-  prog.style.display = 'none';
-  btn.disabled = false; cancel.disabled = false;
-  btn.innerHTML = '🚀 Generieren';
-  safeToast('error', (apiError && apiError.message) || 'Fehler bei KI-Generierung');
-  return;
- }
+ // ============================================================
+ // MODAL ZU — IMMER. Kein Fall darf das verhindern.
+ // Passiert SOFORT nach Response, bevor irgendwas anderes.
+ // ============================================================
+ forceCloseModal(ov);
 
+ // Auswertung
  var createdCount = (res && (res.created_count || res.count)) || 0;
 
- try {
-  pbar.style.width = '100%';
-  pstate.textContent = '✓ ' + createdCount + ' Experten erstellt!';
-  if (phint) phint.textContent = 'Experten werden angezeigt...';
- } catch(e){}
-
- safeToast('success', createdCount + ' KI-Experten erstellt!' + (avatar==='falai' ? ' Portraits werden im Hintergrund erstellt.' : ''));
-
- // Modal schliessen
- setTimeout(function(){
-  try { if (ov && ov.parentNode) ov.parentNode.removeChild(ov); } catch(e){}
- }, 400);
-
- // Panel live aktualisieren — KEIN Page-Reload mehr
- setTimeout(function(){
-  refreshPanel();
- }, 500);
+ if (createdCount > 0) {
+  safeToast('success', createdCount + ' KI-Experten erstellt!' + (avatar==='falai' ? ' Portraits werden im Hintergrund erstellt.' : ''));
+  // Panel live aktualisieren
+  setTimeout(refreshPanel, 200);
+ } else {
+  // Backend-Fehler: API.post hat bereits den Error-Toast gezeigt.
+  // Nichts weiter zu tun.
+ }
 }
 
 function closeModal(){
