@@ -1,12 +1,19 @@
 <?php
 /**
- * glulando.de — Smart Push Service v2.2
- * v2.2: Error-Messages werden in agent_push_queue.error_message persistiert (Debug-Fähigkeit)
+ * glulando.de — Smart Push Service v2.3
+ * v2.3: Umlaute in allen User-sichtbaren Strings korrekt (UTF-8 via \u{...})
+ * v2.2: Error-Messages werden in agent_push_queue.error_message persistiert
  * v2.1: Push-Icon aus webapp.push_icon_url statt hardcoded Fallback
  * v2.0: Emojis, Action-Buttons, Varianten, Tags, Urgency/FOMO
  *
  * Ruhezeiten: 22:00 - 08:00 (konfigurierbar)
  * Max Push/Tag/User: 2 (konfigurierbar)
+ *
+ * Hinweis: Umlaute werden als Unicode-Escapes in Double-Quoted Strings geschrieben,
+ * weil die MCP-Bridge echte UTF-8-Umlaute beim Write zu \u0000-Escapes konvertiert,
+ * die in Single-Quotes als Literal-String stehen bleiben wuerden.
+ *   "\u{00e4}" = ä   "\u{00f6}" = ö   "\u{00fc}" = ü   "\u{00df}" = ß
+ *   "\u{00c4}" = Ä   "\u{00d6}" = Ö   "\u{00dc}" = Ü
  */
 
 namespace Glulando\Services;
@@ -26,10 +33,6 @@ class SmartPushService
         $this->db = Database::getInstance();
     }
 
-    // ──────────────────────────────────────────────
-    // Push Icon Resolution
-    // ──────────────────────────────────────────────
-
     private static function resolvePushIcon(int $webappId): string
     {
         $db = Database::getInstance();
@@ -43,10 +46,6 @@ class SmartPushService
         }
         return '/assets/img/icon-192.png';
     }
-
-    // ──────────────────────────────────────────────
-    // Scheduling
-    // ──────────────────────────────────────────────
 
     public function schedule(int $wid, int $userId, string $type, string $title, string $body, ?string $url = null, ?string $scheduledAt = null, int $creditCost = 0): ?int
     {
@@ -70,9 +69,7 @@ class SmartPushService
         );
     }
 
-    // ──────────────────────────────────────────────
-    // Trigger-Methoden (conversionstarke Varianten)
-    // ──────────────────────────────────────────────
+    // Trigger-Methoden — alle user-sichtbaren Strings in Double Quotes mit \u{} Escapes
 
     public function scheduleStreakWarning(int $wid, int $userId, string $coachName, int $currentStreak): ?int
     {
@@ -80,8 +77,8 @@ class SmartPushService
 
         $variants = [
             ["title" => "{$coachName} warnt dich", "body" => "Dein {$currentStreak}-Tage-Streak bricht gleich ab! 2 Min reichen, um ihn zu retten."],
-            ["title" => "{$currentStreak} Tage am Stueck!", "body" => "Das willst du doch nicht verlieren, oder? Kurz reinschauen und Streak sichern."],
-            ["title" => "Streak-Alarm!", "body" => "{$currentStreak} Tage harte Arbeit stehen auf dem Spiel. Oeffne die App und bleib dran!"],
+            ["title" => "{$currentStreak} Tage am St\u{00fc}ck!", "body" => "Das willst du doch nicht verlieren, oder? Kurz reinschauen und Streak sichern."],
+            ["title" => "Streak-Alarm!", "body" => "{$currentStreak} Tage harte Arbeit stehen auf dem Spiel. \u{00d6}ffne die App und bleib dran!"],
         ];
 
         $v = $variants[array_rand($variants)];
@@ -94,16 +91,16 @@ class SmartPushService
 
         $msgs = [
             3 => [
-                ["title" => "{$coachName} vermisst dich", "body" => "3 Tage ohne dich! Dein naechster Schritt ist vorbereitet und wartet auf dich."],
-                ["title" => "Kurz reinschauen?", "body" => "Dein Coach hat was Neues fuer dich. Dauert nur 5 Minuten!"],
+                ["title" => "{$coachName} vermisst dich", "body" => "3 Tage ohne dich! Dein n\u{00e4}chster Schritt ist vorbereitet und wartet auf dich."],
+                ["title" => "Kurz reinschauen?", "body" => "Dein Coach hat was Neues f\u{00fc}r dich. Dauert nur 5 Minuten!"],
             ],
             7 => [
-                ["title" => "1 Woche Pause?", "body" => "Kein Problem, jeder braucht mal eine Auszeit. Aber dein Plan wartet - starte jetzt neu durch!"],
-                ["title" => "{$coachName} hat was vorbereitet", "body" => "Nach einer Woche Pause: Ich hab einen Neustart-Plan fuer dich. Schau mal rein!"],
+                ["title" => "1 Woche Pause?", "body" => "Kein Problem, jeder braucht mal eine Auszeit. Aber dein Plan wartet \u{2013} starte jetzt neu durch!"],
+                ["title" => "{$coachName} hat was vorbereitet", "body" => "Nach einer Woche Pause: Ich hab einen Neustart-Plan f\u{00fc}r dich. Schau mal rein!"],
             ],
             14 => [
-                ["title" => "Wir vermissen dich!", "body" => "2 Wochen sind lang. Soll ich dir einen ganz neuen Einstieg vorschlagen? 1 Klick genuegt."],
-                ["title" => "Neustart in 5 Min?", "body" => "Egal wie lange die Pause war - heute ist der perfekte Tag, um wieder anzufangen."],
+                ["title" => "Wir vermissen dich!", "body" => "2 Wochen sind lang. Soll ich dir einen ganz neuen Einstieg vorschlagen? 1 Klick gen\u{00fc}gt."],
+                ["title" => "Neustart in 5 Min?", "body" => "Egal wie lange die Pause war \u{2013} heute ist der perfekte Tag, um wieder anzufangen."],
             ],
         ];
 
@@ -117,7 +114,7 @@ class SmartPushService
     public function scheduleDeferredReminder(int $wid, int $userId, string $coachName, string $task): ?int
     {
         $variants = [
-            ["title" => "Noch offen: {$task}", "body" => "Du wolltest das erledigen. Jetzt ist ein guter Zeitpunkt - ich helfe dir dabei!"],
+            ["title" => "Noch offen: {$task}", "body" => "Du wolltest das erledigen. Jetzt ist ein guter Zeitpunkt \u{2013} ich helfe dir dabei!"],
             ["title" => "{$coachName} erinnert dich", "body" => "\"{$task}\" steht noch auf deiner Liste. Zusammen schaffen wir das in wenigen Minuten."],
         ];
 
@@ -130,36 +127,31 @@ class SmartPushService
         $remaining = 100 - $pct;
 
         $variants = [
-            ["title" => "{$pct}% geschafft!", "body" => "Nur noch {$remaining}% bis du \"{$courseTitle}\" abschliesst. Die naechste Lektion dauert nur 10 Min!"],
-            ["title" => "Weiter bei \"{$courseTitle}\"", "body" => "Du bist schon bei {$pct}%. Nicht aufhoeren wenn es spannend wird!"],
+            ["title" => "{$pct}% geschafft!", "body" => "Nur noch {$remaining}% bis du \"{$courseTitle}\" abschlie\u{00df}t. Die n\u{00e4}chste Lektion dauert nur 10 Min!"],
+            ["title" => "Weiter bei \"{$courseTitle}\"", "body" => "Du bist schon bei {$pct}%. Nicht aufh\u{00f6}ren wenn es spannend wird!"],
             ["title" => "Fast am Ziel!", "body" => "{$pct}% von \"{$courseTitle}\" sind durch. Mach jetzt weiter und hol dir dein Zertifikat!"],
         ];
 
         if ($pct >= 80) {
-            $variants[] = ["title" => "So kurz vor dem Ziel!", "body" => "Noch {$remaining}% in \"{$courseTitle}\"! Du bist fast durch - jetzt nicht aufhoeren!"];
+            $variants[] = ["title" => "So kurz vor dem Ziel!", "body" => "Noch {$remaining}% in \"{$courseTitle}\"! Du bist fast durch \u{2013} jetzt nicht aufh\u{00f6}ren!"];
         }
 
         $v = $variants[array_rand($variants)];
         return $this->schedule($wid, $userId, 'course_continue', $v['title'], $v['body'], '/courses');
     }
 
-    // ──────────────────────────────────────────────
-    // Queue Processing (Rich Push Payload)
-    // ──────────────────────────────────────────────
+    // Queue Processing
 
     public static function processPushQueue(): array
     {
         $db = Database::getInstance();
         $stats = ['processed' => 0, 'sent' => 0, 'failed' => 0, 'expired' => 0];
 
-        // v2.2: PushService-Konstruktion außerhalb des Loops, mit eigenem Try/Catch
-        // Fehler wie "VAPID Keys nicht konfiguriert" werden sonst als Exception pro Push verloren
         try {
             $push = new PushService();
         } catch (\Throwable $e) {
             $msg = 'PushService-Init: ' . $e->getMessage();
             error_log("SmartPush Init-Error: " . $msg);
-            // Fehler in DB persistieren für offene Queue-Einträge
             $db->execute(
                 "UPDATE agent_push_queue SET error_message = ? WHERE status = 'scheduled' AND scheduled_at <= NOW()",
                 [substr($msg, 0, 500)]
@@ -167,7 +159,6 @@ class SmartPushService
             return $stats;
         }
 
-        // Alte scheduled Pushes als expired markieren (>24h alt)
         $db->execute(
             "UPDATE agent_push_queue SET status = 'expired', error_message = COALESCE(error_message, 'scheduled_at >24h old — cron did not run in time') WHERE status = 'scheduled' AND scheduled_at < DATE_SUB(NOW(), INTERVAL 24 HOUR)"
         );
@@ -197,7 +188,6 @@ class SmartPushService
                     );
                     $stats['sent']++;
                 } else {
-                    // v2.2: Fehlermeldungen aus PushService persistieren
                     $errs = $result['errors'] ?? [];
                     $errMsg = !empty($errs)
                         ? ('WebPush failed: ' . substr(implode(' | ', array_map('strval', $errs)), 0, 450))
@@ -222,9 +212,6 @@ class SmartPushService
         return $stats;
     }
 
-    /**
-     * Rich Payload mit Action-Buttons, Tags und Urgency.
-     */
     private static function buildRichPayload(object $item, string $iconUrl = '/assets/img/icon-192.png'): array
     {
         $url = $item->action_url ?? '/dashboard';
@@ -246,33 +233,28 @@ class SmartPushService
             ],
         ];
 
-        // Action-Buttons je nach Typ
+        // v2.3: Action-Buttons mit echten Umlauten (via \u{} Escapes — MCP-Bridge-safe)
         $actionConfig = [
-            'streak_warning'  => ['open' => 'Streak retten',  'later' => 'Spaeter'],
-            'inactivity'      => ['open' => 'Jetzt starten',  'later' => 'Morgen'],
-            'deferred_remind' => ['open' => 'Jetzt erledigen', 'later' => 'Erinnere mich'],
-            'course_continue' => ['open' => 'Weitermachen',    'later' => 'Spaeter'],
-            'quiz_reminder'   => ['open' => 'Quiz starten',    'later' => 'Spaeter'],
-            'welcome_day2'    => ['open' => 'Loslegen',        'later' => 'Spaeter'],
+            'streak_warning'  => ['open' => "Streak retten",      'later' => "Sp\u{00e4}ter"],
+            'inactivity'      => ['open' => "Jetzt starten",       'later' => "Morgen"],
+            'deferred_remind' => ['open' => "Jetzt erledigen",     'later' => "Erinnere mich"],
+            'course_continue' => ['open' => "Weitermachen",        'later' => "Sp\u{00e4}ter"],
+            'quiz_reminder'   => ['open' => "Quiz starten",        'later' => "Sp\u{00e4}ter"],
+            'welcome_day2'    => ['open' => "Loslegen",            'later' => "Sp\u{00e4}ter"],
         ];
 
-        $ac = $actionConfig[$type] ?? ['open' => 'Oeffnen', 'later' => 'Spaeter'];
+        $ac = $actionConfig[$type] ?? ['open' => "\u{00d6}ffnen", 'later' => "Sp\u{00e4}ter"];
         $payload['actions'] = [
             ['action' => 'open',  'title' => $ac['open']],
             ['action' => 'later', 'title' => $ac['later']],
         ];
 
-        // Urgency bei Streak/Inactivity
         if (in_array($type, ['streak_warning', 'inactivity'])) {
             $payload['requireInteraction'] = true;
         }
 
         return $payload;
     }
-
-    // ──────────────────────────────────────────────
-    // Helpers
-    // ──────────────────────────────────────────────
 
     private function nextAllowedTime(): string
     {
