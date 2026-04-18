@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — Admin Routes Loader v5.6
+ * glulando — Admin Routes Loader v5.7
+ * v5.7: + FeatureMiddleware — schuetzt gated Admin-Routes gegen URL-Hack (Phase 5)
  * v5.6: + routes-admin-api-suggestions.php (API-Alternativen-Vorschlaege im Home)
  * v5.5: + routes-admin-repurpose.php (Content Upload & KI-Repurposing)
  * v5.4: + routes-admin-pptx-course.php (PPTX-Upload Kurs-Wizard)
@@ -10,6 +11,7 @@
  */
 
 use Glulando\Middleware\AuthMiddleware;
+use Glulando\Middleware\FeatureMiddleware;
 use Glulando\Middleware\RoleMiddleware;
 
 return function ($router) {
@@ -27,5 +29,5 @@ return function ($router) {
         (require $dir . '/routes-admin-pptx-course.php')($r);
         (require $dir . '/routes-admin-repurpose.php')($r);
         (require $dir . '/routes-admin-api-suggestions.php')($r);
-    }, [new AuthMiddleware(), RoleMiddleware::admin()]);
+    }, [new AuthMiddleware(), RoleMiddleware::admin(), new FeatureMiddleware()]);
 };
