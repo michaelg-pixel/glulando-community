@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — Member Digistore24 Webhook Controller v3.0
+ * glulando.de — Member Digistore24 Webhook Controller v3.1
+ * v3.1: + Option A Delegation-Weiche: Wenn das Produkt ein Platform-Feature
+ *         ist (aus platform_features), wird der Call an PlatformDigistoreController
+ *         delegiert. So funktioniert eine globale IPN-URL fuer Member- UND
+ *         Platform-Kaeufe.
  * v3.0: Dedup-Key um product_id erweitert -> Upsells werden korrekt
  *       als eigenstaendige Kaeufe verarbeitet (auch bei gleicher order_id).
  * v2.9: FIX IPN-Passphrase aus webapp_api_configs.digistore_ipn_password
@@ -44,6 +48,19 @@ class MemberDigistoreController
         $webappId = $GLOBALS['webapp_id'] ?? 0;
         if (!$webappId) { error_log('[MemberDS24] Kein webapp_id'); Response::error('Tenant nicht erkannt.', 400); return; }
         if (!$this->verifyIpn($data, $webappId)) { error_log("[MemberDS24] Ungueltige IPN-Signatur"); Response::error('Ungueltige Signatur.', 403); return; }
+
+        // v3.1: PLATFORM-FEATURE-WEICHE (Option A: globale IPN-URL)
+        // Wenn product_id in platform_features.digistore_product_id → an PlatformController delegieren
+        $productIdEarly = (string)($data['product_id'] ?? '');
+        if ($productIdEarly) {
+            $platformCtrl = new PlatformDigistoreController();
+            if ($platformCtrl->isPlatformFeatureProduct($productIdEarly)) {
+                $result = $platformCtrl->handleDelegated($data);
+                error_log("[MemberDS24] → PlatformDS24 delegated: " . json_encode($result));
+                Response::success($result + ['message' => 'OK (delegated to platform)']);
+                return;
+            }
+        }
 
         $event = $data['event'] ?? '';
         $email = trim($data['email'] ?? '');
