@@ -1,16 +1,16 @@
 /**
- * glulando — Admin Feature Gate Sidebar v1.0
+ * glulando — Admin Feature Gate Sidebar v1.1
+ * v1.1: KRITISCHER HOTFIX - tryAgain-Loop mit Timeout, sonst rödelt die Seite
+ *       ewig wenn AdminFeatures nie lädt (z.B. Cross-Subdomain Auth-Lücke).
+ *       + robustere role-Checks (member/nicht-eingeloggt → Bypass)
  *
  * Modifiziert die Admin-Sidebar nachtraeglich:
  *  - Fuer jeden Menuepunkt der einem gesperrten Feature entspricht:
  *    - 🔒-Icon voranstellen
  *    - Onclick abfangen → Upgrade-Modal via AdminFeatures.showUpgrade()
- *    - Link-Ziel auf # aendern (verhindert Navigation)
  *
  * Zusaetzlich: Route-Interceptor - wenn User direkt auf eine gesperrte URL
  * navigiert (Tipp-Eingabe, Bookmark), zeigt Upgrade-Screen statt 404.
- *
- * Route-Feature-Mapping: unten im ROUTE_MAP Objekt.
  */
 
 (function() {
@@ -19,8 +19,6 @@
     // ═══════════════════════════════════════════════════
     // ROUTE → FEATURE Mapping
     // ═══════════════════════════════════════════════════
-    // Alles was hier NICHT gelistet ist, gilt als "immer frei".
-    // Prefixe zuerst - wird mit startsWith geprueft.
     const ROUTE_MAP = {
         '/admin/funnels':         'funnel_builder',
         '/admin/funnel':          'funnel_builder',
@@ -53,9 +51,7 @@
 
     function featureForHref(href) {
         if (!href) return null;
-        // Longest-prefix-match - laengster Prefix gewinnt
-        let best = null;
-        let bestLen = 0;
+        let best = null, bestLen = 0;
         for (const prefix in ROUTE_MAP) {
             if (href === prefix || href.startsWith(prefix + '/')) {
                 if (prefix.length > bestLen) {
@@ -67,22 +63,36 @@
         return best;
     }
 
+    function _isSuperAdmin() {
+        return typeof State !== 'undefined' && State.user && State.user.role === 'superadmin';
+    }
+
+    function _isAdmin() {
+        return typeof State !== 'undefined' && State.user
+            && (State.user.role === 'admin' || State.user.role === 'superadmin');
+    }
+
+    // ═══════════════════════════════════════════════════
+    // SIDEBAR PATCH
+    // ═══════════════════════════════════════════════════
+
     function patchLink(link) {
-        if (link.dataset.featGated === '1') return;
+        if (link.dataset.featGated === '1' || link.dataset.featGated === '0') return;
         const href = link.getAttribute('href');
         if (!href || !href.startsWith('/admin/')) return;
 
         const featureKey = featureForHref(href);
         if (!featureKey) return;
 
-        // AdminFeatures noch nicht geladen? Markieren & spaeter erneut
         if (!window.AdminFeatures || !window.AdminFeatures.isLoaded()) {
             link.dataset.featGatePending = featureKey;
             return;
         }
 
+        // SuperAdmin + Lifetime sehen keine Locks
+        if (_isSuperAdmin()) { link.dataset.featGated = '0'; return; }
+
         if (window.AdminFeatures.has(featureKey)) {
-            // Freigeschaltet - nichts tun, aber markieren dass geprueft
             link.dataset.featGated = '0';
             return;
         }
@@ -91,7 +101,6 @@
         link.dataset.featGated = '1';
         link.dataset.featKey = featureKey;
 
-        // Lock-Icon vor dem Label einfuegen (wenn nicht schon da)
         if (!link.querySelector('.feat-lock-icon')) {
             const lockSpan = document.createElement('span');
             lockSpan.className = 'feat-lock-icon';
@@ -99,11 +108,8 @@
             lockSpan.style.cssText = 'font-size:11px;margin-right:2px;opacity:0.8;';
             link.insertBefore(lockSpan, link.firstChild);
         }
-
-        // Opacity leicht reduzieren
         link.style.opacity = '0.72';
 
-        // Click intercepten
         link.addEventListener('click', function(e) {
             e.preventDefault();
             e.stopPropagation();
@@ -114,74 +120,92 @@
     }
 
     function scanSidebar() {
-        const links = document.querySelectorAll('.sidebar-nav a[data-link]');
-        links.forEach(patchLink);
+        document.querySelectorAll('.sidebar-nav a[data-link]').forEach(patchLink);
     }
 
     function rescanPending() {
         if (!window.AdminFeatures || !window.AdminFeatures.isLoaded()) return;
         document.querySelectorAll('[data-feat-gate-pending]').forEach(link => {
             delete link.dataset.featGatePending;
-            delete link.dataset.featGated; // re-evaluate
+            delete link.dataset.featGated;
             patchLink(link);
         });
         scanSidebar();
     }
 
     // ═══════════════════════════════════════════════════
-    // ROUTE-INTERCEPTOR — wenn Admin per URL direkt auf gesperrte Route
+    // ROUTE-INTERCEPTOR — MIT TIMEOUT (v1.1 Hotfix!)
     // ═══════════════════════════════════════════════════
 
+    const GATE_MAX_WAIT_MS = 2000; // Max 2 Sekunden auf AdminFeatures warten
+
     function patchRouter() {
-        if (typeof Router === 'undefined' || !Router.resolve || Router._featGatePatched) {
-            if (typeof Router !== 'undefined' && !Router._featGatePatched) return;
+        if (typeof Router === 'undefined' || !Router.resolve) {
             setTimeout(patchRouter, 300);
             return;
         }
+        if (Router._featGatePatched) return;
+        Router._featGatePatched = true;
 
         const origResolve = Router.resolve.bind(Router);
-        Router._featGatePatched = true;
         Router.resolve = async function() {
             const path = location.pathname;
-            // SuperAdmin bypasst alles
-            if (typeof State !== 'undefined' && State.user && State.user.role === 'superadmin') {
-                return origResolve();
-            }
-            // Nur Admin-Routes gaten
+
+            // BYPASS 1: SuperAdmin sieht alles
+            if (_isSuperAdmin()) return origResolve();
+
+            // BYPASS 2: Nicht Admin-Route
             if (!path.startsWith('/admin/')) return origResolve();
 
+            // BYPASS 3: Kein Feature-Mapping fuer diese Route
             const featureKey = featureForHref(path);
             if (!featureKey) return origResolve();
 
-            // Warten bis AdminFeatures geladen
-            if (!window.AdminFeatures || !window.AdminFeatures.isLoaded()) {
-                return new Promise((resolve) => {
-                    const tryAgain = () => {
-                        if (window.AdminFeatures && window.AdminFeatures.isLoaded()) {
-                            _interceptOrPass(featureKey, origResolve).then(resolve);
-                        } else setTimeout(tryAgain, 200);
-                    };
-                    tryAgain();
-                });
+            // BYPASS 4: Nicht eingeloggt oder kein Admin (sollte Router selbst handhaben)
+            if (!_isAdmin()) return origResolve();
+
+            // AdminFeatures bereits geladen? → sofort entscheiden
+            if (window.AdminFeatures && window.AdminFeatures.isLoaded()) {
+                return _interceptOrPass(featureKey, origResolve);
             }
 
-            return _interceptOrPass(featureKey, origResolve);
+            // WARTEN mit HARTEM TIMEOUT (sonst rödelt die Seite endlos)
+            return new Promise((resolve) => {
+                const startTime = Date.now();
+                const tryAgain = () => {
+                    if (window.AdminFeatures && window.AdminFeatures.isLoaded()) {
+                        _interceptOrPass(featureKey, origResolve).then(resolve);
+                        return;
+                    }
+                    if (Date.now() - startTime >= GATE_MAX_WAIT_MS) {
+                        // Timeout — einfach durchlassen statt ewig rödeln
+                        console.warn('[feat-gate] Timeout beim Warten auf AdminFeatures, bypass:', featureKey);
+                        origResolve().then(resolve).catch(resolve);
+                        return;
+                    }
+                    setTimeout(tryAgain, 150);
+                };
+                tryAgain();
+            });
         };
     }
 
     async function _interceptOrPass(featureKey, origResolve) {
-        if (window.AdminFeatures.has(featureKey)) {
+        try {
+            if (window.AdminFeatures.has(featureKey)) {
+                return origResolve();
+            }
+            const app = document.getElementById('app');
+            if (app && typeof Layout !== 'undefined' && Layout.shell) {
+                app.innerHTML = Layout.shell();
+                if (Layout.bindEvents) Layout.bindEvents();
+            }
+            window.AdminFeatures.showLockedPage(featureKey);
+            setTimeout(scanSidebar, 100);
+        } catch (e) {
+            console.warn('[feat-gate] intercept fehler:', e);
             return origResolve();
         }
-        // Gesperrt - Shell rendern + Locked-Page anzeigen
-        const app = document.getElementById('app');
-        if (app && typeof Layout !== 'undefined' && Layout.shell) {
-            app.innerHTML = Layout.shell();
-            if (Layout.bindEvents) Layout.bindEvents();
-        }
-        window.AdminFeatures.showLockedPage(featureKey);
-        // Re-scan sidebar after shell render
-        setTimeout(scanSidebar, 100);
     }
 
     // ═══════════════════════════════════════════════════
@@ -189,21 +213,22 @@
     // ═══════════════════════════════════════════════════
 
     function boot() {
-        scanSidebar();
+        try {
+            scanSidebar();
 
-        // Re-scan bei DOM-Aenderungen (neue Sidebar-Render durch Navigation)
-        if (typeof MutationObserver !== 'undefined') {
-            const obs = new MutationObserver(() => scanSidebar());
-            obs.observe(document.body, { childList: true, subtree: true });
+            if (typeof MutationObserver !== 'undefined') {
+                const obs = new MutationObserver(() => scanSidebar());
+                obs.observe(document.body, { childList: true, subtree: true });
+            }
+
+            document.addEventListener('adminFeaturesLoaded', () => {
+                setTimeout(rescanPending, 50);
+            });
+
+            patchRouter();
+        } catch (e) {
+            console.warn('[feat-gate-sidebar] boot fehler:', e);
         }
-
-        // AdminFeatures geladen? Pending Links erneut patchen
-        document.addEventListener('adminFeaturesLoaded', () => {
-            setTimeout(rescanPending, 50);
-        });
-
-        // Router patchen
-        patchRouter();
     }
 
     if (document.readyState === 'loading') {
