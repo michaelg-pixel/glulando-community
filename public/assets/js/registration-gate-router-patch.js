@@ -1,10 +1,19 @@
 /**
- * glulando — Registration Gate Router Patch v1.1
+ * glulando — Registration Gate Router Patch v1.2
+ * v1.2: KRITISCHER FIX - Patch wird NUR noch auf Registrierungs-Pfaden aktiv.
+ *       Vorher: Blockte /login IMMER wenn kein Token da war → Rödeln auf jeder
+ *       Seite, auf der der User nicht eingeloggt war (z.B. Cross-Subdomain,
+ *       Inkognito, abgelaufene Session).
+ *       Jetzt: greift nur wenn der User auf /register*, /signup*, /welcome*,
+ *       /guest*, /onboarding* oder /verify* startet - also tatsaechlich im
+ *       Registrations-Flow. Auf /admin/*, /superadmin/*, /dashboard* etc.
+ *       wird Navigation zu /login normal durchgelassen.
+ *
  * Faengt history.pushState/replaceState ab und blockiert den
  * Redirect zu /login wenn der Registration-Gate aktiv sein soll.
  * Muss VOR app.js laden (frueh in scripts.json).
  *
- * 20260414-v002
+ * 20260418-v003
  */
 (function() {
 'use strict';
@@ -12,6 +21,23 @@
 // Gate schon abgeschlossen oder User eingeloggt? → nichts tun
 if (localStorage.getItem('gl_reg_gate_done')) return;
 if (localStorage.getItem('gl_token')) return;
+
+// v1.2: Nur auf tatsaechlichen Registrierungs-Pfaden aktiv werden.
+// Sonst blockiert der Patch den Login-Redirect auf ALLEN Seiten ohne Token.
+var _initialPath = location.pathname;
+function _isRegFlowPath(path) {
+    if (!path) return false;
+    return path.startsWith('/register')
+        || path.startsWith('/signup')
+        || path.startsWith('/welcome')
+        || path.startsWith('/guest')
+        || path.startsWith('/onboarding')
+        || path.startsWith('/verify');
+}
+if (!_isRegFlowPath(_initialPath)) {
+    // Nicht im Reg-Flow - Patch bleibt inaktiv
+    return;
+}
 
 var blocked = false;
 
@@ -22,15 +48,22 @@ function isLoginPath(url) {
            s.includes('#login');
 }
 
+// v1.2: Zusaetzlicher Runtime-Check - wenn der User im Laufe der Session
+// den Reg-Flow verlaesst (z.B. durch manuelle URL-Eingabe), Patch beenden
+function _stillInRegFlow() {
+    return _isRegFlowPath(location.pathname);
+}
+
 // history.pushState patchen
 var origPush = history.pushState;
 history.pushState = function(state, title, url) {
+    if (!_stillInRegFlow()) return origPush.apply(this, arguments);
     if (isLoginPath(url) && !localStorage.getItem('gl_reg_gate_done') && !localStorage.getItem('gl_token')) {
         if (!blocked) {
             blocked = true;
             console.log('[RegGatePatch] pushState /login blockiert');
         }
-        return; // Nicht navigieren
+        return;
     }
     return origPush.apply(this, arguments);
 };
@@ -38,6 +71,7 @@ history.pushState = function(state, title, url) {
 // history.replaceState patchen
 var origReplace = history.replaceState;
 history.replaceState = function(state, title, url) {
+    if (!_stillInRegFlow()) return origReplace.apply(this, arguments);
     if (isLoginPath(url) && !localStorage.getItem('gl_reg_gate_done') && !localStorage.getItem('gl_token')) {
         if (!blocked) {
             blocked = true;
@@ -57,6 +91,7 @@ var obs = new MutationObserver(function() {
         obs.disconnect();
         var origNav = Router.navigate.bind(Router);
         Router.navigate = function(path, opts) {
+            if (!_stillInRegFlow()) return origNav(path, opts);
             if (isLoginPath(path) && !localStorage.getItem('gl_reg_gate_done') && !localStorage.getItem('gl_token')) {
                 console.log('[RegGatePatch] Router.navigate /login blockiert');
                 return;
@@ -66,7 +101,6 @@ var obs = new MutationObserver(function() {
     }
 });
 obs.observe(document.documentElement, { childList: true, subtree: true });
-// Timeout: Observer nach 10s aufgeben
 setTimeout(function() { obs.disconnect(); }, 10000);
 
 // Selbstzerstoerung: Wenn Gate abgeschlossen, Patches entfernen
