@@ -1,5 +1,8 @@
 /**
- * glulando - Upgrade Checkout Page v1.0
+ * glulando - Upgrade Checkout Page v1.1
+ *
+ * v1.1: + Gruendungsmitglied-Badge mit Anzahl Kaeufe + kumulative Ersparnis
+ *         macht Bestandskunden-Vorteil visuell erlebbar.
  *
  * SPA-Route: /upgrade/:feature
  *
@@ -8,9 +11,6 @@
  *  2. SPA laedt -> diese Page zeigt kurzen Loading-Screen
  *  3. API-Call an /upgrade-checkout/{feature_key}
  *  4. Auto-Redirect zur passenden Digistore-URL (regulaer oder upgrade)
- *
- * Nicht eingeloggte User landen vor dem Router auf dem Login-Screen -
- * nach Login werden sie zurueck hier hergeleitet (via Router-Mechanik).
  */
 
 (function() {
@@ -20,6 +20,18 @@
         function _esc(s) {
             if (typeof H !== 'undefined' && H.esc) return H.esc(s);
             return String(s || '').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        }
+
+        function _fmt(n) {
+            return Number(n || 0).toFixed(2).replace('.', ',');
+        }
+
+        function _fmtDate(iso) {
+            if (!iso) return '';
+            try {
+                var d = new Date(iso);
+                return d.toLocaleDateString('de-DE', { day: '2-digit', month: 'long', year: 'numeric' });
+            } catch (e) { return iso; }
         }
 
         function _renderLoading(el) {
@@ -52,21 +64,51 @@
             }
         }
 
+        function _renderFoundingBadge(data) {
+            if (!data.is_existing_customer) return '';
+            var count = Number(data.purchases_count || 0);
+            if (count <= 0) return '';
+
+            var sinceTxt = data.member_since
+                ? 'Seit ' + _esc(_fmtDate(data.member_since))
+                : '';
+            var savingsTxt = data.total_savings_eur > 0
+                ? '&euro;' + _fmt(data.total_savings_eur) + ' insgesamt gespart'
+                : '';
+
+            // Mobile-optimiert: Stats untereinander auf kleinen Screens
+            return ''
+                + '<div style="background:linear-gradient(135deg,#6366f1,#8b5cf6);border-radius:12px;padding:14px 16px;margin-bottom:16px;color:#fff;">'
+                + '<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;">'
+                + '<span style="font-size:20px;">&#x1F3C6;</span>'
+                + '<span style="font-size:14px;font-weight:700;">Gruendungsmitglied</span>'
+                + '</div>'
+                + (sinceTxt ? '<div style="font-size:12px;opacity:.9;">' + sinceTxt + '</div>' : '')
+                + '<div style="display:flex;gap:12px;margin-top:8px;flex-wrap:wrap;">'
+                + '<div style="flex:1;min-width:100px;"><div style="font-size:20px;font-weight:800;">' + count + '</div>'
+                + '<div style="font-size:11px;opacity:.9;">' + (count === 1 ? 'Launch' : 'Launches') + ' gesichert</div></div>'
+                + (data.total_savings_eur > 0
+                    ? '<div style="flex:1;min-width:100px;"><div style="font-size:20px;font-weight:800;">&euro;' + _fmt(data.total_savings_eur) + '</div>'
+                      + '<div style="font-size:11px;opacity:.9;">gespart bisher</div></div>'
+                    : '')
+                + '</div></div>';
+        }
+
         function _renderPreview(el, data) {
             var isUp    = data.is_upgrade;
             var label   = data.feature_label || 'Angebot';
             var icon    = data.feature_icon || '\u2728';
-            var price   = Number(data.price_eur || 0).toFixed(2).replace('.', ',');
-            var regular = Number(data.price_eur_regular || 0).toFixed(2).replace('.', ',');
+            var price   = _fmt(data.price_eur);
+            var regular = _fmt(data.price_eur_regular);
             var savings = isUp && data.price_eur_regular > data.price_eur
-                ? Number(data.price_eur_regular - data.price_eur).toFixed(2).replace('.', ',')
+                ? _fmt(data.price_eur_regular - data.price_eur)
                 : null;
 
             var badge = isUp
                 ? '<div style="display:inline-block;padding:4px 12px;background:#22c55e;color:#fff;font-size:12px;font-weight:600;border-radius:999px;margin-bottom:12px;">&#x1F48E; Bestandskunden-Preis</div>'
                 : '';
             var saveInfo = savings
-                ? '<div style="font-size:13px;color:#22c55e;margin-top:4px;">Du sparst &euro;' + savings + '</div>'
+                ? '<div style="font-size:13px;color:#22c55e;margin-top:4px;font-weight:600;">Du sparst &euro;' + savings + ' bei diesem Kauf</div>'
                 : '';
             var strikethrough = (isUp && data.price_eur_regular > data.price_eur)
                 ? '<div style="font-size:14px;color:var(--text-tertiary);text-decoration:line-through;">Normalpreis &euro;' + regular + '</div>'
@@ -74,7 +116,9 @@
 
             el.innerHTML = ''
                 + '<div style="min-height:calc(100vh - 100px);display:flex;align-items:center;justify-content:center;padding:16px;">'
-                + '<div style="max-width:420px;width:100%;text-align:center;">'
+                + '<div style="max-width:420px;width:100%;">'
+                + _renderFoundingBadge(data)
+                + '<div style="text-align:center;">'
                 + badge
                 + '<div style="font-size:48px;margin-bottom:12px;">' + _esc(icon) + '</div>'
                 + '<div style="font-size:22px;font-weight:700;margin-bottom:16px;color:var(--text-primary);">' + _esc(label) + '</div>'
@@ -83,7 +127,7 @@
                 + saveInfo
                 + '<button class="btn btn-primary" id="upg-go" style="margin-top:24px;padding:14px 32px;font-size:16px;font-weight:600;width:100%;max-width:300px;">Zur sicheren Bezahlung &rarr;</button>'
                 + '<div style="margin-top:16px;font-size:11px;color:var(--text-tertiary);">Bezahlung ueber Digistore24. Du wirst weitergeleitet.</div>'
-                + '</div></div>';
+                + '</div></div></div>';
 
             var btn = document.getElementById('upg-go');
             if (btn) {
