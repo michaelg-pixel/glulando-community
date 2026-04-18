@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — Admin Core Routes v2.6
+ * glulando — Admin Core Routes v2.7
+ * v2.7: + /ai-models (AdminAiModelController) — listet verfuegbare KI-Models basierend auf Keys
  * v2.6: + digistore/products-list (Produkte von DS24 API abrufen)
  * v2.5: addMember + addMemberInfo via MemberAddController (Community-Auswahl + Membership)
  * v2.4: + member gamification PATCH (badges/points from admin detail)
@@ -25,6 +26,7 @@ use Glulando\Controllers\SidebarLabelController;
 use Glulando\Controllers\BubbleConfigController;
 use Glulando\Controllers\AdminIntelligenceController;
 use Glulando\Controllers\AdminHomeInsightsController;
+use Glulando\Controllers\AdminAiModelController;
 use Glulando\Controllers\KiAutoTaskController;
 use Glulando\Controllers\CoachProfileController;
 use Glulando\Controllers\CoachAvatarGenController;
@@ -36,6 +38,9 @@ return function ($r) {
     $r->get('/home-insights', [AdminHomeInsightsController::class, 'index']);
     $r->get('/home-insights/sparklines', [AdminHomeInsightsController::class, 'sparklines']);
     $r->get('/home-insights/online', [AdminHomeInsightsController::class, 'online']);
+
+    // v2.7: KI-Model Discovery (verfuegbare Models basierend auf eingetragenen API-Keys)
+    $r->get('/ai-models', [AdminAiModelController::class, 'list']);
 
     $r->get('/ki-tasks', [KiAutoTaskController::class, 'list']);
     $r->get('/ki-tasks/history', [KiAutoTaskController::class, 'history']);
