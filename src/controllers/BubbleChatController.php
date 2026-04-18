@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Bubble Chat Controller v5.0
+ * glulando.de — Bubble Chat Controller v5.1
+ * v5.1: Action-Format im Prompt praezisiert — EIN Array mit allen Actions (vorher lieferte KI mehrere separate [{...}])
  * v5.0: + BubbleChatSecurityService — Prompt-Injection-Schutz, Response-Sanitierung, Payload-Filter
  * v4.9: Action-Regeln verschärft — datenrelevant, kurze Labels (2-4 Wörter), max 2 Actions
  * v4.8: Auto-Push-Hinweis, keine Member-Namen, strategischer Fokus
@@ -278,6 +279,8 @@ class BubbleChatController
     }
 
     /**
+     * v5.1: Action-Format-Beispiel praezisiert — explizites Multi-Action-Beispiel + FALSCH-Gegenbeispiel,
+     *       damit KI nicht mehrere separate [{...}]-Arrays sondern EIN Array mit allen Actions liefert.
      * v4.9: Verschärfte Action-Regeln — datenrelevant, kurze Labels, max 2 Actions
      */
     private function buildRulesBlock(bool $isAdmin): string
@@ -291,12 +294,15 @@ class BubbleChatController
                 . "- Fokus: Strategische Analysen, Content-Ideen, Funnel-Optimierung, Kurs-Vorschlaege, Wachstum.\n"
                 . "- GEDAECHTNIS: [MEMORY:Key:Value] max 2/Antwort.\n"
                 . "- AKTIONEN — strenge Regeln:\n"
-                . "  Format: ##ACTIONS##[{\"label\":\"Max 4 Woerter\",\"action\":\"followup\",\"target\":\"Exakte Nachricht\"}]##ACTIONS##\n"
+                . "  FORMAT-PFLICHT: GENAU EIN JSON-Array mit allen Actions, kommagetrennt. NIEMALS mehrere separate Arrays.\n"
+                . "  RICHTIG (1 Array, 2 Actions): ##ACTIONS##[{\"label\":\"Funnel erstellen\",\"action\":\"navigate\",\"target\":\"/admin/funnels\"},{\"label\":\"Content-Plan\",\"action\":\"followup\",\"target\":\"Erstelle einen Content-Plan\"}]##ACTIONS##\n"
+                . "  FALSCH: ##ACTIONS##[{...}][{...}][{...}]##ACTIONS## — mehrere Arrays brechen den Parser!\n"
+                . "  FALSCH: ##ACTIONS##[{...}]##ACTIONS##\\n[{...}] — zweites Array ausserhalb der Marker!\n"
                 . "  PFLICHT: Max 2 Actions pro Antwort. Labels max 2-4 Woerter.\n"
-                . "  PFLICHT: Jede Action muss zum DATENKONTEXT passen. Wenn 0 Neumitglieder, KEINE Neumitglieder-Analytik. Wenn 0 Funnels, schlage Funnel-Erstellung vor, nicht Funnel-Analyse.\n"
-                . "  PFLICHT: Actions muessen den logischen NAECHSTEN SCHRITT darstellen — was wuerde der Admin als naechstes tun wollen?\n"
+                . "  PFLICHT: Jede Action muss zum DATENKONTEXT passen. Wenn 0 Neumitglieder, KEINE Neumitglieder-Analytik.\n"
+                . "  PFLICHT: Actions muessen den logischen NAECHSTEN SCHRITT darstellen.\n"
                 . "  GUT: 'Funnel erstellen', 'Content-Plan', 'Kurs optimieren', 'Wachstum analysieren'\n"
-                . "  SCHLECHT: 'Inaktive Mitglieder prüfen' (macht KI automatisch), 'Analytik für Neumitglieder' (wenn 0 neu), 'Follow-up: Gründe für fehlende Neumitglieder' (zu lang)\n"
+                . "  SCHLECHT: 'Inaktive Mitglieder prüfen' (macht KI automatisch), 'Analytik für Neumitglieder' (wenn 0 neu)\n"
                 . "  VERBOTEN: Actions die Push/E-Mail/Benachrichtigungen vorschlagen.\n"
                 . "  VERBOTEN: Actions wenn die Antwort bereits vollstaendig ist.";
         }
@@ -306,7 +312,8 @@ class BubbleChatController
             . "- Kurz (100-250 Woerter). Konkrete Schritte. Ehrlich, ermutigend.\n"
             . "- GEDAECHTNIS: [MEMORY:Key:Value] max 1/Antwort.\n"
             . "- AKTIONEN: Max 2, Labels max 4 Woerter, nur wenn logischer naechster Schritt.\n"
-            . "  Format: ##ACTIONS##[{\"label\":\"Kurz\",\"action\":\"followup\",\"target\":\"Nachricht\"}]##ACTIONS##\n"
+            . "  FORMAT-PFLICHT: GENAU EIN JSON-Array, alle Actions kommagetrennt. NIEMALS mehrere [{...}][{...}].\n"
+            . "  RICHTIG: ##ACTIONS##[{\"label\":\"Weiter\",\"action\":\"followup\",\"target\":\"...\"},{\"label\":\"Tipps\",\"action\":\"followup\",\"target\":\"...\"}]##ACTIONS##\n"
             . "  VERBOTEN: Generische Fragen als Aktionen.";
     }
 
