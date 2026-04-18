@@ -1,24 +1,57 @@
 /**
- * glulando — Admin Feature Gate Core v1.0
+ * glulando — Admin Feature Gate Core v1.1
+ * v1.1: + Label-Fallback-Mapping fuer alle 30 Features (schoene Namen statt raw keys
+ *         wenn Feature nicht in /features/my enthalten ist, z.B. bei Zukunfts-Features)
+ *       + Login-Hook: Nach frischem Login wird AdminFeatures.refresh() automatisch
+ *         getriggert (sonst fehlen beim ersten Page-View die Gates)
  *
  * Zentrales Modul fuer Feature-Sperren im Admin-Bereich.
  *  - Laedt bei Admin-Login /api/v1/features/my
  *  - Exponiert window.AdminFeatures { has, checkoutUrl, showUpgrade, ... }
  *  - Baut Upgrade-Modal (beim Klick auf gesperrtes Feature)
- *
- * Route-Feature-Mapping: siehe admin-feature-gate-sidebar.js
- *
- * Erweiterung:
- *  - window.AdminFeatures.onReady(cb)  — Callback wenn Daten geladen
- *  - window.AdminFeatures.refresh()    — Daten neu laden (z.B. nach Kauf)
  */
 
 (function() {
     'use strict';
 
+    // Fallback-Mapping fuer schoene Labels + Icons wenn Feature nicht in
+    // /features/my enthalten ist (z.B. Zukunfts-Features die noch nicht kaufbar sind)
+    const LABEL_FALLBACK = {
+        community_feed:          { label: 'Community Feed',        icon: '💬' },
+        ki_coach:                { label: 'KI-Coach',              icon: '🤖' },
+        video_courses:           { label: 'Video-Kurse',           icon: '📚' },
+        onboarding_flow:         { label: 'Onboarding-Flow',       icon: '🚀' },
+        support_system:          { label: 'Support-System',        icon: '🎧' },
+        page_builder:            { label: 'Landing Page Builder',  icon: '🎨' },
+        funnel_builder:          { label: 'Funnel Builder 3.0',    icon: '🔄' },
+        vsl:                     { label: 'VSL-Builder',           icon: '🎬' },
+        webinars:                { label: 'Webinare',              icon: '📹' },
+        smart_crm:               { label: 'SmartCRM',              icon: '💼' },
+        smart_booking:           { label: 'SmartBooking',          icon: '📅' },
+        affiliate_system:        { label: 'Affiliate-System',      icon: '🤝' },
+        sales_agent:             { label: 'KI-Verkaufsagent',      icon: '💰' },
+        coaching_1on1:           { label: '1:1-Coaching',          icon: '🎓' },
+        group_coaching:          { label: 'Gruppen-Coaching',      icon: '👥' },
+        buddy_system:            { label: 'Buddy-System',          icon: '🫂' },
+        auto_pilot:              { label: 'Auto-Pilot Mode',       icon: '✈️' },
+        voice_clone:             { label: 'Voice-Clone',           icon: '🎙️' },
+        telephony:               { label: 'KI-Telefonie',          icon: '📞' },
+        contentflow:             { label: 'ContentFlow',           icon: '✍️' },
+        rag_knowledge:           { label: 'RAG-Wissensbasis',      icon: '📖' },
+        analytics:               { label: 'Analytics',             icon: '📊' },
+        push_notifications:      { label: 'Push-Benachrichtigungen',icon: '🔔' },
+        launch_content:          { label: 'Launch-Content',        icon: '🚀' },
+        premium_coach_profile:   { label: 'Premium Coach-Profil',  icon: '⭐' },
+        gamification:            { label: 'Gamification',          icon: '🎮' },
+        member_landing_pages:    { label: 'Member Landing Pages',  icon: '🌐' },
+        lifetime_future_upgrades:{ label: 'Lifetime-Upgrades',     icon: '♾️' },
+        unlimited_communities:   { label: 'Unlimitierte Communities',icon: '🌟' },
+        course_templates_pack:   { label: '100 Kursvorlagen',      icon: '📦' },
+    };
+
     const state = {
         loaded: false,
-        features: {},      // { feature_key: {enabled, checkout_url, ...} }
+        features: {},
         readyCallbacks: [],
     };
 
@@ -48,17 +81,13 @@
 
     function has(key) {
         if (!key) return true;
-        // SuperAdmin sieht immer alles
         if (typeof State !== 'undefined' && State.user && State.user.role === 'superadmin') return true;
-        // Pre-launch + nicht geladen: erstmal durchlassen, dann nachladen
         if (!state.loaded) return true;
         const f = state.features[key];
         return f ? !!f.enabled : false;
     }
 
-    function getFeature(key) {
-        return state.features[key] || null;
-    }
+    function getFeature(key) { return state.features[key] || null; }
 
     function checkoutUrl(key) {
         const f = state.features[key];
@@ -68,19 +97,22 @@
     function priceText(key) {
         const f = state.features[key];
         if (!f || !f.price_eur) return '';
-        return new Intl.NumberFormat('de-DE', {
-            style: 'currency', currency: 'EUR',
-        }).format(f.price_eur);
+        return new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' }).format(f.price_eur);
     }
 
+    // v1.1: Label-Fallback wenn Feature nicht geladen
     function labelFor(key) {
         const f = state.features[key];
-        return f ? (f.label || key) : key;
+        if (f && f.label) return f.label;
+        if (LABEL_FALLBACK[key]) return LABEL_FALLBACK[key].label;
+        return key;
     }
 
     function iconFor(key) {
         const f = state.features[key];
-        return f ? (f.icon || '✨') : '✨';
+        if (f && f.icon) return f.icon;
+        if (LABEL_FALLBACK[key]) return LABEL_FALLBACK[key].icon;
+        return '🔒';
     }
 
     // ═══════════════════════════════════════════════════
@@ -93,11 +125,11 @@
     }
 
     function showUpgrade(key) {
-        const f = state.features[key];
-        const label = f ? (f.label || key) : key;
-        const icon  = f ? (f.icon  || '✨') : '✨';
-        const price = f && f.price_eur ? priceText(key) : null;
-        const url   = f ? f.checkout_url : null;
+        const label = labelFor(key);
+        const icon  = iconFor(key);
+        const price = state.features[key] && state.features[key].price_eur ? priceText(key) : null;
+        const url   = state.features[key] ? state.features[key].checkout_url : null;
+        const hasData = !!state.features[key];
 
         closeModal();
 
@@ -107,7 +139,7 @@
 
         const card = document.createElement('div');
         card.style.cssText = 'background:var(--bg-card,#fff);border-radius:20px;max-width:440px;width:100%;overflow:hidden;box-shadow:0 25px 50px rgba(0,0,0,0.3);animation:fadeInUp .3s ease;';
-        card.innerHTML = _modalHtml(icon, label, price, url, key, !!f);
+        card.innerHTML = _modalHtml(icon, label, price, url, key, hasData);
 
         backdrop.appendChild(card);
         document.body.appendChild(backdrop);
@@ -139,11 +171,9 @@
 
         let body = '<div style="padding:24px;">';
 
-        if (!hasData) {
-            body += '<p style="font-size:14px;color:var(--text-secondary);margin:0 0 16px;line-height:1.5;">Dieses Feature ist noch nicht verfügbar. Bitte warte bis zum nächsten Launch oder kontaktiere den Support.</p>';
-            body += '<button id="feat-upgrade-later" class="btn btn-secondary btn-block" style="width:100%;">Schließen</button>';
-        } else if (!url) {
-            body += '<p style="font-size:14px;color:var(--text-secondary);margin:0 0 16px;line-height:1.5;">Dieses Feature ist aktuell noch nicht käuflich. Bitte melde dich beim Support für weitere Informationen.</p>';
+        if (!url) {
+            body += '<p style="font-size:14px;color:var(--text-secondary);margin:0 0 16px;line-height:1.5;">Dieses Feature ist aktuell noch nicht käuflich. Entweder ist der Launch noch nicht erfolgt, oder es wurde noch keine Kaufoption hinterlegt.</p>';
+            body += '<p style="font-size:13px;color:var(--text-tertiary);margin:0 0 16px;">Bitte melde dich beim Support, wenn du vorab Interesse hast.</p>';
             body += '<button id="feat-upgrade-later" class="btn btn-secondary btn-block" style="width:100%;">Schließen</button>';
         } else {
             body += '<ul style="list-style:none;padding:0;margin:0 0 20px;font-size:14px;color:var(--text-primary);">';
@@ -173,15 +203,14 @@
     }
 
     // ═══════════════════════════════════════════════════
-    // ROUTE-GATE — bei direktem Aufruf einer gesperrten URL
+    // LOCKED-PAGE
     // ═══════════════════════════════════════════════════
 
     function showLockedPage(key, container) {
-        const f = state.features[key];
-        const label = f ? (f.label || key) : key;
-        const icon  = f ? (f.icon  || '🔒') : '🔒';
-        const price = f && f.price_eur ? priceText(key) : null;
-        const url   = f ? f.checkout_url : null;
+        const label = labelFor(key);
+        const icon  = iconFor(key);
+        const price = state.features[key] && state.features[key].price_eur ? priceText(key) : null;
+        const url   = state.features[key] ? state.features[key].checkout_url : null;
 
         if (typeof Layout !== 'undefined') Layout.setTitle('Feature gesperrt');
 
@@ -202,7 +231,9 @@
             }
             html += '<button id="locked-buy" class="btn btn-primary btn-lg" style="background:linear-gradient(135deg,#534AB7,#185FA5);border:none;padding:14px 32px;font-size:15px;font-weight:600;">💎 Jetzt freischalten</button>';
         } else {
-            html += '<p style="font-size:13px;color:var(--text-tertiary);">Kaufoption aktuell nicht verfügbar. Bitte melde dich beim Support.</p>';
+            html += '<div style="background:var(--bg-secondary,#F9FAFB);padding:14px 20px;border-radius:12px;display:inline-block;">';
+            html += '<p style="font-size:13px;color:var(--text-secondary);margin:0;">⏳ Dieses Feature ist noch nicht käuflich. Komm später wieder!</p>';
+            html += '</div>';
         }
 
         html += '</div>';
@@ -215,20 +246,13 @@
     }
 
     // ═══════════════════════════════════════════════════
-    // BOOT
+    // BOOT + LOGIN-HOOK (v1.1)
     // ═══════════════════════════════════════════════════
 
     window.AdminFeatures = {
-        has: has,
-        get: getFeature,
-        all: () => state.features,
-        checkoutUrl: checkoutUrl,
-        priceText: priceText,
-        labelFor: labelFor,
-        iconFor: iconFor,
-        showUpgrade: showUpgrade,
-        showLockedPage: showLockedPage,
-        closeModal: closeModal,
+        has, get: getFeature, all: () => state.features,
+        checkoutUrl, priceText, labelFor, iconFor,
+        showUpgrade, showLockedPage, closeModal,
         isLoaded: () => state.loaded,
         onReady: (cb) => {
             if (state.loaded) cb(state.features);
@@ -237,7 +261,6 @@
         refresh: loadFeatures,
     };
 
-    // Load nach Auth (State.token vorhanden)
     function tryBoot() {
         if (typeof State === 'undefined' || typeof API === 'undefined') {
             setTimeout(tryBoot, 200);
@@ -245,7 +268,6 @@
         }
         if (State.token && State.user) loadFeatures();
         else {
-            // Warten bis User eingeloggt - check alle 500ms max 20x
             let tries = 0;
             const iv = setInterval(() => {
                 tries++;
@@ -255,9 +277,32 @@
         }
     }
 
+    // v1.1: Login-Hook - nach Auth.login() muessen wir die Features nachladen
+    function patchAuthLogin() {
+        if (typeof Auth === 'undefined' || !Auth.login || Auth._featGatePatched) {
+            setTimeout(patchAuthLogin, 300);
+            return;
+        }
+        Auth._featGatePatched = true;
+        const origLogin = Auth.login.bind(Auth);
+        Auth.login = async function(...args) {
+            const ok = await origLogin(...args);
+            if (ok) {
+                state.loaded = false;
+                state.features = {};
+                setTimeout(loadFeatures, 300);
+            }
+            return ok;
+        };
+    }
+
     if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', () => setTimeout(tryBoot, 300));
+        document.addEventListener('DOMContentLoaded', () => {
+            setTimeout(tryBoot, 300);
+            setTimeout(patchAuthLogin, 300);
+        });
     } else {
         setTimeout(tryBoot, 300);
+        setTimeout(patchAuthLogin, 300);
     }
 })();
