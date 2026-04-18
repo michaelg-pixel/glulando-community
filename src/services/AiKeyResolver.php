@@ -2,6 +2,7 @@
 /**
  * AiKeyResolver — Liest KI-API-Keys aus allen verfuegbaren Quellen
  * Reihenfolge: webapp_api_configs → webapp_api_integrations (verschluesselt) → platform_settings → .env
+ * v1.2 — + DeepSeek, Mistral, Groq Keys (OpenAI-API-kompatibel)
  * v1.1 — .env als finaler Fallback (GEMINI_API_KEY, OPENAI_API_KEY, CLAUDE_API_KEY, FAL_API_KEY)
  * v1.0 — 2026-03-06
  */
@@ -14,28 +15,39 @@ class AiKeyResolver
 {
     /**
      * Gibt ein Objekt mit allen verfuegbaren KI-Keys zurueck.
-     * Properties: fal_api_key, gemini_api_key, claude_api_key, openai_api_key
+     * Properties: fal_api_key, gemini_api_key, claude_api_key, openai_api_key,
+     *             deepseek_api_key, mistral_api_key, groq_api_key
      */
     public static function resolve(int $webappId): object
     {
         $db = Database::getInstance();
         $result = new \stdClass();
-        $result->fal_api_key    = null;
-        $result->gemini_api_key = null;
-        $result->claude_api_key = null;
-        $result->openai_api_key = null;
+        $result->fal_api_key      = null;
+        $result->gemini_api_key   = null;
+        $result->claude_api_key   = null;
+        $result->openai_api_key   = null;
+        $result->deepseek_api_key = null;
+        $result->mistral_api_key  = null;
+        $result->groq_api_key     = null;
 
-        // 1) webapp_api_configs (Klartext-Keys, legacy)
-        $cfg = $db->queryOne(
-            "SELECT fal_api_key, gemini_api_key, claude_api_key, openai_api_key FROM webapp_api_configs WHERE webapp_id = ?",
-            [$webappId]
-        );
-        if ($cfg) {
-            foreach (['fal_api_key', 'gemini_api_key', 'claude_api_key', 'openai_api_key'] as $k) {
-                if (!empty($cfg->$k) && strlen($cfg->$k) > 10) {
-                    $result->$k = $cfg->$k;
+        $allKeys = ['fal_api_key', 'gemini_api_key', 'claude_api_key', 'openai_api_key',
+                    'deepseek_api_key', 'mistral_api_key', 'groq_api_key'];
+
+        // 1) webapp_api_configs (Klartext-Keys, legacy) — nur bekannte Spalten lesen
+        try {
+            $cfg = $db->queryOne(
+                "SELECT * FROM webapp_api_configs WHERE webapp_id = ?",
+                [$webappId]
+            );
+            if ($cfg) {
+                foreach ($allKeys as $k) {
+                    if (isset($cfg->$k) && !empty($cfg->$k) && strlen($cfg->$k) > 10) {
+                        $result->$k = $cfg->$k;
+                    }
                 }
             }
+        } catch (\Throwable $e) {
+            // Spalten fehlen ggf. in der legacy-Tabelle — ignorieren
         }
 
         // 2) webapp_api_integrations (verschluesselt, ueber provider_slug)
@@ -45,13 +57,16 @@ class AiKeyResolver
             'anthropic' => 'claude_api_key',
             'claude'    => 'claude_api_key',
             'openai'    => 'openai_api_key',
+            'deepseek'  => 'deepseek_api_key',
+            'mistral'   => 'mistral_api_key',
+            'groq'      => 'groq_api_key',
         ];
 
         $integrations = $db->query(
             "SELECT i.api_key_enc, p.slug FROM webapp_api_integrations i
              JOIN api_providers p ON p.id = i.provider_id
              WHERE i.webapp_id = ? AND i.active = 1
-             AND p.slug IN ('fal', 'gemini', 'anthropic', 'claude', 'openai')
+             AND p.slug IN ('fal', 'gemini', 'anthropic', 'claude', 'openai', 'deepseek', 'mistral', 'groq')
              AND i.api_key_enc IS NOT NULL AND i.api_key_enc != ''",
             [$webappId]
         );
@@ -75,7 +90,7 @@ class AiKeyResolver
 
         // 3) platform_settings (Fallback: SuperAdmin-Level)
         $missing = [];
-        foreach (['fal_api_key', 'gemini_api_key', 'claude_api_key', 'openai_api_key'] as $k) {
+        foreach ($allKeys as $k) {
             if (empty($result->$k)) $missing[] = $k;
         }
         if ($missing) {
@@ -91,12 +106,15 @@ class AiKeyResolver
             }
         }
 
-        // 4) .env Fallback (letzter Ausweg — greift wenn nichts anderes konfiguriert)
+        // 4) .env Fallback (letzter Ausweg)
         $envMap = [
-            'gemini_api_key' => ['GEMINI_API_KEY'],
-            'openai_api_key' => ['OPENAI_API_KEY'],
-            'claude_api_key' => ['CLAUDE_API_KEY', 'ANTHROPIC_API_KEY'],
-            'fal_api_key'    => ['FAL_API_KEY'],
+            'gemini_api_key'   => ['GEMINI_API_KEY'],
+            'openai_api_key'   => ['OPENAI_API_KEY'],
+            'claude_api_key'   => ['CLAUDE_API_KEY', 'ANTHROPIC_API_KEY'],
+            'fal_api_key'      => ['FAL_API_KEY'],
+            'deepseek_api_key' => ['DEEPSEEK_API_KEY'],
+            'mistral_api_key'  => ['MISTRAL_API_KEY'],
+            'groq_api_key'     => ['GROQ_API_KEY'],
         ];
         foreach ($envMap as $prop => $envKeys) {
             if (!empty($result->$prop)) continue;
