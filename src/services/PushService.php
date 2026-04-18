@@ -1,7 +1,10 @@
 <?php
 /**
- * glulando.de — PushService v2.2
- * v2.2: FIX — ON DUPLICATE KEY auch user_id + webapp_id updaten (Endpoint-Reuse bei neuem User)
+ * glulando.de — PushService v2.3
+ * v2.3: Zentrale Umlaut-Normalisierung via GermanUmlautFixer — ALLE Push-Services
+ *        profitieren ohne Einzel-Patches (SmartPushService, ContentNotificationService,
+ *        CommunityPushService, LaunchPushScheduler, MicroContentService etc.)
+ * v2.2: FIX — ON DUPLICATE KEY auch user_id + webapp_id updaten
  * v2.1: Auto-inject webapp push_icon_url into payloads missing 'icon'
  */
 
@@ -76,6 +79,28 @@ class PushService
         return $payload;
     }
 
+    /**
+     * v2.3: Normalisiert deutsche Umlaute in user-sichtbaren Feldern.
+     * Nur title, body, und actions[*].title werden angefasst — data/url/icon bleiben unberuehrt.
+     */
+    private function normalizeUmlauts(array $payload): array
+    {
+        if (isset($payload['title']) && is_string($payload['title'])) {
+            $payload['title'] = GermanUmlautFixer::fix($payload['title']);
+        }
+        if (isset($payload['body']) && is_string($payload['body'])) {
+            $payload['body'] = GermanUmlautFixer::fix($payload['body']);
+        }
+        if (isset($payload['actions']) && is_array($payload['actions'])) {
+            foreach ($payload['actions'] as $i => $action) {
+                if (isset($action['title']) && is_string($action['title'])) {
+                    $payload['actions'][$i]['title'] = GermanUmlautFixer::fix($action['title']);
+                }
+            }
+        }
+        return $payload;
+    }
+
     public function getPublicKey(): string
     {
         $rows = $this->db->query(
@@ -95,8 +120,6 @@ class PushService
 
         if (!$endpoint || !$p256dh || !$auth) return false;
 
-        // v2.2: user_id + webapp_id auch updaten — sonst bleibt bei Endpoint-Reuse
-        // (selber Browser, neuer User) die Subscription am alten User haengen
         $this->db->execute(
             "INSERT INTO push_subscriptions (user_id, webapp_id, endpoint, p256dh, auth, user_agent)
              VALUES (?, ?, ?, ?, ?, ?)
@@ -119,6 +142,7 @@ class PushService
     public function sendToUser(int $userId, int $webappId, array $payload): array
     {
         $payload = $this->injectIcon($webappId, $payload);
+        $payload = $this->normalizeUmlauts($payload);  // v2.3
         $subs = $this->db->query(
             "SELECT * FROM push_subscriptions WHERE user_id = ? AND webapp_id = ?",
             [$userId, $webappId]
@@ -129,6 +153,7 @@ class PushService
     public function sendToWebApp(int $webappId, array $payload): array
     {
         $payload = $this->injectIcon($webappId, $payload);
+        $payload = $this->normalizeUmlauts($payload);  // v2.3
         $subs = $this->db->query(
             "SELECT * FROM push_subscriptions WHERE webapp_id = ?",
             [$webappId]
