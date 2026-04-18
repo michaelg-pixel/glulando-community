@@ -1,8 +1,9 @@
 <?php
 /**
- * glulando.de — AiService v2.5 (Gemini 2.5 Migration)
- * v2.5: Migration gemini-2.0-flash → gemini-2.5-flash-lite (2.0 deprecated 01.06.2026)
- *       + gemini-2.5-flash als Standard-Option
+ * glulando.de — AiService v2.6 (DeepSeek, Mistral, Groq)
+ * v2.6: + DeepSeek, Mistral, Groq (alle OpenAI-API-kompatibel)
+ *       Generische callOpenAICompatible()-Methode
+ * v2.5: Migration gemini-2.0-flash → gemini-2.5-flash-lite
  * v2.4: FIX — claude-sonnet-4-5 Model-String
  */
 
@@ -14,6 +15,14 @@ class AiService
 {
     private Database $db;
 
+    // Base-URLs fuer OpenAI-kompatible Provider
+    private const COMPATIBLE_URLS = [
+        'openai'   => 'https://api.openai.com/v1/chat/completions',
+        'deepseek' => 'https://api.deepseek.com/v1/chat/completions',
+        'mistral'  => 'https://api.mistral.ai/v1/chat/completions',
+        'groq'     => 'https://api.groq.com/openai/v1/chat/completions',
+    ];
+
     public function __construct()
     {
         $this->db = Database::getInstance();
@@ -24,7 +33,6 @@ class AiService
         $s = $this->getWebappAiSettings($wid);
         $col = 'model_' . $purpose;
         if ($s && !empty($s->$col)) {
-            // Auto-Migration: deprecated Models ersetzen
             return self::migrateModelString($s->$col);
         }
         if ($s && !empty($s->model_coaching)) {
@@ -33,9 +41,6 @@ class AiService
         return 'gemini-2.5-flash-lite';
     }
 
-    /**
-     * Deprecated Model-Strings automatisch auf aktuelle migrieren.
-     */
     public static function migrateModelString(string $model): string
     {
         $deprecated = [
@@ -65,7 +70,7 @@ class AiService
         $keys = AiKeyResolver::resolve($wid);
         $models = [];
         if (!empty($keys->gemini_api_key)) {
-            $models[] = ['id' => 'gemini-2.5-flash-lite', 'name' => 'Gemini 2.5 Flash-Lite (g\u00fcnstigst)', 'provider' => 'gemini'];
+            $models[] = ['id' => 'gemini-2.5-flash-lite', 'name' => 'Gemini 2.5 Flash-Lite (günstigst)', 'provider' => 'gemini'];
             $models[] = ['id' => 'gemini-2.5-flash', 'name' => 'Gemini 2.5 Flash', 'provider' => 'gemini'];
             $models[] = ['id' => 'gemini-2.5-pro-preview-05-06', 'name' => 'Gemini 2.5 Pro', 'provider' => 'gemini'];
         }
@@ -77,12 +82,23 @@ class AiService
             $models[] = ['id' => 'claude-haiku-4-5-20251001', 'name' => 'Claude Haiku 4.5', 'provider' => 'anthropic'];
             $models[] = ['id' => 'claude-sonnet-4-5', 'name' => 'Claude Sonnet 4.5', 'provider' => 'anthropic'];
         }
+        if (!empty($keys->deepseek_api_key)) {
+            $models[] = ['id' => 'deepseek-chat', 'name' => 'DeepSeek Chat (günstig)', 'provider' => 'deepseek'];
+            $models[] = ['id' => 'deepseek-reasoner', 'name' => 'DeepSeek Reasoner (stark)', 'provider' => 'deepseek'];
+        }
+        if (!empty($keys->mistral_api_key)) {
+            $models[] = ['id' => 'mistral-small-latest', 'name' => 'Mistral Small', 'provider' => 'mistral'];
+            $models[] = ['id' => 'mistral-large-latest', 'name' => 'Mistral Large', 'provider' => 'mistral'];
+        }
+        if (!empty($keys->groq_api_key)) {
+            $models[] = ['id' => 'llama-3.3-70b-versatile', 'name' => 'Llama 3.3 70B (Groq, schnell)', 'provider' => 'groq'];
+            $models[] = ['id' => 'llama-3.1-8b-instant', 'name' => 'Llama 3.1 8B (Groq, blitzschnell)', 'provider' => 'groq'];
+        }
         return $models;
     }
 
     public function chat(string $systemPrompt, array $messages, string $model, int $wid, float $temp = 0.7, int $maxTokens = 1500): array
     {
-        // Auto-Migration bei jedem Call
         $model = self::migrateModelString($model);
         $keys = AiKeyResolver::resolve($wid);
         $chain = $this->buildProviderChain($model, $keys);
@@ -109,24 +125,35 @@ class AiService
     {
         $chain = [];
 
+        // Primaerer Provider basierend auf Model-Prefix
         if (str_starts_with($model, 'gemini') && !empty($keys->gemini_api_key)) {
             $chain[] = ['type' => 'gemini', 'model' => $model, 'key' => $keys->gemini_api_key];
         } elseif (str_starts_with($model, 'claude') && !empty($keys->claude_api_key)) {
             $chain[] = ['type' => 'claude', 'model' => $model, 'key' => $keys->claude_api_key];
+        } elseif (str_starts_with($model, 'deepseek') && !empty($keys->deepseek_api_key)) {
+            $chain[] = ['type' => 'deepseek', 'model' => $model, 'key' => $keys->deepseek_api_key];
+        } elseif (str_starts_with($model, 'mistral') && !empty($keys->mistral_api_key)) {
+            $chain[] = ['type' => 'mistral', 'model' => $model, 'key' => $keys->mistral_api_key];
+        } elseif ((str_starts_with($model, 'llama') || str_starts_with($model, 'mixtral')) && !empty($keys->groq_api_key)) {
+            $chain[] = ['type' => 'groq', 'model' => $model, 'key' => $keys->groq_api_key];
         } elseif ((str_starts_with($model, 'gpt') || str_starts_with($model, 'o1') || str_starts_with($model, 'o3')) && !empty($keys->openai_api_key)) {
             $chain[] = ['type' => 'openai', 'model' => $model, 'key' => $keys->openai_api_key];
         }
 
+        // Fallback-Chain — billigstes zuerst
         $usedTypes = array_column($chain, 'type');
-
-        if (!in_array('openai', $usedTypes) && !empty($keys->openai_api_key)) {
-            $chain[] = ['type' => 'openai', 'model' => 'gpt-4o-mini', 'key' => $keys->openai_api_key];
-        }
-        if (!in_array('claude', $usedTypes) && !empty($keys->claude_api_key)) {
-            $chain[] = ['type' => 'claude', 'model' => 'claude-haiku-4-5-20251001', 'key' => $keys->claude_api_key];
-        }
-        if (!in_array('gemini', $usedTypes) && !empty($keys->gemini_api_key)) {
-            $chain[] = ['type' => 'gemini', 'model' => 'gemini-2.5-flash-lite', 'key' => $keys->gemini_api_key];
+        $fallbacks = [
+            ['deepseek', 'deepseek-chat',          'deepseek_api_key'],
+            ['groq',     'llama-3.1-8b-instant',   'groq_api_key'],
+            ['gemini',   'gemini-2.5-flash-lite',  'gemini_api_key'],
+            ['openai',   'gpt-4o-mini',            'openai_api_key'],
+            ['claude',   'claude-haiku-4-5-20251001', 'claude_api_key'],
+            ['mistral',  'mistral-small-latest',   'mistral_api_key'],
+        ];
+        foreach ($fallbacks as [$type, $fallbackModel, $keyProp]) {
+            if (!in_array($type, $usedTypes) && !empty($keys->$keyProp)) {
+                $chain[] = ['type' => $type, 'model' => $fallbackModel, 'key' => $keys->$keyProp];
+            }
         }
 
         return $chain;
@@ -137,7 +164,8 @@ class AiService
         return match ($type) {
             'gemini' => $this->callGemini($system, $messages, $model, $key, $temp, $max),
             'claude' => $this->callClaude($system, $messages, $model, $key, $temp, $max),
-            'openai' => $this->callOpenAI($system, $messages, $model, $key, $temp, $max),
+            'openai', 'deepseek', 'mistral', 'groq' =>
+                $this->callOpenAICompatible($type, $system, $messages, $model, $key, $temp, $max),
             default  => throw new \RuntimeException("Unbekannter Provider: {$type}"),
         };
     }
@@ -187,20 +215,27 @@ class AiService
         return ['content' => $text, 'model' => $data['model'] ?? $model, 'tokens_used' => $tokens];
     }
 
-    private function callOpenAI(string $system, array $messages, string $model, string $key, float $temp, int $max): array
+    /**
+     * Generischer Call fuer OpenAI-API-kompatible Provider:
+     * OpenAI, DeepSeek, Mistral, Groq.
+     */
+    private function callOpenAICompatible(string $type, string $system, array $messages, string $model, string $key, float $temp, int $max): array
     {
+        $url = self::COMPATIBLE_URLS[$type] ?? self::COMPATIBLE_URLS['openai'];
+
         $msgs = [['role' => 'system', 'content' => $system]];
         foreach ($messages as $m) {
             $msgs[] = ['role' => $m['role'], 'content' => $m['content']];
         }
         $payload = ['model' => $model, 'messages' => $msgs, 'max_tokens' => $max, 'temperature' => $temp];
-        $body = $this->curlPost('https://api.openai.com/v1/chat/completions', $payload, [
+
+        $body = $this->curlPost($url, $payload, [
             'Authorization: Bearer ' . $key, 'Content-Type: application/json',
         ]);
         $data = json_decode($body, true);
         $text = $data['choices'][0]['message']['content'] ?? '';
         if (empty($text)) {
-            throw new \RuntimeException('OpenAI: ' . ($data['error']['message'] ?? 'Keine Antwort'));
+            throw new \RuntimeException(ucfirst($type) . ': ' . ($data['error']['message'] ?? 'Keine Antwort'));
         }
         $tokens = ($data['usage']['prompt_tokens'] ?? 0) + ($data['usage']['completion_tokens'] ?? 0);
         return ['content' => $text, 'model' => $data['model'] ?? $model, 'tokens_used' => $tokens];
