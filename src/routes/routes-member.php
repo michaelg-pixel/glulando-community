@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando — Member Routes v6.9 (Auth Required)
+ * glulando — Member Routes v7.0 (Auth Required)
+ * v7.0: + GET /upgrade-checkout/{feature_key} (UpgradeCheckoutController)
+ *         -- liefert Digistore-URL, je nach Bestandskunden-Status Regular oder Upgrade
  * v6.9: + GET /features/my (Feature-System Phase 2 — Admin-Gate mit Checkout-URLs)
  * v6.8: + GET /member/video/{id}/subtitle (VTT + Transcript fuer KI)
  * v6.7: + GET/PATCH /profile mit phone-Feld fuer KI-Telefonie
@@ -12,6 +14,7 @@ use Glulando\Controllers\UserController;
 use Glulando\Controllers\WebAppController;
 use Glulando\Controllers\BrandingPublicController;
 use Glulando\Controllers\FeatureController;
+use Glulando\Controllers\UpgradeCheckoutController;
 use Glulando\Controllers\OnboardingController;
 use Glulando\Controllers\ChatController;
 use Glulando\Controllers\ChatStreamController;
@@ -79,6 +82,8 @@ return function ($router) {
         $r->get('/webapp/branding', [BrandingPublicController::class, 'get']);
         $r->get('/features/my', [FeatureController::class, 'my']);
         $r->get('/features', [FeatureController::class, 'index']);
+        // v7.0: Upgrade-Checkout Redirect-Logik (Bestandskunden vs. Neukunden)
+        $r->get('/upgrade-checkout/{feature_key}', [UpgradeCheckoutController::class, 'checkout']);
         $r->get('/domains', [CustomDomainController::class, 'index']);
         $r->post('/upload/voice', [UploadController::class, 'uploadVoice']);
         $r->post('/upload/image', [UploadController::class, 'uploadImage']);
