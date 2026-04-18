@@ -1,20 +1,23 @@
 <?php
 /**
- * glulando.de - Feature Service v1.2
+ * glulando.de - Feature Service v1.3
+ *
+ * v1.3: + backfillPastLaunches() - Bugfixes:
+ *         * Prueft jetzt "wurde tatsaechlich ausgerollt?" via feature_flags
+ *           (source IN 'superadmin','digistore','lifetime') statt
+ *           "available_from <= today" - korrekt auch bei frueh-Rollouts.
+ *         * Ueberspringt Features die bereits mit source='digistore' oder
+ *           'lifetime' aktiv sind (kein Audit-Trail zerstoeren).
  *
  * v1.2: + rolloutLaunch() aktiviert Features zusaetzlich fuer alle
  *         SuperAdmin-Webapps (tenant_id = 1). Damit bekommt Michael bei
  *         jedem Launch genau die Features des Cohorts fuer seine eigenen
  *         Communitys - nicht mehr, nicht weniger. Analog zu Kaeufern.
- *       + backfillPastLaunches($webappId): Holt fuer eine neu angelegte
- *         SuperAdmin-WebApp alle bereits gelaunchten Cohorts nach.
  *
  * v1.1: getAdminFeatureView - enabled Features werden auch pre-launch
- *       zurueckgegeben (z.B. Lifetime-User sieht seine geschenkten Features);
- *       nur gesperrte Zukunfts-Features werden gefiltert (kann eh niemand kaufen)
+ *       zurueckgegeben (z.B. Lifetime-User sieht seine geschenkten Features)
  *
  * Zentrale Business-Logik fuer Feature-Flags, Purchases und Lifetime-Sync.
- * Wird von PlatformFeatureController, FeatureLaunchController und Digistore-Webhook genutzt.
  */
 
 namespace Glulando\Services;
@@ -27,6 +30,9 @@ class FeatureService
 
     /** SuperAdmin-Tenant - dessen Webapps bekommen Features beim Rollout automatisch */
     private const SUPERADMIN_TENANT_ID = 1;
+
+    /** Sources die einen Rollout signalisieren */
+    private const ROLLOUT_SOURCES = ['superadmin', 'digistore', 'lifetime'];
 
     public function __construct()
     {
@@ -228,7 +234,6 @@ class FeatureService
         }
 
         // v1.2 - SuperAdmin-eigene Webapps (tenant_id = 1)
-        // Michael bekommt die Features genau wie Kaeufer - pro Launch, nicht alles auf einmal.
         $superadminWebapps = $this->db->query(
             "SELECT id FROM webapps WHERE tenant_id = ? AND status = 'active'",
             [self::SUPERADMIN_TENANT_ID]
@@ -245,26 +250,39 @@ class FeatureService
     }
 
     /**
-     * v1.2 - Backfill: Holt fuer eine einzelne WebApp alle bisher
-     * bereits gelaunchten Cohorts nach.
+     * v1.3 - Backfill: Holt fuer eine WebApp alle Features nach, deren
+     * Cohort bereits ausgerollt wurde. "Ausgerollt" = es gibt mindestens
+     * eine aktive feature_flags-Zeile mit source IN ('superadmin',
+     * 'digistore', 'lifetime') fuer ein Feature dieses Cohorts.
+     *
+     * Bereits aktive Features (egal welche Source) werden uebersprungen -
+     * kein Audit-Trail zerstoeren.
      *
      * Use-Case: Michael legt nachtraeglich eine neue eigene Community an.
-     * Diese neue WebApp hat noch keine Features, weil die Launches bereits
-     * stattgefunden haben. Mit diesem Aufruf werden alle Cohorts mit
-     * available_from <= heute aktiviert.
      *
-     * @return array Statistik: {webapp_id, cohorts:[{cohort, activated}], total_features}
+     * @return array {webapp_id, cohorts:[{cohort, activated, skipped}], total_features}
      */
     public function backfillPastLaunches(int $webappId, int $actorUserId = 0): array
     {
-        $pastFeatures = $this->db->query(
-            "SELECT feature_key, launch_cohort
-             FROM platform_features
-             WHERE is_meta = 0
-               AND launch_cohort IS NOT NULL
-               AND available_from IS NOT NULL
-               AND available_from <= CURDATE()
-             ORDER BY available_from ASC, sort_order ASC"
+        // Platzhalter fuer IN-Clause
+        $sources = self::ROLLOUT_SOURCES;
+        $ph = implode(',', array_fill(0, count($sources), '?'));
+
+        // Alle Features deren Cohort bereits ausgerollt wurde
+        $rolledOutFeatures = $this->db->query(
+            "SELECT DISTINCT pf.feature_key, pf.launch_cohort, pf.sort_order
+             FROM platform_features pf
+             WHERE pf.is_meta = 0
+               AND pf.launch_cohort IS NOT NULL
+               AND EXISTS (
+                   SELECT 1 FROM feature_flags ff2
+                   JOIN platform_features pf2 ON pf2.feature_key = ff2.feature
+                   WHERE pf2.launch_cohort = pf.launch_cohort
+                     AND ff2.enabled = 1
+                     AND ff2.source IN ({$ph})
+               )
+             ORDER BY pf.sort_order ASC",
+            $sources
         );
 
         $stats = [
@@ -273,21 +291,37 @@ class FeatureService
             'total_features' => 0,
         ];
 
-        // Gruppiere pro Cohort fuer sauberes Reporting
+        if (empty($rolledOutFeatures)) {
+            return $stats;
+        }
+
+        // Pro Cohort gruppieren fuer Reporting
         $byCohort = [];
-        foreach ($pastFeatures as $f) {
+        foreach ($rolledOutFeatures as $f) {
             $byCohort[$f->launch_cohort][] = $f->feature_key;
         }
 
         foreach ($byCohort as $cohort => $keys) {
             $activated = 0;
+            $skipped   = 0;
             foreach ($keys as $key) {
+                // Schon aktiv? -> Audit-Trail respektieren, skip
+                $existing = $this->db->queryOne(
+                    "SELECT enabled, source FROM feature_flags
+                     WHERE webapp_id = ? AND feature = ?",
+                    [$webappId, $key]
+                );
+                if ($existing && (int)$existing->enabled === 1) {
+                    $skipped++;
+                    continue;
+                }
                 $this->setFlag($webappId, $key, true, 'superadmin', $actorUserId);
                 $activated++;
             }
             $stats['cohorts'][] = [
                 'cohort'    => $cohort,
                 'activated' => $activated,
+                'skipped'   => $skipped,
             ];
             $stats['total_features'] += $activated;
         }
