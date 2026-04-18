@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — Platform Digistore24 Webhook v1.0
+ * glulando.de — Platform Digistore24 Webhook v1.1
+ *
+ * v1.1: IPN-Passphrase wird aus webapp_api_configs (Admin-UI) gelesen,
+ *       NICHT aus .env. Konsistent zu MemberDigistoreController, nutzt die
+ *       gleiche Konfigurationsquelle wie die restliche App.
  *
  * Dedizierter Webhook fuer PLATTFORM-Feature-Kaeufe (Ebene 1):
  *  - Glulando-Betreiber verkauft Features (Funnel Builder, Webinare, etc.)
@@ -9,15 +13,19 @@
  *    wo ein Coach seine eigenen Kurse/Credits an Member verkauft.
  *
  * Flow:
- *  1. Digistore ruft Webhook bei Kauf auf
- *  2. IPN-Signatur pruefen (globale Passphrase aus .env)
- *  3. Produkt-ID → Feature-Key via platform_features
- *  4. Kaeufer via email → User → Tenant → WebApp
- *  5. FeatureService::registerPurchase() → Feature wird freigeschaltet
- *  6. Bestaetigungs-Mail an Kaeufer
+ *  1. Digistore ruft Webhook bei Kauf auf (URL auf community.glulando.de)
+ *  2. TenantMiddleware setzt $GLOBALS['webapp_id'] = 1 (Glulando-Tenant)
+ *  3. IPN-Signatur pruefen mit IPN-Passwort aus webapp_api_configs WHERE webapp_id=1
+ *  4. Produkt-ID → Feature-Key via platform_features
+ *  5. Kaeufer via email → User → Tenant → Dessen WebApp (nicht die Glulando-Webapp!)
+ *  6. FeatureService::registerPurchase() → Feature beim Kaeufer freigeschaltet
+ *  7. Bestaetigungs-Mail an Kaeufer
  *
- * POST /api/webhooks/digistore24/features        (Digistore-seitig)
- * POST /api/v1/webhooks/digistore24/features     (alias)
+ * WICHTIG: webapp_id=1 wird NUR fuer IPN-Signatur-Pruefung genutzt.
+ *          Das Feature wird fuer die WebApp des KAEUFERS aktiviert.
+ *
+ * URL: POST https://community.glulando.de/api/webhooks/digistore24/features
+ * (oder /api/v1/webhooks/digistore24/features)
  *
  * @author Michael Gluska
  * @since  2026-04-18
@@ -29,6 +37,7 @@ use Glulando\Core\Database;
 use Glulando\Core\Response;
 use Glulando\Services\FeatureService;
 use Glulando\Services\MailService;
+use Glulando\Services\EncryptionService;
 
 class PlatformDigistoreController
 {
@@ -117,7 +126,7 @@ class PlatformDigistoreController
 
         if (!$user) {
             // User existiert nicht — pending purchase anlegen fuer spaetere Zuordnung
-            $this->logPendingPurchase($email, $productId, $orderId, $amount, $data);
+            $this->logPendingPurchase($email, $productId, $orderId, $amount, $data, $feature->feature_key);
             return ['status' => 'pending_user_signup', 'email' => $email];
         }
 
@@ -153,11 +162,11 @@ class PlatformDigistoreController
             $this->sendConfirmationMail($user, $feature, $orderId, $amount);
 
             return [
-                'status'     => 'granted',
-                'feature'    => $feature->feature_key,
-                'user_id'    => (int)$user->id,
-                'webapp_id'  => $webappId,
-                'service'    => $res,
+                'status'    => 'granted',
+                'feature'   => $feature->feature_key,
+                'user_id'   => (int)$user->id,
+                'webapp_id' => $webappId,
+                'service'   => $res,
             ];
         } catch (\Throwable $e) {
             error_log("[PlatformDS24] registerPurchase Fehler: " . $e->getMessage());
@@ -172,8 +181,7 @@ class PlatformDigistoreController
      */
     private function handleRefund(array $data): array
     {
-        $orderId   = (string)($data['order_id']   ?? '');
-        $productId = (string)($data['product_id'] ?? '');
+        $orderId = (string)($data['order_id'] ?? '');
         if (!$orderId) return ['status' => 'invalid', 'reason' => 'no_order_id'];
 
         $purchase = $this->db->queryOne(
@@ -186,14 +194,15 @@ class PlatformDigistoreController
             return ['status' => 'unknown_order', 'order_id' => $orderId];
         }
 
-        // Purchase markieren
         $graceEnd = date('Y-m-d H:i:s', strtotime('+7 days'));
+
         $this->db->execute(
-            "UPDATE feature_purchases SET status = 'refunded', refunded_at = NOW() WHERE id = ?",
-            [$purchase->id]
+            "UPDATE feature_purchases
+             SET status = 'refunded', refunded_at = NOW(), grace_until = ?
+             WHERE id = ?",
+            [$graceEnd, $purchase->id]
         );
 
-        // Feature-Flag: Grace-Period setzen (expires_at = jetzt + 7d)
         $this->db->execute(
             "UPDATE feature_flags SET expires_at = ? WHERE webapp_id = ? AND feature = ?",
             [$graceEnd, $purchase->webapp_id, $purchase->feature_key]
@@ -208,31 +217,17 @@ class PlatformDigistoreController
         ];
     }
 
-    /**
-     * Wenn der Kaeufer noch kein Glulando-Account hat:
-     * Purchase anlegen mit tenant_id=0, webapp_id=0 und status='pending_signup'.
-     * Bei der naechsten Admin-Signup-Bestaetigung kann geprueft werden,
-     * ob's offene Pending-Purchases fuer die Email gibt.
-     */
-    private function logPendingPurchase(string $email, string $productId, string $orderId, float $amount, array $raw): void
+    private function logPendingPurchase(string $email, string $productId, string $orderId, float $amount, array $raw, string $featureKey): void
     {
         try {
             $this->db->insert(
                 "INSERT INTO feature_purchases
                     (webapp_id, tenant_id, feature_key, digistore_order_id, digistore_product_id,
                      amount_eur, status, purchased_at, raw_ipn_payload, pending_email)
-                 VALUES (0, 0, ?,  ?, ?, ?, 'pending_signup', NOW(), ?, ?)",
-                [
-                    // feature_key: via productId
-                    $this->db->queryOne(
-                        "SELECT feature_key FROM platform_features WHERE digistore_product_id = ? LIMIT 1",
-                        [$productId]
-                    )->feature_key ?? 'unknown',
-                    $orderId, $productId, $amount,
-                    json_encode($raw), $email
-                ]
+                 VALUES (0, 0, ?, ?, ?, ?, 'pending_signup', NOW(), ?, ?)",
+                [$featureKey, $orderId, $productId, $amount, json_encode($raw), $email]
             );
-            error_log("[PlatformDS24] Pending-Purchase angelegt fuer {$email} (Produkt: {$productId})");
+            error_log("[PlatformDS24] Pending-Purchase angelegt fuer {$email} (Feature: {$featureKey})");
         } catch (\Throwable $e) {
             error_log('[PlatformDS24] Pending-Log Fehler: ' . $e->getMessage());
         }
@@ -259,16 +254,35 @@ class PlatformDigistoreController
     }
 
     /**
-     * IPN-Signatur pruefen. Passphrase kommt aus .env
-     * (DIGISTORE_PLATFORM_IPN_PASSWORD) — unabhaengig vom Tenant-IPN-Password.
+     * v1.1: IPN-Passphrase aus webapp_api_configs lesen - konsistent zu
+     *       MemberDigistoreController. Nutzt webapp_id aus TenantMiddleware
+     *       (ist auf community.glulando.de = 1).
      */
     private function verifyIpn(array $data): bool
     {
-        $ipnPassword = getenv('DIGISTORE_PLATFORM_IPN_PASSWORD') ?: '';
+        $webappId = (int)($GLOBALS['webapp_id'] ?? 0);
+        if (!$webappId) {
+            error_log('[PlatformDS24] Kein webapp_id im Context - TenantMiddleware hat Tenant nicht aufgeloest');
+            return false;
+        }
+
+        $ipnPassword = '';
+        try {
+            $row = $this->db->queryOne(
+                "SELECT digistore_ipn_password FROM webapp_api_configs WHERE webapp_id = ?",
+                [$webappId]
+            );
+            if ($row && !empty($row->digistore_ipn_password)) {
+                $decrypted = EncryptionService::getInstance()->decryptSafe($row->digistore_ipn_password);
+                if (!empty($decrypted)) $ipnPassword = $decrypted;
+            }
+        } catch (\Throwable $e) {
+            error_log('[PlatformDS24] IPN-Lookup Fehler: ' . $e->getMessage());
+        }
+
         if (empty($ipnPassword)) {
-            error_log('[PlatformDS24] WARN: Keine Platform-IPN-Passphrase in .env. Trage DIGISTORE_PLATFORM_IPN_PASSWORD ein.');
-            // Dev-Mode: durchlassen. Produktiv SOLLTE die Passphrase gesetzt sein.
-            return true;
+            error_log("[PlatformDS24] WARN: Kein IPN-Passwort fuer webapp_id={$webappId}. Konfiguriere unter /admin/settings > Payments > Digistore24 > IPN-Passwort.");
+            return true; // Dev-Mode: durchlassen. Produktiv SOLLTE die Passphrase gesetzt sein.
         }
 
         $shaSign = $data['sha_sign'] ?? '';
