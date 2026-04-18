@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — Public Routes v6.3
+ * glulando — Public Routes v6.4
+ * v6.4: + Platform Digistore24 Webhook fuer Feature-Kaeufe (Phase 6)
  * v6.3: + Email-Verify Endpoints (Double Opt-in) fuer Member-Registrierung
  * v6.2: + GET /tool/{id} (oeffentliche Tool-Anzeige fuer Embed/iFrame)
  * v6.1: + GET /api/v1/vsl-public/slug/{slug} (VSL via Share-Link)
@@ -12,6 +13,7 @@ use Glulando\Controllers\EmailVerifyController;
 use Glulando\Controllers\GuestController;
 use Glulando\Controllers\BillingController;
 use Glulando\Controllers\MemberDigistoreController;
+use Glulando\Controllers\PlatformDigistoreController;
 use Glulando\Controllers\AffiliateController;
 use Glulando\Controllers\CustomDomainController;
 use Glulando\Controllers\ComplianceController;
@@ -87,6 +89,11 @@ return function ($router) {
     $router->post('/api/webhooks/digistore24', [BillingController::class, 'digistore24Webhook']);
     $router->post('/api/v1/webhooks/digistore24/member', [MemberDigistoreController::class, 'memberWebhook']);
     $router->post('/webhooks/digistore24', [MemberDigistoreController::class, 'memberWebhook']);
+
+    // v6.4: Platform Digistore24 Webhook fuer Feature-Kaeufe (Phase 6)
+    $router->post('/api/webhooks/digistore24/features', [PlatformDigistoreController::class, 'webhook']);
+    $router->post('/api/v1/webhooks/digistore24/features', [PlatformDigistoreController::class, 'webhook']);
+
     $router->post('/api/v1/webhooks/retell', [TelephonyController::class, 'webhook']);
     $router->post('/api/v1/webhooks/vapi', [TelephonyController::class, 'webhook']);
     $router->post('/api/v1/webhooks/bland', [TelephonyController::class, 'webhook']);
