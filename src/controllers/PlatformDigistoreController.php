@@ -1,31 +1,25 @@
 <?php
 /**
- * glulando.de — Platform Digistore24 Webhook v1.1
+ * glulando.de — Platform Digistore24 Webhook v1.2
  *
- * v1.1: IPN-Passphrase wird aus webapp_api_configs (Admin-UI) gelesen,
- *       NICHT aus .env. Konsistent zu MemberDigistoreController, nutzt die
- *       gleiche Konfigurationsquelle wie die restliche App.
+ * v1.2: + handleDelegated() als oeffentliche Methode fuer Option A
+ *         (globale IPN-URL). Der MemberDigistoreController pruft ob das
+ *         Produkt ein Platform-Feature ist und delegiert den Call hier hin.
+ *       Nun auch benutzbar als:
+ *         - Direkt-Webhook:  POST /api/webhooks/digistore24/features
+ *         - Delegiert:        MemberDigistoreController ruft handleDelegated()
  *
- * Dedizierter Webhook fuer PLATTFORM-Feature-Kaeufe (Ebene 1):
- *  - Glulando-Betreiber verkauft Features (Funnel Builder, Webinare, etc.)
- *    an Coaches/Admins.
- *  - Nicht zu verwechseln mit MemberDigistoreController (Ebene 2),
- *    wo ein Coach seine eigenen Kurse/Credits an Member verkauft.
+ * v1.1: IPN-Passphrase aus webapp_api_configs statt .env
+ *
+ * Dedizierter Webhook fuer PLATTFORM-Feature-Kaeufe (Ebene 1).
  *
  * Flow:
- *  1. Digistore ruft Webhook bei Kauf auf (URL auf community.glulando.de)
- *  2. TenantMiddleware setzt $GLOBALS['webapp_id'] = 1 (Glulando-Tenant)
- *  3. IPN-Signatur pruefen mit IPN-Passwort aus webapp_api_configs WHERE webapp_id=1
- *  4. Produkt-ID → Feature-Key via platform_features
- *  5. Kaeufer via email → User → Tenant → Dessen WebApp (nicht die Glulando-Webapp!)
- *  6. FeatureService::registerPurchase() → Feature beim Kaeufer freigeschaltet
- *  7. Bestaetigungs-Mail an Kaeufer
- *
- * WICHTIG: webapp_id=1 wird NUR fuer IPN-Signatur-Pruefung genutzt.
- *          Das Feature wird fuer die WebApp des KAEUFERS aktiviert.
- *
- * URL: POST https://community.glulando.de/api/webhooks/digistore24/features
- * (oder /api/v1/webhooks/digistore24/features)
+ *  1. Digistore ruft Webhook bei Kauf auf
+ *  2. IPN-Signatur pruefen (oder delegiert: bereits vom Member-Controller geprueft)
+ *  3. Produkt-ID → Feature-Key via platform_features
+ *  4. Kaeufer via email → User → Tenant → WebApp
+ *  5. FeatureService::registerPurchase() → Feature beim Kaeufer freigeschaltet
+ *  6. Bestaetigungs-Mail
  *
  * @author Michael Gluska
  * @since  2026-04-18
@@ -50,6 +44,10 @@ class PlatformDigistoreController
         $this->svc = new FeatureService();
     }
 
+    /**
+     * Direkter Webhook-Einstieg (fuer separate IPN-URL-Konfiguration).
+     * Prueft Signatur und verarbeitet dann Event.
+     */
     public function webhook(array $params = []): void
     {
         $data = $_POST;
@@ -60,6 +58,45 @@ class PlatformDigistoreController
             return;
         }
 
+        $result = $this->processEvent($data);
+        Response::success($result + ['message' => 'OK']);
+    }
+
+    /**
+     * v1.2: Delegations-Einstieg fuer MemberDigistoreController (Option A).
+     * Die Signatur wurde bereits dort geprueft. Wir verarbeiten das Event
+     * und schreiben unseren eigenen Audit-Log-Eintrag.
+     *
+     * Der Aufrufer macht danach Response::success() — wir selbst senden keine.
+     *
+     * @return array Verarbeitungs-Ergebnis (status, feature, user_id, etc.)
+     */
+    public function handleDelegated(array $data): array
+    {
+        return $this->processEvent($data);
+    }
+
+    /**
+     * Schneller Check: Ist das uebergebene Produkt-ID ein Platform-Feature?
+     * Wird vom MemberDigistoreController genutzt um zu entscheiden, ob
+     * der Call an uns delegiert werden soll.
+     */
+    public function isPlatformFeatureProduct(string $productId): bool
+    {
+        if (!$productId) return false;
+        $row = $this->db->queryOne(
+            "SELECT 1 AS x FROM platform_features WHERE digistore_product_id = ? LIMIT 1",
+            [$productId]
+        );
+        return !!$row;
+    }
+
+    // ═══════════════════════════════════════════════════
+    // INTERNAL EVENT DISPATCH
+    // ═══════════════════════════════════════════════════
+
+    private function processEvent(array $data): array
+    {
         $event     = $data['event']      ?? '';
         $email     = trim($data['email'] ?? '');
         $productId = (string)($data['product_id'] ?? '');
@@ -67,14 +104,14 @@ class PlatformDigistoreController
 
         error_log("[PlatformDS24] Event: {$event}, Product: {$productId}, Email: {$email}, Order: {$orderId}");
 
-        // Dedup — jede Order+Event nur einmal verarbeiten
+        // Dedup
         $dedupKey = "{$event}:{$orderId}:{$productId}";
         if ($orderId) {
             $dup = $this->db->queryOne(
                 "SELECT id FROM audit_log WHERE action = 'platform_ds24_ipn' AND old_value = ?",
                 [$dedupKey]
             );
-            if ($dup) { Response::success(['message' => 'Already processed']); return; }
+            if ($dup) return ['status' => 'duplicate', 'order_id' => $orderId];
         }
 
         $result = match ($event) {
@@ -93,7 +130,7 @@ class PlatformDigistoreController
             ]), $_SERVER['REMOTE_ADDR'] ?? '']
         );
 
-        Response::success($result + ['message' => 'OK']);
+        return $result;
     }
 
     private function handlePayment(array $data): array
@@ -107,7 +144,6 @@ class PlatformDigistoreController
             return ['status' => 'invalid', 'reason' => 'missing_email_or_product'];
         }
 
-        // Feature via digistore_product_id finden
         $feature = $this->db->queryOne(
             "SELECT feature_key, label, icon FROM platform_features WHERE digistore_product_id = ? LIMIT 1",
             [$productId]
@@ -117,7 +153,6 @@ class PlatformDigistoreController
             return ['status' => 'unknown_product', 'product_id' => $productId];
         }
 
-        // Kaeufer finden — Email muss zu einem Admin-User gehoeren
         $user = $this->db->queryOne(
             "SELECT id, tenant_id, email, first_name, last_name, active_webapp_id, role
              FROM users WHERE email = ? LIMIT 1",
@@ -125,12 +160,10 @@ class PlatformDigistoreController
         );
 
         if (!$user) {
-            // User existiert nicht — pending purchase anlegen fuer spaetere Zuordnung
             $this->logPendingPurchase($email, $productId, $orderId, $amount, $data, $feature->feature_key);
             return ['status' => 'pending_user_signup', 'email' => $email];
         }
 
-        // WebApp ermitteln — bevorzugt active_webapp_id, sonst erste aktive
         $webappId = (int)($user->active_webapp_id ?? 0);
         if (!$webappId) {
             $wa = $this->db->queryOne(
@@ -144,7 +177,6 @@ class PlatformDigistoreController
             return ['status' => 'no_webapp', 'user_id' => $user->id];
         }
 
-        // Feature registrieren via Service
         try {
             $res = $this->svc->registerPurchase(
                 $webappId,
@@ -158,7 +190,6 @@ class PlatformDigistoreController
 
             error_log("[PlatformDS24] ✓ Feature '{$feature->feature_key}' fuer User {$user->id} / Webapp {$webappId} aktiviert (Order: {$orderId})");
 
-            // Bestaetigungs-Mail
             $this->sendConfirmationMail($user, $feature, $orderId, $amount);
 
             return [
@@ -174,11 +205,6 @@ class PlatformDigistoreController
         }
     }
 
-    /**
-     * Refund-Handling: Feature deaktivieren mit 7 Tage Grace-Period.
-     * Purchase auf status='refunded' setzen, feature_flag bleibt erstmal
-     * aktiv — ein Cron-Job greift spaeter und deaktiviert nach 7 Tagen.
-     */
     private function handleRefund(array $data): array
     {
         $orderId = (string)($data['order_id'] ?? '');
@@ -197,12 +223,9 @@ class PlatformDigistoreController
         $graceEnd = date('Y-m-d H:i:s', strtotime('+7 days'));
 
         $this->db->execute(
-            "UPDATE feature_purchases
-             SET status = 'refunded', refunded_at = NOW(), grace_until = ?
-             WHERE id = ?",
+            "UPDATE feature_purchases SET status = 'refunded', refunded_at = NOW(), grace_until = ? WHERE id = ?",
             [$graceEnd, $purchase->id]
         );
-
         $this->db->execute(
             "UPDATE feature_flags SET expires_at = ? WHERE webapp_id = ? AND feature = ?",
             [$graceEnd, $purchase->webapp_id, $purchase->feature_key]
@@ -253,16 +276,11 @@ class PlatformDigistoreController
         }
     }
 
-    /**
-     * v1.1: IPN-Passphrase aus webapp_api_configs lesen - konsistent zu
-     *       MemberDigistoreController. Nutzt webapp_id aus TenantMiddleware
-     *       (ist auf community.glulando.de = 1).
-     */
     private function verifyIpn(array $data): bool
     {
         $webappId = (int)($GLOBALS['webapp_id'] ?? 0);
         if (!$webappId) {
-            error_log('[PlatformDS24] Kein webapp_id im Context - TenantMiddleware hat Tenant nicht aufgeloest');
+            error_log('[PlatformDS24] Kein webapp_id im Context');
             return false;
         }
 
@@ -281,8 +299,8 @@ class PlatformDigistoreController
         }
 
         if (empty($ipnPassword)) {
-            error_log("[PlatformDS24] WARN: Kein IPN-Passwort fuer webapp_id={$webappId}. Konfiguriere unter /admin/settings > Payments > Digistore24 > IPN-Passwort.");
-            return true; // Dev-Mode: durchlassen. Produktiv SOLLTE die Passphrase gesetzt sein.
+            error_log("[PlatformDS24] WARN: Kein IPN-Passwort fuer webapp_id={$webappId}.");
+            return true;
         }
 
         $shaSign = $data['sha_sign'] ?? '';
