@@ -1,7 +1,9 @@
 <?php
 /**
- * glulando.de — FakeMemberExpertReplyService v2.3
- * v2.3: Fix credit queries — use webapp_credits.balance instead of webapps.credit_balance
+ * glulando.de — FakeMemberExpertReplyService v2.4
+ * v2.4: KI-Experten reagieren NUR noch auf Member-Posts/Kommentare (role IN 'member','free').
+ *       Admin/Coach/Superadmin-Posts werden nicht mehr beantwortet.
+ * v2.3: Fix credit queries
  * v2.2: Credit-Check + Daily-Limit + Member-Throttle
  */
 namespace Glulando\Services;
@@ -11,6 +13,9 @@ use Glulando\Core\Database;
 class FakeMemberExpertReplyService
 {
     private Database $db;
+
+    /** v2.4: Nur diese Rollen werden von KI-Experten beantwortet */
+    private const MEMBER_ROLES = "'member','free'";
 
     private const SPECIALTY_KEYWORDS = [
         'seo'        => ['seo','google','ranking','keyword','backlink','serp','indexier','organic','search console','sitemap'],
@@ -51,7 +56,6 @@ class FakeMemberExpertReplyService
         $creditCost = (int)($cfg->expert_reply_credit_cost ?? 1);
         $maxPerMemberDay = (int)($cfg->expert_replies_max_per_member_day ?? 3);
 
-        // Daily webapp limit
         $todayCount = $this->db->queryOne(
             "SELECT COUNT(*) as cnt FROM fake_member_activities
              WHERE webapp_id = ? AND activity_type IN ('comment','expert_analysis','strategy')
@@ -61,7 +65,6 @@ class FakeMemberExpertReplyService
         if ((int)($todayCount->cnt ?? 0) >= $maxPerDay) return 0;
         $remaining = $maxPerDay - (int)($todayCount->cnt ?? 0);
 
-        // v2.3: Fixed credit check — use webapp_credits table
         if ($creditCost > 0 && $this->getBalance($wid) < $creditCost) {
             error_log("[ExpertAgent] wid={$wid} — nicht genug Credits");
             return 0;
@@ -81,6 +84,8 @@ class FakeMemberExpertReplyService
         }
         unset($a);
 
+        // v2.4: u.role IN ('member','free') — nur Member-Kommentare beantworten,
+        // NICHT Admin/Coach/Superadmin-Kommentare.
         $questions = $this->db->query(
             "SELECT c.id, c.post_id, c.content, c.user_id, c.fake_member_id as asker_fm_id,
                     COALESCE(c.display_name_override, u.name) as asker_name
@@ -88,11 +93,14 @@ class FakeMemberExpertReplyService
              WHERE p.webapp_id = ? AND c.created_at >= DATE_SUB(NOW(), INTERVAL 12 HOUR)
                AND c.created_at <= DATE_SUB(NOW(), INTERVAL 3 MINUTE)
                AND c.fake_member_id IS NULL AND c.is_ai_reply = 0
+               AND u.role IN (" . self::MEMBER_ROLES . ")
                AND (c.content LIKE '%?%'
                     OR c.content REGEXP '(hilfe|tipp|empfehl|wie |welche |was |kennt|strategy|strategi|analy|check|schau|bewert|meinung|feedback|help|how|what|which|review|suggest|recommend|advise)')
              ORDER BY c.created_at DESC LIMIT 10", [$wid]
         );
 
+        // v2.4: u.role IN ('member','free') — nur Member-Posts beantworten,
+        // NICHT Admin/Coach/Superadmin-Posts.
         $postQuestions = $this->db->query(
             "SELECT p.id as post_id, 0 as id, p.content, p.user_id, p.fake_member_id as asker_fm_id,
                     COALESCE(p.display_name_override, u.name) as asker_name
@@ -100,6 +108,7 @@ class FakeMemberExpertReplyService
              WHERE p.webapp_id = ? AND p.created_at >= DATE_SUB(NOW(), INTERVAL 12 HOUR)
                AND p.created_at <= DATE_SUB(NOW(), INTERVAL 5 MINUTE)
                AND p.fake_member_id IS NULL AND p.comments_count = 0
+               AND u.role IN (" . self::MEMBER_ROLES . ")
                AND (p.content LIKE '%?%'
                     OR p.content REGEXP '(hilfe|tipp|empfehl|wie |strategi|analy|feedback|help|how|strategy|suggest|review)')
              ORDER BY p.created_at DESC LIMIT 5", [$wid]
@@ -115,7 +124,6 @@ class FakeMemberExpertReplyService
         foreach ($allQuestions as $q) {
             if ($replied >= $remaining) break;
 
-            // Per-member daily throttle
             if ($maxPerMemberDay > 0) {
                 $memberToday = $this->db->queryOne(
                     "SELECT COUNT(*) as cnt FROM fake_member_activities fa
@@ -127,7 +135,6 @@ class FakeMemberExpertReplyService
                 if ((int)($memberToday->cnt ?? 0) >= $maxPerMemberDay) continue;
             }
 
-            // v2.3: Fixed credit check per reply
             if ($creditCost > 0 && $this->getBalance($wid) < $creditCost) break;
 
             $isPost = ((int)($q->id ?? 0) === 0);
@@ -150,7 +157,6 @@ class FakeMemberExpertReplyService
             $dup = $this->db->queryOne("SELECT id FROM comments WHERE post_id = ? AND fake_member_id = ? LIMIT 1", [$q->post_id, $agent->id]);
             if ($dup) continue;
 
-            // v2.3: Deduct from webapp_credits
             if ($creditCost > 0) {
                 $this->deductCredits($wid, $creditCost, "KI-Experte: {$agent->display_name} ({$agent->specialty})");
             }
