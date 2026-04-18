@@ -1,12 +1,12 @@
 <?php
 /**
- * glulando.de — Feature Service v1.0
+ * glulando.de — Feature Service v1.1
+ * v1.1: getAdminFeatureView - enabled Features werden auch pre-launch
+ *       zurueckgegeben (z.B. Lifetime-User sieht seine geschenkten Features);
+ *       nur gesperrte Zukunfts-Features werden gefiltert (kann eh niemand kaufen)
  *
  * Zentrale Business-Logik fuer Feature-Flags, Purchases und Lifetime-Sync.
  * Wird von PlatformFeatureController, FeatureLaunchController und Digistore-Webhook genutzt.
- *
- * @author Michael Gluska
- * @since  2026-04-18
  */
 
 namespace Glulando\Services;
@@ -22,10 +22,6 @@ class FeatureService
         $this->db = Database::getInstance();
     }
 
-    /**
-     * Liefert den kompletten Feature-Katalog aus platform_features.
-     * Optional gefiltert auf heute verfuegbare Features.
-     */
     public function getCatalog(bool $onlyAvailable = false): array
     {
         $where = $onlyAvailable ? "WHERE available_from IS NULL OR available_from <= CURDATE()" : "";
@@ -37,9 +33,6 @@ class FeatureService
         );
     }
 
-    /**
-     * Liefert ein einzelnes Feature aus dem Katalog.
-     */
     public function getFeature(string $key): ?object
     {
         return $this->db->queryOne(
@@ -48,16 +41,12 @@ class FeatureService
         );
     }
 
-    /**
-     * Liefert die Feature-Matrix fuer einen Kunden:
-     * Pro platform_features eine Zeile mit aktuellem Status + Kauf-Info.
-     */
     public function getMatrixForWebapp(int $webappId, int $tenantId): array
     {
         return $this->db->query(
             "SELECT pf.feature_key, pf.label, pf.icon, pf.category, pf.description,
-                    pf.is_core, pf.is_meta, pf.digistore_product_id, pf.launch_cohort,
-                    pf.available_from, pf.sort_order,
+                    pf.is_core, pf.is_meta, pf.digistore_product_id, pf.price_eur,
+                    pf.launch_cohort, pf.available_from, pf.sort_order,
                     COALESCE(ff.enabled, 0) AS enabled,
                     ff.source, ff.activated_at, ff.activated_by_user_id,
                     ff.digistore_order_id AS flag_order_id,
@@ -71,9 +60,6 @@ class FeatureService
         );
     }
 
-    /**
-     * Prueft, ob ein Tenant ein Feature gekauft hat (egal ob Flag an oder aus).
-     */
     public function hasPurchased(int $tenantId, string $featureKey): bool
     {
         $r = $this->db->queryOne(
@@ -84,17 +70,6 @@ class FeatureService
         return (int)($r->n ?? 0) > 0;
     }
 
-    /**
-     * Schaltet ein Feature fuer eine WebApp frei.
-     * Zentrale Methode — wird von allen Toggle-Wegen genutzt.
-     *
-     * @param int    $webappId
-     * @param string $featureKey
-     * @param bool   $enabled
-     * @param string $source   default|manual|digistore|lifetime
-     * @param int    $actorUserId  Wer hat's geschaltet (SuperAdmin oder 0 fuer System)
-     * @param string $orderId  Digistore-Order (nur bei source=digistore)
-     */
     public function setFlag(int $webappId, string $featureKey, bool $enabled,
                             string $source = 'manual', int $actorUserId = 0,
                             ?string $orderId = null): void
@@ -114,10 +89,6 @@ class FeatureService
         );
     }
 
-    /**
-     * Registriert einen Digistore-Kauf und schaltet das Feature frei.
-     * Idempotent — doppelte Order-IDs werden ignoriert.
-     */
     public function registerPurchase(int $webappId, int $tenantId, string $featureKey,
                                      string $orderId, ?string $productId,
                                      float $amountEur, array $rawPayload): array
@@ -148,10 +119,6 @@ class FeatureService
         return ['status' => 'feature_granted', 'feature' => $featureKey];
     }
 
-    /**
-     * Markiert einen Tenant als Lifetime-Kunde und synct alle verfuegbaren
-     * Features sofort.
-     */
     public function grantLifetime(int $tenantId, string $orderId): void
     {
         $this->db->execute(
@@ -163,10 +130,6 @@ class FeatureService
         $this->syncLifetimeForTenant($tenantId);
     }
 
-    /**
-     * Aktiviert fuer einen Lifetime-Tenant alle heute verfuegbaren,
-     * nicht-Meta-Features. Wird bei Kauf und von Cron genutzt.
-     */
     public function syncLifetimeForTenant(int $tenantId): int
     {
         $webapps = $this->db->query(
@@ -197,16 +160,6 @@ class FeatureService
         return $count;
     }
 
-    /**
-     * Rollt einen Launch aus:
-     *  - Alle Tenants, die eines der Features in dieser Cohort gekauft haben
-     *    -> auto enable, source=digistore
-     *  - Alle Lifetime-Tenants
-     *    -> auto enable aller Cohort-Features, source=lifetime
-     *  - Rest bleibt aus
-     *
-     * @return array Statistik
-     */
     public function rolloutLaunch(string $cohort, int $actorUserId): array
     {
         $features = $this->db->query(
@@ -253,27 +206,43 @@ class FeatureService
     }
 
     /**
-     * Liefert fuer einen Admin-User die Liste seiner aktiven Features
-     * + Checkout-URLs fuer gesperrte Features seiner verfuegbaren Kategorien.
+     * v1.1: Liefert fuer einen Admin-User alle relevanten Features
+     *  - Enabled Features IMMER (auch pre-launch, falls z.B. Lifetime aktiviert hat)
+     *  - Gesperrte Features nur, wenn sie bereits oeffentlich verfuegbar sind
+     *    (ansonsten gibt's nichts zu kaufen)
+     * Zusaetzlich: Preis + checkout_url fuer gesperrte Features.
      */
     public function getAdminFeatureView(int $webappId, int $tenantId): array
     {
         $matrix = $this->getMatrixForWebapp($webappId, $tenantId);
-        $out = [];
+        $today  = date('Y-m-d');
+        $out    = [];
+
         foreach ($matrix as $m) {
-            if ($m->available_from && $m->available_from > date('Y-m-d')) continue;
+            $isEnabled = (int)$m->enabled === 1;
+            $availFrom = $m->available_from ? substr((string)$m->available_from, 0, 10) : null;
+            $isFuture  = $availFrom && $availFrom > $today;
+
+            // Gesperrte Zukunfts-Features ausblenden (kann eh niemand kaufen)
+            if ($isFuture && !$isEnabled) continue;
+
             $out[] = [
-                'key'        => $m->feature_key,
-                'label'      => $m->label,
-                'icon'       => $m->icon,
-                'category'   => $m->category,
-                'enabled'    => (bool)$m->enabled,
-                'is_core'    => (bool)$m->is_core,
-                'checkout_url' => ((int)$m->enabled === 0 && $m->digistore_product_id)
+                'key'                  => $m->feature_key,
+                'label'                => $m->label,
+                'icon'                 => $m->icon,
+                'category'             => $m->category,
+                'enabled'              => $isEnabled,
+                'is_core'              => (int)$m->is_core === 1,
+                'price_eur'            => $m->price_eur ? (float)$m->price_eur : null,
+                'digistore_product_id' => $m->digistore_product_id,
+                'checkout_url'         => (!$isEnabled && $m->digistore_product_id)
                     ? "https://www.digistore24.com/product/{$m->digistore_product_id}"
                     : null,
+                'available_from'       => $availFrom,
+                'launch_cohort'        => $m->launch_cohort,
             ];
         }
+
         return $out;
     }
 }
