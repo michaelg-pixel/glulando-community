@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — Member Routes v6.8 (Auth Required)
+ * glulando — Member Routes v6.9 (Auth Required)
+ * v6.9: + GET /features/my (Feature-System Phase 2 — Admin-Gate mit Checkout-URLs)
  * v6.8: + GET /member/video/{id}/subtitle (VTT + Transcript fuer KI)
  * v6.7: + GET/PATCH /profile mit phone-Feld fuer KI-Telefonie
  * v6.6: + POST /referral/ai-text
@@ -76,6 +77,7 @@ return function ($router) {
         $r->patch('/webapp', [WebAppController::class, 'update']);
         $r->get('/webapp/stats', [WebAppController::class, 'stats']);
         $r->get('/webapp/branding', [BrandingPublicController::class, 'get']);
+        $r->get('/features/my', [FeatureController::class, 'my']);
         $r->get('/features', [FeatureController::class, 'index']);
         $r->get('/domains', [CustomDomainController::class, 'index']);
         $r->post('/upload/voice', [UploadController::class, 'uploadVoice']);
@@ -220,7 +222,6 @@ return function ($router) {
         $r->get('/my-vsls', [MemberVslController::class, 'index']);
         $r->get('/my-vsls/{id}', [MemberVslController::class, 'show']);
         $r->get('/my-vsls/{id}/status', [MemberVslController::class, 'status']);
-        // v6.8: Subtitle Route (static vor Wildcard!)
         $r->get('/member/video/{id}/subtitle', [VideoPlayerController::class, 'getSubtitle']);
         $r->get('/member/watch-progress/{video_id}', [VideoPlayerController::class, 'getProgress']);
         $r->post('/member/watch-progress', [VideoPlayerController::class, 'saveProgress']);
