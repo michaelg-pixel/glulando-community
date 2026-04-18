@@ -1,10 +1,11 @@
 /**
- * admin-autopost-bulk-experts.js v2.2
- * v2.2: BUGFIX reload bei Fal.ai — mehrfache Reload-Strategien (reload → href-assign → Router)
- *       + UMLAUTE korrekt (ä/ö/ü/ß) statt ae/oe/ue/ss
- * v2.1: BUGFIX modal stayed open after success
- * v2.0: + niche presets (chips), + avatar style picker
- * v1.0: Initial bulk-generate modal
+ * admin-autopost-bulk-experts.js v2.3
+ * v2.3: KEIN Page-Reload mehr — ruft window._reloadExperts() auf (live-refresh des Panels).
+ *       Fal.ai-Background-Requests blockierten zuvor location.reload/assign.
+ * v2.2: Robuste Reload-Strategie + Umlaute
+ * v2.1: Modal-Close Entkopplung
+ * v2.0: Presets + Avatar-Picker
+ * v1.0: Initial
  */
 (function(){
 'use strict';
@@ -138,8 +139,7 @@ function showBulkModal(){
   '</div>';
 
  ov.appendChild(box);
- document.body.appendChild(box.parentNode === ov ? ov : ov);
- if (!ov.parentNode) document.body.appendChild(ov);
+ document.body.appendChild(ov);
 
  box.querySelectorAll('[data-tone-wrap]').forEach(function(w){
   var r = w.querySelector('input');
@@ -170,36 +170,23 @@ function showBulkModal(){
 }
 
 /**
- * Robuste Refresh-Strategie: probiert mehrere Methoden der Reihe nach.
- * Wichtig: Wenn eine Methode funktioniert, wird die Seite gewechselt und der Code stoppt.
- * Falls nicht, läuft der Code weiter zum nächsten Fallback.
+ * Live-Refresh: aktualisiert das Experten-Panel direkt im DOM.
+ * Viel robuster als Page-Reload, weil Fal.ai-Background-Requests die
+ * Navigation nicht blockieren koennen.
  */
-function hardRefresh(){
- // Strategie 1: href.assign mit Cache-Buster (funktioniert zuverlässiger als reload()
- // wenn Background-Requests noch laufen, weil es eine echte Navigation ist)
- try {
-  var p = location.pathname + '?r=' + Date.now();
-  location.assign(p);
-  return;
- } catch(e){}
-
- // Strategie 2: Standard-Reload
- try { location.reload(); return; } catch(e){}
-
- // Strategie 3: SPA-Router neu triggern (re-rendert die Komponente ohne Page-Reload)
+function refreshPanel(){
+ // Primaer: exportierte Funktion aus admin-autopost-experts-v2.js
+ if (typeof window._reloadExperts === 'function') {
+  try { window._reloadExperts(); return true; } catch(e){}
+ }
+ // Fallback: SPA-Navigation
  try {
   if (window.Router && typeof Router.navigate === 'function') {
    Router.navigate(location.pathname);
-   return;
-  }
-  if (window.Router && typeof Router.resolve === 'function') {
-   Router.resolve();
-   return;
+   return true;
   }
  } catch(e){}
-
- // Strategie 4: Hard-Fallback mit href direkt
- try { location.href = location.pathname; } catch(e){}
+ return false;
 }
 
 async function runBulk(ov, box){
@@ -253,18 +240,20 @@ async function runBulk(ov, box){
  try {
   pbar.style.width = '100%';
   pstate.textContent = '✓ ' + createdCount + ' Experten erstellt!';
-  if (phint) phint.textContent = 'Seite wird neu geladen...';
+  if (phint) phint.textContent = 'Experten werden angezeigt...';
  } catch(e){}
 
  safeToast('success', createdCount + ' KI-Experten erstellt!' + (avatar==='falai' ? ' Portraits werden im Hintergrund erstellt.' : ''));
 
- // Modal sofort entfernen
+ // Modal schliessen
  setTimeout(function(){
   try { if (ov && ov.parentNode) ov.parentNode.removeChild(ov); } catch(e){}
- }, 300);
+ }, 400);
 
- // Refresh nach kurzem Moment — mit Fallback-Chain
- setTimeout(hardRefresh, 600);
+ // Panel live aktualisieren — KEIN Page-Reload mehr
+ setTimeout(function(){
+  refreshPanel();
+ }, 500);
 }
 
 function closeModal(){
