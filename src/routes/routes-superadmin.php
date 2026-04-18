@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — SuperAdmin Routes v10
+ * glulando - SuperAdmin Routes v11
+ * v11: + POST /features/webapp/{id}/backfill (SuperAdmin-Webapp Launches nachholen)
  * v10: + Platform Features (Katalog + Toggle A/B) + Launches (Typ C)
  * v9:  + API Intelligence (cross-tenant stats)
  * v8:  + Provider Routing (GET/PATCH/POST/DELETE)
@@ -41,18 +42,19 @@ return function ($router) {
         $r->post('/tenants/{id}/impersonate', [SuperAdminController::class, 'impersonate']);
         $r->post('/tenants/recalculate-tiers', [SuperAdminController::class, 'recalculateTiers']);
 
-        // WebApps (Legacy — wird spaeter durch /features ersetzt)
+        // WebApps (Legacy - wird spaeter durch /features ersetzt)
         $r->get('/webapps', [SuperAdminController::class, 'webapps']);
         $r->get('/webapps/{id}/features', [SuperAdminController::class, 'webappFeatures']);
         $r->patch('/webapps/{id}/features', [SuperAdminController::class, 'toggleFeature']);
 
-        // Platform Features v10 — static routes BEFORE {cohort}
+        // Platform Features v11 - static routes BEFORE {cohort}
         $r->get('/features/catalog', [PlatformFeatureController::class, 'catalog']);
         $r->patch('/features/catalog', [PlatformFeatureController::class, 'updateCatalog']);
         $r->get('/features/matrix', [PlatformFeatureController::class, 'matrix']);
         $r->patch('/features/toggle', [PlatformFeatureController::class, 'toggle']);
         $r->get('/features/launches', [FeatureLaunchController::class, 'index']);
         $r->post('/features/launch', [FeatureLaunchController::class, 'launch']);
+        $r->post('/features/webapp/{id}/backfill', [FeatureLaunchController::class, 'backfill']);
         $r->get('/features/launch/{cohort}', [FeatureLaunchController::class, 'preview']);
 
         // Contracts & Credits
@@ -66,13 +68,13 @@ return function ($router) {
         $r->patch('/credit-costs', [SuperAdminCreditCostController::class, 'bulkUpdate']);
         $r->post('/credit-costs', [SuperAdminCreditCostController::class, 'create']);
 
-        // Provider Routing — static routes BEFORE {id}
+        // Provider Routing - static routes BEFORE {id}
         $r->get('/provider-routing', [ProviderRoutingController::class, 'index']);
         $r->patch('/provider-routing', [ProviderRoutingController::class, 'update']);
         $r->post('/provider-routing', [ProviderRoutingController::class, 'create']);
         $r->delete('/provider-routing/{id}', [ProviderRoutingController::class, 'delete']);
 
-        // API Intelligence (cross-tenant) — v9
+        // API Intelligence (cross-tenant) - v9
         $r->get('/api-intelligence/overview', [SuperadminApiIntelligenceController::class, 'overview']);
         $r->get('/api-intelligence/providers', [SuperadminApiIntelligenceController::class, 'providers']);
         $r->get('/api-intelligence/tenants', [SuperadminApiIntelligenceController::class, 'tenants']);
@@ -98,7 +100,7 @@ return function ($router) {
         $r->get('/payouts/stats', [PayoutController::class, 'stats']);
         $r->post('/payouts/{id}/retry-lexoffice', [PayoutController::class, 'retryLexoffice']);
 
-        // Affiliates — static routes BEFORE {id}
+        // Affiliates - static routes BEFORE {id}
         $r->get('/affiliates', [AffiliateController::class, 'superadminIndex']);
         $r->post('/affiliates/create', [AffiliateController::class, 'superadminCreate']);
         $r->get('/affiliates/reward-settings', [AffiliateController::class, 'superadminRewardSettings']);
