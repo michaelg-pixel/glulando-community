@@ -1,5 +1,8 @@
 /**
- * admin-autopost-bulk-experts.js v2.0
+ * admin-autopost-bulk-experts.js v2.1
+ * v2.1: BUGFIX modal stayed open after success — detach modal-close from Toast/reload
+ *       so a background 404 or Toast issue cannot block the close.
+ *       + safer state reset on any path (success OR error).
  * v2.0: + niche presets (chips), + avatar style picker (DiceBear/fal.ai hint),
  *       BUGFIX reload (location.reload is reliable vs broken window hooks)
  * v1.0: Initial bulk-generate modal
@@ -28,6 +31,7 @@ var PRESETS = [
 
 function isPage(){ return location.pathname === '/admin/community-autopost'; }
 function esc(s){ try{ return H.esc(s||''); }catch(e){ var d=document.createElement('div'); d.textContent=s||''; return d.innerHTML; } }
+function safeToast(kind, msg){ try{ if(window.Toast && Toast[kind]) Toast[kind](msg); }catch(e){} }
 
 var injected = false;
 setInterval(function(){
@@ -125,7 +129,7 @@ function showBulkModal(){
     '<div style="height:5px;background:#e0e7ff;border-radius:3px;overflow:hidden">'+
      '<div id="bulk-pbar" style="height:100%;width:0%;background:linear-gradient(90deg,#8b5cf6,#6366f1);transition:width .4s"></div>'+
     '</div>'+
-    '<div style="font-size:10px;color:#6366f1;margin-top:4px">15-30 Sek. Nicht wegklicken.</div>'+
+    '<div style="font-size:10px;color:#6366f1;margin-top:4px" id="bulk-phint">15-30 Sek. Nicht wegklicken.</div>'+
    '</div>'+
 
    '<div style="display:flex;gap:8px;justify-content:flex-end">'+
@@ -167,7 +171,7 @@ function showBulkModal(){
 
 async function runBulk(ov, box){
  var niche = (box.querySelector('#bulk-niche').value || '').trim();
- if(niche.length < 10){ Toast.error('Nische zu kurz (min. 10 Zeichen).'); return; }
+ if(niche.length < 10){ safeToast('error','Nische zu kurz (min. 10 Zeichen).'); return; }
  var tone = box.querySelector('input[name="bulk-tone"]:checked').value;
  var avatar = box.querySelector('input[name="bulk-avatar"]:checked').value;
  var useRag = box.querySelector('#bulk-rag').checked;
@@ -180,6 +184,7 @@ async function runBulk(ov, box){
  var prog = box.querySelector('#bulk-progress');
  var pbar = box.querySelector('#bulk-pbar');
  var pstate = box.querySelector('#bulk-pstate');
+ var phint = box.querySelector('#bulk-phint');
  prog.style.display = 'block';
 
  var pct = 0, si = 0;
@@ -190,27 +195,60 @@ async function runBulk(ov, box){
   if(pct > (si+1)*22 && si < states.length-1){ si++; pstate.textContent = states[si]; }
  }, 900);
 
+ var res = null;
+ var apiError = null;
  try {
-  var res = await API.post('/admin/fake-members/bulk-generate-experts', {
+  res = await API.post('/admin/fake-members/bulk-generate-experts', {
    niche: niche, tone: tone, use_rag: useRag, avatar_style: avatar
   });
-  clearInterval(ti);
-  pbar.style.width = '100%';
-  pstate.textContent = '✓ ' + (res.created_count || 0) + ' Experten erstellt!';
-  Toast.success((res.created_count || 0) + ' KI-Experten erstellt!' + (avatar==='falai' ? ' Portraits pro Experte starten.' : ''));
-  setTimeout(function(){
-   ov.remove();
-   location.reload();
-  }, 900);
  } catch(e){
-  clearInterval(ti);
+  apiError = e;
+ }
+
+ // cleanup timer unconditionally
+ try { clearInterval(ti); } catch(e){}
+
+ if (apiError) {
   prog.style.display = 'none';
   btn.disabled = false; cancel.disabled = false;
   btn.innerHTML = '🚀 Generieren';
-  Toast.error(e.message || 'Fehler bei KI-Generierung');
+  safeToast('error', (apiError && apiError.message) || 'Fehler bei KI-Generierung');
+  return;
  }
+
+ // SUCCESS — Modal schliessen kommt zuerst und ist vollstaendig entkoppelt
+ var createdCount = (res && (res.created_count || res.count)) || 0;
+
+ // UI kurz auf "fertig" schalten — aber nicht vom Modal-Close abhaengig
+ try {
+  pbar.style.width = '100%';
+  pstate.textContent = '✓ ' + createdCount + ' Experten erstellt!';
+  if (phint) phint.textContent = 'Seite wird neu geladen...';
+ } catch(e){}
+
+ // Toast in try/catch, damit ein Toast-Fehler NIE das Close blockiert
+ safeToast('success', createdCount + ' KI-Experten erstellt!' + (avatar==='falai' ? ' Portraits pro Experte starten im Hintergrund.' : ''));
+
+ // Modal SOFORT schliessen (350ms kurze Success-Anzeige)
+ setTimeout(function(){
+  try { if (ov && ov.parentNode) ov.parentNode.removeChild(ov); } catch(e){}
+ }, 350);
+
+ // Reload voellig unabhaengig vom Modal-Close
+ setTimeout(function(){
+  try { location.reload(); }
+  catch(e){
+   // Fallback: SPA-Router neu ansteuern
+   try { if (window.Router && Router.navigate) Router.navigate(location.pathname); } catch(e2){}
+  }
+ }, 800);
 }
 
-function closeModal(){ var o = document.querySelector('.gl-modal-overlay'); if(o) o.remove(); }
+function closeModal(){
+ try {
+  var o = document.querySelector('.gl-modal-overlay');
+  if(o && o.parentNode) o.parentNode.removeChild(o);
+ } catch(e){}
+}
 
 })();
