@@ -1,6 +1,14 @@
 <?php
 /**
- * glulando.de — Feature Service v1.1
+ * glulando.de - Feature Service v1.2
+ *
+ * v1.2: + rolloutLaunch() aktiviert Features zusaetzlich fuer alle
+ *         SuperAdmin-Webapps (tenant_id = 1). Damit bekommt Michael bei
+ *         jedem Launch genau die Features des Cohorts fuer seine eigenen
+ *         Communitys - nicht mehr, nicht weniger. Analog zu Kaeufern.
+ *       + backfillPastLaunches($webappId): Holt fuer eine neu angelegte
+ *         SuperAdmin-WebApp alle bereits gelaunchten Cohorts nach.
+ *
  * v1.1: getAdminFeatureView - enabled Features werden auch pre-launch
  *       zurueckgegeben (z.B. Lifetime-User sieht seine geschenkten Features);
  *       nur gesperrte Zukunfts-Features werden gefiltert (kann eh niemand kaufen)
@@ -16,6 +24,9 @@ use Glulando\Core\Database;
 class FeatureService
 {
     private Database $db;
+
+    /** SuperAdmin-Tenant - dessen Webapps bekommen Features beim Rollout automatisch */
+    private const SUPERADMIN_TENANT_ID = 1;
 
     public function __construct()
     {
@@ -160,6 +171,13 @@ class FeatureService
         return $count;
     }
 
+    /**
+     * Rollout eines Launch-Cohorts.
+     * Aktiviert alle Features des Cohorts fuer:
+     *  - alle Kaeufer (source='digistore')
+     *  - alle Lifetime-Tenants (source='lifetime')
+     *  - alle SuperAdmin-Webapps (tenant_id=1, source='superadmin') [v1.2]
+     */
     public function rolloutLaunch(string $cohort, int $actorUserId): array
     {
         $features = $this->db->query(
@@ -171,9 +189,15 @@ class FeatureService
             return ['cohort' => $cohort, 'error' => 'no_features_in_cohort'];
         }
 
-        $stats = ['cohort' => $cohort, 'features' => count($features),
-                  'activated_buyers' => 0, 'activated_lifetime' => 0];
+        $stats = [
+            'cohort'                => $cohort,
+            'features'              => count($features),
+            'activated_buyers'      => 0,
+            'activated_lifetime'    => 0,
+            'activated_superadmin'  => 0,
+        ];
 
+        // Kaeufer
         foreach ($features as $f) {
             $buyers = $this->db->query(
                 "SELECT DISTINCT fp.webapp_id, fp.tenant_id
@@ -188,6 +212,7 @@ class FeatureService
             }
         }
 
+        // Lifetime-Tenants
         $lifetimers = $this->db->query(
             "SELECT t.id AS tenant_id, w.id AS webapp_id
              FROM tenants t
@@ -200,6 +225,71 @@ class FeatureService
                               'lifetime', $actorUserId);
                 $stats['activated_lifetime']++;
             }
+        }
+
+        // v1.2 - SuperAdmin-eigene Webapps (tenant_id = 1)
+        // Michael bekommt die Features genau wie Kaeufer - pro Launch, nicht alles auf einmal.
+        $superadminWebapps = $this->db->query(
+            "SELECT id FROM webapps WHERE tenant_id = ? AND status = 'active'",
+            [self::SUPERADMIN_TENANT_ID]
+        );
+        foreach ($superadminWebapps as $sa) {
+            foreach ($features as $f) {
+                $this->setFlag((int)$sa->id, $f->feature_key, true,
+                              'superadmin', $actorUserId);
+                $stats['activated_superadmin']++;
+            }
+        }
+
+        return $stats;
+    }
+
+    /**
+     * v1.2 - Backfill: Holt fuer eine einzelne WebApp alle bisher
+     * bereits gelaunchten Cohorts nach.
+     *
+     * Use-Case: Michael legt nachtraeglich eine neue eigene Community an.
+     * Diese neue WebApp hat noch keine Features, weil die Launches bereits
+     * stattgefunden haben. Mit diesem Aufruf werden alle Cohorts mit
+     * available_from <= heute aktiviert.
+     *
+     * @return array Statistik: {webapp_id, cohorts:[{cohort, activated}], total_features}
+     */
+    public function backfillPastLaunches(int $webappId, int $actorUserId = 0): array
+    {
+        $pastFeatures = $this->db->query(
+            "SELECT feature_key, launch_cohort
+             FROM platform_features
+             WHERE is_meta = 0
+               AND launch_cohort IS NOT NULL
+               AND available_from IS NOT NULL
+               AND available_from <= CURDATE()
+             ORDER BY available_from ASC, sort_order ASC"
+        );
+
+        $stats = [
+            'webapp_id'      => $webappId,
+            'cohorts'        => [],
+            'total_features' => 0,
+        ];
+
+        // Gruppiere pro Cohort fuer sauberes Reporting
+        $byCohort = [];
+        foreach ($pastFeatures as $f) {
+            $byCohort[$f->launch_cohort][] = $f->feature_key;
+        }
+
+        foreach ($byCohort as $cohort => $keys) {
+            $activated = 0;
+            foreach ($keys as $key) {
+                $this->setFlag($webappId, $key, true, 'superadmin', $actorUserId);
+                $activated++;
+            }
+            $stats['cohorts'][] = [
+                'cohort'    => $cohort,
+                'activated' => $activated,
+            ];
+            $stats['total_features'] += $activated;
         }
 
         return $stats;
