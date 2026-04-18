@@ -1,10 +1,9 @@
 /**
- * admin-autopost-bulk-experts.js v2.1
- * v2.1: BUGFIX modal stayed open after success — detach modal-close from Toast/reload
- *       so a background 404 or Toast issue cannot block the close.
- *       + safer state reset on any path (success OR error).
- * v2.0: + niche presets (chips), + avatar style picker (DiceBear/fal.ai hint),
- *       BUGFIX reload (location.reload is reliable vs broken window hooks)
+ * admin-autopost-bulk-experts.js v2.2
+ * v2.2: BUGFIX reload bei Fal.ai — mehrfache Reload-Strategien (reload → href-assign → Router)
+ *       + UMLAUTE korrekt (ä/ö/ü/ß) statt ae/oe/ue/ss
+ * v2.1: BUGFIX modal stayed open after success
+ * v2.0: + niche presets (chips), + avatar style picker
  * v1.0: Initial bulk-generate modal
  */
 (function(){
@@ -14,19 +13,19 @@ var TONES = [
  {k:'casual',       l:'Locker',        e:'😎'},
  {k:'professional', l:'Professionell', e:'👔'},
  {k:'inspirational',l:'Inspirierend',  e:'🔥'},
- {k:'fatherly',     l:'Vaeterlich',    e:'🧓'},
+ {k:'fatherly',     l:'Väterlich',     e:'🧓'},
  {k:'edgy',         l:'Edgy',          e:'⚡'}
 ];
 
 var PRESETS = [
- {k:'fitness', e:'💪', l:'Fitness & Abnehmen', txt:'Online-Fitness & Abnehmen fuer Berufstaetige. Krafttraining, Cardio, Ernaehrung, Mindset, Supplements, Regeneration. Zielgruppe: Menschen 25-50 mit wenig Zeit.'},
- {k:'marketing', e:'📣', l:'Online-Marketing', txt:'Digital-Marketing fuer Selbststaendige: SEO, Funnel-Aufbau, E-Mail-Marketing, Performance-Ads, Copywriting, Conversion-Optimierung. Zielgruppe: Solo-Unternehmer & kleine Teams.'},
- {k:'trading', e:'📈', l:'Trading & Boerse', txt:'Aktien- und Kryptotrading fuer Einsteiger bis Fortgeschrittene: Chartanalyse, Risikomanagement, Daytrading, Swing-Trading, Trading-Psychologie. Zielgruppe: Interessierte mit eigenem Depot.'},
- {k:'ecom', e:'🛒', l:'E-Commerce', txt:'Shopify/Amazon FBA/Dropshipping fuer Online-Haendler: Produktfindung, Ads, Logistik, Conversion, Skalierung. Zielgruppe: Menschen die einen Online-Shop aufbauen wollen.'},
- {k:'coaching', e:'🧠', l:'Coaching & Mindset', txt:'Mindset, Selbstfuehrung und Persoenlichkeitsentwicklung: Ziele, Gewohnheiten, Resilienz, Kommunikation, Zeitmanagement. Zielgruppe: Menschen die sich weiterentwickeln wollen.'},
- {k:'nutrition', e:'🥗', l:'Ernaehrung', txt:'Gesunde Ernaehrung & Meal Prep: Makronaehrstoffe, Intervallfasten, Rezepte, Supplements, Darmgesundheit, Allergien. Zielgruppe: Menschen mit Fokus auf Gesundheit.'},
- {k:'realestate', e:'🏠', l:'Immobilien', txt:'Immobilien-Investing fuer Privatanleger: Kaufstrategie, Finanzierung, Renditerechnung, Steuern, Vermietung, Renovierung. Zielgruppe: Menschen die Vermoegen mit Immobilien aufbauen wollen.'},
- {k:'social', e:'📱', l:'Social Media', txt:'Content-Creator-Business fuer Instagram/TikTok/YouTube: Reels, Storytelling, Wachstum, Monetarisierung, Personal Branding. Zielgruppe: angehende Creator & Unternehmer.'}
+ {k:'fitness', e:'💪', l:'Fitness & Abnehmen', txt:'Online-Fitness & Abnehmen für Berufstätige. Krafttraining, Cardio, Ernährung, Mindset, Supplements, Regeneration. Zielgruppe: Menschen 25-50 mit wenig Zeit.'},
+ {k:'marketing', e:'📣', l:'Online-Marketing', txt:'Digital-Marketing für Selbstständige: SEO, Funnel-Aufbau, E-Mail-Marketing, Performance-Ads, Copywriting, Conversion-Optimierung. Zielgruppe: Solo-Unternehmer & kleine Teams.'},
+ {k:'trading', e:'📈', l:'Trading & Börse', txt:'Aktien- und Kryptotrading für Einsteiger bis Fortgeschrittene: Chartanalyse, Risikomanagement, Daytrading, Swing-Trading, Trading-Psychologie. Zielgruppe: Interessierte mit eigenem Depot.'},
+ {k:'ecom', e:'🛒', l:'E-Commerce', txt:'Shopify/Amazon FBA/Dropshipping für Online-Händler: Produktfindung, Ads, Logistik, Conversion, Skalierung. Zielgruppe: Menschen die einen Online-Shop aufbauen wollen.'},
+ {k:'coaching', e:'🧠', l:'Coaching & Mindset', txt:'Mindset, Selbstführung und Persönlichkeitsentwicklung: Ziele, Gewohnheiten, Resilienz, Kommunikation, Zeitmanagement. Zielgruppe: Menschen die sich weiterentwickeln wollen.'},
+ {k:'nutrition', e:'🥗', l:'Ernährung', txt:'Gesunde Ernährung & Meal Prep: Makronährstoffe, Intervallfasten, Rezepte, Supplements, Darmgesundheit, Allergien. Zielgruppe: Menschen mit Fokus auf Gesundheit.'},
+ {k:'realestate', e:'🏠', l:'Immobilien', txt:'Immobilien-Investing für Privatanleger: Kaufstrategie, Finanzierung, Renditerechnung, Steuern, Vermietung, Renovierung. Zielgruppe: Menschen die Vermögen mit Immobilien aufbauen wollen.'},
+ {k:'social', e:'📱', l:'Social Media', txt:'Content-Creator-Business für Instagram/TikTok/YouTube: Reels, Storytelling, Wachstum, Monetarisierung, Personal Branding. Zielgruppe: angehende Creator & Unternehmer.'}
 ];
 
 function isPage(){ return location.pathname === '/admin/community-autopost'; }
@@ -93,13 +92,13 @@ function showBulkModal(){
     '<span style="font-size:22px">✨</span>'+
     '<h3 style="margin:0;color:#1e293b;font-size:17px">10 KI-Experten generieren</h3>'+
    '</div>'+
-   '<p style="margin:0 0 14px;font-size:12px;color:#64748b">Beschreibe deine Nische — oder waehle ein Preset. KI erstellt 10 Experten mit Frameworks, Links und Keywords.</p>'+
+   '<p style="margin:0 0 14px;font-size:12px;color:#64748b">Beschreibe deine Nische — oder wähle ein Preset. KI erstellt 10 Experten mit Frameworks, Links und Keywords.</p>'+
 
    '<label class="form-label" style="font-size:11px;color:#374151;font-weight:600;display:block;margin-bottom:6px">Nischen-Preset (optional)</label>'+
    '<div style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:12px">'+presetChips+'</div>'+
 
    '<label class="form-label" style="font-size:11px;color:#374151;font-weight:600">Deine Nische</label>'+
-   '<textarea id="bulk-niche" class="form-textarea" rows="3" maxlength="400" placeholder="z.B. Online-Fitness fuer Frauen ueber 40..." style="font-size:13px;color:#1e293b;width:100%;resize:vertical;margin-bottom:12px"></textarea>'+
+   '<textarea id="bulk-niche" class="form-textarea" rows="3" maxlength="400" placeholder="z.B. Online-Fitness für Frauen über 40..." style="font-size:13px;color:#1e293b;width:100%;resize:vertical;margin-bottom:12px"></textarea>'+
 
    '<label class="form-label" style="font-size:11px;color:#374151;font-weight:600;display:block;margin-bottom:6px">Schreibstil</label>'+
    '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:5px;margin-bottom:12px">'+toneOpts+'</div>'+
@@ -139,7 +138,8 @@ function showBulkModal(){
   '</div>';
 
  ov.appendChild(box);
- document.body.appendChild(ov);
+ document.body.appendChild(box.parentNode === ov ? ov : ov);
+ if (!ov.parentNode) document.body.appendChild(ov);
 
  box.querySelectorAll('[data-tone-wrap]').forEach(function(w){
   var r = w.querySelector('input');
@@ -167,6 +167,39 @@ function showBulkModal(){
 
  box.querySelector('#bulk-cancel').onclick = function(){ ov.remove(); };
  box.querySelector('#bulk-go').onclick = function(){ runBulk(ov, box); };
+}
+
+/**
+ * Robuste Refresh-Strategie: probiert mehrere Methoden der Reihe nach.
+ * Wichtig: Wenn eine Methode funktioniert, wird die Seite gewechselt und der Code stoppt.
+ * Falls nicht, läuft der Code weiter zum nächsten Fallback.
+ */
+function hardRefresh(){
+ // Strategie 1: href.assign mit Cache-Buster (funktioniert zuverlässiger als reload()
+ // wenn Background-Requests noch laufen, weil es eine echte Navigation ist)
+ try {
+  var p = location.pathname + '?r=' + Date.now();
+  location.assign(p);
+  return;
+ } catch(e){}
+
+ // Strategie 2: Standard-Reload
+ try { location.reload(); return; } catch(e){}
+
+ // Strategie 3: SPA-Router neu triggern (re-rendert die Komponente ohne Page-Reload)
+ try {
+  if (window.Router && typeof Router.navigate === 'function') {
+   Router.navigate(location.pathname);
+   return;
+  }
+  if (window.Router && typeof Router.resolve === 'function') {
+   Router.resolve();
+   return;
+  }
+ } catch(e){}
+
+ // Strategie 4: Hard-Fallback mit href direkt
+ try { location.href = location.pathname; } catch(e){}
 }
 
 async function runBulk(ov, box){
@@ -205,7 +238,6 @@ async function runBulk(ov, box){
   apiError = e;
  }
 
- // cleanup timer unconditionally
  try { clearInterval(ti); } catch(e){}
 
  if (apiError) {
@@ -216,32 +248,23 @@ async function runBulk(ov, box){
   return;
  }
 
- // SUCCESS — Modal schliessen kommt zuerst und ist vollstaendig entkoppelt
  var createdCount = (res && (res.created_count || res.count)) || 0;
 
- // UI kurz auf "fertig" schalten — aber nicht vom Modal-Close abhaengig
  try {
   pbar.style.width = '100%';
   pstate.textContent = '✓ ' + createdCount + ' Experten erstellt!';
   if (phint) phint.textContent = 'Seite wird neu geladen...';
  } catch(e){}
 
- // Toast in try/catch, damit ein Toast-Fehler NIE das Close blockiert
- safeToast('success', createdCount + ' KI-Experten erstellt!' + (avatar==='falai' ? ' Portraits pro Experte starten im Hintergrund.' : ''));
+ safeToast('success', createdCount + ' KI-Experten erstellt!' + (avatar==='falai' ? ' Portraits werden im Hintergrund erstellt.' : ''));
 
- // Modal SOFORT schliessen (350ms kurze Success-Anzeige)
+ // Modal sofort entfernen
  setTimeout(function(){
   try { if (ov && ov.parentNode) ov.parentNode.removeChild(ov); } catch(e){}
- }, 350);
+ }, 300);
 
- // Reload voellig unabhaengig vom Modal-Close
- setTimeout(function(){
-  try { location.reload(); }
-  catch(e){
-   // Fallback: SPA-Router neu ansteuern
-   try { if (window.Router && Router.navigate) Router.navigate(location.pathname); } catch(e2){}
-  }
- }, 800);
+ // Refresh nach kurzem Moment — mit Fallback-Chain
+ setTimeout(hardRefresh, 600);
 }
 
 function closeModal(){
