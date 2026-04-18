@@ -1,9 +1,10 @@
 <?php
 /**
- * glulando — SuperAdmin Routes v9
- * v9: + API Intelligence (cross-tenant stats)
- * v8: + Provider Routing (GET/PATCH/POST/DELETE)
- * v7: + GET affiliates/fraud-stats
+ * glulando — SuperAdmin Routes v10
+ * v10: + Platform Features (Katalog + Toggle A/B) + Launches (Typ C)
+ * v9:  + API Intelligence (cross-tenant stats)
+ * v8:  + Provider Routing (GET/PATCH/POST/DELETE)
+ * v7:  + GET affiliates/fraud-stats
  */
 
 use Glulando\Controllers\SuperAdminController;
@@ -17,6 +18,8 @@ use Glulando\Controllers\TutorialVideoController;
 use Glulando\Controllers\PayoutController;
 use Glulando\Controllers\ProviderRoutingController;
 use Glulando\Controllers\SuperadminApiIntelligenceController;
+use Glulando\Controllers\PlatformFeatureController;
+use Glulando\Controllers\FeatureLaunchController;
 use Glulando\Middleware\AuthMiddleware;
 use Glulando\Middleware\RoleMiddleware;
 
@@ -38,10 +41,19 @@ return function ($router) {
         $r->post('/tenants/{id}/impersonate', [SuperAdminController::class, 'impersonate']);
         $r->post('/tenants/recalculate-tiers', [SuperAdminController::class, 'recalculateTiers']);
 
-        // WebApps
+        // WebApps (Legacy — wird spaeter durch /features ersetzt)
         $r->get('/webapps', [SuperAdminController::class, 'webapps']);
         $r->get('/webapps/{id}/features', [SuperAdminController::class, 'webappFeatures']);
         $r->patch('/webapps/{id}/features', [SuperAdminController::class, 'toggleFeature']);
+
+        // Platform Features v10 — static routes BEFORE {cohort}
+        $r->get('/features/catalog', [PlatformFeatureController::class, 'catalog']);
+        $r->patch('/features/catalog', [PlatformFeatureController::class, 'updateCatalog']);
+        $r->get('/features/matrix', [PlatformFeatureController::class, 'matrix']);
+        $r->patch('/features/toggle', [PlatformFeatureController::class, 'toggle']);
+        $r->get('/features/launches', [FeatureLaunchController::class, 'index']);
+        $r->post('/features/launch', [FeatureLaunchController::class, 'launch']);
+        $r->get('/features/launch/{cohort}', [FeatureLaunchController::class, 'preview']);
 
         // Contracts & Credits
         $r->get('/contracts', [SuperAdminController::class, 'contracts']);
