@@ -1,12 +1,9 @@
 /**
- * glulando — SuperAdmin Features v1.1
+ * glulando — SuperAdmin Features v1.2
+ * v1.2: SuperAdmin sieht ALLE Features (auch zukünftige) im Akkordeon
+ *       + Future-Badge für noch-nicht-gelaunchte Features
+ *       + präziserer Header-Text
  * v1.1: Defensiv - Router.add nur wenn Router existiert, kein Top-Level Crash
- *
- * Zentrale Feature-Control-Seite: /superadmin/features
- * Drei Tabs: Zuweisung (Default), Katalog, Launches
- *
- * Dieser File: Zuweisungs-Tab (Kunden-Akkordeon mit Toggles)
- * Catalog- und Launches-Tab sind in superadmin-features-catalog.js
  */
 
 (function() {
@@ -24,6 +21,9 @@
             };
         }
         const FEAT_CAT = window.FEAT_CAT;
+
+        function _today() { return new Date().toISOString().slice(0,10); }
+        function _isFuture(f) { return f && f.available_from && String(f.available_from).slice(0,10) > _today(); }
 
         function _featSrcBadge(src) {
             const map = {
@@ -70,12 +70,15 @@
             function renderAssignTab() {
                 const c = document.getElementById('feat-content');
                 if (!c) return;
-                const today = new Date().toISOString().slice(0,10);
-                const availableCount = catalog.filter(f => !f.available_from || f.available_from <= today).length;
+                const publicCount = catalog.filter(f => !_isFuture(f)).length;
+                const futureCount = catalog.length - publicCount;
 
                 c.innerHTML = '<div class="card mb-3" style="padding:12px 16px;border-left:4px solid #534AB7;">'
-                    + '<div style="font-size:13px;color:var(--text-secondary);">'
-                    + '<strong>' + tenants.length + '</strong> aktive Kunden · <strong>' + availableCount + '</strong> Features heute verfügbar · Lifetime-Tenants bekommen alles automatisch'
+                    + '<div style="font-size:13px;color:var(--text-secondary);line-height:1.5;">'
+                    + '<strong>' + tenants.length + '</strong> aktive Kunden · <strong>' + catalog.length + '</strong> Features im Katalog · '
+                    + '<strong>' + publicCount + '</strong> bereits öffentlich · '
+                    + '<strong>' + futureCount + '</strong> bei zukünftigen Launches<br>'
+                    + '<span style="color:var(--text-tertiary);font-size:12px;">Als SuperAdmin kannst du auch zukünftige Features schon zuweisen (z.B. für Tests oder Geschenke). Lifetime-Tenants bekommen alles automatisch.</span>'
                     + '</div></div>'
                     + '<input type="text" class="form-input mb-3" id="feat-search" placeholder="🔍 Kunde suchen (Name oder Subdomain)..." style="width:100%;">'
                     + '<div id="tenants-list">' + tenants.map(t => _renderTenantCard(t)).join('') + '</div>';
@@ -136,11 +139,10 @@
                     + '</div>';
             }
 
+            // v1.2: ALLE Features zeigen (inkl. zukünftige) - SuperAdmin hat Vollzugriff
             function _renderMatrix(matrix, tid, wid) {
-                const today = new Date().toISOString().slice(0,10);
-                const visible = matrix.filter(m => !m.available_from || m.available_from <= today);
                 const byCat = {};
-                visible.forEach(m => { (byCat[m.category] = byCat[m.category] || []).push(m); });
+                matrix.forEach(m => { (byCat[m.category] = byCat[m.category] || []).push(m); });
 
                 let html = '<div style="display:flex;gap:6px;margin:12px 0;">'
                     + '<button class="btn btn-secondary btn-sm feat-bulk" data-mode="on" style="flex:1;font-size:12px;">⚡ Alle an (nicht-Basis)</button>'
@@ -164,15 +166,20 @@
                 return html;
             }
 
+            // v1.2: Future-Badge für Features mit available_from in der Zukunft
             function _renderFeatureRow(m, tid, wid) {
                 const isCore = Number(m.is_core) === 1;
                 const enabled = Number(m.enabled) === 1;
                 const purchased = Number(m.purchase_count || 0) > 0;
+                const future = _isFuture(m);
                 const srcBadge = enabled ? _featSrcBadge(m.source) : '';
                 const purchBadge = purchased ? '<span class="badge badge-success" style="font-size:10px;margin-left:4px;">💳 gekauft</span>' : '';
+                const dateShort = future ? String(m.available_from).slice(0,10) : '';
+                const futureBadge = future ? '<span class="badge badge-info" style="font-size:10px;margin-left:4px;" title="Öffentlicher Launch am ' + dateShort + '">📅 ' + dateShort + '</span>' : '';
                 const esc = (typeof H !== 'undefined' && H.esc) ? H.esc : function(s){return String(s||'').replace(/</g,'&lt;').replace(/>/g,'&gt;');};
-                return '<div style="display:flex;align-items:center;gap:10px;padding:8px 4px;font-size:13px;">'
-                    + '<span style="flex:1;">' + (m.icon||'') + ' ' + esc(m.label) + ' ' + srcBadge + ' ' + purchBadge + '</span>'
+                const rowOpacity = future && !enabled ? 'opacity:0.65;' : '';
+                return '<div style="display:flex;align-items:center;gap:10px;padding:8px 4px;font-size:13px;' + rowOpacity + '">'
+                    + '<span style="flex:1;">' + (m.icon||'') + ' ' + esc(m.label) + ' ' + srcBadge + ' ' + purchBadge + ' ' + futureBadge + '</span>'
                     + _featToggle(enabled, m.feature_key, tid, wid, isCore)
                     + '</div>';
             }
@@ -256,7 +263,6 @@
             renderAssignTab();
         }
 
-        // Defensiv: Router.add nur wenn Router exists
         function registerRoute() {
             if (typeof Router !== 'undefined' && Router.add) {
                 Router.add('/superadmin/features', PageSAFeatures, { auth: true, superadmin: true });
