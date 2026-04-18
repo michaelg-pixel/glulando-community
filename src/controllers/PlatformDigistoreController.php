@@ -1,25 +1,17 @@
 <?php
 /**
- * glulando.de — Platform Digistore24 Webhook v1.2
+ * glulando.de - Platform Digistore24 Webhook v1.3
+ *
+ * v1.3: + Erkennt auch digistore_product_id_upgrade bei Feature-Lookup.
+ *         Damit werden Bestandskunden-Upgrade-Kaeufe korrekt einem Feature
+ *         zugeordnet. Der Kauf-Flow ist identisch - es wird einfach das
+ *         Feature aktiviert (unabhaengig davon ob Upgrade- oder Regular-SKU).
  *
  * v1.2: + handleDelegated() als oeffentliche Methode fuer Option A
- *         (globale IPN-URL). Der MemberDigistoreController pruft ob das
- *         Produkt ein Platform-Feature ist und delegiert den Call hier hin.
- *       Nun auch benutzbar als:
- *         - Direkt-Webhook:  POST /api/webhooks/digistore24/features
- *         - Delegiert:        MemberDigistoreController ruft handleDelegated()
- *
+ *         (globale IPN-URL).
  * v1.1: IPN-Passphrase aus webapp_api_configs statt .env
  *
  * Dedizierter Webhook fuer PLATTFORM-Feature-Kaeufe (Ebene 1).
- *
- * Flow:
- *  1. Digistore ruft Webhook bei Kauf auf
- *  2. IPN-Signatur pruefen (oder delegiert: bereits vom Member-Controller geprueft)
- *  3. Produkt-ID → Feature-Key via platform_features
- *  4. Kaeufer via email → User → Tenant → WebApp
- *  5. FeatureService::registerPurchase() → Feature beim Kaeufer freigeschaltet
- *  6. Bestaetigungs-Mail
  *
  * @author Michael Gluska
  * @since  2026-04-18
@@ -44,10 +36,6 @@ class PlatformDigistoreController
         $this->svc = new FeatureService();
     }
 
-    /**
-     * Direkter Webhook-Einstieg (fuer separate IPN-URL-Konfiguration).
-     * Prueft Signatur und verarbeitet dann Event.
-     */
     public function webhook(array $params = []): void
     {
         $data = $_POST;
@@ -62,31 +50,24 @@ class PlatformDigistoreController
         Response::success($result + ['message' => 'OK']);
     }
 
-    /**
-     * v1.2: Delegations-Einstieg fuer MemberDigistoreController (Option A).
-     * Die Signatur wurde bereits dort geprueft. Wir verarbeiten das Event
-     * und schreiben unseren eigenen Audit-Log-Eintrag.
-     *
-     * Der Aufrufer macht danach Response::success() — wir selbst senden keine.
-     *
-     * @return array Verarbeitungs-Ergebnis (status, feature, user_id, etc.)
-     */
     public function handleDelegated(array $data): array
     {
         return $this->processEvent($data);
     }
 
     /**
-     * Schneller Check: Ist das uebergebene Produkt-ID ein Platform-Feature?
-     * Wird vom MemberDigistoreController genutzt um zu entscheiden, ob
-     * der Call an uns delegiert werden soll.
+     * v1.3: Prueft ob Produkt-ID auf irgendein Platform-Feature matched
+     * (regulaer ODER upgrade-SKU).
      */
     public function isPlatformFeatureProduct(string $productId): bool
     {
         if (!$productId) return false;
         $row = $this->db->queryOne(
-            "SELECT 1 AS x FROM platform_features WHERE digistore_product_id = ? LIMIT 1",
-            [$productId]
+            "SELECT 1 AS x FROM platform_features
+             WHERE digistore_product_id = ?
+                OR digistore_product_id_upgrade = ?
+             LIMIT 1",
+            [$productId, $productId]
         );
         return !!$row;
     }
@@ -144,14 +125,23 @@ class PlatformDigistoreController
             return ['status' => 'invalid', 'reason' => 'missing_email_or_product'];
         }
 
+        // v1.3: Match auf beide Produkt-IDs (regulaer + upgrade)
         $feature = $this->db->queryOne(
-            "SELECT feature_key, label, icon FROM platform_features WHERE digistore_product_id = ? LIMIT 1",
-            [$productId]
+            "SELECT feature_key, label, icon,
+                    digistore_product_id,
+                    digistore_product_id_upgrade
+             FROM platform_features
+             WHERE digistore_product_id = ?
+                OR digistore_product_id_upgrade = ?
+             LIMIT 1",
+            [$productId, $productId]
         );
         if (!$feature) {
             error_log("[PlatformDS24] Unbekanntes Produkt: {$productId}");
             return ['status' => 'unknown_product', 'product_id' => $productId];
         }
+
+        $isUpgradePurchase = ((string)$feature->digistore_product_id_upgrade === $productId);
 
         $user = $this->db->queryOne(
             "SELECT id, tenant_id, email, first_name, last_name, active_webapp_id, role
@@ -188,16 +178,18 @@ class PlatformDigistoreController
                 $data
             );
 
-            error_log("[PlatformDS24] ✓ Feature '{$feature->feature_key}' fuer User {$user->id} / Webapp {$webappId} aktiviert (Order: {$orderId})");
+            $purchaseType = $isUpgradePurchase ? 'UPGRADE' : 'REGULAR';
+            error_log("[PlatformDS24] {$purchaseType} Feature '{$feature->feature_key}' fuer User {$user->id} / Webapp {$webappId} aktiviert (Order: {$orderId})");
 
             $this->sendConfirmationMail($user, $feature, $orderId, $amount);
 
             return [
-                'status'    => 'granted',
-                'feature'   => $feature->feature_key,
-                'user_id'   => (int)$user->id,
-                'webapp_id' => $webappId,
-                'service'   => $res,
+                'status'          => 'granted',
+                'feature'         => $feature->feature_key,
+                'purchase_type'   => $isUpgradePurchase ? 'upgrade' : 'regular',
+                'user_id'         => (int)$user->id,
+                'webapp_id'       => $webappId,
+                'service'         => $res,
             ];
         } catch (\Throwable $e) {
             error_log("[PlatformDS24] registerPurchase Fehler: " . $e->getMessage());
