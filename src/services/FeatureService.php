@@ -1,7 +1,10 @@
 <?php
 /**
- * glulando.de - Feature Service v1.3
+ * glulando.de - Feature Service v1.4
  *
+ * v1.4: + Purchase-Hook fuer sales_agent ruft SalesAgentActivationService
+ *         auf (seeded 7 Tools + aktiviert Agent). Ebenso bei setFlag mit
+ *         source=superadmin/lifetime wenn feature=sales_agent.
  * v1.3: + backfillPastLaunches() - Bugfixes:
  *         * Prueft jetzt "wurde tatsaechlich ausgerollt?" via feature_flags
  *           (source IN 'superadmin','digistore','lifetime') statt
@@ -33,6 +36,11 @@ class FeatureService
 
     /** Sources die einen Rollout signalisieren */
     private const ROLLOUT_SOURCES = ['superadmin', 'digistore', 'lifetime'];
+
+    /** Features mit Aktivierungs-Seiteneffekten (Tools seeden, Agent-Config, ...) */
+    private const ACTIVATION_HOOKS = [
+        'sales_agent' => SalesAgentActivationService::class,
+    ];
 
     public function __construct()
     {
@@ -104,6 +112,35 @@ class FeatureService
             [$webappId, $featureKey, (int)$enabled, $source,
              $actorUserId ?: null, $orderId]
         );
+
+        // v1.4: Aktivierungs-Hook ausfuehren (seeded Tools, etc.)
+        if ($enabled && isset(self::ACTIVATION_HOOKS[$featureKey])) {
+            $this->runActivationHook($featureKey, $webappId, true);
+        } elseif (!$enabled && isset(self::ACTIVATION_HOOKS[$featureKey])) {
+            $this->runActivationHook($featureKey, $webappId, false);
+        }
+    }
+
+    /**
+     * v1.4: Ruft den Aktivierungs-Hook fuer ein Feature auf.
+     * Fehler werden geloggt aber nicht propagiert (Purchase soll nicht
+     * fehlschlagen nur weil Tool-Seeding crashed).
+     */
+    private function runActivationHook(string $featureKey, int $webappId, bool $activate): void
+    {
+        $serviceClass = self::ACTIVATION_HOOKS[$featureKey] ?? null;
+        if (!$serviceClass || !class_exists($serviceClass)) return;
+
+        try {
+            $svc = new $serviceClass();
+            if ($activate && method_exists($svc, 'activateFor')) {
+                $svc->activateFor($webappId);
+            } elseif (!$activate && method_exists($svc, 'deactivateFor')) {
+                $svc->deactivateFor($webappId);
+            }
+        } catch (\Throwable $e) {
+            error_log("[FeatureService] Activation-Hook failed for {$featureKey} on webapp {$webappId}: " . $e->getMessage());
+        }
     }
 
     public function registerPurchase(int $webappId, int $tenantId, string $featureKey,
@@ -132,6 +169,7 @@ class FeatureService
             return ['status' => 'lifetime_granted', 'tenant_id' => $tenantId];
         }
 
+        // setFlag triggert automatisch den ACTIVATION_HOOK falls vorhanden
         $this->setFlag($webappId, $featureKey, true, 'digistore', 0, $orderId);
         return ['status' => 'feature_granted', 'feature' => $featureKey];
     }
