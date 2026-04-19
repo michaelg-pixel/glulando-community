@@ -30,25 +30,25 @@ h1 span{color:#e8c97a}
 .stat{background:#161616;padding:18px 10px;text-align:center}
 .stat strong{display:block;font-size:22px;font-weight:900;color:#e8c97a;letter-spacing:-.5px}
 .stat span{font-size:11px;color:#b4b4b4;margin-top:3px;display:block;line-height:1.35;font-weight:500}
-
 .quote{background:linear-gradient(135deg,#e8c97a18,#e8c97a05);border:1px solid #e8c97a40;border-radius:14px;padding:28px 22px 22px;margin:36px 0 0;position:relative}
 .quote::before{content:"\201C";position:absolute;top:-2px;left:14px;font-size:64px;color:#e8c97a;font-family:Georgia,serif;line-height:1;opacity:.5}
 .quote p{font-size:15.5px;color:#f0ede8;line-height:1.6;font-weight:500;position:relative}
 .quote p b{color:#e8c97a;font-weight:800}
-
 .video-ph{position:relative;aspect-ratio:16/9;background:linear-gradient(135deg,#1a1a1a,#0f0f0f);border:1px dashed #3a3a3a;border-radius:14px;overflow:hidden;margin-bottom:14px;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:10px;cursor:pointer;transition:border-color .2s}
 .video-ph:hover{border-color:#e8c97a}
 .video-ph .play{width:58px;height:58px;border-radius:50%;background:#e8c97a;display:flex;align-items:center;justify-content:center;color:#0f0f0f;font-size:22px;box-shadow:0 8px 24px rgba(232,201,122,.25)}
 .video-ph .play::before{content:"";border-left:14px solid #0f0f0f;border-top:9px solid transparent;border-bottom:9px solid transparent;margin-left:4px}
 .video-ph .cap{font-size:13px;color:#b4b4b4;font-weight:600;text-align:center;padding:0 20px}
 .video-note{font-size:11px;color:#888;text-align:center;margin-bottom:20px;font-style:italic}
-
-.screens{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:22px}
-.screen{aspect-ratio:3/4;background:linear-gradient(135deg,#1a1a1a,#0f0f0f);border:1px dashed #3a3a3a;border-radius:10px;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:6px;padding:10px;text-align:center}
-.screen-ico{font-size:22px}
-.screen-cap{font-size:10.5px;color:#b4b4b4;font-weight:600;line-height:1.3}
-
-/* Timeline */
+.feats{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-bottom:22px}
+.feat{background:#161616;border:1px solid #2e2e2e;border-radius:10px;padding:13px 14px}
+.feat-ico{font-size:20px;margin-bottom:6px;display:block;line-height:1}
+.feat b{display:block;font-size:13px;font-weight:800;color:#f0ede8;margin-bottom:2px;line-height:1.25}
+.feat span{font-size:11.5px;color:#a0a0a0;line-height:1.4;display:block}
+.feat.hl{grid-column:span 2;background:linear-gradient(135deg,#e8c97a20,#e8c97a08);border-color:#e8c97a60;padding:16px 18px}
+.feat.hl .feat-ico{font-size:26px}
+.feat.hl b{color:#e8c97a;font-size:15px;margin-bottom:5px}
+.feat.hl span{color:#d0d0d0;font-size:12.5px;line-height:1.55}
 .timeline{position:relative;padding-left:28px;margin-top:8px}
 .timeline::before{content:"";position:absolute;left:9px;top:6px;bottom:6px;width:2px;background:linear-gradient(to bottom,#e8c97a,#e8c97a22)}
 .phase{position:relative;margin-bottom:26px}
@@ -61,15 +61,11 @@ h1 span{color:#e8c97a}
 .phase-item{display:flex;gap:9px;font-size:13px;color:#c0c0c0;line-height:1.5}
 .phase-item b{color:#f0ede8;font-weight:700}
 .phase-item .arr{color:#e8c97a;flex-shrink:0;font-weight:900}
-
-/* No-Brainer Grid */
 .nobrainer{display:flex;flex-direction:column;gap:10px}
 .nb{background:#161616;border:1px solid #2e2e2e;border-radius:12px;padding:15px 17px}
 .nb h3{font-size:14.5px;font-weight:800;color:#e8c97a;margin-bottom:5px;display:flex;align-items:center;gap:8px}
 .nb h3 .nb-ico{font-size:16px}
 .nb p{font-size:13px;color:#c0c0c0;line-height:1.55}
-
-/* Upsells */
 .upsells{display:flex;flex-direction:column;gap:8px;margin-bottom:14px}
 .upsell{background:#161616;border:1px solid #2e2e2e;border-radius:12px;padding:14px 16px;display:flex;justify-content:space-between;align-items:center;gap:12px}
 .upsell-l{flex:1;min-width:0}
@@ -80,14 +76,12 @@ h1 span{color:#e8c97a}
 .upsell-r em{font-size:10.5px;color:#888;font-style:normal;text-transform:uppercase;letter-spacing:.4px}
 .upsell-sum{background:#e8c97a12;border:1px solid #e8c97a40;border-radius:12px;padding:14px 16px;text-align:center;font-size:13.5px;color:#f0ede8;font-weight:600}
 .upsell-sum b{color:#e8c97a;font-size:17px;display:block;margin-top:2px}
-
 .steps{display:flex;flex-direction:column;margin-bottom:24px}
 .step{display:flex;gap:16px;padding:18px 0;border-bottom:1px solid #1e1e1e}
 .step:last-child{border:none}
 .step-num{width:32px;height:32px;border-radius:50%;border:1.5px solid #e8c97a;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;color:#e8c97a;flex-shrink:0;margin-top:2px}
 .step h3{font-size:15px;font-weight:700;color:#f0ede8;margin-bottom:3px}
 .step p{font-size:13.5px;color:#b4b4b4;line-height:1.55}
-
 .form-wrap{background:#161616;border:1px solid #2e2e2e;border-radius:18px;padding:28px 22px;margin-bottom:32px;scroll-margin-top:20px}
 .form-wrap h2{font-size:22px;font-weight:900;margin-bottom:4px}
 .form-wrap .hint{font-size:13px;color:#b4b4b4;margin-bottom:22px}
@@ -153,12 +147,10 @@ footer a{margin:0 4px}
   <a href="#form" class="cta-inline">Jetzt Partner-Link sichern &rarr;</a>
 </div>
 
-<!-- KEY QUOTE -->
 <div class="quote">
   <p>Wir verkaufen kein Tool &mdash; <b>wir bauen ein Imperium.</b> Du schickst die Leads in unsere kostenlose Community &mdash; unsere KI-Agents &uuml;bernehmen das Nurturing, das Coaching und das Closing. <b>Deine ID bleibt f&uuml;r immer im System gespeichert.</b></p>
 </div>
 
-<!-- VIDEO 1 -->
 <div class="sec">
   <span class="sec-lbl">In 90 Sekunden verstehen</span>
   <h2>Das ist Glulando.</h2>
@@ -167,15 +159,27 @@ footer a{margin:0 4px}
   <p class="video-note">&uuml; Dauer ca. 90 Sek. &middot; Ton empfohlen</p>
 </div>
 
-<!-- SOFTWARE -->
+<!-- FEATURES -->
 <div class="sec">
-  <span class="sec-lbl">Blick in die Software</span>
-  <h2>Echtes Produkt. Keine Luft.</h2>
-  <p class="lead">Das bekommen deine Kontakte nach dem Kauf wirklich in die Hand:</p>
-  <div class="screens">
-    <div class="screen"><div class="screen-ico">&#128187;</div><div class="screen-cap">Admin-<br>Dashboard</div></div>
-    <div class="screen"><div class="screen-ico">&#128172;</div><div class="screen-cap">12 KI-<br>Experten</div></div>
-    <div class="screen"><div class="screen-ico">&#127909;</div><div class="screen-cap">Kurs-<br>Player</div></div>
+  <span class="sec-lbl">Was im Paket steckt</span>
+  <h2>11 Features. Ein Imperium.</h2>
+  <p class="lead">Das bekommt der K&auml;ufer nach dem Kauf wirklich &mdash; kein Vaporware, alles live:</p>
+  <div class="feats">
+    <div class="feat hl">
+      <span class="feat-ico">&#127873;</span>
+      <b>Member-empfiehlt-Member &mdash; viraler Multiplikator</b>
+      <span>Jeder Kunde hat ein eingebautes Empfehlungsprogramm: Members sammeln Punkte und schalten damit Premium-Kurse frei. F&uuml;r dich als Partner: mehr aktive Community = mehr Upsells = mehr Provision &mdash; automatisch.</span>
+    </div>
+    <div class="feat"><span class="feat-ico">&#127912;</span><b>Page Builder</b><span>Drag &amp; Drop, 18+ Elemente</span></div>
+    <div class="feat"><span class="feat-ico">&#128260;</span><b>Funnel Builder</b><span>Komplette Sales-Funnels</span></div>
+    <div class="feat"><span class="feat-ico">&#128203;</span><b>SmartCRM</b><span>KI-Lead-Scoring &amp; Pipeline</span></div>
+    <div class="feat"><span class="feat-ico">&#129504;</span><b>KI-Experten pro Nische</b><span>Spezialisierte Agents, 15+ Branchen</span></div>
+    <div class="feat"><span class="feat-ico">&#128101;</span><b>Gruppencoaching-Agent</b><span>KI moderiert Live-Gruppen 24/7</span></div>
+    <div class="feat"><span class="feat-ico">&#10024;</span><b>ContentFlow</b><span>KI-Content-Kalender &amp; Posts</span></div>
+    <div class="feat"><span class="feat-ico">&#9889;</span><b>KI-Kurs-Autopilot</b><span>Videokurse in Minuten</span></div>
+    <div class="feat"><span class="feat-ico">&#127984;</span><b>Lounge-Funnel</b><span>Exklusive Community-Phase</span></div>
+    <div class="feat"><span class="feat-ico">&#127909;</span><b>Webinar &amp; VSL Wizard</b><span>Automatisch generiert mit KI</span></div>
+    <div class="feat"><span class="feat-ico">&#127942;</span><b>Gamification &amp; Zertifikate</b><span>Punkte, Badges, Levels</span></div>
   </div>
   <div class="video-ph"><div class="play"></div><div class="cap">Live-Walkthrough &mdash; Platzhalter<br><span style="opacity:.7">(Screen-Recording kommt)</span></div></div>
 </div>
@@ -230,7 +234,6 @@ footer a{margin:0 4px}
   </div>
 </div>
 
-<!-- NO-BRAINER -->
 <div class="sec">
   <span class="sec-lbl">Warum Glulando f&uuml;r dich ein No-Brainer ist</span>
   <h2>5 Gr&uuml;nde, die den Unterschied machen.</h2>
@@ -244,7 +247,6 @@ footer a{margin:0 4px}
   </div>
 </div>
 
-<!-- UPSELLS -->
 <div class="sec">
   <span class="sec-lbl">Deine Provisionen im Funnel</span>
   <h2>Hauptkauf + 4 Upsells.</h2>
@@ -259,7 +261,6 @@ footer a{margin:0 4px}
   <div class="upsell-sum">M&ouml;gliches Maximum pro K&auml;ufer<b>560&euro; &mdash; bei vollst&auml;ndigem Funnel-Abschluss</b></div>
 </div>
 
-<!-- STEPS -->
 <div class="sec">
   <span class="sec-lbl">So einfach</span>
   <h2>In 3 Schritten zu deiner Provision.</h2>
@@ -270,7 +271,6 @@ footer a{margin:0 4px}
   </div>
 </div>
 
-<!-- FORM -->
 <div class="form-wrap" id="form">
   <h2>Jetzt Affiliate-Link sichern</h2>
   <p class="hint">Nur einmal eintragen &mdash; deine ID ist ab sofort aktiv.</p>
@@ -281,7 +281,6 @@ footer a{margin:0 4px}
   <button class="btn-main" id="submitBtn" onclick="doSubmit()">Meinen Partner-Link generieren &rarr;</button>
 </div>
 
-<!-- RESULT -->
 <div class="result" id="resultWrap">
   <div class="result-check">&#10003;</div>
   <h2>Dein Link ist aktiv!</h2>
@@ -295,7 +294,7 @@ footer a{margin:0 4px}
   </div>
 </div>
 
-</div><!-- /wrap -->
+</div>
 
 <footer>glulando.de &mdash; <a href="/legal/impressum">Impressum</a> &middot; <a href="/legal/datenschutz">Datenschutz</a> &middot; <a href="#" onclick="showCookie();return false">Cookies</a></footer>
 
