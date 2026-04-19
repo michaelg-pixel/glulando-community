@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Sales Reply Service v2.4
+ * glulando.de — Sales Reply Service v2.5
+ * v2.5: + SalesReplyPushNotifier — dedizierter Push mit Consent-Check + Dedup
  * v2.4: + SalesGuardService Integration (Kill-Switch, Opt-out, Rate-Limit, Cooldown)
  * v2.3: + Max 2 AI-Replies pro Post | Reply wird von zufaelligem Fake-Expert gepostet
  * v2.2: FIX — Endlos-Loop-Guard: kein Reply wenn AI-Reply <24h ohne User-Reaktion
@@ -169,6 +170,16 @@ class SalesReplyService
 
         if ($commentId) {
             try { (new CommentNotificationService())->notify($postId, $commentId, $coachName, (int)$admin->id); } catch (\Throwable $e) {}
+
+            // v2.5: Dedizierter Sales-Push (Consent-aware + Dedup)
+            try {
+                (new SalesReplyPushNotifier())->sendReplyPush(
+                    $wid, $postId, $commentId, $memberId, $coachName, $reply, $courseId
+                );
+            } catch (\Throwable $e) {
+                error_log("[SalesReply] Push failed: " . $e->getMessage());
+            }
+
             $this->db->insert(
                 "INSERT INTO sales_reply_conversions (webapp_id, user_id, course_id, reply_comment_id, checkout_url, hook_type, source, created_at) VALUES (?, ?, ?, ?, ?, ?, 'community_reply', NOW())",
                 [$wid, $memberId, $courseId, $commentId, $checkoutUrl, $this->extractHookType($hook)]
