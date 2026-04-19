@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — Public Routes v6.6
+ * glulando — Public Routes v6.7
+ * v6.7: + Mailjet Kontaktliste 10583489 (Affiliate Partner) bei Preregistration
  * v6.6: + Mailjet Bestaetigung nach Affiliate Preregistration
  * v6.5: + POST /api/v1/affiliate/preregister (Affiliate Partner Preregistration)
  * v6.4: + Platform Digistore24 Webhook fuer Feature-Kaeufe (Phase 6)
@@ -121,7 +122,7 @@ return function ($router) {
     $router->get('/api/v1/booking/verify-payment', [BookingPaymentController::class, 'verifyPayment']);
     $router->post('/api/v1/booking/{id}/cancel', [BookingController::class, 'bookingCancel']);
 
-    // v6.5/v6.6: Affiliate Partner Preregistration + Mailjet-Bestaetigung
+    // v6.5-6.7: Affiliate Partner Preregistration + Mailjet Mail + Kontaktliste 10583489
     $router->post('/api/v1/affiliate/preregister', function() {
         $body  = json_decode(file_get_contents('php://input'), true) ?? [];
         $name  = trim($body['name'] ?? '');
@@ -137,7 +138,7 @@ return function ($router) {
 
         $db = \Glulando\Core\Database::getInstance();
 
-        // Bereits registriert? → Link zurückgeben, keine neue Mail
+        // Bereits registriert? Link zurueckgeben, keine neue Mail
         $existing = $db->queryOne("SELECT id, promo_link FROM affiliate_preregistrations WHERE digistore_id = ?", [$dsid]);
         if ($existing) {
             \Glulando\Core\Response::success(['promo_link' => $existing->promo_link, 'already_registered' => true]);
@@ -152,13 +153,20 @@ return function ($router) {
             [$name, $email, $dsid, $promoLink, $ip]
         );
 
-        // v6.6: Bestaetigungs-Mail via Mailjet
+        // v6.7: Mailjet Kontaktliste 10583489 "Glulando Affiliate Partner"
+        try {
+            $contact = new \Glulando\Services\MailjetContactService();
+            $contact->addToList($email, $name, '', 10583489, 'addnoforce');
+        } catch (\Throwable $e) {
+            error_log('Affiliate Kontaktliste Fehler: ' . $e->getMessage());
+        }
+
+        // v6.6: Bestaetigungs-Mail
         try {
             $mail = new \Glulando\Services\MailService();
             $mail->sendAffiliateConfirmation($email, $name, $dsid, $promoLink);
         } catch (\Throwable $e) {
             error_log('Affiliate Mail Fehler: ' . $e->getMessage());
-            // Mail-Fehler blockiert nicht den Erfolg
         }
 
         \Glulando\Core\Response::success(['promo_link' => $promoLink, 'already_registered' => false]);
