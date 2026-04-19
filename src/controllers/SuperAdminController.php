@@ -1,12 +1,12 @@
 <?php
 /**
- * glulando.de — SuperAdmin Controller v4.9
+ * glulando.de — SuperAdmin Controller v4.9.1
  *
+ * v4.9.1: FIX SQL-Syntax (Multiline-Queries → einzeilig, manual → manual_count)
  * v4.9: dashboard() liefert payment_methods + digistore health-stats
  *       tenants() liefert digistore_order_id, stripe_customer_id, lifetime_granted_at
  * v4.8: tenants() enthält push_subs + own_api_count (BYOK-Flag)
  * v4.7: tenants() enthält promo_code (Referral-Link) aus affiliates
- * v4.6: Fix Router-Kompatibilität — alle Methoden nutzen array $params
  */
 
 namespace Glulando\Controllers;
@@ -56,20 +56,10 @@ class SuperAdminController
         $eng = $this->db->query("SELECT (SELECT COUNT(*) FROM chat_messages WHERE created_at >= DATE_SUB(NOW(), INTERVAL 24 HOUR)) as messages_24h, (SELECT COUNT(*) FROM posts WHERE created_at >= DATE_SUB(NOW(), INTERVAL 24 HOUR)) as posts_24h, (SELECT COUNT(*) FROM comments WHERE created_at >= DATE_SUB(NOW(), INTERVAL 24 HOUR)) as comments_24h");
         $cs = $this->db->query("SELECT COALESCE(SUM(balance),0) as total_balance, COUNT(*) as total_webapps, SUM(CASE WHEN balance < 50 THEN 1 ELSE 0 END) as low_credit_webapps, SUM(CASE WHEN balance = 0 THEN 1 ELSE 0 END) as zero_credit_webapps FROM webapp_credits");
         $ot = $this->db->query("SELECT COUNT(*) as cnt FROM support_tickets WHERE status IN ('open','in_progress')");
-        // v4.9: Payment-Method Breakdown
-        $pm = $this->db->query("SELECT 
-            COUNT(CASE WHEN digistore_order_id IS NOT NULL AND digistore_order_id != '' THEN 1 END) as digistore,
-            COUNT(CASE WHEN stripe_customer_id IS NOT NULL AND stripe_customer_id != '' THEN 1 END) as stripe,
-            COUNT(CASE WHEN lifetime_granted_at IS NOT NULL THEN 1 END) as lifetime,
-            COUNT(CASE WHEN (digistore_order_id IS NULL OR digistore_order_id='') AND (stripe_customer_id IS NULL OR stripe_customer_id='') AND lifetime_granted_at IS NULL THEN 1 END) as manual
-          FROM tenants WHERE id != 1");
-        // v4.9: Digistore-Webhook Health
-        $dh = $this->db->query("SELECT 
-            COUNT(*) as total_events,
-            SUM(CASE WHEN created_at >= DATE_SUB(NOW(),INTERVAL 30 DAY) THEN 1 ELSE 0 END) as events_30d,
-            SUM(CASE WHEN created_at >= DATE_SUB(NOW(),INTERVAL 7 DAY) THEN 1 ELSE 0 END) as events_7d,
-            MAX(created_at) as last_event_at
-          FROM audit_log WHERE action='digistore24_ipn'");
+        // v4.9.1: Payment-Method Breakdown (einzeilig, manual_count statt manual)
+        $pm = $this->db->query("SELECT COUNT(CASE WHEN digistore_order_id IS NOT NULL AND digistore_order_id != '' THEN 1 END) as digistore, COUNT(CASE WHEN stripe_customer_id IS NOT NULL AND stripe_customer_id != '' THEN 1 END) as stripe, COUNT(CASE WHEN lifetime_granted_at IS NOT NULL THEN 1 END) as lifetime, COUNT(CASE WHEN (digistore_order_id IS NULL OR digistore_order_id='') AND (stripe_customer_id IS NULL OR stripe_customer_id='') AND lifetime_granted_at IS NULL THEN 1 END) as manual_count FROM tenants WHERE id != 1");
+        // v4.9.1: Digistore-Webhook Health
+        $dh = $this->db->query("SELECT COUNT(*) as total_events, SUM(CASE WHEN created_at >= DATE_SUB(NOW(),INTERVAL 30 DAY) THEN 1 ELSE 0 END) as events_30d, SUM(CASE WHEN created_at >= DATE_SUB(NOW(),INTERVAL 7 DAY) THEN 1 ELSE 0 END) as events_7d, MAX(created_at) as last_event_at FROM audit_log WHERE action='digistore24_ipn'");
         Response::success(['tenants'=>$ts[0]??null,'webapps'=>(int)($wc[0]->cnt??0),'users'=>['total'=>(int)($uc[0]->cnt??0),'active_7d'=>(int)($au[0]->cnt??0)],'revenue'=>['mrr'=>$mrr,'arr'=>$mrr*12],'engagement'=>$eng[0]??null,'credits'=>$cs[0]??null,'open_tickets'=>(int)($ot[0]->cnt??0),'payment_methods'=>$pm[0]??null,'digistore_health'=>$dh[0]??null]);
     }
 
@@ -83,21 +73,7 @@ class SuperAdminController
         if ($search) { $where[] = "(t.name LIKE ? OR t.subdomain LIKE ? OR u.email LIKE ?)"; $p = array_merge($p, ["%{$search}%","%{$search}%","%{$search}%"]); }
         if ($status) { $where[] = "t.status = ?"; $p[] = $status; }
         $wc = !empty($where) ? "WHERE ".implode(' AND ',$where) : '';
-        $tenants = $this->db->query(
-            "SELECT t.id,t.name,t.subdomain,t.plan,t.plan_billing,t.member_limit,t.monthly_price_eur,
-                    t.subscription_status,t.status,t.created_at,t.contract_signed_at,t.tos_accepted_at,
-                    t.next_billing_date,t.digistore_order_id,t.stripe_customer_id,t.lifetime_granted_at,
-                    u.id as owner_user_id,u.email,u.first_name,u.last_name,u.last_login_at,
-                    (SELECT COUNT(*) FROM users WHERE tenant_id=t.id AND role NOT IN('admin','superadmin')) as member_count,
-                    (SELECT COUNT(*) FROM webapps WHERE tenant_id=t.id) as webapp_count,
-                    COALESCE((SELECT SUM(wc2.balance) FROM webapp_credits wc2 JOIN webapps w2 ON w2.id=wc2.webapp_id WHERE w2.tenant_id=t.id),0) as total_credits,
-                    (SELECT COUNT(*) FROM push_subscriptions ps JOIN users u2 ON u2.id=ps.user_id WHERE u2.tenant_id=t.id) as push_subs,
-                    (SELECT COUNT(*) FROM webapp_api_integrations wai JOIN webapps w3 ON w3.id=wai.webapp_id WHERE w3.tenant_id=t.id AND wai.api_key_enc IS NOT NULL AND wai.api_key_enc != '') as own_api_count,
-                    (SELECT a.promo_code FROM affiliates a WHERE a.user_id = t.owner_user_id AND a.status = 'active' LIMIT 1) as promo_code
-             FROM tenants t LEFT JOIN users u ON u.id=t.owner_user_id {$wc}
-             ORDER BY t.created_at DESC LIMIT 200",
-            $p
-        );
+        $tenants = $this->db->query("SELECT t.id,t.name,t.subdomain,t.plan,t.plan_billing,t.member_limit,t.monthly_price_eur,t.subscription_status,t.status,t.created_at,t.contract_signed_at,t.tos_accepted_at,t.next_billing_date,t.digistore_order_id,t.stripe_customer_id,t.lifetime_granted_at,u.id as owner_user_id,u.email,u.first_name,u.last_name,u.last_login_at,(SELECT COUNT(*) FROM users WHERE tenant_id=t.id AND role NOT IN('admin','superadmin')) as member_count,(SELECT COUNT(*) FROM webapps WHERE tenant_id=t.id) as webapp_count,COALESCE((SELECT SUM(wc2.balance) FROM webapp_credits wc2 JOIN webapps w2 ON w2.id=wc2.webapp_id WHERE w2.tenant_id=t.id),0) as total_credits,(SELECT COUNT(*) FROM push_subscriptions ps JOIN users u2 ON u2.id=ps.user_id WHERE u2.tenant_id=t.id) as push_subs,(SELECT COUNT(*) FROM webapp_api_integrations wai JOIN webapps w3 ON w3.id=wai.webapp_id WHERE w3.tenant_id=t.id AND wai.api_key_enc IS NOT NULL AND wai.api_key_enc != '') as own_api_count,(SELECT a.promo_code FROM affiliates a WHERE a.user_id = t.owner_user_id AND a.status = 'active' LIMIT 1) as promo_code FROM tenants t LEFT JOIN users u ON u.id=t.owner_user_id {$wc} ORDER BY t.created_at DESC LIMIT 200", $p);
         Response::success(['tenants' => $tenants]);
     }
 
@@ -268,9 +244,6 @@ class SuperAdminController
         } catch (\Throwable $e) { error_log("Tenant notify: ".$e->getMessage()); }
     }
 
-    // ═══════════════════════════════════════════════════
-    // WEBAPPS
-    // ═══════════════════════════════════════════════════
     public function webapps(array $params = []): void
     {
         $search = $_GET['search'] ?? null; $where = []; $p = [];
@@ -298,9 +271,6 @@ class SuperAdminController
         Response::success(['message'=>"'{$f}' ".($en?'an':'aus')."."]);
     }
 
-    // ═══════════════════════════════════════════════════
-    // VERTRAEGE
-    // ═══════════════════════════════════════════════════
     public function contracts(array $params = []): void
     {
         $contracts = $this->db->query("SELECT c.*,t.name as tenant_name,u.email as signed_by_email,u.first_name,u.last_name FROM contracts c JOIN tenants t ON t.id=c.tenant_id LEFT JOIN users u ON u.id=c.signed_by_user_id ORDER BY c.created_at DESC LIMIT 100");
@@ -319,9 +289,6 @@ class SuperAdminController
         Response::success(['message'=>count($tenants)." Erinnerungen."]);
     }
 
-    // ═══════════════════════════════════════════════════
-    // CREDITS
-    // ═══════════════════════════════════════════════════
     public function creditsOverview(array $params = []): void
     {
         $credits = $this->db->query("SELECT w.id as webapp_id,w.name as webapp_name,w.subdomain as slug,t.name as tenant_name,COALESCE(wc.balance,0) as balance,COALESCE((SELECT SUM(ABS(amount)) FROM credit_transactions WHERE webapp_id=w.id AND type='usage' AND created_at>=DATE_SUB(NOW(),INTERVAL 30 DAY)),0) as usage_30d FROM webapps w JOIN tenants t ON t.id=w.tenant_id LEFT JOIN webapp_credits wc ON wc.webapp_id=w.id ORDER BY wc.balance ASC LIMIT 200");
@@ -343,9 +310,6 @@ class SuperAdminController
         Response::success(['message'=>($amt>0?"+{$amt}":$amt)." Credits",'new_balance'=>(int)($bal[0]->balance??0)]);
     }
 
-    // ═══════════════════════════════════════════════════
-    // EINSTELLUNGEN
-    // ═══════════════════════════════════════════════════
     public function settings(array $params = []): void
     {
         $rows = $this->db->query("SELECT * FROM platform_settings ORDER BY `key` ASC");
@@ -371,9 +335,6 @@ class SuperAdminController
         Response::success(['maintenance_mode'=>$on]);
     }
 
-    // ═══════════════════════════════════════════════════
-    // AUDIT + SUCHE
-    // ═══════════════════════════════════════════════════
     public function auditLog(array $params = []): void
     {
         $page = max(1,(int)($_GET['page']??1)); $limit = 50; $offset = ($page-1)*$limit;
