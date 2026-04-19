@@ -1,5 +1,6 @@
 /**
- * admin-layout-rail.js v1.7
+ * admin-layout-rail.js v1.8
+ * v1.8: + /admin/legal Rechtliches-Eintrag (Shield-Icon) vor Einstellungen
  * v1.7: + Community-Eintrag im Rail → /dashboard
  * v1.6: +Tools nach VSLs, +Coach-Profil nach Branding
  * v1.5: +Webinare Eintrag nach Kurse
@@ -20,6 +21,7 @@ var SVG_WEBINAR='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stro
 var SVG_TOOLS='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M14.7 6.3a1 1 0 000 1.4l1.6 1.6a1 1 0 001.4 0l3.77-3.77a6 6 0 01-7.94 7.94l-6.91 6.91a2.12 2.12 0 01-3-3l6.91-6.91a6 6 0 017.94-7.94l-3.76 3.76z"/></svg>';
 var SVG_TROPHY='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 9H4.5a2.5 2.5 0 010-5H6"/><path d="M18 9h1.5a2.5 2.5 0 000-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0012 0V2z"/></svg>';
 var SVG_COMMUNITY='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg>';
+var SVG_LEGAL='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 2L4 6v6c0 5 3.5 9.5 8 10 4.5-.5 8-5 8-10V6l-8-4z"/><path d="M9 12l2 2 4-4"/></svg>';
 
 var NAV=[
  {p:'/admin/home',i:'home',l:'Home'},
@@ -42,6 +44,7 @@ var NAV=[
  {p:'/admin/integrations',i:'plug',l:'Integrationen'},
  {p:'/admin/credits',i:'credit',l:'Credits'},
  {p:'/admin/referral',i:'share',l:'Affiliate'},
+ {p:'/admin/legal',i:'_legal',l:'Rechtliches'},
  {p:'/admin/settings',i:'settings',l:'Einstellungen'}
 ];
 
@@ -55,6 +58,7 @@ function ico(k){
  if(k==='_tools')return SVG_TOOLS;
  if(k==='_trophy')return SVG_TROPHY;
  if(k==='_community')return SVG_COMMUNITY;
+ if(k==='_legal')return SVG_LEGAL;
  return(typeof Icons!=='undefined'&&Icons[k])||'';
 }
 function isA(){var p=location.pathname;return p==='/admin'||p.startsWith('/admin/')||p==='/dashboard'||p.startsWith('/posts/');}
