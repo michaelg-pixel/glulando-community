@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — Admin Core Routes v2.7
+ * glulando — Admin Core Routes v2.8
+ * v2.8: + /legal/status + /legal/avv-pdf (AdminLegalController) — AVV-Signatur-Nachweis + PDF-Download
  * v2.7: + /ai-models (AdminAiModelController) — listet verfuegbare KI-Models basierend auf Keys
  * v2.6: + digistore/products-list (Produkte von DS24 API abrufen)
  * v2.5: addMember + addMemberInfo via MemberAddController (Community-Auswahl + Membership)
@@ -31,6 +32,7 @@ use Glulando\Controllers\KiAutoTaskController;
 use Glulando\Controllers\CoachProfileController;
 use Glulando\Controllers\CoachAvatarGenController;
 use Glulando\Controllers\DigistoreProductsController;
+use Glulando\Controllers\AdminLegalController;
 
 return function ($r) {
     $r->get('/intelligence', [AdminIntelligenceController::class, 'analyze']);
@@ -38,6 +40,10 @@ return function ($r) {
     $r->get('/home-insights', [AdminHomeInsightsController::class, 'index']);
     $r->get('/home-insights/sparklines', [AdminHomeInsightsController::class, 'sparklines']);
     $r->get('/home-insights/online', [AdminHomeInsightsController::class, 'online']);
+
+    // v2.8: Legal (AVV + Signierungs-Nachweis)
+    $r->get('/legal/status', [AdminLegalController::class, 'status']);
+    $r->get('/legal/avv-pdf', [AdminLegalController::class, 'avvPdf']);
 
     // v2.7: KI-Model Discovery (verfuegbare Models basierend auf eingetragenen API-Keys)
     $r->get('/ai-models', [AdminAiModelController::class, 'list']);
