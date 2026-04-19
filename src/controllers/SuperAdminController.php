@@ -1,7 +1,8 @@
 <?php
 /**
- * glulando.de — SuperAdmin Controller v4.7
+ * glulando.de — SuperAdmin Controller v4.8
  *
+ * v4.8: tenants() enthält push_subs + own_api_count (BYOK-Flag)
  * v4.7: tenants() enthält promo_code (Referral-Link) aus affiliates
  * v4.6: Fix Router-Kompatibilität — alle Methoden nutzen array $params
  * v4.5: + deleteTenant, impersonate gibt subdomain zurück
@@ -71,10 +72,13 @@ class SuperAdminController
         $tenants = $this->db->query(
             "SELECT t.id,t.name,t.subdomain,t.plan,t.plan_billing,t.member_limit,t.monthly_price_eur,
                     t.subscription_status,t.status,t.created_at,t.contract_signed_at,t.tos_accepted_at,
-                    u.email,u.first_name,u.last_name,u.last_login_at,
+                    t.next_billing_date,
+                    u.id as owner_user_id,u.email,u.first_name,u.last_name,u.last_login_at,
                     (SELECT COUNT(*) FROM users WHERE tenant_id=t.id AND role NOT IN('admin','superadmin')) as member_count,
                     (SELECT COUNT(*) FROM webapps WHERE tenant_id=t.id) as webapp_count,
                     COALESCE((SELECT SUM(wc2.balance) FROM webapp_credits wc2 JOIN webapps w2 ON w2.id=wc2.webapp_id WHERE w2.tenant_id=t.id),0) as total_credits,
+                    (SELECT COUNT(*) FROM push_subscriptions ps JOIN users u2 ON u2.id=ps.user_id WHERE u2.tenant_id=t.id) as push_subs,
+                    (SELECT COUNT(*) FROM webapp_api_integrations wai JOIN webapps w3 ON w3.id=wai.webapp_id WHERE w3.tenant_id=t.id AND wai.api_key_enc IS NOT NULL AND wai.api_key_enc != '') as own_api_count,
                     (SELECT a.promo_code FROM affiliates a WHERE a.user_id = t.owner_user_id AND a.status = 'active' LIMIT 1) as promo_code
              FROM tenants t LEFT JOIN users u ON u.id=t.owner_user_id {$wc}
              ORDER BY t.created_at DESC LIMIT 200",
@@ -123,7 +127,7 @@ class SuperAdminController
             $ms = new MailService();
             if (!$ms->isConfigured()) { error_log("Welcome-Email: Mailjet nicht konfiguriert"); return; }
             $name = trim("{$fn} {$ln}"); $url = "https://{$sub}.glulando.de/login";
-            $html = "<!DOCTYPE html><html><head><meta charset='utf-8'></head><body style='margin:0;padding:0;background:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,sans-serif;'><table width='100%' cellspacing='0' cellpadding='0' style='background:#f4f4f5;padding:32px 16px;'><tr><td align='center'><table width='560' cellspacing='0' cellpadding='0' style='background:#fff;border-radius:8px;overflow:hidden;'><tr><td style='background:#1E40AF;padding:20px 24px;'><span style='color:#fff;font-size:20px;font-weight:700;'>glulando</span></td></tr><tr><td style='padding:32px 24px;'><h1 style='margin:0 0 16px;font-size:22px;color:#1e293b;'>Willkommen!</h1><div style='font-size:15px;line-height:1.6;color:#475569;'><p>Hallo {$fn},</p><p>dein Account wurde eingerichtet:</p><table style='background:#f8fafc;border-radius:6px;width:100%;margin:16px 0;border-collapse:collapse;'><tr><td style='padding:8px 12px;color:#64748b;'>Community</td><td style='padding:8px 12px;font-weight:600;'><a href='{$url}' style='color:#1E40AF;'>{$sub}.glulando.de</a></td></tr><tr><td style='padding:8px 12px;color:#64748b;'>E-Mail</td><td style='padding:8px 12px;font-weight:600;'>{$email}</td></tr><tr><td style='padding:8px 12px;color:#64748b;'>Passwort</td><td style='padding:8px 12px;font-weight:600;font-family:monospace;'>{$pw}</td></tr><tr><td style='padding:8px 12px;color:#64748b;'>Credits</td><td style='padding:8px 12px;font-weight:600;'>{$cr}</td></tr></table><table cellspacing='0' cellpadding='0' style='margin:24px auto;'><tr><td style='background:#1E40AF;border-radius:6px;padding:14px 28px;'><a href='{$url}' style='color:#fff;text-decoration:none;font-weight:600;font-size:16px;'>Jetzt einloggen</a></td></tr></table><p style='font-size:13px;color:#94a3b8;'>Bitte ändere dein Passwort nach dem ersten Login.</p></div></td></tr><tr><td style='padding:16px 24px;background:#f8fafc;font-size:12px;color:#94a3b8;text-align:center;'>glulando.de</td></tr></table></td></tr></table></body></html>";
+            $html = "<!DOCTYPE html><html><head><meta charset='utf-8'></head><body style='margin:0;padding:0;background:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,sans-serif;'><table width='100%' cellspacing='0' cellpadding='0' style='background:#f4f4f5;padding:32px 16px;'><tr><td align='center'><table width='560' cellspacing='0' cellpadding='0' style='background:#fff;border-radius:8px;overflow:hidden;'><tr><td style='background:#1E40AF;padding:20px 24px;'><span style='color:#fff;font-size:20px;font-weight:700;'>glulando</span></td></tr><tr><td style='padding:32px 24px;'><h1 style='margin:0 0 16px;font-size:22px;color:#1e293b;'>Willkommen!</h1><div style='font-size:15px;line-height:1.6;color:#475569;'><p>Hallo {$fn},</p><p>dein Account wurde eingerichtet:</p><table style='background:#f8fafc;border-radius:6px;width:100%;margin:16px 0;border-collapse:collapse;'><tr><td style='padding:8px 12px;color:#64748b;'>Community</td><td style='padding:8px 12px;font-weight:600;'><a href='{$url}' style='color:#1E40AF;'>{$sub}.glulando.de</a></td></tr><tr><td style='padding:8px 12px;color:#64748b;'>E-Mail</td><td style='padding:8px 12px;font-weight:600;'>{$email}</td></tr><tr><td style='padding:8px 12px;color:#64748b;'>Passwort</td><td style='padding:8px 12px;font-weight:600;font-family:monospace;'>{$pw}</td></tr></table><table cellspacing='0' cellpadding='0' style='margin:24px auto;'><tr><td style='background:#1E40AF;border-radius:6px;padding:14px 28px;'><a href='{$url}' style='color:#fff;text-decoration:none;font-weight:600;font-size:16px;'>Jetzt einloggen</a></td></tr></table><p style='font-size:13px;color:#94a3b8;'>Bitte ändere dein Passwort nach dem ersten Login.</p></div></td></tr><tr><td style='padding:16px 24px;background:#f8fafc;font-size:12px;color:#94a3b8;text-align:center;'>glulando.de</td></tr></table></td></tr></table></body></html>";
             $ms->send($email, $name, 'Willkommen bei glulando — Deine Zugangsdaten', $html);
         } catch (\Throwable $e) { error_log("Welcome-Email fehlgeschlagen: " . $e->getMessage()); }
     }
