@@ -1,6 +1,9 @@
 /**
- * admin-composer-extras.js v5.5
- * v5.5: CTA-Panel responsive: Desktop 2-spaltig nebeneinander, mobil untereinander.
+ * admin-composer-extras.js v5.6
+ * v5.6: CTA wird als Post-Metadata gesendet (cta_primary_url/text, cta_founder_url/text)
+ *         statt als Text in den Post-Content. Founder-URL wird server-seitig nur
+ *         an Founder-User ausgeliefert (Spoofing-Schutz).
+ * v5.5: CTA-Panel responsive: Desktop 2-spaltig, mobil untereinander.
  * v5.4: + Zweiter optionaler CTA-Button (fuer Bestandskunden-Link).
  * v5.3: + CTA expiry date + expired text in countdown panel
  */
@@ -102,7 +105,7 @@ document.addEventListener('click',function(e){
  p.querySelector('.ace-cd-exp-text').oninput=function(){_cdExpText=this.value;};
 });
 
-/* v5.5: CTA button - 2-spaltig auf Desktop, 1-spaltig mobil */
+/* CTA button - Panel oeffnen/schliessen */
 document.addEventListener('click',function(e){
  if(!e.target.closest('#wfc-cta-btn'))return;
  e.preventDefault();e.stopPropagation();
@@ -122,8 +125,8 @@ document.addEventListener('click',function(e){
     '<input type="text" class="ace-cta-t" value="Jetzt sichern" maxlength="40">'+
    '</div>'+
    '<div class="ace-cta-col">'+
-    '<div class="ace-subhead">\ud83d\udc8e Zweiter Button (optional)</div>'+
-    '<div class="ace-hint">F\u00fcr Bestandskunden-Angebot mit anderem Preis</div>'+
+    '<div class="ace-subhead">\ud83d\udc8e Zweiter Button (nur Gr\u00fcnderkunden)</div>'+
+    '<div class="ace-hint">Nur f\u00fcr fr\u00fche Kunden sichtbar. Server-seitig abgesichert.</div>'+
     '<label>CTA-Link URL (optional)</label>'+
     '<input type="url" class="ace-cta-u2" placeholder="https://example.com/upgrade">'+
     '<label>Button-Text</label>'+
@@ -139,22 +142,29 @@ document.addEventListener('click',function(e){
  p.querySelector('.ace-cta-t2').oninput=function(){_cta2Text=this.value.trim()||'Bestandskunden';};
 });
 
-/* CTA inject - ein oder zwei Links, je nach Eingabe */
-document.addEventListener('click',function(e){
- if(!e.target.closest('#wfc-send'))return;
- if(!_ctaUrl && !_cta2Url)return;
- var ta=document.getElementById('wfc-ta');if(!ta)return;
- var add='';
- if(_ctaUrl){
-  add+=(ta.value.trim()||add?'\n\n':'')+'\ud83d\udc49 '+(_ctaText||'Jetzt sichern')+': '+_ctaUrl;
- }
- if(_cta2Url){
-  add+='\n\n\ud83d\udc8e '+(_cta2Text||'Bestandskunden')+': '+_cta2Url;
- }
- ta.value+=add;
- ta.dispatchEvent(new Event('input',{bubbles:true}));
- _ctaUrl='';_cta2Url='';
-},true);
+/* v5.6: CTA via API-Metadata senden (NICHT mehr als Text anhaengen) */
+(function hookAPI(){
+ if(typeof API==='undefined'||!API.post){setTimeout(hookAPI,200);return;}
+ if(API._aceCtaHooked)return;API._aceCtaHooked=true;
+ var _orig=API.post.bind(API);
+ API.post=function(path,body,opts){
+  if((path==='/posts'||path==='posts')&&(_ctaUrl||_cta2Url)){
+   body=body||{};
+   if(_ctaUrl){body.cta_primary_url=_ctaUrl;body.cta_primary_text=_ctaText||'Jetzt sichern';}
+   if(_cta2Url){body.cta_founder_url=_cta2Url;body.cta_founder_text=_cta2Text||'Bestandskunden';}
+  }
+  var p=_orig(path,body,opts);
+  if((path==='/posts'||path==='posts')&&(_ctaUrl||_cta2Url)){
+   // Reset nach Send (auch wenn Promise noch laeuft)
+   Promise.resolve(p).finally(function(){
+    _ctaUrl='';_cta2Url='';
+    var pp=document.querySelector('.ace-cta-panel');if(pp)pp.remove();
+    var btn=document.getElementById('wfc-cta-btn');if(btn)btn.style.background='';
+   });
+  }
+  return p;
+ };
+})();
 
 /* Countdown: after post success */
 var _th=false;
