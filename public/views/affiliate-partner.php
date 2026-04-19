@@ -159,7 +159,6 @@ footer a{margin:0 4px}
   <p class="video-note">&uuml; Dauer ca. 90 Sek. &middot; Ton empfohlen</p>
 </div>
 
-<!-- FEATURES -->
 <div class="sec">
   <span class="sec-lbl">Was im Paket steckt</span>
   <h2>11 Features. Ein Imperium.</h2>
@@ -184,7 +183,6 @@ footer a{margin:0 4px}
   <div class="video-ph"><div class="play"></div><div class="cap">Live-Walkthrough &mdash; Platzhalter<br><span style="opacity:.7">(Screen-Recording kommt)</span></div></div>
 </div>
 
-<!-- ROADMAP -->
 <div class="sec">
   <span class="sec-lbl">Roadmap &mdash; 8 Launches, 2 Jahre</span>
   <h2>Die Evolution des Online-Business.</h2>
@@ -195,40 +193,24 @@ footer a{margin:0 4px}
       <h3>Genesis Launch</h3>
       <p class="phase-desc">Fundament: Community &amp; KI-Infrastruktur</p>
       <div class="phase-items">
-        <div class="phase-item"><span class="arr">&rarr;</span><span><b>12 KI-Experten.</b> Spezialisierte Agents (Marketing, Copy, Tech) &mdash; 24/7 in der Community.</span></div>
-        <div class="phase-item"><span class="arr">&rarr;</span><span><b>KI-Kurs-Autopilot.</b> In Minuten Videokurse aus einer Idee (Skript + Gliederung).</span></div>
-        <div class="phase-item"><span class="arr">&rarr;</span><span><b>Lounge-Funnel-System.</b> Leads landen in der Community &mdash; nicht im Webinar.</span></div>
+        <div class="phase-item"><span class="arr">&rarr;</span><span><b>12 KI-Experten.</b> Spezialisierte Agents &mdash; 24/7 in der Community.</span></div>
+        <div class="phase-item"><span class="arr">&rarr;</span><span><b>KI-Kurs-Autopilot.</b> In Minuten Videokurse aus einer Idee.</span></div>
         <div class="phase-item"><span class="arr">&rarr;</span><span><b>First-ID Tracking.</b> Affiliate-ID fest im User-Profil &mdash; Lifetime-Schutz.</span></div>
       </div>
     </div>
     <div class="phase">
       <span class="phase-lbl">Phase 2 &middot; in 3 Monaten</span>
       <h3>Scale &amp; Automate</h3>
-      <p class="phase-desc">Features, die den Admin komplett entlasten</p>
       <div class="phase-items">
-        <div class="phase-item"><span class="arr">&rarr;</span><span><b>KI-Nacht-Analyse.</b> T&auml;glicher Report: Was passiert? Wo sind Sales-Chancen?</span></div>
-        <div class="phase-item"><span class="arr">&rarr;</span><span><b>Evergreen-Webinar KI.</b> Passt sich dynamisch an die Fragen der Zuschauer an.</span></div>
+        <div class="phase-item"><span class="arr">&rarr;</span><span><b>KI-Nacht-Analyse.</b> T&auml;glicher Report &mdash; wo sind Sales-Chancen?</span></div>
         <div class="phase-item"><span class="arr">&rarr;</span><span><b>SmartCRM.</b> KI-Lead-Scoring erkennt, wer kaufbereit ist.</span></div>
       </div>
     </div>
     <div class="phase">
-      <span class="phase-lbl">Phase 3 &middot; in 6 Monaten</span>
-      <h3>Conversational Power</h3>
-      <p class="phase-desc">High-Tech Kommunikations-Tools</p>
-      <div class="phase-items">
-        <div class="phase-item"><span class="arr">&rarr;</span><span><b>KI-Telefonie (Vapi / Bland / Retell).</b> Automatische Telefon-Assistenten f&uuml;r Termine &amp; Support.</span></div>
-        <div class="phase-item"><span class="arr">&rarr;</span><span><b>Verkaufs-Closing-Agents.</b> Erkennen Kaufsignale im Chat und machen den Sack zu.</span></div>
-        <div class="phase-item"><span class="arr">&rarr;</span><span><b>Multi-Nischen-Templates.</b> 15+ vorgefertigte KI-Strukturen.</span></div>
-      </div>
-    </div>
-    <div class="phase">
-      <span class="phase-lbl">Phase 4 &ndash; 8 &middot; Die Zukunft</span>
+      <span class="phase-lbl">Phase 3&ndash;8 &middot; Die Zukunft</span>
       <h3>All-in-One KI-Zentrale</h3>
-      <p class="phase-desc">4 weitere Lounges &mdash; jede mit neuen Provisions-Triggern</p>
       <div class="phase-items">
-        <div class="phase-item"><span class="arr">&rarr;</span><span><b>Globaler Rollout.</b> KI-Sprach&uuml;bersetzung in Echtzeit.</span></div>
-        <div class="phase-item"><span class="arr">&rarr;</span><span><b>Deep-Data Analytics.</b> Churn-Prevention durch KI-Verhaltensanalyse.</span></div>
-        <div class="phase-item"><span class="arr">&rarr;</span><span><b>KI-Ads-Manager.</b> Werbeanzeigen direkt aus Glulando &mdash; selbst-optimierend.</span></div>
+        <div class="phase-item"><span class="arr">&rarr;</span><span><b>KI-Telefonie, Ads-Manager, Globaler Rollout.</b> 4 weitere Launches &mdash; jede mit neuen Provisions-Triggern.</span></div>
       </div>
     </div>
   </div>
@@ -237,7 +219,6 @@ footer a{margin:0 4px}
 <div class="sec">
   <span class="sec-lbl">Warum Glulando f&uuml;r dich ein No-Brainer ist</span>
   <h2>5 Gr&uuml;nde, die den Unterschied machen.</h2>
-  <p class="lead">Keine Hoffnung. Kein Glaube. Nur System.</p>
   <div class="nobrainer">
     <div class="nb"><h3><span class="nb-ico">&#128274;</span>Kein Last-Cookie</h3><p>Wer den Lead zuerst bringt, beh&auml;lt ihn. Deine Provision ist sicher &mdash; egal wer sp&auml;ter wirbt.</p></div>
     <div class="nb"><h3><span class="nb-ico">&#128293;</span>Lounge statt Webinar</h3><p>H&ouml;here Abschlussquoten durch sanftes Hei&szlig;machen in der exklusiven Lounge-Phase.</p></div>
@@ -300,7 +281,7 @@ footer a{margin:0 4px}
 
 <div class="cookie" id="cookieBar">
   <div class="cookie-wrap">
-    <p>Wir nutzen nur technisch notwendige Cookies (Login, Partner-ID). Keine Tracker, keine Drittanbieter. <a href="/legal/datenschutz">Mehr erfahren</a></p>
+    <p>Wir nutzen nur technisch notwendige Cookies. Keine Tracker. <a href="/legal/datenschutz">Mehr</a></p>
     <div class="cookie-btns"><button class="c-rej" onclick="cookieChoice(0)">Nur notwendige</button><button class="c-acc" onclick="cookieChoice(1)">Alle akzeptieren</button></div>
   </div>
 </div>
@@ -319,8 +300,8 @@ function doSubmit(){
   btn.disabled=true;btn.textContent='Wird gespeichert\u2026';
   fetch('/api/v1/affiliate/preregister',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:name,email:email,digistore_id:dsid})})
     .then(function(r){return r.json();}).then(function(d){
-      if(!d.success){showErr(d.message||'Fehler beim Speichern.');btn.disabled=false;btn.textContent='Meinen Partner-Link generieren \u2192';return;}
-      showResult(name,dsid,d.promo_link);
+      if(!d.success){showErr((d.data&&d.data.message)||d.message||'Fehler.');btn.disabled=false;btn.textContent='Meinen Partner-Link generieren \u2192';return;}
+      showResult(name,dsid,d.data.promo_link);
     }).catch(function(){showErr('Verbindungsfehler. Bitte erneut versuchen.');btn.disabled=false;btn.textContent='Meinen Partner-Link generieren \u2192';});
 }
 function showErr(msg){var e=document.getElementById('errBox');e.textContent=msg;e.className='err show';}
