@@ -1,14 +1,11 @@
 /**
- * glulando — Admin Integrations Agent-Tools Patch v1.0
+ * glulando — Admin Integrations Agent-Tools Patch v1.1
  *
- * Ueberschreibt renderAgentTools aus admin-integrations.js mit einem sauberen
- * 3-Bereiche-Layout:
- *   1. Plattform-Tools  — readonly, glulando-core, kein Delete/Pause
- *   2. Add-On-Agenten   — zukaufbare Agenten (z.B. KI-Verkaufsagent)
- *   3. Deine Tools      — vom Admin via eigenem API-Key angelegt, editierbar
+ * v1.1: Unterstuetzt is_future/available_from fuer Launch-Preview (Coming Soon)
+ * v1.0: 3-Bereiche-Layout: Plattform-Tools / Add-Ons / Deine Tools
+ *       Credit-Badges entfernt (Flat-Abo).
  *
- * Entfernt die Credit-Badges (Flat-Abo-Modell).
- * Mobile-optimiert via bestehender int-card-row / int-card-actions Klassen.
+ * Ueberschreibt renderAgentTools aus admin-integrations.js.
  */
 (function () {
     'use strict';
@@ -38,8 +35,8 @@
 
             area.innerHTML =
                 renderStats(total, active, stats) +
-                renderPlatformSection(platformTools) +
                 renderAddonsSection(addons) +
+                renderPlatformSection(platformTools) +
                 renderUserSection(userTools);
 
             bindActions(area);
@@ -67,6 +64,94 @@
         </div>`;
     }
 
+    // ====== ADD-ONS ======
+    function renderAddonsSection(addons) {
+        if (!addons.length) return '';
+        return `
+        <div class="mb-4">
+            <div class="flex items-center gap-2 mb-2 flex-wrap">
+                <span style="font-size:18px;">\ud83d\uded2</span>
+                <h3 style="font-size:15px;margin:0;">Add-On-Agenten</h3>
+            </div>
+            <div class="text-xs text-muted mb-3">
+                Zusaetzliche KI-Agenten als Upsell &mdash; beim Launch freischaltbar.
+            </div>
+            ${addons.map(a => addonCard(a)).join('')}
+        </div>`;
+    }
+
+    function formatDate(iso) {
+        if (!iso) return '';
+        const d = new Date(iso + 'T00:00:00');
+        if (isNaN(d)) return iso;
+        return d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' });
+    }
+
+    function addonCard(a) {
+        const isFuture = !!a.is_future;
+        const enabled  = !!a.enabled;
+        const priceText = a.price_eur ? ` \u20ac${parseFloat(a.price_eur).toFixed(0)}` : '';
+
+        // Border + Badge + Button abhaengig vom Status
+        let border, statusBadge, button;
+        if (enabled) {
+            border = 'var(--success)';
+            statusBadge = '';
+            button = '<span class="badge badge-success">\u2705 Freigeschaltet</span>';
+        } else if (isFuture) {
+            border = 'var(--info, #2563eb)';
+            const dateStr = formatDate(a.available_from);
+            statusBadge = `<span class="badge badge-info" style="font-size:10px;">\ud83d\udcc5 Launch ${dateStr}</span>`;
+            button = `<span class="badge badge-info" style="font-size:12px;padding:6px 10px;">Verfuegbar ab ${dateStr}</span>`;
+        } else {
+            border = 'var(--warning)';
+            statusBadge = '<span class="badge badge-warning" style="font-size:10px;">Add-On</span>';
+            button = a.checkout_url
+                ? `<a href="${H.esc(a.checkout_url)}" target="_blank" rel="noopener" class="btn btn-primary btn-sm">\ud83d\udd13 Freischalten${priceText}</a>`
+                : '<span class="badge badge-warning">Demnaechst</span>';
+        }
+
+        // Tools-Preview mit visuellem Lock-Status
+        const lockIcon = enabled ? '\u2705' : '\ud83d\udd12';
+        const preview = (a.tools_preview || []).map(t => `
+            <div class="flex items-start gap-2 mb-1">
+                <span style="font-size:11px;margin-top:2px;">${lockIcon}</span>
+                <code style="font-size:11px;background:var(--bg-secondary);padding:1px 6px;border-radius:3px;white-space:nowrap;">${H.esc(t.name)}</code>
+                <span class="text-xs text-muted" style="flex:1;">${H.esc(t.desc)}</span>
+            </div>`).join('');
+
+        // Launch-Hint bei Future-Features
+        const launchHint = isFuture
+            ? `<div class="text-xs" style="margin-top:6px;padding:6px 10px;background:var(--bg-secondary);border-radius:6px;color:var(--text-secondary);">
+                \ud83d\udca1 Sei dabei beim Launch &mdash; dieses Add-On geht am <b>${formatDate(a.available_from)}</b> live.
+               </div>`
+            : '';
+
+        return `
+        <div class="card mb-3" style="border-left:3px solid ${border};">
+            <div class="card-body">
+                <div class="int-card-row">
+                    <div class="int-card-info">
+                        <div class="flex items-center gap-2 mb-1 flex-wrap">
+                            <span style="font-size:22px;">${a.icon || '\ud83d\uded2'}</span>
+                            <div class="font-semibold" style="font-size:15px;">${H.esc(a.label)}</div>
+                            ${statusBadge}
+                        </div>
+                        <div class="text-sm text-muted">${H.esc(a.description || '')}</div>
+                        ${launchHint}
+                    </div>
+                    <div class="int-card-actions">${button}</div>
+                </div>
+                ${preview ? `
+                <div class="mt-3" style="border-top:1px dashed var(--border);padding-top:10px;">
+                    <div class="text-xs font-semibold mb-2">\ud83d\udd27 Enthaltene Tools (${(a.tools_preview || []).length}):</div>
+                    ${preview}
+                </div>` : ''}
+            </div>
+        </div>`;
+    }
+
+    // ====== PLATTFORM ======
     function renderPlatformSection(tools) {
         if (!tools.length) return '';
         return `
@@ -101,61 +186,7 @@
         </div>`;
     }
 
-    function renderAddonsSection(addons) {
-        if (!addons.length) return '';
-        return `
-        <div class="mb-4">
-            <div class="flex items-center gap-2 mb-2 flex-wrap">
-                <span style="font-size:16px;">\ud83d\uded2</span>
-                <h3 style="font-size:14px;margin:0;">Add-On-Agenten</h3>
-            </div>
-            <div class="text-xs text-muted mb-3">
-                Zusaetzliche KI-Agenten mit eigenen Faehigkeiten &mdash; beim Launch als Upsell freischaltbar.
-            </div>
-            ${addons.map(a => addonCard(a)).join('')}
-        </div>`;
-    }
-
-    function addonCard(a) {
-        const locked = !a.enabled;
-        const border = locked ? 'var(--warning)' : 'var(--success)';
-        const priceText = a.price_eur ? ` \u20ac${parseFloat(a.price_eur).toFixed(0)}` : '';
-        const btn = locked
-            ? (a.checkout_url
-                ? `<a href="${H.esc(a.checkout_url)}" target="_blank" rel="noopener" class="btn btn-primary btn-sm">\ud83d\udd13 Freischalten${priceText}</a>`
-                : `<span class="badge badge-warning">\u26a0\ufe0f Beim Launch verfuegbar</span>`)
-            : `<span class="badge badge-success">\u2705 Freigeschaltet</span>`;
-
-        const preview = (a.tools_preview || []).map(t => `
-            <div class="flex items-start gap-2 mb-1">
-                <span style="font-size:11px;margin-top:2px;">${locked ? '\ud83d\udd12' : '\u2705'}</span>
-                <code style="font-size:11px;background:var(--bg-secondary);padding:1px 6px;border-radius:3px;white-space:nowrap;">${H.esc(t.name)}</code>
-                <span class="text-xs text-muted" style="flex:1;">${H.esc(t.desc)}</span>
-            </div>`).join('');
-
-        return `
-        <div class="card mb-3" style="border-left:3px solid ${border};">
-            <div class="card-body">
-                <div class="int-card-row">
-                    <div class="int-card-info">
-                        <div class="flex items-center gap-2 mb-1 flex-wrap">
-                            <span style="font-size:22px;">${a.icon || '\ud83d\uded2'}</span>
-                            <div class="font-semibold" style="font-size:15px;">${H.esc(a.label)}</div>
-                            ${locked ? '<span class="badge badge-warning" style="font-size:10px;">Add-On</span>' : ''}
-                        </div>
-                        <div class="text-sm text-muted">${H.esc(a.description || '')}</div>
-                    </div>
-                    <div class="int-card-actions">${btn}</div>
-                </div>
-                ${preview ? `
-                <div class="mt-3" style="border-top:1px dashed var(--border);padding-top:10px;">
-                    <div class="text-xs font-semibold mb-2">\ud83d\udd27 Enthaltene Tools (${(a.tools_preview || []).length}):</div>
-                    ${preview}
-                </div>` : ''}
-            </div>
-        </div>`;
-    }
-
+    // ====== USER ======
     function renderUserSection(tools) {
         if (!tools.length) {
             return `
