@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Agent System Prompt Builder v2.5
+ * glulando.de — Agent System Prompt Builder v2.6
+ * v2.6: + SalesChatHook Protokoll-Block bei sales-Agent (Tool-Call-Format)
  * v2.5: + Sales-Agent: DB-System-Prompt aus ai_agents nutzen,
  *         + SalesAgentContext fuer Produktkatalog/Member-History
  * v2.4: + LearningPathAgentContext (AI-kuratierte Lernpfade)
@@ -23,9 +24,6 @@ class AgentSystemPromptBuilder
         $this->db = Database::getInstance();
     }
 
-    /**
-     * Ermittelt die Sprache: coaching_agent_config.language -> webapps.language -> 'de'
-     */
     private function resolveLanguage(int $webappId): string
     {
         $cfg = $this->db->queryOne("SELECT language FROM coaching_agent_config WHERE webapp_id = ?", [$webappId]);
@@ -75,9 +73,12 @@ class AgentSystemPromptBuilder
         try { $prompt .= LearningPathAgentContext::build($webappId, $userId ?? 0); } catch (\Throwable $e) { error_log("LearningPath Error: " . $e->getMessage()); }
 
         // v2.5: Sales-Agent bekommt zusaetzlichen Produkt-/Member-Kontext
+        // v2.6: + Tool-Call-Protokoll
         if ($agentType === 'sales') {
             try { $prompt .= SalesAgentContext::forAgent($webappId, $userId); }
             catch (\Throwable $e) { error_log("SalesAgentContext Error: " . $e->getMessage()); }
+            try { $prompt .= SalesChatHook::getProtocolPromptBlock(); }
+            catch (\Throwable $e) { error_log("SalesChatHook Error: " . $e->getMessage()); }
         }
 
         return $prompt;
@@ -141,7 +142,6 @@ class AgentSystemPromptBuilder
             );
             if ($dbAgent && !empty(trim((string)$dbAgent->system_prompt))) {
                 $customPrompt = trim((string)$dbAgent->system_prompt);
-                // Webapp-Name einbetten falls Platzhalter vorhanden
                 $customPrompt = str_replace(['{app_name}', '{webapp}'], $appName, $customPrompt);
                 return $customPrompt . "\n\n{$langInstr}" . $nichePrompt . $skillBlock;
             }
