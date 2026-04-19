@@ -1,9 +1,7 @@
 /**
- * admin-composer-extras.js v5.4
+ * admin-composer-extras.js v5.5
+ * v5.5: CTA-Panel responsive: Desktop 2-spaltig nebeneinander, mobil untereinander.
  * v5.4: + Zweiter optionaler CTA-Button (fuer Bestandskunden-Link).
- *         Wenn nur URL 1 eingegeben -> nur ein Button wird angehaengt.
- *         Wenn beide URLs eingegeben -> beide werden als separate Zeilen
- *         an den Post-Text angehaengt.
  * v5.3: + CTA expiry date + expired text in countdown panel
  */
 (function(){
@@ -29,6 +27,9 @@ if(!document.getElementById('ace-css')){
   '.ace-live-bar{height:6px;background:rgba(255,255,255,.1);border-radius:3px;margin:6px 0;overflow:hidden}'+
   '.ace-live-fill{height:100%;border-radius:3px;background:linear-gradient(90deg,#6366f1,#8b5cf6);transition:width .3s}'+
   '.ace-hint{font-size:11px;color:#9ca3af;margin-top:2px;margin-bottom:6px}'+
+  '.ace-cta-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:start}'+
+  '.ace-cta-col{min-width:0;padding:10px;background:#fff;border:1px solid #eef0f4;border-radius:8px}'+
+  '@media(max-width:720px){.ace-cta-grid{grid-template-columns:1fr;gap:10px}.ace-cta-col{padding:8px}}'+
   '@media(max-width:480px){.ace-row{flex-direction:column}}';
  document.head.appendChild(s);
 }
@@ -101,7 +102,7 @@ document.addEventListener('click',function(e){
  p.querySelector('.ace-cd-exp-text').oninput=function(){_cdExpText=this.value;};
 });
 
-/* v5.4: CTA button - mit optionalem zweiten Slot */
+/* v5.5: CTA button - 2-spaltig auf Desktop, 1-spaltig mobil */
 document.addEventListener('click',function(e){
  if(!e.target.closest('#wfc-cta-btn'))return;
  e.preventDefault();e.stopPropagation();
@@ -112,19 +113,24 @@ document.addEventListener('click',function(e){
  _ctaText='Jetzt sichern';_ctaUrl='';_cta2Text='Bestandskunden';_cta2Url='';
  var p=document.createElement('div');p.className='ace-panel ace-cta-panel';
  p.innerHTML=
-  '<div class="ace-subhead">\ud83c\udfaf Prim\u00e4rer Button</div>'+
-  '<label>CTA-Link URL</label>'+
-  '<input type="url" class="ace-cta-u" placeholder="https://example.com/angebot">'+
-  '<label>Button-Text</label>'+
-  '<input type="text" class="ace-cta-t" value="Jetzt sichern" maxlength="40">'+
-  '<hr class="ace-divider">'+
-  '<div class="ace-subhead">\ud83d\udc8e Zweiter Button (optional)</div>'+
-  '<div class="ace-hint">F\u00fcr Bestandskunden-Angebot mit anderem Preis</div>'+
-  '<label>CTA-Link URL (optional)</label>'+
-  '<input type="url" class="ace-cta-u2" placeholder="https://example.com/upgrade">'+
-  '<label>Button-Text</label>'+
-  '<input type="text" class="ace-cta-t2" value="Bestandskunden" maxlength="40">'+
-  '<div class="ace-hint">Leer lassen = nur ein Button wird gezeigt.</div>';
+  '<div class="ace-cta-grid">'+
+   '<div class="ace-cta-col">'+
+    '<div class="ace-subhead">\ud83c\udfaf Prim\u00e4rer Button</div>'+
+    '<label>CTA-Link URL</label>'+
+    '<input type="url" class="ace-cta-u" placeholder="https://example.com/angebot">'+
+    '<label>Button-Text</label>'+
+    '<input type="text" class="ace-cta-t" value="Jetzt sichern" maxlength="40">'+
+   '</div>'+
+   '<div class="ace-cta-col">'+
+    '<div class="ace-subhead">\ud83d\udc8e Zweiter Button (optional)</div>'+
+    '<div class="ace-hint">F\u00fcr Bestandskunden-Angebot mit anderem Preis</div>'+
+    '<label>CTA-Link URL (optional)</label>'+
+    '<input type="url" class="ace-cta-u2" placeholder="https://example.com/upgrade">'+
+    '<label>Button-Text</label>'+
+    '<input type="text" class="ace-cta-t2" value="Bestandskunden" maxlength="40">'+
+   '</div>'+
+  '</div>'+
+  '<div class="ace-hint" style="margin-top:8px">Leer lassen = nur ein Button wird gezeigt.</div>';
  var tb=comp.querySelector('.wfc-comp-toolbar');
  if(tb)comp.insertBefore(p,tb);else comp.appendChild(p);
  p.querySelector('.ace-cta-u').oninput=function(){_ctaUrl=this.value.trim();};
@@ -133,7 +139,7 @@ document.addEventListener('click',function(e){
  p.querySelector('.ace-cta-t2').oninput=function(){_cta2Text=this.value.trim()||'Bestandskunden';};
 });
 
-/* v5.4: CTA inject - ein oder zwei Links, je nach Eingabe */
+/* CTA inject - ein oder zwei Links, je nach Eingabe */
 document.addEventListener('click',function(e){
  if(!e.target.closest('#wfc-send'))return;
  if(!_ctaUrl && !_cta2Url)return;
