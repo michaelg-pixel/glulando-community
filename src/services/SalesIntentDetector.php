@@ -1,20 +1,21 @@
 <?php
 /**
- * glulando.de — Sales Intent Detector v1.0
+ * glulando.de — Sales Intent Detector v1.1
+ *
+ * v1.1: logSignal an existierende course_interest_signals-Struktur angepasst
+ *       (signal_type ENUM, signal_data JSON, course_id NOT NULL).
+ * v1.0: 2-Phasen Kaufsignal-Erkennung.
  *
  * Erkennt Kauf-Signale in Member-Chat-Nachrichten.
  *
  * 2-Phasen-Detection:
  *   Phase 1: Regex/Keyword (schnell, 0 Token-Kosten, 95% Precision)
- *   Phase 2: LLM-Fallback (nur bei Ambiguitaet, Gemini Flash)
+ *   Phase 2: LLM-Fallback (nur bei Ambiguitaet, Gemini Flash — TODO Phase 3)
  *
  * Respektiert:
  *  - sales_user_optouts (hart)
  *  - Trust-Window fuer neue Member (24h)
  *  - Feature-Flag sales_agent
- *
- * Verwendet vom BubbleIntentRouter / ChatController um zu entscheiden
- * ob eine Nachricht zum Sales-Agent geroutet werden soll (statt Coach).
  */
 
 namespace Glulando\Services;
@@ -33,6 +34,15 @@ class SalesIntentDetector
     /** Mindest-Confidence damit zum Sales-Agent geroutet wird */
     public const MIN_CONFIDENCE = 0.65;
 
+    /** Mapping unserer Signals -> course_interest_signals ENUM */
+    private const ENUM_MAP = [
+        self::SIGNAL_PAIN         => 'mentioned',
+        self::SIGNAL_BUDGET       => 'asked',
+        self::SIGNAL_INTEREST     => 'mentioned',
+        self::SIGNAL_READY_TO_BUY => 'asked',
+        self::SIGNAL_OBJECTION    => 'objection',
+    ];
+
     /** Hart-Keywords: eindeutig Sales-relevant (confidence=0.95) */
     private const HARD_KEYWORDS = [
         self::SIGNAL_BUDGET => [
@@ -49,7 +59,7 @@ class SalesIntentDetector
         ],
     ];
 
-    /** Soft-Keywords: Hinweise, confidence=0.55-0.70 (LLM-Check empfohlen) */
+    /** Soft-Keywords: Hinweise, confidence=0.70 */
     private const SOFT_KEYWORDS = [
         self::SIGNAL_PAIN => [
             'komme nicht weiter', 'stecke fest', 'weiss nicht wie', 'brauche hilfe bei',
@@ -69,15 +79,7 @@ class SalesIntentDetector
     }
 
     /**
-     * Analysiert Nachricht + Member-Context.
-     *
-     * @return array {
-     *   signal: string,          // z.B. ready_to_buy
-     *   confidence: float,       // 0..1
-     *   should_route_to_sales: bool,
-     *   reason: string,          // Debug-Info
-     *   matched_keyword: ?string
-     * }
+     * @return array {signal, confidence, should_route_to_sales, reason, matched_keyword}
      */
     public function detect(string $message, int $webappId, ?int $userId = null): array
     {
@@ -130,23 +132,37 @@ class SalesIntentDetector
             }
         }
 
-        // 6) Kein Match -> kein Sales-Routing
+        // 6) Kein Match
         return $this->result(self::SIGNAL_NONE, 0.0, false, 'no_match');
     }
 
     /**
-     * Persistiert ein erkanntes Signal fuer Analytics + Training.
-     * Wird vom ChatController nach erfolgreichem Routing aufgerufen.
+     * Loggt ein erkanntes Signal in course_interest_signals.
+     * course_id ist NOT NULL → wenn unbekannt, loggen wir NICHT in diese
+     * Tabelle sondern bleiben still (Logging optional).
      */
     public function logSignal(int $webappId, int $userId, string $signal, float $confidence,
                               ?string $keyword = null, ?int $courseId = null): void
     {
+        if (!$courseId) {
+            // Ohne course_id koennen wir nicht in course_interest_signals schreiben.
+            // Fuer jetzt: silent skip. Spaeter evtl. eigene sales_signals-Tabelle.
+            return;
+        }
+
+        $enumType = self::ENUM_MAP[$signal] ?? 'mentioned';
+        $meta = json_encode([
+            'signal'          => $signal,
+            'confidence'      => $confidence,
+            'matched_keyword' => $keyword,
+        ]);
+
         try {
             $this->db->insert(
                 "INSERT INTO course_interest_signals
-                    (webapp_id, user_id, course_id, signal_type, confidence, matched_keyword, created_at)
-                 VALUES (?, ?, ?, ?, ?, ?, NOW())",
-                [$webappId, $userId, $courseId, $signal, $confidence, $keyword]
+                    (webapp_id, user_id, course_id, signal_type, signal_data, created_at)
+                 VALUES (?, ?, ?, ?, ?, NOW())",
+                [$webappId, $userId, $courseId, $enumType, $meta]
             );
         } catch (\Throwable $e) {
             error_log("[SalesIntentDetector] logSignal failed: " . $e->getMessage());
