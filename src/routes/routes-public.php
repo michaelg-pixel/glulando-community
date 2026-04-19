@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — Public Routes v6.5
+ * glulando — Public Routes v6.6
+ * v6.6: + Mailjet Bestaetigung nach Affiliate Preregistration
  * v6.5: + POST /api/v1/affiliate/preregister (Affiliate Partner Preregistration)
  * v6.4: + Platform Digistore24 Webhook fuer Feature-Kaeufe (Phase 6)
  * v6.3: + Email-Verify Endpoints (Double Opt-in) fuer Member-Registrierung
@@ -40,7 +41,6 @@ return function ($router) {
 
     $router->get('/join', [JoinController::class, 'show']);
 
-    // v6.2: Oeffentliche Tool-Anzeige (Embed/iFrame) — statische Route VOR Wildcards
     $router->get('/tool/{id}', [ToolGeneratorController::class, 'renderPublic']);
 
     $router->get('/api/agent-documents/comment/{commentId}', [AgentDocumentController::class, 'byComment']);
@@ -55,7 +55,6 @@ return function ($router) {
     $router->post('/api/v1/auth/signup-admin', [AuthController::class, 'signupAdmin']);
     $router->get('/api/v1/auth/check-subdomain', [AuthController::class, 'checkSubdomain']);
 
-    // v6.3: Double Opt-in Flow
     $router->post('/api/v1/auth/verify-email', [EmailVerifyController::class, 'verify']);
     $router->post('/api/v1/auth/resend-verification', [EmailVerifyController::class, 'resend']);
     $router->get('/api/v1/auth/verify-status', [EmailVerifyController::class, 'status']);
@@ -71,7 +70,6 @@ return function ($router) {
 
     $router->post('/api/v1/auth/guest', [GuestController::class, 'enter']);
 
-    // Public Content
     $router->get('/api/v1/vsl-public/slug/{slug}', [VslController::class, 'showBySlug']);
     $router->get('/api/v1/vsl-public/{id}', [VslController::class, 'showPublic']);
     $router->get('/api/v1/coach-profile', [CoachProfileController::class, 'showPublic']);
@@ -91,7 +89,6 @@ return function ($router) {
     $router->post('/api/v1/webhooks/digistore24/member', [MemberDigistoreController::class, 'memberWebhook']);
     $router->post('/webhooks/digistore24', [MemberDigistoreController::class, 'memberWebhook']);
 
-    // v6.4: Platform Digistore24 Webhook fuer Feature-Kaeufe (Phase 6)
     $router->post('/api/webhooks/digistore24/features', [PlatformDigistoreController::class, 'webhook']);
     $router->post('/api/v1/webhooks/digistore24/features', [PlatformDigistoreController::class, 'webhook']);
 
@@ -124,9 +121,9 @@ return function ($router) {
     $router->get('/api/v1/booking/verify-payment', [BookingPaymentController::class, 'verifyPayment']);
     $router->post('/api/v1/booking/{id}/cancel', [BookingController::class, 'bookingCancel']);
 
-    // v6.5: Affiliate Partner Preregistration (glulando.de/partner)
+    // v6.5/v6.6: Affiliate Partner Preregistration + Mailjet-Bestaetigung
     $router->post('/api/v1/affiliate/preregister', function() {
-        $body = json_decode(file_get_contents('php://input'), true) ?? [];
+        $body  = json_decode(file_get_contents('php://input'), true) ?? [];
         $name  = trim($body['name'] ?? '');
         $email = trim(strtolower($body['email'] ?? ''));
         $dsid  = trim(strtolower(preg_replace('/\s+/', '', $body['digistore_id'] ?? '')));
@@ -139,6 +136,8 @@ return function ($router) {
         }
 
         $db = \Glulando\Core\Database::getInstance();
+
+        // Bereits registriert? → Link zurückgeben, keine neue Mail
         $existing = $db->queryOne("SELECT id, promo_link FROM affiliate_preregistrations WHERE digistore_id = ?", [$dsid]);
         if ($existing) {
             \Glulando\Core\Response::success(['promo_link' => $existing->promo_link, 'already_registered' => true]);
@@ -152,6 +151,15 @@ return function ($router) {
             "INSERT INTO affiliate_preregistrations (name, email, digistore_id, promo_link, ip_address) VALUES (?,?,?,?,?)",
             [$name, $email, $dsid, $promoLink, $ip]
         );
+
+        // v6.6: Bestaetigungs-Mail via Mailjet
+        try {
+            $mail = new \Glulando\Services\MailService();
+            $mail->sendAffiliateConfirmation($email, $name, $dsid, $promoLink);
+        } catch (\Throwable $e) {
+            error_log('Affiliate Mail Fehler: ' . $e->getMessage());
+            // Mail-Fehler blockiert nicht den Erfolg
+        }
 
         \Glulando\Core\Response::success(['promo_link' => $promoLink, 'already_registered' => false]);
     });
