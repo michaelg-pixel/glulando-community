@@ -1,11 +1,10 @@
 <?php
 /**
- * glulando — Admin Core Routes v2.8
- * v2.8: + /legal/status + /legal/avv-pdf (AdminLegalController) — AVV-Signatur-Nachweis + PDF-Download
- * v2.7: + /ai-models (AdminAiModelController) — listet verfuegbare KI-Models basierend auf Keys
- * v2.6: + digistore/products-list (Produkte von DS24 API abrufen)
- * v2.5: addMember + addMemberInfo via MemberAddController (Community-Auswahl + Membership)
- * v2.4: + member gamification PATCH (badges/points from admin detail)
+ * glulando — Admin Core Routes v2.9
+ * v2.9: + /legal/avv-view (dynamisches AVV-HTML, print-optimiert, Browser-PDF)
+ * v2.8: + /legal/status + /legal/avv-pdf (AdminLegalController)
+ * v2.7: + /ai-models (AdminAiModelController)
+ * v2.6: + digistore/products-list
  */
 
 use Glulando\Controllers\AdminController;
@@ -41,11 +40,11 @@ return function ($r) {
     $r->get('/home-insights/sparklines', [AdminHomeInsightsController::class, 'sparklines']);
     $r->get('/home-insights/online', [AdminHomeInsightsController::class, 'online']);
 
-    // v2.8: Legal (AVV + Signierungs-Nachweis)
+    // v2.9: Legal (AVV-Nachweis + dynamisches HTML + PDF-Fallback)
     $r->get('/legal/status', [AdminLegalController::class, 'status']);
+    $r->get('/legal/avv-view', [AdminLegalController::class, 'avvView']);
     $r->get('/legal/avv-pdf', [AdminLegalController::class, 'avvPdf']);
 
-    // v2.7: KI-Model Discovery (verfuegbare Models basierend auf eingetragenen API-Keys)
     $r->get('/ai-models', [AdminAiModelController::class, 'list']);
 
     $r->get('/ki-tasks', [KiAutoTaskController::class, 'list']);
@@ -90,9 +89,7 @@ return function ($r) {
     $r->get('/settings/ai', [CustomerAdminController::class, 'getAiSettings']);
     $r->patch('/settings/ai', [CustomerAdminController::class, 'updateAiSettings']);
 
-    // v2.6: Static route BEFORE /settings/digistore (wildcard-Schutz)
     $r->get('/settings/digistore/products-list', [DigistoreProductsController::class, 'list']);
-
     $r->get('/settings/digistore', [CustomerAdminController::class, 'getDigistoreSettings']);
     $r->patch('/settings/digistore', [CustomerAdminController::class, 'updateDigistoreSettings']);
     $r->post('/settings/digistore/products', [CustomerAdminController::class, 'addDigistoreProduct']);
