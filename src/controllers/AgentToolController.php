@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando.de — Agent Tool Controller v2.2
+ * glulando.de — Agent Tool Controller v2.3
+ * v2.3: loadAgentAddons laedt direkt aus platform_features (inkl. Future-Features
+ *       fuer Launch-Preview). Ignoriert den Future-Filter von getAdminFeatureView.
  * v2.2: overview() trennt platform_tools / user_tools, liefert addons (sales_agent)
  * v2.1: FIX — $GLOBALS['webapp_id'] statt $user->webapp_id
  * v2.0: KI-Analyse, Tool-CRUD, Prompt-Preview + Overview.
@@ -12,7 +14,6 @@ use Glulando\Core\Database;
 use Glulando\Core\Response;
 use Glulando\Services\ApiAnalyzerService;
 use Glulando\Services\AgentSystemPromptBuilder;
-use Glulando\Services\FeatureService;
 
 class AgentToolController
 {
@@ -134,35 +135,65 @@ class AgentToolController
     }
 
     /**
-     * Agent-Add-Ons aus platform_features laden (inkl. Kauf-/Flag-Status).
-     * Nutzt FeatureService damit SuperAdmin-Freischaltung, Lifetime und
-     * Digistore-Kauf konsistent behandelt werden.
+     * Agent-Add-Ons aus platform_features laden — inkl. Future-Features.
+     * Anders als FeatureService::getAdminFeatureView blenden wir zukuenftige
+     * Features NICHT aus — der Admin soll sie als Launch-Preview sehen
+     * und weiss wann sie verfuegbar werden.
+     *
+     * Status-Logik fuer das Frontend:
+     *  - enabled=1       -> "Freigeschaltet"
+     *  - is_future=1     -> "Verfuegbar ab <available_from>" (noch kein Checkout)
+     *  - sonst           -> "Freischalten <Preis>" (Digistore-Checkout aktiv)
      */
     private function loadAgentAddons(int $webappId): array
     {
-        $w = $this->db->queryOne(
-            "SELECT tenant_id FROM webapps WHERE id = ?", [$webappId]
+        if (empty(self::AGENT_ADDON_KEYS)) return [];
+
+        $placeholders = implode(',', array_fill(0, count(self::AGENT_ADDON_KEYS), '?'));
+        $params = array_merge([$webappId], self::AGENT_ADDON_KEYS);
+
+        $rows = $this->db->query(
+            "SELECT pf.feature_key, pf.label, pf.icon,
+                    pf.price_eur, pf.digistore_product_id,
+                    pf.available_from, pf.launch_cohort,
+                    COALESCE(ff.enabled, 0) AS enabled
+             FROM platform_features pf
+             LEFT JOIN feature_flags ff
+                    ON ff.webapp_id = ? AND ff.feature = pf.feature_key
+             WHERE pf.feature_key IN ({$placeholders})
+             ORDER BY pf.sort_order ASC",
+            $params
         );
-        $tenantId = $w ? (int)$w->tenant_id : 0;
-        if (!$tenantId) return [];
 
-        $svc = new FeatureService();
-        $view = $svc->getAdminFeatureView($webappId, $tenantId);
-
+        $today = date('Y-m-d');
         $out = [];
-        foreach ($view as $f) {
-            if (!in_array($f['key'], self::AGENT_ADDON_KEYS, true)) continue;
+
+        foreach ($rows as $r) {
+            $availFrom = $r->available_from ? substr((string)$r->available_from, 0, 10) : null;
+            $isFuture  = $availFrom && $availFrom > $today;
+            $enabled   = (int)$r->enabled === 1;
+
+            // Checkout-URL nur wenn nicht-future, nicht-enabled und Produkt hinterlegt
+            $checkoutUrl = null;
+            if (!$enabled && !$isFuture && $r->digistore_product_id) {
+                $checkoutUrl = "https://www.digistore24.com/product/{$r->digistore_product_id}";
+            }
+
             $out[] = [
-                'feature_key'   => $f['key'],
-                'label'         => $f['label'],
-                'icon'          => $f['icon'] ?: '🛒',
-                'enabled'       => (bool)$f['enabled'],
-                'price_eur'     => $f['price_eur'],
-                'checkout_url'  => $f['checkout_url'],
-                'description'   => $this->getAddonDescription($f['key']),
-                'tools_preview' => $this->getAddonToolsPreview($f['key']),
+                'feature_key'    => $r->feature_key,
+                'label'          => $r->label,
+                'icon'           => $r->icon ?: '🛒',
+                'enabled'        => $enabled,
+                'is_future'      => $isFuture,
+                'available_from' => $availFrom,
+                'launch_cohort'  => $r->launch_cohort,
+                'price_eur'      => $r->price_eur,
+                'checkout_url'   => $checkoutUrl,
+                'description'    => $this->getAddonDescription($r->feature_key),
+                'tools_preview'  => $this->getAddonToolsPreview($r->feature_key),
             ];
         }
+
         return $out;
     }
 
@@ -204,7 +235,6 @@ class AgentToolController
         );
         if (!$tool) { Response::error('Tool nicht gefunden.', 404); return; }
 
-        // Plattform-Tools sind readonly — Schutz vor versehentlichem Deaktivieren
         if ($tool->provider_name === 'glulando_platform') {
             Response::error('Plattform-Tools koennen nicht geaendert werden.', 403);
             return;
