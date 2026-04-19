@@ -1,33 +1,30 @@
 /**
- * glulando — Admin-Legal Sidebar Auto-Pin v1.0
- * Pinnt /admin/legal einmalig automatisch in die Admin-Sidebar,
- * damit der AVV-Bereich auffindbar ist ohne dass der User ihn erst "entdecken" muss.
- * User kann den Pin jederzeit über das ×-Icon entfernen.
- * Abhaengig von: sidebar-autopin.js (liefert SidebarAutoPin-Objekt)
+ * glulando — Admin-Legal Sidebar Auto-Pin v1.1
+ * v1.1: FORCE-PIN — pinnt /admin/legal IMMER wenn nicht gepinned (kein localStorage-Flag).
+ *       AVV ist rechtlich Pflicht-Feature, User soll es nicht "verlieren" können.
+ * v1.0: Einmalig mit localStorage-Flag
  */
 (function () {
-  var FLAG = 'gl_legal_pin_v1';
-
   function tryPin() {
     if (typeof SidebarAutoPin === 'undefined') return false;
     if (typeof State === 'undefined' || !State.user) return false;
-    if (State.user.role !== 'admin') return true; // nicht nötig, aber "erledigt"
-    if (localStorage.getItem(FLAG)) return true;  // schon gemacht
-
-    // Nur einmalig hinzufügen, nicht wenn User ihn bewusst entfernt hat
-    if (!SidebarAutoPin.isPinned('/admin/legal')) {
-      SidebarAutoPin.addPin('/admin/legal', false);
-      SidebarAutoPin.renderNav();
-      console.log('[AdminLegal-Pin] /admin/legal zur Sidebar hinzugefügt');
-    }
-    localStorage.setItem(FLAG, '1');
+    if (State.user.role !== 'admin') return true;
+    if (SidebarAutoPin.isPinned('/admin/legal')) return true;
+    SidebarAutoPin.addPin('/admin/legal', false);
+    if (typeof SidebarAutoPin.renderNav === 'function') SidebarAutoPin.renderNav();
+    console.log('[AdminLegal-Pin v1.1] /admin/legal zur Sidebar hinzugefügt');
     return true;
   }
 
-  // Warten bis SidebarAutoPin + State geladen sind
+  // Init-Loop — max 60s, dann aufgeben
   var tries = 0;
   var iv = setInterval(function () {
     tries++;
-    if (tryPin() || tries > 40) clearInterval(iv);
-  }, 200);
+    if (tryPin() || tries > 120) clearInterval(iv);
+  }, 500);
+
+  // Nach Login (State ändert sich) nochmal versuchen
+  setTimeout(function () {
+    tryPin();
+  }, 3000);
 })();
