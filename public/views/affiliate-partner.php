@@ -208,14 +208,14 @@ footer a{margin:0 4px}
 </div>
 
 <div class="sec">
-  <span class="sec-lbl">Roadmap &mdash; 8 Launches, 2 Jahre</span>
+  <span class="sec-lbl">Roadmap &mdash; 8 Launches, alle 3 Monate</span>
   <h2>Die Evolution des Online-Business.</h2>
   <p class="lead">Einmal werben &mdash; und bei <strong style="color:#e8c97a">jedem neuen Launch</strong> erneut mitverdienen.</p>
   <div class="timeline">
-    <div class="phase"><span class="phase-lbl">11. Mai 2026</span><h3>Genesis Launch</h3><div class="phase-items"><div class="phase-item"><span class="arr">&rarr;</span><span><b>Community, 12 KI-Experten, KI-Kurs-Autopilot, First-ID Tracking.</b></span></div></div></div>
-    <div class="phase"><span class="phase-lbl">11. Juni 2026</span><h3>Scale &amp; Automate</h3><div class="phase-items"><div class="phase-item"><span class="arr">&rarr;</span><span><b>KI-Nacht-Analyse, SmartCRM Pro, Evergreen-Webinar KI.</b></span></div></div></div>
-    <div class="phase"><span class="phase-lbl">11. Juli 2026</span><h3>Conversational Power</h3><div class="phase-items"><div class="phase-item"><span class="arr">&rarr;</span><span><b>KI-Telefonie (Vapi/Bland/Retell), Closing-Agents.</b></span></div></div></div>
-    <div class="phase"><span class="phase-lbl">ab August 2026</span><h3>Phase 4&ndash;8 &mdash; Die Zukunft</h3><div class="phase-items"><div class="phase-item"><span class="arr">&rarr;</span><span><b>Globaler Rollout, KI-Ads-Manager, Deep-Data Analytics, All-in-One Zentrale.</b></span></div></div></div>
+    <div class="phase"><span class="phase-lbl">11. Juni 2026</span><h3>Genesis Launch</h3><div class="phase-items"><div class="phase-item"><span class="arr">&rarr;</span><span><b>Community, 12 KI-Experten, KI-Kurs-Autopilot, First-ID Tracking.</b></span></div></div></div>
+    <div class="phase"><span class="phase-lbl">11. September 2026</span><h3>Launch #2 &mdash; Scale &amp; Automate</h3><div class="phase-items"><div class="phase-item"><span class="arr">&rarr;</span><span><b>KI-Nacht-Analyse, SmartCRM Pro, Evergreen-Webinar KI.</b></span></div></div></div>
+    <div class="phase"><span class="phase-lbl">11. Dezember 2026</span><h3>Launch #3 &mdash; Conversational Power</h3><div class="phase-items"><div class="phase-item"><span class="arr">&rarr;</span><span><b>KI-Telefonie (Vapi/Bland/Retell), Closing-Agents.</b></span></div></div></div>
+    <div class="phase"><span class="phase-lbl">ab M&auml;rz 2027</span><h3>Launches #4&ndash;8 &mdash; Die Zukunft</h3><div class="phase-items"><div class="phase-item"><span class="arr">&rarr;</span><span><b>Globaler Rollout, KI-Ads-Manager, Deep-Data Analytics, All-in-One Zentrale.</b></span></div></div></div>
   </div>
 </div>
 
@@ -295,16 +295,16 @@ footer a{margin:0 4px}
 </div>
 
 <script>
-/* === Countdown: rollt automatisch durch alle 8 Launches === */
+/* === Countdown: 8 Launches, alle 3 Monate ab 11.6.2026 === */
 var LAUNCHES=[
-  {d:'2026-05-11T00:00:00+02:00',n:'Genesis Launch'},
-  {d:'2026-06-11T00:00:00+02:00',n:'Launch #2 &mdash; Scale &amp; Automate'},
-  {d:'2026-07-11T00:00:00+02:00',n:'Launch #3 &mdash; Conversational Power'},
-  {d:'2026-08-11T00:00:00+02:00',n:'Launch #4 &mdash; KI-Telefonie Drop'},
-  {d:'2026-09-11T00:00:00+02:00',n:'Launch #5 &mdash; SmartCRM Pro'},
-  {d:'2026-10-11T00:00:00+02:00',n:'Launch #6 &mdash; Ads-Manager'},
-  {d:'2026-11-11T00:00:00+02:00',n:'Launch #7 &mdash; Global Rollout'},
-  {d:'2026-12-11T00:00:00+01:00',n:'Launch #8 &mdash; Finale'}
+  {d:'2026-06-11T00:00:00+02:00',n:'Genesis Launch'},
+  {d:'2026-09-11T00:00:00+02:00',n:'Launch #2 &mdash; Scale &amp; Automate'},
+  {d:'2026-12-11T00:00:00+01:00',n:'Launch #3 &mdash; Conversational Power'},
+  {d:'2027-03-11T00:00:00+01:00',n:'Launch #4 &mdash; KI-Telefonie Drop'},
+  {d:'2027-06-11T00:00:00+02:00',n:'Launch #5 &mdash; SmartCRM Pro'},
+  {d:'2027-09-11T00:00:00+02:00',n:'Launch #6 &mdash; Ads-Manager'},
+  {d:'2027-12-11T00:00:00+01:00',n:'Launch #7 &mdash; Global Rollout'},
+  {d:'2028-03-11T00:00:00+01:00',n:'Launch #8 &mdash; Finale'}
 ];
 function pad(x){return x<10?'0'+x:''+x;}
 function tick(){
@@ -322,7 +322,7 @@ function tick(){
 }
 tick();setInterval(tick,1000);
 
-/* === Social-Proof Bump unten links === */
+/* === Social-Proof Bump === */
 var NAMES=['Sandra','Markus','Julia','Thomas','Lisa','Michael','Anna','Stefan','Nicole','Daniel','Jessica','Andreas','Sabine','Philipp','Carolin','Tobias','Christian','Melanie','Alexander','Katrin','Benjamin','Franziska','Oliver','Vanessa','Sebastian'];
 var CITIES=['Berlin','M\u00fcnchen','Hamburg','K\u00f6ln','Frankfurt','Stuttgart','Wien','Z\u00fcrich','D\u00fcsseldorf','Leipzig','Dresden','Bremen','N\u00fcrnberg','Dortmund','Essen','Basel','Salzburg','Graz','Bern','Linz','Innsbruck','Hannover','Mannheim'];
 function showToast(){
@@ -337,7 +337,7 @@ function showToast(){
 function loopToast(){showToast();setTimeout(loopToast,22000+Math.random()*18000);}
 setTimeout(loopToast,9500);
 
-/* === Form-Submit === */
+/* === Form === */
 var partnerLink='';
 function doSubmit(){
   var name=document.getElementById('fname').value.trim();
