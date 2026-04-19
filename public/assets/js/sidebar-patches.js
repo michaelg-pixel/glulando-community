@@ -1,5 +1,6 @@
 /**
- * glulando SPA — Sidebar Patches v33
+ * glulando SPA — Sidebar Patches v34
+ * v34: + Admin-Legal-Link (/admin/legal) — AVV + Signierungs-Historie
  * v33: SuperAdmin-Block entfernt — wird jetzt exklusiv von superadmin-sidebar-v2.js gesteuert
  * v32: Respect sidebar-autopin flag for admin (dataset.autopinActive)
  * v31: + Behavioral AI Engine Link (/admin/behavioral)
@@ -15,7 +16,6 @@ const _sidebarPatchInterval = setInterval(() => {
     const cur = location.pathname;
 
     // ═══ v33: SuperAdmin-Sidebar wird EXKLUSIV von superadmin-sidebar-v2.js gerendert ═══
-    // Hier nur noch die Active-States aktualisieren, kein innerHTML-Overwrite mehr.
     if (isSuperAdmin) {
         sidebar.querySelectorAll('a[data-link]').forEach(a => {
             const href = a.getAttribute('href');
@@ -53,6 +53,8 @@ const _sidebarPatchInterval = setInterval(() => {
     if (!sidebar.querySelector('a[href="/admin/integrations"]')) { const r=sidebar.querySelector('a[href="/admin/credits"]')||sidebar.querySelector('a[href="/admin/skills"]'); if(r)insertLink(r,'/admin/integrations',plugIcon(),'API-Integrationen',true); }
     if (!sidebar.querySelector('a[href="/admin/agent-tools"]')) { const r=sidebar.querySelector('a[href="/admin/integrations"]')||sidebar.querySelector('a[href="/admin/credits"]'); if(r)insertLink(r,'/admin/agent-tools',robotIcon(),'Agent-Tools',true); }
     if (isAdmin&&!sidebar.querySelector('a[href="/admin/tools"]')) { const r=sidebar.querySelector('a[href="/admin/agent-tools"]')||sidebar.querySelector('a[href="/admin/integrations"]'); if(r)insertLink(r,'/admin/tools',wrenchIcon(),'Tool Generator',true); }
+    // v34: Admin-Legal (AVV + Signierungs-Nachweis) — ans ENDE der Admin-Sidebar (nach Settings/Tools)
+    if (isAdmin&&!sidebar.querySelector('a[href="/admin/legal"]')) { const r=sidebar.querySelector('a[href="/admin/settings"]')||sidebar.querySelector('a[href="/admin/tools"]')||sidebar.querySelector('a[href="/admin/agent-tools"]'); if(r)insertLink(r,'/admin/legal',legalIcon(),'Rechtliches',true); }
     if (!isAdmin&&!sidebar.querySelector('a[href="/rewards"]')) { const r=sidebar.querySelector('a[href="/credits"]')||sidebar.querySelector('a[href="/courses"]'); if(r)insertLink(r,'/rewards',trophyIcon(),'Rewards',true); }
     if (!isAdmin&&!sidebar.querySelector('a[href="/referral"]')) { const r=sidebar.querySelector('a[href="/rewards"]')||sidebar.querySelector('a[href="/credits"]')||sidebar.querySelector('a[href="/courses"]'); if(r)insertLink(r,'/referral',linkIcon(),'Weiterempfehlen',true); }
     if (!isAdmin&&!sidebar.querySelector('a[href="/coaching"]')) { const r=sidebar.querySelector('a[href="/support"]')||sidebar.querySelector('a[href="/credits"]'); if(r)insertLink(r,'/coaching',headsetIcon(),'1:1 Coaching'); }
@@ -92,6 +94,7 @@ function trophyIcon(){return _s('<path d="M6 9H4.5a2.5 2.5 0 010-5H6"/><path d="
 function wrenchIcon(){return _s('<path d="M14.7 6.3a1 1 0 000 1.4l1.6 1.6a1 1 0 001.4 0l3.77-3.77a6 6 0 01-7.94 7.94l-6.91 6.91a2.12 2.12 0 01-3-3l6.91-6.91a6 6 0 017.94-7.94l-3.76 3.76z"/>');}
 function phoneIcon(){return _s('<path d="M22 16.92v3a2 2 0 01-2.18 2 19.79 19.79 0 01-8.63-3.07 19.5 19.5 0 01-6-6 19.79 19.79 0 01-3.07-8.67A2 2 0 014.11 2h3a2 2 0 012 1.72 12.84 12.84 0 00.7 2.81 2 2 0 01-.45 2.11L8.09 9.91a16 16 0 006 6l1.27-1.27a2 2 0 012.11-.45 12.84 12.84 0 002.81.7A2 2 0 0122 16.92z"/>');}
 function linkIcon(){return _s('<path d="M10 13a5 5 0 007.54.54l3-3a5 5 0 00-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 00-7.54-.54l-3 3a5 5 0 007.07 7.07l1.71-1.71"/>');}
+function legalIcon(){return _s('<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="9" y1="13" x2="15" y2="13"/><line x1="9" y1="17" x2="15" y2="17"/>');}
 
 if(typeof Layout!=='undefined'){Layout.hideShell=function(){const s=document.querySelector('.sidebar'),t=document.querySelector('.topbar'),m=document.querySelector('.main-content');if(s)s.style.display='none';if(t)t.style.display='none';if(m){m.style.cssText='padding:0;margin:0;height:100dvh;max-height:100dvh;overflow:hidden;position:fixed;inset:0;';}};Layout.showShell=function(){const s=document.querySelector('.sidebar'),t=document.querySelector('.topbar'),m=document.querySelector('.main-content');if(s)s.style.display='';if(t)t.style.display='';if(m)m.style.cssText='';};}
 
