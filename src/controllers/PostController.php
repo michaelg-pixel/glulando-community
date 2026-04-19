@@ -1,6 +1,9 @@
 <?php
 /**
- * glulando.de — Post Controller v3.9
+ * glulando.de — Post Controller v4.0
+ * v4.0: + metadata.cta Handling (Primaer + Founder-Gating).
+ *         Founder-CTA wird nur ausgeliefert wenn User Founder ist
+ *         (user.created_at <= webapp.founder_cutoff_date) ODER Admin der Webapp.
  * v3.9: + PremiumContentGuard in create() — blockt Member-Posts in Paid Spaces
  * v3.8: Feed sortiert nach last_activity_at DESC
  */
@@ -26,11 +29,53 @@ class PostController
     {
         $ownWebapp = $this->getWebApp($user);
         if (!$requestedWid || $requestedWid === (int)$ownWebapp->id) return $ownWebapp;
-        $wa = $this->db->queryOne("SELECT id, tenant_id FROM webapps WHERE id = ? AND status = 'active'", [$requestedWid]);
+        $wa = $this->db->queryOne("SELECT id, tenant_id, founder_cutoff_date FROM webapps WHERE id = ? AND status = 'active'", [$requestedWid]);
         if (!$wa) return $ownWebapp;
         $mem = $this->db->queryOne("SELECT id FROM user_community_memberships WHERE user_id = ? AND webapp_id = ?", [$user->sub, $requestedWid]);
         if (!$mem) return $ownWebapp;
         return $wa;
+    }
+
+    /* v4.0: Founder-Check (Gating fuer 2. CTA-Button) */
+    private function isFounder(int $userId, object $webapp): bool
+    {
+        if (empty($webapp->founder_cutoff_date)) return false;
+        $u = $this->db->queryOne("SELECT role, created_at, tenant_id FROM users WHERE id = ?", [$userId]);
+        if (!$u) return false;
+        // Admin/Superadmin der Webapp sieht immer alle CTAs (fuer Preview)
+        if (in_array($u->role, ['admin','superadmin']) && (int)$u->tenant_id === (int)$webapp->tenant_id) return true;
+        return strtotime($u->created_at) <= strtotime($webapp->founder_cutoff_date);
+    }
+
+    /* v4.0: CTA aus metadata lesen + Founder-URL nur wenn berechtigt */
+    private function resolveCta($metadataRaw, bool $isFounder): ?array
+    {
+        if (!$metadataRaw) return null;
+        $m = is_array($metadataRaw) ? $metadataRaw : json_decode($metadataRaw, true);
+        if (!is_array($m) || empty($m['cta'])) return null;
+        $cta = $m['cta']; $out = [];
+        if (!empty($cta['primary']['url'])) {
+            $out['primary'] = ['url' => (string)$cta['primary']['url'], 'text' => (string)($cta['primary']['text'] ?? 'Jetzt sichern')];
+        }
+        if ($isFounder && !empty($cta['founder']['url'])) {
+            $out['founder'] = ['url' => (string)$cta['founder']['url'], 'text' => (string)($cta['founder']['text'] ?? 'Bestandskunden')];
+        }
+        return $out ?: null;
+    }
+
+    /* v4.0: CTA-Input saeubern (URL-Validierung, Trim, Laengenlimit) */
+    private function buildCtaMetadata(array $input): ?array
+    {
+        $cta = [];
+        $pu = trim((string)($input['cta_primary_url'] ?? '')); $pt = trim((string)($input['cta_primary_text'] ?? ''));
+        $fu = trim((string)($input['cta_founder_url'] ?? '')); $ft = trim((string)($input['cta_founder_text'] ?? ''));
+        if ($pu && filter_var($pu, FILTER_VALIDATE_URL) && preg_match('#^https?://#i', $pu)) {
+            $cta['primary'] = ['url' => mb_substr($pu, 0, 500), 'text' => mb_substr($pt ?: 'Jetzt sichern', 0, 80)];
+        }
+        if ($fu && filter_var($fu, FILTER_VALIDATE_URL) && preg_match('#^https?://#i', $fu)) {
+            $cta['founder'] = ['url' => mb_substr($fu, 0, 500), 'text' => mb_substr($ft ?: 'Bestandskunden', 0, 80)];
+        }
+        return $cta ? ['cta' => $cta] : null;
     }
 
     public function feed(array $params): void
@@ -49,7 +94,7 @@ class PostController
         $total = $this->db->queryOne("SELECT COUNT(*) as cnt FROM posts p WHERE {$where}", $binds);
 
         $posts = $this->db->query(
-            "SELECT p.id, p.user_id, p.content, p.media_url, p.media_type, p.image_url, p.likes_count, p.comments_count, p.is_pinned, p.created_at, p.last_activity_at, p.linked_type, p.linked_id, p.fake_member_id, COALESCE(p.display_name_override, u.name) as author_name, COALESCE(p.avatar_url_override, u.avatar_url) as author_avatar, CASE WHEN p.fake_member_id IS NOT NULL THEN 'member' ELSE u.role END as author_role FROM posts p JOIN users u ON u.id = p.user_id WHERE {$where} ORDER BY p.is_pinned DESC, COALESCE(p.last_activity_at, p.created_at) DESC LIMIT ? OFFSET ?",
+            "SELECT p.id, p.user_id, p.content, p.media_url, p.media_type, p.image_url, p.likes_count, p.comments_count, p.is_pinned, p.created_at, p.last_activity_at, p.linked_type, p.linked_id, p.fake_member_id, p.metadata, COALESCE(p.display_name_override, u.name) as author_name, COALESCE(p.avatar_url_override, u.avatar_url) as author_avatar, CASE WHEN p.fake_member_id IS NOT NULL THEN 'member' ELSE u.role END as author_role FROM posts p JOIN users u ON u.id = p.user_id WHERE {$where} ORDER BY p.is_pinned DESC, COALESCE(p.last_activity_at, p.created_at) DESC LIMIT ? OFFSET ?",
             array_merge($binds, [$limit, $offset])
         );
 
@@ -68,11 +113,14 @@ class PostController
         $salespageUrls = $this->resolveSalespageUrls($posts, $webapp->id);
         $userRecord = $this->db->queryOne("SELECT role FROM users WHERE id = ?", [$user->sub]);
         $isAdmin = in_array($userRecord->role ?? '', ['admin', 'superadmin']);
+        $isFounder = $this->isFounder((int)$user->sub, $webapp);
 
-        $items = array_map(function($p) use ($user, $myReactions, $reactionCounts, $isAdmin, $salespageUrls, $myBookmarks) {
+        $items = array_map(function($p) use ($user, $myReactions, $reactionCounts, $isAdmin, $salespageUrls, $myBookmarks, $isFounder) {
             $item = $this->formatPost($p, $user->sub, $myReactions[$p->id] ?? null, $reactionCounts[$p->id] ?? [], $isAdmin);
             $item['is_admin'] = $isAdmin;
             $item['bookmarked_by_me'] = isset($myBookmarks[$p->id]);
+            $cta = $this->resolveCta($p->metadata ?? null, $isFounder);
+            if ($cta) $item['cta'] = $cta;
             if ($p->linked_type && $p->linked_id) {
                 $item['linked_type'] = $p->linked_type; $item['linked_id'] = $p->linked_id;
                 $item['salespage_url'] = $salespageUrls[$p->linked_type . ':' . $p->linked_id] ?? null;
@@ -80,7 +128,7 @@ class PostController
             return $item;
         }, $posts);
 
-        Response::success(['posts' => $items, 'is_admin' => $isAdmin, 'search' => $search, 'pagination' => ['page' => $page, 'limit' => $limit, 'total' => (int) $total->cnt, 'total_pages' => ceil((int) $total->cnt / $limit)]]);
+        Response::success(['posts' => $items, 'is_admin' => $isAdmin, 'is_founder' => $isFounder, 'search' => $search, 'pagination' => ['page' => $page, 'limit' => $limit, 'total' => (int) $total->cnt, 'total_pages' => ceil((int) $total->cnt / $limit)]]);
     }
 
     private function resolveSalespageUrls(array $posts, int $webappId): array
@@ -99,19 +147,47 @@ class PostController
     { $user = $this->getAuthUser(); $webapp = $this->getWebApp($user); $postId = (int) ($params['id'] ?? 0); $post = $this->db->queryOne("SELECT id, webapp_id FROM posts WHERE id = ?", [$postId]); if (!$post) Response::error('Post nicht gefunden.', 404); if ((int)$post->webapp_id !== (int)$webapp->id) { $mem = $this->db->queryOne("SELECT id FROM user_community_memberships WHERE user_id = ? AND webapp_id = ?", [$user->sub, $post->webapp_id]); if (!$mem) Response::error('Kein Zugang.', 403); } $existing = $this->db->queryOne("SELECT id FROM post_bookmarks WHERE post_id = ? AND user_id = ?", [$postId, $user->sub]); if ($existing) { $this->db->execute("DELETE FROM post_bookmarks WHERE post_id = ? AND user_id = ?", [$postId, $user->sub]); Response::success(['bookmarked' => false]); } else { $this->db->insert("INSERT INTO post_bookmarks (post_id, user_id) VALUES (?, ?)", [$postId, $user->sub]); Response::success(['bookmarked' => true]); } }
 
     public function bookmarks(): void
-    { $user = $this->getAuthUser(); $webapp = $this->getWebApp($user); $page = max(1, (int) ($_GET['page'] ?? 1)); $limit = 20; $offset = ($page - 1) * $limit; $total = $this->db->queryOne("SELECT COUNT(*) as cnt FROM post_bookmarks pb JOIN posts p ON p.id = pb.post_id WHERE pb.user_id = ? AND p.webapp_id = ?", [$user->sub, $webapp->id]); $posts = $this->db->query("SELECT p.id, p.user_id, p.content, p.media_url, p.media_type, p.image_url, p.likes_count, p.comments_count, p.is_pinned, p.created_at, p.linked_type, p.linked_id, p.fake_member_id, COALESCE(p.display_name_override, u.name) as author_name, COALESCE(p.avatar_url_override, u.avatar_url) as author_avatar, CASE WHEN p.fake_member_id IS NOT NULL THEN 'member' ELSE u.role END as author_role FROM post_bookmarks pb JOIN posts p ON p.id = pb.post_id JOIN users u ON u.id = p.user_id WHERE pb.user_id = ? AND p.webapp_id = ? ORDER BY pb.created_at DESC LIMIT ? OFFSET ?", [$user->sub, $webapp->id, $limit, $offset]); $items = array_map(fn($p) => array_merge($this->formatPost($p, $user->sub, null, [], false), ['bookmarked_by_me' => true]), $posts); Response::success(['posts' => $items, 'pagination' => ['page' => $page, 'limit' => $limit, 'total' => (int) $total->cnt, 'total_pages' => ceil((int) $total->cnt / $limit)]]); }
+    { $user = $this->getAuthUser(); $webapp = $this->getWebApp($user); $page = max(1, (int) ($_GET['page'] ?? 1)); $limit = 20; $offset = ($page - 1) * $limit; $isFounder = $this->isFounder((int)$user->sub, $webapp); $total = $this->db->queryOne("SELECT COUNT(*) as cnt FROM post_bookmarks pb JOIN posts p ON p.id = pb.post_id WHERE pb.user_id = ? AND p.webapp_id = ?", [$user->sub, $webapp->id]); $posts = $this->db->query("SELECT p.id, p.user_id, p.content, p.media_url, p.media_type, p.image_url, p.likes_count, p.comments_count, p.is_pinned, p.created_at, p.linked_type, p.linked_id, p.fake_member_id, p.metadata, COALESCE(p.display_name_override, u.name) as author_name, COALESCE(p.avatar_url_override, u.avatar_url) as author_avatar, CASE WHEN p.fake_member_id IS NOT NULL THEN 'member' ELSE u.role END as author_role FROM post_bookmarks pb JOIN posts p ON p.id = pb.post_id JOIN users u ON u.id = p.user_id WHERE pb.user_id = ? AND p.webapp_id = ? ORDER BY pb.created_at DESC LIMIT ? OFFSET ?", [$user->sub, $webapp->id, $limit, $offset]); $items = array_map(function($p) use ($user, $isFounder) { $it = array_merge($this->formatPost($p, $user->sub, null, [], false), ['bookmarked_by_me' => true]); $cta = $this->resolveCta($p->metadata ?? null, $isFounder); if ($cta) $it['cta'] = $cta; return $it; }, $posts); Response::success(['posts' => $items, 'pagination' => ['page' => $page, 'limit' => $limit, 'total' => (int) $total->cnt, 'total_pages' => ceil((int) $total->cnt / $limit)]]); }
 
     public function create(array $params): void
     { $user = $this->getAuthUser(); $input = $this->getJsonInput(); $targetWid = isset($input['webapp_id']) ? (int)$input['webapp_id'] : 0; $webapp = $this->resolveWebApp($user, $targetWid ?: null); $content = trim($input['content'] ?? ''); $mediaUrl = $input['media_url'] ?? null; $mediaType = $input['media_type'] ?? 'none'; $imageUrl = $input['image_url'] ?? null; $spaceId = isset($input['space_id']) ? (int)$input['space_id'] : null; if (empty($content) && empty($mediaUrl) && empty($imageUrl)) { Response::error('Post braucht Text, Bild oder Video.', 422); return; } if (mb_strlen($content) > self::MAX_CONTENT_LENGTH) { Response::error('Max ' . self::MAX_CONTENT_LENGTH . ' Zeichen.', 422); return; } if (!in_array($mediaType, ['image', 'video', 'bunny_video', 'none'])) $mediaType = 'none'; if ($mediaType !== 'none' && empty($mediaUrl)) $mediaType = 'none'; if ($spaceId) { $space = $this->db->queryOne("SELECT id FROM community_spaces WHERE id = ? AND webapp_id = ? AND status = 'active'", [$spaceId, $webapp->id]); if (!$space) $spaceId = null; }
-    // v3.9: PremiumContentGuard — blockt Member-Posts in Paid Spaces
     if ($spaceId) { $guard = new PremiumContentGuard(); $q = $guard->check($webapp->id, $spaceId, $content, $mediaUrl); if (!$q['pass']) { Response::error($q['feedback'], 422); return; } }
-    $linkedType = in_array($input['linked_type'] ?? '', ['course','webinar','vsl','coaching']) ? $input['linked_type'] : null; $linkedId = $linkedType ? ((int)($input['linked_id'] ?? 0) ?: null) : null; $postId = $this->db->insert("INSERT INTO posts (webapp_id, user_id, space_id, content, media_url, media_type, image_url, likes_count, comments_count, is_pinned, linked_type, linked_id, created_at, last_activity_at) VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?, NOW(), NOW())", [$webapp->id, $user->sub, $spaceId, $content ?: null, $mediaUrl, $mediaType, $imageUrl, $linkedType, $linkedId]); $creditsUsed = 0; try { $credits = new CreditService(); if (!empty($imageUrl)) { $cost = $credits->getCost('post_image_upload', $webapp->id); if ($credits->webappHasCredits($webapp->id, $cost)) { $credits->deductWebapp($webapp->id, 'post_image_upload', "Post #{$postId}"); $creditsUsed += $cost; } } if ($mediaType === 'video' && !empty($mediaUrl)) { $cost = $credits->getCost('post_video_upload', $webapp->id); if ($credits->webappHasCredits($webapp->id, $cost)) { $credits->deductWebapp($webapp->id, 'post_video_upload', "Post #{$postId}"); $creditsUsed += $cost; } } } catch (\Throwable $e) {} try { if (!empty($content)) MemberActivityHooks::onPostCreated($user->sub, $webapp->id, $content); } catch (\Throwable $e) {} try { if ($spaceId && !empty($content)) (new SpaceAutoReplyService())->handleNewPost($postId, $webapp->id, $user->sub); } catch (\Throwable $e) {} $post = $this->db->queryOne("SELECT p.*, COALESCE(p.display_name_override, u.name) as author_name, COALESCE(p.avatar_url_override, u.avatar_url) as author_avatar, u.role as author_role FROM posts p JOIN users u ON u.id = p.user_id WHERE p.id = ?", [$postId]); Response::success(['post' => $this->formatPost($post, $user->sub, null, [], true), 'credits_used' => $creditsUsed], 'Post erstellt', 201); }
+    $linkedType = in_array($input['linked_type'] ?? '', ['course','webinar','vsl','coaching']) ? $input['linked_type'] : null; $linkedId = $linkedType ? ((int)($input['linked_id'] ?? 0) ?: null) : null;
+    // v4.0: CTA-Metadata (nur Admins/Superadmins duerfen CTAs setzen)
+    $metadataJson = null;
+    $userRecord = $this->db->queryOne("SELECT role FROM users WHERE id = ?", [$user->sub]);
+    if (in_array($userRecord->role ?? '', ['admin','superadmin'])) {
+        $cta = $this->buildCtaMetadata($input);
+        if ($cta) $metadataJson = json_encode($cta, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    }
+    $postId = $this->db->insert("INSERT INTO posts (webapp_id, user_id, space_id, content, media_url, media_type, image_url, likes_count, comments_count, is_pinned, linked_type, linked_id, metadata, created_at, last_activity_at) VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?, ?, NOW(), NOW())", [$webapp->id, $user->sub, $spaceId, $content ?: null, $mediaUrl, $mediaType, $imageUrl, $linkedType, $linkedId, $metadataJson]); $creditsUsed = 0; try { $credits = new CreditService(); if (!empty($imageUrl)) { $cost = $credits->getCost('post_image_upload', $webapp->id); if ($credits->webappHasCredits($webapp->id, $cost)) { $credits->deductWebapp($webapp->id, 'post_image_upload', "Post #{$postId}"); $creditsUsed += $cost; } } if ($mediaType === 'video' && !empty($mediaUrl)) { $cost = $credits->getCost('post_video_upload', $webapp->id); if ($credits->webappHasCredits($webapp->id, $cost)) { $credits->deductWebapp($webapp->id, 'post_video_upload', "Post #{$postId}"); $creditsUsed += $cost; } } } catch (\Throwable $e) {} try { if (!empty($content)) MemberActivityHooks::onPostCreated($user->sub, $webapp->id, $content); } catch (\Throwable $e) {} try { if ($spaceId && !empty($content)) (new SpaceAutoReplyService())->handleNewPost($postId, $webapp->id, $user->sub); } catch (\Throwable $e) {} $post = $this->db->queryOne("SELECT p.*, COALESCE(p.display_name_override, u.name) as author_name, COALESCE(p.avatar_url_override, u.avatar_url) as author_avatar, u.role as author_role FROM posts p JOIN users u ON u.id = p.user_id WHERE p.id = ?", [$postId]);
+    $isFounder = $this->isFounder((int)$user->sub, $webapp);
+    $item = $this->formatPost($post, $user->sub, null, [], true);
+    $cta = $this->resolveCta($post->metadata ?? null, $isFounder);
+    if ($cta) $item['cta'] = $cta;
+    Response::success(['post' => $item, 'credits_used' => $creditsUsed], 'Post erstellt', 201); }
 
     public function show(array $params): void
-    { $user = $this->getAuthUser(); $webapp = $this->getWebApp($user); $postId = (int) ($params['id'] ?? 0); $post = $this->db->queryOne("SELECT p.*, p.fake_member_id, COALESCE(p.display_name_override, u.name) as author_name, COALESCE(p.avatar_url_override, u.avatar_url) as author_avatar, CASE WHEN p.fake_member_id IS NOT NULL THEN 'member' ELSE u.role END as author_role FROM posts p JOIN users u ON u.id = p.user_id WHERE p.id = ?", [$postId]); if (!$post) Response::error('Post nicht gefunden.', 404); if ((int)$post->webapp_id !== (int)$webapp->id) { $mem = $this->db->queryOne("SELECT id FROM user_community_memberships WHERE user_id = ? AND webapp_id = ?", [$user->sub, $post->webapp_id]); if (!$mem) Response::error('Kein Zugang.', 403); } $userRecord = $this->db->queryOne("SELECT role FROM users WHERE id = ?", [$user->sub]); $isAdmin = in_array($userRecord->role ?? '', ['admin', 'superadmin']); $myLike = $this->db->queryOne("SELECT reaction_type FROM likes WHERE post_id = ? AND user_id = ?", [$postId, $user->sub]); $counts = []; $rows = $this->db->query("SELECT reaction_type, COUNT(*) as cnt FROM likes WHERE post_id = ? GROUP BY reaction_type", [$postId]); foreach ($rows as $r) $counts[$r->reaction_type] = (int) $r->cnt; $comments = $this->db->query("SELECT c.id, c.user_id, c.parent_id, c.content, c.media_url, c.media_type, c.created_at, c.fake_member_id, COALESCE(c.display_name_override, u.name) as author_name, COALESCE(c.avatar_url_override, u.avatar_url) as author_avatar, CASE WHEN c.fake_member_id IS NOT NULL THEN 'member' ELSE u.role END as author_role FROM comments c JOIN users u ON u.id = c.user_id WHERE c.post_id = ? ORDER BY c.created_at ASC", [$postId]); $commentItems = array_map(function($c) use ($user, $isAdmin) { $isFake = !empty($c->fake_member_id); return ['id' => $c->id, 'parent_id' => $c->parent_id, 'content' => $c->content, 'media_url' => $c->media_url ?? null, 'media_type' => $c->media_type ?? 'none', 'is_mine' => !$isFake && (int)$c->user_id === (int)$user->sub, 'author' => ['id' => $isFake ? (900000 + (int)$c->fake_member_id) : $c->user_id, 'name' => $c->author_name, 'avatar' => $c->author_avatar, 'role' => $c->author_role], 'created_at' => $c->created_at]; }, $comments); $postData = $this->formatPost($post, $user->sub, $myLike->reaction_type ?? null, $counts, $isAdmin); $bm = $this->db->queryOne("SELECT id FROM post_bookmarks WHERE post_id = ? AND user_id = ?", [$postId, $user->sub]); $postData['bookmarked_by_me'] = !!$bm; Response::success(['post' => $postData, 'comments' => $commentItems]); }
+    { $user = $this->getAuthUser(); $webapp = $this->getWebApp($user); $postId = (int) ($params['id'] ?? 0); $post = $this->db->queryOne("SELECT p.*, p.fake_member_id, COALESCE(p.display_name_override, u.name) as author_name, COALESCE(p.avatar_url_override, u.avatar_url) as author_avatar, CASE WHEN p.fake_member_id IS NOT NULL THEN 'member' ELSE u.role END as author_role FROM posts p JOIN users u ON u.id = p.user_id WHERE p.id = ?", [$postId]); if (!$post) Response::error('Post nicht gefunden.', 404); if ((int)$post->webapp_id !== (int)$webapp->id) { $mem = $this->db->queryOne("SELECT id FROM user_community_memberships WHERE user_id = ? AND webapp_id = ?", [$user->sub, $post->webapp_id]); if (!$mem) Response::error('Kein Zugang.', 403); } $userRecord = $this->db->queryOne("SELECT role FROM users WHERE id = ?", [$user->sub]); $isAdmin = in_array($userRecord->role ?? '', ['admin', 'superadmin']); $myLike = $this->db->queryOne("SELECT reaction_type FROM likes WHERE post_id = ? AND user_id = ?", [$postId, $user->sub]); $counts = []; $rows = $this->db->query("SELECT reaction_type, COUNT(*) as cnt FROM likes WHERE post_id = ? GROUP BY reaction_type", [$postId]); foreach ($rows as $r) $counts[$r->reaction_type] = (int) $r->cnt; $comments = $this->db->query("SELECT c.id, c.user_id, c.parent_id, c.content, c.media_url, c.media_type, c.created_at, c.fake_member_id, COALESCE(c.display_name_override, u.name) as author_name, COALESCE(c.avatar_url_override, u.avatar_url) as author_avatar, CASE WHEN c.fake_member_id IS NOT NULL THEN 'member' ELSE u.role END as author_role FROM comments c JOIN users u ON u.id = c.user_id WHERE c.post_id = ? ORDER BY c.created_at ASC", [$postId]); $commentItems = array_map(function($c) use ($user, $isAdmin) { $isFake = !empty($c->fake_member_id); return ['id' => $c->id, 'parent_id' => $c->parent_id, 'content' => $c->content, 'media_url' => $c->media_url ?? null, 'media_type' => $c->media_type ?? 'none', 'is_mine' => !$isFake && (int)$c->user_id === (int)$user->sub, 'author' => ['id' => $isFake ? (900000 + (int)$c->fake_member_id) : $c->user_id, 'name' => $c->author_name, 'avatar' => $c->author_avatar, 'role' => $c->author_role], 'created_at' => $c->created_at]; }, $comments);
+    $postData = $this->formatPost($post, $user->sub, $myLike->reaction_type ?? null, $counts, $isAdmin);
+    $wa = $this->db->queryOne("SELECT id, tenant_id, founder_cutoff_date FROM webapps WHERE id = ?", [$post->webapp_id]);
+    $isFounder = $wa ? $this->isFounder((int)$user->sub, $wa) : false;
+    $cta = $this->resolveCta($post->metadata ?? null, $isFounder);
+    if ($cta) $postData['cta'] = $cta;
+    $bm = $this->db->queryOne("SELECT id FROM post_bookmarks WHERE post_id = ? AND user_id = ?", [$postId, $user->sub]); $postData['bookmarked_by_me'] = !!$bm; Response::success(['post' => $postData, 'comments' => $commentItems]); }
 
     public function update(array $params): void
-    { $user = $this->getAuthUser(); $webapp = $this->getWebApp($user); $input = $this->getJsonInput(); $postId = (int) ($params['id'] ?? 0); $post = $this->db->queryOne("SELECT id, user_id, webapp_id FROM posts WHERE id = ?", [$postId]); if (!$post) Response::error('Nicht gefunden.', 404); if ((int) $post->user_id !== (int) $user->sub) Response::error('Nur eigene.', 403); $content = trim($input['content'] ?? ''); if (empty($content)) Response::error('Leer.', 422); $this->db->execute("UPDATE posts SET content = ? WHERE id = ?", [$content, $postId]); Response::success(null, 'OK.'); }
+    { $user = $this->getAuthUser(); $webapp = $this->getWebApp($user); $input = $this->getJsonInput(); $postId = (int) ($params['id'] ?? 0); $post = $this->db->queryOne("SELECT id, user_id, webapp_id FROM posts WHERE id = ?", [$postId]); if (!$post) Response::error('Nicht gefunden.', 404); if ((int) $post->user_id !== (int) $user->sub) Response::error('Nur eigene.', 403); $content = trim($input['content'] ?? ''); if (empty($content)) Response::error('Leer.', 422);
+    // v4.0: CTA-Metadata auch beim Update (nur Admins)
+    $userRecord = $this->db->queryOne("SELECT role FROM users WHERE id = ?", [$user->sub]);
+    if (in_array($userRecord->role ?? '', ['admin','superadmin']) && (isset($input['cta_primary_url']) || isset($input['cta_founder_url']))) {
+        $cta = $this->buildCtaMetadata($input);
+        $metadataJson = $cta ? json_encode($cta, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) : null;
+        $this->db->execute("UPDATE posts SET content = ?, metadata = ? WHERE id = ?", [$content, $metadataJson, $postId]);
+    } else {
+        $this->db->execute("UPDATE posts SET content = ? WHERE id = ?", [$content, $postId]);
+    }
+    Response::success(null, 'OK.'); }
 
     public function delete(array $params): void
     { $user = $this->getAuthUser(); $webapp = $this->getWebApp($user); $postId = (int) ($params['id'] ?? 0); $post = $this->db->queryOne("SELECT id, user_id, webapp_id FROM posts WHERE id = ?", [$postId]); if (!$post) Response::error('Nicht gefunden.', 404); $userRecord = $this->db->queryOne("SELECT role FROM users WHERE id = ?", [$user->sub]); $isAdmin = in_array($userRecord->role ?? '', ['admin', 'superadmin']); if ((int) $post->user_id !== (int) $user->sub && !$isAdmin) Response::error('Keine Berechtigung.', 403); $this->db->execute("DELETE FROM post_bookmarks WHERE post_id = ?", [$postId]); $this->db->execute("DELETE FROM comments WHERE post_id = ?", [$postId]); $this->db->execute("DELETE FROM likes WHERE post_id = ?", [$postId]); $this->db->execute("DELETE FROM posts WHERE id = ?", [$postId]); Response::success(null, 'OK.'); }
@@ -144,6 +220,6 @@ class PostController
     }
 
     private function getAuthUser(): object { $u = $GLOBALS['auth_user'] ?? null; if (!$u) { Response::error('Nicht autorisiert', 401); exit; } return $u; }
-    private function getWebApp(object $user): object { $w = $this->db->queryOne("SELECT w.id, w.tenant_id FROM webapps w JOIN users u ON u.tenant_id = w.tenant_id WHERE u.id = ? AND w.status = 'active' LIMIT 1", [$user->sub]); if (!$w) { Response::error('Keine aktive WebApp.', 404); exit; } return $w; }
+    private function getWebApp(object $user): object { $w = $this->db->queryOne("SELECT w.id, w.tenant_id, w.founder_cutoff_date FROM webapps w JOIN users u ON u.tenant_id = w.tenant_id WHERE u.id = ? AND w.status = 'active' LIMIT 1", [$user->sub]); if (!$w) { Response::error('Keine aktive WebApp.', 404); exit; } return $w; }
     private function getJsonInput(): array { return json_decode(file_get_contents('php://input'), true) ?: []; }
 }
