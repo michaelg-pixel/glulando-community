@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Mail Service v2.2
+ * glulando.de — Mail Service v2.3
+ * v2.3: + sendAffiliateConfirmation() fuer Affiliate Partner Preregistration
  * v2.2: + sendDoubleOptin() fuer Member-Registrierungs-Bestaetigung
  * v2.1: + Impressum + Abmeldelink in JEDER Email (DSGVO/UWG Pflicht)
  *        + sendRaw() Methode fuer EmailSequenceService
@@ -90,15 +91,43 @@ class MailService
         return $sent;
     }
 
-    /**
-     * v2.2: Double-Opt-in Bestaetigungs-Mail fuer Member-Registrierung.
-     * Nutzt Template 'double_optin' falls vorhanden, sonst Fallback.
-     */
     public function sendDoubleOptin(string $toEmail, string $toName, string $verifyUrl, ?int $webappId = null): bool
     {
         $sent = $this->sendByType('double_optin', $toEmail, $toName, ['verify_url' => $verifyUrl], $webappId);
         if (!$sent && $this->isConfigured()) return $this->sendDoubleOptinFallback($toEmail, $toName, $verifyUrl);
         return $sent;
+    }
+
+    /**
+     * v2.3: Bestaetigung fuer Affiliate-Partner nach Preregistration.
+     * Sendet personalisierten Link + fertige Copy-Templates.
+     */
+    public function sendAffiliateConfirmation(string $toEmail, string $toName, string $digistoreId, string $promoLink): bool
+    {
+        $subject = "Dein Affiliate-Link ist aktiv, {$toName}!";
+
+        $waText  = htmlspecialchars("Hey,\n\nich wollte dir kurz was zeigen — ich bin gerade einer Community beigetreten, die wirklich anders ist.\n\nKostenlos reinschauen:\n{$promoLink}\n\nLohnt sich. 😉");
+        $mailTxt = htmlspecialchars("Betreff: Kurze Empfehlung von mir\n\nHallo,\n\nich möchte dir kurz eine Community empfehlen, die ich gerade selbst nutze.\n\nEinfach kostenfrei reinschnuppern — ohne Verpflichtung:\n{$promoLink}\n\nViele Grüße,\n{$toName}");
+
+        $body = "
+<p style='font-size:15px;line-height:1.6;color:#475569;margin:0 0 16px;'>Hallo {$toName},</p>
+<p style='font-size:15px;line-height:1.6;color:#475569;margin:0 0 20px;'>deine Affiliate-ID <strong style='color:#1e293b;'>{$digistoreId}</strong> wurde gespeichert. Dein pers&ouml;nlicher Partner-Link ist ab sofort aktiv:</p>
+
+<div style='background:#f1f5f9;border-radius:8px;padding:14px 18px;margin:0 0 24px;word-break:break-all;'>
+  <span style='font-family:monospace;font-size:14px;color:#4f46e5;'>{$promoLink}</span>
+</div>
+
+<p style='font-size:13px;font-weight:700;color:#1e293b;text-transform:uppercase;letter-spacing:.5px;margin:0 0 10px;'>WhatsApp-Text (kopieren &amp; senden)</p>
+<div style='background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:14px;margin:0 0 16px;font-size:13px;color:#475569;white-space:pre-line;'>{$waText}</div>
+
+<p style='font-size:13px;font-weight:700;color:#1e293b;text-transform:uppercase;letter-spacing:.5px;margin:0 0 10px;'>E-Mail-Text (kopieren &amp; senden)</p>
+<div style='background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:14px;margin:0 0 24px;font-size:13px;color:#475569;white-space:pre-line;'>{$mailTxt}</div>
+
+<p style='font-size:13px;color:#94a3b8;'>Jeder Kauf &uuml;ber deinen Link = <strong style='color:#1e293b;'>30% Provision</strong>, automatisch &uuml;ber Digistore24 ausgezahlt.</p>
+";
+
+        $html = $this->buildEmailHtml('Dein Partner-Link ist aktiv! ✓', $body, 'Link jetzt teilen', 'https://glulando.de/partner');
+        return $this->send($toEmail, $toName, $subject, $html);
     }
 
     public function sendCreditWarning(string $toEmail, string $toName, int $balance, ?int $webappId = null): bool
@@ -148,9 +177,6 @@ class MailService
 
     // ═══ RAW SEND (mit automatischem Legal-Footer) ═══
 
-    /**
-     * v2.1: Jede Email bekommt automatisch Impressum + Abmeldelink
-     */
     public function send(string $toEmail, string $toName, string $subject, string $htmlBody, string $textBody = ''): bool
     {
         if (!$this->isConfigured()) {
@@ -158,7 +184,6 @@ class MailService
             return false;
         }
 
-        // v2.1: Legal-Footer automatisch anfuegen (wenn nicht schon vorhanden)
         $htmlBody = $this->ensureLegalFooter($htmlBody);
 
         $payload = [
@@ -182,7 +207,7 @@ class MailService
         return $this->post('/send', ['Messages' => [$message]]);
     }
 
-    // ═══ v2.1: LEGAL FOOTER (Impressum + Abmeldelink) ═══
+    // ═══ LEGAL FOOTER ═══
 
     private function ensureLegalFooter(string $html): string
     {
@@ -228,9 +253,6 @@ class MailService
         return $this->send($toEmail, $toName, $subject, $html);
     }
 
-    /**
-     * v2.2: Fallback fuer Double-Opt-in wenn kein DB-Template existiert.
-     */
     private function sendDoubleOptinFallback(string $toEmail, string $toName, string $verifyUrl): bool
     {
         $subject = "Bitte best\xC3\xA4tige deine Email-Adresse";
@@ -264,7 +286,7 @@ class MailService
         return $this->send($toEmail, $toName, $f['subject'], $html);
     }
 
-    // ═══ HTML BUILDER (v2.1: mit Impressum + Abmeldelink) ═══
+    // ═══ HTML BUILDER ═══
 
     private function buildEmailHtml(string $headline, string $body, string $ctaText = '', string $ctaUrl = ''): string
     {
@@ -280,14 +302,13 @@ class MailService
 <table role='presentation' width='100%' cellspacing='0' cellpadding='0' style='background-color:#f4f4f5;padding:32px 16px;'>
 <tr><td align='center'>
     <table role='presentation' width='560' cellspacing='0' cellpadding='0' style='background-color:#fff;border-radius:8px;overflow:hidden;'>
-        <tr><td style='background-color:#4f46e5;padding:20px 24px;'><span style='color:#fff;font-size:20px;font-weight:700;'>glulando</span></td></tr>
+        <tr><td style='background-color:#0f0f0f;padding:20px 24px;'><span style='color:#e8c97a;font-size:20px;font-weight:700;'>glulando</span></td></tr>
         <tr><td style='padding:32px 24px;'>
             <h1 style='margin:0 0 16px;font-size:22px;color:#1e293b;'>{$headline}</h1>
             <div style='font-size:15px;line-height:1.6;color:#475569;'>{$body}</div>
             {$ctaBlock}
         </td></tr>
         <tr><td style='padding:16px 24px;background-color:#f8fafc;font-size:11px;color:#94a3b8;text-align:center;line-height:1.6;'>
-            Du erh&auml;ltst diese E-Mail weil du Mitglied einer Community auf glulando.de bist.<br>
             <a href='{$unsubUrl}' style='color:#64748b;text-decoration:underline;'>E-Mail-Einstellungen / Abmelden</a><br><br>
             <a href='" . self::IMPRESSUM_URL . "' style='color:#64748b;text-decoration:underline;'>Impressum</a> &middot;
             <a href='https://michael-gluska.de/Datenschutz' style='color:#64748b;text-decoration:underline;'>Datenschutz</a><br>
