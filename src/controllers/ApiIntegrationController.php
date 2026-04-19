@@ -1,6 +1,7 @@
 <?php
 /**
  * glulando.de — API Integration Controller
+ * UPD 19.04.2026: + DeepSeek, Mistral, Groq Test-Cases (OpenAI-API-kompatibel)
  * UPD 08.04.2026: Pexels API test — Stock-Videos + Fotos fuer B-Roll
  * UPD 07.04.2026: config_json in create() + index(), Bunny.net API test
  */
@@ -131,6 +132,18 @@ class ApiIntegrationController
                 case 'openai': return $this->testBearer('https://api.openai.com/v1/models', $apiKey, 'OpenAI');
                 case 'openai_tts': return $this->testBearer('https://api.openai.com/v1/models', $apiKey, 'OpenAI TTS');
 
+                // NEU 19.04.2026 — DeepSeek (OpenAI-API-kompatibel)
+                case 'deepseek':
+                    return $this->testBearer('https://api.deepseek.com/v1/models', $apiKey, '🔮 DeepSeek');
+
+                // NEU 19.04.2026 — Mistral (OpenAI-API-kompatibel)
+                case 'mistral':
+                    return $this->testBearer('https://api.mistral.ai/v1/models', $apiKey, '🔵 Mistral AI');
+
+                // NEU 19.04.2026 — Groq (OpenAI-API-kompatibel)
+                case 'groq':
+                    return $this->testBearer('https://api.groq.com/openai/v1/models', $apiKey, '⚡ Groq');
+
                 case 'anthropic':
                     $ch = curl_init('https://api.anthropic.com/v1/messages');
                     curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER=>true,CURLOPT_TIMEOUT=>10,CURLOPT_POST=>true,
@@ -173,7 +186,6 @@ class ApiIntegrationController
                     if ($code === 200) {
                         $data = json_decode($response, true);
                         $totalVideos = $data['total_results'] ?? 0;
-                        // Auch Foto-API testen
                         $ch2 = curl_init('https://api.pexels.com/v1/search?query=business&per_page=1');
                         curl_setopt_array($ch2, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 10,
                             CURLOPT_HTTPHEADER => ['Authorization: ' . $apiKey]]);
