@@ -1,6 +1,13 @@
 <?php
 /**
- * ProductAgentController.php v2.2 — Dynamic Pricing: KI bestimmt Preis
+ * ProductAgentController.php v2.3 — Sales-Agent-aware Context
+ * v2.3: getAgentContext respektiert Sales-Agent-Feature:
+ *       - Wenn sales_agent=1 UND aufrufender Agent != 'sales':
+ *         Coach/Support/Navigator sehen Produkte OHNE Link/Preis,
+ *         mit klarer Anweisung: "Nicht pitchen, an Sales-Agent verweisen"
+ *       - Wenn aufrufender Agent = 'sales': return null (SalesAgentContext uebernimmt)
+ *       - Wenn sales_agent=0: Verhalten wie bisher
+ * v2.2: Dynamic Pricing: KI bestimmt Preis
  * v2.1: Markt-spezifische Preise
  * v2.0: Agent + Member Produktabfragen
  */
@@ -29,11 +36,29 @@ class ProductAgentController
         return $db->insert("INSERT INTO `$table` ($colStr) VALUES ($placeholders)", array_values($data));
     }
 
-    public static function getAgentContext(int $webappId, int $userId): ?string
+    /**
+     * v2.3: 3-Wege-Verhalten je nach Kontext:
+     *   a) Sales-Agent aktiv + Caller != 'sales'  -> Referral-Modus (kein Link/Preis, an Sales verweisen)
+     *   b) Caller = 'sales'                        -> null (SalesAgentContext liefert volle Info)
+     *   c) Sales-Agent inaktiv                     -> Vollversion (Legacy-Verhalten)
+     */
+    public static function getAgentContext(int $webappId, int $userId, string $callingAgent = 'coach'): ?string
     {
         $db = Database::getInstance();
-        $lines = [];
 
+        // Check: ist Sales-Agent-Feature aktiv?
+        $flag = $db->queryOne(
+            "SELECT enabled FROM feature_flags WHERE webapp_id = ? AND feature = 'sales_agent'",
+            [$webappId]
+        );
+        $salesAgentActive = $flag && (int)$flag->enabled === 1;
+
+        // b) Sales-Agent selbst ruft auf → SalesAgentContext uebernimmt, hier null
+        if ($callingAgent === 'sales' && $salesAgentActive) {
+            return null;
+        }
+
+        $lines = [];
         $market = MarketPricingService::getWebappMarket($webappId);
 
         $products = $db->query(
@@ -56,7 +81,55 @@ class ProductAgentController
         );
         $purchasedIds = array_map(fn($r) => (int) $r->product_id, $purchased);
 
-        // v2.2: Dynamischer Pricing-Kontext (Member-Verhalten)
+        // a) Referral-Modus: Coach/Support darf kennen, aber nicht pitchen
+        if ($salesAgentActive) {
+            return self::buildReferralModeContext($products, $purchasedIds, $callingAgent);
+        }
+
+        // c) Legacy-Verhalten (kein Sales-Agent aktiv)
+        return self::buildFullContext($webappId, $userId, $products, $purchasedIds, $market);
+    }
+
+    /**
+     * v2.3: Abgespeckter Kontext wenn Sales-Agent aktiv ist.
+     * Coach/Support kennt Produkte, darf sie im Gespraech erwaehnen, aber:
+     *  - KEIN Link
+     *  - KEIN konkreter Preis
+     *  - KEINE Pitch-Hints
+     *  - Verweis auf Sales-Agent bei Detail-Fragen
+     */
+    private static function buildReferralModeContext(array $products, array $purchasedIds, string $callingAgent): ?string
+    {
+        $lines = ["\nPRODUKTE (nur Orientierung \u2014 NICHT pitchen!):"];
+        $hasProducts = false;
+
+        foreach ($products as $p) {
+            if (in_array((int)$p->id, $purchasedIds)) continue;
+            $hasProducts = true;
+            $line = "- {$p->name}";
+            if (!empty($p->target_audience)) $line .= " (fuer: " . mb_substr($p->target_audience, 0, 80) . ")";
+            $lines[] = $line;
+        }
+        if (!$hasProducts) return null;
+
+        $lines[] = "\nREGELN fuer dich als " . strtoupper($callingAgent) . ":";
+        $lines[] = "- Du darfst erwaehnen DASS es Kurse/Coachings gibt wenn es thematisch passt.";
+        $lines[] = "- Du darfst NIE den Preis nennen oder einen Kauflink schicken.";
+        $lines[] = "- Bei Interesse oder Preis-/Kauf-Fragen: verweise natuerlich an den Verkaufsagent.";
+        $lines[] = "- Beispiel: \"Dazu haetten wir passende Inhalte \u2014 frag gerne nach Details, dann schick ich dir alles zu.\"";
+        $lines[] = "- Der Verkaufsagent uebernimmt Preis, Beratung und Checkout automatisch.";
+        $lines[] = "- KEIN Upselling, KEIN Affiliate-Push, KEINE Dringlichkeit erzeugen.";
+
+        return implode("\n", $lines);
+    }
+
+    /**
+     * v2.3: Volles Pitching-Verhalten (Legacy) wenn Sales-Agent nicht aktiv ist.
+     */
+    private static function buildFullContext(int $webappId, int $userId, array $products,
+                                             array $purchasedIds, array $market): ?string
+    {
+        $lines = [];
         $lines[] = DynamicPricingContext::build($webappId, $userId);
 
         $catLabels = [
@@ -73,7 +146,6 @@ class ProductAgentController
             $catLabel = $catLabels[$p->category] ?? $p->category;
             $priceEur = (float) $p->price_eur;
 
-            // v2.2: Preisspanne statt Fixpreis
             if ($priceEur > 0) {
                 $rangeStr = DynamicPricingContext::rangeLabel($priceEur, $market);
             } else {
@@ -94,6 +166,7 @@ class ProductAgentController
         }
         if (!$hasProducts) return null;
 
+        $db = Database::getInstance();
         $coachings = $db->query(
             "SELECT title, scheduled_at, max_participants, access_level,
                     (SELECT COUNT(*) FROM `group_coaching_participants` gcp WHERE gcp.room_id = gcr.id) as cnt
