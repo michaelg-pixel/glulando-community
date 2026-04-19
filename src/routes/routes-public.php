@@ -1,7 +1,9 @@
 <?php
 /**
- * glulando — Public Routes v6.7
- * v6.7: + Mailjet Kontaktliste 10583489 (Affiliate Partner) bei Preregistration
+ * glulando — Public Routes v6.8
+ * v6.8: Affiliate Preregistration idempotent — Mailjet-Sync auch bei erneuter
+ *       Registrierung mit gleicher DS24-ID. + Ausfuehrliches Debug-Logging.
+ * v6.7: + Mailjet Kontaktliste 10583489 (Affiliate Partner)
  * v6.6: + Mailjet Bestaetigung nach Affiliate Preregistration
  * v6.5: + POST /api/v1/affiliate/preregister (Affiliate Partner Preregistration)
  * v6.4: + Platform Digistore24 Webhook fuer Feature-Kaeufe (Phase 6)
@@ -122,7 +124,7 @@ return function ($router) {
     $router->get('/api/v1/booking/verify-payment', [BookingPaymentController::class, 'verifyPayment']);
     $router->post('/api/v1/booking/{id}/cancel', [BookingController::class, 'bookingCancel']);
 
-    // v6.5-6.7: Affiliate Partner Preregistration + Mailjet Mail + Kontaktliste 10583489
+    // v6.5-6.8: Affiliate Partner Preregistration + Mailjet Mail + Kontaktliste 10583489
     $router->post('/api/v1/affiliate/preregister', function() {
         $body  = json_decode(file_get_contents('php://input'), true) ?? [];
         $name  = trim($body['name'] ?? '');
@@ -138,38 +140,42 @@ return function ($router) {
 
         $db = \Glulando\Core\Database::getInstance();
 
-        // Bereits registriert? Link zurueckgeben, keine neue Mail
+        // v6.8: Idempotent — existiert bereits?
         $existing = $db->queryOne("SELECT id, promo_link FROM affiliate_preregistrations WHERE digistore_id = ?", [$dsid]);
-        if ($existing) {
-            \Glulando\Core\Response::success(['promo_link' => $existing->promo_link, 'already_registered' => true]);
-            return;
+        $isNew = !$existing;
+
+        if ($isNew) {
+            $promoLink = 'https://www.digistore24.com/redir/685858/' . $dsid . '/';
+            $ip = $_SERVER['HTTP_CF_CONNECTING_IP'] ?? $_SERVER['HTTP_X_FORWARDED_FOR'] ?? $_SERVER['REMOTE_ADDR'] ?? null;
+            $db->execute(
+                "INSERT INTO affiliate_preregistrations (name, email, digistore_id, promo_link, ip_address) VALUES (?,?,?,?,?)",
+                [$name, $email, $dsid, $promoLink, $ip]
+            );
+        } else {
+            $promoLink = $existing->promo_link;
         }
 
-        $promoLink = 'https://www.digistore24.com/redir/685858/' . $dsid . '/';
-        $ip = $_SERVER['HTTP_CF_CONNECTING_IP'] ?? $_SERVER['HTTP_X_FORWARDED_FOR'] ?? $_SERVER['REMOTE_ADDR'] ?? null;
-
-        $db->execute(
-            "INSERT INTO affiliate_preregistrations (name, email, digistore_id, promo_link, ip_address) VALUES (?,?,?,?,?)",
-            [$name, $email, $dsid, $promoLink, $ip]
-        );
-
-        // v6.7: Mailjet Kontaktliste 10583489 "Glulando Affiliate Partner"
+        // v6.8: Mailjet-Sync IMMER (addnoforce ist idempotent)
         try {
             $contact = new \Glulando\Services\MailjetContactService();
-            $contact->addToList($email, $name, '', 10583489, 'addnoforce');
+            $ok = $contact->addToList($email, $name, '', 10583489, 'addnoforce');
+            error_log('[Affiliate] Mailjet addToList: ' . ($ok ? 'OK' : 'FAIL') . ' email=' . $email . ' list=10583489');
         } catch (\Throwable $e) {
-            error_log('Affiliate Kontaktliste Fehler: ' . $e->getMessage());
+            error_log('[Affiliate] Kontaktliste Exception: ' . $e->getMessage());
         }
 
-        // v6.6: Bestaetigungs-Mail
-        try {
-            $mail = new \Glulando\Services\MailService();
-            $mail->sendAffiliateConfirmation($email, $name, $dsid, $promoLink);
-        } catch (\Throwable $e) {
-            error_log('Affiliate Mail Fehler: ' . $e->getMessage());
+        // Bestaetigungs-Mail nur bei NEUER Registrierung
+        if ($isNew) {
+            try {
+                $mail = new \Glulando\Services\MailService();
+                $mail->sendAffiliateConfirmation($email, $name, $dsid, $promoLink);
+                error_log('[Affiliate] Confirmation-Mail gesendet an ' . $email);
+            } catch (\Throwable $e) {
+                error_log('[Affiliate] Mail Exception: ' . $e->getMessage());
+            }
         }
 
-        \Glulando\Core\Response::success(['promo_link' => $promoLink, 'already_registered' => false]);
+        \Glulando\Core\Response::success(['promo_link' => $promoLink, 'already_registered' => !$isNew]);
     });
 
     $router->get('/api/health', function () { \Glulando\Core\Response::success(['status'=>'ok','version'=>'4.2.0','time'=>date('c')]); });
