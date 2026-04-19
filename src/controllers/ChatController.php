@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando.de — Chat Controller v5.7
+ * glulando.de — Chat Controller v5.8
+ * v5.8: ProductAgentController::getAgentContext bekommt Caller-Agent-Info.
+ *       Verhindert Doppel-Pitch durch Coach wenn Sales-Agent aktiv ist.
  * v5.7: + Sales-Agent Integration:
  *         - Auto-Routing coach -> sales bei Kaufsignal (SalesChatHook::routeAgent)
  *         - SalesAgentContext + Protokoll in buildSystemPrompt bei agent='sales'
@@ -295,8 +297,12 @@ class ChatController
         elseif (!empty($agent->system_prompt)) { $parts[] = $agent->system_prompt; }
         $skillsBlock = $this->getCustomSkillsBlock($webapp->id, $agent->agent_key);
         if ($skillsBlock) { $parts[] = $skillsBlock; }
-        $salesBlock = ProductAgentController::getAgentContext($webapp->id, $user->sub);
+
+        // v5.8: Caller-Agent mitgeben → bei aktivem Sales-Agent bekommt
+        // Coach/Support Referral-Modus (kein Link/Preis), Sales-Agent selbst null.
+        $salesBlock = ProductAgentController::getAgentContext($webapp->id, $user->sub, $agent->agent_key);
         if ($salesBlock) { $parts[] = $salesBlock; }
+
         $phoneBlock = $this->getTelephonyInstructions($webapp->id, $user->sub, $agent->agent_key);
         if ($phoneBlock) { $parts[] = $phoneBlock; }
         if ($agent->agent_key === 'coach') {
