@@ -21,15 +21,23 @@ img{max-width:100%;display:block}
 @keyframes pulse{0%,100%{opacity:1}50%{opacity:.4}}
 h1{font-size:clamp(28px,6vw,44px);font-weight:900;line-height:1.1;letter-spacing:-.5px;color:#f0ede8;margin-bottom:14px}
 h1 span{color:#e8c97a}
-.sub{font-size:16px;color:#c0c0c0;line-height:1.6;max-width:520px;margin-bottom:30px}
-.sec{padding:40px 0 0}
-.sec-lbl{display:inline-block;font-size:11px;font-weight:800;color:#e8c97a;letter-spacing:1.2px;text-transform:uppercase;margin-bottom:10px}
-.sec h2{font-size:clamp(22px,4.8vw,28px);font-weight:900;color:#f0ede8;margin-bottom:8px;letter-spacing:-.3px;line-height:1.2}
-.sec .lead{font-size:14px;color:#b4b4b4;margin-bottom:22px;line-height:1.6}
+.sub{font-size:16px;color:#c0c0c0;line-height:1.6;max-width:520px;margin-bottom:24px}
+.cd{background:linear-gradient(135deg,#e8c97a1f,#e8c97a08);border:1px solid #e8c97a40;border-radius:14px;padding:18px 16px;margin:0 0 20px;text-align:center}
+.cd-lbl{font-size:10.5px;font-weight:800;color:#e8c97a;letter-spacing:1.3px;text-transform:uppercase;margin-bottom:10px}
+.cd-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:10px}
+.cd-c{background:#0f0f0f;border:1px solid #2e2e2e;border-radius:10px;padding:10px 4px}
+.cd-c strong{display:block;font-size:22px;font-weight:900;color:#e8c97a;letter-spacing:-.5px;font-variant-numeric:tabular-nums}
+.cd-c span{font-size:10px;color:#a0a0a0;text-transform:uppercase;letter-spacing:.5px;margin-top:2px;display:block;font-weight:600}
+.cd-next{font-size:12.5px;color:#d0d0d0;font-weight:600;margin-top:2px}
+.cd-next b{color:#e8c97a;font-weight:800}
 .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:1px;background:#2e2e2e;border:1px solid #2e2e2e;border-radius:14px;overflow:hidden;margin-bottom:24px}
 .stat{background:#161616;padding:18px 10px;text-align:center}
 .stat strong{display:block;font-size:22px;font-weight:900;color:#e8c97a;letter-spacing:-.5px}
 .stat span{font-size:11px;color:#b4b4b4;margin-top:3px;display:block;line-height:1.35;font-weight:500}
+.sec{padding:40px 0 0}
+.sec-lbl{display:inline-block;font-size:11px;font-weight:800;color:#e8c97a;letter-spacing:1.2px;text-transform:uppercase;margin-bottom:10px}
+.sec h2{font-size:clamp(22px,4.8vw,28px);font-weight:900;color:#f0ede8;margin-bottom:8px;letter-spacing:-.3px;line-height:1.2}
+.sec .lead{font-size:14px;color:#b4b4b4;margin-bottom:22px;line-height:1.6}
 .quote{background:linear-gradient(135deg,#e8c97a18,#e8c97a05);border:1px solid #e8c97a40;border-radius:14px;padding:28px 22px 22px;margin:36px 0 0;position:relative}
 .quote::before{content:"\201C";position:absolute;top:-2px;left:14px;font-size:64px;color:#e8c97a;font-family:Georgia,serif;line-height:1;opacity:.5}
 .quote p{font-size:15.5px;color:#f0ede8;line-height:1.6;font-weight:500;position:relative}
@@ -56,7 +64,6 @@ h1 span{color:#e8c97a}
 .phase::before{content:"";position:absolute;left:-24px;top:4px;width:14px;height:14px;border-radius:50%;background:#e8c97a;border:3px solid #0f0f0f;box-shadow:0 0 0 2px #e8c97a}
 .phase-lbl{display:inline-block;font-size:10.5px;font-weight:800;color:#0f0f0f;background:#e8c97a;padding:3px 9px;border-radius:4px;letter-spacing:.5px;text-transform:uppercase;margin-bottom:6px}
 .phase h3{font-size:16px;font-weight:800;color:#f0ede8;margin-bottom:4px;line-height:1.3}
-.phase-desc{font-size:12.5px;color:#a0a0a0;margin-bottom:10px;font-style:italic}
 .phase-items{display:flex;flex-direction:column;gap:7px}
 .phase-item{display:flex;gap:9px;font-size:13px;color:#c0c0c0;line-height:1.5}
 .phase-item b{color:#f0ede8;font-weight:700}
@@ -122,8 +129,14 @@ footer a{margin:0 4px}
 .cookie-btns button{flex:1;padding:11px;font-size:13px;font-weight:700;border:none;border-radius:8px;cursor:pointer}
 .c-acc{background:#e8c97a;color:#0f0f0f}
 .c-rej{background:#2e2e2e;color:#f0ede8}
+.toast{position:fixed;bottom:20px;left:20px;background:#161616;border:1px solid #2e2e2e;border-radius:12px;padding:11px 14px 11px 12px;display:flex;align-items:center;gap:10px;max-width:290px;box-shadow:0 12px 32px rgba(0,0,0,.6),0 0 0 1px #e8c97a20;transform:translateX(-130%);transition:transform .45s cubic-bezier(.2,.8,.2,1),bottom .25s;z-index:90}
+.toast.show{transform:translateX(0)}
+.t-ico{width:30px;height:30px;background:#e8c97a;color:#0f0f0f;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:900;flex-shrink:0;font-size:15px}
+.t-txt{font-size:12.5px;color:#f0ede8;line-height:1.35;min-width:0}
+.t-txt b{color:#e8c97a;font-weight:800}
+.t-txt small{display:block;color:#999;font-size:10.5px;margin-top:1px;font-weight:500}
 @media(min-width:600px){.cookie-wrap{flex-direction:row;align-items:center}.cookie p{flex:1}.cookie-btns{width:auto}.cookie-btns button{padding:10px 22px;flex:initial}}
-@media(max-width:400px){.stats{grid-template-columns:1fr 1fr}.stats .stat:last-child{grid-column:span 2}h1{font-size:26px}.upsell-r strong{font-size:15px}}
+@media(max-width:400px){.stats{grid-template-columns:1fr 1fr}.stats .stat:last-child{grid-column:span 2}h1{font-size:26px}.upsell-r strong{font-size:15px}.toast{left:12px;right:12px;max-width:none;bottom:12px}.cd-c strong{font-size:19px}}
 </style>
 </head>
 <body>
@@ -136,9 +149,21 @@ footer a{margin:0 4px}
 <div class="wrap">
 
 <div class="hero">
-  <div class="badge"><span class="dot"></span> Genesis Launch: 11. Mai 2026</div>
+  <div class="badge"><span class="dot"></span> 8 Launches &middot; Deine First-ID z&auml;hlt f&uuml;r alle</div>
   <h1>Verdiene <span>30%</span> &mdash; &uuml;ber 8 Launches. Auf Lebenszeit.</h1>
   <p class="sub">Schick deine Kontakte in die kostenlose Community. Die KI-Agents &uuml;bernehmen Nurturing, Coaching &amp; Closing. Deine ID bleibt f&uuml;r immer im System.</p>
+
+  <div class="cd" id="cd">
+    <div class="cd-lbl">N&auml;chster Launch in</div>
+    <div class="cd-grid">
+      <div class="cd-c"><strong id="cdD">00</strong><span>Tage</span></div>
+      <div class="cd-c"><strong id="cdH">00</strong><span>Std</span></div>
+      <div class="cd-c"><strong id="cdM">00</strong><span>Min</span></div>
+      <div class="cd-c"><strong id="cdS">00</strong><span>Sek</span></div>
+    </div>
+    <div class="cd-next" id="cdNext">&nbsp;</div>
+  </div>
+
   <div class="stats">
     <div class="stat"><strong>30%</strong><span>Provision<br>je Verkauf</span></div>
     <div class="stat"><strong>8</strong><span>Launch-Zyklen<br>&uuml;ber 2 Jahre</span></div>
@@ -156,7 +181,7 @@ footer a{margin:0 4px}
   <h2>Das ist Glulando.</h2>
   <p class="lead">Schau kurz rein &mdash; dann wei&szlig;t du, warum deine Kontakte das lieben werden.</p>
   <div class="video-ph"><div class="play"></div><div class="cap">Produkt-Demo &mdash; Platzhalter<br><span style="opacity:.7">(Video wird vor Launch eingef&uuml;gt)</span></div></div>
-  <p class="video-note">&uuml; Dauer ca. 90 Sek. &middot; Ton empfohlen</p>
+  <p class="video-note">Dauer ca. 90 Sek. &middot; Ton empfohlen</p>
 </div>
 
 <div class="sec">
@@ -167,64 +192,42 @@ footer a{margin:0 4px}
     <div class="feat hl">
       <span class="feat-ico">&#127873;</span>
       <b>Member-empfiehlt-Member &mdash; viraler Multiplikator</b>
-      <span>Jeder Kunde hat ein eingebautes Empfehlungsprogramm: Members sammeln Punkte und schalten damit Premium-Kurse frei. F&uuml;r dich als Partner: mehr aktive Community = mehr Upsells = mehr Provision &mdash; automatisch.</span>
+      <span>Jeder Kunde hat ein eingebautes Empfehlungsprogramm: Members sammeln Punkte und schalten damit Premium-Kurse frei. F&uuml;r dich: mehr aktive Community = mehr Upsells = mehr Provision &mdash; automatisch.</span>
     </div>
     <div class="feat"><span class="feat-ico">&#127912;</span><b>Page Builder</b><span>Drag &amp; Drop, 18+ Elemente</span></div>
     <div class="feat"><span class="feat-ico">&#128260;</span><b>Funnel Builder</b><span>Komplette Sales-Funnels</span></div>
     <div class="feat"><span class="feat-ico">&#128203;</span><b>SmartCRM</b><span>KI-Lead-Scoring &amp; Pipeline</span></div>
-    <div class="feat"><span class="feat-ico">&#129504;</span><b>KI-Experten pro Nische</b><span>Spezialisierte Agents, 15+ Branchen</span></div>
-    <div class="feat"><span class="feat-ico">&#128101;</span><b>Gruppencoaching-Agent</b><span>KI moderiert Live-Gruppen 24/7</span></div>
-    <div class="feat"><span class="feat-ico">&#10024;</span><b>ContentFlow</b><span>KI-Content-Kalender &amp; Posts</span></div>
+    <div class="feat"><span class="feat-ico">&#129504;</span><b>KI-Experten pro Nische</b><span>15+ Branchen</span></div>
+    <div class="feat"><span class="feat-ico">&#128101;</span><b>Gruppencoaching-Agent</b><span>KI moderiert 24/7</span></div>
+    <div class="feat"><span class="feat-ico">&#10024;</span><b>ContentFlow</b><span>KI-Content-Kalender</span></div>
     <div class="feat"><span class="feat-ico">&#9889;</span><b>KI-Kurs-Autopilot</b><span>Videokurse in Minuten</span></div>
     <div class="feat"><span class="feat-ico">&#127984;</span><b>Lounge-Funnel</b><span>Exklusive Community-Phase</span></div>
-    <div class="feat"><span class="feat-ico">&#127909;</span><b>Webinar &amp; VSL Wizard</b><span>Automatisch generiert mit KI</span></div>
-    <div class="feat"><span class="feat-ico">&#127942;</span><b>Gamification &amp; Zertifikate</b><span>Punkte, Badges, Levels</span></div>
+    <div class="feat"><span class="feat-ico">&#127909;</span><b>Webinar &amp; VSL Wizard</b><span>Automatisch mit KI</span></div>
+    <div class="feat"><span class="feat-ico">&#127942;</span><b>Gamification</b><span>Punkte, Badges, Levels</span></div>
   </div>
-  <div class="video-ph"><div class="play"></div><div class="cap">Live-Walkthrough &mdash; Platzhalter<br><span style="opacity:.7">(Screen-Recording kommt)</span></div></div>
 </div>
 
 <div class="sec">
   <span class="sec-lbl">Roadmap &mdash; 8 Launches, 2 Jahre</span>
   <h2>Die Evolution des Online-Business.</h2>
-  <p class="lead">Einmal werben &mdash; und bei <strong style="color:#e8c97a">jedem neuen Launch</strong> erneut mitverdienen. Deine First-ID ist dauerhaft im System.</p>
+  <p class="lead">Einmal werben &mdash; und bei <strong style="color:#e8c97a">jedem neuen Launch</strong> erneut mitverdienen.</p>
   <div class="timeline">
-    <div class="phase">
-      <span class="phase-lbl">Phase 1 &middot; JETZT</span>
-      <h3>Genesis Launch</h3>
-      <p class="phase-desc">Fundament: Community &amp; KI-Infrastruktur</p>
-      <div class="phase-items">
-        <div class="phase-item"><span class="arr">&rarr;</span><span><b>12 KI-Experten.</b> Spezialisierte Agents &mdash; 24/7 in der Community.</span></div>
-        <div class="phase-item"><span class="arr">&rarr;</span><span><b>KI-Kurs-Autopilot.</b> In Minuten Videokurse aus einer Idee.</span></div>
-        <div class="phase-item"><span class="arr">&rarr;</span><span><b>First-ID Tracking.</b> Affiliate-ID fest im User-Profil &mdash; Lifetime-Schutz.</span></div>
-      </div>
-    </div>
-    <div class="phase">
-      <span class="phase-lbl">Phase 2 &middot; in 3 Monaten</span>
-      <h3>Scale &amp; Automate</h3>
-      <div class="phase-items">
-        <div class="phase-item"><span class="arr">&rarr;</span><span><b>KI-Nacht-Analyse.</b> T&auml;glicher Report &mdash; wo sind Sales-Chancen?</span></div>
-        <div class="phase-item"><span class="arr">&rarr;</span><span><b>SmartCRM.</b> KI-Lead-Scoring erkennt, wer kaufbereit ist.</span></div>
-      </div>
-    </div>
-    <div class="phase">
-      <span class="phase-lbl">Phase 3&ndash;8 &middot; Die Zukunft</span>
-      <h3>All-in-One KI-Zentrale</h3>
-      <div class="phase-items">
-        <div class="phase-item"><span class="arr">&rarr;</span><span><b>KI-Telefonie, Ads-Manager, Globaler Rollout.</b> 4 weitere Launches &mdash; jede mit neuen Provisions-Triggern.</span></div>
-      </div>
-    </div>
+    <div class="phase"><span class="phase-lbl">11. Mai 2026</span><h3>Genesis Launch</h3><div class="phase-items"><div class="phase-item"><span class="arr">&rarr;</span><span><b>Community, 12 KI-Experten, KI-Kurs-Autopilot, First-ID Tracking.</b></span></div></div></div>
+    <div class="phase"><span class="phase-lbl">11. Juni 2026</span><h3>Scale &amp; Automate</h3><div class="phase-items"><div class="phase-item"><span class="arr">&rarr;</span><span><b>KI-Nacht-Analyse, SmartCRM Pro, Evergreen-Webinar KI.</b></span></div></div></div>
+    <div class="phase"><span class="phase-lbl">11. Juli 2026</span><h3>Conversational Power</h3><div class="phase-items"><div class="phase-item"><span class="arr">&rarr;</span><span><b>KI-Telefonie (Vapi/Bland/Retell), Closing-Agents.</b></span></div></div></div>
+    <div class="phase"><span class="phase-lbl">ab August 2026</span><h3>Phase 4&ndash;8 &mdash; Die Zukunft</h3><div class="phase-items"><div class="phase-item"><span class="arr">&rarr;</span><span><b>Globaler Rollout, KI-Ads-Manager, Deep-Data Analytics, All-in-One Zentrale.</b></span></div></div></div>
   </div>
 </div>
 
 <div class="sec">
-  <span class="sec-lbl">Warum Glulando f&uuml;r dich ein No-Brainer ist</span>
+  <span class="sec-lbl">Warum ein No-Brainer</span>
   <h2>5 Gr&uuml;nde, die den Unterschied machen.</h2>
   <div class="nobrainer">
-    <div class="nb"><h3><span class="nb-ico">&#128274;</span>Kein Last-Cookie</h3><p>Wer den Lead zuerst bringt, beh&auml;lt ihn. Deine Provision ist sicher &mdash; egal wer sp&auml;ter wirbt.</p></div>
-    <div class="nb"><h3><span class="nb-ico">&#128293;</span>Lounge statt Webinar</h3><p>H&ouml;here Abschlussquoten durch sanftes Hei&szlig;machen in der exklusiven Lounge-Phase.</p></div>
-    <div class="nb"><h3><span class="nb-ico">&#128640;</span>8 Launch-Zyklen</h3><p>Einmal werben &mdash; &uuml;ber 2 Jahre bei jedem neuen Feature-Upgrade erneut mitverdienen.</p></div>
-    <div class="nb"><h3><span class="nb-ico">&#129302;</span>KI-Closing</h3><p>Die Software verkauft sich selbst. Die Agents in der Community &uuml;bernehmen das Follow-up f&uuml;r dich.</p></div>
-    <div class="nb"><h3><span class="nb-ico">&#127919;</span>First-Mover Markt</h3><p>Der deutsche Markt hat so etwas noch nicht gesehen. Wer jetzt s&auml;t, wird den Markt dominieren.</p></div>
+    <div class="nb"><h3><span class="nb-ico">&#128274;</span>Kein Last-Cookie</h3><p>Wer den Lead zuerst bringt, beh&auml;lt ihn. Deine Provision ist sicher.</p></div>
+    <div class="nb"><h3><span class="nb-ico">&#128293;</span>Lounge statt Webinar</h3><p>H&ouml;here Abschlussquoten durch sanftes Hei&szlig;machen.</p></div>
+    <div class="nb"><h3><span class="nb-ico">&#128640;</span>8 Launch-Zyklen</h3><p>Einmal werben &mdash; &uuml;ber 2 Jahre bei jedem Feature-Upgrade erneut mitverdienen.</p></div>
+    <div class="nb"><h3><span class="nb-ico">&#129302;</span>KI-Closing</h3><p>Die Agents &uuml;bernehmen das Follow-up f&uuml;r dich.</p></div>
+    <div class="nb"><h3><span class="nb-ico">&#127919;</span>First-Mover Markt</h3><p>Der deutsche Markt hat so etwas noch nicht gesehen.</p></div>
   </div>
 </div>
 
@@ -233,13 +236,13 @@ footer a{margin:0 4px}
   <h2>Hauptkauf + 4 Upsells.</h2>
   <p class="lead">Jeder K&auml;ufer durchl&auml;uft den Funnel. Du verdienst auf jeden Abschluss.</p>
   <div class="upsells">
-    <div class="upsell"><div class="upsell-l"><b>Hauptkauf &mdash; Starter-Paket</b><span>Lifetime-Zugang zur Plattform</span></div><div class="upsell-r"><strong>179&euro;</strong><em>f&uuml;r dich</em></div></div>
-    <div class="upsell"><div class="upsell-l"><b>Upsell 1 &mdash; Pro-Upgrade</b><span>Mehr Features + Credits-Boost</span></div><div class="upsell-r"><strong>89&euro;</strong><em>f&uuml;r dich</em></div></div>
-    <div class="upsell"><div class="upsell-l"><b>Upsell 2 &mdash; Done-For-You Setup</b><span>Wir richten alles ein</span></div><div class="upsell-r"><strong>149&euro;</strong><em>f&uuml;r dich</em></div></div>
-    <div class="upsell"><div class="upsell-l"><b>Upsell 3 &mdash; Credit-Pack XL</b><span>3.000 KI-Credits sofort</span></div><div class="upsell-r"><strong>54&euro;</strong><em>f&uuml;r dich</em></div></div>
-    <div class="upsell"><div class="upsell-l"><b>Upsell 4 &mdash; 1:1 Strategie-Call</b><span>60 Min mit dem Team</span></div><div class="upsell-r"><strong>89&euro;</strong><em>f&uuml;r dich</em></div></div>
+    <div class="upsell"><div class="upsell-l"><b>Hauptkauf &mdash; Starter</b><span>Lifetime-Zugang</span></div><div class="upsell-r"><strong>179&euro;</strong><em>f&uuml;r dich</em></div></div>
+    <div class="upsell"><div class="upsell-l"><b>Upsell 1 &mdash; Pro</b><span>Mehr Features + Credits</span></div><div class="upsell-r"><strong>89&euro;</strong><em>f&uuml;r dich</em></div></div>
+    <div class="upsell"><div class="upsell-l"><b>Upsell 2 &mdash; Done-For-You</b><span>Wir richten alles ein</span></div><div class="upsell-r"><strong>149&euro;</strong><em>f&uuml;r dich</em></div></div>
+    <div class="upsell"><div class="upsell-l"><b>Upsell 3 &mdash; Credit-Pack XL</b><span>3.000 KI-Credits</span></div><div class="upsell-r"><strong>54&euro;</strong><em>f&uuml;r dich</em></div></div>
+    <div class="upsell"><div class="upsell-l"><b>Upsell 4 &mdash; 1:1 Call</b><span>60 Min mit Team</span></div><div class="upsell-r"><strong>89&euro;</strong><em>f&uuml;r dich</em></div></div>
   </div>
-  <div class="upsell-sum">M&ouml;gliches Maximum pro K&auml;ufer<b>560&euro; &mdash; bei vollst&auml;ndigem Funnel-Abschluss</b></div>
+  <div class="upsell-sum">M&ouml;gliches Maximum pro K&auml;ufer<b>560&euro; &mdash; bei vollem Funnel-Abschluss</b></div>
 </div>
 
 <div class="sec">
@@ -286,7 +289,55 @@ footer a{margin:0 4px}
   </div>
 </div>
 
+<div class="toast" id="toast">
+  <div class="t-ico">&#10003;</div>
+  <div class="t-txt"><b id="tName">Max</b> aus <span id="tCity">Berlin</span><small>gerade als Partner aktiviert</small></div>
+</div>
+
 <script>
+/* === Countdown: rollt automatisch durch alle 8 Launches === */
+var LAUNCHES=[
+  {d:'2026-05-11T00:00:00+02:00',n:'Genesis Launch'},
+  {d:'2026-06-11T00:00:00+02:00',n:'Launch #2 &mdash; Scale &amp; Automate'},
+  {d:'2026-07-11T00:00:00+02:00',n:'Launch #3 &mdash; Conversational Power'},
+  {d:'2026-08-11T00:00:00+02:00',n:'Launch #4 &mdash; KI-Telefonie Drop'},
+  {d:'2026-09-11T00:00:00+02:00',n:'Launch #5 &mdash; SmartCRM Pro'},
+  {d:'2026-10-11T00:00:00+02:00',n:'Launch #6 &mdash; Ads-Manager'},
+  {d:'2026-11-11T00:00:00+02:00',n:'Launch #7 &mdash; Global Rollout'},
+  {d:'2026-12-11T00:00:00+01:00',n:'Launch #8 &mdash; Finale'}
+];
+function pad(x){return x<10?'0'+x:''+x;}
+function tick(){
+  var now=new Date(),nxt=null;
+  for(var i=0;i<LAUNCHES.length;i++){if(new Date(LAUNCHES[i].d)>now){nxt=LAUNCHES[i];break;}}
+  if(!nxt){document.getElementById('cd').style.display='none';return;}
+  var diff=new Date(nxt.d)-now;
+  var d=Math.floor(diff/86400000),h=Math.floor((diff%86400000)/3600000),m=Math.floor((diff%3600000)/60000),s=Math.floor((diff%60000)/1000);
+  document.getElementById('cdD').textContent=pad(d);
+  document.getElementById('cdH').textContent=pad(h);
+  document.getElementById('cdM').textContent=pad(m);
+  document.getElementById('cdS').textContent=pad(s);
+  var dt=new Date(nxt.d);
+  document.getElementById('cdNext').innerHTML=nxt.n+' &middot; <b>'+pad(dt.getDate())+'.'+pad(dt.getMonth()+1)+'.'+dt.getFullYear()+'</b>';
+}
+tick();setInterval(tick,1000);
+
+/* === Social-Proof Bump unten links === */
+var NAMES=['Sandra','Markus','Julia','Thomas','Lisa','Michael','Anna','Stefan','Nicole','Daniel','Jessica','Andreas','Sabine','Philipp','Carolin','Tobias','Christian','Melanie','Alexander','Katrin','Benjamin','Franziska','Oliver','Vanessa','Sebastian'];
+var CITIES=['Berlin','M\u00fcnchen','Hamburg','K\u00f6ln','Frankfurt','Stuttgart','Wien','Z\u00fcrich','D\u00fcsseldorf','Leipzig','Dresden','Bremen','N\u00fcrnberg','Dortmund','Essen','Basel','Salzburg','Graz','Bern','Linz','Innsbruck','Hannover','Mannheim'];
+function showToast(){
+  var t=document.getElementById('toast');if(!t)return;
+  var cb=document.getElementById('cookieBar');
+  t.style.bottom=(cb&&cb.className.indexOf('show')>-1)?'180px':'20px';
+  document.getElementById('tName').textContent=NAMES[Math.floor(Math.random()*NAMES.length)];
+  document.getElementById('tCity').textContent=CITIES[Math.floor(Math.random()*CITIES.length)];
+  t.className='toast show';
+  setTimeout(function(){t.className='toast';},5200);
+}
+function loopToast(){showToast();setTimeout(loopToast,22000+Math.random()*18000);}
+setTimeout(loopToast,9500);
+
+/* === Form-Submit === */
 var partnerLink='';
 function doSubmit(){
   var name=document.getElementById('fname').value.trim();
@@ -302,7 +353,7 @@ function doSubmit(){
     .then(function(r){return r.json();}).then(function(d){
       if(!d.success){showErr((d.data&&d.data.message)||d.message||'Fehler.');btn.disabled=false;btn.textContent='Meinen Partner-Link generieren \u2192';return;}
       showResult(name,dsid,d.data.promo_link);
-    }).catch(function(){showErr('Verbindungsfehler. Bitte erneut versuchen.');btn.disabled=false;btn.textContent='Meinen Partner-Link generieren \u2192';});
+    }).catch(function(){showErr('Verbindungsfehler.');btn.disabled=false;btn.textContent='Meinen Partner-Link generieren \u2192';});
 }
 function showErr(msg){var e=document.getElementById('errBox');e.textContent=msg;e.className='err show';}
 function showResult(name,dsid,link){
