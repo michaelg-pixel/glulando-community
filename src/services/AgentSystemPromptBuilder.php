@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando.de — Agent System Prompt Builder v2.4
+ * glulando.de — Agent System Prompt Builder v2.5
+ * v2.5: + Sales-Agent: DB-System-Prompt aus ai_agents nutzen,
+ *         + SalesAgentContext fuer Produktkatalog/Member-History
  * v2.4: + LearningPathAgentContext (AI-kuratierte Lernpfade)
  * v2.3: i18n — Sprache aus coaching_agent_config.language / webapps.language
  * v2.2: + SpaceRecommendationContext
@@ -72,6 +74,12 @@ class AgentSystemPromptBuilder
         try { $prompt .= SpaceRecommendationContext::forAgent($webappId, $userId); } catch (\Throwable $e) { error_log("SpaceRecommendation Error: " . $e->getMessage()); }
         try { $prompt .= LearningPathAgentContext::build($webappId, $userId ?? 0); } catch (\Throwable $e) { error_log("LearningPath Error: " . $e->getMessage()); }
 
+        // v2.5: Sales-Agent bekommt zusaetzlichen Produkt-/Member-Kontext
+        if ($agentType === 'sales') {
+            try { $prompt .= SalesAgentContext::forAgent($webappId, $userId); }
+            catch (\Throwable $e) { error_log("SalesAgentContext Error: " . $e->getMessage()); }
+        }
+
         return $prompt;
     }
 
@@ -123,9 +131,21 @@ class AgentSystemPromptBuilder
         $appName = $webapp->name ?? 'glulando';
         $nichePrompt = NichePromptService::get($webapp->niche ?? '');
         $skillBlock = SkillPromptHelper::forAgent($webappId);
-
-        // v2.3: Sprach-Anweisung basierend auf Community-Sprache
         $langInstr = $lang === 'en' ? 'Respond in English.' : 'Antworte auf Deutsch.';
+
+        // v2.5: Fuer Sales-Agent: DB-Prompt aus ai_agents nutzen (falls gesetzt)
+        if ($agentType === 'sales') {
+            $dbAgent = $this->db->queryOne(
+                "SELECT system_prompt FROM ai_agents WHERE webapp_id = ? AND agent_key = 'sales' AND active = 1",
+                [$webappId]
+            );
+            if ($dbAgent && !empty(trim((string)$dbAgent->system_prompt))) {
+                $customPrompt = trim((string)$dbAgent->system_prompt);
+                // Webapp-Name einbetten falls Platzhalter vorhanden
+                $customPrompt = str_replace(['{app_name}', '{webapp}'], $appName, $customPrompt);
+                return $customPrompt . "\n\n{$langInstr}" . $nichePrompt . $skillBlock;
+            }
+        }
 
         $base = match ($agentType) {
             'coach' => $lang === 'en'
@@ -148,8 +168,6 @@ class AgentSystemPromptBuilder
                 : "Du bist ein hilfreicher KI-Assistent auf {$appName}. {$langInstr}",
         };
 
-        // v2.3: Wenn Sprache EN ist aber Nischen-Prompt deutsch,
-        // Sprachoverride voranstellen damit KI trotzdem auf Englisch antwortet
         if ($lang === 'en' && $nichePrompt) {
             $nichePrompt = "\n\n**IMPORTANT: The following coaching context may be written in German but you MUST respond in English at all times. Translate any German concepts naturally.**\n" . $nichePrompt;
         }
