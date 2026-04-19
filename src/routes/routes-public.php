@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — Public Routes v6.4
+ * glulando — Public Routes v6.5
+ * v6.5: + POST /api/v1/affiliate/preregister (Affiliate Partner Preregistration)
  * v6.4: + Platform Digistore24 Webhook fuer Feature-Kaeufe (Phase 6)
  * v6.3: + Email-Verify Endpoints (Double Opt-in) fuer Member-Registrierung
  * v6.2: + GET /tool/{id} (oeffentliche Tool-Anzeige fuer Embed/iFrame)
@@ -122,6 +123,38 @@ return function ($router) {
     $router->post('/api/v1/booking/{slug}/checkout', [BookingCheckoutController::class, 'createCheckout']);
     $router->get('/api/v1/booking/verify-payment', [BookingPaymentController::class, 'verifyPayment']);
     $router->post('/api/v1/booking/{id}/cancel', [BookingController::class, 'bookingCancel']);
+
+    // v6.5: Affiliate Partner Preregistration (glulando.de/partner)
+    $router->post('/api/v1/affiliate/preregister', function() {
+        $body = json_decode(file_get_contents('php://input'), true) ?? [];
+        $name  = trim($body['name'] ?? '');
+        $email = trim(strtolower($body['email'] ?? ''));
+        $dsid  = trim(strtolower(preg_replace('/\s+/', '', $body['digistore_id'] ?? '')));
+
+        if (!$name || !$email || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            \Glulando\Core\Response::error('Name und g\u00fcltige E-Mail sind Pflicht.', 422); return;
+        }
+        if (strlen($dsid) < 3 || !preg_match('/^[a-z0-9_\-]+$/', $dsid)) {
+            \Glulando\Core\Response::error('Ung\u00fcltige Digistore24-ID.', 422); return;
+        }
+
+        $db = \Glulando\Core\Database::getInstance();
+        $existing = $db->queryOne("SELECT id, promo_link FROM affiliate_preregistrations WHERE digistore_id = ?", [$dsid]);
+        if ($existing) {
+            \Glulando\Core\Response::success(['promo_link' => $existing->promo_link, 'already_registered' => true]);
+            return;
+        }
+
+        $promoLink = 'https://www.digistore24.com/redir/685858/' . $dsid . '/';
+        $ip = $_SERVER['HTTP_CF_CONNECTING_IP'] ?? $_SERVER['HTTP_X_FORWARDED_FOR'] ?? $_SERVER['REMOTE_ADDR'] ?? null;
+
+        $db->execute(
+            "INSERT INTO affiliate_preregistrations (name, email, digistore_id, promo_link, ip_address) VALUES (?,?,?,?,?)",
+            [$name, $email, $dsid, $promoLink, $ip]
+        );
+
+        \Glulando\Core\Response::success(['promo_link' => $promoLink, 'already_registered' => false]);
+    });
 
     $router->get('/api/health', function () { \Glulando\Core\Response::success(['status'=>'ok','version'=>'4.2.0','time'=>date('c')]); });
     $router->get('/api/v1/health', function () { \Glulando\Core\Response::success(['status'=>'ok','version'=>'4.2.0','time'=>date('c')]); });
