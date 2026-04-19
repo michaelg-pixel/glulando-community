@@ -1,12 +1,12 @@
 <?php
 /**
- * glulando.de — SuperAdmin Controller v4.8
+ * glulando.de — SuperAdmin Controller v4.9
  *
+ * v4.9: dashboard() liefert payment_methods + digistore health-stats
+ *       tenants() liefert digistore_order_id, stripe_customer_id, lifetime_granted_at
  * v4.8: tenants() enthält push_subs + own_api_count (BYOK-Flag)
  * v4.7: tenants() enthält promo_code (Referral-Link) aus affiliates
  * v4.6: Fix Router-Kompatibilität — alle Methoden nutzen array $params
- * v4.5: + deleteTenant, impersonate gibt subdomain zurück
- * v4.4: Fix Welcome-Email — MailService (Mailjet)
  */
 
 namespace Glulando\Controllers;
@@ -56,7 +56,21 @@ class SuperAdminController
         $eng = $this->db->query("SELECT (SELECT COUNT(*) FROM chat_messages WHERE created_at >= DATE_SUB(NOW(), INTERVAL 24 HOUR)) as messages_24h, (SELECT COUNT(*) FROM posts WHERE created_at >= DATE_SUB(NOW(), INTERVAL 24 HOUR)) as posts_24h, (SELECT COUNT(*) FROM comments WHERE created_at >= DATE_SUB(NOW(), INTERVAL 24 HOUR)) as comments_24h");
         $cs = $this->db->query("SELECT COALESCE(SUM(balance),0) as total_balance, COUNT(*) as total_webapps, SUM(CASE WHEN balance < 50 THEN 1 ELSE 0 END) as low_credit_webapps, SUM(CASE WHEN balance = 0 THEN 1 ELSE 0 END) as zero_credit_webapps FROM webapp_credits");
         $ot = $this->db->query("SELECT COUNT(*) as cnt FROM support_tickets WHERE status IN ('open','in_progress')");
-        Response::success(['tenants'=>$ts[0]??null,'webapps'=>(int)($wc[0]->cnt??0),'users'=>['total'=>(int)($uc[0]->cnt??0),'active_7d'=>(int)($au[0]->cnt??0)],'revenue'=>['mrr'=>$mrr,'arr'=>$mrr*12],'engagement'=>$eng[0]??null,'credits'=>$cs[0]??null,'open_tickets'=>(int)($ot[0]->cnt??0)]);
+        // v4.9: Payment-Method Breakdown
+        $pm = $this->db->query("SELECT 
+            COUNT(CASE WHEN digistore_order_id IS NOT NULL AND digistore_order_id != '' THEN 1 END) as digistore,
+            COUNT(CASE WHEN stripe_customer_id IS NOT NULL AND stripe_customer_id != '' THEN 1 END) as stripe,
+            COUNT(CASE WHEN lifetime_granted_at IS NOT NULL THEN 1 END) as lifetime,
+            COUNT(CASE WHEN (digistore_order_id IS NULL OR digistore_order_id='') AND (stripe_customer_id IS NULL OR stripe_customer_id='') AND lifetime_granted_at IS NULL THEN 1 END) as manual
+          FROM tenants WHERE id != 1");
+        // v4.9: Digistore-Webhook Health
+        $dh = $this->db->query("SELECT 
+            COUNT(*) as total_events,
+            SUM(CASE WHEN created_at >= DATE_SUB(NOW(),INTERVAL 30 DAY) THEN 1 ELSE 0 END) as events_30d,
+            SUM(CASE WHEN created_at >= DATE_SUB(NOW(),INTERVAL 7 DAY) THEN 1 ELSE 0 END) as events_7d,
+            MAX(created_at) as last_event_at
+          FROM audit_log WHERE action='digistore24_ipn'");
+        Response::success(['tenants'=>$ts[0]??null,'webapps'=>(int)($wc[0]->cnt??0),'users'=>['total'=>(int)($uc[0]->cnt??0),'active_7d'=>(int)($au[0]->cnt??0)],'revenue'=>['mrr'=>$mrr,'arr'=>$mrr*12],'engagement'=>$eng[0]??null,'credits'=>$cs[0]??null,'open_tickets'=>(int)($ot[0]->cnt??0),'payment_methods'=>$pm[0]??null,'digistore_health'=>$dh[0]??null]);
     }
 
     // ═══════════════════════════════════════════════════
@@ -72,7 +86,7 @@ class SuperAdminController
         $tenants = $this->db->query(
             "SELECT t.id,t.name,t.subdomain,t.plan,t.plan_billing,t.member_limit,t.monthly_price_eur,
                     t.subscription_status,t.status,t.created_at,t.contract_signed_at,t.tos_accepted_at,
-                    t.next_billing_date,
+                    t.next_billing_date,t.digistore_order_id,t.stripe_customer_id,t.lifetime_granted_at,
                     u.id as owner_user_id,u.email,u.first_name,u.last_name,u.last_login_at,
                     (SELECT COUNT(*) FROM users WHERE tenant_id=t.id AND role NOT IN('admin','superadmin')) as member_count,
                     (SELECT COUNT(*) FROM webapps WHERE tenant_id=t.id) as webapp_count,
