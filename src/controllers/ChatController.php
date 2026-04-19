@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando.de — Chat Controller v5.6
+ * glulando.de — Chat Controller v5.7
+ * v5.7: + Sales-Agent Integration:
+ *         - Auto-Routing coach -> sales bei Kaufsignal (SalesChatHook::routeAgent)
+ *         - SalesAgentContext + Protokoll in buildSystemPrompt bei agent='sales'
+ *         - Tool-Call-Extraktion nach AI-Response (SalesChatHook::processResponse)
+ *         - sales_cards im Response fuer Frontend-Rendering
  * v5.6: buildCourseContext liest course_videos (relational) + lesson_transcript_snippet vom Frontend
  * v5.5: + LangHelper i18n — KI-Coach antwortet in WebApp-Sprache (DE/EN)
  * v5.4: + remaining_messages + daily_limit in Response
@@ -21,6 +26,8 @@ use Glulando\Services\ChatActionMiddleware;
 use Glulando\Services\IntentService;
 use Glulando\Services\BubbleIntentRouter;
 use Glulando\Services\CourseTranscriptSearchService;
+use Glulando\Services\SalesChatHook;
+use Glulando\Services\SalesAgentContext;
 
 class ChatController
 {
@@ -58,6 +65,22 @@ class ChatController
 
         $agentKey = $input['agent'] ?? self::DEFAULT_AGENT;
         if (!in_array($agentKey, self::ALLOWED_AGENTS)) { Response::error('Unbekannter Agent.', 422); }
+
+        // v5.7: Auto-Routing coach -> sales bei Kaufsignal
+        $autoRouted = false;
+        $salesSignal = null;
+        if ($agentKey === 'coach' && !empty($userMessage)) {
+            try {
+                $routing = SalesChatHook::routeAgent($userMessage, (int)$webapp->id, (int)$user->sub, $agentKey);
+                if ($routing['agent_type'] !== $agentKey) {
+                    $agentKey = $routing['agent_type'];
+                    $autoRouted = true;
+                    $salesSignal = $routing;
+                }
+            } catch (\Throwable $e) {
+                error_log("[ChatController] SalesRouting error: " . $e->getMessage());
+            }
+        }
 
         $adminSettings = $this->ai->getWebappAiSettings($webapp->id);
         if ($adminSettings && !(bool) $adminSettings->agent_enabled) { Response::error('Der KI-Agent ist deaktiviert.', 403); }
@@ -172,6 +195,20 @@ class ChatController
         $actionResult = null;
         try { $processed = ChatActionMiddleware::processResponse($responseText, $webapp->id, $user->sub); if ($processed['action_result']) { $responseText = $processed['text']; $actionResult = $processed['action_result']; } } catch (\Exception $e) { error_log("ChatController Action Error: " . $e->getMessage()); }
 
+        // v5.7: Sales-Tool-Calls extrahieren und ausfuehren
+        $salesCards = [];
+        $salesToolResults = [];
+        if ($agentKey === 'sales') {
+            try {
+                $salesResult = SalesChatHook::processResponse($responseText, (int)$webapp->id, (int)$user->sub);
+                $responseText      = $salesResult['text'];
+                $salesCards        = $salesResult['cards'];
+                $salesToolResults  = $salesResult['tool_results'];
+            } catch (\Throwable $e) {
+                error_log("[ChatController] SalesChatHook error: " . $e->getMessage());
+            }
+        }
+
         if (!$noSave) { $this->ai->saveMessage($webapp->id, $user->sub, $agentKey, 'assistant', $responseText, $aiResponse['tokens_used'], $aiResponse['model']); }
 
         $usedAfterThis = $noSave ? $messagesUsedToday : ($messagesUsedToday + 1);
@@ -183,6 +220,9 @@ class ChatController
         ];
         if ($vslResult) { $result['vsl_created'] = $vslResult; }
         if ($actionResult) { $result['action_result'] = $actionResult; }
+        if ($autoRouted) { $result['auto_routed'] = true; $result['routing_signal'] = $salesSignal; }
+        if (!empty($salesCards)) { $result['sales_cards'] = $salesCards; }
+        if (!empty($salesToolResults)) { $result['sales_tool_results'] = $salesToolResults; }
         Response::success($result);
     }
 
@@ -262,6 +302,18 @@ class ChatController
         if ($agent->agent_key === 'coach') {
             try { $engagementBlock = MemberEngagementController::getAgentContext($user->sub, $webapp->id); if ($engagementBlock) { $parts[] = $engagementBlock; } } catch (\Throwable $e) {}
         }
+
+        // v5.7: Sales-Agent bekommt Produktkatalog + Member-History + Tool-Protokoll
+        if ($agent->agent_key === 'sales') {
+            try {
+                $salesCtx = SalesAgentContext::forAgent((int)$webapp->id, (int)$user->sub);
+                if ($salesCtx) $parts[] = $salesCtx;
+                $parts[] = SalesChatHook::getProtocolPromptBlock();
+            } catch (\Throwable $e) {
+                error_log("[ChatController] SalesContext error: " . $e->getMessage());
+            }
+        }
+
         $balance = $this->credits->getBalance($user->sub, $webapp->id);
         $chatCost = $this->credits->getCost('chat_message'); $proCost = $this->credits->getCost('chat_message_pro');
         $creditBlock = "CREDITS: {$balance} Credits.\nKosten: Chat={$chatCost}, Pro={$proCost}.\nNIE andere Credit-Kosten erfinden.";
@@ -328,7 +380,6 @@ class ChatController
         $currentSecond      = (int) ($context['current_second'] ?? 0);
         $snippetFromFE      = $context['lesson_transcript_snippet'] ?? null;
 
-        // 1) Relational: course_videos Tabelle (lesson_id = 'cv{numeric_id}')
         $numericId = 0;
         if ($currentLessonId && str_starts_with((string) $currentLessonId, 'cv')) {
             $numericId = (int) substr($currentLessonId, 2);
@@ -348,12 +399,10 @@ class ChatController
                 else { $lines[] = "(Transkript noch nicht verfuegbar — Admin muss Transkription starten)"; }
             }
         } elseif ($snippetFromFE) {
-            // Fallback: Transkript vom Frontend mitgeliefert
             $ts = $currentSecond > 0 ? " (bei " . gmdate('i:s', $currentSecond) . ")" : '';
             $lines[] = "AKTIVE LEKTION: " . ($currentLessonTitle ?? '') . $ts;
             $lines[] = "TRANSKRIPT-AUSSCHNITT:\n" . mb_substr($snippetFromFE, 0, 4000);
         } else {
-            // 3) Legacy: video_ids JSON
             $videos = json_decode($course->video_ids ?? '[]', true) ?: [];
             if (!empty($videos)) {
                 $lines[] = "\nLektionen:";
@@ -389,12 +438,12 @@ class ChatController
             $r = "STYLE: English, warm, empathetic, casual. Use the member's name. 200-400 words. Markdown.\n";
             if ($agentKey === 'coach') $r .= "Ask questions, celebrate wins. First step when stuck.\n";
             elseif ($agentKey === 'support') $r .= "Friendly, step-by-step.\n";
-            elseif ($agentKey === 'sales') $r .= "Need first, value before price.\n";
+            elseif ($agentKey === 'sales') $r .= "Need first, value before price. Use {TOOL:sales_xxx} tags for product pitches, checkouts, and funnel tracking.\n";
         } else {
             $r = "STIL: Deutsch, warm, empathisch, du/dein. Namen nutzen. 200-400 Woerter. Markdown.\n";
             if ($agentKey === 'coach') $r .= "Fragen statt Antworten. Kleine Siege feiern. Erster Schritt bei Blockaden.\n";
             elseif ($agentKey === 'support') $r .= "Freundlich, Schritt fuer Schritt.\n";
-            elseif ($agentKey === 'sales') $r .= "Beduerfnis zuerst, Nutzen vor Preis.\n";
+            elseif ($agentKey === 'sales') $r .= "Beduerfnis zuerst, Nutzen vor Preis. Nutze {TOOL:sales_xxx} Tags fuer Produkt-Pitches, Checkouts und Funnel-Tracking.\n";
         }
         $r .= "NIE Credit-Preise erfinden. IMMER konkretes Ergebnis liefern.";
         return $r;
