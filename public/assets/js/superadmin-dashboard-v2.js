@@ -1,8 +1,8 @@
 /**
- * glulando — SuperAdmin Dashboard v3.1
- * v3.1: Credits-Kachel raus, Zahlungsarten-Kachel + Digistore-Webhook-Health rein (BYOK-Modell)
+ * glulando — SuperAdmin Dashboard v3.1.1
+ * v3.1.1: FIX pm.manual → pm.manual_count (SQL-Alias Kompat)
+ * v3.1: Credits-Kachel raus, Zahlungsarten-Kachel + Digistore-Webhook-Health rein (BYOK)
  * v3.0: Kunden-Admins vs Abo-Members getrennt.
- * Abh.: superadmin-core.js (PLANS, planBadge, icon)
  */
 
 function _fmtRel(iso) {
@@ -32,7 +32,8 @@ async function PageSADashboard(_, el) {
     const t = data.tenants || {};
     const r = data.revenue || {};
     const eng = data.engagement || {};
-    const pm = data.payment_methods || { digistore: 0, stripe: 0, lifetime: 0, manual: 0 };
+    const pm = data.payment_methods || {};
+    const pmManual = pm.manual_count ?? pm.manual ?? 0;
     const dh = data.digistore_health || { total_events: 0, events_30d: 0, events_7d: 0, last_event_at: null };
     const tenants = (tenantsData?.tenants || []).filter(x => x.id !== 1);
     const totalMembers = tenants.reduce((s, x) => s + (x.member_count || 0), 0);
@@ -53,7 +54,7 @@ async function PageSADashboard(_, el) {
                 <span title="Digistore24" style="font-size:13px;"><strong>${pm.digistore||0}</strong> <span style="color:#666;">Digi</span></span>
                 <span title="Stripe" style="font-size:13px;"><strong>${pm.stripe||0}</strong> <span style="color:#666;">Stripe</span></span>
                 <span title="Lifetime" style="font-size:13px;"><strong>${pm.lifetime||0}</strong> <span style="color:#666;">Lifetime</span></span>
-                <span title="Manuell" style="font-size:13px;"><strong>${pm.manual||0}</strong> <span style="color:#666;">Manuell</span></span>
+                <span title="Manuell" style="font-size:13px;"><strong>${pmManual}</strong> <span style="color:#666;">Manuell</span></span>
             </div>
             <div class="text-xs text-muted" style="margin-top:4px;">${tenants.length} Kunden gesamt</div>
         </div>
@@ -88,7 +89,6 @@ async function PageSADashboard(_, el) {
         <a href="/admin/settings#ai" data-link class="card" style="text-decoration:none;"><div class="card-body flex items-center gap-3">${icon('robot')} <div><div class="font-semibold">Eigene KI konfigurieren</div><div class="text-sm text-muted">app.glulando.de</div></div></div></a>
     </div>`;
 
-    // Copy Webhook URL
     document.getElementById('sa-copy-webhook')?.addEventListener('click', async () => {
         try {
             await navigator.clipboard.writeText('https://glulando.de/api/v1/webhooks/digistore24');
