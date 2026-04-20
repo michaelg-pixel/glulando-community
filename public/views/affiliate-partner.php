@@ -214,14 +214,98 @@ footer a{margin:0 4px}
 </div>
 
 <div class="sec">
-  <span class="sec-lbl">Roadmap &mdash; 8 Launches, alle 3 Monate</span>
+  <span class="sec-lbl">Launch-Kalender &mdash; 8 Drops, alle 3 Monate</span>
   <h2>Die Evolution des Online-Business.</h2>
-  <p class="lead">Einmal werben &mdash; und bei <strong style="color:#e8c97a">jedem neuen Launch</strong> erneut mitverdienen.</p>
+  <p class="lead">Einmal werben &mdash; und bei <strong style="color:#e8c97a">jedem neuen Launch</strong> erneut mitverdienen. Das kommt wirklich:</p>
   <div class="timeline">
-    <div class="phase"><span class="phase-lbl">11. Juni 2026</span><h3>Genesis Launch</h3><div class="phase-items"><div class="phase-item"><span class="arr">&rarr;</span><span><b>Community, 12 KI-Experten, KI-Kurs-Autopilot, First-ID Tracking.</b></span></div></div></div>
-    <div class="phase"><span class="phase-lbl">11. September 2026</span><h3>Launch #2 &mdash; Scale &amp; Automate</h3><div class="phase-items"><div class="phase-item"><span class="arr">&rarr;</span><span><b>KI-Nacht-Analyse, SmartCRM Pro, Evergreen-Webinar KI.</b></span></div></div></div>
-    <div class="phase"><span class="phase-lbl">11. Dezember 2026</span><h3>Launch #3 &mdash; Conversational Power</h3><div class="phase-items"><div class="phase-item"><span class="arr">&rarr;</span><span><b>KI-Telefonie (Vapi/Bland/Retell), Closing-Agents.</b></span></div></div></div>
-    <div class="phase"><span class="phase-lbl">ab M&auml;rz 2027</span><h3>Launches #4&ndash;8 &mdash; Die Zukunft</h3><div class="phase-items"><div class="phase-item"><span class="arr">&rarr;</span><span><b>Globaler Rollout, KI-Ads-Manager, Deep-Data Analytics, All-in-One Zentrale.</b></span></div></div></div>
+
+    <div class="phase">
+      <span class="phase-lbl">11. Juni 2026</span>
+      <h3>Launch #1 &mdash; Genesis</h3>
+      <div class="phase-items">
+        <div class="phase-item"><span class="arr">&#128266;</span><span><b>Community Feed</b> &middot; Social Feed mit Posts, Kommentaren, Likes</span></div>
+        <div class="phase-item"><span class="arr">&#129302;</span><span><b>KI-Coach</b> &middot; Personalisierter KI-Chat-Agent mit RAG-Wissen</span></div>
+        <div class="phase-item"><span class="arr">&#127891;</span><span><b>Video-Kurse</b> &middot; Modular mit Fortschritts-Tracking</span></div>
+        <div class="phase-item"><span class="arr">&#128640;</span><span><b>Onboarding-Flow</b> &middot; KI-gef&uuml;hrter Willkommens-Prozess</span></div>
+        <div class="phase-item"><span class="arr">&#128287;</span><span><b>Support-System</b> &middot; Tickets mit KI-Vorqualifizierung</span></div>
+        <div class="phase-item"><span class="arr">&#128203;</span><span><b>SmartCRM</b> &middot; KI-Deal-Scoring &amp; Pipeline</span></div>
+        <div class="phase-item"><span class="arr">&#128197;</span><span><b>SmartBooking</b> &middot; Terminbuchung mit Zahlungen</span></div>
+        <div class="phase-item"><span class="arr">&#128188;</span><span><b>KI-Verkaufsagent</b> &middot; Autonome Verkaufsgespr&auml;che im Chat</span></div>
+        <div class="phase-item"><span class="arr">&#128218;</span><span><b>Wissens-Datenbank</b> &middot; Zentrale RAG-Wissensbasis</span></div>
+        <div class="phase-item"><span class="arr">&#128200;</span><span><b>Analytics &amp; Insights</b> &middot; Live-Dashboards</span></div>
+        <div class="phase-item"><span class="arr">&#127942;</span><span><b>Gamification</b> &middot; Punkte, Badges, Levels</span></div>
+        <div class="phase-item"><span class="arr">&#128081;</span><span><b>Lifetime-Zugang</b> auf alle zuk&uuml;nftigen Features</span></div>
+      </div>
+    </div>
+
+    <div class="phase">
+      <span class="phase-lbl">11. September 2026</span>
+      <h3>Launch #2 &mdash; Sales &amp; Video</h3>
+      <div class="phase-items">
+        <div class="phase-item"><span class="arr">&#127916;</span><span><b>VSL-Builder</b> &middot; Video-Sales-Letter mit KI-Skript-Generator</span></div>
+        <div class="phase-item"><span class="arr">&#128225;</span><span><b>Webinare</b> &middot; Live + Evergreen mit Erinnerungen</span></div>
+      </div>
+    </div>
+
+    <div class="phase">
+      <span class="phase-lbl">11. Dezember 2026</span>
+      <h3>Launch #3 &mdash; Builder Suite</h3>
+      <div class="phase-items">
+        <div class="phase-item"><span class="arr">&#127912;</span><span><b>Landing Page Builder</b> &middot; Drag-and-Drop mit 15+ Templates</span></div>
+        <div class="phase-item"><span class="arr">&#128260;</span><span><b>Funnel Builder 3.0</b> &middot; Canvas-Editor mit KI-Wizard &amp; Split-Tests</span></div>
+      </div>
+    </div>
+
+    <div class="phase">
+      <span class="phase-lbl">11. M&auml;rz 2027</span>
+      <h3>Launch #4 &mdash; Voice &amp; Content</h3>
+      <div class="phase-items">
+        <div class="phase-item"><span class="arr">&#9742;&#65039;</span><span><b>KI-Telefonie</b> &middot; Retell / Vapi / Bland-basierte KI-Calls</span></div>
+        <div class="phase-item"><span class="arr">&#128241;</span><span><b>ContentFlow</b> &middot; Automatische Social-Media-Produktion</span></div>
+      </div>
+    </div>
+
+    <div class="phase">
+      <span class="phase-lbl">11. Juni 2027</span>
+      <h3>Launch #5 &mdash; Coaching Power</h3>
+      <div class="phase-items">
+        <div class="phase-item"><span class="arr">&#128101;</span><span><b>1:1-Coaching</b> &middot; Individuelle Sessions mit Video-R&auml;umen</span></div>
+        <div class="phase-item"><span class="arr">&#128107;</span><span><b>Gruppen-Coaching</b> &middot; KI-moderiert mit Pitch-Funktionen</span></div>
+        <div class="phase-item"><span class="arr">&#129303;</span><span><b>Buddy-System</b> &middot; KI-Matching als Accountability-Partner</span></div>
+      </div>
+    </div>
+
+    <div class="phase">
+      <span class="phase-lbl">11. September 2027</span>
+      <h3>Launch #6 &mdash; Autopilot</h3>
+      <div class="phase-items">
+        <div class="phase-item"><span class="arr">&#127909;</span><span><b>KI-Avatar Studio</b> &middot; Pers&ouml;nliche Coach-Avatare</span></div>
+        <div class="phase-item"><span class="arr">&#128760;</span><span><b>Auto-Pilot Mode</b> &middot; 30-Tage-KI-Workflow baut das Business auf</span></div>
+        <div class="phase-item"><span class="arr">&#127908;</span><span><b>Voice-Clone</b> &middot; ElevenLabs-basiertes Stimm-Klonen</span></div>
+        <div class="phase-item"><span class="arr">&#11088;</span><span><b>Premium-Coach-Profil</b> &middot; Verifizierte Profilseiten</span></div>
+      </div>
+    </div>
+
+    <div class="phase">
+      <span class="phase-lbl">11. Dezember 2027</span>
+      <h3>Launch #7 &mdash; Growth Engine</h3>
+      <div class="phase-items">
+        <div class="phase-item"><span class="arr">&#129504;</span><span><b>Done-For-You Funnel AI</b> &middot; Komplette Funnels auf Knopfdruck</span></div>
+        <div class="phase-item"><span class="arr">&#129309;</span><span><b>Affiliate-System</b> &middot; Provisionen f&uuml;r Community-Mitglieder</span></div>
+        <div class="phase-item"><span class="arr">&#128276;</span><span><b>Push-Nachrichten</b> &middot; Browser- &amp; Mobile-Push</span></div>
+        <div class="phase-item"><span class="arr">&#128200;</span><span><b>Launch-Content-System</b> &middot; Event-Marketing automatisiert</span></div>
+      </div>
+    </div>
+
+    <div class="phase">
+      <span class="phase-lbl">11. M&auml;rz 2028</span>
+      <h3>Launch #8 &mdash; Finale</h3>
+      <div class="phase-items">
+        <div class="phase-item"><span class="arr">&#127909;</span><span><b>Webinar Reels-Autopilot</b> &middot; Auto-Clips aus Webinaren f&uuml;r Shorts/Reels</span></div>
+        <div class="phase-item"><span class="arr">&#128187;</span><span><b>Member-Landing-Pages</b> &middot; Pers&ouml;nliche Seiten f&uuml;r jedes Mitglied</span></div>
+      </div>
+    </div>
+
   </div>
 </div>
 
@@ -290,23 +374,14 @@ footer a{margin:0 4px}
   <p class="lead">Kurz und ehrlich &mdash; die wichtigsten Punkte vor deinem Start:</p>
   <div class="faqs">
     <details class="faq"><summary>Was kostet mich die Partnerschaft?</summary><div class="faq-body"><b>Nichts.</b> Keine Geb&uuml;hr, kein Abo, kein Mindestumsatz. Du brauchst nur eine kostenlose Digistore24-ID &mdash; und Kontakte, die du in die Community schickst.</div></details>
-
     <details class="faq"><summary>Wie funktioniert das First-ID-Tracking genau?</summary><div class="faq-body">Sobald sich jemand &uuml;ber deinen Link in der Community anmeldet, wird deine <b>Digistore24-ID dauerhaft mit diesem Nutzer verkn&uuml;pft</b> &mdash; nicht in einem Cookie, sondern direkt im User-Profil. Egal wann dieser Nutzer kauft (heute, in 3 Monaten, in 2 Jahren) &mdash; die Provision geht an dich.</div></details>
-
     <details class="faq"><summary>Wann und wie werde ich ausgezahlt?</summary><div class="faq-body">Auszahlungen laufen direkt &uuml;ber <b>Digistore24</b> &mdash; wir sind nur Verk&auml;ufer. Digistore zahlt dir nach deren Standard-Rhythmus aus (meist w&ouml;chentlich/monatlich, je nach Einstellung). Wir haben damit nichts zu tun und keinen Einblick in deine Zahlungen.</div></details>
-
     <details class="faq"><summary>Was passiert, wenn ein Kunde zur&uuml;ckgibt oder storniert?</summary><div class="faq-body">Bei Widerruf oder Chargeback wird die Provision automatisch von Digistore24 zur&uuml;ckgezogen &mdash; das ist Standard bei jedem Affiliate-Programm. Unsere Zielgruppe und das Produkt sind so aufgestellt, dass die R&uuml;ckgabequote sehr niedrig sein sollte.</div></details>
-
     <details class="faq"><summary>Was genau verdiene ich pro Kunde?</summary><div class="faq-body"><b>30% auf jeden Abschluss</b> im Funnel: 179&euro; beim Hauptkauf (599&euro;), plus bis zu <b>381&euro; zus&auml;tzlich</b> aus den 4 Upsells. Maximum pro Kunde: <b>560&euro; Provision</b>. Und das bei jedem der 8 Launch-Zyklen erneut.</div></details>
-
     <details class="faq"><summary>Muss ich selbst verkaufen oder beraten?</summary><div class="faq-body">Nein. Du schickst Kontakte nur in die <b>kostenlose Community</b> &mdash; den Rest &uuml;bernehmen unsere KI-Agents: Nurturing, Coaching, Beantwortung von Fragen, Closing. Du machst reines Lead-Sourcing.</div></details>
-
     <details class="faq"><summary>Wie werbe ich am besten?</summary><div class="faq-body">Nach der Anmeldung bekommst du sofort <b>fertige Texte</b> f&uuml;r WhatsApp, Instagram-Story und E-Mail &mdash; alle mit deinem Link drin. Einfach kopieren, anpassen wenn du magst, senden. F&uuml;r Fortgeschrittene: Blog-Posts, YouTube, Newsletter, Podcasts.</div></details>
-
     <details class="faq"><summary>Was passiert mit meinen Daten?</summary><div class="faq-body">Wir speichern nur das N&ouml;tigste: <b>Name, E-Mail, Digistore24-ID</b>. DSGVO-konform, Server in Deutschland. Keine Weitergabe an Dritte au&szlig;er an Mailjet (E-Mail-Versand) und Digistore24 (Abrechnung). Details siehe <a href="/legal/datenschutz">Datenschutz</a>.</div></details>
-
     <details class="faq"><summary>Kann ich meine Digistore24-ID sp&auml;ter &auml;ndern?</summary><div class="faq-body">Die ID wird beim Erstellen fest zugeordnet &mdash; alle Nutzer, die sich vorher &uuml;ber deinen Link registriert haben, bleiben mit dieser ID verkn&uuml;pft. Schreib uns bei &Auml;nderungswunsch einfach an <a href="mailto:partner@glulando.de">partner@glulando.de</a>.</div></details>
-
     <details class="faq"><summary>Ab wann kann ich starten?</summary><div class="faq-body"><b>Sofort.</b> Deine ID ist ab der Anmeldung aktiv &mdash; auch jetzt schon, vor dem Genesis Launch am 11.06.2026. Jeder Kontakt, der sich ab jetzt &uuml;ber deinen Link registriert, ist dauerhaft deiner. Fr&uuml;h dran sein = gr&ouml;&szlig;ter Vorteil.</div></details>
   </div>
 </div>
@@ -329,13 +404,13 @@ footer a{margin:0 4px}
 
 <script>
 var LAUNCHES=[
-  {d:'2026-06-11T00:00:00+02:00',n:'Genesis Launch'},
-  {d:'2026-09-11T00:00:00+02:00',n:'Launch #2 &mdash; Scale &amp; Automate'},
-  {d:'2026-12-11T00:00:00+01:00',n:'Launch #3 &mdash; Conversational Power'},
-  {d:'2027-03-11T00:00:00+01:00',n:'Launch #4 &mdash; KI-Telefonie Drop'},
-  {d:'2027-06-11T00:00:00+02:00',n:'Launch #5 &mdash; SmartCRM Pro'},
-  {d:'2027-09-11T00:00:00+02:00',n:'Launch #6 &mdash; Ads-Manager'},
-  {d:'2027-12-11T00:00:00+01:00',n:'Launch #7 &mdash; Global Rollout'},
+  {d:'2026-06-11T00:00:00+02:00',n:'Launch #1 &mdash; Genesis'},
+  {d:'2026-09-11T00:00:00+02:00',n:'Launch #2 &mdash; Sales &amp; Video'},
+  {d:'2026-12-11T00:00:00+01:00',n:'Launch #3 &mdash; Builder Suite'},
+  {d:'2027-03-11T00:00:00+01:00',n:'Launch #4 &mdash; Voice &amp; Content'},
+  {d:'2027-06-11T00:00:00+02:00',n:'Launch #5 &mdash; Coaching Power'},
+  {d:'2027-09-11T00:00:00+02:00',n:'Launch #6 &mdash; Autopilot'},
+  {d:'2027-12-11T00:00:00+01:00',n:'Launch #7 &mdash; Growth Engine'},
   {d:'2028-03-11T00:00:00+01:00',n:'Launch #8 &mdash; Finale'}
 ];
 function pad(x){return x<10?'0'+x:''+x;}
