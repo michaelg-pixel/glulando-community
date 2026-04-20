@@ -1,38 +1,84 @@
 <?php
 /**
- * TutorialVideoController
+ * TutorialVideoController v2.0
+ * v2.0: + uploadToBunny() - direkter Datei-Upload zu Platform-Bunny (webapp_id=1)
+ *       + erweiterte $ADMIN_PAGES Liste (~45 Seiten)
  * SuperAdmin kann pro Admin-Seite ein Tutorial-Video (Vimeo/Bunny) hinterlegen.
- * Admins sehen das Video als ausklappbares Banner – Members sehen es NICHT.
+ * Admins sehen das Video als ausklappbares Banner - Members sehen es NICHT.
  */
 namespace Glulando\Controllers;
 
 use Glulando\Core\Database;
 use Glulando\Core\Response;
+use Glulando\Services\BunnyService;
 
 class TutorialVideoController
 {
-    // Alle definierten Admin-Seiten (für Dropdown im SuperAdmin-UI)
+    // Platform-WebApp fuer SuperAdmin-Bunny-Uploads (Glulando Insider Community)
+    private const PLATFORM_WEBAPP_ID = 1;
+
+    // Alle definierten Admin-Seiten (fuer Dropdown im SuperAdmin-UI)
     private static array $ADMIN_PAGES = [
-        '/admin'            => 'Admin Dashboard',
-        '/admin/members'    => 'Mitglieder',
-        '/admin/courses'    => 'Kurse',
-        '/admin/webinars'   => 'Webinare',
-        '/admin/vsls'       => 'VSLs',
-        '/admin/analytics'  => 'Analytics',
-        '/admin/support'    => 'Support',
-        '/admin/domains'    => 'Domains',
-        '/admin/legal'      => 'Legal/DSGVO',
-        '/admin/booking'    => 'Booking',
-        '/admin/settings'   => 'Einstellungen',
-        '/admin/credits'    => 'Credits (Marge)',
-        '/admin/integrations' => 'Integrationen',
-        '/admin/group-coaching' => 'Gruppen-Coaching',
-        '/admin/quizzes'    => 'Quizzes',
-        '/admin/assets'     => 'Asset-Center',
-        '/admin/rag'        => 'Wissensdatenbank (RAG)',
+        // Dashboard & Core
+        '/admin'                 => 'Admin Dashboard',
+        '/admin/settings'        => 'Einstellungen',
+        '/admin/integrations'    => 'Integrationen',
+        '/admin/branding'        => 'Branding',
+        '/admin/plan'            => 'Abo / Plan',
+        '/admin/credits'         => 'Credits',
+        '/admin/analytics'       => 'Analytics',
+
+        // Mitglieder & Community
+        '/admin/members'         => 'Mitglieder',
+        '/admin/community'       => 'Community',
+        '/admin/spaces'          => 'Spaces',
+        '/admin/fake-members'    => 'KI-Experten / Fake Members',
+        '/admin/gamification'    => 'Gamification',
+        '/admin/referral'        => 'Referral-System',
+        '/admin/affiliates'      => 'Affiliates',
+
+        // Content & Kurse
+        '/admin/courses'         => 'Kurse',
+        '/admin/video-kurs'      => 'Video-Kurs Wizard',
+        '/admin/quizzes'         => 'Quizzes',
+        '/admin/webinars'        => 'Webinare',
+        '/admin/vsls'            => 'VSLs',
+        '/admin/contentflow'     => 'ContentFlow',
+        '/admin/reel-generator'  => 'Reel Generator',
+        '/admin/story-generator' => 'Story Generator',
+        '/admin/assets'          => 'Asset-Center',
+        '/admin/rag'             => 'Wissensdatenbank (RAG)',
+
+        // Funnel & Landing
+        '/admin/funnels'         => 'Funnel Builder',
+        '/admin/landing-pages'   => 'Landing Pages',
+        '/admin/product-catalog' => 'Produkt-Katalog',
+
+        // KI & Agents
+        '/admin/bubble'          => 'Bubble / KI-Agent',
+        '/admin/coaching-agent'  => 'Coaching Agent',
+        '/admin/expert-team'     => 'Expert Team',
+        '/admin/group-coaching'  => 'Gruppen-Coaching',
+        '/admin/skills'          => 'Skills',
+
+        // Kommunikation
+        '/admin/booking'         => 'SmartBooking',
+        '/admin/telephony'       => 'KI-Telefonie',
+        '/admin/crm'             => 'CRM',
+        '/admin/push'            => 'Push-Benachrichtigungen',
+        '/admin/email-templates' => 'E-Mail-Templates',
+        '/admin/notifications'   => 'Notifications',
+
+        // Support & Legal
+        '/admin/support'         => 'Support',
+        '/admin/escalations'     => 'Eskalationen',
+        '/admin/domains'         => 'Domains',
+        '/admin/legal'           => 'Legal / DSGVO',
+        '/admin/feature-pages'   => 'Feature-Seiten',
+        '/admin/help-center'     => 'Hilfe-Center',
     ];
 
-    // ── SuperAdmin: alle Videos + Seiten-Katalog ────────────────────────────
+    // --- SuperAdmin: alle Videos + Seiten-Katalog ----------------------------
     public function index(): void
     {
         $db = Database::getInstance();
@@ -40,21 +86,17 @@ class TutorialVideoController
             "SELECT * FROM superadmin_tutorial_videos ORDER BY page_key ASC"
         );
 
-        // Index für schnellen Lookup
         $byPage = [];
-        foreach ($rows as $r) {
-            $byPage[$r->page_key] = $r;
-        }
+        foreach ($rows as $r) $byPage[$r->page_key] = $r;
 
-        // Alle Seiten mit Status ausgeben
         $pages = [];
         foreach (self::$ADMIN_PAGES as $key => $label) {
             $v = $byPage[$key] ?? null;
             $pages[] = [
-                'page_key'    => $key,
-                'page_label'  => $label,
-                'has_video'   => $v !== null,
-                'video'       => $v ? [
+                'page_key'   => $key,
+                'page_label' => $label,
+                'has_video'  => $v !== null,
+                'video'      => $v ? [
                     'id'          => (int)$v->id,
                     'video_type'  => $v->video_type,
                     'video_url'   => $v->video_url,
@@ -70,36 +112,80 @@ class TutorialVideoController
         Response::success(['pages' => $pages]);
     }
 
-    // ── SuperAdmin: Video speichern/aktualisieren ───────────────────────────
+    // --- SuperAdmin: Datei zu Platform-Bunny hochladen -----------------------
+    public function uploadToBunny(array $params = []): void
+    {
+        $user = $GLOBALS['auth_user'] ?? null;
+        if (!$user) { Response::error('Nicht autorisiert', 401); return; }
+
+        if (empty($_FILES['file'])) {
+            Response::error('Keine Datei hochgeladen.', 400); return;
+        }
+
+        $file = $_FILES['file'];
+        if (!empty($file['error']) && $file['error'] !== UPLOAD_ERR_OK) {
+            Response::error('Upload-Fehler (Code ' . $file['error'] . ')', 400); return;
+        }
+
+        $maxSize = 512 * 1024 * 1024; // 512 MB
+        if (($file['size'] ?? 0) > $maxSize) {
+            Response::error('Max 500 MB.', 413); return;
+        }
+
+        $ext = strtolower(pathinfo($file['name'] ?? '', PATHINFO_EXTENSION));
+        if (!in_array($ext, ['mp4', 'webm', 'mov', 'avi', 'mkv'], true)) {
+            Response::error('Nur Video-Dateien erlaubt (mp4, webm, mov, avi, mkv).', 400); return;
+        }
+
+        $bunny = BunnyService::fromWebApp(self::PLATFORM_WEBAPP_ID);
+        if (!$bunny) {
+            Response::error('Platform-Bunny nicht konfiguriert. Bitte unter Integrationen einrichten (webapp_id=1).', 400);
+            return;
+        }
+
+        $title = pathinfo($file['name'], PATHINFO_FILENAME);
+        $title = preg_replace('/[^a-zA-Z0-9\s\-_\x{00C0}-\x{024F}]/u', '', $title) ?: 'Tutorial-Video';
+
+        $result = $bunny->uploadFile($file['tmp_name'], $title);
+        if (empty($result['success'])) {
+            Response::error('Bunny-Upload fehlgeschlagen: ' . ($result['error'] ?? 'Unbekannt'), 500);
+            return;
+        }
+
+        Response::success([
+            'video_id'      => $result['video_id'],
+            'embed_url'     => $result['embed_url'],
+            'thumbnail_url' => $result['thumbnail_url'],
+            'title'         => $title,
+            'status'        => $result['status'],
+        ], 'Video wird verarbeitet...');
+    }
+
+    // --- SuperAdmin: Video speichern/aktualisieren ---------------------------
     public function upsert(): void
     {
         $data = json_decode(file_get_contents('php://input'), true);
 
-        $pageKey    = trim($data['page_key'] ?? '');
-        $videoType  = $data['video_type'] ?? 'vimeo';
-        $videoUrl   = trim($data['video_url'] ?? '');
-        $title      = trim($data['title'] ?? '');
+        $pageKey     = trim($data['page_key'] ?? '');
+        $videoType   = $data['video_type'] ?? 'vimeo';
+        $videoUrl    = trim($data['video_url'] ?? '');
+        $title       = trim($data['title'] ?? '');
         $description = trim($data['description'] ?? '');
-        $isActive   = isset($data['is_active']) ? (int)(bool)$data['is_active'] : 1;
+        $isActive    = isset($data['is_active']) ? (int)(bool)$data['is_active'] : 1;
 
         if (!$pageKey || !isset(self::$ADMIN_PAGES[$pageKey])) {
-            Response::error('Ungültige Seite', 400);
-            return;
+            Response::error('Ungueltige Seite', 400); return;
         }
         if (!in_array($videoType, ['vimeo', 'bunny'], true)) {
-            Response::error('Ungültiger Video-Typ', 400);
-            return;
+            Response::error('Ungueltiger Video-Typ', 400); return;
         }
         if (!$videoUrl) {
-            Response::error('Video-URL fehlt', 400);
-            return;
+            Response::error('Video-URL fehlt', 400); return;
         }
 
-        // Video-ID aus URL extrahieren
         $videoId = $this->extractVideoId($videoType, $videoUrl);
         if (!$videoId) {
-            Response::error('Konnte keine Video-ID aus der URL extrahieren', 400);
-            return;
+            Response::error('Konnte keine Video-ID aus der URL extrahieren', 400); return;
         }
 
         $db = Database::getInstance();
@@ -130,56 +216,37 @@ class TutorialVideoController
         Response::success(['id' => $id, 'video_id' => $videoId, 'message' => 'Tutorial-Video gespeichert']);
     }
 
-    // ── SuperAdmin: Video löschen ────────────────────────────────────────────
+    // --- SuperAdmin: Video loeschen ------------------------------------------
     public function delete(array $params): void
     {
         $pageKey = urldecode($params['page_key'] ?? '');
-        if (!$pageKey) {
-            Response::error('page_key fehlt', 400);
-            return;
-        }
+        if (!$pageKey) { Response::error('page_key fehlt', 400); return; }
 
         $db = Database::getInstance();
-        $db->execute(
-            "DELETE FROM superadmin_tutorial_videos WHERE page_key = ?",
-            [$pageKey]
-        );
-
-        Response::success(['message' => 'Video gelöscht']);
+        $db->execute("DELETE FROM superadmin_tutorial_videos WHERE page_key = ?", [$pageKey]);
+        Response::success(['message' => 'Video geloescht']);
     }
 
-    // ── SuperAdmin: Aktivierung umschalten ──────────────────────────────────
+    // --- SuperAdmin: Aktivierung umschalten ----------------------------------
     public function toggle(array $params): void
     {
         $id = (int)($params['id'] ?? 0);
-        if (!$id) {
-            Response::error('ID fehlt', 400);
-            return;
-        }
+        if (!$id) { Response::error('ID fehlt', 400); return; }
 
         $db = Database::getInstance();
-        $db->execute(
-            "UPDATE superadmin_tutorial_videos SET is_active = 1 - is_active WHERE id = ?",
-            [$id]
-        );
-
-        Response::success(['message' => 'Status geändert']);
+        $db->execute("UPDATE superadmin_tutorial_videos SET is_active = 1 - is_active WHERE id = ?", [$id]);
+        Response::success(['message' => 'Status geaendert']);
     }
 
-    // ── Admin+SuperAdmin: Video für aktuelle Seite laden ────────────────────
+    // --- Admin+SuperAdmin: Video fuer aktuelle Seite laden -------------------
     public function getForPage(): void
     {
         $pageKey = trim($_GET['page'] ?? '');
-        if (!$pageKey) {
-            Response::success(['video' => null]);
-            return;
-        }
+        if (!$pageKey) { Response::success(['video' => null]); return; }
 
-        // Nur admin + superadmin dürfen sehen
         $authUser = $GLOBALS['auth_user'] ?? null;
         if (!$authUser || !in_array($authUser->role, ['admin', 'superadmin'], true)) {
-            Response::success(['video' => null]);
-            return;
+            Response::success(['video' => null]); return;
         }
 
         $db = Database::getInstance();
@@ -187,11 +254,7 @@ class TutorialVideoController
             "SELECT * FROM superadmin_tutorial_videos WHERE page_key = ? AND is_active = 1",
             [$pageKey]
         );
-
-        if (!$v) {
-            Response::success(['video' => null]);
-            return;
-        }
+        if (!$v) { Response::success(['video' => null]); return; }
 
         Response::success([
             'video' => [
@@ -206,23 +269,15 @@ class TutorialVideoController
         ]);
     }
 
-    // ── Hilfsfunktion: Video-ID extrahieren ─────────────────────────────────
+    // --- Hilfsfunktion: Video-ID extrahieren ---------------------------------
     private function extractVideoId(string $type, string $url): ?string
     {
         if ($type === 'vimeo') {
-            if (preg_match('#(?:vimeo\.com/(?:video/)?|player\.vimeo\.com/video/)(\d+)#', $url, $m)) {
-                return $m[1];
-            }
-            if (preg_match('/^\d+$/', $url)) {
-                return $url;
-            }
+            if (preg_match('#(?:vimeo\.com/(?:video/)?|player\.vimeo\.com/video/)(\d+)#', $url, $m)) return $m[1];
+            if (preg_match('/^\d+$/', $url)) return $url;
         } elseif ($type === 'bunny') {
-            if (preg_match('#(?:embed|play)/(\d+)/([a-f0-9\-]+)#i', $url, $m)) {
-                return $m[1] . '/' . $m[2];
-            }
-            if (strlen($url) < 200) {
-                return $url;
-            }
+            if (preg_match('#(?:embed|play)/(\d+)/([a-f0-9\-]+)#i', $url, $m)) return $m[1] . '/' . $m[2];
+            if (strlen($url) < 200) return $url;
         }
         return null;
     }
