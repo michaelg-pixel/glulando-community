@@ -1,15 +1,17 @@
 <?php
 /**
- * glulando.de — SuperAdmin Partner Controller v1.2
+ * glulando.de — SuperAdmin Partner Controller v1.3
  *
- * v1.2: + exportCsv() (DSGVO-Export aller Partner als CSV-Download)
+ * v1.3: + clicks($id) — Einzel-Klick-Log aus partner_clicks
+ * v1.2: + exportCsv() (DSGVO-Export als CSV-Download)
  * v1.1: notes NULL-Handling + commission_rate is_numeric
  *
  * Endpoints:
  *   GET    /api/v1/superadmin/partners              Liste mit Filter + Pagination
  *   GET    /api/v1/superadmin/partners/stats        Kennzahlen
- *   GET    /api/v1/superadmin/partners/export.csv   CSV-Export (mit optionalem Filter)
- *   GET    /api/v1/superadmin/partners/{id}         Detail inkl. User-Agent
+ *   GET    /api/v1/superadmin/partners/export.csv   CSV-Export
+ *   GET    /api/v1/superadmin/partners/{id}         Detail
+ *   GET    /api/v1/superadmin/partners/{id}/clicks  Letzte 50 Einzel-Klicks
  *   PATCH  /api/v1/superadmin/partners/{id}         Status / Commission / Notes
  *   DELETE /api/v1/superadmin/partners/{id}         Harte Loeschung (DSGVO)
  */
@@ -157,13 +159,65 @@ class SuperAdminPartnerController
         );
         if (!$existing) { Response::error('Partner nicht gefunden.', 404); return; }
 
+        // Klick-Log mit-loeschen fuer DSGVO-Konformitaet
+        $this->db->execute("DELETE FROM partner_clicks WHERE preregistration_id = ?", [$id]);
         $this->db->execute("DELETE FROM affiliate_preregistrations WHERE id = ?", [$id]);
         Response::success(['message' => 'Partner geloescht.']);
     }
 
     /**
-     * v1.2: CSV-Export (BOM-UTF-8, Excel-kompatibel). Berücksichtigt Filter aus $_GET.
+     * v1.3: Einzel-Klick-Log (letzte 50, neuste zuerst) + Fraud-Signale.
      */
+    public function clicks(array $params = []): void
+    {
+        $id = (int)($params['id'] ?? 0);
+        $exists = $this->db->queryOne(
+            "SELECT id FROM affiliate_preregistrations WHERE id = ?",
+            [$id]
+        );
+        if (!$exists) { Response::error('Partner nicht gefunden.', 404); return; }
+
+        $clicks = $this->db->query(
+            "SELECT id, ip_address, user_agent, referer, utm_source, utm_medium,
+                    utm_campaign, is_admin_flow, created_at
+               FROM partner_clicks
+              WHERE preregistration_id = ?
+              ORDER BY created_at DESC
+              LIMIT 50",
+            [$id]
+        );
+
+        // Fraud-Signale: Anzahl unique IPs, haeufigste IP, Klicks letzte 24h
+        $fraud = $this->db->queryOne(
+            "SELECT COUNT(*) AS total,
+                    COUNT(DISTINCT ip_address) AS unique_ips,
+                    SUM(CASE WHEN created_at >= NOW() - INTERVAL 24 HOUR THEN 1 ELSE 0 END) AS last_24h
+               FROM partner_clicks WHERE preregistration_id = ?",
+            [$id]
+        );
+
+        $topIp = $this->db->queryOne(
+            "SELECT ip_address, COUNT(*) AS cnt
+               FROM partner_clicks
+              WHERE preregistration_id = ? AND ip_address IS NOT NULL
+              GROUP BY ip_address ORDER BY cnt DESC LIMIT 1",
+            [$id]
+        );
+
+        Response::success([
+            'clicks' => $clicks,
+            'fraud'  => [
+                'total'       => (int)($fraud->total ?? 0),
+                'unique_ips'  => (int)($fraud->unique_ips ?? 0),
+                'last_24h'    => (int)($fraud->last_24h ?? 0),
+                'top_ip'      => $topIp ? [
+                    'ip'    => $topIp->ip_address,
+                    'count' => (int)$topIp->cnt,
+                ] : null,
+            ],
+        ]);
+    }
+
     public function exportCsv(): void
     {
         [$whereSql, $params] = $this->buildFilter($_GET);
@@ -180,6 +234,7 @@ class SuperAdminPartnerController
         $filename = 'glulando-partner-' . date('Y-m-d') . '.csv';
         header('Content-Type: text/csv; charset=utf-8');
         header('Content-Disposition: attachment; filename="' . $filename . '"');
+        header('Cache-Control: no-store');
 
         $out = fopen('php://output', 'w');
         fwrite($out, "\xEF\xBB\xBF"); // UTF-8 BOM fuer Excel
@@ -202,10 +257,6 @@ class SuperAdminPartnerController
         exit;
     }
 
-    /**
-     * Gemeinsamer Filter-Builder fuer index() und exportCsv().
-     * Liefert [whereSql, paramArray].
-     */
     private function buildFilter(array $get): array
     {
         $status = $get['status'] ?? null;
