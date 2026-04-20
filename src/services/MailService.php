@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando.de — Mail Service v2.4
+ * glulando.de — Mail Service v2.5
+ * v2.5: Mailjet-Keys jetzt via MailjetConfigHelper aus webapp_api_configs
+ *       (Admin-Bereich), mit .env Fallback. Loest silent-failing Mailversand.
  * v2.4: Default-Fallback fuer Absender auf kontakt@glulando.de umgestellt
  *       (war: noreply@glulando.de). ENV MAIL_FROM_EMAIL ueberschreibt weiterhin.
  * v2.3: + sendAffiliateConfirmation() fuer Affiliate Partner Preregistration
@@ -29,8 +31,9 @@ class MailService
 
     public function __construct()
     {
-        $this->apiKey    = getenv('MAILJET_API_KEY') ?: '';
-        $this->apiSecret = getenv('MAILJET_API_SECRET') ?: '';
+        $cfg = MailjetConfigHelper::resolve();
+        $this->apiKey    = $cfg['key'];
+        $this->apiSecret = $cfg['secret'];
         $this->fromEmail = getenv('MAIL_FROM_EMAIL') ?: 'kontakt@glulando.de';
         $this->fromName  = getenv('MAIL_FROM_NAME') ?: 'glulando';
         $this->db        = Database::getInstance();
