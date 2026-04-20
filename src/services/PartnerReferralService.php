@@ -1,8 +1,10 @@
 <?php
 /**
- * glulando.de — Partner Referral Service v1.1
+ * glulando.de — Partner Referral Service v1.2
+ * v1.2: Einzel-Klicks werden in partner_clicks geloggt (mit IP/UA/Referer/UTM).
+ *       Counter in affiliate_preregistrations.total_clicks bleibt als Summe.
+ *       Fehler beim Klick-Log fuehren NIE zum Fehlschlag des Redirects.
  * v1.1: validateAndTrackClick prueft jetzt zusaetzlich status='active'.
- *       Gesperrte Partner-IDs fuehren zu Null-Return => Redirect auf Startseite.
  *
  * Permanent und cookie-frei die Digistore-Affiliate-ID am User verankern.
  *
@@ -26,10 +28,6 @@ class PartnerReferralService
         $this->db = Database::getInstance();
     }
 
-    /**
-     * Wird beim User-Signup aufgerufen. Schreibt die digistore_id einmalig
-     * und unveraenderlich in users.referral_digistore_id.
-     */
     public function applyOnSignup(int $userId, ?string $digistoreId): void
     {
         if (!$digistoreId) {
@@ -41,7 +39,6 @@ class PartnerReferralService
             return;
         }
 
-        // v1.1: nur aktive Partner-IDs zaehlen fuer Signup-Verankerung
         $prereg = $this->db->queryOne(
             "SELECT id FROM affiliate_preregistrations WHERE digistore_id = ? AND status = 'active' LIMIT 1",
             [$dsid]
@@ -67,8 +64,7 @@ class PartnerReferralService
     }
 
     /**
-     * Wird beim Klick auf /r/{digistore_id} aufgerufen.
-     * Gibt zurueck, ob ID gueltig + aktiv ist + erhoeht Click-Counter.
+     * v1.2: Validiert ID, schreibt Einzel-Klick in partner_clicks und erhoeht Counter.
      */
     public function validateAndTrackClick(string $digistoreId): ?string
     {
@@ -77,7 +73,6 @@ class PartnerReferralService
             return null;
         }
 
-        // v1.1: Nur aktive Partner
         $prereg = $this->db->queryOne(
             "SELECT id FROM affiliate_preregistrations WHERE digistore_id = ? AND status = 'active' LIMIT 1",
             [$dsid]
@@ -86,14 +81,11 @@ class PartnerReferralService
             return null;
         }
 
+        $this->logClick((int)$prereg->id, $dsid);
         $this->incrementClickCounter($dsid);
         return $dsid;
     }
 
-    /**
-     * Normalisiert die digistore_id: lowercase, trimmen, whitespace entfernen,
-     * Zeichensatz pruefen. Gibt null zurueck bei ungueltigem Format.
-     */
     private function normalize(string $raw): ?string
     {
         $dsid = strtolower(trim(preg_replace('/\s+/', '', $raw)));
@@ -104,6 +96,32 @@ class PartnerReferralService
             return null;
         }
         return $dsid;
+    }
+
+    /**
+     * v1.2: Einzel-Klick in partner_clicks schreiben. Best-effort — keine Exceptions.
+     */
+    private function logClick(int $preregId, string $dsid): void
+    {
+        try {
+            $ip       = $_SERVER['HTTP_CF_CONNECTING_IP'] ?? $_SERVER['HTTP_X_FORWARDED_FOR'] ?? $_SERVER['REMOTE_ADDR'] ?? null;
+            $ua       = isset($_SERVER['HTTP_USER_AGENT']) ? substr($_SERVER['HTTP_USER_AGENT'], 0, 500) : null;
+            $referer  = isset($_SERVER['HTTP_REFERER']) ? substr($_SERVER['HTTP_REFERER'], 0, 500) : null;
+            $src      = isset($_GET['utm_source'])   ? substr((string)$_GET['utm_source'], 0, 100)   : null;
+            $med      = isset($_GET['utm_medium'])   ? substr((string)$_GET['utm_medium'], 0, 100)   : null;
+            $camp     = isset($_GET['utm_campaign']) ? substr((string)$_GET['utm_campaign'], 0, 100) : null;
+            $isAdmin  = (!empty($_GET['a']) || !empty($_GET['admin'])) ? 1 : 0;
+
+            $this->db->execute(
+                "INSERT INTO partner_clicks
+                    (preregistration_id, digistore_id, ip_address, user_agent, referer,
+                     utm_source, utm_medium, utm_campaign, is_admin_flow)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                [$preregId, $dsid, $ip, $ua, $referer, $src, $med, $camp, $isAdmin]
+            );
+        } catch (\Throwable $e) {
+            error_log('[PartnerReferral] logClick Fehler: ' . $e->getMessage());
+        }
     }
 
     private function incrementClickCounter(string $dsid): void
