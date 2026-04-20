@@ -1,5 +1,5 @@
 /**
- * glulando SPA — Register Double-Opt-In + Partner-Ref Patch v1.1
+ * glulando SPA — Register Double-Opt-In + Partner-Ref Patch v1.2
  *
  * Fixt 2 Dinge auf einen Schlag:
  *  1) Nach Register-Submit kommt kein access_token (DOI aktiv) →
@@ -12,7 +12,7 @@
  *     Zusaetzlich: uebernimmt Legacy 'ref_code' aus sessionStorage
  *     (Promo-Code-Flow von registration-affiliate-ref.js, parallel aktiv).
  *
- * 20260420-v002
+ * 20260420-v003 — Absender-Hinweis auf kontakt@glulando.de
  */
 (function() {
 'use strict';
@@ -61,7 +61,7 @@ function showCheckEmailPage(params, el) {
         + '    Klicke den Link in der Mail, um deinen Zugang zu aktivieren.'
         + '  </p>'
         + '  <div style="background:#FEF3C7;border:1px solid #FCD34D;border-radius:8px;padding:12px 14px;font-size:13px;color:#92400E;margin-bottom:16px;text-align:left;">'
-        + '    <strong>Keine Mail?</strong> Pr&uuml;fe deinen Spam-Ordner. Die Mail kommt von <em>no-reply@glulando.de</em>.'
+        + '    <strong>Keine Mail?</strong> Pr&uuml;fe deinen Spam-Ordner. Die Mail kommt von <em>kontakt@glulando.de</em>.'
         + '  </div>'
         + '  <button class="btn btn-secondary btn-block" id="doi-resend">Mail erneut senden</button>'
         + '  <div id="doi-resend-status" class="text-sm text-muted" style="margin-top:10px;min-height:18px;"></div>'
