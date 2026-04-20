@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — SuperAdmin Partner Controller v1.0
+ * glulando.de — SuperAdmin Partner Controller v1.1
+ *
+ * v1.1 Bugfixes:
+ *   - update(): Notes speichert NULL bei leerem Wert (statt "")
+ *   - update(): commission_rate prueft is_numeric (statt NaN->0 Silent-Fail)
  *
  * Verwaltung der Affiliate-Partner (Preregistrations von /partner)
  *
@@ -127,7 +131,12 @@ class SuperAdminPartnerController
             $vals[] = $data['status'];
         }
 
-        if (isset($data['commission_rate'])) {
+        // v1.1: is_numeric-Check verhindert NaN->0 Silent-Fail
+        if (array_key_exists('commission_rate', $data)) {
+            if (!is_numeric($data['commission_rate'])) {
+                Response::error('Commission-Rate muss eine Zahl sein.', 422);
+                return;
+            }
             $rate = (float)$data['commission_rate'];
             if ($rate < 0 || $rate > 100) {
                 Response::error('Commission-Rate muss zwischen 0 und 100 liegen.', 422);
@@ -137,9 +146,12 @@ class SuperAdminPartnerController
             $vals[] = round($rate, 2);
         }
 
+        // v1.1: Leerer String wird zu NULL statt "" gespeichert
         if (array_key_exists('notes', $data)) {
+            $n = $data['notes'];
+            $clean = (is_string($n) && trim($n) !== '') ? substr($n, 0, 2000) : null;
             $updates[] = 'notes = ?';
-            $vals[] = $data['notes'] !== '' ? substr((string)$data['notes'], 0, 2000) : null;
+            $vals[] = $clean;
         }
 
         if (!$updates) {
