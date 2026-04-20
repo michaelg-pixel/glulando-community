@@ -1,6 +1,7 @@
 <?php
 /**
- * TutorialVideoController v2.0
+ * TutorialVideoController v2.1
+ * v2.1: Fix /admin -> /admin/home (reale Admin-Dashboard-Route); Alias-Fallback in getForPage
  * v2.0: + uploadToBunny() - direkter Datei-Upload zu Platform-Bunny (webapp_id=1)
  *       + erweiterte $ADMIN_PAGES Liste (~45 Seiten)
  * SuperAdmin kann pro Admin-Seite ein Tutorial-Video (Vimeo/Bunny) hinterlegen.
@@ -17,10 +18,18 @@ class TutorialVideoController
     // Platform-WebApp fuer SuperAdmin-Bunny-Uploads (Glulando Insider Community)
     private const PLATFORM_WEBAPP_ID = 1;
 
+    // Alias-Mapping: Redirect-Route -> echter Ziel-Pfad.
+    // Falls Video unter Alias gespeichert wurde (Legacy), wird es bei
+    // Abfrage der Ziel-Route trotzdem gefunden und umgekehrt.
+    private static array $PATH_ALIASES = [
+        '/admin'      => '/admin/home',
+        '/admin/home' => '/admin',
+    ];
+
     // Alle definierten Admin-Seiten (fuer Dropdown im SuperAdmin-UI)
     private static array $ADMIN_PAGES = [
         // Dashboard & Core
-        '/admin'                 => 'Admin Dashboard',
+        '/admin/home'            => 'Admin Dashboard',
         '/admin/settings'        => 'Einstellungen',
         '/admin/integrations'    => 'Integrationen',
         '/admin/branding'        => 'Branding',
@@ -127,7 +136,7 @@ class TutorialVideoController
             Response::error('Upload-Fehler (Code ' . $file['error'] . ')', 400); return;
         }
 
-        $maxSize = 512 * 1024 * 1024; // 512 MB
+        $maxSize = 512 * 1024 * 1024;
         if (($file['size'] ?? 0) > $maxSize) {
             Response::error('Max 500 MB.', 413); return;
         }
@@ -239,6 +248,8 @@ class TutorialVideoController
     }
 
     // --- Admin+SuperAdmin: Video fuer aktuelle Seite laden -------------------
+    // v2.1: Alias-Fallback. Wenn /admin angefragt aber nur /admin/home konfiguriert
+    // ist (oder umgekehrt), wird das Video trotzdem zurueckgegeben.
     public function getForPage(): void
     {
         $pageKey = trim($_GET['page'] ?? '');
@@ -249,11 +260,22 @@ class TutorialVideoController
             Response::success(['video' => null]); return;
         }
 
+        // Lookup-Kandidaten: Original + Alias falls vorhanden
+        $candidates = [$pageKey];
+        if (isset(self::$PATH_ALIASES[$pageKey])) {
+            $candidates[] = self::$PATH_ALIASES[$pageKey];
+        }
+
         $db = Database::getInstance();
+        $placeholders = implode(',', array_fill(0, count($candidates), '?'));
         $v = $db->queryOne(
-            "SELECT * FROM superadmin_tutorial_videos WHERE page_key = ? AND is_active = 1",
-            [$pageKey]
+            "SELECT * FROM superadmin_tutorial_videos
+             WHERE page_key IN ({$placeholders}) AND is_active = 1
+             ORDER BY FIELD(page_key, {$placeholders})
+             LIMIT 1",
+            array_merge($candidates, $candidates)
         );
+
         if (!$v) { Response::success(['video' => null]); return; }
 
         Response::success([
