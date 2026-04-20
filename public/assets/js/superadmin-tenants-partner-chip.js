@@ -1,13 +1,11 @@
 /**
- * glulando — SuperAdmin Tenants: Partner-Chip v2.0
+ * glulando — SuperAdmin Tenants: Partner-Chip v2.1
  *
- * 1) Nutzt dedizierten Endpoint /superadmin/partner-referrals
- *    (unabhaengig vom SuperAdminController-Deploy-Status)
- * 2) Entfernt Starter/Pro/Business-Plan-Badges aus Tenant-Karten
+ * 1) Zeigt Partner-Referral-Chip in Tenant-Karten
+ * 2) Entfernt Starter/Pro/Business-Plan-Badges
  *
- * v2.0: Separater Endpoint statt API.get-Hook auf /tenants
- * v1.2: Plan-Badge-Remove
- * v1.1: own fetch instead of API.get hook
+ * v2.1: Direct fetch() statt window.API (window.API ist zum Zeitpunkt
+ *       des Script-Loads noch nicht initialisiert)
  */
 (function() {
 'use strict';
@@ -22,12 +20,19 @@ async function fetchMap() {
     if (fetchPromise) return fetchPromise;
     fetchPromise = (async () => {
         try {
-            const data = await window.API.get('/superadmin/partner-referrals');
-            refMap = data?.map || {};
-            console.log('[partner-chip v2] fetched map, entries:', Object.keys(refMap).length, refMap);
+            const token = localStorage.getItem('gl_token') || '';
+            const apiBase = (window.API && window.API.base) || '/api/v1';
+            const res = await fetch(apiBase + '/superadmin/partner-referrals', {
+                headers: { 'Authorization': 'Bearer ' + token },
+                credentials: 'include'
+            });
+            const json = await res.json();
+            const payload = json?.data || json;
+            refMap = payload?.map || {};
+            console.log('[partner-chip v2.1] fetched, entries:', Object.keys(refMap).length);
             return refMap;
         } catch (e) {
-            console.error('[partner-chip v2] fetch failed:', e);
+            console.error('[partner-chip v2.1] fetch failed:', e);
             refMap = {};
             return refMap;
         }
@@ -41,7 +46,7 @@ function chipHtml(entry) {
     if (!ref && refCount === 0) return '';
 
     if (!ref && refCount > 0) {
-        return `<div class="satc-chip" style="background:#f0fdf4;color:#065f46;" title="${refCount} Members wurden via Partner-Link geworben">🤝 ${refCount} via Partner</div>`;
+        return `<div class="satc-chip" style="background:#f0fdf4;color:#065f46;" title="${refCount} Members via Partner-Link geworben">🤝 ${refCount} via Partner</div>`;
     }
 
     const locked = entry.locked_at
@@ -56,7 +61,7 @@ async function patchCards() {
     const cards = document.querySelectorAll('.satc-card');
     if (!cards.length) return;
 
-    // 1) Plan-Badge entfernen (Starter/Pro/Business)
+    // 1) Plan-Badge entfernen
     cards.forEach(card => {
         if (card.dataset.planRemoved === '1') return;
         const chips = card.querySelectorAll('.satc-chip');
@@ -84,7 +89,7 @@ async function patchCards() {
         const meta = card.querySelector('.satc-meta');
         if (meta) { meta.insertAdjacentHTML('beforeend', html); patched++; }
     });
-    if (patched > 0) console.log('[partner-chip v2] patched', patched, 'cards');
+    if (patched > 0) console.log('[partner-chip v2.1] patched', patched, 'cards');
 }
 
 function observe() {
@@ -104,7 +109,7 @@ function observe() {
         setTimeout(patchCards, 1200);
         setTimeout(patchCards, 2500);
     }
-    console.log('[partner-chip v2.0] observer attached');
+    console.log('[partner-chip v2.1] observer attached');
 }
 
 if (document.readyState === 'loading') {
