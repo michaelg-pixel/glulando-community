@@ -1,16 +1,14 @@
 <?php
 /**
- * glulando.de — SuperAdmin Partner Controller v1.1
+ * glulando.de — SuperAdmin Partner Controller v1.2
  *
- * v1.1 Bugfixes:
- *   - update(): Notes speichert NULL bei leerem Wert (statt "")
- *   - update(): commission_rate prueft is_numeric (statt NaN->0 Silent-Fail)
- *
- * Verwaltung der Affiliate-Partner (Preregistrations von /partner)
+ * v1.2: + exportCsv() (DSGVO-Export aller Partner als CSV-Download)
+ * v1.1: notes NULL-Handling + commission_rate is_numeric
  *
  * Endpoints:
  *   GET    /api/v1/superadmin/partners              Liste mit Filter + Pagination
  *   GET    /api/v1/superadmin/partners/stats        Kennzahlen
+ *   GET    /api/v1/superadmin/partners/export.csv   CSV-Export (mit optionalem Filter)
  *   GET    /api/v1/superadmin/partners/{id}         Detail inkl. User-Agent
  *   PATCH  /api/v1/superadmin/partners/{id}         Status / Commission / Notes
  *   DELETE /api/v1/superadmin/partners/{id}         Harte Loeschung (DSGVO)
@@ -32,26 +30,10 @@ class SuperAdminPartnerController
 
     public function index(): void
     {
-        $status = $_GET['status'] ?? null;
-        $search = trim($_GET['q'] ?? '');
+        [$whereSql, $params] = $this->buildFilter($_GET);
         $page   = max(1, (int)($_GET['page'] ?? 1));
         $limit  = 50;
         $offset = ($page - 1) * $limit;
-
-        $where  = [];
-        $params = [];
-
-        if ($status && in_array($status, ['active', 'suspended'], true)) {
-            $where[] = 'status = ?';
-            $params[] = $status;
-        }
-        if ($search !== '') {
-            $where[] = '(name LIKE ? OR email LIKE ? OR digistore_id LIKE ?)';
-            $like = '%' . $search . '%';
-            $params[] = $like; $params[] = $like; $params[] = $like;
-        }
-
-        $whereSql = $where ? 'WHERE ' . implode(' AND ', $where) : '';
 
         $rows = $this->db->query(
             "SELECT id, name, email, digistore_id, promo_link, ip_address, user_agent,
@@ -131,7 +113,6 @@ class SuperAdminPartnerController
             $vals[] = $data['status'];
         }
 
-        // v1.1: is_numeric-Check verhindert NaN->0 Silent-Fail
         if (array_key_exists('commission_rate', $data)) {
             if (!is_numeric($data['commission_rate'])) {
                 Response::error('Commission-Rate muss eine Zahl sein.', 422);
@@ -146,7 +127,6 @@ class SuperAdminPartnerController
             $vals[] = round($rate, 2);
         }
 
-        // v1.1: Leerer String wird zu NULL statt "" gespeichert
         if (array_key_exists('notes', $data)) {
             $n = $data['notes'];
             $clean = (is_string($n) && trim($n) !== '') ? substr($n, 0, 2000) : null;
@@ -179,5 +159,74 @@ class SuperAdminPartnerController
 
         $this->db->execute("DELETE FROM affiliate_preregistrations WHERE id = ?", [$id]);
         Response::success(['message' => 'Partner geloescht.']);
+    }
+
+    /**
+     * v1.2: CSV-Export (BOM-UTF-8, Excel-kompatibel). Berücksichtigt Filter aus $_GET.
+     */
+    public function exportCsv(): void
+    {
+        [$whereSql, $params] = $this->buildFilter($_GET);
+        $rows = $this->db->query(
+            "SELECT id, name, email, digistore_id, promo_link, commission_rate, status,
+                    ip_address, user_agent, consent_at, created_at,
+                    total_clicks, total_signups, notes
+               FROM affiliate_preregistrations
+               {$whereSql}
+               ORDER BY created_at DESC",
+            $params
+        );
+
+        $filename = 'glulando-partner-' . date('Y-m-d') . '.csv';
+        header('Content-Type: text/csv; charset=utf-8');
+        header('Content-Disposition: attachment; filename="' . $filename . '"');
+
+        $out = fopen('php://output', 'w');
+        fwrite($out, "\xEF\xBB\xBF"); // UTF-8 BOM fuer Excel
+        fputcsv($out, [
+            'ID', 'Name', 'E-Mail', 'Digistore-ID', 'Promo-Link', 'Commission-%', 'Status',
+            'IP', 'User-Agent', 'Consent', 'Registriert', 'Klicks', 'Signups', 'Notizen',
+        ], ';');
+
+        foreach ($rows as $r) {
+            fputcsv($out, [
+                $r->id, $r->name, $r->email, $r->digistore_id, $r->promo_link,
+                $r->commission_rate, $r->status,
+                $r->ip_address ?? '', $r->user_agent ?? '',
+                $r->consent_at ?? '', $r->created_at ?? '',
+                $r->total_clicks, $r->total_signups,
+                $r->notes ?? '',
+            ], ';');
+        }
+        fclose($out);
+        exit;
+    }
+
+    /**
+     * Gemeinsamer Filter-Builder fuer index() und exportCsv().
+     * Liefert [whereSql, paramArray].
+     */
+    private function buildFilter(array $get): array
+    {
+        $status = $get['status'] ?? null;
+        $search = trim($get['q'] ?? '');
+
+        $where  = [];
+        $params = [];
+
+        if ($status && in_array($status, ['active', 'suspended'], true)) {
+            $where[] = 'status = ?';
+            $params[] = $status;
+        }
+        if ($search !== '') {
+            $where[] = '(name LIKE ? OR email LIKE ? OR digistore_id LIKE ?)';
+            $like = '%' . $search . '%';
+            $params[] = $like; $params[] = $like; $params[] = $like;
+        }
+
+        return [
+            $where ? 'WHERE ' . implode(' AND ', $where) : '',
+            $params,
+        ];
     }
 }
