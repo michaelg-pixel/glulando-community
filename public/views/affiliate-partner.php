@@ -22,14 +22,20 @@ img{max-width:100%;display:block}
 h1{font-size:clamp(28px,6vw,44px);font-weight:900;line-height:1.1;letter-spacing:-.5px;color:#f0ede8;margin-bottom:14px}
 h1 span{color:#e8c97a}
 .sub{font-size:16px;color:#c0c0c0;line-height:1.6;max-width:520px;margin-bottom:24px}
-.cd{background:linear-gradient(135deg,#e8c97a1f,#e8c97a08);border:1px solid #e8c97a40;border-radius:14px;padding:18px 16px;margin:0 0 20px;text-align:center}
+.cd{position:relative;background:linear-gradient(135deg,#e8c97a28,#e8c97a0a);border:1px solid #e8c97a80;border-radius:14px;padding:18px 16px;margin:0 0 16px;text-align:center;box-shadow:0 0 0 1px #e8c97a25,0 8px 32px -8px #e8c97a50,0 0 48px -12px #e8c97a40;animation:cdGlow 3s ease-in-out infinite}
+@keyframes cdGlow{0%,100%{box-shadow:0 0 0 1px #e8c97a25,0 8px 32px -8px #e8c97a50,0 0 48px -12px #e8c97a40}50%{box-shadow:0 0 0 1px #e8c97a60,0 8px 44px -4px #e8c97a90,0 0 68px -6px #e8c97a70}}
 .cd-lbl{font-size:10.5px;font-weight:800;color:#e8c97a;letter-spacing:1.3px;text-transform:uppercase;margin-bottom:10px}
 .cd-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:10px}
 .cd-c{background:#0f0f0f;border:1px solid #2e2e2e;border-radius:10px;padding:10px 4px}
-.cd-c strong{display:block;font-size:22px;font-weight:900;color:#e8c97a;letter-spacing:-.5px;font-variant-numeric:tabular-nums}
+.cd-c strong{display:block;font-size:22px;font-weight:900;color:#e8c97a;letter-spacing:-.5px;font-variant-numeric:tabular-nums;text-shadow:0 0 12px #e8c97a70}
 .cd-c span{font-size:10px;color:#a0a0a0;text-transform:uppercase;letter-spacing:.5px;margin-top:2px;display:block;font-weight:600}
 .cd-next{font-size:12.5px;color:#d0d0d0;font-weight:600;margin-top:2px}
 .cd-next b{color:#e8c97a;font-weight:800}
+.hero-video{position:relative;aspect-ratio:16/9;background:linear-gradient(135deg,#1a1a1a,#0f0f0f);border:1px dashed #3a3a3a;border-radius:14px;overflow:hidden;margin-bottom:22px;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:10px;cursor:pointer;transition:border-color .2s}
+.hero-video:hover{border-color:#e8c97a}
+.hero-video .play{width:58px;height:58px;border-radius:50%;background:#e8c97a;display:flex;align-items:center;justify-content:center;color:#0f0f0f;font-size:22px;box-shadow:0 8px 24px rgba(232,201,122,.25)}
+.hero-video .play::before{content:"";border-left:14px solid #0f0f0f;border-top:9px solid transparent;border-bottom:9px solid transparent;margin-left:4px}
+.hero-video .cap{font-size:13px;color:#b4b4b4;font-weight:600;text-align:center;padding:0 20px}
 .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:1px;background:#2e2e2e;border:1px solid #2e2e2e;border-radius:14px;overflow:hidden;margin-bottom:24px}
 .stat{background:#161616;padding:18px 10px;text-align:center}
 .stat strong{display:block;font-size:22px;font-weight:900;color:#e8c97a;letter-spacing:-.5px}
@@ -42,12 +48,6 @@ h1 span{color:#e8c97a}
 .quote::before{content:"\201C";position:absolute;top:-2px;left:14px;font-size:64px;color:#e8c97a;font-family:Georgia,serif;line-height:1;opacity:.5}
 .quote p{font-size:15.5px;color:#f0ede8;line-height:1.6;font-weight:500;position:relative}
 .quote p b{color:#e8c97a;font-weight:800}
-.video-ph{position:relative;aspect-ratio:16/9;background:linear-gradient(135deg,#1a1a1a,#0f0f0f);border:1px dashed #3a3a3a;border-radius:14px;overflow:hidden;margin-bottom:14px;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:10px;cursor:pointer;transition:border-color .2s}
-.video-ph:hover{border-color:#e8c97a}
-.video-ph .play{width:58px;height:58px;border-radius:50%;background:#e8c97a;display:flex;align-items:center;justify-content:center;color:#0f0f0f;font-size:22px;box-shadow:0 8px 24px rgba(232,201,122,.25)}
-.video-ph .play::before{content:"";border-left:14px solid #0f0f0f;border-top:9px solid transparent;border-bottom:9px solid transparent;margin-left:4px}
-.video-ph .cap{font-size:13px;color:#b4b4b4;font-weight:600;text-align:center;padding:0 20px}
-.video-note{font-size:11px;color:#888;text-align:center;margin-bottom:20px;font-style:italic}
 .feats{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-bottom:22px}
 .feat{background:#161616;border:1px solid #2e2e2e;border-radius:10px;padding:13px 14px}
 .feat-ico{font-size:20px;margin-bottom:6px;display:block;line-height:1}
@@ -164,6 +164,11 @@ footer a{margin:0 4px}
     <div class="cd-next" id="cdNext">&nbsp;</div>
   </div>
 
+  <div class="hero-video">
+    <div class="play"></div>
+    <div class="cap">Glulando in 90 Sekunden<br><span style="opacity:.7">(Demo-Video folgt vor Launch)</span></div>
+  </div>
+
   <div class="stats">
     <div class="stat"><strong>30%</strong><span>Provision<br>je Verkauf</span></div>
     <div class="stat"><strong>8</strong><span>Launch-Zyklen<br>&uuml;ber 2 Jahre</span></div>
@@ -174,14 +179,6 @@ footer a{margin:0 4px}
 
 <div class="quote">
   <p>Wir verkaufen kein Tool &mdash; <b>wir bauen ein Imperium.</b> Du schickst die Leads in unsere kostenlose Community &mdash; unsere KI-Agents &uuml;bernehmen das Nurturing, das Coaching und das Closing. <b>Deine ID bleibt f&uuml;r immer im System gespeichert.</b></p>
-</div>
-
-<div class="sec">
-  <span class="sec-lbl">In 90 Sekunden verstehen</span>
-  <h2>Das ist Glulando.</h2>
-  <p class="lead">Schau kurz rein &mdash; dann wei&szlig;t du, warum deine Kontakte das lieben werden.</p>
-  <div class="video-ph"><div class="play"></div><div class="cap">Produkt-Demo &mdash; Platzhalter<br><span style="opacity:.7">(Video wird vor Launch eingef&uuml;gt)</span></div></div>
-  <p class="video-note">Dauer ca. 90 Sek. &middot; Ton empfohlen</p>
 </div>
 
 <div class="sec">
@@ -295,7 +292,6 @@ footer a{margin:0 4px}
 </div>
 
 <script>
-/* === Countdown: 8 Launches, alle 3 Monate ab 11.6.2026 === */
 var LAUNCHES=[
   {d:'2026-06-11T00:00:00+02:00',n:'Genesis Launch'},
   {d:'2026-09-11T00:00:00+02:00',n:'Launch #2 &mdash; Scale &amp; Automate'},
@@ -322,7 +318,6 @@ function tick(){
 }
 tick();setInterval(tick,1000);
 
-/* === Social-Proof Bump === */
 var NAMES=['Sandra','Markus','Julia','Thomas','Lisa','Michael','Anna','Stefan','Nicole','Daniel','Jessica','Andreas','Sabine','Philipp','Carolin','Tobias','Christian','Melanie','Alexander','Katrin','Benjamin','Franziska','Oliver','Vanessa','Sebastian'];
 var CITIES=['Berlin','M\u00fcnchen','Hamburg','K\u00f6ln','Frankfurt','Stuttgart','Wien','Z\u00fcrich','D\u00fcsseldorf','Leipzig','Dresden','Bremen','N\u00fcrnberg','Dortmund','Essen','Basel','Salzburg','Graz','Bern','Linz','Innsbruck','Hannover','Mannheim'];
 function showToast(){
@@ -337,7 +332,6 @@ function showToast(){
 function loopToast(){showToast();setTimeout(loopToast,22000+Math.random()*18000);}
 setTimeout(loopToast,9500);
 
-/* === Form === */
 var partnerLink='';
 function doSubmit(){
   var name=document.getElementById('fname').value.trim();
