@@ -1,18 +1,17 @@
 <?php
 /**
- * glulando — Public Routes v6.10
+ * glulando — Public Routes v6.11
+ * v6.11: Partner-Preregistration speichert user_agent + consent_at (DSGVO-Doku)
  * v6.10: promoLink wird jetzt IMMER aus digistore_id generiert
  *        (statt bei Bestands-Eintraegen den gespeicherten Link zurueckzugeben).
  *        Migriert Alt-Bestand automatisch auf das neue Format.
  * v6.9: Partner-Preregistration generiert jetzt Community-Link
- *       https://glulando.de/r/{dsid} statt Digistore-Redir. Dieser Link
- *       fuehrt Partner-Kontakte direkt zur Community-Registrierung (DOI),
- *       die digistore_id wird beim Signup permanent am User verankert.
+ *       https://glulando.de/r/{dsid} statt Digistore-Redir.
  * v6.8: Affiliate Preregistration idempotent — Mailjet-Sync auch bei erneuter
  *       Registrierung mit gleicher DS24-ID. + Ausfuehrliches Debug-Logging.
  * v6.7: + Mailjet Kontaktliste 10583489 (Affiliate Partner)
  * v6.6: + Mailjet Bestaetigung nach Affiliate Preregistration
- * v6.5: + POST /api/v1/affiliate/preregister (Affiliate Partner Preregistration)
+ * v6.5: + POST /api/v1/affiliate/preregister
  * v6.4: + Platform Digistore24 Webhook fuer Feature-Kaeufe (Phase 6)
  * v6.3: + Email-Verify Endpoints (Double Opt-in) fuer Member-Registrierung
  * v6.2: + GET /tool/{id} (oeffentliche Tool-Anzeige fuer Embed/iFrame)
@@ -131,7 +130,7 @@ return function ($router) {
     $router->get('/api/v1/booking/verify-payment', [BookingPaymentController::class, 'verifyPayment']);
     $router->post('/api/v1/booking/{id}/cancel', [BookingController::class, 'bookingCancel']);
 
-    // v6.5-6.10: Affiliate Partner Preregistration + Mailjet Mail + Community-Link
+    // v6.5-6.11: Affiliate Partner Preregistration + Mailjet + Community-Link + DSGVO-Doku
     $router->post('/api/v1/affiliate/preregister', function() {
         $body  = json_decode(file_get_contents('php://input'), true) ?? [];
         $name  = trim($body['name'] ?? '');
@@ -146,9 +145,6 @@ return function ($router) {
         }
 
         $db = \Glulando\Core\Database::getInstance();
-
-        // v6.10: promoLink IMMER neu generieren — unabhaengig davon ob Eintrag existiert.
-        // Verhindert, dass Alt-Bestand (z.B. Digistore-Redir-Links) zurueckgegeben wird.
         $promoLink = 'https://glulando.de/r/' . $dsid;
 
         $existing = $db->queryOne("SELECT id, promo_link FROM affiliate_preregistrations WHERE digistore_id = ?", [$dsid]);
@@ -156,12 +152,12 @@ return function ($router) {
 
         if ($isNew) {
             $ip = $_SERVER['HTTP_CF_CONNECTING_IP'] ?? $_SERVER['HTTP_X_FORWARDED_FOR'] ?? $_SERVER['REMOTE_ADDR'] ?? null;
+            $ua = substr($_SERVER['HTTP_USER_AGENT'] ?? '', 0, 500);
             $db->execute(
-                "INSERT INTO affiliate_preregistrations (name, email, digistore_id, promo_link, ip_address) VALUES (?,?,?,?,?)",
-                [$name, $email, $dsid, $promoLink, $ip]
+                "INSERT INTO affiliate_preregistrations (name, email, digistore_id, promo_link, ip_address, user_agent, consent_at) VALUES (?,?,?,?,?,?, NOW())",
+                [$name, $email, $dsid, $promoLink, $ip, $ua]
             );
         } elseif ($existing->promo_link !== $promoLink) {
-            // v6.10: Alt-Bestand auf neues Link-Format migrieren
             $db->execute("UPDATE affiliate_preregistrations SET promo_link = ? WHERE id = ?", [$promoLink, $existing->id]);
         }
 
@@ -174,7 +170,6 @@ return function ($router) {
             error_log('[Affiliate] Kontaktliste Exception: ' . $e->getMessage());
         }
 
-        // Bestaetigungs-Mail nur bei NEUER Registrierung
         if ($isNew) {
             try {
                 $mail = new \Glulando\Services\MailService();
