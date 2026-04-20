@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando.de — Mail Service v2.3
+ * glulando.de — Mail Service v2.4
+ * v2.4: Default-Fallback fuer Absender auf kontakt@glulando.de umgestellt
+ *       (war: noreply@glulando.de). ENV MAIL_FROM_EMAIL ueberschreibt weiterhin.
  * v2.3: + sendAffiliateConfirmation() fuer Affiliate Partner Preregistration
  * v2.2: + sendDoubleOptin() fuer Member-Registrierungs-Bestaetigung
  * v2.1: + Impressum + Abmeldelink in JEDER Email (DSGVO/UWG Pflicht)
@@ -29,7 +31,7 @@ class MailService
     {
         $this->apiKey    = getenv('MAILJET_API_KEY') ?: '';
         $this->apiSecret = getenv('MAILJET_API_SECRET') ?: '';
-        $this->fromEmail = getenv('MAIL_FROM_EMAIL') ?: 'noreply@glulando.de';
+        $this->fromEmail = getenv('MAIL_FROM_EMAIL') ?: 'kontakt@glulando.de';
         $this->fromName  = getenv('MAIL_FROM_NAME') ?: 'glulando';
         $this->db        = Database::getInstance();
     }
