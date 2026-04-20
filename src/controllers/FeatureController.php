@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — Feature Controller v2.0
+ * glulando.de — Feature Controller v2.1
+ * v2.1: Reicht authUser->sub als $userId an getAdminFeatureView durch,
+ *       damit der Checkout-URL-Builder den Affiliate-Partner des Users
+ *       aufloesen kann (users.referral_digistore_id).
+ * v2.0: + my() Endpoint mit Checkout-URLs fuer gesperrte Features
  *
  * Admin-facing Endpoints fuer Feature-Abfrage.
  *  - GET /api/v1/features     : Legacy — vereinfachte Key/Value-Map
@@ -8,9 +12,6 @@
  *
  * Wird von Admin-Frontend bei jedem Page-Load abgefragt. Bestimmt
  * welche Sidebar-Items, Seiten und Gates freigeschaltet sind.
- *
- * @author Michael Gluska
- * @since  2026-04-18
  */
 
 namespace Glulando\Controllers;
@@ -63,12 +64,12 @@ class FeatureController
 
     /**
      * GET /api/v1/features/my
-     * Neuer Endpoint — Admin-UI nutzt diesen fuer Sidebar + Gates.
+     * Admin-UI nutzt diesen fuer Sidebar + Gates.
      *
      * Liefert pro Feature:
      *   - enabled (bool)
      *   - is_core (bool)
-     *   - checkout_url (string|null)  — Digistore-Link fuer gesperrte Features
+     *   - checkout_url (string|null)  — Digistore-Link mit Affiliate-ID des Users
      *   - category (string)
      *
      * Nur Features, die heute verfuegbar sind (available_from).
@@ -84,9 +85,11 @@ class FeatureController
         );
         if (!$webapp) { Response::success(['features' => []]); return; }
 
+        // v2.1: userId an Service durchreichen, damit Affiliate-ID gezogen wird.
         $features = $this->svc->getAdminFeatureView(
             (int)$webapp->id,
-            (int)$authUser->tid
+            (int)$authUser->tid,
+            (int)($authUser->sub ?? 0) ?: null
         );
 
         $grouped = [];
