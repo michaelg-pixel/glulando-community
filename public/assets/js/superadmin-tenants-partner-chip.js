@@ -1,9 +1,12 @@
 /**
- * glulando — SuperAdmin Tenants: Partner-Chip Patch v1.1
+ * glulando — SuperAdmin Tenants: Partner-Chip + Plan-Badge-Remove v1.2
  *
- * Zeigt Partner-Referral-Info in den Tenant-Karten an.
- * v1.1: Re-Fetch eigener API-Call (API.get-Hook zu unzuverlaessig
- *       wegen Script-Load-Order). Deutlich robuster.
+ * 1) Zeigt Partner-Referral-Chip in Tenant-Karten (u.referral_digistore_id)
+ * 2) Entfernt die Plan-Badge (Starter/Pro/Business) — nicht mehr relevant
+ *    seit Abo-Modell mit Platform-Features
+ *
+ * v1.2: + Plan-Badge-Remove
+ * v1.1: own fetch statt API.get hook (load-order independent)
  */
 (function() {
 'use strict';
@@ -56,6 +59,20 @@ async function patchCards() {
     const cards = document.querySelectorAll('.satc-card');
     if (!cards.length) return;
 
+    // 1) Plan-Badge bei allen Karten immer entfernen
+    cards.forEach(card => {
+        if (card.dataset.planRemoved === '1') return;
+        const chips = card.querySelectorAll('.satc-chip');
+        chips.forEach(chip => {
+            if (chip.querySelector('.badge[class*="badge-"]')) {
+                // Das ist der Plan-Chip mit Starter/Pro/Business-Badge drin
+                chip.remove();
+            }
+        });
+        card.dataset.planRemoved = '1';
+    });
+
+    // 2) Partner-Chip injizieren (braucht Tenant-Daten)
     if (!tenantsData) await fetchTenants();
     if (!tenantsData || !tenantsData.length) return;
 
@@ -95,7 +112,7 @@ function observe() {
         setTimeout(patchCards, 1200);
         setTimeout(patchCards, 2500);
     }
-    console.log('[partner-chip] v1.1 observer attached');
+    console.log('[partner-chip] v1.2 observer attached');
 }
 
 if (document.readyState === 'loading') {
