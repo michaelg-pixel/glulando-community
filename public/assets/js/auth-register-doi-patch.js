@@ -1,5 +1,5 @@
 /**
- * glulando SPA — Register Double-Opt-In + Partner-Ref Patch v1.0
+ * glulando SPA — Register Double-Opt-In + Partner-Ref Patch v1.1
  *
  * Fixt 2 Dinge auf einen Schlag:
  *  1) Nach Register-Submit kommt kein access_token (DOI aktiv) →
@@ -8,11 +8,11 @@
  *     zu /check-email mit Resend-Option.
  *
  *  2) Injektiert den Partner-Referral (?ref=DIGISTORE_ID aus URL) in den
- *     Register-Payload als Feld 'ref'. Zusaetzlich zu Legacy 'ref_code' aus
- *     registration-affiliate-ref.js (beide parallel, kein Konflikt).
- *     Cookie-frei — der Wert kommt per URL, nicht per Cookie.
+ *     Register-Payload als Feld 'ref' (cookie-frei, aus localStorage).
+ *     Zusaetzlich: uebernimmt Legacy 'ref_code' aus sessionStorage
+ *     (Promo-Code-Flow von registration-affiliate-ref.js, parallel aktiv).
  *
- * 20260420-v001
+ * 20260420-v002
  */
 (function() {
 'use strict';
@@ -31,16 +31,17 @@ function captureAndCachePartnerRef() {
 }
 
 function getPartnerRef() {
-    try {
-        return localStorage.getItem(PARTNER_REF_KEY) || null;
-    } catch (e) { return null; }
+    try { return localStorage.getItem(PARTNER_REF_KEY) || null; } catch (e) { return null; }
 }
 
 function clearPartnerRef() {
     try { localStorage.removeItem(PARTNER_REF_KEY); } catch (e) {}
 }
 
-// Beim Laden: ref aus URL uebernehmen
+function getLegacyRefCode() {
+    try { return sessionStorage.getItem('gl_ref_code') || null; } catch (e) { return null; }
+}
+
 captureAndCachePartnerRef();
 
 // ─── 2. /check-email Route registrieren ───
@@ -90,7 +91,6 @@ function showCheckEmailPage(params, el) {
         } catch (e) {
             status.innerHTML = '<span style="color:#EF4444;">Netzwerkfehler.</span>';
         }
-        // 30s Cooldown gegen Spam
         cooldown = 30;
         var tick = setInterval(function() {
             cooldown--;
@@ -117,9 +117,12 @@ function patchAuthRegister() {
             if (payload.first_name && !payload.name) {
                 payload.name = (payload.first_name + ' ' + (payload.last_name || '')).trim();
             }
-            // Partner-Ref aus localStorage (bleibt ueber Reloads hinweg bestehen)
+            // Partner-Ref aus localStorage (cookie-frei, ueberlebt Reload)
             var pref = getPartnerRef();
             if (pref && !payload.ref) payload.ref = pref;
+            // Legacy ref_code aus sessionStorage (alter Promo-Code-Flow, parallel aktiv)
+            var legacyRef = getLegacyRefCode();
+            if (legacyRef && !payload.ref_code) payload.ref_code = legacyRef;
 
             var res = await fetch(API.base + '/auth/register', {
                 method: 'POST',
@@ -132,9 +135,10 @@ function patchAuthRegister() {
             // DOI-Flow: Backend gibt status='pending_verification' zurueck
             if (res.ok && data && data.data && data.data.status === 'pending_verification') {
                 clearPartnerRef();
+                try { sessionStorage.removeItem('gl_ref_code'); } catch (e) {}
                 var email = data.data.email || payload.email || '';
                 Router.navigate('/check-email' + (email ? '?email=' + encodeURIComponent(email) : ''));
-                return false; // Kein Auto-Login — SPA-Seite verhindert, dass aufrufende Page navigiert
+                return false;
             }
 
             if (!res.ok) {
@@ -142,7 +146,7 @@ function patchAuthRegister() {
                 return false;
             }
 
-            // Fallback: Legacy-Flow (Token sofort erhalten)
+            // Legacy-Flow: Token sofort erhalten (z.B. wenn DOI spaeter deaktiviert wird)
             if (data.data && data.data.access_token) {
                 State.token = data.data.access_token;
                 State.user = data.data.user;
@@ -150,10 +154,11 @@ function patchAuthRegister() {
                 if (data.data.refresh_token) localStorage.setItem('gl_refresh', data.data.refresh_token);
                 Auth.scheduleRefresh();
                 clearPartnerRef();
+                try { sessionStorage.removeItem('gl_ref_code'); } catch (e) {}
                 return true;
             }
 
-            // Fallback fallback: Success ohne Token und ohne pending → zu /check-email
+            // Safety-Fallback: Success ohne Token und ohne pending → zu /check-email
             clearPartnerRef();
             Router.navigate('/check-email' + (payload.email ? '?email=' + encodeURIComponent(payload.email) : ''));
             return false;
@@ -166,11 +171,8 @@ function patchAuthRegister() {
     return true;
 }
 
-// Warte bis Auth definiert ist (app.js laedt vor diesem Patch, aber sicher ist sicher)
 function boot() {
-    if (!patchAuthRegister()) {
-        setTimeout(boot, 100);
-    }
+    if (!patchAuthRegister()) { setTimeout(boot, 100); }
 }
 if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', boot);
