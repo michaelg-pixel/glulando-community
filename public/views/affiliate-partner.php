@@ -15,7 +15,9 @@ img{max-width:100%;display:block}
 .logo-mark{width:36px;height:36px;background:#e8c97a;border-radius:6px;display:flex;align-items:center;justify-content:center;font-weight:900;font-size:18px;color:#0f0f0f;flex-shrink:0}
 .logo-txt{font-weight:700;font-size:15px;color:#b4b4b4;letter-spacing:1px;text-transform:uppercase}
 .wrap{max-width:640px;margin:0 auto;padding:0 20px}
-.hero{padding:36px 0 0}
+.hero{padding:36px 0 0;text-align:center}
+.hero .badge{margin-left:auto;margin-right:auto}
+.hero .sub{margin-left:auto;margin-right:auto}
 .badge{display:inline-flex;align-items:center;gap:6px;background:#1a1a1a;border:1px solid #2e2e2e;border-radius:20px;padding:5px 12px 5px 8px;font-size:12px;color:#e8c97a;font-weight:600;letter-spacing:.3px;margin-bottom:22px}
 .badge .dot{width:7px;height:7px;background:#e8c97a;border-radius:50%;animation:pulse 1.8s ease infinite}
 @keyframes pulse{0%,100%{opacity:1}50%{opacity:.4}}
@@ -194,6 +196,10 @@ footer a{margin:0 4px}
   <span class="sec-lbl">Was im Paket steckt</span>
   <h2>11 Features. Ein Imperium.</h2>
   <p class="lead">Das bekommt der K&auml;ufer nach dem Kauf wirklich &mdash; kein Vaporware, alles live:</p>
+  <div class="hero-video">
+    <div class="play"></div>
+    <div class="cap">Feature-Walkthrough<br><span style="opacity:.7">(Video folgt vor Launch)</span></div>
+  </div>
   <div class="feats">
     <div class="feat hl">
       <span class="feat-ico">&#127873;</span>
