@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando - SuperAdmin Routes v13
+ * glulando - SuperAdmin Routes v14
+ * v14: + Tenant-Panel Endpoints (panel, send-message, send-push, data-export)
  * v13: + GET /partner-referrals (Partner-Chip-Daten, dedizierter Endpoint)
  * v12: + POST /tutorial-videos/upload (Bunny-Upload fuer SuperAdmin)
  * v11: + POST /features/webapp/{id}/backfill
@@ -21,6 +22,7 @@ use Glulando\Controllers\SuperadminApiIntelligenceController;
 use Glulando\Controllers\PlatformFeatureController;
 use Glulando\Controllers\FeatureLaunchController;
 use Glulando\Controllers\PartnerReferralMapController;
+use Glulando\Controllers\SuperAdminTenantPanelController;
 use Glulando\Middleware\AuthMiddleware;
 use Glulando\Middleware\RoleMiddleware;
 
@@ -41,6 +43,12 @@ return function ($router) {
         $r->post('/tenants/{id}/reactivate', [SuperAdminController::class, 'reactivateTenant']);
         $r->post('/tenants/{id}/impersonate', [SuperAdminController::class, 'impersonate']);
         $r->post('/tenants/recalculate-tiers', [SuperAdminController::class, 'recalculateTiers']);
+
+        // v14: Tenant-Panel (Side-Panel mit Details + Actions)
+        $r->get('/tenants/{id}/panel', [SuperAdminTenantPanelController::class, 'panel']);
+        $r->post('/tenants/{id}/send-message', [SuperAdminTenantPanelController::class, 'sendMessage']);
+        $r->post('/tenants/{id}/send-push', [SuperAdminTenantPanelController::class, 'sendPush']);
+        $r->post('/tenants/{id}/data-export', [SuperAdminTenantPanelController::class, 'dataExport']);
 
         // v13: Partner-Referral-Map fuer UI-Chip
         $r->get('/partner-referrals', [PartnerReferralMapController::class, 'map']);
