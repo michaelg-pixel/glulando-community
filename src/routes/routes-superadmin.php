@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando - SuperAdmin Routes v14
+ * glulando - SuperAdmin Routes v15
+ * v15: + Mailjet-Endpoints (plattform-weite System-Mail-Keys)
  * v14: + Tenant-Panel Endpoints (panel, send-message, send-push, data-export)
  * v13: + GET /partner-referrals (Partner-Chip-Daten, dedizierter Endpoint)
  * v12: + POST /tutorial-videos/upload (Bunny-Upload fuer SuperAdmin)
@@ -10,6 +11,7 @@
 
 use Glulando\Controllers\SuperAdminController;
 use Glulando\Controllers\SuperAdminCreditCostController;
+use Glulando\Controllers\SuperAdminMailjetController;
 use Glulando\Controllers\CustomDomainController;
 use Glulando\Controllers\BillingController;
 use Glulando\Controllers\AffiliateController;
@@ -95,6 +97,11 @@ return function ($router) {
         $r->patch('/settings', [SuperAdminController::class, 'updateSettings']);
         $r->post('/maintenance', [SuperAdminController::class, 'toggleMaintenance']);
         $r->get('/audit-log', [SuperAdminController::class, 'auditLog']);
+
+        // v15: Mailjet (plattform-weite System-Mails)
+        $r->get('/mailjet',       [SuperAdminMailjetController::class, 'get']);
+        $r->patch('/mailjet',     [SuperAdminMailjetController::class, 'update']);
+        $r->post('/mailjet/test', [SuperAdminMailjetController::class, 'test']);
 
         // Domains
         $r->get('/domains', [CustomDomainController::class, 'superadminIndex']);
