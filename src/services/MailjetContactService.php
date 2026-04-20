@@ -1,13 +1,17 @@
 <?php
 /**
- * glulando.de - Mailjet Contact Service v1.0
+ * glulando.de - Mailjet Contact Service v1.1
+ *
+ * v1.1: Keys werden jetzt via MailjetConfigHelper aus webapp_api_configs
+ *       gelesen (mit .env Fallback). Loest "Emails landen nicht in Mailjet".
  *
  * Fuegt Kontakte in eine Mailjet-Kontaktliste ein (z.B. "Glulando" Liste 10583213).
  * Nutzt die Mailjet REST API v3 (nicht v3.1 wie Send-API).
  *
  * Konfiguration:
- *   MAILJET_API_KEY, MAILJET_API_SECRET  (wie bei MailService)
- *   MAILJET_CONTACT_LIST_ID              (Fallback: 10583213 - Liste "Glulando")
+ *   Primaer: Admin-Bereich -> webapp_api_configs.mailjet_api_key/secret
+ *   Fallback: .env (MAILJET_API_KEY, MAILJET_API_SECRET)
+ *   Liste: MAILJET_CONTACT_LIST_ID env (Fallback: 10583213)
  *
  * Design-Prinzip: Fail silent. Fehler werden geloggt, aber nie geworfen.
  * Registrierung/Login darf niemals am Mailjet-Sync haengen.
@@ -26,8 +30,9 @@ class MailjetContactService
 
     public function __construct()
     {
-        $this->apiKey    = getenv('MAILJET_API_KEY') ?: '';
-        $this->apiSecret = getenv('MAILJET_API_SECRET') ?: '';
+        $cfg = MailjetConfigHelper::resolve();
+        $this->apiKey    = $cfg['key'];
+        $this->apiSecret = $cfg['secret'];
         $envList = (int)(getenv('MAILJET_CONTACT_LIST_ID') ?: 0);
         $this->defaultListId = $envList > 0 ? $envList : self::FALLBACK_LIST_ID;
     }
