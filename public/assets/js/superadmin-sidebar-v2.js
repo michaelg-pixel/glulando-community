@@ -1,7 +1,7 @@
 /**
- * glulando — SuperAdmin Sidebar v2.0 (Consolidated)
- * Ersetzt 3 alte Patches: features-sidebar, integrations-sidebar-patch, routing-sidebar-patch.
- * Saubere 3-Sektionen-Struktur: BUSINESS / PLATTFORM / SYSTEM.
+ * glulando — SuperAdmin Sidebar v2.1
+ * v2.1: + "Partner" Menuepunkt (BUSINESS) fuer /superadmin/partners
+ * v2.0: Consolidated, 3-Sektionen: BUSINESS / PLATTFORM / SYSTEM.
  * Greift nur bei role=superadmin, andere Rollen unveraendert.
  */
 (function () {
@@ -26,6 +26,7 @@
             + '<div class="sidebar-section"><span>' + ico('chart') + ' BUSINESS</span></div>'
             + item('/superadmin',            'chart',   'Dashboard')
             + item('/superadmin/tenants',    'users',   'Kunden')
+            + item('/superadmin/partners',   'handshake', 'Affiliate-Partner')
             + item('/superadmin/contracts',  'file',    'Vertraege')
             + item('/superadmin/revenue',    'dollar',  'Revenue')
             + item('/superadmin/credits',    'credit',  'Credits')
@@ -52,7 +53,6 @@
         }
 
         // Ersetze den KOMPLETTEN Inhalt von <div class="sidebar-nav"> ... </div>
-        // (nicht-greedy + Anker auf sidebar-footer = matcht das richtige </div>)
         return html.replace(
             /(<div class="sidebar-nav">)[\s\S]*?(<\/div>\s*<div class="sidebar-footer")/,
             '$1' + buildSANav() + '</div>$2'
