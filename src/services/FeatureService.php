@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando.de - Feature Service v1.5
+ * glulando.de - Feature Service v1.6
+ *
+ * v1.6: getAdminFeatureView - Platform-Feature-Kaufbuttons werden jetzt mit
+ *       Affiliate-ID des Users angereichert (users.referral_digistore_id).
+ *       Partner bekommt automatisch 30% Provision auf JEDEN Platform-Feature-
+ *       Kauf. ADMIN-Produkte (eigene Kurse etc.) sind davon unberuehrt.
  *
  * v1.5: FIX getAdminFeatureView - Zukunfts-Features mit Digistore-Link
  *       werden jetzt AUSGELIEFERT (inkl. price_eur + checkout_url), statt
@@ -33,6 +38,7 @@
 namespace Glulando\Services;
 
 use Glulando\Core\Database;
+use Glulando\Helpers\DigistoreCheckoutHelper;
 
 class FeatureService
 {
@@ -375,7 +381,7 @@ class FeatureService
     }
 
     /**
-     * v1.5: Liefert fuer einen Admin-User alle relevanten Features
+     * v1.6: Liefert fuer einen Admin-User alle relevanten Features
      *  - Enabled Features IMMER (auch pre-launch)
      *  - Gesperrte Features:
      *      * wenn live (available_from <= heute) ODER
@@ -383,8 +389,10 @@ class FeatureService
      *      * sonst ausblenden (Zukunfts-Feature ohne Produkt = nichts zu tun)
      *  - price_eur + checkout_url werden fuer gesperrte kaufbare Features
      *    mitgegeben, damit das Upgrade-Modal den Kauf-CTA rendern kann.
+     *  - v1.6: checkout_url wird via DigistoreCheckoutHelper mit
+     *    referral_digistore_id des Users angereichert (Partner-Provision).
      */
-    public function getAdminFeatureView(int $webappId, int $tenantId): array
+    public function getAdminFeatureView(int $webappId, int $tenantId, ?int $userId = null): array
     {
         $matrix = $this->getMatrixForWebapp($webappId, $tenantId);
         $today  = date('Y-m-d');
@@ -397,8 +405,19 @@ class FeatureService
             $isPurchasable = !empty($m->digistore_product_id);
 
             // v1.5: Nur ausblenden wenn wirklich nichts zu tun/zu kaufen ist
-            // (Zukunfts-Feature ohne Digistore-Produkt)
             if ($isFuture && !$isEnabled && !$isPurchasable) continue;
+
+            // v1.6: Checkout-URL mit Affiliate-ID des Users anreichern.
+            // Gilt AUSSCHLIESSLICH fuer Platform-Features (nicht fuer Admin-Produkte).
+            $checkoutUrl = null;
+            if (!$isEnabled && $isPurchasable) {
+                $baseUrl = "https://www.digistore24.com/product/{$m->digistore_product_id}";
+                $checkoutUrl = DigistoreCheckoutHelper::buildUrl(
+                    $baseUrl,
+                    $userId,
+                    "feature_{$m->feature_key}"
+                );
+            }
 
             $out[] = [
                 'key'                  => $m->feature_key,
@@ -409,9 +428,7 @@ class FeatureService
                 'is_core'              => (int)$m->is_core === 1,
                 'price_eur'            => $m->price_eur ? (float)$m->price_eur : null,
                 'digistore_product_id' => $m->digistore_product_id,
-                'checkout_url'         => (!$isEnabled && $isPurchasable)
-                    ? "https://www.digistore24.com/product/{$m->digistore_product_id}"
-                    : null,
+                'checkout_url'         => $checkoutUrl,
                 'available_from'       => $availFrom,
                 'launch_cohort'        => $m->launch_cohort,
             ];
