@@ -1,9 +1,7 @@
 /**
- * glulando — SuperAdmin No-Bubble v5.0
- * CSS-FIRST ANSATZ — kein JS-Patching von BubbleAgent mehr!
- * 1) Setzt body.sa-active Klasse per setInterval
- * 2) Injiziert CSS das ALLE Bubble-Elemente per !important versteckt
- * 3) Stellt SA Dashboard wieder her falls Bubble es zerstoert hat
+ * glulando — SuperAdmin No-Bubble v5.1
+ * v5.1: FIX mobile Sidebar — transform:none nur auf Desktop (min-width:769px)
+ *       Verhindert dass Sidebar auf Mobile permanent sichtbar ist.
  */
 (function(){
 'use strict';
@@ -22,7 +20,8 @@ css.textContent = [
     'body.sa-active .ba-input-wrap{display:none!important}',
     'body.sa-active .ba-home-top{display:none!important}',
     'body.sa-active .ba-quick-menu{display:none!important}',
-    'body.sa-active .sidebar{display:flex!important;transform:none!important}',
+    'body.sa-active .sidebar{display:flex!important}',
+    '@media(min-width:769px){body.sa-active .sidebar{transform:none!important}}',
     'body.sa-active .topbar{display:flex!important}',
     'body.sa-active .sidebar.ba-hide{display:flex!important}',
     'body.sa-active .topbar.ba-hide{display:flex!important}',
