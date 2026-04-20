@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando - SuperAdmin Routes v16.1
+ * glulando - SuperAdmin Routes v16.2
+ * v16.2: + /partners/{id}/clicks (Einzel-Klick-Log)
  * v16.1: + /partners/export.csv (DSGVO-Export)
  * v16: + Partner Management Endpoints (/partners) fuer Affiliate-Preregistrations
  * v15: + Mailjet-Endpoints (plattform-weite System-Mail-Keys)
@@ -64,6 +65,7 @@ return function ($router) {
         $r->get('/partners/export.csv', [SuperAdminPartnerController::class, 'exportCsv']);
         $r->get('/partners', [SuperAdminPartnerController::class, 'index']);
         $r->get('/partners/{id}', [SuperAdminPartnerController::class, 'show']);
+        $r->get('/partners/{id}/clicks', [SuperAdminPartnerController::class, 'clicks']);
         $r->patch('/partners/{id}', [SuperAdminPartnerController::class, 'update']);
         $r->delete('/partners/{id}', [SuperAdminPartnerController::class, 'destroy']);
 
