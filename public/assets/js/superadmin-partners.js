@@ -1,5 +1,10 @@
 /**
- * glulando — SuperAdmin Partners v1.0
+ * glulando — SuperAdmin Partners v1.1
+ *
+ * v1.1 Bugfixes:
+ *   - API.delete → API.del (korrekte Methode)
+ *   - H.debounce existiert nicht → inline debounce-Helper
+ *   - icon('external-link') gibt's nicht → ↗ Unicode-Fallback
  *
  * Verwaltung der Affiliate-Partner aus /partner Preregistrations.
  * Mobile-first: Karten-Layout auf Mobil, Tabelle auf Desktop.
@@ -15,12 +20,22 @@
     let filterStatus = '';
     let searchQ = '';
 
+    // Inline debounce — H.debounce existiert nicht im globalen Helper
+    function debounce(fn, ms) {
+        let t;
+        return function () {
+            const args = arguments;
+            clearTimeout(t);
+            t = setTimeout(() => fn.apply(this, args), ms);
+        };
+    }
+
     async function PageSAPartners(_, el) {
         Layout.setTitle('Affiliate-Partner');
         el.innerHTML = `
         <div class="flex justify-between items-center mb-4" style="flex-wrap:wrap;gap:8px;">
             <h1 class="page-title" style="margin:0">🤝 Affiliate-Partner</h1>
-            <a href="https://glulando.de/partner" target="_blank" class="btn btn-secondary btn-sm">${icon('external-link') || '↗'} /partner &ouml;ffnen</a>
+            <a href="https://glulando.de/partner" target="_blank" rel="noopener" class="btn btn-secondary btn-sm">↗ /partner &ouml;ffnen</a>
         </div>
         <div id="pa-stats" class="mb-4"></div>
         <div class="card mb-3" style="padding:12px;">
@@ -38,7 +53,7 @@
         loadStats();
         loadPartners();
 
-        document.getElementById('pa-q')?.addEventListener('input', H.debounce(() => {
+        document.getElementById('pa-q')?.addEventListener('input', debounce(() => {
             searchQ = document.getElementById('pa-q').value.trim();
             loadPartners();
         }, 400));
@@ -181,7 +196,7 @@
                     </div>
                     <div>
                         <div class="text-xs text-muted">Promo-Link</div>
-                        <div class="text-sm" style="word-break:break-all;"><a href="${H.esc(p.promo_link)}" target="_blank">${H.esc(p.promo_link)}</a></div>
+                        <div class="text-sm" style="word-break:break-all;"><a href="${H.esc(p.promo_link)}" target="_blank" rel="noopener">${H.esc(p.promo_link)}</a></div>
                     </div>
                     <div class="grid gap-2" style="grid-template-columns:1fr 1fr;">
                         <div><div class="text-xs text-muted">IP-Adresse</div><div class="text-sm">${p.ip_address || '—'}</div></div>
@@ -222,7 +237,12 @@
         ov.addEventListener('click', e => { if (e.target === ov) close(); });
 
         document.getElementById('pa-save')?.addEventListener('click', async () => {
-            const rate = parseFloat(document.getElementById('pa-rate').value);
+            const rateRaw = document.getElementById('pa-rate').value;
+            const rate = parseFloat(rateRaw);
+            if (isNaN(rate) || rate < 0 || rate > 100) {
+                Toast.error('Commission-Rate zwischen 0 und 100 angeben.');
+                return;
+            }
             const notes = document.getElementById('pa-notes').value.trim();
             const btn = document.getElementById('pa-save');
             btn.disabled = true;
@@ -235,8 +255,8 @@
         });
 
         document.getElementById('pa-delete')?.addEventListener('click', async () => {
-            if (!confirm('Partner wirklich unwiderruflich l&ouml;schen? (DSGVO-konform)')) return;
-            const res = await API.delete('/superadmin/partners/' + id);
+            if (!confirm('Partner wirklich unwiderruflich l\u00f6schen? (DSGVO-konform)')) return;
+            const res = await API.del('/superadmin/partners/' + id);
             if (res) { Toast.success('Partner gel&ouml;scht!'); close(); loadStats(); loadPartners(); }
         });
     }
