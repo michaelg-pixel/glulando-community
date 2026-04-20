@@ -1,16 +1,20 @@
 /**
- * admin-tutorial-video-all-pages-patch.js v1.1
- * v1.1: Initial-Trigger wenn beim Script-Start bereits auf /admin-Seite
- *       (sonst verpasst der Router-Wrap den ersten Page-Load).
+ * admin-tutorial-video-all-pages-patch.js v2.0
+ * v2.0: MutationObserver statt Router-Hook (robuster, unabhaengig vom Router-Init)
+ * v1.1: Initial-Trigger
+ * v1.0: Initial Release
  *
  * Haengt `initAdminTutorialBanner()` an JEDEN Admin-Seitenaufruf ein.
- * Zeigt das Tutorial-Video oben als ausklappbares Banner (Standard: zugeklappt).
+ * Beobachtet #page-content per MutationObserver und injiziert Banner
+ * wenn neuer Content geladen wurde.
  *
  * Locked-Pages werden NICHT beruehrt - dort greift
  * admin-feature-gate-tutorial-video-patch.js (mit Auto-Expand + Sales-CTA).
  */
 (function () {
     'use strict';
+
+    const LOG_PREFIX = '[tv-banner]';
 
     const ROUTE_MAP = {
         '/admin/funnels':         'funnel_builder',
@@ -65,7 +69,10 @@
                ['admin', 'superadmin'].includes(State.user.role);
     }
 
-    async function injectBannerIfNeeded() {
+    let injectLock = false;
+
+    async function tryInject(source) {
+        if (injectLock) return;
         const path = location.pathname;
         if (!path.startsWith('/admin')) return;
         if (!isAdminContext()) return;
@@ -73,63 +80,64 @@
 
         const el = document.getElementById('page-content');
         if (!el) return;
+        if (!el.children || el.children.length === 0) return; // leer -> warten
         if (el.querySelector('#tutorial-video-banner')) return;
-        if (el.dataset.tvInjecting === '1') return;
-
         if (typeof initAdminTutorialBanner !== 'function') return;
 
-        el.dataset.tvInjecting = '1';
+        injectLock = true;
         try {
             await initAdminTutorialBanner(el);
         } catch (e) {
-            // Silent fail
+            console.warn(LOG_PREFIX, 'inject failed', e);
         } finally {
-            delete el.dataset.tvInjecting;
+            injectLock = false;
         }
     }
 
-    // Mehrfach-Trigger: Router-Hook fuer spaetere Navigation
-    //                 + MutationObserver als Fallback fuer initial load
-    //                 + manueller Retry-Loop bis Page-Content gefuellt ist
-    function patchRouter() {
-        if (typeof Router === 'undefined' || !Router.resolve) {
-            setTimeout(patchRouter, 250);
+    // Strategie 1: MutationObserver auf #page-content (feuert bei jedem Content-Change)
+    function startObserver() {
+        const target = document.getElementById('page-content');
+        if (!target) {
+            setTimeout(startObserver, 300);
             return;
         }
-        if (Router._tutorialVideoAllPagesPatched) return;
-        Router._tutorialVideoAllPagesPatched = true;
+        if (target.dataset.tvObserverAttached === '1') return;
+        target.dataset.tvObserverAttached = '1';
 
-        const base = Router.resolve.bind(Router);
-        Router.resolve = async function () {
-            const r = await base();
-            setTimeout(injectBannerIfNeeded, 150);
-            return r;
-        };
+        const obs = new MutationObserver(() => {
+            // Debounce: Mehrere Aenderungen pro Render - einmal pro 250ms ist genug
+            clearTimeout(target._tvDebounce);
+            target._tvDebounce = setTimeout(() => tryInject('observer'), 250);
+        });
+        obs.observe(target, { childList: true, subtree: false });
+
+        // Sofort einmal versuchen, falls Content schon da ist
+        tryInject('initial');
     }
 
-    // Initial-Trigger: Falls wir beim Laden schon auf /admin/* sind
-    // und Router bereits resolved hat BEVOR wir hooken konnten.
-    function initialTrigger() {
+    // Strategie 2: popstate (Back-Button) + pushState-Wrap
+    function hookNavigation() {
+        window.addEventListener('popstate', () => {
+            setTimeout(() => tryInject('popstate'), 300);
+        });
+        // Nicht pushState patchen - das macht der SPA-Router bereits korrekt
+    }
+
+    // Strategie 3: Mehrfache Versuche in den ersten 6 Sekunden (Safety-Net)
+    function retryLoop() {
         let tries = 0;
-        const maxTries = 20; // 20 * 300ms = 6 Sekunden
         const iv = setInterval(() => {
             tries++;
-            const el = document.getElementById('page-content');
-            // Warten bis Page-Content da ist UND etwas hat UND State.user bereit
-            if (el && el.children.length > 0 && isAdminContext()) {
-                clearInterval(iv);
-                setTimeout(injectBannerIfNeeded, 200);
-                return;
-            }
-            if (tries >= maxTries) {
-                clearInterval(iv);
-            }
-        }, 300);
+            tryInject('retry-' + tries);
+            if (tries >= 10) clearInterval(iv);
+        }, 600);
     }
 
     function boot() {
-        setTimeout(patchRouter, 800);
-        setTimeout(initialTrigger, 1200); // nach Router-Patch
+        startObserver();
+        hookNavigation();
+        retryLoop();
+        window.__tvBannerPatchLoaded = true; // Debug-Flag
     }
 
     if (document.readyState === 'loading') {
