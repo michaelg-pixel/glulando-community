@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando.de — Application Entry Point v3.4
+ * glulando.de — Application Entry Point v3.5
+ * v3.5: + /r/{digistore_id} Partner-Referral-Redirect (cookie-free).
+ *       Direkte Behandlung vor TenantMiddleware/SPA, damit keine /login-Landung.
  * v3.4: + /partner Affiliate-Preregistration Standalone-Page auf glulando.de
  * v3.3: /signup und /admin/signup auf app.glulando.de laden die neue Standalone-
  *       Admin-Signup-View (public/views/admin-signup.php). Design identisch zur
@@ -138,6 +140,28 @@ if ($host === 'app.glulando.de' && in_array($path, ['/admin/signup', '/signup'])
 // v3.4: Affiliate-Partner Preregistration auf glulando.de/partner
 if (($host === 'glulando.de' || $host === 'www.glulando.de') && $path === '/partner') {
     require __DIR__ . '/views/affiliate-partner.php';
+    exit;
+}
+
+// v3.5: Partner-Referral Redirect — /r/{digistore_id} → community.glulando.de/register?ref=...
+// Cookie-frei, direkte Behandlung vor SPA (SPA hat keine /r/-Route und würde auf /login fallen).
+if (($host === 'glulando.de' || $host === 'www.glulando.de')
+    && preg_match('#^/r/([a-zA-Z0-9_\-]{3,100})$#', $path, $rMatch)) {
+    $dsid = (new \Glulando\Services\PartnerReferralService())->validateAndTrackClick($rMatch[1]);
+    if (!$dsid) {
+        header('Location: https://glulando.de/', true, 302);
+        exit;
+    }
+    $isAdminFlow = !empty($_GET['a']) || !empty($_GET['admin']);
+    $target = $isAdminFlow
+        ? 'https://app.glulando.de/signup?ref=' . urlencode($dsid)
+        : 'https://community.glulando.de/register?ref=' . urlencode($dsid);
+    foreach (['utm_source', 'utm_medium', 'utm_campaign'] as $utm) {
+        if (!empty($_GET[$utm])) {
+            $target .= '&' . $utm . '=' . urlencode((string)$_GET[$utm]);
+        }
+    }
+    header('Location: ' . $target, true, 302);
     exit;
 }
 
