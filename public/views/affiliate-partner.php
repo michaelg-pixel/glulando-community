@@ -339,20 +339,20 @@ footer a{margin:0 4px}
       <div class="upsell-r"><span class="vk">599&euro;</span><strong>179,70&euro;</strong><em>f&uuml;r dich</em></div>
     </div>
     <div class="upsell">
-      <div class="upsell-l"><b>Upsell 1 &mdash; KI-Verkaufsagent</b><span>Verkauft 24/7 deine Produkte in der Community</span></div>
+      <div class="upsell-l"><b>Upsell 1 &mdash; Wissens-Datenbank</b><span>RAG-System &mdash; KI-gesteuerte Wissensbasis</span></div>
+      <div class="upsell-r"><span class="vk">189&euro;</span><strong>56,70&euro;</strong><em>f&uuml;r dich</em></div>
+    </div>
+    <div class="upsell">
+      <div class="upsell-l"><b>Upsell 2 &mdash; KI-Verkaufsagent</b><span>Verkauft 24/7 deine Produkte in der Community</span></div>
       <div class="upsell-r"><span class="vk">297&euro;</span><strong>89,10&euro;</strong><em>f&uuml;r dich</em></div>
     </div>
     <div class="upsell">
-      <div class="upsell-l"><b>Upsell 2 &mdash; Unlimitierte Communities</b><span>Beliebig viele Communities anlegen</span></div>
+      <div class="upsell-l"><b>Upsell 3 &mdash; Unlimitierte Communities</b><span>Beliebig viele Communities anlegen</span></div>
       <div class="upsell-r"><span class="vk">397&euro;</span><strong>119,10&euro;</strong><em>f&uuml;r dich</em></div>
     </div>
     <div class="upsell">
-      <div class="upsell-l"><b>Upsell 3 &mdash; Auto-Upgrades</b><span>Automatisch alle zuk&uuml;nftigen Funktionen freigeschaltet</span></div>
+      <div class="upsell-l"><b>Upsell 4 &mdash; Auto-Upgrades Lifetime</b><span>Automatisch alle zuk&uuml;nftigen Funktionen freigeschaltet</span></div>
       <div class="upsell-r"><span class="vk">497&euro;</span><strong>149,10&euro;</strong><em>f&uuml;r dich</em></div>
-    </div>
-    <div class="upsell">
-      <div class="upsell-l"><b>Upsell 4 &mdash; Wissens-Datenbank</b><span>RAG-System &mdash; KI-gesteuerte Wissensbasis</span></div>
-      <div class="upsell-r"><span class="vk">189&euro;</span><strong>56,70&euro;</strong><em>f&uuml;r dich</em></div>
     </div>
   </div>
   <div class="upsell-sum">M&ouml;gliche Provision pro K&auml;ufer<b>593,70&euro;</b><small>bei vollem Funnel-Abschluss &middot; aus 1.979&euro; Verkaufspreis</small></div>
