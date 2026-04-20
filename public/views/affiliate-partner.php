@@ -118,6 +118,15 @@ h1 span{color:#e8c97a}
 .tmpl-hdr{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
 .tmpl-label{font-size:11px;font-weight:700;color:#e8c97a;letter-spacing:.5px;text-transform:uppercase}
 .tmpl-text{font-size:13px;color:#c8c8c8;line-height:1.6;white-space:pre-wrap}
+.faqs{display:flex;flex-direction:column;gap:8px;margin-bottom:32px}
+.faq{background:#161616;border:1px solid #2e2e2e;border-radius:12px;overflow:hidden;transition:border-color .15s}
+.faq[open]{border-color:#e8c97a40}
+.faq summary{padding:15px 44px 15px 17px;font-size:14px;font-weight:700;color:#f0ede8;cursor:pointer;list-style:none;position:relative;line-height:1.4}
+.faq summary::-webkit-details-marker{display:none}
+.faq summary::after{content:"+";position:absolute;right:16px;top:50%;transform:translateY(-50%);font-size:24px;color:#e8c97a;font-weight:400;transition:transform .2s;line-height:1}
+.faq[open] summary::after{transform:translateY(-50%) rotate(45deg)}
+.faq-body{padding:0 17px 16px;font-size:13px;color:#b4b4b4;line-height:1.6}
+.faq-body b{color:#e8c97a;font-weight:700}
 footer{text-align:center;padding:30px 20px 120px;font-size:12.5px;color:#888}
 footer a{margin:0 4px}
 .cookie{position:fixed;bottom:0;left:0;right:0;background:#161616;border-top:1px solid #2e2e2e;padding:16px 20px;z-index:100;box-shadow:0 -8px 32px rgba(0,0,0,.5);display:none}
@@ -272,6 +281,33 @@ footer a{margin:0 4px}
     <div class="tmpl"><div class="tmpl-hdr"><span class="tmpl-label">&#128241; WhatsApp</span><button class="copy-btn" onclick="copyTmpl(0)">Kopieren</button></div><div class="tmpl-text" id="t0"></div></div>
     <div class="tmpl"><div class="tmpl-hdr"><span class="tmpl-label">&#128247; Story / Post</span><button class="copy-btn" onclick="copyTmpl(1)">Kopieren</button></div><div class="tmpl-text" id="t1"></div></div>
     <div class="tmpl"><div class="tmpl-hdr"><span class="tmpl-label">&#9993; E-Mail</span><button class="copy-btn" onclick="copyTmpl(2)">Kopieren</button></div><div class="tmpl-text" id="t2"></div></div>
+  </div>
+</div>
+
+<div class="sec" style="padding-top:0">
+  <span class="sec-lbl">Antworten</span>
+  <h2>H&auml;ufige Fragen.</h2>
+  <p class="lead">Kurz und ehrlich &mdash; die wichtigsten Punkte vor deinem Start:</p>
+  <div class="faqs">
+    <details class="faq"><summary>Was kostet mich die Partnerschaft?</summary><div class="faq-body"><b>Nichts.</b> Keine Geb&uuml;hr, kein Abo, kein Mindestumsatz. Du brauchst nur eine kostenlose Digistore24-ID &mdash; und Kontakte, die du in die Community schickst.</div></details>
+
+    <details class="faq"><summary>Wie funktioniert das First-ID-Tracking genau?</summary><div class="faq-body">Sobald sich jemand &uuml;ber deinen Link in der Community anmeldet, wird deine <b>Digistore24-ID dauerhaft mit diesem Nutzer verkn&uuml;pft</b> &mdash; nicht in einem Cookie, sondern direkt im User-Profil. Egal wann dieser Nutzer kauft (heute, in 3 Monaten, in 2 Jahren) &mdash; die Provision geht an dich.</div></details>
+
+    <details class="faq"><summary>Wann und wie werde ich ausgezahlt?</summary><div class="faq-body">Auszahlungen laufen direkt &uuml;ber <b>Digistore24</b> &mdash; wir sind nur Verk&auml;ufer. Digistore zahlt dir nach deren Standard-Rhythmus aus (meist w&ouml;chentlich/monatlich, je nach Einstellung). Wir haben damit nichts zu tun und keinen Einblick in deine Zahlungen.</div></details>
+
+    <details class="faq"><summary>Was passiert, wenn ein Kunde zur&uuml;ckgibt oder storniert?</summary><div class="faq-body">Bei Widerruf oder Chargeback wird die Provision automatisch von Digistore24 zur&uuml;ckgezogen &mdash; das ist Standard bei jedem Affiliate-Programm. Unsere Zielgruppe und das Produkt sind so aufgestellt, dass die R&uuml;ckgabequote sehr niedrig sein sollte.</div></details>
+
+    <details class="faq"><summary>Was genau verdiene ich pro Kunde?</summary><div class="faq-body"><b>30% auf jeden Abschluss</b> im Funnel: 179&euro; beim Hauptkauf (599&euro;), plus bis zu <b>381&euro; zus&auml;tzlich</b> aus den 4 Upsells. Maximum pro Kunde: <b>560&euro; Provision</b>. Und das bei jedem der 8 Launch-Zyklen erneut.</div></details>
+
+    <details class="faq"><summary>Muss ich selbst verkaufen oder beraten?</summary><div class="faq-body">Nein. Du schickst Kontakte nur in die <b>kostenlose Community</b> &mdash; den Rest &uuml;bernehmen unsere KI-Agents: Nurturing, Coaching, Beantwortung von Fragen, Closing. Du machst reines Lead-Sourcing.</div></details>
+
+    <details class="faq"><summary>Wie werbe ich am besten?</summary><div class="faq-body">Nach der Anmeldung bekommst du sofort <b>fertige Texte</b> f&uuml;r WhatsApp, Instagram-Story und E-Mail &mdash; alle mit deinem Link drin. Einfach kopieren, anpassen wenn du magst, senden. F&uuml;r Fortgeschrittene: Blog-Posts, YouTube, Newsletter, Podcasts.</div></details>
+
+    <details class="faq"><summary>Was passiert mit meinen Daten?</summary><div class="faq-body">Wir speichern nur das N&ouml;tigste: <b>Name, E-Mail, Digistore24-ID</b>. DSGVO-konform, Server in Deutschland. Keine Weitergabe an Dritte au&szlig;er an Mailjet (E-Mail-Versand) und Digistore24 (Abrechnung). Details siehe <a href="/legal/datenschutz">Datenschutz</a>.</div></details>
+
+    <details class="faq"><summary>Kann ich meine Digistore24-ID sp&auml;ter &auml;ndern?</summary><div class="faq-body">Die ID wird beim Erstellen fest zugeordnet &mdash; alle Nutzer, die sich vorher &uuml;ber deinen Link registriert haben, bleiben mit dieser ID verkn&uuml;pft. Schreib uns bei &Auml;nderungswunsch einfach an <a href="mailto:partner@glulando.de">partner@glulando.de</a>.</div></details>
+
+    <details class="faq"><summary>Ab wann kann ich starten?</summary><div class="faq-body"><b>Sofort.</b> Deine ID ist ab der Anmeldung aktiv &mdash; auch jetzt schon, vor dem Genesis Launch am 11.06.2026. Jeder Kontakt, der sich ab jetzt &uuml;ber deinen Link registriert, ist dauerhaft deiner. Fr&uuml;h dran sein = gr&ouml;&szlig;ter Vorteil.</div></details>
   </div>
 </div>
 
