@@ -1,11 +1,9 @@
 <?php
 /**
- * glulando - SuperAdmin Routes v11
- * v11: + POST /features/webapp/{id}/backfill (SuperAdmin-Webapp Launches nachholen)
+ * glulando - SuperAdmin Routes v12
+ * v12: + POST /tutorial-videos/upload (Bunny-Upload fuer SuperAdmin)
+ * v11: + POST /features/webapp/{id}/backfill
  * v10: + Platform Features (Katalog + Toggle A/B) + Launches (Typ C)
- * v9:  + API Intelligence (cross-tenant stats)
- * v8:  + Provider Routing (GET/PATCH/POST/DELETE)
- * v7:  + GET affiliates/fraud-stats
  */
 
 use Glulando\Controllers\SuperAdminController;
@@ -42,12 +40,12 @@ return function ($router) {
         $r->post('/tenants/{id}/impersonate', [SuperAdminController::class, 'impersonate']);
         $r->post('/tenants/recalculate-tiers', [SuperAdminController::class, 'recalculateTiers']);
 
-        // WebApps (Legacy - wird spaeter durch /features ersetzt)
+        // WebApps (Legacy)
         $r->get('/webapps', [SuperAdminController::class, 'webapps']);
         $r->get('/webapps/{id}/features', [SuperAdminController::class, 'webappFeatures']);
         $r->patch('/webapps/{id}/features', [SuperAdminController::class, 'toggleFeature']);
 
-        // Platform Features v11 - static routes BEFORE {cohort}
+        // Platform Features
         $r->get('/features/catalog', [PlatformFeatureController::class, 'catalog']);
         $r->patch('/features/catalog', [PlatformFeatureController::class, 'updateCatalog']);
         $r->get('/features/matrix', [PlatformFeatureController::class, 'matrix']);
@@ -63,18 +61,17 @@ return function ($router) {
         $r->get('/credits', [SuperAdminController::class, 'creditsOverview']);
         $r->post('/credits/adjust', [SuperAdminController::class, 'adjustCredits']);
 
-        // Credit-Kosten (Feature-Pricing)
         $r->get('/credit-costs', [SuperAdminCreditCostController::class, 'index']);
         $r->patch('/credit-costs', [SuperAdminCreditCostController::class, 'bulkUpdate']);
         $r->post('/credit-costs', [SuperAdminCreditCostController::class, 'create']);
 
-        // Provider Routing - static routes BEFORE {id}
+        // Provider Routing
         $r->get('/provider-routing', [ProviderRoutingController::class, 'index']);
         $r->patch('/provider-routing', [ProviderRoutingController::class, 'update']);
         $r->post('/provider-routing', [ProviderRoutingController::class, 'create']);
         $r->delete('/provider-routing/{id}', [ProviderRoutingController::class, 'delete']);
 
-        // API Intelligence (cross-tenant) - v9
+        // API Intelligence
         $r->get('/api-intelligence/overview', [SuperadminApiIntelligenceController::class, 'overview']);
         $r->get('/api-intelligence/providers', [SuperadminApiIntelligenceController::class, 'providers']);
         $r->get('/api-intelligence/tenants', [SuperadminApiIntelligenceController::class, 'tenants']);
@@ -100,7 +97,7 @@ return function ($router) {
         $r->get('/payouts/stats', [PayoutController::class, 'stats']);
         $r->post('/payouts/{id}/retry-lexoffice', [PayoutController::class, 'retryLexoffice']);
 
-        // Affiliates - static routes BEFORE {id}
+        // Affiliates
         $r->get('/affiliates', [AffiliateController::class, 'superadminIndex']);
         $r->post('/affiliates/create', [AffiliateController::class, 'superadminCreate']);
         $r->get('/affiliates/reward-settings', [AffiliateController::class, 'superadminRewardSettings']);
@@ -126,8 +123,9 @@ return function ($router) {
         $r->post('/support/tickets/{id}/messages', [SupportController::class, 'saSendMessage']);
         $r->get('/support/stats', [SupportController::class, 'saStats']);
 
-        // Tutorial Videos
+        // Tutorial Videos — static routes BEFORE wildcard {id}
         $r->get('/tutorial-videos', [TutorialVideoController::class, 'index']);
+        $r->post('/tutorial-videos/upload', [TutorialVideoController::class, 'uploadToBunny']);
         $r->post('/tutorial-videos', [TutorialVideoController::class, 'upsert']);
         $r->delete('/tutorial-videos/{page_key}', [TutorialVideoController::class, 'delete']);
         $r->patch('/tutorial-videos/{id}/toggle', [TutorialVideoController::class, 'toggle']);
