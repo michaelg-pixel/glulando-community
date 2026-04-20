@@ -1,18 +1,17 @@
 /**
- * admin-tutorial-video-all-pages-patch.js v1.0
+ * admin-tutorial-video-all-pages-patch.js v1.1
+ * v1.1: Initial-Trigger wenn beim Script-Start bereits auf /admin-Seite
+ *       (sonst verpasst der Router-Wrap den ersten Page-Load).
  *
  * Haengt `initAdminTutorialBanner()` an JEDEN Admin-Seitenaufruf ein.
  * Zeigt das Tutorial-Video oben als ausklappbares Banner (Standard: zugeklappt).
  *
  * Locked-Pages werden NICHT beruehrt - dort greift
  * admin-feature-gate-tutorial-video-patch.js (mit Auto-Expand + Sales-CTA).
- *
- * Hook: Router.resolve (wrap nach feature-gate-fix).
  */
 (function () {
     'use strict';
 
-    // Spiegel zu admin-feature-gate-fix.js damit wir Locked-Pages erkennen
     const ROUTE_MAP = {
         '/admin/funnels':         'funnel_builder',
         '/admin/funnel':          'funnel_builder',
@@ -68,15 +67,12 @@
 
     async function injectBannerIfNeeded() {
         const path = location.pathname;
-        // Nur fuer Admin-Routen (weder /member noch /superadmin)
         if (!path.startsWith('/admin')) return;
         if (!isAdminContext()) return;
-        // Locked-Pages haben eigenen Patch mit Sales-Preview
         if (isLocked(path)) return;
 
         const el = document.getElementById('page-content');
         if (!el) return;
-        // Schon eingefuegt oder Injection laeuft? -> Skip
         if (el.querySelector('#tutorial-video-banner')) return;
         if (el.dataset.tvInjecting === '1') return;
 
@@ -86,12 +82,15 @@
         try {
             await initAdminTutorialBanner(el);
         } catch (e) {
-            // Silent fail - kein Video konfiguriert oder API-Fehler
+            // Silent fail
         } finally {
             delete el.dataset.tvInjecting;
         }
     }
 
+    // Mehrfach-Trigger: Router-Hook fuer spaetere Navigation
+    //                 + MutationObserver als Fallback fuer initial load
+    //                 + manueller Retry-Loop bis Page-Content gefuellt ist
     function patchRouter() {
         if (typeof Router === 'undefined' || !Router.resolve) {
             setTimeout(patchRouter, 250);
@@ -103,15 +102,39 @@
         const base = Router.resolve.bind(Router);
         Router.resolve = async function () {
             const r = await base();
-            // Kurze Verzoegerung bis DOM stabil ist (manche Seiten rendern async nach)
             setTimeout(injectBannerIfNeeded, 150);
             return r;
         };
     }
 
-    if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', () => setTimeout(patchRouter, 800));
-    } else {
+    // Initial-Trigger: Falls wir beim Laden schon auf /admin/* sind
+    // und Router bereits resolved hat BEVOR wir hooken konnten.
+    function initialTrigger() {
+        let tries = 0;
+        const maxTries = 20; // 20 * 300ms = 6 Sekunden
+        const iv = setInterval(() => {
+            tries++;
+            const el = document.getElementById('page-content');
+            // Warten bis Page-Content da ist UND etwas hat UND State.user bereit
+            if (el && el.children.length > 0 && isAdminContext()) {
+                clearInterval(iv);
+                setTimeout(injectBannerIfNeeded, 200);
+                return;
+            }
+            if (tries >= maxTries) {
+                clearInterval(iv);
+            }
+        }, 300);
+    }
+
+    function boot() {
         setTimeout(patchRouter, 800);
+        setTimeout(initialTrigger, 1200); // nach Router-Patch
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', boot);
+    } else {
+        boot();
     }
 })();
