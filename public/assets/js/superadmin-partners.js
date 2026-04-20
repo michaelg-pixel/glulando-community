@@ -1,19 +1,19 @@
 /**
- * glulando — SuperAdmin Partners v1.2
+ * glulando — SuperAdmin Partners v1.3
  *
- * v1.2 UX-Update:
- *   + Resize-Handler (Mobile/Desktop-Umschaltung dynamisch)
- *   + Status-Toggle im Detail-Modal
- *   + Intelligente DELETE-Warnung (zeigt Signups + Klicks)
- *   + CSV-Export-Button
- *   + Conversion-Rate pro Partner (Signups / Klicks)
- * v1.1 Bugfixes: API.del, inline debounce, ↗ Fallback
+ * v1.3 Updates:
+ *   + CSV-Download via fetch() + Blob (Bearer-Auth funktioniert jetzt)
+ *   + Resize-Listener wird nur 1x registriert (kein Memory-Leak)
+ *   + Klick-Log-Button im Detail-Modal -> Sub-Modal mit letzten 50 Klicks + Fraud-Signalen
+ * v1.2: Resize + Modal-Toggle + Smart-Delete + CSV + Conv-Rate
+ * v1.1: Bugfixes (API.del, inline debounce, ↗ Fallback)
  */
 (function () {
     let filterStatus = '';
     let searchQ = '';
     let currentList = [];
     let resizeTimer = null;
+    let resizeBound = false;
 
     function debounce(fn, ms) {
         let t;
@@ -65,21 +65,43 @@
             filterStatus = document.getElementById('pa-status').value;
             loadPartners();
         });
-        document.getElementById('pa-csv')?.addEventListener('click', () => {
-            const qs = new URLSearchParams();
-            if (filterStatus) qs.set('status', filterStatus);
-            if (searchQ) qs.set('q', searchQ);
-            window.open('/api/v1/superadmin/partners/export.csv' + (qs.toString() ? '?' + qs : ''), '_blank');
-        });
+        document.getElementById('pa-csv')?.addEventListener('click', downloadCsv);
 
-        // Resize-Handler: bei Mobile<->Desktop neu rendern
-        window.addEventListener('resize', resizeHandler);
+        // Resize-Handler nur 1x registrieren (Memory-Leak-Fix)
+        if (!resizeBound) {
+            window.addEventListener('resize', resizeHandler);
+            resizeBound = true;
+        }
+    }
+
+    async function downloadCsv() {
+        const qs = new URLSearchParams();
+        if (filterStatus) qs.set('status', filterStatus);
+        if (searchQ) qs.set('q', searchQ);
+        const url = '/api/v1/superadmin/partners/export.csv' + (qs.toString() ? '?' + qs : '');
+        try {
+            const res = await fetch(url, {
+                headers: State.token ? { 'Authorization': 'Bearer ' + State.token } : {},
+                credentials: 'include',
+            });
+            if (!res.ok) { Toast.error('Export fehlgeschlagen (HTTP ' + res.status + ')'); return; }
+            const blob = await res.blob();
+            const blobUrl = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = blobUrl;
+            a.download = 'glulando-partner-' + new Date().toISOString().slice(0, 10) + '.csv';
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            URL.revokeObjectURL(blobUrl);
+        } catch (e) {
+            Toast.error('Netzwerkfehler beim CSV-Export');
+        }
     }
 
     function resizeHandler() {
         clearTimeout(resizeTimer);
         resizeTimer = setTimeout(() => {
-            // Nur neu rendern wenn Seite aktiv UND Liste vorhanden
             if (Router.current === '/superadmin/partners' && currentList.length) {
                 renderList();
             }
@@ -221,7 +243,10 @@
                 <div class="grid gap-3" style="grid-template-columns:1fr;">
                     <div class="flex justify-between items-center" style="gap:8px;flex-wrap:wrap;">
                         <span class="badge badge-${isActive ? 'success' : 'neutral'}">${isActive ? '✓ Aktiv' : '⏸ Gesperrt'}</span>
-                        <button class="btn btn-sm ${isActive ? 'btn-secondary' : 'btn-primary'}" id="pa-modal-toggle">${isActive ? '⏸ Jetzt sperren' : '▶ Jetzt aktivieren'}</button>
+                        <div class="flex gap-2" style="flex-wrap:wrap;">
+                            <button class="btn btn-sm btn-secondary" id="pa-show-clicks">📋 Klick-Log</button>
+                            <button class="btn btn-sm ${isActive ? 'btn-secondary' : 'btn-primary'}" id="pa-modal-toggle">${isActive ? '⏸ Sperren' : '▶ Aktivieren'}</button>
+                        </div>
                     </div>
                     <div>
                         <div class="text-xs text-muted">E-Mail</div>
@@ -236,11 +261,11 @@
                         <div class="text-sm" style="word-break:break-all;"><a href="${H.esc(p.promo_link)}" target="_blank" rel="noopener">${H.esc(p.promo_link)}</a></div>
                     </div>
                     <div class="grid gap-2" style="grid-template-columns:1fr 1fr;">
-                        <div><div class="text-xs text-muted">IP-Adresse</div><div class="text-sm">${p.ip_address || '—'}</div></div>
+                        <div><div class="text-xs text-muted">IP-Adresse (Signup)</div><div class="text-sm">${p.ip_address || '—'}</div></div>
                         <div><div class="text-xs text-muted">Consent-Zeitpunkt</div><div class="text-sm">${formatDate(p.consent_at) || '—'}</div></div>
                     </div>
                     <div>
-                        <div class="text-xs text-muted">User-Agent</div>
+                        <div class="text-xs text-muted">User-Agent (Signup)</div>
                         <div class="text-xs" style="background:var(--bg-secondary);padding:6px 8px;border-radius:4px;word-break:break-all;">${H.esc(p.user_agent || '—')}</div>
                     </div>
                     <div class="grid gap-2" style="grid-template-columns:1fr 1fr 1fr;">
@@ -274,11 +299,12 @@
         ov.querySelectorAll('.modal-x').forEach(b => b.addEventListener('click', close));
         ov.addEventListener('click', e => { if (e.target === ov) close(); });
 
-        // Status-Toggle im Modal
         document.getElementById('pa-modal-toggle')?.addEventListener('click', async () => {
             await toggleStatus(id, p.status);
             close();
         });
+
+        document.getElementById('pa-show-clicks')?.addEventListener('click', () => showClicksModal(id, p.name));
 
         document.getElementById('pa-save')?.addEventListener('click', async () => {
             const rateRaw = document.getElementById('pa-rate').value;
@@ -298,7 +324,6 @@
             else btn.disabled = false;
         });
 
-        // Intelligente DELETE-Warnung: zeigt Klicks + Signups im Confirm
         document.getElementById('pa-delete')?.addEventListener('click', async () => {
             const c = parseInt(p.total_clicks) || 0;
             const s = parseInt(p.total_signups) || 0;
@@ -314,6 +339,53 @@
             const res = await API.del('/superadmin/partners/' + id);
             if (res) { Toast.success('Partner gel\u00f6scht!'); close(); loadStats(); loadPartners(); }
         });
+    }
+
+    async function showClicksModal(partnerId, partnerName) {
+        const data = await API.get('/superadmin/partners/' + partnerId + '/clicks');
+        if (!data) return;
+        const clicks = data.clicks || [];
+        const f = data.fraud || {};
+
+        const ov = document.createElement('div');
+        ov.className = 'modal-overlay';
+        ov.style.zIndex = '10000';
+        ov.innerHTML = `<div class="modal" style="max-width:720px;">
+            <div class="modal-header">
+                <h3>Klick-Log &mdash; ${H.esc(partnerName)}</h3>
+                <button class="btn btn-ghost modal-x">✕</button>
+            </div>
+            <div class="modal-body">
+                <div class="kpi-grid mb-3" style="grid-template-columns:repeat(auto-fit,minmax(110px,1fr));">
+                    <div class="card kpi-card"><div class="kpi-label">Gesamt</div><div class="kpi-value">${f.total || 0}</div></div>
+                    <div class="card kpi-card"><div class="kpi-label">Unique IPs</div><div class="kpi-value">${f.unique_ips || 0}</div></div>
+                    <div class="card kpi-card"><div class="kpi-label">Letzte 24h</div><div class="kpi-value">${f.last_24h || 0}</div></div>
+                    ${f.top_ip ? `<div class="card kpi-card"><div class="kpi-label">H&auml;ufigste IP</div><div class="text-xs font-semibold" style="word-break:break-all;">${H.esc(f.top_ip.ip)}</div><div class="text-xs text-muted">${f.top_ip.count}&times;</div></div>` : ''}
+                </div>
+                ${!clicks.length ? '<div class="empty-state"><div class="icon">📋</div><h3>Keine Klicks bisher</h3></div>' : `
+                <div class="table-wrap"><table>
+                    <thead><tr>
+                        <th>Zeitpunkt</th><th>IP</th><th>Referer</th><th>UTM</th><th>Flow</th>
+                    </tr></thead>
+                    <tbody>${clicks.map(c => `<tr>
+                        <td class="text-xs">${formatDate(c.created_at)}</td>
+                        <td class="text-xs text-muted">${H.esc(c.ip_address || '—')}</td>
+                        <td class="text-xs text-muted" style="max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${H.esc(c.referer || '')}">${H.esc(c.referer || '—')}</td>
+                        <td class="text-xs text-muted">${c.utm_source ? H.esc(c.utm_source) : '—'}${c.utm_campaign ? ' / ' + H.esc(c.utm_campaign) : ''}</td>
+                        <td>${c.is_admin_flow == 1 ? '<span class="badge badge-info" style="font-size:0.65rem;">Admin</span>' : '<span class="badge badge-neutral" style="font-size:0.65rem;">Member</span>'}</td>
+                    </tr>`).join('')}</tbody>
+                </table></div>
+                <div class="text-xs text-muted mt-2">Letzte 50 Klicks. Bei viel Traffic aus gleicher IP kann das Fraud-Signal sein.</div>
+                `}
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary modal-x">Schlie&szlig;en</button>
+            </div>
+        </div>`;
+        document.body.appendChild(ov);
+        const close = () => ov.remove();
+        ov.querySelectorAll('.modal-x').forEach(b => b.addEventListener('click', close));
+        ov.addEventListener('click', e => { if (e.target === ov) close(); });
     }
 
     function formatDate(s) {
