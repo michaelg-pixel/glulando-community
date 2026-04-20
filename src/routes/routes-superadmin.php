@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando - SuperAdmin Routes v12
+ * glulando - SuperAdmin Routes v13
+ * v13: + GET /partner-referrals (Partner-Chip-Daten, dedizierter Endpoint)
  * v12: + POST /tutorial-videos/upload (Bunny-Upload fuer SuperAdmin)
  * v11: + POST /features/webapp/{id}/backfill
  * v10: + Platform Features (Katalog + Toggle A/B) + Launches (Typ C)
@@ -19,6 +20,7 @@ use Glulando\Controllers\ProviderRoutingController;
 use Glulando\Controllers\SuperadminApiIntelligenceController;
 use Glulando\Controllers\PlatformFeatureController;
 use Glulando\Controllers\FeatureLaunchController;
+use Glulando\Controllers\PartnerReferralMapController;
 use Glulando\Middleware\AuthMiddleware;
 use Glulando\Middleware\RoleMiddleware;
 
@@ -39,6 +41,9 @@ return function ($router) {
         $r->post('/tenants/{id}/reactivate', [SuperAdminController::class, 'reactivateTenant']);
         $r->post('/tenants/{id}/impersonate', [SuperAdminController::class, 'impersonate']);
         $r->post('/tenants/recalculate-tiers', [SuperAdminController::class, 'recalculateTiers']);
+
+        // v13: Partner-Referral-Map fuer UI-Chip
+        $r->get('/partner-referrals', [PartnerReferralMapController::class, 'map']);
 
         // WebApps (Legacy)
         $r->get('/webapps', [SuperAdminController::class, 'webapps']);
