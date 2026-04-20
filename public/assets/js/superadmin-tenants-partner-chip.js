@@ -1,64 +1,63 @@
 /**
- * glulando — SuperAdmin Tenants: Partner-Chip Patch v1.0
+ * glulando — SuperAdmin Tenants: Partner-Chip Patch v1.1
  *
- * Fuegt einen "Geworben von"-Chip in das Tenants-Grid ein.
- * Zeigt u.referral_digistore_id des Owners an (die permanent verankerte
- * Affiliate-ID). Bei Hover/Klick volle Info mit Lock-Zeitstempel +
- * wie viele Members dieses Tenants selbst durch Partner kamen.
- *
- * Greift NICHT in die Haupt-Render-Logik ein — monkey-patcht nur
- * nach dem initialen Render-Lauf per MutationObserver.
- *
- * 20260420-v001
+ * Zeigt Partner-Referral-Info in den Tenant-Karten an.
+ * v1.1: Re-Fetch eigener API-Call (API.get-Hook zu unzuverlaessig
+ *       wegen Script-Load-Order). Deutlich robuster.
  */
 (function() {
 'use strict';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
 
-let tenantsCache = [];
+let tenantsData = null;
+let fetchPromise = null;
 
-// API-Response cachen, damit wir bei DOM-Render die Daten haben
-const origGet = window.API ? window.API.get : null;
-if (origGet) {
-    window.API.get = async function(path) {
-        const result = await origGet.apply(this, arguments);
-        if (typeof path === 'string' && path === '/superadmin/tenants' && result && Array.isArray(result.tenants)) {
-            tenantsCache = result.tenants;
+async function fetchTenants() {
+    if (tenantsData) return tenantsData;
+    if (fetchPromise) return fetchPromise;
+    fetchPromise = (async () => {
+        try {
+            const data = await window.API.get('/superadmin/tenants');
+            tenantsData = data?.tenants || [];
+            console.log('[partner-chip] fetched', tenantsData.length, 'tenants');
+            return tenantsData;
+        } catch (e) {
+            console.error('[partner-chip] fetch failed:', e);
+            return [];
         }
-        return result;
-    };
+    })();
+    return fetchPromise;
 }
 
-function findTenantById(id) {
-    return tenantsCache.find(t => String(t.id) === String(id));
+function findTenant(id) {
+    if (!tenantsData) return null;
+    return tenantsData.find(t => String(t.id) === String(id));
 }
 
-function renderPartnerChip(t) {
+function chipHtml(t) {
     const ref = t.referral_digistore_id;
     const refCount = parseInt(t.referred_member_count || 0);
+    if (!ref && refCount === 0) return '';
 
-    // Owner selbst wurde nicht geworben — nur Members geworben oder gar nichts
-    if (!ref) {
-        if (refCount > 0) {
-            return `<div class="satc-chip" style="background:#f0fdf4;color:#065f46;" title="${refCount} Members wurden durch Partner geworben">🤝 ${refCount} Partner-Leads</div>`;
-        }
-        return '';
+    if (!ref && refCount > 0) {
+        return `<div class="satc-chip" style="background:#f0fdf4;color:#065f46;" title="${refCount} Members wurden via Partner-Link geworben">🤝 ${refCount} via Partner</div>`;
     }
 
-    // Owner selbst kam über Partner — zeigen
     const locked = t.referral_locked_at
         ? new Date(String(t.referral_locked_at).replace(' ', 'T')).toLocaleDateString('de-DE')
         : '';
-    const title = `Geworben von Partner: ${ref}${locked ? '\nVerankert: ' + locked : ''}\nPermanent (nicht überschreibbar)${refCount > 0 ? '\n+ ' + refCount + ' weitere Members via Partner' : ''}`;
-
     const extra = refCount > 0 ? ` · +${refCount}` : '';
+    const title = `Geworben von Partner: ${ref}${locked ? '\nVerankert: ' + locked : ''}\nPermanent (nicht überschreibbar)${refCount > 0 ? '\n+ ' + refCount + ' weitere Members via Partner' : ''}`;
     return `<div class="satc-chip" style="background:#fef3c7;color:#92400e;cursor:help;" title="${esc(title)}">🤝 ${esc(ref)}${extra}</div>`;
 }
 
-function patchCards() {
+async function patchCards() {
     const cards = document.querySelectorAll('.satc-card');
-    if (!cards.length || !tenantsCache.length) return 0;
+    if (!cards.length) return;
+
+    if (!tenantsData) await fetchTenants();
+    if (!tenantsData || !tenantsData.length) return;
 
     let patched = 0;
     cards.forEach(card => {
@@ -66,39 +65,37 @@ function patchCards() {
         const imp = card.querySelector('.satc-imp');
         const id = imp ? imp.dataset.id : null;
         if (!id) return;
-        const t = findTenantById(id);
+        const t = findTenant(id);
         if (!t) return;
-
-        const chipHtml = renderPartnerChip(t);
-        if (!chipHtml) { card.dataset.partnerPatched = '1'; return; }
-
+        card.dataset.partnerPatched = '1';
+        const html = chipHtml(t);
+        if (!html) return;
         const meta = card.querySelector('.satc-meta');
-        if (meta) {
-            meta.insertAdjacentHTML('beforeend', chipHtml);
-            card.dataset.partnerPatched = '1';
-            patched++;
-        }
+        if (meta) { meta.insertAdjacentHTML('beforeend', html); patched++; }
     });
-    return patched;
+    if (patched > 0) console.log('[partner-chip] patched', patched, 'cards');
 }
 
-// Watch for Tenants-Page renders (handles SPA-Navigation)
 function observe() {
     const target = document.getElementById('app') || document.body;
     if (!target) { setTimeout(observe, 200); return; }
 
-    const obs = new MutationObserver(() => {
-        if (location.pathname === '/superadmin/tenants') {
-            patchCards();
-        }
-    });
+    let timer = null;
+    const scheduledPatch = () => {
+        if (location.pathname !== '/superadmin/tenants') return;
+        clearTimeout(timer);
+        timer = setTimeout(() => { patchCards(); }, 150);
+    };
+
+    const obs = new MutationObserver(scheduledPatch);
     obs.observe(target, { childList: true, subtree: true });
 
-    // Initial patch (falls Seite schon da ist)
     if (location.pathname === '/superadmin/tenants') {
-        setTimeout(patchCards, 500);
-        setTimeout(patchCards, 1500);
+        setTimeout(patchCards, 300);
+        setTimeout(patchCards, 1200);
+        setTimeout(patchCards, 2500);
     }
+    console.log('[partner-chip] v1.1 observer attached');
 }
 
 if (document.readyState === 'loading') {
