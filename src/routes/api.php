@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Route Loader v8.1
+ * glulando.de — Route Loader v8.2
+ * v8.2: + routes-partner-ref.php (/r/{digistore_id} cookie-free partner link)
  * v8.1: + routes-content-insights.php (Pr\u00fcfer, Invisible Form, Deep Dives)
  * v8.0: + routes-course-rag-sync.php (Batch-RAG fuer Kurs-Transkripte)
  * v7.9: + routes-launch-counter.php (Live Slot Counter fuer Launch)
@@ -11,6 +12,7 @@ return function (\Glulando\Core\Router $router) {
     $dir = __DIR__;
 
     (require $dir . '/routes-public.php')($router);
+    (require $dir . '/routes-partner-ref.php')($router);
     (require $dir . '/routes-member.php')($router);
     (require $dir . '/routes-member-upload.php')($router);
     (require $dir . '/routes-member-credits-ext.php')($router);
