@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — Auth Controller v4.4
+ * glulando.de — Auth Controller v4.5
+ * v4.5: FIX signupAdmin() - Features werden jetzt aus plan_feature_defaults geladen
+ *       statt aus hardcoded Array. Vorher bekamen neue Admins immer webinars, vsl,
+ *       smart_booking, smart_crm, contentflow freigeschaltet - gegen Launch-Konfig.
+ *       Ausserdem: source='default' + activated_at gesetzt (fuer Audit-Trail).
  * v4.4: signupAdmin() + checkSubdomain() — 4 Fixes aus Admin-Signup Bug-Check (17.04.2026):
  *       (1) Plan-Validator: 'professional' entfernt, 'pro'+'business' hinzu (Mismatch zu
  *           tenants.plan / webapps.billing_plan ENUMs). Verhindert MySQL-Fehler beim INSERT.
@@ -300,8 +304,11 @@ class AuthController
         if ($waSetting) $webappStartCredits = (int) $waSetting->value;
         $this->db->insert("INSERT INTO webapp_credits (webapp_id, balance, total_purchased, total_used) VALUES (?, ?, 0, 0) ON DUPLICATE KEY UPDATE balance = balance + ?", [$webappId, $webappStartCredits, $webappStartCredits]);
         $this->db->insert("INSERT INTO credit_transactions (webapp_id, user_id, amount, type, description, balance_after, created_at) VALUES (?, NULL, ?, 'signup_bonus', 'WebApp Willkommens-Credits', ?, NOW())", [$webappId, $webappStartCredits, $webappStartCredits]);
-        $defaultFeatures = ['community_feed','video_courses','ai_agent','support_system','webinars','vsl','smart_booking','contentflow','smart_crm','gamification'];
-        foreach ($defaultFeatures as $feature) $this->db->insert("INSERT IGNORE INTO feature_flags (webapp_id, feature, enabled) VALUES (?, ?, 1)", [$webappId, $feature]);
+        // v4.5 FIX: Features aus plan_feature_defaults laden (nicht mehr hardcoded)
+        $defaults = $this->db->query("SELECT feature, enabled, `limit` FROM plan_feature_defaults WHERE plan = ?", [$plan]);
+        foreach ($defaults as $d) {
+            $this->db->insert("INSERT IGNORE INTO feature_flags (webapp_id, feature, enabled, `limit`, source, activated_at) VALUES (?, ?, ?, ?, 'default', NOW())", [$webappId, $d->feature, (int)$d->enabled, $d->limit]);
+        }
         // v4.2: FIX admin_user_id statt user_id
         $this->db->insert("INSERT INTO audit_log (admin_user_id, action, entity_type, entity_id, new_value, created_at) VALUES (?, 'admin_signup', 'tenant', ?, ?, NOW())", [$userId, $tenantId, json_encode(['subdomain' => $subdomain, 'plan' => $plan])]);
         try { ContractHelper::createSignupContracts($tenantId, $userId); } catch (\Exception $e) { error_log("Contract creation failed: " . $e->getMessage()); }
