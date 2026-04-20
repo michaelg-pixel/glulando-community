@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando - SuperAdmin Routes v16
+ * glulando - SuperAdmin Routes v16.1
+ * v16.1: + /partners/export.csv (DSGVO-Export)
  * v16: + Partner Management Endpoints (/partners) fuer Affiliate-Preregistrations
  * v15: + Mailjet-Endpoints (plattform-weite System-Mail-Keys)
  * v14: + Tenant-Panel Endpoints (panel, send-message, send-push, data-export)
@@ -57,9 +58,10 @@ return function ($router) {
         // v13: Partner-Referral-Map fuer UI-Chip
         $r->get('/partner-referrals', [PartnerReferralMapController::class, 'map']);
 
-        // v16: Partner Management (/partner Preregistrations)
-        // WICHTIG: Static routes (stats) MUSS vor {id} Wildcard stehen!
+        // v16+: Partner Management (/partner Preregistrations)
+        // WICHTIG: Static routes (stats, export.csv) MUSS vor {id} Wildcard stehen!
         $r->get('/partners/stats', [SuperAdminPartnerController::class, 'stats']);
+        $r->get('/partners/export.csv', [SuperAdminPartnerController::class, 'exportCsv']);
         $r->get('/partners', [SuperAdminPartnerController::class, 'index']);
         $r->get('/partners/{id}', [SuperAdminPartnerController::class, 'show']);
         $r->patch('/partners/{id}', [SuperAdminPartnerController::class, 'update']);
