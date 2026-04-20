@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — Member Digistore24 Webhook Controller v3.1
+ * glulando.de — Member Digistore24 Webhook Controller v3.2
+ * v3.2: + Affiliate-Attribution-Log: URL-Param 'affiliate' UND Email-Fallback
+ *        gegen users.referral_digistore_id werden protokolliert. Bei Mismatch
+ *        wird eine Warnung geloggt. Rein auditierend — Provisions-Auszahlung
+ *        passiert bei Digistore24 selbst.
  * v3.1: + Option A Delegation-Weiche: Wenn das Produkt ein Platform-Feature
  *         ist (aus platform_features), wird der Call an PlatformDigistoreController
  *         delegiert. So funktioniert eine globale IPN-URL fuer Member- UND
@@ -32,6 +36,7 @@ use Glulando\Services\ProductDeliveryService;
 use Glulando\Services\DigistoreTrackingService;
 use Glulando\Services\LearningPathPaymentHandler;
 use Glulando\Services\EncryptionService;
+use Glulando\Helpers\DigistoreCheckoutHelper;
 
 class MemberDigistoreController
 {
@@ -83,6 +88,24 @@ class MemberDigistoreController
             'refund' => $this->handleRefund($data, $webappId),
             default => error_log("[MemberDS24] Unbehandelter Event: {$event}"),
         };
+
+        // v3.2: Affiliate-Attribution-Log — URL-Param 'affiliate' UND Email-Fallback
+        // gegen users.referral_digistore_id werden protokolliert. Bei Mismatch Warnung.
+        // Rein auditierend — die Provisions-Auszahlung passiert bei Digistore24 selbst.
+        if (in_array($event, ['payment', 'subscription_payment'], true)) {
+            $urlAffiliate  = trim((string)($data['affiliate'] ?? ''));
+            $emailFallback = DigistoreCheckoutHelper::matchByEmail($email);
+            if ($urlAffiliate || $emailFallback) {
+                $mismatch = ($urlAffiliate && $emailFallback && strcasecmp($urlAffiliate, $emailFallback) !== 0) ? ' MISMATCH' : '';
+                error_log(sprintf(
+                    '[MemberDS24] Affiliate-Attribution Order=%s Product=%s URL=%s Fallback=%s%s',
+                    $orderId, $productId,
+                    $urlAffiliate ?: '-',
+                    $emailFallback ?: '-',
+                    $mismatch
+                ));
+            }
+        }
 
         $this->db->insert(
             "INSERT INTO audit_log (admin_user_id, action, entity_type, entity_id, old_value, new_value, ip_address) VALUES (0, 'member_ds24_ipn', 'order', ?, ?, ?, ?)",
