@@ -1,5 +1,7 @@
 /**
- * glulando — Admin Feature Gate Sidebar v1.1
+ * glulando — Admin Feature Gate Sidebar v1.2
+ * v1.2: + ROUTE_MAP: /admin/courses, /admin/course, /admin/course-editor, /admin/quizzes
+ *         (waren bisher nicht gemappt → video_courses Feature wurde nicht erzwungen)
  * v1.1: KRITISCHER HOTFIX - tryAgain-Loop mit Timeout, sonst rödelt die Seite
  *       ewig wenn AdminFeatures nie lädt (z.B. Cross-Subdomain Auth-Lücke).
  *       + robustere role-Checks (member/nicht-eingeloggt → Bypass)
@@ -47,6 +49,11 @@
         '/admin/coach-profile':   'premium_coach_profile',
         '/admin/coach-avatar':    'premium_coach_profile',
         '/admin/avatar':          'premium_coach_profile',
+        // v1.2: Video-Kurse
+        '/admin/courses':         'video_courses',
+        '/admin/course':          'video_courses',
+        '/admin/course-editor':   'video_courses',
+        '/admin/quizzes':         'video_courses',
     };
 
     function featureForHref(href) {
