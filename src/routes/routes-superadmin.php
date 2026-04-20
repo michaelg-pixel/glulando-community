@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando - SuperAdmin Routes v15
+ * glulando - SuperAdmin Routes v16
+ * v16: + Partner Management Endpoints (/partners) fuer Affiliate-Preregistrations
  * v15: + Mailjet-Endpoints (plattform-weite System-Mail-Keys)
  * v14: + Tenant-Panel Endpoints (panel, send-message, send-push, data-export)
  * v13: + GET /partner-referrals (Partner-Chip-Daten, dedizierter Endpoint)
@@ -25,6 +26,7 @@ use Glulando\Controllers\PlatformFeatureController;
 use Glulando\Controllers\FeatureLaunchController;
 use Glulando\Controllers\PartnerReferralMapController;
 use Glulando\Controllers\SuperAdminTenantPanelController;
+use Glulando\Controllers\SuperAdminPartnerController;
 use Glulando\Middleware\AuthMiddleware;
 use Glulando\Middleware\RoleMiddleware;
 
@@ -54,6 +56,14 @@ return function ($router) {
 
         // v13: Partner-Referral-Map fuer UI-Chip
         $r->get('/partner-referrals', [PartnerReferralMapController::class, 'map']);
+
+        // v16: Partner Management (/partner Preregistrations)
+        // WICHTIG: Static routes (stats) MUSS vor {id} Wildcard stehen!
+        $r->get('/partners/stats', [SuperAdminPartnerController::class, 'stats']);
+        $r->get('/partners', [SuperAdminPartnerController::class, 'index']);
+        $r->get('/partners/{id}', [SuperAdminPartnerController::class, 'show']);
+        $r->patch('/partners/{id}', [SuperAdminPartnerController::class, 'update']);
+        $r->delete('/partners/{id}', [SuperAdminPartnerController::class, 'destroy']);
 
         // WebApps (Legacy)
         $r->get('/webapps', [SuperAdminController::class, 'webapps']);
@@ -117,7 +127,7 @@ return function ($router) {
         $r->get('/payouts/stats', [PayoutController::class, 'stats']);
         $r->post('/payouts/{id}/retry-lexoffice', [PayoutController::class, 'retryLexoffice']);
 
-        // Affiliates
+        // Affiliates (User-Opt-In)
         $r->get('/affiliates', [AffiliateController::class, 'superadminIndex']);
         $r->post('/affiliates/create', [AffiliateController::class, 'superadminCreate']);
         $r->get('/affiliates/reward-settings', [AffiliateController::class, 'superadminRewardSettings']);
