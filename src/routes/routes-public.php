@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando — Public Routes v6.8
+ * glulando — Public Routes v6.9
+ * v6.9: Partner-Preregistration generiert jetzt Community-Link
+ *       https://glulando.de/r/{dsid} statt Digistore-Redir. Dieser Link
+ *       fuehrt Partner-Kontakte direkt zur Community-Registrierung (DOI),
+ *       die digistore_id wird beim Signup permanent am User verankert.
+ *       Die Zahlungs-Abwicklung laeuft separat via Digistore24 (Webhook).
  * v6.8: Affiliate Preregistration idempotent — Mailjet-Sync auch bei erneuter
  *       Registrierung mit gleicher DS24-ID. + Ausfuehrliches Debug-Logging.
  * v6.7: + Mailjet Kontaktliste 10583489 (Affiliate Partner)
@@ -124,7 +129,7 @@ return function ($router) {
     $router->get('/api/v1/booking/verify-payment', [BookingPaymentController::class, 'verifyPayment']);
     $router->post('/api/v1/booking/{id}/cancel', [BookingController::class, 'bookingCancel']);
 
-    // v6.5-6.8: Affiliate Partner Preregistration + Mailjet Mail + Kontaktliste 10583489
+    // v6.5-6.9: Affiliate Partner Preregistration + Mailjet Mail + Community-Link
     $router->post('/api/v1/affiliate/preregister', function() {
         $body  = json_decode(file_get_contents('php://input'), true) ?? [];
         $name  = trim($body['name'] ?? '');
@@ -145,7 +150,8 @@ return function ($router) {
         $isNew = !$existing;
 
         if ($isNew) {
-            $promoLink = 'https://www.digistore24.com/redir/685858/' . $dsid . '/';
+            // v6.9: Community-Link statt Digistore-Redir — fuehrt zum Community-Signup mit Ref-Tracking
+            $promoLink = 'https://glulando.de/r/' . $dsid;
             $ip = $_SERVER['HTTP_CF_CONNECTING_IP'] ?? $_SERVER['HTTP_X_FORWARDED_FOR'] ?? $_SERVER['REMOTE_ADDR'] ?? null;
             $db->execute(
                 "INSERT INTO affiliate_preregistrations (name, email, digistore_id, promo_link, ip_address) VALUES (?,?,?,?,?)",
