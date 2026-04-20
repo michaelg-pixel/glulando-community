@@ -1,13 +1,15 @@
 <?php
 /**
- * glulando.de — Partner Referral Service v1.0
+ * glulando.de — Partner Referral Service v1.1
+ * v1.1: validateAndTrackClick prueft jetzt zusaetzlich status='active'.
+ *       Gesperrte Partner-IDs fuehren zu Null-Return => Redirect auf Startseite.
  *
  * Permanent und cookie-frei die Digistore-Affiliate-ID am User verankern.
  *
  * Kernregeln:
- *  - Einmal gesetzt, nie überschreibbar (App-Layer + DB-Trigger als 2-fach-Schutz).
- *  - Keine Cookies involviert — Zuordnung ausschließlich über URL-Parameter.
- *  - Gilt für ALLE künftigen Käufe/Launches solange der User im System ist.
+ *  - Einmal gesetzt, nie ueberschreibbar (App-Layer + DB-Trigger als 2-fach-Schutz).
+ *  - Keine Cookies involviert — Zuordnung ausschliesslich ueber URL-Parameter.
+ *  - Gilt fuer ALLE kuenftigen Kaeufe/Launches solange der User im System ist.
  *  - Kein Last-Cookie-Wins. First-ID-Wins dauerhaft.
  */
 
@@ -26,7 +28,7 @@ class PartnerReferralService
 
     /**
      * Wird beim User-Signup aufgerufen. Schreibt die digistore_id einmalig
-     * und unveränderlich in users.referral_digistore_id.
+     * und unveraenderlich in users.referral_digistore_id.
      */
     public function applyOnSignup(int $userId, ?string $digistoreId): void
     {
@@ -39,17 +41,16 @@ class PartnerReferralService
             return;
         }
 
-        // Validierung: Nur IDs akzeptieren, die als Partner registriert sind
+        // v1.1: nur aktive Partner-IDs zaehlen fuer Signup-Verankerung
         $prereg = $this->db->queryOne(
-            "SELECT id FROM affiliate_preregistrations WHERE digistore_id = ? LIMIT 1",
+            "SELECT id FROM affiliate_preregistrations WHERE digistore_id = ? AND status = 'active' LIMIT 1",
             [$dsid]
         );
         if (!$prereg) {
-            error_log("[PartnerReferral] User #{$userId}: digistore_id '{$dsid}' nicht in affiliate_preregistrations gefunden — ignoriert.");
+            error_log("[PartnerReferral] User #{$userId}: digistore_id '{$dsid}' nicht aktiv oder unbekannt — ignoriert.");
             return;
         }
 
-        // App-Layer-Schutz: nur wenn noch nicht gesetzt (zusätzlich zum DB-Trigger)
         $result = $this->db->execute(
             "UPDATE users
                 SET referral_digistore_id = ?,
@@ -60,7 +61,6 @@ class PartnerReferralService
         );
 
         if ($result) {
-            // Conversion-Counter in affiliate_preregistrations erhöhen (best effort)
             $this->incrementSignupCounter($dsid);
             error_log("[PartnerReferral] User #{$userId}: Partner-ID '{$dsid}' dauerhaft verankert.");
         }
@@ -68,7 +68,7 @@ class PartnerReferralService
 
     /**
      * Wird beim Klick auf /r/{digistore_id} aufgerufen.
-     * Gibt zurück, ob ID gültig ist + erhöht Click-Counter.
+     * Gibt zurueck, ob ID gueltig + aktiv ist + erhoeht Click-Counter.
      */
     public function validateAndTrackClick(string $digistoreId): ?string
     {
@@ -77,8 +77,9 @@ class PartnerReferralService
             return null;
         }
 
+        // v1.1: Nur aktive Partner
         $prereg = $this->db->queryOne(
-            "SELECT id FROM affiliate_preregistrations WHERE digistore_id = ? LIMIT 1",
+            "SELECT id FROM affiliate_preregistrations WHERE digistore_id = ? AND status = 'active' LIMIT 1",
             [$dsid]
         );
         if (!$prereg) {
@@ -91,7 +92,7 @@ class PartnerReferralService
 
     /**
      * Normalisiert die digistore_id: lowercase, trimmen, whitespace entfernen,
-     * Zeichensatz prüfen. Gibt null zurück bei ungültigem Format.
+     * Zeichensatz pruefen. Gibt null zurueck bei ungueltigem Format.
      */
     private function normalize(string $raw): ?string
     {
@@ -105,10 +106,6 @@ class PartnerReferralService
         return $dsid;
     }
 
-    /**
-     * Counter-Spalten werden lazy angelegt (falls noch nicht vorhanden).
-     * Fehler werden geschluckt — Tracking darf Signup nie blockieren.
-     */
     private function incrementClickCounter(string $dsid): void
     {
         try {
@@ -117,7 +114,6 @@ class PartnerReferralService
                 [$dsid]
             );
         } catch (\Throwable $e) {
-            // Spalte existiert evtl. nicht — kein Problem, einmalig anlegen
             $this->ensureCounterColumns();
         }
     }
@@ -134,9 +130,6 @@ class PartnerReferralService
         }
     }
 
-    /**
-     * Legt Counter-Spalten einmalig an (falls fehlend). Idempotent.
-     */
     private function ensureCounterColumns(): void
     {
         try {
