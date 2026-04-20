@@ -1,6 +1,13 @@
 <?php
 /**
- * glulando.de - Feature Service v1.4
+ * glulando.de - Feature Service v1.5
+ *
+ * v1.5: FIX getAdminFeatureView - Zukunfts-Features mit Digistore-Link
+ *       werden jetzt AUSGELIEFERT (inkl. price_eur + checkout_url), statt
+ *       ausgefiltert. Vorher sah der User "Komm spaeter wieder" statt
+ *       Kaufbutton, obwohl Preis + Produkt-ID konfiguriert waren.
+ *       Nur wenn NICHTS zu kaufen ist (keine digistore_product_id) und
+ *       das Feature noch nicht live ist, wird es weiterhin ausgeblendet.
  *
  * v1.4: + Purchase-Hook fuer sales_agent ruft SalesAgentActivationService
  *         auf (seeded 7 Tools + aktiviert Agent). Ebenso bei setFlag mit
@@ -368,11 +375,14 @@ class FeatureService
     }
 
     /**
-     * v1.1: Liefert fuer einen Admin-User alle relevanten Features
-     *  - Enabled Features IMMER (auch pre-launch, falls z.B. Lifetime aktiviert hat)
-     *  - Gesperrte Features nur, wenn sie bereits oeffentlich verfuegbar sind
-     *    (ansonsten gibt's nichts zu kaufen)
-     * Zusaetzlich: Preis + checkout_url fuer gesperrte Features.
+     * v1.5: Liefert fuer einen Admin-User alle relevanten Features
+     *  - Enabled Features IMMER (auch pre-launch)
+     *  - Gesperrte Features:
+     *      * wenn live (available_from <= heute) ODER
+     *      * wenn kaufbar (digistore_product_id gesetzt) -> Kaufbutton anzeigen
+     *      * sonst ausblenden (Zukunfts-Feature ohne Produkt = nichts zu tun)
+     *  - price_eur + checkout_url werden fuer gesperrte kaufbare Features
+     *    mitgegeben, damit das Upgrade-Modal den Kauf-CTA rendern kann.
      */
     public function getAdminFeatureView(int $webappId, int $tenantId): array
     {
@@ -381,12 +391,14 @@ class FeatureService
         $out    = [];
 
         foreach ($matrix as $m) {
-            $isEnabled = (int)$m->enabled === 1;
-            $availFrom = $m->available_from ? substr((string)$m->available_from, 0, 10) : null;
-            $isFuture  = $availFrom && $availFrom > $today;
+            $isEnabled   = (int)$m->enabled === 1;
+            $availFrom   = $m->available_from ? substr((string)$m->available_from, 0, 10) : null;
+            $isFuture    = $availFrom && $availFrom > $today;
+            $isPurchasable = !empty($m->digistore_product_id);
 
-            // Gesperrte Zukunfts-Features ausblenden (kann eh niemand kaufen)
-            if ($isFuture && !$isEnabled) continue;
+            // v1.5: Nur ausblenden wenn wirklich nichts zu tun/zu kaufen ist
+            // (Zukunfts-Feature ohne Digistore-Produkt)
+            if ($isFuture && !$isEnabled && !$isPurchasable) continue;
 
             $out[] = [
                 'key'                  => $m->feature_key,
@@ -397,7 +409,7 @@ class FeatureService
                 'is_core'              => (int)$m->is_core === 1,
                 'price_eur'            => $m->price_eur ? (float)$m->price_eur : null,
                 'digistore_product_id' => $m->digistore_product_id,
-                'checkout_url'         => (!$isEnabled && $m->digistore_product_id)
+                'checkout_url'         => (!$isEnabled && $isPurchasable)
                     ? "https://www.digistore24.com/product/{$m->digistore_product_id}"
                     : null,
                 'available_from'       => $availFrom,
