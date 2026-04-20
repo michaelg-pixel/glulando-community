@@ -78,13 +78,15 @@ h1 span{color:#e8c97a}
 .upsells{display:flex;flex-direction:column;gap:8px;margin-bottom:14px}
 .upsell{background:#161616;border:1px solid #2e2e2e;border-radius:12px;padding:14px 16px;display:flex;justify-content:space-between;align-items:center;gap:12px}
 .upsell-l{flex:1;min-width:0}
-.upsell-l b{display:block;font-size:14px;font-weight:700;color:#f0ede8;margin-bottom:2px}
+.upsell-l b{display:block;font-size:14px;font-weight:700;color:#f0ede8;margin-bottom:2px;line-height:1.35}
 .upsell-l span{font-size:12px;color:#a0a0a0;line-height:1.4}
-.upsell-r{text-align:right;flex-shrink:0}
+.upsell-r{text-align:right;flex-shrink:0;min-width:88px}
 .upsell-r strong{display:block;color:#e8c97a;font-size:17px;font-weight:900;letter-spacing:-.3px}
-.upsell-r em{font-size:10.5px;color:#888;font-style:normal;text-transform:uppercase;letter-spacing:.4px}
-.upsell-sum{background:#e8c97a12;border:1px solid #e8c97a40;border-radius:12px;padding:14px 16px;text-align:center;font-size:13.5px;color:#f0ede8;font-weight:600}
-.upsell-sum b{color:#e8c97a;font-size:17px;display:block;margin-top:2px}
+.upsell-r em{font-size:10.5px;color:#888;font-style:normal;text-transform:uppercase;letter-spacing:.4px;display:block;margin-top:1px}
+.upsell-r .vk{display:block;color:#666;font-size:11px;font-weight:500;text-decoration:line-through;margin-bottom:2px}
+.upsell-sum{background:#e8c97a12;border:1px solid #e8c97a40;border-radius:12px;padding:16px 18px;text-align:center;font-size:13.5px;color:#f0ede8;font-weight:600}
+.upsell-sum b{color:#e8c97a;font-size:22px;display:block;margin-top:4px;letter-spacing:-.5px}
+.upsell-sum small{display:block;color:#888;font-size:11px;font-weight:500;margin-top:4px;text-transform:uppercase;letter-spacing:.5px}
 .steps{display:flex;flex-direction:column;margin-bottom:24px}
 .step{display:flex;gap:16px;padding:18px 0;border-bottom:1px solid #1e1e1e}
 .step:last-child{border:none}
@@ -147,7 +149,7 @@ footer a{margin:0 4px}
 .t-txt b{color:#e8c97a;font-weight:800}
 .t-txt small{display:block;color:#999;font-size:10.5px;margin-top:1px;font-weight:500}
 @media(min-width:600px){.cookie-wrap{flex-direction:row;align-items:center}.cookie p{flex:1}.cookie-btns{width:auto}.cookie-btns button{padding:10px 22px;flex:initial}}
-@media(max-width:400px){.stats{grid-template-columns:1fr 1fr}.stats .stat:last-child{grid-column:span 2}h1{font-size:26px}.upsell-r strong{font-size:15px}.toast{left:12px;right:12px;max-width:none;bottom:12px}.cd-c strong{font-size:19px}}
+@media(max-width:400px){.stats{grid-template-columns:1fr 1fr}.stats .stat:last-child{grid-column:span 2}h1{font-size:26px}.upsell-r strong{font-size:15px}.upsell-r{min-width:78px}.toast{left:12px;right:12px;max-width:none;bottom:12px}.cd-c strong{font-size:19px}}
 </style>
 </head>
 <body>
@@ -330,15 +332,30 @@ footer a{margin:0 4px}
 <div class="sec">
   <span class="sec-lbl">Deine Provisionen im Funnel</span>
   <h2>Hauptkauf + 4 Upsells.</h2>
-  <p class="lead">Jeder K&auml;ufer durchl&auml;uft den Funnel. Du verdienst auf jeden Abschluss.</p>
+  <p class="lead">Jeder K&auml;ufer durchl&auml;uft den Funnel. Du bekommst <strong style="color:#e8c97a">30% auf jeden Abschluss</strong>:</p>
   <div class="upsells">
-    <div class="upsell"><div class="upsell-l"><b>Hauptkauf &mdash; Starter</b><span>Lifetime-Zugang</span></div><div class="upsell-r"><strong>179&euro;</strong><em>f&uuml;r dich</em></div></div>
-    <div class="upsell"><div class="upsell-l"><b>Upsell 1 &mdash; Pro</b><span>Mehr Features + Credits</span></div><div class="upsell-r"><strong>89&euro;</strong><em>f&uuml;r dich</em></div></div>
-    <div class="upsell"><div class="upsell-l"><b>Upsell 2 &mdash; Done-For-You</b><span>Wir richten alles ein</span></div><div class="upsell-r"><strong>149&euro;</strong><em>f&uuml;r dich</em></div></div>
-    <div class="upsell"><div class="upsell-l"><b>Upsell 3 &mdash; Credit-Pack XL</b><span>3.000 KI-Credits</span></div><div class="upsell-r"><strong>54&euro;</strong><em>f&uuml;r dich</em></div></div>
-    <div class="upsell"><div class="upsell-l"><b>Upsell 4 &mdash; 1:1 Call</b><span>60 Min mit Team</span></div><div class="upsell-r"><strong>89&euro;</strong><em>f&uuml;r dich</em></div></div>
+    <div class="upsell">
+      <div class="upsell-l"><b>Hauptkauf &mdash; Glulando Starter</b><span>Lifetime-Zugang zur Plattform</span></div>
+      <div class="upsell-r"><span class="vk">599&euro;</span><strong>179,70&euro;</strong><em>f&uuml;r dich</em></div>
+    </div>
+    <div class="upsell">
+      <div class="upsell-l"><b>Upsell 1 &mdash; KI-Verkaufsagent</b><span>Verkauft 24/7 deine Produkte in der Community</span></div>
+      <div class="upsell-r"><span class="vk">297&euro;</span><strong>89,10&euro;</strong><em>f&uuml;r dich</em></div>
+    </div>
+    <div class="upsell">
+      <div class="upsell-l"><b>Upsell 2 &mdash; Unlimitierte Communities</b><span>Beliebig viele Communities anlegen</span></div>
+      <div class="upsell-r"><span class="vk">397&euro;</span><strong>119,10&euro;</strong><em>f&uuml;r dich</em></div>
+    </div>
+    <div class="upsell">
+      <div class="upsell-l"><b>Upsell 3 &mdash; Auto-Upgrades</b><span>Automatisch alle zuk&uuml;nftigen Funktionen freigeschaltet</span></div>
+      <div class="upsell-r"><span class="vk">497&euro;</span><strong>149,10&euro;</strong><em>f&uuml;r dich</em></div>
+    </div>
+    <div class="upsell">
+      <div class="upsell-l"><b>Upsell 4 &mdash; Wissens-Datenbank</b><span>RAG-System &mdash; KI-gesteuerte Wissensbasis</span></div>
+      <div class="upsell-r"><span class="vk">189&euro;</span><strong>56,70&euro;</strong><em>f&uuml;r dich</em></div>
+    </div>
   </div>
-  <div class="upsell-sum">M&ouml;gliches Maximum pro K&auml;ufer<b>560&euro; &mdash; bei vollem Funnel-Abschluss</b></div>
+  <div class="upsell-sum">M&ouml;gliche Provision pro K&auml;ufer<b>593,70&euro;</b><small>bei vollem Funnel-Abschluss &middot; aus 1.979&euro; Verkaufspreis</small></div>
 </div>
 
 <div class="sec">
@@ -383,7 +400,7 @@ footer a{margin:0 4px}
     <details class="faq"><summary>Wie funktioniert das First-ID-Tracking genau?</summary><div class="faq-body">Sobald sich jemand &uuml;ber deinen Link in der Community anmeldet, wird deine <b>Digistore24-ID dauerhaft mit diesem Nutzer verkn&uuml;pft</b> &mdash; nicht in einem Cookie, sondern direkt im User-Profil. Egal wann dieser Nutzer kauft (heute, in 3 Monaten, in 2 Jahren) &mdash; die Provision geht an dich.</div></details>
     <details class="faq"><summary>Wann und wie werde ich ausgezahlt?</summary><div class="faq-body">Auszahlungen laufen direkt &uuml;ber <b>Digistore24</b> &mdash; wir sind nur Verk&auml;ufer. Digistore zahlt dir nach deren Standard-Rhythmus aus (meist w&ouml;chentlich/monatlich, je nach Einstellung). Wir haben damit nichts zu tun und keinen Einblick in deine Zahlungen.</div></details>
     <details class="faq"><summary>Was passiert, wenn ein Kunde zur&uuml;ckgibt oder storniert?</summary><div class="faq-body">Bei Widerruf oder Chargeback wird die Provision automatisch von Digistore24 zur&uuml;ckgezogen &mdash; das ist Standard bei jedem Affiliate-Programm. Unsere Zielgruppe und das Produkt sind so aufgestellt, dass die R&uuml;ckgabequote sehr niedrig sein sollte.</div></details>
-    <details class="faq"><summary>Was genau verdiene ich pro Kunde?</summary><div class="faq-body"><b>30% auf jeden Abschluss</b> im Funnel: 179&euro; beim Hauptkauf (599&euro;), plus bis zu <b>381&euro; zus&auml;tzlich</b> aus den 4 Upsells. Maximum pro Kunde: <b>560&euro; Provision</b>. Und das bei jedem der 8 Launch-Zyklen erneut.</div></details>
+    <details class="faq"><summary>Was genau verdiene ich pro Kunde?</summary><div class="faq-body"><b>30% auf jeden Abschluss</b> im Funnel: 179,70&euro; beim Hauptkauf (599&euro;), plus bis zu <b>414&euro; zus&auml;tzlich</b> aus den 4 Upsells. Maximum pro Kunde: <b>593,70&euro; Provision</b> bei vollem Funnel. Und das bei jedem der 8 Launch-Zyklen erneut.</div></details>
     <details class="faq"><summary>Muss ich selbst verkaufen oder beraten?</summary><div class="faq-body">Nein. Du schickst Kontakte nur in die <b>kostenlose Community</b> &mdash; den Rest &uuml;bernehmen unsere KI-Agents: Nurturing, Coaching, Beantwortung von Fragen, Closing. Du machst reines Lead-Sourcing.</div></details>
     <details class="faq"><summary>Wie werbe ich am besten?</summary><div class="faq-body">Nach der Anmeldung bekommst du sofort <b>fertige Texte</b> f&uuml;r WhatsApp, Instagram-Story und E-Mail &mdash; alle mit deinem Link drin. Einfach kopieren, anpassen wenn du magst, senden. F&uuml;r Fortgeschrittene: Blog-Posts, YouTube, Newsletter, Podcasts.</div></details>
     <details class="faq"><summary>Was passiert mit meinen Daten?</summary><div class="faq-body">Wir speichern nur das N&ouml;tigste: <b>Name, E-Mail, Digistore24-ID</b>. DSGVO-konform, Server in Deutschland. Keine Weitergabe an Dritte au&szlig;er an Mailjet (E-Mail-Versand) und Digistore24 (Abrechnung). Details siehe <a href="/legal/datenschutz">Datenschutz</a>.</div></details>
