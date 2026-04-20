@@ -1,26 +1,20 @@
 /**
- * glulando — SuperAdmin Partners v1.1
+ * glulando — SuperAdmin Partners v1.2
  *
- * v1.1 Bugfixes:
- *   - API.delete → API.del (korrekte Methode)
- *   - H.debounce existiert nicht → inline debounce-Helper
- *   - icon('external-link') gibt's nicht → ↗ Unicode-Fallback
- *
- * Verwaltung der Affiliate-Partner aus /partner Preregistrations.
- * Mobile-first: Karten-Layout auf Mobil, Tabelle auf Desktop.
- *
- * Endpoints:
- *   GET    /superadmin/partners           Liste (Filter: status, q)
- *   GET    /superadmin/partners/stats     Kennzahlen
- *   GET    /superadmin/partners/{id}      Detail (User-Agent etc.)
- *   PATCH  /superadmin/partners/{id}      { status, commission_rate, notes }
- *   DELETE /superadmin/partners/{id}      DSGVO-Loeschung
+ * v1.2 UX-Update:
+ *   + Resize-Handler (Mobile/Desktop-Umschaltung dynamisch)
+ *   + Status-Toggle im Detail-Modal
+ *   + Intelligente DELETE-Warnung (zeigt Signups + Klicks)
+ *   + CSV-Export-Button
+ *   + Conversion-Rate pro Partner (Signups / Klicks)
+ * v1.1 Bugfixes: API.del, inline debounce, ↗ Fallback
  */
 (function () {
     let filterStatus = '';
     let searchQ = '';
+    let currentList = [];
+    let resizeTimer = null;
 
-    // Inline debounce — H.debounce existiert nicht im globalen Helper
     function debounce(fn, ms) {
         let t;
         return function () {
@@ -30,12 +24,22 @@
         };
     }
 
+    function convRate(p) {
+        const c = parseInt(p.total_clicks) || 0;
+        const s = parseInt(p.total_signups) || 0;
+        if (!c) return '—';
+        return ((s / c) * 100).toFixed(1) + '%';
+    }
+
     async function PageSAPartners(_, el) {
         Layout.setTitle('Affiliate-Partner');
         el.innerHTML = `
         <div class="flex justify-between items-center mb-4" style="flex-wrap:wrap;gap:8px;">
             <h1 class="page-title" style="margin:0">🤝 Affiliate-Partner</h1>
-            <a href="https://glulando.de/partner" target="_blank" rel="noopener" class="btn btn-secondary btn-sm">↗ /partner &ouml;ffnen</a>
+            <div class="flex gap-2" style="flex-wrap:wrap;">
+                <button class="btn btn-secondary btn-sm" id="pa-csv" title="Gefilterte Liste als CSV exportieren">📥 CSV</button>
+                <a href="https://glulando.de/partner" target="_blank" rel="noopener" class="btn btn-secondary btn-sm">↗ /partner</a>
+            </div>
         </div>
         <div id="pa-stats" class="mb-4"></div>
         <div class="card mb-3" style="padding:12px;">
@@ -61,6 +65,25 @@
             filterStatus = document.getElementById('pa-status').value;
             loadPartners();
         });
+        document.getElementById('pa-csv')?.addEventListener('click', () => {
+            const qs = new URLSearchParams();
+            if (filterStatus) qs.set('status', filterStatus);
+            if (searchQ) qs.set('q', searchQ);
+            window.open('/api/v1/superadmin/partners/export.csv' + (qs.toString() ? '?' + qs : ''), '_blank');
+        });
+
+        // Resize-Handler: bei Mobile<->Desktop neu rendern
+        window.addEventListener('resize', resizeHandler);
+    }
+
+    function resizeHandler() {
+        clearTimeout(resizeTimer);
+        resizeTimer = setTimeout(() => {
+            // Nur neu rendern wenn Seite aktiv UND Liste vorhanden
+            if (Router.current === '/superadmin/partners' && currentList.length) {
+                renderList();
+            }
+        }, 200);
     }
 
     async function loadStats() {
@@ -86,15 +109,19 @@
         if (filterStatus) qs.set('status', filterStatus);
         if (searchQ) qs.set('q', searchQ);
         const data = await API.get('/superadmin/partners' + (qs.toString() ? '?' + qs : ''));
-        const list = data?.partners || [];
+        currentList = data?.partners || [];
+        renderList();
+    }
 
-        if (!list.length) {
+    function renderList() {
+        const area = document.getElementById('pa-area');
+        if (!area) return;
+        if (!currentList.length) {
             area.innerHTML = '<div class="empty-state"><div class="icon">🤝</div><h3>Keine Partner gefunden</h3><p class="text-muted">Partner registrieren sich &uuml;ber <code>/partner</code>.</p></div>';
             return;
         }
-
         const isMobile = window.innerWidth < 768;
-        area.innerHTML = isMobile ? renderCards(list) : renderTable(list);
+        area.innerHTML = isMobile ? renderCards(currentList) : renderTable(currentList);
         bindActions(area);
     }
 
@@ -113,9 +140,10 @@
                     <span>DS-ID: <code style="background:var(--bg-secondary);padding:1px 4px;border-radius:3px;">${H.esc(p.digistore_id)}</code></span>
                     <span><strong>${p.commission_rate}%</strong></span>
                 </div>
-                <div class="flex gap-3 text-xs text-muted mb-2">
-                    <span>👆 ${p.total_clicks} Klicks</span>
-                    <span>✍️ ${p.total_signups} Signups</span>
+                <div class="flex gap-3 text-xs text-muted mb-2" style="flex-wrap:wrap;">
+                    <span>👆 ${p.total_clicks}</span>
+                    <span>✍️ ${p.total_signups}</span>
+                    <span>📈 ${convRate(p)}</span>
                 </div>
                 <div class="text-xs text-muted mb-2">${formatDate(p.created_at)}</div>
                 <div class="flex gap-2" style="flex-wrap:wrap;">
@@ -133,6 +161,7 @@
                 <th style="text-align:center;">%</th>
                 <th style="text-align:center;">Klicks</th>
                 <th style="text-align:center;">Signups</th>
+                <th style="text-align:center;" title="Conversion-Rate">CR</th>
                 <th>IP</th><th>Datum</th><th>Status</th><th></th>
             </tr></thead>
             <tbody>${list.map(p => {
@@ -147,6 +176,7 @@
                     <td class="text-sm text-center font-semibold">${p.commission_rate}%</td>
                     <td class="text-sm text-center">${p.total_clicks}</td>
                     <td class="text-sm text-center">${p.total_signups}</td>
+                    <td class="text-sm text-center text-muted">${convRate(p)}</td>
                     <td class="text-xs text-muted">${p.ip_address || '—'}</td>
                     <td class="text-xs text-muted">${formatDate(p.created_at)}</td>
                     <td><span class="badge badge-${isActive ? 'success' : 'neutral'}">${isActive ? 'Aktiv' : 'Gesperrt'}</span></td>
@@ -161,15 +191,17 @@
 
     function bindActions(area) {
         area.querySelectorAll('.pa-toggle').forEach(b => {
-            b.addEventListener('click', async () => {
-                const newStatus = b.dataset.status === 'active' ? 'suspended' : 'active';
-                const res = await API.patch('/superadmin/partners/' + b.dataset.id, { status: newStatus });
-                if (res) { Toast.success('Status ge&auml;ndert!'); loadStats(); loadPartners(); }
-            });
+            b.addEventListener('click', () => toggleStatus(b.dataset.id, b.dataset.status));
         });
         area.querySelectorAll('.pa-detail').forEach(b => {
             b.addEventListener('click', () => showDetailModal(b.dataset.id));
         });
+    }
+
+    async function toggleStatus(id, currentStatus) {
+        const newStatus = currentStatus === 'active' ? 'suspended' : 'active';
+        const res = await API.patch('/superadmin/partners/' + id, { status: newStatus });
+        if (res) { Toast.success('Status ge\u00e4ndert!'); loadStats(); loadPartners(); }
     }
 
     async function showDetailModal(id) {
@@ -177,6 +209,7 @@
         const p = r?.partner;
         if (!p) return;
 
+        const isActive = p.status === 'active';
         const ov = document.createElement('div');
         ov.className = 'modal-overlay';
         ov.innerHTML = `<div class="modal" style="max-width:560px;">
@@ -186,6 +219,10 @@
             </div>
             <div class="modal-body">
                 <div class="grid gap-3" style="grid-template-columns:1fr;">
+                    <div class="flex justify-between items-center" style="gap:8px;flex-wrap:wrap;">
+                        <span class="badge badge-${isActive ? 'success' : 'neutral'}">${isActive ? '✓ Aktiv' : '⏸ Gesperrt'}</span>
+                        <button class="btn btn-sm ${isActive ? 'btn-secondary' : 'btn-primary'}" id="pa-modal-toggle">${isActive ? '⏸ Jetzt sperren' : '▶ Jetzt aktivieren'}</button>
+                    </div>
                     <div>
                         <div class="text-xs text-muted">E-Mail</div>
                         <div class="text-sm">${H.esc(p.email)}</div>
@@ -206,9 +243,10 @@
                         <div class="text-xs text-muted">User-Agent</div>
                         <div class="text-xs" style="background:var(--bg-secondary);padding:6px 8px;border-radius:4px;word-break:break-all;">${H.esc(p.user_agent || '—')}</div>
                     </div>
-                    <div class="grid gap-2" style="grid-template-columns:1fr 1fr;">
+                    <div class="grid gap-2" style="grid-template-columns:1fr 1fr 1fr;">
                         <div><div class="text-xs text-muted">Klicks</div><div class="text-sm font-semibold">${p.total_clicks}</div></div>
                         <div><div class="text-xs text-muted">Signups</div><div class="text-sm font-semibold">${p.total_signups}</div></div>
+                        <div><div class="text-xs text-muted">Conv-Rate</div><div class="text-sm font-semibold">${convRate(p)}</div></div>
                     </div>
                     <hr style="border:none;border-top:1px solid var(--border,#2e2e2e);margin:4px 0;">
                     <div class="form-group">
@@ -223,7 +261,7 @@
                 </div>
             </div>
             <div class="modal-footer" style="justify-content:space-between;flex-wrap:wrap;gap:8px;">
-                <button class="btn btn-ghost btn-sm" id="pa-delete" style="color:var(--danger,#ef4444);">🗑 L&ouml;schen</button>
+                <button class="btn btn-ghost btn-sm" id="pa-delete" style="color:var(--danger,#ef4444);">🗑 L&ouml;schen (DSGVO)</button>
                 <div class="flex gap-2">
                     <button class="btn btn-secondary modal-x">Schlie&szlig;en</button>
                     <button class="btn btn-primary" id="pa-save">Speichern</button>
@@ -235,6 +273,12 @@
         const close = () => ov.remove();
         ov.querySelectorAll('.modal-x').forEach(b => b.addEventListener('click', close));
         ov.addEventListener('click', e => { if (e.target === ov) close(); });
+
+        // Status-Toggle im Modal
+        document.getElementById('pa-modal-toggle')?.addEventListener('click', async () => {
+            await toggleStatus(id, p.status);
+            close();
+        });
 
         document.getElementById('pa-save')?.addEventListener('click', async () => {
             const rateRaw = document.getElementById('pa-rate').value;
@@ -254,10 +298,21 @@
             else btn.disabled = false;
         });
 
+        // Intelligente DELETE-Warnung: zeigt Klicks + Signups im Confirm
         document.getElementById('pa-delete')?.addEventListener('click', async () => {
-            if (!confirm('Partner wirklich unwiderruflich l\u00f6schen? (DSGVO-konform)')) return;
+            const c = parseInt(p.total_clicks) || 0;
+            const s = parseInt(p.total_signups) || 0;
+            let msg = `Partner "${p.name}" unwiderruflich l\u00f6schen?\n\n`;
+            if (s > 0) {
+                msg += `\u26a0\ufe0f ACHTUNG: ${s} Signups und ${c} Klicks verkn\u00fcpft!\n`;
+                msg += `Die /r/${p.digistore_id}-Links funktionieren danach nicht mehr.\n\n`;
+            } else if (c > 0) {
+                msg += `Hinweis: ${c} Klicks bisher. Keine Signups.\n\n`;
+            }
+            msg += 'Wirklich l\u00f6schen? (DSGVO-konform, kann nicht r\u00fcckg\u00e4ngig gemacht werden)';
+            if (!confirm(msg)) return;
             const res = await API.del('/superadmin/partners/' + id);
-            if (res) { Toast.success('Partner gel&ouml;scht!'); close(); loadStats(); loadPartners(); }
+            if (res) { Toast.success('Partner gel\u00f6scht!'); close(); loadStats(); loadPartners(); }
         });
     }
 
