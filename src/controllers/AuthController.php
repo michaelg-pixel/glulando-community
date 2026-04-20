@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — Auth Controller v4.5
+ * glulando.de — Auth Controller v4.6
+ * v4.6: + PartnerReferralService Hook nach register() + signupAdmin().
+ *       Cookie-freie, permanent verankerte digistore_id-Zuordnung via
+ *       $input['ref'] (URL-Param aus /r/{digistore_id}-Redirect).
+ *       Alte Cookie-/Promo-Code-Logik bleibt unverändert parallel aktiv.
  * v4.5: FIX signupAdmin() - Features werden jetzt aus plan_feature_defaults geladen
  *       statt aus hardcoded Array. Vorher bekamen neue Admins immer webinars, vsl,
  *       smart_booking, smart_crm, contentflow freigeschaltet - gegen Launch-Konfig.
@@ -37,6 +41,7 @@ use Glulando\Services\AutoresponderService;
 use Glulando\Services\ReferralFraudService;
 use Glulando\Services\MemberActivityHooks;
 use Glulando\Services\DoubleOptinService;
+use Glulando\Services\PartnerReferralService;
 use Glulando\Helpers\ContractHelper;
 use Glulando\Helpers\AuthCookieHelper;
 
@@ -118,6 +123,9 @@ class AuthController
 
         // v4.3: Affiliate-Tracking auch bei Member-Registrierung (war vorher nur in signupAdmin)
         try { $this->trackReferral($userId, (int)$webapp->id, $input['ref_code'] ?? null); } catch (\Throwable $e) { error_log("[Register] Referral tracking failed: " . $e->getMessage()); }
+
+        // v4.6: Partner-Referral — cookie-frei, permanent. $input['ref'] = digistore_id aus URL-Param.
+        try { (new PartnerReferralService())->applyOnSignup((int)$userId, $input['ref'] ?? null); } catch (\Throwable $e) { error_log("[Register] Partner referral failed: " . $e->getMessage()); }
 
         $optin = new DoubleOptinService();
         $optin->createToken($userId);
@@ -294,6 +302,8 @@ class AuthController
             $this->db->insert("INSERT INTO consent_log (user_id, tenant_id, consent_type, version, action, ip_address, user_agent) VALUES (?, ?, 'marketing_email', '1.0', 'accepted', ?, ?)", [$userId, $tenantId, $adIp, $adUa]);
         }
         $this->trackReferral($userId, $webappId, $input['ref_code'] ?? null);
+        // v4.6: Partner-Referral — cookie-frei, permanent. $input['ref'] = digistore_id aus URL-Param.
+        try { (new PartnerReferralService())->applyOnSignup((int)$userId, $input['ref'] ?? null); } catch (\Throwable $e) { error_log("[SignupAdmin] Partner referral failed: " . $e->getMessage()); }
         $signupCredits = 50;
         $setting = $this->db->queryOne("SELECT `value` FROM platform_settings WHERE `key` = 'signup_credits'");
         if ($setting) $signupCredits = (int) $setting->value;
