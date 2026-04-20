@@ -1,5 +1,7 @@
 /**
- * glulando SPA — Admin E-Mail Einstellungen v2.3
+ * glulando SPA — Admin E-Mail Einstellungen v2.4
+ * v2.4: System-Mail (Mailjet) entfernt - jetzt plattform-weit unter
+ *       /superadmin/mailjet. Admins sehen nur noch Autoresponder + KI-Mail.
  * v2.3: bugfix — mailgun wieder rein, rapidmail api_secret im Payload,
  *       renderMailjetTab Kontext-Fix
  * v2.2: Mailjet aus Autoresponder-Liste entfernt, DACH-Provider oben,
@@ -34,7 +36,6 @@ async function PageAdminEmailSettings(_, el) {
     <div class="ems-tabs tabs mb-4" id="email-tabs">
         <button class="tab active" data-tab="autoresponder">&#128203; Autoresponder</button>
         <button class="tab" data-tab="ki">&#129302; KI-Mail</button>
-        <button class="tab" data-tab="mailjet">&#9881; System-Mail</button>
     </div>
     <div id="email-tab-content"><div class="skeleton" style="height:400px"></div></div>`;
 
@@ -57,7 +58,6 @@ async function loadEmailTab(tab) {
     area.innerHTML = '<div class="skeleton" style="height:300px"></div>';
     if (tab === 'autoresponder') await renderAutoresponderTab(area);
     else if (tab === 'ki') await renderKiNotificationTab(area);
-    else await renderMailjetTab(area);
 }
 
 // ─── TAB 1: Autoresponder ────────────────────────────────────
@@ -210,62 +210,6 @@ async function renderKiNotificationTab(area) {
         btn.disabled = false; btn.innerHTML = '&#128228; Benachrichtigung senden';
         if (res?.sent) Toast.success('KI-Benachrichtigung gesendet!');
         else Toast.error(res?.error || 'Senden fehlgeschlagen.');
-    });
-}
-
-// ─── TAB 3: System-Mail (Mailjet — Plattform-intern) ─────────
-
-async function renderMailjetTab(area) {
-    const data = await API.get('/admin/settings/email');
-    const s = data?.email_settings || {};
-    const configured = s.mailjet_configured;
-    area.innerHTML = `
-    <div class="card mb-4"><div class="card-body">
-        <div class="ems-header">
-            <span class="ems-header-icon">&#9881;</span>
-            <div class="ems-header-text">
-                <div class="font-semibold text-lg">System-Mails (Mailjet)</div>
-                <div class="text-sm text-muted">Passwort-Reset, Willkommen, Zugangsdaten</div>
-            </div>
-            <span class="ems-header-badge badge badge-${configured ? 'success' : 'warning'}">${configured ? '&#10004; Verbunden' : '&#9888; Nicht konfiguriert'}</span>
-        </div>
-        <div class="alert mb-4" style="background:rgba(59,130,246,0.08);border:1px solid rgba(59,130,246,0.2);border-radius:8px;padding:12px 16px;font-size:13px;line-height:1.5">
-            &#128161; Mailjet versendet automatische System-Mails (Passwort vergessen, Zugangsdaten, Willkommen).
-            Fuer Newsletter &amp; Marketing &rarr; Tab "Autoresponder".
-        </div>
-        <div class="ems-grid mb-4">
-            <div class="form-group"><label class="form-label">Mailjet API-Key</label>
-                <input type="password" class="form-input" id="mj-key" placeholder="${configured ? '\u25CF\u25CF\u25CF\u25CF\u25CF\u25CF (gespeichert)' : 'z.B. abc123...'}"></div>
-            <div class="form-group"><label class="form-label">Mailjet Secret Key</label>
-                <input type="password" class="form-input" id="mj-secret" placeholder="${configured ? '\u25CF\u25CF\u25CF\u25CF\u25CF\u25CF (gespeichert)' : 'z.B. def456...'}"></div>
-        </div>
-        <div class="text-xs text-muted mb-4">&#128274; Keys werden verschluesselt gespeichert.
-            Keys holen: <a href="https://app.mailjet.com/account/api_keys" target="_blank" class="text-primary">app.mailjet.com/account/api_keys</a></div>
-        <div class="ems-btns">
-            <button class="btn btn-primary" id="mj-save-btn">&#128190; Speichern</button>
-            <button class="btn btn-secondary" id="mj-test-btn" ${!configured ? 'disabled' : ''}>&#129514; Test-Mail</button>
-        </div>
-    </div></div>`;
-
-    document.getElementById('mj-save-btn').addEventListener('click', async () => {
-        const key    = document.getElementById('mj-key').value.trim();
-        const secret = document.getElementById('mj-secret').value.trim();
-        if (!key && !secret) { Toast.error('Bitte Key und Secret eingeben.'); return; }
-        const btn = document.getElementById('mj-save-btn');
-        btn.disabled = true; btn.textContent = 'Speichert...';
-        const res = await API.patch('/admin/settings/email', { mailjet_api_key: key, mailjet_secret_key: secret });
-        btn.disabled = false; btn.innerHTML = '&#128190; Speichern';
-        // Bug fix: getTabArea() statt fest verdrahtetem Selektor
-        if (res) { Toast.success('Mailjet gespeichert!'); renderMailjetTab(getTabArea()); }
-    });
-
-    document.getElementById('mj-test-btn')?.addEventListener('click', async () => {
-        const btn = document.getElementById('mj-test-btn');
-        btn.disabled = true; btn.textContent = 'Sendet...';
-        const res = await API.post('/admin/settings/email/test', {});
-        btn.disabled = false; btn.innerHTML = '&#129514; Test-Mail';
-        if (res?.success) Toast.success(res.message || 'Test-Mail gesendet!');
-        else Toast.error('Fehler beim Senden.');
     });
 }
 
