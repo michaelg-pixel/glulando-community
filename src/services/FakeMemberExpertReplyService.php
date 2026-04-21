@@ -1,8 +1,10 @@
 <?php
 /**
- * glulando.de — FakeMemberExpertReplyService v2.4
- * v2.4: KI-Experten reagieren NUR noch auf Member-Posts/Kommentare (role IN 'member','free').
- *       Admin/Coach/Superadmin-Posts werden nicht mehr beantwortet.
+ * glulando.de — FakeMemberExpertReplyService v2.5
+ * v2.5: Specialty-Normalisierung (DB: "SEO-Guru" -> 'seo'), Score-Schwelle 5->3,
+ *       Fallback-Random-Agent bei schwachem Match. Behebt: Experten antworten nicht
+ *       auf Member-Posts ohne spezifische trigger_keywords (z.B. "Etsy Business").
+ * v2.4: KI-Experten reagieren NUR auf Member-Posts/Kommentare (role IN 'member','free').
  * v2.3: Fix credit queries
  * v2.2: Credit-Check + Daily-Limit + Member-Throttle
  */
@@ -27,9 +29,25 @@ class FakeMemberExpertReplyService
         'tech'       => ['code','api','server','hosting','website','wordpress','html','css','javascript','plugin','integration','automat','tool','software'],
         'design'     => ['design','logo','farbe','brand','canva','figma','layout','visuell','grafik','thumbnail','aesthetic','ui','ux'],
         'sales'      => ['verkauf','sales','closing','einwand','kunde','akquise','kaltakquise','pitch','angebot','funnel','lead','prospect'],
-        'strategy'   => ['strategie','plan','roadmap','skalier','wachstum','positionier','nische','markt','wettbewerb','business model','zielgruppe'],
+        'strategy'   => ['strategie','plan','roadmap','skalier','wachstum','positionier','nische','markt','wettbewerb','business model','zielgruppe','online business','etsy','shop','ecommerce','handel'],
         'content'    => ['content','video','youtube','instagram','tiktok','reel','post','social media','reichweite','algorithmus','viral','podcast'],
         'email'      => ['email','newsletter','betreffzeile','oeffnungsrate','autoresponder','sequenz','liste','subscriber','opt-in','lead magnet'],
+    ];
+
+    /** v2.5: DB-Specialty-Strings -> canonical key in SPECIALTY_KEYWORDS */
+    private const SPECIALTY_MAP = [
+        'seo' => ['seo','search'],
+        'copywriting' => ['copy','text','schocktherapeut','headline'],
+        'ads' => ['ads','performance','werbung','werbeanzeigen'],
+        'analytics' => ['analytics','daten','detektiv','metrik'],
+        'finance' => ['finance','finanz','pricing','preis','budget'],
+        'mindset' => ['mindset','motivation','coach'],
+        'tech' => ['tech','ki-','ai-','automat'],
+        'design' => ['design','brand','branding','positionierung'],
+        'sales' => ['sales','verkauf','conversion','hacker','funnel-architek','closer'],
+        'strategy' => ['strategy','strategie','nische','business','lead magnet'],
+        'content' => ['content','social','reichweit','video'],
+        'email' => ['email','e-mail','newsletter','rebell'],
     ];
 
     public function __construct() { $this->db = Database::getInstance(); }
@@ -66,7 +84,7 @@ class FakeMemberExpertReplyService
         $remaining = $maxPerDay - (int)($todayCount->cnt ?? 0);
 
         if ($creditCost > 0 && $this->getBalance($wid) < $creditCost) {
-            error_log("[ExpertAgent] wid={$wid} — nicht genug Credits");
+            error_log("[ExpertAgent] wid={$wid} \u{2014} nicht genug Credits");
             return 0;
         }
 
@@ -84,8 +102,6 @@ class FakeMemberExpertReplyService
         }
         unset($a);
 
-        // v2.4: u.role IN ('member','free') — nur Member-Kommentare beantworten,
-        // NICHT Admin/Coach/Superadmin-Kommentare.
         $questions = $this->db->query(
             "SELECT c.id, c.post_id, c.content, c.user_id, c.fake_member_id as asker_fm_id,
                     COALESCE(c.display_name_override, u.name) as asker_name
@@ -99,18 +115,16 @@ class FakeMemberExpertReplyService
              ORDER BY c.created_at DESC LIMIT 10", [$wid]
         );
 
-        // v2.4: u.role IN ('member','free') — nur Member-Posts beantworten,
-        // NICHT Admin/Coach/Superadmin-Posts.
+        // v2.5: Member-Posts OHNE Keyword-Filter (jeder Member-Post verdient Expert-Response)
         $postQuestions = $this->db->query(
             "SELECT p.id as post_id, 0 as id, p.content, p.user_id, p.fake_member_id as asker_fm_id,
                     COALESCE(p.display_name_override, u.name) as asker_name
              FROM posts p JOIN users u ON u.id = p.user_id
-             WHERE p.webapp_id = ? AND p.created_at >= DATE_SUB(NOW(), INTERVAL 12 HOUR)
-               AND p.created_at <= DATE_SUB(NOW(), INTERVAL 5 MINUTE)
-               AND p.fake_member_id IS NULL AND p.comments_count = 0
+             WHERE p.webapp_id = ? AND p.created_at >= DATE_SUB(NOW(), INTERVAL 24 HOUR)
+               AND p.created_at <= DATE_SUB(NOW(), INTERVAL 3 MINUTE)
+               AND p.fake_member_id IS NULL AND p.comments_count < 2
                AND u.role IN (" . self::MEMBER_ROLES . ")
-               AND (p.content LIKE '%?%'
-                    OR p.content REGEXP '(hilfe|tipp|empfehl|wie |strategi|analy|feedback|help|how|strategy|suggest|review)')
+               AND LENGTH(p.content) > 15
              ORDER BY p.created_at DESC LIMIT 5", [$wid]
         );
 
@@ -180,29 +194,47 @@ class FakeMemberExpertReplyService
         return $replied;
     }
 
+    /** v2.5: Bessere Agent-Auswahl mit Specialty-Normalisierung + Fallback */
     private function findBestAgent(string $question, int $postId, array $agents, int $excludeFmId): ?object
     {
         $qLower = mb_strtolower($question);
-        $scored = [];
+        $eligible = []; $scored = [];
         foreach ($agents as $a) {
             if ((int)$a->id === $excludeFmId) continue;
             $already = $this->db->queryOne("SELECT id FROM comments WHERE post_id = ? AND fake_member_id = ? LIMIT 1", [$postId, $a->id]);
             if ($already) continue;
+            $eligible[] = $a;
             $score = 0;
-            $spec = $a->specialty ?? '';
+            $canonSpec = self::canonicalSpecialty($a->specialty ?? '');
             $dbKeywords = $a->_trigger_kw ?? [];
             if (!empty($dbKeywords)) { foreach ($dbKeywords as $kw) { if (str_contains($qLower, mb_strtolower($kw))) $score += 5; } }
-            if ($score === 0 && isset(self::SPECIALTY_KEYWORDS[$spec])) { foreach (self::SPECIALTY_KEYWORDS[$spec] as $kw) { if (str_contains($qLower, $kw)) $score += 4; } }
+            if ($score === 0 && $canonSpec && isset(self::SPECIALTY_KEYWORDS[$canonSpec])) { foreach (self::SPECIALTY_KEYWORDS[$canonSpec] as $kw) { if (str_contains($qLower, $kw)) $score += 4; } }
             $pool = mb_strtolower(($a->bio ?? '') . ' ' . ($a->interests ?? ''));
             $words = preg_split('/[\s,;.!?]+/', $qLower);
             foreach ($words as $w) { if (mb_strlen($w) < 4) continue; if (str_contains($pool, $w)) $score += 1; }
             if ($a->agent_role === 'support_agent') $score += 2;
-            if ($score >= 5) $scored[] = ['agent' => $a, 'score' => $score];
+            if ($score >= 3) $scored[] = ['agent' => $a, 'score' => $score];
         }
-        if (empty($scored)) return null;
+        // v2.5: Fallback — wenn kein spezifischer Match, random eligiblen Experten nehmen
+        if (empty($scored)) {
+            if (empty($eligible)) return null;
+            return $eligible[array_rand($eligible)];
+        }
         usort($scored, fn($a, $b) => $b['score'] - $a['score']);
         $top = array_slice($scored, 0, min(2, count($scored)));
         return $top[array_rand($top)]['agent'];
+    }
+
+    /** v2.5: Wandelt DB-Specialty ("SEO-Guru", "Funnel-Architektin") in canonical key um */
+    private static function canonicalSpecialty(string $raw): string
+    {
+        if ($raw === '') return '';
+        $lower = mb_strtolower($raw);
+        if (isset(self::SPECIALTY_KEYWORDS[$lower])) return $lower;
+        foreach (self::SPECIALTY_MAP as $canonical => $needles) {
+            foreach ($needles as $n) { if (str_contains($lower, $n)) return $canonical; }
+        }
+        return '';
     }
 
     private function generateExpertResponse(int $wid, object $agent, object $question): ?string
