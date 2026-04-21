@@ -1,5 +1,6 @@
 /**
- * glulando — Admin Legal Wizard v1.2
+ * glulando — Admin Legal Wizard v1.3
+ * v1.3: Fix — 🎨-Button navigiert zu /admin/landing-pages (statt kaputter /builder?legal=...-URL)
  * v1.2: + AVV-Karte (readonly, dynamisches HTML-Download)
  *       + Signierungs-Historie unten
  *       + Page-Builder-Integration wenn Feature aktiv
@@ -95,7 +96,7 @@ async function PageAdminLegalV2(_, el) {
                     </div>
                     <div class="flex gap-2 flex-wrap">
                         <button class="btn btn-secondary btn-sm flex-1 edit-legal" data-type="${t.id}">✏️ Bearbeiten</button>
-                        ${hasBuilder ? `<button class="btn btn-ghost btn-sm builder-legal" data-type="${t.id}" title="Im Page Builder öffnen">🎨</button>` : ''}
+                        ${hasBuilder ? `<button class="btn btn-ghost btn-sm builder-legal" title="Im Page Builder öffnen">🎨</button>` : ''}
                         ${page && !page.published ? `<button class="btn btn-success btn-sm publish-legal" data-id="${page.id}" title="Veröffentlichen">📡</button>` : ''}
                         <a href="/legal/${t.id}" target="_blank" class="btn btn-ghost btn-sm" title="Vorschau">👁</a>
                     </div>
@@ -129,7 +130,7 @@ async function PageAdminLegalV2(_, el) {
 
     el.querySelectorAll('.edit-legal').forEach(b => b.addEventListener('click', () => openLegalEditor(b.dataset.type, wpPages, pfPages)));
     el.querySelectorAll('.builder-legal').forEach(b => b.addEventListener('click', () => {
-        Router.navigate('/admin/landing-pages/builder?legal=' + b.dataset.type);
+        Router.navigate('/admin/landing-pages');
     }));
     el.querySelectorAll('.publish-legal').forEach(b => b.addEventListener('click', async () => {
         await API.patch('/admin/legal/' + b.dataset.id + '/publish');
