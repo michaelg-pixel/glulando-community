@@ -5,7 +5,8 @@
  * Strategy 2: Gemini Text-Prompt (kein file_data - war Ursache des 180s-Timeouts)
  *
  * BUGFIX 14.04.2026: file_data + mime_type video/mp4 fuer YouTube-URLs ungueltig
- * → Gemini haengt ohne Response → 180s cURL-Timeout
+ * BUGFIX 21.04.2026: gemini-1.5-flash ist abgeschaltet (404), gemini-2.0-flash-001
+ *                    nur noch Bestandskunden. Umstieg auf gemini-2.5-flash.
  */
 
 namespace Glulando\Services;
@@ -13,8 +14,9 @@ namespace Glulando\Services;
 class GeminiYouTubeHelper
 {
     private const MODELS = [
-        'gemini-1.5-flash',
-        'gemini-2.0-flash-001',
+        'gemini-2.5-flash',
+        'gemini-2.5-flash-lite',
+        'gemini-flash-latest',
     ];
 
     private const BASE_URL = 'https://generativelanguage.googleapis.com/v1beta/models/';
