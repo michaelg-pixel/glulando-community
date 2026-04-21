@@ -93,27 +93,29 @@
     })();
     </script>
     <script>
-    // Cache-Reset v5: loescht alte Caches + erzwingt SW-Update + Auto-Reload bei SW-Wechsel
+    // Cache-Reset v6 (21.04.2026): HARTER Reset — caches + SW-unregister + forced reload
+    // Jeder Browser triggert diesen Block genau EINMAL beim Bump von gl_cache_v.
     (function(){
-        var CV = 'gl-v5';
-        if (localStorage.getItem('gl_cache_v') !== CV) {
-            if ('caches' in window) {
-                caches.keys().then(function(keys) { keys.forEach(function(k) { caches.delete(k); }); });
-            }
-            if ('serviceWorker' in navigator) {
-                navigator.serviceWorker.getRegistrations().then(function(regs) { regs.forEach(function(r) { r.update(); }); });
-            }
-            localStorage.setItem('gl_cache_v', CV);
+        var CV = 'gl-v6';
+        if (localStorage.getItem('gl_cache_v') === CV) return;
+
+        localStorage.setItem('gl_cache_v', CV);
+
+        var tasks = [];
+        if ('caches' in window) {
+            tasks.push(caches.keys().then(function(keys){
+                return Promise.all(keys.map(function(k){ return caches.delete(k); }));
+            }));
         }
-        // Auto-Reload wenn neuer SW die Kontrolle uebernimmt
         if ('serviceWorker' in navigator) {
-            var _reloading = false;
-            navigator.serviceWorker.addEventListener('controllerchange', function() {
-                if (_reloading) return;
-                _reloading = true;
-                location.reload();
-            });
+            tasks.push(navigator.serviceWorker.getRegistrations().then(function(regs){
+                return Promise.all(regs.map(function(r){ return r.unregister(); }));
+            }));
         }
+        Promise.all(tasks).finally(function(){
+            // Hard-Reload nach Kill — garantiert frische app.js etc.
+            location.reload();
+        });
     })();
     </script>
     <script>
