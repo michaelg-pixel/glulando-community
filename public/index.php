@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Application Entry Point v3.6.1
+ * glulando.de — Application Entry Point v3.7.0
+ * v3.7.0: + /legal/impressum, /legal/datenschutz, /legal/agb Standalone-Pages
  * v3.6.1: Magnodesign DS24-Empfehlungslink eingetragen.
  * v3.6: + /magnodesign Sub-Affiliate Gate-Route. Reused affiliate-partner.php
  *       via $magnodesignMode flag. Sub-Affiliate klickt DS24-Empfehlungslink,
@@ -96,6 +97,19 @@ if (str_starts_with($requestPath, '/uploads/')) {
 }
 
 // ══════════════════════════════════════════════════════════════════
+// v3.7: LEGAL PAGES — erreichbar auf allen Hosts
+// ══════════════════════════════════════════════════════════════════
+$legalMap = [
+    '/legal/impressum'   => 'legal-impressum.php',
+    '/legal/datenschutz' => 'legal-datenschutz.php',
+    '/legal/agb'         => 'legal-agb.php',
+];
+if (isset($legalMap[$requestPath])) {
+    require __DIR__ . '/views/' . $legalMap[$requestPath];
+    exit;
+}
+
+// ══════════════════════════════════════════════════════════════════
 // v3.3: SUBDOMAIN-ROUTING + 301-REDIRECTS + STANDALONE ADMIN-SIGNUP
 // ══════════════════════════════════════════════════════════════════
 $host = strtolower($_SERVER['HTTP_HOST'] ?? '');
@@ -148,8 +162,6 @@ if (($host === 'glulando.de' || $host === 'www.glulando.de') && $path === '/part
 }
 
 // v3.6: /magnodesign — Sub-Affiliate Gate (Magnodesign wirbt weitere Affiliates)
-// Sub-Affiliate klickt DS24-Empfehlungslink -> DS24 trackt "Magnodesign wirbt ihn"
-// -> localStorage Flag -> kompletter Partner-Content freigeschaltet
 if (($host === 'glulando.de' || $host === 'www.glulando.de') && $path === '/magnodesign') {
     $magnodesignMode = true;
     $magnodesignDs24Link = 'https://www.digistore24.com/signup/685858,ERWYJyW2dM/Magnodesign';
@@ -159,7 +171,6 @@ if (($host === 'glulando.de' || $host === 'www.glulando.de') && $path === '/magn
 }
 
 // v3.5: Partner-Referral Redirect — /r/{digistore_id} → community.glulando.de/register?ref=...
-// Cookie-frei, direkte Behandlung vor SPA (SPA hat keine /r/-Route und würde auf /login fallen).
 if (($host === 'glulando.de' || $host === 'www.glulando.de')
     && preg_match('#^/r/([a-zA-Z0-9_\-]{3,100})$#', $path, $rMatch)) {
     $dsid = (new \Glulando\Services\PartnerReferralService())->validateAndTrackClick($rMatch[1]);
