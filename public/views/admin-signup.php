@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — Admin-Signup Standalone Page v1.1
+ * glulando — Admin-Signup Standalone Page v1.2
+ * v1.2: + Digistore24-Abbuchungshinweis im Hero (Pflicht-Transparenz fuer Reseller-Zahlung)
  * v1.1: FIX Legal-Links: /api/v1/legal/* (JSON) -> /legal/* (SPA-Route mit lesbarer HTML-Ansicht)
  *       FIX AVV-Pfad: av-vertrag -> avv (korrekter Typ laut ComplianceController::legalPage)
  * v1.0: Initial — Standalone Admin-Signup mit Subdomain-Live-Check
@@ -29,6 +30,9 @@ a{color:#111;text-decoration:underline;text-underline-offset:2px}
 .hero .logo{width:44px;height:44px;border-radius:10px;background:#1a1a1a;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:22px;margin-bottom:18px;color:#fff}
 .hero h1{font-size:30px;line-height:1.15;margin:0 0 10px;font-weight:800;letter-spacing:-.5px}
 .hero p{margin:0;color:#c9c9c9;font-size:15px;max-width:520px}
+.ds-badge{display:inline-flex;align-items:center;gap:6px;margin-top:16px;padding:7px 12px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);border-radius:999px;font-size:12px;color:#e5e7eb;font-weight:500;letter-spacing:.2px}
+.ds-badge svg{flex-shrink:0;opacity:.8}
+.ds-badge b{color:#fff;font-weight:700}
 main{max-width:560px;margin:0 auto;padding:26px 22px 80px}
 h2{font-size:26px;font-weight:800;margin:0 0 8px;letter-spacing:-.4px}
 .sub{color:#555;font-size:15px;margin:0 0 22px}
@@ -60,6 +64,8 @@ h2{font-size:26px;font-weight:800;margin:0 0 8px;letter-spacing:-.4px}
 .alt a{color:#0b0b0b;font-weight:600}
 .hint{display:flex;gap:8px;padding:12px 14px;background:#eef5ff;border:1px solid #cfe0ff;border-radius:12px;margin:0 0 16px;font-size:13px;color:#1a3f7a;line-height:1.5}
 .hint b{font-weight:700;word-break:break-all}
+.payinfo{font-size:12px;color:#6b7280;text-align:center;margin:10px 0 0;line-height:1.5}
+.payinfo a{color:#6b7280;text-decoration:underline}
 @media (min-width:720px){
   .hero{padding:40px 40px 48px;border-radius:0 0 12px 12px;max-width:700px;margin:24px auto 0}
   .hero h1{font-size:36px}
@@ -77,6 +83,10 @@ h2{font-size:26px;font-weight:800;margin:0 0 8px;letter-spacing:-.4px}
   <div class="logo">G</div>
   <h1>Starte deine eigene Community.</h1>
   <p>Erstelle dein Glulando-Business mit eigener Subdomain &mdash; in unter 2 Minuten.</p>
+  <div class="ds-badge" role="note" aria-label="Zahlungsabwicklung">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/></svg>
+    <span>Abbuchung erfolgt durch <b>Digistore24.com</b></span>
+  </div>
 </header>
 
 <main>
@@ -126,6 +136,10 @@ h2{font-size:26px;font-weight:800;margin:0 0 8px;letter-spacing:-.4px}
     </div>
 
     <button type="submit" class="btn" id="btn">Community starten</button>
+
+    <p class="payinfo">
+      Zahlungsabwicklung sicher &uuml;ber <a href="https://www.digistore24.com" target="_blank" rel="noopener">Digistore24.com</a> (Reseller). Abbuchung erscheint als &bdquo;Digistore24&ldquo; auf deinem Kontoauszug.
+    </p>
 
     <p class="alt">Bereits registriert? <a href="/login">Zum Login</a></p>
   </form>
