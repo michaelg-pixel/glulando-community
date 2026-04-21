@@ -1,5 +1,7 @@
 /**
- * glulando — Admin Legal Wizard v1.3
+ * glulando — Admin Legal Wizard v1.4
+ * v1.4: 🎨-Button öffnet Legal-Seite jetzt direkt im Page Builder
+ *       (via POST /admin/legal/open-in-builder/{type} → /admin/page-builder/{id})
  * v1.3: Fix — 🎨-Button navigiert zu /admin/landing-pages (statt kaputter /builder?legal=...-URL)
  * v1.2: + AVV-Karte (readonly, dynamisches HTML-Download)
  *       + Signierungs-Historie unten
@@ -29,6 +31,23 @@ function _legalFmtDate(iso) {
     try { return new Date(String(iso).replace(' ', 'T')).toLocaleString('de-DE'); } catch (e) { return iso; }
 }
 
+// v1.4: Öffnet Legal-Seite im Page Builder (erstellt bei Bedarf eine Landing Page)
+async function _openLegalInBuilder(type, btn) {
+    const original = btn.innerHTML;
+    btn.disabled = true; btn.innerHTML = '⏳';
+    try {
+        const res = await API.post('/admin/legal/open-in-builder/' + encodeURIComponent(type));
+        const id = res?.id || res?.data?.id;
+        if (!id) { Toast.error('Konnte Builder nicht öffnen'); return; }
+        if (res?.created || res?.data?.created) Toast.success('Builder-Seite erstellt');
+        Router.navigate('/admin/page-builder/' + id);
+    } catch (e) {
+        Toast.error('Fehler: ' + (e?.message || 'Unbekannt'));
+    } finally {
+        btn.disabled = false; btn.innerHTML = original;
+    }
+}
+
 async function PageAdminLegalV2(_, el) {
     Layout.setTitle('Rechtliches');
 
@@ -52,7 +71,7 @@ async function PageAdminLegalV2(_, el) {
     <div class="card mb-4" style="border-left:4px solid #1E40AF;">
         <div class="card-body" style="font-size:13px;line-height:1.6;color:#475569;">
             Du bist <strong>Verantwortlicher</strong> deiner Mitglieder-Daten (Art. 4 Nr. 7 DSGVO). Du benötigst eigene Versionen von Impressum, Datenschutz und AGB. Der AVV regelt unser Verhältnis als Auftragsverarbeiter.
-            ${hasBuilder ? '<br><span class="badge badge-success mt-1">✓ Page Builder aktiv</span> — Legal-Seiten können alternativ im Builder gestaltet werden.' : ''}
+            ${hasBuilder ? '<br><span class="badge badge-success mt-1">✓ Page Builder aktiv</span> — 🎨 öffnet die Seite direkt im Visual Builder.' : ''}
         </div>
     </div>
 
@@ -96,7 +115,7 @@ async function PageAdminLegalV2(_, el) {
                     </div>
                     <div class="flex gap-2 flex-wrap">
                         <button class="btn btn-secondary btn-sm flex-1 edit-legal" data-type="${t.id}">✏️ Bearbeiten</button>
-                        ${hasBuilder ? `<button class="btn btn-ghost btn-sm builder-legal" title="Im Page Builder öffnen">🎨</button>` : ''}
+                        ${hasBuilder ? `<button class="btn btn-ghost btn-sm builder-legal" data-type="${t.id}" title="Im Page Builder öffnen">🎨</button>` : ''}
                         ${page && !page.published ? `<button class="btn btn-success btn-sm publish-legal" data-id="${page.id}" title="Veröffentlichen">📡</button>` : ''}
                         <a href="/legal/${t.id}" target="_blank" class="btn btn-ghost btn-sm" title="Vorschau">👁</a>
                     </div>
@@ -129,8 +148,9 @@ async function PageAdminLegalV2(_, el) {
     </div>`;
 
     el.querySelectorAll('.edit-legal').forEach(b => b.addEventListener('click', () => openLegalEditor(b.dataset.type, wpPages, pfPages)));
-    el.querySelectorAll('.builder-legal').forEach(b => b.addEventListener('click', () => {
-        Router.navigate('/admin/landing-pages');
+    el.querySelectorAll('.builder-legal').forEach(b => b.addEventListener('click', (e) => {
+        e.preventDefault();
+        _openLegalInBuilder(b.dataset.type, b);
     }));
     el.querySelectorAll('.publish-legal').forEach(b => b.addEventListener('click', async () => {
         await API.patch('/admin/legal/' + b.dataset.id + '/publish');
