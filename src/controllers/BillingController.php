@@ -1,6 +1,12 @@
 <?php
 /**
- * glulando.de — Billing Controller v2.5
+ * glulando.de — Billing Controller v2.6
+ * v2.6: + Founders Lifetime Deal Handling
+ *       - handleDigistorePayment: prüft zuerst ob Produkt-ID = founders_deal_digistore_product_id
+ *       - Wenn ja: launch_slots_sold automatisch hochzählen
+ *       - Existing user → Tenant auf Pro umstellen + lifetime_granted_at = NOW()
+ *       - Neuer user → kompletter Account mit Pro + Lifetime
+ *       - Affiliate-Tracking bleibt erhalten
  * v2.5: deleteTransaction() — audit_log Eintrag loeschen; revenue() liefert id mit
  * v2.4: Preise auf aktuelles Abo-Modell (starter 69, pro 99, business 149, enterprise 199)
  * v2.3: revenue() — Transactions aus new_value JSON extrahieren, Lifetime Revenue aus Digistore-Payments, chart_30d
@@ -206,6 +212,13 @@ class BillingController
     {
         $email=$data['email']??''; $productId=$data['product_id']??''; $orderId=$data['order_id']??''; $amount=(float)($data['billing_amount']??0);
         if (empty($email)||empty($productId)) return;
+
+        // v2.6: Founders Lifetime Deal zuerst prüfen (hat kein Plan-Mapping)
+        if ($this->isFoundersDealProduct($productId)) {
+            $this->handleFoundersLifetimePurchase($data);
+            return;
+        }
+
         $planInfo = $this->resolveProductPlan($productId); if (!$planInfo) { error_log("[Billing] Digistore: Unbekannte Product-ID '{$productId}'"); return; }
         $user=$this->db->queryOne("SELECT * FROM users WHERE email=?",[$email]);
         if ($user) { $tenant=$this->db->queryOne("SELECT * FROM tenants WHERE owner_user_id=?",[$user->id]); if ($tenant) $this->activatePlan($tenant->id,$planInfo,$orderId,$productId); }
@@ -220,7 +233,149 @@ class BillingController
     { $email=$data['email']??''; $user=$this->db->queryOne("SELECT * FROM users WHERE email=?",[$email]); if(!$user)return; $tenant=$this->db->queryOne("SELECT * FROM tenants WHERE owner_user_id=?",[$user->id]); if(!$tenant)return; $this->db->execute("UPDATE tenants SET subscription_status='cancelled' WHERE id=?",[$tenant->id]); }
 
     private function handleDigistoreRefund(array $data): void
-    { $email=$data['email']??''; $user=$this->db->queryOne("SELECT * FROM users WHERE email=?",[$email]); if(!$user)return; $tenant=$this->db->queryOne("SELECT * FROM tenants WHERE owner_user_id=?",[$user->id]); if(!$tenant)return; $this->db->execute("UPDATE tenants SET status='suspended' WHERE id=?",[$tenant->id]); }
+    {
+        $email=$data['email']??''; $productId=$data['product_id']??'';
+        $user=$this->db->queryOne("SELECT * FROM users WHERE email=?",[$email]); if(!$user)return;
+        $tenant=$this->db->queryOne("SELECT * FROM tenants WHERE owner_user_id=?",[$user->id]); if(!$tenant)return;
+        $this->db->execute("UPDATE tenants SET status='suspended' WHERE id=?",[$tenant->id]);
+
+        // v2.6: Bei Founders-Refund den Slot-Counter wieder zurücksetzen
+        if ($this->isFoundersDealProduct($productId)) {
+            $current = $this->db->queryOne("SELECT `value` FROM platform_settings WHERE `key` = 'launch_slots_sold' LIMIT 1");
+            $newSold = max(0, (int)($current->value ?? 0) - 1);
+            $this->db->execute(
+                "INSERT INTO platform_settings (`key`, `value`) VALUES ('launch_slots_sold', ?) ON DUPLICATE KEY UPDATE `value` = ?",
+                [(string)$newSold, (string)$newSold]
+            );
+            error_log("[Founders] Refund — Slot freigegeben. Neuer Stand: {$newSold}");
+        }
+    }
+
+    // ═══════════════════════════════════════════════════
+    // FOUNDERS LIFETIME DEAL (v2.6)
+    // ═══════════════════════════════════════════════════
+
+    /**
+     * Prüft ob eine Digistore24-Produkt-ID zum aktiven Founders Deal gehört.
+     * Liest aus platform_settings die konfigurierte Produkt-ID + Enabled-Flag.
+     */
+    private function isFoundersDealProduct(string $productId): bool
+    {
+        if (empty($productId)) return false;
+        $configured = $this->db->queryOne("SELECT `value` FROM platform_settings WHERE `key` = 'founders_deal_digistore_product_id' LIMIT 1");
+        if (!$configured || empty($configured->value)) return false;
+        if ((string)$configured->value !== (string)$productId) return false;
+        $enabled = $this->db->queryOne("SELECT `value` FROM platform_settings WHERE `key` = 'founders_deal_enabled' LIMIT 1");
+        if (!$enabled) return false;
+        return ($enabled->value === 'true' || $enabled->value === '1');
+    }
+
+    /**
+     * Verarbeitet einen Founders Lifetime Deal Kauf:
+     *  1) Slot-Counter erhöhen (launch_slots_sold +1)
+     *  2) Bestehenden User auf Pro + lifetime_granted_at umstellen, oder neuen Account anlegen
+     *  3) Audit-Log + Affiliate-Tracking
+     */
+    private function handleFoundersLifetimePurchase(array $data): void
+    {
+        $email     = strtolower(trim($data['email'] ?? ''));
+        $firstName = trim($data['address_first_name'] ?? '');
+        $lastName  = trim($data['address_last_name'] ?? '');
+        $productId = $data['product_id'] ?? '';
+        $orderId   = $data['order_id'] ?? '';
+        $amount    = (float)($data['billing_amount'] ?? 0);
+
+        if (empty($email)) { error_log('[Founders] Webhook ohne Email — abgebrochen.'); return; }
+
+        // 1) Slot-Counter erhöhen
+        $current = $this->db->queryOne("SELECT `value` FROM platform_settings WHERE `key` = 'launch_slots_sold' LIMIT 1");
+        $newSold = (int)($current->value ?? 0) + 1;
+        $this->db->execute(
+            "INSERT INTO platform_settings (`key`, `value`) VALUES ('launch_slots_sold', ?) ON DUPLICATE KEY UPDATE `value` = ?",
+            [(string)$newSold, (string)$newSold]
+        );
+        error_log("[Founders] Verkauf #{$newSold} — Order {$orderId}, Email {$email}");
+
+        // 2) User + Tenant handling
+        $planConfig = $this->b2bPlans['pro'];
+        $user = $this->db->queryOne("SELECT * FROM users WHERE email = ?", [$email]);
+
+        if ($user) {
+            // Bestehender User: Tenant auf Pro + Lifetime umstellen
+            $tenant = $this->db->queryOne("SELECT * FROM tenants WHERE owner_user_id = ?", [$user->id]);
+            if ($tenant) {
+                $this->db->execute(
+                    "UPDATE tenants SET plan='pro', plan_billing='monthly', member_limit=?, monthly_price_eur=0,
+                     subscription_status='active', status='active', lifetime_granted_at=NOW(),
+                     digistore_order_id=?, digistore_product_id=?, next_billing_date=NULL WHERE id=?",
+                    [$planConfig['limit'], $orderId, $productId, $tenant->id]
+                );
+                $webapps = $this->db->query("SELECT id FROM webapps WHERE tenant_id = ?", [$tenant->id]);
+                foreach ($webapps as $wa) {
+                    $this->syncFeatureFlags($wa->id, 'pro');
+                    $this->db->execute("UPDATE webapps SET billing_plan='pro', billing_type='monthly', billing_price=0 WHERE id=?", [$wa->id]);
+                }
+                error_log("[Founders] Existing user {$email} → Tenant #{$tenant->id} upgraded to Pro + Lifetime");
+            } else {
+                error_log("[Founders] User {$email} hat keinen Tenant — manueller Eingriff nötig.");
+            }
+        } else {
+            // Neuer Kunde: kompletten Account anlegen
+            $this->createFoundersCustomer($email, $firstName, $lastName, $orderId, $productId);
+        }
+
+        // 3) Audit + Affiliate
+        $this->db->insert(
+            "INSERT INTO audit_log (admin_user_id, action, entity_type, entity_id, new_value, ip_address)
+             VALUES (0, 'founders_purchase', 'tenant', 0, ?, ?)",
+            [json_encode(['email' => $email, 'order_id' => $orderId, 'product_id' => $productId, 'amount' => $amount, 'slot_number' => $newSold]),
+             $_SERVER['REMOTE_ADDR'] ?? '']
+        );
+
+        if (!empty($data['affiliate'])) {
+            $this->trackAffiliateConversion($data['affiliate'], $orderId, $productId, $amount);
+        }
+    }
+
+    /**
+     * Legt für einen Founders-Käufer einen kompletten Account an:
+     * Tenant (plan=pro, lifetime_granted_at) + User (admin) + WebApp + Feature-Flags + AI-Settings.
+     */
+    private function createFoundersCustomer(string $email, string $firstName, string $lastName, string $orderId, string $productId): void
+    {
+        $fullName = trim("{$firstName} {$lastName}") ?: 'Founder';
+        $slug = strtolower(preg_replace('/[^a-z0-9]/', '', ($firstName . $lastName)));
+        if (strlen($slug) < 3) $slug = 'founder' . time();
+        $planConfig = $this->b2bPlans['pro'];
+
+        $tenantId = $this->db->insert(
+            "INSERT INTO tenants (name, subdomain, plan, plan_billing, member_limit, monthly_price_eur,
+             status, subscription_status, digistore_order_id, digistore_product_id, lifetime_granted_at)
+             VALUES (?, ?, 'pro', 'monthly', ?, 0, 'active', 'active', ?, ?, NOW())",
+            [$fullName, $slug, $planConfig['limit'], $orderId, $productId]
+        );
+
+        $tempPassword = bin2hex(random_bytes(8));
+        $userId = $this->db->insert(
+            "INSERT INTO users (tenant_id, email, password, name, first_name, last_name, role, status, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, 'admin', 'active', NOW())",
+            [$tenantId, $email, password_hash($tempPassword, PASSWORD_ARGON2ID), $fullName, $firstName, $lastName]
+        );
+
+        $this->db->execute("UPDATE tenants SET owner_user_id = ? WHERE id = ?", [$userId, $tenantId]);
+
+        $webappId = $this->db->insert(
+            "INSERT INTO webapps (tenant_id, name, subdomain, billing_plan, billing_type, billing_price, status)
+             VALUES (?, ?, ?, 'pro', 'monthly', 0, 'active')",
+            [$tenantId, ($firstName ?: 'My') . "'s Community", $slug]
+        );
+
+        $this->syncFeatureFlags($webappId, 'pro');
+        $this->creditMonthlyAllowance($tenantId, $planConfig['credits']);
+        $this->db->execute("INSERT IGNORE INTO webapp_ai_settings (webapp_id) VALUES (?)", [$webappId]);
+
+        error_log("[Founders] Neuer Account angelegt: {$email} → Tenant #{$tenantId}, WebApp #{$webappId}, Subdomain {$slug}");
+    }
 
     // ═══ PLAN INFO ═══
     public function currentPlan(): void
