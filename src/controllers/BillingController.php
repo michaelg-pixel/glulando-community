@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Billing Controller v2.3
+ * glulando.de — Billing Controller v2.4
+ * v2.4: Preise auf aktuelles Abo-Modell (starter 69, pro 99, business 149, enterprise 199)
  * v2.3: revenue() — Transactions aus new_value JSON extrahieren, Lifetime Revenue aus Digistore-Payments, chart_30d
  * v2.2: + SpacePaymentService::dispatch fuer Space-Kaeufe via Stripe Webhook
  * v2.1: payout.paid Webhook
@@ -16,10 +17,10 @@ class BillingController
     private Database $db;
 
     private array $b2bPlans = [
-        'starter'    => ['price' => 199, 'yearly' => 1990, 'limit' => 250,  'credits' => 500],
-        'pro'        => ['price' => 299, 'yearly' => 2990, 'limit' => 500,  'credits' => 1500],
-        'business'   => ['price' => 399, 'yearly' => 3990, 'limit' => 750,  'credits' => 3000],
-        'enterprise' => ['price' => 0,   'yearly' => 0,    'limit' => 9999, 'credits' => 10000],
+        'starter'    => ['price' => 69,  'yearly' => 690,  'limit' => 250,  'credits' => 500],
+        'pro'        => ['price' => 99,  'yearly' => 990,  'limit' => 500,  'credits' => 1500],
+        'business'   => ['price' => 149, 'yearly' => 1490, 'limit' => 750,  'credits' => 3000],
+        'enterprise' => ['price' => 199, 'yearly' => 1990, 'limit' => 9999, 'credits' => 10000],
     ];
 
     private array $planFeatures = [
@@ -241,19 +242,15 @@ class BillingController
     // ═══ REVENUE (v2.3 — fixed) ═══
     public function revenue(): void
     {
-        // MRR + paying customers aus aktiven Abos
         $mrrRow = $this->db->queryOne("SELECT COALESCE(SUM(monthly_price_eur),0) AS s, COUNT(*) AS c FROM tenants WHERE subscription_status='active' AND monthly_price_eur>0");
         $mrr = (float)($mrrRow->s ?? 0);
         $payingCustomers = (int)($mrrRow->c ?? 0);
 
-        // Plan-Breakdown
         $planStats = $this->db->query("SELECT plan,plan_billing,subscription_status,COUNT(*) AS count,COALESCE(SUM(monthly_price_eur),0) AS plan_mrr FROM tenants WHERE status='active' GROUP BY plan,plan_billing,subscription_status");
 
-        // Tenant-Movement 30d
         $newTenants30d = (int)($this->db->queryOne("SELECT COUNT(*) AS cnt FROM tenants WHERE created_at>=DATE_SUB(NOW(),INTERVAL 30 DAY)")->cnt ?? 0);
         $churn30d      = (int)($this->db->queryOne("SELECT COUNT(*) AS cnt FROM tenants WHERE subscription_status='cancelled' AND created_at>=DATE_SUB(NOW(),INTERVAL 30 DAY)")->cnt ?? 0);
 
-        // Lifetime Revenue + Unique Customers aus Digistore-Payments
         $paymentRows = $this->db->query("SELECT created_at, new_value FROM audit_log WHERE action='digistore24_ipn' AND JSON_UNQUOTE(JSON_EXTRACT(new_value,'$.event')) IN ('payment','subscription_payment') ORDER BY created_at DESC LIMIT 2000");
         $lifetime = 0.0; $uniqueCustomers = [];
         foreach ($paymentRows as $r) {
@@ -264,7 +261,6 @@ class BillingController
             if ($email !== '') $uniqueCustomers[$email] = true;
         }
 
-        // Recent Transactions — JSON in PHP parsen
         $txRows = $this->db->query("SELECT created_at, action, new_value FROM audit_log WHERE action='digistore24_ipn' OR action='stripe_invoice.payment_succeeded' OR action='stripe_checkout.session.completed' ORDER BY created_at DESC LIMIT 20");
         $transactions = [];
         foreach ($txRows as $r) {
@@ -290,7 +286,6 @@ class BillingController
             ];
         }
 
-        // Chart: Revenue pro Tag (30d)
         $chartRows = $this->db->query("SELECT DATE(created_at) AS d, new_value FROM audit_log WHERE action='digistore24_ipn' AND created_at>=DATE_SUB(NOW(),INTERVAL 30 DAY)");
         $byDay = [];
         foreach ($chartRows as $r) {
