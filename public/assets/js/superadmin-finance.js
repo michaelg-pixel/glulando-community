@@ -1,9 +1,17 @@
 /**
- * glulando — SuperAdmin Finance v3.2
- * v3.2: Fix — H als Höhe überschrieb globalen H-Helper (JS-Error → Skeleton hing fest)
+ * glulando — SuperAdmin Finance v3.3
+ * v3.3: Fix — lokale fmtEur() statt nicht existierendem H.formatEur
+ * v3.2: Fix — H als Höhe überschrieb globalen H-Helper
  * v3.1: Revenue Chart (30d Sparkline)
  * Abhängig von: superadmin-core.js (PLANS, planBadge)
  */
+
+// Lokaler EUR-Formatter (H.formatEur existiert nicht im Helper)
+const fmtEur = (n) => {
+    const v = Number(n) || 0;
+    try { return v.toLocaleString('de-DE', { style: 'currency', currency: 'EUR', maximumFractionDigits: 2 }); }
+    catch (e) { return '€ ' + v.toFixed(2); }
+};
 
 // ═══════════════════════════════════════════════════
 // SUPERADMIN: VERTRAEGE
@@ -96,7 +104,7 @@ function renderRevenueChart(chart) {
     <div class="card mb-4">
       <div class="card-header flex justify-between items-center">
         <h3>Revenue letzte 30 Tage</h3>
-        <span class="text-sm text-muted">${H.formatEur(total)}</span>
+        <span class="text-sm text-muted">${fmtEur(total)}</span>
       </div>
       <div class="card-body" style="padding:8px 12px 12px;">
         <svg viewBox="0 0 ${W} ${CH}" preserveAspectRatio="none" style="width:100%;height:120px;display:block;">
@@ -132,9 +140,9 @@ async function PageSARevenue(_, el) {
 
     area.innerHTML = `
     <div class="kpi-grid mb-4">
-        <div class="card kpi-card"><div class="kpi-label">MRR</div><div class="kpi-value">${H.formatEur(data.mrr??0)}</div></div>
-        <div class="card kpi-card"><div class="kpi-label">ARR</div><div class="kpi-value">${H.formatEur(data.arr??0)}</div></div>
-        <div class="card kpi-card"><div class="kpi-label">Gesamtumsatz</div><div class="kpi-value">${H.formatEur(data.lifetime_revenue??data.total??0)}</div></div>
+        <div class="card kpi-card"><div class="kpi-label">MRR</div><div class="kpi-value">${fmtEur(data.mrr??0)}</div></div>
+        <div class="card kpi-card"><div class="kpi-label">ARR</div><div class="kpi-value">${fmtEur(data.arr??0)}</div></div>
+        <div class="card kpi-card"><div class="kpi-label">Gesamtumsatz</div><div class="kpi-value">${fmtEur(data.lifetime_revenue??data.total??0)}</div></div>
         <div class="card kpi-card"><div class="kpi-label">Kunden</div><div class="kpi-value">${data.total_customers??data.paying_customers??0}</div></div>
     </div>
     ${renderRevenueChart(chart)}
@@ -145,7 +153,7 @@ async function PageSARevenue(_, el) {
             <td class="text-sm">${t.created_at?new Date(t.created_at).toLocaleDateString('de-DE'):'-'}</td>
             <td><div class="font-semibold">${H.esc(t.tenant_name||'—')}</div>${t.email?`<div class="text-sm text-muted">${H.esc(t.email)}</div>`:''}</td>
             <td class="text-sm">${H.esc(t.plan||'—')}</td>
-            <td class="font-semibold">${H.formatEur(t.amount??0)}</td>
+            <td class="font-semibold">${fmtEur(t.amount??0)}</td>
             <td><span class="badge badge-${t.status==='completed'?'success':t.status==='pending'?'warning':t.status==='refunded'?'danger':'neutral'}">${t.status||'-'}</span></td>
         </tr>`).join('')||'<tr><td colspan="5" class="text-muted" style="text-align:center;padding:32px;">Keine Transaktionen</td></tr>'}</tbody>
     </table></div></div>`;
