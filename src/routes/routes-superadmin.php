@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando - SuperAdmin Routes v16.3
+ * glulando - SuperAdmin Routes v16.4
+ * v16.4: + DELETE /billing/transactions/{id} — manuelles Loeschen von Revenue-Eintraegen
  * v16.3: + GET /contracts/{id}/pdf (DSGVO-Vertragsnachweis als Druck-HTML)
  * v16.2: + /partners/{id}/clicks (Einzel-Klick-Log)
  * v16.1: + /partners/export.csv (DSGVO-Export)
@@ -129,6 +130,7 @@ return function ($router) {
         $r->get('/billing/revenue', [BillingController::class, 'revenue']);
         $r->post('/billing/activate', [BillingController::class, 'manualActivate']);
         $r->get('/billing/plans', [BillingController::class, 'availablePlans']);
+        $r->delete('/billing/transactions/{id}', [BillingController::class, 'deleteTransaction']);
 
         // Payouts
         $r->get('/payouts', [PayoutController::class, 'index']);
