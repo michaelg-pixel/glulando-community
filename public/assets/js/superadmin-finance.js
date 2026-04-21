@@ -1,6 +1,7 @@
 /**
- * glulando — SuperAdmin Finance v3.1
- * v3.1: Revenue Chart (30d Sparkline), robustere Field-Mappings aus v2.3 Backend
+ * glulando — SuperAdmin Finance v3.2
+ * v3.2: Fix — H als Höhe überschrieb globalen H-Helper (JS-Error → Skeleton hing fest)
+ * v3.1: Revenue Chart (30d Sparkline)
  * Abhängig von: superadmin-core.js (PLANS, planBadge)
  */
 
@@ -82,14 +83,14 @@ async function PageSACredits(_, el) {
 function renderRevenueChart(chart) {
     if (!Array.isArray(chart) || chart.length === 0) return '';
     const max = Math.max(1, ...chart.map(c => +c.amount || 0));
-    const W = 600, H = 120, P = 8;
+    const W = 600, CH = 120, P = 8;
     const step = (W - P * 2) / Math.max(1, chart.length - 1);
     const pts = chart.map((c, i) => {
         const x = P + i * step;
-        const y = H - P - ((+c.amount || 0) / max) * (H - P * 2);
+        const y = CH - P - ((+c.amount || 0) / max) * (CH - P * 2);
         return `${x.toFixed(1)},${y.toFixed(1)}`;
     }).join(' ');
-    const area = `${P},${H - P} ${pts} ${(P + (chart.length - 1) * step).toFixed(1)},${H - P}`;
+    const polyArea = `${P},${CH - P} ${pts} ${(P + (chart.length - 1) * step).toFixed(1)},${CH - P}`;
     const total = chart.reduce((s, c) => s + (+c.amount || 0), 0);
     return `
     <div class="card mb-4">
@@ -98,14 +99,14 @@ function renderRevenueChart(chart) {
         <span class="text-sm text-muted">${H.formatEur(total)}</span>
       </div>
       <div class="card-body" style="padding:8px 12px 12px;">
-        <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" style="width:100%;height:120px;display:block;">
+        <svg viewBox="0 0 ${W} ${CH}" preserveAspectRatio="none" style="width:100%;height:120px;display:block;">
           <defs>
             <linearGradient id="rvGrad" x1="0" y1="0" x2="0" y2="1">
               <stop offset="0%" stop-color="#10B981" stop-opacity="0.35"/>
               <stop offset="100%" stop-color="#10B981" stop-opacity="0"/>
             </linearGradient>
           </defs>
-          <polygon points="${area}" fill="url(#rvGrad)"/>
+          <polygon points="${polyArea}" fill="url(#rvGrad)"/>
           <polyline points="${pts}" fill="none" stroke="#10B981" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
         </svg>
       </div>
@@ -115,9 +116,15 @@ function renderRevenueChart(chart) {
 async function PageSARevenue(_, el) {
     Layout.setTitle('Revenue');
     el.innerHTML = '<h1 class="page-title">💵 Revenue Dashboard</h1><div id="sa-revenue"><div class="skeleton" style="height:400px"></div></div>';
-    const data = await API.get('/superadmin/billing/revenue');
     const area = document.getElementById('sa-revenue');
 
+    let data;
+    try {
+        data = await API.get('/superadmin/billing/revenue');
+    } catch (e) {
+        area.innerHTML = `<div class="empty-state"><div class="icon">⚠️</div><h3>Revenue-Daten konnten nicht geladen werden</h3><p class="text-sm text-muted">${H.esc(e?.message || 'Fehler beim Abruf')}</p></div>`;
+        return;
+    }
     if (!data) { area.innerHTML = '<div class="empty-state"><div class="icon">💵</div><h3>Revenue-Daten nicht verfuegbar</h3></div>'; return; }
 
     const tx = data.transactions || data.recent_transactions || [];
