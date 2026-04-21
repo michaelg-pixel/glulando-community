@@ -1,10 +1,20 @@
+<?php
+// v1.1: Gate-Mode Support fuer /magnodesign Sub-Affiliate Recruitment.
+// Wenn $magnodesignMode=true gesetzt ist (via index.php), wird ein Gate-Overlay
+// angezeigt, das zum DS24-Empfehlungslink des werbenden Partners fuehrt.
+// Nach Klick (oder Skip) wird localStorage gesetzt und der komplette Partner-
+// Content freigeschaltet. Im Normalbetrieb (/partner) aendert sich nichts.
+$magnodesignMode        = $magnodesignMode        ?? false;
+$magnodesignDs24Link    = $magnodesignDs24Link    ?? '#';
+$magnodesignPartnerName = $magnodesignPartnerName ?? 'Dein Partner';
+?>
 <!DOCTYPE html>
 <html lang="de">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
-<title>Partner werden &mdash; Glulando</title>
+<title><?= $magnodesignMode ? 'Eingeladen von ' . htmlspecialchars($magnodesignPartnerName) . ' &mdash; Glulando' : 'Partner werden &mdash; Glulando' ?></title>
 <link rel="icon" href="/favicon.ico">
 <style>
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;margin:0;padding:0}
@@ -150,9 +160,62 @@ footer a{margin:0 4px}
 .t-txt small{display:block;color:#999;font-size:10.5px;margin-top:1px;font-weight:500}
 @media(min-width:600px){.cookie-wrap{flex-direction:row;align-items:center}.cookie p{flex:1}.cookie-btns{width:auto}.cookie-btns button{padding:10px 22px;flex:initial}}
 @media(max-width:400px){.stats{grid-template-columns:1fr 1fr}.stats .stat:last-child{grid-column:span 2}h1{font-size:26px}.upsell-r strong{font-size:15px}.upsell-r{min-width:78px}.toast{left:12px;right:12px;max-width:none;bottom:12px}.cd-c strong{font-size:19px}}
+/* v1.1: Magnodesign Gate-Overlay */
+body.gate-on{overflow:hidden;height:100vh}
+body.gate-on .hdr,body.gate-on .wrap,body.gate-on footer,body.gate-on .toast,body.gate-on .cookie{filter:blur(8px);pointer-events:none;opacity:.35;user-select:none}
+.gate{position:fixed;inset:0;background:rgba(15,15,15,.92);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);z-index:1000;display:flex;align-items:center;justify-content:center;padding:20px;overflow-y:auto;animation:gateFadeIn .35s ease}
+@keyframes gateFadeIn{from{opacity:0}to{opacity:1}}
+.gate-card{max-width:460px;width:100%;background:#161616;border:1px solid #2e2e2e;border-radius:18px;padding:30px 22px;text-align:center;box-shadow:0 24px 60px rgba(0,0,0,.6),0 0 0 1px #e8c97a18;margin:auto}
+.g-logo{width:54px;height:54px;background:#e8c97a;border-radius:12px;display:inline-flex;align-items:center;justify-content:center;font-weight:900;font-size:26px;color:#0f0f0f;margin-bottom:14px}
+.g-pretitle{font-size:11px;font-weight:800;color:#e8c97a;letter-spacing:1.3px;text-transform:uppercase;margin-bottom:8px}
+.gate-card h2{font-size:24px;font-weight:900;line-height:1.2;margin-bottom:10px;color:#f0ede8;letter-spacing:-.3px}
+.gate-card h2 span{color:#e8c97a}
+.g-sub{font-size:13.5px;color:#c0c0c0;line-height:1.55;margin-bottom:20px}
+.g-sub b{color:#f0ede8;font-weight:700}
+.gate-steps{text-align:left;background:#0f0f0f;border:1px solid #2e2e2e;border-radius:12px;padding:12px 14px;margin-bottom:18px}
+.gate-step{display:flex;gap:11px;align-items:flex-start;padding:7px 0;font-size:12.5px;color:#b4b4b4;line-height:1.5}
+.gate-step b{color:#f0ede8;display:block;margin-bottom:1px;font-size:13px;font-weight:700}
+.gate-step-num{width:20px;height:20px;border-radius:50%;background:#e8c97a;color:#0f0f0f;font-size:11px;font-weight:900;display:flex;align-items:center;justify-content:center;flex-shrink:0;margin-top:2px}
+.gate-btn{display:block;width:100%;padding:15px;background:#e8c97a;color:#0f0f0f;font-size:15px;font-weight:800;border:none;border-radius:12px;cursor:pointer;text-decoration:none;text-align:center;margin-bottom:8px;letter-spacing:.2px;transition:opacity .15s}
+.gate-btn:hover{opacity:.9}
+.gate-skip{background:none;border:none;color:#888;font-size:12px;cursor:pointer;padding:8px;text-decoration:underline;text-underline-offset:3px}
+.gate-skip:hover{color:#b4b4b4}
+.gate-note{font-size:11px;color:#777;margin-top:12px;line-height:1.5}
 </style>
 </head>
-<body>
+<body<?= $magnodesignMode ? ' class="gate-prep"' : '' ?>>
+
+<?php if ($magnodesignMode): ?>
+<div class="gate" id="gate" style="display:none">
+  <div class="gate-card">
+    <div class="g-logo">G</div>
+    <div class="g-pretitle">Eingeladen von <?= htmlspecialchars($magnodesignPartnerName) ?></div>
+    <h2>Werde Affiliate-Partner.<br><span>30% Provision &mdash; lebenslang.</span></h2>
+    <p class="g-sub">Du wurdest von <b><?= htmlspecialchars($magnodesignPartnerName) ?></b> eingeladen. Verkn&uuml;pfe dich in 30&nbsp;Sekunden mit Digistore24 &mdash; dann schalten wir dir die komplette Partnerseite frei.</p>
+    <div class="gate-steps">
+      <div class="gate-step"><div class="gate-step-num">1</div><div><b>Klick auf den Button unten</b>&Ouml;ffnet Digistore24 im neuen Tab. Einloggen (oder kostenlos registrieren) &mdash; fertig.</div></div>
+      <div class="gate-step"><div class="gate-step-num">2</div><div><b>Zur&uuml;ck zu dieser Seite</b>Die komplette Partnerseite wird automatisch freigeschaltet.</div></div>
+    </div>
+    <a href="<?= htmlspecialchars($magnodesignDs24Link) ?>" target="_blank" rel="noopener" class="gate-btn" onclick="unlockGate()">Jetzt bei Digistore24 verkn&uuml;pfen &rarr;</a>
+    <button type="button" class="gate-skip" onclick="unlockGate()">Schon erledigt &mdash; weiter zur Seite</button>
+    <p class="gate-note">Der Klick ist n&ouml;tig, damit <?= htmlspecialchars($magnodesignPartnerName) ?> seine Empfehlungsprovision erh&auml;lt.</p>
+  </div>
+</div>
+<script>
+(function(){
+  try{
+    if(localStorage.getItem('magnodesign_unlocked')==='1')return;
+    document.body.classList.add('gate-on');
+    var g=document.getElementById('gate');if(g)g.style.display='flex';
+  }catch(e){}
+})();
+function unlockGate(){
+  try{localStorage.setItem('magnodesign_unlocked','1');}catch(e){}
+  var g=document.getElementById('gate');
+  if(g){g.style.transition='opacity .3s';g.style.opacity='0';setTimeout(function(){g.style.display='none';document.body.classList.remove('gate-on');},320);}
+}
+</script>
+<?php endif; ?>
 
 <div class="hdr">
   <div class="logo-mark">G</div>
