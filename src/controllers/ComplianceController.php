@@ -1,21 +1,10 @@
 <?php
 /**
- * glulando.de — Compliance Controller v1.1
+ * glulando.de — Compliance Controller v1.2
+ * v1.2: legalPage() checkt zuerst landing_pages (slug=legal-{type}, published)
+ *       → Admin kann Legal-Seiten jetzt im Page Builder gestalten.
  * v1.1: + ai_disclosure als consent_type (EU AI Act Art. 50)
  * Block 16 (Phase 8): DSGVO-Compliance, Legal Pages, Cookie-Consent, Daten-Export/L\u{00f6}schung.
- *
- * \u{00d6}ffentliche Endpunkte (4):
- * - GET    /legal/{type}                  -> Legal-Page anzeigen
- * - POST   /cookie-consent                -> Cookie-Einwilligung speichern
- * - GET    /email/confirm/{token}          -> Double-Opt-In best\u{00e4}tigen
- * - GET    /launch/health                  -> System-Health-Check
- *
- * Member-Endpunkte (5):
- * - GET    /privacy/my-data               -> Eigene Daten exportieren (DSGVO Art.20)
- * - POST   /privacy/delete-request        -> Datenl\u{00f6}schung beantragen (DSGVO Art.17)
- * - GET    /privacy/delete-status          -> Status der L\u{00f6}schanfrage
- * - GET    /privacy/consents              -> Eigene Einwilligungen einsehen
- * - POST   /privacy/consents              -> Einwilligung erteilen/widerrufen
  */
 
 namespace Glulando\Controllers;
@@ -37,8 +26,31 @@ class ComplianceController
         $validTypes = ['impressum', 'datenschutz', 'agb', 'avv', 'widerrufsbelehrung'];
         if (!in_array($type, $validTypes)) { Response::error('Ung\u{00fc}ltiger Seitentyp.', 404); return; }
         $webappId = $GLOBALS['webapp_id'] ?? null;
+
+        // v1.2: Priorität 1 — im Page Builder gestaltete Legal-Seite (landing_pages)
+        if ($webappId) {
+            $lp = $this->db->queryOne(
+                "SELECT title, body_html, updated_at FROM landing_pages
+                 WHERE webapp_id = ? AND slug = ? AND status = 'published' AND body_html IS NOT NULL AND body_html <> ''
+                 LIMIT 1",
+                [$webappId, 'legal-' . $type]
+            );
+            if ($lp && !empty($lp->body_html)) {
+                Response::success([
+                    'type'       => $type,
+                    'title'      => $lp->title ?: ucfirst($type),
+                    'content'    => $lp->body_html,
+                    'version'    => 'builder',
+                    'updated_at' => $lp->updated_at,
+                ]);
+                return;
+            }
+        }
+
+        // Priorität 2 — eigener HTML-Text in legal_pages
         $page = null;
         if ($webappId) { $result = $this->db->query("SELECT title, content, version, updated_at FROM legal_pages WHERE webapp_id = ? AND page_type = ? AND published = TRUE", [$webappId, $type]); if (!empty($result)) $page = $result[0]; }
+        // Priorität 3 — Plattform-Default
         if (!$page) { $result = $this->db->query("SELECT title, content, version, updated_at FROM legal_pages WHERE webapp_id IS NULL AND page_type = ? AND published = TRUE", [$type]); if (!empty($result)) $page = $result[0]; }
         if (!$page) { Response::error('Seite nicht gefunden.', 404); return; }
         Response::success(['type' => $type, 'title' => $page->title, 'content' => $page->content, 'version' => $page->version, 'updated_at' => $page->updated_at]);
