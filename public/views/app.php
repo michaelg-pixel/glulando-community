@@ -93,10 +93,10 @@
     })();
     </script>
     <script>
-    // Cache-Reset v6 (21.04.2026): HARTER Reset — caches + SW-unregister + forced reload
+    // Cache-Reset v7 (21.04.2026): HARTER Reset — caches + SW-unregister + forced reload
     // Jeder Browser triggert diesen Block genau EINMAL beim Bump von gl_cache_v.
     (function(){
-        var CV = 'gl-v6';
+        var CV = 'gl-v7';
         if (localStorage.getItem('gl_cache_v') === CV) return;
 
         localStorage.setItem('gl_cache_v', CV);
