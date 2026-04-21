@@ -1,21 +1,24 @@
 /**
- * glulando — Admin Legal Accept + Login-Gate Patch v1.1
+ * glulando — Admin Legal Accept + Login-Gate Patch v1.2
  *
- * v1.1: FIX Timing (Retry bis State.user geladen) + FIX role-Check
- *       (auch superadmin sieht den Banner auf /admin/* Routen — DSGVO fuer eigenen Tenant)
+ * v1.2: ROBUSTNESS — direkter fetch() statt API.get (API-Wrapper kann format aendern)
+ *       + console.info Debug-Logs (ohne DevTools-Panik fuer User)
+ *       + sessionStorage-Flag nur wenn erfolgreich gecheckt (nicht bei Timing-Fail)
+ *       + State.user Fallback auf mehrere Quellen
+ * v1.1: Retry bis State.user da + role superadmin zugelassen
+ * v1.0: Initial
  *
- * 2 Funktionen in einem Patch:
- *  1) Accept-Button in der AVV-Karte auf /admin/legal (wenn noch nicht signiert)
- *  2) Login-Gate: Admin/Superadmin ohne AVV sieht Banner auf /admin/* (1x pro Session)
- *
- * Backend: POST /api/v1/admin/legal/accept
- * Load-Order: NACH admin-legal-wizard.js (siehe scripts.json)
+ * Backend: POST /api/v1/admin/legal/accept, GET /api/v1/admin/legal/status
  */
 (function () {
   'use strict';
 
   var SESSION_KEY = 'gl_avv_gate_shown_v1';
-  var ACCEPTED_KEY = 'gl_avv_accepted_v1';
+  var LOG = function () {
+    try { console.info.apply(console, ['[AVV-Gate]'].concat([].slice.call(arguments))); } catch (e) {}
+  };
+
+  LOG('patch loaded v1.2');
 
   // ============================================================
   // PART A: Accept-Button auf /admin/legal
@@ -25,8 +28,7 @@
     var btn = document.getElementById('avv-open');
     if (!btn) return null;
     var card = btn.closest('.card');
-    if (!card) return null;
-    if (card.dataset.glAvvInjected === '1') return null;
+    if (!card || card.dataset.glAvvInjected === '1') return null;
     return card;
   }
 
@@ -45,8 +47,7 @@
     if (isAvvSigned(card)) return;
 
     var openBtn = card.querySelector('#avv-open');
-    if (!openBtn) return;
-    var actions = openBtn.parentElement;
+    var actions = openBtn && openBtn.parentElement;
     if (!actions) return;
 
     openBtn.classList.remove('flex-1');
@@ -62,82 +63,61 @@
     actions.appendChild(btn);
 
     var hint = document.createElement('div');
-    hint.className = 'text-sm text-muted';
     hint.style.cssText = 'margin-top:10px;padding:8px 10px;background:#fef3c7;border-radius:6px;font-size:12px;line-height:1.5;color:#92400e;';
     hint.innerHTML = '\u26A0\uFE0F Bitte AVV pr\u00fcfen (\u201eAVV \u00f6ffnen\u201c) und anschlie\u00dfend verbindlich akzeptieren \u2014 DSGVO-Pflicht nach Art. 28.';
     card.querySelector('.card-body').appendChild(hint);
+    LOG('accept button injected');
+  }
+
+  function apiCall(method, url, body) {
+    var token = (window.State && window.State.token) || localStorage.getItem('gl_token') || localStorage.getItem('access_token') || '';
+    var opts = {
+      method: method,
+      credentials: 'include',
+      headers: { 'Accept': 'application/json', 'Authorization': 'Bearer ' + token }
+    };
+    if (body) { opts.headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(body); }
+    return fetch('/api/v1' + url, opts).then(function (r) {
+      return r.json().catch(function () { return null; }).then(function (j) { return { ok: r.ok, status: r.status, body: j }; });
+    });
   }
 
   function onAcceptClick(ev) {
     var btn = ev.currentTarget;
     if (btn.disabled) return;
-
     if (typeof confirm === 'function') {
-      var ok = confirm(
-        'Mit Klick auf OK akzeptierst du verbindlich den Auftragsverarbeitungsvertrag (AVV) nach Art. 28 DSGVO mit Glulando.\n\n' +
-        'Deine Zustimmung wird mit Zeitstempel, IP-Adresse und Version dokumentiert.'
-      );
-      if (!ok) return;
+      if (!confirm('Mit Klick auf OK akzeptierst du verbindlich den Auftragsverarbeitungsvertrag (AVV) nach Art. 28 DSGVO mit Glulando.\n\nDeine Zustimmung wird mit Zeitstempel, IP-Adresse und Version dokumentiert.')) return;
     }
-
     btn.disabled = true;
-    var origText = btn.innerHTML;
+    var orig = btn.innerHTML;
     btn.innerHTML = '\u23f3 Speichere\u2026';
 
-    var API = window.API;
-    var Toast = window.Toast;
-    var Router = window.Router;
-
-    var done = function (ok, msg) {
+    apiCall('POST', '/admin/legal/accept', { version: '1.0' }).then(function (res) {
       btn.disabled = false;
-      btn.innerHTML = origText;
+      btn.innerHTML = orig;
+      var ok = res.ok && res.body && res.body.success !== false;
       if (ok) {
-        try { sessionStorage.setItem(ACCEPTED_KEY, '1'); } catch (e) {}
-        var bar = document.getElementById('avv-gate-banner');
-        if (bar) bar.remove();
-        var sp = document.getElementById('avv-gate-spacer');
-        if (sp) sp.remove();
-        if (Toast && Toast.success) Toast.success(msg || 'AVV akzeptiert \u2014 danke!');
-        else alert(msg || 'AVV akzeptiert \u2014 danke!');
+        var bar = document.getElementById('avv-gate-banner'); if (bar) bar.remove();
+        var sp = document.getElementById('avv-gate-spacer'); if (sp) sp.remove();
+        if (window.Toast && window.Toast.success) window.Toast.success('AVV akzeptiert \u2014 danke!');
+        else alert('AVV akzeptiert \u2014 danke!');
         setTimeout(function () {
-          if (Router && Router.navigate) Router.navigate('/admin/legal');
+          if (window.Router && window.Router.navigate) window.Router.navigate('/admin/legal');
           else location.reload();
         }, 400);
       } else {
-        if (Toast && Toast.error) Toast.error(msg || 'Fehler beim Speichern');
-        else alert(msg || 'Fehler beim Speichern');
+        var msg = (res.body && (res.body.message || res.body.error)) || ('Fehler (HTTP ' + res.status + ')');
+        if (window.Toast && window.Toast.error) window.Toast.error(msg); else alert(msg);
       }
-    };
-
-    if (API && API.post) {
-      API.post('/admin/legal/accept', { version: '1.0' })
-        .then(function () { done(true); })
-        .catch(function (err) { done(false, (err && err.message) || 'Fehler beim Speichern'); });
-    } else {
-      var token = (window.State && window.State.token) || localStorage.getItem('gl_token') || '';
-      fetch('/api/v1/admin/legal/accept', {
-        method: 'POST',
-        credentials: 'include',
-        headers: {
-          'Content-Type': 'application/json',
-          'Accept': 'application/json',
-          'Authorization': 'Bearer ' + token
-        },
-        body: JSON.stringify({ version: '1.0' })
-      })
-        .then(function (r) { return r.json().catch(function () { return null; }).then(function (j) { return { ok: r.ok, body: j }; }); })
-        .then(function (res) { done(res.ok && res.body && res.body.success !== false); })
-        .catch(function () { done(false, 'Netzwerkfehler'); });
-    }
-  }
-
-  function watchForAvvCard() {
-    if (location.pathname !== '/admin/legal') return;
-    injectAcceptButton();
+    }).catch(function () {
+      btn.disabled = false;
+      btn.innerHTML = orig;
+      alert('Netzwerkfehler beim Speichern');
+    });
   }
 
   // ============================================================
-  // PART B: Login-Gate fuer Admins/Superadmins ohne AVV
+  // PART B: Login-Gate
   // ============================================================
 
   function isOnAdminRoute() {
@@ -148,47 +128,54 @@
     return true;
   }
 
-  function hasEligibleRole() {
-    var user = (window.State && window.State.user) || null;
-    if (!user) return null; // "unknown yet" \u2014 retry later
-    var role = user.role || '';
-    // v1.1: Auch superadmin sieht den Banner \u2014 er hat einen eigenen Tenant ohne AVV
+  function getRole() {
+    var u = (window.State && window.State.user) || window.currentUser || null;
+    if (!u) return null;
+    return u.role || '';
+  }
+
+  function isEligible() {
+    var role = getRole();
+    if (role === null) return null; // unknown
     return role === 'admin' || role === 'superadmin';
   }
 
-  var gateCheckInFlight = false;
+  var gateChecked = false;
+  var gateInFlight = false;
 
   function checkAvvGate() {
-    if (!isOnAdminRoute()) return;
-    try { if (sessionStorage.getItem(SESSION_KEY) === '1') return; } catch (e) {}
+    if (gateChecked) return;
+    if (!isOnAdminRoute()) { LOG('skip: not admin route', location.pathname); return; }
     if (document.getElementById('avv-gate-banner')) return;
-    if (gateCheckInFlight) return;
+    if (gateInFlight) return;
 
-    var eligible = hasEligibleRole();
-    if (eligible === null) return; // State noch nicht geladen \u2014 Retry-Loop kuemmert sich
-    if (!eligible) {
-      try { sessionStorage.setItem(SESSION_KEY, '1'); } catch (e) {}
-      return;
-    }
+    var eligible = isEligible();
+    if (eligible === null) { LOG('waiting for State.user\u2026'); return; }
+    if (!eligible) { LOG('skip: role=', getRole()); gateChecked = true; return; }
 
-    var API = window.API;
-    if (!API || !API.get) return;
+    gateInFlight = true;
+    LOG('fetching /admin/legal/status\u2026');
+    apiCall('GET', '/admin/legal/status').then(function (res) {
+      gateInFlight = false;
+      gateChecked = true;
+      LOG('status response:', res.status, res.body);
 
-    gateCheckInFlight = true;
-    API.get('/admin/legal/status').then(function (res) {
-      gateCheckInFlight = false;
-      try { sessionStorage.setItem(SESSION_KEY, '1'); } catch (e) {}
-      // Response kann entweder direkt das data-objekt sein oder {data: {...}}
-      var data = (res && res.data) ? res.data : res;
-      var contracts = (data && data.contracts) || [];
+      // Response-Format: { success, data: { contracts: [...], ... } } ODER direkt { contracts: [...] }
+      var payload = null;
+      if (res.body) payload = res.body.data || res.body;
+      var contracts = (payload && payload.contracts) || [];
+      LOG('contracts found:', contracts.length, contracts);
+
       var hasAvv = false;
       for (var i = 0; i < contracts.length; i++) {
         if (contracts[i].type === 'data_processing') { hasAvv = true; break; }
       }
-      if (hasAvv) return;
+      if (hasAvv) { LOG('AVV signed \u2014 no banner'); return; }
+      LOG('NO AVV \u2014 showing banner');
       showGateBanner();
-    }).catch(function () {
-      gateCheckInFlight = false;
+    }).catch(function (e) {
+      gateInFlight = false;
+      LOG('status fetch failed', e);
     });
   }
 
@@ -196,13 +183,7 @@
     if (document.getElementById('avv-gate-banner')) return;
     var bar = document.createElement('div');
     bar.id = 'avv-gate-banner';
-    bar.style.cssText = [
-      'position:fixed', 'top:0', 'left:0', 'right:0', 'z-index:99998',
-      'background:linear-gradient(90deg,#f59e0b,#d97706)', 'color:#fff',
-      'padding:12px 16px', 'box-shadow:0 2px 12px rgba(0,0,0,.15)',
-      'font-size:14px', 'line-height:1.45', 'display:flex',
-      'align-items:center', 'justify-content:center', 'gap:12px', 'flex-wrap:wrap'
-    ].join(';');
+    bar.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:99998;background:linear-gradient(90deg,#f59e0b,#d97706);color:#fff;padding:12px 16px;box-shadow:0 2px 12px rgba(0,0,0,.15);font-size:14px;line-height:1.45;display:flex;align-items:center;justify-content:center;gap:12px;flex-wrap:wrap;';
     bar.innerHTML =
       '<span style="font-size:18px;">\u26A0\uFE0F</span>' +
       '<span><strong>AVV-Vertrag noch offen</strong> \u2014 aus DSGVO-Gr\u00fcnden musst du den Auftragsverarbeitungsvertrag akzeptieren.</span>' +
@@ -216,74 +197,60 @@
     });
     document.getElementById('avv-gate-close').addEventListener('click', function () {
       bar.remove();
-      var s = document.getElementById('avv-gate-spacer');
-      if (s) s.remove();
+      var s = document.getElementById('avv-gate-spacer'); if (s) s.remove();
     });
 
     try {
-      var spacer = document.createElement('div');
-      spacer.id = 'avv-gate-spacer';
-      spacer.style.height = '56px';
-      document.body.insertBefore(spacer, document.body.firstChild);
+      var sp = document.createElement('div');
+      sp.id = 'avv-gate-spacer';
+      sp.style.height = '56px';
+      document.body.insertBefore(sp, document.body.firstChild);
     } catch (e) {}
   }
 
   // ============================================================
-  // INIT \u2014 mit Retry bis State.user verfuegbar
+  // INIT \u2014 Polling bis State.user da ist ODER 20s vorbei
   // ============================================================
 
-  function init() {
-    watchForAvvCard();
+  function tick() {
+    if (location.pathname === '/admin/legal') injectAcceptButton();
     checkAvvGate();
+  }
 
-    // Retry alle 800ms bis State.user da ist ODER 15s vorbei sind
-    var retries = 0;
-    var readyPoll = setInterval(function () {
-      retries++;
-      watchForAvvCard();
-      var eligible = hasEligibleRole();
-      if (eligible !== null) {
-        checkAvvGate();
-        // Wenn schon gecheckt ODER Banner schon da ODER nicht eligible \u2192 stop
-        var done = false;
-        try { done = sessionStorage.getItem(SESSION_KEY) === '1'; } catch (e) {}
-        if (done || document.getElementById('avv-gate-banner') || !eligible) {
-          clearInterval(readyPoll);
-        }
-      }
-      if (retries > 20) clearInterval(readyPoll); // ~16s Abbruch
+  function init() {
+    LOG('init, pathname=', location.pathname);
+    tick();
+    var n = 0;
+    var poll = setInterval(function () {
+      n++;
+      tick();
+      if (gateChecked || n > 25) clearInterval(poll);
     }, 800);
 
-    window.addEventListener('popstate', function () {
-      setTimeout(function () { watchForAvvCard(); checkAvvGate(); }, 150);
-    });
+    window.addEventListener('popstate', function () { setTimeout(tick, 150); });
+
+    var lastPath = location.pathname;
+    setInterval(function () {
+      if (location.pathname !== lastPath) {
+        lastPath = location.pathname;
+        setTimeout(tick, 200);
+      }
+    }, 400);
   }
 
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', init);
-  } else {
-    init();
-  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+  else init();
 
-  // Path-Wechsel innerhalb SPA
-  var lastPath = location.pathname;
-  setInterval(function () {
-    if (location.pathname !== lastPath) {
-      lastPath = location.pathname;
-      setTimeout(function () { watchForAvvCard(); checkAvvGate(); }, 200);
-    }
-  }, 400);
-
-  // Debug-Hook \u2014 im Browser-Console: window._avvGateDebug()
+  // Debug: in Console `_avvGateDebug()` aufrufen
   window._avvGateDebug = function () {
     var u = (window.State && window.State.user) || null;
-    console.log('[AVV-Gate] State.user:', u);
-    console.log('[AVV-Gate] pathname:', location.pathname);
-    console.log('[AVV-Gate] isOnAdminRoute:', isOnAdminRoute());
-    console.log('[AVV-Gate] hasEligibleRole:', hasEligibleRole());
-    try { console.log('[AVV-Gate] sessionStorage flag:', sessionStorage.getItem(SESSION_KEY)); } catch (e) {}
-    try { sessionStorage.removeItem(SESSION_KEY); console.log('[AVV-Gate] flag cleared \u2014 running checkAvvGate()...'); } catch (e) {}
+    console.log('[AVV-Gate DEBUG]', {
+      'State.user': u, 'role': getRole(), 'pathname': location.pathname,
+      'isOnAdminRoute': isOnAdminRoute(), 'isEligible': isEligible(),
+      'gateChecked': gateChecked, 'banner': !!document.getElementById('avv-gate-banner')
+    });
+    gateChecked = false;
+    try { sessionStorage.removeItem(SESSION_KEY); } catch (e) {}
     checkAvvGate();
   };
-
 })();
