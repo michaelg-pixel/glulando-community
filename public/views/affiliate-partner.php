@@ -167,11 +167,9 @@ body.gate-on .hdr,body.gate-on .wrap,body.gate-on footer,body.gate-on .toast,bod
 @keyframes gateFadeIn{from{opacity:0}to{opacity:1}}
 .gate-card{max-width:460px;width:100%;background:#161616;border:1px solid #2e2e2e;border-radius:18px;padding:30px 22px;text-align:center;box-shadow:0 24px 60px rgba(0,0,0,.6),0 0 0 1px #e8c97a18;margin:auto}
 .g-logo{width:54px;height:54px;background:#e8c97a;border-radius:12px;display:inline-flex;align-items:center;justify-content:center;font-weight:900;font-size:26px;color:#0f0f0f;margin-bottom:14px}
-.g-pretitle{font-size:11px;font-weight:800;color:#e8c97a;letter-spacing:1.3px;text-transform:uppercase;margin-bottom:8px}
 .gate-card h2{font-size:24px;font-weight:900;line-height:1.2;margin-bottom:10px;color:#f0ede8;letter-spacing:-.3px}
 .gate-card h2 span{color:#e8c97a}
 .g-sub{font-size:13.5px;color:#c0c0c0;line-height:1.55;margin-bottom:20px}
-.g-sub b{color:#f0ede8;font-weight:700}
 .gate-steps{text-align:left;background:#0f0f0f;border:1px solid #2e2e2e;border-radius:12px;padding:12px 14px;margin-bottom:18px}
 .gate-step{display:flex;gap:11px;align-items:flex-start;padding:7px 0;font-size:12.5px;color:#b4b4b4;line-height:1.5}
 .gate-step b{color:#f0ede8;display:block;margin-bottom:1px;font-size:13px;font-weight:700}
@@ -180,7 +178,6 @@ body.gate-on .hdr,body.gate-on .wrap,body.gate-on footer,body.gate-on .toast,bod
 .gate-btn:hover{opacity:.9}
 .gate-skip{background:none;border:none;color:#888;font-size:12px;cursor:pointer;padding:8px;text-decoration:underline;text-underline-offset:3px}
 .gate-skip:hover{color:#b4b4b4}
-.gate-note{font-size:11px;color:#777;margin-top:12px;line-height:1.5}
 </style>
 </head>
 <body<?= $magnodesignMode ? ' class="gate-prep"' : '' ?>>
@@ -189,16 +186,14 @@ body.gate-on .hdr,body.gate-on .wrap,body.gate-on footer,body.gate-on .toast,bod
 <div class="gate" id="gate" style="display:none">
   <div class="gate-card">
     <div class="g-logo">G</div>
-    <div class="g-pretitle">Eingeladen von <?= htmlspecialchars($magnodesignPartnerName) ?></div>
     <h2>Werde Affiliate-Partner.<br><span>30% Provision &mdash; lebenslang.</span></h2>
-    <p class="g-sub">Du wurdest von <b><?= htmlspecialchars($magnodesignPartnerName) ?></b> eingeladen. Verkn&uuml;pfe dich in 30&nbsp;Sekunden mit Digistore24 &mdash; dann schalten wir dir die komplette Partnerseite frei.</p>
+    <p class="g-sub">Verkn&uuml;pfe dich in 30&nbsp;Sekunden mit Digistore24 &mdash; dann schalten wir dir die komplette Partnerseite frei.</p>
     <div class="gate-steps">
       <div class="gate-step"><div class="gate-step-num">1</div><div><b>Klick auf den Button unten</b>&Ouml;ffnet Digistore24 im neuen Tab. Einloggen (oder kostenlos registrieren) &mdash; fertig.</div></div>
       <div class="gate-step"><div class="gate-step-num">2</div><div><b>Zur&uuml;ck zu dieser Seite</b>Die komplette Partnerseite wird automatisch freigeschaltet.</div></div>
     </div>
     <a href="<?= htmlspecialchars($magnodesignDs24Link) ?>" target="_blank" rel="noopener" class="gate-btn" onclick="unlockGate()">Jetzt bei Digistore24 verkn&uuml;pfen &rarr;</a>
     <button type="button" class="gate-skip" onclick="unlockGate()">Schon erledigt &mdash; weiter zur Seite</button>
-    <p class="gate-note">Der Klick ist n&ouml;tig, damit <?= htmlspecialchars($magnodesignPartnerName) ?> seine Empfehlungsprovision erh&auml;lt.</p>
   </div>
 </div>
 <script>
