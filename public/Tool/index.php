@@ -66,16 +66,16 @@
   .nav-tab.active { background: var(--card); color: var(--accent); border: 1px solid rgba(0,229,255,0.3); }
 
   /* USER SWITCHER */
-  .user-bar {
-    display: flex; gap: 8px; align-items: center;
-  }
+  .user-bar { display: flex; gap: 8px; align-items: center; }
   .user-btn {
     display: flex; align-items: center; gap: 8px;
     padding: 7px 14px; border-radius: 20px; border: 1px solid var(--border);
     background: var(--card); cursor: pointer; font-size: 13px; color: var(--muted);
     transition: all .2s; font-family: inherit;
   }
-  .user-btn.active { border-color: var(--accent); color: var(--accent); }
+  /* FIX #5: separate active colors per user */
+  .u1.active { border-color: var(--accent); color: var(--accent); }
+  .u2.active { border-color: var(--accent2); color: var(--accent2); }
   .user-avatar {
     width: 26px; height: 26px; border-radius: 50%;
     display: flex; align-items: center; justify-content: center;
@@ -87,20 +87,16 @@
   /* MAIN */
   main { position: relative; z-index: 1; max-width: 1100px; margin: 0 auto; padding: 32px 24px; }
 
-  /* SECTION TITLES */
   h2 { font-family: 'Bebas Neue', sans-serif; font-size: 36px; letter-spacing: 2px; margin-bottom: 8px; }
   h3 { font-size: 15px; font-weight: 500; color: var(--muted); margin-bottom: 24px; }
 
-  /* PAGES */
   .page { display: none; }
   .page.active { display: block; animation: fadeIn .3s ease; }
   @keyframes fadeIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
 
-  /* SETTINGS PAGE */
+  /* SETTINGS */
   .setup-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
-  .card {
-    background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 24px;
-  }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 24px; }
   .card-title { font-size: 12px; font-weight: 600; letter-spacing: 1.5px; text-transform: uppercase; color: var(--muted); margin-bottom: 16px; }
   label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 6px; margin-top: 14px; }
   label:first-of-type { margin-top: 0; }
@@ -128,7 +124,7 @@
   .btn-ghost:hover { border-color: var(--accent); color: var(--accent); }
   .save-row { margin-top: 20px; display: flex; justify-content: flex-end; }
 
-  /* TRACKER PAGE */
+  /* TRACKER */
   .tracker-header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 28px; }
   .current-user-badge {
     display: flex; align-items: center; gap: 10px;
@@ -226,6 +222,12 @@
   .chart-card.full { grid-column: 1 / -1; }
   .chart-label { font-size: 12px; font-weight: 600; letter-spacing: 1.5px; text-transform: uppercase; color: var(--muted); margin-bottom: 16px; }
   .chart-wrap { position: relative; height: 220px; }
+  /* FIX #7: no-data placeholder */
+  .no-data {
+    height: 220px; display: flex; align-items: center; justify-content: center;
+    color: var(--muted); font-size: 14px; flex-direction: column; gap: 8px;
+  }
+  .no-data span { font-size: 32px; }
   .stats-row { display: grid; grid-template-columns: repeat(4,1fr); gap: 16px; margin-bottom: 24px; }
   .stat-card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 20px; text-align: center; }
   .stat-val { font-family: 'Bebas Neue', sans-serif; font-size: 40px; color: var(--accent); letter-spacing: 1px; line-height: 1; }
@@ -288,9 +290,7 @@
     </div>
   </div>
 
-  <div class="exercise-grid" id="ex-grid">
-    <!-- dynamisch -->
-  </div>
+  <div class="exercise-grid" id="ex-grid"></div>
 
   <div class="timer-block">
     <div class="timer-bg"></div>
@@ -329,13 +329,14 @@
       <button class="filter-btn" onclick="setFilter('month',this)">Monat</button>
       <button class="filter-btn" onclick="setFilter('all',this)">Gesamt</button>
     </div>
+    <!-- FIX #10: beide Buttons ohne initiales 'active' - wird durch updateAnaUserBtns() gesetzt -->
     <div style="margin-left:auto;display:flex;gap:8px;">
       <button class="filter-btn" id="ana-u1" onclick="setAnaUser(0,this)">User 1</button>
-      <button class="filter-btn active" id="ana-u2" onclick="setAnaUser(1,this)" style="display:none"></button>
+      <button class="filter-btn" id="ana-u2" onclick="setAnaUser(1,this)">User 2</button>
     </div>
   </div>
 
-  <div class="stats-row" id="stats-row">
+  <div class="stats-row">
     <div class="stat-card"><div class="stat-val" id="s-total">0</div><div class="stat-label">Einheiten gesamt</div></div>
     <div class="stat-card"><div class="stat-val" id="s-time">0m</div><div class="stat-label">Zeit gesamt</div></div>
     <div class="stat-card"><div class="stat-val" id="s-days">0</div><div class="stat-label">Aktive Tage</div></div>
@@ -344,16 +345,16 @@
 
   <div class="chart-grid">
     <div class="chart-card full">
-      <div class="chart-label" id="chart1-label">Trainingszeit pro Tag</div>
-      <div class="chart-wrap"><canvas id="chart-daily"></canvas></div>
+      <div class="chart-label">Trainingszeit pro Tag (Minuten)</div>
+      <div id="wrap-daily"><div class="chart-wrap"><canvas id="chart-daily"></canvas></div></div>
     </div>
     <div class="chart-card">
       <div class="chart-label">Übungen Verteilung</div>
-      <div class="chart-wrap"><canvas id="chart-pie"></canvas></div>
+      <div id="wrap-pie"><div class="chart-wrap"><canvas id="chart-pie"></canvas></div></div>
     </div>
     <div class="chart-card">
-      <div class="chart-label" id="chart3-label">Wöchentliche Zusammenfassung</div>
-      <div class="chart-wrap"><canvas id="chart-weekly"></canvas></div>
+      <div class="chart-label">Wöchentliche Zusammenfassung</div>
+      <div id="wrap-weekly"><div class="chart-wrap"><canvas id="chart-weekly"></canvas></div></div>
     </div>
   </div>
 </div>
@@ -375,9 +376,7 @@
     </div>
     <div class="card" style="grid-column:1/-1;">
       <div class="card-title">🏋️ Übungen (gilt für beide Nutzer)</div>
-      <div class="exercise-list" id="cfg-exercises">
-        <!-- 5 Felder -->
-      </div>
+      <div class="exercise-list" id="cfg-exercises"></div>
       <div class="save-row">
         <button class="btn btn-ghost" style="margin-right:10px" onclick="resetData()">🗑 Alle Daten löschen</button>
         <button class="btn btn-primary" onclick="saveSettings()">💾 Einstellungen speichern</button>
@@ -391,6 +390,14 @@
 <div class="toast" id="toast"></div>
 
 <script>
+// ==================== HELPERS ====================
+// FIX #3/#4: Safe HTML escaping to prevent XSS
+function esc(str) {
+  const d = document.createElement('div');
+  d.textContent = String(str);
+  return d.innerHTML;
+}
+
 // ==================== DATA ====================
 const STORAGE_KEY = 'fittrack_v2';
 
@@ -419,7 +426,7 @@ let voiceActive = false;
 let recognition = null;
 let chartDaily = null, chartPie = null, chartWeekly = null;
 let anaFilter = 'week';
-let anaUserIdx = null; // null = aktiver User
+let anaUserIdx = null; // null = activeUser
 
 // ==================== INIT ====================
 function init() {
@@ -427,7 +434,6 @@ function init() {
   renderUserBar();
   renderExerciseGrid();
   renderLog();
-  // analysis user buttons
   updateAnaUserBtns();
 }
 
@@ -437,12 +443,12 @@ function renderUserBar() {
   document.getElementById('uname2').textContent = s.users[1].name;
   document.getElementById('av1').textContent = s.users[0].name.substring(0,2).toUpperCase();
   document.getElementById('av2').textContent = s.users[1].name.substring(0,2).toUpperCase();
+  // FIX #5: class-based colors, no single .user-btn.active that overrides u2 color
   document.getElementById('btn-u1').classList.toggle('active', s.activeUser === 0);
   document.getElementById('btn-u2').classList.toggle('active', s.activeUser === 1);
-  const u = s.users[s.activeUser];
-  document.getElementById('badge-name').textContent = u.name;
-  document.getElementById('badge-dot').className = 'dot dot-' + (s.activeUser+1);
-  document.getElementById('log-user-label').textContent = u.name;
+  document.getElementById('badge-name').textContent = s.users[s.activeUser].name;
+  document.getElementById('badge-dot').className = 'dot dot-' + (s.activeUser + 1);
+  document.getElementById('log-user-label').textContent = s.users[s.activeUser].name;
   updateAnaUserBtns();
 }
 
@@ -452,8 +458,7 @@ function updateAnaUserBtns() {
   const b2 = document.getElementById('ana-u2');
   b1.textContent = s.users[0].name;
   b2.textContent = s.users[1].name;
-  b2.style.display = '';
-  const ai = anaUserIdx === null ? s.activeUser : anaUserIdx;
+  const ai = anaUserIdx !== null ? anaUserIdx : s.activeUser;
   b1.classList.toggle('active', ai === 0);
   b2.classList.toggle('active', ai === 1);
 }
@@ -461,6 +466,8 @@ function updateAnaUserBtns() {
 function switchUser(idx) {
   if (timerRunning) { showToast('Bitte zuerst den Timer stoppen!', 'warn'); return; }
   state.activeUser = idx;
+  // FIX #6: reset analysis user selection so analysis follows active user
+  anaUserIdx = null;
   save(state);
   renderUserBar();
   renderExerciseGrid();
@@ -483,7 +490,17 @@ function renderSettings() {
   for (let i = 0; i < 5; i++) {
     const row = document.createElement('div');
     row.className = 'ex-row';
-    row.innerHTML = `<div class="ex-num">${i+1}</div><input type="text" id="ex-${i}" placeholder="Übung ${i+1}" value="${s.exercises[i]||''}">`;
+    const num = document.createElement('div');
+    num.className = 'ex-num';
+    num.textContent = i + 1;
+    const inp = document.createElement('input');
+    inp.type = 'text';
+    inp.id = 'ex-' + i;
+    inp.placeholder = 'Übung ' + (i + 1);
+    // FIX #4: use .value property, not innerHTML attribute — safe from XSS
+    inp.value = s.exercises[i] || '';
+    row.appendChild(num);
+    row.appendChild(inp);
     cont.appendChild(row);
   }
 }
@@ -493,8 +510,8 @@ function saveSettings() {
   state.users[1].name = document.getElementById('cfg-u2-name').value.trim() || 'User 2';
   state.exercises = [];
   for (let i = 0; i < 5; i++) {
-    const v = document.getElementById('ex-'+i).value.trim();
-    state.exercises.push(v || ('Übung '+(i+1)));
+    const v = document.getElementById('ex-' + i).value.trim();
+    state.exercises.push(v || ('Übung ' + (i + 1)));
   }
   save(state);
   renderUserBar();
@@ -519,13 +536,18 @@ function renderExerciseGrid() {
   grid.innerHTML = '';
   const u = state.users[state.activeUser];
   state.exercises.forEach((ex, i) => {
-    const total = u.log.filter(l => l.ex === i).reduce((a,b) => a + b.dur, 0);
+    const total = u.log.filter(l => l.ex === i).reduce((a, b) => a + b.dur, 0);
     const card = document.createElement('div');
     card.className = 'ex-card' + (selectedEx === i ? ' selected' : '');
-    card.innerHTML = `
-      <div class="ex-card-name">${ex || 'Übung '+(i+1)}</div>
-      <div class="ex-card-total">Gesamt: <span>${fmtDur(total)}</span></div>
-    `;
+    // FIX #3: use textContent for user-supplied strings, not innerHTML
+    const nameDiv = document.createElement('div');
+    nameDiv.className = 'ex-card-name';
+    nameDiv.textContent = ex || ('Übung ' + (i + 1));
+    const totalDiv = document.createElement('div');
+    totalDiv.className = 'ex-card-total';
+    totalDiv.innerHTML = 'Gesamt: <span>' + esc(fmtDur(total)) + '</span>';
+    card.appendChild(nameDiv);
+    card.appendChild(totalDiv);
     card.onclick = () => selectExercise(i);
     grid.appendChild(card);
   });
@@ -543,6 +565,8 @@ function selectExercise(idx) {
 // ==================== TIMER ====================
 function startTimer() {
   if (selectedEx === null) return;
+  // FIX #1: always clear existing interval first to prevent double-interval bug
+  clearInterval(timerInterval);
   timerRunning = true;
   timerSeconds = 0;
   document.getElementById('timer-display').classList.add('running');
@@ -557,12 +581,12 @@ function startTimer() {
 function stopTimer() {
   if (!timerRunning) return;
   clearInterval(timerInterval);
+  timerInterval = null;
   timerRunning = false;
   document.getElementById('timer-display').classList.remove('running');
   document.getElementById('btn-start').disabled = false;
   document.getElementById('btn-stop').disabled = true;
   if (timerSeconds < 2) { showToast('Zu kurz – nicht gespeichert', 'warn'); resetTimerDisplay(); return; }
-  // Eintrag speichern
   const entry = { ex: selectedEx, dur: timerSeconds, ts: Date.now() };
   state.users[state.activeUser].log.push(entry);
   save(state);
@@ -578,39 +602,56 @@ function resetTimerDisplay() {
 }
 
 function fmtTime(s) {
-  const h = String(Math.floor(s/3600)).padStart(2,'0');
-  const m = String(Math.floor((s%3600)/60)).padStart(2,'0');
-  const ss = String(s%60).padStart(2,'0');
+  const h = String(Math.floor(s / 3600)).padStart(2, '0');
+  const m = String(Math.floor((s % 3600) / 60)).padStart(2, '0');
+  const ss = String(s % 60).padStart(2, '0');
   return `${h}:${m}:${ss}`;
 }
 function fmtDur(s) {
+  if (s === 0) return '0s';
   if (s < 60) return s + 's';
-  if (s < 3600) return Math.round(s/60) + 'min';
-  return (s/3600).toFixed(1) + 'h';
+  if (s < 3600) return Math.round(s / 60) + 'min';
+  return (s / 3600).toFixed(1) + 'h';
 }
 
 // ==================== LOG ====================
 function renderLog() {
   const list = document.getElementById('log-list');
-  const today = new Date(); today.setHours(0,0,0,0);
+  const today = new Date(); today.setHours(0, 0, 0, 0);
   const entries = state.users[state.activeUser].log.filter(e => new Date(e.ts) >= today).slice().reverse();
   if (!entries.length) {
     list.innerHTML = '<div class="log-empty">Noch keine Einträge heute</div>';
     return;
   }
-  list.innerHTML = entries.map(e => `
-    <div class="log-item">
-      <div class="log-ex">${state.exercises[e.ex] || 'Übung'}</div>
-      <div class="log-dur">${fmtTime(e.dur)}</div>
-      <div class="log-date">${new Date(e.ts).toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'})}</div>
-    </div>
-  `).join('');
+  // FIX #3: build log items safely with DOM methods
+  list.innerHTML = '';
+  entries.forEach(e => {
+    const item = document.createElement('div');
+    item.className = 'log-item';
+
+    const exName = document.createElement('div');
+    exName.className = 'log-ex';
+    exName.textContent = state.exercises[e.ex] || 'Übung';
+
+    const dur = document.createElement('div');
+    dur.className = 'log-dur';
+    dur.textContent = fmtTime(e.dur);
+
+    const date = document.createElement('div');
+    date.className = 'log-date';
+    date.textContent = new Date(e.ts).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+
+    item.appendChild(exName);
+    item.appendChild(dur);
+    item.appendChild(date);
+    list.appendChild(item);
+  });
 }
 
 // ==================== VOICE ====================
 function toggleVoice() {
   if (!('webkitSpeechRecognition' in window) && !('SpeechRecognition' in window)) {
-    showToast('Spracheingabe nicht unterstützt', 'warn');
+    showToast('Spracheingabe nicht unterstützt (Chrome/Edge)', 'warn');
     return;
   }
   if (voiceActive) { stopVoice(); return; }
@@ -623,25 +664,60 @@ function startVoice() {
   recognition.lang = 'de-DE';
   recognition.continuous = true;
   recognition.interimResults = false;
+
   recognition.onresult = (ev) => {
-    const t = ev.results[ev.results.length-1][0].transcript.trim().toLowerCase();
+    const t = ev.results[ev.results.length - 1][0].transcript.trim().toLowerCase();
     document.getElementById('voice-text').textContent = '🎙 "' + t + '"';
     if (t.includes('start') || t.includes('starten')) { if (!timerRunning && selectedEx !== null) startTimer(); }
     if (t.includes('stop') || t.includes('stopp')) { if (timerRunning) stopTimer(); }
   };
-  recognition.onerror = () => {};
-  recognition.onend = () => { if (voiceActive) recognition.start(); };
-  recognition.start();
-  voiceActive = true;
-  document.getElementById('voice-dot').classList.add('listening');
-  document.getElementById('btn-voice').classList.add('active');
-  document.getElementById('btn-voice').textContent = '🔴 Aktiv';
-  document.getElementById('voice-text').textContent = 'Höre zu ... Sag "Start" oder "Stop"';
+
+  // FIX #2: proper error handling — show message and reset UI instead of silently failing
+  recognition.onerror = (ev) => {
+    const msg = ev.error === 'not-allowed'
+      ? '❌ Mikrofon-Zugriff verweigert'
+      : ev.error === 'no-speech'
+      ? 'Kein Ton erkannt – weiter zuhören ...'
+      : '⚠ Fehler: ' + ev.error;
+    document.getElementById('voice-text').textContent = msg;
+    // For permanent errors: reset voice state completely
+    if (['not-allowed', 'service-not-allowed', 'audio-capture'].includes(ev.error)) {
+      voiceActive = false;
+      recognition.onend = null;
+      document.getElementById('voice-dot').classList.remove('listening');
+      document.getElementById('btn-voice').classList.remove('active');
+      document.getElementById('btn-voice').textContent = '🎤 Aktivieren';
+      showToast(msg, 'warn');
+    }
+  };
+
+  recognition.onend = () => {
+    // Only restart if still supposed to be active (not stopped by user or fatal error)
+    if (voiceActive) {
+      try { recognition.start(); } catch(e) { /* already starting */ }
+    }
+  };
+
+  try {
+    recognition.start();
+    voiceActive = true;
+    document.getElementById('voice-dot').classList.add('listening');
+    document.getElementById('btn-voice').classList.add('active');
+    document.getElementById('btn-voice').textContent = '🔴 Aktiv';
+    document.getElementById('voice-text').textContent = 'Höre zu ... Sag "Start" oder "Stop"';
+  } catch(e) {
+    showToast('Spracheingabe konnte nicht gestartet werden', 'warn');
+  }
 }
 
 function stopVoice() {
-  if (recognition) { recognition.onend = null; recognition.stop(); recognition = null; }
   voiceActive = false;
+  if (recognition) {
+    recognition.onend = null;
+    recognition.onerror = null;
+    try { recognition.stop(); } catch(e) {}
+    recognition = null;
+  }
   document.getElementById('voice-dot').classList.remove('listening');
   document.getElementById('btn-voice').classList.remove('active');
   document.getElementById('btn-voice').textContent = '🎤 Aktivieren';
@@ -656,7 +732,7 @@ function setFilter(f, btn) {
   renderAnalysis();
 }
 
-function setAnaUser(idx, btn) {
+function setAnaUser(idx) {
   anaUserIdx = idx;
   updateAnaUserBtns();
   renderAnalysis();
@@ -669,48 +745,56 @@ function getAnaLog() {
 
 function filterLog(log) {
   const now = Date.now();
-  if (anaFilter === 'week') return log.filter(e => now - e.ts < 7*86400000);
-  if (anaFilter === 'month') return log.filter(e => now - e.ts < 30*86400000);
+  if (anaFilter === 'week') return log.filter(e => now - e.ts < 7 * 86400000);
+  if (anaFilter === 'month') return log.filter(e => now - e.ts < 30 * 86400000);
   return log;
+}
+
+// FIX #7: helper to show "no data" placeholder instead of empty chart
+function showNoData(wrapperId, canvasId) {
+  const wrap = document.getElementById(wrapperId);
+  wrap.innerHTML = '<div class="no-data"><span>📭</span>Keine Daten im gewählten Zeitraum</div>';
+}
+function ensureCanvas(wrapperId, canvasId) {
+  const wrap = document.getElementById(wrapperId);
+  if (!wrap.querySelector('canvas')) {
+    wrap.innerHTML = '<div class="chart-wrap"><canvas id="' + canvasId + '"></canvas></div>';
+  }
 }
 
 function renderAnalysis() {
   const log = filterLog(getAnaLog());
-  // Stats
   const totalUnits = log.length;
-  const totalSec = log.reduce((a,b) => a+b.dur, 0);
+  const totalSec = log.reduce((a, b) => a + b.dur, 0);
   const days = new Set(log.map(e => new Date(e.ts).toDateString())).size;
-  const avg = totalUnits ? Math.round(totalSec/totalUnits) : 0;
+  const avg = totalUnits ? Math.round(totalSec / totalUnits) : 0;
+
   document.getElementById('s-total').textContent = totalUnits;
-  document.getElementById('s-time').textContent = totalSec < 3600 ? Math.round(totalSec/60)+'m' : (totalSec/3600).toFixed(1)+'h';
+  document.getElementById('s-time').textContent = totalSec < 3600 ? Math.round(totalSec / 60) + 'm' : (totalSec / 3600).toFixed(1) + 'h';
   document.getElementById('s-days').textContent = days;
-  document.getElementById('s-avg').textContent = Math.round(avg/60)+'m';
+  document.getElementById('s-avg').textContent = Math.round(avg / 60) + 'm';
 
   renderDailyChart(log);
   renderPieChart(log);
   renderWeeklyChart(log);
 }
 
-function dayLabel(ts) {
-  return new Date(ts).toLocaleDateString('de-DE',{weekday:'short',day:'numeric',month:'numeric'});
-}
-
 function renderDailyChart(log) {
-  // Group by day
   const map = {};
   log.forEach(e => {
     const d = new Date(e.ts).toDateString();
-    map[d] = (map[d]||0) + e.dur;
+    map[d] = (map[d] || 0) + e.dur;
   });
-  // Last N days
   const n = anaFilter === 'week' ? 7 : anaFilter === 'month' ? 30 : Math.max(7, Object.keys(map).length);
   const dates = [], vals = [];
-  for (let i = n-1; i >= 0; i--) {
-    const d = new Date(); d.setDate(d.getDate()-i); d.setHours(0,0,0,0);
-    dates.push(d.toLocaleDateString('de-DE',{weekday:'short', day:'numeric'}));
-    vals.push(Math.round((map[d.toDateString()]||0)/60));
+  for (let i = n - 1; i >= 0; i--) {
+    const d = new Date(); d.setDate(d.getDate() - i); d.setHours(0, 0, 0, 0);
+    dates.push(d.toLocaleDateString('de-DE', { weekday: 'short', day: 'numeric' }));
+    vals.push(Math.round((map[d.toDateString()] || 0) / 60));
   }
-
+  const hasData = vals.some(v => v > 0);
+  if (!hasData) { if (chartDaily) { chartDaily.destroy(); chartDaily = null; } showNoData('wrap-daily', 'chart-daily'); return; }
+  ensureCanvas('wrap-daily', 'chart-daily');
   const ctx = document.getElementById('chart-daily').getContext('2d');
   if (chartDaily) chartDaily.destroy();
   chartDaily = new Chart(ctx, {
@@ -722,11 +806,14 @@ function renderDailyChart(log) {
 
 function renderPieChart(log) {
   const map = {};
-  log.forEach(e => { map[e.ex] = (map[e.ex]||0) + e.dur; });
-  const labels = Object.keys(map).map(i => state.exercises[i]||'Übung '+(+i+1));
-  const data = Object.values(map).map(v => Math.round(v/60));
-  const colors = ['rgba(0,229,255,0.8)','rgba(255,77,109,0.8)','rgba(168,255,120,0.8)','rgba(255,200,0,0.8)','rgba(180,100,255,0.8)'];
-
+  log.forEach(e => { map[e.ex] = (map[e.ex] || 0) + e.dur; });
+  const keys = Object.keys(map);
+  // FIX #7: show placeholder if no data
+  if (!keys.length) { if (chartPie) { chartPie.destroy(); chartPie = null; } showNoData('wrap-pie', 'chart-pie'); return; }
+  ensureCanvas('wrap-pie', 'chart-pie');
+  const labels = keys.map(i => state.exercises[i] || ('Übung ' + (+i + 1)));
+  const data = keys.map(k => Math.round(map[k] / 60));
+  const colors = ['rgba(0,229,255,0.8)', 'rgba(255,77,109,0.8)', 'rgba(168,255,120,0.8)', 'rgba(255,200,0,0.8)', 'rgba(180,100,255,0.8)'];
   const ctx = document.getElementById('chart-pie').getContext('2d');
   if (chartPie) chartPie.destroy();
   chartPie = new Chart(ctx, {
@@ -737,17 +824,17 @@ function renderPieChart(log) {
 }
 
 function renderWeeklyChart(log) {
-  // Group by week
   const map = {};
   log.forEach(e => {
-    const d = new Date(e.ts);
-    const week = getWeekNum(d);
-    map[week] = (map[week]||0) + e.dur;
+    const week = getWeekNum(new Date(e.ts));
+    map[week] = (map[week] || 0) + e.dur;
   });
   const weeks = Object.keys(map).sort();
+  // FIX #7: show placeholder if no data
+  if (!weeks.length) { if (chartWeekly) { chartWeekly.destroy(); chartWeekly = null; } showNoData('wrap-weekly', 'chart-weekly'); return; }
+  ensureCanvas('wrap-weekly', 'chart-weekly');
   const labels = weeks.map(w => 'KW ' + w.split('-')[1]);
-  const vals = weeks.map(w => Math.round(map[w]/60));
-
+  const vals = weeks.map(w => Math.round(map[w] / 60));
   const ctx = document.getElementById('chart-weekly').getContext('2d');
   if (chartWeekly) chartWeekly.destroy();
   chartWeekly = new Chart(ctx, {
@@ -759,10 +846,10 @@ function renderWeeklyChart(log) {
 
 function getWeekNum(d) {
   const date = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
-  date.setUTCDate(date.getUTCDate() + 4 - (date.getUTCDay()||7));
-  const yearStart = new Date(Date.UTC(date.getUTCFullYear(),0,1));
-  const wk = Math.ceil((((date - yearStart) / 86400000) + 1)/7);
-  return date.getUTCFullYear() + '-' + String(wk).padStart(2,'0');
+  date.setUTCDate(date.getUTCDate() + 4 - (date.getUTCDay() || 7));
+  const yearStart = new Date(Date.UTC(date.getUTCFullYear(), 0, 1));
+  const wk = Math.ceil((((date - yearStart) / 86400000) + 1) / 7);
+  return date.getUTCFullYear() + '-' + String(wk).padStart(2, '0');
 }
 
 function chartOpts(yLabel) {
@@ -789,12 +876,12 @@ function showPage(name) {
 
 // ==================== TOAST ====================
 let toastTimer;
-function showToast(msg, type='ok') {
+function showToast(msg, type = 'ok') {
   const t = document.getElementById('toast');
   t.textContent = msg;
   t.className = 'toast ' + type + ' show';
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.classList.remove('show'), 3000);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 3200);
 }
 
 init();
