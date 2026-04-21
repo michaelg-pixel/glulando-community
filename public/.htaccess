@@ -5,5 +5,9 @@ RewriteBase /
 RewriteCond %{REQUEST_FILENAME} -f
 RewriteRule ^ - [L]
 
+# Verzeichnisse mit eigenem index.php direkt ausliefern (z.B. /Tool)
+RewriteCond %{REQUEST_FILENAME} -d
+RewriteRule ^ - [L]
+
 # Alle anderen Requests → index.php
 RewriteRule ^ index.php [L]
