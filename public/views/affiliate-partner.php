@@ -1,9 +1,6 @@
 <?php
+// v1.2: Removed gate-skip button and first hero-video (above stats).
 // v1.1: Gate-Mode Support fuer /magnodesign Sub-Affiliate Recruitment.
-// Wenn $magnodesignMode=true gesetzt ist (via index.php), wird ein Gate-Overlay
-// angezeigt, das zum DS24-Empfehlungslink des werbenden Partners fuehrt.
-// Nach Klick (oder Skip) wird localStorage gesetzt und der komplette Partner-
-// Content freigeschaltet. Im Normalbetrieb (/partner) aendert sich nichts.
 $magnodesignMode        = $magnodesignMode        ?? false;
 $magnodesignDs24Link    = $magnodesignDs24Link    ?? '#';
 $magnodesignPartnerName = $magnodesignPartnerName ?? 'Dein Partner';
@@ -34,7 +31,7 @@ img{max-width:100%;display:block}
 h1{font-size:clamp(28px,6vw,44px);font-weight:900;line-height:1.1;letter-spacing:-.5px;color:#f0ede8;margin-bottom:14px}
 h1 span{color:#e8c97a}
 .sub{font-size:16px;color:#c0c0c0;line-height:1.6;max-width:520px;margin-bottom:24px}
-.cd{position:relative;background:linear-gradient(135deg,#e8c97a28,#e8c97a0a);border:1px solid #e8c97a80;border-radius:14px;padding:18px 16px;margin:0 0 16px;text-align:center;box-shadow:0 0 0 1px #e8c97a25,0 8px 32px -8px #e8c97a50,0 0 48px -12px #e8c97a40;animation:cdGlow 3s ease-in-out infinite}
+.cd{position:relative;background:linear-gradient(135deg,#e8c97a28,#e8c97a0a);border:1px solid #e8c97a80;border-radius:14px;padding:18px 16px;margin:0 0 22px;text-align:center;box-shadow:0 0 0 1px #e8c97a25,0 8px 32px -8px #e8c97a50,0 0 48px -12px #e8c97a40;animation:cdGlow 3s ease-in-out infinite}
 @keyframes cdGlow{0%,100%{box-shadow:0 0 0 1px #e8c97a25,0 8px 32px -8px #e8c97a50,0 0 48px -12px #e8c97a40}50%{box-shadow:0 0 0 1px #e8c97a60,0 8px 44px -4px #e8c97a90,0 0 68px -6px #e8c97a70}}
 .cd-lbl{font-size:10.5px;font-weight:800;color:#e8c97a;letter-spacing:1.3px;text-transform:uppercase;margin-bottom:10px}
 .cd-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:10px}
@@ -160,7 +157,7 @@ footer a{margin:0 4px}
 .t-txt small{display:block;color:#999;font-size:10.5px;margin-top:1px;font-weight:500}
 @media(min-width:600px){.cookie-wrap{flex-direction:row;align-items:center}.cookie p{flex:1}.cookie-btns{width:auto}.cookie-btns button{padding:10px 22px;flex:initial}}
 @media(max-width:400px){.stats{grid-template-columns:1fr 1fr}.stats .stat:last-child{grid-column:span 2}h1{font-size:26px}.upsell-r strong{font-size:15px}.upsell-r{min-width:78px}.toast{left:12px;right:12px;max-width:none;bottom:12px}.cd-c strong{font-size:19px}}
-/* v1.1: Magnodesign Gate-Overlay */
+/* Gate-Overlay */
 body.gate-on{overflow:hidden;height:100vh}
 body.gate-on .hdr,body.gate-on .wrap,body.gate-on footer,body.gate-on .toast,body.gate-on .cookie{filter:blur(8px);pointer-events:none;opacity:.35;user-select:none}
 .gate{position:fixed;inset:0;background:rgba(15,15,15,.92);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);z-index:1000;display:flex;align-items:center;justify-content:center;padding:20px;overflow-y:auto;animation:gateFadeIn .35s ease}
@@ -174,10 +171,8 @@ body.gate-on .hdr,body.gate-on .wrap,body.gate-on footer,body.gate-on .toast,bod
 .gate-step{display:flex;gap:11px;align-items:flex-start;padding:7px 0;font-size:12.5px;color:#b4b4b4;line-height:1.5}
 .gate-step b{color:#f0ede8;display:block;margin-bottom:1px;font-size:13px;font-weight:700}
 .gate-step-num{width:20px;height:20px;border-radius:50%;background:#e8c97a;color:#0f0f0f;font-size:11px;font-weight:900;display:flex;align-items:center;justify-content:center;flex-shrink:0;margin-top:2px}
-.gate-btn{display:block;width:100%;padding:15px;background:#e8c97a;color:#0f0f0f;font-size:15px;font-weight:800;border:none;border-radius:12px;cursor:pointer;text-decoration:none;text-align:center;margin-bottom:8px;letter-spacing:.2px;transition:opacity .15s}
+.gate-btn{display:block;width:100%;padding:15px;background:#e8c97a;color:#0f0f0f;font-size:15px;font-weight:800;border:none;border-radius:12px;cursor:pointer;text-decoration:none;text-align:center;letter-spacing:.2px;transition:opacity .15s}
 .gate-btn:hover{opacity:.9}
-.gate-skip{background:none;border:none;color:#888;font-size:12px;cursor:pointer;padding:8px;text-decoration:underline;text-underline-offset:3px}
-.gate-skip:hover{color:#b4b4b4}
 </style>
 </head>
 <body<?= $magnodesignMode ? ' class="gate-prep"' : '' ?>>
@@ -193,7 +188,6 @@ body.gate-on .hdr,body.gate-on .wrap,body.gate-on footer,body.gate-on .toast,bod
       <div class="gate-step"><div class="gate-step-num">2</div><div><b>Zur&uuml;ck zu dieser Seite</b>Die komplette Partnerseite wird automatisch freigeschaltet.</div></div>
     </div>
     <a href="<?= htmlspecialchars($magnodesignDs24Link) ?>" target="_blank" rel="noopener" class="gate-btn" onclick="unlockGate()">Jetzt bei Digistore24 verkn&uuml;pfen &rarr;</a>
-    <button type="button" class="gate-skip" onclick="unlockGate()">Schon erledigt &mdash; weiter zur Seite</button>
   </div>
 </div>
 <script>
@@ -233,11 +227,6 @@ function unlockGate(){
       <div class="cd-c"><strong id="cdS">00</strong><span>Sek</span></div>
     </div>
     <div class="cd-next" id="cdNext">&nbsp;</div>
-  </div>
-
-  <div class="hero-video">
-    <div class="play"></div>
-    <div class="cap">Glulando in 90 Sekunden<br><span style="opacity:.7">(Demo-Video folgt vor Launch)</span></div>
   </div>
 
   <div class="stats">
@@ -284,7 +273,6 @@ function unlockGate(){
   <h2>Die Evolution des Online-Business.</h2>
   <p class="lead">Einmal werben &mdash; und bei <strong style="color:#e8c97a">jedem neuen Launch</strong> erneut mitverdienen. Das kommt wirklich:</p>
   <div class="timeline">
-
     <div class="phase">
       <span class="phase-lbl">11. Juni 2026</span>
       <h3>Launch #1 &mdash; Genesis</h3>
@@ -303,7 +291,6 @@ function unlockGate(){
         <div class="phase-item"><span class="arr">&#128081;</span><span><b>Lifetime-Zugang</b> auf alle zuk&uuml;nftigen Features</span></div>
       </div>
     </div>
-
     <div class="phase">
       <span class="phase-lbl">11. September 2026</span>
       <h3>Launch #2 &mdash; Sales &amp; Video</h3>
@@ -312,7 +299,6 @@ function unlockGate(){
         <div class="phase-item"><span class="arr">&#128225;</span><span><b>Webinare</b> &middot; Live + Evergreen mit Erinnerungen</span></div>
       </div>
     </div>
-
     <div class="phase">
       <span class="phase-lbl">11. Dezember 2026</span>
       <h3>Launch #3 &mdash; Builder Suite</h3>
@@ -321,7 +307,6 @@ function unlockGate(){
         <div class="phase-item"><span class="arr">&#128260;</span><span><b>Funnel Builder 3.0</b> &middot; Canvas-Editor mit KI-Wizard &amp; Split-Tests</span></div>
       </div>
     </div>
-
     <div class="phase">
       <span class="phase-lbl">11. M&auml;rz 2027</span>
       <h3>Launch #4 &mdash; Voice &amp; Content</h3>
@@ -330,7 +315,6 @@ function unlockGate(){
         <div class="phase-item"><span class="arr">&#128241;</span><span><b>ContentFlow</b> &middot; Automatische Social-Media-Produktion</span></div>
       </div>
     </div>
-
     <div class="phase">
       <span class="phase-lbl">11. Juni 2027</span>
       <h3>Launch #5 &mdash; Coaching Power</h3>
@@ -340,7 +324,6 @@ function unlockGate(){
         <div class="phase-item"><span class="arr">&#129303;</span><span><b>Buddy-System</b> &middot; KI-Matching als Accountability-Partner</span></div>
       </div>
     </div>
-
     <div class="phase">
       <span class="phase-lbl">11. September 2027</span>
       <h3>Launch #6 &mdash; Autopilot</h3>
@@ -351,7 +334,6 @@ function unlockGate(){
         <div class="phase-item"><span class="arr">&#11088;</span><span><b>Premium-Coach-Profil</b> &middot; Verifizierte Profilseiten</span></div>
       </div>
     </div>
-
     <div class="phase">
       <span class="phase-lbl">11. Dezember 2027</span>
       <h3>Launch #7 &mdash; Growth Engine</h3>
@@ -362,7 +344,6 @@ function unlockGate(){
         <div class="phase-item"><span class="arr">&#128200;</span><span><b>Launch-Content-System</b> &middot; Event-Marketing automatisiert</span></div>
       </div>
     </div>
-
     <div class="phase">
       <span class="phase-lbl">11. M&auml;rz 2028</span>
       <h3>Launch #8 &mdash; Finale</h3>
@@ -371,7 +352,6 @@ function unlockGate(){
         <div class="phase-item"><span class="arr">&#128187;</span><span><b>Member-Landing-Pages</b> &middot; Pers&ouml;nliche Seiten f&uuml;r jedes Mitglied</span></div>
       </div>
     </div>
-
   </div>
 </div>
 
@@ -456,14 +436,14 @@ function unlockGate(){
   <div class="faqs">
     <details class="faq"><summary>Was kostet mich die Partnerschaft?</summary><div class="faq-body"><b>Nichts.</b> Keine Geb&uuml;hr, kein Abo, kein Mindestumsatz. Du brauchst nur eine kostenlose Digistore24-ID &mdash; und Kontakte, die du in die Community schickst.</div></details>
     <details class="faq"><summary>Wie funktioniert das First-ID-Tracking genau?</summary><div class="faq-body">Sobald sich jemand &uuml;ber deinen Link in der Community anmeldet, wird deine <b>Digistore24-ID dauerhaft mit diesem Nutzer verkn&uuml;pft</b> &mdash; nicht in einem Cookie, sondern direkt im User-Profil. Egal wann dieser Nutzer kauft (heute, in 3 Monaten, in 2 Jahren) &mdash; die Provision geht an dich.</div></details>
-    <details class="faq"><summary>Wann und wie werde ich ausgezahlt?</summary><div class="faq-body">Auszahlungen laufen direkt &uuml;ber <b>Digistore24</b> &mdash; wir sind nur Verk&auml;ufer. Digistore zahlt dir nach deren Standard-Rhythmus aus (meist w&ouml;chentlich/monatlich, je nach Einstellung). Wir haben damit nichts zu tun und keinen Einblick in deine Zahlungen.</div></details>
-    <details class="faq"><summary>Was passiert, wenn ein Kunde zur&uuml;ckgibt oder storniert?</summary><div class="faq-body">Bei Widerruf oder Chargeback wird die Provision automatisch von Digistore24 zur&uuml;ckgezogen &mdash; das ist Standard bei jedem Affiliate-Programm. Unsere Zielgruppe und das Produkt sind so aufgestellt, dass die R&uuml;ckgabequote sehr niedrig sein sollte.</div></details>
+    <details class="faq"><summary>Wann und wie werde ich ausgezahlt?</summary><div class="faq-body">Auszahlungen laufen direkt &uuml;ber <b>Digistore24</b> &mdash; wir sind nur Verk&auml;ufer. Digistore zahlt dir nach deren Standard-Rhythmus aus (meist w&ouml;chentlich/monatlich, je nach Einstellung).</div></details>
+    <details class="faq"><summary>Was passiert, wenn ein Kunde zur&uuml;ckgibt oder storniert?</summary><div class="faq-body">Bei Widerruf oder Chargeback wird die Provision automatisch von Digistore24 zur&uuml;ckgezogen &mdash; das ist Standard bei jedem Affiliate-Programm.</div></details>
     <details class="faq"><summary>Was genau verdiene ich pro Kunde?</summary><div class="faq-body"><b>30% auf jeden Abschluss</b> im Funnel: 179,70&euro; beim Hauptkauf (599&euro;), plus bis zu <b>414&euro; zus&auml;tzlich</b> aus den 4 Upsells. Maximum pro Kunde: <b>593,70&euro; Provision</b> bei vollem Funnel. Und das bei jedem der 8 Launch-Zyklen erneut.</div></details>
-    <details class="faq"><summary>Muss ich selbst verkaufen oder beraten?</summary><div class="faq-body">Nein. Du schickst Kontakte nur in die <b>kostenlose Community</b> &mdash; den Rest &uuml;bernehmen unsere KI-Agents: Nurturing, Coaching, Beantwortung von Fragen, Closing. Du machst reines Lead-Sourcing.</div></details>
-    <details class="faq"><summary>Wie werbe ich am besten?</summary><div class="faq-body">Nach der Anmeldung bekommst du sofort <b>fertige Texte</b> f&uuml;r WhatsApp, Instagram-Story und E-Mail &mdash; alle mit deinem Link drin. Einfach kopieren, anpassen wenn du magst, senden. F&uuml;r Fortgeschrittene: Blog-Posts, YouTube, Newsletter, Podcasts.</div></details>
-    <details class="faq"><summary>Was passiert mit meinen Daten?</summary><div class="faq-body">Wir speichern nur das N&ouml;tigste: <b>Name, E-Mail, Digistore24-ID</b>. DSGVO-konform, Server in Deutschland. Keine Weitergabe an Dritte au&szlig;er an Mailjet (E-Mail-Versand) und Digistore24 (Abrechnung). Details siehe <a href="/legal/datenschutz">Datenschutz</a>.</div></details>
-    <details class="faq"><summary>Kann ich meine Digistore24-ID sp&auml;ter &auml;ndern?</summary><div class="faq-body">Die ID wird beim Erstellen fest zugeordnet &mdash; alle Nutzer, die sich vorher &uuml;ber deinen Link registriert haben, bleiben mit dieser ID verkn&uuml;pft. Schreib uns bei &Auml;nderungswunsch einfach an <a href="mailto:kontakt@glulando.de">kontakt@glulando.de</a>.</div></details>
-    <details class="faq"><summary>Ab wann kann ich starten?</summary><div class="faq-body"><b>Sofort.</b> Deine ID ist ab der Anmeldung aktiv &mdash; auch jetzt schon, vor dem Genesis Launch am 11.06.2026. Jeder Kontakt, der sich ab jetzt &uuml;ber deinen Link registriert, ist dauerhaft deiner. Fr&uuml;h dran sein = gr&ouml;&szlig;ter Vorteil.</div></details>
+    <details class="faq"><summary>Muss ich selbst verkaufen oder beraten?</summary><div class="faq-body">Nein. Du schickst Kontakte nur in die <b>kostenlose Community</b> &mdash; den Rest &uuml;bernehmen unsere KI-Agents: Nurturing, Coaching, Beantwortung von Fragen, Closing.</div></details>
+    <details class="faq"><summary>Wie werbe ich am besten?</summary><div class="faq-body">Nach der Anmeldung bekommst du sofort <b>fertige Texte</b> f&uuml;r WhatsApp, Instagram-Story und E-Mail &mdash; alle mit deinem Link drin.</div></details>
+    <details class="faq"><summary>Was passiert mit meinen Daten?</summary><div class="faq-body">Wir speichern nur das N&ouml;tigste: <b>Name, E-Mail, Digistore24-ID</b>. DSGVO-konform, Server in Deutschland. Details siehe <a href="/legal/datenschutz">Datenschutz</a>.</div></details>
+    <details class="faq"><summary>Kann ich meine Digistore24-ID sp&auml;ter &auml;ndern?</summary><div class="faq-body">Die ID wird beim Erstellen fest zugeordnet. Schreib uns bei &Auml;nderungswunsch an <a href="mailto:kontakt@glulando.de">kontakt@glulando.de</a>.</div></details>
+    <details class="faq"><summary>Ab wann kann ich starten?</summary><div class="faq-body"><b>Sofort.</b> Deine ID ist ab der Anmeldung aktiv &mdash; auch jetzt schon, vor dem Genesis Launch am 11.06.2026. Fr&uuml;h dran sein = gr&ouml;&szlig;ter Vorteil.</div></details>
   </div>
 </div>
 
