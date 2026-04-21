@@ -1,10 +1,13 @@
 /**
- * glulando — Registration Affiliate Ref Patch v1.0
- * Reads ?ref=XYZ from URL, stores in sessionStorage,
- * and injects ref_code into registration payloads.
- * Also sets gl_ref cookie as backup for server-side tracking.
- *
- * 20260414-v001
+ * glulando — Registration Affiliate Ref Patch v1.1
+ * v1.1 (21.04.2026): CONVERSION-FIX — setzt JETZT BEIDE Felder:
+ *   - `ref_code` → altes Affiliate-System (User-Opt-In Promo-Codes)
+ *   - `ref`      → neues Partner-System (PartnerReferralService, digistore_id)
+ *   Vorher wurde nur `ref_code` gesendet, aber der Backend-Hook fuer
+ *   Partner-Referrals liest `$input['ref']` — dadurch wurden Signups
+ *   nie im Partner-System gezaehlt (total_signups blieb 0).
+ * v1.0: Reads ?ref=XYZ from URL, stores in sessionStorage + gl_ref cookie,
+ *       patches Auth.register to include ref_code.
  */
 (function() {
 'use strict';
@@ -29,7 +32,7 @@ function getRefCode() {
     return sessionStorage.getItem(REF_KEY) || null;
 }
 
-// 3. Patch Auth.register to include ref_code
+// 3. Patch Auth.register to include BOTH ref_code (old affiliate system) + ref (new partner system)
 function patchAuthRegister() {
     if (typeof Auth === 'undefined') return;
     var origRegister = Auth.register;
@@ -37,8 +40,10 @@ function patchAuthRegister() {
 
     Auth.register = async function(data) {
         var ref = getRefCode();
-        if (ref && !data.ref_code) {
-            data.ref_code = ref;
+        if (ref) {
+            // v1.1: BOTH fields — backend reads ref_code (old) OR ref (new partner system)
+            if (!data.ref_code) data.ref_code = ref;
+            if (!data.ref) data.ref = ref;
         }
         var result = await origRegister.call(Auth, data);
         // Clear ref after successful registration
@@ -49,7 +54,7 @@ function patchAuthRegister() {
     };
 }
 
-// 4. Patch admin signup form submit to include ref_code
+// 4. Patch admin signup form submit to include BOTH ref_code + ref
 function patchAdminSignup() {
     document.addEventListener('click', function(e) {
         var btn = e.target;
@@ -64,10 +69,10 @@ function patchAdminSignup() {
                 patched = true;
                 try {
                     var body = JSON.parse(opts.body);
-                    if (!body.ref_code) {
-                        body.ref_code = ref;
-                        opts.body = JSON.stringify(body);
-                    }
+                    // v1.1: BOTH fields
+                    if (!body.ref_code) body.ref_code = ref;
+                    if (!body.ref) body.ref = ref;
+                    opts.body = JSON.stringify(body);
                 } catch (ex) {}
             }
             // Restore original fetch after use
