@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — Admin Generator & Wizard Routes v2.5
+ * glulando — Admin Generator & Wizard Routes v2.6
+ * v2.6: + /legal/open-in-builder/{type} — Legal-Seiten im Page Builder öffnen
  * v2.5: + Infographic Routes (Gemini prompt + fal.ai generate)
  * v2.4: + GET /course-queue/active
  * v2.3: + Course Batch
@@ -21,6 +22,7 @@ use Glulando\Controllers\QuizWizardController;
 use Glulando\Controllers\LandingPageWizardController;
 use Glulando\Controllers\LandingPageBuilderController;
 use Glulando\Controllers\LandingPageKiController;
+use Glulando\Controllers\LegalBuilderBridgeController;
 use Glulando\Controllers\WebinarLandingGeneratorController;
 use Glulando\Controllers\TranscribeController;
 use Glulando\Controllers\ContentGeneratorV2Controller;
@@ -136,6 +138,9 @@ return function ($r) {
     $r->post('/lp-builder/{id}/save',       [LandingPageBuilderController::class, 'save']);
     $r->post('/lp-builder/{id}/publish',    [LandingPageBuilderController::class, 'publish']);
     $r->post('/lp-builder/{id}/calculate-credits', [LandingPageBuilderController::class, 'calculateCredits']);
+
+    // v2.6: Legal → Page Builder Brücke
+    $r->post('/legal/open-in-builder/{type}', [LegalBuilderBridgeController::class, 'openLegal']);
 
     // Quiz + Transcription
     $r->post('/quiz-wizard/chat', [QuizWizardController::class, 'chat']);
