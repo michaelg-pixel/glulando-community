@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Support Service v2.3
+ * glulando.de — Support Service v2.4
+ * v2.4: + GlulandoKnowledgeBase (Produktwissen fuer KI-Support)
  * v2.3: + SupportContextService (RAG + Transkripte + Member-Kontext)
  * v2.2: IntegrationKeyHelper statt legacy webapp_api_configs
  */
@@ -10,6 +11,7 @@ namespace Glulando\Services;
 use Glulando\Core\Database;
 use Glulando\Services\IntegrationKeyHelper;
 use Glulando\Services\SupportContextService;
+use Glulando\Services\GlulandoKnowledgeBase;
 
 class SupportService
 {
@@ -38,7 +40,7 @@ class SupportService
         $history = array_reverse($history);
 
         // v2.3: Member-ID aus Ticket holen + intelligenten Kontext laden
-        $ticket = $this->db->queryOne("SELECT user_id FROM support_tickets WHERE id = ?", [$ticketId]);
+        $ticket = $this->db->queryOne("SELECT user_id, webapp_id FROM support_tickets WHERE id = ?", [$ticketId]);
         $userId = $ticket ? (int) $ticket->user_id : 0;
         $contextBlock = '';
         if ($userId > 0) {
@@ -49,6 +51,10 @@ class SupportService
                 error_log("SupportContextService Error: " . $e->getMessage());
             }
         }
+
+        // v2.4: Glulando-Produktwissen - nur wenn es sich um die Plattform-WebApp (Tenant 0) handelt
+        // Fuer Kunden-WebApps bleibt der alte Flow (dort geht es um deren eigene Community).
+        $isPlatformTicket = $this->isPlatformSupport($webappId);
 
         $sp  = "Du bist '{$agentName}', der Support-Agent dieser Community-Plattform.\n";
         $sp .= "Persoenlichkeit: {$persona}\n\nREGELN:\n";
@@ -63,6 +69,14 @@ class SupportService
         if (!empty($settings->base_prompt)) $sp .= "\nAdmin-Kontext:\n{$settings->base_prompt}\n";
         if (!empty($contextBlock)) $sp .= $contextBlock;
 
+        // v2.4: Glulando-Wissen injizieren (Plattform-Support = alle Tickets im SuperAdmin-Bereich)
+        if ($isPlatformTicket) {
+            $sp .= GlulandoKnowledgeBase::getKnowledgeBlock();
+        } else {
+            // Kompakte Variante auch fuer Kunden-Tickets - falls Member Glulando-Fragen stellt
+            $sp .= GlulandoKnowledgeBase::getCompactBlock();
+        }
+
         $messages = [];
         foreach ($history as $msg) {
             $role = $msg->sender_type === 'user' ? 'user' : 'assistant';
@@ -75,6 +89,23 @@ class SupportService
         $shouldEscalate = $this->checkEscalation($webappId, $ticketId, $userMessage, $confidence);
 
         return ['response' => $aiResponse, 'confidence' => $confidence, 'should_escalate' => $shouldEscalate];
+    }
+
+    /**
+     * v2.4: Prueft ob Ticket zur Glulando-Plattform (Tenant 0) gehoert.
+     * WebApp mit tenant_id = 0 oder 1 = Glulando selbst (Platform-Support).
+     */
+    private function isPlatformSupport(int $webappId): bool
+    {
+        try {
+            $row = $this->db->queryOne(
+                "SELECT tenant_id FROM webapps WHERE id = ?", [$webappId]
+            );
+            $tid = $row ? (int) $row->tenant_id : -1;
+            return in_array($tid, [0, 1], true);
+        } catch (\Throwable $e) {
+            return false;
+        }
     }
 
     public function checkEscalation(int $webappId, int $ticketId, string $message, float $confidence): bool
