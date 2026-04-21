@@ -1,11 +1,12 @@
 /**
- * glulando — Admin Legal Accept + Login-Gate Patch v1.0
+ * glulando — Admin Legal Accept + Login-Gate Patch v1.1
+ *
+ * v1.1: FIX Timing (Retry bis State.user geladen) + FIX role-Check
+ *       (auch superadmin sieht den Banner auf /admin/* Routen — DSGVO fuer eigenen Tenant)
  *
  * 2 Funktionen in einem Patch:
  *  1) Accept-Button in der AVV-Karte auf /admin/legal (wenn noch nicht signiert)
- *  2) Login-Gate: Alt-Admin ohne AVV wird auf /admin/legal umgeleitet (1x pro Session)
- *
- * Schreibt NICHT in den bestehenden admin-legal-wizard.js — injiziert via MutationObserver.
+ *  2) Login-Gate: Admin/Superadmin ohne AVV sieht Banner auf /admin/* (1x pro Session)
  *
  * Backend: POST /api/v1/admin/legal/accept
  * Load-Order: NACH admin-legal-wizard.js (siehe scripts.json)
@@ -21,7 +22,6 @@
   // ============================================================
 
   function findAvvCard() {
-    // AVV-Karte erkennen: hat Button mit id="avv-open"
     var btn = document.getElementById('avv-open');
     if (!btn) return null;
     var card = btn.closest('.card');
@@ -31,7 +31,6 @@
   }
 
   function isAvvSigned(card) {
-    // Badge "Signiert" vorhanden?
     var badges = card.querySelectorAll('.badge-success');
     for (var i = 0; i < badges.length; i++) {
       if ((badges[i].textContent || '').indexOf('Signiert') >= 0) return true;
@@ -43,15 +42,13 @@
     var card = findAvvCard();
     if (!card) return;
     card.dataset.glAvvInjected = '1';
-
-    if (isAvvSigned(card)) return; // schon signiert — nichts tun
+    if (isAvvSigned(card)) return;
 
     var openBtn = card.querySelector('#avv-open');
     if (!openBtn) return;
     var actions = openBtn.parentElement;
     if (!actions) return;
 
-    // "AVV öffnen" Button schmaler machen
     openBtn.classList.remove('flex-1');
     openBtn.style.flex = '0 0 auto';
 
@@ -64,7 +61,6 @@
     btn.addEventListener('click', onAcceptClick);
     actions.appendChild(btn);
 
-    // Kleinen Hinweistext unter die Buttons
     var hint = document.createElement('div');
     hint.className = 'text-sm text-muted';
     hint.style.cssText = 'margin-top:10px;padding:8px 10px;background:#fef3c7;border-radius:6px;font-size:12px;line-height:1.5;color:#92400e;';
@@ -97,6 +93,10 @@
       btn.innerHTML = origText;
       if (ok) {
         try { sessionStorage.setItem(ACCEPTED_KEY, '1'); } catch (e) {}
+        var bar = document.getElementById('avv-gate-banner');
+        if (bar) bar.remove();
+        var sp = document.getElementById('avv-gate-spacer');
+        if (sp) sp.remove();
         if (Toast && Toast.success) Toast.success(msg || 'AVV akzeptiert \u2014 danke!');
         else alert(msg || 'AVV akzeptiert \u2014 danke!');
         setTimeout(function () {
@@ -111,10 +111,9 @@
 
     if (API && API.post) {
       API.post('/admin/legal/accept', { version: '1.0' })
-        .then(function (res) { done(true); })
+        .then(function () { done(true); })
         .catch(function (err) { done(false, (err && err.message) || 'Fehler beim Speichern'); });
     } else {
-      // Fallback ohne globales API-Objekt
       var token = (window.State && window.State.token) || localStorage.getItem('gl_token') || '';
       fetch('/api/v1/admin/legal/accept', {
         method: 'POST',
@@ -132,47 +131,65 @@
     }
   }
 
-  // DOM-Observer: reagiert auf SPA-Navigation zu /admin/legal
   function watchForAvvCard() {
     if (location.pathname !== '/admin/legal') return;
     injectAcceptButton();
   }
 
   // ============================================================
-  // PART B: Login-Gate fuer Alt-Admins ohne AVV
+  // PART B: Login-Gate fuer Admins/Superadmins ohne AVV
   // ============================================================
 
-  function checkAvvGate() {
-    // Nur auf Admin-Routen aktiv (NICHT auf /admin/legal selbst \u2014 sonst Loop)
+  function isOnAdminRoute() {
     var p = location.pathname || '';
-    if (p.indexOf('/admin') !== 0) return;
-    if (p.indexOf('/admin/legal') === 0) return;
-    if (p.indexOf('/admin/signup') === 0) return;
+    if (p.indexOf('/admin') !== 0) return false;
+    if (p.indexOf('/admin/legal') === 0) return false;
+    if (p.indexOf('/admin/signup') === 0) return false;
+    return true;
+  }
 
-    // 1x pro Browser-Session
-    try { if (sessionStorage.getItem(SESSION_KEY) === '1') return; } catch (e) {}
-
-    // User muss Admin (kein Member/SuperAdmin) sein
+  function hasEligibleRole() {
     var user = (window.State && window.State.user) || null;
-    if (!user) return;
+    if (!user) return null; // "unknown yet" \u2014 retry later
     var role = user.role || '';
-    if (role !== 'admin') return;
+    // v1.1: Auch superadmin sieht den Banner \u2014 er hat einen eigenen Tenant ohne AVV
+    return role === 'admin' || role === 'superadmin';
+  }
+
+  var gateCheckInFlight = false;
+
+  function checkAvvGate() {
+    if (!isOnAdminRoute()) return;
+    try { if (sessionStorage.getItem(SESSION_KEY) === '1') return; } catch (e) {}
+    if (document.getElementById('avv-gate-banner')) return;
+    if (gateCheckInFlight) return;
+
+    var eligible = hasEligibleRole();
+    if (eligible === null) return; // State noch nicht geladen \u2014 Retry-Loop kuemmert sich
+    if (!eligible) {
+      try { sessionStorage.setItem(SESSION_KEY, '1'); } catch (e) {}
+      return;
+    }
 
     var API = window.API;
     if (!API || !API.get) return;
 
+    gateCheckInFlight = true;
     API.get('/admin/legal/status').then(function (res) {
+      gateCheckInFlight = false;
       try { sessionStorage.setItem(SESSION_KEY, '1'); } catch (e) {}
-      var contracts = (res && res.contracts) || [];
+      // Response kann entweder direkt das data-objekt sein oder {data: {...}}
+      var data = (res && res.data) ? res.data : res;
+      var contracts = (data && data.contracts) || [];
       var hasAvv = false;
       for (var i = 0; i < contracts.length; i++) {
         if (contracts[i].type === 'data_processing') { hasAvv = true; break; }
       }
       if (hasAvv) return;
-
-      // Sanfter Banner statt hartes Redirect \u2014 UX besser
       showGateBanner();
-    }).catch(function () { /* silent */ });
+    }).catch(function () {
+      gateCheckInFlight = false;
+    });
   }
 
   function showGateBanner() {
@@ -199,46 +216,47 @@
     });
     document.getElementById('avv-gate-close').addEventListener('click', function () {
       bar.remove();
+      var s = document.getElementById('avv-gate-spacer');
+      if (s) s.remove();
     });
 
-    // Layout-Schub vermeiden: Spacer einziehen (nur solange Banner sichtbar)
     try {
       var spacer = document.createElement('div');
       spacer.id = 'avv-gate-spacer';
       spacer.style.height = '56px';
       document.body.insertBefore(spacer, document.body.firstChild);
-      var mo = new MutationObserver(function () {
-        if (!document.getElementById('avv-gate-banner')) {
-          var s = document.getElementById('avv-gate-spacer');
-          if (s) s.remove();
-          mo.disconnect();
-        }
-      });
-      mo.observe(document.body, { childList: true, subtree: false });
     } catch (e) {}
   }
 
   // ============================================================
-  // INIT
+  // INIT \u2014 mit Retry bis State.user verfuegbar
   // ============================================================
 
   function init() {
-    // Initial check + bei SPA-Navigation
     watchForAvvCard();
     checkAvvGate();
 
-    // SPA-Route-Wechsel abfangen (via popstate + hashchange + pushState-Hook)
+    // Retry alle 800ms bis State.user da ist ODER 15s vorbei sind
+    var retries = 0;
+    var readyPoll = setInterval(function () {
+      retries++;
+      watchForAvvCard();
+      var eligible = hasEligibleRole();
+      if (eligible !== null) {
+        checkAvvGate();
+        // Wenn schon gecheckt ODER Banner schon da ODER nicht eligible \u2192 stop
+        var done = false;
+        try { done = sessionStorage.getItem(SESSION_KEY) === '1'; } catch (e) {}
+        if (done || document.getElementById('avv-gate-banner') || !eligible) {
+          clearInterval(readyPoll);
+        }
+      }
+      if (retries > 20) clearInterval(readyPoll); // ~16s Abbruch
+    }, 800);
+
     window.addEventListener('popstate', function () {
       setTimeout(function () { watchForAvvCard(); checkAvvGate(); }, 150);
     });
-
-    // Nach jedem API-Call auf die Seite reagieren (ein leichter DOM-Poll auf der richtigen Route)
-    var pollCount = 0;
-    var poll = setInterval(function () {
-      pollCount++;
-      if (pollCount > 20) { clearInterval(poll); return; }
-      if (location.pathname === '/admin/legal') injectAcceptButton();
-    }, 500);
   }
 
   if (document.readyState === 'loading') {
@@ -247,7 +265,7 @@
     init();
   }
 
-  // Auch auf Hash-/Path-Wechsel innerhalb der SPA reagieren
+  // Path-Wechsel innerhalb SPA
   var lastPath = location.pathname;
   setInterval(function () {
     if (location.pathname !== lastPath) {
@@ -255,5 +273,17 @@
       setTimeout(function () { watchForAvvCard(); checkAvvGate(); }, 200);
     }
   }, 400);
+
+  // Debug-Hook \u2014 im Browser-Console: window._avvGateDebug()
+  window._avvGateDebug = function () {
+    var u = (window.State && window.State.user) || null;
+    console.log('[AVV-Gate] State.user:', u);
+    console.log('[AVV-Gate] pathname:', location.pathname);
+    console.log('[AVV-Gate] isOnAdminRoute:', isOnAdminRoute());
+    console.log('[AVV-Gate] hasEligibleRole:', hasEligibleRole());
+    try { console.log('[AVV-Gate] sessionStorage flag:', sessionStorage.getItem(SESSION_KEY)); } catch (e) {}
+    try { sessionStorage.removeItem(SESSION_KEY); console.log('[AVV-Gate] flag cleared \u2014 running checkAvvGate()...'); } catch (e) {}
+    checkAvvGate();
+  };
 
 })();
