@@ -1,4 +1,5 @@
 <?php
+// v1.4: + dummy video, legal links inside gate-card; cookie banner stays accessible on gate
 // v1.3: + dummy video above hero CTA, AGB in footer, cookie settings button
 // v1.2: Removed gate-skip button and first hero-video (above stats).
 // v1.1: Gate-Mode Support fuer /magnodesign Sub-Affiliate Recruitment.
@@ -143,7 +144,7 @@ footer{text-align:center;padding:30px 20px 50px;font-size:12.5px;color:#888;line
 footer a{margin:0 5px;color:#888}
 footer a:hover{color:#e8c97a}
 /* Cookie Banner */
-.cookie{position:fixed;bottom:0;left:0;right:0;background:#161616;border-top:1px solid #2e2e2e;padding:18px 20px;z-index:100;box-shadow:0 -8px 32px rgba(0,0,0,.5);display:none}
+.cookie{position:fixed;bottom:0;left:0;right:0;background:#161616;border-top:1px solid #2e2e2e;padding:18px 20px;z-index:1100;box-shadow:0 -8px 32px rgba(0,0,0,.5);display:none}
 .cookie.show{display:block}
 .cookie-inner{max-width:640px;margin:0 auto}
 .cookie-txt{font-size:13px;color:#c0c0c0;line-height:1.55;margin-bottom:14px}
@@ -154,7 +155,7 @@ footer a:hover{color:#e8c97a}
 .c-rej{background:#2e2e2e;color:#f0ede8}
 .c-set{background:transparent;border:1px solid #3e3e3e!important;color:#b4b4b4;font-weight:600}
 /* Cookie Settings Modal */
-.cmodal{position:fixed;inset:0;background:rgba(0,0,0,.75);z-index:200;display:none;align-items:flex-end;justify-content:center;padding:0}
+.cmodal{position:fixed;inset:0;background:rgba(0,0,0,.75);z-index:1200;display:none;align-items:flex-end;justify-content:center;padding:0}
 .cmodal.show{display:flex}
 .cmodal-card{background:#161616;border:1px solid #2e2e2e;border-radius:18px 18px 0 0;padding:28px 22px 36px;width:100%;max-width:640px;max-height:85vh;overflow-y:auto}
 .cmodal-card h3{font-size:18px;font-weight:900;margin-bottom:6px;color:#f0ede8}
@@ -183,22 +184,33 @@ footer a:hover{color:#e8c97a}
 .t-txt small{display:block;color:#999;font-size:10.5px;margin-top:1px;font-weight:500}
 @media(min-width:600px){.cookie-btns button{flex:initial}.cmodal{align-items:center;padding:20px}.cmodal-card{border-radius:18px}}
 @media(max-width:400px){.stats{grid-template-columns:1fr 1fr}.stats .stat:last-child{grid-column:span 2}h1{font-size:26px}.upsell-r strong{font-size:15px}.upsell-r{min-width:78px}.toast{left:12px;right:12px;max-width:none;bottom:12px}.cd-c strong{font-size:19px}.cookie-btns button{font-size:12px;padding:9px 10px}}
-/* Gate-Overlay */
+/* Gate-Overlay — cookie banner stays accessible (DSGVO) */
 body.gate-on{overflow:hidden;height:100vh}
-body.gate-on .hdr,body.gate-on .wrap,body.gate-on footer,body.gate-on .toast,body.gate-on .cookie{filter:blur(8px);pointer-events:none;opacity:.35;user-select:none}
+body.gate-on .hdr,body.gate-on .wrap,body.gate-on footer,body.gate-on .toast{filter:blur(8px);pointer-events:none;opacity:.35;user-select:none}
 .gate{position:fixed;inset:0;background:rgba(15,15,15,.92);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);z-index:1000;display:flex;align-items:center;justify-content:center;padding:20px;overflow-y:auto;animation:gateFadeIn .35s ease}
 @keyframes gateFadeIn{from{opacity:0}to{opacity:1}}
-.gate-card{max-width:460px;width:100%;background:#161616;border:1px solid #2e2e2e;border-radius:18px;padding:30px 22px;text-align:center;box-shadow:0 24px 60px rgba(0,0,0,.6),0 0 0 1px #e8c97a18;margin:auto}
+.gate-card{max-width:460px;width:100%;background:#161616;border:1px solid #2e2e2e;border-radius:18px;padding:26px 22px;text-align:center;box-shadow:0 24px 60px rgba(0,0,0,.6),0 0 0 1px #e8c97a18;margin:auto}
 .g-logo{width:54px;height:54px;background:#e8c97a;border-radius:12px;display:inline-flex;align-items:center;justify-content:center;font-weight:900;font-size:26px;color:#0f0f0f;margin-bottom:14px}
 .gate-card h2{font-size:24px;font-weight:900;line-height:1.2;margin-bottom:10px;color:#f0ede8;letter-spacing:-.3px}
 .gate-card h2 span{color:#e8c97a}
-.g-sub{font-size:13.5px;color:#c0c0c0;line-height:1.55;margin-bottom:20px}
-.gate-steps{text-align:left;background:#0f0f0f;border:1px solid #2e2e2e;border-radius:12px;padding:12px 14px;margin-bottom:18px}
+.g-sub{font-size:13.5px;color:#c0c0c0;line-height:1.55;margin-bottom:16px}
+/* Gate Video Placeholder */
+.gate-video{position:relative;aspect-ratio:16/9;background:linear-gradient(135deg,#1a1a1a,#0f0f0f);border:1px dashed #3a3a3a;border-radius:12px;overflow:hidden;margin-bottom:16px;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:8px;cursor:pointer;transition:border-color .2s}
+.gate-video:hover{border-color:#e8c97a}
+.gate-video .gv-play{width:48px;height:48px;border-radius:50%;background:#e8c97a;display:flex;align-items:center;justify-content:center;box-shadow:0 6px 20px rgba(232,201,122,.25)}
+.gate-video .gv-play::before{content:"";border-left:12px solid #0f0f0f;border-top:8px solid transparent;border-bottom:8px solid transparent;margin-left:3px}
+.gate-video .gv-cap{font-size:12px;color:#b4b4b4;font-weight:600;text-align:center;padding:0 12px;line-height:1.35}
+.gate-video .gv-cap span{opacity:.6;font-weight:400}
+.gate-steps{text-align:left;background:#0f0f0f;border:1px solid #2e2e2e;border-radius:12px;padding:12px 14px;margin-bottom:16px}
 .gate-step{display:flex;gap:11px;align-items:flex-start;padding:7px 0;font-size:12.5px;color:#b4b4b4;line-height:1.5}
 .gate-step b{color:#f0ede8;display:block;margin-bottom:1px;font-size:13px;font-weight:700}
 .gate-step-num{width:20px;height:20px;border-radius:50%;background:#e8c97a;color:#0f0f0f;font-size:11px;font-weight:900;display:flex;align-items:center;justify-content:center;flex-shrink:0;margin-top:2px}
 .gate-btn{display:block;width:100%;padding:15px;background:#e8c97a;color:#0f0f0f;font-size:15px;font-weight:800;border:none;border-radius:12px;cursor:pointer;text-decoration:none;text-align:center;letter-spacing:.2px;transition:opacity .15s}
 .gate-btn:hover{opacity:.9}
+/* Gate Footer — Legal links always accessible */
+.gate-footer{margin-top:18px;padding-top:16px;border-top:1px solid #2a2a2a;font-size:11.5px;color:#888;line-height:1.8}
+.gate-footer a{color:#888;margin:0 5px;text-decoration:underline;text-decoration-color:#3a3a3a;text-underline-offset:2px}
+.gate-footer a:hover{color:#e8c97a;text-decoration-color:#e8c97a}
 </style>
 </head>
 <body<?= $magnodesignMode ? ' class="gate-prep"' : '' ?>>
@@ -209,11 +221,25 @@ body.gate-on .hdr,body.gate-on .wrap,body.gate-on footer,body.gate-on .toast,bod
     <div class="g-logo">G</div>
     <h2>Werde Affiliate-Partner.<br><span>30% Provision &mdash; lebenslang.</span></h2>
     <p class="g-sub">Verkn&uuml;pfe dich in 30&nbsp;Sekunden mit Digistore24 &mdash; dann schalten wir dir die komplette Partnerseite frei.</p>
+
+    <div class="gate-video">
+      <div class="gv-play"></div>
+      <div class="gv-cap">Glulando in 90 Sekunden<br><span>(Demo-Video folgt vor Launch)</span></div>
+    </div>
+
     <div class="gate-steps">
       <div class="gate-step"><div class="gate-step-num">1</div><div><b>Klick auf den Button unten</b>&Ouml;ffnet Digistore24 im neuen Tab. Einloggen (oder kostenlos registrieren) &mdash; fertig.</div></div>
       <div class="gate-step"><div class="gate-step-num">2</div><div><b>Zur&uuml;ck zu dieser Seite</b>Die komplette Partnerseite wird automatisch freigeschaltet.</div></div>
     </div>
+
     <a href="<?= htmlspecialchars($magnodesignDs24Link) ?>" target="_blank" rel="noopener" class="gate-btn" onclick="unlockGate()">Jetzt bei Digistore24 verkn&uuml;pfen &rarr;</a>
+
+    <div class="gate-footer">
+      &copy; <?= date('Y') ?> glulando.de &middot;
+      <a href="/legal/impressum" target="_blank" rel="noopener">Impressum</a> &middot;
+      <a href="/legal/datenschutz" target="_blank" rel="noopener">Datenschutz</a> &middot;
+      <a href="/legal/agb" target="_blank" rel="noopener">AGB</a>
+    </div>
   </div>
 </div>
 <script>
@@ -261,7 +287,6 @@ function unlockGate(){
     <div class="stat"><strong>First-ID</strong><span>Lifetime &mdash;<br>kein Last-Cookie</span></div>
   </div>
 
-  <!-- Dummy Video -->
   <div class="hero-video" style="margin-bottom:20px">
     <div class="play"></div>
     <div class="cap">Glulando in 90 Sekunden<br><span style="opacity:.6;font-weight:400">(Demo-Video folgt vor Launch)</span></div>
@@ -306,11 +331,11 @@ function unlockGate(){
   <h2>Die Evolution des Online-Business.</h2>
   <p class="lead">Einmal werben &mdash; und bei <strong style="color:#e8c97a">jedem neuen Launch</strong> erneut mitverdienen. Das kommt wirklich:</p>
   <div class="timeline">
-    <div class="phase"><span class="phase-lbl">11. Juni 2026</span><h3>Launch #1 &mdash; Genesis</h3><div class="phase-items"><div class="phase-item"><span class="arr">&#128266;</span><span><b>Community Feed</b> &middot; Social Feed mit Posts, Kommentaren, Likes</span></div><div class="phase-item"><span class="arr">&#129302;</span><span><b>KI-Coach</b> &middot; Personalisierter KI-Chat-Agent mit RAG-Wissen</span></div><div class="phase-item"><span class="arr">&#127891;</span><span><b>Video-Kurse</b> &middot; Modular mit Fortschritts-Tracking</span></div><div class="phase-item"><span class="arr">&#128640;</span><span><b>Onboarding-Flow</b> &middot; KI-gef&uuml;hrter Willkommens-Prozess</span></div><div class="phase-item"><span class="arr">&#128287;</span><span><b>Support-System</b> &middot; Tickets mit KI-Vorqualifizierung</span></div><div class="phase-item"><span class="arr">&#128203;</span><span><b>SmartCRM</b> &middot; KI-Deal-Scoring &amp; Pipeline</span></div><div class="phase-item"><span class="arr">&#128197;</span><span><b>SmartBooking</b> &middot; Terminbuchung mit Zahlungen</span></div><div class="phase-item"><span class="arr">&#128188;</span><span><b>KI-Verkaufsagent</b> &middot; Autonome Verkaufsgespr&auml;che im Chat</span></div><div class="phase-item"><span class="arr">&#128218;</span><span><b>Wissens-Datenbank</b> &middot; Zentrale RAG-Wissensbasis</span></div><div class="phase-item"><span class="arr">&#128200;</span><span><b>Analytics &amp; Insights</b> &middot; Live-Dashboards</span></div><div class="phase-item"><span class="arr">&#127942;</span><span><b>Gamification</b> &middot; Punkte, Badges, Levels</span></div><div class="phase-item"><span class="arr">&#128081;</span><span><b>Lifetime-Zugang</b> auf alle zuk&uuml;nftigen Features</span></div></div></div>
-    <div class="phase"><span class="phase-lbl">11. September 2026</span><h3>Launch #2 &mdash; Sales &amp; Video</h3><div class="phase-items"><div class="phase-item"><span class="arr">&#127916;</span><span><b>VSL-Builder</b> &middot; Video-Sales-Letter mit KI-Skript-Generator</span></div><div class="phase-item"><span class="arr">&#128225;</span><span><b>Webinare</b> &middot; Live + Evergreen mit Erinnerungen</span></div></div></div>
-    <div class="phase"><span class="phase-lbl">11. Dezember 2026</span><h3>Launch #3 &mdash; Builder Suite</h3><div class="phase-items"><div class="phase-item"><span class="arr">&#127912;</span><span><b>Landing Page Builder</b> &middot; Drag-and-Drop mit 15+ Templates</span></div><div class="phase-item"><span class="arr">&#128260;</span><span><b>Funnel Builder 3.0</b> &middot; Canvas-Editor mit KI-Wizard &amp; Split-Tests</span></div></div></div>
-    <div class="phase"><span class="phase-lbl">11. M&auml;rz 2027</span><h3>Launch #4 &mdash; Voice &amp; Content</h3><div class="phase-items"><div class="phase-item"><span class="arr">&#9742;&#65039;</span><span><b>KI-Telefonie</b> &middot; Retell / Vapi / Bland-basierte KI-Calls</span></div><div class="phase-item"><span class="arr">&#128241;</span><span><b>ContentFlow</b> &middot; Automatische Social-Media-Produktion</span></div></div></div>
-    <div class="phase"><span class="phase-lbl">11. Juni 2027</span><h3>Launch #5 &mdash; Coaching Power</h3><div class="phase-items"><div class="phase-item"><span class="arr">&#128101;</span><span><b>1:1-Coaching</b> &middot; Individuelle Sessions mit Video-R&auml;umen</span></div><div class="phase-item"><span class="arr">&#128107;</span><span><b>Gruppen-Coaching</b> &middot; KI-moderiert mit Pitch-Funktionen</span></div><div class="phase-item"><span class="arr">&#129303;</span><span><b>Buddy-System</b> &middot; KI-Matching als Accountability-Partner</span></div></div></div>
+    <div class="phase"><span class="phase-lbl">11. Juni 2026</span><h3>Launch #1 &mdash; Genesis</h3><div class="phase-items"><div class="phase-item"><span class="arr">&#128266;</span><span><b>Community Feed</b></span></div><div class="phase-item"><span class="arr">&#129302;</span><span><b>KI-Coach</b> mit RAG-Wissen</span></div><div class="phase-item"><span class="arr">&#127891;</span><span><b>Video-Kurse</b></span></div><div class="phase-item"><span class="arr">&#128640;</span><span><b>Onboarding-Flow</b></span></div><div class="phase-item"><span class="arr">&#128287;</span><span><b>Support-System</b></span></div><div class="phase-item"><span class="arr">&#128203;</span><span><b>SmartCRM</b></span></div><div class="phase-item"><span class="arr">&#128197;</span><span><b>SmartBooking</b></span></div><div class="phase-item"><span class="arr">&#128188;</span><span><b>KI-Verkaufsagent</b></span></div><div class="phase-item"><span class="arr">&#128218;</span><span><b>Wissens-Datenbank</b></span></div><div class="phase-item"><span class="arr">&#128200;</span><span><b>Analytics</b></span></div><div class="phase-item"><span class="arr">&#127942;</span><span><b>Gamification</b></span></div><div class="phase-item"><span class="arr">&#128081;</span><span><b>Lifetime-Zugang</b></span></div></div></div>
+    <div class="phase"><span class="phase-lbl">11. September 2026</span><h3>Launch #2 &mdash; Sales &amp; Video</h3><div class="phase-items"><div class="phase-item"><span class="arr">&#127916;</span><span><b>VSL-Builder</b></span></div><div class="phase-item"><span class="arr">&#128225;</span><span><b>Webinare</b></span></div></div></div>
+    <div class="phase"><span class="phase-lbl">11. Dezember 2026</span><h3>Launch #3 &mdash; Builder Suite</h3><div class="phase-items"><div class="phase-item"><span class="arr">&#127912;</span><span><b>Landing Page Builder</b></span></div><div class="phase-item"><span class="arr">&#128260;</span><span><b>Funnel Builder 3.0</b></span></div></div></div>
+    <div class="phase"><span class="phase-lbl">11. M&auml;rz 2027</span><h3>Launch #4 &mdash; Voice &amp; Content</h3><div class="phase-items"><div class="phase-item"><span class="arr">&#9742;&#65039;</span><span><b>KI-Telefonie</b></span></div><div class="phase-item"><span class="arr">&#128241;</span><span><b>ContentFlow</b></span></div></div></div>
+    <div class="phase"><span class="phase-lbl">11. Juni 2027</span><h3>Launch #5 &mdash; Coaching Power</h3><div class="phase-items"><div class="phase-item"><span class="arr">&#128101;</span><span><b>1:1-Coaching</b></span></div><div class="phase-item"><span class="arr">&#128107;</span><span><b>Gruppen-Coaching</b></span></div><div class="phase-item"><span class="arr">&#129303;</span><span><b>Buddy-System</b></span></div></div></div>
     <div class="phase"><span class="phase-lbl">11. September 2027</span><h3>Launch #6 &mdash; Autopilot</h3><div class="phase-items"><div class="phase-item"><span class="arr">&#127909;</span><span><b>KI-Avatar Studio</b></span></div><div class="phase-item"><span class="arr">&#128760;</span><span><b>Auto-Pilot Mode</b></span></div><div class="phase-item"><span class="arr">&#127908;</span><span><b>Voice-Clone</b></span></div><div class="phase-item"><span class="arr">&#11088;</span><span><b>Premium-Coach-Profil</b></span></div></div></div>
     <div class="phase"><span class="phase-lbl">11. Dezember 2027</span><h3>Launch #7 &mdash; Growth Engine</h3><div class="phase-items"><div class="phase-item"><span class="arr">&#129504;</span><span><b>Done-For-You Funnel AI</b></span></div><div class="phase-item"><span class="arr">&#129309;</span><span><b>Affiliate-System</b></span></div><div class="phase-item"><span class="arr">&#128276;</span><span><b>Push-Nachrichten</b></span></div><div class="phase-item"><span class="arr">&#128200;</span><span><b>Launch-Content-System</b></span></div></div></div>
     <div class="phase"><span class="phase-lbl">11. M&auml;rz 2028</span><h3>Launch #8 &mdash; Finale</h3><div class="phase-items"><div class="phase-item"><span class="arr">&#127909;</span><span><b>Webinar Reels-Autopilot</b></span></div><div class="phase-item"><span class="arr">&#128187;</span><span><b>Member-Landing-Pages</b></span></div></div></div>
@@ -335,10 +360,10 @@ function unlockGate(){
   <p class="lead">Jeder K&auml;ufer durchl&auml;uft den Funnel. Du bekommst <strong style="color:#e8c97a">30% auf jeden Abschluss</strong>:</p>
   <div class="upsells">
     <div class="upsell"><div class="upsell-l"><b>Hauptkauf &mdash; Glulando Starter</b><span>Lifetime-Zugang zur Plattform</span></div><div class="upsell-r"><span class="vk">599&euro;</span><strong>179,70&euro;</strong><em>f&uuml;r dich</em></div></div>
-    <div class="upsell"><div class="upsell-l"><b>Upsell 1 &mdash; Wissens-Datenbank</b><span>RAG-System &mdash; KI-gesteuerte Wissensbasis</span></div><div class="upsell-r"><span class="vk">189&euro;</span><strong>56,70&euro;</strong><em>f&uuml;r dich</em></div></div>
-    <div class="upsell"><div class="upsell-l"><b>Upsell 2 &mdash; KI-Verkaufsagent</b><span>Verkauft 24/7 deine Produkte in der Community</span></div><div class="upsell-r"><span class="vk">297&euro;</span><strong>89,10&euro;</strong><em>f&uuml;r dich</em></div></div>
-    <div class="upsell"><div class="upsell-l"><b>Upsell 3 &mdash; Unlimitierte Communities</b><span>Beliebig viele Communities anlegen</span></div><div class="upsell-r"><span class="vk">397&euro;</span><strong>119,10&euro;</strong><em>f&uuml;r dich</em></div></div>
-    <div class="upsell"><div class="upsell-l"><b>Upsell 4 &mdash; Auto-Upgrades Lifetime</b><span>Automatisch alle zuk&uuml;nftigen Funktionen freigeschaltet</span></div><div class="upsell-r"><span class="vk">497&euro;</span><strong>149,10&euro;</strong><em>f&uuml;r dich</em></div></div>
+    <div class="upsell"><div class="upsell-l"><b>Upsell 1 &mdash; Wissens-Datenbank</b><span>RAG-System</span></div><div class="upsell-r"><span class="vk">189&euro;</span><strong>56,70&euro;</strong><em>f&uuml;r dich</em></div></div>
+    <div class="upsell"><div class="upsell-l"><b>Upsell 2 &mdash; KI-Verkaufsagent</b><span>Verkauft 24/7</span></div><div class="upsell-r"><span class="vk">297&euro;</span><strong>89,10&euro;</strong><em>f&uuml;r dich</em></div></div>
+    <div class="upsell"><div class="upsell-l"><b>Upsell 3 &mdash; Unlimitierte Communities</b><span>Beliebig viele Communities</span></div><div class="upsell-r"><span class="vk">397&euro;</span><strong>119,10&euro;</strong><em>f&uuml;r dich</em></div></div>
+    <div class="upsell"><div class="upsell-l"><b>Upsell 4 &mdash; Auto-Upgrades Lifetime</b><span>Alle zuk&uuml;nftigen Funktionen</span></div><div class="upsell-r"><span class="vk">497&euro;</span><strong>149,10&euro;</strong><em>f&uuml;r dich</em></div></div>
   </div>
   <div class="upsell-sum">M&ouml;gliche Provision pro K&auml;ufer<b>593,70&euro;</b><small>bei vollem Funnel-Abschluss &middot; aus 1.979&euro; Verkaufspreis</small></div>
 </div>
@@ -348,7 +373,7 @@ function unlockGate(){
   <h2>In 3 Schritten zu deiner Provision.</h2>
   <div class="steps" style="margin-top:16px">
     <div class="step"><div class="step-num">1</div><div><h3>Digistore24-ID eintragen</h3><p>Einmal Partner-ID hinterlegen &mdash; wer sich &uuml;ber deinen Link anmeldet, geh&ouml;rt dir dauerhaft.</p></div></div>
-    <div class="step"><div class="step-num">2</div><div><h3>Link teilen &mdash; fertige Texte</h3><p>Du bekommst WhatsApp-, Story- und E-Mail-Texte. Einfach kopieren und senden.</p></div></div>
+    <div class="step"><div class="step-num">2</div><div><h3>Link teilen &mdash; fertige Texte</h3><p>Du bekommst WhatsApp-, Story- und E-Mail-Texte.</p></div></div>
     <div class="step"><div class="step-num">3</div><div><h3>Wir pitchen &mdash; du kassierst</h3><p>Deine Kontakte treten bei. Wir verkaufen. Digistore24 zahlt automatisch aus.</p></div></div>
   </div>
 </div>
@@ -379,15 +404,14 @@ function unlockGate(){
 <div class="sec" style="padding-top:0">
   <span class="sec-lbl">Antworten</span>
   <h2>H&auml;ufige Fragen.</h2>
-  <p class="lead">Kurz und ehrlich &mdash; die wichtigsten Punkte vor deinem Start:</p>
   <div class="faqs">
-    <details class="faq"><summary>Was kostet mich die Partnerschaft?</summary><div class="faq-body"><b>Nichts.</b> Keine Geb&uuml;hr, kein Abo, kein Mindestumsatz. Du brauchst nur eine kostenlose Digistore24-ID &mdash; und Kontakte, die du in die Community schickst.</div></details>
-    <details class="faq"><summary>Wie funktioniert das First-ID-Tracking genau?</summary><div class="faq-body">Sobald sich jemand &uuml;ber deinen Link in der Community anmeldet, wird deine <b>Digistore24-ID dauerhaft mit diesem Nutzer verkn&uuml;pft</b> &mdash; nicht in einem Cookie, sondern direkt im User-Profil.</div></details>
-    <details class="faq"><summary>Wann und wie werde ich ausgezahlt?</summary><div class="faq-body">Auszahlungen laufen direkt &uuml;ber <b>Digistore24</b>. Digistore zahlt nach deren Standard-Rhythmus aus (meist w&ouml;chentlich/monatlich, je nach Einstellung).</div></details>
-    <details class="faq"><summary>Was genau verdiene ich pro Kunde?</summary><div class="faq-body"><b>30% auf jeden Abschluss</b>: 179,70&euro; beim Hauptkauf + bis zu <b>414&euro;</b> aus den 4 Upsells. Maximum: <b>593,70&euro; Provision</b> pro Kunde &mdash; bei jedem der 8 Launch-Zyklen.</div></details>
-    <details class="faq"><summary>Muss ich selbst verkaufen oder beraten?</summary><div class="faq-body">Nein. Du schickst Kontakte nur in die <b>kostenlose Community</b> &mdash; den Rest &uuml;bernehmen unsere KI-Agents.</div></details>
-    <details class="faq"><summary>Was passiert mit meinen Daten?</summary><div class="faq-body">Wir speichern nur das N&ouml;tigste: <b>Name, E-Mail, Digistore24-ID</b>. DSGVO-konform, Server in Deutschland. Details: <a href="/legal/datenschutz">Datenschutz</a>.</div></details>
-    <details class="faq"><summary>Ab wann kann ich starten?</summary><div class="faq-body"><b>Sofort.</b> Deine ID ist ab der Anmeldung aktiv &mdash; auch vor dem Genesis Launch am 11.06.2026. Fr&uuml;h dran sein = gr&ouml;&szlig;ter Vorteil.</div></details>
+    <details class="faq"><summary>Was kostet mich die Partnerschaft?</summary><div class="faq-body"><b>Nichts.</b> Keine Geb&uuml;hr, kein Abo, kein Mindestumsatz.</div></details>
+    <details class="faq"><summary>Wie funktioniert das First-ID-Tracking?</summary><div class="faq-body">Deine <b>Digistore24-ID wird dauerhaft mit dem Nutzer verkn&uuml;pft</b> &mdash; nicht in einem Cookie.</div></details>
+    <details class="faq"><summary>Wann werde ich ausgezahlt?</summary><div class="faq-body">Auszahlungen laufen direkt &uuml;ber <b>Digistore24</b>.</div></details>
+    <details class="faq"><summary>Was verdiene ich pro Kunde?</summary><div class="faq-body"><b>30% auf jeden Abschluss</b>. Maximum: <b>593,70&euro;</b> pro Kunde.</div></details>
+    <details class="faq"><summary>Muss ich selbst verkaufen?</summary><div class="faq-body">Nein. Die KI-Agents &uuml;bernehmen Nurturing, Coaching und Closing.</div></details>
+    <details class="faq"><summary>Was passiert mit meinen Daten?</summary><div class="faq-body">DSGVO-konform, Server in Deutschland. Details: <a href="/legal/datenschutz">Datenschutz</a>.</div></details>
+    <details class="faq"><summary>Ab wann kann ich starten?</summary><div class="faq-body"><b>Sofort.</b> Deine ID ist ab der Anmeldung aktiv.</div></details>
   </div>
 </div>
 
@@ -404,7 +428,7 @@ function unlockGate(){
 <!-- Cookie Banner -->
 <div class="cookie" id="cookieBar">
   <div class="cookie-inner">
-    <p class="cookie-txt">Wir nutzen technisch notwendige Cookies f&uuml;r den Betrieb der Seite. Mit deiner Zustimmung k&ouml;nnen wir auch optionale Analyse-Cookies setzen. <a href="/legal/datenschutz">Mehr erfahren</a></p>
+    <p class="cookie-txt">Wir nutzen technisch notwendige Cookies f&uuml;r den Betrieb der Seite. Mit deiner Zustimmung k&ouml;nnen wir auch optionale Analyse-Cookies setzen. <a href="/legal/datenschutz" target="_blank">Mehr erfahren</a></p>
     <div class="cookie-btns">
       <button class="c-acc" onclick="cookieChoice('all')">Alle akzeptieren</button>
       <button class="c-rej" onclick="cookieChoice('essential')">Nur notwendige</button>
@@ -419,11 +443,11 @@ function unlockGate(){
     <h3>Cookie-Einstellungen</h3>
     <p class="cm-sub">W&auml;hle, welche Cookies du zulassen m&ouml;chtest. Technisch notwendige Cookies sind immer aktiv.</p>
     <div class="cm-row">
-      <div class="cm-info"><b>Notwendige Cookies</b><span>Session, Sicherheit &mdash; immer aktiv, nicht deaktivierbar</span></div>
+      <div class="cm-info"><b>Notwendige Cookies</b><span>Session, Sicherheit &mdash; immer aktiv</span></div>
       <label class="cm-toggle"><input type="checkbox" checked disabled><span class="cm-slider"></span></label>
     </div>
     <div class="cm-row">
-      <div class="cm-info"><b>Analyse-Cookies</b><span>Anonyme Nutzungsstatistiken zur Verbesserung der Seite</span></div>
+      <div class="cm-info"><b>Analyse-Cookies</b><span>Anonyme Nutzungsstatistiken</span></div>
       <label class="cm-toggle"><input type="checkbox" id="ckAnalytics"><span class="cm-slider"></span></label>
     </div>
     <div class="cm-row">
@@ -457,13 +481,16 @@ function pad(x){return x<10?'0'+x:''+x;}
 function tick(){
   var now=new Date(),nxt=null;
   for(var i=0;i<LAUNCHES.length;i++){if(new Date(LAUNCHES[i].d)>now){nxt=LAUNCHES[i];break;}}
-  if(!nxt){document.getElementById('cd').style.display='none';return;}
+  if(!nxt){var cd=document.getElementById('cd');if(cd)cd.style.display='none';return;}
   var diff=new Date(nxt.d)-now;
   var d=Math.floor(diff/86400000),h=Math.floor((diff%86400000)/3600000),m=Math.floor((diff%3600000)/60000),s=Math.floor((diff%60000)/1000);
-  document.getElementById('cdD').textContent=pad(d);document.getElementById('cdH').textContent=pad(h);
-  document.getElementById('cdM').textContent=pad(m);document.getElementById('cdS').textContent=pad(s);
+  var el;
+  if(el=document.getElementById('cdD'))el.textContent=pad(d);
+  if(el=document.getElementById('cdH'))el.textContent=pad(h);
+  if(el=document.getElementById('cdM'))el.textContent=pad(m);
+  if(el=document.getElementById('cdS'))el.textContent=pad(s);
   var dt=new Date(nxt.d);
-  document.getElementById('cdNext').innerHTML=nxt.n+' &middot; <b>'+pad(dt.getDate())+'.'+pad(dt.getMonth()+1)+'.'+dt.getFullYear()+'</b>';
+  if(el=document.getElementById('cdNext'))el.innerHTML=nxt.n+' &middot; <b>'+pad(dt.getDate())+'.'+pad(dt.getMonth()+1)+'.'+dt.getFullYear()+'</b>';
 }
 tick();setInterval(tick,1000);
 
@@ -471,6 +498,7 @@ var NAMES=['Sandra','Markus','Julia','Thomas','Lisa','Michael','Anna','Stefan','
 var CITIES=['Berlin','M\u00fcnchen','Hamburg','K\u00f6ln','Frankfurt','Stuttgart','Wien','Z\u00fcrich','D\u00fcsseldorf','Leipzig','Dresden','Bremen','N\u00fcrnberg'];
 function showToast(){
   var t=document.getElementById('toast');if(!t)return;
+  if(document.body.classList.contains('gate-on'))return;
   document.getElementById('tName').textContent=NAMES[Math.floor(Math.random()*NAMES.length)];
   document.getElementById('tCity').textContent=CITIES[Math.floor(Math.random()*CITIES.length)];
   t.className='toast show';setTimeout(function(){t.className='toast';},5200);
