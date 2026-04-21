@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Billing Controller v2.2
+ * glulando.de — Billing Controller v2.3
+ * v2.3: revenue() — Transactions aus new_value JSON extrahieren, Lifetime Revenue aus Digistore-Payments, chart_30d
  * v2.2: + SpacePaymentService::dispatch fuer Space-Kaeufe via Stripe Webhook
  * v2.1: payout.paid Webhook
  */
@@ -116,7 +117,6 @@ class BillingController
             default: error_log("[Billing] Unbehandelter Event '{$type}'");
         }
 
-        // v2.2: Space-Zahlungen dispatchen
         \Glulando\Services\SpacePaymentService::dispatch($type, $object);
 
         $this->db->insert("INSERT INTO audit_log (admin_user_id, action, entity_type, entity_id, new_value, ip_address) VALUES (0, ?, 'stripe_event', 0, ?, ?)", ["stripe_{$type}", json_encode(['id'=>$object['id']??'','type'=>$type]), $_SERVER['REMOTE_ADDR']??'']);
@@ -154,7 +154,6 @@ class BillingController
     {
         $tenantId = $sub['metadata']['tenant_id'] ?? null; if (!$tenantId) return;
         $this->db->execute("UPDATE tenants SET subscription_status='cancelled',status='suspended',stripe_subscription_id=NULL WHERE id=?", [$tenantId]);
-        error_log("[Billing] Subscription gelöscht: Tenant {$tenantId}");
     }
 
     private function handleStripeInvoicePaid(array $invoice): void
@@ -239,17 +238,96 @@ class BillingController
         Response::success(['plans' => $result]);
     }
 
-    // ═══ REVENUE ═══
+    // ═══ REVENUE (v2.3 — fixed) ═══
     public function revenue(): void
     {
-        $planStats=$this->db->query("SELECT plan,plan_billing,subscription_status,COUNT(*) as count,SUM(monthly_price_eur) as plan_mrr FROM tenants WHERE status='active' GROUP BY plan,plan_billing,subscription_status");
-        $mrr=0;foreach($planStats as $ps){if($ps->subscription_status==='active')$mrr+=($ps->plan_mrr??0);}
-        $totalRevenue=$this->db->queryOne("SELECT SUM(monthly_price_eur) as total FROM tenants WHERE subscription_status='active'");
-        $newTenants30d=$this->db->queryOne("SELECT COUNT(*) as cnt FROM tenants WHERE created_at>=DATE_SUB(NOW(),INTERVAL 30 DAY)");
-        $churn30d=$this->db->queryOne("SELECT COUNT(*) as cnt FROM tenants WHERE subscription_status='cancelled' AND created_at>=DATE_SUB(NOW(),INTERVAL 30 DAY)");
-        $payingCustomers=$this->db->queryOne("SELECT COUNT(*) as cnt FROM tenants WHERE subscription_status='active' AND monthly_price_eur>0");
-        $transactions=$this->db->query("SELECT a.created_at,a.new_value,t.name as tenant_name,t.plan FROM audit_log a LEFT JOIN tenants t ON JSON_EXTRACT(a.new_value,'$.tenant_id')=t.id WHERE a.action LIKE 'stripe_%' OR a.action='digistore24_ipn' ORDER BY a.created_at DESC LIMIT 20");
-        Response::success(['mrr'=>(float)$mrr,'arr'=>(float)$mrr*12,'total'=>(float)($totalRevenue->total??0),'paying_customers'=>(int)($payingCustomers->cnt??0),'plan_breakdown'=>$planStats,'new_tenants_30d'=>(int)($newTenants30d->cnt??0),'churn_30d'=>(int)($churn30d->cnt??0),'recent_transactions'=>$transactions]);
+        // MRR + paying customers aus aktiven Abos
+        $mrrRow = $this->db->queryOne("SELECT COALESCE(SUM(monthly_price_eur),0) AS s, COUNT(*) AS c FROM tenants WHERE subscription_status='active' AND monthly_price_eur>0");
+        $mrr = (float)($mrrRow->s ?? 0);
+        $payingCustomers = (int)($mrrRow->c ?? 0);
+
+        // Plan-Breakdown
+        $planStats = $this->db->query("SELECT plan,plan_billing,subscription_status,COUNT(*) AS count,COALESCE(SUM(monthly_price_eur),0) AS plan_mrr FROM tenants WHERE status='active' GROUP BY plan,plan_billing,subscription_status");
+
+        // Tenant-Movement 30d
+        $newTenants30d = (int)($this->db->queryOne("SELECT COUNT(*) AS cnt FROM tenants WHERE created_at>=DATE_SUB(NOW(),INTERVAL 30 DAY)")->cnt ?? 0);
+        $churn30d      = (int)($this->db->queryOne("SELECT COUNT(*) AS cnt FROM tenants WHERE subscription_status='cancelled' AND created_at>=DATE_SUB(NOW(),INTERVAL 30 DAY)")->cnt ?? 0);
+
+        // Lifetime Revenue + Unique Customers aus Digistore-Payments
+        $paymentRows = $this->db->query("SELECT created_at, new_value FROM audit_log WHERE action='digistore24_ipn' AND JSON_UNQUOTE(JSON_EXTRACT(new_value,'$.event')) IN ('payment','subscription_payment') ORDER BY created_at DESC LIMIT 2000");
+        $lifetime = 0.0; $uniqueCustomers = [];
+        foreach ($paymentRows as $r) {
+            $v = $this->decodeJson($r->new_value);
+            $amt = (float)($v['amount_brutto'] ?? $v['billing_amount'] ?? 0);
+            $lifetime += $amt;
+            $email = strtolower(trim((string)($v['email'] ?? '')));
+            if ($email !== '') $uniqueCustomers[$email] = true;
+        }
+
+        // Recent Transactions — JSON in PHP parsen
+        $txRows = $this->db->query("SELECT created_at, action, new_value FROM audit_log WHERE action='digistore24_ipn' OR action='stripe_invoice.payment_succeeded' OR action='stripe_checkout.session.completed' ORDER BY created_at DESC LIMIT 20");
+        $transactions = [];
+        foreach ($txRows as $r) {
+            $v = $this->decodeJson($r->new_value);
+            if (empty($v)) continue;
+            $event = (string)($v['event'] ?? '');
+            $name  = trim(($v['first_name'] ?? '').' '.($v['last_name'] ?? ''));
+            if ($name === '') $name = $v['email'] ?? '—';
+            $status = 'completed';
+            if ($event === 'refund') $status = 'refunded';
+            elseif ($event === 'subscription_cancelled' || $event === 'subscription.cancelled') $status = 'cancelled';
+            elseif (empty($event) && $r->action !== 'digistore24_ipn') $status = 'pending';
+            $transactions[] = [
+                'created_at'  => $r->created_at,
+                'tenant_name' => $name,
+                'email'       => $v['email'] ?? '',
+                'plan'        => $v['product_name'] ?? $v['product_name_intern'] ?? $event ?: '—',
+                'product_id'  => $v['product_id'] ?? '',
+                'amount'      => (float)($v['amount_brutto'] ?? $v['billing_amount'] ?? 0),
+                'currency'    => $v['currency'] ?? 'EUR',
+                'status'      => $status,
+                'order_id'    => $v['order_id'] ?? '',
+            ];
+        }
+
+        // Chart: Revenue pro Tag (30d)
+        $chartRows = $this->db->query("SELECT DATE(created_at) AS d, new_value FROM audit_log WHERE action='digistore24_ipn' AND created_at>=DATE_SUB(NOW(),INTERVAL 30 DAY)");
+        $byDay = [];
+        foreach ($chartRows as $r) {
+            $v = $this->decodeJson($r->new_value);
+            $ev = (string)($v['event'] ?? '');
+            if ($ev !== 'payment' && $ev !== 'subscription_payment') continue;
+            $d = (string)$r->d;
+            $byDay[$d] = ($byDay[$d] ?? 0) + (float)($v['amount_brutto'] ?? 0);
+        }
+        $chart = [];
+        for ($i = 29; $i >= 0; $i--) {
+            $d = date('Y-m-d', strtotime("-{$i} day"));
+            $chart[] = ['date' => $d, 'amount' => (float)($byDay[$d] ?? 0)];
+        }
+
+        Response::success([
+            'mrr'                 => $mrr,
+            'arr'                 => $mrr * 12,
+            'total'               => $lifetime,
+            'lifetime_revenue'    => $lifetime,
+            'paying_customers'    => $payingCustomers,
+            'total_customers'     => count($uniqueCustomers),
+            'plan_breakdown'      => $planStats,
+            'new_tenants_30d'     => $newTenants30d,
+            'churn_30d'           => $churn30d,
+            'recent_transactions' => $transactions,
+            'transactions'        => $transactions,
+            'chart_30d'           => $chart,
+        ]);
+    }
+
+    private function decodeJson($raw): array
+    {
+        if (is_array($raw)) return $raw;
+        if (is_object($raw)) return (array)$raw;
+        if (is_string($raw) && $raw !== '') { $d = json_decode($raw, true); return is_array($d) ? $d : []; }
+        return [];
     }
 
     public function manualActivate(): void
