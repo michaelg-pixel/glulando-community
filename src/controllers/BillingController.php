@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Billing Controller v2.4
+ * glulando.de — Billing Controller v2.5
+ * v2.5: deleteTransaction() — audit_log Eintrag loeschen; revenue() liefert id mit
  * v2.4: Preise auf aktuelles Abo-Modell (starter 69, pro 99, business 149, enterprise 199)
  * v2.3: revenue() — Transactions aus new_value JSON extrahieren, Lifetime Revenue aus Digistore-Payments, chart_30d
  * v2.2: + SpacePaymentService::dispatch fuer Space-Kaeufe via Stripe Webhook
@@ -239,7 +240,7 @@ class BillingController
         Response::success(['plans' => $result]);
     }
 
-    // ═══ REVENUE (v2.3 — fixed) ═══
+    // ═══ REVENUE ═══
     public function revenue(): void
     {
         $mrrRow = $this->db->queryOne("SELECT COALESCE(SUM(monthly_price_eur),0) AS s, COUNT(*) AS c FROM tenants WHERE subscription_status='active' AND monthly_price_eur>0");
@@ -261,7 +262,7 @@ class BillingController
             if ($email !== '') $uniqueCustomers[$email] = true;
         }
 
-        $txRows = $this->db->query("SELECT created_at, action, new_value FROM audit_log WHERE action='digistore24_ipn' OR action='stripe_invoice.payment_succeeded' OR action='stripe_checkout.session.completed' ORDER BY created_at DESC LIMIT 20");
+        $txRows = $this->db->query("SELECT id, created_at, action, new_value FROM audit_log WHERE action='digistore24_ipn' OR action='stripe_invoice.payment_succeeded' OR action='stripe_checkout.session.completed' ORDER BY created_at DESC LIMIT 20");
         $transactions = [];
         foreach ($txRows as $r) {
             $v = $this->decodeJson($r->new_value);
@@ -274,6 +275,7 @@ class BillingController
             elseif ($event === 'subscription_cancelled' || $event === 'subscription.cancelled') $status = 'cancelled';
             elseif (empty($event) && $r->action !== 'digistore24_ipn') $status = 'pending';
             $transactions[] = [
+                'id'          => (int)$r->id,
                 'created_at'  => $r->created_at,
                 'tenant_name' => $name,
                 'email'       => $v['email'] ?? '',
@@ -315,6 +317,20 @@ class BillingController
             'transactions'        => $transactions,
             'chart_30d'           => $chart,
         ]);
+    }
+
+    // v2.5: Manuelles Loeschen einer Transaktion (audit_log Eintrag)
+    public function deleteTransaction(array $params = []): void
+    {
+        $id = (int)($params['id'] ?? 0);
+        if ($id <= 0) { Response::error('Ungueltige ID.', 422); return; }
+        $row = $this->db->queryOne("SELECT id, action FROM audit_log WHERE id=? AND (action='digistore24_ipn' OR action LIKE 'stripe_%')", [$id]);
+        if (!$row) { Response::error('Transaktion nicht gefunden.', 404); return; }
+        $this->db->execute("DELETE FROM audit_log WHERE id=?", [$id]);
+        $adminId = $GLOBALS['auth_user']->sub ?? 0;
+        $this->db->insert("INSERT INTO audit_log (admin_user_id,action,entity_type,entity_id,new_value,ip_address) VALUES (?,?,?,?,?,?)",
+            [$adminId, 'revenue_tx_deleted', 'audit_log', $id, json_encode(['deleted_action'=>$row->action]), $_SERVER['REMOTE_ADDR'] ?? '']);
+        Response::success(['deleted' => true, 'id' => $id]);
     }
 
     private function decodeJson($raw): array
