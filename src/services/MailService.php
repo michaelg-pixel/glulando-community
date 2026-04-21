@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando.de — Mail Service v2.5
+ * glulando.de — Mail Service v2.6
+ * v2.6: sendAffiliateConfirmation ohne Teilen-Button im Footer
+ *       (Link + Copy-Texte bleiben im Body; CTA-Button entfernt).
  * v2.5: Mailjet-Keys jetzt via MailjetConfigHelper aus webapp_api_configs
  *       (Admin-Bereich), mit .env Fallback. Loest silent-failing Mailversand.
  * v2.4: Default-Fallback fuer Absender auf kontakt@glulando.de umgestellt
@@ -105,7 +107,7 @@ class MailService
 
     /**
      * v2.3: Bestaetigung fuer Affiliate-Partner nach Preregistration.
-     * Sendet personalisierten Link + fertige Copy-Templates.
+     * v2.6: Teilen-Button am Email-Ende entfernt — Link + Copy-Texte stehen im Body.
      */
     public function sendAffiliateConfirmation(string $toEmail, string $toName, string $digistoreId, string $promoLink): bool
     {
@@ -131,7 +133,8 @@ class MailService
 <p style='font-size:13px;color:#94a3b8;'>Jeder Kauf &uuml;ber deinen Link = <strong style='color:#1e293b;'>30% Provision</strong>, automatisch &uuml;ber Digistore24 ausgezahlt.</p>
 ";
 
-        $html = $this->buildEmailHtml('Dein Partner-Link ist aktiv! ✓', $body, 'Link jetzt teilen', 'https://glulando.de/partner');
+        // v2.6: Kein CTA-Button mehr am Ende der Email.
+        $html = $this->buildEmailHtml('Dein Partner-Link ist aktiv! ✓', $body);
         return $this->send($toEmail, $toName, $subject, $html);
     }
 
