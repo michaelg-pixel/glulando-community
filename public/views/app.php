@@ -23,6 +23,7 @@
     <link rel="stylesheet" href="/assets/css/admin-members-responsive.css?v=20260413-v168">
     <link rel="stylesheet" href="/assets/css/admin-members-modal-dark.css?v=20260413-v168">
     <link rel="stylesheet" href="/assets/css/admin-integrations-mobile.css?v=20260413-v168">
+    <link rel="stylesheet" href="/assets/css/admin-courses-mobile.css?v=20260421-v001">
     <link rel="stylesheet" href="/assets/css/admin-help-center.css?v=20260413-v168">
     <link rel="stylesheet" href="/assets/css/bubble-agent.css?v=20260413-v168">
     <link rel="stylesheet" href="/assets/css/bubble-panel-light.css?v=20260413-v168">
