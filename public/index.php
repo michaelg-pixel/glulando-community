@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Application Entry Point v3.6
+ * glulando.de — Application Entry Point v3.6.1
+ * v3.6.1: Magnodesign DS24-Empfehlungslink eingetragen.
  * v3.6: + /magnodesign Sub-Affiliate Gate-Route. Reused affiliate-partner.php
  *       via $magnodesignMode flag. Sub-Affiliate klickt DS24-Empfehlungslink,
  *       dann wird kompletter Partner-Content freigeschaltet (localStorage).
@@ -151,8 +152,7 @@ if (($host === 'glulando.de' || $host === 'www.glulando.de') && $path === '/part
 // -> localStorage Flag -> kompletter Partner-Content freigeschaltet
 if (($host === 'glulando.de' || $host === 'www.glulando.de') && $path === '/magnodesign') {
     $magnodesignMode = true;
-    // TODO Michael: Hier den echten "geschuetzten Link" aus DS24 Affiliate-Empfehlungsprogramm einfuegen
-    $magnodesignDs24Link = 'https://www.digistore24.com/affiliate-signup/MAGNODESIGN_LINK_HIER';
+    $magnodesignDs24Link = 'https://www.digistore24.com/signup/685858,ERWYJyW2dM/Magnodesign';
     $magnodesignPartnerName = 'Magnodesign';
     require __DIR__ . '/views/affiliate-partner.php';
     exit;
