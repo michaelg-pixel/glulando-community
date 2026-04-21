@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — Admin Core Routes v2.9
+ * glulando — Admin Core Routes v3.0
+ * v3.0: + POST /legal/accept (Admin akzeptiert AVV explizit)
  * v2.9: + /legal/avv-view (dynamisches AVV-HTML, print-optimiert, Browser-PDF)
  * v2.8: + /legal/status + /legal/avv-pdf (AdminLegalController)
  * v2.7: + /ai-models (AdminAiModelController)
@@ -40,8 +41,9 @@ return function ($r) {
     $r->get('/home-insights/sparklines', [AdminHomeInsightsController::class, 'sparklines']);
     $r->get('/home-insights/online', [AdminHomeInsightsController::class, 'online']);
 
-    // v2.9: Legal (AVV-Nachweis + dynamisches HTML + PDF-Fallback)
+    // v3.0: Legal (AVV-Nachweis + dynamisches HTML + PDF-Fallback + Accept)
     $r->get('/legal/status', [AdminLegalController::class, 'status']);
+    $r->post('/legal/accept', [AdminLegalController::class, 'accept']);
     $r->get('/legal/avv-view', [AdminLegalController::class, 'avvView']);
     $r->get('/legal/avv-pdf', [AdminLegalController::class, 'avvPdf']);
 
