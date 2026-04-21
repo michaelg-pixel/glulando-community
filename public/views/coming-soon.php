@@ -68,6 +68,9 @@
         }
         .glow-1 { background: #667eea; top: -100px; right: -100px; }
         .glow-2 { background: #764ba2; bottom: -100px; left: -100px; }
+        footer { position: fixed; bottom: 0; left: 0; right: 0; text-align: center; padding: 16px; font-size: 12px; color: rgba(255,255,255,0.3); z-index: 2; }
+        footer a { color: rgba(255,255,255,0.4); text-decoration: none; margin: 0 6px; }
+        footer a:hover { color: rgba(255,255,255,0.7); }
         @media (max-width: 480px) {
             .logo { font-size: 2rem; }
             .tagline { font-size: 1.2rem; }
@@ -84,5 +87,11 @@
         <p class="sub">Die KI-Community-Plattform für Coaches, Influencer und Online-Marketer.</p>
         <div class="badge">🚀 Coming Soon</div>
     </div>
+    <footer>
+        <a href="/legal/impressum">Impressum</a>
+        <a href="/legal/datenschutz">Datenschutz</a>
+        <a href="/legal/agb">AGB</a>
+        <a href="/partner">Partner werden</a>
+    </footer>
 </body>
 </html>
