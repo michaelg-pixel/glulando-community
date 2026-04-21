@@ -1,7 +1,8 @@
 <?php
 /**
- * glulando — Admin Legal Download Controller v2.1
+ * glulando — Admin Legal Download Controller v2.2
  *
+ * v2.2: accept() schreibt user_agent direkt in contracts (DSGVO-Nachweis)
  * v2.1: + accept() — Admin akzeptiert AVV explizit (contracts + consent_log, idempotent)
  * v2.0: + avvView() — dynamisches AVV-HTML mit Admin-Daten (druckbar via Browser)
  * v1.0: Signatur-Nachweis + PDF-Download
@@ -36,7 +37,7 @@ class AdminLegalController
         $tenantId = (int) $user->tenant_id;
 
         $tenant = $this->db->queryOne("SELECT id, name, tos_accepted_at, tos_version, contract_signed_at FROM tenants WHERE id = ?", [$tenantId]);
-        $contracts = $this->db->query("SELECT id, type, version, signed_at, ip_address, pdf_url, created_at FROM contracts WHERE tenant_id = ? ORDER BY created_at DESC", [$tenantId]);
+        $contracts = $this->db->query("SELECT id, type, version, signed_at, ip_address, user_agent, pdf_url, created_at FROM contracts WHERE tenant_id = ? ORDER BY created_at DESC", [$tenantId]);
         $avvConsent = $this->db->queryOne("SELECT created_at, ip_address, version FROM consent_log WHERE tenant_id = ? AND consent_type = 'avv' ORDER BY id DESC LIMIT 1", [$tenantId]);
 
         Response::success([
@@ -57,10 +58,10 @@ class AdminLegalController
     }
 
     /**
-     * v2.1: Admin akzeptiert AVV (und AGB falls noch offen) explizit.
+     * v2.2: Admin akzeptiert AVV (und AGB falls noch offen) explizit.
      * Idempotent — mehrfaches Aufrufen erzeugt keine Duplikate.
      * Schreibt in:
-     *   - contracts (type='data_processing' + type='tos')
+     *   - contracts (type='data_processing' + type='tos', INKL. user_agent)
      *   - consent_log (consent_type='avv')
      *   - tenants.contract_signed_at
      * Route: POST /api/v1/admin/legal/accept
@@ -90,9 +91,9 @@ class AdminLegalController
         );
         if (!$existingAvv) {
             $this->db->insert(
-                "INSERT INTO contracts (tenant_id, type, version, signed_at, signed_by_user_id, ip_address, created_at)
-                 VALUES (?, 'data_processing', ?, ?, ?, ?, ?)",
-                [$tenantId, $version, $now, $userId, $ip, $now]
+                "INSERT INTO contracts (tenant_id, type, version, signed_at, signed_by_user_id, ip_address, user_agent, created_at)
+                 VALUES (?, 'data_processing', ?, ?, ?, ?, ?, ?)",
+                [$tenantId, $version, $now, $userId, $ip, $ua, $now]
             );
         }
 
@@ -103,9 +104,9 @@ class AdminLegalController
         );
         if (!$existingTos) {
             $this->db->insert(
-                "INSERT INTO contracts (tenant_id, type, version, signed_at, signed_by_user_id, ip_address, created_at)
-                 VALUES (?, 'tos', ?, ?, ?, ?, ?)",
-                [$tenantId, $version, $now, $userId, $ip, $now]
+                "INSERT INTO contracts (tenant_id, type, version, signed_at, signed_by_user_id, ip_address, user_agent, created_at)
+                 VALUES (?, 'tos', ?, ?, ?, ?, ?, ?)",
+                [$tenantId, $version, $now, $userId, $ip, $ua, $now]
             );
         }
 
