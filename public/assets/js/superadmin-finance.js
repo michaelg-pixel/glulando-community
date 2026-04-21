@@ -1,6 +1,6 @@
 /**
- * glulando — SuperAdmin Finance v3.0
- * Verträge, Credits, Revenue Dashboard.
+ * glulando — SuperAdmin Finance v3.1
+ * v3.1: Revenue Chart (30d Sparkline), robustere Field-Mappings aus v2.3 Backend
  * Abhängig von: superadmin-core.js (PLANS, planBadge)
  */
 
@@ -79,6 +79,39 @@ async function PageSACredits(_, el) {
 // ═══════════════════════════════════════════════════
 // SUPERADMIN: REVENUE
 // ═══════════════════════════════════════════════════
+function renderRevenueChart(chart) {
+    if (!Array.isArray(chart) || chart.length === 0) return '';
+    const max = Math.max(1, ...chart.map(c => +c.amount || 0));
+    const W = 600, H = 120, P = 8;
+    const step = (W - P * 2) / Math.max(1, chart.length - 1);
+    const pts = chart.map((c, i) => {
+        const x = P + i * step;
+        const y = H - P - ((+c.amount || 0) / max) * (H - P * 2);
+        return `${x.toFixed(1)},${y.toFixed(1)}`;
+    }).join(' ');
+    const area = `${P},${H - P} ${pts} ${(P + (chart.length - 1) * step).toFixed(1)},${H - P}`;
+    const total = chart.reduce((s, c) => s + (+c.amount || 0), 0);
+    return `
+    <div class="card mb-4">
+      <div class="card-header flex justify-between items-center">
+        <h3>Revenue letzte 30 Tage</h3>
+        <span class="text-sm text-muted">${H.formatEur(total)}</span>
+      </div>
+      <div class="card-body" style="padding:8px 12px 12px;">
+        <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" style="width:100%;height:120px;display:block;">
+          <defs>
+            <linearGradient id="rvGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#10B981" stop-opacity="0.35"/>
+              <stop offset="100%" stop-color="#10B981" stop-opacity="0"/>
+            </linearGradient>
+          </defs>
+          <polygon points="${area}" fill="url(#rvGrad)"/>
+          <polyline points="${pts}" fill="none" stroke="#10B981" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+        </svg>
+      </div>
+    </div>`;
+}
+
 async function PageSARevenue(_, el) {
     Layout.setTitle('Revenue');
     el.innerHTML = '<h1 class="page-title">💵 Revenue Dashboard</h1><div id="sa-revenue"><div class="skeleton" style="height:400px"></div></div>';
@@ -87,22 +120,26 @@ async function PageSARevenue(_, el) {
 
     if (!data) { area.innerHTML = '<div class="empty-state"><div class="icon">💵</div><h3>Revenue-Daten nicht verfuegbar</h3></div>'; return; }
 
+    const tx = data.transactions || data.recent_transactions || [];
+    const chart = data.chart_30d || [];
+
     area.innerHTML = `
     <div class="kpi-grid mb-4">
         <div class="card kpi-card"><div class="kpi-label">MRR</div><div class="kpi-value">${H.formatEur(data.mrr??0)}</div></div>
         <div class="card kpi-card"><div class="kpi-label">ARR</div><div class="kpi-value">${H.formatEur(data.arr??0)}</div></div>
-        <div class="card kpi-card"><div class="kpi-label">Gesamtumsatz</div><div class="kpi-value">${H.formatEur(data.lifetime_revenue??data.lifetime_total??data.total??0)}</div></div>
+        <div class="card kpi-card"><div class="kpi-label">Gesamtumsatz</div><div class="kpi-value">${H.formatEur(data.lifetime_revenue??data.total??0)}</div></div>
         <div class="card kpi-card"><div class="kpi-label">Kunden</div><div class="kpi-value">${data.total_customers??data.paying_customers??0}</div></div>
     </div>
+    ${renderRevenueChart(chart)}
     <h2 class="font-semibold mb-3">Letzte Transaktionen</h2>
     <div class="card"><div class="table-wrap"><table>
-        <thead><tr><th>Datum</th><th>Kunde</th><th>Plan</th><th>Betrag</th><th>Status</th></tr></thead>
-        <tbody>${(data.transactions||data.recent_transactions||[]).map(t=>`<tr>
+        <thead><tr><th>Datum</th><th>Kunde</th><th>Produkt / Plan</th><th>Betrag</th><th>Status</th></tr></thead>
+        <tbody>${tx.map(t=>`<tr>
             <td class="text-sm">${t.created_at?new Date(t.created_at).toLocaleDateString('de-DE'):'-'}</td>
-            <td class="font-semibold">${H.esc(t.tenant_name||t.email||'')}</td>
-            <td>${planBadge(t.plan||t.type||'starter')}</td>
-            <td class="font-semibold">${H.formatEur(t.amount??t.amount_eur??0)}</td>
-            <td><span class="badge badge-${t.status==='completed'?'success':t.status==='pending'?'warning':'neutral'}">${t.status||'-'}</span></td>
+            <td><div class="font-semibold">${H.esc(t.tenant_name||'—')}</div>${t.email?`<div class="text-sm text-muted">${H.esc(t.email)}</div>`:''}</td>
+            <td class="text-sm">${H.esc(t.plan||'—')}</td>
+            <td class="font-semibold">${H.formatEur(t.amount??0)}</td>
+            <td><span class="badge badge-${t.status==='completed'?'success':t.status==='pending'?'warning':t.status==='refunded'?'danger':'neutral'}">${t.status||'-'}</span></td>
         </tr>`).join('')||'<tr><td colspan="5" class="text-muted" style="text-align:center;padding:32px;">Keine Transaktionen</td></tr>'}</tbody>
     </table></div></div>`;
 }
