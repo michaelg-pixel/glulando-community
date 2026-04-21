@@ -1,12 +1,13 @@
 /**
- * glulando — SuperAdmin Partners v1.3
+ * glulando — SuperAdmin Partners v1.4
  *
- * v1.3 Updates:
- *   + CSV-Download via fetch() + Blob (Bearer-Auth funktioniert jetzt)
- *   + Resize-Listener wird nur 1x registriert (kein Memory-Leak)
- *   + Klick-Log-Button im Detail-Modal -> Sub-Modal mit letzten 50 Klicks + Fraud-Signalen
+ * v1.4 UX-Fix: Desktop-Tabelle
+ *   + Ganze Zeile klickbar (oeffnet Detail-Modal) — cursor:pointer + hover
+ *   + Icon-Buttons durch beschriftete "Bearbeiten" / "Sperren" / "Aktivieren" ersetzt
+ *   + stopPropagation in Button-Clicks — verhindert doppelten Modal-Open
+ * v1.3: CSV-fetch + Resize-Dedup + Klick-Log
  * v1.2: Resize + Modal-Toggle + Smart-Delete + CSV + Conv-Rate
- * v1.1: Bugfixes (API.del, inline debounce, ↗ Fallback)
+ * v1.1: Bugfixes
  */
 (function () {
     let filterStatus = '';
@@ -52,7 +53,14 @@
                 </select>
             </div>
         </div>
-        <div id="pa-area"><div class="skeleton" style="height:280px"></div></div>`;
+        <div id="pa-area"><div class="skeleton" style="height:280px"></div></div>
+        <style>
+            #pa-area tr.pa-row{cursor:pointer;transition:background 0.12s;}
+            #pa-area tr.pa-row:hover{background:var(--bg-secondary,rgba(255,255,255,0.03));}
+            #pa-area tr.pa-row td{vertical-align:middle;}
+            #pa-area .card.pa-mcard{cursor:pointer;transition:transform 0.12s;}
+            #pa-area .card.pa-mcard:active{transform:scale(0.99);}
+        </style>`;
 
         loadStats();
         loadPartners();
@@ -67,7 +75,6 @@
         });
         document.getElementById('pa-csv')?.addEventListener('click', downloadCsv);
 
-        // Resize-Handler nur 1x registrieren (Memory-Leak-Fix)
         if (!resizeBound) {
             window.addEventListener('resize', resizeHandler);
             resizeBound = true;
@@ -150,7 +157,7 @@
     function renderCards(list) {
         return `<div class="flex flex-col gap-2">${list.map(p => {
             const isActive = p.status === 'active';
-            return `<div class="card" style="padding:12px;">
+            return `<div class="card pa-mcard pa-detail" data-id="${p.id}" style="padding:12px;">
                 <div class="flex justify-between items-center mb-2">
                     <div>
                         <strong class="text-sm">${H.esc(p.name)}</strong>
@@ -169,7 +176,7 @@
                 </div>
                 <div class="text-xs text-muted mb-2">${formatDate(p.created_at)}</div>
                 <div class="flex gap-2" style="flex-wrap:wrap;">
-                    <button class="btn btn-ghost btn-sm pa-detail" data-id="${p.id}" style="font-size:0.75rem;">Details</button>
+                    <button class="btn btn-primary btn-sm pa-detail" data-id="${p.id}" style="font-size:0.75rem;">✏️ Bearbeiten</button>
                     <button class="btn btn-ghost btn-sm pa-toggle" data-id="${p.id}" data-status="${p.status}" style="font-size:0.75rem;">${isActive ? '⏸ Sperren' : '▶ Aktivieren'}</button>
                 </div>
             </div>`;
@@ -184,11 +191,12 @@
                 <th style="text-align:center;">Klicks</th>
                 <th style="text-align:center;">Signups</th>
                 <th style="text-align:center;" title="Conversion-Rate">CR</th>
-                <th>IP</th><th>Datum</th><th>Status</th><th></th>
+                <th>IP</th><th>Datum</th><th>Status</th>
+                <th style="text-align:right;">Aktionen</th>
             </tr></thead>
             <tbody>${list.map(p => {
                 const isActive = p.status === 'active';
-                return `<tr>
+                return `<tr class="pa-row pa-detail" data-id="${p.id}" title="Klicken zum Bearbeiten">
                     <td class="text-xs text-muted">${p.id}</td>
                     <td>
                         <div class="text-sm font-semibold">${H.esc(p.name)}</div>
@@ -202,9 +210,9 @@
                     <td class="text-xs text-muted">${p.ip_address || '—'}</td>
                     <td class="text-xs text-muted">${formatDate(p.created_at)}</td>
                     <td><span class="badge badge-${isActive ? 'success' : 'neutral'}">${isActive ? 'Aktiv' : 'Gesperrt'}</span></td>
-                    <td style="white-space:nowrap;">
-                        <button class="btn btn-ghost btn-sm pa-detail" data-id="${p.id}" title="Details">👁</button>
-                        <button class="btn btn-ghost btn-sm pa-toggle" data-id="${p.id}" data-status="${p.status}" title="${isActive ? 'Sperren' : 'Aktivieren'}">${isActive ? '⏸' : '▶'}</button>
+                    <td style="white-space:nowrap;text-align:right;">
+                        <button class="btn btn-primary btn-sm pa-detail" data-id="${p.id}" style="font-size:0.75rem;">✏️ Bearbeiten</button>
+                        <button class="btn btn-ghost btn-sm pa-toggle" data-id="${p.id}" data-status="${p.status}" style="font-size:0.75rem;">${isActive ? '⏸ Sperren' : '▶ Aktivieren'}</button>
                     </td>
                 </tr>`;
             }).join('')}</tbody>
@@ -212,11 +220,23 @@
     }
 
     function bindActions(area) {
-        area.querySelectorAll('.pa-toggle').forEach(b => {
-            b.addEventListener('click', () => toggleStatus(b.dataset.id, b.dataset.status));
+        // Ganze Zeile / Karte klickbar -> Detail-Modal
+        area.querySelectorAll('.pa-detail').forEach(el => {
+            el.addEventListener('click', (e) => {
+                // Wenn es ein Toggle-Button ist, nicht auslösen (Event-Bubbling)
+                if (e.target.closest('.pa-toggle')) return;
+                e.preventDefault();
+                e.stopPropagation();
+                showDetailModal(el.dataset.id);
+            });
         });
-        area.querySelectorAll('.pa-detail').forEach(b => {
-            b.addEventListener('click', () => showDetailModal(b.dataset.id));
+        // Toggle-Buttons: eigener Handler, blockt Event-Propagation
+        area.querySelectorAll('.pa-toggle').forEach(b => {
+            b.addEventListener('click', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                toggleStatus(b.dataset.id, b.dataset.status);
+            });
         });
     }
 
