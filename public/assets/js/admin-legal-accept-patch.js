@@ -1,27 +1,24 @@
 /**
- * glulando — Admin Legal Accept + Login-Gate Patch v1.2
+ * glulando — Admin Legal Accept + Login-Gate Patch v1.3
  *
- * v1.2: ROBUSTNESS — direkter fetch() statt API.get (API-Wrapper kann format aendern)
- *       + console.info Debug-Logs (ohne DevTools-Panik fuer User)
- *       + sessionStorage-Flag nur wenn erfolgreich gecheckt (nicht bei Timing-Fail)
- *       + State.user Fallback auf mehrere Quellen
- * v1.1: Retry bis State.user da + role superadmin zugelassen
- * v1.0: Initial
+ * v1.3: FIX State.user=null Problem — State-Check komplett entfernt.
+ *       Wir rufen /admin/legal/status direkt auf. Backend-RoleMiddleware::admin()
+ *       schuetzt den Endpoint \u2192 wenn 200 kommt, ist User garantiert (Super-)Admin.
+ *       Bei 401/403 skip (kein Admin). Bei 200 + keine AVV \u2192 Banner.
+ * v1.2: direkter fetch + console logs
  *
  * Backend: POST /api/v1/admin/legal/accept, GET /api/v1/admin/legal/status
  */
 (function () {
   'use strict';
 
-  var SESSION_KEY = 'gl_avv_gate_shown_v1';
   var LOG = function () {
     try { console.info.apply(console, ['[AVV-Gate]'].concat([].slice.call(arguments))); } catch (e) {}
   };
-
-  LOG('patch loaded v1.2');
+  LOG('patch loaded v1.3');
 
   // ============================================================
-  // PART A: Accept-Button auf /admin/legal
+  // Accept-Button auf /admin/legal
   // ============================================================
 
   function findAvvCard() {
@@ -70,15 +67,22 @@
   }
 
   function apiCall(method, url, body) {
-    var token = (window.State && window.State.token) || localStorage.getItem('gl_token') || localStorage.getItem('access_token') || '';
+    var token = (window.State && window.State.token)
+      || localStorage.getItem('gl_token')
+      || localStorage.getItem('access_token')
+      || localStorage.getItem('token')
+      || '';
     var opts = {
       method: method,
       credentials: 'include',
-      headers: { 'Accept': 'application/json', 'Authorization': 'Bearer ' + token }
+      headers: { 'Accept': 'application/json' }
     };
+    if (token) opts.headers['Authorization'] = 'Bearer ' + token;
     if (body) { opts.headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(body); }
     return fetch('/api/v1' + url, opts).then(function (r) {
-      return r.json().catch(function () { return null; }).then(function (j) { return { ok: r.ok, status: r.status, body: j }; });
+      return r.json().catch(function () { return null; }).then(function (j) {
+        return { ok: r.ok, status: r.status, body: j };
+      });
     });
   }
 
@@ -117,7 +121,7 @@
   }
 
   // ============================================================
-  // PART B: Login-Gate
+  // Login-Gate \u2014 OHNE State.user Pruefung
   // ============================================================
 
   function isOnAdminRoute() {
@@ -126,18 +130,6 @@
     if (p.indexOf('/admin/legal') === 0) return false;
     if (p.indexOf('/admin/signup') === 0) return false;
     return true;
-  }
-
-  function getRole() {
-    var u = (window.State && window.State.user) || window.currentUser || null;
-    if (!u) return null;
-    return u.role || '';
-  }
-
-  function isEligible() {
-    var role = getRole();
-    if (role === null) return null; // unknown
-    return role === 'admin' || role === 'superadmin';
   }
 
   var gateChecked = false;
@@ -149,18 +141,24 @@
     if (document.getElementById('avv-gate-banner')) return;
     if (gateInFlight) return;
 
-    var eligible = isEligible();
-    if (eligible === null) { LOG('waiting for State.user\u2026'); return; }
-    if (!eligible) { LOG('skip: role=', getRole()); gateChecked = true; return; }
-
     gateInFlight = true;
     LOG('fetching /admin/legal/status\u2026');
     apiCall('GET', '/admin/legal/status').then(function (res) {
       gateInFlight = false;
-      gateChecked = true;
-      LOG('status response:', res.status, res.body);
+      LOG('status response HTTP', res.status, res.body);
 
-      // Response-Format: { success, data: { contracts: [...], ... } } ODER direkt { contracts: [...] }
+      // 401/403/404 \u2192 User ist kein Admin oder nicht eingeloggt \u2192 skip
+      if (res.status === 401 || res.status === 403 || res.status === 404) {
+        LOG('skip: user not admin / not authenticated (HTTP ' + res.status + ')');
+        gateChecked = true;
+        return;
+      }
+      if (!res.ok) {
+        LOG('status fetch failed, will retry later');
+        return; // Retry via Poll
+      }
+
+      gateChecked = true;
       var payload = null;
       if (res.body) payload = res.body.data || res.body;
       var contracts = (payload && payload.contracts) || [];
@@ -175,7 +173,7 @@
       showGateBanner();
     }).catch(function (e) {
       gateInFlight = false;
-      LOG('status fetch failed', e);
+      LOG('status fetch exception', e);
     });
   }
 
@@ -209,7 +207,7 @@
   }
 
   // ============================================================
-  // INIT \u2014 Polling bis State.user da ist ODER 20s vorbei
+  // INIT
   // ============================================================
 
   function tick() {
@@ -219,13 +217,15 @@
 
   function init() {
     LOG('init, pathname=', location.pathname);
-    tick();
+    // Erster Check nach 1.5s (Auth-Cookies, Token-Refresh fertig)
+    setTimeout(tick, 1500);
+
     var n = 0;
     var poll = setInterval(function () {
       n++;
       tick();
-      if (gateChecked || n > 25) clearInterval(poll);
-    }, 800);
+      if (gateChecked || n > 20) clearInterval(poll);
+    }, 1200);
 
     window.addEventListener('popstate', function () { setTimeout(tick, 150); });
 
@@ -241,16 +241,14 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
   else init();
 
-  // Debug: in Console `_avvGateDebug()` aufrufen
   window._avvGateDebug = function () {
-    var u = (window.State && window.State.user) || null;
     console.log('[AVV-Gate DEBUG]', {
-      'State.user': u, 'role': getRole(), 'pathname': location.pathname,
-      'isOnAdminRoute': isOnAdminRoute(), 'isEligible': isEligible(),
-      'gateChecked': gateChecked, 'banner': !!document.getElementById('avv-gate-banner')
+      pathname: location.pathname,
+      isOnAdminRoute: isOnAdminRoute(),
+      gateChecked: gateChecked,
+      banner: !!document.getElementById('avv-gate-banner')
     });
     gateChecked = false;
-    try { sessionStorage.removeItem(SESSION_KEY); } catch (e) {}
     checkAvvGate();
   };
 })();
