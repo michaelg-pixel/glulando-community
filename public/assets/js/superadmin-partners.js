@@ -1,13 +1,13 @@
 /**
- * glulando — SuperAdmin Partners v1.4
+ * glulando — SuperAdmin Partners v1.5
  *
- * v1.4 UX-Fix: Desktop-Tabelle
- *   + Ganze Zeile klickbar (oeffnet Detail-Modal) — cursor:pointer + hover
- *   + Icon-Buttons durch beschriftete "Bearbeiten" / "Sperren" / "Aktivieren" ersetzt
- *   + stopPropagation in Button-Clicks — verhindert doppelten Modal-Open
+ * v1.5 UX-Fix + Hinweis:
+ *   + Desktop-Tabelle kompakter (7 statt 11 Spalten)
+ *     - # und IP entfernt (IP bleibt im Detail-Modal)
+ *     - Klicks/Signups/CR als "Performance"-Spalte zusammengefasst
+ *   + Commission-Rate Field: WARN-Hinweis zu Digistore24-Sync
+ * v1.4: Klickbare Zeilen + beschriftete Aktions-Buttons
  * v1.3: CSV-fetch + Resize-Dedup + Klick-Log
- * v1.2: Resize + Modal-Toggle + Smart-Delete + CSV + Conv-Rate
- * v1.1: Bugfixes
  */
 (function () {
     let filterStatus = '';
@@ -60,6 +60,8 @@
             #pa-area tr.pa-row td{vertical-align:middle;}
             #pa-area .card.pa-mcard{cursor:pointer;transition:transform 0.12s;}
             #pa-area .card.pa-mcard:active{transform:scale(0.99);}
+            #pa-area .pa-perf{font-size:0.75rem;line-height:1.3;}
+            #pa-area .pa-perf strong{font-size:0.85rem;}
         </style>`;
 
         loadStats();
@@ -186,28 +188,27 @@
     function renderTable(list) {
         return `<div class="card"><div class="table-wrap"><table>
             <thead><tr>
-                <th>#</th><th>Name / E-Mail</th><th>DS-ID</th>
-                <th style="text-align:center;">%</th>
-                <th style="text-align:center;">Klicks</th>
-                <th style="text-align:center;">Signups</th>
-                <th style="text-align:center;" title="Conversion-Rate">CR</th>
-                <th>IP</th><th>Datum</th><th>Status</th>
+                <th>Partner</th>
+                <th>DS-ID</th>
+                <th style="text-align:center;">Provision</th>
+                <th style="text-align:center;" title="Klicks / Signups / Conversion-Rate">Performance</th>
+                <th>Registriert</th>
+                <th>Status</th>
                 <th style="text-align:right;">Aktionen</th>
             </tr></thead>
             <tbody>${list.map(p => {
                 const isActive = p.status === 'active';
                 return `<tr class="pa-row pa-detail" data-id="${p.id}" title="Klicken zum Bearbeiten">
-                    <td class="text-xs text-muted">${p.id}</td>
                     <td>
                         <div class="text-sm font-semibold">${H.esc(p.name)}</div>
                         <div class="text-xs text-muted">${H.esc(p.email)}</div>
                     </td>
                     <td><code class="text-xs" style="background:var(--bg-secondary);padding:2px 6px;border-radius:4px;">${H.esc(p.digistore_id)}</code></td>
                     <td class="text-sm text-center font-semibold">${p.commission_rate}%</td>
-                    <td class="text-sm text-center">${p.total_clicks}</td>
-                    <td class="text-sm text-center">${p.total_signups}</td>
-                    <td class="text-sm text-center text-muted">${convRate(p)}</td>
-                    <td class="text-xs text-muted">${p.ip_address || '—'}</td>
+                    <td class="text-center pa-perf">
+                        <div><strong>${p.total_clicks}</strong> <span class="text-muted">Klicks</span></div>
+                        <div class="text-muted">${p.total_signups} Signup${p.total_signups==1?'':'s'} &middot; ${convRate(p)}</div>
+                    </td>
                     <td class="text-xs text-muted">${formatDate(p.created_at)}</td>
                     <td><span class="badge badge-${isActive ? 'success' : 'neutral'}">${isActive ? 'Aktiv' : 'Gesperrt'}</span></td>
                     <td style="white-space:nowrap;text-align:right;">
@@ -220,17 +221,14 @@
     }
 
     function bindActions(area) {
-        // Ganze Zeile / Karte klickbar -> Detail-Modal
         area.querySelectorAll('.pa-detail').forEach(el => {
             el.addEventListener('click', (e) => {
-                // Wenn es ein Toggle-Button ist, nicht auslösen (Event-Bubbling)
                 if (e.target.closest('.pa-toggle')) return;
                 e.preventDefault();
                 e.stopPropagation();
                 showDetailModal(el.dataset.id);
             });
         });
-        // Toggle-Buttons: eigener Handler, blockt Event-Propagation
         area.querySelectorAll('.pa-toggle').forEach(b => {
             b.addEventListener('click', (e) => {
                 e.preventDefault();
@@ -295,9 +293,12 @@
                     </div>
                     <hr style="border:none;border-top:1px solid var(--border,#2e2e2e);margin:4px 0;">
                     <div class="form-group">
-                        <label class="form-label" style="font-size:0.8rem;">Commission-Rate (%)</label>
+                        <label class="form-label" style="font-size:0.8rem;">Commission-Rate (%) &mdash; nur intern</label>
                         <input class="form-input" type="number" id="pa-rate" value="${p.commission_rate}" min="0" max="100" step="0.5" style="max-width:140px;">
-                        <div class="text-xs text-muted mt-1">Standard ist 30%. H&ouml;her ist m&ouml;glich f&uuml;r Top-Partner.</div>
+                        <div style="background:rgba(251,191,36,0.12);border-left:3px solid #f59e0b;padding:8px 10px;border-radius:4px;margin-top:6px;">
+                            <div class="text-xs" style="color:#f59e0b;font-weight:600;margin-bottom:2px;">⚠️ Wichtig</div>
+                            <div class="text-xs">Dieser Wert ist <strong>nur f&uuml;r deine interne &Uuml;bersicht</strong> (Reports, CSV-Export). Die <strong>tats&auml;chliche Provision</strong> wird in Digistore24 ausgezahlt — dort musst du den Wert separat anpassen (Produkt &rarr; Affiliates &rarr; Custom-Provision).</div>
+                        </div>
                     </div>
                     <div class="form-group">
                         <label class="form-label" style="font-size:0.8rem;">Notizen (intern)</label>
