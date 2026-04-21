@@ -1,12 +1,14 @@
 <?php
 /**
- * glulando — Admin Legal Download Controller v2.0
+ * glulando — Admin Legal Download Controller v2.1
  *
+ * v2.1: + accept() — Admin akzeptiert AVV explizit (contracts + consent_log, idempotent)
  * v2.0: + avvView() — dynamisches AVV-HTML mit Admin-Daten (druckbar via Browser)
  * v1.0: Signatur-Nachweis + PDF-Download
  *
  * Routes:
  *   GET  /api/v1/admin/legal/status       Signierungs-Status
+ *   POST /api/v1/admin/legal/accept       AVV explizit akzeptieren
  *   GET  /api/v1/admin/legal/avv-view     Dynamisches AVV-HTML (print-optimiert)
  *   GET  /api/v1/admin/legal/avv-pdf      Redirect auf statisches PDF (Fallback)
  */
@@ -52,6 +54,89 @@ class AdminLegalController
                 'avv_text' => '/api/v1/legal/avv',
             ],
         ]);
+    }
+
+    /**
+     * v2.1: Admin akzeptiert AVV (und AGB falls noch offen) explizit.
+     * Idempotent — mehrfaches Aufrufen erzeugt keine Duplikate.
+     * Schreibt in:
+     *   - contracts (type='data_processing' + type='tos')
+     *   - consent_log (consent_type='avv')
+     *   - tenants.contract_signed_at
+     * Route: POST /api/v1/admin/legal/accept
+     * Body:  { version?: '1.0' }
+     */
+    public function accept(array $params = []): void
+    {
+        $auth = $GLOBALS['auth_user'] ?? null;
+        if (!$auth) { Response::error('Nicht autorisiert.', 401); return; }
+        $userId = (int) $auth->sub;
+        $user = $this->db->queryOne("SELECT tenant_id FROM users WHERE id = ?", [$userId]);
+        if (!$user) { Response::error('User nicht gefunden.', 404); return; }
+        $tenantId = (int) $user->tenant_id;
+
+        $input = json_decode(file_get_contents('php://input'), true) ?: [];
+        $version = trim((string)($input['version'] ?? '1.0'));
+        if ($version === '') $version = '1.0';
+
+        $ip = $_SERVER['REMOTE_ADDR'] ?? null;
+        $ua = mb_substr($_SERVER['HTTP_USER_AGENT'] ?? '', 0, 500);
+        $now = date('Y-m-d H:i:s');
+
+        // 1) AVV (data_processing) — nur anlegen wenn noch nicht vorhanden
+        $existingAvv = $this->db->queryOne(
+            "SELECT id FROM contracts WHERE tenant_id = ? AND type = 'data_processing' LIMIT 1",
+            [$tenantId]
+        );
+        if (!$existingAvv) {
+            $this->db->insert(
+                "INSERT INTO contracts (tenant_id, type, version, signed_at, signed_by_user_id, ip_address, created_at)
+                 VALUES (?, 'data_processing', ?, ?, ?, ?, ?)",
+                [$tenantId, $version, $now, $userId, $ip, $now]
+            );
+        }
+
+        // 2) AGB (tos) mit-signieren falls noch nicht vorhanden
+        $existingTos = $this->db->queryOne(
+            "SELECT id FROM contracts WHERE tenant_id = ? AND type = 'tos' LIMIT 1",
+            [$tenantId]
+        );
+        if (!$existingTos) {
+            $this->db->insert(
+                "INSERT INTO contracts (tenant_id, type, version, signed_at, signed_by_user_id, ip_address, created_at)
+                 VALUES (?, 'tos', ?, ?, ?, ?, ?)",
+                [$tenantId, $version, $now, $userId, $ip, $now]
+            );
+        }
+
+        // 3) consent_log — IMMER einen Eintrag schreiben (DSGVO-Audit-Trail)
+        $this->db->insert(
+            "INSERT INTO consent_log (user_id, tenant_id, consent_type, version, action, ip_address, user_agent)
+             VALUES (?, ?, 'avv', ?, 'accepted', ?, ?)",
+            [$userId, $tenantId, $version, $ip, $ua]
+        );
+
+        // 4) tenants.contract_signed_at setzen falls noch leer
+        $this->db->execute(
+            "UPDATE tenants SET contract_signed_at = COALESCE(contract_signed_at, ?) WHERE id = ?",
+            [$now, $tenantId]
+        );
+
+        // 5) Audit-Log
+        try {
+            $this->db->insert(
+                "INSERT INTO audit_log (admin_user_id, action, entity_type, entity_id, new_value, ip_address, created_at)
+                 VALUES (?, 'avv_accepted', 'tenant', ?, ?, ?, NOW())",
+                [$userId, $tenantId, json_encode(['version' => $version]), $ip]
+            );
+        } catch (\Throwable $e) { /* audit optional */ }
+
+        Response::success([
+            'accepted_at' => $now,
+            'version' => $version,
+            'tenant_id' => $tenantId,
+            'already_signed' => (bool)$existingAvv,
+        ], $existingAvv ? 'AVV war bereits signiert — Einwilligung neu protokolliert.' : 'AVV erfolgreich akzeptiert.');
     }
 
     /**
@@ -278,7 +363,6 @@ HTML;
     {
         $path = __DIR__ . '/../../public/assets/legal/avv-v1.0.pdf';
         if (!file_exists($path)) {
-            // Fallback: Redirect zu dynamischer HTML-Version
             header('Location: /api/v1/admin/legal/avv-view');
             exit;
         }
