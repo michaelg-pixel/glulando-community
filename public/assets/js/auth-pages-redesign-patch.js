@@ -1,13 +1,19 @@
 /**
- * glulando - Auth Pages Redesign Patch v1.0
+ * glulando - Auth Pages Redesign Patch v1.1
  *
- * Ueberschreibt PageLogin, PageRegister, PageForgotPassword, PageResetPassword
+ * Ueberschreibt PageLogin, PageForgotPassword, PageResetPassword
  * mit dem modernen Editorial-Split-Layout (konsistent zum Registration-Gate v4.0).
  * Die alte .auth-page/.auth-card CSS aus app.css wird NICHT angefasst -
  * dieser Patch nutzt eigenen Namespace .ap-* und rendert das Layout selbst.
  *
- * Laeuft NACH app.js + login-branding-patch.js und re-registriert die Routes.
- * 20260417-v001
+ * v1.1 (20260421): /register NICHT mehr ueberschreiben!
+ *   - Die /register Route gehoert member-register-consent.js (mit KI-Consent, DSGVO-konform).
+ *   - Vorher flashte erst das ap-* Split-Design, dann das finale Design → unruhig.
+ *   - Jetzt: /register rendert direkt das finale Design ohne Zwischenflash.
+ *   - PageRegister bleibt als Fallback-Funktion erhalten, wird aber nicht mehr registriert.
+ *
+ * Laeuft NACH app.js + login-branding-patch.js und re-registriert nur /login, /forgot-password, /reset-password.
+ * 20260421-v002
  */
 (function() {
 'use strict';
@@ -213,64 +219,6 @@ window.PageLogin = async function(_, el) {
     });
 };
 
-// ═══ PageRegister ═══ (schlank - vollstaendige Reg laeuft u\u0308ber Reg-Gate)
-window.PageRegister = async function(_, el) {
-    injectStyles();
-    const brand = await loadBrand();
-    const body = `
-    <form id="ap-reg-form" autocomplete="on" novalidate>
-        <div class="ap-err" id="ap-err"></div>
-        <div style="display:flex;gap:10px">
-            <div class="ap-field" style="flex:1">
-                <label class="ap-label" for="ap-first">Vorname</label>
-                <input class="ap-input" id="ap-first" autocomplete="given-name" placeholder="Max" required>
-            </div>
-            <div class="ap-field" style="flex:1">
-                <label class="ap-label" for="ap-last">Nachname</label>
-                <input class="ap-input" id="ap-last" autocomplete="family-name" placeholder="Mustermann" required>
-            </div>
-        </div>
-        <div class="ap-field">
-            <label class="ap-label" for="ap-email">E-Mail</label>
-            <input class="ap-input" type="email" id="ap-email" autocomplete="email" inputmode="email" placeholder="deine@email.de" required>
-        </div>
-        <div class="ap-field">
-            <label class="ap-label" for="ap-pw">Passwort</label>
-            <div class="ap-pw-wrap">
-                <input class="ap-input" type="password" id="ap-pw" autocomplete="new-password" minlength="8" placeholder="Mind. 8 Zeichen" required>
-                <button type="button" class="ap-pw-toggle" id="ap-pw-toggle" aria-label="Passwort anzeigen">${eyeIcon}</button>
-            </div>
-        </div>
-        <label class="ap-chk" style="margin:4px 0 16px"><input type="checkbox" id="ap-tos" required><span>Ich akzeptiere die <a href="/legal/tos" target="_blank" class="ap-link" style="text-decoration:underline">AGB</a> und <a href="/legal/privacy" target="_blank" class="ap-link" style="text-decoration:underline">Datenschutzerkla\u0308rung</a></span></label>
-        <button class="ap-btn" type="submit">Konto erstellen</button>
-    </form>`;
-    const footer = `<p class="ap-alt" style="margin-top:18px"><a href="/login" data-link>Bereits ein Konto? <strong>Anmelden</strong></a></p>`;
-    el.innerHTML = renderShell(brand, 'Konto erstellen', 'Starte in weniger als einer Minute.', body, footer);
-
-    bindPwToggle('ap-pw', 'ap-pw-toggle');
-    const form = document.getElementById('ap-reg-form');
-    const errEl = document.getElementById('ap-err');
-    const showErr = m => { errEl.textContent = m; errEl.style.display = 'block'; };
-
-    form.addEventListener('submit', async e => {
-        e.preventDefault();
-        errEl.style.display = 'none';
-        const first = document.getElementById('ap-first').value.trim();
-        const last = document.getElementById('ap-last').value.trim();
-        const email = document.getElementById('ap-email').value.trim();
-        const pw = document.getElementById('ap-pw').value;
-        const tos = document.getElementById('ap-tos').checked;
-        if (!first || !last || !email || !pw) { showErr('Bitte alle Felder ausfu\u0308llen'); return; }
-        if (pw.length < 8) { showErr('Passwort: mindestens 8 Zeichen'); return; }
-        if (!tos) { showErr('Bitte AGB und Datenschutz akzeptieren'); return; }
-        const btn = form.querySelector('button[type=submit]');
-        btn.disabled = true; btn.textContent = 'Wird erstellt\u2026';
-        const ok = await Auth.register({ first_name: first, last_name: last, email, password: pw, tos_accepted: true });
-        if (ok) { try { Toast.success('Konto erstellt!'); } catch(e){} Router.navigate(Router.homeForRole()); }
-        else { btn.disabled = false; btn.textContent = 'Konto erstellen'; }
-    });
-};
-
 // ═══ PageForgotPassword ═══
 window.PageForgotPassword = async function(_, el) {
     injectStyles();
@@ -391,14 +339,13 @@ window.PageResetPassword = async function(_, el) {
     });
 };
 
-// Re-Register Routes mit den neuen Handlern
+// v1.1 FIX: /register NICHT mehr registrieren! Gehoert member-register-consent.js (mit KI-Consent)
 Router.add('/login', window.PageLogin, { auth: false });
-Router.add('/register', window.PageRegister, { auth: false });
 Router.add('/forgot-password', window.PageForgotPassword, { auth: false });
 Router.add('/reset-password', window.PageResetPassword, { auth: false });
 
-// Wenn User aktuell auf einer Auth-Seite ist -> sofort neu rendern mit neuem Design
-const authPaths = ['/login', '/register', '/forgot-password', '/reset-password'];
+// Wenn User aktuell auf /login oder PW-Reset ist -> sofort neu rendern. /register NICHT re-resolven (Flash-Fix)!
+const authPaths = ['/login', '/forgot-password', '/reset-password'];
 if (authPaths.includes(location.pathname)) {
     setTimeout(() => { try { Router.resolve(); } catch(e){} }, 0);
 }
