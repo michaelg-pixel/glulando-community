@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando - SuperAdmin Routes v16.2
+ * glulando - SuperAdmin Routes v16.3
+ * v16.3: + GET /contracts/{id}/pdf (DSGVO-Vertragsnachweis als Druck-HTML)
  * v16.2: + /partners/{id}/clicks (Einzel-Klick-Log)
  * v16.1: + /partners/export.csv (DSGVO-Export)
  * v16: + Partner Management Endpoints (/partners) fuer Affiliate-Preregistrations
@@ -13,6 +14,7 @@
  */
 
 use Glulando\Controllers\SuperAdminController;
+use Glulando\Controllers\SuperAdminContractPdfController;
 use Glulando\Controllers\SuperAdminCreditCostController;
 use Glulando\Controllers\SuperAdminMailjetController;
 use Glulando\Controllers\CustomDomainController;
@@ -85,8 +87,10 @@ return function ($router) {
         $r->get('/features/launch/{cohort}', [FeatureLaunchController::class, 'preview']);
 
         // Contracts & Credits
+        // WICHTIG: static route /contracts/remind vor {id} Wildcard
         $r->get('/contracts', [SuperAdminController::class, 'contracts']);
         $r->post('/contracts/remind', [SuperAdminController::class, 'remindContracts']);
+        $r->get('/contracts/{id}/pdf', [SuperAdminContractPdfController::class, 'export']);
         $r->get('/credits', [SuperAdminController::class, 'creditsOverview']);
         $r->post('/credits/adjust', [SuperAdminController::class, 'adjustCredits']);
 
