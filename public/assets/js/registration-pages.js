@@ -1,5 +1,8 @@
 /**
- * glulando SPA — Registration Pages v2.0
+ * glulando SPA — Registration Pages v2.1
+ * v2.1 (20260421): /register Route-Registrierung entfernt (Flash-Fix).
+ *        PageRegisterV2 bleibt als Fallback-Funktion, wird aber von
+ *        member-register-consent.js mit KI-Consent-Version ueberschrieben.
  * v2.0: Signup → Stripe Checkout Integration, PLANS aus superadmin-core.js,
  *        Billing-Typ (Monthly/Yearly/Lifetime), 10 Gratis-Credits Hinweis
  * Admin-Signup (3-Step) + Member-Register (Community-Branding)
@@ -224,7 +227,7 @@ async function PageAdminSignup(_, el) {
 }
 
 // ═══════════════════════════════════════════════════
-// MEMBER REGISTER — /register
+// MEMBER REGISTER — /register (Fallback, wird von member-register-consent.js ueberschrieben)
 // ═══════════════════════════════════════════════════
 async function PageRegisterV2(_, el) {
     const urlParams = new URLSearchParams(location.search);
@@ -278,5 +281,5 @@ async function PageRegisterV2(_, el) {
     });
 }
 
+// Nur /signup registrieren. /register wird von member-register-consent.js registriert (mit KI-Consent, DSGVO-konform).
 Router.add('/signup', PageAdminSignup, { auth: false });
-Router.add('/register', PageRegisterV2, { auth: false });
