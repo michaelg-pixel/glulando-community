@@ -2,11 +2,12 @@
 /**
  * glulando.de — Gemini YouTube Helper
  * Strategy 1: YouTube Captions API (schnell, kostenlos)
- * Strategy 2: Gemini Text-Prompt (kein file_data - war Ursache des 180s-Timeouts)
+ * Strategy 2: Gemini Text-Prompt mit Multi-Model-Fallback + Retry
  *
  * BUGFIX 14.04.2026: file_data + mime_type video/mp4 fuer YouTube-URLs ungueltig
- * BUGFIX 21.04.2026: gemini-1.5-flash ist abgeschaltet (404), gemini-2.0-flash-001
- *                    nur noch Bestandskunden. Umstieg auf gemini-2.5-flash.
+ * BUGFIX 21.04.2026: gemini-1.5-flash abgeschaltet (404), Umstieg auf gemini-2.5-flash.
+ * BUGFIX 22.04.2026: Fallback auch bei 503/429/overloaded, nicht nur 404.
+ *                    + 1 Retry pro Model mit 2s Backoff bei transient Errors.
  */
 
 namespace Glulando\Services;
@@ -17,9 +18,19 @@ class GeminiYouTubeHelper
         'gemini-2.5-flash',
         'gemini-2.5-flash-lite',
         'gemini-flash-latest',
+        'gemini-2.0-flash',
     ];
 
     private const BASE_URL = 'https://generativelanguage.googleapis.com/v1beta/models/';
+
+    /** Errors bei denen auf naechstes Modell gewechselt wird */
+    private const TRANSIENT_ERRORS = [
+        '404', 'not found',
+        '429', 'rate limit', 'quota', 'resource_exhausted',
+        '500', '502', '503', '504',
+        'overloaded', 'unavailable', 'high demand', 'try again',
+        'timeout', 'timed out',
+    ];
 
     /**
      * YouTube-Video transkribieren
@@ -38,7 +49,7 @@ class GeminiYouTubeHelper
             }
         }
 
-        // Strategy 2: Gemini mit Text-Prompt
+        // Strategy 2: Gemini mit Text-Prompt + Multi-Model-Fallback
         $geminiKey = IntegrationKeyHelper::getKey('gemini', $webappId);
         if (!$geminiKey) {
             throw new \RuntimeException('GEMINI_API_KEY fehlt und YouTube-Captions nicht verfuegbar');
@@ -46,23 +57,46 @@ class GeminiYouTubeHelper
 
         $lastError = '';
         foreach (self::MODELS as $model) {
-            try {
-                $text = self::callGemini($geminiKey, $model, $youtubeUrl);
-                if (!empty(trim($text))) {
-                    error_log("GeminiYouTubeHelper: Gemini-Erfolg mit '{$model}'");
-                    return $text;
+            // Je Model bis zu 2 Versuche (1 Retry bei transient Error)
+            for ($attempt = 1; $attempt <= 2; $attempt++) {
+                try {
+                    $text = self::callGemini($geminiKey, $model, $youtubeUrl);
+                    if (!empty(trim($text))) {
+                        error_log("GeminiYouTubeHelper: Erfolg '{$model}' (Versuch {$attempt})");
+                        return $text;
+                    }
+                } catch (\RuntimeException $e) {
+                    $lastError = $e->getMessage();
+                    $isTransient = self::isTransientError($lastError);
+                    error_log("GeminiYouTubeHelper: '{$model}' V{$attempt} fehl: {$lastError}");
+
+                    if (!$isTransient) {
+                        // Permanenter Fehler (z.B. Auth / Validation) → hart abbrechen
+                        throw $e;
+                    }
+                    if ($attempt === 1) {
+                        sleep(2); // kurzer Backoff vor Retry
+                        continue;
+                    }
+                    // Nach 2. Versuch → naechstes Modell
+                    break;
                 }
-            } catch (\RuntimeException $e) {
-                $lastError = $e->getMessage();
-                error_log("GeminiYouTubeHelper: '{$model}' fehlgeschlagen: {$lastError}");
-                if (str_contains($lastError, '404') || str_contains($lastError, 'not found')) {
-                    continue;
-                }
-                throw $e;
             }
         }
 
-        throw new \RuntimeException("YouTube-Transkription fehlgeschlagen: {$lastError}");
+        throw new \RuntimeException(
+            "YouTube-Transkription fehlgeschlagen (alle Modelle ueberlastet). "
+            . "Bitte in 1-2 Minuten erneut versuchen. Letzter Fehler: {$lastError}"
+        );
+    }
+
+    private static function isTransientError(string $msg): bool
+    {
+        $lower = strtolower($msg);
+        foreach (self::TRANSIENT_ERRORS as $needle) {
+            if (str_contains($lower, $needle)) return true;
+        }
+        return false;
     }
 
     // ─── Strategy 1: YouTube Captions ────────────────────────────────────────
@@ -77,7 +111,6 @@ class GeminiYouTubeHelper
 
     private static function fetchYouTubeCaptions(string $videoId): string
     {
-        // 1. Video-Seite laden (captionTracks auslesen)
         $ch = curl_init("https://www.youtube.com/watch?v={$videoId}");
         curl_setopt_array($ch, [
             CURLOPT_RETURNTRANSFER => true,
@@ -90,13 +123,11 @@ class GeminiYouTubeHelper
         curl_close($ch);
 
         if (empty($html)) return '';
-
         if (!preg_match('/"captionTracks":(\[.*?\])/s', $html, $m)) return '';
 
         $tracks = json_decode($m[1], true);
         if (empty($tracks)) return '';
 
-        // Bevorzuge: de → de-* → en → erste verfuegbare
         $captionUrl = '';
         foreach (['de', 'en'] as $prefLang) {
             foreach ($tracks as $track) {
@@ -111,7 +142,6 @@ class GeminiYouTubeHelper
         }
         if (empty($captionUrl)) return '';
 
-        // 2. Caption-Daten laden (JSON3-Format)
         $ch = curl_init($captionUrl . '&fmt=json3');
         curl_setopt_array($ch, [
             CURLOPT_RETURNTRANSFER => true,
@@ -124,7 +154,6 @@ class GeminiYouTubeHelper
         $data = json_decode($captionJson, true);
         if (empty($data['events'])) return '';
 
-        // 3. Text extrahieren
         $text = '';
         foreach ($data['events'] as $event) {
             if (empty($event['segs'])) continue;
@@ -146,7 +175,6 @@ class GeminiYouTubeHelper
     {
         $apiUrl = self::BASE_URL . "{$model}:generateContent?key={$apiKey}";
 
-        // WICHTIG: URL als Text-Prompt (nicht als file_data) - verhindert Timeout
         $payload = [
             'contents' => [[
                 'parts' => [[
@@ -165,7 +193,7 @@ class GeminiYouTubeHelper
             CURLOPT_POSTFIELDS     => json_encode($payload),
             CURLOPT_HTTPHEADER     => ['Content-Type: application/json'],
             CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_TIMEOUT        => 60,  // 60s reicht - kein Video-Download mehr
+            CURLOPT_TIMEOUT        => 60,
         ]);
         $result   = curl_exec($ch);
         $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
