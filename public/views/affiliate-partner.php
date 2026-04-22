@@ -1,4 +1,5 @@
 <?php
+// v1.5: + Dailymotion-Embed fuer Feature-Walkthrough Video (2. Video-Dummy).
 // v1.4: + dummy video, legal links inside gate-card; cookie banner stays accessible on gate
 // v1.3: + dummy video above hero CTA, AGB in footer, cookie settings button
 // v1.2: Removed gate-skip button and first hero-video (above stats).
@@ -44,6 +45,8 @@ h1 span{color:#e8c97a}
 .cd-next b{color:#e8c97a;font-weight:800}
 .hero-video{position:relative;aspect-ratio:16/9;background:linear-gradient(135deg,#1a1a1a,#0f0f0f);border:1px dashed #3a3a3a;border-radius:14px;overflow:hidden;margin-bottom:16px;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:10px;cursor:pointer;transition:border-color .2s}
 .hero-video:hover{border-color:#e8c97a}
+.hero-video.has-video{border-style:solid;border-color:#2e2e2e;cursor:default}
+.hero-video.has-video iframe{position:absolute;inset:0;width:100%;height:100%;border:0;display:block}
 .hero-video .play{width:58px;height:58px;border-radius:50%;background:#e8c97a;display:flex;align-items:center;justify-content:center;color:#0f0f0f;box-shadow:0 8px 24px rgba(232,201,122,.25)}
 .hero-video .play::before{content:"";border-left:14px solid #0f0f0f;border-top:9px solid transparent;border-bottom:9px solid transparent;margin-left:4px}
 .hero-video .cap{font-size:13px;color:#b4b4b4;font-weight:600;text-align:center;padding:0 20px}
@@ -303,9 +306,8 @@ function unlockGate(){
   <span class="sec-lbl">Was im Paket steckt</span>
   <h2>11 Features. Ein Imperium.</h2>
   <p class="lead">Das bekommt der K&auml;ufer nach dem Kauf wirklich &mdash; kein Vaporware, alles live:</p>
-  <div class="hero-video">
-    <div class="play"></div>
-    <div class="cap">Feature-Walkthrough<br><span style="opacity:.7">(Video folgt vor Launch)</span></div>
+  <div class="hero-video has-video">
+    <iframe src="https://www.dailymotion.com/embed/video/k1A1TcrzIC9ZyrFDFnY" loading="lazy" allow="autoplay; fullscreen; picture-in-picture; web-share" allowfullscreen title="Glulando Feature-Walkthrough"></iframe>
   </div>
   <div class="feats">
     <div class="feat hl">
