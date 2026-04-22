@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Support Controller v2.2
+ * glulando.de — Support Controller v2.3
+ * v2.3: BUGFIX — K\u{FC}rze String jetzt mit Double Quotes (Single Quotes interpretieren \u{} nicht)
  * v2.2: createTicket + sendMessage: KI antwortet delayed (~20 min) via Cron
  *       statt sofort. Menschliche Admin-UX: Member denkt es ist echter Support.
  * v2.1: Alle Methoden nutzen array $params = [] (Router v2.3 Kompatibilität)
@@ -68,7 +69,7 @@ class SupportController
 
         Response::success([
             'ticket_id' => $ticketId,
-            'message'   => 'Ticket erstellt. Wir melden uns in K\u{FC}rze bei dir.',
+            'message'   => "Ticket erstellt. Wir melden uns in K\u{FC}rze bei dir.",
         ], 201);
     }
 
@@ -129,7 +130,7 @@ class SupportController
 
         $newCount = ($ticket[0]->message_count ?? 0) + 1;
 
-        // Falls KI zuständig: KI-Antwort delayed scheduluen statt sofort zu generieren
+        // Falls KI zuständig: KI-Antwort delayed schedulen statt sofort zu generieren
         if ($ticket[0]->assigned_to === 'ai') {
             $delay = random_int(self::AI_DELAY_MIN, self::AI_DELAY_MAX);
             $this->db->query(
