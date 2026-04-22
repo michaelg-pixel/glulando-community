@@ -1,10 +1,9 @@
 /**
- * glulando — Feature Gate Locked Page v2
- * Überschreibt AdminFeatures.showLockedPage mit verbesserter UI:
- *  - Preis + "zzgl. MwSt." Hinweis
- *  - Digistore24 Badge
- *  - Urgency-Balken
- *  - Deutlicherer CTA-Button (weißer Text, großer Schatten)
+ * glulando — Feature Gate Locked Page v2.1
+ * - Preis + "zzgl. MwSt." Hinweis
+ * - Digistore24 Badge
+ * - Urgency-Balken
+ * - Deutlicherer CTA-Button
  */
 (function() {
     'use strict';
@@ -47,28 +46,24 @@
                     <p style="font-size:12px;color:var(--text-tertiary);margin:4px 0 20px;">zzgl. MwSt.</p>`;
                 }
 
-                // Urgency
                 html += `<div style="background:#FFF7ED;border:1px solid #FED7AA;border-radius:10px;padding:10px 16px;margin-bottom:20px;font-size:13px;color:#C2410C;font-weight:600;">
                     🔥 Nur für kurze Zeit zu diesem Einmalpreis erhältlich
                 </div>`;
 
-                // CTA
                 html += `<button id="locked-buy-v2" style="display:block;width:100%;background:linear-gradient(135deg,#534AB7 0%,#185FA5 100%);color:#ffffff;border:none;border-radius:14px;padding:17px 32px;font-size:17px;font-weight:700;cursor:pointer;margin-bottom:14px;box-shadow:0 6px 20px rgba(83,74,183,0.45);transition:transform 0.15s,box-shadow 0.15s;"
                     onmouseover="this.style.transform='translateY(-1px)';this.style.boxShadow='0 8px 24px rgba(83,74,183,0.55)'"
                     onmouseout="this.style.transform='';this.style.boxShadow='0 6px 20px rgba(83,74,183,0.45)'">
                     💎 Jetzt freischalten
                 </button>`;
 
-                // Digistore24
                 html += `<div style="display:flex;align-items:center;justify-content:center;gap:6px;margin-bottom:20px;">
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#6b7280" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
                     <span style="font-size:12px;color:var(--text-tertiary);">Sicherer Checkout über</span>
                     <span style="font-size:12px;font-weight:700;color:#1a56db;">Digistore24</span>
                 </div>`;
 
-                // Benefits
-                html += `<div style="font-size:13px;color:var(--text-secondary);line-height:1.8;">
-                    ✓ Sofortige Freischaltung nach Zahlung &nbsp;·&nbsp; ✓ 14 Tage Geld-zurück-Garantie
+                html += `<div style="font-size:13px;color:var(--text-secondary);">
+                    ✓ Sofortige Freischaltung nach Zahlung
                 </div>`;
 
             } else {
