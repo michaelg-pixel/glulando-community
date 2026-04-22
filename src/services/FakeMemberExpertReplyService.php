@@ -1,13 +1,13 @@
 <?php
 /**
- * glulando.de — FakeMemberExpertReplyService v2.9
- * v2.9: Bug-Fix Cooldown-Loop — Agents mit aktivem Cooldown werden in
- *       findBestAgent uebersprungen (statt nach Auswahl zu blocken).
- *       Verhindert Endlos-Loop wo Top-Agent wiederholt Cooldown blockiert wird.
+ * glulando.de — FakeMemberExpertReplyService v3.0
+ * v3.0: RAG-Integration — Experten nutzen die Admin-Knowledge-Base (Qdrant).
+ *       Ruft RagService::retrieve() vor dem AI-Call. Best-Effort: bei Fehler
+ *       antwortet der Experte aus generischem Wissen + Course-Recommender.
+ * v2.9: Cooldown-Loop Fix
  * v2.8: ExpertCourseRecommender (Sales-Prioritaet)
  * v2.7: 2500 Chars, Tokens 1200, stripMarkdown
  * v2.6: Top-1, Mismatch-Penalty, Post-Lock
- * v2.5: Specialty-Normalisierung
  */
 namespace Glulando\Services;
 
@@ -125,7 +125,6 @@ class FakeMemberExpertReplyService
                 if ($hasReply) continue;
             }
 
-            // v2.9: Cooldown-Check passiert jetzt INNERHALB findBestAgent
             $agent = $this->findBestAgent($q->content, (int)$q->post_id, $agents, (int)($q->asker_fm_id ?? 0));
             if (!$agent) { if ($isPost) $this->db->execute("UPDATE posts SET ai_commented = 0 WHERE id = ?", [$q->post_id]); continue; }
 
@@ -149,7 +148,6 @@ class FakeMemberExpertReplyService
         return $replied;
     }
 
-    /** v2.9: Cooldown wird bereits hier gefiltert -> kein Loop mehr */
     private function findBestAgent(string $question, int $postId, array $agents, int $excludeFmId): ?object
     {
         $qLower = mb_strtolower($question);
@@ -158,7 +156,6 @@ class FakeMemberExpertReplyService
         $eligible = []; $scored = [];
         foreach ($agents as $a) {
             if ((int)$a->id === $excludeFmId) continue;
-            // v2.9: Cooldown direkt hier checken
             if ($a->last_activity_at && ($now - strtotime($a->last_activity_at)) < self::COOLDOWN_SECONDS) continue;
             $already = $this->db->queryOne("SELECT id FROM comments WHERE post_id = ? AND fake_member_id = ? LIMIT 1", [$postId, $a->id]);
             if ($already) continue;
@@ -226,6 +223,20 @@ class FakeMemberExpertReplyService
             $sys .= "\n\nMODE: DETAILED EXPERT ANSWER. 4-6 numbered steps (format: '1. Title: description'). Plain text, NO markdown. Max {$maxChars} chars.";
         }
 
+        // v3.0: RAG — Admin-Knowledge aus Qdrant holen (Best-Effort)
+        try {
+            $rag = new RagService();
+            $chunks = $rag->retrieve($wid, $question->content);
+            if (!empty($chunks)) {
+                $ragBlock = $rag->buildContextBlock($chunks);
+                $sys .= "\n\n" . $ragBlock
+                      . "\n\nWICHTIG: Priorisiere die Informationen aus der Wissensdatenbank oben. "
+                      . "Beziehe dich darauf ohne Quellen-Nummern zu nennen. Wenn die Wissensdatenbank "
+                      . "nichts dazu sagt, nutze dein allgemeines Fachwissen.";
+            }
+        } catch (\Throwable $e) { error_log("[ExpertAgent] RAG: " . $e->getMessage()); }
+
+        // v2.8: Kurs-Empfehlung
         try {
             $rec = new ExpertCourseRecommender();
             $recs = $rec->findRelevantCourses($wid, $agent->specialty ?? '', $question->content);
