@@ -42,7 +42,6 @@ class ExpertCourseRecommender
      * Findet je einen passenden kostenlosen + kostenpflichtigen Kurs.
      *
      * @return array{free: ?array, paid: ?array}
-     *   Kurs-Struktur: ['id','title','url','price','is_free']
      */
     public function findRelevantCourses(int $wid, string $specialty, string $question): array
     {
@@ -66,7 +65,7 @@ class ExpertCourseRecommender
         $scoredFree = []; $scoredPaid = [];
         foreach ($courses as $c) {
             $score = $this->scoreCourse($c, $qLower, $qWords, $specTopics);
-            if ($score < 2) continue; // zu schwach
+            if ($score < 2) continue;
 
             $isFree = $this->isFreeCourse($c);
             $item = [
@@ -93,8 +92,7 @@ class ExpertCourseRecommender
     }
 
     /**
-     * Baut einen Prompt-Block fuer die KI, der die Verkaufs-Strategie klar vorgibt.
-     * Wird in FakeMemberExpertReplyService vor dem AI-Call angehaengt.
+     * Baut einen Prompt-Block fuer die KI mit klarer Verkaufs-Strategie.
      */
     public function buildPromptBlock(array $recs): string
     {
@@ -105,22 +103,22 @@ class ExpertCourseRecommender
         $out = "\n\nVERFUEGBARE KURSE (nutze am Ende der Antwort, natuerlich eingebunden):";
 
         if ($paid && $free) {
-            $out .= "\n- KOSTENLOS (Anfuetter, NUR als Einstieg kurz erwaehnen): \"{$free['title']}\" — Link: {$free['url']}";
-            $out .= "\n- KOSTENPFLICHTIG (HAUPTEMPFEHLUNG, " . $this->fmtPrice($paid['price']) . "): \"{$paid['title']}\" — Link: {$paid['url']}";
-            $out .= "\n\nSTRATEGIE: Erwaehne kurz den kostenlosen Kurs als Einstieg (1 Satz), dann empfehle den kostenpflichtigen als die eigentliche Loesung ('wenn du es ernsthaft angehen willst'). VERKAUF HAT PRIORITAET — der bezahlte Kurs ist das Ziel.";
+            $out .= "\n- KOSTENLOS (Anfuetter, NUR als Einstieg kurz erwaehnen): \"{$free['title']}\" \u{2014} Link: {$free['url']}";
+            $out .= "\n- KOSTENPFLICHTIG (HAUPTEMPFEHLUNG, " . $this->fmtPrice($paid['price']) . "): \"{$paid['title']}\" \u{2014} Link: {$paid['url']}";
+            $out .= "\n\nSTRATEGIE: Erwaehne kurz den kostenlosen Kurs als Einstieg (1 Satz), dann empfehle den kostenpflichtigen als die eigentliche Loesung ('wenn du es ernsthaft angehen willst'). VERKAUF HAT PRIORITAET \u{2014} der bezahlte Kurs ist das Ziel.";
         } elseif ($paid) {
-            $out .= "\n- KOSTENPFLICHTIG (" . $this->fmtPrice($paid['price']) . "): \"{$paid['title']}\" — Link: {$paid['url']}";
+            $out .= "\n- KOSTENPFLICHTIG (" . $this->fmtPrice($paid['price']) . "): \"{$paid['title']}\" \u{2014} Link: {$paid['url']}";
             $out .= "\n\nSTRATEGIE: Empfehle diesen Kurs am Ende als die Komplett-Loesung. 1-2 Saetze warum er weiterhilft. Link einbinden.";
         } elseif ($free) {
-            $out .= "\n- KOSTENLOS: \"{$free['title']}\" — Link: {$free['url']}";
+            $out .= "\n- KOSTENLOS: \"{$free['title']}\" \u{2014} Link: {$free['url']}";
             $out .= "\n\nSTRATEGIE: Erwaehne diesen kostenlosen Kurs am Ende als 'guten Einstieg'. Hinweis dass es weiterfuehrende, vertiefende Inhalte gibt (ohne konkret zu werden). Soll Neugier wecken.";
         }
 
-        $out .= "\n\nFORMAT: Link als einfachen Text in eckigen Klammern anhaengen, Beispiel: 'Schau dir XY an: {$paid['url'] ?? $free['url']}'. KEIN Markdown.";
+        $out .= "\n\nFORMAT: Link als einfachen Text anhaengen, Beispiel: 'Schau dir das an: /courses/123'. KEIN Markdown, KEIN [Text](url).";
         return $out;
     }
 
-    /** Post-Processing: Erkennt Kaufsignale in Folge-Kommentaren (fuer Sales-Agent Handover) */
+    /** Erkennt Kaufsignale fuer Sales-Agent Handover */
     public function detectBuyingSignal(string $text): bool
     {
         $lower = mb_strtolower($text);
@@ -128,7 +126,7 @@ class ExpertCourseRecommender
             'was kostet','wie teuer','preis','kosten','wo kann ich kaufen',
             'wie buche ich','wie bestelle','zahlung','rabatt','gutschein',
             'angebot','bezahl','checkout','kaufen','bestellen',
-            'how much','price','buy','order','checkout','discount',
+            'how much','price','buy','order','discount',
         ];
         foreach ($patterns as $p) { if (str_contains($lower, $p)) return true; }
         return false;
@@ -144,21 +142,15 @@ class ExpertCourseRecommender
             . ($c->category ?? '') . ' ' . ($c->niche ?? '')
         );
 
-        // Specialty-Topic-Match (starkes Signal)
         foreach ($specTopics as $topic) {
             if (str_contains($haystack, $topic)) $score += 10;
         }
-
-        // Frage-Keywords im Kurs
         foreach ($qWords as $w) {
             if (str_contains($haystack, $w)) $score += 3;
         }
-
-        // Ganze Phrase in Kurs
         if (mb_strlen($qLower) > 15 && str_contains($haystack, mb_substr($qLower, 0, 30))) {
             $score += 5;
         }
-
         return $score;
     }
 
@@ -197,6 +189,6 @@ class ExpertCourseRecommender
     private function fmtPrice(float $p): string
     {
         if ($p <= 0) return 'Preis auf Anfrage';
-        return number_format($p, 0, ',', '.') . '\u{20ac}';
+        return number_format($p, 0, ',', '.') . "\u{20ac}";
     }
 }
