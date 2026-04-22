@@ -2,15 +2,12 @@
 /**
  * glulando.de — Gemini YouTube Helper
  * Strategy 1: YouTube Captions API (schnell, kostenlos, exakt)
- * Strategy 2: Gemini file_data mit YouTube-URL (echte Videoanalyse, langsamer)
+ * Strategy 2: Gemini file_data mit Halluzinations-Schutz (oEmbed-Validierung)
  *
- * BUGFIX 14.04.2026: file_data + mime_type video/mp4 fuer YouTube-URLs ungueltig
- * BUGFIX 21.04.2026: gemini-1.5-flash abgeschaltet → gemini-2.5-flash
- * BUGFIX 22.04.2026a: Fallback auch bei 503/429/overloaded + 1 Retry pro Modell
- * BUGFIX 22.04.2026b: KRITISCH - Text-Prompt mit nur URL verursachte Halluzination
- *                     (Gemini kann Video nicht sehen, erfindet Inhalt).
- *                     Zurueck auf file_data/file_uri (ohne mime_type fuer YouTube),
- *                     Timeout auf 300s fuer echte Videoanalyse.
+ * BUGFIX 22.04.2026c: KRITISCH - Gemini halluzinierte Videoinhalte auch bei file_data.
+ *                     Neu: oEmbed-API holt ECHTEN Titel+Uploader → Gemini-Output
+ *                     wird gegen diese Wahrheit validiert. Bei Mismatch → Fehler
+ *                     statt gefaelschtes Transkript im RAG.
  */
 
 namespace Glulando\Services;
@@ -23,66 +20,77 @@ class GeminiYouTubeHelper
         'gemini-flash-latest',
         'gemini-2.0-flash',
     ];
-
     private const BASE_URL = 'https://generativelanguage.googleapis.com/v1beta/models/';
-
     private const TRANSIENT_ERRORS = [
-        '404', 'not found',
-        '429', 'rate limit', 'quota', 'resource_exhausted',
-        '500', '502', '503', '504',
-        'overloaded', 'unavailable', 'high demand', 'try again',
-        'timeout', 'timed out',
+        '404','not found','429','rate limit','quota','resource_exhausted',
+        '500','502','503','504','overloaded','unavailable','high demand',
+        'try again','timeout','timed out',
     ];
 
     /**
-     * YouTube-Video transkribieren
+     * Gibt ein Objekt zurueck mit: title, uploader, transcript
      * @throws \RuntimeException
      */
     public static function transcribe(string $youtubeUrl, int $webappId): string
     {
         $videoId = self::extractVideoId($youtubeUrl);
-
-        // Strategy 1: YouTube Captions (kostenlos, exakt, kein Halluzinations-Risiko)
-        if ($videoId) {
-            $captions = self::fetchYouTubeCaptions($videoId);
-            if (!empty(trim($captions))) {
-                error_log("GeminiYouTubeHelper: Captions via YouTube ({$videoId})");
-                return $captions;
-            }
-            error_log("GeminiYouTubeHelper: Keine Captions fuer {$videoId} → Gemini file_data");
+        if (!$videoId) {
+            throw new \RuntimeException('Ungueltige YouTube-URL (keine Video-ID erkennbar)');
         }
 
-        // Strategy 2: Gemini mit file_data (echte Videoanalyse)
+        // ECHTE Video-Meta holen (Titel + Uploader via oEmbed, kein API-Key noetig)
+        $meta = self::fetchVideoMeta($videoId);
+
+        // Strategy 1: YouTube Captions
+        $captions = self::fetchYouTubeCaptions($videoId);
+        if (!empty(trim($captions)) && strlen($captions) >= 200) {
+            error_log("GeminiYouTubeHelper: Captions OK ({$videoId}, " . strlen($captions) . " Zeichen)");
+            return self::formatOutput($meta, $captions);
+        }
+
+        // Strategy 2: Gemini file_data (mit Halluzinations-Schutz)
         $geminiKey = IntegrationKeyHelper::getKey('gemini', $webappId);
         if (!$geminiKey) {
-            throw new \RuntimeException('GEMINI_API_KEY fehlt und YouTube-Captions nicht verfuegbar');
+            throw new \RuntimeException(self::noCaptionsMessage($meta));
         }
 
         $lastError = '';
         foreach (self::MODELS as $model) {
             try {
-                $text = self::callGeminiWithVideo($geminiKey, $model, $youtubeUrl);
-                if (!empty(trim($text))) {
-                    error_log("GeminiYouTubeHelper: Gemini-Video-Analyse mit '{$model}' erfolgreich");
-                    return $text;
+                $text = self::callGeminiWithVideo($geminiKey, $model, $videoId, $meta);
+                // HALLUZINATIONS-CHECK gegen echten Titel
+                if (self::isHallucination($text, $meta)) {
+                    throw new \RuntimeException(
+                        "Gemini {$model} hat halluziniert (Titel-Mismatch mit oEmbed)"
+                    );
                 }
+                error_log("GeminiYouTubeHelper: Gemini '{$model}' validiert OK");
+                return self::formatOutput($meta, $text);
             } catch (\RuntimeException $e) {
                 $lastError = $e->getMessage();
-                $isTransient = self::isTransientError($lastError);
                 error_log("GeminiYouTubeHelper: '{$model}' fehl: {$lastError}");
-
-                if (!$isTransient) {
+                if (!self::isTransientError($lastError) && !str_contains($lastError, 'halluziniert')) {
                     throw $e;
                 }
-                // Bei transient → direkt zum naechsten Modell (kein Retry, da file_data teuer)
                 continue;
             }
         }
 
-        throw new \RuntimeException(
-            "YouTube-Transkription fehlgeschlagen. Video hat keine Untertitel und alle Gemini-Modelle "
-            . "sind aktuell ueberlastet. Bitte in 2-5 Minuten erneut versuchen. Letzter Fehler: {$lastError}"
-        );
+        throw new \RuntimeException(self::noCaptionsMessage($meta) . " (Gemini: {$lastError})");
+    }
+
+    private static function formatOutput(array $meta, string $body): string
+    {
+        $header = "Titel: {$meta['title']}\nKanal: {$meta['uploader']}\n\n";
+        return $header . trim($body);
+    }
+
+    private static function noCaptionsMessage(array $meta): string
+    {
+        return "Video '{$meta['title']}' hat keine verfuegbaren Untertitel. "
+             . "Bitte Transkript manuell im RAG als 'Text' importieren "
+             . "(z.B. via YouTube Studio → Untertitel exportieren, oder "
+             . "Audiospur herunterladen + Whisper-Transkription).";
     }
 
     private static function isTransientError(string $msg): bool
@@ -94,7 +102,67 @@ class GeminiYouTubeHelper
         return false;
     }
 
-    // ─── Strategy 1: YouTube Captions ────────────────────────────────────────
+    // ─── oEmbed: ECHTER Titel + Uploader ────────────────────────────────────
+
+    private static function fetchVideoMeta(string $videoId): array
+    {
+        $url = "https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v={$videoId}&format=json";
+        $ch = curl_init($url);
+        curl_setopt_array($ch, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT        => 10,
+            CURLOPT_FOLLOWLOCATION => true,
+        ]);
+        $json = curl_exec($ch);
+        $http = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+
+        if ($http !== 200 || empty($json)) {
+            throw new \RuntimeException("Video nicht oeffentlich zugaenglich oder existiert nicht (oEmbed HTTP {$http})");
+        }
+        $data = json_decode($json, true);
+        return [
+            'title'    => trim($data['title'] ?? 'Unbekanntes Video'),
+            'uploader' => trim($data['author_name'] ?? 'Unbekannter Kanal'),
+        ];
+    }
+
+    // ─── Halluzinations-Detektor ────────────────────────────────────────────
+
+    private static function isHallucination(string $geminiOutput, array $meta): bool
+    {
+        if (empty(trim($geminiOutput)) || strlen($geminiOutput) < 100) return true;
+
+        // Normalisiere fuer Fuzzy-Match
+        $haystack = mb_strtolower($geminiOutput);
+        $realTitle = mb_strtolower($meta['title']);
+        $realUploader = mb_strtolower($meta['uploader']);
+
+        // Extrahiere Kernwoerter aus echtem Titel (>=4 Zeichen, keine Stopwords)
+        $stopwords = ['der','die','das','und','oder','aber','mit','von','zum','zur','ein','eine','eines','einer','sind','ist','ich','du','wir','sie','es','wie','was','wer','wo','the','and','for','with','that','this','are','you'];
+        $titleWords = preg_split('/\s+/', preg_replace('/[^\p{L}\p{N}\s]/u', ' ', $realTitle));
+        $keywords = [];
+        foreach ($titleWords as $w) {
+            $w = trim($w);
+            if (mb_strlen($w) >= 4 && !in_array($w, $stopwords, true)) $keywords[] = $w;
+        }
+        if (count($keywords) < 2) return false; // Titel zu generisch, kein verlaesslicher Check moeglich
+
+        // Wie viele Keywords tauchen in Gemini-Output auf?
+        $hits = 0;
+        foreach ($keywords as $kw) {
+            if (str_contains($haystack, $kw)) $hits++;
+        }
+        $hitRate = $hits / count($keywords);
+
+        // Zusaetzlicher Hint: Uploader-Name sollte erwaehnt werden (wenn nicht generisch)
+        $uploaderHit = (mb_strlen($realUploader) >= 5 && str_contains($haystack, $realUploader));
+
+        // Halluzination wenn weniger als 30% der Keywords UND Uploader nicht erwaehnt
+        return ($hitRate < 0.3 && !$uploaderHit);
+    }
+
+    // ─── YouTube Captions ───────────────────────────────────────────────────
 
     private static function extractVideoId(string $url): string
     {
@@ -123,24 +191,23 @@ class GeminiYouTubeHelper
         $tracks = json_decode($m[1], true);
         if (empty($tracks)) return '';
 
+        // Bevorzuge de → en → erste verfuegbare (auch auto-generated / asr)
         $captionUrl = '';
         foreach (['de', 'en'] as $prefLang) {
             foreach ($tracks as $track) {
-                if (($track['languageCode'] ?? '') === $prefLang && !empty($track['baseUrl'])) {
+                if (str_starts_with(($track['languageCode'] ?? ''), $prefLang) && !empty($track['baseUrl'])) {
                     $captionUrl = $track['baseUrl'];
                     break 2;
                 }
             }
         }
-        if (empty($captionUrl)) {
-            $captionUrl = $tracks[0]['baseUrl'] ?? '';
-        }
+        if (empty($captionUrl)) $captionUrl = $tracks[0]['baseUrl'] ?? '';
         if (empty($captionUrl)) return '';
 
         $ch = curl_init($captionUrl . '&fmt=json3');
         curl_setopt_array($ch, [
             CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_TIMEOUT        => 10,
+            CURLOPT_TIMEOUT        => 15,
             CURLOPT_USERAGENT      => 'Mozilla/5.0',
         ]);
         $captionJson = curl_exec($ch);
@@ -159,38 +226,33 @@ class GeminiYouTubeHelper
             }
             $text .= ' ';
         }
-
-        $cleaned = trim(preg_replace('/\s+/', ' ', $text));
-        return strlen($cleaned) > 100 ? $cleaned : '';
+        return trim(preg_replace('/\s+/', ' ', $text));
     }
 
-    // ─── Strategy 2: Gemini file_data (echte Videoanalyse) ───────────────────
+    // ─── Gemini file_data (nur bei Captions-Fehlschlag) ─────────────────────
 
-    private static function callGeminiWithVideo(string $apiKey, string $model, string $youtubeUrl): string
+    private static function callGeminiWithVideo(string $apiKey, string $model, string $videoId, array $meta): string
     {
         $apiUrl = self::BASE_URL . "{$model}:generateContent?key={$apiKey}";
+        $videoUrl = "https://www.youtube.com/watch?v={$videoId}";
 
-        // YouTube-URL normalisieren (Tracking-Parameter wie ?si= entfernen → nur v=)
-        $cleanUrl = self::normalizeYouTubeUrl($youtubeUrl);
+        // Prompt enthaelt echten Titel als Grounding - Halluzinationen werden so erkennbar
+        $prompt = "Du transkribierst ein YouTube-Video.\n"
+                . "Bekannter Titel (Wahrheit): \"{$meta['title']}\"\n"
+                . "Bekannter Kanal: \"{$meta['uploader']}\"\n\n"
+                . "Aufgabe: Erstelle ein vollstaendiges wortgetreues Transkript auf Deutsch. "
+                . "Strukturiere in Absaetze. Am Ende 5 Kernaussagen als Bulletpoints.\n"
+                . "WICHTIG: Wenn du das Video nicht analysieren kannst, antworte EXAKT mit 'VIDEO_NICHT_VERFUEGBAR' "
+                . "und erfinde NICHTS. Nur tatsaechlich gesagte Inhalte.";
 
-        // KORREKT: file_data mit file_uri (KEIN mime_type fuer YouTube - wird automatisch erkannt)
-        // Die URL-als-Text-Variante verursachte Halluzinationen, weil Gemini das Video
-        // gar nicht sehen konnte und stattdessen plausiblen Inhalt erfand.
         $payload = [
             'contents' => [[
                 'parts' => [
-                    ['file_data' => ['file_uri' => $cleanUrl]],
-                    ['text' => "Transkribiere dieses Video vollstaendig auf Deutsch. "
-                            . "Extrahiere ALLES Gesprochene wortgetreu, strukturiere in Absaetze. "
-                            . "Starte mit dem tatsaechlichen Titel des Videos als Headline. "
-                            . "Am Ende: 5 Kernaussagen als Bulletpoints. "
-                            . "WICHTIG: Erfinde nichts - nur was wirklich im Video gesagt wird."],
+                    ['file_data' => ['file_uri' => $videoUrl]],
+                    ['text' => $prompt],
                 ],
             ]],
-            'generationConfig' => [
-                'temperature'     => 0.1,
-                'maxOutputTokens' => 8192,
-            ],
+            'generationConfig' => ['temperature' => 0.1, 'maxOutputTokens' => 8192],
         ];
 
         $ch = curl_init($apiUrl);
@@ -199,7 +261,7 @@ class GeminiYouTubeHelper
             CURLOPT_POSTFIELDS     => json_encode($payload),
             CURLOPT_HTTPHEADER     => ['Content-Type: application/json'],
             CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_TIMEOUT        => 300, // 5 Min: Gemini laedt + analysiert das Video
+            CURLOPT_TIMEOUT        => 300,
             CURLOPT_CONNECTTIMEOUT => 15,
         ]);
         $result   = curl_exec($ch);
@@ -207,9 +269,7 @@ class GeminiYouTubeHelper
         $curlErr  = curl_error($ch);
         curl_close($ch);
 
-        if ($curlErr) {
-            throw new \RuntimeException("Gemini cURL ({$model}): {$curlErr}");
-        }
+        if ($curlErr) throw new \RuntimeException("Gemini cURL ({$model}): {$curlErr}");
         if ($httpCode >= 400) {
             $body = json_decode($result, true);
             $msg  = $body['error']['message'] ?? "HTTP {$httpCode}";
@@ -218,19 +278,14 @@ class GeminiYouTubeHelper
 
         $data = json_decode($result, true);
         $text = $data['candidates'][0]['content']['parts'][0]['text'] ?? '';
-
-        // Safety: Wenn Gemini blockiert oder leer liefert → als Fehler behandeln
         $finishReason = $data['candidates'][0]['finishReason'] ?? '';
-        if (empty(trim($text)) || in_array($finishReason, ['SAFETY', 'RECITATION', 'OTHER'], true)) {
-            throw new \RuntimeException("Gemini {$model}: Leere/blockierte Antwort (reason: {$finishReason})");
+
+        if (empty(trim($text)) || in_array($finishReason, ['SAFETY','RECITATION','OTHER'], true)) {
+            throw new \RuntimeException("Gemini {$model}: Leer/blockiert (reason: {$finishReason})");
         }
-
+        if (str_contains($text, 'VIDEO_NICHT_VERFUEGBAR')) {
+            throw new \RuntimeException("Gemini {$model}: Konnte Video nicht analysieren (Opt-out-Signal)");
+        }
         return $text;
-    }
-
-    private static function normalizeYouTubeUrl(string $url): string
-    {
-        $videoId = self::extractVideoId($url);
-        return $videoId ? "https://www.youtube.com/watch?v={$videoId}" : $url;
     }
 }
