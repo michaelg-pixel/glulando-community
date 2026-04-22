@@ -1,5 +1,6 @@
 /**
- * admin-mobile-sidebar-sync.js v2.8
+ * admin-mobile-sidebar-sync.js v2.9
+ * v2.9: + Post-Kalender Eintrag
  * v2.8: + Community, Push, Launch, Coach-Profil, Tools Einträge
  * v2.7: FIX Leerraum — sidebar scrollt als Ganzes
  */
@@ -17,6 +18,7 @@ var SVG_TOOLS='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke
 var SVG_TROPHY='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 9H4.5a2.5 2.5 0 010-5H6"/><path d="M18 9h1.5a2.5 2.5 0 000-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0012 0V2z"/></svg>';
 var SVG_ROCKET='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 00-2.91-.09z"/><path d="M12 15l-3-3a22 22 0 012-3.95A12.88 12.88 0 0122 2c0 2.72-.78 7.5-6 11.5A22.18 22.18 0 0112 15z"/><path d="M9 12H4s.55-3.03 2-4c1.62-1.08 4 0 4 0"/><path d="M12 15v5s3.03-.55 4-2c1.08-1.62 0-4 0-4"/></svg>';
 var SVG_PUSH='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 01-3.46 0"/></svg>';
+var SVG_CAL='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>';
 
 var NAV=[
  {p:'/admin/home',i:'home',l:'Home'},
@@ -29,6 +31,7 @@ var NAV=[
  {p:'/admin/members',i:'users',l:'Members'},
  {p:'/admin/analytics',i:'chart',l:'Analytics'},
  {p:'/admin/content',i:'zap',l:'ContentFlow'},
+ {p:'/admin/community-calendar',i:'_cal',l:'Post-Kalender'},
  {p:'/admin/rag',i:'_brain',l:'Wissen (RAG)'},
  {p:'/admin/funnels',i:'link',l:'Funnels'},
  {p:'/admin/vsls',i:'video',l:'VSLs'},
@@ -58,6 +61,7 @@ function ico(k){
  if(k==='_trophy')return SVG_TROPHY;
  if(k==='_rocket')return SVG_ROCKET;
  if(k==='_push')return SVG_PUSH;
+ if(k==='_cal')return SVG_CAL;
  if(typeof Icons!=='undefined'&&Icons[k])return Icons[k];
  return '';
 }
