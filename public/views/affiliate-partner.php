@@ -272,7 +272,7 @@ function unlockGate(){
 <div class="hero">
   <div class="badge"><span class="dot"></span> 8 Launches &middot; Deine First-ID z&auml;hlt f&uuml;r alle</div>
   <h1>Verdiene <span>30%</span> &mdash; &uuml;ber 8 Launches. Auf Lebenszeit.</h1>
-  <p class="sub">Schick deine Kontakte in die kostenlose Community. Die KI-Agents &uuml;bernehmen Nurturing, Coaching &amp; Closing. Deine ID bleibt f&uuml;r immer im System.</p>
+  <p class="sub">Schick deine Kontakte in die kostenlose Community. Die KI-Agents &uuml;bernehmen Kommentieren, Coaching &amp; Closing. Deine ID bleibt f&uuml;r immer im System.</p>
 
   <div class="cd" id="cd">
     <div class="cd-lbl">N&auml;chster Launch in</div>
@@ -308,7 +308,7 @@ function unlockGate(){
   <h2>11 Features. Ein Imperium.</h2>
   <p class="lead">Das bekommt der K&auml;ufer nach dem Kauf wirklich &mdash; kein Vaporware, alles live:</p>
   <div class="hero-video has-video">
-    <iframe src="https://www.youtube-nocookie.com/embed/YDbe7zroi3s?rel=0&amp;playsinline=1&amp;modestbranding=1" loading="lazy" referrerpolicy="strict-origin-when-cross-origin" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen title="Glulando Feature-Walkthrough"></iframe>
+    <iframe src="https://www.youtube-nocookie.com/embed/gzL2IvlEads?rel=0&amp;playsinline=1&amp;modestbranding=1" loading="lazy" referrerpolicy="strict-origin-when-cross-origin" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen title="Glulando Feature-Walkthrough"></iframe>
   </div>
   <div class="feats">
     <div class="feat hl">
