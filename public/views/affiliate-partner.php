@@ -1,4 +1,5 @@
 <?php
+// v1.6: YouTube-Embed (youtube-nocookie.com) fuer Feature-Walkthrough.
 // v1.5: + Dailymotion-Embed fuer Feature-Walkthrough Video (2. Video-Dummy).
 // v1.4: + dummy video, legal links inside gate-card; cookie banner stays accessible on gate
 // v1.3: + dummy video above hero CTA, AGB in footer, cookie settings button
@@ -307,7 +308,7 @@ function unlockGate(){
   <h2>11 Features. Ein Imperium.</h2>
   <p class="lead">Das bekommt der K&auml;ufer nach dem Kauf wirklich &mdash; kein Vaporware, alles live:</p>
   <div class="hero-video has-video">
-    <iframe src="https://www.dailymotion.com/embed/video/k1A1TcrzIC9ZyrFDFnY" loading="lazy" allow="autoplay; fullscreen; picture-in-picture; web-share" allowfullscreen title="Glulando Feature-Walkthrough"></iframe>
+    <iframe src="https://www.youtube-nocookie.com/embed/YDbe7zroi3s?rel=0&amp;playsinline=1&amp;modestbranding=1" loading="lazy" referrerpolicy="strict-origin-when-cross-origin" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen title="Glulando Feature-Walkthrough"></iframe>
   </div>
   <div class="feats">
     <div class="feat hl">
