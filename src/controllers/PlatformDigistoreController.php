@@ -1,20 +1,13 @@
 <?php
 /**
- * glulando.de - Platform Digistore24 Webhook v1.3
+ * glulando.de - Platform Digistore24 Webhook v1.4
+ *
+ * v1.4: sendConfirmationMail — rechtssichere HTML-Mail mit Aktivierungsnachweis,
+ *       Bestelldetails und Hinweis auf Erlöschen des Widerrufsrechts (§356 Abs. 5 BGB).
  *
  * v1.3: + Erkennt auch digistore_product_id_upgrade bei Feature-Lookup.
- *         Damit werden Bestandskunden-Upgrade-Kaeufe korrekt einem Feature
- *         zugeordnet. Der Kauf-Flow ist identisch - es wird einfach das
- *         Feature aktiviert (unabhaengig davon ob Upgrade- oder Regular-SKU).
- *
- * v1.2: + handleDelegated() als oeffentliche Methode fuer Option A
- *         (globale IPN-URL).
+ * v1.2: + handleDelegated() als oeffentliche Methode fuer Option A.
  * v1.1: IPN-Passphrase aus webapp_api_configs statt .env
- *
- * Dedizierter Webhook fuer PLATTFORM-Feature-Kaeufe (Ebene 1).
- *
- * @author Michael Gluska
- * @since  2026-04-18
  */
 
 namespace Glulando\Controllers;
@@ -39,13 +32,11 @@ class PlatformDigistoreController
     public function webhook(array $params = []): void
     {
         $data = $_POST;
-
         if (!$this->verifyIpn($data)) {
             error_log('[PlatformDS24] Ungueltige IPN-Signatur');
             Response::error('Ungueltige Signatur.', 403);
             return;
         }
-
         $result = $this->processEvent($data);
         Response::success($result + ['message' => 'OK']);
     }
@@ -55,18 +46,12 @@ class PlatformDigistoreController
         return $this->processEvent($data);
     }
 
-    /**
-     * v1.3: Prueft ob Produkt-ID auf irgendein Platform-Feature matched
-     * (regulaer ODER upgrade-SKU).
-     */
     public function isPlatformFeatureProduct(string $productId): bool
     {
         if (!$productId) return false;
         $row = $this->db->queryOne(
             "SELECT 1 AS x FROM platform_features
-             WHERE digistore_product_id = ?
-                OR digistore_product_id_upgrade = ?
-             LIMIT 1",
+             WHERE digistore_product_id = ? OR digistore_product_id_upgrade = ? LIMIT 1",
             [$productId, $productId]
         );
         return !!$row;
@@ -85,7 +70,6 @@ class PlatformDigistoreController
 
         error_log("[PlatformDS24] Event: {$event}, Product: {$productId}, Email: {$email}, Order: {$orderId}");
 
-        // Dedup
         $dedupKey = "{$event}:{$orderId}:{$productId}";
         if ($orderId) {
             $dup = $this->db->queryOne(
@@ -101,13 +85,11 @@ class PlatformDigistoreController
             default                           => ['status' => 'ignored', 'reason' => "event_{$event}"],
         };
 
-        // Audit-Log
         $this->db->insert(
             "INSERT INTO audit_log (admin_user_id, action, entity_type, entity_id, old_value, new_value, ip_address)
              VALUES (0, 'platform_ds24_ipn', 'feature_purchase', 0, ?, ?, ?)",
             [$dedupKey, json_encode([
-                'event' => $event, 'product_id' => $productId, 'email' => $email,
-                'result' => $result
+                'event' => $event, 'product_id' => $productId, 'email' => $email, 'result' => $result
             ]), $_SERVER['REMOTE_ADDR'] ?? '']
         );
 
@@ -121,19 +103,12 @@ class PlatformDigistoreController
         $orderId   = (string)($data['order_id']   ?? '');
         $amount    = (float)($data['amount']      ?? 0);
 
-        if (!$email || !$productId) {
-            return ['status' => 'invalid', 'reason' => 'missing_email_or_product'];
-        }
+        if (!$email || !$productId) return ['status' => 'invalid', 'reason' => 'missing_email_or_product'];
 
-        // v1.3: Match auf beide Produkt-IDs (regulaer + upgrade)
         $feature = $this->db->queryOne(
-            "SELECT feature_key, label, icon,
-                    digistore_product_id,
-                    digistore_product_id_upgrade
+            "SELECT feature_key, label, icon, digistore_product_id, digistore_product_id_upgrade
              FROM platform_features
-             WHERE digistore_product_id = ?
-                OR digistore_product_id_upgrade = ?
-             LIMIT 1",
+             WHERE digistore_product_id = ? OR digistore_product_id_upgrade = ? LIMIT 1",
             [$productId, $productId]
         );
         if (!$feature) {
@@ -141,7 +116,7 @@ class PlatformDigistoreController
             return ['status' => 'unknown_product', 'product_id' => $productId];
         }
 
-        $isUpgradePurchase = ((string)$feature->digistore_product_id_upgrade === $productId);
+        $isUpgrade = ((string)$feature->digistore_product_id_upgrade === $productId);
 
         $user = $this->db->queryOne(
             "SELECT id, tenant_id, email, first_name, last_name, active_webapp_id, role
@@ -169,27 +144,21 @@ class PlatformDigistoreController
 
         try {
             $res = $this->svc->registerPurchase(
-                $webappId,
-                (int)$user->tenant_id,
-                $feature->feature_key,
-                $orderId,
-                $productId,
-                $amount,
-                $data
+                $webappId, (int)$user->tenant_id, $feature->feature_key,
+                $orderId, $productId, $amount, $data
             );
 
-            $purchaseType = $isUpgradePurchase ? 'UPGRADE' : 'REGULAR';
-            error_log("[PlatformDS24] {$purchaseType} Feature '{$feature->feature_key}' fuer User {$user->id} / Webapp {$webappId} aktiviert (Order: {$orderId})");
+            error_log("[PlatformDS24] " . ($isUpgrade ? 'UPGRADE' : 'REGULAR') . " Feature '{$feature->feature_key}' fuer User {$user->id} / Webapp {$webappId} aktiviert (Order: {$orderId})");
 
             $this->sendConfirmationMail($user, $feature, $orderId, $amount);
 
             return [
-                'status'          => 'granted',
-                'feature'         => $feature->feature_key,
-                'purchase_type'   => $isUpgradePurchase ? 'upgrade' : 'regular',
-                'user_id'         => (int)$user->id,
-                'webapp_id'       => $webappId,
-                'service'         => $res,
+                'status'        => 'granted',
+                'feature'       => $feature->feature_key,
+                'purchase_type' => $isUpgrade ? 'upgrade' : 'regular',
+                'user_id'       => (int)$user->id,
+                'webapp_id'     => $webappId,
+                'service'       => $res,
             ];
         } catch (\Throwable $e) {
             error_log("[PlatformDS24] registerPurchase Fehler: " . $e->getMessage());
@@ -213,7 +182,6 @@ class PlatformDigistoreController
         }
 
         $graceEnd = date('Y-m-d H:i:s', strtotime('+7 days'));
-
         $this->db->execute(
             "UPDATE feature_purchases SET status = 'refunded', refunded_at = NOW(), grace_until = ? WHERE id = ?",
             [$graceEnd, $purchase->id]
@@ -224,12 +192,7 @@ class PlatformDigistoreController
         );
 
         error_log("[PlatformDS24] Refund: Feature '{$purchase->feature_key}' bei Webapp {$purchase->webapp_id} laeuft ab am {$graceEnd}");
-
-        return [
-            'status'     => 'refunded_with_grace',
-            'feature'    => $purchase->feature_key,
-            'expires_at' => $graceEnd,
-        ];
+        return ['status' => 'refunded_with_grace', 'feature' => $purchase->feature_key, 'expires_at' => $graceEnd];
     }
 
     private function logPendingPurchase(string $email, string $productId, string $orderId, float $amount, array $raw, string $featureKey): void
@@ -248,21 +211,83 @@ class PlatformDigistoreController
         }
     }
 
+    /**
+     * v1.4: Rechtssichere HTML-Bestaetigungsmail mit Aktivierungsnachweis.
+     * Enthaelt Bestellnummer, Betrag, Aktivierungszeitpunkt und Hinweis auf
+     * Erloeschen des Widerrufsrechts gemaess §356 Abs. 5 BGB.
+     */
     private function sendConfirmationMail(object $user, object $feature, string $orderId, float $amount): void
     {
         try {
-            $name = trim(($user->first_name ?? '') . ' ' . ($user->last_name ?? '')) ?: 'Hallo';
-            $subject = "🎉 {$feature->label} wurde für dich freigeschaltet";
-            $body = "Hallo {$name},\n\n"
-                  . "deine Zahlung ist eingegangen und dein neues Feature ist ab sofort aktiv:\n\n"
-                  . "   {$feature->icon}  {$feature->label}\n\n"
-                  . "Bestellnummer: {$orderId}\n"
-                  . "Betrag: " . number_format($amount, 2, ',', '.') . " €\n\n"
-                  . "Logge dich jetzt in dein Admin-Dashboard ein und starte direkt durch.\n\n"
-                  . "Bei Fragen melde dich beim Support.\n\n"
-                  . "Beste Grüße\n"
-                  . "Dein Glulando-Team";
-            (new MailService())->send($user->email, $subject, $body);
+            $name        = trim(($user->first_name ?? '') . ' ' . ($user->last_name ?? '')) ?: 'Hallo';
+            $activatedAt = date('d.m.Y \u{2013} H:i:s') . ' Uhr (UTC)';
+            $amountFmt   = number_format($amount, 2, ',', '.') . ' &euro;';
+            $icon        = htmlspecialchars($feature->icon ?? '');
+            $label       = htmlspecialchars($feature->label ?? '');
+            $subject     = "\u{2705} Zugang best\u{00E4}tigt: {$label} ist jetzt aktiv";
+
+            $html = "<!DOCTYPE html><html><head><meta charset='utf-8'></head>
+<body style='margin:0;padding:0;background:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,sans-serif;'>
+<table width='100%' cellspacing='0' cellpadding='0' style='background:#f4f4f5;padding:32px 16px;'>
+<tr><td align='center'>
+<table width='560' cellspacing='0' cellpadding='0' style='background:#fff;border-radius:8px;overflow:hidden;max-width:560px;'>
+  <tr><td style='background:#0f0f0f;padding:20px 24px;'><span style='color:#e8c97a;font-size:20px;font-weight:700;'>glulando</span></td></tr>
+  <tr><td style='padding:32px 24px;'>
+    <h1 style='margin:0 0 8px;font-size:22px;color:#1e293b;'>\u{2705} Dein Zugang ist aktiv</h1>
+    <p style='margin:0 0 24px;font-size:15px;color:#475569;'>Hallo {$name},<br>deine Zahlung wurde best&auml;tigt und das Feature ist sofort freigeschaltet.</p>
+
+    <table width='100%' cellspacing='0' cellpadding='0' style='background:#f0fdf4;border:1px solid #86efac;border-radius:8px;margin:0 0 20px;'>
+      <tr><td style='padding:20px 24px;'>
+        <p style='margin:0 0 4px;font-size:12px;color:#16a34a;font-weight:700;text-transform:uppercase;letter-spacing:.5px;'>Freigeschaltetes Feature</p>
+        <p style='margin:0;font-size:20px;font-weight:700;color:#1e293b;'>{$icon} {$label}</p>
+      </td></tr>
+    </table>
+
+    <table width='100%' cellspacing='0' cellpadding='0' style='border:1px solid #e2e8f0;border-radius:8px;margin:0 0 24px;'>
+      <tr><td style='padding:13px 20px;border-bottom:1px solid #f1f5f9;'>
+        <span style='font-size:11px;color:#94a3b8;display:block;margin-bottom:2px;'>Bestellnummer</span>
+        <span style='font-size:14px;font-weight:600;color:#1e293b;font-family:monospace;'>{$orderId}</span>
+      </td></tr>
+      <tr><td style='padding:13px 20px;border-bottom:1px solid #f1f5f9;'>
+        <span style='font-size:11px;color:#94a3b8;display:block;margin-bottom:2px;'>Betrag</span>
+        <span style='font-size:14px;font-weight:600;color:#1e293b;'>{$amountFmt}</span>
+      </td></tr>
+      <tr><td style='padding:13px 20px;'>
+        <span style='font-size:11px;color:#94a3b8;display:block;margin-bottom:2px;'>Aktiviert am</span>
+        <span style='font-size:14px;font-weight:600;color:#1e293b;'>{$activatedAt}</span>
+      </td></tr>
+    </table>
+
+    <table cellspacing='0' cellpadding='0' style='margin:0 0 28px;'>
+      <tr><td style='background:#4f46e5;border-radius:8px;padding:14px 28px;'>
+        <a href='https://community.glulando.de/admin' style='color:#fff;text-decoration:none;font-weight:600;font-size:16px;'>Jetzt ins Dashboard</a>
+      </td></tr>
+    </table>
+
+    <table width='100%' cellspacing='0' cellpadding='0' style='background:#fef9ec;border:1px solid #fcd34d;border-radius:8px;'>
+      <tr><td style='padding:16px 20px;'>
+        <p style='margin:0 0 6px;font-size:13px;font-weight:700;color:#92400e;'>\u{26A0}\u{FE0F} Hinweis zum Widerrufsrecht</p>
+        <p style='margin:0;font-size:12px;line-height:1.6;color:#78350f;'>
+          Du hast der sofortigen Bereitstellung des digitalen Inhalts ausdr&uuml;cklich zugestimmt
+          und zur Kenntnis genommen, dass du mit Beginn der Ausf&uuml;hrung dein Widerrufsrecht verlierst
+          (&sect;356 Abs. 5 BGB). Der Zugang wurde zum oben genannten Zeitpunkt aktiviert
+          und in unserem System protokolliert.
+        </p>
+      </td></tr>
+    </table>
+  </td></tr>
+  <tr><td style='padding:16px 24px;background:#f8fafc;font-size:11px;color:#94a3b8;text-align:center;line-height:1.6;'>
+    <a href='https://michael-gluska.de/Impressum' style='color:#64748b;text-decoration:underline;'>Impressum</a> &middot;
+    <a href='https://michael-gluska.de/Datenschutz' style='color:#64748b;text-decoration:underline;'>Datenschutz</a><br>
+    glulando.de &mdash; Michael Gluska &middot; &copy; " . date('Y') . "
+  </td></tr>
+</table>
+</td></tr>
+</table>
+</body></html>";
+
+            (new MailService())->send($user->email, $name, $subject, $html);
+            error_log("[PlatformDS24] Best\u{00E4}tigungsmail gesendet an {$user->email} (Order: {$orderId})");
         } catch (\Throwable $e) {
             error_log('[PlatformDS24] Mail-Fehler: ' . $e->getMessage());
         }
@@ -303,9 +328,7 @@ class PlatformDigistoreController
 
         $signString = '';
         foreach ($data as $key => $value) {
-            if ($value !== '') {
-                $signString .= strtoupper($key) . '=' . $value . $ipnPassword;
-            }
+            if ($value !== '') $signString .= strtoupper($key) . '=' . $value . $ipnPassword;
         }
         return hash_equals(strtoupper(sha1($signString)), strtoupper($shaSign));
     }
