@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando.de — Billing Controller v2.6
+ * glulando.de — Billing Controller v2.7
+ * v2.7: handleDigistorePayment delegiert Platform-Feature-Kaeufe an
+ *       PlatformDigistoreController::handleDelegated() (Option A).
+ *       Feature-Produkte aus platform_features werden jetzt auch ueber
+ *       den Haupt-Webhook https://glulando.de/api/v1/webhooks/digistore24
+ *       automatisch freigeschaltet.
  * v2.6: + Founders Lifetime Deal Handling
  *       - handleDigistorePayment: prüft zuerst ob Produkt-ID = founders_deal_digistore_product_id
  *       - Wenn ja: launch_slots_sold automatisch hochzählen
@@ -217,6 +222,18 @@ class BillingController
         if ($this->isFoundersDealProduct($productId)) {
             $this->handleFoundersLifetimePurchase($data);
             return;
+        }
+
+        // v2.7: Platform-Feature-Kauf — Delegation an PlatformDigistoreController
+        try {
+            $pfCtrl = new PlatformDigistoreController();
+            if ($pfCtrl->isPlatformFeatureProduct($productId)) {
+                error_log("[Billing] Delegiere Feature-Kauf (Product {$productId}) an PlatformDigistoreController");
+                $pfCtrl->handleDelegated($data);
+                return;
+            }
+        } catch (\Throwable $e) {
+            error_log("[Billing] Feature-Delegation Fehler: " . $e->getMessage());
         }
 
         $planInfo = $this->resolveProductPlan($productId); if (!$planInfo) { error_log("[Billing] Digistore: Unbekannte Product-ID '{$productId}'"); return; }
