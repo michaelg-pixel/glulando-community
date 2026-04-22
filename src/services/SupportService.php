@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando.de — Support Service v2.4
+ * glulando.de — Support Service v2.5
+ * v2.5: escalateTicket() sendet Push (agent_push_queue) + Email (MailService) an Admins,
+ *       cancelt ai_response_due_at, Dedupe über 1h-Fenster
  * v2.4: + GlulandoKnowledgeBase (Produktwissen fuer KI-Support)
  * v2.3: + SupportContextService (RAG + Transkripte + Member-Kontext)
  * v2.2: IntegrationKeyHelper statt legacy webapp_api_configs
@@ -39,7 +41,6 @@ class SupportService
         );
         $history = array_reverse($history);
 
-        // v2.3: Member-ID aus Ticket holen + intelligenten Kontext laden
         $ticket = $this->db->queryOne("SELECT user_id, webapp_id FROM support_tickets WHERE id = ?", [$ticketId]);
         $userId = $ticket ? (int) $ticket->user_id : 0;
         $contextBlock = '';
@@ -52,8 +53,6 @@ class SupportService
             }
         }
 
-        // v2.4: Glulando-Produktwissen - nur wenn es sich um die Plattform-WebApp (Tenant 0) handelt
-        // Fuer Kunden-WebApps bleibt der alte Flow (dort geht es um deren eigene Community).
         $isPlatformTicket = $this->isPlatformSupport($webappId);
 
         $sp  = "Du bist '{$agentName}', der Support-Agent dieser Community-Plattform.\n";
@@ -69,11 +68,9 @@ class SupportService
         if (!empty($settings->base_prompt)) $sp .= "\nAdmin-Kontext:\n{$settings->base_prompt}\n";
         if (!empty($contextBlock)) $sp .= $contextBlock;
 
-        // v2.4: Glulando-Wissen injizieren (Plattform-Support = alle Tickets im SuperAdmin-Bereich)
         if ($isPlatformTicket) {
             $sp .= GlulandoKnowledgeBase::getKnowledgeBlock();
         } else {
-            // Kompakte Variante auch fuer Kunden-Tickets - falls Member Glulando-Fragen stellt
             $sp .= GlulandoKnowledgeBase::getCompactBlock();
         }
 
@@ -91,16 +88,10 @@ class SupportService
         return ['response' => $aiResponse, 'confidence' => $confidence, 'should_escalate' => $shouldEscalate];
     }
 
-    /**
-     * v2.4: Prueft ob Ticket zur Glulando-Plattform (Tenant 0) gehoert.
-     * WebApp mit tenant_id = 0 oder 1 = Glulando selbst (Platform-Support).
-     */
     private function isPlatformSupport(int $webappId): bool
     {
         try {
-            $row = $this->db->queryOne(
-                "SELECT tenant_id FROM webapps WHERE id = ?", [$webappId]
-            );
+            $row = $this->db->queryOne("SELECT tenant_id FROM webapps WHERE id = ?", [$webappId]);
             $tid = $row ? (int) $row->tenant_id : -1;
             return in_array($tid, [0, 1], true);
         } catch (\Throwable $e) {
@@ -148,25 +139,86 @@ class SupportService
         return false;
     }
 
+    /**
+     * Eskaliert Ticket → Admin bekommt In-App Notification + Push + Email.
+     * Dedupe: Push/Email nur einmal pro Stunde pro Ticket.
+     */
     public function escalateTicket(int $ticketId, string $reason): void
     {
+        $ticketData = $this->db->queryOne(
+            "SELECT webapp_id, subject, escalated_at, user_id FROM support_tickets WHERE id = ?",
+            [$ticketId]
+        );
+        if (!$ticketData) return;
+
+        $wId = (int) $ticketData->webapp_id;
+        $subject = $ticketData->subject ?? 'Support';
+        $previousEscalation = $ticketData->escalated_at;
+
+        // Ticket auf human umstellen, KI-Queue canceln, Prio erhöhen
         $this->db->query(
             "UPDATE support_tickets SET assigned_to = 'human',
                 priority = CASE WHEN priority = 'low' THEN 'normal' WHEN priority = 'normal' THEN 'high' ELSE priority END,
-                escalation_reason = ?, escalated_at = NOW(), is_read_by_admin = FALSE WHERE id = ?",
+                escalation_reason = ?, escalated_at = NOW(), is_read_by_admin = FALSE,
+                ai_response_due_at = NULL
+             WHERE id = ?",
             [$reason, $ticketId]
         );
-        $ticket = $this->db->query("SELECT webapp_id, subject FROM support_tickets WHERE id = ?", [$ticketId]);
-        if (!empty($ticket)) {
-            $wId = $ticket[0]->webapp_id;
-            $admins = $this->db->query(
-                "SELECT u.id FROM users u JOIN webapps w ON w.tenant_id = u.tenant_id WHERE w.id = ? AND u.role IN ('admin','superadmin')", [$wId]
+
+        // Dedupe: nur benachrichtigen wenn noch nie oder letzte Eskalation > 1h her
+        $shouldNotify = true;
+        if ($previousEscalation) {
+            $diff = strtotime('now') - strtotime($previousEscalation);
+            if ($diff < 3600) $shouldNotify = false;
+        }
+
+        // Admin-User finden (Role admin oder superadmin im gleichen Tenant)
+        $admins = $this->db->query(
+            "SELECT u.id, u.email, u.first_name FROM users u
+             JOIN webapps w ON w.tenant_id = u.tenant_id
+             WHERE w.id = ? AND u.role IN ('admin','superadmin')",
+            [$wId]
+        );
+
+        $link = "/admin/support/tickets/{$ticketId}";
+        $pushTitle = "Support: Member braucht Hilfe";
+        $pushBody = "Ticket #{$ticketId}: " . mb_substr($subject, 0, 80);
+
+        foreach ($admins as $admin) {
+            // In-App Notification (immer)
+            $this->db->query(
+                "INSERT INTO notifications (user_id, webapp_id, type, title, body, link)
+                 VALUES (?, ?, 'support_escalation', ?, ?, ?)",
+                [$admin->id, $wId, 'Support-Eskalation', "Ticket eskaliert: {$reason}", $link]
             );
-            foreach ($admins as $admin) {
+
+            if (!$shouldNotify) continue;
+
+            // Push (via agent_push_queue → wird von SmartPushService.processPushQueue abgearbeitet)
+            try {
                 $this->db->query(
-                    "INSERT INTO notifications (user_id, webapp_id, type, title, body, link) VALUES (?, ?, 'support_escalation', ?, ?, ?)",
-                    [$admin->id, $wId, 'Support-Eskalation', "Ticket eskaliert: {$reason}", "/admin/support/tickets/{$ticketId}"]
+                    "INSERT INTO agent_push_queue (webapp_id, user_id, title, body, url, status, scheduled_at, created_at)
+                     VALUES (?, ?, ?, ?, ?, 'pending', NOW(), NOW())",
+                    [$wId, $admin->id, $pushTitle, $pushBody, $link]
                 );
+            } catch (\Throwable $e) {
+                error_log("Support Push-Queue Fehler: " . $e->getMessage());
+            }
+
+            // Email
+            if (!empty($admin->email)) {
+                try {
+                    $mail = new MailService();
+                    $firstName = $admin->first_name ?: 'Admin';
+                    $html = "<p>Hallo {$firstName},</p>"
+                          . "<p>ein Support-Ticket braucht deine Aufmerksamkeit — die KI kommt nicht weiter oder der Member ist unzufrieden.</p>"
+                          . "<p><strong>Ticket #{$ticketId}:</strong> " . htmlspecialchars($subject) . "<br>"
+                          . "<strong>Grund:</strong> " . htmlspecialchars($reason) . "</p>"
+                          . "<p><a href=\"https://glulando.de{$link}\" style=\"display:inline-block;background:#6366f1;color:#fff;padding:10px 20px;border-radius:8px;text-decoration:none;\">Ticket \u{F6}ffnen</a></p>";
+                    $mail->sendRaw($admin->email, $firstName, "Support-Ticket eskaliert: {$subject}", $html);
+                } catch (\Throwable $e) {
+                    error_log("Support Email Fehler: " . $e->getMessage());
+                }
             }
         }
     }
