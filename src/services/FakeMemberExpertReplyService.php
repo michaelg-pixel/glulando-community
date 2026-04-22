@@ -1,12 +1,10 @@
 <?php
 /**
- * glulando.de — FakeMemberExpertReplyService v2.5
- * v2.5: Specialty-Normalisierung (DB: "SEO-Guru" -> 'seo'), Score-Schwelle 5->3,
- *       Fallback-Random-Agent bei schwachem Match. Behebt: Experten antworten nicht
- *       auf Member-Posts ohne spezifische trigger_keywords (z.B. "Etsy Business").
- * v2.4: KI-Experten reagieren NUR auf Member-Posts/Kommentare (role IN 'member','free').
- * v2.3: Fix credit queries
- * v2.2: Credit-Check + Daily-Limit + Member-Throttle
+ * glulando.de — FakeMemberExpertReplyService v2.6
+ * v2.6: Top-1 Match (kein Random), Specialty-Mismatch-Penalty, Post-Lock via ai_commented,
+ *       ausfuehrlichere Antworten mit Step-by-Step, 600 Tokens / 1500 Chars.
+ * v2.5: Specialty-Normalisierung + Fallback-Agent
+ * v2.4: Nur Member-Rollen (member/free)
  */
 namespace Glulando\Services;
 
@@ -16,32 +14,30 @@ class FakeMemberExpertReplyService
 {
     private Database $db;
 
-    /** v2.4: Nur diese Rollen werden von KI-Experten beantwortet */
     private const MEMBER_ROLES = "'member','free'";
 
     private const SPECIALTY_KEYWORDS = [
         'seo'        => ['seo','google','ranking','keyword','backlink','serp','indexier','organic','search console','sitemap'],
         'copywriting'=> ['text','headline','hook','copy','landing page','cta','conversion text','ueberschrift','verkaufstext','werbetexte'],
-        'ads'        => ['facebook ads','meta ads','google ads','tiktok ads','werbung','anzeige','ad spend','roas','cpc','cpm','kampagne','targeting'],
-        'analytics'  => ['analytics','tracking','daten','metrik','kpi','conversion rate','bounce','dashboard','report','auswertung','statistik','pixel'],
-        'finance'    => ['budget','umsatz','gewinn','marge','kosten','roi','cashflow','steuer','buchhaltung','pricing','preis','revenue','profit'],
+        'ads'        => ['facebook ads','meta ads','google ads','tiktok ads','werbung','anzeige','ad spend','roas','cpc','cpm','kampagne','targeting','pixel','ad set','budget','retargeting'],
+        'analytics'  => ['analytics','tracking','daten','metrik','kpi','conversion rate','bounce','dashboard','report','auswertung','statistik'],
+        'finance'    => ['umsatz','gewinn','marge','roi','cashflow','steuer','buchhaltung','pricing','preis','revenue','profit'],
         'mindset'    => ['motivation','mindset','angst','zweifel','blockade','prokrastin','burnout','fokus','disziplin','selbstzweifel','imposter'],
-        'tech'       => ['code','api','server','hosting','website','wordpress','html','css','javascript','plugin','integration','automat','tool','software'],
-        'design'     => ['design','logo','farbe','brand','canva','figma','layout','visuell','grafik','thumbnail','aesthetic','ui','ux'],
-        'sales'      => ['verkauf','sales','closing','einwand','kunde','akquise','kaltakquise','pitch','angebot','funnel','lead','prospect'],
+        'tech'       => ['code','api','server','hosting','wordpress','html','css','javascript','plugin','integration','automat','software'],
+        'design'     => ['design','logo','farbe','brand','canva','figma','layout','visuell','grafik','thumbnail','aesthetic'],
+        'sales'      => ['verkauf','sales','closing','einwand','akquise','kaltakquise','pitch','angebot','lead','prospect'],
         'strategy'   => ['strategie','plan','roadmap','skalier','wachstum','positionier','nische','markt','wettbewerb','business model','zielgruppe','online business','etsy','shop','ecommerce','handel'],
-        'content'    => ['content','video','youtube','instagram','tiktok','reel','post','social media','reichweite','algorithmus','viral','podcast'],
-        'email'      => ['email','newsletter','betreffzeile','oeffnungsrate','autoresponder','sequenz','liste','subscriber','opt-in','lead magnet'],
+        'content'    => ['content','video','youtube','instagram','tiktok','reel','social media','reichweite','algorithmus','viral','podcast'],
+        'email'      => ['email','newsletter','betreffzeile','oeffnungsrate','autoresponder','sequenz','subscriber','opt-in','lead magnet'],
     ];
 
-    /** v2.5: DB-Specialty-Strings -> canonical key in SPECIALTY_KEYWORDS */
     private const SPECIALTY_MAP = [
         'seo' => ['seo','search'],
         'copywriting' => ['copy','text','schocktherapeut','headline'],
-        'ads' => ['ads','performance','werbung','werbeanzeigen'],
+        'ads' => ['ads','performance','werbung','werbeanzeigen','paid'],
         'analytics' => ['analytics','daten','detektiv','metrik'],
-        'finance' => ['finance','finanz','pricing','preis','budget'],
-        'mindset' => ['mindset','motivation','coach'],
+        'finance' => ['finance','finanz','pricing'],
+        'mindset' => ['mindset','motivation'],
         'tech' => ['tech','ki-','ai-','automat'],
         'design' => ['design','brand','branding','positionierung'],
         'sales' => ['sales','verkauf','conversion','hacker','funnel-architek','closer'],
@@ -115,14 +111,14 @@ class FakeMemberExpertReplyService
              ORDER BY c.created_at DESC LIMIT 10", [$wid]
         );
 
-        // v2.5: Member-Posts OHNE Keyword-Filter (jeder Member-Post verdient Expert-Response)
+        // v2.6: ai_commented=0 — atomares Post-Lock verhindert doppelte Experten-Replies
         $postQuestions = $this->db->query(
             "SELECT p.id as post_id, 0 as id, p.content, p.user_id, p.fake_member_id as asker_fm_id,
                     COALESCE(p.display_name_override, u.name) as asker_name
              FROM posts p JOIN users u ON u.id = p.user_id
              WHERE p.webapp_id = ? AND p.created_at >= DATE_SUB(NOW(), INTERVAL 24 HOUR)
                AND p.created_at <= DATE_SUB(NOW(), INTERVAL 3 MINUTE)
-               AND p.fake_member_id IS NULL AND p.comments_count < 2
+               AND p.fake_member_id IS NULL AND p.ai_commented = 0
                AND u.role IN (" . self::MEMBER_ROLES . ")
                AND LENGTH(p.content) > 15
              ORDER BY p.created_at DESC LIMIT 5", [$wid]
@@ -154,22 +150,24 @@ class FakeMemberExpertReplyService
             $isPost = ((int)($q->id ?? 0) === 0);
             $targetId = $isPost ? null : (int)$q->id;
 
+            // v2.6: Post-Lock — atomic update auf ai_commented. Zweiter Cron-Lauf scheitert hier.
             if ($isPost) {
-                $hasReply = $this->db->queryOne("SELECT id FROM comments WHERE post_id = ? AND fake_member_id IS NOT NULL LIMIT 1", [$q->post_id]);
+                $locked = $this->db->execute("UPDATE posts SET ai_commented = 1 WHERE id = ? AND ai_commented = 0", [$q->post_id]);
+                if (!$locked) continue; // jemand anderes hat schon gelockt
             } else {
                 $hasReply = $this->db->queryOne("SELECT id FROM comments WHERE post_id = ? AND parent_id = ? AND fake_member_id IS NOT NULL LIMIT 1", [$q->post_id, $q->id]);
+                if ($hasReply) continue;
             }
-            if ($hasReply) continue;
 
             $agent = $this->findBestAgent($q->content, (int)$q->post_id, $agents, (int)($q->asker_fm_id ?? 0));
-            if (!$agent) continue;
-            if ($agent->last_activity_at && (time() - strtotime($agent->last_activity_at)) < 600) continue;
+            if (!$agent) { if ($isPost) $this->db->execute("UPDATE posts SET ai_commented = 0 WHERE id = ?", [$q->post_id]); continue; }
+            if ($agent->last_activity_at && (time() - strtotime($agent->last_activity_at)) < 600) {
+                if ($isPost) $this->db->execute("UPDATE posts SET ai_commented = 0 WHERE id = ?", [$q->post_id]);
+                continue;
+            }
 
             $reply = $this->generateExpertResponse($wid, $agent, $q);
-            if (!$reply) continue;
-
-            $dup = $this->db->queryOne("SELECT id FROM comments WHERE post_id = ? AND fake_member_id = ? LIMIT 1", [$q->post_id, $agent->id]);
-            if ($dup) continue;
+            if (!$reply) { if ($isPost) $this->db->execute("UPDATE posts SET ai_commented = 0 WHERE id = ?", [$q->post_id]); continue; }
 
             if ($creditCost > 0) {
                 $this->deductCredits($wid, $creditCost, "KI-Experte: {$agent->display_name} ({$agent->specialty})");
@@ -189,15 +187,15 @@ class FakeMemberExpertReplyService
             $this->db->insert("INSERT INTO fake_member_activities (webapp_id, fake_member_id, activity_type, target_post_id, content, created_at) VALUES (?, ?, ?, ?, ?, NOW())", [$wid, $agent->id, $actType, $q->post_id, mb_substr($reply, 0, 500)]);
             try { (new CommentNotificationService())->notify($q->post_id, $commentId, $agent->display_name, $adminId, $agent->id); } catch (\Throwable $e) {}
             $replied++;
-            if ($replied >= 3) break;
         }
         return $replied;
     }
 
-    /** v2.5: Bessere Agent-Auswahl mit Specialty-Normalisierung + Fallback */
+    /** v2.6: Top-1 Match mit Specialty-Mismatch-Penalty */
     private function findBestAgent(string $question, int $postId, array $agents, int $excludeFmId): ?object
     {
         $qLower = mb_strtolower($question);
+        $matchedSpecs = $this->detectQueryTopics($qLower);
         $eligible = []; $scored = [];
         foreach ($agents as $a) {
             if ((int)$a->id === $excludeFmId) continue;
@@ -207,25 +205,34 @@ class FakeMemberExpertReplyService
             $score = 0;
             $canonSpec = self::canonicalSpecialty($a->specialty ?? '');
             $dbKeywords = $a->_trigger_kw ?? [];
-            if (!empty($dbKeywords)) { foreach ($dbKeywords as $kw) { if (str_contains($qLower, mb_strtolower($kw))) $score += 5; } }
-            if ($score === 0 && $canonSpec && isset(self::SPECIALTY_KEYWORDS[$canonSpec])) { foreach (self::SPECIALTY_KEYWORDS[$canonSpec] as $kw) { if (str_contains($qLower, $kw)) $score += 4; } }
+            foreach ($dbKeywords as $kw) { if (str_contains($qLower, mb_strtolower($kw))) $score += 5; }
+            if ($canonSpec && isset(self::SPECIALTY_KEYWORDS[$canonSpec])) { foreach (self::SPECIALTY_KEYWORDS[$canonSpec] as $kw) { if (str_contains($qLower, $kw)) $score += 4; } }
+            // v2.6: Mismatch-Penalty — wenn die Frage KLAR zu anderem Specialty gehoert, subtract
+            if ($canonSpec && !empty($matchedSpecs) && !in_array($canonSpec, $matchedSpecs)) $score -= 5;
             $pool = mb_strtolower(($a->bio ?? '') . ' ' . ($a->interests ?? ''));
             $words = preg_split('/[\s,;.!?]+/', $qLower);
             foreach ($words as $w) { if (mb_strlen($w) < 4) continue; if (str_contains($pool, $w)) $score += 1; }
             if ($a->agent_role === 'support_agent') $score += 2;
             if ($score >= 3) $scored[] = ['agent' => $a, 'score' => $score];
         }
-        // v2.5: Fallback — wenn kein spezifischer Match, random eligiblen Experten nehmen
         if (empty($scored)) {
             if (empty($eligible)) return null;
             return $eligible[array_rand($eligible)];
         }
         usort($scored, fn($a, $b) => $b['score'] - $a['score']);
-        $top = array_slice($scored, 0, min(2, count($scored)));
-        return $top[array_rand($top)]['agent'];
+        return $scored[0]['agent']; // v2.6: Top-1, kein Random
     }
 
-    /** v2.5: Wandelt DB-Specialty ("SEO-Guru", "Funnel-Architektin") in canonical key um */
+    /** v2.6: Welche Specialties passen zur Frage? (fuer Mismatch-Penalty) */
+    private function detectQueryTopics(string $qLower): array
+    {
+        $hits = [];
+        foreach (self::SPECIALTY_KEYWORDS as $spec => $keywords) {
+            foreach ($keywords as $kw) { if (str_contains($qLower, $kw)) { $hits[$spec] = true; break; } }
+        }
+        return array_keys($hits);
+    }
+
     private static function canonicalSpecialty(string $raw): string
     {
         if ($raw === '') return '';
@@ -241,18 +248,25 @@ class FakeMemberExpertReplyService
     {
         $isAnalysis = $agent->can_analyze && $this->isAnalysisRequest($question->content);
         $isStrategy = $agent->can_strategize && $this->isStrategyRequest($question->content);
-        $maxChars = (int)($agent->max_response_chars ?: 500);
+        // v2.6: Default von 500 auf 1500 hoch, Tokens 200->600
+        $maxChars = max(1200, (int)($agent->max_response_chars ?: 1500));
         $c = $agent->country ?? 'DE'; $isDE = in_array($c, ['DE','AT','CH']);
         $askerFirst = explode(' ', trim($question->asker_name))[0] ?? '';
         $sys = $this->buildAgentPrompt($agent, $isDE);
-        if ($isAnalysis) { $sys .= $isDE ? "\n\nMODUS: ANALYSE. Strukturierte Einsch\u{00e4}tzung." : "\n\nMODE: ANALYSIS."; }
-        elseif ($isStrategy) { $sys .= $isDE ? "\n\nMODUS: STRATEGIE. Aktionsplan 3-5 Schritte." : "\n\nMODE: STRATEGY."; }
-        else { $sys .= $isDE ? "\n\nMODUS: EXPERTENTIPP. Konkreter Rat." : "\n\nMODE: EXPERT TIP."; }
-        $sys .= "\n\nREGELN:\n- MAX {$maxChars} Zeichen.\n- Du-Form.\n- KONKRET. Tools, Zahlen.\n- NUR Antwort-Text.\n- Nicht signieren.";
-        if ($askerFirst) $sys .= "\n- Optional mit @{$askerFirst} beginnen.";
+        // v2.6: Ausfuehrlich + Step-by-Step Pflicht
+        if ($isDE) {
+            $sys .= "\n\nMODUS: AUSFUEHRLICHE EXPERTEN-ANTWORT mit konkreter Step-by-Step-Anleitung."
+                . "\n\nSTRUKTUR:\n1. Kurzer Einstieg (1 Satz, optional @{$askerFirst})"
+                . "\n2. Step-by-Step Anleitung: MIND. 4-6 nummerierte Schritte mit konkreten Zahlen, Tools, Budgets."
+                . "\n3. Ein bis zwei praktische Tipps aus Erfahrung."
+                . "\n4. Kurzer Abschluss-Satz mit Motivation oder Follow-up-Frage."
+                . "\n\nREGELN:\n- MAX {$maxChars} Zeichen (aber lieber ausfuehrlich).\n- Du-Form.\n- Zahlen, Tools, konkrete Aktionen.\n- KEINE Floskeln, KEINE leeren Versprechen.\n- Nicht signieren, keine Kursempfehlung von dir aus.";
+        } else {
+            $sys .= "\n\nMODE: DETAILED EXPERT ANSWER with step-by-step instructions. 4-6 numbered steps with numbers, tools, budgets. Max {$maxChars} chars.";
+        }
         try {
             $ai = new AiService(); $model = $ai->resolveModel($wid, 'coaching');
-            $r = $ai->chat($sys, [['role'=>'user','content'=>"{$question->asker_name}: \"{$question->content}\"\n\nDeine fachliche Antwort:"]], $model, $wid, 0.85, $isAnalysis||$isStrategy ? 300 : 200);
+            $r = $ai->chat($sys, [['role'=>'user','content'=>"{$question->asker_name} fragt:\n\"{$question->content}\"\n\nDeine ausfuehrliche Antwort mit Step-by-Step:"]], $model, $wid, 0.8, 700);
             $reply = trim($r['content'] ?? '');
             return empty($reply) ? null : self::enforceCharLimit($reply, $maxChars);
         } catch (\Throwable $e) { error_log("[ExpertAgent] " . $e->getMessage()); return null; }
@@ -269,6 +283,6 @@ class FakeMemberExpertReplyService
     private static function specialtyLabelDE(string $s): string { return match($s) { 'seo'=>'SEO','copywriting'=>'Copywriting','ads'=>'Bezahlte Werbung','analytics'=>'Datenanalyse','finance'=>'Finanzen','mindset'=>'Mindset','tech'=>'Technik & KI','design'=>'Design & Branding','sales'=>'Vertrieb','strategy'=>'Business-Strategie','content'=>'Content & Social Media','email'=>'E-Mail-Marketing',default=>$s }; }
     private function isAnalysisRequest(string $t): bool { return (bool)preg_match('/(analy|check|bewert|schau.*an|pr\u{00fc}f|audit|review|evaluate)/i', $t); }
     private function isStrategyRequest(string $t): bool { return (bool)preg_match('/(strategi|plan|roadmap|schritt|vorgehen|action plan|aktionsplan)/i', $t); }
-    private static function enforceCharLimit(string $text, int $max = 500): string { $text = trim($text, "\"'\xE2\x80\x9C\xE2\x80\x9D"); if (mb_strlen($text) <= $max) return $text; $cut = mb_substr($text, 0, $max); $lastDot = max((int)mb_strrpos($cut, '.'), (int)mb_strrpos($cut, '!'), (int)mb_strrpos($cut, '?')); return $lastDot > 40 ? mb_substr($cut, 0, $lastDot + 1) : $cut; }
+    private static function enforceCharLimit(string $text, int $max = 1500): string { $text = trim($text, "\"'\xE2\x80\x9C\xE2\x80\x9D"); if (mb_strlen($text) <= $max) return $text; $cut = mb_substr($text, 0, $max); $lastDot = max((int)mb_strrpos($cut, '.'), (int)mb_strrpos($cut, '!'), (int)mb_strrpos($cut, '?')); return $lastDot > 40 ? mb_substr($cut, 0, $lastDot + 1) : $cut; }
     private function getAdminId(int $wid): ?int { $a = $this->db->queryOne("SELECT u.id FROM users u JOIN webapps w ON w.tenant_id = u.tenant_id WHERE w.id = ? AND u.role IN ('admin','superadmin') LIMIT 1", [$wid]); if ($a) return (int)$a->id; $t = $this->db->queryOne("SELECT t.owner_user_id FROM tenants t JOIN webapps w ON w.tenant_id = t.id WHERE w.id = ?", [$wid]); return $t ? (int)$t->owner_user_id : null; }
 }
