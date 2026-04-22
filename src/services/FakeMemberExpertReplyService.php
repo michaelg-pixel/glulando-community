@@ -1,8 +1,9 @@
 <?php
 /**
- * glulando.de — FakeMemberExpertReplyService v2.6
- * v2.6: Top-1 Match (kein Random), Specialty-Mismatch-Penalty, Post-Lock via ai_commented,
- *       ausfuehrlichere Antworten mit Step-by-Step, 600 Tokens / 1500 Chars.
+ * glulando.de — FakeMemberExpertReplyService v2.7
+ * v2.7: Antwort-Limit 1500->2500 Chars, Tokens 700->1200, Prompt verbietet Markdown
+ *       (** Bold, ## Header etc.) da Frontend kein Markdown rendert.
+ * v2.6: Top-1 Match, Mismatch-Penalty, Post-Lock via ai_commented
  * v2.5: Specialty-Normalisierung + Fallback-Agent
  * v2.4: Nur Member-Rollen (member/free)
  */
@@ -111,7 +112,6 @@ class FakeMemberExpertReplyService
              ORDER BY c.created_at DESC LIMIT 10", [$wid]
         );
 
-        // v2.6: ai_commented=0 — atomares Post-Lock verhindert doppelte Experten-Replies
         $postQuestions = $this->db->query(
             "SELECT p.id as post_id, 0 as id, p.content, p.user_id, p.fake_member_id as asker_fm_id,
                     COALESCE(p.display_name_override, u.name) as asker_name
@@ -150,10 +150,9 @@ class FakeMemberExpertReplyService
             $isPost = ((int)($q->id ?? 0) === 0);
             $targetId = $isPost ? null : (int)$q->id;
 
-            // v2.6: Post-Lock — atomic update auf ai_commented. Zweiter Cron-Lauf scheitert hier.
             if ($isPost) {
                 $locked = $this->db->execute("UPDATE posts SET ai_commented = 1 WHERE id = ? AND ai_commented = 0", [$q->post_id]);
-                if (!$locked) continue; // jemand anderes hat schon gelockt
+                if (!$locked) continue;
             } else {
                 $hasReply = $this->db->queryOne("SELECT id FROM comments WHERE post_id = ? AND parent_id = ? AND fake_member_id IS NOT NULL LIMIT 1", [$q->post_id, $q->id]);
                 if ($hasReply) continue;
@@ -191,7 +190,6 @@ class FakeMemberExpertReplyService
         return $replied;
     }
 
-    /** v2.6: Top-1 Match mit Specialty-Mismatch-Penalty */
     private function findBestAgent(string $question, int $postId, array $agents, int $excludeFmId): ?object
     {
         $qLower = mb_strtolower($question);
@@ -207,7 +205,6 @@ class FakeMemberExpertReplyService
             $dbKeywords = $a->_trigger_kw ?? [];
             foreach ($dbKeywords as $kw) { if (str_contains($qLower, mb_strtolower($kw))) $score += 5; }
             if ($canonSpec && isset(self::SPECIALTY_KEYWORDS[$canonSpec])) { foreach (self::SPECIALTY_KEYWORDS[$canonSpec] as $kw) { if (str_contains($qLower, $kw)) $score += 4; } }
-            // v2.6: Mismatch-Penalty — wenn die Frage KLAR zu anderem Specialty gehoert, subtract
             if ($canonSpec && !empty($matchedSpecs) && !in_array($canonSpec, $matchedSpecs)) $score -= 5;
             $pool = mb_strtolower(($a->bio ?? '') . ' ' . ($a->interests ?? ''));
             $words = preg_split('/[\s,;.!?]+/', $qLower);
@@ -220,10 +217,9 @@ class FakeMemberExpertReplyService
             return $eligible[array_rand($eligible)];
         }
         usort($scored, fn($a, $b) => $b['score'] - $a['score']);
-        return $scored[0]['agent']; // v2.6: Top-1, kein Random
+        return $scored[0]['agent'];
     }
 
-    /** v2.6: Welche Specialties passen zur Frage? (fuer Mismatch-Penalty) */
     private function detectQueryTopics(string $qLower): array
     {
         $hits = [];
@@ -248,28 +244,48 @@ class FakeMemberExpertReplyService
     {
         $isAnalysis = $agent->can_analyze && $this->isAnalysisRequest($question->content);
         $isStrategy = $agent->can_strategize && $this->isStrategyRequest($question->content);
-        // v2.6: Default von 500 auf 1500 hoch, Tokens 200->600
-        $maxChars = max(1200, (int)($agent->max_response_chars ?: 1500));
+        // v2.7: Char-Limit 2500, Tokens 1200 — damit Step-by-Step komplett durchkommt
+        $maxChars = max(2000, (int)($agent->max_response_chars ?: 2500));
         $c = $agent->country ?? 'DE'; $isDE = in_array($c, ['DE','AT','CH']);
         $askerFirst = explode(' ', trim($question->asker_name))[0] ?? '';
         $sys = $this->buildAgentPrompt($agent, $isDE);
-        // v2.6: Ausfuehrlich + Step-by-Step Pflicht
         if ($isDE) {
+            // v2.7: KLARE Markdown-Verbots-Regel, da Frontend reinen Text rendert
             $sys .= "\n\nMODUS: AUSFUEHRLICHE EXPERTEN-ANTWORT mit konkreter Step-by-Step-Anleitung."
-                . "\n\nSTRUKTUR:\n1. Kurzer Einstieg (1 Satz, optional @{$askerFirst})"
-                . "\n2. Step-by-Step Anleitung: MIND. 4-6 nummerierte Schritte mit konkreten Zahlen, Tools, Budgets."
-                . "\n3. Ein bis zwei praktische Tipps aus Erfahrung."
-                . "\n4. Kurzer Abschluss-Satz mit Motivation oder Follow-up-Frage."
-                . "\n\nREGELN:\n- MAX {$maxChars} Zeichen (aber lieber ausfuehrlich).\n- Du-Form.\n- Zahlen, Tools, konkrete Aktionen.\n- KEINE Floskeln, KEINE leeren Versprechen.\n- Nicht signieren, keine Kursempfehlung von dir aus.";
+                . "\n\nSTRUKTUR:\n- Kurzer Einstieg (1 Satz, optional mit @{$askerFirst})"
+                . "\n- Step-by-Step Anleitung: 4-6 nummerierte Schritte mit konkreten Zahlen, Tools, Budgets."
+                . "\n- Ein bis zwei praktische Tipps aus Erfahrung."
+                . "\n- Kurzer Abschluss-Satz."
+                . "\n\nWICHTIG — FORMATIERUNG (Frontend rendert KEIN Markdown):"
+                . "\n- KEIN **bold**, KEIN __underline__, KEIN ## Header, KEIN * Listen-Bullet."
+                . "\n- Schritte so: '1. Titel: Beschreibung...' (mit Punkt und Leerzeichen)"
+                . "\n- Absaetze durch Leerzeilen trennen."
+                . "\n- Betonung durch GROSSBUCHSTABEN wenn noetig (sparsam)."
+                . "\n\nREGELN:\n- MAX {$maxChars} Zeichen, Antwort MUSS komplett sein (lieber Schritt weglassen als abschneiden)."
+                . "\n- Du-Form, konkrete Zahlen, Tools, Aktionen.\n- KEINE Floskeln, keine Signatur, keine Kursempfehlung.";
         } else {
-            $sys .= "\n\nMODE: DETAILED EXPERT ANSWER with step-by-step instructions. 4-6 numbered steps with numbers, tools, budgets. Max {$maxChars} chars.";
+            $sys .= "\n\nMODE: DETAILED EXPERT ANSWER. 4-6 numbered steps (format: '1. Title: description'). Plain text, NO markdown, NO **bold**. Max {$maxChars} chars, answer MUST be complete.";
         }
         try {
             $ai = new AiService(); $model = $ai->resolveModel($wid, 'coaching');
-            $r = $ai->chat($sys, [['role'=>'user','content'=>"{$question->asker_name} fragt:\n\"{$question->content}\"\n\nDeine ausfuehrliche Antwort mit Step-by-Step:"]], $model, $wid, 0.8, 700);
+            // v2.7: Tokens 700->1200
+            $r = $ai->chat($sys, [['role'=>'user','content'=>"{$question->asker_name} fragt:\n\"{$question->content}\"\n\nDeine ausfuehrliche Antwort mit Step-by-Step:"]], $model, $wid, 0.8, 1200);
             $reply = trim($r['content'] ?? '');
-            return empty($reply) ? null : self::enforceCharLimit($reply, $maxChars);
+            if (empty($reply)) return null;
+            $reply = self::stripMarkdown($reply); // v2.7: Sicherheitsnetz
+            return self::enforceCharLimit($reply, $maxChars);
         } catch (\Throwable $e) { error_log("[ExpertAgent] " . $e->getMessage()); return null; }
+    }
+
+    /** v2.7: Entfernt Markdown falls KI es trotz Prompt nutzt */
+    private static function stripMarkdown(string $text): string
+    {
+        $text = preg_replace('/\*\*(.+?)\*\*/s', '$1', $text);       // **bold**
+        $text = preg_replace('/__(.+?)__/s', '$1', $text);             // __bold__
+        $text = preg_replace('/(?<!\*)\*(?!\*)(.+?)(?<!\*)\*(?!\*)/s', '$1', $text); // *italic*
+        $text = preg_replace('/^#+\s+/m', '', $text);                  // ## Header
+        $text = preg_replace('/^[\*\-]\s+/m', '- ', $text);            // * bullet -> dash
+        return $text;
     }
 
     private function buildAgentPrompt(object $agent, bool $isDE): string
@@ -283,6 +299,6 @@ class FakeMemberExpertReplyService
     private static function specialtyLabelDE(string $s): string { return match($s) { 'seo'=>'SEO','copywriting'=>'Copywriting','ads'=>'Bezahlte Werbung','analytics'=>'Datenanalyse','finance'=>'Finanzen','mindset'=>'Mindset','tech'=>'Technik & KI','design'=>'Design & Branding','sales'=>'Vertrieb','strategy'=>'Business-Strategie','content'=>'Content & Social Media','email'=>'E-Mail-Marketing',default=>$s }; }
     private function isAnalysisRequest(string $t): bool { return (bool)preg_match('/(analy|check|bewert|schau.*an|pr\u{00fc}f|audit|review|evaluate)/i', $t); }
     private function isStrategyRequest(string $t): bool { return (bool)preg_match('/(strategi|plan|roadmap|schritt|vorgehen|action plan|aktionsplan)/i', $t); }
-    private static function enforceCharLimit(string $text, int $max = 1500): string { $text = trim($text, "\"'\xE2\x80\x9C\xE2\x80\x9D"); if (mb_strlen($text) <= $max) return $text; $cut = mb_substr($text, 0, $max); $lastDot = max((int)mb_strrpos($cut, '.'), (int)mb_strrpos($cut, '!'), (int)mb_strrpos($cut, '?')); return $lastDot > 40 ? mb_substr($cut, 0, $lastDot + 1) : $cut; }
+    private static function enforceCharLimit(string $text, int $max = 2500): string { $text = trim($text, "\"'\xE2\x80\x9C\xE2\x80\x9D"); if (mb_strlen($text) <= $max) return $text; $cut = mb_substr($text, 0, $max); $lastDot = max((int)mb_strrpos($cut, '.'), (int)mb_strrpos($cut, '!'), (int)mb_strrpos($cut, '?')); return $lastDot > 40 ? mb_substr($cut, 0, $lastDot + 1) : $cut; }
     private function getAdminId(int $wid): ?int { $a = $this->db->queryOne("SELECT u.id FROM users u JOIN webapps w ON w.tenant_id = u.tenant_id WHERE w.id = ? AND u.role IN ('admin','superadmin') LIMIT 1", [$wid]); if ($a) return (int)$a->id; $t = $this->db->queryOne("SELECT t.owner_user_id FROM tenants t JOIN webapps w ON w.tenant_id = t.id WHERE w.id = ?", [$wid]); return $t ? (int)$t->owner_user_id : null; }
 }
