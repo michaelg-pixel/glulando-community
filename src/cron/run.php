@@ -1,19 +1,20 @@
 <?php
 /**
- * glulando.de — Cron Runner v5.2
- * v5.2: + ApiAutoApplyService (daily) — auto-apply fuer Tenants die opted-in sind
- * v5.1: + ApiBudgetTracker (daily) — monatliche Kosten-Projektion + Budget-Alerts
- * v5.0: + API-Suggestions Spike-Check (hourly) — ad-hoc Scan bei ungewoehnlicher Nutzung
- * v4.9: + API-Suggestions Scan (daily) — ApiAlternativeEngine findet guenstigere Provider
+ * glulando.de — Cron Runner v5.3
+ * v5.3: + BuySignalScanner + SalesReply Queue Processing (minutely, Phase 3)
+ * v5.2: + ApiAutoApplyService (daily)
+ * v5.1: + ApiBudgetTracker (daily)
+ * v5.0: + API-Suggestions Spike-Check (hourly)
+ * v4.9: + API-Suggestions Scan (daily)
  * v4.8: + GroupInvite Follow-Ups (hourly) + Cleanup (daily)
  * v4.7: + SalesChatRoom Follow-Ups (minutely via runner), Cleanup (daily)
  * v4.6: + ProactiveSalesPosts (hourly), SalesReply Queue Cleanup (daily)
- * v4.5: + SpaceSeeding (minutely) — Fake Members + KI posten in Spaces
- * v4.4: + GC-Lifecycle (minutely) — Auto-Start, Auto-Pitch, Auto-End
- * v4.3: + GC-Autopilot (daily) — KI erstellt selbstständig Gruppencoachings
- * v4.2: + CourseEngagement (hourly) — Meilensteine feiern, Erfolgs-Posts
- * v4.1: + SalesSignalDetector (minutely) — Kaufsignale → private Push
- * v4.0: + CourseGenerationQueue (minutely) — Massen-Kursproduktion
+ * v4.5: + SpaceSeeding (minutely)
+ * v4.4: + GC-Lifecycle (minutely)
+ * v4.3: + GC-Autopilot (daily)
+ * v4.2: + CourseEngagement (hourly)
+ * v4.1: + SalesSignalDetector (minutely)
+ * v4.0: + CourseGenerationQueue (minutely)
  */
 
 require_once __DIR__ . '/../../vendor/autoload.php';
@@ -30,6 +31,7 @@ require_once __DIR__ . '/sales-signal-runner.php';
 require_once __DIR__ . '/course-engagement-runner.php';
 require_once __DIR__ . '/gc-autopilot-runner.php';
 require_once __DIR__ . '/group-invite-runner.php';
+require_once __DIR__ . '/buy-signal-runner.php';
 
 use Glulando\Core\Database;
 
@@ -59,6 +61,7 @@ if ($mode === 'minutely') {
     runCourseGenerationQueue();
     runSalesSignalDetector();
     runGcLifecycle();
+    runBuySignalScanner();
 }
 
 if ($mode === 'hourly') {
@@ -101,7 +104,7 @@ if ($mode === 'daily') {
     runGcAutopilot();
     runApiSuggestionsScan();
     runApiBudgetTracker();
-    runApiAutoApply(); // v5.2 — MUST run after ApiSuggestionsScan so new pending are considered
+    runApiAutoApply();
     $cleaned = $db->execute("DELETE FROM comment_auto_reply_queue WHERE created_at < DATE_SUB(NOW(), INTERVAL 7 DAY) AND status IN ('done','skipped','failed')");
     echo "  Auto-Reply Queue: {$cleaned} alte Eintraege\n";
     $bClean = $db->execute("DELETE FROM behavioral_notifications_sent WHERE sent_at < DATE_SUB(NOW(), INTERVAL 90 DAY)");
