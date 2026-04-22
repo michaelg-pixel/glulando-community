@@ -1,11 +1,11 @@
 /**
- * admin-home-chat-report v1.0
+ * admin-home-chat-report v1.1
  * ---------------------------------------------------------------------------
- * Erweitert den Admin-Home Chat um:
- *   1. Zeit-basiertes Auto-Briefing beim ersten Seitenaufruf am Tag
- *      (Morgen / Mittag / Nachmittag / Abend)
- *   2. On-Demand Chips: "Tagesreport", "Heute-Todo", "Wochencheck"
- *      -> On-demand Report-Karte im Chat, KEIN KI-Call, KEINE Credits.
+ * v1.1: Briefing enthaelt IMMER die Kern-Infos (Heute/Gestern, Credits,
+ *       Churn, Top-Post). Periode bestimmt nur Gruss + Titel + kleine
+ *       Zeit-spezifische Zusatzzeile. So sieht der Coach auch nachmittags
+ *       noch die Morgen-relevanten Infos.
+ * v1.0: Initial
  *
  * Nutzt existierenden Endpoint: GET /admin/home-insights
  * Keine Backend-Aenderung. Mobile-first. Max 300 Zeilen.
@@ -43,6 +43,16 @@ function greeting(period){
     }[period] || 'Hey!';
 }
 
+function periodTitle(period){
+    return {
+        morning:   '\u2600\ufe0f Tages-Briefing',
+        midday:    '\u{1F55B} Mittags-Check',
+        afternoon: '\u{1F4C8} Nachmittags-Stand',
+        evening:   '\u{1F319} Tages-Bilanz',
+        night:     '\u{1F4CA} \u00dcbersicht'
+    }[period] || '\u{1F4CA} \u00dcbersicht';
+}
+
 /* ============================================================
  *  Daten laden
  * ============================================================ */
@@ -72,47 +82,53 @@ function buildBriefingCard(data, period){
     var br = data.burn_rate || {};
     var on = data.online_users || {};
 
-    var newMembers = fmtDelta(sp.member_growth || []);
-    var posts7d = (sp.posts || []).reduce(function(a,b){return a+(b.value||0);}, 0);
-    var chats7d = (sp.chats || []).reduce(function(a,b){return a+(b.value||0);}, 0);
+    var nm = fmtDelta(sp.member_growth || []);
+    var pToday = sp.posts?.[sp.posts.length-1]?.value || 0;
+    var pYest  = sp.posts?.[sp.posts.length-2]?.value || 0;
+    var cToday = sp.chats?.[sp.chats.length-1]?.value || 0;
 
-    var title, lines = [];
-    if (period === 'morning'){
-        title = '\u2600\ufe0f Morgen-Briefing';
-        lines.push('Gestern: <b>'+newMembers.yesterday+' neue Member</b>, '+(sp.posts?.[sp.posts.length-2]?.value||0)+' Posts.');
-        if (br.level === 'critical') lines.push('\u26a0\ufe0f <b>'+br.balance+' Credits</b> \u2014 reicht ca. '+br.days_left+' Tage.');
-        else if (br.level === 'warning') lines.push('Credits: '+br.balance+' \u2014 '+br.days_left+' Tage Reichweite.');
-        var churn = ins.find(function(i){return i.type==='churn_warning';});
-        if (churn) lines.push('Heute wichtig: <b>'+churn.members.length+' Member</b> drohen abzuspringen (KI-Push l\u00e4uft).');
-        lines.push('\u{1F3AF} Fokus heute: 1 Content erstellen, Community-Feed checken.');
-    } else if (period === 'midday'){
-        title = '\u{1F55B} Mittags-Check';
-        lines.push('Heute bisher: <b>'+newMembers.today+' neue Member</b>, '+(on.total_online||0)+' gerade online.');
-        lines.push('Woche: '+posts7d+' Posts, '+chats7d+' KI-Chats.');
-        if (br.used_24h > br.daily_avg * 1.5 && br.daily_avg > 0){
-            lines.push('\u{1F4CA} Heute <b>'+br.used_24h+' Credits</b> \u2014 \u00fcber Tagesschnitt ('+br.daily_avg+').');
-        }
-    } else if (period === 'afternoon'){
-        title = '\u{1F4C8} Nachmittags-Stand';
-        lines.push('Heute: <b>'+newMembers.today+' neue Member</b>, '+(on.total_online||0)+' online.');
-        var topPost = ins.find(function(i){return i.type==='top_post';});
-        if (topPost) lines.push('\u{1F525} Top-Post: '+topPost.multiplier+'x \u00fcber Schnitt \u2014 von '+topPost.author+'.');
-        else lines.push('Noch kein Top-Post heute \u2014 gute Zeit f\u00fcr einen neuen Beitrag.');
-    } else if (period === 'evening'){
-        title = '\u{1F319} Tages-Bilanz';
-        lines.push('<b>Heute:</b> '+newMembers.today+' neue Member, '+(sp.posts?.[sp.posts.length-1]?.value||0)+' Posts, '+(sp.chats?.[sp.chats.length-1]?.value||0)+' KI-Chats.');
-        var deltaEmoji = newMembers.delta > 0 ? '\u2705 +'+newMembers.delta : (newMembers.delta < 0 ? '\u2193 '+newMembers.delta : '\u2192 0');
-        lines.push('Vs. gestern: '+deltaEmoji+' Member.');
-        if (data.auto_push_sent > 0) lines.push('\u{1F916} KI hat '+data.auto_push_sent+' Re-Engagement Push gesendet.');
-        lines.push('\u{1F4A4} Morgen startet mit frischem Briefing.');
-    } else {
-        return '';
+    /* ── CORE (immer dabei) ─────────────────────── */
+    var core = [];
+    core.push('<b>Heute:</b> '+nm.today+' neue Member \u00b7 '+pToday+' Posts \u00b7 '+cToday+' KI-Chats');
+    core.push('<b>Gestern:</b> '+nm.yesterday+' Member \u00b7 '+pYest+' Posts');
+
+    if (br.level === 'critical'){
+        core.push('\u26a0\ufe0f <b>Nur '+br.balance+' Credits</b> \u2014 reicht ca. '+br.days_left+' Tage');
+    } else if (br.level === 'warning'){
+        core.push('\u{1F4B0} Credits: '+br.balance+' \u2014 '+br.days_left+' Tage Reichweite');
+    } else if (br.level === 'spike' && br.daily_avg > 0){
+        core.push('\u{1F4CA} Heute <b>'+br.used_24h+' Credits</b> \u2014 \u00fcber Tagesschnitt ('+br.daily_avg+')');
     }
+
+    var churn = ins.find(function(i){return i.type==='churn_warning';});
+    if (churn) core.push('\u26a0\ufe0f <b>'+churn.members.length+' Member</b> drohen abzuspringen (KI-Push l\u00e4uft)');
+
+    var topPost = ins.find(function(i){return i.type==='top_post';});
+    if (topPost) core.push('\u{1F525} Top-Post: '+topPost.multiplier+'x \u00fcber Schnitt \u2014 von '+topPost.author);
+
+    var ghost = ins.find(function(i){return i.type==='ghost_members';});
+    if (ghost) core.push('\u{1F47B} '+ghost.count+' neue Member noch nie eingeloggt');
+
+    var funnel = ins.find(function(i){return i.type==='funnel_anomaly';});
+    if (funnel) core.push('\u{1F4C9} Funnel "'+funnel.funnel_name+'" hat '+funnel.dropoff+'% Drop-off');
+
+    /* ── Periode-spezifische Zusatzzeile ────────── */
+    var extra = '';
+    if (period === 'morning'){
+        extra = '\u{1F3AF} Fokus heute: 1 Content erstellen, Community-Feed checken.';
+    } else if (period === 'midday' || period === 'afternoon'){
+        if (on.total_online) extra = '\u{1F7E2} '+on.total_online+' Member gerade online.';
+    } else if (period === 'evening'){
+        var delta = nm.delta > 0 ? '\u2705 +'+nm.delta : (nm.delta < 0 ? '\u2193 '+nm.delta : '\u2192 0');
+        extra = 'Vs. gestern: '+delta+' Member.';
+        if (data.auto_push_sent > 0) extra += ' \u{1F916} KI sendete '+data.auto_push_sent+' Re-Engagement-Push.';
+    }
+    if (extra) core.push(extra);
 
     return '<div class="ahr-card ahr-briefing">'+
         '<div class="ahr-head"><span class="ahr-greet">'+greeting(period)+'</span><span class="ahr-time">'+new Date().toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'})+'</span></div>'+
-        '<div class="ahr-title">'+title+'</div>'+
-        '<div class="ahr-body">'+lines.map(function(l){return '<div class="ahr-line">'+l+'</div>';}).join('')+'</div>'+
+        '<div class="ahr-title">'+periodTitle(period)+'</div>'+
+        '<div class="ahr-body">'+core.map(function(l){return '<div class="ahr-line">'+l+'</div>';}).join('')+'</div>'+
     '</div>';
 }
 
@@ -176,7 +192,7 @@ async function showBriefing(){
 }
 
 async function showTodo(){
-    _dataCache = null; // fresh reload
+    _dataCache = null;
     var data = await loadData();
     appendCard(buildTodoCard(data), 'ahr-todo-msg');
 }
@@ -298,5 +314,5 @@ setInterval(function(){
 
 if (isAdminHome()) init();
 
-console.log('[admin-home-chat-report] v1.0 geladen');
+console.log('[admin-home-chat-report] v1.1 geladen');
 })();
