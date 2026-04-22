@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Cron Runner v5.3
+ * glulando.de — Cron Runner v5.4
+ * v5.4: + SupportAiQueue (minutely, delayed Auto-Reply ~20min)
  * v5.3: + BuySignalScanner + SalesReply Queue Processing (minutely, Phase 3)
  * v5.2: + ApiAutoApplyService (daily)
  * v5.1: + ApiBudgetTracker (daily)
@@ -32,6 +33,7 @@ require_once __DIR__ . '/course-engagement-runner.php';
 require_once __DIR__ . '/gc-autopilot-runner.php';
 require_once __DIR__ . '/group-invite-runner.php';
 require_once __DIR__ . '/buy-signal-runner.php';
+require_once __DIR__ . '/support-ai-cron.php';
 
 use Glulando\Core\Database;
 
@@ -62,6 +64,7 @@ if ($mode === 'minutely') {
     runSalesSignalDetector();
     runGcLifecycle();
     runBuySignalScanner();
+    runSupportAiQueue();
 }
 
 if ($mode === 'hourly') {
