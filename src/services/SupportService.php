@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Support Service v2.5
+ * glulando.de — Support Service v2.6
+ * v2.6: BUGFIX agent_push_queue INSERT: korrekte Spalten (action_url, push_type) + Status 'scheduled'
  * v2.5: escalateTicket() sendet Push (agent_push_queue) + Email (MailService) an Admins,
  *       cancelt ai_response_due_at, Dedupe über 1h-Fenster
  * v2.4: + GlulandoKnowledgeBase (Produktwissen fuer KI-Support)
@@ -197,8 +198,8 @@ class SupportService
             // Push (via agent_push_queue → wird von SmartPushService.processPushQueue abgearbeitet)
             try {
                 $this->db->query(
-                    "INSERT INTO agent_push_queue (webapp_id, user_id, title, body, url, status, scheduled_at, created_at)
-                     VALUES (?, ?, ?, ?, ?, 'pending', NOW(), NOW())",
+                    "INSERT INTO agent_push_queue (webapp_id, user_id, push_type, title, body, action_url, status, scheduled_at)
+                     VALUES (?, ?, 'support_escalation', ?, ?, ?, 'scheduled', NOW())",
                     [$wId, $admin->id, $pushTitle, $pushBody, $link]
                 );
             } catch (\Throwable $e) {
