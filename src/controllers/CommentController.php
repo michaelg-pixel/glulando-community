@@ -1,9 +1,10 @@
 <?php
 /**
- * glulando.de — Comment Controller v1.9
+ * glulando.de — Comment Controller v2.0
+ * v2.0: @fake_member-Mention skippt AutoReply-Queue (MentionService uebernimmt)
  * v1.9: + Gamification-Hook onCommentCreated
- * v1.8: Bump last_activity_at auf Post bei neuem Kommentar (Feed-Sortierung)
- * v1.7: CommentNotificationService — push + in-app for post/comment authors
+ * v1.8: Bump last_activity_at auf Post bei neuem Kommentar
+ * v1.7: CommentNotificationService
  */
 
 namespace Glulando\Controllers;
@@ -56,7 +57,6 @@ class CommentController
         }
 
         $commentId = $this->db->insert("INSERT INTO comments (post_id, user_id, parent_id, content, media_url, media_type, created_at) VALUES (?, ?, ?, ?, ?, ?, NOW())", [$postId, $user->sub, $parentId, $content ?: '', $mediaUrl, $mediaType]);
-        // v1.8: comments_count + last_activity_at bumpen
         $this->db->execute("UPDATE posts SET comments_count = comments_count + 1, last_activity_at = NOW() WHERE id = ?", [$postId]);
 
         try {
@@ -64,7 +64,6 @@ class CommentController
             (new CommentNotificationService())->notify($postId, $commentId, $userName->name ?? 'Jemand', (int)$user->sub);
         } catch (\Throwable $e) { error_log("CommentCtrl notify: " . $e->getMessage()); }
 
-        // v1.9: Gamification-Hook
         try { MemberActivityHooks::onCommentCreated((int)$user->sub, (int)$webapp->id, $commentId); } catch (\Throwable $e) {}
 
         $aiQueued = false;
@@ -85,8 +84,89 @@ class CommentController
     private function formatComment(object $c, int $currentUserId): array
     { return ['id' => $c->id, 'parent_id' => $c->parent_id, 'content' => $c->content, 'media_url' => $c->media_url ?? null, 'media_type' => $c->media_type ?? 'none', 'is_mine' => (int) $c->user_id === $currentUserId, 'author' => ['id' => $c->user_id, 'name' => $c->author_name, 'avatar' => $c->author_avatar ?? null, 'role' => $c->author_role], 'created_at' => $c->created_at]; }
 
+    /**
+     * v2.0: @fake_member-Mention ueberspringt Coach-Queue — MentionService antwortet.
+     */
+    private function mentionsFakeMember(int $webappId, string $content): bool
+    {
+        if (!str_contains($content, '@')) return false;
+        preg_match_all('/@(\w+(?:\s*\w+)?)/ui', $content, $matches);
+        if (empty($matches[1])) return false;
+        $members = $this->db->query(
+            "SELECT display_name FROM fake_community_members WHERE webapp_id = ? AND is_active = 1",
+            [$webappId]
+        );
+        if (empty($members)) return false;
+        $names = []; $firsts = []; $joined = [];
+        foreach ($members as $m) {
+            $full = mb_strtolower($m->display_name);
+            $names[$full] = 1;
+            $firsts[mb_strtolower(explode(' ', $m->display_name)[0])] = 1;
+            $joined[str_replace(' ', '', $full)] = 1;
+        }
+        foreach ($matches[1] as $mention) {
+            $key = mb_strtolower(trim($mention));
+            $keyJoined = str_replace(' ', '', $key);
+            if (isset($names[$key]) || isset($firsts[$key]) || isset($joined[$keyJoined])) return true;
+        }
+        return false;
+    }
+
     private function queueAutoReply(int $webappId, int $postId, int $commentId, int $userId, string $content, ?int $spaceId): bool
-    { try { $author = $this->db->queryOne("SELECT role FROM users WHERE id = ?", [$userId]); if (in_array($author->role ?? '', ['admin', 'superadmin'])) return false; $mode = 'off'; $delayMin = 2; $maxPerDay = 10; if ($spaceId) { $spaceCfg = SpaceAiConfigService::getConfig($webappId, $postId); if (!$spaceCfg->enabled) return false; $mode = $spaceCfg->auto_reply_mode ?? 'off'; $delayMin = $spaceCfg->auto_reply_delay_minutes ?? 2; $maxPerDay = $spaceCfg->max_comments_per_day ?? 10; } else { $cfg = $this->db->queryOne("SELECT enabled, auto_reply_mode, max_comments_per_day FROM community_ai_config WHERE webapp_id = ?", [$webappId]); if (!$cfg || !$cfg->enabled) return false; $mode = $cfg->auto_reply_mode ?? 'off'; $maxPerDay = (int)($cfg->max_comments_per_day ?? 10); } if ($mode === 'off') return false; $reason = null; if ($mode === 'tagged') { if (preg_match('/@(coach|ki|agent|bot)\b/i', $content)) $reason = 'tagged'; } elseif ($mode === 'questions') { if (str_contains($content, '?') || preg_match('/@(coach|ki|agent|bot)\b/i', $content)) $reason = 'question'; } elseif ($mode === 'all') { $reason = 'all'; } if (!$reason) return false; $todayCount = $this->db->queryOne("SELECT COUNT(*) as cnt FROM comment_auto_reply_queue WHERE webapp_id = ? AND DATE(created_at) = CURDATE() AND status IN ('done','pending','processing')", [$webappId]); if (($todayCount->cnt ?? 0) >= $maxPerDay) return false; if ($delayMin < 1) $delayMin = 2; $queueDup = $this->db->queryOne("SELECT id FROM comment_auto_reply_queue WHERE comment_id = ? AND status = 'pending'", [$commentId]); if ($queueDup) return true; $this->db->insert("INSERT INTO comment_auto_reply_queue (webapp_id, comment_id, post_id, user_id, trigger_reason, source_type, status, process_after, created_at) VALUES (?, ?, ?, ?, ?, 'comment', 'pending', DATE_ADD(NOW(), INTERVAL ? MINUTE), NOW())", [$webappId, $commentId, $postId, $userId, $reason, $delayMin]); return true; } catch (\Throwable $e) { error_log("CommentController queueAutoReply: " . $e->getMessage()); return false; } }
+    {
+        try {
+            $author = $this->db->queryOne("SELECT role FROM users WHERE id = ?", [$userId]);
+            if (in_array($author->role ?? '', ['admin', 'superadmin'])) return false;
+
+            // v2.0: Wenn @fake_member erwaehnt, uebernimmt MentionService — keine Coach-Queue
+            if ($this->mentionsFakeMember($webappId, $content)) {
+                error_log("[CommentCtrl] queueAutoReply skipped comment={$commentId}: @fake_member mentioned");
+                return false;
+            }
+
+            $mode = 'off'; $delayMin = 2; $maxPerDay = 10;
+            if ($spaceId) {
+                $spaceCfg = SpaceAiConfigService::getConfig($webappId, $postId);
+                if (!$spaceCfg->enabled) return false;
+                $mode = $spaceCfg->auto_reply_mode ?? 'off';
+                $delayMin = $spaceCfg->auto_reply_delay_minutes ?? 2;
+                $maxPerDay = $spaceCfg->max_comments_per_day ?? 10;
+            } else {
+                $cfg = $this->db->queryOne("SELECT enabled, auto_reply_mode, max_comments_per_day FROM community_ai_config WHERE webapp_id = ?", [$webappId]);
+                if (!$cfg || !$cfg->enabled) return false;
+                $mode = $cfg->auto_reply_mode ?? 'off';
+                $maxPerDay = (int)($cfg->max_comments_per_day ?? 10);
+            }
+            if ($mode === 'off') return false;
+
+            $reason = null;
+            if ($mode === 'tagged') {
+                if (preg_match('/@(coach|ki|agent|bot)\b/i', $content)) $reason = 'tagged';
+            } elseif ($mode === 'questions') {
+                if (str_contains($content, '?') || preg_match('/@(coach|ki|agent|bot)\b/i', $content)) $reason = 'question';
+            } elseif ($mode === 'all') {
+                $reason = 'all';
+            }
+            if (!$reason) return false;
+
+            $todayCount = $this->db->queryOne("SELECT COUNT(*) as cnt FROM comment_auto_reply_queue WHERE webapp_id = ? AND DATE(created_at) = CURDATE() AND status IN ('done','pending','processing')", [$webappId]);
+            if (($todayCount->cnt ?? 0) >= $maxPerDay) return false;
+            if ($delayMin < 1) $delayMin = 2;
+
+            $queueDup = $this->db->queryOne("SELECT id FROM comment_auto_reply_queue WHERE comment_id = ? AND status = 'pending'", [$commentId]);
+            if ($queueDup) return true;
+
+            $this->db->insert(
+                "INSERT INTO comment_auto_reply_queue (webapp_id, comment_id, post_id, user_id, trigger_reason, source_type, status, process_after, created_at)
+                 VALUES (?, ?, ?, ?, ?, 'comment', 'pending', DATE_ADD(NOW(), INTERVAL ? MINUTE), NOW())",
+                [$webappId, $commentId, $postId, $userId, $reason, $delayMin]
+            );
+            return true;
+        } catch (\Throwable $e) {
+            error_log("CommentController queueAutoReply: " . $e->getMessage());
+            return false;
+        }
+    }
 
     private function getAuthUser(): object { $u = $GLOBALS['auth_user'] ?? null; if (!$u) { Response::error('Nicht autorisiert', 401); exit; } return $u; }
     private function getWebApp(object $user): object { $w = $this->db->queryOne("SELECT w.id, w.tenant_id FROM webapps w JOIN users u ON u.tenant_id = w.tenant_id WHERE u.id = ? AND w.status = 'active' LIMIT 1", [$user->sub]); if (!$w) { Response::error('Keine aktive WebApp.', 404); exit; } return $w; }
