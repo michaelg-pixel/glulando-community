@@ -1,8 +1,9 @@
 <?php
 /**
- * glulando.de — Space Auto-Reply Service v2.3
- * v2.3: + Kollisions-Check mit SalesSignalDetector (verhindert Doppel-Replies)
- * v2.2: Bump last_activity_at bei Kommentar (Feed-Sortierung)
+ * glulando.de — Space Auto-Reply Service v2.4
+ * v2.4: + Anti-Halluzination: keine erfundenen Kurse/Ressourcen/Links
+ * v2.3: Kollisions-Check mit SalesSignalDetector
+ * v2.2: Bump last_activity_at bei Kommentar
  * v2.1: @mention Stil + Autorenname an generateReply uebergeben
  */
 
@@ -186,6 +187,9 @@ class SpaceAutoReplyService
         if ($customPrompt) $sys .= "\nAdmin-Vorgabe: {$customPrompt}";
         $sys .= "\n\n{$modeInstruction}\n\nDEINE AUFGABE: {$styleInstruction}";
         $sys .= "\n\nSTRIKTE REGELN:\n- MAX " . self::MAX_REPLY_CHARS . " Zeichen.\n- Keine Aufzaehlungen.\n- Max 1 Emoji. Wie WhatsApp.";
+        // v2.4: Anti-Halluzination — keine erfundenen Ressourcen
+        $sys .= "\n- NIEMALS konkrete Kurse, Videos, Produkte, Links, PDFs oder Ressourcen empfehlen oder benennen, die nicht WORTWOERTLICH in 'Admin-Vorgabe' oder 'Wissen' unten stehen. Keine erfundenen Kursnamen wie 'Kurs fuer Einsteiger' o.ae.";
+        $sys .= "\n- Wenn jemand nach einem Kurs/Video/Tool fragt und nichts Passendes im Wissen steht: allgemein bleiben, einen Tipp geben ODER nachfragen. Nie etwas erfinden.";
         $sys .= "\n\nBEISPIELE:\n- \"Guter Punkt! Bei mir hats geholfen, erstmal klein anzufangen.\"";
         $sys .= "\n- \"Spannend \xF0\x9F\x91\x80 Welche Nische hast du dir ausgeguckt?\"";
         if ($authorName) {
