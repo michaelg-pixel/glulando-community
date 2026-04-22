@@ -1,8 +1,9 @@
 <?php
 /**
- * glulando.de — FakeMemberExpertReplyService v2.7
- * v2.7: Antwort-Limit 1500->2500 Chars, Tokens 700->1200, Prompt verbietet Markdown
- *       (** Bold, ## Header etc.) da Frontend kein Markdown rendert.
+ * glulando.de — FakeMemberExpertReplyService v2.8
+ * v2.8: ExpertCourseRecommender integriert — Kurs-Empfehlung mit Sales-Prioritaet.
+ *       Free als Anfuetter, Paid als Hauptempfehlung. Tokens 1200->1500 fuer Platz.
+ * v2.7: 2500 Chars, 1200 Tokens, stripMarkdown
  * v2.6: Top-1 Match, Mismatch-Penalty, Post-Lock via ai_commented
  * v2.5: Specialty-Normalisierung + Fallback-Agent
  * v2.4: Nur Member-Rollen (member/free)
@@ -63,64 +64,36 @@ class FakeMemberExpertReplyService
 
     public function handleExpertReplies(int $wid): int
     {
-        $cfg = $this->db->queryOne(
-            "SELECT expert_replies_max_per_day, expert_reply_credit_cost, expert_replies_max_per_member_day
-             FROM community_ai_config WHERE webapp_id = ?", [$wid]
-        );
+        $cfg = $this->db->queryOne("SELECT expert_replies_max_per_day, expert_reply_credit_cost, expert_replies_max_per_member_day FROM community_ai_config WHERE webapp_id = ?", [$wid]);
         $maxPerDay = (int)($cfg->expert_replies_max_per_day ?? 10);
         $creditCost = (int)($cfg->expert_reply_credit_cost ?? 1);
         $maxPerMemberDay = (int)($cfg->expert_replies_max_per_member_day ?? 3);
 
-        $todayCount = $this->db->queryOne(
-            "SELECT COUNT(*) as cnt FROM fake_member_activities
-             WHERE webapp_id = ? AND activity_type IN ('comment','expert_analysis','strategy')
-             AND fake_member_id IN (SELECT id FROM fake_community_members WHERE webapp_id = ? AND specialty IS NOT NULL)
-             AND DATE(created_at) = CURDATE()", [$wid, $wid]
-        );
+        $todayCount = $this->db->queryOne("SELECT COUNT(*) as cnt FROM fake_member_activities WHERE webapp_id = ? AND activity_type IN ('comment','expert_analysis','strategy') AND fake_member_id IN (SELECT id FROM fake_community_members WHERE webapp_id = ? AND specialty IS NOT NULL) AND DATE(created_at) = CURDATE()", [$wid, $wid]);
         if ((int)($todayCount->cnt ?? 0) >= $maxPerDay) return 0;
         $remaining = $maxPerDay - (int)($todayCount->cnt ?? 0);
 
-        if ($creditCost > 0 && $this->getBalance($wid) < $creditCost) {
-            error_log("[ExpertAgent] wid={$wid} \u{2014} nicht genug Credits");
-            return 0;
-        }
+        if ($creditCost > 0 && $this->getBalance($wid) < $creditCost) { error_log("[ExpertAgent] wid={$wid} \u{2014} nicht genug Credits"); return 0; }
 
-        $agents = $this->db->query(
-            "SELECT id, display_name, avatar_url, bio, interests, persona_type, writing_style,
-                    specialty, expertise_prompt, trigger_keywords, can_analyze, can_strategize,
-                    agent_role, max_response_chars, last_activity_at, country, language
-             FROM fake_community_members
-             WHERE webapp_id = ? AND is_active = 1 AND specialty IS NOT NULL", [$wid]
-        );
+        $agents = $this->db->query("SELECT id, display_name, avatar_url, bio, interests, persona_type, writing_style, specialty, expertise_prompt, trigger_keywords, can_analyze, can_strategize, agent_role, max_response_chars, last_activity_at, country, language FROM fake_community_members WHERE webapp_id = ? AND is_active = 1 AND specialty IS NOT NULL", [$wid]);
         if (empty($agents)) return 0;
-
-        foreach ($agents as &$a) {
-            $a->_trigger_kw = !empty($a->trigger_keywords) ? json_decode($a->trigger_keywords, true) : [];
-        }
+        foreach ($agents as &$a) { $a->_trigger_kw = !empty($a->trigger_keywords) ? json_decode($a->trigger_keywords, true) : []; }
         unset($a);
 
         $questions = $this->db->query(
-            "SELECT c.id, c.post_id, c.content, c.user_id, c.fake_member_id as asker_fm_id,
-                    COALESCE(c.display_name_override, u.name) as asker_name
+            "SELECT c.id, c.post_id, c.content, c.user_id, c.fake_member_id as asker_fm_id, COALESCE(c.display_name_override, u.name) as asker_name
              FROM comments c JOIN users u ON u.id = c.user_id JOIN posts p ON p.id = c.post_id
-             WHERE p.webapp_id = ? AND c.created_at >= DATE_SUB(NOW(), INTERVAL 12 HOUR)
-               AND c.created_at <= DATE_SUB(NOW(), INTERVAL 3 MINUTE)
-               AND c.fake_member_id IS NULL AND c.is_ai_reply = 0
-               AND u.role IN (" . self::MEMBER_ROLES . ")
-               AND (c.content LIKE '%?%'
-                    OR c.content REGEXP '(hilfe|tipp|empfehl|wie |welche |was |kennt|strategy|strategi|analy|check|schau|bewert|meinung|feedback|help|how|what|which|review|suggest|recommend|advise)')
+             WHERE p.webapp_id = ? AND c.created_at >= DATE_SUB(NOW(), INTERVAL 12 HOUR) AND c.created_at <= DATE_SUB(NOW(), INTERVAL 3 MINUTE)
+               AND c.fake_member_id IS NULL AND c.is_ai_reply = 0 AND u.role IN (" . self::MEMBER_ROLES . ")
+               AND (c.content LIKE '%?%' OR c.content REGEXP '(hilfe|tipp|empfehl|wie |welche |was |kennt|strategy|strategi|analy|check|schau|bewert|meinung|feedback|help|how|what|which|review|suggest|recommend|advise)')
              ORDER BY c.created_at DESC LIMIT 10", [$wid]
         );
 
         $postQuestions = $this->db->query(
-            "SELECT p.id as post_id, 0 as id, p.content, p.user_id, p.fake_member_id as asker_fm_id,
-                    COALESCE(p.display_name_override, u.name) as asker_name
+            "SELECT p.id as post_id, 0 as id, p.content, p.user_id, p.fake_member_id as asker_fm_id, COALESCE(p.display_name_override, u.name) as asker_name
              FROM posts p JOIN users u ON u.id = p.user_id
-             WHERE p.webapp_id = ? AND p.created_at >= DATE_SUB(NOW(), INTERVAL 24 HOUR)
-               AND p.created_at <= DATE_SUB(NOW(), INTERVAL 3 MINUTE)
-               AND p.fake_member_id IS NULL AND p.ai_commented = 0
-               AND u.role IN (" . self::MEMBER_ROLES . ")
-               AND LENGTH(p.content) > 15
+             WHERE p.webapp_id = ? AND p.created_at >= DATE_SUB(NOW(), INTERVAL 24 HOUR) AND p.created_at <= DATE_SUB(NOW(), INTERVAL 3 MINUTE)
+               AND p.fake_member_id IS NULL AND p.ai_commented = 0 AND u.role IN (" . self::MEMBER_ROLES . ") AND LENGTH(p.content) > 15
              ORDER BY p.created_at DESC LIMIT 5", [$wid]
         );
 
@@ -133,18 +106,10 @@ class FakeMemberExpertReplyService
 
         foreach ($allQuestions as $q) {
             if ($replied >= $remaining) break;
-
             if ($maxPerMemberDay > 0) {
-                $memberToday = $this->db->queryOne(
-                    "SELECT COUNT(*) as cnt FROM fake_member_activities fa
-                     JOIN fake_community_members fm ON fm.id = fa.fake_member_id AND fm.specialty IS NOT NULL
-                     WHERE fa.webapp_id = ? AND DATE(fa.created_at) = CURDATE()
-                     AND fa.target_post_id IN (SELECT id FROM posts WHERE user_id = ? AND webapp_id = ?)",
-                    [$wid, (int)$q->user_id, $wid]
-                );
+                $memberToday = $this->db->queryOne("SELECT COUNT(*) as cnt FROM fake_member_activities fa JOIN fake_community_members fm ON fm.id = fa.fake_member_id AND fm.specialty IS NOT NULL WHERE fa.webapp_id = ? AND DATE(fa.created_at) = CURDATE() AND fa.target_post_id IN (SELECT id FROM posts WHERE user_id = ? AND webapp_id = ?)", [$wid, (int)$q->user_id, $wid]);
                 if ((int)($memberToday->cnt ?? 0) >= $maxPerMemberDay) continue;
             }
-
             if ($creditCost > 0 && $this->getBalance($wid) < $creditCost) break;
 
             $isPost = ((int)($q->id ?? 0) === 0);
@@ -160,22 +125,14 @@ class FakeMemberExpertReplyService
 
             $agent = $this->findBestAgent($q->content, (int)$q->post_id, $agents, (int)($q->asker_fm_id ?? 0));
             if (!$agent) { if ($isPost) $this->db->execute("UPDATE posts SET ai_commented = 0 WHERE id = ?", [$q->post_id]); continue; }
-            if ($agent->last_activity_at && (time() - strtotime($agent->last_activity_at)) < 600) {
-                if ($isPost) $this->db->execute("UPDATE posts SET ai_commented = 0 WHERE id = ?", [$q->post_id]);
-                continue;
-            }
+            if ($agent->last_activity_at && (time() - strtotime($agent->last_activity_at)) < 600) { if ($isPost) $this->db->execute("UPDATE posts SET ai_commented = 0 WHERE id = ?", [$q->post_id]); continue; }
 
             $reply = $this->generateExpertResponse($wid, $agent, $q);
             if (!$reply) { if ($isPost) $this->db->execute("UPDATE posts SET ai_commented = 0 WHERE id = ?", [$q->post_id]); continue; }
 
-            if ($creditCost > 0) {
-                $this->deductCredits($wid, $creditCost, "KI-Experte: {$agent->display_name} ({$agent->specialty})");
-            }
+            if ($creditCost > 0) { $this->deductCredits($wid, $creditCost, "KI-Experte: {$agent->display_name} ({$agent->specialty})"); }
 
-            $commentId = $this->db->insert(
-                "INSERT INTO comments (post_id, user_id, parent_id, content, fake_member_id, display_name_override, avatar_url_override, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, NOW())",
-                [$q->post_id, $adminId, $targetId, $reply, $agent->id, $agent->display_name, $agent->avatar_url]
-            );
+            $commentId = $this->db->insert("INSERT INTO comments (post_id, user_id, parent_id, content, fake_member_id, display_name_override, avatar_url_override, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, NOW())", [$q->post_id, $adminId, $targetId, $reply, $agent->id, $agent->display_name, $agent->avatar_url]);
             $this->db->execute("UPDATE posts SET comments_count = comments_count + 1, last_activity_at = NOW() WHERE id = ?", [$q->post_id]);
             $this->db->execute("UPDATE fake_community_members SET last_activity_at = NOW() WHERE id = ?", [$agent->id]);
 
@@ -212,10 +169,7 @@ class FakeMemberExpertReplyService
             if ($a->agent_role === 'support_agent') $score += 2;
             if ($score >= 3) $scored[] = ['agent' => $a, 'score' => $score];
         }
-        if (empty($scored)) {
-            if (empty($eligible)) return null;
-            return $eligible[array_rand($eligible)];
-        }
+        if (empty($scored)) { if (empty($eligible)) return null; return $eligible[array_rand($eligible)]; }
         usort($scored, fn($a, $b) => $b['score'] - $a['score']);
         return $scored[0]['agent'];
     }
@@ -244,47 +198,55 @@ class FakeMemberExpertReplyService
     {
         $isAnalysis = $agent->can_analyze && $this->isAnalysisRequest($question->content);
         $isStrategy = $agent->can_strategize && $this->isStrategyRequest($question->content);
-        // v2.7: Char-Limit 2500, Tokens 1200 — damit Step-by-Step komplett durchkommt
         $maxChars = max(2000, (int)($agent->max_response_chars ?: 2500));
         $c = $agent->country ?? 'DE'; $isDE = in_array($c, ['DE','AT','CH']);
         $askerFirst = explode(' ', trim($question->asker_name))[0] ?? '';
         $sys = $this->buildAgentPrompt($agent, $isDE);
+
         if ($isDE) {
-            // v2.7: KLARE Markdown-Verbots-Regel, da Frontend reinen Text rendert
             $sys .= "\n\nMODUS: AUSFUEHRLICHE EXPERTEN-ANTWORT mit konkreter Step-by-Step-Anleitung."
                 . "\n\nSTRUKTUR:\n- Kurzer Einstieg (1 Satz, optional mit @{$askerFirst})"
                 . "\n- Step-by-Step Anleitung: 4-6 nummerierte Schritte mit konkreten Zahlen, Tools, Budgets."
                 . "\n- Ein bis zwei praktische Tipps aus Erfahrung."
                 . "\n- Kurzer Abschluss-Satz."
-                . "\n\nWICHTIG — FORMATIERUNG (Frontend rendert KEIN Markdown):"
+                . "\n\nWICHTIG \u{2014} FORMATIERUNG (Frontend rendert KEIN Markdown):"
                 . "\n- KEIN **bold**, KEIN __underline__, KEIN ## Header, KEIN * Listen-Bullet."
                 . "\n- Schritte so: '1. Titel: Beschreibung...' (mit Punkt und Leerzeichen)"
                 . "\n- Absaetze durch Leerzeilen trennen."
                 . "\n- Betonung durch GROSSBUCHSTABEN wenn noetig (sparsam)."
                 . "\n\nREGELN:\n- MAX {$maxChars} Zeichen, Antwort MUSS komplett sein (lieber Schritt weglassen als abschneiden)."
-                . "\n- Du-Form, konkrete Zahlen, Tools, Aktionen.\n- KEINE Floskeln, keine Signatur, keine Kursempfehlung.";
+                . "\n- Du-Form, konkrete Zahlen, Tools, Aktionen.\n- KEINE Floskeln, keine Signatur.";
         } else {
-            $sys .= "\n\nMODE: DETAILED EXPERT ANSWER. 4-6 numbered steps (format: '1. Title: description'). Plain text, NO markdown, NO **bold**. Max {$maxChars} chars, answer MUST be complete.";
+            $sys .= "\n\nMODE: DETAILED EXPERT ANSWER. 4-6 numbered steps (format: '1. Title: description'). Plain text, NO markdown. Max {$maxChars} chars.";
         }
+
+        // v2.8: Kurs-Empfehlung mit Sales-Prioritaet injecten
+        try {
+            $rec = new ExpertCourseRecommender();
+            $recs = $rec->findRelevantCourses($wid, $agent->specialty ?? '', $question->content);
+            $promptBlock = $rec->buildPromptBlock($recs);
+            if ($promptBlock !== '') $sys .= $promptBlock;
+        } catch (\Throwable $e) { error_log("[ExpertAgent] Recommender: " . $e->getMessage()); }
+
         try {
             $ai = new AiService(); $model = $ai->resolveModel($wid, 'coaching');
-            // v2.7: Tokens 700->1200
-            $r = $ai->chat($sys, [['role'=>'user','content'=>"{$question->asker_name} fragt:\n\"{$question->content}\"\n\nDeine ausfuehrliche Antwort mit Step-by-Step:"]], $model, $wid, 0.8, 1200);
+            $r = $ai->chat($sys, [['role'=>'user','content'=>"{$question->asker_name} fragt:\n\"{$question->content}\"\n\nDeine ausfuehrliche Antwort mit Step-by-Step:"]], $model, $wid, 0.8, 1500);
             $reply = trim($r['content'] ?? '');
             if (empty($reply)) return null;
-            $reply = self::stripMarkdown($reply); // v2.7: Sicherheitsnetz
+            $reply = self::stripMarkdown($reply);
             return self::enforceCharLimit($reply, $maxChars);
         } catch (\Throwable $e) { error_log("[ExpertAgent] " . $e->getMessage()); return null; }
     }
 
-    /** v2.7: Entfernt Markdown falls KI es trotz Prompt nutzt */
     private static function stripMarkdown(string $text): string
     {
-        $text = preg_replace('/\*\*(.+?)\*\*/s', '$1', $text);       // **bold**
-        $text = preg_replace('/__(.+?)__/s', '$1', $text);             // __bold__
-        $text = preg_replace('/(?<!\*)\*(?!\*)(.+?)(?<!\*)\*(?!\*)/s', '$1', $text); // *italic*
-        $text = preg_replace('/^#+\s+/m', '', $text);                  // ## Header
-        $text = preg_replace('/^[\*\-]\s+/m', '- ', $text);            // * bullet -> dash
+        $text = preg_replace('/\*\*(.+?)\*\*/s', '$1', $text);
+        $text = preg_replace('/__(.+?)__/s', '$1', $text);
+        $text = preg_replace('/(?<!\*)\*(?!\*)(.+?)(?<!\*)\*(?!\*)/s', '$1', $text);
+        $text = preg_replace('/^#+\s+/m', '', $text);
+        $text = preg_replace('/^[\*\-]\s+/m', '- ', $text);
+        // v2.8: Markdown-Links [text](url) -> "text: url"
+        $text = preg_replace('/\[([^\]]+)\]\(([^)]+)\)/', '$1: $2', $text);
         return $text;
     }
 
