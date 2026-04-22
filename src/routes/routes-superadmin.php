@@ -1,17 +1,18 @@
 <?php
 /**
- * glulando - SuperAdmin Routes v16.4
- * v16.4: + DELETE /billing/transactions/{id} — manuelles Loeschen von Revenue-Eintraegen
- * v16.3: + GET /contracts/{id}/pdf (DSGVO-Vertragsnachweis als Druck-HTML)
- * v16.2: + /partners/{id}/clicks (Einzel-Klick-Log)
- * v16.1: + /partners/export.csv (DSGVO-Export)
- * v16: + Partner Management Endpoints (/partners) fuer Affiliate-Preregistrations
- * v15: + Mailjet-Endpoints (plattform-weite System-Mail-Keys)
- * v14: + Tenant-Panel Endpoints (panel, send-message, send-push, data-export)
- * v13: + GET /partner-referrals (Partner-Chip-Daten, dedizierter Endpoint)
- * v12: + POST /tutorial-videos/upload (Bunny-Upload fuer SuperAdmin)
+ * glulando - SuperAdmin Routes v16.5
+ * v16.5: + POST /features/test-mail (temporaer — Testmail Bestaetigungsmail)
+ * v16.4: + DELETE /billing/transactions/{id}
+ * v16.3: + GET /contracts/{id}/pdf
+ * v16.2: + /partners/{id}/clicks
+ * v16.1: + /partners/export.csv
+ * v16: + Partner Management Endpoints
+ * v15: + Mailjet-Endpoints
+ * v14: + Tenant-Panel Endpoints
+ * v13: + GET /partner-referrals
+ * v12: + POST /tutorial-videos/upload
  * v11: + POST /features/webapp/{id}/backfill
- * v10: + Platform Features (Katalog + Toggle A/B) + Launches (Typ C)
+ * v10: + Platform Features + Launches
  */
 
 use Glulando\Controllers\SuperAdminController;
@@ -53,17 +54,16 @@ return function ($router) {
         $r->post('/tenants/{id}/impersonate', [SuperAdminController::class, 'impersonate']);
         $r->post('/tenants/recalculate-tiers', [SuperAdminController::class, 'recalculateTiers']);
 
-        // v14: Tenant-Panel (Side-Panel mit Details + Actions)
+        // v14: Tenant-Panel
         $r->get('/tenants/{id}/panel', [SuperAdminTenantPanelController::class, 'panel']);
         $r->post('/tenants/{id}/send-message', [SuperAdminTenantPanelController::class, 'sendMessage']);
         $r->post('/tenants/{id}/send-push', [SuperAdminTenantPanelController::class, 'sendPush']);
         $r->post('/tenants/{id}/data-export', [SuperAdminTenantPanelController::class, 'dataExport']);
 
-        // v13: Partner-Referral-Map fuer UI-Chip
+        // v13: Partner-Referral-Map
         $r->get('/partner-referrals', [PartnerReferralMapController::class, 'map']);
 
-        // v16+: Partner Management (/partner Preregistrations)
-        // WICHTIG: Static routes (stats, export.csv) MUSS vor {id} Wildcard stehen!
+        // v16+: Partner Management — static routes VOR {id} Wildcard
         $r->get('/partners/stats', [SuperAdminPartnerController::class, 'stats']);
         $r->get('/partners/export.csv', [SuperAdminPartnerController::class, 'exportCsv']);
         $r->get('/partners', [SuperAdminPartnerController::class, 'index']);
@@ -77,7 +77,8 @@ return function ($router) {
         $r->get('/webapps/{id}/features', [SuperAdminController::class, 'webappFeatures']);
         $r->patch('/webapps/{id}/features', [SuperAdminController::class, 'toggleFeature']);
 
-        // Platform Features
+        // Platform Features — static routes VOR {id} Wildcards
+        $r->post('/features/test-mail', [PlatformFeatureController::class, 'testMail']);
         $r->get('/features/catalog', [PlatformFeatureController::class, 'catalog']);
         $r->patch('/features/catalog', [PlatformFeatureController::class, 'updateCatalog']);
         $r->get('/features/matrix', [PlatformFeatureController::class, 'matrix']);
@@ -87,8 +88,7 @@ return function ($router) {
         $r->post('/features/webapp/{id}/backfill', [FeatureLaunchController::class, 'backfill']);
         $r->get('/features/launch/{cohort}', [FeatureLaunchController::class, 'preview']);
 
-        // Contracts & Credits
-        // WICHTIG: static route /contracts/remind vor {id} Wildcard
+        // Contracts & Credits — static routes VOR {id} Wildcards
         $r->get('/contracts', [SuperAdminController::class, 'contracts']);
         $r->post('/contracts/remind', [SuperAdminController::class, 'remindContracts']);
         $r->get('/contracts/{id}/pdf', [SuperAdminContractPdfController::class, 'export']);
@@ -117,7 +117,7 @@ return function ($router) {
         $r->post('/maintenance', [SuperAdminController::class, 'toggleMaintenance']);
         $r->get('/audit-log', [SuperAdminController::class, 'auditLog']);
 
-        // v15: Mailjet (plattform-weite System-Mails)
+        // v15: Mailjet
         $r->get('/mailjet',       [SuperAdminMailjetController::class, 'get']);
         $r->patch('/mailjet',     [SuperAdminMailjetController::class, 'update']);
         $r->post('/mailjet/test', [SuperAdminMailjetController::class, 'test']);
@@ -137,7 +137,7 @@ return function ($router) {
         $r->get('/payouts/stats', [PayoutController::class, 'stats']);
         $r->post('/payouts/{id}/retry-lexoffice', [PayoutController::class, 'retryLexoffice']);
 
-        // Affiliates (User-Opt-In)
+        // Affiliates
         $r->get('/affiliates', [AffiliateController::class, 'superadminIndex']);
         $r->post('/affiliates/create', [AffiliateController::class, 'superadminCreate']);
         $r->get('/affiliates/reward-settings', [AffiliateController::class, 'superadminRewardSettings']);
@@ -163,7 +163,7 @@ return function ($router) {
         $r->post('/support/tickets/{id}/messages', [SupportController::class, 'saSendMessage']);
         $r->get('/support/stats', [SupportController::class, 'saStats']);
 
-        // Tutorial Videos — static routes BEFORE wildcard {id}
+        // Tutorial Videos — static routes VOR {id} Wildcard
         $r->get('/tutorial-videos', [TutorialVideoController::class, 'index']);
         $r->post('/tutorial-videos/upload', [TutorialVideoController::class, 'uploadToBunny']);
         $r->post('/tutorial-videos', [TutorialVideoController::class, 'upsert']);
