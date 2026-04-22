@@ -1,8 +1,9 @@
 <?php
 /**
- * glulando.de — Support Controller v2.1
- * Block 15: Support-System mit KI-Tickets, Sprachnachricht, Eskalation.
- * FIX v2.1: Alle Methoden nutzen array $params = [] (Router v2.3 Kompatibilität)
+ * glulando.de — Support Controller v2.2
+ * v2.2: createTicket + sendMessage: KI antwortet delayed (~20 min) via Cron
+ *       statt sofort. Menschliche Admin-UX: Member denkt es ist echter Support.
+ * v2.1: Alle Methoden nutzen array $params = [] (Router v2.3 Kompatibilität)
  */
 
 namespace Glulando\Controllers;
@@ -15,6 +16,10 @@ class SupportController
 {
     private Database $db;
     private SupportService $supportService;
+
+    // Verzögerung der KI-Antwort in Minuten (Min/Max für natürliche Variation)
+    private const AI_DELAY_MIN = 18;
+    private const AI_DELAY_MAX = 24;
 
     public function __construct()
     {
@@ -54,22 +59,17 @@ class SupportController
             [$ticketId, $userId, $message]
         );
 
-        $aiResult = $this->supportService->generateAiResponse($webappId, $ticketId, $message);
-
+        // KI-Antwort wird delayed via Cron (support-ai-cron.php) geschrieben — fühlt sich wie echter Admin an.
+        $delay = random_int(self::AI_DELAY_MIN, self::AI_DELAY_MAX);
         $this->db->query(
-            "INSERT INTO support_messages (ticket_id, sender_type, message, media_type, ai_agent_id) VALUES (?, 'ai', ?, 'text', 'support')",
-            [$ticketId, $aiResult['response']]
-        );
-        $this->db->query(
-            "UPDATE support_tickets SET message_count = 2, ai_confidence = ?, last_message_at = NOW(), is_read_by_user = FALSE WHERE id = ?",
-            [$aiResult['confidence'], $ticketId]
+            "UPDATE support_tickets SET ai_response_due_at = DATE_ADD(NOW(), INTERVAL ? MINUTE) WHERE id = ?",
+            [$delay, $ticketId]
         );
 
-        if ($aiResult['should_escalate']) {
-            $this->supportService->escalateTicket($ticketId, 'Automatische Eskalation bei Ticket-Erstellung');
-        }
-
-        Response::success(['ticket_id' => $ticketId, 'ai_response' => $aiResult['response'], 'escalated' => $aiResult['should_escalate']], 201);
+        Response::success([
+            'ticket_id' => $ticketId,
+            'message'   => 'Ticket erstellt. Wir melden uns in K\u{FC}rze bei dir.',
+        ], 201);
     }
 
     public function myTickets(array $params = []): void
@@ -127,28 +127,31 @@ class SupportController
             [$id, $userId, $message]
         );
 
-        $responseData = ['user_message_saved' => true];
         $newCount = ($ticket[0]->message_count ?? 0) + 1;
 
+        // Falls KI zuständig: KI-Antwort delayed scheduluen statt sofort zu generieren
         if ($ticket[0]->assigned_to === 'ai') {
-            $aiResult = $this->supportService->generateAiResponse($webappId, $id, $message);
+            $delay = random_int(self::AI_DELAY_MIN, self::AI_DELAY_MAX);
             $this->db->query(
-                "INSERT INTO support_messages (ticket_id, sender_type, message, media_type, ai_agent_id) VALUES (?, 'ai', ?, 'text', 'support')",
-                [$id, $aiResult['response']]
+                "UPDATE support_tickets SET
+                    message_count = ?,
+                    last_message_at = NOW(),
+                    is_read_by_admin = FALSE,
+                    ai_response_due_at = DATE_ADD(NOW(), INTERVAL ? MINUTE),
+                    status = CASE WHEN status = 'resolved' THEN 'open' ELSE status END
+                 WHERE id = ?",
+                [$newCount, $delay, $id]
             );
-            $newCount++;
-            $responseData['ai_response'] = $aiResult['response'];
-            $responseData['escalated']   = $aiResult['should_escalate'];
-            if ($aiResult['should_escalate']) $this->supportService->escalateTicket($id, 'Automatische Eskalation nach KI-Antwort');
-            $this->db->query("UPDATE support_tickets SET ai_confidence = ? WHERE id = ?", [$aiResult['confidence'], $id]);
+        } else {
+            // Ticket ist einem Menschen zugewiesen — kein Scheduling
+            $this->db->query(
+                "UPDATE support_tickets SET message_count = ?, last_message_at = NOW(), is_read_by_admin = FALSE,
+                    status = CASE WHEN status = 'resolved' THEN 'open' ELSE status END WHERE id = ?",
+                [$newCount, $id]
+            );
         }
 
-        $this->db->query(
-            "UPDATE support_tickets SET message_count = ?, last_message_at = NOW(), is_read_by_admin = FALSE, is_read_by_user = FALSE,
-                status = CASE WHEN status = 'resolved' THEN 'open' ELSE status END WHERE id = ?",
-            [$newCount, $id]
-        );
-        Response::success($responseData);
+        Response::success(['user_message_saved' => true]);
     }
 
     public function rateTicket(array $params = []): void
@@ -165,6 +168,12 @@ class SupportController
         if (empty($ticket)) { Response::error('Ticket nicht gefunden.', 404); return; }
 
         $this->db->query("UPDATE support_tickets SET satisfaction_rating = ?, satisfaction_comment = ? WHERE id = ?", [$rating, $comment, $id]);
+
+        // Bei schlechter Bewertung (<=2) automatisch eskalieren → Push+Email an Admin
+        if ($rating <= 2) {
+            $this->supportService->escalateTicket((int) $id, "Member unzufrieden (Bewertung: {$rating}/5)" . ($comment ? ": {$comment}" : ''));
+        }
+
         Response::success(['message' => 'Bewertung gespeichert. Danke!']);
     }
 
@@ -313,7 +322,7 @@ class SupportController
 
         if (empty($rules)) {
             $defaults = [
-                ['keyword', '["problem","funktioniert nicht","refund","kündigen","bug","fehler"]', 'notify_admin'],
+                ['keyword', '["problem","funktioniert nicht","refund","k\u00fcndigen","bug","fehler","entt\u00e4uscht","unzufrieden","schlecht"]', 'notify_admin'],
                 ['max_ai_replies', '2', 'assign_human'],
                 ['premium_user', '{"enabled":true}', 'assign_human'],
                 ['no_satisfaction', '{"threshold":2}', 'notify_admin'],
@@ -597,8 +606,10 @@ class SupportController
         $newCount  = ($ticket->message_count ?? 0) + 1;
         $newStatus = $ticket->status === 'open' ? 'in_progress' : $ticket->status;
 
+        // Admin hat geantwortet → KI-Queue canceln (ai_response_due_at = NULL)
         $this->db->query(
             "UPDATE support_tickets SET assigned_to = 'human', status = ?, message_count = ?, last_message_at = NOW(),
+                ai_response_due_at = NULL,
                 is_read_by_user = CASE WHEN ? = FALSE THEN FALSE ELSE is_read_by_user END WHERE id = ?",
             [$newStatus, $newCount, (int) $isInternal, $id]
         );
