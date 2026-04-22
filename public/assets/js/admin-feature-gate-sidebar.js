@@ -1,26 +1,14 @@
 /**
- * glulando — Admin Feature Gate Sidebar v1.2
+ * glulando — Admin Feature Gate Sidebar v1.3
+ * v1.3: FIX sidebar wird ausgeblendet wenn Feature gesperrt ist.
+ *       _interceptOrPass baut Shell nur neu wenn #page-content fehlt.
  * v1.2: + ROUTE_MAP: /admin/courses, /admin/course, /admin/course-editor, /admin/quizzes
- *         (waren bisher nicht gemappt → video_courses Feature wurde nicht erzwungen)
- * v1.1: KRITISCHER HOTFIX - tryAgain-Loop mit Timeout, sonst rödelt die Seite
- *       ewig wenn AdminFeatures nie lädt (z.B. Cross-Subdomain Auth-Lücke).
- *       + robustere role-Checks (member/nicht-eingeloggt → Bypass)
- *
- * Modifiziert die Admin-Sidebar nachtraeglich:
- *  - Fuer jeden Menuepunkt der einem gesperrten Feature entspricht:
- *    - 🔒-Icon voranstellen
- *    - Onclick abfangen → Upgrade-Modal via AdminFeatures.showUpgrade()
- *
- * Zusaetzlich: Route-Interceptor - wenn User direkt auf eine gesperrte URL
- * navigiert (Tipp-Eingabe, Bookmark), zeigt Upgrade-Screen statt 404.
+ * v1.1: KRITISCHER HOTFIX - tryAgain-Loop mit Timeout
  */
 
 (function() {
     'use strict';
 
-    // ═══════════════════════════════════════════════════
-    // ROUTE → FEATURE Mapping
-    // ═══════════════════════════════════════════════════
     const ROUTE_MAP = {
         '/admin/funnels':         'funnel_builder',
         '/admin/funnel':          'funnel_builder',
@@ -49,7 +37,6 @@
         '/admin/coach-profile':   'premium_coach_profile',
         '/admin/coach-avatar':    'premium_coach_profile',
         '/admin/avatar':          'premium_coach_profile',
-        // v1.2: Video-Kurse
         '/admin/courses':         'video_courses',
         '/admin/course':          'video_courses',
         '/admin/course-editor':   'video_courses',
@@ -96,7 +83,6 @@
             return;
         }
 
-        // SuperAdmin + Lifetime sehen keine Locks
         if (_isSuperAdmin()) { link.dataset.featGated = '0'; return; }
 
         if (window.AdminFeatures.has(featureKey)) {
@@ -141,10 +127,10 @@
     }
 
     // ═══════════════════════════════════════════════════
-    // ROUTE-INTERCEPTOR — MIT TIMEOUT (v1.1 Hotfix!)
+    // ROUTE-INTERCEPTOR
     // ═══════════════════════════════════════════════════
 
-    const GATE_MAX_WAIT_MS = 2000; // Max 2 Sekunden auf AdminFeatures warten
+    const GATE_MAX_WAIT_MS = 2000;
 
     function patchRouter() {
         if (typeof Router === 'undefined' || !Router.resolve) {
@@ -158,25 +144,18 @@
         Router.resolve = async function() {
             const path = location.pathname;
 
-            // BYPASS 1: SuperAdmin sieht alles
             if (_isSuperAdmin()) return origResolve();
-
-            // BYPASS 2: Nicht Admin-Route
             if (!path.startsWith('/admin/')) return origResolve();
 
-            // BYPASS 3: Kein Feature-Mapping fuer diese Route
             const featureKey = featureForHref(path);
             if (!featureKey) return origResolve();
 
-            // BYPASS 4: Nicht eingeloggt oder kein Admin (sollte Router selbst handhaben)
             if (!_isAdmin()) return origResolve();
 
-            // AdminFeatures bereits geladen? → sofort entscheiden
             if (window.AdminFeatures && window.AdminFeatures.isLoaded()) {
                 return _interceptOrPass(featureKey, origResolve);
             }
 
-            // WARTEN mit HARTEM TIMEOUT (sonst rödelt die Seite endlos)
             return new Promise((resolve) => {
                 const startTime = Date.now();
                 const tryAgain = () => {
@@ -185,8 +164,7 @@
                         return;
                     }
                     if (Date.now() - startTime >= GATE_MAX_WAIT_MS) {
-                        // Timeout — einfach durchlassen statt ewig rödeln
-                        console.warn('[feat-gate] Timeout beim Warten auf AdminFeatures, bypass:', featureKey);
+                        console.warn('[feat-gate] Timeout, bypass:', featureKey);
                         origResolve().then(resolve).catch(resolve);
                         return;
                     }
@@ -197,16 +175,22 @@
         };
     }
 
+    // v1.3: Shell nur neu aufbauen wenn #page-content nicht existiert
     async function _interceptOrPass(featureKey, origResolve) {
         try {
             if (window.AdminFeatures.has(featureKey)) {
                 return origResolve();
             }
-            const app = document.getElementById('app');
-            if (app && typeof Layout !== 'undefined' && Layout.shell) {
-                app.innerHTML = Layout.shell();
-                if (Layout.bindEvents) Layout.bindEvents();
+
+            // Sidebar bleibt erhalten wenn #page-content schon da ist
+            if (!document.getElementById('page-content')) {
+                const app = document.getElementById('app');
+                if (app && typeof Layout !== 'undefined' && Layout.shell) {
+                    app.innerHTML = Layout.shell();
+                    if (Layout.bindEvents) Layout.bindEvents();
+                }
             }
+
             window.AdminFeatures.showLockedPage(featureKey);
             setTimeout(scanSidebar, 100);
         } catch (e) {
