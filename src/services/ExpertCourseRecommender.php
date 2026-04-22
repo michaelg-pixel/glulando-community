@@ -1,15 +1,9 @@
 <?php
 /**
- * glulando.de — ExpertCourseRecommender v1.0
- *
- * Findet passende Kurse (kostenlos + kostenpflichtig) fuer eine Experten-Antwort.
- * Strategie:
- *   - Kostenlose Kurse dienen als ANFUETTER (Lead-Magnet).
- *   - Kostenpflichtige Kurse haben IMMER Verkaufs-Prioritaet am Ende.
- *   - Wenn beide vorhanden: free als Einstieg, paid als Deep-Dive/Hauptempfehlung.
- *   - Wenn nur free: als Einstieg mit Hinweis auf vertiefenden Folgeinhalt.
- *   - Wenn nur paid: direkt bewerben.
- *   - Wenn nichts: keine Empfehlung.
+ * glulando.de — ExpertCourseRecommender v1.1
+ * v1.1: Bug-Fix isFreeCourse — nur access_level='free' ist wirklich Lead-Magnet.
+ *       'member'/'premium' sind paid (Teil des Abos oder Einzelverkauf).
+ * v1.0: Initial
  */
 
 namespace Glulando\Services;
@@ -20,7 +14,6 @@ class ExpertCourseRecommender
 {
     private Database $db;
 
-    /** Specialty-Normalisierung -> Match-Keywords fuer title/description/niche */
     private const SPECIALTY_TOPIC_MAP = [
         'seo'        => ['seo','ranking','google','suchmaschine'],
         'copywriting'=> ['copy','text','headline','verkaufstext','werbetexte'],
@@ -38,28 +31,17 @@ class ExpertCourseRecommender
 
     public function __construct() { $this->db = Database::getInstance(); }
 
-    /**
-     * Findet je einen passenden kostenlosen + kostenpflichtigen Kurs.
-     *
-     * @return array{free: ?array, paid: ?array}
-     */
     public function findRelevantCourses(int $wid, string $specialty, string $question): array
     {
         $courses = $this->db->query(
             "SELECT id, title, description, category, niche, access_level, price, launch_price
-             FROM courses
-             WHERE webapp_id = ? AND status = 'published'
-             LIMIT 100", [$wid]
+             FROM courses WHERE webapp_id = ? AND status = 'published' LIMIT 100", [$wid]
         );
         if (empty($courses)) return ['free' => null, 'paid' => null];
 
         $canonSpec = $this->canonicalSpecialty($specialty);
         $qLower = mb_strtolower($question);
-        $qWords = array_filter(
-            preg_split('/[\s,;.!?\-]+/', $qLower),
-            fn($w) => mb_strlen($w) >= 4
-        );
-
+        $qWords = array_filter(preg_split('/[\s,;.!?\-]+/', $qLower), fn($w) => mb_strlen($w) >= 4);
         $specTopics = self::SPECIALTY_TOPIC_MAP[$canonSpec] ?? [];
 
         $scoredFree = []; $scoredPaid = [];
@@ -91,9 +73,6 @@ class ExpertCourseRecommender
         return ['free' => $free, 'paid' => $paid];
     }
 
-    /**
-     * Baut einen Prompt-Block fuer die KI mit klarer Verkaufs-Strategie.
-     */
     public function buildPromptBlock(array $recs): string
     {
         $free = $recs['free'] ?? null;
@@ -111,14 +90,13 @@ class ExpertCourseRecommender
             $out .= "\n\nSTRATEGIE: Empfehle diesen Kurs am Ende als die Komplett-Loesung. 1-2 Saetze warum er weiterhilft. Link einbinden.";
         } elseif ($free) {
             $out .= "\n- KOSTENLOS: \"{$free['title']}\" \u{2014} Link: {$free['url']}";
-            $out .= "\n\nSTRATEGIE: Erwaehne diesen kostenlosen Kurs am Ende als 'guten Einstieg'. Hinweis dass es weiterfuehrende, vertiefende Inhalte gibt (ohne konkret zu werden). Soll Neugier wecken.";
+            $out .= "\n\nSTRATEGIE: Erwaehne diesen kostenlosen Kurs am Ende als 'guten Einstieg'. Hinweis dass es weiterfuehrende, vertiefende Inhalte gibt. Soll Neugier wecken.";
         }
 
         $out .= "\n\nFORMAT: Link als einfachen Text anhaengen, Beispiel: 'Schau dir das an: /courses/123'. KEIN Markdown, KEIN [Text](url).";
         return $out;
     }
 
-    /** Erkennt Kaufsignale fuer Sales-Agent Handover */
     public function detectBuyingSignal(string $text): bool
     {
         $lower = mb_strtolower($text);
@@ -132,8 +110,6 @@ class ExpertCourseRecommender
         return false;
     }
 
-    // ────── Helpers ──────
-
     private function scoreCourse(object $c, string $qLower, array $qWords, array $specTopics): int
     {
         $score = 0;
@@ -141,24 +117,17 @@ class ExpertCourseRecommender
             ($c->title ?? '') . ' ' . ($c->description ?? '') . ' '
             . ($c->category ?? '') . ' ' . ($c->niche ?? '')
         );
-
-        foreach ($specTopics as $topic) {
-            if (str_contains($haystack, $topic)) $score += 10;
-        }
-        foreach ($qWords as $w) {
-            if (str_contains($haystack, $w)) $score += 3;
-        }
-        if (mb_strlen($qLower) > 15 && str_contains($haystack, mb_substr($qLower, 0, 30))) {
-            $score += 5;
-        }
+        foreach ($specTopics as $topic) { if (str_contains($haystack, $topic)) $score += 10; }
+        foreach ($qWords as $w) { if (str_contains($haystack, $w)) $score += 3; }
+        if (mb_strlen($qLower) > 15 && str_contains($haystack, mb_substr($qLower, 0, 30))) $score += 5;
         return $score;
     }
 
+    /** v1.1: Nur access_level='free' ist wirklich Lead-Magnet. 
+     *        Member-Kurse sind Teil des Abos = paid. */
     private function isFreeCourse(object $c): bool
     {
-        if (($c->access_level ?? '') === 'free') return true;
-        $price = (float)($c->launch_price ?: $c->price ?: 0);
-        return $price <= 0;
+        return ($c->access_level ?? '') === 'free';
     }
 
     private function canonicalSpecialty(string $raw): string
