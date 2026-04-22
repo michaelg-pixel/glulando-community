@@ -1,12 +1,13 @@
 <?php
 /**
- * glulando.de — FakeMemberExpertReplyService v2.8
- * v2.8: ExpertCourseRecommender integriert — Kurs-Empfehlung mit Sales-Prioritaet.
- *       Free als Anfuetter, Paid als Hauptempfehlung. Tokens 1200->1500 fuer Platz.
- * v2.7: 2500 Chars, 1200 Tokens, stripMarkdown
- * v2.6: Top-1 Match, Mismatch-Penalty, Post-Lock via ai_commented
- * v2.5: Specialty-Normalisierung + Fallback-Agent
- * v2.4: Nur Member-Rollen (member/free)
+ * glulando.de — FakeMemberExpertReplyService v2.9
+ * v2.9: Bug-Fix Cooldown-Loop — Agents mit aktivem Cooldown werden in
+ *       findBestAgent uebersprungen (statt nach Auswahl zu blocken).
+ *       Verhindert Endlos-Loop wo Top-Agent wiederholt Cooldown blockiert wird.
+ * v2.8: ExpertCourseRecommender (Sales-Prioritaet)
+ * v2.7: 2500 Chars, Tokens 1200, stripMarkdown
+ * v2.6: Top-1, Mismatch-Penalty, Post-Lock
+ * v2.5: Specialty-Normalisierung
  */
 namespace Glulando\Services;
 
@@ -17,6 +18,7 @@ class FakeMemberExpertReplyService
     private Database $db;
 
     private const MEMBER_ROLES = "'member','free'";
+    private const COOLDOWN_SECONDS = 600;
 
     private const SPECIALTY_KEYWORDS = [
         'seo'        => ['seo','google','ranking','keyword','backlink','serp','indexier','organic','search console','sitemap'],
@@ -123,9 +125,9 @@ class FakeMemberExpertReplyService
                 if ($hasReply) continue;
             }
 
+            // v2.9: Cooldown-Check passiert jetzt INNERHALB findBestAgent
             $agent = $this->findBestAgent($q->content, (int)$q->post_id, $agents, (int)($q->asker_fm_id ?? 0));
             if (!$agent) { if ($isPost) $this->db->execute("UPDATE posts SET ai_commented = 0 WHERE id = ?", [$q->post_id]); continue; }
-            if ($agent->last_activity_at && (time() - strtotime($agent->last_activity_at)) < 600) { if ($isPost) $this->db->execute("UPDATE posts SET ai_commented = 0 WHERE id = ?", [$q->post_id]); continue; }
 
             $reply = $this->generateExpertResponse($wid, $agent, $q);
             if (!$reply) { if ($isPost) $this->db->execute("UPDATE posts SET ai_commented = 0 WHERE id = ?", [$q->post_id]); continue; }
@@ -147,13 +149,17 @@ class FakeMemberExpertReplyService
         return $replied;
     }
 
+    /** v2.9: Cooldown wird bereits hier gefiltert -> kein Loop mehr */
     private function findBestAgent(string $question, int $postId, array $agents, int $excludeFmId): ?object
     {
         $qLower = mb_strtolower($question);
         $matchedSpecs = $this->detectQueryTopics($qLower);
+        $now = time();
         $eligible = []; $scored = [];
         foreach ($agents as $a) {
             if ((int)$a->id === $excludeFmId) continue;
+            // v2.9: Cooldown direkt hier checken
+            if ($a->last_activity_at && ($now - strtotime($a->last_activity_at)) < self::COOLDOWN_SECONDS) continue;
             $already = $this->db->queryOne("SELECT id FROM comments WHERE post_id = ? AND fake_member_id = ? LIMIT 1", [$postId, $a->id]);
             if ($already) continue;
             $eligible[] = $a;
@@ -220,7 +226,6 @@ class FakeMemberExpertReplyService
             $sys .= "\n\nMODE: DETAILED EXPERT ANSWER. 4-6 numbered steps (format: '1. Title: description'). Plain text, NO markdown. Max {$maxChars} chars.";
         }
 
-        // v2.8: Kurs-Empfehlung mit Sales-Prioritaet injecten
         try {
             $rec = new ExpertCourseRecommender();
             $recs = $rec->findRelevantCourses($wid, $agent->specialty ?? '', $question->content);
@@ -245,7 +250,6 @@ class FakeMemberExpertReplyService
         $text = preg_replace('/(?<!\*)\*(?!\*)(.+?)(?<!\*)\*(?!\*)/s', '$1', $text);
         $text = preg_replace('/^#+\s+/m', '', $text);
         $text = preg_replace('/^[\*\-]\s+/m', '- ', $text);
-        // v2.8: Markdown-Links [text](url) -> "text: url"
         $text = preg_replace('/\[([^\]]+)\]\(([^)]+)\)/', '$1: $2', $text);
         return $text;
     }
