@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Course Coach Controller v1.1
+ * glulando.de — Course Coach Controller v1.2
+ * v1.2: Outline-Prompt komplett ueberarbeitet — didaktisch fundiert, konkrete Titel + Lernziele
  * v1.1: + MemberContextService — kennt Kurs-Fortschritt, Community-Posts, Memories
  * v1.0: Flexibler KI-Coach statt starrer Wizard-Phasen.
  */
@@ -75,7 +76,6 @@ class CourseCoachController
         $phoneHint = TelephonyDiscoveryService::getWizardHint($wid, 'course');
         $extra = $phoneHint ? "\n\n{$phoneHint}" : '';
 
-        // Personalisierter Greeting basierend auf Member-Kontext
         $userName = $this->db->queryOne("SELECT first_name, name FROM users WHERE id = ?", [$uid]);
         $name = $userName->first_name ?: $userName->name ?: '';
         $hi = $name ? "Hey {$name}! 🎬" : "Hey! 🎬";
@@ -83,7 +83,6 @@ class CourseCoachController
         $ctx = $this->memberCtx->getWizardContext($uid, $wid);
         $hint = '';
         if ($ctx && str_contains($ctx, 'Nische:')) {
-            // Versuche Nische zu extrahieren fuer smarten Vorschlag
             if (preg_match('/Nische:\s*(.+)/m', $ctx, $m)) {
                 $niche = trim($m[1]);
                 $hint = "\n\nIch sehe, du bist im Bereich **{$niche}** unterwegs — soll ich dir passende Kurs-Ideen vorschlagen?";
@@ -245,42 +244,117 @@ Wenn der User unsicher ist, hilf kreativ weiter.{$phoneBlock}";
     }
 
     // ═══════════════════════════════════════════════════════
-    // OUTLINE + VOICE
+    // OUTLINE + VOICE  (v1.2 — hochwertiger Prompt)
     // ═══════════════════════════════════════════════════════
 
     private function generateOutline(array $s, int $wid, array $h): array
     {
-        $topic = $s['topic'] ?? ''; $audience = $s['audience'] ?? '';
-        $type = $s['structure_type'] ?? 'flat';
-        $chapters = $s['chapters'] ?? 5;
-        $rag = $this->getRag($wid, $s, "Kurs Gliederung {$topic}");
+        $topic    = $s['topic'] ?? '';
+        $audience = $s['audience'] ?? 'Einsteiger';
+        $type     = $s['structure_type'] ?? 'flat';
+        $chapters = max(3, (int)($s['chapters'] ?? 5));
+        $rag      = $this->getRag($wid, $s, "Kurs Gliederung {$topic}");
+
+        $sys = <<<SYS
+Du bist ein erfahrener Instructional Designer und Didaktik-Experte fuer Online-Videokurse.
+Du baust Kurse so auf, dass Teilnehmer am Ende ein KONKRETES Ergebnis in der Hand halten.
+
+REGELN FUER JEDE GLIEDERUNG:
+1. Logische Progression: Grundlagen → Anwendung → Vertiefung → Umsetzung → Abschluss
+2. Jeder Titel beschreibt ein konkretes Learning-Outcome (kein "Teil 1", "Einfuehrung in X")
+3. Titel sind spezifisch, handlungsorientiert und neugierig machend (max 60 Zeichen)
+4. Beschreibung (description): 1-2 Saetze, was der Teilnehmer NACH der Lektion kann/weiss
+5. Sprache passt zur Zielgruppe (Einsteiger = einfach, Profis = Fachbegriffe ok)
+6. Erste Lektion: Orientierung + Motivation, NICHT "Willkommen"
+7. Letzte Lektion: Umsetzung/Aktionsplan, NICHT "Zusammenfassung"
+8. Keine Fuellwoerter wie "Grundlagen von", "Einfuehrung in", "Teil X"
+9. Wenn sinnvoll: praktische Uebungen, Fallbeispiele, Tools erwaehnen
+
+BEISPIEL (Thema "Instagram Reels fuer Coaches", 5 Lektionen):
+[
+ {"title":"Der Reels-Algorithmus 2026 entschluesselt","description":"Du verstehst, welche 3 Signale Instagram heute priorisiert und wie du sie gezielt triggerst."},
+ {"title":"Dein virales Hook-System in 7 Sekunden","description":"Du lernst 5 Hook-Formeln und schreibst deine ersten 10 Hooks zu deinem Thema."},
+ {"title":"Storyboard & Shot-Liste: Reel in 20 Minuten","description":"Du strukturierst dein Reel so, dass du es in einem Take aufnehmen kannst — ohne Skript-Chaos."},
+ {"title":"Schnitt, Cuts & Captions in CapCut","description":"Du schneidest dein erstes Reel mit den 4 wichtigsten CapCut-Techniken."},
+ {"title":"90-Tage-Content-Plan fuer konstante Reichweite","description":"Du verlaesst den Kurs mit einem fertigen Posting-Plan fuer die naechsten 3 Monate."}
+]
+
+AUSGABE: Nur valides JSON, keine Kommentare, keine Markdown-Fences.
+SYS;
+
+        if ($rag) $sys .= "\n\nFACHWISSEN (nutze es fuer konkrete Beispiele, Tools, Begriffe):\n{$rag}";
 
         if ($type === 'modular') {
-            $modules = $s['modules'] ?? 3;
-            $lpm = $s['lessons_per_module'] ?? (int)ceil($chapters / $modules);
-            $prompt = "Modulare Kurs-Gliederung:\nThema: \"{$topic}\"\nZielgruppe: {$audience}\nModule: {$modules} (je {$lpm} Lektionen)\nNUR JSON:\n[{\"module\":\"Modul 1: ...\",\"lessons\":[{\"title\":\"Lektion 1.1: ...\",\"description\":\"...\"}]}]";
+            $modules = max(2, (int)($s['modules'] ?? 3));
+            $lpm     = (int)ceil($chapters / $modules);
+            $prompt  = <<<P
+Erstelle eine MODULARE Kurs-Gliederung.
+
+Thema:      "{$topic}"
+Zielgruppe: {$audience}
+Module:     {$modules} (je ~{$lpm} Lektionen, gesamt ~{$chapters})
+
+JEDES MODUL hat einen eigenen klaren Lern-Meilenstein. Module bauen aufeinander auf.
+Modul-Titel beschreibt das Endergebnis dieses Moduls (z.B. "Modul 2: Dein erstes verkaufsfertiges Angebot").
+
+Ausgabe — NUR dieses JSON-Array:
+[
+  {
+    "module": "Modul 1: <Ergebnis-Titel>",
+    "lessons": [
+      {"title":"<konkreter handlungsorientierter Titel>","description":"<1-2 Saetze: was der Teilnehmer danach kann>"}
+    ]
+  }
+]
+P;
         } else {
-            $prompt = "Kurs-Gliederung:\nThema: \"{$topic}\"\nZielgruppe: {$audience}\nKapitel: {$chapters}\nNUR JSON:\n[{\"title\":\"Kapitel 1: ...\",\"description\":\"Was gelernt wird\"}]";
+            $prompt = <<<P
+Erstelle eine FLACHE Kurs-Gliederung mit genau {$chapters} Lektionen.
+
+Thema:      "{$topic}"
+Zielgruppe: {$audience}
+
+Ausgabe — NUR dieses JSON-Array:
+[
+  {"title":"<konkreter Outcome-Titel, max 60 Zeichen>","description":"<1-2 Saetze: was der Teilnehmer danach kann oder weiss>"}
+]
+P;
         }
 
-        $sys = 'Kurs-Experte. NUR JSON.' . ($rag ? "\nFachwissen:\n{$rag}" : '');
-
         try {
-            $r = $this->ai->chat($sys, [['role'=>'user','content'=>$prompt]], '', $wid, 0.7, 2048);
-            $outline = $this->parseJson($r['content']);
-            if (is_array($outline) && count($outline) > 0) $s['outline'] = $outline;
+            $r = $this->ai->chat($sys, [['role'=>'user','content'=>$prompt]], '', $wid, 0.75, 3000);
+            $outline = $this->parseJson($r['content'] ?? '');
+
+            // Validierung: mind. 1 Titel vorhanden + sinnvoll
+            if (is_array($outline) && count($outline) > 0) {
+                $valid = true;
+                if ($type === 'modular') {
+                    foreach ($outline as $mod) {
+                        if (empty($mod['module']) || empty($mod['lessons']) || !is_array($mod['lessons'])) { $valid = false; break; }
+                    }
+                } else {
+                    foreach ($outline as $ch) {
+                        if (empty($ch['title']) || strlen($ch['title']) < 5) { $valid = false; break; }
+                    }
+                }
+                if ($valid) $s['outline'] = $outline;
+            }
         } catch (\Throwable $e) {}
 
         if (empty($s['outline'])) {
+            // Besserer Fallback: themenbezogen
             $s['outline'] = [];
             for ($i = 1; $i <= $chapters; $i++) {
-                $s['outline'][] = ['title' => "Kapitel {$i}: {$topic} — Teil {$i}", 'description' => 'Inhalt folgt'];
+                $s['outline'][] = [
+                    'title'       => "Lektion {$i}: {$topic}",
+                    'description' => 'Inhalt wird im naechsten Schritt verfeinert.'
+                ];
             }
         }
 
         $n = $this->countLessons($s);
         return [
-            'reply' => "Hier deine Gliederung ({$n} Lektionen) — klick zum Bearbeiten:",
+            'reply' => "Hier deine Gliederung ({$n} Lektionen) — tippe auf eine Lektion, um den Titel anzupassen:",
             'state' => $s, 'history' => $h, 'outline' => $s['outline'],
             'buttons' => [
                 ['label' => '✅ Passt so!', 'action' => 'accept_outline', 'primary' => true],
