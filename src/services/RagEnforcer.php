@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — RagEnforcer v1.0
+ * glulando.de — RagEnforcer v1.0.1
  *
  * Anti-Halluzination-Layer fuer KI-Antworten.
  *
@@ -9,8 +9,7 @@
  * - Liefert Confidence-Score: Wie gut sind die RAG-Treffer?
  * - Baut strikten Prompt-Block mit Anti-Halluzination-Regel
  *
- * Wird vom FakeMemberExpertReplyService genutzt, damit Experten-Antworten
- * NUR auf echtem Wissen basieren — keine erfundenen Features/Preise/Tools.
+ * v1.0.1: logDecision sprintf-Fix (Intent wird jetzt sauber geloggt).
  */
 
 namespace Glulando\Services;
@@ -31,7 +30,8 @@ class RagEnforcer
      *   confidence: float,
      *   has_platform_info: bool,
      *   chunk_count: int,
-     *   sources: array
+     *   sources: array,
+     *   intent: string
      * }
      */
     public function buildEnforcedContext(int $webappId, string $question, string $intent): array
@@ -78,17 +78,12 @@ class RagEnforcer
             'has_platform_info' => $hasPlatform,
             'chunk_count'       => count($chunks),
             'sources'           => array_values(array_unique($sources)),
+            'intent'            => $intent,
         ];
     }
 
     /**
      * Entscheidet, ob ein Experten-Agent antworten DARF.
-     *
-     * Regeln:
-     *  - general_expertise  → JA, immer (Fachwissen + RAG-Kontext)
-     *  - platform_meta + hohe Confidence → JA (RAG-Wissen reicht aus)
-     *  - platform_meta + niedrige Confidence → NEIN (sonst Halluzination)
-     *  - hybrid → JA (Experte antwortet Fachteil, weist Plattform-Teil weiter)
      */
     public function shouldAllowReply(string $intent, float $confidence): array
     {
@@ -146,18 +141,20 @@ class RagEnforcer
     }
 
     /**
-     * Debug-Log fuer Admin-Dashboard (spaeter nutzbar).
+     * Debug-Log. v1.0.1: Intent kommt jetzt aus $context['intent'], Question gekürzt fürs Log.
      */
     public function logDecision(int $webappId, string $question, array $context, array $decision): void
     {
+        $qSnippet = mb_substr(preg_replace('/\s+/', ' ', trim($question)), 0, 60);
         $log = sprintf(
-            "[RagEnforcer] wid=%d intent=decision=%s conf=%.2f chunks=%d allow=%s reason=%s",
+            "[RagEnforcer] wid=%d intent=%s conf=%.2f chunks=%d allow=%s reason=%s q=\"%s\"",
             $webappId,
-            $decision['reason'] ?? '',
-            $context['confidence'] ?? 0,
-            $context['chunk_count'] ?? 0,
+            $context['intent'] ?? 'unknown',
+            (float)($context['confidence'] ?? 0),
+            (int)($context['chunk_count'] ?? 0),
             !empty($decision['allow']) ? 'yes' : 'no',
-            $decision['reason'] ?? ''
+            $decision['reason'] ?? '',
+            $qSnippet
         );
         error_log($log);
     }
