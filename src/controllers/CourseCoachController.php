@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Course Coach Controller v1.2
+ * glulando.de — Course Coach Controller v1.3
+ * v1.3: Bugfixes — null-safe greet(), edit_chapter fuer modulare Struktur, max_tokens 4000
  * v1.2: Outline-Prompt komplett ueberarbeitet — didaktisch fundiert, konkrete Titel + Lernziele
  * v1.1: + MemberContextService — kennt Kurs-Fortschritt, Community-Posts, Memories
  * v1.0: Flexibler KI-Coach statt starrer Wizard-Phasen.
@@ -76,8 +77,9 @@ class CourseCoachController
         $phoneHint = TelephonyDiscoveryService::getWizardHint($wid, 'course');
         $extra = $phoneHint ? "\n\n{$phoneHint}" : '';
 
+        // BUGFIX v1.3: null-safe wenn User nicht in DB existiert
         $userName = $this->db->queryOne("SELECT first_name, name FROM users WHERE id = ?", [$uid]);
-        $name = $userName->first_name ?: $userName->name ?: '';
+        $name = ($userName?->first_name ?: $userName?->name) ?: '';
         $hi = $name ? "Hey {$name}! 🎬" : "Hey! 🎬";
 
         $ctx = $this->memberCtx->getWizardContext($uid, $wid);
@@ -127,9 +129,22 @@ class CourseCoachController
             return $this->transitionToVoice($s, $wid, $h);
         }
 
+        // BUGFIX v1.3: edit_chapter unterstuetzt jetzt modulare Struktur (idx = mi*100+li)
         if (str_starts_with($action, 'edit_chapter:') && !empty($msg)) {
             $idx = (int) substr($action, 13);
-            if (isset($s['outline'][$idx])) $s['outline'][$idx]['title'] = $msg;
+            $type = $s['structure_type'] ?? 'flat';
+            $isModular = ($type === 'modular') && !empty($s['outline'][0]['module']);
+            if ($isModular) {
+                $mi = intdiv($idx, 100);
+                $li = $idx % 100;
+                if (isset($s['outline'][$mi]['lessons'][$li])) {
+                    $s['outline'][$mi]['lessons'][$li]['title'] = $msg;
+                }
+            } else {
+                if (isset($s['outline'][$idx])) {
+                    $s['outline'][$idx]['title'] = $msg;
+                }
+            }
             return ['reply' => "Angepasst! ✏️", 'state' => $s, 'history' => $h, 'outline' => $s['outline'],
                 'buttons' => [['label' => '✅ Passt so!', 'action' => 'accept_outline', 'primary' => true], ['label' => '🔄 Komplett neu', 'action' => 'regenerate_outline']]];
         }
@@ -322,7 +337,8 @@ P;
         }
 
         try {
-            $r = $this->ai->chat($sys, [['role'=>'user','content'=>$prompt]], '', $wid, 0.75, 3000);
+            // BUGFIX v1.3: max_tokens 3000 -> 4000 fuer grosse Kurse (bis 30 Lektionen)
+            $r = $this->ai->chat($sys, [['role'=>'user','content'=>$prompt]], '', $wid, 0.75, 4000);
             $outline = $this->parseJson($r['content'] ?? '');
 
             // Validierung: mind. 1 Titel vorhanden + sinnvoll
