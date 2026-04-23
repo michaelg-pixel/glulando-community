@@ -1,11 +1,11 @@
 <?php
 /**
- * glulando.de — Course Cover AI Controller v1.0
- * Generiert foto-realistische Produktbox-Cover via KI (fal.ai Flux / DALL-E)
- * Admin kann Thema, Stil und Extra-Prompt frei waehlen — wie bei ChatGPT/Gemini.
+ * glulando.de — Course Cover AI Controller v1.1
+ * v1.1: BUGFIX — expliziter (int)-Cast fuer webapp_id (strict_types-safe)
+ * v1.0: Generiert foto-realistische Produktbox-Cover via KI (fal.ai / DALL-E)
  *
  * Endpoint: POST /api/v1/admin/courses/{id}/generate-cover-ai
- * Body JSON: { "style": "modern_tech", "extra_prompt": "freier Text", "theme": "optional" }
+ * Body JSON: { "style": "modern_tech", "extra_prompt": "...", "custom_title": "...", "custom_description": "..." }
  */
 
 namespace Glulando\Controllers;
@@ -28,9 +28,9 @@ class CourseCoverAiController
     public function generate(array $params = []): void
     {
         $user = $GLOBALS['auth_user'] ?? null;
-        $wid  = $GLOBALS['webapp_id'] ?? null;
+        $wid  = (int)($GLOBALS['webapp_id'] ?? 0);
         if (!$user) { Response::error('Nicht autorisiert.', 401); return; }
-        if (!$wid)  { Response::error('Keine aktive WebApp.', 400); return; }
+        if ($wid <= 0) { Response::error('Keine aktive WebApp.', 400); return; }
 
         $courseId = (int)($params['id'] ?? 0);
         if ($courseId <= 0) { Response::error('Ungueltige Kurs-ID.', 422); return; }
@@ -44,7 +44,6 @@ class CourseCoverAiController
         $input = json_decode(file_get_contents('php://input'), true) ?: [];
         $style       = trim((string)($input['style'] ?? 'modern_tech'));
         $extraPrompt = trim((string)($input['extra_prompt'] ?? ''));
-        // Optional: Admin kann den Titel/Thema ueberschreiben (z.B. fuer rein visuelle Tests)
         $customTitle = trim((string)($input['custom_title'] ?? ''));
         $customDesc  = trim((string)($input['custom_description'] ?? ''));
 
@@ -56,7 +55,7 @@ class CourseCoverAiController
         // KI generieren
         $result = AiCoverGeneratorService::generate($wid, $title, $desc, $style, $extraPrompt);
 
-        // Fallback auf GD-Box wenn KI nicht verfuegbar
+        // Fallback auf GD-Box wenn KI nicht verfuegbar oder Fehler
         if (empty($result['success']) || empty($result['url'])) {
             $reason = $result['error'] ?? 'KI-Generierung fehlgeschlagen';
             error_log('[CourseCoverAi] Fallback auf GD: ' . $reason);
@@ -82,7 +81,7 @@ class CourseCoverAiController
             }
         }
 
-        // Erfolg — speichern
+        // Erfolg
         $this->db->execute("UPDATE courses SET thumbnail_url = ? WHERE id = ?", [$result['url'], $courseId]);
 
         Response::success([
