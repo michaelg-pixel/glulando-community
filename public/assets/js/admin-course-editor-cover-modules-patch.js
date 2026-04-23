@@ -1,11 +1,9 @@
 /**
- * admin-course-editor-cover-modules-patch.js v3.1
- * v3.1: BUGFIX — Live-DOM-Read (statt stale state.title), Titel+Untertitel getrennt,
- *       inset:0 -> explizite top/right/bottom/left (iOS-Kompat)
- * v3.0: KI-Cover Dialog (Thema + Stil + freier Prompt) via fal.ai Flux
- * v2.1: BUG FIX json.data.url -> json.data.thumbnail_url
- * v2.0: Module sofort laden + Retry
- * v1.0: Cover-Download + Lektionen-Tab Fix
+ * admin-course-editor-cover-modules-patch.js v3.2
+ * v3.2: MutationObserver — Button ueberlebt Tab-Wechsel Info->Modules->Info
+ * v3.1: Live-DOM-Read, Titel+Untertitel getrennt, inset:0 explizit, safer JSON-Parse
+ * v3.0: KI-Cover Dialog via fal.ai Flux
+ * v2.x: Module-Reload + Cover-Download
  */
 (function () {
     const _origOpen = window.openCourseEditor;
@@ -20,11 +18,30 @@
     function waitForModal(courseId, attempt) {
         if (attempt > 20) return;
         const tabs = document.getElementById('ce2-tabs');
+        const tabContent = document.getElementById('ce2-tab-content');
         const state = window._ce2State;
-        if (!tabs || !state) { setTimeout(() => waitForModal(courseId, attempt + 1), 200); return; }
+        if (!tabs || !tabContent || !state) { setTimeout(() => waitForModal(courseId, attempt + 1), 200); return; }
         injectCoverDownload(courseId);
         ensureModulesLoaded(courseId);
         patchTabCounts();
+        setupTabSurvivor(courseId, tabContent);
+    }
+
+    // BUGFIX v3.2: Observer re-injiziert Cover-Button wenn Info-Tab neu gerendert wird
+    function setupTabSurvivor(courseId, tabContent) {
+        if (tabContent._glCoverObs) return;
+        const obs = new MutationObserver(() => {
+            if (!document.contains(tabContent)) { obs.disconnect(); tabContent._glCoverObs = null; return; }
+            const preview = document.getElementById('ce2-thumb-preview');
+            if (preview && !preview.querySelector('.ce2-cover-dl')) {
+                injectCoverDownload(courseId);
+            }
+            // Module-Count-Badge ggf. auch nachpatchen
+            const modTab = document.querySelector('#ce2-tabs [data-tab="modules"]');
+            if (modTab && !modTab.querySelector('.tab-count')) patchTabCounts();
+        });
+        obs.observe(tabContent, { childList: true, subtree: true });
+        tabContent._glCoverObs = obs;
     }
 
     async function ensureModulesLoaded(courseId) {
@@ -84,7 +101,6 @@
     function openCoverDialog(courseId) {
         if (document.getElementById('gl-cover-dlg')) return;
 
-        // BUGFIX v3.1: Live aus DOM lesen statt aus stale state
         const state = window._ce2State || {};
         const liveTitle = (document.getElementById('ce2-title')?.value ?? state.title ?? '').trim();
         const liveDesc  = (document.getElementById('ce2-desc')?.value  ?? state.description ?? '').trim();
