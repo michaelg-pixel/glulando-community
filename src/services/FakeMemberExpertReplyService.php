@@ -1,9 +1,10 @@
 <?php
 /**
- * glulando.de — FakeMemberExpertReplyService v3.0
- * v3.0: RAG-Integration — Experten nutzen die Admin-Knowledge-Base (Qdrant).
- *       Ruft RagService::retrieve() vor dem AI-Call. Best-Effort: bei Fehler
- *       antwortet der Experte aus generischem Wissen + Course-Recommender.
+ * glulando.de — FakeMemberExpertReplyService v3.1
+ * v3.1: Anti-Halluzination via QueryIntentClassifier + RagEnforcer.
+ *       Experten lesen Fragen semantisch, kombinieren RAG + Glulando-Wissen,
+ *       und schweigen bei Plattform-Fragen ohne RAG-Kontext.
+ * v3.0: RAG-Integration (durch v3.1 abgeloest, Logik jetzt im RagEnforcer)
  * v2.9: Cooldown-Loop Fix
  * v2.8: ExpertCourseRecommender (Sales-Prioritaet)
  * v2.7: 2500 Chars, Tokens 1200, stripMarkdown
@@ -106,6 +107,10 @@ class FakeMemberExpertReplyService
         if (!$adminId) return 0;
         $replied = 0;
 
+        // v3.1: Classifier + Enforcer einmalig instanzieren
+        $classifier = new QueryIntentClassifier();
+        $enforcer   = new RagEnforcer();
+
         foreach ($allQuestions as $q) {
             if ($replied >= $remaining) break;
             if ($maxPerMemberDay > 0) {
@@ -128,7 +133,18 @@ class FakeMemberExpertReplyService
             $agent = $this->findBestAgent($q->content, (int)$q->post_id, $agents, (int)($q->asker_fm_id ?? 0));
             if (!$agent) { if ($isPost) $this->db->execute("UPDATE posts SET ai_commented = 0 WHERE id = ?", [$q->post_id]); continue; }
 
-            $reply = $this->generateExpertResponse($wid, $agent, $q);
+            // v3.1: Intent klassifizieren + Enforcer-Kontext holen
+            $intent  = $classifier->classify($wid, $q->content);
+            $context = $enforcer->buildEnforcedContext($wid, $q->content, $intent['intent']);
+            $allow   = $enforcer->shouldAllowReply($intent['intent'], $context['confidence']);
+            $enforcer->logDecision($wid, $q->content, $context, $allow);
+
+            if (!$allow['allow']) {
+                if ($isPost) $this->db->execute("UPDATE posts SET ai_commented = 0 WHERE id = ?", [$q->post_id]);
+                continue;
+            }
+
+            $reply = $this->generateExpertResponse($wid, $agent, $q, $context);
             if (!$reply) { if ($isPost) $this->db->execute("UPDATE posts SET ai_commented = 0 WHERE id = ?", [$q->post_id]); continue; }
 
             if ($creditCost > 0) { $this->deductCredits($wid, $creditCost, "KI-Experte: {$agent->display_name} ({$agent->specialty})"); }
@@ -197,7 +213,11 @@ class FakeMemberExpertReplyService
         return '';
     }
 
-    private function generateExpertResponse(int $wid, object $agent, object $question): ?string
+    /**
+     * v3.1: Signatur erweitert um $enforcedContext (aus RagEnforcer).
+     * Ersetzt den alten v3.0-RAG-Block komplett.
+     */
+    private function generateExpertResponse(int $wid, object $agent, object $question, ?array $enforcedContext = null): ?string
     {
         $isAnalysis = $agent->can_analyze && $this->isAnalysisRequest($question->content);
         $isStrategy = $agent->can_strategize && $this->isStrategyRequest($question->content);
@@ -223,18 +243,10 @@ class FakeMemberExpertReplyService
             $sys .= "\n\nMODE: DETAILED EXPERT ANSWER. 4-6 numbered steps (format: '1. Title: description'). Plain text, NO markdown. Max {$maxChars} chars.";
         }
 
-        // v3.0: RAG — Admin-Knowledge aus Qdrant holen (Best-Effort)
-        try {
-            $rag = new RagService();
-            $chunks = $rag->retrieve($wid, $question->content);
-            if (!empty($chunks)) {
-                $ragBlock = $rag->buildContextBlock($chunks);
-                $sys .= "\n\n" . $ragBlock
-                      . "\n\nWICHTIG: Priorisiere die Informationen aus der Wissensdatenbank oben. "
-                      . "Beziehe dich darauf ohne Quellen-Nummern zu nennen. Wenn die Wissensdatenbank "
-                      . "nichts dazu sagt, nutze dein allgemeines Fachwissen.";
-            }
-        } catch (\Throwable $e) { error_log("[ExpertAgent] RAG: " . $e->getMessage()); }
+        // v3.1: EnforcedContext (RAG + Glulando-Wissen + Anti-Hallu-Regel)
+        if (!empty($enforcedContext['context_block'])) {
+            $sys .= "\n\n" . $enforcedContext['context_block'];
+        }
 
         // v2.8: Kurs-Empfehlung
         try {
