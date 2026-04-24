@@ -1,18 +1,12 @@
 <?php
 /**
- * glulando.de — FakeMemberExpertReplyService v3.5
- * v3.5: Task 3 — Coach-Eskalation. Bei wid=1 + intent=platform_meta wird nicht
- *       geantwortet, sondern per AgentEscalationService::escalatePostQuestion()
- *       eine Admin-Push ausgeloest. Plattform-Fragen gehen an den echten Coach.
+ * glulando.de — FakeMemberExpertReplyService v3.6
+ * v3.6: Text-Abbruch-Fix — max_tokens 1500->2500, Prompt: 3-5 Schritte (kompakter).
+ * v3.5: Coach-Eskalation. Bei wid=1 + intent=platform_meta Push an Admin.
  * v3.4: Ton-Schalter — buildAgentPrompt liest community_ai_config.expert_tone.
- * v3.3: Fix 3+4 — Pre-Check gegen Doppel-Kommentare + Sales-Kontext-Guard.
+ * v3.3: Pre-Check gegen Doppel-Kommentare + Sales-Kontext-Guard.
  * v3.2: Universeller Tonfall-Override in buildAgentPrompt.
  * v3.1: Anti-Halluzination via QueryIntentClassifier + RagEnforcer.
- * v3.0: RAG-Integration (durch v3.1 abgeloest)
- * v2.9: Cooldown-Loop Fix
- * v2.8: ExpertCourseRecommender (Sales-Prioritaet)
- * v2.7: 2500 Chars, Tokens 1200, stripMarkdown
- * v2.6: Top-1, Mismatch-Penalty, Post-Lock
  */
 namespace Glulando\Services;
 
@@ -24,9 +18,6 @@ class FakeMemberExpertReplyService
 
     private const MEMBER_ROLES = "'member','free'";
     private const COOLDOWN_SECONDS = 600;
-    // v3.5: Auf welchen webapp_ids soll bei platform_meta eskaliert werden.
-    // Aktuell nur wid=1 (Glulando-eigene Community). Andere Communities
-    // lassen die KI weiterhin antworten mit KB.
     private const ESCALATE_WEBAPP_IDS = [1];
 
     private const SPECIALTY_KEYWORDS = [
@@ -138,7 +129,6 @@ class FakeMemberExpertReplyService
                     $this->db->execute("UPDATE posts SET ai_commented = 1 WHERE id = ? AND ai_commented = 0", [$q->post_id]);
                     continue;
                 }
-
                 $locked = $this->db->execute("UPDATE posts SET ai_commented = 1 WHERE id = ? AND ai_commented = 0", [$q->post_id]);
                 if (!$locked) continue;
             } else {
@@ -149,8 +139,6 @@ class FakeMemberExpertReplyService
             $intent  = $classifier->classify($wid, $q->content);
             $context = $enforcer->buildEnforcedContext($wid, $q->content, $intent['intent']);
 
-            // v3.5: Coach-Eskalation. Bei ESCALATE_WEBAPP_IDS + platform_meta
-            // antwortet KEIN Fake-Experte, stattdessen Push an den echten Admin.
             if (in_array($wid, self::ESCALATE_WEBAPP_IDS, true)
                 && ($intent['intent'] ?? '') === 'platform_meta') {
                 try {
@@ -165,15 +153,13 @@ class FakeMemberExpertReplyService
                 } catch (\Throwable $e) {
                     error_log("[ExpertAgent] Escalation failed: " . $e->getMessage());
                 }
-                // ai_commented bleibt auf 1 (durch $locked oben gesetzt), damit
-                // kein Fake-Experte spaeter nachtraeglich einspringt.
                 continue;
             }
 
             $agent = $this->findBestAgent($q->content, (int)$q->post_id, $agents, (int)($q->asker_fm_id ?? 0));
             if (!$agent) { if ($isPost) $this->db->execute("UPDATE posts SET ai_commented = 0 WHERE id = ?", [$q->post_id]); continue; }
 
-            $allow   = $enforcer->shouldAllowReply($intent['intent'], $context['confidence']);
+            $allow = $enforcer->shouldAllowReply($intent['intent'], $context['confidence']);
             $enforcer->logDecision($wid, $q->content, $context, $allow);
 
             if (!$allow['allow']) {
@@ -260,20 +246,21 @@ class FakeMemberExpertReplyService
         $sys = $this->buildAgentPrompt($agent, $isDE, $wid);
 
         if ($isDE) {
-            $sys .= "\n\nMODUS: AUSFUEHRLICHE EXPERTEN-ANTWORT mit konkreter Step-by-Step-Anleitung."
+            // v3.6: 3-5 Schritte (statt 4-6) + "komplett abschliessen"-Regel verstaerkt
+            $sys .= "\n\nMODUS: KOMPAKTE EXPERTEN-ANTWORT mit Step-by-Step-Anleitung."
                 . "\n\nSTRUKTUR:\n- Kurzer Einstieg (1 Satz, optional mit @{$askerFirst})"
-                . "\n- Step-by-Step Anleitung: 4-6 nummerierte Schritte mit konkreten Zahlen, Tools, Budgets."
-                . "\n- Ein bis zwei praktische Tipps aus Erfahrung."
+                . "\n- 3-5 nummerierte Schritte, pro Schritt MAX 120 Woerter."
                 . "\n- Kurzer Abschluss-Satz."
                 . "\n\nWICHTIG \u{2014} FORMATIERUNG (Frontend rendert KEIN Markdown):"
                 . "\n- KEIN **bold**, KEIN __underline__, KEIN ## Header, KEIN * Listen-Bullet."
                 . "\n- Schritte so: '1. Titel: Beschreibung...' (mit Punkt und Leerzeichen)"
                 . "\n- Absaetze durch Leerzeilen trennen."
-                . "\n- Betonung durch GROSSBUCHSTABEN wenn noetig (sparsam)."
-                . "\n\nREGELN:\n- MAX {$maxChars} Zeichen, Antwort MUSS komplett sein (lieber Schritt weglassen als abschneiden)."
+                . "\n\nREGELN:\n- MAX {$maxChars} Zeichen."
+                . "\n- ZWINGEND: Antwort MUSS vollstaendig abgeschlossen sein. Lieber 3 Schritte komplett als 5 Schritte abgeschnitten."
+                . "\n- Wenn du merkst, dass Platz knapp wird: bestehende Schritte zusammenfassen statt neue starten."
                 . "\n- Du-Form, konkrete Zahlen, Tools, Aktionen.\n- KEINE Floskeln, keine Signatur.";
         } else {
-            $sys .= "\n\nMODE: DETAILED EXPERT ANSWER. 4-6 numbered steps (format: '1. Title: description'). Plain text, NO markdown. Max {$maxChars} chars.";
+            $sys .= "\n\nMODE: COMPACT EXPERT ANSWER. 3-5 numbered steps, max 120 words each. Must be COMPLETE (never cut off). Plain text, NO markdown. Max {$maxChars} chars.";
         }
 
         if (!empty($enforcedContext['context_block'])) {
@@ -281,12 +268,8 @@ class FakeMemberExpertReplyService
         }
 
         $skipRecommender = false;
-        if (!empty($enforcedContext['intent']) && $enforcedContext['intent'] === 'platform_meta') {
-            $skipRecommender = true;
-        }
-        if (!empty($enforcedContext['has_platform_info'])) {
-            $skipRecommender = true;
-        }
+        if (!empty($enforcedContext['intent']) && $enforcedContext['intent'] === 'platform_meta') $skipRecommender = true;
+        if (!empty($enforcedContext['has_platform_info'])) $skipRecommender = true;
 
         if (!$skipRecommender) {
             try {
@@ -299,7 +282,8 @@ class FakeMemberExpertReplyService
 
         try {
             $ai = new AiService(); $model = $ai->resolveModel($wid, 'coaching');
-            $r = $ai->chat($sys, [['role'=>'user','content'=>"{$question->asker_name} fragt:\n\"{$question->content}\"\n\nDeine ausfuehrliche Antwort mit Step-by-Step:"]], $model, $wid, 0.8, 1500);
+            // v3.6: max_tokens 1500 -> 2500 damit 5 Schritte Platz haben
+            $r = $ai->chat($sys, [['role'=>'user','content'=>"{$question->asker_name} fragt:\n\"{$question->content}\"\n\nDeine kompakte Step-by-Step-Antwort (3-5 Schritte, vollstaendig):"]], $model, $wid, 0.8, 2500);
             $reply = trim($r['content'] ?? '');
             if (empty($reply)) return null;
             $reply = self::stripMarkdown($reply);
