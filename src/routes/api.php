@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Route Loader v8.2
+ * glulando.de — Route Loader v8.3
+ * v8.3: + routes-comment-feedback.php (Task 4: Feedback-Loop)
  * v8.2: + routes-partner-ref.php (/r/{digistore_id} cookie-free partner link)
  * v8.1: + routes-content-insights.php (Pr\u00fcfer, Invisible Form, Deep Dives)
  * v8.0: + routes-course-rag-sync.php (Batch-RAG fuer Kurs-Transkripte)
@@ -20,6 +21,7 @@ return function (\Glulando\Core\Router $router) {
     (require $dir . '/routes-community-intel-member.php')($router);
     (require $dir . '/routes-community-challenges.php')($router);
     (require $dir . '/routes-countdown-posts.php')($router);
+    (require $dir . '/routes-comment-feedback.php')($router);
     (require $dir . '/routes-gamification-earn.php')($router);
     (require $dir . '/routes-hub.php')($router);
     (require $dir . '/routes-push.php')($router);
