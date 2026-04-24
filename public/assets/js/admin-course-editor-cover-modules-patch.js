@@ -1,7 +1,7 @@
 /**
- * admin-course-editor-cover-modules-patch.js v3.6
+ * admin-course-editor-cover-modules-patch.js v3.6.1
+ * v3.6.1: Umlaute im Themen-Dropdown gefixt (Persoenlichkeit/Spiritualitaet/Ernaehrung)
  * v3.6: + Thema-Dropdown (16 Nischen) + neue Stil-Chips (8 rein visuell)
- *       Stil + Thema werden unabhaengig gewaehlt → 128 Kombinationen
  * v3.5: Transparenz + 2 Download-Buttons (Gross + Klein 400x400)
  * v3.4: Dialog zentriert
  */
@@ -95,7 +95,6 @@
         });
     }
 
-    // ─── Stile (rein visuell) ───
     const STYLES = [
         { id:'modern_tech',  label:'Modern Tech',     emoji:'\u{1F4BB}' },
         { id:'elegant',      label:'Elegant',         emoji:'\u2728' },
@@ -107,21 +106,20 @@
         { id:'natural',      label:'Natur',           emoji:'\u{1F343}' },
     ];
 
-    // ─── Themen (bringen Grafik-Elemente) ───
     const TOPICS = [
         { id:'auto',         label:'\u{1F3AF} Automatisch (aus Titel erkennen)' },
         { id:'marketing',    label:'\u{1F4C8} Online Marketing' },
         { id:'business',     label:'\u{1F4BC} Business & Unternehmertum' },
         { id:'finance',      label:'\u{1F4B0} Finanzen & Investments' },
-        { id:'mindset',      label:'\u{1F9E0} Mindset & Persoenlichkeit' },
+        { id:'mindset',      label:'\u{1F9E0} Mindset & Pers\u00f6nlichkeit' },
         { id:'fitness',      label:'\u{1F4AA} Fitness & Sport' },
         { id:'health',       label:'\u{1F343} Gesundheit & Wellness' },
-        { id:'esoteric',     label:'\u{1F52E} Esoterik & Spiritualitaet' },
+        { id:'esoteric',     label:'\u{1F52E} Esoterik & Spiritualit\u00e4t' },
         { id:'beauty',       label:'\u{1F484} Beauty & Lifestyle' },
         { id:'relationship', label:'\u{1F493} Partnerschaft & Dating' },
         { id:'tech',         label:'\u{1F916} Tech, KI & Coding' },
         { id:'realestate',   label:'\u{1F3E0} Immobilien' },
-        { id:'food',         label:'\u{1F37D}\uFE0F Ernaehrung & Kochen' },
+        { id:'food',         label:'\u{1F37D}\uFE0F Ern\u00e4hrung & Kochen' },
         { id:'music',        label:'\u{1F3A8} Musik & Kunst' },
         { id:'pet',          label:'\u{1F436} Haustier & Training' },
         { id:'kids_edu',     label:'\u{1F4DA} Kinder & Bildung' },
@@ -149,7 +147,7 @@
               style="width:100%;border:1px solid #e2e8f0;border-radius:10px;padding:10px 12px;font-size:14px;box-sizing:border-box;color:#0f172a;background:#fff;"/>
 
             <label style="display:block;font-size:13px;font-weight:600;color:#334155;margin:12px 0 6px;">\u{1F4DD} Untertitel <span style="font-weight:400;color:#94a3b8;">(optional)</span></label>
-            <textarea id="gl-cov-subtitle" rows="2" placeholder="z.B. Betriebssystem fuer deine Vision"
+            <textarea id="gl-cov-subtitle" rows="2" placeholder="z.B. Betriebssystem f\u00fcr deine Vision"
               style="width:100%;border:1px solid #e2e8f0;border-radius:10px;padding:10px 12px;font-size:14px;font-family:inherit;resize:vertical;box-sizing:border-box;color:#0f172a;background:#fff;">${H.esc(liveDesc)}</textarea>
 
             <label style="display:block;font-size:13px;font-weight:600;color:#334155;margin:14px 0 6px;">\u{1F3AF} Thema / Nische <span style="font-weight:400;color:#94a3b8;">(bestimmt Grafik-Elemente)</span></label>
