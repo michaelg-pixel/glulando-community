@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Post Controller v4.1
+ * glulando.de — Post Controller v4.1.1
+ * v4.1.1: Hotfix - resolveCta() gab faelschlicherweise $cta statt $out zurueck (Regression aus v4.1)
  * v4.1: Fallback salespage_url fuer verknuepfte Kurse/Webinare/VSL/Coaching (interne Member-Route)
  *         + linked_type/linked_id/salespage_url jetzt auch in show()
  * v4.0: + metadata.cta Handling (Primaer + Founder-Gating).
@@ -69,7 +70,7 @@ class PostController
         if ($isFounder && !empty($cta['founder']['url'])) {
             $out['founder'] = ['url' => (string)$cta['founder']['url'], 'text' => (string)($cta['founder']['text'] ?? 'Bestandskunden')];
         }
-        return $cta ?: null;
+        return $out ?: null;
     }
 
     /* v4.0: CTA-Input saeubern (URL-Validierung, Trim, Laengenlimit) */
