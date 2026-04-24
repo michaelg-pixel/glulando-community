@@ -1,9 +1,9 @@
 <?php
 /**
- * glulando.de — Scheduled Post Controller v2.5
- * v2.5: Toleranz-Fenster fuer scheduled_at auf 2h (Timezone-Drift Browser<->Server)
- *         + sprechendere Fehlermeldung mit Soll/Ist-Zeit
- * v2.4: + image_url separate Spalte (Bild+Video gleichzeitig)
+ * glulando.de — Scheduled Post Controller v2.6
+ * v2.6: + Scarcity (Countdown nach Publish) + Push beim Publish via publishNow
+ * v2.5: Toleranz-Fenster fuer scheduled_at auf 2h (TZ-Drift)
+ * v2.4: + image_url separate Spalte
  */
 
 namespace Glulando\Controllers;
@@ -16,9 +16,8 @@ class ScheduledPostController
     private Database $db;
     private const VALID_LINKED = ['course','webinar','vsl','coaching'];
     private const LINKED_TABLES = ['course'=>'courses','webinar'=>'webinars','vsl'=>'vsls','coaching'=>'coaching_sessions'];
-    /* v2.5: 2h Toleranz — deckt alle gaengigen TZ-Offsets + DST-Drift ab.
-             Worst-Case: Post wird sofort veroeffentlicht statt Fehler. */
     private const PAST_TOLERANCE_SEC = 7200;
+    private const MAX_SCARCITY_HOURS = 720; // 30 Tage
 
     public function __construct() { $this->db = Database::getInstance(); }
 
@@ -32,6 +31,7 @@ class ScheduledPostController
         $posts = $this->db->query(
             "SELECT sp.id, sp.content, sp.media_url, sp.media_type, sp.image_url, sp.status, sp.scheduled_at,
                     sp.published_post_id, sp.recurrence, sp.recurrence_end, sp.linked_type, sp.linked_id,
+                    sp.scarcity_text, sp.scarcity_hours,
                     CASE
                         WHEN sp.linked_type = 'course' THEN (SELECT title FROM courses WHERE id = sp.linked_id LIMIT 1)
                         WHEN sp.linked_type = 'webinar' THEN (SELECT title FROM webinars WHERE id = sp.linked_id LIMIT 1)
@@ -58,6 +58,8 @@ class ScheduledPostController
                 'linked_type' => $p->linked_type ?? null,
                 'linked_id' => $p->linked_id ?? null,
                 'linked_name' => $p->linked_name ?? null,
+                'scarcity_text' => $p->scarcity_text ?? null,
+                'scarcity_hours' => $p->scarcity_hours !== null ? (int)$p->scarcity_hours : null,
             ];
         }
         Response::success(['calendar' => $calendar, 'month' => $month]);
@@ -76,20 +78,15 @@ class ScheduledPostController
         $linkedType = in_array($input['linked_type'] ?? '', self::VALID_LINKED) ? $input['linked_type'] : null;
         $linkedId = $linkedType ? ((int)($input['linked_id'] ?? 0) ?: null) : null;
         $imageUrl = $input['image_url'] ?? null;
+        [$scarcityText, $scarcityHours] = $this->sanitizeScarcity($input);
 
         if (empty($content)) Response::error('Inhalt darf nicht leer sein.', 422);
         if (mb_strlen($content) > 5000) Response::error('Max 5000 Zeichen.', 422);
         if (!$scheduledAt) Response::error('Datum erforderlich.', 422);
         $ts = strtotime($scheduledAt);
         if (!$ts) Response::error('Ungueltiges Datumsformat.', 422);
-        /* v2.5: Toleranz erweitert — TZ-Drift bedingte Rueckweisungen beheben.
-                 Posts in der leichten Vergangenheit werden beim naechsten Cron sofort published. */
         if ($ts < time() - self::PAST_TOLERANCE_SEC) {
-            Response::error(
-                sprintf('Geplante Zeit liegt zu weit in der Vergangenheit. (Jetzt: %s, geplant: %s)',
-                    date('d.m.Y H:i', time()), date('d.m.Y H:i', $ts)),
-                422
-            );
+            Response::error(sprintf('Geplante Zeit liegt zu weit in der Vergangenheit. (Jetzt: %s, geplant: %s)', date('d.m.Y H:i', time()), date('d.m.Y H:i', $ts)), 422);
         }
 
         if ($linkedType && $linkedId) {
@@ -101,17 +98,27 @@ class ScheduledPostController
         }
 
         $parentId = $this->db->insert(
-            "INSERT INTO scheduled_posts (webapp_id, user_id, content, media_url, media_type, image_url, status, scheduled_at, recurrence, recurrence_end, linked_type, linked_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            [$webapp->id, $user->sub, $content, $input['media_url'] ?? null, $input['media_type'] ?? null, $imageUrl, $status, date('Y-m-d H:i:s', $ts), $recurrence, $recurrenceEnd, $linkedType, $linkedId]
+            "INSERT INTO scheduled_posts (webapp_id, user_id, content, media_url, media_type, image_url, status, scheduled_at, recurrence, recurrence_end, linked_type, linked_id, scarcity_text, scarcity_hours) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            [$webapp->id, $user->sub, $content, $input['media_url'] ?? null, $input['media_type'] ?? null, $imageUrl, $status, date('Y-m-d H:i:s', $ts), $recurrence, $recurrenceEnd, $linkedType, $linkedId, $scarcityText, $scarcityHours]
         );
 
         if ($recurrence !== 'none') {
-            $this->generateRecurring($webapp->id, $user->sub, $parentId, $content, $input['media_url'] ?? null, $input['media_type'] ?? null, $imageUrl, $status, $ts, $recurrence, $recurrenceEnd, $linkedType, $linkedId);
+            $this->generateRecurring($webapp->id, $user->sub, $parentId, $content, $input['media_url'] ?? null, $input['media_type'] ?? null, $imageUrl, $status, $ts, $recurrence, $recurrenceEnd, $linkedType, $linkedId, $scarcityText, $scarcityHours);
         }
         Response::success(['id' => $parentId], 'Post geplant.', 201);
     }
 
-    private function generateRecurring(int $wid, int $uid, int $parentId, string $content, ?string $mediaUrl, ?string $mediaType, ?string $imageUrl, string $status, int $startTs, string $recurrence, ?string $endDate, ?string $linkedType = null, ?int $linkedId = null): void
+    private function sanitizeScarcity(array $input): array
+    {
+        $text = trim((string)($input['scarcity_text'] ?? ''));
+        $hours = isset($input['scarcity_hours']) ? (int)$input['scarcity_hours'] : 0;
+        if ($text === '' || $hours < 1) return [null, null];
+        if (mb_strlen($text) > 120) $text = mb_substr($text, 0, 120);
+        if ($hours > self::MAX_SCARCITY_HOURS) $hours = self::MAX_SCARCITY_HOURS;
+        return [$text, $hours];
+    }
+
+    private function generateRecurring(int $wid, int $uid, int $parentId, string $content, ?string $mediaUrl, ?string $mediaType, ?string $imageUrl, string $status, int $startTs, string $recurrence, ?string $endDate, ?string $linkedType = null, ?int $linkedId = null, ?string $scarcityText = null, ?int $scarcityHours = null): void
     {
         $intervals = ['daily'=>'+1 day','weekly'=>'+1 week','biweekly'=>'+2 weeks','monthly'=>'+1 month'];
         $interval = $intervals[$recurrence] ?? null;
@@ -120,8 +127,8 @@ class ScheduledPostController
         $current = strtotime($interval, $startTs);
         while ($current <= $maxEnd && $current <= strtotime('+6 months')) {
             $this->db->insert(
-                "INSERT INTO scheduled_posts (webapp_id, user_id, content, media_url, media_type, image_url, status, scheduled_at, recurrence, recurrence_end, recurrence_parent_id, linked_type, linked_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                [$wid, $uid, $content, $mediaUrl, $mediaType, $imageUrl, $status, date('Y-m-d H:i:s', $current), $recurrence, $endDate, $parentId, $linkedType, $linkedId]
+                "INSERT INTO scheduled_posts (webapp_id, user_id, content, media_url, media_type, image_url, status, scheduled_at, recurrence, recurrence_end, recurrence_parent_id, linked_type, linked_id, scarcity_text, scarcity_hours) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                [$wid, $uid, $content, $mediaUrl, $mediaType, $imageUrl, $status, date('Y-m-d H:i:s', $current), $recurrence, $endDate, $parentId, $linkedType, $linkedId, $scarcityText, $scarcityHours]
             );
             $current = strtotime($interval, $current);
         }
@@ -137,7 +144,6 @@ class ScheduledPostController
         if ($post->status === 'published') Response::error('Bereits veroeffentlicht.', 422);
         $sets = []; $vals = [];
         if (isset($input['content'])) { $sets[] = 'content = ?'; $vals[] = trim($input['content']); }
-        /* v2.5: Gleiche Toleranz wie in store() — sonst "still ignored" was Verwirrung stiftet */
         if (isset($input['scheduled_at'])) {
             $ts = strtotime($input['scheduled_at']);
             if ($ts && $ts >= time() - self::PAST_TOLERANCE_SEC) {
@@ -152,6 +158,11 @@ class ScheduledPostController
             $li = $lt ? ((int)($input['linked_id'] ?? 0) ?: null) : null;
             $sets[] = 'linked_type = ?'; $vals[] = $lt;
             $sets[] = 'linked_id = ?'; $vals[] = $li;
+        }
+        if (array_key_exists('scarcity_text', $input) || array_key_exists('scarcity_hours', $input)) {
+            [$st, $sh] = $this->sanitizeScarcity($input);
+            $sets[] = 'scarcity_text = ?'; $vals[] = $st;
+            $sets[] = 'scarcity_hours = ?'; $vals[] = $sh;
         }
         if (empty($sets)) Response::error('Nichts zu aktualisieren.', 422);
         $vals[] = $id;
@@ -178,22 +189,48 @@ class ScheduledPostController
         $sp = $this->db->queryOne("SELECT * FROM scheduled_posts WHERE id = ? AND webapp_id = ? AND user_id = ? AND status IN ('draft','scheduled')", [$id, $webapp->id, $user->sub]);
         if (!$sp) Response::error('Nicht gefunden oder bereits veroeffentlicht.', 404);
 
+        $metadataJson = $this->buildScarcityMetadata($sp->scarcity_text ?? null, $sp->scarcity_hours ?? null);
+
         $postId = $this->db->insert(
-            "INSERT INTO posts (webapp_id, user_id, content, media_url, media_type, image_url, likes_count, comments_count, is_pinned, linked_type, linked_id, created_at) VALUES (?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?, NOW())",
-            [$webapp->id, $user->sub, $sp->content, $sp->media_url, $sp->media_type, $sp->image_url ?? null, $sp->linked_type, $sp->linked_id]
+            "INSERT INTO posts (webapp_id, user_id, content, media_url, media_type, image_url, likes_count, comments_count, is_pinned, linked_type, linked_id, metadata, created_at, last_activity_at) VALUES (?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?, ?, NOW(), NOW())",
+            [$webapp->id, $user->sub, $sp->content, $sp->media_url, $sp->media_type, $sp->image_url ?? null, $sp->linked_type, $sp->linked_id, $metadataJson]
         );
         $this->db->execute("UPDATE scheduled_posts SET status = 'published', published_post_id = ? WHERE id = ?", [$postId, $id]);
+
+        // v2.6: Push an alle Community-Members senden
+        try { self::sendPublishPush((int)$webapp->id, (int)$postId, (string)$sp->content); } catch (\Throwable $e) {}
+
         Response::success(['post_id' => $postId], 'Sofort veroeffentlicht.');
+    }
+
+    /* v2.6: Scarcity in posts.metadata.scarcity speichern (expires_at absolut) */
+    public static function buildScarcityMetadata(?string $text, ?int $hours): ?string
+    {
+        if (!$text || !$hours || $hours < 1) return null;
+        $expiresAt = date('Y-m-d H:i:s', time() + $hours * 3600);
+        return json_encode(['scarcity' => ['text' => $text, 'expires_at' => $expiresAt]], JSON_UNESCAPED_UNICODE);
+    }
+
+    /* v2.6: Push beim Publish — auch aus dem Cron nutzbar */
+    public static function sendPublishPush(int $webappId, int $postId, string $content): void
+    {
+        $db = Database::getInstance();
+        $members = $db->query("SELECT user_id FROM user_community_memberships WHERE webapp_id = ? AND status IN ('active','member')", [$webappId]);
+        if (empty($members)) return;
+        $preview = mb_substr(trim(strip_tags($content)), 0, 100);
+        foreach ($members as $m) {
+            $db->insert(
+                "INSERT INTO notifications (user_id, webapp_id, type, title, message, link, is_read, created_at) VALUES (?, ?, 'community_post', ?, ?, ?, 0, NOW())",
+                [$m->user_id, $webappId, 'Neuer Beitrag in deiner Community', $preview ?: 'Jetzt ansehen', '/posts/' . $postId]
+            );
+        }
+        try { \Glulando\Services\SmartPushService::broadcastToCommunity($webappId, 'Neuer Beitrag', $preview ?: 'Jetzt ansehen', '/posts/' . $postId); } catch (\Throwable $e) {}
     }
 
     public function bestTime(): void
     {
         $user = $this->auth(); $webapp = $this->webapp($user);
-        $rows = $this->db->query(
-            "SELECT HOUR(p.created_at) as h, DAYOFWEEK(p.created_at) as dow, AVG(p.likes_count + p.comments_count) as engagement
-             FROM posts p WHERE p.webapp_id = ? AND p.created_at > DATE_SUB(NOW(), INTERVAL 90 DAY)
-             GROUP BY h, dow HAVING COUNT(*) >= 1 ORDER BY engagement DESC LIMIT 5", [$webapp->id]
-        );
+        $rows = $this->db->query("SELECT HOUR(p.created_at) as h, DAYOFWEEK(p.created_at) as dow, AVG(p.likes_count + p.comments_count) as engagement FROM posts p WHERE p.webapp_id = ? AND p.created_at > DATE_SUB(NOW(), INTERVAL 90 DAY) GROUP BY h, dow HAVING COUNT(*) >= 1 ORDER BY engagement DESC LIMIT 5", [$webapp->id]);
         $dayNames = ['','So','Mo','Di','Mi','Do','Fr','Sa'];
         $suggestions = [];
         foreach ($rows as $r) { $suggestions[] = ['day' => $dayNames[(int)$r->dow] ?? '?', 'hour' => str_pad((int)$r->h, 2, '0', STR_PAD_LEFT) . ':00', 'engagement' => round((float)$r->engagement, 1)]; }
