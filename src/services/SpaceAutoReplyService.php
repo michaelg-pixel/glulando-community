@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Space Auto-Reply Service v2.4
+ * glulando.de — Space Auto-Reply Service v2.5
+ * v2.5: + Globaler Glulando-Guard-Block (korrekte Preis-/URL-Info in allen Tenants)
  * v2.4: + Anti-Halluzination: keine erfundenen Kurse/Ressourcen/Links
  * v2.3: Kollisions-Check mit SalesSignalDetector
  * v2.2: Bump last_activity_at bei Kommentar
@@ -198,6 +199,9 @@ class SpaceAutoReplyService
         }
 
         $sys .= $this->buildReferralHint($webappId, $authorId);
+
+        // v2.5: Globaler Glulando-Guard — korrekte Preis-/URL-Info in allen Tenants
+        $sys .= GlulandoKnowledgeBase::getGlobalGuardBlock();
 
         if ($config->use_rag ?? false) {
             try {
