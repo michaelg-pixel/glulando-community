@@ -1,6 +1,7 @@
 /**
- * glulando — Admin Community AI v1.7.2
- * v1.7.2: Credit-UI komplett entfernt (kein Credit-System fuer Admins mehr, Flat-Abo + BYOK)
+ * glulando — Admin Community AI v1.7.3
+ * v1.7.3: Autopost-Kachel linkt jetzt korrekt zu /admin/community-autopost (nicht contentflow)
+ * v1.7.2: Credit-UI komplett entfernt (Flat-Abo + BYOK)
  * v1.7.1: BUGFIX _caiFmtDate Invalid-Date + Lock-Logic
  * v1.7: + KI-Systeme Status-Kacheln + Sales-Replies Inline-Toggle
  * v1.6: Ton-Schalter fuer KI-Experten (friendly/professional/direct)
@@ -46,7 +47,7 @@ Router.add('/admin/community-ai', async function PageAdminCommunityAi(_, el) {
     const KI_SYSTEMS = [
         {icon:'📝',title:'Autopost',on:!!c.autopost_enabled,
          info: c.autopost_autopilot ? 'Autopilot aktiv' : (_caiFmtDate(c.autopost_last_run) ? `Letzter Run: ${_caiFmtDate(c.autopost_last_run)}` : 'Noch kein Post'),
-         href:'/admin/contentflow', feat:'contentflow'},
+         href:'/admin/community-autopost', feat:null},
         {icon:'👥',title:'Fake-Members',on:!!c.fake_members_enabled,
          info: `${c.fake_members_count||0} virtuelle Mitglieder`,
          href:'/admin/fake-members', feat:null},
