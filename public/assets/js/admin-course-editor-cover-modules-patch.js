@@ -1,9 +1,9 @@
 /**
- * admin-course-editor-cover-modules-patch.js v3.6.1
- * v3.6.1: Umlaute im Themen-Dropdown gefixt (Persoenlichkeit/Spiritualitaet/Ernaehrung)
- * v3.6: + Thema-Dropdown (16 Nischen) + neue Stil-Chips (8 rein visuell)
- * v3.5: Transparenz + 2 Download-Buttons (Gross + Klein 400x400)
- * v3.4: Dialog zentriert
+ * admin-course-editor-cover-modules-patch.js v3.7
+ * v3.7: Stil-Chips erweitert auf 10 (6 hell, 4 dunkel) + Hell/Dunkel-Badges
+ *       Default geaendert auf "minimal" (hell) statt modern_tech (dunkel)
+ * v3.6.1: Umlaute gefixt
+ * v3.6: Thema-Dropdown + Stil-Chips
  */
 (function () {
     window.openGlCoverDialog = function (courseId, presetTitle, presetDesc, onSuccess) {
@@ -95,15 +95,18 @@
         });
     }
 
+    // Helle Stile zuerst — der Default startet mit Minimal (hell)
     const STYLES = [
-        { id:'modern_tech',  label:'Modern Tech',     emoji:'\u{1F4BB}' },
-        { id:'elegant',      label:'Elegant',         emoji:'\u2728' },
-        { id:'minimal',      label:'Minimal',         emoji:'\u25FB\uFE0F' },
-        { id:'dark_premium', label:'Dark Premium',    emoji:'\u{1F319}' },
-        { id:'vibrant',      label:'Vibrant',         emoji:'\u{1F308}' },
-        { id:'editorial',    label:'Editorial',       emoji:'\u{1F4F0}' },
-        { id:'cinematic',    label:'Cinematic',       emoji:'\u{1F3AC}' },
-        { id:'natural',      label:'Natur',           emoji:'\u{1F343}' },
+        { id:'minimal',      label:'Minimal',      emoji:'\u25FB\uFE0F', tone:'light' },
+        { id:'editorial',    label:'Editorial',    emoji:'\u{1F4F0}',    tone:'light' },
+        { id:'pastel',       label:'Pastel',       emoji:'\u{1F33A}',    tone:'light' },
+        { id:'warm',         label:'Warm Sunset',  emoji:'\u{1F305}',    tone:'light' },
+        { id:'natural',      label:'Natur',        emoji:'\u{1F343}',    tone:'light' },
+        { id:'vibrant',      label:'Vibrant',      emoji:'\u{1F308}',    tone:'light' },
+        { id:'modern_tech',  label:'Modern Tech',  emoji:'\u{1F4BB}',    tone:'dark' },
+        { id:'elegant',      label:'Elegant',      emoji:'\u2728',       tone:'dark' },
+        { id:'dark_premium', label:'Dark Premium', emoji:'\u{1F319}',    tone:'dark' },
+        { id:'cinematic',    label:'Cinematic',    emoji:'\u{1F3AC}',    tone:'dark' },
     ];
 
     const TOPICS = [
@@ -124,7 +127,7 @@
         { id:'pet',          label:'\u{1F436} Haustier & Training' },
         { id:'kids_edu',     label:'\u{1F4DA} Kinder & Bildung' },
     ];
-    let selectedStyle = 'modern_tech';
+    let selectedStyle = 'minimal';
     let selectedTopic = 'auto';
 
     function openCoverDialog(courseId, presetTitle, presetDesc, onSuccess) {
@@ -155,7 +158,10 @@
               ${TOPICS.map(t => `<option value="${t.id}" ${t.id===selectedTopic?'selected':''}>${t.label}</option>`).join('')}
             </select>
 
-            <label style="display:block;font-size:13px;font-weight:600;color:#334155;margin:14px 0 6px;">\u{1F3A8} Stil <span style="font-weight:400;color:#94a3b8;">(Optik)</span></label>
+            <label style="display:flex;align-items:center;justify-content:space-between;font-size:13px;font-weight:600;color:#334155;margin:14px 0 6px;">
+              <span>\u{1F3A8} Stil <span style="font-weight:400;color:#94a3b8;">(Optik)</span></span>
+              <span style="font-size:11px;font-weight:500;color:#94a3b8;">\u2600\uFE0F hell &nbsp;\u{1F319} dunkel</span>
+            </label>
             <div id="gl-cov-styles" style="display:flex;gap:6px;flex-wrap:wrap;"></div>
 
             <label style="display:flex;align-items:center;gap:8px;margin:14px 0 6px;cursor:pointer;padding:10px 12px;background:#f8fafc;border-radius:10px;border:1px solid #e2e8f0;">
@@ -188,11 +194,14 @@
     }
 
     function renderStyleChips(container) {
-        container.innerHTML = STYLES.map(s => `
-            <button class="gl-cov-chip" data-id="${s.id}"
-              style="padding:8px 12px;border:1.5px solid ${s.id===selectedStyle?'#8b5cf6':'#e2e8f0'};background:${s.id===selectedStyle?'#f5f3ff':'#fff'};color:${s.id===selectedStyle?'#6d28d9':'#334155'};border-radius:999px;font-size:12px;font-weight:600;cursor:pointer;transition:all .15s;">
-              ${s.emoji} ${s.label}
-            </button>`).join('');
+        container.innerHTML = STYLES.map(s => {
+            const isSel = s.id===selectedStyle;
+            const toneIcon = s.tone === 'dark' ? '\u{1F319}' : '\u2600\uFE0F';
+            return `<button class="gl-cov-chip" data-id="${s.id}"
+              style="padding:8px 12px;border:1.5px solid ${isSel?'#8b5cf6':'#e2e8f0'};background:${isSel?'#f5f3ff':'#fff'};color:${isSel?'#6d28d9':'#334155'};border-radius:999px;font-size:12px;font-weight:600;cursor:pointer;transition:all .15s;display:inline-flex;align-items:center;gap:4px;">
+              <span style="opacity:.7;font-size:10px;">${toneIcon}</span> ${s.emoji} ${s.label}
+            </button>`;
+        }).join('');
         container.querySelectorAll('.gl-cov-chip').forEach(btn => {
             btn.addEventListener('click', () => { selectedStyle = btn.dataset.id; renderStyleChips(container); });
         });
