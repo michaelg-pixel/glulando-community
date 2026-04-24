@@ -1,10 +1,9 @@
 /**
- * admin-course-editor-cover-modules-patch.js v3.4
- * v3.4: Dialog zentriert (statt bottom sheet) — besser fuer Desktop + Mobile
- * v3.3: Dialog als window.openGlCoverDialog(courseId, title, desc) exportiert
- * v3.2: MutationObserver survives Tab-Wechsel
- * v3.1: Live-DOM-Read, Titel+Untertitel getrennt
- * v3.0: KI-Cover Dialog via fal.ai Flux
+ * admin-course-editor-cover-modules-patch.js v3.5
+ * v3.5: + Checkbox "Transparenter Hintergrund" + 2 Download-Buttons (Groß + Klein 400x400 Digistore)
+ *       + Inline-Vorschau nach Generierung bleibt im Dialog sichtbar
+ * v3.4: Dialog zentriert
+ * v3.3: window.openGlCoverDialog exportiert
  */
 (function () {
     window.openGlCoverDialog = function (courseId, presetTitle, presetDesc, onSuccess) {
@@ -101,7 +100,7 @@
         });
     }
 
-    // ─── Dialog (zentriert) ──────────────────────────────────────────
+    // ─── Dialog ───────────────────────────────────────────────────────
     function openCoverDialog(courseId, presetTitle, presetDesc, onSuccess) {
         if (document.getElementById('gl-cover-dlg')) return;
 
@@ -118,30 +117,32 @@
                 <button class="gl-cover-close" style="background:none;border:none;font-size:24px;cursor:pointer;color:#64748b;padding:4px 8px;line-height:1;">\u00d7</button>
               </div>
 
-              <label style="display:block;font-size:13px;font-weight:600;color:#334155;margin-bottom:6px;">\u{1F3F7}\uFE0F Haupttitel <span style="font-weight:400;color:#94a3b8;">(gross auf der Box)</span></label>
+              <label style="display:block;font-size:13px;font-weight:600;color:#334155;margin-bottom:6px;">\u{1F3F7}\uFE0F Haupttitel</label>
               <input type="text" id="gl-cov-title" value="${H.esc(liveTitle)}" placeholder="z.B. Glulando"
                 style="width:100%;border:1px solid #e2e8f0;border-radius:10px;padding:10px 12px;font-size:14px;box-sizing:border-box;color:#0f172a;background:#fff;"/>
 
-              <label style="display:block;font-size:13px;font-weight:600;color:#334155;margin:12px 0 6px;">\u{1F4DD} Untertitel <span style="font-weight:400;color:#94a3b8;">(klein darunter)</span></label>
+              <label style="display:block;font-size:13px;font-weight:600;color:#334155;margin:12px 0 6px;">\u{1F4DD} Untertitel <span style="font-weight:400;color:#94a3b8;">(optional)</span></label>
               <textarea id="gl-cov-subtitle" rows="2" placeholder="z.B. KI Community Plattform \u2014 Betriebssystem fuer deine Vision"
                 style="width:100%;border:1px solid #e2e8f0;border-radius:10px;padding:10px 12px;font-size:14px;font-family:inherit;resize:vertical;box-sizing:border-box;color:#0f172a;background:#fff;">${H.esc(liveDesc)}</textarea>
 
               <label style="display:block;font-size:13px;font-weight:600;color:#334155;margin:14px 0 6px;">\u{1F3A8} Stil</label>
               <div id="gl-cov-styles" style="display:flex;gap:6px;flex-wrap:wrap;"></div>
 
+              <label style="display:flex;align-items:center;gap:8px;margin:14px 0 6px;cursor:pointer;padding:10px 12px;background:#f8fafc;border-radius:10px;border:1px solid #e2e8f0;">
+                <input type="checkbox" id="gl-cov-transparent" style="width:18px;height:18px;cursor:pointer;accent-color:#8b5cf6;">
+                <span style="font-size:13px;font-weight:600;color:#334155;">\u{1F3AD} Transparenter Hintergrund <span style="font-weight:400;color:#94a3b8;">(fuer PNG-Overlays)</span></span>
+              </label>
+
               <label style="display:block;font-size:13px;font-weight:600;color:#334155;margin:14px 0 6px;">\u2795 Extra-Prompt <span style="font-weight:400;color:#94a3b8;">(optional)</span></label>
-              <input type="text" id="gl-cov-extra" placeholder="z.B. mit leuchtenden Netzwerk-Knoten im Hintergrund"
+              <input type="text" id="gl-cov-extra" placeholder="z.B. mit leuchtenden Netzwerk-Knoten"
                 style="width:100%;border:1px solid #e2e8f0;border-radius:10px;padding:10px 12px;font-size:14px;box-sizing:border-box;color:#0f172a;background:#fff;"/>
 
               <div style="display:flex;gap:8px;margin-top:18px;">
-                <button id="gl-cov-fallback" class="btn btn-secondary" style="flex:1;padding:12px;border-radius:10px;font-weight:600;font-size:13px;">
-                  \u26A1 Schnell (GD)
-                </button>
-                <button id="gl-cov-go" style="flex:2;padding:12px;border:none;border-radius:10px;font-weight:700;font-size:14px;color:#fff;background:linear-gradient(135deg,#8b5cf6,#3b82f6);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;">
-                  \u2728 KI generieren
-                </button>
+                <button id="gl-cov-fallback" class="btn btn-secondary" style="flex:1;padding:12px;border-radius:10px;font-weight:600;font-size:13px;">\u26A1 Schnell (GD)</button>
+                <button id="gl-cov-go" style="flex:2;padding:12px;border:none;border-radius:10px;font-weight:700;font-size:14px;color:#fff;background:linear-gradient(135deg,#8b5cf6,#3b82f6);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;">\u2728 KI generieren</button>
               </div>
               <div id="gl-cov-status" style="margin-top:10px;font-size:12px;color:#64748b;text-align:center;min-height:16px;"></div>
+              <div id="gl-cov-result" style="margin-top:10px;display:none;"></div>
             </div>`;
         document.body.appendChild(overlay);
 
@@ -178,24 +179,24 @@
     }
 
     async function runGenerate(courseId, mode, onSuccess) {
-        const titleEl    = document.getElementById('gl-cov-title');
-        const subtitleEl = document.getElementById('gl-cov-subtitle');
-        const extraEl    = document.getElementById('gl-cov-extra');
-        const statusEl   = document.getElementById('gl-cov-status');
-        const goBtn      = document.getElementById('gl-cov-go');
-        const fbBtn      = document.getElementById('gl-cov-fallback');
+        const cTitle = (document.getElementById('gl-cov-title')?.value || '').trim();
+        const cDesc  = (document.getElementById('gl-cov-subtitle')?.value || '').trim();
+        const extra  = (document.getElementById('gl-cov-extra')?.value || '').trim();
+        const transparent = !!document.getElementById('gl-cov-transparent')?.checked;
+        const statusEl = document.getElementById('gl-cov-status');
+        const resultEl = document.getElementById('gl-cov-result');
+        const goBtn = document.getElementById('gl-cov-go');
+        const fbBtn = document.getElementById('gl-cov-fallback');
 
-        const cTitle = (titleEl?.value    || '').trim();
-        const cDesc  = (subtitleEl?.value || '').trim();
-        const extra  = (extraEl?.value    || '').trim();
-
-        if (!cTitle) { statusEl.textContent = 'Bitte Haupttitel eingeben.'; statusEl.style.color = '#dc2626'; titleEl?.focus(); return; }
+        if (!cTitle) { statusEl.textContent = 'Bitte Haupttitel eingeben.'; statusEl.style.color = '#dc2626'; return; }
 
         goBtn.disabled = true; fbBtn.disabled = true;
-        const origGoHtml = goBtn.innerHTML;
         goBtn.innerHTML = '<span class="spinner-sm"></span> Generiere...';
         statusEl.style.color = '#64748b';
-        statusEl.textContent = mode === 'ai' ? 'KI arbeitet — ca. 15-30 Sekunden...' : 'GD-Box wird gerendert...';
+        statusEl.textContent = mode === 'ai'
+            ? (transparent ? 'KI + Background-Remove — ca. 20-40 Sek...' : 'KI arbeitet — ca. 15-30 Sek...')
+            : 'GD-Box wird gerendert...';
+        resultEl.style.display = 'none';
 
         const token = localStorage.getItem('gl_token');
         const endpoint = mode === 'ai'
@@ -203,7 +204,7 @@
             : `/api/v1/admin/courses/${courseId}/generate-cover`;
 
         const body = mode === 'ai'
-            ? { style: selectedStyle, extra_prompt: extra, custom_title: cTitle, custom_description: cDesc }
+            ? { style: selectedStyle, extra_prompt: extra, custom_title: cTitle, custom_description: cDesc, transparent }
             : {};
 
         try {
@@ -212,19 +213,21 @@
                 headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
                 body: JSON.stringify(body),
             });
-            let json;
-            try { json = await resp.json(); } catch (_) { throw new Error('HTTP ' + resp.status); }
+            let json; try { json = await resp.json(); } catch (_) { throw new Error('HTTP ' + resp.status); }
 
-            const url = json?.data?.thumbnail_url;
+            const url      = json?.data?.thumbnail_url;
+            const urlSmall = json?.data?.url_small || url;
             if (resp.ok && json?.success && url) {
                 applyNewCover(courseId, url);
                 statusEl.style.color = '#16a34a';
                 statusEl.textContent = json.data?.fallback
                     ? 'Fallback: ' + (json.data.reason || 'GD-Cover')
-                    : (mode === 'ai' ? 'KI-Cover erstellt!' : 'GD-Cover erstellt!');
-                if (window.Toast) Toast.success(statusEl.textContent);
+                    : (mode === 'ai' ? 'Fertig! Unten herunterladen:' : 'GD-Cover erstellt!');
+                if (window.Toast) Toast.success('Cover erstellt!');
                 if (typeof onSuccess === 'function') onSuccess(url);
-                setTimeout(() => { document.getElementById('gl-cover-dlg')?.remove(); }, 900);
+                renderResult(resultEl, courseId, url, urlSmall, transparent);
+                goBtn.disabled = false; fbBtn.disabled = false;
+                goBtn.innerHTML = '\u2728 Neu generieren';
             } else {
                 statusEl.style.color = '#dc2626';
                 statusEl.textContent = json?.message || 'Fehler bei der Generierung.';
@@ -235,8 +238,34 @@
             statusEl.style.color = '#dc2626';
             statusEl.textContent = 'Netzwerkfehler: ' + (e?.message || e);
             goBtn.disabled = false; fbBtn.disabled = false;
-            goBtn.innerHTML = origGoHtml || '\u2728 KI generieren';
+            goBtn.innerHTML = '\u2728 Nochmal versuchen';
         }
+    }
+
+    function renderResult(container, courseId, url, urlSmall, transparent) {
+        const ext = transparent ? 'png' : (url.split('.').pop().split('?')[0] || 'png');
+        const bust = '?v=' + Date.now();
+        const checker = transparent
+            ? 'background:conic-gradient(#e2e8f0 25%, #fff 0 50%, #e2e8f0 0 75%, #fff 0) 0 0/20px 20px;'
+            : 'background:#f1f5f9;';
+        container.style.display = 'block';
+        container.innerHTML = `
+            <div style="${checker}border-radius:10px;padding:12px;text-align:center;margin-bottom:10px;">
+                <img src="${H.esc(url)}${bust}" style="max-width:100%;max-height:220px;border-radius:8px;box-shadow:0 4px 16px rgba(0,0,0,.15);"/>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <a href="${H.esc(url)}" download="kurs-${courseId}-gross.${ext}"
+                    style="flex:1;min-width:140px;text-decoration:none;padding:10px 12px;background:#0f172a;color:#fff;border-radius:10px;font-size:13px;font-weight:600;text-align:center;display:inline-flex;align-items:center;justify-content:center;gap:6px;">
+                    \u{1F4E5} Gross <span style="opacity:.6;font-weight:400;font-size:11px;">(Original)</span>
+                </a>
+                <a href="${H.esc(urlSmall)}" download="kurs-${courseId}-klein-400.${ext}"
+                    style="flex:1;min-width:140px;text-decoration:none;padding:10px 12px;background:#334155;color:#fff;border-radius:10px;font-size:13px;font-weight:600;text-align:center;display:inline-flex;align-items:center;justify-content:center;gap:6px;">
+                    \u{1F4E5} Klein <span style="opacity:.6;font-weight:400;font-size:11px;">(400x400)</span>
+                </a>
+            </div>
+            <div style="margin-top:8px;font-size:11px;color:#94a3b8;text-align:center;">
+                \u{1F4A1} Klein = Digistore24 Produkt-Thumbnail, Gross = Landingpage/Cover
+            </div>`;
     }
 
     function applyNewCover(courseId, url) {
