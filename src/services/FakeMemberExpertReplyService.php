@@ -1,12 +1,13 @@
 <?php
 /**
- * glulando.de — FakeMemberExpertReplyService v3.3
- * v3.3: Fix 3+4 — Pre-Check gegen Doppel-Kommentare (Race-Condition-safe) +
- *       Sales-Kontext-Guard: ExpertCourseRecommender wird bei platform_meta
- *       oder aktiver Glulando-KB ausgelassen.
+ * glulando.de — FakeMemberExpertReplyService v3.4
+ * v3.4: Ton-Schalter — buildAgentPrompt liest community_ai_config.expert_tone
+ *       (friendly/professional/direct) und passt Tonfall-Override dynamisch an.
+ *       Keine Beleidigungen in allen 3 Modi garantiert.
+ * v3.3: Fix 3+4 — Pre-Check gegen Doppel-Kommentare + Sales-Kontext-Guard.
  * v3.2: Universeller Tonfall-Override in buildAgentPrompt.
  * v3.1: Anti-Halluzination via QueryIntentClassifier + RagEnforcer.
- * v3.0: RAG-Integration (durch v3.1 abgeloest, Logik jetzt im RagEnforcer)
+ * v3.0: RAG-Integration (durch v3.1 abgeloest)
  * v2.9: Cooldown-Loop Fix
  * v2.8: ExpertCourseRecommender (Sales-Prioritaet)
  * v2.7: 2500 Chars, Tokens 1200, stripMarkdown
@@ -124,16 +125,11 @@ class FakeMemberExpertReplyService
             $targetId = $isPost ? null : (int)$q->id;
 
             if ($isPost) {
-                // v3.3 Fix 3: Race-Condition-safer Pre-Check.
-                // Existiert bereits EIN Top-Level-Fake-Kommentar auf dem Post?
-                // Verhindert Doppel-Kommentare selbst wenn ai_commented noch 0 ist
-                // (z.B. bei parallelen Cron-Laeufen oder externen Services).
                 $existing = $this->db->queryOne(
                     "SELECT id FROM comments WHERE post_id = ? AND parent_id IS NULL AND fake_member_id IS NOT NULL LIMIT 1",
                     [$q->post_id]
                 );
                 if ($existing) {
-                    // Lock konsistent setzen, damit andere Crons nicht erneut versuchen
                     $this->db->execute("UPDATE posts SET ai_commented = 1 WHERE id = ? AND ai_commented = 0", [$q->post_id]);
                     continue;
                 }
@@ -234,7 +230,8 @@ class FakeMemberExpertReplyService
         $maxChars = max(2000, (int)($agent->max_response_chars ?: 2500));
         $c = $agent->country ?? 'DE'; $isDE = in_array($c, ['DE','AT','CH']);
         $askerFirst = explode(' ', trim($question->asker_name))[0] ?? '';
-        $sys = $this->buildAgentPrompt($agent, $isDE);
+        // v3.4: wid an buildAgentPrompt fuer expert_tone-Lookup
+        $sys = $this->buildAgentPrompt($agent, $isDE, $wid);
 
         if ($isDE) {
             $sys .= "\n\nMODUS: AUSFUEHRLICHE EXPERTEN-ANTWORT mit konkreter Step-by-Step-Anleitung."
@@ -257,10 +254,6 @@ class FakeMemberExpertReplyService
             $sys .= "\n\n" . $enforcedContext['context_block'];
         }
 
-        // v3.3 Fix 4: Sales-Kontext-Guard.
-        // Bei Plattform-Fragen (platform_meta) oder aktiver Glulando-KB KEINE
-        // Kurs-Empfehlung anhaengen — sonst wird aus einer Feature-Erklaerung
-        // ein Sales-Pitch.
         $skipRecommender = false;
         if (!empty($enforcedContext['intent']) && $enforcedContext['intent'] === 'platform_meta') {
             $skipRecommender = true;
@@ -300,9 +293,10 @@ class FakeMemberExpertReplyService
     }
 
     /**
-     * v3.2: Erweitert um universellen TONFALL-Override.
+     * v3.4: Liest community_ai_config.expert_tone und waehlt passenden Override.
+     * Signatur: $webappId optional (default 0) fuer Abwaertskompatibilitaet.
      */
-    private function buildAgentPrompt(object $agent, bool $isDE): string
+    private function buildAgentPrompt(object $agent, bool $isDE, int $webappId = 0): string
     {
         $spec = $agent->specialty ?? 'general';
         $specLabel = $isDE ? self::specialtyLabelDE($spec) : $spec;
@@ -321,24 +315,68 @@ class FakeMemberExpertReplyService
             . (!empty($agent->bio) ? "\nBIO: {$agent->bio}" : '')
             . (!empty($agent->writing_style) ? "\nSTIL: {$agent->writing_style}" : '');
 
-        if ($isDE) {
-            $prompt .= "\n\n## TONFALL \u{2014} PFLICHT (ueberschreibt alle Stil-Anweisungen oben):"
-                . "\n- Freundlich, respektvoll, hilfsbereit. Wie ein Kollege, der helfen will."
-                . "\n- KEIN Abwerten der Frage, KEINE Beleidigungen, KEINE Provokationen."
-                . "\n- Verbotene Saetze: \"hast du verloren\", \"hoer auf zu traeumen\","
-                . "\n  \"schwammig wie Karton\", \"Bullshit\", \"Traeumer\", \"kein Spielzeug\","
-                . "\n  \"schmerzhafte Wahrheit\", \"unerbittlich\", \"kompromisslos\"."
-                . "\n- \"Kompromisslos\" oder \"direkt\" beziehen sich NUR auf Qualitaet deiner"
-                . "\n  Empfehlungen, NIE auf den Umgangston."
-                . "\n- Nimm jede Frage ernst, auch wenn sie breit ist. Gib einen Ueberblick,"
-                . "\n  stelle Rueckfragen, biete Hilfe an. Du bist Teil der Community, kein Guru.";
-        } else {
-            $prompt .= "\n\n## TONE (MANDATORY, overrides style hints above):"
-                . "\n- Friendly, respectful, helpful. Like a colleague who wants to help."
-                . "\n- No insults, no belittling, no provocations. Take every question seriously.";
+        $tone = 'friendly';
+        if ($webappId > 0) {
+            $cfg = $this->db->queryOne("SELECT expert_tone FROM community_ai_config WHERE webapp_id = ?", [$webappId]);
+            if ($cfg && !empty($cfg->expert_tone)) $tone = $cfg->expert_tone;
         }
 
+        $prompt .= $isDE ? $this->toneOverrideDE($tone) : $this->toneOverrideEN($tone);
+
         return $prompt;
+    }
+
+    /**
+     * v3.4: DE-Tonfall-Varianten. Alle 3 Modi verbieten Beleidigungen.
+     */
+    private function toneOverrideDE(string $tone): string
+    {
+        $forbidden = "\n- Verbotene Saetze (in JEDEM Modus): \"hast du verloren\", \"hoer auf zu traeumen\","
+            . "\n  \"schwammig wie Karton\", \"Bullshit\", \"Traeumer\", \"kein Spielzeug\","
+            . "\n  \"schmerzhafte Wahrheit\". KEINE Beleidigungen, KEIN Abwerten der Frage.";
+
+        switch ($tone) {
+            case 'professional':
+                return "\n\n## TONFALL \u{2014} PROFESSIONELL (ueberschreibt alle Stil-Anweisungen oben):"
+                    . "\n- Sachlich, neutral, kompetent. Wie ein erfahrener Berater."
+                    . "\n- Klare Struktur, pr\u{00e4}zise Formulierungen, keine Umgangssprache."
+                    . "\n- Duzen bleibt (Coaching-Branche), aber professioneller Rahmen."
+                    . "\n- Erkl\u{00e4}re Zusammenh\u{00e4}nge objektiv, ohne emotionale F\u{00e4}rbung."
+                    . $forbidden;
+
+            case 'direct':
+                return "\n\n## TONFALL \u{2014} DIREKT (ueberschreibt alle Stil-Anweisungen oben):"
+                    . "\n- Auf den Punkt, ergebnisfokussiert, klar. Keine Umschweife."
+                    . "\n- Konkrete Handlungsempfehlungen, konkrete Zahlen, konkrete Tools."
+                    . "\n- Direktes \"Mach X, nicht Y\" statt \"Du k\u{00f6}nntest evtl. mal versuchen\"."
+                    . "\n- Freundlich aber bestimmt. Direkt heisst NICHT unh\u{00f6}flich."
+                    . $forbidden;
+
+            case 'friendly':
+            default:
+                return "\n\n## TONFALL \u{2014} FREUNDLICH (ueberschreibt alle Stil-Anweisungen oben):"
+                    . "\n- Freundlich, respektvoll, hilfsbereit. Wie ein Kollege, der helfen will."
+                    . "\n- Nimm jede Frage ernst, auch wenn sie breit ist."
+                    . "\n- Gib einen Ueberblick, biete Hilfe an. Du bist Teil der Community, kein Guru."
+                    . $forbidden;
+        }
+    }
+
+    private function toneOverrideEN(string $tone): string
+    {
+        switch ($tone) {
+            case 'professional':
+                return "\n\n## TONE \u{2014} PROFESSIONAL (overrides style hints above):"
+                    . "\n- Objective, neutral, competent. Like an experienced consultant."
+                    . "\n- Clear structure, precise wording. No insults or belittling.";
+            case 'direct':
+                return "\n\n## TONE \u{2014} DIRECT (overrides style hints above):"
+                    . "\n- To the point, results-focused. Concrete recommendations. No insults.";
+            case 'friendly':
+            default:
+                return "\n\n## TONE \u{2014} FRIENDLY (overrides style hints above):"
+                    . "\n- Friendly, respectful, helpful. Like a colleague. No insults or belittling.";
+        }
     }
 
     private static function specialtyLabelDE(string $s): string { return match($s) { 'seo'=>'SEO','copywriting'=>'Copywriting','ads'=>'Bezahlte Werbung','analytics'=>'Datenanalyse','finance'=>'Finanzen','mindset'=>'Mindset','tech'=>'Technik & KI','design'=>'Design & Branding','sales'=>'Vertrieb','strategy'=>'Business-Strategie','content'=>'Content & Social Media','email'=>'E-Mail-Marketing',default=>$s }; }
