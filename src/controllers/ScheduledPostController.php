@@ -1,11 +1,10 @@
 <?php
 /**
- * glulando.de — Scheduled Post Controller v2.7
- * v2.7: + externer CTA-Link (z.B. Digistore24) - hat Vorrang vor interner Verknuepfung.
- *         Sanitize + Publish schreibt metadata.cta.primary + optional scarcity.
- * v2.6.1: Fix sendPublishPush - user_community_memberships hat kein status-Feld
- * v2.6: + Scarcity (Countdown) + Push beim Publish
- * v2.5: Toleranz-Fenster 2h (TZ-Drift)
+ * glulando.de — Scheduled Post Controller v2.8
+ * v2.8: + cta_style (8 Button-Design-Varianten: classic/sunset/purple/gold/dark/outline/fire/neon)
+ * v2.7: + externer CTA-Link (Digistore) mit Vorrang vor Verknuepfung
+ * v2.6: + Scarcity + Push beim Publish
+ * v2.5: Toleranz 2h TZ-Drift
  */
 
 namespace Glulando\Controllers;
@@ -18,6 +17,7 @@ class ScheduledPostController
     private Database $db;
     private const VALID_LINKED = ['course','webinar','vsl','coaching'];
     private const LINKED_TABLES = ['course'=>'courses','webinar'=>'webinars','vsl'=>'vsls','coaching'=>'coaching_sessions'];
+    private const VALID_CTA_STYLES = ['classic','sunset','purple','gold','dark','outline','fire','neon'];
     private const PAST_TOLERANCE_SEC = 7200;
     private const MAX_SCARCITY_HOURS = 720;
 
@@ -33,7 +33,7 @@ class ScheduledPostController
         $posts = $this->db->query(
             "SELECT sp.id, sp.content, sp.media_url, sp.media_type, sp.image_url, sp.status, sp.scheduled_at,
                     sp.published_post_id, sp.recurrence, sp.recurrence_end, sp.linked_type, sp.linked_id,
-                    sp.scarcity_text, sp.scarcity_hours, sp.cta_url, sp.cta_text,
+                    sp.scarcity_text, sp.scarcity_hours, sp.cta_url, sp.cta_text, sp.cta_style,
                     CASE
                         WHEN sp.linked_type = 'course' THEN (SELECT title FROM courses WHERE id = sp.linked_id LIMIT 1)
                         WHEN sp.linked_type = 'webinar' THEN (SELECT title FROM webinars WHERE id = sp.linked_id LIMIT 1)
@@ -64,6 +64,7 @@ class ScheduledPostController
                 'scarcity_hours' => $p->scarcity_hours !== null ? (int)$p->scarcity_hours : null,
                 'cta_url' => $p->cta_url ?? null,
                 'cta_text' => $p->cta_text ?? null,
+                'cta_style' => $p->cta_style ?? null,
             ];
         }
         Response::success(['calendar' => $calendar, 'month' => $month]);
@@ -83,7 +84,7 @@ class ScheduledPostController
         $linkedId = $linkedType ? ((int)($input['linked_id'] ?? 0) ?: null) : null;
         $imageUrl = $input['image_url'] ?? null;
         [$scarcityText, $scarcityHours] = $this->sanitizeScarcity($input);
-        [$ctaUrl, $ctaText] = $this->sanitizeCta($input);
+        [$ctaUrl, $ctaText, $ctaStyle] = $this->sanitizeCta($input);
 
         if (empty($content)) Response::error('Inhalt darf nicht leer sein.', 422);
         if (mb_strlen($content) > 5000) Response::error('Max 5000 Zeichen.', 422);
@@ -103,12 +104,12 @@ class ScheduledPostController
         }
 
         $parentId = $this->db->insert(
-            "INSERT INTO scheduled_posts (webapp_id, user_id, content, media_url, media_type, image_url, status, scheduled_at, recurrence, recurrence_end, linked_type, linked_id, scarcity_text, scarcity_hours, cta_url, cta_text) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            [$webapp->id, $user->sub, $content, $input['media_url'] ?? null, $input['media_type'] ?? null, $imageUrl, $status, date('Y-m-d H:i:s', $ts), $recurrence, $recurrenceEnd, $linkedType, $linkedId, $scarcityText, $scarcityHours, $ctaUrl, $ctaText]
+            "INSERT INTO scheduled_posts (webapp_id, user_id, content, media_url, media_type, image_url, status, scheduled_at, recurrence, recurrence_end, linked_type, linked_id, scarcity_text, scarcity_hours, cta_url, cta_text, cta_style) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            [$webapp->id, $user->sub, $content, $input['media_url'] ?? null, $input['media_type'] ?? null, $imageUrl, $status, date('Y-m-d H:i:s', $ts), $recurrence, $recurrenceEnd, $linkedType, $linkedId, $scarcityText, $scarcityHours, $ctaUrl, $ctaText, $ctaStyle]
         );
 
         if ($recurrence !== 'none') {
-            $this->generateRecurring($webapp->id, $user->sub, $parentId, $content, $input['media_url'] ?? null, $input['media_type'] ?? null, $imageUrl, $status, $ts, $recurrence, $recurrenceEnd, $linkedType, $linkedId, $scarcityText, $scarcityHours, $ctaUrl, $ctaText);
+            $this->generateRecurring($webapp->id, $user->sub, $parentId, $content, $input['media_url'] ?? null, $input['media_type'] ?? null, $imageUrl, $status, $ts, $recurrence, $recurrenceEnd, $linkedType, $linkedId, $scarcityText, $scarcityHours, $ctaUrl, $ctaText, $ctaStyle);
         }
         Response::success(['id' => $parentId], 'Post geplant.', 201);
     }
@@ -123,19 +124,21 @@ class ScheduledPostController
         return [$text, $hours];
     }
 
-    /* v2.7: CTA-URL + Button-Text validieren. URL muss https?:// sein. */
+    /* v2.8: + Style-Preset (ignoriert wenn ungueltig) */
     private function sanitizeCta(array $input): array
     {
         $url = trim((string)($input['cta_url'] ?? ''));
         $text = trim((string)($input['cta_text'] ?? ''));
-        if ($url === '') return [null, null];
-        if (!filter_var($url, FILTER_VALIDATE_URL) || !preg_match('#^https?://#i', $url)) return [null, null];
+        $style = trim((string)($input['cta_style'] ?? 'classic'));
+        if ($url === '') return [null, null, null];
+        if (!filter_var($url, FILTER_VALIDATE_URL) || !preg_match('#^https?://#i', $url)) return [null, null, null];
         $url = mb_substr($url, 0, 500);
         $text = $text !== '' ? mb_substr($text, 0, 80) : 'Jetzt sichern';
-        return [$url, $text];
+        $style = in_array($style, self::VALID_CTA_STYLES, true) ? $style : 'classic';
+        return [$url, $text, $style];
     }
 
-    private function generateRecurring(int $wid, int $uid, int $parentId, string $content, ?string $mediaUrl, ?string $mediaType, ?string $imageUrl, string $status, int $startTs, string $recurrence, ?string $endDate, ?string $linkedType = null, ?int $linkedId = null, ?string $scarcityText = null, ?int $scarcityHours = null, ?string $ctaUrl = null, ?string $ctaText = null): void
+    private function generateRecurring(int $wid, int $uid, int $parentId, string $content, ?string $mediaUrl, ?string $mediaType, ?string $imageUrl, string $status, int $startTs, string $recurrence, ?string $endDate, ?string $linkedType = null, ?int $linkedId = null, ?string $scarcityText = null, ?int $scarcityHours = null, ?string $ctaUrl = null, ?string $ctaText = null, ?string $ctaStyle = null): void
     {
         $intervals = ['daily'=>'+1 day','weekly'=>'+1 week','biweekly'=>'+2 weeks','monthly'=>'+1 month'];
         $interval = $intervals[$recurrence] ?? null;
@@ -144,8 +147,8 @@ class ScheduledPostController
         $current = strtotime($interval, $startTs);
         while ($current <= $maxEnd && $current <= strtotime('+6 months')) {
             $this->db->insert(
-                "INSERT INTO scheduled_posts (webapp_id, user_id, content, media_url, media_type, image_url, status, scheduled_at, recurrence, recurrence_end, recurrence_parent_id, linked_type, linked_id, scarcity_text, scarcity_hours, cta_url, cta_text) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                [$wid, $uid, $content, $mediaUrl, $mediaType, $imageUrl, $status, date('Y-m-d H:i:s', $current), $recurrence, $endDate, $parentId, $linkedType, $linkedId, $scarcityText, $scarcityHours, $ctaUrl, $ctaText]
+                "INSERT INTO scheduled_posts (webapp_id, user_id, content, media_url, media_type, image_url, status, scheduled_at, recurrence, recurrence_end, recurrence_parent_id, linked_type, linked_id, scarcity_text, scarcity_hours, cta_url, cta_text, cta_style) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                [$wid, $uid, $content, $mediaUrl, $mediaType, $imageUrl, $status, date('Y-m-d H:i:s', $current), $recurrence, $endDate, $parentId, $linkedType, $linkedId, $scarcityText, $scarcityHours, $ctaUrl, $ctaText, $ctaStyle]
             );
             $current = strtotime($interval, $current);
         }
@@ -181,10 +184,11 @@ class ScheduledPostController
             $sets[] = 'scarcity_text = ?'; $vals[] = $st;
             $sets[] = 'scarcity_hours = ?'; $vals[] = $sh;
         }
-        if (array_key_exists('cta_url', $input) || array_key_exists('cta_text', $input)) {
-            [$cu, $ct] = $this->sanitizeCta($input);
+        if (array_key_exists('cta_url', $input) || array_key_exists('cta_text', $input) || array_key_exists('cta_style', $input)) {
+            [$cu, $ct, $cs] = $this->sanitizeCta($input);
             $sets[] = 'cta_url = ?'; $vals[] = $cu;
             $sets[] = 'cta_text = ?'; $vals[] = $ct;
+            $sets[] = 'cta_style = ?'; $vals[] = $cs;
         }
         if (empty($sets)) Response::error('Nichts zu aktualisieren.', 422);
         $vals[] = $id;
@@ -212,8 +216,6 @@ class ScheduledPostController
         if (!$sp) Response::error('Nicht gefunden oder bereits veroeffentlicht.', 404);
 
         $metadataJson = self::buildPublishMetadata($sp);
-        /* v2.7: Wenn externer CTA gesetzt -> interne Verknuepfung wird nicht als salespage_url ausgeliefert.
-                 Dazu linked_type/linked_id NICHT in posts kopieren wenn cta_url existiert. */
         $linkedTypeOut = !empty($sp->cta_url) ? null : $sp->linked_type;
         $linkedIdOut = !empty($sp->cta_url) ? null : $sp->linked_id;
 
@@ -228,7 +230,7 @@ class ScheduledPostController
         Response::success(['post_id' => $postId], 'Sofort veroeffentlicht.');
     }
 
-    /* v2.7: Kombiniertes Metadata-JSON fuer posts (Scarcity + CTA). */
+    /* v2.8: Kombiniertes Metadata-JSON (Scarcity + CTA + Style). */
     public static function buildPublishMetadata(object $sp): ?string
     {
         $meta = [];
@@ -237,12 +239,16 @@ class ScheduledPostController
             $meta['scarcity'] = ['text' => $text, 'expires_at' => date('Y-m-d H:i:s', time() + $hours * 3600)];
         }
         if (!empty($sp->cta_url)) {
-            $meta['cta'] = ['primary' => ['url' => (string)$sp->cta_url, 'text' => (string)($sp->cta_text ?: 'Jetzt sichern')]];
+            $style = $sp->cta_style ?? 'classic';
+            if (!in_array($style, self::VALID_CTA_STYLES, true)) $style = 'classic';
+            $meta['cta'] = [
+                'style' => $style,
+                'primary' => ['url' => (string)$sp->cta_url, 'text' => (string)($sp->cta_text ?: 'Jetzt sichern')]
+            ];
         }
         return $meta ? json_encode($meta, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) : null;
     }
 
-    /* Backwards-compatible Wrapper (Cron ruft evtl. noch die alte Signatur). */
     public static function buildScarcityMetadata(?string $text, ?int $hours): ?string
     {
         if (!$text || !$hours || $hours < 1) return null;
