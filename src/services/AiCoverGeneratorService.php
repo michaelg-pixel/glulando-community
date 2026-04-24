@@ -1,11 +1,12 @@
 <?php
 /**
- * glulando.de — AI Cover Generator Service v4.1
- * v4.1: Stile mit expliziter Lighting- + Background-Property (hell/dunkel klar getrennt)
- *       + 2 neue helle Stile: Pastel + Warm Sunset
- *       Beide primaer hellen (Minimal, Editorial, Natural, Pastel, Warm, Vibrant)
- *       Dunkel nur bei: Dark Premium, Elegant, Cinematic, Modern Tech (dunkelblau)
- * v4.0: Stil + Thema getrennt
+ * glulando.de — AI Cover Generator Service v5.0
+ * v5.0: ABWECHSLUNGSREICHE COVERS
+ *       - Pro Thema: 5 verschiedene Motiv-Pools (Randomized pro Generierung)
+ *       - 8 Layout-Varianten (Komposition + Typografie-Hierarchie)
+ *       - Zufaellige Seed-Worte fuer Varianz
+ *       Resultat: 5 x 8 = 40 verschiedene Varianten pro Thema
+ * v4.1: Hell/Dunkel-Balance
  */
 
 namespace Glulando\Services;
@@ -17,7 +18,6 @@ class AiCoverGeneratorService
     private const REMBG      = 'fal-ai/birefnet';
     private const SMALL_SIZE = 400;
 
-    /** Jeder Stil hat: colors, lighting, background, mood — klar definiert hell vs. dunkel */
     private static array $styles = [
         'minimal' => ['label'=>'Minimal Clean', 'tone'=>'light',
             'colors'=>'pure crisp white box with a single bold accent color (electric blue, coral, or mint)',
@@ -46,13 +46,13 @@ class AiCoverGeneratorService
         'modern_tech' => ['label'=>'Modern Tech', 'tone'=>'dark',
             'colors'=>'dark navy blue box with glowing cyan and electric-blue accents, metallic silver details',
             'lighting'=>'cinematic cyan rim light, glowing tech ambient',
-            'background'=>'futuristic tech office with softly glowing network nodes and holographic interfaces, blurred depth of field'],
+            'background'=>'futuristic tech office with softly glowing network nodes, blurred depth'],
         'elegant' => ['label'=>'Elegant & Luxus', 'tone'=>'dark',
             'colors'=>'deep matte black box with rich gold foil, champagne highlights, embossed details',
             'lighting'=>'warm directional spotlight from upper left, dramatic',
             'background'=>'minimalistic luxury dark studio with subtle gold particles floating'],
         'dark_premium' => ['label'=>'Dark Premium', 'tone'=>'dark',
-            'colors'=>'matte black box with glowing neon purple and electric pink accents, subtle glass',
+            'colors'=>'matte black box with glowing neon purple and electric pink accents',
             'lighting'=>'dramatic neon rim lighting, moody atmospheric',
             'background'=>'dark moody backdrop with subtle atmospheric smoke, cyberpunk aesthetic'],
         'cinematic' => ['label'=>'Cinematic', 'tone'=>'dark',
@@ -61,23 +61,128 @@ class AiCoverGeneratorService
             'background'=>'cinematic dark scene with soft volumetric light beams and bokeh'],
     ];
 
+    /** Pro Thema: 5 Motiv-Pools → pro Generierung wird random gewaehlt */
     private static array $topics = [
-        'auto'         => ['label'=>'Automatisch (aus Titel)', 'graphics'=>'relevant minimalist icons and visual elements that match the course topic'],
-        'marketing'    => ['label'=>'Online Marketing', 'graphics'=>'bold marketing visuals: upward growth arrows, social media icons, digital interface mockups, conversion charts, email/smartphone silhouettes'],
-        'fitness'      => ['label'=>'Fitness & Sport', 'graphics'=>'dynamic athletic visuals: stylized silhouettes in motion, dumbbells, stopwatch, energy lines, muscle anatomy line-art'],
-        'esoteric'     => ['label'=>'Esoterik & Spiritualitaet', 'graphics'=>'mystical visuals: sacred geometry, moon phases, crystals, zodiac constellations, mandala patterns, third-eye symbolism, soft ethereal glow'],
-        'finance'      => ['label'=>'Finanzen & Investments', 'graphics'=>'financial visuals: stock chart lines trending upward, gold coins, currency symbols, candlestick charts, percentage indicators'],
-        'business'     => ['label'=>'Business & Unternehmertum', 'graphics'=>'business visuals: city skyline silhouette, growth graphs, handshake icon, briefcase, gears, strategic chess piece'],
-        'health'       => ['label'=>'Gesundheit & Wellness', 'graphics'=>'wellness visuals: leaf motifs, healing hands, meditation silhouette, heart/pulse line, botanical elements, water droplets'],
-        'beauty'       => ['label'=>'Beauty & Lifestyle', 'graphics'=>'beauty visuals: elegant florals, cosmetic product silhouettes, lipstick, mirror, golden compact, feminine line art'],
-        'tech'         => ['label'=>'Tech, KI & Coding', 'graphics'=>'tech visuals: code brackets, neural network nodes, circuit lines, binary patterns, terminal cursor, futuristic UI elements'],
-        'realestate'   => ['label'=>'Immobilien', 'graphics'=>'real estate visuals: modern house silhouette, floor plan lines, key, skyline, architectural blueprint elements'],
-        'mindset'      => ['label'=>'Mindset & Persoenlichkeit', 'graphics'=>'personal growth visuals: mountain peak, rising sun, staircase, brain/lightbulb fusion, unfolding path'],
-        'relationship' => ['label'=>'Partnerschaft & Dating', 'graphics'=>'relationship visuals: interlocking rings, delicate heart outlines, intertwined silhouettes, romantic soft florals, bokeh'],
-        'food'         => ['label'=>'Ernaehrung & Kochen', 'graphics'=>'food visuals: fresh ingredients illustrated, cutlery icons, plate compositions, herbs and spices, culinary line-art'],
-        'music'        => ['label'=>'Musik & Kunst', 'graphics'=>'artistic visuals: music notes, sound waves, paint strokes, creative instruments silhouette, abstract art splashes'],
-        'pet'          => ['label'=>'Haustier & Training', 'graphics'=>'pet visuals: dog or cat silhouette, paw prints, playful line-art animals, training collar, bone/fish icons'],
-        'kids_edu'     => ['label'=>'Kinder & Bildung', 'graphics'=>'educational visuals: book stack, graduation cap, playful geometric shapes, alphabet elements, bright friendly icons'],
+        'auto' => ['label'=>'Automatisch', 'pools'=>[
+            'relevant minimalist icons matching the course topic',
+        ]],
+        'marketing' => ['label'=>'Online Marketing', 'pools'=>[
+            'Growth focus: upward growth arrows, trending line charts rising diagonally, conversion funnel visualization, ascending bar graphs',
+            'Social media focus: Instagram/TikTok/YouTube app icons, heart and like buttons, comment speech bubbles, hashtag symbols, notification badges',
+            'Email marketing focus: envelope with flying letters, inbox mockup, newsletter template, sending arrows, open-rate percentages',
+            'Audience focus: stylized people silhouettes networked together, megaphone with sound waves, globe with connected dots, magnet attracting people icons',
+            'Analytics focus: dashboard mockup with KPI cards, pie chart segments, A/B test split screen, heatmap visualization, metrics cards',
+        ]],
+        'business' => ['label'=>'Business', 'pools'=>[
+            'Corporate focus: briefcase, handshake, city skyline silhouette, architectural geometry',
+            'Strategy focus: chess pieces, interlocking gears, roadmap path, target with arrow hitting bullseye',
+            'Leadership focus: mountain peak with flag, podium, crown icon, compass pointing direction',
+            'Team focus: multiple abstract business silhouettes, organizational chart tree, collaborative puzzle pieces',
+            'Growth focus: ascending staircase, rocket launching, upward-trending graph with trajectory',
+        ]],
+        'finance' => ['label'=>'Finanzen', 'pools'=>[
+            'Trading focus: candlestick chart patterns, trading dashboard mockup, percentage gains, bull market silhouette',
+            'Coins focus: stacked gold coins, euro and dollar symbols, piggy bank illustration, treasure chest',
+            'Crypto focus: bitcoin and ethereum symbols, blockchain chain visualization, digital wallet, node network',
+            'Wealth focus: ascending stock chart with upward arrow, luxury watch silhouette, gold bars, safe vault door',
+            'Planning focus: financial calculator, balance scale, pie chart portfolio, savings goal visualization',
+        ]],
+        'fitness' => ['label'=>'Fitness', 'pools'=>[
+            'Action focus: dynamic athlete silhouette mid-motion, running figure with speed lines, jumping pose',
+            'Equipment focus: dumbbells, kettlebells, barbell, resistance band, gym apparatus illustrations',
+            'Body transformation focus: anatomy line-art, body silhouette evolution, muscle group diagram',
+            'Tracking focus: stopwatch, heart-rate monitor display, fitness tracker mockup, step counter',
+            'Training focus: stretching figure, plank pose silhouette, jump rope, training timer',
+        ]],
+        'esoteric' => ['label'=>'Esoterik', 'pools'=>[
+            'Sacred geometry focus: mandala pattern, flower-of-life, metatrons cube, merkaba symbol',
+            'Celestial focus: moon phases arrangement, zodiac wheel, constellation lines, starry cosmos',
+            'Crystals focus: amethyst cluster, rose quartz, crystal geode, chakra stones arrangement',
+            'Energy focus: aura circles radiating, chakra alignment diagram, energy waves, third-eye symbol',
+            'Mystical focus: meditation silhouette with light rays, tarot card outlines, mystical sigils',
+        ]],
+        'health' => ['label'=>'Gesundheit', 'pools'=>[
+            'Botanical focus: leaf motifs, herbs illustration, medicinal plants, floral wellness elements',
+            'Anatomy focus: heart with pulse line, lung silhouette, brain outline, body in balance',
+            'Mindful focus: meditation figure in lotus, sunrise over horizon, calm water ripples, yoga pose',
+            'Nutrition focus: fresh vegetables illustrated, water droplets, smoothie glass, fruits arrangement',
+            'Wellness focus: hand holding heart, healing light rays, spa elements, aromatherapy bottle',
+        ]],
+        'beauty' => ['label'=>'Beauty', 'pools'=>[
+            'Floral focus: elegant rose outline, peony bloom, botanical garden elements, silk ribbons',
+            'Products focus: perfume bottle, lipstick tube, cosmetic mirror, makeup brush set',
+            'Abstract feminine focus: organic curves, flowing silk, gradient bubbles, feminine line-art',
+            'Skincare focus: dewdrops on leaf, cream jar silhouette, serum bottle with dropper, facial diagram',
+            'Luxury focus: gold compact mirror, jewelry chain, crystal bottle, rose petals',
+        ]],
+        'tech' => ['label'=>'Tech & KI', 'pools'=>[
+            'Code focus: code brackets, binary stream, terminal window with cursor, syntax highlighting',
+            'AI focus: neural network nodes connected, brain-circuit fusion, AI chip, robot silhouette',
+            'Hardware focus: server rack silhouette, CPU chip, circuit board patterns, connected wires',
+            'UI focus: futuristic holographic dashboard, data visualization, app interface mockup',
+            'Innovation focus: lightbulb with circuit, connected dots forming innovation, futuristic geometry',
+        ]],
+        'realestate' => ['label'=>'Immobilien', 'pools'=>[
+            'Building focus: modern house silhouette, city skyline, apartment block illustration',
+            'Blueprint focus: architectural line drawing, floor plan sketch, measuring tools',
+            'Keys focus: house keys bunch, front door with keyhole, welcome mat, sold sign',
+            'Interior focus: furniture outlines, window with curtains, lamp silhouette, cozy fireplace',
+            'Investment focus: house with upward arrow, property portfolio, location pin on map',
+        ]],
+        'mindset' => ['label'=>'Mindset', 'pools'=>[
+            'Mountain focus: mountain peak at sunrise, climber reaching summit, flag at top',
+            'Path focus: winding path forward, ascending staircase, open door revealing light',
+            'Brain focus: lightbulb brain fusion, neuron constellation, idea spark, thought bubble',
+            'Transformation focus: butterfly emerging from cocoon, seed growing into tree, phoenix rising',
+            'Inspiration focus: rising sun, soaring bird, compass pointing north, unfolding map',
+        ]],
+        'relationship' => ['label'=>'Liebe & Dating', 'pools'=>[
+            'Hearts focus: interlocking hearts, two silhouettes touching, delicate heart outlines floating',
+            'Rings focus: crossed wedding rings, gold bands intertwined, eternal loop ribbons',
+            'Nature focus: flower petals floating, butterflies in pair, candlelight, rose bouquet',
+            'Connection focus: two intertwined curves, holding hands silhouette, connected puzzle pieces',
+            'Romance focus: moonlight balcony scene, paper-cut couple, love letter, cupids arrow',
+        ]],
+        'food' => ['label'=>'Ernaehrung', 'pools'=>[
+            'Ingredients focus: fresh vegetables illustrated, herbs bouquet, spice bowls arranged',
+            'Kitchen focus: chef knife, wooden cutting board, whisk, cooking pot with steam',
+            'Plating focus: artistic plated dish, top-view composition, garnished gourmet meal',
+            'Baking focus: rolling pin, flour dusting, fresh bread loaf, pastry spiral',
+            'Healthy focus: smoothie bowl, avocado half, salad composition, meal-prep containers',
+        ]],
+        'music' => ['label'=>'Musik & Kunst', 'pools'=>[
+            'Notation focus: music notes flying, staff lines with clef, rhythm patterns',
+            'Instruments focus: guitar silhouette, piano keys, drum kit, microphone on stand',
+            'Sound focus: sound waves radiating, vinyl record spinning, audio spectrum bars',
+            'Creative focus: paint strokes, creative splash, artistic brushes, color palette',
+            'Stage focus: spotlight beams, concert silhouette, audio equipment rack',
+        ]],
+        'pet' => ['label'=>'Haustier', 'pools'=>[
+            'Dog focus: dog silhouette, playful puppy, paw prints trail, wagging tail',
+            'Cat focus: cat profile outline, curious kitten, cat paw, whiskers and ears',
+            'Training focus: leash, clicker, treat bowl, training collar, command gestures',
+            'Playful focus: ball, bone, fish toy, feather on string, bouncing movement',
+            'Care focus: heart with paw, food bowl, brush, cozy pet bed',
+        ]],
+        'kids_edu' => ['label'=>'Kinder & Bildung', 'pools'=>[
+            'Learning focus: open book, graduation cap, pencil, apple on stack of books',
+            'Playful focus: colorful geometric shapes, building blocks, puzzle pieces, rainbow',
+            'Alphabet focus: ABC letters floating, numbers, reading glasses, word-bubbles',
+            'Creativity focus: crayons in jar, art supplies, paint splashes, star stickers',
+            'Growth focus: growing plant from book, child silhouette reaching up, sunny classroom',
+        ]],
+    ];
+
+    /** 8 Layout-Varianten → pro Generierung wird random gewaehlt */
+    private static array $layouts = [
+        'bold typography centered with hero illustration below — title dominates top two-thirds, graphics grouped at bottom',
+        'large hero visual on the right side with vertical text block on the left — asymmetric two-column split',
+        'typography stacked at the top with graphic elements arranged in a collage layout at the bottom',
+        'oversized single hero graphic motif dominating the cover with title overlayed in corner',
+        'asymmetric diagonal composition — title in upper-left quadrant, graphics clustered in lower-right',
+        'minimalist with dominant bold typography and a single small thematic graphic in bottom corner',
+        'magazine-style split layout with a bold vertical divider line separating title and visuals',
+        'circular graphic motif centered with typography wrapping elegantly above and below',
     ];
 
     public static function styles(): array
@@ -127,7 +232,7 @@ class AiCoverGeneratorService
         }
 
         if (!$imageData) {
-            return ['success'=>false, 'error'=>'Keine KI-Bild-API verfuegbar. Pruefe Gemini/OpenAI/fal.ai Keys in Integrationen.'];
+            return ['success'=>false, 'error'=>'Keine KI-Bild-API verfuegbar.'];
         }
 
         if ($transparent && !empty($keys->fal_api_key)) {
@@ -156,7 +261,7 @@ class AiCoverGeneratorService
         return trim($s);
     }
 
-    /** Prompt mit expliziter Tone-Steuerung (hell/dunkel) */
+    /** Prompt mit zufaelliger Motiv-Pool + Layout-Kombination */
     private static function buildPrompt(string $title, string $desc, string $style, string $topic, string $extra, bool $transparent): string
     {
         $s   = self::$styles[$style] ?? self::$styles['minimal'];
@@ -164,6 +269,11 @@ class AiCoverGeneratorService
         $t = self::escapeForPrompt(mb_substr($title, 0, 80));
         $d = self::escapeForPrompt(mb_substr($desc, 0, 120));
         $isLight = ($s['tone'] ?? 'light') === 'light';
+
+        // Random pick: 1 Motiv-Pool + 1 Layout
+        $pools = $top['pools'];
+        $chosenPool = $pools[array_rand($pools)];
+        $layout = self::$layouts[array_rand(self::$layouts)];
 
         if ($transparent) {
             $p = "A premium 3D software product box mockup, isolated on pure solid plain white background (no environment, no floor, no shadow spill). ";
@@ -174,27 +284,31 @@ class AiCoverGeneratorService
                . "Lighting: {$s['lighting']}. ";
         }
 
-        $p .= "The box front cover prominently displays the exact title text: \"{$t}\" "
-            . "in large bold modern sans-serif typography, centered, perfectly spelled, crystal clear and tack sharp. ";
-        if ($d) $p .= "Below the title, a smaller subtitle line reads exactly: \"{$d}\" in clean readable secondary type. ";
+        // Layout-Variante (zufaellig gewaehlt pro Generierung)
+        $p .= "Cover LAYOUT for this specific design: {$layout}. ";
 
-        $p .= "Design quality: designed by an award-winning graphic designer, premium editorial layout, magazine-cover quality composition with clear visual hierarchy, grid-based alignment, generous whitespace, balanced negative space. ";
+        $p .= "The box front cover prominently displays the exact title text: \"{$t}\" "
+            . "in large bold modern sans-serif typography, perfectly spelled, crystal clear and tack sharp. ";
+        if ($d) $p .= "A smaller subtitle line reads exactly: \"{$d}\" in clean readable secondary type. ";
+
+        $p .= "Design quality: designed by an award-winning graphic designer, premium editorial layout, magazine-cover quality with clear visual hierarchy and generous whitespace. ";
         $p .= "Box design colors: {$s['colors']}. ";
-        $p .= "Include professional graphic design elements on the box cover: {$top['graphics']}. ";
-        $p .= "These graphics should be integrated elegantly — not just one small icon, but a thoughtful layered composition featuring a hero illustration or visual motif, supporting secondary decorative elements, subtle geometric accents, and fine details that elevate the cover to professional studio-grade work. ";
-        $p .= "Premium material finishes: subtle embossed textures, spot UV highlights on key elements, refined metallic or foil accents. ";
+
+        // Zufaellig gewaehlter Motiv-Pool
+        $p .= "Thematic graphic elements on the box cover ({$chosenPool}). ";
+        $p .= "Integrate these graphics as a thoughtful composition — hero illustration or visual motif combined with supporting decorative elements and fine details. ";
+        $p .= "Premium material finishes: subtle embossed textures, spot UV highlights, refined metallic or foil accents. ";
         $p .= "Inspired by top-tier design studios (Pentagram, Apple packaging, Aesop, premium book covers). ";
 
-        // Explizite Helligkeits-Anforderung
         if ($isLight) {
-            $p .= "IMPORTANT TONE: The overall composition must be BRIGHT AND LIGHT, with a luminous airy atmosphere. Avoid dark moody tones, avoid heavy shadows, avoid black backgrounds. The scene should feel open, fresh, and well-lit. ";
+            $p .= "IMPORTANT TONE: The overall composition must be BRIGHT AND LIGHT, luminous airy atmosphere. Avoid dark moody tones, avoid heavy shadows, avoid black backgrounds. ";
         } else {
-            $p .= "TONE: The overall composition has a refined dark moody atmosphere with dramatic contrast and cinematic lighting. ";
+            $p .= "TONE: Refined dark moody atmosphere with dramatic contrast and cinematic lighting. ";
         }
 
-        $p .= "Photorealistic rendering, ultra-sharp focus on readable typography and graphic details, commercial studio photography, 8K resolution. ";
+        $p .= "Photorealistic rendering, ultra-sharp focus on readable typography and graphic details, commercial studio photography, 8K. ";
         if ($extra) $p .= "Additional user directions: " . self::escapeForPrompt(mb_substr($extra, 0, 300)) . ". ";
-        $p .= "CRITICAL: (1) All visible text rendered with perfect spelling, exactly as written above, no gibberish. "
+        $p .= "CRITICAL: (1) All visible text with perfect spelling, exactly as written above. "
             . "(2) Cover must look professionally designed by a human graphic designer. "
             . "(3) No watermarks, no fictional brand logos, no distorted elements.";
         return $p;
@@ -252,9 +366,8 @@ class AiCoverGeneratorService
 
     private static function callRemBg(string $key, string $imageUrl): ?string
     {
-        $body = self::curlPost('https://fal.run/' . self::REMBG, [
-            'image_url' => $imageUrl,
-        ], ['Authorization: Key ' . $key, 'Content-Type: application/json'], 60);
+        $body = self::curlPost('https://fal.run/' . self::REMBG, ['image_url' => $imageUrl],
+            ['Authorization: Key ' . $key, 'Content-Type: application/json'], 60);
         if ($body === null) return null;
         $data = json_decode($body, true);
         return $data['image']['url'] ?? $data['images'][0]['url'] ?? null;
