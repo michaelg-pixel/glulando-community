@@ -1,8 +1,9 @@
 /**
- * community-cta-render.js v2.0
- * v2.0: + 8 Button-Design-Presets (via cta.style) + Position nach Bild + full-width
- * v1.0: Rendert CTA-Buttons aus post.cta (server-seitig gating'd)
- * Server liefert post.cta.founder NUR an Founder-User.
+ * community-cta-render.js v2.1
+ * v2.1: Fix Position - CTA immer direkt vor .cf-card-stats (=ganz unten, nach Bild)
+ *         war vorher nach .cf-card-media, das existiert aber nicht immer (image_url-Variante)
+ * v2.0: + 8 Button-Design-Presets + full-width
+ * v1.0: Initial
  */
 (function(){
 'use strict';
@@ -12,31 +13,19 @@ s.textContent=
  '.ccr-wrap{display:flex;flex-direction:column;gap:8px;padding:12px 16px 4px}'+
  '.ccr-btn{width:100%;box-sizing:border-box;display:flex;align-items:center;justify-content:center;gap:8px;padding:14px 18px;border-radius:12px;font-size:15px;font-weight:700;text-decoration:none;cursor:pointer;border:none;font-family:inherit;text-align:center;transition:transform .15s,box-shadow .2s;letter-spacing:.01em}'+
  '.ccr-btn:hover{transform:translateY(-1px);box-shadow:0 6px 16px rgba(0,0,0,.15)}'+
-
- /* === 8 PRESETS === */
- /* 1: classic (default primary grün) */
  '.ccr-btn.style-classic{background:linear-gradient(135deg,var(--primary,#1a9e7a),#0d6b52);color:#fff}'+
- /* 2: sunset (orange-rot Gradient) */
  '.ccr-btn.style-sunset{background:linear-gradient(135deg,#f97316,#ef4444);color:#fff;box-shadow:0 4px 14px rgba(239,68,68,.3)}'+
- /* 3: purple-glow (neon-purple Pulse) */
  '@keyframes ccr-purple{0%,100%{box-shadow:0 0 0 0 rgba(139,92,246,.5)}50%{box-shadow:0 0 22px 6px rgba(139,92,246,.55)}}'+
  '.ccr-btn.style-purple{background:linear-gradient(135deg,#7c3aed,#ec4899);color:#fff;animation:ccr-purple 2.4s ease-in-out infinite}'+
- /* 4: gold (luxury Gold) */
  '.ccr-btn.style-gold{background:linear-gradient(135deg,#f59e0b 0%,#fbbf24 50%,#f59e0b 100%);color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.2);box-shadow:0 4px 14px rgba(245,158,11,.45)}'+
- /* 5: dark (schwarz mit Akzent) */
  '.ccr-btn.style-dark{background:#111827;color:#fff;border:1.5px solid #374151}'+
  '.ccr-btn.style-dark:hover{background:#1f2937;border-color:var(--primary,#1a9e7a)}'+
- /* 6: outline (minimal, transparenter Border) */
  '.ccr-btn.style-outline{background:transparent;color:var(--primary,#1a9e7a);border:2px solid var(--primary,#1a9e7a)}'+
  '.ccr-btn.style-outline:hover{background:var(--primary,#1a9e7a);color:#fff}'+
- /* 7: fire (animierter Orange-Shine) */
  '@keyframes ccr-fire{0%{background-position:0% 50%}100%{background-position:200% 50%}}'+
  '.ccr-btn.style-fire{background:linear-gradient(110deg,#dc2626,#f97316,#fbbf24,#f97316,#dc2626);background-size:200% 100%;color:#fff;animation:ccr-fire 3s linear infinite;font-weight:800}'+
- /* 8: neon (cyan leuchtend) */
  '@keyframes ccr-neon{0%,100%{box-shadow:0 0 5px #06b6d4,0 0 18px rgba(6,182,212,.5),inset 0 0 8px rgba(6,182,212,.3)}50%{box-shadow:0 0 10px #06b6d4,0 0 26px rgba(6,182,212,.7),inset 0 0 12px rgba(6,182,212,.4)}}'+
  '.ccr-btn.style-neon{background:#0f172a;color:#06b6d4;border:1.5px solid #06b6d4;animation:ccr-neon 2s ease-in-out infinite;text-shadow:0 0 6px rgba(6,182,212,.6)}'+
-
- /* Founder-Button bleibt weiterhin lila separat */
  '.ccr-btn.founder{background:linear-gradient(135deg,#6366f1,#8b5cf6);color:#fff}'+
  '.ccr-btn.founder::before{content:"\ud83d\udc8e";margin-right:2px}'+
  '@media(max-width:640px){.ccr-wrap{padding:8px 12px 4px}.ccr-btn{padding:12px 14px;font-size:14px}}';
@@ -57,14 +46,18 @@ function renderCtaFor(card,cta){
   html+='<a class="ccr-btn founder" href="'+esc(cta.founder.url)+'" target="_blank" rel="noopener" data-ccr-track="founder">'+esc(cta.founder.text||'Bestandskunden')+'</a>';
  }
  html+='</div>';
- // v2.0: NACH dem Bild einfuegen (falls vorhanden), sonst nach content
- var media = card.querySelector('.cf-card-media');
- var content = card.querySelector('.cf-card-content, .post-content');
- var anchor = media || content;
- if(anchor && anchor.parentNode){
-  var wrap=document.createElement('div');wrap.innerHTML=html;
-  anchor.parentNode.insertBefore(wrap.firstChild, anchor.nextSibling);
+ var wrap=document.createElement('div');wrap.innerHTML=html;
+ var el = wrap.firstChild;
+ // v2.1: IMMER direkt vor .cf-card-stats einfuegen = garantiert ganz unten nach Bild
+ var stats = card.querySelector('.cf-card-stats');
+ var actions = card.querySelector('.cf-card-actions');
+ var anchorBefore = stats || actions;
+ if (anchorBefore && anchorBefore.parentNode) {
+  anchorBefore.parentNode.insertBefore(el, anchorBefore);
+  return;
  }
+ // Fallback: am Ende der Card anhaengen
+ card.appendChild(el);
 }
 
 var _ctaCache={};
