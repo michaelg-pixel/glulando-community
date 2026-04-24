@@ -1,12 +1,11 @@
 <?php
 /**
- * glulando.de — Post Controller v4.2
- * v4.2: + Scarcity aus metadata.scarcity in Feed/Show/Create/Bookmarks ausliefern
- * v4.1.1: Hotfix - resolveCta() gab faelschlicherweise $cta statt $out zurueck
- * v4.1: Fallback salespage_url fuer verknuepfte Kurse/Webinare/VSL/Coaching
- * v4.0: + metadata.cta Handling (Primaer + Founder-Gating)
- * v3.9: + PremiumContentGuard in create()
- * v3.8: Feed sortiert nach last_activity_at DESC
+ * glulando.de — Post Controller v4.3
+ * v4.3: resolveCta() reicht metadata.cta.style an Frontend (8 Design-Varianten)
+ * v4.2: + Scarcity aus metadata.scarcity
+ * v4.1.1: Hotfix resolveCta() return
+ * v4.1: Fallback salespage_url
+ * v4.0: + metadata.cta Handling (Founder-Gating)
  */
 
 namespace Glulando\Controllers;
@@ -52,12 +51,14 @@ class PostController
         return strtotime($u->created_at) <= strtotime($webapp->founder_cutoff_date);
     }
 
+    /* v4.3: + style (aus metadata.cta.style) */
     private function resolveCta($metadataRaw, bool $isFounder): ?array
     {
         if (!$metadataRaw) return null;
         $m = is_array($metadataRaw) ? $metadataRaw : json_decode($metadataRaw, true);
         if (!is_array($m) || empty($m['cta'])) return null;
         $cta = $m['cta']; $out = [];
+        if (!empty($cta['style'])) $out['style'] = (string)$cta['style'];
         if (!empty($cta['primary']['url'])) {
             $out['primary'] = ['url' => (string)$cta['primary']['url'], 'text' => (string)($cta['primary']['text'] ?? 'Jetzt sichern')];
         }
@@ -67,7 +68,6 @@ class PostController
         return $out ?: null;
     }
 
-    /* v4.2: Scarcity aus metadata.scarcity auslesen (expires_at absolut) */
     private function resolveScarcity($metadataRaw): ?array
     {
         if (!$metadataRaw) return null;
