@@ -1,11 +1,12 @@
 <?php
 /**
- * glulando.de — Course Launch Hub Controller v1.0
+ * glulando.de — Course Launch Hub Controller v1.1
+ * v1.1: + E-Mail-Launch-Sequenz (action:'email_sequence', triggert API-Call)
  *
  * Liefert nach Kurs-Erstellung alle Daten fuer den Launch-Hub:
  *  - Kurs-Stats (Lektionen, Dauer, Titel)
  *  - Salespage/Thankyou IDs + Slugs
- *  - Feature-Gating (page_builder, funnel_builder, email_sequences)
+ *  - Feature-Gating (page_builder, funnel_builder)
  *
  * Gating-Regel:
  *  - Feature aktiv              -> action_url zu direktem Feature-Aufruf
@@ -80,6 +81,15 @@ class CourseLaunchHubController
         $pageBuilder   = $this->getFeatureGate('page_builder', $wid, $uid);
         $funnelBuilder = $this->getFeatureGate('funnel_builder', $wid, $uid);
 
+        // Gibt es schon eine Launch-Sequenz fuer diesen Kurs?
+        $seqExists = $this->db->queryOne(
+            "SELECT id FROM email_sequences
+             WHERE webapp_id = ? AND trigger_type = 'course_enrolled'
+               AND JSON_EXTRACT(trigger_config, '$.course_id') = ?
+             LIMIT 1",
+            [$wid, $courseId]
+        );
+
         // Action-Karten zusammenstellen
         $actions = [];
 
@@ -115,7 +125,20 @@ class CourseLaunchHubController
             );
         }
 
-        // 4) Launch-Funnel erstellen (funnel_builder benoetigt)
+        // 4) v1.1: Launch-E-Mail-Sequenz (5 Mails nach Kauf)
+        $actions[] = [
+            'key'      => 'email_sequence',
+            'icon'     => '📧',
+            'title'    => $seqExists ? 'Launch-Mails ansehen' : 'Launch-Mails erstellen',
+            'subtitle' => $seqExists ? '5 Mails bereits bereit' : 'KI erstellt 5 Mails fuer dich',
+            'action'   => 'email_sequence',
+            'url'      => '/api/v1/admin/course-coach/email-sequence/generate',
+            'course_id' => $courseId,
+            'enabled'  => true,
+            'locked'   => false,
+        ];
+
+        // 5) Launch-Funnel erstellen (funnel_builder benoetigt)
         $actions[] = $this->buildGatedAction(
             'create_funnel', '🚀', 'Launch-Funnel erstellen',
             'Opt-in + Sales + Upsell automatisiert',
@@ -132,6 +155,7 @@ class CourseLaunchHubController
                 'lessons'      => $lessonCount,
                 'duration_min' => $durationMin,
                 'has_sales'    => !empty($course->salespage_id),
+                'has_email_sequence' => !empty($seqExists),
             ],
             'salespage_slug' => $spSlug,
             'thankyou_slug'  => $tySlug,
