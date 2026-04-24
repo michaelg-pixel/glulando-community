@@ -1,8 +1,8 @@
 /**
- * admin-community-calendar-scarcity.js v1.1
- * v1.1: + externer CTA-Link (z.B. Digistore) mit Button-Text (Vorrang vor Verknuepfung)
- * v1.0: Verknappungs-Felder (Text + Dauer in Stunden)
- * Patcht das Post-Kalender-Modal, nicht-invasiv via MutationObserver.
+ * admin-community-calendar-scarcity.js v1.2
+ * v1.2: + CTA-Style-Picker mit 8 Design-Varianten (classic/sunset/purple/gold/dark/outline/fire/neon)
+ * v1.1: + externer CTA-Link (Digistore)
+ * v1.0: Verknappungs-Felder
  */
 (function(){
 'use strict';
@@ -21,8 +21,44 @@ s.textContent =
  '#accs-cta .accs-head,#accs-wrap .accs-head{display:flex;align-items:center;gap:6px;font-size:13px;font-weight:600}' +
  '#accs-cta .accs-switch,#accs-wrap .accs-switch{margin-left:auto;font-size:11px;color:var(--text-muted);cursor:pointer;user-select:none}' +
  '#accs-cta input.form-input,#accs-wrap input.form-input{border-radius:10px}' +
- '#accs-cta .accs-hint,#accs-wrap .accs-hint{font-size:11px;color:var(--text-muted);margin-top:6px}';
+ '#accs-cta .accs-hint,#accs-wrap .accs-hint{font-size:11px;color:var(--text-muted);margin-top:6px}' +
+ /* Style-Picker */
+ '.accs-styles{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:10px}' +
+ '.accs-style{padding:10px 8px;border-radius:10px;font-size:11px;font-weight:700;text-align:center;cursor:pointer;border:2px solid transparent;transition:transform .1s;color:#fff;min-height:36px;display:flex;align-items:center;justify-content:center;line-height:1}' +
+ '.accs-style:hover{transform:translateY(-1px)}' +
+ '.accs-style.active{border-color:#111827;box-shadow:0 0 0 2px #fff,0 0 0 4px #111827}' +
+ '.sp-classic{background:linear-gradient(135deg,#1a9e7a,#0d6b52)}' +
+ '.sp-sunset{background:linear-gradient(135deg,#f97316,#ef4444)}' +
+ '.sp-purple{background:linear-gradient(135deg,#7c3aed,#ec4899)}' +
+ '.sp-gold{background:linear-gradient(135deg,#f59e0b,#fbbf24,#f59e0b)}' +
+ '.sp-dark{background:#111827;border:1px solid #374151}' +
+ '.sp-outline{background:transparent;color:#1a9e7a !important;border:2px solid #1a9e7a}' +
+ '.sp-fire{background:linear-gradient(110deg,#dc2626,#f97316,#fbbf24);background-size:200% 100%;animation:accs-fire 3s linear infinite}' +
+ '@keyframes accs-fire{0%{background-position:0% 50%}100%{background-position:200% 50%}}' +
+ '.sp-neon{background:#0f172a;color:#06b6d4 !important;border:1.5px solid #06b6d4;text-shadow:0 0 4px rgba(6,182,212,.6)}' +
+ '@media(max-width:640px){.accs-styles{grid-template-columns:repeat(2,1fr)}}';
 document.head.appendChild(s);
+
+var STYLES = [
+    {key:'classic', label:'Classic', cls:'sp-classic'},
+    {key:'sunset', label:'Sunset', cls:'sp-sunset'},
+    {key:'purple', label:'Purple Glow', cls:'sp-purple'},
+    {key:'gold', label:'Gold', cls:'sp-gold'},
+    {key:'dark', label:'Dark', cls:'sp-dark'},
+    {key:'outline', label:'Outline', cls:'sp-outline'},
+    {key:'fire', label:'Fire', cls:'sp-fire'},
+    {key:'neon', label:'Neon', cls:'sp-neon'}
+];
+
+function stylePickerHtml(selected){
+    var html = '<label style="margin-top:10px">Button-Design</label><div class="accs-styles" id="accs-style-picker">';
+    STYLES.forEach(function(s){
+        var active = s.key === selected ? ' active' : '';
+        html += '<div class="accs-style '+s.cls+active+'" data-style="'+s.key+'">'+s.label+'</div>';
+    });
+    html += '</div>';
+    return html;
+}
 
 function ctaTemplate(){
     return '<div class="accs-head">\uD83D\uDD17 Externer Link (z.B. Digistore) <span class="accs-switch" id="accs-cta-toggle">+ hinzuf\u00FCgen</span></div>' +
@@ -31,7 +67,9 @@ function ctaTemplate(){
           '<div><label>Link (URL)</label><input class="form-input" id="accs-cta-url" placeholder="https://www.digistore24.com/product/685858" maxlength="500"></div>' +
           '<div><label>Button-Text</label><input class="form-input" id="accs-cta-text" placeholder="Jetzt kaufen" maxlength="80"></div>' +
         '</div>' +
-        '<div class="accs-hint">Wenn gesetzt, hat dieser Link Vorrang vor der Inhalt-Verkn\u00FCpfung \u2014 der Button f\u00FChrt zum externen Checkout.</div>' +
+        stylePickerHtml('classic') +
+        '<input type="hidden" id="accs-cta-style" value="classic">' +
+        '<div class="accs-hint">Vorrang vor der Inhalt-Verkn\u00FCpfung. W\u00E4hle ein Design f\u00FCr den Button.</div>' +
       '</div>';
 }
 function scTemplate(){
@@ -41,7 +79,7 @@ function scTemplate(){
           '<div><label>Hinweis-Text</label><input class="form-input" id="accs-text" placeholder="z.B. Nur heute verf\u00FCgbar \u2014 50% Rabatt" maxlength="120"></div>' +
           '<div><label>Dauer (Stunden)</label><input class="form-input" id="accs-hours" type="number" min="1" max="720" placeholder="24"></div>' +
         '</div>' +
-        '<div class="accs-hint">Button glow \u00FCber die Dauer \u2014 danach automatisch deaktiviert.</div>' +
+        '<div class="accs-hint">Countdown \u00FCber dem Button \u2014 danach automatisch deaktiviert.</div>' +
       '</div>';
 }
 
@@ -52,18 +90,23 @@ function inject() {
     if (!badge) return;
     modal.dataset.accsInjected = '1';
 
-    // CTA-Sektion (immer sichtbar) direkt unter Verknuepfung
     var cta = document.createElement('div'); cta.id='accs-cta'; cta.innerHTML = ctaTemplate();
     badge.parentNode.insertBefore(cta, badge.nextSibling);
-    // Scarcity-Sektion darunter
     var sc = document.createElement('div'); sc.id='accs-wrap'; sc.innerHTML = scTemplate();
     cta.parentNode.insertBefore(sc, cta.nextSibling);
 
-    // Toggles
     cta.querySelector('#accs-cta-toggle').onclick = function(){ toggleBody(cta, '.accs-cta-body', this); };
     sc.querySelector('#accs-toggle').onclick = function(){ toggleBody(sc, '.accs-body', this); };
 
-    // Scarcity nur sinnvoll wenn etwas verknuepft ODER CTA-URL gesetzt
+    // Style-Picker: Klick auf Chip
+    cta.querySelector('#accs-style-picker').addEventListener('click', function(e){
+        var chip = e.target.closest('.accs-style');
+        if (!chip) return;
+        cta.querySelectorAll('.accs-style').forEach(function(c){ c.classList.remove('active'); });
+        chip.classList.add('active');
+        cta.querySelector('#accs-cta-style').value = chip.dataset.style;
+    });
+
     function refreshVisibility() {
         var hasLinked = badge.style.display !== 'none';
         var hasCta = (cta.querySelector('#accs-cta-url').value || '').trim() !== '';
@@ -83,9 +126,16 @@ function toggleBody(root, selector, btn) {
     body.style.display = hidden ? 'block' : 'none';
     btn.textContent = hidden ? '\u2212 ausblenden' : '+ hinzuf\u00FCgen';
     if (hidden === false) {
-        // zuklappen -> Felder leeren
-        root.querySelectorAll('input').forEach(function(i){ i.value=''; });
+        root.querySelectorAll('input:not([type=hidden])').forEach(function(i){ i.value=''; });
     }
+}
+
+function setStylePicker(cta, styleKey) {
+    styleKey = styleKey || 'classic';
+    cta.querySelector('#accs-cta-style').value = styleKey;
+    cta.querySelectorAll('.accs-style').forEach(function(c){
+        c.classList.toggle('active', c.dataset.style === styleKey);
+    });
 }
 
 function hookOpen(modal, sc, cta) {
@@ -103,6 +153,7 @@ function hookOpen(modal, sc, cta) {
                 sc.querySelector('#accs-toggle').textContent = '+ hinzuf\u00FCgen';
                 cta.querySelector('.accs-cta-body').style.display = 'none';
                 cta.querySelector('#accs-cta-toggle').textContent = '+ hinzuf\u00FCgen';
+                setStylePicker(cta, 'classic');
                 return;
             }
             var postId = _currentEditId();
@@ -119,6 +170,7 @@ function hookOpen(modal, sc, cta) {
                 cta.querySelector('#accs-cta-text').value = cached.cta_text || '';
                 cta.querySelector('.accs-cta-body').style.display = 'block';
                 cta.querySelector('#accs-cta-toggle').textContent = '\u2212 ausblenden';
+                setStylePicker(cta, cached.cta_style || 'classic');
             }
         }, 50);
     }).observe(modal, {attributes:true, attributeFilter:['style']});
@@ -156,11 +208,13 @@ function pullFields(body) {
         body.scarcity_hours = parseInt(h.value, 10) || 0;
     } else { body.scarcity_text = ''; body.scarcity_hours = 0; }
     var cu = document.getElementById('accs-cta-url'), ct = document.getElementById('accs-cta-text');
+    var cst = document.getElementById('accs-cta-style');
     var ctaWrap = document.getElementById('accs-cta');
     if (cu && ct && ctaWrap && ctaWrap.querySelector('.accs-cta-body').style.display !== 'none') {
         body.cta_url = (cu.value||'').trim();
         body.cta_text = (ct.value||'').trim();
-    } else { body.cta_url = ''; body.cta_text = ''; }
+        body.cta_style = cst ? cst.value : 'classic';
+    } else { body.cta_url = ''; body.cta_text = ''; body.cta_style = ''; }
     return body;
 }
 
