@@ -1,13 +1,12 @@
 <?php
 /**
- * glulando — Admin Generator & Wizard Routes v2.9
+ * glulando — Admin Generator & Wizard Routes v3.0
+ * v3.0: + /course-coach/launch-content/* (7-Tage-Launch-Plan in ContentFlow)
  * v2.9: + /course-coach/community-announcement/* (preview + publish)
  * v2.8: + /course-coach/email-sequence/generate — AI-Launch-Serie nach Kurs-Kauf
  * v2.7: + /course-coach/launch-hub/{id} — Wow-Hub nach Kurserstellung
  * v2.6: + /legal/open-in-builder/{type} — Legal-Seiten im Page Builder öffnen
  * v2.5: + Infographic Routes (Gemini prompt + fal.ai generate)
- * v2.4: + GET /course-queue/active
- * v2.3: + Course Batch
  */
 
 use Glulando\Controllers\ContentGeneratorController;
@@ -17,6 +16,7 @@ use Glulando\Controllers\CourseCoachController;
 use Glulando\Controllers\CourseLaunchHubController;
 use Glulando\Controllers\CourseEmailSequenceController;
 use Glulando\Controllers\CourseCommunityAnnouncementController;
+use Glulando\Controllers\CourseLaunchContentController;
 use Glulando\Controllers\NicheResearchController;
 use Glulando\Controllers\CourseProductionController;
 use Glulando\Controllers\CourseCheckoutController;
@@ -122,6 +122,8 @@ return function ($r) {
     $r->post('/course-coach/email-sequence/generate', [CourseEmailSequenceController::class, 'generate']); // v2.8
     $r->post('/course-coach/community-announcement/preview', [CourseCommunityAnnouncementController::class, 'preview']); // v2.9
     $r->post('/course-coach/community-announcement/publish', [CourseCommunityAnnouncementController::class, 'publish']); // v2.9
+    $r->post('/course-coach/launch-content/preview', [CourseLaunchContentController::class, 'preview']); // v3.0
+    $r->post('/course-coach/launch-content/schedule', [CourseLaunchContentController::class, 'schedule']); // v3.0
     $r->post('/course-wizard/chat', [CourseWizardController::class, 'chat']);
     $r->post('/course-wizard/start', [CourseWizardController::class, 'startPipeline']);
     $r->post('/course-wizard/create-pages', [CourseWizardController::class, 'createSalesPages']);
