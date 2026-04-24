@@ -1,10 +1,8 @@
 /**
- * community-post-scarcity.js v1.0
- * Verstaerkt den Salespage-CTA-Button und rendert optional einen Scarcity-Countdown.
- *  - Glow-Effekt auf allen Salespage-Buttons (ueber renderSalespageBadge gerendert)
- *  - post.scarcity = {text, expires_at, expired} -> Countdown ueber dem Button
- *  - Bei abgelaufener Scarcity: Button wird deaktiviert + "Angebot abgelaufen"
- * Quelle der Daten: post.scarcity aus /feed + /posts/{id} (Backend v4.2)
+ * community-post-scarcity.js v1.1
+ * v1.1: + CTA-Button full-width zentriert, Scarcity-Banner poliert (Icon-Shake,
+ *         Timer-Pill mit Gradient, staerkere Farben, sanfter Glow ums Banner)
+ * v1.0: Glow auf Salespage-Buttons + Countdown via post.scarcity
  */
 (function(){
 'use strict';
@@ -12,18 +10,30 @@
 if (document.getElementById('cps-css')) return;
 var s = document.createElement('style'); s.id = 'cps-css';
 s.textContent =
- '@keyframes cps-glow{0%,100%{box-shadow:0 0 0 0 rgba(59,130,246,.6),0 2px 6px rgba(59,130,246,.3)}50%{box-shadow:0 0 18px 4px rgba(139,92,246,.55),0 4px 14px rgba(59,130,246,.45)}}' +
+ /* BUTTON — full-width + zentrierter Text */
+ '@keyframes cps-glow{0%,100%{box-shadow:0 0 0 0 rgba(59,130,246,.55),0 2px 6px rgba(59,130,246,.28)}50%{box-shadow:0 0 22px 5px rgba(139,92,246,.55),0 6px 18px rgba(59,130,246,.4)}}' +
  '@keyframes cps-shine{0%{background-position:-200% 50%}100%{background-position:200% 50%}}' +
- '.cps-glow a[data-link]{position:relative;background:linear-gradient(110deg,rgba(59,130,246,.14),rgba(139,92,246,.18),rgba(59,130,246,.14))!important;background-size:200% 100%!important;border:1.5px solid rgba(139,92,246,.45)!important;animation:cps-glow 2.4s ease-in-out infinite,cps-shine 3s linear infinite;font-weight:700!important;padding:12px 22px!important;transition:transform .15s}' +
- '.cps-glow a[data-link]:hover{transform:translateY(-1px) scale(1.02)}' +
- '.cps-scarcity{margin:10px 12px 2px;padding:10px 14px;border-radius:12px;background:linear-gradient(135deg,rgba(239,68,68,.08),rgba(245,158,11,.1));border:1px solid rgba(239,68,68,.25);display:flex;align-items:center;gap:10px;font-size:13px;line-height:1.3;animation:cps-pulse 2s ease-in-out infinite}' +
- '@keyframes cps-pulse{0%,100%{border-color:rgba(239,68,68,.25)}50%{border-color:rgba(239,68,68,.55)}}' +
- '.cps-scarcity-txt{flex:1;font-weight:600;color:var(--text,#1f2937)}' +
- '.cps-scarcity-timer{font-variant-numeric:tabular-nums;font-weight:800;color:#dc2626;background:rgba(255,255,255,.65);padding:4px 10px;border-radius:8px;font-size:13px;white-space:nowrap}' +
- '.cps-expired{background:rgba(156,163,175,.15)!important;border-color:rgba(156,163,175,.35)!important;animation:none}' +
- '.cps-expired .cps-scarcity-timer{background:rgba(156,163,175,.2);color:#6b7280}' +
- '.cps-expired-btn{opacity:.55;pointer-events:none;filter:grayscale(1)}' +
- '@media(max-width:640px){.cps-scarcity{margin:8px 8px 2px;padding:8px 12px;font-size:12px}.cps-scarcity-timer{font-size:12px;padding:3px 8px}}';
+ '.cps-glow{margin:10px 12px !important;text-align:center}' +
+ '.cps-glow a[data-link]{display:flex !important;width:100% !important;align-items:center;justify-content:center;gap:8px;box-sizing:border-box;position:relative;background:linear-gradient(110deg,rgba(59,130,246,.16),rgba(139,92,246,.22),rgba(59,130,246,.16))!important;background-size:200% 100%!important;border:1.5px solid rgba(139,92,246,.5)!important;animation:cps-glow 2.4s ease-in-out infinite,cps-shine 3s linear infinite;font-weight:700!important;padding:14px 22px!important;border-radius:12px !important;transition:transform .15s;text-decoration:none}' +
+ '.cps-glow a[data-link]:hover{transform:translateY(-1px) scale(1.01)}' +
+
+ /* SCARCITY — polished look */
+ '@keyframes cps-pulse{0%,100%{border-color:#fca5a5;box-shadow:0 2px 10px rgba(239,68,68,.1)}50%{border-color:#ef4444;box-shadow:0 4px 18px rgba(239,68,68,.22)}}' +
+ '@keyframes cps-shake{0%,100%{transform:rotate(0) scale(1)}25%{transform:rotate(-10deg) scale(1.1)}75%{transform:rotate(10deg) scale(1.1)}}' +
+ '.cps-scarcity{margin:12px;padding:12px 14px;border-radius:14px;background:linear-gradient(135deg,#fef2f2 0%,#fff7ed 100%);border:1.5px solid #fca5a5;display:flex;align-items:center;gap:12px;font-size:14px;line-height:1.35;box-shadow:0 2px 10px rgba(239,68,68,.1);animation:cps-pulse 2.6s ease-in-out infinite;flex-wrap:wrap}' +
+ '.cps-scarcity-icon{font-size:22px;display:inline-block;animation:cps-shake 2.2s ease-in-out infinite;flex-shrink:0;line-height:1}' +
+ '.cps-scarcity-txt{flex:1;min-width:140px;font-weight:700;color:#991b1b;letter-spacing:-.01em}' +
+ '.cps-scarcity-timer{font-variant-numeric:tabular-nums;font-weight:800;color:#fff;background:linear-gradient(135deg,#dc2626 0%,#f97316 100%);padding:7px 14px;border-radius:10px;font-size:14px;white-space:nowrap;box-shadow:0 2px 6px rgba(220,38,38,.35);letter-spacing:.02em;flex-shrink:0}' +
+
+ /* EXPIRED — ausgegraut */
+ '.cps-expired{background:linear-gradient(135deg,#f3f4f6,#e5e7eb)!important;border-color:#d1d5db!important;animation:none;box-shadow:none!important}' +
+ '.cps-expired .cps-scarcity-icon{animation:none;opacity:.5}' +
+ '.cps-expired .cps-scarcity-txt{color:#6b7280}' +
+ '.cps-expired .cps-scarcity-timer{background:#9ca3af!important;color:#fff;box-shadow:none}' +
+ '.cps-expired-btn{opacity:.5!important;pointer-events:none!important;filter:grayscale(1);animation:none!important;border-color:#d1d5db!important;background:#f3f4f6!important}' +
+
+ /* MOBILE */
+ '@media(max-width:640px){.cps-scarcity{margin:8px;padding:10px 12px;gap:10px;font-size:13px}.cps-scarcity-icon{font-size:20px}.cps-scarcity-timer{font-size:13px;padding:6px 11px}.cps-glow{margin:8px !important}.cps-glow a[data-link]{padding:12px 18px!important;font-size:14px!important}}';
 document.head.appendChild(s);
 
 function fmtRemaining(ms) {
@@ -44,9 +54,8 @@ function parseExpiry(str) {
     return isNaN(t) ? 0 : t;
 }
 
-var _scarcity = {};  // postId -> {text, expiresMs}
+var _scarcity = {};
 
-// Feed/Show-API abfangen und scarcity cachen
 (function hook(){
     if (typeof API === 'undefined' || !API.get) { setTimeout(hook, 200); return; }
     if (API._cpsHooked) return; API._cpsHooked = true;
@@ -72,7 +81,6 @@ function apply() {
     document.querySelectorAll('.cf-card[data-post-id], .feed-post[data-post-id]').forEach(function(card){
         var id = card.dataset.postId;
         if (!id) return;
-        // Salespage-Badge finden (wird von renderSalespageBadge erzeugt, enthaelt <a data-link> mit Gradient-Background)
         var badgeWrap = Array.prototype.find.call(card.querySelectorAll('div'), function(d){
             if (d.dataset.cpsWrapped) return false;
             var a = d.querySelector('a[data-link]');
@@ -85,12 +93,11 @@ function apply() {
         var sc = _scarcity[id];
         if (!sc) return;
 
-        // Scarcity-Banner DIREKT vor dem Badge einfuegen
         var banner = document.createElement('div');
         banner.className = 'cps-scarcity';
         banner.dataset.cpsBanner = id;
         banner.dataset.cpsExpires = sc.expiresMs;
-        banner.innerHTML = '<span>\u23F3</span><span class="cps-scarcity-txt"></span><span class="cps-scarcity-timer"></span>';
+        banner.innerHTML = '<span class="cps-scarcity-icon">\u23F3</span><span class="cps-scarcity-txt"></span><span class="cps-scarcity-timer"></span>';
         banner.querySelector('.cps-scarcity-txt').textContent = sc.text;
         badgeWrap.parentNode.insertBefore(banner, badgeWrap);
         tick(banner, badgeWrap);
@@ -113,7 +120,6 @@ function tick(banner, badgeWrap) {
     var timer = setInterval(update, 1000);
 }
 
-// Neue Cards per MutationObserver (InfiniteScroll)
 var mo = new MutationObserver(function(){ apply(); });
 function boot(){ if (document.body) mo.observe(document.body, {childList:true, subtree:true}); else setTimeout(boot, 100); }
 boot();
