@@ -1,17 +1,19 @@
 <?php
 /**
- * glulando.de — Cron Runner v5.6
+ * glulando.de — Cron Runner v5.7
+ * v5.7: publishScheduledPosts nutzt buildPublishMetadata (CTA-URL + Scarcity)
+ *         + externer CTA-Link ueberschreibt interne Verknuepfung beim Auto-Publish
  * v5.6: publishScheduledPosts liefert Scarcity-Metadata + sendet Push an Members
- * v5.5: publishScheduledPosts jetzt auch minutely (Launch-Tempo fuer Post-Kalender)
- * v5.4: + SupportAiQueue (minutely, delayed Auto-Reply ~20min)
- * v5.3: + BuySignalScanner + SalesReply Queue Processing (minutely, Phase 3)
+ * v5.5: publishScheduledPosts jetzt auch minutely
+ * v5.4: + SupportAiQueue (minutely)
+ * v5.3: + BuySignalScanner + SalesReply Queue (minutely)
  * v5.2: + ApiAutoApplyService (daily)
  * v5.1: + ApiBudgetTracker (daily)
  * v5.0: + API-Suggestions Spike-Check (hourly)
  * v4.9: + API-Suggestions Scan (daily)
- * v4.8: + GroupInvite Follow-Ups (hourly) + Cleanup (daily)
- * v4.7: + SalesChatRoom Follow-Ups (minutely via runner), Cleanup (daily)
- * v4.6: + ProactiveSalesPosts (hourly), SalesReply Queue Cleanup (daily)
+ * v4.8: + GroupInvite Follow-Ups (hourly)
+ * v4.7: + SalesChatRoom Follow-Ups (minutely)
+ * v4.6: + ProactiveSalesPosts (hourly)
  * v4.5: + SpaceSeeding (minutely)
  * v4.4: + GC-Lifecycle (minutely)
  * v4.3: + GC-Autopilot (daily)
@@ -165,17 +167,19 @@ function runFunnelTrafficBilling(): void { try { $db = Database::getInstance(); 
 function runFunnelAnalysis(): void { try { $svc = new \Glulando\Services\FunnelAnalysisCronService(); $stats = $svc->run(); echo "  Funnel-Analyse: {$stats['analyzed']} analysiert, {$stats['pushed']} Alerts, {$stats['failed']} Fehler\n"; } catch (\Throwable $e) { echo "  Funnel-Analyse Error: " . $e->getMessage() . "\n"; } }
 function runBehavioralEngine(): void { try { $engine = new \Glulando\Services\BehavioralEngineService(); $stats = $engine->run(); echo "  Behavioral: {$stats['sent']} sent, {$stats['skipped']} skip, {$stats['failed']} fail\n"; } catch (\Throwable $e) { echo "  Behavioral Error: " . $e->getMessage() . "\n"; } }
 function processAutoReplyQueue(Database $db): void { processAutoReplyQueueV3($db); }
-/* v5.6: Scarcity-Metadata + Push an Members bei jedem Auto-Publish */
+/* v5.7: buildPublishMetadata (CTA + Scarcity) + CTA-URL ueberschreibt linked_type */
 function publishScheduledPosts(Database $db): void {
     $pending = $db->query("SELECT * FROM scheduled_posts WHERE status = 'scheduled' AND scheduled_at <= NOW() ORDER BY scheduled_at ASC LIMIT 50");
     if (empty($pending)) return;
     $published = 0;
     foreach ($pending as $sp) {
         try {
-            $meta = \Glulando\Controllers\ScheduledPostController::buildScarcityMetadata($sp->scarcity_text ?? null, isset($sp->scarcity_hours) ? (int)$sp->scarcity_hours : null);
+            $meta = \Glulando\Controllers\ScheduledPostController::buildPublishMetadata($sp);
+            $linkedType = !empty($sp->cta_url) ? null : ($sp->linked_type ?? null);
+            $linkedId   = !empty($sp->cta_url) ? null : ($sp->linked_id ?? null);
             $postId = $db->insert(
                 "INSERT INTO posts (webapp_id, user_id, content, media_url, media_type, image_url, likes_count, comments_count, is_pinned, linked_type, linked_id, metadata, created_at, last_activity_at) VALUES (?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?, ?, NOW(), NOW())",
-                [$sp->webapp_id, $sp->user_id, $sp->content, $sp->media_url, $sp->media_type, $sp->image_url ?? null, $sp->linked_type ?? null, $sp->linked_id ?? null, $meta]
+                [$sp->webapp_id, $sp->user_id, $sp->content, $sp->media_url, $sp->media_type, $sp->image_url ?? null, $linkedType, $linkedId, $meta]
             );
             $db->execute("UPDATE scheduled_posts SET status = 'published', published_post_id = ? WHERE id = ?", [$postId, $sp->id]);
             try { \Glulando\Controllers\ScheduledPostController::sendPublishPush((int)$sp->webapp_id, (int)$postId, (string)$sp->content); } catch (\Throwable $e) {}
