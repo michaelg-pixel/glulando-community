@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — Admin Generator & Wizard Routes v2.7
+ * glulando — Admin Generator & Wizard Routes v2.8
+ * v2.8: + /course-coach/email-sequence/generate — AI-Launch-Serie nach Kurs-Kauf
  * v2.7: + /course-coach/launch-hub/{id} — Wow-Hub nach Kurserstellung
  * v2.6: + /legal/open-in-builder/{type} — Legal-Seiten im Page Builder öffnen
  * v2.5: + Infographic Routes (Gemini prompt + fal.ai generate)
@@ -13,6 +14,7 @@ use Glulando\Controllers\CourseGeneratorController;
 use Glulando\Controllers\CourseWizardController;
 use Glulando\Controllers\CourseCoachController;
 use Glulando\Controllers\CourseLaunchHubController;
+use Glulando\Controllers\CourseEmailSequenceController;
 use Glulando\Controllers\NicheResearchController;
 use Glulando\Controllers\CourseProductionController;
 use Glulando\Controllers\CourseCheckoutController;
@@ -115,6 +117,7 @@ return function ($r) {
     $r->post('/course-coach/start', [CourseCoachController::class, 'startPipeline']);
     $r->post('/course-coach/create-pages', [CourseCoachController::class, 'createSalesPages']);
     $r->get('/course-coach/launch-hub/{id}', [CourseLaunchHubController::class, 'hub']); // v2.7
+    $r->post('/course-coach/email-sequence/generate', [CourseEmailSequenceController::class, 'generate']); // v2.8
     $r->post('/course-wizard/chat', [CourseWizardController::class, 'chat']);
     $r->post('/course-wizard/start', [CourseWizardController::class, 'startPipeline']);
     $r->post('/course-wizard/create-pages', [CourseWizardController::class, 'createSalesPages']);
