@@ -1,5 +1,6 @@
 /**
- * glulando.de — Admin Course Launch Hub v1.2
+ * glulando.de — Admin Course Launch Hub v1.3
+ * v1.3: + Announcement-Action (delegiert an window.CourseAnnouncement)
  * v1.2: + E-Mail-Sequenz-Flow — API-Call + Preview-Karte mit 5 Mails inkl. Provider-Info
  * v1.1: Code-Cleanup — sauberer State statt doppeltem Render-Override
  *
@@ -113,8 +114,18 @@
     }
 
     async function _executeAction(ctx, a, courseId) {
+        const cid = courseId || a.course_id;
         if (a.action === 'email_sequence') {
-            await _startEmailSequence(ctx, courseId || a.course_id);
+            await _startEmailSequence(ctx, cid);
+            return;
+        }
+        // v1.3: Community-Ankuendigung via separate Modul
+        if (a.action === 'announcement') {
+            if (window.CourseAnnouncement && typeof window.CourseAnnouncement.open === 'function') {
+                await window.CourseAnnouncement.open(cid, ctx);
+            } else {
+                ctx._addMessage('ai', '❌ Announcement-Modul nicht geladen.');
+            }
             return;
         }
         if (a.action === 'upgrade' && a.url) {
@@ -162,7 +173,6 @@
             ? '📧 Diese Launch-Serie existiert bereits:'
             : '✅ 5 Launch-Mails erstellt!';
 
-        // Provider-Badge
         let providerBlock = '';
         if (provider.configured && provider.direct_send) {
             providerBlock = `<div class="cl-seq-provider cl-seq-provider-ok">✓ Wird automatisch via <strong>${_esc(provider.name)}</strong> versendet</div>`;
