@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — Admin Engagement Routes v4.4
+ * glulando — Admin Engagement Routes v4.5
+ * v4.5: FIX + /community-ai/config GET+POST (Route fehlte — Controller existiert seit v2.x)
  * v4.4: + agents/{id}/generate-portrait (fal.ai avatar upgrade)
  * v4.3: + bulk-generate-experts route
  * v4.2: + create-expert route
@@ -54,6 +55,10 @@ return function ($r) {
     $r->patch('/fake-members/{id}', [FakeMemberController::class, 'update']);
     $r->patch('/fake-members/{id}/toggle', [FakeMemberController::class, 'toggle']);
     $r->delete('/fake-members/{id}', [FakeMemberController::class, 'destroy']);
+
+    // v4.5: Community AI — Global Config (Reply-Agent, Stil, Ton)
+    $r->get('/community-ai/config', [CommunityAiController::class, 'getConfig']);
+    $r->post('/community-ai/config', [CommunityAiController::class, 'saveConfig']);
 
     // Community AutoPost — static routes BEFORE wildcards!
     $r->get('/community-autopost/config', [CommunityAutoPostController::class, 'getConfig']);
