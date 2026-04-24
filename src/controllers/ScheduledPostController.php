@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Scheduled Post Controller v2.6
+ * glulando.de — Scheduled Post Controller v2.6.1
+ * v2.6.1: Fix sendPublishPush - user_community_memberships hat kein status-Feld
  * v2.6: + Scarcity (Countdown nach Publish) + Push beim Publish via publishNow
  * v2.5: Toleranz-Fenster fuer scheduled_at auf 2h (TZ-Drift)
  * v2.4: + image_url separate Spalte
@@ -189,7 +190,7 @@ class ScheduledPostController
         $sp = $this->db->queryOne("SELECT * FROM scheduled_posts WHERE id = ? AND webapp_id = ? AND user_id = ? AND status IN ('draft','scheduled')", [$id, $webapp->id, $user->sub]);
         if (!$sp) Response::error('Nicht gefunden oder bereits veroeffentlicht.', 404);
 
-        $metadataJson = $this->buildScarcityMetadata($sp->scarcity_text ?? null, $sp->scarcity_hours ?? null);
+        $metadataJson = self::buildScarcityMetadata($sp->scarcity_text ?? null, $sp->scarcity_hours ?? null);
 
         $postId = $this->db->insert(
             "INSERT INTO posts (webapp_id, user_id, content, media_url, media_type, image_url, likes_count, comments_count, is_pinned, linked_type, linked_id, metadata, created_at, last_activity_at) VALUES (?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?, ?, NOW(), NOW())",
@@ -197,7 +198,6 @@ class ScheduledPostController
         );
         $this->db->execute("UPDATE scheduled_posts SET status = 'published', published_post_id = ? WHERE id = ?", [$postId, $id]);
 
-        // v2.6: Push an alle Community-Members senden
         try { self::sendPublishPush((int)$webapp->id, (int)$postId, (string)$sp->content); } catch (\Throwable $e) {}
 
         Response::success(['post_id' => $postId], 'Sofort veroeffentlicht.');
@@ -211,20 +211,26 @@ class ScheduledPostController
         return json_encode(['scarcity' => ['text' => $text, 'expires_at' => $expiresAt]], JSON_UNESCAPED_UNICODE);
     }
 
-    /* v2.6: Push beim Publish — auch aus dem Cron nutzbar */
+    /* v2.6.1: Push beim Publish (Notifications + optional SmartPush-Broadcast).
+       user_community_memberships hat kein status-Feld — nur muted-Filter. */
     public static function sendPublishPush(int $webappId, int $postId, string $content): void
     {
         $db = Database::getInstance();
-        $members = $db->query("SELECT user_id FROM user_community_memberships WHERE webapp_id = ? AND status IN ('active','member')", [$webappId]);
-        if (empty($members)) return;
+        $members = $db->query("SELECT DISTINCT user_id FROM user_community_memberships WHERE webapp_id = ? AND (muted = 0 OR muted IS NULL)", [$webappId]);
         $preview = mb_substr(trim(strip_tags($content)), 0, 100);
+        $title = 'Neuer Beitrag in deiner Community';
+        $link = '/posts/' . $postId;
         foreach ($members as $m) {
-            $db->insert(
-                "INSERT INTO notifications (user_id, webapp_id, type, title, message, link, is_read, created_at) VALUES (?, ?, 'community_post', ?, ?, ?, 0, NOW())",
-                [$m->user_id, $webappId, 'Neuer Beitrag in deiner Community', $preview ?: 'Jetzt ansehen', '/posts/' . $postId]
-            );
+            try {
+                $db->insert(
+                    "INSERT INTO notifications (user_id, webapp_id, type, title, message, link, is_read, created_at) VALUES (?, ?, 'community_post', ?, ?, ?, 0, NOW())",
+                    [$m->user_id, $webappId, $title, $preview ?: 'Jetzt ansehen', $link]
+                );
+            } catch (\Throwable $e) {}
         }
-        try { \Glulando\Services\SmartPushService::broadcastToCommunity($webappId, 'Neuer Beitrag', $preview ?: 'Jetzt ansehen', '/posts/' . $postId); } catch (\Throwable $e) {}
+        if (class_exists('\\Glulando\\Services\\SmartPushService') && method_exists('\\Glulando\\Services\\SmartPushService', 'broadcastToCommunity')) {
+            try { \Glulando\Services\SmartPushService::broadcastToCommunity($webappId, $title, $preview ?: 'Jetzt ansehen', $link); } catch (\Throwable $e) {}
+        }
     }
 
     public function bestTime(): void
