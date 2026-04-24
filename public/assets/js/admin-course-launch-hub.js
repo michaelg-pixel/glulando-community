@@ -1,11 +1,9 @@
 /**
- * glulando.de — Admin Course Launch Hub v1.3
+ * glulando.de — Admin Course Launch Hub v1.4
+ * v1.4: + launch_plan Action (delegiert an window.CourseLaunchPlan)
  * v1.3: + Announcement-Action (delegiert an window.CourseAnnouncement)
  * v1.2: + E-Mail-Sequenz-Flow — API-Call + Preview-Karte mit 5 Mails inkl. Provider-Info
  * v1.1: Code-Cleanup — sauberer State statt doppeltem Render-Override
- *
- * Patch: Ersetzt CourseWizard._onPipelineDone() durch eine Wow-Hub-Karte
- * nach Kurs-Erstellung — Stats + Feature-gated Action-Buttons.
  */
 
 (function () {
@@ -119,12 +117,20 @@
             await _startEmailSequence(ctx, cid);
             return;
         }
-        // v1.3: Community-Ankuendigung via separate Modul
         if (a.action === 'announcement') {
             if (window.CourseAnnouncement && typeof window.CourseAnnouncement.open === 'function') {
                 await window.CourseAnnouncement.open(cid, ctx);
             } else {
                 ctx._addMessage('ai', '❌ Announcement-Modul nicht geladen.');
+            }
+            return;
+        }
+        // v1.4: 7-Tage-Launch-Plan via separate Modul
+        if (a.action === 'launch_plan') {
+            if (window.CourseLaunchPlan && typeof window.CourseLaunchPlan.open === 'function') {
+                await window.CourseLaunchPlan.open(cid, ctx);
+            } else {
+                ctx._addMessage('ai', '❌ Launch-Plan-Modul nicht geladen.');
             }
             return;
         }
