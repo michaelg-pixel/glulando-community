@@ -1,5 +1,6 @@
 /**
- * glulando.de — Admin Course Launch Hub v1.0
+ * glulando.de — Admin Course Launch Hub v1.1
+ * v1.1: Code-Cleanup — sauberer State statt doppeltem Render-Override
  *
  * Patch: Ersetzt CourseWizard._onPipelineDone() durch eine Wow-Hub-Karte
  * nach Kurs-Erstellung — Stats + Feature-gated Action-Buttons
@@ -50,17 +51,18 @@
                 } catch (e) {}
             }
 
-            this._addMessage('ai', _renderHub(hub, data, salesResult));
-            _bindHubClicks(this);
+            const actions = (hub && hub.actions) ? hub.actions : _fallbackActions(salesResult);
+            this._addMessage('ai', _renderHub(hub, data, salesResult, actions));
+            _bindHubClicks(this, actions);
 
-            // Footer-Buttons: nur noch "Schliessen"
+            // Footer-Buttons minimal halten
             const wrap = document.getElementById('cw-buttons');
             if (wrap) {
                 wrap.innerHTML = '';
                 const b = document.createElement('button');
                 b.className = 'cw-btn cw-btn-primary';
-                b.textContent = '📚 Zu meinen Kursen';
-                b.onclick = () => { this.close(); if (window.Router) Router.navigate('/admin/courses'); };
+                b.textContent = '✅ Fertig';
+                b.onclick = () => this.close();
                 wrap.appendChild(b);
             }
             const inputArea = document.getElementById('cw-input-area');
@@ -68,13 +70,12 @@
         };
     });
 
-    function _renderHub(hub, data, salesResult) {
+    function _renderHub(hub, data, salesResult, actions) {
         const title = hub?.course?.title || 'Dein Kurs';
         const lessons = hub?.stats?.lessons || data?.chapters_created || '?';
         const mins = hub?.stats?.duration_min || 0;
         const durationTxt = mins > 0 ? `· ⏱ ~${mins} Min.` : '';
         const salesTxt = (hub?.stats?.has_sales || salesResult?.salespage_id) ? '· 📄 Verkaufsseite' : '';
-        const actions = hub?.actions || _fallbackActions(salesResult);
 
         const cards = actions.map((a, i) => _renderActionCard(a, i)).join('');
 
@@ -105,33 +106,17 @@
             </button>`;
     }
 
-    function _bindHubClicks(ctx) {
+    function _bindHubClicks(ctx, actions) {
         document.querySelectorAll('.cl-action').forEach(btn => {
             if (btn.dataset.clBound) return;
             btn.dataset.clBound = '1';
             btn.addEventListener('click', () => {
                 const idx = parseInt(btn.dataset.clIdx, 10);
-                const hubEl = btn.closest('.cl-hub');
-                const actions = _readActionsFromDom(hubEl);
                 const a = actions[idx];
-                if (!a) return;
-                _executeAction(ctx, a);
+                if (a) _executeAction(ctx, a);
             });
         });
     }
-
-    function _readActionsFromDom(hubEl) {
-        // Die Action-Daten sind nicht mehr im DOM — stattdessen greifen wir auf das zuletzt gerenderte Hub-Objekt zu
-        return window.__cl_last_actions || [];
-    }
-
-    // Wrapper: speichert Actions global fuer Click-Handler
-    const _origRender = _renderHub;
-    _renderHub = function (hub, data, salesResult) {
-        const actions = hub?.actions || _fallbackActions(salesResult);
-        window.__cl_last_actions = actions;
-        return _origRender({ ...hub, actions }, data, salesResult);
-    };
 
     function _executeAction(ctx, a) {
         if (a.action === 'upgrade' && a.url) {
