@@ -1,12 +1,10 @@
 /**
- * glulando.de — Admin Course Launch Hub v1.1
+ * glulando.de — Admin Course Launch Hub v1.2
+ * v1.2: + E-Mail-Sequenz-Flow — API-Call + Preview-Karte mit 5 Mails inkl. Provider-Info
  * v1.1: Code-Cleanup — sauberer State statt doppeltem Render-Override
  *
  * Patch: Ersetzt CourseWizard._onPipelineDone() durch eine Wow-Hub-Karte
- * nach Kurs-Erstellung — Stats + Feature-gated Action-Buttons
- * (Verkaufsseite, Dankeseite, Launch-Funnel).
- *
- * Gesperrte Features zeigen einen Lock-Badge + fuehren zur Upgrade-URL.
+ * nach Kurs-Erstellung — Stats + Feature-gated Action-Buttons.
  */
 
 (function () {
@@ -23,7 +21,6 @@
         window.CourseWizard._onPipelineDone = async function (data) {
             const courseId = data?.course_id;
 
-            // Verkaufsseiten nachziehen (wie vorher)
             let salesResult = null;
             if (this.state.sales_content && courseId) {
                 try {
@@ -38,7 +35,6 @@
                 } catch (e) {}
             }
 
-            // Launch-Hub-Daten holen
             let hub = null;
             if (courseId) {
                 try {
@@ -53,9 +49,8 @@
 
             const actions = (hub && hub.actions) ? hub.actions : _fallbackActions(salesResult);
             this._addMessage('ai', _renderHub(hub, data, salesResult, actions));
-            _bindHubClicks(this, actions);
+            _bindHubClicks(this, actions, courseId);
 
-            // Footer-Buttons minimal halten
             const wrap = document.getElementById('cw-buttons');
             if (wrap) {
                 wrap.innerHTML = '';
@@ -78,7 +73,6 @@
         const salesTxt = (hub?.stats?.has_sales || salesResult?.salespage_id) ? '· 📄 Verkaufsseite' : '';
 
         const cards = actions.map((a, i) => _renderActionCard(a, i)).join('');
-
         return `
             <div class="cl-hub">
                 <div class="cl-hub-header">
@@ -106,21 +100,24 @@
             </button>`;
     }
 
-    function _bindHubClicks(ctx, actions) {
+    function _bindHubClicks(ctx, actions, courseId) {
         document.querySelectorAll('.cl-action').forEach(btn => {
             if (btn.dataset.clBound) return;
             btn.dataset.clBound = '1';
             btn.addEventListener('click', () => {
                 const idx = parseInt(btn.dataset.clIdx, 10);
                 const a = actions[idx];
-                if (a) _executeAction(ctx, a);
+                if (a) _executeAction(ctx, a, courseId);
             });
         });
     }
 
-    function _executeAction(ctx, a) {
+    async function _executeAction(ctx, a, courseId) {
+        if (a.action === 'email_sequence') {
+            await _startEmailSequence(ctx, courseId || a.course_id);
+            return;
+        }
         if (a.action === 'upgrade' && a.url) {
-            // Digistore = extern, interne = SPA
             if (a.url.indexOf('http') === 0) {
                 window.open(a.url, '_blank', 'noopener');
             } else {
@@ -133,6 +130,67 @@
             ctx.close();
             if (window.Router) Router.navigate(a.url);
         }
+    }
+
+    async function _startEmailSequence(ctx, courseId) {
+        if (!courseId) return;
+        ctx._addMessage('ai', '<div class="cl-seq-loading">📧 KI erstellt deine 5 Launch-Mails...</div>');
+        try {
+            const token = localStorage.getItem('gl_token');
+            const r = await fetch('/api/v1/admin/course-coach/email-sequence/generate', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
+                body: JSON.stringify({ course_id: courseId })
+            });
+            const j = await r.json();
+            document.querySelector('.cl-seq-loading')?.closest('.cw-msg')?.remove();
+            if (!j.success) {
+                ctx._addMessage('ai', '❌ ' + (j.message || 'Fehler beim Erstellen'));
+                return;
+            }
+            ctx._addMessage('ai', _renderSequencePreview(j.data));
+        } catch (e) {
+            document.querySelector('.cl-seq-loading')?.closest('.cw-msg')?.remove();
+            ctx._addMessage('ai', '❌ Netzwerkfehler: ' + e.message);
+        }
+    }
+
+    function _renderSequencePreview(d) {
+        const steps = d.steps || [];
+        const provider = d.provider || {};
+        const headerNote = d.mode === 'existing'
+            ? '📧 Diese Launch-Serie existiert bereits:'
+            : '✅ 5 Launch-Mails erstellt!';
+
+        // Provider-Badge
+        let providerBlock = '';
+        if (provider.configured && provider.direct_send) {
+            providerBlock = `<div class="cl-seq-provider cl-seq-provider-ok">✓ Wird automatisch via <strong>${_esc(provider.name)}</strong> versendet</div>`;
+        } else if (provider.configured) {
+            providerBlock = `<div class="cl-seq-provider cl-seq-provider-warn">⚠️ Fuer <strong>${_esc(provider.name)}</strong>: Kopiere die Mails manuell in dein Tool. <a href="${_esc(d.manage_url)}" class="cl-seq-link">Einstellungen →</a></div>`;
+        } else {
+            providerBlock = `<div class="cl-seq-provider cl-seq-provider-warn">⚠️ Noch kein E-Mail-Provider konfiguriert. <a href="${_esc(d.manage_url)}" class="cl-seq-link">Jetzt einrichten →</a></div>`;
+        }
+
+        const stepsHtml = steps.map(s => `
+            <div class="cl-seq-step">
+                <div class="cl-seq-step-meta">
+                    <span class="cl-seq-step-num">${s.step}</span>
+                    <span class="cl-seq-step-delay">${_esc(s.delay)}</span>
+                </div>
+                <div class="cl-seq-step-body">
+                    <div class="cl-seq-step-subject">${_esc(s.subject)}</div>
+                    <div class="cl-seq-step-preview">${_esc(s.preview)}</div>
+                </div>
+            </div>`).join('');
+
+        return `
+            <div class="cl-seq">
+                <div class="cl-seq-header">${headerNote}</div>
+                <div class="cl-seq-sub">Trigger: <strong>${_esc(d.trigger)}</strong></div>
+                ${providerBlock}
+                <div class="cl-seq-steps">${stepsHtml}</div>
+            </div>`;
     }
 
     function _fallbackActions(salesResult) {
@@ -181,7 +239,23 @@
 @media (min-width: 560px){
   .cl-hub-actions{display:grid;grid-template-columns:1fr 1fr;gap:10px}
   .cl-action-primary{grid-column:1/-1}
-}`;
+}
+.cl-seq-loading{padding:14px;text-align:center;color:#6B7280;font-size:14px}
+.cl-seq{background:#fff;border:1px solid #E5E7EB;border-radius:14px;padding:16px;margin:4px 0}
+.cl-seq-header{font-size:15px;font-weight:700;color:#1F2937;margin-bottom:4px}
+.cl-seq-sub{font-size:12px;color:#6B7280;margin-bottom:12px}
+.cl-seq-provider{padding:10px 12px;border-radius:10px;font-size:12px;margin-bottom:14px;line-height:1.5}
+.cl-seq-provider-ok{background:#ECFDF5;color:#047857;border:1px solid #A7F3D0}
+.cl-seq-provider-warn{background:#FFF7ED;color:#9A3412;border:1px solid #FED7AA}
+.cl-seq-link{color:inherit;text-decoration:underline;font-weight:600}
+.cl-seq-steps{display:flex;flex-direction:column;gap:8px}
+.cl-seq-step{display:flex;gap:10px;padding:10px;background:#F9FAFB;border-radius:10px}
+.cl-seq-step-meta{display:flex;flex-direction:column;align-items:center;min-width:42px;flex-shrink:0}
+.cl-seq-step-num{width:28px;height:28px;border-radius:50%;background:#F97316;color:#fff;font-weight:700;font-size:12px;display:flex;align-items:center;justify-content:center}
+.cl-seq-step-delay{font-size:10px;color:#6B7280;margin-top:3px;font-weight:600}
+.cl-seq-step-body{flex:1;min-width:0}
+.cl-seq-step-subject{font-size:13px;font-weight:600;color:#1F2937;margin-bottom:3px;line-height:1.3}
+.cl-seq-step-preview{font-size:12px;color:#6B7280;line-height:1.4;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}`;
     if (!document.getElementById('cl-hub-styles')) {
         const s = document.createElement('style');
         s.id = 'cl-hub-styles';
