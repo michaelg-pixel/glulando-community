@@ -1,10 +1,10 @@
 <?php
 /**
- * glulando.de — FakeMemberExpertReplyService v3.2
- * v3.2: Universeller Tonfall-Override in buildAgentPrompt. Aggressive DB-Personas
- *       ("kompromisslos", "Schocktherapeut", "provokant", "Kriegerin") werden
- *       global durch freundliche Tonfall-Regel neutralisiert. Fachliche
- *       Positionierung bleibt erhalten, aber Beleidigungen sind verboten.
+ * glulando.de — FakeMemberExpertReplyService v3.3
+ * v3.3: Fix 3+4 — Pre-Check gegen Doppel-Kommentare (Race-Condition-safe) +
+ *       Sales-Kontext-Guard: ExpertCourseRecommender wird bei platform_meta
+ *       oder aktiver Glulando-KB ausgelassen.
+ * v3.2: Universeller Tonfall-Override in buildAgentPrompt.
  * v3.1: Anti-Halluzination via QueryIntentClassifier + RagEnforcer.
  * v3.0: RAG-Integration (durch v3.1 abgeloest, Logik jetzt im RagEnforcer)
  * v2.9: Cooldown-Loop Fix
@@ -124,6 +124,20 @@ class FakeMemberExpertReplyService
             $targetId = $isPost ? null : (int)$q->id;
 
             if ($isPost) {
+                // v3.3 Fix 3: Race-Condition-safer Pre-Check.
+                // Existiert bereits EIN Top-Level-Fake-Kommentar auf dem Post?
+                // Verhindert Doppel-Kommentare selbst wenn ai_commented noch 0 ist
+                // (z.B. bei parallelen Cron-Laeufen oder externen Services).
+                $existing = $this->db->queryOne(
+                    "SELECT id FROM comments WHERE post_id = ? AND parent_id IS NULL AND fake_member_id IS NOT NULL LIMIT 1",
+                    [$q->post_id]
+                );
+                if ($existing) {
+                    // Lock konsistent setzen, damit andere Crons nicht erneut versuchen
+                    $this->db->execute("UPDATE posts SET ai_commented = 1 WHERE id = ? AND ai_commented = 0", [$q->post_id]);
+                    continue;
+                }
+
                 $locked = $this->db->execute("UPDATE posts SET ai_commented = 1 WHERE id = ? AND ai_commented = 0", [$q->post_id]);
                 if (!$locked) continue;
             } else {
@@ -243,12 +257,26 @@ class FakeMemberExpertReplyService
             $sys .= "\n\n" . $enforcedContext['context_block'];
         }
 
-        try {
-            $rec = new ExpertCourseRecommender();
-            $recs = $rec->findRelevantCourses($wid, $agent->specialty ?? '', $question->content);
-            $promptBlock = $rec->buildPromptBlock($recs);
-            if ($promptBlock !== '') $sys .= $promptBlock;
-        } catch (\Throwable $e) { error_log("[ExpertAgent] Recommender: " . $e->getMessage()); }
+        // v3.3 Fix 4: Sales-Kontext-Guard.
+        // Bei Plattform-Fragen (platform_meta) oder aktiver Glulando-KB KEINE
+        // Kurs-Empfehlung anhaengen — sonst wird aus einer Feature-Erklaerung
+        // ein Sales-Pitch.
+        $skipRecommender = false;
+        if (!empty($enforcedContext['intent']) && $enforcedContext['intent'] === 'platform_meta') {
+            $skipRecommender = true;
+        }
+        if (!empty($enforcedContext['has_platform_info'])) {
+            $skipRecommender = true;
+        }
+
+        if (!$skipRecommender) {
+            try {
+                $rec = new ExpertCourseRecommender();
+                $recs = $rec->findRelevantCourses($wid, $agent->specialty ?? '', $question->content);
+                $promptBlock = $rec->buildPromptBlock($recs);
+                if ($promptBlock !== '') $sys .= $promptBlock;
+            } catch (\Throwable $e) { error_log("[ExpertAgent] Recommender: " . $e->getMessage()); }
+        }
 
         try {
             $ai = new AiService(); $model = $ai->resolveModel($wid, 'coaching');
@@ -273,8 +301,6 @@ class FakeMemberExpertReplyService
 
     /**
      * v3.2: Erweitert um universellen TONFALL-Override.
-     * Aggressive DB-Personas werden global neutralisiert — freundlicher Ton wird
-     * am Ende ZWINGEND ans Prompt-Ende geschrieben, ueberschreibt alles oben.
      */
     private function buildAgentPrompt(object $agent, bool $isDE): string
     {
@@ -295,7 +321,6 @@ class FakeMemberExpertReplyService
             . (!empty($agent->bio) ? "\nBIO: {$agent->bio}" : '')
             . (!empty($agent->writing_style) ? "\nSTIL: {$agent->writing_style}" : '');
 
-        // v3.2: Universeller Tonfall-Override (am Ende = hoechste Prioritaet)
         if ($isDE) {
             $prompt .= "\n\n## TONFALL \u{2014} PFLICHT (ueberschreibt alle Stil-Anweisungen oben):"
                 . "\n- Freundlich, respektvoll, hilfsbereit. Wie ein Kollege, der helfen will."
