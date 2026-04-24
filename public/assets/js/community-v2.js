@@ -1,5 +1,6 @@
 /**
- * glulando — Community Feed v2.1
+ * glulando — Community Feed v2.2
+ * v2.2: Back-Link "Zurueck zum Feed" auf /posts/:id entfernt
  * v2.1: data-author-id auf feed-post Karten fuer DM-Button
  * v2.0: Vollstaendiges Feature-Set (Bild-Upload, Kommentare, Pin etc.)
  */
@@ -343,7 +344,6 @@ async function PagePostDetail(params, el) {
     }
 
     el.innerHTML = `
-        <a href="/feed" data-link class="btn btn-ghost btn-sm mb-3">&larr; Zurueck zum Feed</a>
         <div class="card mb-4">
             <div class="card-body">
                 <div class="flex items-center gap-3 mb-3">
