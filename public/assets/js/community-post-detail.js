@@ -1,5 +1,6 @@
 /**
- * glulando — Community Post Detail + Bookmarks v1.1
+ * glulando — Community Post Detail + Bookmarks v1.2
+ * v1.2: Back-Link "Zurueck zum Feed / Community" auf /posts/:id entfernt
  * v1.1: FIX back-links rollenbasiert: Admin → /dashboard, Member → /feed
  * Abhaengig von community-helpers.js
  */
@@ -54,8 +55,7 @@ Router.add('/posts/:id', async function PagePostDetail(params, el) {
     const bmActive = p.bookmarked_by_me;
     const tree = buildCommentTree(comments);
 
-    el.innerHTML = `<a href="${backRoute}" data-link class="btn btn-ghost btn-sm mb-3">\u2190 Community</a>
-    <div class="card mb-4"><div class="card-body"><div class="flex items-center gap-3 mb-3">${avatar}<div style="flex:1"><div class="font-semibold">${H.esc(p.author?.name || '')}</div><div class="text-sm text-muted">${H.ago(p.created_at)}</div></div>
+    el.innerHTML = `<div class="card mb-4"><div class="card-body"><div class="flex items-center gap-3 mb-3">${avatar}<div style="flex:1"><div class="font-semibold">${H.esc(p.author?.name || '')}</div><div class="text-sm text-muted">${H.ago(p.created_at)}</div></div>
     <button class="btn btn-ghost btn-sm" id="detail-bm" style="${bmActive ? 'color:var(--primary)' : ''}">${bmActive ? '\uD83D\uDD16' : '\uD83C\uDFF7\uFE0F'}</button></div>
     <div style="white-space:pre-wrap;font-size:16px;line-height:1.6">${renderContent(p.content, aRole)}</div>${media}${salespageLink}
     <div class="flex items-center gap-3 mt-4 flex-wrap" style="border-top:1px solid var(--border);padding-top:12px">${reactionBar(p.id, p.my_reaction, p.reaction_counts)} <span class="text-sm text-muted" style="padding:8px">\uD83D\uDCAC ${p.comments_count}</span>
