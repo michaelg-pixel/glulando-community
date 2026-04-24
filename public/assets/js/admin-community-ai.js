@@ -1,5 +1,6 @@
 /**
- * glulando — Admin Community AI v1.5
+ * glulando — Admin Community AI v1.6
+ * v1.6: + Ton-Schalter fuer KI-Experten (friendly/professional/direct)
  * v1.5: Umlaute korrigiert (ae/oe/ue → ä/ö/ü)
  * Route: /admin/community-ai
  * Max 300 Zeilen, mobil optimiert
@@ -10,6 +11,12 @@ const REPLY_MODES = {
     all:       {label:'Alle Kommentare',desc:'KI antwortet auf jeden Kommentar',icon:'💬'},
     tagged:    {label:'Nur bei @mention',desc:'KI antwortet nur wenn sie erwähnt wird',icon:'📌'},
     off:       {label:'Nur manuell',desc:'Kein Auto-Reply — du steuerst per 🤖-Button',icon:'✋'},
+};
+
+const EXPERT_TONES = {
+    friendly:     {label:'Freundlich',   desc:'Hilfsbereit, wie ein Kollege',        icon:'🤝'},
+    professional: {label:'Professionell',desc:'Sachlich, neutral, beratend',         icon:'💼'},
+    direct:       {label:'Direkt',       desc:'Auf den Punkt, ergebnisfokussiert',   icon:'🎯'},
 };
 
 Router.add('/admin/community-ai', async function PageAdminCommunityAi(_, el) {
@@ -78,13 +85,29 @@ Router.add('/admin/community-ai', async function PageAdminCommunityAi(_, el) {
             </div>
         </div></div>
 
-        <!-- STIL & PROMPT -->
+        <!-- STIL & PERSOENLICHKEIT -->
         <div class="card mb-4"><div class="card-header"><h3>Stil & Persönlichkeit</h3></div><div class="card-body">
             <div class="form-group"><label class="form-label">Tonalität</label>
                 <input class="form-input" id="cai-style" value="${H.esc(c.comment_style||'')}" placeholder="z.B. freundlich, hilfsbereit, motivierend"></div>
-            <div class="form-group" style="margin-bottom:0"><label class="form-label">System-Prompt</label>
+            <div class="form-group"><label class="form-label">System-Prompt</label>
                 <textarea class="form-textarea" id="cai-prompt" rows="4" placeholder="Beschreibe wie die KI antworten soll...">${H.esc(c.comment_prompt||'')}</textarea>
                 <p class="text-sm text-muted" style="margin-top:4px">Je detaillierter, desto authentischer. Die KI nutzt zusätzlich Member-Kontext (Kursfortschritt, Nische) und dein RAG-Wissen.</p></div>
+
+            <!-- v1.6: KI-Experten Ton-Schalter -->
+            <div class="form-group" style="margin-bottom:0;padding-top:12px;border-top:1px solid var(--border)">
+                <label class="form-label">Ton der KI-Experten</label>
+                <p class="text-sm text-muted" style="margin:0 0 10px">Steuert, wie deine Fake-Experten (SEO, Ads, Copy …) antworten. Gilt für alle Experten dieser Community.</p>
+                <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(155px,1fr));gap:8px;" id="cai-tones">
+                    ${Object.entries(EXPERT_TONES).map(([k,v]) => `
+                        <div class="cai-tone-card" data-tone="${k}" style="padding:14px 12px;border-radius:10px;cursor:pointer;
+                            border:2px solid ${(c.expert_tone||'friendly')===k?'var(--primary)':'var(--border)'};
+                            background:${(c.expert_tone||'friendly')===k?'var(--primary-bg)':'var(--bg-secondary)'};transition:all .15s;">
+                            <div style="font-size:18px;margin-bottom:4px">${v.icon}</div>
+                            <div style="font-size:13px;font-weight:${(c.expert_tone||'friendly')===k?'600':'500'}">${v.label}</div>
+                            <div class="text-xs text-muted" style="margin-top:2px">${v.desc}</div>
+                        </div>`).join('')}
+                </div>
+            </div>
         </div></div>
 
         <!-- OPTIONEN -->
@@ -147,6 +170,16 @@ Router.add('/admin/community-ai', async function PageAdminCommunityAi(_, el) {
         });
     });
 
+    // ── v1.6: Tone-Karten ──
+    let selTone = c.expert_tone || 'friendly';
+    el.querySelectorAll('.cai-tone-card').forEach(card => {
+        card.addEventListener('click', () => {
+            el.querySelectorAll('.cai-tone-card').forEach(x => { x.style.borderColor='var(--border)'; x.style.background='var(--bg-secondary)'; x.querySelector('[style*="font-size:13px"]').style.fontWeight='500'; });
+            card.style.borderColor='var(--primary)'; card.style.background='var(--primary-bg)'; card.querySelector('[style*="font-size:13px"]').style.fontWeight='600';
+            selTone = card.dataset.tone;
+        });
+    });
+
     // ── Speichern — enabled immer 1 ──
     document.getElementById('cai-save').addEventListener('click', async () => {
         const btn = document.getElementById('cai-save');
@@ -161,6 +194,7 @@ Router.add('/admin/community-ai', async function PageAdminCommunityAi(_, el) {
             comment_prompt: document.getElementById('cai-prompt').value.trim(),
             use_rag: document.getElementById('cai-rag').checked ? 1 : 0,
             recommend_products: document.getElementById('cai-products').checked ? 1 : 0,
+            expert_tone: selTone,
         };
         const res = await API.post('/admin/community-ai/config', payload);
         btn.disabled = false; btn.textContent = '💾 Einstellungen speichern';
