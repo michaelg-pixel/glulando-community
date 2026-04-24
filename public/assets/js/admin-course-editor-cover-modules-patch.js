@@ -1,9 +1,8 @@
 /**
- * admin-course-editor-cover-modules-patch.js v3.7
- * v3.7: Stil-Chips erweitert auf 10 (6 hell, 4 dunkel) + Hell/Dunkel-Badges
- *       Default geaendert auf "minimal" (hell) statt modern_tech (dunkel)
+ * admin-course-editor-cover-modules-patch.js v3.8
+ * v3.8: Schnell-GD-Button entfernt — nur noch ein KI-Generate-Button (volle Breite)
+ * v3.7: 10 Stile (6 hell, 4 dunkel) + Hell/Dunkel-Icons
  * v3.6.1: Umlaute gefixt
- * v3.6: Thema-Dropdown + Stil-Chips
  */
 (function () {
     window.openGlCoverDialog = function (courseId, presetTitle, presetDesc, onSuccess) {
@@ -95,7 +94,6 @@
         });
     }
 
-    // Helle Stile zuerst — der Default startet mit Minimal (hell)
     const STYLES = [
         { id:'minimal',      label:'Minimal',      emoji:'\u25FB\uFE0F', tone:'light' },
         { id:'editorial',    label:'Editorial',    emoji:'\u{1F4F0}',    tone:'light' },
@@ -173,10 +171,8 @@
             <input type="text" id="gl-cov-extra" placeholder="z.B. mit handgezeichnet wirkenden Akzenten"
               style="width:100%;border:1px solid #e2e8f0;border-radius:10px;padding:10px 12px;font-size:14px;box-sizing:border-box;color:#0f172a;background:#fff;"/>
 
-            <div style="display:flex;gap:8px;margin-top:18px;">
-              <button id="gl-cov-fallback" class="btn btn-secondary" style="flex:1;padding:12px;border-radius:10px;font-weight:600;font-size:13px;">\u26A1 Schnell (GD)</button>
-              <button id="gl-cov-go" style="flex:2;padding:12px;border:none;border-radius:10px;font-weight:700;font-size:14px;color:#fff;background:linear-gradient(135deg,#8b5cf6,#3b82f6);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;">\u2728 KI generieren</button>
-            </div>
+            <button id="gl-cov-go" style="width:100%;margin-top:18px;padding:14px;border:none;border-radius:10px;font-weight:700;font-size:15px;color:#fff;background:linear-gradient(135deg,#8b5cf6,#3b82f6);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:8px;">\u2728 KI-Cover generieren</button>
+
             <div id="gl-cov-status" style="margin-top:10px;font-size:12px;color:#64748b;text-align:center;min-height:16px;"></div>
             <div id="gl-cov-result" style="margin-top:10px;display:none;"></div>
           </div>`;
@@ -189,8 +185,7 @@
         overlay.querySelector('.gl-cover-close').addEventListener('click', close);
         overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
 
-        document.getElementById('gl-cov-go').addEventListener('click', () => runGenerate(courseId, 'ai', onSuccess));
-        document.getElementById('gl-cov-fallback').addEventListener('click', () => runGenerate(courseId, 'gd', onSuccess));
+        document.getElementById('gl-cov-go').addEventListener('click', () => runGenerate(courseId, onSuccess));
     }
 
     function renderStyleChips(container) {
@@ -207,7 +202,7 @@
         });
     }
 
-    async function runGenerate(courseId, mode, onSuccess) {
+    async function runGenerate(courseId, onSuccess) {
         const cTitle = (document.getElementById('gl-cov-title')?.value || '').trim();
         const cDesc  = (document.getElementById('gl-cov-subtitle')?.value || '').trim();
         const extra  = (document.getElementById('gl-cov-extra')?.value || '').trim();
@@ -216,28 +211,20 @@
         const statusEl = document.getElementById('gl-cov-status');
         const resultEl = document.getElementById('gl-cov-result');
         const goBtn = document.getElementById('gl-cov-go');
-        const fbBtn = document.getElementById('gl-cov-fallback');
 
         if (!cTitle) { statusEl.textContent = 'Bitte Haupttitel eingeben.'; statusEl.style.color = '#dc2626'; return; }
 
-        goBtn.disabled = true; fbBtn.disabled = true;
+        goBtn.disabled = true;
         goBtn.innerHTML = '<span class="spinner-sm"></span> Generiere...';
         statusEl.style.color = '#64748b';
-        statusEl.textContent = mode === 'ai'
-            ? (transparent ? 'KI + Background-Remove — ca. 25-50 Sek...' : 'KI arbeitet — ca. 20-40 Sek...')
-            : 'GD-Box wird gerendert...';
+        statusEl.textContent = transparent ? 'KI + Background-Remove — ca. 25-50 Sek...' : 'KI arbeitet — ca. 20-40 Sek...';
         resultEl.style.display = 'none';
 
         const token = localStorage.getItem('gl_token');
-        const endpoint = mode === 'ai'
-            ? `/api/v1/admin/courses/${courseId}/generate-cover-ai`
-            : `/api/v1/admin/courses/${courseId}/generate-cover`;
-        const body = mode === 'ai'
-            ? { style: selectedStyle, topic, extra_prompt: extra, custom_title: cTitle, custom_description: cDesc, transparent }
-            : {};
+        const body = { style: selectedStyle, topic, extra_prompt: extra, custom_title: cTitle, custom_description: cDesc, transparent };
 
         try {
-            const resp = await fetch(endpoint, {
+            const resp = await fetch(`/api/v1/admin/courses/${courseId}/generate-cover-ai`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
                 body: JSON.stringify(body),
@@ -254,18 +241,18 @@
                 if (window.Toast) Toast.success('Cover erstellt!');
                 if (typeof onSuccess === 'function') onSuccess(url);
                 renderResult(resultEl, courseId, url, urlSmall, transparent);
-                goBtn.disabled = false; fbBtn.disabled = false;
+                goBtn.disabled = false;
                 goBtn.innerHTML = '\u2728 Neu generieren';
             } else {
                 statusEl.style.color = '#dc2626';
                 statusEl.textContent = json?.message || 'Fehler bei der Generierung.';
-                goBtn.disabled = false; fbBtn.disabled = false;
+                goBtn.disabled = false;
                 goBtn.innerHTML = '\u2728 Nochmal versuchen';
             }
         } catch (e) {
             statusEl.style.color = '#dc2626';
             statusEl.textContent = 'Netzwerkfehler: ' + (e?.message || e);
-            goBtn.disabled = false; fbBtn.disabled = false;
+            goBtn.disabled = false;
             goBtn.innerHTML = '\u2728 Nochmal versuchen';
         }
     }
