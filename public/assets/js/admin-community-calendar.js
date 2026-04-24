@@ -1,5 +1,6 @@
 /**
- * glulando — Community Post Scheduler v3.1
+ * glulando — Community Post Scheduler v3.2
+ * v3.2: ENTFERNT doppelte Route '/admin/community-ai' — wird jetzt von admin-community-ai.js v1.7+ bedient
  * v3.1: Mobile-Optimierung + Drag & Drop + Bild+Video gleichzeitig
  */
 
@@ -332,27 +333,4 @@ Router.add('/admin/community-calendar', async function PageCommunityCalendar(_, 
     el.querySelector('#cal-prev').onclick=()=>{month--;if(month<0){month=11;year--;}loadMonth();};
     el.querySelector('#cal-next').onclick=()=>{month++;if(month>11){month=0;year++;}loadMonth();};
     await loadMonth();
-},{auth:true,role:'admin'});
-
-Router.add('/admin/community-ai', async function(_,el){
-    Layout.setTitle('Community KI');el.innerHTML='<div class="skeleton" style="height:200px"></div>';
-    const data=await API.get('/admin/community-ai/config');const cfg=data?.config||{};
-    el.innerHTML=`<a href="/admin/community-calendar" data-link class="btn btn-ghost btn-sm mb-3">← Post-Kalender</a>
-    <h1 class="page-title">🤖 Community KI-Einstellungen</h1>
-    <div class="card mb-4"><div class="card-body"><h3>KI-Kommentar-Agent</h3>
-        <p class="text-muted mb-3">Der KI-Agent kommentiert Posts in deinem Stil.</p>
-        <label class="flex items-center gap-2 mb-3"><input type="checkbox" id="ai-enabled" ${cfg.enabled?'checked':''}> KI-Agent aktiviert</label>
-        <label class="flex items-center gap-2 mb-3"><input type="checkbox" id="ai-auto" ${cfg.auto_comment?'checked':''}> Automatische Kommentare</label>
-        <label class="flex items-center gap-2 mb-3"><input type="checkbox" id="ai-products" ${cfg.recommend_products!=0?'checked':''}> Produktempfehlungen</label>
-        <label class="flex items-center gap-2 mb-3"><input type="checkbox" id="ai-rag" ${cfg.use_rag!=0?'checked':''}> Wissensdatenbank (RAG)</label>
-        <div class="mt-3"><label class="text-sm text-muted">Max Kommentare/Tag</label><input type="number" class="form-input" id="ai-max" value="${cfg.max_comments_per_day||10}" min="1" max="50" style="max-width:120px"></div>
-        <div class="mt-3"><label class="text-sm text-muted">Dein Stil</label><input class="form-input" id="ai-style" value="${H.esc(cfg.comment_style||'')}" placeholder="warm, motivierend"></div>
-        <div class="mt-3"><label class="text-sm text-muted">Zusätzliche Anweisungen</label><textarea class="form-textarea" id="ai-prompt" rows="4" placeholder="z.B.: Erwaehne immer mein Coaching...">${H.esc(cfg.comment_prompt||'')}</textarea></div>
-        <button class="btn btn-primary mt-4" id="save-ai-config">Speichern</button>
-    </div></div>
-    <div class="card"><div class="card-body"><h3>Kosten</h3><p class="text-muted">KI-Text: <strong>1 Credit</strong>. KI-Kommentar: <strong>2 Credits</strong>.</p></div></div>`;
-    el.querySelector('#save-ai-config').onclick=async()=>{
-        await API.post('/admin/community-ai/config',{enabled:el.querySelector('#ai-enabled').checked?1:0,auto_comment:el.querySelector('#ai-auto').checked?1:0,recommend_products:el.querySelector('#ai-products').checked?1:0,use_rag:el.querySelector('#ai-rag').checked?1:0,max_comments_per_day:parseInt(el.querySelector('#ai-max').value)||10,comment_style:el.querySelector('#ai-style').value.trim(),comment_prompt:el.querySelector('#ai-prompt').value.trim()});
-        Toast.success('Gespeichert!');
-    };
 },{auth:true,role:'admin'});
