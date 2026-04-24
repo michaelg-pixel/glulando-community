@@ -1,11 +1,14 @@
 <?php
 /**
- * glulando.de — FakeMemberExpertReplyService v3.6
- * v3.6: Text-Abbruch-Fix — max_tokens 1500->2500, Prompt: 3-5 Schritte (kompakter).
- * v3.5: Coach-Eskalation. Bei wid=1 + intent=platform_meta Push an Admin.
- * v3.4: Ton-Schalter — buildAgentPrompt liest community_ai_config.expert_tone.
+ * glulando.de — FakeMemberExpertReplyService v3.7
+ * v3.7: Admin-in-eigener-Community wird wie Member behandelt. Member-Filter
+ *       erweitert: role IN (member,free) ODER (role=admin AND tenant_id=owner_of_wid).
+ *       Loest Problem: Admin der eigenen Community bekommt keine KI-Antworten.
+ * v3.6: Text-Abbruch-Fix — max_tokens 1500->2500, 3-5 Schritte.
+ * v3.5: Coach-Eskalation bei wid=1 + platform_meta.
+ * v3.4: Ton-Schalter community_ai_config.expert_tone.
  * v3.3: Pre-Check gegen Doppel-Kommentare + Sales-Kontext-Guard.
- * v3.2: Universeller Tonfall-Override in buildAgentPrompt.
+ * v3.2: Universeller Tonfall-Override.
  * v3.1: Anti-Halluzination via QueryIntentClassifier + RagEnforcer.
  */
 namespace Glulando\Services;
@@ -16,12 +19,23 @@ class FakeMemberExpertReplyService
 {
     private Database $db;
 
-    private const MEMBER_ROLES = "'member','free'";
     private const COOLDOWN_SECONDS = 600;
     private const ESCALATE_WEBAPP_IDS = [1];
 
+    /**
+     * v3.7: SQL-Snippet — User-Filter fuer KI-Antworten.
+     * Erlaubt: member, free, UND Admin/SuperAdmin der EIGENEN Community.
+     * Nutzung: "...AND " . self::userAllowedSql() in WHERE-Klauseln, $wid als Param.
+     */
+    private static function userAllowedSql(): string
+    {
+        return "(u.role IN ('member','free')
+                 OR (u.role IN ('admin','superadmin')
+                     AND u.tenant_id = (SELECT tenant_id FROM webapps WHERE id = ?)))";
+    }
+
     private const SPECIALTY_KEYWORDS = [
-        'seo'        => ['seo','google','ranking','keyword','backlink','serp','indexier','organic','search console','sitemap'],
+        'seo'        => ['seo','google','ranking','keyword','backlink','serp','indexier','organic','search console','sitemap','longtail'],
         'copywriting'=> ['text','headline','hook','copy','landing page','cta','conversion text','ueberschrift','verkaufstext','werbetexte'],
         'ads'        => ['facebook ads','meta ads','google ads','tiktok ads','werbung','anzeige','ad spend','roas','cpc','cpm','kampagne','targeting','pixel','ad set','budget','retargeting'],
         'analytics'  => ['analytics','tracking','daten','metrik','kpi','conversion rate','bounce','dashboard','report','auswertung','statistik'],
@@ -82,21 +96,24 @@ class FakeMemberExpertReplyService
         foreach ($agents as &$a) { $a->_trigger_kw = !empty($a->trigger_keywords) ? json_decode($a->trigger_keywords, true) : []; }
         unset($a);
 
+        // v3.7: userAllowedSql() braucht $wid als Param -> 2 zusaetzliche Bindings
+        $userSql = self::userAllowedSql();
+
         $questions = $this->db->query(
             "SELECT c.id, c.post_id, c.content, c.user_id, c.fake_member_id as asker_fm_id, COALESCE(c.display_name_override, u.name) as asker_name
              FROM comments c JOIN users u ON u.id = c.user_id JOIN posts p ON p.id = c.post_id
              WHERE p.webapp_id = ? AND c.created_at >= DATE_SUB(NOW(), INTERVAL 12 HOUR) AND c.created_at <= DATE_SUB(NOW(), INTERVAL 3 MINUTE)
-               AND c.fake_member_id IS NULL AND c.is_ai_reply = 0 AND u.role IN (" . self::MEMBER_ROLES . ")
-               AND (c.content LIKE '%?%' OR c.content REGEXP '(hilfe|tipp|empfehl|wie |welche |was |kennt|strategy|strategi|analy|check|schau|bewert|meinung|feedback|help|how|what|which|review|suggest|recommend|advise)')
-             ORDER BY c.created_at DESC LIMIT 10", [$wid]
+               AND c.fake_member_id IS NULL AND c.is_ai_reply = 0 AND {$userSql}
+               AND (c.content LIKE '%?%' OR c.content REGEXP '(hilfe|tipp|empfehl|wie |welche |was |kennt|strategy|strategi|analy|check|schau|bewert|meinung|feedback|help|how|what|which|review|suggest|recommend|advise|longtail|keyword)')
+             ORDER BY c.created_at DESC LIMIT 10", [$wid, $wid]
         );
 
         $postQuestions = $this->db->query(
             "SELECT p.id as post_id, 0 as id, p.content, p.user_id, p.fake_member_id as asker_fm_id, COALESCE(p.display_name_override, u.name) as asker_name
              FROM posts p JOIN users u ON u.id = p.user_id
              WHERE p.webapp_id = ? AND p.created_at >= DATE_SUB(NOW(), INTERVAL 24 HOUR) AND p.created_at <= DATE_SUB(NOW(), INTERVAL 3 MINUTE)
-               AND p.fake_member_id IS NULL AND p.ai_commented = 0 AND u.role IN (" . self::MEMBER_ROLES . ") AND LENGTH(p.content) > 15
-             ORDER BY p.created_at DESC LIMIT 5", [$wid]
+               AND p.fake_member_id IS NULL AND p.ai_commented = 0 AND {$userSql} AND LENGTH(p.content) > 15
+             ORDER BY p.created_at DESC LIMIT 5", [$wid, $wid]
         );
 
         $allQuestions = array_merge($questions, $postQuestions);
@@ -143,11 +160,8 @@ class FakeMemberExpertReplyService
                 && ($intent['intent'] ?? '') === 'platform_meta') {
                 try {
                     (new AgentEscalationService())->escalatePostQuestion(
-                        $wid,
-                        (int)$q->post_id,
-                        $isPost ? null : (int)$q->id,
-                        (int)$q->user_id,
-                        $q->content
+                        $wid, (int)$q->post_id, $isPost ? null : (int)$q->id,
+                        (int)$q->user_id, $q->content
                     );
                     error_log("[ExpertAgent] Escalated to admin: post={$q->post_id} wid={$wid}");
                 } catch (\Throwable $e) {
@@ -238,15 +252,12 @@ class FakeMemberExpertReplyService
 
     private function generateExpertResponse(int $wid, object $agent, object $question, ?array $enforcedContext = null): ?string
     {
-        $isAnalysis = $agent->can_analyze && $this->isAnalysisRequest($question->content);
-        $isStrategy = $agent->can_strategize && $this->isStrategyRequest($question->content);
         $maxChars = max(2000, (int)($agent->max_response_chars ?: 2500));
         $c = $agent->country ?? 'DE'; $isDE = in_array($c, ['DE','AT','CH']);
         $askerFirst = explode(' ', trim($question->asker_name))[0] ?? '';
         $sys = $this->buildAgentPrompt($agent, $isDE, $wid);
 
         if ($isDE) {
-            // v3.6: 3-5 Schritte (statt 4-6) + "komplett abschliessen"-Regel verstaerkt
             $sys .= "\n\nMODUS: KOMPAKTE EXPERTEN-ANTWORT mit Step-by-Step-Anleitung."
                 . "\n\nSTRUKTUR:\n- Kurzer Einstieg (1 Satz, optional mit @{$askerFirst})"
                 . "\n- 3-5 nummerierte Schritte, pro Schritt MAX 120 Woerter."
@@ -256,11 +267,11 @@ class FakeMemberExpertReplyService
                 . "\n- Schritte so: '1. Titel: Beschreibung...' (mit Punkt und Leerzeichen)"
                 . "\n- Absaetze durch Leerzeilen trennen."
                 . "\n\nREGELN:\n- MAX {$maxChars} Zeichen."
-                . "\n- ZWINGEND: Antwort MUSS vollstaendig abgeschlossen sein. Lieber 3 Schritte komplett als 5 Schritte abgeschnitten."
-                . "\n- Wenn du merkst, dass Platz knapp wird: bestehende Schritte zusammenfassen statt neue starten."
+                . "\n- ZWINGEND: Antwort MUSS vollstaendig abgeschlossen sein."
+                . "\n- Wenn Platz knapp wird: Schritte zusammenfassen statt neue starten."
                 . "\n- Du-Form, konkrete Zahlen, Tools, Aktionen.\n- KEINE Floskeln, keine Signatur.";
         } else {
-            $sys .= "\n\nMODE: COMPACT EXPERT ANSWER. 3-5 numbered steps, max 120 words each. Must be COMPLETE (never cut off). Plain text, NO markdown. Max {$maxChars} chars.";
+            $sys .= "\n\nMODE: COMPACT EXPERT ANSWER. 3-5 numbered steps, max 120 words each. Must be COMPLETE. Plain text, NO markdown. Max {$maxChars} chars.";
         }
 
         if (!empty($enforcedContext['context_block'])) {
@@ -282,7 +293,6 @@ class FakeMemberExpertReplyService
 
         try {
             $ai = new AiService(); $model = $ai->resolveModel($wid, 'coaching');
-            // v3.6: max_tokens 1500 -> 2500 damit 5 Schritte Platz haben
             $r = $ai->chat($sys, [['role'=>'user','content'=>"{$question->asker_name} fragt:\n\"{$question->content}\"\n\nDeine kompakte Step-by-Step-Antwort (3-5 Schritte, vollstaendig):"]], $model, $wid, 0.8, 2500);
             $reply = trim($r['content'] ?? '');
             if (empty($reply)) return null;
@@ -333,30 +343,24 @@ class FakeMemberExpertReplyService
 
     private function toneOverrideDE(string $tone): string
     {
-        $forbidden = "\n- Verbotene Saetze (in JEDEM Modus): \"hast du verloren\", \"hoer auf zu traeumen\","
+        $forbidden = "\n- Verbotene Saetze: \"hast du verloren\", \"hoer auf zu traeumen\","
             . "\n  \"schwammig wie Karton\", \"Bullshit\", \"Traeumer\", \"kein Spielzeug\","
             . "\n  \"schmerzhafte Wahrheit\". KEINE Beleidigungen, KEIN Abwerten der Frage.";
 
         switch ($tone) {
             case 'professional':
-                return "\n\n## TONFALL \u{2014} PROFESSIONELL (ueberschreibt alle Stil-Anweisungen oben):"
+                return "\n\n## TONFALL \u{2014} PROFESSIONELL:"
                     . "\n- Sachlich, neutral, kompetent. Wie ein erfahrener Berater."
-                    . "\n- Klare Struktur, pr\u{00e4}zise Formulierungen, keine Umgangssprache."
-                    . "\n- Duzen bleibt, aber professioneller Rahmen."
-                    . $forbidden;
+                    . "\n- Klare Struktur, pr\u{00e4}zise Formulierungen." . $forbidden;
             case 'direct':
-                return "\n\n## TONFALL \u{2014} DIREKT (ueberschreibt alle Stil-Anweisungen oben):"
-                    . "\n- Auf den Punkt, ergebnisfokussiert, klar. Keine Umschweife."
-                    . "\n- Konkrete Handlungsempfehlungen, konkrete Zahlen, konkrete Tools."
-                    . "\n- Freundlich aber bestimmt. Direkt heisst NICHT unh\u{00f6}flich."
-                    . $forbidden;
+                return "\n\n## TONFALL \u{2014} DIREKT:"
+                    . "\n- Auf den Punkt, ergebnisfokussiert. Konkrete Empfehlungen."
+                    . "\n- Freundlich aber bestimmt. Direkt heisst NICHT unh\u{00f6}flich." . $forbidden;
             case 'friendly':
             default:
-                return "\n\n## TONFALL \u{2014} FREUNDLICH (ueberschreibt alle Stil-Anweisungen oben):"
-                    . "\n- Freundlich, respektvoll, hilfsbereit. Wie ein Kollege, der helfen will."
-                    . "\n- Nimm jede Frage ernst, auch wenn sie breit ist."
-                    . "\n- Du bist Teil der Community, kein Guru."
-                    . $forbidden;
+                return "\n\n## TONFALL \u{2014} FREUNDLICH:"
+                    . "\n- Freundlich, respektvoll, hilfsbereit. Wie ein Kollege."
+                    . "\n- Nimm jede Frage ernst. Du bist Teil der Community, kein Guru." . $forbidden;
         }
     }
 
@@ -364,7 +368,7 @@ class FakeMemberExpertReplyService
     {
         switch ($tone) {
             case 'professional':
-                return "\n\n## TONE \u{2014} PROFESSIONAL: Objective, neutral, competent. No insults.";
+                return "\n\n## TONE \u{2014} PROFESSIONAL: Objective, competent. No insults.";
             case 'direct':
                 return "\n\n## TONE \u{2014} DIRECT: To the point, results-focused. No insults.";
             case 'friendly':
