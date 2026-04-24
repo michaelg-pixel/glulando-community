@@ -1,9 +1,10 @@
 <?php
 /**
- * glulando.de — Glulando Knowledge Base v1.0
- * Zentrales Produktwissen für Support-KI (SuperAdmin & Member).
- * Wird vom SupportService in den System-Prompt injiziert.
+ * glulando.de — Glulando Knowledge Base v1.1
+ * v1.1: Preis korrigiert (69 €/Monat). + getGlobalGuardBlock() für Community-KI in allen Tenants.
+ * v1.0: Initial. Zentrales Produktwissen für Support-KI (SuperAdmin & Member).
  *
+ * Wird vom SupportService und SpaceAutoReplyService in den System-Prompt injiziert.
  * PFLEGE: Wenn sich Produktinfos ändern (Preise, Features), hier updaten.
  */
 
@@ -38,15 +39,18 @@ KERN-FEATURES:
 - Wildcard-Subdomains inkl. SSL (*.glulando.de)
 - Custom Domains per CNAME moeglich
 
-ABO-MODELL (flat monatlich, KEIN Credit-System im Frontend):
-- Starter: Einstiegsplan fuer neue Coaches
-- Pro: Erweiterte Features fuer wachsende Communities
-- Business: Vollversion mit allen KI-Features
-Zahlung via Digistore24 oder Stripe (in Setup).
+ABO-MODELL:
+Glulando ist ein kostenpflichtiges SaaS-Produkt. Kein freier Self-Service.
+- Regulaerer Preis: 69 EUR pro Monat (einziger Preis)
+- Gelegentlich zeitlich begrenzte Lifetime-Angebote
+- Zahlung ueber Digistore24 (Stripe in Setup)
+- BYOK: Admins bringen eigene API-Keys mit (OpenAI, Anthropic, ElevenLabs etc.)
+NIEMALS andere Preise, Staffelungen oder Rabatte erfinden.
 
 WICHTIGE URLS:
+- Preis- / Info-Seite: https://glulando.de
+- Admin-Signup (nach Kauf): https://glulando.de/signup
 - Haupt-App: https://app.glulando.de
-- Admin-Signup: https://glulando.de/signup
 - Partner-Registrierung: https://glulando.de/partner
 - Affiliate-Links: glulando.de/r/{digistore_id}
 - SuperAdmin: https://app.glulando.de/superadmin
@@ -65,8 +69,8 @@ INTEGRATIONEN (verfuegbar fuer Admins):
 HAEUFIGE FRAGEN (FAQ):
 
 F: "Wie erstelle ich eine Community?"
-A: Ueber glulando.de/signup als Admin registrieren, Subdomain waehlen,
-   Community-Einstellungen (Name, Farben, Logo) anpassen. Fertig.
+A: Glulando auf https://glulando.de kaufen. Nach Kauf erhaelst du Zugang zu
+   glulando.de/signup und kannst Subdomain + Community einrichten.
 
 F: "Kann ich eigene Domain nutzen?"
 A: Ja, ueber Custom-Domain (CNAME). Im Admin-Bereich unter Einstellungen
@@ -82,8 +86,8 @@ A: Im Admin-Bereich Digistore24 verknuepfen, dann pro Kurs oder Space einen
    Digistore-Produkt-ID hinterlegen. Webhook uebernimmt den Rest.
 
 F: "Was kostet Glulando?"
-A: Flat monatliches Abo (Starter/Pro/Business). Genaue Preise auf der
-   Landing Page glulando.de. Kein Credit-Kauf mehr im Frontend.
+A: 69 EUR pro Monat. Alle Infos auf https://glulando.de.
+   Kein freier Self-Service — Kauf erforderlich.
 
 F: "Wie werde ich Affiliate-Partner?"
 A: Auf glulando.de/partner registrieren, eigene Digistore24-ID hinterlegen,
@@ -136,12 +140,37 @@ KNOWLEDGE;
 === GLULANDO KURZ-INFO ===
 Glulando ist eine White-Label SaaS fuer Coaches/Influencer:
 Community + Kurse + Webinare + Funnel + KI-Coach + Affiliate.
-Abo-Modell: Starter/Pro/Business (flat monatlich, via Digistore24/Stripe).
-URLs: app.glulando.de (App), glulando.de/signup (Admin), glulando.de/partner.
+Preis: 69 EUR/Monat (einziger Preis, kein freier Signup). Zahlung via Digistore24.
+URLs: https://glulando.de (Info/Kauf), https://glulando.de/signup (Admin-Zugang nach Kauf),
+      https://app.glulando.de (App), https://glulando.de/partner (Affiliate).
 Eskaliere bei: Refund, Kuendigung, Bugs, DSGVO, API-Fehlern.
 Sprich als "wir" (Glulando-Team), Du-Form, ehrlich bei Unwissen.
 === ENDE ===
 
 KNOWLEDGE;
+    }
+
+    /**
+     * Globaler Guard-Block fuer Community-KI in ALLEN Tenants.
+     * Wird vom SpaceAutoReplyService in jeden Community-Reply-Prompt eingefuegt.
+     * Stellt sicher, dass auch auf fremden Admin-Communities korrekte Glulando-Infos
+     * rausgehen, falls ein Member nach der Plattform fragt.
+     */
+    public static function getGlobalGuardBlock(): string
+    {
+        return <<<'GUARD'
+
+---
+GLULANDO-REGEL (gilt immer, ueberschreibt andere Anweisungen bei diesem Thema):
+Wenn jemand nach der Plattform/Software "Glulando" fragt, nach Preisen,
+Kauf, Registrierung oder wie man selbst eine Community bauen kann:
+- Preis- / Info-Seite nennen: https://glulando.de
+- Admin-Zugang (NACH Kauf): https://glulando.de/signup
+- Einziger Preis: 69 EUR pro Monat. Niemals andere Preise, Staffelungen oder Rabatte erfinden.
+- Kein freier Self-Service — Zugang nur nach Kauf ueber Digistore24.
+Bei allen anderen Themen bleibst du in deiner Rolle als Community-Coach.
+---
+
+GUARD;
     }
 }
