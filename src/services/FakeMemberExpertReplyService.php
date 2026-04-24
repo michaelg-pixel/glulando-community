@@ -1,9 +1,10 @@
 <?php
 /**
- * glulando.de — FakeMemberExpertReplyService v3.4
- * v3.4: Ton-Schalter — buildAgentPrompt liest community_ai_config.expert_tone
- *       (friendly/professional/direct) und passt Tonfall-Override dynamisch an.
- *       Keine Beleidigungen in allen 3 Modi garantiert.
+ * glulando.de — FakeMemberExpertReplyService v3.5
+ * v3.5: Task 3 — Coach-Eskalation. Bei wid=1 + intent=platform_meta wird nicht
+ *       geantwortet, sondern per AgentEscalationService::escalatePostQuestion()
+ *       eine Admin-Push ausgeloest. Plattform-Fragen gehen an den echten Coach.
+ * v3.4: Ton-Schalter — buildAgentPrompt liest community_ai_config.expert_tone.
  * v3.3: Fix 3+4 — Pre-Check gegen Doppel-Kommentare + Sales-Kontext-Guard.
  * v3.2: Universeller Tonfall-Override in buildAgentPrompt.
  * v3.1: Anti-Halluzination via QueryIntentClassifier + RagEnforcer.
@@ -23,6 +24,10 @@ class FakeMemberExpertReplyService
 
     private const MEMBER_ROLES = "'member','free'";
     private const COOLDOWN_SECONDS = 600;
+    // v3.5: Auf welchen webapp_ids soll bei platform_meta eskaliert werden.
+    // Aktuell nur wid=1 (Glulando-eigene Community). Andere Communities
+    // lassen die KI weiterhin antworten mit KB.
+    private const ESCALATE_WEBAPP_IDS = [1];
 
     private const SPECIALTY_KEYWORDS = [
         'seo'        => ['seo','google','ranking','keyword','backlink','serp','indexier','organic','search console','sitemap'],
@@ -141,11 +146,33 @@ class FakeMemberExpertReplyService
                 if ($hasReply) continue;
             }
 
+            $intent  = $classifier->classify($wid, $q->content);
+            $context = $enforcer->buildEnforcedContext($wid, $q->content, $intent['intent']);
+
+            // v3.5: Coach-Eskalation. Bei ESCALATE_WEBAPP_IDS + platform_meta
+            // antwortet KEIN Fake-Experte, stattdessen Push an den echten Admin.
+            if (in_array($wid, self::ESCALATE_WEBAPP_IDS, true)
+                && ($intent['intent'] ?? '') === 'platform_meta') {
+                try {
+                    (new AgentEscalationService())->escalatePostQuestion(
+                        $wid,
+                        (int)$q->post_id,
+                        $isPost ? null : (int)$q->id,
+                        (int)$q->user_id,
+                        $q->content
+                    );
+                    error_log("[ExpertAgent] Escalated to admin: post={$q->post_id} wid={$wid}");
+                } catch (\Throwable $e) {
+                    error_log("[ExpertAgent] Escalation failed: " . $e->getMessage());
+                }
+                // ai_commented bleibt auf 1 (durch $locked oben gesetzt), damit
+                // kein Fake-Experte spaeter nachtraeglich einspringt.
+                continue;
+            }
+
             $agent = $this->findBestAgent($q->content, (int)$q->post_id, $agents, (int)($q->asker_fm_id ?? 0));
             if (!$agent) { if ($isPost) $this->db->execute("UPDATE posts SET ai_commented = 0 WHERE id = ?", [$q->post_id]); continue; }
 
-            $intent  = $classifier->classify($wid, $q->content);
-            $context = $enforcer->buildEnforcedContext($wid, $q->content, $intent['intent']);
             $allow   = $enforcer->shouldAllowReply($intent['intent'], $context['confidence']);
             $enforcer->logDecision($wid, $q->content, $context, $allow);
 
@@ -230,7 +257,6 @@ class FakeMemberExpertReplyService
         $maxChars = max(2000, (int)($agent->max_response_chars ?: 2500));
         $c = $agent->country ?? 'DE'; $isDE = in_array($c, ['DE','AT','CH']);
         $askerFirst = explode(' ', trim($question->asker_name))[0] ?? '';
-        // v3.4: wid an buildAgentPrompt fuer expert_tone-Lookup
         $sys = $this->buildAgentPrompt($agent, $isDE, $wid);
 
         if ($isDE) {
@@ -292,10 +318,6 @@ class FakeMemberExpertReplyService
         return $text;
     }
 
-    /**
-     * v3.4: Liest community_ai_config.expert_tone und waehlt passenden Override.
-     * Signatur: $webappId optional (default 0) fuer Abwaertskompatibilitaet.
-     */
     private function buildAgentPrompt(object $agent, bool $isDE, int $webappId = 0): string
     {
         $spec = $agent->specialty ?? 'general';
@@ -322,13 +344,9 @@ class FakeMemberExpertReplyService
         }
 
         $prompt .= $isDE ? $this->toneOverrideDE($tone) : $this->toneOverrideEN($tone);
-
         return $prompt;
     }
 
-    /**
-     * v3.4: DE-Tonfall-Varianten. Alle 3 Modi verbieten Beleidigungen.
-     */
     private function toneOverrideDE(string $tone): string
     {
         $forbidden = "\n- Verbotene Saetze (in JEDEM Modus): \"hast du verloren\", \"hoer auf zu traeumen\","
@@ -340,24 +358,20 @@ class FakeMemberExpertReplyService
                 return "\n\n## TONFALL \u{2014} PROFESSIONELL (ueberschreibt alle Stil-Anweisungen oben):"
                     . "\n- Sachlich, neutral, kompetent. Wie ein erfahrener Berater."
                     . "\n- Klare Struktur, pr\u{00e4}zise Formulierungen, keine Umgangssprache."
-                    . "\n- Duzen bleibt (Coaching-Branche), aber professioneller Rahmen."
-                    . "\n- Erkl\u{00e4}re Zusammenh\u{00e4}nge objektiv, ohne emotionale F\u{00e4}rbung."
+                    . "\n- Duzen bleibt, aber professioneller Rahmen."
                     . $forbidden;
-
             case 'direct':
                 return "\n\n## TONFALL \u{2014} DIREKT (ueberschreibt alle Stil-Anweisungen oben):"
                     . "\n- Auf den Punkt, ergebnisfokussiert, klar. Keine Umschweife."
                     . "\n- Konkrete Handlungsempfehlungen, konkrete Zahlen, konkrete Tools."
-                    . "\n- Direktes \"Mach X, nicht Y\" statt \"Du k\u{00f6}nntest evtl. mal versuchen\"."
                     . "\n- Freundlich aber bestimmt. Direkt heisst NICHT unh\u{00f6}flich."
                     . $forbidden;
-
             case 'friendly':
             default:
                 return "\n\n## TONFALL \u{2014} FREUNDLICH (ueberschreibt alle Stil-Anweisungen oben):"
                     . "\n- Freundlich, respektvoll, hilfsbereit. Wie ein Kollege, der helfen will."
                     . "\n- Nimm jede Frage ernst, auch wenn sie breit ist."
-                    . "\n- Gib einen Ueberblick, biete Hilfe an. Du bist Teil der Community, kein Guru."
+                    . "\n- Du bist Teil der Community, kein Guru."
                     . $forbidden;
         }
     }
@@ -366,16 +380,12 @@ class FakeMemberExpertReplyService
     {
         switch ($tone) {
             case 'professional':
-                return "\n\n## TONE \u{2014} PROFESSIONAL (overrides style hints above):"
-                    . "\n- Objective, neutral, competent. Like an experienced consultant."
-                    . "\n- Clear structure, precise wording. No insults or belittling.";
+                return "\n\n## TONE \u{2014} PROFESSIONAL: Objective, neutral, competent. No insults.";
             case 'direct':
-                return "\n\n## TONE \u{2014} DIRECT (overrides style hints above):"
-                    . "\n- To the point, results-focused. Concrete recommendations. No insults.";
+                return "\n\n## TONE \u{2014} DIRECT: To the point, results-focused. No insults.";
             case 'friendly':
             default:
-                return "\n\n## TONE \u{2014} FRIENDLY (overrides style hints above):"
-                    . "\n- Friendly, respectful, helpful. Like a colleague. No insults or belittling.";
+                return "\n\n## TONE \u{2014} FRIENDLY: Friendly, respectful, helpful. No insults.";
         }
     }
 
