@@ -1,10 +1,12 @@
 /**
- * glulando.de — Admin Course Announcement v1.0
+ * glulando.de — Admin Course Announcement v1.1
+ * v1.1: + Hero-Bild-Generator (fal.ai via /course-coach/launch-image/generate)
  *
  * Zeigt nach Klick auf "Community informieren" im Launch-Hub:
  *  1. 2 AI-generierte Varianten (story + launch) — User waehlt + kann editieren
  *  2. Vorselektierte Space-Liste (Smart-Match basierend auf Kurs-Thema)
- *  3. Publish-Button -> erstellt Post in allen gewaehlten Spaces
+ *  3. Optional: Hero-Bild generieren (1 Credit) — wird beim Publish mitgegeben
+ *  4. Publish-Button -> erstellt Post in allen gewaehlten Spaces
  *
  * Registriert sich als window.CourseAnnouncement.open(courseId, ctx)
  */
@@ -18,7 +20,14 @@
 
         async open(courseId, ctx) {
             this.ctx = ctx;
-            this.state = { courseId, selectedVariant: 0, editedContent: null, spaceIds: [] };
+            this.state = {
+                courseId,
+                selectedVariant: 0,
+                editedContent: null,
+                spaceIds: [],
+                imageUrl: null,
+                imageLoading: false,
+            };
 
             ctx._addMessage('ai', '<div class="cl-ann-loading">📣 KI schreibt 2 Varianten + sucht passende Spaces...</div>');
             try {
@@ -33,9 +42,7 @@
                 if (!j.success) { ctx._addMessage('ai', '❌ ' + (j.message || 'Fehler')); return; }
 
                 this.state.data = j.data;
-                this.state.spaceIds = (j.data.spaces || [])
-                    .filter(s => s.preselected)
-                    .map(s => s.id);
+                this.state.spaceIds = (j.data.spaces || []).filter(s => s.preselected).map(s => s.id);
 
                 ctx._addMessage('ai', this._renderPreview());
                 this._bindEvents();
@@ -69,6 +76,23 @@
                     </label>`;
             }).join('');
 
+            // Hero-Bild-Block (v1.1)
+            let imageBlock = '';
+            if (this.state.imageLoading) {
+                imageBlock = '<div class="cl-ann-img-loading">🎨 Generiere Hero-Bild...</div>';
+            } else if (this.state.imageUrl) {
+                imageBlock = `
+                    <div class="cl-ann-img-wrap">
+                        <img src="${_esc(this.state.imageUrl)}" alt="Hero-Bild" class="cl-ann-img">
+                        <button class="cl-ann-img-remove" data-ann-action="remove-img" title="Bild entfernen">✕</button>
+                    </div>`;
+            } else {
+                imageBlock = `
+                    <button class="cl-ann-img-btn" data-ann-action="gen-img">
+                        🎨 Hero-Bild erstellen <span class="cl-ann-img-cost">· 1 Credit</span>
+                    </button>`;
+            }
+
             return `
                 <div class="cl-ann">
                     <div class="cl-ann-head">📣 Community-Ankuendigung</div>
@@ -76,6 +100,8 @@
 
                     <div class="cl-ann-tabs">${variantTabs}</div>
                     <textarea class="cl-ann-textarea" id="cl-ann-content" rows="8" placeholder="Post-Text...">${_esc(content)}</textarea>
+
+                    <div class="cl-ann-img-section">${imageBlock}</div>
 
                     <div class="cl-ann-sub">In welchen Spaces posten?</div>
                     <div class="cl-ann-spaces">${spacesHtml || '<div class="cl-ann-hint">Keine Spaces gefunden.</div>'}</div>
@@ -90,28 +116,18 @@
         },
 
         _bindEvents() {
-            // Variant-Tab wechseln
             document.querySelectorAll('[data-ann-tab]').forEach(t => {
                 t.onclick = () => {
                     const idx = parseInt(t.dataset.annTab, 10);
-                    // Aktuellen Text speichern falls editiert
-                    const ta = document.getElementById('cl-ann-content');
-                    if (ta && ta.value !== (this.state.data.variants[this.state.selectedVariant]?.content || '')) {
-                        // User hat editiert — wir ueberschreiben trotzdem (Design-Entscheidung: Tab-Wechsel = frisch)
-                    }
                     this.state.selectedVariant = idx;
                     this.state.editedContent = null;
                     this._rerenderInPlace();
                 };
             });
 
-            // Content editieren
             const ta = document.getElementById('cl-ann-content');
-            if (ta) {
-                ta.oninput = () => { this.state.editedContent = ta.value; };
-            }
+            if (ta) ta.oninput = () => { this.state.editedContent = ta.value; };
 
-            // Space-Checkboxen
             document.querySelectorAll('[data-ann-space]').forEach(cb => {
                 cb.onchange = () => {
                     const id = parseInt(cb.dataset.annSpace, 10);
@@ -123,13 +139,18 @@
                 };
             });
 
-            // Publish / Cancel
             document.querySelectorAll('[data-ann-action]').forEach(b => {
                 b.onclick = () => {
-                    if (b.dataset.annAction === 'cancel') {
+                    const a = b.dataset.annAction;
+                    if (a === 'cancel') {
                         b.closest('.cl-ann')?.closest('.cw-msg')?.remove();
-                    } else if (b.dataset.annAction === 'publish') {
+                    } else if (a === 'publish') {
                         this._publish();
+                    } else if (a === 'gen-img') {
+                        this._generateImage();
+                    } else if (a === 'remove-img') {
+                        this.state.imageUrl = null;
+                        this._rerenderInPlace();
                     }
                 };
             });
@@ -145,19 +166,44 @@
             }
         },
 
+        async _generateImage() {
+            this.state.imageLoading = true;
+            this._rerenderInPlace();
+
+            try {
+                const token = localStorage.getItem('gl_token');
+                const r = await fetch('/api/v1/admin/course-coach/launch-image/generate', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
+                    body: JSON.stringify({
+                        course_id: this.state.courseId,
+                        context: 'announcement',
+                        format: 'instagram_post',
+                    })
+                });
+                const j = await r.json();
+                this.state.imageLoading = false;
+                if (!j.success) {
+                    alert('Bild-Generierung fehlgeschlagen: ' + (j.message || 'Unbekannter Fehler'));
+                    this._rerenderInPlace();
+                    return;
+                }
+                this.state.imageUrl = j.data.image_url;
+                this._rerenderInPlace();
+            } catch (e) {
+                this.state.imageLoading = false;
+                alert('Netzwerkfehler: ' + e.message);
+                this._rerenderInPlace();
+            }
+        },
+
         async _publish() {
             const content = (this.state.editedContent !== null)
                 ? this.state.editedContent
                 : (this.state.data.variants[this.state.selectedVariant]?.content || '');
 
-            if (!content.trim()) {
-                alert('Der Post-Text darf nicht leer sein.');
-                return;
-            }
-            if (this.state.spaceIds.length === 0) {
-                alert('Bitte waehle mindestens einen Space aus.');
-                return;
-            }
+            if (!content.trim()) { alert('Der Post-Text darf nicht leer sein.'); return; }
+            if (this.state.spaceIds.length === 0) { alert('Bitte waehle mindestens einen Space aus.'); return; }
 
             const btn = document.querySelector('[data-ann-action="publish"]');
             if (btn) { btn.disabled = true; btn.textContent = '⏳ Poste...'; }
@@ -171,15 +217,16 @@
                         course_id: this.state.courseId,
                         content,
                         space_ids: this.state.spaceIds,
+                        image_url: this.state.imageUrl || '',
                     })
                 });
                 const j = await r.json();
                 if (!j.success) throw new Error(j.message || 'Fehler');
 
-                // Preview-Card entfernen und Erfolgs-Message anzeigen
                 document.querySelector('.cl-ann')?.closest('.cw-msg')?.remove();
                 const count = j.data.published || 0;
-                this.ctx._addMessage('ai', `<div class="cl-ann-success">✅ In <strong>${count}</strong> Space${count === 1 ? '' : 's'} gepostet!</div>`);
+                const imgTxt = j.data.has_image ? ' mit Hero-Bild' : '';
+                this.ctx._addMessage('ai', `<div class="cl-ann-success">✅ In <strong>${count}</strong> Space${count === 1 ? '' : 's'}${imgTxt} gepostet!</div>`);
             } catch (e) {
                 if (btn) { btn.disabled = false; btn.textContent = '📣 Jetzt posten'; }
                 alert('Fehler beim Posten: ' + e.message);
@@ -203,6 +250,15 @@
 .cl-ann-tab-active{background:#FEF3C7;color:#92400E;border-color:#FDE68A}
 .cl-ann-textarea{width:100%;min-height:140px;padding:12px;border:1px solid #E5E7EB;border-radius:10px;font-size:13px;line-height:1.5;color:#1F2937;resize:vertical;font-family:inherit;background:#F9FAFB;box-sizing:border-box}
 .cl-ann-textarea:focus{outline:none;border-color:#F97316;background:#fff}
+.cl-ann-img-section{margin:10px 0}
+.cl-ann-img-btn{width:100%;padding:10px;background:linear-gradient(135deg,#EEF2FF 0%,#E0E7FF 100%);border:1px dashed #A5B4FC;border-radius:10px;font-size:13px;font-weight:600;color:#4338CA;cursor:pointer;font-family:inherit;transition:all .15s}
+.cl-ann-img-btn:hover{background:linear-gradient(135deg,#E0E7FF 0%,#C7D2FE 100%);border-color:#6366F1}
+.cl-ann-img-cost{font-size:11px;font-weight:500;color:#6366F1;margin-left:4px}
+.cl-ann-img-loading{padding:30px;text-align:center;color:#6B7280;font-size:13px;background:#F9FAFB;border-radius:10px}
+.cl-ann-img-wrap{position:relative;border-radius:10px;overflow:hidden;background:#F3F4F6}
+.cl-ann-img{width:100%;max-height:320px;object-fit:cover;display:block}
+.cl-ann-img-remove{position:absolute;top:8px;right:8px;width:28px;height:28px;background:rgba(0,0,0,.6);color:#fff;border:none;border-radius:50%;cursor:pointer;font-size:12px;display:flex;align-items:center;justify-content:center;font-family:inherit}
+.cl-ann-img-remove:hover{background:rgba(0,0,0,.8)}
 .cl-ann-spaces{display:flex;flex-direction:column;gap:6px;max-height:180px;overflow-y:auto;padding:4px;background:#F9FAFB;border-radius:8px}
 .cl-ann-space{display:flex;align-items:center;gap:10px;padding:8px 10px;background:#fff;border-radius:8px;cursor:pointer;font-size:13px;border:1px solid transparent}
 .cl-ann-space:hover{border-color:#E5E7EB}
