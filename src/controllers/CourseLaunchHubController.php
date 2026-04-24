@@ -1,13 +1,11 @@
 <?php
 /**
- * glulando.de — Course Launch Hub Controller v1.2
+ * glulando.de — Course Launch Hub Controller v1.3
+ * v1.3: + 7-Tage-Launch-Content Action (ContentFlow-gated)
  * v1.2: + Community-Ankuendigung Action (action:'announcement')
  * v1.1: + E-Mail-Launch-Sequenz (action:'email_sequence', triggert API-Call)
  *
- * Liefert nach Kurs-Erstellung alle Daten fuer den Launch-Hub:
- *  - Kurs-Stats (Lektionen, Dauer, Titel)
- *  - Salespage/Thankyou IDs + Slugs
- *  - Feature-Gating (page_builder, funnel_builder)
+ * Liefert nach Kurs-Erstellung alle Daten fuer den Launch-Hub.
  */
 
 namespace Glulando\Controllers;
@@ -71,6 +69,7 @@ class CourseLaunchHubController
 
         $pageBuilder   = $this->getFeatureGate('page_builder', $wid, $uid);
         $funnelBuilder = $this->getFeatureGate('funnel_builder', $wid, $uid);
+        $contentFlow   = $this->getFeatureGate('contentflow', $wid, $uid);
 
         $seqExists = $this->db->queryOne(
             "SELECT id FROM email_sequences
@@ -80,7 +79,6 @@ class CourseLaunchHubController
             [$wid, $courseId]
         );
 
-        // v1.2: Prueft ob schon angekuendigt wurde
         $announced = $this->db->queryOne(
             "SELECT COUNT(*) AS n FROM posts
              WHERE webapp_id = ? AND linked_type = 'course' AND linked_id = ?",
@@ -88,7 +86,6 @@ class CourseLaunchHubController
         );
         $hasAnnouncement = ((int) ($announced->n ?? 0)) > 0;
 
-        // Aktive Spaces zaehlen — damit wir entscheiden ob wir den Button ueberhaupt zeigen
         $spaceCount = $this->db->queryOne(
             "SELECT COUNT(*) AS n FROM community_spaces
              WHERE webapp_id = ? AND status = 'active' AND is_archived = 0",
@@ -96,9 +93,16 @@ class CourseLaunchHubController
         );
         $hasSpaces = ((int) ($spaceCount->n ?? 0)) > 0;
 
+        // v1.3: Schon 7-Tage-Plan angelegt?
+        $planExists = $this->db->queryOne(
+            "SELECT COUNT(*) AS n FROM content_calendar
+             WHERE webapp_id = ? AND notes LIKE ? AND status IN ('draft','scheduled')",
+            [$wid, '%course_launch:' . $courseId . '%']
+        );
+        $hasLaunchPlan = ((int) ($planExists->n ?? 0)) > 0;
+
         $actions = [];
 
-        // 1) Kurs anzeigen (immer)
         $actions[] = [
             'key'      => 'view_course',
             'icon'     => '📚',
@@ -110,7 +114,6 @@ class CourseLaunchHubController
             'enabled'  => true,
         ];
 
-        // 2) Verkaufsseite
         if ($course->salespage_id) {
             $actions[] = $this->buildGatedAction(
                 'edit_salespage', '🎨', 'Verkaufsseite bearbeiten',
@@ -120,7 +123,6 @@ class CourseLaunchHubController
             );
         }
 
-        // 3) Dankeseite
         if ($course->thankyou_page_id) {
             $actions[] = $this->buildGatedAction(
                 'edit_thankyou', '🎁', 'Dankeseite bearbeiten',
@@ -130,7 +132,6 @@ class CourseLaunchHubController
             );
         }
 
-        // 4) E-Mail-Sequenz (v1.1)
         $actions[] = [
             'key'      => 'email_sequence',
             'icon'     => '📧',
@@ -143,7 +144,6 @@ class CourseLaunchHubController
             'locked'   => false,
         ];
 
-        // 5) v1.2: Community-Ankuendigung
         if ($hasSpaces) {
             $actions[] = [
                 'key'       => 'announcement',
@@ -157,7 +157,36 @@ class CourseLaunchHubController
             ];
         }
 
-        // 6) Launch-Funnel
+        // v1.3: 7-Tage-Launch-Plan (ContentFlow)
+        if (!empty($contentFlow['enabled'])) {
+            $actions[] = [
+                'key'       => 'launch_plan',
+                'icon'      => '📱',
+                'title'     => $hasLaunchPlan ? '7-Tage-Plan ansehen' : '7-Tage-Launch-Plan erstellen',
+                'subtitle'  => $hasLaunchPlan ? 'Bereits in ContentFlow' : 'Teaser → Launch → Last Call',
+                'action'    => 'launch_plan',
+                'course_id' => $courseId,
+                'enabled'   => true,
+                'locked'    => false,
+            ];
+        } else {
+            // Locked-Variante mit Upgrade-URL
+            $priceTxt = !empty($contentFlow['price_eur'])
+                ? ' · ' . number_format($contentFlow['price_eur'], 0, ',', '.') . '€'
+                : '';
+            $actions[] = [
+                'key'      => 'launch_plan',
+                'icon'     => '🔒',
+                'title'    => '7-Tage-Launch-Plan',
+                'subtitle' => 'ContentFlow freischalten' . $priceTxt,
+                'action'   => 'upgrade',
+                'url'      => $contentFlow['upgrade_url'] ?? '/admin/features',
+                'enabled'  => true,
+                'locked'   => true,
+            ];
+        }
+
+        // Launch-Funnel
         $actions[] = $this->buildGatedAction(
             'create_funnel', '🚀', 'Launch-Funnel erstellen',
             'Opt-in + Sales + Upsell automatisiert',
@@ -176,6 +205,7 @@ class CourseLaunchHubController
                 'has_sales'           => !empty($course->salespage_id),
                 'has_email_sequence'  => !empty($seqExists),
                 'has_announcement'    => $hasAnnouncement,
+                'has_launch_plan'     => $hasLaunchPlan,
             ],
             'salespage_slug' => $spSlug,
             'thankyou_slug'  => $tySlug,
