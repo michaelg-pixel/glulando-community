@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Community AI Controller v2.3
+ * glulando.de — Community AI Controller v2.4
+ * v2.4: + sales_replies_enabled/rate_limit/cooldown in $fields fuer Inline-Toggle auf /admin/community-ai
  * v2.3: + expert_tone Feld (friendly/professional/direct) in get/saveConfig
  * v2.2: + Kurs-Empfehlungen in Auto-Replies via CourseRecommendationContext
  * v2.1: @mention Stil — direkte Ansprache mit @vorname
@@ -62,7 +63,12 @@ class CommunityAiController
             unset($input['expert_tone']);
         }
 
-        $fields = ['enabled','auto_comment','comment_style','comment_prompt','max_comments_per_day','recommend_products','use_rag','auto_reply_mode','auto_reply_cooldown_minutes','expert_tone'];
+        // v2.4: sales_replies_enabled/rate_limit normalisieren
+        if (isset($input['sales_replies_enabled'])) $input['sales_replies_enabled'] = $input['sales_replies_enabled'] ? 1 : 0;
+        if (isset($input['sales_user_rate_limit_7d'])) $input['sales_user_rate_limit_7d'] = max(0, min(50, (int)$input['sales_user_rate_limit_7d']));
+        if (isset($input['sales_post_cooldown_minutes'])) $input['sales_post_cooldown_minutes'] = max(0, min(1440, (int)$input['sales_post_cooldown_minutes']));
+
+        $fields = ['enabled','auto_comment','comment_style','comment_prompt','max_comments_per_day','recommend_products','use_rag','auto_reply_mode','auto_reply_cooldown_minutes','expert_tone','sales_replies_enabled','sales_user_rate_limit_7d','sales_post_cooldown_minutes'];
         $existing = $this->db->queryOne("SELECT id FROM community_ai_config WHERE webapp_id = ?", [$webapp->id]);
         if ($existing) {
             $sets = []; $vals = [];
