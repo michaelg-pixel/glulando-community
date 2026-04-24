@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando.de — Scheduled Post Controller v2.4
+ * glulando.de — Scheduled Post Controller v2.5
+ * v2.5: Toleranz-Fenster fuer scheduled_at auf 2h (Timezone-Drift Browser<->Server)
+ *         + sprechendere Fehlermeldung mit Soll/Ist-Zeit
  * v2.4: + image_url separate Spalte (Bild+Video gleichzeitig)
  */
 
@@ -14,6 +16,9 @@ class ScheduledPostController
     private Database $db;
     private const VALID_LINKED = ['course','webinar','vsl','coaching'];
     private const LINKED_TABLES = ['course'=>'courses','webinar'=>'webinars','vsl'=>'vsls','coaching'=>'coaching_sessions'];
+    /* v2.5: 2h Toleranz — deckt alle gaengigen TZ-Offsets + DST-Drift ab.
+             Worst-Case: Post wird sofort veroeffentlicht statt Fehler. */
+    private const PAST_TOLERANCE_SEC = 7200;
 
     public function __construct() { $this->db = Database::getInstance(); }
 
@@ -76,7 +81,16 @@ class ScheduledPostController
         if (mb_strlen($content) > 5000) Response::error('Max 5000 Zeichen.', 422);
         if (!$scheduledAt) Response::error('Datum erforderlich.', 422);
         $ts = strtotime($scheduledAt);
-        if (!$ts || $ts < time() - 60) Response::error('Datum muss in der Zukunft liegen.', 422);
+        if (!$ts) Response::error('Ungueltiges Datumsformat.', 422);
+        /* v2.5: Toleranz erweitert — TZ-Drift bedingte Rueckweisungen beheben.
+                 Posts in der leichten Vergangenheit werden beim naechsten Cron sofort published. */
+        if ($ts < time() - self::PAST_TOLERANCE_SEC) {
+            Response::error(
+                sprintf('Geplante Zeit liegt zu weit in der Vergangenheit. (Jetzt: %s, geplant: %s)',
+                    date('d.m.Y H:i', time()), date('d.m.Y H:i', $ts)),
+                422
+            );
+        }
 
         if ($linkedType && $linkedId) {
             $table = self::LINKED_TABLES[$linkedType] ?? null;
@@ -123,7 +137,13 @@ class ScheduledPostController
         if ($post->status === 'published') Response::error('Bereits veroeffentlicht.', 422);
         $sets = []; $vals = [];
         if (isset($input['content'])) { $sets[] = 'content = ?'; $vals[] = trim($input['content']); }
-        if (isset($input['scheduled_at'])) { $ts = strtotime($input['scheduled_at']); if ($ts && $ts > time()) { $sets[] = 'scheduled_at = ?'; $vals[] = date('Y-m-d H:i:s', $ts); } }
+        /* v2.5: Gleiche Toleranz wie in store() — sonst "still ignored" was Verwirrung stiftet */
+        if (isset($input['scheduled_at'])) {
+            $ts = strtotime($input['scheduled_at']);
+            if ($ts && $ts >= time() - self::PAST_TOLERANCE_SEC) {
+                $sets[] = 'scheduled_at = ?'; $vals[] = date('Y-m-d H:i:s', $ts);
+            }
+        }
         if (isset($input['status']) && in_array($input['status'], ['draft', 'scheduled'])) { $sets[] = 'status = ?'; $vals[] = $input['status']; }
         if (isset($input['media_url'])) { $sets[] = 'media_url = ?'; $vals[] = $input['media_url']; $sets[] = 'media_type = ?'; $vals[] = $input['media_type'] ?? null; }
         if (array_key_exists('image_url', $input)) { $sets[] = 'image_url = ?'; $vals[] = $input['image_url']; }
