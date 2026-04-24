@@ -1,13 +1,12 @@
 /**
- * admin-course-editor-cover-modules-patch.js v3.3
+ * admin-course-editor-cover-modules-patch.js v3.4
+ * v3.4: Dialog zentriert (statt bottom sheet) — besser fuer Desktop + Mobile
  * v3.3: Dialog als window.openGlCoverDialog(courseId, title, desc) exportiert
- *       — damit er auch direkt aus der Kurs-Liste aufgerufen werden kann
  * v3.2: MutationObserver survives Tab-Wechsel
  * v3.1: Live-DOM-Read, Titel+Untertitel getrennt
  * v3.0: KI-Cover Dialog via fal.ai Flux
  */
 (function () {
-    // ─── Dialog global exportieren ─────────────────────────────────
     window.openGlCoverDialog = function (courseId, presetTitle, presetDesc, onSuccess) {
         openCoverDialog(courseId, presetTitle, presetDesc, onSuccess);
     };
@@ -102,7 +101,7 @@
         });
     }
 
-    // ─── Dialog ───────────────────────────────────────────────────────
+    // ─── Dialog (zentriert) ──────────────────────────────────────────
     function openCoverDialog(courseId, presetTitle, presetDesc, onSuccess) {
         if (document.getElementById('gl-cover-dlg')) return;
 
@@ -111,9 +110,9 @@
 
         const overlay = document.createElement('div');
         overlay.id = 'gl-cover-dlg';
-        overlay.style.cssText = 'position:fixed;top:0;right:0;bottom:0;left:0;background:rgba(10,14,24,.72);z-index:10000;display:flex;align-items:flex-end;justify-content:center;padding:0;backdrop-filter:blur(6px);';
+        overlay.style.cssText = 'position:fixed;top:0;right:0;bottom:0;left:0;background:rgba(10,14,24,.72);z-index:10000;display:flex;align-items:center;justify-content:center;padding:20px;backdrop-filter:blur(6px);';
         overlay.innerHTML = `
-            <div style="background:#fff;width:100%;max-width:520px;border-radius:20px 20px 0 0;padding:20px 20px 28px;max-height:92vh;overflow-y:auto;box-shadow:0 -8px 40px rgba(0,0,0,.3);">
+            <div style="background:#fff;width:100%;max-width:520px;border-radius:20px;padding:20px 20px 24px;max-height:90vh;overflow-y:auto;box-shadow:0 20px 60px rgba(0,0,0,.35);">
               <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
                 <div style="font-size:18px;font-weight:700;display:flex;align-items:center;gap:8px;color:#0f172a;">\u2728 KI-Cover generieren</div>
                 <button class="gl-cover-close" style="background:none;border:none;font-size:24px;cursor:pointer;color:#64748b;padding:4px 8px;line-height:1;">\u00d7</button>
