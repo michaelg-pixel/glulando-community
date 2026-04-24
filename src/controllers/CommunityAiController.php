@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Community AI Controller v2.2
+ * glulando.de — Community AI Controller v2.3
+ * v2.3: + expert_tone Feld (friendly/professional/direct) in get/saveConfig
  * v2.2: + Kurs-Empfehlungen in Auto-Replies via CourseRecommendationContext
  * v2.1: @mention Stil — direkte Ansprache mit @vorname
  * v2.0: Natuerlichere Kommentare — Varianz-System, Zeichenlimit
@@ -23,6 +24,7 @@ class CommunityAiController
     private Database $db;
 
     private const MAX_REPLY_CHARS = 280;
+    private const VALID_EXPERT_TONES = ['friendly','professional','direct'];
 
     private const REPLY_STYLES = [
         'zustimmung'        => 'Stimme kurz zu oder teile eine aehnliche Erfahrung. 1 Satz reicht.',
@@ -45,6 +47,7 @@ class CommunityAiController
             'enabled'=>1,'auto_comment'=>1,'comment_style'=>'','comment_prompt'=>'',
             'max_comments_per_day'=>50,'recommend_products'=>1,'use_rag'=>1,
             'auto_reply_mode'=>'questions','auto_reply_cooldown_minutes'=>60,
+            'expert_tone'=>'friendly',
         ]]);
     }
 
@@ -53,17 +56,24 @@ class CommunityAiController
         $user = $this->auth(); $webapp = $this->webapp($user);
         $input = json_decode(file_get_contents('php://input'), true) ?: [];
         $input['enabled'] = 1;
-        $fields = ['enabled','auto_comment','comment_style','comment_prompt','max_comments_per_day','recommend_products','use_rag','auto_reply_mode','auto_reply_cooldown_minutes'];
+
+        // v2.3: expert_tone validieren
+        if (isset($input['expert_tone']) && !in_array($input['expert_tone'], self::VALID_EXPERT_TONES, true)) {
+            unset($input['expert_tone']);
+        }
+
+        $fields = ['enabled','auto_comment','comment_style','comment_prompt','max_comments_per_day','recommend_products','use_rag','auto_reply_mode','auto_reply_cooldown_minutes','expert_tone'];
         $existing = $this->db->queryOne("SELECT id FROM community_ai_config WHERE webapp_id = ?", [$webapp->id]);
         if ($existing) {
             $sets = []; $vals = [];
             foreach ($fields as $f) { if (isset($input[$f])) { $sets[] = "$f = ?"; $vals[] = $input[$f]; } }
             if (!empty($sets)) { $vals[] = $webapp->id; $this->db->execute("UPDATE community_ai_config SET " . implode(', ', $sets) . " WHERE webapp_id = ?", $vals); }
         } else {
-            $this->db->insert("INSERT INTO community_ai_config (webapp_id, enabled, auto_comment, comment_style, comment_prompt, max_comments_per_day, recommend_products, use_rag, auto_reply_mode, auto_reply_cooldown_minutes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", [
+            $this->db->insert("INSERT INTO community_ai_config (webapp_id, enabled, auto_comment, comment_style, comment_prompt, max_comments_per_day, recommend_products, use_rag, auto_reply_mode, auto_reply_cooldown_minutes, expert_tone) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", [
                 $webapp->id, 1, $input['auto_comment']??1, $input['comment_style']??'', $input['comment_prompt']??'',
                 $input['max_comments_per_day']??50, $input['recommend_products']??1, $input['use_rag']??1,
                 $input['auto_reply_mode']??'questions', $input['auto_reply_cooldown_minutes']??60,
+                $input['expert_tone']??'friendly',
             ]);
         }
         Response::success(null, 'Gespeichert.');
@@ -162,9 +172,6 @@ class CommunityAiController
         Response::success(['suggestion' => $this->buildAiComment($post, $webapp->id, $postId)]);
     }
 
-    /**
-     * v2.2: + Kurs-Empfehlungen im System-Prompt
-     */
     public static function buildAiReply(int $webappId, int $postId, string $postContent, string $commentContent, string $authorName, int $commentUserId = 0): ?string
     {
         $db = Database::getInstance();
@@ -193,7 +200,6 @@ class CommunityAiController
             } catch (\Throwable $e) {}
         }
 
-        // v2.2: Kurs- + Produkt-Empfehlungen
         if ($cfg->recommend_products ?? true) {
             try { $sys .= CourseRecommendationContext::getFullProductContext($webappId); } catch (\Throwable $e) {}
         }
@@ -226,9 +232,6 @@ class CommunityAiController
         return $admin ? (int)$admin->id : null;
     }
 
-    /**
-     * v2.2: + Kurs-Empfehlungen statt nur Produktkatalog
-     */
     private function buildAiComment(object $post, int $webappId, int $postId): ?string
     {
         $cfg = SpaceAiConfigService::getConfig($webappId, $postId);
@@ -253,7 +256,6 @@ class CommunityAiController
             } catch (\Throwable $e) {}
         }
 
-        // v2.2: Kurse + Produkte kombiniert
         if ($cfg->recommend_products ?? true) {
             try { $sys .= CourseRecommendationContext::getFullProductContext($webappId); } catch (\Throwable $e) {}
         }
