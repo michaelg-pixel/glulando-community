@@ -1,7 +1,9 @@
 /**
- * glulando — Admin Community AI v1.7
- * v1.7: + KI-Systeme Status-Kacheln (Autopost, Fake-Members, Expert-Team, GC-Autopilot)
- *       + Sales-Replies Inline-Toggle
+ * glulando — Admin Community AI v1.7.1
+ * v1.7.1: BUGFIX _caiFmtDate Invalid-Date-Handling + Lock-Logic:
+ *          "Gesperrt" nur wenn Feature gelockt UND nicht aktiv (sonst ● AN).
+ *          Klick navigiert bei aktiven Features immer zur Seite (kein Upgrade-Modal).
+ * v1.7: + KI-Systeme Status-Kacheln + Sales-Replies Inline-Toggle
  * v1.6: Ton-Schalter fuer KI-Experten (friendly/professional/direct)
  * v1.5: Umlaute korrigiert
  * Route: /admin/community-ai
@@ -23,8 +25,11 @@ const EXPERT_TONES = {
 
 function _caiFmtDate(iso){
     if(!iso) return null;
-    try { return new Date(iso).toLocaleString('de-DE',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}); }
-    catch(e){ return null; }
+    try {
+        const d = new Date(iso);
+        if (isNaN(d.getTime())) return null;
+        return d.toLocaleString('de-DE',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
+    } catch(e){ return null; }
 }
 function _caiFeatLocked(key){
     if(!key) return false;
@@ -52,7 +57,6 @@ Router.add('/admin/community-ai', async function PageAdminCommunityAi(_, el) {
     const totalComments = usage.reduce((s,f) => s + (parseInt(f.call_count)||0), 0);
     const totalCredits = usage.reduce((s,f) => s + (parseInt(f.total_credits)||0), 0);
 
-    // v1.7: KI-Systeme
     const KI_SYSTEMS = [
         {icon:'📝',title:'Autopost',on:!!c.autopost_enabled,
          info: c.autopost_autopilot ? 'Autopilot aktiv' : (_caiFmtDate(c.autopost_last_run) ? `Letzter Run: ${_caiFmtDate(c.autopost_last_run)}` : 'Noch kein Post'),
@@ -145,10 +149,11 @@ Router.add('/admin/community-ai', async function PageAdminCommunityAi(_, el) {
             <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:10px;">
                 ${KI_SYSTEMS.map(s => {
                     const locked = _caiFeatLocked(s.feat);
-                    const badgeColor = locked ? '#6b7280' : (s.on ? 'var(--success)' : '#9ca3af');
-                    const badgeText = locked ? '🔒 Gesperrt' : (s.on ? '● AN' : '○ AUS');
+                    const showLock = locked && !s.on; // v1.7.1: Lock nur zeigen wenn gesperrt UND nicht aktiv
+                    const badgeColor = showLock ? '#6b7280' : (s.on ? 'var(--success)' : '#9ca3af');
+                    const badgeText = showLock ? '🔒 Gesperrt' : (s.on ? '● AN' : '○ AUS');
                     return `
-                    <div class="cai-sys-tile" data-href="${s.href}" data-feat="${s.feat||''}" data-locked="${locked?1:0}"
+                    <div class="cai-sys-tile" data-href="${s.href}" data-feat="${s.feat||''}" data-showlock="${showLock?1:0}"
                          style="padding:14px;border-radius:10px;background:var(--bg-secondary);border:1px solid var(--border);cursor:pointer;transition:all .15s;">
                         <div style="display:flex;align-items:center;gap:12px;">
                             <span style="font-size:24px;flex-shrink:0">${s.icon}</span>
@@ -161,7 +166,6 @@ Router.add('/admin/community-ai', async function PageAdminCommunityAi(_, el) {
                     </div>`;
                 }).join('')}
             </div>
-            <!-- Sales-Replies Inline -->
             <div style="margin-top:14px;padding:14px;background:var(--bg-secondary);border-radius:10px;border:1px solid var(--border);">
                 <div class="flex justify-between items-center" style="gap:12px;">
                     <div style="display:flex;align-items:center;gap:12px;flex:1;min-width:0">
@@ -206,13 +210,13 @@ Router.add('/admin/community-ai', async function PageAdminCommunityAi(_, el) {
         });
     });
 
-    // v1.7: KI-System Kacheln Click-Handler
+    // v1.7.1: KI-System Kacheln — zeigt Upgrade nur wenn showLock=1
     el.querySelectorAll('.cai-sys-tile').forEach(tile => {
         tile.addEventListener('click', () => {
-            const locked = tile.dataset.locked === '1';
+            const showLock = tile.dataset.showlock === '1';
             const feat = tile.dataset.feat;
             const href = tile.dataset.href;
-            if (locked && feat && window.AdminFeatures?.showUpgrade) {
+            if (showLock && feat && window.AdminFeatures?.showUpgrade) {
                 window.AdminFeatures.showUpgrade(feat);
             } else {
                 Router.navigate(href);
