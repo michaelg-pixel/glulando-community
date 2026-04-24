@@ -1,6 +1,9 @@
 <?php
 /**
- * glulando.de — Member Activity Hooks v2.0
+ * glulando.de — Member Activity Hooks v2.1
+ * v2.1: + onDailyLogin triggert DigistoreTrackingService::trackFirstLogin
+ *        (sendet "buyer_has_access" Bestaetigung an DS24 beim ersten Login
+ *         eines DS24-Kaeufers — Pflicht fuer Affiliate-Provisionsfreigabe).
  * v2.0: + Gamification-Integration (automatische Punktevergabe)
  * v1.0: Coach-Memory via MemberContextService
  * 
@@ -117,10 +120,20 @@ class MemberActivityHooks
 
     /**
      * Hook: Taeglicher Login (1x pro Tag)
+     * v2.1: Triggert Digistore24-First-Login-Tracking fuer DS24-Kaeufer
+     *       (sendet "buyer_has_access" Bestaetigung — Pflicht fuer Provisionsfreigabe).
+     *       trackFirstLogin ist idempotent (prueft ds24_first_login_at selbst).
      */
     public static function onDailyLogin(int $userId, int $webappId): void
     {
         self::gamify($webappId, $userId, 'daily_login');
+
+        // v2.1: DS24 informieren (fire-and-forget)
+        try {
+            DigistoreTrackingService::trackFirstLogin($userId, $webappId);
+        } catch (\Throwable $e) {
+            error_log("MemberActivityHooks::onDailyLogin DS24-Tracking Error: " . $e->getMessage());
+        }
     }
 
     /**
