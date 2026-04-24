@@ -1,38 +1,48 @@
 /**
- * admin-community-calendar-scarcity.js v1.0
- * Patcht das Post-Kalender-Modal um Verknappungs-Felder (Text + Dauer in Stunden).
- * Nicht-invasiv: wird per MutationObserver injiziert + hookt modal-save/modal-post-now.
- * Felder werden nur eingeblendet wenn ein Inhalt verknuepft ist.
+ * admin-community-calendar-scarcity.js v1.1
+ * v1.1: + externer CTA-Link (z.B. Digistore) mit Button-Text (Vorrang vor Verknuepfung)
+ * v1.0: Verknappungs-Felder (Text + Dauer in Stunden)
+ * Patcht das Post-Kalender-Modal, nicht-invasiv via MutationObserver.
  */
 (function(){
 'use strict';
 if (document.getElementById('accs-css')) return;
 var s = document.createElement('style'); s.id='accs-css';
 s.textContent =
- '#accs-wrap{display:none;margin-top:10px;padding:12px 14px;border-radius:12px;background:linear-gradient(135deg,rgba(239,68,68,.04),rgba(245,158,11,.06));border:1px dashed rgba(239,68,68,.3)}' +
+ '#accs-cta,#accs-wrap{margin-top:10px;padding:12px 14px;border-radius:12px;border:1px dashed}' +
+ '#accs-cta{background:linear-gradient(135deg,rgba(59,130,246,.05),rgba(139,92,246,.07));border-color:rgba(139,92,246,.3)}' +
+ '#accs-wrap{background:linear-gradient(135deg,rgba(239,68,68,.04),rgba(245,158,11,.06));border-color:rgba(239,68,68,.3);display:none}' +
  '#accs-wrap.active{display:block;animation:accs-in .2s}' +
  '@keyframes accs-in{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}' +
- '#accs-wrap label{display:block;font-size:11px;color:var(--text-muted);margin-bottom:3px}' +
- '#accs-wrap .accs-row{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}' +
- '#accs-wrap .accs-row>div:first-child{flex:2;min-width:160px}' +
- '#accs-wrap .accs-row>div:last-child{flex:1;min-width:110px}' +
- '#accs-wrap .accs-head{display:flex;align-items:center;gap:6px;font-size:13px;font-weight:600}' +
- '#accs-wrap .accs-switch{margin-left:auto;font-size:11px;color:var(--text-muted);cursor:pointer;user-select:none}' +
- '#accs-wrap input.form-input{border-radius:10px}' +
- '#accs-wrap.collapsed .accs-body{display:none}';
+ '#accs-cta label,#accs-wrap label{display:block;font-size:11px;color:var(--text-muted);margin-bottom:3px}' +
+ '#accs-cta .accs-row,#accs-wrap .accs-row{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}' +
+ '#accs-cta .accs-row>div:first-child,#accs-wrap .accs-row>div:first-child{flex:2;min-width:160px}' +
+ '#accs-cta .accs-row>div:last-child,#accs-wrap .accs-row>div:last-child{flex:1;min-width:120px}' +
+ '#accs-cta .accs-head,#accs-wrap .accs-head{display:flex;align-items:center;gap:6px;font-size:13px;font-weight:600}' +
+ '#accs-cta .accs-switch,#accs-wrap .accs-switch{margin-left:auto;font-size:11px;color:var(--text-muted);cursor:pointer;user-select:none}' +
+ '#accs-cta input.form-input,#accs-wrap input.form-input{border-radius:10px}' +
+ '#accs-cta .accs-hint,#accs-wrap .accs-hint{font-size:11px;color:var(--text-muted);margin-top:6px}';
 document.head.appendChild(s);
 
-var STATE = { id: null, text: '', hours: 0, enabled: false };
-
-function template() {
+function ctaTemplate(){
+    return '<div class="accs-head">\uD83D\uDD17 Externer Link (z.B. Digistore) <span class="accs-switch" id="accs-cta-toggle">+ hinzuf\u00FCgen</span></div>' +
+      '<div class="accs-cta-body" style="display:none">' +
+        '<div class="accs-row">' +
+          '<div><label>Link (URL)</label><input class="form-input" id="accs-cta-url" placeholder="https://www.digistore24.com/product/685858" maxlength="500"></div>' +
+          '<div><label>Button-Text</label><input class="form-input" id="accs-cta-text" placeholder="Jetzt kaufen" maxlength="80"></div>' +
+        '</div>' +
+        '<div class="accs-hint">Wenn gesetzt, hat dieser Link Vorrang vor der Inhalt-Verkn\u00FCpfung \u2014 der Button f\u00FChrt zum externen Checkout.</div>' +
+      '</div>';
+}
+function scTemplate(){
     return '<div class="accs-head">\u26A1 Verknappung <span class="accs-switch" id="accs-toggle">+ hinzuf\u00FCgen</span></div>' +
-           '<div class="accs-body" style="display:none">' +
-             '<div class="accs-row">' +
-               '<div><label>Hinweis-Text</label><input class="form-input" id="accs-text" placeholder="z.B. Nur heute verf\u00FCgbar \u2014 50% Rabatt" maxlength="120"></div>' +
-               '<div><label>Dauer (Stunden)</label><input class="form-input" id="accs-hours" type="number" min="1" max="720" placeholder="24"></div>' +
-             '</div>' +
-             '<div style="font-size:11px;color:var(--text-muted);margin-top:6px">Button glow \u00fcber die Dauer, danach automatisch deaktiviert.</div>' +
-           '</div>';
+      '<div class="accs-body" style="display:none">' +
+        '<div class="accs-row">' +
+          '<div><label>Hinweis-Text</label><input class="form-input" id="accs-text" placeholder="z.B. Nur heute verf\u00FCgbar \u2014 50% Rabatt" maxlength="120"></div>' +
+          '<div><label>Dauer (Stunden)</label><input class="form-input" id="accs-hours" type="number" min="1" max="720" placeholder="24"></div>' +
+        '</div>' +
+        '<div class="accs-hint">Button glow \u00FCber die Dauer \u2014 danach automatisch deaktiviert.</div>' +
+      '</div>';
 }
 
 function inject() {
@@ -42,74 +52,83 @@ function inject() {
     if (!badge) return;
     modal.dataset.accsInjected = '1';
 
-    var wrap = document.createElement('div');
-    wrap.id = 'accs-wrap';
-    wrap.className = 'collapsed';
-    wrap.innerHTML = template();
-    badge.parentNode.insertBefore(wrap, badge.nextSibling);
+    // CTA-Sektion (immer sichtbar) direkt unter Verknuepfung
+    var cta = document.createElement('div'); cta.id='accs-cta'; cta.innerHTML = ctaTemplate();
+    badge.parentNode.insertBefore(cta, badge.nextSibling);
+    // Scarcity-Sektion darunter
+    var sc = document.createElement('div'); sc.id='accs-wrap'; sc.innerHTML = scTemplate();
+    cta.parentNode.insertBefore(sc, cta.nextSibling);
 
-    wrap.querySelector('#accs-toggle').onclick = function(){
-        var body = wrap.querySelector('.accs-body');
-        var hidden = body.style.display === 'none';
-        body.style.display = hidden ? 'block' : 'none';
-        this.textContent = hidden ? '\u2212 ausblenden' : '+ hinzuf\u00FCgen';
-        if (!hidden) { STATE.enabled = false; wrap.querySelector('#accs-text').value=''; wrap.querySelector('#accs-hours').value=''; }
-        else STATE.enabled = true;
-    };
+    // Toggles
+    cta.querySelector('#accs-cta-toggle').onclick = function(){ toggleBody(cta, '.accs-cta-body', this); };
+    sc.querySelector('#accs-toggle').onclick = function(){ toggleBody(sc, '.accs-body', this); };
 
-    // Scarcity nur sinnvoll mit verkn\u00fcpftem Inhalt
+    // Scarcity nur sinnvoll wenn etwas verknuepft ODER CTA-URL gesetzt
     function refreshVisibility() {
         var hasLinked = badge.style.display !== 'none';
-        wrap.classList.toggle('active', hasLinked);
+        var hasCta = (cta.querySelector('#accs-cta-url').value || '').trim() !== '';
+        sc.classList.toggle('active', hasLinked || hasCta);
     }
     refreshVisibility();
     new MutationObserver(refreshVisibility).observe(badge, {attributes:true, attributeFilter:['style']});
+    cta.querySelector('#accs-cta-url').addEventListener('input', refreshVisibility);
 
-    // Modal-Open Hook: bestehende Werte laden wenn Post aus API.get(/admin/scheduled-posts) scarcity_text/scarcity_hours hat
-    hookOpen(modal, wrap);
-    // Speichern-Hook: Werte in den Request-Body injizieren
+    hookOpen(modal, sc, cta);
     hookSave();
 }
 
-function hookOpen(modal, wrap) {
-    // Beim Open (display:flex) Werte aus API-Calendar cachen
+function toggleBody(root, selector, btn) {
+    var body = root.querySelector(selector);
+    var hidden = body.style.display === 'none';
+    body.style.display = hidden ? 'block' : 'none';
+    btn.textContent = hidden ? '\u2212 ausblenden' : '+ hinzuf\u00FCgen';
+    if (hidden === false) {
+        // zuklappen -> Felder leeren
+        root.querySelectorAll('input').forEach(function(i){ i.value=''; });
+    }
+}
+
+function hookOpen(modal, sc, cta) {
     new MutationObserver(function(){
         if (modal.style.display !== 'flex') return;
-        // Scarcity aus letzter cal-API abgreifen
         setTimeout(function(){
             var title = document.getElementById('modal-title');
             if (!title) return;
-            if (title.textContent.indexOf('bearbeiten') === -1) {
-                // Neuer Post: reset
-                STATE = { id: null, text:'', hours:0, enabled:false };
-                wrap.querySelector('#accs-text').value = '';
-                wrap.querySelector('#accs-hours').value = '';
-                wrap.querySelector('.accs-body').style.display = 'none';
-                wrap.querySelector('#accs-toggle').textContent = '+ hinzuf\u00FCgen';
+            var isEdit = title.textContent.indexOf('bearbeiten') !== -1;
+            if (!isEdit) {
+                ['#accs-text','#accs-hours','#accs-cta-url','#accs-cta-text'].forEach(function(sel){
+                    var el = document.querySelector(sel); if (el) el.value = '';
+                });
+                sc.querySelector('.accs-body').style.display = 'none';
+                sc.querySelector('#accs-toggle').textContent = '+ hinzuf\u00FCgen';
+                cta.querySelector('.accs-cta-body').style.display = 'none';
+                cta.querySelector('#accs-cta-toggle').textContent = '+ hinzuf\u00FCgen';
                 return;
             }
-            // Bearbeiten: Werte aus globaler Cache ziehen (siehe cachePosts)
-            var postDate = document.getElementById('modal-date').value;
             var postId = _currentEditId();
             var cached = _posts[postId];
-            if (cached && cached.scarcity_text) {
-                STATE = { id: postId, text: cached.scarcity_text, hours: cached.scarcity_hours || 0, enabled: true };
-                wrap.querySelector('#accs-text').value = cached.scarcity_text;
-                wrap.querySelector('#accs-hours').value = cached.scarcity_hours || '';
-                wrap.querySelector('.accs-body').style.display = 'block';
-                wrap.querySelector('#accs-toggle').textContent = '\u2212 ausblenden';
+            if (!cached) return;
+            if (cached.scarcity_text) {
+                sc.querySelector('#accs-text').value = cached.scarcity_text;
+                sc.querySelector('#accs-hours').value = cached.scarcity_hours || '';
+                sc.querySelector('.accs-body').style.display = 'block';
+                sc.querySelector('#accs-toggle').textContent = '\u2212 ausblenden';
+            }
+            if (cached.cta_url) {
+                cta.querySelector('#accs-cta-url').value = cached.cta_url;
+                cta.querySelector('#accs-cta-text').value = cached.cta_text || '';
+                cta.querySelector('.accs-cta-body').style.display = 'block';
+                cta.querySelector('#accs-cta-toggle').textContent = '\u2212 ausblenden';
             }
         }, 50);
     }).observe(modal, {attributes:true, attributeFilter:['style']});
 }
 
-// ID des aktuellen Posts aus modal-delete Button ableiten (bereits gesetzt)
 function _currentEditId() {
     var del = document.getElementById('modal-delete');
     return del && del.style.display !== 'none' ? (del.dataset.id || null) : null;
 }
 
-// Posts cachen aus /admin/scheduled-posts Response
 var _posts = {};
 (function hookApi(){
     if (typeof API === 'undefined' || !API.get) { setTimeout(hookApi, 200); return; }
@@ -129,41 +148,33 @@ var _posts = {};
     };
 })();
 
+function pullFields(body) {
+    var t = document.getElementById('accs-text'), h = document.getElementById('accs-hours');
+    var wrap = document.getElementById('accs-wrap');
+    if (t && h && wrap && wrap.querySelector('.accs-body').style.display !== 'none') {
+        body.scarcity_text = (t.value||'').trim();
+        body.scarcity_hours = parseInt(h.value, 10) || 0;
+    } else { body.scarcity_text = ''; body.scarcity_hours = 0; }
+    var cu = document.getElementById('accs-cta-url'), ct = document.getElementById('accs-cta-text');
+    var ctaWrap = document.getElementById('accs-cta');
+    if (cu && ct && ctaWrap && ctaWrap.querySelector('.accs-cta-body').style.display !== 'none') {
+        body.cta_url = (cu.value||'').trim();
+        body.cta_text = (ct.value||'').trim();
+    } else { body.cta_url = ''; body.cta_text = ''; }
+    return body;
+}
+
 function hookSave() {
-    // Wir hoeren auf modal-save UND modal-post-now Klicks und injizieren vor dem API-Call per fetch-Interceptor
-    // Einfachster Weg: beim Klick Felder in ein verstecktes Data-Attribut auf dem Modal speichern, dann Request intercepten
     var realPost = API.post.bind(API), realPatch = API.patch.bind(API);
     API.post = function(path, body){
-        if (typeof path === 'string' && (path.indexOf('/admin/scheduled-posts') === 0)) {
-            body = body || {};
-            var t = document.getElementById('accs-text'), h = document.getElementById('accs-hours');
-            var wrap = document.getElementById('accs-wrap');
-            if (t && h && wrap && wrap.querySelector('.accs-body').style.display !== 'none') {
-                body.scarcity_text = (t.value||'').trim();
-                body.scarcity_hours = parseInt(h.value, 10) || 0;
-            } else { body.scarcity_text = ''; body.scarcity_hours = 0; }
-        }
+        if (typeof path === 'string' && path.indexOf('/admin/scheduled-posts') === 0) body = pullFields(body || {});
         return realPost(path, body);
     };
     API.patch = function(path, body){
-        if (typeof path === 'string' && /^\/admin\/scheduled-posts\/\d+/.test(path)) {
-            body = body || {};
-            var t = document.getElementById('accs-text'), h = document.getElementById('accs-hours');
-            var wrap = document.getElementById('accs-wrap');
-            if (t && h && wrap && wrap.querySelector('.accs-body').style.display !== 'none') {
-                body.scarcity_text = (t.value||'').trim();
-                body.scarcity_hours = parseInt(h.value, 10) || 0;
-            }
-        }
+        if (typeof path === 'string' && /^\/admin\/scheduled-posts\/\d+/.test(path)) body = pullFields(body || {});
         return realPatch(path, body);
     };
 }
 
-// Init beim Seitenwechsel auf /admin/community-calendar
-var _lastPath = '';
-setInterval(function(){
-    if (location.pathname !== '/admin/community-calendar') { _lastPath = location.pathname; return; }
-    if (_lastPath !== location.pathname) { _lastPath = location.pathname; }
-    inject();
-}, 600);
+setInterval(function(){ if (location.pathname === '/admin/community-calendar') inject(); }, 600);
 })();
