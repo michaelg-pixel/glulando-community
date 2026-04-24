@@ -1,9 +1,8 @@
 <?php
 /**
- * glulando.de — Course Cover AI Controller v2.0
- * v2.0: + transparent-Parameter + url_small in Response
- * v1.1: int-Cast fuer webapp_id
- * v1.0: KI-Cover via fal.ai Flux / DALL-E
+ * glulando.de — Course Cover AI Controller v3.0
+ * v3.0: + topic-Parameter + /cover-topics Endpoint
+ * v2.0: + transparent + url_small
  */
 
 namespace Glulando\Controllers;
@@ -17,10 +16,7 @@ class CourseCoverAiController
 {
     private Database $db;
 
-    public function __construct()
-    {
-        $this->db = Database::getInstance();
-    }
+    public function __construct() { $this->db = Database::getInstance(); }
 
     /** POST /admin/courses/{id}/generate-cover-ai */
     public function generate(array $params = []): void
@@ -41,6 +37,7 @@ class CourseCoverAiController
 
         $input = json_decode(file_get_contents('php://input'), true) ?: [];
         $style       = trim((string)($input['style'] ?? 'modern_tech'));
+        $topic       = trim((string)($input['topic'] ?? 'auto'));
         $extraPrompt = trim((string)($input['extra_prompt'] ?? ''));
         $customTitle = trim((string)($input['custom_title'] ?? ''));
         $customDesc  = trim((string)($input['custom_description'] ?? ''));
@@ -48,12 +45,10 @@ class CourseCoverAiController
 
         $title = $customTitle !== '' ? $customTitle : ($course->title ?? '');
         $desc  = $customDesc  !== '' ? $customDesc  : ($course->description ?? '');
-
         if ($title === '') { Response::error('Kurs-Titel fehlt.', 422); return; }
 
-        $result = AiCoverGeneratorService::generate($wid, $title, $desc, $style, $extraPrompt, $transparent);
+        $result = AiCoverGeneratorService::generate($wid, $title, $desc, $style, $extraPrompt, $transparent, $topic);
 
-        // Fallback auf GD-Box wenn KI fehlschlaegt
         if (empty($result['success']) || empty($result['url'])) {
             $reason = $result['error'] ?? 'KI-Generierung fehlgeschlagen';
             error_log('[CourseCoverAi] Fallback auf GD: ' . $reason);
@@ -68,20 +63,13 @@ class CourseCoverAiController
                 if (!$url) { Response::error('Cover-Fehler (Fallback): kein URL.', 500); return; }
                 $this->db->execute("UPDATE courses SET thumbnail_url = ? WHERE id = ?", [$url, $courseId]);
                 Response::success([
-                    'thumbnail_url' => $url,
-                    'url_small'     => $url, // GD-Fallback hat nur eine Groesse
-                    'transparent'   => false,
-                    'fallback'      => true,
-                    'reason'        => $reason,
-                ], 'GD-Cover erstellt (KI war nicht verfuegbar).');
+                    'thumbnail_url' => $url, 'url_small' => $url,
+                    'transparent' => false, 'fallback' => true, 'reason' => $reason,
+                ], 'GD-Cover erstellt (KI nicht verfuegbar).');
                 return;
-            } catch (\Throwable $e) {
-                Response::error('Fehler: ' . $e->getMessage(), 500);
-                return;
-            }
+            } catch (\Throwable $e) { Response::error('Fehler: ' . $e->getMessage(), 500); return; }
         }
 
-        // Erfolg: grosses Cover in DB speichern
         $this->db->execute("UPDATE courses SET thumbnail_url = ? WHERE id = ?", [$result['url'], $courseId]);
 
         Response::success([
@@ -89,13 +77,17 @@ class CourseCoverAiController
             'url_small'     => $result['url_small'] ?? $result['url'],
             'transparent'   => $result['transparent'] ?? false,
             'style'         => $style,
+            'topic'         => $topic,
             'fallback'      => false,
         ], 'KI-Cover generiert!');
     }
 
-    /** GET /admin/courses/cover-styles */
+    /** GET /admin/courses/cover-styles — Stile + Themen */
     public function styles(array $params = []): void
     {
-        Response::success(['styles' => AiCoverGeneratorService::styles()]);
+        Response::success([
+            'styles' => AiCoverGeneratorService::styles(),
+            'topics' => AiCoverGeneratorService::topics(),
+        ]);
     }
 }
