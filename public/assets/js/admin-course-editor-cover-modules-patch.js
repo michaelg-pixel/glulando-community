@@ -1,19 +1,25 @@
 /**
- * admin-course-editor-cover-modules-patch.js v3.2
- * v3.2: MutationObserver — Button ueberlebt Tab-Wechsel Info->Modules->Info
- * v3.1: Live-DOM-Read, Titel+Untertitel getrennt, inset:0 explizit, safer JSON-Parse
+ * admin-course-editor-cover-modules-patch.js v3.3
+ * v3.3: Dialog als window.openGlCoverDialog(courseId, title, desc) exportiert
+ *       — damit er auch direkt aus der Kurs-Liste aufgerufen werden kann
+ * v3.2: MutationObserver survives Tab-Wechsel
+ * v3.1: Live-DOM-Read, Titel+Untertitel getrennt
  * v3.0: KI-Cover Dialog via fal.ai Flux
- * v2.x: Module-Reload + Cover-Download
  */
 (function () {
-    const _origOpen = window.openCourseEditor;
-    if (!_origOpen) return;
-
-    window.openCourseEditor = function (courseId, courseData, onSave) {
-        _origOpen(courseId, courseData, onSave);
-        if (!courseId) return;
-        waitForModal(courseId, 0);
+    // ─── Dialog global exportieren ─────────────────────────────────
+    window.openGlCoverDialog = function (courseId, presetTitle, presetDesc, onSuccess) {
+        openCoverDialog(courseId, presetTitle, presetDesc, onSuccess);
     };
+
+    const _origOpen = window.openCourseEditor;
+    if (_origOpen) {
+        window.openCourseEditor = function (courseId, courseData, onSave) {
+            _origOpen(courseId, courseData, onSave);
+            if (!courseId) return;
+            waitForModal(courseId, 0);
+        };
+    }
 
     function waitForModal(courseId, attempt) {
         if (attempt > 20) return;
@@ -27,16 +33,12 @@
         setupTabSurvivor(courseId, tabContent);
     }
 
-    // BUGFIX v3.2: Observer re-injiziert Cover-Button wenn Info-Tab neu gerendert wird
     function setupTabSurvivor(courseId, tabContent) {
         if (tabContent._glCoverObs) return;
         const obs = new MutationObserver(() => {
             if (!document.contains(tabContent)) { obs.disconnect(); tabContent._glCoverObs = null; return; }
             const preview = document.getElementById('ce2-thumb-preview');
-            if (preview && !preview.querySelector('.ce2-cover-dl')) {
-                injectCoverDownload(courseId);
-            }
-            // Module-Count-Badge ggf. auch nachpatchen
+            if (preview && !preview.querySelector('.ce2-cover-dl')) injectCoverDownload(courseId);
             const modTab = document.querySelector('#ce2-tabs [data-tab="modules"]');
             if (modTab && !modTab.querySelector('.tab-count')) patchTabCounts();
         });
@@ -94,16 +96,18 @@
             </button>`;
 
         thumbPreview.appendChild(dlWrap);
-        dlWrap.querySelector('.ce2-cover-ai')?.addEventListener('click', () => openCoverDialog(courseId));
+        dlWrap.querySelector('.ce2-cover-ai')?.addEventListener('click', () => {
+            const s = window._ce2State || {};
+            openCoverDialog(courseId, s.title, s.description);
+        });
     }
 
     // ─── Dialog ───────────────────────────────────────────────────────
-    function openCoverDialog(courseId) {
+    function openCoverDialog(courseId, presetTitle, presetDesc, onSuccess) {
         if (document.getElementById('gl-cover-dlg')) return;
 
-        const state = window._ce2State || {};
-        const liveTitle = (document.getElementById('ce2-title')?.value ?? state.title ?? '').trim();
-        const liveDesc  = (document.getElementById('ce2-desc')?.value  ?? state.description ?? '').trim();
+        const liveTitle = (document.getElementById('ce2-title')?.value ?? presetTitle ?? '').trim();
+        const liveDesc  = (document.getElementById('ce2-desc')?.value  ?? presetDesc  ?? '').trim();
 
         const overlay = document.createElement('div');
         overlay.id = 'gl-cover-dlg';
@@ -120,7 +124,7 @@
                 style="width:100%;border:1px solid #e2e8f0;border-radius:10px;padding:10px 12px;font-size:14px;box-sizing:border-box;color:#0f172a;background:#fff;"/>
 
               <label style="display:block;font-size:13px;font-weight:600;color:#334155;margin:12px 0 6px;">\u{1F4DD} Untertitel <span style="font-weight:400;color:#94a3b8;">(klein darunter)</span></label>
-              <textarea id="gl-cov-subtitle" rows="2" placeholder="z.B. KI Community Plattform \u2014 Das Betriebssystem fuer deine Vision"
+              <textarea id="gl-cov-subtitle" rows="2" placeholder="z.B. KI Community Plattform \u2014 Betriebssystem fuer deine Vision"
                 style="width:100%;border:1px solid #e2e8f0;border-radius:10px;padding:10px 12px;font-size:14px;font-family:inherit;resize:vertical;box-sizing:border-box;color:#0f172a;background:#fff;">${H.esc(liveDesc)}</textarea>
 
               <label style="display:block;font-size:13px;font-weight:600;color:#334155;margin:14px 0 6px;">\u{1F3A8} Stil</label>
@@ -148,8 +152,8 @@
         overlay.querySelector('.gl-cover-close').addEventListener('click', close);
         overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
 
-        document.getElementById('gl-cov-go').addEventListener('click', () => runGenerate(courseId, 'ai'));
-        document.getElementById('gl-cov-fallback').addEventListener('click', () => runGenerate(courseId, 'gd'));
+        document.getElementById('gl-cov-go').addEventListener('click', () => runGenerate(courseId, 'ai', onSuccess));
+        document.getElementById('gl-cov-fallback').addEventListener('click', () => runGenerate(courseId, 'gd', onSuccess));
     }
 
     const STYLES = [
@@ -170,14 +174,11 @@
               ${s.emoji} ${s.label}
             </button>`).join('');
         container.querySelectorAll('.gl-cov-chip').forEach(btn => {
-            btn.addEventListener('click', () => {
-                selectedStyle = btn.dataset.id;
-                renderStyleChips(container);
-            });
+            btn.addEventListener('click', () => { selectedStyle = btn.dataset.id; renderStyleChips(container); });
         });
     }
 
-    async function runGenerate(courseId, mode) {
+    async function runGenerate(courseId, mode, onSuccess) {
         const titleEl    = document.getElementById('gl-cov-title');
         const subtitleEl = document.getElementById('gl-cov-subtitle');
         const extraEl    = document.getElementById('gl-cov-extra');
@@ -189,12 +190,7 @@
         const cDesc  = (subtitleEl?.value || '').trim();
         const extra  = (extraEl?.value    || '').trim();
 
-        if (!cTitle) {
-            statusEl.textContent = 'Bitte Haupttitel eingeben.';
-            statusEl.style.color = '#dc2626';
-            titleEl?.focus();
-            return;
-        }
+        if (!cTitle) { statusEl.textContent = 'Bitte Haupttitel eingeben.'; statusEl.style.color = '#dc2626'; titleEl?.focus(); return; }
 
         goBtn.disabled = true; fbBtn.disabled = true;
         const origGoHtml = goBtn.innerHTML;
@@ -218,18 +214,18 @@
                 body: JSON.stringify(body),
             });
             let json;
-            try { json = await resp.json(); }
-            catch (_) { throw new Error('HTTP ' + resp.status + ' (ungueltige Antwort)'); }
+            try { json = await resp.json(); } catch (_) { throw new Error('HTTP ' + resp.status); }
 
             const url = json?.data?.thumbnail_url;
             if (resp.ok && json?.success && url) {
                 applyNewCover(courseId, url);
                 statusEl.style.color = '#16a34a';
                 statusEl.textContent = json.data?.fallback
-                    ? 'Fallback genutzt: ' + (json.data.reason || 'GD-Cover')
+                    ? 'Fallback: ' + (json.data.reason || 'GD-Cover')
                     : (mode === 'ai' ? 'KI-Cover erstellt!' : 'GD-Cover erstellt!');
-                setTimeout(() => { document.getElementById('gl-cover-dlg')?.remove(); }, 900);
                 if (window.Toast) Toast.success(statusEl.textContent);
+                if (typeof onSuccess === 'function') onSuccess(url);
+                setTimeout(() => { document.getElementById('gl-cover-dlg')?.remove(); }, 900);
             } else {
                 statusEl.style.color = '#dc2626';
                 statusEl.textContent = json?.message || 'Fehler bei der Generierung.';
@@ -253,7 +249,7 @@
         const preview = document.getElementById('ce2-thumb-preview');
         if (!preview) return;
         let img = preview.querySelector('img');
-        if (img) { img.src = url; }
+        if (img) img.src = url;
         else {
             img = document.createElement('img');
             img.src = url;
@@ -280,7 +276,7 @@
         const modTab = document.querySelector('#ce2-tabs [data-tab="modules"]');
         if (!modTab) return;
         const countBadge = modTab.querySelector('.tab-count');
-        if (countBadge) { countBadge.textContent = total; }
+        if (countBadge) countBadge.textContent = total;
         else {
             const badge = document.createElement('span');
             badge.className = 'tab-count';
