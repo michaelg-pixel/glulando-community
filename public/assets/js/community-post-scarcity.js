@@ -1,39 +1,34 @@
 /**
- * community-post-scarcity.js v1.1
- * v1.1: + CTA-Button full-width zentriert, Scarcity-Banner poliert (Icon-Shake,
- *         Timer-Pill mit Gradient, staerkere Farben, sanfter Glow ums Banner)
- * v1.0: Glow auf Salespage-Buttons + Countdown via post.scarcity
+ * community-post-scarcity.js v1.2
+ * v1.2: Erkennt auch CTA-Buttons aus community-cta-render (.ccr-wrap mit .ccr-btn)
+ *         Banner direkt ueber dem jeweiligen Button + full-width
+ * v1.1: Salespage-Button Glow + polished Banner
+ * v1.0: Initial
  */
 (function(){
 'use strict';
-
 if (document.getElementById('cps-css')) return;
 var s = document.createElement('style'); s.id = 'cps-css';
 s.textContent =
- /* BUTTON — full-width + zentrierter Text */
+ /* Glow-Aufwertung nur fuer alte Salespage-Badges (a[data-link]) */
  '@keyframes cps-glow{0%,100%{box-shadow:0 0 0 0 rgba(59,130,246,.55),0 2px 6px rgba(59,130,246,.28)}50%{box-shadow:0 0 22px 5px rgba(139,92,246,.55),0 6px 18px rgba(59,130,246,.4)}}' +
  '@keyframes cps-shine{0%{background-position:-200% 50%}100%{background-position:200% 50%}}' +
  '.cps-glow{margin:10px 12px !important;text-align:center}' +
  '.cps-glow a[data-link]{display:flex !important;width:100% !important;align-items:center;justify-content:center;gap:8px;box-sizing:border-box;position:relative;background:linear-gradient(110deg,rgba(59,130,246,.16),rgba(139,92,246,.22),rgba(59,130,246,.16))!important;background-size:200% 100%!important;border:1.5px solid rgba(139,92,246,.5)!important;animation:cps-glow 2.4s ease-in-out infinite,cps-shine 3s linear infinite;font-weight:700!important;padding:14px 22px!important;border-radius:12px !important;transition:transform .15s;text-decoration:none}' +
- '.cps-glow a[data-link]:hover{transform:translateY(-1px) scale(1.01)}' +
 
- /* SCARCITY — polished look */
+ /* SCARCITY-Banner */
  '@keyframes cps-pulse{0%,100%{border-color:#fca5a5;box-shadow:0 2px 10px rgba(239,68,68,.1)}50%{border-color:#ef4444;box-shadow:0 4px 18px rgba(239,68,68,.22)}}' +
  '@keyframes cps-shake{0%,100%{transform:rotate(0) scale(1)}25%{transform:rotate(-10deg) scale(1.1)}75%{transform:rotate(10deg) scale(1.1)}}' +
- '.cps-scarcity{margin:12px;padding:12px 14px;border-radius:14px;background:linear-gradient(135deg,#fef2f2 0%,#fff7ed 100%);border:1.5px solid #fca5a5;display:flex;align-items:center;gap:12px;font-size:14px;line-height:1.35;box-shadow:0 2px 10px rgba(239,68,68,.1);animation:cps-pulse 2.6s ease-in-out infinite;flex-wrap:wrap}' +
+ '.cps-scarcity{margin:12px 16px 8px;padding:12px 14px;border-radius:14px;background:linear-gradient(135deg,#fef2f2 0%,#fff7ed 100%);border:1.5px solid #fca5a5;display:flex;align-items:center;gap:12px;font-size:14px;line-height:1.35;box-shadow:0 2px 10px rgba(239,68,68,.1);animation:cps-pulse 2.6s ease-in-out infinite;flex-wrap:wrap}' +
  '.cps-scarcity-icon{font-size:22px;display:inline-block;animation:cps-shake 2.2s ease-in-out infinite;flex-shrink:0;line-height:1}' +
  '.cps-scarcity-txt{flex:1;min-width:140px;font-weight:700;color:#991b1b;letter-spacing:-.01em}' +
  '.cps-scarcity-timer{font-variant-numeric:tabular-nums;font-weight:800;color:#fff;background:linear-gradient(135deg,#dc2626 0%,#f97316 100%);padding:7px 14px;border-radius:10px;font-size:14px;white-space:nowrap;box-shadow:0 2px 6px rgba(220,38,38,.35);letter-spacing:.02em;flex-shrink:0}' +
-
- /* EXPIRED — ausgegraut */
  '.cps-expired{background:linear-gradient(135deg,#f3f4f6,#e5e7eb)!important;border-color:#d1d5db!important;animation:none;box-shadow:none!important}' +
  '.cps-expired .cps-scarcity-icon{animation:none;opacity:.5}' +
  '.cps-expired .cps-scarcity-txt{color:#6b7280}' +
  '.cps-expired .cps-scarcity-timer{background:#9ca3af!important;color:#fff;box-shadow:none}' +
- '.cps-expired-btn{opacity:.5!important;pointer-events:none!important;filter:grayscale(1);animation:none!important;border-color:#d1d5db!important;background:#f3f4f6!important}' +
-
- /* MOBILE */
- '@media(max-width:640px){.cps-scarcity{margin:8px;padding:10px 12px;gap:10px;font-size:13px}.cps-scarcity-icon{font-size:20px}.cps-scarcity-timer{font-size:13px;padding:6px 11px}.cps-glow{margin:8px !important}.cps-glow a[data-link]{padding:12px 18px!important;font-size:14px!important}}';
+ '.cps-expired-btn{opacity:.5!important;pointer-events:none!important;filter:grayscale(1)!important;animation:none!important}' +
+ '@media(max-width:640px){.cps-scarcity{margin:8px 12px 6px;padding:10px 12px;gap:10px;font-size:13px}.cps-scarcity-icon{font-size:20px}.cps-scarcity-timer{font-size:13px;padding:6px 11px}}';
 document.head.appendChild(s);
 
 function fmtRemaining(ms) {
@@ -45,7 +40,6 @@ function fmtRemaining(ms) {
     if (h > 0) return String(h).padStart(2,'0') + ':' + String(m).padStart(2,'0') + ':' + String(s).padStart(2,'0');
     return String(m).padStart(2,'0') + ':' + String(s).padStart(2,'0');
 }
-
 function parseExpiry(str) {
     if (!str) return 0;
     var d = String(str);
@@ -70,7 +64,7 @@ var _scarcity = {};
                         _scarcity[po.id] = { text: po.scarcity.text, expiresMs: parseExpiry(po.scarcity.expires_at) };
                     }
                 });
-                setTimeout(apply, 60); setTimeout(apply, 300); setTimeout(apply, 900);
+                setTimeout(apply, 80); setTimeout(apply, 400); setTimeout(apply, 1000);
             }).catch(function(){});
         }
         return p;
@@ -81,38 +75,45 @@ function apply() {
     document.querySelectorAll('.cf-card[data-post-id], .feed-post[data-post-id]').forEach(function(card){
         var id = card.dataset.postId;
         if (!id) return;
-        var badgeWrap = Array.prototype.find.call(card.querySelectorAll('div'), function(d){
-            if (d.dataset.cpsWrapped) return false;
-            var a = d.querySelector('a[data-link]');
-            return a && a.getAttribute('href') && /rgba\(59,130,246/.test(d.innerHTML);
-        });
-        if (!badgeWrap || badgeWrap.dataset.cpsWrapped) return;
-        badgeWrap.dataset.cpsWrapped = '1';
-        badgeWrap.classList.add('cps-glow');
-
         var sc = _scarcity[id];
+
+        // v1.2: Primaer-Target ist .ccr-wrap (community-cta-render), Fallback altes Salespage-Badge
+        var targetWrap = card.querySelector('.ccr-wrap:not([data-cps-wrapped])');
+        var targetBtn = null;
+        if (targetWrap) {
+            targetBtn = targetWrap.querySelector('.ccr-btn:not(.founder)');
+        } else {
+            var badgeWrap = Array.prototype.find.call(card.querySelectorAll('div'), function(d){
+                if (d.dataset.cpsWrapped) return false;
+                var a = d.querySelector('a[data-link]');
+                return a && a.getAttribute('href') && /rgba\(59,130,246/.test(d.innerHTML);
+            });
+            if (badgeWrap) { targetWrap = badgeWrap; targetWrap.classList.add('cps-glow'); targetBtn = badgeWrap.querySelector('a[data-link]'); }
+        }
+
+        if (!targetWrap || targetWrap.dataset.cpsWrapped) return;
+        targetWrap.dataset.cpsWrapped = '1';
+
         if (!sc) return;
 
         var banner = document.createElement('div');
         banner.className = 'cps-scarcity';
-        banner.dataset.cpsBanner = id;
         banner.dataset.cpsExpires = sc.expiresMs;
         banner.innerHTML = '<span class="cps-scarcity-icon">\u23F3</span><span class="cps-scarcity-txt"></span><span class="cps-scarcity-timer"></span>';
         banner.querySelector('.cps-scarcity-txt').textContent = sc.text;
-        badgeWrap.parentNode.insertBefore(banner, badgeWrap);
-        tick(banner, badgeWrap);
+        targetWrap.parentNode.insertBefore(banner, targetWrap);
+        tick(banner, targetBtn);
     });
 }
 
-function tick(banner, badgeWrap) {
+function tick(banner, btn) {
     function update() {
         var exp = parseInt(banner.dataset.cpsExpires, 10) || 0;
         var remaining = exp - Date.now();
         banner.querySelector('.cps-scarcity-timer').textContent = fmtRemaining(remaining);
         if (remaining <= 0) {
             banner.classList.add('cps-expired');
-            var a = badgeWrap.querySelector('a[data-link]');
-            if (a) { a.classList.add('cps-expired-btn'); a.textContent = '\u23F0 Angebot abgelaufen'; }
+            if (btn) { btn.classList.add('cps-expired-btn'); btn.textContent = '\u23F0 Angebot abgelaufen'; }
             clearInterval(timer);
         }
     }
