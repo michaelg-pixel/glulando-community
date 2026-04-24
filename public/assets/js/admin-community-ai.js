@@ -1,7 +1,9 @@
 /**
- * glulando — Admin Community AI v1.6
- * v1.6: + Ton-Schalter fuer KI-Experten (friendly/professional/direct)
- * v1.5: Umlaute korrigiert (ae/oe/ue → ä/ö/ü)
+ * glulando — Admin Community AI v1.7
+ * v1.7: + KI-Systeme Status-Kacheln (Autopost, Fake-Members, Expert-Team, GC-Autopilot)
+ *       + Sales-Replies Inline-Toggle
+ * v1.6: Ton-Schalter fuer KI-Experten (friendly/professional/direct)
+ * v1.5: Umlaute korrigiert
  * Route: /admin/community-ai
  * Max 300 Zeilen, mobil optimiert
  */
@@ -18,6 +20,18 @@ const EXPERT_TONES = {
     professional: {label:'Professionell',desc:'Sachlich, neutral, beratend',         icon:'💼'},
     direct:       {label:'Direkt',       desc:'Auf den Punkt, ergebnisfokussiert',   icon:'🎯'},
 };
+
+function _caiFmtDate(iso){
+    if(!iso) return null;
+    try { return new Date(iso).toLocaleString('de-DE',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}); }
+    catch(e){ return null; }
+}
+function _caiFeatLocked(key){
+    if(!key) return false;
+    if(window.State?.user?.role === 'superadmin') return false;
+    if(!window.AdminFeatures?.isLoaded?.()) return false;
+    return !window.AdminFeatures.has(key);
+}
 
 Router.add('/admin/community-ai', async function PageAdminCommunityAi(_, el) {
     Layout.setTitle('Community KI');
@@ -38,6 +52,22 @@ Router.add('/admin/community-ai', async function PageAdminCommunityAi(_, el) {
     const totalComments = usage.reduce((s,f) => s + (parseInt(f.call_count)||0), 0);
     const totalCredits = usage.reduce((s,f) => s + (parseInt(f.total_credits)||0), 0);
 
+    // v1.7: KI-Systeme
+    const KI_SYSTEMS = [
+        {icon:'📝',title:'Autopost',on:!!c.autopost_enabled,
+         info: c.autopost_autopilot ? 'Autopilot aktiv' : (_caiFmtDate(c.autopost_last_run) ? `Letzter Run: ${_caiFmtDate(c.autopost_last_run)}` : 'Noch kein Post'),
+         href:'/admin/contentflow', feat:'contentflow'},
+        {icon:'👥',title:'Fake-Members',on:!!c.fake_members_enabled,
+         info: `${c.fake_members_count||0} virtuelle Mitglieder`,
+         href:'/admin/fake-members', feat:null},
+        {icon:'🎓',title:'KI-Experten-Team',on:!!c.coaching_army_mode,
+         info: `${c.coaching_army_agents_per_post||0} Agenten pro Post`,
+         href:'/admin/expert-team', feat:null},
+        {icon:'🎯',title:'GC-Autopilot',on:!!c.gc_autopilot_enabled,
+         info: `Max ${c.gc_autopilot_max_per_week||0} Sitzungen/Woche`,
+         href:'/admin/group-coaching', feat:'group_coaching'},
+    ];
+
     el.innerHTML = `
     <div style="max-width:780px;margin:0 auto;padding:0 16px;">
         <div class="flex justify-between items-center mb-4" style="flex-wrap:wrap;gap:8px;">
@@ -45,19 +75,16 @@ Router.add('/admin/community-ai', async function PageAdminCommunityAi(_, el) {
             <span style="padding:6px 14px;border-radius:20px;font-size:12px;font-weight:600;background:var(--success);color:#fff">● Immer aktiv</span>
         </div>
 
-        <!-- INFO -->
         <div class="card mb-4" style="border-left:4px solid var(--primary)"><div class="card-body" style="padding:14px 16px">
-            <p class="text-sm" style="margin:0">Die KI ist fester Bestandteil deiner Community. Deine Member können Posts mit KI verbessern, und du kannst mit dem 🤖-Button jederzeit KI-Kommentare auslösen. Hier steuerst du, <strong>wie</strong> die KI automatisch antwortet.</p>
+            <p class="text-sm" style="margin:0">Die KI ist fester Bestandteil deiner Community. Hier steuerst du, <strong>wie</strong> die KI automatisch antwortet.</p>
         </div></div>
 
-        <!-- KPI -->
         <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:20px;">
             <div class="card" style="padding:14px;text-align:center"><div class="text-xs text-muted">💎 Guthaben</div><div style="font-size:22px;font-weight:700">${balance}</div></div>
             <div class="card" style="padding:14px;text-align:center"><div class="text-xs text-muted">🤖 KI-Kommentare</div><div style="font-size:22px;font-weight:700">${totalComments}</div><div class="text-xs text-muted">letzte 30 Tage</div></div>
             <div class="card" style="padding:14px;text-align:center"><div class="text-xs text-muted">💎 Verbrauch</div><div style="font-size:22px;font-weight:700">${totalCredits}</div><div class="text-xs text-muted">letzte 30 Tage</div></div>
         </div>
 
-        <!-- AUTO-REPLY MODUS -->
         <div class="card mb-4"><div class="card-header"><h3>Automatische Antworten</h3></div><div class="card-body">
             <p class="text-sm text-muted mb-3">Wie soll die KI auf Kommentare deiner Member reagieren?</p>
             <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(155px,1fr));gap:8px;" id="cai-modes">
@@ -70,13 +97,11 @@ Router.add('/admin/community-ai', async function PageAdminCommunityAi(_, el) {
                         <div class="text-xs text-muted" style="margin-top:2px">${v.desc}</div>
                     </div>`).join('')}
             </div>
-
             <div class="flex justify-between items-center" style="margin-top:16px;padding:10px 0;border-top:1px solid var(--border)">
                 <div><span class="text-sm font-semibold">Auch auf neue Posts kommentieren</span>
                 <div class="text-xs text-muted">KI postet automatisch einen Kommentar auf neue Member-Posts</div></div>
                 <label class="switch"><input type="checkbox" id="cai-auto" ${c.auto_comment?'checked':''}><span class="slider round"></span></label>
             </div>
-
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:14px;">
                 <div class="form-group" style="margin:0"><label class="form-label" style="font-size:13px">Cooldown (Min.)</label>
                     <input class="form-input" type="number" id="cai-cooldown" value="${c.auto_reply_cooldown_minutes||60}" min="1" max="1440" style="width:100%"></div>
@@ -85,18 +110,15 @@ Router.add('/admin/community-ai', async function PageAdminCommunityAi(_, el) {
             </div>
         </div></div>
 
-        <!-- STIL & PERSOENLICHKEIT -->
         <div class="card mb-4"><div class="card-header"><h3>Stil & Persönlichkeit</h3></div><div class="card-body">
             <div class="form-group"><label class="form-label">Tonalität</label>
                 <input class="form-input" id="cai-style" value="${H.esc(c.comment_style||'')}" placeholder="z.B. freundlich, hilfsbereit, motivierend"></div>
             <div class="form-group"><label class="form-label">System-Prompt</label>
                 <textarea class="form-textarea" id="cai-prompt" rows="4" placeholder="Beschreibe wie die KI antworten soll...">${H.esc(c.comment_prompt||'')}</textarea>
-                <p class="text-sm text-muted" style="margin-top:4px">Je detaillierter, desto authentischer. Die KI nutzt zusätzlich Member-Kontext (Kursfortschritt, Nische) und dein RAG-Wissen.</p></div>
-
-            <!-- v1.6: KI-Experten Ton-Schalter -->
+                <p class="text-sm text-muted" style="margin-top:4px">Je detaillierter, desto authentischer. Die KI nutzt zusätzlich Member-Kontext und dein RAG-Wissen.</p></div>
             <div class="form-group" style="margin-bottom:0;padding-top:12px;border-top:1px solid var(--border)">
                 <label class="form-label">Ton der KI-Experten</label>
-                <p class="text-sm text-muted" style="margin:0 0 10px">Steuert, wie deine Fake-Experten (SEO, Ads, Copy …) antworten. Gilt für alle Experten dieser Community.</p>
+                <p class="text-sm text-muted" style="margin:0 0 10px">Steuert, wie deine Fake-Experten (SEO, Ads, Copy …) antworten.</p>
                 <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(155px,1fr));gap:8px;" id="cai-tones">
                     ${Object.entries(EXPERT_TONES).map(([k,v]) => `
                         <div class="cai-tone-card" data-tone="${k}" style="padding:14px 12px;border-radius:10px;cursor:pointer;
@@ -110,57 +132,62 @@ Router.add('/admin/community-ai', async function PageAdminCommunityAi(_, el) {
             </div>
         </div></div>
 
-        <!-- OPTIONEN -->
         <div class="card mb-4"><div class="card-header"><h3>Wissensquellen</h3></div><div class="card-body">
             <div style="display:flex;flex-direction:column;gap:12px;">
                 <label class="flex items-center gap-3" style="cursor:pointer"><input type="checkbox" id="cai-rag" ${c.use_rag?'checked':''} style="width:18px;height:18px;accent-color:var(--primary)"><div><span class="text-sm font-semibold">📚 RAG-Wissensbasis</span><br><span class="text-xs text-muted">Antworten basieren auf deinen hochgeladenen Dokumenten</span></div></label>
-                <label class="flex items-center gap-3" style="cursor:pointer"><input type="checkbox" id="cai-products" ${c.recommend_products?'checked':''} style="width:18px;height:18px;accent-color:var(--primary)"><div><span class="text-sm font-semibold">🛒 Produkt-Empfehlungen</span><br><span class="text-xs text-muted">KI kann passende Kurse und Produkte aus dem Katalog empfehlen</span></div></label>
+                <label class="flex items-center gap-3" style="cursor:pointer"><input type="checkbox" id="cai-products" ${c.recommend_products?'checked':''} style="width:18px;height:18px;accent-color:var(--primary)"><div><span class="text-sm font-semibold">🛒 Produkt-Empfehlungen</span><br><span class="text-xs text-muted">KI empfiehlt passende Kurse und Produkte</span></div></label>
             </div>
         </div></div>
 
-        <!-- CREDIT-PREISE -->
-        <div class="card mb-4"><div class="card-header"><h3>💎 Credit-Kosten</h3></div><div class="card-body">
-            <p class="text-sm text-muted mb-3">1 Credit = €${creditValue.toFixed(2)} · Automatische KI-Kommentare werden von deinem WebApp-Guthaben abgezogen. Member-Features (✨ Post verbessern) vom Member-Guthaben.</p>
-            <div id="cai-costs">
-                ${costs.length ? costs.map(f => {
-                    const priceEur = (f.credits * creditValue).toFixed(2);
+        <!-- v1.7: KI-SYSTEME ÜBERBLICK -->
+        <div class="card mb-4"><div class="card-header"><h3>🧠 Weitere KI-Systeme im Einsatz</h3></div><div class="card-body">
+            <p class="text-sm text-muted mb-3">Status aller KI-Autopiloten deiner Community. Tippe zum Konfigurieren.</p>
+            <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:10px;">
+                ${KI_SYSTEMS.map(s => {
+                    const locked = _caiFeatLocked(s.feat);
+                    const badgeColor = locked ? '#6b7280' : (s.on ? 'var(--success)' : '#9ca3af');
+                    const badgeText = locked ? '🔒 Gesperrt' : (s.on ? '● AN' : '○ AUS');
                     return `
-                    <div style="display:flex;align-items:center;justify-content:space-between;padding:12px;background:var(--bg-secondary);border-radius:10px;margin-bottom:8px;flex-wrap:wrap;gap:8px;">
-                        <div style="flex:1;min-width:160px;">
-                            <div class="text-sm font-semibold">${H.esc(f.description)}</div>
-                            <div class="text-xs text-muted">${f.feature_key}</div>
-                        </div>
-                        <div style="display:flex;align-items:center;gap:16px;">
-                            <div style="text-align:center">
-                                <span style="font-size:18px;font-weight:700">${f.credits}</span>
-                                <span class="text-xs text-muted"> Cr.</span>
+                    <div class="cai-sys-tile" data-href="${s.href}" data-feat="${s.feat||''}" data-locked="${locked?1:0}"
+                         style="padding:14px;border-radius:10px;background:var(--bg-secondary);border:1px solid var(--border);cursor:pointer;transition:all .15s;">
+                        <div style="display:flex;align-items:center;gap:12px;">
+                            <span style="font-size:24px;flex-shrink:0">${s.icon}</span>
+                            <div style="flex:1;min-width:0">
+                                <div style="font-size:14px;font-weight:600">${s.title}</div>
+                                <div class="text-xs text-muted" style="margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${H.esc(s.info)}</div>
                             </div>
-                            <div class="text-sm text-muted" style="min-width:50px;text-align:right">€${priceEur}</div>
+                            <span style="padding:4px 10px;border-radius:12px;font-size:11px;font-weight:600;background:${badgeColor};color:#fff;white-space:nowrap">${badgeText}</span>
                         </div>
                     </div>`;
-                }).join('') : '<span class="text-muted text-sm">Keine Community-Features konfiguriert</span>'}
+                }).join('')}
+            </div>
+            <!-- Sales-Replies Inline -->
+            <div style="margin-top:14px;padding:14px;background:var(--bg-secondary);border-radius:10px;border:1px solid var(--border);">
+                <div class="flex justify-between items-center" style="gap:12px;">
+                    <div style="display:flex;align-items:center;gap:12px;flex:1;min-width:0">
+                        <span style="font-size:24px;flex-shrink:0">💰</span>
+                        <div style="flex:1;min-width:0"><div style="font-size:14px;font-weight:600">Sales-Replies</div>
+                            <div class="text-xs text-muted">KI erkennt Kaufsignale und antwortet mit Angebot · Max ${c.sales_user_rate_limit_7d||3}/User/7 Tage</div></div>
+                    </div>
+                    <label class="switch"><input type="checkbox" id="cai-sales" ${c.sales_replies_enabled?'checked':''}><span class="slider round"></span></label>
+                </div>
             </div>
         </div></div>
 
-        <!-- SO FUNKTIONIERT'S -->
-        <div class="card mb-4"><div class="card-header"><h3>⚡ So funktioniert es</h3></div><div class="card-body">
-            <div style="display:flex;flex-direction:column;gap:8px;">
-                ${[
-                    ['Member postet oder kommentiert','💬','#3B82F6'],
-                    ['KI erkennt Kontext: Nische, Kursfortschritt, Fragen','🧠','#8B5CF6'],
-                    ['Personalisierte Antwort wird generiert (RAG + Prompt)','✨','#F59E0B'],
-                    ['Kommentar erscheint als Coach-Antwort','✅','#10B981'],
-                    ['Credits werden automatisch abgezogen','💎','#EF4444'],
-                ].map(([t,i,clr]) => `<div style="display:flex;align-items:center;gap:12px;padding:10px 14px;background:var(--bg-secondary);border-radius:8px;border-left:3px solid ${clr}">
-                    <span style="font-size:20px;flex-shrink:0">${i}</span><div class="text-sm">${t}</div></div>`).join('')}
+        <div class="card mb-4"><div class="card-header"><h3>💎 Credit-Kosten</h3></div><div class="card-body">
+            <p class="text-sm text-muted mb-3">1 Credit = €${creditValue.toFixed(2)} · Auto-Kommentare aus WebApp-Guthaben.</p>
+            <div id="cai-costs">
+                ${costs.length ? costs.map(f => `
+                    <div style="display:flex;align-items:center;justify-content:space-between;padding:12px;background:var(--bg-secondary);border-radius:10px;margin-bottom:8px;flex-wrap:wrap;gap:8px;">
+                        <div style="flex:1;min-width:160px;"><div class="text-sm font-semibold">${H.esc(f.description)}</div><div class="text-xs text-muted">${f.feature_key}</div></div>
+                        <div style="display:flex;align-items:center;gap:16px;"><div style="text-align:center"><span style="font-size:18px;font-weight:700">${f.credits}</span><span class="text-xs text-muted"> Cr.</span></div><div class="text-sm text-muted" style="min-width:50px;text-align:right">€${(f.credits*creditValue).toFixed(2)}</div></div>
+                    </div>`).join('') : '<span class="text-muted text-sm">Keine Community-Features konfiguriert</span>'}
             </div>
         </div></div>
 
-        <!-- SPEICHERN -->
         <button class="btn btn-primary" id="cai-save" style="width:100%;padding:14px;font-size:16px;margin-bottom:24px">💾 Einstellungen speichern</button>
     </div>`;
 
-    // ── Mode-Karten ──
     let selMode = c.auto_reply_mode || 'questions';
     el.querySelectorAll('.cai-mode-card').forEach(card => {
         card.addEventListener('click', () => {
@@ -170,7 +197,6 @@ Router.add('/admin/community-ai', async function PageAdminCommunityAi(_, el) {
         });
     });
 
-    // ── v1.6: Tone-Karten ──
     let selTone = c.expert_tone || 'friendly';
     el.querySelectorAll('.cai-tone-card').forEach(card => {
         card.addEventListener('click', () => {
@@ -180,7 +206,22 @@ Router.add('/admin/community-ai', async function PageAdminCommunityAi(_, el) {
         });
     });
 
-    // ── Speichern — enabled immer 1 ──
+    // v1.7: KI-System Kacheln Click-Handler
+    el.querySelectorAll('.cai-sys-tile').forEach(tile => {
+        tile.addEventListener('click', () => {
+            const locked = tile.dataset.locked === '1';
+            const feat = tile.dataset.feat;
+            const href = tile.dataset.href;
+            if (locked && feat && window.AdminFeatures?.showUpgrade) {
+                window.AdminFeatures.showUpgrade(feat);
+            } else {
+                Router.navigate(href);
+            }
+        });
+        tile.addEventListener('mouseenter', () => { tile.style.borderColor='var(--primary)'; });
+        tile.addEventListener('mouseleave', () => { tile.style.borderColor='var(--border)'; });
+    });
+
     document.getElementById('cai-save').addEventListener('click', async () => {
         const btn = document.getElementById('cai-save');
         btn.disabled = true; btn.innerHTML = '<span class="spinner-sm"></span> Speichern...';
@@ -195,6 +236,7 @@ Router.add('/admin/community-ai', async function PageAdminCommunityAi(_, el) {
             use_rag: document.getElementById('cai-rag').checked ? 1 : 0,
             recommend_products: document.getElementById('cai-products').checked ? 1 : 0,
             expert_tone: selTone,
+            sales_replies_enabled: document.getElementById('cai-sales').checked ? 1 : 0,
         };
         const res = await API.post('/admin/community-ai/config', payload);
         btn.disabled = false; btn.textContent = '💾 Einstellungen speichern';
