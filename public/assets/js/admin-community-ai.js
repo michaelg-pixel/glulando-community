@@ -1,11 +1,9 @@
 /**
- * glulando — Admin Community AI v1.7.1
- * v1.7.1: BUGFIX _caiFmtDate Invalid-Date-Handling + Lock-Logic:
- *          "Gesperrt" nur wenn Feature gelockt UND nicht aktiv (sonst ● AN).
- *          Klick navigiert bei aktiven Features immer zur Seite (kein Upgrade-Modal).
+ * glulando — Admin Community AI v1.7.2
+ * v1.7.2: Credit-UI komplett entfernt (kein Credit-System fuer Admins mehr, Flat-Abo + BYOK)
+ * v1.7.1: BUGFIX _caiFmtDate Invalid-Date + Lock-Logic
  * v1.7: + KI-Systeme Status-Kacheln + Sales-Replies Inline-Toggle
  * v1.6: Ton-Schalter fuer KI-Experten (friendly/professional/direct)
- * v1.5: Umlaute korrigiert
  * Route: /admin/community-ai
  * Max 300 Zeilen, mobil optimiert
  */
@@ -42,20 +40,8 @@ Router.add('/admin/community-ai', async function PageAdminCommunityAi(_, el) {
     Layout.setTitle('Community KI');
     el.innerHTML = '<div class="skeleton" style="height:500px"></div>';
 
-    const [cfgRes, costsRes, overviewRes] = await Promise.all([
-        API.get('/admin/community-ai/config'),
-        API.get('/admin/credits/costs?category=community'),
-        API.get('/admin/credits/overview'),
-    ]);
-
+    const cfgRes = await API.get('/admin/community-ai/config');
     const c = cfgRes?.config || {};
-    const costs = costsRes?.costs || [];
-    const creditValue = costsRes?.summary?.credit_value || 0.09;
-    const ov = overviewRes || {};
-    const usage = (ov.usage_30d?.by_feature || []).filter(f => f.feature_key && f.feature_key.includes('community'));
-    const balance = ov.balance?.current ?? '—';
-    const totalComments = usage.reduce((s,f) => s + (parseInt(f.call_count)||0), 0);
-    const totalCredits = usage.reduce((s,f) => s + (parseInt(f.total_credits)||0), 0);
 
     const KI_SYSTEMS = [
         {icon:'📝',title:'Autopost',on:!!c.autopost_enabled,
@@ -82,12 +68,6 @@ Router.add('/admin/community-ai', async function PageAdminCommunityAi(_, el) {
         <div class="card mb-4" style="border-left:4px solid var(--primary)"><div class="card-body" style="padding:14px 16px">
             <p class="text-sm" style="margin:0">Die KI ist fester Bestandteil deiner Community. Hier steuerst du, <strong>wie</strong> die KI automatisch antwortet.</p>
         </div></div>
-
-        <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:20px;">
-            <div class="card" style="padding:14px;text-align:center"><div class="text-xs text-muted">💎 Guthaben</div><div style="font-size:22px;font-weight:700">${balance}</div></div>
-            <div class="card" style="padding:14px;text-align:center"><div class="text-xs text-muted">🤖 KI-Kommentare</div><div style="font-size:22px;font-weight:700">${totalComments}</div><div class="text-xs text-muted">letzte 30 Tage</div></div>
-            <div class="card" style="padding:14px;text-align:center"><div class="text-xs text-muted">💎 Verbrauch</div><div style="font-size:22px;font-weight:700">${totalCredits}</div><div class="text-xs text-muted">letzte 30 Tage</div></div>
-        </div>
 
         <div class="card mb-4"><div class="card-header"><h3>Automatische Antworten</h3></div><div class="card-body">
             <p class="text-sm text-muted mb-3">Wie soll die KI auf Kommentare deiner Member reagieren?</p>
@@ -143,13 +123,13 @@ Router.add('/admin/community-ai', async function PageAdminCommunityAi(_, el) {
             </div>
         </div></div>
 
-        <!-- v1.7: KI-SYSTEME ÜBERBLICK -->
+        <!-- KI-SYSTEME ÜBERBLICK -->
         <div class="card mb-4"><div class="card-header"><h3>🧠 Weitere KI-Systeme im Einsatz</h3></div><div class="card-body">
             <p class="text-sm text-muted mb-3">Status aller KI-Autopiloten deiner Community. Tippe zum Konfigurieren.</p>
             <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:10px;">
                 ${KI_SYSTEMS.map(s => {
                     const locked = _caiFeatLocked(s.feat);
-                    const showLock = locked && !s.on; // v1.7.1: Lock nur zeigen wenn gesperrt UND nicht aktiv
+                    const showLock = locked && !s.on;
                     const badgeColor = showLock ? '#6b7280' : (s.on ? 'var(--success)' : '#9ca3af');
                     const badgeText = showLock ? '🔒 Gesperrt' : (s.on ? '● AN' : '○ AUS');
                     return `
@@ -178,17 +158,6 @@ Router.add('/admin/community-ai', async function PageAdminCommunityAi(_, el) {
             </div>
         </div></div>
 
-        <div class="card mb-4"><div class="card-header"><h3>💎 Credit-Kosten</h3></div><div class="card-body">
-            <p class="text-sm text-muted mb-3">1 Credit = €${creditValue.toFixed(2)} · Auto-Kommentare aus WebApp-Guthaben.</p>
-            <div id="cai-costs">
-                ${costs.length ? costs.map(f => `
-                    <div style="display:flex;align-items:center;justify-content:space-between;padding:12px;background:var(--bg-secondary);border-radius:10px;margin-bottom:8px;flex-wrap:wrap;gap:8px;">
-                        <div style="flex:1;min-width:160px;"><div class="text-sm font-semibold">${H.esc(f.description)}</div><div class="text-xs text-muted">${f.feature_key}</div></div>
-                        <div style="display:flex;align-items:center;gap:16px;"><div style="text-align:center"><span style="font-size:18px;font-weight:700">${f.credits}</span><span class="text-xs text-muted"> Cr.</span></div><div class="text-sm text-muted" style="min-width:50px;text-align:right">€${(f.credits*creditValue).toFixed(2)}</div></div>
-                    </div>`).join('') : '<span class="text-muted text-sm">Keine Community-Features konfiguriert</span>'}
-            </div>
-        </div></div>
-
         <button class="btn btn-primary" id="cai-save" style="width:100%;padding:14px;font-size:16px;margin-bottom:24px">💾 Einstellungen speichern</button>
     </div>`;
 
@@ -210,7 +179,6 @@ Router.add('/admin/community-ai', async function PageAdminCommunityAi(_, el) {
         });
     });
 
-    // v1.7.1: KI-System Kacheln — zeigt Upgrade nur wenn showLock=1
     el.querySelectorAll('.cai-sys-tile').forEach(tile => {
         tile.addEventListener('click', () => {
             const showLock = tile.dataset.showlock === '1';
