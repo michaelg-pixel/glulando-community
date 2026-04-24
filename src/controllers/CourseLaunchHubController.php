@@ -1,18 +1,13 @@
 <?php
 /**
- * glulando.de — Course Launch Hub Controller v1.1
+ * glulando.de — Course Launch Hub Controller v1.2
+ * v1.2: + Community-Ankuendigung Action (action:'announcement')
  * v1.1: + E-Mail-Launch-Sequenz (action:'email_sequence', triggert API-Call)
  *
  * Liefert nach Kurs-Erstellung alle Daten fuer den Launch-Hub:
  *  - Kurs-Stats (Lektionen, Dauer, Titel)
  *  - Salespage/Thankyou IDs + Slugs
  *  - Feature-Gating (page_builder, funnel_builder)
- *
- * Gating-Regel:
- *  - Feature aktiv              -> action_url zu direktem Feature-Aufruf
- *  - Feature nicht aktiv +
- *    digistore_product_id       -> upgrade_url zum Digistore-Kauf
- *  - Feature nicht aktiv, ohne  -> upgrade_url = /admin/features (interne Upgrade-Seite)
  */
 
 namespace Glulando\Controllers;
@@ -51,7 +46,6 @@ class CourseLaunchHubController
         );
         if (!$course) { Response::error('Kurs nicht gefunden', 404); return; }
 
-        // Lektionen zaehlen (aus course_chapters oder course_lessons)
         $lessonCount = 0;
         try {
             $r = $this->db->queryOne(
@@ -61,7 +55,6 @@ class CourseLaunchHubController
             $lessonCount = (int) ($r->n ?? 0);
         } catch (\Throwable $e) {}
 
-        // Salespage / Thankyou Slugs holen
         $spSlug = null; $tySlug = null;
         if ($course->salespage_id) {
             $sp = $this->db->queryOne("SELECT slug FROM landing_pages WHERE id = ?", [$course->salespage_id]);
@@ -72,16 +65,13 @@ class CourseLaunchHubController
             $tySlug = $ty->slug ?? null;
         }
 
-        // Dauer: duration_total ist Sekunden; fallback Schaetzung 120s/Lektion
         $durationSec = (int) ($course->duration_total ?? 0);
         if ($durationSec < 1 && $lessonCount > 0) $durationSec = $lessonCount * 120;
         $durationMin = (int) round($durationSec / 60);
 
-        // Feature-Gating
         $pageBuilder   = $this->getFeatureGate('page_builder', $wid, $uid);
         $funnelBuilder = $this->getFeatureGate('funnel_builder', $wid, $uid);
 
-        // Gibt es schon eine Launch-Sequenz fuer diesen Kurs?
         $seqExists = $this->db->queryOne(
             "SELECT id FROM email_sequences
              WHERE webapp_id = ? AND trigger_type = 'course_enrolled'
@@ -90,10 +80,25 @@ class CourseLaunchHubController
             [$wid, $courseId]
         );
 
-        // Action-Karten zusammenstellen
+        // v1.2: Prueft ob schon angekuendigt wurde
+        $announced = $this->db->queryOne(
+            "SELECT COUNT(*) AS n FROM posts
+             WHERE webapp_id = ? AND linked_type = 'course' AND linked_id = ?",
+            [$wid, $courseId]
+        );
+        $hasAnnouncement = ((int) ($announced->n ?? 0)) > 0;
+
+        // Aktive Spaces zaehlen — damit wir entscheiden ob wir den Button ueberhaupt zeigen
+        $spaceCount = $this->db->queryOne(
+            "SELECT COUNT(*) AS n FROM community_spaces
+             WHERE webapp_id = ? AND status = 'active' AND is_archived = 0",
+            [$wid]
+        );
+        $hasSpaces = ((int) ($spaceCount->n ?? 0)) > 0;
+
         $actions = [];
 
-        // 1) Kurs anzeigen (immer verfuegbar)
+        // 1) Kurs anzeigen (immer)
         $actions[] = [
             'key'      => 'view_course',
             'icon'     => '📚',
@@ -105,7 +110,7 @@ class CourseLaunchHubController
             'enabled'  => true,
         ];
 
-        // 2) Verkaufsseite bearbeiten (page_builder benoetigt)
+        // 2) Verkaufsseite
         if ($course->salespage_id) {
             $actions[] = $this->buildGatedAction(
                 'edit_salespage', '🎨', 'Verkaufsseite bearbeiten',
@@ -115,7 +120,7 @@ class CourseLaunchHubController
             );
         }
 
-        // 3) Dankeseite bearbeiten (page_builder benoetigt)
+        // 3) Dankeseite
         if ($course->thankyou_page_id) {
             $actions[] = $this->buildGatedAction(
                 'edit_thankyou', '🎁', 'Dankeseite bearbeiten',
@@ -125,7 +130,7 @@ class CourseLaunchHubController
             );
         }
 
-        // 4) v1.1: Launch-E-Mail-Sequenz (5 Mails nach Kauf)
+        // 4) E-Mail-Sequenz (v1.1)
         $actions[] = [
             'key'      => 'email_sequence',
             'icon'     => '📧',
@@ -138,7 +143,21 @@ class CourseLaunchHubController
             'locked'   => false,
         ];
 
-        // 5) Launch-Funnel erstellen (funnel_builder benoetigt)
+        // 5) v1.2: Community-Ankuendigung
+        if ($hasSpaces) {
+            $actions[] = [
+                'key'       => 'announcement',
+                'icon'      => '📣',
+                'title'     => $hasAnnouncement ? 'Ankuendigung erneut senden' : 'Community informieren',
+                'subtitle'  => $hasAnnouncement ? 'Schon angekuendigt' : 'Post in relevanten Spaces',
+                'action'    => 'announcement',
+                'course_id' => $courseId,
+                'enabled'   => true,
+                'locked'    => false,
+            ];
+        }
+
+        // 6) Launch-Funnel
         $actions[] = $this->buildGatedAction(
             'create_funnel', '🚀', 'Launch-Funnel erstellen',
             'Opt-in + Sales + Upsell automatisiert',
@@ -152,10 +171,11 @@ class CourseLaunchHubController
                 'title' => $course->title,
             ],
             'stats' => [
-                'lessons'      => $lessonCount,
-                'duration_min' => $durationMin,
-                'has_sales'    => !empty($course->salespage_id),
-                'has_email_sequence' => !empty($seqExists),
+                'lessons'             => $lessonCount,
+                'duration_min'        => $durationMin,
+                'has_sales'           => !empty($course->salespage_id),
+                'has_email_sequence'  => !empty($seqExists),
+                'has_announcement'    => $hasAnnouncement,
             ],
             'salespage_slug' => $spSlug,
             'thankyou_slug'  => $tySlug,
@@ -163,9 +183,6 @@ class CourseLaunchHubController
         ]);
     }
 
-    /**
-     * Prueft ob Feature aktiv ist und liefert ggf. Digistore-URL.
-     */
     private function getFeatureGate(string $key, int $wid, int $uid): array
     {
         $flag = $this->db->queryOne(
@@ -174,9 +191,7 @@ class CourseLaunchHubController
         );
         $enabled = $flag && (int) $flag->enabled === 1;
 
-        if ($enabled) {
-            return ['enabled' => true];
-        }
+        if ($enabled) return ['enabled' => true];
 
         $feature = $this->db->queryOne(
             "SELECT label, digistore_product_id, price_eur
@@ -184,15 +199,13 @@ class CourseLaunchHubController
             [$key]
         );
 
-        $upgradeUrl  = '/admin/features';
-        $priceEur    = null;
+        $upgradeUrl = '/admin/features';
+        $priceEur   = null;
         if ($feature && !empty($feature->digistore_product_id)) {
             $base = "https://www.digistore24.com/product/{$feature->digistore_product_id}";
             try {
                 $upgradeUrl = DigistoreCheckoutHelper::buildUrl($base, $uid, "feature_{$key}");
-            } catch (\Throwable $e) {
-                $upgradeUrl = $base;
-            }
+            } catch (\Throwable $e) { $upgradeUrl = $base; }
             $priceEur = $feature->price_eur ? (float) $feature->price_eur : null;
         }
 
@@ -204,9 +217,6 @@ class CourseLaunchHubController
         ];
     }
 
-    /**
-     * Baut eine Action-Karte unter Beruecksichtigung des Feature-Gatings.
-     */
     private function buildGatedAction(string $key, string $icon, string $title,
                                       string $subtitle, string $targetUrl, array $gate): array
     {
