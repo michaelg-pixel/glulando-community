@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando.de — Post Controller v4.0
+ * glulando.de — Post Controller v4.1
+ * v4.1: Fallback salespage_url fuer verknuepfte Kurse/Webinare/VSL/Coaching (interne Member-Route)
+ *         + linked_type/linked_id/salespage_url jetzt auch in show()
  * v4.0: + metadata.cta Handling (Primaer + Founder-Gating).
  *         Founder-CTA wird nur ausgeliefert wenn User Founder ist
  *         (user.created_at <= webapp.founder_cutoff_date) ODER Admin der Webapp.
@@ -22,6 +24,13 @@ class PostController
     private Database $db;
     private const FEED_LIMIT = 20;
     private const MAX_CONTENT_LENGTH = 5000;
+    /* v4.1: interne Member-Routen als Fallback wenn keine Salespage existiert */
+    private const LINKED_FALLBACK_URL = [
+        'course'   => '/courses/',
+        'webinar'  => '/webinars/',
+        'vsl'      => '/vsl/',
+        'coaching' => '/coaching/',
+    ];
 
     public function __construct() { $this->db = Database::getInstance(); }
 
@@ -60,7 +69,7 @@ class PostController
         if ($isFounder && !empty($cta['founder']['url'])) {
             $out['founder'] = ['url' => (string)$cta['founder']['url'], 'text' => (string)($cta['founder']['text'] ?? 'Bestandskunden')];
         }
-        return $out ?: null;
+        return $cta ?: null;
     }
 
     /* v4.0: CTA-Input saeubern (URL-Validierung, Trim, Laengenlimit) */
@@ -122,7 +131,7 @@ class PostController
             $cta = $this->resolveCta($p->metadata ?? null, $isFounder);
             if ($cta) $item['cta'] = $cta;
             if ($p->linked_type && $p->linked_id) {
-                $item['linked_type'] = $p->linked_type; $item['linked_id'] = $p->linked_id;
+                $item['linked_type'] = $p->linked_type; $item['linked_id'] = (int)$p->linked_id;
                 $item['salespage_url'] = $salespageUrls[$p->linked_type . ':' . $p->linked_id] ?? null;
             }
             return $item;
@@ -131,13 +140,21 @@ class PostController
         Response::success(['posts' => $items, 'is_admin' => $isAdmin, 'is_founder' => $isFounder, 'search' => $search, 'pagination' => ['page' => $page, 'limit' => $limit, 'total' => (int) $total->cnt, 'total_pages' => ceil((int) $total->cnt / $limit)]]);
     }
 
+    /* v4.1: Immer eine URL liefern — echte Salespage wenn vorhanden, sonst interne Member-Route */
     private function resolveSalespageUrls(array $posts, int $webappId): array
     {
         $urls = []; $courseIds = []; $webinarIds = [];
         foreach ($posts as $p) {
-            if (($p->linked_type ?? null) === 'course' && $p->linked_id) $courseIds[] = (int) $p->linked_id;
-            if (($p->linked_type ?? null) === 'webinar' && $p->linked_id) $webinarIds[] = (int) $p->linked_id;
+            $lt = $p->linked_type ?? null; $li = $p->linked_id ?? null;
+            if (!$lt || !$li) continue;
+            // Fallback: interne Member-Route fuer alle 4 Typen
+            if (isset(self::LINKED_FALLBACK_URL[$lt])) {
+                $urls[$lt . ':' . $li] = self::LINKED_FALLBACK_URL[$lt] . (int)$li;
+            }
+            if ($lt === 'course')  $courseIds[]  = (int)$li;
+            if ($lt === 'webinar') $webinarIds[] = (int)$li;
         }
+        // Echte Salespages ueberschreiben den Fallback wenn vorhanden
         if (!empty($courseIds)) { $ph = implode(',', array_fill(0, count($courseIds), '?')); $rows = $this->db->query("SELECT c.id, lp.slug FROM courses c LEFT JOIN landing_pages lp ON lp.id = c.salespage_id WHERE c.id IN ({$ph}) AND c.webapp_id = ?", array_merge($courseIds, [$webappId])); foreach ($rows as $r) { if ($r->slug) $urls['course:' . $r->id] = '/p/' . $r->slug; } }
         if (!empty($webinarIds)) { $ph = implode(',', array_fill(0, count($webinarIds), '?')); $rows = $this->db->query("SELECT id, slug FROM webinars WHERE id IN ({$ph}) AND webapp_id = ?", array_merge($webinarIds, [$webappId])); foreach ($rows as $r) { if ($r->slug) $urls['webinar:' . $r->id] = '/webinar/' . $r->slug; } }
         return $urls;
@@ -147,7 +164,9 @@ class PostController
     { $user = $this->getAuthUser(); $webapp = $this->getWebApp($user); $postId = (int) ($params['id'] ?? 0); $post = $this->db->queryOne("SELECT id, webapp_id FROM posts WHERE id = ?", [$postId]); if (!$post) Response::error('Post nicht gefunden.', 404); if ((int)$post->webapp_id !== (int)$webapp->id) { $mem = $this->db->queryOne("SELECT id FROM user_community_memberships WHERE user_id = ? AND webapp_id = ?", [$user->sub, $post->webapp_id]); if (!$mem) Response::error('Kein Zugang.', 403); } $existing = $this->db->queryOne("SELECT id FROM post_bookmarks WHERE post_id = ? AND user_id = ?", [$postId, $user->sub]); if ($existing) { $this->db->execute("DELETE FROM post_bookmarks WHERE post_id = ? AND user_id = ?", [$postId, $user->sub]); Response::success(['bookmarked' => false]); } else { $this->db->insert("INSERT INTO post_bookmarks (post_id, user_id) VALUES (?, ?)", [$postId, $user->sub]); Response::success(['bookmarked' => true]); } }
 
     public function bookmarks(): void
-    { $user = $this->getAuthUser(); $webapp = $this->getWebApp($user); $page = max(1, (int) ($_GET['page'] ?? 1)); $limit = 20; $offset = ($page - 1) * $limit; $isFounder = $this->isFounder((int)$user->sub, $webapp); $total = $this->db->queryOne("SELECT COUNT(*) as cnt FROM post_bookmarks pb JOIN posts p ON p.id = pb.post_id WHERE pb.user_id = ? AND p.webapp_id = ?", [$user->sub, $webapp->id]); $posts = $this->db->query("SELECT p.id, p.user_id, p.content, p.media_url, p.media_type, p.image_url, p.likes_count, p.comments_count, p.is_pinned, p.created_at, p.linked_type, p.linked_id, p.fake_member_id, p.metadata, COALESCE(p.display_name_override, u.name) as author_name, COALESCE(p.avatar_url_override, u.avatar_url) as author_avatar, CASE WHEN p.fake_member_id IS NOT NULL THEN 'member' ELSE u.role END as author_role FROM post_bookmarks pb JOIN posts p ON p.id = pb.post_id JOIN users u ON u.id = p.user_id WHERE pb.user_id = ? AND p.webapp_id = ? ORDER BY pb.created_at DESC LIMIT ? OFFSET ?", [$user->sub, $webapp->id, $limit, $offset]); $items = array_map(function($p) use ($user, $isFounder) { $it = array_merge($this->formatPost($p, $user->sub, null, [], false), ['bookmarked_by_me' => true]); $cta = $this->resolveCta($p->metadata ?? null, $isFounder); if ($cta) $it['cta'] = $cta; return $it; }, $posts); Response::success(['posts' => $items, 'pagination' => ['page' => $page, 'limit' => $limit, 'total' => (int) $total->cnt, 'total_pages' => ceil((int) $total->cnt / $limit)]]); }
+    { $user = $this->getAuthUser(); $webapp = $this->getWebApp($user); $page = max(1, (int) ($_GET['page'] ?? 1)); $limit = 20; $offset = ($page - 1) * $limit; $isFounder = $this->isFounder((int)$user->sub, $webapp); $total = $this->db->queryOne("SELECT COUNT(*) as cnt FROM post_bookmarks pb JOIN posts p ON p.id = pb.post_id WHERE pb.user_id = ? AND p.webapp_id = ?", [$user->sub, $webapp->id]); $posts = $this->db->query("SELECT p.id, p.user_id, p.content, p.media_url, p.media_type, p.image_url, p.likes_count, p.comments_count, p.is_pinned, p.created_at, p.linked_type, p.linked_id, p.fake_member_id, p.metadata, COALESCE(p.display_name_override, u.name) as author_name, COALESCE(p.avatar_url_override, u.avatar_url) as author_avatar, CASE WHEN p.fake_member_id IS NOT NULL THEN 'member' ELSE u.role END as author_role FROM post_bookmarks pb JOIN posts p ON p.id = pb.post_id JOIN users u ON u.id = p.user_id WHERE pb.user_id = ? AND p.webapp_id = ? ORDER BY pb.created_at DESC LIMIT ? OFFSET ?", [$user->sub, $webapp->id, $limit, $offset]);
+    $salespageUrls = $this->resolveSalespageUrls($posts, $webapp->id);
+    $items = array_map(function($p) use ($user, $isFounder, $salespageUrls) { $it = array_merge($this->formatPost($p, $user->sub, null, [], false), ['bookmarked_by_me' => true]); $cta = $this->resolveCta($p->metadata ?? null, $isFounder); if ($cta) $it['cta'] = $cta; if ($p->linked_type && $p->linked_id) { $it['linked_type'] = $p->linked_type; $it['linked_id'] = (int)$p->linked_id; $it['salespage_url'] = $salespageUrls[$p->linked_type . ':' . $p->linked_id] ?? null; } return $it; }, $posts); Response::success(['posts' => $items, 'pagination' => ['page' => $page, 'limit' => $limit, 'total' => (int) $total->cnt, 'total_pages' => ceil((int) $total->cnt / $limit)]]); }
 
     public function create(array $params): void
     { $user = $this->getAuthUser(); $input = $this->getJsonInput(); $targetWid = isset($input['webapp_id']) ? (int)$input['webapp_id'] : 0; $webapp = $this->resolveWebApp($user, $targetWid ?: null); $content = trim($input['content'] ?? ''); $mediaUrl = $input['media_url'] ?? null; $mediaType = $input['media_type'] ?? 'none'; $imageUrl = $input['image_url'] ?? null; $spaceId = isset($input['space_id']) ? (int)$input['space_id'] : null; if (empty($content) && empty($mediaUrl) && empty($imageUrl)) { Response::error('Post braucht Text, Bild oder Video.', 422); return; } if (mb_strlen($content) > self::MAX_CONTENT_LENGTH) { Response::error('Max ' . self::MAX_CONTENT_LENGTH . ' Zeichen.', 422); return; } if (!in_array($mediaType, ['image', 'video', 'bunny_video', 'none'])) $mediaType = 'none'; if ($mediaType !== 'none' && empty($mediaUrl)) $mediaType = 'none'; if ($spaceId) { $space = $this->db->queryOne("SELECT id FROM community_spaces WHERE id = ? AND webapp_id = ? AND status = 'active'", [$spaceId, $webapp->id]); if (!$space) $spaceId = null; }
@@ -165,6 +184,7 @@ class PostController
     $item = $this->formatPost($post, $user->sub, null, [], true);
     $cta = $this->resolveCta($post->metadata ?? null, $isFounder);
     if ($cta) $item['cta'] = $cta;
+    if ($post->linked_type && $post->linked_id) { $item['linked_type'] = $post->linked_type; $item['linked_id'] = (int)$post->linked_id; $urls = $this->resolveSalespageUrls([$post], $webapp->id); $item['salespage_url'] = $urls[$post->linked_type . ':' . $post->linked_id] ?? null; }
     Response::success(['post' => $item, 'credits_used' => $creditsUsed], 'Post erstellt', 201); }
 
     public function show(array $params): void
@@ -174,6 +194,13 @@ class PostController
     $isFounder = $wa ? $this->isFounder((int)$user->sub, $wa) : false;
     $cta = $this->resolveCta($post->metadata ?? null, $isFounder);
     if ($cta) $postData['cta'] = $cta;
+    /* v4.1: Linked-Entity Felder auch beim Einzelpost ausliefern */
+    if ($post->linked_type && $post->linked_id) {
+        $postData['linked_type'] = $post->linked_type;
+        $postData['linked_id'] = (int)$post->linked_id;
+        $urls = $this->resolveSalespageUrls([$post], (int)$post->webapp_id);
+        $postData['salespage_url'] = $urls[$post->linked_type . ':' . $post->linked_id] ?? null;
+    }
     $bm = $this->db->queryOne("SELECT id FROM post_bookmarks WHERE post_id = ? AND user_id = ?", [$postId, $user->sub]); $postData['bookmarked_by_me'] = !!$bm; Response::success(['post' => $postData, 'comments' => $commentItems]); }
 
     public function update(array $params): void
