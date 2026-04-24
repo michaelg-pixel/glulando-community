@@ -1,7 +1,11 @@
 <?php
 /**
- * glulando.de — ProductDeliveryService v1.0
- * 
+ * glulando.de — ProductDeliveryService v1.1
+ * v1.1: + Launch-E-Mail-Sequenz-Trigger nach enrollCourse()
+ *       User wird in email_sequences mit trigger_type='course_enrolled' eingeschrieben,
+ *       falls der Admin eine AI-generierte Sequenz fuer diesen Kurs angelegt hat.
+ * v1.0: Zentrale Auslieferungs-Logik fuer alle Kaufwege
+ *
  * Zentrale Auslieferungs-Logik fuer alle Kaufwege:
  * - Digistore24 IPN
  * - Stripe Webhook
@@ -12,7 +16,7 @@
  * 1. course_enrollments Eintrag
  * 2. product_user_purchases Eintrag
  * 3. User access_level Upgrade
- * 4. Willkommens-Mail
+ * 4. Auto-Enrollment in Launch-Email-Sequenz (v1.1)
  */
 
 namespace Glulando\Services;
@@ -63,8 +67,62 @@ class ProductDeliveryService
         // Access-Level upgraden falls noetig
         $this->upgradeAccessIfNeeded($userId, $course->access_level);
 
+        // v1.1: Launch-Sequenz-Trigger (fire-and-forget, nie Exception werfen)
+        $this->enrollInLaunchSequence($userId, $courseId, $webappId);
+
         error_log("[ProductDelivery] Kurs '{$course->title}' (ID {$courseId}) freigeschaltet fuer User {$userId}");
         return true;
+    }
+
+    /**
+     * v1.1: Prueft ob fuer den Kurs eine Launch-Email-Sequenz existiert und
+     * schreibt den User direkt ein. Cron-basierter EmailSequenceService::processQueue()
+     * versendet die Mails dann nach dem definierten Delay via Admin-Mailjet.
+     */
+    private function enrollInLaunchSequence(int $userId, int $courseId, int $webappId): void
+    {
+        try {
+            $seq = $this->db->queryOne(
+                "SELECT id FROM email_sequences
+                 WHERE webapp_id = ? AND trigger_type = 'course_enrolled' AND active = 1
+                   AND JSON_EXTRACT(trigger_config, '$.course_id') = ?
+                 LIMIT 1",
+                [$webappId, $courseId]
+            );
+            if (!$seq) return;
+
+            // User muss eine gueltige E-Mail haben
+            $user = $this->db->queryOne(
+                "SELECT email FROM users WHERE id = ? AND email IS NOT NULL AND email != '' LIMIT 1",
+                [$userId]
+            );
+            if (!$user) return;
+
+            // Schon eingeschrieben? -> skip
+            $exists = $this->db->queryOne(
+                "SELECT id FROM email_sequence_enrollments WHERE sequence_id = ? AND user_id = ?",
+                [$seq->id, $userId]
+            );
+            if ($exists) return;
+
+            // Delay vom ersten Step lesen
+            $firstStep = $this->db->queryOne(
+                "SELECT delay_hours FROM email_sequence_steps WHERE sequence_id = ? ORDER BY step_number ASC LIMIT 1",
+                [$seq->id]
+            );
+            $delayH = max(0, (int)($firstStep->delay_hours ?? 0));
+
+            $this->db->insert(
+                "INSERT INTO email_sequence_enrollments
+                    (sequence_id, user_id, webapp_id, current_step, status, next_send_at, enrolled_at)
+                 VALUES (?, ?, ?, 0, 'active', DATE_ADD(NOW(), INTERVAL ? HOUR), NOW())",
+                [$seq->id, $userId, $webappId, $delayH]
+            );
+
+            error_log("[ProductDelivery] Launch-Sequenz #{$seq->id} fuer User {$userId} aktiviert (Kurs {$courseId}, Delay {$delayH}h)");
+        } catch (\Throwable $e) {
+            error_log('[ProductDelivery] Launch-Sequenz-Enrollment fehlgeschlagen: ' . $e->getMessage());
+        }
     }
 
     /**
@@ -89,6 +147,22 @@ class ProductDeliveryService
         if (((int)($remaining->cnt ?? 0)) === 0) {
             $this->db->execute("UPDATE users SET access_level = 'free' WHERE id = ?", [$userId]);
         }
+
+        // v1.1: Aus Launch-Sequenz austragen (damit nach Refund keine weiteren Mails kommen)
+        try {
+            $seq = $this->db->queryOne(
+                "SELECT id FROM email_sequences
+                 WHERE webapp_id = ? AND trigger_type = 'course_enrolled'
+                   AND JSON_EXTRACT(trigger_config, '$.course_id') = ?",
+                [$webappId, $courseId]
+            );
+            if ($seq) {
+                $this->db->execute(
+                    "UPDATE email_sequence_enrollments SET status = 'cancelled' WHERE sequence_id = ? AND user_id = ?",
+                    [$seq->id, $userId]
+                );
+            }
+        } catch (\Throwable $e) {}
 
         error_log("[ProductDelivery] Kurs {$courseId} widerrufen fuer User {$userId}");
     }
