@@ -1,8 +1,10 @@
 /**
- * admin-tutorial-video-all-pages-patch.js v2.0
- * v2.0: MutationObserver statt Router-Hook (robuster, unabhaengig vom Router-Init)
+ * admin-tutorial-video-all-pages-patch.js v2.1
+ * v2.1: State-Watcher (wartet auf State.user statt nur Retry-Timeout),
+ *       laengerer Retry-Loop (20x = 12s), route-change triggert Re-Inject
+ *       wenn Banner beim Page-Re-Render verloren ging.
+ * v2.0: MutationObserver statt Router-Hook
  * v1.1: Initial-Trigger
- * v1.0: Initial Release
  *
  * Haengt `initAdminTutorialBanner()` an JEDEN Admin-Seitenaufruf ein.
  * Beobachtet #page-content per MutationObserver und injiziert Banner
@@ -115,29 +117,49 @@
         tryInject('initial');
     }
 
-    // Strategie 2: popstate (Back-Button) + pushState-Wrap
+    // Strategie 2: popstate (Back-Button)
     function hookNavigation() {
         window.addEventListener('popstate', () => {
             setTimeout(() => tryInject('popstate'), 300);
         });
-        // Nicht pushState patchen - das macht der SPA-Router bereits korrekt
     }
 
-    // Strategie 3: Mehrfache Versuche in den ersten 6 Sekunden (Safety-Net)
+    // Strategie 3: Retry-Loop (12s statt 6s - manche Pages rendern nach mehreren API-Calls)
     function retryLoop() {
         let tries = 0;
         const iv = setInterval(() => {
             tries++;
             tryInject('retry-' + tries);
-            if (tries >= 10) clearInterval(iv);
+            if (tries >= 20) clearInterval(iv);
         }, 600);
+    }
+
+    // Strategie 4: State-Watcher (neu in v2.1)
+    // Wartet explizit bis State.user verfuegbar ist (z.B. nach Hard-Load mit Token-Auth).
+    // Triggert dann sofort eine Injection - unabhaengig vom Retry-Loop-Timing.
+    function waitForState() {
+        if (isAdminContext()) {
+            setTimeout(() => tryInject('state-ready'), 100);
+            return;
+        }
+        let tries = 0;
+        const iv = setInterval(() => {
+            tries++;
+            if (isAdminContext()) {
+                clearInterval(iv);
+                setTimeout(() => tryInject('state-ready'), 100);
+                return;
+            }
+            if (tries >= 60) clearInterval(iv); // 30s max
+        }, 500);
     }
 
     function boot() {
         startObserver();
         hookNavigation();
+        waitForState();
         retryLoop();
-        window.__tvBannerPatchLoaded = true; // Debug-Flag
+        window.__tvBannerPatchLoaded = '2.1';
     }
 
     if (document.readyState === 'loading') {
