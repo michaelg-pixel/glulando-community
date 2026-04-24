@@ -1,7 +1,9 @@
 /**
- * community-cta-render.js v2.1
+ * community-cta-render.js v2.2
+ * v2.2: Anchor erweitert auf .post-actions und .cf-comments/.comments-section
+ *         - Fix: CTA erschien im V2-Feed (.feed-post) UNTER den Kommentaren
+ *         - Jetzt zuverlaessig VOR dem Kommentar-Block
  * v2.1: Fix Position - CTA immer direkt vor .cf-card-stats (=ganz unten, nach Bild)
- *         war vorher nach .cf-card-media, das existiert aber nicht immer (image_url-Variante)
  * v2.0: + 8 Button-Design-Presets + full-width
  * v1.0: Initial
  */
@@ -48,10 +50,13 @@ function renderCtaFor(card,cta){
  html+='</div>';
  var wrap=document.createElement('div');wrap.innerHTML=html;
  var el = wrap.firstChild;
- // v2.1: IMMER direkt vor .cf-card-stats einfuegen = garantiert ganz unten nach Bild
- var stats = card.querySelector('.cf-card-stats');
- var actions = card.querySelector('.cf-card-actions');
- var anchorBefore = stats || actions;
+ // v2.2: Anchor-Suche erweitert — CTA landet NIE unter den Kommentaren
+ // Reihenfolge: neuer Feed (.cf-card-stats/.cf-card-actions) → alter V2 (.post-actions) → Kommentar-Sektion als letzter Rettungsanker
+ var anchorBefore = card.querySelector('.cf-card-stats')
+                 || card.querySelector('.cf-card-actions')
+                 || card.querySelector('.post-actions')
+                 || card.querySelector('.cf-comments')
+                 || card.querySelector('.comments-section');
  if (anchorBefore && anchorBefore.parentNode) {
   anchorBefore.parentNode.insertBefore(el, anchorBefore);
   return;
