@@ -1,9 +1,11 @@
 <?php
 /**
- * glulando.de — FakeMemberExpertReplyService v3.1
+ * glulando.de — FakeMemberExpertReplyService v3.2
+ * v3.2: Universeller Tonfall-Override in buildAgentPrompt. Aggressive DB-Personas
+ *       ("kompromisslos", "Schocktherapeut", "provokant", "Kriegerin") werden
+ *       global durch freundliche Tonfall-Regel neutralisiert. Fachliche
+ *       Positionierung bleibt erhalten, aber Beleidigungen sind verboten.
  * v3.1: Anti-Halluzination via QueryIntentClassifier + RagEnforcer.
- *       Experten lesen Fragen semantisch, kombinieren RAG + Glulando-Wissen,
- *       und schweigen bei Plattform-Fragen ohne RAG-Kontext.
  * v3.0: RAG-Integration (durch v3.1 abgeloest, Logik jetzt im RagEnforcer)
  * v2.9: Cooldown-Loop Fix
  * v2.8: ExpertCourseRecommender (Sales-Prioritaet)
@@ -107,7 +109,6 @@ class FakeMemberExpertReplyService
         if (!$adminId) return 0;
         $replied = 0;
 
-        // v3.1: Classifier + Enforcer einmalig instanzieren
         $classifier = new QueryIntentClassifier();
         $enforcer   = new RagEnforcer();
 
@@ -133,7 +134,6 @@ class FakeMemberExpertReplyService
             $agent = $this->findBestAgent($q->content, (int)$q->post_id, $agents, (int)($q->asker_fm_id ?? 0));
             if (!$agent) { if ($isPost) $this->db->execute("UPDATE posts SET ai_commented = 0 WHERE id = ?", [$q->post_id]); continue; }
 
-            // v3.1: Intent klassifizieren + Enforcer-Kontext holen
             $intent  = $classifier->classify($wid, $q->content);
             $context = $enforcer->buildEnforcedContext($wid, $q->content, $intent['intent']);
             $allow   = $enforcer->shouldAllowReply($intent['intent'], $context['confidence']);
@@ -213,10 +213,6 @@ class FakeMemberExpertReplyService
         return '';
     }
 
-    /**
-     * v3.1: Signatur erweitert um $enforcedContext (aus RagEnforcer).
-     * Ersetzt den alten v3.0-RAG-Block komplett.
-     */
     private function generateExpertResponse(int $wid, object $agent, object $question, ?array $enforcedContext = null): ?string
     {
         $isAnalysis = $agent->can_analyze && $this->isAnalysisRequest($question->content);
@@ -243,12 +239,10 @@ class FakeMemberExpertReplyService
             $sys .= "\n\nMODE: DETAILED EXPERT ANSWER. 4-6 numbered steps (format: '1. Title: description'). Plain text, NO markdown. Max {$maxChars} chars.";
         }
 
-        // v3.1: EnforcedContext (RAG + Glulando-Wissen + Anti-Hallu-Regel)
         if (!empty($enforcedContext['context_block'])) {
             $sys .= "\n\n" . $enforcedContext['context_block'];
         }
 
-        // v2.8: Kurs-Empfehlung
         try {
             $rec = new ExpertCourseRecommender();
             $recs = $rec->findRelevantCourses($wid, $agent->specialty ?? '', $question->content);
@@ -277,12 +271,49 @@ class FakeMemberExpertReplyService
         return $text;
     }
 
+    /**
+     * v3.2: Erweitert um universellen TONFALL-Override.
+     * Aggressive DB-Personas werden global neutralisiert — freundlicher Ton wird
+     * am Ende ZWINGEND ans Prompt-Ende geschrieben, ueberschreibt alles oben.
+     */
     private function buildAgentPrompt(object $agent, bool $isDE): string
     {
-        $spec = $agent->specialty ?? 'general'; $specLabel = $isDE ? self::specialtyLabelDE($spec) : $spec;
-        $base = !empty($agent->expertise_prompt) ? $agent->expertise_prompt : ($isDE ? "Du bist {$agent->display_name}, Experte f\u{00fc}r {$specLabel}." : "You are {$agent->display_name}, expert in {$spec}.");
-        $roleLabel = match($agent->agent_role) { 'support_agent'=>$isDE?'KI-Assistent':'AI Assistant', 'hybrid'=>'Community-Experte', default=>'Community-Mitglied' };
-        return "{$base}\nROLLE: {$roleLabel}\nFACHGEBIET: {$specLabel}" . (!empty($agent->bio) ? "\nBIO: {$agent->bio}" : '') . (!empty($agent->writing_style) ? "\nSTIL: {$agent->writing_style}" : '');
+        $spec = $agent->specialty ?? 'general';
+        $specLabel = $isDE ? self::specialtyLabelDE($spec) : $spec;
+        $base = !empty($agent->expertise_prompt)
+            ? $agent->expertise_prompt
+            : ($isDE
+                ? "Du bist {$agent->display_name}, Experte f\u{00fc}r {$specLabel}."
+                : "You are {$agent->display_name}, expert in {$spec}.");
+        $roleLabel = match($agent->agent_role) {
+            'support_agent' => $isDE ? 'KI-Assistent' : 'AI Assistant',
+            'hybrid'        => 'Community-Experte',
+            default         => 'Community-Mitglied'
+        };
+
+        $prompt = "{$base}\nROLLE: {$roleLabel}\nFACHGEBIET: {$specLabel}"
+            . (!empty($agent->bio) ? "\nBIO: {$agent->bio}" : '')
+            . (!empty($agent->writing_style) ? "\nSTIL: {$agent->writing_style}" : '');
+
+        // v3.2: Universeller Tonfall-Override (am Ende = hoechste Prioritaet)
+        if ($isDE) {
+            $prompt .= "\n\n## TONFALL \u{2014} PFLICHT (ueberschreibt alle Stil-Anweisungen oben):"
+                . "\n- Freundlich, respektvoll, hilfsbereit. Wie ein Kollege, der helfen will."
+                . "\n- KEIN Abwerten der Frage, KEINE Beleidigungen, KEINE Provokationen."
+                . "\n- Verbotene Saetze: \"hast du verloren\", \"hoer auf zu traeumen\","
+                . "\n  \"schwammig wie Karton\", \"Bullshit\", \"Traeumer\", \"kein Spielzeug\","
+                . "\n  \"schmerzhafte Wahrheit\", \"unerbittlich\", \"kompromisslos\"."
+                . "\n- \"Kompromisslos\" oder \"direkt\" beziehen sich NUR auf Qualitaet deiner"
+                . "\n  Empfehlungen, NIE auf den Umgangston."
+                . "\n- Nimm jede Frage ernst, auch wenn sie breit ist. Gib einen Ueberblick,"
+                . "\n  stelle Rueckfragen, biete Hilfe an. Du bist Teil der Community, kein Guru.";
+        } else {
+            $prompt .= "\n\n## TONE (MANDATORY, overrides style hints above):"
+                . "\n- Friendly, respectful, helpful. Like a colleague who wants to help."
+                . "\n- No insults, no belittling, no provocations. Take every question seriously.";
+        }
+
+        return $prompt;
     }
 
     private static function specialtyLabelDE(string $s): string { return match($s) { 'seo'=>'SEO','copywriting'=>'Copywriting','ads'=>'Bezahlte Werbung','analytics'=>'Datenanalyse','finance'=>'Finanzen','mindset'=>'Mindset','tech'=>'Technik & KI','design'=>'Design & Branding','sales'=>'Vertrieb','strategy'=>'Business-Strategie','content'=>'Content & Social Media','email'=>'E-Mail-Marketing',default=>$s }; }
