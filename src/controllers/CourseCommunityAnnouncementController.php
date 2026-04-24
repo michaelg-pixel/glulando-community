@@ -1,18 +1,11 @@
 <?php
 /**
- * glulando.de — Course Community Announcement Controller v1.0
- *
- * Generiert und veroeffentlicht Ankuendigungs-Posts fuer einen neu erstellten Kurs
- * in relevanten Community-Spaces.
+ * glulando.de — Course Community Announcement Controller v1.1
+ * v1.1: + optional image_url im publish() — Hero-Bild aus Launch-Image-Generator
  *
  * Endpoints:
  *  POST /course-coach/community-announcement/preview  — 2 Varianten + passende Spaces
  *  POST /course-coach/community-announcement/publish  — Post in gewaehlten Spaces anlegen
- *
- * Features:
- *  - 2 Stil-Varianten: "story" (persoenlich) + "launch" (feierlich)
- *  - Smart Space-Score: Keyword-Match Kurs-Thema <-> Space-Name/Description
- *  - Posts werden mit linked_type='course' + linked_id markiert (fuer Tracking)
  */
 
 namespace Glulando\Controllers;
@@ -48,7 +41,6 @@ class CourseCommunityAnnouncementController
         );
         if (!$course) { Response::error('Kurs nicht gefunden', 404); return; }
 
-        // Sales-URL (Deep-Link)
         $ctaUrl = "/courses/{$courseId}";
         if ($course->salespage_id) {
             $sp = $this->db->queryOne("SELECT slug FROM landing_pages WHERE id = ?", [$course->salespage_id]);
@@ -78,15 +70,20 @@ class CourseCommunityAnnouncementController
         $content  = trim((string) ($input['content'] ?? ''));
         $spaceIds = array_filter(array_map('intval', $input['space_ids'] ?? []));
 
+        // v1.1: Optionales Hero-Bild
+        $imageUrl = trim((string) ($input['image_url'] ?? ''));
+        // Nur relative URLs (aus SocialMediaRenderer CDN_BASE) oder absolute https erlauben
+        if ($imageUrl !== '' && !preg_match('#^(/storage/|https?://)#', $imageUrl)) {
+            $imageUrl = '';
+        }
+
         if (!$wid || !$courseId || empty($content) || empty($spaceIds)) {
             Response::error('course_id, content und space_ids benoetigt', 422);
             return;
         }
 
-        // Content-Laenge schuetzen
         $content = mb_substr($content, 0, 5000);
 
-        // Nur eigene Webapp-Spaces zulassen
         $placeholders = implode(',', array_fill(0, count($spaceIds), '?'));
         $validSpaces = $this->db->query(
             "SELECT id, name FROM community_spaces
@@ -101,13 +98,24 @@ class CourseCommunityAnnouncementController
         $created = [];
         foreach ($validSpaces as $space) {
             try {
-                $postId = $this->db->insert(
-                    "INSERT INTO posts
-                        (webapp_id, space_id, user_id, content,
-                         linked_type, linked_id, is_ai_generated, moderation_status, created_at, last_activity_at)
-                     VALUES (?, ?, ?, ?, 'course', ?, 1, 'approved', NOW(), NOW())",
-                    [$wid, (int)$space->id, $uid, $content, $courseId]
-                );
+                // v1.1: image_url + media_url + media_type setzen wenn Bild dabei
+                if ($imageUrl !== '') {
+                    $postId = $this->db->insert(
+                        "INSERT INTO posts
+                            (webapp_id, space_id, user_id, content, image_url, media_url, media_type,
+                             linked_type, linked_id, is_ai_generated, moderation_status, created_at, last_activity_at)
+                         VALUES (?, ?, ?, ?, ?, ?, 'image', 'course', ?, 1, 'approved', NOW(), NOW())",
+                        [$wid, (int)$space->id, $uid, $content, $imageUrl, $imageUrl, $courseId]
+                    );
+                } else {
+                    $postId = $this->db->insert(
+                        "INSERT INTO posts
+                            (webapp_id, space_id, user_id, content,
+                             linked_type, linked_id, is_ai_generated, moderation_status, created_at, last_activity_at)
+                         VALUES (?, ?, ?, ?, 'course', ?, 1, 'approved', NOW(), NOW())",
+                        [$wid, (int)$space->id, $uid, $content, $courseId]
+                    );
+                }
                 $created[] = [
                     'post_id'    => (int) $postId,
                     'space_id'   => (int) $space->id,
@@ -121,6 +129,7 @@ class CourseCommunityAnnouncementController
         Response::success([
             'published' => count($created),
             'posts'     => $created,
+            'has_image' => $imageUrl !== '',
         ]);
     }
 
@@ -168,7 +177,6 @@ class CourseCommunityAnnouncementController
             error_log('[CourseAnnouncement] AI-Fehler: ' . $e->getMessage());
         }
 
-        // Fallback-Varianten
         return [
             [
                 'style' => 'story',
@@ -187,11 +195,6 @@ class CourseCommunityAnnouncementController
     // Smart Space-Matching
     // ═══════════════════════════════════════════════════════
 
-    /**
-     * Holt alle aktiven Spaces der Webapp + berechnet einen Relevanz-Score
-     * basierend auf Keyword-Match Kurs-Thema <-> Space-Name/Description.
-     * Sortiert nach Score DESC. Score >= 3 wird vorselektiert.
-     */
     private function matchSpaces(int $wid, object $course): array
     {
         $spaces = $this->db->query(
@@ -211,7 +214,6 @@ class CourseCommunityAnnouncementController
             foreach ($keywords as $kw) {
                 if ($kw !== '' && str_contains($haystack, $kw)) $score++;
             }
-            // Generelle "Ankuendigungs"-Spaces immer mit vorschlagen
             $lowName = mb_strtolower($s->name);
             if (str_contains($lowName, 'news') || str_contains($lowName, 'ankuendig') || str_contains($lowName, 'feed') || str_contains($lowName, 'allgemein')) {
                 $score += 2;
@@ -227,7 +229,6 @@ class CourseCommunityAnnouncementController
             ];
         }
 
-        // Wenn nichts vorselektiert wurde — mindestens Top-1 setzen
         $anySelected = false;
         foreach ($out as $s) { if ($s['preselected']) { $anySelected = true; break; } }
         if (!$anySelected && count($out) > 0) {
