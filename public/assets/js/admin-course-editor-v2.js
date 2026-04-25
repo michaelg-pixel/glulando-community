@@ -1,5 +1,7 @@
 /**
- * glulando — admin-course-editor-v2.js v2.0
+ * glulando — admin-course-editor-v2.js v2.1
+ * v2.1: Zugangslevel-Select entfernt — wird automatisch aus Preis abgeleitet
+ *       (Preis > 0 → premium, sonst → member). UI dadurch schlanker.
  * v2.0: UMBAU — Laedt Module aus course_modules/course_videos via API
  *       Drip-Content (drip_type, drip_days) pro Modul nativ im Editor
  *       Vollautomatische Transkription
@@ -106,16 +108,8 @@ async function openCourseEditor(courseId, courseData, onSave) {
                     ${state.thumbnail_url ? `<img src="${H.esc(state.thumbnail_url)}" style="max-height:80px;border-radius:8px;">` : ''}
                 </div>
             </div>
-            <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
-                <div class="form-group"><label class="form-label">Zugangslevel</label>
-                    <select class="form-select" id="ce2-access">
-                        <option value="free" ${state.access_level==='free'?'selected':''}>🆓 Kostenlos</option>
-                        <option value="member" ${state.access_level==='member'?'selected':''}>👤 Member</option>
-                        <option value="premium" ${state.access_level==='premium'?'selected':''}>⭐ Premium</option>
-                    </select></div>
-                <div class="form-group"><label class="form-label">Kategorie</label>
-                    <input class="form-input" id="ce2-category" value="${H.esc(state.category)}" placeholder="z.B. Marketing, KI"></div>
-            </div>
+            <div class="form-group"><label class="form-label">Kategorie</label>
+                <input class="form-input" id="ce2-category" value="${H.esc(state.category)}" placeholder="z.B. Marketing, KI"></div>
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
                 <div class="form-group"><label class="form-label">🏆 Gamification-Punkte</label>
                     <input class="form-input" type="number" id="ce2-points" value="${state.gamification_points}" min="0" max="10000" step="5"></div>
@@ -124,6 +118,10 @@ async function openCourseEditor(courseId, courseData, onSave) {
                         <option value="draft" ${state.status==='draft'?'selected':''}>📝 Entwurf</option>
                         <option value="published" ${state.status==='published'?'selected':''}>✅ Veröffentlicht</option>
                     </select></div>
+            </div>
+            <div style="margin-top:4px;padding:10px 12px;background:rgba(59,130,246,.08);border:1px solid rgba(59,130,246,.2);border-radius:8px;font-size:12px;color:var(--text-secondary);line-height:1.5;">
+                💡 <strong>Zugang</strong> wird automatisch aus dem Tab <strong>💳 Zahlung</strong> abgeleitet:<br>
+                Preis gesetzt → Premium · Kein Preis → Members
             </div>`;
         const fileInput = document.getElementById('ce2-thumb-file');
         const urlInput = document.getElementById('ce2-thumb-url');
@@ -141,7 +139,7 @@ async function openCourseEditor(courseId, courseData, onSave) {
         tc.innerHTML = `
             <div style="background:linear-gradient(135deg,#3b82f622,#8b5cf622);border-radius:12px;padding:16px;border:1px solid #3b82f644;margin-bottom:16px;">
                 <div style="font-size:14px;font-weight:600;color:#3b82f6;">💳 Zahlungsanbieter</div>
-                <div style="font-size:13px;color:var(--text-secondary);">Verknüpfe diesen Kurs mit Stripe oder Digistore24.</div>
+                <div style="font-size:13px;color:var(--text-secondary);">Verknüpfe diesen Kurs mit Stripe oder Digistore24. Preis = 0 oder leer → kostenlos für alle Members.</div>
             </div>
             <div class="form-group"><label class="form-label">Preis (EUR)</label>
                 <input class="form-input" type="number" id="ce2-price" value="${state.price}" step="0.01" min="0" placeholder="0.00 = kostenlos"></div>
@@ -424,7 +422,6 @@ async function openCourseEditor(courseId, courseData, onSave) {
         if (g('ce2-title')) state.title = g('ce2-title').value;
         if (g('ce2-desc')) state.description = g('ce2-desc').value;
         if (g('ce2-thumb-url')) state.thumbnail_url = g('ce2-thumb-url').value;
-        if (g('ce2-access')) state.access_level = g('ce2-access').value;
         if (g('ce2-category')) state.category = g('ce2-category').value;
         if (g('ce2-points')) state.gamification_points = parseInt(g('ce2-points').value) || 0;
         if (g('ce2-status')) state.status = g('ce2-status').value;
@@ -432,6 +429,14 @@ async function openCourseEditor(courseId, courseData, onSave) {
         if (g('ce2-provider')) state.payment_provider = g('ce2-provider').value;
         if (g('ce2-stripe-id')) state.stripe_price_id = g('ce2-stripe-id').value;
         if (g('ce2-digi-id')) state.digistore_product_id = g('ce2-digi-id').value;
+        // Auto-Ableitung Zugangslevel: Preis > 0 → premium, sonst → member
+        // (Bestehender Wert bleibt fuer 'free'-Kurse erhalten falls schon gesetzt)
+        const priceNum = parseFloat(state.price) || 0;
+        if (priceNum > 0) {
+            state.access_level = 'premium';
+        } else if (state.access_level !== 'free') {
+            state.access_level = 'member';
+        }
     }
 
     document.getElementById('ce2-save').addEventListener('click', async () => {
