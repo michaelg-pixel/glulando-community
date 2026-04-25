@@ -2,8 +2,22 @@
 $meta=['title'=>'Founders-Liste — Sichere dir den Lifetime-Deal · Glulando','description'=>'Beim Glulando-Launch am 11. Juni 2026 um 20:00 Uhr öffnen wir 100 Founders-Slots zum exklusiven Lifetime-Preis. Trag dich auf die Liste ein und sei als Erster dabei.','canonical'=>'https://glulando.de/founders','active'=>'founders'];
 require __DIR__.'/_layout-start.php';
 ?>
+<style>
+  .fnd-hero{padding:70px 0 30px;position:relative}
+  .fnd-form-sec{padding:30px 0 60px}
+  .fnd-form-card{max-width:560px;margin:0 auto;padding:32px;background:#fff;box-shadow:var(--shadow-strong)}
+  .fnd-slot{max-width:560px;margin:36px auto 0;background:#fff;border:2px solid var(--gold);border-radius:16px;padding:22px 24px;box-shadow:0 12px 32px -8px rgba(232,201,122,.45)}
+  .fnd-sec{padding:60px 0}
+  @media(max-width:640px){
+    .fnd-hero{padding:44px 0 16px}
+    .fnd-form-sec{padding:20px 0 40px}
+    .fnd-form-card{padding:22px 18px}
+    .fnd-slot{padding:18px 16px;margin-top:28px;border-radius:14px}
+    .fnd-sec{padding:40px 0}
+  }
+</style>
 <!-- HERO -->
-<section style="padding:70px 0 30px;position:relative">
+<section class="fnd-hero">
   <div class="mesh"></div>
   <div class="container" style="position:relative;z-index:2">
     <div style="max-width:780px;margin:0 auto;text-align:center">
@@ -13,7 +27,7 @@ require __DIR__.'/_layout-start.php';
     </div>
 
     <!-- SLOT COUNTER -->
-    <div data-reveal data-reveal-delay="3" id="slotBox" style="max-width:560px;margin:36px auto 0;background:#fff;border:2px solid var(--gold);border-radius:16px;padding:22px 24px;box-shadow:0 12px 32px -8px rgba(232,201,122,.45)">
+    <div data-reveal data-reveal-delay="3" id="slotBox" class="fnd-slot">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:8px">
         <div style="font-size:11px;font-weight:800;color:#8a6a1f;letter-spacing:1.2px;text-transform:uppercase">Founders-Slots</div>
         <div style="font-size:13px;color:var(--mute);font-weight:600">Live · aktualisiert sich automatisch</div>
@@ -30,9 +44,9 @@ require __DIR__.'/_layout-start.php';
 </section>
 
 <!-- EMAIL CAPTURE -->
-<section style="padding:30px 0 60px">
+<section class="fnd-form-sec">
   <div class="container">
-    <div data-reveal class="card" style="max-width:560px;margin:0 auto;padding:32px;background:#fff;box-shadow:var(--shadow-strong)">
+    <div data-reveal class="card fnd-form-card">
       <div id="formIntro">
         <div class="chip chip-gold mb-12">Trag dich ein</div>
         <h2 style="font-size:1.4rem;margin-bottom:6px">Sichere dir deinen Founders-Slot</h2>
@@ -42,11 +56,11 @@ require __DIR__.'/_layout-start.php';
       <form id="waitlistForm" novalidate>
         <div style="margin-bottom:14px">
           <label style="display:block;font-size:12px;font-weight:700;color:var(--mute);margin-bottom:6px;letter-spacing:.3px;text-transform:uppercase">Name (optional)</label>
-          <input type="text" id="fName" placeholder="Max" autocomplete="given-name" maxlength="120" style="width:100%;padding:13px 14px;background:var(--surface);border:1px solid var(--border-2);border-radius:10px;color:var(--ink);font-size:15px;outline:none;transition:border-color .15s" onfocus="this.style.borderColor='var(--gold)'" onblur="this.style.borderColor='var(--border-2)'">
+          <input type="text" id="fName" placeholder="Max" autocomplete="given-name" maxlength="120" style="width:100%;padding:13px 14px;background:var(--surface);border:1px solid var(--border-2);border-radius:10px;color:var(--ink);font-size:16px;outline:none;transition:border-color .15s" onfocus="this.style.borderColor='var(--gold)'" onblur="this.style.borderColor='var(--border-2)'">
         </div>
         <div style="margin-bottom:14px">
           <label style="display:block;font-size:12px;font-weight:700;color:var(--mute);margin-bottom:6px;letter-spacing:.3px;text-transform:uppercase">E-Mail-Adresse</label>
-          <input type="email" id="fEmail" placeholder="max@beispiel.de" autocomplete="email" required maxlength="255" style="width:100%;padding:13px 14px;background:var(--surface);border:1px solid var(--border-2);border-radius:10px;color:var(--ink);font-size:15px;outline:none;transition:border-color .15s" onfocus="this.style.borderColor='var(--gold)'" onblur="this.style.borderColor='var(--border-2)'">
+          <input type="email" id="fEmail" placeholder="max@beispiel.de" autocomplete="email" required maxlength="255" style="width:100%;padding:13px 14px;background:var(--surface);border:1px solid var(--border-2);border-radius:10px;color:var(--ink);font-size:16px;outline:none;transition:border-color .15s" onfocus="this.style.borderColor='var(--gold)'" onblur="this.style.borderColor='var(--border-2)'">
         </div>
         <div id="formError" style="display:none;background:#fee;border:1px solid #fcc;color:#a01a1a;padding:10px 14px;border-radius:8px;font-size:13px;margin-bottom:12px"></div>
         <button type="submit" id="submitBtn" class="btn btn-primary" style="width:100%;padding:15px;font-size:15px">Founders-Slot reservieren →</button>
@@ -81,7 +95,7 @@ require __DIR__.'/_layout-start.php';
 </section>
 
 <!-- WIE FUNKTIONIERT'S -->
-<section style="padding:60px 0;background:var(--surface)">
+<section class="fnd-sec" style="background:var(--surface)">
   <div class="container">
     <div class="text-center mb-40" style="max-width:680px;margin:0 auto 40px">
       <span class="chip chip-gold mb-12" data-reveal>Die Strategie</span>
@@ -107,7 +121,7 @@ require __DIR__.'/_layout-start.php';
 </section>
 
 <!-- WHAT YOU GET -->
-<section style="padding:60px 0">
+<section class="fnd-sec">
   <div class="container">
     <div class="text-center mb-40"><span class="chip chip-gold mb-12" data-reveal>Vor dem Launch</span><h2 data-reveal data-reveal-delay="1">Was du auf der Founders-Liste bekommst</h2></div>
     <div class="grid grid-3" style="max-width:1000px;margin:0 auto">
@@ -131,7 +145,7 @@ require __DIR__.'/_layout-start.php';
 </section>
 
 <!-- FAQ -->
-<section style="padding:60px 0;background:var(--surface)">
+<section class="fnd-sec" style="background:var(--surface)">
   <div class="container" style="max-width:760px">
     <div class="text-center mb-40"><span class="chip chip-gold mb-12" data-reveal>FAQ</span><h2 data-reveal data-reveal-delay="1">Häufige Fragen</h2></div>
     <?php foreach([
@@ -143,13 +157,13 @@ require __DIR__.'/_layout-start.php';
       ['Bekomme ich auch Push-Benachrichtigungen?','Ja, optional — direkt nach deinem Eintrag fragen wir dich, ob du Push aktivieren willst. So bekommst du Launch-Reminder direkt aufs Handy.'],
       ['Was wenn alle 100 Slots schon weg sind, bevor ich auf der Liste bin?','Solange du auf der Liste bist und am Launch-Tag schnell bist, hast du Vorrang gegenüber Nicht-Listenmitgliedern. Erst kommen Founders-Listenmitglieder dran, dann öffnen wir öffentlich (falls noch Slots übrig).'],
     ] as $i=>$faq): ?>
-    <details data-reveal data-reveal-delay="<?=min($i,4)?>" style="background:#fff;border:1px solid var(--border);border-radius:var(--r-sm);margin-bottom:10px;padding:18px 20px;cursor:pointer"><summary style="font-weight:700;font-size:15px;list-style:none;display:flex;justify-content:space-between;align-items:center;color:var(--ink)"><?=$faq[0]?><span style="color:var(--gold-2);font-size:24px;transition:transform .2s;font-weight:300">+</span></summary><p style="color:var(--mute);font-size:14.5px;margin-top:12px;line-height:1.7"><?=$faq[1]?></p></details>
+    <details data-reveal data-reveal-delay="<?=min($i,4)?>" style="background:#fff;border:1px solid var(--border);border-radius:var(--r-sm);margin-bottom:10px;padding:18px 20px;cursor:pointer"><summary style="font-weight:700;font-size:15px;list-style:none;display:flex;justify-content:space-between;align-items:center;color:var(--ink);gap:12px"><?=$faq[0]?><span style="color:var(--gold-2);font-size:24px;transition:transform .2s;font-weight:300;flex-shrink:0">+</span></summary><p style="color:var(--mute);font-size:14.5px;margin-top:12px;line-height:1.7"><?=$faq[1]?></p></details>
     <?php endforeach; ?>
   </div>
 </section>
 
 <!-- FINAL CTA -->
-<section style="padding:60px 0;text-align:center;background:linear-gradient(135deg,var(--gold-bg),#fff)">
+<section class="fnd-sec" style="text-align:center;background:linear-gradient(135deg,var(--gold-bg),#fff)">
   <div class="container">
     <h2 data-reveal>Sei Founder. Sei dabei.</h2>
     <p class="lead" data-reveal data-reveal-delay="1" style="margin:18px auto 32px">100 Slots. Einmalig. Am 11. Juni 2026 um 20:00 Uhr.</p>
@@ -190,7 +204,6 @@ document.getElementById('waitlistForm').addEventListener('submit',async e=>{
     document.getElementById('waitlistForm').style.display='none';
     document.getElementById('formSuccess').style.display='block';
     if(d.data&&d.data.position){document.getElementById('positionMsg').textContent='Du bist auf Position #'+d.data.position+' der Founders-Liste.';}
-    // Hide push opt-in if not supported or already denied
     if(!('serviceWorker' in navigator)||!('PushManager' in window)||Notification.permission==='denied'){
       document.getElementById('pushOptIn').style.display='none';
     }
