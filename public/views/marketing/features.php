@@ -17,7 +17,25 @@ function fcard($slug,$icon,$title,$desc,$status='live',$badges=[],$launchInfo=''
   echo '</a>';
 }
 ?>
-<section style="padding:80px 0 30px;position:relative">
+<style>
+  .feat-hero{padding:80px 0 30px;position:relative}
+  .feat-launch-sec{padding:50px 0}
+  .feat-roadmap-line{position:absolute;left:24px;top:8px;bottom:8px;width:2px;background:linear-gradient(to bottom,var(--gold),var(--border));border-radius:2px}
+  .feat-roadmap-item{position:relative;padding-left:60px;padding-bottom:32px}
+  .feat-roadmap-dot{position:absolute;left:14px;top:4px;width:22px;height:22px;border-radius:50%;background:#fff;border:3px solid var(--gold)}
+  @media(max-width:768px){
+    .feat-hero{padding:48px 0 16px}
+    .feat-launch-sec{padding:36px 0}
+  }
+  @media(max-width:560px){
+    .feat-hero{padding:36px 0 12px}
+    .feat-launch-sec{padding:28px 0}
+    .feat-roadmap-line{left:14px}
+    .feat-roadmap-item{padding-left:42px;padding-bottom:24px}
+    .feat-roadmap-dot{left:4px;width:18px;height:18px;border-width:2.5px}
+  }
+</style>
+<section class="feat-hero">
   <div class="mesh"></div>
   <div class="container" style="position:relative;z-index:2;text-align:center;max-width:780px;margin:0 auto">
     <span class="eyebrow" data-reveal><span class="dot"></span>Alle Features im Überblick</span>
@@ -38,7 +56,7 @@ function fcard($slug,$icon,$title,$desc,$status='live',$badges=[],$launchInfo=''
 </section>
 
 <!-- LAUNCH #1 — Genesis (11.06.2026) -->
-<section style="padding:50px 0">
+<section class="feat-launch-sec">
   <div class="container">
     <div class="text-center mb-40" style="max-width:680px;margin:0 auto 40px"><span class="chip chip-gold mb-12" data-reveal>Launch #1 · Genesis · 11.06.2026</span><h2 data-reveal data-reveal-delay="1">Die Basis deiner Community</h2></div>
     <div class="grid grid-3">
@@ -61,7 +79,7 @@ function fcard($slug,$icon,$title,$desc,$status='live',$badges=[],$launchInfo=''
 </section>
 
 <!-- LAUNCH #2 — Sales & Video (11.09.2026) -->
-<section style="padding:50px 0;background:var(--surface)">
+<section class="feat-launch-sec" style="background:var(--surface)">
   <div class="container">
     <div class="text-center mb-40" style="max-width:680px;margin:0 auto 40px"><span class="chip chip-gold mb-12" data-reveal>Launch #2 · Sales & Video · 11.09.2026</span><h2 data-reveal data-reveal-delay="1">VSL & Webinare mit KI</h2></div>
     <div class="grid grid-3">
@@ -74,7 +92,7 @@ function fcard($slug,$icon,$title,$desc,$status='live',$badges=[],$launchInfo=''
 </section>
 
 <!-- LAUNCH #3 — Builder Suite (11.12.2026) -->
-<section style="padding:50px 0">
+<section class="feat-launch-sec">
   <div class="container">
     <div class="text-center mb-40" style="max-width:680px;margin:0 auto 40px"><span class="chip chip-gold mb-12" data-reveal>Launch #3 · Builder Suite · 11.12.2026</span><h2 data-reveal data-reveal-delay="1">Funnels & Landing-Pages mit KI</h2></div>
     <div class="grid grid-3">
@@ -88,7 +106,7 @@ function fcard($slug,$icon,$title,$desc,$status='live',$badges=[],$launchInfo=''
 </section>
 
 <!-- LAUNCH #4 — Voice & Content (11.03.2027) -->
-<section style="padding:50px 0;background:var(--surface)">
+<section class="feat-launch-sec" style="background:var(--surface)">
   <div class="container">
     <div class="text-center mb-40" style="max-width:680px;margin:0 auto 40px"><span class="chip chip-gold mb-12" data-reveal>Launch #4 · Voice & Content · 11.03.2027</span><h2 data-reveal data-reveal-delay="1">Stimme & Reichweite</h2></div>
     <div class="grid grid-3">
@@ -101,7 +119,7 @@ function fcard($slug,$icon,$title,$desc,$status='live',$badges=[],$launchInfo=''
 </section>
 
 <!-- LAUNCH #5–8 — Spätere Launches (kompakt) -->
-<section style="padding:50px 0">
+<section class="feat-launch-sec">
   <div class="container">
     <div class="text-center mb-40" style="max-width:680px;margin:0 auto 40px"><span class="chip chip-gold mb-12" data-reveal>Launch #5–#8 · 2027–2028</span><h2 data-reveal data-reveal-delay="1">Spätere Module</h2></div>
     <div class="grid grid-3">
@@ -125,7 +143,7 @@ function fcard($slug,$icon,$title,$desc,$status='live',$badges=[],$launchInfo=''
       <p class="lead" data-reveal data-reveal-delay="2" style="margin:18px auto 0">Plattform launcht am 11. Juni 2026. Danach alle 3 Monate ein neuer Modul-Launch.</p>
     </div>
     <div data-reveal style="max-width:880px;margin:0 auto;position:relative">
-      <div style="position:absolute;left:24px;top:8px;bottom:8px;width:2px;background:linear-gradient(to bottom,var(--gold),var(--border));border-radius:2px"></div>
+      <div class="feat-roadmap-line"></div>
       <?php
       $launches = [
         ['11.06.2026','Launch #1 — Genesis','live',[
@@ -177,8 +195,8 @@ function fcard($slug,$icon,$title,$desc,$status='live',$badges=[],$launchInfo=''
         ]],
       ];
       foreach($launches as $i=>$l): $st=$l[2]; $stLabel=['live'=>'Live','soon'=>'In 3 Mo','plan'=>'Geplant'][$st]; ?>
-      <div style="position:relative;padding-left:60px;padding-bottom:32px">
-        <div style="position:absolute;left:14px;top:4px;width:22px;height:22px;border-radius:50%;background:#fff;border:3px solid var(--gold);box-shadow:0 0 0 4px <?= $st==='live'?'rgba(232,201,122,.35)':'transparent' ?>"></div>
+      <div class="feat-roadmap-item">
+        <div class="feat-roadmap-dot" style="box-shadow:0 0 0 4px <?= $st==='live'?'rgba(232,201,122,.35)':'transparent' ?>"></div>
         <div style="display:flex;gap:10px;align-items:center;margin-bottom:6px;flex-wrap:wrap">
           <span style="font-size:12.5px;color:var(--mute);font-weight:600;letter-spacing:.5px"><?= $l[0] ?></span>
           <span class="status <?= $st ?>"><?= $stLabel ?></span>
