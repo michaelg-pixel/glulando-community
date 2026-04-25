@@ -1,11 +1,12 @@
 /**
- * admin-community-autopost.js v2.4
- * v2.4: Admin-Credit-UI komplett entfernt (Flat-Abo + BYOK).
- *       Challenge-Belohnungen bleiben als Member-Credits (separate Logic).
+ * admin-community-autopost.js v2.5
+ * v2.5: TABS — AutoPost / Fake-Members / KI-Experten · Lazy-Loading
+ *       FIX: Save-Button nur im AutoPost-Tab · Expert-Team Re-Load Guard
+ *       Container fuer ExpertTeam heisst #panel-experten (CSS-Hook in admin-expert-team.js)
+ * v2.4: Admin-Credit-UI komplett entfernt · Member-Credit-Belohnungen behalten
  * v2.3: Credit-Badges + Wert-Kommunikation
  * v2.2: "Jetzt testen" Button auf Admin-Branding
- * v2.1: Direct call to _loadFakeMembers
- * v2.0: Time distribution + Campaign types + Post-Typen
+ * Max 300 Zeilen, mobil optimiert
  */
 (function(){
 'use strict';
@@ -20,6 +21,18 @@ var CAMPS={
  engagement:{l:'Engagement-Boost',d:'Maximale Interaktion: Fragen, Umfragen, Diskussionen',i:'&#128293;'},
  onboarding:{l:'Willkommens-Kampagne',d:'Neue Mitglieder abholen und integrieren',i:'&#128075;'}
 };
+var TABS=[
+ {id:'autopost',  label:'\u26a1 AutoPost'},
+ {id:'fakemembers',label:'\ud83d\udc65 Fake-Members'},
+ {id:'experten',  label:'\ud83c\udf93 KI-Experten'}
+];
+
+// Tab-CSS einmalig injizieren (falls noch nicht vorhanden)
+if(!document.getElementById('ap-tabs-css')){
+ var apCss=document.createElement('style');apCss.id='ap-tabs-css';
+ apCss.textContent='.ap-tabs{display:flex;gap:4px;border-bottom:1px solid var(--border);margin:0 -16px 18px;padding:0 16px;overflow-x:auto;scrollbar-width:none}.ap-tabs::-webkit-scrollbar{display:none}.ap-tab{padding:12px 14px;font-size:14px;font-weight:500;color:var(--text-muted);background:transparent;border:none;border-bottom:2px solid transparent;cursor:pointer;white-space:nowrap;flex-shrink:0;transition:all .15s}.ap-tab:hover{color:var(--text)}.ap-tab.active{color:var(--primary);border-bottom-color:var(--primary);font-weight:600}.ap-panel{animation:apFI .2s}@keyframes apFI{from{opacity:0}to{opacity:1}}';
+ document.head.appendChild(apCss);
+}
 
 Router.add('/admin/community-autopost', async function(_,el){
  Layout.setTitle('Community AutoPost');
@@ -39,14 +52,14 @@ Router.add('/admin/community-autopost', async function(_,el){
  var budgetPct=c.autopost_challenge_budget_weekly>0?Math.round((c.challenge_budget_spent||0)/(c.autopost_challenge_budget_weekly||20)*100):0;
  var campHtml=Object.entries(CAMPS).map(function(e){var k=e[0],v=e[1];return '<div class="ap-camp" data-camp="'+k+'" style="padding:10px 14px;border:2px solid '+(k===camp?'var(--primary)':'var(--border)')+';border-radius:10px;cursor:pointer;transition:.2s;background:'+(k===camp?'rgba(var(--primary-rgb,26,158,122),.06)':'transparent')+'"><div style="display:flex;align-items:center;gap:8px"><span style="font-size:20px">'+v.i+'</span><div><div style="font-weight:600;font-size:13px">'+v.l+'</div><div class="text-sm text-muted">'+v.d+'</div></div></div></div>';}).join('');
 
- el.innerHTML=
-  '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;flex-wrap:wrap;gap:8px">'+
-   '<h1 class="page-title" style="margin:0">Community AutoPost</h1>'+
-   '<div style="display:flex;gap:8px;flex-wrap:wrap">'+
-    '<button class="btn btn-ghost btn-sm" id="ap-preview">&#128065; Vorschau</button>'+
-    '<button class="btn btn-sm" id="ap-test" style="background:rgba(var(--primary-rgb,26,158,122),.12);color:var(--primary);border:1px solid var(--primary)">&#10003; Jetzt testen</button>'+
-    '<button class="btn btn-primary btn-sm" id="ap-generate">&#9889; Posts generieren</button>'+
-   '</div>'+
+ var tabsHtml=TABS.map(function(t){return '<button class="ap-tab" data-tab="'+t.id+'">'+t.label+'</button>';}).join('');
+
+ // AutoPost-Panel-Inhalt (war vorher die ganze Seite)
+ var autopostPanel=
+  '<div style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;margin-bottom:14px">'+
+   '<button class="btn btn-ghost btn-sm" id="ap-preview">&#128065; Vorschau</button>'+
+   '<button class="btn btn-sm" id="ap-test" style="background:rgba(var(--primary-rgb,26,158,122),.12);color:var(--primary);border:1px solid var(--primary)">&#10003; Jetzt testen</button>'+
+   '<button class="btn btn-primary btn-sm" id="ap-generate">&#9889; Posts generieren</button>'+
   '</div>'+
   (c.challenge_active?'<div style="padding:12px 16px;background:rgba(245,158,11,.1);border:1px solid rgba(245,158,11,.3);border-radius:10px;margin-bottom:16px;font-size:13px"><strong>&#127942; Aktive Challenge</strong> &mdash; Deadline: '+H.esc(c.challenge_deadline?.substring(0,16)||'')+'</div>':'')+
   '<div class="card mb-4"><div class="card-header"><h3>Kampagnen-Modus</h3></div><div class="card-body"><input type="hidden" id="ap-camp-val" value="'+camp+'"><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:8px">'+campHtml+'</div></div></div>'+
@@ -79,65 +92,84 @@ Router.add('/admin/community-autopost', async function(_,el){
   '<button class="btn btn-primary" id="ap-save" style="width:100%;max-width:320px">Speichern</button>'+
   '<div class="card mt-4" id="ap-result" style="display:none"><div class="card-header"><h3 id="ap-result-title"></h3></div><div class="card-body" id="ap-result-body"></div></div>';
 
- el.querySelectorAll('.ap-camp').forEach(function(card){card.onclick=function(){el.querySelectorAll('.ap-camp').forEach(function(c2){c2.style.border='2px solid var(--border)';c2.style.background='transparent';});card.style.border='2px solid var(--primary)';card.style.background='rgba(var(--primary-rgb,26,158,122),.06)';el.querySelector('#ap-camp-val').value=card.dataset.camp;};});
- el.querySelectorAll('input[type=checkbox]').forEach(function(cb){cb.onchange=function(){var bg=cb.parentElement.querySelector('.tog-bg'),dot=cb.parentElement.querySelector('.tog-dot');if(bg)bg.style.background=cb.checked?'var(--primary)':'#ccc';if(dot)dot.style.left=cb.checked?'22px':'2px';if(cb.id==='ap-challenges'){var w=el.querySelector('#ap-budget-card');if(w)w.style.display=cb.checked?'':'none';}};});
- el.querySelectorAll('.ap-day').forEach(function(b){b.onclick=function(){b.classList.toggle('btn-primary');b.classList.toggle('btn-ghost');};});
- el.querySelector('#ap-save').onclick=async function(){var btn=this;btn.disabled=true;btn.textContent='...';var sd=[];el.querySelectorAll('.ap-day.btn-primary').forEach(function(b){sd.push(b.dataset.d);});if(!sd.length){Toast.error('Mind. 1 Tag');btn.disabled=false;btn.textContent='Speichern';return;}await API.post('/admin/community-autopost/config',{autopost_enabled:el.querySelector('#ap-enabled').checked?1:0,autopost_frequency:parseInt(el.querySelector('#ap-freq').value),autopost_days:sd.join(','),autopost_time:el.querySelector('#ap-time').value,autopost_time_end:el.querySelector('#ap-time-end').value,autopost_tone:el.querySelector('#ap-tone').value.trim(),autopost_topics:el.querySelector('#ap-topics').value.trim(),autopost_campaign_type:el.querySelector('#ap-camp-val').value,autopost_use_courses:el.querySelector('#ap-courses').checked?1:0,autopost_use_products:el.querySelector('#ap-products').checked?1:0,autopost_allow_polls:el.querySelector('#ap-polls').checked?1:0,autopost_allow_challenges:el.querySelector('#ap-challenges').checked?1:0,autopost_challenge_credits:parseInt(el.querySelector('#ap-cr1').value)||5,autopost_challenge_2nd_credits:parseInt(el.querySelector('#ap-cr2').value)||2,autopost_challenge_participation_credits:parseInt(el.querySelector('#ap-crp').value)||1,autopost_challenge_budget_weekly:parseInt(el.querySelector('#ap-budget').value)||20,autopost_challenge_max_participants:parseInt(el.querySelector('#ap-max-part').value)||10});Toast.success('Gespeichert!');btn.disabled=false;btn.textContent='Speichern';};
+ // Gesamt-Layout: Header + Tabs + 3 Panels
+ el.innerHTML=
+  '<h1 class="page-title" style="margin:0 0 14px">Community AutoPost</h1>'+
+  '<div class="ap-tabs" id="ap-tabs">'+tabsHtml+'</div>'+
+  '<div class="ap-panel" id="panel-autopost">'+autopostPanel+'</div>'+
+  '<div class="ap-panel" id="panel-fakemembers" style="display:none"></div>'+
+  '<div class="ap-panel" id="panel-experten" style="display:none"></div>';
 
- el.querySelector('#ap-test').onclick=async function(){
+ // === Tab-Switching ===
+ var expertLoaded=false;
+ function switchTab(id){
+  el.querySelectorAll('.ap-tab').forEach(function(t){t.classList.toggle('active',t.dataset.tab===id);});
+  el.querySelectorAll('.ap-panel').forEach(function(p){p.style.display=p.id==='panel-'+id?'':'none';});
+  if(id==='fakemembers'&&typeof window._loadFakeMembers==='function'){
+   window._loadFakeMembers(document.getElementById('panel-fakemembers'));
+  }
+  if(id==='experten'&&!expertLoaded&&typeof window._loadExpertTeam==='function'){
+   expertLoaded=true;
+   window._loadExpertTeam(document.getElementById('panel-experten'));
+  }
+ }
+ el.querySelectorAll('.ap-tab').forEach(function(t){t.onclick=function(){switchTab(t.dataset.tab);};});
+ switchTab('autopost'); // Default
+
+ // === AutoPost-Tab Event-Bindings (alle innerhalb #panel-autopost) ===
+ var ap=document.getElementById('panel-autopost');
+ ap.querySelectorAll('.ap-camp').forEach(function(card){card.onclick=function(){ap.querySelectorAll('.ap-camp').forEach(function(c2){c2.style.border='2px solid var(--border)';c2.style.background='transparent';});card.style.border='2px solid var(--primary)';card.style.background='rgba(var(--primary-rgb,26,158,122),.06)';ap.querySelector('#ap-camp-val').value=card.dataset.camp;};});
+ ap.querySelectorAll('input[type=checkbox]').forEach(function(cb){cb.onchange=function(){var bg=cb.parentElement.querySelector('.tog-bg'),dot=cb.parentElement.querySelector('.tog-dot');if(bg)bg.style.background=cb.checked?'var(--primary)':'#ccc';if(dot)dot.style.left=cb.checked?'22px':'2px';if(cb.id==='ap-challenges'){var w=ap.querySelector('#ap-budget-card');if(w)w.style.display=cb.checked?'':'none';}};});
+ ap.querySelectorAll('.ap-day').forEach(function(b){b.onclick=function(){b.classList.toggle('btn-primary');b.classList.toggle('btn-ghost');};});
+
+ ap.querySelector('#ap-save').onclick=async function(){
+  var btn=this;btn.disabled=true;btn.textContent='...';
+  var sd=[];ap.querySelectorAll('.ap-day.btn-primary').forEach(function(b){sd.push(b.dataset.d);});
+  if(!sd.length){Toast.error('Mind. 1 Tag');btn.disabled=false;btn.textContent='Speichern';return;}
+  await API.post('/admin/community-autopost/config',{autopost_enabled:ap.querySelector('#ap-enabled').checked?1:0,autopost_frequency:parseInt(ap.querySelector('#ap-freq').value),autopost_days:sd.join(','),autopost_time:ap.querySelector('#ap-time').value,autopost_time_end:ap.querySelector('#ap-time-end').value,autopost_tone:ap.querySelector('#ap-tone').value.trim(),autopost_topics:ap.querySelector('#ap-topics').value.trim(),autopost_campaign_type:ap.querySelector('#ap-camp-val').value,autopost_use_courses:ap.querySelector('#ap-courses').checked?1:0,autopost_use_products:ap.querySelector('#ap-products').checked?1:0,autopost_allow_polls:ap.querySelector('#ap-polls').checked?1:0,autopost_allow_challenges:ap.querySelector('#ap-challenges').checked?1:0,autopost_challenge_credits:parseInt(ap.querySelector('#ap-cr1').value)||5,autopost_challenge_2nd_credits:parseInt(ap.querySelector('#ap-cr2').value)||2,autopost_challenge_participation_credits:parseInt(ap.querySelector('#ap-crp').value)||1,autopost_challenge_budget_weekly:parseInt(ap.querySelector('#ap-budget').value)||20,autopost_challenge_max_participants:parseInt(ap.querySelector('#ap-max-part').value)||10});
+  Toast.success('Gespeichert!');btn.disabled=false;btn.textContent='Speichern';
+ };
+
+ ap.querySelector('#ap-test').onclick=async function(){
   var btn=this;btn.disabled=true;btn.innerHTML='KI denkt...';
   var r=await API.post('/admin/community-autopost/test-now');
   btn.disabled=false;btn.innerHTML='&#10003; Jetzt testen';
   if(r?.content){
    Toast.success('Post veröffentlicht!');
-   var b=el.querySelector('#ap-result');b.style.display='block';
-   el.querySelector('#ap-result-title').textContent='Gepostet';
-   el.querySelector('#ap-result-body').innerHTML='<div style="white-space:pre-wrap;line-height:1.6;padding:12px;background:rgba(34,197,94,.08);border-radius:8px;font-size:14px">'+H.esc(r.content)+'</div>'+
-    '<div class="text-sm text-muted" style="margin-top:8px">ID: #'+r.post_id+'</div>';
+   var b=ap.querySelector('#ap-result');b.style.display='block';
+   ap.querySelector('#ap-result-title').textContent='Gepostet';
+   ap.querySelector('#ap-result-body').innerHTML='<div style="white-space:pre-wrap;line-height:1.6;padding:12px;background:rgba(34,197,94,.08);border-radius:8px;font-size:14px">'+H.esc(r.content)+'</div><div class="text-sm text-muted" style="margin-top:8px">ID: #'+r.post_id+'</div>';
    b.scrollIntoView({behavior:'smooth'});
   }
  };
 
- el.querySelector('#ap-preview').onclick=async function(){
+ ap.querySelector('#ap-preview').onclick=async function(){
   var btn=this;btn.disabled=true;btn.innerHTML='KI denkt...';
-  var r=await API.post('/admin/community-autopost/preview',{topic:el.querySelector('#ap-topics').value.split(',')[0]?.trim()||''});
+  var r=await API.post('/admin/community-autopost/preview',{topic:ap.querySelector('#ap-topics').value.split(',')[0]?.trim()||''});
   btn.disabled=false;btn.innerHTML='&#128065; Vorschau';
   if(r?.content){
-   var b=el.querySelector('#ap-result');b.style.display='block';
-   el.querySelector('#ap-result-title').textContent='Vorschau';
-   el.querySelector('#ap-result-body').innerHTML=
-    '<div style="white-space:pre-wrap;line-height:1.6;padding:12px;background:var(--bg);border-radius:8px;font-size:14px">'+H.esc(r.content)+'</div>'+
-    '<div style="display:flex;gap:8px;margin-top:12px;align-items:center;flex-wrap:wrap">'+
-     '<button class="btn btn-ghost btn-sm" id="ap-retry">Nochmal</button>'+
-     '<button class="btn btn-primary btn-sm" id="ap-pn">Jetzt posten</button>'+
-    '</div>';
-   el.querySelector('#ap-retry').onclick=function(){el.querySelector('#ap-preview').click();};
-   el.querySelector('#ap-pn').onclick=async function(){
-    var x=await API.post('/posts',{content:r.content});
-    if(x){Toast.success('Gepostet!');b.style.display='none';}
-   };
+   var b=ap.querySelector('#ap-result');b.style.display='block';
+   ap.querySelector('#ap-result-title').textContent='Vorschau';
+   ap.querySelector('#ap-result-body').innerHTML='<div style="white-space:pre-wrap;line-height:1.6;padding:12px;background:var(--bg);border-radius:8px;font-size:14px">'+H.esc(r.content)+'</div><div style="display:flex;gap:8px;margin-top:12px;align-items:center;flex-wrap:wrap"><button class="btn btn-ghost btn-sm" id="ap-retry">Nochmal</button><button class="btn btn-primary btn-sm" id="ap-pn">Jetzt posten</button></div>';
+   ap.querySelector('#ap-retry').onclick=function(){ap.querySelector('#ap-preview').click();};
+   ap.querySelector('#ap-pn').onclick=async function(){var x=await API.post('/posts',{content:r.content});if(x){Toast.success('Gepostet!');b.style.display='none';}};
    b.scrollIntoView({behavior:'smooth'});
   }
  };
 
- el.querySelector('#ap-generate').onclick=async function(){
-  var n=parseInt(el.querySelector('#ap-freq').value)||3;
+ ap.querySelector('#ap-generate').onclick=async function(){
+  var n=parseInt(ap.querySelector('#ap-freq').value)||3;
   if(!confirm(n+' Posts generieren?'))return;
   var btn=this;btn.disabled=true;btn.innerHTML='KI generiert...';
   var r=await API.post('/admin/community-autopost/generate',{count:n});
   btn.disabled=false;btn.innerHTML='&#9889; Posts generieren';
   if(r?.posts?.length){
    Toast.success(r.count+' Posts geplant');
-   var b=el.querySelector('#ap-result');b.style.display='block';
-   el.querySelector('#ap-result-title').textContent=r.count+' Posts geplant';
-   el.querySelector('#ap-result-body').innerHTML=
-    r.posts.map(function(p){return '<div style="padding:8px 12px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;gap:8px"><div style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px">'+H.esc(p.content)+'</div><div class="text-sm text-muted" style="flex-shrink:0">'+H.esc(p.scheduled_at?.substring(0,16)||'')+'</div></div>';}).join('');
+   var b=ap.querySelector('#ap-result');b.style.display='block';
+   ap.querySelector('#ap-result-title').textContent=r.count+' Posts geplant';
+   ap.querySelector('#ap-result-body').innerHTML=r.posts.map(function(p){return '<div style="padding:8px 12px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;gap:8px"><div style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px">'+H.esc(p.content)+'</div><div class="text-sm text-muted" style="flex-shrink:0">'+H.esc(p.scheduled_at?.substring(0,16)||'')+'</div></div>';}).join('');
    b.scrollIntoView({behavior:'smooth'});
   }
  };
-
- if(typeof window._loadFakeMembers==='function'){
-  window._loadFakeMembers(el);
- }
 },{auth:true,admin:true});
 })();
