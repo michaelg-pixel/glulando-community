@@ -1,9 +1,9 @@
 <?php
 /**
- * glulando.de — CourseRewardSync Service v1.0
- * Synchronisiert gamification_points auf Kursen mit gamification_rewards.
- * Wenn Admin Punkte setzt → Reward wird automatisch erstellt/aktualisiert.
- * Wenn Punkte auf 0 → Reward wird deaktiviert.
+ * glulando.de — CourseRewardSync Service v1.1
+ * v1.1: Beschreibung wird vom Kurs uebernommen (statt generischem Text)
+ *       UPDATE setzt jetzt auch description (war vorher nur INSERT)
+ * v1.0: Synchronisiert gamification_points auf Kursen mit gamification_rewards.
  */
 namespace Glulando\Services;
 
@@ -15,8 +15,14 @@ class CourseRewardSync
      * Nach Kurs-Create/Update aufrufen.
      * Erstellt/aktualisiert automatisch den passenden Reward.
      */
-    public static function sync(int $webappId, int $courseId, int $points, string $courseTitle, ?string $thumbnailUrl = null): void
-    {
+    public static function sync(
+        int $webappId,
+        int $courseId,
+        int $points,
+        string $courseTitle,
+        ?string $thumbnailUrl = null,
+        ?string $courseDescription = null
+    ): void {
         $db = Database::getInstance();
 
         // Bestehenden Reward für diesen Kurs suchen
@@ -27,14 +33,19 @@ class CourseRewardSync
         );
 
         if ($points > 0) {
-            $rewardTitle = $courseTitle;
+            // Beschreibung: Kurs-Beschreibung bevorzugen, sonst Fallback-Text
+            $description = trim($courseDescription ?? '');
+            if ($description === '') {
+                $description = "Schalte den Kurs \"{$courseTitle}\" mit Punkten frei.";
+            }
+
             if ($existing) {
-                // Reward aktualisieren
+                // Reward aktualisieren — inkl. description
                 $db->execute(
                     "UPDATE gamification_rewards
-                     SET title = ?, points_cost = ?, image_url = ?, status = 'active'
+                     SET title = ?, description = ?, points_cost = ?, image_url = ?, status = 'active'
                      WHERE id = ?",
-                    [$rewardTitle, $points, $thumbnailUrl, $existing->id]
+                    [$courseTitle, $description, $points, $thumbnailUrl, $existing->id]
                 );
             } else {
                 // Neuen Reward erstellen
@@ -42,14 +53,7 @@ class CourseRewardSync
                     "INSERT INTO gamification_rewards
                      (webapp_id, title, description, points_cost, reward_type, reward_reference_id, image_url, status, sort_order)
                      VALUES (?, ?, ?, ?, 'course', ?, ?, 'active', 0)",
-                    [
-                        $webappId,
-                        $rewardTitle,
-                        "Schalte den Kurs \"{$courseTitle}\" mit Punkten frei.",
-                        $points,
-                        $courseId,
-                        $thumbnailUrl
-                    ]
+                    [$webappId, $courseTitle, $description, $points, $courseId, $thumbnailUrl]
                 );
             }
 
