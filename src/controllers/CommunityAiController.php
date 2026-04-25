@@ -4,6 +4,7 @@
  * v2.5: COMPLIANCE — is_ai_reply=1 wird jetzt beim INSERT von KI-Kommentaren gesetzt
  *       Vorher wurden KI-Antworten als "normale" Comments gespeichert → unsichtbar fuer Label-System
  *       EU AI Act Art. 50 Compliance
+ *       (v2.5.1 fix: webapp() JOIN-Bedingung wiederhergestellt)
  * v2.4: + sales_replies_enabled/rate_limit/cooldown in $fields fuer Inline-Toggle auf /admin/community-ai
  * v2.3: + expert_tone Feld (friendly/professional/direct) in get/saveConfig
  * v2.2: + Kurs-Empfehlungen in Auto-Replies via CourseRecommendationContext
@@ -318,5 +319,5 @@ class CommunityAiController
     }
 
     private function auth(): object { $u = $GLOBALS['auth_user'] ?? null; if (!$u) { Response::error('Nicht autorisiert', 401); exit; } return $u; }
-    private function webapp(object $user): object { $w = Database::getInstance()->queryOne("SELECT w.id FROM webapps w JOIN users u ON u.tenant_id = u.tenant_id WHERE u.id = ? AND w.status = 'active' LIMIT 1", [$user->sub]); if (!$w) { Response::error('Keine WebApp.', 404); exit; } return $w; }
+    private function webapp(object $user): object { $w = Database::getInstance()->queryOne("SELECT w.id FROM webapps w JOIN users u ON u.tenant_id = w.tenant_id WHERE u.id = ? AND w.status = 'active' LIMIT 1", [$user->sub]); if (!$w) { Response::error('Keine WebApp.', 404); exit; } return $w; }
 }
