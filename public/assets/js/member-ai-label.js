@@ -1,17 +1,19 @@
 /**
- * glulando — AI Transparency Labels v1.3
- * v1.3: + aiPostIds/aiCommentIds Check fuer KI-Inhalte unter Admin-UID
- *       (nicht nur Fake-Members >= 900000, sondern auch is_ai_generated=1)
- *       EU AI Act Art. 50 Compliance — vollstaendige Abdeckung
- * v1.2: + .wa-sender Selektor + robustere Kommentar-Erkennung
- * v1.1: + .wfc-name Selektor (WA Card Feed)
+ * glulando — AI Transparency Labels v1.3.1
+ * v1.3.1: FIX — Comment-Lookup nutzt jetzt data-cid (Standard im Feed) UND data-comment-id (Fallback)
+ *               Vorher matched Comments mit is_ai_reply=1 nicht — community-helpers.js setzt data-cid
+ * v1.3:   + aiPostIds/aiCommentIds Check fuer KI-Inhalte unter Admin-UID
+ *         (nicht nur Fake-Members >= 900000, sondern auch is_ai_generated=1)
+ *         EU AI Act Art. 50 Compliance
+ * v1.2:   + .wa-sender Selektor + robustere Kommentar-Erkennung
+ * v1.1:   + .wfc-name Selektor (WA Card Feed)
  */
 (function() {
     'use strict';
 
     const FAKE_THRESHOLD = 900000;
     const ATTR = 'data-ai-labeled';
-    const REFRESH_MS = 5 * 60 * 1000; // ID-Listen alle 5min refreshen
+    const REFRESH_MS = 5 * 60 * 1000;
 
     let _aiPostIds = new Set();
     let _aiCommentIds = new Set();
@@ -33,7 +35,6 @@
         return b;
     }
 
-    // Name-Selektoren fuer alle Feed-Varianten (Prioritaet)
     const NAME_SELECTORS = [
         '.wa-sender',
         '.wfc-name',
@@ -50,7 +51,6 @@
         return null;
     }
 
-    // === Async fetch der ID-Listen ===
     async function fetchAiIds() {
         const now = Date.now();
         if (now - _lastFetch < REFRESH_MS && _lastFetch > 0) return;
@@ -83,11 +83,12 @@
     }
 
     // === Kommentare labeln ===
+    // v1.3.1: data-cid (Standard im Feed) UND data-comment-id (Fallback)
     function labelComments() {
         document.querySelectorAll('.comment-node[data-author-id]').forEach(el => {
             if (el.hasAttribute(ATTR)) return;
             const aid = parseInt(el.dataset.authorId, 10);
-            const cid = parseInt(el.dataset.commentId || '0', 10);
+            const cid = parseInt(el.dataset.cid || el.dataset.commentId || '0', 10);
             const isAi = (aid && aid >= FAKE_THRESHOLD) || (cid && _aiCommentIds.has(cid));
             if (!isAi) return;
             el.setAttribute(ATTR, '1');
@@ -152,21 +153,19 @@
 
     async function run() {
         injectStyles();
-        await fetchAiIds(); // erst IDs holen, dann labeln
+        await fetchAiIds();
         labelPosts();
         labelComments();
         labelBubble();
         labelGc();
     }
 
-    // Init + 1.5s Polling fuer dynamisch geladene Inhalte
     if (document.readyState === 'loading') {
         document.addEventListener('DOMContentLoaded', () => setTimeout(run, 600));
     } else {
         setTimeout(run, 600);
     }
     setInterval(() => {
-        // Nicht jedes Mal die IDs refetchen — nur DOM-Pass
         injectStyles();
         labelPosts();
         labelComments();
@@ -174,6 +173,5 @@
         labelGc();
     }, 1500);
 
-    // ID-Liste alle 5min refreshen (z.B. nach Live-AI-Reply)
     setInterval(fetchAiIds, REFRESH_MS);
 })();
