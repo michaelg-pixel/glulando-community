@@ -1,5 +1,5 @@
 <?php
-$meta=['title'=>'Founders-Liste — Sichere dir den Lifetime-Deal · Glulando','description'=>'Beim Glulando-Launch am 11. Juni 2026 öffnen wir 100 Founders-Slots zum exklusiven Lifetime-Preis. Trag dich auf die Liste ein und sei als Erster dabei.','canonical'=>'https://glulando.de/founders','active'=>'founders'];
+$meta=['title'=>'Founders-Liste — Sichere dir den Lifetime-Deal · Glulando','description'=>'Beim Glulando-Launch am 11. Juni 2026 um 20:00 Uhr öffnen wir 100 Founders-Slots zum exklusiven Lifetime-Preis. Trag dich auf die Liste ein und sei als Erster dabei.','canonical'=>'https://glulando.de/founders','active'=>'founders'];
 require __DIR__.'/_layout-start.php';
 ?>
 <!-- HERO -->
@@ -9,7 +9,7 @@ require __DIR__.'/_layout-start.php';
     <div style="max-width:780px;margin:0 auto;text-align:center">
       <span class="eyebrow" data-reveal><span class="dot"></span>Limitiert auf 100 Founders · Nur einmal verfügbar</span>
       <h1 data-reveal data-reveal-delay="1">Werde <span class="gold-grad">Founder</span>.<br>Sichere dir den Lifetime-Deal.</h1>
-      <p class="lead" data-reveal data-reveal-delay="2" style="margin:24px auto 0">Am 11. Juni 2026 öffnen wir Glulando offiziell. Die ersten 100 Founders bekommen einen einmaligen Lifetime-Preis — bevor das reguläre Abo startet.</p>
+      <p class="lead" data-reveal data-reveal-delay="2" style="margin:24px auto 0">Am 11. Juni 2026 um 20:00 Uhr öffnen wir Glulando offiziell. Die ersten 100 Founders bekommen einen einmaligen Lifetime-Preis — bevor das reguläre Abo startet.</p>
     </div>
 
     <!-- SLOT COUNTER -->
@@ -65,7 +65,7 @@ require __DIR__.'/_layout-start.php';
             <div style="font-size:24px;flex-shrink:0">🔔</div>
             <div>
               <div style="font-weight:700;font-size:14.5px;color:var(--ink);margin-bottom:4px">Verpasse den Launch nicht</div>
-              <div style="font-size:13px;color:var(--mute);line-height:1.5">Aktiviere Push-Benachrichtigungen — am Launch-Tag bist du der Erste, der's erfährt. Und bei jedem neuen Behind-the-Scenes-Video.</div>
+              <div style="font-size:13px;color:var(--mute);line-height:1.5">Aktiviere Push-Benachrichtigungen — am 11.06.2026 um 20:00 Uhr bist du der Erste, der's erfährt. Und bei jedem neuen Behind-the-Scenes-Video.</div>
             </div>
           </div>
           <button id="pushBtn" class="btn btn-primary" style="width:100%;padding:12px;font-size:14px">🔔 Push aktivieren</button>
@@ -119,7 +119,7 @@ require __DIR__.'/_layout-start.php';
       <div class="card" data-reveal data-reveal-delay="1">
         <div style="width:36px;height:36px;border-radius:8px;background:var(--gold-bg);border:1px solid var(--gold);display:grid;place-items:center;font-weight:900;color:#8a6a1f;margin-bottom:14px">2</div>
         <h3 style="font-size:17px">Bevorzugter Launch-Zugang</h3>
-        <p style="color:var(--mute);font-size:14px">Am 11.06.2026 um 10:00 Uhr bekommst du eine Email + Push, sobald die Founders-Slots verfügbar sind.</p>
+        <p style="color:var(--mute);font-size:14px">Am 11.06.2026 um 20:00 Uhr bekommst du eine Email + Push, sobald die Founders-Slots verfügbar sind.</p>
       </div>
       <div class="card" data-reveal data-reveal-delay="2">
         <div style="width:36px;height:36px;border-radius:8px;background:var(--gold-bg);border:1px solid var(--gold);display:grid;place-items:center;font-weight:900;color:#8a6a1f;margin-bottom:14px">3</div>
@@ -152,7 +152,7 @@ require __DIR__.'/_layout-start.php';
 <section style="padding:60px 0;text-align:center;background:linear-gradient(135deg,var(--gold-bg),#fff)">
   <div class="container">
     <h2 data-reveal>Sei Founder. Sei dabei.</h2>
-    <p class="lead" data-reveal data-reveal-delay="1" style="margin:18px auto 32px">100 Slots. Einmalig. Am 11. Juni 2026.</p>
+    <p class="lead" data-reveal data-reveal-delay="1" style="margin:18px auto 32px">100 Slots. Einmalig. Am 11. Juni 2026 um 20:00 Uhr.</p>
     <div data-reveal data-reveal-delay="2"><a href="#waitlistForm" onclick="document.getElementById('fEmail').focus();return false" class="btn btn-primary">Founders-Slot reservieren →</a></div>
   </div>
 </section>
