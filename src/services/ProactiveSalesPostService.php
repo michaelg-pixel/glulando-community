@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Proactive Sales Post Service v1.1
+ * glulando.de — Proactive Sales Post Service v1.2
+ * v1.2: + FORMAT-Regeln im Prompt (Hook + Absaetze + CTA) — bessere Lesbarkeit
  * v1.1: Bugfix — cp.last_watched_at existiert nicht, nutze cp.updated_at
  * v1.0: KI erkennt Muster → eigenstaendige Coach-Posts
  *
@@ -155,12 +156,17 @@ class ProactiveSalesPostService
             . "Checkout: {$checkoutUrl}\n\n"
             . "REGELN:\n"
             . "- 100-250 Woerter. Persoenlich, wie ein Coach-Update.\n"
-            . "- Starte mit einer Beobachtung oder Frage an die Community.\n"
             . "- Gib 1-2 echte Tipps (Mehrwert zuerst).\n"
             . "- Empfiehl den Kurs als natuerliche Vertiefung.\n"
-            . "- Ende mit CTA + Checkout-Link.\n"
-            . "- Kein Markdown. Max 2 Emojis. Wie ein echtes Social-Media-Post.\n"
-            . "- Kein 'Ich hab da einen Kurs' — zeig den NUTZEN.";
+            . "- Kein Markdown, keine Sterne. Max 2 Emojis. Wie ein echtes Social-Media-Post.\n"
+            . "- Kein 'Ich hab da einen Kurs' — zeig den NUTZEN.\n\n"
+            . "FORMAT (PFLICHT):\n"
+            . "1. HOOK: 1 kurzer Satz — eine Beobachtung oder Frage an die Community.\n"
+            . "2. LEERZEILE (\\n\\n).\n"
+            . "3. HAUPTTEIL: 1-2 Absaetze, max. 3 Saetze pro Absatz. Trenne Absaetze mit \\n\\n.\n"
+            . "4. LEERZEILE (\\n\\n).\n"
+            . "5. CTA mit Checkout-Link auf eigener Zeile.\n"
+            . "Kein Block-Text. Lieber kurze Saetze und Atempausen.";
 
         try {
             $result = $this->ai->chat($sys,
