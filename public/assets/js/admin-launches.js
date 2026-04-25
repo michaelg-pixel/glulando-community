@@ -1,6 +1,7 @@
 /**
- * glulando — Admin Launch Manager v1.0
- * KI-Launch-Mail-Engine UI: Launches anlegen, Status steuern, Plaetze aufstocken, Stats sehen.
+ * glulando — Admin Launch Manager v1.1
+ * v1.1: + voice_samples (Stilvorlagen) + checkout_url (segment-spezifischer CTA)
+ * v1.0: KI-Launch-Mail-Engine UI
  * Route: /admin/launches
  */
 
@@ -22,11 +23,12 @@ Router.add('/admin/launches', async function PageLaunches(_, el) {
 .lnch-stat-val{font-size:22px;font-weight:700;color:#4f46e5;line-height:1}
 .lnch-stat-lbl{font-size:11px;color:var(--text-muted);margin-top:4px;text-transform:uppercase;letter-spacing:.4px}
 .lnch-modal{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:999;display:flex;align-items:center;justify-content:center;padding:16px;backdrop-filter:blur(4px)}
-.lnch-modal-inner{max-width:520px;width:100%;max-height:90dvh;overflow-y:auto;background:var(--bg-card,#fff);border-radius:16px;padding:24px}
+.lnch-modal-inner{max-width:560px;width:100%;max-height:90dvh;overflow-y:auto;background:var(--bg-card,#fff);border-radius:16px;padding:24px}
 @media(max-width:480px){.lnch-modal{padding:0;align-items:flex-end}.lnch-modal-inner{max-height:95dvh;border-radius:16px 16px 0 0}}
 .lnch-form-row{margin-bottom:14px}
 .lnch-form-row label{display:block;font-size:12px;color:var(--text-muted);margin-bottom:4px;font-weight:500}
-.lnch-form-row .form-input,.lnch-form-row .form-textarea{border-radius:10px}`;
+.lnch-form-row .form-input,.lnch-form-row .form-textarea{border-radius:10px}
+.lnch-hint{font-size:11px;color:var(--text-muted);margin-top:4px;line-height:1.4}`;
         document.head.appendChild(st);
     }
 
@@ -90,9 +92,15 @@ Router.add('/admin/launches', async function PageLaunches(_, el) {
                 <button class="btn btn-ghost btn-sm" id="lm-close" style="width:32px;height:32px;padding:0;border-radius:50%">✕</button>
             </div>
             <div class="lnch-form-row"><label>Name *</label><input class="form-input" id="lm-name" placeholder="z.B. Insider Launch Juni 2026" value="${H.esc(launch?.name || '')}"></div>
-            <div class="lnch-form-row"><label>Was wird angeboten? (für die KI)</label><textarea class="form-textarea" id="lm-desc" rows="3" placeholder="Premium-Zugang zur Insider-Community mit ...">${H.esc(launch?.product_description || '')}</textarea></div>
-            <div class="lnch-form-row"><label>Salespage / Anmelde-Link</label><input class="form-input" id="lm-url" placeholder="https://..." value="${H.esc(launch?.product_url || '')}"></div>
-            <div class="lnch-form-row"><label>Tonalität (optional)</label><input class="form-input" id="lm-tone" placeholder="persönlich, ehrlich, kein Marketing-Geschwurbel" value="${H.esc(launch?.tone || '')}"></div>
+            <div class="lnch-form-row"><label>Was wird angeboten? (für die KI)</label><textarea class="form-textarea" id="lm-desc" rows="3" placeholder="Premium-Zugang zur Insider-Community mit ...">${H.esc(launch?.product_description || '')}</textarea>
+                <div class="lnch-hint">Je konkreter du das beschreibst, desto besser werden die Mails.</div></div>
+            <div class="lnch-form-row"><label>Salespage / Info-Link</label><input class="form-input" id="lm-url" placeholder="https://..." value="${H.esc(launch?.product_url || '')}"></div>
+            <div class="lnch-form-row"><label>Direkter Checkout-Link (optional)</label><input class="form-input" id="lm-checkout" placeholder="https://digistore24.com/..." value="${H.esc(launch?.checkout_url || '')}">
+                <div class="lnch-hint">Wenn gesetzt: hot_lead/warm_lead bekommen den Checkout-Link, alle anderen die Salespage.</div></div>
+            <div class="lnch-form-row"><label>Tonalität (kurze Anweisung)</label><input class="form-input" id="lm-tone" placeholder="persönlich, ehrlich, kein Marketing-Geschwurbel" value="${H.esc(launch?.tone || '')}"></div>
+            <div class="lnch-form-row"><label>Stilvorlagen — wie schreibst du selbst?</label>
+                <textarea class="form-textarea" id="lm-voice" rows="6" placeholder="Füge 1–3 echte Posts/Mails von dir ein (komplett kopiert). Die KI nutzt sie als Stilreferenz — nicht als Inhalt.">${H.esc(launch?.voice_samples || '')}</textarea>
+                <div class="lnch-hint">Wichtigstes Feld für authentische Mails. Je mehr Original-Text, desto mehr klingst du nach dir.</div></div>
             <div class="flex gap-3" style="flex-wrap:wrap">
                 <div class="lnch-form-row" style="flex:1;min-width:140px"><label>Pre-Launch ab *</label><input type="datetime-local" class="form-input" id="lm-pre" value="${(launch?.prelaunch_starts_at || '').replace(' ', 'T').substring(0,16)}"></div>
                 <div class="lnch-form-row" style="flex:1;min-width:140px"><label>Launch-Start *</label><input type="datetime-local" class="form-input" id="lm-start" value="${(launch?.starts_at || '').replace(' ', 'T').substring(0,16)}"></div>
@@ -116,7 +124,9 @@ Router.add('/admin/launches', async function PageLaunches(_, el) {
                 name: m.querySelector('#lm-name').value.trim(),
                 product_description: m.querySelector('#lm-desc').value.trim(),
                 product_url: m.querySelector('#lm-url').value.trim(),
+                checkout_url: m.querySelector('#lm-checkout').value.trim(),
                 tone: m.querySelector('#lm-tone').value.trim(),
+                voice_samples: m.querySelector('#lm-voice').value.trim(),
                 prelaunch_starts_at: m.querySelector('#lm-pre').value.replace('T', ' ') + ':00',
                 starts_at: m.querySelector('#lm-start').value.replace('T', ' ') + ':00',
                 ends_at: m.querySelector('#lm-end').value.replace('T', ' ') + ':00',
