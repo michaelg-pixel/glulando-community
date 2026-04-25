@@ -1,5 +1,9 @@
 /**
- * admin-autopost-autopilot.js v1.2
+ * admin-autopost-autopilot.js v1.3
+ * v1.3: FIX — sucht "Kampagnen-Modus" Header in ALLEN Cards statt nur erster
+ *       (Race-Bug: wenn admin-autopost-mode-patch.js zuerst die "AutoPost Modus"-
+ *        Card oben einfuegt, war erste Card nicht mehr "Kampagnen-Modus" → Autopilot
+ *        wurde nie injiziert. Daher das sporadische Auftauchen)
  * v1.2: "Inklusive"-Badge + Wert-Kommunikation (0 Credits)
  * v1.1: Admin-Branding var(--primary) + Umlaut-Fix
  */
@@ -10,12 +14,22 @@ var _lastP='',_loaded=false;
 
 function isPage(){return location.pathname==='/admin/community-autopost';}
 
+// v1.3: ALLE Card-Header durchsuchen statt nur den ersten
+function findCampaignCard(){
+ var headers=document.querySelectorAll('.card .card-header h3');
+ for(var i=0;i<headers.length;i++){
+  if(headers[i].textContent.trim()==='Kampagnen-Modus'){
+   return headers[i].closest('.card');
+  }
+ }
+ return null;
+}
+
 async function inject(){
  if(!isPage()||_loaded)return;
- var campCard=document.querySelector('.card.mb-4 .card-header h3');
- if(!campCard||campCard.textContent!=='Kampagnen-Modus')return;
- var campBox=campCard.closest('.card');
- if(!campBox||document.getElementById('ap-autopilot'))return;
+ var campBox=findCampaignCard();
+ if(!campBox)return;
+ if(document.getElementById('ap-autopilot'))return;
  _loaded=true;
 
  var data=null;
