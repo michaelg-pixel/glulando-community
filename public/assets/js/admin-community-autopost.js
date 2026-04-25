@@ -1,12 +1,8 @@
 /**
- * admin-community-autopost.js v2.6
+ * admin-community-autopost.js v2.7
+ * v2.7: Credits → Punkte (Member sammeln Punkte für Kurse statt Credits)
+ *       + Info-Tooltips bei Umfragen/Challenges, klarere Subtitles
  * v2.6: Tabs ENTFERNT - Race-Condition mit admin-autopost-restructure.js v4.1
- *       Restructure-Patch raeumt Tabs alle 600ms weg → Flackern. Jetzt ohne Tabs:
- *       AutoPost-Inhalte direkt in #page-content, Experten-Team wird vom
- *       restructure-Patch als Inline-Section unten angehaengt, Fake-Members bleibt
- *       versteckt (so gewollt seit v4.0).
- * v2.5: Tabs (zurueckgerollt wegen Race)
- * v2.4: Admin-Credit-UI komplett entfernt · Member-Credit-Belohnungen behalten
  * Max 300 Zeilen, mobil optimiert
  */
 (function(){
@@ -33,17 +29,19 @@ Router.add('/admin/community-autopost', async function(_,el){
  var eh=(c.autopost_time_end||'20:00').substring(0,5);
  var camp=c.autopost_campaign_type||'mixed';
 
- function tog(id,label,sub,checked){
-  return '<div style="display:flex;align-items:center;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--border)"><div style="flex:1;min-width:0"><div style="font-weight:600;font-size:14px">'+label+'</div><div class="text-sm text-muted">'+sub+'</div></div><label style="position:relative;width:44px;height:24px;cursor:pointer;flex-shrink:0"><input type="checkbox" id="'+id+'" style="opacity:0;width:0;height:0"'+(checked?' checked':'')+'><span class="tog-bg" style="position:absolute;inset:0;background:'+(checked?'var(--primary)':'#ccc')+';border-radius:12px;transition:.3s"></span><span class="tog-dot" style="position:absolute;top:2px;left:'+(checked?'22px':'2px')+';width:20px;height:20px;background:#fff;border-radius:50%;transition:.3s;box-shadow:0 1px 3px rgba(0,0,0,.2)"></span></label></div>';
+ function tip(t){return '<span title="'+t+'" style="display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:50%;background:var(--border);color:var(--text-muted);font-size:11px;font-weight:600;margin-left:6px;cursor:help;flex-shrink:0">i</span>';}
+ function tog(id,label,sub,checked,tooltip){
+  var lbl=label+(tooltip?tip(tooltip):'');
+  return '<div style="display:flex;align-items:center;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--border)"><div style="flex:1;min-width:0"><div style="font-weight:600;font-size:14px;display:flex;align-items:center">'+lbl+'</div><div class="text-sm text-muted">'+sub+'</div></div><label style="position:relative;width:44px;height:24px;cursor:pointer;flex-shrink:0"><input type="checkbox" id="'+id+'" style="opacity:0;width:0;height:0"'+(checked?' checked':'')+'><span class="tog-bg" style="position:absolute;inset:0;background:'+(checked?'var(--primary)':'#ccc')+';border-radius:12px;transition:.3s"></span><span class="tog-dot" style="position:absolute;top:2px;left:'+(checked?'22px':'2px')+';width:20px;height:20px;background:#fff;border-radius:50%;transition:.3s;box-shadow:0 1px 3px rgba(0,0,0,.2)"></span></label></div>';
  }
  function sel(id,val,opts,w){return '<select class="form-input" id="'+id+'" style="max-width:'+(w||'160px')+'">'+opts.map(function(o){var v=typeof o==='object'?o.v:o,l=typeof o==='object'?o.l:o;return '<option value="'+v+'"'+(v==val?' selected':'')+'>'+l+'</option>';}).join('')+'</select>';}
 
  var budgetPct=c.autopost_challenge_budget_weekly>0?Math.round((c.challenge_budget_spent||0)/(c.autopost_challenge_budget_weekly||20)*100):0;
  var campHtml=Object.entries(CAMPS).map(function(e){var k=e[0],v=e[1];return '<div class="ap-camp" data-camp="'+k+'" style="padding:10px 14px;border:2px solid '+(k===camp?'var(--primary)':'var(--border)')+';border-radius:10px;cursor:pointer;transition:.2s;background:'+(k===camp?'rgba(var(--primary-rgb,26,158,122),.06)':'transparent')+'"><div style="display:flex;align-items:center;gap:8px"><span style="font-size:20px">'+v.i+'</span><div><div style="font-weight:600;font-size:13px">'+v.l+'</div><div class="text-sm text-muted">'+v.d+'</div></div></div></div>';}).join('');
 
- // v2.6: KEINE Tab-Struktur mehr. Inhalte direkt rendern - admin-autopost-mode-patch.js
- // injiziert "AutoPost Modus" oben drauf, admin-autopost-restructure.js haengt
- // Experten-Team unten an. Beide Patches finden ihre Anker-Elemente weiterhin.
+ var pollTip='Die KI baut gelegentlich eine Umfrage in einen Post ein (max. 4 Optionen). Member k&ouml;nnen abstimmen — bei Teilnahme gibt&apos;s Punkte.';
+ var chTip='Die KI erstellt Mini-Wettbewerbe als Post (z.B. &bdquo;Beste Antwort gewinnt&ldquo;). Sieger und Teilnehmer erhalten Punkte, die sie f&uuml;r Kurse einl&ouml;sen k&ouml;nnen.';
+
  el.innerHTML=
   '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;flex-wrap:wrap;gap:8px">'+
    '<h1 class="page-title" style="margin:0">Community AutoPost</h1>'+
@@ -67,18 +65,18 @@ Router.add('/admin/community-autopost', async function(_,el){
   '<div class="card mb-4"><div class="card-header"><h3>Post-Typen</h3></div><div class="card-body">'+
    tog('ap-courses','Kurse erw&auml;hnen','KI empfiehlt passende Kurse',c.autopost_use_courses!==0)+
    tog('ap-products','Produkte erw&auml;hnen','KI verweist auf Produkte',c.autopost_use_products!==0)+
-   tog('ap-polls','Umfragen','KI erstellt Abstimmungen',c.autopost_allow_polls!==0)+
-   tog('ap-challenges','Challenges','Wettbewerbe mit Member-Credit-Belohnungen',c.autopost_allow_challenges!==0)+
+   tog('ap-polls','Umfragen','KI erstellt Abstimmungen',c.autopost_allow_polls!==0,pollTip)+
+   tog('ap-challenges','Challenges','Wettbewerbe &mdash; Sieger erhalten Punkte f&uuml;r Kurse',c.autopost_allow_challenges!==0,chTip)+
   '</div></div>'+
-  '<div class="card mb-4" id="ap-budget-card" style="'+(c.autopost_allow_challenges===0?'display:none':'')+'"><div class="card-header"><h3>Challenge-Belohnungen</h3></div><div class="card-body">'+
-   '<p class="text-sm text-muted mb-3">Belohnungen werden in <strong>Member-Credits</strong> vergeben &mdash; nicht aus deinem Abo.</p>'+
-   '<div style="display:flex;gap:8px;align-items:center;margin-bottom:12px"><div style="flex:1;height:8px;background:var(--border);border-radius:4px;overflow:hidden"><div style="height:100%;width:'+Math.min(100,budgetPct)+'%;background:'+(budgetPct>80?'#ef4444':'#22c55e')+';border-radius:4px"></div></div><span class="text-sm">'+(c.challenge_budget_spent||0)+'/'+(c.autopost_challenge_budget_weekly||20)+' vergeben</span></div>'+
+  '<div class="card mb-4" id="ap-budget-card" style="'+(c.autopost_allow_challenges===0?'display:none':'')+'"><div class="card-header"><h3>Challenge-Punkte</h3></div><div class="card-body">'+
+   '<p class="text-sm text-muted mb-3">Member sammeln Punkte und k&ouml;nnen sie f&uuml;r Kurse einl&ouml;sen. Punkte kosten dich nichts &mdash; sie sind Teil deiner Community-Belohnungen.</p>'+
+   '<div style="display:flex;gap:8px;align-items:center;margin-bottom:12px"><div style="flex:1;height:8px;background:var(--border);border-radius:4px;overflow:hidden"><div style="height:100%;width:'+Math.min(100,budgetPct)+'%;background:'+(budgetPct>80?'#ef4444':'#22c55e')+';border-radius:4px"></div></div><span class="text-sm">'+(c.challenge_budget_spent||0)+'/'+(c.autopost_challenge_budget_weekly||20)+' Punkte vergeben</span></div>'+
    '<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">'+
-    '<div class="form-group"><label class="form-label">Wochen-Budget (Credits)</label><input class="form-input" type="number" id="ap-budget" value="'+(c.autopost_challenge_budget_weekly||20)+'" min="5" max="200"></div>'+
+    '<div class="form-group"><label class="form-label">Wochen-Budget (Punkte)</label><input class="form-input" type="number" id="ap-budget" value="'+(c.autopost_challenge_budget_weekly||20)+'" min="5" max="500"></div>'+
     '<div class="form-group"><label class="form-label">Max. Teilnehmer</label><input class="form-input" type="number" id="ap-max-part" value="'+(c.autopost_challenge_max_participants||10)+'" min="3" max="50"></div>'+
-    '<div class="form-group"><label class="form-label">1. Platz (Credits)</label><input class="form-input" type="number" id="ap-cr1" value="'+(c.autopost_challenge_credits||5)+'" min="1" max="50"></div>'+
-    '<div class="form-group"><label class="form-label">2. Platz (Credits)</label><input class="form-input" type="number" id="ap-cr2" value="'+(c.autopost_challenge_2nd_credits||2)+'" min="0" max="30"></div>'+
-    '<div class="form-group"><label class="form-label">Teilnahme (Credits)</label><input class="form-input" type="number" id="ap-crp" value="'+(c.autopost_challenge_participation_credits||1)+'" min="0" max="10"></div>'+
+    '<div class="form-group"><label class="form-label">1. Platz (Punkte)</label><input class="form-input" type="number" id="ap-cr1" value="'+(c.autopost_challenge_credits||5)+'" min="1" max="200"></div>'+
+    '<div class="form-group"><label class="form-label">2. Platz (Punkte)</label><input class="form-input" type="number" id="ap-cr2" value="'+(c.autopost_challenge_2nd_credits||2)+'" min="0" max="100"></div>'+
+    '<div class="form-group"><label class="form-label">Teilnahme (Punkte)</label><input class="form-input" type="number" id="ap-crp" value="'+(c.autopost_challenge_participation_credits||1)+'" min="0" max="50"></div>'+
    '</div></div></div>'+
   (c.autopost_last_run?'<div class="text-sm text-muted mb-3">Letzter Post: '+H.ago(c.autopost_last_run)+'</div>':'')+
   '<button class="btn btn-primary" id="ap-save" style="width:100%;max-width:320px">Speichern</button>'+
