@@ -1,18 +1,16 @@
 <?php
 /**
- * glulando.de — Launch Mail Engine v1.3
- * v1.3: + fresh_join Segment fuer User, die <14 Tage vor/waehrend Launch beitreten.
- *        KI bekommt Tag-seit-Beitritt mit + andere Tonalitaet (kein Druck, ruhig
- *        erklaeren, kein "wie versprochen"). Hot-Leads (2+ Salespage-Besuche)
- *        bleiben hot, auch wenn frisch beigetreten.
- * v1.2: + Globale Cross-Launch-Bremse: max 3 Mails/User in 14 Tagen.
- * v1.1: wrapBody() liefert volles Glulando-Email-Design.
- * v1.0: Initial release.
+ * glulando.de — Launch Mail Engine v2.0
+ * v2.0: + 4 Erweiterungen:
+ *        (1) voice_samples: KI nutzt Stilvorlagen des Admins fuer authentische Mails
+ *        (2) launch_unsubscribes: Filter + Token-basierter Abmelde-Link in jeder Mail
+ *        (3) recordPurchase() syncht Kaeufer in den Autoresponder des Admins
+ *        (4) checkout_url: hot_lead/warm_lead bekommen direkten Checkout-Link
+ * v1.3: + fresh_join Segment fuer User <14 Tage in der Community.
+ * v1.2: + Globale Cross-Launch-Bremse (max 3 Mails/14d).
+ * v1.1: wrapBody() liefert Glulando-Email-Design.
  *
  * Cron: stuendlich via cli/cron-hourly.php -> runLaunchMailEngine()
- *
- * Anti-Spam (3-stufig): 36h pro Launch + max 5 pro Launch + max 3 / 14d global.
- * Quiet Hours 22-08.
  */
 
 namespace Glulando\Services;
@@ -24,7 +22,7 @@ class LaunchMailEngine
     private const MAX_MAILS_PER_USER = 5;
     private const COOLDOWN_HOURS = 36;
     private const GLOBAL_MAX_PER_14D = 3;
-    private const FRESH_JOIN_DAYS = 14;  // v1.3: Schwelle fuer Aufhol-Tonalitaet
+    private const FRESH_JOIN_DAYS = 14;
     private const QUIET_START = 22;
     private const QUIET_END = 8;
     private const BATCH_SIZE = 30;
@@ -72,6 +70,7 @@ class LaunchMailEngine
         $l = $this->refreshLaunchStatus($l);
         if (in_array($l->status, ['draft','closed'])) return $stats;
 
+        // v2.0: Filter Unsubscribed + bereits gekauft
         $candidates = $this->db->query(
             "SELECT u.id, u.email, u.name, u.created_at AS joined_at
              FROM users u
@@ -80,9 +79,10 @@ class LaunchMailEngine
                AND u.email IS NOT NULL AND u.email != ''
                AND (ucm.muted = 0 OR ucm.muted IS NULL)
                AND u.id NOT IN (SELECT user_id FROM launch_purchases WHERE launch_id = ? AND user_id IS NOT NULL)
+               AND u.id NOT IN (SELECT user_id FROM launch_unsubscribes WHERE webapp_id = ?)
              ORDER BY u.created_at DESC
              LIMIT 500",
-            [$l->webapp_id, $l->id]
+            [$l->webapp_id, $l->id, $l->webapp_id]
         );
         if (empty($candidates)) return $stats;
 
@@ -97,7 +97,6 @@ class LaunchMailEngine
 
             $segment = $this->classifySegment($l, $u);
 
-            // v1.3: Phase-Gate — fresh_join darf in BEIDEN Phasen senden (eigene Tonalitaet)
             if ($l->status === 'prelaunch' && !in_array($segment, ['warmup','engaged','fresh_join'])) {
                 $stats['skipped']++;
                 continue;
@@ -110,8 +109,11 @@ class LaunchMailEngine
                     continue;
                 }
 
+                // v2.0: Segment-spezifischer CTA
+                $ctaUrl = $this->resolveCtaUrl($l, $segment);
                 $headline = mb_substr(strip_tags($mail['subject']), 0, 80);
-                $html = $this->wrapBody($headline, $mail['body'], $l->product_url ?? '');
+                $unsubLink = self::buildUnsubLink((int)$u->id, (int)$l->webapp_id);
+                $html = $this->wrapBody($headline, $mail['body'], $ctaUrl, $unsubLink);
 
                 $ok = $this->mail->send(
                     $u->email,
@@ -139,6 +141,15 @@ class LaunchMailEngine
         return $stats;
     }
 
+    /** v2.0: hot_lead/warm_lead -> checkout_url (direkter Kauf), sonst product_url (Salespage). */
+    private function resolveCtaUrl(object $l, string $segment): string
+    {
+        $direct = trim($l->checkout_url ?? '');
+        $info = trim($l->product_url ?? '');
+        if (in_array($segment, ['hot_lead','warm_lead']) && $direct !== '') return $direct;
+        return $info ?: $direct;
+    }
+
     private function refreshLaunchStatus(object $l): object
     {
         $now = time();
@@ -147,8 +158,7 @@ class LaunchMailEngine
         if ($status === 'draft') return $l;
         if ($now > strtotime($l->ends_at)) {
             $this->db->execute("UPDATE launches SET status='closed' WHERE id=?", [$l->id]);
-            $l->status = 'closed';
-            return $l;
+            $l->status = 'closed'; return $l;
         }
         if ((int)$l->seats_sold >= (int)$l->seats_total) {
             if ($status !== 'sold_out') {
@@ -179,25 +189,16 @@ class LaunchMailEngine
         if ($row->last_at && (time() - strtotime($row->last_at)) < self::COOLDOWN_HOURS * 3600) {
             return ['ok' => false, 'reason' => 'launch_cooldown'];
         }
-
         $globalRow = $this->db->queryOne(
-            "SELECT COUNT(*) AS cnt FROM launch_mail_log
-             WHERE user_id = ? AND sent_at > DATE_SUB(NOW(), INTERVAL 14 DAY)",
+            "SELECT COUNT(*) AS cnt FROM launch_mail_log WHERE user_id = ? AND sent_at > DATE_SUB(NOW(), INTERVAL 14 DAY)",
             [$userId]
         );
         if ((int)($globalRow->cnt ?? 0) >= self::GLOBAL_MAX_PER_14D) {
             return ['ok' => false, 'reason' => 'global_14d_max'];
         }
-
         return ['ok' => true];
     }
 
-    /**
-     * v1.3: fresh_join hat Vorrang fuer alle, die <14 Tage dabei sind —
-     * AUSSER bei klaren Hot-Lead-Signalen (2+ Salespage-Besuche). Ein Mitglied,
-     * das 2 Tage nach Beitritt schon 3x auf der Salespage war, ist nachweislich
-     * heiss; den nicht zu erkennen waere ein Bug.
-     */
     private function classifySegment(object $l, object $u): string
     {
         $visits = 0;
@@ -209,7 +210,6 @@ class LaunchMailEngine
             $visits = (int)($r->c ?? 0);
         }
 
-        // v1.3: fresh_join-Check VOR allen anderen Klassifikationen (ausser hot_lead)
         $daysSinceJoin = $this->daysSinceJoin($u);
         if ($visits >= 2) return 'hot_lead';
         if ($daysSinceJoin < self::FRESH_JOIN_DAYS) return 'fresh_join';
@@ -240,13 +240,13 @@ class LaunchMailEngine
     {
         if (empty($u->joined_at)) return 999;
         $ts = strtotime($u->joined_at);
-        if (!$ts) return 999;
-        return (int)floor((time() - $ts) / 86400);
+        return $ts ? (int)floor((time() - $ts) / 86400) : 999;
     }
 
     private function generateMailWithAi(object $l, object $u, string $segment, int $remaining): array
     {
         $tone = trim($l->tone ?? '');
+        $voiceSamples = trim($l->voice_samples ?? '');
         $product = trim($l->product_description ?? $l->name);
         $name = $u->name ?: 'Mitglied';
         $hoursLeft = max(0, (int)((strtotime($l->ends_at) - time()) / 3600));
@@ -259,24 +259,31 @@ class LaunchMailEngine
             default     => "",
         };
 
-        // v1.3: fresh_join hat eigene, ruhige Tonalitaet
         $segmentHint = match($segment) {
-            'hot_lead'  => "User hat Salespage mehrfach besucht aber nicht gekauft. Direkt aufs Zoegern eingehen, eine konkrete Frage stellen.",
-            'warm_lead' => "User hat Salespage einmal besucht. Sanfter Reminder, Mehrwert vor Verkauf.",
-            'silent'    => "User oeffnet nichts. Anderer Hook noetig — Subject muss neugierig machen, kurzer Body.",
-            'engaged'   => "User ist aktiv in der Community. Wertschaetzung, persoenlicher Ton.",
-            'warmup'    => "Erste Mail. Kein Verkauf — Vorfreude und Klarheit was kommt.",
-            'fresh_join' => "Person ist erst seit {$daysSinceJoin} Tag(en) in der Community. KEIN Vorwissen voraussetzen. KEIN 'wie versprochen', KEIN 'du kennst mich ja', KEINE Insider-Sprache. Ruhig und einladend erklaeren, was am " . date('d.m.', strtotime($l->starts_at)) . " passiert. KEINE Knappheits-Sprache, KEIN Countdown-Druck. Subject: einladend statt draengend. Erwaehne kurz, dass die Person gerade erst dazugekommen ist.",
-            default     => "Standard-Member.",
+            'hot_lead'  => "User hat Salespage mehrfach besucht aber nicht gekauft. Direkt aufs Zoegern eingehen, eine konkrete Frage stellen. Laenge: 4-8 Absaetze (mehr Tiefe).",
+            'warm_lead' => "User hat Salespage einmal besucht. Sanfter Reminder, Mehrwert vor Verkauf. Laenge: 4-6 Absaetze.",
+            'silent'    => "User oeffnet nichts. Anderer Hook noetig — Subject muss neugierig machen, Body sehr kurz (2-3 Absaetze).",
+            'engaged'   => "User ist aktiv in der Community. Wertschaetzung, persoenlicher Ton. Laenge: 4-6 Absaetze.",
+            'warmup'    => "Erste Mail. Kein Verkauf — Vorfreude und Klarheit. Laenge: 3-5 Absaetze.",
+            'fresh_join' => "Person ist erst seit {$daysSinceJoin} Tag(en) in der Community. KEIN Vorwissen voraussetzen. KEIN 'wie versprochen', KEIN 'du kennst mich ja', KEINE Insider-Sprache. Ruhig und einladend erklaeren, was am " . date('d.m.', strtotime($l->starts_at)) . " passiert. KEINE Knappheits-Sprache, KEIN Countdown-Druck. Erwaehne kurz, dass die Person gerade erst dazugekommen ist. Laenge: 4-6 Absaetze.",
+            default     => "Standard-Member. Laenge: 4-6 Absaetze.",
         };
+
+        // v2.0: Voice-Samples = Stilvorlage. Massivste Verbesserung der Authentizitaet.
+        $voiceBlock = '';
+        if ($voiceSamples !== '') {
+            $voiceBlock = "\n\nSTILVORLAGEN (so schreibt der Admin selbst — nutze GENAU diesen Ton/Rhythmus/Wortwahl, NICHT den Inhalt):\n---\n"
+                        . $voiceSamples . "\n---\n";
+        }
 
         $system = "Du schreibst Launch-Mails fuer eine Community auf glulando.de.\n"
                 . "Stil: persoenlich, ehrlich, kein Marketing-Geschwurbel, KEINE Emojis im Subject.\n"
                 . "Sprache: Deutsch, du-Form.\n"
-                . ($tone ? "Tonalitaet: {$tone}\n" : "")
+                . ($tone ? "Tonalitaet (Anweisung): {$tone}\n" : "")
+                . $voiceBlock
                 . "Antwort-Format: NUR ein JSON-Objekt, keine Erklaerung drumherum.\n"
                 . "Format: {\"subject\":\"...\",\"body\":\"<p>...</p>\"}\n"
-                . "Body als HTML mit <p>-Tags. Maximal 5 kurze Absaetze. Kein eigener CTA-Button — der wird automatisch angehaengt.";
+                . "Body als HTML mit <p>-Tags. Kein eigener CTA-Button — der wird automatisch angehaengt.";
 
         $user = "Empfaenger: {$name} (seit {$daysSinceJoin} Tag(en) in der Community)\n"
               . "Produkt/Angebot: {$product}\n"
@@ -286,7 +293,7 @@ class LaunchMailEngine
               . "Schreibe Subject + Body. NUR JSON.";
 
         $model = $this->ai->resolveModel((int)$l->webapp_id, 'coaching');
-        $resp = $this->ai->chat($system, [['role'=>'user','content'=>$user]], $model, (int)$l->webapp_id, 0.8, 700);
+        $resp = $this->ai->chat($system, [['role'=>'user','content'=>$user]], $model, (int)$l->webapp_id, 0.85, 1200);
         $content = $resp['content'] ?? '';
 
         if (preg_match('/\{.*\}/s', $content, $m)) $content = $m[0];
@@ -299,7 +306,8 @@ class LaunchMailEngine
         ];
     }
 
-    private function wrapBody(string $headline, string $body, string $ctaUrl): string
+    /** v2.0: Glulando-Wrapper inkl. Unsubscribe-Link im Body-Footer. */
+    private function wrapBody(string $headline, string $body, string $ctaUrl, string $unsubLink = ''): string
     {
         $ctaBlock = '';
         if (!empty($ctaUrl)) {
@@ -308,6 +316,14 @@ class LaunchMailEngine
                       . "<tr><td style='background-color:#4f46e5;border-radius:8px;padding:14px 28px;'>"
                       . "<a href='{$url}' style='color:#fff;text-decoration:none;font-weight:600;font-size:16px;'>Jetzt ansehen</a>"
                       . "</td></tr></table>";
+        }
+
+        $unsubBlock = '';
+        if (!empty($unsubLink)) {
+            $u = htmlspecialchars($unsubLink);
+            $unsubBlock = "<p style='margin:32px 0 0;font-size:11px;color:#94a3b8;text-align:center'>"
+                        . "Keine Launch-Mails mehr? <a href='{$u}' style='color:#94a3b8;text-decoration:underline'>Hier abmelden</a>"
+                        . "</p>";
         }
 
         $headlineSafe = htmlspecialchars($headline, ENT_QUOTES, 'UTF-8');
@@ -324,6 +340,7 @@ class LaunchMailEngine
             <h1 style='margin:0 0 16px;font-size:22px;color:#1e293b;line-height:1.3;'>{$headlineSafe}</h1>
             <div style='font-size:15px;line-height:1.6;color:#475569;'>{$body}</div>
             {$ctaBlock}
+            {$unsubBlock}
         </td></tr>
     </table>
 </td></tr>
@@ -331,6 +348,24 @@ class LaunchMailEngine
 </body></html>";
     }
 
+    /** v2.0: HMAC-Token fuer Abmelde-Link. Verifiziert in LaunchController::unsubscribe(). */
+    public static function makeUnsubToken(int $userId, int $webappId): string
+    {
+        $secret = getenv('APP_SECRET') ?: ($_ENV['APP_SECRET'] ?? 'glulando-launch-default-secret-change-me');
+        return substr(hash('sha256', "launch-unsub|{$userId}|{$webappId}|{$secret}"), 0, 32);
+    }
+
+    public static function buildUnsubLink(int $userId, int $webappId): string
+    {
+        $base = rtrim(getenv('APP_URL') ?: 'https://glulando.de', '/');
+        $token = self::makeUnsubToken($userId, $webappId);
+        return "{$base}/launch-unsub?u={$userId}&w={$webappId}&t={$token}";
+    }
+
+    /**
+     * v2.0: Wird vom Stripe/Digistore-Webhook aufgerufen.
+     * Synct den Kaeufer zusaetzlich in den Autoresponder des Admins (sofern konfiguriert).
+     */
     public static function recordPurchase(int $launchId, ?int $userId, string $email, int $amountCents, string $source, string $externalId = ''): bool
     {
         $db = Database::getInstance();
@@ -341,6 +376,24 @@ class LaunchMailEngine
                 [$launchId, $userId, $email, $amountCents, $source, $externalId ?: null]
             );
             $db->execute("UPDATE launches SET seats_sold = seats_sold + 1 WHERE id = ?", [$launchId]);
+
+            // v2.0: Autoresponder-Sync (best effort, non-blocking)
+            try {
+                $launch = $db->queryOne("SELECT webapp_id, name FROM launches WHERE id = ?", [$launchId]);
+                if ($launch) {
+                    $name = '';
+                    if ($userId) {
+                        $u = $db->queryOne("SELECT name FROM users WHERE id = ?", [$userId]);
+                        $name = $u->name ?? '';
+                    }
+                    $svc = new AutoresponderService();
+                    $tag = 'launch:' . preg_replace('/[^a-z0-9_-]/i', '_', strtolower($launch->name ?? 'launch'));
+                    $svc->subscribe((int)$launch->webapp_id, $email, $name, [$tag, 'buyer']);
+                }
+            } catch (\Throwable $e) {
+                error_log('[LaunchMailEngine] Autoresponder-Sync: ' . $e->getMessage());
+            }
+
             return true;
         } catch (\Throwable $e) {
             error_log("[LaunchMailEngine] recordPurchase: " . $e->getMessage());
