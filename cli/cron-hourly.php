@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Cron: Hourly v1.7
+ * glulando.de — Cron: Hourly v1.8
+ * v1.8: + LaunchMailEngine (KI-personalisierte Launch-Mails)
  * v1.7: + Cross-Community Discovery Emails
  * v1.6: + Email Sequence Queue (Growth Features)
  * v1.5: + PremiumSpaceContentEngine
@@ -41,3 +42,7 @@ runEmailSequenceQueue();
 // v1.7: Cross-Community Discovery Emails (2-6h nach Registration)
 require_once __DIR__ . '/../src/cron/cross-community-runner.php';
 runCrossCommunityEmails();
+
+// v1.8: Launch Mail Engine (KI-Mails fuer aktive Launches)
+require_once __DIR__ . '/../src/cron/launch-mail-runner.php';
+runLaunchMailEngine();
