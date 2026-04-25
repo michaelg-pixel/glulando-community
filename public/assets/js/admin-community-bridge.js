@@ -1,5 +1,6 @@
 /**
- * admin-community-bridge.js v1.2
+ * admin-community-bridge.js v1.3
+ * v1.3: REMOVED Hint-Banner auf /admin/courses (Tutorial: So erstellst du deinen ersten Kurs)
  * v1.2: FIX post click → /posts/:id, "Alle" → /dashboard
  * v1.1: FIX author name from p.author.name, likes from p.likes_count
  * 1) Switch-Button im Rail: "Zur Community"
@@ -114,8 +115,8 @@ function randColor(name){
 }
 
 // ── 3. DEEP-LINK HINTS ──
+// v1.3: '/admin/courses' Eintrag entfernt - Tutorial-Banner war doppelt mit Erklärvideo-Banner
 var HINTS={
- '/admin/courses':{text:'Tutorial: So erstellst du deinen ersten Kurs',link:'/dashboard',icon:'\uD83C\uDF93'},
  '/admin/funnels':{text:'Funnel-Strategien aus der Community',link:'/dashboard',icon:'\uD83D\uDD17'},
  '/admin/landing-pages':{text:'Conversion-Tipps aus der Community',link:'/dashboard',icon:'\uD83C\uDFAF'},
  '/admin/contentflow':{text:'Content-Ideen aus deiner Community',link:'/dashboard',icon:'\uD83D\uDCA1'},
