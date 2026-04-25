@@ -1,19 +1,15 @@
 <?php
 /**
- * glulando.de — Smart Push Service v2.3
+ * glulando.de — Smart Push Service v2.4
+ * v2.4: + broadcastToCommunity() — echte Web-Push an alle WebApp-Subscriber
+ *        (genutzt von ScheduledPostController::sendPublishPush bei Auto-Veroeffentlichung)
  * v2.3: Umlaute in allen User-sichtbaren Strings korrekt (UTF-8 via \u{...})
  * v2.2: Error-Messages werden in agent_push_queue.error_message persistiert
  * v2.1: Push-Icon aus webapp.push_icon_url statt hardcoded Fallback
  * v2.0: Emojis, Action-Buttons, Varianten, Tags, Urgency/FOMO
  *
  * Ruhezeiten: 22:00 - 08:00 (konfigurierbar)
- * Max Push/Tag/User: 2 (konfigurierbar)
- *
- * Hinweis: Umlaute werden als Unicode-Escapes in Double-Quoted Strings geschrieben,
- * weil die MCP-Bridge echte UTF-8-Umlaute beim Write zu \u0000-Escapes konvertiert,
- * die in Single-Quotes als Literal-String stehen bleiben wuerden.
- *   "\u{00e4}" = ä   "\u{00f6}" = ö   "\u{00fc}" = ü   "\u{00df}" = ß
- *   "\u{00c4}" = Ä   "\u{00d6}" = Ö   "\u{00dc}" = Ü
+ * Max Push/Tag/User: 2 (konfigurierbar) — gilt nur fuer schedule()/Queue, NICHT broadcast()
  */
 
 namespace Glulando\Services;
@@ -138,6 +134,49 @@ class SmartPushService
 
         $v = $variants[array_rand($variants)];
         return $this->schedule($wid, $userId, 'course_continue', $v['title'], $v['body'], '/courses');
+    }
+
+    /**
+     * v2.4: Community-Broadcast — sendet Web-Push an ALLE Subscriber einer WebApp.
+     * Wird von ScheduledPostController::sendPublishPush() bei Auto-Veroeffentlichung
+     * geplanter Posts aufgerufen (Community Calendar / tgl. Auto-Video).
+     * Umgeht bewusst Quiet-Hours + MAX_PUSH_PER_DAY, da Admin den Zeitpunkt waehlt.
+     */
+    public static function broadcastToCommunity(int $webappId, string $title, string $body, ?string $url = null): array
+    {
+        try {
+            $push = new PushService();
+        } catch (\Throwable $e) {
+            error_log("SmartPush broadcastToCommunity Init: " . $e->getMessage());
+            return ['sent' => 0, 'failed' => 0, 'errors' => [$e->getMessage()]];
+        }
+
+        $target = $url ?: '/feed';
+        $payload = [
+            'title' => $title,
+            'body'  => mb_substr(trim(strip_tags($body)), 0, 140),
+            'badge' => '/assets/img/icon-72.png',
+            'tag'   => 'gl-community-post-' . $webappId,
+            'renotify' => true,
+            'data'  => [
+                'url' => $target,
+                'actionUrls' => [
+                    'open'  => $target,
+                    'later' => '/feed',
+                ],
+            ],
+            'actions' => [
+                ['action' => 'open',  'title' => "Ansehen"],
+                ['action' => 'later', 'title' => "Sp\u{00e4}ter"],
+            ],
+        ];
+
+        try {
+            return $push->sendToWebApp($webappId, $payload);
+        } catch (\Throwable $e) {
+            error_log("SmartPush broadcastToCommunity Send: " . $e->getMessage());
+            return ['sent' => 0, 'failed' => 0, 'errors' => [$e->getMessage()]];
+        }
     }
 
     // Queue Processing
