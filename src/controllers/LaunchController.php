@@ -1,9 +1,10 @@
 <?php
 /**
- * glulando.de — Launch Controller v1.0
- *
- * CRUD + Stats fuer KI-getriebene Launch-Mail-Engine.
- * Genutzt von admin-launches.js (Frontend).
+ * glulando.de — Launch Controller v1.1
+ * v1.1: + voice_samples (Stilvorlagen fuer KI)
+ *       + checkout_url (segment-spezifischer CTA)
+ *       + unsubscribe() public Endpoint (token-basiert, ohne Login)
+ * v1.0: CRUD + Stats + Top-up + Test-Mail
  */
 
 namespace Glulando\Controllers;
@@ -27,8 +28,7 @@ class LaunchController
              FROM launches WHERE webapp_id = ? ORDER BY starts_at DESC",
             [$webapp->id]
         );
-        $list = array_map(fn($l) => $this->shape($l), $rows);
-        Response::success(['launches' => $list]);
+        Response::success(['launches' => array_map(fn($l) => $this->shape($l), $rows)]);
     }
 
     public function show(array $params): void
@@ -57,14 +57,16 @@ class LaunchController
         if (strtotime($start) >= strtotime($end)) Response::error('Launch-Ende muss nach Start liegen', 422);
 
         $id = $this->db->insert(
-            "INSERT INTO launches (webapp_id, name, product_description, product_url, tone,
+            "INSERT INTO launches (webapp_id, name, product_description, product_url, checkout_url, tone, voice_samples,
                                    prelaunch_starts_at, starts_at, ends_at, seats_total, status)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft')",
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft')",
             [
                 $webapp->id, $name,
                 trim($in['product_description'] ?? '') ?: null,
                 trim($in['product_url'] ?? '') ?: null,
+                trim($in['checkout_url'] ?? '') ?: null,
                 trim($in['tone'] ?? '') ?: null,
+                trim($in['voice_samples'] ?? '') ?: null,
                 date('Y-m-d H:i:s', strtotime($prelaunch)),
                 date('Y-m-d H:i:s', strtotime($start)),
                 date('Y-m-d H:i:s', strtotime($end)),
@@ -89,14 +91,10 @@ class LaunchController
             if ($name === '') Response::error('Name darf nicht leer sein', 422);
             $sets[] = 'name = ?'; $vals[] = $name;
         }
-        if (array_key_exists('product_description', $in)) {
-            $sets[] = 'product_description = ?'; $vals[] = trim($in['product_description']) ?: null;
-        }
-        if (array_key_exists('product_url', $in)) {
-            $sets[] = 'product_url = ?'; $vals[] = trim($in['product_url']) ?: null;
-        }
-        if (array_key_exists('tone', $in)) {
-            $sets[] = 'tone = ?'; $vals[] = trim($in['tone']) ?: null;
+        foreach (['product_description','product_url','checkout_url','tone','voice_samples'] as $f) {
+            if (array_key_exists($f, $in)) {
+                $sets[] = "{$f} = ?"; $vals[] = trim($in[$f]) ?: null;
+            }
         }
         foreach (['prelaunch_starts_at','starts_at','ends_at'] as $f) {
             if (isset($in[$f]) && strtotime($in[$f])) {
@@ -104,8 +102,7 @@ class LaunchController
             }
         }
         if (isset($in['seats_total'])) {
-            $seats = max(1, (int)$in['seats_total']);
-            $sets[] = 'seats_total = ?'; $vals[] = $seats;
+            $sets[] = 'seats_total = ?'; $vals[] = max(1, (int)$in['seats_total']);
         }
         if (isset($in['status']) && in_array($in['status'], self::VALID_STATUS)) {
             $sets[] = 'status = ?'; $vals[] = $in['status'];
@@ -129,7 +126,6 @@ class LaunchController
         Response::success(null, 'Geloescht');
     }
 
-    /** Plaetze aufstocken (Welle 2/3/...). Erhoeht seats_total + wave-counter, reaktiviert Launch. */
     public function topUpSeats(array $params): void
     {
         $user = $this->auth(); $webapp = $this->webapp($user);
@@ -152,7 +148,6 @@ class LaunchController
         Response::success(['seats_total' => $newTotal, 'wave' => $newWave], "Welle {$newWave}: +{$add} Plaetze");
     }
 
-    /** Manuelle Test-Mail an einen User senden (zur Validierung des Templates). */
     public function sendTestMail(array $params): void
     {
         $user = $this->auth(); $webapp = $this->webapp($user);
@@ -179,6 +174,54 @@ class LaunchController
         }
     }
 
+    /**
+     * v1.1: Public Unsubscribe-Endpoint. Token-validiert, kein Login.
+     * URL: GET /launch-unsub?u={user_id}&w={webapp_id}&t={token}
+     * Token = makeToken() (siehe LaunchMailEngine).
+     */
+    public function unsubscribe(): void
+    {
+        $userId = (int)($_GET['u'] ?? 0);
+        $webappId = (int)($_GET['w'] ?? 0);
+        $token = trim($_GET['t'] ?? '');
+
+        if (!$userId || !$webappId || !$token) {
+            $this->renderUnsubPage('Ungueltiger Link', 'Der Abmelde-Link ist nicht korrekt. Bitte pruefe die URL oder kontaktiere uns.', false);
+            return;
+        }
+
+        $expected = \Glulando\Services\LaunchMailEngine::makeUnsubToken($userId, $webappId);
+        if (!hash_equals($expected, $token)) {
+            $this->renderUnsubPage('Link abgelaufen', 'Der Abmelde-Link ist nicht gueltig.', false);
+            return;
+        }
+
+        try {
+            $this->db->execute(
+                "INSERT IGNORE INTO launch_unsubscribes (user_id, webapp_id) VALUES (?, ?)",
+                [$userId, $webappId]
+            );
+        } catch (\Throwable $e) { error_log('[Launch unsub] ' . $e->getMessage()); }
+
+        $this->renderUnsubPage('Du bist abgemeldet', 'Du erhaeltst keine Launch-Mails mehr von uns. Andere Mails (z.B. zu deinem Account oder Kaeufen) bleiben unberuehrt.', true);
+    }
+
+    private function renderUnsubPage(string $title, string $msg, bool $success): void
+    {
+        $color = $success ? '#16a34a' : '#dc2626';
+        $icon = $success ? '✓' : '⚠';
+        header('Content-Type: text/html; charset=utf-8');
+        echo "<!DOCTYPE html><html lang='de'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>" . htmlspecialchars($title) . "</title></head>"
+           . "<body style='margin:0;padding:0;background:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,sans-serif;min-height:100vh;display:flex;align-items:center;justify-content:center'>"
+           . "<div style='background:#fff;max-width:480px;width:90%;border-radius:12px;padding:40px 32px;text-align:center;box-shadow:0 4px 12px rgba(0,0,0,.08)'>"
+           . "<div style='width:64px;height:64px;border-radius:50%;background:" . $color . "20;color:" . $color . ";font-size:32px;font-weight:700;display:flex;align-items:center;justify-content:center;margin:0 auto 20px'>" . $icon . "</div>"
+           . "<h1 style='margin:0 0 12px;font-size:22px;color:#1e293b'>" . htmlspecialchars($title) . "</h1>"
+           . "<p style='margin:0;color:#64748b;line-height:1.6;font-size:15px'>" . htmlspecialchars($msg) . "</p>"
+           . "<p style='margin:24px 0 0;font-size:13px;color:#94a3b8'><a href='https://glulando.de' style='color:#4f46e5;text-decoration:none'>← zurueck zu glulando.de</a></p>"
+           . "</div></body></html>";
+        exit;
+    }
+
     private function buildTestHtml(string $headline, string $body, string $ctaUrl): string
     {
         $cta = '';
@@ -201,21 +244,18 @@ class LaunchController
     {
         $remaining = max(0, (int)$l->seats_total - (int)$l->seats_sold);
         $base = [
-            'id' => (int)$l->id,
-            'name' => $l->name,
-            'status' => $l->status,
+            'id' => (int)$l->id, 'name' => $l->name, 'status' => $l->status,
             'prelaunch_starts_at' => $l->prelaunch_starts_at,
-            'starts_at' => $l->starts_at,
-            'ends_at' => $l->ends_at,
-            'seats_total' => (int)$l->seats_total,
-            'seats_sold' => (int)$l->seats_sold,
-            'seats_remaining' => $remaining,
-            'wave' => (int)$l->wave,
+            'starts_at' => $l->starts_at, 'ends_at' => $l->ends_at,
+            'seats_total' => (int)$l->seats_total, 'seats_sold' => (int)$l->seats_sold,
+            'seats_remaining' => $remaining, 'wave' => (int)$l->wave,
             'product_url' => $l->product_url,
         ];
         if ($full) {
             $base['product_description'] = $l->product_description;
+            $base['checkout_url'] = $l->checkout_url ?? null;
             $base['tone'] = $l->tone;
+            $base['voice_samples'] = $l->voice_samples ?? null;
             $base['created_at'] = $l->created_at;
         }
         return $base;
@@ -226,12 +266,10 @@ class LaunchController
         $m = $this->db->queryOne(
             "SELECT COUNT(*) AS sent, SUM(opened_at IS NOT NULL) AS opened,
                     SUM(clicked_at IS NOT NULL) AS clicked, SUM(purchased) AS converted
-             FROM launch_mail_log WHERE launch_id = ?",
-            [$launchId]
+             FROM launch_mail_log WHERE launch_id = ?", [$launchId]
         );
         $bySegment = $this->db->query(
-            "SELECT segment, COUNT(*) AS cnt FROM launch_mail_log WHERE launch_id = ? GROUP BY segment",
-            [$launchId]
+            "SELECT segment, COUNT(*) AS cnt FROM launch_mail_log WHERE launch_id = ? GROUP BY segment", [$launchId]
         );
         $sent = (int)($m->sent ?? 0);
         return [
