@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Route Loader v8.3
+ * glulando.de — Route Loader v8.4
+ * v8.4: + routes-marketing.php (Founders-Waitlist + Launch-Notify)
  * v8.3: + routes-comment-feedback.php (Task 4: Feedback-Loop)
  * v8.2: + routes-partner-ref.php (/r/{digistore_id} cookie-free partner link)
  * v8.1: + routes-content-insights.php (Pr\u00fcfer, Invisible Form, Deep Dives)
@@ -13,6 +14,7 @@ return function (\Glulando\Core\Router $router) {
     $dir = __DIR__;
 
     (require $dir . '/routes-public.php')($router);
+    (require $dir . '/routes-marketing.php')($router);
     (require $dir . '/routes-partner-ref.php')($router);
     (require $dir . '/routes-member.php')($router);
     (require $dir . '/routes-member-upload.php')($router);
