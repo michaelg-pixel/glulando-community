@@ -1,51 +1,71 @@
 /**
- * glulando — AI Disclosure Notice v1.0
+ * glulando — AI Disclosure Notice v1.1
+ * v1.1: + Permanenter Footer-Link "KI-Hinweis" (immer sichtbar, klickbar → Modal mit Details)
+ *       Schliesst die letzte EU-AI-Act-§50-Luecke fuer User > 72h
+ * v1.0: Onboarding/Hub/Dashboard-Banner + Consent-Log
+ *
  * EU AI Act Art. 50: Transparenzhinweis beim Onboarding + Community-Join.
- * 
- * Zeigt dezenten Hinweis:
- * - Im Onboarding-Header (nach Registration)
- * - Im Hub-Discover/Join-Flow
- * - Protokolliert Kenntnisnahme in consent_log
  */
 (function() {
     'use strict';
 
     const STORAGE_KEY = 'gl_ai_disclosed';
     const ATTR = 'data-ai-notice';
+    const FOOTER_ID = 'gl-ai-footer-link';
 
     const TEXTS = {
         de: {
             notice: 'Diese Community wird durch KI-Agenten unterst\u00fctzt, um 24/7 Support und Interaktion zu gew\u00e4hrleisten.',
-            short: 'KI-unterst\u00fctzte Community',
+            short: 'KI-unterst\u00fctzt',
+            footerLink: 'KI-Hinweis',
+            modalTitle: 'KI-unterst\u00fctzte Community',
+            modalIntro: 'In dieser Community kommen KI-Agenten zum Einsatz, um Mitglieder rund um die Uhr zu unterst\u00fctzen.',
+            modalPoints: [
+                'KI-generierte Beitr\u00e4ge und Antworten sind mit einem <strong>\uD83E\uDD16 KI</strong>-Badge gekennzeichnet.',
+                'Der KI-Coach im unteren Bildschirmrand zeigt dauerhaft den Hinweis "KI-gesteuert".',
+                'Du kannst jederzeit erkennen, ob ein Beitrag oder Kommentar von einer realen Person oder einer KI stammt.',
+                'Alle KI-Inhalte werden gem\u00e4\u00df EU-KI-Verordnung (Art. 50) transparent gekennzeichnet.'
+            ],
+            modalPrivacy: 'Mehr Infos in der Datenschutzerkl\u00e4rung',
+            modalClose: 'Verstanden',
             icon: '\u{1F916}'
         },
         en: {
             notice: 'This community uses AI agents to provide 24/7 support and interaction.',
-            short: 'AI-powered community',
+            short: 'AI-powered',
+            footerLink: 'AI Notice',
+            modalTitle: 'AI-Powered Community',
+            modalIntro: 'This community uses AI agents to support members around the clock.',
+            modalPoints: [
+                'AI-generated posts and replies are marked with a <strong>\uD83E\uDD16 AI</strong> badge.',
+                'The AI coach at the bottom of the screen permanently shows the "AI-driven" hint.',
+                'You can always identify whether a post or comment is from a real person or an AI.',
+                'All AI content is transparently labeled according to the EU AI Act (Art. 50).'
+            ],
+            modalPrivacy: 'More info in the privacy policy',
+            modalClose: 'Got it',
             icon: '\u{1F916}'
         }
     };
 
     function lang() { return window.GL_LANG || 'de'; }
     function t(key) { return (TEXTS[lang()] || TEXTS.en)[key]; }
+    function esc(s) { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
 
-    // === Onboarding-Seite: Disclaimer im Header ===
+    // === Onboarding-Seite ===
     function injectOnboardingNotice() {
         const header = document.querySelector('.gl-onboard-header');
         if (!header || header.hasAttribute(ATTR)) return;
         header.setAttribute(ATTR, '1');
-
         const notice = document.createElement('div');
         notice.className = 'ai-notice';
         notice.innerHTML = `<span class="ai-notice-icon">${t('icon')}</span> ${esc(t('notice'))}`;
         header.appendChild(notice);
-
         logDisclosure();
     }
 
-    // === Hub-Communities: Disclaimer unter jeder Join-Card ===
+    // === Hub-Discovery ===
     function injectHubNotice() {
-        // Discovery-Overlay (Cross-Community Funnel)
         const overlay = document.getElementById('gl-discover-overlay');
         if (overlay && !overlay.hasAttribute(ATTR)) {
             overlay.setAttribute(ATTR, '1');
@@ -57,8 +77,6 @@
                 header.appendChild(notice);
             }
         }
-
-        // Hub Discover-Liste
         const discoverSection = document.querySelector('.hub-discover, .discover-list, #discover-communities');
         if (discoverSection && !discoverSection.hasAttribute(ATTR)) {
             discoverSection.setAttribute(ATTR, '1');
@@ -70,17 +88,15 @@
         }
     }
 
-    // === Dashboard: Einmaliger Hinweis fuer neue User ===
+    // === Dashboard (72h-Banner für neue User) ===
     function injectDashboardNotice() {
         if (sessionStorage.getItem(STORAGE_KEY)) return;
-
         const role = window.GL_USER?.role || '';
         if (role === 'admin' || role === 'superadmin') return;
-
         const created = window.GL_USER?.created_at;
         if (!created) return;
         const ageH = (Date.now() - new Date(created).getTime()) / 3600000;
-        if (ageH > 72) return; // Nur fuer User < 72h
+        if (ageH > 72) return;
 
         const dashboard = document.querySelector('.dashboard-content, .member-dashboard, #app-content');
         if (!dashboard || dashboard.hasAttribute(ATTR)) return;
@@ -103,16 +119,71 @@
         });
     }
 
+    // === v1.1: Permanenter Footer-Link (immer sichtbar) ===
+    function injectFooterLink() {
+        // Nicht für SuperAdmin/Admin (die wissen es eh)
+        const role = window.GL_USER?.role || '';
+        if (role === 'superadmin') return;
+
+        if (document.getElementById(FOOTER_ID)) return;
+
+        // Versuche an bestehenden Footer anzudocken
+        const footer = document.querySelector('.app-footer, .legal-footer, #app-footer');
+        const link = document.createElement('a');
+        link.id = FOOTER_ID;
+        link.href = '#';
+        link.className = 'ai-footer-link';
+        link.title = t('modalTitle');
+        link.innerHTML = `${t('icon')} ${esc(t('footerLink'))}`;
+        link.onclick = function(e) { e.preventDefault(); openModal(); };
+
+        if (footer) {
+            footer.appendChild(link);
+        } else {
+            // Fallback: Floating-Pill unten links (dezent, nicht aufdringlich)
+            link.classList.add('ai-footer-link-floating');
+            document.body.appendChild(link);
+        }
+    }
+
+    // === v1.1: Modal mit Detail-Erklärung ===
+    function openModal() {
+        if (document.getElementById('ai-notice-modal')) return;
+
+        const points = t('modalPoints').map(p => `<li>${p}</li>`).join('');
+        const ov = document.createElement('div');
+        ov.id = 'ai-notice-modal';
+        ov.className = 'ai-modal-overlay';
+        ov.innerHTML = `
+            <div class="ai-modal">
+                <button class="ai-modal-close" aria-label="Schliessen">\u00d7</button>
+                <div class="ai-modal-icon">${t('icon')}</div>
+                <h3>${esc(t('modalTitle'))}</h3>
+                <p class="ai-modal-intro">${esc(t('modalIntro'))}</p>
+                <ul class="ai-modal-points">${points}</ul>
+                <a href="/legal/privacy" class="ai-modal-privacy" data-link>\u2192 ${esc(t('modalPrivacy'))}</a>
+                <button class="btn btn-primary ai-modal-ok">${esc(t('modalClose'))}</button>
+            </div>`;
+        document.body.appendChild(ov);
+
+        const close = () => ov.remove();
+        ov.addEventListener('click', e => { if (e.target === ov) close(); });
+        ov.querySelector('.ai-modal-close').onclick = close;
+        ov.querySelector('.ai-modal-ok').onclick = close;
+        logDisclosure();
+    }
+
     // === Consent loggen ===
     function logDisclosure() {
         if (localStorage.getItem('gl_ai_consent_logged')) return;
+        if (typeof API === 'undefined' || !API.post) return;
         API.post('/privacy/consents', {
             consent_type: 'ai_disclosure',
             action: 'accepted',
-            version: '1.0'
+            version: '1.1'
         }).then(() => {
             localStorage.setItem('gl_ai_consent_logged', '1');
-        }).catch(() => {}); // Nicht kritisch wenn es fehlschlaegt
+        }).catch(() => {});
     }
 
     // === Styles ===
@@ -128,26 +199,41 @@
 .ai-notice-banner-inner{display:flex;align-items:center;gap:8px;padding:10px 14px;background:rgba(139,92,246,.08);border:1px solid rgba(139,92,246,.2);border-radius:12px;font-size:12px;color:#a78bfa;line-height:1.45}
 .ai-notice-close{background:none;border:none;color:#a78bfa;font-size:18px;cursor:pointer;padding:0 0 0 8px;margin-left:auto;opacity:.7;line-height:1}
 .ai-notice-close:hover{opacity:1}
+.ai-footer-link{display:inline-flex;align-items:center;gap:4px;font-size:11px;color:var(--text-muted,#94a3b8);text-decoration:none;padding:4px 8px;border-radius:6px;transition:all .15s}
+.ai-footer-link:hover{color:#8b5cf6;background:rgba(139,92,246,.06)}
+.ai-footer-link-floating{position:fixed;bottom:8px;left:8px;z-index:50;background:rgba(255,255,255,.92);backdrop-filter:blur(6px);border:1px solid rgba(139,92,246,.2);font-size:10px;padding:3px 8px;box-shadow:0 1px 3px rgba(0,0,0,.05)}
+@media(max-width:640px){.ai-footer-link-floating{bottom:74px}}
+.ai-modal-overlay{position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:99999;display:flex;align-items:center;justify-content:center;padding:16px;animation:aiFI .2s}
+.ai-modal{background:#fff;border-radius:16px;max-width:440px;width:100%;padding:24px 22px 20px;position:relative;animation:aiSU .25s;max-height:90vh;overflow-y:auto;color:#1e293b}
+.ai-modal-close{position:absolute;top:8px;right:12px;background:none;border:none;font-size:22px;color:#94a3b8;cursor:pointer;line-height:1;padding:4px 8px}
+.ai-modal-icon{font-size:36px;text-align:center;margin-bottom:8px}
+.ai-modal h3{margin:0 0 10px;font-size:18px;text-align:center;color:#1e293b}
+.ai-modal-intro{font-size:14px;color:#475569;line-height:1.5;margin:0 0 14px;text-align:center}
+.ai-modal-points{margin:0 0 16px;padding-left:20px;color:#475569;font-size:13px;line-height:1.6}
+.ai-modal-points li{margin-bottom:6px}
+.ai-modal-privacy{display:block;font-size:13px;color:#8b5cf6;text-align:center;margin:0 0 16px;text-decoration:none}
+.ai-modal-privacy:hover{text-decoration:underline}
+.ai-modal-ok{width:100%;padding:11px;font-size:14px;font-weight:600}
+@keyframes aiFI{from{opacity:0}to{opacity:1}}
+@keyframes aiSU{from{transform:translateY(20px);opacity:0}to{transform:translateY(0);opacity:1}}
+@media(max-width:480px){.ai-modal{border-radius:14px;padding:20px 16px 16px}}
 `;
         document.head.appendChild(s);
     }
-
-    function esc(s) { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
 
     function run() {
         injectStyles();
         injectOnboardingNotice();
         injectHubNotice();
         injectDashboardNotice();
+        injectFooterLink();
     }
 
-    // Init + Observer
     if (document.readyState === 'loading') {
         document.addEventListener('DOMContentLoaded', () => setTimeout(run, 600));
     } else {
         setTimeout(run, 600);
     }
 
-    // Re-check bei Route-Wechsel
     setInterval(run, 2500);
 })();
