@@ -2,7 +2,23 @@
 $meta=['title'=>'Live-Demo — Glulando in Aktion erleben','description'=>'Schau dir die Glulando Insider-Community live an. Echter KI-Coach, echte Members, echte Funnels. Kostenlos und ohne Anmeldung.','canonical'=>'https://glulando.de/demo','active'=>'demo'];
 require __DIR__.'/_layout-start.php';
 ?>
-<section style="padding:80px 0 40px;position:relative">
+<style>
+  .dm-hero{padding:80px 0 40px;position:relative}
+  .dm-vid{padding:30px 0 70px}
+  .dm-sec{padding:60px 0}
+  .dm-cta-sec{padding:70px 0}
+  .dm-final{padding:80px 0;text-align:center;background:linear-gradient(135deg,var(--gold-bg),#fff)}
+  .dm-cta-card{max-width:640px;margin:0 auto;background:#fff;padding:32px;border:2px solid var(--gold);box-shadow:var(--shadow-strong);text-align:center}
+  @media(max-width:640px){
+    .dm-hero{padding:48px 0 20px}
+    .dm-vid{padding:20px 0 44px}
+    .dm-sec{padding:40px 0}
+    .dm-cta-sec{padding:44px 0}
+    .dm-final{padding:48px 0}
+    .dm-cta-card{padding:24px 18px}
+  }
+</style>
+<section class="dm-hero">
   <div class="mesh"></div>
   <div class="container" style="position:relative;z-index:2;text-align:center;max-width:780px;margin:0 auto">
     <span class="eyebrow" data-reveal><span class="dot"></span>Echte Plattform · Keine Klick-Tour</span>
@@ -16,12 +32,12 @@ require __DIR__.'/_layout-start.php';
 </section>
 
 <!-- VIDEO PLACEHOLDER -->
-<section id="video" style="padding:30px 0 70px">
+<section id="video" class="dm-vid">
   <div class="container">
     <div data-reveal style="max-width:960px;margin:0 auto;border-radius:18px;overflow:hidden;box-shadow:var(--shadow-strong);background:#fff;border:1px solid var(--border-2);position:relative;aspect-ratio:16/9;cursor:pointer" id="videoPlaceholder">
       <div style="position:absolute;inset:0;background:radial-gradient(circle at 50% 50%,var(--gold-bg-strong),transparent 60%)"></div>
       <div style="position:absolute;inset:0;display:grid;place-items:center">
-        <div style="text-align:center">
+        <div style="text-align:center;padding:0 16px">
           <div style="width:88px;height:88px;border-radius:50%;background:var(--gold);display:grid;place-items:center;margin:0 auto 18px;box-shadow:0 16px 40px -10px rgba(232,201,122,.7);transition:transform .3s" onmouseover="this.style.transform='scale(1.08)'" onmouseout="this.style.transform=''">
             <svg width="32" height="32" viewBox="0 0 24 24" fill="#0f0f0f"><polygon points="5 3 19 12 5 21 5 3"/></svg>
           </div>
@@ -34,7 +50,7 @@ require __DIR__.'/_layout-start.php';
 </section>
 
 <!-- WHAT YOU'LL SEE -->
-<section style="padding:60px 0;background:var(--surface)">
+<section class="dm-sec" style="background:var(--surface)">
   <div class="container">
     <div class="text-center mb-60" style="max-width:700px;margin:0 auto 50px"><span class="chip chip-gold mb-12" data-reveal>Was dich erwartet</span><h2 data-reveal data-reveal-delay="1">In der Community siehst du</h2></div>
     <div class="grid grid-3">
@@ -58,9 +74,9 @@ require __DIR__.'/_layout-start.php';
 </section>
 
 <!-- DEMO BOX (Single CTA) -->
-<section style="padding:70px 0">
+<section class="dm-cta-sec">
   <div class="container">
-    <div data-reveal class="card" style="max-width:640px;margin:0 auto;background:#fff;padding:32px;border:2px solid var(--gold);box-shadow:var(--shadow-strong);text-align:center">
+    <div data-reveal class="card dm-cta-card">
       <div class="chip chip-gold mb-12">⚡ In 30 Sekunden drin</div>
       <h3 style="font-size:24px;margin-bottom:10px">Community kostenlos beitreten</h3>
       <p style="color:var(--mute);font-size:14.5px;margin-bottom:24px">Erkunde die Plattform aus Member-Perspektive. Du siehst alles, was Members sehen.</p>
@@ -71,7 +87,7 @@ require __DIR__.'/_layout-start.php';
 </section>
 
 <!-- TESTIMONIAL ROW -->
-<section style="padding:60px 0;background:var(--surface)">
+<section class="dm-sec" style="background:var(--surface)">
   <div class="container">
     <div class="text-center mb-40"><span class="chip chip-gold mb-12" data-reveal>Was unsere Admins sagen</span><h2 data-reveal data-reveal-delay="1">Echte Stimmen aus der Community</h2></div>
     <div class="grid grid-3">
@@ -91,7 +107,7 @@ require __DIR__.'/_layout-start.php';
 </section>
 
 <!-- FINAL CTA -->
-<section style="padding:80px 0;text-align:center;background:linear-gradient(135deg,var(--gold-bg),#fff)">
+<section class="dm-final">
   <div class="container">
     <h2 data-reveal>Bereit, dabei zu sein?</h2>
     <p class="lead" data-reveal data-reveal-delay="1" style="margin:18px auto 32px">Tritt der Insider-Community kostenlos bei. Strategien, Kurse, Launches — alles inklusive.</p>
