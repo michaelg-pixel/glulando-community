@@ -4,7 +4,7 @@ require __DIR__.'/_layout-start.php';
 $launchDate = '2026-06-11T20:00:00+02:00';
 ?>
 <!-- HERO -->
-<section style="padding:80px 0 40px;position:relative">
+<section class="hero-sec">
   <div class="mesh"></div>
   <div class="container" style="position:relative;z-index:2">
     <div style="max-width:880px;margin:0 auto;text-align:center">
@@ -12,7 +12,7 @@ $launchDate = '2026-06-11T20:00:00+02:00';
       <h1 data-reveal data-reveal-delay="1">Hör auf, <span class="gold-grad">7 Tools</span> zu bezahlen — und trotzdem Members zu verlieren.</h1>
       <p class="lead" data-reveal data-reveal-delay="2" style="margin:24px auto 0">Kajabi, FunnelCockpit, Mentortools, ClickFunnels, Skool, Webinaris, Calendly … <strong>400&nbsp;€ im Monat, 7 Logins, 0 Verbindung.</strong> Glulando vereint alles in einer KI-Plattform — die deine Community 24/7 am Leben hält, während du schläfst.</p>
 
-      <div data-reveal data-reveal-delay="3" id="countdownBox" style="margin:36px auto 0;max-width:480px;background:#fff;border:1px solid var(--gold);border-radius:14px;padding:18px 20px;box-shadow:0 8px 24px -8px rgba(232,201,122,.5)">
+      <div data-reveal data-reveal-delay="3" id="countdownBox" class="countdown-box">
         <div style="font-size:11px;font-weight:800;letter-spacing:1.2px;text-transform:uppercase;color:#8a6a1f;margin-bottom:10px">Launch in</div>
         <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px">
           <div style="background:var(--gold-bg);border-radius:8px;padding:10px 4px"><strong id="cdD" style="display:block;font-size:24px;font-weight:900;color:var(--ink);font-variant-numeric:tabular-nums">00</strong><span style="font-size:10px;color:var(--mute);font-weight:600;letter-spacing:.4px;text-transform:uppercase">Tage</span></div>
@@ -43,13 +43,20 @@ $launchDate = '2026-06-11T20:00:00+02:00';
       <div data-reveal data-reveal-delay="4" style="display:flex;gap:12px;justify-content:center;margin-top:32px;flex-wrap:wrap">
         <a href="https://community.glulando.de/register" class="btn btn-primary">🚀 Kostenlos in die Insider-Community →</a>
       </div>
-      <div data-reveal data-reveal-delay="4" style="display:flex;gap:18px;justify-content:center;margin-top:18px;flex-wrap:wrap;color:var(--mute);font-size:13px">
+      <div data-reveal data-reveal-delay="4" class="hero-trust">
         <span>✓ Keine Kreditkarte</span><span>✓ Sofort drin</span><span>✓ Live beim Launch dabei</span>
       </div>
     </div>
 
     <!-- HERO MOCKUP — Admin Dashboard Replica -->
     <style>
+      .hero-sec{padding:80px 0 40px;position:relative}
+      .countdown-box{margin:36px auto 0;max-width:480px;background:#fff;border:1px solid var(--gold);border-radius:14px;padding:18px 20px;box-shadow:0 8px 24px -8px rgba(232,201,122,.5)}
+      .hero-trust{display:flex;gap:18px;justify-content:center;margin-top:18px;flex-wrap:wrap;color:var(--mute);font-size:13px}
+      .logo-bar{display:flex;justify-content:center;align-items:center;gap:40px;flex-wrap:wrap;color:var(--dim);font-size:14px;font-weight:600}
+      .insider-card{max-width:720px;margin:0 auto;background:#fff;padding:36px 32px;border:2px solid var(--gold);box-shadow:var(--shadow-strong)}
+      .insider-grid{display:grid;grid-template-columns:1fr 1fr;gap:28px;margin-bottom:28px}
+      .insider-cta{width:100%;padding:16px;font-size:16px}
       .hm{max-width:1100px;margin:60px auto 0;background:#fff;border:1px solid var(--border-2);border-radius:18px;padding:12px;box-shadow:var(--shadow-strong);position:relative}
       .hm-bar{display:flex;gap:6px;padding:6px 4px 10px;align-items:center}
       .hm-bar .dot{width:11px;height:11px;border-radius:50%}
@@ -114,6 +121,27 @@ $launchDate = '2026-06-11T20:00:00+02:00';
         .hm-stat-n{font-size:20px}
         .hm-url{font-size:9px;padding:3px 8px}
       }
+      @media(max-width:768px){
+        .hero-sec{padding:48px 0 24px}
+        .hm{margin-top:36px;padding:8px}
+        .insider-card{padding:24px 20px}
+        .insider-grid{grid-template-columns:1fr;gap:18px;margin-bottom:22px}
+      }
+      @media(max-width:560px){
+        .hero-sec{padding:36px 0 16px}
+        .countdown-box{padding:14px 12px;margin-top:28px}
+        .countdown-box [id^="cd"]{font-size:20px !important}
+        .hero-trust{gap:10px;font-size:12px}
+        .logo-bar{gap:14px;font-size:12.5px}
+        .hm{margin-top:28px}
+        .hm-stats{gap:6px}
+        .hm-stat{padding:10px 4px}
+        .hm-stat-n{font-size:16px}
+        .hm-stat-s{display:none}
+        .hm-side{padding:6px 10px;gap:6px}
+        .hm-side-icon{width:24px;height:24px;font-size:11px}
+        .insider-cta{padding:14px;font-size:14.5px}
+      }
       /* PAIN BLOCK */
       .pain-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;max-width:1000px;margin:0 auto}
       .pain-card{background:#fff;border:1px solid var(--border);border-radius:14px;padding:22px 20px;position:relative;transition:transform .25s,box-shadow .25s}
@@ -121,7 +149,8 @@ $launchDate = '2026-06-11T20:00:00+02:00';
       .pain-x{position:absolute;top:-10px;left:20px;background:#fee2e2;color:#dc2626;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font-size:14px;font-weight:800;border:2px solid #fff;box-shadow:0 2px 8px rgba(220,38,38,.25)}
       .pain-title{font-size:15px;font-weight:700;color:var(--ink);margin:6px 0 6px}
       .pain-desc{font-size:13.5px;color:var(--mute);line-height:1.55}
-      @media(max-width:780px){.pain-grid{grid-template-columns:1fr;gap:12px}}
+      @media(max-width:980px){.pain-grid{grid-template-columns:repeat(2,1fr)}}
+      @media(max-width:680px){.pain-grid{grid-template-columns:1fr;gap:14px}.pain-card{padding:18px 16px}}
     </style>
 
     <div data-reveal data-reveal-delay="4">
@@ -235,7 +264,7 @@ $launchDate = '2026-06-11T20:00:00+02:00';
 <section style="padding:30px 0;border-top:1px solid var(--border);border-bottom:1px solid var(--border);background:#fff">
   <div class="container">
     <p data-reveal style="text-align:center;color:var(--mute);font-size:13px;font-weight:600;letter-spacing:1.5px;text-transform:uppercase;margin-bottom:24px">Ersetzt deine bisherigen Tools</p>
-    <div data-reveal data-reveal-delay="1" style="display:flex;justify-content:center;align-items:center;gap:40px;flex-wrap:wrap;color:var(--dim);font-size:14px;font-weight:600">
+    <div data-reveal data-reveal-delay="1" class="logo-bar">
       <span style="text-decoration:line-through">Kajabi</span><span style="text-decoration:line-through">Mentortools</span><span style="text-decoration:line-through">FunnelCockpit</span><span style="text-decoration:line-through">Webinaris</span><span style="text-decoration:line-through">ClickFunnels</span><span style="text-decoration:line-through">Skool</span>
     </div>
   </div>
@@ -296,8 +325,8 @@ $launchDate = '2026-06-11T20:00:00+02:00';
       <h2 data-reveal data-reveal-delay="1">Komm jetzt in den <span class="gold-grad">Maschinenraum.</span></h2>
       <p class="lead" data-reveal data-reveal-delay="2" style="margin:18px auto 0">Die Insider-Community ist der Ort, an dem Glulando geboren wird. Du bekommst die Strategien, die in 100+ aktiven Communities <strong>wirklich funktionieren</strong> — direkt aus dem Backend, nicht aus YouTube-Tutorials. <strong>Kostenlos. Bevor alle anderen es haben.</strong></p>
     </div>
-    <div data-reveal data-reveal-delay="3" class="card" style="max-width:720px;margin:0 auto;background:#fff;padding:36px 32px;border:2px solid var(--gold);box-shadow:var(--shadow-strong)">
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:28px;margin-bottom:28px">
+    <div data-reveal data-reveal-delay="3" class="card insider-card">
+      <div class="insider-grid">
         <div>
           <div style="display:flex;gap:10px;align-items:flex-start;margin-bottom:14px">
             <div style="width:32px;height:32px;border-radius:8px;background:var(--gold-bg);border:1px solid var(--gold);display:grid;place-items:center;flex-shrink:0;font-size:16px">📚</div>
@@ -331,7 +360,7 @@ $launchDate = '2026-06-11T20:00:00+02:00';
           </div>
         </div>
       </div>
-      <a href="https://community.glulando.de/register" class="btn btn-primary" style="width:100%;padding:16px;font-size:16px">🎯 Jetzt kostenlos beitreten — Platz sichern →</a>
+      <a href="https://community.glulando.de/register" class="btn btn-primary insider-cta">🎯 Jetzt kostenlos beitreten — Platz sichern →</a>
       <p style="text-align:center;color:var(--mute);font-size:12px;margin-top:14px">Über 31 Insider sind schon drin · Keine Kreditkarte · Jederzeit verlassbar</p>
     </div>
   </div>
