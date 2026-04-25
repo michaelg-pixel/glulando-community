@@ -1,34 +1,30 @@
 <?php
-$meta=['title'=>'Preise — Werden zum Launch am 11. Juni 2026 freigeschaltet','description'=>'Glulando launcht am 11. Juni 2026. Tritt der kostenlosen Insider-Community bei oder sichere dir einen Founders-Slot.','canonical'=>'https://glulando.de/preise','active'=>'pricing'];
+$meta=['title'=>'Preise — Werden zum Launch am 11. Juni 2026 freigeschaltet','description'=>'Glulando launcht am 11. Juni 2026. Tritt jetzt der kostenlosen Insider-Community bei und sei beim Launch dabei.','canonical'=>'https://glulando.de/preise','active'=>'pricing'];
 require __DIR__.'/_layout-start.php';
 ?>
 <section style="padding:80px 0 30px;position:relative;min-height:60vh;display:flex;align-items:center">
   <div class="mesh"></div>
-  <div class="container" style="position:relative;z-index:2;text-align:center;max-width:780px;margin:0 auto">
+  <div class="container" style="position:relative;z-index:2;text-align:center;max-width:720px;margin:0 auto">
     <span class="eyebrow" data-reveal><span class="dot"></span>Preise werden zum Launch freigeschaltet</span>
     <h1 data-reveal data-reveal-delay="1">Glulando launcht am <span class="gold-grad">11. Juni 2026</span>.</h1>
-    <p class="lead" data-reveal data-reveal-delay="2" style="margin:24px auto 0">Bis zum Launch gibt es <strong style="color:var(--ink)">zwei Wege</strong>, früh dabei zu sein. Wähle, was zu dir passt.</p>
+    <p class="lead" data-reveal data-reveal-delay="2" style="margin:24px auto 0">Bis dahin gibt es nur einen Weg, früh dabei zu sein: tritt jetzt der kostenlosen Insider-Community bei. Genau dort findet der Launch statt.</p>
 
-    <!-- 2 PATHS -->
-    <div class="grid grid-2" style="max-width:840px;margin:48px auto 0;gap:18px;text-align:left">
-      <div class="card" data-reveal data-reveal-delay="3" style="background:#fff">
-        <div class="chip chip-accent mb-12">⚡ Schnellstart · 30 Sek.</div>
-        <h3 style="font-size:20px;margin-bottom:8px">Kostenlose Insider-Community</h3>
-        <p style="color:var(--mute);font-size:14px;margin-bottom:16px">Tritt jetzt bei, kein Risiko. Behind-the-Scenes, KI-Coach testen, Push-Notification beim Launch.</p>
-        <ul class="checks" style="font-size:13.5px;margin-bottom:18px"><li>10 Gratis-Credits</li><li>KI-Coach 5 Nachrichten/Tag</li><li>Wöchentliche Behind-the-Scenes-Videos</li><li>Bonus für Free-Members am Launch-Tag</li></ul>
-        <a href="https://community.glulando.de/register" class="btn btn-primary" style="width:100%">Kostenlos beitreten</a>
-      </div>
-      <div class="card" data-reveal data-reveal-delay="4" style="background:linear-gradient(180deg,#fff,var(--gold-bg));border:2px solid var(--gold);position:relative">
-        <div style="position:absolute;top:-12px;right:20px;background:var(--gold);color:var(--ink);padding:5px 12px;border-radius:999px;font-size:11px;font-weight:800;letter-spacing:.3px">★ 100 SLOTS</div>
-        <div class="chip chip-gold mb-12">🏆 Lifetime · Profis</div>
-        <h3 style="font-size:20px;margin-bottom:8px">Founders-Liste sichern</h3>
-        <p style="color:var(--mute);font-size:14px;margin-bottom:16px">Beim Launch bekommst du als Erster Zugang zum einmaligen Lifetime-Deal. Limitiert auf 100 Slots.</p>
-        <ul class="checks" style="font-size:13.5px;margin-bottom:18px"><li>Bevorzugter Zugriff am 11.06.2026</li><li>Exklusiver Lifetime-Preis</li><li>Founders-Status in der Community</li><li>Treuepreise für zukünftige Module</li></ul>
-        <a href="/founders" class="btn btn-secondary" style="width:100%;border-color:var(--gold);color:#8a6a1f">Mehr zur Founders-Liste →</a>
-      </div>
+    <!-- SINGLE COMMUNITY BOX -->
+    <div data-reveal data-reveal-delay="3" class="card" style="max-width:560px;margin:48px auto 0;background:#fff;padding:36px 32px;border:2px solid var(--gold);box-shadow:var(--shadow-strong);text-align:left">
+      <div class="chip chip-gold mb-12">⚡ Kostenlos · 30 Sekunden</div>
+      <h3 style="font-size:22px;margin-bottom:10px">Tritt der Insider-Community bei</h3>
+      <p style="color:var(--mute);font-size:14.5px;margin-bottom:20px">Kein Kreditkarte. Keine Verpflichtung. Du bist beim Launch automatisch dabei.</p>
+      <ul class="checks" style="font-size:14px;margin-bottom:24px">
+        <li>Wertvolle Strategien aus 100+ Communities</li>
+        <li>Kostenlose Kurse zu KI-Coaching, Funnels & Community-Aufbau</li>
+        <li>Behind-the-Scenes-Videos vor jedem Launch</li>
+        <li>Push-Notification, sobald wir live gehen</li>
+      </ul>
+      <a href="https://community.glulando.de/register" class="btn btn-primary" style="width:100%;padding:15px;font-size:15px">Jetzt kostenlos beitreten →</a>
     </div>
 
-    <p data-reveal data-reveal-delay="4" style="margin-top:32px;font-size:13px;color:var(--mute)">Du fragst dich, was Glulando alles kann? <a href="/features" style="color:#8a6a1f;font-weight:700">Schau dir alle Features an →</a></p>
+    <p data-reveal data-reveal-delay="4" style="margin-top:32px;font-size:13px;color:var(--mute)">Du willst lieber auf den Lifetime-Deal beim Launch warten? <a href="/founders" style="color:#8a6a1f;font-weight:600;text-decoration:underline">Auf die Founders-Liste →</a></p>
+    <p data-reveal data-reveal-delay="4" style="margin-top:14px;font-size:13px;color:var(--mute)">Erst neugierig? <a href="/features" style="color:#8a6a1f;font-weight:600">Schau dir alle Features an →</a></p>
   </div>
 </section>
 <?php require __DIR__.'/_layout-end.php'; ?>
