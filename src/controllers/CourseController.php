@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando.de — Course Controller v4.2
+ * glulando.de — Course Controller v4.3
+ * v4.3: Auto-Sync mit gamification_rewards via CourseRewardSync
+ *       (Kurs mit Punkten → erscheint automatisch unter Rewards einlösbar)
  * v4.2: show() try-catch + Error-Logging + video_ids stripped (nur URL/Title)
  *       Verhindert stille 500-Fehler bei grossen Transcript-Payloads
  * v4.1: FIX show() — Response unter 'course' key + modules laden
@@ -11,6 +13,7 @@ namespace Glulando\Controllers;
 
 use Glulando\Core\Database;
 use Glulando\Core\Response;
+use Glulando\Services\CourseRewardSync;
 
 class CourseController
 {
@@ -173,13 +176,15 @@ class CourseController
         $videoIds = $input['video_ids'] ?? [];
         if (!is_array($videoIds)) $videoIds = [];
         $points = (int)($input['gamification_points'] ?? 0);
+        $thumbnail = $input['thumbnail_url'] ?? null;
+        $status = $input['status'] ?? 'draft';
 
         $courseId = $this->db->insert(
             "INSERT INTO courses (webapp_id, title, description, thumbnail_url, video_ids, access_level, category, sort_order, status, gamification_points, price, payment_provider, stripe_price_id, digistore_product_id, lemonsqueezy_variant_id, razorpay_plan_id, created_by, created_at)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())",
-            [$webapp->id, $title, $input['description'] ?? '', $input['thumbnail_url'] ?? null,
+            [$webapp->id, $title, $input['description'] ?? '', $thumbnail,
              json_encode($videoIds), $input['access_level'] ?? 'member', $input['category'] ?? null,
-             $input['sort_order'] ?? 0, $input['status'] ?? 'draft', $points,
+             $input['sort_order'] ?? 0, $status, $points,
              !empty($input['price']) ? (float)$input['price'] : null,
              $input['payment_provider'] ?? 'none', $input['stripe_price_id'] ?? null,
              $input['digistore_product_id'] ?? null, $input['lemonsqueezy_variant_id'] ?? null,
@@ -188,10 +193,13 @@ class CourseController
 
         $this->saveVideosRelational((int)$courseId, $videoIds);
 
-        if (empty(trim($input['thumbnail_url'] ?? ''))) {
+        if (empty(trim($thumbnail ?? ''))) {
             try { \Glulando\Services\CourseBoxCoverService::generateForCourse((int)$courseId); }
             catch (\Exception $e) { error_log("Auto-cover: " . $e->getMessage()); }
         }
+
+        // Auto-Sync: Kurs mit Punkten erscheint unter Rewards
+        $this->syncReward((int)$courseId, $webapp->id, $points, $title, $thumbnail, $status);
 
         Response::success(['id' => $courseId, 'title' => $title], 'Kurs erstellt.', 201);
     }
@@ -227,6 +235,22 @@ class CourseController
             $values[] = $courseId;
             $this->db->execute("UPDATE courses SET " . implode(', ', $fields) . " WHERE id = ?", $values);
         }
+
+        // Auto-Sync mit Rewards (frische DB-Werte, falls Update nur teilweise war)
+        $fresh = $this->db->queryOne(
+            "SELECT title, gamification_points, thumbnail_url, status FROM courses WHERE id = ?",
+            [$courseId]
+        );
+        if ($fresh) {
+            $this->syncReward(
+                $courseId, $webapp->id,
+                (int)($fresh->gamification_points ?? 0),
+                $fresh->title ?? '',
+                $fresh->thumbnail_url ?? null,
+                $fresh->status ?? 'draft'
+            );
+        }
+
         Response::success(null, 'Kurs aktualisiert.');
     }
 
@@ -239,6 +263,9 @@ class CourseController
         $courseId = (int)($params['id'] ?? 0);
         $course = $this->db->queryOne("SELECT id FROM courses WHERE id = ? AND webapp_id = ?", [$courseId, $webapp->id]);
         if (!$course) { Response::error('Kurs nicht gefunden.', 404); return; }
+
+        // Reward deaktivieren BEVOR Kurs geloescht wird (Redemption-Historie bleibt erhalten)
+        $this->syncReward($courseId, $webapp->id, 0, '', null, 'draft');
 
         $this->db->execute("DELETE FROM course_videos WHERE course_id = ?", [$courseId]);
         $this->db->execute("DELETE FROM course_progress WHERE course_id = ?", [$courseId]);
@@ -299,6 +326,21 @@ class CourseController
     }
 
     // ========== HELPERS ==========
+
+    /**
+     * Synchronisiert Kurs mit gamification_rewards.
+     * Reward nur aktiv wenn points > 0 UND status = 'published'.
+     * Fehler werden geloggt aber brechen den Save nicht ab.
+     */
+    private function syncReward(int $courseId, int $webappId, int $points, string $title, ?string $thumbnail, string $status): void
+    {
+        try {
+            $effectivePoints = ($points > 0 && $status === 'published') ? $points : 0;
+            CourseRewardSync::sync($webappId, $courseId, $effectivePoints, $title, $thumbnail);
+        } catch (\Throwable $e) {
+            error_log('[CourseController::syncReward] ' . $e->getMessage());
+        }
+    }
 
     private function saveVideosRelational(int $courseId, array $videos): void
     {
