@@ -1,10 +1,10 @@
 <?php
 /**
- * glulando.de — Community AutoPost Controller v7.0
- * v7.0: + cronAutoPost() static method for cron runner
- *        + Kurs/Produkt-Integration mit Links (Digistore24 / interne Kursseite)
- *        + linked_type/linked_id in posts bei Kursempfehlung
- *        + is_ai_generated Flag
+ * glulando.de — Community AutoPost Controller v7.1
+ * v7.1: + Polls (KI darf Umfragen erzeugen → metadata.poll)
+ *        + Challenges aktiviert (forceTrackChallenge nach Insert)
+ *        + Punkte statt Credits in KI-Prompt
+ * v7.0: cronAutoPost() + Kurs/Produkt-Integration mit Links
  */
 
 namespace Glulando\Controllers;
@@ -12,6 +12,7 @@ namespace Glulando\Controllers;
 use Glulando\Core\Database;
 use Glulando\Core\Response;
 use Glulando\Services\AiService;
+use Glulando\Services\ChallengeEvaluatorService;
 
 class CommunityAutoPostController
 {
@@ -160,31 +161,22 @@ class CommunityAutoPostController
             "SELECT webapp_id, autopost_days, autopost_time, autopost_time_end, autopost_last_run
              FROM community_ai_config WHERE autopost_enabled = 1"
         );
-        $today = (int)date('N'); // 1=Mo .. 7=So
-        $now   = date('H:i');
-        $count = 0;
-
+        $today = (int)date('N'); $now = date('H:i'); $count = 0;
         foreach ($configs as $row) {
             $wid = (int)$row->webapp_id;
             $days = array_map('intval', explode(',', $row->autopost_days ?: '1,3,5'));
             if (!in_array($today, $days)) continue;
-
             $tStart = $row->autopost_time ?: '09:00';
             $tEnd   = $row->autopost_time_end ?: '20:00';
             if ($now < $tStart || $now > $tEnd) continue;
-
-            // Heute schon gepostet?
             if ($row->autopost_last_run && date('Y-m-d', strtotime($row->autopost_last_run)) === date('Y-m-d')) continue;
-
             try {
                 $ctrl = new self();
                 $cfg = $db->queryOne("SELECT * FROM community_ai_config WHERE webapp_id = ?", [$wid]);
                 $result = $ctrl->generatePostContent($wid, $cfg);
                 if (!$result) continue;
-
                 $userId = $ctrl->getAdminUserId($wid);
                 if (!$userId) continue;
-
                 $ctrl->insertPost($wid, $userId, $result);
                 $db->execute("UPDATE community_ai_config SET autopost_last_run = NOW() WHERE webapp_id = ?", [$wid]);
                 $count++;
@@ -195,7 +187,7 @@ class CommunityAutoPostController
         return $count;
     }
 
-    /* ═══ Post-Generierung mit Kurs/Produkt-Integration ═══ */
+    /* ═══ Post-Generierung ═══ */
 
     private function generatePostContent(int $wid, ?object $cfg, string $topic = ''): ?array
     {
@@ -209,9 +201,11 @@ class CommunityAutoPostController
         );
         $coachName = trim(($adminRow->first_name ?? '') ?: ($adminRow->name ?? 'Coach'));
 
-        $useCourses  = (int)($cfg?->autopost_use_courses ?? 0);
-        $useProducts = (int)($cfg?->autopost_use_products ?? 0);
-        $courseBlock  = ($useCourses || $useProducts) ? $this->buildCourseBlock($wid, $useCourses, $useProducts) : '';
+        $useCourses    = (int)($cfg?->autopost_use_courses ?? 0);
+        $useProducts   = (int)($cfg?->autopost_use_products ?? 0);
+        $allowPolls    = (int)($cfg?->autopost_allow_polls ?? 0);
+        $allowChall    = (int)($cfg?->autopost_allow_challenges ?? 0);
+        $courseBlock   = ($useCourses || $useProducts) ? $this->buildCourseBlock($wid, $useCourses, $useProducts) : '';
 
         $sys  = "Du bist {$coachName}, Coach dieser Community. Schreibe einen authentischen Community-Post auf Deutsch.";
         $sys .= "\n\nKAMPAGNEN-MODUS: {$campDesc}";
@@ -220,23 +214,47 @@ class CommunityAutoPostController
         if ($courseBlock) $sys .= "\n\n{$courseBlock}";
         $sys .= "\n\nREGELN: Max 800 Zeichen. Keine Aufzaehlungen. Max 2 Emojis. Duzen. Optional CTA oder Frage am Ende. NUR Post-Text, keine Ueberschrift, kein Label.";
         if ($courseBlock) {
-            $sys .= "\nWenn du einen Kurs oder ein Produkt empfiehlst, baue den EXAKTEN Link natuerlich in den Text ein. Nicht jeder Post muss ein Produkt empfehlen — nur wenn es zum Thema passt.";
-            $sys .= "\nSchreibe am ENDE des Posts eine separate Zeile: KURS_ID:123 (die tatsaechliche ID des empfohlenen Kurses). Wenn kein Kurs empfohlen wird: KURS_ID:0";
+            $sys .= "\nWenn du einen Kurs/Produkt empfiehlst, baue den EXAKTEN Link natuerlich in den Text ein. Nicht jeder Post muss empfehlen.";
+            $sys .= "\nSchreibe am ENDE: KURS_ID:123 (oder KURS_ID:0)";
+        }
+        if ($allowPolls) {
+            $sys .= "\n\nUMFRAGEN ERLAUBT: Du darfst gelegentlich (max. 1 von 4 Posts) eine Umfrage einbauen. Format am ENDE des Posts:\nPOLL:Frage hier?|Option 1|Option 2|Option 3";
+            $sys .= "\nMax 4 Optionen. Wenn keine Umfrage: POLL:0";
+        }
+        if ($allowChall) {
+            $cw = (int)($cfg?->autopost_challenge_credits ?? 5);
+            $sys .= "\n\nCHALLENGES ERLAUBT: Du darfst gelegentlich (max. 1 von 5 Posts) eine Mini-Challenge erstellen.";
+            $sys .= "\nFordere zur Teilnahme im Kommentarbereich auf (z.B. 'Schreibt eure beste X in die Kommentare'). Sieger erhalten {$cw} Punkte fuer Kurse, Deadline 5 Tage. Erwaehne die Punkte natuerlich im Text.";
+            $sys .= "\nAm ENDE schreiben: CHALLENGE:1 (oder CHALLENGE:0 wenn keine)";
         }
 
         try {
             $ai     = new AiService();
             $model  = $ai->resolveModel($wid, 'coaching');
-            $result = $ai->chat($sys, [['role' => 'user', 'content' => 'Schreibe den Post.']], $model, $wid, 0.85, 400);
+            $result = $ai->chat($sys, [['role' => 'user', 'content' => 'Schreibe den Post.']], $model, $wid, 0.85, 500);
             $text   = trim($result['content'] ?? '');
             if (!$text) return null;
 
-            $courseId = null;
+            $courseId = null; $poll = null; $isChall = false;
             if (preg_match('/KURS_ID:(\d+)/i', $text, $m)) {
                 $courseId = (int)$m[1] ?: null;
                 $text = trim(preg_replace('/\n?KURS_ID:\d+/i', '', $text));
             }
-            return ['content' => $text, 'course_id' => $courseId];
+            if (preg_match('/POLL:(.+)/i', $text, $m)) {
+                $raw = trim($m[1]);
+                if ($raw !== '0' && strpos($raw, '|') !== false) {
+                    $parts = array_map('trim', explode('|', $raw));
+                    $q = array_shift($parts);
+                    $opts = array_slice(array_filter($parts), 0, 4);
+                    if ($q && count($opts) >= 2) $poll = ['question' => $q, 'options' => array_values($opts), 'votes' => []];
+                }
+                $text = trim(preg_replace('/\n?POLL:.+/i', '', $text));
+            }
+            if (preg_match('/CHALLENGE:(\d)/i', $text, $m)) {
+                $isChall = ((int)$m[1] === 1);
+                $text = trim(preg_replace('/\n?CHALLENGE:\d/i', '', $text));
+            }
+            return ['content' => $text, 'course_id' => $courseId, 'poll' => $poll, 'is_challenge' => $isChall];
         } catch (\Throwable $e) {
             error_log("[AutoPost] AI Error wid={$wid}: " . $e->getMessage());
             return null;
@@ -294,11 +312,18 @@ class CommunityAutoPostController
     {
         $linkedType = $result['course_id'] ? 'course' : null;
         $linkedId   = $result['course_id'] ?: null;
-        return $this->db->insert(
-            "INSERT INTO posts (webapp_id, user_id, content, media_url, media_type, likes_count, comments_count, is_pinned, is_ai_generated, linked_type, linked_id, created_at, last_activity_at)
-             VALUES (?,?,?,NULL,'none',0,0,0,1,?,?,NOW(),NOW())",
-            [$wid, $userId, $result['content'], $linkedType, $linkedId]
+        $metadata = ['type' => 'autopost'];
+        if (!empty($result['poll'])) $metadata['poll'] = $result['poll'];
+        $postId = $this->db->insert(
+            "INSERT INTO posts (webapp_id, user_id, content, media_url, media_type, likes_count, comments_count, is_pinned, is_ai_generated, linked_type, linked_id, metadata, created_at, last_activity_at)
+             VALUES (?,?,?,NULL,'none',0,0,0,1,?,?,?,NOW(),NOW())",
+            [$wid, $userId, $result['content'], $linkedType, $linkedId, json_encode($metadata)]
         );
+        if (!empty($result['is_challenge']) && $postId) {
+            try { ChallengeEvaluatorService::forceTrackChallenge($wid, $postId); }
+            catch (\Throwable $e) { error_log("[AutoPost] Challenge track: " . $e->getMessage()); }
+        }
+        return (int)$postId;
     }
 
     private function getAdminUserId(int $wid): int
