@@ -1,5 +1,6 @@
 /**
- * glulando — Admin Community AI v1.7.3
+ * glulando — Admin Community AI v1.7.4
+ * v1.7.4: Fake-Members + KI-Experten-Team Kacheln linken zu /admin/community-autopost (Sub-Sektionen dort)
  * v1.7.3: Autopost-Kachel linkt jetzt korrekt zu /admin/community-autopost (nicht contentflow)
  * v1.7.2: Credit-UI komplett entfernt (Flat-Abo + BYOK)
  * v1.7.1: BUGFIX _caiFmtDate Invalid-Date + Lock-Logic
@@ -50,10 +51,10 @@ Router.add('/admin/community-ai', async function PageAdminCommunityAi(_, el) {
          href:'/admin/community-autopost', feat:null},
         {icon:'👥',title:'Fake-Members',on:!!c.fake_members_enabled,
          info: `${c.fake_members_count||0} virtuelle Mitglieder`,
-         href:'/admin/fake-members', feat:null},
+         href:'/admin/community-autopost', feat:null},
         {icon:'🎓',title:'KI-Experten-Team',on:!!c.coaching_army_mode,
          info: `${c.coaching_army_agents_per_post||0} Agenten pro Post`,
-         href:'/admin/expert-team', feat:null},
+         href:'/admin/community-autopost', feat:null},
         {icon:'🎯',title:'GC-Autopilot',on:!!c.gc_autopilot_enabled,
          info: `Max ${c.gc_autopilot_max_per_week||0} Sitzungen/Woche`,
          href:'/admin/group-coaching', feat:'group_coaching'},
