@@ -1,10 +1,12 @@
 <?php
 /**
- * Marketing Layout Start v3.0 — Mega Menu links → /features/{slug}
+ * Marketing Layout Start v3.1 — Pre-Launch: Header-CTA → Free Community
+ * v3.1: "Kostenlos testen" → community.glulando.de/register, JSON-LD price entfernt
+ * v3.0: Mega Menu links → /features/{slug}
  */
 $meta = $meta ?? [];
 $title = htmlspecialchars($meta['title'] ?? 'Glulando — KI-Community-Plattform für Coaches & Online-Unternehmer');
-$desc  = htmlspecialchars($meta['description'] ?? 'Baue deine eigene KI-Community mit Kursen, Webinaren und Funnels. Eigene Marke, eigener KI-Coach, in unter 7 Minuten live. Ab 69€/Monat.');
+$desc  = htmlspecialchars($meta['description'] ?? 'Baue deine eigene KI-Community mit Kursen, Webinaren und Funnels. Eigene Marke, eigener KI-Coach, in unter 7 Minuten live. Launch am 11. Juni 2026 — tritt jetzt der Insider-Community kostenlos bei.');
 $canonical = htmlspecialchars($meta['canonical'] ?? 'https://glulando.de/');
 $ogImage = htmlspecialchars($meta['og_image'] ?? 'https://glulando.de/assets/og-image.png');
 $activeNav = $meta['active'] ?? 'home';
@@ -26,7 +28,7 @@ $activeNav = $meta['active'] ?? 'home';
 <meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="#ffffff">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23e8c97a'/%3E%3Ctext x='32' y='44' font-family='system-ui' font-size='34' font-weight='900' fill='%230f0f0f' text-anchor='middle'%3Eg%3C/text%3E%3C/svg%3E">
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Glulando","operatingSystem":"Web","applicationCategory":"BusinessApplication","offers":{"@type":"Offer","price":"69","priceCurrency":"EUR"}}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Glulando","operatingSystem":"Web","applicationCategory":"BusinessApplication"}</script>
 <style>
 *,*::before,*::after{margin:0;padding:0;box-sizing:border-box}
 :root{--bg:#fff;--bg-2:#fafaf7;--surface:#f7f5f0;--surface-2:#fdfcf9;--ink:#0f0f0f;--ink-2:#1a1a1a;--mute:#666;--dim:#999;--gold:#e8c97a;--gold-2:#d4b766;--gold-bg:#fdf8ec;--gold-bg-strong:#f9eecf;--accent:#1a8c63;--warn:#c87a1a;--border:#ececea;--border-2:#dad8d2;--border-strong:#bfbcb2;--r:14px;--r-sm:8px;--shadow:0 12px 40px -12px rgba(15,15,15,.08);--shadow-strong:0 24px 60px -16px rgba(15,15,15,.18)}
@@ -178,7 +180,7 @@ ul.checks li::before{content:"✓";flex-shrink:0;width:18px;height:18px;border-r
     </div>
     <div class="nav-cta">
       <a href="https://app.glulando.de/login" class="btn btn-ghost">Login</a>
-      <a href="https://app.glulando.de/signup?plan=starter" class="btn btn-primary" style="padding:10px 18px;font-size:14px">Kostenlos testen</a>
+      <a href="https://community.glulando.de/register" class="btn btn-primary" style="padding:10px 18px;font-size:14px">Kostenlos beitreten</a>
       <button class="nav-toggle" id="navToggle" aria-label="Menü"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg></button>
     </div>
   </div>
