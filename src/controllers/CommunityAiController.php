@@ -1,6 +1,9 @@
 <?php
 /**
- * glulando.de — Community AI Controller v2.4
+ * glulando.de — Community AI Controller v2.5
+ * v2.5: COMPLIANCE — is_ai_reply=1 wird jetzt beim INSERT von KI-Kommentaren gesetzt
+ *       Vorher wurden KI-Antworten als "normale" Comments gespeichert → unsichtbar fuer Label-System
+ *       EU AI Act Art. 50 Compliance
  * v2.4: + sales_replies_enabled/rate_limit/cooldown in $fields fuer Inline-Toggle auf /admin/community-ai
  * v2.3: + expert_tone Feld (friendly/professional/direct) in get/saveConfig
  * v2.2: + Kurs-Empfehlungen in Auto-Replies via CourseRecommendationContext
@@ -58,12 +61,10 @@ class CommunityAiController
         $input = json_decode(file_get_contents('php://input'), true) ?: [];
         $input['enabled'] = 1;
 
-        // v2.3: expert_tone validieren
         if (isset($input['expert_tone']) && !in_array($input['expert_tone'], self::VALID_EXPERT_TONES, true)) {
             unset($input['expert_tone']);
         }
 
-        // v2.4: sales_replies_enabled/rate_limit normalisieren
         if (isset($input['sales_replies_enabled'])) $input['sales_replies_enabled'] = $input['sales_replies_enabled'] ? 1 : 0;
         if (isset($input['sales_user_rate_limit_7d'])) $input['sales_user_rate_limit_7d'] = max(0, min(50, (int)$input['sales_user_rate_limit_7d']));
         if (isset($input['sales_post_cooldown_minutes'])) $input['sales_post_cooldown_minutes'] = max(0, min(1440, (int)$input['sales_post_cooldown_minutes']));
@@ -145,7 +146,11 @@ class CommunityAiController
         $reply = self::buildAiReply($webapp->id, (int)$comment->post_id, $comment->post_content, $comment->content, $displayName, (int)$comment->user_id);
         if (!$reply) { Response::error('KI nicht verfuegbar.', 503); return; }
         $adminId = self::getAdminId($webapp->id) ?? $user->sub;
-        $newId = $this->db->insert("INSERT INTO comments (post_id, user_id, parent_id, content, created_at) VALUES (?, ?, ?, ?, NOW())", [$comment->post_id, $adminId, $commentId, $reply]);
+        // v2.5: is_ai_reply=1 fuer EU AI Act Art. 50 Label-System
+        $newId = $this->db->insert(
+            "INSERT INTO comments (post_id, user_id, parent_id, content, is_ai_reply, created_at) VALUES (?, ?, ?, ?, 1, NOW())",
+            [$comment->post_id, $adminId, $commentId, $reply]
+        );
         $this->db->execute("UPDATE posts SET comments_count = comments_count + 1 WHERE id = ?", [$comment->post_id]);
         SpaceCreditHelper::chargeIfNeeded($webapp->id, (int)$comment->post_id, 'community_ai_comment', "KI-Antwort #{$commentId}");
         $isPaid = SpaceCreditHelper::isPaidSpace((int)$comment->post_id);
@@ -163,7 +168,11 @@ class CommunityAiController
         $comment = $this->buildAiComment($post, $webapp->id, $postId);
         if (!$comment) Response::error('KI konnte nicht generieren.', 500);
         $commenterId = self::getAdminId($webapp->id) ?? $user->sub;
-        $this->db->insert("INSERT INTO comments (post_id, user_id, content, created_at) VALUES (?, ?, ?, NOW())", [$postId, $commenterId, $comment]);
+        // v2.5: is_ai_reply=1 fuer EU AI Act Art. 50 Label-System
+        $this->db->insert(
+            "INSERT INTO comments (post_id, user_id, content, is_ai_reply, created_at) VALUES (?, ?, ?, 1, NOW())",
+            [$postId, $commenterId, $comment]
+        );
         $this->db->execute("UPDATE posts SET comments_count = comments_count + 1, ai_commented = 1 WHERE id = ?", [$postId]);
         SpaceCreditHelper::chargeIfNeeded($webapp->id, $postId, 'community_ai_comment', "KI-Kommentar Post #{$postId}");
         Response::success(['comment'=>$comment,'post_id'=>$postId]);
@@ -309,5 +318,5 @@ class CommunityAiController
     }
 
     private function auth(): object { $u = $GLOBALS['auth_user'] ?? null; if (!$u) { Response::error('Nicht autorisiert', 401); exit; } return $u; }
-    private function webapp(object $user): object { $w = Database::getInstance()->queryOne("SELECT w.id FROM webapps w JOIN users u ON u.tenant_id = w.tenant_id WHERE u.id = ? AND w.status = 'active' LIMIT 1", [$user->sub]); if (!$w) { Response::error('Keine WebApp.', 404); exit; } return $w; }
+    private function webapp(object $user): object { $w = Database::getInstance()->queryOne("SELECT w.id FROM webapps w JOIN users u ON u.tenant_id = u.tenant_id WHERE u.id = ? AND w.status = 'active' LIMIT 1", [$user->sub]); if (!$w) { Response::error('Keine WebApp.', 404); exit; } return $w; }
 }
