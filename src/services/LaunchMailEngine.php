@@ -1,9 +1,10 @@
 <?php
 /**
- * glulando.de — Launch Mail Engine v1.1
+ * glulando.de — Launch Mail Engine v1.2
+ * v1.2: + Globale Cross-Launch-Bremse: max 3 Launch-Mails pro User in 14 Tagen
+ *        ueber alle Launches hinweg. Schuetzt vor Mail-Muedigkeit bei
+ *        ueberlappenden Launches.
  * v1.1: wrapBody() liefert volles Glulando-Email-Design (Header + Box + CTA).
- *       Legal-Footer (Impressum/Datenschutz/Abmelden) wird automatisch von
- *       MailService::ensureLegalFooter() vor dem Versand angehaengt.
  * v1.0: Initial release.
  *
  * KI-getriebene, verhaltensbasierte Launch-Mails.
@@ -11,7 +12,11 @@
  *
  * Cron: stuendlich via cli/cron-hourly.php -> runLaunchMailEngine()
  *
- * Anti-Spam: max 1 Mail / 36h pro User pro Launch, max 5 total, Quiet 22-08.
+ * Anti-Spam (3-stufig):
+ *   1) max 1 Mail / 36h pro User pro Launch
+ *   2) max 5 Mails total pro User pro Launch
+ *   3) max 3 Mails / 14 Tage pro User ueber ALLE Launches (v1.2)
+ *   + Quiet Hours 22-08
  */
 
 namespace Glulando\Services;
@@ -22,6 +27,7 @@ class LaunchMailEngine
 {
     private const MAX_MAILS_PER_USER = 5;
     private const COOLDOWN_HOURS = 36;
+    private const GLOBAL_MAX_PER_14D = 3;  // v1.2: Cross-Launch-Bremse
     private const QUIET_START = 22;
     private const QUIET_END = 8;
     private const BATCH_SIZE = 30;
@@ -162,18 +168,36 @@ class LaunchMailEngine
         return $l;
     }
 
+    /**
+     * v1.2: 3-stufige Anti-Spam-Pruefung.
+     * Stufe 1+2: Pro Launch (max 5, Cooldown 36h).
+     * Stufe 3:   Global ueber alle Launches (max 3 in 14 Tagen).
+     */
     private function shouldSendNow(int $launchId, int $userId): array
     {
+        // Stufe 1+2: Pro Launch
         $row = $this->db->queryOne(
             "SELECT COUNT(*) AS total, MAX(sent_at) AS last_at
              FROM launch_mail_log WHERE launch_id=? AND user_id=?",
             [$launchId, $userId]
         );
         $total = (int)($row->total ?? 0);
-        if ($total >= self::MAX_MAILS_PER_USER) return ['ok' => false, 'reason' => 'max_reached'];
+        if ($total >= self::MAX_MAILS_PER_USER) return ['ok' => false, 'reason' => 'launch_max_reached'];
         if ($row->last_at && (time() - strtotime($row->last_at)) < self::COOLDOWN_HOURS * 3600) {
-            return ['ok' => false, 'reason' => 'cooldown'];
+            return ['ok' => false, 'reason' => 'launch_cooldown'];
         }
+
+        // Stufe 3: Global ueber ALLE Launches (Cross-Launch-Bremse)
+        $globalRow = $this->db->queryOne(
+            "SELECT COUNT(*) AS cnt FROM launch_mail_log
+             WHERE user_id = ? AND sent_at > DATE_SUB(NOW(), INTERVAL 14 DAY)",
+            [$userId]
+        );
+        $globalCount = (int)($globalRow->cnt ?? 0);
+        if ($globalCount >= self::GLOBAL_MAX_PER_14D) {
+            return ['ok' => false, 'reason' => 'global_14d_max'];
+        }
+
         return ['ok' => true];
     }
 
@@ -263,11 +287,6 @@ class LaunchMailEngine
         ];
     }
 
-    /**
-     * v1.1: Volles Glulando-Email-Design (identisch zu MailService::buildEmailHtml).
-     * Legal-Footer (Impressum, Datenschutz, Abmelden) wird automatisch von
-     * MailService::send() -> ensureLegalFooter() angehaengt.
-     */
     private function wrapBody(string $headline, string $body, string $ctaUrl): string
     {
         $ctaBlock = '';
@@ -300,7 +319,6 @@ class LaunchMailEngine
 </body></html>";
     }
 
-    /** Wird vom Stripe/Digistore-Webhook aufgerufen, wenn ein Kauf einem Launch zuzuordnen ist. */
     public static function recordPurchase(int $launchId, ?int $userId, string $email, int $amountCents, string $source, string $externalId = ''): bool
     {
         $db = Database::getInstance();
