@@ -93,16 +93,17 @@ function fcard($slug,$icon,$title,$desc,$status='live',$badges=[]){
       fcard('smartcrm','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg>','SmartCRM','Pipeline mit KI-Lead-Scoring, Behavioral Intelligence, Email- & WhatsApp-Follow-up.','live');
       fcard('evergreen-webinare','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>','Evergreen-Webinare','3 rechtssichere Modi: Aufzeichnung · Just-in-Time · Live-ähnlich. Mit Chat-Plan, Replay-Page.','live',['DSGVO','Replay']);
       fcard('contentflow','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>','ContentFlow','KI generiert 10–30 Content-Ideen, Captions, Hashtags, Repurposing-Pakete pro Plattform.','plan');
-      fcard('affiliate-programm','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M16 8l-8 8M8 8l8 8"/></svg>','Affiliate-Programm','30% Provision, First-ID-Tracking (kein Last-Cookie), automatische Auszahlung via Digistore24.','live',['30%','Lifetime']);
+      fcard('affiliate-programm','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-with="2"><circle cx="12" cy="12" r="10"/><path d="M16 8l-8 8M8 8l8 8"/></svg>','Affiliate-Programm','30% Provision, First-ID-Tracking (kein Last-Cookie), automatische Auszahlung via Digistore24.','live',['30%','Lifetime']);
       ?>
     </div>
   </div>
 </section>
 
+<!-- LAUNCH-ROADMAP — synchronisiert mit /partner -->
 <section style="padding:70px 0">
   <div class="container">
     <div class="text-center mb-60" style="max-width:740px;margin:0 auto 50px">
-      <span class="chip chip-gold mb-12" data-reveal>Roadmap</span>
+      <span class="chip chip-gold mb-12" data-reveal>Launch-Kalender</span>
       <h2 data-reveal data-reveal-delay="1">8 Launches. Alle 3 Monate.</h2>
       <p class="lead" data-reveal data-reveal-delay="2" style="margin:18px auto 0">Plattform launcht am 11. Juni 2026. Danach alle 3 Monate ein neuer Modul-Launch.</p>
     </div>
@@ -110,21 +111,67 @@ function fcard($slug,$icon,$title,$desc,$status='live',$badges=[]){
       <div style="position:absolute;left:24px;top:8px;bottom:8px;width:2px;background:linear-gradient(to bottom,var(--gold),var(--border));border-radius:2px"></div>
       <?php
       $launches = [
-        ['11.06.2026','Launch #1 — Genesis','live','Community + KI-Coach + Video-Kurse + Onboarding-Flow + Support-System + Tagesanalyse + KI-Experten + Affiliate-System + Gamification-Basis'],
-        ['11.09.2026','Launch #2 — Sales & Video','soon','VSL-Builder mit KI · Webinare mit KI-Chatbot'],
-        ['11.12.2026','Launch #3 — Builder Suite','plan','Landing-Page-Builder 2.0 · Funnel-Builder 3.0'],
-        ['11.03.2027','Launch #4 — Voice & Content','plan','KI-Telefonie · ContentFlow'],
-        ['11.06.2027','Launch #5 — Coaching Power','plan','1:1-Coaching · Gruppen-Coaching mit Voice-Clone · Buddy-System'],
-        ['11.09.2027','Launch #6 — Autopilot','plan','KI-Avatar Studio · Auto-Pilot Mode · Voice-Clone-System'],
-        ['11.12.2027','Launch #7 — Growth Engine','plan','Done-For-You Funnel AI · Push-Nachrichten-System · Launch-Content-System'],
-        ['11.03.2028','Launch #8 — Finale','plan','Webinar Reels-Autopilot · Member-Landing-Pages'],
+        ['11.06.2026','Launch #1 — Genesis','live',[
+          'Community mit KI-Coach-Unterstützung',
+          'KI-Coach, der 24/7 deine Produkte verkauft',
+          'Video-Kurse erstellen mit KI',
+          'Onboarding-Flow',
+          'Support-System mit KI — arbeitet 24/7 für dich',
+          'Tägliche Analyse, was in deiner Community passiert',
+          'Tägliche Push-Nachrichten für dich und deine Members',
+          'KI-Experten mit deinem Wissen',
+          'Unlimitierte KI-Communities erstellen',
+          'Analytics',
+          'Gamification & internes Empfehlungsprogramm',
+          'Lifetime-Zugang statt Abo',
+        ]],
+        ['11.09.2026','Launch #2 — Sales & Video','soon',[
+          'VSL-Builder mit KI — in 5 Minuten fertiger VSL',
+          'Webinare mit KI plus KI-Chatbot',
+        ]],
+        ['11.12.2026','Launch #3 — Builder Suite','plan',[
+          'Landing-Page-Builder mit KI-Funktionen',
+          'Funnel-Builder 3.0 mit vielen KI-Funktionen',
+        ]],
+        ['11.03.2027','Launch #4 — Voice & Content','plan',[
+          'KI-Telefonie',
+          'ContentFlow',
+        ]],
+        ['11.06.2027','Launch #5 — Coaching Power','plan',[
+          '1:1-Coaching',
+          'Gruppen-Coaching mit KI & Voice-Cloning',
+          'Buddy-System',
+        ]],
+        ['11.09.2027','Launch #6 — Autopilot','plan',[
+          'KI-Avatar Studio',
+          'Auto-Pilot Mode',
+          'Coach-Voice-Clone-System',
+          'Premium-Coach-Profil',
+        ]],
+        ['11.12.2027','Launch #7 — Growth Engine','plan',[
+          'Done-For-You Funnel AI',
+          'Affiliate-System',
+          'Push-Nachrichten KI-System',
+          'Launch-Content-System',
+        ]],
+        ['11.03.2028','Launch #8 — Finale','plan',[
+          'Webinar Reels-Autopilot',
+          'Member-Landing-Pages',
+        ]],
       ];
       foreach($launches as $i=>$l): $st=$l[2]; $stLabel=['live'=>'Live','soon'=>'In 3 Mo','plan'=>'Geplant'][$st]; ?>
       <div style="position:relative;padding-left:60px;padding-bottom:32px">
         <div style="position:absolute;left:14px;top:4px;width:22px;height:22px;border-radius:50%;background:#fff;border:3px solid var(--gold);box-shadow:0 0 0 4px <?= $st==='live'?'rgba(232,201,122,.35)':'transparent' ?>"></div>
-        <div style="display:flex;gap:10px;align-items:center;margin-bottom:6px;flex-wrap:wrap"><span style="font-size:12.5px;color:var(--mute);font-weight:600;letter-spacing:.5px"><?= $l[0] ?></span><span class="status <?= $st ?>"><?= $stLabel ?></span></div>
-        <h3 style="font-size:17px;margin-bottom:6px"><?= $l[1] ?></h3>
-        <p style="color:var(--mute);font-size:14px;line-height:1.6"><?= $l[3] ?></p>
+        <div style="display:flex;gap:10px;align-items:center;margin-bottom:6px;flex-wrap:wrap">
+          <span style="font-size:12.5px;color:var(--mute);font-weight:600;letter-spacing:.5px"><?= $l[0] ?></span>
+          <span class="status <?= $st ?>"><?= $stLabel ?></span>
+        </div>
+        <h3 style="font-size:17px;margin-bottom:10px"><?= $l[1] ?></h3>
+        <ul style="list-style:none;display:flex;flex-direction:column;gap:6px;margin:0;padding:0">
+          <?php foreach($l[3] as $item): ?>
+          <li style="display:flex;gap:8px;align-items:flex-start;font-size:13.5px;color:var(--mute);line-height:1.55"><span style="color:var(--gold-2);flex-shrink:0;font-weight:900;margin-top:1px">›</span><span><?= htmlspecialchars($item) ?></span></li>
+          <?php endforeach; ?>
+        </ul>
       </div>
       <?php endforeach; ?>
     </div>
