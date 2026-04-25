@@ -1,5 +1,6 @@
 /**
- * glulando — admin-course-editor-v2.js v2.1
+ * glulando — admin-course-editor-v2.js v2.2
+ * v2.2: Hinweis-Text unter Gamification-Punkte (Auto-Reward-Verknuepfung)
  * v2.1: Zugangslevel-Select entfernt — wird automatisch aus Preis abgeleitet
  *       (Preis > 0 → premium, sonst → member). UI dadurch schlanker.
  * v2.0: UMBAU — Laedt Module aus course_modules/course_videos via API
@@ -111,8 +112,13 @@ async function openCourseEditor(courseId, courseData, onSave) {
             <div class="form-group"><label class="form-label">Kategorie</label>
                 <input class="form-input" id="ce2-category" value="${H.esc(state.category)}" placeholder="z.B. Marketing, KI"></div>
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
-                <div class="form-group"><label class="form-label">🏆 Gamification-Punkte</label>
-                    <input class="form-input" type="number" id="ce2-points" value="${state.gamification_points}" min="0" max="10000" step="5"></div>
+                <div class="form-group">
+                    <label class="form-label">🏆 Gamification-Punkte</label>
+                    <input class="form-input" type="number" id="ce2-points" value="${state.gamification_points}" min="0" max="10000" step="5">
+                    <div style="font-size:11px;color:var(--text-secondary);margin-top:4px;line-height:1.4;">
+                        💡 Bei <strong>&gt; 0</strong> + Status „Veröffentlicht" erscheint dieser Kurs automatisch in der Community unter <strong>Rewards</strong> einlösbar.
+                    </div>
+                </div>
                 <div class="form-group"><label class="form-label">Status</label>
                     <select class="form-select" id="ce2-status">
                         <option value="draft" ${state.status==='draft'?'selected':''}>📝 Entwurf</option>
