@@ -1,9 +1,10 @@
 <?php
 /**
- * glulando.de — ChallengeEvaluatorService v1.2
- * v1.2: FIX — awardCredits nutzt korrekte CreditService-Methoden
- *        (deduct vom Admin-Pool + add zum User)
- * v1.1: Push-URL /post/{id}, alle Teilnehmer benachrichtigen
+ * glulando.de — ChallengeEvaluatorService v2.0
+ * v2.0: Punkte statt Credits (gamification_points statt user_credits)
+ *        + forceTrackChallenge() für direkten Aufruf aus AutoPost
+ *        + Push-Texte: "Credits" → "Punkte für Kurse"
+ * v1.2: Credit-Vergabe (alte Logik)
  */
 
 namespace Glulando\Services;
@@ -49,18 +50,10 @@ class ChallengeEvaluatorService
             return true;
         }
 
-        $adminId = $this->getAdminId($ch->webapp_id);
-        if (!$adminId) return false;
         $weeklySpent = $this->getWeeklySpent($ch->webapp_id);
         $weeklyBudget = $this->getWeeklyBudget($ch->webapp_id);
         if ($weeklySpent >= $weeklyBudget) {
             $this->db->execute("UPDATE community_challenges SET status = 'completed', evaluation_result = 'Budget aufgebraucht', evaluated_at = NOW() WHERE id = ?", [$ch->id]);
-            return true;
-        }
-
-        $balance = $this->getWebappBalance($ch->webapp_id);
-        if ($balance < $ch->credits_winner) {
-            $this->db->execute("UPDATE community_challenges SET status = 'completed', evaluation_result = 'Admin-Credits nicht ausreichend', evaluated_at = NOW() WHERE id = ?", [$ch->id]);
             return true;
         }
 
@@ -73,23 +66,23 @@ class ChallengeEvaluatorService
 
         foreach ($ranking as $i => $entry) {
             if ($i >= $maxParticipants) break;
-            $credits = 0; $label = '';
-            if ($i === 0) { $credits = $ch->credits_winner; $label = 'Gewinner'; }
-            elseif ($i === 1) { $credits = $ch->credits_2nd; $label = '2. Platz'; }
-            else { $credits = $ch->credits_participation; $label = 'Teilnehmer'; }
+            $points = 0; $label = '';
+            if ($i === 0) { $points = $ch->credits_winner; $label = 'Gewinner'; }
+            elseif ($i === 1) { $points = $ch->credits_2nd; $label = '2. Platz'; }
+            else { $points = $ch->credits_participation; $label = 'Teilnehmer'; }
 
-            $remaining = min($weeklyBudget - $weeklySpent - $totalSpent, $balance - $totalSpent);
-            if ($credits > 0 && $credits <= $remaining) {
-                $this->awardCredits($ch->webapp_id, $entry['user_id'], $credits, "Challenge: {$label}");
-                $totalSpent += $credits;
-                $resultLines[] = "{$label}: {$entry['name']} (+{$credits} Credits)";
+            $remaining = $weeklyBudget - $weeklySpent - $totalSpent;
+            if ($points > 0 && $points <= $remaining) {
+                $this->awardPoints($ch->webapp_id, $entry['user_id'], $points, "Challenge: {$label}", (int)$ch->id);
+                $totalSpent += $points;
+                $resultLines[] = "{$label}: {$entry['name']} (+{$points} Punkte)";
             }
         }
 
         $winnerName = $ranking[0]['name'] ?? 'Unbekannt';
         $reason = $ranking[0]['reason'] ?? '';
         $commentText = "Die Challenge ist beendet!\n\nGewinner: {$winnerName} -- {$reason}\n" .
-            ($totalSpent > 0 ? "Insgesamt {$totalSpent} Credits vergeben.\n" : '') .
+            ($totalSpent > 0 ? "Insgesamt {$totalSpent} Punkte vergeben.\n" : '') .
             "Danke an alle " . count($comments) . " Teilnehmer!";
         $this->postComment($ch->webapp_id, $ch->post_id, $commentText);
 
@@ -103,15 +96,15 @@ class ChallengeEvaluatorService
                 if ($i === 0) {
                     $push->sendToUser($entry['user_id'], $ch->webapp_id, [
                         'title' => 'Du hast die Challenge gewonnen!',
-                        'body'  => "{$ch->credits_winner} Credits gutgeschrieben",
+                        'body'  => "{$ch->credits_winner} Punkte gutgeschrieben — einlösbar für Kurse",
                         'url'   => "/post/{$ch->post_id}",
                     ]);
                 } else {
                     $label = $i === 1 ? '2. Platz' : 'Teilnehmer';
-                    $cr = $i === 1 ? $ch->credits_2nd : $ch->credits_participation;
+                    $pts = $i === 1 ? $ch->credits_2nd : $ch->credits_participation;
                     $push->sendToUser($entry['user_id'], $ch->webapp_id, [
                         'title' => "Challenge beendet - {$label}!",
-                        'body'  => $cr > 0 ? "{$cr} Credits gutgeschrieben" : "Schau dir die Ergebnisse an",
+                        'body'  => $pts > 0 ? "{$pts} Punkte gutgeschrieben" : "Schau dir die Ergebnisse an",
                         'url'   => "/post/{$ch->post_id}",
                     ]);
                 }
@@ -164,33 +157,19 @@ class ChallengeEvaluatorService
     }
 
     /**
-     * v1.2: Credits korrekt vergeben
-     * 1) Vom Admin-Pool (webapp_credits) abziehen
-     * 2) Dem User (user_credits) gutschreiben
+     * v2.0: Punkte direkt in gamification_points einbuchen.
+     * Punkte sind kostenlos für Admin (kein webapp_credits-Abzug).
      */
-    private function awardCredits(int $wid, int $userId, int $amount, string $reason): void
+    private function awardPoints(int $wid, int $userId, int $points, string $reason, int $challengeId): void
     {
-        // 1) Vom Admin-Pool abziehen
-        $this->db->execute(
-            "UPDATE webapp_credits SET balance = balance - ? WHERE webapp_id = ? AND balance >= ?",
-            [$amount, $wid, $amount]
-        );
         $this->db->insert(
-            "INSERT INTO credit_transactions (webapp_id, user_id, amount, type, feature_key, description, created_at) VALUES (?, NULL, ?, 'usage', 'challenge_reward', ?, NOW())",
-            [$wid, -$amount, "Challenge-Belohnung: {$reason}"]
+            "INSERT INTO gamification_points (webapp_id, user_id, points, type, reason, reference_type, reference_id, created_at)
+             VALUES (?, ?, ?, 'earn', ?, 'challenge', ?, NOW())",
+            [$wid, $userId, $points, $reason, $challengeId]
         );
-
-        // 2) Dem User gutschreiben
-        $creditSvc = new CreditService();
-        $creditSvc->add($userId, $wid, $amount, 'challenge_reward', $reason);
-
-        error_log("[Challenge] {$amount} Credits: webapp {$wid} -> user {$userId} ({$reason})");
-    }
-
-    private function getWebappBalance(int $wid): int
-    {
-        $r = $this->db->queryOne("SELECT balance FROM webapp_credits WHERE webapp_id = ?", [$wid]);
-        return (int)($r->balance ?? 0);
+        // Level/XP nachziehen
+        try { (new GamificationService())->updateLevel($wid, $userId); } catch (\Throwable $e) {}
+        error_log("[Challenge] {$points} Punkte: user {$userId} @ wid {$wid} ({$reason})");
     }
 
     private function postComment(int $wid, int $postId, string $text): void
@@ -205,15 +184,33 @@ class ChallengeEvaluatorService
     private function getWeeklySpent(int $wid): int { $r=$this->db->queryOne("SELECT COALESCE(SUM(credits_spent),0) as total FROM community_challenges WHERE webapp_id=? AND status='completed' AND evaluated_at>=DATE_SUB(NOW(),INTERVAL 7 DAY)",[$wid]);return(int)($r->total??0); }
     private function getWeeklyBudget(int $wid): int { $r=$this->db->queryOne("SELECT autopost_challenge_budget_weekly FROM community_ai_config WHERE webapp_id=?",[$wid]);return(int)($r->autopost_challenge_budget_weekly??20); }
 
+    /**
+     * Pattern-basiertes Tracking (legacy, falls KI keinen Marker setzt)
+     */
     public static function trackIfChallenge(int $wid, int $postId, string $content): void
     {
-        if (!preg_match('/challenge|wettbewerb|gewinn.*credit|mitmachen.*credit/i', $content)) return;
+        if (!preg_match('/challenge|wettbewerb|gewinn|punkt|mitmachen/i', $content)) return;
+        self::createChallenge($wid, $postId);
+    }
+
+    /**
+     * v2.0: Direktes Tracking ohne Pattern-Match (vom AutoPost-KI-Marker getriggert)
+     */
+    public static function forceTrackChallenge(int $wid, int $postId): void
+    {
+        self::createChallenge($wid, $postId);
+    }
+
+    private static function createChallenge(int $wid, int $postId): void
+    {
         $db = Database::getInstance();
         $cfg = $db->queryOne("SELECT autopost_challenge_credits, autopost_challenge_2nd_credits, autopost_challenge_participation_credits, autopost_challenge_max_participants, autopost_challenge_budget_weekly FROM community_ai_config WHERE webapp_id = ?", [$wid]);
         $weeklySpent = (int)($db->queryOne("SELECT COALESCE(SUM(credits_spent),0) as t FROM community_challenges WHERE webapp_id=? AND status='completed' AND evaluated_at>=DATE_SUB(NOW(),INTERVAL 7 DAY)",[$wid])->t ?? 0);
         if ($weeklySpent >= (int)($cfg->autopost_challenge_budget_weekly ?? 20)) return;
         $active = $db->queryOne("SELECT id FROM community_challenges WHERE webapp_id = ? AND status = 'active'", [$wid]);
         if ($active) return;
+        $exists = $db->queryOne("SELECT id FROM community_challenges WHERE post_id = ?", [$postId]);
+        if ($exists) return;
         $db->insert("INSERT INTO community_challenges (webapp_id, post_id, deadline, credits_winner, credits_2nd, credits_participation, max_participants, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'active', NOW())",
             [$wid, $postId, date('Y-m-d H:i:s', strtotime('+5 days')), $cfg->autopost_challenge_credits ?? 5, $cfg->autopost_challenge_2nd_credits ?? 2, $cfg->autopost_challenge_participation_credits ?? 1, $cfg->autopost_challenge_max_participants ?? 10]
         );
