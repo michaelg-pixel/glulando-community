@@ -1,7 +1,11 @@
 <?php
 /**
- * glulando.de — Legal Generator Controller
- * KI-generierte Rechtstexte + Disclaimer-Logging.
+ * glulando.de — Legal Generator Controller v1.1
+ * v1.1: + Datenschutz-Prompt fordert eigenen "Einsatz von Künstlicher Intelligenz" Abschnitt
+ *         (Provider, Daten, EU AI Act Art. 50, Rechtsgrundlage, AVV-Hinweis)
+ *       + AGB-Prompt fordert KI-Nutzung-Klausel
+ *       (Compliance EU AI Act §50 + DSGVO Art. 13/14 für KI-Verarbeitung)
+ * v1.0: KI-generierte Rechtstexte + Disclaimer-Logging
  *
  * POST /api/v1/admin/legal/generate   → KI-Text generieren
  * POST /api/v1/admin/legal/disclaimer → Disclaimer-Akzeptanz loggen
@@ -22,10 +26,6 @@ class LegalGeneratorController
         $this->db = Database::getInstance();
     }
 
-    /**
-     * POST /api/v1/admin/legal/generate
-     * Body: { "page_type": "impressum", "company_name": "...", "address": "...", ... }
-     */
     public function generate(array $params = []): void
     {
         $webappId = (int)($GLOBALS['webapp_id'] ?? 0);
@@ -90,10 +90,6 @@ class LegalGeneratorController
         }
     }
 
-    /**
-     * POST /api/v1/admin/legal/disclaimer
-     * Body: { "page_type": "impressum", "disclaimer_text": "..." }
-     */
     public function logDisclaimer(array $params = []): void
     {
         $webappId = (int)($GLOBALS['webapp_id'] ?? 0);
@@ -127,9 +123,10 @@ class LegalGeneratorController
         $registerEntry = $data['register_entry'] ?? '';
         $website = $data['website'] ?? '[www.beispiel.de]';
 
-        $base = "Du bist ein Experte für deutsches Internetrecht (DSGVO, TMG, UWG, BGB). "
+        $base = "Du bist ein Experte für deutsches Internetrecht (DSGVO, TMG, UWG, BGB) "
+              . "und kennst die EU-KI-Verordnung (AI Act, Verordnung (EU) 2024/1689). "
               . "Erstelle einen vollständigen, professionellen {$type}-Text auf Deutsch für eine Webseite. "
-              . "Der Text muss dem aktuellen deutschen Recht entsprechen (Stand 2025/2026). "
+              . "Der Text muss dem aktuellen deutschen Recht und der EU-KI-Verordnung entsprechen (Stand 2025/2026). "
               . "Verwende HTML-Formatierung (h2, h3, p, ul, li). "
               . "WICHTIG: Dies ist ein ENTWURF, der von einem Anwalt geprüft werden sollte.\n\n";
 
@@ -143,18 +140,36 @@ class LegalGeneratorController
                 return $base . $info . "\nErstelle ein vollständiges Impressum gemäß §5 TMG / §5 DDG inkl. aller Pflichtangaben.";
 
             case 'datenschutz':
-                $services = $data['services'] ?? 'Kontaktformular, Newsletter, KI-Chat, Cookies';
+                // v1.1: KI-Nutzung explizit als eigener Pflichtabschnitt
+                $services = $data['services'] ?? 'Kontaktformular, Newsletter, KI-Chat, KI-Community-Agenten, Cookies';
                 return $base . $info . "\nGenutzte Dienste: {$services}\n"
                      . "\nErstelle eine vollständige Datenschutzerklärung gemäß DSGVO Art. 13/14. "
                      . "Beinhalte: Verantwortlicher, Hosting, Cookies, Kontaktformular, Newsletter, "
-                     . "Rechte der Betroffenen, Widerruf, Beschwerderecht, Auftragsverarbeitung.";
+                     . "Rechte der Betroffenen, Widerruf, Beschwerderecht, Auftragsverarbeitung.\n\n"
+                     . "PFLICHT: Erstelle einen eigenen, ausführlichen Abschnitt mit der Überschrift "
+                     . "<h2>Einsatz von Künstlicher Intelligenz (KI)</h2>. Dieser muss enthalten:\n"
+                     . "- Hinweis: Diese Plattform setzt KI-Agenten ein, die in der Community automatisch Beiträge, Kommentare und Antworten erzeugen.\n"
+                     . "- Welche personenbezogenen Daten verarbeitet werden: öffentliche Profil-Daten, Beiträge, Kommentare, Interaktionen.\n"
+                     . "- Eingesetzte KI-Anbieter (Auftragsverarbeiter): OpenAI (GPT-Modelle), Anthropic (Claude), Google (Gemini), fal.ai (Bildgenerierung), ElevenLabs / Cartesia (Sprachsynthese).\n"
+                     . "- Hinweis dass mit allen Anbietern Auftragsverarbeitungsverträge (AVV) gemäß Art. 28 DSGVO bestehen bzw. abgeschlossen werden.\n"
+                     . "- Drittlandtransfer: KI-Anbieter sitzen teils in den USA. Übermittlung erfolgt auf Basis EU-US Data Privacy Framework und/oder EU-Standardvertragsklauseln (Art. 46 DSGVO).\n"
+                     . "- Rechtsgrundlage: Art. 6 Abs. 1 lit. b DSGVO (Vertragserfüllung) und Art. 6 Abs. 1 lit. f DSGVO (berechtigtes Interesse: 24/7-Community-Support).\n"
+                     . "- Transparenz nach EU-KI-Verordnung Art. 50: Alle KI-generierten Inhalte sind in der Plattform sichtbar als KI gekennzeichnet (🤖 KI-Badge).\n"
+                     . "- Speicherdauer: Beiträge und Kommentare werden gespeichert solange die Mitgliedschaft besteht, danach gemäß gesetzlicher Aufbewahrungsfristen.\n"
+                     . "- Rechte: Recht auf manuelle Bearbeitung statt automatisierter Entscheidung, Widerruf der Einwilligung, Auskunft, Löschung (Art. 15-22 DSGVO).\n"
+                     . "- Hinweis dass keine vollautomatisierte Entscheidung mit rechtlicher Wirkung im Sinne von Art. 22 DSGVO stattfindet (KI assistiert, ersetzt keine menschliche Entscheidung).";
 
             case 'agb':
                 $productType = $data['product_type'] ?? 'digitale Produkte, Online-Kurse, Community-Mitgliedschaft';
                 return $base . $info . "\nProdukte/Dienstleistungen: {$productType}\n"
                      . "\nErstelle vollständige AGB für einen Online-Anbieter digitaler Produkte. "
                      . "Beinhalte: Geltungsbereich, Vertragsschluss, Preise, Zahlung, Lieferung, "
-                     . "Widerrufsrecht, Haftung, Datenschutz-Verweis, Schlussbestimmungen.";
+                     . "Widerrufsrecht, Haftung, Datenschutz-Verweis, Schlussbestimmungen.\n\n"
+                     . "PFLICHT: Eigener Abschnitt <h3>KI-gestützte Inhalte</h3> mit folgenden Hinweisen:\n"
+                     . "- Die Community-Plattform setzt KI-Agenten ein, die automatisch Beiträge und Antworten erzeugen.\n"
+                     . "- KI-Inhalte sind sichtbar als solche gekennzeichnet (🤖 KI-Badge gemäß EU-KI-Verordnung Art. 50).\n"
+                     . "- Der Anbieter übernimmt keine Haftung für die inhaltliche Richtigkeit KI-generierter Aussagen — diese ersetzen keine fachliche, rechtliche oder medizinische Beratung.\n"
+                     . "- Der Nutzer akzeptiert mit Vertragsschluss, dass Interaktionen mit KI-Agenten Bestandteil der Plattform sind.";
 
             case 'widerrufsbelehrung':
                 return $base . $info . "\nErstelle eine Widerrufsbelehrung gemäß BGB §§ 355ff für digitale Inhalte und Dienstleistungen. "
