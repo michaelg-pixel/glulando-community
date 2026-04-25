@@ -57,25 +57,15 @@ require __DIR__.'/_layout-start.php';
   </div>
 </section>
 
-<!-- 2-COLUMN: DEMO PATHS -->
+<!-- DEMO BOX (Single CTA) -->
 <section style="padding:70px 0">
   <div class="container">
-    <div class="text-center mb-40"><h2 data-reveal>Zwei Wege, Glulando kennenzulernen</h2></div>
-    <div class="grid grid-2" style="max-width:900px;margin:0 auto">
-      <div class="card" data-reveal>
-        <div class="chip chip-gold mb-12">⚡ Schnellstart · 30 Sek.</div>
-        <h3 style="font-size:20px;margin-bottom:10px">Community beitreten</h3>
-        <p style="color:var(--mute);font-size:14.5px;margin-bottom:18px">Registrier dich kostenlos, erkunde die Plattform aus Member-Perspektive. Du erhältst 10 Gratis-Credits und siehst alles, was Members sehen.</p>
-        <ul class="checks" style="font-size:13.5px;margin-bottom:20px"><li>10 Gratis-Credits</li><li>KI-Coach-Zugang</li><li>Community-Feed lesen & posten</li><li>Beispiel-Kurse ansehen</li></ul>
-        <a href="https://community.glulando.de/register" class="btn btn-primary" style="width:100%">Jetzt beitreten</a>
-      </div>
-      <div class="card" data-reveal data-reveal-delay="1">
-        <div class="chip mb-12">📅 Persönlich · 15 Min.</div>
-        <h3 style="font-size:20px;margin-bottom:10px">Live-Demo mit uns</h3>
-        <p style="color:var(--mute);font-size:14.5px;margin-bottom:18px">Buche einen 15-min Call. Wir zeigen dir Glulando aus Admin-Perspektive: Subdomain-Setup, KI-Coach trainieren, ersten Funnel bauen.</p>
-        <ul class="checks" style="font-size:13.5px;margin-bottom:20px"><li>Komplette Admin-Tour</li><li>Eigener Use-Case besprochen</li><li>Migrations-Pfad geklärt</li><li>Pricing-Beratung</li></ul>
-        <a href="https://app.glulando.de/signup?plan=starter" class="btn btn-secondary" style="width:100%">Direkt starten</a>
-      </div>
+    <div data-reveal class="card" style="max-width:640px;margin:0 auto;background:#fff;padding:32px;border:2px solid var(--gold);box-shadow:var(--shadow-strong);text-align:center">
+      <div class="chip chip-gold mb-12">⚡ In 30 Sekunden drin</div>
+      <h3 style="font-size:24px;margin-bottom:10px">Community kostenlos beitreten</h3>
+      <p style="color:var(--mute);font-size:14.5px;margin-bottom:24px">Erkunde die Plattform aus Member-Perspektive. Du siehst alles, was Members sehen.</p>
+      <ul class="checks" style="font-size:14px;margin-bottom:24px;text-align:left;max-width:380px;margin-left:auto;margin-right:auto"><li>Wertvolle Strategien aus 100+ Communities</li><li>KI-Coach-Zugang zum Testen</li><li>Beispiel-Kurse & Webinare ansehen</li><li>Community-Feed lesen & posten</li><li>Push-Notification beim Plattform-Launch</li></ul>
+      <a href="https://community.glulando.de/register" class="btn btn-primary" style="width:100%;padding:15px;font-size:15px">Jetzt kostenlos beitreten →</a>
     </div>
   </div>
 </section>
@@ -100,5 +90,13 @@ require __DIR__.'/_layout-start.php';
   </div>
 </section>
 
-<section style="padding:80px 0;text-align:center;background:linear-gradient(135deg,var(--gold-bg),#fff)"><div class="container"><h2 data-reveal>Bereit zu starten?</h2><p class="lead" data-reveal data-reveal-delay="1" style="margin:18px auto 32px">Tritt der Community kostenlos bei oder starte direkt deine eigene.</p><div data-reveal data-reveal-delay="2" style="display:flex;gap:12px;justify-content:center;flex-wrap:wrap"><a href="https://community.glulando.de/register" class="btn btn-secondary">Kostenlos beitreten</a><a href="https://app.glulando.de/signup?plan=starter" class="btn btn-primary">Pro starten — 69 €/M</a></div></div></section>
+<!-- FINAL CTA -->
+<section style="padding:80px 0;text-align:center;background:linear-gradient(135deg,var(--gold-bg),#fff)">
+  <div class="container">
+    <h2 data-reveal>Bereit, dabei zu sein?</h2>
+    <p class="lead" data-reveal data-reveal-delay="1" style="margin:18px auto 32px">Tritt der Insider-Community kostenlos bei. Strategien, Kurse, Launches — alles inklusive.</p>
+    <div data-reveal data-reveal-delay="2"><a href="https://community.glulando.de/register" class="btn btn-primary">Jetzt kostenlos beitreten →</a></div>
+    <p data-reveal data-reveal-delay="3" style="color:var(--mute);font-size:12.5px;margin-top:24px">Du willst lieber auf den Lifetime-Deal beim Launch warten? <a href="/founders" style="color:#8a6a1f;font-weight:600;text-decoration:underline">Auf die Founders-Liste →</a></p>
+  </div>
+</section>
 <?php require __DIR__.'/_layout-end.php'; ?>
