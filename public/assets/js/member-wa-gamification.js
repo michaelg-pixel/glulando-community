@@ -1,5 +1,7 @@
 /**
- * member-wa-gamification.js v1.1
+ * member-wa-gamification.js v1.2
+ * v1.2: Reward-Detail Bild-Skalierung (object-fit:contain + bg)
+ *       Beschreibung mit white-space:pre-wrap fuer Zeilenumbrueche
  * v1.1: Removed mobile tab injection (Rewards accessible via Menü/Settings)
  * Desktop Rail Trophy-Icon bleibt erhalten
  */
@@ -116,12 +118,20 @@ function openRewardDetail(r,balance){
 
  var redeemed=parseInt(r.already_redeemed)>0;
  var canRedeem=balance>=r.points_cost&&!redeemed;
+ var desc=(r.description||'').trim();
 
- ct.innerHTML='<div style="padding:24px;max-width:500px;margin:0 auto">'+
+ // Bild: object-fit:contain zeigt vollstaendiges Bild + dezenter Hintergrund
+ var imgBlock=r.image_url
+  ?'<div style="width:100%;background:#f0f2f5;border-radius:12px;margin-bottom:16px;display:flex;align-items:center;justify-content:center;overflow:hidden;">'
+   +'<img src="'+H.esc(r.image_url)+'" style="width:100%;max-height:340px;object-fit:contain;display:block">'
+  +'</div>'
+  :'';
+
+ ct.innerHTML='<div style="padding:24px;max-width:560px;margin:0 auto">'+
   '<button class="wa-ct-back" id="rw-back" style="background:none;border:none;cursor:pointer;font-size:14px;color:#00a884;padding:8px 0;margin-bottom:16px;display:flex;align-items:center;gap:6px">&larr; Zur&uuml;ck</button>'+
-  (r.image_url?'<img src="'+H.esc(r.image_url)+'" style="width:100%;max-height:200px;object-fit:cover;border-radius:12px;margin-bottom:16px">':'')+
+  imgBlock+
   '<h2 style="font-size:20px;font-weight:700;margin-bottom:8px">'+H.esc(r.title)+'</h2>'+
-  '<p style="font-size:14px;color:#667781;margin-bottom:16px">'+H.esc(r.description||'')+'</p>'+
+  (desc?'<p style="font-size:14px;color:#667781;margin-bottom:16px;line-height:1.5;white-space:pre-wrap">'+H.esc(desc)+'</p>':'')+
   '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:24px">'+
    '<span style="background:#fff8e1;padding:6px 12px;border-radius:16px;font-size:13px;font-weight:600">&#129689; '+r.points_cost+' Punkte</span>'+
    (redeemed?'<span style="background:#e8f5e9;padding:6px 12px;border-radius:16px;font-size:13px;color:#00a884">&#9989; Freigeschaltet</span>':'')+
