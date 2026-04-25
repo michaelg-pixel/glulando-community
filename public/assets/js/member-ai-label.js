@@ -1,14 +1,21 @@
 /**
- * glulando — AI Transparency Labels v1.2
- * v1.2: + .wa-sender Selektor (WA Bubble Feed) + robustere Kommentar-Erkennung
+ * glulando — AI Transparency Labels v1.3
+ * v1.3: + aiPostIds/aiCommentIds Check fuer KI-Inhalte unter Admin-UID
+ *       (nicht nur Fake-Members >= 900000, sondern auch is_ai_generated=1)
+ *       EU AI Act Art. 50 Compliance — vollstaendige Abdeckung
+ * v1.2: + .wa-sender Selektor + robustere Kommentar-Erkennung
  * v1.1: + .wfc-name Selektor (WA Card Feed)
- * EU AI Act Art. 50: Kennzeichnung von KI-generierten Inhalten.
  */
 (function() {
     'use strict';
 
     const FAKE_THRESHOLD = 900000;
     const ATTR = 'data-ai-labeled';
+    const REFRESH_MS = 5 * 60 * 1000; // ID-Listen alle 5min refreshen
+
+    let _aiPostIds = new Set();
+    let _aiCommentIds = new Set();
+    let _lastFetch = 0;
 
     function lang() { return window.GL_LANG || 'de'; }
     function label() { return lang() === 'en' ? 'AI' : 'KI'; }
@@ -28,11 +35,11 @@
 
     // Name-Selektoren fuer alle Feed-Varianten (Prioritaet)
     const NAME_SELECTORS = [
-        '.wa-sender',        // WA Bubble Feed
-        '.wfc-name',         // WA Card Feed (Space Feed)
-        '.cf-card-author',   // Community Card Feed
-        '.sp-msg-name',      // Space Messages
-        '.post-author-name'  // Fallback
+        '.wa-sender',
+        '.wfc-name',
+        '.cf-card-author',
+        '.sp-msg-name',
+        '.post-author-name'
     ];
 
     function findNameEl(container) {
@@ -43,12 +50,29 @@
         return null;
     }
 
-    // === Posts labeln (alle Feed-Varianten) ===
+    // === Async fetch der ID-Listen ===
+    async function fetchAiIds() {
+        const now = Date.now();
+        if (now - _lastFetch < REFRESH_MS && _lastFetch > 0) return;
+        _lastFetch = now;
+        try {
+            const r = await fetch('/api/v1/community/ai-labels', { credentials: 'same-origin' });
+            if (!r.ok) return;
+            const d = await r.json();
+            const data = d?.data || d;
+            if (data?.aiPostIds) _aiPostIds = new Set(data.aiPostIds);
+            if (data?.aiCommentIds) _aiCommentIds = new Set(data.aiCommentIds);
+        } catch (e) { /* silent — fallback auf UID-Threshold */ }
+    }
+
+    // === Posts labeln ===
     function labelPosts() {
         document.querySelectorAll('[data-author-id]').forEach(el => {
             if (el.hasAttribute(ATTR)) return;
             const aid = parseInt(el.dataset.authorId, 10);
-            if (!aid || aid < FAKE_THRESHOLD) return;
+            const pid = parseInt(el.dataset.postId || '0', 10);
+            const isAi = (aid && aid >= FAKE_THRESHOLD) || (pid && _aiPostIds.has(pid));
+            if (!isAi) return;
             el.setAttribute(ATTR, '1');
 
             const nameEl = findNameEl(el);
@@ -63,10 +87,11 @@
         document.querySelectorAll('.comment-node[data-author-id]').forEach(el => {
             if (el.hasAttribute(ATTR)) return;
             const aid = parseInt(el.dataset.authorId, 10);
-            if (!aid || aid < FAKE_THRESHOLD) return;
+            const cid = parseInt(el.dataset.commentId || '0', 10);
+            const isAi = (aid && aid >= FAKE_THRESHOLD) || (cid && _aiCommentIds.has(cid));
+            if (!isAi) return;
             el.setAttribute(ATTR, '1');
 
-            // In Kommentaren ist der Name im ersten <strong> Tag
             const nameEl = el.querySelector('strong');
             if (nameEl && !nameEl.querySelector('.ai-badge')) {
                 nameEl.appendChild(makeBadge(true));
@@ -125,19 +150,30 @@
         document.head.appendChild(s);
     }
 
-    function run() {
+    async function run() {
         injectStyles();
+        await fetchAiIds(); // erst IDs holen, dann labeln
         labelPosts();
         labelComments();
         labelBubble();
         labelGc();
     }
 
-    // Init + 1.5s Intervall fuer dynamisch geladene Inhalte
+    // Init + 1.5s Polling fuer dynamisch geladene Inhalte
     if (document.readyState === 'loading') {
         document.addEventListener('DOMContentLoaded', () => setTimeout(run, 600));
     } else {
         setTimeout(run, 600);
     }
-    setInterval(run, 1500);
+    setInterval(() => {
+        // Nicht jedes Mal die IDs refetchen — nur DOM-Pass
+        injectStyles();
+        labelPosts();
+        labelComments();
+        labelBubble();
+        labelGc();
+    }, 1500);
+
+    // ID-Liste alle 5min refreshen (z.B. nach Live-AI-Reply)
+    setInterval(fetchAiIds, REFRESH_MS);
 })();
