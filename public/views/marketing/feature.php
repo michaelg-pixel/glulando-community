@@ -1,7 +1,7 @@
 <?php
 /**
  * Marketing Feature Detail Template — /features/{slug}
- * v1.1: Free-Community-Fokus, keine Preise mehr (Pre-Launch-Modus)
+ * v1.2: Mobile-Padding-Fixes (Hero/Sections/Grid-Gap)
  */
 $slug = $GLOBALS['feature_slug'] ?? '';
 $features = require __DIR__.'/feature-data.php';
@@ -27,8 +27,29 @@ $meta=[
 ];
 require __DIR__.'/_layout-start.php';
 ?>
+<style>
+  .ft-hero{padding:60px 0 30px;position:relative}
+  .ft-vid{padding:30px 0 60px}
+  .ft-detail{padding:50px 0}
+  .ft-detail-grid{gap:50px;align-items:flex-start;max-width:1000px;margin:0 auto}
+  .ft-uc{padding:60px 0;background:var(--surface)}
+  .ft-cta{padding:80px 0;background:linear-gradient(135deg,var(--gold-bg),#fff)}
+  .ft-rel{padding:70px 0}
+  @media(max-width:768px){
+    .ft-hero{padding:40px 0 16px}
+    .ft-vid{padding:16px 0 36px}
+    .ft-detail{padding:36px 0}
+    .ft-detail-grid{gap:28px}
+    .ft-uc{padding:40px 0}
+    .ft-cta{padding:56px 0}
+    .ft-rel{padding:48px 0}
+  }
+  @media(max-width:560px){
+    .ft-hero h1{font-size:1.9rem}
+  }
+</style>
 <!-- HERO -->
-<section style="padding:60px 0 30px;position:relative">
+<section class="ft-hero">
   <div class="mesh"></div>
   <div class="container" style="position:relative;z-index:2">
     <nav data-reveal style="font-size:13px;color:var(--mute);margin-bottom:24px"><a href="/features" style="color:var(--mute)">Funktionen</a> <span style="margin:0 8px;color:var(--dim)">/</span> <span style="color:var(--ink-2)"><?= htmlspecialchars($f['category']) ?></span> <span style="margin:0 8px;color:var(--dim)">/</span> <span style="color:var(--ink)"><?= htmlspecialchars($f['title']) ?></span></nav>
@@ -44,12 +65,12 @@ require __DIR__.'/_layout-start.php';
 </section>
 
 <!-- VIDEO PLACEHOLDER -->
-<section style="padding:30px 0 60px">
+<section class="ft-vid">
   <div class="container">
     <div data-reveal style="max-width:960px;margin:0 auto;border-radius:18px;overflow:hidden;box-shadow:var(--shadow-strong);background:#fff;border:1px solid var(--border-2);position:relative;aspect-ratio:16/9;cursor:pointer">
       <div style="position:absolute;inset:0;background:radial-gradient(circle at 50% 50%,var(--gold-bg-strong),transparent 60%)"></div>
       <div style="position:absolute;inset:0;display:grid;place-items:center">
-        <div style="text-align:center;padding:0 20px">
+        <div style="text-align:center;padding:0 16px">
           <div style="width:88px;height:88px;border-radius:50%;background:var(--gold);display:grid;place-items:center;margin:0 auto 18px;box-shadow:0 16px 40px -10px rgba(232,201,122,.7);transition:transform .3s" onmouseover="this.style.transform='scale(1.08)'" onmouseout="this.style.transform=''">
             <svg width="32" height="32" viewBox="0 0 24 24" fill="#0f0f0f"><polygon points="5 3 19 12 5 21 5 3"/></svg>
           </div>
@@ -62,9 +83,9 @@ require __DIR__.'/_layout-start.php';
 </section>
 
 <!-- WAS ES MACHT -->
-<section style="padding:50px 0">
+<section class="ft-detail">
   <div class="container">
-    <div class="grid grid-2" style="gap:50px;align-items:flex-start;max-width:1000px;margin:0 auto">
+    <div class="grid grid-2 ft-detail-grid">
       <div data-reveal>
         <span class="chip chip-gold mb-12">Was es macht</span>
         <h2 style="font-size:1.8rem">Im Detail.</h2>
@@ -83,7 +104,7 @@ require __DIR__.'/_layout-start.php';
 </section>
 
 <!-- USE CASES -->
-<section style="padding:60px 0;background:var(--surface)">
+<section class="ft-uc">
   <div class="container">
     <div class="text-center mb-40"><span class="chip chip-gold mb-12" data-reveal>Anwendungsfälle</span><h2 data-reveal data-reveal-delay="1">So nutzen es Coaches & Online-Unternehmer</h2></div>
     <div class="grid grid-3" style="max-width:1000px;margin:0 auto">
@@ -99,7 +120,7 @@ require __DIR__.'/_layout-start.php';
 </section>
 
 <!-- CTA: Free Community Single-Focus -->
-<section style="padding:80px 0;background:linear-gradient(135deg,var(--gold-bg),#fff)">
+<section class="ft-cta">
   <div class="container">
     <div data-reveal style="max-width:640px;margin:0 auto;text-align:center">
       <span class="chip chip-gold mb-12">Sei beim Launch dabei</span>
@@ -125,13 +146,13 @@ require __DIR__.'/_layout-start.php';
 
 <!-- RELATED -->
 <?php if(!empty($f['related'])): ?>
-<section style="padding:70px 0">
+<section class="ft-rel">
   <div class="container">
     <div class="text-center mb-40"><span class="chip chip-gold mb-12" data-reveal>Verwandte Features</span><h2 data-reveal data-reveal-delay="1" style="font-size:1.6rem">Passt gut zu <?= htmlspecialchars($f['title']) ?></h2></div>
     <div class="grid grid-3" style="max-width:1000px;margin:0 auto">
       <?php foreach($f['related'] as $i=>$rel): if(!isset($features[$rel])) continue; $r=$features[$rel]; $rStatus=['live'=>'Live','beta'=>'Beta','soon'=>'Q3 2026','plan'=>'Geplant'][$r['status']]; ?>
       <a href="/features/<?= $rel ?>" data-reveal data-reveal-delay="<?= $i ?>" class="card" style="text-decoration:none;cursor:pointer;display:block">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px"><span class="chip" style="font-size:11px"><?= htmlspecialchars($r['category']) ?></span><span class="status <?= $r['status'] ?>"><?= $rStatus ?></span></div>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px"><span class="chip" style="font-size:11px"><?= htmlspecialchars($r['category']) ?></span><span class="status <?= $r['status'] ?>"><?= $rStatus ?></span></div>
         <h3 style="font-size:17px;margin-bottom:6px"><?= htmlspecialchars($r['title']) ?> →</h3>
         <p style="color:var(--mute);font-size:14px"><?= htmlspecialchars($r['subtitle']) ?></p>
       </a>
