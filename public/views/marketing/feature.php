@@ -1,7 +1,7 @@
 <?php
 /**
  * Marketing Feature Detail Template — /features/{slug}
- * Liest $GLOBALS['feature_slug'], findet Feature in feature-data.php, rendert Detail-Page.
+ * v1.1: Free-Community-Fokus, keine Preise mehr (Pre-Launch-Modus)
  */
 $slug = $GLOBALS['feature_slug'] ?? '';
 $features = require __DIR__.'/feature-data.php';
@@ -17,7 +17,7 @@ if(!isset($features[$slug])){
 
 $f = $features[$slug];
 $statusLabel = ['live'=>'Live','beta'=>'Beta','soon'=>'Q3 2026','plan'=>'Geplant'][$f['status']] ?? 'Live';
-$statusText  = ['live'=>'Sofort verfügbar in jedem Plan','beta'=>'Verfügbar — wird laufend verbessert','soon'=>'Launch in Q3 2026 — automatisch in deinem Plan enthalten','plan'=>'Geplant — automatisch in deinem Plan enthalten, sobald live'][$f['status']];
+$statusText  = ['live'=>'Sofort verfügbar in der Community','beta'=>'Verfügbar — wird laufend verbessert','soon'=>'Launch in Q3 2026','plan'=>'Geplant — kommt nach dem Launch'][$f['status']];
 
 $meta=[
   'title'=>$f['title'].' — Glulando',
@@ -98,42 +98,27 @@ require __DIR__.'/_layout-start.php';
   </div>
 </section>
 
-<!-- DUAL CTA: Free Community + 69€ -->
+<!-- CTA: Free Community Single-Focus -->
 <section style="padding:80px 0;background:linear-gradient(135deg,var(--gold-bg),#fff)">
   <div class="container">
-    <div class="text-center mb-40" style="max-width:680px;margin:0 auto 40px">
-      <h2 data-reveal>
+    <div data-reveal style="max-width:640px;margin:0 auto;text-align:center">
+      <span class="chip chip-gold mb-12">Sei beim Launch dabei</span>
+      <h2 style="margin-bottom:14px">
         <?php if(in_array($f['status'],['soon','plan'])): ?>
           Verpasse den Launch nicht.
         <?php else: ?>
-          Bereit, <?= htmlspecialchars($f['title']) ?> zu nutzen?
+          Bereit für <?= htmlspecialchars($f['title']) ?>?
         <?php endif; ?>
       </h2>
-      <p class="lead" data-reveal data-reveal-delay="1" style="margin:18px auto 0">
+      <p class="lead" style="margin:0 auto 28px">
         <?php if(in_array($f['status'],['soon','plan'])): ?>
-          Werde jetzt Member oder Founder — und sei dabei, sobald das Feature live geht.
+          Tritt der Insider-Community kostenlos bei — du bekommst eine Push, sobald <?= htmlspecialchars($f['title']) ?> live geht. Plus: Strategien, Kurse, Behind-the-Scenes vor jedem Launch.
         <?php else: ?>
-          Founders-Preis: 69 €/Monat · alle Features inklusive · Lifetime-Upgrades garantiert.
+          Tritt der Insider-Community kostenlos bei — Strategien, Kurse, Launches, alles inklusive. Der Plattform-Launch ist am 11. Juni 2026.
         <?php endif; ?>
       </p>
-    </div>
-    <div class="grid grid-2" style="max-width:880px;margin:0 auto">
-      <div class="card" data-reveal style="background:#fff">
-        <div class="chip mb-12">Kostenlos · Member</div>
-        <h3 style="font-size:20px;margin-bottom:8px">Erstmal kostenlos reinschauen</h3>
-        <p style="color:var(--mute);font-size:14.5px;margin-bottom:18px">Tritt der Glulando-Insider-Community bei. Du bekommst eine Push, sobald <?= htmlspecialchars($f['title']) ?> live ist.</p>
-        <ul class="checks" style="font-size:13.5px;margin-bottom:20px"><li>Sofortige Push bei Launch</li><li>10 Gratis-Credits zum Start</li><li>KI-Coach-Zugang</li><li>Alle Kurse & Webinare lesen</li></ul>
-        <a href="https://community.glulando.de/register" class="btn btn-secondary" style="width:100%">Kostenlos beitreten</a>
-      </div>
-      <div class="card" data-reveal data-reveal-delay="1" style="border:2px solid var(--gold);background:linear-gradient(180deg,#fff,var(--gold-bg));position:relative">
-        <div style="position:absolute;top:-12px;right:20px;background:var(--gold);color:var(--ink);padding:5px 12px;border-radius:999px;font-size:11px;font-weight:800;letter-spacing:.3px">★ FOUNDERS-PREIS</div>
-        <div class="chip chip-gold mb-12">Direkt einsteigen</div>
-        <h3 style="font-size:20px;margin-bottom:8px">Eigene Community starten</h3>
-        <div style="display:flex;align-items:baseline;gap:8px;margin-bottom:8px"><div style="font-size:36px;font-weight:900;letter-spacing:-.02em">69 €</div><div style="color:var(--mute);font-size:14px">/Monat</div></div>
-        <p style="color:var(--mute);font-size:13.5px;margin-bottom:18px">Oder <strong style="color:var(--ink)">759 €/Jahr</strong> — du sparst 1 Monat. Founders-Preis bleibt für immer dein Preis.</p>
-        <ul class="checks" style="font-size:13.5px;margin-bottom:20px"><li>Eigene Subdomain + SSL</li><li>KI-Coach mit deinem Wissen</li><li>Alle Features (auch zukünftige!)</li><li>Bis 500 Members · 300 Credits/Monat</li></ul>
-        <a href="https://app.glulando.de/signup?plan=starter" class="btn btn-primary" style="width:100%">7 Tage kostenfrei testen</a>
-      </div>
+      <a href="https://community.glulando.de/register" class="btn btn-primary" style="padding:16px 32px;font-size:16px">Jetzt kostenlos beitreten →</a>
+      <p style="color:var(--mute);font-size:12.5px;margin-top:18px">Du willst lieber auf den Lifetime-Deal beim Launch warten? <a href="/founders" style="color:#8a6a1f;font-weight:600;text-decoration:underline">Auf die Founders-Liste →</a></p>
     </div>
   </div>
 </section>
