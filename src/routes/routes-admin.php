@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — Admin Routes Loader v5.8
+ * glulando — Admin Routes Loader v5.9
+ * v5.9: + routes-launches.php (KI-Launch-Mail-Engine Admin)
  * v5.8: + routes-scheduled-posts.php (Post-Kalender / Launch-Planung)
  * v5.7: + FeatureMiddleware — schuetzt gated Admin-Routes gegen URL-Hack (Phase 5)
  * v5.6: + routes-admin-api-suggestions.php (API-Alternativen-Vorschlaege im Home)
@@ -31,5 +32,6 @@ return function ($router) {
         (require $dir . '/routes-admin-repurpose.php')($r);
         (require $dir . '/routes-admin-api-suggestions.php')($r);
         (require $dir . '/routes-scheduled-posts.php')($r);
+        (require $dir . '/routes-launches.php')($r);
     }, [new AuthMiddleware(), RoleMiddleware::admin(), new FeatureMiddleware()]);
 };
