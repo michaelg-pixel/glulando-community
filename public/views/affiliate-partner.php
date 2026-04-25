@@ -1,4 +1,5 @@
 <?php
+// v1.7: Launch-Zeiten auf 20:00 Uhr (war 00:00 - Timer falsch).
 // v1.6: YouTube-Embed (youtube-nocookie.com) fuer Feature-Walkthrough.
 // v1.5: + Dailymotion-Embed fuer Feature-Walkthrough Video (2. Video-Dummy).
 // v1.4: + dummy video, legal links inside gate-card; cookie banner stays accessible on gate
@@ -330,18 +331,18 @@ function unlockGate(){
 </div>
 
 <div class="sec">
-  <span class="sec-lbl">Launch-Kalender &mdash; 8 Drops, alle 3 Monate</span>
+  <span class="sec-lbl">Launch-Kalender &mdash; 8 Drops, alle 3 Monate &middot; jeweils 20:00 Uhr</span>
   <h2>Die Evolution des Online-Business.</h2>
   <p class="lead">Einmal werben &mdash; und bei <strong style="color:#e8c97a">jedem neuen Launch</strong> erneut mitverdienen. Das kommt wirklich:</p>
   <div class="timeline">
-    <div class="phase"><span class="phase-lbl">11. Juni 2026</span><h3>Launch #1 &mdash; Genesis</h3><div class="phase-items"><div class="phase-item"><span class="arr">&#128266;</span><span><b>Community mit KI Coach Unterstützung</b></span></div><div class="phase-item"><span class="arr">&#129302;</span><span><b>KI-Coach</b> der 24/ deine Produkte verkauft</span></div><div class="phase-item"><span class="arr">&#127891;</span><span><b>Video-Kurse erstellen mit KI</b></span></div><div class="phase-item"><span class="arr">&#128640;</span><span><b>Onboarding-Flow</b></span></div><div class="phase-item"><span class="arr">&#128287;</span><span><b>Support-System mit KI Unterstützung- arbeitet 24/ für dich</b></span></div><div class="phase-item"><span class="arr">&#128203;</span><span><b>Tägliche Analyse für dich, was ist passiert in deiner Community über den Tag</b></span></div><div class="phase-item"><span class="arr">&#128197;</span><span><b>Tägliche Pushnachrichten für dich als Admin und auch für deine Community Member</b></span></div><div class="phase-item"><span class="arr">&#128188;</span><span><b>KI-Experten mit deinem Wissen</b></span></div><div class="phase-item"><span class="arr">&#128218;</span><span><b>Unlimitierte Ki Community erstellen</b></span></div><div class="phase-item"><span class="arr">&#128200;</span><span><b>Analytics</b></span></div><div class="phase-item"><span class="arr">&#127942;</span><span><b>Gamification und internes Empfehlungsprogramm für maximalen Community Wachstum</b></span></div><div class="phase-item"><span class="arr">&#128081;</span><span><b>Lifetime-Zugang statt Abo</b></span></div></div></div>
-    <div class="phase"><span class="phase-lbl">11. September 2026</span><h3>Launch #2 &mdash; Sales &amp; Video</h3><div class="phase-items"><div class="phase-item"><span class="arr">&#127916;</span><span><b>VSL-Builder mit KI Unterstützung - in 5 Minuten fertigen VSL haben</b></span></div><div class="phase-item"><span class="arr">&#128225;</span><span><b>Webinare erstellen mit KI plus KI Chatbot</b></span></div></div></div>
-    <div class="phase"><span class="phase-lbl">11. Dezember 2026</span><h3>Launch #3 &mdash; Builder Suite</h3><div class="phase-items"><div class="phase-item"><span class="arr">&#127912;</span><span><b>Landing Page Builder mit KI Funktionen</b></span></div><div class="phase-item"><span class="arr">&#128260;</span><span><b>Funnel Builder 3.0 mit vielen KI Funktionen</b></span></div></div></div>
-    <div class="phase"><span class="phase-lbl">11. M&auml;rz 2027</span><h3>Launch #4 &mdash; Voice &amp; Content</h3><div class="phase-items"><div class="phase-item"><span class="arr">&#9742;&#65039;</span><span><b>KI-Telefonie</b></span></div><div class="phase-item"><span class="arr">&#128241;</span><span><b>ContentFlow</b></span></div></div></div>
-    <div class="phase"><span class="phase-lbl">11. Juni 2027</span><h3>Launch #5 &mdash; Coaching Power</h3><div class="phase-items"><div class="phase-item"><span class="arr">&#128101;</span><span><b>1:1-Coaching</b></span></div><div class="phase-item"><span class="arr">&#128107;</span><span><b>Gruppen-Coaching mit KI Unterstützung und Voice Cloning</b></span></div><div class="phase-item"><span class="arr">&#129303;</span><span><b>Buddy-System</b></span></div></div></div>
-    <div class="phase"><span class="phase-lbl">11. September 2027</span><h3>Launch #6 &mdash; Autopilot</h3><div class="phase-items"><div class="phase-item"><span class="arr">&#127909;</span><span><b>KI-Avatar Studio</b></span></div><div class="phase-item"><span class="arr">&#128760;</span><span><b>Auto-Pilot Mode</b></span></div><div class="phase-item"><span class="arr">&#127908;</span><span><b>Coach-Voice-Clone-System</b></span></div><div class="phase-item"><span class="arr">&#11088;</span><span><b>Premium-Coach-Profil</b></span></div></div></div>
-    <div class="phase"><span class="phase-lbl">11. Dezember 2027</span><h3>Launch #7 &mdash; Growth Engine</h3><div class="phase-items"><div class="phase-item"><span class="arr">&#129504;</span><span><b>Done-For-You Funnel AI</b></span></div><div class="phase-item"><span class="arr">&#129309;</span><span><b>Affiliate-System</b></span></div><div class="phase-item"><span class="arr">&#128276;</span><span><b>Push-Nachrichten Ki System</b></span></div><div class="phase-item"><span class="arr">&#128200;</span><span><b>Launch-Content-System</b></span></div></div></div>
-    <div class="phase"><span class="phase-lbl">11. M&auml;rz 2028</span><h3>Launch #8 &mdash; Finale</h3><div class="phase-items"><div class="phase-item"><span class="arr">&#127909;</span><span><b>Webinar Reels-Autopilot</b></span></div><div class="phase-item"><span class="arr">&#128187;</span><span><b>Member-Landing-Pages</b></span></div></div></div>
+    <div class="phase"><span class="phase-lbl">11. Juni 2026 &middot; 20:00</span><h3>Launch #1 &mdash; Genesis</h3><div class="phase-items"><div class="phase-item"><span class="arr">&#128266;</span><span><b>Community mit KI Coach Unterstützung</b></span></div><div class="phase-item"><span class="arr">&#129302;</span><span><b>KI-Coach</b> der 24/ deine Produkte verkauft</span></div><div class="phase-item"><span class="arr">&#127891;</span><span><b>Video-Kurse erstellen mit KI</b></span></div><div class="phase-item"><span class="arr">&#128640;</span><span><b>Onboarding-Flow</b></span></div><div class="phase-item"><span class="arr">&#128287;</span><span><b>Support-System mit KI Unterstützung- arbeitet 24/ für dich</b></span></div><div class="phase-item"><span class="arr">&#128203;</span><span><b>Tägliche Analyse für dich, was ist passiert in deiner Community über den Tag</b></span></div><div class="phase-item"><span class="arr">&#128197;</span><span><b>Tägliche Pushnachrichten für dich als Admin und auch für deine Community Member</b></span></div><div class="phase-item"><span class="arr">&#128188;</span><span><b>KI-Experten mit deinem Wissen</b></span></div><div class="phase-item"><span class="arr">&#128218;</span><span><b>Unlimitierte Ki Community erstellen</b></span></div><div class="phase-item"><span class="arr">&#128200;</span><span><b>Analytics</b></span></div><div class="phase-item"><span class="arr">&#127942;</span><span><b>Gamification und internes Empfehlungsprogramm für maximalen Community Wachstum</b></span></div><div class="phase-item"><span class="arr">&#128081;</span><span><b>Lifetime-Zugang statt Abo</b></span></div></div></div>
+    <div class="phase"><span class="phase-lbl">11. September 2026 &middot; 20:00</span><h3>Launch #2 &mdash; Sales &amp; Video</h3><div class="phase-items"><div class="phase-item"><span class="arr">&#127916;</span><span><b>VSL-Builder mit KI Unterstützung - in 5 Minuten fertigen VSL haben</b></span></div><div class="phase-item"><span class="arr">&#128225;</span><span><b>Webinare erstellen mit KI plus KI Chatbot</b></span></div></div></div>
+    <div class="phase"><span class="phase-lbl">11. Dezember 2026 &middot; 20:00</span><h3>Launch #3 &mdash; Builder Suite</h3><div class="phase-items"><div class="phase-item"><span class="arr">&#127912;</span><span><b>Landing Page Builder mit KI Funktionen</b></span></div><div class="phase-item"><span class="arr">&#128260;</span><span><b>Funnel Builder 3.0 mit vielen KI Funktionen</b></span></div></div></div>
+    <div class="phase"><span class="phase-lbl">11. M&auml;rz 2027 &middot; 20:00</span><h3>Launch #4 &mdash; Voice &amp; Content</h3><div class="phase-items"><div class="phase-item"><span class="arr">&#9742;&#65039;</span><span><b>KI-Telefonie</b></span></div><div class="phase-item"><span class="arr">&#128241;</span><span><b>ContentFlow</b></span></div></div></div>
+    <div class="phase"><span class="phase-lbl">11. Juni 2027 &middot; 20:00</span><h3>Launch #5 &mdash; Coaching Power</h3><div class="phase-items"><div class="phase-item"><span class="arr">&#128101;</span><span><b>1:1-Coaching</b></span></div><div class="phase-item"><span class="arr">&#128107;</span><span><b>Gruppen-Coaching mit KI Unterstützung und Voice Cloning</b></span></div><div class="phase-item"><span class="arr">&#129303;</span><span><b>Buddy-System</b></span></div></div></div>
+    <div class="phase"><span class="phase-lbl">11. September 2027 &middot; 20:00</span><h3>Launch #6 &mdash; Autopilot</h3><div class="phase-items"><div class="phase-item"><span class="arr">&#127909;</span><span><b>KI-Avatar Studio</b></span></div><div class="phase-item"><span class="arr">&#128760;</span><span><b>Auto-Pilot Mode</b></span></div><div class="phase-item"><span class="arr">&#127908;</span><span><b>Coach-Voice-Clone-System</b></span></div><div class="phase-item"><span class="arr">&#11088;</span><span><b>Premium-Coach-Profil</b></span></div></div></div>
+    <div class="phase"><span class="phase-lbl">11. Dezember 2027 &middot; 20:00</span><h3>Launch #7 &mdash; Growth Engine</h3><div class="phase-items"><div class="phase-item"><span class="arr">&#129504;</span><span><b>Done-For-You Funnel AI</b></span></div><div class="phase-item"><span class="arr">&#129309;</span><span><b>Affiliate-System</b></span></div><div class="phase-item"><span class="arr">&#128276;</span><span><b>Push-Nachrichten Ki System</b></span></div><div class="phase-item"><span class="arr">&#128200;</span><span><b>Launch-Content-System</b></span></div></div></div>
+    <div class="phase"><span class="phase-lbl">11. M&auml;rz 2028 &middot; 20:00</span><h3>Launch #8 &mdash; Finale</h3><div class="phase-items"><div class="phase-item"><span class="arr">&#127909;</span><span><b>Webinar Reels-Autopilot</b></span></div><div class="phase-item"><span class="arr">&#128187;</span><span><b>Member-Landing-Pages</b></span></div></div></div>
   </div>
 </div>
 
@@ -471,14 +472,14 @@ function unlockGate(){
 
 <script>
 var LAUNCHES=[
-  {d:'2026-06-11T00:00:00+02:00',n:'Launch #1 &mdash; Genesis'},
-  {d:'2026-09-11T00:00:00+02:00',n:'Launch #2 &mdash; Sales &amp; Video'},
-  {d:'2026-12-11T00:00:00+01:00',n:'Launch #3 &mdash; Builder Suite'},
-  {d:'2027-03-11T00:00:00+01:00',n:'Launch #4 &mdash; Voice &amp; Content'},
-  {d:'2027-06-11T00:00:00+02:00',n:'Launch #5 &mdash; Coaching Power'},
-  {d:'2027-09-11T00:00:00+02:00',n:'Launch #6 &mdash; Autopilot'},
-  {d:'2027-12-11T00:00:00+01:00',n:'Launch #7 &mdash; Growth Engine'},
-  {d:'2028-03-11T00:00:00+01:00',n:'Launch #8 &mdash; Finale'}
+  {d:'2026-06-11T20:00:00+02:00',n:'Launch #1 &mdash; Genesis'},
+  {d:'2026-09-11T20:00:00+02:00',n:'Launch #2 &mdash; Sales &amp; Video'},
+  {d:'2026-12-11T20:00:00+01:00',n:'Launch #3 &mdash; Builder Suite'},
+  {d:'2027-03-11T20:00:00+01:00',n:'Launch #4 &mdash; Voice &amp; Content'},
+  {d:'2027-06-11T20:00:00+02:00',n:'Launch #5 &mdash; Coaching Power'},
+  {d:'2027-09-11T20:00:00+02:00',n:'Launch #6 &mdash; Autopilot'},
+  {d:'2027-12-11T20:00:00+01:00',n:'Launch #7 &mdash; Growth Engine'},
+  {d:'2028-03-11T20:00:00+01:00',n:'Launch #8 &mdash; Finale'}
 ];
 function pad(x){return x<10?'0'+x:''+x;}
 function tick(){
@@ -493,7 +494,7 @@ function tick(){
   if(el=document.getElementById('cdM'))el.textContent=pad(m);
   if(el=document.getElementById('cdS'))el.textContent=pad(s);
   var dt=new Date(nxt.d);
-  if(el=document.getElementById('cdNext'))el.innerHTML=nxt.n+' &middot; <b>'+pad(dt.getDate())+'.'+pad(dt.getMonth()+1)+'.'+dt.getFullYear()+'</b>';
+  if(el=document.getElementById('cdNext'))el.innerHTML=nxt.n+' &middot; <b>'+pad(dt.getDate())+'.'+pad(dt.getMonth()+1)+'.'+dt.getFullYear()+' &middot; 20:00 Uhr</b>';
 }
 tick();setInterval(tick,1000);
 
