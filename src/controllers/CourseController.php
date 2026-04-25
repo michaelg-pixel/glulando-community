@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando.de — Course Controller v4.3
+ * glulando.de — Course Controller v4.4
+ * v4.4: description wird an CourseRewardSync uebergeben
+ *       (Reward zeigt jetzt die Kurs-Beschreibung statt generischen Text)
  * v4.3: Auto-Sync mit gamification_rewards via CourseRewardSync
  *       (Kurs mit Punkten → erscheint automatisch unter Rewards einlösbar)
  * v4.2: show() try-catch + Error-Logging + video_ids stripped (nur URL/Title)
@@ -178,11 +180,12 @@ class CourseController
         $points = (int)($input['gamification_points'] ?? 0);
         $thumbnail = $input['thumbnail_url'] ?? null;
         $status = $input['status'] ?? 'draft';
+        $description = $input['description'] ?? '';
 
         $courseId = $this->db->insert(
             "INSERT INTO courses (webapp_id, title, description, thumbnail_url, video_ids, access_level, category, sort_order, status, gamification_points, price, payment_provider, stripe_price_id, digistore_product_id, lemonsqueezy_variant_id, razorpay_plan_id, created_by, created_at)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())",
-            [$webapp->id, $title, $input['description'] ?? '', $thumbnail,
+            [$webapp->id, $title, $description, $thumbnail,
              json_encode($videoIds), $input['access_level'] ?? 'member', $input['category'] ?? null,
              $input['sort_order'] ?? 0, $status, $points,
              !empty($input['price']) ? (float)$input['price'] : null,
@@ -199,7 +202,7 @@ class CourseController
         }
 
         // Auto-Sync: Kurs mit Punkten erscheint unter Rewards
-        $this->syncReward((int)$courseId, $webapp->id, $points, $title, $thumbnail, $status);
+        $this->syncReward((int)$courseId, $webapp->id, $points, $title, $thumbnail, $status, $description);
 
         Response::success(['id' => $courseId, 'title' => $title], 'Kurs erstellt.', 201);
     }
@@ -238,7 +241,7 @@ class CourseController
 
         // Auto-Sync mit Rewards (frische DB-Werte, falls Update nur teilweise war)
         $fresh = $this->db->queryOne(
-            "SELECT title, gamification_points, thumbnail_url, status FROM courses WHERE id = ?",
+            "SELECT title, description, gamification_points, thumbnail_url, status FROM courses WHERE id = ?",
             [$courseId]
         );
         if ($fresh) {
@@ -247,7 +250,8 @@ class CourseController
                 (int)($fresh->gamification_points ?? 0),
                 $fresh->title ?? '',
                 $fresh->thumbnail_url ?? null,
-                $fresh->status ?? 'draft'
+                $fresh->status ?? 'draft',
+                $fresh->description ?? ''
             );
         }
 
@@ -265,7 +269,7 @@ class CourseController
         if (!$course) { Response::error('Kurs nicht gefunden.', 404); return; }
 
         // Reward deaktivieren BEVOR Kurs geloescht wird (Redemption-Historie bleibt erhalten)
-        $this->syncReward($courseId, $webapp->id, 0, '', null, 'draft');
+        $this->syncReward($courseId, $webapp->id, 0, '', null, 'draft', '');
 
         $this->db->execute("DELETE FROM course_videos WHERE course_id = ?", [$courseId]);
         $this->db->execute("DELETE FROM course_progress WHERE course_id = ?", [$courseId]);
@@ -332,11 +336,11 @@ class CourseController
      * Reward nur aktiv wenn points > 0 UND status = 'published'.
      * Fehler werden geloggt aber brechen den Save nicht ab.
      */
-    private function syncReward(int $courseId, int $webappId, int $points, string $title, ?string $thumbnail, string $status): void
+    private function syncReward(int $courseId, int $webappId, int $points, string $title, ?string $thumbnail, string $status, string $description = ''): void
     {
         try {
             $effectivePoints = ($points > 0 && $status === 'published') ? $points : 0;
-            CourseRewardSync::sync($webappId, $courseId, $effectivePoints, $title, $thumbnail);
+            CourseRewardSync::sync($webappId, $courseId, $effectivePoints, $title, $thumbnail, $description);
         } catch (\Throwable $e) {
             error_log('[CourseController::syncReward] ' . $e->getMessage());
         }
