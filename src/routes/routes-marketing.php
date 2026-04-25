@@ -1,7 +1,7 @@
 <?php
 /**
- * Marketing Public Routes — Founders-Waitlist + Launch-Notify + Confirm
- * v1.0
+ * Marketing Public Routes — Founders-Waitlist + Launch-Notify + Push + Confirm
+ * v1.1: + push-subscribe Endpoint
  */
 
 use Glulando\Controllers\MarketingWaitlistController;
@@ -9,6 +9,7 @@ use Glulando\Controllers\MarketingWaitlistController;
 return function ($router) {
     $router->post('/api/v1/marketing/waitlist', [MarketingWaitlistController::class, 'joinWaitlist']);
     $router->post('/api/v1/marketing/launch-notify', [MarketingWaitlistController::class, 'notifyLaunch']);
+    $router->post('/api/v1/marketing/push-subscribe', [MarketingWaitlistController::class, 'pushSubscribe']);
     $router->get('/api/v1/marketing/confirm', [MarketingWaitlistController::class, 'confirm']);
 
     // Slot-Counter für /founders Live-Anzeige
