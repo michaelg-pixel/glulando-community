@@ -1,5 +1,8 @@
 /**
- * member-wa-gamification.js v1.2
+ * member-wa-gamification.js v1.3
+ * v1.3: Direkt-CTA in Reward-Detail bei freigeschalteten Inhalten
+ *       (Kurs/Webinar/VSL → öffnet die jeweilige Member-Seite,
+ *        plus Hinweis "Du findest ihn unter Kurse")
  * v1.2: Reward-Detail Bild-Skalierung (object-fit:contain + bg)
  *       Beschreibung mit white-space:pre-wrap fuer Zeilenumbrueche
  * v1.1: Removed mobile tab injection (Rewards accessible via Menü/Settings)
@@ -109,6 +112,27 @@ async function loadRewards(){
  }
 }
 
+// Direkt-CTA HTML fuer freigeschaltete Inhalte (Kurs/Webinar/VSL)
+function _unlockedCta(r){
+ var refId=r.reward_reference_id?parseInt(r.reward_reference_id):0;
+ var btnStyle='display:flex;align-items:center;justify-content:center;gap:8px;width:100%;padding:14px;border-radius:10px;background:#00a884;color:#fff;font-size:15px;font-weight:600;text-decoration:none;margin-bottom:10px;box-sizing:border-box';
+ var hintStyle='display:flex;align-items:center;gap:8px;padding:10px 12px;background:#f0f9f5;border-left:3px solid #00a884;border-radius:6px;color:#3a5a4d;font-size:13px;line-height:1.4;margin-bottom:8px';
+
+ if(r.reward_type==='course'&&refId){
+  return '<div style="'+hintStyle+'"><span style="font-size:18px">&#128218;</span><span>Du findest diesen Kurs auch jederzeit unter <strong>Kurse</strong> in der Community.</span></div>'+
+   '<a href="/courses/'+refId+'" data-link style="'+btnStyle+'"><span>&#9654;&#65039;</span> Kurs jetzt ansehen</a>'+
+   '<a href="/courses" data-link style="display:block;text-align:center;color:#00a884;text-decoration:none;font-size:13px;padding:6px;font-weight:500">&rarr; Alle meine Kurse</a>';
+ }
+ if(r.reward_type==='webinar'&&refId){
+  return '<div style="'+hintStyle+'"><span style="font-size:18px">&#127909;</span><span>Du findest dieses Webinar in der Community unter <strong>Webinare</strong>.</span></div>'+
+   '<a href="/webinars/'+refId+'" data-link style="'+btnStyle+'"><span>&#127909;</span> Webinar &ouml;ffnen</a>';
+ }
+ if(r.reward_type==='vsl'&&refId){
+  return '<a href="/vsl/'+refId+'" data-link style="'+btnStyle+'"><span>&#9654;&#65039;</span> Video ansehen</a>';
+ }
+ return '';
+}
+
 function openRewardDetail(r,balance){
  var shell=document.getElementById('wa-shell');
  if(shell)shell.classList.add('wa-show-ct');
@@ -127,15 +151,18 @@ function openRewardDetail(r,balance){
   +'</div>'
   :'';
 
+ var unlockedCta=redeemed?_unlockedCta(r):'';
+
  ct.innerHTML='<div style="padding:24px;max-width:560px;margin:0 auto">'+
   '<button class="wa-ct-back" id="rw-back" style="background:none;border:none;cursor:pointer;font-size:14px;color:#00a884;padding:8px 0;margin-bottom:16px;display:flex;align-items:center;gap:6px">&larr; Zur&uuml;ck</button>'+
   imgBlock+
   '<h2 style="font-size:20px;font-weight:700;margin-bottom:8px">'+H.esc(r.title)+'</h2>'+
   (desc?'<p style="font-size:14px;color:#667781;margin-bottom:16px;line-height:1.5;white-space:pre-wrap">'+H.esc(desc)+'</p>':'')+
-  '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:24px">'+
+  '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:20px">'+
    '<span style="background:#fff8e1;padding:6px 12px;border-radius:16px;font-size:13px;font-weight:600">&#129689; '+r.points_cost+' Punkte</span>'+
    (redeemed?'<span style="background:#e8f5e9;padding:6px 12px;border-radius:16px;font-size:13px;color:#00a884">&#9989; Freigeschaltet</span>':'')+
   '</div>'+
+  unlockedCta+
   (canRedeem?'<button id="rw-redeem" style="width:100%;padding:12px;border:none;border-radius:10px;background:#00a884;color:#fff;font-size:15px;font-weight:600;cursor:pointer">&#127881; Jetzt einl&ouml;sen</button>':'')+
   (!canRedeem&&!redeemed?'<div style="text-align:center;padding:16px;background:#f0f2f5;border-radius:10px;color:#667781;font-size:14px">Noch '+(r.points_cost-balance)+' Punkte n&ouml;tig</div>':'')+
  '</div>';
