@@ -1,22 +1,18 @@
 <?php
 /**
- * glulando.de — Launch Mail Engine v1.2
- * v1.2: + Globale Cross-Launch-Bremse: max 3 Launch-Mails pro User in 14 Tagen
- *        ueber alle Launches hinweg. Schuetzt vor Mail-Muedigkeit bei
- *        ueberlappenden Launches.
- * v1.1: wrapBody() liefert volles Glulando-Email-Design (Header + Box + CTA).
+ * glulando.de — Launch Mail Engine v1.3
+ * v1.3: + fresh_join Segment fuer User, die <14 Tage vor/waehrend Launch beitreten.
+ *        KI bekommt Tag-seit-Beitritt mit + andere Tonalitaet (kein Druck, ruhig
+ *        erklaeren, kein "wie versprochen"). Hot-Leads (2+ Salespage-Besuche)
+ *        bleiben hot, auch wenn frisch beigetreten.
+ * v1.2: + Globale Cross-Launch-Bremse: max 3 Mails/User in 14 Tagen.
+ * v1.1: wrapBody() liefert volles Glulando-Email-Design.
  * v1.0: Initial release.
- *
- * KI-getriebene, verhaltensbasierte Launch-Mails.
- * Wiederverwendbar fuer alle Community-Launches (11.6., 11.9., usw.).
  *
  * Cron: stuendlich via cli/cron-hourly.php -> runLaunchMailEngine()
  *
- * Anti-Spam (3-stufig):
- *   1) max 1 Mail / 36h pro User pro Launch
- *   2) max 5 Mails total pro User pro Launch
- *   3) max 3 Mails / 14 Tage pro User ueber ALLE Launches (v1.2)
- *   + Quiet Hours 22-08
+ * Anti-Spam (3-stufig): 36h pro Launch + max 5 pro Launch + max 3 / 14d global.
+ * Quiet Hours 22-08.
  */
 
 namespace Glulando\Services;
@@ -27,7 +23,8 @@ class LaunchMailEngine
 {
     private const MAX_MAILS_PER_USER = 5;
     private const COOLDOWN_HOURS = 36;
-    private const GLOBAL_MAX_PER_14D = 3;  // v1.2: Cross-Launch-Bremse
+    private const GLOBAL_MAX_PER_14D = 3;
+    private const FRESH_JOIN_DAYS = 14;  // v1.3: Schwelle fuer Aufhol-Tonalitaet
     private const QUIET_START = 22;
     private const QUIET_END = 8;
     private const BATCH_SIZE = 30;
@@ -99,7 +96,9 @@ class LaunchMailEngine
             if (!$decision['ok']) { $stats['skipped']++; continue; }
 
             $segment = $this->classifySegment($l, $u);
-            if ($l->status === 'prelaunch' && !in_array($segment, ['warmup','engaged'])) {
+
+            // v1.3: Phase-Gate — fresh_join darf in BEIDEN Phasen senden (eigene Tonalitaet)
+            if ($l->status === 'prelaunch' && !in_array($segment, ['warmup','engaged','fresh_join'])) {
                 $stats['skipped']++;
                 continue;
             }
@@ -168,14 +167,8 @@ class LaunchMailEngine
         return $l;
     }
 
-    /**
-     * v1.2: 3-stufige Anti-Spam-Pruefung.
-     * Stufe 1+2: Pro Launch (max 5, Cooldown 36h).
-     * Stufe 3:   Global ueber alle Launches (max 3 in 14 Tagen).
-     */
     private function shouldSendNow(int $launchId, int $userId): array
     {
-        // Stufe 1+2: Pro Launch
         $row = $this->db->queryOne(
             "SELECT COUNT(*) AS total, MAX(sent_at) AS last_at
              FROM launch_mail_log WHERE launch_id=? AND user_id=?",
@@ -187,20 +180,24 @@ class LaunchMailEngine
             return ['ok' => false, 'reason' => 'launch_cooldown'];
         }
 
-        // Stufe 3: Global ueber ALLE Launches (Cross-Launch-Bremse)
         $globalRow = $this->db->queryOne(
             "SELECT COUNT(*) AS cnt FROM launch_mail_log
              WHERE user_id = ? AND sent_at > DATE_SUB(NOW(), INTERVAL 14 DAY)",
             [$userId]
         );
-        $globalCount = (int)($globalRow->cnt ?? 0);
-        if ($globalCount >= self::GLOBAL_MAX_PER_14D) {
+        if ((int)($globalRow->cnt ?? 0) >= self::GLOBAL_MAX_PER_14D) {
             return ['ok' => false, 'reason' => 'global_14d_max'];
         }
 
         return ['ok' => true];
     }
 
+    /**
+     * v1.3: fresh_join hat Vorrang fuer alle, die <14 Tage dabei sind —
+     * AUSSER bei klaren Hot-Lead-Signalen (2+ Salespage-Besuche). Ein Mitglied,
+     * das 2 Tage nach Beitritt schon 3x auf der Salespage war, ist nachweislich
+     * heiss; den nicht zu erkennen waere ein Bug.
+     */
     private function classifySegment(object $l, object $u): string
     {
         $visits = 0;
@@ -211,6 +208,11 @@ class LaunchMailEngine
             );
             $visits = (int)($r->c ?? 0);
         }
+
+        // v1.3: fresh_join-Check VOR allen anderen Klassifikationen (ausser hot_lead)
+        $daysSinceJoin = $this->daysSinceJoin($u);
+        if ($visits >= 2) return 'hot_lead';
+        if ($daysSinceJoin < self::FRESH_JOIN_DAYS) return 'fresh_join';
 
         $r = $this->db->queryOne(
             "SELECT (SELECT COUNT(*) FROM posts WHERE user_id=? AND webapp_id=? AND created_at > ?) AS p,
@@ -227,12 +229,19 @@ class LaunchMailEngine
         $prevSent = (int)($r->sent ?? 0);
         $prevOpened = (int)($r->opened ?? 0);
 
-        if ($visits >= 2) return 'hot_lead';
         if ($visits >= 1) return 'warm_lead';
         if ($prevSent >= 2 && $prevOpened === 0) return 'silent';
         if ($engagement >= 2) return 'engaged';
         if ($prevSent === 0) return 'warmup';
         return 'standard';
+    }
+
+    private function daysSinceJoin(object $u): int
+    {
+        if (empty($u->joined_at)) return 999;
+        $ts = strtotime($u->joined_at);
+        if (!$ts) return 999;
+        return (int)floor((time() - $ts) / 86400);
     }
 
     private function generateMailWithAi(object $l, object $u, string $segment, int $remaining): array
@@ -241,6 +250,7 @@ class LaunchMailEngine
         $product = trim($l->product_description ?? $l->name);
         $name = $u->name ?: 'Mitglied';
         $hoursLeft = max(0, (int)((strtotime($l->ends_at) - time()) / 3600));
+        $daysSinceJoin = $this->daysSinceJoin($u);
 
         $phaseHint = match($l->status) {
             'prelaunch' => "Pre-Launch — kein Verkauf, nur Vorfreude/Klarheit. Launch beginnt am " . date('d.m.Y H:i', strtotime($l->starts_at)) . ".",
@@ -249,12 +259,14 @@ class LaunchMailEngine
             default     => "",
         };
 
+        // v1.3: fresh_join hat eigene, ruhige Tonalitaet
         $segmentHint = match($segment) {
             'hot_lead'  => "User hat Salespage mehrfach besucht aber nicht gekauft. Direkt aufs Zoegern eingehen, eine konkrete Frage stellen.",
             'warm_lead' => "User hat Salespage einmal besucht. Sanfter Reminder, Mehrwert vor Verkauf.",
             'silent'    => "User oeffnet nichts. Anderer Hook noetig — Subject muss neugierig machen, kurzer Body.",
             'engaged'   => "User ist aktiv in der Community. Wertschaetzung, persoenlicher Ton.",
             'warmup'    => "Erste Mail. Kein Verkauf — Vorfreude und Klarheit was kommt.",
+            'fresh_join' => "Person ist erst seit {$daysSinceJoin} Tag(en) in der Community. KEIN Vorwissen voraussetzen. KEIN 'wie versprochen', KEIN 'du kennst mich ja', KEINE Insider-Sprache. Ruhig und einladend erklaeren, was am " . date('d.m.', strtotime($l->starts_at)) . " passiert. KEINE Knappheits-Sprache, KEIN Countdown-Druck. Subject: einladend statt draengend. Erwaehne kurz, dass die Person gerade erst dazugekommen ist.",
             default     => "Standard-Member.",
         };
 
@@ -266,7 +278,7 @@ class LaunchMailEngine
                 . "Format: {\"subject\":\"...\",\"body\":\"<p>...</p>\"}\n"
                 . "Body als HTML mit <p>-Tags. Maximal 5 kurze Absaetze. Kein eigener CTA-Button — der wird automatisch angehaengt.";
 
-        $user = "Empfaenger: {$name}\n"
+        $user = "Empfaenger: {$name} (seit {$daysSinceJoin} Tag(en) in der Community)\n"
               . "Produkt/Angebot: {$product}\n"
               . "Phase: {$phaseHint}\n"
               . "Segment: {$segment} — {$segmentHint}\n"
