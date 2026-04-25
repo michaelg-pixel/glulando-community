@@ -1,5 +1,6 @@
 /**
- * glulando SPA — Member Referral v2.1
+ * glulando SPA — Member Referral v2.2
+ * v2.2: + Reward-Vorschau-Karte (zeigt Top-Rewards aus dem Shop, einlösbar mit Punkten)
  * v2.1: "Punkte" statt XP/Credits, verschärfter Hinweistext
  * v2.0: + KI-Textgenerator, QR-Code, WhatsApp/Share-Buttons
  */
@@ -8,7 +9,11 @@ async function PageMemberReferral(_, el) {
     Layout.setTitle('Freunde einladen');
     el.innerHTML = '<div class="skeleton" style="height:400px"></div>';
 
-    const data = await API.get('/referral/my');
+    // Parallel: Referral-Daten + Reward-Shop (für Vorschau)
+    const [data, rwData] = await Promise.all([
+        API.get('/referral/my'),
+        API.get('/gamification/rewards').catch(() => null),
+    ]);
     if (!data) return;
 
     if (!data.enabled) {
@@ -27,6 +32,12 @@ async function PageMemberReferral(_, el) {
 
     const waText = encodeURIComponent(`Hey! Schau mal rein: ${link}`);
     const qrSrc = `https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(link)}`;
+
+    // Top 3 aktive Rewards für Vorschau
+    const topRewards = (rwData?.rewards || [])
+        .filter(r => parseInt(r.points_cost) > 0)
+        .sort((a, b) => parseInt(a.points_cost) - parseInt(b.points_cost))
+        .slice(0, 3);
 
     el.innerHTML = `
     <h1 class="page-title">&#x1F381; Freunde einladen</h1>
@@ -62,6 +73,27 @@ async function PageMemberReferral(_, el) {
         <div class="card kpi-card"><div class="kpi-label">Punkte verdient</div><div class="kpi-value" style="color:var(--success);">&#x2B50; ${s.credits_earned}</div></div>
     </div>
 
+    ${topRewards.length ? `
+    <div class="card mb-4"><div class="card-body">
+        <div class="flex items-center justify-between mb-3" style="gap:8px;flex-wrap:wrap;">
+            <h3 style="margin:0;">&#x1F381; Daf&uuml;r kannst du deine Punkte einl&ouml;sen</h3>
+            <button id="ref-goto-shop" class="btn btn-sm btn-outline" style="white-space:nowrap;">Alle Rewards &rarr;</button>
+        </div>
+        <p class="text-sm text-muted mb-3">Sammle Punkte durch Einladungen und schalte exklusive Inhalte frei.</p>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;">
+            ${topRewards.map(r => {
+                const cost = parseInt(r.points_cost) || 0;
+                const have = s.credits_earned || 0;
+                const can = have >= cost;
+                return `<div style="background:var(--bg-secondary);border-radius:10px;padding:12px;text-align:center;">
+                    <div style="font-size:28px;margin-bottom:6px;">${r.image_url ? `<img src="${H.esc(r.image_url)}" style="width:36px;height:36px;border-radius:6px;object-fit:cover;">` : '&#x1F381;'}</div>
+                    <div class="font-semibold text-sm" style="margin-bottom:4px;line-height:1.3;">${H.esc(r.title)}</div>
+                    <div class="badge ${can ? 'badge-success' : 'badge-warning'}" style="font-size:12px;font-weight:700;">&#x2B50; ${cost}</div>
+                </div>`;
+            }).join('')}
+        </div>
+    </div></div>` : ''}
+
     <div class="card mb-4"><div class="card-body">
         <div class="flex items-center justify-between mb-3">
             <h3 style="margin:0;">&#x1F916; KI-Einladungstexte</h3>
@@ -76,7 +108,7 @@ async function PageMemberReferral(_, el) {
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;">
             <div style="text-align:center;padding:12px;"><div style="font-size:28px;margin-bottom:6px;">1&#xFE0F;&#x20E3;</div><div class="font-semibold mb-1">Link teilen</div><div class="text-sm text-muted">Kopiere deinen Link oder nutze WhatsApp/QR-Code</div></div>
             <div style="text-align:center;padding:12px;"><div style="font-size:28px;margin-bottom:6px;">2&#xFE0F;&#x20E3;</div><div class="font-semibold mb-1">Freund tritt bei</div><div class="text-sm text-muted">Dein Freund registriert sich und wird aktives Mitglied</div></div>
-            <div style="text-align:center;padding:12px;"><div style="font-size:28px;margin-bottom:6px;">3&#xFE0F;&#x20E3;</div><div class="font-semibold mb-1">Punkte kassieren</div><div class="text-sm text-muted">Nach Pr&uuml;fung bekommst du ${pts} Punkte gutgeschrieben</div></div>
+            <div style="text-align:center;padding:12px;"><div style="font-size:28px;margin-bottom:6px;">3&#xFE0F;&#x20E3;</div><div class="font-semibold mb-1">Punkte einl&ouml;sen</div><div class="text-sm text-muted">Du bekommst ${pts} Punkte &mdash; einl&ouml;sbar im Rewards-Shop</div></div>
         </div>
     </div></div>
 
@@ -112,6 +144,9 @@ async function PageMemberReferral(_, el) {
         const p = document.getElementById('ref-qr-panel');
         p.style.display = p.style.display === 'none' ? 'block' : 'none';
     });
+
+    const gotoShopBtn = document.getElementById('ref-goto-shop');
+    if (gotoShopBtn) gotoShopBtn.addEventListener('click', () => Router.navigate('/rewards'));
 
     document.getElementById('ref-ki-btn').addEventListener('click', async () => {
         const btn = document.getElementById('ref-ki-btn');
