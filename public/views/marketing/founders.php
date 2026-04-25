@@ -58,6 +58,22 @@ require __DIR__.'/_layout-start.php';
         <h3 style="margin-bottom:8px">Du bist drin!</h3>
         <p style="color:var(--mute);font-size:14px;margin-bottom:8px" id="successMsg">Bitte bestätige deine E-Mail über den Link, den wir dir gerade geschickt haben.</p>
         <p id="positionMsg" style="color:#8a6a1f;font-size:13px;font-weight:700;margin-bottom:18px"></p>
+
+        <!-- Push Opt-in -->
+        <div id="pushOptIn" style="background:var(--gold-bg);border:1px solid var(--gold);border-radius:12px;padding:18px;margin:18px 0;text-align:left">
+          <div style="display:flex;gap:12px;align-items:flex-start;margin-bottom:12px">
+            <div style="font-size:24px;flex-shrink:0">🔔</div>
+            <div>
+              <div style="font-weight:700;font-size:14.5px;color:var(--ink);margin-bottom:4px">Verpasse den Launch nicht</div>
+              <div style="font-size:13px;color:var(--mute);line-height:1.5">Aktiviere Push-Benachrichtigungen — am Launch-Tag bist du der Erste, der's erfährt. Und bei jedem neuen Behind-the-Scenes-Video.</div>
+            </div>
+          </div>
+          <button id="pushBtn" class="btn btn-primary" style="width:100%;padding:12px;font-size:14px">🔔 Push aktivieren</button>
+          <button id="pushSkip" style="width:100%;background:none;border:none;color:var(--mute);font-size:12px;margin-top:8px;cursor:pointer">Später</button>
+        </div>
+
+        <div id="pushDone" style="display:none;background:#e8f5ec;border:1px solid #a8d8be;color:#1a8c63;padding:14px;border-radius:10px;font-size:13px;font-weight:600;margin-bottom:18px">✓ Push aktiviert — wir melden uns!</div>
+
         <a href="https://community.glulando.de/register" class="btn btn-secondary" style="display:inline-block">Jetzt auch zur Free-Community →</a>
       </div>
     </div>
@@ -124,7 +140,7 @@ require __DIR__.'/_layout-start.php';
       ['Was ist mit zukünftigen Modulen (Webinar, Voice-Clone, etc.)?','Founders-Lifetime enthält das Heute-Bundle. Neue Module (alle 3 Monate) sind separate Add-ons — Founders bekommen sie aber im 7-Tage-Fenster zum Treuepreis (z.B. 399€ statt 599€), bevor der Vollpreis aktiv wird.'],
       ['Kann ich später vom Abo zum Founders-Status wechseln?','Nein — Founders-Status bekommst du nur am Launch-Tag. Nach Schließung des Slots kann sich niemand mehr nachträglich einkaufen, egal zu welchem Preis. Echte Knappheit, keine Marketing-Lüge.'],
       ['Was passiert mit meinen Daten bis zum Launch?','Wir speichern deine Email + Name in einem DSGVO-konformen System (Server in Deutschland). Du bekommst Behind-the-Scenes-Videos und die Launch-Notification. Kein Spam, jederzeit abbestellbar.'],
-      ['Bekomme ich auch Push-Benachrichtigungen?','Ja, wenn du in der Free-Community angemeldet bist (community.glulando.de). Dort kannst du Push-Benachrichtigungen aktivieren — wir senden dir Launch-Reminder direkt aufs Handy.'],
+      ['Bekomme ich auch Push-Benachrichtigungen?','Ja, optional — direkt nach deinem Eintrag fragen wir dich, ob du Push aktivieren willst. So bekommst du Launch-Reminder direkt aufs Handy.'],
       ['Was wenn alle 100 Slots schon weg sind, bevor ich auf der Liste bin?','Solange du auf der Liste bist und am Launch-Tag schnell bist, hast du Vorrang gegenüber Nicht-Listenmitgliedern. Erst kommen Founders-Listenmitglieder dran, dann öffnen wir öffentlich (falls noch Slots übrig).'],
     ] as $i=>$faq): ?>
     <details data-reveal data-reveal-delay="<?=min($i,4)?>" style="background:#fff;border:1px solid var(--border);border-radius:var(--r-sm);margin-bottom:10px;padding:18px 20px;cursor:pointer"><summary style="font-weight:700;font-size:15px;list-style:none;display:flex;justify-content:space-between;align-items:center;color:var(--ink)"><?=$faq[0]?><span style="color:var(--gold-2);font-size:24px;transition:transform .2s;font-weight:300">+</span></summary><p style="color:var(--mute);font-size:14.5px;margin-top:12px;line-height:1.7"><?=$faq[1]?></p></details>
@@ -151,10 +167,11 @@ fetch('/api/v1/marketing/founders-stats').then(r=>r.json()).then(d=>{
   document.getElementById('slotsBar').style.width=data.percent+'%';
 }).catch(()=>{document.getElementById('slotsRemaining').textContent='100';});
 
-// FAQ Toggle Animation
+// FAQ Toggle
 document.querySelectorAll('details').forEach(d=>d.addEventListener('toggle',()=>{const s=d.querySelector('summary span');if(s)s.style.transform=d.open?'rotate(45deg)':'rotate(0)'}));
 
 // Form Submit
+let savedEmail='';
 document.getElementById('waitlistForm').addEventListener('submit',async e=>{
   e.preventDefault();
   const name=document.getElementById('fName').value.trim();
@@ -168,11 +185,31 @@ document.getElementById('waitlistForm').addEventListener('submit',async e=>{
     const r=await fetch('/api/v1/marketing/waitlist',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name,email,utm_source:new URLSearchParams(location.search).get('utm_source')||''})});
     const d=await r.json();
     if(!d.success){errBox.textContent=(d.message||d.error||'Etwas ist schiefgelaufen.');errBox.style.display='block';btn.disabled=false;btn.textContent='Founders-Slot reservieren →';return;}
+    savedEmail=email;
     document.getElementById('formIntro').style.display='none';
     document.getElementById('waitlistForm').style.display='none';
     document.getElementById('formSuccess').style.display='block';
     if(d.data&&d.data.position){document.getElementById('positionMsg').textContent='Du bist auf Position #'+d.data.position+' der Founders-Liste.';}
+    // Hide push opt-in if not supported or already denied
+    if(!('serviceWorker' in navigator)||!('PushManager' in window)||Notification.permission==='denied'){
+      document.getElementById('pushOptIn').style.display='none';
+    }
   }catch(err){errBox.textContent='Verbindungsfehler. Bitte versuche es erneut.';errBox.style.display='block';btn.disabled=false;btn.textContent='Founders-Slot reservieren →';}
 });
+
+// Push Opt-in
+document.getElementById('pushBtn').addEventListener('click',async ()=>{
+  const btn=document.getElementById('pushBtn');
+  btn.disabled=true;btn.textContent='⏳ Aktiviere…';
+  const ok=await GlAnonPush.subscribe(savedEmail);
+  if(ok){
+    document.getElementById('pushOptIn').style.display='none';
+    document.getElementById('pushDone').style.display='block';
+  }else{
+    btn.disabled=false;btn.textContent='🔔 Push aktivieren';
+    alert('Push konnte nicht aktiviert werden. Prüfe deine Browser-Einstellungen.');
+  }
+});
+document.getElementById('pushSkip').addEventListener('click',()=>{document.getElementById('pushOptIn').style.display='none'});
 </script>
 <?php require __DIR__.'/_layout-end.php'; ?>
