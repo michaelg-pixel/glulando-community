@@ -1,5 +1,7 @@
 /**
- * admin-fake-members.js v5.1
+ * admin-fake-members.js v5.2
+ * v5.2: Credit-UI entfernt (Flat-Abo + BYOK) — Generieren-Confirm zeigt Anzahl, keine Kosten
+ *       fal.ai Hinweis bleibt (echter Provider-Status), aber ohne Credit-Beträge
  * v5.1: KI-Portraits Toggle — realistische Profilbilder via fal.ai
  * v5.0: Länderspezifische Fake Members — Country Selector, bis 2000, Flaggen-Badges
  */
@@ -7,7 +9,7 @@
 'use strict';
 var PERSONAS={motivator:{l:'Motivator',i:'&#128170;',c:'#22c55e'},questioner:{l:'Fragensteller',i:'&#10067;',c:'#3b82f6'},expert:{l:'Experte',i:'&#127891;',c:'#8b5cf6'},newbie:{l:'Neuling',i:'&#128075;',c:'#f59e0b'},storyteller:{l:'Erz\u00e4hler',i:'&#128214;',c:'#ec4899'},challenger:{l:'Challenger',i:'&#127942;',c:'#ef4444'}};
 var COUNT_OPTIONS=[5,10,20,30,50,75,100,150,200,300,500,750,1000,1500,2000];
-var creditCost=1;var _allMembers=[];var _countries={};var _countryFilter='ALL';
+var _allMembers=[];var _countries={};var _countryFilter='ALL';
 var STATUS_MSGS=['&#129302; KI erstellt Pers\u00f6nlichkeiten...','&#9998; Schreibstile werden generiert...','&#127912; Avatare werden zusammengestellt...','&#128247; KI-Portraits werden generiert...','&#128100; Bios werden geschrieben...','&#127891; Personas werden zugewiesen...','&#128172; Jedes Profil bekommt eigenen Charakter...','&#128640; Community-Mitglieder erwachen zum Leben...','&#127775; Fast geschafft...','&#128161; Interessen werden verteilt...','&#127793; Deine Community w\u00e4chst...'];
 
 var sty=document.createElement('style');sty.textContent='.fm-overlay{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px;animation:fmFI .2s}.fm-modal{background:var(--bg-card,#fff);border-radius:16px;width:100%;max-width:420px;padding:24px 20px 20px;position:relative;animation:fmSU .25s;max-height:90vh;overflow-y:auto}.fm-modal-close{position:absolute;top:10px;right:14px;background:none;border:none;font-size:20px;color:#94a3b8;cursor:pointer}.fm-status{font-size:13px;color:var(--primary);margin-top:8px;min-height:20px;transition:opacity .3s}.fm-country-badge{font-size:10px;padding:1px 5px;border-radius:3px;background:rgba(59,130,246,.08);color:#3b82f6;font-weight:600;margin-left:4px}.fm-filter-btn{padding:4px 10px;border-radius:6px;border:1px solid var(--border);background:transparent;font-size:12px;cursor:pointer;white-space:nowrap;transition:all .15s}.fm-filter-btn.active{background:var(--primary);color:#fff;border-color:var(--primary)}@keyframes fmFI{from{opacity:0}to{opacity:1}}@keyframes fmSU{from{transform:translateY(16px);opacity:0}to{transform:translateY(0);opacity:1}}@media(max-width:480px){.fm-modal{max-width:100%;border-radius:12px;padding:20px 16px 16px}}';
@@ -95,8 +97,9 @@ function bindEvents(currentTotal,countries){
   var country=document.getElementById('fm-country')?.value||'DE';var cLabel=countryLabel(country);
   if(needed===0){Toast.success('Bereits '+currentTotal+' Profile vorhanden!');return;}
   var hasPortrait=document.getElementById('fm-ai-portraits')?.checked;
-  var costInfo=needed+' Profile ('+cLabel+') generieren?\nKosten: '+(needed*creditCost)+' Credits'+(hasPortrait?'\n+ KI-Portraits (je ~2 Credits extra)':'');
-  if(!confirm(costInfo))return;
+  // v5.2: Confirm zeigt nur Anzahl, keine Credit-Kosten
+  var msg=needed+' Profile ('+cLabel+') generieren?'+(hasPortrait?'\nMit KI-Portraits (l\u00e4nger).':'');
+  if(!confirm(msg))return;
   genBtn.disabled=true;
   var prog=document.getElementById('fm-progress'),progText=document.getElementById('fm-prog-text'),progPct=document.getElementById('fm-prog-pct'),progBar=document.getElementById('fm-prog-bar'),statusEl=document.getElementById('fm-status');
   if(prog)prog.style.display='block';
@@ -119,16 +122,16 @@ window._loadFakeMembers=function(parentEl){
   var cfg=res[0]?.config||{};var data=res[1]||{};var members=data.members||[];
   _allMembers=members;_countries=cfg.countries||{DE:{flag:'\ud83c\udde9\ud83c\uddea',label:'Deutschland',lang:'de'}};
   var total=data.total||0;var active=data.active||0;var realActive=data.real_active_members||0;
-  creditCost=cfg.credit_cost_per_member||1;
-  var imgCost=cfg.credit_cost_per_image||2;var falAvail=cfg.fal_key_available||false;
+  var falAvail=cfg.fal_key_available||false;
   var retireThreshold=cfg.fake_members_retire_threshold||10;var minActive=cfg.fake_members_min_active??5;
   var wrap=document.createElement('div');wrap.id='fm-section';wrap.style.marginTop='24px';
-  var imgNote=falAvail?'&#128142; '+imgCost+' Credits pro Bild':'&#9888; Fal.ai Key fehlt \u2014 bitte unter Integrationen eintragen';
+  // v5.2: Hinweis ohne Credit-Kosten
+  var imgNote=falAvail?'&#128142; KI-Bilder via fal.ai aktiv':'&#9888; Fal.ai Key fehlt \u2014 bitte unter Integrationen eintragen';
   var imgToggle=tog('fm-ai-images','KI-Bilder in Posts','~25% der Posts bekommen ein KI-generiertes Bild',cfg.fake_members_ai_images,!falAvail);
   var portraitToggle=tog('fm-ai-portraits','&#128247; KI-Portraits','Realistische, l\u00e4nderspezifische Profilfotos statt Cartoon-Avatare',cfg.fake_members_ai_portraits,!falAvail);
   wrap.innerHTML='<div class="card mb-4"><div class="card-header" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px"><h3 style="margin:0">&#129302; Community Seeding</h3><span class="text-sm text-muted" id="fm-stats">'+active+'/'+total+' aktiv \u00b7 '+realActive+' echte \u00b7 '+(data.activities_7d||0)+' Aktionen (7T)</span></div><div class="card-body">'+
    tog('fm-enabled','Fake Members aktivieren','KI-Phantom-Nutzer mit eigenem Schreibstil &amp; Avataren',cfg.fake_members_enabled)+
-   '<div id="fm-config" style="'+(cfg.fake_members_enabled?'':'display:none')+'"><div style="margin-top:14px"><label class="form-label">Wie viele Fake Members?</label><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><select class="form-input" id="fm-count" style="max-width:160px">'+COUNT_OPTIONS.map(function(n){return '<option value="'+n+'"'+(n==(cfg.fake_members_count||5)?' selected':'')+'>'+n+'</option>';}).join('')+'</select><button class="btn btn-primary btn-sm" id="fm-generate" style="white-space:nowrap">&#9889; Generieren</button></div><div class="text-sm text-muted" style="margin-top:4px">&#128142; '+creditCost+' Credit pro Profil</div></div>'+
+   '<div id="fm-config" style="'+(cfg.fake_members_enabled?'':'display:none')+'"><div style="margin-top:14px"><label class="form-label">Wie viele Fake Members?</label><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><select class="form-input" id="fm-count" style="max-width:160px">'+COUNT_OPTIONS.map(function(n){return '<option value="'+n+'"'+(n==(cfg.fake_members_count||5)?' selected':'')+'>'+n+'</option>';}).join('')+'</select><button class="btn btn-primary btn-sm" id="fm-generate" style="white-space:nowrap">&#9889; Generieren</button></div></div>'+
    countrySelect(_countries)+
    '<div id="fm-progress" style="display:none;margin-top:12px"><div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:4px"><span id="fm-prog-text">Generiere...</span><span id="fm-prog-pct">0%</span></div><div style="height:6px;background:var(--border);border-radius:3px;overflow:hidden"><div id="fm-prog-bar" style="height:100%;width:0%;background:var(--primary);border-radius:3px;transition:width .3s"></div></div><div class="fm-status" id="fm-status"></div></div>'+
    '<div style="margin-top:14px">'+portraitToggle+'</div>'+
