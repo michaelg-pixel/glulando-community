@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando.de — Community AutoPost Controller v7.1
+ * glulando.de — Community AutoPost Controller v7.2
+ * v7.2: + FORMAT-Regeln im Prompt: Hook + Absaetze + Frage am Ende
+ *        → bessere Lesbarkeit fuer KI-Coach Posts (\n\n zwischen Absaetzen)
  * v7.1: + Polls (KI darf Umfragen erzeugen → metadata.poll)
  *        + Challenges aktiviert (forceTrackChallenge nach Insert)
  *        + Punkte statt Credits in KI-Prompt
@@ -212,9 +214,16 @@ class CommunityAutoPostController
         $sys .= "\nTONALITAET: {$tone}";
         $sys .= "\nTHEMA: {$topics}";
         if ($courseBlock) $sys .= "\n\n{$courseBlock}";
-        $sys .= "\n\nREGELN: Max 800 Zeichen. Keine Aufzaehlungen. Max 2 Emojis. Duzen. Optional CTA oder Frage am Ende. NUR Post-Text, keine Ueberschrift, kein Label.";
+        $sys .= "\n\nREGELN: Max 800 Zeichen. Max 2 Emojis. Duzen. NUR Post-Text, keine Ueberschrift, kein Label, keine Markdown-Sterne.";
+        $sys .= "\n\nFORMAT (PFLICHT — wirkt wie ein echter Social-Media-Post):";
+        $sys .= "\n1. HOOK: Starte mit 1 kurzem Satz der neugierig macht oder ein Problem benennt.";
+        $sys .= "\n2. LEERZEILE (\\n\\n).";
+        $sys .= "\n3. HAUPTTEIL: 1-2 Absaetze, max. 3 Saetze pro Absatz. Trenne Absaetze mit \\n\\n.";
+        $sys .= "\n4. LEERZEILE (\\n\\n).";
+        $sys .= "\n5. ABSCHLUSS: Frage an die Community ODER kurzer CTA — auf eigener Zeile.";
+        $sys .= "\nKein einziger Block-Text. Lieber kurze Saetze und Atempausen.";
         if ($courseBlock) {
-            $sys .= "\nWenn du einen Kurs/Produkt empfiehlst, baue den EXAKTEN Link natuerlich in den Text ein. Nicht jeder Post muss empfehlen.";
+            $sys .= "\n\nWenn du einen Kurs/Produkt empfiehlst, baue den EXAKTEN Link natuerlich in den Text ein. Nicht jeder Post muss empfehlen.";
             $sys .= "\nSchreibe am ENDE: KURS_ID:123 (oder KURS_ID:0)";
         }
         if ($allowPolls) {
