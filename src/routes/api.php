@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Route Loader v8.4
+ * glulando.de — Route Loader v8.5
+ * v8.5: + routes-cron-referral.php (Anti-Fraud 48h Reward-Check)
  * v8.4: + routes-marketing.php (Founders-Waitlist + Launch-Notify)
  * v8.3: + routes-comment-feedback.php (Task 4: Feedback-Loop)
  * v8.2: + routes-partner-ref.php (/r/{digistore_id} cookie-free partner link)
@@ -16,6 +17,7 @@ return function (\Glulando\Core\Router $router) {
     (require $dir . '/routes-public.php')($router);
     (require $dir . '/routes-marketing.php')($router);
     (require $dir . '/routes-partner-ref.php')($router);
+    (require $dir . '/routes-cron-referral.php')($router);
     (require $dir . '/routes-member.php')($router);
     (require $dir . '/routes-member-upload.php')($router);
     (require $dir . '/routes-member-credits-ext.php')($router);
