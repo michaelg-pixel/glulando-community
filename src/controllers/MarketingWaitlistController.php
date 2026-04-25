@@ -4,31 +4,25 @@ namespace Glulando\Controllers;
 use Glulando\Core\Database;
 use Glulando\Core\Response;
 use Glulando\Services\MailService;
+use Glulando\Services\MailjetContactService;
 
 /**
- * MarketingWaitlistController v1.1
- * v1.1: MailService statt MailjetService (bestehende Klasse). Response-Helper korrigiert.
+ * MarketingWaitlistController v1.2
+ * v1.2: + Mailjet Liste 10583907 (Founders/Pre-Launch) + Push-Subscribe Endpoint
+ * v1.1: MailService statt MailjetService (bestehende Klasse)
  *
  * - POST /api/v1/marketing/waitlist        → Founders-Liste (LTD-Slot)
  * - POST /api/v1/marketing/launch-notify   → Launch-Benachrichtigung
+ * - POST /api/v1/marketing/push-subscribe  → Anonyme Push-Subscription (Pre-Launch)
  * - GET  /api/v1/marketing/confirm?t=...   → Double-Opt-in Bestätigung
- *
- * DSGVO-konform: Double-Opt-in via email_opt_ins.
- * Push-Subscription läuft separat via PushRegisterController.
  */
 class MarketingWaitlistController
 {
     private const MAX_PER_IP_PER_HOUR = 5;
+    private const MAILJET_LIST_FOUNDERS = 10583907;
 
-    public function joinWaitlist(array $params = []): void
-    {
-        $this->handle('founders');
-    }
-
-    public function notifyLaunch(array $params = []): void
-    {
-        $this->handle('launch');
-    }
+    public function joinWaitlist(array $params = []): void { $this->handle('founders'); }
+    public function notifyLaunch(array $params = []): void { $this->handle('launch'); }
 
     private function handle(string $type): void
     {
@@ -40,44 +34,35 @@ class MarketingWaitlistController
         $ua    = substr($_SERVER['HTTP_USER_AGENT'] ?? '', 0, 240);
 
         if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
-            Response::error('Bitte gib eine gültige E-Mail-Adresse ein.', 400);
-            return;
+            Response::error('Bitte gib eine gültige E-Mail-Adresse ein.', 400); return;
         }
-        if (mb_strlen($email) > 255) {
-            Response::error('E-Mail zu lang.', 400);
-            return;
-        }
-        if ($name !== '' && mb_strlen($name) > 120) {
-            $name = mb_substr($name, 0, 120);
-        }
+        if (mb_strlen($email) > 255) { Response::error('E-Mail zu lang.', 400); return; }
+        if ($name !== '' && mb_strlen($name) > 120) $name = mb_substr($name, 0, 120);
 
         $db = Database::getInstance();
 
-        // Rate-Limit per IP (max. 5 pro Stunde)
+        // Rate-Limit per IP
         if ($ip) {
             $count = $db->queryOne(
                 "SELECT COUNT(*) AS c FROM email_opt_ins WHERE ip_address = ? AND created_at > DATE_SUB(NOW(), INTERVAL 1 HOUR)",
                 [$ip]
             );
             if ($count && (int)$count->c >= self::MAX_PER_IP_PER_HOUR) {
-                Response::error('Zu viele Anfragen. Bitte versuche es später erneut.', 429);
-                return;
+                Response::error('Zu viele Anfragen. Bitte versuche es später erneut.', 429); return;
             }
         }
 
-        // Founders-Liste: zusätzliches DB-Insert für Slot-Counter
+        // Founders-Liste DB
         if ($type === 'founders') {
             try {
                 $db->execute(
                     "INSERT IGNORE INTO founders_waitlist (email, name, source, utm_source, ip, user_agent) VALUES (?, ?, ?, ?, ?, ?)",
                     [$email, $name ?: null, 'founders_page', $utm ?: null, $ip ?: null, $ua ?: null]
                 );
-            } catch (\Throwable $e) {
-                error_log('founders_waitlist insert: ' . $e->getMessage());
-            }
+            } catch (\Throwable $e) { error_log('founders_waitlist insert: ' . $e->getMessage()); }
         }
 
-        // Email-Opt-in (Double-Opt-in via Token)
+        // Email-Opt-in Token
         $token   = bin2hex(random_bytes(20));
         $optType = $type === 'founders' ? 'founders_waitlist' : 'launch_notify';
 
@@ -96,14 +81,24 @@ class MarketingWaitlistController
             }
         } catch (\Throwable $e) {
             error_log('email_opt_ins insert: ' . $e->getMessage());
-            Response::error('Eintrag fehlgeschlagen. Bitte versuche es erneut.', 500);
-            return;
+            Response::error('Eintrag fehlgeschlagen. Bitte versuche es erneut.', 500); return;
         }
 
-        // Mailjet-Confirmation senden (best effort, blockiert Response nicht)
+        // Mailjet-Liste 10583907 (Pre-Launch / Founders)
+        try {
+            (new MailjetContactService())->addToList(
+                $email,
+                $name ?: '',
+                '',
+                self::MAILJET_LIST_FOUNDERS,
+                'addnoforce'
+            );
+        } catch (\Throwable $e) { error_log('Mailjet addToList: ' . $e->getMessage()); }
+
+        // Confirmation-Mail (best effort)
         $this->sendConfirmation($email, $name, $type, $token);
 
-        // Slot-Position für Founders zurückgeben
+        // Slot-Position für Founders
         $position = null;
         if ($type === 'founders') {
             $row = $db->queryOne("SELECT COUNT(*) AS c FROM founders_waitlist");
@@ -116,6 +111,41 @@ class MarketingWaitlistController
                 : 'Wir benachrichtigen dich beim Launch — bitte bestätige deine E-Mail.',
             'position' => $position,
         ]);
+    }
+
+    /**
+     * Anonyme Push-Subscription für Pre-Launch (keine User-ID nötig).
+     * Wird auf glulando.de & /founders genutzt — verknüpft Push mit Email (optional).
+     */
+    public function pushSubscribe(array $params = []): void
+    {
+        $body = json_decode(file_get_contents('php://input'), true) ?: [];
+        $email    = trim((string)($body['email'] ?? ''));
+        $endpoint = trim((string)($body['endpoint'] ?? ''));
+        $keys     = $body['keys'] ?? [];
+        $p256dh   = trim((string)($keys['p256dh'] ?? ''));
+        $auth     = trim((string)($keys['auth'] ?? ''));
+        $ua       = substr($_SERVER['HTTP_USER_AGENT'] ?? '', 0, 240);
+
+        if ($endpoint === '' || $p256dh === '' || $auth === '') {
+            Response::error('Push-Subscription unvollständig.', 400); return;
+        }
+        if ($email !== '' && !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            $email = '';
+        }
+
+        $db = Database::getInstance();
+        try {
+            $db->execute(
+                "INSERT INTO founders_push_subs (email, endpoint, p256dh, auth, user_agent) VALUES (?, ?, ?, ?, ?)
+                 ON DUPLICATE KEY UPDATE email = COALESCE(VALUES(email), email), p256dh = VALUES(p256dh), auth = VALUES(auth), user_agent = VALUES(user_agent)",
+                [$email ?: null, $endpoint, $p256dh, $auth, $ua ?: null]
+            );
+            Response::success(['subscribed' => true]);
+        } catch (\Throwable $e) {
+            error_log('founders_push_subs: ' . $e->getMessage());
+            Response::error('Push-Subscription fehlgeschlagen.', 500);
+        }
     }
 
     private function sendConfirmation(string $email, string $name, string $type, string $token): void
@@ -147,16 +177,12 @@ class MarketingWaitlistController
     {
         $token = trim((string)($_GET['t'] ?? ''));
         if ($token === '' || !preg_match('/^[a-f0-9]{20,80}$/', $token)) {
-            $this->renderConfirmPage(false, 'Ungültiger Bestätigungslink.');
-            return;
+            $this->renderConfirmPage(false, 'Ungültiger Bestätigungslink.'); return;
         }
         $db = Database::getInstance();
         try {
             $row = $db->queryOne("SELECT id, opt_in_type FROM email_opt_ins WHERE token = ? LIMIT 1", [$token]);
-            if (!$row) {
-                $this->renderConfirmPage(false, 'Bestätigungslink nicht gefunden oder bereits genutzt.');
-                return;
-            }
+            if (!$row) { $this->renderConfirmPage(false, 'Bestätigungslink nicht gefunden oder bereits genutzt.'); return; }
             $db->execute("UPDATE email_opt_ins SET confirmed = 1, confirmed_at = NOW() WHERE id = ?", [$row->id]);
             $this->renderConfirmPage(true, 'Deine E-Mail ist bestätigt. Wir melden uns am Launch-Tag — und vorher mit Behind-the-Scenes-Updates.');
         } catch (\Throwable $e) {
