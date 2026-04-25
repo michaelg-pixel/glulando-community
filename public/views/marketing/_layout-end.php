@@ -1,10 +1,24 @@
-<?php /** Marketing Layout End v2.1 — Footer + Cookie-Banner + Scripts */ ?>
+<?php /** Marketing Layout End v2.2 — Footer + Social + Cookie-Banner + Scripts */ ?>
 <footer style="background:var(--surface);border-top:1px solid var(--border);padding:60px 0 28px">
   <div class="container">
     <div class="grid grid-4" style="gap:40px;margin-bottom:48px">
       <div>
         <div class="logo mb-24"><span class="logo-mark">g</span><span>glulando</span></div>
-        <p style="color:var(--mute);font-size:14px;line-height:1.7">Die KI-Community-Plattform für Coaches, Online-Unternehmer und alle, die online Geld verdienen wollen.</p>
+        <p style="color:var(--mute);font-size:14px;line-height:1.7;margin-bottom:18px">Die KI-Community-Plattform f&uuml;r Coaches, Online-Unternehmer und alle, die online Geld verdienen wollen.</p>
+        <div class="footer-social" style="display:flex;gap:10px;flex-wrap:wrap">
+          <a href="#" aria-label="Instagram" data-social="instagram" style="width:36px;height:36px;display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--border);border-radius:10px;color:var(--ink-2);background:#fff;transition:all .15s" onmouseover="this.style.borderColor='var(--gold)';this.style.color='var(--ink)'" onmouseout="this.style.borderColor='var(--border)';this.style.color='var(--ink-2)'">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="20" height="20" rx="5" ry="5"/><path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z"/><line x1="17.5" y1="6.5" x2="17.51" y2="6.5"/></svg>
+          </a>
+          <a href="#" aria-label="YouTube" data-social="youtube" style="width:36px;height:36px;display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--border);border-radius:10px;color:var(--ink-2);background:#fff;transition:all .15s" onmouseover="this.style.borderColor='var(--gold)';this.style.color='var(--ink)'" onmouseout="this.style.borderColor='var(--border)';this.style.color='var(--ink-2)'">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.5 12 3.5 12 3.5s-7.5 0-9.4.6A3 3 0 0 0 .5 6.2 31 31 0 0 0 0 12a31 31 0 0 0 .5 5.8 3 3 0 0 0 2.1 2.1c1.9.6 9.4.6 9.4.6s7.5 0 9.4-.6a3 3 0 0 0 2.1-2.1A31 31 0 0 0 24 12a31 31 0 0 0-.5-5.8zM9.6 15.6V8.4l6.2 3.6-6.2 3.6z"/></svg>
+          </a>
+          <a href="#" aria-label="X (Twitter)" data-social="x" style="width:36px;height:36px;display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--border);border-radius:10px;color:var(--ink-2);background:#fff;transition:all .15s" onmouseover="this.style.borderColor='var(--gold)';this.style.color='var(--ink)'" onmouseout="this.style.borderColor='var(--border)';this.style.color='var(--ink-2)'">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg>
+          </a>
+          <a href="#" aria-label="TikTok" data-social="tiktok" style="width:36px;height:36px;display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--border);border-radius:10px;color:var(--ink-2);background:#fff;transition:all .15s" onmouseover="this.style.borderColor='var(--gold)';this.style.color='var(--ink)'" onmouseout="this.style.borderColor='var(--border)';this.style.color='var(--ink-2)'">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M19.59 6.69a4.83 4.83 0 0 1-3.77-4.25V2h-3.45v13.67a2.89 2.89 0 0 1-5.2 1.74 2.89 2.89 0 0 1 2.31-4.64 2.93 2.93 0 0 1 .88.13V9.4a6.84 6.84 0 0 0-1-.05A6.33 6.33 0 0 0 5.8 20.1a6.34 6.34 0 0 0 10.86-4.43V8.69a8.16 8.16 0 0 0 4.77 1.52V6.81a4.85 4.85 0 0 1-1.84-.12z"/></svg>
+          </a>
+        </div>
       </div>
       <div>
         <div style="font-weight:700;margin-bottom:14px;font-size:14px">Plattform</div>
@@ -13,13 +27,11 @@
           <a href="/ki-coach">KI-Coach</a>
           <a href="/preise">Preise</a>
           <a href="/demo">Demo</a>
-          <a href="https://app.glulando.de/signup?plan=starter">Kostenlos testen</a>
         </div>
       </div>
       <div>
         <div style="font-weight:700;margin-bottom:14px;font-size:14px">Ressourcen</div>
         <div style="display:flex;flex-direction:column;gap:10px;color:var(--mute);font-size:14px">
-          <a href="/founders">Founders-Liste</a>
           <a href="/partner">Partner-Programm</a>
           <a href="https://community.glulando.de/register">Community beitreten</a>
           <a href="https://app.glulando.de/login">Login</a>
@@ -36,8 +48,8 @@
       </div>
     </div>
     <div style="display:flex;justify-content:space-between;align-items:center;padding-top:28px;border-top:1px solid var(--border);color:var(--dim);font-size:13px;flex-wrap:wrap;gap:12px">
-      <div>© <?= date('Y') ?> Glulando. Made with care in Germany.</div>
-      <div style="display:flex;gap:8px"><span class="chip chip-accent">●&nbsp;Alle Systeme online</span></div>
+      <div>&copy; <?= date('Y') ?> Glulando. Made with care in Germany.</div>
+      <div style="display:flex;gap:8px"><span class="chip chip-accent">&#9679;&nbsp;Alle Systeme online</span></div>
     </div>
   </div>
 </footer>
@@ -46,7 +58,7 @@
 <div id="cookieBar" style="display:none;position:fixed;bottom:0;left:0;right:0;z-index:1000;background:#fff;border-top:1px solid var(--border-2);box-shadow:0 -8px 32px rgba(0,0,0,.08);padding:18px 20px">
   <div style="max-width:980px;margin:0 auto;display:flex;gap:18px;align-items:center;flex-wrap:wrap">
     <div style="flex:1;min-width:240px;font-size:13.5px;color:var(--ink-2);line-height:1.55">
-      <strong style="color:var(--ink)">Wir nutzen Cookies.</strong> Technisch notwendige Cookies sind immer aktiv. Optional: Analyse-Cookies, damit wir Glulando verbessern können. <a href="/legal/datenschutz" style="color:#8a6a1f;font-weight:600">Mehr erfahren</a>
+      <strong style="color:var(--ink)">Wir nutzen Cookies.</strong> Technisch notwendige Cookies sind immer aktiv. Optional: Analyse-Cookies, damit wir Glulando verbessern k&ouml;nnen. <a href="/legal/datenschutz" style="color:#8a6a1f;font-weight:600">Mehr erfahren</a>
     </div>
     <div style="display:flex;gap:8px;flex-wrap:wrap">
       <button onclick="GlCookies.set('essential')" style="padding:10px 16px;background:#fff;border:1px solid var(--border-2);border-radius:8px;font-size:13px;font-weight:600;color:var(--ink-2);cursor:pointer">Nur notwendige</button>
@@ -60,9 +72,9 @@
 <div id="cookieModal" style="display:none;position:fixed;inset:0;z-index:1001;background:rgba(15,15,15,.5);backdrop-filter:blur(4px);align-items:center;justify-content:center;padding:20px">
   <div style="background:#fff;border-radius:16px;max-width:520px;width:100%;padding:32px 28px;box-shadow:0 24px 60px rgba(0,0,0,.2)">
     <h3 style="font-size:20px;margin-bottom:8px">Cookie-Einstellungen</h3>
-    <p style="color:var(--mute);font-size:14px;margin-bottom:24px;line-height:1.55">Wähle, welche Cookies du zulassen möchtest. Notwendige Cookies sind immer aktiv.</p>
+    <p style="color:var(--mute);font-size:14px;margin-bottom:24px;line-height:1.55">W&auml;hle, welche Cookies du zulassen m&ouml;chtest. Notwendige Cookies sind immer aktiv.</p>
     <div style="display:flex;justify-content:space-between;align-items:center;padding:14px 0;border-bottom:1px solid var(--border)">
-      <div><div style="font-weight:700;font-size:14px;color:var(--ink)">Notwendige Cookies</div><div style="font-size:12px;color:var(--mute);margin-top:2px">Session, Sicherheit · immer aktiv</div></div>
+      <div><div style="font-weight:700;font-size:14px;color:var(--ink)">Notwendige Cookies</div><div style="font-size:12px;color:var(--mute);margin-top:2px">Session, Sicherheit &middot; immer aktiv</div></div>
       <label style="position:relative;width:42px;height:24px"><input type="checkbox" checked disabled style="opacity:0;width:0;height:0"><span style="position:absolute;inset:0;background:var(--gold);border-radius:24px;cursor:not-allowed"><span style="position:absolute;left:21px;top:3px;width:18px;height:18px;border-radius:50%;background:#fff"></span></span></label>
     </div>
     <div style="display:flex;justify-content:space-between;align-items:center;padding:14px 0">
