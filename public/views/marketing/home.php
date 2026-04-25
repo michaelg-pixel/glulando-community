@@ -8,7 +8,7 @@ $launchDate = '2026-06-11T10:00:00+02:00';
   <div class="mesh"></div>
   <div class="container" style="position:relative;z-index:2">
     <div style="max-width:840px;margin:0 auto;text-align:center">
-      <span class="eyebrow" data-reveal><span class="dot"></span>Vor-Launch · Sei einer der ersten 100 Founders</span>
+      <span class="eyebrow" data-reveal><span class="dot"></span>Launch in der Insider-Community · 11. Juni 2026</span>
       <h1 data-reveal data-reveal-delay="1">Deine eigene <span class="gold-grad">KI-Community</span> in 7 Minuten live.</h1>
       <p class="lead" data-reveal data-reveal-delay="2" style="margin:24px auto 0">Eine Plattform für alles: Community, KI-Coach, Videokurse, Webinare, Funnels & Landingpages. Eigene Marke. Eigene Subdomain. Kein Code. Kein Drittanbieter.</p>
 
@@ -41,11 +41,10 @@ $launchDate = '2026-06-11T10:00:00+02:00';
       </div>
 
       <div data-reveal data-reveal-delay="4" style="display:flex;gap:12px;justify-content:center;margin-top:32px;flex-wrap:wrap">
-        <a href="https://community.glulando.de/register" class="btn btn-primary">Kostenlos beitreten →</a>
-        <a href="/founders" class="btn btn-secondary">Founders-Liste sichern</a>
+        <a href="https://community.glulando.de/register" class="btn btn-primary">Jetzt kostenlos beitreten →</a>
       </div>
       <div data-reveal data-reveal-delay="4" style="display:flex;gap:18px;justify-content:center;margin-top:18px;flex-wrap:wrap;color:var(--mute);font-size:13px">
-        <span>✓ Behind-the-Scenes Videos</span><span>✓ Push-Benachrichtigung beim Launch</span><span>✓ KI-Coach kostenlos testen</span>
+        <span>✓ Wertvolle Strategien</span><span>✓ Kurse & Launches</span><span>✓ Push-Notification beim Launch</span>
       </div>
     </div>
 
@@ -224,29 +223,51 @@ $launchDate = '2026-06-11T10:00:00+02:00';
   </div>
 </section>
 
-<!-- 2 PATHS: Free Community vs Founders -->
+<!-- INSIDER COMMUNITY — fokussierte Single-CTA -->
 <section style="padding:60px 0;background:var(--surface)">
   <div class="container">
-    <div class="text-center mb-40" style="max-width:700px;margin:0 auto 40px">
-      <span class="chip chip-gold mb-12" data-reveal>Bevor der Launch live geht</span>
-      <h2 data-reveal data-reveal-delay="1">Du hast zwei Wege, früh dabei zu sein.</h2>
+    <div class="text-center mb-40" style="max-width:720px;margin:0 auto 40px">
+      <span class="chip chip-gold mb-12" data-reveal>Sei beim Launch dabei</span>
+      <h2 data-reveal data-reveal-delay="1">Tritt jetzt der <span class="gold-grad">Insider-Community</span> bei.</h2>
+      <p class="lead" data-reveal data-reveal-delay="2" style="margin:18px auto 0">Der Launch findet hier statt — am 11. Juni 2026. Wer drin ist, ist dabei. Kostenlos. Ohne Verpflichtung.</p>
     </div>
-    <div class="grid grid-2" style="max-width:920px;margin:0 auto">
-      <div class="card" data-reveal style="background:#fff">
-        <div class="chip chip-accent mb-12">⚡ Schnellstart · 30 Sek.</div>
-        <h3 style="font-size:22px;margin-bottom:8px">Tritt der Insider-Community bei.</h3>
-        <p style="color:var(--mute);font-size:14.5px;margin-bottom:18px">Kostenlos, ohne Verpflichtung. Du bekommst Behind-the-Scenes-Videos, kannst den KI-Coach testen, siehst die Plattform live wachsen.</p>
-        <ul class="checks" style="font-size:14px;margin-bottom:22px"><li>10 Gratis-Credits zum Start</li><li>KI-Coach 5 Nachrichten/Tag</li><li>Wöchentliche Behind-the-Scenes-Videos</li><li>Push-Notification beim Launch</li><li>Bonus für Free-Members am Launch-Tag</li></ul>
-        <a href="https://community.glulando.de/register" class="btn btn-primary" style="width:100%">Kostenlos beitreten</a>
+    <div data-reveal data-reveal-delay="3" class="card" style="max-width:720px;margin:0 auto;background:#fff;padding:36px 32px;border:2px solid var(--gold);box-shadow:var(--shadow-strong)">
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:28px;margin-bottom:28px">
+        <div>
+          <div style="display:flex;gap:10px;align-items:flex-start;margin-bottom:14px">
+            <div style="width:32px;height:32px;border-radius:8px;background:var(--gold-bg);border:1px solid var(--gold);display:grid;place-items:center;flex-shrink:0;font-size:16px">📚</div>
+            <div>
+              <div style="font-weight:700;font-size:15px;margin-bottom:2px">Wertvolle Strategien</div>
+              <div style="color:var(--mute);font-size:13.5px;line-height:1.5">Was wirklich funktioniert — direkt aus dem Backend von 100+ aktiven Communities.</div>
+            </div>
+          </div>
+          <div style="display:flex;gap:10px;align-items:flex-start">
+            <div style="width:32px;height:32px;border-radius:8px;background:var(--gold-bg);border:1px solid var(--gold);display:grid;place-items:center;flex-shrink:0;font-size:16px">🎓</div>
+            <div>
+              <div style="font-weight:700;font-size:15px;margin-bottom:2px">Kostenlose Kurse</div>
+              <div style="color:var(--mute);font-size:13.5px;line-height:1.5">KI-Coaching, Funnel-Building, Community-Aufbau — Schritt für Schritt zum Mitmachen.</div>
+            </div>
+          </div>
+        </div>
+        <div>
+          <div style="display:flex;gap:10px;align-items:flex-start;margin-bottom:14px">
+            <div style="width:32px;height:32px;border-radius:8px;background:var(--gold-bg);border:1px solid var(--gold);display:grid;place-items:center;flex-shrink:0;font-size:16px">🚀</div>
+            <div>
+              <div style="font-weight:700;font-size:15px;margin-bottom:2px">Launches & Insights</div>
+              <div style="color:var(--mute);font-size:13.5px;line-height:1.5">Behind-the-Scenes vor jedem Launch — du siehst, was als Nächstes kommt.</div>
+            </div>
+          </div>
+          <div style="display:flex;gap:10px;align-items:flex-start">
+            <div style="width:32px;height:32px;border-radius:8px;background:var(--gold-bg);border:1px solid var(--gold);display:grid;place-items:center;flex-shrink:0;font-size:16px">🔔</div>
+            <div>
+              <div style="font-weight:700;font-size:15px;margin-bottom:2px">Push beim Launch</div>
+              <div style="color:var(--mute);font-size:13.5px;line-height:1.5">Du bekommst die Benachrichtigung in der Sekunde, in der wir live gehen.</div>
+            </div>
+          </div>
+        </div>
       </div>
-      <div class="card" data-reveal data-reveal-delay="1" style="border:2px solid var(--gold);background:linear-gradient(180deg,#fff,var(--gold-bg));position:relative">
-        <div style="position:absolute;top:-12px;right:20px;background:var(--gold);color:var(--ink);padding:5px 12px;border-radius:999px;font-size:11px;font-weight:800;letter-spacing:.3px">★ NUR 100 SLOTS</div>
-        <div class="chip chip-gold mb-12">🏆 Lifetime · Profis</div>
-        <h3 style="font-size:22px;margin-bottom:8px">Sichere dir den Founders-Lifetime.</h3>
-        <p style="color:var(--mute);font-size:14.5px;margin-bottom:18px">Am Launch-Tag bekommst du als Erster Zugang zum einmaligen Founders-Deal — limitiert auf 100 Slots, danach nie wieder zu diesem Preis.</p>
-        <ul class="checks" style="font-size:14px;margin-bottom:22px"><li>Bevorzugter Zugriff am 11.06.2026 · 10:00 Uhr</li><li>Lifetime-Zugang zum Heute-Bundle</li><li>Founders-Status in der Community</li><li>Exklusives Treuepreis-Recht für neue Module</li></ul>
-        <a href="/founders" class="btn btn-secondary" style="width:100%;border-color:var(--gold);color:#8a6a1f">Mehr zur Founders-Liste →</a>
-      </div>
+      <a href="https://community.glulando.de/register" class="btn btn-primary" style="width:100%;padding:16px;font-size:16px">Jetzt kostenlos beitreten →</a>
+      <p style="text-align:center;color:var(--mute);font-size:12px;margin-top:14px">Kein Kreditkarte. Keine Verpflichtung. Jederzeit verlassbar.</p>
     </div>
   </div>
 </section>
@@ -310,12 +331,10 @@ $launchDate = '2026-06-11T10:00:00+02:00';
   <div class="mesh"></div>
   <div class="container" style="position:relative;z-index:2">
     <div style="max-width:680px;margin:0 auto;text-align:center">
-      <h2 data-reveal>Bereit, dabei zu sein?</h2>
-      <p class="lead" data-reveal data-reveal-delay="1" style="margin:18px auto 32px">Der Launch ist am 11. Juni 2026. Sei vorher schon in der Community oder auf der Founders-Liste.</p>
-      <div data-reveal data-reveal-delay="2" style="display:flex;gap:12px;justify-content:center;flex-wrap:wrap">
-        <a href="https://community.glulando.de/register" class="btn btn-primary">Kostenlos beitreten</a>
-        <a href="/founders" class="btn btn-secondary">Founders-Slot sichern</a>
-      </div>
+      <h2 data-reveal>Sei beim Launch dabei.</h2>
+      <p class="lead" data-reveal data-reveal-delay="1" style="margin:18px auto 32px">Tritt der Insider-Community bei. Strategien, Kurse, Launches — alles kostenlos.</p>
+      <div data-reveal data-reveal-delay="2"><a href="https://community.glulando.de/register" class="btn btn-primary">Jetzt kostenlos beitreten →</a></div>
+      <p data-reveal data-reveal-delay="3" style="color:var(--mute);font-size:12.5px;margin-top:24px">Du willst lieber auf den Lifetime-Deal beim Launch warten? <a href="/founders" style="color:#8a6a1f;font-weight:600;text-decoration:underline">Auf die Founders-Liste →</a></p>
     </div>
   </div>
 </section>
