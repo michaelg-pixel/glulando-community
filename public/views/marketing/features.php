@@ -2,17 +2,18 @@
 $meta=['title'=>'Features — Alle Funktionen von Glulando im Überblick','description'=>'KI-Coach, Community-Feed, Videokurs-Generator, Webinar-System, Funnel-Builder 3.0, SmartCRM, Custom Domains. Alle Features die du für deine eigene Online-Community brauchst.','canonical'=>'https://glulando.de/features','active'=>'features'];
 require __DIR__.'/_layout-start.php';
 
-// Helper für Feature-Status
-function fcard($id,$icon,$title,$desc,$status='live',$badges=[]){
+// Helper für Feature-Karten — verlinken auf /features/{slug} Detail-Page
+function fcard($slug,$icon,$title,$desc,$status='live',$badges=[]){
   $statusLabel=['live'=>'Live','beta'=>'Beta','soon'=>'Q3 2026','plan'=>'Geplant'][$status] ?? 'Live';
   $statusText=['live'=>'Sofort verfügbar','beta'=>'Verfügbar · in Verbesserung','soon'=>'Q3 2026 · automatisch in deinem Plan','plan'=>'Geplant · automatisch in deinem Plan'][$status] ?? '';
-  echo '<div class="card" id="'.htmlspecialchars($id).'" data-reveal>';
+  $href = $slug === 'ki-coach' ? '/ki-coach' : '/features/'.htmlspecialchars($slug);
+  echo '<a class="card" href="'.$href.'" data-reveal style="text-decoration:none;display:block;cursor:pointer">';
   echo '<div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:12px;gap:8px"><div class="card-icon" style="margin-bottom:0">'.$icon.'</div><span class="status '.$status.'">'.$statusLabel.'</span></div>';
-  echo '<h3 style="font-size:18px">'.htmlspecialchars($title).'</h3>';
+  echo '<h3 style="font-size:18px">'.htmlspecialchars($title).' →</h3>';
   echo '<p style="color:var(--mute);font-size:14px;margin-bottom:14px">'.$desc.'</p>';
   if($badges){echo '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">';foreach($badges as $b)echo '<span class="chip" style="font-size:11px">'.htmlspecialchars($b).'</span>';echo '</div>';}
   if(in_array($status,['soon','plan']))echo '<div style="font-size:12px;color:var(--mute);font-style:italic;margin-top:8px">↗ '.$statusText.'</div>';
-  echo '</div>';
+  echo '</a>';
 }
 ?>
 <!-- HERO -->
@@ -25,13 +26,13 @@ function fcard($id,$icon,$title,$desc,$status='live',$badges=[]){
   </div>
 </section>
 
-<!-- TRANSPARENZ-BANNER (Coming-Soon-Frame) -->
+<!-- TRANSPARENZ-BANNER -->
 <section style="padding:30px 0">
   <div class="container">
     <div data-reveal class="card" style="max-width:920px;margin:0 auto;background:linear-gradient(135deg,var(--gold-bg),#fff);border-color:var(--gold);padding:28px">
       <div style="display:flex;gap:20px;align-items:center;flex-wrap:wrap">
         <div style="flex-shrink:0;display:flex;gap:6px;flex-wrap:wrap"><span class="status live">Live</span><span class="status beta">Beta</span><span class="status soon">Q3 2026</span><span class="status plan">Geplant</span></div>
-        <div style="flex:1;min-width:240px;font-size:14.5px;color:var(--mute);line-height:1.6"><strong style="color:var(--ink)">Volle Transparenz:</strong> Jedes Feature trägt einen Status-Badge. <strong style="color:var(--ink)">Alle 3 Monate</strong> launchen wir neue Funktionen — und alles, was nach deinem Kauf kommt, ist <strong style="color:var(--ink)">automatisch in deinem Plan enthalten</strong>. Keine Zusatzkosten, kein Upgrade nötig.</div>
+        <div style="flex:1;min-width:240px;font-size:14.5px;color:var(--mute);line-height:1.6"><strong style="color:var(--ink)">Volle Transparenz:</strong> Jedes Feature trägt einen Status-Badge. <strong style="color:var(--ink)">Alle 3 Monate</strong> launchen wir neue Funktionen. Klicke auf eine Karte für Details.</div>
       </div>
     </div>
   </div>
@@ -43,11 +44,11 @@ function fcard($id,$icon,$title,$desc,$status='live',$badges=[]){
     <div class="text-center mb-40" style="max-width:680px;margin:0 auto 40px"><span class="chip chip-gold mb-12" data-reveal>Plattform</span><h2 data-reveal data-reveal-delay="1">Die Basis deiner Community</h2></div>
     <div class="grid grid-3">
       <?php
-      fcard('community','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="7" r="4"/><path d="M3 21v-2a4 4 0 014-4h4a4 4 0 014 4v2"/></svg>','Community-Feed','WhatsApp-ähnlicher Live-Feed mit Posts, Likes, Kommentaren, @mentions und Push-Benachrichtigungen.','live',['Posts','Likes','@mentions']);
-      fcard('mitglieder','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="7" r="4"/><path d="M5 21v-2a4 4 0 014-4h6a4 4 0 014 4v2"/></svg>','Mitgliederbereich','Verwalte Members, setze Level (free/member/premium), sperre oder lade ein. KI-Lead-Scoring inklusive.','live');
-      fcard('branding','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 19l7-7 3 3-7 7-3-3z"/><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18z"/></svg>','Branding & Custom Domain','Eigene Subdomain (deins.glulando.de) oder Custom-Domain mit SSL. Logo, Primärfarbe, White-Label.','live',['Wildcard SSL','CNAME']);
+      fcard('community-feed','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="7" r="4"/><path d="M3 21v-2a4 4 0 014-4h4a4 4 0 014 4v2"/></svg>','Community-Feed','WhatsApp-ähnlicher Live-Feed mit Posts, Likes, Kommentaren, @mentions und Push-Benachrichtigungen.','live',['Posts','Likes','@mentions']);
+      fcard('mitgliederbereich','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="7" r="4"/><path d="M5 21v-2a4 4 0 014-4h6a4 4 0 014 4v2"/></svg>','Mitgliederbereich','Verwalte Members, setze Level (free/member/premium), sperre oder lade ein. KI-Lead-Scoring inklusive.','live');
+      fcard('branding-domain','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 19l7-7 3 3-7 7-3-3z"/><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18z"/></svg>','Branding & Custom Domain','Eigene Subdomain (deins.glulando.de) oder Custom-Domain mit SSL. Logo, Primärfarbe, White-Label.','live',['Wildcard SSL','CNAME']);
       fcard('video-hosting','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>','Video-Hosting','Bunny.net CDN für Kurse & Webinare — schnell, stabil, weltweit. Auto-Untertitel via Whisper.','live',['Bunny CDN','Whisper']);
-      fcard('push','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9"/></svg>','Push-Benachrichtigungen','Eigener VAPID-Key, kein OneSignal/Firebase. Pro WebApp eigene Push — DSGVO-konform.','live');
+      fcard('push-benachrichtigungen','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9"/></svg>','Push-Benachrichtigungen','Eigener VAPID-Key, kein OneSignal/Firebase. Pro WebApp eigene Push — DSGVO-konform.','live');
       fcard('dsgvo','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>','DSGVO & Datenschutz','Server in Deutschland, AVV-Verträge mit allen AI-Anbietern, EU AI Act Article 50 ready (Aug 2026).','live');
       ?>
     </div>
@@ -61,9 +62,9 @@ function fcard($id,$icon,$title,$desc,$status='live',$badges=[]){
     <div class="grid grid-3">
       <?php
       fcard('auto-reply','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 11.5a8.4 8.4 0 11-16 .8L3 21l8.7-2"/></svg>','Auto-Reply','KI antwortet auf Posts und Kommentare automatisch — mit konfigurierbarer Verzögerung für natürliches Wirken.','live');
-      fcard('fake-members','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/></svg>','Community-Seeding','Fake-Members mit Personas, Sprachvarianten, Cron-basierter Aktivität. Niemand sieht eine leere Community.','live');
+      fcard('community-seeding','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/></svg>','Community-Seeding','Fake-Members mit Personas, Sprachvarianten, Cron-basierter Aktivität. Niemand sieht eine leere Community.','live');
       fcard('spaces','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>','Spaces (Paid/Free)','Thematische Channels mit Drip-Content, Paywall oder Free-Access. KI-Auto-Reply pro Space konfigurierbar.','live');
-      fcard('buddy','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M5 21v-2a4 4 0 014-4h6a4 4 0 014 4v2"/></svg>','Buddy-System','Automatisches Member-Matching nach Interessen, Zielen und Aktivität. Erhöht Retention um bis zu 60%.','soon');
+      fcard('buddy-system','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M5 21v-2a4 4 0 014-4h6a4 4 0 014 4v2"/></svg>','Buddy-System','Automatisches Member-Matching nach Interessen, Zielen und Aktivität. Erhöht Retention um bis zu 60%.','soon');
       fcard('gamification','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9H4.5a2.5 2.5 0 010-5H6m12 0h1.5a2.5 2.5 0 010 5H18M4 22h16M18 2H6v7a6 6 0 0012 0V2z"/></svg>','Gamification','XP, Level, Badges, Streaks, Empfehlungs-Punkte. Members schalten Premium-Inhalte durch Aktivität frei.','plan');
       fcard('leaderboard','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>','Leaderboard','Wöchentliches Ranking nach XP. Erzeugt FOMO und freundlichen Wettbewerb. Anonymisierbar.','plan');
       ?>
@@ -78,11 +79,11 @@ function fcard($id,$icon,$title,$desc,$status='live',$badges=[]){
     <div class="grid grid-3">
       <?php
       fcard('ki-coach','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M8 12l2 2 5-5"/></svg>','KI-Coach (RAG)','Trainiert auf deinen PDFs, Videos, Skripten via Qdrant Vektor-Datenbank. Multi-Provider: Gemini, OpenAI, Anthropic.','live',['Qdrant','RAG','Multi-LLM']);
-      fcard('ki-kurs','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>','KI-Kurs-Autopilot','Skript → TTS → Video-Render via FFmpeg → Bunny.net Upload. Komplette Module mit Lektionen automatisch.','live',['FFmpeg','TTS','Module']);
-      fcard('ki-funnel','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>','KI-Funnel-Wizard','Chat-basierter Wizard erstellt komplette Funnel inkl. Texte, A/B-Splits, Email-Sequenzen, Telefon-Scripts.','live');
+      fcard('ki-kurs-autopilot','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>','KI-Kurs-Autopilot','Skript → TTS → Video-Render via FFmpeg → Bunny.net Upload. Komplette Module mit Lektionen automatisch.','live',['FFmpeg','TTS','Module']);
+      fcard('ki-funnel-wizard','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>','KI-Funnel-Wizard','Chat-basierter Wizard erstellt komplette Funnel inkl. Texte, A/B-Splits, Email-Sequenzen, Telefon-Scripts.','live');
       fcard('voice-clone','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 1a3 3 0 00-3 3v8a3 3 0 006 0V4a3 3 0 00-3-3zM19 10v2a7 7 0 01-14 0v-2M12 19v4M8 23h8"/></svg>','Voice-Clone','3 Min deiner Stimme reichen. ElevenLabs / Cartesia. KI-Coach antwortet hörbar in deiner Stimme.','beta',['ElevenLabs','Cartesia']);
-      fcard('ki-tel','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 16.92v3a2 2 0 01-2.18 2 19.79 19.79 0 01-8.63-3.07 19.5 19.5 0 01-6-6 19.79 19.79 0 01-3.07-8.67A2 2 0 014.11 2h3a2 2 0 012 1.72c.13.96.36 1.9.7 2.81a2 2 0 01-.45 2.11L8.09 9.91a16 16 0 006 6l1.27-1.27a2 2 0 012.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0122 16.92z"/></svg>','KI-Telefonie','Retell AI / Vapi / Bland. KI ruft Members an oder umgekehrt — in deiner geklonten Stimme.','plan');
-      fcard('ki-webinar','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>','KI-Webinar-Generator','Skript → Slides → Voice-Over → Evergreen-Video. Inkl. Fake-Chat-Plan, Scarcity, Reminder-Mails.','soon');
+      fcard('ki-telefonie','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 16.92v3a2 2 0 01-2.18 2 19.79 19.79 0 01-8.63-3.07 19.5 19.5 0 01-6-6 19.79 19.79 0 01-3.07-8.67A2 2 0 014.11 2h3a2 2 0 012 1.72c.13.96.36 1.9.7 2.81a2 2 0 01-.45 2.11L8.09 9.91a16 16 0 006 6l1.27-1.27a2 2 0 012.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0122 16.92z"/></svg>','KI-Telefonie','Retell AI / Vapi / Bland. KI ruft Members an oder umgekehrt — in deiner geklonten Stimme.','plan');
+      fcard('ki-webinar-generator','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>','KI-Webinar-Generator','Skript → Slides → Voice-Over → Evergreen-Video. Inkl. Fake-Chat-Plan, Scarcity, Reminder-Mails.','soon');
       ?>
     </div>
   </div>
@@ -95,11 +96,11 @@ function fcard($id,$icon,$title,$desc,$status='live',$badges=[]){
     <div class="grid grid-3">
       <?php
       fcard('funnel-builder','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18l-7 8v6l-4-2v-4z"/></svg>','Funnel-Builder 3.0','Canvas-Editor mit 19 Node-Typen. A/B-Splits, Email-Sequenzen, Versionshistorie, Templates.','live');
-      fcard('page-builder','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/></svg>','Landing-Page-Builder','Drag & Drop, 18+ Elemente, KI-Texte, mobile-first. Salespage, Opt-in, VSL, Danke-Seite.','live');
+      fcard('landing-page-builder','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/></svg>','Landing-Page-Builder','Drag & Drop, 18+ Elemente, KI-Texte, mobile-first. Salespage, Opt-in, VSL, Danke-Seite.','live');
       fcard('smartcrm','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg>','SmartCRM','Pipeline mit KI-Lead-Scoring, Behavioral Intelligence, Email- & WhatsApp-Follow-up.','live');
-      fcard('webinar','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>','Evergreen-Webinare','3 rechtssichere Modi: Aufzeichnung · Just-in-Time · Live-ähnlich. Mit Chat-Plan, Replay-Page.','live',['DSGVO','Replay']);
+      fcard('evergreen-webinare','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>','Evergreen-Webinare','3 rechtssichere Modi: Aufzeichnung · Just-in-Time · Live-ähnlich. Mit Chat-Plan, Replay-Page.','live',['DSGVO','Replay']);
       fcard('contentflow','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>','ContentFlow','KI generiert 10–30 Content-Ideen, Captions, Hashtags, Repurposing-Pakete pro Plattform.','plan');
-      fcard('affiliate','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M16 8l-8 8M8 8l8 8"/></svg>','Affiliate-Programm','30% Provision, First-ID-Tracking (kein Last-Cookie), automatische Auszahlung via Digistore24.','live',['30%','Lifetime']);
+      fcard('affiliate-programm','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M16 8l-8 8M8 8l8 8"/></svg>','Affiliate-Programm','30% Provision, First-ID-Tracking (kein Last-Cookie), automatische Auszahlung via Digistore24.','live',['30%','Lifetime']);
       ?>
     </div>
   </div>
@@ -110,8 +111,8 @@ function fcard($id,$icon,$title,$desc,$status='live',$badges=[]){
   <div class="container">
     <div class="text-center mb-60" style="max-width:740px;margin:0 auto 50px">
       <span class="chip chip-gold mb-12" data-reveal>Roadmap</span>
-      <h2 data-reveal data-reveal-delay="1">8 Launches. Alle 3 Monate. <span class="gold-grad">Inklusive.</span></h2>
-      <p class="lead" data-reveal data-reveal-delay="2" style="margin:18px auto 0">Du kaufst heute — du bekommst alle zukünftigen Features automatisch dazu. Hier ist der Plan:</p>
+      <h2 data-reveal data-reveal-delay="1">8 Launches. Alle 3 Monate.</h2>
+      <p class="lead" data-reveal data-reveal-delay="2" style="margin:18px auto 0">Plattform launcht am 11. Juni 2026. Danach alle 3 Monate ein neuer Modul-Launch.</p>
     </div>
     <div data-reveal style="max-width:880px;margin:0 auto;position:relative">
       <div style="position:absolute;left:24px;top:8px;bottom:8px;width:2px;background:linear-gradient(to bottom,var(--gold),var(--border));border-radius:2px"></div>
@@ -138,14 +139,14 @@ function fcard($id,$icon,$title,$desc,$status='live',$badges=[]){
   </div>
 </section>
 
-<!-- FINAL CTA -->
+<!-- FINAL CTA: Free Community + Founders -->
 <section style="padding:80px 0;background:linear-gradient(135deg,var(--gold-bg),#fff);text-align:center">
   <div class="container">
-    <h2 data-reveal>Heute kaufen. Lebenslang upgraden.</h2>
-    <p class="lead" data-reveal data-reveal-delay="1" style="margin:18px auto 32px">7 Tage kostenfrei testen. Keine Kreditkarte. Keine Verpflichtung.</p>
+    <h2 data-reveal>Sei dabei, bevor der Launch live geht.</h2>
+    <p class="lead" data-reveal data-reveal-delay="1" style="margin:18px auto 32px">Tritt der kostenlosen Community bei oder sichere dir einen der 100 Founders-Slots.</p>
     <div data-reveal data-reveal-delay="2" style="display:flex;gap:12px;justify-content:center;flex-wrap:wrap">
-      <a href="https://app.glulando.de/signup?plan=starter" class="btn btn-primary">Jetzt starten — 69 €/M</a>
-      <a href="/preise" class="btn btn-secondary">Preise ansehen</a>
+      <a href="https://community.glulando.de/register" class="btn btn-primary">Kostenlos beitreten</a>
+      <a href="/founders" class="btn btn-secondary">Founders-Slot sichern</a>
     </div>
   </div>
 </section>
