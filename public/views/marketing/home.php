@@ -1,8 +1,6 @@
 <?php
 $meta=['title'=>'Glulando — Die KI-Community-Plattform · Launch 11. Juni 2026','description'=>'Eigene KI-Community mit Kursen, Webinaren, Funnels & KI-Coach. Eigene Marke, eigene Subdomain, in unter 7 Minuten live. Tritt der Insider-Community kostenlos bei und sei beim Launch dabei.','canonical'=>'https://glulando.de/','active'=>'home'];
 require __DIR__.'/_layout-start.php';
-
-// Launch-Date für Countdown
 $launchDate = '2026-06-11T10:00:00+02:00';
 ?>
 <!-- HERO -->
@@ -14,7 +12,6 @@ $launchDate = '2026-06-11T10:00:00+02:00';
       <h1 data-reveal data-reveal-delay="1">Deine eigene <span class="gold-grad">KI-Community</span> in 7 Minuten live.</h1>
       <p class="lead" data-reveal data-reveal-delay="2" style="margin:24px auto 0">Eine Plattform für alles: Community, KI-Coach, Videokurse, Webinare, Funnels & Landingpages. Eigene Marke. Eigene Subdomain. Kein Code. Kein Drittanbieter.</p>
 
-      <!-- COUNTDOWN -->
       <div data-reveal data-reveal-delay="3" id="countdownBox" style="margin:36px auto 0;max-width:480px;background:#fff;border:1px solid var(--gold);border-radius:14px;padding:18px 20px;box-shadow:0 8px 24px -8px rgba(232,201,122,.5)">
         <div style="font-size:11px;font-weight:800;letter-spacing:1.2px;text-transform:uppercase;color:#8a6a1f;margin-bottom:10px">Launch in</div>
         <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px">
@@ -35,24 +32,203 @@ $launchDate = '2026-06-11T10:00:00+02:00';
       </div>
     </div>
 
-    <!-- Hero Mockup -->
-    <div data-reveal data-reveal-delay="4" style="margin-top:60px;position:relative">
-      <div data-parallax="0.05" style="background:#fff;border:1px solid var(--border-2);border-radius:18px;padding:14px;box-shadow:var(--shadow-strong);max-width:1000px;margin:0 auto">
-        <div style="display:flex;gap:6px;padding:6px 4px 10px;align-items:center"><span style="width:11px;height:11px;border-radius:50%;background:#ff5f57"></span><span style="width:11px;height:11px;border-radius:50%;background:#febc2e"></span><span style="width:11px;height:11px;border-radius:50%;background:#28c840"></span><span style="margin-left:auto;font-size:11px;color:var(--dim)">deine-community.glulando.de</span></div>
-        <div style="background:var(--surface);border-radius:10px;overflow:hidden;aspect-ratio:16/9;position:relative">
-          <div style="position:absolute;inset:0;background:radial-gradient(circle at 30% 30%,rgba(232,201,122,.18),transparent 50%),radial-gradient(circle at 70% 70%,rgba(26,140,99,.1),transparent 50%)"></div>
-          <div style="position:relative;height:100%;display:grid;grid-template-columns:200px 1fr;gap:1px;background:var(--border)">
-            <div style="background:#fff;padding:18px 14px;display:flex;flex-direction:column;gap:10px">
-              <div style="display:flex;align-items:center;gap:8px;padding:8px;background:var(--gold-bg);border-radius:6px;font-size:12px;font-weight:600;color:#8a6a1f">🏠 Home</div>
-              <div style="padding:8px;font-size:12px;color:var(--mute)">💬 Feed</div><div style="padding:8px;font-size:12px;color:var(--mute)">🤖 KI-Coach</div><div style="padding:8px;font-size:12px;color:var(--mute)">🎥 Kurse</div><div style="padding:8px;font-size:12px;color:var(--mute)">📊 Funnel</div>
+    <!-- HERO MOCKUP — Admin Dashboard Replica -->
+    <style>
+      .hm{max-width:1100px;margin:60px auto 0;background:#fff;border:1px solid var(--border-2);border-radius:18px;padding:12px;box-shadow:var(--shadow-strong);position:relative}
+      .hm-bar{display:flex;gap:6px;padding:6px 4px 10px;align-items:center}
+      .hm-bar .dot{width:11px;height:11px;border-radius:50%}
+      .hm-url{margin-left:auto;font-size:11px;color:var(--dim);background:var(--surface);padding:4px 12px;border-radius:6px;border:1px solid var(--border)}
+      .hm-app{display:grid;grid-template-columns:56px 1fr;background:#f3f5f1;border-radius:10px;overflow:hidden;min-height:540px}
+      .hm-side{background:#fff;border-right:1px solid var(--border);padding:14px 0;display:flex;flex-direction:column;align-items:center;gap:14px}
+      .hm-side-icon{width:32px;height:32px;border-radius:8px;display:grid;place-items:center;color:#9ca3af;font-size:15px}
+      .hm-side-icon.active{background:#d8efe5;color:#10b981}
+      .hm-main{padding:20px 22px;display:grid;grid-template-columns:1.3fr 0.9fr;gap:18px;min-width:0}
+      .hm-head{grid-column:1/-1;display:flex;justify-content:space-between;align-items:center;margin-bottom:4px}
+      .hm-head h3{font-size:18px;font-weight:700;letter-spacing:-.01em;color:#1f2937;margin:0}
+      .hm-head-r{display:flex;gap:10px;align-items:center}
+      .hm-pin{display:inline-flex;gap:6px;align-items:center;background:#f3f4f6;border-radius:999px;padding:6px 12px;font-size:12.5px;font-weight:600;color:#374151}
+      .hm-cog{width:30px;height:30px;border-radius:50%;background:#f3f4f6;display:grid;place-items:center;color:#9ca3af;font-size:13px}
+      .hm-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+      .hm-stat{background:#fff;border:1px solid var(--border);border-radius:12px;padding:14px 12px;text-align:center}
+      .hm-stat-n{font-size:24px;font-weight:800;color:#10b981;letter-spacing:-.02em;line-height:1}
+      .hm-stat-n.gold{color:#10b981}
+      .hm-stat-l{font-size:9px;color:#9ca3af;font-weight:700;letter-spacing:1px;margin-top:6px}
+      .hm-stat-s{font-size:9px;color:#d1d5db;margin-top:2px}
+      .hm-card{background:#fff;border:1px solid var(--border);border-radius:12px;padding:14px;font-size:13px}
+      .hm-marketing{display:flex;gap:10px;align-items:center}
+      .hm-mkt-av{width:36px;height:36px;border-radius:50%;background:linear-gradient(135deg,#a78bfa,#8b5cf6);flex-shrink:0}
+      .hm-mkt-info{flex:1;min-width:0}
+      .hm-mkt-title{font-weight:600;font-size:12.5px;color:#1f2937}
+      .hm-mkt-sub{font-size:10.5px;color:#9ca3af;display:flex;gap:4px;align-items:center;margin-top:2px}
+      .hm-mkt-dot{width:5px;height:5px;border-radius:50%;background:#10b981}
+      .hm-tiefen{background:linear-gradient(90deg,#dbeafe,#fce7f3);border:1px solid #e0e7ff;color:#6366f1;border-radius:999px;padding:5px 10px;font-size:10.5px;font-weight:600;display:inline-flex;align-items:center;gap:4px}
+      .hm-autopost{background:linear-gradient(180deg,#fafaf7,#fff);border:1px solid #e5e7eb;border-radius:12px;padding:14px}
+      .hm-ap-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}
+      .hm-ap-title{display:flex;gap:6px;align-items:center;font-size:12.5px;font-weight:700;color:#1f2937}
+      .hm-ap-aktiv{background:#10b981;color:#fff;font-size:9.5px;padding:3px 10px;border-radius:999px;font-weight:700}
+      .hm-ap-meta{font-size:10.5px;color:#9ca3af;line-height:1.5;margin-bottom:10px}
+      .hm-ap-btns{display:flex;gap:8px;align-items:center}
+      .hm-ap-btn-primary{background:#0f172a;color:#fff;font-size:11px;font-weight:700;padding:8px 14px;border-radius:8px}
+      .hm-ap-btn-link{font-size:11px;color:#6b7280;font-weight:500}
+      .hm-comm-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
+      .hm-comm-title{font-size:13px;font-weight:700;color:#1f2937}
+      .hm-comm-actions{display:flex;gap:6px}
+      .hm-comm-bot{width:24px;height:24px;border-radius:50%;background:linear-gradient(135deg,#a78bfa,#8b5cf6);display:grid;place-items:center;font-size:11px}
+      .hm-comm-add{width:24px;height:24px;border-radius:50%;background:#7c3aed;color:#fff;display:grid;place-items:center;font-size:14px;font-weight:700;line-height:1}
+      .hm-comm-item{display:flex;gap:10px;align-items:center;padding:8px;background:#ecfdf5;border-radius:8px;border-left:3px solid #10b981}
+      .hm-comm-av{width:32px;height:32px;border-radius:8px;background:#d1fae5;color:#065f46;display:grid;place-items:center;font-weight:800;font-size:13px}
+      .hm-comm-name{font-size:12.5px;font-weight:600;color:#1f2937}
+      .hm-comm-mb{font-size:10.5px;color:#6b7280;margin-top:1px}
+      .hm-feed-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:4px}
+      .hm-feed-title{display:flex;gap:6px;align-items:center;font-size:13px;font-weight:700;color:#1f2937}
+      .hm-feed-all{font-size:11px;color:#6b7280}
+      .hm-feed-item{display:flex;gap:10px;padding:10px 0;border-bottom:1px solid #f3f4f6}
+      .hm-feed-item:last-child{border-bottom:0}
+      .hm-feed-av{width:30px;height:30px;border-radius:50%;background:linear-gradient(135deg,#94a3b8,#64748b);flex-shrink:0}
+      .hm-feed-meta{flex:1;min-width:0}
+      .hm-feed-name{font-size:11.5px;font-weight:700;color:#1f2937}
+      .hm-feed-time{font-size:9.5px;color:#9ca3af;margin-bottom:4px}
+      .hm-feed-text{font-size:11px;color:#4b5563;line-height:1.4;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+      .hm-feed-react{font-size:10px;color:#9ca3af;margin-top:4px;display:flex;gap:10px}
+      .hm-bubble{position:absolute;left:-8px;bottom:-12px;width:32px;height:32px;border-radius:50%;background:linear-gradient(135deg,#10b981,#059669);box-shadow:0 6px 16px -4px rgba(16,185,129,.5);display:none}
+      @media(min-width:769px){.hm-bubble{display:block}}
+      @media(max-width:880px){
+        .hm-app{grid-template-columns:1fr;min-height:0}
+        .hm-side{flex-direction:row;justify-content:flex-start;padding:8px 12px;border-right:0;border-bottom:1px solid var(--border);overflow-x:auto;gap:8px}
+        .hm-side-icon{flex-shrink:0;width:28px;height:28px;font-size:13px}
+        .hm-main{grid-template-columns:1fr;padding:14px;gap:14px}
+        .hm-head h3{font-size:16px}
+        .hm-stat-n{font-size:20px}
+        .hm-url{font-size:9px;padding:3px 8px}
+      }
+    </style>
+
+    <div data-reveal data-reveal-delay="4">
+      <div class="hm" data-parallax="0.04">
+        <div class="hm-bar">
+          <span class="dot" style="background:#ff5f57"></span>
+          <span class="dot" style="background:#febc2e"></span>
+          <span class="dot" style="background:#28c840"></span>
+          <span class="hm-url">deine-community.glulando.de</span>
+        </div>
+        <div class="hm-app">
+          <!-- LEFT ICON SIDEBAR -->
+          <div class="hm-side">
+            <div class="hm-side-icon active">↑</div>
+            <div class="hm-side-icon">💬</div>
+            <div class="hm-side-icon">📚</div>
+            <div class="hm-side-icon">💻</div>
+            <div class="hm-side-icon">🌐</div>
+            <div class="hm-side-icon">🎨</div>
+            <div class="hm-side-icon">🏆</div>
+            <div class="hm-side-icon">👥</div>
+            <div class="hm-side-icon">📊</div>
+            <div class="hm-side-icon">⚡</div>
+            <div class="hm-side-icon">💡</div>
+          </div>
+
+          <!-- MAIN GRID -->
+          <div class="hm-main">
+            <!-- HEADER -->
+            <div class="hm-head">
+              <h3>Admin Dashboard</h3>
+              <div class="hm-head-r">
+                <span class="hm-pin">📍 Glulando</span>
+                <span class="hm-cog">⚙</span>
+              </div>
             </div>
-            <div style="background:var(--bg-2);padding:24px;display:flex;flex-direction:column;gap:14px">
-              <div style="font-size:18px;font-weight:700">Admin Dashboard</div>
-              <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px"><div style="background:#fff;border:1px solid var(--border);border-radius:8px;padding:12px"><div style="color:var(--accent);font-size:18px;font-weight:800">847</div><div style="font-size:10px;color:var(--dim);font-weight:600">MEMBERS</div></div><div style="background:#fff;border:1px solid var(--border);border-radius:8px;padding:12px"><div style="color:var(--accent);font-size:18px;font-weight:800">12.430€</div><div style="font-size:10px;color:var(--dim);font-weight:600">UMSATZ 30T</div></div><div style="background:#fff;border:1px solid var(--border);border-radius:8px;padding:12px"><div style="color:var(--accent);font-size:18px;font-weight:800">42</div><div style="font-size:10px;color:var(--dim);font-weight:600">ONLINE</div></div></div>
-              <div style="background:var(--gold-bg);border:1px solid var(--gold);border-radius:8px;padding:12px;font-size:11px"><div style="font-weight:700;margin-bottom:4px;color:#8a6a1f">🤖 KI-Coach · Aktiv</div><div style="color:var(--mute)">3 Members im Chat — Auto-Reply läuft</div></div>
+
+            <!-- LEFT COLUMN -->
+            <div style="display:flex;flex-direction:column;gap:14px;min-width:0">
+              <div class="hm-stats">
+                <div class="hm-stat">
+                  <div class="hm-stat-n">6</div>
+                  <div class="hm-stat-l">MEMBERS</div>
+                  <div class="hm-stat-s">+0 heute</div>
+                </div>
+                <div class="hm-stat">
+                  <div class="hm-stat-n">0,00€</div>
+                  <div class="hm-stat-l">UMSATZ</div>
+                  <div class="hm-stat-s">30 Tage</div>
+                </div>
+                <div class="hm-stat">
+                  <div class="hm-stat-n">1</div>
+                  <div class="hm-stat-l">ONLINE</div>
+                  <div class="hm-stat-s">aktiv</div>
+                </div>
+              </div>
+
+              <div class="hm-card">
+                <div class="hm-marketing">
+                  <div class="hm-mkt-av"></div>
+                  <div class="hm-mkt-info">
+                    <div class="hm-mkt-title">deine Marketing KI · <span style="color:#9ca3af;font-weight:400">Glulando Insider</span></div>
+                    <div class="hm-mkt-sub"><span class="hm-mkt-dot"></span>Online</div>
+                  </div>
+                  <div class="hm-tiefen">⚡ Tiefenanalyse</div>
+                </div>
+              </div>
+
+              <div class="hm-autopost">
+                <div class="hm-ap-head">
+                  <div class="hm-ap-title">🤖 Community AutoPost</div>
+                  <div class="hm-ap-aktiv">Aktiv</div>
+                </div>
+                <div class="hm-ap-meta">1×/Woche · Mo, Di, Mi, Do, Fr, Sa, So um 10:00 Uhr<br>Letzter Post: 10:00</div>
+                <div class="hm-ap-btns">
+                  <span class="hm-ap-btn-primary">Jetzt posten</span>
+                  <span class="hm-ap-btn-link">Einstellungen</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- RIGHT COLUMN -->
+            <div style="display:flex;flex-direction:column;gap:14px;min-width:0">
+              <div class="hm-card">
+                <div class="hm-comm-head">
+                  <div class="hm-comm-title">Communities</div>
+                  <div class="hm-comm-actions">
+                    <span class="hm-comm-bot">🤖</span>
+                    <span class="hm-comm-add">+</span>
+                  </div>
+                </div>
+                <div class="hm-comm-item">
+                  <div class="hm-comm-av">G</div>
+                  <div>
+                    <div class="hm-comm-name">Glulando Insider Community</div>
+                    <div class="hm-comm-mb">31 Members</div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="hm-card">
+                <div class="hm-feed-head">
+                  <div class="hm-feed-title">💬 Community Feed</div>
+                  <div class="hm-feed-all">Alle →</div>
+                </div>
+                <div class="hm-feed-item">
+                  <div class="hm-feed-av"></div>
+                  <div class="hm-feed-meta">
+                    <div class="hm-feed-name">Michael Gluska</div>
+                    <div class="hm-feed-time">10:00</div>
+                    <div class="hm-feed-text">Ey Leute, mal ehrlich: Wer hat Bock, seine Community nicht nur zu managen, sonde…</div>
+                    <div class="hm-feed-react"><span>❤ 0</span><span>💬 0</span></div>
+                  </div>
+                </div>
+                <div class="hm-feed-item">
+                  <div class="hm-feed-av"></div>
+                  <div class="hm-feed-meta">
+                    <div class="hm-feed-name">Michael Gluska</div>
+                    <div class="hm-feed-time">gestern, 20:00</div>
+                    <div class="hm-feed-text">Community, ich habe heute in die Kursstatistiken geschaut und eine Frage an euch…</div>
+                    <div class="hm-feed-react"><span>❤ 1</span><span>💬 1</span></div>
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
         </div>
+        <div class="hm-bubble"></div>
       </div>
     </div>
   </div>
@@ -66,7 +242,6 @@ $launchDate = '2026-06-11T10:00:00+02:00';
       <h2 data-reveal data-reveal-delay="1">Du hast zwei Wege, früh dabei zu sein.</h2>
     </div>
     <div class="grid grid-2" style="max-width:920px;margin:0 auto">
-      <!-- FREE COMMUNITY -->
       <div class="card" data-reveal style="background:#fff">
         <div class="chip chip-accent mb-12">⚡ Schnellstart · 30 Sek.</div>
         <h3 style="font-size:22px;margin-bottom:8px">Tritt der Insider-Community bei.</h3>
@@ -74,7 +249,6 @@ $launchDate = '2026-06-11T10:00:00+02:00';
         <ul class="checks" style="font-size:14px;margin-bottom:22px"><li>10 Gratis-Credits zum Start</li><li>KI-Coach 5 Nachrichten/Tag</li><li>Wöchentliche Behind-the-Scenes-Videos</li><li>Push-Notification beim Launch</li><li>Bonus für Free-Members am Launch-Tag</li></ul>
         <a href="https://community.glulando.de/register" class="btn btn-primary" style="width:100%">Kostenlos beitreten</a>
       </div>
-      <!-- FOUNDERS WAITLIST -->
       <div class="card" data-reveal data-reveal-delay="1" style="border:2px solid var(--gold);background:linear-gradient(180deg,#fff,var(--gold-bg));position:relative">
         <div style="position:absolute;top:-12px;right:20px;background:var(--gold);color:var(--ink);padding:5px 12px;border-radius:999px;font-size:11px;font-weight:800;letter-spacing:.3px">★ NUR 100 SLOTS</div>
         <div class="chip chip-gold mb-12">🏆 Lifetime · Profis</div>
