@@ -23,6 +23,23 @@ $launchDate = '2026-06-11T10:00:00+02:00';
         <div style="font-size:12.5px;color:var(--mute);margin-top:10px;font-weight:600">11. Juni 2026 · 10:00 Uhr · Launch #1 Genesis</div>
       </div>
 
+      <!-- VIDEO DUMMY -->
+      <div data-reveal data-reveal-delay="3" style="max-width:720px;margin:36px auto 0">
+        <div style="border-radius:16px;overflow:hidden;box-shadow:var(--shadow-strong);background:#fff;border:1px solid var(--border-2);position:relative;aspect-ratio:16/9;cursor:pointer" onmouseover="this.querySelector('.vd-play').style.transform='scale(1.08)'" onmouseout="this.querySelector('.vd-play').style.transform=''">
+          <div style="position:absolute;inset:0;background:radial-gradient(circle at 50% 50%,var(--gold-bg-strong),transparent 65%),linear-gradient(135deg,#fafaf7,#f0ede5)"></div>
+          <div style="position:absolute;inset:0;display:grid;place-items:center">
+            <div style="text-align:center;padding:0 20px">
+              <div class="vd-play" style="width:80px;height:80px;border-radius:50%;background:var(--gold);display:grid;place-items:center;margin:0 auto 16px;box-shadow:0 16px 40px -10px rgba(232,201,122,.7);transition:transform .3s">
+                <svg width="30" height="30" viewBox="0 0 24 24" fill="#0f0f0f"><polygon points="6 3 20 12 6 21 6 3"/></svg>
+              </div>
+              <div style="font-size:17px;font-weight:700;color:var(--ink);margin-bottom:4px">Glulando in 90 Sekunden</div>
+              <div style="font-size:13px;color:var(--mute)">Demo-Video folgt vor Launch · Subdomain · KI-Coach · Funnels</div>
+            </div>
+          </div>
+          <div style="position:absolute;top:12px;right:12px;background:rgba(15,15,15,.85);color:#fff;padding:4px 10px;border-radius:6px;font-size:11px;font-weight:700;letter-spacing:.5px;text-transform:uppercase">Bald verfügbar</div>
+        </div>
+      </div>
+
       <div data-reveal data-reveal-delay="4" style="display:flex;gap:12px;justify-content:center;margin-top:32px;flex-wrap:wrap">
         <a href="https://community.glulando.de/register" class="btn btn-primary">Kostenlos beitreten →</a>
         <a href="/founders" class="btn btn-secondary">Founders-Liste sichern</a>
@@ -51,7 +68,6 @@ $launchDate = '2026-06-11T10:00:00+02:00';
       .hm-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
       .hm-stat{background:#fff;border:1px solid var(--border);border-radius:12px;padding:14px 12px;text-align:center}
       .hm-stat-n{font-size:24px;font-weight:800;color:#10b981;letter-spacing:-.02em;line-height:1}
-      .hm-stat-n.gold{color:#10b981}
       .hm-stat-l{font-size:9px;color:#9ca3af;font-weight:700;letter-spacing:1px;margin-top:6px}
       .hm-stat-s{font-size:9px;color:#d1d5db;margin-top:2px}
       .hm-card{background:#fff;border:1px solid var(--border);border-radius:12px;padding:14px;font-size:13px}
@@ -90,8 +106,6 @@ $launchDate = '2026-06-11T10:00:00+02:00';
       .hm-feed-time{font-size:9.5px;color:#9ca3af;margin-bottom:4px}
       .hm-feed-text{font-size:11px;color:#4b5563;line-height:1.4;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
       .hm-feed-react{font-size:10px;color:#9ca3af;margin-top:4px;display:flex;gap:10px}
-      .hm-bubble{position:absolute;left:-8px;bottom:-12px;width:32px;height:32px;border-radius:50%;background:linear-gradient(135deg,#10b981,#059669);box-shadow:0 6px 16px -4px rgba(16,185,129,.5);display:none}
-      @media(min-width:769px){.hm-bubble{display:block}}
       @media(max-width:880px){
         .hm-app{grid-template-columns:1fr;min-height:0}
         .hm-side{flex-direction:row;justify-content:flex-start;padding:8px 12px;border-right:0;border-bottom:1px solid var(--border);overflow-x:auto;gap:8px}
@@ -112,7 +126,6 @@ $launchDate = '2026-06-11T10:00:00+02:00';
           <span class="hm-url">deine-community.glulando.de</span>
         </div>
         <div class="hm-app">
-          <!-- LEFT ICON SIDEBAR -->
           <div class="hm-side">
             <div class="hm-side-icon active">↑</div>
             <div class="hm-side-icon">💬</div>
@@ -126,10 +139,7 @@ $launchDate = '2026-06-11T10:00:00+02:00';
             <div class="hm-side-icon">⚡</div>
             <div class="hm-side-icon">💡</div>
           </div>
-
-          <!-- MAIN GRID -->
           <div class="hm-main">
-            <!-- HEADER -->
             <div class="hm-head">
               <h3>Admin Dashboard</h3>
               <div class="hm-head-r">
@@ -137,27 +147,12 @@ $launchDate = '2026-06-11T10:00:00+02:00';
                 <span class="hm-cog">⚙</span>
               </div>
             </div>
-
-            <!-- LEFT COLUMN -->
             <div style="display:flex;flex-direction:column;gap:14px;min-width:0">
               <div class="hm-stats">
-                <div class="hm-stat">
-                  <div class="hm-stat-n">6</div>
-                  <div class="hm-stat-l">MEMBERS</div>
-                  <div class="hm-stat-s">+0 heute</div>
-                </div>
-                <div class="hm-stat">
-                  <div class="hm-stat-n">0,00€</div>
-                  <div class="hm-stat-l">UMSATZ</div>
-                  <div class="hm-stat-s">30 Tage</div>
-                </div>
-                <div class="hm-stat">
-                  <div class="hm-stat-n">1</div>
-                  <div class="hm-stat-l">ONLINE</div>
-                  <div class="hm-stat-s">aktiv</div>
-                </div>
+                <div class="hm-stat"><div class="hm-stat-n">6</div><div class="hm-stat-l">MEMBERS</div><div class="hm-stat-s">+0 heute</div></div>
+                <div class="hm-stat"><div class="hm-stat-n">0,00€</div><div class="hm-stat-l">UMSATZ</div><div class="hm-stat-s">30 Tage</div></div>
+                <div class="hm-stat"><div class="hm-stat-n">1</div><div class="hm-stat-l">ONLINE</div><div class="hm-stat-s">aktiv</div></div>
               </div>
-
               <div class="hm-card">
                 <div class="hm-marketing">
                   <div class="hm-mkt-av"></div>
@@ -168,7 +163,6 @@ $launchDate = '2026-06-11T10:00:00+02:00';
                   <div class="hm-tiefen">⚡ Tiefenanalyse</div>
                 </div>
               </div>
-
               <div class="hm-autopost">
                 <div class="hm-ap-head">
                   <div class="hm-ap-title">🤖 Community AutoPost</div>
@@ -181,8 +175,6 @@ $launchDate = '2026-06-11T10:00:00+02:00';
                 </div>
               </div>
             </div>
-
-            <!-- RIGHT COLUMN -->
             <div style="display:flex;flex-direction:column;gap:14px;min-width:0">
               <div class="hm-card">
                 <div class="hm-comm-head">
@@ -200,7 +192,6 @@ $launchDate = '2026-06-11T10:00:00+02:00';
                   </div>
                 </div>
               </div>
-
               <div class="hm-card">
                 <div class="hm-feed-head">
                   <div class="hm-feed-title">💬 Community Feed</div>
@@ -228,7 +219,6 @@ $launchDate = '2026-06-11T10:00:00+02:00';
             </div>
           </div>
         </div>
-        <div class="hm-bubble"></div>
       </div>
     </div>
   </div>
