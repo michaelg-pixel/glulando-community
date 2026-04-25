@@ -1,5 +1,6 @@
 /**
- * glulando — Admin Home Quick Links Editor v1.4
+ * glulando — Admin Home Quick Links Editor v1.5
+ * v1.5: Spaces-Link hinzugefügt
  * v1.4: FIX — Content route /admin/content (nicht /admin/contentflow)
  * v1.3: Kontinuierliche Kontrolle
  */
@@ -8,6 +9,7 @@
 var ALL_LINKS = [
     {key:'courses',     label:'Kurs erstellen',    route:'/admin/courses'},
     {key:'members',     label:'Member einladen',   route:'/admin/members'},
+    {key:'spaces',      label:'Spaces',            route:'/admin/spaces'},
     {key:'funnels',     label:'Funnel starten',    route:'/admin/funnels'},
     {key:'content',     label:'Content planen',    route:'/admin/content'},
     {key:'booking',     label:'Termine',           route:'/admin/booking'},
@@ -28,7 +30,7 @@ var ALL_LINKS = [
     {key:'gamification',label:'Gamification',      route:'/admin/gamification'},
 ];
 
-var DEFAULTS = ['courses','members','funnels','content','booking'];
+var DEFAULTS = ['courses','members','spaces','funnels','content'];
 var STORAGE_KEY = 'gl_quick_links';
 
 function getSelected(){
