@@ -1,14 +1,14 @@
 <?php
 $meta=['title'=>'Glulando — Schluss mit 7 Tools, die deine Members verlieren · Launch 11. Juni 2026','description'=>'Hör auf, 400€/Monat für Tools zu zahlen, die nicht miteinander reden. Glulando ersetzt Kajabi, FunnelCockpit, Mentortools & Co. — mit einer KI, die deine Members 24/7 betreut. Tritt der Insider-Community kostenlos bei.','canonical'=>'https://glulando.de/','active'=>'home'];
 require __DIR__.'/_layout-start.php';
-$launchDate = '2026-06-11T10:00:00+02:00';
+$launchDate = '2026-06-11T20:00:00+02:00';
 ?>
 <!-- HERO -->
 <section style="padding:80px 0 40px;position:relative">
   <div class="mesh"></div>
   <div class="container" style="position:relative;z-index:2">
     <div style="max-width:880px;margin:0 auto;text-align:center">
-      <span class="eyebrow" data-reveal><span class="dot"></span>Launch in der Insider-Community · 11. Juni 2026</span>
+      <span class="eyebrow" data-reveal><span class="dot"></span>Launch in der Insider-Community · 11. Juni 2026 · 20:00 Uhr</span>
       <h1 data-reveal data-reveal-delay="1">Hör auf, <span class="gold-grad">7 Tools</span> zu bezahlen — und trotzdem Members zu verlieren.</h1>
       <p class="lead" data-reveal data-reveal-delay="2" style="margin:24px auto 0">Kajabi, FunnelCockpit, Mentortools, ClickFunnels, Skool, Webinaris, Calendly … <strong>400&nbsp;€ im Monat, 7 Logins, 0 Verbindung.</strong> Glulando vereint alles in einer KI-Plattform — die deine Community 24/7 am Leben hält, während du schläfst.</p>
 
@@ -20,7 +20,7 @@ $launchDate = '2026-06-11T10:00:00+02:00';
           <div style="background:var(--gold-bg);border-radius:8px;padding:10px 4px"><strong id="cdM" style="display:block;font-size:24px;font-weight:900;color:var(--ink);font-variant-numeric:tabular-nums">00</strong><span style="font-size:10px;color:var(--mute);font-weight:600;letter-spacing:.4px;text-transform:uppercase">Min</span></div>
           <div style="background:var(--gold-bg);border-radius:8px;padding:10px 4px"><strong id="cdS" style="display:block;font-size:24px;font-weight:900;color:var(--ink);font-variant-numeric:tabular-nums">00</strong><span style="font-size:10px;color:var(--mute);font-weight:600;letter-spacing:.4px;text-transform:uppercase">Sek</span></div>
         </div>
-        <div style="font-size:12.5px;color:var(--mute);margin-top:10px;font-weight:600">11. Juni 2026 · 10:00 Uhr · Launch #1 Genesis</div>
+        <div style="font-size:12.5px;color:var(--mute);margin-top:10px;font-weight:600">11. Juni 2026 · 20:00 Uhr · Launch #1 Genesis</div>
       </div>
 
       <!-- VIDEO DUMMY -->
@@ -386,8 +386,8 @@ $launchDate = '2026-06-11T10:00:00+02:00';
   <div class="mesh"></div>
   <div class="container" style="position:relative;z-index:2">
     <div style="max-width:720px;margin:0 auto;text-align:center">
-      <h2 data-reveal>Am 11. Juni 2026 gehen wir live.<br><span class="gold-grad">Wer drin ist, ist dabei.</span></h2>
-      <p class="lead" data-reveal data-reveal-delay="1" style="margin:18px auto 32px">Du kannst weiter 400&nbsp;€/Monat für 7 Tools zahlen, die nicht miteinander reden. Oder du kommst jetzt in die Insider-Community — kostenlos — und siehst beim Launch, wie es anders geht.</p>
+      <h2 data-reveal>Am 11. Juni 2026 — 20:00 Uhr — gehen wir live.<br><span class="gold-grad">Wer drin ist, ist dabei.</span></h2>
+      <p class="lead" data-reveal data-reveal-delay="1" style="margin:18px auto 32px">Du kannst weiter 400&nbsp;€/Monat für 7 Tools zahlen, die nicht miteinander reden. Oder du kommst jetzt in die Insider-Community — kostenlos — und siehst um 20:00 live, wie es anders geht.</p>
       <div data-reveal data-reveal-delay="2"><a href="https://community.glulando.de/register" class="btn btn-primary" style="padding:16px 32px;font-size:16px">🚀 Jetzt kostenlos beitreten →</a></div>
       <p data-reveal data-reveal-delay="3" style="color:var(--mute);font-size:12.5px;margin-top:24px">Du willst lieber direkt auf den Lifetime-Deal beim Launch warten? <a href="/founders" style="color:#8a6a1f;font-weight:600;text-decoration:underline">Auf die Founders-Liste →</a></p>
     </div>
