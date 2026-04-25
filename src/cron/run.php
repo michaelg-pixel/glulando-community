@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Cron Runner v5.7
+ * glulando.de — Cron Runner v5.8
+ * v5.8: + runChallengeEvaluation() (hourly) — Auto-Auswertung community_challenges + Punktevergabe
  * v5.7: publishScheduledPosts nutzt buildPublishMetadata (CTA-URL + Scarcity)
  *         + externer CTA-Link ueberschreibt interne Verknuepfung beim Auto-Publish
  * v5.6: publishScheduledPosts liefert Scarcity-Metadata + sendet Push an Members
@@ -38,6 +39,7 @@ require_once __DIR__ . '/gc-autopilot-runner.php';
 require_once __DIR__ . '/group-invite-runner.php';
 require_once __DIR__ . '/buy-signal-runner.php';
 require_once __DIR__ . '/support-ai-cron.php';
+require_once __DIR__ . '/challenge-evaluator-runner.php';
 
 use Glulando\Core\Database;
 
@@ -90,6 +92,7 @@ if ($mode === 'hourly') {
     runContentNotifications();
     runWebinarReminders();
     runCommunityAutoPost();
+    runChallengeEvaluation();
     runFakeMemberMaintenance();
     runReferralFraudCheck();
     runAccountabilityPartner();
