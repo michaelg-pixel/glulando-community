@@ -1,5 +1,5 @@
 <?php
-$meta=['title'=>'Glulando — Die KI-Community-Plattform · Launch 11. Juni 2026','description'=>'Eigene KI-Community mit Kursen, Webinaren, Funnels & KI-Coach. Eigene Marke, eigene Subdomain, in unter 7 Minuten live. Tritt der Insider-Community kostenlos bei und sei beim Launch dabei.','canonical'=>'https://glulando.de/','active'=>'home'];
+$meta=['title'=>'Glulando — Schluss mit 7 Tools, die deine Members verlieren · Launch 11. Juni 2026','description'=>'Hör auf, 400€/Monat für Tools zu zahlen, die nicht miteinander reden. Glulando ersetzt Kajabi, FunnelCockpit, Mentortools & Co. — mit einer KI, die deine Members 24/7 betreut. Tritt der Insider-Community kostenlos bei.','canonical'=>'https://glulando.de/','active'=>'home'];
 require __DIR__.'/_layout-start.php';
 $launchDate = '2026-06-11T10:00:00+02:00';
 ?>
@@ -7,10 +7,10 @@ $launchDate = '2026-06-11T10:00:00+02:00';
 <section style="padding:80px 0 40px;position:relative">
   <div class="mesh"></div>
   <div class="container" style="position:relative;z-index:2">
-    <div style="max-width:840px;margin:0 auto;text-align:center">
+    <div style="max-width:880px;margin:0 auto;text-align:center">
       <span class="eyebrow" data-reveal><span class="dot"></span>Launch in der Insider-Community · 11. Juni 2026</span>
-      <h1 data-reveal data-reveal-delay="1">Deine eigene <span class="gold-grad">KI-Community</span> in 7 Minuten live.</h1>
-      <p class="lead" data-reveal data-reveal-delay="2" style="margin:24px auto 0">Eine Plattform für alles: Community, KI-Coach, Videokurse, Webinare, Funnels & Landingpages. Eigene Marke. Eigene Subdomain. Kein Code. Kein Drittanbieter.</p>
+      <h1 data-reveal data-reveal-delay="1">Hör auf, <span class="gold-grad">7 Tools</span> zu bezahlen — und trotzdem Members zu verlieren.</h1>
+      <p class="lead" data-reveal data-reveal-delay="2" style="margin:24px auto 0">Kajabi, FunnelCockpit, Mentortools, ClickFunnels, Skool, Webinaris, Calendly … <strong>400&nbsp;€ im Monat, 7 Logins, 0 Verbindung.</strong> Glulando vereint alles in einer KI-Plattform — die deine Community 24/7 am Leben hält, während du schläfst.</p>
 
       <div data-reveal data-reveal-delay="3" id="countdownBox" style="margin:36px auto 0;max-width:480px;background:#fff;border:1px solid var(--gold);border-radius:14px;padding:18px 20px;box-shadow:0 8px 24px -8px rgba(232,201,122,.5)">
         <div style="font-size:11px;font-weight:800;letter-spacing:1.2px;text-transform:uppercase;color:#8a6a1f;margin-bottom:10px">Launch in</div>
@@ -41,10 +41,10 @@ $launchDate = '2026-06-11T10:00:00+02:00';
       </div>
 
       <div data-reveal data-reveal-delay="4" style="display:flex;gap:12px;justify-content:center;margin-top:32px;flex-wrap:wrap">
-        <a href="https://community.glulando.de/register" class="btn btn-primary">Jetzt kostenlos beitreten →</a>
+        <a href="https://community.glulando.de/register" class="btn btn-primary">🚀 Kostenlos in die Insider-Community →</a>
       </div>
       <div data-reveal data-reveal-delay="4" style="display:flex;gap:18px;justify-content:center;margin-top:18px;flex-wrap:wrap;color:var(--mute);font-size:13px">
-        <span>✓ Wertvolle Strategien</span><span>✓ Kurse & Launches</span><span>✓ Push-Notification beim Launch</span>
+        <span>✓ Keine Kreditkarte</span><span>✓ Sofort drin</span><span>✓ Live beim Launch dabei</span>
       </div>
     </div>
 
@@ -114,6 +114,14 @@ $launchDate = '2026-06-11T10:00:00+02:00';
         .hm-stat-n{font-size:20px}
         .hm-url{font-size:9px;padding:3px 8px}
       }
+      /* PAIN BLOCK */
+      .pain-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;max-width:1000px;margin:0 auto}
+      .pain-card{background:#fff;border:1px solid var(--border);border-radius:14px;padding:22px 20px;position:relative;transition:transform .25s,box-shadow .25s}
+      .pain-card:hover{transform:translateY(-3px);box-shadow:0 12px 28px -12px rgba(0,0,0,.12)}
+      .pain-x{position:absolute;top:-10px;left:20px;background:#fee2e2;color:#dc2626;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font-size:14px;font-weight:800;border:2px solid #fff;box-shadow:0 2px 8px rgba(220,38,38,.25)}
+      .pain-title{font-size:15px;font-weight:700;color:var(--ink);margin:6px 0 6px}
+      .pain-desc{font-size:13.5px;color:var(--mute);line-height:1.55}
+      @media(max-width:780px){.pain-grid{grid-template-columns:1fr;gap:12px}}
     </style>
 
     <div data-reveal data-reveal-delay="4">
@@ -223,55 +231,6 @@ $launchDate = '2026-06-11T10:00:00+02:00';
   </div>
 </section>
 
-<!-- INSIDER COMMUNITY — fokussierte Single-CTA -->
-<section style="padding:60px 0;background:var(--surface)">
-  <div class="container">
-    <div class="text-center mb-40" style="max-width:720px;margin:0 auto 40px">
-      <span class="chip chip-gold mb-12" data-reveal>Sei beim Launch dabei</span>
-      <h2 data-reveal data-reveal-delay="1">Tritt jetzt der <span class="gold-grad">Insider-Community</span> bei.</h2>
-      <p class="lead" data-reveal data-reveal-delay="2" style="margin:18px auto 0">Der Launch findet hier statt — am 11. Juni 2026. Wer drin ist, ist dabei. Kostenlos. Ohne Verpflichtung.</p>
-    </div>
-    <div data-reveal data-reveal-delay="3" class="card" style="max-width:720px;margin:0 auto;background:#fff;padding:36px 32px;border:2px solid var(--gold);box-shadow:var(--shadow-strong)">
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:28px;margin-bottom:28px">
-        <div>
-          <div style="display:flex;gap:10px;align-items:flex-start;margin-bottom:14px">
-            <div style="width:32px;height:32px;border-radius:8px;background:var(--gold-bg);border:1px solid var(--gold);display:grid;place-items:center;flex-shrink:0;font-size:16px">📚</div>
-            <div>
-              <div style="font-weight:700;font-size:15px;margin-bottom:2px">Wertvolle Strategien</div>
-              <div style="color:var(--mute);font-size:13.5px;line-height:1.5">Was wirklich funktioniert — direkt aus dem Backend von 100+ aktiven Communities.</div>
-            </div>
-          </div>
-          <div style="display:flex;gap:10px;align-items:flex-start">
-            <div style="width:32px;height:32px;border-radius:8px;background:var(--gold-bg);border:1px solid var(--gold);display:grid;place-items:center;flex-shrink:0;font-size:16px">🎓</div>
-            <div>
-              <div style="font-weight:700;font-size:15px;margin-bottom:2px">Kostenlose Kurse</div>
-              <div style="color:var(--mute);font-size:13.5px;line-height:1.5">KI-Coaching, Funnel-Building, Community-Aufbau — Schritt für Schritt zum Mitmachen.</div>
-            </div>
-          </div>
-        </div>
-        <div>
-          <div style="display:flex;gap:10px;align-items:flex-start;margin-bottom:14px">
-            <div style="width:32px;height:32px;border-radius:8px;background:var(--gold-bg);border:1px solid var(--gold);display:grid;place-items:center;flex-shrink:0;font-size:16px">🚀</div>
-            <div>
-              <div style="font-weight:700;font-size:15px;margin-bottom:2px">Launches & Insights</div>
-              <div style="color:var(--mute);font-size:13.5px;line-height:1.5">Behind-the-Scenes vor jedem Launch — du siehst, was als Nächstes kommt.</div>
-            </div>
-          </div>
-          <div style="display:flex;gap:10px;align-items:flex-start">
-            <div style="width:32px;height:32px;border-radius:8px;background:var(--gold-bg);border:1px solid var(--gold);display:grid;place-items:center;flex-shrink:0;font-size:16px">🔔</div>
-            <div>
-              <div style="font-weight:700;font-size:15px;margin-bottom:2px">Push beim Launch</div>
-              <div style="color:var(--mute);font-size:13.5px;line-height:1.5">Du bekommst die Benachrichtigung in der Sekunde, in der wir live gehen.</div>
-            </div>
-          </div>
-        </div>
-      </div>
-      <a href="https://community.glulando.de/register" class="btn btn-primary" style="width:100%;padding:16px;font-size:16px">Jetzt kostenlos beitreten →</a>
-      <p style="text-align:center;color:var(--mute);font-size:12px;margin-top:14px">Kein Kreditkarte. Keine Verpflichtung. Jederzeit verlassbar.</p>
-    </div>
-  </div>
-</section>
-
 <!-- LOGO BAR -->
 <section style="padding:30px 0;border-top:1px solid var(--border);border-bottom:1px solid var(--border);background:#fff">
   <div class="container">
@@ -282,44 +241,140 @@ $launchDate = '2026-06-11T10:00:00+02:00';
   </div>
 </section>
 
+<!-- PAIN BLOCK -->
+<section style="padding:70px 0;background:linear-gradient(180deg,#fff,var(--surface))">
+  <div class="container">
+    <div class="text-center" style="max-width:720px;margin:0 auto 44px">
+      <span class="chip" data-reveal style="background:#fee2e2;color:#dc2626;border:1px solid #fecaca">Kennst du das?</span>
+      <h2 data-reveal data-reveal-delay="1" style="margin-top:14px">Du arbeitest 60h die Woche — <span style="color:#dc2626">und deine Community schläft trotzdem.</span></h2>
+      <p class="lead" data-reveal data-reveal-delay="2" style="margin:14px auto 0">Das Problem ist nicht dein Content. Das Problem ist dein Setup.</p>
+    </div>
+    <div class="pain-grid">
+      <div class="pain-card" data-reveal>
+        <div class="pain-x">✕</div>
+        <div class="pain-title">Members verschwinden nach 4 Wochen</div>
+        <div class="pain-desc">Keine Aktivität, keine Käufe, keine Empfehlungen. Du jagst sie zurück — sie kommen nie wieder.</div>
+      </div>
+      <div class="pain-card" data-reveal data-reveal-delay="1">
+        <div class="pain-x">✕</div>
+        <div class="pain-title">Du bist 24/7 im Support</div>
+        <div class="pain-desc">Jede DM, jede Frage, jeder Reminder läuft über dich. Urlaub? Vergiss es. Krank? Das Business steht still.</div>
+      </div>
+      <div class="pain-card" data-reveal data-reveal-delay="2">
+        <div class="pain-x">✕</div>
+        <div class="pain-title">400&nbsp;€ Tools, die nicht reden</div>
+        <div class="pain-desc">Kajabi, ActiveCampaign, Zoom, Calendly, ClickFunnels — und am Ende kopierst du Daten von Hand.</div>
+      </div>
+      <div class="pain-card" data-reveal>
+        <div class="pain-x">✕</div>
+        <div class="pain-title">Kursaufnahme = 3 Wochen Arbeit</div>
+        <div class="pain-desc">Skript, Video, Schnitt, Upload, Hosting. Bis der Kurs live ist, ist das Thema schon wieder kalt.</div>
+      </div>
+      <div class="pain-card" data-reveal data-reveal-delay="1">
+        <div class="pain-x">✕</div>
+        <div class="pain-title">Funnel-Bauen frisst dein Wochenende</div>
+        <div class="pain-desc">Texte, Bilder, Logik, A/B-Tests, Tracking. Du bist Marketer geworden — eigentlich wolltest du coachen.</div>
+      </div>
+      <div class="pain-card" data-reveal data-reveal-delay="2">
+        <div class="pain-x">✕</div>
+        <div class="pain-title">Deine Marke läuft auf Skool & Co.</div>
+        <div class="pain-desc">Du baust Reichweite — auf einer fremden Plattform. Algorithmus ändert sich, deine Community ist weg.</div>
+      </div>
+    </div>
+    <div class="text-center" style="margin-top:44px">
+      <p data-reveal style="font-size:18px;font-weight:700;color:var(--ink);margin-bottom:18px">Das war 2024. Mit Glulando ist Schluss damit. ✋</p>
+      <a data-reveal data-reveal-delay="1" href="https://community.glulando.de/register" class="btn btn-primary">Zeig mir, wie es anders geht →</a>
+    </div>
+  </div>
+</section>
+
+<!-- INSIDER COMMUNITY — fokussierte Single-CTA -->
+<section style="padding:60px 0;background:#fff">
+  <div class="container">
+    <div class="text-center mb-40" style="max-width:740px;margin:0 auto 40px">
+      <span class="chip chip-gold mb-12" data-reveal>🔴 Bevor wir live gehen</span>
+      <h2 data-reveal data-reveal-delay="1">Komm jetzt in den <span class="gold-grad">Maschinenraum.</span></h2>
+      <p class="lead" data-reveal data-reveal-delay="2" style="margin:18px auto 0">Die Insider-Community ist der Ort, an dem Glulando geboren wird. Du bekommst die Strategien, die in 100+ aktiven Communities <strong>wirklich funktionieren</strong> — direkt aus dem Backend, nicht aus YouTube-Tutorials. <strong>Kostenlos. Bevor alle anderen es haben.</strong></p>
+    </div>
+    <div data-reveal data-reveal-delay="3" class="card" style="max-width:720px;margin:0 auto;background:#fff;padding:36px 32px;border:2px solid var(--gold);box-shadow:var(--shadow-strong)">
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:28px;margin-bottom:28px">
+        <div>
+          <div style="display:flex;gap:10px;align-items:flex-start;margin-bottom:14px">
+            <div style="width:32px;height:32px;border-radius:8px;background:var(--gold-bg);border:1px solid var(--gold);display:grid;place-items:center;flex-shrink:0;font-size:16px">📚</div>
+            <div>
+              <div style="font-weight:700;font-size:15px;margin-bottom:2px">Strategien aus 100+ Communities</div>
+              <div style="color:var(--mute);font-size:13.5px;line-height:1.5">Was Members aktiv hält, was sie zahlen lässt, was sie zurückbringt — getestet, nicht theoretisiert.</div>
+            </div>
+          </div>
+          <div style="display:flex;gap:10px;align-items:flex-start">
+            <div style="width:32px;height:32px;border-radius:8px;background:var(--gold-bg);border:1px solid var(--gold);display:grid;place-items:center;flex-shrink:0;font-size:16px">🎓</div>
+            <div>
+              <div style="font-weight:700;font-size:15px;margin-bottom:2px">Komplette Kurse — 0&nbsp;€</div>
+              <div style="color:var(--mute);font-size:13.5px;line-height:1.5">KI-Coaching, Funnel-Building, Community-Aufbau. Direkt umsetzbar, ohne Upsell.</div>
+            </div>
+          </div>
+        </div>
+        <div>
+          <div style="display:flex;gap:10px;align-items:flex-start;margin-bottom:14px">
+            <div style="width:32px;height:32px;border-radius:8px;background:var(--gold-bg);border:1px solid var(--gold);display:grid;place-items:center;flex-shrink:0;font-size:16px">🚀</div>
+            <div>
+              <div style="font-weight:700;font-size:15px;margin-bottom:2px">Behind-the-Scenes vor Launch</div>
+              <div style="color:var(--mute);font-size:13.5px;line-height:1.5">Du siehst, was kommt, bevor es live geht. Und stimmst mit ab, was als Nächstes gebaut wird.</div>
+            </div>
+          </div>
+          <div style="display:flex;gap:10px;align-items:flex-start">
+            <div style="width:32px;height:32px;border-radius:8px;background:var(--gold-bg);border:1px solid var(--gold);display:grid;place-items:center;flex-shrink:0;font-size:16px">💎</div>
+            <div>
+              <div style="font-weight:700;font-size:15px;margin-bottom:2px">Founder-Vorteil beim Launch</div>
+              <div style="color:var(--mute);font-size:13.5px;line-height:1.5">Insider bekommen die Lifetime-Deals zuerst — bevor sie öffentlich sind.</div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <a href="https://community.glulando.de/register" class="btn btn-primary" style="width:100%;padding:16px;font-size:16px">🎯 Jetzt kostenlos beitreten — Platz sichern →</a>
+      <p style="text-align:center;color:var(--mute);font-size:12px;margin-top:14px">Über 31 Insider sind schon drin · Keine Kreditkarte · Jederzeit verlassbar</p>
+    </div>
+  </div>
+</section>
+
 <!-- 6 PILLARS -->
 <section>
   <div class="container">
-    <div class="text-center mb-60" style="max-width:700px;margin:0 auto 60px">
+    <div class="text-center mb-60" style="max-width:720px;margin:0 auto 60px">
       <span class="chip chip-gold mb-12" data-reveal>Was du beim Launch bekommst</span>
-      <h2 data-reveal data-reveal-delay="1">Eine Plattform. <span class="gold-grad">Alles drin.</span></h2>
-      <p class="lead" data-reveal data-reveal-delay="2" style="margin:0 auto">Schluss mit 7 verschiedenen Tools, die nicht miteinander reden. Glulando vereint alles, was du brauchst — verbunden durch eine KI, die für dich arbeitet.</p>
+      <h2 data-reveal data-reveal-delay="1">Eine Plattform. Eine KI. <span class="gold-grad">Eine Marke.</span></h2>
+      <p class="lead" data-reveal data-reveal-delay="2" style="margin:0 auto">Was bisher 6 Tools, 3 Freelancer und 60 Stunden im Monat gebraucht hat — macht Glulando in einem Dashboard. Mit deiner KI, die nie schläft, nie krank ist und nie kündigt.</p>
     </div>
     <div class="grid grid-3">
       <a class="card" data-reveal href="/ki-coach" style="text-decoration:none;display:block">
         <div class="card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M8 12l2 2 5-5"/></svg></div>
         <h3>KI-Coach 24/7 <span class="status live" style="vertical-align:middle">Live</span></h3>
-        <p style="color:var(--mute);font-size:14.5px">Trainiert auf deine Inhalte, deine Stimme, deinen Stil. Beantwortet Member-Fragen rund um die Uhr.</p>
+        <p style="color:var(--mute);font-size:14.5px">Beantwortet Member-Fragen, während du schläfst. Trainiert auf deine Inhalte, deine Stimme, deinen Stil — keine generischen ChatGPT-Antworten.</p>
       </a>
       <a class="card" data-reveal data-reveal-delay="1" href="/features/community-feed" style="text-decoration:none;display:block">
         <div class="card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87"/></svg></div>
         <h3>Live-Community <span class="status live" style="vertical-align:middle">Live</span></h3>
-        <p style="color:var(--mute);font-size:14.5px">WhatsApp-ähnlicher Feed, Spaces, @mentions, Push. KI moderiert mit.</p>
+        <p style="color:var(--mute);font-size:14.5px">WhatsApp-Feed, Spaces, @mentions, Push. Tote Communities sehen anders aus — die KI moderiert mit, wenn du offline bist.</p>
       </a>
       <a class="card" data-reveal data-reveal-delay="2" href="/features/ki-kurs-autopilot" style="text-decoration:none;display:block">
         <div class="card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg></div>
         <h3>Kurse & Webinare <span class="status live" style="vertical-align:middle">Live</span></h3>
-        <p style="color:var(--mute);font-size:14.5px">KI generiert komplette Videokurse mit TTS. Evergreen-Webinare. Bunny.net-CDN.</p>
+        <p style="color:var(--mute);font-size:14.5px">3 Wochen Kursproduktion → 30 Minuten. KI generiert Videokurse mit TTS-Voice. Evergreen-Webinare. Bunny.net-CDN inklusive.</p>
       </a>
       <a class="card" data-reveal href="/features/funnel-builder" style="text-decoration:none;display:block">
         <div class="card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg></div>
         <h3>Funnel-Builder 3.0 <span class="status live" style="vertical-align:middle">Live</span></h3>
-        <p style="color:var(--mute);font-size:14.5px">Canvas-Editor, KI-Wizard baut komplette Funnel inkl. Texte, A/B-Splits & Email-Sequenzen.</p>
+        <p style="color:var(--mute);font-size:14.5px">Beschreib in einem Satz, was du verkaufst. KI baut den kompletten Funnel inkl. Texte, A/B-Splits & Email-Sequenz.</p>
       </a>
       <a class="card" data-reveal data-reveal-delay="1" href="/features/smartcrm" style="text-decoration:none;display:block">
         <div class="card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg></div>
         <h3>SmartCRM <span class="status live" style="vertical-align:middle">Live</span></h3>
-        <p style="color:var(--mute);font-size:14.5px">Lead-Pipeline mit KI-Scoring, automatischen Follow-ups, Email & WhatsApp.</p>
+        <p style="color:var(--mute);font-size:14.5px">Schluss mit Excel-Listen. KI scort jeden Lead, schickt automatische Follow-ups per Email & WhatsApp — du sagst nur „heißer Lead".</p>
       </a>
       <a class="card" data-reveal data-reveal-delay="2" href="/features/branding-domain" style="text-decoration:none;display:block">
         <div class="card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15 15 0 010 20 15 15 0 010-20"/></svg></div>
         <h3>Eigene Domain & Marke <span class="status live" style="vertical-align:middle">Live</span></h3>
-        <p style="color:var(--mute);font-size:14.5px">Eigene Subdomain (deins.glulando.de) oder Custom-Domain inkl. SSL. White-Label.</p>
+        <p style="color:var(--mute);font-size:14.5px">Kein „powered by Skool" mehr. Eigene Subdomain (deins.glulando.de) oder Custom-Domain inkl. SSL. 100&nbsp;% White-Label.</p>
       </a>
     </div>
     <div class="text-center" style="margin-top:40px"><a href="/features" class="btn btn-secondary">Alle Features ansehen →</a></div>
@@ -330,11 +385,11 @@ $launchDate = '2026-06-11T10:00:00+02:00';
 <section style="background:linear-gradient(135deg,var(--gold-bg),#fff);position:relative;overflow:hidden">
   <div class="mesh"></div>
   <div class="container" style="position:relative;z-index:2">
-    <div style="max-width:680px;margin:0 auto;text-align:center">
-      <h2 data-reveal>Sei beim Launch dabei.</h2>
-      <p class="lead" data-reveal data-reveal-delay="1" style="margin:18px auto 32px">Tritt der Insider-Community bei. Strategien, Kurse, Launches — alles kostenlos.</p>
-      <div data-reveal data-reveal-delay="2"><a href="https://community.glulando.de/register" class="btn btn-primary">Jetzt kostenlos beitreten →</a></div>
-      <p data-reveal data-reveal-delay="3" style="color:var(--mute);font-size:12.5px;margin-top:24px">Du willst lieber auf den Lifetime-Deal beim Launch warten? <a href="/founders" style="color:#8a6a1f;font-weight:600;text-decoration:underline">Auf die Founders-Liste →</a></p>
+    <div style="max-width:720px;margin:0 auto;text-align:center">
+      <h2 data-reveal>Am 11. Juni 2026 gehen wir live.<br><span class="gold-grad">Wer drin ist, ist dabei.</span></h2>
+      <p class="lead" data-reveal data-reveal-delay="1" style="margin:18px auto 32px">Du kannst weiter 400&nbsp;€/Monat für 7 Tools zahlen, die nicht miteinander reden. Oder du kommst jetzt in die Insider-Community — kostenlos — und siehst beim Launch, wie es anders geht.</p>
+      <div data-reveal data-reveal-delay="2"><a href="https://community.glulando.de/register" class="btn btn-primary" style="padding:16px 32px;font-size:16px">🚀 Jetzt kostenlos beitreten →</a></div>
+      <p data-reveal data-reveal-delay="3" style="color:var(--mute);font-size:12.5px;margin-top:24px">Du willst lieber direkt auf den Lifetime-Deal beim Launch warten? <a href="/founders" style="color:#8a6a1f;font-weight:600;text-decoration:underline">Auf die Founders-Liste →</a></p>
     </div>
   </div>
 </section>
