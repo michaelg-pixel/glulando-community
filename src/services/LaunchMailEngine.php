@@ -1,22 +1,17 @@
 <?php
 /**
- * glulando.de — Launch Mail Engine v1.0
+ * glulando.de — Launch Mail Engine v1.1
+ * v1.1: wrapBody() liefert volles Glulando-Email-Design (Header + Box + CTA).
+ *       Legal-Footer (Impressum/Datenschutz/Abmelden) wird automatisch von
+ *       MailService::ensureLegalFooter() vor dem Versand angehaengt.
+ * v1.0: Initial release.
  *
  * KI-getriebene, verhaltensbasierte Launch-Mails.
  * Wiederverwendbar fuer alle Community-Launches (11.6., 11.9., usw.).
  *
- * Cron: stuendlich via run.php -> runLaunchMailEngine()
+ * Cron: stuendlich via cli/cron-hourly.php -> runLaunchMailEngine()
  *
- * Logik:
- *   1) Status pro Launch updaten (Sold-out -> ggf. Welle 2, Ablauf -> closed)
- *   2) Erreichbare Empfaenger laden (Community-Mitglieder mit Email, nicht-fake)
- *   3) Pro User: Segment klassifizieren -> Versand-Entscheidung -> KI-Mail -> Versand -> Log
- *
- * Anti-Spam:
- *   - max 1 Mail / 36h pro User pro Launch
- *   - max 5 Mails total pro User pro Launch
- *   - Quiet Hours 22:00-08:00 (Versand pausiert)
- *   - Skip nach Kauf
+ * Anti-Spam: max 1 Mail / 36h pro User pro Launch, max 5 total, Quiet 22-08.
  */
 
 namespace Glulando\Services;
@@ -29,7 +24,7 @@ class LaunchMailEngine
     private const COOLDOWN_HOURS = 36;
     private const QUIET_START = 22;
     private const QUIET_END = 8;
-    private const BATCH_SIZE = 30;  // Max Mails pro Cron-Tick (API-Schonung)
+    private const BATCH_SIZE = 30;
 
     private Database $db;
     private AiService $ai;
@@ -71,13 +66,9 @@ class LaunchMailEngine
     {
         $stats = ['sent' => 0, 'skipped' => 0, 'errors' => 0];
 
-        // 1) Status-Refresh
         $l = $this->refreshLaunchStatus($l);
-        if (in_array($l->status, ['draft','closed'])) {
-            return $stats;
-        }
+        if (in_array($l->status, ['draft','closed'])) return $stats;
 
-        // 2) Empfaenger laden — Community-Mitglieder mit Email, nicht gekauft
         $candidates = $this->db->query(
             "SELECT u.id, u.email, u.name, u.created_at AS joined_at
              FROM users u
@@ -90,7 +81,6 @@ class LaunchMailEngine
              LIMIT 500",
             [$l->webapp_id, $l->id]
         );
-
         if (empty($candidates)) return $stats;
 
         $remaining = max(0, (int)$l->seats_total - (int)$l->seats_sold);
@@ -103,7 +93,6 @@ class LaunchMailEngine
             if (!$decision['ok']) { $stats['skipped']++; continue; }
 
             $segment = $this->classifySegment($l, $u);
-            // Phase-Gate: in Pre-Launch nur warm-up Segmente, in active ALLE
             if ($l->status === 'prelaunch' && !in_array($segment, ['warmup','engaged'])) {
                 $stats['skipped']++;
                 continue;
@@ -116,11 +105,14 @@ class LaunchMailEngine
                     continue;
                 }
 
+                $headline = mb_substr(strip_tags($mail['subject']), 0, 80);
+                $html = $this->wrapBody($headline, $mail['body'], $l->product_url ?? '');
+
                 $ok = $this->mail->send(
                     $u->email,
                     $u->name ?: 'Mitglied',
                     $mail['subject'],
-                    $this->wrapBody($mail['body'], $l->product_url ?? '')
+                    $html
                 );
 
                 if ($ok) {
@@ -139,7 +131,6 @@ class LaunchMailEngine
                 $stats['errors']++;
             }
         }
-
         return $stats;
     }
 
@@ -165,7 +156,6 @@ class LaunchMailEngine
             $this->db->execute("UPDATE launches SET status='active' WHERE id=?", [$l->id]);
             $l->status = 'active';
         } elseif ($status === 'sold_out' && (int)$l->seats_sold < (int)$l->seats_total) {
-            // Welle 2+ wurde aufgestockt -> wieder active
             $this->db->execute("UPDATE launches SET status='active' WHERE id=?", [$l->id]);
             $l->status = 'active';
         }
@@ -189,7 +179,6 @@ class LaunchMailEngine
 
     private function classifySegment(object $l, object $u): string
     {
-        // Hat User die Salespage besucht? (funnel_step_views — kann leer sein)
         $visits = 0;
         if (!empty($l->product_url)) {
             $r = $this->db->queryOne(
@@ -199,7 +188,6 @@ class LaunchMailEngine
             $visits = (int)($r->c ?? 0);
         }
 
-        // Engagement in Community (Posts/Comments seit Pre-Launch)
         $r = $this->db->queryOne(
             "SELECT (SELECT COUNT(*) FROM posts WHERE user_id=? AND webapp_id=? AND created_at > ?) AS p,
                     (SELECT COUNT(*) FROM comments WHERE user_id=? AND webapp_id=? AND created_at > ?) AS c",
@@ -207,7 +195,6 @@ class LaunchMailEngine
         );
         $engagement = (int)($r->p ?? 0) + (int)($r->c ?? 0);
 
-        // Vorherige Launch-Mails geoeffnet?
         $r = $this->db->queryOne(
             "SELECT COUNT(*) AS sent, SUM(opened_at IS NOT NULL) AS opened
              FROM launch_mail_log WHERE launch_id=? AND user_id=?",
@@ -216,7 +203,6 @@ class LaunchMailEngine
         $prevSent = (int)($r->sent ?? 0);
         $prevOpened = (int)($r->opened ?? 0);
 
-        // Klassifikation (heuristisch — KI bekommt diese Signale spaeter mit)
         if ($visits >= 2) return 'hot_lead';
         if ($visits >= 1) return 'warm_lead';
         if ($prevSent >= 2 && $prevOpened === 0) return 'silent';
@@ -267,7 +253,6 @@ class LaunchMailEngine
         $resp = $this->ai->chat($system, [['role'=>'user','content'=>$user]], $model, (int)$l->webapp_id, 0.8, 700);
         $content = $resp['content'] ?? '';
 
-        // JSON extrahieren
         if (preg_match('/\{.*\}/s', $content, $m)) $content = $m[0];
         $parsed = json_decode($content, true);
         if (!is_array($parsed)) return ['subject' => '', 'body' => ''];
@@ -278,14 +263,41 @@ class LaunchMailEngine
         ];
     }
 
-    private function wrapBody(string $body, string $ctaUrl): string
+    /**
+     * v1.1: Volles Glulando-Email-Design (identisch zu MailService::buildEmailHtml).
+     * Legal-Footer (Impressum, Datenschutz, Abmelden) wird automatisch von
+     * MailService::send() -> ensureLegalFooter() angehaengt.
+     */
+    private function wrapBody(string $headline, string $body, string $ctaUrl): string
     {
-        if (empty($ctaUrl)) return $body;
-        $btn = "<table role='presentation' cellspacing='0' cellpadding='0' style='margin:24px 0;'>"
-             . "<tr><td style='background:#4f46e5;border-radius:8px;padding:14px 28px;'>"
-             . "<a href='" . htmlspecialchars($ctaUrl) . "' style='color:#fff;text-decoration:none;font-weight:600;font-size:16px;'>Mehr erfahren</a>"
-             . "</td></tr></table>";
-        return $body . $btn;
+        $ctaBlock = '';
+        if (!empty($ctaUrl)) {
+            $url = htmlspecialchars($ctaUrl);
+            $ctaBlock = "<table role='presentation' cellspacing='0' cellpadding='0' style='margin:24px auto;'>"
+                      . "<tr><td style='background-color:#4f46e5;border-radius:8px;padding:14px 28px;'>"
+                      . "<a href='{$url}' style='color:#fff;text-decoration:none;font-weight:600;font-size:16px;'>Jetzt ansehen</a>"
+                      . "</td></tr></table>";
+        }
+
+        $headlineSafe = htmlspecialchars($headline, ENT_QUOTES, 'UTF-8');
+
+        return "<!DOCTYPE html><html><head><meta charset='utf-8'></head>
+<body style='margin:0;padding:0;background-color:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,sans-serif;'>
+<table role='presentation' width='100%' cellspacing='0' cellpadding='0' style='background-color:#f4f4f5;padding:32px 16px;'>
+<tr><td align='center'>
+    <table role='presentation' width='560' cellspacing='0' cellpadding='0' style='background-color:#fff;border-radius:8px;overflow:hidden;'>
+        <tr><td style='background-color:#0f0f0f;padding:20px 24px;'>
+            <span style='color:#e8c97a;font-size:20px;font-weight:700;'>glulando</span>
+        </td></tr>
+        <tr><td style='padding:32px 24px;'>
+            <h1 style='margin:0 0 16px;font-size:22px;color:#1e293b;line-height:1.3;'>{$headlineSafe}</h1>
+            <div style='font-size:15px;line-height:1.6;color:#475569;'>{$body}</div>
+            {$ctaBlock}
+        </td></tr>
+    </table>
+</td></tr>
+</table>
+</body></html>";
     }
 
     /** Wird vom Stripe/Digistore-Webhook aufgerufen, wenn ein Kauf einem Launch zuzuordnen ist. */
