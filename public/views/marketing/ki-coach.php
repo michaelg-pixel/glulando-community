@@ -2,7 +2,25 @@
 $meta=['title'=>'KI-Coach — Dein digitaler Mitarbeiter, der nie schläft','description'=>'Der Glulando KI-Coach lernt deine Inhalte, übernimmt deine Stimme und beantwortet Member-Fragen 24/7. Trainiert auf RAG, Behavioral Memory und Voice-Clone-Technologie.','canonical'=>'https://glulando.de/ki-coach','active'=>'ki-coach'];
 require __DIR__.'/_layout-start.php';
 ?>
-<section style="padding:80px 0 40px;position:relative">
+<style>
+  .kc-hero{padding:80px 0 40px;position:relative}
+  .kc-chat-sec{padding:30px 0 70px}
+  .kc-sec{padding:50px 0}
+  .kc-sec-lg{padding:70px 0}
+  .kc-final{padding:80px 0;text-align:center;background:linear-gradient(135deg,var(--gold-bg),#fff)}
+  .kc-chat-head{background:var(--surface);padding:18px 20px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+  .kc-chat-badges{margin-left:auto;display:flex;gap:6px;flex-wrap:wrap}
+  @media(max-width:560px){
+    .kc-hero{padding:48px 0 20px}
+    .kc-chat-sec{padding:20px 0 44px}
+    .kc-sec{padding:36px 0}
+    .kc-sec-lg{padding:48px 0}
+    .kc-final{padding:48px 0}
+    .kc-chat-head{padding:14px 14px;gap:10px}
+    .kc-chat-badges{margin-left:0;width:100%}
+  }
+</style>
+<section class="kc-hero">
   <div class="mesh"></div>
   <div class="container" style="position:relative;z-index:2;text-align:center;max-width:780px;margin:0 auto">
     <span class="eyebrow" data-reveal><span class="dot"></span>Powered by Gemini · OpenAI · Anthropic</span>
@@ -16,17 +34,17 @@ require __DIR__.'/_layout-start.php';
 </section>
 
 <!-- LIVE CHAT MOCKUP -->
-<section style="padding:30px 0 70px">
+<section class="kc-chat-sec">
   <div class="container">
     <div data-reveal class="card" style="max-width:680px;margin:0 auto;padding:0;overflow:hidden;box-shadow:var(--shadow-strong);background:#fff">
-      <div style="background:var(--surface);padding:18px 20px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:12px">
-        <div style="width:40px;height:40px;border-radius:50%;background:var(--gold);display:grid;place-items:center;font-weight:900;color:var(--ink)">M</div>
-        <div><div style="font-weight:700">Marketing-Coach Maria</div><div style="font-size:12px;color:var(--accent);font-weight:600">● Online · Antwortet meist in unter 1 Sek.</div></div>
-        <div style="margin-left:auto;display:flex;gap:6px"><span class="chip chip-gold" style="font-size:11px">RAG aktiv</span></div>
+      <div class="kc-chat-head">
+        <div style="width:40px;height:40px;border-radius:50%;background:var(--gold);display:grid;place-items:center;font-weight:900;color:var(--ink);flex-shrink:0">M</div>
+        <div style="min-width:0;flex:1"><div style="font-weight:700">Marketing-Coach Maria</div><div style="font-size:12px;color:var(--accent);font-weight:600">● Online · Antwortet meist in unter 1 Sek.</div></div>
+        <div class="kc-chat-badges"><span class="chip chip-gold" style="font-size:11px">RAG aktiv</span></div>
       </div>
-      <div style="padding:24px;display:flex;flex-direction:column;gap:14px;background:#fff">
-        <div style="background:var(--gold);color:var(--ink);padding:12px 16px;border-radius:14px 14px 4px 14px;font-size:14px;max-width:75%;align-self:flex-end;font-weight:500">Wie schreibe ich eine Headline, die für meine Yoga-Zielgruppe konvertiert?</div>
-        <div style="background:var(--surface);border:1px solid var(--border);padding:12px 16px;border-radius:14px 14px 14px 4px;font-size:14px;max-width:85%;color:var(--ink-2)">Top Frage 🌿 — basierend auf deinem Skript "Yoga für Vielbeschäftigte" und den Top-Posts aus deiner Community würde ich 3 Varianten testen:<br><br><strong>1.</strong> "20 Minuten Yoga, die deinen ganzen Tag retten"<br><strong>2.</strong> "Stress weg in einer Yoga-Pause — ohne Matte, ohne Studio"<br><strong>3.</strong> "Die 5 Yoga-Übungen, die Berufstätige in 7 Tagen fitter machen"<br><br>Soll ich für jede Variante direkt eine Salespage entwerfen?</div>
+      <div style="padding:20px;display:flex;flex-direction:column;gap:14px;background:#fff">
+        <div style="background:var(--gold);color:var(--ink);padding:12px 16px;border-radius:14px 14px 4px 14px;font-size:14px;max-width:85%;align-self:flex-end;font-weight:500">Wie schreibe ich eine Headline, die für meine Yoga-Zielgruppe konvertiert?</div>
+        <div style="background:var(--surface);border:1px solid var(--border);padding:12px 16px;border-radius:14px 14px 14px 4px;font-size:14px;max-width:90%;color:var(--ink-2)">Top Frage 🌿 — basierend auf deinem Skript "Yoga für Vielbeschäftigte" und den Top-Posts aus deiner Community würde ich 3 Varianten testen:<br><br><strong>1.</strong> "20 Minuten Yoga, die deinen ganzen Tag retten"<br><strong>2.</strong> "Stress weg in einer Yoga-Pause — ohne Matte, ohne Studio"<br><strong>3.</strong> "Die 5 Yoga-Übungen, die Berufstätige in 7 Tagen fitter machen"<br><br>Soll ich für jede Variante direkt eine Salespage entwerfen?</div>
         <div style="font-size:12px;color:var(--dim);text-align:center;margin-top:8px">↑ Echte Antwort des KI-Coaches in unter 1.2 Sekunden</div>
       </div>
     </div>
@@ -34,7 +52,7 @@ require __DIR__.'/_layout-start.php';
 </section>
 
 <!-- 4 PILLARS -->
-<section style="padding:50px 0;background:var(--surface)">
+<section class="kc-sec" style="background:var(--surface)">
   <div class="container">
     <div class="text-center mb-60" style="max-width:700px;margin:0 auto 50px"><h2 data-reveal>Was kein anderer Coach kann</h2><p class="lead" data-reveal data-reveal-delay="1" style="margin:18px auto 0">Andere Plattformen geben dir einen Chatbot. Glulando gibt dir einen Mitarbeiter, der mit dir wächst.</p></div>
     <div class="grid grid-2">
@@ -63,7 +81,7 @@ require __DIR__.'/_layout-start.php';
 </section>
 
 <!-- USE CASES -->
-<section style="padding:70px 0">
+<section class="kc-sec-lg">
   <div class="container">
     <div class="text-center mb-40"><span class="chip chip-gold mb-12" data-reveal>Anwendungsfälle</span><h2 data-reveal data-reveal-delay="1">Was der KI-Coach für dich übernimmt</h2></div>
     <div class="grid grid-3">
@@ -78,7 +96,7 @@ require __DIR__.'/_layout-start.php';
 </section>
 
 <!-- TECH SPECS -->
-<section style="padding:60px 0;background:var(--surface)">
+<section class="kc-sec" style="background:var(--surface)">
   <div class="container">
     <div class="text-center mb-40"><h2 data-reveal>Tech-Stack</h2><p class="lead" data-reveal data-reveal-delay="1" style="margin:18px auto 0">Best-in-Class-Komponenten, in einer Plattform vereint.</p></div>
     <div class="grid grid-4" data-reveal>
@@ -91,7 +109,7 @@ require __DIR__.'/_layout-start.php';
 </section>
 
 <!-- FINAL CTA: Free Community Single-Focus -->
-<section style="padding:80px 0;text-align:center;background:linear-gradient(135deg,var(--gold-bg),#fff)">
+<section class="kc-final">
   <div class="container">
     <h2 data-reveal>Sei beim Launch dabei.</h2>
     <p class="lead" data-reveal data-reveal-delay="1" style="margin:18px auto 32px">Tritt der Insider-Community kostenlos bei. Strategien, Kurse, Launches — alles inklusive.</p>
