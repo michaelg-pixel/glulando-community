@@ -2,7 +2,6 @@
 $meta=['title'=>'Features — Alle Funktionen von Glulando im Überblick','description'=>'KI-Coach, Community-Feed, Videokurs-Generator, Webinar-System, Funnel-Builder 3.0, SmartCRM, Custom Domains. Alle Features die du für deine eigene Online-Community brauchst.','canonical'=>'https://glulando.de/features','active'=>'features'];
 require __DIR__.'/_layout-start.php';
 
-// Helper für Feature-Karten — verlinken auf /features/{slug} Detail-Page
 function fcard($slug,$icon,$title,$desc,$status='live',$badges=[]){
   $statusLabel=['live'=>'Live','beta'=>'Beta','soon'=>'Q3 2026','plan'=>'Geplant'][$status] ?? 'Live';
   $statusText=['live'=>'Sofort verfügbar','beta'=>'Verfügbar · in Verbesserung','soon'=>'Q3 2026 · automatisch in deinem Plan','plan'=>'Geplant · automatisch in deinem Plan'][$status] ?? '';
@@ -16,7 +15,6 @@ function fcard($slug,$icon,$title,$desc,$status='live',$badges=[]){
   echo '</a>';
 }
 ?>
-<!-- HERO -->
 <section style="padding:80px 0 30px;position:relative">
   <div class="mesh"></div>
   <div class="container" style="position:relative;z-index:2;text-align:center;max-width:780px;margin:0 auto">
@@ -26,7 +24,6 @@ function fcard($slug,$icon,$title,$desc,$status='live',$badges=[]){
   </div>
 </section>
 
-<!-- TRANSPARENZ-BANNER -->
 <section style="padding:30px 0">
   <div class="container">
     <div data-reveal class="card" style="max-width:920px;margin:0 auto;background:linear-gradient(135deg,var(--gold-bg),#fff);border-color:var(--gold);padding:28px">
@@ -38,7 +35,6 @@ function fcard($slug,$icon,$title,$desc,$status='live',$badges=[]){
   </div>
 </section>
 
-<!-- PLATTFORM -->
 <section style="padding:50px 0">
   <div class="container">
     <div class="text-center mb-40" style="max-width:680px;margin:0 auto 40px"><span class="chip chip-gold mb-12" data-reveal>Plattform</span><h2 data-reveal data-reveal-delay="1">Die Basis deiner Community</h2></div>
@@ -55,7 +51,6 @@ function fcard($slug,$icon,$title,$desc,$status='live',$badges=[]){
   </div>
 </section>
 
-<!-- ENGAGEMENT -->
 <section style="padding:50px 0;background:var(--surface)">
   <div class="container">
     <div class="text-center mb-40" style="max-width:680px;margin:0 auto 40px"><span class="chip chip-gold mb-12" data-reveal>Engagement</span><h2 data-reveal data-reveal-delay="1">Mehr Interaktion. Mehr Retention.</h2></div>
@@ -72,7 +67,6 @@ function fcard($slug,$icon,$title,$desc,$status='live',$badges=[]){
   </div>
 </section>
 
-<!-- KI-TOOLS -->
 <section style="padding:50px 0">
   <div class="container">
     <div class="text-center mb-40" style="max-width:680px;margin:0 auto 40px"><span class="chip chip-gold mb-12" data-reveal>KI-Tools</span><h2 data-reveal data-reveal-delay="1">Die Intelligenz der Plattform</h2></div>
@@ -89,7 +83,6 @@ function fcard($slug,$icon,$title,$desc,$status='live',$badges=[]){
   </div>
 </section>
 
-<!-- WEITERE TOOLS -->
 <section style="padding:50px 0;background:var(--surface)">
   <div class="container">
     <div class="text-center mb-40" style="max-width:680px;margin:0 auto 40px"><span class="chip chip-gold mb-12" data-reveal>Weitere Tools</span><h2 data-reveal data-reveal-delay="1">Marketing, Vertrieb & Skalierung</h2></div>
@@ -106,7 +99,6 @@ function fcard($slug,$icon,$title,$desc,$status='live',$badges=[]){
   </div>
 </section>
 
-<!-- ROADMAP TIMELINE -->
 <section style="padding:70px 0">
   <div class="container">
     <div class="text-center mb-60" style="max-width:740px;margin:0 auto 50px">
@@ -139,15 +131,13 @@ function fcard($slug,$icon,$title,$desc,$status='live',$badges=[]){
   </div>
 </section>
 
-<!-- FINAL CTA: Free Community + Founders -->
+<!-- FINAL CTA: Free Community Single-Focus -->
 <section style="padding:80px 0;background:linear-gradient(135deg,var(--gold-bg),#fff);text-align:center">
   <div class="container">
-    <h2 data-reveal>Sei dabei, bevor der Launch live geht.</h2>
-    <p class="lead" data-reveal data-reveal-delay="1" style="margin:18px auto 32px">Tritt der kostenlosen Community bei oder sichere dir einen der 100 Founders-Slots.</p>
-    <div data-reveal data-reveal-delay="2" style="display:flex;gap:12px;justify-content:center;flex-wrap:wrap">
-      <a href="https://community.glulando.de/register" class="btn btn-primary">Kostenlos beitreten</a>
-      <a href="/founders" class="btn btn-secondary">Founders-Slot sichern</a>
-    </div>
+    <h2 data-reveal>Sei beim Launch dabei.</h2>
+    <p class="lead" data-reveal data-reveal-delay="1" style="margin:18px auto 32px">Tritt der Insider-Community kostenlos bei. Strategien, Kurse, Launches — alles inklusive.</p>
+    <div data-reveal data-reveal-delay="2"><a href="https://community.glulando.de/register" class="btn btn-primary">Jetzt kostenlos beitreten →</a></div>
+    <p data-reveal data-reveal-delay="3" style="color:var(--mute);font-size:12.5px;margin-top:24px">Du willst lieber auf den Lifetime-Deal beim Launch warten? <a href="/founders" style="color:#8a6a1f;font-weight:600;text-decoration:underline">Auf die Founders-Liste →</a></p>
   </div>
 </section>
 <?php require __DIR__.'/_layout-end.php'; ?>
