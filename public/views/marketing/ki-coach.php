@@ -9,7 +9,7 @@ require __DIR__.'/_layout-start.php';
     <h1 data-reveal data-reveal-delay="1">Dein <span class="gold-grad">KI-Coach</span><br>arbeitet, während du schläfst.</h1>
     <p class="lead" data-reveal data-reveal-delay="2" style="margin:24px auto 0">Trainiert auf deine Inhalte. Spricht mit deiner Stimme. Erinnert sich an jeden Member. Beantwortet Fragen, schlägt Lösungen vor, eskaliert bei Bedarf an dich.</p>
     <div data-reveal data-reveal-delay="3" style="display:flex;gap:12px;justify-content:center;margin-top:36px;flex-wrap:wrap">
-      <a href="https://app.glulando.de/signup?plan=starter" class="btn btn-primary">KI-Coach jetzt testen</a>
+      <a href="https://community.glulando.de/register" class="btn btn-primary">Kostenlos beitreten →</a>
       <a href="/demo" class="btn btn-secondary">Live-Demo ansehen</a>
     </div>
   </div>
@@ -26,7 +26,7 @@ require __DIR__.'/_layout-start.php';
       </div>
       <div style="padding:24px;display:flex;flex-direction:column;gap:14px;background:#fff">
         <div style="background:var(--gold);color:var(--ink);padding:12px 16px;border-radius:14px 14px 4px 14px;font-size:14px;max-width:75%;align-self:flex-end;font-weight:500">Wie schreibe ich eine Headline, die für meine Yoga-Zielgruppe konvertiert?</div>
-        <div style="background:var(--surface);border:1px solid var(--border);padding:12px 16px;border-radius:14px 14px 14px 4px;font-size:14px;max-width:85%;color:var(--ink-2)">Top Frage 🌿 — basierend auf deinem Skript "Yoga für Vielbeschäftigte" und den Top-Posts aus deiner Community würde ich 3 Varianten testen:<br><br><strong>1.</strong> "20 Minuten Yoga, die deinen ganzen Tag retten"<br><strong>2.</strong> "Stress weg in einer Yoga-Pause — ohne Matte, ohne Studio"<br><strong>3.</strong> "Die 5 Yoga-Übungen, die Berufstätige in 7 Tagen fitter machen"<br><br>Soll ich für jede Variante direkt eine Salespage entwerfen? <span style="color:#8a6a1f;font-weight:700">(2 Credits/Variante)</span></div>
+        <div style="background:var(--surface);border:1px solid var(--border);padding:12px 16px;border-radius:14px 14px 14px 4px;font-size:14px;max-width:85%;color:var(--ink-2)">Top Frage 🌿 — basierend auf deinem Skript "Yoga für Vielbeschäftigte" und den Top-Posts aus deiner Community würde ich 3 Varianten testen:<br><br><strong>1.</strong> "20 Minuten Yoga, die deinen ganzen Tag retten"<br><strong>2.</strong> "Stress weg in einer Yoga-Pause — ohne Matte, ohne Studio"<br><strong>3.</strong> "Die 5 Yoga-Übungen, die Berufstätige in 7 Tagen fitter machen"<br><br>Soll ich für jede Variante direkt eine Salespage entwerfen?</div>
         <div style="font-size:12px;color:var(--dim);text-align:center;margin-top:8px">↑ Echte Antwort des KI-Coaches in unter 1.2 Sekunden</div>
       </div>
     </div>
@@ -90,5 +90,13 @@ require __DIR__.'/_layout-start.php';
   </div>
 </section>
 
-<section style="padding:80px 0;text-align:center;background:linear-gradient(135deg,var(--gold-bg),#fff)"><div class="container"><h2 data-reveal>Lass deinen KI-Coach für dich arbeiten</h2><p class="lead" data-reveal data-reveal-delay="1" style="margin:18px auto 32px">Setup in unter 7 Minuten. Erste Antworten sofort.</p><div data-reveal data-reveal-delay="2" style="display:flex;gap:12px;justify-content:center;flex-wrap:wrap"><a href="https://app.glulando.de/signup?plan=starter" class="btn btn-primary">Jetzt starten — 69 €/M</a><a href="/demo" class="btn btn-secondary">Demo ansehen</a></div></div></section>
+<!-- FINAL CTA: Free Community Single-Focus -->
+<section style="padding:80px 0;text-align:center;background:linear-gradient(135deg,var(--gold-bg),#fff)">
+  <div class="container">
+    <h2 data-reveal>Sei beim Launch dabei.</h2>
+    <p class="lead" data-reveal data-reveal-delay="1" style="margin:18px auto 32px">Tritt der Insider-Community kostenlos bei. Strategien, Kurse, Launches — alles inklusive.</p>
+    <div data-reveal data-reveal-delay="2"><a href="https://community.glulando.de/register" class="btn btn-primary">Jetzt kostenlos beitreten →</a></div>
+    <p data-reveal data-reveal-delay="3" style="color:var(--mute);font-size:12.5px;margin-top:24px">Du willst lieber auf den Lifetime-Deal beim Launch warten? <a href="/founders" style="color:#8a6a1f;font-weight:600;text-decoration:underline">Auf die Founders-Liste →</a></p>
+  </div>
+</section>
 <?php require __DIR__.'/_layout-end.php'; ?>
