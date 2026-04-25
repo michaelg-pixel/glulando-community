@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando.de — Application Entry Point v3.7.0
+ * glulando.de — Application Entry Point v3.8.0
+ * v3.8.0: + Marketing-Pages auf glulando.de (/, /features, /preise, /ki-coach, /demo)
+ *         coming-soon.php als Fallback verfügbar.
  * v3.7.0: + /legal/impressum, /legal/datenschutz, /legal/agb Standalone-Pages
  * v3.6.1: Magnodesign DS24-Empfehlungslink eingetragen.
  * v3.6: + /magnodesign Sub-Affiliate Gate-Route. Reused affiliate-partner.php
@@ -191,10 +193,23 @@ if (($host === 'glulando.de' || $host === 'www.glulando.de')
     exit;
 }
 
-// Hauptdomain → Coming Soon NUR auf Root-Pfad "/"
-if (($host === 'glulando.de' || $host === 'www.glulando.de') && $path === '/') {
-    require __DIR__ . '/views/coming-soon.php';
-    exit;
+// ══════════════════════════════════════════════════════════════════
+// v3.8: MARKETING-PAGES auf glulando.de
+// ══════════════════════════════════════════════════════════════════
+if ($host === 'glulando.de' || $host === 'www.glulando.de') {
+    $marketingMap = [
+        '/'         => 'home.php',
+        '/features' => 'features.php',
+        '/preise'   => 'pricing.php',
+        '/ki-coach' => 'ki-coach.php',
+        '/demo'     => 'demo.php',
+    ];
+    if (isset($marketingMap[$path])) {
+        header('Cache-Control: public, max-age=300, s-maxage=600');
+        header('Vary: Accept-Encoding');
+        require __DIR__ . '/views/marketing/' . $marketingMap[$path];
+        exit;
+    }
 }
 
 // Tenant Resolution
