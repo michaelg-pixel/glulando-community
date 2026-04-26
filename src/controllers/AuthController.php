@@ -1,6 +1,13 @@
 <?php
 /**
- * glulando.de — Auth Controller v4.6
+ * glulando.de — Auth Controller v4.7
+ * v4.7: signupAdmin() — Kaufverifikation: Admin-Signup nur erlaubt wenn ein
+ *       pending Digistore-Purchase fuer die E-Mail existiert. Verhindert
+ *       dass die Danke-Seiten-URL geteilt und ohne Kauf benutzt wird.
+ *       Pending Purchases werden nach Webapp-Erstellung aktiviert
+ *       (source='digistore') und auf 'paid' umgestellt. Bestandsmember
+ *       koennen sich so eine eigene Admin-Community anlegen ohne dass
+ *       ihr Member-Account in Michaels Tenant beruehrt wird.
  * v4.6: + PartnerReferralService Hook nach register() + signupAdmin().
  *       Cookie-freie, permanent verankerte digistore_id-Zuordnung via
  *       $input['ref'] (URL-Param aus /r/{digistore_id}-Redirect).
@@ -42,6 +49,7 @@ use Glulando\Services\ReferralFraudService;
 use Glulando\Services\MemberActivityHooks;
 use Glulando\Services\DoubleOptinService;
 use Glulando\Services\PartnerReferralService;
+use Glulando\Services\FeatureService;
 use Glulando\Helpers\ContractHelper;
 use Glulando\Helpers\AuthCookieHelper;
 
@@ -284,6 +292,17 @@ class AuthController
         if ($errors) Response::error('Validierungsfehler', 422, $errors);
         if ($this->db->queryOne("SELECT id FROM tenants WHERE subdomain = ?", [$subdomain]) || $this->db->queryOne("SELECT id FROM webapps WHERE subdomain = ?", [$subdomain])) Response::error('Diese Subdomain ist bereits vergeben', 409);
         if ($this->db->queryOne("SELECT id FROM users WHERE email = ? AND role = 'admin'", [$email])) Response::error('Diese E-Mail ist bereits als Admin registriert', 409);
+
+        // v4.7: Kaufverifikation — Admin-Signup nur mit pending Digistore-Purchase erlaubt.
+        // Verhindert dass die DS24-Danke-Seiten-URL geteilt und ohne Kauf benutzt wird.
+        $pendingPurchases = $this->db->query(
+            "SELECT id, feature_key, digistore_order_id, digistore_product_id FROM feature_purchases WHERE pending_email = ? AND status = 'pending_signup' ORDER BY purchased_at DESC",
+            [$email]
+        );
+        if (empty($pendingPurchases)) {
+            Response::error("Wir konnten keinen passenden Kauf finden. Bitte schliesse zuerst deinen Kauf bei Digistore24 ab. Falls du gerade eben gekauft hast, warte einen Moment und versuche es erneut.", 403);
+        }
+
         $tenantId = $this->db->insert("INSERT INTO tenants (name, subdomain, plan, plan_billing, status, primary_color, tos_accepted_at, tos_version, created_at) VALUES (?, ?, ?, 'monthly', 'active', '#1E40AF', NOW(), '1.0', NOW())", [$communityName, $subdomain, $plan]);
         $webappId = $this->db->insert("INSERT INTO webapps (tenant_id, name, subdomain, description, niche, primary_color, status, billing_plan, billing_type, created_at) VALUES (?, ?, ?, ?, ?, '#1E40AF', 'active', ?, 'monthly', NOW())", [$tenantId, $communityName, $subdomain, 'Community von ' . $name, $niche, $plan]);
         $userId = $this->db->insert("INSERT INTO users (tenant_id, email, password, name, first_name, last_name, role, access_level, status, onboarding_completed, email_verified_at, tos_accepted_at, registration_ip, created_at) VALUES (?, ?, ?, ?, ?, ?, 'admin', 'premium', 'active', 1, NOW(), NOW(), ?, NOW())", [$tenantId, $email, $this->auth->hashPassword($password), $name, $firstName, $lastName, $_SERVER['REMOTE_ADDR'] ?? null]);
@@ -319,6 +338,17 @@ class AuthController
         foreach ($defaults as $d) {
             $this->db->insert("INSERT IGNORE INTO feature_flags (webapp_id, feature, enabled, `limit`, source, activated_at) VALUES (?, ?, ?, ?, 'default', NOW())", [$webappId, $d->feature, (int)$d->enabled, $d->limit]);
         }
+
+        // v4.7: Pending Digistore-Purchases jetzt auf der neuen Webapp aktivieren
+        // (ueberschreibt 'default' mit 'digistore' und setzt enabled=1).
+        try {
+            $featureSvc = new FeatureService();
+            foreach ($pendingPurchases as $p) {
+                $featureSvc->setFlag((int)$webappId, $p->feature_key, true, 'digistore', (int)$userId, $p->digistore_order_id);
+                $this->db->execute("UPDATE feature_purchases SET status = 'paid', webapp_id = ?, tenant_id = ?, pending_email = NULL WHERE id = ?", [$webappId, $tenantId, $p->id]);
+            }
+        } catch (\Throwable $e) { error_log("[SignupAdmin] Pending-Purchase Aktivierung: " . $e->getMessage()); }
+
         // v4.2: FIX admin_user_id statt user_id
         $this->db->insert("INSERT INTO audit_log (admin_user_id, action, entity_type, entity_id, new_value, created_at) VALUES (?, 'admin_signup', 'tenant', ?, ?, NOW())", [$userId, $tenantId, json_encode(['subdomain' => $subdomain, 'plan' => $plan])]);
         try { ContractHelper::createSignupContracts($tenantId, $userId); } catch (\Exception $e) { error_log("Contract creation failed: " . $e->getMessage()); }
