@@ -1,6 +1,13 @@
 <?php
 /**
- * glulando.de - Platform Digistore24 Webhook v1.5
+ * glulando.de - Platform Digistore24 Webhook v1.6
+ *
+ * v1.6: Bugfixes nach Bug-Check:
+ *       (A) handlePayment akzeptiert jetzt auch role='superadmin' als Owner-User
+ *           (Michael selbst darf auf seiner eigenen Plattform kaufen/testen).
+ *       (B) Email wird in processEvent() + handlePayment() jetzt durchgaengig
+ *           strtolower-normalisiert, damit pending_email matchend zu signupAdmin()
+ *           ist (signupAdmin lowercased die Eingabe, IPN tat es vorher nicht).
  *
  * v1.5: handlePayment - User-Lookup sucht jetzt nur Admins die eine eigene
  *       Tenant/Webapp besitzen (tenants.owner_user_id = users.id, role=admin).
@@ -71,9 +78,13 @@ class PlatformDigistoreController
     private function processEvent(array $data): array
     {
         $event     = $data['event']      ?? '';
-        $email     = trim($data['email'] ?? '');
+        // v1.6 (B): durchgaengig lowercase, sonst Mismatch zu signupAdmin pending_email lookup
+        $email     = strtolower(trim($data['email'] ?? ''));
         $productId = (string)($data['product_id'] ?? '');
         $orderId   = (string)($data['order_id']   ?? '');
+
+        // v1.6 (B): normalisierte Email zurueck in $data, damit nachgelagerte Methoden konsistent sind
+        if ($email !== '') $data['email'] = $email;
 
         error_log("[PlatformDS24] Event: {$event}, Product: {$productId}, Email: {$email}, Order: {$orderId}");
 
@@ -105,7 +116,8 @@ class PlatformDigistoreController
 
     private function handlePayment(array $data): array
     {
-        $email     = trim($data['email']     ?? '');
+        // v1.6 (B): lowercase als Doppelsicherung falls handlePayment direkt aufgerufen wird
+        $email     = strtolower(trim($data['email']     ?? ''));
         $productId = (string)($data['product_id'] ?? '');
         $orderId   = (string)($data['order_id']   ?? '');
         $amount    = (float)($data['amount']      ?? 0);
@@ -125,20 +137,21 @@ class PlatformDigistoreController
 
         $isUpgrade = ((string)$feature->digistore_product_id_upgrade === $productId);
 
-        // v1.5: Suche bestehenden Admin-User der eine eigene Community besitzt (Upsell-Fall).
-        // Bestandsmember ohne eigene Admin-Community gehen zu pending_signup, damit
-        // sie beim Admin-Signup ihre eigene Community bekommen.
+        // v1.5 + v1.6 (A): Suche bestehenden Admin-User (oder Superadmin) der eine eigene
+        // Community besitzt (Upsell-Fall). Superadmin nun inkludiert, damit Michael selbst
+        // auf seiner eigenen Plattform kaufen/testen kann ohne pending_signup-Loop.
+        // Bestandsmember ohne eigene Admin-Community gehen zu pending_signup.
         $user = $this->db->queryOne(
             "SELECT u.id, u.tenant_id, u.email, u.first_name, u.last_name, u.active_webapp_id, u.role
              FROM users u
              JOIN tenants t ON t.id = u.tenant_id AND t.owner_user_id = u.id
-             WHERE u.email = ? AND u.role = 'admin'
+             WHERE u.email = ? AND u.role IN ('admin', 'superadmin')
              LIMIT 1",
             [$email]
         );
 
         if (!$user) {
-            // Kein Admin-Account vorhanden -> User ist Bestandsmember oder ganz neu.
+            // Kein Admin/Superadmin-Account vorhanden -> User ist Bestandsmember oder ganz neu.
             // Pending_signup, wird beim signupAdmin() automatisch aktiviert.
             $this->logPendingPurchase($email, $productId, $orderId, $amount, $data, $feature->feature_key);
             return ['status' => 'pending_admin_signup', 'email' => $email];
