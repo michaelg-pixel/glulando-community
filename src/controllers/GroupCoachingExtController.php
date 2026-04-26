@@ -1,6 +1,9 @@
 <?php
 /**
- * GroupCoachingExtController v1.1
+ * GroupCoachingExtController v1.2
+ * v1.2: + adminUpdateMedia (dedizierter Endpoint für Cover + Promo-Video)
+ *        Wird vom Frontend nach dem Create aufgerufen — eliminiert Race-Condition
+ *        mit dem allgemeinen PATCH-Endpoint
  * v1.1: + adminDelete (Räume vollständig löschen mit Cascade)
  * v1.0: Direkt-Nachrichten + KI-AutoPilot (Welcome, Progress, WrapUp)
  */
@@ -18,6 +21,59 @@ class GroupCoachingExtController
     public function __construct()
     {
         $this->db = Database::getInstance();
+    }
+
+    // ═══════════════════════════════════════════════════════════
+    // ★ v1.2: Cover-Bild + Promo-Video setzen (idempotent)
+    // ═══════════════════════════════════════════════════════════
+
+    public function adminUpdateMedia(array $params = []): void
+    {
+        $user   = $this->auth();
+        $webapp = $this->webapp($user);
+        $roomId = (int)($params['id'] ?? 0);
+        $d      = $this->input();
+
+        $room = $this->db->queryOne(
+            "SELECT id FROM group_coaching_rooms WHERE id = ? AND webapp_id = ?",
+            [$roomId, $webapp->id]
+        );
+        if (!$room) Response::error('Raum nicht gefunden', 404);
+
+        $sets = []; $bind = [];
+        if (array_key_exists('thumbnail_url', $d)) {
+            $sets[] = 'thumbnail_url = ?';
+            $bind[] = $d['thumbnail_url'] ?: null;
+        }
+        if (array_key_exists('evergreen_video_url', $d)) {
+            $sets[] = 'evergreen_video_url = ?';
+            $bind[] = $d['evergreen_video_url'] ?: null;
+            $sets[] = 'evergreen_enabled = ?';
+            $bind[] = !empty($d['evergreen_video_url']) ? 1 : 0;
+        }
+        if (array_key_exists('evergreen_video_thumbnail', $d)) {
+            $sets[] = 'evergreen_video_thumbnail = ?';
+            $bind[] = $d['evergreen_video_thumbnail'] ?: null;
+        }
+
+        if (empty($sets)) Response::error('Keine Media-Felder \u{00fc}bergeben', 422);
+
+        $bind[] = $roomId;
+        $this->db->execute(
+            'UPDATE group_coaching_rooms SET ' . implode(', ', $sets) . ' WHERE id = ?',
+            $bind
+        );
+
+        // Verknüpften Community-Post mit Media synchronisieren (gc-community-post.js liest aus rsvp-status)
+        // → kein direkter Post-Update nötig, das passiert clientseitig
+
+        $updated = $this->db->queryOne(
+            "SELECT id, thumbnail_url, evergreen_video_url, evergreen_video_thumbnail, evergreen_enabled
+             FROM group_coaching_rooms WHERE id = ?",
+            [$roomId]
+        );
+
+        Response::success(['room' => $updated], 'Cover-Medien aktualisiert');
     }
 
     // ═══════════════════════════════════════════════════════════
@@ -115,7 +171,7 @@ class GroupCoachingExtController
     }
 
     // ═══════════════════════════════════════════════════════════
-    // ★ v1.1: Raum-Lösch-Funktion (Cascade über alle GC-Tabellen)
+    // v1.1: Raum-Lösch-Funktion (Cascade über alle GC-Tabellen)
     // ═══════════════════════════════════════════════════════════
 
     public function adminDelete(array $params = []): void
@@ -130,12 +186,10 @@ class GroupCoachingExtController
         );
         if (!$room) Response::error('Raum nicht gefunden', 404);
 
-        // Live-Sessions schützen — erst beenden, dann löschen
         if ($room->status === 'live') {
             Response::error('Live-Session kann nicht gel\u{00f6}scht werden — bitte erst beenden', 422);
         }
 
-        // Cascade-Delete über alle abhängigen Tabellen
         $this->db->execute("DELETE FROM group_coaching_messages       WHERE room_id = ?", [$roomId]);
         $this->db->execute("DELETE FROM group_coaching_participants   WHERE room_id = ?", [$roomId]);
         $this->db->execute("DELETE FROM group_coaching_hand_raises    WHERE room_id = ?", [$roomId]);
@@ -145,13 +199,9 @@ class GroupCoachingExtController
         $this->db->execute("DELETE FROM group_coaching_voice_queue    WHERE room_id = ?", [$roomId]);
         $this->db->execute("DELETE FROM group_coaching_summaries      WHERE room_id = ?", [$roomId]);
 
-        // Optional: Bookings (falls vorhanden)
         try { $this->db->execute("DELETE FROM group_coaching_bookings WHERE room_id = ?", [$roomId]); } catch (\Throwable $e) {}
 
-        // Verknüpfte Community-Posts
         $this->db->execute("DELETE FROM posts WHERE webapp_id = ? AND linked_type = 'coaching' AND linked_id = ?", [$webapp->id, $roomId]);
-
-        // Raum selbst
         $this->db->execute("DELETE FROM group_coaching_rooms WHERE id = ?", [$roomId]);
 
         Response::success(null, 'Raum gel\u{00f6}scht');
