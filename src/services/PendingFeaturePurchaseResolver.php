@@ -1,6 +1,14 @@
 <?php
 /**
- * glulando.de — Pending Feature Purchase Resolver v1.0
+ * glulando.de — Pending Feature Purchase Resolver v1.1
+ *
+ * v1.1: + Sendet §356 Abs. 5 BGB rechtssichere Aktivierungsmail per
+ *         PlatformPurchaseMailService nach jedem erfolgreichen Resolve.
+ *         Mail enthaelt Feature, Bestellnummer, Aktivierungszeitpunkt,
+ *         Login-Email und Widerrufsrecht-Hinweis.
+ *       + lifetime_future_upgrades sendet KEINE Einzel-Mail (sonst
+ *         Mail-Spam falls weitere Cohorts vorhanden); stattdessen einmalig
+ *         Sammel-Mail mit "Lifetime aktiv".
  *
  * Wenn ein Kaeufer ein Feature via Digistore kauft, bevor er sich
  * bei Glulando registriert, wird der Kauf mit status='pending_signup'
@@ -38,7 +46,7 @@ class PendingFeaturePurchaseResolver
 
         // User + WebApp ermitteln
         $user = $db->queryOne(
-            "SELECT id, tenant_id, active_webapp_id FROM users WHERE email = ? LIMIT 1",
+            "SELECT id, tenant_id, email, first_name, last_name, active_webapp_id FROM users WHERE email = ? LIMIT 1",
             [$email]
         );
         if (!$user) return 0;
@@ -53,7 +61,8 @@ class PendingFeaturePurchaseResolver
         }
         if (!$webappId) return 0;
 
-        $service = new FeatureService();
+        $service  = new FeatureService();
+        $mailer   = new PlatformPurchaseMailService();
         $resolved = 0;
 
         foreach ($pendings as $p) {
@@ -75,8 +84,22 @@ class PendingFeaturePurchaseResolver
                         $p->feature_key,
                         true,
                         'digistore',
-                        0,
+                        (int)$user->id,
                         $p->digistore_order_id
+                    );
+                }
+
+                // v1.1: §356-konforme Aktivierungsmail (mit Feature-Details aus platform_features)
+                $feature = $db->queryOne(
+                    "SELECT feature_key, label, icon FROM platform_features WHERE feature_key = ? LIMIT 1",
+                    [$p->feature_key]
+                );
+                if ($feature) {
+                    $mailer->sendActivationConfirmed(
+                        $user,
+                        $feature,
+                        (string)$p->digistore_order_id,
+                        (float)($p->amount_eur ?? 0)
                     );
                 }
 
