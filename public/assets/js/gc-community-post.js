@@ -1,9 +1,9 @@
 /**
- * glulando.de — Group Coaching Community Post Patch v2.7
- * v2.7: + Smart-Extract aus DOM (image/video aus .cf-card-media des Posts) +
- *        löscht doppelte normale Media-Anzeige + Vimeo iframe statt video tag
+ * glulando.de — Group Coaching Community Post Patch v2.8
+ * v2.8: + Watcher der laufend (1s + MutationObserver) doppelte .cf-card-media
+ *        neben gc-card killt UND fehlendes Cover nachträglich nachfüllt
+ * v2.7: Smart-Extract aus DOM
  * v2.6: Status-Cache + Sync-Render
- * v2.5: Vimeo + YouTube Smart-Embed
  */
 
 (function() {
@@ -45,10 +45,6 @@
             style="width:100%;max-height:280px;display:block;background:#000;border-radius:10px;object-fit:cover"></video>`;
     }
 
-    /**
-     * Liefert HTML für Cover-Media — Video bevorzugt, sonst Bild
-     * Quellen: status (API) oder fallback (DOM-extrahiert)
-     */
     function buildMediaHtml(status, fallback) {
         const thumb = status?.thumbnail_url || fallback?.thumb;
         const video = status?.evergreen_video_url || fallback?.video;
@@ -58,41 +54,38 @@
         return '';
     }
 
-    /**
-     * ★ v2.7: Extrahiert image/video aus dem normalen post-Container und löscht es
-     * (verhindert doppelte Anzeige unter der gc-card)
-     */
-    function extractAndCleanPostMedia(contentEl) {
-        const card = contentEl.closest('.cf-card, .feed-post, .post, [data-post-id]');
+    /** Holt media src aus dem äußeren Card-Container (.cf-card-media etc.) */
+    function readPostMedia(card) {
         if (!card) return { thumb: null, video: null };
-
         let thumb = null, video = null;
-        // .cf-card-media (Hauptcontainer)
-        const mediaWrap = card.querySelector('.cf-card-media, .post-media');
-        if (mediaWrap) {
-            const img = mediaWrap.querySelector('img');
-            const vid = mediaWrap.querySelector('video');
-            if (img) thumb = img.getAttribute('src');
-            if (vid) video = vid.getAttribute('src');
-            mediaWrap.remove();
-        }
-        // Fallback: einzelne img/video direkt im Card
-        if (!thumb && !video) {
-            const img = card.querySelector('.post-img, [class*="post-img"] img');
-            if (img && !img.closest('.gc-card')) {
-                thumb = img.getAttribute('src');
-                img.closest('div')?.remove();
-            }
+        // Alle Media-Wraps außerhalb der gc-card
+        card.querySelectorAll('.cf-card-media, .post-media').forEach(wrap => {
+            if (wrap.closest('.gc-card')) return;
+            const img = wrap.querySelector('img');
+            const vid = wrap.querySelector('video');
+            if (img && !thumb) thumb = img.getAttribute('src');
+            if (vid && !video) video = vid.getAttribute('src');
+        });
+        // Fallback: einzelne Bilder im Card
+        if (!thumb) {
+            const img = card.querySelector('.post-img');
+            if (img && !img.closest('.gc-card')) thumb = img.getAttribute('src');
         }
         return { thumb, video };
+    }
+
+    /** Löscht doppelte Media-Wraps außerhalb der gc-card */
+    function nukeStaleMedia(card) {
+        if (!card) return;
+        card.querySelectorAll('.cf-card-media, .post-media').forEach(wrap => {
+            if (!wrap.closest('.gc-card')) wrap.remove();
+        });
     }
 
     function buildCard(roomId, mode, contextText, status, fallback) {
         const isLive = mode === 'join';
         const accentBg = isLive ? 'rgba(239,68,68,.08)' : 'rgba(99,102,241,.06)';
-        const btnBg = isLive
-            ? 'linear-gradient(135deg,#EF4444,#DC2626)'
-            : 'linear-gradient(135deg,#10B981,#059669)';
+        const btnBg = isLive ? 'linear-gradient(135deg,#EF4444,#DC2626)' : 'linear-gradient(135deg,#10B981,#059669)';
         const btnLabel = isLive ? '🔴 Jetzt beitreten' : '✅ Platz reservieren';
         const pulseClass = isLive ? 'gc-card-pulse' : '';
 
@@ -117,9 +110,8 @@
     }
 
     function fillMedia(roomId, status, fallback) {
-        const cards = document.querySelectorAll('.gc-card[data-gc-id="' + roomId + '"]');
-        cards.forEach(card => {
-            const el = card.querySelector('.gc-card-media');
+        document.querySelectorAll('.gc-card[data-gc-id="' + roomId + '"]').forEach(gcCard => {
+            const el = gcCard.querySelector('.gc-card-media');
             if (!el) return;
             if (el.querySelector('iframe, img, video')) return;
             const html = buildMediaHtml(status, fallback);
@@ -127,17 +119,6 @@
                 el.innerHTML = html;
                 el.style.display = 'block';
             }
-        });
-    }
-
-    function removeSalespageBadge(contentEl) {
-        const card = contentEl.closest('.cf-card, .feed-post, .post, [data-post-id]');
-        if (!card) return;
-        card.querySelectorAll('a[href^="/coaching/"], a[href*="/coaching/"]').forEach(a => {
-            if (a.closest('.gc-card')) return;
-            const wrap = a.parentElement;
-            if (wrap && wrap.tagName === 'DIV' && wrap.children.length === 1) wrap.remove();
-            else a.remove();
         });
     }
 
@@ -171,8 +152,8 @@
             const contextRaw = html.replace(/\[gc-(rsvp|join):\d+\]/g, '').trim();
             const contextText = renderMd(contextRaw);
 
-            // ★ v2.7: media aus DOM extrahieren + doppeltes Rendering entfernen
-            const fallback = extractAndCleanPostMedia(el);
+            const card = el.closest('.cf-card, .feed-post, .post, [data-post-id]');
+            const fallback = readPostMedia(card);
 
             el.dataset.gcPatching = '1';
 
@@ -180,7 +161,7 @@
                 el.innerHTML = buildCard(roomId, mode, contextText, status, fallback);
                 el.dataset.gcPatched = '1';
                 delete el.dataset.gcPatching;
-                setTimeout(() => removeSalespageBadge(el), 0);
+                nukeStaleMedia(card);
                 if (status) updateCardCounter(roomId, status, mode);
             };
 
@@ -189,17 +170,44 @@
                 return;
             }
 
-            // Sync-Render mit fallback (DOM-data) → Bild sofort sichtbar
             el.innerHTML = buildCard(roomId, mode, contextText, null, fallback);
             el.dataset.gcPatched = '1';
-            setTimeout(() => removeSalespageBadge(el), 0);
+            nukeStaleMedia(card);
 
             fetchStatus(roomId).then(status => {
                 delete el.dataset.gcPatching;
                 if (!status) return;
                 fillMedia(roomId, status, fallback);
                 updateCardCounter(roomId, status, mode);
+                nukeStaleMedia(card);
             });
+        });
+    }
+
+    /**
+     * ★ v2.8: Watcher — räumt doppelte Media auf + füllt fehlendes Cover nach.
+     * Läuft 1× pro Sekunde + MutationObserver.
+     */
+    function watchAndClean() {
+        document.querySelectorAll('.gc-card').forEach(gcCard => {
+            const card = gcCard.closest('.cf-card, .feed-post, .post, [data-post-id]');
+            if (!card) return;
+
+            // 1) doppelte Media außerhalb gc-card weg
+            nukeStaleMedia(card);
+
+            // 2) fehlendes Cover nachfüllen (falls leer + Daten verfügbar)
+            const mediaEl = gcCard.querySelector('.gc-card-media');
+            if (!mediaEl || mediaEl.querySelector('iframe, img, video')) return;
+
+            const roomId = gcCard.dataset.gcId;
+            const status = _statusCache[roomId];
+            const fallback = readPostMedia(card);
+            const html = buildMediaHtml(status, fallback);
+            if (html) {
+                mediaEl.innerHTML = html;
+                mediaEl.style.display = 'block';
+            }
         });
     }
 
@@ -234,9 +242,7 @@
             const html = el.innerHTML || '';
             if (html.includes('/group-coaching/') && !html.includes('gc-card') && !html.includes('href')) {
                 el.innerHTML = html.replace(/(?:👉\s*)?(?:Jetzt beitreten:\s*)?\/group-coaching\/(\d+)/g, (_, id) =>
-                    `<a href="#" onclick="Router.navigate('/group-coaching/${id}');return false;"
-                        style="display:inline-block;background:var(--primary);color:#fff;padding:8px 14px;border-radius:8px;text-decoration:none;font-weight:600;margin-top:4px;">
-                        👉 Zur Session</a>`
+                    `<a href="#" onclick="Router.navigate('/group-coaching/${id}');return false;" style="display:inline-block;background:var(--primary);color:#fff;padding:8px 14px;border-radius:8px;text-decoration:none;font-weight:600;margin-top:4px;">👉 Zur Session</a>`
                 );
                 el.dataset.gcLinkPatched = '1';
             }
@@ -251,34 +257,22 @@
             fillMedia(roomId, res);
             updateCardCounter(roomId, res, 'rsvp');
         },
-
         async register(roomId, btn) {
-            btn.disabled = true;
-            const orig = btn.innerHTML;
-            btn.innerHTML = '⏳ ...';
+            btn.disabled = true; const orig = btn.innerHTML; btn.innerHTML = '⏳ ...';
             const res = await API.post('/group-coaching/' + roomId + '/register');
             if (res && res.success !== false) {
                 Toast.success(res.waitlisted ? `Auf Warteliste (Pos. ${res.position})` : 'Platz reserviert!');
                 this.loadStatus(roomId);
-            } else {
-                Toast.error((res && (res.message || res.error)) || 'Fehler');
-                btn.disabled = false;
-                btn.innerHTML = orig;
-            }
+            } else { Toast.error((res && (res.message || res.error)) || 'Fehler'); btn.disabled = false; btn.innerHTML = orig; }
         },
-
         async unregister(roomId, btn) {
             if (!confirm('Platz wirklich aufgeben?')) return;
-            btn.disabled = true;
-            btn.innerHTML = '⏳ ...';
+            btn.disabled = true; btn.innerHTML = '⏳ ...';
             await API.del('/group-coaching/' + roomId + '/register');
             Toast.success('Abgemeldet');
             this.loadStatus(roomId);
         },
-
-        goJoin(roomId) {
-            Router.navigate('/group-coaching/' + roomId);
-        }
+        goJoin(roomId) { Router.navigate('/group-coaching/' + roomId); }
     };
 
     const style = document.createElement('style');
@@ -301,12 +295,14 @@
     function runAll() {
         patchCoachingPosts();
         patchPlainLinks();
+        watchAndClean();
     }
 
-    const obs = new MutationObserver(runAll);
+    const obs = new MutationObserver(() => { setTimeout(runAll, 50); });
     obs.observe(document.body, { childList: true, subtree: true });
 
     setTimeout(runAll, 500);
+    setInterval(watchAndClean, 1000); // ★ v2.8: läuft permanent
     if (typeof Router !== 'undefined' && Router.afterEach) {
         Router.afterEach(() => setTimeout(runAll, 300));
     }
