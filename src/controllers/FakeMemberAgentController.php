@@ -1,19 +1,20 @@
 <?php
 /**
- * glulando.de — FakeMemberAgentController v4.3
+ * glulando.de — FakeMemberAgentController v4.4
+ * v4.4: + has_ai_keys Flag im index() — Frontend zeigt Hinweis-Banner
+ *       wenn keine KI-API-Keys konfiguriert sind (Bulk-Generate braucht KI).
  * v4.3: FIX wid() — active_webapp_id (Community-Switcher) priorisiert über
- *       $GLOBALS['webapp_id'] (Subdomain). Verhindert Fehler bei "Experte
- *       erstellen" wenn Admin auf Subdomain aktiv eine andere Community gewaehlt hat.
+ *       $GLOBALS['webapp_id'] (Subdomain).
  * v4.2: + can_generate_images, avatar_style, preferred_time in index/update
  * v4.1: + frameworks, resource_links, specialty_topics, writing_tone
  * v4.0: + createExpert() — create KI expert directly
- * v3.1: Robust AI + local fallback for trigger_keywords
  */
 namespace Glulando\Controllers;
 
 use Glulando\Core\Database;
 use Glulando\Core\Response;
 use Glulando\Services\AiServiceHelper;
+use Glulando\Services\AiKeyResolver;
 
 class FakeMemberAgentController
 {
@@ -57,6 +58,16 @@ class FakeMemberAgentController
             $statMap[$fid][$s->activity_type] = (int)$s->cnt;
         }
         $webapp = $this->db->queryOne("SELECT name, description FROM webapps WHERE id = ?", [$wid]);
+
+        // v4.4: KI-Key-Check fuer Hinweis-Banner im Frontend
+        $hasKeys = false;
+        try {
+            $keys = AiKeyResolver::resolve($wid);
+            $hasKeys = !empty($keys->gemini_api_key) || !empty($keys->openai_api_key)
+                    || !empty($keys->claude_api_key) || !empty($keys->deepseek_api_key)
+                    || !empty($keys->mistral_api_key) || !empty($keys->groq_api_key);
+        } catch (\Throwable $e) { /* fallback: assume false */ }
+
         Response::success([
             'agents' => $agents ?: [], 'activity_stats' => $statMap,
             'roles' => self::VALID_ROLES,
@@ -64,6 +75,7 @@ class FakeMemberAgentController
             'times' => self::VALID_TIMES,
             'community_name' => $webapp->name ?? '',
             'community_description' => $webapp->description ?? '',
+            'has_ai_keys' => $hasKeys,
         ]);
     }
 
