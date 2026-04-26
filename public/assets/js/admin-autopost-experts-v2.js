@@ -1,10 +1,9 @@
 /**
- * admin-autopost-experts-v2.js v3.1
- * v3.1: + window._reloadExperts() exportiert — andere Scripts koennen Panel neu laden ohne Page-Reload
+ * admin-autopost-experts-v2.js v3.2
+ * v3.2: + Hinweis-Banner wenn has_ai_keys=false (mit Link zu /admin/integrations).
+ *       "10 aus Nische" Button disabled wenn keine Keys.
+ * v3.1: + window._reloadExperts() exportiert
  * v3.0: FIX — blocks restructure tabs, preserves autopilot, robust cleanup
- *       Inserts dummy #ap-tab-bar to prevent restructure from wrapping content.
- *       Kills _loadFakeMembers only on autopost page.
- *       Injects KI-Experten panel after save btn.
  */
 (function(){
 'use strict';
@@ -40,7 +39,6 @@ var poll=setInterval(function(){
  if(injected)return;
  var saveBtn=document.getElementById('ap-save');
  if(!saveBtn)return;
- /* Wait a tick to not fight with other scripts */
  if(!document.getElementById('ki-experts-panel')){
   injected=true;
   cleanupFakeStuff();
@@ -52,7 +50,6 @@ window.addEventListener('popstate',function(){injected=false;_rBlock=false;});
 function cleanupFakeStuff(){
  var pc=document.getElementById('page-content');
  if(!pc)return;
- /* Remove fake-member sections by text match */
  pc.querySelectorAll('.card').forEach(function(card){
   var h3=card.querySelector('.card-header h3, .card-header strong');
   if(!h3)return;
@@ -61,7 +58,6 @@ function cleanupFakeStuff(){
    card.remove();
   }
  });
- /* Remove community-for-fake-members selector */
  pc.querySelectorAll('div').forEach(function(d){
   if(d.id==='fmcs-wrap'||d.id==='fm-section'){d.remove();return;}
   var txt=d.textContent||'';
@@ -84,19 +80,31 @@ async function loadExperts(wrap){
  try{
   var r=await API.get('/admin/fake-members/agents');
   var experts=((r||{}).agents||[]).filter(function(a){return a.specialty;});
-  renderPanel(wrap,experts,(r||{}).community_name||'');
+  var hasKeys=(r||{}).has_ai_keys!==false;
+  renderPanel(wrap,experts,(r||{}).community_name||'',hasKeys);
  }catch(e){wrap.innerHTML='<div style="padding:16px;color:#ef4444;font-size:13px">Fehler: '+H.esc(e.message)+'</div>';}
 }
 
-/* v3.1: Global exportiert — andere Scripts (z.B. bulk-experts) koennen Panel neu laden */
 window._reloadExperts=function(){
  var wrap=document.getElementById('ki-experts-panel');
  if(wrap) return loadExperts(wrap);
  return null;
 };
 
-function renderPanel(wrap,experts,comName){
+/* v3.2: Hinweis-Banner wenn keine KI-Keys konfiguriert */
+function keysBanner(){
+ return '<div style="background:#fef3c7;border:1px solid #fcd34d;border-radius:10px;padding:12px 14px;margin-bottom:14px;display:flex;gap:10px;align-items:flex-start">'+
+  '<span style="font-size:18px;flex-shrink:0">\u26a0\ufe0f</span>'+
+  '<div style="flex:1;min-width:0">'+
+   '<div style="font-weight:600;color:#92400e;font-size:13px;margin-bottom:4px">Keine KI-API-Keys konfiguriert</div>'+
+   '<div style="font-size:12px;color:#78350f;line-height:1.5">F\u00fcr <strong>"10 aus Nische"</strong> wird ein KI-Provider ben\u00f6tigt (OpenAI, Gemini, DeepSeek o.\u00e4.). Einzelne Experten k\u00f6nnen weiterhin manuell erstellt werden.</div>'+
+   '<a href="/admin/integrations" data-link style="display:inline-block;margin-top:8px;font-size:12px;color:#1e40af;text-decoration:none;font-weight:600">\u2192 KI-Keys hinzuf\u00fcgen</a>'+
+  '</div></div>';
+}
+
+function renderPanel(wrap,experts,comName,hasKeys){
  var cnt=experts.length, canAdd=cnt<MAX_EXP;
+ var bulkDisabled=!hasKeys;
  var html='<div class="card"><div class="card-header" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px">'+
   '<h3 style="margin:0">\ud83e\uddd1\u200d\ud83d\udcbb KI-Experten-Team</h3>'+
   '<div style="display:flex;align-items:center;gap:10px">'+
@@ -104,6 +112,7 @@ function renderPanel(wrap,experts,comName){
    (canAdd?'<button class="btn btn-primary btn-sm" id="exp-add-btn">\u2795 Experte erstellen</button>':
    '<span style="font-size:12px;color:#f59e0b;font-weight:600">Max. erreicht</span>')+
   '</div></div><div class="card-body">'+
+  (hasKeys?'':keysBanner())+
   '<p class="text-sm text-muted" style="margin:0 0 14px">Jeder KI-Experte postet eigenst\u00e4ndig und reagiert auf Member-Fragen. Keine Fake Members n\u00f6tig.</p>';
  if(!experts.length){
   html+='<div style="text-align:center;padding:24px;color:#94a3b8"><div style="font-size:28px;margin-bottom:6px">\ud83e\uddd1\u200d\ud83d\udcbb</div>Noch keine Experten erstellt.</div>';
@@ -114,6 +123,8 @@ function renderPanel(wrap,experts,comName){
  }
  html+='</div></div>';
  wrap.innerHTML=html;
+ /* v3.2: bulk-button disable signal — andere Scripts pruefen data-attr */
+ wrap.dataset.hasAiKeys=hasKeys?'1':'0';
  var addBtn=document.getElementById('exp-add-btn');
  if(addBtn)addBtn.onclick=function(){showCreate(wrap);};
  wrap.querySelectorAll('[data-xt]').forEach(function(b){
