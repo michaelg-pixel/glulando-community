@@ -2,14 +2,22 @@
  * PageGroupCoachingRoom.js
  *
  * Live-Coaching-Raum für Members
- * Features: Chat mit KI-Agent, Voice-Ausgabe, Hand-heben, Teilnehmer-Liste
  *
- * Routen:
- * - /group-coaching         → PageGroupCoachingList (Raumliste)
- * - /group-coaching/:id     → PageGroupCoachingRoom (Live-Raum)
- *
+ * v1.2: HOTFIX — Auth.userId ist eine Property, keine Funktion. Sicherer Helper resolveUserId()
  * v1.1: + el als 2. Parameter (Container vom Router) + null-safe Container-Lookup
  */
+
+// ═══ Helpers ═══
+
+function _gcResolveUserId() {
+    if (typeof Auth !== 'undefined' && Auth) {
+        if (typeof Auth.userId === 'function') return Auth.userId();
+        if (Auth.userId) return Auth.userId;
+        if (Auth.user && Auth.user.id) return Auth.user.id;
+    }
+    if (typeof State !== 'undefined' && State.user && State.user.id) return State.user.id;
+    return null;
+}
 
 // ═══════════════════════════════════════════════════
 // MEMBER: Raumliste
@@ -37,8 +45,7 @@ async function PageGroupCoachingList(_, el) {
             var isLive = r.status === 'live';
             var isFull = r.max_participants > 0 && r.participant_count >= r.max_participants;
 
-            html += '<div class="card mb-3">';
-            html += '<div class="card-body">';
+            html += '<div class="card mb-3"><div class="card-body">';
             html += '<div class="flex justify-between items-center mb-2">';
             html += '<h3 class="font-semibold" style="margin:0">' + escH(r.title) + '</h3>';
             html += isLive ? '<span class="badge badge-success">● LIVE</span>' : '<span class="badge badge-info">Geplant</span>';
@@ -86,8 +93,8 @@ function PageGroupCoachingRoom(params, el) {
     let lastMessageId = 0;
     let isHandRaised = false;
     let isSending = false;
+    const myId = _gcResolveUserId();
 
-    // ★ v1.1: el als Hauptquelle, mit Fallbacks für ältere Routen-Wrapper
     const container = el
         || document.getElementById('app-content')
         || document.querySelector('.page-content')
@@ -151,16 +158,13 @@ function PageGroupCoachingRoom(params, el) {
         if (messages.length === 0) {
             return '<div class="gc-messages__empty"><p>Die Coaching-Session hat begonnen!</p><p>Stelle deine Frage &mdash; der KI-Coach antwortet sofort.</p></div>';
         }
-
-        return messages.map(function(msg) {
-            return renderSingleMessage(msg);
-        }).join('');
+        return messages.map(function(msg) { return renderSingleMessage(msg); }).join('');
     }
 
     function renderSingleMessage(msg) {
         var isAi = msg.role === 'assistant';
         var isSystem = msg.role === 'system' || msg.role === 'moderator';
-        var isOwn = msg.user_id == (typeof Auth !== 'undefined' ? Auth.userId() : State.user?.id);
+        var isOwn = myId && msg.user_id == myId;
         var isPending = msg.moderation_status === 'pending';
 
         if (isSystem) return '<div class="gc-msg gc-msg--system"><span>' + escHtml(msg.content) + '</span></div>';
@@ -197,7 +201,7 @@ function PageGroupCoachingRoom(params, el) {
 
     function renderParticipants() {
         return participants.map(function(p) {
-            var isMe = p.user_id == (typeof Auth !== 'undefined' ? Auth.userId() : State.user?.id);
+            var isMe = myId && p.user_id == myId;
             var icon = { active: '🟢', hand_raised: '✋', muted: '🔇' }[p.status] || '⚪';
             return '<div class="gc-participant' + (isMe ? ' gc-participant--me' : '') + '">' +
                 '<span class="gc-participant__status">' + icon + '</span>' +
@@ -211,9 +215,7 @@ function PageGroupCoachingRoom(params, el) {
         var input = document.getElementById('gc-message-input');
         var content = input ? input.value.trim() : '';
         if (!content || isSending) return;
-
         isSending = true; updateSendButton();
-
         try {
             var res = await API.post('/group-coaching/' + roomId + '/messages', { content: content });
             if (res && res.message) addMessage(res.message);
@@ -267,8 +269,6 @@ function PageGroupCoachingRoom(params, el) {
         Router.navigate('/group-coaching');
     };
 
-    // ========= POLLING =========
-
     function startPolling() {
         pollingInterval = setInterval(async function() {
             try {
@@ -288,8 +288,6 @@ function PageGroupCoachingRoom(params, el) {
     }
 
     function stopPolling() { if (pollingInterval) { clearInterval(pollingInterval); pollingInterval = null; } }
-
-    // ========= HELPERS =========
 
     function addMessage(msg) {
         messages.push(msg);
@@ -318,10 +316,6 @@ function PageGroupCoachingRoom(params, el) {
 
     window.addEventListener('beforeunload', function() { stopPolling(); });
 }
-
-// ═══════════════════════════════════════════════════
-// ROUTE REGISTRATION
-// ═══════════════════════════════════════════════════
 
 Router.add('/group-coaching', PageGroupCoachingList, { auth: true });
 Router.add('/group-coaching/:id', PageGroupCoachingRoom, { auth: true });
