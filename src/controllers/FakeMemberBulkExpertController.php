@@ -1,6 +1,9 @@
 <?php
 /**
- * glulando.de — FakeMemberBulkExpertController v2.2
+ * glulando.de — FakeMemberBulkExpertController v2.3
+ * v2.3: FIX wid() — active_webapp_id (Community-Switcher) priorisiert über
+ *       $GLOBALS['webapp_id'] (Subdomain). Fixt "10 aus Nische" Bulk-Generate
+ *       wenn Admin auf einer Subdomain eine andere Community aktiv hat.
  * v2.2: Prompt erlaubt jetzt normale deutsche Umlaute (\u00e4/\u00f6/\u00fc/\u00df)
  *       + detaillierter Fehlerlog (warum KI fehlschlaegt)
  * v2.1: BUGFIX guessGender + avatar_style propagated
@@ -131,7 +134,6 @@ class FakeMemberBulkExpertController
     private function generateExpertsConfig(int $wid, string $niche, string $tone, string $com, string $desc, int $maxCount, ?string &$errOut = null): ?array
     {
         $count = min(self::MAX_EXPERTS, $maxCount);
-        // v2.2: Umlaute erlaubt (kein MCP-Bridge-Problem hier - laeuft serverseitig)
         $system = 'Du bist Community-Strategie-Experte. Erstelle diverse KI-Experten-Profile fuer eine Nische. Antworte AUSSCHLIESSLICH mit validem JSON-Array. Nutze normale deutsche Schreibweise mit Umlauten (a, o, u, ss). KEIN Markdown, KEIN Codeblock.';
 
         $toneMap = [
@@ -262,16 +264,28 @@ class FakeMemberBulkExpertController
         return $u;
     }
 
+    /**
+     * v2.3: Resolve webapp_id with correct priority:
+     *   1. ?webapp_id= query param (explicit override)
+     *   2. users.active_webapp_id (Community-Switcher)
+     *   3. $GLOBALS['webapp_id'] (Subdomain default)
+     *   4. First active webapp matching user's tenant (last fallback)
+     */
     private function wid(): int
     {
         $u = $this->auth();
         $uid = (int)$u->sub;
         $sa = ($u->role ?? '') === 'superadmin';
-        $override = !empty($_GET['webapp_id']) ? (int)$_GET['webapp_id'] : ((int)($GLOBALS['webapp_id'] ?? 0));
+
+        $override = !empty($_GET['webapp_id']) ? (int)$_GET['webapp_id'] : 0;
         if (!$override) {
             $r = $this->db->queryOne("SELECT active_webapp_id FROM users WHERE id = ?", [$uid]);
             if ($r && $r->active_webapp_id) $override = (int)$r->active_webapp_id;
         }
+        if (!$override) {
+            $override = (int)($GLOBALS['webapp_id'] ?? 0);
+        }
+
         if ($override) {
             $w = $sa
                 ? $this->db->queryOne("SELECT id FROM webapps WHERE id = ? AND status='active'", [$override])
