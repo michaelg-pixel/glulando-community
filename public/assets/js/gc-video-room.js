@@ -1,10 +1,9 @@
 /**
- * glulando.de — GC Video Room v2.3
+ * glulando.de — GC Video Room v2.4
  *
- * v2.3: HOTFIX — Container kommt als 2. Parameter vom Router (wie PageGroupCoachingList(_, el)).
- *       Plus null-checks und Fallback auf _origRoom wenn Container fehlt.
- * v2.2: Robustes Defer-Wrapping + Re-Registration
- * v2.1: Sofort-Spinner vor await
+ * v2.4: + Smart-URL-Detection — Vimeo/YouTube als iframe, MP4-URLs als <video>
+ * v2.3: Container als 2. Param vom Router + null-checks
+ * v2.2: Robustes Defer-Wrapping
  */
 
 (function() {
@@ -38,29 +37,50 @@
         return false;
     }
 
-    // ★ v2.3: Container holen — egal woher
     function findContainer(el) {
-        return el
-            || document.getElementById('app-content')
-            || document.getElementById('app')
-            || document.querySelector('.page-content')
-            || document.querySelector('main')
-            || document.body;
+        return el || document.getElementById('app-content') || document.getElementById('app')
+            || document.querySelector('.page-content') || document.querySelector('main') || document.body;
     }
 
-    // ★ v2.3: Router übergibt (params, el) — wie alle anderen Page-Handler
+    // ★ v2.4: Smart URL → entweder iframe (Vimeo/YouTube) oder <video> (MP4)
+    function buildVideoEmbed(url, posterUrl) {
+        if (!url) return '';
+        const u = String(url).trim();
+
+        // Vimeo
+        const vimeoMatch = u.match(/vimeo\.com\/(?:video\/)?(\d+)/) || u.match(/player\.vimeo\.com\/video\/(\d+)/);
+        if (vimeoMatch) {
+            const id = vimeoMatch[1];
+            return `<iframe src="https://player.vimeo.com/video/${id}?autoplay=1&playsinline=1"
+                allow="autoplay;fullscreen;picture-in-picture" allowfullscreen
+                style="width:100%;height:100%;border:0;background:#000"></iframe>`;
+        }
+
+        // YouTube
+        const ytMatch = u.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/|youtube\.com\/embed\/)([\w-]{11})/);
+        if (ytMatch) {
+            const id = ytMatch[1];
+            return `<iframe src="https://www.youtube.com/embed/${id}?autoplay=1&playsinline=1&rel=0"
+                allow="autoplay;encrypted-media;fullscreen;picture-in-picture" allowfullscreen
+                style="width:100%;height:100%;border:0;background:#000"></iframe>`;
+        }
+
+        // Default: HTML5 <video> (MP4, MOV, WEBM, etc.)
+        return `<video src="${esc(u)}" controls autoplay playsinline
+            ${posterUrl ? 'poster="' + esc(posterUrl) + '"' : ''}
+            style="width:100%;height:100%;object-fit:contain;background:#000;"></video>`;
+    }
+
     const wrappedPage = async function(params, el) {
         const roomId = params.id;
         captureOriginal();
 
         const container = findContainer(el);
         if (!container) {
-            // Kein Container → original übernimmt, falls vorhanden
             if (_origRoom) return _origRoom(params, el);
             return;
         }
 
-        // Sofort Spinner
         container.innerHTML = '<div class="gc-room-loading"><div class="spinner"></div><p>Coaching-Raum wird geladen...</p></div>';
 
         let meetingData = null;
@@ -69,7 +89,6 @@
         const hasVideo = meetingData && meetingData.video_enabled;
         const isEvergreen = meetingData && meetingData.evergreen_enabled && meetingData.evergreen_video_url;
 
-        // Kein Video → Original-Function (KI-Chat) übernimmt
         if (!hasVideo && !isEvergreen) {
             if (_origRoom) return _origRoom(params, el);
             for (let i = 0; i < 30; i++) {
@@ -84,9 +103,8 @@
 
         let videoHtml;
         if (isEvergreen) {
-            videoHtml = `<video id="gc-evergreen-video" src="${esc(meetingData.evergreen_video_url)}" controls autoplay playsinline
-                ${meetingData.evergreen_video_thumbnail ? 'poster="' + esc(meetingData.evergreen_video_thumbnail) + '"' : ''}
-                style="width:100%;height:100%;object-fit:contain;background:#000;"></video>`;
+            // ★ v2.4: Smart-Embed statt nur <video>
+            videoHtml = buildVideoEmbed(meetingData.evergreen_video_url, meetingData.evergreen_video_thumbnail);
         } else {
             const jitsiRoom = meetingData.video_room_name || ('glulando-gc-' + roomId);
             videoHtml = `<iframe id="gc-jitsi-frame" allow="camera;microphone;display-capture;autoplay;fullscreen"
@@ -97,7 +115,6 @@
             ? '\uD83C\uDFA5 Video-Coaching \u2014 stelle Fragen im Chat, die KI antwortet!'
             : '\uD83E\uDDE0 KI-Coach h\u00f6rt mit \u2014 stelle Fragen im Chat';
 
-        // Container könnte zwischenzeitlich neu gerendert worden sein — re-fetch
         const renderTarget = findContainer(el);
         if (!renderTarget) return;
 
@@ -151,12 +168,13 @@
 
             function renderMsg(m) {
                 const isAi = m.role === 'assistant';
-                const bg = isAi ? 'var(--primary-light,rgba(37,99,235,.06))' : 'var(--bg-secondary)';
+                const bg = isAi ? '#F5F3FF' : '#F3F4F6';
+                const txtColor = isAi ? '#1F2937' : '#111827';
                 const icon = isAi ? '\uD83E\uDDE0' : '\uD83D\uDC64';
                 const name = isAi ? 'KI-Coach' : (m.user_name || 'Teilnehmer');
-                let h = `<div style="background:${bg};border-radius:10px;padding:8px 10px;margin-bottom:6px;font-size:13px;">`;
-                h += `<div style="font-size:11px;font-weight:600;margin-bottom:2px;">${icon} ${esc(name)}</div>`;
-                h += `<div>${esc(m.content).replace(/\*\*(.*?)\*\*/g,'<strong>$1</strong>').replace(/\n/g,'<br>')}</div>`;
+                let h = `<div style="background:${bg};color:${txtColor};border-radius:10px;padding:8px 10px;margin-bottom:6px;font-size:13px;${isAi?'border-left:3px solid #8B5CF6;':''}">`;
+                h += `<div style="font-size:11px;font-weight:700;margin-bottom:2px;color:${isAi?'#7C3AED':'#6B7280'};">${icon} ${esc(name)}</div>`;
+                h += `<div style="color:${txtColor};">${esc(m.content).replace(/\*\*(.*?)\*\*/g,'<strong>$1</strong>').replace(/\n/g,'<br>')}</div>`;
                 if (m.voice_url) h += `<audio src="${m.voice_url}" controls style="height:28px;margin-top:4px;width:100%;"></audio>`;
                 return h + '</div>';
             }
@@ -221,5 +239,5 @@
         });
     }
 
-    console.log('[gc-video-room] v2.3 ready');
+    console.log('[gc-video-room] v2.4 ready');
 })();
