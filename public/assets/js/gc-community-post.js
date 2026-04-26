@@ -1,6 +1,7 @@
 /**
- * glulando.de — Group Coaching Community Post Patch v2.1
- * v2.1: + Entfernt redundanten "Zum Coaching →" Salespage-Badge wenn gc-Card gerendert wurde
+ * glulando.de — Group Coaching Community Post Patch v2.2
+ * v2.2: "Details →" Link entfernt — Counter zentriert, da Card komplett klickbar via Button
+ * v2.1: + Entfernt redundanten "Zum Coaching →" Salespage-Badge
  * v2.0: Komplett neues Card-Design + Markdown-Render + mobile-optimiert
  * v1.0: [gc-rsvp:ID] / [gc-join:ID] Marker als Buttons
  */
@@ -17,7 +18,6 @@
     // ═══ Coaching-Card aufbauen ═══
     function buildCard(roomId, mode, contextText) {
         const isLive = mode === 'join';
-        const accent = isLive ? '#EF4444' : 'var(--primary, #6366F1)';
         const accentBg = isLive ? 'rgba(239,68,68,.08)' : 'rgba(99,102,241,.06)';
         const btnBg = isLive
             ? 'linear-gradient(135deg,#EF4444,#DC2626)'
@@ -35,11 +35,8 @@
                 box-shadow:0 2px 8px rgba(0,0,0,.06);transition:transform .15s;">
                 ${btnLabel}
             </button>
-            <div class="gc-card-foot" style="display:flex;justify-content:space-between;align-items:center;
-                font-size:12px;color:var(--text-muted,#9ca3af);">
+            <div class="gc-card-foot" style="text-align:center;font-size:12px;color:var(--text-muted,#9ca3af);">
                 <span class="gc-count" id="gc-count-${roomId}">…</span>
-                <a href="#" onclick="Router.navigate('/group-coaching/${roomId}');return false;"
-                    style="color:${accent};text-decoration:none;font-weight:600;">Details →</a>
             </div>
         </div>`;
     }
@@ -48,10 +45,8 @@
     function removeSalespageBadge(contentEl) {
         const card = contentEl.closest('.cf-card, .feed-post, .post, [data-post-id]');
         if (!card) return;
-        // Anchors die auf /coaching/X zeigen (von renderSalespageBadge), aber NICHT in unserer gc-card
         card.querySelectorAll('a[href^="/coaching/"], a[href*="/coaching/"]').forEach(a => {
             if (a.closest('.gc-card')) return;
-            // Wrapper-Div entfernen (renderSalespageBadge wrappt mit <div style="margin:12px 0 4px">)
             const wrap = a.parentElement;
             if (wrap && wrap.tagName === 'DIV' && wrap.children.length === 1) {
                 wrap.remove();
@@ -75,17 +70,14 @@
             const roomId = match[1];
             const mode = matchJoin ? 'join' : 'rsvp';
 
-            // Kontext-Text = alles außer dem Marker, mit Markdown gerendert
             const contextRaw = html.replace(/\[gc-(rsvp|join):\d+\]/g, '').trim();
             const contextText = renderMd(contextRaw);
 
             el.innerHTML = buildCard(roomId, mode, contextText);
             el.dataset.gcPatched = '1';
 
-            // ★ v2.1: Redundanten Salespage-Badge im gleichen Post entfernen
             setTimeout(() => removeSalespageBadge(el), 0);
 
-            // Status laden (Counter, "bereits angemeldet")
             if (mode === 'rsvp') GcPostActions.loadStatus(roomId);
             else GcPostActions.loadCount(roomId);
         });
@@ -120,7 +112,6 @@
             const max = res.max_participants > 0 ? res.max_participants : '∞';
             if (countEl) countEl.textContent = `${res.participant_count}/${max} angemeldet`;
 
-            // Live? → Beitreten-Button forcieren
             if (res.room_status === 'live') {
                 block.classList.add('gc-card-pulse');
                 btn.innerHTML = '🔴 Jetzt beitreten';
@@ -129,7 +120,6 @@
                 return;
             }
 
-            // Bereits angemeldet → Toggle "Abmelden"
             if (res.registered) {
                 btn.innerHTML = '✅ Angemeldet — abmelden';
                 btn.style.background = 'var(--bg-secondary,#f3f4f6)';
