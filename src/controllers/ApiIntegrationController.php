@@ -1,6 +1,7 @@
 <?php
 /**
  * glulando.de — API Integration Controller
+ * UPD 26.04.2026: + share_with_tenant Feld in index/create/update (Multi-Community-Sharing)
  * UPD 19.04.2026: + DeepSeek, Mistral, Groq Test-Cases (OpenAI-API-kompatibel)
  * UPD 08.04.2026: Pexels API test — Stock-Videos + Fotos fuer B-Roll
  * UPD 07.04.2026: config_json in create() + index(), Bunny.net API test
@@ -30,7 +31,7 @@ class ApiIntegrationController
              WHERE wi.webapp_id = ? ORDER BY ap.sort_order, wi.added_at", [$webappId]);
         $result = array_map(function ($i) {
             $cj = null; if (!empty($i->config_json)) { $cj = is_string($i->config_json) ? json_decode($i->config_json, true) : (array)$i->config_json; }
-            return ['id'=>(int)$i->id,'provider_id'=>$i->provider_id?(int)$i->provider_id:null,'slug'=>$i->slug??$i->custom_name,'name'=>$i->provider_name??$i->custom_name,'category'=>$i->category??$i->custom_category??'other','logo'=>$i->logo_emoji??'🔌','has_key'=>!empty($i->api_key_enc),'active'=>(bool)$i->active,'test_status'=>$i->test_status,'tested_at'=>$i->tested_at,'website_url'=>$i->website_url,'docs_url'=>$i->docs_url,'endpoint'=>$i->api_endpoint,'config_json'=>$cj,'added_at'=>$i->added_at];
+            return ['id'=>(int)$i->id,'provider_id'=>$i->provider_id?(int)$i->provider_id:null,'slug'=>$i->slug??$i->custom_name,'name'=>$i->provider_name??$i->custom_name,'category'=>$i->category??$i->custom_category??'other','logo'=>$i->logo_emoji??'🔌','has_key'=>!empty($i->api_key_enc),'active'=>(bool)$i->active,'share_with_tenant'=>(bool)($i->share_with_tenant??0),'test_status'=>$i->test_status,'tested_at'=>$i->tested_at,'website_url'=>$i->website_url,'docs_url'=>$i->docs_url,'endpoint'=>$i->api_endpoint,'config_json'=>$cj,'added_at'=>$i->added_at];
         }, $integrations);
         Response::success(['integrations' => $result]);
     }
@@ -57,13 +58,14 @@ class ApiIntegrationController
         $providerId = $data['provider_id'] ?? null; $apiKey = trim($data['api_key'] ?? '');
         $customName = trim($data['custom_name'] ?? ''); $customCategory = $data['custom_category'] ?? 'other';
         $endpoint = trim($data['api_endpoint'] ?? ''); $configJson = $data['config_json'] ?? null;
+        $shareWithTenant = !empty($data['share_with_tenant']) ? 1 : 0;
         if (!$providerId && !$customName) { Response::error('Provider oder Custom-Name erforderlich.', 422); return; }
         if ($providerId) { $exists = $this->db->queryOne("SELECT id FROM webapp_api_integrations WHERE webapp_id = ? AND provider_id = ?", [$webappId, $providerId]); if ($exists) { Response::error('Provider bereits aktiviert.', 409); return; } }
         $encKey = null; if ($apiKey) { $enc = EncryptionService::getInstance(); $encKey = $enc->encrypt($apiKey); }
         $authType = 'bearer'; $authHeader = 'Authorization'; $authPrefix = 'Bearer';
         if ($providerId) { $prov = $this->db->queryOne("SELECT * FROM api_providers WHERE id = ?", [$providerId]); if ($prov) { $authType = $prov->auth_type; $authHeader = $prov->auth_header; $authPrefix = $prov->auth_prefix; if (!$endpoint) $endpoint = $prov->base_url; } }
-        $id = $this->db->insert("INSERT INTO webapp_api_integrations (webapp_id, provider_id, custom_name, custom_category, api_key_enc, api_endpoint, auth_type, auth_header, auth_prefix, config_json, active) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)",
-            [$webappId, $providerId, $customName ?: null, $customCategory, $encKey, $endpoint, $authType, $authHeader, $authPrefix, $configJson ? json_encode($configJson) : null]);
+        $id = $this->db->insert("INSERT INTO webapp_api_integrations (webapp_id, provider_id, custom_name, custom_category, api_key_enc, api_endpoint, auth_type, auth_header, auth_prefix, config_json, active, share_with_tenant) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)",
+            [$webappId, $providerId, $customName ?: null, $customCategory, $encKey, $endpoint, $authType, $authHeader, $authPrefix, $configJson ? json_encode($configJson) : null, $shareWithTenant]);
         Response::success(['id' => $id, 'message' => 'Integration aktiviert.'], 201);
     }
 
@@ -77,6 +79,7 @@ class ApiIntegrationController
         if (isset($data['api_key']) && !str_contains($data['api_key'], '●')) { $enc = EncryptionService::getInstance(); $sets[] = 'api_key_enc = ?'; $vals[] = $enc->encrypt(trim($data['api_key'])); $sets[] = 'test_status = ?'; $vals[] = 'untested'; }
         if (isset($data['api_endpoint'])) { $sets[] = 'api_endpoint = ?'; $vals[] = trim($data['api_endpoint']); }
         if (isset($data['active'])) { $sets[] = 'active = ?'; $vals[] = (int)$data['active']; }
+        if (isset($data['share_with_tenant'])) { $sets[] = 'share_with_tenant = ?'; $vals[] = !empty($data['share_with_tenant']) ? 1 : 0; }
         if (isset($data['config_json'])) { $sets[] = 'config_json = ?'; $vals[] = json_encode($data['config_json']); }
         if (empty($sets)) { Response::error('Keine Aenderungen.', 422); return; }
         $vals[] = $id; $vals[] = $webappId;
