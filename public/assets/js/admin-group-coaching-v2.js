@@ -1,13 +1,13 @@
 /**
  * admin-group-coaching-v2.js
- * Erweiterung: Credit-Tier-Auswahl, Pre-Questions, Warteliste, Agenda
- * Wird NACH admin-group-coaching.js geladen
+ * v2.1: + Media-Felder (thumbnail/evergreen_video) zuverlässig im POST/PATCH
+ *       — eliminiert Race-Condition mit admin-gc-media-delete.js
+ * v2.0: Credit-Tier-Auswahl, Pre-Questions, Warteliste, Agenda
  */
 
 (function() {
     var creditTiers = null;
 
-    // Credit-Preview laden beim Öffnen des Formulars
     var origShowCreateForm = window.showCreateForm;
     window.showCreateForm = async function() {
         if (!creditTiers) {
@@ -23,8 +23,6 @@
     function injectCreditTierUI() {
         var body = document.querySelector('.modal-body');
         if (!body) return;
-
-        // Finde die Moderation-Section und füge Credit-Tier davor ein
         var hrs = body.querySelectorAll('hr');
         if (hrs.length < 3) return;
 
@@ -34,12 +32,9 @@
         tierHtml += '<div id="gc-tier-cards" style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px">';
 
         var tiers = [
-            { key: 'basic', label: 'Basic', icon: '📋', credits: 0,
-              desc: 'Manuell einladen, kein Voice, kein KI' },
-            { key: 'smart', label: 'Smart', icon: '⚡', credits: creditTiers?.smart?.credits || 5,
-              desc: 'Google TTS, KI-Agenda, Reminder, Summary' },
-            { key: 'premium', label: 'Premium', icon: '👑', credits: creditTiers?.premium?.credits || 48,
-              desc: 'Voice Clone, Personalisiert, KI-Live, Transkription' }
+            { key: 'basic', label: 'Basic', icon: '📋', credits: 0, desc: 'Manuell einladen, kein Voice, kein KI' },
+            { key: 'smart', label: 'Smart', icon: '⚡', credits: creditTiers?.smart?.credits || 5, desc: 'Google TTS, KI-Agenda, Reminder, Summary' },
+            { key: 'premium', label: 'Premium', icon: '👑', credits: creditTiers?.premium?.credits || 48, desc: 'Voice Clone, Personalisiert, KI-Live, Transkription' }
         ];
 
         tiers.forEach(function(t) {
@@ -55,47 +50,44 @@
                 + (t.credits > 0 ? t.credits + ' Credits' : 'Kostenlos') + '</div></div>';
         });
 
-        tierHtml += '</div>';
-        tierHtml += '<input type="hidden" id="gc-credit-tier" value="basic">';
+        tierHtml += '</div><input type="hidden" id="gc-credit-tier" value="basic">';
 
-        // No-Show Info für Premium
         if (creditTiers?.premium?.noshow_per_member) {
             tierHtml += '<p id="gc-noshow-info" class="text-sm text-muted mt-2" style="display:none">'
                 + '⚠️ No-Show Follow-Up: ' + creditTiers.premium.noshow_per_member
                 + ' Credits/Member (wird on-demand abgerechnet)</p>';
         }
 
-        // Checkboxen für v2-Features
         tierHtml += '<div class="mt-3" id="gc-v2-options" style="display:none">';
         tierHtml += '<label class="text-sm"><input type="checkbox" id="gc-waitlist" checked> Warteliste bei vollem Raum</label><br>';
         tierHtml += '<label class="text-sm"><input type="checkbox" id="gc-pre-questions" checked> Fragen-Vorregistrierung</label><br>';
         tierHtml += '<label class="text-sm"><input type="checkbox" id="gc-reminders" checked> Reminder-Kaskade (24h/1h/5min)</label><br>';
-        tierHtml += '<label class="text-sm"><input type="checkbox" id="gc-noshow" checked> No-Show Follow-Up</label>';
-        tierHtml += '</div>';
+        tierHtml += '<label class="text-sm"><input type="checkbox" id="gc-noshow" checked> No-Show Follow-Up</label></div>';
 
         hrs[2].insertAdjacentHTML('beforebegin', tierHtml);
     }
 
     window.selectTier = function(tier) {
         document.getElementById('gc-credit-tier').value = tier;
-
         document.querySelectorAll('.gc-tier-card').forEach(function(c) {
             var isSel = c.getAttribute('data-tier') === tier;
             c.style.borderColor = isSel ? 'var(--primary,#6366F1)' : 'var(--border,#E5E7EB)';
             c.className = 'card gc-tier-card' + (isSel ? ' gc-tier-active' : '');
         });
-
         var opts = document.getElementById('gc-v2-options');
         var noshowInfo = document.getElementById('gc-noshow-info');
         if (opts) opts.style.display = tier !== 'basic' ? 'block' : 'none';
         if (noshowInfo) noshowInfo.style.display = tier === 'premium' ? 'block' : 'none';
     };
 
-    // saveRoom erweitern mit credit_tier + v2 Feldern
-    var origSaveRoom = window.saveRoom;
+    // ★ v2.1: saveRoom mit Media-Feldern (zuverlässig, ohne Race-Condition)
     window.saveRoom = async function(existingId) {
         var tierEl = document.getElementById('gc-credit-tier');
         var tier = tierEl ? tierEl.value : 'basic';
+
+        // Media-Felder aus admin-gc-media-delete.js Hidden-Inputs
+        var thumbnailUrl = document.getElementById('gc-thumbnail-url')?.value || null;
+        var evergreenVideoUrl = document.getElementById('gc-evergreen-video-url')?.value || null;
 
         var data = {
             title: document.getElementById('gc-title').value.trim(),
@@ -120,17 +112,36 @@
             waitlist_enabled: document.getElementById('gc-waitlist')?.checked ?? true,
             pre_questions_enabled: document.getElementById('gc-pre-questions')?.checked ?? true,
             reminder_enabled: document.getElementById('gc-reminders')?.checked ?? true,
-            noshow_followup_enabled: document.getElementById('gc-noshow')?.checked ?? true
+            noshow_followup_enabled: document.getElementById('gc-noshow')?.checked ?? true,
+            // ★ v2.1: thumbnail_url ist im Backend-INSERT bereits enthalten
+            thumbnail_url: thumbnailUrl
         };
 
         if (!data.title) { Toast.error('Titel ist erforderlich'); return; }
 
         try {
+            var roomId = existingId;
             if (existingId) {
+                // PATCH: alle Felder inkl. evergreen direkt
+                data.evergreen_video_url = evergreenVideoUrl;
+                data.evergreen_enabled = evergreenVideoUrl ? 1 : 0;
                 await API.patch('/admin/group-coaching/' + existingId, data);
                 Toast.success('Raum aktualisiert');
             } else {
+                // POST: Backend-INSERT akzeptiert thumbnail_url, aber NICHT evergreen_*
                 var res = await API.post('/admin/group-coaching', data);
+                roomId = res?.id || res?.data?.id;
+
+                // ★ Nachgelagerter PATCH für evergreen_video (Backend-INSERT-Limitation)
+                if (roomId && evergreenVideoUrl) {
+                    try {
+                        await API.patch('/admin/group-coaching/' + roomId, {
+                            evergreen_video_url: evergreenVideoUrl,
+                            evergreen_enabled: 1
+                        });
+                    } catch (e) { /* nicht-fatal */ }
+                }
+
                 var msg = 'Coaching-Raum erstellt';
                 if (res.notifications && res.notifications.voice > 0) {
                     msg += ' — ' + res.notifications.voice + ' Voice-Einladungen geplant';
@@ -145,7 +156,6 @@
         }
     };
 
-    // Pre-Questions Ansicht im Moderation-View
     window.showPreQuestions = async function(roomId) {
         try {
             var res = await API.get('/admin/group-coaching/' + roomId + '/pre-questions');
