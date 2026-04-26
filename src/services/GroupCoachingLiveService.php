@@ -1,6 +1,8 @@
 <?php
 /**
- * GroupCoachingLiveService v3.0
+ * GroupCoachingLiveService v3.1
+ * v3.1: FIX Cover-Bild + Promo-Video werden jetzt direkt in posts.image_url/media_url gespeichert
+ *        — funktioniert auch ohne JS-Patch (Detailansicht, Mobile-Listen)
  * v3.0: + 24h-Reminder, Evergreen-Video-Support, Room-Duplikation
  * v2.1: FIX Unicode-Escapes
  * v2.0: RSVP, klickbare Links, Reminder-Cron
@@ -20,10 +22,18 @@ class GroupCoachingLiveService
         $room = $this->db->queryOne("SELECT * FROM group_coaching_rooms WHERE id = ?", [$roomId]);
         if (!$room) return ['notifications' => 0, 'post' => false];
 
+        // ★ v3.1: Bild + Video auch beim Live-Update setzen
+        $media = $this->resolvePostMedia($room);
         $this->db->execute(
-            "UPDATE posts SET content = ?, is_pinned = 1, updated_at = NOW()
+            "UPDATE posts SET content = ?, image_url = COALESCE(?, image_url),
+                    media_url = COALESCE(?, media_url), media_type = COALESCE(?, media_type),
+                    is_pinned = 1, updated_at = NOW()
              WHERE webapp_id = ? AND linked_type = 'coaching' AND linked_id = ? ORDER BY id DESC LIMIT 1",
-            [$this->buildPostContent($room, 'live'), $room->webapp_id, $room->id]
+            [
+                $this->buildPostContent($room, 'live'),
+                $media['image_url'], $media['media_url'], $media['media_type'],
+                $room->webapp_id, $room->id
+            ]
         );
 
         $registered = $this->db->query("SELECT user_id FROM group_coaching_participants WHERE room_id = ? AND status IN ('registered','active')", [$roomId]);
@@ -49,13 +59,23 @@ class GroupCoachingLiveService
         $admin = $this->db->queryOne("SELECT u.id FROM users u WHERE u.tenant_id = (SELECT tenant_id FROM webapps WHERE id = ?) AND u.role = 'admin' LIMIT 1", [$room->webapp_id]);
         if ($admin) {
             $this->db->execute("DELETE FROM posts WHERE webapp_id = ? AND linked_type = 'coaching' AND linked_id = ?", [$room->webapp_id, $room->id]);
-            $this->db->insert("INSERT INTO posts (webapp_id, user_id, content, linked_type, linked_id, is_pinned) VALUES (?, ?, ?, 'coaching', ?, 1)", [$room->webapp_id, $admin->id, $this->buildPostContent($room, 'scheduled'), $room->id]);
+            // ★ v3.1: image_url + media_url + media_type direkt setzen
+            $media = $this->resolvePostMedia($room);
+            $this->db->insert(
+                "INSERT INTO posts (webapp_id, user_id, content, image_url, media_url, media_type, linked_type, linked_id, is_pinned)
+                 VALUES (?, ?, ?, ?, ?, ?, 'coaching', ?, 1)",
+                [
+                    $room->webapp_id, $admin->id, $this->buildPostContent($room, 'scheduled'),
+                    $media['image_url'], $media['media_url'], $media['media_type'] ?: 'none',
+                    $room->id
+                ]
+            );
         }
         $dt = date('d.m. H:i', strtotime($room->scheduled_at));
         return $this->notifyAll($room->webapp_id, 'group_coaching_scheduled', 'Neue Coaching-Session', "\"{$room->title}\" am {$dt} Uhr", '/group-coaching');
     }
 
-    /** ★ RSVP mit 24h + 1h + 5min Reminder */
+    /** RSVP mit 24h + 1h + 5min Reminder */
     public function register(int $roomId, int $userId): array
     {
         $room = $this->db->queryOne("SELECT * FROM group_coaching_rooms WHERE id = ?", [$roomId]);
@@ -78,7 +98,6 @@ class GroupCoachingLiveService
             $this->db->insert("INSERT INTO group_coaching_participants (room_id, user_id, status) VALUES (?, ?, 'registered')", [$roomId, $userId]);
         }
 
-        // ★ 3 Reminder: 24h + 1h + 5min vorher
         if ($room->reminder_enabled && $room->scheduled_at) {
             $ts = strtotime($room->scheduled_at);
             if ($ts > time() + 86500) $this->scheduleReminder($roomId, $userId, 'reminder_24h', $ts - 86400);
@@ -98,7 +117,7 @@ class GroupCoachingLiveService
         return ['success' => true];
     }
 
-    /** ★ Reminder senden — 24h, 1h, 5min */
+    /** Reminder senden — 24h, 1h, 5min */
     public function processReminders(): array
     {
         $stats = ['sent' => 0, 'failed' => 0];
@@ -136,7 +155,7 @@ class GroupCoachingLiveService
         return $stats;
     }
 
-    /** ★ Room duplizieren (Evergreen: gleiche Einstellungen, neuer Termin) */
+    /** Room duplizieren (Evergreen: gleiche Einstellungen, neuer Termin) */
     public function duplicateRoom(int $roomId, ?string $newScheduledAt = null): ?int
     {
         $room = $this->db->queryOne("SELECT * FROM group_coaching_rooms WHERE id = ?", [$roomId]);
@@ -164,7 +183,6 @@ class GroupCoachingLiveService
             ]
         );
 
-        // Community-Post erstellen wenn Termin gesetzt
         if ($newScheduledAt && $newId) {
             $this->onScheduled($newId);
         }
@@ -173,6 +191,30 @@ class GroupCoachingLiveService
     }
 
     // ═══ Helpers ═══
+
+    /** ★ v3.1: Auflösung von Cover/Video → image_url + media_url für posts-Tabelle */
+    private function resolvePostMedia(object $room): array
+    {
+        $thumb = $room->thumbnail_url ?: ($room->evergreen_video_thumbnail ?? null);
+        $video = $room->evergreen_video_url ?? null;
+
+        // Bild bevorzugt aus thumbnail_url, fallback auf Video-Thumbnail
+        $imageUrl = $thumb ?: null;
+
+        // Video → media_url + media_type
+        $mediaUrl = null;
+        $mediaType = null;
+        if ($video) {
+            $mediaUrl = $video;
+            $mediaType = 'video';
+        }
+
+        return [
+            'image_url'  => $imageUrl,
+            'media_url'  => $mediaUrl,
+            'media_type' => $mediaType,
+        ];
+    }
 
     private function buildPostContent(object $room, string $mode): string
     {
