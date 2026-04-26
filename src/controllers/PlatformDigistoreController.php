@@ -1,6 +1,13 @@
 <?php
 /**
- * glulando.de - Platform Digistore24 Webhook v1.4
+ * glulando.de - Platform Digistore24 Webhook v1.5
+ *
+ * v1.5: handlePayment - User-Lookup sucht jetzt nur Admins die eine eigene
+ *       Tenant/Webapp besitzen (tenants.owner_user_id = users.id, role=admin).
+ *       Bestandsmember ohne eigene Admin-Community werden zu pending_signup
+ *       geleitet und bekommen ihre eigene Community erst beim Admin-Signup.
+ *       Verhindert dass Member-Käufer ihre Features auf Michaels Webapp
+ *       aktivieren statt auf einer eigenen.
  *
  * v1.4: sendConfirmationMail — rechtssichere HTML-Mail mit Aktivierungsnachweis,
  *       Bestelldetails und Hinweis auf Erlöschen des Widerrufsrechts (§356 Abs. 5 BGB).
@@ -118,17 +125,26 @@ class PlatformDigistoreController
 
         $isUpgrade = ((string)$feature->digistore_product_id_upgrade === $productId);
 
+        // v1.5: Suche bestehenden Admin-User der eine eigene Community besitzt (Upsell-Fall).
+        // Bestandsmember ohne eigene Admin-Community gehen zu pending_signup, damit
+        // sie beim Admin-Signup ihre eigene Community bekommen.
         $user = $this->db->queryOne(
-            "SELECT id, tenant_id, email, first_name, last_name, active_webapp_id, role
-             FROM users WHERE email = ? LIMIT 1",
+            "SELECT u.id, u.tenant_id, u.email, u.first_name, u.last_name, u.active_webapp_id, u.role
+             FROM users u
+             JOIN tenants t ON t.id = u.tenant_id AND t.owner_user_id = u.id
+             WHERE u.email = ? AND u.role = 'admin'
+             LIMIT 1",
             [$email]
         );
 
         if (!$user) {
+            // Kein Admin-Account vorhanden -> User ist Bestandsmember oder ganz neu.
+            // Pending_signup, wird beim signupAdmin() automatisch aktiviert.
             $this->logPendingPurchase($email, $productId, $orderId, $amount, $data, $feature->feature_key);
-            return ['status' => 'pending_user_signup', 'email' => $email];
+            return ['status' => 'pending_admin_signup', 'email' => $email];
         }
 
+        // Upsell-Flow: User hat eigene Admin-Webapp -> Feature dort aktivieren
         $webappId = (int)($user->active_webapp_id ?? 0);
         if (!$webappId) {
             $wa = $this->db->queryOne(
@@ -138,7 +154,7 @@ class PlatformDigistoreController
             $webappId = $wa ? (int)$wa->id : 0;
         }
         if (!$webappId) {
-            error_log("[PlatformDS24] Keine WebApp fuer User {$user->id}");
+            error_log("[PlatformDS24] Keine WebApp fuer Admin-User {$user->id}");
             return ['status' => 'no_webapp', 'user_id' => $user->id];
         }
 
