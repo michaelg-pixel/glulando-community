@@ -1,7 +1,9 @@
 <?php
 /**
- * glulando.de — GroupCoachingController v2.9
+ * glulando.de — GroupCoachingController v3.0
  *
+ * v3.0: HOTFIX coach_memory Spalten korrigiert: memory_key/memory_value statt memory_type/content,
+ *       confidence statt importance_score (Crash beim Chat behoben)
  * v2.9: + evergreen_video_url + evergreen_video_thumbnail im CREATE akzeptiert
  *        (eliminiert JS-Race-Condition mit nachgelagertem PATCH)
  * v2.8: HOTFIX processAutoTransitions — kein Push/onGoLive mehr
@@ -43,9 +45,6 @@ class GroupCoachingController
         }
     }
 
-    /**
-     * ★ v2.9: Cover-Bild + Promo-Video direkt nach INSERT speichern (atomic, kein JS-Race)
-     */
     private function saveMediaFields(int $roomId, array $d): void
     {
         $sets = []; $bind = [];
@@ -63,9 +62,6 @@ class GroupCoachingController
         }
     }
 
-    /**
-     * ★ v2.8 HOTFIX: Auto-Live + Auto-End — NUR DB-Updates, KEINE Side-Effects.
-     */
     private function processAutoTransitions(int $webappId): void
     {
         try {
@@ -120,7 +116,7 @@ class GroupCoachingController
         if ($tier !== 'basic') { $cs = new CreditService(); $cost = $cs->getCost($tier === 'premium' ? 'coaching_premium' : 'coaching_smart'); if (!$cs->webappHasCredits($webapp->id, $cost)) Response::error("Nicht genug Credits. Ben\u{00f6}tigt: {$cost}", 402); }
         $roomId = $this->db->insert("INSERT INTO group_coaching_rooms (webapp_id,title,description,thumbnail_url,scheduled_at,duration_minutes,max_participants,access_level,ai_enabled,ai_provider,ai_model,ai_system_prompt,rag_enabled,voice_enabled,voice_provider,voice_id,voice_auto_play,context_loading_enabled,context_max_memories,moderation_mode,allow_direct_messages,waitlist_enabled,pre_questions_enabled,reminder_enabled,noshow_followup_enabled,credit_tier,status,created_by) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", [$webapp->id,$d['title'],$d['description']??null,$d['thumbnail_url']??null,$d['scheduled_at']??null,(int)($d['duration_minutes']??60),(int)($d['max_participants']??10),$d['access_level']??'member',$d['ai_enabled']??1,$d['ai_provider']??'gemini',$d['ai_model']??'gemini-2.0-flash',$d['ai_system_prompt']??null,$d['rag_enabled']??1,$d['voice_enabled']??1,$d['voice_provider']??'elevenlabs',$voiceId,$d['voice_auto_play']??0,$d['context_loading_enabled']??1,(int)($d['context_max_memories']??10),$d['moderation_mode']??'open',$d['allow_direct_messages']??0,$d['waitlist_enabled']??1,$d['pre_questions_enabled']??1,$d['reminder_enabled']??1,$d['noshow_followup_enabled']??1,$tier,!empty($d['scheduled_at'])?'scheduled':'draft',$user->sub]);
         $this->saveCtaFields($roomId, $d);
-        $this->saveMediaFields($roomId, $d); // ★ v2.9: Cover-Video direkt im POST
+        $this->saveMediaFields($roomId, $d);
         $notifStats = null;
         if (!empty($d['scheduled_at']) && $tier !== 'basic') { $notifStats = (new CoachingNotificationService())->onSessionCreated($roomId); }
         if (!empty($d['scheduled_at'])) { try { (new GroupCoachingLiveService())->onScheduled($roomId); } catch (\Throwable $e) {} }
@@ -155,21 +151,17 @@ class GroupCoachingController
         Response::success(['notifications'=>$notifStats],"Status auf '$newStatus' gesetzt");
     }
 
-    // === ADMIN: Pre-Questions, Agenda, Credits ===
     public function adminPreQuestions(array $params): void { $this->auth(); Response::success(['questions'=>(new CoachingNotificationService())->getPreQuestions((int)($params['id']??0))]); }
     public function adminGenerateAgenda(array $params): void { $this->auth(); Response::success(['agenda'=>(new CoachingNotificationService())->generateAgendaFromQuestions((int)($params['id']??0))]); }
     public function adminCreditPreview(array $params): void { $user=$this->auth(); $webapp=$this->webapp($user); $cs=new CreditService(); Response::success(['tiers'=>['basic'=>['credits'=>0,'features'=>['Manual','No Voice']],'smart'=>['credits'=>$cs->getCost('coaching_smart'),'features'=>['TTS','AI Agenda','Reminder']],'premium'=>['credits'=>$cs->getCost('coaching_premium'),'features'=>['Voice Clone','AI Live','Transcription']]],'balance'=>$cs->getWebappBalance($webapp->id)]); }
 
-    // === ADMIN: Moderation ===
     public function adminParticipants(array $params): void { $user=$this->auth(); $webapp=$this->webapp($user); $roomId=(int)($params['id']??0); Response::success(['participants'=>$this->db->query("SELECT p.*,u.name,u.avatar_url,uip.niche,(SELECT COUNT(*) FROM group_coaching_messages m WHERE m.room_id=p.room_id AND m.user_id=p.user_id) AS msg_count FROM group_coaching_participants p JOIN users u ON p.user_id=u.id LEFT JOIN user_intent_profiles uip ON p.user_id=uip.user_id JOIN group_coaching_rooms r ON p.room_id=r.id WHERE p.room_id=? AND r.webapp_id=? ORDER BY p.status='hand_raised' DESC,p.joined_at ASC",[$roomId,$webapp->id]),'hand_raises'=>$this->db->query("SELECT h.*,u.name FROM group_coaching_hand_raises h JOIN users u ON h.user_id=u.id WHERE h.room_id=? AND h.status='waiting' ORDER BY h.position ASC",[$roomId]),'waitlist'=>$this->db->query("SELECT w.*,u.name FROM group_coaching_waitlist w JOIN users u ON w.user_id=u.id WHERE w.room_id=? AND w.status='waiting' ORDER BY w.position ASC",[$roomId])]); }
     public function adminUpdateParticipant(array $params): void { $d=$this->input(); $roomId=(int)($params['id']??0); $userId=(int)($params['userId']??0); $status=$d['status']??''; if(!in_array($status,['active','muted','kicked'])) Response::error('Ungueltiger Status',422); $this->db->execute("UPDATE group_coaching_participants SET status=? WHERE room_id=? AND user_id=?",[$status,$roomId,$userId]); if($status==='kicked'){$this->db->insert("INSERT INTO notifications(user_id,webapp_id,type,title,message) SELECT ?,r.webapp_id,'group_coaching_kicked','Session ended','You have been removed.' FROM group_coaching_rooms r WHERE r.id=?",[$userId,$roomId]);(new CoachingNotificationService())->promoteFromWaitlist($roomId);} Response::success(null,"Status: $status"); }
     public function adminHandleHandRaise(array $params): void { $d=$this->input(); $roomId=(int)($params['id']??0); $raiseId=(int)($params['raiseId']??0); $action=$d['action']??''; if($action==='activate'){$this->db->execute("UPDATE group_coaching_hand_raises SET status='active',activated_at=NOW() WHERE id=? AND room_id=?",[$raiseId,$roomId]); $raise=$this->db->queryOne("SELECT user_id FROM group_coaching_hand_raises WHERE id=?",[$raiseId]); if($raise) $this->db->execute("UPDATE group_coaching_participants SET status='active' WHERE room_id=? AND user_id=?",[$roomId,$raise->user_id]);}elseif($action==='dismiss'){$this->db->execute("UPDATE group_coaching_hand_raises SET status='dismissed' WHERE id=? AND room_id=?",[$raiseId,$roomId]);} Response::success(null,"Hand-Raise $action"); }
     public function adminModerateMessage(array $params): void { $user=$this->auth(); $d=$this->input(); $roomId=(int)($params['id']??0); $messageId=(int)($params['messageId']??0); $status=$d['status']??''; if(!in_array($status,['approved','rejected'])) Response::error('Ungueltig',422); $this->db->execute("UPDATE group_coaching_messages SET moderation_status=?,moderated_by=? WHERE id=? AND room_id=?",[$status,$user->sub,$messageId,$roomId]); if($status==='approved'){$msg=$this->db->queryOne("SELECT * FROM group_coaching_messages WHERE id=?",[$messageId]); if($msg&&$msg->role==='user'){Response::success(['ai_response'=>$this->generateAiResponse($roomId,$msg)],"Freigegeben"); return;}} Response::success(null,"Nachricht $status"); }
 
-    // === MEMBER ===
     public function listAvailableRooms(array $params): void { $user=$this->auth(); $webapp=$this->webapp($user); $this->processAutoTransitions((int)$webapp->id); $userObj=$this->db->queryOne("SELECT access_level FROM users WHERE id=?",[$user->sub]); $levels="'free','member'"; if($userObj&&$userObj->access_level==='premium') $levels.=",'premium'"; Response::success(['rooms'=>$this->db->query("SELECT r.id,r.title,r.description,r.thumbnail_url,r.scheduled_at,r.duration_minutes,r.max_participants,r.status,r.voice_enabled,r.moderation_mode,r.pre_questions_enabled,r.waitlist_enabled,(SELECT COUNT(*) FROM group_coaching_participants p WHERE p.room_id=r.id AND p.status='active') AS participant_count,(SELECT 1 FROM group_coaching_participants p2 WHERE p2.room_id=r.id AND p2.user_id=?) AS is_joined,(SELECT 1 FROM group_coaching_waitlist w WHERE w.room_id=r.id AND w.user_id=? AND w.status='waiting') AS is_waitlisted FROM group_coaching_rooms r WHERE r.webapp_id=? AND r.status IN('scheduled','live') AND r.access_level IN($levels) ORDER BY r.status='live' DESC,r.scheduled_at ASC",[$user->sub,$user->sub,$webapp->id])]); }
 
-    /** ★ v2.7: Admin-Bypass — Admins können auch in scheduled/ended Räume joinen */
     public function joinRoom(array $params): void {
         $user=$this->auth(); $webapp=$this->webapp($user); $roomId=(int)($params['id']??0);
         $this->processAutoTransitions((int)$webapp->id);
@@ -210,10 +202,19 @@ class GroupCoachingController
 
         $userContext = ''; $ctxSnapshot = null;
         if ($room->context_loading_enabled && $userMsg->user_id) {
-            $memories = $this->db->query("SELECT memory_type,content FROM coach_memory WHERE user_id=? AND webapp_id=? ORDER BY importance_score DESC LIMIT ?",[$userMsg->user_id,$room->webapp_id,$room->context_max_memories]);
+            // ★ v3.0: korrekte Spalten (memory_key/memory_value statt memory_type/content + confidence statt importance_score)
+            $memories = $this->db->query(
+                "SELECT memory_key, memory_value FROM coach_memory
+                 WHERE user_id=? AND webapp_id=?
+                 ORDER BY confidence DESC, updated_at DESC LIMIT ?",
+                [$userMsg->user_id, $room->webapp_id, $room->context_max_memories]
+            );
             if ($memories) {
-                foreach ($memories as $m) { $userContext .= "- ".($labels[$m->memory_type]??$m->memory_type).": {$m->content}\n"; }
-                $ctxSnapshot = array_map(fn($m)=>['type'=>$m->memory_type,'content'=>$m->content], $memories);
+                foreach ($memories as $m) {
+                    $label = $labels[$m->memory_key] ?? $m->memory_key;
+                    $userContext .= "- {$label}: {$m->memory_value}\n";
+                }
+                $ctxSnapshot = array_map(fn($m) => ['key' => $m->memory_key, 'value' => $m->memory_value], $memories);
             }
         }
 
