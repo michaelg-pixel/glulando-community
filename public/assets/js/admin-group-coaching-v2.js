@@ -1,7 +1,8 @@
 /**
  * admin-group-coaching-v2.js
- * v2.1: + Media-Felder (thumbnail/evergreen_video) zuverlässig im POST/PATCH
- *       — eliminiert Race-Condition mit admin-gc-media-delete.js
+ * v2.2: + evergreen_video_url direkt im POST-Body (atomic mit Backend v2.9 saveMediaFields)
+ *        — kein nachgelagerter PATCH mehr nötig
+ * v2.1: + Media-Felder zuverlässig im POST/PATCH
  * v2.0: Credit-Tier-Auswahl, Pre-Questions, Warteliste, Agenda
  */
 
@@ -80,7 +81,7 @@
         if (noshowInfo) noshowInfo.style.display = tier === 'premium' ? 'block' : 'none';
     };
 
-    // ★ v2.1: saveRoom mit Media-Feldern (zuverlässig, ohne Race-Condition)
+    // ★ v2.2: Media-Felder DIREKT im POST/PATCH — Backend v2.9 akzeptiert evergreen_video_url im CREATE
     window.saveRoom = async function(existingId) {
         var tierEl = document.getElementById('gc-credit-tier');
         var tier = tierEl ? tierEl.value : 'basic';
@@ -113,35 +114,20 @@
             pre_questions_enabled: document.getElementById('gc-pre-questions')?.checked ?? true,
             reminder_enabled: document.getElementById('gc-reminders')?.checked ?? true,
             noshow_followup_enabled: document.getElementById('gc-noshow')?.checked ?? true,
-            // ★ v2.1: thumbnail_url ist im Backend-INSERT bereits enthalten
-            thumbnail_url: thumbnailUrl
+            // ★ v2.2: Beide Media-Felder direkt im POST/PATCH
+            thumbnail_url: thumbnailUrl,
+            evergreen_video_url: evergreenVideoUrl,
+            evergreen_enabled: evergreenVideoUrl ? 1 : 0
         };
 
         if (!data.title) { Toast.error('Titel ist erforderlich'); return; }
 
         try {
-            var roomId = existingId;
             if (existingId) {
-                // PATCH: alle Felder inkl. evergreen direkt
-                data.evergreen_video_url = evergreenVideoUrl;
-                data.evergreen_enabled = evergreenVideoUrl ? 1 : 0;
                 await API.patch('/admin/group-coaching/' + existingId, data);
                 Toast.success('Raum aktualisiert');
             } else {
-                // POST: Backend-INSERT akzeptiert thumbnail_url, aber NICHT evergreen_*
                 var res = await API.post('/admin/group-coaching', data);
-                roomId = res?.id || res?.data?.id;
-
-                // ★ Nachgelagerter PATCH für evergreen_video (Backend-INSERT-Limitation)
-                if (roomId && evergreenVideoUrl) {
-                    try {
-                        await API.patch('/admin/group-coaching/' + roomId, {
-                            evergreen_video_url: evergreenVideoUrl,
-                            evergreen_enabled: 1
-                        });
-                    } catch (e) { /* nicht-fatal */ }
-                }
-
                 var msg = 'Coaching-Raum erstellt';
                 if (res.notifications && res.notifications.voice > 0) {
                     msg += ' — ' + res.notifications.voice + ' Voice-Einladungen geplant';
