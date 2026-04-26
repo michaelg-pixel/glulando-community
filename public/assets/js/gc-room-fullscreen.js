@@ -1,11 +1,12 @@
 /**
- * gc-room-fullscreen.js v1.1
+ * gc-room-fullscreen.js v1.2
  *
  * Coaching-Raum (/group-coaching/{id}) nutzt volle Breite + versteckt alle
- * Sidebars, Bubbles und Hinweis-Pills. Der Raum braucht den ganzen Bildschirm.
+ * Sidebars, Bubbles, KI-Hinweis-Pillen.
  *
- * v1.1: + BubbleAgent.checkRoute Override + member-agent-bubble-v2 IDs
- *       (#ba-feature-wrap, #ba-back-btn) + AgentBubble.destroy()
+ * v1.2: + #gl-ai-footer-link (KI-Hinweis-Pille von member-ai-disclaimer.js)
+ *       + .ai-footer-link-floating + .ai-notice-banner
+ * v1.1: + BubbleAgent.checkRoute Override
  */
 (function() {
     'use strict';
@@ -18,7 +19,6 @@
         const s = document.createElement('style');
         s.id = CSS_ID;
         s.textContent = `
-        /* Sidebar + Topbar weg */
         body.${BODY_CLASS} .sidebar,
         body.${BODY_CLASS} .sidebar-backdrop,
         body.${BODY_CLASS} .topbar,
@@ -27,7 +27,6 @@
             display: none !important;
         }
 
-        /* Layout-Container voll ausdehnen */
         body.${BODY_CLASS} .main-content {
             margin-left: 0 !important;
             width: 100% !important;
@@ -51,12 +50,10 @@
             height: 100vh !important;
         }
 
-        /* === ALLE Bubble-Elemente verstecken === */
-        /* member-agent-bubble.js v1.9 (alte API) */
+        /* Bubbles + Pillen */
         body.${BODY_CLASS} #gl-agent-bubble-wrap,
         body.${BODY_CLASS} .gl-bubble-btn,
         body.${BODY_CLASS} .gl-bubble-panel,
-        /* member-agent-bubble-v2.js v4.5 (neue API) */
         body.${BODY_CLASS} #ba-feature-wrap,
         body.${BODY_CLASS} #ba-back-btn,
         body.${BODY_CLASS} .ba-circle-feat,
@@ -64,7 +61,6 @@
         body.${BODY_CLASS} .ba-home,
         body.${BODY_CLASS} #ba-home-messages,
         body.${BODY_CLASS} #ba-feat-circle,
-        /* generic Bubble-Klassen */
         body.${BODY_CLASS} .gl-bubble,
         body.${BODY_CLASS} .gl-bubble-fab,
         body.${BODY_CLASS} .gl-bubble-launcher,
@@ -76,6 +72,11 @@
         body.${BODY_CLASS} .bubble-pill,
         body.${BODY_CLASS} [class*="bubble-launch"],
         body.${BODY_CLASS} [id*="bubble-launch"],
+        body.${BODY_CLASS} #gl-ai-footer-link,
+        body.${BODY_CLASS} .ai-footer-link,
+        body.${BODY_CLASS} .ai-footer-link-floating,
+        body.${BODY_CLASS} .ai-notice-banner,
+        body.${BODY_CLASS} .ai-notice,
         body.${BODY_CLASS} .ki-hinweis-pill,
         body.${BODY_CLASS} [class*="ki-hinweis"],
         body.${BODY_CLASS} [class*="zur-bubble"] {
@@ -94,53 +95,33 @@
         return /^\/group-coaching\/\d+/.test(location.pathname);
     }
 
-    /**
-     * BubbleAgent.checkRoute aktiv überschreiben — die /group-coaching/{id}
-     * Route soll als "isHidden" gelten, sodass die Bubble destroyed wird.
-     */
     function patchBubbleAgent() {
         if (typeof BubbleAgent === 'undefined' || BubbleAgent._gcRoomPatched) return;
         BubbleAgent._gcRoomPatched = true;
-
         const _origCheckRoute = BubbleAgent.checkRoute.bind(BubbleAgent);
         BubbleAgent.checkRoute = async function() {
-            if (isCoachingRoom()) {
-                this.destroy();
-                return;
-            }
+            if (isCoachingRoom()) { this.destroy(); return; }
             return _origCheckRoute();
         };
     }
 
-    /**
-     * AgentBubble (v1.x von member-agent-bubble.js) auch patchen
-     */
-    function patchAgentBubble() {
-        if (typeof AgentBubble === 'undefined' || AgentBubble._gcRoomPatched) return;
-        AgentBubble._gcRoomPatched = true;
-    }
-
-    /**
-     * Beim Betreten der Coaching-Raum-Seite alle existierenden Bubble-DOM-Nodes
-     * sofort entfernen (für den Fall dass sie schon existieren).
-     */
     function killBubbles() {
         const ids = [
             'gl-agent-bubble-wrap',
             'ba-feature-wrap',
             'ba-back-btn',
             'ba-feat-circle',
+            'gl-ai-footer-link',
             'member-agent-bubble',
             'agent-bubble',
         ];
         ids.forEach(id => document.getElementById(id)?.remove());
 
-        if (typeof BubbleAgent !== 'undefined') {
-            try { BubbleAgent.destroy(); } catch(_) {}
-        }
-        if (typeof AgentBubble !== 'undefined') {
-            try { AgentBubble.destroy(); } catch(_) {}
-        }
+        // Klassen-basierte Cleanup
+        document.querySelectorAll('.ai-footer-link-floating, .ai-notice-banner').forEach(el => el.remove());
+
+        if (typeof BubbleAgent !== 'undefined') { try { BubbleAgent.destroy(); } catch(_) {} }
+        if (typeof AgentBubble !== 'undefined') { try { AgentBubble.destroy(); } catch(_) {} }
     }
 
     function applyState() {
@@ -152,29 +133,20 @@
         }
     }
 
-    function tryPatchAgents() {
-        patchBubbleAgent();
-        patchAgentBubble();
-    }
-
     injectCss();
     applyState();
-    tryPatchAgents();
+    patchBubbleAgent();
 
-    // BubbleAgent kann später geladen werden — mehrfach versuchen
-    [50, 200, 600, 1500, 3000].forEach(t => setTimeout(tryPatchAgents, t));
+    [50, 200, 600, 1500, 3000].forEach(t => setTimeout(patchBubbleAgent, t));
 
     if (typeof Router !== 'undefined' && Router.afterEach) {
         Router.afterEach(applyState);
     }
     window.addEventListener('popstate', applyState);
 
-    // Periodischer Bubble-Killer auf Coaching-Page (falls trotzdem rendert)
-    setInterval(() => {
-        if (isCoachingRoom()) killBubbles();
-    }, 1000);
+    // member-ai-disclaimer.js läuft alle 2.5s und re-injected die Pille → wir killen alle 1s
+    setInterval(() => { if (isCoachingRoom()) killBubbles(); }, 1000);
 
-    // Pfad-Polling
     let lastPath = location.pathname;
     setInterval(() => {
         if (location.pathname !== lastPath) {
@@ -183,5 +155,5 @@
         }
     }, 500);
 
-    console.log('[gc-room-fullscreen] v1.1 ready');
+    console.log('[gc-room-fullscreen] v1.2 ready');
 })();
