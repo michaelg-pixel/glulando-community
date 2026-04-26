@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando.de — Member Digistore24 Webhook Controller v3.2
+ * glulando.de — Member Digistore24 Webhook Controller v3.3
+ * v3.3: handleRefund triggert RefundDisputeService::disputeAdminProductRefund
+ *       am Anfang (vor Revoke-Logik) fuer automatische §356 Abs. 5 BGB
+ *       Einspruchs-Mail an Admin-Owner (TO) + Digistore24-Support (BCC).
+ *       Das funktioniert fuer ALLE Admin-Produkt-Typen (Kurs, Credit-Paket,
+ *       Booking, Learning Path) - der Service sammelt verfuegbare Beweise.
  * v3.2: + Affiliate-Attribution-Log: URL-Param 'affiliate' UND Email-Fallback
  *        gegen users.referral_digistore_id werden protokolliert. Bei Mismatch
  *        wird eine Warnung geloggt. Rein auditierend — Provisions-Auszahlung
@@ -36,6 +41,7 @@ use Glulando\Services\ProductDeliveryService;
 use Glulando\Services\DigistoreTrackingService;
 use Glulando\Services\LearningPathPaymentHandler;
 use Glulando\Services\EncryptionService;
+use Glulando\Services\RefundDisputeService;
 use Glulando\Helpers\DigistoreCheckoutHelper;
 
 class MemberDigistoreController
@@ -55,7 +61,6 @@ class MemberDigistoreController
         if (!$this->verifyIpn($data, $webappId)) { error_log("[MemberDS24] Ungueltige IPN-Signatur"); Response::error('Ungueltige Signatur.', 403); return; }
 
         // v3.1: PLATFORM-FEATURE-WEICHE (Option A: globale IPN-URL)
-        // Wenn product_id in platform_features.digistore_product_id → an PlatformController delegieren
         $productIdEarly = (string)($data['product_id'] ?? '');
         if ($productIdEarly) {
             $platformCtrl = new PlatformDigistoreController();
@@ -75,8 +80,6 @@ class MemberDigistoreController
 
         error_log("[MemberDS24] Event: {$event}, Product: {$productId}, Email: {$email}, Webapp: {$webappId}" . ($isUpgrade ? ' [UPSELL]' : ''));
 
-        // v3.0: Dedup-Key um product_id erweitert, damit Upsells mit gleicher
-        // order_id aber anderer product_id korrekt durchgehen.
         $dedupKey = "{$event}:{$orderId}:{$productId}";
         if ($orderId) {
             $dup = $this->db->queryOne("SELECT id FROM audit_log WHERE action = 'member_ds24_ipn' AND entity_id = ? AND old_value = ?", [$webappId, $dedupKey]);
@@ -89,9 +92,7 @@ class MemberDigistoreController
             default => error_log("[MemberDS24] Unbehandelter Event: {$event}"),
         };
 
-        // v3.2: Affiliate-Attribution-Log — URL-Param 'affiliate' UND Email-Fallback
-        // gegen users.referral_digistore_id werden protokolliert. Bei Mismatch Warnung.
-        // Rein auditierend — die Provisions-Auszahlung passiert bei Digistore24 selbst.
+        // v3.2: Affiliate-Attribution-Log
         if (in_array($event, ['payment', 'subscription_payment'], true)) {
             $urlAffiliate  = trim((string)($data['affiliate'] ?? ''));
             $emailFallback = DigistoreCheckoutHelper::matchByEmail($email);
@@ -125,12 +126,10 @@ class MemberDigistoreController
 
         $custom = $data['custom'] ?? '';
 
-        // === AI LEARNING PATH (custom=lp_{id}) ===
         if (str_starts_with($custom, 'lp_')) {
             if (LearningPathPaymentHandler::handleDigistorePayment($data, $webappId)) return;
         }
 
-        // === BOOKING CHECKOUT (custom=booking_{id}) ===
         if (str_starts_with($custom, 'booking_')) {
             $bookingId = (int)substr($custom, 8);
             if ($bookingId > 0) {
@@ -140,14 +139,12 @@ class MemberDigistoreController
             }
         }
 
-        // === CREDIT-PAKET PRUEFEN ===
         $creditPkg = $this->db->queryOne(
             "SELECT id, credits, name FROM credit_packages WHERE digistore_product_id = ? AND active = 1 AND (webapp_id = ? OR webapp_id IS NULL) ORDER BY webapp_id DESC LIMIT 1",
             [$productId, $webappId]
         );
         if ($creditPkg) { $this->handleCreditPurchase($creditPkg, $email, $webappId, $orderId, $firstName, $lastName); return; }
 
-        // === TIER-BASIERTER KURSVERKAUF (custom=course_{id}) ===
         $tier = $this->db->queryOne(
             "SELECT id, name, price_eur FROM course_price_tiers WHERE digistore_product_id = ? AND webapp_id = ? AND active = 1",
             [$productId, $webappId]
@@ -166,7 +163,6 @@ class MemberDigistoreController
             error_log("[MemberDS24] Tier-Kauf: Kurs #{$courseId} nicht gefunden fuer Webapp {$webappId}");
         }
 
-        // === DIREKTER KURS-ZUGANG (1:1 Produkt-Mapping) ===
         $course = $this->db->queryOne("SELECT id, title, access_level FROM courses WHERE webapp_id = ? AND digistore_product_id = ? AND status = 'published'", [$webappId, $productId]);
         $mapping = null;
         if (!$course) { $mapping = $this->db->queryOne("SELECT * FROM digistore_product_mappings WHERE webapp_id = ? AND digistore_product_id = ? AND active = 1", [$webappId, $productId]); }
@@ -238,6 +234,16 @@ class MemberDigistoreController
         $orderId = $data['order_id'] ?? '';
         $custom = $data['custom'] ?? '';
         if (empty($email)) return;
+
+        // v3.3: Auto-Dispute am Anfang triggern - sammelt Beweise solange noch nichts revoked ist.
+        // Greift fuer ALLE Admin-Produkt-Typen (Kurs, Credits, Booking, Learning Path).
+        if (!empty($orderId)) {
+            try {
+                (new RefundDisputeService())->disputeAdminProductRefund($orderId, $webappId, $email, $custom, $productId);
+            } catch (\Throwable $e) {
+                error_log('[MemberDS24] Auto-Dispute Fehler: ' . $e->getMessage());
+            }
+        }
 
         if (str_starts_with($custom, 'lp_')) {
             if (LearningPathPaymentHandler::handleDigistorePayment($data, $webappId)) return;
