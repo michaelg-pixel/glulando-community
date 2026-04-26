@@ -1,10 +1,10 @@
 /**
- * admin-gc-media-delete.js v1.1
+ * admin-gc-media-delete.js v1.2
  *
+ * v1.2: HOTFIX — Polling-basiertes Hook-Install (Original-Funktionen werden erst zur Page-Render-Zeit
+ *       definiert, nicht beim Script-Load) + korrigiert showEditForm-Hook (war fälschlich editRoom)
  * v1.1: + "Beitreten"-Button für Admin auf LIVE-Räumen
  * v1.0: Bild + Video Upload + Lösch-Button für ended Räume
- *
- * Mobil-optimiert (single column unter 480px).
  */
 
 (function() {
@@ -13,19 +13,14 @@
         return s ? String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;') : '';
     }
 
-    // ═══ Upload-Handler ═══
+    // ═══ Upload ═══
     async function uploadFile(file, kind) {
-        if (kind === 'image' && file.size > 5 * 1024 * 1024) {
-            Toast.error('Max 5 MB für Bilder'); return null;
-        }
-        if (kind === 'video' && file.size > 50 * 1024 * 1024) {
-            Toast.error('Max 50 MB für Videos — nutze ein kurzes Promo-Video'); return null;
-        }
+        if (kind === 'image' && file.size > 5 * 1024 * 1024) { Toast.error('Max 5 MB für Bilder'); return null; }
+        if (kind === 'video' && file.size > 50 * 1024 * 1024) { Toast.error('Max 50 MB für Videos'); return null; }
 
         const fd = new FormData();
         fd.append('file', file);
         fd.append('purpose', 'coaching');
-
         const endpoint = kind === 'image' ? '/upload/image' : '/upload/media';
         try {
             const res = await fetch(API.base + endpoint, {
@@ -37,15 +32,12 @@
             const data = await res.json();
             if (!res.ok) throw new Error(data.message || 'Upload fehlgeschlagen');
             return data.data?.url || data.url || null;
-        } catch (e) {
-            Toast.error(e.message || 'Upload-Fehler');
-            return null;
-        }
+        } catch (e) { Toast.error(e.message || 'Upload-Fehler'); return null; }
     }
 
-    // ═══ Media-Felder ins Modal injizieren ═══
+    // ═══ Media-Felder ins offene Modal injizieren ═══
     function injectMediaFields(currentRoom) {
-        const body = document.querySelector('.modal-body');
+        const body = document.querySelector('#gc-modal .modal-body, .modal-body');
         if (!body || body.querySelector('#gc-media-section')) return;
 
         const thumb = currentRoom?.thumbnail_url || '';
@@ -64,7 +56,7 @@
                     </div>
                     <input type="hidden" id="gc-thumbnail-url" value="${escH(thumb)}">
                     <input type="file" id="gc-thumb-file" accept="image/*" style="display:none">
-                    ${thumb ? '<button type="button" class="btn btn-ghost btn-sm" id="gc-thumb-remove" style="margin-top:6px;font-size:12px">✕ Bild entfernen</button>' : ''}
+                    ${thumb ? '<button type="button" class="btn btn-ghost btn-sm" id="gc-thumb-remove" style="margin-top:6px;font-size:12px">✕ entfernen</button>' : ''}
                 </div>
                 <div>
                     <label class="text-sm font-semibold" style="display:block;margin-bottom:6px">Promo-Video <span class="text-muted">(optional)</span></label>
@@ -73,15 +65,15 @@
                     </div>
                     <input type="hidden" id="gc-evergreen-video-url" value="${escH(video)}">
                     <input type="file" id="gc-video-file" accept="video/*" style="display:none">
-                    ${video ? '<button type="button" class="btn btn-ghost btn-sm" id="gc-video-remove" style="margin-top:6px;font-size:12px">✕ Video entfernen</button>' : ''}
+                    ${video ? '<button type="button" class="btn btn-ghost btn-sm" id="gc-video-remove" style="margin-top:6px;font-size:12px">✕ entfernen</button>' : ''}
                 </div>
             </div>
-            <style>@media (max-width: 480px) { #gc-media-section .gc-media-grid { grid-template-columns: 1fr !important; } }</style>
+            <style>@media(max-width:480px){#gc-media-section .gc-media-grid{grid-template-columns:1fr !important}}</style>
         </div>`;
 
-        const allHrs = body.querySelectorAll('hr');
-        const target = allHrs.length > 0 ? allHrs[0] : body.querySelector('h3');
-        if (target) target.insertAdjacentHTML('beforebegin', html);
+        // Vor dem ersten <hr> einfügen, sonst am Ende des Body
+        const firstHr = body.querySelector('hr');
+        if (firstHr) firstHr.insertAdjacentHTML('beforebegin', html);
         else body.insertAdjacentHTML('beforeend', html);
 
         bindMediaHandlers();
@@ -100,12 +92,10 @@
                 thumbBox.innerHTML = '<div class="spinner"></div>';
                 const url = await uploadFile(f, 'image');
                 if (url) { thumbUrl.value = url; thumbBox.innerHTML = `<img src="${escH(url)}" style="width:100%;height:100%;object-fit:cover">`; Toast.success('Bild hochgeladen'); }
-                else { thumbBox.innerHTML = '<span class="text-sm text-muted">Bild auswählen</span>'; }
+                else thumbBox.innerHTML = '<span class="text-sm text-muted">Bild auswählen</span>';
             };
         }
-        if (thumbRm) {
-            thumbRm.onclick = () => { thumbUrl.value = ''; thumbBox.innerHTML = '<span class="text-sm text-muted">Bild auswählen</span>'; thumbRm.remove(); };
-        }
+        if (thumbRm) thumbRm.onclick = () => { thumbUrl.value = ''; thumbBox.innerHTML = '<span class="text-sm text-muted">Bild auswählen</span>'; thumbRm.remove(); };
 
         const vidBox = document.getElementById('gc-video-preview');
         const vidInp = document.getElementById('gc-video-file');
@@ -119,74 +109,13 @@
                 vidBox.innerHTML = '<div class="spinner"></div>';
                 const url = await uploadFile(f, 'video');
                 if (url) { vidUrl.value = url; vidBox.innerHTML = `<video src="${escH(url)}" style="width:100%;height:100%;object-fit:cover" muted></video>`; Toast.success('Video hochgeladen'); }
-                else { vidBox.innerHTML = '<span class="text-sm text-muted">Video auswählen</span>'; }
+                else vidBox.innerHTML = '<span class="text-sm text-muted">Video auswählen</span>';
             };
         }
-        if (vidRm) {
-            vidRm.onclick = () => { vidUrl.value = ''; vidBox.innerHTML = '<span class="text-sm text-muted">Video auswählen</span>'; vidRm.remove(); };
-        }
+        if (vidRm) vidRm.onclick = () => { vidUrl.value = ''; vidBox.innerHTML = '<span class="text-sm text-muted">Video auswählen</span>'; vidRm.remove(); };
     }
 
-    // ═══ saveRoom erweitern: Media-Felder mitsenden ═══
-    const _origSaveRoom = window.saveRoom;
-    if (typeof _origSaveRoom === 'function') {
-        window.saveRoom = async function(existingId) {
-            const tu = document.getElementById('gc-thumbnail-url')?.value || null;
-            const vu = document.getElementById('gc-evergreen-video-url')?.value || null;
-            const titleEl = document.getElementById('gc-title');
-            if (!titleEl || !titleEl.value.trim()) { Toast.error('Titel ist erforderlich'); return; }
-
-            await _origSaveRoom(existingId);
-
-            if (existingId && (tu !== null || vu !== null)) {
-                try {
-                    await API.patch('/admin/group-coaching/' + existingId, {
-                        thumbnail_url: tu,
-                        evergreen_video_url: vu,
-                        evergreen_enabled: vu ? 1 : 0
-                    });
-                } catch (e) {}
-            } else if (!existingId && (tu || vu)) {
-                try {
-                    const list = await API.get('/admin/group-coaching');
-                    const newest = list?.rooms?.[0];
-                    if (newest && newest.id && newest.title === titleEl.value.trim()) {
-                        await API.patch('/admin/group-coaching/' + newest.id, {
-                            thumbnail_url: tu,
-                            evergreen_video_url: vu,
-                            evergreen_enabled: vu ? 1 : 0
-                        });
-                        if (typeof loadRooms === 'function') loadRooms();
-                    }
-                } catch (e) {}
-            }
-        };
-    }
-
-    // ═══ Modal-Open hooks ═══
-    const _origShowCreateForm = window.showCreateForm;
-    if (typeof _origShowCreateForm === 'function') {
-        window.showCreateForm = async function() {
-            await _origShowCreateForm.apply(this, arguments);
-            setTimeout(() => injectMediaFields(null), 80);
-        };
-    }
-
-    const _origEditRoom = window.editRoom;
-    if (typeof _origEditRoom === 'function') {
-        window.editRoom = async function(roomId) {
-            await _origEditRoom.apply(this, arguments);
-            try {
-                const list = await API.get('/admin/group-coaching');
-                const r = (list?.rooms || []).find(x => x.id == roomId);
-                setTimeout(() => injectMediaFields(r), 80);
-            } catch (e) {
-                setTimeout(() => injectMediaFields(null), 80);
-            }
-        };
-    }
-
-    // ═══ DELETE-Funktion ═══
+    // ═══ Admin-Lösch- + Beitreten-Funktionen (global verfügbar) ═══
     window.deleteCoachingRoom = async function(roomId, title) {
         if (!confirm(`Raum "${title || '#' + roomId}" wirklich löschen?\n\nAlle Nachrichten, Teilnehmer und der Community-Post werden mit gelöscht.`)) return;
         try {
@@ -194,52 +123,115 @@
             Toast.success('Raum gelöscht');
             if (typeof loadRooms === 'function') loadRooms();
             else location.reload();
-        } catch (e) {
-            Toast.error(e.message || 'Löschen fehlgeschlagen');
-        }
+        } catch (e) { Toast.error(e.message || 'Löschen fehlgeschlagen'); }
     };
 
-    // ═══ "Beitreten"-Button für Admin bei LIVE-Räumen ═══
-    window.adminJoinRoom = function(roomId) {
-        Router.navigate('/group-coaching/' + roomId);
-    };
+    window.adminJoinRoom = function(roomId) { Router.navigate('/group-coaching/' + roomId); };
 
+    // ═══ ★ v1.2: MutationObserver auf #gc-modal — injiziert Felder wenn Modal offen ist ═══
+    function watchModal() {
+        const modal = document.getElementById('gc-modal');
+        if (!modal) return;
+        if (modal._gcMediaWatched) return;
+        modal._gcMediaWatched = true;
+
+        const mo = new MutationObserver(() => {
+            // Modal offen wenn class enthält 'modal-backdrop' OHNE 'hidden'
+            const open = modal.className.includes('modal-backdrop') && !modal.className.includes('hidden');
+            if (!open) return;
+            // Nur wenn ein Coaching-Raum-Form offen ist (Title-Feld vorhanden)
+            if (!modal.querySelector('#gc-title')) return;
+            // Schon injiziert?
+            if (modal.querySelector('#gc-media-section')) return;
+
+            // Raum-ID aus Save-Button ermitteln (für Edit-Mode → Daten laden)
+            const saveBtn = modal.querySelector('.modal-footer button.btn-primary');
+            const onclick = saveBtn?.getAttribute('onclick') || '';
+            const m = onclick.match(/saveRoom\((\d+)\)/);
+            const roomId = m ? parseInt(m[1]) : null;
+
+            if (roomId) {
+                // Edit-Mode: Raum-Daten holen
+                API.get('/admin/group-coaching').then(list => {
+                    const r = (list?.rooms || []).find(x => x.id === roomId);
+                    injectMediaFields(r);
+                }).catch(() => injectMediaFields(null));
+            } else {
+                injectMediaFields(null);
+            }
+        });
+        mo.observe(modal, { attributes: true, attributeFilter: ['class'], childList: true, subtree: true });
+    }
+
+    // ═══ saveRoom-Hook via Click-Interception auf Speichern-Button ═══
+    function watchSaveButton() {
+        document.body.addEventListener('click', async function(e) {
+            const btn = e.target.closest('#gc-modal .modal-footer button.btn-primary');
+            if (!btn) return;
+            // Sammle Media-Felder
+            const tu = document.getElementById('gc-thumbnail-url')?.value || null;
+            const vu = document.getElementById('gc-evergreen-video-url')?.value || null;
+            if (!tu && !vu) return; // Keine Media → kein extra PATCH nötig
+
+            const onclick = btn.getAttribute('onclick') || '';
+            const m = onclick.match(/saveRoom\((\d+|null)\)/);
+            const existingId = m && m[1] !== 'null' ? parseInt(m[1]) : null;
+            const titleVal = document.getElementById('gc-title')?.value?.trim();
+
+            // Warte bis Original saveRoom durchgelaufen ist + Liste neu geladen
+            setTimeout(async () => {
+                try {
+                    let targetId = existingId;
+                    if (!targetId && titleVal) {
+                        const list = await API.get('/admin/group-coaching');
+                        const newest = list?.rooms?.[0];
+                        if (newest && newest.title === titleVal) targetId = newest.id;
+                    }
+                    if (targetId) {
+                        await API.patch('/admin/group-coaching/' + targetId, {
+                            thumbnail_url: tu,
+                            evergreen_video_url: vu,
+                            evergreen_enabled: vu ? 1 : 0
+                        });
+                        if (typeof loadRooms === 'function') loadRooms();
+                    }
+                } catch (err) {}
+            }, 800);
+        }, true);
+    }
+
+    // ═══ Admin-Buttons (Beitreten + Löschen) injizieren ═══
     function injectAdminButtons() {
-        // LIVE-Räume: Beitreten-Button ergänzen (neben "Moderieren" / "Beenden")
         document.querySelectorAll('button').forEach(b => {
             if (b.dataset.gcAdminInjected) return;
             const txt = (b.textContent || '').trim();
             if (txt !== 'Moderieren') return;
-
-            // Raum-ID aus onclick extrahieren
             const onclick = b.getAttribute('onclick') || '';
-            const m = onclick.match(/(\d+)/);
+            const m = onclick.match(/openModeration\((\d+)\)/);
             if (!m) return;
             const roomId = m[1];
 
             const joinBtn = document.createElement('button');
             joinBtn.className = b.className;
-            joinBtn.style.cssText = (b.getAttribute('style') || '') + ';background:linear-gradient(135deg,#10B981,#059669);color:#fff;margin-left:6px';
+            joinBtn.style.cssText = 'background:linear-gradient(135deg,#10B981,#059669);color:#fff;border:0;padding:6px 12px;border-radius:8px;font-size:13px;cursor:pointer;margin-right:6px';
             joinBtn.innerHTML = '🚪 Beitreten';
             joinBtn.onclick = (e) => { e.preventDefault(); e.stopPropagation(); adminJoinRoom(roomId); };
             b.parentNode.insertBefore(joinBtn, b);
             b.dataset.gcAdminInjected = '1';
         });
 
-        // Lösch-Buttons bei Archivieren-Buttons
         document.querySelectorAll('button').forEach(b => {
             const txt = (b.textContent || '').trim();
             if (txt !== 'Archivieren') return;
             if (b.dataset.gcDelInjected) return;
-
             const onclick = b.getAttribute('onclick') || '';
-            const m = onclick.match(/(\d+)/);
+            const m = onclick.match(/setRoomStatus\((\d+),/);
             if (!m) return;
             const roomId = m[1];
 
             const delBtn = document.createElement('button');
             delBtn.className = b.className;
-            delBtn.style.cssText = (b.getAttribute('style') || '') + ';color:#DC2626;margin-left:6px';
+            delBtn.style.cssText = 'color:#DC2626;border:1px solid #DC2626;background:transparent;padding:6px 12px;border-radius:8px;font-size:13px;cursor:pointer;margin-left:6px';
             delBtn.innerHTML = '🗑️ Löschen';
             delBtn.onclick = (e) => { e.preventDefault(); e.stopPropagation(); deleteCoachingRoom(roomId, ''); };
             b.parentNode.insertBefore(delBtn, b.nextSibling);
@@ -247,19 +239,35 @@
         });
     }
 
-    const obs = new MutationObserver(() => {
+    // ═══ Setup: Polling + MutationObserver auf body ═══
+    function setup() {
+        watchModal();
+        watchSaveButton();
+        injectAdminButtons();
+    }
+
+    // Bei jeder DOM-Änderung im body neu prüfen (Modal könnte erst dann existieren)
+    const bodyObs = new MutationObserver(() => {
         if (location.pathname.includes('/admin/group-coaching')) {
+            watchModal();
             injectAdminButtons();
         }
     });
-    obs.observe(document.body, { childList: true, subtree: true });
+    if (document.body) bodyObs.observe(document.body, { childList: true, subtree: true });
 
+    // Initial-Setup nach DOM-Load
+    if (document.readyState !== 'loading') setTimeout(setup, 500);
+    else document.addEventListener('DOMContentLoaded', () => setTimeout(setup, 500));
+
+    // Bei Route-Wechsel
     if (typeof Router !== 'undefined' && Router.afterEach) {
         Router.afterEach(() => {
             if (location.pathname.includes('/admin/group-coaching')) {
-                setTimeout(injectAdminButtons, 400);
+                setTimeout(setup, 400);
             }
         });
     }
+
+    console.log('[GC Media+Delete] v1.2 ready');
 
 })();
