@@ -1,9 +1,9 @@
 <?php
 /**
- * GroupCoachingMeetingController v1.0
- * 
- * Liefert Meeting-Daten (Video/Evergreen) + RSVP-Funktionen.
- * Behebt 404-Fehler bei /group-coaching/{id}/meeting (weiße Seite beim Raum-Eintritt).
+ * GroupCoachingMeetingController v1.1
+ *
+ * v1.1: rsvpStatus liefert thumbnail_url + evergreen_video_url für Community-Card
+ * v1.0: Meeting-Daten + RSVP-Funktionen
  */
 
 namespace Glulando\Controllers;
@@ -53,7 +53,7 @@ class GroupCoachingMeetingController
         ]);
     }
 
-    /** GET /group-coaching/{id}/rsvp-status → Anmelde-Status + Counter */
+    /** GET /group-coaching/{id}/rsvp-status → Status + Counter + Media */
     public function rsvpStatus(array $params = []): void
     {
         $user   = $this->auth();
@@ -61,7 +61,8 @@ class GroupCoachingMeetingController
         $roomId = (int)($params['id'] ?? 0);
 
         $room = $this->db->queryOne(
-            "SELECT id, status, max_participants, scheduled_at, title
+            "SELECT id, status, max_participants, scheduled_at, title,
+                    thumbnail_url, evergreen_video_url, evergreen_video_thumbnail
              FROM group_coaching_rooms
              WHERE id = ? AND webapp_id = ?",
             [$roomId, $webapp->id]
@@ -80,12 +81,15 @@ class GroupCoachingMeetingController
         );
 
         Response::success([
-            'room_status'       => $room->status,
-            'room_title'        => $room->title,
-            'scheduled_at'      => $room->scheduled_at,
-            'max_participants'  => (int)$room->max_participants,
-            'participant_count' => (int)($cnt->c ?? 0),
-            'registered'        => (bool)$reg,
+            'room_status'              => $room->status,
+            'room_title'               => $room->title,
+            'scheduled_at'             => $room->scheduled_at,
+            'max_participants'         => (int)$room->max_participants,
+            'participant_count'        => (int)($cnt->c ?? 0),
+            'registered'               => (bool)$reg,
+            'thumbnail_url'            => $room->thumbnail_url,
+            'evergreen_video_url'      => $room->evergreen_video_url,
+            'evergreen_video_thumbnail'=> $room->evergreen_video_thumbnail,
         ]);
     }
 
