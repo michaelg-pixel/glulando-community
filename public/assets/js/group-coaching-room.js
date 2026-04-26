@@ -1,12 +1,14 @@
 /**
  * PageGroupCoachingRoom.js
- * 
+ *
  * Live-Coaching-Raum für Members
  * Features: Chat mit KI-Agent, Voice-Ausgabe, Hand-heben, Teilnehmer-Liste
- * 
+ *
  * Routen:
  * - /group-coaching         → PageGroupCoachingList (Raumliste)
  * - /group-coaching/:id     → PageGroupCoachingRoom (Live-Raum)
+ *
+ * v1.1: + el als 2. Parameter (Container vom Router) + null-safe Container-Lookup
  */
 
 // ═══════════════════════════════════════════════════
@@ -75,7 +77,7 @@ async function PageGroupCoachingList(_, el) {
 // MEMBER: Live-Coaching-Raum
 // ═══════════════════════════════════════════════════
 
-function PageGroupCoachingRoom(params) {
+function PageGroupCoachingRoom(params, el) {
     const roomId = params.id;
     let room = null;
     let messages = [];
@@ -85,7 +87,14 @@ function PageGroupCoachingRoom(params) {
     let isHandRaised = false;
     let isSending = false;
 
-    const container = document.getElementById('app-content');
+    // ★ v1.1: el als Hauptquelle, mit Fallbacks für ältere Routen-Wrapper
+    const container = el
+        || document.getElementById('app-content')
+        || document.querySelector('.page-content')
+        || document.querySelector('main')
+        || document.body;
+    if (!container) { console.error('[gc-room] kein Container gefunden'); return; }
+
     container.innerHTML = '<div class="gc-room" id="gc-room"><div class="gc-room__loading"><div class="spinner"></div><p>Coaching-Raum wird geladen...</p></div></div>';
 
     joinRoom();
