@@ -1,10 +1,9 @@
 /**
- * glulando.de — GC Video Room v2.5
+ * glulando.de — GC Video Room v2.6
  *
- * v2.5: + 16:9 aspect-ratio im Player (kein Letterbox mehr) + Cover-Bild als Poster
- * v2.4: + Smart-URL-Detection — Vimeo/YouTube als iframe, MP4-URLs als <video>
- * v2.3: Container als 2. Param vom Router + null-checks
- * v2.2: Robustes Defer-Wrapping
+ * v2.6: Auch ohne Video → unser Layout (nur Chat in voller Breite, kein Fallback auf alte UI)
+ * v2.5: 16:9 aspect-ratio im Player
+ * v2.4: Smart-URL-Detection
  */
 
 (function() {
@@ -23,6 +22,10 @@
         .gc-video-stage iframe,.gc-video-stage video{width:100%;height:auto;aspect-ratio:16/9;max-height:100%;max-width:100%;object-fit:contain;}
         .gc-chat-panel{width:35%;border-left:1px solid var(--border);}
     }
+    /* Chat-only Mode (kein Video): Chat füllt komplett */
+    .gc-video-layout.gc-chat-only .gc-video-stage { display:none; }
+    .gc-video-layout.gc-chat-only .gc-chat-panel { width:100%;border-left:0;max-width:900px;margin:0 auto; }
+
     .gc-video-layout.gc-video-fullscreen .gc-video-stage { position:fixed;top:0;left:0;width:100%;height:100%;z-index:9999;max-height:none;aspect-ratio:auto; }
     .gc-video-layout.gc-video-fullscreen .gc-video-stage iframe,.gc-video-layout.gc-video-fullscreen .gc-video-stage video{height:100%;aspect-ratio:auto;}
     .gc-video-layout.gc-video-fullscreen .gc-chat-panel { display:none; }
@@ -34,17 +37,6 @@
     `;
     document.head.appendChild(style);
 
-    let _origRoom = null;
-    function captureOriginal() {
-        if (_origRoom) return true;
-        const cur = window.PageGroupCoachingRoom;
-        if (cur && cur !== wrappedPage && cur._isGcVideoWrap !== true) {
-            _origRoom = cur;
-            return true;
-        }
-        return false;
-    }
-
     function findContainer(el) {
         return el || document.getElementById('app-content') || document.getElementById('app')
             || document.querySelector('.page-content') || document.querySelector('main') || document.body;
@@ -53,40 +45,21 @@
     function buildVideoEmbed(url, posterUrl) {
         if (!url) return '';
         const u = String(url).trim();
-
-        // Vimeo
         const vimeoMatch = u.match(/vimeo\.com\/(?:video\/)?(\d+)/) || u.match(/player\.vimeo\.com\/video\/(\d+)/);
         if (vimeoMatch) {
-            const id = vimeoMatch[1];
-            return `<iframe src="https://player.vimeo.com/video/${id}?autoplay=1&playsinline=1"
-                allow="autoplay;fullscreen;picture-in-picture" allowfullscreen
-                style="width:100%;height:100%;border:0;background:#000"></iframe>`;
+            return `<iframe src="https://player.vimeo.com/video/${vimeoMatch[1]}?autoplay=1&playsinline=1" allow="autoplay;fullscreen;picture-in-picture" allowfullscreen style="width:100%;height:100%;border:0;background:#000"></iframe>`;
         }
-
-        // YouTube
         const ytMatch = u.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/|youtube\.com\/embed\/)([\w-]{11})/);
         if (ytMatch) {
-            const id = ytMatch[1];
-            return `<iframe src="https://www.youtube.com/embed/${id}?autoplay=1&playsinline=1&rel=0"
-                allow="autoplay;encrypted-media;fullscreen;picture-in-picture" allowfullscreen
-                style="width:100%;height:100%;border:0;background:#000"></iframe>`;
+            return `<iframe src="https://www.youtube.com/embed/${ytMatch[1]}?autoplay=1&playsinline=1&rel=0" allow="autoplay;encrypted-media;fullscreen;picture-in-picture" allowfullscreen style="width:100%;height:100%;border:0;background:#000"></iframe>`;
         }
-
-        // Default: HTML5 <video> (MP4, MOV, WEBM, etc.)
-        return `<video src="${esc(u)}" controls autoplay playsinline
-            ${posterUrl ? 'poster="' + esc(posterUrl) + '"' : ''}
-            style="width:100%;height:100%;background:#000;"></video>`;
+        return `<video src="${esc(u)}" controls autoplay playsinline ${posterUrl ? 'poster="' + esc(posterUrl) + '"' : ''} style="width:100%;height:100%;background:#000;"></video>`;
     }
 
     const wrappedPage = async function(params, el) {
         const roomId = params.id;
-        captureOriginal();
-
         const container = findContainer(el);
-        if (!container) {
-            if (_origRoom) return _origRoom(params, el);
-            return;
-        }
+        if (!container) return;
 
         container.innerHTML = '<div class="gc-room-loading"><div class="spinner"></div><p>Coaching-Raum wird geladen...</p></div>';
 
@@ -95,23 +68,14 @@
 
         const hasVideo = meetingData && meetingData.video_enabled;
         const isEvergreen = meetingData && meetingData.evergreen_enabled && meetingData.evergreen_video_url;
-
-        if (!hasVideo && !isEvergreen) {
-            if (_origRoom) return _origRoom(params, el);
-            for (let i = 0; i < 30; i++) {
-                await new Promise(r => setTimeout(r, 100));
-                if (captureOriginal()) return _origRoom(params, el);
-            }
-            container.innerHTML = '<div class="gc-room-loading"><p>Raum-Modul nicht geladen. Bitte Seite neu laden (Strg+F5).</p></div>';
-            return;
-        }
+        const isChatOnly = !hasVideo && !isEvergreen;
 
         const displayName = encodeURIComponent(State.user?.first_name || State.user?.name || 'Teilnehmer');
 
-        let videoHtml;
+        let videoHtml = '';
         if (isEvergreen) {
             videoHtml = buildVideoEmbed(meetingData.evergreen_video_url, meetingData.evergreen_video_thumbnail);
-        } else {
+        } else if (hasVideo) {
             const jitsiRoom = meetingData.video_room_name || ('glulando-gc-' + roomId);
             videoHtml = `<iframe id="gc-jitsi-frame" allow="camera;microphone;display-capture;autoplay;fullscreen"
                 src="https://meet.jit.si/${jitsiRoom}#userInfo.displayName=%22${displayName}%22&config.prejoinPageEnabled=false&config.startWithAudioMuted=true&config.toolbarButtons=%5B%22microphone%22%2C%22camera%22%2C%22desktop%22%2C%22fullscreen%22%2C%22hangup%22%5D&interfaceConfig.SHOW_JITSI_WATERMARK=false&interfaceConfig.TOOLBAR_ALWAYS_VISIBLE=true"
@@ -120,13 +84,15 @@
 
         const noteText = isEvergreen
             ? '\uD83C\uDFA5 Video-Coaching \u2014 stelle Fragen im Chat, die KI antwortet!'
-            : '\uD83E\uDDE0 KI-Coach h\u00f6rt mit \u2014 stelle Fragen im Chat';
+            : (hasVideo
+                ? '\uD83E\uDDE0 KI-Coach h\u00f6rt mit \u2014 stelle Fragen im Chat'
+                : '\uD83D\uDCAC Live-Chat \u2014 stelle Fragen, die KI antwortet!');
 
         const renderTarget = findContainer(el);
         if (!renderTarget) return;
 
-        renderTarget.innerHTML = `
-        <div class="gc-video-layout" id="gc-video-layout">
+        const layoutClass = isChatOnly ? 'gc-video-layout gc-chat-only' : 'gc-video-layout';
+        const stageHtml = isChatOnly ? '' : `
             <div class="gc-video-stage" id="gc-video-panel">
                 ${videoHtml}
                 <div class="gc-video-controls">
@@ -134,7 +100,11 @@
                     <button onclick="toggleVideoSize('chat')" title="Chat-Fokus">\uD83D\uDCAC</button>
                     <button onclick="toggleVideoSize('normal')" title="Normal">\u25A3</button>
                 </div>
-            </div>
+            </div>`;
+
+        renderTarget.innerHTML = `
+        <div class="${layoutClass}" id="gc-video-layout">
+            ${stageHtml}
             <div class="gc-chat-panel" id="gc-chat-panel">
                 <div class="gc-ki-note">${noteText}</div>
                 <div id="gc-chat-inner" style="flex:1;display:flex;flex-direction:column;overflow:hidden"></div>
@@ -227,7 +197,6 @@
     function esc(s) { if (!s) return ''; const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
 
     function applyWrap() {
-        captureOriginal();
         window.PageGroupCoachingRoom = wrappedPage;
         if (typeof Router !== 'undefined' && Router.add) {
             Router.add('/group-coaching/:id', wrappedPage, { auth: true });
@@ -246,5 +215,5 @@
         });
     }
 
-    console.log('[gc-video-room] v2.5 ready');
+    console.log('[gc-video-room] v2.6 ready');
 })();
