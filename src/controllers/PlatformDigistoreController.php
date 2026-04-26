@@ -1,13 +1,16 @@
 <?php
 /**
- * glulando.de - Platform Digistore24 Webhook v1.7
+ * glulando.de - Platform Digistore24 Webhook v1.8
+ *
+ * v1.8: handleRefund ruft RefundDisputeService::disputePlatformRefund
+ *       fuer automatische §356 Abs. 5 BGB Einspruchs-Mail an Michael
+ *       (TO) + Digistore24-Support (BCC) bei jedem Refund-IPN.
  *
  * v1.7: HTML-Mail-Logik nach PlatformPurchaseMailService ausgelagert.
  *       + Pending-Mail wird jetzt direkt nach IPN-Eingang gesendet
  *         ("Kauf erhalten, Account einrichten") - bisher fehlte das.
  *       + Upsell-Mail (sofortige Aktivierung bei bestehendem Admin)
  *         nutzt jetzt MailService::sendActivationConfirmed (§356).
- *       Bisherige private sendConfirmationMail entfernt (Logik im Service).
  *
  * v1.6: Bugfixes nach Bug-Check:
  *       (A) handlePayment akzeptiert jetzt auch role='superadmin' als Owner-User.
@@ -28,6 +31,7 @@ use Glulando\Core\Database;
 use Glulando\Core\Response;
 use Glulando\Services\FeatureService;
 use Glulando\Services\PlatformPurchaseMailService;
+use Glulando\Services\RefundDisputeService;
 use Glulando\Services\EncryptionService;
 
 class PlatformDigistoreController
@@ -78,12 +82,10 @@ class PlatformDigistoreController
     private function processEvent(array $data): array
     {
         $event     = $data['event']      ?? '';
-        // v1.6 (B): durchgaengig lowercase, sonst Mismatch zu signupAdmin pending_email lookup
         $email     = strtolower(trim($data['email'] ?? ''));
         $productId = (string)($data['product_id'] ?? '');
         $orderId   = (string)($data['order_id']   ?? '');
 
-        // v1.6 (B): normalisierte Email zurueck in $data, damit nachgelagerte Methoden konsistent sind
         if ($email !== '') $data['email'] = $email;
 
         error_log("[PlatformDS24] Event: {$event}, Product: {$productId}, Email: {$email}, Order: {$orderId}");
@@ -116,7 +118,6 @@ class PlatformDigistoreController
 
     private function handlePayment(array $data): array
     {
-        // v1.6 (B): lowercase als Doppelsicherung falls handlePayment direkt aufgerufen wird
         $email     = strtolower(trim($data['email']     ?? ''));
         $productId = (string)($data['product_id'] ?? '');
         $orderId   = (string)($data['order_id']   ?? '');
@@ -137,9 +138,6 @@ class PlatformDigistoreController
 
         $isUpgrade = ((string)$feature->digistore_product_id_upgrade === $productId);
 
-        // v1.5 + v1.6 (A): Suche bestehenden Admin-User (oder Superadmin) der eine eigene
-        // Community besitzt (Upsell-Fall). Bestandsmember ohne eigene Admin-Community
-        // gehen zu pending_signup.
         $user = $this->db->queryOne(
             "SELECT u.id, u.tenant_id, u.email, u.first_name, u.last_name, u.active_webapp_id, u.role
              FROM users u
@@ -150,12 +148,10 @@ class PlatformDigistoreController
         );
 
         if (!$user) {
-            // v1.7: Pending-Logging UND Pending-Mail ("Kauf erhalten, Account einrichten")
             $this->logPendingPurchase($email, $productId, $orderId, $amount, $data, $feature);
             return ['status' => 'pending_admin_signup', 'email' => $email];
         }
 
-        // Upsell-Flow: User hat eigene Admin-Webapp -> Feature dort aktivieren
         $webappId = (int)($user->active_webapp_id ?? 0);
         if (!$webappId) {
             $wa = $this->db->queryOne(
@@ -177,7 +173,6 @@ class PlatformDigistoreController
 
             error_log("[PlatformDS24] " . ($isUpgrade ? 'UPGRADE' : 'REGULAR') . " Feature '{$feature->feature_key}' fuer User {$user->id} / Webapp {$webappId} aktiviert (Order: {$orderId})");
 
-            // v1.7: §356-konforme Aktivierungs-Mail via Service
             $this->mailer->sendActivationConfirmed($user, $feature, $orderId, $amount);
 
             return [
@@ -220,13 +215,17 @@ class PlatformDigistoreController
         );
 
         error_log("[PlatformDS24] Refund: Feature '{$purchase->feature_key}' bei Webapp {$purchase->webapp_id} laeuft ab am {$graceEnd}");
+
+        // v1.8: Auto-Dispute mit allen Beweisen an Michael + DS24-Support waehrend der Grace-Period
+        try {
+            (new RefundDisputeService())->disputePlatformRefund($orderId);
+        } catch (\Throwable $e) {
+            error_log('[PlatformDS24] Auto-Dispute Fehler: ' . $e->getMessage());
+        }
+
         return ['status' => 'refunded_with_grace', 'feature' => $purchase->feature_key, 'expires_at' => $graceEnd];
     }
 
-    /**
-     * v1.7: Signatur erweitert um $feature-Object (statt nur featureKey-String),
-     * damit die Pending-Mail den vollen Feature-Kontext (label, icon) hat.
-     */
     private function logPendingPurchase(string $email, string $productId, string $orderId, float $amount, array $raw, object $feature): void
     {
         try {
@@ -239,7 +238,6 @@ class PlatformDigistoreController
             );
             error_log("[PlatformDS24] Pending-Purchase angelegt fuer {$email} (Feature: {$feature->feature_key})");
 
-            // v1.7: Pending-Mail "Kauf erhalten, Account einrichten" (kein §356, da Ausfuehrung wartet)
             $this->mailer->sendPendingActivation($email, $feature, $orderId, $amount);
         } catch (\Throwable $e) {
             error_log('[PlatformDS24] Pending-Log/Mail Fehler: ' . $e->getMessage());
