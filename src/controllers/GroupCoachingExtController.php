@@ -1,10 +1,8 @@
 <?php
 /**
- * GroupCoachingExtController.php
- * 
- * Erweiterungen für Gruppen-Coaching:
- * - Coach kann direkt Nachrichten senden
- * - KI-AutoPilot Steuerung (Welcome, Progress, WrapUp)
+ * GroupCoachingExtController v1.1
+ * v1.1: + adminDelete (Räume vollständig löschen mit Cascade)
+ * v1.0: Direkt-Nachrichten + KI-AutoPilot (Welcome, Progress, WrapUp)
  */
 
 namespace Glulando\Controllers;
@@ -45,7 +43,6 @@ class GroupCoachingExtController
         $svc = new GroupCoachingEnhanceService();
         $msg = $svc->sendCoachMessage($roomId, $user->sub, $content);
 
-        // Optional: KI-Antwort auf Coach-Nachricht generieren
         $aiResponse = null;
         if (!empty($d['trigger_ai']) && $room->ai_enabled) {
             $aiResponse = $svc->autoProgress($roomId, $content);
@@ -58,9 +55,6 @@ class GroupCoachingExtController
     // KI-AUTOPILOT: Session-Steuerung
     // ═══════════════════════════════════════════════════════════
 
-    /**
-     * KI eröffnet die Session mit Begrüßung + Agenda
-     */
     public function adminAutoWelcome(array $params): void
     {
         $user   = $this->auth();
@@ -76,13 +70,10 @@ class GroupCoachingExtController
         $svc = new GroupCoachingEnhanceService();
         $msg = $svc->autoWelcome($roomId);
 
-        if (!$msg) Response::error('KI konnte keine Begr\u00fc\u00dfung generieren', 500);
-        Response::success(['message' => $msg], 'Session er\u00f6ffnet');
+        if (!$msg) Response::error('KI konnte keine Begr\u{00fc}\u{00df}ung generieren', 500);
+        Response::success(['message' => $msg], 'Session er\u{00f6}ffnet');
     }
 
-    /**
-     * KI leitet zum nächsten Thema über
-     */
     public function adminAutoProgress(array $params): void
     {
         $user   = $this->auth();
@@ -100,13 +91,10 @@ class GroupCoachingExtController
         $svc = new GroupCoachingEnhanceService();
         $msg = $svc->autoProgress($roomId, $topic ?: null);
 
-        if (!$msg) Response::error('KI konnte keinen \u00dcbergang generieren', 500);
+        if (!$msg) Response::error('KI konnte keinen \u{00dc}bergang generieren', 500);
         Response::success(['message' => $msg]);
     }
 
-    /**
-     * KI beendet die Session mit Zusammenfassung
-     */
     public function adminAutoWrapUp(array $params): void
     {
         $user   = $this->auth();
@@ -124,6 +112,49 @@ class GroupCoachingExtController
 
         if (!$msg) Response::error('KI konnte keinen Abschluss generieren', 500);
         Response::success(['message' => $msg], 'Session wird abgeschlossen');
+    }
+
+    // ═══════════════════════════════════════════════════════════
+    // ★ v1.1: Raum-Lösch-Funktion (Cascade über alle GC-Tabellen)
+    // ═══════════════════════════════════════════════════════════
+
+    public function adminDelete(array $params = []): void
+    {
+        $user   = $this->auth();
+        $webapp = $this->webapp($user);
+        $roomId = (int)($params['id'] ?? 0);
+
+        $room = $this->db->queryOne(
+            "SELECT id, status, title FROM group_coaching_rooms WHERE id = ? AND webapp_id = ?",
+            [$roomId, $webapp->id]
+        );
+        if (!$room) Response::error('Raum nicht gefunden', 404);
+
+        // Live-Sessions schützen — erst beenden, dann löschen
+        if ($room->status === 'live') {
+            Response::error('Live-Session kann nicht gel\u{00f6}scht werden — bitte erst beenden', 422);
+        }
+
+        // Cascade-Delete über alle abhängigen Tabellen
+        $this->db->execute("DELETE FROM group_coaching_messages       WHERE room_id = ?", [$roomId]);
+        $this->db->execute("DELETE FROM group_coaching_participants   WHERE room_id = ?", [$roomId]);
+        $this->db->execute("DELETE FROM group_coaching_hand_raises    WHERE room_id = ?", [$roomId]);
+        $this->db->execute("DELETE FROM group_coaching_pre_questions  WHERE room_id = ?", [$roomId]);
+        $this->db->execute("DELETE FROM group_coaching_waitlist       WHERE room_id = ?", [$roomId]);
+        $this->db->execute("DELETE FROM group_coaching_reminders      WHERE room_id = ?", [$roomId]);
+        $this->db->execute("DELETE FROM group_coaching_voice_queue    WHERE room_id = ?", [$roomId]);
+        $this->db->execute("DELETE FROM group_coaching_summaries      WHERE room_id = ?", [$roomId]);
+
+        // Optional: Bookings (falls vorhanden)
+        try { $this->db->execute("DELETE FROM group_coaching_bookings WHERE room_id = ?", [$roomId]); } catch (\Throwable $e) {}
+
+        // Verknüpfte Community-Posts
+        $this->db->execute("DELETE FROM posts WHERE webapp_id = ? AND linked_type = 'coaching' AND linked_id = ?", [$webapp->id, $roomId]);
+
+        // Raum selbst
+        $this->db->execute("DELETE FROM group_coaching_rooms WHERE id = ?", [$roomId]);
+
+        Response::success(null, 'Raum gel\u{00f6}scht');
     }
 
     // ═══════════════════════════════════════════════════════════
