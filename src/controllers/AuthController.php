@@ -1,13 +1,16 @@
 <?php
 /**
- * glulando.de — Auth Controller v4.7
+ * glulando.de — Auth Controller v4.8
+ * v4.8: signupAdmin() — Inline pending-Purchase-Aktivierung ersetzt durch
+ *       PendingFeaturePurchaseResolver::resolveForEmail(). Der Resolver
+ *       behandelt 'lifetime_future_upgrades' korrekt via grantLifetime()
+ *       (alle Features fuer Tenant aktivieren) - mein v4.7 Inline-Patch
+ *       hatte das uebersehen und nur ein einzelnes Flag gesetzt.
+ *       Nebenbei: Resolver versendet §356-konforme Aktivierungsmail.
+ *       Der Pre-Check (Pending-Existenz) bleibt unveraendert.
  * v4.7: signupAdmin() — Kaufverifikation: Admin-Signup nur erlaubt wenn ein
  *       pending Digistore-Purchase fuer die E-Mail existiert. Verhindert
  *       dass die Danke-Seiten-URL geteilt und ohne Kauf benutzt wird.
- *       Pending Purchases werden nach Webapp-Erstellung aktiviert
- *       (source='digistore') und auf 'paid' umgestellt. Bestandsmember
- *       koennen sich so eine eigene Admin-Community anlegen ohne dass
- *       ihr Member-Account in Michaels Tenant beruehrt wird.
  * v4.6: + PartnerReferralService Hook nach register() + signupAdmin().
  *       Cookie-freie, permanent verankerte digistore_id-Zuordnung via
  *       $input['ref'] (URL-Param aus /r/{digistore_id}-Redirect).
@@ -49,7 +52,7 @@ use Glulando\Services\ReferralFraudService;
 use Glulando\Services\MemberActivityHooks;
 use Glulando\Services\DoubleOptinService;
 use Glulando\Services\PartnerReferralService;
-use Glulando\Services\FeatureService;
+use Glulando\Services\PendingFeaturePurchaseResolver;
 use Glulando\Helpers\ContractHelper;
 use Glulando\Helpers\AuthCookieHelper;
 
@@ -295,11 +298,11 @@ class AuthController
 
         // v4.7: Kaufverifikation — Admin-Signup nur mit pending Digistore-Purchase erlaubt.
         // Verhindert dass die DS24-Danke-Seiten-URL geteilt und ohne Kauf benutzt wird.
-        $pendingPurchases = $this->db->query(
-            "SELECT id, feature_key, digistore_order_id, digistore_product_id FROM feature_purchases WHERE pending_email = ? AND status = 'pending_signup' ORDER BY purchased_at DESC",
+        $hasPending = $this->db->queryOne(
+            "SELECT id FROM feature_purchases WHERE pending_email = ? AND status = 'pending_signup' LIMIT 1",
             [$email]
         );
-        if (empty($pendingPurchases)) {
+        if (!$hasPending) {
             Response::error("Wir konnten keinen passenden Kauf finden. Bitte schliesse zuerst deinen Kauf bei Digistore24 ab. Falls du gerade eben gekauft hast, warte einen Moment und versuche es erneut.", 403);
         }
 
@@ -339,20 +342,16 @@ class AuthController
             $this->db->insert("INSERT IGNORE INTO feature_flags (webapp_id, feature, enabled, `limit`, source, activated_at) VALUES (?, ?, ?, ?, 'default', NOW())", [$webappId, $d->feature, (int)$d->enabled, $d->limit]);
         }
 
-        // v4.7: Pending Digistore-Purchases jetzt auf der neuen Webapp aktivieren
-        // (ueberschreibt 'default' mit 'digistore' und setzt enabled=1).
-        try {
-            $featureSvc = new FeatureService();
-            foreach ($pendingPurchases as $p) {
-                $featureSvc->setFlag((int)$webappId, $p->feature_key, true, 'digistore', (int)$userId, $p->digistore_order_id);
-                $this->db->execute("UPDATE feature_purchases SET status = 'paid', webapp_id = ?, tenant_id = ?, pending_email = NULL WHERE id = ?", [$webappId, $tenantId, $p->id]);
-            }
-        } catch (\Throwable $e) { error_log("[SignupAdmin] Pending-Purchase Aktivierung: " . $e->getMessage()); }
-
         // v4.2: FIX admin_user_id statt user_id
         $this->db->insert("INSERT INTO audit_log (admin_user_id, action, entity_type, entity_id, new_value, created_at) VALUES (?, 'admin_signup', 'tenant', ?, ?, NOW())", [$userId, $tenantId, json_encode(['subdomain' => $subdomain, 'plan' => $plan])]);
         try { ContractHelper::createSignupContracts($tenantId, $userId); } catch (\Exception $e) { error_log("Contract creation failed: " . $e->getMessage()); }
         try { (new MailService())->sendWelcome($email, $firstName ?: $name, $signupCredits, $webappId); } catch (\Exception $e) {}
+
+        // v4.8: Pending Digistore-Purchases einloesen + §356-konforme Aktivierungs-Mail.
+        // Resolver behandelt 'lifetime_future_upgrades' korrekt via grantLifetime() und
+        // versendet pro aktiviertem Feature eine §356 Abs. 5 BGB konforme Mail.
+        try { PendingFeaturePurchaseResolver::resolveForEmail($email); } catch (\Throwable $e) { error_log("[SignupAdmin] PendingResolver: " . $e->getMessage()); }
+
         $user = $this->auth->getUserById($userId);
         $accessToken = $this->auth->createAccessToken($user);
         $refreshToken = $this->auth->createRefreshToken($userId);
