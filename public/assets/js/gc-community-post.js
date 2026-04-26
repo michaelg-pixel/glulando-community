@@ -1,14 +1,18 @@
 /**
- * glulando.de — Group Coaching Community Post Patch v2.2
- * v2.2: "Details →" Link entfernt — Counter zentriert, da Card komplett klickbar via Button
+ * glulando.de — Group Coaching Community Post Patch v2.3
+ * v2.3: + Cover-Bild + Promo-Video oben in Card (aus rsvp-status geladen)
+ * v2.2: "Details →" Link entfernt — Counter zentriert
  * v2.1: + Entfernt redundanten "Zum Coaching →" Salespage-Badge
  * v2.0: Komplett neues Card-Design + Markdown-Render + mobile-optimiert
- * v1.0: [gc-rsvp:ID] / [gc-join:ID] Marker als Buttons
  */
 
 (function() {
 
-    // ═══ Markdown-light Renderer (** → strong, line breaks) ═══
+    function escH(s) {
+        if (!s) return '';
+        return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+    }
+
     function renderMd(text) {
         return text
             .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
@@ -27,7 +31,8 @@
 
         return `<div class="gc-card ${pulseClass}" data-gc-id="${roomId}" data-gc-mode="${mode}"
             style="border:1px solid var(--border,#e5e7eb);border-radius:14px;background:${accentBg};
-            padding:14px;margin:10px 0;display:flex;flex-direction:column;gap:10px;">
+            padding:14px;margin:10px 0;display:flex;flex-direction:column;gap:10px;overflow:hidden;">
+            <div class="gc-card-media" id="gc-media-${roomId}" style="display:none;border-radius:10px;overflow:hidden;margin:-4px -4px 4px -4px"></div>
             ${contextText ? `<div class="gc-card-meta" style="font-size:13px;color:var(--text-secondary,#6b7280);line-height:1.45;">${contextText}</div>` : ''}
             <button class="gc-card-btn" onclick="GcPostActions.${isLive ? 'goJoin' : 'register'}(${roomId}, this)"
                 style="background:${btnBg};color:#fff;border:0;padding:11px 16px;border-radius:10px;
@@ -41,22 +46,43 @@
         </div>`;
     }
 
-    // ═══ Redundanten "Zum Coaching →" Badge im selben Post entfernen ═══
+    // ═══ Media-Container füllen (Bild + Video) ═══
+    function fillMedia(roomId, status) {
+        const el = document.getElementById('gc-media-' + roomId);
+        if (!el) return;
+
+        const thumb = status?.thumbnail_url;
+        const video = status?.evergreen_video_url;
+        const poster = status?.evergreen_video_thumbnail || thumb;
+
+        let html = '';
+        if (video) {
+            html = `<video src="${escH(video)}" ${poster ? `poster="${escH(poster)}"` : ''}
+                controls preload="metadata" playsinline
+                style="width:100%;max-height:280px;display:block;background:#000;border-radius:10px;object-fit:cover"></video>`;
+        } else if (thumb) {
+            html = `<img src="${escH(thumb)}" alt=""
+                style="width:100%;max-height:280px;display:block;object-fit:cover;border-radius:10px"
+                loading="lazy">`;
+        }
+
+        if (html) {
+            el.innerHTML = html;
+            el.style.display = 'block';
+        }
+    }
+
     function removeSalespageBadge(contentEl) {
         const card = contentEl.closest('.cf-card, .feed-post, .post, [data-post-id]');
         if (!card) return;
         card.querySelectorAll('a[href^="/coaching/"], a[href*="/coaching/"]').forEach(a => {
             if (a.closest('.gc-card')) return;
             const wrap = a.parentElement;
-            if (wrap && wrap.tagName === 'DIV' && wrap.children.length === 1) {
-                wrap.remove();
-            } else {
-                a.remove();
-            }
+            if (wrap && wrap.tagName === 'DIV' && wrap.children.length === 1) wrap.remove();
+            else a.remove();
         });
     }
 
-    // ═══ Posts mit [gc-rsvp:ID] oder [gc-join:ID] umwandeln ═══
     function patchCoachingPosts() {
         document.querySelectorAll('.post-content, .feed-post-content, [class*="post"] p, .card-body').forEach(el => {
             if (el.dataset.gcPatched) return;
@@ -83,7 +109,6 @@
         });
     }
 
-    // ═══ Plain-Text-Links /group-coaching/ID umwandeln ═══
     function patchPlainLinks() {
         document.querySelectorAll('.post-content, .feed-post-content, .card-body').forEach(el => {
             if (el.dataset.gcLinkPatched) return;
@@ -104,6 +129,10 @@
         async loadStatus(roomId) {
             const res = await API.get('/group-coaching/' + roomId + '/rsvp-status');
             if (!res) return;
+
+            // Cover-Bild + Video einblenden
+            fillMedia(roomId, res);
+
             const block = document.querySelector('.gc-card[data-gc-id="' + roomId + '"]');
             if (!block) return;
             const btn = block.querySelector('.gc-card-btn');
@@ -132,6 +161,10 @@
         async loadCount(roomId) {
             const res = await API.get('/group-coaching/' + roomId + '/rsvp-status');
             if (!res) return;
+
+            // Cover-Bild + Video einblenden
+            fillMedia(roomId, res);
+
             const countEl = document.getElementById('gc-count-' + roomId);
             const max = res.max_participants > 0 ? res.max_participants : '∞';
             if (countEl) countEl.textContent = `${res.participant_count}/${max} dabei`;
@@ -166,7 +199,7 @@
         }
     };
 
-    // ═══ CSS injizieren ═══
+    // ═══ CSS ═══
     const style = document.createElement('style');
     style.textContent = `
         @keyframes gc-card-pulse-anim {
@@ -179,11 +212,11 @@
         @media (max-width: 480px) {
             .gc-card { padding: 12px; }
             .gc-card-btn { font-size: 14px; padding: 12px 14px; }
+            .gc-card-media video, .gc-card-media img { max-height: 200px !important; }
         }
     `;
     document.head.appendChild(style);
 
-    // ═══ MutationObserver: Neue Posts erkennen ═══
     const obs = new MutationObserver(() => { patchCoachingPosts(); patchPlainLinks(); });
     obs.observe(document.body, { childList: true, subtree: true });
 
