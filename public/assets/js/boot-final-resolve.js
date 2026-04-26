@@ -1,15 +1,21 @@
 /**
- * boot-final-resolve.js v2.1
+ * boot-final-resolve.js v2.2
  * MUSS das LETZTE Script in scripts.json sein!
  * Re-resolved wenn:
  * 1. 404-Seite gezeigt (Route noch nicht registriert)
  * 2. Altes Dashboard gerendert wegen Race Condition
+ * v2.2: FIX Vorschau im neuen Tab (/courses/:id, /webinars/:id, /vsl/:id, /quiz/:id)
+ *       Async-Pages werden jetzt doch geprueft, aber nur auf den
+ *       Standard-Router-404 ("Zum Dashboard" + "Seite nicht gefunden").
+ *       Controller-eigene 404-Texte ("Kurs nicht gefunden",
+ *       "Webinar nicht gefunden" etc.) bleiben unangetastet.
  * v2.1: FIX Race Condition auf Kurs/Webinar/VSL-Seiten
- *       "Kurs nicht gefunden" darf kein Re-Resolve ausloesen
- *       waehrend der API-Call noch laeuft
+ * v2.0: Re-resolve fuer veraltetes Dashboard
  */
 (function(){
-    // Seiten die ihren eigenen Ladezustand managen — kein Re-Resolve!
+    // Seiten die ihren eigenen Ladezustand managen.
+    // Auf diesen Pfaden wird NUR der Standard-Router-404 als 404 gewertet,
+    // nicht die Controller-eigenen "...nicht gefunden"-Texte.
     var ASYNC_PAGES = ['/courses/', '/webinars/', '/vsl/', '/quiz/'];
 
     function isAsyncPage(){
@@ -20,13 +26,20 @@
         return false;
     }
 
-    function is404(){
-        // Kurs/Webinar/VSL-Detail: "nicht gefunden" kommt vom Controller,
-        // NICHT von einer fehlenden Route — kein Re-Resolve noetig
-        if(isAsyncPage()) return false;
+    function getHtml(){
         var pc = document.getElementById('page-content');
         var app = document.getElementById('app');
-        var html = (pc ? pc.innerHTML : '') + (app ? app.innerHTML : '');
+        return (pc ? pc.innerHTML : '') + (app ? app.innerHTML : '');
+    }
+
+    function is404(){
+        var html = getHtml();
+        if(isAsyncPage()){
+            // Async-Page: nur Standard-Router-404 erkennen (Lupe + "Zum Dashboard"-Button).
+            // Controller-404 ("Kurs nicht gefunden" + "Zurueck zu Kursen") nicht anfassen.
+            return html.indexOf('Zum Dashboard') !== -1
+                && html.indexOf('Seite nicht gefunden') !== -1;
+        }
         return html.indexOf('nicht gefunden') !== -1;
     }
 
