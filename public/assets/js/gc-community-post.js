@@ -1,5 +1,6 @@
 /**
- * glulando.de — Group Coaching Community Post Patch v2.3
+ * glulando.de — Group Coaching Community Post Patch v2.4
+ * v2.4: Self-Healing — Karten ohne gc-card-media werden neu gerendert (Cache-Recovery)
  * v2.3: + Cover-Bild + Promo-Video oben in Card (aus rsvp-status geladen)
  * v2.2: "Details →" Link entfernt — Counter zentriert
  * v2.1: + Entfernt redundanten "Zum Coaching →" Salespage-Badge
@@ -80,6 +81,18 @@
             const wrap = a.parentElement;
             if (wrap && wrap.tagName === 'DIV' && wrap.children.length === 1) wrap.remove();
             else a.remove();
+        });
+    }
+
+    // ═══ Self-Healing: Karten ohne gc-card-media-Container neu patchen (Cache-Recovery) ═══
+    function healStaleCards() {
+        document.querySelectorAll('.post-content[data-gc-patched], .feed-post-content[data-gc-patched], .card-body[data-gc-patched]').forEach(el => {
+            const card = el.querySelector('.gc-card[data-gc-id]');
+            if (!card) return;
+            // Wenn Media-Container fehlt → alter Cache-State, neu rendern
+            if (!card.querySelector('.gc-card-media')) {
+                delete el.dataset.gcPatched;
+            }
         });
     }
 
@@ -217,12 +230,18 @@
     `;
     document.head.appendChild(style);
 
-    const obs = new MutationObserver(() => { patchCoachingPosts(); patchPlainLinks(); });
+    function runAll() {
+        healStaleCards();
+        patchCoachingPosts();
+        patchPlainLinks();
+    }
+
+    const obs = new MutationObserver(runAll);
     obs.observe(document.body, { childList: true, subtree: true });
 
-    setTimeout(() => { patchCoachingPosts(); patchPlainLinks(); }, 500);
+    setTimeout(runAll, 500);
     if (typeof Router !== 'undefined' && Router.afterEach) {
-        Router.afterEach(() => setTimeout(() => { patchCoachingPosts(); patchPlainLinks(); }, 300));
+        Router.afterEach(() => setTimeout(runAll, 300));
     }
 
 })();
