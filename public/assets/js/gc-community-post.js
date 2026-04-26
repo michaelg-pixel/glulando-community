@@ -1,10 +1,8 @@
 /**
- * glulando.de — Group Coaching Community Post Patch v2.4
- * v2.4: Self-Healing — Karten ohne gc-card-media werden neu gerendert (Cache-Recovery)
- * v2.3: + Cover-Bild + Promo-Video oben in Card (aus rsvp-status geladen)
- * v2.2: "Details →" Link entfernt — Counter zentriert
- * v2.1: + Entfernt redundanten "Zum Coaching →" Salespage-Badge
- * v2.0: Komplett neues Card-Design + Markdown-Render + mobile-optimiert
+ * glulando.de — Group Coaching Community Post Patch v2.5
+ * v2.5: + Vimeo + YouTube Smart-Embed in Promo-Card-Vorschau
+ * v2.4: Self-Healing — Karten ohne gc-card-media werden neu gerendert
+ * v2.3: + Cover-Bild + Promo-Video oben in Card
  */
 
 (function() {
@@ -15,12 +13,35 @@
     }
 
     function renderMd(text) {
-        return text
-            .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
-            .replace(/\n/g, '<br>');
+        return text.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/\n/g, '<br>');
     }
 
-    // ═══ Coaching-Card aufbauen ═══
+    // ★ v2.5: Smart Video Embed (Vimeo / YouTube / MP4)
+    function buildVideoEmbed(url, posterUrl) {
+        if (!url) return '';
+        const u = String(url).trim();
+
+        const vimeoMatch = u.match(/vimeo\.com\/(?:video\/)?(\d+)/) || u.match(/player\.vimeo\.com\/video\/(\d+)/);
+        if (vimeoMatch) {
+            return `<div style="position:relative;padding-top:56.25%;background:#000;border-radius:10px;overflow:hidden">
+                <iframe src="https://player.vimeo.com/video/${vimeoMatch[1]}?playsinline=1"
+                    allow="autoplay;fullscreen;picture-in-picture" allowfullscreen
+                    style="position:absolute;inset:0;width:100%;height:100%;border:0"></iframe></div>`;
+        }
+
+        const ytMatch = u.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/|youtube\.com\/embed\/)([\w-]{11})/);
+        if (ytMatch) {
+            return `<div style="position:relative;padding-top:56.25%;background:#000;border-radius:10px;overflow:hidden">
+                <iframe src="https://www.youtube.com/embed/${ytMatch[1]}?playsinline=1&rel=0"
+                    allow="autoplay;encrypted-media;fullscreen;picture-in-picture" allowfullscreen
+                    style="position:absolute;inset:0;width:100%;height:100%;border:0"></iframe></div>`;
+        }
+
+        return `<video src="${escH(u)}" ${posterUrl ? `poster="${escH(posterUrl)}"` : ''}
+            controls preload="metadata" playsinline
+            style="width:100%;max-height:280px;display:block;background:#000;border-radius:10px;object-fit:cover"></video>`;
+    }
+
     function buildCard(roomId, mode, contextText) {
         const isLive = mode === 'join';
         const accentBg = isLive ? 'rgba(239,68,68,.08)' : 'rgba(99,102,241,.06)';
@@ -47,7 +68,6 @@
         </div>`;
     }
 
-    // ═══ Media-Container füllen (Bild + Video) ═══
     function fillMedia(roomId, status) {
         const el = document.getElementById('gc-media-' + roomId);
         if (!el) return;
@@ -58,9 +78,7 @@
 
         let html = '';
         if (video) {
-            html = `<video src="${escH(video)}" ${poster ? `poster="${escH(poster)}"` : ''}
-                controls preload="metadata" playsinline
-                style="width:100%;max-height:280px;display:block;background:#000;border-radius:10px;object-fit:cover"></video>`;
+            html = buildVideoEmbed(video, poster);
         } else if (thumb) {
             html = `<img src="${escH(thumb)}" alt=""
                 style="width:100%;max-height:280px;display:block;object-fit:cover;border-radius:10px"
@@ -84,12 +102,10 @@
         });
     }
 
-    // ═══ Self-Healing: Karten ohne gc-card-media-Container neu patchen (Cache-Recovery) ═══
     function healStaleCards() {
         document.querySelectorAll('.post-content[data-gc-patched], .feed-post-content[data-gc-patched], .card-body[data-gc-patched]').forEach(el => {
             const card = el.querySelector('.gc-card[data-gc-id]');
             if (!card) return;
-            // Wenn Media-Container fehlt → alter Cache-State, neu rendern
             if (!card.querySelector('.gc-card-media')) {
                 delete el.dataset.gcPatched;
             }
@@ -137,13 +153,10 @@
         });
     }
 
-    // ═══ RSVP-Aktionen ═══
     window.GcPostActions = {
         async loadStatus(roomId) {
             const res = await API.get('/group-coaching/' + roomId + '/rsvp-status');
             if (!res) return;
-
-            // Cover-Bild + Video einblenden
             fillMedia(roomId, res);
 
             const block = document.querySelector('.gc-card[data-gc-id="' + roomId + '"]');
@@ -174,8 +187,6 @@
         async loadCount(roomId) {
             const res = await API.get('/group-coaching/' + roomId + '/rsvp-status');
             if (!res) return;
-
-            // Cover-Bild + Video einblenden
             fillMedia(roomId, res);
 
             const countEl = document.getElementById('gc-count-' + roomId);
@@ -212,7 +223,6 @@
         }
     };
 
-    // ═══ CSS ═══
     const style = document.createElement('style');
     style.textContent = `
         @keyframes gc-card-pulse-anim {
