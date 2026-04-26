@@ -1,136 +1,183 @@
 /**
- * glulando.de — Group Coaching Community Post Patch v1.0
- * Rendert [gc-rsvp:ID] und [gc-join:ID] Marker in Community-Posts
- * als klickbare RSVP- und Beitreten-Buttons.
+ * glulando.de — Group Coaching Community Post Patch v2.0
+ * v2.0: Komplett neues Card-Design + Markdown-Render + mobile-optimiert
+ * v1.0: [gc-rsvp:ID] / [gc-join:ID] Marker als Buttons
+ *
+ * Rendert Coaching-Posts als schöne Karte mit Datum, Counter, Button.
  */
 
 (function() {
 
-    // Community-Feed beobachten und Coaching-Posts patchen
+    // ═══ Markdown-light Renderer (** → strong, line breaks) ═══
+    function renderMd(text) {
+        return text
+            .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+            .replace(/\n/g, '<br>');
+    }
+
+    // ═══ Coaching-Card aufbauen ═══
+    function buildCard(roomId, mode, contextText) {
+        const isLive = mode === 'join';
+        const accent = isLive ? '#EF4444' : 'var(--primary, #6366F1)';
+        const accentBg = isLive ? 'rgba(239,68,68,.08)' : 'rgba(99,102,241,.06)';
+        const btnBg = isLive
+            ? 'linear-gradient(135deg,#EF4444,#DC2626)'
+            : 'linear-gradient(135deg,#10B981,#059669)';
+        const btnLabel = isLive ? '🔴 Jetzt beitreten' : '✅ Platz reservieren';
+        const pulseClass = isLive ? 'gc-card-pulse' : '';
+
+        return `<div class="gc-card ${pulseClass}" data-gc-id="${roomId}" data-gc-mode="${mode}"
+            style="border:1px solid var(--border,#e5e7eb);border-radius:14px;background:${accentBg};
+            padding:14px;margin:10px 0;display:flex;flex-direction:column;gap:10px;">
+            ${contextText ? `<div class="gc-card-meta" style="font-size:13px;color:var(--text-secondary,#6b7280);line-height:1.45;">${contextText}</div>` : ''}
+            <button class="gc-card-btn" onclick="GcPostActions.${isLive ? 'goJoin' : 'register'}(${roomId}, this)"
+                style="background:${btnBg};color:#fff;border:0;padding:11px 16px;border-radius:10px;
+                font-size:14px;font-weight:600;cursor:pointer;width:100%;
+                box-shadow:0 2px 8px rgba(0,0,0,.06);transition:transform .15s;">
+                ${btnLabel}
+            </button>
+            <div class="gc-card-foot" style="display:flex;justify-content:space-between;align-items:center;
+                font-size:12px;color:var(--text-muted,#9ca3af);">
+                <span class="gc-count" id="gc-count-${roomId}">…</span>
+                <a href="#" onclick="Router.navigate('/group-coaching/${roomId}');return false;"
+                    style="color:${accent};text-decoration:none;font-weight:600;">Details →</a>
+            </div>
+        </div>`;
+    }
+
+    // ═══ Posts mit [gc-rsvp:ID] oder [gc-join:ID] umwandeln ═══
     function patchCoachingPosts() {
         document.querySelectorAll('.post-content, .feed-post-content, [class*="post"] p, .card-body').forEach(el => {
             if (el.dataset.gcPatched) return;
             const html = el.innerHTML || '';
 
-            // [gc-rsvp:ID] → RSVP-Button
-            if (html.includes('[gc-rsvp:')) {
-                el.innerHTML = html.replace(/\[gc-rsvp:(\d+)\]/g, (_, id) => {
-                    return `<div class="gc-action-block" data-gc-id="${id}" data-gc-mode="rsvp">
-                        <div class="gc-action-bar">
-                            <button class="gc-rsvp-btn" onclick="GcPostActions.register(${id}, this)"
-                                style="background:linear-gradient(135deg,#10B981,#059669);color:#fff;border:0;padding:10px 20px;border-radius:10px;font-size:14px;font-weight:600;cursor:pointer;width:100%;">
-                                \u2705 Platz reservieren
-                            </button>
-                        </div>
-                        <div class="gc-rsvp-info" style="display:flex;justify-content:space-between;align-items:center;margin-top:6px;font-size:12px;color:var(--text-muted);">
-                            <span class="gc-count" id="gc-count-${id}">L\u00e4dt...</span>
-                            <a href="#" onclick="Router.navigate('/group-coaching/${id}');return false;" style="color:var(--primary);text-decoration:none;font-weight:500;">Details \u2192</a>
-                        </div>
-                    </div>`;
-                });
-                el.dataset.gcPatched = '1';
-                // Status laden
-                const ids = [...el.querySelectorAll('[data-gc-id]')].map(b => b.dataset.gcId);
-                ids.forEach(id => GcPostActions.loadStatus(id));
-            }
+            const matchRsvp = html.match(/\[gc-rsvp:(\d+)\]/);
+            const matchJoin = html.match(/\[gc-join:(\d+)\]/);
+            const match = matchRsvp || matchJoin;
+            if (!match) return;
 
-            // [gc-join:ID] → Beitreten-Button (LIVE)
-            if (html.includes('[gc-join:')) {
-                el.innerHTML = html.replace(/\[gc-join:(\d+)\]/g, (_, id) => {
-                    return `<div class="gc-action-block" data-gc-id="${id}" data-gc-mode="join">
-                        <button onclick="Router.navigate('/group-coaching/${id}')"
-                            style="background:linear-gradient(135deg,#EF4444,#DC2626);color:#fff;border:0;padding:12px 20px;border-radius:10px;font-size:15px;font-weight:700;cursor:pointer;width:100%;animation:gc-pulse 2s infinite;">
-                            \uD83D\uDD34 Jetzt beitreten
-                        </button>
-                    </div>`;
-                });
-                el.dataset.gcPatched = '1';
-            }
+            const roomId = match[1];
+            const mode = matchJoin ? 'join' : 'rsvp';
+
+            // Kontext-Text = alles außer dem Marker, mit Markdown gerendert
+            const contextRaw = html.replace(/\[gc-(rsvp|join):\d+\]/g, '').trim();
+            const contextText = renderMd(contextRaw);
+
+            el.innerHTML = buildCard(roomId, mode, contextText);
+            el.dataset.gcPatched = '1';
+
+            // Status laden (Counter, "bereits angemeldet")
+            if (mode === 'rsvp') GcPostActions.loadStatus(roomId);
+            else GcPostActions.loadCount(roomId);
         });
     }
 
-    // ★ Auch /group-coaching/ID als Plaintext in Links umwandeln
+    // ═══ Plain-Text-Links /group-coaching/ID umwandeln ═══
     function patchPlainLinks() {
         document.querySelectorAll('.post-content, .feed-post-content, .card-body').forEach(el => {
             if (el.dataset.gcLinkPatched) return;
             const html = el.innerHTML || '';
-            if (html.includes('/group-coaching/') && !html.includes('gc-action-block') && !html.includes('href')) {
-                el.innerHTML = html.replace(/(?:👉\s*)?(?:Jetzt beitreten:\s*)?\/group-coaching\/(\d+)/g, (_, id) => {
-                    return `<a href="#" onclick="Router.navigate('/group-coaching/${id}');return false;"
-                        style="display:inline-block;background:var(--primary);color:#fff;padding:8px 16px;border-radius:8px;text-decoration:none;font-weight:600;margin-top:4px;">
-                        \uD83D\uDC49 Zur Session</a>`;
-                });
+            if (html.includes('/group-coaching/') && !html.includes('gc-card') && !html.includes('href')) {
+                el.innerHTML = html.replace(/(?:👉\s*)?(?:Jetzt beitreten:\s*)?\/group-coaching\/(\d+)/g, (_, id) =>
+                    `<a href="#" onclick="Router.navigate('/group-coaching/${id}');return false;"
+                        style="display:inline-block;background:var(--primary);color:#fff;padding:8px 14px;border-radius:8px;text-decoration:none;font-weight:600;margin-top:4px;">
+                        👉 Zur Session</a>`
+                );
                 el.dataset.gcLinkPatched = '1';
             }
         });
     }
 
-    // RSVP-Aktionen
+    // ═══ RSVP-Aktionen ═══
     window.GcPostActions = {
         async loadStatus(roomId) {
             const res = await API.get('/group-coaching/' + roomId + '/rsvp-status');
             if (!res) return;
-            const countEl = document.getElementById('gc-count-' + roomId);
-            const block = document.querySelector('[data-gc-id="' + roomId + '"][data-gc-mode="rsvp"]');
+            const block = document.querySelector('.gc-card[data-gc-id="' + roomId + '"]');
             if (!block) return;
-            const btn = block.querySelector('.gc-rsvp-btn');
+            const btn = block.querySelector('.gc-card-btn');
+            const countEl = document.getElementById('gc-count-' + roomId);
 
-            const max = res.max_participants || '\u221E';
-            if (countEl) countEl.textContent = res.participant_count + '/' + max + ' angemeldet';
+            const max = res.max_participants > 0 ? res.max_participants : '∞';
+            if (countEl) countEl.textContent = `${res.participant_count}/${max} angemeldet`;
 
-            if (res.registered) {
-                btn.innerHTML = '\u2705 Angemeldet \u2014 Abmelden?';
-                btn.style.background = 'var(--bg-secondary)';
-                btn.style.color = 'var(--text-primary)';
-                btn.style.border = '2px solid var(--success)';
-                btn.onclick = function() { GcPostActions.unregister(roomId, btn); };
+            // Live? → Beitreten-Button forcieren
+            if (res.room_status === 'live') {
+                block.classList.add('gc-card-pulse');
+                btn.innerHTML = '🔴 Jetzt beitreten';
+                btn.style.background = 'linear-gradient(135deg,#EF4444,#DC2626)';
+                btn.onclick = () => Router.navigate('/group-coaching/' + roomId);
+                return;
             }
 
-            // Session laeuft bereits → Button aendern
-            if (res.room_status === 'live') {
-                btn.innerHTML = '\uD83D\uDD34 Jetzt beitreten';
-                btn.style.background = 'linear-gradient(135deg,#EF4444,#DC2626)';
-                btn.style.color = '#fff';
-                btn.style.border = '0';
-                btn.onclick = function() { Router.navigate('/group-coaching/' + roomId); };
+            // Bereits angemeldet → Toggle "Abmelden"
+            if (res.registered) {
+                btn.innerHTML = '✅ Angemeldet — abmelden';
+                btn.style.background = 'var(--bg-secondary,#f3f4f6)';
+                btn.style.color = 'var(--text-primary,#111827)';
+                btn.style.border = '1.5px solid var(--success,#10B981)';
+                btn.onclick = () => GcPostActions.unregister(roomId, btn);
             }
         },
 
+        async loadCount(roomId) {
+            const res = await API.get('/group-coaching/' + roomId + '/rsvp-status');
+            if (!res) return;
+            const countEl = document.getElementById('gc-count-' + roomId);
+            const max = res.max_participants > 0 ? res.max_participants : '∞';
+            if (countEl) countEl.textContent = `${res.participant_count}/${max} dabei`;
+        },
+
         async register(roomId, btn) {
-            btn.disabled = true; btn.innerHTML = '<span class="spinner-sm"></span>';
+            btn.disabled = true;
+            const orig = btn.innerHTML;
+            btn.innerHTML = '⏳ ...';
             const res = await API.post('/group-coaching/' + roomId + '/register');
             if (res && res.success !== false) {
-                Toast.success(res.waitlisted ? 'Auf Warteliste (Pos. ' + res.position + ')' : 'Platz reserviert!');
+                Toast.success(res.waitlisted ? `Auf Warteliste (Pos. ${res.position})` : 'Platz reserviert!');
                 this.loadStatus(roomId);
             } else {
-                Toast.error(res?.message || res?.error || 'Fehler');
+                Toast.error((res && (res.message || res.error)) || 'Fehler');
                 btn.disabled = false;
-                btn.innerHTML = '\u2705 Platz reservieren';
+                btn.innerHTML = orig;
             }
         },
 
         async unregister(roomId, btn) {
             if (!confirm('Platz wirklich aufgeben?')) return;
-            btn.disabled = true; btn.innerHTML = '<span class="spinner-sm"></span>';
-            const res = await API.del('/group-coaching/' + roomId + '/register');
+            btn.disabled = true;
+            btn.innerHTML = '⏳ ...';
+            await API.del('/group-coaching/' + roomId + '/register');
             Toast.success('Abgemeldet');
             this.loadStatus(roomId);
+        },
+
+        goJoin(roomId) {
+            Router.navigate('/group-coaching/' + roomId);
         }
     };
 
-    // Pulse-Animation fuer LIVE-Button
+    // ═══ CSS injizieren ═══
     const style = document.createElement('style');
     style.textContent = `
-        @keyframes gc-pulse { 0%,100%{box-shadow:0 0 0 0 rgba(239,68,68,.4)} 50%{box-shadow:0 0 0 10px rgba(239,68,68,0)} }
-        .gc-action-block { margin: 8px 0; }
+        @keyframes gc-card-pulse-anim {
+            0%,100% { box-shadow: 0 0 0 0 rgba(239,68,68,.35); }
+            50%     { box-shadow: 0 0 0 8px rgba(239,68,68,0); }
+        }
+        .gc-card-pulse { animation: gc-card-pulse-anim 2s infinite; }
+        .gc-card-btn:hover { transform: translateY(-1px); }
+        .gc-card-btn:active { transform: translateY(0); }
+        @media (max-width: 480px) {
+            .gc-card { padding: 12px; }
+            .gc-card-btn { font-size: 14px; padding: 12px 14px; }
+        }
     `;
     document.head.appendChild(style);
 
-    // MutationObserver: Neue Posts im Feed erkennen
+    // ═══ MutationObserver: Neue Posts erkennen ═══
     const obs = new MutationObserver(() => { patchCoachingPosts(); patchPlainLinks(); });
     obs.observe(document.body, { childList: true, subtree: true });
 
-    // Initial + bei Navigation
     setTimeout(() => { patchCoachingPosts(); patchPlainLinks(); }, 500);
     if (typeof Router !== 'undefined' && Router.afterEach) {
         Router.afterEach(() => setTimeout(() => { patchCoachingPosts(); patchPlainLinks(); }, 300));
