@@ -1,6 +1,9 @@
 <?php
 /**
- * glulando.de — FakeMemberAgentController v4.2
+ * glulando.de — FakeMemberAgentController v4.3
+ * v4.3: FIX wid() — active_webapp_id (Community-Switcher) priorisiert über
+ *       $GLOBALS['webapp_id'] (Subdomain). Verhindert Fehler bei "Experte
+ *       erstellen" wenn Admin auf Subdomain aktiv eine andere Community gewaehlt hat.
  * v4.2: + can_generate_images, avatar_style, preferred_time in index/update
  * v4.1: + frameworks, resource_links, specialty_topics, writing_tone
  * v4.0: + createExpert() — create KI expert directly
@@ -295,16 +298,28 @@ class FakeMemberAgentController
         return $u;
     }
 
+    /**
+     * v4.3: Resolve webapp_id with correct priority:
+     *   1. ?webapp_id= query param (explicit override)
+     *   2. users.active_webapp_id (Community-Switcher)
+     *   3. $GLOBALS['webapp_id'] (Subdomain default)
+     *   4. First active webapp matching user's tenant (last fallback)
+     */
     private function wid(): int
     {
         $u = $this->auth();
         $uid = (int)$u->sub;
         $sa = ($u->role ?? '') === 'superadmin';
-        $override = !empty($_GET['webapp_id']) ? (int)$_GET['webapp_id'] : ((int)($GLOBALS['webapp_id'] ?? 0));
+
+        $override = !empty($_GET['webapp_id']) ? (int)$_GET['webapp_id'] : 0;
         if (!$override) {
             $r = $this->db->queryOne("SELECT active_webapp_id FROM users WHERE id = ?", [$uid]);
             if ($r && $r->active_webapp_id) $override = (int)$r->active_webapp_id;
         }
+        if (!$override) {
+            $override = (int)($GLOBALS['webapp_id'] ?? 0);
+        }
+
         if ($override) {
             $w = $sa
                 ? $this->db->queryOne("SELECT id FROM webapps WHERE id = ? AND status='active'", [$override])
