@@ -1,16 +1,13 @@
 /**
- * glulando.de — Group Coaching Community Post Patch v2.6
- * v2.6: + Media SYNC vor dem Card-Render (kein Race mit fillMedia mehr)
- *        + Cached rsvp-status pro Room (verhindert doppelte API-Calls)
- *        + fillMedia nutzt querySelector auf Card statt getElementById (robuster bei DOM-Re-Renders)
- * v2.5: + Vimeo + YouTube Smart-Embed in Promo-Card-Vorschau
- * v2.4: Self-Healing — Karten ohne gc-card-media werden neu gerendert
- * v2.3: + Cover-Bild + Promo-Video oben in Card
+ * glulando.de — Group Coaching Community Post Patch v2.7
+ * v2.7: + Smart-Extract aus DOM (image/video aus .cf-card-media des Posts) +
+ *        löscht doppelte normale Media-Anzeige + Vimeo iframe statt video tag
+ * v2.6: Status-Cache + Sync-Render
+ * v2.5: Vimeo + YouTube Smart-Embed
  */
 
 (function() {
 
-    // ─── Status-Cache pro Room (Sync-Render statt Race) ───
     const _statusCache = {};
     const _pendingFetches = {};
 
@@ -48,18 +45,49 @@
             style="width:100%;max-height:280px;display:block;background:#000;border-radius:10px;object-fit:cover"></video>`;
     }
 
-    function buildMediaHtml(status) {
-        if (!status) return '';
-        const thumb = status.thumbnail_url;
-        const video = status.evergreen_video_url;
-        const poster = status.evergreen_video_thumbnail || thumb;
+    /**
+     * Liefert HTML für Cover-Media — Video bevorzugt, sonst Bild
+     * Quellen: status (API) oder fallback (DOM-extrahiert)
+     */
+    function buildMediaHtml(status, fallback) {
+        const thumb = status?.thumbnail_url || fallback?.thumb;
+        const video = status?.evergreen_video_url || fallback?.video;
+        const poster = status?.evergreen_video_thumbnail || thumb;
         if (video) return buildVideoEmbed(video, poster);
         if (thumb) return `<img src="${escH(thumb)}" alt="" style="width:100%;max-height:280px;display:block;object-fit:cover;border-radius:10px" loading="lazy">`;
         return '';
     }
 
-    // ★ v2.6: Card mit (optionalem) Media direkt zur Render-Zeit
-    function buildCard(roomId, mode, contextText, status) {
+    /**
+     * ★ v2.7: Extrahiert image/video aus dem normalen post-Container und löscht es
+     * (verhindert doppelte Anzeige unter der gc-card)
+     */
+    function extractAndCleanPostMedia(contentEl) {
+        const card = contentEl.closest('.cf-card, .feed-post, .post, [data-post-id]');
+        if (!card) return { thumb: null, video: null };
+
+        let thumb = null, video = null;
+        // .cf-card-media (Hauptcontainer)
+        const mediaWrap = card.querySelector('.cf-card-media, .post-media');
+        if (mediaWrap) {
+            const img = mediaWrap.querySelector('img');
+            const vid = mediaWrap.querySelector('video');
+            if (img) thumb = img.getAttribute('src');
+            if (vid) video = vid.getAttribute('src');
+            mediaWrap.remove();
+        }
+        // Fallback: einzelne img/video direkt im Card
+        if (!thumb && !video) {
+            const img = card.querySelector('.post-img, [class*="post-img"] img');
+            if (img && !img.closest('.gc-card')) {
+                thumb = img.getAttribute('src');
+                img.closest('div')?.remove();
+            }
+        }
+        return { thumb, video };
+    }
+
+    function buildCard(roomId, mode, contextText, status, fallback) {
         const isLive = mode === 'join';
         const accentBg = isLive ? 'rgba(239,68,68,.08)' : 'rgba(99,102,241,.06)';
         const btnBg = isLive
@@ -68,7 +96,7 @@
         const btnLabel = isLive ? '🔴 Jetzt beitreten' : '✅ Platz reservieren';
         const pulseClass = isLive ? 'gc-card-pulse' : '';
 
-        const mediaHtml = buildMediaHtml(status);
+        const mediaHtml = buildMediaHtml(status, fallback);
         const mediaStyle = mediaHtml ? '' : 'display:none';
 
         return `<div class="gc-card ${pulseClass}" data-gc-id="${roomId}" data-gc-mode="${mode}"
@@ -88,14 +116,13 @@
         </div>`;
     }
 
-    // ★ v2.6: Robust — querySelector auf Card-Container (überlebt DOM-Re-Renders)
-    function fillMedia(roomId, status) {
+    function fillMedia(roomId, status, fallback) {
         const cards = document.querySelectorAll('.gc-card[data-gc-id="' + roomId + '"]');
         cards.forEach(card => {
             const el = card.querySelector('.gc-card-media');
             if (!el) return;
-            if (el.querySelector('iframe, img, video')) return; // schon befüllt
-            const html = buildMediaHtml(status);
+            if (el.querySelector('iframe, img, video')) return;
+            const html = buildMediaHtml(status, fallback);
             if (html) {
                 el.innerHTML = html;
                 el.style.display = 'block';
@@ -114,7 +141,6 @@
         });
     }
 
-    // ★ v2.6: Status fetchen + cachen
     async function fetchStatus(roomId) {
         if (_statusCache[roomId]) return _statusCache[roomId];
         if (_pendingFetches[roomId]) return _pendingFetches[roomId];
@@ -145,32 +171,33 @@
             const contextRaw = html.replace(/\[gc-(rsvp|join):\d+\]/g, '').trim();
             const contextText = renderMd(contextRaw);
 
-            // ★ v2.6: Status SYNC fetch — erst mit Daten rendern
+            // ★ v2.7: media aus DOM extrahieren + doppeltes Rendering entfernen
+            const fallback = extractAndCleanPostMedia(el);
+
             el.dataset.gcPatching = '1';
 
             const renderWithStatus = (status) => {
-                el.innerHTML = buildCard(roomId, mode, contextText, status);
+                el.innerHTML = buildCard(roomId, mode, contextText, status, fallback);
                 el.dataset.gcPatched = '1';
                 delete el.dataset.gcPatching;
                 setTimeout(() => removeSalespageBadge(el), 0);
                 if (status) updateCardCounter(roomId, status, mode);
             };
 
-            // Cached → sofort sync
             if (_statusCache[roomId]) {
                 renderWithStatus(_statusCache[roomId]);
                 return;
             }
 
-            // Nicht cached → Skeleton + async fetch + render
-            el.innerHTML = buildCard(roomId, mode, contextText, null);
+            // Sync-Render mit fallback (DOM-data) → Bild sofort sichtbar
+            el.innerHTML = buildCard(roomId, mode, contextText, null, fallback);
             el.dataset.gcPatched = '1';
             setTimeout(() => removeSalespageBadge(el), 0);
 
             fetchStatus(roomId).then(status => {
                 delete el.dataset.gcPatching;
                 if (!status) return;
-                fillMedia(roomId, status);
+                fillMedia(roomId, status, fallback);
                 updateCardCounter(roomId, status, mode);
             });
         });
@@ -218,7 +245,6 @@
 
     window.GcPostActions = {
         async loadStatus(roomId) {
-            // Cache invalidieren — wir wollen aktuelle Daten
             delete _statusCache[roomId];
             const res = await fetchStatus(roomId);
             if (!res) return;
