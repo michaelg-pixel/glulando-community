@@ -1,6 +1,7 @@
 /**
- * glulando.de — GC Video Room v2.4
+ * glulando.de — GC Video Room v2.5
  *
+ * v2.5: + 16:9 aspect-ratio im Player (kein Letterbox mehr) + Cover-Bild als Poster
  * v2.4: + Smart-URL-Detection — Vimeo/YouTube als iframe, MP4-URLs als <video>
  * v2.3: Container als 2. Param vom Router + null-checks
  * v2.2: Robustes Defer-Wrapping
@@ -9,18 +10,25 @@
 (function() {
     const style = document.createElement('style');
     style.textContent = `
-    .gc-video-layout { display:flex;flex-direction:column;height:calc(100vh - 60px);overflow:hidden; }
-    .gc-video-panel { position:relative;background:#000;flex-shrink:0;height:40vh;min-height:200px; }
-    .gc-video-panel iframe,.gc-video-panel video { width:100%;height:100%;border:0;border-radius:0;object-fit:contain; }
-    .gc-video-controls { position:absolute;bottom:8px;right:8px;z-index:10;display:flex;gap:6px; }
-    .gc-video-controls button { background:rgba(0,0,0,.6);color:#fff;border:0;padding:6px 10px;border-radius:6px;font-size:12px;cursor:pointer; }
-    .gc-chat-panel { flex:1;display:flex;flex-direction:column;overflow:hidden;min-height:200px; }
-    @media (min-width:768px) { .gc-video-layout{flex-direction:row;} .gc-video-panel{width:65%;height:100%;} .gc-chat-panel{width:35%;border-left:1px solid var(--border);} }
-    .gc-video-layout.gc-video-fullscreen .gc-video-panel { position:fixed;top:0;left:0;width:100%;height:100%;z-index:9999; }
+    .gc-video-layout { display:flex;flex-direction:column;height:calc(100vh - 60px);overflow:hidden;background:#0a0a0a; }
+    .gc-video-stage { position:relative;flex-shrink:0;background:#000;display:flex;align-items:center;justify-content:center;padding:0;width:100%;aspect-ratio:16/9;max-height:55vh; }
+    .gc-video-stage iframe,.gc-video-stage video { width:100%;height:100%;border:0;display:block;background:#000; }
+    .gc-video-controls { position:absolute;bottom:12px;right:12px;z-index:10;display:flex;gap:6px; }
+    .gc-video-controls button { background:rgba(0,0,0,.65);color:#fff;border:0;padding:7px 11px;border-radius:8px;font-size:13px;cursor:pointer;backdrop-filter:blur(6px);transition:background .15s; }
+    .gc-video-controls button:hover { background:rgba(0,0,0,.85); }
+    .gc-chat-panel { flex:1;display:flex;flex-direction:column;overflow:hidden;min-height:200px;background:var(--bg,#fff); }
+    @media (min-width:768px) {
+        .gc-video-layout{flex-direction:row;}
+        .gc-video-stage{width:65%;height:100%;max-height:none;aspect-ratio:auto;}
+        .gc-video-stage iframe,.gc-video-stage video{width:100%;height:auto;aspect-ratio:16/9;max-height:100%;max-width:100%;object-fit:contain;}
+        .gc-chat-panel{width:35%;border-left:1px solid var(--border);}
+    }
+    .gc-video-layout.gc-video-fullscreen .gc-video-stage { position:fixed;top:0;left:0;width:100%;height:100%;z-index:9999;max-height:none;aspect-ratio:auto; }
+    .gc-video-layout.gc-video-fullscreen .gc-video-stage iframe,.gc-video-layout.gc-video-fullscreen .gc-video-stage video{height:100%;aspect-ratio:auto;}
     .gc-video-layout.gc-video-fullscreen .gc-chat-panel { display:none; }
-    .gc-video-layout.gc-chat-focus .gc-video-panel { height:120px;min-height:120px; }
-    @media (min-width:768px) { .gc-video-layout.gc-chat-focus .gc-video-panel{width:30%;} .gc-video-layout.gc-chat-focus .gc-chat-panel{width:70%;} }
-    .gc-ki-note { background:linear-gradient(135deg,rgba(139,92,246,.08),rgba(236,72,153,.06));border-bottom:1px solid rgba(139,92,246,.15);padding:6px 12px;font-size:12px;color:var(--text-secondary);display:flex;align-items:center;gap:6px;flex-shrink:0; }
+    .gc-video-layout.gc-chat-focus .gc-video-stage { aspect-ratio:auto;height:140px;max-height:140px; }
+    @media (min-width:768px) { .gc-video-layout.gc-chat-focus .gc-video-stage{width:30%;height:100%;} .gc-video-layout.gc-chat-focus .gc-chat-panel{width:70%;} }
+    .gc-ki-note { background:linear-gradient(135deg,rgba(139,92,246,.08),rgba(236,72,153,.06));border-bottom:1px solid rgba(139,92,246,.15);padding:8px 14px;font-size:12px;color:var(--text-secondary);display:flex;align-items:center;gap:6px;flex-shrink:0; }
     .gc-room-loading { display:flex;align-items:center;justify-content:center;min-height:60vh;flex-direction:column;gap:14px;padding:20px;text-align:center; }
     .gc-room-loading p { color:var(--text-muted);font-size:14px;margin:0; }
     `;
@@ -42,7 +50,6 @@
             || document.querySelector('.page-content') || document.querySelector('main') || document.body;
     }
 
-    // ★ v2.4: Smart URL → entweder iframe (Vimeo/YouTube) oder <video> (MP4)
     function buildVideoEmbed(url, posterUrl) {
         if (!url) return '';
         const u = String(url).trim();
@@ -68,7 +75,7 @@
         // Default: HTML5 <video> (MP4, MOV, WEBM, etc.)
         return `<video src="${esc(u)}" controls autoplay playsinline
             ${posterUrl ? 'poster="' + esc(posterUrl) + '"' : ''}
-            style="width:100%;height:100%;object-fit:contain;background:#000;"></video>`;
+            style="width:100%;height:100%;background:#000;"></video>`;
     }
 
     const wrappedPage = async function(params, el) {
@@ -103,12 +110,12 @@
 
         let videoHtml;
         if (isEvergreen) {
-            // ★ v2.4: Smart-Embed statt nur <video>
             videoHtml = buildVideoEmbed(meetingData.evergreen_video_url, meetingData.evergreen_video_thumbnail);
         } else {
             const jitsiRoom = meetingData.video_room_name || ('glulando-gc-' + roomId);
             videoHtml = `<iframe id="gc-jitsi-frame" allow="camera;microphone;display-capture;autoplay;fullscreen"
-                src="https://meet.jit.si/${jitsiRoom}#userInfo.displayName=%22${displayName}%22&config.prejoinPageEnabled=false&config.startWithAudioMuted=true&config.toolbarButtons=%5B%22microphone%22%2C%22camera%22%2C%22desktop%22%2C%22fullscreen%22%2C%22hangup%22%5D&interfaceConfig.SHOW_JITSI_WATERMARK=false&interfaceConfig.TOOLBAR_ALWAYS_VISIBLE=true"></iframe>`;
+                src="https://meet.jit.si/${jitsiRoom}#userInfo.displayName=%22${displayName}%22&config.prejoinPageEnabled=false&config.startWithAudioMuted=true&config.toolbarButtons=%5B%22microphone%22%2C%22camera%22%2C%22desktop%22%2C%22fullscreen%22%2C%22hangup%22%5D&interfaceConfig.SHOW_JITSI_WATERMARK=false&interfaceConfig.TOOLBAR_ALWAYS_VISIBLE=true"
+                style="width:100%;height:100%;border:0;"></iframe>`;
         }
 
         const noteText = isEvergreen
@@ -120,17 +127,17 @@
 
         renderTarget.innerHTML = `
         <div class="gc-video-layout" id="gc-video-layout">
-            <div class="gc-video-panel" id="gc-video-panel">
+            <div class="gc-video-stage" id="gc-video-panel">
                 ${videoHtml}
                 <div class="gc-video-controls">
-                    <button onclick="toggleVideoSize('fullscreen')">\u26F6</button>
-                    <button onclick="toggleVideoSize('chat')">\uD83D\uDCAC</button>
-                    <button onclick="toggleVideoSize('normal')">\u25A3</button>
+                    <button onclick="toggleVideoSize('fullscreen')" title="Vollbild">\u26F6</button>
+                    <button onclick="toggleVideoSize('chat')" title="Chat-Fokus">\uD83D\uDCAC</button>
+                    <button onclick="toggleVideoSize('normal')" title="Normal">\u25A3</button>
                 </div>
             </div>
             <div class="gc-chat-panel" id="gc-chat-panel">
                 <div class="gc-ki-note">${noteText}</div>
-                <div id="gc-chat-inner"></div>
+                <div id="gc-chat-inner" style="flex:1;display:flex;flex-direction:column;overflow:hidden"></div>
             </div>
         </div>`;
 
@@ -239,5 +246,5 @@
         });
     }
 
-    console.log('[gc-video-room] v2.4 ready');
+    console.log('[gc-video-room] v2.5 ready');
 })();
