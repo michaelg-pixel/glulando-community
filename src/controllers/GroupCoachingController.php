@@ -1,26 +1,25 @@
 <?php
 /**
- * glulando.de — GroupCoachingController v3.1
+ * glulando.de — GroupCoachingController v3.2
  *
- * v3.1: HOTFIX API-Key-Lookup nutzt jetzt IntegrationKeyHelper (webapp_api_integrations
- *       AES-encrypted), Fallback auf webapp_api_configs + .env. Gemini/Claude/OpenAI/
- *       ElevenLabs-Calls liefern jetzt error_log wenn null returnt wird.
- * v3.0: HOTFIX coach_memory Spalten korrigiert (memory_key/memory_value).
- * v2.9: + evergreen_video_url im CREATE.
- * v2.8: HOTFIX processAutoTransitions kein Push.
- * v2.7: Auto-Live + Admin-Bypass in joinRoom.
+ * v3.2: Nutzt AiKeyResolver (4-Tier: webapp_api_configs → integrations encrypted →
+ *       platform_settings → .env). Vereinfacht Code; ersetzt eigenen resolveApiKey().
+ *       + Robustes error_log mit Key-Status.
+ * v3.1: HOTFIX API-Key via IntegrationKeyHelper.
+ * v3.0: HOTFIX coach_memory Spalten.
  */
 
 namespace Glulando\Controllers;
 
 use Glulando\Core\Database;
 use Glulando\Core\Response;
-use Glulando\Helpers\IntegrationKeyHelper;
+use Glulando\Services\AiKeyResolver;
 use Glulando\Services\CoachingNotificationService;
 use Glulando\Services\CreditService;
 use Glulando\Services\GroupCoachingLiveService;
 use Glulando\Services\GroupCoachingEnhanceService;
 use Glulando\Services\GroupCoachingI18nHelper;
+use Glulando\Helpers\IntegrationKeyHelper;
 
 class GroupCoachingController
 {
@@ -71,26 +70,11 @@ class GroupCoachingController
                 [$webappId]
             );
             foreach ($due as $r) {
-                $this->db->execute(
-                    "UPDATE group_coaching_rooms SET status='live', started_at=NOW() WHERE id=?",
-                    [$r->id]
-                );
-                $this->db->execute(
-                    "UPDATE posts SET content = REPLACE(content, '[gc-rsvp:', '[gc-join:'), is_pinned = 1
-                     WHERE webapp_id = ? AND linked_type = 'coaching' AND linked_id = ?",
-                    [$webappId, $r->id]
-                );
+                $this->db->execute("UPDATE group_coaching_rooms SET status='live', started_at=NOW() WHERE id=?", [$r->id]);
+                $this->db->execute("UPDATE posts SET content = REPLACE(content, '[gc-rsvp:', '[gc-join:'), is_pinned = 1 WHERE webapp_id = ? AND linked_type = 'coaching' AND linked_id = ?", [$webappId, $r->id]);
             }
-            $this->db->execute(
-                "UPDATE group_coaching_rooms SET status='ended', ended_at=NOW()
-                 WHERE webapp_id = ? AND status = 'live'
-                 AND COALESCE(started_at, scheduled_at) IS NOT NULL
-                 AND DATE_ADD(COALESCE(started_at, scheduled_at), INTERVAL duration_minutes MINUTE) <= NOW()",
-                [$webappId]
-            );
-        } catch (\Throwable $e) {
-            error_log("GC AutoTransitions: " . $e->getMessage());
-        }
+            $this->db->execute("UPDATE group_coaching_rooms SET status='ended', ended_at=NOW() WHERE webapp_id = ? AND status = 'live' AND COALESCE(started_at, scheduled_at) IS NOT NULL AND DATE_ADD(COALESCE(started_at, scheduled_at), INTERVAL duration_minutes MINUTE) <= NOW()", [$webappId]);
+        } catch (\Throwable $e) { error_log("GC AutoTransitions: " . $e->getMessage()); }
     }
 
     public function adminListRooms(array $params): void
@@ -184,13 +168,15 @@ class GroupCoachingController
     public function raiseHand(array $params): void { $user=$this->auth(); $d=$this->input(); $roomId=(int)($params['id']??0); if($this->db->queryOne("SELECT id FROM group_coaching_hand_raises WHERE room_id=? AND user_id=? AND status='waiting'",[$roomId,$user->sub])) Response::error('Already raised',409); $maxPos=$this->db->queryOne("SELECT COALESCE(MAX(position),0) AS p FROM group_coaching_hand_raises WHERE room_id=? AND status='waiting'",[$roomId]); $raiseId=$this->db->insert("INSERT INTO group_coaching_hand_raises(room_id,user_id,question_preview,position) VALUES(?,?,?,?)",[$roomId,$user->sub,$d['question_preview']??null,$maxPos->p+1]); $this->db->execute("UPDATE group_coaching_participants SET status='hand_raised' WHERE room_id=? AND user_id=?",[$roomId,$user->sub]); Response::success(['raise_id'=>$raiseId,'position'=>$maxPos->p+1]); }
     public function lowerHand(array $params): void { $user=$this->auth(); $roomId=(int)($params['id']??0); $this->db->execute("UPDATE group_coaching_hand_raises SET status='dismissed' WHERE room_id=? AND user_id=? AND status='waiting'",[$roomId,$user->sub]); $this->db->execute("UPDATE group_coaching_participants SET status='active' WHERE room_id=? AND user_id=?",[$roomId,$user->sub]); Response::success(null,'OK'); }
 
-    // === KI-Agent mit RAG + Voice + User-Kontext ===
+    // === KI-Agent ===
 
     private function generateAiResponse(int $roomId, object $userMsg): ?object
     {
-        $room = $this->db->queryOne("SELECT * FROM group_coaching_rooms WHERE id=?",[$roomId]);
+        $room = $this->db->queryOne("SELECT * FROM group_coaching_rooms WHERE id=?", [$roomId]);
         if (!$room) { error_log("GC AI: room {$roomId} not found"); return null; }
-        $apiCfg = $this->db->queryOne("SELECT * FROM webapp_api_configs WHERE webapp_id=?",[$room->webapp_id]);
+
+        // ★ v3.2: Zentraler 4-Tier-Resolver (configs → integrations → platform_settings → .env)
+        $keys = AiKeyResolver::resolve((int)$room->webapp_id);
 
         $lang = GroupCoachingI18nHelper::lang((int)$room->webapp_id);
         $labels = GroupCoachingI18nHelper::memoryLabels($lang);
@@ -207,27 +193,25 @@ class GroupCoachingController
                 );
                 if ($memories) {
                     foreach ($memories as $m) {
-                        $label = $labels[$m->memory_key] ?? $m->memory_key;
-                        $userContext .= "- {$label}: {$m->memory_value}\n";
+                        $userContext .= "- " . ($labels[$m->memory_key] ?? $m->memory_key) . ": {$m->memory_value}\n";
                     }
                     $ctxSnapshot = array_map(fn($m) => ['key' => $m->memory_key, 'value' => $m->memory_value], $memories);
                 }
-            } catch (\Throwable $e) { error_log("GC Memory: ".$e->getMessage()); }
+            } catch (\Throwable $e) { error_log("GC Memory: " . $e->getMessage()); }
         }
 
         $ragContext = ''; $ragConfidence = null;
         if ($room->rag_enabled) {
             try {
-                $enhance = new GroupCoachingEnhanceService();
-                $rag = $enhance->getRagContext((int)$room->webapp_id, $userMsg->content ?? '');
+                $rag = (new GroupCoachingEnhanceService())->getRagContext((int)$room->webapp_id, $userMsg->content ?? '');
                 $ragContext = $rag['context'];
                 $ragConfidence = $rag['confidence'];
-            } catch (\Throwable $e) { error_log("GC RAG: ".$e->getMessage()); }
+            } catch (\Throwable $e) { error_log("GC RAG: " . $e->getMessage()); }
         }
 
-        $recent = array_reverse($this->db->query("SELECT m.role,m.content,u.name AS user_name FROM group_coaching_messages m LEFT JOIN users u ON m.user_id=u.id WHERE m.room_id=? AND m.moderation_status='approved' ORDER BY m.created_at DESC LIMIT 20",[$roomId]));
-        $parts = $this->db->query("SELECT u.name FROM group_coaching_participants p JOIN users u ON p.user_id=u.id WHERE p.room_id=? AND p.status IN('active','hand_raised')",[$roomId]);
-        $userName = $this->db->queryOne("SELECT name FROM users WHERE id=?",[$userMsg->user_id])->name ?? GroupCoachingI18nHelper::participantLabel($lang);
+        $recent = array_reverse($this->db->query("SELECT m.role,m.content,u.name AS user_name FROM group_coaching_messages m LEFT JOIN users u ON m.user_id=u.id WHERE m.room_id=? AND m.moderation_status='approved' ORDER BY m.created_at DESC LIMIT 20", [$roomId]));
+        $parts = $this->db->query("SELECT u.name FROM group_coaching_participants p JOIN users u ON p.user_id=u.id WHERE p.room_id=? AND p.status IN('active','hand_raised')", [$roomId]);
+        $userName = $this->db->queryOne("SELECT name FROM users WHERE id=?", [$userMsg->user_id])->name ?? GroupCoachingI18nHelper::participantLabel($lang);
 
         $partNames = implode(', ', array_map(fn($p) => $p->name, $parts));
         $sys = GroupCoachingI18nHelper::systemPrompt($lang, $room->title, $partNames, $userName);
@@ -238,151 +222,102 @@ class GroupCoachingController
         $sys .= sprintf($headers['instruction'], $userName);
 
         $chatMsgs = [];
-        foreach ($recent as $m) { $chatMsgs[] = ['role'=>$m->role==='assistant'?'assistant':'user','content'=>($m->role==='user'&&$m->user_name?"[{$m->user_name}]: ":'').$m->content]; }
+        foreach ($recent as $m) {
+            $chatMsgs[] = ['role' => $m->role === 'assistant' ? 'assistant' : 'user', 'content' => ($m->role === 'user' && $m->user_name ? "[{$m->user_name}]: " : '') . $m->content];
+        }
 
-        $aiText = $this->callAi($room->ai_provider, $room->ai_model, $sys, $chatMsgs, $apiCfg, (int)$room->webapp_id);
+        $aiText = $this->callAi($room->ai_provider, $room->ai_model, $sys, $chatMsgs, $keys);
         if (!$aiText) {
-            error_log("GC AI: callAi returned null for provider={$room->ai_provider} model={$room->ai_model} webapp={$room->webapp_id}");
+            error_log("GC AI: callAi returned null. provider={$room->ai_provider} model={$room->ai_model} webapp={$room->webapp_id} gemini_key=" . (!empty($keys->gemini_api_key) ? 'present' : 'MISSING'));
             return null;
         }
 
-        $aiMsgId = $this->db->insert("INSERT INTO group_coaching_messages(room_id,user_id,role,content,rag_confidence,user_context_snapshot,addressed_to_user_id) VALUES(?,NULL,'assistant',?,?,?,?)",[$roomId,$aiText,$ragConfidence,json_encode($ctxSnapshot),$userMsg->user_id]);
+        $aiMsgId = $this->db->insert("INSERT INTO group_coaching_messages(room_id,user_id,role,content,rag_confidence,user_context_snapshot,addressed_to_user_id) VALUES(?,NULL,'assistant',?,?,?,?)", [$roomId, $aiText, $ragConfidence, json_encode($ctxSnapshot), $userMsg->user_id]);
 
         if ($room->voice_enabled && $room->voice_id) {
-            $voiceUrl = $this->generateVoice($aiMsgId, $roomId, $aiText, $room->voice_provider, $room->voice_id, $apiCfg, (int)$room->webapp_id);
-            if ($voiceUrl) $this->db->execute("UPDATE group_coaching_messages SET voice_url=?,voice_provider=? WHERE id=?",[$voiceUrl,$room->voice_provider,$aiMsgId]);
+            $voiceUrl = $this->generateVoice($aiMsgId, $roomId, $aiText, $room->voice_provider, $room->voice_id, (int)$room->webapp_id);
+            if ($voiceUrl) $this->db->execute("UPDATE group_coaching_messages SET voice_url=?,voice_provider=? WHERE id=?", [$voiceUrl, $room->voice_provider, $aiMsgId]);
         }
-        return $this->db->queryOne("SELECT * FROM group_coaching_messages WHERE id=?",[$aiMsgId]);
+        return $this->db->queryOne("SELECT * FROM group_coaching_messages WHERE id=?", [$aiMsgId]);
     }
 
-    /**
-     * v3.1: API-Key-Resolution mit IntegrationKeyHelper (webapp_api_integrations AES-encrypted)
-     * Provider-Slug-Mapping: claude → anthropic
-     */
-    private function resolveApiKey(string $provider, ?object $cfg, int $webappId): ?string
-    {
-        // 1) Aus webapp_api_integrations (verschluesselt) versuchen
-        $slugMap = ['claude' => 'anthropic'];
-        $slug = $slugMap[$provider] ?? $provider;
-        $key = IntegrationKeyHelper::getKeySafe($slug, $webappId);
-        if ($key) return $key;
-
-        // 2) Fallback auf webapp_api_configs (legacy)
-        $colMap = ['gemini'=>'gemini_api_key','claude'=>'claude_api_key','openai'=>'openai_api_key','elevenlabs'=>'elevenlabs_api_key'];
-        $col = $colMap[$provider] ?? null;
-        if ($col && $cfg && !empty($cfg->{$col})) return $cfg->{$col};
-
-        // 3) .env Fallback
-        $envMap = ['gemini'=>'GEMINI_API_KEY','claude'=>'ANTHROPIC_API_KEY','openai'=>'OPENAI_API_KEY','elevenlabs'=>'ELEVENLABS_API_KEY'];
-        $envVar = $envMap[$provider] ?? null;
-        if ($envVar) {
-            $envKey = getenv($envVar);
-            if ($envKey) return $envKey;
-        }
-        return null;
-    }
-
-    private function callAi(string $p, string $m, string $s, array $msgs, ?object $c, int $webappId): ?string
+    private function callAi(string $p, string $m, string $s, array $msgs, object $keys): ?string
     {
         return match($p) {
-            'gemini' => $this->callGemini($m, $s, $msgs, $c, $webappId),
-            'claude' => $this->callClaude($m, $s, $msgs, $c, $webappId),
-            'openai' => $this->callOpenAi($m, $s, $msgs, $c, $webappId),
+            'gemini' => $this->callGemini($m, $s, $msgs, $keys->gemini_api_key ?? null),
+            'claude' => $this->callClaude($m, $s, $msgs, $keys->claude_api_key ?? null),
+            'openai' => $this->callOpenAi($m, $s, $msgs, $keys->openai_api_key ?? null),
             default  => null
         };
     }
 
-    private function callGemini(string $model, string $sys, array $msgs, ?object $cfg, int $webappId): ?string
+    private function callGemini(string $model, string $sys, array $msgs, ?string $key): ?string
     {
-        $key = $this->resolveApiKey('gemini', $cfg, $webappId);
-        if (!$key) { error_log("GC Gemini: no API key for webapp {$webappId}"); return null; }
+        if (!$key) { error_log("GC Gemini: key missing"); return null; }
         $c = [];
-        foreach ($msgs as $m) { $c[] = ['role'=>$m['role']==='assistant'?'model':'user','parts'=>[['text'=>$m['content']]]]; }
+        foreach ($msgs as $m) { $c[] = ['role' => $m['role'] === 'assistant' ? 'model' : 'user', 'parts' => [['text' => $m['content']]]]; }
         $ch = curl_init("https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent?key={$key}");
         curl_setopt_array($ch, [
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_POST => true,
+            CURLOPT_RETURNTRANSFER => true, CURLOPT_POST => true,
             CURLOPT_HTTPHEADER => ['Content-Type: application/json'],
-            CURLOPT_POSTFIELDS => json_encode([
-                'system_instruction' => ['parts' => [['text' => $sys]]],
-                'contents' => $c,
-                'generationConfig' => ['maxOutputTokens' => 800, 'temperature' => 0.7]
-            ]),
+            CURLOPT_POSTFIELDS => json_encode(['system_instruction' => ['parts' => [['text' => $sys]]], 'contents' => $c, 'generationConfig' => ['maxOutputTokens' => 800, 'temperature' => 0.7]]),
             CURLOPT_TIMEOUT => 30,
         ]);
-        $raw = curl_exec($ch);
-        $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        $err = curl_error($ch);
-        curl_close($ch);
-        if ($code !== 200) { error_log("GC Gemini: HTTP {$code} — " . substr($raw ?: $err, 0, 300)); return null; }
+        $raw = curl_exec($ch); $code = curl_getinfo($ch, CURLINFO_HTTP_CODE); $err = curl_error($ch); curl_close($ch);
+        if ($code !== 200) { error_log("GC Gemini HTTP {$code} model={$model}: " . substr($raw ?: $err, 0, 400)); return null; }
         $res = json_decode($raw, true);
         $text = $res['candidates'][0]['content']['parts'][0]['text'] ?? null;
-        if (!$text) error_log("GC Gemini: no text in response — " . substr($raw ?: '', 0, 300));
+        if (!$text) error_log("GC Gemini: no text in response: " . substr($raw, 0, 400));
         return $text;
     }
 
-    private function callClaude(string $model, string $sys, array $msgs, ?object $cfg, int $webappId): ?string
+    private function callClaude(string $model, string $sys, array $msgs, ?string $key): ?string
     {
-        $key = $this->resolveApiKey('claude', $cfg, $webappId);
-        if (!$key) { error_log("GC Claude: no API key for webapp {$webappId}"); return null; }
+        if (!$key) { error_log("GC Claude: key missing"); return null; }
         $ch = curl_init('https://api.anthropic.com/v1/messages');
         curl_setopt_array($ch, [
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_POST => true,
+            CURLOPT_RETURNTRANSFER => true, CURLOPT_POST => true,
             CURLOPT_HTTPHEADER => ['Content-Type: application/json', "x-api-key: {$key}", 'anthropic-version: 2023-06-01'],
             CURLOPT_POSTFIELDS => json_encode(['model' => $model, 'max_tokens' => 800, 'system' => $sys, 'messages' => $msgs]),
             CURLOPT_TIMEOUT => 30,
         ]);
-        $raw = curl_exec($ch);
-        $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        curl_close($ch);
-        if ($code !== 200) { error_log("GC Claude: HTTP {$code} — " . substr($raw, 0, 300)); return null; }
-        $res = json_decode($raw, true);
-        return $res['content'][0]['text'] ?? null;
+        $raw = curl_exec($ch); $code = curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch);
+        if ($code !== 200) { error_log("GC Claude HTTP {$code}: " . substr($raw, 0, 400)); return null; }
+        return json_decode($raw, true)['content'][0]['text'] ?? null;
     }
 
-    private function callOpenAi(string $model, string $sys, array $msgs, ?object $cfg, int $webappId): ?string
+    private function callOpenAi(string $model, string $sys, array $msgs, ?string $key): ?string
     {
-        $key = $this->resolveApiKey('openai', $cfg, $webappId);
-        if (!$key) { error_log("GC OpenAI: no API key for webapp {$webappId}"); return null; }
+        if (!$key) { error_log("GC OpenAI: key missing"); return null; }
         $ch = curl_init('https://api.openai.com/v1/chat/completions');
         curl_setopt_array($ch, [
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_POST => true,
+            CURLOPT_RETURNTRANSFER => true, CURLOPT_POST => true,
             CURLOPT_HTTPHEADER => ['Content-Type: application/json', "Authorization: Bearer {$key}"],
-            CURLOPT_POSTFIELDS => json_encode([
-                'model' => $model,
-                'max_tokens' => 800,
-                'messages' => array_merge([['role' => 'system', 'content' => $sys]], $msgs),
-                'temperature' => 0.7
-            ]),
+            CURLOPT_POSTFIELDS => json_encode(['model' => $model, 'max_tokens' => 800, 'messages' => array_merge([['role' => 'system', 'content' => $sys]], $msgs), 'temperature' => 0.7]),
             CURLOPT_TIMEOUT => 30,
         ]);
-        $raw = curl_exec($ch);
-        $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        curl_close($ch);
-        if ($code !== 200) { error_log("GC OpenAI: HTTP {$code} — " . substr($raw, 0, 300)); return null; }
-        $res = json_decode($raw, true);
-        return $res['choices'][0]['message']['content'] ?? null;
+        $raw = curl_exec($ch); $code = curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch);
+        if ($code !== 200) { error_log("GC OpenAI HTTP {$code}: " . substr($raw, 0, 400)); return null; }
+        return json_decode($raw, true)['choices'][0]['message']['content'] ?? null;
     }
 
-    // === Voice ===
-    private function generateVoice(int $msgId, int $roomId, string $text, string $provider, string $voiceId, ?object $cfg, int $webappId): ?string
+    private function generateVoice(int $msgId, int $roomId, string $text, string $provider, string $voiceId, int $webappId): ?string
     {
-        $this->db->insert("INSERT INTO group_coaching_voice_queue(message_id,room_id,text_content,voice_provider,voice_id,characters_count,status) VALUES(?,?,?,?,?,?,'processing')",[$msgId,$roomId,$text,$provider,$voiceId,mb_strlen($text)]);
+        $this->db->insert("INSERT INTO group_coaching_voice_queue(message_id,room_id,text_content,voice_provider,voice_id,characters_count,status) VALUES(?,?,?,?,?,?,'processing')", [$msgId, $roomId, $text, $provider, $voiceId, mb_strlen($text)]);
         try {
             $audio = null; $code = 0;
             if ($provider === 'elevenlabs') {
-                $key = $this->resolveApiKey('elevenlabs', $cfg, $webappId);
-                if (!$key) { error_log("GC Voice ElevenLabs: no API key"); return null; }
+                $key = IntegrationKeyHelper::getKeySafe('elevenlabs', $webappId);
+                if (!$key) { error_log("GC Voice ElevenLabs: no key"); return null; }
                 $ch = curl_init("https://api.elevenlabs.io/v1/text-to-speech/{$voiceId}");
-                curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER=>true,CURLOPT_POST=>true,CURLOPT_HTTPHEADER=>['Content-Type: application/json',"xi-api-key: {$key}"],CURLOPT_POSTFIELDS=>json_encode(['text'=>$text,'model_id'=>'eleven_multilingual_v2','voice_settings'=>['stability'=>0.5,'similarity_boost'=>0.75,'style'=>0.3]]),CURLOPT_TIMEOUT=>60]);
+                curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_POST => true, CURLOPT_HTTPHEADER => ['Content-Type: application/json', "xi-api-key: {$key}"], CURLOPT_POSTFIELDS => json_encode(['text' => $text, 'model_id' => 'eleven_multilingual_v2', 'voice_settings' => ['stability' => 0.5, 'similarity_boost' => 0.75, 'style' => 0.3]]), CURLOPT_TIMEOUT => 60]);
                 $audio = curl_exec($ch); $code = curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch);
             } elseif ($provider === 'openai_tts') {
-                $key = $this->resolveApiKey('openai', $cfg, $webappId);
+                $keys = AiKeyResolver::resolve($webappId);
+                $key = $keys->openai_api_key ?? null;
                 if (!$key) return null;
                 $ch = curl_init('https://api.openai.com/v1/audio/speech');
-                curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER=>true,CURLOPT_POST=>true,CURLOPT_HTTPHEADER=>['Content-Type: application/json',"Authorization: Bearer {$key}"],CURLOPT_POSTFIELDS=>json_encode(['model'=>'tts-1','input'=>$text,'voice'=>'alloy','response_format'=>'mp3']),CURLOPT_TIMEOUT=>60]);
+                curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_POST => true, CURLOPT_HTTPHEADER => ['Content-Type: application/json', "Authorization: Bearer {$key}"], CURLOPT_POSTFIELDS => json_encode(['model' => 'tts-1', 'input' => $text, 'voice' => 'alloy', 'response_format' => 'mp3']), CURLOPT_TIMEOUT => 60]);
                 $audio = curl_exec($ch); $code = curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch);
             }
             if ($code === 200 && $audio) {
@@ -391,7 +326,7 @@ class GroupCoachingController
                 $file = 'gc_voice_' . uniqid() . '.mp3';
                 file_put_contents("{$dir}/{$file}", $audio);
                 $url = (getenv('APP_URL') ?: 'https://glulando.de') . "/uploads/voice/{$file}";
-                $this->db->execute("UPDATE group_coaching_voice_queue SET status='completed',audio_url=?,completed_at=NOW() WHERE message_id=?",[$url,$msgId]);
+                $this->db->execute("UPDATE group_coaching_voice_queue SET status='completed',audio_url=?,completed_at=NOW() WHERE message_id=?", [$url, $msgId]);
                 return $url;
             }
             error_log("GC Voice {$provider}: HTTP {$code}");
@@ -401,19 +336,19 @@ class GroupCoachingController
 
     private function generateSummary(int $roomId): void
     {
-        $room = $this->db->queryOne("SELECT * FROM group_coaching_rooms WHERE id=?",[$roomId]);
+        $room = $this->db->queryOne("SELECT * FROM group_coaching_rooms WHERE id=?", [$roomId]);
         if (!$room) return;
         $lang = GroupCoachingI18nHelper::lang((int)$room->webapp_id);
         $sumPrompt = GroupCoachingI18nHelper::summaryPrompt($lang);
-        $msgs = $this->db->query("SELECT m.role,m.content,u.name AS user_name FROM group_coaching_messages m LEFT JOIN users u ON m.user_id=u.id WHERE m.room_id=? AND m.moderation_status='approved' ORDER BY m.created_at ASC",[$roomId]);
-        $pCount = $this->db->queryOne("SELECT COUNT(DISTINCT user_id) AS c FROM group_coaching_participants WHERE room_id=?",[$roomId])->c;
+        $msgs = $this->db->query("SELECT m.role,m.content,u.name AS user_name FROM group_coaching_messages m LEFT JOIN users u ON m.user_id=u.id WHERE m.room_id=? AND m.moderation_status='approved' ORDER BY m.created_at ASC", [$roomId]);
+        $pCount = $this->db->queryOne("SELECT COUNT(DISTINCT user_id) AS c FROM group_coaching_participants WHERE room_id=?", [$roomId])->c;
         $t = '';
         foreach ($msgs as $m) { $t .= "[" . ($m->role === 'assistant' ? 'AI Coach' : ($m->user_name ?? 'User')) . "]: {$m->content}\n"; }
-        $apiCfg = $this->db->queryOne("SELECT * FROM webapp_api_configs WHERE webapp_id=?",[$room->webapp_id]);
-        $result = $this->callAi($room->ai_provider, $room->ai_model, $sumPrompt['system'], [['role'=>'user','content'=>$sumPrompt['user']."\n\n{$t}"]], $apiCfg, (int)$room->webapp_id);
+        $keys = AiKeyResolver::resolve((int)$room->webapp_id);
+        $result = $this->callAi($room->ai_provider, $room->ai_model, $sumPrompt['system'], [['role' => 'user', 'content' => $sumPrompt['user'] . "\n\n{$t}"]], $keys);
         if ($result) {
             $p = json_decode($result, true);
-            $this->db->insert("INSERT INTO group_coaching_summaries(room_id,summary_text,key_topics,action_items,participant_count,message_count) VALUES(?,?,?,?,?,?)",[$roomId, $p['summary_text'] ?? $result, json_encode($p['key_topics'] ?? null), json_encode($p['action_items'] ?? null), $pCount, count($msgs)]);
+            $this->db->insert("INSERT INTO group_coaching_summaries(room_id,summary_text,key_topics,action_items,participant_count,message_count) VALUES(?,?,?,?,?,?)", [$roomId, $p['summary_text'] ?? $result, json_encode($p['key_topics'] ?? null), json_encode($p['action_items'] ?? null), $pCount, count($msgs)]);
         }
     }
 
