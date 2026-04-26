@@ -1,5 +1,6 @@
 /**
- * glulando.de — GC Video Room v2.0
+ * glulando.de — GC Video Room v2.1
+ * v2.1: FIX weiße Seite — Sofort-Spinner vor await + sauberer Fallback
  * v2.0: + Evergreen-Video-Modus (voraufgezeichnetes Video + KI-Chat)
  * v1.0: Jitsi Meet + KI-Chat parallel
  *
@@ -24,6 +25,8 @@
     .gc-video-layout.gc-chat-focus .gc-video-panel { height:120px;min-height:120px; }
     @media (min-width:768px) { .gc-video-layout.gc-chat-focus .gc-video-panel{width:30%;} .gc-video-layout.gc-chat-focus .gc-chat-panel{width:70%;} }
     .gc-ki-note { background:linear-gradient(135deg,rgba(139,92,246,.08),rgba(236,72,153,.06));border-bottom:1px solid rgba(139,92,246,.15);padding:6px 12px;font-size:12px;color:var(--text-secondary);display:flex;align-items:center;gap:6px;flex-shrink:0; }
+    .gc-room-loading { display:flex;align-items:center;justify-content:center;min-height:60vh;flex-direction:column;gap:14px;padding:20px;text-align:center; }
+    .gc-room-loading p { color:var(--text-muted);font-size:14px;margin:0; }
     `;
     document.head.appendChild(style);
 
@@ -32,15 +35,22 @@
 
     window.PageGroupCoachingRoom = async function(params) {
         const roomId = params.id;
+
+        // ★ v2.1: SOFORT Spinner rendern (verhindert weiße Seite während await)
+        const container = document.getElementById('app-content');
+        if (container) {
+            container.innerHTML = '<div class="gc-room-loading"><div class="spinner"></div><p>Coaching-Raum wird geladen...</p></div>';
+        }
+
         let meetingData = null;
         try { meetingData = await API.get('/group-coaching/' + roomId + '/meeting'); } catch (e) {}
 
         const hasVideo = meetingData && meetingData.video_enabled;
         const isEvergreen = meetingData && meetingData.evergreen_enabled && meetingData.evergreen_video_url;
 
+        // Kein Video → Original-Funktion (KI-Chat) übernimmt
         if (!hasVideo && !isEvergreen) return origRoom(params);
 
-        const container = document.getElementById('app-content');
         const displayName = encodeURIComponent(State.user?.first_name || State.user?.name || 'Teilnehmer');
 
         // Video-Panel: Jitsi oder Evergreen-Video
