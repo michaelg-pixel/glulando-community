@@ -1,24 +1,22 @@
 <?php
 /**
- * glulando.de - Platform Digistore24 Webhook v1.6
+ * glulando.de - Platform Digistore24 Webhook v1.7
+ *
+ * v1.7: HTML-Mail-Logik nach PlatformPurchaseMailService ausgelagert.
+ *       + Pending-Mail wird jetzt direkt nach IPN-Eingang gesendet
+ *         ("Kauf erhalten, Account einrichten") - bisher fehlte das.
+ *       + Upsell-Mail (sofortige Aktivierung bei bestehendem Admin)
+ *         nutzt jetzt MailService::sendActivationConfirmed (§356).
+ *       Bisherige private sendConfirmationMail entfernt (Logik im Service).
  *
  * v1.6: Bugfixes nach Bug-Check:
- *       (A) handlePayment akzeptiert jetzt auch role='superadmin' als Owner-User
- *           (Michael selbst darf auf seiner eigenen Plattform kaufen/testen).
- *       (B) Email wird in processEvent() + handlePayment() jetzt durchgaengig
- *           strtolower-normalisiert, damit pending_email matchend zu signupAdmin()
- *           ist (signupAdmin lowercased die Eingabe, IPN tat es vorher nicht).
+ *       (A) handlePayment akzeptiert jetzt auch role='superadmin' als Owner-User.
+ *       (B) Email wird durchgaengig strtolower-normalisiert.
  *
- * v1.5: handlePayment - User-Lookup sucht jetzt nur Admins die eine eigene
- *       Tenant/Webapp besitzen (tenants.owner_user_id = users.id, role=admin).
- *       Bestandsmember ohne eigene Admin-Community werden zu pending_signup
- *       geleitet und bekommen ihre eigene Community erst beim Admin-Signup.
- *       Verhindert dass Member-Käufer ihre Features auf Michaels Webapp
- *       aktivieren statt auf einer eigenen.
+ * v1.5: handlePayment - User-Lookup via tenants.owner_user_id (Upsell vs.
+ *       pending_signup-Trennung).
  *
- * v1.4: sendConfirmationMail — rechtssichere HTML-Mail mit Aktivierungsnachweis,
- *       Bestelldetails und Hinweis auf Erlöschen des Widerrufsrechts (§356 Abs. 5 BGB).
- *
+ * v1.4: §356 BGB rechtssichere HTML-Bestaetigungsmail (jetzt im Service).
  * v1.3: + Erkennt auch digistore_product_id_upgrade bei Feature-Lookup.
  * v1.2: + handleDelegated() als oeffentliche Methode fuer Option A.
  * v1.1: IPN-Passphrase aus webapp_api_configs statt .env
@@ -29,18 +27,20 @@ namespace Glulando\Controllers;
 use Glulando\Core\Database;
 use Glulando\Core\Response;
 use Glulando\Services\FeatureService;
-use Glulando\Services\MailService;
+use Glulando\Services\PlatformPurchaseMailService;
 use Glulando\Services\EncryptionService;
 
 class PlatformDigistoreController
 {
     private Database $db;
     private FeatureService $svc;
+    private PlatformPurchaseMailService $mailer;
 
     public function __construct()
     {
-        $this->db  = Database::getInstance();
-        $this->svc = new FeatureService();
+        $this->db     = Database::getInstance();
+        $this->svc    = new FeatureService();
+        $this->mailer = new PlatformPurchaseMailService();
     }
 
     public function webhook(array $params = []): void
@@ -138,9 +138,8 @@ class PlatformDigistoreController
         $isUpgrade = ((string)$feature->digistore_product_id_upgrade === $productId);
 
         // v1.5 + v1.6 (A): Suche bestehenden Admin-User (oder Superadmin) der eine eigene
-        // Community besitzt (Upsell-Fall). Superadmin nun inkludiert, damit Michael selbst
-        // auf seiner eigenen Plattform kaufen/testen kann ohne pending_signup-Loop.
-        // Bestandsmember ohne eigene Admin-Community gehen zu pending_signup.
+        // Community besitzt (Upsell-Fall). Bestandsmember ohne eigene Admin-Community
+        // gehen zu pending_signup.
         $user = $this->db->queryOne(
             "SELECT u.id, u.tenant_id, u.email, u.first_name, u.last_name, u.active_webapp_id, u.role
              FROM users u
@@ -151,9 +150,8 @@ class PlatformDigistoreController
         );
 
         if (!$user) {
-            // Kein Admin/Superadmin-Account vorhanden -> User ist Bestandsmember oder ganz neu.
-            // Pending_signup, wird beim signupAdmin() automatisch aktiviert.
-            $this->logPendingPurchase($email, $productId, $orderId, $amount, $data, $feature->feature_key);
+            // v1.7: Pending-Logging UND Pending-Mail ("Kauf erhalten, Account einrichten")
+            $this->logPendingPurchase($email, $productId, $orderId, $amount, $data, $feature);
             return ['status' => 'pending_admin_signup', 'email' => $email];
         }
 
@@ -179,7 +177,8 @@ class PlatformDigistoreController
 
             error_log("[PlatformDS24] " . ($isUpgrade ? 'UPGRADE' : 'REGULAR') . " Feature '{$feature->feature_key}' fuer User {$user->id} / Webapp {$webappId} aktiviert (Order: {$orderId})");
 
-            $this->sendConfirmationMail($user, $feature, $orderId, $amount);
+            // v1.7: §356-konforme Aktivierungs-Mail via Service
+            $this->mailer->sendActivationConfirmed($user, $feature, $orderId, $amount);
 
             return [
                 'status'        => 'granted',
@@ -224,7 +223,11 @@ class PlatformDigistoreController
         return ['status' => 'refunded_with_grace', 'feature' => $purchase->feature_key, 'expires_at' => $graceEnd];
     }
 
-    private function logPendingPurchase(string $email, string $productId, string $orderId, float $amount, array $raw, string $featureKey): void
+    /**
+     * v1.7: Signatur erweitert um $feature-Object (statt nur featureKey-String),
+     * damit die Pending-Mail den vollen Feature-Kontext (label, icon) hat.
+     */
+    private function logPendingPurchase(string $email, string $productId, string $orderId, float $amount, array $raw, object $feature): void
     {
         try {
             $this->db->insert(
@@ -232,93 +235,14 @@ class PlatformDigistoreController
                     (webapp_id, tenant_id, feature_key, digistore_order_id, digistore_product_id,
                      amount_eur, status, purchased_at, raw_ipn_payload, pending_email)
                  VALUES (0, 0, ?, ?, ?, ?, 'pending_signup', NOW(), ?, ?)",
-                [$featureKey, $orderId, $productId, $amount, json_encode($raw), $email]
+                [$feature->feature_key, $orderId, $productId, $amount, json_encode($raw), $email]
             );
-            error_log("[PlatformDS24] Pending-Purchase angelegt fuer {$email} (Feature: {$featureKey})");
+            error_log("[PlatformDS24] Pending-Purchase angelegt fuer {$email} (Feature: {$feature->feature_key})");
+
+            // v1.7: Pending-Mail "Kauf erhalten, Account einrichten" (kein §356, da Ausfuehrung wartet)
+            $this->mailer->sendPendingActivation($email, $feature, $orderId, $amount);
         } catch (\Throwable $e) {
-            error_log('[PlatformDS24] Pending-Log Fehler: ' . $e->getMessage());
-        }
-    }
-
-    /**
-     * v1.4: Rechtssichere HTML-Bestaetigungsmail mit Aktivierungsnachweis.
-     * Enthaelt Bestellnummer, Betrag, Aktivierungszeitpunkt und Hinweis auf
-     * Erloeschen des Widerrufsrechts gemaess §356 Abs. 5 BGB.
-     */
-    private function sendConfirmationMail(object $user, object $feature, string $orderId, float $amount): void
-    {
-        try {
-            $name        = trim(($user->first_name ?? '') . ' ' . ($user->last_name ?? '')) ?: 'Hallo';
-            $activatedAt = date('d.m.Y \u{2013} H:i:s') . ' Uhr (UTC)';
-            $amountFmt   = number_format($amount, 2, ',', '.') . ' &euro;';
-            $icon        = htmlspecialchars($feature->icon ?? '');
-            $label       = htmlspecialchars($feature->label ?? '');
-            $subject     = "\u{2705} Zugang best\u{00E4}tigt: {$label} ist jetzt aktiv";
-
-            $html = "<!DOCTYPE html><html><head><meta charset='utf-8'></head>
-<body style='margin:0;padding:0;background:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,sans-serif;'>
-<table width='100%' cellspacing='0' cellpadding='0' style='background:#f4f4f5;padding:32px 16px;'>
-<tr><td align='center'>
-<table width='560' cellspacing='0' cellpadding='0' style='background:#fff;border-radius:8px;overflow:hidden;max-width:560px;'>
-  <tr><td style='background:#0f0f0f;padding:20px 24px;'><span style='color:#e8c97a;font-size:20px;font-weight:700;'>glulando</span></td></tr>
-  <tr><td style='padding:32px 24px;'>
-    <h1 style='margin:0 0 8px;font-size:22px;color:#1e293b;'>\u{2705} Dein Zugang ist aktiv</h1>
-    <p style='margin:0 0 24px;font-size:15px;color:#475569;'>Hallo {$name},<br>deine Zahlung wurde best&auml;tigt und das Feature ist sofort freigeschaltet.</p>
-
-    <table width='100%' cellspacing='0' cellpadding='0' style='background:#f0fdf4;border:1px solid #86efac;border-radius:8px;margin:0 0 20px;'>
-      <tr><td style='padding:20px 24px;'>
-        <p style='margin:0 0 4px;font-size:12px;color:#16a34a;font-weight:700;text-transform:uppercase;letter-spacing:.5px;'>Freigeschaltetes Feature</p>
-        <p style='margin:0;font-size:20px;font-weight:700;color:#1e293b;'>{$icon} {$label}</p>
-      </td></tr>
-    </table>
-
-    <table width='100%' cellspacing='0' cellpadding='0' style='border:1px solid #e2e8f0;border-radius:8px;margin:0 0 24px;'>
-      <tr><td style='padding:13px 20px;border-bottom:1px solid #f1f5f9;'>
-        <span style='font-size:11px;color:#94a3b8;display:block;margin-bottom:2px;'>Bestellnummer</span>
-        <span style='font-size:14px;font-weight:600;color:#1e293b;font-family:monospace;'>{$orderId}</span>
-      </td></tr>
-      <tr><td style='padding:13px 20px;border-bottom:1px solid #f1f5f9;'>
-        <span style='font-size:11px;color:#94a3b8;display:block;margin-bottom:2px;'>Betrag</span>
-        <span style='font-size:14px;font-weight:600;color:#1e293b;'>{$amountFmt}</span>
-      </td></tr>
-      <tr><td style='padding:13px 20px;'>
-        <span style='font-size:11px;color:#94a3b8;display:block;margin-bottom:2px;'>Aktiviert am</span>
-        <span style='font-size:14px;font-weight:600;color:#1e293b;'>{$activatedAt}</span>
-      </td></tr>
-    </table>
-
-    <table cellspacing='0' cellpadding='0' style='margin:0 0 28px;'>
-      <tr><td style='background:#4f46e5;border-radius:8px;padding:14px 28px;'>
-        <a href='https://community.glulando.de/admin' style='color:#fff;text-decoration:none;font-weight:600;font-size:16px;'>Jetzt ins Dashboard</a>
-      </td></tr>
-    </table>
-
-    <table width='100%' cellspacing='0' cellpadding='0' style='background:#fef9ec;border:1px solid #fcd34d;border-radius:8px;'>
-      <tr><td style='padding:16px 20px;'>
-        <p style='margin:0 0 6px;font-size:13px;font-weight:700;color:#92400e;'>\u{26A0}\u{FE0F} Hinweis zum Widerrufsrecht</p>
-        <p style='margin:0;font-size:12px;line-height:1.6;color:#78350f;'>
-          Du hast der sofortigen Bereitstellung des digitalen Inhalts ausdr&uuml;cklich zugestimmt
-          und zur Kenntnis genommen, dass du mit Beginn der Ausf&uuml;hrung dein Widerrufsrecht verlierst
-          (&sect;356 Abs. 5 BGB). Der Zugang wurde zum oben genannten Zeitpunkt aktiviert
-          und in unserem System protokolliert.
-        </p>
-      </td></tr>
-    </table>
-  </td></tr>
-  <tr><td style='padding:16px 24px;background:#f8fafc;font-size:11px;color:#94a3b8;text-align:center;line-height:1.6;'>
-    <a href='https://michael-gluska.de/Impressum' style='color:#64748b;text-decoration:underline;'>Impressum</a> &middot;
-    <a href='https://michael-gluska.de/Datenschutz' style='color:#64748b;text-decoration:underline;'>Datenschutz</a><br>
-    glulando.de &mdash; Michael Gluska &middot; &copy; " . date('Y') . "
-  </td></tr>
-</table>
-</td></tr>
-</table>
-</body></html>";
-
-            (new MailService())->send($user->email, $name, $subject, $html);
-            error_log("[PlatformDS24] Best\u{00E4}tigungsmail gesendet an {$user->email} (Order: {$orderId})");
-        } catch (\Throwable $e) {
-            error_log('[PlatformDS24] Mail-Fehler: ' . $e->getMessage());
+            error_log('[PlatformDS24] Pending-Log/Mail Fehler: ' . $e->getMessage());
         }
     }
 
