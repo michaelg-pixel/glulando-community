@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Route Loader v8.5
+ * glulando.de — Route Loader v8.6
+ * v8.6: + routes-gc-meeting.php (Meeting + RSVP Endpoints für Group Coaching)
  * v8.5: + routes-launches-public.php (Public Unsubscribe-Endpoint fuer Launch-Mails)
  * v8.4: + routes-marketing.php (Founders-Waitlist + Launch-Notify)
  * v8.3: + routes-comment-feedback.php (Task 4: Feedback-Loop)
@@ -46,6 +47,7 @@ return function (\Glulando\Core\Router $router) {
     (require $dir . '/routes-smart-ai.php')($router);
     (require $dir . '/routes-tool-data.php')($router);
     (require $dir . '/routes-gc-autopilot.php')($router);
+    (require $dir . '/routes-gc-meeting.php')($router);
     (require $dir . '/routes-sales.php')($router);
     (require $dir . '/routes-refund.php')($router);
     (require $dir . '/routes-admin.php')($router);
