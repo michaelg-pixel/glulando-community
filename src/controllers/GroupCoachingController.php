@@ -1,9 +1,11 @@
 <?php
 /**
- * glulando.de — GroupCoachingController v2.7
+ * glulando.de — GroupCoachingController v2.8
  *
+ * v2.8: HOTFIX processAutoTransitions — kein Push/onGoLive mehr (blockierte Page)
+ *        Side-Effects (Push, Post-Update) laufen jetzt nur beim manuellen Status-Wechsel
  * v2.7: + Auto-Live (scheduled→live bei scheduled_at) + Admin-Bypass in joinRoom
- * v2.6: i18n — KI-Prompts sprachgesteuert via GroupCoachingI18nHelper + webapps.language
+ * v2.6: i18n — KI-Prompts sprachgesteuert
  * v2.5: FIX CTA-Felder werden jetzt auch bei CREATE gespeichert
  * v2.4: + CTA-Button Felder
  * v2.3: + RAG-Kontext in generateAiResponse
@@ -40,27 +42,45 @@ class GroupCoachingController
         }
     }
 
-    /** ★ v2.7: Auto-Live + Auto-End bei jedem Listen-Aufruf */
+    /**
+     * ★ v2.8 HOTFIX: Auto-Live + Auto-End — NUR DB-Updates, KEINE Side-Effects.
+     * Push/onGoLive blockierte die Seite (PushService HTTP-Calls ohne Timeout bei fehlenden VAPID-Keys).
+     * Wenn nötig: Post-Marker werden inline aktualisiert ([gc-rsvp:X] → [gc-join:X]).
+     */
     private function processAutoTransitions(int $webappId): void
     {
-        // Scheduled → Live (bei Erreichen von scheduled_at)
-        $due = $this->db->query(
-            "SELECT id FROM group_coaching_rooms
-             WHERE webapp_id = ? AND status = 'scheduled' AND scheduled_at IS NOT NULL AND scheduled_at <= NOW()",
-            [$webappId]
-        );
-        foreach ($due as $r) {
-            $this->db->execute("UPDATE group_coaching_rooms SET status='live', started_at=NOW() WHERE id=?", [$r->id]);
-            try { (new GroupCoachingLiveService())->onGoLive((int)$r->id); } catch (\Throwable $e) {}
+        try {
+            // Scheduled → Live (max 10 pro Aufruf, nur DB)
+            $due = $this->db->query(
+                "SELECT id FROM group_coaching_rooms
+                 WHERE webapp_id = ? AND status = 'scheduled'
+                 AND scheduled_at IS NOT NULL AND scheduled_at <= NOW()
+                 LIMIT 10",
+                [$webappId]
+            );
+            foreach ($due as $r) {
+                $this->db->execute(
+                    "UPDATE group_coaching_rooms SET status='live', started_at=NOW() WHERE id=?",
+                    [$r->id]
+                );
+                // Community-Post-Marker umstellen (rsvp → join), Post bleibt gepinnt
+                $this->db->execute(
+                    "UPDATE posts SET content = REPLACE(content, '[gc-rsvp:', '[gc-join:'), is_pinned = 1
+                     WHERE webapp_id = ? AND linked_type = 'coaching' AND linked_id = ?",
+                    [$webappId, $r->id]
+                );
+            }
+            // Live → Ended (Bulk-Update, nur DB)
+            $this->db->execute(
+                "UPDATE group_coaching_rooms SET status='ended', ended_at=NOW()
+                 WHERE webapp_id = ? AND status = 'live'
+                 AND COALESCE(started_at, scheduled_at) IS NOT NULL
+                 AND DATE_ADD(COALESCE(started_at, scheduled_at), INTERVAL duration_minutes MINUTE) <= NOW()",
+                [$webappId]
+            );
+        } catch (\Throwable $e) {
+            error_log("GC AutoTransitions: " . $e->getMessage());
         }
-        // Live → Ended (bei Ablauf duration_minutes)
-        $this->db->execute(
-            "UPDATE group_coaching_rooms SET status='ended', ended_at=NOW()
-             WHERE webapp_id = ? AND status = 'live'
-             AND COALESCE(started_at, scheduled_at) IS NOT NULL
-             AND DATE_ADD(COALESCE(started_at, scheduled_at), INTERVAL duration_minutes MINUTE) <= NOW()",
-            [$webappId]
-        );
     }
 
     // === ADMIN: Raeume verwalten ===
@@ -132,7 +152,7 @@ class GroupCoachingController
     // === MEMBER ===
     public function listAvailableRooms(array $params): void { $user=$this->auth(); $webapp=$this->webapp($user); $this->processAutoTransitions((int)$webapp->id); $userObj=$this->db->queryOne("SELECT access_level FROM users WHERE id=?",[$user->sub]); $levels="'free','member'"; if($userObj&&$userObj->access_level==='premium') $levels.=",'premium'"; Response::success(['rooms'=>$this->db->query("SELECT r.id,r.title,r.description,r.thumbnail_url,r.scheduled_at,r.duration_minutes,r.max_participants,r.status,r.voice_enabled,r.moderation_mode,r.pre_questions_enabled,r.waitlist_enabled,(SELECT COUNT(*) FROM group_coaching_participants p WHERE p.room_id=r.id AND p.status='active') AS participant_count,(SELECT 1 FROM group_coaching_participants p2 WHERE p2.room_id=r.id AND p2.user_id=?) AS is_joined,(SELECT 1 FROM group_coaching_waitlist w WHERE w.room_id=r.id AND w.user_id=? AND w.status='waiting') AS is_waitlisted FROM group_coaching_rooms r WHERE r.webapp_id=? AND r.status IN('scheduled','live') AND r.access_level IN($levels) ORDER BY r.status='live' DESC,r.scheduled_at ASC",[$user->sub,$user->sub,$webapp->id])]); }
 
-    /** ★ v2.7: Admin-Bypass — Admins können auch in scheduled/ended Räume joinen (Preview/Review) */
+    /** ★ v2.7: Admin-Bypass — Admins können auch in scheduled/ended Räume joinen */
     public function joinRoom(array $params): void {
         $user=$this->auth(); $webapp=$this->webapp($user); $roomId=(int)($params['id']??0);
         $this->processAutoTransitions((int)$webapp->id);
@@ -159,7 +179,7 @@ class GroupCoachingController
     public function raiseHand(array $params): void { $user=$this->auth(); $d=$this->input(); $roomId=(int)($params['id']??0); if($this->db->queryOne("SELECT id FROM group_coaching_hand_raises WHERE room_id=? AND user_id=? AND status='waiting'",[$roomId,$user->sub])) Response::error('Already raised',409); $maxPos=$this->db->queryOne("SELECT COALESCE(MAX(position),0) AS p FROM group_coaching_hand_raises WHERE room_id=? AND status='waiting'",[$roomId]); $raiseId=$this->db->insert("INSERT INTO group_coaching_hand_raises(room_id,user_id,question_preview,position) VALUES(?,?,?,?)",[$roomId,$user->sub,$d['question_preview']??null,$maxPos->p+1]); $this->db->execute("UPDATE group_coaching_participants SET status='hand_raised' WHERE room_id=? AND user_id=?",[$roomId,$user->sub]); Response::success(['raise_id'=>$raiseId,'position'=>$maxPos->p+1]); }
     public function lowerHand(array $params): void { $user=$this->auth(); $roomId=(int)($params['id']??0); $this->db->execute("UPDATE group_coaching_hand_raises SET status='dismissed' WHERE room_id=? AND user_id=? AND status='waiting'",[$roomId,$user->sub]); $this->db->execute("UPDATE group_coaching_participants SET status='active' WHERE room_id=? AND user_id=?",[$roomId,$user->sub]); Response::success(null,'OK'); }
 
-    // === KI-Agent mit RAG + Voice + User-Kontext (v2.6: i18n) ===
+    // === KI-Agent mit RAG + Voice + User-Kontext ===
 
     private function generateAiResponse(int $roomId, object $userMsg): ?object
     {
