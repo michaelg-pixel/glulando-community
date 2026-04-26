@@ -1,18 +1,13 @@
 /**
- * glulando.de — GC Video Room v2.2
+ * glulando.de — GC Video Room v2.3
  *
- * v2.2: HOTFIX — Robustes Defer-Wrapping. Funktioniert egal ob diese Datei
- *       VOR oder NACH group-coaching-room.js geladen wird.
- *       Zusätzlich: Re-Registration via setTimeout damit Router unsere wrapped
- *       Version bekommt, auch wenn group-coaching-room.js seine Original-Route
- *       direkt registriert hat.
+ * v2.3: HOTFIX — Container kommt als 2. Parameter vom Router (wie PageGroupCoachingList(_, el)).
+ *       Plus null-checks und Fallback auf _origRoom wenn Container fehlt.
+ * v2.2: Robustes Defer-Wrapping + Re-Registration
  * v2.1: Sofort-Spinner vor await
- * v2.0: + Evergreen-Video-Modus
- * v1.0: Jitsi Meet + KI-Chat parallel
  */
 
 (function() {
-    // ═══ Styles ═══
     const style = document.createElement('style');
     style.textContent = `
     .gc-video-layout { display:flex;flex-direction:column;height:calc(100vh - 60px);overflow:hidden; }
@@ -32,12 +27,10 @@
     `;
     document.head.appendChild(style);
 
-    // ═══ Original-Reference (wird via Polling gefangen) ═══
     let _origRoom = null;
     function captureOriginal() {
         if (_origRoom) return true;
         const cur = window.PageGroupCoachingRoom;
-        // Nur capturen wenn es NICHT unsere eigene wrapped Version ist
         if (cur && cur !== wrappedPage && cur._isGcVideoWrap !== true) {
             _origRoom = cur;
             return true;
@@ -45,18 +38,30 @@
         return false;
     }
 
-    // ═══ Wrapped Page-Function ═══
-    const wrappedPage = async function(params) {
-        const roomId = params.id;
+    // ★ v2.3: Container holen — egal woher
+    function findContainer(el) {
+        return el
+            || document.getElementById('app-content')
+            || document.getElementById('app')
+            || document.querySelector('.page-content')
+            || document.querySelector('main')
+            || document.body;
+    }
 
-        // Versuche nochmal Original zu fangen (falls Reihenfolge umgedreht war)
+    // ★ v2.3: Router übergibt (params, el) — wie alle anderen Page-Handler
+    const wrappedPage = async function(params, el) {
+        const roomId = params.id;
         captureOriginal();
 
-        // Sofort Spinner damit User nicht im Leeren sitzt
-        const container = document.getElementById('app-content');
-        if (container) {
-            container.innerHTML = '<div class="gc-room-loading"><div class="spinner"></div><p>Coaching-Raum wird geladen...</p></div>';
+        const container = findContainer(el);
+        if (!container) {
+            // Kein Container → original übernimmt, falls vorhanden
+            if (_origRoom) return _origRoom(params, el);
+            return;
         }
+
+        // Sofort Spinner
+        container.innerHTML = '<div class="gc-room-loading"><div class="spinner"></div><p>Coaching-Raum wird geladen...</p></div>';
 
         let meetingData = null;
         try { meetingData = await API.get('/group-coaching/' + roomId + '/meeting'); } catch (e) {}
@@ -64,24 +69,19 @@
         const hasVideo = meetingData && meetingData.video_enabled;
         const isEvergreen = meetingData && meetingData.evergreen_enabled && meetingData.evergreen_video_url;
 
-        // Kein Video → Original-Function (KI-Chat-only) übernimmt
+        // Kein Video → Original-Function (KI-Chat) übernimmt
         if (!hasVideo && !isEvergreen) {
-            if (_origRoom) return _origRoom(params);
-            // Original noch nicht da → kurz warten + retry
+            if (_origRoom) return _origRoom(params, el);
             for (let i = 0; i < 30; i++) {
                 await new Promise(r => setTimeout(r, 100));
-                if (captureOriginal()) return _origRoom(params);
+                if (captureOriginal()) return _origRoom(params, el);
             }
-            // Fallback: einfache Fehlermeldung
-            if (container) {
-                container.innerHTML = '<div class="gc-room-loading"><p>Raum-Modul nicht geladen. Bitte Seite neu laden (Strg+F5).</p></div>';
-            }
+            container.innerHTML = '<div class="gc-room-loading"><p>Raum-Modul nicht geladen. Bitte Seite neu laden (Strg+F5).</p></div>';
             return;
         }
 
         const displayName = encodeURIComponent(State.user?.first_name || State.user?.name || 'Teilnehmer');
 
-        // Video-Panel: Jitsi oder Evergreen-Video
         let videoHtml;
         if (isEvergreen) {
             videoHtml = `<video id="gc-evergreen-video" src="${esc(meetingData.evergreen_video_url)}" controls autoplay playsinline
@@ -97,7 +97,11 @@
             ? '\uD83C\uDFA5 Video-Coaching \u2014 stelle Fragen im Chat, die KI antwortet!'
             : '\uD83E\uDDE0 KI-Coach h\u00f6rt mit \u2014 stelle Fragen im Chat';
 
-        container.innerHTML = `
+        // Container könnte zwischenzeitlich neu gerendert worden sein — re-fetch
+        const renderTarget = findContainer(el);
+        if (!renderTarget) return;
+
+        renderTarget.innerHTML = `
         <div class="gc-video-layout" id="gc-video-layout">
             <div class="gc-video-panel" id="gc-video-panel">
                 ${videoHtml}
@@ -113,11 +117,13 @@
             </div>
         </div>`;
 
-        await loadChat(roomId, document.getElementById('gc-chat-inner'));
+        const chatInner = document.getElementById('gc-chat-inner');
+        if (chatInner) await loadChat(roomId, chatInner);
     };
     wrappedPage._isGcVideoWrap = true;
 
     async function loadChat(roomId, container) {
+        if (!container) return;
         container.innerHTML = '<div style="padding:12px"><div class="spinner"></div></div>';
         try {
             const res = await API.post('/group-coaching/' + roomId + '/join');
@@ -141,6 +147,7 @@
             const msgEl = document.getElementById('gc-v-msgs');
             const inp = document.getElementById('gc-v-in');
             const btn = document.getElementById('gc-v-btn');
+            if (!msgEl || !inp || !btn) return;
 
             function renderMsg(m) {
                 const isAi = m.role === 'assistant';
@@ -194,31 +201,25 @@
 
     function esc(s) { if (!s) return ''; const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
 
-    // ═══ ★ v2.2: Robustes Wrap + Re-Register ═══
     function applyWrap() {
         captureOriginal();
-        // Setze unsere wrapped Version als globale Function (überschreibt evtl. Original)
         window.PageGroupCoachingRoom = wrappedPage;
-        // Route neu registrieren — gewinnt über Original-Route
         if (typeof Router !== 'undefined' && Router.add) {
             Router.add('/group-coaching/:id', wrappedPage, { auth: true });
         }
     }
 
-    // Sofort versuchen
     applyWrap();
-    // Plus mehrfach nachlegen damit wir auf jeden Fall NACH group-coaching-room.js sind
     setTimeout(applyWrap, 0);
     setTimeout(applyWrap, 50);
     setTimeout(applyWrap, 250);
     setTimeout(applyWrap, 800);
 
-    // Cleanup beim Routenwechsel
     if (typeof Router !== 'undefined' && Router.afterEach) {
         Router.afterEach(() => {
             if (window._gcVideoCleanup) { window._gcVideoCleanup(); window._gcVideoCleanup = null; }
         });
     }
 
-    console.log('[gc-video-room] v2.2 ready');
+    console.log('[gc-video-room] v2.3 ready');
 })();
