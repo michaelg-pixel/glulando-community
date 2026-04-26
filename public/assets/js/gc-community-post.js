@@ -1,9 +1,8 @@
 /**
- * glulando.de — Group Coaching Community Post Patch v2.0
+ * glulando.de — Group Coaching Community Post Patch v2.1
+ * v2.1: + Entfernt redundanten "Zum Coaching →" Salespage-Badge wenn gc-Card gerendert wurde
  * v2.0: Komplett neues Card-Design + Markdown-Render + mobile-optimiert
  * v1.0: [gc-rsvp:ID] / [gc-join:ID] Marker als Buttons
- *
- * Rendert Coaching-Posts als schöne Karte mit Datum, Counter, Button.
  */
 
 (function() {
@@ -45,6 +44,23 @@
         </div>`;
     }
 
+    // ═══ Redundanten "Zum Coaching →" Badge im selben Post entfernen ═══
+    function removeSalespageBadge(contentEl) {
+        const card = contentEl.closest('.cf-card, .feed-post, .post, [data-post-id]');
+        if (!card) return;
+        // Anchors die auf /coaching/X zeigen (von renderSalespageBadge), aber NICHT in unserer gc-card
+        card.querySelectorAll('a[href^="/coaching/"], a[href*="/coaching/"]').forEach(a => {
+            if (a.closest('.gc-card')) return;
+            // Wrapper-Div entfernen (renderSalespageBadge wrappt mit <div style="margin:12px 0 4px">)
+            const wrap = a.parentElement;
+            if (wrap && wrap.tagName === 'DIV' && wrap.children.length === 1) {
+                wrap.remove();
+            } else {
+                a.remove();
+            }
+        });
+    }
+
     // ═══ Posts mit [gc-rsvp:ID] oder [gc-join:ID] umwandeln ═══
     function patchCoachingPosts() {
         document.querySelectorAll('.post-content, .feed-post-content, [class*="post"] p, .card-body').forEach(el => {
@@ -65,6 +81,9 @@
 
             el.innerHTML = buildCard(roomId, mode, contextText);
             el.dataset.gcPatched = '1';
+
+            // ★ v2.1: Redundanten Salespage-Badge im gleichen Post entfernen
+            setTimeout(() => removeSalespageBadge(el), 0);
 
             // Status laden (Counter, "bereits angemeldet")
             if (mode === 'rsvp') GcPostActions.loadStatus(roomId);
