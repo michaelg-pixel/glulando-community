@@ -1,14 +1,14 @@
 /**
- * glulando.de — Admin Integrationen: Tenant-Sharing Toggle v1.0
+ * glulando.de — Admin Integrationen: Tenant-Sharing Toggle v1.1
+ * v1.1: Race-Condition-Fix — PATCHED-Attribut SYNCHRON setzen vor await,
+ *       sonst kann MutationObserver die Karte doppelt patchen (zwei Toggles).
+ * v1.0: Initial.
  *
  * Faedelt einen Toggle in jede Integration-Karte ein:
  *   "Mit allen meinen Communities teilen"
  *
  * Backend: PATCH /admin/integrations/:id { share_with_tenant: 0|1 }
  * DB-Flag: webapp_api_integrations.share_with_tenant
- *
- * Greift via MutationObserver in die SPA-Karten von admin-integrations.js
- * Mobile-optimized: Toggle + Label nehmen 1 Zeile, kleinerer Font auf <=480px.
  */
 (function () {
     'use strict';
@@ -46,25 +46,27 @@
         document.head.appendChild(s);
     }
 
-    async function refreshIntegrationData() {
-        try {
-            const res = await API.get('/admin/integrations');
-            return res?.integrations || [];
-        } catch (e) {
-            return [];
-        }
-    }
-
     let cachedData = null;
     let cacheTime = 0;
+    let inflight = null;
 
     async function getData() {
         const now = Date.now();
-        if (!cachedData || (now - cacheTime) > 5000) {
-            cachedData = await refreshIntegrationData();
-            cacheTime = now;
-        }
-        return cachedData;
+        if (cachedData && (now - cacheTime) <= 5000) return cachedData;
+        if (inflight) return inflight;
+        inflight = (async () => {
+            try {
+                const res = await API.get('/admin/integrations');
+                cachedData = res?.integrations || [];
+                cacheTime = Date.now();
+                return cachedData;
+            } catch (e) {
+                return cachedData || [];
+            } finally {
+                inflight = null;
+            }
+        })();
+        return inflight;
     }
 
     function findIntegrationId(card) {
@@ -73,23 +75,20 @@
     }
 
     async function patchCard(card) {
+        // FIX v1.1: SYNCHRON markieren BEVOR await — sonst Race Condition
         if (card.hasAttribute(PATCHED)) return;
         const id = findIntegrationId(card);
         if (!id) return;
+        card.setAttribute(PATCHED, '1');
 
         const items = await getData();
         const item = items.find(x => x.id === id);
-        if (!item) return;
-        // Nur fuer Karten mit Key (sonst macht Sharing keinen Sinn)
-        if (!item.has_key) {
-            card.setAttribute(PATCHED, '1');
-            return;
-        }
-
-        card.setAttribute(PATCHED, '1');
+        if (!item || !item.has_key) return;
 
         const body = card.querySelector('.card-body');
         if (!body) return;
+        // Doppelte Einfuegung vermeiden falls patchCard mehrfach lief
+        if (body.querySelector('.int-share-row')) return;
 
         const isShared = !!item.share_with_tenant;
 
@@ -124,8 +123,7 @@
                         ? '\u2705 Wird jetzt mit allen Communities geteilt'
                         : '\u2139\ufe0f Sharing deaktiviert');
                 }
-                // Cache invalidieren + Badge live aktualisieren
-                cachedData = null;
+                cachedData = null; // Cache invalidieren
                 badgeWrap.innerHTML = '\ud83d\udd17 Mit allen meinen Communities teilen' +
                     (newVal ? ' <span class="int-share-badge">\u2713 Geteilt</span>' : '');
             } catch (e) {
@@ -137,17 +135,26 @@
         });
     }
 
-    function scan(root = document) {
-        // Nur auf der Integrations-Seite aktiv werden
-        if (!location.hash.includes('/admin/integrations') &&
-            !location.pathname.includes('/admin/integrations')) return;
+    function isOnIntegrationsPage() {
+        const h = location.hash || '';
+        const p = location.pathname || '';
+        return h.includes('/admin/integrations') || p.includes('/admin/integrations');
+    }
 
-        const cards = root.querySelectorAll('#int-tab-content .card');
+    function scan() {
+        if (!isOnIntegrationsPage()) return;
+        const cards = document.querySelectorAll('#int-tab-content .card');
         cards.forEach(c => {
-            // Karten ohne Edit/Test/Del-Button ueberspringen (z.B. Tools-Tab)
             if (!c.querySelector('.edit-int, .test-int')) return;
             patchCard(c);
         });
+    }
+
+    // Debounce damit MutationObserver nicht 50x pro Sekunde feuert
+    let scanTimer = null;
+    function scheduleScan() {
+        if (scanTimer) return;
+        scanTimer = setTimeout(() => { scanTimer = null; scan(); }, 80);
     }
 
     function init() {
@@ -155,15 +162,18 @@
         scan();
 
         const obs = new MutationObserver(() => {
-            // Cache zuruecksetzen wenn Tab wechselt
             const tabActive = document.querySelector('#int-tabs .tab.active');
             if (tabActive && tabActive.dataset.tab !== 'active') return;
-            scan();
+            scheduleScan();
         });
         obs.observe(document.body, { childList: true, subtree: true });
 
-        // Bei Hash-Wechsel neu scannen
+        // Bei Tab/Route-Wechsel
         window.addEventListener('hashchange', () => {
+            cachedData = null;
+            setTimeout(scan, 200);
+        });
+        window.addEventListener('popstate', () => {
             cachedData = null;
             setTimeout(scan, 200);
         });
