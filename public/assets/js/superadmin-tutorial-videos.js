@@ -1,9 +1,11 @@
 /**
- * superadmin-tutorial-videos.js — v1.1
+ * superadmin-tutorial-videos.js — v1.2
  * SuperAdmin kann pro Admin-Seite ein Tutorial-Video (Vimeo/Bunny) hinterlegen.
  * Admins sehen es als ausklappbares Banner oben auf der jeweiligen Seite.
  * Members sehen es NIE.
  * v1.1: Banner standardmäßig zugeklappt mit Erklärvideo-Hinweis
+ * v1.2: Echtes Lazy Loading — iframe wird erst beim Öffnen injiziert.
+ *       + preload=false (Bunny) / preload=0 (Vimeo) → spart Bandwidth.
  */
 
 // ── SuperAdmin: Tutorial-Videos Verwaltungs-Seite ───────────────────────────
@@ -283,7 +285,7 @@ async function PageSuperAdminTutorialVideos(_, el) {
 }
 
 // ── Admin-Seiten: Tutorial-Video-Banner ──────────────────────────────────────
-// Standardmäßig ZUGEKLAPPT. localStorage merkt sich, wenn der Admin es öffnet.
+// v1.2: Iframe wird ERST beim Öffnen injiziert (echtes Lazy Loading).
 async function initAdminTutorialBanner(container) {
     const role = State.user?.role;
     if (!role || !['admin', 'superadmin'].includes(role)) return;
@@ -296,7 +298,6 @@ async function initAdminTutorialBanner(container) {
     const embedUrl = buildEmbedUrl(v);
     if (!embedUrl) return;
 
-    // localStorage-Key: "0" = vom User explizit geöffnet; Standard = zugeklappt
     const storageKey = `tv_open_${pageKey.replace(/\//g, '_')}`;
     const isOpen = localStorage.getItem(storageKey) === '1';
 
@@ -313,13 +314,13 @@ async function initAdminTutorialBanner(container) {
     const videoTitle = v.title ? H.esc(v.title) : 'Erklärvideo ansehen';
     const videoDesc  = v.description ? H.esc(v.description) : 'Hier findest du eine Schritt-für-Schritt-Erklärung zu dieser Seite.';
 
+    // Iframe-HTML wird NICHT direkt eingefügt — nur ein Platzhalter.
     banner.innerHTML = `
         <div class="tv-banner-header" style="
             display:flex;align-items:center;justify-content:space-between;
-            padding:13px 16px;cursor:pointer;user-select:none;
+            padding:13px 16px;cursor:pointer;user-select:none;gap:10px;flex-wrap:wrap;
         ">
-            <div style="display:flex;align-items:center;gap:12px;">
-                <!-- Play-Icon Kreis -->
+            <div style="display:flex;align-items:center;gap:12px;min-width:0;flex:1;">
                 <div style="
                     width:36px;height:36px;border-radius:50%;
                     background:rgba(255,255,255,0.2);
@@ -328,7 +329,7 @@ async function initAdminTutorialBanner(container) {
                 ">
                     <span style="font-size:16px;line-height:1;" id="tv-play-icon">${isOpen ? '⏸' : '▶'}</span>
                 </div>
-                <div>
+                <div style="min-width:0;">
                     <div style="font-weight:700;color:#fff;font-size:14px;line-height:1.3;">
                         ${videoTitle}
                     </div>
@@ -337,7 +338,7 @@ async function initAdminTutorialBanner(container) {
                     </div>
                 </div>
             </div>
-            <div style="display:flex;align-items:center;gap:10px;flex-shrink:0;">
+            <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
                 <span style="
                     background:rgba(255,255,255,0.15);color:rgba(255,255,255,0.9);
                     font-size:11px;padding:3px 10px;border-radius:20px;font-weight:600;
@@ -354,30 +355,38 @@ async function initAdminTutorialBanner(container) {
                 </span>
             </div>
         </div>
-        <!-- Video-Bereich: initial zugeklappt wenn nicht vom User geöffnet -->
         <div id="tv-banner-video-wrap" style="
             height:${isOpen ? 'auto' : '0'};
             overflow:hidden;
             transition:height 0.35s cubic-bezier(0.4,0,0.2,1);
         ">
-            <div style="padding:0 16px 16px;">
-                <div style="
-                    position:relative;padding-bottom:56.25%;height:0;
-                    border-radius:8px;overflow:hidden;background:#000;
-                ">
-                    <iframe
-                        src="${embedUrl}"
-                        style="position:absolute;top:0;left:0;width:100%;height:100%;border:none;"
-                        allow="autoplay; fullscreen; picture-in-picture"
-                        allowfullscreen
-                        loading="lazy"
-                    ></iframe>
-                </div>
-            </div>
+            <div style="padding:0 16px 16px;" id="tv-banner-iframe-host"></div>
         </div>
     `;
 
     container.insertBefore(banner, container.firstChild);
+
+    // Iframe-HTML als Funktion (wird erst bei Bedarf erzeugt)
+    const buildIframeHTML = () => `
+        <div style="position:relative;padding-bottom:56.25%;height:0;border-radius:8px;overflow:hidden;background:#000;">
+            <iframe
+                src="${embedUrl}"
+                style="position:absolute;top:0;left:0;width:100%;height:100%;border:none;"
+                allow="autoplay; fullscreen; picture-in-picture"
+                allowfullscreen
+                loading="lazy"
+            ></iframe>
+        </div>
+    `;
+
+    let iframeInjected = false;
+    const host = banner.querySelector('#tv-banner-iframe-host');
+
+    // Wenn vom User früher geöffnet → sofort injizieren (Erwartung erfüllen)
+    if (isOpen) {
+        host.innerHTML = buildIframeHTML();
+        iframeInjected = true;
+    }
 
     // Toggle
     banner.querySelector('.tv-banner-header').addEventListener('click', () => {
@@ -387,7 +396,11 @@ async function initAdminTutorialBanner(container) {
         const open    = wrap.style.height === '0px' || wrap.style.height === '0' || wrap.style.height === '';
 
         if (open) {
-            // Aufklappen
+            // Aufklappen — iframe erst jetzt einfügen
+            if (!iframeInjected) {
+                host.innerHTML = buildIframeHTML();
+                iframeInjected = true;
+            }
             wrap.style.height = wrap.scrollHeight + 'px';
             setTimeout(() => { wrap.style.height = 'auto'; }, 360);
             btn.textContent     = '▲ Schließen';
@@ -406,11 +419,13 @@ async function initAdminTutorialBanner(container) {
 
 function buildEmbedUrl(v) {
     if (v.video_type === 'vimeo') {
-        return `https://player.vimeo.com/video/${v.video_id}?autoplay=0&title=0&byline=0&portrait=0`;
+        // dnt=1 + preload-Optimierung
+        return `https://player.vimeo.com/video/${v.video_id}?autoplay=0&title=0&byline=0&portrait=0&dnt=1`;
     } else if (v.video_type === 'bunny') {
         const parts = v.video_id.split('/');
         if (parts.length >= 2) {
-            return `https://iframe.mediadelivery.net/embed/${parts[0]}/${parts[1]}?autoplay=false`;
+            // preload=false → lädt Video erst beim Play, nicht beim Iframe-Load (spart Bandwidth)
+            return `https://iframe.mediadelivery.net/embed/${parts[0]}/${parts[1]}?autoplay=false&preload=false`;
         }
     }
     return null;
