@@ -1,14 +1,11 @@
 <?php
 /**
- * glulando.de — GroupCoachingController v2.8
+ * glulando.de — GroupCoachingController v2.9
  *
- * v2.8: HOTFIX processAutoTransitions — kein Push/onGoLive mehr (blockierte Page)
- *        Side-Effects (Push, Post-Update) laufen jetzt nur beim manuellen Status-Wechsel
- * v2.7: + Auto-Live (scheduled→live bei scheduled_at) + Admin-Bypass in joinRoom
- * v2.6: i18n — KI-Prompts sprachgesteuert
- * v2.5: FIX CTA-Felder werden jetzt auch bei CREATE gespeichert
- * v2.4: + CTA-Button Felder
- * v2.3: + RAG-Kontext in generateAiResponse
+ * v2.9: HOTFIX SQL — coach_memory hat Spalten memory_key/memory_value (nicht memory_type/content)
+ *        und keine importance_score. Query angepasst.
+ * v2.8: HOTFIX processAutoTransitions — kein Push/onGoLive mehr
+ * v2.7: + Auto-Live + Admin-Bypass
  */
 
 namespace Glulando\Controllers;
@@ -42,15 +39,9 @@ class GroupCoachingController
         }
     }
 
-    /**
-     * ★ v2.8 HOTFIX: Auto-Live + Auto-End — NUR DB-Updates, KEINE Side-Effects.
-     * Push/onGoLive blockierte die Seite (PushService HTTP-Calls ohne Timeout bei fehlenden VAPID-Keys).
-     * Wenn nötig: Post-Marker werden inline aktualisiert ([gc-rsvp:X] → [gc-join:X]).
-     */
     private function processAutoTransitions(int $webappId): void
     {
         try {
-            // Scheduled → Live (max 10 pro Aufruf, nur DB)
             $due = $this->db->query(
                 "SELECT id FROM group_coaching_rooms
                  WHERE webapp_id = ? AND status = 'scheduled'
@@ -59,18 +50,13 @@ class GroupCoachingController
                 [$webappId]
             );
             foreach ($due as $r) {
-                $this->db->execute(
-                    "UPDATE group_coaching_rooms SET status='live', started_at=NOW() WHERE id=?",
-                    [$r->id]
-                );
-                // Community-Post-Marker umstellen (rsvp → join), Post bleibt gepinnt
+                $this->db->execute("UPDATE group_coaching_rooms SET status='live', started_at=NOW() WHERE id=?", [$r->id]);
                 $this->db->execute(
                     "UPDATE posts SET content = REPLACE(content, '[gc-rsvp:', '[gc-join:'), is_pinned = 1
                      WHERE webapp_id = ? AND linked_type = 'coaching' AND linked_id = ?",
                     [$webappId, $r->id]
                 );
             }
-            // Live → Ended (Bulk-Update, nur DB)
             $this->db->execute(
                 "UPDATE group_coaching_rooms SET status='ended', ended_at=NOW()
                  WHERE webapp_id = ? AND status = 'live'
@@ -82,8 +68,6 @@ class GroupCoachingController
             error_log("GC AutoTransitions: " . $e->getMessage());
         }
     }
-
-    // === ADMIN: Raeume verwalten ===
 
     public function adminListRooms(array $params): void
     {
@@ -138,21 +122,17 @@ class GroupCoachingController
         Response::success(['notifications'=>$notifStats],"Status auf '$newStatus' gesetzt");
     }
 
-    // === ADMIN: Pre-Questions, Agenda, Credits ===
     public function adminPreQuestions(array $params): void { $this->auth(); Response::success(['questions'=>(new CoachingNotificationService())->getPreQuestions((int)($params['id']??0))]); }
     public function adminGenerateAgenda(array $params): void { $this->auth(); Response::success(['agenda'=>(new CoachingNotificationService())->generateAgendaFromQuestions((int)($params['id']??0))]); }
     public function adminCreditPreview(array $params): void { $user=$this->auth(); $webapp=$this->webapp($user); $cs=new CreditService(); Response::success(['tiers'=>['basic'=>['credits'=>0,'features'=>['Manual','No Voice']],'smart'=>['credits'=>$cs->getCost('coaching_smart'),'features'=>['TTS','AI Agenda','Reminder']],'premium'=>['credits'=>$cs->getCost('coaching_premium'),'features'=>['Voice Clone','AI Live','Transcription']]],'balance'=>$cs->getWebappBalance($webapp->id)]); }
 
-    // === ADMIN: Moderation ===
     public function adminParticipants(array $params): void { $user=$this->auth(); $webapp=$this->webapp($user); $roomId=(int)($params['id']??0); Response::success(['participants'=>$this->db->query("SELECT p.*,u.name,u.avatar_url,uip.niche,(SELECT COUNT(*) FROM group_coaching_messages m WHERE m.room_id=p.room_id AND m.user_id=p.user_id) AS msg_count FROM group_coaching_participants p JOIN users u ON p.user_id=u.id LEFT JOIN user_intent_profiles uip ON p.user_id=uip.user_id JOIN group_coaching_rooms r ON p.room_id=r.id WHERE p.room_id=? AND r.webapp_id=? ORDER BY p.status='hand_raised' DESC,p.joined_at ASC",[$roomId,$webapp->id]),'hand_raises'=>$this->db->query("SELECT h.*,u.name FROM group_coaching_hand_raises h JOIN users u ON h.user_id=u.id WHERE h.room_id=? AND h.status='waiting' ORDER BY h.position ASC",[$roomId]),'waitlist'=>$this->db->query("SELECT w.*,u.name FROM group_coaching_waitlist w JOIN users u ON w.user_id=u.id WHERE w.room_id=? AND w.status='waiting' ORDER BY w.position ASC",[$roomId])]); }
     public function adminUpdateParticipant(array $params): void { $d=$this->input(); $roomId=(int)($params['id']??0); $userId=(int)($params['userId']??0); $status=$d['status']??''; if(!in_array($status,['active','muted','kicked'])) Response::error('Ungueltiger Status',422); $this->db->execute("UPDATE group_coaching_participants SET status=? WHERE room_id=? AND user_id=?",[$status,$roomId,$userId]); if($status==='kicked'){$this->db->insert("INSERT INTO notifications(user_id,webapp_id,type,title,message) SELECT ?,r.webapp_id,'group_coaching_kicked','Session ended','You have been removed.' FROM group_coaching_rooms r WHERE r.id=?",[$userId,$roomId]);(new CoachingNotificationService())->promoteFromWaitlist($roomId);} Response::success(null,"Status: $status"); }
     public function adminHandleHandRaise(array $params): void { $d=$this->input(); $roomId=(int)($params['id']??0); $raiseId=(int)($params['raiseId']??0); $action=$d['action']??''; if($action==='activate'){$this->db->execute("UPDATE group_coaching_hand_raises SET status='active',activated_at=NOW() WHERE id=? AND room_id=?",[$raiseId,$roomId]); $raise=$this->db->queryOne("SELECT user_id FROM group_coaching_hand_raises WHERE id=?",[$raiseId]); if($raise) $this->db->execute("UPDATE group_coaching_participants SET status='active' WHERE room_id=? AND user_id=?",[$roomId,$raise->user_id]);}elseif($action==='dismiss'){$this->db->execute("UPDATE group_coaching_hand_raises SET status='dismissed' WHERE id=? AND room_id=?",[$raiseId,$roomId]);} Response::success(null,"Hand-Raise $action"); }
     public function adminModerateMessage(array $params): void { $user=$this->auth(); $d=$this->input(); $roomId=(int)($params['id']??0); $messageId=(int)($params['messageId']??0); $status=$d['status']??''; if(!in_array($status,['approved','rejected'])) Response::error('Ungueltig',422); $this->db->execute("UPDATE group_coaching_messages SET moderation_status=?,moderated_by=? WHERE id=? AND room_id=?",[$status,$user->sub,$messageId,$roomId]); if($status==='approved'){$msg=$this->db->queryOne("SELECT * FROM group_coaching_messages WHERE id=?",[$messageId]); if($msg&&$msg->role==='user'){Response::success(['ai_response'=>$this->generateAiResponse($roomId,$msg)],"Freigegeben"); return;}} Response::success(null,"Nachricht $status"); }
 
-    // === MEMBER ===
     public function listAvailableRooms(array $params): void { $user=$this->auth(); $webapp=$this->webapp($user); $this->processAutoTransitions((int)$webapp->id); $userObj=$this->db->queryOne("SELECT access_level FROM users WHERE id=?",[$user->sub]); $levels="'free','member'"; if($userObj&&$userObj->access_level==='premium') $levels.=",'premium'"; Response::success(['rooms'=>$this->db->query("SELECT r.id,r.title,r.description,r.thumbnail_url,r.scheduled_at,r.duration_minutes,r.max_participants,r.status,r.voice_enabled,r.moderation_mode,r.pre_questions_enabled,r.waitlist_enabled,(SELECT COUNT(*) FROM group_coaching_participants p WHERE p.room_id=r.id AND p.status='active') AS participant_count,(SELECT 1 FROM group_coaching_participants p2 WHERE p2.room_id=r.id AND p2.user_id=?) AS is_joined,(SELECT 1 FROM group_coaching_waitlist w WHERE w.room_id=r.id AND w.user_id=? AND w.status='waiting') AS is_waitlisted FROM group_coaching_rooms r WHERE r.webapp_id=? AND r.status IN('scheduled','live') AND r.access_level IN($levels) ORDER BY r.status='live' DESC,r.scheduled_at ASC",[$user->sub,$user->sub,$webapp->id])]); }
 
-    /** ★ v2.7: Admin-Bypass — Admins können auch in scheduled/ended Räume joinen */
     public function joinRoom(array $params): void {
         $user=$this->auth(); $webapp=$this->webapp($user); $roomId=(int)($params['id']??0);
         $this->processAutoTransitions((int)$webapp->id);
@@ -179,7 +159,7 @@ class GroupCoachingController
     public function raiseHand(array $params): void { $user=$this->auth(); $d=$this->input(); $roomId=(int)($params['id']??0); if($this->db->queryOne("SELECT id FROM group_coaching_hand_raises WHERE room_id=? AND user_id=? AND status='waiting'",[$roomId,$user->sub])) Response::error('Already raised',409); $maxPos=$this->db->queryOne("SELECT COALESCE(MAX(position),0) AS p FROM group_coaching_hand_raises WHERE room_id=? AND status='waiting'",[$roomId]); $raiseId=$this->db->insert("INSERT INTO group_coaching_hand_raises(room_id,user_id,question_preview,position) VALUES(?,?,?,?)",[$roomId,$user->sub,$d['question_preview']??null,$maxPos->p+1]); $this->db->execute("UPDATE group_coaching_participants SET status='hand_raised' WHERE room_id=? AND user_id=?",[$roomId,$user->sub]); Response::success(['raise_id'=>$raiseId,'position'=>$maxPos->p+1]); }
     public function lowerHand(array $params): void { $user=$this->auth(); $roomId=(int)($params['id']??0); $this->db->execute("UPDATE group_coaching_hand_raises SET status='dismissed' WHERE room_id=? AND user_id=? AND status='waiting'",[$roomId,$user->sub]); $this->db->execute("UPDATE group_coaching_participants SET status='active' WHERE room_id=? AND user_id=?",[$roomId,$user->sub]); Response::success(null,'OK'); }
 
-    // === KI-Agent mit RAG + Voice + User-Kontext ===
+    // === KI-Agent ===
 
     private function generateAiResponse(int $roomId, object $userMsg): ?object
     {
@@ -188,16 +168,25 @@ class GroupCoachingController
         $apiCfg = $this->db->queryOne("SELECT * FROM webapp_api_configs WHERE webapp_id=?",[$room->webapp_id]);
 
         $lang = GroupCoachingI18nHelper::lang((int)$room->webapp_id);
-        $labels = GroupCoachingI18nHelper::memoryLabels($lang);
         $headers = GroupCoachingI18nHelper::contextHeaders($lang);
 
+        // ★ v2.9 SQL FIX: coach_memory hat memory_key/memory_value, keine importance_score
         $userContext = ''; $ctxSnapshot = null;
         if ($room->context_loading_enabled && $userMsg->user_id) {
-            $memories = $this->db->query("SELECT memory_type,content FROM coach_memory WHERE user_id=? AND webapp_id=? ORDER BY importance_score DESC LIMIT ?",[$userMsg->user_id,$room->webapp_id,$room->context_max_memories]);
-            if ($memories) {
-                foreach ($memories as $m) { $userContext .= "- ".($labels[$m->memory_type]??$m->memory_type).": {$m->content}\n"; }
-                $ctxSnapshot = array_map(fn($m)=>['type'=>$m->memory_type,'content'=>$m->content], $memories);
-            }
+            try {
+                $memories = $this->db->query(
+                    "SELECT memory_key, memory_value FROM coach_memory
+                     WHERE user_id=? AND webapp_id=?
+                     ORDER BY confidence DESC, updated_at DESC LIMIT ?",
+                    [$userMsg->user_id, $room->webapp_id, $room->context_max_memories]
+                );
+                if ($memories) {
+                    foreach ($memories as $m) {
+                        $userContext .= "- {$m->memory_key}: {$m->memory_value}\n";
+                    }
+                    $ctxSnapshot = array_map(fn($m)=>['key'=>$m->memory_key,'value'=>$m->memory_value], $memories);
+                }
+            } catch (\Throwable $e) { error_log("GC Memory: ".$e->getMessage()); }
         }
 
         $ragContext = ''; $ragConfidence = null;
@@ -237,18 +226,15 @@ class GroupCoachingController
         return $this->db->queryOne("SELECT * FROM group_coaching_messages WHERE id=?",[$aiMsgId]);
     }
 
-    // === AI Provider Calls ===
     private function callAi(string $p,string $m,string $s,array $msgs,?object $c):?string{return match($p){'gemini'=>$this->callGemini($m,$s,$msgs,$c),'claude'=>$this->callClaude($m,$s,$msgs,$c),'openai'=>$this->callOpenAi($m,$s,$msgs,$c),default=>null};}
     private function callGemini(string $model,string $sys,array $msgs,?object $cfg):?string{$key=$cfg->gemini_api_key??getenv('GEMINI_API_KEY');if(!$key)return null;$c=[];foreach($msgs as $m){$c[]=['role'=>$m['role']==='assistant'?'model':'user','parts'=>[['text'=>$m['content']]]];}$ch=curl_init("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$key");curl_setopt_array($ch,[CURLOPT_RETURNTRANSFER=>true,CURLOPT_POST=>true,CURLOPT_HTTPHEADER=>['Content-Type: application/json'],CURLOPT_POSTFIELDS=>json_encode(['system_instruction'=>['parts'=>[['text'=>$sys]]],'contents'=>$c,'generationConfig'=>['maxOutputTokens'=>800,'temperature'=>0.7]])]);$res=json_decode(curl_exec($ch),true);curl_close($ch);return $res['candidates'][0]['content']['parts'][0]['text']??null;}
     private function callClaude(string $model,string $sys,array $msgs,?object $cfg):?string{$key=$cfg->claude_api_key??getenv('ANTHROPIC_API_KEY');if(!$key)return null;$ch=curl_init('https://api.anthropic.com/v1/messages');curl_setopt_array($ch,[CURLOPT_RETURNTRANSFER=>true,CURLOPT_POST=>true,CURLOPT_HTTPHEADER=>['Content-Type: application/json',"x-api-key: $key",'anthropic-version: 2023-06-01'],CURLOPT_POSTFIELDS=>json_encode(['model'=>$model,'max_tokens'=>800,'system'=>$sys,'messages'=>$msgs])]);$res=json_decode(curl_exec($ch),true);curl_close($ch);return $res['content'][0]['text']??null;}
     private function callOpenAi(string $model,string $sys,array $msgs,?object $cfg):?string{$key=$cfg->openai_api_key??getenv('OPENAI_API_KEY');if(!$key)return null;$ch=curl_init('https://api.openai.com/v1/chat/completions');curl_setopt_array($ch,[CURLOPT_RETURNTRANSFER=>true,CURLOPT_POST=>true,CURLOPT_HTTPHEADER=>['Content-Type: application/json',"Authorization: Bearer $key"],CURLOPT_POSTFIELDS=>json_encode(['model'=>$model,'max_tokens'=>800,'messages'=>array_merge([['role'=>'system','content'=>$sys]],$msgs),'temperature'=>0.7])]);$res=json_decode(curl_exec($ch),true);curl_close($ch);return $res['choices'][0]['message']['content']??null;}
 
-    // === Voice + Summary ===
     private function generateVoice(int $msgId,int $roomId,string $text,string $provider,string $voiceId,?object $cfg):?string{$this->db->insert("INSERT INTO group_coaching_voice_queue(message_id,room_id,text_content,voice_provider,voice_id,characters_count,status) VALUES(?,?,?,?,?,?,'processing')",[$msgId,$roomId,$text,$provider,$voiceId,mb_strlen($text)]);try{$audio=null;$code=0;if($provider==='elevenlabs'){$key=$cfg->elevenlabs_api_key??getenv('ELEVENLABS_API_KEY');if(!$key)return null;$ch=curl_init("https://api.elevenlabs.io/v1/text-to-speech/$voiceId");curl_setopt_array($ch,[CURLOPT_RETURNTRANSFER=>true,CURLOPT_POST=>true,CURLOPT_HTTPHEADER=>['Content-Type: application/json',"xi-api-key: $key"],CURLOPT_POSTFIELDS=>json_encode(['text'=>$text,'model_id'=>'eleven_multilingual_v2','voice_settings'=>['stability'=>0.5,'similarity_boost'=>0.75,'style'=>0.3]])]);$audio=curl_exec($ch);$code=curl_getinfo($ch,CURLINFO_HTTP_CODE);curl_close($ch);}elseif($provider==='openai_tts'){$key=$cfg->openai_api_key??getenv('OPENAI_API_KEY');if(!$key)return null;$ch=curl_init('https://api.openai.com/v1/audio/speech');curl_setopt_array($ch,[CURLOPT_RETURNTRANSFER=>true,CURLOPT_POST=>true,CURLOPT_HTTPHEADER=>['Content-Type: application/json',"Authorization: Bearer $key"],CURLOPT_POSTFIELDS=>json_encode(['model'=>'tts-1','input'=>$text,'voice'=>'alloy','response_format'=>'mp3'])]);$audio=curl_exec($ch);$code=curl_getinfo($ch,CURLINFO_HTTP_CODE);curl_close($ch);}if($code===200&&$audio){$dir=getenv('UPLOAD_PATH')?:'/var/www/html/uploads/voice';if(!is_dir($dir))mkdir($dir,0755,true);$file='gc_voice_'.uniqid().'.mp3';file_put_contents("$dir/$file",$audio);$url=(getenv('APP_URL')?:'https://glulando.de')."/uploads/voice/$file";$this->db->execute("UPDATE group_coaching_voice_queue SET status='completed',audio_url=?,completed_at=NOW() WHERE message_id=?",[$url,$msgId]);return $url;}}catch(\Exception $e){error_log("Voice: ".$e->getMessage());}return null;}
 
     private function generateSummary(int $roomId):void{$room=$this->db->queryOne("SELECT * FROM group_coaching_rooms WHERE id=?",[$roomId]);if(!$room)return;$lang=GroupCoachingI18nHelper::lang((int)$room->webapp_id);$sumPrompt=GroupCoachingI18nHelper::summaryPrompt($lang);$msgs=$this->db->query("SELECT m.role,m.content,u.name AS user_name FROM group_coaching_messages m LEFT JOIN users u ON m.user_id=u.id WHERE m.room_id=? AND m.moderation_status='approved' ORDER BY m.created_at ASC",[$roomId]);$pCount=$this->db->queryOne("SELECT COUNT(DISTINCT user_id) AS c FROM group_coaching_participants WHERE room_id=?",[$roomId])->c;$t='';foreach($msgs as $m){$t.="[".($m->role==='assistant'?'AI Coach':($m->user_name??'User'))."]: {$m->content}\n";}$apiCfg=$this->db->queryOne("SELECT * FROM webapp_api_configs WHERE webapp_id=?",[$room->webapp_id]);$result=$this->callAi($room->ai_provider,$room->ai_model,$sumPrompt['system'],[['role'=>'user','content'=>$sumPrompt['user']."\n\n$t"]],$apiCfg);if($result){$p=json_decode($result,true);$this->db->insert("INSERT INTO group_coaching_summaries(room_id,summary_text,key_topics,action_items,participant_count,message_count) VALUES(?,?,?,?,?,?)",[$roomId,$p['summary_text']??$result,json_encode($p['key_topics']??null),json_encode($p['action_items']??null),$pCount,count($msgs)]);}}
 
-    // === Helpers ===
     private function loadMessages(int $roomId,int $limit,int $afterId=0):array{$w="m.room_id=?";$b=[$roomId];if($afterId>0){$w.=" AND m.id>?";$b[]=$afterId;}$b[]=$limit;return $this->db->query("SELECT m.*,u.name AS user_name,u.avatar_url FROM group_coaching_messages m LEFT JOIN users u ON m.user_id=u.id WHERE $w AND(m.moderation_status='approved' OR m.role!='user') ORDER BY m.created_at ASC LIMIT ?",$b);}
     private function auth():object{$u=$GLOBALS['auth_user']??null;if(!$u){Response::error('Not authorized',401);exit;}return $u;}
     private function webapp(object $user):object{$w=$this->db->queryOne("SELECT w.id,w.tenant_id FROM webapps w JOIN users u ON u.tenant_id=w.tenant_id WHERE u.id=? AND w.status='active' LIMIT 1",[$user->sub]);if(!$w){Response::error('No WebApp',404);exit;}return $w;}
