@@ -1,14 +1,11 @@
 /**
- * glulando.de — Auto-Provisioned Integration Badge v1.0
+ * glulando.de — Auto-Provisioned Integration Badge v1.1
  *
- * Phase 3: UI-Anzeige fuer auto-provisionierte Integrationen
- *  - 🏛️ "Platform-bereitgestellt" Badge auf der Karte
- *  - Edit-Button -> "Eigene Library" (Hinweis statt Edit-Form)
- *  - Delete-Button entfernt (Customer soll Platform-Config nicht versehentlich loeschen)
- *  - Tenant-Share-Toggle ausgeblendet (Auto-Library ist eh pro Community)
+ * v1.1: + "Auf Platform-Library umstellen"-Button fuer Bunny-Karten ohne auto_provisioned
+ *       (existierende manuelle Eintraege koennen migriert werden ohne Console-Hack)
+ * v1.0: Phase 3 — Platform-Badge + Hinweisbox + read-only fuer auto_provisioned=1
  *
- * Ergaenzt admin-integrations-bunny-patch.js (das den manuellen Edit-Flow regelt)
- * und admin-integrations-share-patch.js (das den Share-Toggle baut).
+ * Ergaenzt admin-integrations-bunny-patch.js und admin-integrations-share-patch.js.
  */
 (function () {
     'use strict';
@@ -34,9 +31,16 @@
             .platform-locked-info-icon{flex-shrink:0;font-size:16px;line-height:1;}
             .card[data-auto-provisioned="1"] .del-int{display:none !important;}
             .card[data-auto-provisioned="1"] .int-share-row{display:none !important;}
+            .platform-migrate-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;
+                margin-top:10px;padding:10px 12px;border-radius:8px;
+                background:rgba(245,158,11,.08);border:1px dashed rgba(245,158,11,.4);
+                font-size:12px;line-height:1.4;}
+            .platform-migrate-row .pmr-info{flex:1;min-width:0;color:var(--text-muted);}
+            .platform-migrate-row .pmr-info strong{color:var(--text);display:block;font-weight:600;font-size:12px;}
+            .platform-migrate-row button{flex-shrink:0;}
             @media(max-width:480px){
                 .platform-badge{font-size:10px;padding:2px 6px;}
-                .platform-locked-info{font-size:11px;padding:8px 10px;}
+                .platform-locked-info,.platform-migrate-row{font-size:11px;padding:8px 10px;}
             }
         `;
         document.head.appendChild(s);
@@ -83,24 +87,28 @@
 
         const items = await getData();
         const item = items.find(x => x.id === id);
-        if (!item || !item.auto_provisioned) return;
+        if (!item) return;
 
-        // Karte als auto-provisioniert markieren (CSS blendet Delete + Share aus)
-        card.setAttribute('data-auto-provisioned', '1');
+        const isBunny = (item.slug === 'bunny') || /Bunny\.net/i.test(item.name || '');
 
-        // Badge in den Header injizieren
-        addBadge(card);
+        if (item.auto_provisioned) {
+            // Auto-provisioniert -> Platform-Badge + Hinweis + read-only
+            card.setAttribute('data-auto-provisioned', '1');
+            addBadge(card);
+            addInfoBox(card, item);
+            wireEditOverride(card, id);
+            return;
+        }
 
-        // Hinweisbox unten anhaengen
-        addInfoBox(card, item);
-
-        // Edit-Button umfunktionieren -> Modal mit Hinweis
-        wireEditOverride(card, id);
+        // v1.1: Manuelle Bunny-Karte -> "Auf Platform-Library umstellen"-Button anbieten
+        if (isBunny) {
+            addMigrateBox(card, id);
+        }
     }
 
     function addBadge(card) {
-        const header = card.querySelector('.card-header, .card-title, .int-card-title');
-        const titleNode = card.querySelector('h3, h4, .font-bold, .int-name') || header;
+        const titleNode = card.querySelector('h3, h4, .font-bold, .int-name')
+            || card.querySelector('.card-header, .card-title, .int-card-title');
         if (!titleNode) return;
         if (titleNode.querySelector('.platform-badge')) return;
 
@@ -131,6 +139,66 @@
         body.appendChild(box);
     }
 
+    /**
+     * v1.1: Migrations-Box fuer manuelle Bunny-Karten (auto_provisioned=0).
+     * Erlaubt 1-Klick-Migration auf Platform-Library.
+     */
+    function addMigrateBox(card, id) {
+        const body = card.querySelector('.card-body');
+        if (!body) return;
+        if (body.querySelector('.platform-migrate-row')) return;
+
+        const row = document.createElement('div');
+        row.className = 'platform-migrate-row';
+        row.innerHTML = `
+            <div class="pmr-info">
+                <strong>\ud83d\udca1 Tipp: Platform-Library nutzen</strong>
+                Glulando kann deine Bunny-Library automatisch verwalten \u2014 inkl. eigener Library, Storage und CDN.
+            </div>
+            <button class="btn btn-primary btn-sm" data-pmr-action="migrate">\ud83d\udd04 Auf Platform umstellen</button>
+        `;
+
+        row.querySelector('[data-pmr-action="migrate"]').addEventListener('click', async (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            const btn = e.currentTarget;
+            if (!confirm('Aktuelle Bunny-Konfiguration wird ersetzt. Fortfahren?\n\n(Hinweis: Bestehende Videos in der alten Library bleiben dort \u2014 nichts wird geloescht.)')) return;
+
+            const api = getAPI();
+            if (!api) { Toast.error('API nicht verfuegbar.'); return; }
+
+            btn.disabled = true;
+            const oldText = btn.textContent;
+            btn.innerHTML = '\u23f3 Erstelle Library\u2026';
+
+            try {
+                const res = await api.post('/admin/integrations/bunny/provision', { force: true });
+                if (res && res.library_id) {
+                    if (typeof Toast !== 'undefined') Toast.success(`\u2705 Library ${res.library_id} erstellt`);
+                    cachedData = null;
+                    setTimeout(() => {
+                        if (typeof loadIntTab === 'function') loadIntTab('active');
+                        else location.reload();
+                    }, 800);
+                } else {
+                    btn.disabled = false;
+                    btn.textContent = oldText;
+                    if (typeof Toast !== 'undefined' && !res) {
+                        // Wenn Response null -> Toast wurde schon vom API-Helper gezeigt
+                    } else if (typeof Toast !== 'undefined') {
+                        Toast.error('Provisioning fehlgeschlagen.');
+                    }
+                }
+            } catch (err) {
+                btn.disabled = false;
+                btn.textContent = oldText;
+                if (typeof Toast !== 'undefined') Toast.error('Fehler: ' + (err?.message || err));
+            }
+        });
+
+        body.appendChild(row);
+    }
+
     function wireEditOverride(card, id) {
         const editBtn = card.querySelector('.edit-int');
         if (!editBtn || editBtn.dataset.platformOverride) return;
@@ -139,17 +207,12 @@
         editBtn.addEventListener('click', (e) => {
             e.stopPropagation();
             e.preventDefault();
-            showOwnLibraryHint(id);
+            if (typeof Toast !== 'undefined' && Toast.info) {
+                Toast.info('\ud83c\udfdb\ufe0f Platform-Library aktiv. F\u00fcr eigenen Bunny-Account: Support kontaktieren.');
+            } else {
+                alert('Platform-Library ist aktiv.');
+            }
         }, true);
-    }
-
-    function showOwnLibraryHint(id) {
-        // Toast + Konsolen-Anweisung. Falls modal-System spaeter vorhanden, hier Modal oeffnen.
-        if (typeof Toast !== 'undefined' && Toast.info) {
-            Toast.info('\ud83c\udfdb\ufe0f Platform-Library aktiv. F\u00fcr eigenen Bunny-Account: Support kontaktieren.');
-        } else {
-            alert('Platform-Library ist aktiv. Fuer eigenen Bunny-Account: Support kontaktieren.');
-        }
     }
 
     function escapeHtml(str) {
@@ -191,7 +254,7 @@
         window.addEventListener('popstate', () => { cachedData = null; setTimeout(scan, 200); });
         setTimeout(scan, 600);
         setTimeout(scan, 1500);
-        console.log('[PlatformBadge] v1.0 ready');
+        console.log('[PlatformBadge] v1.1 ready');
     }
 
     if (document.readyState === 'loading') {
