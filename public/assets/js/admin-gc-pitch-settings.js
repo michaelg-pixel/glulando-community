@@ -1,5 +1,8 @@
 /**
- * admin-gc-pitch-settings.js v1.0
+ * admin-gc-pitch-settings.js v1.1
+ * v1.1: Fix Selektor — extrahiert Room-ID aus onclick-Attributen
+ *        (Karten haben kein data-attribut, nur showEditForm(ID))
+ *
  * Pitch-Einstellungen pro GC-Raum:
  * - Standard-Kurs (target_course_id) — wird gepitcht wenn Session leer/duenn
  * - Auto-Pitch ein/aus Toggle
@@ -11,8 +14,8 @@
 
 var css = document.createElement('style'); css.id = 'gc-ps-css';
 css.textContent = [
-'.gc-ps-btn{display:inline-flex;align-items:center;gap:4px;font-size:12px;padding:5px 10px;border-radius:8px;border:1px solid var(--border);background:var(--bg-secondary);cursor:pointer;color:var(--text);margin-top:6px}',
-'.gc-ps-btn:hover{background:var(--bg-tertiary)}',
+'.gc-ps-btn{display:inline-flex;align-items:center;gap:4px;font-size:12px;padding:5px 10px;border-radius:8px;border:1px solid var(--border);background:var(--bg-secondary);cursor:pointer;color:var(--text)}',
+'.gc-ps-btn:hover{background:var(--bg-tertiary);transform:translateY(-1px)}',
 '.gc-ps-modal{position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px;animation:gc-ps-fade .2s}',
 '@keyframes gc-ps-fade{from{opacity:0}to{opacity:1}}',
 '.gc-ps-card{background:var(--bg-card);border-radius:14px;padding:20px;max-width:480px;width:100%;max-height:90vh;overflow-y:auto;border:1px solid var(--border)}',
@@ -20,51 +23,59 @@ css.textContent = [
 '.gc-ps-sub{font-size:12px;color:var(--text-muted);margin-bottom:16px;line-height:1.4}',
 '.gc-ps-row{margin-bottom:14px}',
 '.gc-ps-label{display:block;font-size:13px;font-weight:600;margin-bottom:6px;color:var(--text)}',
-'.gc-ps-select,.gc-ps-input{width:100%;padding:10px 12px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text);font-size:14px}',
+'.gc-ps-select{width:100%;padding:10px 12px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text);font-size:14px}',
 '.gc-ps-toggle{display:flex;align-items:center;gap:10px;padding:10px 12px;background:var(--bg-secondary);border-radius:8px;cursor:pointer}',
-'.gc-ps-toggle input{width:18px;height:18px;cursor:pointer}',
+'.gc-ps-toggle input{width:18px;height:18px;cursor:pointer;flex-shrink:0}',
 '.gc-ps-hint{font-size:11px;color:var(--text-muted);margin-top:4px;line-height:1.4}',
 '.gc-ps-actions{display:flex;gap:8px;margin-top:18px;justify-content:flex-end}',
 '.gc-ps-btn-save{padding:10px 18px;background:var(--primary,#4f46e5);color:#fff;border:none;border-radius:8px;font-weight:600;cursor:pointer}',
 '.gc-ps-btn-cancel{padding:10px 18px;background:transparent;color:var(--text-muted);border:1px solid var(--border);border-radius:8px;cursor:pointer}',
-'@media(max-width:640px){.gc-ps-card{padding:16px;border-radius:12px}}'
+'@media(max-width:640px){.gc-ps-card{padding:16px;border-radius:12px}.gc-ps-actions{flex-direction:column-reverse}.gc-ps-btn-save,.gc-ps-btn-cancel{width:100%}}'
 ].join('\n');
 if(!document.getElementById('gc-ps-css')) document.head.appendChild(css);
+
+/* Room-ID aus onclick-Attribut extrahieren */
+function extractRoomId(card){
+ var btns = card.querySelectorAll('button[onclick]');
+ for(var i = 0; i < btns.length; i++){
+  var oc = btns[i].getAttribute('onclick') || '';
+  /* showEditForm(123) | setRoomStatus(123, ...) | openModeration(123) */
+  var m = oc.match(/(?:showEditForm|setRoomStatus|openModeration)\((\d+)/);
+  if(m) return m[1];
+ }
+ return null;
+}
 
 /* Button auf jeder Raum-Karte einfuegen */
 function injectButtons(){
  if(!location.pathname.includes('/admin/group-coaching')) return;
- if(location.pathname.includes('/edit')) return;
 
- document.querySelectorAll('[data-gc-room-id]').forEach(function(card){
-  if(card.querySelector('.gc-ps-btn')) return;
-  var roomId = card.dataset.gcRoomId;
-  var btn = document.createElement('button');
-  btn.className = 'gc-ps-btn';
-  btn.innerHTML = '\u{1F3AF} Pitch-Einstellungen';
-  btn.onclick = function(e){ e.stopPropagation(); openModal(roomId); };
-  /* In den Footer-Bereich der Karte einfuegen */
-  var target = card.querySelector('.gc-room-actions') || card.querySelector('.card-footer') || card.querySelector('.card-body') || card;
-  target.appendChild(btn);
- });
-
- /* Fallback: Karten ohne data-attribute - via Edit-Buttons */
- document.querySelectorAll('[data-action="edit-gc-room"], [onclick*="editRoom"]').forEach(function(editBtn){
-  var card = editBtn.closest('.card, .gc-card, [data-room-id]');
-  if(!card || card.querySelector('.gc-ps-btn')) return;
-  var match = (editBtn.getAttribute('onclick') || '').match(/\d+/);
-  var roomId = card.dataset.roomId || (match ? match[0] : null);
+ /* Suche nach Karten innerhalb von .admin-gc__grid */
+ document.querySelectorAll('.admin-gc__grid .card').forEach(function(card){
+  if(card.dataset.gcPsInjected) return;
+  var roomId = extractRoomId(card);
   if(!roomId) return;
+
+  /* Letzten flex-Container (mit Buttons) finden */
+  var actionRow = card.querySelector('.card-body > .flex.gap-2.mt-2') ||
+                  card.querySelector('.card-body > .flex:last-of-type');
+  if(!actionRow) return;
+
+  card.dataset.gcPsInjected = '1';
   var btn = document.createElement('button');
+  btn.type = 'button';
   btn.className = 'gc-ps-btn';
-  btn.innerHTML = '\u{1F3AF} Pitch-Einstellungen';
-  btn.onclick = function(e){ e.stopPropagation(); openModal(roomId); };
-  editBtn.parentNode.insertBefore(btn, editBtn.nextSibling);
+  btn.innerHTML = '\u{1F3AF} Pitch';
+  btn.title = 'Pitch-Einstellungen';
+  btn.addEventListener('click', function(e){
+   e.stopPropagation();
+   openModal(roomId);
+  });
+  actionRow.appendChild(btn);
  });
 }
 
 async function openModal(roomId){
- /* Aktuellen Raum + Kurse laden */
  var roomData = null, courses = [];
  try {
   var res = await API.get('/admin/group-coaching');
@@ -90,7 +101,8 @@ async function openModal(roomId){
    '<div class="gc-ps-row">' +
     '<label class="gc-ps-toggle">' +
      '<input type="checkbox" id="gc-ps-auto"' + (autoPitch ? ' checked' : '') + '>' +
-     '<span><strong>Auto-Pitch aktiv</strong><div class="gc-ps-hint">KI sendet automatisch Kurs-Empfehlung wenn Session endet.</div></span>' +
+     '<span><strong>Auto-Pitch aktiv</strong>' +
+     '<div class="gc-ps-hint">KI sendet automatisch Kurs-Empfehlung wenn Session endet.</div></span>' +
     '</label>' +
    '</div>' +
    '<div class="gc-ps-row">' +
@@ -102,7 +114,7 @@ async function openModal(roomId){
       return '<option value="' + c.id + '"' + sel + '>' + esc(c.title) + '</option>';
      }).join('') +
     '</select>' +
-    '<div class="gc-ps-hint">Wird gepitcht wenn die Session leer/duenn ist (wenig Fragen). Ohne Auswahl: KI nimmt Kurs mit h\u00f6chster Priorit\u00e4t.</div>' +
+    '<div class="gc-ps-hint">Wird gepitcht wenn Session leer/duenn ist (wenig Fragen). Ohne Auswahl: KI nimmt Kurs mit h\u00f6chster Priorit\u00e4t.</div>' +
    '</div>' +
    '<div class="gc-ps-actions">' +
     '<button class="gc-ps-btn-cancel" id="gc-ps-cancel">Abbrechen</button>' +
@@ -141,6 +153,7 @@ function esc(s){
 var obs = new MutationObserver(function(){ injectButtons(); });
 obs.observe(document.body, { childList: true, subtree: true });
 setTimeout(injectButtons, 800);
+setTimeout(injectButtons, 2000);
 
 if (typeof Router !== 'undefined' && Router.afterEach) {
  Router.afterEach(function(){ setTimeout(injectButtons, 400); });
