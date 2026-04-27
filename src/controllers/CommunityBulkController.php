@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — Community Bulk Controller v2.6
+ * glulando — Community Bulk Controller v2.7
+ * v2.7: + Auto-Bunny-Provisioning (Phase 2) bei jeder neu erstellten Community
  * v2.6: Kulturell spezifische Country-Prompts (unterschiedliche Nischen pro Land)
  * v2.5: Englisch-L\u{00e4}nderauswahl
  */
@@ -10,6 +11,7 @@ namespace Glulando\Controllers;
 use Glulando\Core\Database;
 use Glulando\Core\Response;
 use Glulando\Services\AiService;
+use Glulando\Services\BunnyProvisionService;
 
 class CommunityBulkController
 {
@@ -176,11 +178,29 @@ PROMPT;
                     [$tid,$name,$c['emoji']??null,$slug,$c['niche_tag']??null,$c['description']??null,$lang,$pc,$c['secondary_color']??'#64748b',$c['accent_color']??'#f59e0b',trim($c['coach_name']??'')?:null,trim($c['coach_headline']??'')?:null,trim($c['coach_bio']??'')?:null,trim($c['coach_name']??'')?:null,$pc,trim($c['welcome_message']??'')?:null,trim($c['onboarding_text']??'')?:null]);
                 $this->db->insert("INSERT INTO user_community_memberships (user_id,webapp_id,role,joined_at) VALUES (?,?,'moderator',NOW())", [$userId,$wid]);
                 $this->db->execute("INSERT IGNORE INTO webapp_credits (webapp_id,balance) VALUES (?,0)", [$wid]);
+                $this->autoProvisionBunny((int)$wid);
                 if ($generateAvatars && trim($c['coach_name']??'')) $this->queueAvatar($wid,trim($c['coach_name']),trim($c['coach_headline']??''),$c['niche_tag']??$name);
                 $created[] = ['name'=>$name,'subdomain'=>$slug,'webapp_id'=>$wid,'coach_name'=>trim($c['coach_name']??'')];
             } catch (\Throwable $e) { $failed[] = ['name'=>$name,'reason'=>$e->getMessage()]; }
         }
         Response::success(['created'=>count($created),'failed'=>count($failed),'results'=>$created,'errors'=>$failed,'avatars_queued'=>$generateAvatars]);
+    }
+
+    /**
+     * v2.7: Auto-Bunny-Library erstellen — Fehler werden geschluckt damit
+     * Community-Erstellung niemals an Bunny haengen bleibt.
+     */
+    private function autoProvisionBunny(int $webappId): void
+    {
+        try {
+            $svc = new BunnyProvisionService();
+            $r = $svc->provisionForWebApp($webappId);
+            if (!$r['success']) {
+                error_log("[BunnyProvision] WebApp {$webappId} skip: " . $r['message']);
+            }
+        } catch (\Throwable $e) {
+            error_log("[BunnyProvision] WebApp {$webappId} exception: " . $e->getMessage());
+        }
     }
 
     private function queueAvatar(int $wid, string $name, string $head, string $niche): void
