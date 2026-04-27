@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando.de — Application Entry Point v3.9.0
+ * glulando.de — Application Entry Point v3.10.0
+ * v3.10.0: + LazyCron Hook (register_shutdown_function) — Cron laeuft selbststaendig
+ *           NACH Response-Ende ohne CloudPanel/externe Cron-Konfiguration.
  * v3.9.0: + /founders Pre-Launch Waitlist + /features/{slug} Detail-Pages
  * v3.8.0: + Marketing-Pages auf glulando.de (/, /features, /preise, /ki-coach, /demo)
  * v3.7.0: + /legal/impressum, /legal/datenschutz, /legal/agb Standalone-Pages
@@ -31,6 +33,27 @@ set_exception_handler(function($e) {
 });
 
 require_once __DIR__ . '/../vendor/autoload.php';
+
+// ══════════════════════════════════════════════════════════════════
+// v3.10: LAZY-CRON HOOK
+// Laeuft NACH Response-Ende. fastcgi_finish_request() schliesst die
+// HTTP-Connection sofort, dann wird LazyCronService::tickIfDue() aufgerufen.
+// User wartet nichts. Niemals den Hauptrequest beeinflussen.
+// ══════════════════════════════════════════════════════════════════
+register_shutdown_function(function() {
+    try {
+        // Output-Buffer flushen + FastCGI-Connection schliessen damit der User
+        // seine Response bekommt bevor der Cron startet
+        if (function_exists('fastcgi_finish_request')) {
+            @fastcgi_finish_request();
+        }
+        // Cron ticken (DB-Lock verhindert parallele Ausfuehrung)
+        \Glulando\Services\LazyCronService::tickIfDue();
+    } catch (\Throwable $e) {
+        // Niemals den Page-Load beeinflussen
+        error_log('[LazyCron Hook] ' . $e->getMessage());
+    }
+});
 
 if (file_exists(__DIR__ . '/../.env')) {
     $envLines = file(__DIR__ . '/../.env', FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
