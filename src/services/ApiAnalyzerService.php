@@ -1,10 +1,8 @@
 <?php
 /**
- * glulando.de — API Analyzer Service v1.1
- * v1.1 (FIX 27.04.2026):
- *   - getGeminiKey() nutzt jetzt IntegrationKeyHelper -> respektiert Tenant-Sharing
- *   - Bessere Error-Messages (HTTP-Status, Body-Snippet) statt generisches "Analyse fehlgeschlagen"
- *   - Robusterer JSON-Parser fuer Edge Cases
+ * glulando.de — API Analyzer Service v1.2
+ * v1.2 (FIX 27.04.2026): gemini-2.0-flash deprecated -> gemini-2.5-flash
+ * v1.1: Tenant-Sharing via IntegrationKeyHelper, bessere Errors, robusterer JSON-Parser
  * v1.0: Initial.
  *
  * KI analysiert API-Provider und generiert automatisch Tool-Definitionen.
@@ -18,6 +16,8 @@ use Glulando\Helpers\IntegrationKeyHelper;
 
 class ApiAnalyzerService
 {
+    private const GEMINI_MODEL = 'gemini-2.5-flash';
+
     private Database $db;
 
     public function __construct()
@@ -76,7 +76,6 @@ class ApiAnalyzerService
 
         $prompt = $this->buildAnalysisPrompt($providerName, $category, $description, $baseUrl, $docsUrl, $catalogInfo);
 
-        // FIX v1.1: gibt jetzt detaillierte Errors statt nur null zurueck
         $result = $this->callGemini($prompt, $webappId);
 
         if (isset($result['__error'])) {
@@ -201,10 +200,6 @@ Wichtig:
 PROMPT;
     }
 
-    /**
-     * FIX v1.1: gibt bei Fehler ['__error' => '...'] zurueck statt null,
-     * damit Caller eine sinnvolle Meldung an den User weitergeben kann.
-     */
     private function callGemini(string $prompt, int $webappId): ?array
     {
         $apiKey = $this->getGeminiKey($webappId);
@@ -212,7 +207,8 @@ PROMPT;
             return ['__error' => 'Kein Gemini API-Key verfuegbar. Bitte unter Integrationen einrichten oder Tenant-Sharing aktivieren.'];
         }
 
-        $url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key={$apiKey}";
+        $model = self::GEMINI_MODEL;
+        $url = "https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent?key={$apiKey}";
 
         $payload = [
             'contents' => [['parts' => [['text' => $prompt]]]],
@@ -268,9 +264,6 @@ PROMPT;
         return $parsed;
     }
 
-    /**
-     * Extrahiert die Gemini-Fehler-Message aus der Response (statt rohen Body).
-     */
     private function extractGeminiError(?string $response): string
     {
         if (!$response) return 'keine Antwort';
@@ -280,17 +273,11 @@ PROMPT;
             ?? substr($response, 0, 200);
     }
 
-    /**
-     * FIX v1.1: nutzt jetzt IntegrationKeyHelper -> respektiert Tenant-Sharing.
-     * Reihenfolge: WebApp own > Tenant shared > .env (alles im Helper).
-     * Legacy webapp_api_configs Fallback bleibt fuer Abwaertskompatibilitaet.
-     */
     private function getGeminiKey(int $webappId): ?string
     {
         $key = IntegrationKeyHelper::getKeySafe('gemini', $webappId);
         if ($key) return $key;
 
-        // Legacy-Fallback (alte webapp_api_configs Tabelle)
         $legacy = $this->db->queryOne(
             "SELECT gemini_api_key FROM webapp_api_configs WHERE webapp_id = ?",
             [$webappId]
