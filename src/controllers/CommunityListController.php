@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — Community List Controller v2.2
+ * glulando — Community List Controller v2.3
+ * v2.3: + Auto-Bunny-Provisioning bei create() + Deprovisioning bei delete()
  * v2.2: create() wechselt NICHT mehr active_webapp_id + legt community_ai_config an
  * v2.1: FIX — list() filtert nach status='active'
  */
@@ -9,6 +10,7 @@ namespace Glulando\Controllers;
 
 use Glulando\Core\Database;
 use Glulando\Core\Response;
+use Glulando\Services\BunnyProvisionService;
 
 class CommunityListController
 {
@@ -38,6 +40,29 @@ class CommunityListController
             'secret' => ['is_discoverable' => 0, 'join_type' => 'invite'],
             default  => ['is_discoverable' => 1, 'join_type' => 'free'],
         };
+    }
+
+    /**
+     * v2.3: Auto-Bunny-Library erstellen — Fehler werden geschluckt damit
+     * Community-Erstellung niemals an Bunny haengen bleibt.
+     */
+    private function autoProvisionBunny(int $webappId): void
+    {
+        try {
+            $r = (new BunnyProvisionService())->provisionForWebApp($webappId);
+            if (!$r['success']) error_log("[BunnyProvision] WebApp {$webappId} skip: " . $r['message']);
+        } catch (\Throwable $e) {
+            error_log("[BunnyProvision] WebApp {$webappId} exception: " . $e->getMessage());
+        }
+    }
+
+    private function autoDeprovisionBunny(int $webappId): void
+    {
+        try {
+            (new BunnyProvisionService())->deprovisionForWebApp($webappId);
+        } catch (\Throwable $e) {
+            error_log("[BunnyProvision] Deprovision {$webappId} exception: " . $e->getMessage());
+        }
     }
 
     public function switchContext(array $params = []): void
@@ -99,7 +124,7 @@ class CommunityListController
         }
     }
 
-    /** v2.2: Kein active_webapp_id-Switch mehr + community_ai_config anlegen */
+    /** v2.3: + Auto-Bunny-Provisioning */
     public function create(array $params = []): void
     {
         $userId = $this->getUserId();
@@ -131,9 +156,8 @@ class CommunityListController
             );
             $this->db->insert("INSERT INTO user_community_memberships (user_id, webapp_id, role, joined_at) VALUES (?, ?, 'moderator', NOW())", [$userId, $webappId]);
             $this->db->execute("INSERT IGNORE INTO webapp_credits (webapp_id, balance) VALUES (?, 0)", [$webappId]);
-            // v2.2: Default community_ai_config anlegen
             $this->db->execute("INSERT IGNORE INTO community_ai_config (webapp_id, fake_members_enabled, fake_members_count, fake_members_auto_retire, created_at, updated_at) VALUES (?, 0, 5, 1, NOW(), NOW())", [$webappId]);
-            // v2.2: NICHT active_webapp_id umschalten — User bleibt im aktuellen Kontext
+            $this->autoProvisionBunny((int)$webappId);
 
             $responseData = [
                 'webapp_id' => $webappId,
@@ -194,6 +218,7 @@ class CommunityListController
         Response::success(['community' => $c]);
     }
 
+    /** v2.3: + Auto-Bunny-Deprovisioning */
     public function delete(array $params = []): void
     {
         $userId = $this->getUserId();
@@ -219,6 +244,7 @@ class CommunityListController
         }
 
         try {
+            $this->autoDeprovisionBunny($id);
             $this->db->execute("UPDATE webapps SET status = 'deleted' WHERE id = ?", [$id]);
             $u = $this->db->queryOne("SELECT active_webapp_id FROM users WHERE id = ?", [$userId]);
             if ((int)($u->active_webapp_id ?? 0) === $id) {
