@@ -50,9 +50,9 @@ $launchDate = '2026-06-11T20:00:00+02:00';
 
     <!-- HERO MOCKUP — Admin Dashboard Replica -->
     <style>
-      /* GOLD SHINE ANIMATION */
-      .gold-shine{background:linear-gradient(90deg,#b88a30 0%,#e8c97a 30%,#fffbe8 48%,#e8c97a 65%,#b88a30 100%);background-size:250% 100%;background-clip:text;-webkit-background-clip:text;-webkit-text-fill-color:transparent;color:transparent;animation:goldshine 2.8s linear infinite}
-      @keyframes goldshine{0%{background-position:150% 0}100%{background-position:-100% 0}}
+      /* GOLD SHINE ANIMATION — langsam, subtil */
+      .gold-shine{background:linear-gradient(90deg,#b88a30 0%,#e8c97a 35%,#fffbe8 50%,#e8c97a 65%,#b88a30 100%);background-size:300% 100%;background-clip:text;-webkit-background-clip:text;-webkit-text-fill-color:transparent;color:transparent;animation:goldshine 8s ease-in-out infinite}
+      @keyframes goldshine{0%,20%{background-position:150% 0}60%,100%{background-position:-50% 0}}
       @media(prefers-reduced-motion:reduce){.gold-shine{animation:none;background-position:0 0}}
 
       .hero-sec{padding:80px 0 40px;position:relative}
