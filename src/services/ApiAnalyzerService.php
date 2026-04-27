@@ -1,12 +1,13 @@
 <?php
 /**
- * glulando.de — API Analyzer Service v1.2
- * v1.2 (FIX 27.04.2026): gemini-2.0-flash deprecated -> gemini-2.5-flash
- * v1.1: Tenant-Sharing via IntegrationKeyHelper, bessere Errors, robusterer JSON-Parser
+ * glulando.de — API Analyzer Service v1.3
+ * v1.3 (FIX 27.04.2026): Auto-Retry bei 503/429/500 + Fallback auf gemini-2.5-flash-lite
+ *                        bei Gemini-Overload (kein User-Reklick noetig).
+ * v1.2: gemini-2.0-flash deprecated -> gemini-2.5-flash
+ * v1.1: Tenant-Sharing via IntegrationKeyHelper, bessere Errors
  * v1.0: Initial.
  *
  * KI analysiert API-Provider und generiert automatisch Tool-Definitionen.
- * Nutzt Gemini Flash als kosteneffizienten Default.
  */
 
 namespace Glulando\Services;
@@ -16,7 +17,8 @@ use Glulando\Helpers\IntegrationKeyHelper;
 
 class ApiAnalyzerService
 {
-    private const GEMINI_MODEL = 'gemini-2.5-flash';
+    private const GEMINI_MODEL          = 'gemini-2.5-flash';
+    private const GEMINI_MODEL_FALLBACK = 'gemini-2.5-flash-lite';
 
     private Database $db;
 
@@ -200,15 +202,18 @@ Wichtig:
 PROMPT;
     }
 
+    /**
+     * v1.3: Retry-Strategie bei Gemini-Overload (503/429/500).
+     *  Versuch 1: Primary (gemini-2.5-flash)
+     *  Versuch 2: Primary mit 1.5s Delay (gibt Google's Load-Balancer Zeit)
+     *  Versuch 3: Fallback (gemini-2.5-flash-lite — kleiner, oft weniger ueberlastet)
+     */
     private function callGemini(string $prompt, int $webappId): ?array
     {
         $apiKey = $this->getGeminiKey($webappId);
         if (!$apiKey) {
             return ['__error' => 'Kein Gemini API-Key verfuegbar. Bitte unter Integrationen einrichten oder Tenant-Sharing aktivieren.'];
         }
-
-        $model = self::GEMINI_MODEL;
-        $url = "https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent?key={$apiKey}";
 
         $payload = [
             'contents' => [['parts' => [['text' => $prompt]]]],
@@ -218,6 +223,30 @@ PROMPT;
                 'responseMimeType' => 'application/json',
             ],
         ];
+
+        $attempts = [
+            ['model' => self::GEMINI_MODEL,          'delayUs' => 0],
+            ['model' => self::GEMINI_MODEL,          'delayUs' => 1500000],
+            ['model' => self::GEMINI_MODEL_FALLBACK, 'delayUs' => 1000000],
+        ];
+
+        $lastError = null;
+        foreach ($attempts as $att) {
+            if ($att['delayUs'] > 0) usleep($att['delayUs']);
+            $r = $this->geminiRequest($att['model'], $apiKey, $payload);
+            if (!isset($r['__retryable'])) return $r;
+            $lastError = $r['__error'] ?? 'Unbekannter Fehler';
+        }
+
+        return ['__error' => "Gemini ist gerade ueberlastet (3 Versuche fehlgeschlagen). Bitte in 1-2 Minuten erneut probieren. Letzter Fehler: {$lastError}"];
+    }
+
+    /**
+     * Einzelner Gemini-Request. Markiert temporaere Fehler mit __retryable=true.
+     */
+    private function geminiRequest(string $model, string $apiKey, array $payload): array
+    {
+        $url = "https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent?key={$apiKey}";
 
         $ch = curl_init($url);
         curl_setopt_array($ch, [
@@ -233,13 +262,20 @@ PROMPT;
         curl_close($ch);
 
         if ($curlErr) {
-            error_log("Gemini cURL error: {$curlErr}");
-            return ['__error' => "Netzwerk-Fehler: {$curlErr}"];
+            error_log("Gemini cURL error ({$model}): {$curlErr}");
+            return ['__error' => "Netzwerk-Fehler: {$curlErr}", '__retryable' => true];
+        }
+
+        // 503/429/500 = temporaer (Retry sinnvoll)
+        if (in_array($code, [500, 503, 429], true)) {
+            $errorMsg = $this->extractGeminiError($response);
+            error_log("Gemini overload ({$model}): HTTP {$code} — " . substr((string)$response, 0, 300));
+            return ['__error' => "Gemini HTTP {$code}: {$errorMsg}", '__retryable' => true];
         }
 
         if ($code !== 200) {
             $errorMsg = $this->extractGeminiError($response);
-            error_log("Gemini API error: HTTP {$code} — " . substr((string)$response, 0, 500));
+            error_log("Gemini API error ({$model}): HTTP {$code} — " . substr((string)$response, 0, 500));
             return ['__error' => "Gemini HTTP {$code}: {$errorMsg}"];
         }
 
@@ -257,7 +293,7 @@ PROMPT;
 
         $parsed = json_decode($text, true);
         if (!$parsed) {
-            error_log("Gemini JSON parse error: " . substr($text, 0, 500));
+            error_log("Gemini JSON parse error ({$model}): " . substr($text, 0, 500));
             return ['__error' => 'Gemini-Antwort war kein gueltiges JSON. Bitte erneut versuchen.'];
         }
 
