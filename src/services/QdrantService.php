@@ -1,7 +1,8 @@
 <?php
 /**
- * glulando.de — Qdrant Cloud Service v1.1
- * v1.1: getCollectionInfoFast (3s Timeout fuer Stats-Page), reduzierte Default-Timeouts
+ * glulando.de — Qdrant Cloud Service v1.2
+ * v1.2: getCollectionInfoFast Timeout 3s → 8s (Cloud-Latenz), healthCheck auf /collections statt /healthz
+ * v1.1: getCollectionInfoFast (Timeout fuer Stats-Page), reduzierte Default-Timeouts
  * Keys: webapp_api_integrations (qdrant)
  */
 
@@ -68,32 +69,18 @@ class QdrantService
         return $response['result'] ?? null;
     }
 
-    /** Schneller Check (3s Timeout) fuer Stats-Seite — blockiert UI nicht */
+    /** Stats-Page Check mit 8s Timeout (Cloud-Latenz) */
     public function getCollectionInfoFast(int $webappId): ?array
     {
         $collection = $this->getCollectionName($webappId);
-        $response = $this->request($webappId, 'GET', "/collections/{$collection}", null, 3);
+        $response = $this->request($webappId, 'GET', "/collections/{$collection}", null, 8);
         return $response['result'] ?? null;
     }
 
+    /** Health-Check via Collection-Endpoint (zuverlaessiger als /healthz) */
     public function healthCheck(int $webappId): bool
     {
-        $baseUrl = IntegrationKeyHelper::getEndpoint('qdrant', $webappId);
-        $apiKey = IntegrationKeyHelper::getKeySafe('qdrant', $webappId);
-        if (!$baseUrl) return false;
-
-        $ch = curl_init($baseUrl . '/healthz');
-        curl_setopt_array($ch, [
-            CURLOPT_HTTPHEADER     => ["api-key: {$apiKey}"],
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_TIMEOUT        => 3,
-            CURLOPT_CONNECTTIMEOUT => 2,
-        ]);
-        $result = curl_exec($ch);
-        $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        curl_close($ch);
-
-        return $httpCode === 200;
+        return $this->getCollectionInfoFast($webappId) !== null;
     }
 
     private function request(int $webappId, string $method, string $path, ?array $body = null, int $timeout = 10): ?array
@@ -107,7 +94,7 @@ class QdrantService
         }
 
         $url = $baseUrl . $path;
-        $connectTimeout = max(2, (int)($timeout / 2));
+        $connectTimeout = max(3, (int)($timeout / 2));
         $ch = curl_init($url);
         curl_setopt_array($ch, [
             CURLOPT_CUSTOMREQUEST  => $method,
