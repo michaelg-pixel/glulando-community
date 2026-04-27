@@ -1,17 +1,13 @@
 <?php
 /**
- * glulando.de — Coaching Pitch Service v1.0
- * Automatischer KI-Pitch am Ende einer Gruppen-Coaching-Session.
+ * glulando.de — Coaching Pitch Service v1.1
+ * v1.1: + Fallback-Kette wenn Session leer/duenn:
+ *        1. Wenn target_course_id auf Room → pitche diesen Kurs direkt
+ *        2. Wenn Session-Inhalt < 50 Zeichen → highest-priority-Produkt
+ *        3. Generiert "soft pitch" ohne tiefen Session-Kontext
+ *       + Threshold-Logik (min 2 Nachrichten ODER 50 Zeichen fuer KI-Match)
  *
- * Flow:
- * 1. Session endet → analysiert alle Nachrichten/Themen
- * 2. Durchsucht Kurse + Produktkatalog des Admins
- * 3. Generiert personalisierte, hilfreiche Empfehlung
- * 4. Sendet als letzte KI-Nachricht im Coaching-Room
- * 5. Kann Fragen zum empfohlenen Kurs beantworten
- *
- * Aufruf: CoachingPitchService::generateEndPitch($roomId)
- * Wird aus GroupCoachingController bei status→ended aufgerufen.
+ * v1.0: KI-Pitch am Ende einer Gruppen-Coaching-Session.
  */
 
 namespace Glulando\Services;
@@ -21,6 +17,8 @@ use Glulando\Core\Database;
 class CoachingPitchService
 {
     private Database $db;
+    private const MIN_CHARS_FOR_AI_MATCH = 50;
+    private const MIN_MSGS_FOR_AI_MATCH  = 2;
 
     public function __construct() { $this->db = Database::getInstance(); }
 
@@ -30,26 +28,43 @@ class CoachingPitchService
         $room = $this->db->queryOne("SELECT * FROM group_coaching_rooms WHERE id = ?", [$roomId]);
         if (!$room) return null;
 
-        // 1) Session-Themen aus Nachrichten extrahieren
+        // 1) Themen extrahieren
         $topics = $this->extractTopics($roomId);
-        if (empty($topics)) return null;
+        $totalChars = array_sum(array_map('mb_strlen', $topics));
+        $isThin = count($topics) < self::MIN_MSGS_FOR_AI_MATCH || $totalChars < self::MIN_CHARS_FOR_AI_MATCH;
 
-        // 2) Passende Kurse finden
+        // 2) Verfuegbare Kurse laden
         $courses = $this->findMatchingCourses($room->webapp_id, $topics);
         if (empty($courses)) return null;
 
-        // 3) KI-Pitch generieren
-        $pitch = $this->generatePitchText($room, $topics, $courses);
-        if (!$pitch) return null;
+        // 3) FALLBACK-KETTE bei duenner Session
+        if ($isThin) {
+            $fallback = $this->fallbackPitch($room, $courses);
+            if ($fallback) return $this->postPitchMessage($roomId, $room, $fallback);
+            // Falls Fallback selbst nichts findet: trotzdem KI versuchen
+        }
 
-        // 4) Als letzte KI-Nachricht im Room posten
+        // 4) Normaler KI-Pitch mit Session-Kontext
+        $pitch = $this->generatePitchText($room, $topics, $courses);
+        if (!$pitch) {
+            // KI-Fail → Fallback nutzen
+            $fallback = $this->fallbackPitch($room, $courses);
+            if (!$fallback) return null;
+            return $this->postPitchMessage($roomId, $room, $fallback);
+        }
+
+        return $this->postPitchMessage($roomId, $room, $pitch);
+    }
+
+    /** Pitch als Nachricht im Room posten + Tracking */
+    private function postPitchMessage(int $roomId, object $room, array $pitch): array
+    {
         $msgId = $this->db->insert(
             "INSERT INTO group_coaching_messages (room_id, user_id, role, content, moderation_status)
              VALUES (?, NULL, 'assistant', ?, 'approved')",
             [$roomId, $pitch['message']]
         );
 
-        // 5) Empfehlung tracken
         foreach ($pitch['course_ids'] as $cid) {
             $this->db->insert(
                 "INSERT INTO product_recommendations (webapp_id, user_id, product_id, agent_key, context_summary)
@@ -62,6 +77,52 @@ class CoachingPitchService
             'message_id' => $msgId,
             'courses_recommended' => count($pitch['course_ids']),
             'pitch_length' => mb_strlen($pitch['message']),
+            'fallback_used' => $pitch['fallback'] ?? false,
+        ];
+    }
+
+    /** Fallback-Pitch ohne tiefen Session-Kontext */
+    private function fallbackPitch(object $room, array $courses): ?array
+    {
+        // Prio 1: target_course_id auf dem Raum
+        $target = null;
+        if (!empty($room->target_course_id)) {
+            foreach ($courses as $c) {
+                if ($c['id'] === (int)$room->target_course_id) { $target = $c; break; }
+            }
+        }
+
+        // Prio 2: Hoechste priority im Produktkatalog (default 5)
+        if (!$target) {
+            $sorted = $courses;
+            usort($sorted, fn($a, $b) => ($b['priority'] ?? 5) <=> ($a['priority'] ?? 5));
+            $target = $sorted[0] ?? null;
+        }
+
+        if (!$target) return null;
+
+        // Soft-Pitch-Text generieren (ohne KI-Aufruf moeglich, aber mit ist besser)
+        $hint = $target['pitch_hint'] ?? '';
+        $benefits = $target['benefits'] ?? '';
+
+        $msg = "Vielen Dank fuer eure Teilnahme! \u{1F44F}\n\n";
+        $msg .= "Falls ihr noch tiefer in das Thema einsteigen moechtet, empfehle ich euch:\n\n";
+        $msg .= "**\u{1F4DA} {$target['title']}**\n";
+        if ($benefits) $msg .= "\u{2705} {$benefits}\n";
+        if ($target['lessons']) $msg .= "\u{1F4D6} {$target['lessons']} Lektionen";
+        if ($target['duration_min']) $msg .= " \u{00B7} ca. {$target['duration_min']} Min\n";
+        else $msg .= "\n";
+        if ($target['price']) {
+            $price = number_format($target['price'], 2, ',', '.');
+            $msg .= "\u{1F4B0} {$price} EUR\n";
+        }
+        if ($hint) $msg .= "\n{$hint}";
+
+        return [
+            'message' => $msg,
+            'course_ids' => [$target['id']],
+            'reason' => 'fallback',
+            'fallback' => true,
         ];
     }
 
@@ -80,14 +141,12 @@ class CoachingPitchService
         );
         if (!$course) return null;
 
-        // Auch Transkripte/Summaries der Lektionen laden (fuer detaillierte Antworten)
         $lessonDetails = $this->db->query(
             "SELECT title, description, summary FROM course_videos WHERE course_id = ? ORDER BY sort_order LIMIT 20",
             [$courseId]
         );
         $lessonInfo = array_map(fn($l) => "{$l->title}: " . ($l->summary ?: $l->description ?: ''), $lessonDetails);
 
-        // Produkt-Info (Preis, Benefits etc.)
         $product = $this->db->queryOne(
             "SELECT price_eur, benefits, target_audience, purchase_url FROM product_catalog WHERE ref_course_id = ? AND webapp_id = ? AND active = 1 LIMIT 1",
             [$courseId, $wid]
@@ -107,10 +166,8 @@ class CoachingPitchService
 
     // ═══ Interne Methoden ═══
 
-    /** Themen aus der Coaching-Session extrahieren */
     private function extractTopics(int $roomId): array
     {
-        // Alle User-Nachrichten laden
         $messages = $this->db->query(
             "SELECT m.content, m.role, u.name as user_name
              FROM group_coaching_messages m
@@ -127,10 +184,8 @@ class CoachingPitchService
         return array_map(fn($m) => $m->content, $userMessages);
     }
 
-    /** Kurse finden die zu den Session-Themen passen */
     private function findMatchingCourses(int $wid, array $topics): array
     {
-        // Alle publizierten Kurse mit Lektionen laden
         $courses = $this->db->query(
             "SELECT c.id, c.title, c.description, c.category, c.price, c.thumbnail_url,
                     COUNT(cv.id) as lesson_count,
@@ -145,9 +200,8 @@ class CoachingPitchService
         );
         if (empty($courses)) return [];
 
-        // Auch Produkt-Katalog-Eintraege mit ref_course_id laden
         $products = $this->db->query(
-            "SELECT ref_course_id, price_eur, benefits, target_audience, pain_points, ai_pitch_hint, purchase_url
+            "SELECT ref_course_id, price_eur, benefits, target_audience, pain_points, ai_pitch_hint, purchase_url, priority
              FROM product_catalog
              WHERE webapp_id = ? AND active = 1 AND ref_course_id IS NOT NULL",
             [$wid]
@@ -155,7 +209,6 @@ class CoachingPitchService
         $productMap = [];
         foreach ($products as $p) $productMap[(int)$p->ref_course_id] = $p;
 
-        // Kurse anreichern
         $enriched = [];
         foreach ($courses as $c) {
             $prod = $productMap[(int)$c->id] ?? null;
@@ -173,6 +226,7 @@ class CoachingPitchService
                 'pain_points' => $prod->pain_points ?? null,
                 'pitch_hint' => $prod->ai_pitch_hint ?? null,
                 'purchase_url' => $prod->purchase_url ?? null,
+                'priority' => $prod ? (int)$prod->priority : 5,
                 'thumbnail' => $c->thumbnail_url,
             ];
         }
@@ -180,10 +234,9 @@ class CoachingPitchService
         return $enriched;
     }
 
-    /** KI-Pitch-Text generieren */
     private function generatePitchText(object $room, array $topics, array $courses): ?array
     {
-        $topicSample = array_slice($topics, -10); // Letzte 10 Nachrichten
+        $topicSample = array_slice($topics, -10);
         $topicText = implode("\n", array_map(fn($t) => "- " . mb_substr($t, 0, 150), $topicSample));
 
         $courseJson = json_encode(array_map(fn($c) => [
@@ -195,11 +248,13 @@ class CoachingPitchService
             'benefits' => $c['benefits'],
             'pain_points' => $c['pain_points'],
             'pitch_hint' => $c['pitch_hint'],
+            'priority' => $c['priority'] ?? 5,
         ], $courses), JSON_UNESCAPED_UNICODE);
 
         $sys = "Du bist ein hilfreicher KI-Coach am Ende einer Gruppen-Coaching-Session. "
             . "Deine Aufgabe: Empfehle den passendsten Videokurs basierend auf den Fragen und Themen der Session. "
             . "Sei hilfreich, nicht aufdringlich. Erklaere WARUM der Kurs passt. "
+            . "Bei Gleichstand: Kurs mit hoechster priority bevorzugen. "
             . "Auf Deutsch, Du-Form. Max 200 Woerter. NUR JSON.";
 
         $prompt = "SESSION: \"{$room->title}\"\n\n"
