@@ -6,6 +6,7 @@
  * UPDATE 03.03.2026: Keys aus DB via IntegrationKeyHelper
  * UPDATE 10.03.2026: ingestUrl erkennt eingebettete Videos (VideoExtractorService)
  * UPDATE 12.04.2026: YouTube fix — GeminiYouTubeHelper mit Model-Fallback
+ * UPDATE 27.04.2026: reindexSource ruft ensureCollection auf (Qdrant-Collection-Rebuild nach Cluster-Update)
  * Abhaengigkeiten: QdrantService, EmbeddingService, IntegrationKeyHelper, VideoExtractorService, GeminiYouTubeHelper
  * Tabellen: knowledge_sources, knowledge_chunks, webapp_rag_settings
  */
@@ -158,6 +159,7 @@ class RagService
     {
         $source = $this->getSource($webappId, $sourceId);
         if (!$source || empty($source->raw_text)) return false;
+        $this->ensureCollection($webappId); // Collection neu erstellen falls nach Cluster-Update weg
         $this->deleteSourceChunks($webappId, $sourceId);
         $this->db->execute("UPDATE knowledge_sources SET status = 'processing', chunks_count = 0 WHERE id = ?", [$sourceId]);
         $this->processSource($webappId, $sourceId, $source->raw_text);
