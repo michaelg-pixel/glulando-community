@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — Admin Services Routes v1.4
+ * glulando — Admin Services Routes v1.5
+ * v1.5: + /integrations/bunny/provision (manuelles Auto-Provisioning fuer Insider/bestehende Communities)
  * v1.4: + /rag/reindex-all (alle Quellen neu embedden)
  * v1.3: + RAG document import (PDF/PPTX/DOCX/TXT) via RagDocumentController
  */
@@ -48,6 +49,8 @@ return function ($r) {
     $r->get('/integrations', [ApiIntegrationController::class, 'index']);
     $r->get('/integrations/catalog', [ApiIntegrationController::class, 'catalog']);
     $r->post('/integrations', [ApiIntegrationController::class, 'create']);
+    // Static routes BEFORE wildcard {id}
+    $r->post('/integrations/bunny/provision', [ApiIntegrationController::class, 'bunnyProvision']);
     $r->patch('/integrations/{id}', [ApiIntegrationController::class, 'update']);
     $r->delete('/integrations/{id}', [ApiIntegrationController::class, 'delete']);
     $r->post('/integrations/{id}/test', [ApiIntegrationController::class, 'test']);
