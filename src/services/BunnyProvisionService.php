@@ -1,19 +1,9 @@
 <?php
 /**
- * glulando.de — Bunny Provision Service v1.1
- * v1.1 (FIX 27.04.2026): db->scalar() existiert nicht -> queryOne() + property-zugriff
+ * glulando.de — Bunny Provision Service v1.2
+ * v1.2 (FIX 27.04.2026): curl_close() entfernt — deprecated in PHP 8.5
+ * v1.1: db->scalar() existiert nicht -> queryOne() + property-zugriff
  * v1.0: Initial — Auto-Library-Provisioning bei WebApp-Erstellung.
- *
- * Workflow:
- *  - Customer registriert sich -> WebApp wird angelegt
- *  - Hook in WebAppController/CommunityListController/CommunityBulkController ruft
- *    BunnyProvisionService::provisionForWebApp()
- *  - Service erstellt via Bunny Account API eine neue Stream Library
- *  - Library API Key + ID + CDN Hostname werden in webapp_api_integrations gespeichert
- *  - auto_provisioned = 1 markiert dies als Platform-bereitgestellt (read-only fuer Customer)
- *
- * Voraussetzung: BUNNY_ACCOUNT_API_KEY in .env
- * API-Doku: https://docs.bunny.net/reference/post_videolibrary
  */
 
 namespace Glulando\Services;
@@ -70,7 +60,6 @@ class BunnyProvisionService
         $libraryKey  = (string)$createResult['api_key'];
         $cdnHostname = (string)$createResult['cdn_hostname'];
 
-        // FIX v1.1: queryOne() statt scalar() — Database-Klasse hat keine scalar()-Methode
         $provider = $this->db->queryOne(
             "SELECT id FROM api_providers WHERE slug = ?", [self::PROVIDER_SLUG]
         );
@@ -184,7 +173,7 @@ class BunnyProvisionService
         $response = curl_exec($ch);
         $code     = curl_getinfo($ch, CURLINFO_HTTP_CODE);
         $err      = curl_error($ch);
-        curl_close($ch);
+        // PHP 8.5: kein curl_close() noetig (deprecated, no-op)
 
         if ($err) {
             return ['success' => false, 'message' => "Bunny cURL: {$err}"];
@@ -230,7 +219,7 @@ class BunnyProvisionService
         ]);
         $response = curl_exec($ch);
         $code     = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        curl_close($ch);
+        // PHP 8.5: kein curl_close() noetig
 
         if ($code >= 200 && $code < 300) {
             return ['success' => true, 'message' => 'Library geloescht.'];
