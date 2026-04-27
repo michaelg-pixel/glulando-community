@@ -1,15 +1,15 @@
 <?php
 /**
- * glulando.de — Integration Key Helper v1.2
+ * glulando.de — Integration Key Helper v1.3
+ * v1.3: + Bunny.net als Platform-Provider (envFallbacks + getBunnyConfig)
+ *       Foundation fuer Auto-Library-Provisioning (Phase 2).
  * v1.2: + Tenant-weites Sharing (share_with_tenant Flag)
- *       Multi-Community-Upsell: 1x eintragen, alle Communities des Tenants nutzen
  * v1.1: + getKeySafe() — gibt '' statt Exception zurueck
- * Liest API-Keys aus webapp_api_integrations (verschluesselt) mit .env Fallback.
  *
- * Aufloesungs-Reihenfolge:
+ * Aufloesungs-Reihenfolge fuer API-Keys:
  *  1. Eigene WebApp-Integration (webapp_id = :webappId, active = 1)
  *  2. Geteilte Tenant-Integration (gleicher tenant_id, share_with_tenant = 1)
- *  3. .env-Fallback
+ *  3. .env-Fallback (Platform-Default)
  */
 
 namespace Glulando\Helpers;
@@ -26,6 +26,9 @@ class IntegrationKeyHelper
         'elevenlabs'=> ['key' => 'ELEVENLABS_API_KEY'],
         'qdrant'    => ['key' => 'QDRANT_API_KEY', 'endpoint' => 'QDRANT_URL'],
         'fal'       => ['key' => 'FAL_API_KEY'],
+        // Bunny: Stream Library API Key der Default-Master-Library
+        // Account-API-Key fuer Library-Provisioning ist separat (BUNNY_ACCOUNT_API_KEY)
+        'bunny'     => ['key' => 'BUNNY_STREAM_API_KEY'],
     ];
 
     private static array $cache = [];
@@ -57,9 +60,6 @@ class IntegrationKeyHelper
         );
     }
 
-    /**
-     * Wie getKey(), aber gibt '' zurueck statt Exception zu werfen.
-     */
     public static function getKeySafe(string $providerSlug, int $webappId): string
     {
         try {
@@ -84,8 +84,104 @@ class IntegrationKeyHelper
     }
 
     /**
-     * Quelle des Keys ermitteln (fuer UI-Anzeige).
-     * Returns: 'webapp' | 'tenant' | 'env' | 'none'
+     * v1.3: Bunny-spezifische Config-Aufloesung.
+     *
+     * Returns:
+     *  [
+     *    'library_api_key' => '...', // Stream Library API Key (zum Upload/Stream-API)
+     *    'account_api_key' => '...', // Account API Key (zum Library-Provisioning)
+     *    'library_id'      => '...', // Numerische Library-ID
+     *    'cdn_hostname'    => '...', // z.B. vz-xxxx.b-cdn.net
+     *    'source'          => 'webapp' | 'tenant' | 'platform',
+     *    'configured'      => bool,
+     *  ]
+     *
+     * Account API Key kommt IMMER aus .env (Platform-only — Customers sehen ihn nicht).
+     * Library-Credentials: WebApp own > Tenant shared > Platform-Default.
+     */
+    public static function getBunnyConfig(int $webappId): array
+    {
+        $db = Database::getInstance();
+        $accountKey = (string)(getenv('BUNNY_ACCOUNT_API_KEY') ?: '');
+
+        // 1. Eigene WebApp-Integration suchen
+        $own = $db->queryOne(
+            "SELECT wai.api_key_enc, wai.config_json
+             FROM webapp_api_integrations wai
+             JOIN api_providers ap ON ap.id = wai.provider_id
+             WHERE wai.webapp_id = ? AND ap.slug = 'bunny' AND wai.active = 1
+             LIMIT 1",
+            [$webappId]
+        );
+        if ($own && !empty($own->api_key_enc)) {
+            return self::buildBunnyResult($own, $accountKey, 'webapp');
+        }
+
+        // 2. Tenant-Sharing (z.B. Michaels Master-Bunny mit anderen seiner Communities)
+        $shared = $db->queryOne(
+            "SELECT wai.api_key_enc, wai.config_json
+             FROM webapp_api_integrations wai
+             JOIN api_providers ap ON ap.id = wai.provider_id
+             JOIN webapps w_src ON w_src.id = wai.webapp_id
+             JOIN webapps w_target ON w_target.id = ?
+             WHERE w_src.tenant_id = w_target.tenant_id
+               AND ap.slug = 'bunny'
+               AND wai.share_with_tenant = 1
+               AND wai.active = 1
+             ORDER BY wai.webapp_id ASC LIMIT 1",
+            [$webappId]
+        );
+        if ($shared && !empty($shared->api_key_enc)) {
+            return self::buildBunnyResult($shared, $accountKey, 'tenant');
+        }
+
+        // 3. Platform-Default aus .env (fuer alle Customer-Communities)
+        $envLibKey  = (string)(getenv('BUNNY_STREAM_API_KEY') ?: '');
+        $envLibId   = (string)(getenv('BUNNY_LIBRARY_ID') ?: '');
+        $envCdnHost = (string)(getenv('BUNNY_CDN_HOSTNAME') ?: '');
+
+        return [
+            'library_api_key' => $envLibKey,
+            'account_api_key' => $accountKey,
+            'library_id'      => $envLibId,
+            'cdn_hostname'    => $envCdnHost,
+            'source'          => 'platform',
+            'configured'      => $envLibKey !== '' && $envLibId !== '',
+        ];
+    }
+
+    /**
+     * Hilfsmethode — entschluesselt Bunny-Integration und baut Result-Array.
+     */
+    private static function buildBunnyResult(object $integration, string $accountKey, string $source): array
+    {
+        $libKey = '';
+        try {
+            $enc = EncryptionService::getInstance();
+            $libKey = (string)$enc->decryptSafe($integration->api_key_enc);
+        } catch (\Throwable $e) {
+            error_log("IntegrationKeyHelper::buildBunnyResult decrypt error: " . $e->getMessage());
+        }
+
+        $config = [];
+        if (!empty($integration->config_json)) {
+            $config = is_string($integration->config_json)
+                ? (json_decode($integration->config_json, true) ?: [])
+                : (array)$integration->config_json;
+        }
+
+        return [
+            'library_api_key' => $libKey,
+            'account_api_key' => $accountKey,
+            'library_id'      => (string)($config['library_id'] ?? ''),
+            'cdn_hostname'    => (string)($config['cdn_hostname'] ?? ''),
+            'source'          => $source,
+            'configured'      => $libKey !== '' && !empty($config['library_id']),
+        ];
+    }
+
+    /**
+     * Quelle des Keys (fuer UI). Returns: 'webapp' | 'tenant' | 'env' | 'none'
      */
     public static function getKeySource(string $providerSlug, int $webappId): string
     {
@@ -131,7 +227,6 @@ class IntegrationKeyHelper
 
         $db = Database::getInstance();
 
-        // Stufe 1: Eigene WebApp-Integration (hoechste Prioritaet)
         $own = $db->queryOne(
             "SELECT wai.api_key_enc, wai.api_endpoint, wai.active
              FROM webapp_api_integrations wai
@@ -144,7 +239,6 @@ class IntegrationKeyHelper
             return self::$cache[$cacheKey] = $own;
         }
 
-        // Stufe 2: Geteilte Tenant-Integration (Multi-Community-Sharing)
         $shared = $db->queryOne(
             "SELECT wai.api_key_enc, wai.api_endpoint, wai.active
              FROM webapp_api_integrations wai
