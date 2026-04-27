@@ -1,12 +1,7 @@
 /**
- * glulando — Member Register Consent Upgrade v1.0
- * Overrides PageRegisterV2 with full DSGVO consent:
- * 1. AGB (required)
- * 2. Datenschutz (required)
- * 3. Email Newsletter (optional)
- * 4. Push Notifications (optional)
- * 5. KI-Consent (required)
- * 20260417-v001
+ * glulando — Member Register Consent Upgrade v1.1
+ * v1.1 (20260427): Korrekte Legal-Links (/legal/agb, /legal/datenschutz, /legal/impressum)
+ * v1.0: DSGVO-konformer Consent-Flow (AGB, Datenschutz, KI, Newsletter, Push)
  */
 
 async function PageRegisterV2(_, el) {
@@ -41,7 +36,7 @@ async function PageRegisterV2(_, el) {
         ? '<img src="' + H.esc(brandLogo) + '" alt="" style="width:48px;height:48px;border-radius:12px;object-fit:cover;margin:0 auto 12px;display:block;">'
         : '<div class="logo" style="text-align:center;margin-bottom:12px;"><span>glu</span>lando</div>';
 
-    el.innerHTML = '<div class="auth-page" style="min-height:100vh;display:flex;align-items:center;justify-content:center;padding:16px;">' +
+    el.innerHTML = '<div class="auth-page" style="min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:16px;">' +
         '<div class="auth-card" style="max-width:440px;width:100%;padding:28px 24px;">' +
         logoHtml +
         (isSub ? '<div style="text-align:center;margin-bottom:12px;"><span class="badge badge-info" style="font-size:12px;">Community: ' + H.esc(brandName) + '</span></div>' : '') +
@@ -63,12 +58,12 @@ async function PageRegisterV2(_, el) {
         // 1. AGB
         '<label style="display:flex;align-items:flex-start;gap:10px;cursor:pointer;font-size:13px;margin-bottom:12px;line-height:1.5;color:var(--text-secondary);">' +
         '<input type="checkbox" id="reg-tos" style="width:18px;height:18px;margin-top:1px;flex-shrink:0;accent-color:' + brandColor + ';">' +
-        '<span>Ich akzeptiere die <a href="/legal/tos" target="_blank" style="color:' + brandColor + ';font-weight:500;">AGB</a>. *</span></label>' +
+        '<span>Ich akzeptiere die <a href="/legal/agb" target="_blank" data-link style="color:' + brandColor + ';font-weight:500;">AGB</a>. *</span></label>' +
 
         // 2. Datenschutz
         '<label style="display:flex;align-items:flex-start;gap:10px;cursor:pointer;font-size:13px;margin-bottom:12px;line-height:1.5;color:var(--text-secondary);">' +
         '<input type="checkbox" id="reg-privacy" style="width:18px;height:18px;margin-top:1px;flex-shrink:0;accent-color:' + brandColor + ';">' +
-        '<span>Ich habe die <a href="/legal/privacy" target="_blank" style="color:' + brandColor + ';font-weight:500;">Datenschutzerkl\u00e4rung</a> gelesen und stimme zu. *</span></label>' +
+        '<span>Ich habe die <a href="/legal/datenschutz" target="_blank" data-link style="color:' + brandColor + ';font-weight:500;">Datenschutzerkl\u00e4rung</a> gelesen und stimme zu. *</span></label>' +
 
         // 3. KI-Consent (required)
         '<div style="background:linear-gradient(135deg,#faf5ff,#f5f3ff);border:1.5px solid #ddd6fe;border-radius:10px;padding:12px;margin-bottom:12px;">' +
@@ -76,7 +71,7 @@ async function PageRegisterV2(_, el) {
         '<div style="font-size:11px;color:#6b7280;line-height:1.5;margin-bottom:8px;">Diese Community nutzt k\u00fcnstliche Intelligenz. Dein Nutzungsverhalten, Kursfortschritt und Interaktionen werden analysiert, um dir personalisierte Inhalte bereitzustellen. Widerruf jederzeit unter Einstellungen.</div>' +
         '<label style="display:flex;align-items:flex-start;gap:10px;cursor:pointer;font-size:12px;line-height:1.5;color:#4b5563;">' +
         '<input type="checkbox" id="reg-ai" style="width:18px;height:18px;margin-top:1px;flex-shrink:0;accent-color:#7c3aed;">' +
-        '<span>Ich willige in die KI-gest\u00fctzte Analyse und personalisierte Empfehlungen ein. <a href="/legal/privacy#ki-profiling" target="_blank" style="color:#7c3aed;">Mehr erfahren</a> *</span></label></div>' +
+        '<span>Ich willige in die KI-gest\u00fctzte Analyse und personalisierte Empfehlungen ein. <a href="/legal/datenschutz#ki-profiling" target="_blank" data-link style="color:#7c3aed;">Mehr erfahren</a> *</span></label></div>' +
 
         // 4. Newsletter (optional)
         '<label style="display:flex;align-items:flex-start;gap:10px;cursor:pointer;font-size:13px;margin-bottom:12px;line-height:1.5;color:var(--text-secondary);">' +
@@ -104,7 +99,19 @@ async function PageRegisterV2(_, el) {
         '</div>' +
 
         '<p style="text-align:center;margin-top:16px;font-size:13px;"><a href="/login' + (redir ? '?redirect=' + encodeURIComponent(redir) : '') + '" data-link style="color:' + brandColor + ';">Bereits ein Konto? Anmelden</a></p>' +
-        '</div></div>';
+        '</div>' + // end auth-card
+
+        // ═══ FOOTER LINKS ═══
+        '<div style="margin-top:20px;padding:12px 16px;text-align:center;font-size:12px;color:#9ca3af;">' +
+        '<a href="/legal/impressum" data-link style="color:#9ca3af;text-decoration:none;margin:0 8px;">Impressum</a>' +
+        '<span style="color:#d1d5db;">|</span>' +
+        '<a href="/legal/datenschutz" data-link style="color:#9ca3af;text-decoration:none;margin:0 8px;">Datenschutz</a>' +
+        '<span style="color:#d1d5db;">|</span>' +
+        '<a href="/legal/agb" data-link style="color:#9ca3af;text-decoration:none;margin:0 8px;">AGB</a>' +
+        '<div style="margin-top:6px;font-size:11px;color:#d1d5db;">\u00a9 ' + new Date().getFullYear() + ' Glulando &mdash; Powered by glulando</div>' +
+        '</div>' +
+
+        '</div>'; // end auth-page
 
     if (preEmail) setTimeout(function() { document.getElementById('reg-pw')?.focus(); }, 100);
 
@@ -150,7 +157,6 @@ async function PageRegisterV2(_, el) {
             var data = await res.json();
 
             if (!res.ok && res.status !== 200 && res.status !== 201) {
-                // Resend case (user exists but unverified)
                 if (data.data && data.data.status === 'pending_verification') {
                     showVerifyScreen(email);
                     return;
@@ -161,10 +167,9 @@ async function PageRegisterV2(_, el) {
                 return;
             }
 
-            // Success — show verify screen
             showVerifyScreen(email);
         } catch(e) {
-            errEl.textContent = 'Netzwerkfehler — bitte erneut versuchen';
+            errEl.textContent = 'Netzwerkfehler \u2014 bitte erneut versuchen';
             errEl.style.display = 'block';
             btn.disabled = false; btn.textContent = 'Kostenlos registrieren';
         }
@@ -179,11 +184,10 @@ async function PageRegisterV2(_, el) {
             var btn = this;
             btn.disabled = true; btn.textContent = 'Wird gesendet\u2026';
             try {
-                var res = await fetch(API.base + '/auth/resend-verification', {
+                await fetch(API.base + '/auth/resend-verification', {
                     method: 'POST', headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ email: email })
                 });
-                var data = await res.json();
                 btn.textContent = '\u2705 Gesendet!';
                 setTimeout(function() { btn.disabled = false; btn.textContent = 'Erneut senden'; }, 5000);
             } catch(e) {
@@ -193,7 +197,6 @@ async function PageRegisterV2(_, el) {
         });
     }
 
-    // Enter key on inputs
     ['reg-first','reg-last','reg-email','reg-pw'].forEach(function(id) {
         var inp = document.getElementById(id);
         if (inp) inp.addEventListener('keydown', function(e) {
