@@ -1,5 +1,5 @@
 <?php
-$meta=['title'=>'Glulando — Schluss mit 7 Tools, die deine Members verlieren · Launch 11. Juni 2026','description'=>'Hör auf, 400€/Monat für Tools zu zahlen, die nicht miteinander reden. Glulando ersetzt Kajabi, FunnelCockpit, Mentortools & Co. — mit einer KI, die deine Members 24/7 betreut. Tritt der Insider-Community kostenlos bei.','canonical'=>'https://glulando.de/','active'=>'home'];
+$meta=['title'=>'Glulando — Andere Tools verwalten deine Community. Glulando lässt sie für dich arbeiten · Launch 11. Juni 2026','description'=>'Kurs-Tool, Community-Tool, Funnel-Tool, Webinar-Tool, CRM, Kalender, Telefonie — 400 € im Monat, 7 Logins, 0 echte Verbindung. Glulando vereint alles in einem KI-System.','canonical'=>'https://glulando.de/','active'=>'home'];
 require __DIR__.'/_layout-start.php';
 $launchDate = '2026-06-11T20:00:00+02:00';
 ?>
@@ -9,8 +9,8 @@ $launchDate = '2026-06-11T20:00:00+02:00';
   <div class="container" style="position:relative;z-index:2">
     <div style="max-width:880px;margin:0 auto;text-align:center">
       <span class="eyebrow" data-reveal><span class="dot"></span>Launch in der Insider-Community · 11. Juni 2026 · 20:00 Uhr</span>
-      <h1 data-reveal data-reveal-delay="1">Hör auf, <span class="gold-grad">7 Tools</span> zu bezahlen — und trotzdem Members zu verlieren.</h1>
-      <p class="lead" data-reveal data-reveal-delay="2" style="margin:24px auto 0">Kajabi, FunnelCockpit, Mentortools, ClickFunnels, Skool, Webinaris, Calendly … <strong>400&nbsp;€ im Monat, 7 Logins, 0 Verbindung.</strong> Glulando vereint alles in einer KI-Plattform — die deine Community 24/7 am Leben hält, während du schläfst.</p>
+      <h1 data-reveal data-reveal-delay="1">Andere Tools verwalten deine Community. <span class="gold-grad">Glulando lässt sie für dich arbeiten.</span></h1>
+      <p class="lead" data-reveal data-reveal-delay="2" style="margin:24px auto 0">Kurs-Tool, Community-Tool, Funnel-Tool, Webinar-Tool, CRM, Kalender, Telefonie — <strong>400&nbsp;€ im Monat, 7 Logins, 0 echte Verbindung.</strong></p>
 
       <div data-reveal data-reveal-delay="3" id="countdownBox" class="countdown-box">
         <div style="font-size:11px;font-weight:800;letter-spacing:1.2px;text-transform:uppercase;color:#8a6a1f;margin-bottom:10px">Launch in</div>
