@@ -1,5 +1,7 @@
 /**
- * glulando SPA — Admin Extended Pages v5.8
+ * glulando SPA — Admin Extended Pages v5.9
+ * v5.9: Kurse-Buttons als kleine Pills (Stil wie Webinare/VSLs)
+ *       Alte course-create-card Boxen entfernt
  * v5.8: VSL + Webinar buttons small pills like Landing Pages
  */
 
@@ -9,17 +11,11 @@
 async function PageAdminCourses(_, el) {
     Layout.setTitle('Kurse verwalten');
     el.innerHTML = `
-    <div class="flex justify-between items-center mb-4" style="flex-wrap:wrap;gap:12px;">
-        <h1 class="page-title" style="margin:0">📚 Kurse verwalten</h1>
-        <div style="display:flex;gap:12px;">
-            <button id="cw-btn-ki" class="course-create-card course-create-card--green">
-                <span class="course-create-card__icon">🤖</span>
-                <span class="course-create-card__label">Videokurs erstellen<br><strong>mit KI</strong></span>
-            </button>
-            <button id="cw-btn-manual" class="course-create-card course-create-card--blue">
-                <span class="course-create-card__icon">✏️</span>
-                <span class="course-create-card__label">Videokurs erstellen<br><strong>ohne KI</strong></span>
-            </button>
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:16px">
+        <h1 class="page-title" style="margin:0;font-size:20px">📚 Kurse verwalten</h1>
+        <div style="display:flex;gap:8px">
+            <button id="cw-btn-ki" style="display:flex;align-items:center;gap:6px;padding:10px 16px;background:linear-gradient(135deg,#8B5CF6,#6D28D9);color:#fff;border:none;border-radius:10px;font-size:14px;font-weight:600;cursor:pointer">🤖 Mit KI</button>
+            <button id="cw-btn-manual" style="display:flex;align-items:center;gap:6px;padding:10px 16px;background:#EFF6FF;color:#3B82F6;border:1px solid #BFDBFE;border-radius:10px;font-size:14px;font-weight:600;cursor:pointer">✏️ Manuell</button>
         </div>
     </div>
     <div id="admin-courses"><div class="skeleton" style="height:300px"></div></div>`;
