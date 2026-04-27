@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Coaching Pitch Controller v1.3
+ * glulando.de — Coaching Pitch Controller v1.4
+ * v1.4: pitchPreview prueft ai_enabled — Pitch nur wenn KI aktiv
  * v1.3: + Room duplizieren, Evergreen-Video setzen, Meeting mit Video-Daten
  */
 
@@ -26,11 +27,12 @@ class CoachingPitchController
     public function pitchPreview(array $params): void
     {
         $this->auth(); $roomId = (int)($params['id'] ?? 0);
-        $room = $this->db->queryOne("SELECT id,title,auto_pitch_enabled,webapp_id FROM group_coaching_rooms WHERE id = ?", [$roomId]);
+        $room = $this->db->queryOne("SELECT id,title,auto_pitch_enabled,ai_enabled,webapp_id FROM group_coaching_rooms WHERE id = ?", [$roomId]);
         if (!$room) { Response::error('Nicht gefunden', 404); return; }
         $courses = $this->db->query("SELECT c.id,c.title,c.price,(SELECT COUNT(*) FROM course_videos cv WHERE cv.course_id=c.id) as lessons,p.price_eur,p.benefits,p.purchase_url FROM courses c LEFT JOIN product_catalog p ON p.ref_course_id=c.id AND p.webapp_id=c.webapp_id AND p.active=1 WHERE c.webapp_id=? AND c.status='published' ORDER BY c.sort_order", [$room->webapp_id]);
         $msgs = $this->db->queryOne("SELECT COUNT(*) as cnt FROM group_coaching_messages WHERE room_id=? AND role='user' AND moderation_status='approved'", [$roomId]);
-        Response::success(['room'=>$room,'available_courses'=>$courses,'user_messages'=>(int)($msgs->cnt??0),'can_pitch'=>(int)($msgs->cnt??0)>0&&!empty($courses)]);
+        $canPitch = (int)($msgs->cnt ?? 0) > 0 && !empty($courses) && (bool)$room->ai_enabled;
+        Response::success(['room'=>$room,'available_courses'=>$courses,'user_messages'=>(int)($msgs->cnt??0),'can_pitch'=>$canPitch]);
     }
 
     public function courseQuestion(array $params): void
