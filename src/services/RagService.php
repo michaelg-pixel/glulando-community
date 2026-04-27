@@ -6,7 +6,7 @@
  * UPDATE 03.03.2026: Keys aus DB via IntegrationKeyHelper
  * UPDATE 10.03.2026: ingestUrl erkennt eingebettete Videos (VideoExtractorService)
  * UPDATE 12.04.2026: YouTube fix — GeminiYouTubeHelper mit Model-Fallback
- * UPDATE 27.04.2026: reindexSource ruft ensureCollection auf (Qdrant-Collection-Rebuild nach Cluster-Update)
+ * UPDATE 27.04.2026: reindexSource ruft ensureCollection auf + error_message wird bei Erfolg gecleart
  * Abhaengigkeiten: QdrantService, EmbeddingService, IntegrationKeyHelper, VideoExtractorService, GeminiYouTubeHelper
  * Tabellen: knowledge_sources, knowledge_chunks, webapp_rag_settings
  */
@@ -82,7 +82,7 @@ class RagService
         $this->ensureCollection($webappId);
         $hash = hash('sha256', $youtubeUrl);
         if ($this->db->queryOne("SELECT id FROM knowledge_sources WHERE webapp_id = ? AND content_hash = ? AND status = 'active'", [$webappId, $hash])) throw new \RuntimeException("Dieses Video wurde bereits importiert.");
-        $sourceId = $this->db->insert("INSERT INTO knowledge_sources (webapp_id, source_type, title, source_url, content_hash, status) VALUES (?, 'youtube_video', ?, ?, ?, 'processing')", [$webappId, $title ?: 'YouTube Video', $youtubeUrl, $hash]);
+        $sourceId = $this->db->insert("INSERT INTO knowledge_sources (webapp_id, source_type, title, source_url, content_hash, status) VALUES (?, ?, ?, ?, ?, 'processing')", [$webappId, 'youtube_video', $title ?: 'YouTube Video', $youtubeUrl, $hash]);
         $this->processYouTubeWithGemini($webappId, $sourceId, $youtubeUrl);
         return $sourceId;
     }
@@ -161,7 +161,7 @@ class RagService
         if (!$source || empty($source->raw_text)) return false;
         $this->ensureCollection($webappId); // Collection neu erstellen falls nach Cluster-Update weg
         $this->deleteSourceChunks($webappId, $sourceId);
-        $this->db->execute("UPDATE knowledge_sources SET status = 'processing', chunks_count = 0 WHERE id = ?", [$sourceId]);
+        $this->db->execute("UPDATE knowledge_sources SET status = 'processing', chunks_count = 0, error_message = NULL WHERE id = ?", [$sourceId]);
         $this->processSource($webappId, $sourceId, $source->raw_text);
         return true;
     }
@@ -216,7 +216,7 @@ class RagService
                 $qdrantPoints[] = ['id' => $pointId, 'vector' => $vectors[$i], 'payload' => ['text' => $chunkText, 'source_id' => $sourceId, 'source_title' => $source->title ?? '', 'source_type' => $source->source_type ?? 'text', 'chunk_index' => $i, 'webapp_id' => $webappId]];
             }
             foreach (array_chunk($qdrantPoints, 100) as $batch) { if (!$this->qdrant->upsertPoints($webappId, $batch)) throw new \RuntimeException("Qdrant upsert fehlgeschlagen"); }
-            $this->db->execute("UPDATE knowledge_sources SET status = 'active', chunks_count = ?, tokens_total = ?, processing_time_ms = ?, updated_at = NOW() WHERE id = ?", [count($qdrantPoints), $totalTokens, (int)((microtime(true) - $startTime) * 1000), $sourceId]);
+            $this->db->execute("UPDATE knowledge_sources SET status = 'active', chunks_count = ?, tokens_total = ?, processing_time_ms = ?, error_message = NULL, updated_at = NOW() WHERE id = ?", [count($qdrantPoints), $totalTokens, (int)((microtime(true) - $startTime) * 1000), $sourceId]);
         } catch (\Exception $e) {
             $this->db->execute("UPDATE knowledge_sources SET status = 'error', error_message = ? WHERE id = ?", [mb_substr($e->getMessage(), 0, 1000), $sourceId]);
             error_log("RagService processSource Error (#{$sourceId}): " . $e->getMessage());
