@@ -1,26 +1,30 @@
 /**
- * glulando.de — PPTX Button + Style Patch v3.0
- * Ersetzt die Kurs-Buttons mit dem Webinar-Style (Pill-Buttons)
- * PowerPoint | Mit KI | Manuell — gleich wie bei Webinaren
+ * glulando.de — PPTX Button + Style Patch v3.1
+ * Fix: origPage lazy-resolved to prevent race condition on hard refresh
  */
 (function() {
-    var origPage = window.PageAdminCoursesMobile || window.PageAdminCourses;
-    if (!origPage) return;
-
     var patched = async function(p, el) {
+        // Lazy resolve — sicher auch bei spätem Script-Load
+        var origPage = window.PageAdminCoursesMobile || window.PageAdminCourses;
+        if (!origPage) return;
+
         await origPage(p, el);
 
-        // Alte Card-Buttons entfernen und durch Pill-Buttons ersetzen
+        // Warte bis DOM gerendert
+        await new Promise(function(r) { setTimeout(r, 50); });
+
+        // Button-Container finden
         var header = el.querySelector('[style*="justify-content:space-between"]')
                   || el.querySelector('.flex.justify-between');
         if (!header) return;
 
-        // Button-Container finden (rechte Seite)
         var oldBtns = header.querySelector('[style*="gap:12px"]')
                    || header.querySelector('[style*="gap:8px"]');
         if (!oldBtns) return;
 
-        // Neuer Button-Container im Webinar-Style
+        // Prüfen ob Buttons bereits eingefügt
+        if (oldBtns.querySelector('#cw-btn-pptx')) return;
+
         oldBtns.style.cssText = 'display:flex;gap:8px';
         oldBtns.innerHTML = '';
 
@@ -58,7 +62,7 @@
         oldBtns.appendChild(kiBtn);
         oldBtns.appendChild(manBtn);
 
-        // Titel auch anpassen (kleiner, wie bei Webinaren)
+        // Titel anpassen
         var title = header.querySelector('.page-title, h1');
         if (title) title.style.cssText = 'margin:0;font-size:20px';
     };
