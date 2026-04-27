@@ -1,8 +1,7 @@
 /**
- * glulando SPA — Admin Extended Pages v5.9
- * v5.9: Kurse-Buttons als kleine Pills (Stil wie Webinare/VSLs)
- *       Alte course-create-card Boxen entfernt
- * v5.8: VSL + Webinar buttons small pills like Landing Pages
+ * glulando SPA — Admin Extended Pages v6.0
+ * v6.0: PowerPoint-Button nativ in PageAdminCourses (kein Patch-Wrapper mehr)
+ * v5.9: Kurse-Buttons als kleine Pills
  */
 
 // ═══════════════════════════════════════════════════
@@ -13,7 +12,8 @@ async function PageAdminCourses(_, el) {
     el.innerHTML = `
     <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:16px">
         <h1 class="page-title" style="margin:0;font-size:20px">📚 Kurse verwalten</h1>
-        <div style="display:flex;gap:8px">
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button id="cw-btn-pptx" style="display:flex;align-items:center;gap:6px;padding:10px 16px;background:linear-gradient(135deg,#F59E0B,#D97706);color:#fff;border:none;border-radius:10px;font-size:14px;font-weight:600;cursor:pointer">📊 PowerPoint</button>
             <button id="cw-btn-ki" style="display:flex;align-items:center;gap:6px;padding:10px 16px;background:linear-gradient(135deg,#8B5CF6,#6D28D9);color:#fff;border:none;border-radius:10px;font-size:14px;font-weight:600;cursor:pointer">🤖 Mit KI</button>
             <button id="cw-btn-manual" style="display:flex;align-items:center;gap:6px;padding:10px 16px;background:#EFF6FF;color:#3B82F6;border:1px solid #BFDBFE;border-radius:10px;font-size:14px;font-weight:600;cursor:pointer">✏️ Manuell</button>
         </div>
@@ -55,6 +55,7 @@ async function PageAdminCourses(_, el) {
         area.querySelectorAll('.del-course').forEach(b => { b.addEventListener('click', async () => { if (!confirm('Kurs wirklich loeschen?')) return; await API.del(`/admin/courses/${b.dataset.id}`); Toast.success('Geloescht!'); loadCourses(); }); });
     }
 
+    document.getElementById('cw-btn-pptx').addEventListener('click', () => { if (window.PptxCourseWizard) PptxCourseWizard.open(); else Toast.error('PPTX-Wizard wird geladen...'); });
     document.getElementById('cw-btn-ki').addEventListener('click', () => { if (window.CourseWizard) CourseWizard.open(); else Toast.error('KI-Wizard nicht geladen'); });
     document.getElementById('cw-btn-manual').addEventListener('click', () => { openCourseEditor(null, null, loadCourses); });
     loadCourses();
