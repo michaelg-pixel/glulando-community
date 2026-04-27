@@ -1,7 +1,10 @@
 <?php
 /**
- * glulando.de — Bunny Provision Service v1.2
- * v1.2 (FIX 27.04.2026): curl_close() entfernt — deprecated in PHP 8.5
+ * glulando.de — Bunny Provision Service v1.3
+ * v1.3 (FIX 27.04.2026): Account-Key wird zuerst aus platform_settings.bunny_account_api_key
+ *                        gelesen (DB), dann als Fallback aus .env. So koennen Admins die Keys
+ *                        ohne Server-Zugriff via DB pflegen.
+ * v1.2: curl_close() entfernt — deprecated in PHP 8.5
  * v1.1: db->scalar() existiert nicht -> queryOne() + property-zugriff
  * v1.0: Initial — Auto-Library-Provisioning bei WebApp-Erstellung.
  */
@@ -14,7 +17,7 @@ use Glulando\Helpers\IntegrationKeyHelper;
 class BunnyProvisionService
 {
     private const PROVIDER_SLUG = 'bunny';
-    private const REPLICATION_REGIONS = 'DE,UK';
+    private const REPLICATION_REGIONS = 'DE';
     private const TIMEOUT_SECONDS = 30;
 
     private Database $db;
@@ -24,11 +27,26 @@ class BunnyProvisionService
         $this->db = Database::getInstance();
     }
 
+    /**
+     * v1.3: Account-Key resolven mit DB-First, .env-Fallback
+     */
+    private function resolveAccountKey(): string
+    {
+        $row = $this->db->queryOne(
+            "SELECT `value` FROM platform_settings WHERE `key` = ?",
+            ['bunny_account_api_key']
+        );
+        if ($row && !empty($row->value)) {
+            return trim((string)$row->value);
+        }
+        return trim((string)(getenv('BUNNY_ACCOUNT_API_KEY') ?: ''));
+    }
+
     public function provisionForWebApp(int $webappId): array
     {
-        $accountKey = (string)(getenv('BUNNY_ACCOUNT_API_KEY') ?: '');
+        $accountKey = $this->resolveAccountKey();
         if (!$accountKey) {
-            return ['success' => false, 'message' => 'BUNNY_ACCOUNT_API_KEY nicht in .env gesetzt.'];
+            return ['success' => false, 'message' => 'BUNNY_ACCOUNT_API_KEY weder in DB (platform_settings) noch in .env gesetzt.'];
         }
 
         $existing = $this->db->queryOne(
@@ -107,7 +125,7 @@ class BunnyProvisionService
 
     public function deprovisionForWebApp(int $webappId): array
     {
-        $accountKey = (string)(getenv('BUNNY_ACCOUNT_API_KEY') ?: '');
+        $accountKey = $this->resolveAccountKey();
         if (!$accountKey) {
             return ['success' => false, 'message' => 'BUNNY_ACCOUNT_API_KEY fehlt.'];
         }
@@ -173,7 +191,6 @@ class BunnyProvisionService
         $response = curl_exec($ch);
         $code     = curl_getinfo($ch, CURLINFO_HTTP_CODE);
         $err      = curl_error($ch);
-        // PHP 8.5: kein curl_close() noetig (deprecated, no-op)
 
         if ($err) {
             return ['success' => false, 'message' => "Bunny cURL: {$err}"];
@@ -219,7 +236,6 @@ class BunnyProvisionService
         ]);
         $response = curl_exec($ch);
         $code     = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        // PHP 8.5: kein curl_close() noetig
 
         if ($code >= 200 && $code < 300) {
             return ['success' => true, 'message' => 'Library geloescht.'];
