@@ -1,10 +1,10 @@
 <?php
 /**
- * glulando.de — GroupCoachingController v3.2
+ * glulando.de — GroupCoachingController v3.3
  *
- * v3.2: Nutzt AiKeyResolver (4-Tier: webapp_api_configs → integrations encrypted →
- *       platform_settings → .env). Vereinfacht Code; ersetzt eigenen resolveApiKey().
- *       + Robustes error_log mit Key-Status.
+ * v3.3: + target_course_id und target_course_title in adminUpdateRoom-Whitelist
+ *        (fuer Standard-Pitch-Kurs wenn Session leer/duenn)
+ * v3.2: AiKeyResolver (4-Tier).
  * v3.1: HOTFIX API-Key via IntegrationKeyHelper.
  * v3.0: HOTFIX coach_memory Spalten.
  */
@@ -97,6 +97,12 @@ class GroupCoachingController
         $roomId = $this->db->insert("INSERT INTO group_coaching_rooms (webapp_id,title,description,thumbnail_url,scheduled_at,duration_minutes,max_participants,access_level,ai_enabled,ai_provider,ai_model,ai_system_prompt,rag_enabled,voice_enabled,voice_provider,voice_id,voice_auto_play,context_loading_enabled,context_max_memories,moderation_mode,allow_direct_messages,waitlist_enabled,pre_questions_enabled,reminder_enabled,noshow_followup_enabled,credit_tier,status,created_by) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", [$webapp->id,$d['title'],$d['description']??null,$d['thumbnail_url']??null,$d['scheduled_at']??null,(int)($d['duration_minutes']??60),(int)($d['max_participants']??10),$d['access_level']??'member',$d['ai_enabled']??1,$d['ai_provider']??'gemini',$d['ai_model']??'gemini-2.0-flash',$d['ai_system_prompt']??null,$d['rag_enabled']??1,$d['voice_enabled']??1,$d['voice_provider']??'elevenlabs',$voiceId,$d['voice_auto_play']??0,$d['context_loading_enabled']??1,(int)($d['context_max_memories']??10),$d['moderation_mode']??'open',$d['allow_direct_messages']??0,$d['waitlist_enabled']??1,$d['pre_questions_enabled']??1,$d['reminder_enabled']??1,$d['noshow_followup_enabled']??1,$tier,!empty($d['scheduled_at'])?'scheduled':'draft',$user->sub]);
         $this->saveCtaFields($roomId, $d);
         $this->saveMediaFields($roomId, $d);
+        // ★ v3.3: target_course bei Create direkt mitspeichern
+        if (!empty($d['target_course_id'])) {
+            $title = $d['target_course_title'] ?? null;
+            if (!$title) { $c = $this->db->queryOne("SELECT title FROM courses WHERE id=? AND webapp_id=?", [(int)$d['target_course_id'],$webapp->id]); $title = $c->title ?? null; }
+            $this->db->execute("UPDATE group_coaching_rooms SET target_course_id=?, target_course_title=? WHERE id=?", [(int)$d['target_course_id'], $title, $roomId]);
+        }
         $notifStats = null;
         if (!empty($d['scheduled_at']) && $tier !== 'basic') { $notifStats = (new CoachingNotificationService())->onSessionCreated($roomId); }
         if (!empty($d['scheduled_at'])) { try { (new GroupCoachingLiveService())->onScheduled($roomId); } catch (\Throwable $e) {} }
@@ -107,7 +113,12 @@ class GroupCoachingController
     {
         $user = $this->auth(); $webapp = $this->webapp($user); $d = $this->input(); $this->castBools($d); $roomId = (int)($params['id']??0);
         if (!$this->db->queryOne("SELECT id FROM group_coaching_rooms WHERE id=? AND webapp_id=?",[$roomId,$webapp->id])) Response::error('Raum nicht gefunden',404);
-        $allowed = ['title','description','thumbnail_url','scheduled_at','duration_minutes','max_participants','access_level','ai_enabled','ai_provider','ai_model','ai_system_prompt','rag_enabled','voice_enabled','voice_provider','voice_id','voice_auto_play','context_loading_enabled','context_max_memories','moderation_mode','allow_direct_messages','credit_tier','waitlist_enabled','pre_questions_enabled','reminder_enabled','noshow_followup_enabled','cta_enabled','cta_text','cta_url','cta_delay_minutes','cta_duration_minutes','cta_style','cta_bg_color','evergreen_video_url','evergreen_video_thumbnail','evergreen_enabled','session_mode','video_enabled','video_provider','video_room_name'];
+        // ★ v3.3: Auto-resolve Course-Titel wenn nur ID geschickt wurde
+        if (array_key_exists('target_course_id', $d) && !empty($d['target_course_id']) && empty($d['target_course_title'])) {
+            $c = $this->db->queryOne("SELECT title FROM courses WHERE id=? AND webapp_id=?", [(int)$d['target_course_id'], $webapp->id]);
+            $d['target_course_title'] = $c->title ?? null;
+        }
+        $allowed = ['title','description','thumbnail_url','scheduled_at','duration_minutes','max_participants','access_level','ai_enabled','ai_provider','ai_model','ai_system_prompt','rag_enabled','voice_enabled','voice_provider','voice_id','voice_auto_play','context_loading_enabled','context_max_memories','moderation_mode','allow_direct_messages','credit_tier','waitlist_enabled','pre_questions_enabled','reminder_enabled','noshow_followup_enabled','cta_enabled','cta_text','cta_url','cta_delay_minutes','cta_duration_minutes','cta_style','cta_bg_color','evergreen_video_url','evergreen_video_thumbnail','evergreen_enabled','session_mode','video_enabled','video_provider','video_room_name','target_course_id','target_course_title','auto_pitch_enabled'];
         $sets=[]; $bind=[];
         foreach ($allowed as $f) { if (array_key_exists($f,$d)) { $sets[]="$f=?"; $bind[]=$d[$f]; } }
         if (empty($sets)) Response::error('Keine Aenderungen',422);
@@ -175,7 +186,6 @@ class GroupCoachingController
         $room = $this->db->queryOne("SELECT * FROM group_coaching_rooms WHERE id=?", [$roomId]);
         if (!$room) { error_log("GC AI: room {$roomId} not found"); return null; }
 
-        // ★ v3.2: Zentraler 4-Tier-Resolver (configs → integrations → platform_settings → .env)
         $keys = AiKeyResolver::resolve((int)$room->webapp_id);
 
         $lang = GroupCoachingI18nHelper::lang((int)$room->webapp_id);
