@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Cron Runner v5.8
+ * glulando.de — Cron Runner v5.9
+ * v5.9: + runCatalogEnrichment() (minutely) — Auto-Sync product_catalog mit KI-Feldern
  * v5.8: + runChallengeEvaluation() (hourly) — Auto-Auswertung community_challenges + Punktevergabe
  * v5.7: publishScheduledPosts nutzt buildPublishMetadata (CTA-URL + Scarcity)
  *         + externer CTA-Link ueberschreibt interne Verknuepfung beim Auto-Publish
@@ -40,6 +41,7 @@ require_once __DIR__ . '/group-invite-runner.php';
 require_once __DIR__ . '/buy-signal-runner.php';
 require_once __DIR__ . '/support-ai-cron.php';
 require_once __DIR__ . '/challenge-evaluator-runner.php';
+require_once __DIR__ . '/catalog-enrich-runner.php';
 
 use Glulando\Core\Database;
 
@@ -71,6 +73,7 @@ if ($mode === 'minutely') {
     runGcLifecycle();
     runBuySignalScanner();
     runSupportAiQueue();
+    runCatalogEnrichment();
     publishScheduledPosts($db);
 }
 
