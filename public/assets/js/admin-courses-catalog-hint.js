@@ -1,17 +1,12 @@
 /**
- * admin-courses-catalog-hint.js v1.0
- *
- * Dezenter Hinweis-Banner auf /admin/courses:
- * "KI-Verkaufsagent nutzt deine Kurse automatisch. [Erweiterte Einstellungen]"
- *
- * Sidebar-Link wurde entfernt (admin-product-catalog-sidebar.js v2.0 ist no-op).
- * Stattdessen findet der Admin den Catalog kontextuell hier — da wo er sich
- * sowieso aufhaelt wenn es um Kurse + Verkauf geht.
+ * admin-courses-catalog-hint.js v1.1
+ * v1.1: Selector robuster — findet #admin-courses (Kurs-Liste) statt h1
+ *        Banner wird DAVOR eingefuegt, also unter Headline + KI-Buttons
+ * v1.0: Initial — dezenter Hinweis-Banner statt Sidebar-Link
  */
 (function(){
 'use strict';
 
-/* CSS einmalig injizieren */
 if (!document.getElementById('gl-catalog-hint-css')) {
   var s = document.createElement('style');
   s.id = 'gl-catalog-hint-css';
@@ -29,11 +24,13 @@ if (!document.getElementById('gl-catalog-hint-css')) {
 
 function inject(){
   if (!location.pathname.startsWith('/admin/courses')) return;
-  if (location.pathname.includes('/courses/')) return; /* Edit/Detail-Pages: nicht */
+  if (location.pathname.includes('/courses/')) return; /* Edit-Pages ueberspringen */
   if (document.getElementById('gl-cat-hint-banner')) return;
 
-  /* Wartet bis Kurs-Liste geladen ist */
-  var anchor = document.querySelector('#app-content .page-title, #app-content h1');
+  /* Bevorzugt: vor der Kurs-Liste (#admin-courses) einsetzen */
+  var list = document.getElementById('admin-courses');
+  /* Fallback: nach Headline */
+  var anchor = list || document.querySelector('#app-content .page-title, #app-content h1, #app-content h2');
   if (!anchor) return;
 
   var banner = document.createElement('div');
@@ -47,15 +44,16 @@ function inject(){
     '</span>' +
     '<a href="/admin/product-catalog" data-link class="gl-cat-hint__link">Erweiterte Einstellungen</a>';
 
-  /* Nach dem Title einfuegen */
-  if (anchor.nextSibling) {
+  if (list) {
+    /* DAVOR einfuegen */
+    list.parentNode.insertBefore(banner, list);
+  } else if (anchor.nextSibling) {
     anchor.parentNode.insertBefore(banner, anchor.nextSibling);
   } else {
     anchor.parentNode.appendChild(banner);
   }
 }
 
-/* Initial + auf Route-Change */
 setTimeout(inject, 400);
 setTimeout(inject, 1500);
 
@@ -63,7 +61,6 @@ if (typeof Router !== 'undefined' && Router.afterEach) {
   Router.afterEach(function(){ setTimeout(inject, 300); });
 }
 
-/* Observer fuer dynamische Renderings */
 var obs = new MutationObserver(function(){
   if (location.pathname === '/admin/courses') inject();
 });
