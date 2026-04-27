@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Support Service v2.6
+ * glulando.de — Support Service v2.7
+ * v2.7: FIX Gemini-Model auf gemini-2.5-flash (1.5-flash deprecated seit Mitte 2025)
  * v2.6: BUGFIX agent_push_queue INSERT: korrekte Spalten (action_url, push_type) + Status 'scheduled'
  * v2.5: escalateTicket() sendet Push (agent_push_queue) + Email (MailService) an Admins,
  *       cancelt ai_response_due_at, Dedupe über 1h-Fenster
@@ -83,6 +84,16 @@ class SupportService
         $messages[] = ['role' => 'user', 'content' => $userMessage];
 
         $aiResponse = $this->callAiProvider($provider, $sp, $messages, $webappId);
+
+        // v2.7: Auto-Fallback auf OpenAI wenn Gemini fehlschlaegt (Resilience)
+        if (str_contains($aiResponse, 'kann gerade nicht') && $provider === 'gemini') {
+            $fallbackKey = IntegrationKeyHelper::getKeySafe('openai', $webappId);
+            if (!empty($fallbackKey)) {
+                error_log("SupportService: Gemini failed, fallback auf OpenAI fuer Ticket {$ticketId}");
+                $aiResponse = $this->callOpenAi($fallbackKey, $sp, $messages);
+            }
+        }
+
         $confidence = $this->estimateConfidence($aiResponse, $userMessage);
         $shouldEscalate = $this->checkEscalation($webappId, $ticketId, $userMessage, $confidence);
 
@@ -269,12 +280,16 @@ class SupportService
             'contents' => $contents,
             'generationConfig' => ['maxOutputTokens' => 800, 'temperature' => 0.7],
         ]);
-        $url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key={$apiKey}";
+        // v2.7: gemini-2.5-flash (1.5-flash deprecated)
+        $url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={$apiKey}";
         $ch = curl_init($url);
         curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_POST => true,
             CURLOPT_HTTPHEADER => ['Content-Type: application/json'], CURLOPT_POSTFIELDS => $payload, CURLOPT_TIMEOUT => 30]);
         $body = curl_exec($ch); $code = curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch);
-        if ($code !== 200) return 'Ich kann gerade nicht antworten. Ein Mensch wird sich kuemmern.';
+        if ($code !== 200) {
+            error_log("SupportService callGemini HTTP {$code}: " . substr((string)$body, 0, 300));
+            return 'Ich kann gerade nicht antworten. Ein Mensch wird sich kuemmern.';
+        }
         $data = json_decode($body, true);
         return $data['candidates'][0]['content']['parts'][0]['text'] ?? 'Keine Antwort generiert.';
     }
@@ -290,7 +305,10 @@ class SupportService
             CURLOPT_HTTPHEADER => ['Content-Type: application/json', "Authorization: Bearer {$apiKey}"],
             CURLOPT_POSTFIELDS => $payload, CURLOPT_TIMEOUT => 30]);
         $body = curl_exec($ch); $code = curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch);
-        if ($code !== 200) return 'Ich kann gerade nicht antworten. Ein Mensch wird sich kuemmern.';
+        if ($code !== 200) {
+            error_log("SupportService callOpenAi HTTP {$code}: " . substr((string)$body, 0, 300));
+            return 'Ich kann gerade nicht antworten. Ein Mensch wird sich kuemmern.';
+        }
         $data = json_decode($body, true);
         return $data['choices'][0]['message']['content'] ?? 'Keine Antwort generiert.';
     }
@@ -306,7 +324,10 @@ class SupportService
             CURLOPT_HTTPHEADER => ['Content-Type: application/json', "x-api-key: {$apiKey}", 'anthropic-version: 2023-06-01'],
             CURLOPT_POSTFIELDS => $payload, CURLOPT_TIMEOUT => 30]);
         $body = curl_exec($ch); $code = curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch);
-        if ($code !== 200) return 'Ich kann gerade nicht antworten. Ein Mensch wird sich kuemmern.';
+        if ($code !== 200) {
+            error_log("SupportService callClaude HTTP {$code}: " . substr((string)$body, 0, 300));
+            return 'Ich kann gerade nicht antworten. Ein Mensch wird sich kuemmern.';
+        }
         $data = json_decode($body, true);
         return $data['content'][0]['text'] ?? 'Keine Antwort generiert.';
     }
