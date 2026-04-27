@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — Public Routes v6.11
+ * glulando — Public Routes v6.12
+ * v6.12: + GET /api/cron/tick — Self-running Cron HTTP Trigger (token-based)
  * v6.11: Partner-Preregistration speichert user_agent + consent_at (DSGVO-Doku)
  * v6.10: promoLink wird jetzt IMMER aus digistore_id generiert
  *        (statt bei Bestands-Eintraegen den gespeicherten Link zurueckzugeben).
@@ -161,7 +162,6 @@ return function ($router) {
             $db->execute("UPDATE affiliate_preregistrations SET promo_link = ? WHERE id = ?", [$promoLink, $existing->id]);
         }
 
-        // v6.8: Mailjet-Sync IMMER (addnoforce ist idempotent)
         try {
             $contact = new \Glulando\Services\MailjetContactService();
             $ok = $contact->addToList($email, $name, '', 10583489, 'addnoforce');
@@ -181,6 +181,18 @@ return function ($router) {
         }
 
         \Glulando\Core\Response::success(['promo_link' => $promoLink, 'already_registered' => !$isNew]);
+    });
+
+    // v6.12: Self-running Cron HTTP Trigger
+    // GET /api/cron/tick?token=XXX — fuehrt fallige Background-Tasks aus.
+    // Token wird beim ersten Aufruf automatisch generiert (siehe SuperAdmin-Endpoint).
+    $router->get('/api/cron/tick', function() {
+        $token = $_GET['token'] ?? '';
+        $result = \Glulando\Services\LazyCronService::httpTrigger($token);
+        if (!($result['success'] ?? false)) {
+            \Glulando\Core\Response::error('Invalid token', 401); return;
+        }
+        \Glulando\Core\Response::success($result);
     });
 
     $router->get('/api/health', function () { \Glulando\Core\Response::success(['status'=>'ok','version'=>'4.2.0','time'=>date('c')]); });
