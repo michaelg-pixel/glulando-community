@@ -1,133 +1,191 @@
 /**
- * glulando.de — Admin Integrations: Tenant-Share Toggle v1
- * Erweitert /admin/integrations um:
- *   - Badge "🔗 Geteilt" auf Karten mit share_with_tenant=true
- *   - Checkbox "Mit allen meinen Communities teilen" im Edit-Form
- *   - share_with_tenant wird beim Speichern mitgesendet
+ * glulando.de — Admin Integrationen: Tenant-Share Toggle v2.0
  *
- * Pattern: MutationObserver — kein Eingriff in admin-integrations.js v11.
- * Voraussetzung: ApiIntegrationController liefert share_with_tenant in /admin/integrations.
+ * v2.0 (FIX): window.API war undefined → nutzt jetzt globales `API` direkt.
+ *             DOM-basiert: Toggle direkt unter jeder Karte sichtbar (kein Edit-Form-Hook).
+ * v1   : war API.get-Hook basiert — funktionierte nicht weil `window.API` nicht gesetzt.
+ *
+ * Multi-Community-Sharing fuer Upsell-Kunden:
+ *   1x API-Key + Toggle aktiv → alle Communities des Tenants nutzen ihn.
+ *
+ * Backend: PATCH /api/v1/admin/integrations/:id { share_with_tenant: 0|1 }
+ * DB-Flag: webapp_api_integrations.share_with_tenant
+ * Helper-Resolution: webapp own > tenant shared > .env
  */
 (function () {
     'use strict';
 
-    const STATE = { items: {} }; // id -> { share }
+    const PATCHED = 'data-tenant-share-patched';
 
-    // 1) /admin/integrations Response abfangen, share_with_tenant cachen
-    function hookApi() {
-        if (!window.API || !window.API.get || window.API._shareHooked) return;
-        const _origGet = window.API.get.bind(window.API);
-        window.API.get = async function (url, ...args) {
-            const res = await _origGet(url, ...args);
-            if (url === '/admin/integrations' && res?.integrations) {
-                res.integrations.forEach(i => {
-                    STATE.items[i.id] = { share: !!i.share_with_tenant };
-                });
-                queueMicrotask(injectBadges);
+    function injectStyles() {
+        if (document.getElementById('tenant-share-styles')) return;
+        const s = document.createElement('style');
+        s.id = 'tenant-share-styles';
+        s.textContent = `
+            .int-share-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;
+                margin-top:10px;padding-top:10px;border-top:1px dashed var(--border);}
+            .int-share-row .int-share-label{flex:1;min-width:0;font-size:13px;color:var(--text-muted);line-height:1.35;}
+            .int-share-row .int-share-label strong{color:var(--text);display:block;font-weight:600;font-size:13px;}
+            .int-share-toggle{position:relative;width:42px;height:24px;flex-shrink:0;cursor:pointer;}
+            .int-share-toggle input{opacity:0;width:0;height:0;position:absolute;}
+            .int-share-toggle .slider{position:absolute;inset:0;background:var(--bg-secondary);
+                border:1px solid var(--border);border-radius:12px;transition:.2s;}
+            .int-share-toggle .slider::before{content:'';position:absolute;height:18px;width:18px;
+                left:2px;top:2px;background:#fff;border-radius:50%;transition:.2s;
+                box-shadow:0 1px 3px rgba(0,0,0,.2);}
+            .int-share-toggle input:checked + .slider{background:var(--success);border-color:var(--success);}
+            .int-share-toggle input:checked + .slider::before{transform:translateX(18px);}
+            .int-share-toggle input:disabled + .slider{opacity:.5;cursor:not-allowed;}
+            .int-share-badge{display:inline-flex;align-items:center;gap:4px;font-size:10px;font-weight:600;
+                padding:2px 6px;border-radius:4px;background:rgba(34,197,94,.12);color:var(--success);
+                border:1px solid rgba(34,197,94,.3);margin-left:6px;}
+            @media(max-width:480px){
+                .int-share-row{gap:8px;}
+                .int-share-row .int-share-label{font-size:12px;}
+                .int-share-row .int-share-label strong{font-size:12px;}
             }
-            return res;
-        };
-        window.API._shareHooked = true;
-    }
-    hookApi();
-    setTimeout(hookApi, 500); // Falls API später initialisiert wird
-
-    // 2) Badge "🔗 Geteilt" in jede Karte mit share=true
-    function injectBadges() {
-        document.querySelectorAll('.card .analyze-int').forEach(btn => {
-            const id = btn.dataset.id;
-            const item = STATE.items[id];
-            if (!item || !item.share) return;
-            const card = btn.closest('.card');
-            if (!card || card.querySelector('.share-badge')) return;
-            const badgeRow = card.querySelector('.flex.gap-2.mt-1.flex-wrap');
-            if (!badgeRow) return;
-            const badge = document.createElement('span');
-            badge.className = 'badge share-badge';
-            badge.style.cssText = 'background:#3b82f6;color:#fff;font-size:11px;';
-            badge.title = 'Wird mit allen Communities deines Accounts geteilt';
-            badge.innerHTML = '\ud83d\udd17 Geteilt';
-            badgeRow.appendChild(badge);
-        });
+        `;
+        document.head.appendChild(s);
     }
 
-    // 3) MutationObserver: Edit-Form aufgeklappt → Toggle einfügen
-    const observer = new MutationObserver(() => {
-        document.querySelectorAll('.int-inline-form').forEach(formEl => {
-            if (formEl.style.display === 'none') return;
-            if (formEl.querySelector('.share-toggle-row')) return;
-            if (!formEl.querySelector('[id^="upd-save-"]')) return;
-            enhanceEditForm(formEl);
-        });
-        // Sobald neue Karten gerendert sind, Badges einfügen
-        if (Object.keys(STATE.items).length) injectBadges();
-    });
-    observer.observe(document.body, { childList: true, subtree: true });
+    // API ist globale const im SPA — nicht window.API.
+    // Sichere Aufloesung: window.API ODER globale API-Variable.
+    function getAPI() {
+        if (typeof API !== 'undefined' && API && typeof API.get === 'function') return API;
+        if (typeof window.API !== 'undefined' && window.API && typeof window.API.get === 'function') return window.API;
+        return null;
+    }
 
-    function enhanceEditForm(formEl) {
-        const id = (formEl.id || '').replace('int-edit-', '');
-        if (!id) return;
-        const saveBtn = formEl.querySelector('#upd-save-' + id);
-        if (!saveBtn) return;
+    let cachedData = null;
+    let cacheTime = 0;
+    let inflight = null;
 
-        const item = STATE.items[id] || { share: false };
-        const checked = item.share ? 'checked' : '';
-
-        const row = document.createElement('div');
-        row.className = 'form-group mb-2 share-toggle-row';
-        row.style.cssText = 'background:var(--bg-secondary);padding:10px 12px;border-radius:8px;';
-        row.innerHTML = `
-            <label class="flex items-start gap-2" style="cursor:pointer;font-size:13px;line-height:1.4;">
-                <input type="checkbox" id="upd-share-${id}" ${checked} style="flex-shrink:0;margin-top:2px;width:18px;height:18px;">
-                <span style="flex:1;">
-                    <strong>\ud83d\udd17 Mit allen meinen Communities teilen</strong>
-                    <div class="text-xs text-muted" style="margin-top:2px;">
-                        Falls du mehrere Communities betreibst (Multi-Community-Upsell), nutzen alle diesen Key.
-                    </div>
-                </span>
-            </label>`;
-
-        // Vor dem Button-Block einfügen
-        const btnRow = saveBtn.closest('.flex');
-        if (btnRow && btnRow.parentNode) {
-            btnRow.parentNode.insertBefore(row, btnRow);
-        } else {
-            formEl.appendChild(row);
-        }
-
-        // Eigenen Save-Handler in capture-Phase: ersetzt Original
-        saveBtn.addEventListener('click', async (e) => {
-            const cb = document.getElementById('upd-share-' + id);
-            const share = cb ? cb.checked : false;
-            const keyVal = document.getElementById('upd-key-' + id)?.value?.trim() || '';
-
-            const payload = {};
-            if (keyVal) payload.api_key = keyVal;
-            if (cb && share !== item.share) payload.share_with_tenant = share;
-
-            // Verhindert Original-Handler in jedem Fall
-            e.stopImmediatePropagation();
-            e.preventDefault();
-
-            if (!Object.keys(payload).length) {
-                formEl.style.display = 'none';
-                return;
-            }
-
-            saveBtn.disabled = true;
-            saveBtn.textContent = '\u23f3...';
+    async function getData() {
+        const now = Date.now();
+        if (cachedData && (now - cacheTime) <= 5000) return cachedData;
+        if (inflight) return inflight;
+        const api = getAPI();
+        if (!api) return [];
+        inflight = (async () => {
             try {
-                await window.API.patch('/admin/integrations/' + id, payload);
-                window.Toast?.success?.('Gespeichert!');
-                STATE.items[id] = { share };
-                if (typeof window.loadIntTab === 'function') {
-                    window.loadIntTab('active');
+                const res = await api.get('/admin/integrations');
+                cachedData = res?.integrations || [];
+                cacheTime = Date.now();
+                return cachedData;
+            } catch (e) {
+                console.warn('[TenantShare] /admin/integrations failed:', e);
+                return cachedData || [];
+            } finally { inflight = null; }
+        })();
+        return inflight;
+    }
+
+    function findIntegrationId(card) {
+        const btn = card.querySelector('[data-id].edit-int, [data-id].test-int, [data-id].del-int, [data-id].analyze-int');
+        return btn ? parseInt(btn.dataset.id, 10) : null;
+    }
+
+    async function patchCard(card) {
+        if (card.hasAttribute(PATCHED)) return;
+        const id = findIntegrationId(card);
+        if (!id) return;
+        card.setAttribute(PATCHED, '1');
+
+        const items = await getData();
+        const item = items.find(x => x.id === id);
+        if (!item || !item.has_key) return;
+
+        const body = card.querySelector('.card-body');
+        if (!body) return;
+        if (body.querySelector('.int-share-row')) return;
+
+        const isShared = !!item.share_with_tenant;
+        const row = document.createElement('div');
+        row.className = 'int-share-row';
+        row.innerHTML = `
+            <div class="int-share-label">
+                <strong>\ud83d\udd17 Mit allen meinen Communities teilen
+                ${isShared ? '<span class="int-share-badge">\u2713 Geteilt</span>' : ''}</strong>
+                <span>Andere Communities deines Accounts nutzen automatisch diesen Key.</span>
+            </div>
+            <label class="int-share-toggle" title="Tenant-Sharing">
+                <input type="checkbox" ${isShared ? 'checked' : ''}>
+                <span class="slider"></span>
+            </label>
+        `;
+
+        const inlineForm = body.querySelector('.int-inline-form');
+        if (inlineForm) body.insertBefore(row, inlineForm);
+        else body.appendChild(row);
+
+        const cb = row.querySelector('input[type="checkbox"]');
+        const badgeWrap = row.querySelector('.int-share-label strong');
+
+        cb.addEventListener('change', async () => {
+            const api = getAPI();
+            if (!api) return;
+            cb.disabled = true;
+            const newVal = cb.checked ? 1 : 0;
+            try {
+                await api.patch(`/admin/integrations/${id}`, { share_with_tenant: newVal });
+                if (typeof Toast !== 'undefined') {
+                    Toast.success(newVal
+                        ? '\u2705 Wird jetzt mit allen Communities geteilt'
+                        : '\u2139\ufe0f Sharing deaktiviert');
                 }
-            } catch (err) {
-                window.Toast?.error?.('Fehler beim Speichern.');
-                saveBtn.disabled = false;
-                saveBtn.innerHTML = '\ud83d\udd12 Speichern';
+                cachedData = null;
+                badgeWrap.innerHTML = '\ud83d\udd17 Mit allen meinen Communities teilen' +
+                    (newVal ? ' <span class="int-share-badge">\u2713 Geteilt</span>' : '');
+            } catch (e) {
+                cb.checked = !cb.checked;
+                if (typeof Toast !== 'undefined') Toast.error('Fehler beim Speichern.');
+            } finally {
+                cb.disabled = false;
             }
-        }, true);
+        });
+    }
+
+    function isOnIntegrationsPage() {
+        const h = location.hash || '';
+        const p = location.pathname || '';
+        return h.includes('/admin/integrations') || p.includes('/admin/integrations');
+    }
+
+    function scan() {
+        if (!isOnIntegrationsPage()) return;
+        const cards = document.querySelectorAll('#int-tab-content .card');
+        cards.forEach(c => {
+            if (!c.querySelector('.edit-int, .test-int')) return;
+            patchCard(c);
+        });
+    }
+
+    let scanTimer = null;
+    function scheduleScan() {
+        if (scanTimer) return;
+        scanTimer = setTimeout(() => { scanTimer = null; scan(); }, 80);
+    }
+
+    function init() {
+        injectStyles();
+        scan();
+        const obs = new MutationObserver(() => {
+            const tabActive = document.querySelector('#int-tabs .tab.active');
+            if (tabActive && tabActive.dataset.tab !== 'active') return;
+            scheduleScan();
+        });
+        obs.observe(document.body, { childList: true, subtree: true });
+        window.addEventListener('hashchange', () => { cachedData = null; setTimeout(scan, 200); });
+        window.addEventListener('popstate', () => { cachedData = null; setTimeout(scan, 200); });
+        // Late-load Resolver — falls API erst nach uns initialisiert wird
+        setTimeout(scan, 600);
+        setTimeout(scan, 1500);
+        console.log('[TenantShare] v2.0 ready');
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', init);
+    } else {
+        init();
     }
 })();
