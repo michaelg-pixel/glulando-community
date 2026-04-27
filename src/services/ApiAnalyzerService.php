@@ -1,18 +1,20 @@
 <?php
 /**
- * glulando.de — API Analyzer Service
- * KI analysiert API-Provider und generiert automatisch:
- *   - Tool-Definitionen (Anthropic Schema)
- *   - System-Prompt Erweiterungen
- *   - Credit-Empfehlungen
- *   - Trigger-Bedingungen
+ * glulando.de — API Analyzer Service v1.1
+ * v1.1 (FIX 27.04.2026):
+ *   - getGeminiKey() nutzt jetzt IntegrationKeyHelper -> respektiert Tenant-Sharing
+ *   - Bessere Error-Messages (HTTP-Status, Body-Snippet) statt generisches "Analyse fehlgeschlagen"
+ *   - Robusterer JSON-Parser fuer Edge Cases
+ * v1.0: Initial.
  *
+ * KI analysiert API-Provider und generiert automatisch Tool-Definitionen.
  * Nutzt Gemini Flash als kosteneffizienten Default.
  */
 
 namespace Glulando\Services;
 
 use Glulando\Core\Database;
+use Glulando\Helpers\IntegrationKeyHelper;
 
 class ApiAnalyzerService
 {
@@ -23,13 +25,8 @@ class ApiAnalyzerService
         $this->db = Database::getInstance();
     }
 
-    /**
-     * Analysiert einen Provider und generiert Tool-Definitionen.
-     * Kann mit oder ohne API-Docs URL arbeiten.
-     */
     public function analyzeProvider(int $webappId, int $integrationId): array
     {
-        // Integration + Provider laden
         $integration = $this->db->queryOne(
             "SELECT wi.*, ap.slug, ap.name as provider_name, ap.category, ap.description,
                     ap.docs_url, ap.base_url, ap.auth_type
@@ -43,7 +40,6 @@ class ApiAnalyzerService
             return ['success' => false, 'error' => 'Integration nicht gefunden.'];
         }
 
-        // Vorhandene Funktionen aus dem Katalog laden
         $catalogFunctions = [];
         if ($integration->provider_id) {
             $catalogFunctions = $this->db->query(
@@ -52,7 +48,6 @@ class ApiAnalyzerService
             );
         }
 
-        // Agent-Mapping laden
         $agentTypes = [];
         if ($integration->provider_id) {
             $mappings = $this->db->query(
@@ -65,7 +60,6 @@ class ApiAnalyzerService
             $agentTypes = ['coach', 'content', 'navigator'];
         }
 
-        // KI-Prompt bauen
         $providerName = $integration->provider_name ?? $integration->custom_name ?? 'Unbekannt';
         $category = $integration->category ?? $integration->custom_category ?? 'other';
         $description = $integration->description ?? '';
@@ -82,26 +76,30 @@ class ApiAnalyzerService
 
         $prompt = $this->buildAnalysisPrompt($providerName, $category, $description, $baseUrl, $docsUrl, $catalogInfo);
 
-        // Gemini Flash API Call
+        // FIX v1.1: gibt jetzt detaillierte Errors statt nur null zurueck
         $result = $this->callGemini($prompt, $webappId);
 
-        if (!$result || !isset($result['tools'])) {
-            return ['success' => false, 'error' => 'KI-Analyse fehlgeschlagen.', 'raw' => $result];
+        if (isset($result['__error'])) {
+            return ['success' => false, 'error' => $result['__error']];
+        }
+        if (!$result || !isset($result['tools']) || !is_array($result['tools'])) {
+            return [
+                'success' => false,
+                'error' => 'KI-Antwort hatte unerwartetes Format. Bitte erneut versuchen.',
+                'raw' => $result,
+            ];
         }
 
-        // Tools in DB speichern
         $savedTools = [];
         foreach ($result['tools'] as $tool) {
             $toolName = $tool['tool_name'] ?? 'unknown_tool';
 
-            // Duplikat prüfen
             $exists = $this->db->queryOne(
                 "SELECT id FROM agent_tools WHERE webapp_id = ? AND integration_id = ? AND tool_name = ?",
                 [$webappId, $integrationId, $toolName]
             );
 
             if ($exists) {
-                // Update
                 $this->db->execute(
                     "UPDATE agent_tools SET tool_description = ?, trigger_condition = ?,
                      tool_definition = ?, prompt_extension = ?, agent_types = ?,
@@ -119,7 +117,6 @@ class ApiAnalyzerService
                 );
                 $savedTools[] = ['id' => $exists->id, 'name' => $toolName, 'action' => 'updated'];
             } else {
-                // Insert
                 $this->db->insert(
                     "INSERT INTO agent_tools (webapp_id, integration_id, provider_name, tool_name,
                      tool_description, trigger_condition, tool_definition, prompt_extension,
@@ -149,9 +146,6 @@ class ApiAnalyzerService
         ];
     }
 
-    /**
-     * Baut den Analyse-Prompt für Gemini.
-     */
     private function buildAnalysisPrompt(string $name, string $cat, string $desc, string $baseUrl, string $docsUrl, string $catalogInfo): string
     {
         return <<<PROMPT
@@ -208,14 +202,14 @@ PROMPT;
     }
 
     /**
-     * Gemini Flash API Call.
+     * FIX v1.1: gibt bei Fehler ['__error' => '...'] zurueck statt null,
+     * damit Caller eine sinnvolle Meldung an den User weitergeben kann.
      */
     private function callGemini(string $prompt, int $webappId): ?array
     {
-        // API-Key: erst WebApp-Key, dann Platform-Key
         $apiKey = $this->getGeminiKey($webappId);
         if (!$apiKey) {
-            return null;
+            return ['__error' => 'Kein Gemini API-Key verfuegbar. Bitte unter Integrationen einrichten oder Tenant-Sharing aktivieren.'];
         }
 
         $url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key={$apiKey}";
@@ -239,60 +233,72 @@ PROMPT;
         ]);
         $response = curl_exec($ch);
         $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $curlErr = curl_error($ch);
         curl_close($ch);
 
+        if ($curlErr) {
+            error_log("Gemini cURL error: {$curlErr}");
+            return ['__error' => "Netzwerk-Fehler: {$curlErr}"];
+        }
+
         if ($code !== 200) {
-            error_log("Gemini API error: HTTP {$code} — " . substr($response, 0, 500));
-            return null;
+            $errorMsg = $this->extractGeminiError($response);
+            error_log("Gemini API error: HTTP {$code} — " . substr((string)$response, 0, 500));
+            return ['__error' => "Gemini HTTP {$code}: {$errorMsg}"];
         }
 
         $data = json_decode($response, true);
         $text = $data['candidates'][0]['content']['parts'][0]['text'] ?? '';
 
-        // JSON parsen
+        if (empty($text)) {
+            $finishReason = $data['candidates'][0]['finishReason'] ?? 'unknown';
+            return ['__error' => "Gemini lieferte leere Antwort (finishReason: {$finishReason}). Vielleicht Quota erreicht?"];
+        }
+
         $text = trim($text);
-        // Markdown-Fences entfernen falls vorhanden
         $text = preg_replace('/^```(?:json)?\s*/i', '', $text);
         $text = preg_replace('/\s*```$/', '', $text);
 
         $parsed = json_decode($text, true);
         if (!$parsed) {
             error_log("Gemini JSON parse error: " . substr($text, 0, 500));
-            return null;
+            return ['__error' => 'Gemini-Antwort war kein gueltiges JSON. Bitte erneut versuchen.'];
         }
 
         return $parsed;
     }
 
     /**
-     * Gemini API-Key ermitteln (WebApp → Platform).
+     * Extrahiert die Gemini-Fehler-Message aus der Response (statt rohen Body).
+     */
+    private function extractGeminiError(?string $response): string
+    {
+        if (!$response) return 'keine Antwort';
+        $data = json_decode($response, true);
+        return $data['error']['message']
+            ?? $data['error']['status']
+            ?? substr($response, 0, 200);
+    }
+
+    /**
+     * FIX v1.1: nutzt jetzt IntegrationKeyHelper -> respektiert Tenant-Sharing.
+     * Reihenfolge: WebApp own > Tenant shared > .env (alles im Helper).
+     * Legacy webapp_api_configs Fallback bleibt fuer Abwaertskompatibilitaet.
      */
     private function getGeminiKey(int $webappId): ?string
     {
-        // Erst WebApp-Key (verschlüsselt in webapp_api_integrations)
-        $integration = $this->db->queryOne(
-            "SELECT wi.api_key_enc FROM webapp_api_integrations wi
-             JOIN api_providers ap ON ap.id = wi.provider_id
-             WHERE wi.webapp_id = ? AND ap.slug = 'gemini' AND wi.active = 1",
-            [$webappId]
-        );
+        $key = IntegrationKeyHelper::getKeySafe('gemini', $webappId);
+        if ($key) return $key;
 
-        if ($integration && $integration->api_key_enc) {
-            $enc = EncryptionService::getInstance();
-            $key = $enc->decryptSafe($integration->api_key_enc);
-            if ($key) return $key;
-        }
-
-        // Fallback: webapp_api_configs (legacy)
+        // Legacy-Fallback (alte webapp_api_configs Tabelle)
         $legacy = $this->db->queryOne(
             "SELECT gemini_api_key FROM webapp_api_configs WHERE webapp_id = ?",
             [$webappId]
         );
-        if ($legacy && $legacy->gemini_api_key) {
+        if ($legacy && !empty($legacy->gemini_api_key)) {
             return $legacy->gemini_api_key;
         }
 
-        // Fallback: .env
-        return $_ENV['GEMINI_API_KEY'] ?? getenv('GEMINI_API_KEY') ?: null;
+        return null;
     }
 }
