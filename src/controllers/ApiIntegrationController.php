@@ -1,6 +1,8 @@
 <?php
 /**
  * glulando.de — API Integration Controller
+ * UPD 27.04.2026: Bunny-Test mit Dual-Endpoint (Stream API Key ODER Account API Key)
+ *                 + bessere Fehlermeldungen
  * UPD 26.04.2026: + share_with_tenant Feld in index/create/update (Multi-Community-Sharing)
  * UPD 19.04.2026: + DeepSeek, Mistral, Groq Test-Cases (OpenAI-API-kompatibel)
  * UPD 08.04.2026: Pexels API test — Stock-Videos + Fotos fuer B-Roll
@@ -135,15 +137,10 @@ class ApiIntegrationController
                 case 'openai': return $this->testBearer('https://api.openai.com/v1/models', $apiKey, 'OpenAI');
                 case 'openai_tts': return $this->testBearer('https://api.openai.com/v1/models', $apiKey, 'OpenAI TTS');
 
-                // NEU 19.04.2026 — DeepSeek (OpenAI-API-kompatibel)
                 case 'deepseek':
                     return $this->testBearer('https://api.deepseek.com/v1/models', $apiKey, '🔮 DeepSeek');
-
-                // NEU 19.04.2026 — Mistral (OpenAI-API-kompatibel)
                 case 'mistral':
                     return $this->testBearer('https://api.mistral.ai/v1/models', $apiKey, '🔵 Mistral AI');
-
-                // NEU 19.04.2026 — Groq (OpenAI-API-kompatibel)
                 case 'groq':
                     return $this->testBearer('https://api.groq.com/openai/v1/models', $apiKey, '⚡ Groq');
 
@@ -212,14 +209,7 @@ class ApiIntegrationController
                     return ['success' => false, 'message' => "Pexels: HTTP {$code}"];
 
                 case 'bunny':
-                    $config = []; if (!empty($integration->config_json)) { $config = is_string($integration->config_json) ? json_decode($integration->config_json, true) : (array)$integration->config_json; }
-                    $libraryId = $config['library_id'] ?? '';
-                    if (!$libraryId) return ['success'=>false,'message'=>'Library-ID fehlt.'];
-                    $ch = curl_init("https://video.bunnycdn.com/library/{$libraryId}");
-                    curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER=>true,CURLOPT_TIMEOUT=>10,CURLOPT_HTTPHEADER=>["AccessKey: {$apiKey}"]]);
-                    $response = curl_exec($ch); $code = curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch);
-                    if ($code === 200) { $data = json_decode($response, true); return ['success'=>true,'message'=>"Bunny.net verbunden! Library: " . ($data['Name']??'?') . " (" . ($data['VideoCount']??0) . " Videos)",'details'=>['library_name'=>$data['Name']??'','video_count'=>$data['VideoCount']??0]]; }
-                    return ['success'=>false,'message'=>"Bunny.net: HTTP {$code}"];
+                    return $this->testBunny($apiKey, $integration);
 
                 default:
                     $url = $integration->api_endpoint ?: ($integration->base_url ?? '');
@@ -230,6 +220,67 @@ class ApiIntegrationController
                     return $code >= 200 && $code < 400 ? ['success'=>true,'message'=>"HTTP {$code} — OK."] : ['success'=>false,'message'=>"HTTP {$code} — " . substr($response, 0, 200)];
             }
         } catch (\Throwable $e) { if ($ch) curl_close($ch); return ['success'=>false,'message'=>'Fehler: ' . $e->getMessage()]; }
+    }
+
+    /**
+     * Bunny.net Test — versucht Stream Library API Key zuerst, dann Account API Key.
+     * Beide Key-Typen kommen vor: User koennen entweder den Library-spezifischen Key
+     * (Stream Dashboard -> Library -> API) oder den Account API Key (Account Settings)
+     * eingeben. Beide funktionieren — nur an unterschiedlichen Endpunkten.
+     */
+    private function testBunny(string $apiKey, object $integration): array
+    {
+        $config = [];
+        if (!empty($integration->config_json)) {
+            $config = is_string($integration->config_json) ? json_decode($integration->config_json, true) : (array)$integration->config_json;
+        }
+        $libraryId = $config['library_id'] ?? '';
+        if (!$libraryId) {
+            return ['success'=>false,'message'=>'Library-ID fehlt. In Bunny.net: Stream → Library → Settings → Numerische ID kopieren.'];
+        }
+
+        // Variante 1: Stream API mit Library API Key (haeufigster Fall)
+        $ch = curl_init("https://video.bunnycdn.com/library/{$libraryId}/videos?page=1&itemsPerPage=1");
+        curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER=>true,CURLOPT_TIMEOUT=>10,CURLOPT_HTTPHEADER=>["AccessKey: {$apiKey}",'Accept: application/json']]);
+        $response = curl_exec($ch);
+        $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+
+        if ($code === 200) {
+            $data = json_decode($response, true);
+            $totalCount = $data['totalItems'] ?? 0;
+            return [
+                'success' => true,
+                'message' => "Bunny.net verbunden! Library {$libraryId} ({$totalCount} Videos). Stream API Key OK.",
+                'details' => ['library_id' => $libraryId, 'video_count' => $totalCount, 'key_type' => 'stream_library_api'],
+            ];
+        }
+
+        // Variante 2: Account API mit Account API Key (fallback)
+        if ($code === 401 || $code === 403 || $code === 404) {
+            $ch = curl_init("https://api.bunny.net/videolibrary/{$libraryId}");
+            curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER=>true,CURLOPT_TIMEOUT=>10,CURLOPT_HTTPHEADER=>["AccessKey: {$apiKey}",'Accept: application/json']]);
+            $response2 = curl_exec($ch);
+            $code2 = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            curl_close($ch);
+
+            if ($code2 === 200) {
+                $data = json_decode($response2, true);
+                return [
+                    'success' => true,
+                    'message' => "Bunny.net verbunden! Library: " . ($data['Name'] ?? $libraryId) . " (" . ($data['VideoCount'] ?? 0) . " Videos). Account API Key OK.",
+                    'details' => ['library_name' => $data['Name'] ?? '', 'video_count' => $data['VideoCount'] ?? 0, 'key_type' => 'account_api'],
+                ];
+            }
+
+            // Beide Endpoints schlagen fehl -> Key oder Library-ID falsch
+            return [
+                'success' => false,
+                'message' => "Bunny.net: Key ungueltig oder falsche Library-ID. Pruefe: Stream → Library → API Key (oder Account → API Keys). Aktuelle Library-ID: {$libraryId}.",
+            ];
+        }
+
+        return ['success'=>false,'message'=>"Bunny.net: HTTP {$code} — " . substr((string)$response, 0, 200)];
     }
 
     private function testBearer(string $url, string $key, string $label, string $header = 'Authorization'): array
