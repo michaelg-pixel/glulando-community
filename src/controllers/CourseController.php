@@ -1,6 +1,9 @@
 <?php
 /**
- * glulando.de — Course Controller v4.4
+ * glulando.de — Course Controller v4.5
+ * v4.5: + Auto-Sync mit product_catalog via ProductCatalogSyncService
+ *       (Kurs erstellen/updaten/loeschen → Catalog-Eintrag wird automatisch
+ *        erstellt/aktualisiert/deaktiviert; KI-Anreicherung laeuft im Cron)
  * v4.4: description wird an CourseRewardSync uebergeben
  *       (Reward zeigt jetzt die Kurs-Beschreibung statt generischen Text)
  * v4.3: Auto-Sync mit gamification_rewards via CourseRewardSync
@@ -16,6 +19,7 @@ namespace Glulando\Controllers;
 use Glulando\Core\Database;
 use Glulando\Core\Response;
 use Glulando\Services\CourseRewardSync;
+use Glulando\Services\ProductCatalogSyncService;
 
 class CourseController
 {
@@ -69,7 +73,6 @@ class CourseController
             );
             if (!$course) { Response::error('Kurs nicht gefunden.', 404); return; }
 
-            // Videos aus course_videos (ohne riesige Transcript-Spalte fuer bessere Performance)
             $videos = $this->db->query(
                 "SELECT id, course_id, module_id, title, description, video_url, thumbnail_url,
                         duration_seconds, sort_order, is_free_preview, drip_days,
@@ -78,7 +81,6 @@ class CourseController
                 [$courseId]
             );
 
-            // Fortschritt laden (nur fuer Member)
             $progress = [];
             if (!$isAdmin) {
                 $rows = $this->db->query(
@@ -113,7 +115,6 @@ class CourseController
 
             $courseData = $this->formatCourse($course, $isAdmin);
 
-            // Module laden
             $modules = [];
             $moduleRows = $this->db->query(
                 "SELECT id, title, description, sort_order, drip_type, drip_days
@@ -136,7 +137,6 @@ class CourseController
                 ];
             }
 
-            // video_ids: nur URL + Titel (KEIN Transcript — reduziert Payload erheblich)
             $rawIds = [];
             try {
                 $decoded = json_decode($course->video_ids ?? '[]', true);
@@ -201,8 +201,9 @@ class CourseController
             catch (\Exception $e) { error_log("Auto-cover: " . $e->getMessage()); }
         }
 
-        // Auto-Sync: Kurs mit Punkten erscheint unter Rewards
+        // Auto-Sync: Reward + Catalog
         $this->syncReward((int)$courseId, $webapp->id, $points, $title, $thumbnail, $status, $description);
+        $this->syncCatalog((int)$courseId);
 
         Response::success(['id' => $courseId, 'title' => $title], 'Kurs erstellt.', 201);
     }
@@ -239,7 +240,6 @@ class CourseController
             $this->db->execute("UPDATE courses SET " . implode(', ', $fields) . " WHERE id = ?", $values);
         }
 
-        // Auto-Sync mit Rewards (frische DB-Werte, falls Update nur teilweise war)
         $fresh = $this->db->queryOne(
             "SELECT title, description, gamification_points, thumbnail_url, status FROM courses WHERE id = ?",
             [$courseId]
@@ -254,6 +254,7 @@ class CourseController
                 $fresh->description ?? ''
             );
         }
+        $this->syncCatalog($courseId);
 
         Response::success(null, 'Kurs aktualisiert.');
     }
@@ -268,8 +269,10 @@ class CourseController
         $course = $this->db->queryOne("SELECT id FROM courses WHERE id = ? AND webapp_id = ?", [$courseId, $webapp->id]);
         if (!$course) { Response::error('Kurs nicht gefunden.', 404); return; }
 
-        // Reward deaktivieren BEVOR Kurs geloescht wird (Redemption-Historie bleibt erhalten)
+        // Reward + Catalog deaktivieren BEVOR Kurs geloescht wird
         $this->syncReward($courseId, $webapp->id, 0, '', null, 'draft', '');
+        try { (new ProductCatalogSyncService())->unsyncCourse($courseId, (int)$webapp->id); }
+        catch (\Throwable $e) { error_log('[CourseController::delete] Catalog unsync: ' . $e->getMessage()); }
 
         $this->db->execute("DELETE FROM course_videos WHERE course_id = ?", [$courseId]);
         $this->db->execute("DELETE FROM course_progress WHERE course_id = ?", [$courseId]);
@@ -331,11 +334,6 @@ class CourseController
 
     // ========== HELPERS ==========
 
-    /**
-     * Synchronisiert Kurs mit gamification_rewards.
-     * Reward nur aktiv wenn points > 0 UND status = 'published'.
-     * Fehler werden geloggt aber brechen den Save nicht ab.
-     */
     private function syncReward(int $courseId, int $webappId, int $points, string $title, ?string $thumbnail, string $status, string $description = ''): void
     {
         try {
@@ -344,6 +342,16 @@ class CourseController
         } catch (\Throwable $e) {
             error_log('[CourseController::syncReward] ' . $e->getMessage());
         }
+    }
+
+    /**
+     * Auto-Sync mit product_catalog. KI-Felder werden im Cron befuellt
+     * (siehe ProductCatalogSyncService::enrichPending()).
+     */
+    private function syncCatalog(int $courseId): void
+    {
+        try { (new ProductCatalogSyncService())->syncCourse($courseId); }
+        catch (\Throwable $e) { error_log('[CourseController::syncCatalog] ' . $e->getMessage()); }
     }
 
     private function saveVideosRelational(int $courseId, array $videos): void
