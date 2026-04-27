@@ -1,5 +1,6 @@
 /**
- * glulando — Admin Support v2.3
+ * glulando — Admin Support v2.4
+ * v2.4: + KI-Antwort-Button — generiert sofortigen KI-Vorschlag (kein Cron-Delay)
  * v2.3: Mobile-optimized — responsive stats, filters, detail layout
  */
 
@@ -63,7 +64,7 @@ async function PageAdminSupport(_, el) {
                             <td>${priDot(t.priority)}</td>
                             <td>${stsBadge(t.status)}</td>
                             <td class="text-sm text-muted">${H.ago(t.created_at)}</td>
-                            <td><div style="display:flex;gap:4px;"><button class="btn btn-ghost btn-sm ticket-link" data-id="${t.id}">👁</button><button class="btn btn-ghost btn-sm del-ticket" data-id="${t.id}">🗑</button></div></td>
+                            <td><button class="btn btn-ghost btn-sm ticket-link" data-id="${t.id}">👁</button></td>
                         </tr>`;
                     }).join('') : '<tr><td colspan="7" style="text-align:center;padding:40px;" class="text-muted">Keine Tickets</td></tr>'}
                 </tbody>
@@ -122,9 +123,12 @@ async function PageAdminSupport(_, el) {
                 </div>
                 <div id="msg-area" style="max-height:420px;overflow-y:auto;-webkit-overflow-scrolling:touch;margin-bottom:16px;">${messages.map(m=>renderMessage(m,name)).join('')}</div>
                 <div class="card" style="padding:16px;">
-                    <h3 style="margin:0 0 8px;font-size:14px;">💬 Antworten</h3>
+                    <div class="flex justify-between items-center mb-3" style="flex-wrap:wrap;gap:8px;">
+                        <h3 style="margin:0;font-size:14px;">💬 Antworten</h3>
+                        <button class="btn btn-sm" id="ki-suggest-btn" style="background:linear-gradient(135deg,#6366f1,#8b5cf6);color:#fff;border-radius:20px;font-size:12px;padding:5px 14px;">🤖 KI-Antwort</button>
+                    </div>
                     <div class="text-sm text-muted mb-3">✉ An: <strong>${H.esc(t.email||'')}</strong></div>
-                    <textarea class="form-textarea" id="reply-text" placeholder="Ihre Antwort..." style="min-height:80px;width:100%;resize:vertical;margin-bottom:10px;"></textarea>
+                    <textarea class="form-textarea" id="reply-text" placeholder="Ihre Antwort (oder KI-Vorschlag generieren) ..." style="min-height:80px;width:100%;resize:vertical;margin-bottom:10px;"></textarea>
                     <div class="mb-3"><strong class="text-sm">🎙 Sprachnachricht</strong><div style="margin-top:6px;"><button class="btn btn-sm" id="voice-btn" style="background:#EF4444;color:#fff;">🎤 Aufnahme</button></div><div id="voice-prev" style="display:none;margin-top:8px;align-items:center;gap:8px;"><audio id="voice-aud" controls style="height:32px;max-width:100%;"></audio><button class="btn btn-ghost btn-sm" id="voice-del">✕</button></div></div>
                     <div class="flex justify-between items-center flex-wrap gap-2">
                         <label style="display:flex;align-items:center;gap:6px;font-size:13px;color:var(--text-muted);cursor:pointer;"><input type="checkbox" id="is-internal"> 🔒 Intern</label>
@@ -144,10 +148,27 @@ async function PageAdminSupport(_, el) {
 
         const msgArea=document.getElementById('msg-area'); if(msgArea) msgArea.scrollTop=msgArea.scrollHeight;
         document.getElementById('back-to-list').addEventListener('click',e=>{e.preventDefault();renderList();});
+
         document.getElementById('save-meta-btn').addEventListener('click',async()=>{
             const payload={status:document.getElementById('td-status').value,priority:document.getElementById('td-priority').value,assigned_to:document.getElementById('td-assigned').value};
             const rs=await API.patch(`/admin/support/tickets/${ticketId}`,payload);
             if(rs)Toast.success('Ticket aktualisiert!');
+        });
+
+        // 🤖 KI-Antwort-Vorschlag
+        document.getElementById('ki-suggest-btn')?.addEventListener('click', async () => {
+            const btn = document.getElementById('ki-suggest-btn');
+            btn.disabled = true;
+            btn.innerHTML = '<span class="spinner-sm"></span> Generiere...';
+            const res = await API.post(`/admin/support/tickets/${ticketId}/ai-suggest`, {});
+            if (res?.suggestion) {
+                document.getElementById('reply-text').value = res.suggestion;
+                Toast.success('KI-Vorschlag eingefügt — bitte prüfen!');
+            } else {
+                Toast.error('KI-Vorschlag nicht verfügbar.');
+            }
+            btn.disabled = false;
+            btn.innerHTML = '🤖 KI-Antwort';
         });
 
         let isRec=false,mr=null,ac=[];
