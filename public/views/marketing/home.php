@@ -9,7 +9,7 @@ $launchDate = '2026-06-11T20:00:00+02:00';
   <div class="container" style="position:relative;z-index:2">
     <div style="max-width:880px;margin:0 auto;text-align:center">
       <span class="eyebrow" data-reveal><span class="dot"></span>Launch in der Insider-Community · 11. Juni 2026 · 20:00 Uhr</span>
-      <h1 data-reveal data-reveal-delay="1">Andere Tools verwalten deine Community. <span class="gold-grad">Glulando lässt sie für dich arbeiten.</span></h1>
+      <h1 data-reveal data-reveal-delay="1">Andere Tools verwalten deine Community. <span class="gold-shine">Glulando lässt sie für dich arbeiten.</span></h1>
       <p class="lead" data-reveal data-reveal-delay="2" style="margin:24px auto 0">Kurs-Tool, Community-Tool, Funnel-Tool, Webinar-Tool, CRM, Kalender, Telefonie — <strong>400&nbsp;€ im Monat, 7 Logins, 0 echte Verbindung.</strong></p>
 
       <div data-reveal data-reveal-delay="3" id="countdownBox" class="countdown-box">
@@ -50,6 +50,11 @@ $launchDate = '2026-06-11T20:00:00+02:00';
 
     <!-- HERO MOCKUP — Admin Dashboard Replica -->
     <style>
+      /* GOLD SHINE ANIMATION */
+      .gold-shine{background:linear-gradient(90deg,#b88a30 0%,#e8c97a 30%,#fffbe8 48%,#e8c97a 65%,#b88a30 100%);background-size:250% 100%;background-clip:text;-webkit-background-clip:text;-webkit-text-fill-color:transparent;color:transparent;animation:goldshine 2.8s linear infinite}
+      @keyframes goldshine{0%{background-position:150% 0}100%{background-position:-100% 0}}
+      @media(prefers-reduced-motion:reduce){.gold-shine{animation:none;background-position:0 0}}
+
       .hero-sec{padding:80px 0 40px;position:relative}
       .countdown-box{margin:36px auto 0;max-width:480px;background:#fff;border:1px solid var(--gold);border-radius:14px;padding:18px 20px;box-shadow:0 8px 24px -8px rgba(232,201,122,.5)}
       .hero-trust{display:flex;gap:18px;justify-content:center;margin-top:18px;flex-wrap:wrap;color:var(--mute);font-size:13px}
