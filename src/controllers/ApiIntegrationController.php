@@ -1,14 +1,10 @@
 <?php
 /**
  * glulando.de — API Integration Controller
- * UPD 27.04.2026 (Phase 3): + auto_provisioned in index() Response
- *                           + delete() blockt auto-provisionierte Eintraege (read-only)
- *                           + update() ignoriert api_key/config_json wenn auto-provisioned
+ * UPD 27.04.2026 (Phase 3.1): + bunnyProvision() — manueller Trigger fuer bestehende Communities
+ * UPD 27.04.2026 (Phase 3): + auto_provisioned in index() / read-only delete + update
  * UPD 27.04.2026: Bunny-Test mit Dual-Endpoint, bessere Fehlermeldungen
- * UPD 26.04.2026: + share_with_tenant Feld in index/create/update (Multi-Community-Sharing)
- * UPD 19.04.2026: + DeepSeek, Mistral, Groq Test-Cases (OpenAI-API-kompatibel)
- * UPD 08.04.2026: Pexels API test — Stock-Videos + Fotos fuer B-Roll
- * UPD 07.04.2026: config_json in create() + index(), Bunny.net API test
+ * UPD 26.04.2026: + share_with_tenant Feld (Multi-Community-Sharing)
  */
 
 namespace Glulando\Controllers;
@@ -16,6 +12,7 @@ namespace Glulando\Controllers;
 use Glulando\Core\Database;
 use Glulando\Core\Response;
 use Glulando\Services\EncryptionService;
+use Glulando\Services\BunnyProvisionService;
 
 class ApiIntegrationController
 {
@@ -79,23 +76,12 @@ class ApiIntegrationController
         $data = json_decode(file_get_contents('php://input'), true);
         $integration = $this->db->queryOne("SELECT * FROM webapp_api_integrations WHERE id = ? AND webapp_id = ?", [$id, $webappId]);
         if (!$integration) { Response::error('Integration nicht gefunden.', 404); return; }
-
-        // Phase 3: Auto-provisionierte Eintraege sind teilweise read-only
-        // Erlaubt bleiben nur: active (deaktivieren), share_with_tenant (sharing toggle)
-        // Verboten: api_key, api_endpoint, config_json — das verwaltet die Plattform.
         $isAutoProvisioned = !empty($integration->auto_provisioned);
         if ($isAutoProvisioned) {
             $allowed = ['active', 'share_with_tenant'];
             $blocked = array_diff(array_keys($data ?? []), $allowed);
-            if (!empty($blocked)) {
-                Response::error(
-                    'Diese Integration wird von der Plattform verwaltet. Folgende Felder sind nicht editierbar: ' . implode(', ', $blocked),
-                    403
-                );
-                return;
-            }
+            if (!empty($blocked)) { Response::error('Diese Integration wird von der Plattform verwaltet. Folgende Felder sind nicht editierbar: ' . implode(', ', $blocked), 403); return; }
         }
-
         $sets = []; $vals = [];
         if (isset($data['api_key']) && !str_contains($data['api_key'], '●')) { $enc = EncryptionService::getInstance(); $sets[] = 'api_key_enc = ?'; $vals[] = $enc->encrypt(trim($data['api_key'])); $sets[] = 'test_status = ?'; $vals[] = 'untested'; }
         if (isset($data['api_endpoint'])) { $sets[] = 'api_endpoint = ?'; $vals[] = trim($data['api_endpoint']); }
@@ -111,17 +97,8 @@ class ApiIntegrationController
     public function delete(array $params = []): void
     {
         $id = (int)($params['id'] ?? 0); $webappId = $GLOBALS['webapp_id'];
-
-        // Phase 3: Auto-provisionierte Eintraege schuetzen
-        $integration = $this->db->queryOne(
-            "SELECT auto_provisioned FROM webapp_api_integrations WHERE id = ? AND webapp_id = ?",
-            [$id, $webappId]
-        );
-        if ($integration && !empty($integration->auto_provisioned)) {
-            Response::error('Platform-bereitgestellte Integration kann nicht entfernt werden.', 403);
-            return;
-        }
-
+        $integration = $this->db->queryOne("SELECT auto_provisioned FROM webapp_api_integrations WHERE id = ? AND webapp_id = ?", [$id, $webappId]);
+        if ($integration && !empty($integration->auto_provisioned)) { Response::error('Platform-bereitgestellte Integration kann nicht entfernt werden.', 403); return; }
         $this->db->execute("DELETE FROM webapp_api_integrations WHERE id = ? AND webapp_id = ?", [$id, $webappId]);
         Response::success(['message' => 'Integration entfernt.']);
     }
@@ -148,6 +125,60 @@ class ApiIntegrationController
         Response::success(['functions' => $functions]);
     }
 
+    /**
+     * v3.1: Bunny.net manuell provisionieren — fuer bestehende Communities die noch keinen
+     * Auto-Eintrag haben. Loescht zuerst alten manuellen Eintrag falls vorhanden, dann
+     * laesst BunnyProvisionService eine neue Library erstellen.
+     *
+     * POST /api/v1/admin/integrations/bunny/provision
+     * Body: { "force": true }  // optional - wenn true, alter Eintrag wird ueberschrieben
+     */
+    public function bunnyProvision(array $params = []): void
+    {
+        $webappId = (int)($GLOBALS['webapp_id'] ?? 0);
+        if (!$webappId) { Response::error('Keine WebApp im Kontext.', 422); return; }
+
+        $data = json_decode(file_get_contents('php://input'), true) ?: [];
+        $force = !empty($data['force']);
+
+        // Existierenden Bunny-Eintrag pruefen
+        $existing = $this->db->queryOne(
+            "SELECT wai.id, wai.auto_provisioned FROM webapp_api_integrations wai
+             JOIN api_providers ap ON ap.id = wai.provider_id
+             WHERE wai.webapp_id = ? AND ap.slug = 'bunny' LIMIT 1",
+            [$webappId]
+        );
+
+        if ($existing) {
+            if (!empty($existing->auto_provisioned)) {
+                Response::error('Bunny ist bereits Platform-bereitgestellt fuer diese Community.', 409);
+                return;
+            }
+            if (!$force) {
+                Response::error(
+                    'Bunny-Eintrag existiert bereits (manuell konfiguriert). Mit { "force": true } ueberschreiben.',
+                    409
+                );
+                return;
+            }
+            // Force: alten Eintrag loeschen
+            $this->db->execute("DELETE FROM webapp_api_integrations WHERE id = ?", [(int)$existing->id]);
+        }
+
+        try {
+            $svc = new BunnyProvisionService();
+            $result = $svc->provisionForWebApp($webappId);
+            if ($result['success']) {
+                Response::success(['message' => $result['message'] ?? 'Bunny Library bereitgestellt.', 'library_id' => $result['library_id'] ?? null]);
+            } else {
+                Response::error($result['message'] ?? 'Provisioning fehlgeschlagen.', 500);
+            }
+        } catch (\Throwable $e) {
+            error_log('[BunnyProvision] ' . $e->getMessage());
+            Response::error('Provisioning-Fehler: ' . $e->getMessage(), 500);
+        }
+    }
+
     private function updateTestStatus(int $id, string $status): void
     {
         $this->db->execute("UPDATE webapp_api_integrations SET test_status = ?, tested_at = NOW() WHERE id = ?", [$status, $id]);
@@ -163,17 +194,11 @@ class ApiIntegrationController
                     $ch = curl_init($url); curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER=>true,CURLOPT_TIMEOUT=>10]);
                     curl_exec($ch); $code = curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch);
                     return $code === 200 ? ['success'=>true,'message'=>'Gemini verbunden!'] : ['success'=>false,'message'=>"HTTP {$code}"];
-
                 case 'openai': return $this->testBearer('https://api.openai.com/v1/models', $apiKey, 'OpenAI');
                 case 'openai_tts': return $this->testBearer('https://api.openai.com/v1/models', $apiKey, 'OpenAI TTS');
-
-                case 'deepseek':
-                    return $this->testBearer('https://api.deepseek.com/v1/models', $apiKey, '🔮 DeepSeek');
-                case 'mistral':
-                    return $this->testBearer('https://api.mistral.ai/v1/models', $apiKey, '🔵 Mistral AI');
-                case 'groq':
-                    return $this->testBearer('https://api.groq.com/openai/v1/models', $apiKey, '⚡ Groq');
-
+                case 'deepseek': return $this->testBearer('https://api.deepseek.com/v1/models', $apiKey, '🔮 DeepSeek');
+                case 'mistral': return $this->testBearer('https://api.mistral.ai/v1/models', $apiKey, '🔵 Mistral AI');
+                case 'groq': return $this->testBearer('https://api.groq.com/openai/v1/models', $apiKey, '⚡ Groq');
                 case 'anthropic':
                     $ch = curl_init('https://api.anthropic.com/v1/messages');
                     curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER=>true,CURLOPT_TIMEOUT=>10,CURLOPT_POST=>true,
@@ -181,66 +206,37 @@ class ApiIntegrationController
                         CURLOPT_POSTFIELDS=>json_encode(['model'=>'claude-haiku-4-5-20251001','max_tokens'=>5,'messages'=>[['role'=>'user','content'=>'hi']]])]);
                     $response = curl_exec($ch); $code = curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch);
                     return $code >= 200 && $code < 300 ? ['success'=>true,'message'=>'Claude verbunden!'] : ['success'=>false,'message'=>"HTTP {$code} — " . $this->extractError($response)];
-
                 case 'elevenlabs': return $this->testBearer('https://api.elevenlabs.io/v1/user', $apiKey, 'ElevenLabs', 'xi-api-key');
-
                 case 'google_tts':
                     $url = "https://texttospeech.googleapis.com/v1/voices?key={$apiKey}";
                     $ch = curl_init($url); curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER=>true,CURLOPT_TIMEOUT=>10]);
                     $response = curl_exec($ch); $code = curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch);
                     if ($code === 200) { $data = json_decode($response, true); return ['success'=>true,'message'=>'Google TTS verbunden! (' . count($data['voices']??[]) . ' Stimmen)']; }
                     return ['success'=>false,'message'=>"HTTP {$code} — " . $this->extractError($response)];
-
                 case 'cartesia':
                     $ch = curl_init('https://api.cartesia.ai/voices');
                     curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER=>true,CURLOPT_TIMEOUT=>10,CURLOPT_HTTPHEADER=>['X-API-Key: ' . $apiKey, 'Cartesia-Version: 2024-06-10']]);
                     $response = curl_exec($ch); $code = curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch);
                     return $code >= 200 && $code < 300 ? ['success'=>true,'message'=>'Cartesia verbunden!'] : ['success'=>false,'message'=>"HTTP {$code}"];
-
                 case 'fal':
                     $ch = curl_init('https://fal.run/models');
                     curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER=>true,CURLOPT_TIMEOUT=>10,CURLOPT_HTTPHEADER=>["Authorization: Key {$apiKey}"]]);
                     $code = 0; curl_exec($ch); $code = curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch);
                     if ($code === 401 || $code === 403) return ['success'=>false,'message'=>"Fal.ai: Key ungueltig (HTTP {$code})."];
                     return $code >= 200 && $code < 500 ? ['success'=>true,'message'=>'Fal.ai verbunden!'] : ['success'=>false,'message'=>"Fal.ai: HTTP {$code}"];
-
                 case 'replicate': return $this->testBearer('https://api.replicate.com/v1/models', $apiKey, 'Replicate');
-
                 case 'pexels':
                     $ch = curl_init('https://api.pexels.com/videos/search?query=nature&per_page=1');
-                    curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 10,
-                        CURLOPT_HTTPHEADER => ['Authorization: ' . $apiKey]]);
-                    $response = curl_exec($ch);
-                    $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-                    curl_close($ch);
+                    curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 10, CURLOPT_HTTPHEADER => ['Authorization: ' . $apiKey]]);
+                    $response = curl_exec($ch); $code = curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch);
                     if ($code === 200) {
                         $data = json_decode($response, true);
-                        $totalVideos = $data['total_results'] ?? 0;
-                        $ch2 = curl_init('https://api.pexels.com/v1/search?query=business&per_page=1');
-                        curl_setopt_array($ch2, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 10,
-                            CURLOPT_HTTPHEADER => ['Authorization: ' . $apiKey]]);
-                        $resp2 = curl_exec($ch2);
-                        $code2 = curl_getinfo($ch2, CURLINFO_HTTP_CODE);
-                        curl_close($ch2);
-                        $totalPhotos = 0;
-                        if ($code2 === 200) {
-                            $data2 = json_decode($resp2, true);
-                            $totalPhotos = $data2['total_results'] ?? 0;
-                        }
-                        return [
-                            'success' => true,
-                            'message' => "Pexels verbunden! {$totalVideos} Videos + {$totalPhotos} Fotos verfuegbar. B-Roll fuer VSLs, Kurse und Webinare aktiv.",
-                            'details' => ['total_videos' => $totalVideos, 'total_photos' => $totalPhotos],
-                        ];
+                        return ['success'=>true,'message'=>"Pexels verbunden! ".($data['total_results']??0)." Videos verfuegbar.",'details'=>['total_videos'=>$data['total_results']??0]];
                     }
-                    if ($code === 401 || $code === 403) {
-                        return ['success' => false, 'message' => 'Pexels: API-Key ungueltig. Kostenlos auf pexels.com/api erstellen.'];
-                    }
-                    return ['success' => false, 'message' => "Pexels: HTTP {$code}"];
-
+                    if ($code === 401 || $code === 403) return ['success'=>false,'message'=>'Pexels: API-Key ungueltig.'];
+                    return ['success'=>false,'message'=>"Pexels: HTTP {$code}"];
                 case 'bunny':
                     return $this->testBunny($apiKey, $integration);
-
                 default:
                     $url = $integration->api_endpoint ?: ($integration->base_url ?? '');
                     if (!$url) return ['success'=>false,'message'=>'Kein Endpunkt konfiguriert.'];
@@ -255,53 +251,29 @@ class ApiIntegrationController
     private function testBunny(string $apiKey, object $integration): array
     {
         $config = [];
-        if (!empty($integration->config_json)) {
-            $config = is_string($integration->config_json) ? json_decode($integration->config_json, true) : (array)$integration->config_json;
-        }
+        if (!empty($integration->config_json)) { $config = is_string($integration->config_json) ? json_decode($integration->config_json, true) : (array)$integration->config_json; }
         $libraryId = $config['library_id'] ?? '';
-        if (!$libraryId) {
-            return ['success'=>false,'message'=>'Library-ID fehlt. In Bunny.net: Stream → Library → Settings → Numerische ID kopieren.'];
-        }
+        if (!$libraryId) return ['success'=>false,'message'=>'Library-ID fehlt.'];
 
         $ch = curl_init("https://video.bunnycdn.com/library/{$libraryId}/videos?page=1&itemsPerPage=1");
         curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER=>true,CURLOPT_TIMEOUT=>10,CURLOPT_HTTPHEADER=>["AccessKey: {$apiKey}",'Accept: application/json']]);
-        $response = curl_exec($ch);
-        $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        curl_close($ch);
+        $response = curl_exec($ch); $code = curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch);
 
         if ($code === 200) {
             $data = json_decode($response, true);
-            $totalCount = $data['totalItems'] ?? 0;
-            return [
-                'success' => true,
-                'message' => "Bunny.net verbunden! Library {$libraryId} ({$totalCount} Videos). Stream API Key OK.",
-                'details' => ['library_id' => $libraryId, 'video_count' => $totalCount, 'key_type' => 'stream_library_api'],
-            ];
+            return ['success'=>true,'message'=>"Bunny.net verbunden! Library {$libraryId} (" . ($data['totalItems']??0) . " Videos).",'details'=>['library_id'=>$libraryId,'video_count'=>$data['totalItems']??0]];
         }
-
-        if ($code === 401 || $code === 403 || $code === 404) {
+        if (in_array($code, [401, 403, 404], true)) {
             $ch = curl_init("https://api.bunny.net/videolibrary/{$libraryId}");
             curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER=>true,CURLOPT_TIMEOUT=>10,CURLOPT_HTTPHEADER=>["AccessKey: {$apiKey}",'Accept: application/json']]);
-            $response2 = curl_exec($ch);
-            $code2 = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-            curl_close($ch);
-
+            $response2 = curl_exec($ch); $code2 = curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch);
             if ($code2 === 200) {
                 $data = json_decode($response2, true);
-                return [
-                    'success' => true,
-                    'message' => "Bunny.net verbunden! Library: " . ($data['Name'] ?? $libraryId) . " (" . ($data['VideoCount'] ?? 0) . " Videos). Account API Key OK.",
-                    'details' => ['library_name' => $data['Name'] ?? '', 'video_count' => $data['VideoCount'] ?? 0, 'key_type' => 'account_api'],
-                ];
+                return ['success'=>true,'message'=>"Bunny.net verbunden! Library: " . ($data['Name']??$libraryId) . " (" . ($data['VideoCount']??0) . " Videos)."];
             }
-
-            return [
-                'success' => false,
-                'message' => "Bunny.net: Key ungueltig oder falsche Library-ID. Pruefe: Stream → Library → API Key (oder Account → API Keys). Aktuelle Library-ID: {$libraryId}.",
-            ];
+            return ['success'=>false,'message'=>"Bunny.net: Key ungueltig oder falsche Library-ID. Aktuelle Library-ID: {$libraryId}."];
         }
-
-        return ['success'=>false,'message'=>"Bunny.net: HTTP {$code} — " . substr((string)$response, 0, 200)];
+        return ['success'=>false,'message'=>"Bunny.net: HTTP {$code}"];
     }
 
     private function testBearer(string $url, string $key, string $label, string $header = 'Authorization'): array
