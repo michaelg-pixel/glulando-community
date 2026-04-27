@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — Admin Engagement Routes v4.5
+ * glulando — Admin Engagement Routes v4.6
+ * v4.6: + POST /support/tickets/{id}/ai-suggest (KI-Antwort-Vorschlag fuer Admin)
  * v4.5: FIX + /community-ai/config GET+POST (Route fehlte — Controller existiert seit v2.x)
  * v4.4: + agents/{id}/generate-portrait (fal.ai avatar upgrade)
  * v4.3: + bulk-generate-experts route
@@ -15,6 +16,7 @@ use Glulando\Controllers\GroupCoachingController;
 use Glulando\Controllers\GroupCoachingExtController;
 use Glulando\Controllers\CoachingCheckoutController;
 use Glulando\Controllers\SupportController;
+use Glulando\Controllers\SupportAiSuggestController;
 use Glulando\Controllers\BookingController;
 use Glulando\Controllers\GamificationController;
 use Glulando\Controllers\ProductCatalogController;
@@ -115,19 +117,22 @@ return function ($r) {
     $r->post('/group-coaching/{id}/auto-progress', [GroupCoachingExtController::class, 'adminAutoProgress']);
     $r->post('/group-coaching/{id}/auto-wrapup', [GroupCoachingExtController::class, 'adminAutoWrapUp']);
 
+    // Support — static routes BEFORE wildcard {id}!
     $r->get('/support/tickets', [SupportController::class, 'adminTickets']);
-    $r->get('/support/tickets/{id}', [SupportController::class, 'adminShowTicket']);
-    $r->patch('/support/tickets/{id}', [SupportController::class, 'adminUpdateTicket']);
-    $r->post('/support/tickets/{id}/messages', [SupportController::class, 'adminSendMessage']);
-    $r->post('/support/tickets/{id}/escalate', [SupportController::class, 'adminEscalate']);
-    $r->post('/support/tickets/{id}/voice-url', [SupportController::class, 'adminVoiceUrl']);
-    $r->post('/support/tickets/{id}/tts', [SupportController::class, 'adminTts']);
     $r->get('/support/stats', [SupportController::class, 'adminStats']);
     $r->get('/support/escalation-rules', [SupportController::class, 'getEscalationRules']);
     $r->patch('/support/escalation-rules', [SupportController::class, 'updateEscalationRules']);
     $r->get('/support/canned-responses', [SupportController::class, 'getCannedResponses']);
     $r->post('/support/canned-responses', [SupportController::class, 'createCannedResponse']);
     $r->delete('/support/canned-responses/{id}', [SupportController::class, 'deleteCannedResponse']);
+    $r->get('/support/tickets/{id}', [SupportController::class, 'adminShowTicket']);
+    $r->patch('/support/tickets/{id}', [SupportController::class, 'adminUpdateTicket']);
+    $r->post('/support/tickets/{id}/messages', [SupportController::class, 'adminSendMessage']);
+    $r->post('/support/tickets/{id}/escalate', [SupportController::class, 'adminEscalate']);
+    $r->post('/support/tickets/{id}/voice-url', [SupportController::class, 'adminVoiceUrl']);
+    $r->post('/support/tickets/{id}/tts', [SupportController::class, 'adminTts']);
+    // v4.6: KI-Antwort-Vorschlag sofort generieren (kein Cron-Delay)
+    $r->post('/support/tickets/{id}/ai-suggest', [SupportAiSuggestController::class, 'suggest']);
 
     $r->get('/booking/slots', [BookingController::class, 'bookingSlots']);
     $r->post('/booking/slots', [BookingController::class, 'bookingCreateSlot']);
