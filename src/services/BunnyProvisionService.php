@@ -1,17 +1,16 @@
 <?php
 /**
- * glulando.de — Bunny Provision Service v1.0
- *
- * Phase 2: Auto-Library-Provisioning bei WebApp-Erstellung.
+ * glulando.de — Bunny Provision Service v1.1
+ * v1.1 (FIX 27.04.2026): db->scalar() existiert nicht -> queryOne() + property-zugriff
+ * v1.0: Initial — Auto-Library-Provisioning bei WebApp-Erstellung.
  *
  * Workflow:
  *  - Customer registriert sich -> WebApp wird angelegt
- *  - Hook in WebAppController ruft BunnyProvisionService::provisionForWebApp()
+ *  - Hook in WebAppController/CommunityListController/CommunityBulkController ruft
+ *    BunnyProvisionService::provisionForWebApp()
  *  - Service erstellt via Bunny Account API eine neue Stream Library
  *  - Library API Key + ID + CDN Hostname werden in webapp_api_integrations gespeichert
  *  - auto_provisioned = 1 markiert dies als Platform-bereitgestellt (read-only fuer Customer)
- *
- * Bei WebApp-Loeschung -> deprovisionForWebApp() loescht die Library bei Bunny.
  *
  * Voraussetzung: BUNNY_ACCOUNT_API_KEY in .env
  * API-Doku: https://docs.bunny.net/reference/post_videolibrary
@@ -25,7 +24,7 @@ use Glulando\Helpers\IntegrationKeyHelper;
 class BunnyProvisionService
 {
     private const PROVIDER_SLUG = 'bunny';
-    private const REPLICATION_REGIONS = 'DE,UK';     // EU-fokussiert (DSGVO)
+    private const REPLICATION_REGIONS = 'DE,UK';
     private const TIMEOUT_SECONDS = 30;
 
     private Database $db;
@@ -35,23 +34,13 @@ class BunnyProvisionService
         $this->db = Database::getInstance();
     }
 
-    /**
-     * Erstellt automatisch eine Bunny Stream Library fuer eine neue WebApp.
-     * Idempotent: wenn bereits eine Bunny-Integration existiert, passiert nichts.
-     *
-     * @return array ['success'=>bool, 'message'=>string, 'library_id'=>?int, 'integration_id'=>?int]
-     */
     public function provisionForWebApp(int $webappId): array
     {
         $accountKey = (string)(getenv('BUNNY_ACCOUNT_API_KEY') ?: '');
         if (!$accountKey) {
-            return [
-                'success' => false,
-                'message' => 'BUNNY_ACCOUNT_API_KEY nicht in .env gesetzt — Auto-Provisioning uebersprungen.',
-            ];
+            return ['success' => false, 'message' => 'BUNNY_ACCOUNT_API_KEY nicht in .env gesetzt.'];
         }
 
-        // Idempotenz: bereits provisioniert?
         $existing = $this->db->queryOne(
             "SELECT wai.id, wai.config_json FROM webapp_api_integrations wai
              JOIN api_providers ap ON ap.id = wai.provider_id
@@ -66,16 +55,13 @@ class BunnyProvisionService
             ];
         }
 
-        $webapp = $this->db->queryOne(
-            "SELECT id, name, subdomain FROM webapps WHERE id = ?", [$webappId]
-        );
+        $webapp = $this->db->queryOne("SELECT id, name, subdomain FROM webapps WHERE id = ?", [$webappId]);
         if (!$webapp) {
             return ['success' => false, 'message' => "WebApp {$webappId} nicht gefunden."];
         }
 
         $libraryName = $this->buildLibraryName($webapp);
 
-        // 1. Library erstellen
         $createResult = $this->bunnyCreateLibrary($accountKey, $libraryName);
         if (!$createResult['success']) {
             return $createResult;
@@ -84,13 +70,14 @@ class BunnyProvisionService
         $libraryKey  = (string)$createResult['api_key'];
         $cdnHostname = (string)$createResult['cdn_hostname'];
 
-        // 2. In webapp_api_integrations speichern
-        $providerId = $this->db->scalar(
+        // FIX v1.1: queryOne() statt scalar() — Database-Klasse hat keine scalar()-Methode
+        $provider = $this->db->queryOne(
             "SELECT id FROM api_providers WHERE slug = ?", [self::PROVIDER_SLUG]
         );
-        if (!$providerId) {
+        if (!$provider) {
             return ['success' => false, 'message' => 'api_providers Eintrag fuer "bunny" fehlt.'];
         }
+        $providerId = (int)$provider->id;
 
         $enc = \Glulando\Services\EncryptionService::getInstance();
         $encKey = $enc->encrypt($libraryKey);
@@ -129,10 +116,6 @@ class BunnyProvisionService
         ];
     }
 
-    /**
-     * Loescht die Bunny Library wenn die WebApp geloescht wird.
-     * Wird typisch aus einem Cron oder direkt aus WebAppController::delete() aufgerufen.
-     */
     public function deprovisionForWebApp(int $webappId): array
     {
         $accountKey = (string)(getenv('BUNNY_ACCOUNT_API_KEY') ?: '');
@@ -150,8 +133,6 @@ class BunnyProvisionService
         if (!$integration) {
             return ['success' => true, 'message' => 'Keine Bunny-Integration zum Loeschen.'];
         }
-
-        // Nur auto-provisionierte Libraries loeschen (Customer-Eigene nicht antasten)
         if (!$integration->auto_provisioned) {
             return ['success' => true, 'message' => 'Customer-eigene Library — nicht angetastet.'];
         }
@@ -165,20 +146,13 @@ class BunnyProvisionService
             $del = $this->bunnyDeleteLibrary($accountKey, $libraryId);
             if (!$del['success']) {
                 error_log("[BunnyProvision] Delete fehlgeschlagen WebApp {$webappId}: " . $del['message']);
-                // Trotzdem DB-Eintrag entfernen — sonst bleibt Karteileiche
             }
         }
 
-        $this->db->execute(
-            "DELETE FROM webapp_api_integrations WHERE id = ?",
-            [(int)$integration->id]
-        );
+        $this->db->execute("DELETE FROM webapp_api_integrations WHERE id = ?", [(int)$integration->id]);
         IntegrationKeyHelper::clearCache();
 
-        return [
-            'success' => true,
-            'message' => "Bunny Library {$libraryId} entfernt.",
-        ];
+        return ['success' => true, 'message' => "Bunny Library {$libraryId} entfernt."];
     }
 
     private function buildLibraryName(object $webapp): string
@@ -188,10 +162,6 @@ class BunnyProvisionService
         return 'glulando-' . substr($clean, 0, 40) . '-' . $webapp->id;
     }
 
-    /**
-     * Bunny: POST /videolibrary  -> erstellt Library
-     * Returns: ['success'=>bool,'message'=>str,'library_id'=>?int,'api_key'=>?str,'cdn_hostname'=>?str]
-     */
     private function bunnyCreateLibrary(string $accountKey, string $name): array
     {
         $payload = [
@@ -228,7 +198,6 @@ class BunnyProvisionService
         $apiKey    = (string)($data['ApiKey'] ?? '');
         $cdnHost   = '';
 
-        // Pull-Zone-Hostname extrahieren — Bunny gibt PullZone als nested object zurueck
         if (!empty($data['PullZone']['Hostnames']) && is_array($data['PullZone']['Hostnames'])) {
             $first = $data['PullZone']['Hostnames'][0] ?? null;
             $cdnHost = (string)($first['Value'] ?? '');
