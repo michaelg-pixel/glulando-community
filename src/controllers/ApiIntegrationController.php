@@ -1,8 +1,10 @@
 <?php
 /**
  * glulando.de — API Integration Controller
- * UPD 27.04.2026: Bunny-Test mit Dual-Endpoint (Stream API Key ODER Account API Key)
- *                 + bessere Fehlermeldungen
+ * UPD 27.04.2026 (Phase 3): + auto_provisioned in index() Response
+ *                           + delete() blockt auto-provisionierte Eintraege (read-only)
+ *                           + update() ignoriert api_key/config_json wenn auto-provisioned
+ * UPD 27.04.2026: Bunny-Test mit Dual-Endpoint, bessere Fehlermeldungen
  * UPD 26.04.2026: + share_with_tenant Feld in index/create/update (Multi-Community-Sharing)
  * UPD 19.04.2026: + DeepSeek, Mistral, Groq Test-Cases (OpenAI-API-kompatibel)
  * UPD 08.04.2026: Pexels API test — Stock-Videos + Fotos fuer B-Roll
@@ -33,7 +35,7 @@ class ApiIntegrationController
              WHERE wi.webapp_id = ? ORDER BY ap.sort_order, wi.added_at", [$webappId]);
         $result = array_map(function ($i) {
             $cj = null; if (!empty($i->config_json)) { $cj = is_string($i->config_json) ? json_decode($i->config_json, true) : (array)$i->config_json; }
-            return ['id'=>(int)$i->id,'provider_id'=>$i->provider_id?(int)$i->provider_id:null,'slug'=>$i->slug??$i->custom_name,'name'=>$i->provider_name??$i->custom_name,'category'=>$i->category??$i->custom_category??'other','logo'=>$i->logo_emoji??'🔌','has_key'=>!empty($i->api_key_enc),'active'=>(bool)$i->active,'share_with_tenant'=>(bool)($i->share_with_tenant??0),'test_status'=>$i->test_status,'tested_at'=>$i->tested_at,'website_url'=>$i->website_url,'docs_url'=>$i->docs_url,'endpoint'=>$i->api_endpoint,'config_json'=>$cj,'added_at'=>$i->added_at];
+            return ['id'=>(int)$i->id,'provider_id'=>$i->provider_id?(int)$i->provider_id:null,'slug'=>$i->slug??$i->custom_name,'name'=>$i->provider_name??$i->custom_name,'category'=>$i->category??$i->custom_category??'other','logo'=>$i->logo_emoji??'🔌','has_key'=>!empty($i->api_key_enc),'active'=>(bool)$i->active,'share_with_tenant'=>(bool)($i->share_with_tenant??0),'auto_provisioned'=>(bool)($i->auto_provisioned??0),'test_status'=>$i->test_status,'tested_at'=>$i->tested_at,'website_url'=>$i->website_url,'docs_url'=>$i->docs_url,'endpoint'=>$i->api_endpoint,'config_json'=>$cj,'added_at'=>$i->added_at];
         }, $integrations);
         Response::success(['integrations' => $result]);
     }
@@ -77,6 +79,23 @@ class ApiIntegrationController
         $data = json_decode(file_get_contents('php://input'), true);
         $integration = $this->db->queryOne("SELECT * FROM webapp_api_integrations WHERE id = ? AND webapp_id = ?", [$id, $webappId]);
         if (!$integration) { Response::error('Integration nicht gefunden.', 404); return; }
+
+        // Phase 3: Auto-provisionierte Eintraege sind teilweise read-only
+        // Erlaubt bleiben nur: active (deaktivieren), share_with_tenant (sharing toggle)
+        // Verboten: api_key, api_endpoint, config_json — das verwaltet die Plattform.
+        $isAutoProvisioned = !empty($integration->auto_provisioned);
+        if ($isAutoProvisioned) {
+            $allowed = ['active', 'share_with_tenant'];
+            $blocked = array_diff(array_keys($data ?? []), $allowed);
+            if (!empty($blocked)) {
+                Response::error(
+                    'Diese Integration wird von der Plattform verwaltet. Folgende Felder sind nicht editierbar: ' . implode(', ', $blocked),
+                    403
+                );
+                return;
+            }
+        }
+
         $sets = []; $vals = [];
         if (isset($data['api_key']) && !str_contains($data['api_key'], '●')) { $enc = EncryptionService::getInstance(); $sets[] = 'api_key_enc = ?'; $vals[] = $enc->encrypt(trim($data['api_key'])); $sets[] = 'test_status = ?'; $vals[] = 'untested'; }
         if (isset($data['api_endpoint'])) { $sets[] = 'api_endpoint = ?'; $vals[] = trim($data['api_endpoint']); }
@@ -92,6 +111,17 @@ class ApiIntegrationController
     public function delete(array $params = []): void
     {
         $id = (int)($params['id'] ?? 0); $webappId = $GLOBALS['webapp_id'];
+
+        // Phase 3: Auto-provisionierte Eintraege schuetzen
+        $integration = $this->db->queryOne(
+            "SELECT auto_provisioned FROM webapp_api_integrations WHERE id = ? AND webapp_id = ?",
+            [$id, $webappId]
+        );
+        if ($integration && !empty($integration->auto_provisioned)) {
+            Response::error('Platform-bereitgestellte Integration kann nicht entfernt werden.', 403);
+            return;
+        }
+
         $this->db->execute("DELETE FROM webapp_api_integrations WHERE id = ? AND webapp_id = ?", [$id, $webappId]);
         Response::success(['message' => 'Integration entfernt.']);
     }
@@ -222,12 +252,6 @@ class ApiIntegrationController
         } catch (\Throwable $e) { if ($ch) curl_close($ch); return ['success'=>false,'message'=>'Fehler: ' . $e->getMessage()]; }
     }
 
-    /**
-     * Bunny.net Test — versucht Stream Library API Key zuerst, dann Account API Key.
-     * Beide Key-Typen kommen vor: User koennen entweder den Library-spezifischen Key
-     * (Stream Dashboard -> Library -> API) oder den Account API Key (Account Settings)
-     * eingeben. Beide funktionieren — nur an unterschiedlichen Endpunkten.
-     */
     private function testBunny(string $apiKey, object $integration): array
     {
         $config = [];
@@ -239,7 +263,6 @@ class ApiIntegrationController
             return ['success'=>false,'message'=>'Library-ID fehlt. In Bunny.net: Stream → Library → Settings → Numerische ID kopieren.'];
         }
 
-        // Variante 1: Stream API mit Library API Key (haeufigster Fall)
         $ch = curl_init("https://video.bunnycdn.com/library/{$libraryId}/videos?page=1&itemsPerPage=1");
         curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER=>true,CURLOPT_TIMEOUT=>10,CURLOPT_HTTPHEADER=>["AccessKey: {$apiKey}",'Accept: application/json']]);
         $response = curl_exec($ch);
@@ -256,7 +279,6 @@ class ApiIntegrationController
             ];
         }
 
-        // Variante 2: Account API mit Account API Key (fallback)
         if ($code === 401 || $code === 403 || $code === 404) {
             $ch = curl_init("https://api.bunny.net/videolibrary/{$libraryId}");
             curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER=>true,CURLOPT_TIMEOUT=>10,CURLOPT_HTTPHEADER=>["AccessKey: {$apiKey}",'Accept: application/json']]);
@@ -273,7 +295,6 @@ class ApiIntegrationController
                 ];
             }
 
-            // Beide Endpoints schlagen fehl -> Key oder Library-ID falsch
             return [
                 'success' => false,
                 'message' => "Bunny.net: Key ungueltig oder falsche Library-ID. Pruefe: Stream → Library → API Key (oder Account → API Keys). Aktuelle Library-ID: {$libraryId}.",
