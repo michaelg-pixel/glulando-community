@@ -1,5 +1,10 @@
 /**
- * glulando — Feature Gate Fix v1.0 (18.04.2026)
+ * glulando — Feature Gate Fix v1.1 (28.04.2026)
+ *
+ * v1.1: FIX Sidebar/Rail fehlt bei direktem Aufruf von gesperrten Routes
+ *       Trigger window.AdminRail.inject() explizit nach renderShellAndLock,
+ *       weil Router.resolve fuer Locked-Pages NICHT zu baseResolve() fuehrt
+ *       und damit der Rail-Hook (admin-layout-rail.js) nie ausgefuehrt wird.
  *
  * Behebt zwei Bugs im Zusammenspiel mit admin-feature-gate-sidebar.js:
  *
@@ -18,6 +23,7 @@
  *   - Faellt Refresh fehl -> Locked-Page zeigen (NICHT mehr bypass!)
  *   - Router.current + Layout.setTitle korrekt setzen
  *   - Nach Locked-Render: Sidebar + Topbar zwangsweise neu scannen
+ *   - v1.1: Icon-Rail (admin-layout-rail.js) explizit triggern
  *
  * Dieses Patch laeuft NACH admin-feature-gate-sidebar.js und
  * ueberschreibt dort den Router.resolve-Wrapper erneut.
@@ -123,6 +129,17 @@
                 });
                 document.dispatchEvent(new CustomEvent('adminFeaturesLoaded'));
             }, 60);
+            // v1.1: Icon-Rail explizit triggern (Rail-Hook laeuft sonst nicht,
+            // weil baseResolve() bei Locked-Pages NICHT aufgerufen wird).
+            // Doppel-Trigger fuer Robustheit (Rail patched evtl. spaeter als wir).
+            const triggerRail = () => {
+                if (window.AdminRail && window.AdminRail.inject) {
+                    try { window.AdminRail.inject(); } catch (e) {}
+                }
+            };
+            setTimeout(triggerRail, 30);
+            setTimeout(triggerRail, 250);
+            setTimeout(triggerRail, 700);
         } catch (e) {
             console.warn('[feat-gate-fix] render lock error:', e);
         }
