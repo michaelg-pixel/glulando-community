@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — Admin-Signup Standalone Page v1.2
+ * glulando — Admin-Signup Standalone Page v1.3
+ * v1.3: Cache-Bust JS auf v003 (Bugfix sdValid Race-Condition in admin-signup-page.js)
  * v1.2: + Digistore24-Abbuchungshinweis im Hero (Pflicht-Transparenz fuer Reseller-Zahlung)
  * v1.1: FIX Legal-Links: /api/v1/legal/* (JSON) -> /legal/* (SPA-Route mit lesbarer HTML-Ansicht)
  *       FIX AVV-Pfad: av-vertrag -> avv (korrekter Typ laut ComplianceController::legalPage)
@@ -145,6 +146,6 @@ h2{font-size:26px;font-weight:800;margin:0 0 8px;letter-spacing:-.4px}
   </form>
 </main>
 
-<script src="/assets/js/admin-signup-page.js?v=20260417-v002" defer></script>
+<script src="/assets/js/admin-signup-page.js?v=20260428-v003" defer></script>
 </body>
 </html>
