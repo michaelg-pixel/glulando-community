@@ -1,11 +1,11 @@
 <?php
 /**
- * glulando.de — PPTX Course Controller v2.8
- * v2.8: AI-Diagnostik — curl/HTTP-Errors werden geloggt UND an Frontend
- *       zurueckgegeben, damit Quota/Auth/Wrapping-Issues sofort sichtbar.
- *       + Markdown-Code-Fence-Stripping bei Anthropic-Antworten.
+ * glulando.de — PPTX Course Controller v2.9
+ * v2.9: Aggregierte AI-Diagnostik — alle Provider-Fehler werden gesammelt
+ *       (statt ueberschrieben), damit Quota/Auth-Issues fuer alle Provider
+ *       sichtbar sind.
+ * v2.8: AI-Diagnostik (curl/HTTP-Errors logged + Frontend) + Markdown-Strip.
  * v2.7: PDF-Upload — pdftoppm direkt, kein LibreOffice noetig.
- * v2.6: Background image generation via exec()
  */
 
 namespace Glulando\Controllers;
@@ -20,6 +20,7 @@ class PptxCourseController
     private Database $db;
     private static ?string $lastAiError = null;
     public function __construct() { $this->db = Database::getInstance(); }
+    private static function ae(string $m): void { self::$lastAiError = (self::$lastAiError?self::$lastAiError.' || ':'').$m; }
 
     public function upload(array $params = []): void
     {
@@ -306,37 +307,37 @@ class PptxCourseController
     { if($p==='gemini')$r=$this->callGeminiRaw($k,$pr,$mt);elseif($p==='anthropic')$r=$this->callAnthropicRaw($k,$pr,$mt);else $r=$this->callOpenAiRaw($k,$pr,$mt);
       if(!$r)return null;
       $r=trim($r); if(str_starts_with($r,'```')){$r=preg_replace('/^```(?:json)?\s*|\s*```$/i','',$r);}
-      $d=json_decode($r,true); if(!is_array($d)){self::$lastAiError="{$p}: Antwort kein JSON: ".mb_substr($r,0,120);return null;} return $d; }
+      $d=json_decode($r,true); if(!is_array($d)){self::ae("{$p}: Antwort kein JSON: ".mb_substr($r,0,120));return null;} return $d; }
     private function callOpenAi(string $k,string $pr,int $mt=8000):?array{$c=$this->callOpenAiRaw($k,$pr,$mt);return $c?$this->parseAiJson($c):null;}
     private function callOpenAiRaw(string $k,string $pr,int $mt=8000):?string
     { $ch=curl_init('https://api.openai.com/v1/chat/completions');
       curl_setopt_array($ch,[CURLOPT_POST=>true,CURLOPT_HTTPHEADER=>['Content-Type: application/json','Authorization: Bearer '.$k],CURLOPT_RETURNTRANSFER=>true,CURLOPT_TIMEOUT=>90,
         CURLOPT_POSTFIELDS=>json_encode(['model'=>'gpt-4o-mini','messages'=>[['role'=>'user','content'=>$pr]],'temperature'=>0.7,'max_tokens'=>$mt,'response_format'=>['type'=>'json_object']])]);
       $r=curl_exec($ch); $err=curl_error($ch); $code=curl_getinfo($ch,CURLINFO_HTTP_CODE); curl_close($ch);
-      if($err){self::$lastAiError="openai curl: {$err}"; error_log("[AI] openai curl: {$err}"); return null;}
+      if($err){self::ae("openai curl: {$err}"); error_log("[AI] openai curl: {$err}"); return null;}
       $d=json_decode($r,true);
-      if($code>=400){$msg=$d['error']['message']??mb_substr($r,0,150); self::$lastAiError="openai HTTP {$code}: {$msg}"; error_log("[AI] openai HTTP {$code}: ".mb_substr($r,0,300)); return null;}
-      $c=$d['choices'][0]['message']['content']??null; if(!$c){self::$lastAiError="openai: keine content"; error_log("[AI] openai empty content: ".mb_substr($r,0,200));} return $c; }
+      if($code>=400){$msg=$d['error']['message']??mb_substr($r,0,150); self::ae("openai HTTP {$code}: {$msg}"); error_log("[AI] openai HTTP {$code}: ".mb_substr($r,0,300)); return null;}
+      $c=$d['choices'][0]['message']['content']??null; if(!$c){self::ae("openai: keine content"); error_log("[AI] openai empty content: ".mb_substr($r,0,200));} return $c; }
     private function callGemini(string $k,string $pr,int $mt=8000):?array{$c=$this->callGeminiRaw($k,$pr,$mt);return $c?$this->parseAiJson($c):null;}
     private function callGeminiRaw(string $k,string $pr,int $mt=8000):?string
     { $ch=curl_init('https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key='.urlencode($k));
       curl_setopt_array($ch,[CURLOPT_POST=>true,CURLOPT_HTTPHEADER=>['Content-Type: application/json'],CURLOPT_RETURNTRANSFER=>true,CURLOPT_TIMEOUT=>90,
         CURLOPT_POSTFIELDS=>json_encode(['contents'=>[['parts'=>[['text'=>$pr]]]],'generationConfig'=>['temperature'=>0.7,'maxOutputTokens'=>$mt,'responseMimeType'=>'application/json']])]);
       $r=curl_exec($ch); $err=curl_error($ch); $code=curl_getinfo($ch,CURLINFO_HTTP_CODE); curl_close($ch);
-      if($err){self::$lastAiError="gemini curl: {$err}"; error_log("[AI] gemini curl: {$err}"); return null;}
+      if($err){self::ae("gemini curl: {$err}"); error_log("[AI] gemini curl: {$err}"); return null;}
       $d=json_decode($r,true);
-      if($code>=400){$msg=$d['error']['message']??mb_substr($r,0,150); self::$lastAiError="gemini HTTP {$code}: {$msg}"; error_log("[AI] gemini HTTP {$code}: ".mb_substr($r,0,300)); return null;}
-      $c=$d['candidates'][0]['content']['parts'][0]['text']??null; if(!$c){self::$lastAiError="gemini: keine content (".($d['promptFeedback']['blockReason']??'?').")"; error_log("[AI] gemini empty: ".mb_substr($r,0,200));} return $c; }
+      if($code>=400){$msg=$d['error']['message']??mb_substr($r,0,150); self::ae("gemini HTTP {$code}: {$msg}"); error_log("[AI] gemini HTTP {$code}: ".mb_substr($r,0,300)); return null;}
+      $c=$d['candidates'][0]['content']['parts'][0]['text']??null; if(!$c){self::ae("gemini: keine content (".($d['promptFeedback']['blockReason']??'?').")"); error_log("[AI] gemini empty: ".mb_substr($r,0,200));} return $c; }
     private function callAnthropicArr(string $k,string $pr,int $mt=8000):?array{$c=$this->callAnthropicRaw($k,$pr,$mt);return $c?$this->parseAiJson($c):null;}
     private function callAnthropicRaw(string $k,string $pr,int $mt=4000):?string
     { $ch=curl_init('https://api.anthropic.com/v1/messages');
       curl_setopt_array($ch,[CURLOPT_POST=>true,CURLOPT_HTTPHEADER=>['Content-Type: application/json','x-api-key: '.$k,'anthropic-version: 2023-06-01'],CURLOPT_RETURNTRANSFER=>true,CURLOPT_TIMEOUT=>90,
         CURLOPT_POSTFIELDS=>json_encode(['model'=>'claude-haiku-4-5-20251001','max_tokens'=>min($mt,4096),'messages'=>[['role'=>'user','content'=>$pr]]])]);
       $r=curl_exec($ch); $err=curl_error($ch); $code=curl_getinfo($ch,CURLINFO_HTTP_CODE); curl_close($ch);
-      if($err){self::$lastAiError="anthropic curl: {$err}"; error_log("[AI] anthropic curl: {$err}"); return null;}
+      if($err){self::ae("anthropic curl: {$err}"); error_log("[AI] anthropic curl: {$err}"); return null;}
       $d=json_decode($r,true);
-      if($code>=400){$msg=$d['error']['message']??mb_substr($r,0,150); self::$lastAiError="anthropic HTTP {$code}: {$msg}"; error_log("[AI] anthropic HTTP {$code}: ".mb_substr($r,0,300)); return null;}
-      $c=$d['content'][0]['text']??null; if(!$c){self::$lastAiError="anthropic: keine content"; error_log("[AI] anthropic empty: ".mb_substr($r,0,200));} return $c; }
+      if($code>=400){$msg=$d['error']['message']??mb_substr($r,0,150); self::ae("anthropic HTTP {$code}: {$msg}"); error_log("[AI] anthropic HTTP {$code}: ".mb_substr($r,0,300)); return null;}
+      $c=$d['content'][0]['text']??null; if(!$c){self::ae("anthropic: keine content"); error_log("[AI] anthropic empty: ".mb_substr($r,0,200));} return $c; }
     private function parseAiJson(string $c):?array{$c=trim($c); if(str_starts_with($c,'```')){$c=preg_replace('/^```(?:json)?\s*|\s*```$/i','',$c);} $p=json_decode($c,true);if(isset($p['scripts']))return $p['scripts'];if(isset($p['slides']))return $p['slides'];if(is_array($p)&&isset($p[0]))return $p;return null;}
     private function auth():object{$u=$GLOBALS['auth_user']??null;if(!$u){Response::error('Nicht autorisiert',401);exit;}return $u;}
     private function wid():int{$w=$GLOBALS['webapp_id']??0;if(!$w){Response::error('Keine WebApp.',404);exit;}return(int)$w;}
