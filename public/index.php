@@ -1,9 +1,10 @@
 <?php
 /**
- * glulando.de — Application Entry Point v3.11.0
+ * glulando.de — Application Entry Point v3.11.1
+ * v3.11.1: Alter JSON-Maintenance-Block entfernt (blockierte Subdomains).
+ *           HTML-Wartungsmodus ist jetzt domain-spezifisch nur für Marketing.
  * v3.11.0: + HTML-Wartungsmodus für Marketing-Domain (glulando.de/www.glulando.de)
- * v3.10.0: + LazyCron Hook (register_shutdown_function) — Cron laeuft selbststaendig
- *           NACH Response-Ende ohne CloudPanel/externe Cron-Konfiguration.
+ * v3.10.0: + LazyCron Hook (register_shutdown_function)
  * v3.9.0: + /founders Pre-Launch Waitlist + /features/{slug} Detail-Pages
  * v3.8.0: + Marketing-Pages auf glulando.de (/, /features, /preise, /ki-coach, /demo)
  * v3.7.0: + /legal/impressum, /legal/datenschutz, /legal/agb Standalone-Pages
@@ -36,7 +37,7 @@ set_exception_handler(function($e) {
 require_once __DIR__ . '/../vendor/autoload.php';
 
 // ══════════════════════════════════════════════════════════════════
-// v3.10: LAZY-CRON HOOK
+// LAZY-CRON HOOK
 // ══════════════════════════════════════════════════════════════════
 register_shutdown_function(function() {
     try {
@@ -104,9 +105,9 @@ $path = $requestPath;
 if (str_contains($host, ':')) { $host = explode(':', $host)[0]; }
 
 // ══════════════════════════════════════════════════════════════════
-// v3.11: HTML-WARTUNGSMODUS für Marketing-Domain
-// Nur glulando.de / www.glulando.de — Subdomains (app, community)
-// und API/Legal bleiben funktional. Toggle via platform_settings.
+// HTML-WARTUNGSMODUS — NUR für Marketing-Domain (glulando.de)
+// Subdomains (app, community, *.glulando.de) bleiben unberührt.
+// API/Uploads bleiben erreichbar (Health-Checks, Webhooks).
 // ══════════════════════════════════════════════════════════════════
 if (($host === 'glulando.de' || $host === 'www.glulando.de')
     && !str_starts_with($path, '/api/')
@@ -199,20 +200,6 @@ if ($host === 'glulando.de' || $host === 'www.glulando.de') {
 // Tenant Resolution
 $tenant = new \Glulando\Middleware\TenantMiddleware();
 $tenant->handle($params);
-
-// Maintenance Mode (API-JSON-Response)
-try {
-    $db = \Glulando\Core\Database::getInstance();
-    $maintenance = $db->queryOne("SELECT `value` FROM platform_settings WHERE `key` = 'maintenance_mode'");
-    if ($maintenance && $maintenance->value === 'true') {
-        if (!str_starts_with($uri, '/api/health') && !str_starts_with($uri, '/api/v1/auth/login')) {
-            http_response_code(503);
-            header('Content-Type: application/json');
-            echo json_encode(['success'=>false,'message'=>'glulando wird gerade gewartet. Bitte versuche es in wenigen Minuten erneut.','retry_after'=>300]);
-            exit;
-        }
-    }
-} catch (\Exception $e) {}
 
 if ($requestPath === '/verify-email') {
     require __DIR__ . '/views/verify-email.php'; exit;
