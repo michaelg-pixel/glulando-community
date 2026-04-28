@@ -1,12 +1,13 @@
 <?php
 /**
- * glulando.de — PPTX Course Controller v3.0
+ * glulando.de — PPTX Course Controller v3.1
+ * v3.1: Tolerante JSON-Shape-Erkennung — wenn ein Provider JSON ohne
+ *       'script'-Feld zurueckliefert, werden Alternativnamen geprueft
+ *       (voiceover, text, content, sprechtext) sowie das erste lange
+ *       String-Feld als Fallback. Verhindert silent failures bei
+ *       Gemini/DeepSeek, die nicht immer 'script' als Key nutzen.
  * v3.0: Provider-Chain — gemini → openai → deepseek → mistral → groq → anthropic.
- *       Alle OpenAI-kompatiblen Provider (deepseek/mistral/groq) werden mit
- *       eigenem Endpoint + Modell unterstuetzt. IntegrationKeyHelper skipt
- *       Provider ohne Key automatisch.
  * v2.9: Aggregierte AI-Diagnostik.
- * v2.8: Curl/HTTP-Errors logged + Markdown-Strip.
  */
 
 namespace Glulando\Controllers;
@@ -160,7 +161,7 @@ class PptxCourseController
         $positionHint = $isFirst ? "Dies ist die ERSTE Folie — starte mit einer kurzen Einleitung (NICHT 'Herzlich Willkommen')."
             : ($isLast ? "Dies ist die LETZTE Folie — fasse zusammen und gib einen Call-to-Action."
             : "Dies ist Folie {$slideNum} von {$totalSlides} — steige direkt ins Thema ein, KEINE Begruessung.");
-        $prompt = "Du bist ein erfahrener Kurs-Dozent. Erstelle ein Voiceover-Script.\n\nKONTEXT: Folie {$slideNum}/{$totalSlides}\nTITEL: ".($slide->lesson_title?:'-')."\nMODUL: ".($slide->module_title?:'-')."\nINHALT:\n{$text}\n\nPOSITION: {$positionHint}\n\nREGELN:\n- Ca. {$wt} Woerter natuerlicher Sprechtext\n- Beispiele, Analogien, Praxistipps\n- Dozent-Stil, kein Stichpunkt-Vorlesen\n- Ton: {$tone}, Sprache: {$lang}\n- Kein Markdown, nur Fliesstext\n- NICHT mit 'Herzlich Willkommen' beginnen\n- Jede Folie einzigartiger Einstieg\n\nNUR JSON: {\"script\": \"...\"}";
+        $prompt = "Du bist ein erfahrener Kurs-Dozent. Erstelle ein Voiceover-Script.\n\nKONTEXT: Folie {$slideNum}/{$totalSlides}\nTITEL: ".($slide->lesson_title?:'-')."\nMODUL: ".($slide->module_title?:'-')."\nINHALT:\n{$text}\n\nPOSITION: {$positionHint}\n\nREGELN:\n- Ca. {$wt} Woerter natuerlicher Sprechtext\n- Beispiele, Analogien, Praxistipps\n- Dozent-Stil, kein Stichpunkt-Vorlesen\n- Ton: {$tone}, Sprache: {$lang}\n- Kein Markdown, nur Fliesstext\n- NICHT mit 'Herzlich Willkommen' beginnen\n- Jede Folie einzigartiger Einstieg\n\nAntworte AUSSCHLIESSLICH als JSON in genau diesem Format (keine anderen Felder):\n{\"script\": \"<dein Voiceover-Text hier>\"}";
         $configs = $this->getAllAiConfigs($wid);
         if (empty($configs)) { Response::error('Kein KI-API-Key konfiguriert.', 422); return; }
         self::$lastAiError = null;
@@ -201,7 +202,7 @@ class PptxCourseController
       if(empty($slides)){Response::error('Keine Slides.',404);return;}
       $n=count($slides);$wps=(int)round($tw/$n);$st=[];
       foreach($slides as $s){$st[]="Folie {$s->slide_number} (Titel: ".($s->lesson_title?:'-')."): ".($s->speaker_notes?:$s->lesson_title?:'Kein Text');}
-      $prompt="Du bist ein Kurs-Dozent. {$n} Folien. ~{$tw} Woerter (~{$wps}/Folie). Ton: {$tone}, Sprache: {$lang}. Natuerlich, kein Markdown. WICHTIG: Nur Folie 1 darf eine Einleitung haben. Alle anderen steigen direkt ins Thema ein.\n\n".implode("\n\n",$st)."\n\nJSON-Array: [{\"slide_number\":1,\"script\":\"...\"}]";
+      $prompt="Du bist ein Kurs-Dozent. {$n} Folien. ~{$tw} Woerter (~{$wps}/Folie). Ton: {$tone}, Sprache: {$lang}. Natuerlich, kein Markdown. WICHTIG: Nur Folie 1 darf eine Einleitung haben. Alle anderen steigen direkt ins Thema ein.\n\n".implode("\n\n",$st)."\n\nAntworte AUSSCHLIESSLICH als JSON-Array: [{\"slide_number\":1,\"script\":\"...\"},{\"slide_number\":2,\"script\":\"...\"}]";
       $configs=$this->getAllAiConfigs($wid); if(empty($configs)){Response::error('Kein KI-API-Key.',422);return;}
       self::$lastAiError = null; $scripts=null;
       foreach($configs as $ai){$scripts=$this->callAi($ai,$prompt,min(16000,max(8000,$tw*2)));if($scripts)break;}
@@ -295,11 +296,6 @@ class PptxCourseController
         return $this->db->query("SELECT * FROM course_slides WHERE job_id=? AND webapp_id=? ORDER BY slide_number", [$jobId, $wid]) ?: [];
     }
 
-    /**
-     * Provider-Chain: Reihenfolge = Vorrang. Provider ohne Key werden uebersprungen.
-     * OpenAI-kompatible Provider (deepseek/mistral/groq) nutzen denselben Code-Pfad
-     * wie OpenAI, nur mit eigenem Endpoint+Modell.
-     */
     private function getAllAiConfigs(int $wid): array
     {
         $defs = [
@@ -328,7 +324,16 @@ class PptxCourseController
       else $r=$this->callOpenAiRaw($ai['key'],$ai['url'],$ai['model'],$ai['slug'],$pr,$mt);
       if(!$r)return null;
       $r=trim($r); if(str_starts_with($r,'```')){$r=preg_replace('/^```(?:json)?\s*|\s*```$/i','',$r);}
-      $d=json_decode($r,true); if(!is_array($d)){self::ae("{$ai['slug']}: kein JSON: ".mb_substr($r,0,120));return null;} return $d; }
+      $d=json_decode($r,true); if(!is_array($d)){self::ae("{$ai['slug']}: kein JSON: ".mb_substr($r,0,120));return null;}
+      // Tolerant: bevorzuge 'script', sonst alternative Feldnamen
+      if(!empty($d['script']) && is_string($d['script'])) return $d;
+      foreach(['voiceover','text','content','response','antwort','sprechtext','voiceover_script'] as $k){
+        if(!empty($d[$k]) && is_string($d[$k])) return ['script'=>$d[$k]];
+      }
+      // Letzter Fallback: erstes langes String-Feld
+      foreach($d as $v){ if(is_string($v) && strlen($v)>=80) return ['script'=>$v]; }
+      self::ae("{$ai['slug']}: JSON ohne Script-Feld. Keys: ".implode(',',array_keys($d)));
+      return null; }
     private function callOpenAi(string $k,string $url,string $model,string $tag,string $pr,int $mt=8000):?array{$c=$this->callOpenAiRaw($k,$url,$model,$tag,$pr,$mt);return $c?$this->parseAiJson($c):null;}
     private function callOpenAiRaw(string $k,string $url,string $model,string $tag,string $pr,int $mt=8000):?string
     { $ch=curl_init($url);
