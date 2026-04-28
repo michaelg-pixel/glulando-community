@@ -1,6 +1,13 @@
 <?php
 /**
- * glulando.de — Integration Key Helper v3.0
+ * glulando.de — Integration Key Helper v3.1
+ * v3.1: Owner-Fallback. Wenn die aktuelle Webapp keinen Key fuer den
+ *       Provider hat, sucht der Helper Keys aus anderen Webapps des
+ *       eingeloggten Users (via $GLOBALS['auth_user']) — sofern dort
+ *       share_with_tenant = 1 gesetzt ist. Verhindert, dass eine
+ *       zweite Community des selben Admins ohne Keys "Leere Antwort"
+ *       liefert. Sicher: Nur Webapps, auf die der User selbst Zugriff
+ *       hat (Tenant-Mitglied oder Tenant-Owner), werden geprueft.
  * v3.0: KOMPLETT DB-only. Null .env Fallbacks. Alles ueber Admin-Integrationen.
  */
 
@@ -61,21 +68,54 @@ class IntegrationKeyHelper
         return [];
     }
 
+    /**
+     * v3.1: Sucht Integration mit Owner-Fallback.
+     *  1) Direkt auf Ziel-Webapp
+     *  2) Fallback: Andere Webapps, auf die der eingeloggte User Zugriff hat,
+     *     mit share_with_tenant=1 (nur wenn auth_user vorhanden)
+     */
     private static function getIntegration(string $providerSlug, int $webappId): ?object
     {
-        $cacheKey = "{$webappId}_{$providerSlug}";
-        if (!isset(self::$cache[$cacheKey])) {
-            $db = Database::getInstance();
-            self::$cache[$cacheKey] = $db->queryOne(
+        $authUid = isset($GLOBALS['auth_user']->sub) ? (int)$GLOBALS['auth_user']->sub : 0;
+        $cacheKey = "{$webappId}_{$providerSlug}_{$authUid}";
+        if (array_key_exists($cacheKey, self::$cache)) return self::$cache[$cacheKey];
+
+        $db = Database::getInstance();
+
+        // 1) Direkt-Lookup auf der Ziel-Webapp
+        $row = $db->queryOne(
+            "SELECT wai.api_key_enc, wai.api_endpoint, wai.config_json, wai.active
+             FROM webapp_api_integrations wai
+             JOIN api_providers ap ON ap.id = wai.provider_id
+             WHERE wai.webapp_id = ? AND ap.slug = ? AND wai.active = 1
+             LIMIT 1",
+            [$webappId, $providerSlug]
+        );
+
+        // 2) Owner-Fallback: nur wenn auth_user vorhanden und kein Key gefunden
+        if (!$row && $authUid > 0) {
+            $row = $db->queryOne(
                 "SELECT wai.api_key_enc, wai.api_endpoint, wai.config_json, wai.active
                  FROM webapp_api_integrations wai
                  JOIN api_providers ap ON ap.id = wai.provider_id
-                 WHERE wai.webapp_id = ? AND ap.slug = ? AND wai.active = 1
+                 JOIN webapps w_src ON w_src.id = wai.webapp_id
+                 WHERE ap.slug = ? AND wai.active = 1 AND wai.share_with_tenant = 1
+                   AND w_src.status = 'active'
+                   AND (
+                        w_src.tenant_id = (SELECT tenant_id FROM users WHERE id = ?)
+                        OR w_src.tenant_id IN (SELECT id FROM tenants WHERE owner_user_id = ?)
+                   )
+                 ORDER BY wai.tested_at DESC, wai.id ASC
                  LIMIT 1",
-                [$webappId, $providerSlug]
+                [$providerSlug, $authUid, $authUid]
             );
+            if ($row) {
+                error_log("IntegrationKeyHelper: Owner-Fallback fuer '{$providerSlug}' (webapp {$webappId}, user {$authUid})");
+            }
         }
-        return self::$cache[$cacheKey];
+
+        self::$cache[$cacheKey] = $row;
+        return $row;
     }
 
     public static function clearCache(): void { self::$cache = []; }
