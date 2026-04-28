@@ -1,13 +1,16 @@
 <?php
 /**
- * glulando.de — Integration Key Helper v3.1
+ * glulando.de — Integration Key Helper v3.2
+ * v3.2: Platform-Fallback. Wenn ein SuperAdmin seine Integration mit
+ *       share_with_tenant=1 markiert, gilt sie als plattformweite
+ *       Default-Integration und ist fuer ALLE Communities/Tenants
+ *       nutzbar — unabhaengig davon, welcher Admin eingeloggt ist.
+ *       Loest 'Kein API-Key' bei zweiter Community mit anderem
+ *       Admin-Account, obwohl der SuperAdmin globale Keys gesetzt hat.
  * v3.1: Owner-Fallback. Wenn die aktuelle Webapp keinen Key fuer den
  *       Provider hat, sucht der Helper Keys aus anderen Webapps des
  *       eingeloggten Users (via $GLOBALS['auth_user']) — sofern dort
- *       share_with_tenant = 1 gesetzt ist. Verhindert, dass eine
- *       zweite Community des selben Admins ohne Keys "Leere Antwort"
- *       liefert. Sicher: Nur Webapps, auf die der User selbst Zugriff
- *       hat (Tenant-Mitglied oder Tenant-Owner), werden geprueft.
+ *       share_with_tenant = 1 gesetzt ist.
  * v3.0: KOMPLETT DB-only. Null .env Fallbacks. Alles ueber Admin-Integrationen.
  */
 
@@ -69,10 +72,12 @@ class IntegrationKeyHelper
     }
 
     /**
-     * v3.1: Sucht Integration mit Owner-Fallback.
+     * v3.2: Sucht Integration mit 3-stufigem Fallback.
      *  1) Direkt auf Ziel-Webapp
-     *  2) Fallback: Andere Webapps, auf die der eingeloggte User Zugriff hat,
-     *     mit share_with_tenant=1 (nur wenn auth_user vorhanden)
+     *  2) Owner-Fallback: Andere Webapps des eingeloggten Users
+     *     (share_with_tenant=1)
+     *  3) Platform-Fallback: Webapps von SuperAdmins (users.role='superadmin'),
+     *     mit share_with_tenant=1 — gilt plattformweit fuer alle Communities
      */
     private static function getIntegration(string $providerSlug, int $webappId): ?object
     {
@@ -111,6 +116,27 @@ class IntegrationKeyHelper
             );
             if ($row) {
                 error_log("IntegrationKeyHelper: Owner-Fallback fuer '{$providerSlug}' (webapp {$webappId}, user {$authUid})");
+            }
+        }
+
+        // 3) v3.2: Platform-Fallback — SuperAdmin-geteilte Keys
+        if (!$row) {
+            $row = $db->queryOne(
+                "SELECT wai.api_key_enc, wai.api_endpoint, wai.config_json, wai.active
+                 FROM webapp_api_integrations wai
+                 JOIN api_providers ap ON ap.id = wai.provider_id
+                 JOIN webapps w_src ON w_src.id = wai.webapp_id
+                 JOIN tenants t ON t.id = w_src.tenant_id
+                 JOIN users u ON u.id = t.owner_user_id
+                 WHERE ap.slug = ? AND wai.active = 1 AND wai.share_with_tenant = 1
+                   AND w_src.status = 'active'
+                   AND u.role = 'superadmin'
+                 ORDER BY wai.tested_at DESC, wai.id ASC
+                 LIMIT 1",
+                [$providerSlug]
+            );
+            if ($row) {
+                error_log("IntegrationKeyHelper: Platform-Fallback (SuperAdmin) fuer '{$providerSlug}' (webapp {$webappId})");
             }
         }
 
