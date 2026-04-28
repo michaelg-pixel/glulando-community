@@ -1,5 +1,7 @@
 /**
- * admin-layout-rail.js v1.8
+ * admin-layout-rail.js v1.9
+ * v1.9: + window.AdminRail = { inject, remove, update } global API
+ *       (wird von admin-feature-gate-fix.js aufgerufen wenn baseResolve bypassed)
  * v1.8: + /admin/legal Rechtliches-Eintrag (Shield-Icon) vor Einstellungen
  * v1.7: + Community-Eintrag im Rail → /dashboard
  * v1.6: +Tools nach VSLs, +Coach-Profil nach Branding
@@ -185,4 +187,7 @@ var _tw=setInterval(function(){
   },600);
  },{auth:true,admin:true});
 },100);
+
+// v1.9: Globale API fuer feature-gate-fix u.a. - falls baseResolve() bypassed wird
+window.AdminRail = { inject: injectRail, remove: removeRail, update: updateActive };
 })();
