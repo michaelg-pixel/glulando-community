@@ -1,4 +1,10 @@
-/* glulando — Admin-Signup Page (Standalone) v1.1
+/* glulando — Admin-Signup Page (Standalone) v1.2
+ * v1.2: Fix sdValid Race-Condition. validateLocal() setzte sdValid auch bei
+ *       gueltigem Format auf false und damit den Remote-Check-Status zurueck.
+ *       Beim Submit fuehrte das zur Fehlermeldung "Subdomain-Pruefung laeuft noch"
+ *       obwohl die Subdomain bereits als verfuegbar bestaetigt war.
+ *       sdValid wird jetzt nur noch in Fehler-Cases auf false gesetzt;
+ *       bei Eingabeaenderungen explizit im input-Handler.
  * v1.1: Entferne unnoetige localStorage-Speicherung (Token landet auf falscher Domain
  *       nach Cross-Subdomain-Redirect; Auth laeuft via gl_refresh Cookie .glulando.de).
  * v1.0: Initial — Subdomain-Live-Check, Slug-Auto, Submit.
@@ -57,6 +63,7 @@
       var sug = slugify(cnInput.value);
       if (sug.length >= 3) {
         sdInput.value = sug;
+        sdValid = false; // Wert hat sich geaendert, Remote-Check muss neu laufen
         updatePreview();
         validateLocal();
         scheduleRemoteCheck();
@@ -67,6 +74,7 @@
   sdInput.addEventListener('input', function () {
     var v = sdInput.value.toLowerCase().replace(/[^a-z0-9-]/g, '');
     if (v !== sdInput.value) sdInput.value = v;
+    sdValid = false; // Wert hat sich geaendert, Remote-Check muss neu laufen
     updatePreview();
     validateLocal();
     scheduleRemoteCheck();
@@ -82,15 +90,17 @@
     sdStat.className = 'sd-status' + (cls ? ' ' + cls : '');
   }
 
+  // WICHTIG: validateLocal setzt sdValid NICHT mehr auf false bei Erfolg.
+  // sdValid wird ausschliesslich vom Remote-Check (remoteCheck) auf true gesetzt
+  // und vom input-Handler bei Wertaenderung auf false zurueckgesetzt.
   function validateLocal() {
     var v = sdInput.value;
-    sdValid = false;
-    if (!v)                       { setStatus('3\u201330 Zeichen, nur a\u2013z, 0\u20139 und Bindestrich.'); return false; }
-    if (v.length < 3)             { setStatus('Mindestens 3 Zeichen.', 'err'); return false; }
-    if (v.length > 30)            { setStatus('Maximal 30 Zeichen.', 'err'); return false; }
-    if (/^-|-$/.test(v))          { setStatus('Darf nicht mit Bindestrich beginnen/enden.', 'err'); return false; }
-    if (/--/.test(v))             { setStatus('Keine doppelten Bindestriche.', 'err'); return false; }
-    if (RESERVED.indexOf(v) >= 0) { setStatus('Diese Subdomain ist reserviert.', 'err'); return false; }
+    if (!v)                       { sdValid = false; setStatus('3\u201330 Zeichen, nur a\u2013z, 0\u20139 und Bindestrich.'); return false; }
+    if (v.length < 3)             { sdValid = false; setStatus('Mindestens 3 Zeichen.', 'err'); return false; }
+    if (v.length > 30)            { sdValid = false; setStatus('Maximal 30 Zeichen.', 'err'); return false; }
+    if (/^-|-$/.test(v))          { sdValid = false; setStatus('Darf nicht mit Bindestrich beginnen/enden.', 'err'); return false; }
+    if (/--/.test(v))             { sdValid = false; setStatus('Keine doppelten Bindestriche.', 'err'); return false; }
+    if (RESERVED.indexOf(v) >= 0) { sdValid = false; setStatus('Diese Subdomain ist reserviert.', 'err'); return false; }
     return true;
   }
 
@@ -103,7 +113,7 @@
 
   function remoteCheck() {
     var v = sdInput.value;
-    if (v === lastCheck) return;
+    if (v === lastCheck && sdValid) return; // nur skippen wenn bereits gueltig
     lastCheck = v;
     fetch('/api/v1/auth/check-subdomain?subdomain=' + encodeURIComponent(v), {
       credentials: 'include',
@@ -144,6 +154,9 @@
     ev.preventDefault();
     clearError();
 
+    // Erst Format pruefen — bei Fehler abbrechen.
+    // validateLocal() setzt sdValid bei Format-Fehlern selbst auf false; bei
+    // gueltigem Format bleibt der Remote-Status (sdValid) unangetastet.
     if (!validateLocal()) { showError('Bitte w\u00e4hle eine g\u00fcltige Subdomain.'); sdInput.focus(); return; }
     if (!sdValid)         { showError('Subdomain-Pr\u00fcfung l\u00e4uft noch. Bitte kurz warten.'); return; }
 
