@@ -1,11 +1,12 @@
 <?php
 /**
- * glulando.de — PPTX Course Controller v2.9
- * v2.9: Aggregierte AI-Diagnostik — alle Provider-Fehler werden gesammelt
- *       (statt ueberschrieben), damit Quota/Auth-Issues fuer alle Provider
- *       sichtbar sind.
- * v2.8: AI-Diagnostik (curl/HTTP-Errors logged + Frontend) + Markdown-Strip.
- * v2.7: PDF-Upload — pdftoppm direkt, kein LibreOffice noetig.
+ * glulando.de — PPTX Course Controller v3.0
+ * v3.0: Provider-Chain — gemini → openai → deepseek → mistral → groq → anthropic.
+ *       Alle OpenAI-kompatiblen Provider (deepseek/mistral/groq) werden mit
+ *       eigenem Endpoint + Modell unterstuetzt. IntegrationKeyHelper skipt
+ *       Provider ohne Key automatisch.
+ * v2.9: Aggregierte AI-Diagnostik.
+ * v2.8: Curl/HTTP-Errors logged + Markdown-Strip.
  */
 
 namespace Glulando\Controllers;
@@ -88,25 +89,19 @@ class PptxCourseController
     {
         $od = $_SERVER['DOCUMENT_ROOT'] . "/uploads/{$wid}/slides/{$jobId}";
         if (!is_dir($od)) mkdir($od, 0755, true);
-
         exec(sprintf('pdftoppm -png -r 150 %s %s/slide 2>&1', escapeshellarg($fp), escapeshellarg($od)), $out, $rc);
         if ($rc !== 0) error_log("[PDF Parser] pdftoppm exit={$rc}: " . implode(' ', $out));
-
-        $pngs = glob("{$od}/slide-*.png");
-        sort($pngs);
-        $pageCount = count($pngs);
+        $pngs = glob("{$od}/slide-*.png"); sort($pngs); $pageCount = count($pngs);
         if ($pageCount < 1) {
             $pi = trim(shell_exec(sprintf('pdfinfo %s 2>/dev/null | grep -i "^Pages:" | awk \'{print $2}\'', escapeshellarg($fp))) ?: '1');
             $pageCount = max(1, (int)$pi);
         }
-
         for ($i = 1; $i <= $pageCount; $i++) {
             $text = trim(shell_exec(sprintf('pdftotext -f %d -l %d -enc UTF-8 %s - 2>/dev/null', $i, $i, escapeshellarg($fp))) ?: '');
             $lines = array_values(array_filter(array_map('trim', explode("\n", $text))));
             $title = !empty($lines[0]) ? mb_substr($lines[0], 0, 80) : "Folie {$i}";
             $imgUrl = isset($pngs[$i - 1]) ? "/uploads/{$wid}/slides/{$jobId}/" . basename($pngs[$i - 1]) : null;
             $module = ($i === 1) ? 'Einleitung' : (($i === $pageCount && $pageCount > 2) ? 'Zusammenfassung' : 'Modul ' . ((int)floor(($i - 1) / 3) + 1));
-
             $this->db->insert(
                 "INSERT INTO course_slides (webapp_id,job_id,original_filename,slide_number,slide_image_url,text_content,lesson_title,module_title,status) VALUES (?,?,?,?,?,?,?,?,'parsed')",
                 [$wid, $jobId, $on, $i, $imgUrl, $text, $title, $module]
@@ -170,7 +165,7 @@ class PptxCourseController
         if (empty($configs)) { Response::error('Kein KI-API-Key konfiguriert.', 422); return; }
         self::$lastAiError = null;
         $r = null;
-        foreach ($configs as $ai) { $r = $this->callAiSingle($ai['key'], $ai['provider'], $prompt, max(2000, $wt*2)); if ($r && !empty($r['script'] ?? '')) break; }
+        foreach ($configs as $ai) { $r = $this->callAiSingle($ai, $prompt, max(2000, $wt*2)); if ($r && !empty($r['script'] ?? '')) break; }
         if (!$r || empty($r['script'] ?? '')) {
             $diag = self::$lastAiError ? " | Diag: " . self::$lastAiError : '';
             Response::error('Alle KI-Provider fehlgeschlagen.' . $diag, 502);
@@ -209,7 +204,7 @@ class PptxCourseController
       $prompt="Du bist ein Kurs-Dozent. {$n} Folien. ~{$tw} Woerter (~{$wps}/Folie). Ton: {$tone}, Sprache: {$lang}. Natuerlich, kein Markdown. WICHTIG: Nur Folie 1 darf eine Einleitung haben. Alle anderen steigen direkt ins Thema ein.\n\n".implode("\n\n",$st)."\n\nJSON-Array: [{\"slide_number\":1,\"script\":\"...\"}]";
       $configs=$this->getAllAiConfigs($wid); if(empty($configs)){Response::error('Kein KI-API-Key.',422);return;}
       self::$lastAiError = null; $scripts=null;
-      foreach($configs as $ai){$scripts=$this->callAi($ai['key'],$ai['provider'],$prompt,min(16000,max(8000,$tw*2)));if($scripts)break;}
+      foreach($configs as $ai){$scripts=$this->callAi($ai,$prompt,min(16000,max(8000,$tw*2)));if($scripts)break;}
       if(!$scripts){$diag=self::$lastAiError?' | Diag: '.self::$lastAiError:'';Response::error('KI fehlgeschlagen.'.$diag,502);return;}
       $tg=0;foreach($scripts as $sc){$num=(int)($sc['slide_number']??0);$scr=$sc['script']??'';
         if($num>0&&$scr){$this->db->execute("UPDATE course_slides SET tts_script=?,status='scripted' WHERE job_id=? AND webapp_id=? AND slide_number=?",[$scr,$jobId,$wid,$num]);$tg+=str_word_count($scr);}}
@@ -300,24 +295,50 @@ class PptxCourseController
         return $this->db->query("SELECT * FROM course_slides WHERE job_id=? AND webapp_id=? ORDER BY slide_number", [$jobId, $wid]) ?: [];
     }
 
+    /**
+     * Provider-Chain: Reihenfolge = Vorrang. Provider ohne Key werden uebersprungen.
+     * OpenAI-kompatible Provider (deepseek/mistral/groq) nutzen denselben Code-Pfad
+     * wie OpenAI, nur mit eigenem Endpoint+Modell.
+     */
     private function getAllAiConfigs(int $wid): array
-    { $c=[]; foreach(['gemini','openai','anthropic'] as $s){try{$k=IntegrationKeyHelper::getKey($s,$wid);if(!empty($k))$c[]=['key'=>$k,'provider'=>$s];}catch(\RuntimeException $e){}} return $c; }
-    private function callAi(string $k,string $p,string $pr,int $mt=8000):?array{return $p==='gemini'?$this->callGemini($k,$pr,$mt):($p==='anthropic'?$this->callAnthropicArr($k,$pr,$mt):$this->callOpenAi($k,$pr,$mt));}
-    private function callAiSingle(string $k,string $p,string $pr,int $mt=4000):?array
-    { if($p==='gemini')$r=$this->callGeminiRaw($k,$pr,$mt);elseif($p==='anthropic')$r=$this->callAnthropicRaw($k,$pr,$mt);else $r=$this->callOpenAiRaw($k,$pr,$mt);
+    {
+        $defs = [
+            'gemini'    => ['type'=>'gemini'],
+            'openai'    => ['type'=>'openai',    'url'=>'https://api.openai.com/v1/chat/completions',     'model'=>'gpt-4o-mini'],
+            'deepseek'  => ['type'=>'openai',    'url'=>'https://api.deepseek.com/v1/chat/completions',   'model'=>'deepseek-chat'],
+            'mistral'   => ['type'=>'openai',    'url'=>'https://api.mistral.ai/v1/chat/completions',     'model'=>'mistral-small-latest'],
+            'groq'      => ['type'=>'openai',    'url'=>'https://api.groq.com/openai/v1/chat/completions','model'=>'llama-3.3-70b-versatile'],
+            'anthropic' => ['type'=>'anthropic'],
+        ];
+        $c=[];
+        foreach($defs as $slug=>$def){
+            try{ $k=IntegrationKeyHelper::getKey($slug,$wid); if(!empty($k)){$def['key']=$k;$def['slug']=$slug;$c[]=$def;}}
+            catch(\RuntimeException $e){}
+        }
+        return $c;
+    }
+    private function callAi(array $ai, string $pr, int $mt=8000): ?array {
+        return $ai['type']==='gemini' ? $this->callGemini($ai['key'],$pr,$mt)
+            : ($ai['type']==='anthropic' ? $this->callAnthropicArr($ai['key'],$pr,$mt)
+            : $this->callOpenAi($ai['key'],$ai['url'],$ai['model'],$ai['slug'],$pr,$mt));
+    }
+    private function callAiSingle(array $ai, string $pr, int $mt=4000): ?array
+    { if($ai['type']==='gemini') $r=$this->callGeminiRaw($ai['key'],$pr,$mt);
+      elseif($ai['type']==='anthropic') $r=$this->callAnthropicRaw($ai['key'],$pr,$mt);
+      else $r=$this->callOpenAiRaw($ai['key'],$ai['url'],$ai['model'],$ai['slug'],$pr,$mt);
       if(!$r)return null;
       $r=trim($r); if(str_starts_with($r,'```')){$r=preg_replace('/^```(?:json)?\s*|\s*```$/i','',$r);}
-      $d=json_decode($r,true); if(!is_array($d)){self::ae("{$p}: Antwort kein JSON: ".mb_substr($r,0,120));return null;} return $d; }
-    private function callOpenAi(string $k,string $pr,int $mt=8000):?array{$c=$this->callOpenAiRaw($k,$pr,$mt);return $c?$this->parseAiJson($c):null;}
-    private function callOpenAiRaw(string $k,string $pr,int $mt=8000):?string
-    { $ch=curl_init('https://api.openai.com/v1/chat/completions');
+      $d=json_decode($r,true); if(!is_array($d)){self::ae("{$ai['slug']}: kein JSON: ".mb_substr($r,0,120));return null;} return $d; }
+    private function callOpenAi(string $k,string $url,string $model,string $tag,string $pr,int $mt=8000):?array{$c=$this->callOpenAiRaw($k,$url,$model,$tag,$pr,$mt);return $c?$this->parseAiJson($c):null;}
+    private function callOpenAiRaw(string $k,string $url,string $model,string $tag,string $pr,int $mt=8000):?string
+    { $ch=curl_init($url);
       curl_setopt_array($ch,[CURLOPT_POST=>true,CURLOPT_HTTPHEADER=>['Content-Type: application/json','Authorization: Bearer '.$k],CURLOPT_RETURNTRANSFER=>true,CURLOPT_TIMEOUT=>90,
-        CURLOPT_POSTFIELDS=>json_encode(['model'=>'gpt-4o-mini','messages'=>[['role'=>'user','content'=>$pr]],'temperature'=>0.7,'max_tokens'=>$mt,'response_format'=>['type'=>'json_object']])]);
+        CURLOPT_POSTFIELDS=>json_encode(['model'=>$model,'messages'=>[['role'=>'user','content'=>$pr]],'temperature'=>0.7,'max_tokens'=>$mt,'response_format'=>['type'=>'json_object']])]);
       $r=curl_exec($ch); $err=curl_error($ch); $code=curl_getinfo($ch,CURLINFO_HTTP_CODE); curl_close($ch);
-      if($err){self::ae("openai curl: {$err}"); error_log("[AI] openai curl: {$err}"); return null;}
+      if($err){self::ae("{$tag} curl: {$err}"); error_log("[AI] {$tag} curl: {$err}"); return null;}
       $d=json_decode($r,true);
-      if($code>=400){$msg=$d['error']['message']??mb_substr($r,0,150); self::ae("openai HTTP {$code}: {$msg}"); error_log("[AI] openai HTTP {$code}: ".mb_substr($r,0,300)); return null;}
-      $c=$d['choices'][0]['message']['content']??null; if(!$c){self::ae("openai: keine content"); error_log("[AI] openai empty content: ".mb_substr($r,0,200));} return $c; }
+      if($code>=400){$msg=$d['error']['message']??mb_substr($r,0,150); self::ae("{$tag} HTTP {$code}: {$msg}"); error_log("[AI] {$tag} HTTP {$code}: ".mb_substr($r,0,300)); return null;}
+      $c=$d['choices'][0]['message']['content']??null; if(!$c){self::ae("{$tag}: keine content"); error_log("[AI] {$tag} empty content: ".mb_substr($r,0,200));} return $c; }
     private function callGemini(string $k,string $pr,int $mt=8000):?array{$c=$this->callGeminiRaw($k,$pr,$mt);return $c?$this->parseAiJson($c):null;}
     private function callGeminiRaw(string $k,string $pr,int $mt=8000):?string
     { $ch=curl_init('https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key='.urlencode($k));
