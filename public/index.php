@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Application Entry Point v3.10.0
+ * glulando.de — Application Entry Point v3.11.0
+ * v3.11.0: + HTML-Wartungsmodus für Marketing-Domain (glulando.de/www.glulando.de)
  * v3.10.0: + LazyCron Hook (register_shutdown_function) — Cron laeuft selbststaendig
  *           NACH Response-Ende ohne CloudPanel/externe Cron-Konfiguration.
  * v3.9.0: + /founders Pre-Launch Waitlist + /features/{slug} Detail-Pages
@@ -36,21 +37,14 @@ require_once __DIR__ . '/../vendor/autoload.php';
 
 // ══════════════════════════════════════════════════════════════════
 // v3.10: LAZY-CRON HOOK
-// Laeuft NACH Response-Ende. fastcgi_finish_request() schliesst die
-// HTTP-Connection sofort, dann wird LazyCronService::tickIfDue() aufgerufen.
-// User wartet nichts. Niemals den Hauptrequest beeinflussen.
 // ══════════════════════════════════════════════════════════════════
 register_shutdown_function(function() {
     try {
-        // Output-Buffer flushen + FastCGI-Connection schliessen damit der User
-        // seine Response bekommt bevor der Cron startet
         if (function_exists('fastcgi_finish_request')) {
             @fastcgi_finish_request();
         }
-        // Cron ticken (DB-Lock verhindert parallele Ausfuehrung)
         \Glulando\Services\LazyCronService::tickIfDue();
     } catch (\Throwable $e) {
-        // Niemals den Page-Load beeinflussen
         error_log('[LazyCron Hook] ' . $e->getMessage());
     }
 });
@@ -98,7 +92,7 @@ if (str_starts_with($requestPath, '/uploads/')) {
     http_response_code(404); exit;
 }
 
-// LEGAL PAGES
+// LEGAL PAGES (immer erreichbar — gesetzlich erforderlich)
 $legalMap = ['/legal/impressum'=>'legal-impressum.php','/legal/datenschutz'=>'legal-datenschutz.php','/legal/agb'=>'legal-agb.php'];
 if (isset($legalMap[$requestPath])) {
     require __DIR__ . '/views/' . $legalMap[$requestPath]; exit;
@@ -108,6 +102,26 @@ if (isset($legalMap[$requestPath])) {
 $host = strtolower($_SERVER['HTTP_HOST'] ?? '');
 $path = $requestPath;
 if (str_contains($host, ':')) { $host = explode(':', $host)[0]; }
+
+// ══════════════════════════════════════════════════════════════════
+// v3.11: HTML-WARTUNGSMODUS für Marketing-Domain
+// Nur glulando.de / www.glulando.de — Subdomains (app, community)
+// und API/Legal bleiben funktional. Toggle via platform_settings.
+// ══════════════════════════════════════════════════════════════════
+if (($host === 'glulando.de' || $host === 'www.glulando.de')
+    && !str_starts_with($path, '/api/')
+    && !str_starts_with($path, '/uploads/')) {
+    try {
+        $db = \Glulando\Core\Database::getInstance();
+        $m = $db->queryOne("SELECT `value` FROM platform_settings WHERE `key` = 'maintenance_mode'");
+        if ($m && $m->value === 'true') {
+            require __DIR__ . '/views/maintenance.php';
+            exit;
+        }
+    } catch (\Throwable $e) {
+        error_log('[Maintenance Check] ' . $e->getMessage());
+    }
+}
 
 if (($host === 'glulando.de' || $host === 'www.glulando.de') && str_starts_with($path, '/admin')) {
     header('Location: https://app.glulando.de' . $uri, true, 301); exit;
@@ -157,9 +171,7 @@ if (($host === 'glulando.de' || $host === 'www.glulando.de')
     header('Location: ' . $target, true, 302); exit;
 }
 
-// ══════════════════════════════════════════════════════════════════
-// v3.9: MARKETING-PAGES auf glulando.de (inkl. /founders + /features/{slug})
-// ══════════════════════════════════════════════════════════════════
+// MARKETING-PAGES auf glulando.de
 if ($host === 'glulando.de' || $host === 'www.glulando.de') {
     $marketingMap = [
         '/'         => 'home.php',
@@ -175,7 +187,6 @@ if ($host === 'glulando.de' || $host === 'www.glulando.de') {
         require __DIR__ . '/views/marketing/' . $marketingMap[$path];
         exit;
     }
-    // Feature-Detailseiten: /features/{slug}
     if (preg_match('#^/features/([a-z0-9][a-z0-9\-]{1,80})$#i', $path, $fMatch)) {
         header('Cache-Control: public, max-age=300, s-maxage=600');
         header('Vary: Accept-Encoding');
@@ -189,7 +200,7 @@ if ($host === 'glulando.de' || $host === 'www.glulando.de') {
 $tenant = new \Glulando\Middleware\TenantMiddleware();
 $tenant->handle($params);
 
-// Maintenance Mode
+// Maintenance Mode (API-JSON-Response)
 try {
     $db = \Glulando\Core\Database::getInstance();
     $maintenance = $db->queryOne("SELECT `value` FROM platform_settings WHERE `key` = 'maintenance_mode'");
