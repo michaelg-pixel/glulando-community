@@ -3,13 +3,15 @@
  * AiKeyResolver — Liest KI-API-Keys aus allen verfuegbaren Quellen
  * Reihenfolge: webapp_api_configs → webapp_api_integrations (verschluesselt) →
  *              Owner-Fallback (andere Webapps des Users) →
+ *              Platform-Fallback (SuperAdmin-geteilte Keys, share_with_tenant=1) →
  *              platform_settings → .env
+ * v1.4 — Platform-Fallback: SuperAdmin-geteilte Keys gelten plattformweit
+ *        fuer alle Communities, unabhaengig vom eingeloggten User.
+ *        Fixt 'Kein KI-Key' bei zweiter Community mit anderem Admin-Account.
  * v1.3 — Owner-Fallback: Wenn die Ziel-Webapp keine Keys hat, suche Keys
- *        aus anderen Webapps, auf die der eingeloggte User Zugriff hat
- *        (share_with_tenant=1). Fixt 'Leere Antwort von der KI' bei
- *        zweiter Community ohne eigene Keys.
+ *        aus anderen Webapps, auf die der eingeloggte User Zugriff hat.
  * v1.2 — + DeepSeek, Mistral, Groq Keys (OpenAI-API-kompatibel)
- * v1.1 — .env als finaler Fallback (GEMINI_API_KEY, OPENAI_API_KEY, CLAUDE_API_KEY, FAL_API_KEY)
+ * v1.1 — .env als finaler Fallback
  * v1.0 — 2026-03-06
  */
 
@@ -19,11 +21,6 @@ use Glulando\Core\Database;
 
 class AiKeyResolver
 {
-    /**
-     * Gibt ein Objekt mit allen verfuegbaren KI-Keys zurueck.
-     * Properties: fal_api_key, gemini_api_key, claude_api_key, openai_api_key,
-     *             deepseek_api_key, mistral_api_key, groq_api_key
-     */
     public static function resolve(int $webappId): object
     {
         $db = Database::getInstance();
@@ -66,13 +63,17 @@ class AiKeyResolver
         } catch (\Throwable $e) { /* legacy table — ignore */ }
 
         // 2) webapp_api_integrations (Direct-Lookup, verschluesselt)
-        self::loadFromIntegrations($db, $webappId, $slugMap, $result, false);
+        self::loadFromIntegrations($db, $webappId, $slugMap, $result, 'direct');
 
         // 2b) v1.3: Owner-Fallback fuer noch fehlende Keys
         $authUid = isset($GLOBALS['auth_user']->sub) ? (int)$GLOBALS['auth_user']->sub : 0;
-        $stillMissing = self::missingKeys($result, $allKeys);
-        if ($authUid > 0 && !empty($stillMissing)) {
-            self::loadFromIntegrations($db, $webappId, $slugMap, $result, true, $authUid);
+        if ($authUid > 0 && !empty(self::missingKeys($result, $allKeys))) {
+            self::loadFromIntegrations($db, $webappId, $slugMap, $result, 'owner', $authUid);
+        }
+
+        // 2c) v1.4: Platform-Fallback (SuperAdmin-geteilte Keys)
+        if (!empty(self::missingKeys($result, $allKeys))) {
+            self::loadFromIntegrations($db, $webappId, $slugMap, $result, 'platform');
         }
 
         // 3) platform_settings (SuperAdmin-Level Fallback)
@@ -124,15 +125,18 @@ class AiKeyResolver
     }
 
     /**
-     * Laedt Keys aus webapp_api_integrations.
-     * $ownerFallback=true: Suche ueber andere Webapps, auf die der User Zugriff hat
-     *                     (share_with_tenant=1).
+     * Mode: 'direct' | 'owner' | 'platform'
+     *  - direct:   Lookup auf Ziel-Webapp
+     *  - owner:    Andere Webapps des eingeloggten Users (share_with_tenant=1)
+     *  - platform: SuperAdmin-geteilte Keys (share_with_tenant=1, plattformweit)
      */
     private static function loadFromIntegrations(
         Database $db, int $webappId, array $slugMap, object $result,
-        bool $ownerFallback, int $authUid = 0
+        string $mode, int $authUid = 0
     ): void {
-        if ($ownerFallback) {
+        $providers = "'fal','gemini','anthropic','claude','openai','deepseek','mistral','groq'";
+
+        if ($mode === 'owner') {
             $rows = $db->query(
                 "SELECT i.api_key_enc, p.slug
                  FROM webapp_api_integrations i
@@ -140,7 +144,7 @@ class AiKeyResolver
                  JOIN webapps w_src ON w_src.id = i.webapp_id
                  WHERE i.active = 1 AND i.share_with_tenant = 1
                    AND w_src.status = 'active'
-                   AND p.slug IN ('fal','gemini','anthropic','claude','openai','deepseek','mistral','groq')
+                   AND p.slug IN ({$providers})
                    AND i.api_key_enc IS NOT NULL AND i.api_key_enc != ''
                    AND (
                         w_src.tenant_id = (SELECT tenant_id FROM users WHERE id = ?)
@@ -149,13 +153,28 @@ class AiKeyResolver
                  ORDER BY (i.webapp_id = ?) DESC, i.tested_at DESC",
                 [$authUid, $authUid, $webappId]
             );
+        } elseif ($mode === 'platform') {
+            $rows = $db->query(
+                "SELECT i.api_key_enc, p.slug
+                 FROM webapp_api_integrations i
+                 JOIN api_providers p ON p.id = i.provider_id
+                 JOIN webapps w_src ON w_src.id = i.webapp_id
+                 JOIN tenants t ON t.id = w_src.tenant_id
+                 JOIN users u ON u.id = t.owner_user_id
+                 WHERE i.active = 1 AND i.share_with_tenant = 1
+                   AND w_src.status = 'active'
+                   AND u.role = 'superadmin'
+                   AND p.slug IN ({$providers})
+                   AND i.api_key_enc IS NOT NULL AND i.api_key_enc != ''
+                 ORDER BY i.tested_at DESC, i.id ASC"
+            );
         } else {
             $rows = $db->query(
                 "SELECT i.api_key_enc, p.slug
                  FROM webapp_api_integrations i
                  JOIN api_providers p ON p.id = i.provider_id
                  WHERE i.webapp_id = ? AND i.active = 1
-                   AND p.slug IN ('fal','gemini','anthropic','claude','openai','deepseek','mistral','groq')
+                   AND p.slug IN ({$providers})
                    AND i.api_key_enc IS NOT NULL AND i.api_key_enc != ''",
                 [$webappId]
             );
