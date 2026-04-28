@@ -1,7 +1,10 @@
 <?php
 /**
- * glulando.de — PPTX Course Controller v2.7
- * v2.7: PDF-Upload — pdftoppm direkt, kein LibreOffice noetig, Bilder sofort da
+ * glulando.de — PPTX Course Controller v2.8
+ * v2.8: AI-Diagnostik — curl/HTTP-Errors werden geloggt UND an Frontend
+ *       zurueckgegeben, damit Quota/Auth/Wrapping-Issues sofort sichtbar.
+ *       + Markdown-Code-Fence-Stripping bei Anthropic-Antworten.
+ * v2.7: PDF-Upload — pdftoppm direkt, kein LibreOffice noetig.
  * v2.6: Background image generation via exec()
  */
 
@@ -15,6 +18,7 @@ use Glulando\Services\CourseBoxCoverService;
 class PptxCourseController
 {
     private Database $db;
+    private static ?string $lastAiError = null;
     public function __construct() { $this->db = Database::getInstance(); }
 
     public function upload(array $params = []): void
@@ -163,9 +167,14 @@ class PptxCourseController
         $prompt = "Du bist ein erfahrener Kurs-Dozent. Erstelle ein Voiceover-Script.\n\nKONTEXT: Folie {$slideNum}/{$totalSlides}\nTITEL: ".($slide->lesson_title?:'-')."\nMODUL: ".($slide->module_title?:'-')."\nINHALT:\n{$text}\n\nPOSITION: {$positionHint}\n\nREGELN:\n- Ca. {$wt} Woerter natuerlicher Sprechtext\n- Beispiele, Analogien, Praxistipps\n- Dozent-Stil, kein Stichpunkt-Vorlesen\n- Ton: {$tone}, Sprache: {$lang}\n- Kein Markdown, nur Fliesstext\n- NICHT mit 'Herzlich Willkommen' beginnen\n- Jede Folie einzigartiger Einstieg\n\nNUR JSON: {\"script\": \"...\"}";
         $configs = $this->getAllAiConfigs($wid);
         if (empty($configs)) { Response::error('Kein KI-API-Key konfiguriert.', 422); return; }
+        self::$lastAiError = null;
         $r = null;
         foreach ($configs as $ai) { $r = $this->callAiSingle($ai['key'], $ai['provider'], $prompt, max(2000, $wt*2)); if ($r && !empty($r['script'] ?? '')) break; }
-        if (!$r || empty($r['script'] ?? '')) { Response::error('Alle KI-Provider fehlgeschlagen.', 500); return; }
+        if (!$r || empty($r['script'] ?? '')) {
+            $diag = self::$lastAiError ? " | Diag: " . self::$lastAiError : '';
+            Response::error('Alle KI-Provider fehlgeschlagen.' . $diag, 502);
+            return;
+        }
         $script = $r['script']; $wc = str_word_count($script);
         $this->db->execute("UPDATE course_slides SET tts_script=?,status='scripted' WHERE id=?", [$script, $slide->id]);
         Response::success(['slide_number'=>$slideNum,'script'=>$script,'word_count'=>$wc], "Script Folie {$slideNum} ({$wc} W.).");
@@ -198,9 +207,9 @@ class PptxCourseController
       foreach($slides as $s){$st[]="Folie {$s->slide_number} (Titel: ".($s->lesson_title?:'-')."): ".($s->speaker_notes?:$s->lesson_title?:'Kein Text');}
       $prompt="Du bist ein Kurs-Dozent. {$n} Folien. ~{$tw} Woerter (~{$wps}/Folie). Ton: {$tone}, Sprache: {$lang}. Natuerlich, kein Markdown. WICHTIG: Nur Folie 1 darf eine Einleitung haben. Alle anderen steigen direkt ins Thema ein.\n\n".implode("\n\n",$st)."\n\nJSON-Array: [{\"slide_number\":1,\"script\":\"...\"}]";
       $configs=$this->getAllAiConfigs($wid); if(empty($configs)){Response::error('Kein KI-API-Key.',422);return;}
-      $scripts=null;
+      self::$lastAiError = null; $scripts=null;
       foreach($configs as $ai){$scripts=$this->callAi($ai['key'],$ai['provider'],$prompt,min(16000,max(8000,$tw*2)));if($scripts)break;}
-      if(!$scripts){Response::error('KI fehlgeschlagen.',500);return;}
+      if(!$scripts){$diag=self::$lastAiError?' | Diag: '.self::$lastAiError:'';Response::error('KI fehlgeschlagen.'.$diag,502);return;}
       $tg=0;foreach($scripts as $sc){$num=(int)($sc['slide_number']??0);$scr=$sc['script']??'';
         if($num>0&&$scr){$this->db->execute("UPDATE course_slides SET tts_script=?,status='scripted' WHERE job_id=? AND webapp_id=? AND slide_number=?",[$scr,$jobId,$wid,$num]);$tg+=str_word_count($scr);}}
       $updated=$this->db->query("SELECT * FROM course_slides WHERE job_id=? AND webapp_id=? ORDER BY slide_number ASC",[$jobId,$wid]);
@@ -295,26 +304,40 @@ class PptxCourseController
     private function callAi(string $k,string $p,string $pr,int $mt=8000):?array{return $p==='gemini'?$this->callGemini($k,$pr,$mt):($p==='anthropic'?$this->callAnthropicArr($k,$pr,$mt):$this->callOpenAi($k,$pr,$mt));}
     private function callAiSingle(string $k,string $p,string $pr,int $mt=4000):?array
     { if($p==='gemini')$r=$this->callGeminiRaw($k,$pr,$mt);elseif($p==='anthropic')$r=$this->callAnthropicRaw($k,$pr,$mt);else $r=$this->callOpenAiRaw($k,$pr,$mt);
-      if(!$r)return null;$d=json_decode($r,true);return is_array($d)?$d:null; }
+      if(!$r)return null;
+      $r=trim($r); if(str_starts_with($r,'```')){$r=preg_replace('/^```(?:json)?\s*|\s*```$/i','',$r);}
+      $d=json_decode($r,true); if(!is_array($d)){self::$lastAiError="{$p}: Antwort kein JSON: ".mb_substr($r,0,120);return null;} return $d; }
     private function callOpenAi(string $k,string $pr,int $mt=8000):?array{$c=$this->callOpenAiRaw($k,$pr,$mt);return $c?$this->parseAiJson($c):null;}
     private function callOpenAiRaw(string $k,string $pr,int $mt=8000):?string
     { $ch=curl_init('https://api.openai.com/v1/chat/completions');
       curl_setopt_array($ch,[CURLOPT_POST=>true,CURLOPT_HTTPHEADER=>['Content-Type: application/json','Authorization: Bearer '.$k],CURLOPT_RETURNTRANSFER=>true,CURLOPT_TIMEOUT=>90,
         CURLOPT_POSTFIELDS=>json_encode(['model'=>'gpt-4o-mini','messages'=>[['role'=>'user','content'=>$pr]],'temperature'=>0.7,'max_tokens'=>$mt,'response_format'=>['type'=>'json_object']])]);
-      $r=curl_exec($ch);$d=json_decode($r,true);return $d['choices'][0]['message']['content']??null; }
+      $r=curl_exec($ch); $err=curl_error($ch); $code=curl_getinfo($ch,CURLINFO_HTTP_CODE); curl_close($ch);
+      if($err){self::$lastAiError="openai curl: {$err}"; error_log("[AI] openai curl: {$err}"); return null;}
+      $d=json_decode($r,true);
+      if($code>=400){$msg=$d['error']['message']??mb_substr($r,0,150); self::$lastAiError="openai HTTP {$code}: {$msg}"; error_log("[AI] openai HTTP {$code}: ".mb_substr($r,0,300)); return null;}
+      $c=$d['choices'][0]['message']['content']??null; if(!$c){self::$lastAiError="openai: keine content"; error_log("[AI] openai empty content: ".mb_substr($r,0,200));} return $c; }
     private function callGemini(string $k,string $pr,int $mt=8000):?array{$c=$this->callGeminiRaw($k,$pr,$mt);return $c?$this->parseAiJson($c):null;}
     private function callGeminiRaw(string $k,string $pr,int $mt=8000):?string
     { $ch=curl_init('https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key='.urlencode($k));
       curl_setopt_array($ch,[CURLOPT_POST=>true,CURLOPT_HTTPHEADER=>['Content-Type: application/json'],CURLOPT_RETURNTRANSFER=>true,CURLOPT_TIMEOUT=>90,
         CURLOPT_POSTFIELDS=>json_encode(['contents'=>[['parts'=>[['text'=>$pr]]]],'generationConfig'=>['temperature'=>0.7,'maxOutputTokens'=>$mt,'responseMimeType'=>'application/json']])]);
-      $r=curl_exec($ch);$d=json_decode($r,true);return $d['candidates'][0]['content']['parts'][0]['text']??null; }
+      $r=curl_exec($ch); $err=curl_error($ch); $code=curl_getinfo($ch,CURLINFO_HTTP_CODE); curl_close($ch);
+      if($err){self::$lastAiError="gemini curl: {$err}"; error_log("[AI] gemini curl: {$err}"); return null;}
+      $d=json_decode($r,true);
+      if($code>=400){$msg=$d['error']['message']??mb_substr($r,0,150); self::$lastAiError="gemini HTTP {$code}: {$msg}"; error_log("[AI] gemini HTTP {$code}: ".mb_substr($r,0,300)); return null;}
+      $c=$d['candidates'][0]['content']['parts'][0]['text']??null; if(!$c){self::$lastAiError="gemini: keine content (".($d['promptFeedback']['blockReason']??'?').")"; error_log("[AI] gemini empty: ".mb_substr($r,0,200));} return $c; }
     private function callAnthropicArr(string $k,string $pr,int $mt=8000):?array{$c=$this->callAnthropicRaw($k,$pr,$mt);return $c?$this->parseAiJson($c):null;}
     private function callAnthropicRaw(string $k,string $pr,int $mt=4000):?string
     { $ch=curl_init('https://api.anthropic.com/v1/messages');
       curl_setopt_array($ch,[CURLOPT_POST=>true,CURLOPT_HTTPHEADER=>['Content-Type: application/json','x-api-key: '.$k,'anthropic-version: 2023-06-01'],CURLOPT_RETURNTRANSFER=>true,CURLOPT_TIMEOUT=>90,
         CURLOPT_POSTFIELDS=>json_encode(['model'=>'claude-haiku-4-5-20251001','max_tokens'=>min($mt,4096),'messages'=>[['role'=>'user','content'=>$pr]]])]);
-      $r=curl_exec($ch);$d=json_decode($r,true);return $d['content'][0]['text']??null; }
-    private function parseAiJson(string $c):?array{$p=json_decode($c,true);if(isset($p['scripts']))return $p['scripts'];if(isset($p['slides']))return $p['slides'];if(is_array($p)&&isset($p[0]))return $p;return null;}
+      $r=curl_exec($ch); $err=curl_error($ch); $code=curl_getinfo($ch,CURLINFO_HTTP_CODE); curl_close($ch);
+      if($err){self::$lastAiError="anthropic curl: {$err}"; error_log("[AI] anthropic curl: {$err}"); return null;}
+      $d=json_decode($r,true);
+      if($code>=400){$msg=$d['error']['message']??mb_substr($r,0,150); self::$lastAiError="anthropic HTTP {$code}: {$msg}"; error_log("[AI] anthropic HTTP {$code}: ".mb_substr($r,0,300)); return null;}
+      $c=$d['content'][0]['text']??null; if(!$c){self::$lastAiError="anthropic: keine content"; error_log("[AI] anthropic empty: ".mb_substr($r,0,200));} return $c; }
+    private function parseAiJson(string $c):?array{$c=trim($c); if(str_starts_with($c,'```')){$c=preg_replace('/^```(?:json)?\s*|\s*```$/i','',$c);} $p=json_decode($c,true);if(isset($p['scripts']))return $p['scripts'];if(isset($p['slides']))return $p['slides'];if(is_array($p)&&isset($p[0]))return $p;return null;}
     private function auth():object{$u=$GLOBALS['auth_user']??null;if(!$u){Response::error('Nicht autorisiert',401);exit;}return $u;}
     private function wid():int{$w=$GLOBALS['webapp_id']??0;if(!$w){Response::error('Keine WebApp.',404);exit;}return(int)$w;}
 }
