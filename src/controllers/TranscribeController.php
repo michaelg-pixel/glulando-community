@@ -1,16 +1,14 @@
 <?php
 /**
- * glulando.de — Transcribe Controller v3.4
+ * glulando.de — Transcribe Controller v3.5
+ * v3.5: ffmpeg sendet AccessKey-Header beim vz-CDN Host. Behebt HTTP 401
+ *       wenn Bunny Pull Zone nicht anonym durchlässt. iframe.mediadelivery
+ *       und video.mediadelivery bleiben header-frei (öffentliche Hosts).
  * v3.4: getBunnyConfig() nutzt IntegrationKeyHelper (Platform-Fallback).
- *       Customer-Communities ohne eigene Bunny-Integration koennen jetzt
- *       die SuperAdmin-Library nutzen. Behebt 'CDN-Hostname fehlt' bei
- *       maxe88 & anderen Tenants.
- * v3.3: Nutzt library-spezifischen CDN-Hostname aus config_json
- *       (vz-xxx.b-cdn.net), Token-Auth nur bei >50% 401/403
+ * v3.3: Library-spezifischer CDN-Hostname aus config_json
  * v3.2: stderr Capture, alle Resolutions aus Bunny API
  * v3.1: Sets rag_ingested=1 after RAG ingest
  * v3.0: Bunny.net URL-Handling
- * v2.0: Save transcript+VTT to course_videos + RAG ingest
  */
 
 namespace Glulando\Controllers;
@@ -169,7 +167,7 @@ class TranscribeController
             } else { $errors[] = "BunnyAPI:HTTP{$code}"; }
         }
 
-        // Hosts mit Priorität: library-CDN zuerst, dann Fallbacks
+        // Hosts mit Priorität: library-CDN zuerst (mit AccessKey), dann anonyme Fallbacks
         $hosts = [];
         if ($cdnHost) $hosts[] = $cdnHost;
         $hosts[] = 'iframe.mediadelivery.net';
@@ -178,9 +176,12 @@ class TranscribeController
         $failures401or403 = 0; $totalAttempts = 0;
 
         // 2. HLS + MP4 über alle Hosts / Resolutions
+        // v3.5: AccessKey-Header NUR für vz-CDN Host (Bunny eigene Pull Zone)
         foreach ($hosts as $host) {
+            $headers = ($host === $cdnHost && $bunnyKey) ? ['AccessKey' => $bunnyKey] : null;
+
             // HLS
-            $err = $this->extractViaFfmpeg($ffmpeg, "https://{$host}/{$guid}/playlist.m3u8", $tmpFile);
+            $err = $this->extractViaFfmpeg($ffmpeg, "https://{$host}/{$guid}/playlist.m3u8", $tmpFile, $headers);
             $totalAttempts++;
             if ($err === null) return null;
             if (stripos($err, '401') !== false || stripos($err, '403') !== false) $failures401or403++;
@@ -188,7 +189,7 @@ class TranscribeController
 
             // MP4
             foreach ($resolutions as $res) {
-                $err = $this->extractViaFfmpeg($ffmpeg, "https://{$host}/{$guid}/play_{$res}.mp4", $tmpFile);
+                $err = $this->extractViaFfmpeg($ffmpeg, "https://{$host}/{$guid}/play_{$res}.mp4", $tmpFile, $headers);
                 $totalAttempts++;
                 if ($err === null) return null;
                 if (stripos($err, '401') !== false || stripos($err, '403') !== false) $failures401or403++;
@@ -205,12 +206,27 @@ class TranscribeController
         return 'Bunny Download fehlgeschlagen. ' . $hint . $diag;
     }
 
-    private function extractViaFfmpeg(string $ffmpeg, string $inputUrl, string $outputMp3): ?string
+    /**
+     * v3.5: Optionale HTTP-Header für ffmpeg input (z.B. AccessKey für Bunny CDN)
+     */
+    private function extractViaFfmpeg(string $ffmpeg, string $inputUrl, string $outputMp3, ?array $headers = null): ?string
     {
         if (file_exists($outputMp3)) @unlink($outputMp3);
         $errFile = $outputMp3 . '.err';
-        $cmd = sprintf('%s -y -i %s -vn -acodec libmp3lame -q:a 5 -ar 16000 -ac 1 %s 2>%s',
-            escapeshellarg($ffmpeg), escapeshellarg($inputUrl), escapeshellarg($outputMp3), escapeshellarg($errFile));
+
+        $headersArg = '';
+        if ($headers) {
+            $hdrStr = '';
+            foreach ($headers as $k => $v) {
+                $hdrStr .= "{$k}: {$v}\r\n";
+            }
+            $headersArg = '-headers ' . escapeshellarg($hdrStr) . ' ';
+        }
+
+        $cmd = sprintf('%s -y %s-i %s -vn -acodec libmp3lame -q:a 5 -ar 16000 -ac 1 %s 2>%s',
+            escapeshellarg($ffmpeg), $headersArg, escapeshellarg($inputUrl),
+            escapeshellarg($outputMp3), escapeshellarg($errFile));
+
         $exitCode = 0; $outLines = [];
         exec($cmd . '; echo $?', $outLines, $exitCode);
         $exit = (int) trim(end($outLines) ?: '1');
@@ -274,7 +290,6 @@ class TranscribeController
     {
         $webappId = $GLOBALS['webapp_id'] ?? null;
         if ($webappId) {
-            // Eigene Webapp zuerst, dann Platform-Fallback (SuperAdmin shared)
             try {
                 $k = IntegrationKeyHelper::getKey('openai', (int)$webappId);
                 if (!empty($k)) return $k;
@@ -283,12 +298,7 @@ class TranscribeController
         return getenv('OPENAI_API_KEY') ?: null;
     }
 
-    /**
-     * v3.4: Nutzt IntegrationKeyHelper::getBunnyConfig() — bekommt automatisch
-     * Platform-Fallback (SuperAdmin-Bunny) fuer Customer-Communities.
-     *
-     * @return array{0:?string,1:?string,2:?string} [apiKey, cdnHostname, libraryId]
-     */
+    /** @return array{0:?string,1:?string,2:?string} [apiKey, cdnHostname, libraryId] */
     private function getBunnyConfig(): array
     {
         $webappId = $GLOBALS['webapp_id'] ?? null;
