@@ -1,25 +1,18 @@
 <?php
 /**
- * glulando.de — Pending Feature Purchase Resolver v1.1
+ * glulando.de — Pending Feature Purchase Resolver v1.2
  *
- * v1.1: + Sendet §356 Abs. 5 BGB rechtssichere Aktivierungsmail per
- *         PlatformPurchaseMailService nach jedem erfolgreichen Resolve.
- *         Mail enthaelt Feature, Bestellnummer, Aktivierungszeitpunkt,
- *         Login-Email und Widerrufsrecht-Hinweis.
- *       + lifetime_future_upgrades sendet KEINE Einzel-Mail (sonst
- *         Mail-Spam falls weitere Cohorts vorhanden); stattdessen einmalig
- *         Sammel-Mail mit "Lifetime aktiv".
+ * v1.2: + Plan-Kaeufe (feature_key='plan_<plan>_<billing>') werden erkannt
+ *         und fuehren ein Tenant-Plan-Upgrade durch (plan, plan_billing,
+ *         lifetime_granted_at, member_limit, monthly_price_eur,
+ *         + Sync der Feature-Flags aus plan_feature_defaults).
+ *         Sendet danach eine §356 Abs.5 BGB-konforme Aktivierungsmail.
+ *       + User-Lookup auf role IN ('admin','superadmin') eingeschraenkt
+ *         (verhindert dass Free-Members faelschlich getroffen werden).
  *
- * Wenn ein Kaeufer ein Feature via Digistore kauft, bevor er sich
- * bei Glulando registriert, wird der Kauf mit status='pending_signup'
- * und tenant_id=0, webapp_id=0 abgelegt.
+ * v1.1: + §356 Abs.5 BGB rechtssichere Aktivierungsmail.
  *
- * Diese Service-Klasse wird nach jedem erfolgreichen Admin-Signup
- * aufgerufen und ordnet offene Pending-Purchases dem neu registrierten
- * User zu.
- *
- * Aufruf: im AuthController::signupAdmin() am Ende, oder im
- * EmailVerify-Flow wenn der Account aktiviert wird.
+ * Aufruf: AuthController::signupAdmin() am Ende.
  */
 
 namespace Glulando\Services;
@@ -28,13 +21,11 @@ use Glulando\Core\Database;
 
 class PendingFeaturePurchaseResolver
 {
-    /**
-     * Pruefe und loese pending Purchases fuer eine Email ein.
-     * Returns: Anzahl der eingeloesten Purchases.
-     */
     public static function resolveForEmail(string $email): int
     {
-        $db = Database::getInstance();
+        $db    = Database::getInstance();
+        $email = strtolower(trim($email));
+        if ($email === '') return 0;
 
         $pendings = $db->query(
             "SELECT id, feature_key, digistore_order_id, digistore_product_id, amount_eur, raw_ipn_payload
@@ -44,9 +35,10 @@ class PendingFeaturePurchaseResolver
         );
         if (empty($pendings)) return 0;
 
-        // User + WebApp ermitteln
+        // v1.2: Nur Admin-/SuperAdmin-User koennen Pending-Kaeufe einloesen
         $user = $db->queryOne(
-            "SELECT id, tenant_id, email, first_name, last_name, active_webapp_id FROM users WHERE email = ? LIMIT 1",
+            "SELECT id, tenant_id, email, first_name, last_name, active_webapp_id
+             FROM users WHERE email = ? AND role IN ('admin','superadmin') LIMIT 1",
             [$email]
         );
         if (!$user) return 0;
@@ -67,7 +59,9 @@ class PendingFeaturePurchaseResolver
 
         foreach ($pendings as $p) {
             try {
-                // Purchase auf den User uebertragen
+                $featureKey = (string)$p->feature_key;
+
+                // Pending -> paid (User+Webapp zuordnen)
                 $db->execute(
                     "UPDATE feature_purchases
                      SET webapp_id = ?, tenant_id = ?, status = 'paid', pending_email = NULL
@@ -75,41 +69,154 @@ class PendingFeaturePurchaseResolver
                     [$webappId, (int)$user->tenant_id, $p->id]
                 );
 
-                // Feature-Flag aktivieren
-                if ($p->feature_key === 'lifetime_future_upgrades') {
+                // ─── v1.2: Plan-Kauf? Tenant-Plan-Upgrade ──────────────────
+                if (strpos($featureKey, 'plan_') === 0) {
+                    self::upgradePlan(
+                        $db,
+                        (int)$user->tenant_id,
+                        $webappId,
+                        $featureKey,
+                        (string)$p->digistore_order_id,
+                        (string)$p->digistore_product_id
+                    );
+                    self::sendPlanActivationMail(
+                        $mailer, $user, $featureKey,
+                        (string)$p->digistore_order_id,
+                        (float)($p->amount_eur ?? 0)
+                    );
+                    $resolved++;
+                    error_log("[PendingResolver] Plan eingeloest: {$featureKey} fuer User {$user->id} (Order {$p->digistore_order_id})");
+                    continue;
+                }
+
+                // ─── Feature-Kauf (wie v1.1) ───────────────────────────────
+                if ($featureKey === 'lifetime_future_upgrades') {
                     $service->grantLifetime((int)$user->tenant_id, $p->digistore_order_id);
                 } else {
                     $service->setFlag(
-                        $webappId,
-                        $p->feature_key,
-                        true,
-                        'digistore',
-                        (int)$user->id,
-                        $p->digistore_order_id
+                        $webappId, $featureKey, true, 'digistore',
+                        (int)$user->id, $p->digistore_order_id
                     );
                 }
 
-                // v1.1: §356-konforme Aktivierungsmail (mit Feature-Details aus platform_features)
                 $feature = $db->queryOne(
                     "SELECT feature_key, label, icon FROM platform_features WHERE feature_key = ? LIMIT 1",
-                    [$p->feature_key]
+                    [$featureKey]
                 );
                 if ($feature) {
                     $mailer->sendActivationConfirmed(
-                        $user,
-                        $feature,
+                        $user, $feature,
                         (string)$p->digistore_order_id,
                         (float)($p->amount_eur ?? 0)
                     );
                 }
 
                 $resolved++;
-                error_log("[PendingResolver] Eingeloest: {$p->feature_key} fuer User {$user->id} (Order: {$p->digistore_order_id})");
+                error_log("[PendingResolver] Feature eingeloest: {$featureKey} fuer User {$user->id}");
             } catch (\Throwable $e) {
-                error_log("[PendingResolver] Fehler fuer Purchase #{$p->id}: " . $e->getMessage());
+                error_log("[PendingResolver] Fehler #{$p->id}: " . $e->getMessage());
             }
         }
 
         return $resolved;
+    }
+
+    /**
+     * v1.2: Tenant-Plan auf den gekauften Plan upgraden + Feature-Flags syncen.
+     * featureKey: 'plan_<plan>_<billing>' (z.B. plan_pro_lifetime, plan_starter_monthly)
+     */
+    private static function upgradePlan(
+        Database $db,
+        int $tenantId,
+        int $webappId,
+        string $featureKey,
+        string $orderId,
+        string $productId
+    ): void {
+        $parts   = explode('_', $featureKey, 3); // ['plan','pro','lifetime']
+        $plan    = $parts[1] ?? 'starter';
+        $billing = $parts[2] ?? 'monthly';
+        if (!in_array($plan, ['starter', 'pro', 'business', 'enterprise'], true)) return;
+        if (!in_array($billing, ['monthly', 'yearly', 'lifetime'], true))         $billing = 'monthly';
+
+        // Synchron mit BillingController::$b2bPlans
+        $cfg = match ($plan) {
+            'enterprise' => ['limit' => 9999, 'price' => 199],
+            'business'   => ['limit' => 750,  'price' => 149],
+            'pro'        => ['limit' => 500,  'price' => 99],
+            default      => ['limit' => 250,  'price' => 69],
+        };
+
+        $isLifetime = ($billing === 'lifetime');
+        $sets = [
+            'plan = ?', 'plan_billing = ?', 'member_limit = ?', 'monthly_price_eur = ?',
+            'subscription_status = ?', 'status = ?', 'digistore_order_id = ?', 'digistore_product_id = ?',
+        ];
+        $params = [
+            $plan, $billing, $cfg['limit'], $isLifetime ? 0 : $cfg['price'],
+            'active', 'active', $orderId, $productId,
+        ];
+        if ($isLifetime) {
+            $sets[] = 'lifetime_granted_at = NOW()';
+            $sets[] = 'next_billing_date = NULL';
+        } else {
+            $sets[] = 'next_billing_date = DATE_ADD(NOW(), INTERVAL 30 DAY)';
+        }
+        $params[] = $tenantId;
+
+        $db->execute("UPDATE tenants SET " . implode(', ', $sets) . " WHERE id = ?", $params);
+
+        // WebApps des Tenants gleichziehen
+        $db->execute(
+            "UPDATE webapps SET billing_plan = ?, billing_type = ?, billing_price = ?
+             WHERE tenant_id = ?",
+            [$plan, $billing, $isLifetime ? 0 : $cfg['price'], $tenantId]
+        );
+
+        // Feature-Flags aus plan_feature_defaults syncen (UPSERT)
+        $defaults = $db->query(
+            "SELECT feature, enabled, `limit` FROM plan_feature_defaults WHERE plan = ?",
+            [$plan]
+        );
+        foreach ($defaults as $d) {
+            $db->execute(
+                "INSERT INTO feature_flags (webapp_id, feature, enabled, `limit`, source, activated_at)
+                 VALUES (?, ?, ?, ?, 'plan_purchase', NOW())
+                 ON DUPLICATE KEY UPDATE enabled = VALUES(enabled), `limit` = VALUES(`limit`),
+                                         source = 'plan_purchase'",
+                [$webappId, $d->feature, (int)$d->enabled, $d->limit]
+            );
+        }
+    }
+
+    /**
+     * v1.2: Sendet die §356-konforme Aktivierungsmail fuer Plan-Kaeufe.
+     */
+    private static function sendPlanActivationMail(
+        PlatformPurchaseMailService $mailer,
+        object $user,
+        string $featureKey,
+        string $orderId,
+        float $amount
+    ): void {
+        $parts   = explode('_', $featureKey, 3);
+        $plan    = $parts[1] ?? 'starter';
+        $billing = $parts[2] ?? 'monthly';
+
+        $names    = ['starter' => 'Starter', 'pro' => 'Pro', 'business' => 'Business', 'enterprise' => 'Enterprise'];
+        $billings = ['monthly' => 'Monatsplan', 'yearly' => 'Jahresplan', 'lifetime' => 'Lifetime'];
+        $icons    = [
+            'starter'    => "\u{2B50}",
+            'pro'        => "\u{1F680}",
+            'business'   => "\u{1F48E}",
+            'enterprise' => "\u{1F451}",
+        ];
+
+        $fakeFeature = (object)[
+            'feature_key' => $featureKey,
+            'label'       => trim('Glulando ' . ($names[$plan] ?? $plan) . ' ' . ($billings[$billing] ?? '')),
+            'icon'        => $icons[$plan] ?? "\u{2B50}",
+        ];
+        $mailer->sendActivationConfirmed($user, $fakeFeature, $orderId, $amount);
     }
 }
