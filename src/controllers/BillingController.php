@@ -1,22 +1,24 @@
 <?php
 /**
- * glulando.de — Billing Controller v2.7
+ * glulando.de — Billing Controller v2.8
+ * v2.8: handleDigistorePayment — Plan-Kaeufe gehen jetzt ueber Pending-Flow
+ *       (PendingPlanPurchaseHelper). Statt direkt einen Account anzulegen,
+ *       bekommt der Kaeufer eine Setup-Link-Mail mit /admin/signup-Link.
+ *       Fix fuer Bug: Free-Member ohne eigenen Tenant blieben sonst stumm
+ *       liegen (kein Mail, kein Pending-Eintrag, Signup blockiert mit
+ *       "Kein passender Kauf gefunden").
+ *       Bestehende Admin-/SuperAdmin-User mit eigenem Tenant gehen wie bisher
+ *       direkt in activatePlan() (kein Setup-Flow noetig).
+ *       Founders-Lifetime + Platform-Feature-Delegation unveraendert.
+ *
  * v2.7: handleDigistorePayment delegiert Platform-Feature-Kaeufe an
- *       PlatformDigistoreController::handleDelegated() (Option A).
- *       Feature-Produkte aus platform_features werden jetzt auch ueber
- *       den Haupt-Webhook https://glulando.de/api/v1/webhooks/digistore24
- *       automatisch freigeschaltet.
- * v2.6: + Founders Lifetime Deal Handling
- *       - handleDigistorePayment: prüft zuerst ob Produkt-ID = founders_deal_digistore_product_id
- *       - Wenn ja: launch_slots_sold automatisch hochzählen
- *       - Existing user → Tenant auf Pro umstellen + lifetime_granted_at = NOW()
- *       - Neuer user → kompletter Account mit Pro + Lifetime
- *       - Affiliate-Tracking bleibt erhalten
- * v2.5: deleteTransaction() — audit_log Eintrag loeschen; revenue() liefert id mit
- * v2.4: Preise auf aktuelles Abo-Modell (starter 69, pro 99, business 149, enterprise 199)
- * v2.3: revenue() — Transactions aus new_value JSON extrahieren, Lifetime Revenue aus Digistore-Payments, chart_30d
- * v2.2: + SpacePaymentService::dispatch fuer Space-Kaeufe via Stripe Webhook
- * v2.1: payout.paid Webhook
+ *       PlatformDigistoreController::handleDelegated().
+ * v2.6: + Founders Lifetime Deal Handling.
+ * v2.5: deleteTransaction() — audit_log Eintrag loeschen.
+ * v2.4: Preise auf aktuelles Abo-Modell.
+ * v2.3: revenue() — Lifetime Revenue + chart_30d.
+ * v2.2: + SpacePaymentService::dispatch fuer Space-Kaeufe.
+ * v2.1: payout.paid Webhook.
  */
 
 namespace Glulando\Controllers;
@@ -213,18 +215,28 @@ class BillingController
         Response::success(['message' => 'OK']);
     }
 
+    /**
+     * v2.8: Plan-Kaeufe gehen jetzt ueber Pending-Flow (Setup-Link-Mail an Kaeufer).
+     *   - Bestehender Admin-/SuperAdmin-User mit eigenem Tenant → direktes Plan-Upgrade.
+     *   - Sonst (neuer Kaeufer ODER Free-Member ohne eigenen Tenant) → Pending-Eintrag
+     *     + Setup-Link-Mail via PendingPlanPurchaseHelper.
+     * Founders + Platform-Features bleiben unveraendert.
+     */
     private function handleDigistorePayment(array $data): void
     {
-        $email=$data['email']??''; $productId=$data['product_id']??''; $orderId=$data['order_id']??''; $amount=(float)($data['billing_amount']??0);
-        if (empty($email)||empty($productId)) return;
+        $email     = strtolower(trim($data['email'] ?? ''));
+        $productId = (string)($data['product_id'] ?? '');
+        $orderId   = (string)($data['order_id']   ?? '');
+        $amount    = (float)($data['billing_amount'] ?? 0);
+        if ($email === '' || $productId === '') return;
 
-        // v2.6: Founders Lifetime Deal zuerst prüfen (hat kein Plan-Mapping)
+        // v2.6: Founders Lifetime Deal zuerst
         if ($this->isFoundersDealProduct($productId)) {
             $this->handleFoundersLifetimePurchase($data);
             return;
         }
 
-        // v2.7: Platform-Feature-Kauf — Delegation an PlatformDigistoreController
+        // v2.7: Platform-Feature-Kauf — Delegation
         try {
             $pfCtrl = new PlatformDigistoreController();
             if ($pfCtrl->isPlatformFeatureProduct($productId)) {
@@ -236,11 +248,38 @@ class BillingController
             error_log("[Billing] Feature-Delegation Fehler: " . $e->getMessage());
         }
 
-        $planInfo = $this->resolveProductPlan($productId); if (!$planInfo) { error_log("[Billing] Digistore: Unbekannte Product-ID '{$productId}'"); return; }
-        $user=$this->db->queryOne("SELECT * FROM users WHERE email=?",[$email]);
-        if ($user) { $tenant=$this->db->queryOne("SELECT * FROM tenants WHERE owner_user_id=?",[$user->id]); if ($tenant) $this->activatePlan($tenant->id,$planInfo,$orderId,$productId); }
-        else { $this->createCustomerFromPurchase($email,$data['address_first_name']??'',$data['address_last_name']??'',$planInfo,$orderId,$productId); }
-        if (!empty($data['affiliate'])) $this->trackAffiliateConversion($data['affiliate'],$orderId,$productId,$amount);
+        // Plan-Kauf
+        $planInfo = $this->resolveProductPlan($productId);
+        if (!$planInfo) {
+            error_log("[Billing] Digistore: Unbekannte Product-ID '{$productId}'");
+            return;
+        }
+
+        // v2.8: Tenant-Owner-Lookup (admin/superadmin mit eigenem Tenant)
+        $ownerRow = $this->db->queryOne(
+            "SELECT u.id AS user_id, t.id AS tenant_id
+             FROM users u
+             JOIN tenants t ON t.owner_user_id = u.id
+             WHERE u.email = ? AND u.role IN ('admin','superadmin')
+             LIMIT 1",
+            [$email]
+        );
+
+        if ($ownerRow) {
+            // Bestehender Tenant-Owner → direktes Plan-Upgrade
+            $this->activatePlan((int)$ownerRow->tenant_id, $planInfo, $orderId, $productId);
+            error_log("[Billing] Plan-Upgrade fuer Tenant {$ownerRow->tenant_id}: {$planInfo['plan']}/{$planInfo['billing']}");
+        } else {
+            // Neuer Kaeufer ODER Free-Member ohne eigenen Tenant → Pending + Setup-Link-Mail
+            \Glulando\Services\PendingPlanPurchaseHelper::logPending(
+                $email, $productId, $orderId, $amount, $data,
+                $planInfo['plan'], $planInfo['billing'] ?? 'monthly'
+            );
+        }
+
+        if (!empty($data['affiliate'])) {
+            $this->trackAffiliateConversion($data['affiliate'], $orderId, $productId, $amount);
+        }
     }
 
     private function handleDigistoreSubscriptionCreated(array $data): void
@@ -256,7 +295,6 @@ class BillingController
         $tenant=$this->db->queryOne("SELECT * FROM tenants WHERE owner_user_id=?",[$user->id]); if(!$tenant)return;
         $this->db->execute("UPDATE tenants SET status='suspended' WHERE id=?",[$tenant->id]);
 
-        // v2.6: Bei Founders-Refund den Slot-Counter wieder zurücksetzen
         if ($this->isFoundersDealProduct($productId)) {
             $current = $this->db->queryOne("SELECT `value` FROM platform_settings WHERE `key` = 'launch_slots_sold' LIMIT 1");
             $newSold = max(0, (int)($current->value ?? 0) - 1);
@@ -272,10 +310,6 @@ class BillingController
     // FOUNDERS LIFETIME DEAL (v2.6)
     // ═══════════════════════════════════════════════════
 
-    /**
-     * Prüft ob eine Digistore24-Produkt-ID zum aktiven Founders Deal gehört.
-     * Liest aus platform_settings die konfigurierte Produkt-ID + Enabled-Flag.
-     */
     private function isFoundersDealProduct(string $productId): bool
     {
         if (empty($productId)) return false;
@@ -287,12 +321,6 @@ class BillingController
         return ($enabled->value === 'true' || $enabled->value === '1');
     }
 
-    /**
-     * Verarbeitet einen Founders Lifetime Deal Kauf:
-     *  1) Slot-Counter erhöhen (launch_slots_sold +1)
-     *  2) Bestehenden User auf Pro + lifetime_granted_at umstellen, oder neuen Account anlegen
-     *  3) Audit-Log + Affiliate-Tracking
-     */
     private function handleFoundersLifetimePurchase(array $data): void
     {
         $email     = strtolower(trim($data['email'] ?? ''));
@@ -301,10 +329,8 @@ class BillingController
         $productId = $data['product_id'] ?? '';
         $orderId   = $data['order_id'] ?? '';
         $amount    = (float)($data['billing_amount'] ?? 0);
-
         if (empty($email)) { error_log('[Founders] Webhook ohne Email — abgebrochen.'); return; }
 
-        // 1) Slot-Counter erhöhen
         $current = $this->db->queryOne("SELECT `value` FROM platform_settings WHERE `key` = 'launch_slots_sold' LIMIT 1");
         $newSold = (int)($current->value ?? 0) + 1;
         $this->db->execute(
@@ -313,12 +339,10 @@ class BillingController
         );
         error_log("[Founders] Verkauf #{$newSold} — Order {$orderId}, Email {$email}");
 
-        // 2) User + Tenant handling
         $planConfig = $this->b2bPlans['pro'];
         $user = $this->db->queryOne("SELECT * FROM users WHERE email = ?", [$email]);
 
         if ($user) {
-            // Bestehender User: Tenant auf Pro + Lifetime umstellen
             $tenant = $this->db->queryOne("SELECT * FROM tenants WHERE owner_user_id = ?", [$user->id]);
             if ($tenant) {
                 $this->db->execute(
@@ -337,11 +361,9 @@ class BillingController
                 error_log("[Founders] User {$email} hat keinen Tenant — manueller Eingriff nötig.");
             }
         } else {
-            // Neuer Kunde: kompletten Account anlegen
             $this->createFoundersCustomer($email, $firstName, $lastName, $orderId, $productId);
         }
 
-        // 3) Audit + Affiliate
         $this->db->insert(
             "INSERT INTO audit_log (admin_user_id, action, entity_type, entity_id, new_value, ip_address)
              VALUES (0, 'founders_purchase', 'tenant', 0, ?, ?)",
@@ -354,10 +376,6 @@ class BillingController
         }
     }
 
-    /**
-     * Legt für einen Founders-Käufer einen kompletten Account an:
-     * Tenant (plan=pro, lifetime_granted_at) + User (admin) + WebApp + Feature-Flags + AI-Settings.
-     */
     private function createFoundersCustomer(string $email, string $firstName, string $lastName, string $orderId, string $productId): void
     {
         $fullName = trim("{$firstName} {$lastName}") ?: 'Founder';
@@ -491,7 +509,6 @@ class BillingController
         ]);
     }
 
-    // v2.5: Manuelles Loeschen einer Transaktion (audit_log Eintrag)
     public function deleteTransaction(array $params = []): void
     {
         $id = (int)($params['id'] ?? 0);
@@ -522,17 +539,6 @@ class BillingController
     }
 
     // ═══ HELPERS ═══
-    private function createCustomerFromPurchase(string $email,string $firstName,string $lastName,array $planInfo,string $orderId,string $productId): void
-    {
-        $fullName=trim("{$firstName} {$lastName}")?:'Neuer Kunde';$slug=strtolower(preg_replace('/[^a-z0-9]/','',($firstName.$lastName)))?:'webapp'.time();$plan=$planInfo['plan'];$planConfig=$this->b2bPlans[$plan]??$this->b2bPlans['starter'];
-        $tenantId=$this->db->insert("INSERT INTO tenants (name,subdomain,plan,plan_billing,member_limit,monthly_price_eur,status,subscription_status,digistore_order_id,digistore_product_id) VALUES (?,?,?,?,?,?,'active','active',?,?)",[$fullName,$slug,$plan,$planInfo['billing']??'monthly',$planConfig['limit'],$planConfig['price'],$orderId,$productId]);
-        $tempPassword=bin2hex(random_bytes(8));$userId=$this->db->insert("INSERT INTO users (tenant_id,email,password,name,first_name,last_name,role,status,created_at) VALUES (?,?,?,?,?,?,'admin','active',NOW())",[$tenantId,$email,password_hash($tempPassword,PASSWORD_ARGON2ID),$fullName,$firstName,$lastName]);
-        $this->db->execute("UPDATE tenants SET owner_user_id=? WHERE id=?",[$userId,$tenantId]);
-        $webappId=$this->db->insert("INSERT INTO webapps (tenant_id,name,subdomain,billing_plan,billing_type,billing_price,status) VALUES (?,?,?,?,?,?,'active')",[$tenantId,"{$firstName}'s Community",$slug,$plan,$planInfo['billing']??'monthly',$planConfig['price']]);
-        $this->syncFeatureFlags($webappId,$plan);$this->creditMonthlyAllowance($tenantId,$planConfig['credits']);
-        $this->db->execute("INSERT IGNORE INTO webapp_ai_settings (webapp_id) VALUES (?)",[$webappId]);
-    }
-
     private function activatePlan(int $tenantId,array $planInfo,string $orderId='',string $productId=''): void
     {
         $plan=$planInfo['plan'];$billing=$planInfo['billing']??'monthly';$planConfig=$this->b2bPlans[$plan]??$this->b2bPlans['starter'];
