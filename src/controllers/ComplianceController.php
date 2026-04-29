@@ -1,8 +1,17 @@
 <?php
 /**
- * glulando.de — Compliance Controller v1.2
+ * glulando.de — Compliance Controller v1.3
+ * v1.3: Multi-Tenant-Trennung der Legal-Seiten:
+ *       - adminLegalPages() liefert Plattform-Pages (webapp_id IS NULL)
+ *         NUR fuer die Haupt-WebApp glulando.de (webapp_id=1) zurueck.
+ *         Sub-Tenants sehen keine Plattform-Defaults mehr (Michaels Inhalte
+ *         duerften nicht als Fallback bei z.B. maxe88.glulando.de erscheinen).
+ *       - legalPage() (Public) faellt auf Plattform-Defaults nur fuer
+ *         webapp_id=1 zurueck. Sub-Tenants ohne eigene Seite -> 404.
+ *         WICHTIG: Falsche Pflichtangaben auf fremder Subdomain waeren
+ *         juristisch riskant (TMG §5, DSGVO Art.13).
+ *
  * v1.2: legalPage() checkt zuerst landing_pages (slug=legal-{type}, published)
- *       → Admin kann Legal-Seiten jetzt im Page Builder gestalten.
  * v1.1: + ai_disclosure als consent_type (EU AI Act Art. 50)
  * Block 16 (Phase 8): DSGVO-Compliance, Legal Pages, Cookie-Consent, Daten-Export/L\u{00f6}schung.
  */
@@ -16,6 +25,9 @@ class ComplianceController
 {
     private Database $db;
 
+    /** v1.3: Plattform-Default-Fallback gilt nur fuer diese WebApp-ID (Haupt-glulando.de). */
+    private const PLATFORM_WEBAPP_ID = 1;
+
     public function __construct()
     {
         $this->db = Database::getInstance();
@@ -27,7 +39,7 @@ class ComplianceController
         if (!in_array($type, $validTypes)) { Response::error('Ung\u{00fc}ltiger Seitentyp.', 404); return; }
         $webappId = $GLOBALS['webapp_id'] ?? null;
 
-        // v1.2: Priorität 1 — im Page Builder gestaltete Legal-Seite (landing_pages)
+        // Prio 1 — im Page Builder gestaltete Legal-Seite (landing_pages)
         if ($webappId) {
             $lp = $this->db->queryOne(
                 "SELECT title, body_html, updated_at FROM landing_pages
@@ -47,11 +59,27 @@ class ComplianceController
             }
         }
 
-        // Priorität 2 — eigener HTML-Text in legal_pages
+        // Prio 2 — eigener HTML-Text in legal_pages
         $page = null;
-        if ($webappId) { $result = $this->db->query("SELECT title, content, version, updated_at FROM legal_pages WHERE webapp_id = ? AND page_type = ? AND published = TRUE", [$webappId, $type]); if (!empty($result)) $page = $result[0]; }
-        // Priorität 3 — Plattform-Default
-        if (!$page) { $result = $this->db->query("SELECT title, content, version, updated_at FROM legal_pages WHERE webapp_id IS NULL AND page_type = ? AND published = TRUE", [$type]); if (!empty($result)) $page = $result[0]; }
+        if ($webappId) {
+            $result = $this->db->query(
+                "SELECT title, content, version, updated_at FROM legal_pages
+                 WHERE webapp_id = ? AND page_type = ? AND published = TRUE",
+                [$webappId, $type]
+            );
+            if (!empty($result)) $page = $result[0];
+        }
+
+        // v1.3: Prio 3 — Plattform-Default NUR fuer Haupt-WebApp glulando.de
+        if (!$page && (int)$webappId === self::PLATFORM_WEBAPP_ID) {
+            $result = $this->db->query(
+                "SELECT title, content, version, updated_at FROM legal_pages
+                 WHERE webapp_id IS NULL AND page_type = ? AND published = TRUE",
+                [$type]
+            );
+            if (!empty($result)) $page = $result[0];
+        }
+
         if (!$page) { Response::error('Seite nicht gefunden.', 404); return; }
         Response::success(['type' => $type, 'title' => $page->title, 'content' => $page->content, 'version' => $page->version, 'updated_at' => $page->updated_at]);
     }
@@ -159,11 +187,18 @@ class ComplianceController
 
     // === ADMIN ===
 
+    /**
+     * v1.3: platform_pages werden NUR fuer die Haupt-WebApp glulando.de
+     * (PLATFORM_WEBAPP_ID = 1) ausgeliefert. Sub-Tenants bekommen ein leeres
+     * Array — sie sollen ihre eigenen Legal-Seiten anlegen.
+     */
     public function adminLegalPages(): void
     {
-        $webappId = $GLOBALS['webapp_id'];
+        $webappId = (int)($GLOBALS['webapp_id'] ?? 0);
         $webappPages = $this->db->query("SELECT * FROM legal_pages WHERE webapp_id = ? ORDER BY page_type", [$webappId]);
-        $platformPages = $this->db->query("SELECT * FROM legal_pages WHERE webapp_id IS NULL ORDER BY page_type");
+        $platformPages = ($webappId === self::PLATFORM_WEBAPP_ID)
+            ? $this->db->query("SELECT * FROM legal_pages WHERE webapp_id IS NULL ORDER BY page_type")
+            : [];
         Response::success(['webapp_pages' => $webappPages, 'platform_pages' => $platformPages]);
     }
 
