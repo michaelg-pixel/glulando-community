@@ -1,15 +1,21 @@
 <?php
 /**
- * glulando.de — Integration Key Helper v1.3
+ * glulando.de — Integration Key Helper v1.4
+ * v1.4: + Platform-Fallback (SuperAdmin-geteilte Keys gelten plattformweit
+ *        fuer ALLE Tenants/Communities, sofern share_with_tenant = 1).
+ *        Loest 'Kein API-Key' bei Customer-Communities (z.B. maxe88),
+ *        wenn der SuperAdmin globale Keys gesetzt hat. Symmetrisch zu
+ *        Services\IntegrationKeyHelper v3.2. Betrifft getKey, getEndpoint,
+ *        getBunnyConfig, getKeySource.
  * v1.3: + Bunny.net als Platform-Provider (envFallbacks + getBunnyConfig)
- *       Foundation fuer Auto-Library-Provisioning (Phase 2).
  * v1.2: + Tenant-weites Sharing (share_with_tenant Flag)
  * v1.1: + getKeySafe() — gibt '' statt Exception zurueck
  *
  * Aufloesungs-Reihenfolge fuer API-Keys:
  *  1. Eigene WebApp-Integration (webapp_id = :webappId, active = 1)
  *  2. Geteilte Tenant-Integration (gleicher tenant_id, share_with_tenant = 1)
- *  3. .env-Fallback (Platform-Default)
+ *  3. Platform-Fallback (SuperAdmin-Webapp, share_with_tenant = 1) [v1.4]
+ *  4. .env-Fallback (Platform-Default)
  */
 
 namespace Glulando\Helpers;
@@ -85,19 +91,10 @@ class IntegrationKeyHelper
 
     /**
      * v1.3: Bunny-spezifische Config-Aufloesung.
+     * v1.4: + Platform-Fallback (SuperAdmin-Bunny gilt fuer ALLE Communities).
      *
-     * Returns:
-     *  [
-     *    'library_api_key' => '...', // Stream Library API Key (zum Upload/Stream-API)
-     *    'account_api_key' => '...', // Account API Key (zum Library-Provisioning)
-     *    'library_id'      => '...', // Numerische Library-ID
-     *    'cdn_hostname'    => '...', // z.B. vz-xxxx.b-cdn.net
-     *    'source'          => 'webapp' | 'tenant' | 'platform',
-     *    'configured'      => bool,
-     *  ]
-     *
-     * Account API Key kommt IMMER aus .env (Platform-only — Customers sehen ihn nicht).
-     * Library-Credentials: WebApp own > Tenant shared > Platform-Default.
+     * Account API Key kommt IMMER aus .env (Platform-only).
+     * Library-Credentials: WebApp own > Tenant shared > Platform (SuperAdmin) > .env-Default.
      */
     public static function getBunnyConfig(int $webappId): array
     {
@@ -117,7 +114,7 @@ class IntegrationKeyHelper
             return self::buildBunnyResult($own, $accountKey, 'webapp');
         }
 
-        // 2. Tenant-Sharing (z.B. Michaels Master-Bunny mit anderen seiner Communities)
+        // 2. Tenant-Sharing (gleicher tenant_id, share_with_tenant = 1)
         $shared = $db->queryOne(
             "SELECT wai.api_key_enc, wai.config_json
              FROM webapp_api_integrations wai
@@ -135,7 +132,26 @@ class IntegrationKeyHelper
             return self::buildBunnyResult($shared, $accountKey, 'tenant');
         }
 
-        // 3. Platform-Default aus .env (fuer alle Customer-Communities)
+        // 3. v1.4: Platform-Fallback — SuperAdmin-geteiltes Bunny gilt plattformweit
+        $platform = $db->queryOne(
+            "SELECT wai.api_key_enc, wai.config_json
+             FROM webapp_api_integrations wai
+             JOIN api_providers ap ON ap.id = wai.provider_id
+             JOIN webapps w_src ON w_src.id = wai.webapp_id
+             JOIN tenants t ON t.id = w_src.tenant_id
+             JOIN users u ON u.id = t.owner_user_id
+             WHERE ap.slug = 'bunny'
+               AND wai.share_with_tenant = 1
+               AND wai.active = 1
+               AND w_src.status = 'active'
+               AND u.role = 'superadmin'
+             ORDER BY wai.tested_at DESC, wai.id ASC LIMIT 1"
+        );
+        if ($platform && !empty($platform->api_key_enc)) {
+            return self::buildBunnyResult($platform, $accountKey, 'platform');
+        }
+
+        // 4. .env Fallback (Platform-Default)
         $envLibKey  = (string)(getenv('BUNNY_STREAM_API_KEY') ?: '');
         $envLibId   = (string)(getenv('BUNNY_LIBRARY_ID') ?: '');
         $envCdnHost = (string)(getenv('BUNNY_CDN_HOSTNAME') ?: '');
@@ -145,14 +161,11 @@ class IntegrationKeyHelper
             'account_api_key' => $accountKey,
             'library_id'      => $envLibId,
             'cdn_hostname'    => $envCdnHost,
-            'source'          => 'platform',
+            'source'          => 'env',
             'configured'      => $envLibKey !== '' && $envLibId !== '',
         ];
     }
 
-    /**
-     * Hilfsmethode — entschluesselt Bunny-Integration und baut Result-Array.
-     */
     private static function buildBunnyResult(object $integration, string $accountKey, string $source): array
     {
         $libKey = '';
@@ -181,7 +194,7 @@ class IntegrationKeyHelper
     }
 
     /**
-     * Quelle des Keys (fuer UI). Returns: 'webapp' | 'tenant' | 'env' | 'none'
+     * Quelle des Keys (fuer UI). Returns: 'webapp' | 'tenant' | 'platform' | 'env' | 'none'
      */
     public static function getKeySource(string $providerSlug, int $webappId): string
     {
@@ -212,6 +225,24 @@ class IntegrationKeyHelper
         );
         if ($shared) return 'tenant';
 
+        // v1.4: Platform-Fallback
+        $platform = $db->queryOne(
+            "SELECT 1 FROM webapp_api_integrations wai
+             JOIN api_providers ap ON ap.id = wai.provider_id
+             JOIN webapps w_src ON w_src.id = wai.webapp_id
+             JOIN tenants t ON t.id = w_src.tenant_id
+             JOIN users u ON u.id = t.owner_user_id
+             WHERE ap.slug = ?
+               AND wai.share_with_tenant = 1
+               AND wai.active = 1
+               AND wai.api_key_enc IS NOT NULL
+               AND w_src.status = 'active'
+               AND u.role = 'superadmin'
+             LIMIT 1",
+            [$providerSlug]
+        );
+        if ($platform) return 'platform';
+
         $envVar = self::$envFallbacks[$providerSlug]['key'] ?? null;
         if ($envVar && getenv($envVar)) return 'env';
 
@@ -227,6 +258,7 @@ class IntegrationKeyHelper
 
         $db = Database::getInstance();
 
+        // 1. Eigene WebApp-Integration
         $own = $db->queryOne(
             "SELECT wai.api_key_enc, wai.api_endpoint, wai.active
              FROM webapp_api_integrations wai
@@ -239,6 +271,7 @@ class IntegrationKeyHelper
             return self::$cache[$cacheKey] = $own;
         }
 
+        // 2. Tenant-Sharing (gleicher Tenant)
         $shared = $db->queryOne(
             "SELECT wai.api_key_enc, wai.api_endpoint, wai.active
              FROM webapp_api_integrations wai
@@ -253,8 +286,28 @@ class IntegrationKeyHelper
              LIMIT 1",
             [$webappId, $providerSlug]
         );
+        if ($shared && !empty($shared->api_key_enc)) {
+            return self::$cache[$cacheKey] = $shared;
+        }
 
-        return self::$cache[$cacheKey] = ($shared ?: null);
+        // 3. v1.4: Platform-Fallback — SuperAdmin-geteilte Keys gelten plattformweit
+        $platform = $db->queryOne(
+            "SELECT wai.api_key_enc, wai.api_endpoint, wai.active
+             FROM webapp_api_integrations wai
+             JOIN api_providers ap ON ap.id = wai.provider_id
+             JOIN webapps w_src ON w_src.id = wai.webapp_id
+             JOIN tenants t ON t.id = w_src.tenant_id
+             JOIN users u ON u.id = t.owner_user_id
+             WHERE ap.slug = ?
+               AND wai.share_with_tenant = 1
+               AND wai.active = 1
+               AND w_src.status = 'active'
+               AND u.role = 'superadmin'
+             ORDER BY wai.tested_at DESC, wai.id ASC LIMIT 1",
+            [$providerSlug]
+        );
+
+        return self::$cache[$cacheKey] = ($platform ?: null);
     }
 
     public static function clearCache(): void { self::$cache = []; }
