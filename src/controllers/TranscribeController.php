@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — Transcribe Controller v3.3
+ * glulando.de — Transcribe Controller v3.4
+ * v3.4: getBunnyConfig() nutzt IntegrationKeyHelper (Platform-Fallback).
+ *       Customer-Communities ohne eigene Bunny-Integration koennen jetzt
+ *       die SuperAdmin-Library nutzen. Behebt 'CDN-Hostname fehlt' bei
+ *       maxe88 & anderen Tenants.
  * v3.3: Nutzt library-spezifischen CDN-Hostname aus config_json
  *       (vz-xxx.b-cdn.net), Token-Auth nur bei >50% 401/403
  * v3.2: stderr Capture, alle Resolutions aus Bunny API
@@ -13,6 +17,7 @@ namespace Glulando\Controllers;
 
 use Glulando\Core\Database;
 use Glulando\Core\Response;
+use Glulando\Helpers\IntegrationKeyHelper;
 use Glulando\Services\EncryptionService;
 use Glulando\Services\RagService;
 
@@ -269,30 +274,32 @@ class TranscribeController
     {
         $webappId = $GLOBALS['webapp_id'] ?? null;
         if ($webappId) {
-            $row = $this->db->queryOne("SELECT wai.api_key_enc FROM webapp_api_integrations wai JOIN api_providers ap ON ap.id = wai.provider_id WHERE wai.webapp_id = ? AND ap.slug = 'openai' AND wai.active = 1 LIMIT 1", [$webappId]);
-            if ($row && !empty($row->api_key_enc)) { try { $k = EncryptionService::getInstance()->decryptSafe($row->api_key_enc); if ($k) return $k; } catch (\Exception $e) {} }
+            // Eigene Webapp zuerst, dann Platform-Fallback (SuperAdmin shared)
+            try {
+                $k = IntegrationKeyHelper::getKey('openai', (int)$webappId);
+                if (!empty($k)) return $k;
+            } catch (\RuntimeException $e) { /* fall through */ }
         }
         return getenv('OPENAI_API_KEY') ?: null;
     }
 
-    /** @return array{0:?string,1:?string,2:?string} [apiKey, cdnHostname, libraryId] */
+    /**
+     * v3.4: Nutzt IntegrationKeyHelper::getBunnyConfig() — bekommt automatisch
+     * Platform-Fallback (SuperAdmin-Bunny) fuer Customer-Communities.
+     *
+     * @return array{0:?string,1:?string,2:?string} [apiKey, cdnHostname, libraryId]
+     */
     private function getBunnyConfig(): array
     {
         $webappId = $GLOBALS['webapp_id'] ?? null;
         if ($webappId) {
-            $row = $this->db->queryOne(
-                "SELECT wai.api_key_enc, wai.config_json FROM webapp_api_integrations wai
-                 JOIN api_providers ap ON ap.id = wai.provider_id
-                 WHERE wai.webapp_id = ? AND ap.slug = 'bunny' AND wai.active = 1 LIMIT 1",
-                [$webappId]
-            );
-            if ($row) {
-                $key = null;
-                if (!empty($row->api_key_enc)) {
-                    try { $key = EncryptionService::getInstance()->decryptSafe($row->api_key_enc); } catch (\Exception $e) {}
-                }
-                $cfg = is_string($row->config_json ?? null) ? (json_decode($row->config_json, true) ?: []) : ((array)($row->config_json ?? []));
-                return [$key, $cfg['cdn_hostname'] ?? null, isset($cfg['library_id']) ? (string)$cfg['library_id'] : null];
+            $cfg = IntegrationKeyHelper::getBunnyConfig((int)$webappId);
+            if (!empty($cfg['library_api_key']) && !empty($cfg['library_id'])) {
+                return [
+                    $cfg['library_api_key'],
+                    $cfg['cdn_hostname'] ?: null,
+                    (string)$cfg['library_id'],
+                ];
             }
         }
         return [getenv('BUNNY_API_KEY') ?: null, null, null];
