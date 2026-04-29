@@ -1,5 +1,11 @@
 /**
- * admin-tutorial-video-all-pages-patch.js v2.1
+ * admin-tutorial-video-all-pages-patch.js v2.2
+ * v2.2: FIX Banner fehlt manchmal bei Navigation (Refresh erforderlich).
+ *       Ursache: MutationObserver war an altem #page-content gebunden,
+ *       der bei Route-Wechsel ersetzt wurde -> Observer tot.
+ *       + Router.resolve-Hook re-attached Observer + staffelt tryInject
+ *         (50/300/800/1500ms) nach jedem Routing.
+ *       + startObserver() ist idempotent ueber dataset-Flag.
  * v2.1: State-Watcher (wartet auf State.user statt nur Retry-Timeout),
  *       laengerer Retry-Loop (20x = 12s), route-change triggert Re-Inject
  *       wenn Banner beim Page-Re-Render verloren ging.
@@ -97,6 +103,9 @@
     }
 
     // Strategie 1: MutationObserver auf #page-content (feuert bei jedem Content-Change)
+    // Idempotent ueber dataset-Flag - kann mehrfach aufgerufen werden,
+    // attached aber nur einmal pro DOM-Element. Bei Re-Render mit neuem
+    // #page-content wird auf dem neuen Element neu attached.
     function startObserver() {
         const target = document.getElementById('page-content');
         if (!target) {
@@ -107,24 +116,22 @@
         target.dataset.tvObserverAttached = '1';
 
         const obs = new MutationObserver(() => {
-            // Debounce: Mehrere Aenderungen pro Render - einmal pro 250ms ist genug
             clearTimeout(target._tvDebounce);
             target._tvDebounce = setTimeout(() => tryInject('observer'), 250);
         });
         obs.observe(target, { childList: true, subtree: false });
 
-        // Sofort einmal versuchen, falls Content schon da ist
         tryInject('initial');
     }
 
     // Strategie 2: popstate (Back-Button)
     function hookNavigation() {
         window.addEventListener('popstate', () => {
-            setTimeout(() => tryInject('popstate'), 300);
+            triggerForRoute('popstate');
         });
     }
 
-    // Strategie 3: Retry-Loop (12s statt 6s - manche Pages rendern nach mehreren API-Calls)
+    // Strategie 3: Retry-Loop (12s - manche Pages rendern nach mehreren API-Calls)
     function retryLoop() {
         let tries = 0;
         const iv = setInterval(() => {
@@ -134,9 +141,7 @@
         }, 600);
     }
 
-    // Strategie 4: State-Watcher (neu in v2.1)
-    // Wartet explizit bis State.user verfuegbar ist (z.B. nach Hard-Load mit Token-Auth).
-    // Triggert dann sofort eine Injection - unabhaengig vom Retry-Loop-Timing.
+    // Strategie 4: State-Watcher
     function waitForState() {
         if (isAdminContext()) {
             setTimeout(() => tryInject('state-ready'), 100);
@@ -154,12 +159,42 @@
         }, 500);
     }
 
+    // v2.2: Nach jedem Routing -> Observer re-attachen + gestaffelt versuchen
+    function triggerForRoute(source) {
+        // Mehrere Versuche, falls Page asynchron rendert (API-Calls)
+        [50, 300, 800, 1500].forEach(function (delay) {
+            setTimeout(function () {
+                startObserver();
+                tryInject(source + '-' + delay);
+            }, delay);
+        });
+    }
+
+    // Strategie 5 (v2.2): Router.resolve-Hook
+    function hookRouter() {
+        if (typeof Router === 'undefined' || !Router.resolve) {
+            setTimeout(hookRouter, 250);
+            return;
+        }
+        if (Router._tvBannerHooked) return;
+        Router._tvBannerHooked = true;
+
+        const baseResolve = Router.resolve.bind(Router);
+        Router.resolve = async function () {
+            await baseResolve();
+            triggerForRoute('router-resolve');
+        };
+    }
+
     function boot() {
         startObserver();
         hookNavigation();
         waitForState();
         retryLoop();
-        window.__tvBannerPatchLoaded = '2.1';
+        // v2.2: Router-Hook mit kleiner Verzoegerung, damit andere Patches
+        // (z.B. admin-feature-gate-fix) zuerst ihren Wrapper setzen koennen.
+        setTimeout(hookRouter, 800);
+        window.__tvBannerPatchLoaded = '2.2';
     }
 
     if (document.readyState === 'loading') {
