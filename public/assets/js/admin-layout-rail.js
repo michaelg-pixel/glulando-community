@@ -1,5 +1,10 @@
 /**
- * admin-layout-rail.js v1.9
+ * admin-layout-rail.js v2.0
+ * v2.0: FIX Layout-Sprung beim Routing zwischen Admin-Unterseiten.
+ *       forceLight() + injectCSS() laufen jetzt VOR await _o(),
+ *       damit die neu gerenderte Page sofort mit korrektem Layout
+ *       erscheint (kein Flash mit Standard-Sidebar + margin-left).
+ *       setTimeout 30ms entfernt -> Rail wird synchron nach Resolve gesetzt.
  * v1.9: + window.AdminRail = { inject, remove, update } global API
  *       (wird von admin-feature-gate-fix.js aufgerufen wenn baseResolve bypassed)
  * v1.8: + /admin/legal Rechtliches-Eintrag (Shield-Icon) vor Einstellungen
@@ -161,14 +166,26 @@ function updateActive(){
  });
 }
 
+// v2.0: Pre-resolve Layout-Setup verhindert Flash/Sprung beim Navigieren.
+// Standard-Sidebar wird ausgeblendet & main-content margin-left:0 BEVOR
+// die neue Page rendert -> kein "Springen von links in die Mitte".
 function hook(){
  if(typeof Router==='undefined')return false;
  if(Router._railHooked)return true;
  Router._railHooked=true;
  var _o=Router.resolve.bind(Router);
  Router.resolve=async function(){
+  // PRE: Layout-Klassen vorab setzen, damit neue Page direkt korrekt rendert
+  if(isA()){
+   try{
+    if(!State.user || (State.user.role==='admin' || State.user.role==='superadmin')){
+     forceLight();injectCSS();
+    }
+   }catch(e){}
+  }
   await _o();
-  setTimeout(function(){if(isA())injectRail();else removeRail();},30);
+  // POST: Rail synchron einfuegen (kein setTimeout -> kein Flash)
+  if(isA())injectRail();else removeRail();
  };
  return true;
 }
