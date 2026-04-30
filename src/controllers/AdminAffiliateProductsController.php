@@ -1,14 +1,19 @@
 <?php
 /**
- * glulando.de — Admin Affiliate Products Controller v1.1 (LITE Phase 3.1)
- * v1.1: + AffiliateAiEnricher — KI fuellt Pitch-Hint + verbessert Beschreibung
+ * glulando.de — Admin Affiliate Products Controller v1.2 (LITE Phase 3.2)
+ * v1.2: getTenantDs24Id() Fallback-Kette: tenants.ds24_affiliate_id
+ *       -> webapp_api_configs.digistore_vendor_id (DS24-API hinterlegt)
+ *       -> users.referral_digistore_id (Owner-User)
+ *       Verhindert "Keine DS24-Affiliate-ID hinterlegt"-Fehler wenn die ID
+ *       aus historischen Gruenden nur in der Integrations-Tabelle steht.
+ * v1.1: + AffiliateAiEnricher
  * v1.0: REST-CRUD + Promolink-Auto-Fetch
  *
  * Endpoints:
  *   POST   /preview     Promolink → Live-Preview (OG-Fetch + KI-Anreicherung)
  *   GET    /            Liste
  *   POST   /            Speichern
- *   PATCH  /{id}        Update (Pitch/Priority/Active)
+ *   PATCH  /{id}        Update
  *   DELETE /{id}        Loeschen
  */
 
@@ -47,17 +52,14 @@ class AdminAffiliateProductsController
             Response::error('Sales-Page konnte nicht geladen werden — bitte Daten manuell eingeben', 502);
         }
 
-        // KI-Anreicherung: Pitch-Hint generieren + Beschreibung optimieren
         $wid = (int)($GLOBALS['webapp_id'] ?? 0);
         if ($wid > 0) {
             $data = $this->enricher->enrich($data, $wid);
-            // Wenn KI eine bessere Beschreibung geliefert hat → uebernehmen
             if (!empty($data['description_improved'])) {
                 $data['description'] = $data['description_improved'];
             }
         }
 
-        // Tenant-DS24-ID gegen Promolink-Affiliate-ID checken (warnen wenn unterschiedlich)
         $tenantDs24 = $this->getTenantDs24Id();
         $warning = null;
         if ($tenantDs24 && !empty($data['affiliate_id']) && strcasecmp($tenantDs24, $data['affiliate_id']) !== 0) {
@@ -66,7 +68,6 @@ class AdminAffiliateProductsController
             $data['promolink_url'] = Ds24SalesPageFetcher::buildPromolink($data['product_id'], $tenantDs24);
         }
 
-        // Doppel-Check: Produkt schon im Catalog?
         $existing = null;
         if ($wid > 0) {
             $existing = $this->db->queryOne(
@@ -123,7 +124,6 @@ class AdminAffiliateProductsController
         $tenantDs24 = $this->getTenantDs24Id();
         if (!$tenantDs24) Response::error('Keine DS24-Affiliate-ID hinterlegt — bitte in Einstellungen ergaenzen', 422);
 
-        // Duplikat-Check
         $existing = $this->db->queryOne(
             "SELECT id FROM product_catalog WHERE webapp_id = ? AND source = 'digistore24' AND ref_digistore_product_id = ?",
             [$wid, $productId]
@@ -147,7 +147,7 @@ class AdminAffiliateProductsController
     {
         $wid = (int)($GLOBALS['webapp_id'] ?? 0);
         $id  = (int)($params['id'] ?? 0);
-        if ($wid <= 0 || $id <= 0) Response::error('Ung&#xFC;ltige Anfrage', 400);
+        if ($wid <= 0 || $id <= 0) Response::error('Ungueltige Anfrage', 400);
 
         $row = $this->db->queryOne(
             "SELECT id FROM product_catalog WHERE id = ? AND webapp_id = ? AND source = 'digistore24'",
@@ -167,7 +167,7 @@ class AdminAffiliateProductsController
             if ($k === 'commission_percent') $v = (float)$v;
             $vals[] = $v;
         }
-        if (!$set) Response::error('Keine A&#xCC;nderungen', 422);
+        if (!$set) Response::error('Keine Aenderungen', 422);
         $vals[] = $id;
         $this->db->execute("UPDATE product_catalog SET " . implode(', ', $set) . " WHERE id = ?", $vals);
         Response::success(null, 'Aktualisiert');
@@ -177,7 +177,7 @@ class AdminAffiliateProductsController
     {
         $wid = (int)($GLOBALS['webapp_id'] ?? 0);
         $id  = (int)($params['id'] ?? 0);
-        if ($wid <= 0 || $id <= 0) Response::error('Ung&#xFC;ltige Anfrage', 400);
+        if ($wid <= 0 || $id <= 0) Response::error('Ungueltige Anfrage', 400);
         $this->db->execute(
             "DELETE FROM product_catalog WHERE id = ? AND webapp_id = ? AND source = 'digistore24'",
             [$id, $wid]
@@ -185,16 +185,48 @@ class AdminAffiliateProductsController
         Response::success(null, 'Geloescht');
     }
 
+    /**
+     * Liefert die DS24-Affiliate-ID des aktuellen Tenants.
+     * Fallback-Kette (v1.2):
+     *   1. tenants.ds24_affiliate_id (primaer, vom Admin via /admin/referral-Setup-Card gepflegt)
+     *   2. webapp_api_configs.digistore_vendor_id (DS24-API-Integration unter Settings/Payment)
+     *   3. users.referral_digistore_id des Tenant-Owners
+     */
     private function getTenantDs24Id(): ?string
     {
         $wid = (int)($GLOBALS['webapp_id'] ?? 0);
         if ($wid <= 0) return null;
+
+        // 1) Primaer: tenants.ds24_affiliate_id
         $row = $this->db->queryOne(
-            'SELECT t.ds24_affiliate_id FROM webapps w JOIN tenants t ON t.id = w.tenant_id WHERE w.id = ?',
+            'SELECT t.ds24_affiliate_id, t.owner_user_id
+             FROM webapps w JOIN tenants t ON t.id = w.tenant_id
+             WHERE w.id = ?',
             [$wid]
         );
         $id = $row ? trim((string)($row->ds24_affiliate_id ?? '')) : '';
-        return $id !== '' ? $id : null;
+        if ($id !== '') return $id;
+
+        // 2) Fallback: webapp_api_configs.digistore_vendor_id
+        $cfg = $this->db->queryOne(
+            'SELECT digistore_vendor_id FROM webapp_api_configs WHERE webapp_id = ?',
+            [$wid]
+        );
+        $vid = $cfg ? trim((string)($cfg->digistore_vendor_id ?? '')) : '';
+        if ($vid !== '') return $vid;
+
+        // 3) Fallback: Owner-User referral_digistore_id
+        $ownerId = (int)($row->owner_user_id ?? 0);
+        if ($ownerId > 0) {
+            $u = $this->db->queryOne(
+                'SELECT referral_digistore_id FROM users WHERE id = ?',
+                [$ownerId]
+            );
+            $rid = $u ? trim((string)($u->referral_digistore_id ?? '')) : '';
+            if ($rid !== '') return $rid;
+        }
+
+        return null;
     }
 
     private function getJsonInput(): array
