@@ -1,16 +1,13 @@
 <?php
 /**
- * glulando — Admin-Signup Standalone Page v1.3
- * v1.3: Cache-Bust JS auf v003 (Bugfix sdValid Race-Condition in admin-signup-page.js)
- * v1.2: + Digistore24-Abbuchungshinweis im Hero (Pflicht-Transparenz fuer Reseller-Zahlung)
- * v1.1: FIX Legal-Links: /api/v1/legal/* (JSON) -> /legal/* (SPA-Route mit lesbarer HTML-Ansicht)
- *       FIX AVV-Pfad: av-vertrag -> avv (korrekter Typ laut ComplianceController::legalPage)
- * v1.0: Initial — Standalone Admin-Signup mit Subdomain-Live-Check
- * Route: app.glulando.de/signup  (auch /admin/signup)
+ * glulando — Admin-Signup Standalone Page v1.4 (LITE)
+ * v1.4: + Niche-Dropdown + DS24-Affiliate-ID Felder (Phase 2 Lite-Plan)
+ *       Cache-Bust JS auf v004
+ * v1.3: Cache-Bust JS auf v003 (Bugfix sdValid Race-Condition)
+ * v1.2: + Digistore24-Abbuchungshinweis im Hero
+ * Route: app.glulando.de/signup
  * Backend: POST /api/v1/auth/signup-admin
  *          GET  /api/v1/auth/check-subdomain?subdomain=xxx
- * HINWEIS: Nutzt eigene JS-Datei `admin-signup-page.js` — NICHT `admin-signup.js`
- *          (letztere ist SPA-Route, nicht Standalone).
  */
 $csrf = $_COOKIE['gl_csrf'] ?? '';
 ?>
@@ -39,9 +36,10 @@ h2{font-size:26px;font-weight:800;margin:0 0 8px;letter-spacing:-.4px}
 .sub{color:#555;font-size:15px;margin:0 0 22px}
 .row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .fld{margin:0 0 10px}
-.fld input[type=text],.fld input[type=email],.fld input[type=password]{width:100%;padding:14px 14px;border:1px solid #d6d8db;border-radius:12px;font-size:16px;background:#fff;color:#111;outline:none;transition:border-color .15s,box-shadow .15s}
-.fld input:focus{border-color:#111;box-shadow:0 0 0 3px rgba(0,0,0,.06)}
+.fld input[type=text],.fld input[type=email],.fld input[type=password],.fld select{width:100%;padding:14px 14px;border:1px solid #d6d8db;border-radius:12px;font-size:16px;background:#fff;color:#111;outline:none;transition:border-color .15s,box-shadow .15s}
+.fld input:focus,.fld select:focus{border-color:#111;box-shadow:0 0 0 3px rgba(0,0,0,.06)}
 .fld input::placeholder{color:#8a8e94}
+.fld select{-webkit-appearance:none;-moz-appearance:none;appearance:none;background-image:url('data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 width=%2210%22 height=%226%22 viewBox=%220 0 10 6%22><path fill=%22%23555%22 d=%22M0 0l5 6 5-6z%22/></svg>');background-repeat:no-repeat;background-position:right 14px center;padding-right:36px}
 .sd-wrap{display:flex;align-items:stretch;border:1px solid #d6d8db;border-radius:12px;background:#fff;overflow:hidden;transition:border-color .15s,box-shadow .15s}
 .sd-wrap:focus-within{border-color:#111;box-shadow:0 0 0 3px rgba(0,0,0,.06)}
 .sd-wrap input{flex:1;border:none;padding:14px 12px;font-size:16px;background:transparent;outline:none;min-width:0}
@@ -122,6 +120,44 @@ h2{font-size:26px;font-weight:800;margin:0 0 8px;letter-spacing:-.4px}
     <div class="sd-status" id="sd-status">3&ndash;30 Zeichen, nur a&ndash;z, 0&ndash;9 und Bindestrich.</div>
 
     <div class="fld">
+      <select name="niche" id="niche-select" required>
+        <option value="" disabled selected>Nische deiner Community w&auml;hlen ...</option>
+        <option value="fitness">&#127947;&#65039; Fitness &amp; Sport</option>
+        <option value="ernaehrung">&#127859; Ern&auml;hrung &amp; Di&auml;t</option>
+        <option value="yoga">&#129488; Yoga &amp; Meditation</option>
+        <option value="mindset">&#129504; Mindset &amp; Pers&ouml;nlichkeit</option>
+        <option value="finanzen">&#128181; Finanzen &amp; Investment</option>
+        <option value="krypto">&#128279; Krypto &amp; Trading</option>
+        <option value="online_business">&#128187; Online-Business</option>
+        <option value="marketing">&#128226; Marketing &amp; Werbung</option>
+        <option value="social_media">&#128241; Social Media</option>
+        <option value="immobilien">&#127968; Immobilien</option>
+        <option value="beziehung">&#128156; Beziehung &amp; Dating</option>
+        <option value="eltern">&#128106; Eltern &amp; Familie</option>
+        <option value="gesundheit">&#127793; Gesundheit &amp; Heilung</option>
+        <option value="beauty">&#128132; Beauty &amp; Kosmetik</option>
+        <option value="reisen">&#9992;&#65039; Reisen &amp; Lifestyle</option>
+        <option value="kreativ">&#127912; Kreativ &amp; Kunst</option>
+        <option value="musik">&#127925; Musik</option>
+        <option value="sprachen">&#128483;&#65039; Sprachen lernen</option>
+        <option value="spiritualitaet">&#128293; Spiritualit&auml;t</option>
+        <option value="haustiere">&#128054; Haustiere</option>
+        <option value="garten">&#127793; Garten &amp; DIY</option>
+        <option value="tech">&#9881;&#65039; Tech &amp; Programmierung</option>
+        <option value="ki">&#129302; K&uuml;nstliche Intelligenz</option>
+        <option value="coaching">&#127919; Coaching &amp; Beratung</option>
+      </select>
+    </div>
+    <div class="sd-status">Bestimmt welche DS24-Produkte deine KI-Experten empfehlen.</div>
+
+    <div class="fld">
+      <input type="text" name="ds24_affiliate_id" id="ds24-input" placeholder="Deine Digistore24-Affiliate-ID (z.&nbsp;B. dein-name)" autocomplete="off" autocapitalize="none" spellcheck="false" pattern="[a-zA-Z0-9_-]{1,50}" required maxlength="50">
+    </div>
+    <div class="sd-status">
+      Findest du in deinem <a href="https://www.digistore24.com/affiliate/profile" target="_blank" rel="noopener" style="color:#0b0b0b">DS24-Affiliate-Profil</a>. Du verdienst bei jedem Verkauf der KI-Empfehlungen.
+    </div>
+
+    <div class="fld">
       <input type="email" name="email" placeholder="E-Mail-Adresse" autocomplete="email" required>
     </div>
     <div class="fld">
@@ -146,6 +182,6 @@ h2{font-size:26px;font-weight:800;margin:0 0 8px;letter-spacing:-.4px}
   </form>
 </main>
 
-<script src="/assets/js/admin-signup-page.js?v=20260428-v003" defer></script>
+<script src="/assets/js/admin-signup-page.js?v=20260430-v004" defer></script>
 </body>
 </html>
