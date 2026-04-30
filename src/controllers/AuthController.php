@@ -1,16 +1,16 @@
 <?php
 /**
- * glulando.de — Auth Controller v4.9 (LITE)
- * v4.9 30.04.2026: signupAdmin() — +ds24_affiliate_id (DS24-Affiliate-ID des Admins)
- *       Pflichtfeld auf /signup, gespeichert in tenants.ds24_affiliate_id.
- *       +Pflichtcheck auf 'niche' (vorher nur durchgeschleust).
- * v4.8: signupAdmin() — Inline pending-Purchase-Aktivierung via PendingFeaturePurchaseResolver.
- * v4.7: signupAdmin() — Kaufverifikation: Admin-Signup nur mit pending Digistore-Purchase.
+ * glulando.de — Auth Controller v5.0 (LITE)
+ * v5.0 30.04.2026: signupAdmin() — + AffiliatePoolService Hook
+ *       Beim Tenant-Onboarding werden passende Niche-Produkte aus dem
+ *       Affiliate-Pool in den webapp-eigenen product_catalog kopiert,
+ *       jeweils mit dem Affiliate-Link der Admin-DS24-ID.
+ * v4.9: signupAdmin() — +ds24_affiliate_id (DS24-Affiliate-ID des Admins)
+ * v4.8: signupAdmin() — Inline pending-Purchase-Aktivierung.
+ * v4.7: signupAdmin() — Kaufverifikation: nur mit pending Digistore-Purchase.
  * v4.6: + PartnerReferralService Hook nach register() + signupAdmin().
  * v4.5: FIX signupAdmin() - Features aus plan_feature_defaults.
- * v4.4: signupAdmin() + checkSubdomain() — Reserved-Check, Plan-ENUM, AVV-Consent.
- * v4.3: + UTM-Parameter (source/medium/campaign) in register().
- * v4.2: FIX audit_log column: user_id → admin_user_id.
+ * v4.4: signupAdmin() + checkSubdomain() — Reserved-Check, Plan-ENUM, AVV.
  * v4.0: DOUBLE OPT-IN — register() mit email_verified_at=NULL.
  */
 
@@ -26,6 +26,7 @@ use Glulando\Services\MemberActivityHooks;
 use Glulando\Services\DoubleOptinService;
 use Glulando\Services\PartnerReferralService;
 use Glulando\Services\PendingFeaturePurchaseResolver;
+use Glulando\Services\AffiliatePoolService;
 use Glulando\Helpers\ContractHelper;
 use Glulando\Helpers\AuthCookieHelper;
 
@@ -244,7 +245,6 @@ class AuthController
         $email = strtolower(trim($input['email'] ?? '')); $password = $input['password'] ?? '';
         $communityName = trim($input['community_name'] ?? ''); $subdomain = strtolower(trim($input['subdomain'] ?? ''));
         $niche = trim($input['niche'] ?? '');
-        // v4.9: DS24-Affiliate-ID — Pflicht in Lite. KI-Experten verlinken DS24-Produkte mit dieser ID.
         $ds24AffiliateId = trim((string)($input['ds24_affiliate_id'] ?? ''));
         $plan = $input['plan'] ?? 'starter';
         $errors = [];
@@ -253,9 +253,7 @@ class AuthController
         if (empty($password)) $errors[] = 'Passwort ist erforderlich';
         if (empty($communityName)) $errors[] = 'Community-Name ist erforderlich';
         if (empty($subdomain)) $errors[] = 'Subdomain ist erforderlich';
-        // v4.9: Niche jetzt Pflicht (vorher nur durchgeschleust)
         if (empty($niche)) $errors[] = 'Nische ist erforderlich';
-        // v4.9: DS24-Affiliate-ID Pflicht + Format
         if (empty($ds24AffiliateId)) $errors[] = 'DS24-Affiliate-ID ist erforderlich';
         if (!empty($ds24AffiliateId) && !preg_match('/^[a-zA-Z0-9_-]{1,50}$/', $ds24AffiliateId)) $errors[] = 'DS24-Affiliate-ID: nur Buchstaben, Zahlen, _ und - (max. 50)';
         if (!filter_var($email, FILTER_VALIDATE_EMAIL)) $errors[] = "Ung\xC3\xBCltige E-Mail";
@@ -277,7 +275,6 @@ class AuthController
             Response::error("Wir konnten keinen passenden Kauf finden. Bitte schliesse zuerst deinen Kauf bei Digistore24 ab. Falls du gerade eben gekauft hast, warte einen Moment und versuche es erneut.", 403);
         }
 
-        // v4.9: ds24_affiliate_id direkt in tenants speichern
         $tenantId = $this->db->insert("INSERT INTO tenants (name, subdomain, plan, plan_billing, status, primary_color, ds24_affiliate_id, tos_accepted_at, tos_version, created_at) VALUES (?, ?, ?, 'monthly', 'active', '#1E40AF', ?, NOW(), '1.0', NOW())", [$communityName, $subdomain, $plan, $ds24AffiliateId]);
         $webappId = $this->db->insert("INSERT INTO webapps (tenant_id, name, subdomain, description, niche, primary_color, status, billing_plan, billing_type, created_at) VALUES (?, ?, ?, ?, ?, '#1E40AF', 'active', ?, 'monthly', NOW())", [$tenantId, $communityName, $subdomain, 'Community von ' . $name, $niche, $plan]);
         $userId = $this->db->insert("INSERT INTO users (tenant_id, email, password, name, first_name, last_name, role, access_level, status, onboarding_completed, email_verified_at, tos_accepted_at, registration_ip, created_at) VALUES (?, ?, ?, ?, ?, ?, 'admin', 'premium', 'active', 1, NOW(), NOW(), ?, NOW())", [$tenantId, $email, $this->auth->hashPassword($password), $name, $firstName, $lastName, $_SERVER['REMOTE_ADDR'] ?? null]);
@@ -310,7 +307,17 @@ class AuthController
             $this->db->insert("INSERT IGNORE INTO feature_flags (webapp_id, feature, enabled, `limit`, source, activated_at) VALUES (?, ?, ?, ?, 'default', NOW())", [$webappId, $d->feature, (int)$d->enabled, $d->limit]);
         }
 
-        $this->db->insert("INSERT INTO audit_log (admin_user_id, action, entity_type, entity_id, new_value, created_at) VALUES (?, 'admin_signup', 'tenant', ?, ?, NOW())", [$userId, $tenantId, json_encode(['subdomain' => $subdomain, 'plan' => $plan, 'niche' => $niche, 'ds24_affiliate_id' => $ds24AffiliateId])]);
+        // v5.0: AffiliatePool-Seeding — kopiert Top-N Niche-Produkte in product_catalog
+        // mit Affiliate-Link der Admin-DS24-ID. Bestehender ProductRecommendationService
+        // + ProactiveSalesPostService nutzen das Catalog automatisch.
+        $seedCount = 0;
+        try {
+            $seedCount = (new AffiliatePoolService())->seedTenantCatalog((int)$webappId, $niche, $ds24AffiliateId);
+        } catch (\Throwable $e) {
+            error_log("[SignupAdmin] AffiliatePool seed failed: " . $e->getMessage());
+        }
+
+        $this->db->insert("INSERT INTO audit_log (admin_user_id, action, entity_type, entity_id, new_value, created_at) VALUES (?, 'admin_signup', 'tenant', ?, ?, NOW())", [$userId, $tenantId, json_encode(['subdomain' => $subdomain, 'plan' => $plan, 'niche' => $niche, 'ds24_affiliate_id' => $ds24AffiliateId, 'affiliate_seed_count' => $seedCount])]);
         try { ContractHelper::createSignupContracts($tenantId, $userId); } catch (\Exception $e) { error_log("Contract creation failed: " . $e->getMessage()); }
         try { (new MailService())->sendWelcome($email, $firstName ?: $name, $signupCredits, $webappId); } catch (\Exception $e) {}
 
@@ -320,7 +327,7 @@ class AuthController
         $accessToken = $this->auth->createAccessToken($user);
         $refreshToken = $this->auth->createRefreshToken($userId);
         AuthCookieHelper::setRefreshCookie($refreshToken);
-        Response::success(['user' => $this->sanitizeUser($user), 'access_token' => $accessToken, 'refresh_token' => $refreshToken, 'subdomain' => $subdomain, 'webapp_id' => $webappId, 'credits' => $signupCredits, 'webapp_credits' => $webappStartCredits], 'Community erfolgreich erstellt', 201);
+        Response::success(['user' => $this->sanitizeUser($user), 'access_token' => $accessToken, 'refresh_token' => $refreshToken, 'subdomain' => $subdomain, 'webapp_id' => $webappId, 'credits' => $signupCredits, 'webapp_credits' => $webappStartCredits, 'affiliate_seed_count' => $seedCount], 'Community erfolgreich erstellt', 201);
     }
 
     public function me(array $params): void
