@@ -1,16 +1,14 @@
 <?php
 /**
- * glulando.de — Auth Controller v5.0 (LITE)
- * v5.0 30.04.2026: signupAdmin() — + AffiliatePoolService Hook
- *       Beim Tenant-Onboarding werden passende Niche-Produkte aus dem
- *       Affiliate-Pool in den webapp-eigenen product_catalog kopiert,
- *       jeweils mit dem Affiliate-Link der Admin-DS24-ID.
- * v4.9: signupAdmin() — +ds24_affiliate_id (DS24-Affiliate-ID des Admins)
+ * glulando.de — Auth Controller v5.1 (LITE)
+ * v5.1 30.04.2026: signupAdmin() — AffiliatePool-Hook ENTFERNT.
+ *       Korrekter Flow: Admin pflegt seine Affiliate-Produkte selbst
+ *       ueber /admin/affiliate-products (DS24-API + Tenant-Key).
+ *       Kein zentrales Plattform-Seeding mehr.
+ * v5.0: AffiliatePool-Hook (verworfen).
+ * v4.9: signupAdmin() — +ds24_affiliate_id (DS24-Affiliate-ID des Admins).
  * v4.8: signupAdmin() — Inline pending-Purchase-Aktivierung.
- * v4.7: signupAdmin() — Kaufverifikation: nur mit pending Digistore-Purchase.
- * v4.6: + PartnerReferralService Hook nach register() + signupAdmin().
- * v4.5: FIX signupAdmin() - Features aus plan_feature_defaults.
- * v4.4: signupAdmin() + checkSubdomain() — Reserved-Check, Plan-ENUM, AVV.
+ * v4.7: Kaufverifikation: nur mit pending Digistore-Purchase.
  * v4.0: DOUBLE OPT-IN — register() mit email_verified_at=NULL.
  */
 
@@ -26,7 +24,6 @@ use Glulando\Services\MemberActivityHooks;
 use Glulando\Services\DoubleOptinService;
 use Glulando\Services\PartnerReferralService;
 use Glulando\Services\PendingFeaturePurchaseResolver;
-use Glulando\Services\AffiliatePoolService;
 use Glulando\Helpers\ContractHelper;
 use Glulando\Helpers\AuthCookieHelper;
 
@@ -307,17 +304,7 @@ class AuthController
             $this->db->insert("INSERT IGNORE INTO feature_flags (webapp_id, feature, enabled, `limit`, source, activated_at) VALUES (?, ?, ?, ?, 'default', NOW())", [$webappId, $d->feature, (int)$d->enabled, $d->limit]);
         }
 
-        // v5.0: AffiliatePool-Seeding — kopiert Top-N Niche-Produkte in product_catalog
-        // mit Affiliate-Link der Admin-DS24-ID. Bestehender ProductRecommendationService
-        // + ProactiveSalesPostService nutzen das Catalog automatisch.
-        $seedCount = 0;
-        try {
-            $seedCount = (new AffiliatePoolService())->seedTenantCatalog((int)$webappId, $niche, $ds24AffiliateId);
-        } catch (\Throwable $e) {
-            error_log("[SignupAdmin] AffiliatePool seed failed: " . $e->getMessage());
-        }
-
-        $this->db->insert("INSERT INTO audit_log (admin_user_id, action, entity_type, entity_id, new_value, created_at) VALUES (?, 'admin_signup', 'tenant', ?, ?, NOW())", [$userId, $tenantId, json_encode(['subdomain' => $subdomain, 'plan' => $plan, 'niche' => $niche, 'ds24_affiliate_id' => $ds24AffiliateId, 'affiliate_seed_count' => $seedCount])]);
+        $this->db->insert("INSERT INTO audit_log (admin_user_id, action, entity_type, entity_id, new_value, created_at) VALUES (?, 'admin_signup', 'tenant', ?, ?, NOW())", [$userId, $tenantId, json_encode(['subdomain' => $subdomain, 'plan' => $plan, 'niche' => $niche, 'ds24_affiliate_id' => $ds24AffiliateId])]);
         try { ContractHelper::createSignupContracts($tenantId, $userId); } catch (\Exception $e) { error_log("Contract creation failed: " . $e->getMessage()); }
         try { (new MailService())->sendWelcome($email, $firstName ?: $name, $signupCredits, $webappId); } catch (\Exception $e) {}
 
@@ -327,7 +314,7 @@ class AuthController
         $accessToken = $this->auth->createAccessToken($user);
         $refreshToken = $this->auth->createRefreshToken($userId);
         AuthCookieHelper::setRefreshCookie($refreshToken);
-        Response::success(['user' => $this->sanitizeUser($user), 'access_token' => $accessToken, 'refresh_token' => $refreshToken, 'subdomain' => $subdomain, 'webapp_id' => $webappId, 'credits' => $signupCredits, 'webapp_credits' => $webappStartCredits, 'affiliate_seed_count' => $seedCount], 'Community erfolgreich erstellt', 201);
+        Response::success(['user' => $this->sanitizeUser($user), 'access_token' => $accessToken, 'refresh_token' => $refreshToken, 'subdomain' => $subdomain, 'webapp_id' => $webappId, 'credits' => $signupCredits, 'webapp_credits' => $webappStartCredits], 'Community erfolgreich erstellt', 201);
     }
 
     public function me(array $params): void
