@@ -7,6 +7,7 @@
     <meta name="description" content="glulando — Deine KI-Business-Community">
     <meta name="theme-color" content="#1E40AF">
     <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <title>glulando — KI Business Navigator</title>
     <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
@@ -93,11 +94,11 @@
     })();
     </script>
     <script>
-    // Cache-Reset v8 (21.04.2026): HARTER Reset — caches + SW-unregister + forced reload
-    // Bump auf v8 um Browser zum Reload zu zwingen (scripts.json war gecached).
-    // Jeder Browser triggert diesen Block genau EINMAL beim Bump von gl_cache_v.
+    // Cache-Reset v9-lite (30.04.2026 — LITE-CLEANUP): HARTER Reset
+    // Bump auf v9-lite zwingt Browser zu komplettem SW+Cache-Reset
+    // Behebt: share-modal.js Cache-Geist, alte Bubble-JS-Refs, etc.
     (function(){
-        var CV = 'gl-v8';
+        var CV = 'gl-v9-lite';
         if (localStorage.getItem('gl_cache_v') === CV) return;
 
         localStorage.setItem('gl_cache_v', CV);
@@ -139,7 +140,7 @@
             <p>glulando wird geladen...</p>
         </div>
     </div>
-    <script>window.__GLULANDO__ = { apiBase: '/api/v1', version: '4.2.2', env: 'production', debug: false };</script>
+    <script>window.__GLULANDO__ = { apiBase: '/api/v1', version: '4.3.0-lite', env: 'production', debug: false };</script>
     <script>
     (function(){
         fetch('/assets/js/scripts.json?_=' + Date.now())
