@@ -1,18 +1,15 @@
 <?php
 /**
- * glulando.de — Admin Affiliate Products Controller v1.0 (LITE Phase 3.1)
+ * glulando.de — Admin Affiliate Products Controller v1.1 (LITE Phase 3.1)
+ * v1.1: + AffiliateAiEnricher — KI fuellt Pitch-Hint + verbessert Beschreibung
+ * v1.0: REST-CRUD + Promolink-Auto-Fetch
  *
- * REST-Endpoints fuer /admin/affiliate-products:
- *   POST   /preview           Promolink → Live-Preview (kein Speichern)
- *   GET    /                  Liste aktiver Affiliate-Produkte
- *   POST   /                  Speichern (nach Preview)
- *   PATCH  /{id}              Update (Pitch, Priority, Active)
- *   DELETE /{id}              Loeschen
- *
- * Speicher: bestehende product_catalog (webapp_id-spezifisch)
- *   category='affiliate', source='digistore24'
- *   ref_digistore_product_id = DS24-Produkt-ID
- *   affiliate_promo_url = Promolink mit Tenant-DS24-ID
+ * Endpoints:
+ *   POST   /preview     Promolink → Live-Preview (OG-Fetch + KI-Anreicherung)
+ *   GET    /            Liste
+ *   POST   /            Speichern
+ *   PATCH  /{id}        Update (Pitch/Priority/Active)
+ *   DELETE /{id}        Loeschen
  */
 
 namespace Glulando\Controllers;
@@ -20,16 +17,19 @@ namespace Glulando\Controllers;
 use Glulando\Core\Database;
 use Glulando\Core\Response;
 use Glulando\Services\Ds24SalesPageFetcher;
+use Glulando\Services\AffiliateAiEnricher;
 
 class AdminAffiliateProductsController
 {
     private Database $db;
     private Ds24SalesPageFetcher $fetcher;
+    private AffiliateAiEnricher $enricher;
 
     public function __construct()
     {
         $this->db = Database::getInstance();
         $this->fetcher = new Ds24SalesPageFetcher();
+        $this->enricher = new AffiliateAiEnricher();
     }
 
     public function preview(array $params): void
@@ -43,8 +43,18 @@ class AdminAffiliateProductsController
         } catch (\InvalidArgumentException $e) {
             Response::error($e->getMessage(), 422);
         } catch (\Throwable $e) {
-            error_log('[AffiliateProducts] preview failed: ' . $e->getMessage());
+            error_log('[AffiliateProducts] preview fetch failed: ' . $e->getMessage());
             Response::error('Sales-Page konnte nicht geladen werden — bitte Daten manuell eingeben', 502);
+        }
+
+        // KI-Anreicherung: Pitch-Hint generieren + Beschreibung optimieren
+        $wid = (int)($GLOBALS['webapp_id'] ?? 0);
+        if ($wid > 0) {
+            $data = $this->enricher->enrich($data, $wid);
+            // Wenn KI eine bessere Beschreibung geliefert hat → uebernehmen
+            if (!empty($data['description_improved'])) {
+                $data['description'] = $data['description_improved'];
+            }
         }
 
         // Tenant-DS24-ID gegen Promolink-Affiliate-ID checken (warnen wenn unterschiedlich)
@@ -57,7 +67,6 @@ class AdminAffiliateProductsController
         }
 
         // Doppel-Check: Produkt schon im Catalog?
-        $wid = (int)($GLOBALS['webapp_id'] ?? 0);
         $existing = null;
         if ($wid > 0) {
             $existing = $this->db->queryOne(
