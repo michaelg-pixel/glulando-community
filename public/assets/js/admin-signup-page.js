@@ -1,27 +1,19 @@
-/* glulando — Admin-Signup Page (Standalone) v1.2
- * v1.2: Fix sdValid Race-Condition. validateLocal() setzte sdValid auch bei
- *       gueltigem Format auf false und damit den Remote-Check-Status zurueck.
- *       Beim Submit fuehrte das zur Fehlermeldung "Subdomain-Pruefung laeuft noch"
- *       obwohl die Subdomain bereits als verfuegbar bestaetigt war.
- *       sdValid wird jetzt nur noch in Fehler-Cases auf false gesetzt;
- *       bei Eingabeaenderungen explizit im input-Handler.
- * v1.1: Entferne unnoetige localStorage-Speicherung (Token landet auf falscher Domain
- *       nach Cross-Subdomain-Redirect; Auth laeuft via gl_refresh Cookie .glulando.de).
- * v1.0: Initial — Subdomain-Live-Check, Slug-Auto, Submit.
+/* glulando — Admin-Signup Page (Standalone) v1.3 (LITE)
+ * v1.3 30.04.2026: + niche + ds24_affiliate_id im payload (Phase 2 Lite-Plan)
+ *                  Beide Pflichtfelder, Format-Validierung clientseitig.
+ * v1.2: Fix sdValid Race-Condition.
+ * v1.1: Entferne unnoetige localStorage-Speicherung.
+ * v1.0: Initial.
  *
  * Load: in public/views/admin-signup.php via <script defer>
  * Backend: POST /api/v1/auth/signup-admin
  *          GET  /api/v1/auth/check-subdomain?subdomain=xxx
  *
  * Field-Mapping Frontend -> Backend:
- *   first_name, last_name, community_name, subdomain, email, password -> 1:1
- *   accept_tos + accept_privacy + accept_dpa (alle 3) -> tos_accepted: true
+ *   first_name, last_name, community_name, subdomain, niche,
+ *   ds24_affiliate_id, email, password -> 1:1
+ *   accept_tos + accept_privacy + accept_dpa -> tos_accepted: true
  *   accept_newsletter -> marketing_optin (optional)
- *   plan: 'starter' (Backend-Pflicht: 'starter'|'professional'|'enterprise')
- *   ref_code: gl_ref Cookie (falls vorhanden)
- *
- * HINWEIS: Diese Datei ist eigenstaendig — keine Abhaengigkeit zu Router/State/API/Toast.
- *          Nicht mit SPA-Datei admin-signup.js verwechseln.
  */
 (function () {
   'use strict';
@@ -63,7 +55,7 @@
       var sug = slugify(cnInput.value);
       if (sug.length >= 3) {
         sdInput.value = sug;
-        sdValid = false; // Wert hat sich geaendert, Remote-Check muss neu laufen
+        sdValid = false;
         updatePreview();
         validateLocal();
         scheduleRemoteCheck();
@@ -74,7 +66,7 @@
   sdInput.addEventListener('input', function () {
     var v = sdInput.value.toLowerCase().replace(/[^a-z0-9-]/g, '');
     if (v !== sdInput.value) sdInput.value = v;
-    sdValid = false; // Wert hat sich geaendert, Remote-Check muss neu laufen
+    sdValid = false;
     updatePreview();
     validateLocal();
     scheduleRemoteCheck();
@@ -90,9 +82,6 @@
     sdStat.className = 'sd-status' + (cls ? ' ' + cls : '');
   }
 
-  // WICHTIG: validateLocal setzt sdValid NICHT mehr auf false bei Erfolg.
-  // sdValid wird ausschliesslich vom Remote-Check (remoteCheck) auf true gesetzt
-  // und vom input-Handler bei Wertaenderung auf false zurueckgesetzt.
   function validateLocal() {
     var v = sdInput.value;
     if (!v)                       { sdValid = false; setStatus('3\u201330 Zeichen, nur a\u2013z, 0\u20139 und Bindestrich.'); return false; }
@@ -113,7 +102,7 @@
 
   function remoteCheck() {
     var v = sdInput.value;
-    if (v === lastCheck && sdValid) return; // nur skippen wenn bereits gueltig
+    if (v === lastCheck && sdValid) return;
     lastCheck = v;
     fetch('/api/v1/auth/check-subdomain?subdomain=' + encodeURIComponent(v), {
       credentials: 'include',
@@ -154,9 +143,6 @@
     ev.preventDefault();
     clearError();
 
-    // Erst Format pruefen — bei Fehler abbrechen.
-    // validateLocal() setzt sdValid bei Format-Fehlern selbst auf false; bei
-    // gueltigem Format bleibt der Remote-Status (sdValid) unangetastet.
     if (!validateLocal()) { showError('Bitte w\u00e4hle eine g\u00fcltige Subdomain.'); sdInput.focus(); return; }
     if (!sdValid)         { showError('Subdomain-Pr\u00fcfung l\u00e4uft noch. Bitte kurz warten.'); return; }
 
@@ -165,16 +151,18 @@
     if (!allConsents) { showError('Bitte akzeptiere AGB, Datenschutzerkl\u00e4rung und AVV.'); return; }
 
     var payload = {
-      first_name:      (fd.get('first_name')     || '').trim(),
-      last_name:       (fd.get('last_name')      || '').trim(),
-      community_name:  (fd.get('community_name') || '').trim(),
-      subdomain:       (fd.get('subdomain')      || '').trim().toLowerCase(),
-      email:           (fd.get('email')          || '').trim().toLowerCase(),
-      password:         fd.get('password') || '',
-      plan:            'starter',
-      tos_accepted:    true,
-      av_accepted:     true,
-      marketing_optin: !!fd.get('accept_newsletter')
+      first_name:        (fd.get('first_name')        || '').trim(),
+      last_name:         (fd.get('last_name')         || '').trim(),
+      community_name:    (fd.get('community_name')    || '').trim(),
+      subdomain:         (fd.get('subdomain')         || '').trim().toLowerCase(),
+      niche:             (fd.get('niche')             || '').trim(),
+      ds24_affiliate_id: (fd.get('ds24_affiliate_id') || '').trim(),
+      email:             (fd.get('email')             || '').trim().toLowerCase(),
+      password:           fd.get('password') || '',
+      plan:              'starter',
+      tos_accepted:      true,
+      av_accepted:       true,
+      marketing_optin:   !!fd.get('accept_newsletter')
     };
     var ref = getCookie('gl_ref');
     if (ref) payload.ref_code = ref;
@@ -186,6 +174,18 @@
     }
     if (!payload.first_name || !payload.last_name || !payload.community_name) {
       showError('Bitte f\u00fclle alle Pflichtfelder aus.');
+      return;
+    }
+    if (!payload.niche) {
+      showError('Bitte w\u00e4hle die Nische deiner Community.');
+      return;
+    }
+    if (!payload.ds24_affiliate_id) {
+      showError('Bitte gib deine DS24-Affiliate-ID ein.');
+      return;
+    }
+    if (!/^[a-zA-Z0-9_-]{1,50}$/.test(payload.ds24_affiliate_id)) {
+      showError('DS24-Affiliate-ID darf nur Buchstaben, Zahlen, _ und - enthalten (max. 50 Zeichen).');
       return;
     }
 
@@ -212,9 +212,6 @@
         if (ok) {
           var data = body.data || body;
           var sub = data.subdomain || payload.subdomain;
-          // Kein localStorage-Schreiben: Token wuerde auf app.glulando.de landen,
-          // User wird aber auf {sub}.glulando.de weitergeleitet. Auth laeuft via
-          // gl_refresh Cookie (.glulando.de) + /auth/refresh auf der Ziel-Subdomain.
           var proto = location.protocol === 'http:' ? 'http:' : 'https:';
           location.href = proto + '//' + sub + '.glulando.de/admin?welcome=1';
           return;
@@ -232,7 +229,6 @@
       });
   });
 
-  // bfcache / Back-Button Fix: Form-Button zuruecksetzen wenn Seite aus bfcache kommt
   window.addEventListener('pageshow', function (e) {
     if (e.persisted) {
       btn.disabled = false;
@@ -241,6 +237,5 @@
     }
   });
 
-  // Init
   updatePreview();
 })();
