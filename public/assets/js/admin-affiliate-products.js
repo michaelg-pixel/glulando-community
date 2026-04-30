@@ -1,13 +1,14 @@
 /**
- * glulando — Admin Affiliate-Products Page v1.0 (LITE Phase 3.1)
+ * glulando — Admin Affiliate-Products Page v1.1 (LITE Phase 3.1)
  *
- * /admin/affiliate-products — Promolink-Auto-Fetch Workflow:
+ * /admin/affiliate-products — Promolink-Auto-Fetch + KI-Anreicherung:
  *  1. Admin fuegt DS24-Promolink ein
- *  2. Klickt "Daten laden" → Open-Graph-Fetch im Backend
- *  3. Form vorausgefuellt, Admin schreibt nur Pitch-Hint
- *  4. Speichern → product_catalog
+ *  2. Klickt "Daten + KI laden" → Backend macht:
+ *     a) Open-Graph-Fetch der Sales-Page (Name, Bild, Beschreibung, Preis)
+ *     b) KI generiert passenden Pitch-Hint zur Tenant-Niche
+ *     c) KI verbessert Beschreibung wenn zu werblich
+ *  3. Form vorausgefuellt — Admin checkt + speichert
  *
- * Bestehender ProductRecommendationService nutzt das automatisch.
  * Mobile-first, Dark-Mode via CSS-Variablen.
  */
 
@@ -37,7 +38,7 @@ async function PageAdminAffiliateProducts(_, el) {
             1) Geh zu <a href="https://www.digistore24.com/marketplace" target="_blank" rel="noopener">Digistore24-Marketplace</a> und finde ein Produkt &rarr;
             2) Klicke <em>"Promote now"</em> &rarr;
             3) Kopiere deinen Promolink &rarr;
-            4) F&uuml;ge ihn unten ein. Wir laden die Produkt-Daten automatisch.
+            4) F&uuml;ge ihn unten ein &mdash; <strong>KI f&uuml;llt automatisch alle Felder ✨</strong>
         </div>
     </div>
 
@@ -106,17 +107,20 @@ function openAddModal() {
     const { close } = createModal('🛒 Affiliate-Produkt hinzuf&uuml;gen', '600px', `
         <div id="ap-step-paste">
             <label class="form-label">DS24-Promolink einf&uuml;gen</label>
-            <input class="form-input" id="ap-promolink" placeholder="https://www.digistore24.com/redir/685858/dein-id/" autocomplete="off" autocapitalize="none" spellcheck="false">
-            <div class="text-xs text-muted" style="margin-top:6px">Kopiere den Promolink aus deinem DS24-Marketplace nach Klick auf <em>Promote now</em>.</div>
+            <input class="form-input" id="ap-promolink" placeholder="https://www.digistore24.com/redir/38219/fmd2039/" autocomplete="off" autocapitalize="none" spellcheck="false">
+            <div class="text-xs text-muted" style="margin-top:6px">KI l&auml;dt automatisch Produkt-Daten + erstellt einen passenden Empfehlungs-Hinweis ✨</div>
             <div class="flex gap-2" style="margin-top:14px">
                 <button class="btn btn-secondary" id="ap-cancel-1" style="flex:1">Abbrechen</button>
-                <button class="btn btn-primary" id="ap-fetch" style="flex:2">⚡ Daten laden</button>
+                <button class="btn btn-primary" id="ap-fetch" style="flex:2">⚡ Daten + KI laden</button>
             </div>
         </div>
 
         <div id="ap-step-form" class="hidden">
             <div id="ap-warning" class="hidden" style="background:#FEF3C7;border:1px solid #F59E0B;border-radius:8px;padding:10px 12px;margin-bottom:14px;font-size:13px;color:#92400e;"></div>
             <div id="ap-already" class="hidden" style="background:#FEE2E2;border:1px solid #EF4444;border-radius:8px;padding:10px 12px;margin-bottom:14px;font-size:13px;color:#991b1b;"></div>
+            <div id="ap-ai-badge" class="hidden" style="background:linear-gradient(135deg,#EEF2FF,#F5F3FF);border:1px solid #A78BFA;border-radius:8px;padding:8px 12px;margin-bottom:14px;font-size:12px;color:#5B21B6;display:flex;align-items:center;gap:6px;">
+                <span>✨</span><span>KI hat die Felder ausgef&uuml;llt &mdash; bitte pr&uuml;fen und ggf. anpassen</span>
+            </div>
             <div id="ap-preview-box" style="display:flex;gap:12px;background:var(--bg-secondary);padding:10px;border-radius:8px;margin-bottom:14px;align-items:center;">
                 <img id="ap-preview-img" src="" alt="" style="width:80px;height:80px;object-fit:cover;border-radius:6px;background:var(--border)">
                 <div style="flex:1;min-width:0">
@@ -166,7 +170,7 @@ function openAddModal() {
         const link = document.getElementById('ap-promolink').value.trim();
         if (!link) { Toast.error('Promolink einf&uuml;gen'); return; }
         const btn = document.getElementById('ap-fetch');
-        btn.disabled = true; btn.innerHTML = '⏳ L&auml;dt&hellip;';
+        btn.disabled = true; btn.innerHTML = '⏳ KI denkt nach&hellip;';
         try {
             const res = await API.post('/admin/affiliate-products/preview', { promolink: link });
             const data = res?.preview || res?.data?.preview;
@@ -179,6 +183,15 @@ function openAddModal() {
             document.getElementById('ap-name').value = data.name || '';
             document.getElementById('ap-price').value = data.price_eur || '';
             document.getElementById('ap-description').value = data.description || '';
+            document.getElementById('ap-pitch').value = data.ai_pitch_hint || '';
+
+            // KI-Badge anzeigen wenn Enrichment erfolgreich
+            const aiBadge = document.getElementById('ap-ai-badge');
+            if (data.ai_enriched && data.ai_pitch_hint) {
+                aiBadge.classList.remove('hidden');
+            } else {
+                aiBadge.classList.add('hidden');
+            }
 
             const warning = res?.warning || res?.data?.warning;
             const already = res?.already_in_list || res?.data?.already_in_list;
@@ -192,7 +205,7 @@ function openAddModal() {
         } catch (e) {
             Toast.error('Fehler: ' + (e?.message || 'Unbekannt'));
         } finally {
-            btn.disabled = false; btn.innerHTML = '⚡ Daten laden';
+            btn.disabled = false; btn.innerHTML = '⚡ Daten + KI laden';
         }
     });
 
