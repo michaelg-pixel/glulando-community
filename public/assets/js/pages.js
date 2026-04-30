@@ -1,10 +1,10 @@
 /**
- * glulando SPA — Extended Pages v2.3
+ * glulando SPA — Extended Pages v2.4
+ * v2.4: Lite-Cleanup — Booking-Tab raus, KI-Agent → KI-Coach, Banner-Text reduziert
  * v2.3: E-Mail tab — Mailjet keys only visible for superadmin, admins see status only
  * v2.2: Fix test-email handler — show server message + loading state
  * v2.1: Removed PageAdminBooking (replaced by admin-booking.js SmartBooking v2.0)
  * v2.0: Bio-Feld in /profile (Textarea + Zeichenzaehler)
- * Booking public, Webinare, Admin Settings, Profile
  */
 
 // ═══════════════════════════════════════════════════
@@ -104,12 +104,12 @@ async function PageWebinars(_, el) {
 }
 
 // ═══════════════════════════════════════════════════
-// ADMIN SETTINGS
+// ADMIN SETTINGS (Lite: 3 Tabs, kein Booking)
 // ═══════════════════════════════════════════════════
 async function PageAdminSettings(_, el) {
     Layout.setTitle('Einstellungen');
     const hash = location.hash.replace('#', '');
-    const defaultTab = ['general','ai','email','booking'].includes(hash) ? hash : 'general';
+    const defaultTab = ['general','ai','email'].includes(hash) ? hash : 'general';
 
     el.innerHTML = `
     <div class="flex items-center justify-between mb-4">
@@ -127,16 +127,14 @@ async function PageAdminSettings(_, el) {
     document.getElementById('settings-area').innerHTML = `
     <div class="card mb-4" style="border-left:3px solid var(--primary);background:var(--bg-secondary);border-radius:8px;">
         <div class="card-body" style="padding:12px 16px;">
-            <div class="text-sm">&#128273; <strong>API-Keys &amp; Zahlungsanbieter</strong> findest du jetzt unter
-                <a href="/admin/integrations" data-link style="font-weight:600;">Integrationen</a>
-                &mdash; dort mit Katalog, Test-Funktion und Produkt-Mappings.</div>
+            <div class="text-sm">&#128273; <strong>API-Keys</strong> (KI-Provider, Digistore24) verwaltest du unter
+                <a href="/admin/integrations" data-link style="font-weight:600;">Integrationen</a>.</div>
         </div>
     </div>
     <div class="tabs" id="settings-tabs" style="flex-wrap:wrap;">
         <button class="tab ${defaultTab === 'general' ? 'active' : ''}" data-tab="general">&#127968; Allgemein</button>
-        <button class="tab ${defaultTab === 'ai' ? 'active' : ''}" data-tab="ai">&#129302; KI-Agent</button>
+        <button class="tab ${defaultTab === 'ai' ? 'active' : ''}" data-tab="ai">&#129302; KI-Coach</button>
         <button class="tab ${defaultTab === 'email' ? 'active' : ''}" data-tab="email">&#9993;&#65039; E-Mail</button>
-        <button class="tab ${defaultTab === 'booking' ? 'active' : ''}" data-tab="booking">&#128197; Booking</button>
     </div>
     <div id="tab-content"></div>`;
 
@@ -161,23 +159,22 @@ async function PageAdminSettings(_, el) {
                 break;
             case 'ai':
                 const aiS = ai?.ai_settings || ai || {};
-                tc.innerHTML = `<div class="card mb-4"><div class="card-header" style="background:linear-gradient(135deg,#1E40AF,#3B82F6);color:#fff;border-radius:12px 12px 0 0;"><h3 style="color:#fff;">&#129302; KI-Agent Konfiguration</h3></div><div class="card-body">
-                    <div class="form-group"><label class="form-label">Agent-Name</label><input class="form-input" id="s-agent-name" value="${H.esc(aiS.agent_name || 'KI Business Coach')}"></div>
+                tc.innerHTML = `<div class="card mb-4"><div class="card-header" style="background:linear-gradient(135deg,#1E40AF,#3B82F6);color:#fff;border-radius:12px 12px 0 0;"><h3 style="color:#fff;">&#129302; KI-Coach Konfiguration</h3></div><div class="card-body">
+                    <div class="form-group"><label class="form-label">Coach-Name</label><input class="form-input" id="s-agent-name" value="${H.esc(aiS.agent_name || 'KI Business Coach')}"></div>
                     <div class="form-group"><label class="form-label">Standard KI-Provider</label><select class="form-select" id="s-provider"><option value="gemini" ${aiS.provider_coaching === 'gemini' ? 'selected' : ''}>&#9889; Gemini Flash</option><option value="claude" ${aiS.provider_coaching === 'claude' ? 'selected' : ''}>&#129504; Claude Sonnet</option><option value="openai" ${aiS.provider_coaching === 'openai' ? 'selected' : ''}>GPT-4o</option></select></div>
                     <div class="form-group"><label class="form-label">Coach-Pers&ouml;nlichkeit</label><textarea class="form-textarea" id="s-persona" rows="4">${H.esc(aiS.agent_persona || '')}</textarea></div>
                     <div class="form-group"><label class="form-label">Basis-Prompt</label><textarea class="form-textarea" id="s-baseprompt" rows="5">${H.esc(aiS.base_prompt || '')}</textarea></div>
                     <div class="form-group"><label class="form-label">T&auml;gliches Nachrichten-Limit</label><input class="form-input" type="number" id="s-limit" value="${aiS.daily_message_limit || 50}" min="1" max="1000"></div>
-                    <button class="btn btn-primary" id="save-ai">&#129302; KI-Agent speichern</button>
+                    <button class="btn btn-primary" id="save-ai">&#129302; KI-Coach speichern</button>
                 </div></div>`;
                 document.getElementById('save-ai')?.addEventListener('click', async () => {
                     await API.patch('/admin/settings/ai', { agent_name: document.getElementById('s-agent-name').value, provider_coaching: document.getElementById('s-provider').value, agent_persona: document.getElementById('s-persona').value, base_prompt: document.getElementById('s-baseprompt').value, daily_message_limit: parseInt(document.getElementById('s-limit').value) || 50 });
-                    Toast.success('KI-Agent gespeichert!');
+                    Toast.success('KI-Coach gespeichert!');
                 });
                 break;
             case 'email':
                 const em = email?.email_settings || email || {};
                 if (isSuperAdmin) {
-                    // SuperAdmin: full Mailjet key management
                     tc.innerHTML = `<div class="card"><div class="card-body">
                         <div class="form-group"><label class="form-label">Absender-Name</label><input class="form-input" id="s-sender" value="${H.esc(em.sender_name || '')}"></div>
                         <div class="form-group"><label class="form-label">Absender-E-Mail</label><input class="form-input" id="s-sender-email" value="${H.esc(em.sender_email || '')}" placeholder="noreply@glulando.de"></div>
@@ -194,7 +191,6 @@ async function PageAdminSettings(_, el) {
                         Toast.success('E-Mail-Einstellungen gespeichert!');
                     });
                 } else {
-                    // Admin: read-only status, no Mailjet key access
                     tc.innerHTML = `<div class="card"><div class="card-body">
                         <div style="display:flex;align-items:center;gap:12px;margin-bottom:20px;flex-wrap:wrap">
                             <span style="font-size:28px">&#128231;</span>
@@ -226,9 +222,6 @@ async function PageAdminSettings(_, el) {
                     else Toast.error(res?.message || res?.error || 'Test fehlgeschlagen');
                 });
                 break;
-            case 'booking':
-                tc.innerHTML = `<div style="text-align:center;padding:32px"><p style="margin-bottom:16px;color:var(--text-muted)">Buchungsslots werden jetzt unter SmartBooking verwaltet.</p><a href="/admin/booking" data-link class="btn btn-primary">&#128197; SmartBooking &ouml;ffnen</a></div>`;
-                break;
         }
     }
 
@@ -242,7 +235,7 @@ async function PageAdminSettings(_, el) {
 }
 
 // ═══════════════════════════════════════════════════
-// PROFILE — v2.0: + Bio-Feld
+// PROFILE
 // ═══════════════════════════════════════════════════
 async function PageProfile(_, el) {
     Layout.setTitle('Profil');
