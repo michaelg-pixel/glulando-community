@@ -1,55 +1,28 @@
 /**
- * admin-layout-rail.js v2.0
- * v2.0: FIX Layout-Sprung beim Routing zwischen Admin-Unterseiten.
- *       forceLight() + injectCSS() laufen jetzt VOR await _o(),
- *       damit die neu gerenderte Page sofort mit korrektem Layout
- *       erscheint (kein Flash mit Standard-Sidebar + margin-left).
- *       setTimeout 30ms entfernt -> Rail wird synchron nach Resolve gesetzt.
- * v1.9: + window.AdminRail = { inject, remove, update } global API
- *       (wird von admin-feature-gate-fix.js aufgerufen wenn baseResolve bypassed)
- * v1.8: + /admin/legal Rechtliches-Eintrag (Shield-Icon) vor Einstellungen
- * v1.7: + Community-Eintrag im Rail → /dashboard
- * v1.6: +Tools nach VSLs, +Coach-Profil nach Branding
- * v1.5: +Webinare Eintrag nach Kurse
- * v1.4: +VSL Eintrag nach Funnels
- * Icon Rail sidebar on ALL /admin routes
- * Forces light mode, hides default sidebar on desktop
- * Mobile: keeps existing sidebar (hamburger)
+ * admin-layout-rail.js v3.0 (LITE)
+ * v3.0 30.04.2026: NAV-Array auf Lite-Inhalte gekuerzt
+ *                  Kurse/Webinare/LP/ContentFlow/Wissen/Funnels/VSLs/Tools/
+ *                  KI-Telefonie/Coaching/Credits/Coach-Profil RAUS
+ * v2.0: FIX Layout-Sprung
  */
 (function(){
 'use strict';
 
 var SVG_PAL='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="13.5" cy="6.5" r="1.5" fill="currentColor"/><circle cx="17.5" cy="10.5" r="1.5" fill="currentColor"/><circle cx="8.5" cy="7.5" r="1.5" fill="currentColor"/><circle cx="6.5" cy="12" r="1.5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c1.1 0 2-.9 2-2v-.09c0-.9.7-1.6 1.5-1.6.4 0 .8.2 1.1.5A2 2 0 0020 20.5 10 10 0 0012 2z"/></svg>';
-var SVG_BRAIN='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9.5 2a6.5 6.5 0 00-2.7 12.4L9.5 22l2.7-7.6A6.5 6.5 0 009.5 2z"/><path d="M14.5 2a6.5 6.5 0 012.7 12.4L14.5 22l-2.7-7.6A6.5 6.5 0 0114.5 2z"/></svg>';
-var SVG_PHONE='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M22 16.92v3a2 2 0 01-2.18 2 19.79 19.79 0 01-8.63-3.07 19.5 19.5 0 01-6-6 19.79 19.79 0 01-3.07-8.67A2 2 0 014.11 2h3a2 2 0 012 1.72c.127.96.361 1.903.7 2.81a2 2 0 01-.45 2.11L8.09 9.91a16 16 0 006 6l1.27-1.27a2 2 0 012.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0122 16.92z"/></svg>';
-var SVG_COACH='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4"/><path d="M16 3.13a4 4 0 010 7.75"/></svg>';
-var SVG_GROUP='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87"/><path d="M16 3.13a4 4 0 010 7.75"/></svg>';
-var SVG_WEBINAR='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/><circle cx="12" cy="10" r="2"/><path d="M8 10a4 4 0 018 0" opacity=".5"/></svg>';
-var SVG_TOOLS='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M14.7 6.3a1 1 0 000 1.4l1.6 1.6a1 1 0 001.4 0l3.77-3.77a6 6 0 01-7.94 7.94l-6.91 6.91a2.12 2.12 0 01-3-3l6.91-6.91a6 6 0 017.94-7.94l-3.76 3.76z"/></svg>';
-var SVG_TROPHY='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 9H4.5a2.5 2.5 0 010-5H6"/><path d="M18 9h1.5a2.5 2.5 0 000-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0012 0V2z"/></svg>';
 var SVG_COMMUNITY='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg>';
 var SVG_LEGAL='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 2L4 6v6c0 5 3.5 9.5 8 10 4.5-.5 8-5 8-10V6l-8-4z"/><path d="M9 12l2 2 4-4"/></svg>';
+var SVG_ROBOT='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="11" width="18" height="10" rx="2"/><path d="M12 11V3"/><circle cx="12" cy="3" r="1"/><path d="M7 15h.01M17 15h.01M7 19h10"/></svg>';
+var SVG_CALENDAR='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>';
 
+// === LITE-NAV (auf 8 Eintraege reduziert) ===
 var NAV=[
  {p:'/admin/home',i:'home',l:'Home'},
  {p:'/dashboard',i:'_community',l:'Community'},
- {p:'/admin/courses',i:'book',l:'Kurse'},
- {p:'/admin/webinars',i:'_webinar',l:'Webinare'},
- {p:'/admin/landing-pages',i:'globe',l:'Landing Pages'},
+ {p:'/admin/community/calendar',i:'_calendar',l:'Auto-Post-Kalender'},
+ {p:'/admin/fake-members',i:'_robot',l:'KI-Experten'},
  {p:'/admin/branding',i:'_pal',l:'Branding'},
- {p:'/admin/coach-profile',i:'_trophy',l:'Coach-Profil'},
  {p:'/admin/members',i:'users',l:'Members'},
- {p:'/admin/analytics',i:'chart',l:'Analytics'},
- {p:'/admin/content',i:'zap',l:'ContentFlow'},
- {p:'/admin/rag',i:'_brain',l:'Wissen'},
- {p:'/admin/funnels',i:'link',l:'Funnels'},
- {p:'/admin/vsls',i:'video',l:'VSLs'},
- {p:'/admin/tools',i:'_tools',l:'Tools'},
- {p:'/admin/telephony',i:'_phone',l:'KI-Telefonie'},
- {p:'/admin/coaching',i:'_coach',l:'1:1 Coaching'},
- {p:'/admin/group-coaching',i:'_group',l:'Gruppen Coaching'},
  {p:'/admin/integrations',i:'plug',l:'Integrationen'},
- {p:'/admin/credits',i:'credit',l:'Credits'},
  {p:'/admin/referral',i:'share',l:'Affiliate'},
  {p:'/admin/legal',i:'_legal',l:'Rechtliches'},
  {p:'/admin/settings',i:'settings',l:'Einstellungen'}
@@ -57,15 +30,10 @@ var NAV=[
 
 function ico(k){
  if(k==='_pal')return SVG_PAL;
- if(k==='_brain')return SVG_BRAIN;
- if(k==='_phone')return SVG_PHONE;
- if(k==='_coach')return SVG_COACH;
- if(k==='_group')return SVG_GROUP;
- if(k==='_webinar')return SVG_WEBINAR;
- if(k==='_tools')return SVG_TOOLS;
- if(k==='_trophy')return SVG_TROPHY;
  if(k==='_community')return SVG_COMMUNITY;
  if(k==='_legal')return SVG_LEGAL;
+ if(k==='_robot')return SVG_ROBOT;
+ if(k==='_calendar')return SVG_CALENDAR;
  return(typeof Icons!=='undefined'&&Icons[k])||'';
 }
 function isA(){var p=location.pathname;return p==='/admin'||p.startsWith('/admin/')||p==='/dashboard'||p.startsWith('/posts/');}
@@ -133,8 +101,11 @@ function injectRail(){
  if(!isA())return;
  if(!State.user || (State.user.role !== 'admin' && State.user.role !== 'superadmin')) return;
  forceLight();injectCSS();
- if(document.getElementById('admin-rail')){updateActive();return;}
- var rail=document.createElement('div');rail.id='admin-rail';
+ // v3.0: Erzwinge Re-Render bei NAV-Aenderung (Lite-Cleanup)
+ var existing = document.getElementById('admin-rail');
+ if(existing && existing.getAttribute('data-lite-v') === '3'){updateActive();return;}
+ if(existing) existing.remove();
+ var rail=document.createElement('div');rail.id='admin-rail';rail.setAttribute('data-lite-v','3');
  var top='<div class="ar-top">'+NAV.map(function(n){
   return '<button class="ar-btn" data-path="'+n.p+'" title="'+n.l+'"><span class="icon">'+ico(n.i)+'</span></button>';
  }).join('')+'</div>';
@@ -166,16 +137,12 @@ function updateActive(){
  });
 }
 
-// v2.0: Pre-resolve Layout-Setup verhindert Flash/Sprung beim Navigieren.
-// Standard-Sidebar wird ausgeblendet & main-content margin-left:0 BEVOR
-// die neue Page rendert -> kein "Springen von links in die Mitte".
 function hook(){
  if(typeof Router==='undefined')return false;
  if(Router._railHooked)return true;
  Router._railHooked=true;
  var _o=Router.resolve.bind(Router);
  Router.resolve=async function(){
-  // PRE: Layout-Klassen vorab setzen, damit neue Page direkt korrekt rendert
   if(isA()){
    try{
     if(!State.user || (State.user.role==='admin' || State.user.role==='superadmin')){
@@ -184,7 +151,6 @@ function hook(){
    }catch(e){}
   }
   await _o();
-  // POST: Rail synchron einfuegen (kein setTimeout -> kein Flash)
   if(isA())injectRail();else removeRail();
  };
  return true;
@@ -194,17 +160,7 @@ var poll=setInterval(function(){
  if(hook()){clearInterval(poll);if(isA())setTimeout(injectRail,50);}
 },80);
 
-var _tw=setInterval(function(){
- if(typeof Router==='undefined')return;clearInterval(_tw);
- Router.add('/admin/telephony',function(){
-  Router.navigate('/admin/settings');
-  setTimeout(function(){
-   var tab=document.querySelector('[data-tab="telephony"]');
-   if(tab)tab.click();
-  },600);
- },{auth:true,admin:true});
-},100);
-
-// v1.9: Globale API fuer feature-gate-fix u.a. - falls baseResolve() bypassed wird
 window.AdminRail = { inject: injectRail, remove: removeRail, update: updateActive };
+
+console.log('[AdminRail] v3.0 LITE — 10 Eintraege');
 })();
