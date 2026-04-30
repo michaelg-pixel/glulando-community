@@ -1,44 +1,17 @@
 <?php
 /**
- * glulando.de — Auth Controller v4.8
- * v4.8: signupAdmin() — Inline pending-Purchase-Aktivierung ersetzt durch
- *       PendingFeaturePurchaseResolver::resolveForEmail(). Der Resolver
- *       behandelt 'lifetime_future_upgrades' korrekt via grantLifetime()
- *       (alle Features fuer Tenant aktivieren) - mein v4.7 Inline-Patch
- *       hatte das uebersehen und nur ein einzelnes Flag gesetzt.
- *       Nebenbei: Resolver versendet §356-konforme Aktivierungsmail.
- *       Der Pre-Check (Pending-Existenz) bleibt unveraendert.
- * v4.7: signupAdmin() — Kaufverifikation: Admin-Signup nur erlaubt wenn ein
- *       pending Digistore-Purchase fuer die E-Mail existiert. Verhindert
- *       dass die Danke-Seiten-URL geteilt und ohne Kauf benutzt wird.
+ * glulando.de — Auth Controller v4.9 (LITE)
+ * v4.9 30.04.2026: signupAdmin() — +ds24_affiliate_id (DS24-Affiliate-ID des Admins)
+ *       Pflichtfeld auf /signup, gespeichert in tenants.ds24_affiliate_id.
+ *       +Pflichtcheck auf 'niche' (vorher nur durchgeschleust).
+ * v4.8: signupAdmin() — Inline pending-Purchase-Aktivierung via PendingFeaturePurchaseResolver.
+ * v4.7: signupAdmin() — Kaufverifikation: Admin-Signup nur mit pending Digistore-Purchase.
  * v4.6: + PartnerReferralService Hook nach register() + signupAdmin().
- *       Cookie-freie, permanent verankerte digistore_id-Zuordnung via
- *       $input['ref'] (URL-Param aus /r/{digistore_id}-Redirect).
- *       Alte Cookie-/Promo-Code-Logik bleibt unverändert parallel aktiv.
- * v4.5: FIX signupAdmin() - Features werden jetzt aus plan_feature_defaults geladen
- *       statt aus hardcoded Array. Vorher bekamen neue Admins immer webinars, vsl,
- *       smart_booking, smart_crm, contentflow freigeschaltet - gegen Launch-Konfig.
- *       Ausserdem: source='default' + activated_at gesetzt (fuer Audit-Trail).
- * v4.4: signupAdmin() + checkSubdomain() — 4 Fixes aus Admin-Signup Bug-Check (17.04.2026):
- *       (1) Plan-Validator: 'professional' entfernt, 'pro'+'business' hinzu (Mismatch zu
- *           tenants.plan / webapps.billing_plan ENUMs). Verhindert MySQL-Fehler beim INSERT.
- *       (2) Reserved-Subdomain-Check in signupAdmin() (vorher nur in checkSubdomain(),
- *           API-Clients konnten Frontend umgehen und 'signup'/'login' etc. anlegen).
- *       (3) AVV-Consent-Logging: 'avv'-Eintrag in consent_log (DSGVO-Nachweis).
- *       (4) Marketing-Consent-Logging: 'marketing_email'-Eintrag wenn Newsletter
- *           angehakt (akzeptiert beide Feldnamen: marketing_optin | newsletter).
- *       + Neue private Helper getReservedSubdomains() — DRY fuer beide Methoden.
- * v4.3: + UTM-Parameter (source/medium/campaign) in register() gespeichert
- *       + trackReferral() jetzt auch bei Member-Registrierung (nicht nur signupAdmin)
- * v4.2: FIX audit_log column: user_id → admin_user_id (register + signupAdmin)
- * v4.1: + ai_consent Logging (ai_disclosure + ai_profiling) bei Member-Registrierung
- * v4.0: DOUBLE OPT-IN — register() erstellt User mit email_verified_at=NULL
- * v3.5: FIX — register() setzt tos_accepted_at, registration_ip + consent_log
- * v3.4: FIX — register() legt user_community_memberships an + members_count++
- * v3.3: trackReferral accepts ref_code from form input as cookie fallback
- * v3.2: FIX — onDailyLogin aus me() entfernt (blockierte /users/me ~20s)
- * v3.1: Cross-Subdomain Cookie (.glulando.de) via AuthCookieHelper
- * v3.0: + Gamification daily_login Hook in me()
+ * v4.5: FIX signupAdmin() - Features aus plan_feature_defaults.
+ * v4.4: signupAdmin() + checkSubdomain() — Reserved-Check, Plan-ENUM, AVV-Consent.
+ * v4.3: + UTM-Parameter (source/medium/campaign) in register().
+ * v4.2: FIX audit_log column: user_id → admin_user_id.
+ * v4.0: DOUBLE OPT-IN — register() mit email_verified_at=NULL.
  */
 
 namespace Glulando\Controllers;
@@ -103,7 +76,6 @@ class AuthController
         $pushOptin = !empty($input['push_optin']);
         $marketingOptin = !empty($input['marketing_optin']);
 
-        // v4.3: UTM-Parameter aus Input (Frontend liefert aus URL-Query oder gespeichertem Cookie)
         $utmSource   = (isset($input['utm_source'])   && $input['utm_source']   !== '') ? mb_substr(trim((string)$input['utm_source']),   0, 100) : null;
         $utmMedium   = (isset($input['utm_medium'])   && $input['utm_medium']   !== '') ? mb_substr(trim((string)$input['utm_medium']),   0, 100) : null;
         $utmCampaign = (isset($input['utm_campaign']) && $input['utm_campaign'] !== '') ? mb_substr(trim((string)$input['utm_campaign']), 0, 100) : null;
@@ -132,17 +104,13 @@ class AuthController
             setcookie('gl_ref', trim($input['ref_code']), time() + 2592000, '/', '.glulando.de', true, true);
         }
 
-        // v4.3: Affiliate-Tracking auch bei Member-Registrierung (war vorher nur in signupAdmin)
         try { $this->trackReferral($userId, (int)$webapp->id, $input['ref_code'] ?? null); } catch (\Throwable $e) { error_log("[Register] Referral tracking failed: " . $e->getMessage()); }
-
-        // v4.6: Partner-Referral — cookie-frei, permanent. $input['ref'] = digistore_id aus URL-Param.
         try { (new PartnerReferralService())->applyOnSignup((int)$userId, $input['ref'] ?? null); } catch (\Throwable $e) { error_log("[Register] Partner referral failed: " . $e->getMessage()); }
 
         $optin = new DoubleOptinService();
         $optin->createToken($userId);
         $mailSent = $optin->sendVerificationEmail($userId, (int)$webapp->id);
 
-        // v4.2: FIX admin_user_id statt user_id
         $this->db->insert(
             "INSERT INTO audit_log (admin_user_id, action, entity_type, entity_id, ip_address, created_at) VALUES (?, 'email_verification_sent', 'user', ?, ?, NOW())",
             [$userId, $userId, $regIp]
@@ -264,7 +232,6 @@ class AuthController
         $subdomain = strtolower(trim($_GET['subdomain'] ?? ''));
         if (strlen($subdomain) < 3 || strlen($subdomain) > 30) { Response::success(['available' => false, 'reason' => "L\xC3\xA4nge: 3-30 Zeichen"]); return; }
         if (!preg_match('/^[a-z0-9][a-z0-9-]*[a-z0-9]$/', $subdomain)) { Response::success(['available' => false, 'reason' => 'Nur Kleinbuchstaben, Zahlen und Bindestriche']); return; }
-        // v4.4: Reserved-Liste in Helper extrahiert (shared mit signupAdmin)
         if (in_array($subdomain, $this->getReservedSubdomains())) { Response::success(['available' => false, 'reason' => 'Reserviert']); return; }
         if ($this->db->queryOne("SELECT id FROM tenants WHERE subdomain = ?", [$subdomain]) || $this->db->queryOne("SELECT id FROM webapps WHERE subdomain = ?", [$subdomain])) { Response::success(['available' => false, 'reason' => 'Bereits vergeben']); return; }
         Response::success(['available' => true, 'subdomain' => $subdomain]);
@@ -276,28 +243,32 @@ class AuthController
         $firstName = trim($input['first_name'] ?? ''); $lastName = trim($input['last_name'] ?? ''); $name = trim($firstName . ' ' . $lastName);
         $email = strtolower(trim($input['email'] ?? '')); $password = $input['password'] ?? '';
         $communityName = trim($input['community_name'] ?? ''); $subdomain = strtolower(trim($input['subdomain'] ?? ''));
-        $niche = trim($input['niche'] ?? ''); $plan = $input['plan'] ?? 'starter';
+        $niche = trim($input['niche'] ?? '');
+        // v4.9: DS24-Affiliate-ID — Pflicht in Lite. KI-Experten verlinken DS24-Produkte mit dieser ID.
+        $ds24AffiliateId = trim((string)($input['ds24_affiliate_id'] ?? ''));
+        $plan = $input['plan'] ?? 'starter';
         $errors = [];
         if (empty($firstName)) $errors[] = 'Vorname ist erforderlich';
         if (empty($email)) $errors[] = 'E-Mail ist erforderlich';
         if (empty($password)) $errors[] = 'Passwort ist erforderlich';
         if (empty($communityName)) $errors[] = 'Community-Name ist erforderlich';
         if (empty($subdomain)) $errors[] = 'Subdomain ist erforderlich';
+        // v4.9: Niche jetzt Pflicht (vorher nur durchgeschleust)
+        if (empty($niche)) $errors[] = 'Nische ist erforderlich';
+        // v4.9: DS24-Affiliate-ID Pflicht + Format
+        if (empty($ds24AffiliateId)) $errors[] = 'DS24-Affiliate-ID ist erforderlich';
+        if (!empty($ds24AffiliateId) && !preg_match('/^[a-zA-Z0-9_-]{1,50}$/', $ds24AffiliateId)) $errors[] = 'DS24-Affiliate-ID: nur Buchstaben, Zahlen, _ und - (max. 50)';
         if (!filter_var($email, FILTER_VALIDATE_EMAIL)) $errors[] = "Ung\xC3\xBCltige E-Mail";
         if (strlen($password) < 8) $errors[] = 'Passwort: mind. 8 Zeichen';
         if (strlen($subdomain) < 3 || strlen($subdomain) > 30) $errors[] = 'Subdomain: 3-30 Zeichen';
         if (!preg_match('/^[a-z0-9][a-z0-9-]*[a-z0-9]$/', $subdomain)) $errors[] = 'Subdomain: nur a-z, 0-9, Bindestriche';
-        // v4.4 (Fix #7): Reserved-Check — war bisher nur im Frontend
         if (in_array($subdomain, $this->getReservedSubdomains())) $errors[] = 'Diese Subdomain ist reserviert';
-        // v4.4 (Fix #4): Plan-ENUM ausgerichtet an tenants.plan / webapps.billing_plan
         if (!in_array($plan, ['starter', 'pro', 'business', 'enterprise'])) $errors[] = "Ung\xC3\xBCltiger Plan";
         if (empty($input['tos_accepted'])) $errors[] = "AGB m\xC3\xBCssen akzeptiert werden";
         if ($errors) Response::error('Validierungsfehler', 422, $errors);
         if ($this->db->queryOne("SELECT id FROM tenants WHERE subdomain = ?", [$subdomain]) || $this->db->queryOne("SELECT id FROM webapps WHERE subdomain = ?", [$subdomain])) Response::error('Diese Subdomain ist bereits vergeben', 409);
         if ($this->db->queryOne("SELECT id FROM users WHERE email = ? AND role = 'admin'", [$email])) Response::error('Diese E-Mail ist bereits als Admin registriert', 409);
 
-        // v4.7: Kaufverifikation — Admin-Signup nur mit pending Digistore-Purchase erlaubt.
-        // Verhindert dass die DS24-Danke-Seiten-URL geteilt und ohne Kauf benutzt wird.
         $hasPending = $this->db->queryOne(
             "SELECT id FROM feature_purchases WHERE pending_email = ? AND status = 'pending_signup' LIMIT 1",
             [$email]
@@ -306,7 +277,8 @@ class AuthController
             Response::error("Wir konnten keinen passenden Kauf finden. Bitte schliesse zuerst deinen Kauf bei Digistore24 ab. Falls du gerade eben gekauft hast, warte einen Moment und versuche es erneut.", 403);
         }
 
-        $tenantId = $this->db->insert("INSERT INTO tenants (name, subdomain, plan, plan_billing, status, primary_color, tos_accepted_at, tos_version, created_at) VALUES (?, ?, ?, 'monthly', 'active', '#1E40AF', NOW(), '1.0', NOW())", [$communityName, $subdomain, $plan]);
+        // v4.9: ds24_affiliate_id direkt in tenants speichern
+        $tenantId = $this->db->insert("INSERT INTO tenants (name, subdomain, plan, plan_billing, status, primary_color, ds24_affiliate_id, tos_accepted_at, tos_version, created_at) VALUES (?, ?, ?, 'monthly', 'active', '#1E40AF', ?, NOW(), '1.0', NOW())", [$communityName, $subdomain, $plan, $ds24AffiliateId]);
         $webappId = $this->db->insert("INSERT INTO webapps (tenant_id, name, subdomain, description, niche, primary_color, status, billing_plan, billing_type, created_at) VALUES (?, ?, ?, ?, ?, '#1E40AF', 'active', ?, 'monthly', NOW())", [$tenantId, $communityName, $subdomain, 'Community von ' . $name, $niche, $plan]);
         $userId = $this->db->insert("INSERT INTO users (tenant_id, email, password, name, first_name, last_name, role, access_level, status, onboarding_completed, email_verified_at, tos_accepted_at, registration_ip, created_at) VALUES (?, ?, ?, ?, ?, ?, 'admin', 'premium', 'active', 1, NOW(), NOW(), ?, NOW())", [$tenantId, $email, $this->auth->hashPassword($password), $name, $firstName, $lastName, $_SERVER['REMOTE_ADDR'] ?? null]);
         $this->db->execute("UPDATE tenants SET owner_user_id = ? WHERE id = ?", [$userId, $tenantId]);
@@ -315,16 +287,13 @@ class AuthController
         $adUa = mb_substr($_SERVER['HTTP_USER_AGENT'] ?? '', 0, 500);
         $this->db->insert("INSERT INTO consent_log (user_id, tenant_id, consent_type, version, action, ip_address, user_agent) VALUES (?, ?, 'tos', '1.0', 'accepted', ?, ?)", [$userId, $tenantId, $adIp, $adUa]);
         $this->db->insert("INSERT INTO consent_log (user_id, tenant_id, consent_type, version, action, ip_address, user_agent) VALUES (?, ?, 'datenschutz', '1.0', 'accepted', ?, ?)", [$userId, $tenantId, $adIp, $adUa]);
-        // v4.4 (Fix #5): AVV-Consent-Logging (DSGVO-Nachweis fuer B2B)
         if (!empty($input['av_accepted'])) {
             $this->db->insert("INSERT INTO consent_log (user_id, tenant_id, consent_type, version, action, ip_address, user_agent) VALUES (?, ?, 'avv', '1.0', 'accepted', ?, ?)", [$userId, $tenantId, $adIp, $adUa]);
         }
-        // v4.4 (Fix #6): Marketing-Consent-Logging (beide Feldnamen akzeptieren: marketing_optin | newsletter)
         if (!empty($input['marketing_optin']) || !empty($input['newsletter'])) {
             $this->db->insert("INSERT INTO consent_log (user_id, tenant_id, consent_type, version, action, ip_address, user_agent) VALUES (?, ?, 'marketing_email', '1.0', 'accepted', ?, ?)", [$userId, $tenantId, $adIp, $adUa]);
         }
         $this->trackReferral($userId, $webappId, $input['ref_code'] ?? null);
-        // v4.6: Partner-Referral — cookie-frei, permanent. $input['ref'] = digistore_id aus URL-Param.
         try { (new PartnerReferralService())->applyOnSignup((int)$userId, $input['ref'] ?? null); } catch (\Throwable $e) { error_log("[SignupAdmin] Partner referral failed: " . $e->getMessage()); }
         $signupCredits = 50;
         $setting = $this->db->queryOne("SELECT `value` FROM platform_settings WHERE `key` = 'signup_credits'");
@@ -336,20 +305,15 @@ class AuthController
         if ($waSetting) $webappStartCredits = (int) $waSetting->value;
         $this->db->insert("INSERT INTO webapp_credits (webapp_id, balance, total_purchased, total_used) VALUES (?, ?, 0, 0) ON DUPLICATE KEY UPDATE balance = balance + ?", [$webappId, $webappStartCredits, $webappStartCredits]);
         $this->db->insert("INSERT INTO credit_transactions (webapp_id, user_id, amount, type, description, balance_after, created_at) VALUES (?, NULL, ?, 'signup_bonus', 'WebApp Willkommens-Credits', ?, NOW())", [$webappId, $webappStartCredits, $webappStartCredits]);
-        // v4.5 FIX: Features aus plan_feature_defaults laden (nicht mehr hardcoded)
         $defaults = $this->db->query("SELECT feature, enabled, `limit` FROM plan_feature_defaults WHERE plan = ?", [$plan]);
         foreach ($defaults as $d) {
             $this->db->insert("INSERT IGNORE INTO feature_flags (webapp_id, feature, enabled, `limit`, source, activated_at) VALUES (?, ?, ?, ?, 'default', NOW())", [$webappId, $d->feature, (int)$d->enabled, $d->limit]);
         }
 
-        // v4.2: FIX admin_user_id statt user_id
-        $this->db->insert("INSERT INTO audit_log (admin_user_id, action, entity_type, entity_id, new_value, created_at) VALUES (?, 'admin_signup', 'tenant', ?, ?, NOW())", [$userId, $tenantId, json_encode(['subdomain' => $subdomain, 'plan' => $plan])]);
+        $this->db->insert("INSERT INTO audit_log (admin_user_id, action, entity_type, entity_id, new_value, created_at) VALUES (?, 'admin_signup', 'tenant', ?, ?, NOW())", [$userId, $tenantId, json_encode(['subdomain' => $subdomain, 'plan' => $plan, 'niche' => $niche, 'ds24_affiliate_id' => $ds24AffiliateId])]);
         try { ContractHelper::createSignupContracts($tenantId, $userId); } catch (\Exception $e) { error_log("Contract creation failed: " . $e->getMessage()); }
         try { (new MailService())->sendWelcome($email, $firstName ?: $name, $signupCredits, $webappId); } catch (\Exception $e) {}
 
-        // v4.8: Pending Digistore-Purchases einloesen + §356-konforme Aktivierungs-Mail.
-        // Resolver behandelt 'lifetime_future_upgrades' korrekt via grantLifetime() und
-        // versendet pro aktiviertem Feature eine §356 Abs. 5 BGB konforme Mail.
         try { PendingFeaturePurchaseResolver::resolveForEmail($email); } catch (\Throwable $e) { error_log("[SignupAdmin] PendingResolver: " . $e->getMessage()); }
 
         $user = $this->auth->getUserById($userId);
@@ -432,11 +396,6 @@ class AuthController
         } catch (\Exception $e) { error_log("Referral tracking failed for user {$userId}: " . $e->getMessage()); }
     }
 
-    /**
-     * v4.4: Reserved-Subdomains — shared zwischen checkSubdomain() und signupAdmin().
-     * Vorher nur in checkSubdomain() dupliziert; signupAdmin() hatte KEINE Reserved-Pruefung,
-     * wodurch API-Clients das Frontend-Validation-Layer umgehen konnten.
-     */
     private function getReservedSubdomains(): array
     {
         return [
