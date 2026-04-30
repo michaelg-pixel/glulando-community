@@ -1,5 +1,8 @@
 /**
- * admin-layout-rail.js v2.0
+ * admin-layout-rail.js v2.1
+ * v2.1 30.04.2026: Support-Icon im ar-bot von Sprechblase (Icons.support)
+ *                  auf Headset (Icons.headset) geaendert -> kein visuelles
+ *                  Duplikat zur Community-Sprechblase im NAV mehr.
  * v2.0: FIX Layout-Sprung beim Routing zwischen Admin-Unterseiten.
  *       forceLight() + injectCSS() laufen jetzt VOR await _o(),
  *       damit die neu gerenderte Page sofort mit korrektem Layout
@@ -140,7 +143,7 @@ function injectRail(){
  }).join('')+'</div>';
  var u=(typeof State!=='undefined'&&State.user)||{};
  var ini=(typeof H!=='undefined')?H.initials(u):'?';
- var bot='<div class="ar-bot"><button class="ar-btn" data-path="/admin/support" title="Support"><span class="icon">'+((typeof Icons!=='undefined')?Icons.support:'')+'</span></button><div class="ar-av" id="ar-prof">'+ini+'</div></div>';
+ var bot='<div class="ar-bot"><button class="ar-btn" data-path="/admin/support" title="Support"><span class="icon">'+((typeof Icons!=='undefined')?Icons.headset:'')+'</span></button><div class="ar-av" id="ar-prof">'+ini+'</div></div>';
  rail.innerHTML=top+bot;
  var layout=document.querySelector('.layout');
  var mc=document.querySelector('.main-content');
