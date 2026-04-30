@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — Admin Core Routes v3.0
+ * glulando — Admin Core Routes v3.1 (LITE Phase 3.1)
+ * v3.1: + /affiliate-products CRUD + /preview (Promolink-Auto-Fetch)
  * v3.0: + POST /legal/accept (Admin akzeptiert AVV explizit)
  * v2.9: + /legal/avv-view (dynamisches AVV-HTML, print-optimiert, Browser-PDF)
  * v2.8: + /legal/status + /legal/avv-pdf (AdminLegalController)
@@ -33,6 +34,7 @@ use Glulando\Controllers\CoachProfileController;
 use Glulando\Controllers\CoachAvatarGenController;
 use Glulando\Controllers\DigistoreProductsController;
 use Glulando\Controllers\AdminLegalController;
+use Glulando\Controllers\AdminAffiliateProductsController;
 
 return function ($r) {
     $r->get('/intelligence', [AdminIntelligenceController::class, 'analyze']);
@@ -46,6 +48,13 @@ return function ($r) {
     $r->post('/legal/accept', [AdminLegalController::class, 'accept']);
     $r->get('/legal/avv-view', [AdminLegalController::class, 'avvView']);
     $r->get('/legal/avv-pdf', [AdminLegalController::class, 'avvPdf']);
+
+    // v3.1: Affiliate-Products (LITE Phase 3.1) — static routes VOR {id} Wildcard
+    $r->post('/affiliate-products/preview', [AdminAffiliateProductsController::class, 'preview']);
+    $r->get('/affiliate-products', [AdminAffiliateProductsController::class, 'list']);
+    $r->post('/affiliate-products', [AdminAffiliateProductsController::class, 'create']);
+    $r->patch('/affiliate-products/{id}', [AdminAffiliateProductsController::class, 'update']);
+    $r->delete('/affiliate-products/{id}', [AdminAffiliateProductsController::class, 'delete']);
 
     $r->get('/ai-models', [AdminAiModelController::class, 'list']);
 
