@@ -1,18 +1,14 @@
 <?php
 /**
- * glulando - SuperAdmin Routes v16.5
+ * glulando - SuperAdmin Routes v17.0
+ * v17.0: + Affiliate-Pool CRUD (LITE Phase 3)
+ *        Endpoints unter /api/v1/superadmin/affiliate-pool
  * v16.5: + POST /features/test-mail (temporaer — Testmail Bestaetigungsmail)
  * v16.4: + DELETE /billing/transactions/{id}
  * v16.3: + GET /contracts/{id}/pdf
  * v16.2: + /partners/{id}/clicks
  * v16.1: + /partners/export.csv
  * v16: + Partner Management Endpoints
- * v15: + Mailjet-Endpoints
- * v14: + Tenant-Panel Endpoints
- * v13: + GET /partner-referrals
- * v12: + POST /tutorial-videos/upload
- * v11: + POST /features/webapp/{id}/backfill
- * v10: + Platform Features + Launches
  */
 
 use Glulando\Controllers\SuperAdminController;
@@ -33,6 +29,7 @@ use Glulando\Controllers\FeatureLaunchController;
 use Glulando\Controllers\PartnerReferralMapController;
 use Glulando\Controllers\SuperAdminTenantPanelController;
 use Glulando\Controllers\SuperAdminPartnerController;
+use Glulando\Controllers\SuperadminAffiliatePoolController;
 use Glulando\Middleware\AuthMiddleware;
 use Glulando\Middleware\RoleMiddleware;
 
@@ -71,6 +68,17 @@ return function ($router) {
         $r->get('/partners/{id}/clicks', [SuperAdminPartnerController::class, 'clicks']);
         $r->patch('/partners/{id}', [SuperAdminPartnerController::class, 'update']);
         $r->delete('/partners/{id}', [SuperAdminPartnerController::class, 'destroy']);
+
+        // v17.0: Affiliate-Pool (LITE Phase 3) — static routes VOR {id} Wildcard
+        $r->get('/affiliate-pool/stats', [SuperadminAffiliatePoolController::class, 'stats']);
+        $r->get('/affiliate-pool/niches', [SuperadminAffiliatePoolController::class, 'niches']);
+        $r->post('/affiliate-pool/seed-tenant/{wid}', [SuperadminAffiliatePoolController::class, 'seedTenant']);
+        $r->get('/affiliate-pool', [SuperadminAffiliatePoolController::class, 'list']);
+        $r->post('/affiliate-pool', [SuperadminAffiliatePoolController::class, 'create']);
+        $r->get('/affiliate-pool/{id}', [SuperadminAffiliatePoolController::class, 'get']);
+        $r->patch('/affiliate-pool/{id}', [SuperadminAffiliatePoolController::class, 'update']);
+        $r->delete('/affiliate-pool/{id}', [SuperadminAffiliatePoolController::class, 'delete']);
+        $r->post('/affiliate-pool/{id}/toggle', [SuperadminAffiliatePoolController::class, 'toggleActive']);
 
         // WebApps (Legacy)
         $r->get('/webapps', [SuperAdminController::class, 'webapps']);
