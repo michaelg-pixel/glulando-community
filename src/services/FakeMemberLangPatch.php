@@ -1,9 +1,11 @@
 <?php
 /**
- * FakeMemberLangPatch v2.1 — Country-Aware Fake Member Engine
- * v2.1: FIX — imperfectionHint() Methode hinzugefuegt (fehlte, crashte Cron)
+ * FakeMemberLangPatch v2.2 — Country-Aware Fake Member Engine
+ * v2.2 (LITE Phase 3.2): + promoHint() optionaler $wid Param
+ *      Wenn $wid mitgegeben: AffiliateRecommendationHook hat Vorrang
+ *      vor generischem Plattform-Promo. Backward-compatible.
+ * v2.1: imperfectionHint() Methode hinzugefuegt (fehlte, crashte Cron).
  * Steuert Sprache, Kultur, Zeitzonen, Engagement-Muster pro Land.
- * Wird direkt von FakeMemberCronService + FakeMemberImageService aufgerufen.
  */
 namespace Glulando\Services;
 
@@ -62,7 +64,7 @@ class FakeMemberLangPatch
             . "\nIMPORTANT: Real person. No cliches. No 'Hey [Name]!' at start. No 'Thanks for sharing'. No 'Great post'. No 'Love this'.";
     }
 
-    /** v2.1: Fehlende Methode — Authentizitaets-Hint pro Land */
+    /** v2.1: Authentizitaets-Hint pro Land */
     public static function imperfectionHint(string $c): string
     {
         return match (true) {
@@ -172,8 +174,22 @@ class FakeMemberLangPatch
         };
     }
 
-    public static function promoHint(string $c): string
+    /**
+     * v2.2 (LITE Phase 3.2): + optionaler $webappId Param
+     * - Mit $webappId: AffiliateRecommendationHook hat Vorrang (35% chance,
+     *   max 1× pro Stunde pro Webapp). Bei keinem Treffer faellt zurueck
+     *   auf generischen Plattform-Promo (25% chance) wie bisher.
+     * - Ohne $webappId: nur Plattform-Promo (Backward-compatible).
+     */
+    public static function promoHint(string $c, ?int $webappId = null): string
     {
+        // Affiliate-Empfehlung hat Vorrang wenn Webapp-Kontext vorhanden
+        if ($webappId !== null && $webappId > 0) {
+            $affiliate = AffiliateRecommendationHook::getPromoBlock($webappId, $c);
+            if ($affiliate !== '') return $affiliate;
+        }
+
+        // Fallback: Plattform-Promo (25% Wahrscheinlichkeit, wie bisher)
         if (rand(1, 100) > 25) return '';
         $isDE = in_array($c, ['DE','AT','CH']);
         $hints = $isDE ? [
