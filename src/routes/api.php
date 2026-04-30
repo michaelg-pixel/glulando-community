@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando.de — Route Loader v9.0 (Lite)
+ * glulando.de — Route Loader v9.1 (Lite)
+ * v9.1: + routes-affiliate-setup.php (DS24-Affiliate-ID + Niche fuer Admin)
  * v9.0: Lite-Cleanup — Bubble/Launch/GC/Course/Quiz/Content-Routes raus
- * v8.6: + routes-gc-meeting.php (entfernt in v9.0)
  */
 
 return function (\Glulando\Core\Router $router) {
@@ -33,9 +33,10 @@ return function (\Glulando\Core\Router $router) {
     // === EU AI ACT ===
     (require $dir . '/routes-ai-labels.php')($router);
 
-    // === BILLING (DS24) ===
+    // === BILLING (DS24) + AFFILIATE-SETUP ===
     (require $dir . '/routes-sales.php')($router);
     (require $dir . '/routes-refund.php')($router);
+    (require $dir . '/routes-affiliate-setup.php')($router);
 
     // === ADMIN / SUPERADMIN ===
     (require $dir . '/routes-admin.php')($router);
