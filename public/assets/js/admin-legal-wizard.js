@@ -1,51 +1,28 @@
 /**
- * glulando — Admin Legal Wizard v1.4
- * v1.4: 🎨-Button öffnet Legal-Seite jetzt direkt im Page Builder
- *       (via POST /admin/legal/open-in-builder/{type} → /admin/page-builder/{id})
- * v1.3: Fix — 🎨-Button navigiert zu /admin/landing-pages (statt kaputter /builder?legal=...-URL)
- * v1.2: + AVV-Karte (readonly, dynamisches HTML-Download)
- *       + Signierungs-Historie unten
- *       + Page-Builder-Integration wenn Feature aktiv
- * v1.1: Fix — createModal() statt Modal.open()
+ * glulando — Admin Legal Wizard v2.0 (LITE) — 30.04.2026
+ * v2.0: Page-Builder-Integration entfernt (Page Builder gibt's in Lite nicht).
+ *       - 🎨-Button raus
+ *       - _openLegalInBuilder() raus
+ *       - _legalHasPageBuilder() raus
+ *       - Hinweistext "Page Builder aktiv" raus
+ *       Bleibt: ✏️ Bearbeiten (Modal-Editor), 📡 Veroeffentlichen, 👁 Vorschau,
+ *               🤖 KI-Assistent, AVV-Karte, Signierungs-Historie.
+ * v1.4: 🎨-Button → Page Builder (entfernt in v2.0)
  */
 
 const LEGAL_TYPES = [
-    { id: 'impressum',        icon: '🏢', label: 'Impressum',    desc: 'Pflichtangaben nach §5 TMG/DDG' },
-    { id: 'datenschutz',      icon: '🔒', label: 'Datenschutz',  desc: 'DSGVO-konforme Datenschutzerklärung' },
-    { id: 'agb',              icon: '📋', label: 'AGB',          desc: 'Allgemeine Geschäftsbedingungen' },
-    { id: 'widerrufsbelehrung', icon: '↩️', label: 'Widerruf',    desc: 'Widerrufsbelehrung für Verbraucher' },
-    { id: 'avv',              icon: '🛡️', label: 'AVV (Art. 28)', desc: 'Auftragsverarbeitungsvertrag mit Glulando', readonly: true },
+    { id: 'impressum',          icon: '🏢', label: 'Impressum',     desc: 'Pflichtangaben nach §5 TMG/DDG' },
+    { id: 'datenschutz',        icon: '🔒', label: 'Datenschutz',   desc: 'DSGVO-konforme Datenschutzerklaerung' },
+    { id: 'agb',                icon: '📋', label: 'AGB',           desc: 'Allgemeine Geschaeftsbedingungen' },
+    { id: 'widerrufsbelehrung', icon: '↩️', label: 'Widerruf',      desc: 'Widerrufsbelehrung fuer Verbraucher' },
+    { id: 'avv',                icon: '🛡️', label: 'AVV (Art. 28)', desc: 'Auftragsverarbeitungsvertrag mit Glulando', readonly: true },
 ];
 
 const DISCLAIMER_TEXT = 'Ich verstehe, dass die KI-generierten Rechtstexte lediglich Entwuerfe darstellen und keine Rechtsberatung ersetzen. Der Plattformbetreiber (glulando.de) uebernimmt keinerlei Haftung fuer die Richtigkeit, Vollstaendigkeit oder Aktualitaet der generierten Inhalte. Ich bin selbst dafuer verantwortlich, die Texte von einem qualifizierten Rechtsanwalt pruefen und ggf. anpassen zu lassen, bevor ich sie veroeffentliche.';
 
-function _legalHasPageBuilder() {
-    try {
-        const f = (State.features || State.user?.features || {});
-        return !!(f.page_builder || f.landing_pages);
-    } catch (_) { return false; }
-}
-
 function _legalFmtDate(iso) {
     if (!iso) return '—';
     try { return new Date(String(iso).replace(' ', 'T')).toLocaleString('de-DE'); } catch (e) { return iso; }
-}
-
-// v1.4: Öffnet Legal-Seite im Page Builder (erstellt bei Bedarf eine Landing Page)
-async function _openLegalInBuilder(type, btn) {
-    const original = btn.innerHTML;
-    btn.disabled = true; btn.innerHTML = '⏳';
-    try {
-        const res = await API.post('/admin/legal/open-in-builder/' + encodeURIComponent(type));
-        const id = res?.id || res?.data?.id;
-        if (!id) { Toast.error('Konnte Builder nicht öffnen'); return; }
-        if (res?.created || res?.data?.created) Toast.success('Builder-Seite erstellt');
-        Router.navigate('/admin/page-builder/' + id);
-    } catch (e) {
-        Toast.error('Fehler: ' + (e?.message || 'Unbekannt'));
-    } finally {
-        btn.disabled = false; btn.innerHTML = original;
-    }
 }
 
 async function PageAdminLegalV2(_, el) {
@@ -58,7 +35,6 @@ async function PageAdminLegalV2(_, el) {
 
     const wpPages = legalData?.webapp_pages || legalData?.pages || [];
     const pfPages = legalData?.platform_pages || [];
-    const hasBuilder = _legalHasPageBuilder();
     const contracts = statusData?.contracts || [];
     const avvConsent = statusData?.avv_consent;
 
@@ -70,8 +46,7 @@ async function PageAdminLegalV2(_, el) {
 
     <div class="card mb-4" style="border-left:4px solid #1E40AF;">
         <div class="card-body" style="font-size:13px;line-height:1.6;color:#475569;">
-            Du bist <strong>Verantwortlicher</strong> deiner Mitglieder-Daten (Art. 4 Nr. 7 DSGVO). Du benötigst eigene Versionen von Impressum, Datenschutz und AGB. Der AVV regelt unser Verhältnis als Auftragsverarbeiter.
-            ${hasBuilder ? '<br><span class="badge badge-success mt-1">✓ Page Builder aktiv</span> — 🎨 öffnet die Seite direkt im Visual Builder.' : ''}
+            Du bist <strong>Verantwortlicher</strong> deiner Mitglieder-Daten (Art. 4 Nr. 7 DSGVO). Du benoetigst eigene Versionen von Impressum, Datenschutz und AGB. Der AVV regelt unser Verhaeltnis als Auftragsverarbeiter.
         </div>
     </div>
 
@@ -92,7 +67,7 @@ async function PageAdminLegalV2(_, el) {
                             <span class="badge badge-neutral">v${H.esc(avvConsent?.version || '1.0')}</span>
                         </div>
                         <div class="flex gap-2">
-                            <button class="btn btn-primary btn-sm flex-1" id="avv-open">📄 AVV öffnen</button>
+                            <button class="btn btn-primary btn-sm flex-1" id="avv-open">📄 AVV oeffnen</button>
                         </div>
                     </div>
                 </div>`;
@@ -115,8 +90,7 @@ async function PageAdminLegalV2(_, el) {
                     </div>
                     <div class="flex gap-2 flex-wrap">
                         <button class="btn btn-secondary btn-sm flex-1 edit-legal" data-type="${t.id}">✏️ Bearbeiten</button>
-                        ${hasBuilder ? `<button class="btn btn-ghost btn-sm builder-legal" data-type="${t.id}" title="Im Page Builder öffnen">🎨</button>` : ''}
-                        ${page && !page.published ? `<button class="btn btn-success btn-sm publish-legal" data-id="${page.id}" title="Veröffentlichen">📡</button>` : ''}
+                        ${page && !page.published ? `<button class="btn btn-success btn-sm publish-legal" data-id="${page.id}" title="Veroeffentlichen">📡</button>` : ''}
                         <a href="/legal/${t.id}" target="_blank" class="btn btn-ghost btn-sm" title="Vorschau">👁</a>
                     </div>
                 </div>
@@ -129,7 +103,7 @@ async function PageAdminLegalV2(_, el) {
         <div class="card-body" style="padding:0;">
             ${contracts.length === 0 ? `
                 <div style="padding:24px;text-align:center;color:var(--text-muted);font-size:14px;">
-                    Keine Verträge signiert. Bei Fragen: <a href="mailto:datenschutz@glulando.de">datenschutz@glulando.de</a>
+                    Keine Vertraege signiert. Bei Fragen: <a href="mailto:datenschutz@glulando.de">datenschutz@glulando.de</a>
                 </div>
             ` : `
                 <div class="table-wrap"><table>
@@ -148,10 +122,6 @@ async function PageAdminLegalV2(_, el) {
     </div>`;
 
     el.querySelectorAll('.edit-legal').forEach(b => b.addEventListener('click', () => openLegalEditor(b.dataset.type, wpPages, pfPages)));
-    el.querySelectorAll('.builder-legal').forEach(b => b.addEventListener('click', (e) => {
-        e.preventDefault();
-        _openLegalInBuilder(b.dataset.type, b);
-    }));
     el.querySelectorAll('.publish-legal').forEach(b => b.addEventListener('click', async () => {
         await API.patch('/admin/legal/' + b.dataset.id + '/publish');
         Toast.success('Veroeffentlicht!'); Router.navigate('/admin/legal');
@@ -178,7 +148,7 @@ async function PageAdminLegalV2(_, el) {
         } catch (e) {
             Toast.error('Fehler: ' + (e?.message || e));
         } finally {
-            btn.disabled = false; btn.textContent = '📄 AVV öffnen';
+            btn.disabled = false; btn.textContent = '📄 AVV oeffnen';
         }
     });
 }
@@ -194,9 +164,10 @@ function openLegalEditor(type, wpPages, pfPages) {
             <input class="form-input" id="le-version" value="${H.esc(page?.version || '1.0')}" placeholder="z.B. 1.0"></div>
         <div class="form-group"><label class="form-label">Inhalt (HTML)</label>
             <textarea class="form-input" id="le-content" rows="14" style="font-family:monospace;font-size:13px;">${H.esc(page?.content || '')}</textarea></div>
+        <div class="text-xs text-muted" style="margin-top:-6px;margin-bottom:10px">Tipp: Nutze HTML-Tags wie &lt;h2&gt;, &lt;p&gt;, &lt;ul&gt;, &lt;a href="..."&gt; fuer Formatierung.</div>
         <div class="flex gap-2 mt-4">
             <button class="btn btn-primary flex-1" id="le-save">💾 Speichern</button>
-            <button class="btn btn-success" id="le-publish">📡 Speichern & Veroeffentlichen</button>
+            <button class="btn btn-success" id="le-publish">📡 Speichern &amp; Veroeffentlichen</button>
         </div>
     `);
 
@@ -288,9 +259,9 @@ function openLegalWizard() {
         document.getElementById('lw-step2').classList.remove('hidden');
         const extra = document.getElementById('lw-extra-fields');
         if (selectedType === 'datenschutz') {
-            extra.innerHTML = '<div class="form-group"><label class="form-label">Genutzte Dienste</label><input class="form-input" id="lw-services" value="Kontaktformular, Newsletter, KI-Chat, Cookies, Stripe"></div>';
+            extra.innerHTML = '<div class="form-group"><label class="form-label">Genutzte Dienste</label><input class="form-input" id="lw-services" value="Kontaktformular, Newsletter, KI-Chat, Cookies, Digistore24"></div>';
         } else if (selectedType === 'agb') {
-            extra.innerHTML = '<div class="form-group"><label class="form-label">Produkte</label><input class="form-input" id="lw-products" value="Digitale Produkte, Online-Kurse, Community, KI-Coaching"></div>';
+            extra.innerHTML = '<div class="form-group"><label class="form-label">Produkte</label><input class="form-input" id="lw-products" value="Community-Mitgliedschaft, Affiliate-Empfehlungen"></div>';
         } else extra.innerHTML = '';
     });
 
@@ -348,5 +319,4 @@ function openLegalWizard() {
     });
 }
 
-// Route — wird NACH admin-pages.js geladen, ueberschreibt ggf. Default
 Router.add('/admin/legal', PageAdminLegalV2, { auth: true, admin: true });
