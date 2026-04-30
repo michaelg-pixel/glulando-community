@@ -1,5 +1,7 @@
 /**
- * glulando — Admin Affiliate-Products Page v1.1 (LITE Phase 3.1)
+ * glulando — Admin Affiliate-Products Page v1.2 (LITE Phase 3.2)
+ * v1.2: Preis/Provision als optional gekennzeichnet (DS24 zeigt Provision
+ *       nur im Affiliate-Backend, Abo-Produkte haben keinen festen Preis)
  *
  * /admin/affiliate-products — Promolink-Auto-Fetch + KI-Anreicherung:
  *  1. Admin fuegt DS24-Promolink ein
@@ -104,6 +106,7 @@ function bindRowActions(root) {
 }
 
 function openAddModal() {
+    const optLbl = '<span style="color:var(--text-muted);font-weight:400;font-size:11px;"> &mdash; optional</span>';
     const { close } = createModal('🛒 Affiliate-Produkt hinzuf&uuml;gen', '600px', `
         <div id="ap-step-paste">
             <label class="form-label">DS24-Promolink einf&uuml;gen</label>
@@ -132,22 +135,23 @@ function openAddModal() {
             <div class="form-row">
                 <div class="form-group"><label class="form-label">Name</label>
                     <input class="form-input" id="ap-name"></div>
-                <div class="form-group"><label class="form-label">Preis (&euro;)</label>
-                    <input class="form-input" id="ap-price" type="number" step="0.01" min="0"></div>
+                <div class="form-group"><label class="form-label">Preis (&euro;)${optLbl}</label>
+                    <input class="form-input" id="ap-price" type="number" step="0.01" min="0" placeholder="leer bei Abos"></div>
             </div>
             <div class="form-row">
-                <div class="form-group"><label class="form-label">Provision (%)</label>
+                <div class="form-group"><label class="form-label">Provision (%)${optLbl}</label>
                     <input class="form-input" id="ap-commission" type="number" step="0.1" min="0" max="100" placeholder="z.B. 50"></div>
                 <div class="form-group"><label class="form-label">Priorit&auml;t (0&ndash;10)</label>
                     <input class="form-input" id="ap-priority" type="number" min="0" max="10" value="5"></div>
             </div>
+            <div class="text-xs text-muted" style="margin-top:-8px;margin-bottom:14px;">💡 Preis/Provision findest du in deinem DS24-Affiliate-Backend &mdash; nur f&uuml;r deine eigene &Uuml;bersicht, hat keinen Einfluss auf Empfehlungen.</div>
             <div class="form-group">
                 <label class="form-label">💡 Wann soll KI das empfehlen? <span style="color:var(--danger)">*</span></label>
                 <textarea class="form-input" id="ap-pitch" rows="3" placeholder="z.B. Wenn jemand nach Fettverbrennung, Workout-Plan oder Abnehmen fragt"></textarea>
                 <div class="text-xs text-muted" style="margin-top:4px">Wichtigstes Feld &mdash; je pr&auml;ziser, desto besser empfiehlt die KI.</div>
             </div>
             <div class="form-group">
-                <label class="form-label">Beschreibung (optional)</label>
+                <label class="form-label">Beschreibung${optLbl}</label>
                 <textarea class="form-input" id="ap-description" rows="2"></textarea>
             </div>
 
@@ -179,7 +183,7 @@ function openAddModal() {
 
             document.getElementById('ap-preview-img').src = data.image_url || '';
             document.getElementById('ap-preview-name').textContent = data.name || 'Unbenanntes Produkt';
-            document.getElementById('ap-preview-id').textContent = 'DS24 #' + data.product_id + ' &middot; Affiliate: ' + data.affiliate_id;
+            document.getElementById('ap-preview-id').textContent = 'DS24 #' + data.product_id + ' \u00B7 Affiliate: ' + data.affiliate_id;
             document.getElementById('ap-name').value = data.name || '';
             document.getElementById('ap-price').value = data.price_eur || '';
             document.getElementById('ap-description').value = data.description || '';
@@ -240,6 +244,7 @@ function openAddModal() {
 }
 
 async function openEditModal(id) {
+    const optLbl = '<span style="color:var(--text-muted);font-weight:400;font-size:11px;"> &mdash; optional</span>';
     const res = await API.get('/admin/affiliate-products');
     const items = res?.items || res?.data?.items || [];
     const p = items.find(x => parseInt(x.id, 10) === id);
@@ -249,7 +254,7 @@ async function openEditModal(id) {
         <div class="form-group"><label class="form-label">💡 Pitch f&uuml;r KI</label>
             <textarea class="form-input" id="ape-pitch" rows="3">${H.esc(p.ai_pitch_hint || '')}</textarea></div>
         <div class="form-row">
-            <div class="form-group"><label class="form-label">Provision (%)</label>
+            <div class="form-group"><label class="form-label">Provision (%)${optLbl}</label>
                 <input class="form-input" id="ape-commission" type="number" step="0.1" min="0" max="100" value="${p.commission_percent || ''}"></div>
             <div class="form-group"><label class="form-label">Priorit&auml;t</label>
                 <input class="form-input" id="ape-priority" type="number" min="0" max="10" value="${p.priority || 5}"></div>
