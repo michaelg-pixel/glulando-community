@@ -1,8 +1,9 @@
 <?php
 /**
- * glulando.de — CommentNotificationService v1.0
- * Sends in-app notification + push when someone comments on your post
- * or replies to your comment. Works for real users, fake members, and coach AI.
+ * glulando.de — CommentNotificationService v1.1 (Lite)
+ * v1.1: Pushes laufen mit Trigger 'replies' -> respektieren User-Push-Preferences.
+ * v1.0: Sends in-app notification + push when someone comments on your post
+ *       or replies to your comment. Works for real users, fake members, and coach AI.
  */
 namespace Glulando\Services;
 
@@ -38,7 +39,6 @@ class CommentNotificationService
             $postAuthorId = (int)$post->user_id;
             $postIsFake = !empty($post->fake_member_id);
             if (!$postIsFake && $postAuthorId !== $commenterUserId) {
-                // Don't notify if commenter IS the post author (admin commenting on own post)
                 if (!$fakeMemberId || $postAuthorId !== $commenterUserId) {
                     $this->createNotification($postAuthorId, $wid, 'comment_on_post', "{$commenterName} hat deinen Post kommentiert", $postId);
                     $this->sendPush($postAuthorId, $wid, "{$commenterName} hat kommentiert", mb_substr($comment->snippet, 0, 50), $postId);
@@ -81,12 +81,13 @@ class CommentNotificationService
     {
         try {
             $push = new PushService();
+            // v1.1: Trigger 'replies' -> User-Preferences werden respektiert
             $push->sendToUser($userId, $wid, [
                 'title' => $title,
                 'body' => $body,
                 'data' => ['url' => "/dashboard#post-{$postId}", 'type' => 'comment'],
                 'tag' => "comment-{$postId}",
-            ]);
+            ], 'replies');
         } catch (\Throwable $e) {}
     }
 }
