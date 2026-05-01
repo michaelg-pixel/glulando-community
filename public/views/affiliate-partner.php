@@ -1,5 +1,6 @@
 <?php
-// v2.0: Lite-Anpassung — kein 8-Launches-Plan, nur 1 Launch (11.06.2026), Features auf Lite reduziert.
+// v2.1: Launch-Datum 11.06.2026 → 04.06.2026 (Counter + alle Datums-Mentions).
+// v2.0: Lite-Anpassung — kein 8-Launches-Plan, nur 1 Launch, Features auf Lite reduziert.
 //        30% Provision bleibt + Hervorhebung Recurring-Abo (97€/Monat).
 // v1.7: Launch-Zeiten auf 20:00 Uhr (war 00:00 - Timer falsch).
 // v1.6: YouTube-Embed (youtube-nocookie.com) fuer Feature-Walkthrough.
@@ -256,7 +257,7 @@ function unlockGate(){
 <div class="wrap">
 
 <div class="hero">
-  <div class="badge"><span class="dot"></span> Launch &middot; 11. Juni 2026 &middot; 20:00 Uhr</div>
+  <div class="badge"><span class="dot"></span> Launch &middot; 4. Juni 2026 &middot; 20:00 Uhr</div>
   <h1>Verdiene <span>30%</span> &mdash; auch auf jedes Folge-Monat. Lifetime.</h1>
   <p class="sub">Schick deine Kontakte zu Glulando. In 60&nbsp;Sekunden steht ihre KI-Community &mdash; mit 10&nbsp;KI-Experten, 30&nbsp;Tagen Posts und eigener Subdomain. Du verdienst beim Erstkauf <strong style="color:#e8c97a">und</strong> bei jedem Folge-Monat des Abos. Deine ID bleibt f&uuml;r immer im System.</p>
 
@@ -311,11 +312,11 @@ function unlockGate(){
 </div>
 
 <div class="sec">
-  <span class="sec-lbl">Launch-Start &middot; 11. Juni 2026 &middot; 20:00 Uhr</span>
+  <span class="sec-lbl">Launch-Start &middot; 4. Juni 2026 &middot; 20:00 Uhr</span>
   <h2>Eine Plattform. Sauber. Bereit zum Verkaufen.</h2>
   <p class="lead">Kein 12-Monats-Roadmap-Versprechen, kein "kommt sp&auml;ter". Was am Launch live geht &mdash; das ist auch das, was deine Kunden ab Tag&nbsp;1 nutzen:</p>
   <div style="background:linear-gradient(135deg,#e8c97a18,#e8c97a05);border:1px solid #e8c97a40;border-radius:14px;padding:22px 20px;margin-bottom:8px">
-    <div style="display:inline-block;font-size:10.5px;font-weight:800;color:#0f0f0f;background:#e8c97a;padding:3px 9px;border-radius:4px;letter-spacing:.5px;text-transform:uppercase;margin-bottom:10px">11. Juni 2026 &middot; 20:00 Uhr</div>
+    <div style="display:inline-block;font-size:10.5px;font-weight:800;color:#0f0f0f;background:#e8c97a;padding:3px 9px;border-radius:4px;letter-spacing:.5px;text-transform:uppercase;margin-bottom:10px">4. Juni 2026 &middot; 20:00 Uhr</div>
     <h3 style="font-size:18px;font-weight:900;color:#f0ede8;margin-bottom:10px;line-height:1.25">Glulando Lite &mdash; Genesis-Launch</h3>
     <ul style="list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:7px">
       <li style="display:flex;gap:10px;font-size:13.5px;color:#c8c8c8;line-height:1.5"><span style="color:#e8c97a;font-weight:900;flex-shrink:0">&#10003;</span><span><b style="color:#f0ede8">KI-Community-Plattform</b> &mdash; multi-tenant, eigene Subdomain pro K&auml;ufer</span></li>
@@ -398,7 +399,7 @@ function unlockGate(){
     <details class="faq"><summary>Wann werde ich ausgezahlt?</summary><div class="faq-body">Auszahlungen laufen direkt &uuml;ber <b>Digistore24</b> &mdash; automatisch und zuverl&auml;ssig.</div></details>
     <details class="faq"><summary>Muss ich selbst verkaufen?</summary><div class="faq-body">Nein. Die KI &uuml;bernimmt Onboarding, Coaching und Closing. Du schickst die Leads &mdash; den Rest macht die Plattform.</div></details>
     <details class="faq"><summary>Was passiert mit meinen Daten?</summary><div class="faq-body">DSGVO-konform, Server in Deutschland. Details: <a href="/legal/datenschutz">Datenschutz</a>.</div></details>
-    <details class="faq"><summary>Ab wann kann ich starten?</summary><div class="faq-body"><b>Sofort.</b> Deine ID ist ab der Anmeldung aktiv. Verkauf startet mit dem Launch am 11. Juni 2026.</div></details>
+    <details class="faq"><summary>Ab wann kann ich starten?</summary><div class="faq-body"><b>Sofort.</b> Deine ID ist ab der Anmeldung aktiv. Verkauf startet mit dem Launch am 4. Juni 2026.</div></details>
   </div>
 </div>
 
@@ -452,7 +453,7 @@ function unlockGate(){
 </div>
 
 <script>
-var LAUNCH_DATE='2026-06-11T20:00:00+02:00';
+var LAUNCH_DATE='2026-06-04T20:00:00+02:00';
 var LAUNCH_NAME='Glulando Lite &mdash; Genesis-Launch';
 function pad(x){return x<10?'0'+x:''+x;}
 function tick(){
@@ -465,7 +466,7 @@ function tick(){
   if(el=document.getElementById('cdH'))el.textContent=pad(h);
   if(el=document.getElementById('cdM'))el.textContent=pad(m);
   if(el=document.getElementById('cdS'))el.textContent=pad(s);
-  if(el=document.getElementById('cdNext'))el.innerHTML=LAUNCH_NAME+' &middot; <b>11.06.2026 &middot; 20:00 Uhr</b>';
+  if(el=document.getElementById('cdNext'))el.innerHTML=LAUNCH_NAME+' &middot; <b>04.06.2026 &middot; 20:00 Uhr</b>';
 }
 tick();setInterval(tick,1000);
 
