@@ -1,8 +1,12 @@
 /**
- * admin-home-greeting-patch.js v5.2
- * v5.2: FIX — Fallback-Greeting liest korrekte API-Struktur (credits.balance, members.total)
- * v5.1: FIX BUG-E — Doppelter Skeleton-CSS entfernt (admin-home.js definiert ihn bereits)
- * v5.0: Briefing-Label (Morgen/Mittag/Abend) + briefing_type Badge
+ * admin-home-greeting-patch.js v6.0 LITE
+ * v6.0 (01.05.2026): Lite-Cleanup
+ *   - Credits aus Status-Zeile raus (kein Credit-System in Lite)
+ *   - Kurse-Button raus → ersetzt durch "Auto-Post-Kalender"
+ *   - Route /admin/courses entfernt (existiert in Lite nicht)
+ * v5.2: FIX — Fallback-Greeting liest korrekte API-Struktur
+ * v5.1: FIX BUG-E — Doppelter Skeleton-CSS entfernt
+ * v5.0: Briefing-Label + briefing_type Badge
  * v4.0: /admin/intelligence statt /bubble/message
  */
 (function(){
@@ -14,7 +18,6 @@ function showSkeleton(bub){
         '<span class="ah-skel ah-skel-l"></span>' +
         '<span class="ah-skel ah-skel-m"></span>' +
         '<span class="ah-skel ah-skel-s"></span>';
-    // v5.1: Skeleton-CSS kommt bereits aus admin-home.js — kein Doppel-Inject
 }
 
 function injectBriefingCSS(){
@@ -48,18 +51,15 @@ async function buildFallbackGreeting(){
     try {
         var dash = await API.get('/admin/dashboard');
         if(dash){
-            // v5.2 FIX: API liefert dash.credits.balance und dash.members.total
-            var cr = (dash.credits && dash.credits.balance) ? dash.credits.balance : 0;
+            // LITE v6.0: Nur Member-Status, keine Credits
             var mb = (dash.members && dash.members.total) ? dash.members.total : 0;
-            var parts = [];
-            if(cr > 0) parts.push(cr.toLocaleString('de-DE') + ' Credits');
-            if(mb > 0) parts.push(mb + ' Members');
-            if(parts.length) msg += 'Dein Status: ' + parts.join(' | ') + '. ';
+            if(mb > 0) msg += 'Deine Community hat aktuell <strong>' + mb + ' Members</strong>. ';
             msg += 'Was m&ouml;chtest du heute angehen?';
+            // LITE v6.0: Kurse raus, Auto-Post-Kalender rein
             msg += '<div class="ah-actions" style="margin-top:10px">';
             msg += '<button class="ah-act ah-act-p" onclick="Router.navigate(\'/admin/analytics\')">&#128200; Analytics</button>';
             msg += '<button class="ah-act" onclick="Router.navigate(\'/admin/members\')">&#128101; Members</button>';
-            msg += '<button class="ah-act" onclick="Router.navigate(\'/admin/courses\')">&#128218; Kurse</button>';
+            msg += '<button class="ah-act" onclick="Router.navigate(\'/admin/community-calendar\')">&#128197; Auto-Post</button>';
             msg += '</div>';
             return msg;
         }
@@ -153,7 +153,6 @@ var _obs = new MutationObserver(function(muts){
 });
 _obs.observe(document.body, {childList:true, subtree:true});
 
-// BUG-F FIX: 400ms → 1000ms (weniger CPU, Navigation ist nicht zeitkritisch)
 var _lastPath = location.pathname;
 setInterval(function(){
     var p = location.pathname;
