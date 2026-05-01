@@ -1,8 +1,13 @@
 /**
  * glulando — Sidebar Lite Patch v2.4 (01.05.2026)
- * v2.4: + Sales-Link unter ADMIN (zwischen Affiliate-Produkte und Support)
+ * v2.4: + RECHTLICHES-Section im Member-Bereich (Impressum/Datenschutz/AGB)
+ *       — DSGVO-Pflicht: eingeloggte Member muessen Pflichtangaben jederzeit
+ *       erreichen koennen (TMG §5, DSGVO Art. 13).
+ *       BUILT_FLAG bumped auf v24 (Cache-Invalidation).
  * v2.3: SuperAdmin auf /admin/* Pfaden zeigt Admin-Sidebar (sonst Plattform-Sidebar)
+ *       + versionierte data-lite-built Flag (alte Caches invalidieren)
  * v2.2: + Push-Nachrichten-Link unter ADMIN
+ * v2.1: KI-Experten-Link entfernt
  */
 (function () {
     'use strict';
@@ -20,6 +25,7 @@
         var isAdmin = role === 'admin' || isSuperAdmin;
         var cur = (window.Router && Router.current) || location.pathname;
 
+        // SuperAdmin auf /admin/* Pfaden = wie Admin behandeln
         var isOnAdminPath = cur.indexOf('/admin') === 0 && cur.indexOf('/superadmin') !== 0;
         var isOnSuperAdminPath = cur.indexOf('/superadmin') === 0;
 
@@ -28,6 +34,13 @@
             return '<a href="' + href + '" data-link class="' + (active ? 'active' : '') + '">' + icon(ico) + ' ' + label + '</a>';
         }
 
+        // v2.4: Rechtliches-Section (DSGVO-Pflicht fuer eingeloggte Nutzer)
+        var legalSection = '<div class="sidebar-section"><span>' + icon('shield') + ' RECHTLICHES</span></div>' +
+            lnk('/legal/impressum', 'shield', 'Impressum') +
+            lnk('/legal/datenschutz', 'shield', 'Datenschutz') +
+            lnk('/legal/agb', 'shield', 'AGB');
+
+        // Plattform-Sidebar nur wenn SuperAdmin und NICHT auf einer /admin/*-Seite
         if (isSuperAdmin && !isOnAdminPath) {
             return '<div class="sidebar-section"><span>' + icon('zap') + ' PLATTFORM</span></div>' +
                 lnk('/superadmin/tenants', 'users', 'Kunden') +
@@ -49,7 +62,6 @@
                 lnk('/admin/branding', 'target', 'Branding') +
                 lnk('/admin/integrations', 'plug', 'Integrationen (AI-Key)') +
                 lnk('/admin/partners', 'share', 'Affiliate-Produkte') +
-                lnk('/admin/sales', 'dollar', 'Sales') +
                 lnk('/admin/support', 'support', 'Support') +
                 lnk('/admin/legal', 'shield', 'Legal/DSGVO') +
                 lnk('/admin/settings', 'settings', 'Einstellungen') +
@@ -59,10 +71,12 @@
                 lnk('/dashboard', 'home', 'Dashboard') +
                 lnk('/feed', 'users', 'Feed');
         }
+        // v2.4: Member-Bereich + Rechtliches-Section
         return lnk('/dashboard', 'home', 'Dashboard') +
             lnk('/feed', 'users', 'Community') +
             lnk('/support', 'support', 'Support') +
-            lnk('/profile', 'settings', 'Profil');
+            lnk('/profile', 'settings', 'Profil') +
+            legalSection;
     }
 
     function rebuildSidebar() {
@@ -76,6 +90,7 @@
         REBUILD_GUARD = true;
         try {
             nav.innerHTML = html;
+            // alte Versions-Flags entfernen
             nav.removeAttribute('data-lite-built');
             nav.removeAttribute('data-lite-built-v23');
             nav.setAttribute(BUILT_FLAG, '1');
@@ -85,6 +100,7 @@
         }
     }
 
+    // === MutationObserver ===
     var bodyObserver = null;
     function startObserver() {
         if (bodyObserver || !document.body) return;
@@ -145,5 +161,5 @@
         setTimeout(rebuildSidebar, 50);
     });
 
-    console.log('[Sidebar-Lite] v2.4 geladen — + Sales-Link');
+    console.log('[Sidebar-Lite] v2.4 geladen — + Rechtliches-Section fuer Member (DSGVO)');
 })();
