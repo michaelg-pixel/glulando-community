@@ -1,19 +1,17 @@
 <?php
 /**
- * glulando.de — Compliance Controller v1.3
+ * glulando.de — Compliance Controller v1.4
+ * v1.4: BUGFIX Router-Kompatibilitaet — alle Route-Handler-Methoden
+ *       erwarten jetzt array $params (Router v2.3 uebergibt immer Array).
+ *       Vorher: typed scalars (int $id, string $type) → TypeError.
+ *       Betroffen: legalPage, confirmOptIn, adminPublishLegalPage,
+ *                  superadminProcessDeletion, superadminDataExport
  * v1.3: Multi-Tenant-Trennung der Legal-Seiten:
  *       - adminLegalPages() liefert Plattform-Pages (webapp_id IS NULL)
  *         NUR fuer die Haupt-WebApp glulando.de (webapp_id=1) zurueck.
- *         Sub-Tenants sehen keine Plattform-Defaults mehr (Michaels Inhalte
- *         duerften nicht als Fallback bei z.B. maxe88.glulando.de erscheinen).
- *       - legalPage() (Public) faellt auf Plattform-Defaults nur fuer
- *         webapp_id=1 zurueck. Sub-Tenants ohne eigene Seite -> 404.
- *         WICHTIG: Falsche Pflichtangaben auf fremder Subdomain waeren
- *         juristisch riskant (TMG §5, DSGVO Art.13).
- *
+ *       - legalPage() faellt auf Plattform-Defaults nur fuer webapp_id=1 zurueck.
  * v1.2: legalPage() checkt zuerst landing_pages (slug=legal-{type}, published)
  * v1.1: + ai_disclosure als consent_type (EU AI Act Art. 50)
- * Block 16 (Phase 8): DSGVO-Compliance, Legal Pages, Cookie-Consent, Daten-Export/L\u{00f6}schung.
  */
 
 namespace Glulando\Controllers;
@@ -33,8 +31,10 @@ class ComplianceController
         $this->db = Database::getInstance();
     }
 
-    public function legalPage(string $type): void
+    /** v1.4: array $params statt string $type */
+    public function legalPage(array $params): void
     {
+        $type = (string)($params['type'] ?? '');
         $validTypes = ['impressum', 'datenschutz', 'agb', 'avv', 'widerrufsbelehrung'];
         if (!in_array($type, $validTypes)) { Response::error('Ung\u{00fc}ltiger Seitentyp.', 404); return; }
         $webappId = $GLOBALS['webapp_id'] ?? null;
@@ -98,8 +98,10 @@ class ComplianceController
         Response::success(['session_id' => $sessionId, 'message' => 'Cookie-Einwilligung gespeichert.']);
     }
 
-    public function confirmOptIn(string $token): void
+    /** v1.4: array $params statt string $token */
+    public function confirmOptIn(array $params): void
     {
+        $token = (string)($params['token'] ?? '');
         $optIn = $this->db->query("SELECT * FROM email_opt_ins WHERE token = ?", [$token]);
         if (empty($optIn)) { Response::error('Ung\u{00fc}ltiger oder abgelaufener Link.', 404); return; }
         if ($optIn[0]->confirmed) { Response::success(['message' => 'Bereits best\u{00e4}tigt.', 'already_confirmed' => true]); return; }
@@ -187,11 +189,6 @@ class ComplianceController
 
     // === ADMIN ===
 
-    /**
-     * v1.3: platform_pages werden NUR fuer die Haupt-WebApp glulando.de
-     * (PLATFORM_WEBAPP_ID = 1) ausgeliefert. Sub-Tenants bekommen ein leeres
-     * Array — sie sollen ihre eigenen Legal-Seiten anlegen.
-     */
     public function adminLegalPages(): void
     {
         $webappId = (int)($GLOBALS['webapp_id'] ?? 0);
@@ -212,8 +209,11 @@ class ComplianceController
         Response::success(['message' => "Seite '{$type}' gespeichert."]);
     }
 
-    public function adminPublishLegalPage(int $id): void
+    /** v1.4: array $params statt int $id */
+    public function adminPublishLegalPage(array $params): void
     {
+        $id = (int)($params['id'] ?? 0);
+        if ($id <= 0) { Response::error('Ung\u{00fc}ltige ID.', 422); return; }
         $webappId = $GLOBALS['webapp_id'];
         $page = $this->db->query("SELECT id FROM legal_pages WHERE id = ? AND webapp_id = ?", [$id, $webappId]);
         if (empty($page)) { Response::error('Seite nicht gefunden.', 404); return; }
@@ -247,25 +247,31 @@ class ComplianceController
         Response::success(['deletion_requests' => $requests]);
     }
 
-    public function superadminProcessDeletion(int $id): void
+    /** v1.4: array $params statt int $id */
+    public function superadminProcessDeletion(array $params): void
     {
+        $id = (int)($params['id'] ?? 0);
+        if ($id <= 0) { Response::error('Ung\u{00fc}ltige ID.', 422); return; }
         $adminId = $GLOBALS['user_id']; $data = json_decode(file_get_contents('php://input'), true);
         $status = $data['status'] ?? ''; $log = $data['deletion_log'] ?? null;
         if (!in_array($status, ['processing','completed','cancelled'])) { Response::error('Ung\u{00fc}ltiger Status.', 422); return; }
         $request = $this->db->query("SELECT * FROM data_deletion_requests WHERE id = ?", [$id]);
         if (empty($request)) { Response::error('Anfrage nicht gefunden.', 404); return; }
-        $updates = ['status = ?', 'processed_by = ?']; $params = [$status, $adminId];
+        $updates = ['status = ?', 'processed_by = ?']; $sqlParams = [$status, $adminId];
         if ($status === 'completed' || $status === 'cancelled') $updates[] = 'processed_at = NOW()';
-        if ($log) { $updates[] = 'deletion_log = ?'; $params[] = json_encode($log); }
-        $params[] = $id;
-        $this->db->query("UPDATE data_deletion_requests SET " . implode(', ', $updates) . " WHERE id = ?", $params);
+        if ($log) { $updates[] = 'deletion_log = ?'; $sqlParams[] = json_encode($log); }
+        $sqlParams[] = $id;
+        $this->db->query("UPDATE data_deletion_requests SET " . implode(', ', $updates) . " WHERE id = ?", $sqlParams);
         if ($status === 'completed') $this->executeDataDeletion($request[0]->user_id, $request[0]->tenant_id);
         $this->db->query("INSERT INTO audit_log (admin_user_id, action, entity_type, entity_id, new_value, ip_address) VALUES (?, 'dsgvo_deletion_processed', 'data_deletion_request', ?, ?, ?)", [$adminId, $id, json_encode(['status' => $status]), $_SERVER['REMOTE_ADDR'] ?? null]);
         Response::success(['message' => "L\u{00f6}schanfrage auf '{$status}' gesetzt."]);
     }
 
-    public function superadminDataExport(int $uid): void
+    /** v1.4: array $params statt int $uid */
+    public function superadminDataExport(array $params): void
     {
+        $uid = (int)($params['uid'] ?? $params['id'] ?? 0);
+        if ($uid <= 0) { Response::error('Ung\u{00fc}ltige User-ID.', 422); return; }
         $user = $this->db->query("SELECT * FROM users WHERE id = ?", [$uid]);
         if (empty($user)) { Response::error('User nicht gefunden.', 404); return; }
         $posts = $this->db->query("SELECT id, content, created_at FROM posts WHERE user_id = ?", [$uid]);
