@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — Push Notification Routes v2.3
+ * glulando — Push Notification Routes v2.4
+ * v2.4: + analytics + track-open/track-click (public, called from SW)
  * v2.3: + Push-only registration endpoint (no auth required)
  * v2.2: + Push Funnel Routes (KI-Serien Generator)
  * v2.1: + subscriber-count for social proof (member auth)
@@ -17,6 +18,10 @@ return function ($router) {
     $router->get('/api/v1/push/vapid-key', [PushController::class, 'vapidKey']);
     $router->post('/api/v1/push/register', [PushRegisterController::class, 'register']);
 
+    // Tracking endpoints (public, called from Service Worker — no auth)
+    $router->post('/api/v1/push/track-open/{id}', [PushController::class, 'trackOpen']);
+    $router->post('/api/v1/push/track-click/{id}', [PushController::class, 'trackClick']);
+
     $router->group('/api/v1/push', function ($r) {
         $r->post('/subscribe', [PushController::class, 'subscribe']);
         $r->post('/unsubscribe', [PushController::class, 'unsubscribe']);
@@ -28,6 +33,7 @@ return function ($router) {
         $r->post('/test', [PushController::class, 'testPush']);
         $r->post('/broadcast', [PushController::class, 'broadcast']);
         $r->get('/stats', [PushController::class, 'stats']);
+        $r->get('/analytics', [PushController::class, 'analytics']);
         $r->post('/generate-image', [PushController::class, 'generateImage']);
 
         // Push Funnel — KI-Serien Generator
