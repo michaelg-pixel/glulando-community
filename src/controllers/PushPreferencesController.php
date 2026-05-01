@@ -1,6 +1,12 @@
 <?php
 /**
- * glulando.de — Push Preferences Controller v1.0 (Lite)
+ * glulando.de — Push Preferences Controller v1.1 (Lite)
+ *
+ * v1.1: BUGFIXES
+ *  - decodePrefs() handles string OR array OR stdClass (DB driver may return JSON pre-decoded)
+ *  - userWants() with userId <= 0 returns true (do not block system/anonymous pushes)
+ *  - set() uses FILTER_VALIDATE_BOOLEAN instead of (bool) cast (string "false" was true)
+ * v1.0: initial
  *
  * Per-trigger push opt-in/out for members.
  * Triggers (default: all true):
@@ -34,21 +40,47 @@ class PushPreferencesController
         return 0;
     }
 
+    /**
+     * v1.1: DB drivers may return JSON columns as:
+     *  - string ("...")     → needs json_decode
+     *  - array (assoc)      → already decoded (PDO with attribute set)
+     *  - stdClass           → already decoded as object
+     *  - null               → no value stored yet
+     */
+    private static function decodePrefs($raw): array
+    {
+        if ($raw === null || $raw === '' || $raw === false) return self::DEFAULTS;
+
+        if (is_string($raw)) {
+            $decoded = json_decode($raw, true);
+            if (!is_array($decoded)) return self::DEFAULTS;
+            return array_merge(self::DEFAULTS, $decoded);
+        }
+
+        if (is_object($raw)) {
+            $arr = json_decode(json_encode($raw), true);
+            if (!is_array($arr)) return self::DEFAULTS;
+            return array_merge(self::DEFAULTS, $arr);
+        }
+
+        if (is_array($raw)) {
+            return array_merge(self::DEFAULTS, $raw);
+        }
+
+        return self::DEFAULTS;
+    }
+
     private function loadPrefs(int $userId): array
     {
         $db = Database::getInstance();
         $row = $db->queryOne("SELECT notification_preferences FROM users WHERE id = ? LIMIT 1", [$userId]);
         if (!$row) return self::DEFAULTS;
-        $raw = $row->notification_preferences ?? null;
-        if (!$raw) return self::DEFAULTS;
-        $decoded = is_string($raw) ? json_decode($raw, true) : $raw;
-        if (!is_array($decoded)) return self::DEFAULTS;
-        return array_merge(self::DEFAULTS, $decoded);
+        $raw = is_object($row) ? ($row->notification_preferences ?? null) : ($row['notification_preferences'] ?? null);
+        return self::decodePrefs($raw);
     }
 
     /**
      * GET /api/v1/push/preferences
-     * Liefert alle Trigger-Einstellungen des Members.
      */
     public function get(array $params = []): void
     {
@@ -60,7 +92,6 @@ class PushPreferencesController
     /**
      * POST /api/v1/push/preferences
      * Body: { "preferences": { "replies": true, "auto_posts": false, ... } }
-     * Persistiert die per-Trigger-Settings; unbekannte Keys werden verworfen.
      */
     public function set(array $params = []): void
     {
@@ -74,11 +105,13 @@ class PushPreferencesController
             return;
         }
 
-        // Nur erlaubte Keys übernehmen, in bool casten
+        // v1.1: FILTER_VALIDATE_BOOLEAN handles "true"/"false"/1/0/true/false correctly,
+        // unlike (bool) cast which makes "false" -> true.
         $clean = [];
         foreach (self::DEFAULTS as $key => $default) {
             if (array_key_exists($key, $incoming)) {
-                $clean[$key] = (bool)$incoming[$key];
+                $val = filter_var($incoming[$key], FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
+                $clean[$key] = $val === null ? $default : $val;
             } else {
                 $clean[$key] = $default;
             }
@@ -98,24 +131,27 @@ class PushPreferencesController
     }
 
     /**
-     * Helper für andere Services (PushService, NotificationDispatcher etc.):
-     * Prüft, ob der User für einen bestimmten Trigger Pushes erhalten möchte.
+     * Helper für andere Services: Prüft, ob der User für einen Trigger Pushes erhalten möchte.
      *
-     * Beispiel:
-     *   if (!PushPreferencesController::userWants($userId, 'auto_posts')) return;
+     * v1.1:
+     *  - userId <= 0 -> TRUE (System/anonymous pushes nicht blockieren)
+     *  - DB-Wert robust decodiert (string/array/object)
+     *  - Unbekannter Trigger -> TRUE (nie blockieren)
      */
     public static function userWants(int $userId, string $trigger): bool
     {
-        if ($userId <= 0) return false;
-        if (!array_key_exists($trigger, self::DEFAULTS)) return true; // unbekannte Trigger nicht blockieren
+        if ($userId <= 0) return true; // v1.1: do not block system pushes
+        if (!array_key_exists($trigger, self::DEFAULTS)) return true;
+
         try {
             $db = Database::getInstance();
             $row = $db->queryOne("SELECT notification_preferences FROM users WHERE id = ? LIMIT 1", [$userId]);
-            if (!$row || !$row->notification_preferences) return self::DEFAULTS[$trigger];
-            $prefs = json_decode($row->notification_preferences, true);
-            if (!is_array($prefs)) return self::DEFAULTS[$trigger];
+            if (!$row) return self::DEFAULTS[$trigger];
+            $raw = is_object($row) ? ($row->notification_preferences ?? null) : ($row['notification_preferences'] ?? null);
+            $prefs = self::decodePrefs($raw);
             return array_key_exists($trigger, $prefs) ? (bool)$prefs[$trigger] : self::DEFAULTS[$trigger];
         } catch (\Throwable $e) {
+            error_log('[PushPreferences] userWants failed: ' . $e->getMessage());
             return self::DEFAULTS[$trigger]; // im Fehlerfall: Default (an)
         }
     }
