@@ -1,5 +1,6 @@
 /**
- * glulando — Sidebar Lite Patch v2.0 (30.04.2026)
+ * glulando — Sidebar Lite Patch v2.1 (01.05.2026)
+ * v2.1: KI-Experten-Link entfernt (redundant — wird in /admin/community-autopost verwaltet)
  * v2.0: MutationObserver — reagiert IMMER wenn .sidebar-nav neu gerendert wird
  * v1.0: Hook auf Router.resolve (zu schwach, Layout.shell rendert nach unserem Hook neu)
  *
@@ -43,7 +44,6 @@
                 lnk('/admin', 'chart', 'Dashboard') +
                 lnk('/admin/members', 'users', 'Mitglieder') +
                 lnk('/admin/community/calendar', 'calendar', 'Auto-Post-Kalender') +
-                lnk('/admin/fake-members', 'robot', 'KI-Experten') +
                 lnk('/admin/branding', 'target', 'Branding') +
                 lnk('/admin/integrations', 'plug', 'Integrationen (AI-Key)') +
                 lnk('/admin/partners', 'share', 'Affiliate-Produkte') +
@@ -144,5 +144,5 @@
         setTimeout(rebuildSidebar, 50);
     });
 
-    console.log('[Sidebar-Lite] v2.0 geladen — MutationObserver aktiv');
+    console.log('[Sidebar-Lite] v2.1 geladen — MutationObserver aktiv');
 })();
