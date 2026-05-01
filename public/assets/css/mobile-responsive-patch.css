@@ -1,11 +1,14 @@
 /* ═══════════════════════════════════════════════════
-   glulando — Mobile Responsive Patch v1.0
+   glulando — Mobile Responsive Patch v1.1
+   v1.1: Konflikt entfernt — .ah-bub font-size wird jetzt
+         ausschliesslich von admin-home-mobile-patch.js gesteuert
+         (single source of truth fuer Chat-Bubbles)
    Fixes fuer:
    1. SuperAdmin Credits Feature-Preise Tabelle
    2. SuperAdmin Dashboard Tabellen
    3. Admin Referral Member-Tab
    4. Credit-Input Touch-Targets
-   5. Admin Home Chat Chips
+   5. Admin Home Chat Chips (Layout only, KEINE font-size mehr)
    ═══════════════════════════════════════════════════ */
 
 /* ─── 1. SuperAdmin Credits: Feature-Preise Tabelle ─── */
@@ -101,7 +104,7 @@
   }
 }
 
-/* ─── 5. Admin Home: Chat Chips nicht abschneiden ───── */
+/* ─── 5. Admin Home: Chat Chips Layout (KEINE font-size!) ─ */
 @media (max-width: 768px) {
   #ah-bottom {
     flex-wrap: wrap !important;
@@ -140,12 +143,5 @@
   #ah-chips {
     gap: 4px !important;
   }
-  .ah-chip {
-    padding: 4px 10px !important;
-    font-size: 10px !important;
-  }
-  .ah-bub {
-    max-width: 90% !important;
-    font-size: 13px !important;
-  }
+  /* font-size + padding fuer .ah-chip + .ah-bub kommen aus admin-home-mobile-patch.js */
 }
