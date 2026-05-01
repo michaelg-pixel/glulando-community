@@ -1,19 +1,14 @@
 /**
- * glulando Service Worker v2.1 - PUSH URL FIX
- * v2.1: FIX - Payload-Struktur wurde falsch gelesen: alle Services senden
- *        {title, body, data: {url}} - SW hat aber flach data.url gelesen
- *        und ist auf '/' zurueckgefallen. Alle Push-Klicks landeten falsch.
- *        + tag/renotify Propagation
- *        + besseres Window-Matching beim Click (Origin-aware)
+ * glulando Service Worker v2.2 - PUSH ANALYTICS TRACKING
+ * v2.2: + Tracking: notify-display -> track-open, click -> track-click (analytics)
+ * v2.1: FIX Payload-Struktur (data.url) + tag/renotify Propagation
  * v2.0: Kein Caching mehr, nur Push-Notifications
  */
 
-// Sofort aktivieren
 self.addEventListener('install', function(e) {
     self.skipWaiting();
 });
 
-// Alle alten Caches loeschen + sofort uebernehmen
 self.addEventListener('activate', function(e) {
     e.waitUntil(
         caches.keys().then(function(keys) {
@@ -24,12 +19,6 @@ self.addEventListener('activate', function(e) {
     );
 });
 
-/**
- * URL aus Payload extrahieren - unterstuetzt beide Strukturen:
- *   {data: {url: "..."}}    (Standard, alle PHP-Services nutzen das)
- *   {url: "..."}            (flache Legacy-Variante)
- *   {click_url: "..."}      (alte Legacy-Variante)
- */
 function extractUrl(data) {
     if (!data) return '/';
     if (data.data && typeof data.data.url === 'string' && data.data.url) return data.data.url;
@@ -38,16 +27,20 @@ function extractUrl(data) {
     return '/';
 }
 
-/**
- * Macht aus relativer URL (/dashboard) eine absolute URL im Origin des SW.
- * SW ist pro Origin registriert - das passt automatisch zur Tenant-Subdomain.
- */
 function absoluteUrl(url) {
     try {
         return new URL(url, self.location.origin).href;
     } catch(e) {
         return self.location.origin + '/';
     }
+}
+
+// Tracking-Helper: feuert POST an Origin-API, ignoriert Fehler
+function track(kind, id) {
+    if (!id || id <= 0) return Promise.resolve();
+    var url = self.location.origin + '/api/v1/push/track-' + kind + '/' + id;
+    return fetch(url, { method: 'POST', keepalive: true, credentials: 'omit' })
+        .catch(function() { /* tracking ist best-effort */ });
 }
 
 self.addEventListener('push', function(e) {
@@ -60,64 +53,73 @@ self.addEventListener('push', function(e) {
 
     var title = data.title || 'glulando';
     var url = extractUrl(data);
+    var sendLogId = data.send_log_id || (data.data && data.data.send_log_id) || 0;
 
     var opts = {
         body: data.body || '',
         icon: data.icon || '/assets/icons/icon-192.png',
         badge: data.badge || '/assets/icons/icon-72.png',
-        // Absolute URL im data ablegen, damit notificationclick sie direkt nutzen kann
-        data: Object.assign({}, data.data || {}, { url: absoluteUrl(url) }),
+        data: Object.assign({}, data.data || {}, {
+            url: absoluteUrl(url),
+            send_log_id: sendLogId
+        }),
         vibrate: [200, 100, 200],
         requireInteraction: !!data.requireInteraction
     };
 
-    // v2.1: tag und renotify propagieren (vorher gingen die verloren -> Duplikat-Benachrichtigungen)
     if (data.tag) opts.tag = data.tag;
     if (data.renotify) opts.renotify = true;
     if (data.image) opts.image = data.image;
     if (data.actions && Array.isArray(data.actions)) opts.actions = data.actions;
 
-    e.waitUntil(self.registration.showNotification(title, opts));
+    e.waitUntil(
+        Promise.all([
+            self.registration.showNotification(title, opts),
+            track('open', sendLogId)
+        ])
+    );
 });
 
 self.addEventListener('notificationclick', function(e) {
     e.notification.close();
 
-    // 'later' - Notification einfach schliessen, keine Navigation
-    if (e.action === 'later') return;
-
-    // Action-spezifische URL (falls in Payload definiert)
     var data = e.notification.data || {};
+    var sendLogId = data.send_log_id || 0;
+
+    if (e.action === 'later') {
+        e.waitUntil(track('click', sendLogId));
+        return;
+    }
+
     var targetUrl = data.url || '/';
     if (e.action && data.actionUrls && data.actionUrls[e.action]) {
         targetUrl = absoluteUrl(data.actionUrls[e.action]);
     }
 
-    // Sichere absolute URL erzeugen (fuer openWindow Pflicht)
     var finalUrl = absoluteUrl(targetUrl);
     var finalOrigin;
     try { finalOrigin = new URL(finalUrl).origin; } catch(e) { finalOrigin = self.location.origin; }
 
     e.waitUntil(
-        self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function(list) {
-            // Bestehenden Tab auf gleicher Origin finden -> fokussieren + navigieren
-            for (var i = 0; i < list.length; i++) {
-                var client = list[i];
-                var clientOrigin;
-                try { clientOrigin = new URL(client.url).origin; } catch(e) { continue; }
+        Promise.all([
+            track('click', sendLogId),
+            self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function(list) {
+                for (var i = 0; i < list.length; i++) {
+                    var client = list[i];
+                    var clientOrigin;
+                    try { clientOrigin = new URL(client.url).origin; } catch(e) { continue; }
 
-                if (clientOrigin === finalOrigin && 'focus' in client) {
-                    // Erst fokussieren, dann navigieren (navigate() ist nicht ueberall verfuegbar)
-                    return client.focus().then(function(c) {
-                        if (c && 'navigate' in c) {
-                            return c.navigate(finalUrl).catch(function() { return c; });
-                        }
-                        return c;
-                    });
+                    if (clientOrigin === finalOrigin && 'focus' in client) {
+                        return client.focus().then(function(c) {
+                            if (c && 'navigate' in c) {
+                                return c.navigate(finalUrl).catch(function() { return c; });
+                            }
+                            return c;
+                        });
+                    }
                 }
-            }
-            // Kein passender Tab - neues Fenster oeffnen
-            if (self.clients.openWindow) return self.clients.openWindow(finalUrl);
-        })
+                if (self.clients.openWindow) return self.clients.openWindow(finalUrl);
+            })
+        ])
     );
 });
