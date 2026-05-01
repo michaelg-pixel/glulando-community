@@ -1,11 +1,11 @@
 <?php
 /**
- * glulando.de — SpaceCheckoutController v2.0
+ * glulando.de — SpaceCheckoutController v2.1
+ * v2.1: Bugfix — User muss Mitglied der Space-Webapp sein (verhindert cross-tenant Checkout)
  * v2.0: Digistore24 statt Stripe (Affiliate-Tracking + custom-Param fuer IPN-Mapping)
- * v1.0: Stripe Checkout Session
  *
  * POST /spaces/{id}/checkout
- *   Optional Body: { "ref": "AFFILIATE_ID" } um einen werbenden Affiliate zu setzen
+ *   Optional Body: { "ref": "AFFILIATE_ID" }
  * Returns: { checkout_url }
  */
 namespace Glulando\Controllers;
@@ -26,14 +26,24 @@ class SpaceCheckoutController
 
         $spaceId = (int)($params['id'] ?? 0);
         $space = $this->db->queryOne(
-            "SELECT s.*, w.tenant_id, t.ds24_affiliate_id
+            "SELECT s.id, s.name, s.access_type, s.price_eur, s.price_interval, s.digistore_product_id,
+                    s.teaser_text, s.description, s.webapp_id, w.tenant_id
              FROM community_spaces s
              JOIN webapps w ON w.id = s.webapp_id
-             JOIN tenants t ON t.id = w.tenant_id
              WHERE s.id = ? AND s.status = 'active'",
             [$spaceId]
         );
         if (!$space) { Response::error('Space nicht gefunden.', 404); return; }
+
+        // v2.1: Webapp-Zugriff pruefen — User muss zur Webapp des Spaces gehoeren
+        $hasAccess = $this->db->queryOne(
+            "SELECT 1 AS ok FROM users u WHERE u.id = ? AND u.tenant_id = ?
+             UNION ALL
+             SELECT 1 AS ok FROM user_community_memberships WHERE user_id = ? AND webapp_id = ?
+             LIMIT 1",
+            [$user->sub, $space->tenant_id, $user->sub, $space->webapp_id]
+        );
+        if (!$hasAccess) { Response::error('Kein Zugriff auf diese Community.', 403); return; }
 
         if ($space->access_type !== 'paid') {
             Response::error('Dieser Space ist nicht kostenpflichtig.', 422); return;
