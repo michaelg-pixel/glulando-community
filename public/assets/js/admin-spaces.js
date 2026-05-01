@@ -1,5 +1,6 @@
 /**
- * admin-spaces.js — Community Spaces Verwaltung v1.3
+ * admin-spaces.js — Community Spaces Verwaltung v1.4
+ * v1.4: + Digistore24 Produkt-ID (Pflicht bei Bezahlt)
  * v1.3: + Quality Gate Settings (Min. Zeichen, KI-Check, Admin-Freigabe)
  * v1.2: + Teaser-Text + Benefits
  */
@@ -38,6 +39,7 @@ async function loadList(){
                     <div class="flex gap-2 mt-2 flex-wrap">
                         <span class="badge ${ABADGE[s.access_type]||'badge-neutral'}">${ACCESS[s.access_type]||s.access_type}</span>
                         ${s.access_type==='paid'?`<span class="badge badge-warning">${H.formatEur(s.price_eur)}/${s.price_interval==='monthly'?'Mo':'Jahr'}</span>`:''}
+                        ${s.access_type==='paid'&&s.digistore_product_id?`<span class="badge badge-info">DS24: ${H.esc(s.digistore_product_id)}</span>`:''}
                         ${s.access_type==='credits'?`<span class="badge badge-info">${s.credit_cost} Cr${s.credit_interval==='monthly'?'/Mo':''}</span>`:''}
                         ${pending>0?`<span class="badge badge-danger">${pending} ausstehend</span>`:''}
                         ${s.is_archived?'<span class="badge badge-danger">Archiviert</span>':''}
@@ -61,7 +63,7 @@ async function loadList(){
 
 function openModal(space){
     const isEdit = !!space;
-    const s = space || {name:'',description:'',teaser_text:'',teaser_benefits:null,icon:'&#x1F4AC;',color:'#6366F1',image_url:null,access_type:'free',price_eur:0,price_interval:'monthly',credit_cost:0,credit_interval:'once',drip_days:0,sort_order:0,quality_min_chars:0,quality_ai_check:0,quality_admin_approval:0};
+    const s = space || {name:'',description:'',teaser_text:'',teaser_benefits:null,icon:'&#x1F4AC;',color:'#6366F1',image_url:null,access_type:'free',price_eur:0,price_interval:'monthly',digistore_product_id:'',credit_cost:0,credit_interval:'once',drip_days:0,sort_order:0,quality_min_chars:0,quality_ai_check:0,quality_admin_approval:0};
     const benefits = (()=>{try{const b=typeof s.teaser_benefits==='string'?JSON.parse(s.teaser_benefits):s.teaser_benefits;return Array.isArray(b)?b.join('\n'):'';}catch{return '';}})();
     let imageUrl = s.image_url || null;
     const isPaid = s.access_type!=='free';
@@ -84,6 +86,7 @@ function openModal(space){
             <div id="sp-paid-opts" class="${s.access_type==='paid'?'':'hidden'}">
                 <div class="form-row"><div class="form-group"><label class="form-label">Preis (EUR)</label><input class="form-input" id="sp-price" type="number" step="0.01" value="${s.price_eur}"></div>
                 <div class="form-group"><label class="form-label">Intervall</label><select class="form-input" id="sp-price-int"><option value="monthly" ${s.price_interval==='monthly'?'selected':''}>Monatlich</option><option value="yearly" ${s.price_interval==='yearly'?'selected':''}>J\u00E4hrlich</option><option value="once" ${s.price_interval==='once'?'selected':''}>Einmalig</option></select></div></div>
+                <div class="form-group"><label class="form-label">Digistore24 Produkt-ID <span style="color:var(--danger);">*</span></label><input class="form-input" id="sp-ds24" value="${H.esc(s.digistore_product_id||'')}" placeholder="z.B. 685858" inputmode="numeric"><div class="text-sm text-muted" style="margin-top:2px;">Pflichtfeld f\u00FCr kostenpflichtige Spaces. Erstelle das Produkt in deinem Digistore24-Konto und trage hier die Produkt-ID ein.</div></div>
             </div>
             <div id="sp-credit-opts" class="${s.access_type==='credits'?'':'hidden'}"><div class="form-row"><div class="form-group"><label class="form-label">Credits</label><input class="form-input" id="sp-credits" type="number" value="${s.credit_cost}"></div><div class="form-group"><label class="form-label">Intervall</label><select class="form-input" id="sp-credit-int"><option value="once" ${s.credit_interval==='once'?'selected':''}>Einmalig</option><option value="monthly" ${s.credit_interval==='monthly'?'selected':''}>Monatlich</option></select></div></div></div>
             <div id="sp-drip-opts" class="${s.access_type==='drip'?'':'hidden'}"><div class="form-group"><label class="form-label">Freischaltung nach X Tagen</label><input class="form-input" id="sp-drip" type="number" value="${s.drip_days}" min="0"></div></div>
@@ -125,6 +128,8 @@ function openModal(space){
     if(isEdit&&overlay.querySelector('#sp-regen')){overlay.querySelector('#sp-regen').onclick=async()=>{const r=await API.post(`/admin/spaces/${s.id}/regen-invite`);if(r?.invite_code){overlay.querySelector('#sp-invite').value=r.invite_code;Toast.success('Neu!');}};}
     overlay.querySelector('#sp-save').onclick=async()=>{
         const benefitsRaw=(overlay.querySelector('#sp-benefits')?.value||'').split('\n').map(l=>l.trim()).filter(Boolean);
+        const accessVal=access.value;
+        const ds24=(overlay.querySelector('#sp-ds24')?.value||'').trim();
         const body={
             name:overlay.querySelector('#sp-name').value.trim(),
             description:overlay.querySelector('#sp-desc').value.trim(),
@@ -133,15 +138,17 @@ function openModal(space){
             quality_min_chars:parseInt(overlay.querySelector('#sp-qmin')?.value||0),
             quality_ai_check:overlay.querySelector('#sp-qai')?.checked?1:0,
             quality_admin_approval:overlay.querySelector('#sp-qapproval')?.checked?1:0,
-            icon:selIcon,color:selColor,image_url:imageUrl,access_type:access.value,
+            icon:selIcon,color:selColor,image_url:imageUrl,access_type:accessVal,
             price_eur:parseFloat(overlay.querySelector('#sp-price')?.value||0),
             price_interval:overlay.querySelector('#sp-price-int')?.value||'monthly',
+            digistore_product_id:ds24||null,
             credit_cost:parseInt(overlay.querySelector('#sp-credits')?.value||0),
             credit_interval:overlay.querySelector('#sp-credit-int')?.value||'once',
             drip_days:parseInt(overlay.querySelector('#sp-drip')?.value||0),
             sort_order:parseInt(overlay.querySelector('#sp-sort')?.value||0),
         };
         if(!body.name){Toast.error('Name erforderlich');return;}
+        if(accessVal==='paid' && !ds24){Toast.error('Digistore24 Produkt-ID erforderlich');overlay.querySelector('#sp-ds24')?.focus();return;}
         const res=isEdit?await API.patch(`/admin/spaces/${s.id}`,body):await API.post('/admin/spaces',body);
         if(res){Toast.success(isEdit?'Gespeichert':'Erstellt');close();loadList();}
     };
