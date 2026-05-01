@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — SpacePaymentService v2.0
+ * glulando.de — SpacePaymentService v2.1
+ * v2.1: Bugfix — joined_at bleibt bei Reaktivierung erhalten (nur INSERT setzt es)
  * v2.0: + Digistore24 Support (activateFromDs24, cancelFromDs24*)
  * v1.1: + static dispatch() fuer Webhook-Integration
  * v1.0: Stripe Webhooks fuer Space-Kaeufe
@@ -104,8 +105,8 @@ class SpacePaymentService
 
         // Subscription oder One-Time?
         $payType = 'once';
-        $subId = (string)($data['billing_type'] ?? '');
-        if (in_array($subId, ['installment', 'subscription', 'rebill'], true)) $payType = 'subscription';
+        $billingType = (string)($data['billing_type'] ?? '');
+        if (in_array($billingType, ['installment', 'subscription', 'rebill'], true)) $payType = 'subscription';
         if (!empty($data['subscription_id'])) $payType = 'subscription';
 
         $this->upsertActive($spaceId, $userId, $payType, [
@@ -144,7 +145,10 @@ class SpacePaymentService
         return true;
     }
 
-    /** Gemeinsamer Insert/Update */
+    /**
+     * Gemeinsamer Insert/Update.
+     * v2.1: joined_at wird NUR beim INSERT gesetzt (nicht bei Reaktivierung).
+     */
     private function upsertActive(int $spaceId, int $userId, string $payType, array $extra): void
     {
         $existing = $this->db->queryOne("SELECT id FROM community_space_members WHERE space_id = ? AND user_id = ?", [$spaceId, $userId]);
@@ -154,7 +158,6 @@ class SpacePaymentService
         if ($existing) {
             $sets = []; $vals = [];
             foreach ($cols as $k => $v) { $sets[] = "$k = ?"; $vals[] = $v; }
-            $sets[] = "joined_at = NOW()";
             $vals[] = $existing->id;
             $this->db->execute("UPDATE community_space_members SET " . implode(', ', $sets) . " WHERE id = ?", $vals);
         } else {
