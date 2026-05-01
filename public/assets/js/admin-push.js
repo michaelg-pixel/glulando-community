@@ -1,5 +1,6 @@
 /**
- * glulando — Admin Push Notifications UI v1.1
+ * glulando — Admin Push Notifications UI v1.2 (Lite)
+ * v1.2: Vorlagen Lite-tauglich (Webinar/Kurs raus, Affiliate/Post rein)
  * v1.1: fix umlauts, remove Credit-Warnung template
  * Route: /admin/push
  */
@@ -31,17 +32,17 @@ async function PageAdminPush(_, el) {
                 </div>
                 <div class="form-group">
                     <label class="form-label">Titel</label>
-                    <input class="form-input" id="push-title" placeholder="z.B. Neues Webinar verf\u00fcgbar!" maxlength="80">
+                    <input class="form-input" id="push-title" placeholder="z.B. Neuer Tipp in deiner Community!" maxlength="80">
                 </div>
                 <div class="form-group">
                     <label class="form-label">Nachricht</label>
                     <textarea class="form-textarea" id="push-body" rows="3"
-                        placeholder="z.B. Melde dich jetzt an \u2014 nur noch 3 Pl\u00e4tze!" maxlength="200"></textarea>
+                        placeholder="z.B. Schau jetzt rein und entdecke den neuen Beitrag." maxlength="200"></textarea>
                     <div class="text-sm text-muted mt-1"><span id="push-chars">0</span>/200 Zeichen</div>
                 </div>
                 <div class="form-group">
                     <label class="form-label">Link (optional)</label>
-                    <input class="form-input" id="push-url" placeholder="z.B. /webinars/5 oder https://...">
+                    <input class="form-input" id="push-url" placeholder="z.B. /feed oder https://...">
                 </div>
 
                 <!-- Bild -->
@@ -108,19 +109,19 @@ async function PageAdminPush(_, el) {
             <div class="card-header"><h3>Vorlagen</h3></div>
             <div class="card-body flex flex-col gap-2" id="push-templates">
                 <button class="btn btn-secondary btn-sm push-tpl"
-                    data-title="Neues Webinar"
-                    data-body="Dein n\u00e4chstes Webinar startet bald \u2014 sei dabei!"
-                    data-act1="Jetzt anmelden" data-act1url="/webinars">Webinar-Erinnerung</button>
+                    data-title="Neuer Beitrag in der Community"
+                    data-body="Schau jetzt im Feed vorbei \u2014 es gibt einen neuen Post!"
+                    data-act1="Zum Feed" data-act1url="/feed">Neuer Beitrag</button>
                 <button class="btn btn-secondary btn-sm push-tpl"
-                    data-title="Neuer Kurs verf\u00fcgbar"
-                    data-body="Ein neuer Kurs wartet auf dich. Starte jetzt!"
-                    data-act1="Kurs ansehen" data-act1url="/courses">Neuer Kurs</button>
+                    data-title="Empfehlung der Woche"
+                    data-body="Unsere KI-Experten haben einen heissen Tipp f\u00fcr dich \u2014 jetzt ansehen.">Affiliate-Tipp</button>
                 <button class="btn btn-secondary btn-sm push-tpl"
                     data-title="Dein Coach hat eine Nachricht"
                     data-body="Dein KI-Coach hat einen Tipp f\u00fcr dich. Schau mal rein!">Coach-Nachricht</button>
                 <button class="btn btn-secondary btn-sm push-tpl"
                     data-title="Community-Update"
-                    data-body="Es gibt neue Beitr\u00e4ge in der Community. Schau vorbei!">Community-Update</button>
+                    data-body="Es gibt neue Beitr\u00e4ge in der Community. Schau vorbei!"
+                    data-act1="Zum Feed" data-act1url="/feed">Community-Update</button>
             </div>
             <div class="card-header mt-4"><h3>Tipps</h3></div>
             <div class="card-body text-sm text-muted">
