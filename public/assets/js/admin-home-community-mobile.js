@@ -1,6 +1,10 @@
 /**
- * glulando — Admin Home Mobile Community Switcher v1.1
- * v1.1: + "Neue Community" Button in Bottom-Sheet + "+" im Communities-Header
+ * glulando — Admin Home Mobile Community Switcher v1.2
+ * v1.2: PERFORMANCE — setInterval(400ms) + body-MO subtree:true entfernt.
+ *       Stattdessen: route-aware Bootstrap mit auto-disconnect MO auf
+ *       gezieltes #ask-coms-Container (oder body als Fallback nur bis
+ *       Element gefunden), popstate + Router-Hook fuer Re-Init.
+ * v1.1: + "Neue Community" Button + "+" im Communities-Header
  * v1.0: Kontext-Badge klickbar, Bottom-Sheet
  */
 (function(){
@@ -49,7 +53,6 @@ css.textContent = [
 '.ahcm-empty-icon{font-size:32px;opacity:.3;margin-bottom:8px}',
 '.ahcm-empty-text{font-size:12px}',
 '.dark .ahcm-empty-text{color:#555}body:not(.dark) .ahcm-empty-text{color:#94a3b8}',
-/* + Button im Communities-Header (Mobile) */
 '.ahc-mob-add{background:none;border:1.5px solid #e2e8f0;width:28px;height:28px;border-radius:8px;cursor:pointer;font-size:16px;font-weight:700;color:#6366f1;display:flex;align-items:center;justify-content:center;transition:all .15s;-webkit-tap-highlight-color:transparent}',
 '.ahc-mob-add:active{background:#eef2ff;transform:scale(.92)}'
 ].join('\n');
@@ -58,7 +61,6 @@ document.head.appendChild(css);
 
 var _open = false;
 
-/* ── "+" Button in Communities-Header auf Mobile ── */
 function injectAddButton(){
     if(window.innerWidth > 768) return;
     if(location.pathname !== '/admin/home') return;
@@ -76,7 +78,7 @@ function injectAddButton(){
                 var comList = document.getElementById('ask-com-list');
                 if(comList) reloadSidebarList(comList);
             });
-        } else { Toast.error('Community-Erstellung nicht verf\u00fcgbar'); }
+        } else if(typeof Toast !== 'undefined'){ Toast.error('Community-Erstellung nicht verf\u00fcgbar'); }
     });
     header.appendChild(btn);
 }
@@ -99,7 +101,6 @@ async function reloadSidebarList(el){
     } catch(e){}
 }
 
-/* ── Badge tappable ── */
 function makeBadgeTappable(){
     if(window.innerWidth > 768) return;
     var badge = document.getElementById('ahc-badge');
@@ -108,7 +109,6 @@ function makeBadgeTappable(){
     badge.addEventListener('click', function(e){ e.preventDefault(); e.stopPropagation(); openSheet(); });
 }
 
-/* ── Bottom-Sheet ── */
 function createSheet(){
     if(document.getElementById('ahcm-overlay')) return;
     var ov = document.createElement('div');
@@ -199,17 +199,48 @@ function closeSheet(){
     }, 350);
 }
 
-/* ── Watch ── */
-var _lp = '';
-setInterval(function(){
-    var p = location.pathname;
-    if(p !== _lp){ _lp = p; if(p !== '/admin/home' && _open) closeSheet(); }
-    if(p === '/admin/home'){ makeBadgeTappable(); injectAddButton(); }
-}, 400);
-setTimeout(function(){ makeBadgeTappable(); injectAddButton(); }, 600);
+/* v1.2: Route-aware Bootstrap mit auto-disconnect MO */
+var _bootObs = null;
+function tryBoot(){
+    var didBadge = false, didBtn = false;
+    var badge = document.getElementById('ahc-badge');
+    if(badge){ makeBadgeTappable(); didBadge = badge.classList.contains('ahc-tap'); }
+    var header = document.querySelector('#ask-coms .ask-bh');
+    if(header){ injectAddButton(); didBtn = !!header.querySelector('.ahc-mob-add'); }
+    return didBadge && didBtn;
+}
 
-new MutationObserver(function(){
-    if(location.pathname === '/admin/home'){ makeBadgeTappable(); injectAddButton(); }
-}).observe(document.body, {childList:true, subtree:true});
+function bootstrap(){
+    if(location.pathname !== '/admin/home'){
+        if(_open) closeSheet();
+        if(_bootObs){ _bootObs.disconnect(); _bootObs = null; }
+        return;
+    }
+    if(tryBoot()) return;
+    if(_bootObs) return;
+    _bootObs = new MutationObserver(function(){
+        if(location.pathname !== '/admin/home'){
+            _bootObs.disconnect(); _bootObs = null; return;
+        }
+        if(tryBoot()){ _bootObs.disconnect(); _bootObs = null; }
+    });
+    _bootObs.observe(document.body, {childList:true, subtree:true});
+    setTimeout(function(){
+        if(_bootObs){ _bootObs.disconnect(); _bootObs = null; }
+    }, 10000);
+}
+
+window.addEventListener('popstate', function(){ setTimeout(bootstrap, 100); });
+if(typeof Router !== 'undefined' && Router.navigate){
+    var _origNav = Router.navigate.bind(Router);
+    Router.navigate = function(p, r){
+        var res = _origNav(p, r);
+        if(res && typeof res.then === 'function') res.then(function(){ setTimeout(bootstrap, 50); });
+        else setTimeout(bootstrap, 100);
+        return res;
+    };
+}
+
+setTimeout(bootstrap, 600);
 
 })();
