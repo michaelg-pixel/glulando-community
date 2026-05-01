@@ -1,0 +1,125 @@
+/* ═══════════════════════════════════════════════════
+   sidebar-light-unified.css v1.0 (01.05.2026)
+   Mobile-Sidebar visuell synchron zur Desktop-Icon-Rail.
+   Macht .sidebar auf Mobile (<=768px) weiß — exakt gleiche
+   Farbpalette wie #admin-rail (admin-layout-rail.js).
+   Ueberschreibt alle dunklen Defaults / Dark-Mode-Reste.
+   App.css und admin-mobile-sidebar-sync.js bleiben unberuehrt.
+   ═══════════════════════════════════════════════════ */
+
+@media (max-width: 768px) {
+
+    /* ─── Sidebar Container — weiß, hell ─────────────── */
+    body .sidebar,
+    body.dark .sidebar,
+    body.admin-light .sidebar {
+        background: #ffffff !important;
+        color: #1e293b !important;
+        border-right: 1px solid #e2e8f0;
+        box-shadow: none;
+    }
+    body .sidebar.open,
+    body.admin-light .sidebar.open {
+        box-shadow: 4px 0 24px rgba(15,23,42,.18) !important;
+    }
+
+    /* ─── Logo-Block ─────────────────────────────────── */
+    body .sidebar-logo {
+        background: #ffffff !important;
+        color: #1e293b !important;
+        border-bottom: 1px solid #e2e8f0 !important;
+    }
+    body .sidebar-logo span {
+        color: #1E40AF !important;
+    }
+
+    /* ─── Section-Header ─────────────────────────────── */
+    body .sidebar-section {
+        color: #94a3b8 !important;
+    }
+    body .sidebar-section .icon {
+        opacity: .6;
+    }
+
+    /* ─── Nav-Links ──────────────────────────────────── */
+    body .sidebar-nav a {
+        color: #475569 !important;
+        border-left-color: transparent !important;
+        background: transparent !important;
+    }
+    body .sidebar-nav a:hover {
+        background: #f1f5f9 !important;
+        color: #1e293b !important;
+    }
+    body .sidebar-nav a.active {
+        background: rgba(0,168,132,.08) !important;
+        color: #00a884 !important;
+        border-left-color: #00a884 !important;
+        font-weight: 600;
+    }
+    body .sidebar-nav a .icon {
+        opacity: .6;
+    }
+    body .sidebar-nav a.active .icon {
+        opacity: 1;
+    }
+
+    /* ─── Scrollbar (Webkit) ─────────────────────────── */
+    body .sidebar-nav { scrollbar-color: #cbd5e1 transparent; }
+    body .sidebar-nav::-webkit-scrollbar-thumb {
+        background: #cbd5e1 !important;
+    }
+    body .sidebar-nav::-webkit-scrollbar-thumb:hover {
+        background: #94a3b8 !important;
+    }
+
+    /* ─── Footer (Profil / Logout) ───────────────────── */
+    body .sidebar-footer {
+        background: #ffffff !important;
+        border-top: 1px solid #e2e8f0 !important;
+        color: #475569 !important;
+    }
+    body .sidebar-footer .text-muted,
+    body .sidebar-footer .text-sm {
+        color: #64748b !important;
+    }
+    body .sidebar-footer a,
+    body .sidebar-footer button {
+        color: #475569 !important;
+    }
+    body .sidebar-footer .badge {
+        color: #ffffff !important;
+    }
+    body .sidebar-footer .avatar {
+        background: #e2e8f0 !important;
+        color: #1E40AF !important;
+    }
+
+    /* ─── Close-Button ───────────────────────────────── */
+    body .sidebar-close {
+        background: #f1f5f9 !important;
+        color: #64748b !important;
+    }
+    body .sidebar-close:active {
+        background: #e2e8f0 !important;
+    }
+
+    /* ─── Custom #ams-nav (admin-mobile-sidebar-sync.js)
+         erbt automatisch das helle Theme — sichern dass
+         es auch mit standard .sidebar-nav harmonisch aussieht ── */
+    body #ams-nav {
+        background: #ffffff !important;
+    }
+    body .ams-i {
+        color: #475569 !important;
+    }
+    body .ams-i:active,
+    body .ams-i:hover {
+        background: #f1f5f9 !important;
+    }
+    body .ams-i.on {
+        background: rgba(0,168,132,.08) !important;
+        color: #00a884 !important;
+        border-left-color: #00a884 !important;
+    }
+}
