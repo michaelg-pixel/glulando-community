@@ -1,21 +1,22 @@
 /**
- * admin-member-detail-v2.js v2.3
- * v2.3: UTC-Timezone-Fix, KI-Tracking (ai_profiling) Nachweis, Push-Status f\u00fcr Push-Subscriber
- * v2.2: AGB+Datenschutz zusammengelegt, Push-Consent-Tracking
+ * admin-member-detail-v2.js v3.0
+ * v3.0: KONSOLIDIERT – ersetzt admin-member-insight + admin-member-insight-v2.
+ *       Status-Badge im Header, 4-Wochen-Chart, KI-Autopilot-Liste, Action-Buttons (Push/Mail/Login-als).
+ * v2.3: UTC-Timezone-Fix, KI-Tracking, Push-Status fuer Push-Subscriber
  */
 (function(){
 
-var CSS_ID = 'amd2-css';
-function injectCSS() {
-    if (document.getElementById(CSS_ID)) return;
-    var s = document.createElement('style'); s.id = CSS_ID;
-    s.textContent = [
+var CSS_ID='amd2-css';
+function injectCSS(){
+    if(document.getElementById(CSS_ID))return;
+    var s=document.createElement('style');s.id=CSS_ID;
+    s.textContent=[
         '#amd2{position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.6);padding:12px;animation:amd2f .2s}',
         '@keyframes amd2f{from{opacity:0}to{opacity:1}}',
         '#amd2-box{width:100%;max-width:620px;max-height:90vh;overflow-y:auto;border-radius:14px;scrollbar-width:thin}',
         'body:not(.dark) #amd2-box{background:#fff;border:1px solid #e2e8f0;color:#1e293b;box-shadow:0 16px 48px rgba(0,0,0,.2)}',
         '.dark #amd2-box{background:#131625;border:1px solid rgba(255,255,255,.08);color:#e2e8f0}',
-        '.amd2-hd{padding:16px 20px;display:flex;justify-content:space-between;align-items:flex-start;position:sticky;top:0;z-index:2;border-radius:14px 14px 0 0}',
+        '.amd2-hd{padding:16px 20px;display:flex;justify-content:space-between;align-items:flex-start;position:sticky;top:0;z-index:2;border-radius:14px 14px 0 0;gap:8px}',
         'body:not(.dark) .amd2-hd{background:#fff;border-bottom:1px solid #f1f5f9}',
         '.dark .amd2-hd{background:#131625;border-bottom:1px solid rgba(255,255,255,.06)}',
         '.amd2-bd{padding:16px 20px 24px}',
@@ -35,8 +36,13 @@ function injectCSS() {
         '.amd2-tag{display:inline-block;padding:3px 10px;border-radius:10px;font-size:11px;font-weight:600;margin:2px}',
         '.amd2-tg{background:rgba(34,197,94,.12);color:#16a34a}.dark .amd2-tg{color:#4ade80}',
         '.amd2-tr{background:rgba(239,68,68,.1);color:#dc2626}.dark .amd2-tr{color:#fca5a5}',
+        '.amd2-stat-badge{display:inline-block;padding:3px 10px;border-radius:10px;font-size:11px;font-weight:700}',
+        '.amd2-sb-g{background:rgba(34,197,94,.14);color:#16a34a}.dark .amd2-sb-g{color:#4ade80}',
+        '.amd2-sb-y{background:rgba(234,179,8,.14);color:#ca8a04}.dark .amd2-sb-y{color:#facc15}',
+        '.amd2-sb-r{background:rgba(239,68,68,.14);color:#dc2626}.dark .amd2-sb-r{color:#fca5a5}',
+        '.amd2-sb-b{background:rgba(59,130,246,.14);color:#2563eb}.dark .amd2-sb-b{color:#93c5fd}',
         '.amd2-badge{display:inline-flex;align-items:center;gap:5px;padding:5px 12px;border-radius:20px;font-size:12px;font-weight:700;margin:3px;letter-spacing:.3px}',
-        'body:not(.dark) .amd2-badge{background:linear-gradient(135deg,#fef3c7,#fde68a);border:1px solid #f59e0b;color:#78350f;box-shadow:0 1px 3px rgba(245,158,11,.2)}',
+        'body:not(.dark) .amd2-badge{background:linear-gradient(135deg,#fef3c7,#fde68a);border:1px solid #f59e0b;color:#78350f}',
         '.dark .amd2-badge{background:linear-gradient(135deg,rgba(251,191,36,.15),rgba(245,158,11,.1));border:1px solid rgba(251,191,36,.3);color:#fbbf24}',
         '.amd2-btn{padding:8px 14px;border-radius:8px;font-size:12px;font-weight:600;cursor:pointer;border:none;transition:all .15s}',
         'body:not(.dark) .amd2-btn{background:#f1f5f9;color:#475569;border:1px solid #e2e8f0}',
@@ -53,6 +59,25 @@ function injectCSS() {
         'body:not(.dark) .amd2-mi{background:#f8fafc;border:1px solid #e2e8f0}',
         '.dark .amd2-mi{background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.06)}',
         '.amd2-mi span{display:block;font-size:10px;text-transform:uppercase;opacity:.5;margin-bottom:2px}',
+        '.amd2-bars{display:flex;align-items:flex-end;gap:6px;height:48px;margin-top:6px}',
+        '.amd2-bc{flex:1;display:flex;flex-direction:column;align-items:center;gap:3px}',
+        '.amd2-bar{width:100%;border-radius:3px 3px 0 0;min-height:3px;transition:height .4s}',
+        '.amd2-bl{font-size:9px;opacity:.5}',
+        '.amd2-auto{border-radius:10px;padding:12px 14px}',
+        'body:not(.dark) .amd2-auto{background:#f0fdf4;border:1px solid #bbf7d0}',
+        '.dark .amd2-auto{background:rgba(34,197,94,.06);border:1px solid rgba(34,197,94,.18)}',
+        '.amd2-al{padding:6px 0;border-bottom:1px solid rgba(128,128,128,.1);display:flex;gap:8px;align-items:flex-start;font-size:12px}',
+        '.amd2-al:last-child{border-bottom:none}',
+        '.amd2-al-icon{width:24px;height:24px;border-radius:6px;display:flex;align-items:center;justify-content:center;font-size:12px;flex-shrink:0;background:rgba(99,102,241,.12)}',
+        '.amd2-al-title{font-weight:600;font-size:12px}',
+        '.amd2-al-body{font-size:11px;opacity:.6;margin-top:1px}',
+        '.amd2-al-date{font-size:10px;opacity:.4;margin-left:auto;white-space:nowrap;align-self:center}',
+        '.amd2-acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}',
+        '.amd2-acts .amd2-btn{flex:1;min-width:90px;text-align:center}',
+        '.amd2-pi{width:100%;padding:7px 10px;border-radius:6px;font-size:13px;box-sizing:border-box;outline:none;margin-top:4px}',
+        'body:not(.dark) .amd2-pi{background:#fff;border:1px solid #e2e8f0;color:#1e293b}',
+        '.dark .amd2-pi{background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.1);color:#e2e8f0}',
+        '.amd2-pl{font-size:10px;font-weight:600;text-transform:uppercase;margin-top:8px;opacity:.55}',
         '.amd2-dsgvo-row{display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid rgba(128,128,128,.1);font-size:12px}',
         '.amd2-dsgvo-row:last-child{border-bottom:none}',
         '.amd2-dsgvo-ok{color:#16a34a;font-weight:700}.dark .amd2-dsgvo-ok{color:#4ade80}',
@@ -61,35 +86,28 @@ function injectCSS() {
         '.amd2-skel{border-radius:8px;animation:amd2p 1.2s infinite}',
         'body:not(.dark) .amd2-skel{background:#f1f5f9}.dark .amd2-skel{background:rgba(255,255,255,.05)}',
         '@keyframes amd2p{0%,100%{opacity:1}50%{opacity:.4}}',
-        '@media(max-width:520px){.amd2-grid{grid-template-columns:repeat(2,1fr)}.amd2-meta{grid-template-columns:1fr}}'
+        '@media(max-width:520px){.amd2-grid{grid-template-columns:repeat(2,1fr)}.amd2-meta{grid-template-columns:1fr}.amd2-acts .amd2-btn{flex:1 1 100%}}'
     ].join('');
     document.head.appendChild(s);
 }
 
-var BADGES = [
-    {id:'gruender',icon:'\uD83E\uDD47',label:'Gr\u00fcnder'},
-    {id:'experte',icon:'\uD83C\uDF93',label:'Experte'},
-    {id:'einsteiger',icon:'\uD83C\uDF31',label:'Einsteiger'},
-    {id:'vip',icon:'\u2B50',label:'VIP'},
-    {id:'top_learner',icon:'\uD83C\uDFC6',label:'Top Learner'},
-    {id:'premium',icon:'\uD83D\uDC8E',label:'Premium'},
-    {id:'mentor',icon:'\uD83E\uDDD1\u200D\uD83C\uDFEB',label:'Mentor'},
-    {id:'pioneer',icon:'\uD83D\uDE80',label:'Pioneer'}
+var BADGES=[
+    {id:'gruender',icon:'\uD83E\uDD47',label:'Gr\u00fcnder'},{id:'experte',icon:'\uD83C\uDF93',label:'Experte'},
+    {id:'einsteiger',icon:'\uD83C\uDF31',label:'Einsteiger'},{id:'vip',icon:'\u2B50',label:'VIP'},
+    {id:'top_learner',icon:'\uD83C\uDFC6',label:'Top Learner'},{id:'premium',icon:'\uD83D\uDC8E',label:'Premium'},
+    {id:'mentor',icon:'\uD83E\uDDD1\u200D\uD83C\uDFEB',label:'Mentor'},{id:'pioneer',icon:'\uD83D\uDE80',label:'Pioneer'}
 ];
 
 function esc(s){return H?.esc?H.esc(s):String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}
-
-// v2.3: UTC-Fix — MySQL liefert Daten ohne Z-Suffix, JS muss UTC annehmen
-function toUTC(d){
-    if(!d) return null;
-    var s=String(d).trim();
-    if(s.indexOf('Z')>-1||s.indexOf('+')>-1||/\-\d{2}:\d{2}$/.test(s)) return s;
-    return s.replace(' ','T')+'Z';
-}
+function toUTC(d){if(!d)return null;var s=String(d).trim();if(s.indexOf('Z')>-1||s.indexOf('+')>-1||/\-\d{2}:\d{2}$/.test(s))return s;return s.replace(' ','T')+'Z'}
 function fmtDate(d){return d?new Date(toUTC(d)).toLocaleString('de-DE',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit'}):'\u2013'}
 function fmtShort(d){return d?new Date(toUTC(d)).toLocaleString('de-DE',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}):'\u2013'}
+function fmtRel(d){if(!d)return'';try{var dt=new Date(toUTC(d));return dt.toLocaleDateString('de-DE',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}catch(e){return''}}
+function daysSince(d){return d?Math.floor((Date.now()-new Date(toUTC(d)))/864e5):999}
+function calcScore(t,v14){return Math.min(100,Math.min((t.total_posts||0)*5,30)+Math.min((t.total_chats||0)*2,20)+Math.min((t.total_comments||0)*3,15)+Math.min((t.webinars||0)*10,20)+Math.min((v14||0)*3,15))}
+function getStatus(score,ds){if(ds>=999)return{c:'r',l:'Nie eingeloggt'};if(score>=70)return{c:'g',l:'Sehr aktiv'};if(score>=35)return{c:'g',l:'Aktiv'};if(ds<=3)return{c:'b',l:'Online'};if(ds<=7)return{c:'y',l:'Wenig aktiv'};if(ds<=14)return{c:'y',l:'Abnehmend'};return{c:'r',l:'Inaktiv ('+ds+'d)'}}
 
-window.showMemberDetailV2 = async function(memberId){
+window.showMemberDetailV2=async function(memberId){
     document.getElementById('amd2')?.remove();
     injectCSS();
     var ov=document.createElement('div');ov.id='amd2';
@@ -107,24 +125,32 @@ window.showMemberDetailV2 = async function(memberId){
 };
 
 function renderDetail(d,ins,ov,mid){
-    var m=d.member,g=d.gamification||{},cr=d.credits||{},act=d.activity||{},dsgvo=d.dsgvo||{};
-    var ai=ins?.analysis||{};
+    var m=d.member,g=d.gamification||{},act=d.activity||{},dsgvo=d.dsgvo||{};
+    var ai=ins?.analysis||{},beh=ins?.behavior||{},auto=ins?.auto_actions||[];
+    var t=beh.totals||{};
     var name=((m.first_name||'')+' '+(m.last_name||'')).trim()||m.name||m.email;
+    var score=calcScore(t,beh.videos_14d||0);
+    var ds=daysSince(m.last_login_at);
+    var status=getStatus(score,ds);
 
     ov.querySelector('.amd2-hd').innerHTML=
-        '<div><h3 style="margin:0;font-size:17px;">'+esc(name)+'</h3>'+
-        '<p style="margin:2px 0 0;font-size:12px;opacity:.6">'+esc(m.email)+'</p></div>'+
-        '<div style="display:flex;align-items:center;gap:6px;">'+
-        '<span class="badge '+(m.status==='active'?'badge-success':m.status==='banned'?'badge-danger':'badge-warning')+'">'+esc(m.status||'active')+'</span>'+
+        '<div style="min-width:0;flex:1"><h3 style="margin:0;font-size:17px;overflow:hidden;text-overflow:ellipsis">'+esc(name)+'</h3>'+
+        '<p style="margin:2px 0 0;font-size:12px;opacity:.6;overflow:hidden;text-overflow:ellipsis">'+esc(m.email)+'</p></div>'+
+        '<div style="display:flex;align-items:center;gap:6px;flex-shrink:0">'+
+        '<span class="amd2-stat-badge amd2-sb-'+status.c+'">'+esc(status.l)+'</span>'+
         '<button class="amd2-x">\u2715</button></div>';
     ov.querySelector('.amd2-x').onclick=function(){ov.remove()};
 
     var bd=ov.querySelector('.amd2-bd'),html='';
     html+='<div class="amd2-meta">'+mi('Registriert',fmtShort(m.created_at))+mi('Letzter Login',fmtShort(m.last_login_at))+
         mi('IP-Adresse',m.registration_ip||'\u2013')+mi('Level',(m.access_level||'free').toUpperCase())+'</div>';
-    html+='<div class="amd2-grid">'+st(act.posts_count||0,'Posts')+st(act.comments_count||0,'Kommentare')+
-        st(act.chat_messages||0,'KI-Chats')+st(act.courses_enrolled||0,'Kurse')+'</div>';
+    html+='<div class="amd2-grid">'+st(score+'%','Engagement')+st(act.posts_count||0,'Posts')+
+        st(act.comments_count||0,'Kommentare')+st(ds<999?ds+'d':'\u2013','Letzter Login')+'</div>';
 
+    // 4-Wochen-Aktivitaets-Chart
+    html+=renderChart(beh.act_weekly||[]);
+
+    // KI-Analyse
     if(ai.profile){
         html+='<div class="amd2-sec"><p class="amd2-sh">\uD83E\uDD16 KI-Analyse</p><div class="amd2-ai"><p>'+esc(ai.profile)+'</p>';
         var tags='';
@@ -134,6 +160,17 @@ function renderDetail(d,ins,ov,mid){
         html+='</div></div>';
     }
 
+    // KI-Autopilot
+    html+=renderAutopilot(auto);
+
+    // Action-Buttons
+    html+='<div class="amd2-sec"><p class="amd2-sh">\u26A1 Aktionen</p><div class="amd2-acts">'+
+        '<button class="amd2-btn amd2-btn-p" data-act="push">\uD83D\uDD14 Push senden</button>'+
+        '<button class="amd2-btn" data-act="mail">\u2709\uFE0F E-Mail</button>'+
+        '<button class="amd2-btn" data-act="login">\uD83D\uDD11 Einloggen als</button>'+
+        '</div><div id="amd2-action-area"></div></div>';
+
+    // Kurs-Fortschritt
     if(d.courses&&d.courses.length){
         html+='<div class="amd2-sec"><p class="amd2-sh">\uD83D\uDCDA Kurs-Fortschritt</p>';
         d.courses.slice(0,5).forEach(function(c){
@@ -154,7 +191,7 @@ function renderDetail(d,ins,ov,mid){
         var bObj=typeof b==='string'?{id:b}:b;
         var def=BADGES.find(function(x){return x.id===bObj.id})||{icon:'\uD83C\uDFC5',label:bObj.name||bObj.id||'Badge'};
         html+='<span class="amd2-badge">'+def.icon+' '+esc(def.label)+' <button style="background:none;border:none;cursor:pointer;font-size:10px;opacity:.5;padding:0 0 0 4px" class="amd2-badge-rm" data-bid="'+esc(bObj.id)+'">\u2715</button></span>';
-    })}else{html+='<span style="font-size:12px;opacity:.5">Keine Badges</span>';}
+    })}else{html+='<span style="font-size:12px;opacity:.5">Keine Badges</span>'}
     html+='</div><div style="display:flex;gap:6px;flex-wrap:wrap"><select class="form-input" id="amd2-badge-sel" style="flex:1;min-width:120px;font-size:12px;padding:6px 10px">';
     BADGES.forEach(function(b){html+='<option value="'+b.id+'">'+b.icon+' '+b.label+'</option>'});
     html+='</select><button class="amd2-btn amd2-btn-p" id="amd2-badge-add" style="font-size:11px">\uD83C\uDFC5 Vergeben</button></div></div></div>';
@@ -167,79 +204,81 @@ function renderDetail(d,ins,ov,mid){
         '<button class="amd2-btn amd2-btn-p" id="amd2-pts-send" style="font-size:11px">\uD83C\uDF81 Vergeben</button></div></div></div>';
 
     // DSGVO
-    var login=dsgvo.login||{}, consents=dsgvo.consents||[];
+    var login=dsgvo.login||{},consents=dsgvo.consents||[];
     var regIp=login.registration_ip||'\u2013';
-
-    var tosConsent=consents.find(function(c){return c.consent_type==='tos'&&c.action==='accepted'});
-    var dsConsent=consents.find(function(c){return c.consent_type==='datenschutz'&&c.action==='accepted'});
-    var consentDate=tosConsent?tosConsent.created_at:(dsConsent?dsConsent.created_at:(login.tos_accepted_at||login.registered_at));
-    var consentIp=tosConsent?tosConsent.ip_address:(dsConsent?dsConsent.ip_address:regIp);
-    var consentVersion=tosConsent?tosConsent.version:(dsConsent?dsConsent.version:'bei Registrierung');
-
-    // Push: consent_log > push_subscriptions > push_*@subscriber E-Mail-Erkennung
-    var pushConsent=consents.find(function(c){return c.consent_type==='push'&&c.action==='accepted'});
-    var push=dsgvo.push;
-    var isPushUser=m.email&&m.email.indexOf('push_')===0&&m.email.indexOf('@subscriber.')>0;
-    var pushDate=pushConsent?pushConsent.created_at:(push?push.subscribed_at:(isPushUser?login.registered_at:null));
-    var pushIp=pushConsent?pushConsent.ip_address:(isPushUser?regIp:null);
-
-    // v2.3: KI-Tracking (ai_profiling)
-    var aiConsent=consents.find(function(c){return c.consent_type==='ai_profiling'&&c.action==='accepted'});
+    var tosC=consents.find(function(c){return c.consent_type==='tos'&&c.action==='accepted'});
+    var dsC=consents.find(function(c){return c.consent_type==='datenschutz'&&c.action==='accepted'});
+    var consentDate=tosC?tosC.created_at:(dsC?dsC.created_at:(login.tos_accepted_at||login.registered_at));
+    var consentIp=tosC?tosC.ip_address:(dsC?dsC.ip_address:regIp);
+    var consentVer=tosC?tosC.version:(dsC?dsC.version:'bei Registrierung');
+    var pushC=consents.find(function(c){return c.consent_type==='push'&&c.action==='accepted'});
+    var pushOb=dsgvo.push;
+    var isPushU=m.email&&m.email.indexOf('push_')===0&&m.email.indexOf('@subscriber.')>0;
+    var pushDate=pushC?pushC.created_at:(pushOb?pushOb.subscribed_at:(isPushU?login.registered_at:null));
+    var pushIp=pushC?pushC.ip_address:(isPushU?regIp:null);
+    var aiC=consents.find(function(c){return c.consent_type==='ai_profiling'&&c.action==='accepted'});
 
     html+='<div class="amd2-sec"><p class="amd2-sh">\uD83D\uDD12 DSGVO-Dokumentation</p><div class="amd2-card">';
     html+='<div class="amd2-dsgvo-row"><span>Registrierung</span><span>'+fmtDate(login.registered_at)+'</span></div>';
     html+='<div class="amd2-dsgvo-row"><span>Registrierungs-IP</span><span style="font-family:monospace;font-size:11px">'+esc(regIp)+'</span></div>';
     html+='<div class="amd2-dsgvo-row"><span>Name bei Registrierung</span><span>'+esc(name)+'</span></div>';
-
-    if(consentDate){
-        html+='<div class="amd2-dsgvo-row"><span>AGB & Datenschutz akzeptiert</span><span class="amd2-dsgvo-ok">\u2713 '+fmtDate(consentDate)+'</span></div>';
-        html+='<div class="amd2-dsgvo-sub">IP: '+esc(consentIp)+' \u00b7 Version: '+esc(consentVersion)+'</div>';
-    }else{
-        html+='<div class="amd2-dsgvo-row"><span>AGB & Datenschutz akzeptiert</span><span class="amd2-dsgvo-no">\u2717 Kein Nachweis</span></div>';
-    }
-
-    // KI-Tracking Nachweis
-    if(aiConsent){
-        html+='<div class="amd2-dsgvo-row"><span>KI-Tracking akzeptiert</span><span class="amd2-dsgvo-ok">\u2713 '+fmtDate(aiConsent.created_at)+'</span></div>';
-        html+='<div class="amd2-dsgvo-sub">IP: '+esc(aiConsent.ip_address)+' \u00b7 Version: '+esc(aiConsent.version)+'</div>';
-    }else{
-        html+='<div class="amd2-dsgvo-row"><span>KI-Tracking akzeptiert</span><span class="amd2-dsgvo-no">\u2717 Nicht akzeptiert</span></div>';
-    }
-
-    // Push-Benachrichtigungen
-    if(pushDate){
-        html+='<div class="amd2-dsgvo-row"><span>Push-Benachrichtigungen</span><span class="amd2-dsgvo-ok">\u2713 '+fmtDate(pushDate)+'</span></div>';
-        if(pushIp) html+='<div class="amd2-dsgvo-sub">IP: '+esc(pushIp)+'</div>';
-    }else{
-        html+='<div class="amd2-dsgvo-row"><span>Push-Benachrichtigungen</span><span class="amd2-dsgvo-no">\u2717 Nicht abonniert</span></div>';
-    }
-
+    if(consentDate){html+='<div class="amd2-dsgvo-row"><span>AGB & Datenschutz akzeptiert</span><span class="amd2-dsgvo-ok">\u2713 '+fmtDate(consentDate)+'</span></div>';
+        html+='<div class="amd2-dsgvo-sub">IP: '+esc(consentIp)+' \u00b7 Version: '+esc(consentVer)+'</div>';
+    }else{html+='<div class="amd2-dsgvo-row"><span>AGB & Datenschutz akzeptiert</span><span class="amd2-dsgvo-no">\u2717 Kein Nachweis</span></div>'}
+    if(aiC){html+='<div class="amd2-dsgvo-row"><span>KI-Tracking akzeptiert</span><span class="amd2-dsgvo-ok">\u2713 '+fmtDate(aiC.created_at)+'</span></div>';
+        html+='<div class="amd2-dsgvo-sub">IP: '+esc(aiC.ip_address)+' \u00b7 Version: '+esc(aiC.version)+'</div>';
+    }else{html+='<div class="amd2-dsgvo-row"><span>KI-Tracking akzeptiert</span><span class="amd2-dsgvo-no">\u2717 Nicht akzeptiert</span></div>'}
+    if(pushDate){html+='<div class="amd2-dsgvo-row"><span>Push-Benachrichtigungen</span><span class="amd2-dsgvo-ok">\u2713 '+fmtDate(pushDate)+'</span></div>';
+        if(pushIp)html+='<div class="amd2-dsgvo-sub">IP: '+esc(pushIp)+'</div>';
+    }else{html+='<div class="amd2-dsgvo-row"><span>Push-Benachrichtigungen</span><span class="amd2-dsgvo-no">\u2717 Nicht abonniert</span></div>'}
     html+='<div class="amd2-dsgvo-row"><span>Letzter Login</span><span>'+fmtDate(login.last_login_at)+'</span></div>';
     html+='</div></div>';
 
     bd.innerHTML=html;
-    bindActions(mid,badges,ov);
+    bindActions(mid,name,badges,ov);
 }
 
-function bindActions(mid,currentBadges,ov){
+function renderChart(w){
+    if(!w||!w.length)return '';
+    var max=1,weeks=[0,0,0,0];
+    w.forEach(function(r){var i=3-parseInt(r.week_ago||0);if(i>=0&&i<4){weeks[i]=(parseInt(r.posts)||0)+(parseInt(r.chats)||0)+(parseInt(r.comments)||0);if(weeks[i]>max)max=weeks[i]}});
+    var labels=['W-3','W-2','W-1','Aktuell'];
+    var bars=weeks.map(function(v,i){var h=Math.round(v/max*40)+4;return '<div class="amd2-bc"><div class="amd2-bar" style="height:'+h+'px;background:'+(i===3?'#6366f1':'rgba(99,102,241,.3)')+'"></div><div class="amd2-bl">'+labels[i]+'</div></div>'}).join('');
+    return '<div class="amd2-sec"><p class="amd2-sh">\uD83D\uDCC8 Aktivit\u00e4t (4 Wochen)</p><div class="amd2-bars">'+bars+'</div></div>';
+}
+
+function renderAutopilot(auto){
+    var icons={push:'\uD83D\uDD14',chat:'\uD83D\uDCAC',email:'\u2709\uFE0F'};
+    if(!auto||!auto.length){
+        return '<div class="amd2-sec"><p class="amd2-sh">\u26A1 KI-Autopilot</p>'+
+        '<div class="amd2-auto"><div style="display:flex;align-items:center;gap:8px;margin-bottom:6px"><span>\u26A1</span><b style="font-size:13px">Automatisch aktiv</b></div>'+
+        '<p style="font-size:12px;opacity:.6;margin:0">Die KI \u00fcberwacht dieses Mitglied und sendet bei Bedarf automatisch Push, Chat oder E-Mail. Bisher keine Aktionen n\u00f6tig.</p></div></div>';
+    }
+    var items=auto.slice(0,5).map(function(a){
+        return '<div class="amd2-al"><div class="amd2-al-icon">'+(icons[a.action_type]||'\uD83D\uDCE8')+'</div>'+
+        '<div style="flex:1;min-width:0"><div class="amd2-al-title">'+esc(a.title)+'</div>'+
+        (a.body?'<div class="amd2-al-body">'+esc(String(a.body).substring(0,80))+'</div>':'')+
+        '</div><div class="amd2-al-date">'+fmtRel(a.created_at)+'</div></div>';
+    }).join('');
+    return '<div class="amd2-sec"><p class="amd2-sh">\u26A1 KI-Autopilot</p>'+
+        '<div class="amd2-auto"><div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><span>\u26A1</span><b style="font-size:13px">'+auto.length+' automatische Aktionen</b></div>'+items+'</div></div>';
+}
+
+function bindActions(mid,name,currentBadges,ov){
     document.getElementById('amd2-badge-add')?.addEventListener('click',async function(){
         var sel=document.getElementById('amd2-badge-sel');if(!sel)return;
-        var badgeId=sel.value;
-        if(currentBadges.some(function(b){return(typeof b==='string'?b:b.id)===badgeId})){Toast.error('Badge bereits vergeben');return}
-        var badges=currentBadges.slice();
-        badges.push({id:badgeId,given_at:new Date().toISOString(),given_by:'admin'});
-        var res=await API.patch('/admin/members/'+mid+'/gamification',{badges_earned:JSON.stringify(badges)});
+        var bid=sel.value;
+        if(currentBadges.some(function(b){return(typeof b==='string'?b:b.id)===bid})){Toast.error('Badge bereits vergeben');return}
+        var nb=currentBadges.slice();nb.push({id:bid,given_at:new Date().toISOString(),given_by:'admin'});
+        var res=await API.patch('/admin/members/'+mid+'/gamification',{badges_earned:JSON.stringify(nb)});
         if(res){Toast.success('Badge vergeben!');showMemberDetailV2(mid)}
     });
-    ov.querySelectorAll('.amd2-badge-rm').forEach(function(btn){
-        btn.addEventListener('click',async function(e){
-            e.stopPropagation();
-            var bid=btn.dataset.bid;
-            var badges=currentBadges.filter(function(b){return(typeof b==='string'?b:b.id)!==bid});
-            var res=await API.patch('/admin/members/'+mid+'/gamification',{badges_earned:JSON.stringify(badges)});
-            if(res){Toast.success('Badge entfernt');showMemberDetailV2(mid)}
-        });
-    });
+    ov.querySelectorAll('.amd2-badge-rm').forEach(function(btn){btn.addEventListener('click',async function(e){
+        e.stopPropagation();var bid=btn.dataset.bid;
+        var nb=currentBadges.filter(function(b){return(typeof b==='string'?b:b.id)!==bid});
+        var res=await API.patch('/admin/members/'+mid+'/gamification',{badges_earned:JSON.stringify(nb)});
+        if(res){Toast.success('Badge entfernt');showMemberDetailV2(mid)}
+    })});
     document.getElementById('amd2-pts-send')?.addEventListener('click',async function(){
         var pts=parseInt(document.getElementById('amd2-pts-amt')?.value);
         var reason=(document.getElementById('amd2-pts-reason')?.value||'').trim();
@@ -248,6 +287,40 @@ function bindActions(mid,currentBadges,ov){
         var res=await API.post('/admin/gamification/award-points',{user_id:parseInt(mid),points:pts,reason:reason});
         if(res){Toast.success(pts+' Punkte vergeben!');document.getElementById('amd2-pts-amt').value='';document.getElementById('amd2-pts-reason').value=''}
     });
+    ov.querySelectorAll('.amd2-acts .amd2-btn').forEach(function(btn){btn.addEventListener('click',function(){
+        var a=btn.dataset.act;
+        if(a==='push')startPush(mid);
+        else if(a==='mail'){
+            var subj=prompt('Betreff?','Hallo '+name+'!');if(!subj)return;
+            var msg=prompt('Nachricht?');if(!msg)return;
+            API.post('/admin/members/'+mid+'/mail',{subject:subj,message:msg}).then(function(){Toast.success('E-Mail gesendet!')}).catch(function(){Toast.error('Fehler')});
+        }else if(a==='login'){
+            API.post('/admin/members/'+mid+'/login-as').then(function(r){if(r&&r.token)window.open(r.url+'?imp_token='+encodeURIComponent(r.token),'_blank')}).catch(function(){Toast.error('Login fehlgeschlagen')});
+        }
+    })});
+}
+
+async function startPush(mid){
+    var area=document.getElementById('amd2-action-area');if(!area||document.getElementById('amd2-push'))return;
+    var wrap=document.createElement('div');wrap.id='amd2-push';wrap.className='amd2-card';wrap.style.marginTop='10px';
+    wrap.innerHTML='<p style="font-size:12px;font-weight:600;margin:0">\u26A1 KI generiert Vorschlag...</p>';
+    area.appendChild(wrap);
+    var s;try{s=await API.post('/admin/members/'+mid+'/ai-push',{send:false})}catch(e){wrap.innerHTML='<p style="color:#f87171;font-size:12px;margin:0">Fehler.</p>';return}
+    wrap.innerHTML='<p class="amd2-pl">Titel</p><input class="amd2-pi" id="amd2-pt" maxlength="50" value="'+esc(s.title||'')+'">'+
+        '<p class="amd2-pl">Nachricht</p><input class="amd2-pi" id="amd2-pb2" maxlength="100" value="'+esc(s.body||'')+'">'+
+        '<div style="display:flex;gap:8px;margin-top:10px"><button class="amd2-btn amd2-btn-p" id="amd2-ps" style="flex:1">\uD83D\uDE80 Senden</button>'+
+        '<button class="amd2-btn" id="amd2-pc">Abbrechen</button></div>';
+    document.getElementById('amd2-pc').onclick=function(){wrap.remove()};
+    document.getElementById('amd2-ps').onclick=async function(){
+        var ti=(document.getElementById('amd2-pt').value||'').trim();
+        var bo=(document.getElementById('amd2-pb2').value||'').trim();
+        if(!ti||!bo){Toast.error('Titel und Text erforderlich.');return}
+        this.disabled=true;this.textContent='Sende...';
+        try{await API.post('/admin/members/'+mid+'/ai-push',{send:true,title:ti,body:bo,url:s.url||'/community'});
+            wrap.innerHTML='<p style="color:#22c55e;font-weight:600;font-size:13px;margin:0;text-align:center;padding:10px 0">\u2713 Push gesendet!</p>';
+            Toast.success('Push gesendet!')
+        }catch(e){Toast.error('Fehler.');this.disabled=false;this.innerHTML='\uD83D\uDE80 Senden'}
+    };
 }
 
 function st(v,l){return '<div class="amd2-st"><div class="amd2-sv">'+esc(String(v))+'</div><div class="amd2-sl">'+esc(l)+'</div></div>'}
