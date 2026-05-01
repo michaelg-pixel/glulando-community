@@ -344,14 +344,13 @@ $launchDate = '2026-06-04T20:00:00+02:00';
   </div>
 </section>
 
-<!-- FINAL CTA — nur Founders-Hinweis -->
+<!-- FINAL CTA — nur Launch-Hinweis -->
 <section style="background:linear-gradient(135deg,var(--gold-bg),#fff);position:relative;overflow:hidden">
   <div class="mesh"></div>
   <div class="container" style="position:relative;z-index:2">
     <div style="max-width:720px;margin:0 auto;text-align:center">
       <h2 data-reveal>Am 4. Juni 2026 — 20:00 Uhr — gehen wir live.<br><span class="gold-grad">Sei beim Launch dabei.</span></h2>
-      <p class="lead" data-reveal data-reveal-delay="1" style="margin:18px auto 32px">Glulando Lite startet am 4. Juni 2026. Wer früh dabei sein will, sichert sich vorher einen Founders-Lifetime-Deal &mdash; bevor das öffentliche Abo öffnet.</p>
-      <p data-reveal data-reveal-delay="2" style="font-size:14px;color:var(--mute);margin-top:24px"><a href="/founders" style="color:#8a6a1f;font-weight:700;text-decoration:underline;font-size:15px">Auf die Founders-Liste →</a></p>
+      <p class="lead" data-reveal data-reveal-delay="1" style="margin:18px auto 0">Glulando Lite startet am 4. Juni 2026 um 20:00 Uhr.</p>
     </div>
   </div>
 </section>
