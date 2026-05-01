@@ -1,8 +1,10 @@
 <?php
 /**
- * glulando.de — Community Spaces Controller v3.3
+ * glulando.de — Community Spaces Controller v3.4
+ * v3.4: Bugfix — DS24-Validation in adminUpdate nur wenn pricing-relevante Felder im Body
+ *       (sonst blockt sie Bestands-Paid-Spaces ohne DS24-ID bei harmlosen Updates)
  * v3.3: + digistore_product_id (Pflicht bei access_type=paid)
- * v3.2: + PremiumContentGuard (Quality Gate), moderation_status, qualityPreCheck, quality settings
+ * v3.2: + PremiumContentGuard (Quality Gate)
  * v3.1: + payment_status Check
  * v3.0: + Premium Spaces
  */
@@ -58,11 +60,16 @@ class SpacesController
         if (!$space) Response::error('Space nicht gefunden.', 404);
         $d = $this->json();
 
-        // Validation: paid + leere DS24-ID → Fehler
-        $newAccess = array_key_exists('access_type', $d) ? $d['access_type'] : $space->access_type;
-        $newDs24 = array_key_exists('digistore_product_id', $d) ? trim((string)$d['digistore_product_id']) : (string)($space->digistore_product_id ?? '');
-        if ($newAccess === 'paid' && $newDs24 === '') {
-            Response::error('Digistore24 Produkt-ID ist bei kostenpflichtigen Spaces erforderlich.', 422);
+        // v3.4: Validation NUR wenn pricing-relevante Felder im Body sind.
+        // Sonst werden harmlose Updates (Name aendern etc.) auf Bestands-Paid-Spaces ohne DS24-ID geblockt.
+        $accessChanged = array_key_exists('access_type', $d);
+        $ds24Changed   = array_key_exists('digistore_product_id', $d);
+        if ($accessChanged || $ds24Changed) {
+            $newAccess = $accessChanged ? $d['access_type'] : $space->access_type;
+            $newDs24   = $ds24Changed ? trim((string)$d['digistore_product_id']) : (string)($space->digistore_product_id ?? '');
+            if ($newAccess === 'paid' && $newDs24 === '') {
+                Response::error('Digistore24 Produkt-ID ist bei kostenpflichtigen Spaces erforderlich.', 422);
+            }
         }
 
         $fields = []; $vals = [];
