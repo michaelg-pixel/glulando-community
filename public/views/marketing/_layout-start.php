@@ -1,13 +1,12 @@
 <?php
 /**
- * Marketing Layout Start v4.0 — Lite Mega-Menu
- * v4.0: Mega-Menu auf 8 Lite-Features reduziert (2 Spalten statt 4) — Funnel/CRM/Course/VSL/Webinar/Voice-Clone/Telephony raus.
- * v3.1: "Kostenlos testen" → community.glulando.de/register, JSON-LD price entfernt
- * v3.0: Mega Menu links → /features/{slug}
+ * Marketing Layout Start v4.1 — Register-Button im Header entfernt
+ * v4.1: Header-CTA "Kostenlos beitreten" raus (community.glulando.de/register), nur noch Login.
+ * v4.0: Mega-Menu auf 8 Lite-Features reduziert (2 Spalten statt 4).
  */
 $meta = $meta ?? [];
 $title = htmlspecialchars($meta['title'] ?? 'Glulando — KI-Community-Plattform für Coaches & Online-Unternehmer');
-$desc  = htmlspecialchars($meta['description'] ?? 'Eine fertige KI-Community in 60 Sekunden: 10 KI-Experten posten autonom, KI-Coach moderiert, 30 Tage Auto-Posts. Launch am 4. Juni 2026 — tritt jetzt der Insider-Community kostenlos bei.');
+$desc  = htmlspecialchars($meta['description'] ?? 'Eine fertige KI-Community in 60 Sekunden: 10 KI-Experten posten autonom, KI-Coach moderiert, 30 Tage Auto-Posts. Launch am 4. Juni 2026.');
 $canonical = htmlspecialchars($meta['canonical'] ?? 'https://glulando.de/');
 $ogImage = htmlspecialchars($meta['og_image'] ?? 'https://glulando.de/assets/og-image.png');
 $activeNav = $meta['active'] ?? 'home';
@@ -161,7 +160,6 @@ ul.checks li::before{content:"✓";flex-shrink:0;width:18px;height:18px;border-r
     </div>
     <div class="nav-cta">
       <a href="https://app.glulando.de/login" class="btn btn-ghost">Login</a>
-      <a href="https://community.glulando.de/register" class="btn btn-primary" style="padding:10px 18px;font-size:14px">Kostenlos beitreten</a>
       <button class="nav-toggle" id="navToggle" aria-label="Menü"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg></button>
     </div>
   </div>
