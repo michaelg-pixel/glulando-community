@@ -1,6 +1,10 @@
 /**
- * glulando — Admin Home Light Mode v1.1
- * v1.1: + Global Sidebar Text Fix (sidebar hat IMMER dunklen BG)
+ * glulando — Admin Home Light Mode v1.2
+ * v1.2: BATTERY-FIX — Wave-Animation stoppt jetzt wenn /admin/home verlassen
+ *       wird. Vorher lief requestAnimationFrame ohne Abbruch-Bedingung
+ *       permanent weiter (Battery-Drain auf Mobile).
+ *       setInterval(300ms) durch popstate + Router-Hook ersetzt.
+ * v1.1: + Global Sidebar Text Fix
  * v1.0: Optimiert /admin/home fuer den White/Light Mode
  */
 (function(){
@@ -67,16 +71,27 @@ s.textContent = [
 if(document.getElementById('ah-light-css')) document.getElementById('ah-light-css').remove();
 document.head.appendChild(s);
 
-// Wave Canvas: Light-Mode Farben
+/* v1.2: Wave-Canvas mit Stop-Mechanismus */
+var _waveRAF = null;
+
+function stopWave(){
+    if(_waveRAF){ cancelAnimationFrame(_waveRAF); _waveRAF = null; }
+}
+
 function patchWave(){
-    if(location.pathname !== '/admin/home') return;
+    if(location.pathname !== '/admin/home') { stopWave(); return; }
     var cv = document.getElementById('ah-wave');
-    if(!cv || cv._lightPatched) return;
+    if(!cv) return;
     if(document.body.classList.contains('dark')) return;
+    if(cv._lightPatched && _waveRAF) return; /* schon laeuft */
     cv._lightPatched = true;
     var ctx = cv.getContext('2d');
     var t = 0;
     function draw(){
+        /* Stop-Bedingung: Canvas weg oder Route gewechselt */
+        if(!cv.isConnected || location.pathname !== '/admin/home'){
+            _waveRAF = null; return;
+        }
         ctx.clearRect(0,0,80,80);ctx.save();
         ctx.beginPath();ctx.arc(40,40,38,0,Math.PI*2);ctx.clip();
         var g=ctx.createRadialGradient(30,30,5,40,40,40);
@@ -88,12 +103,30 @@ function patchWave(){
         var a=0.25+Math.sin(t)*0.1;
         ctx.beginPath();ctx.arc(40,40,39+Math.sin(t*0.8),0,Math.PI*2);
         ctx.strokeStyle='rgba(99,102,241,'+a+')';ctx.lineWidth=1.5;ctx.stroke();
-        t+=0.03;requestAnimationFrame(draw);
+        t+=0.03;
+        _waveRAF = requestAnimationFrame(draw);
     }
-    draw();
+    _waveRAF = requestAnimationFrame(draw);
 }
-var last='';
-setInterval(function(){var p=location.pathname;if(p===last)return;last=p;
-if(p==='/admin/home'&&!document.body.classList.contains('dark'))setTimeout(patchWave,400);},300);
-setTimeout(patchWave,500);
+
+/* v1.2: popstate + Router-Hook statt setInterval */
+function onRoute(){
+    if(location.pathname === '/admin/home' && !document.body.classList.contains('dark')){
+        setTimeout(patchWave, 400);
+    } else {
+        stopWave();
+    }
+}
+window.addEventListener('popstate', onRoute);
+if(typeof Router !== 'undefined' && Router.navigate){
+    var _origNav = Router.navigate.bind(Router);
+    Router.navigate = function(p, r){
+        var res = _origNav(p, r);
+        if(res && typeof res.then === 'function') res.then(onRoute);
+        else setTimeout(onRoute, 50);
+        return res;
+    };
+}
+setTimeout(patchWave, 500);
+
 })();
