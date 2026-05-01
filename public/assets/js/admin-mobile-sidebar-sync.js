@@ -1,9 +1,8 @@
 /**
- * admin-mobile-sidebar-sync.js v3.1 (Lite)
+ * admin-mobile-sidebar-sync.js v3.2 (Lite)
+ * v3.2 01.05.2026: + Push-Nachrichten Eintrag (Bell), KI-Experten entfernt (synchron zu admin-layout-rail v3.5).
  * v3.1: NAV exakt synchron zu sidebar-lite-patch.js v2.0 (Lite-Kategorien).
  *       CSS-Selector body.admin-light -> body (Force Light auf mobile, dark-mode-kill global aktiv).
- * v2.9: + Post-Kalender Eintrag
- * v2.8: + Community, Push, Launch, Coach-Profil, Tools Einträge
  */
 (function(){
 'use strict';
@@ -11,15 +10,15 @@
 var SVG_PAL='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="13.5" cy="6.5" r="1.5" fill="currentColor"/><circle cx="17.5" cy="10.5" r="1.5" fill="currentColor"/><circle cx="8.5" cy="7.5" r="1.5" fill="currentColor"/><circle cx="6.5" cy="12" r="1.5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c1.1 0 2-.9 2-2v-.09c0-.9.7-1.6 1.5-1.6.4 0 .8.2 1.1.5A2 2 0 0020 20.5 10 10 0 0012 2z"/></svg>';
 var SVG_COMMUNITY='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg>';
 var SVG_CAL='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>';
-var SVG_ROBOT='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="8" width="18" height="12" rx="2"/><circle cx="8.5" cy="14" r="1.2" fill="currentColor"/><circle cx="15.5" cy="14" r="1.2" fill="currentColor"/><path d="M12 2v4"/><circle cx="12" cy="2" r="1" fill="currentColor"/></svg>';
+var SVG_BELL='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 00-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 01-3.46 0"/></svg>';
 var SVG_SHIELD='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 2l8 4v6c0 5-3.5 9-8 10-4.5-1-8-5-8-10V6l8-4z"/></svg>';
 
-/* Lite-NAV: 1:1 zu sidebar-lite-patch.js v2.0 (Desktop) */
+/* Lite-NAV v3.2: synchron zu admin-layout-rail.js v3.5 */
 var NAV=[
  {p:'/admin',i:'home',l:'Dashboard'},
  {p:'/dashboard',i:'_community',l:'Community'},
  {p:'/admin/community/calendar',i:'_cal',l:'Auto-Post-Kalender'},
- {p:'/admin/fake-members',i:'_robot',l:'KI-Experten'},
+ {p:'/admin/push',i:'_bell',l:'Push-Nachrichten'},
  {p:'/admin/members',i:'users',l:'Mitglieder'},
  {p:'/admin/branding',i:'_pal',l:'Branding'},
  {p:'/admin/integrations',i:'plug',l:'Integrationen (AI-Key)'},
@@ -33,7 +32,7 @@ function ico(k){
  if(k==='_pal')return SVG_PAL;
  if(k==='_community')return SVG_COMMUNITY;
  if(k==='_cal')return SVG_CAL;
- if(k==='_robot')return SVG_ROBOT;
+ if(k==='_bell')return SVG_BELL;
  if(k==='_shield')return SVG_SHIELD;
  if(typeof Icons!=='undefined'&&Icons[k])return Icons[k];
  return '';
@@ -89,13 +88,15 @@ function buildNav(){
  if(!sidebar)return;
 
  var existing=document.getElementById('ams-nav');
- if(existing){updateActive();return;}
+ if(existing && existing.getAttribute('data-v')==='32'){updateActive();return;}
+ if(existing) existing.remove();
 
  injectCSS();
 
  var cur=location.pathname;
  var el=document.createElement('div');
  el.id='ams-nav';
+ el.setAttribute('data-v','32');
 
  NAV.forEach(function(n){
   var a=document.createElement('div');
@@ -151,4 +152,5 @@ var _boot=setInterval(function(){
  if(isAdm())setTimeout(buildNav,150);
 },100);
 
+console.log('[MobileSidebar] v3.2 — Push-Nachrichten ergaenzt');
 })();
