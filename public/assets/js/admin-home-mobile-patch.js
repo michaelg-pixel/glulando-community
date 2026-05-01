@@ -1,8 +1,11 @@
 /**
- * glulando — Admin Home Mobile v2.7
- * v2.7: FIX — Aggressiver Hamburger-Cleanup: entfernt ALLE unbekannten Elemente aus #ah-bar
- * v2.6: FIX — Hamburger-Button (.ahm-hb) entfernt aus Header + CSS
- * v2.5: Chat-Schrift nochmal groesser (17px Bubbles, 16px Buttons)
+ * glulando — Admin Home Mobile v2.8
+ * v2.8: PERFORMANCE — setInterval(cleanBarElements,600ms) ersetzt durch
+ *       gezielten MutationObserver auf #ah-bar. Pathname-Polling durch
+ *       popstate + Router-Hook ersetzt. console.log entfernt.
+ *       Spart auf Mobile dauerhaft CPU + Battery.
+ * v2.7: Aggressiver Hamburger-Cleanup
+ * v2.5: Chat-Schrift groesser
  */
 (function(){
 if(window.innerWidth > 768) return;
@@ -21,7 +24,6 @@ var CSS = [
 '.ahm-me{background:rgba(168,85,247,0.12);color:#a78bfa;border:1px solid rgba(168,85,247,0.25)}',
 'body:not(.dark) .ahm-cr{background:rgba(30,64,175,0.08);color:#1E40AF;border-color:rgba(30,64,175,0.2)}',
 'body:not(.dark) .ahm-me{background:rgba(99,102,241,0.08);color:#4f46e5;border-color:rgba(99,102,241,0.2)}',
-/* v2.7: Alle moeglichen Hamburger-Klassen versteckt */
 '.ahm-hb{display:none!important}',
 '#ah-bar #ba-quick-toggle{display:none!important}',
 '#ah-bar .ba-topbar-btn{display:none!important}',
@@ -115,10 +117,7 @@ function closeDr(){
     document.querySelector('.ahm-ov')?.classList.remove('show');
 }
 
-/**
- * v2.7: Aggressiver Cleanup — entfernt ALLE Elemente aus #ah-bar
- * die nicht zu den bekannten gehoeren (Avatar, Name, Badges, Analyse-Toggle, Delete-Btn)
- */
+/* Whitelist erlaubter Elemente in #ah-bar */
 var ALLOWED_SELECTORS = [
     '.ahm-av', '.ahm-name', '.ahm-badge',
     '#ah-analyse-toggle', '.ah-at-btn',
@@ -136,8 +135,6 @@ function cleanBarElements(){
             return child.matches && child.matches(sel);
         });
         if(!dominated){
-            /* Debug: welches Element wird entfernt */
-            console.log('[ahm-clean] removing from #ah-bar:', child.tagName, child.className, child.id, child.textContent?.substring(0,20));
             child.remove();
         }
     });
@@ -213,29 +210,56 @@ function addSwipe(){
     },{passive:true});
 }
 
+/* v2.8: Gezielter Observer auf #ah-bar — nur aktiv wenn auf /admin/home */
+var _barObs = null;
+function attachBarObserver(){
+    if(_barObs) return;
+    var bar = document.getElementById('ah-bar');
+    if(!bar) return;
+    _barObs = new MutationObserver(function(){
+        if(location.pathname !== '/admin/home') return;
+        cleanBarElements();
+    });
+    _barObs.observe(bar, {childList:true});
+}
+function detachBarObserver(){
+    if(_barObs){ _barObs.disconnect(); _barObs = null; }
+}
+
 function init(){
     if(location.pathname!=='/admin/home') return;
     inject();
     setTimeout(function(){
         buildHeader();buildDrawer();wrapBottomInputs();addSwipe();
         cleanBarElements();
+        attachBarObserver();
     },200);
 }
 
-/* v2.7: Kontinuierlicher Cleanup alle 600ms */
-setInterval(function(){
-    if(location.pathname!=='/admin/home') return;
-    cleanBarElements();
-},600);
+function teardown(){
+    detachBarObserver();
+    closeDr();
+    document.querySelector('.ahm-dr')?.remove();
+    document.querySelector('.ahm-ov')?.remove();
+    document.querySelector('.ahm-hint')?.remove();
+}
 
-var _lastP='';
-setInterval(function(){
-    var p=location.pathname;
-    if(p===_lastP) return;
-    _lastP=p;
-    if(p==='/admin/home') init();
-    else{closeDr();document.querySelector('.ahm-dr')?.remove();document.querySelector('.ahm-ov')?.remove();document.querySelector('.ahm-hint')?.remove()}
-},300);
+/* v2.8: popstate + Router-Hook statt setInterval-Polling */
+function onRoute(){
+    if(location.pathname==='/admin/home') init();
+    else teardown();
+}
+window.addEventListener('popstate', onRoute);
+if(typeof Router !== 'undefined' && Router.navigate){
+    var _origNav = Router.navigate.bind(Router);
+    Router.navigate = function(p, r){
+        var res = _origNav(p, r);
+        if(res && typeof res.then === 'function') res.then(onRoute);
+        else setTimeout(onRoute, 50);
+        return res;
+    };
+}
+
 init();
 
 })();
