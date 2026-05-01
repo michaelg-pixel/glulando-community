@@ -1,8 +1,8 @@
 <?php
 /**
- * SetupController v2.0 — DS24 Post-Purchase Setup (Lite §14)
- * v2.0: start() + status() jetzt echt implementiert via ProvisioningService.
- *       Schritt 4b foundation: DB-Setup synchron, Branding/Experts/Affiliate/Posts kommen 4c+4d.
+ * SetupController v2.1 — DS24 Post-Purchase Setup (Lite §14)
+ * v2.1: reserved-subdomain dedupe via ProvisioningService::RESERVED_SUBDOMAINS (DRY)
+ * v2.0: start() + status() echt implementiert via ProvisioningService.
  *
  * GET  /setup?token=...           → render setup form
  * POST /api/v1/setup/start        → trigger provisioning
@@ -104,9 +104,7 @@ class SetupController
             Response::success(['available' => false, 'reason' => 'invalid_format']);
             return;
         }
-        $reserved = ['www','app','api','admin','community','mail','blog','support',
-                     'help','docs','status','setup','login','register','superadmin'];
-        if (in_array($sub, $reserved, true)) {
+        if (in_array($sub, ProvisioningService::RESERVED_SUBDOMAINS, true)) {
             Response::success(['available' => false, 'reason' => 'reserved']);
             return;
         }
