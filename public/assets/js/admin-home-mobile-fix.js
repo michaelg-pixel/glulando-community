@@ -1,10 +1,9 @@
 /**
- * glulando — Admin Home Mobile Fix v4.1
- * v4.1: Konflikt-Cleanup — .ah-bub / .ah-act / .ah-action-chip Regeln
- *       entfernt (kommen jetzt aus admin-home-mobile-patch.js v2.8).
- *       :has() Fallback-Regeln entfernt (browser-incompat). Behalten:
- *       Stats, Box-Headers, Quick-Action-Buttons, Credits, Health-Bar,
- *       Chips, Skeleton, Safe-Area-Android.
+ * glulando — Admin Home Mobile Fix v4.2
+ * v4.2: BUG-FIX — #ah-input font-size:14px entfernt fuer <380px.
+ *       iOS Safari zoomt automatisch beim Fokus wenn font-size <16px.
+ *       Padding bleibt kompakt.
+ * v4.1: Konflikt-Cleanup mit v2.8, :has() entfernt
  * v4.0: Schriftgroessen erhoeht
  */
 (function(){
@@ -72,12 +71,11 @@ s.textContent = [
 /* === Extra kleine Phones === */
 '@media(max-width:380px){',
 '  .ask-sv{font-size:18px!important}',
-'  #ah-input{font-size:14px!important;padding:9px 12px!important}',
+/* v4.2: #ah-input font-size NICHT mehr unter 16px setzen (iOS Auto-Zoom-Bug) */
+'  #ah-input{padding:9px 12px!important}',
 '}'
 ].join('\n');
 
 document.head.appendChild(s);
-
-/* v4.1: ensureInputRow entfernt — wird zuverlaessig von admin-home-mobile-patch.js v2.8 erledigt */
 
 })();
