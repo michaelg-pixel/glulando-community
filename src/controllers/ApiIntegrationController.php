@@ -1,8 +1,9 @@
 <?php
 /**
  * glulando.de — API Integration Controller
+ * UPD 01.05.2026 (b): Default share_with_tenant=1 jetzt fuer admin UND superadmin
+ *                     (Kaeufer-Admin legt mehrere Communities an → APIs gelten in allen)
  * UPD 01.05.2026: SuperAdmin legt Keys mit share_with_tenant=1 als Default an
- *                 (Platform-Fallback greift damit automatisch fuer alle neuen Communities)
  * UPD 27.04.2026 (Phase 3.1): + bunnyProvision() — manueller Trigger fuer bestehende Communities
  * UPD 27.04.2026 (Phase 3): + auto_provisioned in index() / read-only delete + update
  * UPD 27.04.2026: Bunny-Test mit Dual-Endpoint, bessere Fehlermeldungen
@@ -62,11 +63,12 @@ class ApiIntegrationController
         $customName = trim($data['custom_name'] ?? ''); $customCategory = $data['custom_category'] ?? 'other';
         $endpoint = trim($data['api_endpoint'] ?? ''); $configJson = $data['config_json'] ?? null;
 
-        // SuperAdmin-Default: share_with_tenant=1 (Platform-Fallback fuer alle Communities aktiv).
+        // Default share_with_tenant=1 fuer admin + superadmin (= Owner-Fallback / Platform-Fallback aktiv).
+        // Damit greifen die Keys automatisch in allen weiteren Communities die der Kaeufer anlegt.
         // Explizit uebergebener Wert gewinnt immer (auch 0).
         $authUser = $GLOBALS['auth_user'] ?? null;
         $role = is_object($authUser) ? ($authUser->role ?? '') : (is_array($authUser) ? ($authUser['role'] ?? '') : '');
-        $defaultShare = ($role === 'superadmin') ? 1 : 0;
+        $defaultShare = in_array($role, ['admin', 'superadmin'], true) ? 1 : 0;
         $shareWithTenant = array_key_exists('share_with_tenant', $data) ? (!empty($data['share_with_tenant']) ? 1 : 0) : $defaultShare;
 
         if (!$providerId && !$customName) { Response::error('Provider oder Custom-Name erforderlich.', 422); return; }
