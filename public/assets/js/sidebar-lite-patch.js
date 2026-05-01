@@ -1,5 +1,6 @@
 /**
- * glulando — Sidebar Lite Patch v2.1 (01.05.2026)
+ * glulando — Sidebar Lite Patch v2.2 (01.05.2026)
+ * v2.2: + Push-Nachrichten-Link unter ADMIN (nach Auto-Post-Kalender)
  * v2.1: KI-Experten-Link entfernt (redundant — wird in /admin/community-autopost verwaltet)
  * v2.0: MutationObserver — reagiert IMMER wenn .sidebar-nav neu gerendert wird
  * v1.0: Hook auf Router.resolve (zu schwach, Layout.shell rendert nach unserem Hook neu)
@@ -44,6 +45,7 @@
                 lnk('/admin', 'chart', 'Dashboard') +
                 lnk('/admin/members', 'users', 'Mitglieder') +
                 lnk('/admin/community/calendar', 'calendar', 'Auto-Post-Kalender') +
+                lnk('/admin/push', 'bell', 'Push-Nachrichten') +
                 lnk('/admin/branding', 'target', 'Branding') +
                 lnk('/admin/integrations', 'plug', 'Integrationen (AI-Key)') +
                 lnk('/admin/partners', 'share', 'Affiliate-Produkte') +
@@ -66,8 +68,8 @@
         if (!nav) return;
         var html = buildHtml();
         if (!html) return;
-        // Hash zur Erkennung ob bereits unsere Version drin ist
-        var hash = html.length + '_' + (html.indexOf('Auto-Post-Kalender') > -1 ? 'A' : 'M');
+        // Hash zur Erkennung ob bereits unsere Version drin ist (v2.2: Push-Link)
+        var hash = html.length + '_' + (html.indexOf('Push-Nachrichten') > -1 ? 'P' : 'X');
         if (BUILT_HASH === hash && nav.getAttribute('data-lite-built') === '1') return;
         REBUILD_GUARD = true;
         try {
@@ -86,7 +88,6 @@
         bodyObserver = new MutationObserver(function (mutations) {
             for (var i = 0; i < mutations.length; i++) {
                 var m = mutations[i];
-                // Reagiere wenn .sidebar-nav neu gerendert wird oder Inhalte sich aendern
                 if (m.target && (m.target.classList && m.target.classList.contains('sidebar-nav') ||
                     m.target.querySelector && m.target.querySelector('.sidebar-nav'))) {
                     var nav = document.querySelector('.sidebar-nav');
@@ -100,7 +101,6 @@
         bodyObserver.observe(document.body, { childList: true, subtree: true });
     }
 
-    // === Reset des "data-lite-built"-Flags bei jedem Page-Wechsel ===
     function hookRouter() {
         if (typeof Router === 'undefined' || !Router.resolve) {
             setTimeout(hookRouter, 50);
@@ -112,7 +112,6 @@
             if (nav) nav.removeAttribute('data-lite-built');
             BUILT_HASH = '';
             var result = await origResolve();
-            // Nach Resolve: rebuild — Layout.shell hat neu gerendert
             setTimeout(rebuildSidebar, 0);
             setTimeout(rebuildSidebar, 50);
             setTimeout(rebuildSidebar, 200);
@@ -124,7 +123,6 @@
         startObserver();
         hookRouter();
         rebuildSidebar();
-        // Sicherheits-Fallbacks
         setTimeout(rebuildSidebar, 100);
         setTimeout(rebuildSidebar, 500);
         setTimeout(rebuildSidebar, 1500);
@@ -144,5 +142,5 @@
         setTimeout(rebuildSidebar, 50);
     });
 
-    console.log('[Sidebar-Lite] v2.1 geladen — MutationObserver aktiv');
+    console.log('[Sidebar-Lite] v2.2 geladen — Push-Nachrichten im Menue');
 })();
