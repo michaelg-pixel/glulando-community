@@ -1,6 +1,8 @@
 <?php
 /**
  * glulando.de — API Integration Controller
+ * UPD 01.05.2026: SuperAdmin legt Keys mit share_with_tenant=1 als Default an
+ *                 (Platform-Fallback greift damit automatisch fuer alle neuen Communities)
  * UPD 27.04.2026 (Phase 3.1): + bunnyProvision() — manueller Trigger fuer bestehende Communities
  * UPD 27.04.2026 (Phase 3): + auto_provisioned in index() / read-only delete + update
  * UPD 27.04.2026: Bunny-Test mit Dual-Endpoint, bessere Fehlermeldungen
@@ -55,11 +57,18 @@ class ApiIntegrationController
     public function create(array $params = []): void
     {
         $webappId = $GLOBALS['webapp_id'];
-        $data = json_decode(file_get_contents('php://input'), true);
+        $data = json_decode(file_get_contents('php://input'), true) ?: [];
         $providerId = $data['provider_id'] ?? null; $apiKey = trim($data['api_key'] ?? '');
         $customName = trim($data['custom_name'] ?? ''); $customCategory = $data['custom_category'] ?? 'other';
         $endpoint = trim($data['api_endpoint'] ?? ''); $configJson = $data['config_json'] ?? null;
-        $shareWithTenant = !empty($data['share_with_tenant']) ? 1 : 0;
+
+        // SuperAdmin-Default: share_with_tenant=1 (Platform-Fallback fuer alle Communities aktiv).
+        // Explizit uebergebener Wert gewinnt immer (auch 0).
+        $authUser = $GLOBALS['auth_user'] ?? null;
+        $role = is_object($authUser) ? ($authUser->role ?? '') : (is_array($authUser) ? ($authUser['role'] ?? '') : '');
+        $defaultShare = ($role === 'superadmin') ? 1 : 0;
+        $shareWithTenant = array_key_exists('share_with_tenant', $data) ? (!empty($data['share_with_tenant']) ? 1 : 0) : $defaultShare;
+
         if (!$providerId && !$customName) { Response::error('Provider oder Custom-Name erforderlich.', 422); return; }
         if ($providerId) { $exists = $this->db->queryOne("SELECT id FROM webapp_api_integrations WHERE webapp_id = ? AND provider_id = ?", [$webappId, $providerId]); if ($exists) { Response::error('Provider bereits aktiviert.', 409); return; } }
         $encKey = null; if ($apiKey) { $enc = EncryptionService::getInstance(); $encKey = $enc->encrypt($apiKey); }
@@ -67,7 +76,7 @@ class ApiIntegrationController
         if ($providerId) { $prov = $this->db->queryOne("SELECT * FROM api_providers WHERE id = ?", [$providerId]); if ($prov) { $authType = $prov->auth_type; $authHeader = $prov->auth_header; $authPrefix = $prov->auth_prefix; if (!$endpoint) $endpoint = $prov->base_url; } }
         $id = $this->db->insert("INSERT INTO webapp_api_integrations (webapp_id, provider_id, custom_name, custom_category, api_key_enc, api_endpoint, auth_type, auth_header, auth_prefix, config_json, active, share_with_tenant) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)",
             [$webappId, $providerId, $customName ?: null, $customCategory, $encKey, $endpoint, $authType, $authHeader, $authPrefix, $configJson ? json_encode($configJson) : null, $shareWithTenant]);
-        Response::success(['id' => $id, 'message' => 'Integration aktiviert.'], 201);
+        Response::success(['id' => $id, 'message' => 'Integration aktiviert.', 'share_with_tenant' => (bool)$shareWithTenant], 201);
     }
 
     public function update(array $params = []): void
