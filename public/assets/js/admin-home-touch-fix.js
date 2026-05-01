@@ -1,7 +1,8 @@
 /**
- * admin-home-touch-fix.js v2.0
- * v2.0: touch-action:manipulation CSS + direkter sendMsg-Aufruf statt ah-send.click()
- *       e.preventDefault() auf touchend blockierte den synthetischen Click auf #ah-send.
+ * admin-home-touch-fix.js v2.1
+ * v2.1: PERFORMANCE — MutationObserver auf document.body durch route-aware
+ *       Lookup mit auto-disconnect ersetzt. Spart auf Mobile dauerhaft CPU.
+ * v2.0: touch-action:manipulation CSS + direkter sendMsg-Aufruf
  * v1.0: Delegierter touchend Handler
  */
 (function(){
@@ -14,13 +15,11 @@ css.textContent =
     'min-height:40px;cursor:pointer;user-select:none}';
 document.head.appendChild(css);
 
-// ── Nachricht direkt abschicken (kein .click() auf #ah-send nötig) ──
+// ── Nachricht direkt abschicken ──
 function sendMsg(text){
     if(!text || !text.trim()) return;
     var inp = document.getElementById('ah-input');
     if(inp) inp.value = text;
-    // Direkt das keydown-Enter simulieren ist unzuverlässig.
-    // Stattdessen: ah-send nativ triggern mit MouseEvent (funktioniert auch ohne Touch)
     var btn = document.getElementById('ah-send');
     if(btn){
         btn.dispatchEvent(new MouseEvent('click', {bubbles:true, cancelable:true}));
@@ -72,11 +71,9 @@ function attachDelegation(msgs){
 
     msgs.addEventListener('touchend', function(e){
         if(location.pathname !== '/admin/home') return;
-        if(_touchMoved) return; // War ein Scroll — nicht als Tap behandeln
+        if(_touchMoved) return;
         var handled = handleBtn(e.target);
         if(handled){
-            // Kein preventDefault — lässt den Browser-Click durch
-            // aber verhindert Doppel-Auslösung via click-Handler unten
             e._ahHandled = true;
         }
     }, {passive:true});
@@ -88,17 +85,48 @@ function attachDelegation(msgs){
     });
 }
 
-var _obs = new MutationObserver(function(){
+/* v2.1: Route-aware Bootstrap mit auto-disconnect */
+var _bodyObs = null;
+function tryAttach(){
+    var msgs = document.getElementById('ah-msgs');
+    if(msgs){
+        attachDelegation(msgs);
+        if(_bodyObs){ _bodyObs.disconnect(); _bodyObs = null; }
+        return true;
+    }
+    return false;
+}
+
+function bootstrap(){
     if(location.pathname !== '/admin/home') return;
-    var msgs = document.getElementById('ah-msgs');
-    if(msgs) attachDelegation(msgs);
-});
-_obs.observe(document.body, {childList:true, subtree:true});
+    if(tryAttach()) return;
+    /* MO nur als Fallback bis #ah-msgs erscheint, dann disconnect */
+    if(_bodyObs) return;
+    _bodyObs = new MutationObserver(function(){
+        if(location.pathname !== '/admin/home'){
+            _bodyObs.disconnect(); _bodyObs = null; return;
+        }
+        tryAttach();
+    });
+    _bodyObs.observe(document.body, {childList:true, subtree:true});
+    /* Hard timeout: nach 10s aufgeben */
+    setTimeout(function(){
+        if(_bodyObs){ _bodyObs.disconnect(); _bodyObs = null; }
+    }, 10000);
+}
 
-setTimeout(function(){
-    var msgs = document.getElementById('ah-msgs');
-    if(msgs) attachDelegation(msgs);
-}, 300);
+/* Re-bootstrap bei Route-Wechsel */
+window.addEventListener('popstate', function(){ setTimeout(bootstrap, 100); });
+if(typeof Router !== 'undefined' && Router.navigate){
+    var _origNav = Router.navigate.bind(Router);
+    Router.navigate = function(p, r){
+        var res = _origNav(p, r);
+        if(res && typeof res.then === 'function') res.then(function(){ setTimeout(bootstrap, 50); });
+        else setTimeout(bootstrap, 100);
+        return res;
+    };
+}
 
-console.log('[HomeTouchFix] v2.0');
+setTimeout(bootstrap, 300);
+
 })();
