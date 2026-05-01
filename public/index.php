@@ -1,11 +1,12 @@
 <?php
 /**
- * glulando.de — Application Entry Point v3.11.1
+ * glulando.de — Application Entry Point v3.12
+ * v3.12: /founders Pre-Launch-Waitlist-Page entfernt (aus marketingMap raus).
  * v3.11.1: Alter JSON-Maintenance-Block entfernt (blockierte Subdomains).
  *           HTML-Wartungsmodus ist jetzt domain-spezifisch nur für Marketing.
  * v3.11.0: + HTML-Wartungsmodus für Marketing-Domain (glulando.de/www.glulando.de)
  * v3.10.0: + LazyCron Hook (register_shutdown_function)
- * v3.9.0: + /founders Pre-Launch Waitlist + /features/{slug} Detail-Pages
+ * v3.9.0: + /features/{slug} Detail-Pages
  * v3.8.0: + Marketing-Pages auf glulando.de (/, /features, /preise, /ki-coach, /demo)
  * v3.7.0: + /legal/impressum, /legal/datenschutz, /legal/agb Standalone-Pages
  * v3.6.1: Magnodesign DS24-Empfehlungslink eingetragen.
@@ -172,7 +173,7 @@ if (($host === 'glulando.de' || $host === 'www.glulando.de')
     header('Location: ' . $target, true, 302); exit;
 }
 
-// MARKETING-PAGES auf glulando.de
+// MARKETING-PAGES auf glulando.de — /founders entfernt (Lite)
 if ($host === 'glulando.de' || $host === 'www.glulando.de') {
     $marketingMap = [
         '/'         => 'home.php',
@@ -180,13 +181,16 @@ if ($host === 'glulando.de' || $host === 'www.glulando.de') {
         '/preise'   => 'pricing.php',
         '/ki-coach' => 'ki-coach.php',
         '/demo'     => 'demo.php',
-        '/founders' => 'founders.php',
     ];
     if (isset($marketingMap[$path])) {
         header('Cache-Control: public, max-age=300, s-maxage=600');
         header('Vary: Accept-Encoding');
         require __DIR__ . '/views/marketing/' . $marketingMap[$path];
         exit;
+    }
+    // /founders → 301 auf Hauptseite (für alte Bookmarks/SEO)
+    if ($path === '/founders') {
+        header('Location: https://glulando.de/', true, 301); exit;
     }
     if (preg_match('#^/features/([a-z0-9][a-z0-9\-]{1,80})$#i', $path, $fMatch)) {
         header('Cache-Control: public, max-age=300, s-maxage=600');
