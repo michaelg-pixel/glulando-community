@@ -1,9 +1,10 @@
 <?php
 /**
- * glulando.de — PushService v2.3
- * v2.3: Zentrale Umlaut-Normalisierung via GermanUmlautFixer — ALLE Push-Services
- *        profitieren ohne Einzel-Patches (SmartPushService, ContentNotificationService,
- *        CommunityPushService, LaunchPushScheduler, MicroContentService etc.)
+ * glulando.de — PushService v2.4
+ * v2.4: + optional $trigger Parameter -> respektiert user notification_preferences
+ *        (Lite §8: Member kann pro Trigger-Typ Push aus/anschalten).
+ *        Backwards compatible: ohne $trigger werden ALLE Pushes versendet wie bisher.
+ * v2.3: Zentrale Umlaut-Normalisierung via GermanUmlautFixer
  * v2.2: FIX — ON DUPLICATE KEY auch user_id + webapp_id updaten
  * v2.1: Auto-inject webapp push_icon_url into payloads missing 'icon'
  */
@@ -11,6 +12,7 @@
 namespace Glulando\Services;
 
 use Glulando\Core\Database;
+use Glulando\Controllers\PushPreferencesController;
 use Minishlink\WebPush\WebPush;
 use Minishlink\WebPush\Subscription;
 
@@ -19,6 +21,7 @@ class PushService
     private Database $db;
     private ?WebPush $webPush = null;
     private static array $iconCache = [];
+    private static array $prefsCache = [];
 
     public function __construct()
     {
@@ -79,10 +82,6 @@ class PushService
         return $payload;
     }
 
-    /**
-     * v2.3: Normalisiert deutsche Umlaute in user-sichtbaren Feldern.
-     * Nur title, body, und actions[*].title werden angefasst — data/url/icon bleiben unberuehrt.
-     */
     private function normalizeUmlauts(array $payload): array
     {
         if (isset($payload['title']) && is_string($payload['title'])) {
@@ -99,6 +98,28 @@ class PushService
             }
         }
         return $payload;
+    }
+
+    /**
+     * v2.4: Filtert Subscriptions basierend auf User-Push-Preferences.
+     * Bei $trigger=null kein Filter (Backwards Compatible).
+     * Cache pro Request, damit Bulk-Sends keine N+1 Query erzeugen.
+     */
+    private function filterByPreferences(array $subs, ?string $trigger): array
+    {
+        if ($trigger === null || empty($subs)) return $subs;
+
+        $filtered = [];
+        foreach ($subs as $sub) {
+            $uid = (int)(is_array($sub) ? ($sub['user_id'] ?? 0) : ($sub->user_id ?? 0));
+            if ($uid <= 0) { $filtered[] = $sub; continue; }
+            $cacheKey = $uid . ':' . $trigger;
+            if (!isset(self::$prefsCache[$cacheKey])) {
+                self::$prefsCache[$cacheKey] = PushPreferencesController::userWants($uid, $trigger);
+            }
+            if (self::$prefsCache[$cacheKey]) $filtered[] = $sub;
+        }
+        return $filtered;
     }
 
     public function getPublicKey(): string
@@ -139,10 +160,20 @@ class PushService
         return true;
     }
 
-    public function sendToUser(int $userId, int $webappId, array $payload): array
+    /**
+     * @param string|null $trigger Lite-Trigger: replies | auto_posts | admin_pushes | affiliate
+     *                              null = ignoriert User-Preferences (z.B. fuer Test-Pushes, Welcome).
+     */
+    public function sendToUser(int $userId, int $webappId, array $payload, ?string $trigger = null): array
     {
         $payload = $this->injectIcon($webappId, $payload);
-        $payload = $this->normalizeUmlauts($payload);  // v2.3
+        $payload = $this->normalizeUmlauts($payload);
+
+        // v2.4: Schneller Pfad — Preferences gleich auf User-Ebene pruefen
+        if ($trigger !== null && !PushPreferencesController::userWants($userId, $trigger)) {
+            return ['sent' => 0, 'failed' => 0, 'errors' => [], 'skipped' => 1, 'reason' => 'user_pref_off'];
+        }
+
         $subs = $this->db->query(
             "SELECT * FROM push_subscriptions WHERE user_id = ? AND webapp_id = ?",
             [$userId, $webappId]
@@ -150,15 +181,28 @@ class PushService
         return $this->sendToSubscriptions($subs, $payload);
     }
 
-    public function sendToWebApp(int $webappId, array $payload): array
+    /**
+     * @param string|null $trigger siehe sendToUser. Bei gesetztem Trigger werden Empfaenger
+     *                              gefiltert, die diesen Trigger deaktiviert haben.
+     */
+    public function sendToWebApp(int $webappId, array $payload, ?string $trigger = null): array
     {
         $payload = $this->injectIcon($webappId, $payload);
-        $payload = $this->normalizeUmlauts($payload);  // v2.3
+        $payload = $this->normalizeUmlauts($payload);
+
         $subs = $this->db->query(
             "SELECT * FROM push_subscriptions WHERE webapp_id = ?",
             [$webappId]
         );
-        return $this->sendToSubscriptions($subs, $payload);
+
+        // v2.4: Per-User-Preferences-Filter
+        $totalSubs = count($subs);
+        $subs = $this->filterByPreferences($subs, $trigger);
+        $skipped = $totalSubs - count($subs);
+
+        $result = $this->sendToSubscriptions($subs, $payload);
+        if ($skipped > 0) $result['skipped'] = $skipped;
+        return $result;
     }
 
     private function sendToSubscriptions(array $subs, array $payload): array
