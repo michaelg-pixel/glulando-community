@@ -1,13 +1,17 @@
 <?php
 /**
- * glulando.de — SpaceCheckoutController v1.0
- * POST /spaces/{id}/checkout → Stripe Checkout Session fuer Space-Kauf
+ * glulando.de — SpaceCheckoutController v2.0
+ * v2.0: Digistore24 statt Stripe (Affiliate-Tracking + custom-Param fuer IPN-Mapping)
+ * v1.0: Stripe Checkout Session
+ *
+ * POST /spaces/{id}/checkout
+ *   Optional Body: { "ref": "AFFILIATE_ID" } um einen werbenden Affiliate zu setzen
+ * Returns: { checkout_url }
  */
 namespace Glulando\Controllers;
 
 use Glulando\Core\Database;
 use Glulando\Core\Response;
-use Glulando\Services\StripeService;
 
 class SpaceCheckoutController
 {
@@ -21,90 +25,57 @@ class SpaceCheckoutController
         if (!$user) { Response::error('Nicht autorisiert.', 401); return; }
 
         $spaceId = (int)($params['id'] ?? 0);
-        $wid = $GLOBALS['webapp_id'] ?? null;
-        if (!$wid) { Response::error('WebApp-Kontext fehlt.', 400); return; }
-
         $space = $this->db->queryOne(
-            "SELECT * FROM community_spaces WHERE id = ? AND webapp_id = ? AND status = 'active'",
-            [$spaceId, $wid]
+            "SELECT s.*, w.tenant_id, t.ds24_affiliate_id
+             FROM community_spaces s
+             JOIN webapps w ON w.id = s.webapp_id
+             JOIN tenants t ON t.id = w.tenant_id
+             WHERE s.id = ? AND s.status = 'active'",
+            [$spaceId]
         );
         if (!$space) { Response::error('Space nicht gefunden.', 404); return; }
 
         if ($space->access_type !== 'paid') {
             Response::error('Dieser Space ist nicht kostenpflichtig.', 422); return;
         }
+        if (empty($space->digistore_product_id)) {
+            Response::error('Digistore24 ist fuer diesen Space nicht eingerichtet.', 503); return;
+        }
 
-        // Bereits Mitglied?
+        // Mitgliedschaft pruefen
         $existing = $this->db->queryOne(
-            "SELECT id, payment_status FROM community_space_members WHERE space_id = ? AND user_id = ? AND payment_status = 'active'",
+            "SELECT id FROM community_space_members WHERE space_id = ? AND user_id = ? AND payment_status = 'active'",
             [$spaceId, $user->sub]
         );
         if ($existing) { Response::error('Du bist bereits Mitglied.', 409); return; }
 
-        $stripe = new StripeService($wid);
-        if (!$stripe->isConfigured()) {
-            Response::error('Zahlungen sind noch nicht eingerichtet.', 503); return;
-        }
+        // User-Daten fuer Vorbefuellung
+        $userRow = $this->db->queryOne("SELECT email, first_name, last_name, name FROM users WHERE id = ?", [$user->sub]);
+        $email = $userRow->email ?? '';
+        $firstName = $userRow->first_name ?? ($userRow->name ?? '');
+        $lastName = $userRow->last_name ?? '';
 
-        $priceEur  = (float)$space->price_eur;
-        $interval  = $space->price_interval ?? 'once';
-        $isSubscription = in_array($interval, ['monthly', 'yearly']);
-        $mode = $isSubscription ? 'subscription' : 'payment';
+        // custom-Param fuer IPN-Mapping
+        $custom = "space-{$spaceId}-user-{$user->sub}-webapp-{$space->webapp_id}";
 
-        $host = $_SERVER['HTTP_HOST'] ?? 'glulando.de';
-        $protocol = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
-        $base = "{$protocol}://{$host}";
+        // Optionaler Affiliate (vom Werbenden, ueber ?ref im Frontend)
+        $body = json_decode(file_get_contents('php://input'), true) ?: [];
+        $affiliate = trim((string)($body['ref'] ?? ''));
 
-        // Price-Data fuer Stripe
-        $lineItem = [
-            'line_items[0][quantity]' => 1,
-            'line_items[0][price_data][currency]' => 'eur',
-            'line_items[0][price_data][unit_amount]' => (int)($priceEur * 100),
-            'line_items[0][price_data][product_data][name]' => "Space: {$space->name}",
-            'line_items[0][price_data][product_data][description]' => $space->teaser_text ?: $space->description ?: '',
+        $query = [
+            'email'      => $email,
+            'first_name' => $firstName,
+            'last_name'  => $lastName,
+            'custom'     => $custom,
         ];
+        if ($affiliate !== '') $query['affiliate'] = $affiliate;
 
-        if ($isSubscription) {
-            $stripeInterval = $interval === 'yearly' ? 'year' : 'month';
-            $lineItem['line_items[0][price_data][recurring][interval]'] = $stripeInterval;
-            $lineItem['line_items[0][price_data][recurring][interval_count]'] = 1;
-        }
+        $url = 'https://www.digistore24.com/product/' . urlencode($space->digistore_product_id) . '/?' . http_build_query($query);
 
-        $sessionData = array_merge($lineItem, [
-            'mode' => $mode,
-            'success_url' => "{$base}/spaces/{$spaceId}?checkout=success",
-            'cancel_url'  => "{$base}/spaces/{$spaceId}/preview?checkout=cancelled",
-            'customer_creation' => 'always',
-            'metadata[type]'       => 'space_purchase',
-            'metadata[space_id]'   => $spaceId,
-            'metadata[user_id]'    => $user->sub,
-            'metadata[webapp_id]'  => $wid,
-            'metadata[interval]'   => $interval,
+        Response::success([
+            'provider'     => 'digistore24',
+            'checkout_url' => $url,
+            'product_id'   => $space->digistore_product_id,
         ]);
-
-        if ($isSubscription) {
-            $sessionData['subscription_data[metadata][type]']      = 'space_purchase';
-            $sessionData['subscription_data[metadata][space_id]']  = $spaceId;
-            $sessionData['subscription_data[metadata][user_id]']   = $user->sub;
-            $sessionData['subscription_data[metadata][webapp_id]'] = $wid;
-        }
-
-        try {
-            $result = $stripe->rawPost('/checkout/sessions', $sessionData);
-            if (empty($result['url'])) {
-                $err = $result['error']['message'] ?? 'Unbekannter Fehler';
-                error_log("[SpaceCheckout] Stripe Error: {$err}");
-                Response::error('Checkout konnte nicht erstellt werden.', 500);
-                return;
-            }
-
-            Response::success([
-                'checkout_url' => $result['url'],
-                'session_id'   => $result['id'],
-            ]);
-        } catch (\Throwable $e) {
-            error_log("[SpaceCheckout] Exception: " . $e->getMessage());
-            Response::error('Zahlungsfehler: ' . $e->getMessage(), 500);
-        }
     }
 }
