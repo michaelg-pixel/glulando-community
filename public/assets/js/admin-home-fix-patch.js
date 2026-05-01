@@ -1,9 +1,9 @@
 /**
- * glulando — Admin Home Fix Patch v8.1
- * v8.1: PERFORMANCE — body-MO subtree:true ersetzt durch Event-Delegation
- *       (Click bubbles bis document, ein einziger Listener) + lokaler MO
- *       auf #ah-msgs nur fuer Rebind nicht-delegierbarer .ah-act/.ah-chip.
- *       Spart auf Mobile dauerhaft CPU.
+ * glulando — Admin Home Fix Patch v8.2
+ * v8.2: PERFORMANCE — body-MO subtree:true ersetzt durch lokalen MO auf
+ *       #ah-msgs (subtree:true, scoped). rebind-Logik bleibt unveraendert.
+ *       Spart auf Mobile DOM-Mutations-Spam aus dem Sidebar/Layout-Bereich.
+ * v8.1: (zurueckgerollt — Doc-Delegation kollidierte mit admin-home Listenern)
  * v8.0: Legacy ##ACTIONS## Parsing entfernt
  * v7.0: Voice + setInterval(100ms) entfernt
  */
@@ -28,13 +28,10 @@ css.textContent = [
 if(document.getElementById('ah-fix-css')) document.getElementById('ah-fix-css').remove();
 document.head.appendChild(css);
 
-/* ═══ 1. Unified Click-Handler fuer ah-action-chip (Event-Delegation) ═══ */
+/* ═══ 1. Unified Click-Handler fuer ah-action-chip (Document-Delegation, harmlos da admin-home keinen eigenen .ah-action-chip Listener hat) ═══ */
 document.addEventListener('click', function(e){
-    if(location.pathname !== '/admin/home') return;
     var chip = e.target.closest('.ah-action-chip');
     if(!chip) return;
-    /* Wenn touch-fix bereits behandelt hat, skippen */
-    if(e._ahHandled) return;
     e.stopPropagation();
     var action = chip.dataset.action, target = chip.dataset.target;
     if(action === 'navigate' && target && typeof Router !== 'undefined') Router.navigate(target);
@@ -44,20 +41,61 @@ document.addEventListener('click', function(e){
     }
 });
 
-/* ═══ 2. Click-Delegation fuer .ah-act/.ah-chip mit data-msg ═══
-   Statt rebind() fuer jeden Button: ein Document-Listener, der bei Click
-   prueft. Spart das gesamte body-MO + per-Button-Listener Setup.
-*/
-document.addEventListener('click', function(e){
+/* ═══ 2. Rebind .ah-act/.ah-chip Buttons mit data-msg ═══ */
+function rebind(){
     if(location.pathname !== '/admin/home') return;
-    if(e._ahHandled) return;
-    var btn = e.target.closest('.ah-act[data-msg],.ah-chip[data-msg]');
-    if(!btn) return;
-    /* Skip wenn admin-home selbst schon einen Listener hat (durch _ahB Marker) */
-    if(btn._ahB) return;
-    var msg = btn.dataset.msg; if(!msg) return;
-    var inp = document.getElementById('ah-input');
-    if(inp){ inp.value = msg; document.getElementById('ah-send')?.click(); }
-}, true); /* capture phase: vor admin-home eigenen Listenern */
+    document.querySelectorAll('.ah-act[data-msg],.ah-chip[data-msg]').forEach(function(btn){
+        if(btn._ahB) return; btn._ahB = true;
+        btn.addEventListener('click', function(){
+            var msg = btn.dataset.msg; if(!msg) return;
+            var inp = document.getElementById('ah-input');
+            if(inp){ inp.value = msg; document.getElementById('ah-send')?.click(); }
+        });
+    });
+}
+
+/* v8.2: Lokaler MO auf #ah-msgs statt document.body — zusaetzlich Bootstrap auf andere Container falls Buttons ausserhalb msgs sind */
+var _msgsObs = null;
+function attachMsgsObs(){
+    var msgs = document.getElementById('ah-msgs');
+    if(!msgs || _msgsObs) return false;
+    _msgsObs = new MutationObserver(function(){
+        if(location.pathname !== '/admin/home'){
+            _msgsObs.disconnect(); _msgsObs = null; return;
+        }
+        rebind();
+    });
+    _msgsObs.observe(msgs, {childList:true, subtree:true});
+    return true;
+}
+
+function bootstrap(){
+    if(location.pathname !== '/admin/home'){
+        if(_msgsObs){ _msgsObs.disconnect(); _msgsObs = null; }
+        return;
+    }
+    rebind();
+    if(attachMsgsObs()) return;
+    /* Retry max 5x bis #ah-msgs existiert */
+    var tries = 0;
+    var iv = setInterval(function(){
+        tries++;
+        rebind();
+        if(tries > 5 || attachMsgsObs()) clearInterval(iv);
+    }, 400);
+}
+
+window.addEventListener('popstate', function(){ setTimeout(bootstrap, 100); });
+if(typeof Router !== 'undefined' && Router.navigate){
+    var _origNav = Router.navigate.bind(Router);
+    Router.navigate = function(p, r){
+        var res = _origNav(p, r);
+        if(res && typeof res.then === 'function') res.then(function(){ setTimeout(bootstrap, 50); });
+        else setTimeout(bootstrap, 100);
+        return res;
+    };
+}
+
+setTimeout(bootstrap, 400);
 
 })();
