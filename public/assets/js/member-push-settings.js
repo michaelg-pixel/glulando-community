@@ -1,9 +1,9 @@
 /**
- * glulando — Member Push Settings v1.0
- * Injects push notification settings card into /profile page.
- * Shows current push status + toggle to unsubscribe/resubscribe.
+ * glulando — Member Push Settings v2.0 (Lite)
+ * v2.0: Per-Trigger-Toggles (replies / auto_posts / admin_pushes / affiliate)
+ * v1.0: Globaler An/Aus-Toggle
  *
- * 20260414-v001
+ * Cache-bust: 20260501-v200
  */
 (function() {
 'use strict';
@@ -11,6 +11,13 @@
 if (typeof Router === 'undefined') return;
 
 var API_BASE = '/api/v1/push';
+
+var TRIGGERS = [
+    { key: 'replies',      icon: '\uD83D\uDCAC', label: 'Antworten',         desc: 'Wenn jemand auf deinen Post oder Kommentar antwortet.' },
+    { key: 'auto_posts',   icon: '\uD83D\uDCE2', label: 'Neue Beiträge',     desc: 'Auto-Posts vom KI-Coach und KI-Experten (max. 3/Tag).' },
+    { key: 'admin_pushes', icon: '\uD83D\uDD14', label: 'Wichtige Updates',  desc: 'Manuelle Push-Nachrichten vom Coach.' },
+    { key: 'affiliate',    icon: '\uD83C\uDFAF', label: 'Empfehlungen',      desc: 'Produkt-Empfehlungen von KI-Experten in der Community.' }
+];
 
 function authHeaders() {
     var h = { 'Content-Type': 'application/json' };
@@ -29,13 +36,10 @@ function urlB64ToUint8(base64String) {
 }
 
 async function getPushStatus() {
-    if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
-        return { supported: false };
-    }
+    if (!('serviceWorker' in navigator) || !('PushManager' in window)) return { supported: false };
     var perm = typeof Notification !== 'undefined' ? Notification.permission : 'denied';
-    if (perm === 'denied') return { supported: true, permission: 'denied', subscribed: false };
+    if (perm === 'denied')  return { supported: true, permission: 'denied',  subscribed: false };
     if (perm === 'default') return { supported: true, permission: 'default', subscribed: false };
-
     try {
         var reg = await navigator.serviceWorker.getRegistration('/');
         if (!reg) return { supported: true, permission: 'granted', subscribed: false };
@@ -48,18 +52,13 @@ async function getPushStatus() {
 
 async function unsubscribePush(sub) {
     try {
-        // Server-side unsubscribe
         await fetch(API_BASE + '/unsubscribe', {
             method: 'POST', headers: authHeaders(),
             body: JSON.stringify({ endpoint: sub.endpoint })
         });
-        // Browser-side unsubscribe
         await sub.unsubscribe();
         return true;
-    } catch (e) {
-        console.warn('[PushSettings] unsubscribe error', e);
-        return false;
-    }
+    } catch (e) { return false; }
 }
 
 async function resubscribePush() {
@@ -78,35 +77,88 @@ async function resubscribePush() {
             body: JSON.stringify({ endpoint: json.endpoint, keys: json.keys })
         });
         return res.ok;
-    } catch (e) {
-        console.warn('[PushSettings] resubscribe error', e);
-        return false;
-    }
+    } catch (e) { return false; }
+}
+
+async function loadPrefs() {
+    try {
+        var res = await fetch(API_BASE + '/preferences', { headers: authHeaders() });
+        if (!res.ok) return null;
+        var d = await res.json();
+        return (d && d.data && d.data.preferences) || (d && d.preferences) || null;
+    } catch (e) { return null; }
+}
+
+async function savePrefs(prefs) {
+    try {
+        var res = await fetch(API_BASE + '/preferences', {
+            method: 'POST', headers: authHeaders(),
+            body: JSON.stringify({ preferences: prefs })
+        });
+        return res.ok;
+    } catch (e) { return false; }
+}
+
+function injectStyles() {
+    if (document.getElementById('push-settings-styles')) return;
+    var s = document.createElement('style');
+    s.id = 'push-settings-styles';
+    s.textContent =
+        '.ps-row{display:flex;align-items:flex-start;gap:12px;padding:12px 0;border-top:1px solid var(--border)}' +
+        '.ps-row:first-child{border-top:none}' +
+        '.ps-icon{font-size:22px;flex-shrink:0;width:28px;text-align:center;line-height:1.4}' +
+        '.ps-info{flex:1;min-width:0}' +
+        '.ps-label{font-weight:600;font-size:14px;margin-bottom:2px;color:var(--text)}' +
+        '.ps-desc{font-size:12px;color:var(--text-muted);line-height:1.4}' +
+        '.ps-toggle{position:relative;width:42px;height:24px;flex-shrink:0;margin-top:2px}' +
+        '.ps-toggle input{opacity:0;width:0;height:0;position:absolute}' +
+        '.ps-slider{position:absolute;inset:0;background:#cbd5e1;border-radius:24px;cursor:pointer;transition:.2s}' +
+        '.ps-slider:before{content:"";position:absolute;height:18px;width:18px;left:3px;top:3px;background:#fff;border-radius:50%;transition:.2s;box-shadow:0 1px 3px rgba(0,0,0,.2)}' +
+        '.ps-toggle input:checked + .ps-slider{background:var(--primary,#3b82f6)}' +
+        '.ps-toggle input:checked + .ps-slider:before{transform:translateX(18px)}' +
+        '.ps-toggle input:disabled + .ps-slider{opacity:.5;cursor:not-allowed}' +
+        '.ps-triggers{margin-top:14px;padding-top:14px;border-top:1px solid var(--border)}' +
+        '.ps-triggers-title{font-size:13px;font-weight:600;color:var(--text-muted);margin-bottom:4px;text-transform:uppercase;letter-spacing:.04em}' +
+        '@media(max-width:480px){.ps-icon{font-size:20px;width:24px}.ps-label{font-size:13.5px}.ps-desc{font-size:11.5px}}';
+    document.head.appendChild(s);
+}
+
+function renderTriggerRow(t, value, disabled) {
+    return (
+        '<div class="ps-row">' +
+            '<div class="ps-icon">' + t.icon + '</div>' +
+            '<div class="ps-info">' +
+                '<div class="ps-label">' + t.label + '</div>' +
+                '<div class="ps-desc">' + t.desc + '</div>' +
+            '</div>' +
+            '<label class="ps-toggle">' +
+                '<input type="checkbox" data-trigger="' + t.key + '"' +
+                    (value ? ' checked' : '') + (disabled ? ' disabled' : '') + '>' +
+                '<span class="ps-slider"></span>' +
+            '</label>' +
+        '</div>'
+    );
 }
 
 function injectPushCard() {
-    // Wait for the profile page to render
     var target = document.querySelector('#telephony-consent-panel');
     if (!target) {
-        // Fallback: find the DSGVO card and insert before it
         var cards = document.querySelectorAll('.card.mt-4');
         for (var i = 0; i < cards.length; i++) {
             var h3 = cards[i].querySelector('h3');
-            if (h3 && h3.textContent.includes('Datenschutz')) {
-                target = cards[i];
-                break;
-            }
+            if (h3 && h3.textContent.indexOf('Datenschutz') >= 0) { target = cards[i]; break; }
         }
     }
     if (!target) return;
     if (document.getElementById('push-settings-card')) return;
 
+    injectStyles();
     var card = document.createElement('div');
     card.id = 'push-settings-card';
     card.className = 'card mt-4';
     card.innerHTML =
         '<div class="card-body">' +
-        '<h3 style="margin:0 0 16px;font-size:16px;">\uD83D\uDD14 Push-Benachrichtigungen</h3>' +
+        '<h3 style="margin:0 0 12px;font-size:16px;">\uD83D\uDD14 Push-Benachrichtigungen</h3>' +
         '<div id="push-settings-content" style="color:var(--text-muted);font-size:14px;">Lade...</div>' +
         '</div>';
     target.parentNode.insertBefore(card, target);
@@ -124,8 +176,7 @@ async function renderPushStatus() {
         container.innerHTML =
             '<div style="display:flex;align-items:center;gap:10px;padding:12px;background:var(--bg-secondary);border-radius:8px;">' +
             '<span style="font-size:20px;">\u26A0\uFE0F</span>' +
-            '<span>Dein Browser unterst\u00FCtzt keine Push-Benachrichtigungen.</span>' +
-            '</div>';
+            '<span>Dein Browser unterstützt keine Push-Benachrichtigungen.</span></div>';
         return;
     }
 
@@ -135,63 +186,83 @@ async function renderPushStatus() {
             '<span style="font-size:20px;">\uD83D\uDEAB</span>' +
             '<div><div style="font-weight:600;color:#DC2626;margin-bottom:2px;">Push blockiert</div>' +
             '<div style="font-size:13px;color:#991B1B;">Push-Benachrichtigungen wurden im Browser blockiert. ' +
-            '\u00D6ffne die Browser-Einstellungen f\u00FCr diese Seite, um Push wieder zu erlauben.</div></div>' +
-            '</div>';
+            'Öffne die Browser-Einstellungen für diese Seite, um Push wieder zu erlauben.</div></div></div>';
         return;
     }
 
+    var headerHtml;
     if (status.subscribed) {
-        container.innerHTML =
+        headerHtml =
             '<div style="display:flex;align-items:center;gap:12px;padding:12px;background:#F0FDF4;border:1px solid #BBF7D0;border-radius:8px;flex-wrap:wrap;">' +
             '<span style="font-size:20px;">\u2705</span>' +
-            '<div style="flex:1;min-width:180px;"><div style="font-weight:600;color:#16A34A;margin-bottom:2px;">Push aktiv</div>' +
-            '<div style="font-size:13px;color:#166534;">Du erh\u00E4ltst Benachrichtigungen \u00FCber Kurse, Webinare und Community-Updates.</div></div>' +
-            '<button id="push-unsub-btn" class="btn btn-secondary btn-sm" style="flex-shrink:0;">\uD83D\uDD15 Deaktivieren</button>' +
-            '</div>';
-        document.getElementById('push-unsub-btn').addEventListener('click', async function() {
-            var btn = this;
-            btn.disabled = true; btn.textContent = '...';
-            var ok = await unsubscribePush(status.subscription);
-            if (ok) {
-                if (typeof Toast !== 'undefined') Toast.success('Push deaktiviert');
-                localStorage.removeItem('gl_push_asked');
-                renderPushStatus();
-            } else {
-                btn.disabled = false; btn.textContent = '\uD83D\uDD15 Deaktivieren';
-                if (typeof Toast !== 'undefined') Toast.error('Fehler beim Deaktivieren');
-            }
-        });
+            '<div style="flex:1;min-width:160px;"><div style="font-weight:600;color:#16A34A;margin-bottom:2px;">Push aktiv</div>' +
+            '<div style="font-size:13px;color:#166534;">Wähle unten genau aus, wofür du benachrichtigt werden willst.</div></div>' +
+            '<button id="push-unsub-btn" class="btn btn-secondary btn-sm" style="flex-shrink:0;">\uD83D\uDD15 Alle aus</button></div>';
     } else {
-        container.innerHTML =
+        headerHtml =
             '<div style="display:flex;align-items:center;gap:12px;padding:12px;background:var(--bg-secondary);border:1px solid var(--border);border-radius:8px;flex-wrap:wrap;">' +
             '<span style="font-size:20px;">\uD83D\uDD15</span>' +
-            '<div style="flex:1;min-width:180px;"><div style="font-weight:600;margin-bottom:2px;">Push inaktiv</div>' +
-            '<div style="font-size:13px;color:var(--text-muted);">Aktiviere Push, um \u00FCber neue Inhalte und wichtige Updates informiert zu werden.</div></div>' +
-            '<button id="push-resub-btn" class="btn btn-primary btn-sm" style="flex-shrink:0;">\uD83D\uDD14 Aktivieren</button>' +
-            '</div>';
-        document.getElementById('push-resub-btn').addEventListener('click', async function() {
-            var btn = this;
-            btn.disabled = true; btn.textContent = '...';
-            if (status.permission === 'default') {
-                var perm = await Notification.requestPermission();
-                if (perm !== 'granted') {
-                    btn.disabled = false; btn.textContent = '\uD83D\uDD14 Aktivieren';
-                    if (typeof Toast !== 'undefined') Toast.error('Push wurde nicht erlaubt');
-                    renderPushStatus();
-                    return;
-                }
+            '<div style="flex:1;min-width:160px;"><div style="font-weight:600;margin-bottom:2px;">Push inaktiv</div>' +
+            '<div style="font-size:13px;color:var(--text-muted);">Aktiviere Push, um deine Einstellungen unten zu nutzen.</div></div>' +
+            '<button id="push-resub-btn" class="btn btn-primary btn-sm" style="flex-shrink:0;">\uD83D\uDD14 Aktivieren</button></div>';
+    }
+
+    var prefs = await loadPrefs();
+    if (!prefs) prefs = { replies: true, auto_posts: true, admin_pushes: true, affiliate: true };
+    var disabled = !status.subscribed;
+
+    var rowsHtml = '<div class="ps-triggers"><div class="ps-triggers-title">Was willst du erhalten?</div>';
+    for (var i = 0; i < TRIGGERS.length; i++) {
+        rowsHtml += renderTriggerRow(TRIGGERS[i], !!prefs[TRIGGERS[i].key], disabled);
+    }
+    rowsHtml += '</div>';
+
+    container.innerHTML = headerHtml + rowsHtml;
+
+    // Bind master button
+    var unsubBtn = document.getElementById('push-unsub-btn');
+    if (unsubBtn) unsubBtn.addEventListener('click', async function() {
+        this.disabled = true; this.textContent = '...';
+        var ok = await unsubscribePush(status.subscription);
+        if (ok) {
+            if (typeof Toast !== 'undefined') Toast.success('Push deaktiviert');
+            localStorage.removeItem('gl_push_asked');
+        } else if (typeof Toast !== 'undefined') Toast.error('Fehler beim Deaktivieren');
+        renderPushStatus();
+    });
+    var resubBtn = document.getElementById('push-resub-btn');
+    if (resubBtn) resubBtn.addEventListener('click', async function() {
+        this.disabled = true; this.textContent = '...';
+        if (status.permission === 'default') {
+            var perm = await Notification.requestPermission();
+            if (perm !== 'granted') {
+                if (typeof Toast !== 'undefined') Toast.error('Push wurde nicht erlaubt');
+                renderPushStatus(); return;
             }
-            var ok = await resubscribePush();
+        }
+        var ok = await resubscribePush();
+        if (ok) {
+            localStorage.setItem('gl_push_asked', 'yes');
+            if (typeof Toast !== 'undefined') Toast.success('Push aktiviert!');
+        } else if (typeof Toast !== 'undefined') Toast.error('Fehler beim Aktivieren');
+        renderPushStatus();
+    });
+
+    // Bind trigger toggles (debounced save on change)
+    var inputs = container.querySelectorAll('input[data-trigger]');
+    inputs.forEach(function(inp) {
+        inp.addEventListener('change', async function() {
+            var current = await loadPrefs() || prefs;
+            current[this.dataset.trigger] = this.checked;
+            var ok = await savePrefs(current);
             if (ok) {
-                localStorage.setItem('gl_push_asked', 'yes');
-                if (typeof Toast !== 'undefined') Toast.success('Push aktiviert!');
-                renderPushStatus();
+                if (typeof Toast !== 'undefined') Toast.success('Gespeichert');
             } else {
-                btn.disabled = false; btn.textContent = '\uD83D\uDD14 Aktivieren';
-                if (typeof Toast !== 'undefined') Toast.error('Fehler beim Aktivieren');
+                if (typeof Toast !== 'undefined') Toast.error('Fehler beim Speichern');
+                this.checked = !this.checked;
             }
         });
-    }
+    });
 }
 
 // Watch for profile page navigation
@@ -203,7 +274,6 @@ var obs = new MutationObserver(function() {
 });
 obs.observe(document.body, { childList: true, subtree: true });
 
-// Also check on initial load
 if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', function() { setTimeout(injectPushCard, 800); });
 } else {
