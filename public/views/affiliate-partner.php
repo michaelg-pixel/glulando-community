@@ -1,4 +1,6 @@
 <?php
+// v2.0: Lite-Anpassung — kein 8-Launches-Plan, nur 1 Launch (11.06.2026), Features auf Lite reduziert.
+//        30% Provision bleibt + Hervorhebung Recurring-Abo (97€/Monat).
 // v1.7: Launch-Zeiten auf 20:00 Uhr (war 00:00 - Timer falsch).
 // v1.6: YouTube-Embed (youtube-nocookie.com) fuer Feature-Walkthrough.
 // v1.5: + Dailymotion-Embed fuer Feature-Walkthrough Video (2. Video-Dummy).
@@ -73,17 +75,6 @@ h1 span{color:#e8c97a}
 .feat.hl .feat-ico{font-size:26px}
 .feat.hl b{color:#e8c97a;font-size:15px;margin-bottom:5px}
 .feat.hl span{color:#d0d0d0;font-size:12.5px;line-height:1.55}
-.timeline{position:relative;padding-left:28px;margin-top:8px}
-.timeline::before{content:"";position:absolute;left:9px;top:6px;bottom:6px;width:2px;background:linear-gradient(to bottom,#e8c97a,#e8c97a22)}
-.phase{position:relative;margin-bottom:26px}
-.phase:last-child{margin-bottom:0}
-.phase::before{content:"";position:absolute;left:-24px;top:4px;width:14px;height:14px;border-radius:50%;background:#e8c97a;border:3px solid #0f0f0f;box-shadow:0 0 0 2px #e8c97a}
-.phase-lbl{display:inline-block;font-size:10.5px;font-weight:800;color:#0f0f0f;background:#e8c97a;padding:3px 9px;border-radius:4px;letter-spacing:.5px;text-transform:uppercase;margin-bottom:6px}
-.phase h3{font-size:16px;font-weight:800;color:#f0ede8;margin-bottom:4px;line-height:1.3}
-.phase-items{display:flex;flex-direction:column;gap:7px}
-.phase-item{display:flex;gap:9px;font-size:13px;color:#c0c0c0;line-height:1.5}
-.phase-item b{color:#f0ede8;font-weight:700}
-.phase-item .arr{color:#e8c97a;flex-shrink:0;font-weight:900}
 .nobrainer{display:flex;flex-direction:column;gap:10px}
 .nb{background:#161616;border:1px solid #2e2e2e;border-radius:12px;padding:15px 17px}
 .nb h3{font-size:14.5px;font-weight:800;color:#e8c97a;margin-bottom:5px;display:flex;align-items:center;gap:8px}
@@ -148,7 +139,6 @@ h1 span{color:#e8c97a}
 footer{text-align:center;padding:30px 20px 50px;font-size:12.5px;color:#888;line-height:2}
 footer a{margin:0 5px;color:#888}
 footer a:hover{color:#e8c97a}
-/* Cookie Banner */
 .cookie{position:fixed;bottom:0;left:0;right:0;background:#161616;border-top:1px solid #2e2e2e;padding:18px 20px;z-index:1100;box-shadow:0 -8px 32px rgba(0,0,0,.5);display:none}
 .cookie.show{display:block}
 .cookie-inner{max-width:640px;margin:0 auto}
@@ -159,7 +149,6 @@ footer a:hover{color:#e8c97a}
 .c-acc{background:#e8c97a;color:#0f0f0f}
 .c-rej{background:#2e2e2e;color:#f0ede8}
 .c-set{background:transparent;border:1px solid #3e3e3e!important;color:#b4b4b4;font-weight:600}
-/* Cookie Settings Modal */
 .cmodal{position:fixed;inset:0;background:rgba(0,0,0,.75);z-index:1200;display:none;align-items:flex-end;justify-content:center;padding:0}
 .cmodal.show{display:flex}
 .cmodal-card{background:#161616;border:1px solid #2e2e2e;border-radius:18px 18px 0 0;padding:28px 22px 36px;width:100%;max-width:640px;max-height:85vh;overflow-y:auto}
@@ -180,7 +169,6 @@ footer a:hover{color:#e8c97a}
 .cmodal-btns button{flex:1;padding:13px;font-size:14px;font-weight:700;border:none;border-radius:10px;cursor:pointer}
 .cm-save{background:#e8c97a;color:#0f0f0f}
 .cm-saverej{background:#2e2e2e;color:#f0ede8}
-/* Toast */
 .toast{position:fixed;bottom:20px;left:20px;background:#161616;border:1px solid #2e2e2e;border-radius:12px;padding:11px 14px 11px 12px;display:flex;align-items:center;gap:10px;max-width:290px;box-shadow:0 12px 32px rgba(0,0,0,.6),0 0 0 1px #e8c97a20;transform:translateX(-130%);transition:transform .45s cubic-bezier(.2,.8,.2,1),bottom .25s;z-index:90}
 .toast.show{transform:translateX(0)}
 .t-ico{width:30px;height:30px;background:#e8c97a;color:#0f0f0f;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:900;flex-shrink:0;font-size:15px}
@@ -189,7 +177,6 @@ footer a:hover{color:#e8c97a}
 .t-txt small{display:block;color:#999;font-size:10.5px;margin-top:1px;font-weight:500}
 @media(min-width:600px){.cookie-btns button{flex:initial}.cmodal{align-items:center;padding:20px}.cmodal-card{border-radius:18px}}
 @media(max-width:400px){.stats{grid-template-columns:1fr 1fr}.stats .stat:last-child{grid-column:span 2}h1{font-size:26px}.upsell-r strong{font-size:15px}.upsell-r{min-width:78px}.toast{left:12px;right:12px;max-width:none;bottom:12px}.cd-c strong{font-size:19px}.cookie-btns button{font-size:12px;padding:9px 10px}}
-/* Gate-Overlay — cookie banner stays accessible (DSGVO) */
 body.gate-on{overflow:hidden;height:100vh}
 body.gate-on .hdr,body.gate-on .wrap,body.gate-on footer,body.gate-on .toast{filter:blur(8px);pointer-events:none;opacity:.35;user-select:none}
 .gate{position:fixed;inset:0;background:rgba(15,15,15,.92);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);z-index:1000;display:flex;align-items:center;justify-content:center;padding:20px;overflow-y:auto;animation:gateFadeIn .35s ease}
@@ -199,7 +186,6 @@ body.gate-on .hdr,body.gate-on .wrap,body.gate-on footer,body.gate-on .toast{fil
 .gate-card h2{font-size:24px;font-weight:900;line-height:1.2;margin-bottom:10px;color:#f0ede8;letter-spacing:-.3px}
 .gate-card h2 span{color:#e8c97a}
 .g-sub{font-size:13.5px;color:#c0c0c0;line-height:1.55;margin-bottom:16px}
-/* Gate Video Placeholder */
 .gate-video{position:relative;aspect-ratio:16/9;background:linear-gradient(135deg,#1a1a1a,#0f0f0f);border:1px dashed #3a3a3a;border-radius:12px;overflow:hidden;margin-bottom:16px;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:8px;cursor:pointer;transition:border-color .2s}
 .gate-video:hover{border-color:#e8c97a}
 .gate-video .gv-play{width:48px;height:48px;border-radius:50%;background:#e8c97a;display:flex;align-items:center;justify-content:center;box-shadow:0 6px 20px rgba(232,201,122,.25)}
@@ -212,7 +198,6 @@ body.gate-on .hdr,body.gate-on .wrap,body.gate-on footer,body.gate-on .toast{fil
 .gate-step-num{width:20px;height:20px;border-radius:50%;background:#e8c97a;color:#0f0f0f;font-size:11px;font-weight:900;display:flex;align-items:center;justify-content:center;flex-shrink:0;margin-top:2px}
 .gate-btn{display:block;width:100%;padding:15px;background:#e8c97a;color:#0f0f0f;font-size:15px;font-weight:800;border:none;border-radius:12px;cursor:pointer;text-decoration:none;text-align:center;letter-spacing:.2px;transition:opacity .15s}
 .gate-btn:hover{opacity:.9}
-/* Gate Footer — Legal links always accessible */
 .gate-footer{margin-top:18px;padding-top:16px;border-top:1px solid #2a2a2a;font-size:11.5px;color:#888;line-height:1.8}
 .gate-footer a{color:#888;margin:0 5px;text-decoration:underline;text-decoration-color:#3a3a3a;text-underline-offset:2px}
 .gate-footer a:hover{color:#e8c97a;text-decoration-color:#e8c97a}
@@ -224,7 +209,7 @@ body.gate-on .hdr,body.gate-on .wrap,body.gate-on footer,body.gate-on .toast{fil
 <div class="gate" id="gate" style="display:none">
   <div class="gate-card">
     <div class="g-logo">G</div>
-    <h2>Werde Affiliate-Partner.<br><span>30% Provision &mdash; lebenslang.</span></h2>
+    <h2>Werde Affiliate-Partner.<br><span>30% Provision &mdash; lebenslang &amp; recurring.</span></h2>
     <p class="g-sub">Verkn&uuml;pfe dich in 30&nbsp;Sekunden mit Digistore24 &mdash; dann schalten wir dir die komplette Partnerseite frei.</p>
 
     <div class="gate-video">
@@ -271,12 +256,12 @@ function unlockGate(){
 <div class="wrap">
 
 <div class="hero">
-  <div class="badge"><span class="dot"></span> 8 Launches &middot; Deine First-ID z&auml;hlt f&uuml;r alle</div>
-  <h1>Verdiene <span>30%</span> &mdash; &uuml;ber 8 Launches. Auf Lebenszeit.</h1>
-  <p class="sub">Schick deine Kontakte in die kostenlose Community. Die KI-Agents &uuml;bernehmen Kommentieren, Coaching &amp; Closing. Deine ID bleibt f&uuml;r immer im System.</p>
+  <div class="badge"><span class="dot"></span> Launch &middot; 11. Juni 2026 &middot; 20:00 Uhr</div>
+  <h1>Verdiene <span>30%</span> &mdash; auch auf jedes Folge-Monat. Lifetime.</h1>
+  <p class="sub">Schick deine Kontakte zu Glulando. In 60&nbsp;Sekunden steht ihre KI-Community &mdash; mit 10&nbsp;KI-Experten, 30&nbsp;Tagen Posts und eigener Subdomain. Du verdienst beim Erstkauf <strong style="color:#e8c97a">und</strong> bei jedem Folge-Monat des Abos. Deine ID bleibt f&uuml;r immer im System.</p>
 
   <div class="cd" id="cd">
-    <div class="cd-lbl">N&auml;chster Launch in</div>
+    <div class="cd-lbl">Launch-Start in</div>
     <div class="cd-grid">
       <div class="cd-c"><strong id="cdD">00</strong><span>Tage</span></div>
       <div class="cd-c"><strong id="cdH">00</strong><span>Std</span></div>
@@ -288,7 +273,7 @@ function unlockGate(){
 
   <div class="stats">
     <div class="stat"><strong>30%</strong><span>Provision<br>je Verkauf</span></div>
-    <div class="stat"><strong>8</strong><span>Launch-Zyklen<br>&uuml;ber 2 Jahre</span></div>
+    <div class="stat"><strong>Recurring</strong><span>Auch auf jedes<br>Folge-Monat</span></div>
     <div class="stat"><strong>First-ID</strong><span>Lifetime &mdash;<br>kein Last-Cookie</span></div>
   </div>
 
@@ -301,48 +286,47 @@ function unlockGate(){
 </div>
 
 <div class="quote">
-  <p>Wir verkaufen kein Tool &mdash; <b>wir bauen ein Imperium.</b> Du schickst die Leads in unsere kostenlose Community &mdash; unsere KI-Agents &uuml;bernehmen das Nurturing, das Coaching und das Closing. <b>Deine ID bleibt f&uuml;r immer im System gespeichert.</b></p>
+  <p>Wir verkaufen kein komplexes Tool &mdash; <b>wir liefern fertige KI-Communities.</b> Der K&auml;ufer macht in 60&nbsp;Sekunden ein Setup, dann l&auml;uft alles: 10&nbsp;KI-Experten, 30&nbsp;Tage Posts, Affiliate-Sales mit seiner DS24-ID. <b>Deine ID bleibt f&uuml;r immer im System &mdash; auch beim monatlichen Abo.</b></p>
 </div>
 
 <div class="sec">
-  <span class="sec-lbl">Was im Paket steckt</span>
-  <h2>11 Features. Ein Imperium.</h2>
-  <p class="lead">Das bekommt der K&auml;ufer nach dem Kauf wirklich &mdash; kein Vaporware, alles live:</p>
-  <div class="hero-video has-video">
-    <iframe src="https://www.youtube-nocookie.com/embed/gzL2IvlEads?rel=0&amp;playsinline=1&amp;modestbranding=1" loading="lazy" referrerpolicy="strict-origin-when-cross-origin" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen title="Glulando Feature-Walkthrough"></iframe>
-  </div>
+  <span class="sec-lbl">Was deine Kunden bekommen</span>
+  <h2>KI-Community in 60 Sekunden.</h2>
+  <p class="lead">Keine Funnel-Builder-Lernkurve, kein Course-Editor, kein 100-Stunden-Setup. Nur das, was wirklich Communities wachsen l&auml;sst:</p>
   <div class="feats">
     <div class="feat hl">
-      <span class="feat-ico">&#127873;</span>
-      <b>Member-empfiehlt-Member &mdash; viraler Multiplikator</b>
-      <span>Jeder Kunde hat ein eingebautes Empfehlungsprogramm: Members sammeln Punkte und schalten damit Premium-Kurse frei. F&uuml;r dich: mehr aktive Community = mehr Upsells = mehr Provision &mdash; automatisch.</span>
+      <span class="feat-ico">&#129302;</span>
+      <b>10 KI-Experten + KI-Coach &mdash; auto-postend, auto-antwortend</b>
+      <span>Branchenpassend generiert beim Setup. Posten t&auml;glich, kommentieren, antworten Members &mdash; im Stil des Coaches. Das ist der Hebel: jede Community ist ab Tag 1 lebendig, ohne dass der K&auml;ufer eine Zeile schreibt.</span>
     </div>
-    <div class="feat"><span class="feat-ico">&#127912;</span><b>Page Builder</b><span>Drag &amp; Drop, 18+ Elemente</span></div>
-    <div class="feat"><span class="feat-ico">&#128260;</span><b>Funnel Builder</b><span>Komplette Sales-Funnels</span></div>
-    <div class="feat"><span class="feat-ico">&#128203;</span><b>SmartCRM</b><span>KI-Lead-Scoring &amp; Pipeline</span></div>
-    <div class="feat"><span class="feat-ico">&#129504;</span><b>KI-Experten pro Nische</b><span>15+ Branchen</span></div>
-    <div class="feat"><span class="feat-ico">&#128101;</span><b>Gruppencoaching-Agent</b><span>KI moderiert 24/7</span></div>
-    <div class="feat"><span class="feat-ico">&#10024;</span><b>ContentFlow</b><span>KI-Content-Kalender</span></div>
-    <div class="feat"><span class="feat-ico">&#9889;</span><b>KI-Kurs-Autopilot</b><span>Videokurse in Minuten</span></div>
-    <div class="feat"><span class="feat-ico">&#127984;</span><b>Lounge-Funnel</b><span>Exklusive Community-Phase</span></div>
-    <div class="feat"><span class="feat-ico">&#127909;</span><b>Webinar &amp; VSL Wizard</b><span>Automatisch mit KI</span></div>
-    <div class="feat"><span class="feat-ico">&#127942;</span><b>Gamification</b><span>Punkte, Badges, Levels</span></div>
+    <div class="feat"><span class="feat-ico">&#9889;</span><b>60-Sekunden-Setup</b><span>Bezahlen &rarr; Form &rarr; Live</span></div>
+    <div class="feat"><span class="feat-ico">&#127912;</span><b>AI-Branding</b><span>Logo, Farben, Slogan automatisch</span></div>
+    <div class="feat"><span class="feat-ico">&#128197;</span><b>30 Tage Auto-Posts</b><span>Bef&uuml;llt ab dem ersten Tag</span></div>
+    <div class="feat"><span class="feat-ico">&#128205;</span><b>Eigene Subdomain</b><span>name.glulando.de inklusive</span></div>
+    <div class="feat"><span class="feat-ico">&#128276;</span><b>Push-Nachrichten</b><span>Neue Posts, Kommentare, Aktionen</span></div>
+    <div class="feat"><span class="feat-ico">&#128176;</span><b>Affiliate-Empfehlungen</b><span>KI verlinkt Produkte mit DS24-ID des Admins</span></div>
+    <div class="feat"><span class="feat-ico">&#128241;</span><b>Mobile-First</b><span>WhatsApp-&auml;hnliches Feed-Erlebnis</span></div>
+    <div class="feat"><span class="feat-ico">&#128274;</span><b>Voller Admin-Zugriff</b><span>Eigener AI-Key, eigenes Branding</span></div>
   </div>
 </div>
 
 <div class="sec">
-  <span class="sec-lbl">Launch-Kalender &mdash; 8 Drops, alle 3 Monate &middot; jeweils 20:00 Uhr</span>
-  <h2>Die Evolution des Online-Business.</h2>
-  <p class="lead">Einmal werben &mdash; und bei <strong style="color:#e8c97a">jedem neuen Launch</strong> erneut mitverdienen. Das kommt wirklich:</p>
-  <div class="timeline">
-    <div class="phase"><span class="phase-lbl">11. Juni 2026 &middot; 20:00</span><h3>Launch #1 &mdash; Genesis</h3><div class="phase-items"><div class="phase-item"><span class="arr">&#128266;</span><span><b>Community mit KI Coach Unterstützung</b></span></div><div class="phase-item"><span class="arr">&#129302;</span><span><b>KI-Coach</b> der 24/ deine Produkte verkauft</span></div><div class="phase-item"><span class="arr">&#127891;</span><span><b>Video-Kurse erstellen mit KI</b></span></div><div class="phase-item"><span class="arr">&#128640;</span><span><b>Onboarding-Flow</b></span></div><div class="phase-item"><span class="arr">&#128287;</span><span><b>Support-System mit KI Unterstützung- arbeitet 24/ für dich</b></span></div><div class="phase-item"><span class="arr">&#128203;</span><span><b>Tägliche Analyse für dich, was ist passiert in deiner Community über den Tag</b></span></div><div class="phase-item"><span class="arr">&#128197;</span><span><b>Tägliche Pushnachrichten für dich als Admin und auch für deine Community Member</b></span></div><div class="phase-item"><span class="arr">&#128188;</span><span><b>KI-Experten mit deinem Wissen</b></span></div><div class="phase-item"><span class="arr">&#128218;</span><span><b>Unlimitierte Ki Community erstellen</b></span></div><div class="phase-item"><span class="arr">&#128200;</span><span><b>Analytics</b></span></div><div class="phase-item"><span class="arr">&#127942;</span><span><b>Gamification und internes Empfehlungsprogramm für maximalen Community Wachstum</b></span></div><div class="phase-item"><span class="arr">&#128081;</span><span><b>Lifetime-Zugang statt Abo</b></span></div></div></div>
-    <div class="phase"><span class="phase-lbl">11. September 2026 &middot; 20:00</span><h3>Launch #2 &mdash; Sales &amp; Video</h3><div class="phase-items"><div class="phase-item"><span class="arr">&#127916;</span><span><b>VSL-Builder mit KI Unterstützung - in 5 Minuten fertigen VSL haben</b></span></div><div class="phase-item"><span class="arr">&#128225;</span><span><b>Webinare erstellen mit KI plus KI Chatbot</b></span></div></div></div>
-    <div class="phase"><span class="phase-lbl">11. Dezember 2026 &middot; 20:00</span><h3>Launch #3 &mdash; Builder Suite</h3><div class="phase-items"><div class="phase-item"><span class="arr">&#127912;</span><span><b>Landing Page Builder mit KI Funktionen</b></span></div><div class="phase-item"><span class="arr">&#128260;</span><span><b>Funnel Builder 3.0 mit vielen KI Funktionen</b></span></div></div></div>
-    <div class="phase"><span class="phase-lbl">11. M&auml;rz 2027 &middot; 20:00</span><h3>Launch #4 &mdash; Voice &amp; Content</h3><div class="phase-items"><div class="phase-item"><span class="arr">&#9742;&#65039;</span><span><b>KI-Telefonie</b></span></div><div class="phase-item"><span class="arr">&#128241;</span><span><b>ContentFlow</b></span></div></div></div>
-    <div class="phase"><span class="phase-lbl">11. Juni 2027 &middot; 20:00</span><h3>Launch #5 &mdash; Coaching Power</h3><div class="phase-items"><div class="phase-item"><span class="arr">&#128101;</span><span><b>1:1-Coaching</b></span></div><div class="phase-item"><span class="arr">&#128107;</span><span><b>Gruppen-Coaching mit KI Unterstützung und Voice Cloning</b></span></div><div class="phase-item"><span class="arr">&#129303;</span><span><b>Buddy-System</b></span></div></div></div>
-    <div class="phase"><span class="phase-lbl">11. September 2027 &middot; 20:00</span><h3>Launch #6 &mdash; Autopilot</h3><div class="phase-items"><div class="phase-item"><span class="arr">&#127909;</span><span><b>KI-Avatar Studio</b></span></div><div class="phase-item"><span class="arr">&#128760;</span><span><b>Auto-Pilot Mode</b></span></div><div class="phase-item"><span class="arr">&#127908;</span><span><b>Coach-Voice-Clone-System</b></span></div><div class="phase-item"><span class="arr">&#11088;</span><span><b>Premium-Coach-Profil</b></span></div></div></div>
-    <div class="phase"><span class="phase-lbl">11. Dezember 2027 &middot; 20:00</span><h3>Launch #7 &mdash; Growth Engine</h3><div class="phase-items"><div class="phase-item"><span class="arr">&#129504;</span><span><b>Done-For-You Funnel AI</b></span></div><div class="phase-item"><span class="arr">&#129309;</span><span><b>Affiliate-System</b></span></div><div class="phase-item"><span class="arr">&#128276;</span><span><b>Push-Nachrichten Ki System</b></span></div><div class="phase-item"><span class="arr">&#128200;</span><span><b>Launch-Content-System</b></span></div></div></div>
-    <div class="phase"><span class="phase-lbl">11. M&auml;rz 2028 &middot; 20:00</span><h3>Launch #8 &mdash; Finale</h3><div class="phase-items"><div class="phase-item"><span class="arr">&#127909;</span><span><b>Webinar Reels-Autopilot</b></span></div><div class="phase-item"><span class="arr">&#128187;</span><span><b>Member-Landing-Pages</b></span></div></div></div>
+  <span class="sec-lbl">Launch-Start &middot; 11. Juni 2026 &middot; 20:00 Uhr</span>
+  <h2>Eine Plattform. Sauber. Bereit zum Verkaufen.</h2>
+  <p class="lead">Kein 12-Monats-Roadmap-Versprechen, kein "kommt sp&auml;ter". Was am Launch live geht &mdash; das ist auch das, was deine Kunden ab Tag&nbsp;1 nutzen:</p>
+  <div style="background:linear-gradient(135deg,#e8c97a18,#e8c97a05);border:1px solid #e8c97a40;border-radius:14px;padding:22px 20px;margin-bottom:8px">
+    <div style="display:inline-block;font-size:10.5px;font-weight:800;color:#0f0f0f;background:#e8c97a;padding:3px 9px;border-radius:4px;letter-spacing:.5px;text-transform:uppercase;margin-bottom:10px">11. Juni 2026 &middot; 20:00 Uhr</div>
+    <h3 style="font-size:18px;font-weight:900;color:#f0ede8;margin-bottom:10px;line-height:1.25">Glulando Lite &mdash; Genesis-Launch</h3>
+    <ul style="list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:7px">
+      <li style="display:flex;gap:10px;font-size:13.5px;color:#c8c8c8;line-height:1.5"><span style="color:#e8c97a;font-weight:900;flex-shrink:0">&#10003;</span><span><b style="color:#f0ede8">KI-Community-Plattform</b> &mdash; multi-tenant, eigene Subdomain pro K&auml;ufer</span></li>
+      <li style="display:flex;gap:10px;font-size:13.5px;color:#c8c8c8;line-height:1.5"><span style="color:#e8c97a;font-weight:900;flex-shrink:0">&#10003;</span><span><b style="color:#f0ede8">10 KI-Experten + 1 KI-Coach</b> &mdash; nischenpassend AI-generiert, posten &amp; kommentieren autonom</span></li>
+      <li style="display:flex;gap:10px;font-size:13.5px;color:#c8c8c8;line-height:1.5"><span style="color:#e8c97a;font-weight:900;flex-shrink:0">&#10003;</span><span><b style="color:#f0ede8">30 Tage Auto-Post-Kalender</b> &mdash; gef&uuml;llt ab Tag 1, Mix aus Mehrwert + Affiliate-Empfehlungen</span></li>
+      <li style="display:flex;gap:10px;font-size:13.5px;color:#c8c8c8;line-height:1.5"><span style="color:#e8c97a;font-weight:900;flex-shrink:0">&#10003;</span><span><b style="color:#f0ede8">AI-Branding</b> &mdash; Logo, Prim&auml;rfarbe und Slogan beim Setup AI-generiert</span></li>
+      <li style="display:flex;gap:10px;font-size:13.5px;color:#c8c8c8;line-height:1.5"><span style="color:#e8c97a;font-weight:900;flex-shrink:0">&#10003;</span><span><b style="color:#f0ede8">DS24-Affiliate-Integration</b> &mdash; jede Empfehlung mit der DS24-ID des Admins</span></li>
+      <li style="display:flex;gap:10px;font-size:13.5px;color:#c8c8c8;line-height:1.5"><span style="color:#e8c97a;font-weight:900;flex-shrink:0">&#10003;</span><span><b style="color:#f0ede8">Push-Notifications</b> &mdash; bei Antworten, neuen Posts, Admin-Pushes</span></li>
+      <li style="display:flex;gap:10px;font-size:13.5px;color:#c8c8c8;line-height:1.5"><span style="color:#e8c97a;font-weight:900;flex-shrink:0">&#10003;</span><span><b style="color:#f0ede8">KI-Support</b> &mdash; beantwortet 95% der Member-Fragen autonom</span></li>
+      <li style="display:flex;gap:10px;font-size:13.5px;color:#c8c8c8;line-height:1.5"><span style="color:#e8c97a;font-weight:900;flex-shrink:0">&#10003;</span><span><b style="color:#f0ede8">Eigener AI-Key</b> &mdash; Admin nutzt seinen Claude/OpenAI/Gemini-Key, volle Kostenkontrolle</span></li>
+    </ul>
   </div>
 </div>
 
@@ -350,26 +334,24 @@ function unlockGate(){
   <span class="sec-lbl">Warum ein No-Brainer</span>
   <h2>5 Gr&uuml;nde, die den Unterschied machen.</h2>
   <div class="nobrainer">
-    <div class="nb"><h3><span class="nb-ico">&#128274;</span>Kein Last-Cookie</h3><p>Wer den Lead zuerst bringt, beh&auml;lt ihn. Deine Provision ist sicher.</p></div>
-    <div class="nb"><h3><span class="nb-ico">&#128293;</span>Lounge statt Webinar</h3><p>H&ouml;here Abschlussquoten durch sanftes Hei&szlig;machen.</p></div>
-    <div class="nb"><h3><span class="nb-ico">&#128640;</span>8 Launch-Zyklen</h3><p>Einmal werben &mdash; &uuml;ber 2 Jahre bei jedem Feature-Upgrade erneut mitverdienen.</p></div>
-    <div class="nb"><h3><span class="nb-ico">&#129302;</span>KI-Closing</h3><p>Die Agents &uuml;bernehmen das Follow-up f&uuml;r dich.</p></div>
-    <div class="nb"><h3><span class="nb-ico">&#127919;</span>First-Mover Markt</h3><p>Der deutsche Markt hat so etwas noch nicht gesehen.</p></div>
+    <div class="nb"><h3><span class="nb-ico">&#128274;</span>Kein Last-Cookie</h3><p>Wer den Lead zuerst bringt, beh&auml;lt ihn. Deine ID wird mit dem Nutzer dauerhaft verkn&uuml;pft &mdash; nicht in einem Cookie.</p></div>
+    <div class="nb"><h3><span class="nb-ico">&#128181;</span>Recurring Provision</h3><p>30% beim Erstkauf <b>und</b> auf jedes Folge-Monat. Solange dein Kunde aktiv ist, verdienst du mit.</p></div>
+    <div class="nb"><h3><span class="nb-ico">&#9889;</span>60-Sek-Onboarding</h3><p>Kein Funnel-Lernkurve, kein Setup-Marathon. Bezahlen &rarr; Form &rarr; Live. Conversion-Killer eliminiert.</p></div>
+    <div class="nb"><h3><span class="nb-ico">&#129302;</span>KI macht den Rest</h3><p>10 KI-Experten posten, antworten, verkaufen. Der K&auml;ufer muss nichts schreiben. Activity-Rate &uarr;.</p></div>
+    <div class="nb"><h3><span class="nb-ico">&#127919;</span>First-Mover Markt</h3><p>Eine Multi-Tenant-KI-Community-Plattform mit Auto-Setup gibt es im DACH-Raum so noch nicht.</p></div>
   </div>
 </div>
 
 <div class="sec">
-  <span class="sec-lbl">Deine Provisionen im Funnel</span>
-  <h2>Hauptkauf + 4 Upsells.</h2>
-  <p class="lead">Jeder K&auml;ufer durchl&auml;uft den Funnel. Du bekommst <strong style="color:#e8c97a">30% auf jeden Abschluss</strong>:</p>
+  <span class="sec-lbl">Deine Provisionen</span>
+  <h2>Erstkauf + Recurring-Abo.</h2>
+  <p class="lead">Der K&auml;ufer zahlt einmalig und dann monatlich. Du bekommst <strong style="color:#e8c97a">30% auf beides &mdash; lifetime</strong>:</p>
   <div class="upsells">
-    <div class="upsell"><div class="upsell-l"><b>Hauptkauf &mdash; Glulando Starter</b><span>Lifetime-Zugang zur Plattform</span></div><div class="upsell-r"><span class="vk">599&euro;</span><strong>179,70&euro;</strong><em>f&uuml;r dich</em></div></div>
-    <div class="upsell"><div class="upsell-l"><b>Upsell 1 &mdash; Wissens-Datenbank</b><span>RAG-System</span></div><div class="upsell-r"><span class="vk">189&euro;</span><strong>56,70&euro;</strong><em>f&uuml;r dich</em></div></div>
-    <div class="upsell"><div class="upsell-l"><b>Upsell 2 &mdash; KI-Verkaufsagent</b><span>Verkauft 24/7</span></div><div class="upsell-r"><span class="vk">297&euro;</span><strong>89,10&euro;</strong><em>f&uuml;r dich</em></div></div>
-    <div class="upsell"><div class="upsell-l"><b>Upsell 3 &mdash; Unlimitierte Communities</b><span>Beliebig viele Communities</span></div><div class="upsell-r"><span class="vk">397&euro;</span><strong>119,10&euro;</strong><em>f&uuml;r dich</em></div></div>
-    <div class="upsell"><div class="upsell-l"><b>Upsell 4 &mdash; Auto-Upgrades Lifetime</b><span>Alle zuk&uuml;nftigen Funktionen</span></div><div class="upsell-r"><span class="vk">497&euro;</span><strong>149,10&euro;</strong><em>f&uuml;r dich</em></div></div>
+    <div class="upsell"><div class="upsell-l"><b>Erstkauf &mdash; Glulando Lite</b><span>Setup + Lifetime-Plattform-Zugang</span></div><div class="upsell-r"><span class="vk">599&euro;</span><strong>179,70&euro;</strong><em>einmalig</em></div></div>
+    <div class="upsell"><div class="upsell-l"><b>Folge-Abo &mdash; Glulando Lite Monthly</b><span>Plattform-Betrieb, Updates, Support</span></div><div class="upsell-r"><span class="vk">97&euro;</span><strong>29,10&euro;</strong><em>pro Monat</em></div></div>
   </div>
-  <div class="upsell-sum">M&ouml;gliche Provision pro K&auml;ufer<b>593,70&euro;</b><small>bei vollem Funnel-Abschluss &middot; aus 1.979&euro; Verkaufspreis</small></div>
+  <div class="upsell-sum">Pro aktivem Kunden im 1.&nbsp;Jahr<b>528,90&euro;</b><small>179,70&euro; einmalig + 12&times; 29,10&euro; recurring</small></div>
+  <p style="font-size:12px;color:#888;line-height:1.5;margin-top:10px;text-align:center">Bleibt der Kunde l&auml;nger aktiv, l&auml;uft die Recurring-Provision weiter. Auszahlung direkt &uuml;ber Digistore24.</p>
 </div>
 
 <div class="sec">
@@ -377,8 +359,8 @@ function unlockGate(){
   <h2>In 3 Schritten zu deiner Provision.</h2>
   <div class="steps" style="margin-top:16px">
     <div class="step"><div class="step-num">1</div><div><h3>Digistore24-ID eintragen</h3><p>Einmal Partner-ID hinterlegen &mdash; wer sich &uuml;ber deinen Link anmeldet, geh&ouml;rt dir dauerhaft.</p></div></div>
-    <div class="step"><div class="step-num">2</div><div><h3>Link teilen &mdash; fertige Texte</h3><p>Du bekommst WhatsApp-, Story- und E-Mail-Texte.</p></div></div>
-    <div class="step"><div class="step-num">3</div><div><h3>Wir pitchen &mdash; du kassierst</h3><p>Deine Kontakte treten bei. Wir verkaufen. Digistore24 zahlt automatisch aus.</p></div></div>
+    <div class="step"><div class="step-num">2</div><div><h3>Link teilen &mdash; fertige Texte</h3><p>Du bekommst WhatsApp-, Story- und E-Mail-Texte &mdash; angepasst an Lite.</p></div></div>
+    <div class="step"><div class="step-num">3</div><div><h3>KI verkauft &mdash; du kassierst</h3><p>Deine Kontakte landen in der kostenlosen Community. Die KI &uuml;bernimmt &mdash; und Digistore24 zahlt automatisch aus.</p></div></div>
   </div>
 </div>
 
@@ -410,12 +392,13 @@ function unlockGate(){
   <h2>H&auml;ufige Fragen.</h2>
   <div class="faqs">
     <details class="faq"><summary>Was kostet mich die Partnerschaft?</summary><div class="faq-body"><b>Nichts.</b> Keine Geb&uuml;hr, kein Abo, kein Mindestumsatz.</div></details>
-    <details class="faq"><summary>Wie funktioniert das First-ID-Tracking?</summary><div class="faq-body">Deine <b>Digistore24-ID wird dauerhaft mit dem Nutzer verkn&uuml;pft</b> &mdash; nicht in einem Cookie.</div></details>
-    <details class="faq"><summary>Wann werde ich ausgezahlt?</summary><div class="faq-body">Auszahlungen laufen direkt &uuml;ber <b>Digistore24</b>.</div></details>
-    <details class="faq"><summary>Was verdiene ich pro Kunde?</summary><div class="faq-body"><b>30% auf jeden Abschluss</b>. Maximum: <b>593,70&euro;</b> pro Kunde.</div></details>
-    <details class="faq"><summary>Muss ich selbst verkaufen?</summary><div class="faq-body">Nein. Die KI-Agents &uuml;bernehmen Nurturing, Coaching und Closing.</div></details>
+    <details class="faq"><summary>Wie funktioniert das First-ID-Tracking?</summary><div class="faq-body">Deine <b>Digistore24-ID wird dauerhaft mit dem Nutzer verkn&uuml;pft</b> &mdash; nicht in einem Cookie. Wer dich zuerst bringt, beh&auml;lt dich.</div></details>
+    <details class="faq"><summary>Bekomme ich auch Provision auf das Folge-Abo?</summary><div class="faq-body"><b>Ja.</b> 30% sowohl auf den Erstkauf (599&euro;) als auch auf jedes Folge-Monat (97&euro;). Solange dein Kunde aktiv bleibt, l&auml;uft deine Provision weiter.</div></details>
+    <details class="faq"><summary>Was verdiene ich pro Kunde?</summary><div class="faq-body">Erstkauf: <b>179,70&euro;</b> einmalig. Recurring: <b>29,10&euro;/Monat</b>. Im ersten Jahr also <b>528,90&euro;</b> pro aktivem Kunden &mdash; und mehr, wenn er l&auml;nger bleibt.</div></details>
+    <details class="faq"><summary>Wann werde ich ausgezahlt?</summary><div class="faq-body">Auszahlungen laufen direkt &uuml;ber <b>Digistore24</b> &mdash; automatisch und zuverl&auml;ssig.</div></details>
+    <details class="faq"><summary>Muss ich selbst verkaufen?</summary><div class="faq-body">Nein. Die KI &uuml;bernimmt Onboarding, Coaching und Closing. Du schickst die Leads &mdash; den Rest macht die Plattform.</div></details>
     <details class="faq"><summary>Was passiert mit meinen Daten?</summary><div class="faq-body">DSGVO-konform, Server in Deutschland. Details: <a href="/legal/datenschutz">Datenschutz</a>.</div></details>
-    <details class="faq"><summary>Ab wann kann ich starten?</summary><div class="faq-body"><b>Sofort.</b> Deine ID ist ab der Anmeldung aktiv.</div></details>
+    <details class="faq"><summary>Ab wann kann ich starten?</summary><div class="faq-body"><b>Sofort.</b> Deine ID ist ab der Anmeldung aktiv. Verkauf startet mit dem Launch am 11. Juni 2026.</div></details>
   </div>
 </div>
 
@@ -429,7 +412,6 @@ function unlockGate(){
   <a href="#" onclick="showCookie();return false">Cookies</a>
 </footer>
 
-<!-- Cookie Banner -->
 <div class="cookie" id="cookieBar">
   <div class="cookie-inner">
     <p class="cookie-txt">Wir nutzen technisch notwendige Cookies f&uuml;r den Betrieb der Seite. Mit deiner Zustimmung k&ouml;nnen wir auch optionale Analyse-Cookies setzen. <a href="/legal/datenschutz" target="_blank">Mehr erfahren</a></p>
@@ -441,7 +423,6 @@ function unlockGate(){
   </div>
 </div>
 
-<!-- Cookie Settings Modal -->
 <div class="cmodal" id="cookieModal">
   <div class="cmodal-card">
     <h3>Cookie-Einstellungen</h3>
@@ -471,30 +452,20 @@ function unlockGate(){
 </div>
 
 <script>
-var LAUNCHES=[
-  {d:'2026-06-11T20:00:00+02:00',n:'Launch #1 &mdash; Genesis'},
-  {d:'2026-09-11T20:00:00+02:00',n:'Launch #2 &mdash; Sales &amp; Video'},
-  {d:'2026-12-11T20:00:00+01:00',n:'Launch #3 &mdash; Builder Suite'},
-  {d:'2027-03-11T20:00:00+01:00',n:'Launch #4 &mdash; Voice &amp; Content'},
-  {d:'2027-06-11T20:00:00+02:00',n:'Launch #5 &mdash; Coaching Power'},
-  {d:'2027-09-11T20:00:00+02:00',n:'Launch #6 &mdash; Autopilot'},
-  {d:'2027-12-11T20:00:00+01:00',n:'Launch #7 &mdash; Growth Engine'},
-  {d:'2028-03-11T20:00:00+01:00',n:'Launch #8 &mdash; Finale'}
-];
+var LAUNCH_DATE='2026-06-11T20:00:00+02:00';
+var LAUNCH_NAME='Glulando Lite &mdash; Genesis-Launch';
 function pad(x){return x<10?'0'+x:''+x;}
 function tick(){
-  var now=new Date(),nxt=null;
-  for(var i=0;i<LAUNCHES.length;i++){if(new Date(LAUNCHES[i].d)>now){nxt=LAUNCHES[i];break;}}
-  if(!nxt){var cd=document.getElementById('cd');if(cd)cd.style.display='none';return;}
-  var diff=new Date(nxt.d)-now;
+  var now=new Date(),end=new Date(LAUNCH_DATE);
+  if(end<=now){var cd=document.getElementById('cd');if(cd)cd.style.display='none';return;}
+  var diff=end-now;
   var d=Math.floor(diff/86400000),h=Math.floor((diff%86400000)/3600000),m=Math.floor((diff%3600000)/60000),s=Math.floor((diff%60000)/1000);
   var el;
   if(el=document.getElementById('cdD'))el.textContent=pad(d);
   if(el=document.getElementById('cdH'))el.textContent=pad(h);
   if(el=document.getElementById('cdM'))el.textContent=pad(m);
   if(el=document.getElementById('cdS'))el.textContent=pad(s);
-  var dt=new Date(nxt.d);
-  if(el=document.getElementById('cdNext'))el.innerHTML=nxt.n+' &middot; <b>'+pad(dt.getDate())+'.'+pad(dt.getMonth()+1)+'.'+dt.getFullYear()+' &middot; 20:00 Uhr</b>';
+  if(el=document.getElementById('cdNext'))el.innerHTML=LAUNCH_NAME+' &middot; <b>11.06.2026 &middot; 20:00 Uhr</b>';
 }
 tick();setInterval(tick,1000);
 
@@ -510,7 +481,6 @@ function showToast(){
 function loopToast(){showToast();setTimeout(loopToast,22000+Math.random()*18000);}
 setTimeout(loopToast,9500);
 
-// Cookie logic
 function showCookie(){document.getElementById('cookieBar').className='cookie show';}
 function hideCookie(){document.getElementById('cookieBar').className='cookie';}
 function showCookieSettings(){hideCookie();document.getElementById('cookieModal').className='cmodal show';}
@@ -529,7 +499,6 @@ function saveCustomCookies(){
   try{if(!localStorage.getItem('gl_cookie'))setTimeout(showCookie,800);}catch(e){}
 })();
 
-// Form logic
 var partnerLink='';
 function doSubmit(){
   var name=document.getElementById('fname').value.trim();
@@ -552,9 +521,9 @@ function showResult(name,dsid,link){
   partnerLink=link;
   document.getElementById('generatedLink').textContent=link;
   document.getElementById('form').style.display='none';
-  var t0='Hey,\n\nich wollte dir kurz was zeigen \u2014 ich bin gerade einer Community beigetreten, die wirklich anders ist.\n\nKostenlos reinschauen:\n'+link+'\n\nLohnt sich. \uD83D\uDE09';
-  var t1='\uD83D\uDC49 Einfach mal reinschauen. Kostenlos.\n\n'+link;
-  var t2='Betreff: Kurze Empfehlung von mir\n\nHallo,\n\nich m\u00f6chte dir kurz eine Community empfehlen.\n\nEinfach kostenfrei reinschnuppern:\n'+link+'\n\nViele Gr\u00fc\u00dfe,\n'+name;
+  var t0='Hey,\n\nschau dir das mal an \u2014 KI-Community in 60 Sekunden, eigene Subdomain, 10 KI-Experten posten f\u00fcr dich.\n\nKostenlos reinschauen:\n'+link+'\n\nLohnt sich. \uD83D\uDE09';
+  var t1='\uD83D\uDC49 KI-Community in 60 Sekunden. Kostenlos reinschauen:\n\n'+link;
+  var t2='Betreff: Kurze Empfehlung von mir\n\nHallo,\n\nich m\u00f6chte dir kurz eine Plattform empfehlen, die KI-Communities in 60 Sekunden aufsetzt \u2014 mit 10 KI-Experten, die eigenst\u00e4ndig Posts und Antworten produzieren.\n\nEinfach kostenfrei reinschnuppern:\n'+link+'\n\nViele Gr\u00fc\u00dfe,\n'+name;
   document.getElementById('t0').textContent=t0;document.getElementById('t1').textContent=t1;document.getElementById('t2').textContent=t2;
   window._tmpls=[t0,t1,t2];
   document.getElementById('resultWrap').className='result show';
