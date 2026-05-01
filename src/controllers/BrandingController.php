@@ -1,7 +1,8 @@
 <?php
 /**
- * glulando.de — Branding Controller v1.6
- * v1.6: + Push Notification Icon (push_icon_url) fuer Admin-spezifisches Push-Icon
+ * glulando.de — Branding Controller v1.7 (Lite)
+ * v1.7: Lite-Cleanup: E-Mail-Felder (sender_name, reply_to_email), custom_css und custom_domains-Query entfernt.
+ * v1.6: + Push Notification Icon (push_icon_url)
  * v1.5: + Dashboard Config (Welcome Video/Text, Featured Content)
  * v1.4: + Push-Banner Customization (Farben, Texte, Emoji, Bild)
  */
@@ -27,8 +28,7 @@ class BrandingController
         $row = $this->db->query(
             "SELECT name, logo_url, favicon_url, primary_color, secondary_color, accent_color,
                     footer_links, social_links, font_family, welcome_message, login_bg_url,
-                    sender_name, reply_to_email, powered_by_visible, subdomain,
-                    custom_css, dark_mode, onboarding_text,
+                    powered_by_visible, subdomain, dark_mode, onboarding_text,
                     push_banner_enabled, push_banner_title, push_banner_text,
                     push_banner_btn_text, push_banner_btn_emoji, push_banner_bg_color,
                     push_banner_text_color, push_banner_btn_color, push_banner_btn_text_color,
@@ -45,10 +45,7 @@ class BrandingController
         $b->dark_mode = (bool)$b->dark_mode;
         $b->push_banner_enabled = (bool)($b->push_banner_enabled ?? true);
 
-        $domains = $this->db->query(
-            "SELECT id, domain, slot, verified, ssl_status FROM custom_domains WHERE webapp_id = ? ORDER BY slot", [$wid]);
-
-        Response::success(['branding' => $b, 'domains' => $domains, 'allowed_fonts' => $this->allowedFonts]);
+        Response::success(['branding' => $b, 'allowed_fonts' => $this->allowedFonts]);
     }
 
     public function update(array $params = []): void
@@ -115,7 +112,7 @@ class BrandingController
             $sets[] = "social_links = ?"; $vals[] = json_encode($social, JSON_UNESCAPED_UNICODE);
         }
 
-        // Dashboard Featured Content (JSON)
+        // Dashboard Featured Content (JSON) — bleibt fuer abwaertskompatibilitaet
         if (isset($data['dashboard_featured'])) {
             $feat = $data['dashboard_featured'];
             if (is_array($feat) && !empty($feat['type'])) {
@@ -133,9 +130,9 @@ class BrandingController
             }
         }
 
-        // Text fields with max lengths
+        // Text fields with max lengths (E-Mail-Felder entfernt: sender_name, reply_to_email)
         $textFields = [
-            'welcome_message' => 500, 'sender_name' => 100, 'onboarding_text' => 500,
+            'welcome_message' => 500, 'onboarding_text' => 500,
             'push_banner_title' => 200, 'push_banner_text' => 500,
             'push_banner_btn_text' => 100, 'dashboard_welcome_text' => 500
         ];
@@ -145,19 +142,11 @@ class BrandingController
             }
         }
 
-        // Emoji fields (icon + button emoji)
+        // Emoji fields
         foreach (['push_banner_icon','push_banner_btn_emoji'] as $f) {
             if (isset($data[$f])) {
                 $sets[] = "{$f} = ?"; $vals[] = mb_substr(trim($data[$f]), 0, 10);
             }
-        }
-
-        if (isset($data['reply_to_email'])) {
-            $email = trim($data['reply_to_email']);
-            if ($email !== '' && !filter_var($email, FILTER_VALIDATE_EMAIL)) {
-                Response::error('Ungueltige E-Mail.', 422); return;
-            }
-            $sets[] = "reply_to_email = ?"; $vals[] = $email ?: null;
         }
 
         // Boolean fields
@@ -165,11 +154,6 @@ class BrandingController
             if (isset($data[$f])) {
                 $sets[] = "{$f} = ?"; $vals[] = $data[$f] ? 1 : 0;
             }
-        }
-
-        if (isset($data['custom_css'])) {
-            $css = mb_substr(trim($data['custom_css']), 0, 5000);
-            $sets[] = "custom_css = ?"; $vals[] = $css ?: null;
         }
 
         if (empty($sets)) { Response::error('Keine Aenderungen.', 422); return; }
@@ -184,11 +168,5 @@ class BrandingController
         if (filter_var($v, FILTER_VALIDATE_URL)) return true;
         if (preg_match('#^/uploads/[a-zA-Z0-9_./-]+$#', $v)) return true;
         return false;
-    }
-
-    // Alias fuer Abwaertskompatibilitaet
-    private function isValidImageUrl(string $v): bool
-    {
-        return $this->isValidMediaUrl($v);
     }
 }
