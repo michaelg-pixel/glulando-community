@@ -1,14 +1,17 @@
 /**
- * admin-home-chat-report v1.1
+ * admin-home-chat-report v2.0 LITE
  * ---------------------------------------------------------------------------
- * v1.1: Briefing enthaelt IMMER die Kern-Infos (Heute/Gestern, Credits,
- *       Churn, Top-Post). Periode bestimmt nur Gruss + Titel + kleine
- *       Zeit-spezifische Zusatzzeile. So sieht der Coach auch nachmittags
- *       noch die Morgen-relevanten Infos.
+ * v2.0 (01.05.2026): LITE-Cleanup
+ *   - course_completions Block entfernt (keine Kurse in Lite)
+ *   - funnel_anomaly Block entfernt (keine Funnels in Lite)
+ *   - Routes: /admin/funnels, /admin/credits, /admin/contentflow raus
+ *   - "KI-Chats" → "Kommentare" (Bubble-System raus)
+ *   - Todo-Routes auf Lite-Pfade umgestellt
+ * v1.1: Briefing enthaelt IMMER Kern-Infos
  * v1.0: Initial
  *
- * Nutzt existierenden Endpoint: GET /admin/home-insights
- * Keine Backend-Aenderung. Mobile-first. Max 300 Zeilen.
+ * Endpoint: GET /admin/home-insights
+ * Mobile-first. Max 300 Zeilen.
  * ---------------------------------------------------------------------------
  */
 (function(){
@@ -53,9 +56,6 @@ function periodTitle(period){
     }[period] || '\u{1F4CA} \u00dcbersicht';
 }
 
-/* ============================================================
- *  Daten laden
- * ============================================================ */
 async function loadData(){
     if (_dataCache) return _dataCache;
     try {
@@ -65,9 +65,6 @@ async function loadData(){
     } catch(e){ return null; }
 }
 
-/* ============================================================
- *  Karten bauen
- * ============================================================ */
 function fmtDelta(values){
     if (!values || values.length < 2) return { today: 0, yesterday: 0, delta: 0 };
     var today = values[values.length-1]?.value || 0;
@@ -79,7 +76,6 @@ function buildBriefingCard(data, period){
     if (!data) return '';
     var sp = data.sparklines || {};
     var ins = data.insights || [];
-    var br = data.burn_rate || {};
     var on = data.online_users || {};
 
     var nm = fmtDelta(sp.member_growth || []);
@@ -87,18 +83,10 @@ function buildBriefingCard(data, period){
     var pYest  = sp.posts?.[sp.posts.length-2]?.value || 0;
     var cToday = sp.chats?.[sp.chats.length-1]?.value || 0;
 
-    /* ── CORE (immer dabei) ─────────────────────── */
+    /* CORE — Lite: ohne Kurse/Funnel/Credits */
     var core = [];
-    core.push('<b>Heute:</b> '+nm.today+' neue Member \u00b7 '+pToday+' Posts \u00b7 '+cToday+' KI-Chats');
+    core.push('<b>Heute:</b> '+nm.today+' neue Member \u00b7 '+pToday+' Posts \u00b7 '+cToday+' Kommentare');
     core.push('<b>Gestern:</b> '+nm.yesterday+' Member \u00b7 '+pYest+' Posts');
-
-    if (br.level === 'critical'){
-        core.push('\u26a0\ufe0f <b>Nur '+br.balance+' Credits</b> \u2014 reicht ca. '+br.days_left+' Tage');
-    } else if (br.level === 'warning'){
-        core.push('\u{1F4B0} Credits: '+br.balance+' \u2014 '+br.days_left+' Tage Reichweite');
-    } else if (br.level === 'spike' && br.daily_avg > 0){
-        core.push('\u{1F4CA} Heute <b>'+br.used_24h+' Credits</b> \u2014 \u00fcber Tagesschnitt ('+br.daily_avg+')');
-    }
 
     var churn = ins.find(function(i){return i.type==='churn_warning';});
     if (churn) core.push('\u26a0\ufe0f <b>'+churn.members.length+' Member</b> drohen abzuspringen (KI-Push l\u00e4uft)');
@@ -109,13 +97,10 @@ function buildBriefingCard(data, period){
     var ghost = ins.find(function(i){return i.type==='ghost_members';});
     if (ghost) core.push('\u{1F47B} '+ghost.count+' neue Member noch nie eingeloggt');
 
-    var funnel = ins.find(function(i){return i.type==='funnel_anomaly';});
-    if (funnel) core.push('\u{1F4C9} Funnel "'+funnel.funnel_name+'" hat '+funnel.dropoff+'% Drop-off');
-
-    /* ── Periode-spezifische Zusatzzeile ────────── */
+    /* Periode-spezifische Zusatzzeile */
     var extra = '';
     if (period === 'morning'){
-        extra = '\u{1F3AF} Fokus heute: 1 Content erstellen, Community-Feed checken.';
+        extra = '\u{1F3AF} Fokus heute: 1 Post erstellen, Community-Feed checken.';
     } else if (period === 'midday' || period === 'afternoon'){
         if (on.total_online) extra = '\u{1F7E2} '+on.total_online+' Member gerade online.';
     } else if (period === 'evening'){
@@ -135,18 +120,18 @@ function buildBriefingCard(data, period){
 function buildTodoCard(data){
     if (!data) return '';
     var ins = data.insights || [];
-    var br = data.burn_rate || {};
     var todos = [];
 
-    if (br.level === 'critical') todos.push({ t:'Credits aufladen', sub:'Nur noch '+br.balance+' \u2014 dringend', to:'/admin/credits', icon:'\u{1F4B0}' });
-    var funnel = ins.find(function(i){return i.type==='funnel_anomaly';});
-    if (funnel) todos.push({ t:'Funnel "'+funnel.funnel_name+'" optimieren', sub:funnel.dropoff+'% Drop-off', to:'/admin/funnels', icon:'\u{1F4C9}' });
+    /* LITE: nur Lite-passende Todos */
     var top = ins.find(function(i){return i.type==='top_post';});
-    if (top) todos.push({ t:'Top-Post nachschieben', sub:'Dein letzter Post l\u00e4uft '+top.multiplier+'x besser', to:'/admin/community', icon:'\u{1F525}' });
-    var courses = ins.find(function(i){return i.type==='course_completions';});
-    if (courses) todos.push({ t:'Gratulations-Post schreiben', sub:courses.count+' Member haben gestern einen Kurs fertig gemacht', to:'/admin/community', icon:'\u{1F393}' });
-    if (todos.length < 3) todos.push({ t:'Content f\u00fcr morgen planen', sub:'ContentFlow', to:'/admin/contentflow', icon:'\u{1F4DD}' });
-    if (todos.length < 3) todos.push({ t:'Community-Feed moderieren', sub:'Neue Posts pr\u00fcfen', to:'/admin/community', icon:'\u{1F4AC}' });
+    if (top) todos.push({ t:'Top-Post nachschieben', sub:'Dein letzter Post l\u00e4uft '+top.multiplier+'x besser', to:'/dashboard', icon:'\u{1F525}' });
+
+    var ghost = ins.find(function(i){return i.type==='ghost_members';});
+    if (ghost) todos.push({ t:'Ghost-Member reaktivieren', sub:ghost.count+' Member nie eingeloggt', to:'/admin/members', icon:'\u{1F47B}' });
+
+    if (todos.length < 3) todos.push({ t:'Auto-Posts planen', sub:'Auto-Post-Kalender', to:'/admin/community-calendar', icon:'\u{1F4C5}' });
+    if (todos.length < 3) todos.push({ t:'Community-Feed pr\u00fcfen', sub:'Neue Posts moderieren', to:'/dashboard', icon:'\u{1F4AC}' });
+    if (todos.length < 3) todos.push({ t:'Affiliate-Produkte checken', sub:'Empfehlungen pflegen', to:'/admin/affiliate-products', icon:'\u{1F6D2}' });
 
     var rows = todos.slice(0,5).map(function(t){
         return '<button class="ahr-todo" data-nav="'+t.to+'"><span class="ahr-todo-ico">'+t.icon+'</span><div class="ahr-todo-txt"><div class="ahr-todo-t">'+t.t+'</div><div class="ahr-todo-s">'+t.sub+'</div></div><span class="ahr-todo-arr">\u203a</span></button>';
@@ -159,19 +144,16 @@ function buildWeekCard(data){
     if (!data) return '';
     var sp = data.sparklines || {};
     var sum = function(arr){ return (arr||[]).reduce(function(a,b){return a+(b.value||0);},0); };
-    var mg = sum(sp.member_growth), cu = sum(sp.credit_usage), ps = sum(sp.posts), au = sum(sp.active_users);
+    var mg = sum(sp.member_growth), ps = sum(sp.posts), au = sum(sp.active_users), ch = sum(sp.chats);
     return '<div class="ahr-card"><div class="ahr-title">\u{1F4CA} Wochen-Check (7 Tage)</div>'+
         '<div class="ahr-grid">'+
           '<div class="ahr-kpi"><div class="ahr-kv">'+mg+'</div><div class="ahr-kl">Neue Member</div></div>'+
           '<div class="ahr-kpi"><div class="ahr-kv">'+ps+'</div><div class="ahr-kl">Posts</div></div>'+
           '<div class="ahr-kpi"><div class="ahr-kv">'+au+'</div><div class="ahr-kl">Aktive</div></div>'+
-          '<div class="ahr-kpi"><div class="ahr-kv">'+cu+'</div><div class="ahr-kl">Credits</div></div>'+
+          '<div class="ahr-kpi"><div class="ahr-kv">'+ch+'</div><div class="ahr-kl">Kommentare</div></div>'+
         '</div></div>';
 }
 
-/* ============================================================
- *  Rendern
- * ============================================================ */
 function appendCard(html, id){
     var msgs = document.getElementById('ah-msgs');
     if (!msgs || !html) return;
@@ -183,6 +165,12 @@ function appendCard(html, id){
     div.innerHTML = '<div class="ah-dot"></div><div class="ah-bub" style="max-width:92%;width:100%;padding:0;background:transparent;border:0">'+html+'</div>';
     msgs.appendChild(div);
     msgs.scrollTop = msgs.scrollHeight;
+    /* Todo-Buttons klickbar machen */
+    div.querySelectorAll('.ahr-todo[data-nav]').forEach(function(btn){
+        btn.addEventListener('click', function(){
+            if (typeof Router !== 'undefined') Router.navigate(btn.dataset.nav);
+        });
+    });
 }
 
 async function showBriefing(){
@@ -211,9 +199,6 @@ async function showReport(){
     appendCard(html, 'ahr-report-msg');
 }
 
-/* ============================================================
- *  Auto-Briefing einmal pro Tages-Zeitraum
- * ============================================================ */
 async function autoBriefingIfNew(){
     var period = timePeriod();
     if (period === 'night') return;
@@ -225,9 +210,6 @@ async function autoBriefingIfNew(){
     }, 2800);
 }
 
-/* ============================================================
- *  Chips injizieren
- * ============================================================ */
 function injectChips(){
     var box = document.getElementById('ah-chips');
     if (!box || box.dataset.ahrInjected === '1') return;
@@ -246,9 +228,6 @@ function injectChips(){
     });
 }
 
-/* ============================================================
- *  CSS
- * ============================================================ */
 function injectCSS(){
     if (document.getElementById('ahr-css')) return;
     var s = document.createElement('style'); s.id = 'ahr-css';
@@ -285,9 +264,6 @@ function injectCSS(){
     document.head.appendChild(s);
 }
 
-/* ============================================================
- *  Init + Route-Watch
- * ============================================================ */
 function init(){
     if (!isAdminHome() || _injected) return;
     _injected = true;
@@ -314,5 +290,5 @@ setInterval(function(){
 
 if (isAdminHome()) init();
 
-console.log('[admin-home-chat-report] v1.1 geladen');
+console.log('[admin-home-chat-report] v2.0 LITE geladen');
 })();
