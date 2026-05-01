@@ -1,5 +1,7 @@
 /**
- * admin-home-chat-error-fix.js v1.0 — 30.04.2026
+ * admin-home-chat-error-fix.js v1.1 — 01.05.2026
+ * v1.1: console.log entfernt (Production-Code)
+ * v1.0: Error bubble interceptor
  *
  * Fixt das "Fehler."-Symptom im /admin/home Chat ohne admin-home.js
  * anzufassen. Hintergrund: Im Lite-Branch fehlen die Bubble-Globals
@@ -8,9 +10,7 @@
  * "Fehler." in den Chat — obwohl die KI-Antwort sauber zurueckkam.
  *
  * Strategie:
- *  1. Safe-Defaults fuer parseAndRenderActions/renderMarkdown definieren
- *     (no-op bzw. H.esc-Fallback) — fuer den Fall dass admin-home.js
- *     sie spaeter aufruft.
+ *  1. Safe-Defaults fuer parseAndRenderActions/renderMarkdown definieren.
  *  2. /bubble/message Response in einer Queue cachen.
  *  3. MutationObserver auf #ah-msgs: erscheint eine ah-msg-ai mit
  *     reinem Text "Fehler." UND es liegt eine ungenutzte Response in
@@ -33,7 +33,7 @@ if (typeof window.renderMarkdown !== 'function') {
 }
 
 /* ══ 2. Response-Queue ══ */
-var _pending = []; // FIFO der unverbrauchten /bubble/message Antworten
+var _pending = [];
 
 var _origPost = API.post.bind(API);
 API.post = function(url, data){
@@ -42,7 +42,6 @@ API.post = function(url, data){
         Promise.resolve(p).then(function(res){
             if (res && typeof res.message === 'string' && res.message.trim()) {
                 _pending.push({ msg: res.message, ts: Date.now() });
-                /* nach 30 Sek verfaellt der Cache */
                 setTimeout(function(){
                     _pending = _pending.filter(function(x){ return Date.now() - x.ts < 30000; });
                 }, 30000);
@@ -58,11 +57,9 @@ function tryReplaceError(node){
     if (!node.classList || !node.classList.contains('ah-msg-ai')) return;
     var bub = node.querySelector('.ah-bub');
     if (!bub) return;
-    /* nur exakt "Fehler." (Text-Only, nichts geschachteltes) */
     if (bub.textContent.trim() !== 'Fehler.') return;
     if (bub.dataset.gltReplaced === '1') return;
 
-    /* aelteste pending response nehmen, max 30s alt */
     while (_pending.length && Date.now() - _pending[0].ts > 30000) _pending.shift();
     if (!_pending.length) return;
 
@@ -87,7 +84,6 @@ function attachObserver(){
     msgs._gltObs.observe(msgs, { childList: true, subtree: false });
 }
 
-/* Polling bis #ah-msgs existiert (Route /admin/home wird async gerendert) */
 var _attachTries = 0;
 var _attachInt = setInterval(function(){
     if (location.pathname === '/admin/home') {
@@ -96,13 +92,11 @@ var _attachInt = setInterval(function(){
             clearInterval(_attachInt);
         }
     }
-    if (++_attachTries > 120) clearInterval(_attachInt); /* 60s timeout */
+    if (++_attachTries > 120) clearInterval(_attachInt);
 }, 500);
 
-/* Re-attach bei Route-Wechsel zurueck auf /admin/home */
 window.addEventListener('popstate', function(){
     setTimeout(attachObserver, 500);
 });
 
-console.log('[admin-home-chat-error-fix] v1.0 — Error bubble interceptor active');
 })();
