@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Member Detail Controller v3.1
+ * glulando.de — Member Detail Controller v3.2
+ * v3.2: + affiliate_sales (Lite: DS24-Käufe der Member über Admin-Affiliate-Links)
  * v3.1: + phone, gender, bio, avatar_url, utm_medium, utm_campaign, referred_by (Affiliate-Info)
  * v3:   + DSGVO-Dokumentation (Consents, Push, Login-IP), Login-As entfernt
  * v2:   + Gamification-Daten, registration_ip
@@ -26,7 +27,6 @@ class MemberDetailController
         $webappId = $GLOBALS['webapp_id'];
         $id = (int) ($params['id'] ?? 0);
 
-        // v3.1: Vollständiger SELECT inkl. Profil-Felder und UTM-Medium/Campaign + Affiliate-ID
         $user = $this->db->queryOne(
             "SELECT id, email, phone, name, first_name, last_name, gender, bio, avatar_url,
                     access_level, status, onboarding_completed,
@@ -39,7 +39,6 @@ class MemberDetailController
         );
         if (!$user) { Response::error('Mitglied nicht gefunden.', 404); return; }
 
-        // v3.1: Affiliate-Referrer auflösen (falls vorhanden)
         $referredBy = null;
         if (!empty($user->referred_by_affiliate_id)) {
             $aff = $this->db->queryOne(
@@ -75,7 +74,6 @@ class MemberDetailController
             [$id, $webappId, $id, $id, $webappId, $id, $id]
         );
 
-        // Gamification
         $gamification = $this->db->queryOne(
             "SELECT xp_total, xp_this_week, level, level_name, streak_days, streak_best, badges_earned, last_activity_date
              FROM user_gamification WHERE user_id = ? AND webapp_id = ?",
@@ -88,7 +86,6 @@ class MemberDetailController
             [$id, $webappId]
         );
 
-        // Kurse
         $courses = $this->db->query(
             "SELECT c.title, cp.progress_percent, cp.completed, cp.updated_at
              FROM course_progress cp JOIN courses c ON c.id = cp.course_id
@@ -96,7 +93,6 @@ class MemberDetailController
             [$id, $webappId]
         );
 
-        // Purchases
         $purchases = $this->db->query(
             "SELECT c.title, ce.source, ce.status, ce.created_at
              FROM course_enrollments ce JOIN courses c ON c.id = ce.course_id
@@ -104,21 +100,51 @@ class MemberDetailController
             [$id, $webappId]
         );
 
-        // DSGVO: Consents (AGB, Datenschutz, etc.)
+        // v3.2: Affiliate-Sales (DS24-Käufe via Admin-Affiliate-Links) — Lite-Hauptfeature
+        $affiliateSales = [];
+        $affiliateSummary = ['count' => 0, 'total_sale' => 0.0, 'total_commission' => 0.0];
+        $tableExists = $this->db->queryOne(
+            "SELECT COUNT(*) AS c FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'affiliate_sales'"
+        );
+        if ($tableExists && (int)$tableExists->c > 0) {
+            $affiliateSales = $this->db->query(
+                "SELECT id, ds24_order_id, ds24_billing_type, product_id, product_name,
+                        sale_amount, commission_amount, currency, status,
+                        expert_id, post_id, created_at
+                 FROM affiliate_sales
+                 WHERE webapp_id = ? AND user_id = ?
+                 ORDER BY created_at DESC LIMIT 25",
+                [$webappId, $id]
+            ) ?: [];
+            $sum = $this->db->queryOne(
+                "SELECT COUNT(*) AS c,
+                        COALESCE(SUM(CASE WHEN status IN ('approved','paid') THEN sale_amount ELSE 0 END), 0) AS total_sale,
+                        COALESCE(SUM(CASE WHEN status IN ('approved','paid') THEN commission_amount ELSE 0 END), 0) AS total_commission
+                 FROM affiliate_sales
+                 WHERE webapp_id = ? AND user_id = ?",
+                [$webappId, $id]
+            );
+            if ($sum) {
+                $affiliateSummary = [
+                    'count' => (int)$sum->c,
+                    'total_sale' => (float)$sum->total_sale,
+                    'total_commission' => (float)$sum->total_commission,
+                ];
+            }
+        }
+
         $consents = $this->db->query(
             "SELECT consent_type, version, action, ip_address, user_agent, created_at
              FROM consent_log WHERE user_id = ? ORDER BY created_at DESC",
             [$id]
         );
 
-        // DSGVO: Push-Subscription
         $pushSub = $this->db->queryOne(
             "SELECT id, user_agent, created_at FROM push_subscriptions
              WHERE user_id = ? AND webapp_id = ? ORDER BY created_at DESC LIMIT 1",
             [$id, $webappId]
         );
 
-        // DSGVO: Login-Registrierung
         $loginInfo = [
             'registered_at'    => $user->created_at,
             'registration_ip'  => $user->registration_ip,
@@ -147,7 +173,8 @@ class MemberDetailController
             ],
             'courses'   => $courses ?: [],
             'purchases' => $purchases ?: [],
-            // v3.1: UTM-Tracking als eigener Block (einfacher im Frontend zu nutzen)
+            'affiliate_sales' => $affiliateSales,
+            'affiliate_summary' => $affiliateSummary,
             'acquisition' => [
                 'source_type'  => $user->signup_source_type,
                 'source_id'    => $user->signup_source_id,
