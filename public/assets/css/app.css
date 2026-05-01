@@ -2,6 +2,7 @@
    glulando Design System — app.css v2.3 MOBILE-FIRST
    Farben: Blau (#1E40AF) + Weiß + Dark Mode
    Font: Inter
+   UPDATE 30.04.2026: Page-Content linksbündig (kein Spring-Effekt)
    UPDATE 16.03.2026: Community Feed Mobile + Dark Mode Fix
    UPDATE 15.03.2026: Support + Integration Cards Mobile Fix
    UPDATE 06.03.2026: Immersive Mode Layout Fix
@@ -168,7 +169,8 @@ input, select, textarea { font-family: inherit; font-size: 16px; }
 .topbar #page-title { font-size: 16px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ─── Page Content ───────────────────────────────── */
-.page-content { flex: 1; padding: 24px; max-width: 1200px; width: 100%; margin: 0 auto; }
+/* Linksbündig statt zentriert → kein Spring-Effekt beim Seitenwechsel */
+.page-content { flex: 1; padding: 24px; max-width: 1200px; width: 100%; margin: 0; }
 
 /* ─── Menu Toggle ────────────────────────────────── */
 .menu-toggle {
