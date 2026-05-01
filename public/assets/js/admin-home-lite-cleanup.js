@@ -1,7 +1,7 @@
 /**
- * admin-home-lite-cleanup v1.0 (01.05.2026)
- * Blendet Lite-untaugliche UI-Elemente auf /admin/home aus,
- * ohne admin-home.js zu modifizieren.
+ * admin-home-lite-cleanup v1.1 (01.05.2026)
+ * v1.1: console.log entfernt (Production-Code)
+ * v1.0: Lite-untaugliche UI-Elemente ausgeblendet
  *
  * - Schnellaktionen-Box (#ask-quick) → weg (Kurse/Funnel/Content nicht in Lite)
  * - Credit-Box (.ask-cr-box) → weg (kein Credit-System in Lite)
@@ -31,5 +31,4 @@ s.textContent = [
 ].join('\n');
 document.head.appendChild(s);
 
-console.log('[admin-home-lite-cleanup] v1.0 — Schnellaktionen + Credits ausgeblendet');
 })();
