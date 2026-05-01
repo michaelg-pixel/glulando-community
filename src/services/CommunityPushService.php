@@ -1,13 +1,13 @@
 <?php
 /**
- * glulando.de — CommunityPushService v1.1
+ * glulando.de — CommunityPushService v1.2 (Lite)
+ * v1.2: Trigger-Mapping fuer User-Push-Preferences:
+ *        - Coach-Post   -> 'auto_posts'
+ *        - Reaction     -> 'replies'
+ *        - Space-Post   -> 'auto_posts' (delegiert in SpaceNotificationService)
+ *        - Gamification: kein Trigger (Gamification in Lite raus, Code laeuft leer)
  * v1.1: Bugfix — Coach-Post Log per User + Umlaut-Fix in Gamification
  * v1.0: Coach-Posts, Gamification, Reactions, Space-Posts Push
- *
- * Trigger 1: Coach postet im Haupt-Feed  → Push an alle Members
- * Trigger 2: Gamification-Punkte verdient → Push an den Member
- * Trigger 3: Reaction auf deinen Post     → Push an Post-Autor
- * Trigger 4: Neuer Post im Space          → delegiert an SpaceNotificationService
  *
  * Minutely Cron. Duplikat-Schutz: community_push_log (auto-created).
  */
@@ -40,7 +40,6 @@ class CommunityPushService
     // ═══ Trigger 1: Coach postet im Haupt-Feed ═══
     private function processCoachPosts(): int
     {
-        // Neue Coach-Posts der letzten 10 Min, die noch nicht verarbeitet wurden
         $posts = $this->db->query(
             "SELECT p.id, p.webapp_id, p.user_id, LEFT(p.content, 80) as snippet,
                     COALESCE(p.display_name_override, u.first_name, u.name) as coach_name,
@@ -66,7 +65,6 @@ class CommunityPushService
             $v = $variants[array_rand($variants)];
             $icon = $this->getIcon($wid);
 
-            // Alle Community-Members (keine Admins, nicht der Poster)
             $members = $this->db->query(
                 "SELECT ucm.user_id FROM user_community_memberships ucm
                  WHERE ucm.webapp_id = ? AND ucm.user_id != ?
@@ -76,28 +74,26 @@ class CommunityPushService
             );
 
             foreach ($members as $m) {
-                // v1.1: Per-User daily check funktioniert jetzt korrekt
                 if ($this->alreadyPushedToday($wid, (int)$m->user_id, 'coach_post')) continue;
                 try {
+                    // v1.2: Trigger 'auto_posts' -> User-Preferences werden respektiert
                     $r = $this->push->sendToUser($m->user_id, $wid, [
                         'title' => $v['t'], 'body' => $v['b'], 'icon' => $icon,
                         'tag' => 'coach-post-' . $p->id,
                         'data' => ['url' => '/dashboard'],
                         'actions' => [['action' => 'open', 'title' => 'Ansehen'], ['action' => 'later', 'title' => "Sp\xC3\xA4ter"]],
-                    ]);
+                    ], 'auto_posts');
                     if (($r['sent'] ?? 0) > 0) $total++;
                 } catch (\Throwable $e) {}
-                // v1.1: Log per User fuer daily-limit
                 $this->logEvent($wid, 'coach_post', (int)$p->id, (int)$m->user_id);
             }
 
-            // Post-Level Log (fuer NOT IN Dedup)
             $this->logEvent($wid, 'coach_post', (int)$p->id);
         }
         return $total;
     }
 
-    // ═══ Trigger 2: Gamification Punkte verdient ═══
+    // ═══ Trigger 2: Gamification (in Lite raus -> kein Trigger noetig, Code laeuft leer) ═══
     private function processGamificationPoints(): int
     {
         $points = $this->db->query(
@@ -115,7 +111,6 @@ class CommunityPushService
             $uid = (int)$p->user_id;
             if ($this->alreadyPushedToday($wid, $uid, 'points_earned')) continue;
 
-            // v1.1: ASCII-safe Fallback statt kaputter Unicode-Escape
             $reason = $p->reason ?: 'Community-Aktivitaet';
             $totalPts = (int)($p->total_points ?? $p->points);
 
@@ -177,13 +172,14 @@ class CommunityPushService
                 : "{$first->reactor_name} und " . ($cnt - 1) . " weitere haben reagiert";
 
             try {
+                // v1.2: Reactions sind Reply-naehe -> Trigger 'replies'
                 $r = $this->push->sendToUser($uid, $wid, [
                     'title' => "{$emoji} Neue Reaktion",
                     'body' => $body,
                     'icon' => $this->getIcon($wid),
                     'tag' => 'reaction-' . $g['post_id'],
                     'data' => ['url' => "/dashboard#post-{$g['post_id']}"],
-                ]);
+                ], 'replies');
                 if (($r['sent'] ?? 0) > 0) $total++;
             } catch (\Throwable $e) {}
 
