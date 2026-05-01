@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Route Loader v9.1 (Lite)
+ * glulando.de — Route Loader v9.2 (Lite)
+ * v9.2: + routes-bubble-lite.php (Admin-Home Chat Endpoint)
  * v9.1: + routes-affiliate-setup.php (DS24-Affiliate-ID + Niche fuer Admin)
  * v9.0: Lite-Cleanup — Bubble/Launch/GC/Course/Quiz/Content-Routes raus
  */
@@ -37,6 +38,9 @@ return function (\Glulando\Core\Router $router) {
     (require $dir . '/routes-sales.php')($router);
     (require $dir . '/routes-refund.php')($router);
     (require $dir . '/routes-affiliate-setup.php')($router);
+
+    // === LITE-CHAT (Admin-Home) ===
+    (require $dir . '/routes-bubble-lite.php')($router);
 
     // === ADMIN / SUPERADMIN ===
     (require $dir . '/routes-admin.php')($router);
