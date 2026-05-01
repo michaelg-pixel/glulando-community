@@ -1,16 +1,15 @@
 /**
- * glulando — Sidebar Lite Patch v2.3 (01.05.2026)
+ * glulando — Sidebar Lite Patch v2.4 (01.05.2026)
+ * v2.4: + Sales-Link unter ADMIN (zwischen Affiliate-Produkte und Support)
  * v2.3: SuperAdmin auf /admin/* Pfaden zeigt Admin-Sidebar (sonst Plattform-Sidebar)
- *       + versionierte data-lite-built Flag (alte Caches invalidieren)
  * v2.2: + Push-Nachrichten-Link unter ADMIN
- * v2.1: KI-Experten-Link entfernt
  */
 (function () {
     'use strict';
 
     var REBUILD_GUARD = false;
     var BUILT_HASH = '';
-    var BUILT_FLAG = 'data-lite-built-v23';
+    var BUILT_FLAG = 'data-lite-built-v24';
 
     function buildHtml() {
         if (typeof State === 'undefined' || !State.user) return '';
@@ -21,7 +20,6 @@
         var isAdmin = role === 'admin' || isSuperAdmin;
         var cur = (window.Router && Router.current) || location.pathname;
 
-        // SuperAdmin auf /admin/* Pfaden = wie Admin behandeln
         var isOnAdminPath = cur.indexOf('/admin') === 0 && cur.indexOf('/superadmin') !== 0;
         var isOnSuperAdminPath = cur.indexOf('/superadmin') === 0;
 
@@ -30,7 +28,6 @@
             return '<a href="' + href + '" data-link class="' + (active ? 'active' : '') + '">' + icon(ico) + ' ' + label + '</a>';
         }
 
-        // Plattform-Sidebar nur wenn SuperAdmin und NICHT auf einer /admin/*-Seite
         if (isSuperAdmin && !isOnAdminPath) {
             return '<div class="sidebar-section"><span>' + icon('zap') + ' PLATTFORM</span></div>' +
                 lnk('/superadmin/tenants', 'users', 'Kunden') +
@@ -52,6 +49,7 @@
                 lnk('/admin/branding', 'target', 'Branding') +
                 lnk('/admin/integrations', 'plug', 'Integrationen (AI-Key)') +
                 lnk('/admin/partners', 'share', 'Affiliate-Produkte') +
+                lnk('/admin/sales', 'dollar', 'Sales') +
                 lnk('/admin/support', 'support', 'Support') +
                 lnk('/admin/legal', 'shield', 'Legal/DSGVO') +
                 lnk('/admin/settings', 'settings', 'Einstellungen') +
@@ -73,13 +71,13 @@
         if (!nav) return;
         var html = buildHtml();
         if (!html) return;
-        var hash = 'v23_' + html.length;
+        var hash = 'v24_' + html.length;
         if (BUILT_HASH === hash && nav.getAttribute(BUILT_FLAG) === '1') return;
         REBUILD_GUARD = true;
         try {
             nav.innerHTML = html;
-            // alte Versions-Flags entfernen
             nav.removeAttribute('data-lite-built');
+            nav.removeAttribute('data-lite-built-v23');
             nav.setAttribute(BUILT_FLAG, '1');
             BUILT_HASH = hash;
         } finally {
@@ -87,7 +85,6 @@
         }
     }
 
-    // === MutationObserver ===
     var bodyObserver = null;
     function startObserver() {
         if (bodyObserver || !document.body) return;
@@ -115,7 +112,7 @@
         var origResolve = Router.resolve.bind(Router);
         Router.resolve = async function () {
             var nav = document.querySelector('.sidebar-nav');
-            if (nav) { nav.removeAttribute(BUILT_FLAG); nav.removeAttribute('data-lite-built'); }
+            if (nav) { nav.removeAttribute(BUILT_FLAG); nav.removeAttribute('data-lite-built'); nav.removeAttribute('data-lite-built-v23'); }
             BUILT_HASH = '';
             var result = await origResolve();
             setTimeout(rebuildSidebar, 0);
@@ -143,10 +140,10 @@
 
     window.addEventListener('popstate', function () {
         var nav = document.querySelector('.sidebar-nav');
-        if (nav) { nav.removeAttribute(BUILT_FLAG); nav.removeAttribute('data-lite-built'); }
+        if (nav) { nav.removeAttribute(BUILT_FLAG); nav.removeAttribute('data-lite-built'); nav.removeAttribute('data-lite-built-v23'); }
         BUILT_HASH = '';
         setTimeout(rebuildSidebar, 50);
     });
 
-    console.log('[Sidebar-Lite] v2.3 geladen — path-basiert (SuperAdmin auf /admin/* sieht Admin-Menue)');
+    console.log('[Sidebar-Lite] v2.4 geladen — + Sales-Link');
 })();
