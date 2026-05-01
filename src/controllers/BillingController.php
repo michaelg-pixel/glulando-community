@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Billing Controller v2.9
+ * glulando.de — Billing Controller v3.0
+ * v3.0: + AffiliateSalesRecorder-Hook im digistore24Webhook (Lite Sales-Tracking)
  * v2.9: DS24-IPN routet Space-Kaeufe an SpacePaymentService (activate / refund / sub-cancel).
  *       Space-Purchases haben Vorrang vor Plan-Resolution.
  * v2.8: handleDigistorePayment — Plan-Kaeufe gehen ueber Pending-Flow.
@@ -203,6 +204,10 @@ class BillingController
             case 'subscription_cancelled': case 'subscription.cancelled': $this->handleDigistoreSubscriptionCancelled($data); break;
             case 'refund': $this->handleDigistoreRefund($data); break;
         }
+
+        // v3.0: Affiliate-Sales-Tracking (Lite) — schreibt in affiliate_sales-Tabelle
+        \Glulando\Services\AffiliateSalesRecorder::dispatch($event, $data);
+
         $this->db->insert("INSERT INTO audit_log (admin_user_id,action,entity_type,entity_id,old_value,new_value,ip_address) VALUES (0,'digistore24_ipn','order',0,?,?,?)", [json_encode(['order_id'=>$orderId,'event'=>$event]),json_encode($data),$_SERVER['REMOTE_ADDR']??'']);
         Response::success(['message' => 'OK']);
     }
