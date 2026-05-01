@@ -1,6 +1,7 @@
 /**
- * member-spaces-premium.js — Premium Spaces UI v1.1
- * v1.1: + Stripe Checkout Redirect fuer Paid Spaces + Success-Handler
+ * member-spaces-premium.js — Premium Spaces UI v1.2
+ * v1.2: DS24 Checkout (statt Stripe) + Affiliate-Ref-Tracking via ?ref= URL-Param
+ * v1.1: Stripe Checkout Redirect
  * v1.0: Badge, Teaser-Seite, Blurred Posts, Social Proof, Teaser-Text
  * Abhaengig von: member-spaces.js
  */
@@ -31,6 +32,19 @@ function priceLabel(s){
     return '';
 }
 
+// v1.2: Ref aus URL oder LocalStorage holen (fuer Affiliate-Tracking)
+function getRefId(){
+    try {
+        const url = new URL(location.href);
+        const ref = (url.searchParams.get('ref') || '').trim();
+        if (ref) {
+            try { localStorage.setItem('gl_aff_ref', ref); } catch(e){}
+            return ref;
+        }
+        return (localStorage.getItem('gl_aff_ref') || '').trim();
+    } catch(e) { return ''; }
+}
+
 // ═══ Checkout-Success Detection ═══
 function checkCheckoutSuccess(){
     const url = new URL(location.href);
@@ -38,6 +52,7 @@ function checkCheckoutSuccess(){
         setTimeout(()=>Toast.success('Zahlung erfolgreich! Willkommen im Space.'),500);
         url.searchParams.delete('checkout');
         history.replaceState(null,'',url.pathname);
+        try { localStorage.removeItem('gl_aff_ref'); } catch(e){}
     } else if(url.searchParams.get('checkout')==='cancelled'){
         setTimeout(()=>Toast.info('Zahlung abgebrochen.'),500);
         url.searchParams.delete('checkout');
@@ -150,7 +165,9 @@ window.PageSpacePreview = async function(params,el){
         if(sp.access_type==='paid'){
             btn.disabled=true; btn.textContent='Wird geladen...';
             try {
-                const r=await API.post('/spaces/'+sid+'/checkout');
+                const ref = getRefId();
+                const body = ref ? { ref } : {};
+                const r=await API.post('/spaces/'+sid+'/checkout', body);
                 if(r?.checkout_url){ window.location.href=r.checkout_url; }
                 else { Toast.error(r?.message||'Checkout nicht verf\u00FCgbar'); btn.disabled=false; btn.textContent=ctaText; }
             } catch(e){ Toast.error(e?.message||'Fehler beim Checkout'); btn.disabled=false; btn.textContent=ctaText; }
