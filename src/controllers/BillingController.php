@@ -1,18 +1,10 @@
 <?php
 /**
- * glulando.de — Billing Controller v2.8
- * v2.8: handleDigistorePayment — Plan-Kaeufe gehen jetzt ueber Pending-Flow
- *       (PendingPlanPurchaseHelper). Statt direkt einen Account anzulegen,
- *       bekommt der Kaeufer eine Setup-Link-Mail mit /admin/signup-Link.
- *       Fix fuer Bug: Free-Member ohne eigenen Tenant blieben sonst stumm
- *       liegen (kein Mail, kein Pending-Eintrag, Signup blockiert mit
- *       "Kein passender Kauf gefunden").
- *       Bestehende Admin-/SuperAdmin-User mit eigenem Tenant gehen wie bisher
- *       direkt in activatePlan() (kein Setup-Flow noetig).
- *       Founders-Lifetime + Platform-Feature-Delegation unveraendert.
- *
- * v2.7: handleDigistorePayment delegiert Platform-Feature-Kaeufe an
- *       PlatformDigistoreController::handleDelegated().
+ * glulando.de — Billing Controller v2.9
+ * v2.9: DS24-IPN routet Space-Kaeufe an SpacePaymentService (activate / refund / sub-cancel).
+ *       Space-Purchases haben Vorrang vor Plan-Resolution.
+ * v2.8: handleDigistorePayment — Plan-Kaeufe gehen ueber Pending-Flow.
+ * v2.7: Platform-Feature-Delegation.
  * v2.6: + Founders Lifetime Deal Handling.
  * v2.5: deleteTransaction() — audit_log Eintrag loeschen.
  * v2.4: Preise auf aktuelles Abo-Modell.
@@ -216,11 +208,11 @@ class BillingController
     }
 
     /**
-     * v2.8: Plan-Kaeufe gehen jetzt ueber Pending-Flow (Setup-Link-Mail an Kaeufer).
-     *   - Bestehender Admin-/SuperAdmin-User mit eigenem Tenant → direktes Plan-Upgrade.
-     *   - Sonst (neuer Kaeufer ODER Free-Member ohne eigenen Tenant) → Pending-Eintrag
-     *     + Setup-Link-Mail via PendingPlanPurchaseHelper.
-     * Founders + Platform-Features bleiben unveraendert.
+     * v2.9: Routing-Reihenfolge:
+     *   1. Space-Kauf (custom-Param "space-X-user-Y-webapp-Z" oder product_id-Match)
+     *   2. Founders Lifetime
+     *   3. Platform-Feature
+     *   4. Plan-Kauf (Pending-Flow oder direkter Tenant-Upgrade)
      */
     private function handleDigistorePayment(array $data): void
     {
@@ -230,7 +222,21 @@ class BillingController
         $amount    = (float)($data['billing_amount'] ?? 0);
         if ($email === '' || $productId === '') return;
 
-        // v2.6: Founders Lifetime Deal zuerst
+        // v2.9: Space-Kauf hat Vorrang
+        try {
+            $spaceSvc = new \Glulando\Services\SpacePaymentService();
+            if ($spaceSvc->activateFromDs24($data)) {
+                error_log("[Billing] DS24 → Space-Kauf aktiviert (Order {$orderId})");
+                if (!empty($data['affiliate'])) {
+                    $this->trackAffiliateConversion($data['affiliate'], $orderId, $productId, $amount);
+                }
+                return;
+            }
+        } catch (\Throwable $e) {
+            error_log("[Billing] Space-Aktivierung Fehler: " . $e->getMessage());
+        }
+
+        // v2.6: Founders Lifetime Deal
         if ($this->isFoundersDealProduct($productId)) {
             $this->handleFoundersLifetimePurchase($data);
             return;
@@ -255,7 +261,6 @@ class BillingController
             return;
         }
 
-        // v2.8: Tenant-Owner-Lookup (admin/superadmin mit eigenem Tenant)
         $ownerRow = $this->db->queryOne(
             "SELECT u.id AS user_id, t.id AS tenant_id
              FROM users u
@@ -266,11 +271,9 @@ class BillingController
         );
 
         if ($ownerRow) {
-            // Bestehender Tenant-Owner → direktes Plan-Upgrade
             $this->activatePlan((int)$ownerRow->tenant_id, $planInfo, $orderId, $productId);
             error_log("[Billing] Plan-Upgrade fuer Tenant {$ownerRow->tenant_id}: {$planInfo['plan']}/{$planInfo['billing']}");
         } else {
-            // Neuer Kaeufer ODER Free-Member ohne eigenen Tenant → Pending + Setup-Link-Mail
             \Glulando\Services\PendingPlanPurchaseHelper::logPending(
                 $email, $productId, $orderId, $amount, $data,
                 $planInfo['plan'], $planInfo['billing'] ?? 'monthly'
@@ -283,13 +286,39 @@ class BillingController
     }
 
     private function handleDigistoreSubscriptionCreated(array $data): void
-    { $email=$data['email']??''; $user=$this->db->queryOne("SELECT * FROM users WHERE email=?",[$email]); if(!$user)return; $tenant=$this->db->queryOne("SELECT * FROM tenants WHERE owner_user_id=?",[$user->id]); if(!$tenant)return; $this->db->execute("UPDATE tenants SET subscription_status='active',next_billing_date=DATE_ADD(NOW(),INTERVAL 30 DAY) WHERE id=?",[$tenant->id]); }
+    {
+        // v2.9: Space-Sub kann hier auch ankommen → SpacePaymentService kuemmert sich
+        try {
+            $svc = new \Glulando\Services\SpacePaymentService();
+            if ($svc->activateFromDs24($data)) return;
+        } catch (\Throwable $e) { error_log("[Billing] Space-Sub-Created Fehler: " . $e->getMessage()); }
+
+        $email=$data['email']??''; $user=$this->db->queryOne("SELECT * FROM users WHERE email=?",[$email]); if(!$user)return;
+        $tenant=$this->db->queryOne("SELECT * FROM tenants WHERE owner_user_id=?",[$user->id]); if(!$tenant)return;
+        $this->db->execute("UPDATE tenants SET subscription_status='active',next_billing_date=DATE_ADD(NOW(),INTERVAL 30 DAY) WHERE id=?",[$tenant->id]);
+    }
 
     private function handleDigistoreSubscriptionCancelled(array $data): void
-    { $email=$data['email']??''; $user=$this->db->queryOne("SELECT * FROM users WHERE email=?",[$email]); if(!$user)return; $tenant=$this->db->queryOne("SELECT * FROM tenants WHERE owner_user_id=?",[$user->id]); if(!$tenant)return; $this->db->execute("UPDATE tenants SET subscription_status='cancelled' WHERE id=?",[$tenant->id]); }
+    {
+        // v2.9: Space-Sub-Cancel zuerst pruefen
+        try {
+            $svc = new \Glulando\Services\SpacePaymentService();
+            if ($svc->cancelFromDs24Subscription($data)) return;
+        } catch (\Throwable $e) { error_log("[Billing] Space-Sub-Cancel Fehler: " . $e->getMessage()); }
+
+        $email=$data['email']??''; $user=$this->db->queryOne("SELECT * FROM users WHERE email=?",[$email]); if(!$user)return;
+        $tenant=$this->db->queryOne("SELECT * FROM tenants WHERE owner_user_id=?",[$user->id]); if(!$tenant)return;
+        $this->db->execute("UPDATE tenants SET subscription_status='cancelled' WHERE id=?",[$tenant->id]);
+    }
 
     private function handleDigistoreRefund(array $data): void
     {
+        // v2.9: Space-Refund zuerst pruefen
+        try {
+            $svc = new \Glulando\Services\SpacePaymentService();
+            if ($svc->cancelFromDs24Refund($data)) return;
+        } catch (\Throwable $e) { error_log("[Billing] Space-Refund Fehler: " . $e->getMessage()); }
+
         $email=$data['email']??''; $productId=$data['product_id']??'';
         $user=$this->db->queryOne("SELECT * FROM users WHERE email=?",[$email]); if(!$user)return;
         $tenant=$this->db->queryOne("SELECT * FROM tenants WHERE owner_user_id=?",[$user->id]); if(!$tenant)return;
