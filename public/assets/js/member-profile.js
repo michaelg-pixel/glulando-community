@@ -1,5 +1,6 @@
 /**
- * member-profile.js v2.1 — Profil + Popup mit Fake-Member-Support
+ * member-profile.js v2.2 — Profil + Popup mit Fake-Member-Support (Lite)
+ * v2.2: Telephony-Consent-Panel entfernt (Telephony in Lite raus)
  * v2.1: Fake-Member-Profile — Interessen anzeigen, DM-Button ausblenden
  */
 (function(){
@@ -74,7 +75,6 @@ Router.add('/profile',async function(_,el){
    '<div class="form-group"><label class="form-label">Neues Passwort</label><input class="form-input" type="password" id="p-pw" placeholder="Mind. 8 Zeichen"></div>'+
    '<button class="btn btn-secondary" id="save-pw">&#128273; Passwort &auml;ndern</button>'+
   '</div></div>'+
-  '<div class="card mt-4" id="telephony-consent-panel"></div>'+
   '<div class="card mt-4"><div class="card-header"><h3>Datenschutz (DSGVO)</h3></div><div class="card-body">'+
    '<div class="flex gap-3">'+
     '<button class="btn btn-secondary" id="export-data">&#128229; Meine Daten exportieren</button>'+
@@ -89,7 +89,6 @@ Router.add('/profile',async function(_,el){
  document.getElementById('save-pw')?.addEventListener('click',async function(){var o=document.getElementById('p-pw-old')?.value,n=document.getElementById('p-pw')?.value;if(!o){Toast.error('Aktuelles Passwort eingeben');return;}if(!n||n.length<8){Toast.error('Mind. 8 Zeichen');return;}var res=await API.patch('/users/me',{current_password:o,new_password:n});if(res){document.getElementById('p-pw-old').value='';document.getElementById('p-pw').value='';Toast.success('Passwort ge\u00e4ndert!');}});
  document.getElementById('export-data')?.addEventListener('click',async function(){var d=await API.get('/privacy/my-data');if(d){var b=new Blob([JSON.stringify(d,null,2)],{type:'application/json'});var a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='meine-daten.json';a.click();Toast.success('Exportiert!');}});
  document.getElementById('delete-data')?.addEventListener('click',async function(){if(!confirm('Alle Daten l\u00f6schen?'))return;var res=await API.post('/privacy/delete-request');if(res)Toast.info('Anfrage eingereicht.');});
- if(typeof MemberTelephonyConsent!=='undefined'){try{var ch=await API.get('/member/telephony/consents');if(ch&&!ch.error)MemberTelephonyConsent.init('telephony-consent-panel');else document.getElementById('telephony-consent-panel')?.remove();}catch(e){document.getElementById('telephony-consent-panel')?.remove();}}else document.getElementById('telephony-consent-panel')?.remove();
 },{auth:true});
 
 /* ═══ Profil-Popup v2.1 — Fake Member Support ═══ */
@@ -119,7 +118,6 @@ window.showMemberProfile=async function(uid){
   var rl={admin:'Coach',member:'Mitglied',free:'Mitglied',superadmin:'Admin'};
   var since=p.member_since?new Date(p.member_since).toLocaleDateString('de-DE',{month:'long',year:'numeric'}):'';
 
-  // v2.1: Interests as tags
   var tagsH='';
   if(p.interests){
    var tags=p.interests.split(',').map(function(t){return t.trim();}).filter(Boolean);
@@ -130,7 +128,6 @@ window.showMemberProfile=async function(uid){
    }
   }
 
-  // v2.1: No DM button for fake members
   var dmH=isFake?'':'<button class="mp-modal-dm" id="mp-dm-btn">&#128172; Nachricht</button>';
 
   ov.querySelector('.mp-modal').innerHTML='<button class="mp-modal-close">&times;</button>'+avH+
