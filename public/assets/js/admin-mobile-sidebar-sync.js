@@ -1,8 +1,11 @@
 /**
- * admin-mobile-sidebar-sync.js v3.2 (Lite)
- * v3.2 01.05.2026: + Push-Nachrichten Eintrag (Bell), KI-Experten entfernt (synchron zu admin-layout-rail v3.5).
- * v3.1: NAV exakt synchron zu sidebar-lite-patch.js v2.0 (Lite-Kategorien).
- *       CSS-Selector body.admin-light -> body (Force Light auf mobile, dark-mode-kill global aktiv).
+ * admin-mobile-sidebar-sync.js v3.3 (Lite)
+ * v3.3 01.05.2026: Pfade synchron zu admin-layout-rail v3.5
+ *                  - /admin/community/calendar -> /admin/community-calendar (Mobile-404 Fix)
+ *                  - /admin/partners -> /admin/affiliate-products (Mobile-404 Fix)
+ *                  - Reihenfolge an Desktop angeglichen
+ * v3.2 01.05.2026: + Push-Nachrichten Eintrag (Bell), KI-Experten entfernt.
+ * v3.1: NAV exakt synchron zu sidebar-lite-patch.js v2.0.
  */
 (function(){
 'use strict';
@@ -11,18 +14,19 @@ var SVG_PAL='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-w
 var SVG_COMMUNITY='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg>';
 var SVG_CAL='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>';
 var SVG_BELL='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 00-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 01-3.46 0"/></svg>';
+var SVG_SHOP='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 3h2l2.4 12.3a2 2 0 002 1.7h9.7a2 2 0 002-1.6L23 8H6"/><circle cx="9" cy="20" r="1.5"/><circle cx="18" cy="20" r="1.5"/></svg>';
 var SVG_SHIELD='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 2l8 4v6c0 5-3.5 9-8 10-4.5-1-8-5-8-10V6l8-4z"/></svg>';
 
-/* Lite-NAV v3.2: synchron zu admin-layout-rail.js v3.5 */
+/* Lite-NAV v3.3: synchron zu admin-layout-rail.js v3.5 */
 var NAV=[
  {p:'/admin',i:'home',l:'Dashboard'},
  {p:'/dashboard',i:'_community',l:'Community'},
- {p:'/admin/community/calendar',i:'_cal',l:'Auto-Post-Kalender'},
+ {p:'/admin/community-calendar',i:'_cal',l:'Auto-Post-Kalender'},
  {p:'/admin/push',i:'_bell',l:'Push-Nachrichten'},
- {p:'/admin/members',i:'users',l:'Mitglieder'},
+ {p:'/admin/affiliate-products',i:'_shop',l:'Affiliate-Produkte'},
  {p:'/admin/branding',i:'_pal',l:'Branding'},
+ {p:'/admin/members',i:'users',l:'Mitglieder'},
  {p:'/admin/integrations',i:'plug',l:'Integrationen (AI-Key)'},
- {p:'/admin/partners',i:'share',l:'Affiliate-Produkte'},
  {p:'/admin/support',i:'support',l:'Support'},
  {p:'/admin/legal',i:'_shield',l:'Legal/DSGVO'},
  {p:'/admin/settings',i:'settings',l:'Einstellungen'}
@@ -33,6 +37,7 @@ function ico(k){
  if(k==='_community')return SVG_COMMUNITY;
  if(k==='_cal')return SVG_CAL;
  if(k==='_bell')return SVG_BELL;
+ if(k==='_shop')return SVG_SHOP;
  if(k==='_shield')return SVG_SHIELD;
  if(typeof Icons!=='undefined'&&Icons[k])return Icons[k];
  return '';
@@ -88,7 +93,7 @@ function buildNav(){
  if(!sidebar)return;
 
  var existing=document.getElementById('ams-nav');
- if(existing && existing.getAttribute('data-v')==='32'){updateActive();return;}
+ if(existing && existing.getAttribute('data-v')==='33'){updateActive();return;}
  if(existing) existing.remove();
 
  injectCSS();
@@ -96,7 +101,7 @@ function buildNav(){
  var cur=location.pathname;
  var el=document.createElement('div');
  el.id='ams-nav';
- el.setAttribute('data-v','32');
+ el.setAttribute('data-v','33');
 
  NAV.forEach(function(n){
   var a=document.createElement('div');
@@ -152,5 +157,5 @@ var _boot=setInterval(function(){
  if(isAdm())setTimeout(buildNav,150);
 },100);
 
-console.log('[MobileSidebar] v3.2 — Push-Nachrichten ergaenzt');
+console.log('[MobileSidebar] v3.3 — Pfade synchron zu Desktop');
 })();
