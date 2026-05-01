@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando.de — Push Controller v2.4
+ * glulando.de — Push Controller v2.5 (Lite)
+ * v2.5: broadcast() respektiert User-Push-Preferences via trigger 'admin_pushes'.
+ *        testPush + inviteNotify bleiben ohne Trigger (sollen IMMER zugestellt werden).
  * v2.4: + push_send_log Tracking (sent/failed/delivered/clicked) + analytics() + trackOpen/trackClick
  * v2.3: + DSGVO consent_log bei Push-Subscribe
  * v2.2: + subscriberCount endpoint for social proof
@@ -165,6 +167,7 @@ class PushController
         $payload = $this->buildPayload($data, ['title' => 'Test Push', 'body' => 'Push-Benachrichtigung funktioniert!'], $webappId);
         $logId = $this->logSendStart($webappId, $userId, 'self', $payload);
         if ($logId) $payload['send_log_id'] = $logId;
+        // Test-Push: KEIN Trigger -> umgeht Preferences (User soll Test immer kriegen)
         $result = $this->push->sendToUser($userId, $webappId, $payload);
         $this->logSendComplete($logId, $result);
         $result['send_log_id'] = $logId;
@@ -180,7 +183,8 @@ class PushController
         $payload = $this->buildPayload($data, [], $webappId);
         $logId = $this->logSendStart($webappId, $userId, 'broadcast', $payload);
         if ($logId) $payload['send_log_id'] = $logId;
-        $result = $this->push->sendToWebApp($webappId, $payload);
+        // v2.5: Trigger 'admin_pushes' -> Member-Preferences werden respektiert
+        $result = $this->push->sendToWebApp($webappId, $payload, 'admin_pushes');
         $this->logSendComplete($logId, $result);
         $result['send_log_id'] = $logId;
         echo json_encode($result);
@@ -338,6 +342,7 @@ class PushController
             'actions' => [['action' => 'join', 'title' => 'Beitreten']],
             'actionUrls' => ['join' => $inviteLink],
         ], [], $webappId);
+        // Direkte Einladung -> kein Trigger (umgeht Preferences)
         $result = $this->push->sendToUser($targetId, $webappId, $payload);
         echo json_encode($result);
     }
