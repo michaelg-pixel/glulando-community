@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — Push Notification Routes v2.4
+ * glulando — Push Notification Routes v2.5
+ * v2.5: + per-trigger preferences (Lite)
  * v2.4: + analytics + track-open/track-click (public, called from SW)
  * v2.3: + Push-only registration endpoint (no auth required)
  * v2.2: + Push Funnel Routes (KI-Serien Generator)
@@ -10,6 +11,7 @@
 use Glulando\Controllers\PushController;
 use Glulando\Controllers\PushFunnelController;
 use Glulando\Controllers\PushRegisterController;
+use Glulando\Controllers\PushPreferencesController;
 use Glulando\Middleware\AuthMiddleware;
 use Glulando\Middleware\RoleMiddleware;
 
@@ -27,6 +29,10 @@ return function ($router) {
         $r->post('/unsubscribe', [PushController::class, 'unsubscribe']);
         $r->post('/invite-notify', [PushController::class, 'inviteNotify']);
         $r->get('/subscriber-count', [PushController::class, 'subscriberCount']);
+
+        // Lite: per-trigger preferences (member-side)
+        $r->get('/preferences', [PushPreferencesController::class, 'get']);
+        $r->post('/preferences', [PushPreferencesController::class, 'set']);
     }, [new AuthMiddleware()]);
 
     $router->group('/api/v1/admin/push', function ($r) {
