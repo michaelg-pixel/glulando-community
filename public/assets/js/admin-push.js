@@ -1,30 +1,97 @@
 /**
- * glulando — Admin Push Notifications UI v1.2 (Lite)
- * v1.2: Vorlagen Lite-tauglich (Webinar/Kurs raus, Affiliate/Post rein)
- * v1.1: fix umlauts, remove Credit-Warnung template
+ * glulando — Admin Push Notifications UI v2.0 (Lite)
+ * v2.0: Tabs Senden/Analytics + KPI-Cards + Recent + Top + Vorschlaege
+ * v1.2: Vorlagen Lite-tauglich
  * Route: /admin/push
  */
 
 async function PageAdminPush(_, el) {
     Layout.setTitle('Push-Nachrichten');
     let pushImageUrl = '';
+    let activeTab = 'send';
 
     el.innerHTML = `
-    <div class="flex justify-between items-center mb-4">
+    <style>
+      .pn-wrap{max-width:1100px;margin:0 auto;}
+      .pn-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px;}
+      .pn-tabs{display:flex;gap:6px;background:var(--bg-2,#0f1115);padding:4px;border-radius:10px;border:1px solid var(--border,#222);}
+      .pn-tab{flex:1;min-width:120px;padding:9px 14px;border-radius:7px;font-size:14px;font-weight:600;color:var(--muted,#9aa);cursor:pointer;text-align:center;transition:.15s;border:none;background:transparent;}
+      .pn-tab.active{background:linear-gradient(135deg,#6366f1,#8b5cf6);color:#fff;box-shadow:0 2px 8px rgba(99,102,241,.3);}
+      .pn-kpi-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:18px;}
+      .pn-kpi{background:var(--card-bg,#14171d);border:1px solid var(--border,#222);border-radius:12px;padding:14px 16px;position:relative;overflow:hidden;}
+      .pn-kpi::before{content:'';position:absolute;top:0;left:0;right:0;height:3px;background:linear-gradient(90deg,var(--c1,#6366f1),var(--c2,#8b5cf6));}
+      .pn-kpi-label{font-size:12px;color:var(--muted,#9aa);text-transform:uppercase;letter-spacing:.5px;margin-bottom:6px;}
+      .pn-kpi-val{font-size:26px;font-weight:700;color:var(--text,#fff);line-height:1;}
+      .pn-kpi-sub{font-size:12px;color:var(--muted,#9aa);margin-top:4px;}
+      .pn-grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px;}
+      @media(max-width:880px){.pn-grid2{grid-template-columns:1fr;}}
+      .pn-card{background:var(--card-bg,#14171d);border:1px solid var(--border,#222);border-radius:12px;padding:14px;}
+      .pn-card-title{font-size:15px;font-weight:600;margin:0 0 10px;display:flex;align-items:center;gap:8px;}
+      .pn-list{display:flex;flex-direction:column;gap:8px;}
+      .pn-item{padding:10px 12px;border-radius:9px;background:var(--bg-2,#0f1115);border:1px solid transparent;display:flex;justify-content:space-between;gap:10px;align-items:flex-start;}
+      .pn-item-l{flex:1;min-width:0;}
+      .pn-item-title{font-size:13px;font-weight:600;color:var(--text,#fff);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+      .pn-item-body{font-size:12px;color:var(--muted,#9aa);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px;}
+      .pn-item-meta{font-size:11px;color:var(--muted,#9aa);margin-top:4px;}
+      .pn-item-r{text-align:right;font-size:12px;flex-shrink:0;}
+      .pn-stat{font-weight:700;color:var(--text,#fff);}
+      .pn-ctr{display:inline-block;padding:2px 7px;border-radius:6px;font-size:11px;font-weight:600;}
+      .pn-ctr.good{background:rgba(34,197,94,.15);color:#22c55e;}
+      .pn-ctr.mid{background:rgba(245,158,11,.15);color:#f59e0b;}
+      .pn-ctr.low{background:rgba(148,163,184,.15);color:#94a3b8;}
+      .pn-empty{padding:30px 14px;text-align:center;color:var(--muted,#9aa);font-size:13px;}
+      .pn-tip{padding:10px 12px;border-radius:9px;background:rgba(99,102,241,.08);border-left:3px solid #6366f1;font-size:12px;color:var(--text,#fff);line-height:1.5;}
+      .pn-tip + .pn-tip{margin-top:8px;}
+      .pn-trend{display:flex;gap:3px;align-items:flex-end;height:50px;margin-top:8px;}
+      .pn-bar{flex:1;background:linear-gradient(180deg,#8b5cf6,#6366f1);border-radius:3px 3px 0 0;min-height:3px;}
+    </style>
+
+    <div class="pn-wrap">
+      <div class="pn-head">
         <h1 class="page-title" style="margin:0">Push-Nachrichten</h1>
-        <div id="push-stats-badge" class="badge badge-neutral">Lade...</div>
-    </div>
+        <div id="pn-subs-badge" class="badge badge-neutral">Lade...</div>
+      </div>
 
-    <div class="kpi-grid mb-6">
-        <div class="card kpi-card"><div class="kpi-label">Abonnenten</div><div class="kpi-value" id="ps-total">-</div></div>
-    </div>
+      <div class="pn-tabs" role="tablist">
+        <button class="pn-tab active" data-tab="send" role="tab">✉️ Senden</button>
+        <button class="pn-tab" data-tab="analytics" role="tab">📊 Analytics</button>
+      </div>
 
-    <div class="grid-2">
-        <div class="card">
-            <div class="card-header"><h3>Nachricht senden</h3></div>
-            <div class="card-body">
+      <div id="pn-tab-send" class="pn-tab-pane" style="margin-top:14px;"></div>
+      <div id="pn-tab-analytics" class="pn-tab-pane" style="margin-top:14px;display:none;"></div>
+    </div>`;
+
+    renderSendTab();
+    loadSubsBadge();
+
+    // Tab-Handler
+    el.querySelectorAll('.pn-tab').forEach(t => t.addEventListener('click', () => {
+        activeTab = t.dataset.tab;
+        el.querySelectorAll('.pn-tab').forEach(x => x.classList.toggle('active', x.dataset.tab === activeTab));
+        document.getElementById('pn-tab-send').style.display = activeTab === 'send' ? 'block' : 'none';
+        document.getElementById('pn-tab-analytics').style.display = activeTab === 'analytics' ? 'block' : 'none';
+        if (activeTab === 'analytics') loadAnalytics();
+    }));
+
+    async function loadSubsBadge() {
+        try {
+            const stats = await GlPush.stats();
+            const n = stats.subscribers || 0;
+            const b = document.getElementById('pn-subs-badge');
+            if (b) {
+                b.textContent = n + ' Abonnenten';
+                b.className = 'badge ' + (n > 0 ? 'badge-success' : 'badge-warning');
+            }
+        } catch(e){}
+    }
+
+    function renderSendTab() {
+        document.getElementById('pn-tab-send').innerHTML = `
+        <div class="pn-grid2">
+            <div class="pn-card">
+                <div class="pn-card-title">✉️ Nachricht senden</div>
                 <div class="form-group">
-                    <label class="form-label">Empf\u00e4nger</label>
+                    <label class="form-label">Empfänger</label>
                     <select class="form-input" id="push-target">
                         <option value="broadcast">Alle Abonnenten</option>
                         <option value="self">Nur ich (Test)</option>
@@ -36,59 +103,36 @@ async function PageAdminPush(_, el) {
                 </div>
                 <div class="form-group">
                     <label class="form-label">Nachricht</label>
-                    <textarea class="form-textarea" id="push-body" rows="3"
-                        placeholder="z.B. Schau jetzt rein und entdecke den neuen Beitrag." maxlength="200"></textarea>
+                    <textarea class="form-textarea" id="push-body" rows="3" placeholder="z.B. Schau jetzt rein und entdecke den neuen Beitrag." maxlength="200"></textarea>
                     <div class="text-sm text-muted mt-1"><span id="push-chars">0</span>/200 Zeichen</div>
                 </div>
                 <div class="form-group">
                     <label class="form-label">Link (optional)</label>
                     <input class="form-input" id="push-url" placeholder="z.B. /feed oder https://...">
                 </div>
-
-                <!-- Bild -->
                 <div class="form-group">
                     <label class="form-label">Bild (optional)</label>
                     <div id="push-img-upload-area">
-                        <input type="file" id="push-img-file" accept="image/jpeg,image/png,image/webp"
-                            style="display:none">
+                        <input type="file" id="push-img-file" accept="image/jpeg,image/png,image/webp" style="display:none">
                         <div style="display:flex;gap:8px;flex-wrap:wrap;">
-                            <button class="btn btn-secondary btn-sm" id="push-img-btn" type="button"
-                                style="display:flex;align-items:center;gap:6px;">
-                                <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"
-                                    viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline
-                                    points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
-                                Bild hochladen
-                            </button>
-                            <button class="btn btn-sm" id="push-ai-img-btn" type="button"
-                                style="display:flex;align-items:center;gap:6px;background:linear-gradient(135deg,#8b5cf6,#6366f1);color:#fff;border:none;">
-                                <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"
-                                    viewBox="0 0 24 24"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
-                                KI-Bild generieren
-                            </button>
+                            <button class="btn btn-secondary btn-sm" id="push-img-btn" type="button">📤 Hochladen</button>
+                            <button class="btn btn-sm" id="push-ai-img-btn" type="button" style="background:linear-gradient(135deg,#8b5cf6,#6366f1);color:#fff;border:none;">✨ KI-Bild</button>
                         </div>
-                        <div class="text-sm text-muted mt-1">JPG, PNG oder WebP \u2014 ideal 720\u00d7480px, max 2 MB. Oder per KI aus Titel + Nachricht generieren.</div>
+                        <div class="text-sm text-muted mt-1">JPG/PNG/WebP, ideal 720×480, max 2 MB.</div>
                     </div>
                     <div id="push-img-preview" style="display:none;margin-top:8px;">
-                        <div style="position:relative;display:inline-block;max-width:280px;border-radius:8px;overflow:hidden;border:1px solid var(--border, #333);">
+                        <div style="position:relative;display:inline-block;max-width:280px;border-radius:8px;overflow:hidden;border:1px solid var(--border,#333);">
                             <img id="push-img-thumb" src="" style="width:100%;display:block;" alt="Push-Bild">
-                            <button id="push-img-remove" type="button" style="
-                                position:absolute;top:6px;right:6px;
-                                background:rgba(0,0,0,.7);color:#fff;border:none;
-                                width:28px;height:28px;border-radius:50%;cursor:pointer;
-                                font-size:16px;display:flex;align-items:center;justify-content:center;
-                            ">&times;</button>
+                            <button id="push-img-remove" type="button" style="position:absolute;top:6px;right:6px;background:rgba(0,0,0,.7);color:#fff;border:none;width:28px;height:28px;border-radius:50%;cursor:pointer;font-size:16px;">×</button>
                         </div>
                     </div>
                 </div>
-
-                <!-- Action Buttons -->
                 <div class="form-group">
                     <div class="flex items-center justify-between mb-2">
                         <label class="form-label" style="margin:0">Action-Buttons (optional)</label>
                         <button class="btn btn-secondary btn-xs" id="push-toggle-actions" type="button">+ Buttons</button>
                     </div>
                     <div id="push-actions-wrap" style="display:none;">
-                        <div class="text-sm text-muted mb-2">Max. 2 Buttons (Chrome + Android)</div>
                         <div class="flex gap-2 mb-2" style="flex-wrap:wrap;">
                             <input class="form-input" id="push-act1-title" placeholder="Button 1 Text" style="flex:1;min-width:120px">
                             <input class="form-input" id="push-act1-url" placeholder="Button 1 URL" style="flex:1;min-width:120px">
@@ -99,218 +143,256 @@ async function PageAdminPush(_, el) {
                         </div>
                     </div>
                 </div>
-
                 <button class="btn btn-primary btn-block" id="push-send-btn">Senden</button>
                 <div id="push-result" class="mt-3"></div>
             </div>
-        </div>
 
-        <div class="card">
-            <div class="card-header"><h3>Vorlagen</h3></div>
-            <div class="card-body flex flex-col gap-2" id="push-templates">
-                <button class="btn btn-secondary btn-sm push-tpl"
-                    data-title="Neuer Beitrag in der Community"
-                    data-body="Schau jetzt im Feed vorbei \u2014 es gibt einen neuen Post!"
-                    data-act1="Zum Feed" data-act1url="/feed">Neuer Beitrag</button>
-                <button class="btn btn-secondary btn-sm push-tpl"
-                    data-title="Empfehlung der Woche"
-                    data-body="Unsere KI-Experten haben einen heissen Tipp f\u00fcr dich \u2014 jetzt ansehen.">Affiliate-Tipp</button>
-                <button class="btn btn-secondary btn-sm push-tpl"
-                    data-title="Dein Coach hat eine Nachricht"
-                    data-body="Dein KI-Coach hat einen Tipp f\u00fcr dich. Schau mal rein!">Coach-Nachricht</button>
-                <button class="btn btn-secondary btn-sm push-tpl"
-                    data-title="Community-Update"
-                    data-body="Es gibt neue Beitr\u00e4ge in der Community. Schau vorbei!"
-                    data-act1="Zum Feed" data-act1url="/feed">Community-Update</button>
+            <div>
+                <div class="pn-card" style="margin-bottom:14px;">
+                    <div class="pn-card-title">📋 Vorlagen</div>
+                    <div class="flex flex-col gap-2" id="push-templates">
+                        <button class="btn btn-secondary btn-sm push-tpl" data-title="Neuer Beitrag in der Community" data-body="Schau jetzt im Feed vorbei — es gibt einen neuen Post!" data-act1="Zum Feed" data-act1url="/feed">📝 Neuer Beitrag</button>
+                        <button class="btn btn-secondary btn-sm push-tpl" data-title="Empfehlung der Woche" data-body="Unsere KI-Experten haben einen heißen Tipp für dich — jetzt ansehen.">💡 Affiliate-Tipp</button>
+                        <button class="btn btn-secondary btn-sm push-tpl" data-title="Dein Coach hat eine Nachricht" data-body="Dein KI-Coach hat einen Tipp für dich. Schau mal rein!">🎯 Coach-Nachricht</button>
+                        <button class="btn btn-secondary btn-sm push-tpl" data-title="Community-Update" data-body="Es gibt neue Beiträge in der Community. Schau vorbei!" data-act1="Zum Feed" data-act1url="/feed">🔥 Community-Update</button>
+                    </div>
+                </div>
+                <div class="pn-card">
+                    <div class="pn-card-title">💡 Tipps</div>
+                    <div class="pn-tip">Kurze Titel (max. 40 Zeichen) erzielen die höchste CTR.</div>
+                    <div class="pn-tip">Bilder erhöhen die Klickrate um bis zu 56%.</div>
+                    <div class="pn-tip">Nicht mehr als 1–2 Push pro Woche — sonst Abmeldungen.</div>
+                </div>
             </div>
-            <div class="card-header mt-4"><h3>Tipps</h3></div>
-            <div class="card-body text-sm text-muted">
-                <p style="margin-bottom:8px;">Kurze Titel (max. 40 Zeichen) funktionieren am besten.</p>
-                <p style="margin-bottom:8px;">Bilder erh\u00f6hen die Klickrate um bis zu 56% (Chrome/Android).</p>
-                <p style="margin-bottom:8px;">Empfohlene Gr\u00f6\u00dfe: 720\u00d7480px (3:2), JPG oder PNG.</p>
-                <p>Sende nicht mehr als 1\u20132 Push pro Woche um Abmeldungen zu vermeiden.</p>
-            </div>
-        </div>
-    </div>`;
+        </div>`;
 
-    // --- Stats ---
-    try {
-        const stats = await GlPush.stats();
-        document.getElementById('ps-total').textContent = stats.subscribers || 0;
-        document.getElementById('push-stats-badge').textContent = (stats.subscribers || 0) + ' Abonnenten';
-        document.getElementById('push-stats-badge').className = 'badge ' + (stats.subscribers > 0 ? 'badge-success' : 'badge-warning');
-    } catch (e) { document.getElementById('ps-total').textContent = '?'; }
-
-    // --- Zeichen-Counter ---
-    document.getElementById('push-body').addEventListener('input', e => {
-        document.getElementById('push-chars').textContent = e.target.value.length;
-    });
-
-    // --- Helper: show uploaded/generated image ---
-    function showImage(url) {
-        pushImageUrl = url;
-        document.getElementById('push-img-thumb').src = url;
-        document.getElementById('push-img-preview').style.display = 'block';
-        document.getElementById('push-img-upload-area').style.display = 'none';
+        bindSendHandlers();
     }
 
-    function clearImage() {
-        pushImageUrl = '';
-        document.getElementById('push-img-thumb').src = '';
-        document.getElementById('push-img-preview').style.display = 'none';
-        document.getElementById('push-img-upload-area').style.display = 'block';
+    function bindSendHandlers() {
+        document.getElementById('push-body').addEventListener('input', e => {
+            document.getElementById('push-chars').textContent = e.target.value.length;
+        });
+
+        function showImage(url){pushImageUrl=url;document.getElementById('push-img-thumb').src=url;document.getElementById('push-img-preview').style.display='block';document.getElementById('push-img-upload-area').style.display='none';}
+        function clearImage(){pushImageUrl='';document.getElementById('push-img-thumb').src='';document.getElementById('push-img-preview').style.display='none';document.getElementById('push-img-upload-area').style.display='block';}
+
+        const fileInput = document.getElementById('push-img-file');
+        document.getElementById('push-img-btn').addEventListener('click', () => fileInput.click());
+        fileInput.addEventListener('change', async () => {
+            const file = fileInput.files[0]; if (!file) return;
+            if (file.size > 2*1024*1024) { Toast.error('Max. 2 MB'); fileInput.value=''; return; }
+            const btn = document.getElementById('push-img-btn'); btn.disabled = true; btn.textContent = '⏳ Lade...';
+            try {
+                const token = typeof State !== 'undefined' ? State.token : localStorage.getItem('gl_token');
+                const fd = new FormData(); fd.append('file', file); fd.append('purpose', 'push');
+                const res = await fetch('/api/v1/upload/image', { method:'POST', headers:{'Authorization':'Bearer '+token}, body: fd });
+                const json = await res.json();
+                const url = json?.data?.url || json?.url;
+                if (!url) throw new Error(json?.message || 'Upload fehlgeschlagen');
+                showImage(url); Toast.success('Bild hochgeladen');
+            } catch(e){ Toast.error('Upload fehlgeschlagen'); }
+            btn.disabled = false; btn.textContent = '📤 Hochladen'; fileInput.value = '';
+        });
+        document.getElementById('push-img-remove').addEventListener('click', clearImage);
+
+        document.getElementById('push-ai-img-btn').addEventListener('click', async () => {
+            const title = document.getElementById('push-title').value.trim();
+            const body = document.getElementById('push-body').value.trim();
+            if (!title && !body) { Toast.error('Erst Titel oder Nachricht eingeben'); return; }
+            const btn = document.getElementById('push-ai-img-btn'); btn.disabled = true; btn.textContent = '⏳ Generiere...';
+            try {
+                const token = typeof State !== 'undefined' ? State.token : localStorage.getItem('gl_token');
+                const res = await fetch('/api/v1/admin/push/generate-image', {
+                    method:'POST', headers:{'Authorization':'Bearer '+token,'Content-Type':'application/json'},
+                    body: JSON.stringify({title, body})
+                });
+                const json = await res.json();
+                const url = json?.data?.url;
+                if (!url) throw new Error('Fehler');
+                showImage(url); Toast.success('KI-Bild generiert!');
+            } catch(e){ Toast.error('KI-Bild Fehler'); }
+            btn.disabled = false; btn.textContent = '✨ KI-Bild';
+        });
+
+        document.getElementById('push-toggle-actions').addEventListener('click', () => {
+            const w = document.getElementById('push-actions-wrap');
+            const btn = document.getElementById('push-toggle-actions');
+            const open = w.style.display === 'none';
+            w.style.display = open ? 'block' : 'none';
+            btn.textContent = open ? '− Buttons' : '+ Buttons';
+        });
+
+        document.getElementById('push-templates').addEventListener('click', e => {
+            const btn = e.target.closest('.push-tpl'); if (!btn) return;
+            document.getElementById('push-title').value = btn.dataset.title || '';
+            document.getElementById('push-body').value = btn.dataset.body || '';
+            document.getElementById('push-chars').textContent = (btn.dataset.body || '').length;
+            if (btn.dataset.act1) {
+                document.getElementById('push-act1-title').value = btn.dataset.act1 || '';
+                document.getElementById('push-act1-url').value = btn.dataset.act1url || '';
+                document.getElementById('push-actions-wrap').style.display = 'block';
+                document.getElementById('push-toggle-actions').textContent = '− Buttons';
+            }
+        });
+
+        function buildPayload() {
+            const p = {
+                title: document.getElementById('push-title').value.trim(),
+                body: document.getElementById('push-body').value.trim(),
+                url: document.getElementById('push-url').value.trim() || '/',
+            };
+            if (pushImageUrl) p.image = pushImageUrl;
+            const a1t = document.getElementById('push-act1-title').value.trim();
+            const a1u = document.getElementById('push-act1-url').value.trim();
+            const a2t = document.getElementById('push-act2-title').value.trim();
+            const a2u = document.getElementById('push-act2-url').value.trim();
+            const acts=[], aurls={};
+            if (a1t){acts.push({action:'act1',title:a1t}); if(a1u)aurls.act1=a1u;}
+            if (a2t){acts.push({action:'act2',title:a2t}); if(a2u)aurls.act2=a2u;}
+            if (acts.length){p.actions=acts; p.actionUrls=aurls;}
+            return p;
+        }
+
+        document.getElementById('push-send-btn').addEventListener('click', async () => {
+            const payload = buildPayload();
+            const target = document.getElementById('push-target').value;
+            const resultEl = document.getElementById('push-result');
+            if (!payload.title || !payload.body) { Toast.error('Titel und Nachricht sind Pflicht'); return; }
+            const btn = document.getElementById('push-send-btn'); btn.disabled = true; btn.textContent = '⏳ Wird gesendet...';
+            try {
+                let result;
+                if (target === 'self') result = await GlPush.testPush(payload);
+                else { if (!confirm('Push an ALLE Abonnenten senden?')){btn.disabled=false;btn.textContent='Senden';return;} result = await GlPush.broadcast(payload); }
+                resultEl.style.display = 'block';
+                if (result.sent > 0) {
+                    resultEl.innerHTML = `<div class="pn-tip" style="border-left-color:#22c55e;background:rgba(34,197,94,.08);">✓ ${result.sent} Push gesendet${result.failed?', '+result.failed+' fehlgeschlagen':''}</div>`;
+                    Toast.success(result.sent + ' Push gesendet!');
+                } else {
+                    resultEl.innerHTML = `<div class="pn-tip" style="border-left-color:#f59e0b;background:rgba(245,158,11,.08);">${result.failed?result.failed+' fehlgeschlagen':'Keine Abonnenten'}</div>`;
+                    Toast.error('Keine Push gesendet');
+                }
+            } catch(e){ Toast.error('Fehler beim Senden'); }
+            btn.disabled = false; btn.textContent = 'Senden';
+        });
     }
 
-    // --- Bild-Upload ---
-    const fileInput = document.getElementById('push-img-file');
-    document.getElementById('push-img-btn').addEventListener('click', () => fileInput.click());
-
-    fileInput.addEventListener('change', async () => {
-        const file = fileInput.files[0];
-        if (!file) return;
-        if (file.size > 2 * 1024 * 1024) { Toast.error('Max. 2 MB'); fileInput.value = ''; return; }
-
-        const btn = document.getElementById('push-img-btn');
-        btn.disabled = true;
-        btn.innerHTML = '<span class="spinner-sm"></span> Hochladen...';
-
+    async function loadAnalytics() {
+        const target = document.getElementById('pn-tab-analytics');
+        target.innerHTML = `<div class="pn-empty">⏳ Lade Analytics...</div>`;
         try {
             const token = typeof State !== 'undefined' ? State.token : localStorage.getItem('gl_token');
-            const fd = new FormData();
-            fd.append('file', file);
-            fd.append('purpose', 'push');
-            const res = await fetch('/api/v1/upload/image', {
-                method: 'POST', headers: { 'Authorization': 'Bearer ' + token }, body: fd
-            });
+            const res = await fetch('/api/v1/admin/push/analytics', { headers:{'Authorization':'Bearer '+token} });
             const json = await res.json();
-            const url = json?.data?.url || json?.url;
-            if (!url) throw new Error(json?.message || 'Upload fehlgeschlagen');
-            showImage(url);
-            Toast.success('Bild hochgeladen');
-        } catch (e) {
-            Toast.error('Upload fehlgeschlagen: ' + e.message);
-        }
-        btn.disabled = false;
-        btn.innerHTML = '<svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg> Bild hochladen';
-        fileInput.value = '';
-    });
-
-    document.getElementById('push-img-remove').addEventListener('click', clearImage);
-
-    // --- KI-Bild generieren ---
-    document.getElementById('push-ai-img-btn').addEventListener('click', async () => {
-        const title = document.getElementById('push-title').value.trim();
-        const body  = document.getElementById('push-body').value.trim();
-
-        if (!title && !body) {
-            Toast.error('Bitte zuerst Titel oder Nachricht eingeben');
-            return;
-        }
-
-        const btn = document.getElementById('push-ai-img-btn');
-        btn.disabled = true;
-        btn.innerHTML = '<span class="spinner-sm"></span> Generiere...';
-
-        try {
-            const token = typeof State !== 'undefined' ? State.token : localStorage.getItem('gl_token');
-            const res = await fetch('/api/v1/admin/push/generate-image', {
-                method: 'POST',
-                headers: {
-                    'Authorization': 'Bearer ' + token,
-                    'Content-Type': 'application/json'
-                },
-                body: JSON.stringify({ title, body })
-            });
-            const json = await res.json();
-            const url = json?.data?.url;
-            if (!url) throw new Error(json?.error || json?.message || 'Generierung fehlgeschlagen');
-            showImage(url);
-            Toast.success('KI-Bild generiert!');
-        } catch (e) {
-            Toast.error(e.message || 'KI-Bild Fehler');
-        }
-
-        btn.disabled = false;
-        btn.innerHTML = '<svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg> KI-Bild generieren';
-    });
-
-    // --- Action-Buttons Toggle ---
-    document.getElementById('push-toggle-actions').addEventListener('click', () => {
-        const w = document.getElementById('push-actions-wrap');
-        const btn = document.getElementById('push-toggle-actions');
-        const open = w.style.display === 'none';
-        w.style.display = open ? 'block' : 'none';
-        btn.textContent = open ? '\u2212 Buttons' : '+ Buttons';
-    });
-
-    // --- Vorlagen ---
-    document.getElementById('push-templates').addEventListener('click', e => {
-        const btn = e.target.closest('.push-tpl');
-        if (!btn) return;
-        document.getElementById('push-title').value = btn.dataset.title || '';
-        document.getElementById('push-body').value = btn.dataset.body || '';
-        document.getElementById('push-chars').textContent = (btn.dataset.body || '').length;
-        if (btn.dataset.act1) {
-            document.getElementById('push-act1-title').value = btn.dataset.act1 || '';
-            document.getElementById('push-act1-url').value = btn.dataset.act1url || '';
-            document.getElementById('push-actions-wrap').style.display = 'block';
-            document.getElementById('push-toggle-actions').textContent = '\u2212 Buttons';
-        }
-    });
-
-    // --- Payload ---
-    function buildPayload() {
-        const payload = {
-            title: document.getElementById('push-title').value.trim(),
-            body:  document.getElementById('push-body').value.trim(),
-            url:   document.getElementById('push-url').value.trim() || '/',
-        };
-        if (pushImageUrl) payload.image = pushImageUrl;
-
-        const act1t = document.getElementById('push-act1-title').value.trim();
-        const act1u = document.getElementById('push-act1-url').value.trim();
-        const act2t = document.getElementById('push-act2-title').value.trim();
-        const act2u = document.getElementById('push-act2-url').value.trim();
-        const actions = [], actionUrls = {};
-        if (act1t) { actions.push({ action: 'act1', title: act1t }); if (act1u) actionUrls.act1 = act1u; }
-        if (act2t) { actions.push({ action: 'act2', title: act2t }); if (act2u) actionUrls.act2 = act2u; }
-        if (actions.length) { payload.actions = actions; payload.actionUrls = actionUrls; }
-        return payload;
+            const d = json?.data || json;
+            if (!d || !d.totals) { target.innerHTML = `<div class="pn-empty">Keine Daten</div>`; return; }
+            renderAnalytics(d);
+        } catch(e){ target.innerHTML = `<div class="pn-empty">Fehler beim Laden</div>`; }
     }
 
-    // --- Senden ---
-    document.getElementById('push-send-btn').addEventListener('click', async () => {
-        const payload = buildPayload();
-        const target = document.getElementById('push-target').value;
-        const resultEl = document.getElementById('push-result');
+    function renderAnalytics(d) {
+        const t = d.totals;
+        const ctrCls = t.ctr >= 10 ? 'good' : (t.ctr >= 3 ? 'mid' : 'low');
+        const tips = buildTips(d);
+        const trendMax = Math.max(1, ...(d.trend||[]).map(r => +r.sent || 0));
+        const trendBars = (d.trend||[]).map(r => {
+            const h = Math.max(3, Math.round((+r.sent||0) / trendMax * 50));
+            return `<div class="pn-bar" style="height:${h}px" title="${r.d}: ${r.sent} gesendet, ${r.clicked} geklickt"></div>`;
+        }).join('');
 
-        if (!payload.title || !payload.body) { Toast.error('Titel und Nachricht sind Pflichtfelder'); return; }
+        document.getElementById('pn-tab-analytics').innerHTML = `
+        <div class="pn-kpi-grid">
+            <div class="pn-kpi" style="--c1:#3b82f6;--c2:#06b6d4;">
+                <div class="pn-kpi-label">📤 Gesendet (gesamt)</div>
+                <div class="pn-kpi-val">${t.sent.toLocaleString('de-DE')}</div>
+                <div class="pn-kpi-sub">${t.campaigns} Kampagnen · ${t.sent_7d} in 7T</div>
+            </div>
+            <div class="pn-kpi" style="--c1:#22c55e;--c2:#16a34a;">
+                <div class="pn-kpi-label">📬 Empfangen</div>
+                <div class="pn-kpi-val">${t.delivered.toLocaleString('de-DE')}</div>
+                <div class="pn-kpi-sub">${t.delivery_rate}% Zustellrate</div>
+            </div>
+            <div class="pn-kpi" style="--c1:#8b5cf6;--c2:#6366f1;">
+                <div class="pn-kpi-label">👆 Geklickt</div>
+                <div class="pn-kpi-val">${t.clicked.toLocaleString('de-DE')}</div>
+                <div class="pn-kpi-sub">${t.clicked_7d} in 7T</div>
+            </div>
+            <div class="pn-kpi" style="--c1:#f59e0b;--c2:#ef4444;">
+                <div class="pn-kpi-label">📈 CTR</div>
+                <div class="pn-kpi-val">${t.ctr}%</div>
+                <div class="pn-kpi-sub">${d.subscribers} Abonnenten</div>
+            </div>
+        </div>
 
-        const btn = document.getElementById('push-send-btn');
-        btn.disabled = true;
-        btn.innerHTML = '<span class="spinner-sm"></span> Wird gesendet...';
+        ${trendBars ? `<div class="pn-card" style="margin-bottom:14px;"><div class="pn-card-title">📉 Trend (14 Tage)</div><div class="pn-trend">${trendBars}</div></div>` : ''}
 
-        try {
-            let result;
-            if (target === 'self') {
-                result = await GlPush.testPush(payload);
-            } else {
-                if (!confirm('Push an ALLE Abonnenten senden?')) { btn.disabled = false; btn.textContent = 'Senden'; return; }
-                result = await GlPush.broadcast(payload);
-            }
+        <div class="pn-grid2">
+            <div class="pn-card">
+                <div class="pn-card-title">🕐 Letzte Push-Nachrichten</div>
+                <div class="pn-list">${renderRecent(d.recent)}</div>
+            </div>
+            <div class="pn-card">
+                <div class="pn-card-title">🏆 Beste Performer</div>
+                <div class="pn-list">${renderTop(d.top)}</div>
+            </div>
+        </div>
 
-            resultEl.style.display = 'block';
-            if (result.sent > 0) {
-                resultEl.innerHTML = `<div class="card" style="border-left:4px solid #22c55e;"><div class="card-body text-sm">${result.sent} Push gesendet${result.failed ? ', ' + result.failed + ' fehlgeschlagen' : ''}</div></div>`;
-                Toast.success(result.sent + ' Push gesendet!');
-            } else {
-                resultEl.innerHTML = `<div class="card" style="border-left:4px solid #f59e0b;"><div class="card-body text-sm">Keine Nachrichten gesendet. ${result.failed ? result.failed + ' fehlgeschlagen.' : 'Keine Abonnenten.'}</div></div>`;
-                Toast.error('Keine Push gesendet');
-            }
-        } catch (e) { Toast.error('Fehler beim Senden'); }
+        <div class="pn-card" style="margin-top:14px;">
+            <div class="pn-card-title">💡 Vorschläge</div>
+            ${tips.map(x => `<div class="pn-tip" style="border-left-color:${x.c};background:${x.bg};">${x.t}</div>`).join('')}
+        </div>`;
+    }
 
-        btn.disabled = false; btn.textContent = 'Senden';
-    });
+    function renderRecent(rows) {
+        if (!rows || !rows.length) return `<div class="pn-empty">Noch keine Push gesendet</div>`;
+        return rows.slice(0, 8).map(r => {
+            const ctr = r.sent_count > 0 ? Math.round(r.clicked_count*1000/r.sent_count)/10 : 0;
+            const ctrCls = ctr >= 10 ? 'good' : (ctr >= 3 ? 'mid' : 'low');
+            const date = new Date(r.created_at).toLocaleString('de-DE',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
+            return `<div class="pn-item">
+                <div class="pn-item-l">
+                    <div class="pn-item-title">${escapeHtml(r.title)}</div>
+                    <div class="pn-item-body">${escapeHtml((r.body||'').substring(0,80))}</div>
+                    <div class="pn-item-meta">${date} · ${r.target_type==='self'?'Test':'Broadcast'}</div>
+                </div>
+                <div class="pn-item-r">
+                    <div class="pn-stat">${r.sent_count}/${r.clicked_count}</div>
+                    <span class="pn-ctr ${ctrCls}">${ctr}%</span>
+                </div>
+            </div>`;
+        }).join('');
+    }
+
+    function renderTop(rows) {
+        if (!rows || !rows.length) return `<div class="pn-empty">Noch keine Daten</div>`;
+        return rows.map((r,i) => {
+            const ctr = r.ctr || 0;
+            const ctrCls = ctr >= 10 ? 'good' : (ctr >= 3 ? 'mid' : 'low');
+            const medal = ['🥇','🥈','🥉','4️⃣','5️⃣'][i] || '•';
+            return `<div class="pn-item">
+                <div class="pn-item-l">
+                    <div class="pn-item-title">${medal} ${escapeHtml(r.title)}</div>
+                    <div class="pn-item-meta">${r.sent_count} gesendet · ${r.clicked_count} geklickt</div>
+                </div>
+                <div class="pn-item-r"><span class="pn-ctr ${ctrCls}">${ctr}%</span></div>
+            </div>`;
+        }).join('');
+    }
+
+    function buildTips(d) {
+        const tips = [];
+        const t = d.totals;
+        if (d.subscribers < 10) tips.push({c:'#f59e0b',bg:'rgba(245,158,11,.08)',t:'⚠️ Du hast nur '+d.subscribers+' Abonnenten. Aktiviere Push prominenter im Feed, um mehr zu gewinnen.'});
+        if (t.campaigns === 0) tips.push({c:'#6366f1',bg:'rgba(99,102,241,.08)',t:'🚀 Sende deine erste Push-Kampagne! Nutze eine Vorlage für den Schnellstart.'});
+        if (t.ctr > 0 && t.ctr < 3) tips.push({c:'#ef4444',bg:'rgba(239,68,68,.08)',t:'📉 CTR unter 3% — kürzere Titel, klare Call-to-Actions und Bilder testen.'});
+        if (t.ctr >= 10) tips.push({c:'#22c55e',bg:'rgba(34,197,94,.08)',t:'🎯 Top CTR von '+t.ctr+'%! Wiederhole erfolgreiche Muster aus den Best Performern.'});
+        if (t.sent_7d > 14) tips.push({c:'#f59e0b',bg:'rgba(245,158,11,.08)',t:'⏰ '+t.sent_7d+' Push in 7 Tagen — möglicherweise zu häufig. Risiko: Abmeldungen steigen.'});
+        if (t.failed > t.sent * 0.1 && t.sent > 0) tips.push({c:'#ef4444',bg:'rgba(239,68,68,.08)',t:'⚠️ Hohe Fehlerrate — viele Abonnements könnten abgelaufen sein. Prüfe Push-Subscriptions.'});
+        if (!tips.length) tips.push({c:'#22c55e',bg:'rgba(34,197,94,.08)',t:'✓ Alles im grünen Bereich! Weiter so.'});
+        return tips;
+    }
+
+    function escapeHtml(s) { return String(s||'').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 }
 
 Router.add('/admin/push', PageAdminPush, { auth: true, admin: true });
