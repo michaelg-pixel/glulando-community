@@ -1,125 +1,119 @@
 /* ═══════════════════════════════════════════════════
-   sidebar-light-unified.css v1.0 (01.05.2026)
-   Mobile-Sidebar visuell synchron zur Desktop-Icon-Rail.
-   Macht .sidebar auf Mobile (<=768px) weiß — exakt gleiche
-   Farbpalette wie #admin-rail (admin-layout-rail.js).
-   Ueberschreibt alle dunklen Defaults / Dark-Mode-Reste.
-   App.css und admin-mobile-sidebar-sync.js bleiben unberuehrt.
+   sidebar-light-unified.css v1.1 (01.05.2026)
+   v1.1: BULLETPROOF — ueberbietet body.dark + admin-light;
+         hidet ai-footer-link-floating ("KI-Hinweis") fuer
+         Admin/SuperAdmin (kein Disclaimer-Pill noetig).
+   v1.0: Mobile-Sidebar visuell synchron zur Desktop-Icon-Rail.
    ═══════════════════════════════════════════════════ */
 
 @media (max-width: 768px) {
 
-    /* ─── Sidebar Container — weiß, hell ─────────────── */
-    body .sidebar,
-    body.dark .sidebar,
-    body.admin-light .sidebar {
+    /* ─── Sidebar Container — weiß, hell, BULLETPROOF ── */
+    /* html-Praefix erhoeht Spezifizitaet ueber alle anderen Regeln */
+    html body .sidebar,
+    html body.dark .sidebar,
+    html body.admin-light .sidebar,
+    html body.gl-dash .sidebar,
+    html body.sa-active .sidebar {
         background: #ffffff !important;
+        background-color: #ffffff !important;
         color: #1e293b !important;
         border-right: 1px solid #e2e8f0;
-        box-shadow: none;
     }
-    body .sidebar.open,
-    body.admin-light .sidebar.open {
+    html body .sidebar.open {
         box-shadow: 4px 0 24px rgba(15,23,42,.18) !important;
     }
 
     /* ─── Logo-Block ─────────────────────────────────── */
-    body .sidebar-logo {
+    html body .sidebar-logo {
         background: #ffffff !important;
         color: #1e293b !important;
         border-bottom: 1px solid #e2e8f0 !important;
     }
-    body .sidebar-logo span {
+    html body .sidebar-logo span {
         color: #1E40AF !important;
     }
 
     /* ─── Section-Header ─────────────────────────────── */
-    body .sidebar-section {
+    html body .sidebar-section {
         color: #94a3b8 !important;
-    }
-    body .sidebar-section .icon {
-        opacity: .6;
-    }
-
-    /* ─── Nav-Links ──────────────────────────────────── */
-    body .sidebar-nav a {
-        color: #475569 !important;
-        border-left-color: transparent !important;
         background: transparent !important;
     }
-    body .sidebar-nav a:hover {
+    html body .sidebar-section .icon { opacity: .6; }
+
+    /* ─── Standard-Nav (.sidebar-nav <a>) ────────────── */
+    html body .sidebar-nav {
+        background: #ffffff !important;
+    }
+    html body .sidebar-nav a {
+        color: #475569 !important;
+        background: transparent !important;
+        border-left-color: transparent !important;
+    }
+    html body .sidebar-nav a:hover {
         background: #f1f5f9 !important;
         color: #1e293b !important;
     }
-    body .sidebar-nav a.active {
+    html body .sidebar-nav a.active {
         background: rgba(0,168,132,.08) !important;
         color: #00a884 !important;
         border-left-color: #00a884 !important;
         font-weight: 600;
     }
-    body .sidebar-nav a .icon {
-        opacity: .6;
-    }
-    body .sidebar-nav a.active .icon {
-        opacity: 1;
-    }
+    html body .sidebar-nav a .icon { opacity: .6; }
+    html body .sidebar-nav a.active .icon { opacity: 1; }
 
-    /* ─── Scrollbar (Webkit) ─────────────────────────── */
-    body .sidebar-nav { scrollbar-color: #cbd5e1 transparent; }
-    body .sidebar-nav::-webkit-scrollbar-thumb {
+    /* ─── Scrollbar ──────────────────────────────────── */
+    html body .sidebar-nav::-webkit-scrollbar-thumb {
         background: #cbd5e1 !important;
-    }
-    body .sidebar-nav::-webkit-scrollbar-thumb:hover {
-        background: #94a3b8 !important;
     }
 
     /* ─── Footer (Profil / Logout) ───────────────────── */
-    body .sidebar-footer {
+    html body .sidebar-footer {
         background: #ffffff !important;
         border-top: 1px solid #e2e8f0 !important;
         color: #475569 !important;
     }
-    body .sidebar-footer .text-muted,
-    body .sidebar-footer .text-sm {
-        color: #64748b !important;
-    }
-    body .sidebar-footer a,
-    body .sidebar-footer button {
-        color: #475569 !important;
-    }
-    body .sidebar-footer .badge {
-        color: #ffffff !important;
-    }
-    body .sidebar-footer .avatar {
+    html body .sidebar-footer .text-muted,
+    html body .sidebar-footer .text-sm { color: #64748b !important; }
+    html body .sidebar-footer a,
+    html body .sidebar-footer button { color: #475569 !important; }
+    html body .sidebar-footer .badge { color: #ffffff !important; }
+    html body .sidebar-footer .avatar {
         background: #e2e8f0 !important;
         color: #1E40AF !important;
     }
 
     /* ─── Close-Button ───────────────────────────────── */
-    body .sidebar-close {
+    html body .sidebar-close {
         background: #f1f5f9 !important;
         color: #64748b !important;
     }
-    body .sidebar-close:active {
-        background: #e2e8f0 !important;
-    }
 
-    /* ─── Custom #ams-nav (admin-mobile-sidebar-sync.js)
-         erbt automatisch das helle Theme — sichern dass
-         es auch mit standard .sidebar-nav harmonisch aussieht ── */
-    body #ams-nav {
-        background: #ffffff !important;
-    }
-    body .ams-i {
-        color: #475569 !important;
-    }
-    body .ams-i:active,
-    body .ams-i:hover {
-        background: #f1f5f9 !important;
-    }
-    body .ams-i.on {
+    /* ─── Custom #ams-nav (admin-mobile-sidebar-sync) ── */
+    html body #ams-nav { background: #ffffff !important; }
+    html body .ams-i { color: #475569 !important; }
+    html body .ams-i:active,
+    html body .ams-i:hover { background: #f1f5f9 !important; }
+    html body .ams-i.on {
         background: rgba(0,168,132,.08) !important;
         color: #00a884 !important;
         border-left-color: #00a884 !important;
     }
+
+    /* ─── KI-Hinweis-Pill verstecken auf Admin/Lite ──── */
+    /* Disclaimer-Pill ist fuer End-Member gedacht, nicht
+       fuer Tenant-Admins. Stoert auf Mobile die Sidebar. */
+    body.admin-light .ai-footer-link-floating,
+    body.ah-active .ai-footer-link-floating,
+    body.sa-active .ai-footer-link-floating,
+    body.gl-dash .ai-footer-link-floating {
+        display: none !important;
+    }
+}
+
+/* ─── KI-Hinweis-Pill auch auf Desktop fuer Admin weg ── */
+body.admin-light .ai-footer-link-floating,
+body.sa-active .ai-footer-link-floating {
+    display: none !important;
 }
