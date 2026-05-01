@@ -1,7 +1,7 @@
 /**
- * glulando — Admin Push Notifications UI v2.0 (Lite)
+ * glulando — Admin Push Notifications UI v2.1 (Lite)
+ * v2.1: Fix Light-Theme — CSS-Fallbacks auf Hell (Plattform ist Light-Mode)
  * v2.0: Tabs Senden/Analytics + KPI-Cards + Recent + Top + Vorschlaege
- * v1.2: Vorlagen Lite-tauglich
  * Route: /admin/push
  */
 
@@ -14,33 +14,33 @@ async function PageAdminPush(_, el) {
     <style>
       .pn-wrap{max-width:1100px;margin:0 auto;}
       .pn-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px;}
-      .pn-tabs{display:flex;gap:6px;background:var(--bg-2,#0f1115);padding:4px;border-radius:10px;border:1px solid var(--border,#222);}
-      .pn-tab{flex:1;min-width:120px;padding:9px 14px;border-radius:7px;font-size:14px;font-weight:600;color:var(--muted,#9aa);cursor:pointer;text-align:center;transition:.15s;border:none;background:transparent;}
+      .pn-tabs{display:flex;gap:6px;background:#f3f4f6;padding:4px;border-radius:10px;border:1px solid #e5e7eb;}
+      .pn-tab{flex:1;min-width:120px;padding:9px 14px;border-radius:7px;font-size:14px;font-weight:600;color:#6b7280;cursor:pointer;text-align:center;transition:.15s;border:none;background:transparent;}
       .pn-tab.active{background:linear-gradient(135deg,#6366f1,#8b5cf6);color:#fff;box-shadow:0 2px 8px rgba(99,102,241,.3);}
       .pn-kpi-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:18px;}
-      .pn-kpi{background:var(--card-bg,#14171d);border:1px solid var(--border,#222);border-radius:12px;padding:14px 16px;position:relative;overflow:hidden;}
+      .pn-kpi{background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:14px 16px;position:relative;overflow:hidden;box-shadow:0 1px 2px rgba(0,0,0,.03);}
       .pn-kpi::before{content:'';position:absolute;top:0;left:0;right:0;height:3px;background:linear-gradient(90deg,var(--c1,#6366f1),var(--c2,#8b5cf6));}
-      .pn-kpi-label{font-size:12px;color:var(--muted,#9aa);text-transform:uppercase;letter-spacing:.5px;margin-bottom:6px;}
-      .pn-kpi-val{font-size:26px;font-weight:700;color:var(--text,#fff);line-height:1;}
-      .pn-kpi-sub{font-size:12px;color:var(--muted,#9aa);margin-top:4px;}
+      .pn-kpi-label{font-size:12px;color:#6b7280;text-transform:uppercase;letter-spacing:.5px;margin-bottom:6px;}
+      .pn-kpi-val{font-size:26px;font-weight:700;color:#111;line-height:1;}
+      .pn-kpi-sub{font-size:12px;color:#6b7280;margin-top:4px;}
       .pn-grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px;}
       @media(max-width:880px){.pn-grid2{grid-template-columns:1fr;}}
-      .pn-card{background:var(--card-bg,#14171d);border:1px solid var(--border,#222);border-radius:12px;padding:14px;}
-      .pn-card-title{font-size:15px;font-weight:600;margin:0 0 10px;display:flex;align-items:center;gap:8px;}
+      .pn-card{background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:14px;box-shadow:0 1px 2px rgba(0,0,0,.03);}
+      .pn-card-title{font-size:15px;font-weight:600;margin:0 0 10px;display:flex;align-items:center;gap:8px;color:#111;}
       .pn-list{display:flex;flex-direction:column;gap:8px;}
-      .pn-item{padding:10px 12px;border-radius:9px;background:var(--bg-2,#0f1115);border:1px solid transparent;display:flex;justify-content:space-between;gap:10px;align-items:flex-start;}
+      .pn-item{padding:10px 12px;border-radius:9px;background:#f9fafb;border:1px solid #f3f4f6;display:flex;justify-content:space-between;gap:10px;align-items:flex-start;}
       .pn-item-l{flex:1;min-width:0;}
-      .pn-item-title{font-size:13px;font-weight:600;color:var(--text,#fff);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
-      .pn-item-body{font-size:12px;color:var(--muted,#9aa);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px;}
-      .pn-item-meta{font-size:11px;color:var(--muted,#9aa);margin-top:4px;}
+      .pn-item-title{font-size:13px;font-weight:600;color:#111;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+      .pn-item-body{font-size:12px;color:#6b7280;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px;}
+      .pn-item-meta{font-size:11px;color:#9ca3af;margin-top:4px;}
       .pn-item-r{text-align:right;font-size:12px;flex-shrink:0;}
-      .pn-stat{font-weight:700;color:var(--text,#fff);}
+      .pn-stat{font-weight:700;color:#111;}
       .pn-ctr{display:inline-block;padding:2px 7px;border-radius:6px;font-size:11px;font-weight:600;}
-      .pn-ctr.good{background:rgba(34,197,94,.15);color:#22c55e;}
-      .pn-ctr.mid{background:rgba(245,158,11,.15);color:#f59e0b;}
-      .pn-ctr.low{background:rgba(148,163,184,.15);color:#94a3b8;}
-      .pn-empty{padding:30px 14px;text-align:center;color:var(--muted,#9aa);font-size:13px;}
-      .pn-tip{padding:10px 12px;border-radius:9px;background:rgba(99,102,241,.08);border-left:3px solid #6366f1;font-size:12px;color:var(--text,#fff);line-height:1.5;}
+      .pn-ctr.good{background:rgba(34,197,94,.15);color:#16a34a;}
+      .pn-ctr.mid{background:rgba(245,158,11,.15);color:#d97706;}
+      .pn-ctr.low{background:rgba(148,163,184,.15);color:#64748b;}
+      .pn-empty{padding:30px 14px;text-align:center;color:#9ca3af;font-size:13px;}
+      .pn-tip{padding:10px 12px;border-radius:9px;background:rgba(99,102,241,.08);border-left:3px solid #6366f1;font-size:12px;color:#1f2937;line-height:1.5;}
       .pn-tip + .pn-tip{margin-top:8px;}
       .pn-trend{display:flex;gap:3px;align-items:flex-end;height:50px;margin-top:8px;}
       .pn-bar{flex:1;background:linear-gradient(180deg,#8b5cf6,#6366f1);border-radius:3px 3px 0 0;min-height:3px;}
@@ -64,7 +64,6 @@ async function PageAdminPush(_, el) {
     renderSendTab();
     loadSubsBadge();
 
-    // Tab-Handler
     el.querySelectorAll('.pn-tab').forEach(t => t.addEventListener('click', () => {
         activeTab = t.dataset.tab;
         el.querySelectorAll('.pn-tab').forEach(x => x.classList.toggle('active', x.dataset.tab === activeTab));
@@ -121,7 +120,7 @@ async function PageAdminPush(_, el) {
                         <div class="text-sm text-muted mt-1">JPG/PNG/WebP, ideal 720×480, max 2 MB.</div>
                     </div>
                     <div id="push-img-preview" style="display:none;margin-top:8px;">
-                        <div style="position:relative;display:inline-block;max-width:280px;border-radius:8px;overflow:hidden;border:1px solid var(--border,#333);">
+                        <div style="position:relative;display:inline-block;max-width:280px;border-radius:8px;overflow:hidden;border:1px solid #e5e7eb;">
                             <img id="push-img-thumb" src="" style="width:100%;display:block;" alt="Push-Bild">
                             <button id="push-img-remove" type="button" style="position:absolute;top:6px;right:6px;background:rgba(0,0,0,.7);color:#fff;border:none;width:28px;height:28px;border-radius:50%;cursor:pointer;font-size:16px;">×</button>
                         </div>
@@ -292,7 +291,6 @@ async function PageAdminPush(_, el) {
 
     function renderAnalytics(d) {
         const t = d.totals;
-        const ctrCls = t.ctr >= 10 ? 'good' : (t.ctr >= 3 ? 'mid' : 'low');
         const tips = buildTips(d);
         const trendMax = Math.max(1, ...(d.trend||[]).map(r => +r.sent || 0));
         const trendBars = (d.trend||[]).map(r => {
