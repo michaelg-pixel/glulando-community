@@ -1,5 +1,6 @@
 /**
- * admin-layout-rail.js v3.4 (LITE)
+ * admin-layout-rail.js v3.5 (LITE)
+ * v3.5 01.05.2026: + Push-Nachrichten Icon (Bell) nach Auto-Post-Kalender
  * v3.4 01.05.2026: KI-Experten-NAV-Eintrag entfernt (redundant — wird in /admin/community-autopost verwaltet)
  * v3.3 30.04.2026: + NAV "Affiliate-Produkte" (LITE Phase 3.1)
  * v3.2: NAV "Affiliate" raus - kein Referral-Programm in Lite.
@@ -14,12 +15,14 @@ var SVG_COMMUNITY='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" st
 var SVG_LEGAL='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 2L4 6v6c0 5 3.5 9.5 8 10 4.5-.5 8-5 8-10V6l-8-4z"/><path d="M9 12l2 2 4-4"/></svg>';
 var SVG_CALENDAR='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>';
 var SVG_SHOP='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 3h2l2.4 12.3a2 2 0 002 1.7h9.7a2 2 0 002-1.6L23 8H6"/><circle cx="9" cy="20" r="1.5"/><circle cx="18" cy="20" r="1.5"/></svg>';
+var SVG_BELL='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 00-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 01-3.46 0"/></svg>';
 
-// === LITE-NAV (9 Eintraege - KI-Experten raus, ist in AutoPost integriert) ===
+// === LITE-NAV (10 Eintraege - Push-Nachrichten ergaenzt) ===
 var NAV=[
  {p:'/admin/home',i:'home',l:'Home'},
  {p:'/dashboard',i:'_community',l:'Community'},
  {p:'/admin/community-calendar',i:'_calendar',l:'Auto-Post-Kalender'},
+ {p:'/admin/push',i:'_bell',l:'Push-Nachrichten'},
  {p:'/admin/affiliate-products',i:'_shop',l:'Affiliate-Produkte'},
  {p:'/admin/branding',i:'_pal',l:'Branding'},
  {p:'/admin/members',i:'users',l:'Members'},
@@ -34,6 +37,7 @@ function ico(k){
  if(k==='_legal')return SVG_LEGAL;
  if(k==='_calendar')return SVG_CALENDAR;
  if(k==='_shop')return SVG_SHOP;
+ if(k==='_bell')return SVG_BELL;
  return(typeof Icons!=='undefined'&&Icons[k])||'';
 }
 function isA(){var p=location.pathname;return p==='/admin'||p.startsWith('/admin/')||p==='/dashboard'||p.startsWith('/posts/');}
@@ -102,9 +106,9 @@ function injectRail(){
  if(!State.user || (State.user.role !== 'admin' && State.user.role !== 'superadmin')) return;
  forceLight();injectCSS();
  var existing = document.getElementById('admin-rail');
- if(existing && existing.getAttribute('data-lite-v') === '34'){updateActive();return;}
+ if(existing && existing.getAttribute('data-lite-v') === '35'){updateActive();return;}
  if(existing) existing.remove();
- var rail=document.createElement('div');rail.id='admin-rail';rail.setAttribute('data-lite-v','34');
+ var rail=document.createElement('div');rail.id='admin-rail';rail.setAttribute('data-lite-v','35');
  var top='<div class="ar-top">'+NAV.map(function(n){
   return '<button class="ar-btn" data-path="'+n.p+'" title="'+n.l+'"><span class="icon">'+ico(n.i)+'</span></button>';
  }).join('')+'</div>';
@@ -161,5 +165,5 @@ var poll=setInterval(function(){
 
 window.AdminRail = { inject: injectRail, remove: removeRail, update: updateActive };
 
-console.log('[AdminRail] v3.4 LITE — KI-Experten Icon entfernt');
+console.log('[AdminRail] v3.5 LITE — Push-Nachrichten Icon ergaenzt');
 })();
