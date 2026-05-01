@@ -39,13 +39,6 @@ $launchDate = '2026-06-04T20:00:00+02:00';
           <div style="position:absolute;top:12px;right:12px;background:rgba(15,15,15,.85);color:#fff;padding:4px 10px;border-radius:6px;font-size:11px;font-weight:700;letter-spacing:.5px;text-transform:uppercase">Bald verfügbar</div>
         </div>
       </div>
-
-      <div data-reveal data-reveal-delay="4" style="display:flex;gap:12px;justify-content:center;margin-top:32px;flex-wrap:wrap">
-        <a href="https://community.glulando.de/register" class="btn btn-primary">🚀 Kostenlos in die Insider-Community →</a>
-      </div>
-      <div data-reveal data-reveal-delay="4" class="hero-trust">
-        <span>✓ Keine Kreditkarte</span><span>✓ Sofort drin</span><span>✓ Live beim Launch dabei</span>
-      </div>
     </div>
 
     <!-- HERO MOCKUP — Admin Dashboard Replica -->
@@ -56,11 +49,7 @@ $launchDate = '2026-06-04T20:00:00+02:00';
 
       .hero-sec{padding:80px 0 40px;position:relative}
       .countdown-box{margin:36px auto 0;max-width:480px;background:#fff;border:1px solid var(--gold);border-radius:14px;padding:18px 20px;box-shadow:0 8px 24px -8px rgba(232,201,122,.5)}
-      .hero-trust{display:flex;gap:18px;justify-content:center;margin-top:18px;flex-wrap:wrap;color:var(--mute);font-size:13px}
       .logo-bar{display:flex;justify-content:center;align-items:center;gap:40px;flex-wrap:wrap;color:var(--dim);font-size:14px;font-weight:600}
-      .insider-card{max-width:720px;margin:0 auto;background:#fff;padding:36px 32px;border:2px solid var(--gold);box-shadow:var(--shadow-strong)}
-      .insider-grid{display:grid;grid-template-columns:1fr 1fr;gap:28px;margin-bottom:28px}
-      .insider-cta{width:100%;padding:16px;font-size:16px}
       .hm{max-width:1100px;margin:60px auto 0;background:#fff;border:1px solid var(--border-2);border-radius:18px;padding:12px;box-shadow:var(--shadow-strong);position:relative}
       .hm-bar{display:flex;gap:6px;padding:6px 4px 10px;align-items:center}
       .hm-bar .dot{width:11px;height:11px;border-radius:50%}
@@ -128,14 +117,11 @@ $launchDate = '2026-06-04T20:00:00+02:00';
       @media(max-width:768px){
         .hero-sec{padding:48px 0 24px}
         .hm{margin-top:36px;padding:8px}
-        .insider-card{padding:24px 20px}
-        .insider-grid{grid-template-columns:1fr;gap:18px;margin-bottom:22px}
       }
       @media(max-width:560px){
         .hero-sec{padding:36px 0 16px}
         .countdown-box{padding:14px 12px;margin-top:28px}
         .countdown-box [id^="cd"]{font-size:20px !important}
-        .hero-trust{gap:10px;font-size:12px}
         .logo-bar{gap:14px;font-size:12.5px}
         .hm{margin-top:28px}
         .hm-stats{gap:6px}
@@ -144,7 +130,6 @@ $launchDate = '2026-06-04T20:00:00+02:00';
         .hm-stat-s{display:none}
         .hm-side{padding:6px 10px;gap:6px}
         .hm-side-icon{width:24px;height:24px;font-size:11px}
-        .insider-cta{padding:14px;font-size:14.5px}
       }
       .pain-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;max-width:1000px;margin:0 auto}
       .pain-card{background:#fff;border:1px solid var(--border);border-radius:14px;padding:22px 20px;position:relative;transition:transform .25s,box-shadow .25s}
@@ -311,57 +296,7 @@ $launchDate = '2026-06-04T20:00:00+02:00';
       </div>
     </div>
     <div class="text-center" style="margin-top:44px">
-      <p data-reveal style="font-size:18px;font-weight:700;color:var(--ink);margin-bottom:18px">Mit Glulando läuft die Community ab Tag 1. Ohne dass du eine Zeile schreibst. ✋</p>
-      <a data-reveal data-reveal-delay="1" href="https://community.glulando.de/register" class="btn btn-primary">Zeig mir, wie es anders geht →</a>
-    </div>
-  </div>
-</section>
-
-<!-- INSIDER COMMUNITY -->
-<section style="padding:60px 0;background:#fff">
-  <div class="container">
-    <div class="text-center mb-40" style="max-width:740px;margin:0 auto 40px">
-      <span class="chip chip-gold mb-12" data-reveal>🔴 Bevor wir live gehen</span>
-      <h2 data-reveal data-reveal-delay="1">Komm jetzt in den <span class="gold-grad">Maschinenraum.</span></h2>
-      <p class="lead" data-reveal data-reveal-delay="2" style="margin:18px auto 0">Die Insider-Community ist der Ort, an dem Glulando geboren wird. Du siehst, was wir bauen, wie es funktioniert, und stimmst mit ab, was als Nächstes drankommt. <strong>Kostenlos. Bevor alle anderen es haben.</strong></p>
-    </div>
-    <div data-reveal data-reveal-delay="3" class="card insider-card">
-      <div class="insider-grid">
-        <div>
-          <div style="display:flex;gap:10px;align-items:flex-start;margin-bottom:14px">
-            <div style="width:32px;height:32px;border-radius:8px;background:var(--gold-bg);border:1px solid var(--gold);display:grid;place-items:center;flex-shrink:0;font-size:16px">📚</div>
-            <div>
-              <div style="font-weight:700;font-size:15px;margin-bottom:2px">Strategien für aktive Communities</div>
-              <div style="color:var(--mute);font-size:13.5px;line-height:1.5">Was Members aktiv hält, was Empfehlungen auslöst, wie KI-Posts wirken — direkt aus dem Backend, nicht aus YouTube-Tutorials.</div>
-            </div>
-          </div>
-          <div style="display:flex;gap:10px;align-items:flex-start">
-            <div style="width:32px;height:32px;border-radius:8px;background:var(--gold-bg);border:1px solid var(--gold);display:grid;place-items:center;flex-shrink:0;font-size:16px">⚙</div>
-            <div>
-              <div style="font-weight:700;font-size:15px;margin-bottom:2px">Setup-Templates &amp; Pitch-Texte</div>
-              <div style="color:var(--mute);font-size:13.5px;line-height:1.5">Fertige Texte für Affiliate-Posts, Welcome-Messages, Onboarding-Sequenzen. Sofort einsetzbar.</div>
-            </div>
-          </div>
-        </div>
-        <div>
-          <div style="display:flex;gap:10px;align-items:flex-start;margin-bottom:14px">
-            <div style="width:32px;height:32px;border-radius:8px;background:var(--gold-bg);border:1px solid var(--gold);display:grid;place-items:center;flex-shrink:0;font-size:16px">🚀</div>
-            <div>
-              <div style="font-weight:700;font-size:15px;margin-bottom:2px">Behind-the-Scenes vor Launch</div>
-              <div style="color:var(--mute);font-size:13.5px;line-height:1.5">Du siehst, was kommt, bevor es live geht — und stimmst mit ab, was wir als Nächstes bauen.</div>
-            </div>
-          </div>
-          <div style="display:flex;gap:10px;align-items:flex-start">
-            <div style="width:32px;height:32px;border-radius:8px;background:var(--gold-bg);border:1px solid var(--gold);display:grid;place-items:center;flex-shrink:0;font-size:16px">💎</div>
-            <div>
-              <div style="font-weight:700;font-size:15px;margin-bottom:2px">Founder-Vorteil beim Launch</div>
-              <div style="color:var(--mute);font-size:13.5px;line-height:1.5">Insider bekommen den Lifetime-Deal zuerst — bevor das öffentliche Abo startet.</div>
-            </div>
-          </div>
-        </div>
-      </div>
-      <a href="https://community.glulando.de/register" class="btn btn-primary insider-cta">🎯 Jetzt kostenlos beitreten — Platz sichern →</a>
-      <p style="text-align:center;color:var(--mute);font-size:12px;margin-top:14px">Über 31 Insider sind schon drin · Keine Kreditkarte · Jederzeit verlassbar</p>
+      <p data-reveal style="font-size:18px;font-weight:700;color:var(--ink)">Mit Glulando läuft die Community ab Tag 1. Ohne dass du eine Zeile schreibst.</p>
     </div>
   </div>
 </section>
@@ -409,15 +344,14 @@ $launchDate = '2026-06-04T20:00:00+02:00';
   </div>
 </section>
 
-<!-- FINAL CTA -->
+<!-- FINAL CTA — nur Founders-Hinweis -->
 <section style="background:linear-gradient(135deg,var(--gold-bg),#fff);position:relative;overflow:hidden">
   <div class="mesh"></div>
   <div class="container" style="position:relative;z-index:2">
     <div style="max-width:720px;margin:0 auto;text-align:center">
-      <h2 data-reveal>Am 4. Juni 2026 — 20:00 Uhr — gehen wir live.<br><span class="gold-grad">Wer drin ist, ist dabei.</span></h2>
-      <p class="lead" data-reveal data-reveal-delay="1" style="margin:18px auto 32px">Du kannst weiter Wochen ins Setup deiner Community stecken — und am Ende einen leeren Feed haben. Oder du kommst jetzt in die Insider-Community — kostenlos — und siehst um 20:00 live, wie es anders geht.</p>
-      <div data-reveal data-reveal-delay="2"><a href="https://community.glulando.de/register" class="btn btn-primary" style="padding:16px 32px;font-size:16px">🚀 Jetzt kostenlos beitreten →</a></div>
-      <p data-reveal data-reveal-delay="3" style="color:var(--mute);font-size:12.5px;margin-top:24px">Du willst lieber direkt auf den Lifetime-Deal beim Launch warten? <a href="/founders" style="color:#8a6a1f;font-weight:600;text-decoration:underline">Auf die Founders-Liste →</a></p>
+      <h2 data-reveal>Am 4. Juni 2026 — 20:00 Uhr — gehen wir live.<br><span class="gold-grad">Sei beim Launch dabei.</span></h2>
+      <p class="lead" data-reveal data-reveal-delay="1" style="margin:18px auto 32px">Glulando Lite startet am 4. Juni 2026. Wer früh dabei sein will, sichert sich vorher einen Founders-Lifetime-Deal &mdash; bevor das öffentliche Abo öffnet.</p>
+      <p data-reveal data-reveal-delay="2" style="font-size:14px;color:var(--mute);margin-top:24px"><a href="/founders" style="color:#8a6a1f;font-weight:700;text-decoration:underline;font-size:15px">Auf die Founders-Liste →</a></p>
     </div>
   </div>
 </section>
