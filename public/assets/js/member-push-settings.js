@@ -1,9 +1,12 @@
 /**
- * glulando — Member Push Settings v2.0 (Lite)
+ * glulando — Member Push Settings v2.1 (Lite)
+ * v2.1: BUGFIXES
+ *  - Lokaler Prefs-State + Save-Queue verhindern Race Condition bei Multi-Toggle
+ *  - Toast nur einmal alle 1.5s (kein Spam bei mehreren Toggles)
  * v2.0: Per-Trigger-Toggles (replies / auto_posts / admin_pushes / affiliate)
  * v1.0: Globaler An/Aus-Toggle
  *
- * Cache-bust: 20260501-v200
+ * Cache-bust: 20260501-v210
  */
 (function() {
 'use strict';
@@ -19,6 +22,14 @@ var TRIGGERS = [
     { key: 'affiliate',    icon: '\uD83C\uDFAF', label: 'Empfehlungen',      desc: 'Produkt-Empfehlungen von KI-Experten in der Community.' }
 ];
 
+var DEFAULTS = { replies: true, auto_posts: true, admin_pushes: true, affiliate: true };
+
+// v2.1: Lokaler State + Save-Queue (verhindert Race Conditions)
+var _localPrefs = null;     // letzter bekannter State
+var _saveInflight = false;  // gerade läuft ein Save
+var _savePending = false;   // weiterer Save eingeplant
+var _lastToastAt = 0;       // throttle für Toasts
+
 function authHeaders() {
     var h = { 'Content-Type': 'application/json' };
     var t = (typeof State !== 'undefined' && State.token) || localStorage.getItem('gl_token');
@@ -33,6 +44,14 @@ function urlB64ToUint8(base64String) {
     var arr = new Uint8Array(raw.length);
     for (var i = 0; i < raw.length; i++) arr[i] = raw.charCodeAt(i);
     return arr;
+}
+
+function throttledToast(kind, msg) {
+    var now = Date.now();
+    if (now - _lastToastAt < 1500) return;
+    _lastToastAt = now;
+    if (typeof Toast === 'undefined') return;
+    if (kind === 'success') Toast.success(msg); else Toast.error(msg);
 }
 
 async function getPushStatus() {
@@ -89,14 +108,32 @@ async function loadPrefs() {
     } catch (e) { return null; }
 }
 
-async function savePrefs(prefs) {
+/**
+ * v2.1: Atomarer Save-Queue
+ * Während ein Save läuft, werden weitere Toggle-Änderungen nur im _localPrefs
+ * gemerkt. Nach Abschluss wird genau EIN nächster Save mit dem aktuellsten
+ * Stand getriggert. Damit gehen keine Toggles mehr verloren.
+ */
+async function persistLocalPrefs() {
+    if (_saveInflight) { _savePending = true; return; }
+    _saveInflight = true;
     try {
+        var snapshot = Object.assign({}, _localPrefs);
         var res = await fetch(API_BASE + '/preferences', {
             method: 'POST', headers: authHeaders(),
-            body: JSON.stringify({ preferences: prefs })
+            body: JSON.stringify({ preferences: snapshot })
         });
-        return res.ok;
-    } catch (e) { return false; }
+        if (res.ok) throttledToast('success', 'Gespeichert');
+        else throttledToast('error', 'Fehler beim Speichern');
+    } catch (e) {
+        throttledToast('error', 'Fehler beim Speichern');
+    } finally {
+        _saveInflight = false;
+        if (_savePending) {
+            _savePending = false;
+            persistLocalPrefs(); // erneuter Lauf mit aktuellstem _localPrefs
+        }
+    }
 }
 
 function injectStyles() {
@@ -207,19 +244,22 @@ async function renderPushStatus() {
             '<button id="push-resub-btn" class="btn btn-primary btn-sm" style="flex-shrink:0;">\uD83D\uDD14 Aktivieren</button></div>';
     }
 
-    var prefs = await loadPrefs();
-    if (!prefs) prefs = { replies: true, auto_posts: true, admin_pushes: true, affiliate: true };
+    // v2.1: Lokalen State frisch laden, aber NICHT überschreiben falls schon initialisiert
+    // (Tab-Wechsel/Re-Render würde sonst pending Toggles verlieren)
+    var serverPrefs = await loadPrefs();
+    if (!_localPrefs) {
+        _localPrefs = serverPrefs ? Object.assign({}, DEFAULTS, serverPrefs) : Object.assign({}, DEFAULTS);
+    }
     var disabled = !status.subscribed;
 
     var rowsHtml = '<div class="ps-triggers"><div class="ps-triggers-title">Was willst du erhalten?</div>';
     for (var i = 0; i < TRIGGERS.length; i++) {
-        rowsHtml += renderTriggerRow(TRIGGERS[i], !!prefs[TRIGGERS[i].key], disabled);
+        rowsHtml += renderTriggerRow(TRIGGERS[i], !!_localPrefs[TRIGGERS[i].key], disabled);
     }
     rowsHtml += '</div>';
 
     container.innerHTML = headerHtml + rowsHtml;
 
-    // Bind master button
     var unsubBtn = document.getElementById('push-unsub-btn');
     if (unsubBtn) unsubBtn.addEventListener('click', async function() {
         this.disabled = true; this.textContent = '...';
@@ -248,19 +288,12 @@ async function renderPushStatus() {
         renderPushStatus();
     });
 
-    // Bind trigger toggles (debounced save on change)
+    // v2.1: Toggle-Handler nutzen lokalen State + Save-Queue (keine Race-Condition)
     var inputs = container.querySelectorAll('input[data-trigger]');
     inputs.forEach(function(inp) {
-        inp.addEventListener('change', async function() {
-            var current = await loadPrefs() || prefs;
-            current[this.dataset.trigger] = this.checked;
-            var ok = await savePrefs(current);
-            if (ok) {
-                if (typeof Toast !== 'undefined') Toast.success('Gespeichert');
-            } else {
-                if (typeof Toast !== 'undefined') Toast.error('Fehler beim Speichern');
-                this.checked = !this.checked;
-            }
+        inp.addEventListener('change', function() {
+            _localPrefs[this.dataset.trigger] = this.checked;
+            persistLocalPrefs();
         });
     });
 }
