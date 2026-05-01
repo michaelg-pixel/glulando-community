@@ -1,18 +1,16 @@
 /**
- * glulando — Sidebar Lite Patch v2.2 (01.05.2026)
- * v2.2: + Push-Nachrichten-Link unter ADMIN (nach Auto-Post-Kalender)
- * v2.1: KI-Experten-Link entfernt (redundant — wird in /admin/community-autopost verwaltet)
- * v2.0: MutationObserver — reagiert IMMER wenn .sidebar-nav neu gerendert wird
- * v1.0: Hook auf Router.resolve (zu schwach, Layout.shell rendert nach unserem Hook neu)
- *
- * Ersetzt das alte Sidebar-Menue (Funnel/Course/Webinar/VSL/Booking/Credits)
- * mit der schlanken Lite-Version.
+ * glulando — Sidebar Lite Patch v2.3 (01.05.2026)
+ * v2.3: SuperAdmin auf /admin/* Pfaden zeigt Admin-Sidebar (sonst Plattform-Sidebar)
+ *       + versionierte data-lite-built Flag (alte Caches invalidieren)
+ * v2.2: + Push-Nachrichten-Link unter ADMIN
+ * v2.1: KI-Experten-Link entfernt
  */
 (function () {
     'use strict';
 
     var REBUILD_GUARD = false;
     var BUILT_HASH = '';
+    var BUILT_FLAG = 'data-lite-built-v23';
 
     function buildHtml() {
         if (typeof State === 'undefined' || !State.user) return '';
@@ -23,12 +21,17 @@
         var isAdmin = role === 'admin' || isSuperAdmin;
         var cur = (window.Router && Router.current) || location.pathname;
 
+        // SuperAdmin auf /admin/* Pfaden = wie Admin behandeln
+        var isOnAdminPath = cur.indexOf('/admin') === 0 && cur.indexOf('/superadmin') !== 0;
+        var isOnSuperAdminPath = cur.indexOf('/superadmin') === 0;
+
         function lnk(href, ico, label) {
             var active = cur === href || (href.length > 1 && cur.indexOf(href) === 0 && (cur.length === href.length || cur.charAt(href.length) === '/'));
             return '<a href="' + href + '" data-link class="' + (active ? 'active' : '') + '">' + icon(ico) + ' ' + label + '</a>';
         }
 
-        if (isSuperAdmin) {
+        // Plattform-Sidebar nur wenn SuperAdmin und NICHT auf einer /admin/*-Seite
+        if (isSuperAdmin && !isOnAdminPath) {
             return '<div class="sidebar-section"><span>' + icon('zap') + ' PLATTFORM</span></div>' +
                 lnk('/superadmin/tenants', 'users', 'Kunden') +
                 lnk('/superadmin/finance', 'dollar', 'Plans & Billing') +
@@ -52,6 +55,8 @@
                 lnk('/admin/support', 'support', 'Support') +
                 lnk('/admin/legal', 'shield', 'Legal/DSGVO') +
                 lnk('/admin/settings', 'settings', 'Einstellungen') +
+                (isSuperAdmin ? '<div class="sidebar-section"><span>' + icon('zap') + ' PLATTFORM</span></div>' +
+                    lnk('/superadmin/tenants', 'users', 'Zur\u00fcck zur Plattform') : '') +
                 '<div class="sidebar-section"><span>' + icon('home') + ' COMMUNITY</span></div>' +
                 lnk('/dashboard', 'home', 'Dashboard') +
                 lnk('/feed', 'users', 'Feed');
@@ -68,20 +73,21 @@
         if (!nav) return;
         var html = buildHtml();
         if (!html) return;
-        // Hash zur Erkennung ob bereits unsere Version drin ist (v2.2: Push-Link)
-        var hash = html.length + '_' + (html.indexOf('Push-Nachrichten') > -1 ? 'P' : 'X');
-        if (BUILT_HASH === hash && nav.getAttribute('data-lite-built') === '1') return;
+        var hash = 'v23_' + html.length;
+        if (BUILT_HASH === hash && nav.getAttribute(BUILT_FLAG) === '1') return;
         REBUILD_GUARD = true;
         try {
             nav.innerHTML = html;
-            nav.setAttribute('data-lite-built', '1');
+            // alte Versions-Flags entfernen
+            nav.removeAttribute('data-lite-built');
+            nav.setAttribute(BUILT_FLAG, '1');
             BUILT_HASH = hash;
         } finally {
             REBUILD_GUARD = false;
         }
     }
 
-    // === MutationObserver auf body — reagiert sobald Sidebar im DOM auftaucht/sich aendert ===
+    // === MutationObserver ===
     var bodyObserver = null;
     function startObserver() {
         if (bodyObserver || !document.body) return;
@@ -91,7 +97,7 @@
                 if (m.target && (m.target.classList && m.target.classList.contains('sidebar-nav') ||
                     m.target.querySelector && m.target.querySelector('.sidebar-nav'))) {
                     var nav = document.querySelector('.sidebar-nav');
-                    if (nav && nav.getAttribute('data-lite-built') !== '1') {
+                    if (nav && nav.getAttribute(BUILT_FLAG) !== '1') {
                         rebuildSidebar();
                         return;
                     }
@@ -109,7 +115,7 @@
         var origResolve = Router.resolve.bind(Router);
         Router.resolve = async function () {
             var nav = document.querySelector('.sidebar-nav');
-            if (nav) nav.removeAttribute('data-lite-built');
+            if (nav) { nav.removeAttribute(BUILT_FLAG); nav.removeAttribute('data-lite-built'); }
             BUILT_HASH = '';
             var result = await origResolve();
             setTimeout(rebuildSidebar, 0);
@@ -137,10 +143,10 @@
 
     window.addEventListener('popstate', function () {
         var nav = document.querySelector('.sidebar-nav');
-        if (nav) nav.removeAttribute('data-lite-built');
+        if (nav) { nav.removeAttribute(BUILT_FLAG); nav.removeAttribute('data-lite-built'); }
         BUILT_HASH = '';
         setTimeout(rebuildSidebar, 50);
     });
 
-    console.log('[Sidebar-Lite] v2.2 geladen — Push-Nachrichten im Menue');
+    console.log('[Sidebar-Lite] v2.3 geladen — path-basiert (SuperAdmin auf /admin/* sieht Admin-Menue)');
 })();
