@@ -49,7 +49,7 @@
     <link rel="stylesheet" href="/assets/css/lp-builder.css?v=20260413-v168">
     <link rel="stylesheet" href="/assets/css/webinar-landing.css?v=20260413-v168">
     <link rel="stylesheet" href="/assets/css/content-insights.css?v=20260413-v168">
-    <link rel="stylesheet" href="/assets/css/sidebar-light-unified.css?v=20260501-v001">
+    <link rel="stylesheet" href="/assets/css/sidebar-light-unified.css?v=20260502-v002">
     <style>
         html { opacity: 0; transition: opacity 0.12s ease; }
         *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
