@@ -1,18 +1,14 @@
 <?php
 /**
- * glulando.de — SuperAdmin Controller v4.10
+ * glulando.de — SuperAdmin Controller v4.11
  *
- * v4.10: tenants() unterstuetzt jetzt:
- *        - Filter ?type=primary|additional|all (default: all)
- *        - SELECT enthaelt t.tenant_type, t.parent_tenant_id
- *          + parent_name, parent_subdomain (LEFT JOIN auf parent-Tenant)
- *        - counts: { total, primary, additional } in Response
- *        Trennung Hauptkunde (DS24-Kauf) vs. Zusatz-Community (Upsell).
- * v4.9.2: u.referral_digistore_id, u.referral_locked_at, referred_member_count
- * v4.9.1: FIX SQL-Syntax (Multiline -> einzeilig, manual -> manual_count)
+ * v4.11: + addAdditional() — legt Zusatz-Community fuer bestehenden
+ *        Hauptkunden an (gleicher owner_user_id, tenant_type='additional',
+ *        parent_tenant_id=parent.id). Kein neuer User, kein Welcome-Mail.
+ * v4.10: tenants() Filter ?type=primary|additional|all + counts.
+ * v4.9.2: u.referral_digistore_id, referral_locked_at, referred_member_count
+ * v4.9.1: FIX SQL-Syntax
  * v4.9: dashboard() liefert payment_methods + digistore health-stats
- * v4.8: tenants() enthaelt push_subs + own_api_count (BYOK-Flag)
- * v4.7: tenants() enthaelt promo_code (Referral-Link) aus affiliates
  */
 
 namespace Glulando\Controllers;
@@ -74,14 +70,13 @@ class SuperAdminController
     {
         $search = $_GET['search'] ?? null;
         $status = $_GET['status'] ?? null;
-        $type   = $_GET['type']   ?? null; // primary | additional | all
+        $type   = $_GET['type']   ?? null;
         $where = []; $p = [];
         if ($search) { $where[] = "(t.name LIKE ? OR t.subdomain LIKE ? OR u.email LIKE ? OR u.referral_digistore_id LIKE ?)"; $p = array_merge($p, ["%{$search}%","%{$search}%","%{$search}%","%{$search}%"]); }
         if ($status) { $where[] = "t.status = ?"; $p[] = $status; }
         if ($type === 'primary' || $type === 'additional') { $where[] = "t.tenant_type = ?"; $p[] = $type; }
         $wc = !empty($where) ? "WHERE ".implode(' AND ',$where) : '';
 
-        // counts (immer Gesamtmenge, unabhaengig vom type-Filter)
         $countWhere = []; $cp = [];
         if ($search) { $countWhere[] = "(t.name LIKE ? OR t.subdomain LIKE ? OR u.email LIKE ? OR u.referral_digistore_id LIKE ?)"; $cp = array_merge($cp, ["%{$search}%","%{$search}%","%{$search}%","%{$search}%"]); }
         if ($status) { $countWhere[] = "t.status = ?"; $cp[] = $status; }
@@ -135,6 +130,59 @@ class SuperAdminController
         Response::success(['message'=>"Kunde {$tenantName} angelegt.",'tenant_id'=>$tenantId,'user_id'=>$userId,'webapp_id'=>$webappId,'subdomain'=>$subdomain,'login_url'=>"https://{$subdomain}.glulando.de/login"], 201);
     }
 
+    /**
+     * v4.11: Zusatz-Community fuer bestehenden Hauptkunden anlegen.
+     * Owner = parent.owner_user_id, tenant_type='additional', parent_tenant_id=parent.id.
+     * Kein neuer User, kein Welcome-Mail.
+     */
+    public function addAdditional(array $params = []): void
+    {
+        $parentId = $this->id($params);
+        $data = json_decode(file_get_contents('php://input'), true) ?: [];
+        $subdomain = strtolower(trim($data['subdomain'] ?? ''));
+        $name = trim($data['name'] ?? '');
+
+        $parent = $this->db->query("SELECT * FROM tenants WHERE id=?", [$parentId]);
+        if (empty($parent)) { Response::error('Hauptkunde nicht gefunden.', 404); return; }
+        $p = $parent[0];
+
+        if ($p->tenant_type !== 'primary') { Response::error('Zusatz-Communities k\u{00f6}nnen nur an Hauptkunden angeh\u{00e4}ngt werden.', 422); return; }
+        if (empty($p->owner_user_id)) { Response::error('Hauptkunde hat keinen Owner.', 422); return; }
+        if (!preg_match('/^[a-z0-9][a-z0-9-]*[a-z0-9]$/', $subdomain) || strlen($subdomain) < 3 || strlen($subdomain) > 32) {
+            Response::error("Ung\u{00fc}ltige Subdomain (3\u{2013}32 Zeichen, a\u{2013}z, 0\u{2013}9, -).", 422); return;
+        }
+        if (!empty($this->db->query("SELECT id FROM tenants WHERE subdomain=? LIMIT 1", [$subdomain]))) { Response::error('Subdomain bereits vergeben.', 409); return; }
+        if (!empty($this->db->query("SELECT id FROM webapps WHERE subdomain=? LIMIT 1", [$subdomain]))) { Response::error('Subdomain bereits vergeben (webapp).', 409); return; }
+
+        if (empty($name)) $name = ucfirst(str_replace('-', ' ', $subdomain));
+
+        try {
+            $tenantId = $this->db->insert(
+                "INSERT INTO tenants (owner_user_id,name,subdomain,plan,plan_billing,member_limit,monthly_price_eur,subscription_status,status,tenant_type,parent_tenant_id,created_at) VALUES (?,?,?,'starter','monthly',100,0,'active','active','additional',?,NOW())",
+                [(int)$p->owner_user_id, $name, $subdomain, $parentId]
+            );
+            $webappId = $this->db->insert(
+                "INSERT INTO webapps (tenant_id,name,subdomain,status,billing_plan,billing_type,billing_price,created_at) VALUES (?,?,?,'active','starter','monthly',0,NOW())",
+                [$tenantId, $name, $subdomain]
+            );
+            $this->db->execute("INSERT IGNORE INTO webapp_ai_settings (webapp_id) VALUES (?)", [$webappId]);
+        } catch (\Throwable $e) {
+            error_log("addAdditional fehlgeschlagen: " . $e->getMessage());
+            Response::error('Anlegen fehlgeschlagen: ' . $e->getMessage(), 500); return;
+        }
+
+        $this->logAudit('additional_tenant_created', 'tenant', $tenantId, ['parent_id' => $parentId, 'name' => $name, 'subdomain' => $subdomain, 'owner_user_id' => (int)$p->owner_user_id]);
+
+        Response::success([
+            'message'    => "Zusatz-Community '{$name}' angelegt.",
+            'tenant_id'  => $tenantId,
+            'webapp_id'  => $webappId,
+            'subdomain'  => $subdomain,
+            'parent_id'  => $parentId,
+            'login_url'  => "https://{$subdomain}.glulando.de/login",
+        ], 201);
+    }
+
     private function sendAdminWelcomeEmail(string $email, string $fn, string $ln, string $sub, string $pw, int $cr): void
     {
         try {
@@ -167,7 +215,6 @@ class SuperAdminController
         $this->db->execute("DELETE FROM notifications WHERE user_id IN (SELECT id FROM users WHERE tenant_id=?)", [$id]);
         $this->db->execute("DELETE FROM users WHERE tenant_id=?", [$id]);
         $this->db->execute("DELETE FROM webapps WHERE tenant_id=?", [$id]);
-        // Zusatz-Tenants verwaisen lassen (parent_tenant_id auf NULL setzen + auf primary umstellen)
         $this->db->execute("UPDATE tenants SET parent_tenant_id=NULL, tenant_type='primary' WHERE parent_tenant_id=?", [$id]);
         $this->db->execute("DELETE FROM tenants WHERE id=?", [$id]);
         $this->logAudit('tenant_deleted','tenant',$id,['name'=>$t->name,'subdomain'=>$t->subdomain]);
