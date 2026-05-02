@@ -1,5 +1,6 @@
 /**
- * admin-member-detail-v2.js v3.2 (Lite-Cleanup)
+ * admin-member-detail-v2.js v3.3 (Lite-Cleanup)
+ * v3.3: + DSGVO-Nachweis-PDF Button (oeffnet printbare Seite mit Token-Auth)
  * v3.2: Gamification, Badges, Punkte-schenken, Kurs-Fortschritt, E-Mail-Button raus.
  *       Fokus auf Affiliate-Business: KI-Analyse, Chart, Käufe, Autopilot, Push, Login-as, DSGVO.
  * v3.1: + Affiliate-Käufe-Sektion (DS24-Sales pro Member, Lite-Hauptfeature)
@@ -26,7 +27,7 @@ function injectCSS(){
         'body:not(.dark) .amd2-st{background:#f8fafc;border:1px solid #e2e8f0}',
         '.dark .amd2-st{background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.07)}',
         '.amd2-sv{font-size:20px;font-weight:700;line-height:1}.amd2-sl{font-size:9px;text-transform:uppercase;letter-spacing:.5px;margin-top:3px;opacity:.5}',
-        '.amd2-sec{margin-bottom:14px}.amd2-sh{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.6px;margin:0 0 8px;opacity:.5}',
+        '.amd2-sec{margin-bottom:14px}.amd2-sh{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.6px;margin:0 0 8px;opacity:.5;display:flex;justify-content:space-between;align-items:center;gap:8px}',
         '.amd2-card{border-radius:10px;padding:12px 14px;margin-bottom:8px}',
         'body:not(.dark) .amd2-card{background:#f8fafc;border:1px solid #e2e8f0}',
         '.dark .amd2-card{background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.07)}',
@@ -47,6 +48,7 @@ function injectCSS(){
         '.dark .amd2-btn{background:rgba(255,255,255,.07);color:#e2e8f0;border:1px solid rgba(255,255,255,.1)}',
         '.amd2-btn:hover{transform:translateY(-1px);opacity:.85}',
         '.amd2-btn-p{background:linear-gradient(135deg,#6366f1,#8b5cf6)!important;color:#fff!important;border:none!important}',
+        '.amd2-btn-mini{padding:4px 9px!important;font-size:10px!important;border-radius:6px!important;text-transform:none;letter-spacing:0;font-weight:600}',
         '.amd2-x{background:none;border:none;font-size:20px;cursor:pointer;color:inherit;opacity:.5;padding:4px 8px;border-radius:6px}',
         '.amd2-x:hover{opacity:1;background:rgba(128,128,128,.12)}',
         '.amd2-meta{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:14px}',
@@ -101,6 +103,19 @@ function calcScore(t,v14){return Math.min(100,Math.min((t.total_posts||0)*5,30)+
 function getStatus(score,ds){if(ds>=999)return{c:'r',l:'Nie eingeloggt'};if(score>=70)return{c:'g',l:'Sehr aktiv'};if(score>=35)return{c:'g',l:'Aktiv'};if(ds<=3)return{c:'b',l:'Online'};if(ds<=7)return{c:'y',l:'Wenig aktiv'};if(ds<=14)return{c:'y',l:'Abnehmend'};return{c:'r',l:'Inaktiv ('+ds+'d)'}}
 function eur(v){return (parseFloat(v)||0).toFixed(2).replace('.',',')+' \u20ac'}
 
+// v3.3: JWT-Token aus den ueblichen Storage-Keys finden
+function getAuthToken(){
+    var keys=['access_token','accessToken','jwt','token'];
+    for(var i=0;i<keys.length;i++){
+        var v=null;
+        try{v=localStorage.getItem(keys[i])}catch(e){}
+        if(v) return v;
+        try{v=sessionStorage.getItem(keys[i])}catch(e){}
+        if(v) return v;
+    }
+    return null;
+}
+
 window.showMemberDetailV2=async function(memberId){
     document.getElementById('amd2')?.remove();
     injectCSS();
@@ -144,7 +159,7 @@ function renderDetail(d,ins,ov,mid){
     html+=renderChart(beh.act_weekly||[]);
 
     if(ai.profile){
-        html+='<div class="amd2-sec"><p class="amd2-sh">\uD83E\uDD16 KI-Analyse</p><div class="amd2-ai"><p>'+esc(ai.profile)+'</p>';
+        html+='<div class="amd2-sec"><p class="amd2-sh"><span>\uD83E\uDD16 KI-Analyse</span></p><div class="amd2-ai"><p>'+esc(ai.profile)+'</p>';
         var tags='';
         (ai.strengths||[]).forEach(function(s){tags+='<span class="amd2-tag amd2-tg">\u2713 '+esc(s)+'</span>'});
         (ai.risks||[]).forEach(function(s){tags+='<span class="amd2-tag amd2-tr">\u26A0 '+esc(s)+'</span>'});
@@ -152,19 +167,16 @@ function renderDetail(d,ins,ov,mid){
         html+='</div></div>';
     }
 
-    // Affiliate-Käufe (Lite-Hauptfeature)
     html+=renderAffiliateSales(d.affiliate_sales||[],d.affiliate_summary||{});
 
-    // KI-Autopilot
     html+=renderAutopilot(auto);
 
-    // Aktionen — nur Push + Login als (E-Mail raus)
-    html+='<div class="amd2-sec"><p class="amd2-sh">\u26A1 Aktionen</p><div class="amd2-acts">'+
+    html+='<div class="amd2-sec"><p class="amd2-sh"><span>\u26A1 Aktionen</span></p><div class="amd2-acts">'+
         '<button class="amd2-btn amd2-btn-p" data-act="push">\uD83D\uDD14 Push senden</button>'+
         '<button class="amd2-btn" data-act="login">\uD83D\uDD11 Einloggen als</button>'+
         '</div><div id="amd2-action-area"></div></div>';
 
-    // DSGVO
+    // DSGVO mit PDF-Download-Button im Header
     var login=dsgvo.login||{},consents=dsgvo.consents||[];
     var regIp=login.registration_ip||'\u2013';
     var tosC=consents.find(function(c){return c.consent_type==='tos'&&c.action==='accepted'});
@@ -179,7 +191,9 @@ function renderDetail(d,ins,ov,mid){
     var pushIp=pushC?pushC.ip_address:(isPushU?regIp:null);
     var aiC=consents.find(function(c){return c.consent_type==='ai_profiling'&&c.action==='accepted'});
 
-    html+='<div class="amd2-sec"><p class="amd2-sh">\uD83D\uDD12 DSGVO-Dokumentation</p><div class="amd2-card">';
+    html+='<div class="amd2-sec"><p class="amd2-sh"><span>\uD83D\uDD12 DSGVO-Dokumentation</span>'+
+        '<button class="amd2-btn amd2-btn-mini" id="amd2-pdf-btn" title="DSGVO-Nachweis als PDF exportieren">\uD83D\uDCC4 PDF-Nachweis</button>'+
+        '</p><div class="amd2-card">';
     html+='<div class="amd2-dsgvo-row"><span>Registrierung</span><span>'+fmtDate(login.registered_at)+'</span></div>';
     html+='<div class="amd2-dsgvo-row"><span>Registrierungs-IP</span><span style="font-family:monospace;font-size:11px">'+esc(regIp)+'</span></div>';
     html+='<div class="amd2-dsgvo-row"><span>Name bei Registrierung</span><span>'+esc(name)+'</span></div>';
@@ -200,9 +214,10 @@ function renderDetail(d,ins,ov,mid){
 }
 
 function renderAffiliateSales(sales,sum){
-    var hd='\uD83D\uDCB0 K\u00e4ufe';
+    var hd='<span>\uD83D\uDCB0 K\u00e4ufe';
     var cnt=(sum&&sum.count)||0;
     if(cnt){hd+=' \u00b7 '+cnt+' \u00b7 <span style="color:#16a34a">'+eur(sum.total_commission)+' Provision</span>'}
+    hd+='</span>';
     if(!sales||!sales.length){
         return '<div class="amd2-sec"><p class="amd2-sh">'+hd+'</p><div class="amd2-card"><div class="amd2-sale-empty">Noch keine K\u00e4ufe \u00fcber Affiliate-Links.</div></div></div>';
     }
@@ -222,13 +237,13 @@ function renderChart(w){
     w.forEach(function(r){var i=3-parseInt(r.week_ago||0);if(i>=0&&i<4){weeks[i]=(parseInt(r.posts)||0)+(parseInt(r.chats)||0)+(parseInt(r.comments)||0);if(weeks[i]>max)max=weeks[i]}});
     var labels=['W-3','W-2','W-1','Aktuell'];
     var bars=weeks.map(function(v,i){var h=Math.round(v/max*40)+4;return '<div class="amd2-bc"><div class="amd2-bar" style="height:'+h+'px;background:'+(i===3?'#6366f1':'rgba(99,102,241,.3)')+'"></div><div class="amd2-bl">'+labels[i]+'</div></div>'}).join('');
-    return '<div class="amd2-sec"><p class="amd2-sh">\uD83D\uDCC8 Aktivit\u00e4t (4 Wochen)</p><div class="amd2-bars">'+bars+'</div></div>';
+    return '<div class="amd2-sec"><p class="amd2-sh"><span>\uD83D\uDCC8 Aktivit\u00e4t (4 Wochen)</span></p><div class="amd2-bars">'+bars+'</div></div>';
 }
 
 function renderAutopilot(auto){
     var icons={push:'\uD83D\uDD14',chat:'\uD83D\uDCAC',email:'\u2709\uFE0F'};
     if(!auto||!auto.length){
-        return '<div class="amd2-sec"><p class="amd2-sh">\u26A1 KI-Autopilot</p>'+
+        return '<div class="amd2-sec"><p class="amd2-sh"><span>\u26A1 KI-Autopilot</span></p>'+
         '<div class="amd2-auto"><div style="display:flex;align-items:center;gap:8px;margin-bottom:6px"><span>\u26A1</span><b style="font-size:13px">Automatisch aktiv</b></div>'+
         '<p style="font-size:12px;opacity:.6;margin:0">Die KI \u00fcberwacht dieses Mitglied und sendet bei Bedarf automatisch Push, Chat oder E-Mail. Bisher keine Aktionen n\u00f6tig.</p></div></div>';
     }
@@ -238,7 +253,7 @@ function renderAutopilot(auto){
         (a.body?'<div class="amd2-al-body">'+esc(String(a.body).substring(0,80))+'</div>':'')+
         '</div><div class="amd2-al-date">'+fmtRel(a.created_at)+'</div></div>';
     }).join('');
-    return '<div class="amd2-sec"><p class="amd2-sh">\u26A1 KI-Autopilot</p>'+
+    return '<div class="amd2-sec"><p class="amd2-sh"><span>\u26A1 KI-Autopilot</span></p>'+
         '<div class="amd2-auto"><div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><span>\u26A1</span><b style="font-size:13px">'+auto.length+' automatische Aktionen</b></div>'+items+'</div></div>';
 }
 
@@ -250,6 +265,15 @@ function bindActions(mid,name,ov){
             API.post('/admin/members/'+mid+'/login-as').then(function(r){if(r&&r.token)window.open(r.url+'?imp_token='+encodeURIComponent(r.token),'_blank')}).catch(function(){Toast.error('Login fehlgeschlagen')});
         }
     })});
+    // v3.3: PDF-Nachweis-Button
+    var pdfBtn=document.getElementById('amd2-pdf-btn');
+    if(pdfBtn){pdfBtn.addEventListener('click',function(e){
+        e.stopPropagation();
+        var token=getAuthToken();
+        if(!token){Toast.error('Nicht angemeldet.');return}
+        var url='/api/v1/admin/members/'+mid+'/audit-pdf?token='+encodeURIComponent(token);
+        window.open(url,'_blank');
+    })}
 }
 
 async function startPush(mid){
