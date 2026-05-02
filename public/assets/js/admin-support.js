@@ -1,5 +1,6 @@
 /**
- * glulando — Admin Support v2.5
+ * glulando — Admin Support v2.6
+ * v2.6: + Deep-Link via ?ticket={id} oeffnet direkt Detail (z.B. aus Push-Nachricht)
  * v2.5: BUGFIX Filter — Filter-Querystring wurde verworfen, renderList lud
  *       immer alle Tickets. + Filter-State persistent (selected wiederherstellen).
  *       + Reset-Button.
@@ -242,6 +243,13 @@ async function PageAdminSupport(_, el) {
         </div>`;
     }
 
-    renderList();
+    // v2.6: Deep-Link aus Push-Nachricht: ?ticket=X oeffnet direkt Ticket-Detail
+    const __ticketMatch = (location.hash || '').match(/[?&]ticket=(\d+)/)
+        || (location.search || '').match(/[?&]ticket=(\d+)/);
+    if (__ticketMatch) {
+        renderDetail(parseInt(__ticketMatch[1]));
+    } else {
+        renderList();
+    }
 }
 Router.add('/admin/support',PageAdminSupport,{auth:true,admin:true});
