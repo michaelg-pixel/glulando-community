@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando — Public Routes v6.13
+ * glulando — Public Routes v6.14
+ * v6.14: Lite-Setup-Routes entfernt — admin-signup.php (app.glulando.de/signup)
+ *        ist jetzt Single-Source-of-Truth für Admin-Registrierung.
+ *        Entfernt: GET /setup, POST /api/v1/setup/start,
+ *        GET /api/v1/setup/status/{jobId}, GET /api/v1/setup/check-subdomain.
  * v6.13: + Lite-Setup-Routes (GET /setup, POST /api/v1/setup/start, GET /api/v1/setup/status)
  * v6.12: + GET /api/cron/tick — Self-running Cron HTTP Trigger (token-based)
  * v6.11: Partner-Preregistration speichert user_agent + consent_at (DSGVO-Doku)
@@ -47,19 +51,12 @@ use Glulando\Controllers\CoachProfileController;
 use Glulando\Controllers\JoinController;
 use Glulando\Controllers\AgentDocumentController;
 use Glulando\Controllers\ToolGeneratorController;
-use Glulando\Controllers\SetupController;
 
 return function ($router) {
 
     $router->get('/join', [JoinController::class, 'show']);
 
     $router->get('/tool/{id}', [ToolGeneratorController::class, 'renderPublic']);
-
-    // v6.13: Lite-Setup (DS24 Post-Purchase) ─────────────────
-    $router->get('/setup', [SetupController::class, 'show']);
-    $router->post('/api/v1/setup/start', [SetupController::class, 'start']);
-    $router->get('/api/v1/setup/status/{jobId}', [SetupController::class, 'status']);
-    $router->get('/api/v1/setup/check-subdomain', [SetupController::class, 'checkSubdomain']);
 
     $router->get('/api/agent-documents/comment/{commentId}', [AgentDocumentController::class, 'byComment']);
     $router->get('/api/agent-documents/{token}', [AgentDocumentController::class, 'download']);
