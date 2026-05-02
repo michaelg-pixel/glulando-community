@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — Admin Core Routes v3.1 (LITE Phase 3.1)
+ * glulando — Admin Core Routes v3.2 (LITE Phase 3.1)
+ * v3.2: + /community/additional Owner-Self-Service (Quota + Create)
  * v3.1: + /affiliate-products CRUD + /preview (Promolink-Auto-Fetch)
  * v3.0: + POST /legal/accept (Admin akzeptiert AVV explizit)
  * v2.9: + /legal/avv-view (dynamisches AVV-HTML, print-optimiert, Browser-PDF)
@@ -35,6 +36,7 @@ use Glulando\Controllers\CoachAvatarGenController;
 use Glulando\Controllers\DigistoreProductsController;
 use Glulando\Controllers\AdminLegalController;
 use Glulando\Controllers\AdminAffiliateProductsController;
+use Glulando\Controllers\CommunityAdditionalController;
 
 return function ($r) {
     $r->get('/intelligence', [AdminIntelligenceController::class, 'analyze']);
@@ -55,6 +57,10 @@ return function ($r) {
     $r->post('/affiliate-products', [AdminAffiliateProductsController::class, 'create']);
     $r->patch('/affiliate-products/{id}', [AdminAffiliateProductsController::class, 'update']);
     $r->delete('/affiliate-products/{id}', [AdminAffiliateProductsController::class, 'delete']);
+
+    // v3.2: Owner-Self-Service Zusatz-Communities (DS24-Upsell-Quota)
+    $r->get('/community/additional/quota', [CommunityAdditionalController::class, 'quota']);
+    $r->post('/community/additional', [CommunityAdditionalController::class, 'create']);
 
     $r->get('/ai-models', [AdminAiModelController::class, 'list']);
 
