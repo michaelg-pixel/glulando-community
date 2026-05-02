@@ -1,6 +1,12 @@
 <?php
 /**
- * glulando.de — Space Auto-Reply Service v2.5
+ * glulando.de — Space Auto-Reply Service v2.6
+ * v2.6 (2026-05-02): + ProductRecommendationService Integration. Wenn
+ *       community_ai_config.recommend_products=1 und ein passendes
+ *       Affiliate-Produkt aus product_catalog gefunden wird, haengt der
+ *       Service den Empfehlungs-Block an den System-Prompt. Rate-Limit
+ *       (max 1 Empfehlung/Member/Tag) liegt im Recommendation-Service.
+ *       Tracking nur wenn Produktname oder URL im finalen Reply auftaucht.
  * v2.5: + Globaler Glulando-Guard-Block (korrekte Preis-/URL-Info in allen Tenants)
  * v2.4: + Anti-Halluzination: keine erfundenen Kurse/Ressourcen/Links
  * v2.3: Kollisions-Check mit SalesSignalDetector
@@ -118,8 +124,10 @@ class SpaceAutoReplyService
             $space = null;
         }
 
-        $reply = $this->generateReply($content, $config, $space, $item->webapp_id, $item->user_id, $authorName);
-        if (!$reply) return false;
+        $genResult = $this->generateReply($content, $config, $space, $item->webapp_id, $item->user_id, $authorName);
+        if (!$genResult || empty($genResult['reply'])) return false;
+        $reply   = $genResult['reply'];
+        $product = $genResult['product'] ?? null;
 
         $commentId = 0;
         if ($item->source_type === 'comment' && $item->comment_id) {
@@ -134,6 +142,15 @@ class SpaceAutoReplyService
             );
         }
         $this->db->execute("UPDATE posts SET comments_count = comments_count + 1, last_activity_at = NOW() WHERE id = ?", [$item->post_id]);
+
+        // v2.6: Empfehlung nur tracken wenn KI sie wirklich eingebaut hat
+        if ($product && $this->replyContainsProduct($reply, $product)) {
+            try {
+                (new ProductRecommendationService())->trackRecommendationShown(
+                    (int)$item->webapp_id, (int)$item->user_id, (int)$product['id'], (float)($product['relevance'] ?? 0)
+                );
+            } catch (\Throwable $e) { error_log('[SpaceAutoReply] Product-Tracking: ' . $e->getMessage()); }
+        }
 
         if ($commentId) {
             $coachName = $adminUser->name ?? 'Coach';
@@ -154,7 +171,10 @@ class SpaceAutoReplyService
         return null;
     }
 
-    private function generateReply(string $content, object $config, ?object $space, int $webappId, int $authorId = 0, string $authorName = ''): ?string
+    /**
+     * @return array{reply:string,product:?array}|null
+     */
+    private function generateReply(string $content, object $config, ?object $space, int $webappId, int $authorId = 0, string $authorName = ''): ?array
     {
         $spaceName = $space->name ?? 'Community';
         $spaceDesc = $space->description ?? '';
@@ -189,7 +209,7 @@ class SpaceAutoReplyService
         $sys .= "\n\n{$modeInstruction}\n\nDEINE AUFGABE: {$styleInstruction}";
         $sys .= "\n\nSTRIKTE REGELN:\n- MAX " . self::MAX_REPLY_CHARS . " Zeichen.\n- Keine Aufzaehlungen.\n- Max 1 Emoji. Wie WhatsApp.";
         // v2.4: Anti-Halluzination — keine erfundenen Ressourcen
-        $sys .= "\n- NIEMALS konkrete Kurse, Videos, Produkte, Links, PDFs oder Ressourcen empfehlen oder benennen, die nicht WORTWOERTLICH in 'Admin-Vorgabe' oder 'Wissen' unten stehen. Keine erfundenen Kursnamen wie 'Kurs fuer Einsteiger' o.ae.";
+        $sys .= "\n- NIEMALS konkrete Kurse, Videos, Produkte, Links, PDFs oder Ressourcen empfehlen oder benennen, die nicht WORTWOERTLICH in 'Admin-Vorgabe', 'Wissen' oder 'PRODUKT-EMPFEHLUNG' unten stehen. Keine erfundenen Kursnamen wie 'Kurs fuer Einsteiger' o.ae.";
         $sys .= "\n- Wenn jemand nach einem Kurs/Video/Tool fragt und nichts Passendes im Wissen steht: allgemein bleiben, einen Tipp geben ODER nachfragen. Nie etwas erfinden.";
         $sys .= "\n\nBEISPIELE:\n- \"Guter Punkt! Bei mir hats geholfen, erstmal klein anzufangen.\"";
         $sys .= "\n- \"Spannend \xF0\x9F\x91\x80 Welche Nische hast du dir ausgeguckt?\"";
@@ -212,11 +232,38 @@ class SpaceAutoReplyService
             } catch (\Throwable $e) {}
         }
 
+        // v2.6: Produkt-Empfehlung — nur wenn Tenant es aktiviert hat und Member es noch nicht heute bekam
+        $product = null;
+        if ($authorId > 0 && !empty($config->recommend_products)) {
+            try {
+                $product = (new ProductRecommendationService())->getBestMatch($webappId, $authorId, $content);
+                if ($product) {
+                    $sys .= "\n\n---\n" . (new ProductRecommendationService())->getRecommendationPromptBlock($product);
+                }
+            } catch (\Throwable $e) { error_log('[SpaceAutoReply] Product-Match: ' . $e->getMessage()); }
+        }
+
         $model = $this->ai->resolveModel($webappId, 'coaching');
-        $result = $this->ai->chat($sys, [['role' => 'user', 'content' => $content]], $model, $webappId, 0.9, 120);
+        $result = $this->ai->chat($sys, [['role' => 'user', 'content' => $content]], $model, $webappId, 0.9, 160);
         $reply = trim($result['content'] ?? '');
         if (empty($reply) || str_contains($reply, '[NO_REPLY]')) return null;
-        return $this->enforceCharLimit($reply);
+        return ['reply' => $this->enforceCharLimit($reply), 'product' => $product];
+    }
+
+    /**
+     * v2.6: Pruefe ob die KI das Produkt wirklich erwaehnt hat (Name- oder URL-Treffer).
+     */
+    private function replyContainsProduct(string $reply, array $product): bool
+    {
+        $hay = mb_strtolower($reply);
+        $name = mb_strtolower($product['name'] ?? '');
+        if ($name && mb_strlen($name) >= 4 && mb_strpos($hay, $name) !== false) return true;
+        $url = $product['url'] ?? '';
+        if ($url) {
+            $host = parse_url($url, PHP_URL_HOST) ?: '';
+            if ($host && mb_strpos($hay, mb_strtolower($host)) !== false) return true;
+        }
+        return false;
     }
 
     private function enforceCharLimit(string $text): string
