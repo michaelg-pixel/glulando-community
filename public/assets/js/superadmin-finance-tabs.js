@@ -1,19 +1,22 @@
 /**
- * glulando — SuperAdmin Plans & Billing Tabs v1.0
+ * glulando — SuperAdmin Plans & Billing Tabs v1.1
+ *
+ * v1.1: + Delete-Buttons im Revenue-Tab und IPN-Logs-Tab wiederhergestellt
+ *       (Regression aus v1.0 — fehlte beim Refactoring zu Tabs).
  *
  * Ueberschreibt PageSARevenue mit Tab-Navigation:
- *   - Revenue   (bestehend, original-render)
+ *   - Revenue   (mit Delete-Button pro Transaktion)
  *   - Mappings  (DS24-Produkt-Mapping)
- *   - IPN-Logs  (Webhook-History inkl. Pending)
+ *   - IPN-Logs  (Webhook-History inkl. Pending, mit Delete-Button)
  *   - Refunds   (Course-Refunds + Feature-Refunds in Grace)
  *
- * Read-only. Edit-Funktionen folgen in v2.x.
- * Mobile-first: Tabs scrollen horizontal, Tabellen mit table-wrap.
+ * Read-only fuer Stammdaten (Mappings/Refunds).
+ * Delete fuer audit_log-Eintraege (Revenue + IPN-Logs) ueber bestehenden
+ *   Endpoint /superadmin/billing/transactions/{id}.
  */
 (function () {
     'use strict';
 
-    // Lokale Helper (eigenes fmtEur, da es auch in superadmin-finance.js definiert ist)
     const fmtEurLocal = (n) => {
         const v = Number(n) || 0;
         try { return v.toLocaleString('de-DE', { style: 'currency', currency: 'EUR', maximumFractionDigits: 2 }); }
@@ -38,7 +41,28 @@
         </div>`;
     }
 
-    // ═══ Tab 1: Revenue (delegiert an Original-Renderer) ═══
+    // Gemeinsamer Delete-Handler fuer audit_log-Eintraege
+    function bindDeleteButtons(host, reload) {
+        host.querySelectorAll('.tx-delete').forEach(b => {
+            b.addEventListener('click', async (e) => {
+                e.preventDefault();
+                const id = b.dataset.id;
+                if (!id) return;
+                if (!confirm('Diesen Eintrag unwiderruflich löschen?')) return;
+                b.disabled = true;
+                try {
+                    await API.del(`/superadmin/billing/transactions/${id}`);
+                    if (typeof Toast !== 'undefined') Toast.success('Eintrag gelöscht');
+                    await reload();
+                } catch (err) {
+                    if (typeof Toast !== 'undefined') Toast.error('Löschen fehlgeschlagen');
+                    b.disabled = false;
+                }
+            });
+        });
+    }
+
+    // ═══ Tab 1: Revenue ═══
     async function renderRevenue(host) {
         host.innerHTML = '<div class="skeleton" style="height:300px"></div>';
         let data;
@@ -56,15 +80,18 @@
         </div>
         <h2 class="font-semibold mb-3">Letzte Transaktionen</h2>
         <div class="card"><div class="table-wrap"><table>
-            <thead><tr><th>Datum</th><th>Kunde</th><th>Plan</th><th>Betrag</th><th>Status</th></tr></thead>
+            <thead><tr><th>Datum</th><th>Kunde</th><th>Plan</th><th>Betrag</th><th>Status</th><th style="width:48px;"></th></tr></thead>
             <tbody>${tx.map(t=>`<tr>
                 <td class="text-sm">${fmtDate(t.created_at)}</td>
                 <td><div class="font-semibold">${esc(t.tenant_name||'—')}</div>${t.email?`<div class="text-sm text-muted">${esc(t.email)}</div>`:''}</td>
                 <td class="text-sm">${esc(t.plan||'—')}</td>
                 <td class="font-semibold">${fmtEurLocal(t.amount??0)}</td>
                 <td><span class="badge badge-${t.status==='completed'?'success':t.status==='pending'?'warning':t.status==='refunded'?'danger':'neutral'}">${t.status||'-'}</span></td>
-            </tr>`).join('')||'<tr><td colspan="5" class="text-muted" style="text-align:center;padding:32px;">Keine Transaktionen</td></tr>'}</tbody>
+                <td>${t.id?`<button class="btn btn-ghost btn-sm tx-delete" data-id="${t.id}" title="Eintrag löschen" style="color:#EF4444;padding:4px 8px;">🗑</button>`:''}</td>
+            </tr>`).join('')||'<tr><td colspan="6" class="text-muted" style="text-align:center;padding:32px;">Keine Transaktionen</td></tr>'}</tbody>
         </table></div></div>`;
+
+        bindDeleteButtons(host, () => renderRevenue(host));
     }
 
     // ═══ Tab 2: DS24-Produkt-Mapping ═══
@@ -101,11 +128,11 @@
         </table></div></div></div>` : ''}
 
         <div class="text-sm text-muted mt-4" style="padding:8px 12px;background:rgba(59,130,246,0.08);border-radius:8px;">
-            ℹ️ Edit-Funktion (Mapping anlegen/loeschen) folgt in v2.x. Aktuell direkt in DB pflegen oder via CLI.
+            ℹ️ Edit-Funktion (Mapping anlegen/loeschen) folgt in v2.x.
         </div>`;
     }
 
-    // ═══ Tab 3: IPN-Logs ═══
+    // ═══ Tab 3: IPN-Logs (mit Delete) ═══
     async function renderIpnLogs(host) {
         host.innerHTML = '<div class="skeleton" style="height:300px"></div>';
         const data = await API.get('/superadmin/billing/ipn-logs?limit=100');
@@ -138,7 +165,7 @@
 
         <div class="card"><div class="card-header"><h3>📡 Webhook-History (audit_log)</h3></div>
         <div class="card-body" style="padding:0;"><div class="table-wrap"><table>
-            <thead><tr><th>Datum</th><th>Quelle</th><th>Event</th><th>Email</th><th>Produkt</th><th>Betrag</th></tr></thead>
+            <thead><tr><th>Datum</th><th>Quelle</th><th>Event</th><th>Email</th><th>Produkt</th><th>Betrag</th><th style="width:48px;"></th></tr></thead>
             <tbody>${logs.map(l=>`<tr>
                 <td class="text-sm">${fmtDate(l.created_at)}</td>
                 <td><span class="badge badge-neutral" style="font-size:10px;">${esc(l.source)}</span></td>
@@ -146,8 +173,11 @@
                 <td class="text-sm">${esc(l.email||'-')}</td>
                 <td class="text-sm" style="font-family:monospace;">${esc(l.product_id||'-')}</td>
                 <td class="font-semibold">${l.amount?fmtEurLocal(l.amount):'-'}</td>
-            </tr>`).join('')||'<tr><td colspan="6" class="text-muted" style="text-align:center;padding:32px;">Keine IPN-Logs</td></tr>'}</tbody>
+                <td>${l.id?`<button class="btn btn-ghost btn-sm tx-delete" data-id="${l.id}" title="IPN-Log löschen" style="color:#EF4444;padding:4px 8px;">🗑</button>`:''}</td>
+            </tr>`).join('')||'<tr><td colspan="7" class="text-muted" style="text-align:center;padding:32px;">Keine IPN-Logs</td></tr>'}</tbody>
         </table></div></div></div>`;
+
+        bindDeleteButtons(host, () => renderIpnLogs(host));
     }
 
     // ═══ Tab 4: Refund-Disputes ═══
@@ -193,11 +223,7 @@
                 <td class="font-semibold">${fmtEurLocal(f.amount_eur)}</td>
                 <td><span class="badge badge-${inGrace?'warning':'neutral'}">${inGrace?fmtDate(f.grace_until):'abgelaufen'}</span></td>
             </tr>`;}).join('')||'<tr><td colspan="6" class="text-muted" style="text-align:center;padding:32px;">Keine Feature-Refunds</td></tr>'}</tbody>
-        </table></div></div></div>
-
-        <div class="text-sm text-muted mt-4" style="padding:8px 12px;background:rgba(59,130,246,0.08);border-radius:8px;">
-            ℹ️ Auto-Dispute-Mails an DS24-Support werden vom <code>RefundDisputeService</code> bereits beim IPN-Eingang versendet.
-        </div>`;
+        </table></div></div></div>`;
     }
 
     // ═══ Hauptseite mit Tab-Switching ═══
@@ -220,7 +246,6 @@
         async function load(t) {
             active = t;
             setTab(t);
-            // Tab-Highlighting aktualisieren
             el.querySelectorAll('.gl-fin-tab').forEach(b => {
                 const isActive = b.dataset.tab === t;
                 b.classList.toggle('btn-primary', isActive);
@@ -236,7 +261,6 @@
         await load(active);
     }
 
-    // Router-Routes ueberschreiben (sobald Router verfuegbar)
     function patchRoutes() {
         if (typeof Router === 'undefined' || !Router.add) {
             setTimeout(patchRoutes, 100);
@@ -244,7 +268,7 @@
         }
         Router.add('/superadmin/finance', PageSAFinanceTabs, { auth: true, superadmin: true });
         Router.add('/superadmin/revenue', PageSAFinanceTabs, { auth: true, superadmin: true });
-        console.log('[Finance-Tabs] v1.0 geladen — 4 Tabs (Revenue/Mappings/IPN/Refunds)');
+        console.log('[Finance-Tabs] v1.1 — + Delete-Buttons (Revenue + IPN-Logs)');
     }
 
     if (document.readyState === 'loading') {
