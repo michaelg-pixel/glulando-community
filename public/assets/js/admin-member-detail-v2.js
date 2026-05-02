@@ -1,10 +1,9 @@
 /**
- * admin-member-detail-v2.js v3.3 (Lite-Cleanup)
- * v3.3: + DSGVO-Nachweis-PDF Button (oeffnet printbare Seite mit Token-Auth)
- * v3.2: Gamification, Badges, Punkte-schenken, Kurs-Fortschritt, E-Mail-Button raus.
- *       Fokus auf Affiliate-Business: KI-Analyse, Chart, Käufe, Autopilot, Push, Login-as, DSGVO.
- * v3.1: + Affiliate-Käufe-Sektion (DS24-Sales pro Member, Lite-Hauptfeature)
- * v3.0: KONSOLIDIERT - ersetzt admin-member-insight + admin-member-insight-v2
+ * admin-member-detail-v2.js v3.3.1 (Lite-Cleanup)
+ * v3.3.1: Fix Token-Lookup — nutzt State.token + gl_token (Glulando-Naming)
+ * v3.3:   + DSGVO-Nachweis-PDF Button
+ * v3.2:   Gamification, Badges, Punkte, Kurse, E-Mail-Button raus.
+ * v3.1:   + Affiliate-Käufe-Sektion
  */
 (function(){
 
@@ -103,9 +102,10 @@ function calcScore(t,v14){return Math.min(100,Math.min((t.total_posts||0)*5,30)+
 function getStatus(score,ds){if(ds>=999)return{c:'r',l:'Nie eingeloggt'};if(score>=70)return{c:'g',l:'Sehr aktiv'};if(score>=35)return{c:'g',l:'Aktiv'};if(ds<=3)return{c:'b',l:'Online'};if(ds<=7)return{c:'y',l:'Wenig aktiv'};if(ds<=14)return{c:'y',l:'Abnehmend'};return{c:'r',l:'Inaktiv ('+ds+'d)'}}
 function eur(v){return (parseFloat(v)||0).toFixed(2).replace('.',',')+' \u20ac'}
 
-// v3.3: JWT-Token aus den ueblichen Storage-Keys finden
+// v3.3.1: Token-Lookup — Glulando nutzt State.token + 'gl_token' in localStorage
 function getAuthToken(){
-    var keys=['access_token','accessToken','jwt','token'];
+    try{if(typeof State!=='undefined'&&State&&State.token) return State.token}catch(e){}
+    var keys=['gl_token','access_token','accessToken','jwt','token'];
     for(var i=0;i<keys.length;i++){
         var v=null;
         try{v=localStorage.getItem(keys[i])}catch(e){}
@@ -168,7 +168,6 @@ function renderDetail(d,ins,ov,mid){
     }
 
     html+=renderAffiliateSales(d.affiliate_sales||[],d.affiliate_summary||{});
-
     html+=renderAutopilot(auto);
 
     html+='<div class="amd2-sec"><p class="amd2-sh"><span>\u26A1 Aktionen</span></p><div class="amd2-acts">'+
@@ -176,7 +175,6 @@ function renderDetail(d,ins,ov,mid){
         '<button class="amd2-btn" data-act="login">\uD83D\uDD11 Einloggen als</button>'+
         '</div><div id="amd2-action-area"></div></div>';
 
-    // DSGVO mit PDF-Download-Button im Header
     var login=dsgvo.login||{},consents=dsgvo.consents||[];
     var regIp=login.registration_ip||'\u2013';
     var tosC=consents.find(function(c){return c.consent_type==='tos'&&c.action==='accepted'});
@@ -265,7 +263,6 @@ function bindActions(mid,name,ov){
             API.post('/admin/members/'+mid+'/login-as').then(function(r){if(r&&r.token)window.open(r.url+'?imp_token='+encodeURIComponent(r.token),'_blank')}).catch(function(){Toast.error('Login fehlgeschlagen')});
         }
     })});
-    // v3.3: PDF-Nachweis-Button
     var pdfBtn=document.getElementById('amd2-pdf-btn');
     if(pdfBtn){pdfBtn.addEventListener('click',function(e){
         e.stopPropagation();
