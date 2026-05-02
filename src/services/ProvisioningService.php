@@ -1,20 +1,16 @@
 <?php
 /**
- * ProvisioningService v2.0 — Lite Auto-Provisioning Worker (Plan §5)
+ * ProvisioningService v2.1 — Lite Auto-Provisioning Worker (Plan §5)
  *
- * Schritte:
- *  1. DB-Setup: tenants, webapps, users (Admin) + community_ai_config  ← v2.0 implementiert
- *  2. Branding: Logo + Colors + Slogan (fal.ai+Claude)                  ← Schritt 4c
- *  3. 10 KI-Experten + 1 KI-Coach                                       ← Schritt 4d
- *  4. Affiliate-Pool (curated)                                          ← Schritt 4d
- *  5. 30 Tage Auto-Posts                                                ← Schritt 4d
+ * v2.1: PRICING-PIVOT — 599€ Lifetime statt 97€/Monat (Launch-Woche + Upsells).
+ *       tenants.plan_billing='lifetime', monthly_price_eur=0
+ *       webapps.billing_type='lifetime', billing_price=599.00
+ *       member_limit auf 1000 erhöht (mehr Headroom für Lifetime-Käufer)
  *
- * v2.0 Bugfixes:
- *  - Email-Match-Check: form-email == pending_purchase.buyer_email (security)
- *  - Wave-Seat-Limit-Check (Plan §13)
- *  - Database API: insert() + beginTransaction() statt SELECT LAST_INSERT_ID() / execute("START TRANSACTION")
- *  - community_ai_config wird beim Provisioning angelegt (autopost_enabled=1)
- *  - RESERVED_SUBDOMAINS als public const (DRY mit SetupController)
+ * v2.0:
+ *  - Email-Match-Check, Wave-Seat-Limit
+ *  - community_ai_config wird beim Provisioning angelegt
+ *  - RESERVED_SUBDOMAINS public const (DRY mit SetupController)
  */
 
 namespace Glulando\Services;
@@ -29,7 +25,8 @@ class ProvisioningService
         'static','cdn','assets','public','private','test','staging','dev',
     ];
 
-    private const DEFAULT_MAX_ACTIVE_TENANTS = 100; // Plan §13: Wave-1 = 100 Seats
+    private const DEFAULT_MAX_ACTIVE_TENANTS = 100;
+    private const LITE_LIFETIME_PRICE = 599.00; // v2.1: Launch-Preis
 
     private Database $db;
 
@@ -76,7 +73,7 @@ class ProvisioningService
         if (!preg_match('/^[a-z0-9\-]{3,32}$/', $subdomain))      throw new \RuntimeException('Ungültige Subdomain.');
         if (in_array($subdomain, self::RESERVED_SUBDOMAINS, true)) throw new \RuntimeException('Subdomain ist reserviert.');
 
-        // Bug #1 Fix: Email-Match (form-email muss zur DS24-Buyer-Email passen)
+        // Email-Match (form-email muss zur DS24-Buyer-Email passen)
         $purchaseEmail = strtolower(trim($pendingPurchase->buyer_email ?? ''));
         if ($purchaseEmail && $email !== $purchaseEmail) {
             throw new \RuntimeException(
@@ -85,7 +82,7 @@ class ProvisioningService
             );
         }
 
-        // Bug #7 Fix: Wave-Seat-Limit
+        // Wave-Seat-Limit
         $maxTenants = $this->getMaxActiveTenants();
         $activeCount = (int)($this->db->queryOne(
             "SELECT COUNT(*) AS c FROM tenants WHERE status = 'active'"
@@ -119,7 +116,6 @@ class ProvisioningService
                 $name, $email, $password, $niche, $ds24Id, $subdomain, $pendingPurchase
             );
 
-            // Bug #2 Fix: community_ai_config mit Lite-Defaults anlegen
             $this->createCommunityAiConfig($webappId);
 
             // pending_purchase als verbraucht markieren
@@ -183,13 +179,13 @@ class ProvisioningService
     ): array {
         $this->db->beginTransaction();
         try {
-            // Tenant
+            // v2.1: Lifetime statt Monthly (599€ einmalig)
             $tenantId = $this->db->insert(
                 "INSERT INTO tenants
                     (name, subdomain, plan, plan_billing, member_limit, monthly_price_eur,
                      subscription_status, status, ds24_affiliate_id,
                      digistore_order_id, digistore_product_id, tos_accepted_at)
-                 VALUES (?, ?, 'pro', 'monthly', 250, 97.00,
+                 VALUES (?, ?, 'starter', 'lifetime', 1000, 0.00,
                          'active', 'active', ?, ?, ?, NOW())",
                 [
                     $name . "'s Community",
@@ -200,30 +196,29 @@ class ProvisioningService
                 ]
             );
 
-            // Webapp
+            // v2.1: webapps auf Lifetime mit 599€
             $webappId = $this->db->insert(
                 "INSERT INTO webapps
                     (tenant_id, name, subdomain, niche, language, status,
                      join_type, visibility, billing_plan, billing_type, billing_price,
                      digistore_order_id, signup_source, primary_color)
                  VALUES (?, ?, ?, ?, 'de', 'active',
-                         'free', 'public', 'pro', 'monthly', 97.00,
+                         'free', 'public', 'starter', 'lifetime', ?,
                          ?, 'lite_signup', '#1E40AF')",
                 [
                     $tenantId,
                     $name . "'s Community",
                     $subdomain,
                     $niche,
+                    self::LITE_LIFETIME_PRICE,
                     $pendingPurchase->digistore_order_id,
                 ]
             );
 
-            // Name aufsplitten
             $nameParts = explode(' ', $name, 2);
             $firstName = $nameParts[0] ?? '';
             $lastName  = $nameParts[1] ?? '';
 
-            // Admin-User
             $hashed = password_hash($password, PASSWORD_BCRYPT);
             $userId = $this->db->insert(
                 "INSERT INTO users
@@ -244,7 +239,6 @@ class ProvisioningService
                 ]
             );
 
-            // Tenant Owner setzen
             $this->db->execute("UPDATE tenants SET owner_user_id = ? WHERE id = ?", [$userId, $tenantId]);
 
             $this->db->commit();
