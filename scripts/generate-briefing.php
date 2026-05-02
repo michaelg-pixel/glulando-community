@@ -11,6 +11,9 @@
  *   - morning:  Kein Push wenn Admin in letzten 30 Min aktiv (Admin liest Briefing eh direkt im Dashboard)
  *   - midday:   IMMER Push (Tagesueberblick zur Mittagszeit ist wichtig, auch wenn Admin arbeitet)
  *   - evening:  IMMER Push (Tages-Zusammenfassung, auch wenn Admin gerade aktiv)
+ *
+ * v1.1 (2026-05-02): + AffiliateGapAnalyzer (nur morning) — schlaegt fehlende
+ * Affiliate-Produkte vor, wenn Community-Themen unbeantwortet bleiben.
  */
 
 $envFile = dirname(__DIR__) . '/.env';
@@ -27,6 +30,7 @@ require dirname(__DIR__) . '/vendor/autoload.php';
 use Glulando\Core\Database;
 use Glulando\Services\AiService;
 use Glulando\Services\PushService;
+use Glulando\Services\AffiliateGapAnalyzer;
 
 $db   = Database::getInstance();
 $ai   = new AiService();
@@ -246,6 +250,16 @@ function collectSnapshot(Database $db, int $wid, int $tid, string $type): array
     );
     $prevSnapshot = $prevBriefing ? (json_decode($prevBriefing->snapshot_json, true) ?: []) : [];
 
+    // Affiliate-Luecken nur beim Morning-Briefing — analysiert letzte 7 Tage Member-Posts
+    $affiliateGaps = [];
+    if ($type === 'morning') {
+        try {
+            $affiliateGaps = (new AffiliateGapAnalyzer())->getGapsForBriefing($wid);
+        } catch (\Throwable $e) {
+            error_log('[Briefing] AffiliateGapAnalyzer fehlgeschlagen: ' . $e->getMessage());
+        }
+    }
+
     $anomalies = [];
     $bal = (int)($cr->balance ?? 0);
     if ($bal === 0)                $anomalies[] = "DRINGEND: 0 Credits — KI-Features gesperrt.";
@@ -279,6 +293,7 @@ function collectSnapshot(Database $db, int $wid, int $tid, string $type): array
         'credits_used_24h'  => (int)($cr->used_24h ?? 0),
         'top_features'      => array_map(fn($f) => $f->feature_key.': '.(int)$f->total_used.' Cr ('.(int)$f->cnt.'x)', $topFeatures ?: []),
         'anomalies'         => $anomalies,
+        'affiliate_gaps'    => $affiliateGaps,
         'prev_members_total'=> (int)($prevSnapshot['members_total'] ?? 0),
         'prev_credits'      => (int)($prevSnapshot['credits_balance'] ?? 0),
     ];
@@ -299,7 +314,7 @@ function buildBriefingPrompt(array $s, string $appName, string $type): string
     };
 
     $typeInstruction = match($type) {
-        'morning' => 'Starte mit der wichtigsten Zahl. Was ist ueber Nacht passiert? 2-3 priorisierte Handlungsempfehlungen fuer den Tag.',
+        'morning' => 'Starte mit der wichtigsten Zahl. Was ist ueber Nacht passiert? 2-3 priorisierte Handlungsempfehlungen fuer den Tag. Wenn AFFILIATE-CHANCEN vorhanden sind: erwaehne EINE davon konkret als Tipp.',
         'midday'  => 'Wie laeuft der Tag bisher? Was wurde erreicht seit heute Morgen? Worauf soll der Admin heute Nachmittag fokussieren? Vergleiche mit den Morgendaten.',
         'evening' => 'Tages-Zusammenfassung: Was lief gut, was nicht? Kennzahlen des Tages. Was sollte morgen angegangen werden? Kurze Anerkennung wenn etwas gut lief.',
     };
@@ -327,6 +342,14 @@ function buildBriefingPrompt(array $s, string $appName, string $type): string
     if ($delta) $lines[] = "VERAENDERUNG: {$delta}";
     if (!empty($s['anomalies'])) $lines[] = "!!! PRIORITAETEN: " . implode(' | ', $s['anomalies']);
 
+    if (!empty($s['affiliate_gaps'])) {
+        $gapLines = ["AFFILIATE-CHANCEN (Themen aus Community ohne passendes Produkt im Katalog):"];
+        foreach ($s['affiliate_gaps'] as $g) {
+            $gapLines[] = "  - {$g['theme']} | {$g['reason']} | DS24-Suche: {$g['search_terms']}";
+        }
+        $lines[] = implode("\n", $gapLines);
+    }
+
     $dataBlock = implode("\n", $lines);
 
     return <<<PROMPT
@@ -342,10 +365,12 @@ REGELN:
 - Konkrete Zahlen verwenden, nicht vage sein.
 - Vergleiche mit vorherigen Daten wo moeglich.
 - Max 200 Woerter. Kein Markdown-Header-Spam.
+- Affiliate-Chancen (falls vorhanden) als konkreten Tipp einbauen, nicht als reine Aufzaehlung. Z.B. "Members fragen oft zu X — du koenntest auf DS24 nach Y suchen und ins Affiliate-Sortiment aufnehmen."
 - Abschluss: 2-3 Aktions-Chips als ##ACTIONS##[{{"label":"...","action":"navigate","target":"ROUTE"}}]##ACTIONS##
-- Erlaubte Routen: /admin/members, /admin/courses, /admin/funnels, /admin/credits, /admin/analytics, /admin/support, /admin/webinars, /admin/push, /admin/contentflow
+- Erlaubte Routen: /admin/members, /admin/courses, /admin/funnels, /admin/credits, /admin/analytics, /admin/support, /admin/webinars, /admin/push, /admin/contentflow, /admin/affiliate-products
 - action="followup": target ist ein Folgeprompt-Text.
 - Max 3 Aktionen.
+- Wenn Affiliate-Chancen vorhanden: EINE Action soll target="/admin/affiliate-products" mit Label wie "Produkt aufnehmen" oder "Affiliate-Liste".
 
 {$dataBlock}
 PROMPT;
