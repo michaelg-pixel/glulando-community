@@ -1,0 +1,176 @@
+/* ═══════════════════════════════════════════════════
+   admin-pages-mobile.css v1.0 (02.05.2026)
+   Mobile-Optimierung fuer:
+   - /admin/integrations (Tabs)
+   - /admin/members (Add-Modal)
+   - /admin/legal (Cards, Wizard-Modal, Buttons)
+   ═══════════════════════════════════════════════════ */
+
+/* ═══ /admin/integrations — Tabs ═══════════════════ */
+@media (max-width: 768px) {
+    /* Tab-Navigation: horizontal scrollbar fuer 4 Tabs */
+    #int-tabs {
+        overflow-x: auto;
+        overflow-y: hidden;
+        -webkit-overflow-scrolling: touch;
+        scrollbar-width: none;
+        white-space: nowrap;
+        flex-wrap: nowrap !important;
+        padding-bottom: 4px;
+    }
+    #int-tabs::-webkit-scrollbar { display: none; }
+    #int-tabs .tab {
+        flex-shrink: 0;
+        font-size: 13px;
+        padding: 8px 14px;
+    }
+}
+
+/* ═══ /admin/members — Add-Modal ═══════════════════ */
+@media (max-width: 480px) {
+    /* Level + Credits Row stacken */
+    #add-member-modal .amm-box > #add-form > div[style*="display:flex"][style*="gap:12px"] {
+        flex-direction: column !important;
+        gap: 14px !important;
+    }
+    /* Modal etwas mehr Hoehe */
+    #add-member-modal .amm-box {
+        max-height: 92dvh !important;
+        padding: 22px 18px !important;
+    }
+}
+
+/* ═══ /admin/legal — Cards & Header ════════════════ */
+@media (max-width: 768px) {
+    /* Header: Title + KI-Assistent Button */
+    .page-content > .flex.justify-between.items-center:has(#legal-wizard-btn) {
+        flex-direction: column;
+        align-items: stretch !important;
+        gap: 10px !important;
+    }
+    #legal-wizard-btn {
+        width: 100%;
+    }
+
+    /* Legal-Cards Grid: 1 Spalte (statt minmax 280px) */
+    #legal-cards {
+        grid-template-columns: 1fr !important;
+        gap: 12px !important;
+    }
+    #legal-cards .card-body {
+        padding: 14px 16px !important;
+    }
+    #legal-cards .card-body .flex.gap-3.items-center {
+        gap: 10px !important;
+    }
+    #legal-cards .card-body span[style*="font-size:28px"] {
+        font-size: 24px !important;
+    }
+    /* Card-Buttons (Bearbeiten / Veroeffentlichen / Vorschau) */
+    #legal-cards .card-body .flex.gap-2.flex-wrap:last-child {
+        gap: 6px !important;
+    }
+    #legal-cards .card-body .btn-sm {
+        min-height: 40px;
+        font-size: 13px;
+        padding: 8px 10px;
+    }
+    /* Badge-Reihe: kleiner */
+    #legal-cards .badge {
+        font-size: 11px;
+        padding: 2px 7px;
+    }
+}
+
+/* ═══ /admin/legal — Wizard-Modal ══════════════════ */
+@media (max-width: 600px) {
+    /* Modal: passende Hoehe + Padding */
+    .modal-overlay .modal,
+    .modal-backdrop .modal-content {
+        max-height: 92dvh !important;
+        border-radius: 14px !important;
+    }
+    .modal-overlay .modal-body,
+    .modal-backdrop .modal-content {
+        padding: 18px 16px !important;
+    }
+
+    /* Step1 Type-Grid: 1 Spalte (5 Buttons untereinander) */
+    #lw-type-grid {
+        grid-template-columns: 1fr !important;
+        gap: 8px !important;
+    }
+    .lw-type-btn {
+        padding: 14px !important;
+        text-align: left !important;
+        display: flex !important;
+        align-items: center;
+        gap: 14px;
+    }
+    .lw-type-btn > div:first-child {
+        font-size: 26px !important;
+        margin-bottom: 0 !important;
+        flex-shrink: 0;
+    }
+
+    /* Step2 form-row: 2 Spalten -> 1 Spalte */
+    #lw-step2 .form-row {
+        flex-direction: column !important;
+        gap: 0 !important;
+    }
+    #lw-step2 .form-row > .form-group {
+        margin-bottom: 14px;
+    }
+    /* Disclaimer-Box mehr Padding */
+    #lw-step2 div[style*="background:#FEF2F2"] {
+        padding: 12px !important;
+    }
+    #lw-step2 div[style*="background:#FEF2F2"] span {
+        font-size: 12px !important;
+        line-height: 1.45 !important;
+    }
+    /* Buttons stacken */
+    #lw-step2 > .flex.gap-2:last-child,
+    #lw-step3 > .flex.gap-2.mt-4 {
+        flex-direction: column !important;
+    }
+    #lw-step2 > .flex.gap-2:last-child .btn,
+    #lw-step3 > .flex.gap-2.mt-4 .btn {
+        width: 100%;
+    }
+    /* Preview kleiner */
+    #lw-preview {
+        max-height: 280px !important;
+        font-size: 13px !important;
+        padding: 12px !important;
+    }
+}
+
+/* ═══ /admin/legal — Editor-Modal ══════════════════ */
+@media (max-width: 600px) {
+    #le-content {
+        font-size: 12px !important;
+        rows: 10 !important;
+    }
+    /* Save + Publish stacken */
+    .modal-overlay .modal-body > .flex.gap-2.mt-4:has(#le-save) {
+        flex-direction: column !important;
+    }
+    .modal-overlay .modal-body > .flex.gap-2.mt-4:has(#le-save) .btn {
+        width: 100%;
+    }
+}
+
+/* ═══ /admin/legal — Signing-Tabelle ═══════════════ */
+@media (max-width: 600px) {
+    .page-content .card .table-wrap table th,
+    .page-content .card .table-wrap table td {
+        padding: 9px 8px !important;
+        font-size: 12px !important;
+    }
+    /* IP-Spalte ausblenden auf kleinen Screens */
+    .page-content .card .table-wrap table th:nth-child(4),
+    .page-content .card .table-wrap table td:nth-child(4) {
+        display: none;
+    }
+}
