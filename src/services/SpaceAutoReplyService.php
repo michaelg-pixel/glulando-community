@@ -1,7 +1,8 @@
 <?php
 /**
- * glulando.de — Space Auto-Reply Service v2.6
- * v2.6 (2026-05-02): + ProductRecommendationService Integration. Wenn
+ * glulando.de — Space Auto-Reply Service v2.6.1
+ * v2.6.1 (2026-05-02): Doppelte ProductRecommendationService-Instanziierung weg.
+ * v2.6: + ProductRecommendationService Integration. Wenn
  *       community_ai_config.recommend_products=1 und ein passendes
  *       Affiliate-Produkt aus product_catalog gefunden wird, haengt der
  *       Service den Empfehlungs-Block an den System-Prompt. Rate-Limit
@@ -232,13 +233,15 @@ class SpaceAutoReplyService
             } catch (\Throwable $e) {}
         }
 
-        // v2.6: Produkt-Empfehlung — nur wenn Tenant es aktiviert hat und Member es noch nicht heute bekam
+        // v2.6.1: Produkt-Empfehlung — nur wenn Tenant es aktiviert hat und Member es noch nicht heute bekam.
+        // ProductRecommendationService einmal instanziieren und fuer beide Calls wiederverwenden.
         $product = null;
         if ($authorId > 0 && !empty($config->recommend_products)) {
             try {
-                $product = (new ProductRecommendationService())->getBestMatch($webappId, $authorId, $content);
+                $rec = new ProductRecommendationService();
+                $product = $rec->getBestMatch($webappId, $authorId, $content);
                 if ($product) {
-                    $sys .= "\n\n---\n" . (new ProductRecommendationService())->getRecommendationPromptBlock($product);
+                    $sys .= "\n\n---\n" . $rec->getRecommendationPromptBlock($product);
                 }
             } catch (\Throwable $e) { error_log('[SpaceAutoReply] Product-Match: ' . $e->getMessage()); }
         }
