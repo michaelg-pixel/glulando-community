@@ -1,5 +1,6 @@
 /**
- * glulando — SuperAdmin Support Center v3.1
+ * glulando — SuperAdmin Support Center v3.2
+ * v3.2: Tickets werden sortiert: ungelesen → offen → priorität → recency desc
  * v3.1: Responsive Layout (Mobile: stacked, Desktop: 2-col)
  * Voice-Nachrichten über /upload/voice auf Server gespeichert.
  * Abhängig von: superadmin-core.js (uploadVoiceBlob)
@@ -20,6 +21,25 @@ async function PageSASupport(_, el) {
 
     const data = await API.get('/superadmin/support/tickets');
     const tickets = data?.tickets || [];
+
+    // v3.2 — Sortierung: 1) ungelesen 2) Status (offen zuerst) 3) Priorität 4) letzte Aktivität desc
+    const STATUS_RANK = { open: 1, in_progress: 2, waiting: 3, resolved: 4, closed: 5 };
+    const PRIO_RANK = { urgent: 1, high: 2, normal: 3, low: 4 };
+    function sortTickets() {
+        tickets.sort((a, b) => {
+            const aU = a.is_read_by_admin ? 1 : 0, bU = b.is_read_by_admin ? 1 : 0;
+            if (aU !== bU) return aU - bU;
+            const aS = STATUS_RANK[a.status] || 9, bS = STATUS_RANK[b.status] || 9;
+            if (aS !== bS) return aS - bS;
+            const aP = PRIO_RANK[a.priority] || 9, bP = PRIO_RANK[b.priority] || 9;
+            if (aP !== bP) return aP - bP;
+            const aT = new Date(a.last_message_at || a.updated_at || 0).getTime();
+            const bT = new Date(b.last_message_at || b.updated_at || 0).getTime();
+            return bT - aT;
+        });
+    }
+    sortTickets();
+
     const openCount = tickets.filter(t => t.status === 'open').length;
     const inProgressCount = tickets.filter(t => t.status === 'in_progress').length;
     const resolvedCount = tickets.filter(t => t.status === 'resolved' || t.status === 'closed').length;
@@ -132,7 +152,7 @@ async function PageSASupport(_, el) {
         document.getElementById('save-meta-btn')?.addEventListener('click', async () => {
             const payload = { status: document.getElementById('td-status').value, priority: document.getElementById('td-priority').value };
             const r = await API.patch(`/superadmin/support/tickets/${ticketId}`, payload);
-            if (r) { if (selectedTicket) Object.assign(selectedTicket, payload); Toast.success('Aktualisiert!'); renderTicketList(); }
+            if (r) { if (selectedTicket) Object.assign(selectedTicket, payload); Toast.success('Aktualisiert!'); sortTickets(); renderTicketList(); }
         });
 
         // Voice Recording
