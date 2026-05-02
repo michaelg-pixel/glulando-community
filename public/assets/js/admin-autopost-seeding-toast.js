@@ -1,10 +1,12 @@
 /**
- * glulando.de — admin-autopost-seeding-toast v1.0 (LITE)
- * Polling-Banner waehrend Background-Seeding der 10 KI-Experten beim
- * Admin-Onboarding. Wird nur auf /admin/community-autopost angezeigt.
- * Pollt /api/v1/admin/onboarding/seeding-status alle 5 Sek (max 5 min).
- * Bei Fertigstellung: kurzer Erfolgs-Banner + Auto-Reload der Seite.
- * Mobile-optimiert: full-width Banner, max 480px desktop.
+ * glulando.de — admin-autopost-seeding-toast v1.1 (LITE)
+ * v1.1 02.05.2026: BUGFIX Auth. Nutzt globalen API.get-Helper statt fetch
+ *       mit gerateten localStorage-Keys. Andere admin-Pages folgen demselben
+ *       Pattern (siehe admin-affiliate-products.js).
+ * v1.0: Polling-Banner waehrend Background-Seeding der 10 KI-Experten beim
+ *       Admin-Onboarding. Wird nur auf /admin/community-autopost angezeigt.
+ *       Pollt /admin/onboarding/seeding-status alle 5 Sek (max 5 Min).
+ *       Mobile-optimiert: full-width Banner, max 480px desktop.
  */
 (function () {
     'use strict';
@@ -21,17 +23,6 @@
     function onPage() {
         var path = (location.pathname || '') + (location.hash || '');
         return PAGE_MATCH.test(path);
-    }
-
-    function apiBase() {
-        return (window.GLULANDO_API_BASE || '/api/v1') + '/admin';
-    }
-
-    function authHeaders() {
-        var t = localStorage.getItem('access_token') ||
-                localStorage.getItem('gl_access_token') ||
-                localStorage.getItem('glulando_access_token');
-        return t ? { 'Authorization': 'Bearer ' + t } : {};
     }
 
     function injectStyleOnce() {
@@ -87,17 +78,18 @@
         }, 1500);
     }
 
+    /**
+     * v1.1: API-Helper nutzen wenn verfuegbar (Auth-Header + Token-Refresh
+     * werden zentral gehandhabt). Fallback: stiller Abbruch.
+     */
     function pollOnce() {
-        fetch(apiBase() + '/onboarding/seeding-status', {
-            method: 'GET',
-            credentials: 'same-origin',
-            headers: Object.assign({ 'Accept': 'application/json' }, authHeaders()),
-        }).then(function (res) {
-            if (!res.ok) { stopPoll(); return; }
-            return res.json();
-        }).then(function (json) {
-            if (!json) return;
-            var data = json.data || json;
+        if (typeof window.API === 'undefined' || typeof window.API.get !== 'function') {
+            stopPoll();
+            return;
+        }
+        window.API.get('/admin/onboarding/seeding-status').then(function (res) {
+            if (!res) { stopPoll(); return; }
+            var data = (res && typeof res === 'object' && res.data) ? res.data : res;
             if (!data || typeof data.count === 'undefined') { stopPoll(); return; }
 
             var count = data.count | 0;
@@ -128,12 +120,16 @@
                 removeBanner();
             }
         }).catch(function (e) {
+            // 401/403/Netzwerk: still stoppen, kein User-Spam
             console.warn('[lite-seeding] poll failed', e);
+            stopPoll();
+            removeBanner();
         });
     }
 
     function startPoll() {
         if (pollTimer) return;
+        if (typeof window.API === 'undefined') return; // API noch nicht geladen
         pollCount = 0;
         pollOnce();
         pollTimer = setInterval(function () {
@@ -153,10 +149,14 @@
 
     function check() {
         if (!onPage()) { stopPoll(); removeBanner(); return; }
+        // API koennte spaet bereitstehen — kurzes Retry
+        if (typeof window.API === 'undefined') {
+            setTimeout(check, 800);
+            return;
+        }
         startPoll();
     }
 
-    // Init bei verschiedenen Lifecycle-Events (SPA-safe)
     if (document.readyState === 'loading') {
         document.addEventListener('DOMContentLoaded', check);
     } else {
