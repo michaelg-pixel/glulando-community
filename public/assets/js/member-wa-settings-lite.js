@@ -1,15 +1,16 @@
 /**
- * member-wa-settings-lite.js v1.3
+ * member-wa-settings-lite.js v1.4
  * Lite-Cleanup der Member-Settings-Liste im WA-Dashboard
  *
  * - Entfernt: Credits, Gamification, Freunde einladen
  * - F\u00fcgt hinzu: Benachrichtigungen \u2192 /profile + Auto-Scroll zur Push-Card
  * - Member-Profil ohne Admin-Sidebar (immersive) + Back-Button
  *
- * v1.3: CSS-Klasse mit !important + Layout.hideShell() statt inline-styles,
- *       weil andere Patches die inline-styles \u00fcberschreiben.
+ * v1.3: CSS-Klasse mit !important + Layout.hideShell() statt inline-styles
+ * v1.4: Back-Button cleanup auch auf /dashboard \u2014 manageProfileShell()
+ *       wurde dort nicht aufgerufen, deshalb hing der Button fest.
  *
- * Cache-bust: 20260502-v2045
+ * Cache-bust: 20260502-v2046
  */
 (function(){
 'use strict';
@@ -77,17 +78,12 @@ function ensureCSS(){
  var s = document.createElement('style');
  s.id = 'gl-lite-settings-css';
  s.textContent =
-  /* Push-Card Highlight */
   '@keyframes glPushPulse{0%,100%{box-shadow:0 0 0 0 rgba(59,130,246,0)}50%{box-shadow:0 0 0 8px rgba(59,130,246,.18)}}'+
   '.gl-push-highlight{animation:glPushPulse 1.6s ease-in-out 2;border-radius:12px}'+
-
-  /* Immersive Mode auf /profile f\u00fcr Members */
   'body.'+IMMERSIVE_CLASS+' .sidebar,'+
   'body.'+IMMERSIVE_CLASS+' .topbar{display:none !important}'+
   'body.'+IMMERSIVE_CLASS+' .main-content{margin-left:0 !important}'+
   'body.'+IMMERSIVE_CLASS+' #page-content{padding:60px 16px 80px !important;max-width:none !important}'+
-
-  /* Back-Button */
   '#gl-profile-back{position:fixed;top:14px;left:14px;z-index:10000;background:#fff;'+
    'color:#0f172a;padding:8px 14px;border-radius:8px;border:1px solid #e2e8f0;'+
    'font-size:13px;font-weight:600;box-shadow:0 2px 6px rgba(0,0,0,.06);cursor:pointer;'+
@@ -141,11 +137,19 @@ function manageProfileShell(){
    _shellHidden = true;
   }
   ensureBackBtn();
- } else if(_shellHidden){
-  document.body.classList.remove(IMMERSIVE_CLASS);
-  if(typeof Layout !== 'undefined' && Layout.showShell) Layout.showShell();
+ } else {
+  /* v1.4: cleanup auch wenn _shellHidden noch false war (z.B. nach Refresh) */
+  if(_shellHidden){
+   document.body.classList.remove(IMMERSIVE_CLASS);
+   if(typeof Layout !== 'undefined' && Layout.showShell) Layout.showShell();
+   _shellHidden = false;
+  }
+  /* Back-Button immer entfernen wenn nicht auf /profile */
   removeBackBtn();
-  _shellHidden = false;
+  /* CSS-Klasse zur Sicherheit entfernen */
+  if(document.body.classList.contains(IMMERSIVE_CLASS)){
+   document.body.classList.remove(IMMERSIVE_CLASS);
+  }
  }
 }
 
@@ -153,15 +157,16 @@ function manageProfileShell(){
 function tick(){
  ensureCSS();
  var path = location.pathname;
+
+ /* v1.4: manageProfileShell IMMER aufrufen, sonst h\u00e4ngt der Back-Button */
+ manageProfileShell();
+
  if(path === '/dashboard'){
   var box = document.getElementById('wa-items');
   if(box && box.querySelector('.wa-settings-item')) patchSettingsList();
   toggleSearch();
  } else if(path === '/profile'){
-  manageProfileShell();
   tryScrollToPush();
- } else {
-  manageProfileShell();
  }
 }
 
