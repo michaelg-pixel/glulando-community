@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Route Loader v9.4 (Lite)
+ * glulando.de — Route Loader v9.5 (Lite)
+ * v9.5: + routes-admin-platform-support.php (Admin ↔ SuperAdmin Support)
  * v9.4: + routes-admin-audit-pdf.php (DSGVO-Nachweis-PDF pro Member)
  * v9.3: + routes-admin-affiliate-sales.php (Sales-Uebersicht /admin/sales)
  * v9.2: + routes-bubble-lite.php (Admin-Home Chat Endpoint)
@@ -48,6 +49,7 @@ return function (\Glulando\Core\Router $router) {
     (require $dir . '/routes-admin.php')($router);
     (require $dir . '/routes-admin-affiliate-sales.php')($router);
     (require $dir . '/routes-admin-audit-pdf.php')($router);
+    (require $dir . '/routes-admin-platform-support.php')($router);
     (require $dir . '/routes-superadmin.php')($router);
 
     // === UPLOADS ===
