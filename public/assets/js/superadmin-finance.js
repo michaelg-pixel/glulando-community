@@ -1,5 +1,6 @@
 /**
- * glulando — SuperAdmin Finance v3.5
+ * glulando — SuperAdmin Finance v3.6
+ * v3.6: FIX — API.delete existiert nicht, nur API.del → Löschen ging silent kaputt.
  * v3.5: + Route-Alias /superadmin/finance → PageSARevenue
  *       (Lite-Sidebar "Plans & Billing" verlinkt auf /finance, war 404)
  * v3.4: Delete-Button pro Transaktion (+ Bestätigung)
@@ -162,7 +163,8 @@ async function PageSARevenue(_, el) {
                 if (!confirm('Diesen Eintrag unwiderruflich löschen?')) return;
                 b.disabled = true;
                 try {
-                    await API.delete(`/superadmin/billing/transactions/${id}`);
+                    const res = await API.del(`/superadmin/billing/transactions/${id}`);
+                    if (res === null) { b.disabled = false; return; }
                     if (typeof Toast !== 'undefined') Toast.success('Eintrag gelöscht');
                     await load();
                 } catch (err) {
