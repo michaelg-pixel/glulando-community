@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — Application Entry Point v3.12
+ * glulando.de — Application Entry Point v3.13
+ * v3.13: Lite Cleanup — /signup ist nur auf app.glulando.de gültig.
+ *         Tenant-Subdomains (community/*.glulando.de) + Marketing-Domain
+ *         redirecten 301 auf app.glulando.de/signup (Single Source of Truth).
+ *         Vorher: community.glulando.de/signup fiel ins SPA (kaputt).
  * v3.12: /founders Pre-Launch-Waitlist-Page entfernt (aus marketingMap raus).
  * v3.11.1: Alter JSON-Maintenance-Block entfernt (blockierte Subdomains).
  *           HTML-Wartungsmodus ist jetzt domain-spezifisch nur für Marketing.
@@ -145,6 +149,16 @@ if ($host === 'app.glulando.de' && $path === '/admin/login') {
 }
 if ($host === 'app.glulando.de' && in_array($path, ['/admin/signup', '/signup'])) {
     require __DIR__ . '/views/admin-signup.php'; exit;
+}
+
+// ══════════════════════════════════════════════════════════════════
+// LITE: /signup ist nur auf app.glulando.de gültig.
+// Alle anderen Hosts (community.glulando.de, *.glulando.de, glulando.de)
+// werden 301 auf app.glulando.de/signup umgeleitet (Single Source of Truth).
+// Behebt: community.glulando.de/signup landete vorher im SPA-Fallback.
+// ══════════════════════════════════════════════════════════════════
+if ($host !== 'app.glulando.de' && in_array($path, ['/signup', '/admin/signup'])) {
+    header('Location: https://app.glulando.de/signup', true, 301); exit;
 }
 
 // PARTNER PAGE
