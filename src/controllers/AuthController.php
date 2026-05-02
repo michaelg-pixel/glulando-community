@@ -1,6 +1,12 @@
 <?php
 /**
- * glulando.de — Auth Controller v5.1 (LITE)
+ * glulando.de — Auth Controller v5.2 (LITE)
+ * v5.2 02.05.2026: signupAdmin() — Hook fuer KiExpertSeedingService.
+ *       Nach erfolgreichem Tenant-Setup werden 10 KI-Experten via
+ *       Plattform-Key (webapp_id=1, SuperAdmin) im Hintergrund erzeugt
+ *       und in fake_community_members des neuen Tenants eingefuegt.
+ *       Non-blocking via register_shutdown_function + fastcgi_finish_request.
+ *       Fehler werden geloggt, brechen den Signup nicht ab.
  * v5.1 30.04.2026: signupAdmin() — AffiliatePool-Hook ENTFERNT.
  *       Korrekter Flow: Admin pflegt seine Affiliate-Produkte selbst
  *       ueber /admin/affiliate-products (DS24-API + Tenant-Key).
@@ -24,6 +30,7 @@ use Glulando\Services\MemberActivityHooks;
 use Glulando\Services\DoubleOptinService;
 use Glulando\Services\PartnerReferralService;
 use Glulando\Services\PendingFeaturePurchaseResolver;
+use Glulando\Services\KiExpertSeedingService;
 use Glulando\Helpers\ContractHelper;
 use Glulando\Helpers\AuthCookieHelper;
 
@@ -309,6 +316,22 @@ class AuthController
         try { (new MailService())->sendWelcome($email, $firstName ?: $name, $signupCredits, $webappId); } catch (\Exception $e) {}
 
         try { PendingFeaturePurchaseResolver::resolveForEmail($email); } catch (\Throwable $e) { error_log("[SignupAdmin] PendingResolver: " . $e->getMessage()); }
+
+        // v5.2 LITE: Async-Seeding 10 KI-Experten via Plattform-Key (einmalig im Onboarding).
+        // Laeuft NACH Response::success in PHP-FPM, blockiert User nicht.
+        $seedWid = (int)$webappId;
+        $seedNiche = $niche;
+        $seedCom = $communityName;
+        register_shutdown_function(function () use ($seedWid, $seedNiche, $seedCom) {
+            if (function_exists('fastcgi_finish_request')) { @fastcgi_finish_request(); }
+            @ignore_user_abort(true);
+            @set_time_limit(120);
+            try {
+                KiExpertSeedingService::seedFromNiche($seedWid, $seedNiche, $seedCom);
+            } catch (\Throwable $e) {
+                error_log("[SignupAdmin] Expert seeding failed wid={$seedWid}: " . $e->getMessage());
+            }
+        });
 
         $user = $this->auth->getUserById($userId);
         $accessToken = $this->auth->createAccessToken($user);
