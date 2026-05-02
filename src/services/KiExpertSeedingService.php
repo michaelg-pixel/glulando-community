@@ -1,11 +1,14 @@
 <?php
 /**
- * glulando.de - KiExpertSeedingService v1.0 (LITE)
+ * glulando.de - KiExpertSeedingService v1.1 (LITE)
+ * v1.1 02.05.2026: + Hard-Disable Plattform-Fallback nach erfolgreichem Seeding.
+ *       Setzt feature_flags.platform_ai_fallback_blocked=1, sodass der Tenant
+ *       nach Onboarding den SuperAdmin-Key NICHT mehr nutzen kann.
+ *       Greift in IntegrationKeyHelper (beide Klassen) Stufe Platform-Fallback.
  * v1.0: Einmaliges Seeding von 10 KI-Experten beim Admin-Signup.
  *       AI-Call laeuft ueber PLATFORM-Key (webapp_id=1, SuperAdmin) -
  *       der Tenant hat zu diesem Zeitpunkt noch keinen eigenen Key hinterlegt.
  *       Inserts gehen in fake_community_members des NEUEN Tenant-Webapps.
- *       Reuse-Logik aus FakeMemberBulkExpertController v2.3.
  */
 
 namespace Glulando\Services;
@@ -22,6 +25,7 @@ class KiExpertSeedingService
     /**
      * Seedet bis zu 10 KI-Experten in fake_community_members des frisch erstellten Tenants.
      * AI-Call ueber Plattform-Key (webapp_id=1).
+     * Bei mind. 1 erfolgreichem Insert wird Plattform-Fallback fuer Tenant blockiert.
      *
      * @return array{created:int,requested:int,errors:array}
      */
@@ -63,8 +67,41 @@ class KiExpertSeedingService
             }
         }
 
+        // v1.1: Hard-Disable Plattform-Fallback nach erfolgreichem Seeding.
+        if ($created > 0) {
+            try {
+                self::lockPlatformFallback($db, $newWebappId);
+            } catch (\Throwable $e) {
+                error_log("[ExpertSeeding] lock_fail wid={$newWebappId}: " . $e->getMessage());
+            }
+        }
+
         error_log("[ExpertSeeding] done wid={$newWebappId} created={$created}/" . count($experts) . " niche={$niche}");
         return ['created' => $created, 'requested' => count($experts), 'errors' => $errors];
+    }
+
+    /**
+     * v1.1: Setzt feature_flags.platform_ai_fallback_blocked=1.
+     * Greift in IntegrationKeyHelper (Helpers + Services) Stufe Platform-Fallback.
+     */
+    private static function lockPlatformFallback(Database $db, int $webappId): void
+    {
+        $exists = $db->queryOne(
+            "SELECT id FROM feature_flags WHERE webapp_id = ? AND feature = 'platform_ai_fallback_blocked' LIMIT 1",
+            [$webappId]
+        );
+        if ($exists) {
+            $db->execute(
+                "UPDATE feature_flags SET enabled = 1, source = 'onboarding_seeded', activated_at = NOW() WHERE id = ?",
+                [$exists->id]
+            );
+        } else {
+            $db->execute(
+                "INSERT INTO feature_flags (webapp_id, feature, enabled, source, activated_at) VALUES (?, 'platform_ai_fallback_blocked', 1, 'onboarding_seeded', NOW())",
+                [$webappId]
+            );
+        }
+        error_log("[ExpertSeeding] platform_fallback locked wid={$webappId}");
     }
 
     /**
