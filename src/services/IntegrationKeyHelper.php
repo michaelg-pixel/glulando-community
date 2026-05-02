@@ -1,16 +1,17 @@
 <?php
 /**
- * glulando.de — Integration Key Helper v3.2
+ * glulando.de — Integration Key Helper v3.3 (Services)
+ * v3.3 02.05.2026: + Hard-Disable Plattform-Fallback per Tenant.
+ *       Wenn feature_flags.platform_ai_fallback_blocked=1 fuer die Ziel-Webapp
+ *       gesetzt ist, wird der SuperAdmin-Platform-Fallback fuer AI-Provider
+ *       (anthropic/openai/gemini/fal/etc.) UEBERSPRUNGEN.
+ *       Greift nach erfolgreichem Onboarding-Seeding via KiExpertSeedingService.
+ *       Tenant MUSS dann eigenen API-Key hinterlegen (Schutz Plattform-Kosten).
+ *       NICHT-AI-Provider (mailjet/digistore24/bunny/etc.) bleiben unberuehrt.
  * v3.2: Platform-Fallback. Wenn ein SuperAdmin seine Integration mit
  *       share_with_tenant=1 markiert, gilt sie als plattformweite
- *       Default-Integration und ist fuer ALLE Communities/Tenants
- *       nutzbar — unabhaengig davon, welcher Admin eingeloggt ist.
- *       Loest 'Kein API-Key' bei zweiter Community mit anderem
- *       Admin-Account, obwohl der SuperAdmin globale Keys gesetzt hat.
- * v3.1: Owner-Fallback. Wenn die aktuelle Webapp keinen Key fuer den
- *       Provider hat, sucht der Helper Keys aus anderen Webapps des
- *       eingeloggten Users (via $GLOBALS['auth_user']) — sofern dort
- *       share_with_tenant = 1 gesetzt ist.
+ *       Default-Integration und ist fuer ALLE Communities/Tenants nutzbar.
+ * v3.1: Owner-Fallback.
  * v3.0: KOMPLETT DB-only. Null .env Fallbacks. Alles ueber Admin-Integrationen.
  */
 
@@ -21,6 +22,15 @@ use Glulando\Core\Database;
 class IntegrationKeyHelper
 {
     private static array $cache = [];
+
+    /**
+     * v3.3: AI-Provider deren Plattform-Fallback nach Onboarding blockiert wird.
+     * Tenant zahlt fuer diese Provider seine eigenen Keys.
+     */
+    private const AI_PROVIDER_SLUGS = [
+        'anthropic', 'openai', 'gemini', 'fal',
+        'elevenlabs', 'cartesia', 'deepseek', 'mistral', 'groq', 'cohere',
+    ];
 
     public static function getKey(string $providerSlug, int $webappId): string
     {
@@ -72,12 +82,25 @@ class IntegrationKeyHelper
     }
 
     /**
-     * v3.2: Sucht Integration mit 3-stufigem Fallback.
+     * v3.3: Prueft ob fuer Ziel-Webapp der AI-Plattform-Fallback blockiert ist.
+     * Setzt voraus: KiExpertSeedingService hat nach Onboarding den Flag gesetzt.
+     */
+    private static function isPlatformAiBlocked(Database $db, int $webappId): bool
+    {
+        if ($webappId <= 1) return false; // SuperAdmin selbst nicht blocken
+        $row = $db->queryOne(
+            "SELECT 1 FROM feature_flags WHERE webapp_id = ? AND feature = 'platform_ai_fallback_blocked' AND enabled = 1 LIMIT 1",
+            [$webappId]
+        );
+        return (bool)$row;
+    }
+
+    /**
+     * Sucht Integration mit 3-stufigem Fallback.
      *  1) Direkt auf Ziel-Webapp
-     *  2) Owner-Fallback: Andere Webapps des eingeloggten Users
-     *     (share_with_tenant=1)
-     *  3) Platform-Fallback: Webapps von SuperAdmins (users.role='superadmin'),
-     *     mit share_with_tenant=1 — gilt plattformweit fuer alle Communities
+     *  2) Owner-Fallback: Andere Webapps des eingeloggten Users (share_with_tenant=1)
+     *  3) Platform-Fallback: SuperAdmin-Webapps mit share_with_tenant=1
+     *     v3.3: AI-Provider werden ab Flag-Setzung uebersprungen.
      */
     private static function getIntegration(string $providerSlug, int $webappId): ?object
     {
@@ -120,7 +143,15 @@ class IntegrationKeyHelper
         }
 
         // 3) v3.2: Platform-Fallback — SuperAdmin-geteilte Keys
+        // v3.3: Fuer AI-Provider mit gesetztem Block-Flag UEBERSPRINGEN.
         if (!$row) {
+            $isAi = in_array($providerSlug, self::AI_PROVIDER_SLUGS, true);
+            if ($isAi && self::isPlatformAiBlocked($db, $webappId)) {
+                error_log("IntegrationKeyHelper: platform_fallback BLOCKED fuer '{$providerSlug}' (webapp {$webappId})");
+                self::$cache[$cacheKey] = null;
+                return null;
+            }
+
             $row = $db->queryOne(
                 "SELECT wai.api_key_enc, wai.api_endpoint, wai.config_json, wai.active
                  FROM webapp_api_integrations wai
