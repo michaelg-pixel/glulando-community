@@ -1,0 +1,177 @@
+<?php
+/**
+ * glulando.de - KiExpertSeedingService v1.0 (LITE)
+ * v1.0: Einmaliges Seeding von 10 KI-Experten beim Admin-Signup.
+ *       AI-Call laeuft ueber PLATFORM-Key (webapp_id=1, SuperAdmin) -
+ *       der Tenant hat zu diesem Zeitpunkt noch keinen eigenen Key hinterlegt.
+ *       Inserts gehen in fake_community_members des NEUEN Tenant-Webapps.
+ *       Reuse-Logik aus FakeMemberBulkExpertController v2.3.
+ */
+
+namespace Glulando\Services;
+
+use Glulando\Core\Database;
+
+class KiExpertSeedingService
+{
+    private const MAX_EXPERTS = 10;
+    private const PLATFORM_WEBAPP_ID = 1;
+    private const DICEBEAR_STYLES = ['adventurer-neutral','avataaars-neutral','notionists-neutral','personas','lorelei-neutral','big-smile','micah'];
+    private const VALID_TIMES = ['morning','afternoon','evening','mixed'];
+
+    /**
+     * Seedet bis zu 10 KI-Experten in fake_community_members des frisch erstellten Tenants.
+     * AI-Call ueber Plattform-Key (webapp_id=1).
+     *
+     * @return array{created:int,requested:int,errors:array}
+     */
+    public static function seedFromNiche(int $newWebappId, string $niche, string $communityName, string $tone = 'professional'): array
+    {
+        $niche = trim(mb_substr($niche, 0, 400));
+        $communityName = trim(mb_substr($communityName, 0, 200)) ?: 'Community';
+
+        if (mb_strlen($niche) < 5) {
+            error_log("[ExpertSeeding] skip wid={$newWebappId} reason=niche_too_short");
+            return ['created' => 0, 'requested' => 0, 'errors' => ['niche_too_short']];
+        }
+
+        $db = Database::getInstance();
+        $existing = $db->queryOne(
+            "SELECT COUNT(*) AS cnt FROM fake_community_members WHERE webapp_id = ? AND specialty IS NOT NULL",
+            [$newWebappId]
+        );
+        $freeSlots = self::MAX_EXPERTS - (int)($existing->cnt ?? 0);
+        if ($freeSlots <= 0) {
+            return ['created' => 0, 'requested' => 0, 'errors' => ['already_full']];
+        }
+
+        $experts = self::generateExpertsConfig($niche, $tone, $communityName, $freeSlots);
+        if (!$experts) {
+            error_log("[ExpertSeeding] ai_failed wid={$newWebappId} niche={$niche}");
+            return ['created' => 0, 'requested' => 0, 'errors' => ['ai_failed']];
+        }
+
+        $created = 0;
+        $errors = [];
+        foreach ($experts as $idx => $e) {
+            if ($idx >= $freeSlots) break;
+            try {
+                if (self::insertExpert($db, $newWebappId, $e, $tone)) $created++;
+            } catch (\Throwable $ex) {
+                $errors[] = $ex->getMessage();
+                error_log("[ExpertSeeding] insert_fail wid={$newWebappId}: " . $ex->getMessage());
+            }
+        }
+
+        error_log("[ExpertSeeding] done wid={$newWebappId} created={$created}/" . count($experts) . " niche={$niche}");
+        return ['created' => $created, 'requested' => count($experts), 'errors' => $errors];
+    }
+
+    /**
+     * Generiert Experten-Configs via KI.
+     * WICHTIG: Nutzt webapp_id=1 (Plattform-Fallback ueber SuperAdmin-Key).
+     */
+    private static function generateExpertsConfig(string $niche, string $tone, string $com, int $maxCount): ?array
+    {
+        $count = min(self::MAX_EXPERTS, $maxCount);
+        $toneMap = [
+            'casual' => 'locker, du-Form, emotional, humorvoll',
+            'professional' => 'professionell, sachlich, praezise',
+            'inspirational' => 'inspirierend, motivierend, visionaer',
+            'fatherly' => 'vaeterlich, ruhig, weise, ermutigend',
+            'edgy' => 'direkt, provokant, unbequem, polarisierend',
+        ];
+        $toneDesc = $toneMap[$tone] ?? $toneMap['professional'];
+
+        $system = 'Du bist Community-Strategie-Experte. Erstelle diverse KI-Experten-Profile fuer eine Nische. Antworte AUSSCHLIESSLICH mit validem JSON-Array. Nutze normale deutsche Schreibweise mit Umlauten. KEIN Markdown, KEIN Codeblock.';
+
+        $user = "Erstelle {$count} DIVERSE KI-Experten fuer diese Community:\n"
+              . "Community: {$com}\n"
+              . "Nische: {$niche}\n"
+              . "Schreibstil aller Experten: {$toneDesc}\n\n"
+              . "Regeln:\n"
+              . "- Jeder Experte hat ein ANDERES Fachgebiet\n"
+              . "- Mische Geschlechter realistisch (ca. 50/50)\n"
+              . "- Realistische deutsche Vor- und Nachnamen\n"
+              . "- Verteile preferred_time: ca. 1/3 morning, 1/3 afternoon, 1/3 evening\n"
+              . "- ca. 40% mit can_generate_images=1 (visuelle Themen)\n\n"
+              . "JSON-Array mit genau {$count} Objekten, jedes:\n"
+              . '{"display_name":"Vor Nachname","specialty":"max 40 Zeichen","bio":"max 120 Zeichen","expertise_prompt":"800-1500 Zeichen Rolle/Frameworks/Verhalten","trigger_keywords":["10-15 deutsche keywords kleingeschrieben"],"frameworks":["3-5 Methoden"],"resource_links":[{"title":"Titel","url":"https://...","description":"kurz"}],"specialty_topics":["5-8 Unterthemen"],"preferred_time":"morning|afternoon|evening","can_generate_images":0}';
+
+        try {
+            $data = AiServiceHelper::callJson(self::PLATFORM_WEBAPP_ID, $system, $user, 0.8);
+        } catch (\Throwable $e) {
+            error_log("[ExpertSeeding] ai_exception: " . $e->getMessage());
+            return null;
+        }
+        if (!$data) return null;
+        if (is_array($data) && isset($data[0])) return $data;
+        if (isset($data['experts']) && is_array($data['experts'])) return $data['experts'];
+        if (isset($data['data']) && is_array($data['data'])) return $data['data'];
+        return null;
+    }
+
+    private static function insertExpert(Database $db, int $wid, array $e, string $tone): bool
+    {
+        $name = trim(mb_substr($e['display_name'] ?? '', 0, 100));
+        $spec = trim(mb_substr($e['specialty'] ?? '', 0, 50));
+        if (!$name || !$spec) return false;
+
+        $seed = strtolower(str_replace(' ', '-', $name)) . '-' . rand(1000, 9999);
+        $style = self::DICEBEAR_STYLES[array_rand(self::DICEBEAR_STYLES)];
+        $avatar = "https://api.dicebear.com/9.x/{$style}/svg?seed={$seed}&size=128";
+
+        $bio = trim(mb_substr($e['bio'] ?? "Experte fuer {$spec}", 0, 500));
+        $prompt = trim(mb_substr($e['expertise_prompt'] ?? '', 0, 2000));
+        if (!$prompt) {
+            $prompt = "Du bist {$name}, Experte fuer {$spec}. Beantworte Member-Fragen praxisnah. Max 300 Zeichen. Deutsch.";
+        }
+
+        $kw = is_array($e['trigger_keywords'] ?? null)
+            ? array_values(array_filter(array_map(static fn($k) => mb_strtolower(trim((string)$k)), $e['trigger_keywords'])))
+            : [mb_strtolower($spec), 'tipps', 'hilfe', 'frage'];
+        $kw = array_slice($kw, 0, 20);
+
+        $frameworks = is_array($e['frameworks'] ?? null) ? array_slice(array_values($e['frameworks']), 0, 10) : [];
+        $topics = is_array($e['specialty_topics'] ?? null) ? array_slice(array_values($e['specialty_topics']), 0, 15) : [];
+
+        $links = [];
+        if (is_array($e['resource_links'] ?? null)) {
+            foreach ($e['resource_links'] as $l) {
+                if (!is_array($l)) continue;
+                $url = trim((string)($l['url'] ?? ''));
+                if (!$url || !filter_var($url, FILTER_VALIDATE_URL)) continue;
+                $links[] = [
+                    'title' => trim(mb_substr((string)($l['title'] ?? $url), 0, 100)),
+                    'url' => $url,
+                    'description' => trim(mb_substr((string)($l['description'] ?? ''), 0, 200)),
+                ];
+                if (count($links) >= 10) break;
+            }
+        }
+
+        $preferredTime = in_array($e['preferred_time'] ?? '', self::VALID_TIMES, true) ? $e['preferred_time'] : 'mixed';
+        $canGenImg = !empty($e['can_generate_images']) ? 1 : 0;
+
+        $db->execute(
+            "INSERT INTO fake_community_members
+             (webapp_id, display_name, avatar_url, avatar_style, persona_type, specialty, expertise_prompt,
+              trigger_keywords, frameworks, resource_links, specialty_topics, writing_tone,
+              can_analyze, can_strategize, peer_review_enabled, can_generate_images,
+              agent_role, max_response_chars, bio, is_ai_agent, is_active, country, language, preferred_time)
+             VALUES (?, ?, ?, 'dicebear', 'expert', ?, ?, ?, ?, ?, ?, ?, 1, 1, 1, ?, 'support_agent', 500, ?, 1, 1, 'DE', 'de', ?)",
+            [
+                $wid, $name, $avatar, $spec, $prompt,
+                json_encode($kw, JSON_UNESCAPED_UNICODE),
+                json_encode($frameworks, JSON_UNESCAPED_UNICODE),
+                json_encode($links, JSON_UNESCAPED_UNICODE),
+                json_encode($topics, JSON_UNESCAPED_UNICODE),
+                $tone,
+                $canGenImg,
+                $bio,
+                $preferredTime,
+            ]
+        );
+        return true;
+    }
+}
