@@ -1,19 +1,22 @@
 /**
- * member-wa-settings-lite.js v1.2
+ * member-wa-settings-lite.js v1.3
  * Lite-Cleanup der Member-Settings-Liste im WA-Dashboard
  *
- * - Entfernt: Credits, Gamification, Freunde einladen (kein Credit/Punkte-System in Lite)
+ * - Entfernt: Credits, Gamification, Freunde einladen
  * - F\u00fcgt hinzu: Benachrichtigungen \u2192 /profile + Auto-Scroll zur Push-Card
- * - Blendet Suchleiste in Settings-Section aus
- * - v1.2: Member-Profil ohne Admin-Sidebar/Topbar (immersive) + Back-Button
+ * - Member-Profil ohne Admin-Sidebar (immersive) + Back-Button
  *
- * Cache-bust: 20260502-v2044
+ * v1.3: CSS-Klasse mit !important + Layout.hideShell() statt inline-styles,
+ *       weil andere Patches die inline-styles \u00fcberschreiben.
+ *
+ * Cache-bust: 20260502-v2045
  */
 (function(){
 'use strict';
 
 var REMOVE_NAVS = ['/credits', '/rewards', '/referral'];
 var SCROLL_FLAG = 'gl_scroll_to_push';
+var IMMERSIVE_CLASS = 'gl-mem-profile-immersive';
 var _shellHidden = false;
 
 function isMember(){
@@ -52,9 +55,8 @@ function patchSettingsList(){
  if(!box.querySelector('[data-lite-add="notifications"]')){
   var supportItem = box.querySelector('.wa-settings-item[data-nav="/support"]');
   var notifEl = buildNotifItem();
-  if(supportItem){
-   supportItem.parentNode.insertBefore(notifEl, supportItem);
-  } else {
+  if(supportItem) supportItem.parentNode.insertBefore(notifEl, supportItem);
+  else {
    var logoutItem = box.querySelector('.wa-settings-item[data-act="logout"]');
    if(logoutItem) logoutItem.parentNode.insertBefore(notifEl, logoutItem);
    else box.appendChild(notifEl);
@@ -69,17 +71,32 @@ function toggleSearch(){
  searchWrap.style.display = box.querySelector('.wa-settings-item') ? 'none' : '';
 }
 
-/* ========== Auto-Scroll zur Push-Card ========== */
-function ensureHighlightStyle(){
- if(document.getElementById('gl-push-highlight-css')) return;
+/* ========== CSS injizieren (immersive + Highlight) ========== */
+function ensureCSS(){
+ if(document.getElementById('gl-lite-settings-css')) return;
  var s = document.createElement('style');
- s.id = 'gl-push-highlight-css';
+ s.id = 'gl-lite-settings-css';
  s.textContent =
+  /* Push-Card Highlight */
   '@keyframes glPushPulse{0%,100%{box-shadow:0 0 0 0 rgba(59,130,246,0)}50%{box-shadow:0 0 0 8px rgba(59,130,246,.18)}}'+
-  '.gl-push-highlight{animation:glPushPulse 1.6s ease-in-out 2;border-radius:12px}';
+  '.gl-push-highlight{animation:glPushPulse 1.6s ease-in-out 2;border-radius:12px}'+
+
+  /* Immersive Mode auf /profile f\u00fcr Members */
+  'body.'+IMMERSIVE_CLASS+' .sidebar,'+
+  'body.'+IMMERSIVE_CLASS+' .topbar{display:none !important}'+
+  'body.'+IMMERSIVE_CLASS+' .main-content{margin-left:0 !important}'+
+  'body.'+IMMERSIVE_CLASS+' #page-content{padding:60px 16px 80px !important;max-width:none !important}'+
+
+  /* Back-Button */
+  '#gl-profile-back{position:fixed;top:14px;left:14px;z-index:10000;background:#fff;'+
+   'color:#0f172a;padding:8px 14px;border-radius:8px;border:1px solid #e2e8f0;'+
+   'font-size:13px;font-weight:600;box-shadow:0 2px 6px rgba(0,0,0,.06);cursor:pointer;'+
+   'display:inline-flex;align-items:center;gap:6px;font-family:inherit}'+
+  '#gl-profile-back:hover{background:#f8fafc}';
  document.head.appendChild(s);
 }
 
+/* ========== Auto-Scroll zur Push-Card ========== */
 function tryScrollToPush(){
  var flag;
  try { flag = sessionStorage.getItem(SCROLL_FLAG); } catch(e){}
@@ -88,7 +105,6 @@ function tryScrollToPush(){
  if(!card) return;
 
  try { sessionStorage.removeItem(SCROLL_FLAG); } catch(e){}
- ensureHighlightStyle();
  setTimeout(function(){
   card.scrollIntoView({behavior:'smooth', block:'center'});
   card.classList.add('gl-push-highlight');
@@ -96,18 +112,13 @@ function tryScrollToPush(){
  }, 100);
 }
 
-/* ========== Member-Profil immersive (kein Admin-Shell) ========== */
+/* ========== Member-Profil immersive ========== */
 function ensureBackBtn(){
  if(document.getElementById('gl-profile-back')) return;
  var btn = document.createElement('button');
  btn.id = 'gl-profile-back';
  btn.type = 'button';
  btn.innerHTML = '\u2190 Zur\u00fcck';
- btn.style.cssText =
-  'position:fixed;top:14px;left:14px;z-index:1000;background:#fff;color:#0f172a;'+
-  'padding:8px 14px;border-radius:8px;border:1px solid #e2e8f0;font-size:13px;'+
-  'font-weight:600;box-shadow:0 2px 6px rgba(0,0,0,.06);cursor:pointer;'+
-  'display:inline-flex;align-items:center;gap:6px';
  btn.addEventListener('click', function(){
   if(typeof Router !== 'undefined') Router.navigate('/dashboard');
  });
@@ -121,29 +132,26 @@ function removeBackBtn(){
 
 function manageProfileShell(){
  var path = location.pathname;
- var sb = document.querySelector('.sidebar');
- var tb = document.querySelector('.topbar');
- var pc = document.getElementById('page-content');
+ var shouldHide = isMember() && path === '/profile';
 
- if(isMember() && path === '/profile'){
+ if(shouldHide){
   if(!_shellHidden){
-   if(sb) sb.style.display = 'none';
-   if(tb) tb.style.display = 'none';
-   if(pc) pc.style.padding = '20px 16px 80px';
+   document.body.classList.add(IMMERSIVE_CLASS);
+   if(typeof Layout !== 'undefined' && Layout.hideShell) Layout.hideShell();
    _shellHidden = true;
   }
   ensureBackBtn();
  } else if(_shellHidden){
-  if(sb) sb.style.display = '';
-  if(tb) tb.style.display = '';
-  if(pc) pc.style.padding = '';
-  _shellHidden = false;
+  document.body.classList.remove(IMMERSIVE_CLASS);
+  if(typeof Layout !== 'undefined' && Layout.showShell) Layout.showShell();
   removeBackBtn();
+  _shellHidden = false;
  }
 }
 
-/* ========== Observer + Polling ========== */
+/* ========== Tick (Observer + Polling) ========== */
 function tick(){
+ ensureCSS();
  var path = location.pathname;
  if(path === '/dashboard'){
   var box = document.getElementById('wa-items');
@@ -159,6 +167,7 @@ function tick(){
 
 var _obs = new MutationObserver(tick);
 _obs.observe(document.body, {childList:true, subtree:true});
-setInterval(tick, 800);
+setInterval(tick, 600);
+ensureCSS();
 
 })();
