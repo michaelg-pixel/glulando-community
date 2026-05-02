@@ -1,24 +1,27 @@
 /**
- * member-wa-settings-lite.js v1.1
+ * member-wa-settings-lite.js v1.2
  * Lite-Cleanup der Member-Settings-Liste im WA-Dashboard
  *
  * - Entfernt: Credits, Gamification, Freunde einladen (kein Credit/Punkte-System in Lite)
  * - F\u00fcgt hinzu: Benachrichtigungen \u2192 /profile + Auto-Scroll zur Push-Card
- * - Blendet Suchleiste in Settings-Section aus (sinnlos hier)
+ * - Blendet Suchleiste in Settings-Section aus
+ * - v1.2: Member-Profil ohne Admin-Sidebar/Topbar (immersive) + Back-Button
  *
- * v1.1: Auto-Scroll-Fix \u2014 Push-Settings sitzen am Ende der Profile-Page,
- *       User m\u00fcsste sonst manuell scrollen. Wir scrollen automatisch hin
- *       und highlighten die Card kurz.
- *
- * Cache-bust: 20260502-v2042
+ * Cache-bust: 20260502-v2044
  */
 (function(){
 'use strict';
 
 var REMOVE_NAVS = ['/credits', '/rewards', '/referral'];
 var SCROLL_FLAG = 'gl_scroll_to_push';
+var _shellHidden = false;
 
-/* Notifications-Eintrag */
+function isMember(){
+ var r = (typeof State !== 'undefined' && State.user && State.user.role) || '';
+ return r !== 'admin' && r !== 'superadmin';
+}
+
+/* ========== Settings-Liste ========== */
 function buildNotifItem(){
  var el = document.createElement('div');
  el.className = 'wa-settings-item';
@@ -37,7 +40,6 @@ function buildNotifItem(){
  return el;
 }
 
-/* Settings-Liste s\u00e4ubern + erg\u00e4nzen */
 function patchSettingsList(){
  var box = document.getElementById('wa-items');
  if(!box || !box.querySelector('.wa-settings-item')) return;
@@ -67,16 +69,13 @@ function toggleSearch(){
  searchWrap.style.display = box.querySelector('.wa-settings-item') ? 'none' : '';
 }
 
-/* Auto-Scroll zur Push-Card auf /profile */
+/* ========== Auto-Scroll zur Push-Card ========== */
 function ensureHighlightStyle(){
  if(document.getElementById('gl-push-highlight-css')) return;
  var s = document.createElement('style');
  s.id = 'gl-push-highlight-css';
  s.textContent =
-  '@keyframes glPushPulse{'+
-   '0%,100%{box-shadow:0 0 0 0 rgba(59,130,246,0)}'+
-   '50%{box-shadow:0 0 0 8px rgba(59,130,246,.18)}'+
-  '}'+
+  '@keyframes glPushPulse{0%,100%{box-shadow:0 0 0 0 rgba(59,130,246,0)}50%{box-shadow:0 0 0 8px rgba(59,130,246,.18)}}'+
   '.gl-push-highlight{animation:glPushPulse 1.6s ease-in-out 2;border-radius:12px}';
  document.head.appendChild(s);
 }
@@ -84,46 +83,82 @@ function ensureHighlightStyle(){
 function tryScrollToPush(){
  var flag;
  try { flag = sessionStorage.getItem(SCROLL_FLAG); } catch(e){}
- if(flag !== '1') return false;
- if(location.pathname !== '/profile') return false;
-
+ if(flag !== '1' || location.pathname !== '/profile') return;
  var card = document.getElementById('push-settings-card');
- if(!card) return false;
+ if(!card) return;
 
  try { sessionStorage.removeItem(SCROLL_FLAG); } catch(e){}
  ensureHighlightStyle();
-
  setTimeout(function(){
   card.scrollIntoView({behavior:'smooth', block:'center'});
   card.classList.add('gl-push-highlight');
   setTimeout(function(){ card.classList.remove('gl-push-highlight'); }, 3500);
  }, 100);
- return true;
 }
 
-/* Observer: deckt Settings-Patch + Auto-Scroll ab */
-var _obs = new MutationObserver(function(){
- var path = location.pathname;
- if(path === '/dashboard'){
-  var box = document.getElementById('wa-items');
-  if(box && box.querySelector('.wa-settings-item')) patchSettingsList();
-  toggleSearch();
- } else if(path === '/profile'){
-  tryScrollToPush();
- }
-});
-_obs.observe(document.body, {childList:true, subtree:true});
+/* ========== Member-Profil immersive (kein Admin-Shell) ========== */
+function ensureBackBtn(){
+ if(document.getElementById('gl-profile-back')) return;
+ var btn = document.createElement('button');
+ btn.id = 'gl-profile-back';
+ btn.type = 'button';
+ btn.innerHTML = '\u2190 Zur\u00fcck';
+ btn.style.cssText =
+  'position:fixed;top:14px;left:14px;z-index:1000;background:#fff;color:#0f172a;'+
+  'padding:8px 14px;border-radius:8px;border:1px solid #e2e8f0;font-size:13px;'+
+  'font-weight:600;box-shadow:0 2px 6px rgba(0,0,0,.06);cursor:pointer;'+
+  'display:inline-flex;align-items:center;gap:6px';
+ btn.addEventListener('click', function(){
+  if(typeof Router !== 'undefined') Router.navigate('/dashboard');
+ });
+ document.body.appendChild(btn);
+}
 
-/* Polling-Backup f\u00fcr beide Szenarien */
-setInterval(function(){
+function removeBackBtn(){
+ var b = document.getElementById('gl-profile-back');
+ if(b) b.remove();
+}
+
+function manageProfileShell(){
+ var path = location.pathname;
+ var sb = document.querySelector('.sidebar');
+ var tb = document.querySelector('.topbar');
+ var pc = document.getElementById('page-content');
+
+ if(isMember() && path === '/profile'){
+  if(!_shellHidden){
+   if(sb) sb.style.display = 'none';
+   if(tb) tb.style.display = 'none';
+   if(pc) pc.style.padding = '20px 16px 80px';
+   _shellHidden = true;
+  }
+  ensureBackBtn();
+ } else if(_shellHidden){
+  if(sb) sb.style.display = '';
+  if(tb) tb.style.display = '';
+  if(pc) pc.style.padding = '';
+  _shellHidden = false;
+  removeBackBtn();
+ }
+}
+
+/* ========== Observer + Polling ========== */
+function tick(){
  var path = location.pathname;
  if(path === '/dashboard'){
   var box = document.getElementById('wa-items');
   if(box && box.querySelector('.wa-settings-item')) patchSettingsList();
   toggleSearch();
  } else if(path === '/profile'){
+  manageProfileShell();
   tryScrollToPush();
+ } else {
+  manageProfileShell();
  }
-}, 800);
+}
+
+var _obs = new MutationObserver(tick);
+_obs.observe(document.body, {childList:true, subtree:true});
+setInterval(tick, 800);
 
 })();
