@@ -1,10 +1,14 @@
 <?php
 /**
- * glulando.de - KiExpertSeedingService v1.1 (LITE)
- * v1.1 02.05.2026: + Hard-Disable Plattform-Fallback nach erfolgreichem Seeding.
+ * glulando.de - KiExpertSeedingService v1.2 (LITE)
+ * v1.2 02.05.2026: BUGFIX feature_flags.source ENUM. Erlaubte Werte sind nur
+ *       default/manual/digistore/lifetime/superadmin/plan_purchase.
+ *       'onboarding_seeded' war ungueltig -> strict mode haette das Insert
+ *       blockiert -> Plattform-Fallback waere nie geblockt worden.
+ *       Fix: source = 'superadmin' (System-gesteuert ueber SuperAdmin-Logik).
+ * v1.1: + Hard-Disable Plattform-Fallback nach erfolgreichem Seeding.
  *       Setzt feature_flags.platform_ai_fallback_blocked=1, sodass der Tenant
  *       nach Onboarding den SuperAdmin-Key NICHT mehr nutzen kann.
- *       Greift in IntegrationKeyHelper (beide Klassen) Stufe Platform-Fallback.
  * v1.0: Einmaliges Seeding von 10 KI-Experten beim Admin-Signup.
  *       AI-Call laeuft ueber PLATFORM-Key (webapp_id=1, SuperAdmin) -
  *       der Tenant hat zu diesem Zeitpunkt noch keinen eigenen Key hinterlegt.
@@ -81,8 +85,9 @@ class KiExpertSeedingService
     }
 
     /**
-     * v1.1: Setzt feature_flags.platform_ai_fallback_blocked=1.
-     * Greift in IntegrationKeyHelper (Helpers + Services) Stufe Platform-Fallback.
+     * v1.2: BUGFIX source-ENUM. Erlaubte Werte: default,manual,digistore,
+     *       lifetime,superadmin,plan_purchase. Wir nutzen 'superadmin', da
+     *       der Block ueber SuperAdmin-Plattform-Logik gesetzt wird.
      */
     private static function lockPlatformFallback(Database $db, int $webappId): void
     {
@@ -92,12 +97,12 @@ class KiExpertSeedingService
         );
         if ($exists) {
             $db->execute(
-                "UPDATE feature_flags SET enabled = 1, source = 'onboarding_seeded', activated_at = NOW() WHERE id = ?",
+                "UPDATE feature_flags SET enabled = 1, source = 'superadmin', activated_at = NOW() WHERE id = ?",
                 [$exists->id]
             );
         } else {
             $db->execute(
-                "INSERT INTO feature_flags (webapp_id, feature, enabled, source, activated_at) VALUES (?, 'platform_ai_fallback_blocked', 1, 'onboarding_seeded', NOW())",
+                "INSERT INTO feature_flags (webapp_id, feature, enabled, source, activated_at) VALUES (?, 'platform_ai_fallback_blocked', 1, 'superadmin', NOW())",
                 [$webappId]
             );
         }
