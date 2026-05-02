@@ -1,14 +1,18 @@
 /**
- * glulando — SuperAdmin Tenants v9 (IIFE, kein Global-Leak)
- * v9: Komplett in IIFE — keine Kollision mit v7/v8-Globals, robuster Fallback, Console-Debug
- * v8: Try-catch
- * v7: DSGVO
+ * glulando — SuperAdmin Tenants v10 (IIFE, kein Global-Leak)
+ * v10: FIX Browser-Autofill — autocomplete-Attribute am Modal,
+ *      Live-Sanitizer am Subdomain-Input (input-Event),
+ *      Final-Sanitize beim Submit.
+ * v9 : Komplett in IIFE — keine Kollision mit v7/v8-Globals, robuster Fallback, Console-Debug
+ * v8 : Try-catch
+ * v7 : DSGVO
  */
 (function() {
-    console.log('[sa-tenants v9] Loading…');
+    console.log('[sa-tenants v10] Loading…');
 
     const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
     const maskEmail = (e) => { if (!e) return '—'; const [u, d] = String(e).split('@'); if (!d) return '—'; return (u[0] || '') + '***@' + d; };
+    const sanitizeSub = (v) => String(v||'').toLowerCase().replace(/[^a-z0-9-]/g,'-').replace(/-+/g,'-').replace(/^-|-$/g,'').slice(0,32);
     const relTime = (iso) => {
         if (!iso) return '<span class="text-muted">nie</span>';
         try {
@@ -28,18 +32,18 @@
     };
 
     async function PageSATenants(_, el) {
-        console.log('[sa-tenants v9] PageSATenants called');
+        console.log('[sa-tenants v10] PageSATenants called');
         if (typeof Layout !== 'undefined' && Layout.setTitle) Layout.setTitle('Kunden');
-        el.innerHTML = '<h1 class="page-title">👥 Kunden <span style="font-size:11px;color:#999;font-weight:normal;">(v9)</span></h1><div id="sa-tenants-area"><div class="skeleton" style="height:400px"></div></div>';
+        el.innerHTML = '<h1 class="page-title">👥 Kunden <span style="font-size:11px;color:#999;font-weight:normal;">(v10)</span></h1><div id="sa-tenants-area"><div class="skeleton" style="height:400px"></div></div>';
         const area = document.getElementById('sa-tenants-area');
 
         let data;
         try {
-            console.log('[sa-tenants v9] fetching /superadmin/tenants…');
+            console.log('[sa-tenants v10] fetching /superadmin/tenants…');
             data = await API.get('/superadmin/tenants');
-            console.log('[sa-tenants v9] API returned:', data ? (data.tenants ? data.tenants.length + ' tenants' : 'no tenants field') : 'null');
+            console.log('[sa-tenants v10] API returned:', data ? (data.tenants ? data.tenants.length + ' tenants' : 'no tenants field') : 'null');
         } catch (e) {
-            console.error('[sa-tenants v9] API error:', e);
+            console.error('[sa-tenants v10] API error:', e);
             area.innerHTML = `<div class="empty-state"><div class="icon">⚠️</div><h3>API-Fehler</h3><div class="text-sm text-muted">${esc(e?.message || e)}</div></div>`;
             return;
         }
@@ -50,7 +54,7 @@
         }
 
         const tenants = data.tenants || [];
-        console.log('[sa-tenants v9] rendering', tenants.length, 'tenants');
+        console.log('[sa-tenants v10] rendering', tenants.length, 'tenants');
 
         try {
             const kpi = tenants.reduce((a, t) => ({
@@ -187,7 +191,7 @@
             // Delete
             el.querySelectorAll('.satc-del').forEach(b => b.addEventListener('click', async () => {
                 const name = b.dataset.name;
-                if (!confirm(`⚠️ DSGVO Art. 17 — "${name}" UNWIDERRUFLICH löschen?\n\nEntfernt: Users, Webapps, Push-Abos, Credits, Notifications.\nVertrag/Rechnungen bleiben (§ 147 AO).`)) return;
+                if (!confirm(`⚠️ DSGVO Art. 17 — "${name}" UNWIDERRUFLICH löschen?\n\nEntfernt: Users, Webapps, Push-Abos, Credits, Notifications.\nVertrag/Rechnungen bleiben (\u00a7 147 AO).`)) return;
                 if (!confirm(`Letzte Bestätigung: "${name}"?`)) return;
                 b.disabled = true; b.textContent = '⏳';
                 const res = await API.del(`/superadmin/tenants/${b.dataset.id}`);
@@ -195,22 +199,43 @@
                 else { b.disabled = false; b.textContent = '🗑️'; }
             }));
 
-            // Add-Modal
+            // Add-Modal — v10: autocomplete-Attribute + Live-Sanitizer
             document.getElementById('satc-add')?.addEventListener('click', () => {
                 const modal = document.createElement('div'); modal.className = 'modal-overlay';
                 modal.innerHTML = `<div class="modal"><div class="modal-header"><h3>Kunde anlegen</h3><button class="btn btn-ghost btn-sm" id="satc-close">✕</button></div><div class="modal-body">
-                    <div class="form-row"><div class="form-group"><label class="form-label">Vorname *</label><input class="form-input" id="satc-fn"></div><div class="form-group"><label class="form-label">Nachname</label><input class="form-input" id="satc-ln"></div></div>
-                    <div class="form-group"><label class="form-label">E-Mail *</label><input class="form-input" type="email" id="satc-em"></div>
-                    <div class="form-group"><label class="form-label">Subdomain *</label><div style="display:flex;align-items:center;gap:4px;"><input class="form-input" id="satc-sd" style="flex:1;"><span class="text-sm text-muted">.glulando.de</span></div></div>
-                    <div class="form-group"><label class="form-label">Passwort (leer=auto)</label><input class="form-input" type="password" id="satc-pw"></div>
+                    <div class="form-row"><div class="form-group"><label class="form-label">Vorname *</label><input class="form-input" id="satc-fn" autocomplete="given-name"></div><div class="form-group"><label class="form-label">Nachname</label><input class="form-input" id="satc-ln" autocomplete="family-name"></div></div>
+                    <div class="form-group"><label class="form-label">E-Mail *</label><input class="form-input" type="email" id="satc-em" autocomplete="email"></div>
+                    <div class="form-group"><label class="form-label">Subdomain *</label><div style="display:flex;align-items:center;gap:4px;"><input class="form-input" id="satc-sd" style="flex:1;" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="z.B. mein-coach" maxlength="32"><span class="text-sm text-muted">.glulando.de</span></div><div class="text-xs text-muted" style="margin-top:4px;">3–32 Zeichen, nur a–z, 0–9 und Bindestrich</div></div>
+                    <div class="form-group"><label class="form-label">Passwort (leer=auto)</label><input class="form-input" type="password" id="satc-pw" autocomplete="new-password"></div>
                     <div style="background:#eff6ff;padding:10px 12px;border-radius:8px;margin-bottom:12px;font-size:13px;color:#1e40af;">💡 <strong>BYOK:</strong> Kunde hinterlegt eigene API-Keys. Keine Credits nötig.</div>
                     <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:14px;background:#F0FDF4;padding:10px;border-radius:8px;"><input type="checkbox" id="satc-mail" checked> Willkommens-E-Mail senden</label>
                 </div><div class="modal-footer"><button class="btn btn-secondary" id="satc-cancel">Abbrechen</button><button class="btn btn-primary" id="satc-submit">Anlegen</button></div></div>`;
                 document.body.appendChild(modal);
-                document.getElementById('satc-em').addEventListener('blur', () => {
-                    const e = document.getElementById('satc-em').value, s = document.getElementById('satc-sd');
-                    if (e && !s.value) s.value = e.split('@')[0].toLowerCase().replace(/[^a-z0-9]/g,'-').replace(/-+/g,'-').replace(/^-|-$/g,'');
+
+                const emEl = document.getElementById('satc-em');
+                const sdEl = document.getElementById('satc-sd');
+
+                // Auto-Vorschlag aus E-Mail (nur wenn Subdomain leer)
+                emEl.addEventListener('blur', () => {
+                    if (emEl.value && !sdEl.value) {
+                        sdEl.value = sanitizeSub(emEl.value.split('@')[0]);
+                    }
                 });
+                // Live-Sanitizer: Browser-Autofill und Copy/Paste werden direkt bereinigt
+                const liveClean = () => {
+                    const c = sdEl.selectionStart;
+                    const before = sdEl.value;
+                    const after = sanitizeSub(before);
+                    if (before !== after) {
+                        sdEl.value = after;
+                        try { sdEl.setSelectionRange(c, c); } catch(_){}
+                    }
+                };
+                sdEl.addEventListener('input', liveClean);
+                sdEl.addEventListener('change', liveClean);
+                // Autofill-Workaround: nach kurzer Verzögerung nochmal bereinigen
+                setTimeout(liveClean, 300);
+
                 const close = () => document.body.removeChild(modal);
                 document.getElementById('satc-close').addEventListener('click', close);
                 document.getElementById('satc-cancel').addEventListener('click', close);
@@ -218,9 +243,11 @@
                 document.getElementById('satc-submit').addEventListener('click', async () => {
                     const fn = document.getElementById('satc-fn').value.trim();
                     const em = document.getElementById('satc-em').value.trim();
-                    const sd = document.getElementById('satc-sd').value.trim().toLowerCase();
-                    if (!fn || !em || !sd) { Toast.error('Pflichtfelder'); return; }
-                    if (!/^[a-z0-9][a-z0-9-]{1,30}[a-z0-9]$/.test(sd)) { Toast.error('Subdomain ungültig'); return; }
+                    // Final-Sanitize: egal was im Feld steht, beim Submit wird nochmal bereinigt
+                    const sd = sanitizeSub(sdEl.value.trim());
+                    sdEl.value = sd;
+                    if (!fn || !em || !sd) { Toast.error('Pflichtfelder ausfüllen'); return; }
+                    if (!/^[a-z0-9][a-z0-9-]{1,30}[a-z0-9]$/.test(sd)) { Toast.error('Subdomain ungültig (3–32 Zeichen, a–z, 0–9, -)'); sdEl.focus(); return; }
                     const btn = document.getElementById('satc-submit'); btn.disabled = true; btn.innerHTML = '<span class="spinner-sm"></span>';
                     const pl = { first_name: fn, last_name: document.getElementById('satc-ln').value.trim(), email: em, subdomain: sd, start_credits: 0, send_welcome_email: document.getElementById('satc-mail').checked };
                     const pw = document.getElementById('satc-pw').value; if (pw) pl.password = pw;
@@ -230,9 +257,9 @@
                 });
             });
 
-            console.log('[sa-tenants v9] rendered OK');
+            console.log('[sa-tenants v10] rendered OK');
         } catch (e) {
-            console.error('[sa-tenants v9] Render error:', e);
+            console.error('[sa-tenants v10] Render error:', e);
             area.innerHTML = `<div class="empty-state"><div class="icon">⚠️</div><h3>Render-Fehler</h3><div class="text-sm text-muted">${esc(e?.message || e)}</div><div class="text-xs text-muted mt-2">Siehe Browser-Konsole (F12)</div></div>`;
         }
     }
@@ -262,8 +289,8 @@
     if (typeof Router !== 'undefined') {
         Router.add('/superadmin/tenants', PageSATenants, { auth: true, superadmin: true });
         Router.add('/superadmin/webapps', PageSAWebApps, { auth: true, superadmin: true });
-        console.log('[sa-tenants v9] Routes registered');
+        console.log('[sa-tenants v10] Routes registered');
     } else {
-        console.error('[sa-tenants v9] Router not available!');
+        console.error('[sa-tenants v10] Router not available!');
     }
 })();
