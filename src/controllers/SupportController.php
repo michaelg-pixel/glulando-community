@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando.de — Support Controller v2.4
+ * glulando.de — Support Controller v2.5
+ * v2.5: adminTickets: Sortierung Status → Priorität → last_message_at DESC
+ *       (vorher nur Prio + Datum → frische offene Tickets landeten unten)
  * v2.4: + u.role as user_role in saTickets/saShowTicket SELECTs.
  *       Frontend kann so Plattform-Anfragen (Admin → SuperAdmin) von
  *       Member-Tickets unterscheiden und mit Badge markieren.
@@ -208,11 +210,15 @@ class SupportController
         $this->applyTicketFilters($where, $p);
 
         $whereClause = implode(' AND ', $where);
+        // v2.5: Sortierung Status → Priorität → letztes Update DESC
         $tickets = $this->db->query(
             "SELECT st.*, u.email, u.first_name, u.last_name, u.access_level as user_level
              FROM support_tickets st LEFT JOIN users u ON u.id = st.user_id
              WHERE {$whereClause}
-             ORDER BY CASE st.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END, st.last_message_at DESC
+             ORDER BY
+                CASE st.status WHEN 'open' THEN 0 WHEN 'in_progress' THEN 1 WHEN 'waiting' THEN 2 WHEN 'resolved' THEN 3 ELSE 4 END,
+                CASE st.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END,
+                st.last_message_at DESC
              LIMIT {$limit} OFFSET {$offset}", $p
         );
 
