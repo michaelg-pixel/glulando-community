@@ -1,23 +1,23 @@
 <?php
 /**
- * glulando.de — Billing Controller v3.0
+ * glulando.de — Billing Controller v3.1
+ * v3.1: + Addon-Community-Upsell-Hook im handleDigistorePayment.
+ *       Wenn product_id in platform_settings.lite_addon_community_product_ids
+ *       enthalten ist, wird tenants.addon_communities_available++ fuer den
+ *       Owner-User gesetzt + Mail an Owner. Routing geschieht VOR resolveProductPlan.
  * v3.0: + AffiliateSalesRecorder-Hook im digistore24Webhook (Lite Sales-Tracking)
  * v2.9: DS24-IPN routet Space-Kaeufe an SpacePaymentService (activate / refund / sub-cancel).
- *       Space-Purchases haben Vorrang vor Plan-Resolution.
  * v2.8: handleDigistorePayment — Plan-Kaeufe gehen ueber Pending-Flow.
  * v2.7: Platform-Feature-Delegation.
  * v2.6: + Founders Lifetime Deal Handling.
  * v2.5: deleteTransaction() — audit_log Eintrag loeschen.
- * v2.4: Preise auf aktuelles Abo-Modell.
- * v2.3: revenue() — Lifetime Revenue + chart_30d.
- * v2.2: + SpacePaymentService::dispatch fuer Space-Kaeufe.
- * v2.1: payout.paid Webhook.
  */
 
 namespace Glulando\Controllers;
 
 use Glulando\Core\Database;
 use Glulando\Core\Response;
+use Glulando\Services\MailService;
 
 class BillingController
 {
@@ -205,7 +205,6 @@ class BillingController
             case 'refund': $this->handleDigistoreRefund($data); break;
         }
 
-        // v3.0: Affiliate-Sales-Tracking (Lite) — schreibt in affiliate_sales-Tabelle
         \Glulando\Services\AffiliateSalesRecorder::dispatch($event, $data);
 
         $this->db->insert("INSERT INTO audit_log (admin_user_id,action,entity_type,entity_id,old_value,new_value,ip_address) VALUES (0,'digistore24_ipn','order',0,?,?,?)", [json_encode(['order_id'=>$orderId,'event'=>$event]),json_encode($data),$_SERVER['REMOTE_ADDR']??'']);
@@ -213,11 +212,12 @@ class BillingController
     }
 
     /**
-     * v2.9: Routing-Reihenfolge:
-     *   1. Space-Kauf (custom-Param "space-X-user-Y-webapp-Z" oder product_id-Match)
+     * v3.1: Routing-Reihenfolge:
+     *   1. Space-Kauf
      *   2. Founders Lifetime
      *   3. Platform-Feature
-     *   4. Plan-Kauf (Pending-Flow oder direkter Tenant-Upgrade)
+     *   4. Addon-Community-Upsell (NEU v3.1)
+     *   5. Plan-Kauf (Pending oder direkt)
      */
     private function handleDigistorePayment(array $data): void
     {
@@ -227,27 +227,23 @@ class BillingController
         $amount    = (float)($data['billing_amount'] ?? 0);
         if ($email === '' || $productId === '') return;
 
-        // v2.9: Space-Kauf hat Vorrang
+        // 1. Space-Kauf
         try {
             $spaceSvc = new \Glulando\Services\SpacePaymentService();
             if ($spaceSvc->activateFromDs24($data)) {
                 error_log("[Billing] DS24 → Space-Kauf aktiviert (Order {$orderId})");
-                if (!empty($data['affiliate'])) {
-                    $this->trackAffiliateConversion($data['affiliate'], $orderId, $productId, $amount);
-                }
+                if (!empty($data['affiliate'])) { $this->trackAffiliateConversion($data['affiliate'], $orderId, $productId, $amount); }
                 return;
             }
-        } catch (\Throwable $e) {
-            error_log("[Billing] Space-Aktivierung Fehler: " . $e->getMessage());
-        }
+        } catch (\Throwable $e) { error_log("[Billing] Space-Aktivierung Fehler: " . $e->getMessage()); }
 
-        // v2.6: Founders Lifetime Deal
+        // 2. Founders Lifetime Deal
         if ($this->isFoundersDealProduct($productId)) {
             $this->handleFoundersLifetimePurchase($data);
             return;
         }
 
-        // v2.7: Platform-Feature-Kauf — Delegation
+        // 3. Platform-Feature-Kauf
         try {
             $pfCtrl = new PlatformDigistoreController();
             if ($pfCtrl->isPlatformFeatureProduct($productId)) {
@@ -255,11 +251,16 @@ class BillingController
                 $pfCtrl->handleDelegated($data);
                 return;
             }
-        } catch (\Throwable $e) {
-            error_log("[Billing] Feature-Delegation Fehler: " . $e->getMessage());
+        } catch (\Throwable $e) { error_log("[Billing] Feature-Delegation Fehler: " . $e->getMessage()); }
+
+        // 4. v3.1: Addon-Community-Upsell
+        if ($this->isAddonCommunityProduct($productId)) {
+            $this->handleAddonCommunityPurchase($data);
+            if (!empty($data['affiliate'])) { $this->trackAffiliateConversion($data['affiliate'], $orderId, $productId, $amount); }
+            return;
         }
 
-        // Plan-Kauf
+        // 5. Plan-Kauf
         $planInfo = $this->resolveProductPlan($productId);
         if (!$planInfo) {
             error_log("[Billing] Digistore: Unbekannte Product-ID '{$productId}'");
@@ -290,9 +291,108 @@ class BillingController
         }
     }
 
+    /**
+     * v3.1: Pruefen ob product_id als Addon-Community-Upsell konfiguriert ist.
+     * Setting-Format: comma-separated DS24 product IDs in
+     * platform_settings.lite_addon_community_product_ids
+     */
+    private function isAddonCommunityProduct(string $productId): bool
+    {
+        if ($productId === '') return false;
+        $row = $this->db->queryOne(
+            "SELECT `value` FROM platform_settings WHERE `key` = 'lite_addon_community_product_ids' LIMIT 1"
+        );
+        if (!$row || empty($row->value)) return false;
+        $ids = array_filter(array_map('trim', explode(',', (string)$row->value)));
+        return in_array($productId, $ids, true);
+    }
+
+    /**
+     * v3.1: Owner per Email finden, addon_communities_available++ + Mail an Owner.
+     */
+    private function handleAddonCommunityPurchase(array $data): void
+    {
+        $email     = strtolower(trim($data['email'] ?? ''));
+        $orderId   = (string)($data['order_id']   ?? '');
+        $productId = (string)($data['product_id'] ?? '');
+        $amount    = (float)($data['billing_amount'] ?? 0);
+
+        $row = $this->db->queryOne(
+            "SELECT t.id AS tenant_id, t.subdomain, u.id AS user_id, u.first_name, u.email
+             FROM users u
+             JOIN tenants t ON t.owner_user_id = u.id AND t.tenant_type = 'primary'
+             WHERE u.email = ? AND u.role IN ('admin','superadmin')
+             LIMIT 1",
+            [$email]
+        );
+
+        if (!$row) {
+            // Owner existiert (noch) nicht → Pending-Mail an Email
+            error_log("[Billing] Addon-Upsell: Owner mit Email {$email} nicht gefunden (Order {$orderId}). Pending.");
+            $this->logAddonPending($email, $orderId, $productId, $amount, $data);
+            return;
+        }
+
+        $this->db->execute(
+            "UPDATE tenants
+             SET addon_communities_available = addon_communities_available + 1,
+                 addon_communities_purchased = addon_communities_purchased + 1
+             WHERE id = ?",
+            [(int)$row->tenant_id]
+        );
+
+        $this->db->insert(
+            "INSERT INTO audit_log (admin_user_id, action, entity_type, entity_id, new_value, ip_address, created_at)
+             VALUES (0, 'addon_community_credited', 'tenant', ?, ?, ?, NOW())",
+            [(int)$row->tenant_id, json_encode([
+                'email'=>$email,'order_id'=>$orderId,'product_id'=>$productId,'amount'=>$amount,
+            ]), $_SERVER['REMOTE_ADDR'] ?? '']
+        );
+
+        $this->sendAddonCreditMail($email, (string)($row->first_name ?? ''), (string)$row->subdomain);
+
+        error_log("[Billing] Addon-Upsell OK: Tenant {$row->tenant_id} (+1 slot) Order {$orderId}");
+    }
+
+    private function logAddonPending(string $email, string $orderId, string $productId, float $amount, array $data): void
+    {
+        try {
+            $this->db->insert(
+                "INSERT INTO audit_log (admin_user_id, action, entity_type, entity_id, new_value, ip_address, created_at)
+                 VALUES (0, 'addon_community_pending', 'order', 0, ?, ?, NOW())",
+                [json_encode(['email'=>$email,'order_id'=>$orderId,'product_id'=>$productId,'amount'=>$amount,'raw'=>$data]), $_SERVER['REMOTE_ADDR'] ?? '']
+            );
+        } catch (\Throwable $e) { error_log("[Billing] Addon-Pending Log Fehler: " . $e->getMessage()); }
+    }
+
+    private function sendAddonCreditMail(string $email, string $firstName, string $primarySubdomain): void
+    {
+        try {
+            $ms = new MailService();
+            if (!$ms->isConfigured()) { error_log("[Billing] Addon-Mail: Mailjet nicht konfiguriert"); return; }
+            $url = "https://{$primarySubdomain}.glulando.de/admin?addon=ready";
+            $name = trim($firstName) ?: 'Hallo';
+            $html = "<!DOCTYPE html><html><head><meta charset='utf-8'></head><body style='margin:0;padding:0;background:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,sans-serif;'>"
+                . "<table width='100%' cellspacing='0' cellpadding='0' style='background:#f4f4f5;padding:32px 16px;'><tr><td align='center'>"
+                . "<table width='560' cellspacing='0' cellpadding='0' style='background:#fff;border-radius:8px;overflow:hidden;'>"
+                . "<tr><td style='background:#1E40AF;padding:20px 24px;'><span style='color:#fff;font-size:20px;font-weight:700;'>glulando</span></td></tr>"
+                . "<tr><td style='padding:32px 24px;'><h1 style='margin:0 0 16px;font-size:22px;color:#1e293b;'>\u{2795} Neue Community freigeschaltet</h1>"
+                . "<div style='font-size:15px;line-height:1.6;color:#475569;'>"
+                . "<p>Hallo {$name},</p>"
+                . "<p>vielen Dank f\u{00fc}r deinen Upsell-Kauf! Wir haben einen weiteren Community-Slot in deinem Account hinterlegt.</p>"
+                . "<p>Du kannst die neue Community jetzt direkt in deinem Admin-Dashboard anlegen \u{2014} Subdomain w\u{00e4}hlen, fertig.</p>"
+                . "<table cellspacing='0' cellpadding='0' style='margin:24px auto;'><tr><td style='background:#1E40AF;border-radius:6px;padding:14px 28px;'>"
+                . "<a href='{$url}' style='color:#fff;text-decoration:none;font-weight:600;font-size:16px;'>Zum Dashboard \u{2192}</a></td></tr></table>"
+                . "<p style='font-size:13px;color:#94a3b8;'>Falls du Fragen hast, antworte einfach auf diese E-Mail.</p>"
+                . "</div></td></tr>"
+                . "<tr><td style='padding:16px 24px;background:#f8fafc;font-size:12px;color:#94a3b8;text-align:center;'>glulando.de</td></tr>"
+                . "</table></td></tr></table></body></html>";
+            $ms->send($email, $name, "\u{2795} Neue Community-Community freigeschaltet", $html);
+        } catch (\Throwable $e) { error_log("[Billing] Addon-Mail Fehler: " . $e->getMessage()); }
+    }
+
     private function handleDigistoreSubscriptionCreated(array $data): void
     {
-        // v2.9: Space-Sub kann hier auch ankommen → SpacePaymentService kuemmert sich
         try {
             $svc = new \Glulando\Services\SpacePaymentService();
             if ($svc->activateFromDs24($data)) return;
@@ -305,7 +405,6 @@ class BillingController
 
     private function handleDigistoreSubscriptionCancelled(array $data): void
     {
-        // v2.9: Space-Sub-Cancel zuerst pruefen
         try {
             $svc = new \Glulando\Services\SpacePaymentService();
             if ($svc->cancelFromDs24Subscription($data)) return;
@@ -318,7 +417,6 @@ class BillingController
 
     private function handleDigistoreRefund(array $data): void
     {
-        // v2.9: Space-Refund zuerst pruefen
         try {
             $svc = new \Glulando\Services\SpacePaymentService();
             if ($svc->cancelFromDs24Refund($data)) return;
@@ -327,6 +425,17 @@ class BillingController
         $email=$data['email']??''; $productId=$data['product_id']??'';
         $user=$this->db->queryOne("SELECT * FROM users WHERE email=?",[$email]); if(!$user)return;
         $tenant=$this->db->queryOne("SELECT * FROM tenants WHERE owner_user_id=?",[$user->id]); if(!$tenant)return;
+
+        // v3.1: Addon-Refund → 1 verfuegbaren Slot abziehen (wenn vorhanden), sonst Plan-Refund
+        if ($this->isAddonCommunityProduct($productId)) {
+            $this->db->execute(
+                "UPDATE tenants SET addon_communities_available = GREATEST(0, addon_communities_available - 1) WHERE id = ?",
+                [$tenant->id]
+            );
+            error_log("[Billing] Addon-Refund: -1 slot fuer Tenant {$tenant->id}");
+            return;
+        }
+
         $this->db->execute("UPDATE tenants SET status='suspended' WHERE id=?",[$tenant->id]);
 
         if ($this->isFoundersDealProduct($productId)) {
@@ -339,10 +448,6 @@ class BillingController
             error_log("[Founders] Refund — Slot freigegeben. Neuer Stand: {$newSold}");
         }
     }
-
-    // ═══════════════════════════════════════════════════
-    // FOUNDERS LIFETIME DEAL (v2.6)
-    // ═══════════════════════════════════════════════════
 
     private function isFoundersDealProduct(string $productId): bool
     {
@@ -446,7 +551,6 @@ class BillingController
         error_log("[Founders] Neuer Account angelegt: {$email} → Tenant #{$tenantId}, WebApp #{$webappId}, Subdomain {$slug}");
     }
 
-    // ═══ PLAN INFO ═══
     public function currentPlan(): void
     {
         $webappId=$GLOBALS['webapp_id']??null; if (!$webappId) { Response::error('WebApp-Kontext fehlt.',400); return; }
@@ -464,7 +568,6 @@ class BillingController
         Response::success(['plans' => $result]);
     }
 
-    // ═══ REVENUE ═══
     public function revenue(): void
     {
         $mrrRow = $this->db->queryOne("SELECT COALESCE(SUM(monthly_price_eur),0) AS s, COUNT(*) AS c FROM tenants WHERE subscription_status='active' AND monthly_price_eur>0");
@@ -572,7 +675,6 @@ class BillingController
         Response::success(['message'=>"Tenant {$tenantId} auf {$plan} aktiviert."]);
     }
 
-    // ═══ HELPERS ═══
     private function activatePlan(int $tenantId,array $planInfo,string $orderId='',string $productId=''): void
     {
         $plan=$planInfo['plan'];$billing=$planInfo['billing']??'monthly';$planConfig=$this->b2bPlans[$plan]??$this->b2bPlans['starter'];
