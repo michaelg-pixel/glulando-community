@@ -1,5 +1,9 @@
 /**
- * admin-mobile-sidebar-sync.js v3.3 (Lite)
+ * admin-mobile-sidebar-sync.js v3.4 (Lite)
+ * v3.4 02.05.2026: isAdm() role-aware - Admin/Superadmin sehen Mobile-Nav auch auf
+ *                  shared Routes (/profile, /feed, /support, /legal/*, /settings).
+ *                  Konsistent zu Desktop sidebar-lite-patch v2.4.
+ *                  Ausnahme: /superadmin/* (dort eigenes Layout).
  * v3.3 01.05.2026: Pfade synchron zu admin-layout-rail v3.5
  *                  - /admin/community/calendar -> /admin/community-calendar (Mobile-404 Fix)
  *                  - /admin/partners -> /admin/affiliate-products (Mobile-404 Fix)
@@ -43,7 +47,18 @@ function ico(k){
  return '';
 }
 
-function isAdm(){return location.pathname==='/admin'||location.pathname.startsWith('/admin/')||location.pathname==='/dashboard'||location.pathname.startsWith('/posts/');}
+/* v3.4: Role-aware. Admin/Superadmin sehen Mobile-Nav auf allen Routes ausser /superadmin/* */
+function isAdm(){
+ var p=location.pathname;
+ if(p==='/admin'||p.indexOf('/admin/')===0)return true;
+ if(p==='/dashboard'||p.indexOf('/posts/')===0)return true;
+ // Shared-Routes (/profile, /feed, /support, /legal/*, /settings) fuer Admin/Superadmin
+ if(typeof State!=='undefined'&&State.user){
+  var r=State.user.role;
+  if((r==='admin'||r==='superadmin')&&p.indexOf('/superadmin')!==0)return true;
+ }
+ return false;
+}
 
 function injectCSS(){
  if(document.getElementById('ams-css'))return;
@@ -93,7 +108,7 @@ function buildNav(){
  if(!sidebar)return;
 
  var existing=document.getElementById('ams-nav');
- if(existing && existing.getAttribute('data-v')==='33'){updateActive();return;}
+ if(existing && existing.getAttribute('data-v')==='34'){updateActive();return;}
  if(existing) existing.remove();
 
  injectCSS();
@@ -101,7 +116,7 @@ function buildNav(){
  var cur=location.pathname;
  var el=document.createElement('div');
  el.id='ams-nav';
- el.setAttribute('data-v','33');
+ el.setAttribute('data-v','34');
 
  NAV.forEach(function(n){
   var a=document.createElement('div');
@@ -157,5 +172,5 @@ var _boot=setInterval(function(){
  if(isAdm())setTimeout(buildNav,150);
 },100);
 
-console.log('[MobileSidebar] v3.3 — Pfade synchron zu Desktop');
+console.log('[MobileSidebar] v3.4 - role-aware (Admin sieht Nav auf /profile etc.)');
 })();
