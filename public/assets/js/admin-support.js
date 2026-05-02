@@ -1,5 +1,8 @@
 /**
- * glulando — Admin Support v2.4
+ * glulando — Admin Support v2.5
+ * v2.5: BUGFIX Filter — Filter-Querystring wurde verworfen, renderList lud
+ *       immer alle Tickets. + Filter-State persistent (selected wiederherstellen).
+ *       + Reset-Button.
  * v2.4: + KI-Antwort-Button — generiert sofortigen KI-Vorschlag (kein Cron-Delay)
  * v2.3: Mobile-optimized — responsive stats, filters, detail layout
  */
@@ -7,6 +10,7 @@
 async function PageAdminSupport(_, el) {
     Layout.setTitle('Support-Tickets');
     let view = 'list', detailId = null;
+    let currentQS = ''; // v2.5: persistenter Filter-State
     el.innerHTML = '<div id="support-root"><div class="skeleton" style="height:500px"></div></div>';
     await initAdminTutorialBanner(el);
     const root = () => document.getElementById('support-root');
@@ -25,9 +29,20 @@ async function PageAdminSupport(_, el) {
     async function renderList() {
         view = 'list'; detailId = null;
         const r = root(); r.innerHTML = '<div class="skeleton" style="height:400px"></div>';
-        const [data, statsData] = await Promise.all([API.get('/admin/support/tickets'), API.get('/admin/support/stats')]);
+        // v2.5: Filter-Querystring an URL anhängen falls gesetzt
+        const ticketsUrl = '/admin/support/tickets' + (currentQS ? '?' + currentQS : '');
+        const [data, statsData] = await Promise.all([API.get(ticketsUrl), API.get('/admin/support/stats')]);
         const tickets = data?.tickets || [];
         const s = statsData?.overview || {};
+
+        // v2.5: aktuelle Filter-Werte für selected-Attribute extrahieren
+        const fp = new URLSearchParams(currentQS);
+        const fStatus = fp.get('status') || '';
+        const fPriority = fp.get('priority') || '';
+        const fCategory = fp.get('category') || '';
+        const fSearch = fp.get('search') || '';
+        const sel = (cur, val) => cur === val ? 'selected' : '';
+        const hasFilter = !!currentQS;
 
         r.innerHTML = `
         <p class="text-muted mb-4">Kundenanfragen verwalten</p>
@@ -40,12 +55,16 @@ async function PageAdminSupport(_, el) {
         <div class="card mb-4">
             <div class="card-body">
                 <div class="support-filter-grid">
-                    <div><label class="form-label" style="font-size:12px;">Status</label><select class="form-select" id="f-status"><option value="">Alle</option><option value="open">Offen</option><option value="in_progress">In Arbeit</option><option value="waiting">Wartend</option><option value="resolved">Gelöst</option><option value="closed">Geschlossen</option></select></div>
-                    <div><label class="form-label" style="font-size:12px;">Priorität</label><select class="form-select" id="f-priority"><option value="">Alle</option><option value="urgent">Dringend</option><option value="high">Hoch</option><option value="normal">Normal</option><option value="low">Niedrig</option></select></div>
-                    <div><label class="form-label" style="font-size:12px;">Kategorie</label><select class="form-select" id="f-category"><option value="">Alle</option><option value="technical">Technisch</option><option value="billing">Abrechnung</option><option value="content">Inhalte</option><option value="account">Account</option><option value="general">Allgemein</option></select></div>
-                    <div><label class="form-label" style="font-size:12px;">Suche</label><input class="form-input" id="f-search" placeholder="Ticket, Betreff..."></div>
-                    <div style="display:flex;align-items:flex-end;"><button class="btn btn-primary btn-block" id="filter-btn">🔍 Filtern</button></div>
+                    <div><label class="form-label" style="font-size:12px;">Status</label><select class="form-select" id="f-status"><option value="" ${sel(fStatus,'')}>Alle</option><option value="open" ${sel(fStatus,'open')}>Offen</option><option value="in_progress" ${sel(fStatus,'in_progress')}>In Arbeit</option><option value="waiting" ${sel(fStatus,'waiting')}>Wartend</option><option value="resolved" ${sel(fStatus,'resolved')}>Gelöst</option><option value="closed" ${sel(fStatus,'closed')}>Geschlossen</option></select></div>
+                    <div><label class="form-label" style="font-size:12px;">Priorität</label><select class="form-select" id="f-priority"><option value="" ${sel(fPriority,'')}>Alle</option><option value="urgent" ${sel(fPriority,'urgent')}>Dringend</option><option value="high" ${sel(fPriority,'high')}>Hoch</option><option value="normal" ${sel(fPriority,'normal')}>Normal</option><option value="low" ${sel(fPriority,'low')}>Niedrig</option></select></div>
+                    <div><label class="form-label" style="font-size:12px;">Kategorie</label><select class="form-select" id="f-category"><option value="" ${sel(fCategory,'')}>Alle</option><option value="technical" ${sel(fCategory,'technical')}>Technisch</option><option value="billing" ${sel(fCategory,'billing')}>Abrechnung</option><option value="content" ${sel(fCategory,'content')}>Inhalte</option><option value="account" ${sel(fCategory,'account')}>Account</option><option value="general" ${sel(fCategory,'general')}>Allgemein</option></select></div>
+                    <div><label class="form-label" style="font-size:12px;">Suche</label><input class="form-input" id="f-search" placeholder="Ticket, Betreff..." value="${H.esc(fSearch)}"></div>
+                    <div style="display:flex;align-items:flex-end;gap:6px;flex-wrap:wrap;">
+                        <button class="btn btn-primary" id="filter-btn" style="flex:1;min-width:90px;">🔍 Filtern</button>
+                        ${hasFilter ? '<button class="btn btn-ghost" id="filter-reset-btn" title="Filter zurücksetzen" style="flex:0 0 auto;">✕</button>' : ''}
+                    </div>
                 </div>
+                ${hasFilter ? `<div class="text-sm text-muted" style="margin-top:8px;">Aktive Filter: ${tickets.length} Ergebnis${tickets.length===1?'':'se'}</div>` : ''}
             </div>
         </div>
 
@@ -66,7 +85,7 @@ async function PageAdminSupport(_, el) {
                             <td class="text-sm text-muted">${H.ago(t.created_at)}</td>
                             <td><button class="btn btn-ghost btn-sm ticket-link" data-id="${t.id}">👁</button></td>
                         </tr>`;
-                    }).join('') : '<tr><td colspan="7" style="text-align:center;padding:40px;" class="text-muted">Keine Tickets</td></tr>'}
+                    }).join('') : `<tr><td colspan="7" style="text-align:center;padding:40px;" class="text-muted">${hasFilter ? 'Keine Tickets mit diesen Filtern' : 'Keine Tickets'}</td></tr>`}
                 </tbody>
             </table></div></div>
         </div>
@@ -88,16 +107,27 @@ async function PageAdminSupport(_, el) {
                         <div class="text-sm text-muted" style="margin-top:4px;">${H.ago(t.created_at)} · ${t.message_count||0} Antworten</div>
                     </div>
                 </div>`;
-            }).join('') : '<div class="empty-state"><div class="icon">💬</div><h3>Keine Tickets</h3></div>'}
+            }).join('') : `<div class="empty-state"><div class="icon">💬</div><h3>${hasFilter ? 'Keine Tickets mit diesen Filtern' : 'Keine Tickets'}</h3></div>`}
         </div>`;
 
         r.querySelectorAll('.ticket-link').forEach(a => a.addEventListener('click', e => { e.preventDefault(); renderDetail(parseInt(a.dataset.id)); }));
-        document.getElementById('filter-btn')?.addEventListener('click', async () => {
+
+        // v2.5: Filter-Button — currentQS setzen + renderList neu
+        document.getElementById('filter-btn')?.addEventListener('click', () => {
             const qs = new URLSearchParams();
             ['status','priority','category'].forEach(k => { const v = document.getElementById('f-'+k)?.value; if(v) qs.set(k,v); });
             const sq = document.getElementById('f-search')?.value?.trim(); if(sq) qs.set('search',sq);
-            await API.get('/admin/support/tickets?'+qs.toString());
+            currentQS = qs.toString();
             renderList();
+        });
+        // v2.5: Reset-Button (nur sichtbar wenn Filter aktiv)
+        document.getElementById('filter-reset-btn')?.addEventListener('click', () => {
+            currentQS = '';
+            renderList();
+        });
+        // Enter im Such-Feld triggert Filter
+        document.getElementById('f-search')?.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') document.getElementById('filter-btn')?.click();
         });
     }
 
