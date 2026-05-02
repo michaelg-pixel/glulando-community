@@ -1,5 +1,6 @@
 /**
- * member-wa-feed-cards-patch.js v6.0
+ * member-wa-feed-cards-patch.js v6.1 (Lite)
+ * v6.1: /credits/upload-costs Call entfernt (404 in Lite). Defaults hardcoded.
  * v6.0: Admin gets Bunny video upload button (replaces regular video for admin)
  * v5.9: Admin video upload limit 500MB
  */
@@ -20,10 +21,7 @@ function formatTime(dateStr){
 
 function isAdm(){return State.user&&(State.user.role==='admin'||State.user.role==='superadmin');}
 
-(function loadCosts(){
- if(typeof API==='undefined'){setTimeout(loadCosts,500);return;}
- API.get('/credits/upload-costs').then(function(r){if(r?.costs){if(r.costs.image)UPLOAD_COSTS.image=r.costs.image.credits;if(r.costs.video)UPLOAD_COSTS.video=r.costs.video.credits;}}).catch(function(){});
-})();
+/* Lite v6.1: /credits/upload-costs entfernt - Defaults bleiben hardcoded (image:2, video:5) */
 
 function injectCSS(){
  if(document.getElementById(CSS_ID))return;
