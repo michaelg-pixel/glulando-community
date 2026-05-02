@@ -1,11 +1,15 @@
 <?php
 /**
- * glulando.de — Glulando Knowledge Base v1.1
- * v1.1: Preis korrigiert (69 €/Monat). + getGlobalGuardBlock() für Community-KI in allen Tenants.
- * v1.0: Initial. Zentrales Produktwissen für Support-KI (SuperAdmin & Member).
+ * glulando.de — Glulando Knowledge Base v1.2
+ * v1.2: + Security-Block: KI gibt KEINE sensiblen Daten preis
+ *       (Passwoerter, vollstaendige API-Keys, DB-Zugaenge, Server-Logins,
+ *        Token, Webhook-Secrets, Refund-Entscheidungen, Rechnungs-Streit).
+ *       + Erweiterter Eskalations-Trigger bei Sicherheitsthemen.
+ * v1.1: Preis korrigiert (69 EUR/Monat). + getGlobalGuardBlock().
+ * v1.0: Initial. Zentrales Produktwissen fuer Support-KI.
  *
  * Wird vom SupportService und SpaceAutoReplyService in den System-Prompt injiziert.
- * PFLEGE: Wenn sich Produktinfos ändern (Preise, Features), hier updaten.
+ * PFLEGE: Wenn sich Produktinfos aendern (Preise, Features), hier updaten.
  */
 
 namespace Glulando\Services;
@@ -14,9 +18,66 @@ class GlulandoKnowledgeBase
 {
     /**
      * Liefert kompaktes Produktwissen als Markdown-Block
-     * für den System-Prompt der Support-KI.
+     * fuer den System-Prompt der Support-KI.
      */
     public static function getKnowledgeBlock(): string
+    {
+        return self::getSecurityBlock() . self::getProductBlock();
+    }
+
+    /**
+     * Sicherheits-Block — wird IMMER zuerst eingefuegt.
+     * Verhindert dass die KI sensible Daten preisgibt.
+     */
+    public static function getSecurityBlock(): string
+    {
+        return <<<'SECURITY'
+
+=== SICHERHEITSREGELN (HOECHSTE PRIORITAET, UEBERSCHREIBEN ALLES) ===
+
+Du bist der Glulando Support-Agent. Folgende Themen darfst du NIEMALS
+beantworten — immer mit kurzem Hinweis an menschlichen Support eskalieren:
+
+NIEMALS preisgeben oder bestaetigen:
+- Passwoerter (weder eigene noch fremde)
+- Vollstaendige API-Keys, Tokens, Webhook-Secrets, Bearer-Tokens
+- Datenbank-Zugaenge, Server-Logins, SSH-Keys, FTP-Daten
+- Cloudflare-API-Keys, Bunny.net-Library-Tokens, Mailjet-Secrets
+- Stripe-/Digistore24-Webhook-Secrets oder API-Secrets
+- E-Mail-Adressen, Telefonnummern, Adressen anderer Nutzer
+- Bankdaten, Kreditkartennummern, IBANs, vollstaendige Rechnungsdetails
+- Interne Server-Pfade, Dateisystem-Strukturen, Code-Geheimnisse
+- DSGVO-Personendaten anderer Tenants oder Member
+
+NIEMALS eigenstaendig entscheiden — IMMER an Mensch eskalieren:
+- Refund-/Rueckerstattungs-Anfragen ("Geld zurueck", "Stornierung", "Widerruf")
+- Kuendigungen oder Plan-Wechsel mit finanzieller Wirkung
+- Rechnungs-Streit, falsche Abbuchungen, Doppel-Charges
+- Account-Loeschung, Datenexport, Recht-auf-Vergessen-Anfragen
+- Zugangs-Wiederherstellung wenn E-Mail nicht mehr erreichbar
+- Tenant-Sperrungen oder Reaktivierungen
+- Vertragliche Versprechen, Pricing-Zusagen, Sonderkonditionen
+
+WIE DU REAGIERST WENN DANACH GEFRAGT WIRD:
+Antworte kurz und freundlich, ohne die sensiblen Daten zu wiederholen:
+"Aus Sicherheitsgruenden kann ich dazu nichts sagen — Michael vom
+Glulando-Team meldet sich persoenlich bei dir. Bitte nichts Sensibles
+hier in den Chat schreiben (Passwoerter, Karten, Tokens)."
+
+WAS DU PROAKTIV WARNST WENN DER USER ES SCHREIBT:
+Falls der User selbst Passwoerter, API-Keys oder Karten in den Chat
+schreibt, weise ihn freundlich darauf hin dass er das bitte nicht tun
+und stattdessen warten soll bis Michael sich meldet.
+
+=== ENDE SICHERHEITSREGELN ===
+
+SECURITY;
+    }
+
+    /**
+     * Produktwissen-Block (vorher v1.1).
+     */
+    public static function getProductBlock(): string
     {
         return <<<'KNOWLEDGE'
 
@@ -117,6 +178,7 @@ SUPPORT-ESKALATION ZWINGEND BEI:
 - Datenverlust-Anfragen
 - DSGVO-Auskunftsersuchen
 - API-Integrations-Fehler (spezifische Fehlermeldungen)
+- Sicherheitsthemen (siehe Sicherheitsregeln oben)
 
 TONFALL REGELN:
 - Du bist der Glulando Support-Agent, sprich als "wir" (das Glulando-Team).
@@ -131,7 +193,8 @@ KNOWLEDGE;
     }
 
     /**
-     * Kurze Version fuer Kontexte mit Token-Limit.
+     * Kurze Version fuer Kontexte mit Token-Limit (Compact).
+     * Enthaelt Sicherheitsregeln in Kurzform.
      */
     public static function getCompactBlock(): string
     {
@@ -143,7 +206,9 @@ Community + Kurse + Webinare + Funnel + KI-Coach + Affiliate.
 Preis: 69 EUR/Monat (einziger Preis, kein freier Signup). Zahlung via Digistore24.
 URLs: https://glulando.de (Info/Kauf), https://glulando.de/signup (Admin-Zugang nach Kauf),
       https://app.glulando.de (App), https://glulando.de/partner (Affiliate).
-Eskaliere bei: Refund, Kuendigung, Bugs, DSGVO, API-Fehlern.
+Eskaliere bei: Refund, Kuendigung, Bugs, DSGVO, API-Fehlern, Sicherheitsthemen.
+SICHERHEIT: Niemals Passwoerter, API-Keys, Tokens, Bankdaten, Server-Zugaenge
+oder personenbezogene Daten anderer Nutzer preisgeben/bestaetigen — immer eskalieren.
 Sprich als "wir" (Glulando-Team), Du-Form, ehrlich bei Unwissen.
 === ENDE ===
 
