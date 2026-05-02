@@ -1,84 +1,125 @@
 /**
- * member-support-rail-patch.js v1.0 (02.05.2026)
- * Wandelt auf /support (nur Member, nur Desktop ab 769px) die normale
- * Layout-Sidebar in eine schmale Icon-Rail um — analog zum WA-Layout
- * auf /dashboard. Mobile bleibt unverändert (Hamburger-Menü).
+ * member-support-rail-patch.js v2.0 (02.05.2026)
+ * Repliziert die WhatsApp-Rail aus /dashboard auf /support.
+ * Versteckt die normale Layout-Sidebar+Topbar und rendert eine echte
+ * .wa-rail (60px) links — identischer Look wie auf /dashboard.
  *
- * CSS-only Patch + Body-Class-Toggle. Kein Eingriff in bestehende Files.
+ * Nur Member, nur Desktop (Mobile bleibt mit Hamburger).
  */
 (function () {
     'use strict';
 
-    if (document.getElementById('member-support-rail-css')) return;
+    if (window.__supportRailInit) return;
+    window.__supportRailInit = true;
 
-    var css = [
-        '@media (min-width: 769px) {',
-        '  body.support-rail .sidebar {',
-        '    width: 64px !important;',
-        '    overflow-x: hidden;',
-        '  }',
-        '  body.support-rail .sidebar-logo { display: none !important; }',
-        '  body.support-rail .sidebar-section { display: none !important; }',
-        '  body.support-rail .sidebar-nav {',
-        '    padding: 12px 0 !important;',
-        '    display: flex; flex-direction: column; gap: 2px;',
-        '  }',
-        '  body.support-rail .sidebar-nav a {',
-        '    justify-content: center !important;',
-        '    padding: 12px 0 !important;',
-        '    margin: 2px 8px !important;',
-        '    font-size: 0 !important;',
-        '    border-radius: 10px;',
-        '    line-height: 0;',
-        '  }',
-        '  body.support-rail .sidebar-nav a .icon,',
-        '  body.support-rail .sidebar-nav a > svg {',
-        '    width: 22px !important;',
-        '    height: 22px !important;',
-        '    margin: 0 !important;',
-        '    flex-shrink: 0;',
-        '  }',
-        '  body.support-rail .sidebar-nav a[href="/dashboard"],',
-        '  body.support-rail .sidebar-nav a[href="/feed"],',
-        '  body.support-rail .sidebar-nav a[href="/support"],',
-        '  body.support-rail .sidebar-nav a[href="/profile"] {',
-        '    display: flex !important;',
-        '  }',
-        '  body.support-rail .sidebar-footer {',
-        '    padding: 12px 8px !important;',
-        '    display: flex; justify-content: center;',
-        '  }',
-        '  body.support-rail .sidebar-footer .truncate,',
-        '  body.support-rail .sidebar-footer .badge,',
-        '  body.support-rail .sidebar-footer .text-sm { display: none !important; }',
-        '  body.support-rail .sidebar-footer a > .flex {',
-        '    justify-content: center !important;',
-        '    gap: 0 !important;',
-        '  }',
-        '  body.support-rail .sidebar-footer .avatar {',
-        '    width: 36px !important; height: 36px !important; font-size: 14px !important;',
-        '  }',
-        '  body.support-rail .main-content { margin-left: 64px !important; }',
-        '}'
-    ].join('\n');
+    // Sicherstellen, dass member-wa-desktop.css geladen ist (sonst kein .wa-rail-Style)
+    function ensureCss() {
+        if (document.querySelector('link[href*="member-wa-desktop.css"]')) return;
+        var l = document.createElement('link');
+        l.rel = 'stylesheet';
+        l.href = '/assets/css/member-wa-desktop.css?v=20260502-v1';
+        document.head.appendChild(l);
+    }
 
-    var style = document.createElement('style');
-    style.id = 'member-support-rail-css';
-    style.textContent = css;
-    document.head.appendChild(style);
+    // Zusatz-CSS nur fuer den Support-Rail-Modus
+    if (!document.getElementById('support-rail-extra-css')) {
+        var s = document.createElement('style');
+        s.id = 'support-rail-extra-css';
+        s.textContent = [
+            '@media (min-width: 769px) {',
+            '  body.support-rail .sidebar { display: none !important; }',
+            '  body.support-rail .topbar { display: none !important; }',
+            '  body.support-rail .main-content { margin-left: 0 !important; }',
+            '  body.support-rail .page-content { padding: 0 !important; }',
+            '  #support-rail {',
+            '    position: fixed; left: 0; top: 0; bottom: 0;',
+            '    height: 100vh; height: 100dvh; z-index: 80;',
+            '    background: #fff; border-right: 1px solid #e2e8f0;',
+            '  }',
+            '  body.dark #support-rail { background: #111b21; border-right-color: #2a3942; }',
+            '  body.support-rail .page-content > * { margin-left: 60px; }',
+            '  body.support-rail #page-content { background: #f0f2f5; min-height: 100vh; padding: 24px 24px 24px 84px !important; }',
+            '  body.dark.support-rail #page-content { background: #0b141a; }',
+            '}',
+            '@media (max-width: 768px) {',
+            '  #support-rail { display: none !important; }',
+            '}'
+        ].join('\n');
+        document.head.appendChild(s);
+    }
+
+    var ICONS = {
+        community: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87"/><path d="M16 3.13a4 4 0 010 7.75"/></svg>',
+        chat: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg>',
+        globe: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 014 10 15.3 15.3 0 01-4 10 15.3 15.3 0 01-4-10 15.3 15.3 0 014-10z"/></svg>',
+        clock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>',
+        media: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>',
+        gear: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 010 2.83 2 2 0 01-2.83 0l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06A1.65 1.65 0 004.68 15a1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06A1.65 1.65 0 009 4.68a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg>'
+    };
+
+    function buildRail() {
+        if (document.getElementById('support-rail')) return;
+        var u = (typeof State !== 'undefined' && State.user) || {};
+        var ini = ((u.first_name || u.name || u.email || '?') + '')[0].toUpperCase();
+        var av = u.avatar_url
+            ? '<img class="wa-rb-av" src="' + u.avatar_url + '">'
+            : '<span style="width:32px;height:32px;border-radius:50%;background:#dfe5e7;color:#54656f;display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:700">' + ini + '</span>';
+
+        var nav = document.createElement('nav');
+        nav.id = 'support-rail';
+        nav.className = 'wa-rail';
+        nav.innerHTML =
+            '<div class="wa-rail-top">' +
+            '<button class="wa-rb" data-go="community" title="Community">' + ICONS.community + '</button>' +
+            '<button class="wa-rb" data-go="chats" title="Chats">' + ICONS.chat + '</button>' +
+            '<button class="wa-rb" data-go="channels" title="Kan\u00e4le">' + ICONS.globe + '</button>' +
+            '<button class="wa-rb" data-go="feed" title="Aktuelles">' + ICONS.clock + '</button>' +
+            '<button class="wa-rb" data-go="media" title="Medien">' + ICONS.media + '</button>' +
+            '</div>' +
+            '<div class="wa-rail-bot">' +
+            '<button class="wa-rb" data-go="settings" title="Einstellungen">' + ICONS.gear + '</button>' +
+            '<button class="wa-rb" data-profile="1" title="Profil">' + av + '</button>' +
+            '</div>';
+        document.body.appendChild(nav);
+
+        nav.addEventListener('click', function (e) {
+            var btn = e.target.closest('button');
+            if (!btn || typeof Router === 'undefined') return;
+            if (btn.hasAttribute('data-profile')) { Router.navigate('/profile'); return; }
+            var sec = btn.getAttribute('data-go');
+            if (sec === 'settings') {
+                try { localStorage.setItem('gl_wa_section', 'settings'); } catch (e) {}
+                Router.navigate('/dashboard');
+                return;
+            }
+            // Section-Hint fuer member-dashboard-wa.js
+            try { localStorage.setItem('gl_wa_section', sec); } catch (e) {}
+            Router.navigate('/dashboard');
+        });
+    }
+
+    function removeRail() {
+        var n = document.getElementById('support-rail');
+        if (n) n.remove();
+    }
 
     function sync() {
         if (typeof State === 'undefined' || !State.user) {
             document.body.classList.remove('support-rail');
+            removeRail();
             return;
         }
         var role = State.user.role || 'member';
         var isMember = role !== 'admin' && role !== 'superadmin';
         var path = location.pathname;
         var isSupport = path === '/support' || path.indexOf('/support/') === 0;
-        document.body.classList.toggle('support-rail', isMember && isSupport);
+        var on = isMember && isSupport && window.innerWidth >= 769;
+
+        document.body.classList.toggle('support-rail', on);
+        if (on) { ensureCss(); buildRail(); } else { removeRail(); }
     }
 
     setInterval(sync, 400);
+    window.addEventListener('resize', sync);
     sync();
 })();
