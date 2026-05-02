@@ -1,8 +1,10 @@
 /**
- * admin-community-bridge.js v1.5
+ * admin-community-bridge.js v1.6 (Lite)
+ * v1.6: REMOVED /feed/unread-count — Endpoint im Lite-Branch entfernt.
+ *       fetchUnreadCount und 2-Min-Polling raus.
  * v1.5: REMOVED alle restlichen Hint-Banner (/admin/funnels, /admin/contentflow, /admin/content)
- * v1.4: REMOVED Hint-Banner auf /admin/landing-pages (Conversion-Tipps aus der Community)
- * v1.3: REMOVED Hint-Banner auf /admin/courses (Tutorial: So erstellst du deinen ersten Kurs)
+ * v1.4: REMOVED Hint-Banner auf /admin/landing-pages
+ * v1.3: REMOVED Hint-Banner auf /admin/courses
  * v1.2: FIX post click → /posts/:id, "Alle" → /dashboard
  * v1.1: FIX author name from p.author.name, likes from p.likes_count
  * 1) Switch-Button im Rail: "Zur Community"
@@ -23,28 +25,12 @@ function injectSwitchBtn(){
  btn.title='Zur Community wechseln';
  btn.innerHTML='<span class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg></span>';
  btn.style.cssText='position:relative;margin-bottom:4px';
- var badge=document.createElement('span');
- badge.id='ar-switch-badge';
- badge.style.cssText='display:none;position:absolute;top:4px;right:4px;min-width:14px;height:14px;border-radius:7px;background:#ef4444;color:#fff;font-size:9px;font-weight:700;text-align:center;line-height:14px;padding:0 3px';
- btn.appendChild(badge);
  var prof=document.getElementById('ar-prof');
  if(prof)bot.insertBefore(btn,prof);
  else bot.prepend(btn);
  btn.addEventListener('click',function(){
   if(typeof Router!=='undefined')Router.navigate('/dashboard');
  });
- fetchUnreadCount();
-}
-
-async function fetchUnreadCount(){
- try{
-  var d=await API.get('/feed/unread-count');
-  var badge=document.getElementById('ar-switch-badge');
-  if(!badge)return;
-  var c=d?.unread_count||0;
-  if(c>0){badge.textContent=c>99?'99+':c;badge.style.display='block';}
-  else badge.style.display='none';
- }catch(e){}
 }
 
 // ── 2. COMMUNITY POSTS WIDGET ──
@@ -118,9 +104,7 @@ function randColor(name){
 
 // ── 3. DEEP-LINK HINTS ──
 // v1.5: Alle Hints entfernt (/admin/funnels, /admin/contentflow, /admin/content)
-// v1.4: '/admin/landing-pages' Eintrag entfernt - Conversion-Tipps Banner war redundant
-// v1.3: '/admin/courses' Eintrag entfernt - Tutorial-Banner war doppelt mit Erklärvideo-Banner
-// HINTS-Objekt bleibt erhalten für zukünftige Erweiterungen
+// HINTS-Objekt bleibt erhalten f\u00fcr zuk\u00fcnftige Erweiterungen
 var HINTS={};
 
 function injectHint(){
@@ -186,8 +170,4 @@ var _p=setInterval(function(){
  };
  setTimeout(init,200);
 },80);
-
-setInterval(function(){
- if(document.getElementById('ar-switch-badge'))fetchUnreadCount();
-},120000);
 })();
