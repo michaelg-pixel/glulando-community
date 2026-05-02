@@ -1,6 +1,9 @@
 <?php
 /**
- * glulando.de — Support Controller v2.3
+ * glulando.de — Support Controller v2.4
+ * v2.4: + u.role as user_role in saTickets/saShowTicket SELECTs.
+ *       Frontend kann so Plattform-Anfragen (Admin → SuperAdmin) von
+ *       Member-Tickets unterscheiden und mit Badge markieren.
  * v2.3: BUGFIX — K\u{FC}rze String jetzt mit Double Quotes (Single Quotes interpretieren \u{} nicht)
  * v2.2: createTicket + sendMessage: KI antwortet delayed (~20 min) via Cron
  *       statt sofort. Menschliche Admin-UX: Member denkt es ist echter Support.
@@ -423,6 +426,7 @@ class SupportController
 
         $tickets = $this->db->query(
             "SELECT st.*, u.email as user_email, u.first_name as user_first_name, u.last_name as user_last_name,
+                    u.role as user_role,
                     t.name as tenant_name, w.name as webapp_name
              FROM support_tickets st LEFT JOIN users u ON u.id = st.user_id
              LEFT JOIN webapps w ON w.id = st.webapp_id LEFT JOIN tenants t ON t.id = w.tenant_id
@@ -450,7 +454,8 @@ class SupportController
         $id = (int) ($params['id'] ?? 0);
         $ticket = $this->db->query(
             "SELECT st.*, u.email as user_email, u.first_name as user_first_name, u.last_name as user_last_name,
-                    u.access_level as user_level, u.last_login_at, t.name as tenant_name, w.name as webapp_name
+                    u.access_level as user_level, u.role as user_role, u.last_login_at,
+                    t.name as tenant_name, w.name as webapp_name
              FROM support_tickets st LEFT JOIN users u ON u.id = st.user_id
              LEFT JOIN webapps w ON w.id = st.webapp_id LEFT JOIN tenants t ON t.id = w.tenant_id
              WHERE st.id = ?", [$id]
