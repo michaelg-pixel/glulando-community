@@ -1,18 +1,18 @@
 <?php
 /**
- * glulando.de — SuperAdmin Controller v4.9.2
+ * glulando.de — SuperAdmin Controller v4.10
  *
- * v4.9.2: tenants() liefert jetzt zusaetzlich:
- *         - u.referral_digistore_id  (Partner-ID die den Owner geworben hat)
- *         - u.referral_locked_at     (Zeitpunkt der permanenten Verankerung)
- *         - referred_member_count    (wie viele Members dieses Tenants sind
- *                                     selbst durch einen Partner geworben)
- *         Wird im Tenants-Grid als "Geworben von" Spalte angezeigt.
- * v4.9.1: FIX SQL-Syntax (Multiline-Queries → einzeilig, manual → manual_count)
+ * v4.10: tenants() unterstuetzt jetzt:
+ *        - Filter ?type=primary|additional|all (default: all)
+ *        - SELECT enthaelt t.tenant_type, t.parent_tenant_id
+ *          + parent_name, parent_subdomain (LEFT JOIN auf parent-Tenant)
+ *        - counts: { total, primary, additional } in Response
+ *        Trennung Hauptkunde (DS24-Kauf) vs. Zusatz-Community (Upsell).
+ * v4.9.2: u.referral_digistore_id, u.referral_locked_at, referred_member_count
+ * v4.9.1: FIX SQL-Syntax (Multiline -> einzeilig, manual -> manual_count)
  * v4.9: dashboard() liefert payment_methods + digistore health-stats
- *       tenants() liefert digistore_order_id, stripe_customer_id, lifetime_granted_at
- * v4.8: tenants() enthält push_subs + own_api_count (BYOK-Flag)
- * v4.7: tenants() enthält promo_code (Referral-Link) aus affiliates
+ * v4.8: tenants() enthaelt push_subs + own_api_count (BYOK-Flag)
+ * v4.7: tenants() enthaelt promo_code (Referral-Link) aus affiliates
  */
 
 namespace Glulando\Controllers;
@@ -72,14 +72,33 @@ class SuperAdminController
     // ═══════════════════════════════════════════════════
     public function tenants(array $params = []): void
     {
-        $search = $_GET['search'] ?? null; $status = $_GET['status'] ?? null;
+        $search = $_GET['search'] ?? null;
+        $status = $_GET['status'] ?? null;
+        $type   = $_GET['type']   ?? null; // primary | additional | all
         $where = []; $p = [];
         if ($search) { $where[] = "(t.name LIKE ? OR t.subdomain LIKE ? OR u.email LIKE ? OR u.referral_digistore_id LIKE ?)"; $p = array_merge($p, ["%{$search}%","%{$search}%","%{$search}%","%{$search}%"]); }
         if ($status) { $where[] = "t.status = ?"; $p[] = $status; }
+        if ($type === 'primary' || $type === 'additional') { $where[] = "t.tenant_type = ?"; $p[] = $type; }
         $wc = !empty($where) ? "WHERE ".implode(' AND ',$where) : '';
-        // v4.9.2: + u.referral_digistore_id, u.referral_locked_at, referred_member_count
-        $tenants = $this->db->query("SELECT t.id,t.name,t.subdomain,t.plan,t.plan_billing,t.member_limit,t.monthly_price_eur,t.subscription_status,t.status,t.created_at,t.contract_signed_at,t.tos_accepted_at,t.next_billing_date,t.digistore_order_id,t.stripe_customer_id,t.lifetime_granted_at,u.id as owner_user_id,u.email,u.first_name,u.last_name,u.last_login_at,u.referral_digistore_id,u.referral_locked_at,(SELECT COUNT(*) FROM users WHERE tenant_id=t.id AND role NOT IN('admin','superadmin')) as member_count,(SELECT COUNT(*) FROM users WHERE tenant_id=t.id AND referral_digistore_id IS NOT NULL) as referred_member_count,(SELECT COUNT(*) FROM webapps WHERE tenant_id=t.id) as webapp_count,COALESCE((SELECT SUM(wc2.balance) FROM webapp_credits wc2 JOIN webapps w2 ON w2.id=wc2.webapp_id WHERE w2.tenant_id=t.id),0) as total_credits,(SELECT COUNT(*) FROM push_subscriptions ps JOIN users u2 ON u2.id=ps.user_id WHERE u2.tenant_id=t.id) as push_subs,(SELECT COUNT(*) FROM webapp_api_integrations wai JOIN webapps w3 ON w3.id=wai.webapp_id WHERE w3.tenant_id=t.id AND wai.api_key_enc IS NOT NULL AND wai.api_key_enc != '') as own_api_count,(SELECT a.promo_code FROM affiliates a WHERE a.user_id = t.owner_user_id AND a.status = 'active' LIMIT 1) as promo_code FROM tenants t LEFT JOIN users u ON u.id=t.owner_user_id {$wc} ORDER BY t.created_at DESC LIMIT 200", $p);
-        Response::success(['tenants' => $tenants]);
+
+        // counts (immer Gesamtmenge, unabhaengig vom type-Filter)
+        $countWhere = []; $cp = [];
+        if ($search) { $countWhere[] = "(t.name LIKE ? OR t.subdomain LIKE ? OR u.email LIKE ? OR u.referral_digistore_id LIKE ?)"; $cp = array_merge($cp, ["%{$search}%","%{$search}%","%{$search}%","%{$search}%"]); }
+        if ($status) { $countWhere[] = "t.status = ?"; $cp[] = $status; }
+        $cwc = !empty($countWhere) ? "WHERE ".implode(' AND ',$countWhere) : '';
+        $countRow = $this->db->query("SELECT COUNT(*) AS total, SUM(CASE WHEN t.tenant_type='primary' THEN 1 ELSE 0 END) AS primary_count, SUM(CASE WHEN t.tenant_type='additional' THEN 1 ELSE 0 END) AS additional_count FROM tenants t LEFT JOIN users u ON u.id=t.owner_user_id {$cwc}", $cp);
+
+        $tenants = $this->db->query("SELECT t.id,t.name,t.subdomain,t.plan,t.plan_billing,t.member_limit,t.monthly_price_eur,t.subscription_status,t.status,t.tenant_type,t.parent_tenant_id,t.created_at,t.contract_signed_at,t.tos_accepted_at,t.next_billing_date,t.digistore_order_id,t.stripe_customer_id,t.lifetime_granted_at,u.id as owner_user_id,u.email,u.first_name,u.last_name,u.last_login_at,u.referral_digistore_id,u.referral_locked_at,p.name as parent_name,p.subdomain as parent_subdomain,(SELECT COUNT(*) FROM users WHERE tenant_id=t.id AND role NOT IN('admin','superadmin')) as member_count,(SELECT COUNT(*) FROM users WHERE tenant_id=t.id AND referral_digistore_id IS NOT NULL) as referred_member_count,(SELECT COUNT(*) FROM webapps WHERE tenant_id=t.id) as webapp_count,(SELECT COUNT(*) FROM tenants ch WHERE ch.parent_tenant_id=t.id) as additional_count,COALESCE((SELECT SUM(wc2.balance) FROM webapp_credits wc2 JOIN webapps w2 ON w2.id=wc2.webapp_id WHERE w2.tenant_id=t.id),0) as total_credits,(SELECT COUNT(*) FROM push_subscriptions ps JOIN users u2 ON u2.id=ps.user_id WHERE u2.tenant_id=t.id) as push_subs,(SELECT COUNT(*) FROM webapp_api_integrations wai JOIN webapps w3 ON w3.id=wai.webapp_id WHERE w3.tenant_id=t.id AND wai.api_key_enc IS NOT NULL AND wai.api_key_enc != '') as own_api_count,(SELECT a.promo_code FROM affiliates a WHERE a.user_id = t.owner_user_id AND a.status = 'active' LIMIT 1) as promo_code FROM tenants t LEFT JOIN users u ON u.id=t.owner_user_id LEFT JOIN tenants p ON p.id=t.parent_tenant_id {$wc} ORDER BY t.created_at DESC LIMIT 200", $p);
+
+        Response::success([
+            'tenants' => $tenants,
+            'counts'  => [
+                'total'      => (int)($countRow[0]->total ?? 0),
+                'primary'    => (int)($countRow[0]->primary_count ?? 0),
+                'additional' => (int)($countRow[0]->additional_count ?? 0),
+            ],
+            'filter' => ['type' => $type ?: 'all', 'status' => $status, 'search' => $search],
+        ]);
     }
 
     public function createTenant(array $params = []): void
@@ -91,8 +110,8 @@ class SuperAdminController
         $startCredits = max(0, min(10000, (int)($data['start_credits'] ?? self::DEFAULT_START_CREDITS)));
 
         if (empty($firstName)||empty($email)||empty($subdomain)) { Response::error('Vorname, E-Mail und Subdomain sind Pflichtfelder.', 422); return; }
-        if (!filter_var($email, FILTER_VALIDATE_EMAIL)) { Response::error('Ungültige E-Mail.', 422); return; }
-        if (!preg_match('/^[a-z0-9][a-z0-9-]*[a-z0-9]$/', $subdomain)||strlen($subdomain)<3) { Response::error('Ungültige Subdomain.', 422); return; }
+        if (!filter_var($email, FILTER_VALIDATE_EMAIL)) { Response::error("Ung\u{00fc}ltige E-Mail.", 422); return; }
+        if (!preg_match('/^[a-z0-9][a-z0-9-]*[a-z0-9]$/', $subdomain)||strlen($subdomain)<3) { Response::error("Ung\u{00fc}ltige Subdomain.", 422); return; }
         if (!empty($this->db->query("SELECT id FROM users WHERE email=? LIMIT 1",[$email]))) { Response::error('E-Mail bereits registriert.', 409); return; }
         if (!empty($this->db->query("SELECT id FROM tenants WHERE subdomain=? LIMIT 1",[$subdomain]))) { Response::error('Subdomain vergeben.', 409); return; }
 
@@ -100,7 +119,7 @@ class SuperAdminController
         $pwHash = password_hash($password, PASSWORD_ARGON2ID);
         $tenantName = trim("{$firstName} {$lastName}") ?: $email;
 
-        $tenantId = $this->db->insert("INSERT INTO tenants (name,subdomain,plan,plan_billing,member_limit,monthly_price_eur,subscription_status,status,created_at) VALUES (?,?,'starter','monthly',100,0,'active','active',NOW())", [$tenantName, $subdomain]);
+        $tenantId = $this->db->insert("INSERT INTO tenants (name,subdomain,plan,plan_billing,member_limit,monthly_price_eur,subscription_status,status,tenant_type,created_at) VALUES (?,?,'starter','monthly',100,0,'active','active','primary',NOW())", [$tenantName, $subdomain]);
         $userId = $this->db->insert("INSERT INTO users (tenant_id,email,password,first_name,last_name,role,status,created_at) VALUES (?,?,?,?,?,'admin','active',NOW())", [$tenantId,$email,$pwHash,$firstName,$lastName]);
         $this->db->execute("UPDATE tenants SET owner_user_id=? WHERE id=?", [$userId,$tenantId]);
         $webappId = $this->db->insert("INSERT INTO webapps (tenant_id,name,subdomain,status,billing_plan,billing_type,billing_price,created_at) VALUES (?,?,?,'active','starter','monthly',0,NOW())", [$tenantId,"{$firstName}'s Community",$subdomain]);
@@ -122,8 +141,8 @@ class SuperAdminController
             $ms = new MailService();
             if (!$ms->isConfigured()) { error_log("Welcome-Email: Mailjet nicht konfiguriert"); return; }
             $name = trim("{$fn} {$ln}"); $url = "https://{$sub}.glulando.de/login";
-            $html = "<!DOCTYPE html><html><head><meta charset='utf-8'></head><body style='margin:0;padding:0;background:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,sans-serif;'><table width='100%' cellspacing='0' cellpadding='0' style='background:#f4f4f5;padding:32px 16px;'><tr><td align='center'><table width='560' cellspacing='0' cellpadding='0' style='background:#fff;border-radius:8px;overflow:hidden;'><tr><td style='background:#1E40AF;padding:20px 24px;'><span style='color:#fff;font-size:20px;font-weight:700;'>glulando</span></td></tr><tr><td style='padding:32px 24px;'><h1 style='margin:0 0 16px;font-size:22px;color:#1e293b;'>Willkommen!</h1><div style='font-size:15px;line-height:1.6;color:#475569;'><p>Hallo {$fn},</p><p>dein Account wurde eingerichtet:</p><table style='background:#f8fafc;border-radius:6px;width:100%;margin:16px 0;border-collapse:collapse;'><tr><td style='padding:8px 12px;color:#64748b;'>Community</td><td style='padding:8px 12px;font-weight:600;'><a href='{$url}' style='color:#1E40AF;'>{$sub}.glulando.de</a></td></tr><tr><td style='padding:8px 12px;color:#64748b;'>E-Mail</td><td style='padding:8px 12px;font-weight:600;'>{$email}</td></tr><tr><td style='padding:8px 12px;color:#64748b;'>Passwort</td><td style='padding:8px 12px;font-weight:600;font-family:monospace;'>{$pw}</td></tr></table><table cellspacing='0' cellpadding='0' style='margin:24px auto;'><tr><td style='background:#1E40AF;border-radius:6px;padding:14px 28px;'><a href='{$url}' style='color:#fff;text-decoration:none;font-weight:600;font-size:16px;'>Jetzt einloggen</a></td></tr></table><p style='font-size:13px;color:#94a3b8;'>Bitte ändere dein Passwort nach dem ersten Login.</p></div></td></tr><tr><td style='padding:16px 24px;background:#f8fafc;font-size:12px;color:#94a3b8;text-align:center;'>glulando.de</td></tr></table></td></tr></table></body></html>";
-            $ms->send($email, $name, 'Willkommen bei glulando — Deine Zugangsdaten', $html);
+            $html = "<!DOCTYPE html><html><head><meta charset='utf-8'></head><body style='margin:0;padding:0;background:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,sans-serif;'><table width='100%' cellspacing='0' cellpadding='0' style='background:#f4f4f5;padding:32px 16px;'><tr><td align='center'><table width='560' cellspacing='0' cellpadding='0' style='background:#fff;border-radius:8px;overflow:hidden;'><tr><td style='background:#1E40AF;padding:20px 24px;'><span style='color:#fff;font-size:20px;font-weight:700;'>glulando</span></td></tr><tr><td style='padding:32px 24px;'><h1 style='margin:0 0 16px;font-size:22px;color:#1e293b;'>Willkommen!</h1><div style='font-size:15px;line-height:1.6;color:#475569;'><p>Hallo {$fn},</p><p>dein Account wurde eingerichtet:</p><table style='background:#f8fafc;border-radius:6px;width:100%;margin:16px 0;border-collapse:collapse;'><tr><td style='padding:8px 12px;color:#64748b;'>Community</td><td style='padding:8px 12px;font-weight:600;'><a href='{$url}' style='color:#1E40AF;'>{$sub}.glulando.de</a></td></tr><tr><td style='padding:8px 12px;color:#64748b;'>E-Mail</td><td style='padding:8px 12px;font-weight:600;'>{$email}</td></tr><tr><td style='padding:8px 12px;color:#64748b;'>Passwort</td><td style='padding:8px 12px;font-weight:600;font-family:monospace;'>{$pw}</td></tr></table><table cellspacing='0' cellpadding='0' style='margin:24px auto;'><tr><td style='background:#1E40AF;border-radius:6px;padding:14px 28px;'><a href='{$url}' style='color:#fff;text-decoration:none;font-weight:600;font-size:16px;'>Jetzt einloggen</a></td></tr></table><p style='font-size:13px;color:#94a3b8;'>Bitte \u{00e4}ndere dein Passwort nach dem ersten Login.</p></div></td></tr><tr><td style='padding:16px 24px;background:#f8fafc;font-size:12px;color:#94a3b8;text-align:center;'>glulando.de</td></tr></table></td></tr></table></body></html>";
+            $ms->send($email, $name, "Willkommen bei glulando \u{2014} Deine Zugangsdaten", $html);
         } catch (\Throwable $e) { error_log("Welcome-Email fehlgeschlagen: " . $e->getMessage()); }
     }
 
@@ -148,9 +167,11 @@ class SuperAdminController
         $this->db->execute("DELETE FROM notifications WHERE user_id IN (SELECT id FROM users WHERE tenant_id=?)", [$id]);
         $this->db->execute("DELETE FROM users WHERE tenant_id=?", [$id]);
         $this->db->execute("DELETE FROM webapps WHERE tenant_id=?", [$id]);
+        // Zusatz-Tenants verwaisen lassen (parent_tenant_id auf NULL setzen + auf primary umstellen)
+        $this->db->execute("UPDATE tenants SET parent_tenant_id=NULL, tenant_type='primary' WHERE parent_tenant_id=?", [$id]);
         $this->db->execute("DELETE FROM tenants WHERE id=?", [$id]);
         $this->logAudit('tenant_deleted','tenant',$id,['name'=>$t->name,'subdomain'=>$t->subdomain]);
-        Response::success(['message'=>"Kunde '{$t->name}' gelöscht."]);
+        Response::success(['message'=>"Kunde '{$t->name}' gel\u{00f6}scht."]);
     }
 
     public function impersonate(array $params = []): void
@@ -171,23 +192,24 @@ class SuperAdminController
         $id = $this->id($params);
         $data = json_decode(file_get_contents('php://input'), true);
         $status = $data['status'] ?? null;
-        if (!$status||!in_array($status,['active','suspended','cancelled'])) { Response::error('Ungültiger Status.',422); return; }
+        if (!$status||!in_array($status,['active','suspended','cancelled'])) { Response::error("Ung\u{00fc}ltiger Status.",422); return; }
         $tenant = $this->db->query("SELECT * FROM tenants WHERE id=?",[$id]);
         if (empty($tenant)) { Response::error('Nicht gefunden.',404); return; }
         $this->db->execute("UPDATE tenants SET status=? WHERE id=?",[$status,$id]);
         $this->logAudit("tenant_{$status}",'tenant',$id,['old'=>$tenant[0]->status,'new'=>$status]);
-        Response::success(['message'=>"Status → '{$status}'."]);
+        Response::success(['message'=>"Status \u{2192} '{$status}'."]);
     }
 
     public function tenantDetail(array $params = []): void
     {
         $id = $this->id($params);
-        $tenant = $this->db->query("SELECT t.*,u.email as owner_email,u.first_name,u.last_name,u.last_login_at,u.referral_digistore_id,u.referral_locked_at FROM tenants t LEFT JOIN users u ON u.id=t.owner_user_id WHERE t.id=?",[$id]);
+        $tenant = $this->db->query("SELECT t.*,u.email as owner_email,u.first_name,u.last_name,u.last_login_at,u.referral_digistore_id,u.referral_locked_at,p.name as parent_name,p.subdomain as parent_subdomain FROM tenants t LEFT JOIN users u ON u.id=t.owner_user_id LEFT JOIN tenants p ON p.id=t.parent_tenant_id WHERE t.id=?",[$id]);
         if (empty($tenant)) { Response::error('Nicht gefunden.',404); return; }
         $webapps = $this->db->query("SELECT w.*,wc.balance as credit_balance,(SELECT COUNT(*) FROM users WHERE tenant_id=w.tenant_id) as member_count FROM webapps w LEFT JOIN webapp_credits wc ON wc.webapp_id=w.id WHERE w.tenant_id=?",[$id]);
         $contracts = $this->db->query("SELECT * FROM contracts WHERE tenant_id=? ORDER BY created_at DESC",[$id]);
         $tickets = $this->db->query("SELECT id,subject,status,priority,created_at FROM support_tickets WHERE webapp_id IN (SELECT id FROM webapps WHERE tenant_id=?) ORDER BY created_at DESC LIMIT 10",[$id]);
-        Response::success(['tenant'=>$tenant[0],'webapps'=>$webapps,'contracts'=>$contracts,'tickets'=>$tickets]);
+        $children = $this->db->query("SELECT id,name,subdomain,status,created_at FROM tenants WHERE parent_tenant_id=? ORDER BY created_at DESC",[$id]);
+        Response::success(['tenant'=>$tenant[0],'webapps'=>$webapps,'contracts'=>$contracts,'tickets'=>$tickets,'children'=>$children]);
     }
 
     public function suspendTenant(array $params = []): void
@@ -229,9 +251,9 @@ class SuperAdminController
             $uid = $o[0]->owner_user_id ?? 0; if (!$uid) return;
             $w = $this->db->query("SELECT id FROM webapps WHERE tenant_id=? LIMIT 1",[$tid]);
             $wid = $w[0]->id ?? 0;
-            $dir = $new > $old ? '📈 Upgrade' : '📉 Downgrade';
-            $msg = "{$dir}: €".number_format($old,0)." → €".number_format($new,0)."/Mo ({$mc} Members).";
-            $this->db->insert("INSERT INTO notifications (user_id,webapp_id,type,title,message,link,created_at) VALUES (?,?,'tier_change',?,?,'/admin/plan',NOW())",[$uid,$wid,'Preisänderung',$msg]);
+            $dir = $new > $old ? "\u{1F4C8} Upgrade" : "\u{1F4C9} Downgrade";
+            $msg = "{$dir}: \u{20AC}".number_format($old,0)." \u{2192} \u{20AC}".number_format($new,0)."/Mo ({$mc} Members).";
+            $this->db->insert("INSERT INTO notifications (user_id,webapp_id,type,title,message,link,created_at) VALUES (?,?,'tier_change',?,?,'/admin/plan',NOW())",[$uid,$wid,"Preis\u{00e4}nderung",$msg]);
             if ($wid) { (new PushService())->sendToUser($uid,$wid,['title'=>$dir,'body'=>$msg,'url'=>'/admin/plan','icon'=>'/assets/img/icon-192.png']); }
         } catch (\Throwable $e) { error_log("Tier notify: ".$e->getMessage()); }
     }
@@ -244,7 +266,7 @@ class SuperAdminController
                 $sw = $this->db->query("SELECT id FROM webapps WHERE tenant_id=? LIMIT 1",[$sa->tenant_id]);
                 $swid = $sw[0]->id ?? 0;
                 $this->db->insert("INSERT INTO notifications (user_id,webapp_id,type,title,message,link,created_at) VALUES (?,?,'new_tenant',?,?,'/superadmin/tenants',NOW())",[$sa->id,$swid,'Neuer Kunde',"{$name} ({$sub}.glulando.de)"]);
-                if ($swid) { (new PushService())->sendToUser($sa->id,$swid,['title'=>'🎉 Neuer Kunde!','body'=>"{$name} — {$sub}.glulando.de",'url'=>'/superadmin/tenants','icon'=>'/assets/img/icon-192.png']); }
+                if ($swid) { (new PushService())->sendToUser($sa->id,$swid,['title'=>"\u{1F389} Neuer Kunde!",'body'=>"{$name} \u{2014} {$sub}.glulando.de",'url'=>'/superadmin/tenants','icon'=>'/assets/img/icon-192.png']); }
             }
         } catch (\Throwable $e) { error_log("Tenant notify: ".$e->getMessage()); }
     }
@@ -305,8 +327,8 @@ class SuperAdminController
     {
         $data = json_decode(file_get_contents('php://input'), true);
         $wid = (int)($data['webapp_id']??0); $amt = (int)($data['amount']??0); $reason = $data['reason']??'';
-        if (!$wid||!$amt) { Response::error('webapp_id + amount nötig.',422); return; }
-        if (empty($reason)) { Response::error('Begründung Pflicht.',422); return; }
+        if (!$wid||!$amt) { Response::error("webapp_id + amount n\u{00f6}tig.",422); return; }
+        if (empty($reason)) { Response::error("Begr\u{00fc}ndung Pflicht.",422); return; }
         if ($amt>0) $this->db->execute("INSERT INTO webapp_credits (webapp_id,balance) VALUES (?,?) ON DUPLICATE KEY UPDATE balance=balance+?",[$wid,$amt,$amt]);
         else $this->db->execute("UPDATE webapp_credits SET balance=GREATEST(0,balance+?) WHERE webapp_id=?",[$amt,$wid]);
         $bal = $this->db->query("SELECT balance FROM webapp_credits WHERE webapp_id=?",[$wid]);
