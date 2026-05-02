@@ -1,12 +1,11 @@
 /**
- * glulando — Admin Support: Platform-CTA Patch v1.0
+ * glulando — Admin Support: Platform-CTA Patch v1.1
+ * v1.1: FIX — History-API-Router (location.pathname). Hook in Router.resolve()
+ *       statt hashchange. + MutationObserver Fallback fuer dynamische Renderings.
  *
  * Blendet einen prominenten Banner auf /admin/support ein, der zur
- * Platform-Support-Seite (/admin/platform-support) verlinkt — damit
- * der Admin-Käufer auch ein Ticket an das Glulando-Team öffnen kann.
- *
- * Non-invasiv: kein Eingriff in admin-support.js. Erkennt Page-Ready
- * via MutationObserver auf #support-root und injiziert den Banner.
+ * Platform-Support-Seite (/admin/platform-support) verlinkt.
+ * Non-invasiv: kein Eingriff in admin-support.js.
  */
 (function () {
     'use strict';
@@ -35,7 +34,7 @@
             if (window.Router && typeof Router.navigate === 'function') {
                 Router.navigate('/admin/platform-support');
             } else {
-                location.hash = '#/admin/platform-support';
+                location.assign('/admin/platform-support');
             }
         };
         el.addEventListener('click', go);
@@ -46,7 +45,6 @@
         const root = document.getElementById('support-root');
         if (!root) return false;
         if (document.getElementById(BANNER_ID)) return true;
-        // Skeleton noch da → später erneut versuchen
         if (root.querySelector('.skeleton')) return false;
         const banner = buildBanner();
         root.insertBefore(banner, root.firstChild);
@@ -54,8 +52,8 @@
     }
 
     function isSupportRoute() {
-        const h = (location.hash || '').replace(/^#/, '');
-        return h === '/admin/support' || h.startsWith('/admin/support?');
+        const p = location.pathname || '';
+        return p === '/admin/support' || p.startsWith('/admin/support?');
     }
 
     function tryInject(retries) {
@@ -64,8 +62,46 @@
         if (retries > 0) setTimeout(() => tryInject(retries - 1), 250);
     }
 
-    // Initial + bei jedem Hash-Change
-    window.addEventListener('hashchange', () => tryInject(20));
-    document.addEventListener('DOMContentLoaded', () => tryInject(20));
-    if (document.readyState !== 'loading') tryInject(20);
+    // 1) Hook in Router.resolve — fires after every navigation
+    function installRouterHook() {
+        if (!window.Router || typeof Router.resolve !== 'function') return false;
+        if (Router.__platformCtaHooked) return true;
+        const orig = Router.resolve.bind(Router);
+        Router.resolve = async function (...args) {
+            const result = await orig(...args);
+            queueMicrotask(() => tryInject(20));
+            return result;
+        };
+        Router.__platformCtaHooked = true;
+        return true;
+    }
+
+    function waitForRouter(retries) {
+        if (installRouterHook()) { tryInject(20); return; }
+        if (retries > 0) setTimeout(() => waitForRouter(retries - 1), 200);
+    }
+
+    // 2) MutationObserver Fallback — watches #page-content for re-renders
+    function installObserver() {
+        const target = document.getElementById('page-content') || document.getElementById('app');
+        if (!target) return;
+        const obs = new MutationObserver(() => {
+            if (isSupportRoute()) tryInject(5);
+        });
+        obs.observe(target, { childList: true, subtree: true });
+    }
+
+    // 3) popstate (Back/Forward buttons)
+    window.addEventListener('popstate', () => tryInject(20));
+
+    // Boot
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', () => {
+            waitForRouter(30);
+            setTimeout(installObserver, 500);
+        });
+    } else {
+        waitForRouter(30);
+        setTimeout(installObserver, 500);
+    }
 })();
