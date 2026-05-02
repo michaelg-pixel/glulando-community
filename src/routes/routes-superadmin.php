@@ -1,11 +1,10 @@
 <?php
 /**
- * glulando - SuperAdmin Routes v17.2
+ * glulando - SuperAdmin Routes v17.3
+ * v17.3: + POST /tenants/{id}/additional (Zusatz-Community fuer
+ *        bestehenden Hauptkunden anlegen, gleicher Owner).
  * v17.2: + Billing-Ext Routes (product-mappings, ipn-logs, refund-disputes)
- *        fuer Plans & Billing Tabs.
- * v17.1: Affiliate-Pool-Routes ENTFERNT — Admin pflegt Produkte selbst
- *        ueber DS24-API auf /admin/affiliate-products. Kein zentraler
- *        Plattform-Pool durch SuperAdmin.
+ * v17.1: Affiliate-Pool-Routes ENTFERNT
  * v17.0: + Affiliate-Pool CRUD (verworfen).
  * v16.5: + POST /features/test-mail.
  */
@@ -40,13 +39,14 @@ return function ($router) {
 
         $r->get('/tenants', [SuperAdminController::class, 'tenants']);
         $r->post('/tenants', [SuperAdminController::class, 'createTenant']);
+        $r->post('/tenants/recalculate-tiers', [SuperAdminController::class, 'recalculateTiers']);
         $r->patch('/tenants/{id}', [SuperAdminController::class, 'updateTenantStatus']);
         $r->delete('/tenants/{id}', [SuperAdminController::class, 'deleteTenant']);
         $r->get('/tenants/{id}/detail', [SuperAdminController::class, 'tenantDetail']);
         $r->post('/tenants/{id}/suspend', [SuperAdminController::class, 'suspendTenant']);
         $r->post('/tenants/{id}/reactivate', [SuperAdminController::class, 'reactivateTenant']);
         $r->post('/tenants/{id}/impersonate', [SuperAdminController::class, 'impersonate']);
-        $r->post('/tenants/recalculate-tiers', [SuperAdminController::class, 'recalculateTiers']);
+        $r->post('/tenants/{id}/additional', [SuperAdminController::class, 'addAdditional']);
 
         $r->get('/tenants/{id}/panel', [SuperAdminTenantPanelController::class, 'panel']);
         $r->post('/tenants/{id}/send-message', [SuperAdminTenantPanelController::class, 'sendMessage']);
