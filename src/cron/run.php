@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Cron Runner v5.9
+ * glulando.de — Cron Runner v6.0
+ * v6.0: + runAiLabelBackfill() (minutely) — EU AI Act Art.50 Selbstheilung
  * v5.9: + runCatalogEnrichment() (minutely) — Auto-Sync product_catalog mit KI-Feldern
  * v5.8: + runChallengeEvaluation() (hourly) — Auto-Auswertung community_challenges + Punktevergabe
  * v5.7: publishScheduledPosts nutzt buildPublishMetadata (CTA-URL + Scarcity)
@@ -42,6 +43,7 @@ require_once __DIR__ . '/buy-signal-runner.php';
 require_once __DIR__ . '/support-ai-cron.php';
 require_once __DIR__ . '/challenge-evaluator-runner.php';
 require_once __DIR__ . '/catalog-enrich-runner.php';
+require_once __DIR__ . '/ai-label-backfill.php';
 
 use Glulando\Core\Database;
 
@@ -74,6 +76,7 @@ if ($mode === 'minutely') {
     runBuySignalScanner();
     runSupportAiQueue();
     runCatalogEnrichment();
+    runAiLabelBackfill();
     publishScheduledPosts($db);
 }
 
