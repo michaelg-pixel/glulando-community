@@ -1,5 +1,6 @@
 /**
- * admin-layout-rail.js v3.5 (LITE)
+ * admin-layout-rail.js v3.6 (LITE)
+ * v3.6 02.05.2026: FIX /profile zu isA() ergaenzt - Icon-Rail bleibt auf Profil-Seite erhalten (kein Wechsel zur alten Volltext-Sidebar mehr)
  * v3.5 01.05.2026: + Push-Nachrichten Icon (Bell) nach Auto-Post-Kalender
  * v3.4 01.05.2026: KI-Experten-NAV-Eintrag entfernt (redundant — wird in /admin/community-autopost verwaltet)
  * v3.3 30.04.2026: + NAV "Affiliate-Produkte" (LITE Phase 3.1)
@@ -40,7 +41,7 @@ function ico(k){
  if(k==='_bell')return SVG_BELL;
  return(typeof Icons!=='undefined'&&Icons[k])||'';
 }
-function isA(){var p=location.pathname;return p==='/admin'||p.startsWith('/admin/')||p==='/dashboard'||p.startsWith('/posts/');}
+function isA(){var p=location.pathname;return p==='/admin'||p.startsWith('/admin/')||p==='/dashboard'||p.startsWith('/posts/')||p==='/profile';}
 var _wasDark=false;
 
 function forceLight(){
@@ -106,9 +107,9 @@ function injectRail(){
  if(!State.user || (State.user.role !== 'admin' && State.user.role !== 'superadmin')) return;
  forceLight();injectCSS();
  var existing = document.getElementById('admin-rail');
- if(existing && existing.getAttribute('data-lite-v') === '35'){updateActive();return;}
+ if(existing && existing.getAttribute('data-lite-v') === '36'){updateActive();return;}
  if(existing) existing.remove();
- var rail=document.createElement('div');rail.id='admin-rail';rail.setAttribute('data-lite-v','35');
+ var rail=document.createElement('div');rail.id='admin-rail';rail.setAttribute('data-lite-v','36');
  var top='<div class="ar-top">'+NAV.map(function(n){
   return '<button class="ar-btn" data-path="'+n.p+'" title="'+n.l+'"><span class="icon">'+ico(n.i)+'</span></button>';
  }).join('')+'</div>';
@@ -165,5 +166,5 @@ var poll=setInterval(function(){
 
 window.AdminRail = { inject: injectRail, remove: removeRail, update: updateActive };
 
-console.log('[AdminRail] v3.5 LITE — Push-Nachrichten Icon ergaenzt');
+console.log('[AdminRail] v3.6 LITE — /profile als Admin-Route');
 })();
