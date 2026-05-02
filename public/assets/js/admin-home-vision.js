@@ -1,7 +1,10 @@
 /**
- * admin-home-vision.js v1.0 (Lite)
- * Bild-Upload fuer /admin/home Chat. Kein Voice, kein Credits-System.
- * Endpoint: POST /api/v1/bubble/message-with-image  (LiteChatController::messageWithImage)
+ * admin-home-vision.js v1.1 (Lite)
+ * v1.1: FIX — kein renderMarkdown / parseAndRenderActions mehr
+ *       (umgeht buggy Wrapper "_origRenderMarkdown is not a function").
+ *       Antworten werden als escaped HTML mit <br> gerendert — crash-sicher.
+ * v1.0: Bild-Upload fuer /admin/home Chat. Kein Voice, kein Credits.
+ * Endpoint: POST /api/v1/bubble/message-with-image (LiteChatController::messageWithImage)
  */
 (function () {
     if (document.getElementById('ahv-lite-css')) return;
@@ -29,11 +32,19 @@
     var ALLOWED = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
     var MAX_BYTES = 5 * 1024 * 1024;
 
+    /* Eigener, autarker HTML-Escaper — unabhaengig von H/renderMarkdown */
     function escHtml(s) {
-        if (typeof H !== 'undefined' && H.esc) return H.esc(s);
-        return String(s).replace(/[&<>"']/g, function (c) {
+        return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
             return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
         });
+    }
+    /* Plain-Text -> HTML mit <br> — minimal Markdown (Bold **x**) optional */
+    function renderSafe(text) {
+        var out = escHtml(text);
+        // einfache **bold**-Konvertierung, sonst plain
+        out = out.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+        out = out.replace(/\n/g, '<br>');
+        return out;
     }
 
     function injectImageBtn() {
@@ -174,12 +185,9 @@
             if (typ) typ.remove();
 
             if (res && res.message && msgs) {
-                var html = (typeof renderMarkdown === 'function')
-                    ? renderMarkdown(res.message)
-                    : escHtml(res.message);
-                if (typeof window.parseAndRenderActions === 'function') {
-                    html = window.parseAndRenderActions(html);
-                }
+                var html;
+                try { html = renderSafe(res.message); }
+                catch (_) { html = escHtml(res.message); }
                 var d = document.createElement('div');
                 d.className = 'ah-msg ah-msg-ai';
                 d.innerHTML = '<div class="ah-dot"></div><div class="ah-bub">' + html + '</div>';
