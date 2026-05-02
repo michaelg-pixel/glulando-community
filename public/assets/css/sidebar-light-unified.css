@@ -1,5 +1,8 @@
 /* ═══════════════════════════════════════════════════
-   sidebar-light-unified.css v1.1 (01.05.2026)
+   sidebar-light-unified.css v1.2 (02.05.2026)
+   v1.2: FIX Mobile Avatar-Click - user-select:none, tap-highlight,
+         touch-action:manipulation, groesserer Touch-Bereich (44px min).
+         Behebt: Antippen von "MG"/"admin" markierte Text statt zu navigieren.
    v1.1: BULLETPROOF — ueberbietet body.dark + admin-light;
          hidet ai-footer-link-floating ("KI-Hinweis") fuer
          Admin/SuperAdmin (kein Disclaimer-Pill noetig).
@@ -9,7 +12,6 @@
 @media (max-width: 768px) {
 
     /* ─── Sidebar Container — weiß, hell, BULLETPROOF ── */
-    /* html-Praefix erhoeht Spezifizitaet ueber alle anderen Regeln */
     html body .sidebar,
     html body.dark .sidebar,
     html body.admin-light .sidebar,
@@ -73,6 +75,8 @@
         background: #ffffff !important;
         border-top: 1px solid #e2e8f0 !important;
         color: #475569 !important;
+        /* v1.2: Padding fuer groesseren Touch-Bereich */
+        padding: 12px 16px !important;
     }
     html body .sidebar-footer .text-muted,
     html body .sidebar-footer .text-sm { color: #64748b !important; }
@@ -84,6 +88,39 @@
         color: #1E40AF !important;
     }
 
+    /* ─── v1.2 FIX: Profil-Link (Avatar+Name) klickbar ─ */
+    /* Behebt: Antippen markierte Text statt zu navigieren */
+    html body .sidebar-footer a[href="/profile"] {
+        display: block !important;
+        min-height: 44px !important; /* iOS Touch-Target */
+        padding: 8px !important;
+        margin: -8px !important;
+        border-radius: 10px !important;
+        cursor: pointer !important;
+        -webkit-tap-highlight-color: rgba(0,168,132,.18) !important;
+        -webkit-touch-callout: none !important;
+        -webkit-user-select: none !important;
+        user-select: none !important;
+        touch-action: manipulation !important;
+        transition: background .15s ease !important;
+    }
+    html body .sidebar-footer a[href="/profile"]:active {
+        background: rgba(0,168,132,.08) !important;
+    }
+    html body .sidebar-footer a[href="/profile"] * {
+        -webkit-user-select: none !important;
+        user-select: none !important;
+        pointer-events: none !important; /* Klick geht durch zum <a> */
+    }
+
+    /* ─── v1.2 FIX: Badge "admin" — kein Selection ──── */
+    html body .sidebar-footer .badge {
+        -webkit-user-select: none !important;
+        user-select: none !important;
+        -webkit-tap-highlight-color: transparent !important;
+        pointer-events: none !important;
+    }
+
     /* ─── Close-Button ───────────────────────────────── */
     html body .sidebar-close {
         background: #f1f5f9 !important;
@@ -92,7 +129,13 @@
 
     /* ─── Custom #ams-nav (admin-mobile-sidebar-sync) ── */
     html body #ams-nav { background: #ffffff !important; }
-    html body .ams-i { color: #475569 !important; }
+    html body .ams-i {
+        color: #475569 !important;
+        -webkit-tap-highlight-color: rgba(0,168,132,.12) !important;
+        -webkit-user-select: none !important;
+        user-select: none !important;
+        touch-action: manipulation !important;
+    }
     html body .ams-i:active,
     html body .ams-i:hover { background: #f1f5f9 !important; }
     html body .ams-i.on {
@@ -102,8 +145,6 @@
     }
 
     /* ─── KI-Hinweis-Pill verstecken auf Admin/Lite ──── */
-    /* Disclaimer-Pill ist fuer End-Member gedacht, nicht
-       fuer Tenant-Admins. Stoert auf Mobile die Sidebar. */
     body.admin-light .ai-footer-link-floating,
     body.ah-active .ai-footer-link-floating,
     body.sa-active .ai-footer-link-floating,
