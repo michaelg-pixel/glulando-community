@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando — Admin Core Routes v3.2 (LITE Phase 3.1)
+ * glulando — Admin Core Routes v3.3 (LITE Phase 3.1)
+ * v3.3 02.05.2026: + GET /onboarding/seeding-status (LiteOnboardingController)
+ *       fuer UI-Polling waehrend Background-Seeding der KI-Experten.
  * v3.2: + /community/additional Owner-Self-Service (Quota + Create)
  * v3.1: + /affiliate-products CRUD + /preview (Promolink-Auto-Fetch)
  * v3.0: + POST /legal/accept (Admin akzeptiert AVV explizit)
@@ -37,6 +39,7 @@ use Glulando\Controllers\DigistoreProductsController;
 use Glulando\Controllers\AdminLegalController;
 use Glulando\Controllers\AdminAffiliateProductsController;
 use Glulando\Controllers\CommunityAdditionalController;
+use Glulando\Controllers\LiteOnboardingController;
 
 return function ($r) {
     $r->get('/intelligence', [AdminIntelligenceController::class, 'analyze']);
@@ -44,6 +47,9 @@ return function ($r) {
     $r->get('/home-insights', [AdminHomeInsightsController::class, 'index']);
     $r->get('/home-insights/sparklines', [AdminHomeInsightsController::class, 'sparklines']);
     $r->get('/home-insights/online', [AdminHomeInsightsController::class, 'online']);
+
+    // v3.3: LITE Onboarding-Status (Polling waehrend Background-Seeding)
+    $r->get('/onboarding/seeding-status', [LiteOnboardingController::class, 'seedingStatus']);
 
     // v3.0: Legal (AVV-Nachweis + dynamisches HTML + PDF-Fallback + Accept)
     $r->get('/legal/status', [AdminLegalController::class, 'status']);
