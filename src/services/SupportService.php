@@ -1,12 +1,13 @@
 <?php
 /**
- * glulando.de — Support Service v2.8
- * v2.8: FIX escalateTicket() — agent_push_queue gibt es nicht. Push jetzt direkt via PushService.
- *       FIX notifications-Insert: Spalte heisst 'message', nicht 'body'.
- *       NEW detectAdminReferral(): Wenn KI in Antwort auf /admin/support oder
- *       Sicherheits-Phrasen verweist -> automatisch eskalieren -> Admin bekommt Push.
- * v2.7: FIX Gemini-Model auf gemini-2.5-flash (1.5-flash deprecated)
- * v2.6: BUGFIX agent_push_queue INSERT (jetzt obsolet, siehe v2.8)
+ * glulando.de — Support Service v2.9
+ * v2.9: FIX Push-Link — Frontend-Route ist /admin/support (kein /tickets/{id}!).
+ *       Push-Link jetzt /admin/support?ticket={id}. Email-Link zur korrekten
+ *       Tenant-Subdomain (vorher hart auf glulando.de = falsche Domain).
+ * v2.8: FIX escalateTicket() — Push direkt via PushService (agent_push_queue
+ *       gibt es nicht). FIX notifications-Spalte 'message' statt 'body'.
+ *       NEW detectAdminReferral() fuer Sicherheits-Verweise.
+ * v2.7: FIX Gemini-Model auf gemini-2.5-flash
  * v2.5: escalateTicket() sendet Push + Email an Admins, dedupe ueber 1h
  */
 
@@ -98,7 +99,6 @@ class SupportService
         $confidence = $this->estimateConfidence($aiResponse, $userMessage);
         $shouldEscalate = $this->checkEscalation($webappId, $ticketId, $userMessage, $confidence);
 
-        // v2.8: Wenn KI auf Admin/Support verweist (Sicherheit, Refund, sensible Themen) -> eskalieren
         if (!$shouldEscalate && $this->detectAdminReferral($aiResponse)) {
             $shouldEscalate = true;
         }
@@ -106,28 +106,16 @@ class SupportService
         return ['response' => $aiResponse, 'confidence' => $confidence, 'should_escalate' => $shouldEscalate];
     }
 
-    /**
-     * v2.8: Erkennt ob die KI in ihrer Antwort auf den menschlichen Admin-Support verweist.
-     * Triggers: konkrete URL, "aus Sicherheitsgruenden", "wende dich an", "menschlicher Support".
-     */
     private function detectAdminReferral(string $aiResponse): bool
     {
         $patterns = [
-            '/admin/support',
-            'admin/support',
-            'aus sicherheitsgr',
-            "sicherheitsgr\u{00fc}nden",
-            'wende dich an den admin',
-            'wende dich an unseren admin',
-            'kontaktiere den admin',
-            'kontaktiere unseren admin',
-            'an einen menschen weiter',
-            'menschlichen support',
-            'menschlicher support',
-            'admin direkt kontaktieren',
-            "pers\u{00f6}nlich an den admin",
-            'leite ich dich weiter',
-            'kuemmert sich der admin',
+            '/admin/support', 'admin/support',
+            'aus sicherheitsgr', "sicherheitsgr\u{00fc}nden",
+            'wende dich an den admin', 'wende dich an unseren admin',
+            'kontaktiere den admin', 'kontaktiere unseren admin',
+            'an einen menschen weiter', 'menschlichen support', 'menschlicher support',
+            'admin direkt kontaktieren', "pers\u{00f6}nlich an den admin",
+            'leite ich dich weiter', 'kuemmert sich der admin',
         ];
         $lower = mb_strtolower($aiResponse);
         foreach ($patterns as $p) {
@@ -188,10 +176,8 @@ class SupportService
     }
 
     /**
-     * Eskaliert Ticket -> Admin bekommt In-App-Notification + Push + Email.
-     * v2.8: Push direkt via PushService (statt nicht existenter agent_push_queue).
-     *       In-App-Notification mit Spalte 'message' (nicht 'body').
-     * Dedupe: Push/Email nur einmal pro Stunde pro Ticket.
+     * Eskaliert Ticket -> Admin bekommt In-App + Push + Email.
+     * v2.9: Korrekter Frontend-Link /admin/support?ticket={id} + Subdomain-aware Email.
      */
     public function escalateTicket(int $ticketId, string $reason): void
     {
@@ -227,7 +213,16 @@ class SupportService
             [$wId]
         );
 
-        $link = "/admin/support/tickets/{$ticketId}";
+        // v2.9: Frontend-Route ist /admin/support (kein /tickets/{id}); Ticket via Query-Param
+        $link = "/admin/support?ticket={$ticketId}";
+
+        // v2.9: Subdomain aus webapps fuer korrekte Email-URL
+        $subdomain = $this->db->queryOne("SELECT subdomain FROM webapps WHERE id = ?", [$wId]);
+        $host = !empty($subdomain->subdomain)
+            ? "https://{$subdomain->subdomain}.glulando.de"
+            : "https://glulando.de";
+        $emailUrl = $host . $link;
+
         $pushTitle = "Support: Member braucht Hilfe";
         $pushBody = "Ticket #{$ticketId}: " . mb_substr($subject, 0, 80);
 
@@ -239,7 +234,7 @@ class SupportService
         }
 
         foreach ($admins as $admin) {
-            // In-App Notification (immer) — v2.8: korrekte Spalte 'message'
+            // In-App Notification (immer) — Spalte heisst 'message'
             try {
                 $this->db->query(
                     "INSERT INTO notifications (user_id, webapp_id, type, title, message, link)
@@ -252,7 +247,7 @@ class SupportService
 
             if (!$shouldNotify) continue;
 
-            // v2.8: Push direkt via PushService
+            // Push direkt via PushService
             if ($pushService) {
                 try {
                     $pushService->sendToUser((int)$admin->id, $wId, [
@@ -266,7 +261,7 @@ class SupportService
                 }
             }
 
-            // Email
+            // Email mit korrekter Subdomain-URL
             if (!empty($admin->email)) {
                 try {
                     $mail = new MailService();
@@ -275,7 +270,7 @@ class SupportService
                           . "<p>ein Support-Ticket braucht deine Aufmerksamkeit \u{2014} die KI kommt nicht weiter oder hat sicherheitshalber an dich verwiesen.</p>"
                           . "<p><strong>Ticket #{$ticketId}:</strong> " . htmlspecialchars($subject) . "<br>"
                           . "<strong>Grund:</strong> " . htmlspecialchars($reason) . "</p>"
-                          . "<p><a href=\"https://glulando.de{$link}\" style=\"display:inline-block;background:#6366f1;color:#fff;padding:10px 20px;border-radius:8px;text-decoration:none;\">Ticket \u{F6}ffnen</a></p>";
+                          . "<p><a href=\"" . htmlspecialchars($emailUrl) . "\" style=\"display:inline-block;background:#6366f1;color:#fff;padding:10px 20px;border-radius:8px;text-decoration:none;\">Ticket \u{F6}ffnen</a></p>";
                     $mail->sendRaw($admin->email, $firstName, "Support-Ticket eskaliert: {$subject}", $html);
                 } catch (\Throwable $e) {
                     error_log("Support Email Fehler: " . $e->getMessage());
