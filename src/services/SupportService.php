@@ -1,13 +1,13 @@
 <?php
 /**
- * glulando.de — Support Service v2.7
- * v2.7: FIX Gemini-Model auf gemini-2.5-flash (1.5-flash deprecated seit Mitte 2025)
- * v2.6: BUGFIX agent_push_queue INSERT: korrekte Spalten (action_url, push_type) + Status 'scheduled'
- * v2.5: escalateTicket() sendet Push (agent_push_queue) + Email (MailService) an Admins,
- *       cancelt ai_response_due_at, Dedupe über 1h-Fenster
- * v2.4: + GlulandoKnowledgeBase (Produktwissen fuer KI-Support)
- * v2.3: + SupportContextService (RAG + Transkripte + Member-Kontext)
- * v2.2: IntegrationKeyHelper statt legacy webapp_api_configs
+ * glulando.de — Support Service v2.8
+ * v2.8: FIX escalateTicket() — agent_push_queue gibt es nicht. Push jetzt direkt via PushService.
+ *       FIX notifications-Insert: Spalte heisst 'message', nicht 'body'.
+ *       NEW detectAdminReferral(): Wenn KI in Antwort auf /admin/support oder
+ *       Sicherheits-Phrasen verweist -> automatisch eskalieren -> Admin bekommt Push.
+ * v2.7: FIX Gemini-Model auf gemini-2.5-flash (1.5-flash deprecated)
+ * v2.6: BUGFIX agent_push_queue INSERT (jetzt obsolet, siehe v2.8)
+ * v2.5: escalateTicket() sendet Push + Email an Admins, dedupe ueber 1h
  */
 
 namespace Glulando\Services;
@@ -16,6 +16,8 @@ use Glulando\Core\Database;
 use Glulando\Services\IntegrationKeyHelper;
 use Glulando\Services\SupportContextService;
 use Glulando\Services\GlulandoKnowledgeBase;
+use Glulando\Services\PushService;
+use Glulando\Services\MailService;
 
 class SupportService
 {
@@ -85,7 +87,6 @@ class SupportService
 
         $aiResponse = $this->callAiProvider($provider, $sp, $messages, $webappId);
 
-        // v2.7: Auto-Fallback auf OpenAI wenn Gemini fehlschlaegt (Resilience)
         if (str_contains($aiResponse, 'kann gerade nicht') && $provider === 'gemini') {
             $fallbackKey = IntegrationKeyHelper::getKeySafe('openai', $webappId);
             if (!empty($fallbackKey)) {
@@ -97,7 +98,42 @@ class SupportService
         $confidence = $this->estimateConfidence($aiResponse, $userMessage);
         $shouldEscalate = $this->checkEscalation($webappId, $ticketId, $userMessage, $confidence);
 
+        // v2.8: Wenn KI auf Admin/Support verweist (Sicherheit, Refund, sensible Themen) -> eskalieren
+        if (!$shouldEscalate && $this->detectAdminReferral($aiResponse)) {
+            $shouldEscalate = true;
+        }
+
         return ['response' => $aiResponse, 'confidence' => $confidence, 'should_escalate' => $shouldEscalate];
+    }
+
+    /**
+     * v2.8: Erkennt ob die KI in ihrer Antwort auf den menschlichen Admin-Support verweist.
+     * Triggers: konkrete URL, "aus Sicherheitsgruenden", "wende dich an", "menschlicher Support".
+     */
+    private function detectAdminReferral(string $aiResponse): bool
+    {
+        $patterns = [
+            '/admin/support',
+            'admin/support',
+            'aus sicherheitsgr',
+            "sicherheitsgr\u{00fc}nden",
+            'wende dich an den admin',
+            'wende dich an unseren admin',
+            'kontaktiere den admin',
+            'kontaktiere unseren admin',
+            'an einen menschen weiter',
+            'menschlichen support',
+            'menschlicher support',
+            'admin direkt kontaktieren',
+            "pers\u{00f6}nlich an den admin",
+            'leite ich dich weiter',
+            'kuemmert sich der admin',
+        ];
+        $lower = mb_strtolower($aiResponse);
+        foreach ($patterns as $p) {
+            if (str_contains($lower, mb_strtolower($p))) return true;
+        }
+        return false;
     }
 
     private function isPlatformSupport(int $webappId): bool
@@ -152,7 +188,9 @@ class SupportService
     }
 
     /**
-     * Eskaliert Ticket → Admin bekommt In-App Notification + Push + Email.
+     * Eskaliert Ticket -> Admin bekommt In-App-Notification + Push + Email.
+     * v2.8: Push direkt via PushService (statt nicht existenter agent_push_queue).
+     *       In-App-Notification mit Spalte 'message' (nicht 'body').
      * Dedupe: Push/Email nur einmal pro Stunde pro Ticket.
      */
     public function escalateTicket(int $ticketId, string $reason): void
@@ -167,24 +205,21 @@ class SupportService
         $subject = $ticketData->subject ?? 'Support';
         $previousEscalation = $ticketData->escalated_at;
 
-        // Ticket auf human umstellen, KI-Queue canceln, Prio erhöhen
         $this->db->query(
             "UPDATE support_tickets SET assigned_to = 'human',
                 priority = CASE WHEN priority = 'low' THEN 'normal' WHEN priority = 'normal' THEN 'high' ELSE priority END,
                 escalation_reason = ?, escalated_at = NOW(), is_read_by_admin = FALSE,
                 ai_response_due_at = NULL
              WHERE id = ?",
-            [$reason, $ticketId]
+            [mb_substr($reason, 0, 250), $ticketId]
         );
 
-        // Dedupe: nur benachrichtigen wenn noch nie oder letzte Eskalation > 1h her
         $shouldNotify = true;
         if ($previousEscalation) {
             $diff = strtotime('now') - strtotime($previousEscalation);
             if ($diff < 3600) $shouldNotify = false;
         }
 
-        // Admin-User finden (Role admin oder superadmin im gleichen Tenant)
         $admins = $this->db->query(
             "SELECT u.id, u.email, u.first_name FROM users u
              JOIN webapps w ON w.tenant_id = u.tenant_id
@@ -196,25 +231,39 @@ class SupportService
         $pushTitle = "Support: Member braucht Hilfe";
         $pushBody = "Ticket #{$ticketId}: " . mb_substr($subject, 0, 80);
 
+        $pushService = null;
+        if ($shouldNotify) {
+            try { $pushService = new PushService(); } catch (\Throwable $e) {
+                error_log("Support Push init Fehler: " . $e->getMessage());
+            }
+        }
+
         foreach ($admins as $admin) {
-            // In-App Notification (immer)
-            $this->db->query(
-                "INSERT INTO notifications (user_id, webapp_id, type, title, body, link)
-                 VALUES (?, ?, 'support_escalation', ?, ?, ?)",
-                [$admin->id, $wId, 'Support-Eskalation', "Ticket eskaliert: {$reason}", $link]
-            );
+            // In-App Notification (immer) — v2.8: korrekte Spalte 'message'
+            try {
+                $this->db->query(
+                    "INSERT INTO notifications (user_id, webapp_id, type, title, message, link)
+                     VALUES (?, ?, 'support_escalation', ?, ?, ?)",
+                    [(int)$admin->id, $wId, 'Support-Eskalation', "Ticket eskaliert: " . mb_substr($reason, 0, 200), $link]
+                );
+            } catch (\Throwable $e) {
+                error_log("Support Notification Fehler: " . $e->getMessage());
+            }
 
             if (!$shouldNotify) continue;
 
-            // Push (via agent_push_queue → wird von SmartPushService.processPushQueue abgearbeitet)
-            try {
-                $this->db->query(
-                    "INSERT INTO agent_push_queue (webapp_id, user_id, push_type, title, body, action_url, status, scheduled_at)
-                     VALUES (?, ?, 'support_escalation', ?, ?, ?, 'scheduled', NOW())",
-                    [$wId, $admin->id, $pushTitle, $pushBody, $link]
-                );
-            } catch (\Throwable $e) {
-                error_log("Support Push-Queue Fehler: " . $e->getMessage());
+            // v2.8: Push direkt via PushService
+            if ($pushService) {
+                try {
+                    $pushService->sendToUser((int)$admin->id, $wId, [
+                        'title' => $pushTitle,
+                        'body'  => $pushBody,
+                        'url'   => $link,
+                        'tag'   => "support-escalation-{$ticketId}",
+                    ]);
+                } catch (\Throwable $e) {
+                    error_log("Support Push Fehler: " . $e->getMessage());
+                }
             }
 
             // Email
@@ -223,7 +272,7 @@ class SupportService
                     $mail = new MailService();
                     $firstName = $admin->first_name ?: 'Admin';
                     $html = "<p>Hallo {$firstName},</p>"
-                          . "<p>ein Support-Ticket braucht deine Aufmerksamkeit — die KI kommt nicht weiter oder der Member ist unzufrieden.</p>"
+                          . "<p>ein Support-Ticket braucht deine Aufmerksamkeit \u{2014} die KI kommt nicht weiter oder hat sicherheitshalber an dich verwiesen.</p>"
                           . "<p><strong>Ticket #{$ticketId}:</strong> " . htmlspecialchars($subject) . "<br>"
                           . "<strong>Grund:</strong> " . htmlspecialchars($reason) . "</p>"
                           . "<p><a href=\"https://glulando.de{$link}\" style=\"display:inline-block;background:#6366f1;color:#fff;padding:10px 20px;border-radius:8px;text-decoration:none;\">Ticket \u{F6}ffnen</a></p>";
@@ -280,7 +329,6 @@ class SupportService
             'contents' => $contents,
             'generationConfig' => ['maxOutputTokens' => 800, 'temperature' => 0.7],
         ]);
-        // v2.7: gemini-2.5-flash (1.5-flash deprecated)
         $url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={$apiKey}";
         $ch = curl_init($url);
         curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_POST => true,
