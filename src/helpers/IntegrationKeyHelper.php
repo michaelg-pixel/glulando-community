@@ -1,23 +1,23 @@
 <?php
 /**
- * glulando.de — Integration Key Helper v1.5
- * v1.5: + Owner-Fallback (Stufe 2.5). Wenn der eingeloggte User mehrere
- *        Communities/Tenants besitzt, sucht der Helper Keys aus seinen
- *        anderen Webapps (share_with_tenant=1). Loest das Problem dass
- *        Kaeufer-Admins beim Anlegen einer neuen Community die APIs
- *        erneut eintragen mussten (jede Community = neuer Tenant).
- *        Symmetrisch zu Services\IntegrationKeyHelper v3.2.
+ * glulando.de — Integration Key Helper v1.6 (Helpers)
+ * v1.6 02.05.2026: + Hard-Disable Plattform-AI-Fallback per Tenant.
+ *       Wenn feature_flags.platform_ai_fallback_blocked=1 fuer die Ziel-Webapp,
+ *       wird der SuperAdmin-Platform-Fallback fuer AI-Provider uebersprungen.
+ *       Greift nach Onboarding-Seeding via KiExpertSeedingService.
+ *       NICHT-AI-Provider (mailjet/digistore24/bunny/qdrant) bleiben unberuehrt.
+ *       Symmetrisch zu Services\IntegrationKeyHelper v3.3.
+ * v1.5: + Owner-Fallback (Stufe 2.5).
  * v1.4: + Platform-Fallback (SuperAdmin-geteilte Keys plattformweit).
- * v1.3: + Bunny.net als Platform-Provider (envFallbacks + getBunnyConfig)
- * v1.2: + Tenant-weites Sharing (share_with_tenant Flag)
- * v1.1: + getKeySafe() — gibt '' statt Exception zurueck
+ * v1.3: + Bunny.net als Platform-Provider.
+ * v1.2: + Tenant-weites Sharing (share_with_tenant Flag).
+ * v1.1: + getKeySafe().
  *
  * Aufloesungs-Reihenfolge fuer API-Keys:
- *  1. Eigene WebApp-Integration (webapp_id = :webappId, active = 1)
- *  2. Geteilte Tenant-Integration (gleicher tenant_id, share_with_tenant = 1)
- *  3. v1.5 Owner-Fallback: andere Webapps des eingeloggten Users
- *     (tenants.owner_user_id = auth_user, share_with_tenant = 1)
- *  4. Platform-Fallback (SuperAdmin-Webapp, share_with_tenant = 1)
+ *  1. Eigene WebApp-Integration
+ *  2. Geteilte Tenant-Integration (gleicher tenant_id, share_with_tenant=1)
+ *  3. Owner-Fallback: andere Webapps des Users
+ *  4. Platform-Fallback (SuperAdmin) — v1.6 BLOCKBAR fuer AI-Provider
  *  5. .env-Fallback (Platform-Default)
  */
 
@@ -28,6 +28,14 @@ use Glulando\Services\EncryptionService;
 
 class IntegrationKeyHelper
 {
+    /**
+     * v1.6: AI-Provider deren Plattform-Fallback nach Onboarding blockiert wird.
+     */
+    private const AI_PROVIDER_SLUGS = [
+        'anthropic', 'openai', 'gemini', 'fal',
+        'elevenlabs', 'cartesia', 'deepseek', 'mistral', 'groq', 'cohere',
+    ];
+
     private static array $envFallbacks = [
         'openai'    => ['key' => 'OPENAI_API_KEY'],
         'gemini'    => ['key' => 'GEMINI_API_KEY'],
@@ -48,6 +56,19 @@ class IntegrationKeyHelper
         return 0;
     }
 
+    /**
+     * v1.6: Prueft ob fuer Ziel-Webapp der AI-Plattform-Fallback blockiert ist.
+     */
+    private static function isPlatformAiBlocked(Database $db, int $webappId): bool
+    {
+        if ($webappId <= 1) return false;
+        $row = $db->queryOne(
+            "SELECT 1 FROM feature_flags WHERE webapp_id = ? AND feature = 'platform_ai_fallback_blocked' AND enabled = 1 LIMIT 1",
+            [$webappId]
+        );
+        return (bool)$row;
+    }
+
     public static function getKey(string $providerSlug, int $webappId): string
     {
         $integration = self::getIntegration($providerSlug, $webappId);
@@ -63,8 +84,19 @@ class IntegrationKeyHelper
             }
         }
 
+        // v1.6: .env-Fallback fuer AI-Provider auch blockieren wenn Tenant-Block aktiv.
         $envVar = self::$envFallbacks[$providerSlug]['key'] ?? null;
         if ($envVar) {
+            $isAi = in_array($providerSlug, self::AI_PROVIDER_SLUGS, true);
+            if ($isAi) {
+                $db = Database::getInstance();
+                if (self::isPlatformAiBlocked($db, $webappId)) {
+                    throw new \RuntimeException(
+                        "Plattform-AI-Fallback fuer '{$providerSlug}' wurde nach Onboarding deaktiviert. " .
+                        "Bitte unter Admin → Integrationen einen eigenen API-Key hinterlegen."
+                    );
+                }
+            }
             $envKey = getenv($envVar);
             if ($envKey) return $envKey;
         }
@@ -99,12 +131,8 @@ class IntegrationKeyHelper
     }
 
     /**
-     * v1.3: Bunny-spezifische Config-Aufloesung.
-     * v1.4: + Platform-Fallback (SuperAdmin-Bunny gilt fuer ALLE Communities).
-     * v1.5: + Owner-Fallback (andere Webapps des Users).
-     *
-     * Account API Key kommt IMMER aus .env (Platform-only).
-     * Library-Credentials: WebApp own > Tenant shared > Owner > Platform > .env.
+     * Bunny-spezifische Config-Aufloesung. Bunny ist KEIN AI-Provider, daher
+     * NICHT vom v1.6 Hard-Disable betroffen — bleibt komplett unveraendert.
      */
     public static function getBunnyConfig(int $webappId): array
     {
@@ -112,7 +140,6 @@ class IntegrationKeyHelper
         $accountKey = (string)(getenv('BUNNY_ACCOUNT_API_KEY') ?: '');
         $authUid = self::getAuthUid();
 
-        // 1. Eigene WebApp-Integration
         $own = $db->queryOne(
             "SELECT wai.api_key_enc, wai.config_json
              FROM webapp_api_integrations wai
@@ -125,7 +152,6 @@ class IntegrationKeyHelper
             return self::buildBunnyResult($own, $accountKey, 'webapp');
         }
 
-        // 2. Tenant-Sharing (gleicher tenant_id)
         $shared = $db->queryOne(
             "SELECT wai.api_key_enc, wai.config_json
              FROM webapp_api_integrations wai
@@ -143,7 +169,6 @@ class IntegrationKeyHelper
             return self::buildBunnyResult($shared, $accountKey, 'tenant');
         }
 
-        // 3. v1.5: Owner-Fallback — andere Webapps des eingeloggten Users
         if ($authUid > 0) {
             $owner = $db->queryOne(
                 "SELECT wai.api_key_enc, wai.config_json
@@ -161,7 +186,6 @@ class IntegrationKeyHelper
             }
         }
 
-        // 4. Platform-Fallback — SuperAdmin-geteiltes Bunny
         $platform = $db->queryOne(
             "SELECT wai.api_key_enc, wai.config_json
              FROM webapp_api_integrations wai
@@ -180,7 +204,6 @@ class IntegrationKeyHelper
             return self::buildBunnyResult($platform, $accountKey, 'platform');
         }
 
-        // 5. .env Fallback
         $envLibKey  = (string)(getenv('BUNNY_STREAM_API_KEY') ?: '');
         $envLibId   = (string)(getenv('BUNNY_LIBRARY_ID') ?: '');
         $envCdnHost = (string)(getenv('BUNNY_CDN_HOSTNAME') ?: '');
@@ -223,7 +246,8 @@ class IntegrationKeyHelper
     }
 
     /**
-     * Quelle des Keys (fuer UI). Returns: 'webapp' | 'tenant' | 'owner' | 'platform' | 'env' | 'none'
+     * Quelle des Keys (fuer UI). Returns: 'webapp'|'tenant'|'owner'|'platform'|'env'|'blocked'|'none'
+     * v1.6: Returns 'blocked' wenn Plattform-Fallback fuer AI-Provider deaktiviert.
      */
     public static function getKeySource(string $providerSlug, int $webappId): string
     {
@@ -255,7 +279,6 @@ class IntegrationKeyHelper
         );
         if ($shared) return 'tenant';
 
-        // v1.5: Owner-Fallback
         if ($authUid > 0) {
             $owner = $db->queryOne(
                 "SELECT 1 FROM webapp_api_integrations wai
@@ -273,7 +296,12 @@ class IntegrationKeyHelper
             if ($owner) return 'owner';
         }
 
-        // v1.4: Platform-Fallback
+        // v1.6: Block-Check vor Platform-Fallback fuer AI-Provider
+        $isAi = in_array($providerSlug, self::AI_PROVIDER_SLUGS, true);
+        if ($isAi && self::isPlatformAiBlocked($db, $webappId)) {
+            return 'blocked';
+        }
+
         $platform = $db->queryOne(
             "SELECT 1 FROM webapp_api_integrations wai
              JOIN api_providers ap ON ap.id = wai.provider_id
@@ -320,7 +348,7 @@ class IntegrationKeyHelper
             return self::$cache[$cacheKey] = $own;
         }
 
-        // 2. Tenant-Sharing (gleicher Tenant)
+        // 2. Tenant-Sharing
         $shared = $db->queryOne(
             "SELECT wai.api_key_enc, wai.api_endpoint, wai.active
              FROM webapp_api_integrations wai
@@ -339,7 +367,7 @@ class IntegrationKeyHelper
             return self::$cache[$cacheKey] = $shared;
         }
 
-        // 3. v1.5: Owner-Fallback — andere Webapps des eingeloggten Users
+        // 3. v1.5: Owner-Fallback
         if ($authUid > 0) {
             $owner = $db->queryOne(
                 "SELECT wai.api_key_enc, wai.api_endpoint, wai.active
@@ -358,7 +386,13 @@ class IntegrationKeyHelper
             }
         }
 
-        // 4. v1.4: Platform-Fallback — SuperAdmin-geteilte Keys gelten plattformweit
+        // 4. v1.4: Platform-Fallback — v1.6: BLOCKBAR fuer AI-Provider
+        $isAi = in_array($providerSlug, self::AI_PROVIDER_SLUGS, true);
+        if ($isAi && self::isPlatformAiBlocked($db, $webappId)) {
+            error_log("IntegrationKeyHelper: platform_fallback BLOCKED fuer '{$providerSlug}' (webapp {$webappId})");
+            return self::$cache[$cacheKey] = null;
+        }
+
         $platform = $db->queryOne(
             "SELECT wai.api_key_enc, wai.api_endpoint, wai.active
              FROM webapp_api_integrations wai
