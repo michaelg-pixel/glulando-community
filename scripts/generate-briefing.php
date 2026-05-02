@@ -12,6 +12,7 @@
  *   - midday:   IMMER Push (Tagesueberblick zur Mittagszeit ist wichtig, auch wenn Admin arbeitet)
  *   - evening:  IMMER Push (Tages-Zusammenfassung, auch wenn Admin gerade aktiv)
  *
+ * v1.2 (2026-05-02): Anti-Halluzination-Regel fuer Affiliate-Chancen verschaerft.
  * v1.1 (2026-05-02): + AffiliateGapAnalyzer (nur morning) — schlaegt fehlende
  * Affiliate-Produkte vor, wenn Community-Themen unbeantwortet bleiben.
  */
@@ -365,7 +366,8 @@ REGELN:
 - Konkrete Zahlen verwenden, nicht vage sein.
 - Vergleiche mit vorherigen Daten wo moeglich.
 - Max 200 Woerter. Kein Markdown-Header-Spam.
-- Affiliate-Chancen (falls vorhanden) als konkreten Tipp einbauen, nicht als reine Aufzaehlung. Z.B. "Members fragen oft zu X — du koenntest auf DS24 nach Y suchen und ins Affiliate-Sortiment aufnehmen."
+- Affiliate-Chancen (falls vorhanden) als konkreten Tipp einbauen, nicht als reine Aufzaehlung.
+- KRITISCH bei Affiliate-Chancen: Verwende AUSSCHLIESSLICH die Begriffe aus "DS24-Suche". Erfinde KEINE konkreten Produktnamen, Hersteller oder Marken. Der Admin sucht selbst auf Digistore24. Beispielformulierung: "Members fragen oft zu {{theme}} — du koenntest auf DS24 nach '{{search_terms}}' suchen und ein passendes Produkt aufnehmen."
 - Abschluss: 2-3 Aktions-Chips als ##ACTIONS##[{{"label":"...","action":"navigate","target":"ROUTE"}}]##ACTIONS##
 - Erlaubte Routen: /admin/members, /admin/courses, /admin/funnels, /admin/credits, /admin/analytics, /admin/support, /admin/webinars, /admin/push, /admin/contentflow, /admin/affiliate-products
 - action="followup": target ist ein Folgeprompt-Text.
