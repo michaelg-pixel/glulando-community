@@ -1,11 +1,12 @@
 /**
- * glulando - Auth Pages Redesign Patch v1.1
+ * glulando - Auth Pages Redesign Patch v1.2
  *
  * Ueberschreibt PageLogin, PageForgotPassword, PageResetPassword
  * mit dem modernen Editorial-Split-Layout (konsistent zum Registration-Gate v4.0).
  * Die alte .auth-page/.auth-card CSS aus app.css wird NICHT angefasst -
  * dieser Patch nutzt eigenen Namespace .ap-* und rendert das Layout selbst.
  *
+ * v1.2 (20260502): Guest-Link "Erstmal nur umschauen" auf /login entfernt (Lite-Cleanup).
  * v1.1 (20260421): /register NICHT mehr ueberschreiben!
  *   - Die /register Route gehoert member-register-consent.js (mit KI-Consent, DSGVO-konform).
  *   - Vorher flashte erst das ap-* Split-Design, dann das finale Design → unruhig.
@@ -13,7 +14,7 @@
  *   - PageRegister bleibt als Fallback-Funktion erhalten, wird aber nicht mehr registriert.
  *
  * Laeuft NACH app.js + login-branding-patch.js und re-registriert nur /login, /forgot-password, /reset-password.
- * 20260421-v002
+ * 20260502-v003
  */
 (function() {
 'use strict';
@@ -195,8 +196,7 @@ window.PageLogin = async function(_, el) {
     </form>`;
     const footer = `
     <div class="ap-sep">oder</div>
-    <p class="ap-alt"><a href="/register" data-link>Noch kein Konto? <strong>Registrieren</strong></a></p>
-    <p class="ap-alt ap-alt-sub"><a href="/guest" data-link>Erstmal nur umschauen</a></p>`;
+    <p class="ap-alt"><a href="/register" data-link>Noch kein Konto? <strong>Registrieren</strong></a></p>`;
     el.innerHTML = renderShell(brand, 'Willkommen zuru\u0308ck', 'Melde dich an, um fortzufahren.', body, footer);
 
     bindPwToggle('ap-pw', 'ap-pw-toggle');
