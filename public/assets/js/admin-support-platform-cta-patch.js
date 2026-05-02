@@ -1,7 +1,9 @@
 /**
- * glulando — Admin Support: Platform-CTA Patch v1.1
- * v1.1: FIX — History-API-Router (location.pathname). Hook in Router.resolve()
- *       statt hashchange. + MutationObserver Fallback fuer dynamische Renderings.
+ * glulando — Admin Support: Platform-CTA Patch v1.2
+ * v1.2: Robustes setInterval-Polling (600ms). Banner kommt zuverlässig zurück
+ *       auch nach renderList()/renderDetail()/Filter-Reloads, die innerHTML
+ *       überschreiben ohne Router.navigate auszulösen.
+ * v1.1: History-API-Router (location.pathname) + Router.resolve hook
  *
  * Blendet einen prominenten Banner auf /admin/support ein, der zur
  * Platform-Support-Seite (/admin/platform-support) verlinkt.
@@ -10,6 +12,7 @@
 (function () {
     'use strict';
     const BANNER_ID = 'admin-platform-cta-banner';
+    const POLL_MS = 600;
 
     function buildBanner() {
         const el = document.createElement('div');
@@ -24,10 +27,8 @@
                         Bug, Plan, Abrechnung, AI-Key, Affiliate-Pool — schreib uns direkt. KI antwortet sofort, knifflige Fälle gehen an Michael.
                     </div>
                 </div>
-                <button class="btn btn-primary" id="${BANNER_ID}-btn" style="white-space:nowrap;flex-shrink:0;">Plattform-Support öffnen →</button>
+                <button class="btn btn-primary" style="white-space:nowrap;flex-shrink:0;">Plattform-Support öffnen →</button>
             </div>`;
-        el.addEventListener('mouseenter', () => { el.style.transform = 'translateY(-1px)'; });
-        el.addEventListener('mouseleave', () => { el.style.transform = 'translateY(0)'; });
         const go = (e) => {
             e.preventDefault();
             e.stopPropagation();
@@ -41,67 +42,34 @@
         return el;
     }
 
-    function inject() {
-        const root = document.getElementById('support-root');
-        if (!root) return false;
-        if (document.getElementById(BANNER_ID)) return true;
-        if (root.querySelector('.skeleton')) return false;
-        const banner = buildBanner();
-        root.insertBefore(banner, root.firstChild);
-        return true;
-    }
-
     function isSupportRoute() {
         const p = location.pathname || '';
-        return p === '/admin/support' || p.startsWith('/admin/support?');
+        return p === '/admin/support' || p.startsWith('/admin/support?') || p.startsWith('/admin/support/');
     }
 
-    function tryInject(retries) {
+    function inject() {
         if (!isSupportRoute()) return;
-        if (inject()) return;
-        if (retries > 0) setTimeout(() => tryInject(retries - 1), 250);
+        if (document.getElementById(BANNER_ID)) return;
+        const root = document.getElementById('support-root');
+        if (!root) return;
+        // Skeleton noch da → warten bis renderList/renderDetail Content gesetzt hat
+        if (root.querySelector('.skeleton') && root.children.length === 1) return;
+        const banner = buildBanner();
+        root.insertBefore(banner, root.firstChild);
     }
 
-    // 1) Hook in Router.resolve — fires after every navigation
-    function installRouterHook() {
-        if (!window.Router || typeof Router.resolve !== 'function') return false;
-        if (Router.__platformCtaHooked) return true;
-        const orig = Router.resolve.bind(Router);
-        Router.resolve = async function (...args) {
-            const result = await orig(...args);
-            queueMicrotask(() => tryInject(20));
-            return result;
-        };
-        Router.__platformCtaHooked = true;
-        return true;
+    // Sofort + alle POLL_MS prüfen. Sehr leichtgewichtig: bei Off-Route nur 1 if-Check.
+    function startPolling() {
+        inject();
+        setInterval(inject, POLL_MS);
     }
 
-    function waitForRouter(retries) {
-        if (installRouterHook()) { tryInject(20); return; }
-        if (retries > 0) setTimeout(() => waitForRouter(retries - 1), 200);
-    }
-
-    // 2) MutationObserver Fallback — watches #page-content for re-renders
-    function installObserver() {
-        const target = document.getElementById('page-content') || document.getElementById('app');
-        if (!target) return;
-        const obs = new MutationObserver(() => {
-            if (isSupportRoute()) tryInject(5);
-        });
-        obs.observe(target, { childList: true, subtree: true });
-    }
-
-    // 3) popstate (Back/Forward buttons)
-    window.addEventListener('popstate', () => tryInject(20));
-
-    // Boot
     if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', () => {
-            waitForRouter(30);
-            setTimeout(installObserver, 500);
-        });
+        document.addEventListener('DOMContentLoaded', startPolling);
     } else {
-        waitForRouter(30);
-        setTimeout(installObserver, 500);
+        startPolling();
     }
+
+    // popstate (Back/Forward) für sofortiges Reagieren ohne 600ms Wartezeit
+    window.addEventListener('popstate', () => setTimeout(inject, 50));
 })();
