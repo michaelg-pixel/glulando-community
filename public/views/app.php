@@ -24,6 +24,7 @@
     <link rel="stylesheet" href="/assets/css/admin-members-responsive.css?v=20260413-v168">
     <link rel="stylesheet" href="/assets/css/admin-members-modal-dark.css?v=20260413-v168">
     <link rel="stylesheet" href="/assets/css/admin-integrations-mobile.css?v=20260413-v168">
+    <link rel="stylesheet" href="/assets/css/admin-pages-mobile.css?v=20260502-v003">
     <link rel="stylesheet" href="/assets/css/admin-courses-mobile.css?v=20260421-v001">
     <link rel="stylesheet" href="/assets/css/admin-help-center.css?v=20260413-v168">
     <link rel="stylesheet" href="/assets/css/bubble-agent.css?v=20260413-v168">
@@ -50,7 +51,6 @@
     <link rel="stylesheet" href="/assets/css/webinar-landing.css?v=20260413-v168">
     <link rel="stylesheet" href="/assets/css/content-insights.css?v=20260413-v168">
     <link rel="stylesheet" href="/assets/css/sidebar-light-unified.css?v=20260502-v002">
-    <link rel="stylesheet" href="/assets/css/admin-pages-mobile.css?v=20260502-v001">
     <style>
         html { opacity: 0; transition: opacity 0.12s ease; }
         *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
