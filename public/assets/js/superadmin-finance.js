@@ -1,5 +1,7 @@
 /**
- * glulando — SuperAdmin Finance v3.4
+ * glulando — SuperAdmin Finance v3.5
+ * v3.5: + Route-Alias /superadmin/finance → PageSARevenue
+ *       (Lite-Sidebar "Plans & Billing" verlinkt auf /finance, war 404)
  * v3.4: Delete-Button pro Transaktion (+ Bestätigung)
  * v3.3: lokale fmtEur() statt H.formatEur
  * v3.2: H als Höhe überschrieb globalen H-Helper
@@ -115,8 +117,8 @@ function renderRevenueChart(chart) {
 }
 
 async function PageSARevenue(_, el) {
-    Layout.setTitle('Revenue');
-    el.innerHTML = '<h1 class="page-title">💵 Revenue Dashboard</h1><div id="sa-revenue"><div class="skeleton" style="height:400px"></div></div>';
+    Layout.setTitle('Plans & Billing');
+    el.innerHTML = '<h1 class="page-title">💵 Plans & Billing</h1><div id="sa-revenue"><div class="skeleton" style="height:400px"></div></div>';
     const area = document.getElementById('sa-revenue');
 
     async function load() {
@@ -177,3 +179,4 @@ async function PageSARevenue(_, el) {
 Router.add('/superadmin/contracts', PageSAContracts, { auth: true, superadmin: true });
 Router.add('/superadmin/credits', PageSACredits, { auth: true, superadmin: true });
 Router.add('/superadmin/revenue', PageSARevenue, { auth: true, superadmin: true });
+Router.add('/superadmin/finance', PageSARevenue, { auth: true, superadmin: true });
