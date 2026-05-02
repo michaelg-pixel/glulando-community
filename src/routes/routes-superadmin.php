@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando - SuperAdmin Routes v17.1
+ * glulando - SuperAdmin Routes v17.2
+ * v17.2: + Billing-Ext Routes (product-mappings, ipn-logs, refund-disputes)
+ *        fuer Plans & Billing Tabs.
  * v17.1: Affiliate-Pool-Routes ENTFERNT — Admin pflegt Produkte selbst
  *        ueber DS24-API auf /admin/affiliate-products. Kein zentraler
  *        Plattform-Pool durch SuperAdmin.
@@ -12,6 +14,7 @@ use Glulando\Controllers\SuperAdminController;
 use Glulando\Controllers\SuperAdminContractPdfController;
 use Glulando\Controllers\SuperAdminCreditCostController;
 use Glulando\Controllers\SuperAdminMailjetController;
+use Glulando\Controllers\SuperAdminBillingExtController;
 use Glulando\Controllers\CustomDomainController;
 use Glulando\Controllers\BillingController;
 use Glulando\Controllers\AffiliateController;
@@ -110,6 +113,11 @@ return function ($router) {
         $r->post('/billing/activate', [BillingController::class, 'manualActivate']);
         $r->get('/billing/plans', [BillingController::class, 'availablePlans']);
         $r->delete('/billing/transactions/{id}', [BillingController::class, 'deleteTransaction']);
+
+        // v17.2: Plans & Billing — Read-only Tabs
+        $r->get('/billing/product-mappings', [SuperAdminBillingExtController::class, 'productMappings']);
+        $r->get('/billing/ipn-logs',         [SuperAdminBillingExtController::class, 'ipnLogs']);
+        $r->get('/billing/refund-disputes',  [SuperAdminBillingExtController::class, 'refundDisputes']);
 
         $r->get('/payouts', [PayoutController::class, 'index']);
         $r->get('/payouts/stats', [PayoutController::class, 'stats']);
