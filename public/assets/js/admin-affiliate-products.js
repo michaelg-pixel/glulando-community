@@ -1,8 +1,10 @@
 /**
- * glulando — Admin Affiliate-Products Page v1.4 (LITE Phase 3.5)
- * v1.4: + Inline-Mini-Stats pro Karte (Klicks 7T) via Bulk-Endpoint
- *        + Detail-Modal mit Sparkline (30T) + Top-Posts/Top-Comments
- *        + Conversion-Rate (sobald DS24-IPN-Hook live ist)
+ * glulando — Admin Affiliate-Products Page v1.5 (LITE Phase 3.5)
+ * v1.5: BUGFIX openStatsModal — createModal liefert nur {close}, kein body.
+ *       Fix: Daten erst laden, dann createModal mit fertigem HTML aufrufen.
+ *       Vorher hing das Modal bei "Lade Daten..." weil body.innerHTML=...
+ *       sync TypeError warf.
+ * v1.4: + Inline-Mini-Stats pro Karte + Detail-Modal mit Sparkline (30T)
  * v1.3: + valid_until-Feld + Aktions-Badge
  * v1.2: Preis/Provision optional
  *
@@ -167,14 +169,24 @@ function buildSparklineSvg(daily) {
     return `<svg viewBox="0 0 ${w} ${h}" style="width:100%;height:60px" preserveAspectRatio="none">${bars}</svg>`;
 }
 
+/**
+ * v1.5: Daten ZUERST laden, dann Modal mit fertigem HTML oeffnen.
+ * (createModal liefert nur {close}, kein body — daher kein "spaeter befuellen")
+ */
 async function openStatsModal(productId) {
-    const { close, body } = createModal('📊 Statistik', '560px', '<div style="text-align:center;padding:30px"><span style="font-size:24px">⏳</span><div class="text-sm text-muted" style="margin-top:8px">Lade Daten&hellip;</div></div>');
+    Toast.info('Lade Statistik\u2026');
     let stats;
     try {
         const res = await API.get('/admin/affiliate-products/' + productId + '/stats');
         stats = res?.stats || res?.data?.stats;
-    } catch (e) { Toast.error('Statistik konnte nicht geladen werden'); close(); return; }
-    if (!stats) { close(); return; }
+    } catch (e) {
+        Toast.error('Statistik konnte nicht geladen werden');
+        return;
+    }
+    if (!stats) {
+        Toast.error('Keine Daten gefunden');
+        return;
+    }
 
     const fmtEur = v => v > 0 ? v.toFixed(2).replace('.', ',') + ' €' : '—';
     const topPostsHtml = (stats.top_posts || []).length
@@ -184,7 +196,7 @@ async function openStatsModal(productId) {
         ? stats.top_comments.map(t => `<div style="padding:8px 10px;background:var(--bg-secondary);border-radius:6px;margin-bottom:6px;font-size:12px"><div style="display:flex;justify-content:space-between;gap:8px;margin-bottom:2px"><strong>Kommentar #${t.comment_id}</strong><span style="color:var(--success);font-weight:600">${t.clicks} Klicks</span></div><div style="color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${H.esc(t.preview || '')}</div></div>`).join('')
         : '<div style="color:var(--text-muted);font-size:12px">Noch keine Klicks aus KI-Empfehlungen</div>';
 
-    body.innerHTML = `
+    const html = `
         <div style="font-weight:600;font-size:14px;margin-bottom:14px;color:var(--text-muted)">${H.esc(stats.product_name)}</div>
         <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-bottom:18px">
             <div style="background:rgba(16,185,129,.08);padding:10px;border-radius:8px"><div style="font-size:22px;font-weight:700;color:#059669">${stats.clicks_total}</div><div class="text-xs text-muted">Klicks gesamt</div></div>
@@ -208,7 +220,7 @@ async function openStatsModal(productId) {
             ${topCmtsHtml}
         </div>
 
-        <div style="text-xs text-muted;font-size:11px;color:var(--text-muted);background:var(--bg-secondary);padding:8px 10px;border-radius:6px;margin-top:14px">
+        <div style="font-size:11px;color:var(--text-muted);background:var(--bg-secondary);padding:8px 10px;border-radius:6px;margin-top:14px">
             💡 Sales-Tracking erfolgt via DS24-IPN-Webhook (campaignkey). Kommt sobald der Hook aktiviert ist — Klicks werden bereits getrackt.
         </div>
 
@@ -216,7 +228,9 @@ async function openStatsModal(productId) {
             <button class="btn btn-secondary" id="ap-stats-close" style="width:100%">Schließen</button>
         </div>
     `;
-    document.getElementById('ap-stats-close').addEventListener('click', () => close());
+
+    const { close } = createModal('📊 Statistik', '560px', html);
+    document.getElementById('ap-stats-close')?.addEventListener('click', () => close());
 }
 
 function openAddModal() {
@@ -258,7 +272,7 @@ function openAddModal() {
                 <div class="form-group"><label class="form-label">Priorit&auml;t (0&ndash;10)</label>
                     <input class="form-input" id="ap-priority" type="number" min="0" max="10" value="5"></div>
             </div>
-            <div class="text-xs text-muted" style="margin-top:-8px;margin-bottom:14px;">💡 Preis/Provision findest du in deinem DS24-Affiliate-Backend &mdash; nur f&uuml;r deine eigene &Uuml;bersicht, hat keinen Einfluss auf Empfehlungen.</div>
+            <div class="text-xs text-muted" style="margin-top:-8px;margin-bottom:14px;">💡 Preis/Provision findest du in deinem DS24-Affiliate-Backend &mdash; nur f&uuml;r deine eigene &Uuml;bersicht.</div>
             <div class="form-group">
                 <label class="form-label">💡 Wann soll KI das empfehlen? <span style="color:var(--danger)">*</span></label>
                 <textarea class="form-input" id="ap-pitch" rows="3" placeholder="z.B. Wenn jemand nach Fettverbrennung, Workout-Plan oder Abnehmen fragt"></textarea>
