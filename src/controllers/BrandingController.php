@@ -1,7 +1,11 @@
 <?php
 /**
- * glulando.de — Branding Controller v1.7 (Lite)
- * v1.7: Lite-Cleanup: E-Mail-Felder (sender_name, reply_to_email), custom_css und custom_domains-Query entfernt.
+ * glulando.de — Branding Controller v1.8 (Lite)
+ * v1.8: + autoGenerate() — Trigger fuer BrandingAutoGenService.
+ *       Body: {niche: string, community_name?: string}
+ *       Generiert Logo (fal.ai) + Slogan + Farben (AI) und speichert direkt.
+ *       Onboarding ruft den Service direkt PHP-seitig auf (nicht via HTTP).
+ * v1.7: Lite-Cleanup: E-Mail-Felder, custom_css, custom_domains-Query entfernt.
  * v1.6: + Push Notification Icon (push_icon_url)
  * v1.5: + Dashboard Config (Welcome Video/Text, Featured Content)
  * v1.4: + Push-Banner Customization (Farben, Texte, Emoji, Bild)
@@ -11,6 +15,7 @@ namespace Glulando\Controllers;
 
 use Glulando\Core\Database;
 use Glulando\Core\Response;
+use Glulando\Services\BrandingAutoGenService;
 
 class BrandingController
 {
@@ -46,6 +51,37 @@ class BrandingController
         $b->push_banner_enabled = (bool)($b->push_banner_enabled ?? true);
 
         Response::success(['branding' => $b, 'allowed_fonts' => $this->allowedFonts]);
+    }
+
+    /**
+     * v1.8: Auto-Generierung.
+     * POST /api/admin/branding/auto-generate
+     * Body: { "niche": "Fitness", "community_name": "Anna Coaching" }
+     */
+    public function autoGenerate(array $params = []): void
+    {
+        $wid = (int)($GLOBALS['webapp_id'] ?? 0);
+        if ($wid <= 0) { Response::error('WebApp-ID fehlt.', 400); return; }
+
+        $data = json_decode(file_get_contents('php://input'), true) ?: [];
+        $niche = trim((string)($data['niche'] ?? ''));
+        $communityName = trim((string)($data['community_name'] ?? ''));
+
+        if ($niche === '') { Response::error('Nische erforderlich.', 422); return; }
+        if (mb_strlen($niche) > 100) { Response::error('Nische zu lang (max 100 Zeichen).', 422); return; }
+        if (mb_strlen($communityName) > 100) { Response::error('Community-Name zu lang.', 422); return; }
+
+        try {
+            $svc = new BrandingAutoGenService($wid);
+            $result = $svc->generate($niche, $communityName);
+            Response::success([
+                'message'  => 'Branding erfolgreich generiert.',
+                'branding' => $result,
+            ]);
+        } catch (\Throwable $e) {
+            error_log("[BrandingController::autoGenerate] " . $e->getMessage());
+            Response::error('Generierung fehlgeschlagen: ' . $e->getMessage(), 500);
+        }
     }
 
     public function update(array $params = []): void
