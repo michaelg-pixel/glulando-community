@@ -1,7 +1,7 @@
 /**
- * glulando -- Member Branding Patch v2.4
+ * glulando -- Member Branding Patch v2.5
+ * v2.5: Footer-Links auch in WA-Shell (.wa-list) injizieren (Dashboard-Layout)
  * v2.4: Footer-Fallback auf /legal/impressum + /legal/datenschutz + /legal/agb
- *       wenn webapp keine footer_links hinterlegt hat
  * v2.3: Auto-Kontrast: --primary-text + --accent-text (weiss/schwarz je nach Helligkeit)
  * v2.2: secondary_color -> --text-secondary + --text-muted CSS vars
  * v2.1: Dark Mode respektiert User-Toggle (localStorage gl_dark)
@@ -35,7 +35,6 @@ function applyBranding(b){
   if(State.user?.role === 'superadmin') return;
   const root = document.documentElement;
 
-  // 1. Primaerfarbe + alle Varianten
   if(b.primary_color){
     var pc = b.primary_color;
     root.style.setProperty('--primary', pc);
@@ -50,21 +49,18 @@ function applyBranding(b){
     root.style.setProperty('--primary-text', contrastText(pc));
   }
 
-  // 2. Accent
   if(b.accent_color){
     root.style.setProperty('--accent', b.accent_color);
     root.style.setProperty('--accent-light', lighten(b.accent_color, 25));
     root.style.setProperty('--accent-text', contrastText(b.accent_color));
   }
 
-  // 2b. Secondary -> Textfarben
   if(b.secondary_color){
     var sc = b.secondary_color;
     root.style.setProperty('--text-secondary', sc);
     root.style.setProperty('--text-muted', lighten(sc, 20));
   }
 
-  // 3. Schriftart
   if(b.font_family && b.font_family !== 'Inter'){
     if(!document.getElementById('gl-branding-font')){
       var link = document.createElement('link');
@@ -75,11 +71,9 @@ function applyBranding(b){
         + ':wght@400;500;600;700&display=swap';
       document.head.appendChild(link);
     }
-    var ff = "'" + b.font_family + "', sans-serif";
-    document.body.style.fontFamily = ff;
+    document.body.style.fontFamily = "'" + b.font_family + "', sans-serif";
   }
 
-  // 4. Dark Mode -- NUR als Default, User-Toggle hat Vorrang
   var userPref = localStorage.getItem('gl_dark');
   if(b.dark_mode && userPref === null){
     document.body.classList.add('dark');
@@ -88,7 +82,6 @@ function applyBranding(b){
     localStorage.setItem('gl_dark', '1');
   }
 
-  // 5. Logo in Sidebar
   var sidebarLogo = document.querySelector('.sidebar-logo');
   if(sidebarLogo){
     if(b.logo_url){
@@ -99,14 +92,12 @@ function applyBranding(b){
     }
   }
 
-  // 6. Favicon
   if(b.favicon_url){
     var fav = document.querySelector('link[rel="icon"]');
     if(!fav){ fav = document.createElement('link'); fav.rel='icon'; document.head.appendChild(fav); }
     fav.href = b.favicon_url;
   }
 
-  // 7. Custom CSS
   if(b.custom_css){
     if(!_brandingStyleEl){
       _brandingStyleEl = document.createElement('style');
@@ -116,35 +107,50 @@ function applyBranding(b){
     _brandingStyleEl.textContent = b.custom_css;
   }
 
-  // 8. Page Title
   if(b.name) document.title = b.name;
 
-  // 9. Powered-by
   if(b.powered_by_visible === false){
     root.style.setProperty('--powered-by-display', 'none');
   }
 
-  // 10. Footer + Social Links
   renderFooterLinks(b);
   renderSocialLinks(b);
 }
 
 function renderFooterLinks(b){
-  // Fallback auf Standard-Legal-Links wenn keine gesetzt
   var links = (b.footer_links && b.footer_links.length) ? b.footer_links : DEFAULT_FOOTER_LINKS;
+  var linkHtml = links.map(function(l){
+    return '<a href="'+esc(l.url||'#')+'" target="_blank" rel="noopener" '
+      + 'style="color:rgba(255,255,255,.55);margin:0 6px;text-decoration:none;font-size:11px;white-space:nowrap;">'
+      + esc(l.label||l.title||'') + '</a>';
+  }).join('');
+
+  // Standard-Sidebar (nicht WA-Layout)
   var el = document.getElementById('gl-branding-footer');
   if(!el){
     el = document.createElement('div');
     el.id = 'gl-branding-footer';
-    el.style.cssText = 'padding:10px 16px;text-align:center;border-top:1px solid rgba(255,255,255,.08);';
+    el.style.cssText = 'padding:8px 16px;text-align:center;border-top:1px solid rgba(255,255,255,.08);flex-shrink:0;';
     var sf = document.querySelector('.sidebar-footer');
     if(sf) sf.parentNode.insertBefore(el, sf);
   }
-  el.innerHTML = links.map(function(l){
-    return '<a href="'+esc(l.url||'#')+'" target="_blank" rel="noopener" '
-      + 'style="color:rgba(255,255,255,.55);margin:0 8px;text-decoration:none;font-size:11px;">'
-      + esc(l.label||l.title||'') + '</a>';
-  }).join('');
+  el.innerHTML = linkHtml;
+
+  // WA-Shell-Layout (Dashboard) -- unten in .wa-list
+  injectWaFooter(links, linkHtml);
+}
+
+function injectWaFooter(links, linkHtml){
+  var waList = document.getElementById('wa-list');
+  if(!waList) return;
+  var existing = document.getElementById('gl-wa-footer');
+  if(existing){ existing.innerHTML = linkHtml; return; }
+  var wf = document.createElement('div');
+  wf.id = 'gl-wa-footer';
+  wf.style.cssText = 'padding:8px 12px;text-align:center;border-top:1px solid rgba(0,0,0,.08);'
+    + 'flex-shrink:0;background:var(--bg,#f0f2f5);';
+  wf.innerHTML = linkHtml.replace(/rgba\(255,255,255,.55\)/g, '#9aa3ac');
+  waList.appendChild(wf);
 }
 
 function renderSocialLinks(b){
@@ -206,7 +212,14 @@ function esc(s){
   return (s||'').replace(/["]/g,'\x26quot;').replace(/</g,'\x26lt;');
 }
 
-// Patch Router.resolve
+// WA-Footer nachinizieren wenn WA-Shell spaeter gerendert wird
+var _waObs = new MutationObserver(function(){
+  if(document.getElementById('wa-list') && !document.getElementById('gl-wa-footer') && _brandingData){
+    renderFooterLinks(_brandingData);
+  }
+});
+_waObs.observe(document.body, { childList: true, subtree: false });
+
 var origResolve = Router.resolve.bind(Router);
 Router.resolve = async function(){
   await origResolve();
