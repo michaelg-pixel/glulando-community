@@ -1,22 +1,21 @@
 /**
- * glulando — Community Earnings Disclaimer v1.1
+ * glulando — Community Earnings Disclaimer v1.2
+ * v1.2: + /dashboard Route + .wa-ct als Container fuer WA-Shell-Layout
  * v1.1: + Konditional: nur anzeigen wenn KI-Experten/Coach aktiv
  *       (Check via /api/v1/community/ai-labels + DOM-Fallback >= 900000)
  *       sessionStorage-Cache 15 Min, DOM-Watcher fuer dynamische Feeds
  * v1.0: Initial — dezenter Disclaimer am Ende des Member-Feeds
- *
- * Mobile-optimiert. Nur Member (kein SuperAdmin).
  */
 (function () {
     'use strict';
 
     var ID = 'gl-earnings-disclaimer';
-    var ROUTES = ['/feed', '/community', '/c/'];
+    var ROUTES = ['/feed', '/community', '/c/', '/dashboard'];
     var CACHE_KEY = 'gl_ai_active';
     var CACHE_MS = 15 * 60 * 1000;
     var FAKE_THRESHOLD = 900000;
 
-    var aiActive = null; // null=unknown, true/false=resolved
+    var aiActive = null;
 
     function shouldRouteShow() {
         var role = (window.State && State.user && State.user.role) ||
@@ -63,7 +62,6 @@
             }
         } catch (e) {}
         if (domHasAi()) { aiActive = true; writeCache(true); return true; }
-        // Default: noch unklar — nicht cachen, erneut beim DOM-Update pruefen
         aiActive = false;
         return false;
     }
@@ -79,6 +77,9 @@
             'display:flex;gap:9px;align-items:flex-start}' +
             '#' + ID + ' .ed-ic{flex-shrink:0;font-size:14px;opacity:.8;margin-top:1px}' +
             '#' + ID + ' strong{color:var(--text,#cbd5e1);font-weight:600}' +
+            '.wa-shell #' + ID + '{margin:16px 12px 24px;background:rgba(0,0,0,.04);' +
+            'border-color:rgba(0,0,0,.1);color:#64748b;}' +
+            '.wa-shell #' + ID + ' strong{color:#334155;}' +
             '@media(min-width:768px){#' + ID + '{margin:20px 24px 40px;font-size:12px}}';
         document.head.appendChild(s);
     }
@@ -97,13 +98,20 @@
         return d;
     }
 
+    function findContainer() {
+        // WA-Shell: Inhalt wird in .wa-ct gerendert
+        return document.querySelector('.wa-ct .wa-comm-feed') ||
+               document.querySelector('.wa-ct') ||
+               document.querySelector('.wa-feed') ||
+               document.querySelector('.community-feed') ||
+               document.querySelector('#feed-list') ||
+               document.querySelector('#app-content') ||
+               document.querySelector('main');
+    }
+
     function attach() {
         if (document.getElementById(ID)) return;
-        var feed = document.querySelector('.wa-feed') ||
-                   document.querySelector('.community-feed') ||
-                   document.querySelector('#feed-list') ||
-                   document.querySelector('#app-content') ||
-                   document.querySelector('main');
+        var feed = findContainer();
         if (!feed) return;
         injectStyles();
         var sentinel = feed.querySelector('#wa-sentinel') || feed.querySelector('#wa-loader');
@@ -123,13 +131,10 @@
         if (ok) attach(); else remove();
     }
 
-    function run() { setTimeout(inject, 350); }
+    function run() { setTimeout(inject, 600); }
 
     if (window.Router && Router.afterEach) {
-        Router.afterEach(function () {
-            // Bei Routenwechsel: Cache-Status nicht erneut holen, aber DOM-Re-Check
-            run();
-        });
+        Router.afterEach(function () { run(); });
     }
 
     var lastPath = location.pathname;
@@ -139,9 +144,12 @@
             run();
             return;
         }
-        // Wenn noch unklar (aiActive=false), bei DOM-Update nochmal pruefen
         if (aiActive !== true && shouldRouteShow() && domHasAi()) {
             aiActive = true; writeCache(true); attach();
+        }
+        // Re-attach wenn Container neu gerendert wurde (WA-Shell oeffnet Community)
+        if (aiActive === true && shouldRouteShow() && !document.getElementById(ID)) {
+            attach();
         }
     }).observe(document.body, { childList: true, subtree: true });
 
