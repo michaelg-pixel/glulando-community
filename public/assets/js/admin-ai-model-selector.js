@@ -1,18 +1,18 @@
 /**
- * glulando SPA — Admin KI-Model-Selector v1.0
- * Haengt eine Model-Auswahl-Karte oben an den "Meine KI-Provider"-Tab.
- * Admin waehlt, welches Model fuer Coaching/Briefings + Content genutzt wird.
+ * glulando SPA — Admin KI-Model-Selector v1.1
+ * v1.1 (20260503): DSGVO-konforme Provider-Reihenfolge — Anthropic, OpenAI, Gemini.
+ *                  DeepSeek/Mistral/Groq aus Provider-Mapping entfernt
+ *                  (Provider sind deaktiviert).
+ * v1.0: Haengt eine Model-Auswahl-Karte oben an den "Meine KI-Provider"-Tab.
  *
- * GET  /admin/ai-models      -> listet verfuegbare Models
- * PATCH /admin/settings/ai   -> speichert { model_coaching, model_content }
+ * GET   /admin/ai-models      -> listet verfuegbare Models
+ * PATCH /admin/settings/ai    -> speichert { model_coaching, model_content }
  */
 (function() {
     'use strict';
 
-    // Warte bis renderActiveIntegrations im Scope ist
     function init() {
         if (typeof window.renderActiveIntegrations !== 'function') {
-            // Funktion ist im Modul-Scope von admin-integrations.js — greifen wir ueber Route-Hook zu
             hookRoute();
             return;
         }
@@ -20,7 +20,6 @@
     }
 
     function hookRoute() {
-        // Wir beobachten den Tab-Content per MutationObserver
         const origLoadIntTab = window.loadIntTab;
         if (typeof origLoadIntTab === 'function' && !window._amsPatched) {
             window._amsPatched = true;
@@ -31,7 +30,6 @@
             };
         }
 
-        // Falls User die Seite direkt oeffnet
         if (location.hash.includes('admin/integrations') || document.querySelector('#int-tab-content')) {
             setTimeout(() => {
                 const tabBtn = document.querySelector('#int-tabs .tab.active');
@@ -60,7 +58,7 @@
                         <div class="font-semibold">KI-Model fuer deine Community</div>
                     </div>
                     <p class="text-sm text-muted" style="margin:0;">
-                        Aktiviere unten einen KI-Provider (z.B. <strong>🔮 DeepSeek</strong> oder <strong>🟢 Gemini</strong>),
+                        Aktiviere unten einen KI-Provider (z.B. <strong>🟠 Anthropic Claude</strong> oder <strong>🟣 OpenAI</strong>),
                         dann kannst du hier das Model fuer Briefings und Coaching waehlen.
                     </p>
                 </div>`;
@@ -104,7 +102,6 @@
                 </div>
             </div>`;
 
-        // Responsive: 2-Spalten auf Desktop
         const style = document.createElement('style');
         style.textContent = '@media (min-width:640px){#ams-card .ams-grid{grid-template-columns:1fr 1fr !important;}}';
         if (!document.getElementById('ams-style')) { style.id = 'ams-style'; document.head.appendChild(style); }
@@ -116,15 +113,12 @@
             const coaching = document.getElementById('ams-coaching').value;
             const content = document.getElementById('ams-content').value;
 
-            // Provider aus Model-ID ableiten
+            // v1.1: Provider-Mapping nur fuer aktive DSGVO-konforme Provider
             const modelToProvider = (id) => {
-                if (id.startsWith('gemini')) return 'gemini';
                 if (id.startsWith('claude')) return 'anthropic';
                 if (id.startsWith('gpt') || id.startsWith('o1') || id.startsWith('o3')) return 'openai';
-                if (id.startsWith('deepseek')) return 'deepseek';
-                if (id.startsWith('mistral')) return 'mistral';
-                if (id.startsWith('llama') || id.startsWith('mixtral')) return 'groq';
-                return 'gemini';
+                if (id.startsWith('gemini')) return 'gemini';
+                return 'anthropic';
             };
 
             btn.disabled = true; btn.textContent = '⏳...';
