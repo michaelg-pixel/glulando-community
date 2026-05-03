@@ -1,20 +1,16 @@
 <?php
 /**
- * glulando.de — Auth Controller v5.3 (LITE)
+ * glulando.de — Auth Controller v5.4 (LITE)
+ * v5.4 03.05.2026: register() — Honeypot-Schutz (_hp Feld).
+ *       Bots fuellen das versteckte Feld aus -> silent rejection (200 OK ohne Mail).
+ *       Tarpit-Pattern: Bot denkt es hat geklappt, glaubt erfolgreich.
+ *       Ergaenzt durch Frontend-Patch register-bot-shield.js.
  * v5.3 03.05.2026: register() — Rate-Limit-Schutz vor Mailjet-Missbrauch.
  *       MailRateLimiter prueft IP- und Tenant-Limits VOR jedem Mailversand.
  *       Default: 3/Std und 10/Tag pro IP, 100/Tag und 500/Monat pro Tenant.
  *       Blocked-Versuche werden geloggt (action='register_blocked').
  * v5.2 02.05.2026: signupAdmin() — Hook fuer KiExpertSeedingService.
- *       Nach erfolgreichem Tenant-Setup werden 10 KI-Experten via
- *       Plattform-Key (webapp_id=1, SuperAdmin) im Hintergrund erzeugt
- *       und in fake_community_members des neuen Tenants eingefuegt.
- *       Non-blocking via register_shutdown_function + fastcgi_finish_request.
- *       Fehler werden geloggt, brechen den Signup nicht ab.
  * v5.1 30.04.2026: signupAdmin() — AffiliatePool-Hook ENTFERNT.
- *       Korrekter Flow: Admin pflegt seine Affiliate-Produkte selbst
- *       ueber /admin/affiliate-products (DS24-API + Tenant-Key).
- *       Kein zentrales Plattform-Seeding mehr.
  * v5.0: AffiliatePool-Hook (verworfen).
  * v4.9: signupAdmin() — +ds24_affiliate_id (DS24-Affiliate-ID des Admins).
  * v4.8: signupAdmin() — Inline pending-Purchase-Aktivierung.
@@ -72,9 +68,21 @@ class AuthController
         $webapp = $this->auth->resolveTenant($host);
         if (!$webapp) Response::error('WebApp nicht gefunden', 404);
 
-        // v5.3 LITE: Rate-Limit-Schutz vor Mailjet-Missbrauch (IP + Tenant)
         $regIp = $_SERVER['REMOTE_ADDR'] ?? null;
         $rateLimiter = new MailRateLimiter();
+
+        // v5.4 LITE: Honeypot-Check (silent rejection — Bot bekommt 200 OK ohne Mail)
+        if (!empty($input['_hp'])) {
+            $rateLimiter->record($regIp, (int)($webapp->id ?? 0), $input['email'] ?? null, 'honeypot_triggered');
+            error_log("[Register] Honeypot triggered from IP {$regIp} for email " . ($input['email'] ?? '?'));
+            Response::success([
+                'status' => 'pending_verification',
+                'email' => strtolower(trim((string)($input['email'] ?? ''))),
+                'mail_sent' => true,
+            ], 'Fast fertig! Wir haben dir eine Best&#xE4;tigungs-Email geschickt. Bitte pr&#xFC;fe dein Postfach (auch Spam).', 201);
+        }
+
+        // v5.3 LITE: Rate-Limit-Schutz vor Mailjet-Missbrauch (IP + Tenant)
         $rlCheck = $rateLimiter->checkRegister($regIp, (int)($webapp->id ?? 0), $input['email']);
         if (!$rlCheck['ok']) {
             $rateLimiter->record($regIp, (int)($webapp->id ?? 0), $input['email'], 'register_blocked');
@@ -334,8 +342,6 @@ class AuthController
 
         try { PendingFeaturePurchaseResolver::resolveForEmail($email); } catch (\Throwable $e) { error_log("[SignupAdmin] PendingResolver: " . $e->getMessage()); }
 
-        // v5.2 LITE: Async-Seeding 10 KI-Experten via Plattform-Key (einmalig im Onboarding).
-        // Laeuft NACH Response::success in PHP-FPM, blockiert User nicht.
         $seedWid = (int)$webappId;
         $seedNiche = $niche;
         $seedCom = $communityName;
