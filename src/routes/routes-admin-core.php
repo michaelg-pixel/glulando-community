@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando — Admin Core Routes v3.3 (LITE Phase 3.1)
+ * glulando — Admin Core Routes v3.4 (LITE Phase 3.1)
+ * v3.4 03.05.2026: + POST /branding/auto-generate (BrandingController::autoGenerate)
+ *       AI-Branding-Pipeline: Logo (fal.ai) + Slogan + Farben (AiService).
  * v3.3 02.05.2026: + GET /onboarding/seeding-status (LiteOnboardingController)
  *       fuer UI-Polling waehrend Background-Seeding der KI-Experten.
  * v3.2: + /community/additional Owner-Self-Service (Quota + Create)
@@ -138,6 +140,9 @@ return function ($r) {
     $r->patch('/bubble/settings', [BubbleConfigController::class, 'updateSettings']);
     $r->post('/bubble/avatar', [BubbleConfigController::class, 'uploadAvatar']);
     $r->delete('/bubble/avatar', [BubbleConfigController::class, 'removeAvatar']);
+
+    // v3.4: Branding (static routes VOR /branding/presets/{id} Wildcard)
+    $r->post('/branding/auto-generate', [BrandingController::class, 'autoGenerate']);
     $r->get('/branding', [BrandingController::class, 'get']);
     $r->patch('/branding', [BrandingController::class, 'update']);
 
