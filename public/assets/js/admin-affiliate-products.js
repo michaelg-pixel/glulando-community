@@ -1,5 +1,9 @@
 /**
- * glulando — Admin Affiliate-Products Page v1.2 (LITE Phase 3.2)
+ * glulando — Admin Affiliate-Products Page v1.3 (LITE Phase 3.3)
+ * v1.3: + valid_until-Feld (Aktions-Endzeitpunkt). Wenn gesetzt, erhalten
+ *       KI-Empfehlungen und AutoPosts einen Live-Countdown.
+ *       Card zeigt Badge "🔥 Aktion bis ...". Add- und Edit-Modal mit
+ *       datetime-local-Picker.
  * v1.2: Preis/Provision als optional gekennzeichnet (DS24 zeigt Provision
  *       nur im Affiliate-Backend, Abo-Produkte haben keinen festen Preis)
  *
@@ -9,7 +13,7 @@
  *     a) Open-Graph-Fetch der Sales-Page (Name, Bild, Beschreibung, Preis)
  *     b) KI generiert passenden Pitch-Hint zur Tenant-Niche
  *     c) KI verbessert Beschreibung wenn zu werblich
- *  3. Form vorausgefuellt — Admin checkt + speichert
+ *  3. Form vorausgefuellt — Admin checkt + speichert (optional Aktions-Ende)
  *
  * Mobile-first, Dark-Mode via CSS-Variablen.
  */
@@ -68,9 +72,11 @@ function renderCard(p) {
     const price = p.price_eur > 0 ? `${(parseFloat(p.price_eur)).toFixed(2).replace('.', ',')} &euro;` : '&mdash;';
     const comm = p.commission_percent > 0 ? `${parseFloat(p.commission_percent)}%` : '&mdash;';
     const activeColor = p.active ? 'var(--success)' : 'var(--text-muted)';
+    const promoBadge = formatPromoBadge(p.valid_until);
     return `<div class="card" style="overflow:hidden;border-left:3px solid ${activeColor};">
         ${img}
         <div class="card-body" style="padding:12px;">
+            ${promoBadge}
             <div style="font-weight:600;font-size:14px;line-height:1.3;margin-bottom:6px;min-height:36px;">${H.esc(p.name)}</div>
             <div style="font-size:12px;color:var(--text-muted);margin-bottom:8px;">DS24 #${H.esc(p.ref_digistore_product_id)}</div>
             <div style="display:flex;gap:10px;font-size:13px;margin-bottom:10px;">
@@ -86,6 +92,26 @@ function renderCard(p) {
             </div>
         </div>
     </div>`;
+}
+
+function formatPromoBadge(validUntil) {
+    if (!validUntil) return '';
+    const end = new Date(validUntil.replace(' ', 'T'));
+    if (isNaN(end.getTime())) return '';
+    const now = new Date();
+    if (end <= now) {
+        return `<div style="display:inline-block;background:#E5E7EB;color:#6B7280;font-size:11px;padding:2px 8px;border-radius:10px;margin-bottom:6px;">⌛ Aktion abgelaufen</div>`;
+    }
+    const dateStr = end.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' });
+    return `<div style="display:inline-block;background:#FEF3C7;color:#92400e;font-size:11px;padding:2px 8px;border-radius:10px;margin-bottom:6px;font-weight:600;">🔥 Aktion bis ${dateStr}</div>`;
+}
+
+function toLocalInput(dbDateTime) {
+    if (!dbDateTime) return '';
+    const d = new Date(dbDateTime.replace(' ', 'T'));
+    if (isNaN(d.getTime())) return '';
+    const pad = n => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
 function bindRowActions(root) {
@@ -153,6 +179,11 @@ function openAddModal() {
             <div class="form-group">
                 <label class="form-label">Beschreibung${optLbl}</label>
                 <textarea class="form-input" id="ap-description" rows="2"></textarea>
+            </div>
+            <div class="form-group">
+                <label class="form-label">🔥 Aktion endet am${optLbl}</label>
+                <input class="form-input" id="ap-valid-until" type="datetime-local">
+                <div class="text-xs text-muted" style="margin-top:4px">Wenn gesetzt: KI-Empfehlungen erhalten einen Live-Countdown bis zum Ablauf. Nach Ablauf erscheint &quot;Angebot nicht mehr verf&uuml;gbar&quot;.</div>
             </div>
 
             <div class="flex gap-2" style="margin-top:14px">
@@ -228,6 +259,7 @@ function openAddModal() {
             commission_percent: parseFloat(document.getElementById('ap-commission').value) || 0,
             priority:           parseInt(document.getElementById('ap-priority').value, 10) || 5,
             ai_pitch_hint:      pitch,
+            valid_until:        document.getElementById('ap-valid-until').value || null,
         };
         const btn = document.getElementById('ap-save');
         btn.disabled = true; btn.innerHTML = '⏳ Speichere&hellip;';
@@ -259,6 +291,11 @@ async function openEditModal(id) {
             <div class="form-group"><label class="form-label">Priorit&auml;t</label>
                 <input class="form-input" id="ape-priority" type="number" min="0" max="10" value="${p.priority || 5}"></div>
         </div>
+        <div class="form-group">
+            <label class="form-label">🔥 Aktion endet am${optLbl}</label>
+            <input class="form-input" id="ape-valid-until" type="datetime-local" value="${toLocalInput(p.valid_until)}">
+            <div class="text-xs text-muted" style="margin-top:4px">Leer lassen = kein Countdown. Bei gesetztem Datum erhalten KI-Empfehlungen einen Live-Timer.</div>
+        </div>
         <div class="flex gap-2" style="margin-top:14px">
             <button class="btn btn-secondary" id="ape-cancel" style="flex:1">Abbrechen</button>
             <button class="btn btn-primary" id="ape-save" style="flex:2">💾 Speichern</button>
@@ -272,6 +309,7 @@ async function openEditModal(id) {
             ai_pitch_hint: pitch,
             commission_percent: parseFloat(document.getElementById('ape-commission').value) || 0,
             priority: parseInt(document.getElementById('ape-priority').value, 10) || 5,
+            valid_until: document.getElementById('ape-valid-until').value || null,
         });
         Toast.success('Gespeichert');
         close();
