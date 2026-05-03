@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando.de — AiService v2.6 (DeepSeek, Mistral, Groq)
+ * glulando.de — AiService v2.7
+ * v2.7 (20260503): Default-Model auf claude-haiku-4-5 statt gemini-2.5-flash-lite
+ *                  + Fallback-Chain reordered: Claude/OpenAI vor Gemini
+ *                  Grund: Anthropic + OpenAI haben automatischen DPA via Commercial Terms.
+ *                  Gemini Free-Tier ist NICHT DSGVO-konform (Training auf Inputs).
+ *                  Tenant-eigene Gemini-Keys (Paid Tier) bleiben funktionsfaehig.
  * v2.6: + DeepSeek, Mistral, Groq (alle OpenAI-API-kompatibel)
  *       Generische callOpenAICompatible()-Methode
  * v2.5: Migration gemini-2.0-flash → gemini-2.5-flash-lite
@@ -23,6 +28,9 @@ class AiService
         'groq'     => 'https://api.groq.com/openai/v1/chat/completions',
     ];
 
+    // v2.7: Default-Model wenn Tenant nichts gesetzt hat — Claude statt Gemini (DSGVO)
+    private const DEFAULT_MODEL = 'claude-haiku-4-5-20251001';
+
     public function __construct()
     {
         $this->db = Database::getInstance();
@@ -38,7 +46,7 @@ class AiService
         if ($s && !empty($s->model_coaching)) {
             return self::migrateModelString($s->model_coaching);
         }
-        return 'gemini-2.5-flash-lite';
+        return self::DEFAULT_MODEL;
     }
 
     public static function migrateModelString(string $model): string
@@ -69,18 +77,19 @@ class AiService
     {
         $keys = AiKeyResolver::resolve($wid);
         $models = [];
-        if (!empty($keys->gemini_api_key)) {
-            $models[] = ['id' => 'gemini-2.5-flash-lite', 'name' => 'Gemini 2.5 Flash-Lite (günstigst)', 'provider' => 'gemini'];
-            $models[] = ['id' => 'gemini-2.5-flash', 'name' => 'Gemini 2.5 Flash', 'provider' => 'gemini'];
-            $models[] = ['id' => 'gemini-2.5-pro-preview-05-06', 'name' => 'Gemini 2.5 Pro', 'provider' => 'gemini'];
+        // v2.7: Claude zuerst (empfohlen), dann OpenAI, dann Gemini
+        if (!empty($keys->claude_api_key)) {
+            $models[] = ['id' => 'claude-haiku-4-5-20251001', 'name' => 'Claude Haiku 4.5 (empfohlen)', 'provider' => 'anthropic'];
+            $models[] = ['id' => 'claude-sonnet-4-5', 'name' => 'Claude Sonnet 4.5', 'provider' => 'anthropic'];
         }
         if (!empty($keys->openai_api_key)) {
             $models[] = ['id' => 'gpt-4o-mini', 'name' => 'GPT-4o Mini', 'provider' => 'openai'];
             $models[] = ['id' => 'gpt-4o', 'name' => 'GPT-4o', 'provider' => 'openai'];
         }
-        if (!empty($keys->claude_api_key)) {
-            $models[] = ['id' => 'claude-haiku-4-5-20251001', 'name' => 'Claude Haiku 4.5', 'provider' => 'anthropic'];
-            $models[] = ['id' => 'claude-sonnet-4-5', 'name' => 'Claude Sonnet 4.5', 'provider' => 'anthropic'];
+        if (!empty($keys->gemini_api_key)) {
+            $models[] = ['id' => 'gemini-2.5-flash-lite', 'name' => 'Gemini 2.5 Flash-Lite', 'provider' => 'gemini'];
+            $models[] = ['id' => 'gemini-2.5-flash', 'name' => 'Gemini 2.5 Flash', 'provider' => 'gemini'];
+            $models[] = ['id' => 'gemini-2.5-pro-preview-05-06', 'name' => 'Gemini 2.5 Pro', 'provider' => 'gemini'];
         }
         if (!empty($keys->deepseek_api_key)) {
             $models[] = ['id' => 'deepseek-chat', 'name' => 'DeepSeek Chat (günstig)', 'provider' => 'deepseek'];
@@ -140,15 +149,17 @@ class AiService
             $chain[] = ['type' => 'openai', 'model' => $model, 'key' => $keys->openai_api_key];
         }
 
-        // Fallback-Chain — billigstes zuerst
+        // v2.7: Fallback-Chain — DSGVO-konforme Provider zuerst
+        // Claude/OpenAI haben automatischen DPA via Commercial Terms.
+        // Gemini erst danach (nur sicher wenn Tenant Paid-Tier nutzt).
         $usedTypes = array_column($chain, 'type');
         $fallbacks = [
+            ['claude',   'claude-haiku-4-5-20251001', 'claude_api_key'],
+            ['openai',   'gpt-4o-mini',            'openai_api_key'],
             ['deepseek', 'deepseek-chat',          'deepseek_api_key'],
             ['groq',     'llama-3.1-8b-instant',   'groq_api_key'],
-            ['gemini',   'gemini-2.5-flash-lite',  'gemini_api_key'],
-            ['openai',   'gpt-4o-mini',            'openai_api_key'],
-            ['claude',   'claude-haiku-4-5-20251001', 'claude_api_key'],
             ['mistral',  'mistral-small-latest',   'mistral_api_key'],
+            ['gemini',   'gemini-2.5-flash-lite',  'gemini_api_key'],
         ];
         foreach ($fallbacks as [$type, $fallbackModel, $keyProp]) {
             if (!in_array($type, $usedTypes) && !empty($keys->$keyProp)) {
