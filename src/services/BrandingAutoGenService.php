@@ -1,18 +1,17 @@
 <?php
 /**
- * glulando.de — BrandingAutoGenService v1.0
- * Generiert beim Onboarding automatisch:
- *   - Logo (fal.ai Flux schnell, square_hd)
- *   - Slogan (AiService → welcome_message)
- *   - 3-Farb-Palette (primary/secondary/accent)
- * Speichert direkt in webapps-Tabelle.
+ * glulando.de — BrandingAutoGenService v1.1
+ * v1.1 03.05.2026: + Lokaler Download des fal.ai-Logos (URLs verfallen sonst).
+ *      + size:'square' statt 'square_hd' (Portrait-Service-Pattern).
+ *      + logo_error Feld im Response fuer Frontend-Diagnose.
+ *      + Detaillierteres error_log bei fal.ai-Fehlern.
+ * v1.0: Initial.
  *
  * Aufruf:
  *   $svc = new BrandingAutoGenService($webappId);
  *   $result = $svc->generate('Fitness', 'Anna Coaching');
  *
  * Defensive: Bei AI-Fehler fallback auf Default-Branding (kein Crash).
- * Logo-URL: fal.ai-CDN wird direkt gespeichert (MVP). Spaeter: lokaler Download.
  */
 
 namespace Glulando\Services;
@@ -32,7 +31,7 @@ class BrandingAutoGenService
 
     /**
      * Hauptmethode. Liefert komplettes Branding-Set.
-     * @return array{success:bool, logo_url:string, primary_color:string, secondary_color:string, accent_color:string, slogan:string}
+     * @return array{success:bool, logo_url:string, logo_error:?string, primary_color:string, secondary_color:string, accent_color:string, slogan:string}
      */
     public function generate(string $niche, string $communityName = ''): array
     {
@@ -43,7 +42,7 @@ class BrandingAutoGenService
         $text = $this->generateTextAssets($niche, $communityName);
 
         // 2. Logo via fal.ai mit Primaerfarbe als Hint
-        $logoUrl = $this->generateLogo($niche, $text['primary_color']);
+        $logo = $this->generateLogo($niche, $text['primary_color']);
 
         // 3. In webapps-Tabelle speichern
         $this->saveToWebapp(
@@ -51,12 +50,13 @@ class BrandingAutoGenService
             $text['secondary_color'],
             $text['accent_color'],
             $text['slogan'],
-            $logoUrl
+            $logo['url']
         );
 
         return [
             'success'         => true,
-            'logo_url'        => $logoUrl,
+            'logo_url'        => $logo['url'],
+            'logo_error'      => $logo['error'],
             'primary_color'   => $text['primary_color'],
             'secondary_color' => $text['secondary_color'],
             'accent_color'    => $text['accent_color'],
@@ -93,7 +93,6 @@ class BrandingAutoGenService
                 500
             );
             $content = $result['content'] ?? '';
-            // JSON-Block aus Antwort extrahieren (LLMs setzen manchmal ```json drum)
             if (preg_match('/\{[\s\S]*\}/', $content, $m)) {
                 $json = json_decode($m[0], true);
                 if (is_array($json) && $this->validateAssets($json)) {
@@ -129,32 +128,81 @@ class BrandingAutoGenService
         ];
     }
 
-    private function generateLogo(string $niche, string $primaryColor): string
+    /**
+     * Generiert Logo via fal.ai Flux schnell, laedt es lokal runter.
+     * @return array{url:string, error:?string}
+     */
+    private function generateLogo(string $niche, string $primaryColor): array
     {
+        $err = null;
         try {
             $apiKey = IntegrationKeyHelper::getKey('fal', $this->webappId);
-            $fal = new FalAiService($apiKey);
+            $fal = new FalAiService($apiKey, 30);
 
-            $prompt = "Modern minimalist logo icon for an online community in the niche: {$niche}. "
+            $prompt = "Modern minimalist logo icon for online community in niche: {$niche}. "
                 . "Use {$primaryColor} as dominant color. "
                 . "Clean geometric symbol only, NO text, NO letters, NO words. "
-                . "Centered composition, high contrast, suitable for circular avatar. "
+                . "Centered, high contrast, suitable for circular avatar. "
                 . "White or transparent background.";
 
             $res = $fal->generateImage($prompt, [
                 'model' => 'fal-ai/flux/schnell',
-                'size'  => 'square_hd',
+                'size'  => 'square',
                 'count' => 1,
             ]);
 
-            if (!empty($res['success']) && !empty($res['data']['images'][0]['url'])) {
-                return (string)$res['data']['images'][0]['url'];
+            if (empty($res['success'])) {
+                $err = 'fal.ai: ' . ($res['error'] ?? 'unknown error');
+                error_log("[BrandingAutoGen] Logo-API: " . $err);
+            } elseif (empty($res['data']['images'][0]['url'])) {
+                $err = 'fal.ai: kein Bild im Response';
+                error_log("[BrandingAutoGen] Logo-API: " . $err . " - response keys: " . implode(',', array_keys((array)($res['data'] ?? []))));
+            } else {
+                $remoteUrl = (string)$res['data']['images'][0]['url'];
+                $localPath = $this->downloadImage($remoteUrl);
+                if ($localPath) {
+                    return ['url' => $localPath, 'error' => null];
+                }
+                $err = 'Logo-Download fehlgeschlagen';
+                error_log("[BrandingAutoGen] Download von {$remoteUrl} fehlgeschlagen");
             }
-            error_log("[BrandingAutoGen] Logo-Generation lieferte kein Bild zurueck.");
         } catch (\Throwable $e) {
-            error_log("[BrandingAutoGen] Logo-Fehler: " . $e->getMessage());
+            $err = $e->getMessage();
+            error_log("[BrandingAutoGen] Logo-Fehler: " . $err);
         }
-        return '/assets/img/default-logo.png';
+        return ['url' => '/assets/img/default-logo.png', 'error' => $err];
+    }
+
+    /** Laedt fal.ai-Bild lokal nach /uploads/{wid}/branding/ */
+    private function downloadImage(string $url): ?string
+    {
+        try {
+            $dir = "/home/glulando/htdocs/glulando.de/public/uploads/{$this->webappId}/branding";
+            if (!is_dir($dir)) @mkdir($dir, 0755, true);
+            $file = 'logo_' . time() . '_' . bin2hex(random_bytes(4)) . '.jpg';
+            $local = "{$dir}/{$file}";
+
+            $ch = curl_init($url);
+            curl_setopt_array($ch, [
+                CURLOPT_RETURNTRANSFER => true,
+                CURLOPT_TIMEOUT        => 20,
+                CURLOPT_FOLLOWLOCATION => true,
+                CURLOPT_SSL_VERIFYPEER => true,
+            ]);
+            $data = curl_exec($ch);
+            $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            curl_close($ch);
+
+            if ($code !== 200 || empty($data) || strlen($data) < 500) {
+                error_log("[BrandingAutoGen] Download HTTP {$code}, size=" . (is_string($data) ? strlen($data) : 0));
+                return null;
+            }
+            file_put_contents($local, $data);
+            return "/uploads/{$this->webappId}/branding/{$file}";
+        } catch (\Throwable $e) {
+            error_log("[BrandingAutoGen] downloadImage: " . $e->getMessage());
+            return null;
+        }
     }
 
     private function saveToWebapp(string $primary, string $secondary, string $accent, string $slogan, string $logoUrl): void
