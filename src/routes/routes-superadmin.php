@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando - SuperAdmin Routes v17.3
+ * glulando - SuperAdmin Routes v17.4
+ * v17.4 03.05.2026: + GET /mail-stats (SuperAdminMailStatsController)
  * v17.3: + POST /tenants/{id}/additional (Zusatz-Community fuer
  *        bestehenden Hauptkunden anlegen, gleicher Owner).
  * v17.2: + Billing-Ext Routes (product-mappings, ipn-logs, refund-disputes)
@@ -13,6 +14,7 @@ use Glulando\Controllers\SuperAdminController;
 use Glulando\Controllers\SuperAdminContractPdfController;
 use Glulando\Controllers\SuperAdminCreditCostController;
 use Glulando\Controllers\SuperAdminMailjetController;
+use Glulando\Controllers\SuperAdminMailStatsController;
 use Glulando\Controllers\SuperAdminBillingExtController;
 use Glulando\Controllers\CustomDomainController;
 use Glulando\Controllers\BillingController;
@@ -105,6 +107,9 @@ return function ($router) {
         $r->get('/mailjet',       [SuperAdminMailjetController::class, 'get']);
         $r->patch('/mailjet',     [SuperAdminMailjetController::class, 'update']);
         $r->post('/mailjet/test', [SuperAdminMailjetController::class, 'test']);
+
+        // v17.4 LITE: Mail-Verbrauch + Bot-Schutz-Stats
+        $r->get('/mail-stats', [SuperAdminMailStatsController::class, 'stats']);
 
         $r->get('/domains', [CustomDomainController::class, 'superadminIndex']);
         $r->post('/domains/{id}/retry-ssl', [CustomDomainController::class, 'retrySsl']);
