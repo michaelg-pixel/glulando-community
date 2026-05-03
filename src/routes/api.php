@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Route Loader v9.5 (Lite)
+ * glulando.de — Route Loader v9.6 (Lite)
+ * v9.6: + routes-affiliate-clicks.php (Click-Tracking + Stats fuer DS24-Empfehlungen)
  * v9.5: + routes-admin-platform-support.php (Admin ↔ SuperAdmin Support)
  * v9.4: + routes-admin-audit-pdf.php (DSGVO-Nachweis-PDF pro Member)
  * v9.3: + routes-admin-affiliate-sales.php (Sales-Uebersicht /admin/sales)
@@ -41,6 +42,7 @@ return function (\Glulando\Core\Router $router) {
     (require $dir . '/routes-sales.php')($router);
     (require $dir . '/routes-refund.php')($router);
     (require $dir . '/routes-affiliate-setup.php')($router);
+    (require $dir . '/routes-affiliate-clicks.php')($router);
 
     // === LITE-CHAT (Admin-Home) ===
     (require $dir . '/routes-bubble-lite.php')($router);
