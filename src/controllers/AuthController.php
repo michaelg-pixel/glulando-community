@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — Auth Controller v5.2 (LITE)
+ * glulando.de — Auth Controller v5.3 (LITE)
+ * v5.3 03.05.2026: register() — Rate-Limit-Schutz vor Mailjet-Missbrauch.
+ *       MailRateLimiter prueft IP- und Tenant-Limits VOR jedem Mailversand.
+ *       Default: 3/Std und 10/Tag pro IP, 100/Tag und 500/Monat pro Tenant.
+ *       Blocked-Versuche werden geloggt (action='register_blocked').
  * v5.2 02.05.2026: signupAdmin() — Hook fuer KiExpertSeedingService.
  *       Nach erfolgreichem Tenant-Setup werden 10 KI-Experten via
  *       Plattform-Key (webapp_id=1, SuperAdmin) im Hintergrund erzeugt
@@ -31,6 +35,7 @@ use Glulando\Services\DoubleOptinService;
 use Glulando\Services\PartnerReferralService;
 use Glulando\Services\PendingFeaturePurchaseResolver;
 use Glulando\Services\KiExpertSeedingService;
+use Glulando\Services\MailRateLimiter;
 use Glulando\Helpers\ContractHelper;
 use Glulando\Helpers\AuthCookieHelper;
 
@@ -67,17 +72,26 @@ class AuthController
         $webapp = $this->auth->resolveTenant($host);
         if (!$webapp) Response::error('WebApp nicht gefunden', 404);
 
+        // v5.3 LITE: Rate-Limit-Schutz vor Mailjet-Missbrauch (IP + Tenant)
+        $regIp = $_SERVER['REMOTE_ADDR'] ?? null;
+        $rateLimiter = new MailRateLimiter();
+        $rlCheck = $rateLimiter->checkRegister($regIp, (int)($webapp->id ?? 0), $input['email']);
+        if (!$rlCheck['ok']) {
+            $rateLimiter->record($regIp, (int)($webapp->id ?? 0), $input['email'], 'register_blocked');
+            Response::error($rlCheck['message'], 429, ['reason' => $rlCheck['reason'], 'retry_after' => $rlCheck['retry_after']]);
+        }
+
         $email = strtolower(trim($input['email']));
         $existing = $this->auth->getUserByEmail($email, $webapp->tenant_id);
         if ($existing) {
             if (empty($existing->email_verified_at)) {
                 try { (new DoubleOptinService())->resend($email, (int)$webapp->tenant_id, (int)$webapp->id); } catch (\Throwable $e) { error_log("[Register] Resend failed for {$email}: " . $e->getMessage()); }
+                $rateLimiter->record($regIp, (int)$webapp->id, $email, 'register_resend');
                 Response::success(['status' => 'pending_verification', 'email' => $email, 'resent' => true], 'Wir haben dir eine neue Best&#xE4;tigungs-Email gesendet. Bitte pr&#xFC;fe dein Postfach.', 200);
             }
             Response::error('Diese E-Mail ist bereits registriert. Bitte melde dich an.', 409);
         }
 
-        $regIp = $_SERVER['REMOTE_ADDR'] ?? null;
         $pushOptin = !empty($input['push_optin']);
         $marketingOptin = !empty($input['marketing_optin']);
 
@@ -120,6 +134,9 @@ class AuthController
             "INSERT INTO audit_log (admin_user_id, action, entity_type, entity_id, ip_address, created_at) VALUES (?, 'email_verification_sent', 'user', ?, ?, NOW())",
             [$userId, $userId, $regIp]
         );
+
+        // v5.3 LITE: Erfolgreichen Register-Versuch fuer Rate-Limit-Tracking loggen
+        $rateLimiter->record($regIp, (int)$webapp->id, $email, 'register');
 
         Response::success([
             'status' => 'pending_verification', 'email' => $email, 'mail_sent' => $mailSent,
