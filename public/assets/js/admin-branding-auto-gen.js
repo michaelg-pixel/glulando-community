@@ -1,8 +1,10 @@
 /**
- * glulando — Admin Branding Auto-Gen Patch v1.0
- * Injiziert "KI-Branding generieren"-Card im Design-Tab der Branding-Page.
+ * glulando — Admin Branding Auto-Gen Patch v1.1
+ * v1.1: + Thumbnail-Refresh nach apply (Frontend-Bug-Fix).
+ *       + logo_error-Toast wenn fal.ai fehlschlaegt.
+ * v1.0: Initial.
  * Triggert POST /admin/branding/auto-generate (BrandingController v1.8).
- * 20260503-v2085
+ * 20260503-v2086
  */
 (function(){
   if (window.__brAutoGenPatchLoaded) return;
@@ -62,11 +64,18 @@
         });
         if (res && res.branding) {
           applyBranding(res.branding);
-          if (typeof Toast !== 'undefined') {
-            Toast.success('Branding generiert! Felder wurden gefuellt und gespeichert.');
+          if (res.branding.logo_error) {
+            if (typeof Toast !== 'undefined') {
+              Toast.error('Logo fehlgeschlagen: ' + res.branding.logo_error + ' (Farben + Slogan wurden gespeichert)');
+            }
+            status.textContent = 'Logo-Fehler: ' + res.branding.logo_error;
+          } else {
+            if (typeof Toast !== 'undefined') {
+              Toast.success('Branding generiert! Felder wurden gefuellt und gespeichert.');
+            }
+            status.textContent = 'Fertig! Du kannst Felder noch anpassen.';
+            setTimeout(() => { status.style.display = 'none'; }, 5000);
           }
-          status.textContent = 'Fertig! Du kannst Felder noch anpassen.';
-          setTimeout(() => { status.style.display = 'none'; }, 5000);
         } else {
           throw new Error('Leere Antwort');
         }
@@ -89,11 +98,35 @@
         e.dispatchEvent(new Event('input', { bubbles: true }));
       }
     };
-    if (b.logo_url)        set('br-logo', b.logo_url);
     if (b.primary_color)   { set('br-primary', b.primary_color);   set('br-primary-hex', b.primary_color); }
     if (b.secondary_color) { set('br-secondary', b.secondary_color); set('br-secondary-hex', b.secondary_color); }
     if (b.accent_color)    { set('br-accent', b.accent_color);    set('br-accent-hex', b.accent_color); }
     if (b.slogan)          set('br-welcome', b.slogan);
+
+    // v1.1: Logo-Input + Thumbnail aktualisieren
+    if (b.logo_url) {
+      set('br-logo', b.logo_url);
+      refreshLogoThumb(b.logo_url);
+    }
+  }
+
+  /** v1.1: Logo-Thumbnail im "Logo & Favicon"-Block neu rendern (Frontend-Bug-Fix). */
+  function refreshLogoThumb(url) {
+    const logoInput = document.querySelector('#br-logo');
+    if (!logoInput) return;
+    const formGroup = logoInput.closest('.form-group');
+    if (!formGroup) return;
+    let img = formGroup.querySelector('.br-logo-thumb');
+    if (img) {
+      // Cache-Bust durch Query-Param (falls Browser die alte URL cached)
+      img.src = url + (url.indexOf('?') === -1 ? '?t=' + Date.now() : '');
+    } else {
+      img = document.createElement('img');
+      img.src = url;
+      img.className = 'br-logo-thumb';
+      img.style.cssText = 'max-height:40px;border-radius:6px;margin-top:6px;';
+      formGroup.appendChild(img);
+    }
   }
 
   // MutationObserver: feuert wenn Branding-Page-DOM gerendert wurde.
