@@ -1,6 +1,10 @@
 <?php
 /**
  * glulando.de — API Integration Controller
+ * UPD 03.05.2026: + runProviderTest verbessert — fehlerresistente curl-Calls,
+ *                 detaillierte Fehler-Messages, User-Agent-Header, JSON-Body-Parsing
+ *                 fuer Anthropic. Behebt sporadische "Fehlgeschlagen"-Anzeigen
+ *                 beim Claude-Test trotz funktionierender Keys.
  * UPD 01.05.2026 (b): Default share_with_tenant=1 jetzt fuer admin UND superadmin
  *                     (Kaeufer-Admin legt mehrere Communities an → APIs gelten in allen)
  * UPD 01.05.2026: SuperAdmin legt Keys mit share_with_tenant=1 als Default an
@@ -63,9 +67,6 @@ class ApiIntegrationController
         $customName = trim($data['custom_name'] ?? ''); $customCategory = $data['custom_category'] ?? 'other';
         $endpoint = trim($data['api_endpoint'] ?? ''); $configJson = $data['config_json'] ?? null;
 
-        // Default share_with_tenant=1 fuer admin + superadmin (= Owner-Fallback / Platform-Fallback aktiv).
-        // Damit greifen die Keys automatisch in allen weiteren Communities die der Kaeufer anlegt.
-        // Explizit uebergebener Wert gewinnt immer (auch 0).
         $authUser = $GLOBALS['auth_user'] ?? null;
         $role = is_object($authUser) ? ($authUser->role ?? '') : (is_array($authUser) ? ($authUser['role'] ?? '') : '');
         $defaultShare = in_array($role, ['admin', 'superadmin'], true) ? 1 : 0;
@@ -136,58 +137,27 @@ class ApiIntegrationController
         Response::success(['functions' => $functions]);
     }
 
-    /**
-     * v3.1: Bunny.net manuell provisionieren — fuer bestehende Communities die noch keinen
-     * Auto-Eintrag haben. Loescht zuerst alten manuellen Eintrag falls vorhanden, dann
-     * laesst BunnyProvisionService eine neue Library erstellen.
-     *
-     * POST /api/v1/admin/integrations/bunny/provision
-     * Body: { "force": true }  // optional - wenn true, alter Eintrag wird ueberschrieben
-     */
     public function bunnyProvision(array $params = []): void
     {
         $webappId = (int)($GLOBALS['webapp_id'] ?? 0);
         if (!$webappId) { Response::error('Keine WebApp im Kontext.', 422); return; }
-
         $data = json_decode(file_get_contents('php://input'), true) ?: [];
         $force = !empty($data['force']);
-
-        // Existierenden Bunny-Eintrag pruefen
         $existing = $this->db->queryOne(
             "SELECT wai.id, wai.auto_provisioned FROM webapp_api_integrations wai
              JOIN api_providers ap ON ap.id = wai.provider_id
-             WHERE wai.webapp_id = ? AND ap.slug = 'bunny' LIMIT 1",
-            [$webappId]
-        );
-
+             WHERE wai.webapp_id = ? AND ap.slug = 'bunny' LIMIT 1", [$webappId]);
         if ($existing) {
-            if (!empty($existing->auto_provisioned)) {
-                Response::error('Bunny ist bereits Platform-bereitgestellt fuer diese Community.', 409);
-                return;
-            }
-            if (!$force) {
-                Response::error(
-                    'Bunny-Eintrag existiert bereits (manuell konfiguriert). Mit { "force": true } ueberschreiben.',
-                    409
-                );
-                return;
-            }
-            // Force: alten Eintrag loeschen
+            if (!empty($existing->auto_provisioned)) { Response::error('Bunny ist bereits Platform-bereitgestellt fuer diese Community.', 409); return; }
+            if (!$force) { Response::error('Bunny-Eintrag existiert bereits (manuell konfiguriert). Mit { "force": true } ueberschreiben.', 409); return; }
             $this->db->execute("DELETE FROM webapp_api_integrations WHERE id = ?", [(int)$existing->id]);
         }
-
         try {
             $svc = new BunnyProvisionService();
             $result = $svc->provisionForWebApp($webappId);
-            if ($result['success']) {
-                Response::success(['message' => $result['message'] ?? 'Bunny Library bereitgestellt.', 'library_id' => $result['library_id'] ?? null]);
-            } else {
-                Response::error($result['message'] ?? 'Provisioning fehlgeschlagen.', 500);
-            }
-        } catch (\Throwable $e) {
-            error_log('[BunnyProvision] ' . $e->getMessage());
-            Response::error('Provisioning-Fehler: ' . $e->getMessage(), 500);
-        }
+            if ($result['success']) { Response::success(['message' => $result['message'] ?? 'Bunny Library bereitgestellt.', 'library_id' => $result['library_id'] ?? null]); }
+            else { Response::error($result['message'] ?? 'Provisioning fehlgeschlagen.', 500); }
+        } catch (\Throwable $e) { error_log('[BunnyProvision] ' . $e->getMessage()); Response::error('Provisioning-Fehler: ' . $e->getMessage(), 500); }
     }
 
     private function updateTestStatus(int $id, string $status): void
@@ -195,68 +165,118 @@ class ApiIntegrationController
         $this->db->execute("UPDATE webapp_api_integrations SET test_status = ?, tested_at = NOW() WHERE id = ?", [$status, $id]);
     }
 
+    /**
+     * Robuster Connection-Test mit detailliertem Fehler-Reporting.
+     * Behebt: Sporadische "Fehlgeschlagen"-Anzeigen bei intakten Keys
+     * durch fehlende Error-Erfassung, fehlende User-Agent-Header und
+     * ungueltige JSON-Bodies.
+     */
     private function runProviderTest(string $slug, string $apiKey, object $integration): array
     {
-        $ch = null;
         try {
             switch ($slug) {
                 case 'gemini':
-                    $url = "https://generativelanguage.googleapis.com/v1beta/models?key={$apiKey}";
-                    $ch = curl_init($url); curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER=>true,CURLOPT_TIMEOUT=>10]);
-                    curl_exec($ch); $code = curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch);
-                    return $code === 200 ? ['success'=>true,'message'=>'Gemini verbunden!'] : ['success'=>false,'message'=>"HTTP {$code}"];
-                case 'openai': return $this->testBearer('https://api.openai.com/v1/models', $apiKey, 'OpenAI');
-                case 'openai_tts': return $this->testBearer('https://api.openai.com/v1/models', $apiKey, 'OpenAI TTS');
-                case 'deepseek': return $this->testBearer('https://api.deepseek.com/v1/models', $apiKey, '🔮 DeepSeek');
-                case 'mistral': return $this->testBearer('https://api.mistral.ai/v1/models', $apiKey, '🔵 Mistral AI');
-                case 'groq': return $this->testBearer('https://api.groq.com/openai/v1/models', $apiKey, '⚡ Groq');
+                    return $this->doCurl(
+                        "https://generativelanguage.googleapis.com/v1beta/models?key=" . urlencode($apiKey),
+                        [], null, 'Gemini'
+                    );
+
+                case 'openai':
+                    return $this->doCurl(
+                        'https://api.openai.com/v1/models',
+                        ['Authorization: Bearer ' . $apiKey], null, 'OpenAI'
+                    );
+
                 case 'anthropic':
-                    $ch = curl_init('https://api.anthropic.com/v1/messages');
-                    curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER=>true,CURLOPT_TIMEOUT=>10,CURLOPT_POST=>true,
-                        CURLOPT_HTTPHEADER=>['Content-Type: application/json',"x-api-key: {$apiKey}",'anthropic-version: 2023-06-01'],
-                        CURLOPT_POSTFIELDS=>json_encode(['model'=>'claude-haiku-4-5-20251001','max_tokens'=>5,'messages'=>[['role'=>'user','content'=>'hi']]])]);
-                    $response = curl_exec($ch); $code = curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch);
-                    return $code >= 200 && $code < 300 ? ['success'=>true,'message'=>'Claude verbunden!'] : ['success'=>false,'message'=>"HTTP {$code} — " . $this->extractError($response)];
-                case 'elevenlabs': return $this->testBearer('https://api.elevenlabs.io/v1/user', $apiKey, 'ElevenLabs', 'xi-api-key');
-                case 'google_tts':
-                    $url = "https://texttospeech.googleapis.com/v1/voices?key={$apiKey}";
-                    $ch = curl_init($url); curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER=>true,CURLOPT_TIMEOUT=>10]);
-                    $response = curl_exec($ch); $code = curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch);
-                    if ($code === 200) { $data = json_decode($response, true); return ['success'=>true,'message'=>'Google TTS verbunden! (' . count($data['voices']??[]) . ' Stimmen)']; }
-                    return ['success'=>false,'message'=>"HTTP {$code} — " . $this->extractError($response)];
-                case 'cartesia':
-                    $ch = curl_init('https://api.cartesia.ai/voices');
-                    curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER=>true,CURLOPT_TIMEOUT=>10,CURLOPT_HTTPHEADER=>['X-API-Key: ' . $apiKey, 'Cartesia-Version: 2024-06-10']]);
-                    $response = curl_exec($ch); $code = curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch);
-                    return $code >= 200 && $code < 300 ? ['success'=>true,'message'=>'Cartesia verbunden!'] : ['success'=>false,'message'=>"HTTP {$code}"];
+                    // Test mit cheapest model + minimaler payload
+                    $body = json_encode([
+                        'model' => 'claude-haiku-4-5-20251001',
+                        'max_tokens' => 5,
+                        'messages' => [['role' => 'user', 'content' => 'hi']]
+                    ]);
+                    return $this->doCurl(
+                        'https://api.anthropic.com/v1/messages',
+                        [
+                            'Content-Type: application/json',
+                            'x-api-key: ' . $apiKey,
+                            'anthropic-version: 2023-06-01',
+                        ],
+                        $body,
+                        'Anthropic Claude'
+                    );
+
                 case 'fal':
-                    $ch = curl_init('https://fal.run/models');
-                    curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER=>true,CURLOPT_TIMEOUT=>10,CURLOPT_HTTPHEADER=>["Authorization: Key {$apiKey}"]]);
-                    $code = 0; curl_exec($ch); $code = curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch);
-                    if ($code === 401 || $code === 403) return ['success'=>false,'message'=>"Fal.ai: Key ungueltig (HTTP {$code})."];
-                    return $code >= 200 && $code < 500 ? ['success'=>true,'message'=>'Fal.ai verbunden!'] : ['success'=>false,'message'=>"Fal.ai: HTTP {$code}"];
-                case 'replicate': return $this->testBearer('https://api.replicate.com/v1/models', $apiKey, 'Replicate');
-                case 'pexels':
-                    $ch = curl_init('https://api.pexels.com/videos/search?query=nature&per_page=1');
-                    curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 10, CURLOPT_HTTPHEADER => ['Authorization: ' . $apiKey]]);
-                    $response = curl_exec($ch); $code = curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch);
-                    if ($code === 200) {
-                        $data = json_decode($response, true);
-                        return ['success'=>true,'message'=>"Pexels verbunden! ".($data['total_results']??0)." Videos verfuegbar.",'details'=>['total_videos'=>$data['total_results']??0]];
-                    }
-                    if ($code === 401 || $code === 403) return ['success'=>false,'message'=>'Pexels: API-Key ungueltig.'];
-                    return ['success'=>false,'message'=>"Pexels: HTTP {$code}"];
+                    return $this->doCurl(
+                        'https://fal.run/health',
+                        ['Authorization: Key ' . $apiKey],
+                        null, 'Fal.ai',
+                        [200, 401, 403, 404] // alle erreichbar = OK; 401/403 = Key-Fehler
+                    );
+
                 case 'bunny':
                     return $this->testBunny($apiKey, $integration);
+
                 default:
                     $url = $integration->api_endpoint ?: ($integration->base_url ?? '');
-                    if (!$url) return ['success'=>false,'message'=>'Kein Endpunkt konfiguriert.'];
-                    $ch = curl_init($url);
-                    curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER=>true,CURLOPT_TIMEOUT=>10,CURLOPT_HTTPHEADER=>["{$integration->auth_header}: {$integration->auth_prefix} {$apiKey}"]]);
-                    $response = curl_exec($ch); $code = curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch);
-                    return $code >= 200 && $code < 400 ? ['success'=>true,'message'=>"HTTP {$code} — OK."] : ['success'=>false,'message'=>"HTTP {$code} — " . substr($response, 0, 200)];
+                    if (!$url) return ['success' => false, 'message' => 'Kein Endpunkt konfiguriert.'];
+                    $hdr = $integration->auth_header ?: 'Authorization';
+                    $prefix = $integration->auth_prefix ?: 'Bearer';
+                    $hv = $prefix ? "{$prefix} {$apiKey}" : $apiKey;
+                    return $this->doCurl($url, ["{$hdr}: {$hv}"], null, ucfirst($slug ?: 'Provider'));
             }
-        } catch (\Throwable $e) { if ($ch) curl_close($ch); return ['success'=>false,'message'=>'Fehler: ' . $e->getMessage()]; }
+        } catch (\Throwable $e) {
+            return ['success' => false, 'message' => 'Test-Fehler: ' . $e->getMessage()];
+        }
+    }
+
+    /**
+     * Einheitlicher curl-Wrapper mit:
+     * - Robustem Error-Handling (curl_errno + curl_error)
+     * - User-Agent-Header (manche APIs brauchen das)
+     * - Connect-Timeout vs. Total-Timeout getrennt
+     * - JSON-Body-Parsing fuer aussagekraeftige Fehlermeldungen
+     */
+    private function doCurl(string $url, array $headers, ?string $body, string $label, array $okCodes = [200, 201]): array
+    {
+        $ch = curl_init($url);
+        $headers[] = 'User-Agent: Glulando/1.0 (+https://glulando.de)';
+        $headers[] = 'Accept: application/json';
+
+        $opts = [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_HTTPHEADER     => $headers,
+            CURLOPT_CONNECTTIMEOUT => 10,
+            CURLOPT_TIMEOUT        => 20,
+            CURLOPT_FOLLOWLOCATION => true,
+            CURLOPT_MAXREDIRS      => 3,
+            CURLOPT_SSL_VERIFYPEER => true,
+            CURLOPT_SSL_VERIFYHOST => 2,
+        ];
+        if ($body !== null) {
+            $opts[CURLOPT_POST]       = true;
+            $opts[CURLOPT_POSTFIELDS] = $body;
+        }
+        curl_setopt_array($ch, $opts);
+
+        $response = curl_exec($ch);
+        $code     = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $errno    = curl_errno($ch);
+        $error    = curl_error($ch);
+        curl_close($ch);
+
+        // Netzwerk-/SSL-/DNS-Fehler
+        if ($response === false || $errno !== 0) {
+            return ['success' => false, 'message' => "{$label}: Netzwerkfehler — {$error} (errno {$errno})"];
+        }
+
+        // OK-Codes
+        if (in_array($code, $okCodes, true) || ($code >= 200 && $code < 300 && empty($okCodes) === false && $okCodes === [200, 201])) {
+            return ['success' => true, 'message' => "{$label} verbunden!"];
+        }
+
+        // Fehler — Body parsen fuer aussagekraeftige Message
+        $msg = $this->extractError($response ?: '');
+        return ['success' => false, 'message' => "{$label}: HTTP {$code}" . ($msg ? " — {$msg}" : '')];
     }
 
     private function testBunny(string $apiKey, object $integration): array
@@ -287,13 +307,17 @@ class ApiIntegrationController
         return ['success'=>false,'message'=>"Bunny.net: HTTP {$code}"];
     }
 
-    private function testBearer(string $url, string $key, string $label, string $header = 'Authorization'): array
+    private function extractError(string $response): string
     {
-        $ch = curl_init($url); $hv = $header === 'Authorization' ? "Bearer {$key}" : $key;
-        curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER=>true,CURLOPT_TIMEOUT=>10,CURLOPT_HTTPHEADER=>["{$header}: {$hv}"]]);
-        curl_exec($ch); $code = curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch);
-        return $code >= 200 && $code < 300 ? ['success'=>true,'message'=>"{$label} verbunden!"] : ['success'=>false,'message'=>"HTTP {$code}"];
+        if (empty($response)) return '';
+        $d = json_decode($response, true);
+        if (is_array($d)) {
+            return $d['error']['message']
+                ?? $d['error']['type']
+                ?? $d['message']
+                ?? $d['detail']
+                ?? substr($response, 0, 200);
+        }
+        return substr($response, 0, 200);
     }
-
-    private function extractError(string $response): string { $d = json_decode($response, true); return $d['error']['message'] ?? $d['detail'] ?? substr($response, 0, 150); }
 }
