@@ -1,22 +1,22 @@
 <?php
 /**
- * glulando.de — Affiliate Click Controller v1.0 (LITE Phase 3.4)
- * Klick-Tracking fuer KI-empfohlene DS24-Produkte in Community-Posts/Kommentaren.
+ * glulando.de — Affiliate Click Controller v1.1 (LITE Phase 3.4)
+ * v1.1: + feedMeta() Endpoint — liefert Post/Comment → Affiliate-Map fuer
+ *        Frontend-Renderer ohne Eingriff in PostController/CommentController.
+ * v1.0: Klick-Tracking + Stats.
  *
- * Flow:
- *   Member klickt Button → GET /api/v1/affiliate/click/{product_id}?source=...&post_id=...
- *   Backend: Lade Produkt → Click loggen → campaign_key generieren → 302 Redirect zu DS24
- *   campaign_key = "gl_{wid}_{post_id|0}_{click_id}"
+ * Endpoints:
+ *   GET  /api/v1/affiliate/click/{product_id}   — public, Click-Track + 302 Redirect
+ *   GET  /api/v1/community/affiliate-feed-meta  — auth, Map fuer Renderer
+ *   GET  /api/v1/admin/affiliate-products/{id}/stats — admin, Analytics
  *
  * DSGVO:
- *   - IP wird SHA-256 gehasht (nie roh gespeichert) — nur fuer Anti-Spam-Cooldown
+ *   - IP wird SHA-256 gehasht (nie roh) — nur fuer Anti-Spam-Cooldown
  *   - User-Agent auf 255 Zeichen gekuerzt
  *   - Kein Cookie-Tracking
  *
  * Conversion-Tracking (Schritt 6):
  *   DS24-IPN-Webhook liefert campaignkey beim Sale → wir setzen converted=1
- *
- * Public-Endpoint (auch fuer Gaeste, user_id NULL bei nicht eingeloggt).
  */
 
 namespace Glulando\Controllers;
@@ -72,13 +72,11 @@ class AffiliateClickController
             [$wid, $productId, $ipHash]
         );
         if ($recent) {
-            // Trotzdem redirecten — nur Klick nicht doppelt zaehlen
             $url = $this->buildTrackedUrl($product->affiliate_promo_url, 'gl_' . $wid . '_' . ($postId ?: 0) . '_' . (int)$recent->id);
             header('Location: ' . $url, true, 302);
             exit;
         }
 
-        // Click loggen — campaign_key wird erst nach INSERT mit echter ID gesetzt
         $clickId = $this->db->insert(
             "INSERT INTO community_affiliate_clicks
              (webapp_id, product_id, post_id, comment_id, user_id, source, ip_hash, user_agent, campaign_key)
@@ -95,6 +93,96 @@ class AffiliateClickController
         $url = $this->buildTrackedUrl($product->affiliate_promo_url, $campaignKey);
         header('Location: ' . $url, true, 302);
         exit;
+    }
+
+    /**
+     * v1.1: GET /api/v1/community/affiliate-feed-meta
+     * Liefert dem Frontend-Renderer eine kompakte Map:
+     *   { posts: { 789: {...}, ... }, comments: { 1234: {...}, ... } }
+     * Frontend (community-affiliate-button.js) injiziert dann CTA-Buttons
+     * unter Posts/Comments mit data-post-id / data-comment-id.
+     *
+     * Webapp-Resolution via $GLOBALS['webapp_id'] (Subdomain-Middleware).
+     */
+    public function feedMeta(array $params = []): void
+    {
+        $user = $GLOBALS['auth_user'] ?? null;
+        if (!$user) { Response::error('Auth', 401); return; }
+
+        $wid = (int)($GLOBALS['webapp_id'] ?? 0);
+        if (!$wid) {
+            $row = $this->db->queryOne(
+                "SELECT w.id FROM webapps w JOIN users u ON u.tenant_id = w.tenant_id
+                 WHERE u.id = ? AND w.status = 'active' LIMIT 1",
+                [$user->sub]
+            );
+            $wid = $row ? (int)$row->id : 0;
+        }
+        if (!$wid) { Response::success(['posts' => (object)[], 'comments' => (object)[]]); return; }
+
+        // Alle aktiven Affiliate-Produkte cachen (max 100 — realistisch viel weniger)
+        $products = [];
+        $rows = $this->db->query(
+            "SELECT id, name, image_url, price_eur, valid_until, affiliate_promo_url
+             FROM product_catalog
+             WHERE webapp_id = ? AND category = 'affiliate' AND source = 'digistore24' AND active = 1
+             LIMIT 100",
+            [$wid]
+        );
+        foreach ($rows as $p) $products[(int)$p->id] = $p;
+        if (empty($products)) { Response::success(['posts' => (object)[], 'comments' => (object)[]]); return; }
+
+        // Posts mit metadata.affiliate_product_id (letzte 30 Tage, max 200)
+        $postsMap = [];
+        $postRows = $this->db->query(
+            "SELECT id, metadata FROM posts
+             WHERE webapp_id = ? AND metadata LIKE '%affiliate_product_id%'
+                   AND created_at > DATE_SUB(NOW(), INTERVAL 30 DAY)
+             ORDER BY created_at DESC LIMIT 200",
+            [$wid]
+        );
+        foreach ($postRows as $p) {
+            $meta = json_decode($p->metadata ?? 'null', true);
+            if (!is_array($meta) || empty($meta['affiliate_product_id'])) continue;
+            $pid = (int)$meta['affiliate_product_id'];
+            if (!isset($products[$pid])) continue;
+            $prod = $products[$pid];
+            $postsMap[(int)$p->id] = [
+                'product_id'   => $pid,
+                'name'         => $prod->name,
+                'image_url'    => $prod->image_url,
+                'price_eur'    => (float)($prod->price_eur ?? 0),
+                'valid_until'  => $prod->valid_until,
+                'button_label' => $meta['affiliate_button_label'] ?? null,
+            ];
+        }
+
+        // Comments aus contextual_affiliate_log (letzte 30 Tage, max 200)
+        $commentsMap = [];
+        $logRows = $this->db->query(
+            "SELECT comment_id, product_id FROM contextual_affiliate_log
+             WHERE webapp_id = ? AND comment_id IS NOT NULL
+                   AND created_at > DATE_SUB(NOW(), INTERVAL 30 DAY)
+             ORDER BY created_at DESC LIMIT 200",
+            [$wid]
+        );
+        foreach ($logRows as $l) {
+            $pid = (int)$l->product_id;
+            if (!isset($products[$pid])) continue;
+            $prod = $products[$pid];
+            $commentsMap[(int)$l->comment_id] = [
+                'product_id'  => $pid,
+                'name'        => $prod->name,
+                'image_url'   => $prod->image_url,
+                'price_eur'   => (float)($prod->price_eur ?? 0),
+                'valid_until' => $prod->valid_until,
+            ];
+        }
+
+        Response::success([
+            'posts'    => empty($postsMap)    ? (object)[] : $postsMap,
+            'comments' => empty($commentsMap) ? (object)[] : $commentsMap,
+        ]);
     }
 
     /**
@@ -136,9 +224,6 @@ class AffiliateClickController
         ]]);
     }
 
-    /**
-     * Haengt campaignkey an DS24-Promolink. Wenn URL bereits Query hat → &, sonst ?.
-     */
     private function buildTrackedUrl(string $url, string $key): string
     {
         $sep = (strpos($url, '?') !== false) ? '&' : '?';
