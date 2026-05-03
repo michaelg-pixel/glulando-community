@@ -1,11 +1,13 @@
 /**
- * glulando — Admin Home Community Subdomain-Link & Copy v1.0
+ * glulando — Admin Home Community Subdomain-Link & Copy v1.1
+ * v1.1: Bugfixes — API-Retry-Backoff, H.esc fuer sub, Doppelaufruf weg, aria-label
+ * v1.0: Initial
+ *
  * Zeigt pro Community einen kopierbaren Subdomain-Link an.
  * URL-Format: https://{subdomain}.glulando.de  (Member-Login/Registrierung)
  * Targets:
  *   - Sidebar-Liste (#ask-com-list .ask-com)
  *   - Mobile Bottom-Sheet (#ahcm-sheet .ahcm-item)
- * Nicht-invasiv: andere Patches werden nicht angefasst.
  */
 (function(){
 'use strict';
@@ -14,10 +16,21 @@ var BASE = '.glulando.de';
 var _cache = {};       // webapp_id -> subdomain
 var _loading = false;
 var _loaded = false;
+var _failCount = 0;
+var _backoffUntil = 0;
+var MAX_FAILS = 3;
+
+function esc(s){
+    if (typeof H !== 'undefined' && H.esc) return H.esc(s);
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){
+        return ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c];
+    });
+}
 
 function loadCache(cb){
     if (_loaded){ cb && cb(); return; }
     if (_loading) return;
+    if (_failCount >= MAX_FAILS && Date.now() < _backoffUntil) return;
     if (typeof API === 'undefined' || !API.get) return;
     _loading = true;
     API.get('/admin/communities').then(function(data){
@@ -25,8 +38,16 @@ function loadCache(cb){
         coms.forEach(function(c){ if (c && c.subdomain) _cache[c.id] = c.subdomain; });
         _loaded = true;
         _loading = false;
+        _failCount = 0;
         cb && cb();
-    }).catch(function(){ _loading = false; });
+    }).catch(function(){
+        _loading = false;
+        _failCount++;
+        // Exponential-ish Backoff: 5s, 30s, 5min, dann stop
+        var waits = [5000, 30000, 300000];
+        var w = waits[Math.min(_failCount - 1, waits.length - 1)];
+        _backoffUntil = Date.now() + w;
+    });
 }
 
 function urlOf(sub){ return 'https://' + sub + BASE; }
@@ -51,6 +72,7 @@ function copyText(text){
 
 function buildRow(sub){
     var url = urlOf(sub);
+    var safeSub = esc(sub);
     var row = document.createElement('div');
     row.className = 'ahcl-row';
     row.style.cssText = [
@@ -62,8 +84,8 @@ function buildRow(sub){
     row.innerHTML =
         '<span style="opacity:.65;flex-shrink:0;font-size:11px">\uD83D\uDD17</span>' +
         '<span class="ahcl-url" style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#6366f1;font-weight:600">' +
-        sub + BASE + '</span>' +
-        '<button type="button" class="ahcl-btn" style="padding:5px 11px;border-radius:6px;border:none;background:#6366f1;color:#fff;font-size:11px;font-weight:600;cursor:pointer;flex-shrink:0;-webkit-tap-highlight-color:transparent;line-height:1">Kopieren</button>';
+        safeSub + BASE + '</span>' +
+        '<button type="button" class="ahcl-btn" aria-label="Community-Link kopieren" style="padding:5px 11px;border-radius:6px;border:none;background:#6366f1;color:#fff;font-size:11px;font-weight:600;cursor:pointer;flex-shrink:0;-webkit-tap-highlight-color:transparent;line-height:1">Kopieren</button>';
     row.addEventListener('click', function(e){ e.stopPropagation(); });
     var btn = row.querySelector('.ahcl-btn');
     btn.addEventListener('click', function(e){
@@ -85,15 +107,15 @@ function buildRow(sub){
 }
 
 function getInfoEl(item){
-    // Sidebar-Item: zweites Kind hat flex:1
+    // Sidebar-Item: zweites Kind hat flex:1 inline
     var info = item.querySelector('div[style*="flex:1"]');
     if (info) return info;
     // Mobile Sheet
     return item.querySelector('.ahcm-info');
 }
 
-function enrichItems(selectorRoot, itemSel, idAttr){
-    var root = typeof selectorRoot === 'string' ? document.querySelector(selectorRoot) : selectorRoot;
+function enrichItems(rootSel, itemSel, idAttr){
+    var root = document.querySelector(rootSel);
     if (!root) return;
     var items = root.querySelectorAll(itemSel);
     if (!items.length) return;
@@ -109,17 +131,15 @@ function enrichItems(selectorRoot, itemSel, idAttr){
     });
 }
 
+function enrichAll(){
+    enrichItems('#ask-com-list', '.ask-com', 'data-wid');
+    enrichItems('#ahcm-sheet', '.ahcm-item', 'data-id');
+}
+
 function tick(){
     if (location.pathname !== '/admin/home') return;
-    loadCache(function(){
-        enrichItems('#ask-com-list', '.ask-com', 'data-wid');
-        enrichItems('#ahcm-sheet', '.ahcm-item', 'data-id');
-    });
-    // Wenn Cache schon da: sofort enrichen
-    if (_loaded){
-        enrichItems('#ask-com-list', '.ask-com', 'data-wid');
-        enrichItems('#ahcm-sheet', '.ahcm-item', 'data-id');
-    }
+    if (_loaded){ enrichAll(); return; }
+    loadCache(enrichAll);
 }
 
 new MutationObserver(function(){
@@ -132,6 +152,7 @@ setInterval(function(){
 
 window.addEventListener('community-switch', function(){
     _cache = {}; _loaded = false; _loading = false;
+    _failCount = 0; _backoffUntil = 0;
     setTimeout(tick, 300);
 });
 
