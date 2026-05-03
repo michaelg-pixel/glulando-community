@@ -1,11 +1,19 @@
 /**
- * glulando -- Member Branding Patch v2.3
+ * glulando -- Member Branding Patch v2.4
+ * v2.4: Footer-Fallback auf /legal/impressum + /legal/datenschutz + /legal/agb
+ *       wenn webapp keine footer_links hinterlegt hat
  * v2.3: Auto-Kontrast: --primary-text + --accent-text (weiss/schwarz je nach Helligkeit)
  * v2.2: secondary_color -> --text-secondary + --text-muted CSS vars
  * v2.1: Dark Mode respektiert User-Toggle (localStorage gl_dark)
  * v2.0: Vollstaendiges Branding: CSS-Variablen + Font + Logo + Footer + Social
  */
 (function(){
+
+var DEFAULT_FOOTER_LINKS = [
+  { label: 'Impressum',   url: '/legal/impressum' },
+  { label: 'Datenschutz', url: '/legal/datenschutz' },
+  { label: 'AGB',         url: '/legal/agb' },
+];
 
 let _brandingData = null;
 let _brandingStyleEl = null;
@@ -39,7 +47,6 @@ function applyBranding(b){
     root.style.setProperty('--primary-200', hexToRgba(pc, 0.2));
     root.style.setProperty('--border-focus', lighten(pc, 15));
     root.style.setProperty('--bg-sidebar', darken(pc, 35));
-    // Auto-Kontrast: weiss auf dunklem BG, schwarz auf hellem BG
     root.style.setProperty('--primary-text', contrastText(pc));
   }
 
@@ -123,7 +130,8 @@ function applyBranding(b){
 }
 
 function renderFooterLinks(b){
-  if(!b.footer_links || !b.footer_links.length) return;
+  // Fallback auf Standard-Legal-Links wenn keine gesetzt
+  var links = (b.footer_links && b.footer_links.length) ? b.footer_links : DEFAULT_FOOTER_LINKS;
   var el = document.getElementById('gl-branding-footer');
   if(!el){
     el = document.createElement('div');
@@ -132,7 +140,7 @@ function renderFooterLinks(b){
     var sf = document.querySelector('.sidebar-footer');
     if(sf) sf.parentNode.insertBefore(el, sf);
   }
-  el.innerHTML = b.footer_links.map(function(l){
+  el.innerHTML = links.map(function(l){
     return '<a href="'+esc(l.url||'#')+'" target="_blank" rel="noopener" '
       + 'style="color:rgba(255,255,255,.55);margin:0 8px;text-decoration:none;font-size:11px;">'
       + esc(l.label||l.title||'') + '</a>';
@@ -183,7 +191,6 @@ function hexToRgba(hex, alpha){
   var c=hexToRgb(hex);
   return 'rgba('+c.r+','+c.g+','+c.b+','+alpha+')';
 }
-/** Relative Luminanz nach WCAG 2.0 */
 function luminance(hex){
   var c=hexToRgb(hex);
   var sR=c.r/255, sG=c.g/255, sB=c.b/255;
@@ -192,7 +199,6 @@ function luminance(hex){
   var B = sB<=0.03928 ? sB/12.92 : Math.pow((sB+0.055)/1.055, 2.4);
   return 0.2126*R + 0.7152*G + 0.0722*B;
 }
-/** Gibt '#ffffff' oder '#1e293b' zurueck je nach Hintergrund-Helligkeit */
 function contrastText(hex){
   return luminance(hex) > 0.35 ? '#1e293b' : '#ffffff';
 }
