@@ -1,6 +1,10 @@
 /**
- * glulando Service Worker v2.2 - PUSH ANALYTICS TRACKING
- * v2.2: + Tracking: notify-display -> track-open, click -> track-click (analytics)
+ * glulando Service Worker v2.3 - GAMIFICATION SUPPRESSION (Lite)
+ * v2.3: Gamification-Pushes ("+X Punkte verdient", Streak, Achievement) werden
+ *       still verworfen. DB-Awards + /rewards-Page bleiben unbeeinflusst —
+ *       nur die Browser-Push-Anzeige wird geschluckt. Lite hat keine
+ *       Punkte-Pushes mehr im Notification-Stream.
+ * v2.2: + Tracking: notify-display -> track-open, click -> track-click
  * v2.1: FIX Payload-Struktur (data.url) + tag/renotify Propagation
  * v2.0: Kein Caching mehr, nur Push-Notifications
  */
@@ -43,6 +47,43 @@ function track(kind, id) {
         .catch(function() { /* tracking ist best-effort */ });
 }
 
+// v2.3: Gamification-Filter
+// Matcht "+15 Punkte", "5 Punkte verdient", "Streak", "Achievement freigeschaltet"
+// Bewusst breit gefasst, da Lite keine Punkte-Pushes mehr nutzt.
+var GAMIFICATION_RX = /(\+\s*\d+\s*Punkte?\b|\bPunkte?\s+verdient\b|\bStreak\b|\bAchievement\b|\bLevel\s+aufgestiegen\b|\bXP\s+verdient\b)/i;
+
+function isGamificationPush(data, title) {
+    if (!data) return false;
+    // 1) Strukturierter Hinweis aus Payload
+    var dtype = (data.type || (data.data && data.data.type) || '').toString().toLowerCase();
+    if (dtype === 'gamification' || dtype === 'points' || dtype === 'streak' || dtype === 'achievement') return true;
+    var dtag = (data.tag || '').toString();
+    if (/^gl-(gam|points|streak|achievement)/i.test(dtag)) return true;
+    // 2) Textuelle Pattern in Title oder Body
+    var t = (title || '') + ' ' + (data.body || '');
+    return GAMIFICATION_RX.test(t);
+}
+
+// v2.3: Stilles Schlucken mit Pflicht-Notification (Chrome verlangt sichtbare Notif
+// bei userVisibleOnly:true, sonst zeigt der Browser eine generische "Diese Seite
+// hat eine Benachrichtigung gesendet"-Notif). Wir zeigen daher minimal+silent und
+// schliessen direkt wieder.
+function suppressNotification(registration) {
+    var TAG = 'gl-suppressed';
+    return registration.showNotification(' ', {
+        tag: TAG, silent: true, renotify: false, requireInteraction: false, body: ''
+    }).then(function() {
+        return new Promise(function(resolve) {
+            setTimeout(function() {
+                registration.getNotifications({ tag: TAG }).then(function(nots) {
+                    nots.forEach(function(n) { try { n.close(); } catch(e) {} });
+                    resolve();
+                }).catch(resolve);
+            }, 80);
+        });
+    }).catch(function() { /* best-effort */ });
+}
+
 self.addEventListener('push', function(e) {
     var data = {};
     try {
@@ -52,6 +93,13 @@ self.addEventListener('push', function(e) {
     }
 
     var title = data.title || 'glulando';
+
+    // v2.3: Gamification-Pushes vor Anzeige schlucken
+    if (isGamificationPush(data, title)) {
+        e.waitUntil(suppressNotification(self.registration));
+        return;
+    }
+
     var url = extractUrl(data);
     var sendLogId = data.send_log_id || (data.data && data.data.send_log_id) || 0;
 
