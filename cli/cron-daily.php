@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Cron: Daily v1.2
+ * glulando.de — Cron: Daily v1.3
+ * v1.3 03.05.2026: + MailRateLimitCleanup (Lite-Schutz)
  * v1.2: + Winback, Email-Trigger, Challenges (Growth Features)
  * v1.1: + AutonomousSpaceCreator
  *
@@ -28,3 +29,7 @@ require_once __DIR__ . '/../src/cron/growth-features-runner.php';
 runWinback();
 runEmailSequenceTriggers();
 runChallenges();
+
+// v1.3 LITE: Mail-Rate-Limit-Tabelle aufraeumen (>7 Tage alte Eintraege)
+require_once __DIR__ . '/../src/cron/mail-rate-limit-cleanup-runner.php';
+runMailRateLimitCleanup();
