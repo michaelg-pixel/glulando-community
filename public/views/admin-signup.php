@@ -1,8 +1,9 @@
 <?php
 /**
- * glulando — Admin-Signup Standalone Page v1.4 (LITE)
+ * glulando — Admin-Signup Standalone Page v1.5 (LITE)
+ * v1.5: + EU AI Act Art.50 Hinweis-Box im Hero + accept_ai_disclosure Checkbox (verpflichtend)
+ *       Cache-Bust JS auf v005
  * v1.4: + Niche-Dropdown + DS24-Affiliate-ID Felder (Phase 2 Lite-Plan)
- *       Cache-Bust JS auf v004
  * v1.3: Cache-Bust JS auf v003 (Bugfix sdValid Race-Condition)
  * v1.2: + Digistore24-Abbuchungshinweis im Hero
  * Route: app.glulando.de/signup
@@ -63,6 +64,8 @@ h2{font-size:26px;font-weight:800;margin:0 0 8px;letter-spacing:-.4px}
 .alt a{color:#0b0b0b;font-weight:600}
 .hint{display:flex;gap:8px;padding:12px 14px;background:#eef5ff;border:1px solid #cfe0ff;border-radius:12px;margin:0 0 16px;font-size:13px;color:#1a3f7a;line-height:1.5}
 .hint b{font-weight:700;word-break:break-all}
+.ai-notice{display:flex;gap:10px;padding:12px 14px;background:#fff7ed;border:1px solid #fed7aa;border-radius:12px;margin:0 0 16px;font-size:13px;color:#7c2d12;line-height:1.5}
+.ai-notice b{font-weight:700}
 .payinfo{font-size:12px;color:#6b7280;text-align:center;margin:10px 0 0;line-height:1.5}
 .payinfo a{color:#6b7280;text-decoration:underline}
 @media (min-width:720px){
@@ -95,6 +98,11 @@ h2{font-size:26px;font-weight:800;margin:0 0 8px;letter-spacing:-.4px}
   <div class="hint">
     <span>&#x2139;&#xFE0F;</span>
     <span>Deine Community ist danach unter <b id="sd-preview">deine-community.glulando.de</b> erreichbar.</span>
+  </div>
+
+  <div class="ai-notice" role="note">
+    <span style="font-size:18px;line-height:1">&#129302;</span>
+    <span><b>KI-betriebene Plattform:</b> Deine Community wird durch 10 KI-Experten und 1 KI-Coach betrieben &mdash; das sind keine echten Personen. Alle KI-Inhalte werden mit dem Hinweis &bdquo;&#129302; KI&ldquo; gekennzeichnet (EU AI Act Art. 50).</span>
   </div>
 
   <div class="err-box" id="err"></div>
@@ -168,6 +176,7 @@ h2{font-size:26px;font-weight:800;margin:0 0 8px;letter-spacing:-.4px}
       <div class="hd">EINWILLIGUNGEN</div>
       <label class="ck"><input type="checkbox" name="accept_tos" required><span>Ich akzeptiere die <a href="/legal/agb" target="_blank" rel="noopener">AGB</a>.</span></label>
       <label class="ck"><input type="checkbox" name="accept_privacy" required><span>Ich stimme der <a href="/legal/datenschutz" target="_blank" rel="noopener">Datenschutzerkl&auml;rung</a> zu.</span></label>
+      <label class="ck"><input type="checkbox" name="accept_ai_disclosure" required><span>Ich verstehe, dass meine Community von KI betrieben wird (KI-Experten + KI-Coach sind keine echten Personen) und alle KI-Inhalte gekennzeichnet sind.</span></label>
       <label class="ck"><input type="checkbox" name="accept_dpa" required><span>Ich akzeptiere den <a href="/legal/avv" target="_blank" rel="noopener">Auftragsverarbeitungsvertrag (AVV)</a>.</span></label>
       <label class="ck"><input type="checkbox" name="accept_newsletter"><span>News und Produkt-Updates per E-Mail <small>(optional)</small></span></label>
     </div>
@@ -182,6 +191,6 @@ h2{font-size:26px;font-weight:800;margin:0 0 8px;letter-spacing:-.4px}
   </form>
 </main>
 
-<script src="/assets/js/admin-signup-page.js?v=20260430-v004" defer></script>
+<script src="/assets/js/admin-signup-page.js?v=20260503-v005" defer></script>
 </body>
 </html>
