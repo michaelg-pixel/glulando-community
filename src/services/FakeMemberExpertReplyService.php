@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando.de — FakeMemberExpertReplyService v3.7
+ * glulando.de — FakeMemberExpertReplyService v3.8 (LITE Phase 3.4)
+ * v3.8: + ContextualAffiliateRecommender-Hook nach dem Comment-Insert.
+ *        Pruef 4 Schutzregeln (Toggle, Coach, 7-Tage-Cooldown, 1x-pro-Post)
+ *        und macht ggf. einen schlanken Zweit-AI-Call mit Relevance >= 80.
+ *        Match → Eintrag in contextual_affiliate_log → Frontend rendert Button.
+ *        Bestehender Reply-Pfad UNVERAENDERT — additive Schicht.
  * v3.7: Admin-in-eigener-Community wird wie Member behandelt. Member-Filter
  *       erweitert: role IN (member,free) ODER (role=admin AND tenant_id=owner_of_wid).
  *       Loest Problem: Admin der eigenen Community bekommt keine KI-Antworten.
@@ -189,6 +194,11 @@ class FakeMemberExpertReplyService
             $commentId = $this->db->insert("INSERT INTO comments (post_id, user_id, parent_id, content, fake_member_id, display_name_override, avatar_url_override, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, NOW())", [$q->post_id, $adminId, $targetId, $reply, $agent->id, $agent->display_name, $agent->avatar_url]);
             $this->db->execute("UPDATE posts SET comments_count = comments_count + 1, last_activity_at = NOW() WHERE id = ?", [$q->post_id]);
             $this->db->execute("UPDATE fake_community_members SET last_activity_at = NOW() WHERE id = ?", [$agent->id]);
+
+            // v3.8: Kontextuelle Affiliate-Empfehlung (4 Schutzregeln in ContextualAffiliateRecommender)
+            try {
+                (new ContextualAffiliateRecommender())->attemptRecommendation($wid, $agent, $q, (int)$commentId, $reply);
+            } catch (\Throwable $e) { error_log("[ExpertAgent] AffiliateRec: " . $e->getMessage()); }
 
             $actType = 'comment';
             if ($agent->can_analyze && $this->isAnalysisRequest($q->content)) $actType = 'expert_analysis';
