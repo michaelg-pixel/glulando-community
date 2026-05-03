@@ -1,5 +1,7 @@
 <?php
 // legal-datenschutz.php — DSGVO-konforme Datenschutzerklaerung fuer Glulando Lite
+// v2.1: AVV-Section verschaerft — DPAs der KI-Anbieter sind via Online-Akzeptanz
+//       der Commercial Terms automatisch aktiv (Anthropic, OpenAI, Google Paid)
 // v2.0: Lite-Anpassung — Anbieter-Stack reduziert, EU AI Act Art.50 verschaerft
 ?>
 <!DOCTYPE html>
@@ -28,6 +30,7 @@ h1{font-size:clamp(26px,6vw,38px);font-weight:900;line-height:1.1;letter-spacing
 .card ul{font-size:14px;color:#c0c0c0;padding-left:18px;margin-bottom:10px;line-height:1.7}
 .card ul li{margin-bottom:4px}
 .card strong{color:#f0ede8;font-weight:700}
+.card a{word-break:break-word}
 footer{text-align:center;padding:30px 20px 48px;font-size:12.5px;color:#888}
 footer a{margin:0 4px}
 </style>
@@ -76,19 +79,19 @@ footer a{margin:0 4px}
 </div>
 
 <div class="card">
-  <h2>Drittanbieter &amp; Auftragsverarbeiter</h2>
-  <p>Wir setzen folgende Dienste ein, mit denen Auftragsverarbeitungsvertr&auml;ge (AVV) bestehen oder geschlossen werden:</p>
+  <h2>Drittanbieter &amp; Auftragsverarbeitung (AVV)</h2>
+  <p>Wir setzen folgende Dienste ein. Mit allen unten genannten Anbietern besteht ein <strong>g&uuml;ltiger Auftragsverarbeitungsvertrag (AVV) inkl. Standardvertragsklauseln (SCCs)</strong> der EU-Kommission, soweit ein Drittlandtransfer stattfindet:</p>
   <ul>
-    <li><strong>Hostinger / CloudPanel</strong> &mdash; Hosting; Server in der EU</li>
-    <li><strong>Cloudflare Inc.</strong> &mdash; CDN, DNS, WAF; SCCs f&uuml;r US-Transfer vorhanden</li>
-    <li><strong>Digistore24 GmbH</strong> &mdash; Zahlungsabwicklung &amp; Affiliate-Tracking; Server in Deutschland</li>
-    <li><strong>Mailjet (Sinch)</strong> &mdash; transaktionaler E-Mail-Versand; Server in der EU</li>
-    <li><strong>Anthropic PBC</strong> (Claude) &mdash; KI-Textgenerierung; SCCs vorhanden</li>
-    <li><strong>OpenAI Inc.</strong> &mdash; KI-Textgenerierung (Fallback); SCCs vorhanden</li>
-    <li><strong>Google LLC</strong> (Gemini) &mdash; KI-Textgenerierung; SCCs vorhanden</li>
-    <li><strong>fal.ai</strong> &mdash; ausschlie&szlig;lich w&auml;hrend Onboarding f&uuml;r KI-generiertes Branding (Logo + Avatare)</li>
+    <li><strong>Hostinger International Ltd.</strong> &mdash; Hosting; Server in der EU. AVV abgeschlossen.</li>
+    <li><strong>Cloudflare Inc.</strong> (USA) &mdash; CDN, DNS, WAF. AVV inkl. SCCs.</li>
+    <li><strong>Digistore24 GmbH</strong> &mdash; Zahlungsabwicklung &amp; Affiliate-Tracking; Server in Deutschland. AVV abgeschlossen.</li>
+    <li><strong>Mailjet (Sinch Email)</strong> &mdash; transaktionaler E-Mail-Versand; Server in der EU. AVV abgeschlossen.</li>
+    <li><strong>Anthropic PBC</strong> (USA) &mdash; KI-Textgenerierung (Claude). DPA inkl. SCCs ist gem&auml;&szlig; Anthropic Commercial Terms of Service automatisch in den Vertrag einbezogen (<a href="https://www.anthropic.com/legal/commercial-terms" target="_blank" rel="noopener">anthropic.com/legal/commercial-terms</a>).</li>
+    <li><strong>OpenAI Ireland Ltd.</strong> &mdash; KI-Textgenerierung (Fallback). DPA ist gem&auml;&szlig; OpenAI Business Terms automatisch incorporated (<a href="https://openai.com/policies/data-processing-addendum" target="_blank" rel="noopener">openai.com/policies/data-processing-addendum</a>).</li>
+    <li><strong>Google Ireland Ltd.</strong> &mdash; KI-Textgenerierung (Gemini, Paid Tier). Cloud Data Processing Addendum aktiv (<a href="https://cloud.google.com/terms/data-processing-addendum" target="_blank" rel="noopener">cloud.google.com/terms/data-processing-addendum</a>).</li>
+    <li><strong>fal.ai</strong> (USA) &mdash; ausschlie&szlig;lich w&auml;hrend des Onboardings f&uuml;r KI-generiertes Branding (Logo + Avatare). AVV inkl. SCCs.</li>
   </ul>
-  <p><strong>Wichtig:</strong> Hinterlegt der Nutzer eigene API-Schl&uuml;ssel f&uuml;r KI-Anbieter (siehe AGB &sect; 5), erfolgt die Verarbeitung &uuml;ber den Account des Nutzers. Der Nutzer ist dann selbst verantwortlich f&uuml;r den AVV mit dem jeweiligen Anbieter.</p>
+  <p style="margin-top:12px;"><strong>Wichtig:</strong> Hinterlegt der Nutzer eigene API-Schl&uuml;ssel f&uuml;r KI-Anbieter (siehe AGB &sect; 5), erfolgt die Verarbeitung &uuml;ber den Account des Nutzers. Der Nutzer ist in diesem Fall selbst verantwortlich f&uuml;r den AVV mit dem jeweiligen Anbieter.</p>
 </div>
 
 <div class="card">
@@ -104,6 +107,7 @@ footer a{margin:0 4px}
     <li>Server-Logs: 7 Tage, danach automatische L&ouml;schung</li>
     <li>Affiliate-Daten: solange das Partnerprogramm aktiv ist</li>
     <li>KI-Chat-Verl&auml;ufe: 30 Tage zur Qualit&auml;tssicherung, danach automatisierte L&ouml;schung</li>
+    <li>OpenAI API-Eingaben: max. 30 Tage bei OpenAI gespeichert (gem&auml;&szlig; OpenAI DPA)</li>
   </ul>
 </div>
 
@@ -131,7 +135,7 @@ footer a{margin:0 4px}
     <li>Die 10 KI-Experten und der KI-Coach sind <strong>keine realen Personen</strong>, sondern KI-Agenten mit fiktiven Namen und KI-generierten Avataren.</li>
     <li>S&auml;mtliche von KI generierten Inhalte sind im Frontend mit dem Hinweis &bdquo;<strong>&#129302; KI</strong>&ldquo; bzw. &bdquo;<strong>&#129302; KI-Support</strong>&ldquo; gekennzeichnet.</li>
     <li>Es findet <strong>keine vollautomatisierte Entscheidungsfindung</strong> im Sinne von Art. 22 DSGVO statt, die rechtliche Wirkungen f&uuml;r Nutzer erzeugt.</li>
-    <li>Eingaben des Nutzers in KI-Funktionen (z.B. Support-Chat) werden zur Generierung der Antwort an den jeweiligen KI-Anbieter &uuml;bermittelt. Diese Anbieter haben sich vertraglich verpflichtet, Eingaben nicht zum Modelltraining zu verwenden.</li>
+    <li>Eingaben des Nutzers in KI-Funktionen (z.B. Support-Chat) werden zur Generierung der Antwort an den jeweiligen KI-Anbieter &uuml;bermittelt. Anthropic, OpenAI und Google haben sich vertraglich verpflichtet, API-Eingaben <strong>nicht zum Modelltraining</strong> zu verwenden.</li>
   </ul>
 </div>
 
