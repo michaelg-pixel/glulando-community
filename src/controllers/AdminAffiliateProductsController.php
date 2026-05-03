@@ -1,6 +1,9 @@
 <?php
 /**
- * glulando.de — Admin Affiliate Products Controller v1.2 (LITE Phase 3.2)
+ * glulando.de — Admin Affiliate Products Controller v1.3 (LITE Phase 3.3)
+ * v1.3: + valid_until Support (Aktions-Endzeitpunkt fuer Live-Countdown bei
+ *       KI-Empfehlungen und AutoPosts). Optionales Feld, NULL = kein Countdown.
+ *       SELECT/INSERT/UPDATE entsprechend erweitert.
  * v1.2: getTenantDs24Id() Fallback-Kette: tenants.ds24_affiliate_id
  *       -> webapp_api_configs.digistore_vendor_id (DS24-API hinterlegt)
  *       -> users.referral_digistore_id (Owner-User)
@@ -91,7 +94,7 @@ class AdminAffiliateProductsController
         $rows = $this->db->query(
             "SELECT id, name, description, image_url, price_eur, commission_percent,
                     affiliate_promo_url, ai_pitch_hint, priority, active, ref_digistore_product_id,
-                    created_at
+                    valid_until, created_at
              FROM product_catalog
              WHERE webapp_id = ? AND source = 'digistore24' AND category = 'affiliate'
              ORDER BY active DESC, priority DESC, created_at DESC",
@@ -114,6 +117,7 @@ class AdminAffiliateProductsController
         $priceEur    = (float)($input['price_eur'] ?? 0);
         $commission  = (float)($input['commission_percent'] ?? 0);
         $priority    = max(0, min(10, (int)($input['priority'] ?? 5)));
+        $validUntil  = $this->parseValidUntil($input['valid_until'] ?? null);
 
         $errors = [];
         if (!preg_match('/^[a-zA-Z0-9_-]{1,50}$/', $productId)) $errors[] = 'Produkt-ID ungueltig';
@@ -135,9 +139,10 @@ class AdminAffiliateProductsController
         $id = $this->db->insert(
             "INSERT INTO product_catalog
              (webapp_id, name, description, image_url, price_eur, billing_type, currency, category, source,
-              affiliate_promo_url, commission_percent, ai_pitch_hint, priority, ref_digistore_product_id, active, sort_order)
-             VALUES (?, ?, ?, ?, ?, 'one_time', 'eur', 'affiliate', 'digistore24', ?, ?, ?, ?, ?, 1, ?)",
-            [$wid, $name, $description, $imageUrl, $priceEur, $promolink, $commission, $pitchHint, $priority, $productId, $priority]
+              affiliate_promo_url, commission_percent, ai_pitch_hint, priority, ref_digistore_product_id,
+              valid_until, active, sort_order)
+             VALUES (?, ?, ?, ?, ?, 'one_time', 'eur', 'affiliate', 'digistore24', ?, ?, ?, ?, ?, ?, 1, ?)",
+            [$wid, $name, $description, $imageUrl, $priceEur, $promolink, $commission, $pitchHint, $priority, $productId, $validUntil, $priority]
         );
 
         Response::success(['id' => $id], 'Produkt aktiviert', 201);
@@ -156,7 +161,7 @@ class AdminAffiliateProductsController
         if (!$row) Response::error('Produkt nicht gefunden', 404);
 
         $input = $this->getJsonInput();
-        $allowed = ['ai_pitch_hint','priority','active','commission_percent'];
+        $allowed = ['ai_pitch_hint','priority','active','commission_percent','valid_until'];
         $set = []; $vals = [];
         foreach ($allowed as $k) {
             if (!array_key_exists($k, $input)) continue;
@@ -165,6 +170,7 @@ class AdminAffiliateProductsController
             if ($k === 'active') $v = (int)(bool)$v;
             if ($k === 'priority') $v = max(0, min(10, (int)$v));
             if ($k === 'commission_percent') $v = (float)$v;
+            if ($k === 'valid_until') $v = $this->parseValidUntil($v);
             $vals[] = $v;
         }
         if (!$set) Response::error('Keine Aenderungen', 422);
@@ -227,6 +233,20 @@ class AdminAffiliateProductsController
         }
 
         return null;
+    }
+
+    /**
+     * Parst valid_until-Input (datetime-local-String, ISO oder leer).
+     * Rueckgabe: 'Y-m-d H:i:s' oder NULL.
+     */
+    private function parseValidUntil($raw): ?string
+    {
+        if ($raw === null) return null;
+        $s = trim((string)$raw);
+        if ($s === '') return null;
+        $ts = strtotime($s);
+        if ($ts === false) return null;
+        return date('Y-m-d H:i:s', $ts);
     }
 
     private function getJsonInput(): array
