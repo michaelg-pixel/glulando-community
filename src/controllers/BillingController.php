@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando.de — Billing Controller v3.1
+ * glulando.de — Billing Controller v3.2
+ * v3.2: + CommunityAffiliateConversionTracker-Hook im digistore24Webhook.
+ *       Markiert community_affiliate_clicks als converted bei DS24-Sale,
+ *       wenn campaignkey unsere Form `gl_{wid}_{post_id}_{click_id}` hat.
+ *       1-Zeilen-Hook nach AffiliateSalesRecorder::dispatch — kein Eingriff
+ *       in bestehende Pfade (Plan/Space/Founders/Addon-Kauf alle unangetastet).
  * v3.1: + Addon-Community-Upsell-Hook im handleDigistorePayment.
  *       Wenn product_id in platform_settings.lite_addon_community_product_ids
  *       enthalten ist, wird tenants.addon_communities_available++ fuer den
@@ -206,6 +211,7 @@ class BillingController
         }
 
         \Glulando\Services\AffiliateSalesRecorder::dispatch($event, $data);
+        \Glulando\Services\CommunityAffiliateConversionTracker::dispatch($event, $data);
 
         $this->db->insert("INSERT INTO audit_log (admin_user_id,action,entity_type,entity_id,old_value,new_value,ip_address) VALUES (0,'digistore24_ipn','order',0,?,?,?)", [json_encode(['order_id'=>$orderId,'event'=>$event]),json_encode($data),$_SERVER['REMOTE_ADDR']??'']);
         Response::success(['message' => 'OK']);
