@@ -1,5 +1,10 @@
 /**
- * admin-community-autopost.js v2.7
+ * admin-community-autopost.js v2.8 (LITE Phase 3.3)
+ * v2.8: Lite-Umbau — Kurse/Produkte/Challenges-Toggles raus, dafuer
+ *       "Affiliate-Empfehlungen" rein (autopost_allow_affiliate).
+ *       Hinweis-Box verlinkt auf /admin/affiliate-products.
+ *       Challenge-Punkte-Card entfernt. Umfragen bleiben.
+ *       Save-Payload setzt Kurse/Produkte/Challenges hart auf 0 (Lite).
  * v2.7: Credits → Punkte (Member sammeln Punkte für Kurse statt Credits)
  *       + Info-Tooltips bei Umfragen/Challenges, klarere Subtitles
  * v2.6: Tabs ENTFERNT - Race-Condition mit admin-autopost-restructure.js v4.1
@@ -36,11 +41,10 @@ Router.add('/admin/community-autopost', async function(_,el){
  }
  function sel(id,val,opts,w){return '<select class="form-input" id="'+id+'" style="max-width:'+(w||'160px')+'">'+opts.map(function(o){var v=typeof o==='object'?o.v:o,l=typeof o==='object'?o.l:o;return '<option value="'+v+'"'+(v==val?' selected':'')+'>'+l+'</option>';}).join('')+'</select>';}
 
- var budgetPct=c.autopost_challenge_budget_weekly>0?Math.round((c.challenge_budget_spent||0)/(c.autopost_challenge_budget_weekly||20)*100):0;
  var campHtml=Object.entries(CAMPS).map(function(e){var k=e[0],v=e[1];return '<div class="ap-camp" data-camp="'+k+'" style="padding:10px 14px;border:2px solid '+(k===camp?'var(--primary)':'var(--border)')+';border-radius:10px;cursor:pointer;transition:.2s;background:'+(k===camp?'rgba(var(--primary-rgb,26,158,122),.06)':'transparent')+'"><div style="display:flex;align-items:center;gap:8px"><span style="font-size:20px">'+v.i+'</span><div><div style="font-weight:600;font-size:13px">'+v.l+'</div><div class="text-sm text-muted">'+v.d+'</div></div></div></div>';}).join('');
 
- var pollTip='Die KI baut gelegentlich eine Umfrage in einen Post ein (max. 4 Optionen). Member k&ouml;nnen abstimmen — bei Teilnahme gibt&apos;s Punkte.';
- var chTip='Die KI erstellt Mini-Wettbewerbe als Post (z.B. &bdquo;Beste Antwort gewinnt&ldquo;). Sieger und Teilnehmer erhalten Punkte, die sie f&uuml;r Kurse einl&ouml;sen k&ouml;nnen.';
+ var pollTip='Die KI baut gelegentlich eine Umfrage in einen Post ein (max. 4 Optionen). Member k&ouml;nnen abstimmen.';
+ var affTip='Die KI baut deine Digistore24-Produkte gelegentlich in Posts ein (max. 1 pro Post). Bei Aktionen mit Endzeitpunkt erscheint automatisch ein Live-Countdown.';
 
  el.innerHTML=
   '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;flex-wrap:wrap;gap:8px">'+
@@ -51,7 +55,6 @@ Router.add('/admin/community-autopost', async function(_,el){
     '<button class="btn btn-primary btn-sm" id="ap-generate">&#9889; Posts generieren</button>'+
    '</div>'+
   '</div>'+
-  (c.challenge_active?'<div style="padding:12px 16px;background:rgba(245,158,11,.1);border:1px solid rgba(245,158,11,.3);border-radius:10px;margin-bottom:16px;font-size:13px"><strong>&#127942; Aktive Challenge</strong> &mdash; Deadline: '+H.esc(c.challenge_deadline?.substring(0,16)||'')+'</div>':'')+
   '<div class="card mb-4"><div class="card-header"><h3>Kampagnen-Modus</h3></div><div class="card-body"><input type="hidden" id="ap-camp-val" value="'+camp+'"><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:8px">'+campHtml+'</div></div></div>'+
   '<div class="card mb-4"><div class="card-header"><h3>Zeitplan</h3></div><div class="card-body">'+
    tog('ap-enabled','AutoPost aktivieren','KI postet vollautomatisch nach deinem Zeitplan',c.autopost_enabled)+
@@ -63,34 +66,37 @@ Router.add('/admin/community-autopost', async function(_,el){
    '<div class="form-group" style="margin-top:12px"><label class="form-label">Themen</label><input class="form-input" id="ap-topics" placeholder="Mindset, Marketing, Fitness..." value="'+H.esc(c.autopost_topics||'')+'"></div>'+
   '</div></div>'+
   '<div class="card mb-4"><div class="card-header"><h3>Post-Typen</h3></div><div class="card-body">'+
-   tog('ap-courses','Kurse erw&auml;hnen','KI empfiehlt passende Kurse',c.autopost_use_courses!==0)+
-   tog('ap-products','Produkte erw&auml;hnen','KI verweist auf Produkte',c.autopost_use_products!==0)+
+   tog('ap-affiliate','Affiliate-Empfehlungen','KI baut deine DS24-Produkte natürlich in Posts ein',c.autopost_allow_affiliate==1,affTip)+
    tog('ap-polls','Umfragen','KI erstellt Abstimmungen',c.autopost_allow_polls!==0,pollTip)+
-   tog('ap-challenges','Challenges','Wettbewerbe &mdash; Sieger erhalten Punkte f&uuml;r Kurse',c.autopost_allow_challenges!==0,chTip)+
+   '<div style="margin-top:12px;padding:10px 12px;background:rgba(var(--primary-rgb,26,158,122),.06);border-left:3px solid var(--primary);border-radius:6px;font-size:13px;line-height:1.5"><strong>&#128176; Affiliate-Produkte verwalten:</strong> <a href="/admin/affiliate-products" style="color:var(--primary);font-weight:600">/admin/affiliate-products</a><div class="text-sm text-muted" style="margin-top:4px">Dort hinterlegst du DS24-Promolinks. Bei Aktionen mit Endzeitpunkt zeigt die KI automatisch einen Live-Countdown im Post.</div></div>'+
   '</div></div>'+
-  '<div class="card mb-4" id="ap-budget-card" style="'+(c.autopost_allow_challenges===0?'display:none':'')+'"><div class="card-header"><h3>Challenge-Punkte</h3></div><div class="card-body">'+
-   '<p class="text-sm text-muted mb-3">Member sammeln Punkte und k&ouml;nnen sie f&uuml;r Kurse einl&ouml;sen. Punkte kosten dich nichts &mdash; sie sind Teil deiner Community-Belohnungen.</p>'+
-   '<div style="display:flex;gap:8px;align-items:center;margin-bottom:12px"><div style="flex:1;height:8px;background:var(--border);border-radius:4px;overflow:hidden"><div style="height:100%;width:'+Math.min(100,budgetPct)+'%;background:'+(budgetPct>80?'#ef4444':'#22c55e')+';border-radius:4px"></div></div><span class="text-sm">'+(c.challenge_budget_spent||0)+'/'+(c.autopost_challenge_budget_weekly||20)+' Punkte vergeben</span></div>'+
-   '<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">'+
-    '<div class="form-group"><label class="form-label">Wochen-Budget (Punkte)</label><input class="form-input" type="number" id="ap-budget" value="'+(c.autopost_challenge_budget_weekly||20)+'" min="5" max="500"></div>'+
-    '<div class="form-group"><label class="form-label">Max. Teilnehmer</label><input class="form-input" type="number" id="ap-max-part" value="'+(c.autopost_challenge_max_participants||10)+'" min="3" max="50"></div>'+
-    '<div class="form-group"><label class="form-label">1. Platz (Punkte)</label><input class="form-input" type="number" id="ap-cr1" value="'+(c.autopost_challenge_credits||5)+'" min="1" max="200"></div>'+
-    '<div class="form-group"><label class="form-label">2. Platz (Punkte)</label><input class="form-input" type="number" id="ap-cr2" value="'+(c.autopost_challenge_2nd_credits||2)+'" min="0" max="100"></div>'+
-    '<div class="form-group"><label class="form-label">Teilnahme (Punkte)</label><input class="form-input" type="number" id="ap-crp" value="'+(c.autopost_challenge_participation_credits||1)+'" min="0" max="50"></div>'+
-   '</div></div></div>'+
   (c.autopost_last_run?'<div class="text-sm text-muted mb-3">Letzter Post: '+H.ago(c.autopost_last_run)+'</div>':'')+
   '<button class="btn btn-primary" id="ap-save" style="width:100%;max-width:320px">Speichern</button>'+
   '<div class="card mt-4" id="ap-result" style="display:none"><div class="card-header"><h3 id="ap-result-title"></h3></div><div class="card-body" id="ap-result-body"></div></div>';
 
  el.querySelectorAll('.ap-camp').forEach(function(card){card.onclick=function(){el.querySelectorAll('.ap-camp').forEach(function(c2){c2.style.border='2px solid var(--border)';c2.style.background='transparent';});card.style.border='2px solid var(--primary)';card.style.background='rgba(var(--primary-rgb,26,158,122),.06)';el.querySelector('#ap-camp-val').value=card.dataset.camp;};});
- el.querySelectorAll('input[type=checkbox]').forEach(function(cb){cb.onchange=function(){var bg=cb.parentElement.querySelector('.tog-bg'),dot=cb.parentElement.querySelector('.tog-dot');if(bg)bg.style.background=cb.checked?'var(--primary)':'#ccc';if(dot)dot.style.left=cb.checked?'22px':'2px';if(cb.id==='ap-challenges'){var w=el.querySelector('#ap-budget-card');if(w)w.style.display=cb.checked?'':'none';}};});
+ el.querySelectorAll('input[type=checkbox]').forEach(function(cb){cb.onchange=function(){var bg=cb.parentElement.querySelector('.tog-bg'),dot=cb.parentElement.querySelector('.tog-dot');if(bg)bg.style.background=cb.checked?'var(--primary)':'#ccc';if(dot)dot.style.left=cb.checked?'22px':'2px';};});
  el.querySelectorAll('.ap-day').forEach(function(b){b.onclick=function(){b.classList.toggle('btn-primary');b.classList.toggle('btn-ghost');};});
 
  el.querySelector('#ap-save').onclick=async function(){
   var btn=this;btn.disabled=true;btn.textContent='...';
   var sd=[];el.querySelectorAll('.ap-day.btn-primary').forEach(function(b){sd.push(b.dataset.d);});
   if(!sd.length){Toast.error('Mind. 1 Tag');btn.disabled=false;btn.textContent='Speichern';return;}
-  await API.post('/admin/community-autopost/config',{autopost_enabled:el.querySelector('#ap-enabled').checked?1:0,autopost_frequency:parseInt(el.querySelector('#ap-freq').value),autopost_days:sd.join(','),autopost_time:el.querySelector('#ap-time').value,autopost_time_end:el.querySelector('#ap-time-end').value,autopost_tone:el.querySelector('#ap-tone').value.trim(),autopost_topics:el.querySelector('#ap-topics').value.trim(),autopost_campaign_type:el.querySelector('#ap-camp-val').value,autopost_use_courses:el.querySelector('#ap-courses').checked?1:0,autopost_use_products:el.querySelector('#ap-products').checked?1:0,autopost_allow_polls:el.querySelector('#ap-polls').checked?1:0,autopost_allow_challenges:el.querySelector('#ap-challenges').checked?1:0,autopost_challenge_credits:parseInt(el.querySelector('#ap-cr1').value)||5,autopost_challenge_2nd_credits:parseInt(el.querySelector('#ap-cr2').value)||2,autopost_challenge_participation_credits:parseInt(el.querySelector('#ap-crp').value)||1,autopost_challenge_budget_weekly:parseInt(el.querySelector('#ap-budget').value)||20,autopost_challenge_max_participants:parseInt(el.querySelector('#ap-max-part').value)||10});
+  await API.post('/admin/community-autopost/config',{
+   autopost_enabled:el.querySelector('#ap-enabled').checked?1:0,
+   autopost_frequency:parseInt(el.querySelector('#ap-freq').value),
+   autopost_days:sd.join(','),
+   autopost_time:el.querySelector('#ap-time').value,
+   autopost_time_end:el.querySelector('#ap-time-end').value,
+   autopost_tone:el.querySelector('#ap-tone').value.trim(),
+   autopost_topics:el.querySelector('#ap-topics').value.trim(),
+   autopost_campaign_type:el.querySelector('#ap-camp-val').value,
+   autopost_allow_affiliate:el.querySelector('#ap-affiliate').checked?1:0,
+   autopost_allow_polls:el.querySelector('#ap-polls').checked?1:0,
+   autopost_use_courses:0,
+   autopost_use_products:0,
+   autopost_allow_challenges:0
+  });
   Toast.success('Gespeichert!');btn.disabled=false;btn.textContent='Speichern';
  };
 
