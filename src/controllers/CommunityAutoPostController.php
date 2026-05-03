@@ -1,6 +1,14 @@
 <?php
 /**
- * glulando.de — Community AutoPost Controller v7.2
+ * glulando.de — Community AutoPost Controller v7.3 (LITE Phase 3.3)
+ * v7.3: + Affiliate-Empfehlungen aus product_catalog (category='affiliate').
+ *        Toggle: autopost_allow_affiliate. KI bekommt Top-5 aktive Produkte
+ *        mit ai_pitch_hint, Link, Preis. Bei valid_until in Zukunft → Block
+ *        markiert "🔥 AKTION endet ..." → KI bevorzugt leicht.
+ *        Parser: AFFILIATE_ID:123 (oder 0). Bei Empfehlung mit aktivem
+ *        valid_until wird metadata.countdown_target/url/cta_expires
+ *        automatisch gesetzt → community-countdown-post.js rendert Live-Timer.
+ *        Speicherung: metadata.affiliate_product_id (kein linked_type-Risiko).
  * v7.2: + FORMAT-Regeln im Prompt: Hook + Absaetze + Frage am Ende
  *        → bessere Lesbarkeit fuer KI-Coach Posts (\n\n zwischen Absaetzen)
  * v7.1: + Polls (KI darf Umfragen erzeugen → metadata.poll)
@@ -41,8 +49,8 @@ class CommunityAutoPostController
             "SELECT autopost_enabled, autopost_mode, autopost_frequency, autopost_days,
                     autopost_time, autopost_time_end, autopost_tone, autopost_topics,
                     autopost_campaign_type, autopost_autopilot, autopost_autopilot_reason,
-                    autopost_use_courses, autopost_use_products, autopost_allow_polls,
-                    autopost_allow_challenges, autopost_challenge_credits,
+                    autopost_use_courses, autopost_use_products, autopost_allow_affiliate,
+                    autopost_allow_polls, autopost_allow_challenges, autopost_challenge_credits,
                     autopost_challenge_2nd_credits, autopost_challenge_participation_credits,
                     autopost_challenge_budget_weekly, autopost_challenge_max_participants,
                     autopost_comment_enabled, autopost_comment_count,
@@ -57,6 +65,7 @@ class CommunityAutoPostController
             'autopost_tone' => '', 'autopost_topics' => '',
             'autopost_campaign_type' => 'mixed', 'autopost_autopilot' => 0,
             'autopost_use_courses' => 0, 'autopost_use_products' => 0,
+            'autopost_allow_affiliate' => 0,
             'autopost_comment_enabled' => 1, 'autopost_comment_count' => 2,
             'autopost_comment_delay_min' => 5, 'autopost_comment_delay_max' => 30,
             'autopost_comment_style' => 'mixed',
@@ -79,6 +88,7 @@ class CommunityAutoPostController
             'autopost_tone' => 'string', 'autopost_topics' => 'string',
             'autopost_campaign_type' => 'string', 'autopost_autopilot' => 'int',
             'autopost_use_courses' => 'int', 'autopost_use_products' => 'int',
+            'autopost_allow_affiliate' => 'int',
             'autopost_allow_polls' => 'int', 'autopost_allow_challenges' => 'int',
             'autopost_challenge_credits' => 'int', 'autopost_challenge_2nd_credits' => 'int',
             'autopost_challenge_participation_credits' => 'int',
@@ -203,17 +213,20 @@ class CommunityAutoPostController
         );
         $coachName = trim(($adminRow->first_name ?? '') ?: ($adminRow->name ?? 'Coach'));
 
-        $useCourses    = (int)($cfg?->autopost_use_courses ?? 0);
-        $useProducts   = (int)($cfg?->autopost_use_products ?? 0);
-        $allowPolls    = (int)($cfg?->autopost_allow_polls ?? 0);
-        $allowChall    = (int)($cfg?->autopost_allow_challenges ?? 0);
-        $courseBlock   = ($useCourses || $useProducts) ? $this->buildCourseBlock($wid, $useCourses, $useProducts) : '';
+        $useCourses     = (int)($cfg?->autopost_use_courses ?? 0);
+        $useProducts    = (int)($cfg?->autopost_use_products ?? 0);
+        $allowAffiliate = (int)($cfg?->autopost_allow_affiliate ?? 0);
+        $allowPolls     = (int)($cfg?->autopost_allow_polls ?? 0);
+        $allowChall     = (int)($cfg?->autopost_allow_challenges ?? 0);
+        $courseBlock    = ($useCourses || $useProducts) ? $this->buildCourseBlock($wid, $useCourses, $useProducts) : '';
+        $affiliateBlock = $allowAffiliate ? $this->buildAffiliateBlock($wid) : '';
 
         $sys  = "Du bist {$coachName}, Coach dieser Community. Schreibe einen authentischen Community-Post auf Deutsch.";
         $sys .= "\n\nKAMPAGNEN-MODUS: {$campDesc}";
         $sys .= "\nTONALITAET: {$tone}";
         $sys .= "\nTHEMA: {$topics}";
-        if ($courseBlock) $sys .= "\n\n{$courseBlock}";
+        if ($courseBlock)    $sys .= "\n\n{$courseBlock}";
+        if ($affiliateBlock) $sys .= "\n\n{$affiliateBlock}";
         $sys .= "\n\nREGELN: Max 800 Zeichen. Max 2 Emojis. Duzen. NUR Post-Text, keine Ueberschrift, kein Label, keine Markdown-Sterne.";
         $sys .= "\n\nFORMAT (PFLICHT — wirkt wie ein echter Social-Media-Post):";
         $sys .= "\n1. HOOK: Starte mit 1 kurzem Satz der neugierig macht oder ein Problem benennt.";
@@ -225,6 +238,11 @@ class CommunityAutoPostController
         if ($courseBlock) {
             $sys .= "\n\nWenn du einen Kurs/Produkt empfiehlst, baue den EXAKTEN Link natuerlich in den Text ein. Nicht jeder Post muss empfehlen.";
             $sys .= "\nSchreibe am ENDE: KURS_ID:123 (oder KURS_ID:0)";
+        }
+        if ($affiliateBlock) {
+            $sys .= "\n\nAFFILIATE-EMPFEHLUNG: Wenn ein Affiliate-Produkt PERFEKT zum Post-Thema passt, baue es natuerlich ein. Sei ehrlich — nicht jeder Post braucht eine Empfehlung. Bei Aktionen (\xF0\x9F\x94\xA5 AKTION endet ...) leicht bevorzugen, da Dringlichkeit konvertiert. Der Live-Countdown wird automatisch eingeblendet.";
+            $sys .= "\nBaue den EXAKTEN Affiliate-Link in den Text ein.";
+            $sys .= "\nAm ENDE schreiben: AFFILIATE_ID:123 (oder AFFILIATE_ID:0 wenn keine Empfehlung)";
         }
         if ($allowPolls) {
             $sys .= "\n\nUMFRAGEN ERLAUBT: Du darfst gelegentlich (max. 1 von 4 Posts) eine Umfrage einbauen. Format am ENDE des Posts:\nPOLL:Frage hier?|Option 1|Option 2|Option 3";
@@ -244,10 +262,14 @@ class CommunityAutoPostController
             $text   = trim($result['content'] ?? '');
             if (!$text) return null;
 
-            $courseId = null; $poll = null; $isChall = false;
+            $courseId = null; $affiliateId = null; $poll = null; $isChall = false;
             if (preg_match('/KURS_ID:(\d+)/i', $text, $m)) {
                 $courseId = (int)$m[1] ?: null;
                 $text = trim(preg_replace('/\n?KURS_ID:\d+/i', '', $text));
+            }
+            if (preg_match('/AFFILIATE_ID:(\d+)/i', $text, $m)) {
+                $affiliateId = (int)$m[1] ?: null;
+                $text = trim(preg_replace('/\n?AFFILIATE_ID:\d+/i', '', $text));
             }
             if (preg_match('/POLL:(.+)/i', $text, $m)) {
                 $raw = trim($m[1]);
@@ -263,7 +285,7 @@ class CommunityAutoPostController
                 $isChall = ((int)$m[1] === 1);
                 $text = trim(preg_replace('/\n?CHALLENGE:\d/i', '', $text));
             }
-            return ['content' => $text, 'course_id' => $courseId, 'poll' => $poll, 'is_challenge' => $isChall];
+            return ['content' => $text, 'course_id' => $courseId, 'affiliate_id' => $affiliateId, 'poll' => $poll, 'is_challenge' => $isChall];
         } catch (\Throwable $e) {
             error_log("[AutoPost] AI Error wid={$wid}: " . $e->getMessage());
             return null;
@@ -315,18 +337,78 @@ class CommunityAutoPostController
         return empty($lines) ? '' : implode("\n", $lines);
     }
 
+    /**
+     * v7.3: Liefert Top-5 aktive Affiliate-Produkte als KI-Prompt-Block.
+     * Markiert Produkte mit aktivem valid_until als "AKTION" → KI bevorzugt leicht.
+     */
+    private function buildAffiliateBlock(int $wid): string
+    {
+        $rows = $this->db->query(
+            "SELECT id, name, ai_pitch_hint, affiliate_promo_url, price_eur, valid_until
+             FROM product_catalog
+             WHERE webapp_id = ? AND category = 'affiliate' AND source = 'digistore24' AND active = 1
+             ORDER BY priority DESC, RAND() LIMIT 5",
+            [$wid]
+        );
+        if (empty($rows)) return '';
+        $now = time();
+        $lines = ['VERFUEGBARE AFFILIATE-PRODUKTE (empfiehl max. 1 pro Post — nur wenn perfekt zum Thema):'];
+        foreach ($rows as $r) {
+            $price = (float)($r->price_eur ?? 0);
+            $ps = $price > 0 ? ' (' . number_format($price, 0, ',', '.') . ' EUR)' : '';
+            $line  = "- [ID:{$r->id}] \"{$r->name}\"{$ps}";
+            $line .= "\n  Link: " . ($r->affiliate_promo_url ?: '');
+            if (!empty($r->ai_pitch_hint)) {
+                $line .= "\n  Wann empfehlen: " . mb_substr($r->ai_pitch_hint, 0, 200);
+            }
+            if (!empty($r->valid_until)) {
+                $endTs = strtotime($r->valid_until);
+                if ($endTs && $endTs > $now) {
+                    $until = date('d.m.Y H:i', $endTs);
+                    $line .= "\n  \xF0\x9F\x94\xA5 AKTION endet {$until} — bei passendem Thema BEVORZUGEN! Live-Countdown wird automatisch eingeblendet.";
+                }
+            }
+            $lines[] = $line;
+        }
+        return implode("\n", $lines);
+    }
+
     /* ═══ Helper ═══ */
 
     private function insertPost(int $wid, int $userId, array $result): int
     {
-        $linkedType = $result['course_id'] ? 'course' : null;
-        $linkedId   = $result['course_id'] ?: null;
+        $linkedType = !empty($result['course_id']) ? 'course' : null;
+        $linkedId   = !empty($result['course_id']) ? (int)$result['course_id'] : null;
         $metadata = ['type' => 'autopost'];
         if (!empty($result['poll'])) $metadata['poll'] = $result['poll'];
+
+        // v7.3: Auto-Countdown bei Affiliate-Empfehlung mit aktiver Aktion
+        if (!empty($result['affiliate_id'])) {
+            $aff = $this->db->queryOne(
+                "SELECT name, valid_until, affiliate_promo_url FROM product_catalog
+                 WHERE id = ? AND webapp_id = ? AND category = 'affiliate' AND active = 1",
+                [(int)$result['affiliate_id'], $wid]
+            );
+            if ($aff) {
+                $metadata['affiliate_product_id'] = (int)$result['affiliate_id'];
+                if (!empty($aff->valid_until)) {
+                    $endTs = strtotime($aff->valid_until);
+                    if ($endTs && $endTs > time()) {
+                        $metadata['countdown_target']       = date('c', $endTs);
+                        $metadata['countdown_label']        = 'Aktion endet';
+                        $metadata['countdown_emoji']        = "\xF0\x9F\x94\xA5";
+                        $metadata['countdown_url']          = $aff->affiliate_promo_url ?: '';
+                        $metadata['countdown_cta_expires']  = date('c', $endTs);
+                        $metadata['countdown_expired_text'] = "Diese Aktion ist nicht mehr verf\u{00fc}gbar.";
+                    }
+                }
+            }
+        }
+
         $postId = $this->db->insert(
             "INSERT INTO posts (webapp_id, user_id, content, media_url, media_type, likes_count, comments_count, is_pinned, is_ai_generated, linked_type, linked_id, metadata, created_at, last_activity_at)
              VALUES (?,?,?,NULL,'none',0,0,0,1,?,?,?,NOW(),NOW())",
-            [$wid, $userId, $result['content'], $linkedType, $linkedId, json_encode($metadata)]
+            [$wid, $userId, $result['content'], $linkedType, $linkedId, json_encode($metadata, JSON_UNESCAPED_UNICODE)]
         );
         if (!empty($result['is_challenge']) && $postId) {
             try { ChallengeEvaluatorService::forceTrackChallenge($wid, $postId); }
