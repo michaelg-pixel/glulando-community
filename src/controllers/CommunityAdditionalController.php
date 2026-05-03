@@ -1,26 +1,21 @@
 <?php
 /**
- * glulando.de — Community Additional Controller v1.0
+ * glulando.de — Community Additional Controller v1.1
  *
- * Owner-Self-Service fuer Zusatz-Communities (DS24-Upsell).
- *
- * Quota-Logik:
- *   tenants.addon_communities_available  = noch verfuegbare Slots (DS24-Upsell)
- *   tenants.addon_communities_purchased  = total durch DS24 gekauft (audit)
- *   tenants.parent_tenant_id              = NULL bei primary
- *   tenants.tenant_type                   = primary | additional
- *
- * Zugang: Nur Admin-User des primary-Tenants.
- *
- * Endpoints:
- *   GET  /api/v1/admin/community/additional/quota   -> verfuegbare Slots + Liste
- *   POST /api/v1/admin/community/additional         -> neue Zusatz-Community anlegen
+ * v1.1 03.05.2026: + Auto-Seeding von 10 KI-Experten beim Anlegen einer Zusatz-Community.
+ *      Sync-Aufruf von KiExpertSeedingService::seedFromNiche() nach erfolgreichem
+ *      webapps-Insert. Niche = $name (Memory: "Niche aus Name ableiten").
+ *      Defensive: Seeding-Fehler bricht Community-Erstellung NICHT ab.
+ *      Antwort enthaelt seeding-Block mit created/requested/errors fuer Frontend.
+ *      set_time_limit(120) wegen AI-Call-Latenz.
+ * v1.0: Owner-Self-Service Quota-Logik.
  */
 
 namespace Glulando\Controllers;
 
 use Glulando\Core\Database;
 use Glulando\Core\Response;
+use Glulando\Services\KiExpertSeedingService;
 
 class CommunityAdditionalController
 {
@@ -31,9 +26,6 @@ class CommunityAdditionalController
         $this->db = Database::getInstance();
     }
 
-    /**
-     * Liefert Quota + bereits angelegte Zusatz-Communities.
-     */
     public function quota(array $params = []): void
     {
         $ctx = $this->ownerContext();
@@ -41,9 +33,7 @@ class CommunityAdditionalController
 
         $children = $this->db->query(
             "SELECT id, name, subdomain, status, created_at
-             FROM tenants
-             WHERE parent_tenant_id = ?
-             ORDER BY created_at DESC",
+             FROM tenants WHERE parent_tenant_id = ? ORDER BY created_at DESC",
             [$ctx['tenant_id']]
         );
 
@@ -58,11 +48,11 @@ class CommunityAdditionalController
         ]);
     }
 
-    /**
-     * Owner legt selbst eine Zusatz-Community an. Decrement-Quota.
-     */
     public function create(array $params = []): void
     {
+        // v1.1: Seeding macht 1 AI-Call mit ~10s Latenz. Standard-FPM-Timeout zu kurz.
+        @set_time_limit(120);
+
         $ctx = $this->ownerContext();
         if (!$ctx) { Response::error('Kein Hauptkunden-Kontext gefunden.', 403); return; }
         if ((int)$ctx['available'] < 1) {
@@ -73,6 +63,7 @@ class CommunityAdditionalController
         $data = json_decode(file_get_contents('php://input'), true) ?: [];
         $subdomain = strtolower(trim($data['subdomain'] ?? ''));
         $name = trim($data['name'] ?? '');
+        $niche = trim($data['niche'] ?? '');
 
         if (!preg_match('/^[a-z0-9][a-z0-9-]*[a-z0-9]$/', $subdomain) || strlen($subdomain) < 3 || strlen($subdomain) > 32) {
             Response::error("Ung\u{00fc}ltige Subdomain (3\u{2013}32 Zeichen, a\u{2013}z, 0\u{2013}9, -).", 422); return;
@@ -88,11 +79,12 @@ class CommunityAdditionalController
         }
 
         if ($name === '') $name = ucfirst(str_replace('-', ' ', $subdomain));
+        // v1.1: Niche-Fallback auf Name
+        if ($niche === '') $niche = $name;
 
-        // Atomic: decrement first; nur fortfahren wenn affected_rows = 1
+        // Atomic decrement
         $affected = $this->db->execute(
-            "UPDATE tenants
-             SET addon_communities_available = addon_communities_available - 1
+            "UPDATE tenants SET addon_communities_available = addon_communities_available - 1
              WHERE id = ? AND addon_communities_available > 0",
             [$ctx['tenant_id']]
         );
@@ -116,7 +108,6 @@ class CommunityAdditionalController
             );
             $this->db->execute("INSERT IGNORE INTO webapp_ai_settings (webapp_id) VALUES (?)", [$webappId]);
         } catch (\Throwable $e) {
-            // Rollback decrement
             $this->db->execute(
                 "UPDATE tenants SET addon_communities_available = addon_communities_available + 1 WHERE id = ?",
                 [$ctx['tenant_id']]
@@ -132,6 +123,9 @@ class CommunityAdditionalController
             'owner_user_id' => (int)$ctx['owner_user_id'],
         ]);
 
+        // v1.1: KI-Experten-Seeding (defensive, blockt nicht bei Fehler)
+        $seedingResult = $this->triggerExpertSeeding((int)$webappId, $niche, $name);
+
         Response::success([
             'message'    => "Community '{$name}' angelegt.",
             'tenant_id'  => $tenantId,
@@ -139,12 +133,24 @@ class CommunityAdditionalController
             'subdomain'  => $subdomain,
             'login_url'  => "https://{$subdomain}.glulando.de/login",
             'remaining'  => max(0, (int)$ctx['available'] - 1),
+            'seeding'    => $seedingResult,
         ], 201);
     }
 
     /**
-     * Liefert primary-Tenant des aktuell eingeloggten Owners + Quota-Daten.
+     * v1.1: Defensive Seeding-Trigger. Failure-isolated.
+     * @return array{created:int,requested:int,errors:array}
      */
+    private function triggerExpertSeeding(int $webappId, string $niche, string $name): array
+    {
+        try {
+            return KiExpertSeedingService::seedFromNiche($webappId, $niche, $name, 'professional');
+        } catch (\Throwable $e) {
+            error_log("[CommunityAdditional] Seeding-Exception wid={$webappId}: " . $e->getMessage());
+            return ['created' => 0, 'requested' => 0, 'errors' => ['exception:' . $e->getMessage()]];
+        }
+    }
+
     private function ownerContext(): ?array
     {
         $auth = $GLOBALS['auth_user'] ?? null;
@@ -155,8 +161,7 @@ class CommunityAdditionalController
             "SELECT t.id AS tenant_id, t.owner_user_id, t.name, t.subdomain, t.tenant_type,
                     t.addon_communities_available, t.addon_communities_purchased
              FROM tenants t
-             WHERE t.owner_user_id = ? AND t.tenant_type = 'primary'
-             LIMIT 1",
+             WHERE t.owner_user_id = ? AND t.tenant_type = 'primary' LIMIT 1",
             [$userId]
         );
         if (!$row) return null;
