@@ -1,19 +1,10 @@
 /**
- * glulando — Admin Affiliate-Products Page v1.3 (LITE Phase 3.3)
- * v1.3: + valid_until-Feld (Aktions-Endzeitpunkt). Wenn gesetzt, erhalten
- *       KI-Empfehlungen und AutoPosts einen Live-Countdown.
- *       Card zeigt Badge "🔥 Aktion bis ...". Add- und Edit-Modal mit
- *       datetime-local-Picker.
- * v1.2: Preis/Provision als optional gekennzeichnet (DS24 zeigt Provision
- *       nur im Affiliate-Backend, Abo-Produkte haben keinen festen Preis)
- *
- * /admin/affiliate-products — Promolink-Auto-Fetch + KI-Anreicherung:
- *  1. Admin fuegt DS24-Promolink ein
- *  2. Klickt "Daten + KI laden" → Backend macht:
- *     a) Open-Graph-Fetch der Sales-Page (Name, Bild, Beschreibung, Preis)
- *     b) KI generiert passenden Pitch-Hint zur Tenant-Niche
- *     c) KI verbessert Beschreibung wenn zu werblich
- *  3. Form vorausgefuellt — Admin checkt + speichert (optional Aktions-Ende)
+ * glulando — Admin Affiliate-Products Page v1.4 (LITE Phase 3.5)
+ * v1.4: + Inline-Mini-Stats pro Karte (Klicks 7T) via Bulk-Endpoint
+ *        + Detail-Modal mit Sparkline (30T) + Top-Posts/Top-Comments
+ *        + Conversion-Rate (sobald DS24-IPN-Hook live ist)
+ * v1.3: + valid_until-Feld + Aktions-Badge
+ * v1.2: Preis/Provision optional
  *
  * Mobile-first, Dark-Mode via CSS-Variablen.
  */
@@ -22,12 +13,15 @@ async function PageAdminAffiliateProducts(_, el) {
     Layout.setTitle('Affiliate-Produkte');
 
     let items = [];
+    let statsMap = {};
     try {
         const res = await API.get('/admin/affiliate-products');
         items = res?.items || res?.data?.items || [];
-    } catch (e) {
-        Toast.error('Konnte Produkte nicht laden');
-    }
+    } catch (e) { Toast.error('Konnte Produkte nicht laden'); }
+    try {
+        const res = await API.get('/admin/affiliate-products/stats-overview');
+        statsMap = res?.stats || res?.data?.stats || {};
+    } catch (e) { /* silent — Stats sind optional */ }
 
     el.innerHTML = `
     <div class="flex justify-between items-center mb-4" style="flex-wrap:wrap;gap:12px;">
@@ -48,13 +42,13 @@ async function PageAdminAffiliateProducts(_, el) {
         </div>
     </div>
 
-    <div id="ap-list">${renderList(items)}</div>`;
+    <div id="ap-list">${renderList(items, statsMap)}</div>`;
 
     el.querySelector('#ap-add-btn').addEventListener('click', () => openAddModal());
     bindRowActions(el);
 }
 
-function renderList(items) {
+function renderList(items, statsMap) {
     if (!items.length) {
         return `<div class="card"><div class="card-body" style="text-align:center;padding:40px 20px;color:var(--text-muted);">
             <div style="font-size:42px;margin-bottom:10px">🛒</div>
@@ -63,16 +57,35 @@ function renderList(items) {
         </div></div>`;
     }
     return `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:14px;">
-        ${items.map(p => renderCard(p)).join('')}
+        ${items.map(p => renderCard(p, statsMap[p.id] || null)).join('')}
     </div>`;
 }
 
-function renderCard(p) {
+function renderStatsRow(s) {
+    if (!s || !s.clicks_total) {
+        return `<div class="ap-stats-row" data-stats-empty="1" style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--text-muted);background:var(--bg-secondary);padding:6px 10px;border-radius:6px;margin-bottom:8px;cursor:default;">
+            <span>📊</span><span>Noch keine Klicks</span>
+        </div>`;
+    }
+    const conv = s.conversions > 0
+        ? ` &middot; <span style="color:var(--success);font-weight:600">${s.conversions} Sales</span>`
+        : '';
+    return `<div class="ap-stats-row" style="display:flex;align-items:center;gap:6px;font-size:12px;background:rgba(16,185,129,.08);padding:6px 10px;border-radius:6px;margin-bottom:8px;cursor:pointer;border:1px solid rgba(16,185,129,.2);transition:.15s" title="Details ansehen">
+        <span>📊</span>
+        <span><strong>${s.clicks_7d}</strong> Klicks (7T)</span>
+        <span style="color:var(--text-muted)">&middot; ${s.clicks_total} ges.</span>
+        ${conv}
+        <span style="margin-left:auto;color:var(--primary);font-weight:600">&rsaquo;</span>
+    </div>`;
+}
+
+function renderCard(p, stats) {
     const img = p.image_url ? `<img src="${H.esc(p.image_url)}" alt="" style="width:100%;height:120px;object-fit:cover;border-radius:8px 8px 0 0;background:var(--bg-secondary)">` : `<div style="width:100%;height:120px;background:var(--bg-secondary);border-radius:8px 8px 0 0;display:flex;align-items:center;justify-content:center;font-size:32px;">🛒</div>`;
     const price = p.price_eur > 0 ? `${(parseFloat(p.price_eur)).toFixed(2).replace('.', ',')} &euro;` : '&mdash;';
     const comm = p.commission_percent > 0 ? `${parseFloat(p.commission_percent)}%` : '&mdash;';
     const activeColor = p.active ? 'var(--success)' : 'var(--text-muted)';
     const promoBadge = formatPromoBadge(p.valid_until);
+    const statsRow = `<div data-stats-wrap data-id="${p.id}">${renderStatsRow(stats)}</div>`;
     return `<div class="card" style="overflow:hidden;border-left:3px solid ${activeColor};">
         ${img}
         <div class="card-body" style="padding:12px;">
@@ -83,6 +96,7 @@ function renderCard(p) {
                 <span><strong>${price}</strong></span>
                 <span style="color:var(--success)">${comm} Provision</span>
             </div>
+            ${statsRow}
             ${p.ai_pitch_hint ? `<div style="font-size:12px;color:var(--text-muted);background:var(--bg-secondary);padding:6px 8px;border-radius:6px;margin-bottom:8px;">💡 ${H.esc(p.ai_pitch_hint).substring(0, 80)}${p.ai_pitch_hint.length > 80 ? '&hellip;' : ''}</div>` : ''}
             <div style="display:flex;gap:6px;flex-wrap:wrap;">
                 <button class="btn btn-secondary btn-sm ap-edit" data-id="${p.id}" style="flex:1;">&#9998; Bearbeiten</button>
@@ -129,6 +143,80 @@ function bindRowActions(root) {
         Toast.success('Gel&ouml;scht');
         Router.navigate('/admin/affiliate-products');
     }));
+    root.querySelectorAll('[data-stats-wrap] .ap-stats-row:not([data-stats-empty])').forEach(row => {
+        row.addEventListener('click', () => {
+            const wrap = row.closest('[data-stats-wrap]');
+            const id = parseInt(wrap?.dataset?.id, 10);
+            if (id) openStatsModal(id);
+        });
+    });
+}
+
+function buildSparklineSvg(daily) {
+    if (!daily || !daily.length) return '<div style="color:var(--text-muted);font-size:12px">Keine Daten</div>';
+    const max = Math.max(1, ...daily.map(d => d.clicks));
+    const w = 280, h = 60, gap = 1;
+    const bw = (w - gap * (daily.length - 1)) / daily.length;
+    const bars = daily.map((d, i) => {
+        const bh = max > 0 ? (d.clicks / max) * (h - 4) : 0;
+        const x = i * (bw + gap);
+        const y = h - bh;
+        const fill = d.clicks > 0 ? '#10b981' : '#e5e7eb';
+        return `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${bw.toFixed(1)}" height="${bh.toFixed(1)}" fill="${fill}" rx="1"><title>${d.date}: ${d.clicks} Klicks</title></rect>`;
+    }).join('');
+    return `<svg viewBox="0 0 ${w} ${h}" style="width:100%;height:60px" preserveAspectRatio="none">${bars}</svg>`;
+}
+
+async function openStatsModal(productId) {
+    const { close, body } = createModal('📊 Statistik', '560px', '<div style="text-align:center;padding:30px"><span style="font-size:24px">⏳</span><div class="text-sm text-muted" style="margin-top:8px">Lade Daten&hellip;</div></div>');
+    let stats;
+    try {
+        const res = await API.get('/admin/affiliate-products/' + productId + '/stats');
+        stats = res?.stats || res?.data?.stats;
+    } catch (e) { Toast.error('Statistik konnte nicht geladen werden'); close(); return; }
+    if (!stats) { close(); return; }
+
+    const fmtEur = v => v > 0 ? v.toFixed(2).replace('.', ',') + ' €' : '—';
+    const topPostsHtml = (stats.top_posts || []).length
+        ? stats.top_posts.map(t => `<div style="padding:8px 10px;background:var(--bg-secondary);border-radius:6px;margin-bottom:6px;font-size:12px"><div style="display:flex;justify-content:space-between;gap:8px;margin-bottom:2px"><strong>Post #${t.post_id}</strong><span style="color:var(--success);font-weight:600">${t.clicks} Klicks</span></div><div style="color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${H.esc(t.preview || '')}</div></div>`).join('')
+        : '<div style="color:var(--text-muted);font-size:12px">Noch keine Klicks aus Posts</div>';
+    const topCmtsHtml = (stats.top_comments || []).length
+        ? stats.top_comments.map(t => `<div style="padding:8px 10px;background:var(--bg-secondary);border-radius:6px;margin-bottom:6px;font-size:12px"><div style="display:flex;justify-content:space-between;gap:8px;margin-bottom:2px"><strong>Kommentar #${t.comment_id}</strong><span style="color:var(--success);font-weight:600">${t.clicks} Klicks</span></div><div style="color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${H.esc(t.preview || '')}</div></div>`).join('')
+        : '<div style="color:var(--text-muted);font-size:12px">Noch keine Klicks aus KI-Empfehlungen</div>';
+
+    body.innerHTML = `
+        <div style="font-weight:600;font-size:14px;margin-bottom:14px;color:var(--text-muted)">${H.esc(stats.product_name)}</div>
+        <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-bottom:18px">
+            <div style="background:rgba(16,185,129,.08);padding:10px;border-radius:8px"><div style="font-size:22px;font-weight:700;color:#059669">${stats.clicks_total}</div><div class="text-xs text-muted">Klicks gesamt</div></div>
+            <div style="background:rgba(59,130,246,.08);padding:10px;border-radius:8px"><div style="font-size:22px;font-weight:700;color:#2563eb">${stats.clicks_7d}</div><div class="text-xs text-muted">Letzte 7 Tage</div></div>
+            <div style="background:rgba(245,158,11,.08);padding:10px;border-radius:8px"><div style="font-size:22px;font-weight:700;color:#d97706">${stats.conversions}</div><div class="text-xs text-muted">Sales (${stats.conversion_rate}%)</div></div>
+            <div style="background:rgba(139,92,246,.08);padding:10px;border-radius:8px"><div style="font-size:22px;font-weight:700;color:#7c3aed">${fmtEur(stats.commission_eur)}</div><div class="text-xs text-muted">Provision</div></div>
+        </div>
+
+        <div style="margin-bottom:18px">
+            <div style="font-size:13px;font-weight:600;margin-bottom:8px;display:flex;align-items:center;gap:6px">📈 Klicks letzte 30 Tage</div>
+            <div style="background:var(--bg-secondary);padding:10px;border-radius:8px">${buildSparklineSvg(stats.sparkline)}</div>
+        </div>
+
+        <div style="margin-bottom:14px">
+            <div style="font-size:13px;font-weight:600;margin-bottom:8px;display:flex;align-items:center;gap:6px">🏆 Top-Posts</div>
+            ${topPostsHtml}
+        </div>
+
+        <div style="margin-bottom:14px">
+            <div style="font-size:13px;font-weight:600;margin-bottom:8px;display:flex;align-items:center;gap:6px">💬 Top KI-Empfehlungen</div>
+            ${topCmtsHtml}
+        </div>
+
+        <div style="text-xs text-muted;font-size:11px;color:var(--text-muted);background:var(--bg-secondary);padding:8px 10px;border-radius:6px;margin-top:14px">
+            💡 Sales-Tracking erfolgt via DS24-IPN-Webhook (campaignkey). Kommt sobald der Hook aktiviert ist — Klicks werden bereits getrackt.
+        </div>
+
+        <div class="flex" style="margin-top:14px">
+            <button class="btn btn-secondary" id="ap-stats-close" style="width:100%">Schließen</button>
+        </div>
+    `;
+    document.getElementById('ap-stats-close').addEventListener('click', () => close());
 }
 
 function openAddModal() {
@@ -183,7 +271,7 @@ function openAddModal() {
             <div class="form-group">
                 <label class="form-label">🔥 Aktion endet am${optLbl}</label>
                 <input class="form-input" id="ap-valid-until" type="datetime-local">
-                <div class="text-xs text-muted" style="margin-top:4px">Wenn gesetzt: KI-Empfehlungen erhalten einen Live-Countdown bis zum Ablauf. Nach Ablauf erscheint &quot;Angebot nicht mehr verf&uuml;gbar&quot;.</div>
+                <div class="text-xs text-muted" style="margin-top:4px">Wenn gesetzt: KI-Empfehlungen erhalten einen Live-Countdown bis zum Ablauf.</div>
             </div>
 
             <div class="flex gap-2" style="margin-top:14px">
@@ -220,13 +308,9 @@ function openAddModal() {
             document.getElementById('ap-description').value = data.description || '';
             document.getElementById('ap-pitch').value = data.ai_pitch_hint || '';
 
-            // KI-Badge anzeigen wenn Enrichment erfolgreich
             const aiBadge = document.getElementById('ap-ai-badge');
-            if (data.ai_enriched && data.ai_pitch_hint) {
-                aiBadge.classList.remove('hidden');
-            } else {
-                aiBadge.classList.add('hidden');
-            }
+            if (data.ai_enriched && data.ai_pitch_hint) aiBadge.classList.remove('hidden');
+            else aiBadge.classList.add('hidden');
 
             const warning = res?.warning || res?.data?.warning;
             const already = res?.already_in_list || res?.data?.already_in_list;
@@ -294,7 +378,7 @@ async function openEditModal(id) {
         <div class="form-group">
             <label class="form-label">🔥 Aktion endet am${optLbl}</label>
             <input class="form-input" id="ape-valid-until" type="datetime-local" value="${toLocalInput(p.valid_until)}">
-            <div class="text-xs text-muted" style="margin-top:4px">Leer lassen = kein Countdown. Bei gesetztem Datum erhalten KI-Empfehlungen einen Live-Timer.</div>
+            <div class="text-xs text-muted" style="margin-top:4px">Leer lassen = kein Countdown.</div>
         </div>
         <div class="flex gap-2" style="margin-top:14px">
             <button class="btn btn-secondary" id="ape-cancel" style="flex:1">Abbrechen</button>
