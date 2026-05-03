@@ -142,7 +142,7 @@
             <p>glulando wird geladen...</p>
         </div>
     </div>
-    <script>window.__GLULANDO__ = { apiBase: '/api/v1', version: '4.3.0-lite', env: 'production', debug: false };</script>
+    <script>window.__GLULANDO__ = { apiBase: '/api/v1', version: '4.3.0-lite', env: 'production', debug: false, turnstileSiteKey: '<?php echo addslashes((string)(getenv("TURNSTILE_SITE_KEY") ?: "")); ?>' };</script>
     <script>
     (function(){
         fetch('/assets/js/scripts.json?_=' + Date.now())
