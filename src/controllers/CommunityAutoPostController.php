@@ -1,19 +1,22 @@
 <?php
 /**
- * glulando.de — Community AutoPost Controller v7.3 (LITE Phase 3.3)
+ * glulando.de — Community AutoPost Controller v7.4 (LITE Phase 3.4)
+ * v7.4: + Affiliate-Button statt Roh-Link.
+ *        KI darf KEINEN Affiliate-Link mehr in den Post-Text einbauen.
+ *        Stattdessen Output-Format: AFFILIATE_ID:123|BUTTON:Label
+ *        Frontend (community-affiliate-button.js) rendert farbigen CTA-Button
+ *        unter dem Post. Klick → /api/v1/affiliate/click/{id} → Track + Redirect.
+ *        Vorteile: Klick-Tracking, Conversion-Mapping via DS24-campaignkey,
+ *        saubere UX, Affiliate-ID nicht im DOM lesbar.
+ *        metadata.affiliate_button_label wird gespeichert (max. 30 Zeichen).
  * v7.3: + Affiliate-Empfehlungen aus product_catalog (category='affiliate').
  *        Toggle: autopost_allow_affiliate. KI bekommt Top-5 aktive Produkte
- *        mit ai_pitch_hint, Link, Preis. Bei valid_until in Zukunft → Block
- *        markiert "🔥 AKTION endet ..." → KI bevorzugt leicht.
- *        Parser: AFFILIATE_ID:123 (oder 0). Bei Empfehlung mit aktivem
- *        valid_until wird metadata.countdown_target/url/cta_expires
- *        automatisch gesetzt → community-countdown-post.js rendert Live-Timer.
- *        Speicherung: metadata.affiliate_product_id (kein linked_type-Risiko).
+ *        mit ai_pitch_hint, Preis. Bei valid_until in Zukunft → Block
+ *        markiert "AKTION endet ..." → KI bevorzugt leicht.
+ *        Auto-Countdown: bei Empfehlung mit valid_until werden
+ *        metadata.countdown_target/url/cta_expires gesetzt.
  * v7.2: + FORMAT-Regeln im Prompt: Hook + Absaetze + Frage am Ende
- *        → bessere Lesbarkeit fuer KI-Coach Posts (\n\n zwischen Absaetzen)
- * v7.1: + Polls (KI darf Umfragen erzeugen → metadata.poll)
- *        + Challenges aktiviert (forceTrackChallenge nach Insert)
- *        + Punkte statt Credits in KI-Prompt
+ * v7.1: + Polls + Challenges
  * v7.0: cronAutoPost() + Kurs/Produkt-Integration mit Links
  */
 
@@ -240,9 +243,11 @@ class CommunityAutoPostController
             $sys .= "\nSchreibe am ENDE: KURS_ID:123 (oder KURS_ID:0)";
         }
         if ($affiliateBlock) {
-            $sys .= "\n\nAFFILIATE-EMPFEHLUNG: Wenn ein Affiliate-Produkt PERFEKT zum Post-Thema passt, baue es natuerlich ein. Sei ehrlich — nicht jeder Post braucht eine Empfehlung. Bei Aktionen (\xF0\x9F\x94\xA5 AKTION endet ...) leicht bevorzugen, da Dringlichkeit konvertiert. Der Live-Countdown wird automatisch eingeblendet.";
-            $sys .= "\nBaue den EXAKTEN Affiliate-Link in den Text ein.";
-            $sys .= "\nAm ENDE schreiben: AFFILIATE_ID:123 (oder AFFILIATE_ID:0 wenn keine Empfehlung)";
+            $sys .= "\n\nAFFILIATE-EMPFEHLUNG: Wenn ein Affiliate-Produkt PERFEKT zum Post-Thema passt, erwaehne es natuerlich. Sei ehrlich — nicht jeder Post braucht eine Empfehlung. Bei Aktionen (\xF0\x9F\x94\xA5 AKTION endet ...) leicht bevorzugen.";
+            $sys .= "\nWICHTIG: Schreibe KEINEN Link in den Text! Der Klick-Button mit Link erscheint AUTOMATISCH unter dem Post. Erwaehne das Produkt nur namentlich (z.B. \"FunnelCockpit\" oder \"das Tool von Klick-Tipp\").";
+            $sys .= "\nAm ENDE schreiben: AFFILIATE_ID:123|BUTTON:KurzLabel";
+            $sys .= "\nLabel max. 22 Zeichen, klar und konkret. Beispiele: \"FunnelCockpit ansehen\", \"Mehr erfahren\", \"Jetzt testen\", \"Zum Angebot\".";
+            $sys .= "\nWenn keine Empfehlung passt: AFFILIATE_ID:0|BUTTON:0";
         }
         if ($allowPolls) {
             $sys .= "\n\nUMFRAGEN ERLAUBT: Du darfst gelegentlich (max. 1 von 4 Posts) eine Umfrage einbauen. Format am ENDE des Posts:\nPOLL:Frage hier?|Option 1|Option 2|Option 3";
@@ -262,14 +267,21 @@ class CommunityAutoPostController
             $text   = trim($result['content'] ?? '');
             if (!$text) return null;
 
-            $courseId = null; $affiliateId = null; $poll = null; $isChall = false;
+            $courseId = null; $affiliateId = null; $affiliateBtnLabel = null;
+            $poll = null; $isChall = false;
+
             if (preg_match('/KURS_ID:(\d+)/i', $text, $m)) {
                 $courseId = (int)$m[1] ?: null;
                 $text = trim(preg_replace('/\n?KURS_ID:\d+/i', '', $text));
             }
-            if (preg_match('/AFFILIATE_ID:(\d+)/i', $text, $m)) {
+            // v7.4: AFFILIATE_ID:123|BUTTON:Label  (BUTTON-Teil optional, fallback auf Produktname)
+            if (preg_match('/AFFILIATE_ID:(\d+)(?:\s*\|\s*BUTTON:\s*([^\r\n|]+))?/i', $text, $m)) {
                 $affiliateId = (int)$m[1] ?: null;
-                $text = trim(preg_replace('/\n?AFFILIATE_ID:\d+/i', '', $text));
+                if (!empty($m[2])) {
+                    $lbl = trim($m[2]);
+                    if ($lbl !== '' && $lbl !== '0') $affiliateBtnLabel = mb_substr($lbl, 0, 30);
+                }
+                $text = trim(preg_replace('/\n?AFFILIATE_ID:\d+(?:\s*\|\s*BUTTON:[^\r\n|]+)?/i', '', $text));
             }
             if (preg_match('/POLL:(.+)/i', $text, $m)) {
                 $raw = trim($m[1]);
@@ -285,7 +297,14 @@ class CommunityAutoPostController
                 $isChall = ((int)$m[1] === 1);
                 $text = trim(preg_replace('/\n?CHALLENGE:\d/i', '', $text));
             }
-            return ['content' => $text, 'course_id' => $courseId, 'affiliate_id' => $affiliateId, 'poll' => $poll, 'is_challenge' => $isChall];
+            return [
+                'content'                => $text,
+                'course_id'              => $courseId,
+                'affiliate_id'           => $affiliateId,
+                'affiliate_button_label' => $affiliateBtnLabel,
+                'poll'                   => $poll,
+                'is_challenge'           => $isChall,
+            ];
         } catch (\Throwable $e) {
             error_log("[AutoPost] AI Error wid={$wid}: " . $e->getMessage());
             return null;
@@ -338,13 +357,14 @@ class CommunityAutoPostController
     }
 
     /**
-     * v7.3: Liefert Top-5 aktive Affiliate-Produkte als KI-Prompt-Block.
+     * v7.4: Liefert Top-5 aktive Affiliate-Produkte als KI-Prompt-Block.
+     * KEIN Link mehr im Block — der Klick-Button kommt automatisch im Frontend.
      * Markiert Produkte mit aktivem valid_until als "AKTION" → KI bevorzugt leicht.
      */
     private function buildAffiliateBlock(int $wid): string
     {
         $rows = $this->db->query(
-            "SELECT id, name, ai_pitch_hint, affiliate_promo_url, price_eur, valid_until
+            "SELECT id, name, ai_pitch_hint, price_eur, valid_until
              FROM product_catalog
              WHERE webapp_id = ? AND category = 'affiliate' AND source = 'digistore24' AND active = 1
              ORDER BY priority DESC, RAND() LIMIT 5",
@@ -352,12 +372,11 @@ class CommunityAutoPostController
         );
         if (empty($rows)) return '';
         $now = time();
-        $lines = ['VERFUEGBARE AFFILIATE-PRODUKTE (empfiehl max. 1 pro Post — nur wenn perfekt zum Thema):'];
+        $lines = ['VERFUEGBARE AFFILIATE-PRODUKTE (max. 1 Empfehlung pro Post — nur wenn perfekt zum Thema):'];
         foreach ($rows as $r) {
             $price = (float)($r->price_eur ?? 0);
             $ps = $price > 0 ? ' (' . number_format($price, 0, ',', '.') . ' EUR)' : '';
             $line  = "- [ID:{$r->id}] \"{$r->name}\"{$ps}";
-            $line .= "\n  Link: " . ($r->affiliate_promo_url ?: '');
             if (!empty($r->ai_pitch_hint)) {
                 $line .= "\n  Wann empfehlen: " . mb_substr($r->ai_pitch_hint, 0, 200);
             }
@@ -382,7 +401,7 @@ class CommunityAutoPostController
         $metadata = ['type' => 'autopost'];
         if (!empty($result['poll'])) $metadata['poll'] = $result['poll'];
 
-        // v7.3: Auto-Countdown bei Affiliate-Empfehlung mit aktiver Aktion
+        // v7.4: Affiliate-Empfehlung mit Button-Label + optionalem Auto-Countdown
         if (!empty($result['affiliate_id'])) {
             $aff = $this->db->queryOne(
                 "SELECT name, valid_until, affiliate_promo_url FROM product_catalog
@@ -391,6 +410,9 @@ class CommunityAutoPostController
             );
             if ($aff) {
                 $metadata['affiliate_product_id'] = (int)$result['affiliate_id'];
+                if (!empty($result['affiliate_button_label'])) {
+                    $metadata['affiliate_button_label'] = $result['affiliate_button_label'];
+                }
                 if (!empty($aff->valid_until)) {
                     $endTs = strtotime($aff->valid_until);
                     if ($endTs && $endTs > time()) {
