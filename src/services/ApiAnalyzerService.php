@@ -1,8 +1,10 @@
 <?php
 /**
- * glulando.de — API Analyzer Service v1.3
- * v1.3 (FIX 27.04.2026): Auto-Retry bei 503/429/500 + Fallback auf gemini-2.5-flash-lite
- *                        bei Gemini-Overload (kein User-Reklick noetig).
+ * glulando.de — API Analyzer Service v2.0
+ * v2.0 (20260503): Komplett umgestellt auf AiService → automatisch Claude-priorisiert.
+ *                  Gemini nicht mehr hardcoded. DSGVO-konform.
+ *                  Bei Fehler liefert {success:false,error:...} statt Exception.
+ * v1.3: Auto-Retry bei Gemini-Overload (deprecated)
  * v1.2: gemini-2.0-flash deprecated -> gemini-2.5-flash
  * v1.1: Tenant-Sharing via IntegrationKeyHelper, bessere Errors
  * v1.0: Initial.
@@ -13,13 +15,9 @@
 namespace Glulando\Services;
 
 use Glulando\Core\Database;
-use Glulando\Helpers\IntegrationKeyHelper;
 
 class ApiAnalyzerService
 {
-    private const GEMINI_MODEL          = 'gemini-2.5-flash';
-    private const GEMINI_MODEL_FALLBACK = 'gemini-2.5-flash-lite';
-
     private Database $db;
 
     public function __construct()
@@ -72,13 +70,14 @@ class ApiAnalyzerService
         if (!empty($catalogFunctions)) {
             $catalogInfo = "\n\nBekannte Funktionen aus dem Katalog:\n";
             foreach ($catalogFunctions as $f) {
-                $catalogInfo .= "- {$f->name} ({$f->function_key}): {$f->description} — €{$f->cost_eur}/{$f->cost_unit} → {$f->credits_suggested} Credits\n";
+                $catalogInfo .= "- {$f->name} ({$f->function_key}): {$f->description}\n";
             }
         }
 
         $prompt = $this->buildAnalysisPrompt($providerName, $category, $description, $baseUrl, $docsUrl, $catalogInfo);
 
-        $result = $this->callGemini($prompt, $webappId);
+        // v2.0: Generischer LLM-Call via AiService → automatisch Claude-priorisiert
+        $result = $this->callLlm($prompt, $webappId);
 
         if (isset($result['__error'])) {
             return ['success' => false, 'error' => $result['__error']];
@@ -86,8 +85,8 @@ class ApiAnalyzerService
         if (!$result || !isset($result['tools']) || !is_array($result['tools'])) {
             return [
                 'success' => false,
-                'error' => 'KI-Antwort hatte unerwartetes Format. Bitte erneut versuchen.',
-                'raw' => $result,
+                'error'   => 'KI-Antwort hatte unerwartetes Format. Bitte erneut versuchen.',
+                'raw'     => $result,
             ];
         }
 
@@ -138,11 +137,11 @@ class ApiAnalyzerService
         }
 
         return [
-            'success'       => true,
-            'provider'      => $providerName,
-            'tools_count'   => count($savedTools),
-            'tools'         => $savedTools,
-            'agent_types'   => $agentTypes,
+            'success'        => true,
+            'provider'       => $providerName,
+            'tools_count'    => count($savedTools),
+            'tools'          => $savedTools,
+            'agent_types'    => $agentTypes,
             'prompt_preview' => $result['system_prompt_addition'] ?? '',
         ];
     }
@@ -150,7 +149,7 @@ class ApiAnalyzerService
     private function buildAnalysisPrompt(string $name, string $cat, string $desc, string $baseUrl, string $docsUrl, string $catalogInfo): string
     {
         return <<<PROMPT
-Du bist ein API-Integrations-Experte. Analysiere diesen API-Provider und erstelle Tool-Definitionen für KI-Agents.
+Du bist ein API-Integrations-Experte. Analysiere diesen API-Provider und erstelle Tool-Definitionen fuer KI-Agents.
 
 ## Provider-Informationen
 Name: {$name}
@@ -161,24 +160,24 @@ Docs URL: {$docsUrl}
 {$catalogInfo}
 
 ## Aufgabe
-Erstelle für jede sinnvolle Funktion dieses Providers:
+Erstelle fuer jede sinnvolle Funktion dieses Providers:
 1. Eine Tool-Definition im Anthropic Tool-Calling Schema
 2. Eine Trigger-Bedingung (wann soll der Agent dieses Tool nutzen)
 3. Eine System-Prompt Erweiterung
 4. Eine Credit-Empfehlung
 
-## Output-Format (NUR JSON, kein Markdown):
+## Output-Format (NUR JSON, kein Markdown, keine Erklaerung):
 {
   "tools": [
     {
       "tool_name": "provider_action_name",
       "description": "Kurze Beschreibung was das Tool macht",
-      "trigger_condition": "Nutze dieses Tool wenn der User nach X fragt oder Y benötigt",
+      "trigger_condition": "Nutze dieses Tool wenn der User nach X fragt oder Y benoetigt",
       "credits": 5,
-      "prompt_extension": "Du kannst mit {name} jetzt X erstellen. Biete dies proaktiv an.",
+      "prompt_extension": "Du kannst mit {$name} jetzt X erstellen. Biete dies proaktiv an.",
       "definition": {
         "name": "provider_action_name",
-        "description": "Beschreibung für den Agent",
+        "description": "Beschreibung fuer den Agent",
         "input_schema": {
           "type": "object",
           "properties": {
@@ -190,138 +189,66 @@ Erstelle für jede sinnvolle Funktion dieses Providers:
       }
     }
   ],
-  "system_prompt_addition": "Kompletter Absatz für den System-Prompt mit allen neuen Fähigkeiten."
+  "system_prompt_addition": "Kompletter Absatz fuer den System-Prompt mit allen neuen Faehigkeiten."
 }
 
 Wichtig:
 - Maximal 5 Tools pro Provider
-- Tool-Namen in snake_case, mit Provider-Prefix (z.B. heygen_create_avatar_video)
-- Credit-Empfehlungen basierend auf den API-Kosten (1 Credit ≈ €0.09)
+- Tool-Namen in snake_case, mit Provider-Prefix
 - Trigger-Bedingungen auf Deutsch
-- Sei realistisch — nur Funktionen die eine Standard-API wirklich bietet
+- Sei realistisch - nur Funktionen die eine Standard-API wirklich bietet
+- Antworte NUR mit gueltigem JSON, kein Markdown, keine Code-Blocks.
 PROMPT;
     }
 
     /**
-     * v1.3: Retry-Strategie bei Gemini-Overload (503/429/500).
-     *  Versuch 1: Primary (gemini-2.5-flash)
-     *  Versuch 2: Primary mit 1.5s Delay (gibt Google's Load-Balancer Zeit)
-     *  Versuch 3: Fallback (gemini-2.5-flash-lite — kleiner, oft weniger ueberlastet)
+     * v2.0: Generischer LLM-Call via AiService.
+     * Nutzt automatisch den DSGVO-priorisierten Provider-Stack:
+     * Claude Haiku 4.5 (Default) -> OpenAI GPT-4o-mini -> Gemini (nur falls Tenant-Key).
      */
-    private function callGemini(string $prompt, int $webappId): ?array
+    private function callLlm(string $prompt, int $webappId): array
     {
-        $apiKey = $this->getGeminiKey($webappId);
-        if (!$apiKey) {
-            return ['__error' => 'Kein Gemini API-Key verfuegbar. Bitte unter Integrationen einrichten oder Tenant-Sharing aktivieren.'];
+        try {
+            $ai = new AiService();
+
+            // Default-Model holen: ist standardmaessig claude-haiku-4-5 (siehe AiService v2.7)
+            $model = $ai->resolveModel($webappId, 'content');
+
+            $result = $ai->chat(
+                'Du bist ein API-Integrations-Experte. Antworte ausschliesslich mit gueltigem JSON.',
+                [['role' => 'user', 'content' => $prompt]],
+                $model,
+                $webappId,
+                0.3,   // niedrige Temperature fuer strukturierte JSON-Antworten
+                4000   // max_tokens
+            );
+
+            $text = trim($result['content'] ?? '');
+            if (empty($text)) {
+                return ['__error' => 'KI lieferte leere Antwort. Bitte erneut versuchen.'];
+            }
+
+            // Markdown-Code-Blocks entfernen falls vorhanden
+            $text = preg_replace('/^```(?:json)?\s*/i', '', $text);
+            $text = preg_replace('/\s*```$/', '', $text);
+            $text = trim($text);
+
+            $parsed = json_decode($text, true);
+            if (!$parsed) {
+                error_log('[ApiAnalyzer] JSON parse error: ' . substr($text, 0, 500));
+                return ['__error' => 'KI-Antwort war kein gueltiges JSON. Bitte erneut versuchen.'];
+            }
+
+            return $parsed;
+
+        } catch (\Throwable $e) {
+            error_log('[ApiAnalyzer] LLM call failed: ' . $e->getMessage());
+            $msg = $e->getMessage();
+            // User-freundliche Fehlermeldung
+            if (stripos($msg, 'Kein KI-API-Key') !== false) {
+                return ['__error' => 'Kein KI-Key konfiguriert. Bitte Anthropic, OpenAI oder Gemini einrichten.'];
+            }
+            return ['__error' => 'KI-Analyse fehlgeschlagen: ' . substr($msg, 0, 200)];
         }
-
-        $payload = [
-            'contents' => [['parts' => [['text' => $prompt]]]],
-            'generationConfig' => [
-                'temperature' => 0.3,
-                'maxOutputTokens' => 4000,
-                'responseMimeType' => 'application/json',
-            ],
-        ];
-
-        $attempts = [
-            ['model' => self::GEMINI_MODEL,          'delayUs' => 0],
-            ['model' => self::GEMINI_MODEL,          'delayUs' => 1500000],
-            ['model' => self::GEMINI_MODEL_FALLBACK, 'delayUs' => 1000000],
-        ];
-
-        $lastError = null;
-        foreach ($attempts as $att) {
-            if ($att['delayUs'] > 0) usleep($att['delayUs']);
-            $r = $this->geminiRequest($att['model'], $apiKey, $payload);
-            if (!isset($r['__retryable'])) return $r;
-            $lastError = $r['__error'] ?? 'Unbekannter Fehler';
-        }
-
-        return ['__error' => "Gemini ist gerade ueberlastet (3 Versuche fehlgeschlagen). Bitte in 1-2 Minuten erneut probieren. Letzter Fehler: {$lastError}"];
-    }
-
-    /**
-     * Einzelner Gemini-Request. Markiert temporaere Fehler mit __retryable=true.
-     */
-    private function geminiRequest(string $model, string $apiKey, array $payload): array
-    {
-        $url = "https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent?key={$apiKey}";
-
-        $ch = curl_init($url);
-        curl_setopt_array($ch, [
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_POST => true,
-            CURLOPT_TIMEOUT => 30,
-            CURLOPT_HTTPHEADER => ['Content-Type: application/json'],
-            CURLOPT_POSTFIELDS => json_encode($payload),
-        ]);
-        $response = curl_exec($ch);
-        $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        $curlErr = curl_error($ch);
-        curl_close($ch);
-
-        if ($curlErr) {
-            error_log("Gemini cURL error ({$model}): {$curlErr}");
-            return ['__error' => "Netzwerk-Fehler: {$curlErr}", '__retryable' => true];
-        }
-
-        // 503/429/500 = temporaer (Retry sinnvoll)
-        if (in_array($code, [500, 503, 429], true)) {
-            $errorMsg = $this->extractGeminiError($response);
-            error_log("Gemini overload ({$model}): HTTP {$code} — " . substr((string)$response, 0, 300));
-            return ['__error' => "Gemini HTTP {$code}: {$errorMsg}", '__retryable' => true];
-        }
-
-        if ($code !== 200) {
-            $errorMsg = $this->extractGeminiError($response);
-            error_log("Gemini API error ({$model}): HTTP {$code} — " . substr((string)$response, 0, 500));
-            return ['__error' => "Gemini HTTP {$code}: {$errorMsg}"];
-        }
-
-        $data = json_decode($response, true);
-        $text = $data['candidates'][0]['content']['parts'][0]['text'] ?? '';
-
-        if (empty($text)) {
-            $finishReason = $data['candidates'][0]['finishReason'] ?? 'unknown';
-            return ['__error' => "Gemini lieferte leere Antwort (finishReason: {$finishReason}). Vielleicht Quota erreicht?"];
-        }
-
-        $text = trim($text);
-        $text = preg_replace('/^```(?:json)?\s*/i', '', $text);
-        $text = preg_replace('/\s*```$/', '', $text);
-
-        $parsed = json_decode($text, true);
-        if (!$parsed) {
-            error_log("Gemini JSON parse error ({$model}): " . substr($text, 0, 500));
-            return ['__error' => 'Gemini-Antwort war kein gueltiges JSON. Bitte erneut versuchen.'];
-        }
-
-        return $parsed;
-    }
-
-    private function extractGeminiError(?string $response): string
-    {
-        if (!$response) return 'keine Antwort';
-        $data = json_decode($response, true);
-        return $data['error']['message']
-            ?? $data['error']['status']
-            ?? substr($response, 0, 200);
-    }
-
-    private function getGeminiKey(int $webappId): ?string
-    {
-        $key = IntegrationKeyHelper::getKeySafe('gemini', $webappId);
-        if ($key) return $key;
-
-        $legacy = $this->db->queryOne(
-            "SELECT gemini_api_key FROM webapp_api_configs WHERE webapp_id = ?",
-            [$webappId]
-        );
-        if ($legacy && !empty($legacy->gemini_api_key)) {
-            return $legacy->gemini_api_key;
-        }
-
-        return null;
     }
 }
