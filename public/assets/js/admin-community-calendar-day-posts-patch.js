@@ -1,15 +1,20 @@
 /**
- * admin-community-calendar-day-posts-patch.js v1.0
+ * admin-community-calendar-day-posts-patch.js v1.1
  * Behebt: Auf Mobile sind Posts ab Index 2 versteckt ("+N mehr") und unzugänglich.
- * Lösung: Tap auf "+N mehr" oder Tag mit Posts öffnet Bottom-Sheet mit
- *         Liste aller Posts inkl. ✏️ Bearbeiten und 🗑️ Löschen.
+ * Lösung: Tap auf "+N mehr" öffnet Bottom-Sheet mit allen Posts inkl. ✏️ + 🗑️.
  * Erweitert admin-community-calendar.js v3.2 + mobile-patch v4.0 (non-invasive).
+ *
+ * v1.1 Fixes:
+ *  - Renamed local `CSS` var to `SHEET_CSS` (vermied Shadowing von window.CSS → CSS.escape funktioniert jetzt)
+ *  - detectStatus nutzt getComputedStyle (deterministische rgb-Werte)
+ *  - Reload-Timeout 50ms → 300ms (verhindert Race-Condition mit API-Call)
+ *  - Instant DOM-Removal nach Delete für sofortiges Feedback
  */
 (function () {
 'use strict';
 if (document.getElementById('cal-day-posts-css-v1')) return;
 
-var CSS = ''
+var SHEET_CSS = ''
 + '#cal-day-sheet{position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:1000;display:none;align-items:flex-end;justify-content:center;backdrop-filter:blur(4px);-webkit-tap-highlight-color:transparent}'
 + '#cal-day-sheet.open{display:flex;animation:cdsFadeIn .15s}'
 + '#cal-day-sheet-inner{background:var(--bg-card,#fff);width:100%;max-width:520px;max-height:82dvh;border-radius:16px 16px 0 0;display:flex;flex-direction:column;box-shadow:0 -10px 40px rgba(0,0,0,.2);padding-bottom:env(safe-area-inset-bottom,0);animation:cdsSlideUp .2s ease-out;overflow:hidden}'
@@ -36,10 +41,10 @@ var CSS = ''
 + '.cal-more-indicator{cursor:pointer;-webkit-tap-highlight-color:transparent;transition:opacity .15s}'
 + '.cal-more-indicator:active{opacity:.5}';
 
-var s = document.createElement('style');
-s.id = 'cal-day-posts-css-v1';
-s.textContent = CSS;
-document.head.appendChild(s);
+var styleEl = document.createElement('style');
+styleEl.id = 'cal-day-posts-css-v1';
+styleEl.textContent = SHEET_CSS;
+document.head.appendChild(styleEl);
 
 var STATUS_COLORS = { scheduled:'#3b82f6', published:'#22c55e', draft:'#9ca3af', failed:'#ef4444' };
 var STATUS_LABELS = { scheduled:'Geplant', published:'Veröffentlicht', draft:'Entwurf', failed:'Fehler' };
@@ -58,10 +63,13 @@ function formatDateLabel(yyyymmdd){
 }
 
 function detectStatus(postEl){
-    var bl = (postEl.style.borderLeftColor || postEl.style.borderLeft || '').toLowerCase();
-    if (bl.indexOf('22c55e') !== -1 || bl.indexOf('34, 197') !== -1) return 'published';
-    if (bl.indexOf('9ca3af') !== -1 || bl.indexOf('156, 163') !== -1) return 'draft';
-    if (bl.indexOf('ef4444') !== -1 || bl.indexOf('239, 68') !== -1) return 'failed';
+    // v1.1: getComputedStyle liefert deterministische rgb()-Werte (auch bei var(--primary))
+    var bl = '';
+    try { bl = getComputedStyle(postEl).borderLeftColor.toLowerCase(); }
+    catch(_) { bl = (postEl.style.borderLeftColor || '').toLowerCase(); }
+    if (bl.indexOf('34, 197') !== -1)  return 'published';   // #22c55e
+    if (bl.indexOf('156, 163') !== -1) return 'draft';       // #9ca3af
+    if (bl.indexOf('239, 68') !== -1)  return 'failed';      // #ef4444
     return 'scheduled';
 }
 
@@ -136,9 +144,20 @@ function openSheet(dayEl){
     document.getElementById('cal-day-sheet').classList.add('open');
 }
 
+function findPostEl(postId){
+    // v1.1: window.CSS.escape (lokale CSS-Variable wurde umbenannt → kein Shadowing mehr)
+    var sel;
+    if (window.CSS && typeof window.CSS.escape === 'function') {
+        sel = '.cal-post[data-id="' + window.CSS.escape(postId) + '"]';
+    } else {
+        sel = '.cal-post[data-id="' + String(postId).replace(/"/g, '\\"') + '"]';
+    }
+    return document.querySelector(sel);
+}
+
 function triggerEdit(postId){
     closeSheet();
-    var post = document.querySelector('.cal-post[data-id="' + (window.CSS && CSS.escape ? CSS.escape(postId) : postId) + '"]');
+    var post = findPostEl(postId);
     if (!post) {
         if (window.Toast) window.Toast.error('Post nicht gefunden');
         return;
@@ -148,6 +167,15 @@ function triggerEdit(postId){
     try { ev = new MouseEvent('click', { bubbles:true, cancelable:true, view:window }); }
     catch(_) { ev = document.createEvent('MouseEvent'); ev.initEvent('click', true, true); }
     post.dispatchEvent(ev);
+}
+
+function reloadMonth(){
+    // Prev → Next-Trick: lädt aktuellen Monat frisch vom Server (300ms für API-Call)
+    var prev = document.getElementById('cal-prev'), next = document.getElementById('cal-next');
+    if (prev && next) {
+        prev.click();
+        setTimeout(function(){ next.click(); }, 300);
+    }
 }
 
 async function triggerDelete(postId){
@@ -173,10 +201,13 @@ async function triggerDelete(postId){
     }
     if (ok) {
         if (window.Toast) window.Toast.success('Gelöscht');
+        // v1.1: Instant DOM-Removal für sofortiges Feedback (Reload synct calData)
+        var postEl = findPostEl(postId);
+        if (postEl && postEl.parentNode) postEl.parentNode.removeChild(postEl);
+        var sheetItem = document.querySelector('.cds-item[data-post-id="' + String(postId).replace(/"/g,'\\"') + '"]');
+        if (sheetItem && sheetItem.parentNode) sheetItem.parentNode.removeChild(sheetItem);
         closeSheet();
-        // Monat neu laden via Prev+Next-Trick (state-erhaltend)
-        var prev = document.getElementById('cal-prev'), next = document.getElementById('cal-next');
-        if (prev && next) { prev.click(); setTimeout(function(){ next.click(); }, 50); }
+        reloadMonth();
     } else {
         if (window.Toast) window.Toast.error('Löschen fehlgeschlagen' + (errMsg ? ': ' + errMsg : ''));
     }
@@ -206,5 +237,5 @@ document.addEventListener('keydown', function(e){
     if (e.key === 'Escape') closeSheet();
 });
 
-console.log('[CalDayPosts] v1.0 geladen');
+console.log('[CalDayPosts] v1.1 geladen');
 })();
