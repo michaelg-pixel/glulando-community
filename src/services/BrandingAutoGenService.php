@@ -1,18 +1,13 @@
 <?php
 /**
  * glulando.de — BrandingAutoGenService v1.2
- * v1.2 03.05.2026: Logo-Generation komplett entfernt (fal.ai unzuverlaessig).
- *      Service generiert jetzt NUR Farben + Slogan via AiService.
- *      Logo-Upload bleibt manuell durch Admin.
- *      Gewinn: keine externen Bild-API-Abhaengigkeiten, kein Download, kein Storage.
- * v1.1: + Lokaler Download des fal.ai-Logos, size:square, logo_error.
+ * v1.2 03.05.2026: Multi-Provider Logo-Chain.
+ *      Reihenfolge: fal.ai (Flux) -> OpenAI (DALL-E 3) -> Gemini (Nano-Banana) -> Default-PNG.
+ *      Erster Provider der erfolgreich liefert gewinnt; Errors aller fehlgeschlagenen
+ *      Provider werden in logo_error aggregiert.
+ *      Hinweis: Claude generiert KEINE Pixel-Bilder (nur Text/SVG). Daher nicht in Chain.
+ * v1.1: + Lokaler Download, size:square, logo_error im Response.
  * v1.0: Initial.
- *
- * Aufruf:
- *   $svc = new BrandingAutoGenService($webappId);
- *   $result = $svc->generate('Fitness', 'Anna Coaching');
- *
- * Defensive: Bei AI-Fehler fallback auf Default-Branding (kein Crash).
  */
 
 namespace Glulando\Services;
@@ -30,26 +25,27 @@ class BrandingAutoGenService
         $this->webappId = $webappId;
     }
 
-    /**
-     * Hauptmethode. Liefert Farben + Slogan.
-     * @return array{success:bool, primary_color:string, secondary_color:string, accent_color:string, slogan:string}
-     */
     public function generate(string $niche, string $communityName = ''): array
     {
         $niche = trim($niche);
         if ($niche === '') $niche = 'Online-Business';
 
         $text = $this->generateTextAssets($niche, $communityName);
+        $logo = $this->generateLogo($niche, $text['primary_color']);
 
         $this->saveToWebapp(
             $text['primary_color'],
             $text['secondary_color'],
             $text['accent_color'],
-            $text['slogan']
+            $text['slogan'],
+            $logo['url']
         );
 
         return [
             'success'         => true,
+            'logo_url'        => $logo['url'],
+            'logo_error'      => $logo['error'],
+            'logo_provider'   => $logo['provider'],
             'primary_color'   => $text['primary_color'],
             'secondary_color' => $text['secondary_color'],
             'accent_color'    => $text['accent_color'],
@@ -61,7 +57,6 @@ class BrandingAutoGenService
     {
         $systemPrompt = 'Du bist Branding-Experte fuer Online-Communities im DACH-Raum. '
             . 'Antworte AUSSCHLIESSLICH mit valid JSON. Kein Markdown, keine Erklaerung.';
-
         $namePart = $communityName !== '' ? "Community-Name: {$communityName}\n" : '';
         $userPrompt = "Erstelle Branding fuer Online-Community in der Nische: {$niche}.\n"
             . $namePart
@@ -72,40 +67,28 @@ class BrandingAutoGenService
             . "  \"secondary_color\": \"#RRGGBB\",\n"
             . "  \"accent_color\": \"#RRGGBB\"\n"
             . "}\n"
-            . 'Farben: harmonisch, modern, zur Nische passend, gut lesbar auf weissem Hintergrund.';
+            . 'Farben: harmonisch, modern, zur Nische passend.';
 
         try {
             $ai = new AiService();
             $model = $ai->resolveModel($this->webappId, 'coaching');
-            $result = $ai->chat(
-                $systemPrompt,
-                [['role' => 'user', 'content' => $userPrompt]],
-                $model,
-                $this->webappId,
-                0.7,
-                500
-            );
+            $result = $ai->chat($systemPrompt, [['role' => 'user', 'content' => $userPrompt]], $model, $this->webappId, 0.7, 500);
             $content = $result['content'] ?? '';
             if (preg_match('/\{[\s\S]*\}/', $content, $m)) {
                 $json = json_decode($m[0], true);
-                if (is_array($json) && $this->validateAssets($json)) {
-                    return $json;
-                }
+                if (is_array($json) && $this->validateAssets($json)) return $json;
             }
             error_log("[BrandingAutoGen] Invalid AI-JSON: " . substr($content, 0, 200));
         } catch (\Throwable $e) {
-            error_log("[BrandingAutoGen] AI-Fehler: " . $e->getMessage());
+            error_log("[BrandingAutoGen] Text-AI: " . $e->getMessage());
         }
-
         return $this->getFallbackBranding($niche);
     }
 
     private function validateAssets(array $json): bool
     {
         foreach (['primary_color', 'secondary_color', 'accent_color'] as $k) {
-            if (empty($json[$k]) || !preg_match('/^#[0-9A-Fa-f]{6}$/', $json[$k])) {
-                return false;
-            }
+            if (empty($json[$k]) || !preg_match('/^#[0-9A-Fa-f]{6}$/', $json[$k])) return false;
         }
         $slogan = trim($json['slogan'] ?? '');
         return $slogan !== '' && mb_strlen($slogan) <= 200;
@@ -121,17 +104,167 @@ class BrandingAutoGenService
         ];
     }
 
-    /** v1.2: logo_url wird NICHT mehr ueberschrieben (manuell durch Admin). */
-    private function saveToWebapp(string $primary, string $secondary, string $accent, string $slogan): void
+    /** Multi-Provider Chain: fal -> OpenAI -> Gemini -> Default */
+    private function generateLogo(string $niche, string $primaryColor): array
+    {
+        $prompt = "Modern minimalist logo icon for online community in niche: {$niche}. "
+            . "Use {$primaryColor} as dominant color. Clean geometric symbol only, "
+            . "NO text, NO letters, NO words. Centered, high contrast, "
+            . "suitable for circular avatar. White or transparent background.";
+
+        $errors = [];
+        foreach ([
+            ['fal',    fn() => $this->tryFalLogo($prompt)],
+            ['openai', fn() => $this->tryOpenAiLogo($prompt)],
+            ['gemini', fn() => $this->tryGeminiLogo($prompt)],
+        ] as [$name, $fn]) {
+            $r = $fn();
+            if (!empty($r['url'])) {
+                return ['url' => $r['url'], 'error' => null, 'provider' => $name];
+            }
+            if (!empty($r['error'])) {
+                $errors[] = "{$name}: {$r['error']}";
+                error_log("[BrandingAutoGen] Logo {$name} failed: {$r['error']}");
+            }
+        }
+        return [
+            'url'      => '/assets/img/default-logo.png',
+            'error'    => implode(' | ', $errors) ?: 'alle Provider fehlgeschlagen',
+            'provider' => 'default',
+        ];
+    }
+
+    private function tryFalLogo(string $prompt): array
+    {
+        try {
+            $key = IntegrationKeyHelper::getKeySafe('fal', $this->webappId);
+            if (empty($key)) return ['url' => null, 'error' => 'kein Key'];
+            $fal = new FalAiService($key, 30);
+            $res = $fal->generateImage($prompt, [
+                'model' => 'fal-ai/flux/schnell',
+                'size'  => 'square',
+                'count' => 1,
+            ]);
+            if (empty($res['success'])) return ['url' => null, 'error' => $res['error'] ?? 'unknown'];
+            $remote = $res['data']['images'][0]['url'] ?? '';
+            if (empty($remote)) return ['url' => null, 'error' => 'kein Bild'];
+            $local = $this->downloadImage($remote);
+            return $local ? ['url' => $local, 'error' => null] : ['url' => null, 'error' => 'Download'];
+        } catch (\Throwable $e) {
+            return ['url' => null, 'error' => $e->getMessage()];
+        }
+    }
+
+    private function tryOpenAiLogo(string $prompt): array
+    {
+        try {
+            $key = IntegrationKeyHelper::getKeySafe('openai', $this->webappId);
+            if (empty($key)) return ['url' => null, 'error' => 'kein Key'];
+            $body = $this->curlPost('https://api.openai.com/v1/images/generations', [
+                'model'           => 'dall-e-3',
+                'prompt'          => $prompt,
+                'n'               => 1,
+                'size'            => '1024x1024',
+                'response_format' => 'url',
+                'quality'         => 'standard',
+            ], [
+                'Authorization: Bearer ' . $key,
+                'Content-Type: application/json',
+            ], 90);
+            $data = json_decode($body, true) ?: [];
+            $remote = $data['data'][0]['url'] ?? '';
+            if (empty($remote)) return ['url' => null, 'error' => $data['error']['message'] ?? 'kein Bild'];
+            $local = $this->downloadImage($remote);
+            return $local ? ['url' => $local, 'error' => null] : ['url' => null, 'error' => 'Download'];
+        } catch (\Throwable $e) {
+            return ['url' => null, 'error' => $e->getMessage()];
+        }
+    }
+
+    private function tryGeminiLogo(string $prompt): array
+    {
+        try {
+            $key = IntegrationKeyHelper::getKeySafe('gemini', $this->webappId);
+            if (empty($key)) return ['url' => null, 'error' => 'kein Key'];
+            // Gemini 2.5 Flash Image (Nano Banana) - generative Bildausgabe
+            $url = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image:generateContent?key=' . $key;
+            $body = $this->curlPost($url, [
+                'contents' => [['parts' => [['text' => 'Generate an image: ' . $prompt]]]],
+            ], ['Content-Type: application/json'], 60);
+            $data = json_decode($body, true) ?: [];
+            $b64 = '';
+            foreach (($data['candidates'][0]['content']['parts'] ?? []) as $part) {
+                $b64 = $part['inline_data']['data'] ?? $part['inlineData']['data'] ?? '';
+                if ($b64) break;
+            }
+            if (empty($b64)) return ['url' => null, 'error' => $data['error']['message'] ?? 'kein Bild'];
+            $local = $this->saveBase64Image($b64);
+            return $local ? ['url' => $local, 'error' => null] : ['url' => null, 'error' => 'Save'];
+        } catch (\Throwable $e) {
+            return ['url' => null, 'error' => $e->getMessage()];
+        }
+    }
+
+    private function downloadImage(string $url): ?string
+    {
+        try {
+            $dir = "/home/glulando/htdocs/glulando.de/public/uploads/{$this->webappId}/branding";
+            if (!is_dir($dir)) @mkdir($dir, 0755, true);
+            $file = 'logo_' . time() . '_' . bin2hex(random_bytes(4)) . '.jpg';
+            $local = "{$dir}/{$file}";
+            $ch = curl_init($url);
+            curl_setopt_array($ch, [
+                CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 20,
+                CURLOPT_FOLLOWLOCATION => true, CURLOPT_SSL_VERIFYPEER => true,
+            ]);
+            $data = curl_exec($ch);
+            $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            curl_close($ch);
+            if ($code !== 200 || empty($data) || strlen($data) < 500) return null;
+            file_put_contents($local, $data);
+            return "/uploads/{$this->webappId}/branding/{$file}";
+        } catch (\Throwable $e) {
+            return null;
+        }
+    }
+
+    private function saveBase64Image(string $base64): ?string
+    {
+        try {
+            $dir = "/home/glulando/htdocs/glulando.de/public/uploads/{$this->webappId}/branding";
+            if (!is_dir($dir)) @mkdir($dir, 0755, true);
+            $file = 'logo_' . time() . '_' . bin2hex(random_bytes(4)) . '.png';
+            $local = "{$dir}/{$file}";
+            $data = base64_decode($base64);
+            if (empty($data) || strlen($data) < 500) return null;
+            file_put_contents($local, $data);
+            return "/uploads/{$this->webappId}/branding/{$file}";
+        } catch (\Throwable $e) {
+            return null;
+        }
+    }
+
+    private function curlPost(string $url, array $payload, array $headers, int $timeout = 60): string
+    {
+        $ch = curl_init($url);
+        curl_setopt_array($ch, [
+            CURLOPT_POST => true,
+            CURLOPT_POSTFIELDS => json_encode($payload, JSON_UNESCAPED_UNICODE),
+            CURLOPT_HTTPHEADER => $headers,
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT => $timeout,
+            CURLOPT_CONNECTTIMEOUT => 10,
+        ]);
+        $body = curl_exec($ch);
+        curl_close($ch);
+        return is_string($body) ? $body : '';
+    }
+
+    private function saveToWebapp(string $primary, string $secondary, string $accent, string $slogan, string $logoUrl): void
     {
         $this->db->query(
-            "UPDATE webapps SET
-                primary_color   = ?,
-                secondary_color = ?,
-                accent_color    = ?,
-                welcome_message = ?
-             WHERE id = ?",
-            [$primary, $secondary, $accent, $slogan, $this->webappId]
+            "UPDATE webapps SET primary_color = ?, secondary_color = ?, accent_color = ?, welcome_message = ?, logo_url = ? WHERE id = ?",
+            [$primary, $secondary, $accent, $slogan, $logoUrl, $this->webappId]
         );
     }
 }
