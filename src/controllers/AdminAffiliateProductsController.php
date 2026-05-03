@@ -1,22 +1,21 @@
 <?php
 /**
- * glulando.de — Admin Affiliate Products Controller v1.3 (LITE Phase 3.3)
- * v1.3: + valid_until Support (Aktions-Endzeitpunkt fuer Live-Countdown bei
- *       KI-Empfehlungen und AutoPosts). Optionales Feld, NULL = kein Countdown.
- *       SELECT/INSERT/UPDATE entsprechend erweitert.
- * v1.2: getTenantDs24Id() Fallback-Kette: tenants.ds24_affiliate_id
- *       -> webapp_api_configs.digistore_vendor_id (DS24-API hinterlegt)
- *       -> users.referral_digistore_id (Owner-User)
- *       Verhindert "Keine DS24-Affiliate-ID hinterlegt"-Fehler wenn die ID
- *       aus historischen Gruenden nur in der Integrations-Tabelle steht.
+ * glulando.de — Admin Affiliate Products Controller v1.4 (LITE Phase 3.5)
+ * v1.4: + featured_until Support. Wenn Admin ein Produkt "diese Woche pusht",
+ *       wird featured_until gesetzt. CommunityAutoPostController bevorzugt
+ *       das Produkt dann massiv in den AutoPost-Empfehlungen.
+ *       SELECT/UPDATE entsprechend erweitert. CREATE laesst es bewusst aus —
+ *       Featured wird nachtraeglich per Edit gesetzt (kein Default beim Anlegen).
+ * v1.3: + valid_until Support (Aktions-Endzeitpunkt fuer Live-Countdown)
+ * v1.2: getTenantDs24Id() Fallback-Kette
  * v1.1: + AffiliateAiEnricher
  * v1.0: REST-CRUD + Promolink-Auto-Fetch
  *
  * Endpoints:
- *   POST   /preview     Promolink → Live-Preview (OG-Fetch + KI-Anreicherung)
+ *   POST   /preview     Promolink → Live-Preview
  *   GET    /            Liste
  *   POST   /            Speichern
- *   PATCH  /{id}        Update
+ *   PATCH  /{id}        Update (inkl. featured_until)
  *   DELETE /{id}        Loeschen
  */
 
@@ -94,7 +93,7 @@ class AdminAffiliateProductsController
         $rows = $this->db->query(
             "SELECT id, name, description, image_url, price_eur, commission_percent,
                     affiliate_promo_url, ai_pitch_hint, priority, active, ref_digistore_product_id,
-                    valid_until, created_at
+                    valid_until, featured_until, created_at
              FROM product_catalog
              WHERE webapp_id = ? AND source = 'digistore24' AND category = 'affiliate'
              ORDER BY active DESC, priority DESC, created_at DESC",
@@ -161,7 +160,8 @@ class AdminAffiliateProductsController
         if (!$row) Response::error('Produkt nicht gefunden', 404);
 
         $input = $this->getJsonInput();
-        $allowed = ['ai_pitch_hint','priority','active','commission_percent','valid_until'];
+        // v1.4: + featured_until
+        $allowed = ['ai_pitch_hint','priority','active','commission_percent','valid_until','featured_until'];
         $set = []; $vals = [];
         foreach ($allowed as $k) {
             if (!array_key_exists($k, $input)) continue;
@@ -170,7 +170,7 @@ class AdminAffiliateProductsController
             if ($k === 'active') $v = (int)(bool)$v;
             if ($k === 'priority') $v = max(0, min(10, (int)$v));
             if ($k === 'commission_percent') $v = (float)$v;
-            if ($k === 'valid_until') $v = $this->parseValidUntil($v);
+            if ($k === 'valid_until' || $k === 'featured_until') $v = $this->parseValidUntil($v);
             $vals[] = $v;
         }
         if (!$set) Response::error('Keine Aenderungen', 422);
@@ -194,8 +194,8 @@ class AdminAffiliateProductsController
     /**
      * Liefert die DS24-Affiliate-ID des aktuellen Tenants.
      * Fallback-Kette (v1.2):
-     *   1. tenants.ds24_affiliate_id (primaer, vom Admin via /admin/referral-Setup-Card gepflegt)
-     *   2. webapp_api_configs.digistore_vendor_id (DS24-API-Integration unter Settings/Payment)
+     *   1. tenants.ds24_affiliate_id (primaer)
+     *   2. webapp_api_configs.digistore_vendor_id
      *   3. users.referral_digistore_id des Tenant-Owners
      */
     private function getTenantDs24Id(): ?string
@@ -203,7 +203,6 @@ class AdminAffiliateProductsController
         $wid = (int)($GLOBALS['webapp_id'] ?? 0);
         if ($wid <= 0) return null;
 
-        // 1) Primaer: tenants.ds24_affiliate_id
         $row = $this->db->queryOne(
             'SELECT t.ds24_affiliate_id, t.owner_user_id
              FROM webapps w JOIN tenants t ON t.id = w.tenant_id
@@ -213,7 +212,6 @@ class AdminAffiliateProductsController
         $id = $row ? trim((string)($row->ds24_affiliate_id ?? '')) : '';
         if ($id !== '') return $id;
 
-        // 2) Fallback: webapp_api_configs.digistore_vendor_id
         $cfg = $this->db->queryOne(
             'SELECT digistore_vendor_id FROM webapp_api_configs WHERE webapp_id = ?',
             [$wid]
@@ -221,7 +219,6 @@ class AdminAffiliateProductsController
         $vid = $cfg ? trim((string)($cfg->digistore_vendor_id ?? '')) : '';
         if ($vid !== '') return $vid;
 
-        // 3) Fallback: Owner-User referral_digistore_id
         $ownerId = (int)($row->owner_user_id ?? 0);
         if ($ownerId > 0) {
             $u = $this->db->queryOne(
@@ -236,7 +233,7 @@ class AdminAffiliateProductsController
     }
 
     /**
-     * Parst valid_until-Input (datetime-local-String, ISO oder leer).
+     * Parst valid_until/featured_until-Input (datetime-local, ISO oder leer).
      * Rueckgabe: 'Y-m-d H:i:s' oder NULL.
      */
     private function parseValidUntil($raw): ?string
