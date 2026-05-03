@@ -1,10 +1,9 @@
 /**
- * glulando — AI Transparency Labels v1.3.1
+ * glulando — AI Transparency Labels v1.4
+ * v1.4:   BUGFIX Auth — window.API.get() statt fetch (sonst 401 → keine aiPostIds → keine Badges)
+ *         Posts mit is_ai_generated=1 unter Admin-UID bekamen kein Badge.
  * v1.3.1: FIX — Comment-Lookup nutzt jetzt data-cid (Standard im Feed) UND data-comment-id (Fallback)
- *               Vorher matched Comments mit is_ai_reply=1 nicht — community-helpers.js setzt data-cid
  * v1.3:   + aiPostIds/aiCommentIds Check fuer KI-Inhalte unter Admin-UID
- *         (nicht nur Fake-Members >= 900000, sondern auch is_ai_generated=1)
- *         EU AI Act Art. 50 Compliance
  * v1.2:   + .wa-sender Selektor + robustere Kommentar-Erkennung
  * v1.1:   + .wfc-name Selektor (WA Card Feed)
  */
@@ -36,9 +35,9 @@
     }
 
     const NAME_SELECTORS = [
+        '.cf-card-author',
         '.wa-sender',
         '.wfc-name',
-        '.cf-card-author',
         '.sp-msg-name',
         '.post-author-name'
     ];
@@ -51,15 +50,16 @@
         return null;
     }
 
-    async function fetchAiIds() {
+    async function fetchAiIds(force) {
         const now = Date.now();
-        if (now - _lastFetch < REFRESH_MS && _lastFetch > 0) return;
+        if (!force && now - _lastFetch < REFRESH_MS && _lastFetch > 0) return;
         _lastFetch = now;
         try {
-            const r = await fetch('/api/v1/community/ai-labels', { credentials: 'same-origin' });
-            if (!r.ok) return;
-            const d = await r.json();
-            const data = d?.data || d;
+            // BUGFIX v1.4: window.API.get() liefert Bearer-Token-Auth automatisch
+            if (!window.API || typeof window.API.get !== 'function') return;
+            const d = await window.API.get('/community/ai-labels');
+            if (!d) return;
+            const data = d.data || d;
             if (data?.aiPostIds) _aiPostIds = new Set(data.aiPostIds);
             if (data?.aiCommentIds) _aiCommentIds = new Set(data.aiCommentIds);
         } catch (e) { /* silent — fallback auf UID-Threshold */ }
@@ -83,7 +83,6 @@
     }
 
     // === Kommentare labeln ===
-    // v1.3.1: data-cid (Standard im Feed) UND data-comment-id (Fallback)
     function labelComments() {
         document.querySelectorAll('.comment-node[data-author-id]').forEach(el => {
             if (el.hasAttribute(ATTR)) return;
@@ -173,5 +172,5 @@
         labelGc();
     }, 1500);
 
-    setInterval(fetchAiIds, REFRESH_MS);
+    setInterval(() => fetchAiIds(true), REFRESH_MS);
 })();
