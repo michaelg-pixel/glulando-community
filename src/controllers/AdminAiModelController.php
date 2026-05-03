@@ -1,6 +1,10 @@
 <?php
 /**
- * AdminAiModelController v1.0
+ * AdminAiModelController v1.1
+ * v1.1: Default-Fallback auf claude-haiku-4-5-20251001 (DSGVO-konform)
+ *       statt gemini-2.5-flash-lite (Free-Tier nicht DSGVO-konform).
+ *       Provider-Reihenfolge: Anthropic vor Gemini.
+ *       DeepSeek/Mistral/Groq aus Labels entfernt (Provider deaktiviert).
  * Listet verfuegbare KI-Models basierend auf konfigurierten Provider-Keys.
  * GET /api/v1/admin/ai-models
  */
@@ -34,23 +38,22 @@ class AdminAiModelController
             $grouped[$p][] = $m;
         }
 
-        // Provider-Labels + Emojis
+        // v1.1: Provider-Labels — Anthropic zuerst (Default), dann OpenAI, dann Gemini
         $providerLabels = [
-            'gemini'    => ['name' => 'Google Gemini',    'emoji' => '🟢'],
-            'openai'    => ['name' => 'OpenAI',           'emoji' => '🟣'],
             'anthropic' => ['name' => 'Anthropic Claude', 'emoji' => '🟠'],
-            'deepseek'  => ['name' => 'DeepSeek',         'emoji' => '🔮'],
-            'mistral'   => ['name' => 'Mistral AI',       'emoji' => '🔵'],
-            'groq'      => ['name' => 'Groq',             'emoji' => '⚡'],
+            'openai'    => ['name' => 'OpenAI',           'emoji' => '🟣'],
+            'gemini'    => ['name' => 'Google Gemini',    'emoji' => '🟢'],
         ];
 
+        $defaultModel = 'claude-haiku-4-5-20251001';
+
         Response::success([
-            'models'          => $models,
-            'grouped'         => $grouped,
-            'provider_labels' => $providerLabels,
-            'current_coaching' => AiService::migrateModelString($settings->model_coaching ?? 'gemini-2.5-flash-lite'),
-            'current_content'  => AiService::migrateModelString($settings->model_content ?? 'gemini-2.5-flash-lite'),
-            'has_any_key'     => !empty($models),
+            'models'           => $models,
+            'grouped'          => $grouped,
+            'provider_labels'  => $providerLabels,
+            'current_coaching' => AiService::migrateModelString($settings->model_coaching ?? $defaultModel),
+            'current_content'  => AiService::migrateModelString($settings->model_content ?? $defaultModel),
+            'has_any_key'      => !empty($models),
         ]);
     }
 }
