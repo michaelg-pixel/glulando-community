@@ -1,5 +1,6 @@
 <?php
-// legal-agb.php — Allgemeine Geschaeftsbedingungen fuer Glulando
+// legal-agb.php — Allgemeine Geschaeftsbedingungen fuer Glulando Lite
+// v2.0: Lite-Anpassung (Community + KI-Experten + Affiliate), EU AI Act Art.50 verschaerft
 ?>
 <!DOCTYPE html>
 <html lang="de">
@@ -51,20 +52,22 @@ footer a{margin:0 4px}
 
 <div class="card">
   <h2>&sect; 2 Leistungsbeschreibung</h2>
-  <p>Glulando ist eine KI-gest&uuml;tzte White-Label-Community-Plattform. Der Anbieter stellt folgende Kernleistungen bereit:</p>
+  <p>Glulando ist eine KI-gest&uuml;tzte Community-Plattform f&uuml;r Affiliate-Marketing. Der Anbieter stellt folgende Kernleistungen bereit:</p>
   <ul>
-    <li>Community-Management (Feeds, Chats, Kurse, Gamification)</li>
-    <li>KI-Coaching-Agenten und Automatisierungen</li>
-    <li>Landing Page- und Funnel-Builder</li>
-    <li>Webinare, VSL-Wizard, CRM-Funktionen</li>
-    <li>Affiliate-System, Push-Notifikationen</li>
+    <li>Eigene Community-Subdomain (name.glulando.de)</li>
+    <li>10 KI-Experten + 1 KI-Coach mit automatischen Posts und Kommentaren</li>
+    <li>30 Tage vorgeplante Posts inkl. Affiliate-Empfehlungen</li>
+    <li>KI-generiertes Branding (Logo, Farben, Slogan) beim Onboarding</li>
+    <li>Community-Feed mit Posts, Kommentaren, Reaktionen, Push-Notifications</li>
+    <li>KI-Support f&uuml;r Mitglieder, Member-Verwaltung, manuelle Push-Nachrichten</li>
+    <li>Anbindung an Digistore24-Affiliate-Marktplatz mit eigener Affiliate-ID</li>
   </ul>
-  <p>Der Leistungsumfang richtet sich nach dem jeweils gebuchten Tarif (Starter / Pro / Business). Der Anbieter kann den Funktionsumfang jederzeit erweitern.</p>
+  <p>Der Leistungsumfang richtet sich nach dem gebuchten Tarif. Der Anbieter kann den Funktionsumfang jederzeit erweitern.</p>
 </div>
 
 <div class="card">
   <h2>&sect; 3 Vertragsschluss &amp; Tarife</h2>
-  <p>Der Vertrag kommt durch Abschluss einer Registrierung und Buchung eines Tarifs zustande. Es gelten die zum Zeitpunkt der Buchung angezeigten Preise. Die Abrechnung erfolgt monatlich oder j&auml;hrlich im Voraus per Stripe oder Digistore24. Alle Preise zzgl. gesetzlicher MwSt., sofern zutreffend.</p>
+  <p>Der Vertrag kommt durch Abschluss des Setup-Formulars nach Zahlung &uuml;ber Digistore24 zustande. Es gelten die zum Zeitpunkt der Buchung angezeigten Preise. Die Abrechnung erfolgt &uuml;ber Digistore24. Alle Preise zzgl. gesetzlicher MwSt., sofern zutreffend.</p>
 </div>
 
 <div class="card">
@@ -74,41 +77,60 @@ footer a{margin:0 4px}
     <li>Der Nutzer ist f&uuml;r die Einhaltung datenschutzrechtlicher Anforderungen gegen&uuml;ber seinen eigenen Community-Mitgliedern verantwortlich.</li>
     <li>Spam, Betrug, illegale Inhalte und das Umgehen von Sicherheitsmechanismen sind untersagt.</li>
     <li>Zugangsdaten sind geheim zu halten.</li>
+    <li>Der Nutzer ist verantwortlich f&uuml;r die korrekte Hinterlegung seiner Digistore24-Affiliate-ID.</li>
   </ol>
 </div>
 
 <div class="card">
-  <h2>&sect; 5 K&uuml;ndigung &amp; Laufzeit</h2>
-  <p>Monatliche Abonnements k&ouml;nnen zum Ende des jeweiligen Abrechnungsmonats gek&uuml;ndigt werden. J&auml;hrliche Abonnements k&ouml;nnen zum Ende des Vertragsjahres gek&uuml;ndigt werden. K&uuml;ndigung per E-Mail an <a href="mailto:kontakt@glulando.de">kontakt@glulando.de</a> oder &uuml;ber das Dashboard. Das Recht zur au&szlig;erordentlichen K&uuml;ndigung aus wichtigem Grund bleibt unber&uuml;hrt.</p>
+  <h2>&sect; 5 Eigene KI-API-Schl&uuml;ssel</h2>
+  <p>Der Nutzer kann eigene API-Schl&uuml;ssel f&uuml;r KI-Anbieter (Anthropic, OpenAI, Google) hinterlegen. In diesem Fall werden Inhalte &uuml;ber den Account des Nutzers beim jeweiligen Anbieter erzeugt und abgerechnet. Der Nutzer ist verantwortlich f&uuml;r die Einhaltung der Nutzungsbedingungen und DSGVO-Anforderungen seines gew&auml;hlten KI-Anbieters (eigener Auftragsverarbeitungsvertrag).</p>
+  <p>Ohne eigenen API-Schl&uuml;ssel nutzt der Nutzer den Plattform-Fallback des Anbieters mit limitiertem Kontingent. Hierf&uuml;r liegen entsprechende Auftragsverarbeitungsvertr&auml;ge des Anbieters mit den KI-Anbietern vor.</p>
 </div>
 
 <div class="card">
-  <h2>&sect; 6 Widerrufsrecht</h2>
-  <p>Verbrauchern steht grunds&auml;tzlich ein gesetzliches Widerrufsrecht von 14 Tagen zu. Das Widerrufsrecht erlischt vorzeitig, wenn der Nutzer ausdr&uuml;cklich zugestimmt hat, dass mit der Ausf&uuml;hrung der Dienstleistung vor Ablauf der Widerrufsfrist begonnen wurde, und er best&auml;tigt hat, dass er mit diesem Beginn sein Widerrufsrecht verliert.</p>
+  <h2>&sect; 6 K&uuml;ndigung &amp; Laufzeit</h2>
+  <p>Monatliche Abonnements k&ouml;nnen zum Ende des jeweiligen Abrechnungsmonats &uuml;ber Digistore24 oder per E-Mail an <a href="mailto:kontakt@glulando.de">kontakt@glulando.de</a> gek&uuml;ndigt werden. Mit K&uuml;ndigung erlischt der Zugang zur Community-Subdomain. Das Recht zur au&szlig;erordentlichen K&uuml;ndigung aus wichtigem Grund bleibt unber&uuml;hrt.</p>
 </div>
 
 <div class="card">
-  <h2>&sect; 7 Verf&uuml;gbarkeit &amp; Haftung</h2>
-  <p>Der Anbieter strebt eine Verf&uuml;gbarkeit von 99 % pro Monat an, gew&auml;hrleistet diese jedoch nicht. Die Haftung des Anbieters ist auf Vorsatz und grobe Fahrl&auml;ssigkeit beschr&auml;nkt. Eine Haftung f&uuml;r entgangenen Gewinn oder mittelbare Sch&auml;den ist ausgeschlossen, soweit gesetzlich zul&auml;ssig.</p>
+  <h2>&sect; 7 Widerrufsrecht</h2>
+  <p>Verbrauchern steht grunds&auml;tzlich ein gesetzliches Widerrufsrecht von 14 Tagen zu. Das Widerrufsrecht erlischt vorzeitig, wenn der Nutzer ausdr&uuml;cklich zugestimmt hat, dass mit der Ausf&uuml;hrung der Dienstleistung vor Ablauf der Widerrufsfrist begonnen wurde (Auto-Provisioning der Community), und er best&auml;tigt hat, dass er mit diesem Beginn sein Widerrufsrecht verliert (&sect; 356 Abs. 5 BGB).</p>
 </div>
 
 <div class="card">
-  <h2>&sect; 8 KI-Inhalte &amp; Haftungsausschluss</h2>
-  <p>KI-generierte Inhalte (Texte, Sprache, Bilder) k&ouml;nnen Fehler enthalten. Der Anbieter haftet nicht f&uuml;r Entscheidungen, die auf Basis KI-generierter Outputs getroffen werden. Nutzer sind verpflichtet, KI-Outputs vor Verwendung zu pr&uuml;fen. Gem&auml;&szlig; EU AI Act Art. 50 kennzeichnet Glulando KI-generierte Inhalte entsprechend.</p>
+  <h2>&sect; 8 Verf&uuml;gbarkeit &amp; Haftung</h2>
+  <p>Der Anbieter strebt eine Verf&uuml;gbarkeit von 99 % pro Monat an, gew&auml;hrleistet diese jedoch nicht. Die Haftung des Anbieters ist auf Vorsatz und grobe Fahrl&auml;ssigkeit beschr&auml;nkt. Eine Haftung f&uuml;r entgangenen Gewinn, ausbleibende Affiliate-Provisionen oder mittelbare Sch&auml;den ist ausgeschlossen, soweit gesetzlich zul&auml;ssig.</p>
 </div>
 
 <div class="card">
-  <h2>&sect; 9 Datenschutz</h2>
+  <h2>&sect; 9 KI-Inhalte &amp; Transparenz (EU AI Act Art. 50)</h2>
+  <p><strong>Wichtiger Hinweis:</strong> Die Community-Plattform wird &uuml;berwiegend durch K&uuml;nstliche Intelligenz betrieben. Konkret gilt:</p>
+  <ul>
+    <li>Die 10 KI-Experten und der KI-Coach sind <strong>keine realen Personen</strong>, sondern KI-Agenten.</li>
+    <li>Posts, Kommentare und Antworten dieser KI-Akteure werden mit dem Hinweis &bdquo;<strong>&#129302; KI</strong>&ldquo; bzw. &bdquo;<strong>&#129302; KI-Support</strong>&ldquo; gekennzeichnet.</li>
+    <li>Branding-Elemente (Logo, Farben, Slogan) werden beim Onboarding KI-generiert.</li>
+    <li>KI-generierte Inhalte k&ouml;nnen Fehler, Ungenauigkeiten oder Halluzinationen enthalten.</li>
+  </ul>
+  <p>Der Anbieter haftet nicht f&uuml;r Entscheidungen, die auf Basis KI-generierter Outputs getroffen werden. Der Nutzer ist verpflichtet, KI-Outputs vor Verwendung in eigenen Kontexten zu pr&uuml;fen. Mit Buchung des Tarifs best&auml;tigt der Nutzer, dass er &uuml;ber den KI-Charakter der Plattform informiert ist und seine Community-Mitglieder entsprechend informiert.</p>
+</div>
+
+<div class="card">
+  <h2>&sect; 10 Affiliate-Marketing &amp; Provisionen</h2>
+  <p>Affiliate-Provisionen werden direkt &uuml;ber die Digistore24-Affiliate-ID des Nutzers abgewickelt. Der Anbieter ist nicht Vertragspartner zwischen Nutzer und Digistore24. Eine Garantie f&uuml;r bestimmte Eink&uuml;nfte oder Conversion-Raten besteht nicht.</p>
+</div>
+
+<div class="card">
+  <h2>&sect; 11 Datenschutz</h2>
   <p>Die Verarbeitung personenbezogener Daten erfolgt gem&auml;&szlig; unserer <a href="/legal/datenschutz">Datenschutzerkl&auml;rung</a> und der DSGVO.</p>
 </div>
 
 <div class="card">
-  <h2>&sect; 10 &Auml;nderungen der AGB</h2>
-  <p>Der Anbieter beh&auml;lt sich vor, diese AGB mit einer Ankk&uuml;ndigungsfrist von mindestens 30 Tagen per E-Mail zu &auml;ndern. Widerspricht der Nutzer nicht innerhalb von 30 Tagen, gelten die neuen AGB als akzeptiert. Auf das Widerspruchsrecht wird bei der Benachrichtigung hingewiesen.</p>
+  <h2>&sect; 12 &Auml;nderungen der AGB</h2>
+  <p>Der Anbieter beh&auml;lt sich vor, diese AGB mit einer Ank&uuml;ndigungsfrist von mindestens 30 Tagen per E-Mail zu &auml;ndern. Widerspricht der Nutzer nicht innerhalb von 30 Tagen, gelten die neuen AGB als akzeptiert. Auf das Widerspruchsrecht wird bei der Benachrichtigung hingewiesen.</p>
 </div>
 
 <div class="card">
-  <h2>&sect; 11 Anwendbares Recht &amp; Gerichtsstand</h2>
+  <h2>&sect; 13 Anwendbares Recht &amp; Gerichtsstand</h2>
   <p>Es gilt deutsches Recht unter Ausschluss des UN-Kaufrechts. Gerichtsstand f&uuml;r Kaufleute und juristische Personen ist Berlin. F&uuml;r Verbraucher gelten die gesetzlichen Zust&auml;ndigkeitsregeln.</p>
 </div>
 
