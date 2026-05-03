@@ -1,22 +1,23 @@
 <?php
 /**
- * glulando.de — Affiliate Click Controller v1.1 (LITE Phase 3.4)
- * v1.1: + feedMeta() Endpoint — liefert Post/Comment → Affiliate-Map fuer
- *        Frontend-Renderer ohne Eingriff in PostController/CommentController.
+ * glulando.de — Affiliate Click Controller v1.2 (LITE Phase 3.5)
+ * v1.2: + statsOverview() Bulk-Endpoint fuer Inline-Mini-Stats auf Affiliate-
+ *        Products-Page (Klicks 7T pro Produkt, 1 Query).
+ *      + stats($id) erweitert um sparkline (30T daily) + top_posts/top_comments
+ *        fuer Detail-Modal.
+ * v1.1: + feedMeta() Endpoint fuer Frontend-Renderer.
  * v1.0: Klick-Tracking + Stats.
  *
  * Endpoints:
- *   GET  /api/v1/affiliate/click/{product_id}   — public, Click-Track + 302 Redirect
- *   GET  /api/v1/community/affiliate-feed-meta  — auth, Map fuer Renderer
- *   GET  /api/v1/admin/affiliate-products/{id}/stats — admin, Analytics
+ *   GET  /api/v1/affiliate/click/{product_id}             — public, Track + Redirect
+ *   GET  /api/v1/community/affiliate-feed-meta            — auth, Feed-Map
+ *   GET  /api/v1/admin/affiliate-products/stats-overview  — admin, Bulk-Stats
+ *   GET  /api/v1/admin/affiliate-products/{id}/stats      — admin, Detail-Stats
  *
  * DSGVO:
  *   - IP wird SHA-256 gehasht (nie roh) — nur fuer Anti-Spam-Cooldown
  *   - User-Agent auf 255 Zeichen gekuerzt
  *   - Kein Cookie-Tracking
- *
- * Conversion-Tracking (Schritt 6):
- *   DS24-IPN-Webhook liefert campaignkey beim Sale → wir setzen converted=1
  */
 
 namespace Glulando\Controllers;
@@ -30,10 +31,6 @@ class AffiliateClickController
 
     public function __construct() { $this->db = Database::getInstance(); }
 
-    /**
-     * GET /api/v1/affiliate/click/{product_id}
-     * Query: ?source=autopost|context_reply|manual&post_id=123&comment_id=456
-     */
     public function track(array $params = []): void
     {
         $productId = (int)($params['product_id'] ?? 0);
@@ -48,7 +45,6 @@ class AffiliateClickController
         if (!$product || !$product->affiliate_promo_url) { $this->fail('Product not found'); return; }
         if (!(int)$product->active) { $this->fail('Product inactive'); return; }
 
-        // Promo abgelaufen? → trotzdem zum Produkt redirecten, aber nicht tracken
         if (!empty($product->valid_until) && strtotime($product->valid_until) < time()) {
             header('Location: ' . $product->affiliate_promo_url, true, 302);
             exit;
@@ -64,7 +60,6 @@ class AffiliateClickController
         $ipHash = hash('sha256', ($_SERVER['REMOTE_ADDR'] ?? '') . '|' . $wid);
         $ua     = mb_substr((string)($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 255);
 
-        // Anti-Spam: gleicher IP-Hash + gleiches Produkt in letzten 60s? → kein Doppelklick-Log
         $recent = $this->db->queryOne(
             "SELECT id FROM community_affiliate_clicks
              WHERE webapp_id = ? AND product_id = ? AND ip_hash = ?
@@ -95,15 +90,6 @@ class AffiliateClickController
         exit;
     }
 
-    /**
-     * v1.1: GET /api/v1/community/affiliate-feed-meta
-     * Liefert dem Frontend-Renderer eine kompakte Map:
-     *   { posts: { 789: {...}, ... }, comments: { 1234: {...}, ... } }
-     * Frontend (community-affiliate-button.js) injiziert dann CTA-Buttons
-     * unter Posts/Comments mit data-post-id / data-comment-id.
-     *
-     * Webapp-Resolution via $GLOBALS['webapp_id'] (Subdomain-Middleware).
-     */
     public function feedMeta(array $params = []): void
     {
         $user = $GLOBALS['auth_user'] ?? null;
@@ -120,7 +106,6 @@ class AffiliateClickController
         }
         if (!$wid) { Response::success(['posts' => (object)[], 'comments' => (object)[]]); return; }
 
-        // Alle aktiven Affiliate-Produkte cachen (max 100 — realistisch viel weniger)
         $products = [];
         $rows = $this->db->query(
             "SELECT id, name, image_url, price_eur, valid_until, affiliate_promo_url
@@ -132,7 +117,6 @@ class AffiliateClickController
         foreach ($rows as $p) $products[(int)$p->id] = $p;
         if (empty($products)) { Response::success(['posts' => (object)[], 'comments' => (object)[]]); return; }
 
-        // Posts mit metadata.affiliate_product_id (letzte 30 Tage, max 200)
         $postsMap = [];
         $postRows = $this->db->query(
             "SELECT id, metadata FROM posts
@@ -157,7 +141,6 @@ class AffiliateClickController
             ];
         }
 
-        // Comments aus contextual_affiliate_log (letzte 30 Tage, max 200)
         $commentsMap = [];
         $logRows = $this->db->query(
             "SELECT comment_id, product_id FROM contextual_affiliate_log
@@ -186,8 +169,45 @@ class AffiliateClickController
     }
 
     /**
-     * GET /api/v1/admin/affiliate-products/{id}/stats
-     * Liefert Klicks/Conversions fuer ein Produkt (fuer Step 6 Analytics).
+     * v1.2: GET /api/v1/admin/affiliate-products/stats-overview
+     * Bulk-Stats fuer alle aktiven Affiliate-Produkte (1 Query, gruppiert).
+     * Wird beim Page-Load von /admin/affiliate-products geladen → Mini-Inline-Stats.
+     */
+    public function statsOverview(array $params = []): void
+    {
+        $wid = (int)($GLOBALS['webapp_id'] ?? 0);
+        if ($wid <= 0) { Response::error('Webapp-Kontext fehlt', 400); return; }
+
+        $rows = $this->db->query(
+            "SELECT product_id,
+                    COUNT(*) AS clicks_total,
+                    SUM(CASE WHEN created_at > DATE_SUB(NOW(), INTERVAL 7 DAY) THEN 1 ELSE 0 END) AS clicks_7d,
+                    SUM(CASE WHEN created_at > DATE_SUB(NOW(), INTERVAL 30 DAY) THEN 1 ELSE 0 END) AS clicks_30d,
+                    SUM(converted) AS conversions,
+                    COALESCE(SUM(sale_value_eur), 0) AS revenue_eur,
+                    COALESCE(SUM(sale_commission_eur), 0) AS commission_eur
+             FROM community_affiliate_clicks
+             WHERE webapp_id = ?
+             GROUP BY product_id",
+            [$wid]
+        );
+        $stats = [];
+        foreach ($rows as $r) {
+            $stats[(int)$r->product_id] = [
+                'clicks_total'   => (int)$r->clicks_total,
+                'clicks_7d'      => (int)$r->clicks_7d,
+                'clicks_30d'     => (int)$r->clicks_30d,
+                'conversions'    => (int)$r->conversions,
+                'revenue_eur'    => (float)$r->revenue_eur,
+                'commission_eur' => (float)$r->commission_eur,
+            ];
+        }
+        Response::success(['stats' => empty($stats) ? (object)[] : $stats]);
+    }
+
+    /**
+     * v1.2 erweitert: GET /api/v1/admin/affiliate-products/{id}/stats
+     * + sparkline (30T daily clicks) + top_posts + top_comments fuer Detail-Modal.
      */
     public function stats(array $params = []): void
     {
@@ -196,11 +216,12 @@ class AffiliateClickController
         if ($wid <= 0 || $productId <= 0) { Response::error('Invalid', 400); return; }
 
         $owner = $this->db->queryOne(
-            "SELECT id FROM product_catalog WHERE id = ? AND webapp_id = ?",
+            "SELECT id, name FROM product_catalog WHERE id = ? AND webapp_id = ?",
             [$productId, $wid]
         );
         if (!$owner) { Response::error('Not found', 404); return; }
 
+        // Header-Stats
         $row = $this->db->queryOne(
             "SELECT
                 COUNT(*) AS clicks_total,
@@ -214,13 +235,74 @@ class AffiliateClickController
             [$wid, $productId]
         );
 
+        // Sparkline: Klicks pro Tag, letzte 30 Tage
+        $dailyRows = $this->db->query(
+            "SELECT DATE(created_at) AS d, COUNT(*) AS c
+             FROM community_affiliate_clicks
+             WHERE webapp_id = ? AND product_id = ?
+                   AND created_at > DATE_SUB(NOW(), INTERVAL 30 DAY)
+             GROUP BY DATE(created_at) ORDER BY d ASC",
+            [$wid, $productId]
+        );
+        $dailyMap = [];
+        foreach ($dailyRows as $d) $dailyMap[$d->d] = (int)$d->c;
+        $sparkline = [];
+        for ($i = 29; $i >= 0; $i--) {
+            $date = date('Y-m-d', strtotime("-{$i} days"));
+            $sparkline[] = ['date' => $date, 'clicks' => $dailyMap[$date] ?? 0];
+        }
+
+        // Top-Posts (max 3, letzte 30 Tage)
+        $topPosts = $this->db->query(
+            "SELECT cac.post_id, COUNT(*) AS clicks,
+                    SUBSTRING(p.content, 1, 80) AS preview
+             FROM community_affiliate_clicks cac
+             LEFT JOIN posts p ON p.id = cac.post_id
+             WHERE cac.webapp_id = ? AND cac.product_id = ?
+                   AND cac.post_id IS NOT NULL
+                   AND cac.created_at > DATE_SUB(NOW(), INTERVAL 30 DAY)
+             GROUP BY cac.post_id ORDER BY clicks DESC LIMIT 3",
+            [$wid, $productId]
+        );
+
+        // Top-Comments (max 3, letzte 30 Tage)
+        $topComments = $this->db->query(
+            "SELECT cac.comment_id, COUNT(*) AS clicks,
+                    SUBSTRING(c.content, 1, 80) AS preview
+             FROM community_affiliate_clicks cac
+             LEFT JOIN comments c ON c.id = cac.comment_id
+             WHERE cac.webapp_id = ? AND cac.product_id = ?
+                   AND cac.comment_id IS NOT NULL
+                   AND cac.created_at > DATE_SUB(NOW(), INTERVAL 30 DAY)
+             GROUP BY cac.comment_id ORDER BY clicks DESC LIMIT 3",
+            [$wid, $productId]
+        );
+
+        $clicksTotal = (int)($row->clicks_total ?? 0);
+        $convTotal   = (int)($row->conversions_total ?? 0);
+        $convRate    = $clicksTotal > 0 ? round($convTotal / $clicksTotal * 100, 1) : 0;
+
         Response::success(['stats' => [
-            'clicks_total'     => (int)($row->clicks_total ?? 0),
-            'clicks_7d'        => (int)($row->clicks_7d ?? 0),
-            'clicks_30d'       => (int)($row->clicks_30d ?? 0),
-            'conversions'      => (int)($row->conversions_total ?? 0),
-            'revenue_eur'      => (float)($row->revenue_eur ?? 0),
-            'commission_eur'   => (float)($row->commission_eur ?? 0),
+            'product_id'      => $productId,
+            'product_name'    => $owner->name,
+            'clicks_total'    => $clicksTotal,
+            'clicks_7d'       => (int)($row->clicks_7d ?? 0),
+            'clicks_30d'      => (int)($row->clicks_30d ?? 0),
+            'conversions'     => $convTotal,
+            'conversion_rate' => $convRate,
+            'revenue_eur'     => (float)($row->revenue_eur ?? 0),
+            'commission_eur'  => (float)($row->commission_eur ?? 0),
+            'sparkline'       => $sparkline,
+            'top_posts'       => array_map(fn($p) => [
+                'post_id' => (int)$p->post_id,
+                'clicks'  => (int)$p->clicks,
+                'preview' => $p->preview ?? ''
+            ], $topPosts),
+            'top_comments'    => array_map(fn($c) => [
+                'comment_id' => (int)$c->comment_id,
+                'clicks'     => (int)$c->clicks,
+                'preview'    => $c->preview ?? ''
+            ], $topComments),
         ]]);
     }
 
