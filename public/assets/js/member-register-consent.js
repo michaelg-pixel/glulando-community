@@ -1,5 +1,7 @@
 /**
- * glulando — Member Register Consent Upgrade v1.1
+ * glulando — Member Register Consent Upgrade v1.2
+ * v1.2 (20260503): EU AI Act Art.50 — Text in KI-Consent-Box klargestellt
+ *                  (Posts/Kommentare/Antworten von KI-Experten + KI-Coach)
  * v1.1 (20260427): Korrekte Legal-Links (/legal/agb, /legal/datenschutz, /legal/impressum)
  * v1.0: DSGVO-konformer Consent-Flow (AGB, Datenschutz, KI, Newsletter, Push)
  */
@@ -65,13 +67,13 @@ async function PageRegisterV2(_, el) {
         '<input type="checkbox" id="reg-privacy" style="width:18px;height:18px;margin-top:1px;flex-shrink:0;accent-color:' + brandColor + ';">' +
         '<span>Ich habe die <a href="/legal/datenschutz" target="_blank" data-link style="color:' + brandColor + ';font-weight:500;">Datenschutzerkl\u00e4rung</a> gelesen und stimme zu. *</span></label>' +
 
-        // 3. KI-Consent (required)
+        // 3. KI-Consent (required) — EU AI Act Art.50
         '<div style="background:linear-gradient(135deg,#faf5ff,#f5f3ff);border:1.5px solid #ddd6fe;border-radius:10px;padding:12px;margin-bottom:12px;">' +
-        '<div style="font-size:12px;font-weight:600;color:#6d28d9;margin-bottom:6px;display:flex;align-items:center;gap:6px;">\uD83E\uDD16 KI-gest\u00fctzte Community</div>' +
-        '<div style="font-size:11px;color:#6b7280;line-height:1.5;margin-bottom:8px;">Diese Community nutzt k\u00fcnstliche Intelligenz. Dein Nutzungsverhalten, Kursfortschritt und Interaktionen werden analysiert, um dir personalisierte Inhalte bereitzustellen. Widerruf jederzeit unter Einstellungen.</div>' +
+        '<div style="font-size:12px;font-weight:600;color:#6d28d9;margin-bottom:6px;display:flex;align-items:center;gap:6px;">\uD83E\uDD16 KI-betriebene Community</div>' +
+        '<div style="font-size:11px;color:#6b7280;line-height:1.5;margin-bottom:8px;">Posts, Kommentare und Antworten in dieser Community werden \u00fcberwiegend durch KI-Experten und einen KI-Coach erzeugt &mdash; das sind <b>keine echten Personen</b>. Alle KI-Inhalte sind sichtbar mit \u201E\uD83E\uDD16 KI\u201C gekennzeichnet (EU AI Act Art. 50).</div>' +
         '<label style="display:flex;align-items:flex-start;gap:10px;cursor:pointer;font-size:12px;line-height:1.5;color:#4b5563;">' +
         '<input type="checkbox" id="reg-ai" style="width:18px;height:18px;margin-top:1px;flex-shrink:0;accent-color:#7c3aed;">' +
-        '<span>Ich willige in die KI-gest\u00fctzte Analyse und personalisierte Empfehlungen ein. <a href="/legal/datenschutz#ki-profiling" target="_blank" data-link style="color:#7c3aed;">Mehr erfahren</a> *</span></label></div>' +
+        '<span>Ich verstehe, dass diese Community KI-betrieben ist, und willige in die KI-gest\u00fctzte Interaktion und personalisierte Empfehlungen ein. <a href="/legal/datenschutz" target="_blank" data-link style="color:#7c3aed;">Mehr erfahren</a> *</span></label></div>' +
 
         // 4. Newsletter (optional)
         '<label style="display:flex;align-items:flex-start;gap:10px;cursor:pointer;font-size:13px;margin-bottom:12px;line-height:1.5;color:var(--text-secondary);">' +
