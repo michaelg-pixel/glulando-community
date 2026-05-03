@@ -1,14 +1,14 @@
 <?php
 /**
- * glulando.de — Auth Controller v5.4 (LITE)
+ * glulando.de — Auth Controller v5.5 (LITE)
+ * v5.5 03.05.2026: register() — Cloudflare Turnstile Bot-Challenge.
+ *       Wenn TURNSTILE_SECRET_KEY in .env gesetzt ist, wird der Token
+ *       vor jedem Mail-Versand serverseitig verifiziert. Kein Token /
+ *       ungueltig -> 403. Soft-Fallback bei CF-Network-Errors.
  * v5.4 03.05.2026: register() — Honeypot-Schutz (_hp Feld).
  *       Bots fuellen das versteckte Feld aus -> silent rejection (200 OK ohne Mail).
- *       Tarpit-Pattern: Bot denkt es hat geklappt, glaubt erfolgreich.
- *       Ergaenzt durch Frontend-Patch register-bot-shield.js.
  * v5.3 03.05.2026: register() — Rate-Limit-Schutz vor Mailjet-Missbrauch.
- *       MailRateLimiter prueft IP- und Tenant-Limits VOR jedem Mailversand.
  *       Default: 3/Std und 10/Tag pro IP, 100/Tag und 500/Monat pro Tenant.
- *       Blocked-Versuche werden geloggt (action='register_blocked').
  * v5.2 02.05.2026: signupAdmin() — Hook fuer KiExpertSeedingService.
  * v5.1 30.04.2026: signupAdmin() — AffiliatePool-Hook ENTFERNT.
  * v5.0: AffiliatePool-Hook (verworfen).
@@ -32,6 +32,7 @@ use Glulando\Services\PartnerReferralService;
 use Glulando\Services\PendingFeaturePurchaseResolver;
 use Glulando\Services\KiExpertSeedingService;
 use Glulando\Services\MailRateLimiter;
+use Glulando\Services\TurnstileVerifier;
 use Glulando\Helpers\ContractHelper;
 use Glulando\Helpers\AuthCookieHelper;
 
@@ -80,6 +81,17 @@ class AuthController
                 'email' => strtolower(trim((string)($input['email'] ?? ''))),
                 'mail_sent' => true,
             ], 'Fast fertig! Wir haben dir eine Best&#xE4;tigungs-Email geschickt. Bitte pr&#xFC;fe dein Postfach (auch Spam).', 201);
+        }
+
+        // v5.5 LITE: Cloudflare Turnstile Bot-Challenge (nur wenn TURNSTILE_SECRET_KEY gesetzt)
+        if (TurnstileVerifier::isEnabled()) {
+            $token = $input['turnstile_token'] ?? ($input['cf-turnstile-response'] ?? null);
+            $verify = TurnstileVerifier::verify($token, $regIp);
+            if (!$verify['ok']) {
+                $rateLimiter->record($regIp, (int)($webapp->id ?? 0), $input['email'] ?? null, 'turnstile_failed');
+                error_log("[Register] Turnstile failed from IP {$regIp}: " . ($verify['reason'] ?? '?'));
+                Response::error('Sicherheitspr&#xFC;fung fehlgeschlagen. Bitte aktualisiere die Seite und versuche es erneut.', 403, ['reason' => 'turnstile_' . ($verify['reason'] ?? 'rejected')]);
+            }
         }
 
         // v5.3 LITE: Rate-Limit-Schutz vor Mailjet-Missbrauch (IP + Tenant)
