@@ -1,9 +1,9 @@
 /**
- * glulando — Community Earnings Disclaimer v1.2
+ * glulando — Community Earnings Disclaimer v1.3
+ * v1.3: BUGFIX Auth — window.API.get() statt nacktem fetch (AuthMiddleware blockt sonst mit 401)
+ *       sessionStorage-Cache nur bei positivem Treffer (negative Antwort soll erneut prüfen)
  * v1.2: + /dashboard Route + .wa-ct als Container fuer WA-Shell-Layout
  * v1.1: + Konditional: nur anzeigen wenn KI-Experten/Coach aktiv
- *       (Check via /api/v1/community/ai-labels + DOM-Fallback >= 900000)
- *       sessionStorage-Cache 15 Min, DOM-Watcher fuer dynamische Feeds
  * v1.0: Initial — dezenter Disclaimer am Ende des Member-Feeds
  */
 (function () {
@@ -41,26 +41,35 @@
     }
 
     function domHasAi() {
+        // (1) Fake-Member-Posts: data-author-id >= 900000
         var nodes = document.querySelectorAll('[data-author-id]');
         for (var i = 0; i < nodes.length; i++) {
             var aid = parseInt(nodes[i].getAttribute('data-author-id') || '0', 10);
             if (aid >= FAKE_THRESHOLD) return true;
         }
+        // (2) KI-Posts unter Admin-UID — markiert via member-ai-label.js (Badge "KI-generiert")
+        if (document.querySelector('.gl-ai-badge,.ai-generated-badge,[data-ai-generated="1"]')) return true;
         return false;
     }
 
     async function checkAiStatus() {
+        // Nur POSITIVE Cache-Treffer wiederverwenden — negativ stets neu prüfen
         var cached = readCache();
-        if (cached !== null) { aiActive = cached; return aiActive; }
+        if (cached === true) { aiActive = true; return true; }
+
         try {
-            var r = await fetch('/api/v1/community/ai-labels', { credentials: 'same-origin' });
-            if (r.ok) {
-                var d = await r.json();
-                var data = d && (d.data || d);
-                var ids = (data && data.aiPostIds) || [];
-                if (ids.length > 0) { aiActive = true; writeCache(true); return true; }
+            // window.API.get() liefert Bearer-Token-Auth automatisch (siehe app.js)
+            if (window.API && typeof window.API.get === 'function') {
+                var d = await window.API.get('/community/ai-labels');
+                var ids = (d && d.aiPostIds) || [];
+                var cids = (d && d.aiCommentIds) || [];
+                var lbls = (d && d.labels) || {};
+                if (ids.length > 0 || cids.length > 0 || Object.keys(lbls).length > 0) {
+                    aiActive = true; writeCache(true); return true;
+                }
             }
-        } catch (e) {}
+        } catch (e) { /* still */ }
+
         if (domHasAi()) { aiActive = true; writeCache(true); return true; }
         aiActive = false;
         return false;
@@ -99,7 +108,6 @@
     }
 
     function findContainer() {
-        // WA-Shell: Inhalt wird in .wa-ct gerendert
         return document.querySelector('.wa-ct .wa-comm-feed') ||
                document.querySelector('.wa-ct') ||
                document.querySelector('.wa-feed') ||
@@ -147,7 +155,6 @@
         if (aiActive !== true && shouldRouteShow() && domHasAi()) {
             aiActive = true; writeCache(true); attach();
         }
-        // Re-attach wenn Container neu gerendert wurde (WA-Shell oeffnet Community)
         if (aiActive === true && shouldRouteShow() && !document.getElementById(ID)) {
             attach();
         }
@@ -159,4 +166,10 @@
         run();
     }
     window.addEventListener('popstate', run);
+
+    // Alten negativen Cache vom v1.2 (ohne Auth) invalidieren
+    try {
+        var raw = sessionStorage.getItem(CACHE_KEY);
+        if (raw) { var o = JSON.parse(raw); if (o && o.v === false) sessionStorage.removeItem(CACHE_KEY); }
+    } catch (e) {}
 })();
