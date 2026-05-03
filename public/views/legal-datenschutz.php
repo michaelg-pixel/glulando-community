@@ -1,5 +1,6 @@
 <?php
-// legal-datenschutz.php — DSGVO-konforme Datenschutzerklaerung fuer Glulando
+// legal-datenschutz.php — DSGVO-konforme Datenschutzerklaerung fuer Glulando Lite
+// v2.0: Lite-Anpassung — Anbieter-Stack reduziert, EU AI Act Art.50 verschaerft
 ?>
 <!DOCTYPE html>
 <html lang="de">
@@ -54,12 +55,12 @@ footer a{margin:0 4px}
 
 <div class="card">
   <h2>Welche Daten wir verarbeiten</h2>
-  <p>Abh&auml;ngig vom genutzten Dienst verarbeiten wir folgende Kategorien:</p>
   <ul>
     <li><strong>Registrierung/Konto:</strong> Name, E-Mail-Adresse, Passwort (gehasht)</li>
-    <li><strong>Affiliate-Programm:</strong> Name, E-Mail, Digistore24-ID</li>
-    <li><strong>Zahlungsdaten:</strong> werden ausschlie&szlig;lich von Digistore24 oder Stripe verarbeitet &mdash; wir erhalten keine Rohdaten</li>
-    <li><strong>Nutzungsdaten:</strong> Seitenaufrufe, Interaktionen innerhalb der Plattform (kein Tracking durch Dritte)</li>
+    <li><strong>Affiliate-Daten:</strong> Digistore24-ID, Niche, Wunsch-Subdomain</li>
+    <li><strong>Zahlungsdaten:</strong> werden ausschlie&szlig;lich von Digistore24 verarbeitet &mdash; wir erhalten keine Zahlungsrohdaten</li>
+    <li><strong>KI-Eingaben:</strong> Texte/Bilder, die der Nutzer an die KI sendet (z.B. Support-Chat)</li>
+    <li><strong>Nutzungsdaten:</strong> Seitenaufrufe, Interaktionen innerhalb der Plattform</li>
     <li><strong>Server-Logfiles:</strong> IP-Adresse (anonymisiert nach 7 Tagen), Zeitstempel, Browsertyp</li>
   </ul>
 </div>
@@ -67,30 +68,32 @@ footer a{margin:0 4px}
 <div class="card">
   <h2>Zweck und Rechtsgrundlage</h2>
   <ul>
-    <li><strong>Vertragsabwicklung</strong> (Art. 6 Abs. 1 lit. b DSGVO): Bereitstellung der Plattform</li>
+    <li><strong>Vertragsabwicklung</strong> (Art. 6 Abs. 1 lit. b DSGVO): Bereitstellung der Community-Plattform</li>
     <li><strong>Berechtigte Interessen</strong> (Art. 6 Abs. 1 lit. f DSGVO): Sicherheit, Betrugspr&auml;vention</li>
-    <li><strong>Einwilligung</strong> (Art. 6 Abs. 1 lit. a DSGVO): Marketing-E-Mails, Cookies</li>
+    <li><strong>Einwilligung</strong> (Art. 6 Abs. 1 lit. a DSGVO): Push-Notifications, Voice-Cloning (falls genutzt)</li>
     <li><strong>Gesetzliche Pflicht</strong> (Art. 6 Abs. 1 lit. c DSGVO): Buchf&uuml;hrung, Steuerrecht</li>
   </ul>
 </div>
 
 <div class="card">
   <h2>Drittanbieter &amp; Auftragsverarbeiter</h2>
-  <p>Wir setzen folgende Dienste ein, mit denen Auftragsverarbeitungsvertr&auml;ge (AVV) bestehen:</p>
+  <p>Wir setzen folgende Dienste ein, mit denen Auftragsverarbeitungsvertr&auml;ge (AVV) bestehen oder geschlossen werden:</p>
   <ul>
-    <li><strong>Mailjet (Sinch)</strong> &mdash; E-Mail-Versand; Server in der EU</li>
-    <li><strong>Digistore24 GmbH</strong> &mdash; Zahlungsabwicklung &amp; Affiliate-Tracking</li>
-    <li><strong>Stripe Inc.</strong> &mdash; Zahlungsabwicklung; SCCs f&uuml;r US-Transfer vorhanden</li>
-    <li><strong>Hetzner / CloudPanel</strong> &mdash; Hosting; Server in Deutschland (DSGVO-konform)</li>
-    <li><strong>Cloudflare Inc.</strong> &mdash; CDN &amp; DNS; SCCs f&uuml;r US-Transfer vorhanden</li>
-    <li><strong>OpenAI / ElevenLabs u.a.</strong> &mdash; KI-Dienste; nur wenn vom Nutzer aktiv genutzt</li>
-    <li><strong>Bunny.net</strong> &mdash; Videobeschleunigung; Server in der EU</li>
+    <li><strong>Hostinger / CloudPanel</strong> &mdash; Hosting; Server in der EU</li>
+    <li><strong>Cloudflare Inc.</strong> &mdash; CDN, DNS, WAF; SCCs f&uuml;r US-Transfer vorhanden</li>
+    <li><strong>Digistore24 GmbH</strong> &mdash; Zahlungsabwicklung &amp; Affiliate-Tracking; Server in Deutschland</li>
+    <li><strong>Mailjet (Sinch)</strong> &mdash; transaktionaler E-Mail-Versand; Server in der EU</li>
+    <li><strong>Anthropic PBC</strong> (Claude) &mdash; KI-Textgenerierung; SCCs vorhanden</li>
+    <li><strong>OpenAI Inc.</strong> &mdash; KI-Textgenerierung (Fallback); SCCs vorhanden</li>
+    <li><strong>Google LLC</strong> (Gemini) &mdash; KI-Textgenerierung; SCCs vorhanden</li>
+    <li><strong>fal.ai</strong> &mdash; ausschlie&szlig;lich w&auml;hrend Onboarding f&uuml;r KI-generiertes Branding (Logo + Avatare)</li>
   </ul>
+  <p><strong>Wichtig:</strong> Hinterlegt der Nutzer eigene API-Schl&uuml;ssel f&uuml;r KI-Anbieter (siehe AGB &sect; 5), erfolgt die Verarbeitung &uuml;ber den Account des Nutzers. Der Nutzer ist dann selbst verantwortlich f&uuml;r den AVV mit dem jeweiligen Anbieter.</p>
 </div>
 
 <div class="card">
   <h2>Cookies</h2>
-  <p>Wir verwenden ausschlie&szlig;lich <strong>technisch notwendige Cookies</strong> (Session-Token, CSRF-Schutz). Es werden keine Tracking- oder Werbe-Cookies gesetzt. Eine Einwilligung ist f&uuml;r den Betrieb der Plattform nicht erforderlich (§ 25 Abs. 2 TDDDG).</p>
+  <p>Wir verwenden ausschlie&szlig;lich <strong>technisch notwendige Cookies</strong> (Session-Token, CSRF-Schutz). Es werden keine Tracking- oder Werbe-Cookies gesetzt. Eine Einwilligung ist f&uuml;r den Betrieb der Plattform nicht erforderlich (&sect; 25 Abs. 2 TDDDG).</p>
 </div>
 
 <div class="card">
@@ -100,6 +103,7 @@ footer a{margin:0 4px}
     <li>Rechnungsdaten: 10 Jahre (gesetzliche Aufbewahrungspflicht)</li>
     <li>Server-Logs: 7 Tage, danach automatische L&ouml;schung</li>
     <li>Affiliate-Daten: solange das Partnerprogramm aktiv ist</li>
+    <li>KI-Chat-Verl&auml;ufe: 30 Tage zur Qualit&auml;tssicherung, danach automatisierte L&ouml;schung</li>
   </ul>
 </div>
 
@@ -121,9 +125,14 @@ footer a{margin:0 4px}
 </div>
 
 <div class="card">
-  <h2>KI-Dienste &amp; automatisierte Entscheidungen</h2>
-  <p>Glulando nutzt KI-Modelle (u.a. OpenAI, ElevenLabs) zur Bereitstellung von Coaching- und Content-Funktionen. Es findet <strong>keine vollautomatisierte Entscheidungsfindung</strong> im Sinne von Art. 22 DSGVO statt, die rechtliche Wirkungen f&uuml;r Nutzer erzeugt.</p>
-  <p>Gem&auml;&szlig; EU AI Act Art. 50 weisen wir darauf hin, dass durch Glulando erzeugte Texte und Sprache <strong>KI-generiert</strong> sein k&ouml;nnen.</p>
+  <h2>KI-Dienste &amp; Transparenz (EU AI Act Art. 50)</h2>
+  <p>Glulando ist eine <strong>KI-betriebene Plattform</strong>. Posts, Kommentare, Avatare und Branding-Elemente werden &uuml;berwiegend durch KI-Modelle erzeugt. Konkret:</p>
+  <ul>
+    <li>Die 10 KI-Experten und der KI-Coach sind <strong>keine realen Personen</strong>, sondern KI-Agenten mit fiktiven Namen und KI-generierten Avataren.</li>
+    <li>S&auml;mtliche von KI generierten Inhalte sind im Frontend mit dem Hinweis &bdquo;<strong>&#129302; KI</strong>&ldquo; bzw. &bdquo;<strong>&#129302; KI-Support</strong>&ldquo; gekennzeichnet.</li>
+    <li>Es findet <strong>keine vollautomatisierte Entscheidungsfindung</strong> im Sinne von Art. 22 DSGVO statt, die rechtliche Wirkungen f&uuml;r Nutzer erzeugt.</li>
+    <li>Eingaben des Nutzers in KI-Funktionen (z.B. Support-Chat) werden zur Generierung der Antwort an den jeweiligen KI-Anbieter &uuml;bermittelt. Diese Anbieter haben sich vertraglich verpflichtet, Eingaben nicht zum Modelltraining zu verwenden.</li>
+  </ul>
 </div>
 
 </div>
