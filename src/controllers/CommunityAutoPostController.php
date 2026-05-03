@@ -1,20 +1,23 @@
 <?php
 /**
- * glulando.de — Community AutoPost Controller v7.4 (LITE Phase 3.4)
+ * glulando.de — Community AutoPost Controller v7.5 (LITE Phase 3.5)
+ * v7.5: Featured-Produkt-Boost im Affiliate-Block.
+ *       1) SQL-Fix: Aktionsprodukte (valid_until > NOW) UND Featured-Produkte
+ *          (featured_until > NOW) landen IMMER in den Top-5 — kein Zufall mehr.
+ *       2) Featured-Marker im Prompt: bei Featured-Produkten bekommt die KI
+ *          einen starken Push-Hinweis. Bei "halbwegs passendem" Thema empfehlen.
+ *       3) Reihenfolge: featured > aktion > priority > random.
+ *       Damit kann der Admin gezielt 1 Produkt pro Woche pushen
+ *          (UI-Toggle in Edit-Modal).
  * v7.4: + Affiliate-Button statt Roh-Link.
  *        KI darf KEINEN Affiliate-Link mehr in den Post-Text einbauen.
  *        Stattdessen Output-Format: AFFILIATE_ID:123|BUTTON:Label
  *        Frontend (community-affiliate-button.js) rendert farbigen CTA-Button
  *        unter dem Post. Klick → /api/v1/affiliate/click/{id} → Track + Redirect.
- *        Vorteile: Klick-Tracking, Conversion-Mapping via DS24-campaignkey,
- *        saubere UX, Affiliate-ID nicht im DOM lesbar.
- *        metadata.affiliate_button_label wird gespeichert (max. 30 Zeichen).
  * v7.3: + Affiliate-Empfehlungen aus product_catalog (category='affiliate').
  *        Toggle: autopost_allow_affiliate. KI bekommt Top-5 aktive Produkte
  *        mit ai_pitch_hint, Preis. Bei valid_until in Zukunft → Block
  *        markiert "AKTION endet ..." → KI bevorzugt leicht.
- *        Auto-Countdown: bei Empfehlung mit valid_until werden
- *        metadata.countdown_target/url/cta_expires gesetzt.
  * v7.2: + FORMAT-Regeln im Prompt: Hook + Absaetze + Frage am Ende
  * v7.1: + Polls + Challenges
  * v7.0: cronAutoPost() + Kurs/Produkt-Integration mit Links
@@ -243,7 +246,7 @@ class CommunityAutoPostController
             $sys .= "\nSchreibe am ENDE: KURS_ID:123 (oder KURS_ID:0)";
         }
         if ($affiliateBlock) {
-            $sys .= "\n\nAFFILIATE-EMPFEHLUNG: Wenn ein Affiliate-Produkt PERFEKT zum Post-Thema passt, erwaehne es natuerlich. Sei ehrlich — nicht jeder Post braucht eine Empfehlung. Bei Aktionen (\xF0\x9F\x94\xA5 AKTION endet ...) leicht bevorzugen.";
+            $sys .= "\n\nAFFILIATE-EMPFEHLUNG: Wenn ein Affiliate-Produkt zum Post-Thema passt, erwaehne es natuerlich. Sei ehrlich — nicht jeder Post braucht eine Empfehlung. Bei Aktionen (\xF0\x9F\x94\xA5) leicht bevorzugen, bei Featured-Produkten (\xE2\xAD\x90) STARK bevorzugen.";
             $sys .= "\nWICHTIG: Schreibe KEINEN Link in den Text! Der Klick-Button mit Link erscheint AUTOMATISCH unter dem Post. Erwaehne das Produkt nur namentlich (z.B. \"FunnelCockpit\" oder \"das Tool von Klick-Tipp\").";
             $sys .= "\nAm ENDE schreiben: AFFILIATE_ID:123|BUTTON:KurzLabel";
             $sys .= "\nLabel max. 22 Zeichen, klar und konkret. Beispiele: \"FunnelCockpit ansehen\", \"Mehr erfahren\", \"Jetzt testen\", \"Zum Angebot\".";
@@ -357,22 +360,28 @@ class CommunityAutoPostController
     }
 
     /**
-     * v7.4: Liefert Top-5 aktive Affiliate-Produkte als KI-Prompt-Block.
-     * KEIN Link mehr im Block — der Klick-Button kommt automatisch im Frontend.
-     * Markiert Produkte mit aktivem valid_until als "AKTION" → KI bevorzugt leicht.
+     * v7.5: Liefert Top-5 aktive Affiliate-Produkte als KI-Prompt-Block.
+     * SQL-Boost: featured_until > NOW UND valid_until > NOW landen IMMER
+     * in den Top-5 — kein Zufall mehr.
+     * Featured-Produkte bekommen einen starken Push-Hinweis im Prompt.
      */
     private function buildAffiliateBlock(int $wid): string
     {
         $rows = $this->db->query(
-            "SELECT id, name, ai_pitch_hint, price_eur, valid_until
+            "SELECT id, name, ai_pitch_hint, price_eur, valid_until, featured_until
              FROM product_catalog
              WHERE webapp_id = ? AND category = 'affiliate' AND source = 'digistore24' AND active = 1
-             ORDER BY priority DESC, RAND() LIMIT 5",
+             ORDER BY
+               (featured_until IS NOT NULL AND featured_until > NOW()) DESC,
+               (valid_until    IS NOT NULL AND valid_until    > NOW()) DESC,
+               priority DESC,
+               RAND()
+             LIMIT 5",
             [$wid]
         );
         if (empty($rows)) return '';
         $now = time();
-        $lines = ['VERFUEGBARE AFFILIATE-PRODUKTE (max. 1 Empfehlung pro Post — nur wenn perfekt zum Thema):'];
+        $lines = ['VERFUEGBARE AFFILIATE-PRODUKTE (max. 1 Empfehlung pro Post — nur wenn das Thema passt):'];
         foreach ($rows as $r) {
             $price = (float)($r->price_eur ?? 0);
             $ps = $price > 0 ? ' (' . number_format($price, 0, ',', '.') . ' EUR)' : '';
@@ -380,11 +389,19 @@ class CommunityAutoPostController
             if (!empty($r->ai_pitch_hint)) {
                 $line .= "\n  Wann empfehlen: " . mb_substr($r->ai_pitch_hint, 0, 200);
             }
+            // v7.5: Featured-Boost (stark) — Admin hat dieses Produkt explizit gepusht
+            if (!empty($r->featured_until)) {
+                $endTs = strtotime($r->featured_until);
+                if ($endTs && $endTs > $now) {
+                    $line .= "\n  \xE2\xAD\x90 DIESE WOCHE GEPUSHT vom Coach — bei nur halbwegs passendem Thema STARK BEVORZUGEN!";
+                }
+            }
+            // Aktion-Boost (leicht) — Live-Countdown wird automatisch gerendert
             if (!empty($r->valid_until)) {
                 $endTs = strtotime($r->valid_until);
                 if ($endTs && $endTs > $now) {
                     $until = date('d.m.Y H:i', $endTs);
-                    $line .= "\n  \xF0\x9F\x94\xA5 AKTION endet {$until} — bei passendem Thema BEVORZUGEN! Live-Countdown wird automatisch eingeblendet.";
+                    $line .= "\n  \xF0\x9F\x94\xA5 AKTION endet {$until} — bei passendem Thema bevorzugen. Live-Countdown wird automatisch eingeblendet.";
                 }
             }
             $lines[] = $line;
