@@ -1,20 +1,19 @@
 <?php
 /**
- * glulando — Public Routes v6.14
+ * glulando — Public Routes v6.15
+ * v6.15: + GET /api/v1/legal — Liste verfuegbarer (published) Legal-Pages
+ *        fuer die aktuelle webapp_id. Wird vom Community-Footer geladen,
+ *        damit nur tatsaechlich vorhandene Rechtstexte verlinkt werden.
+ *        Liefert nur {type, title} (kein Content) → klein + cachable.
+ *        Statische Route MUSS vor /api/v1/legal/{type} stehen.
  * v6.14: Lite-Setup-Routes entfernt — admin-signup.php (app.glulando.de/signup)
  *        ist jetzt Single-Source-of-Truth für Admin-Registrierung.
- *        Entfernt: GET /setup, POST /api/v1/setup/start,
- *        GET /api/v1/setup/status/{jobId}, GET /api/v1/setup/check-subdomain.
  * v6.13: + Lite-Setup-Routes (GET /setup, POST /api/v1/setup/start, GET /api/v1/setup/status)
  * v6.12: + GET /api/cron/tick — Self-running Cron HTTP Trigger (token-based)
  * v6.11: Partner-Preregistration speichert user_agent + consent_at (DSGVO-Doku)
  * v6.10: promoLink wird jetzt IMMER aus digistore_id generiert
- *        (statt bei Bestands-Eintraegen den gespeicherten Link zurueckzugeben).
- *        Migriert Alt-Bestand automatisch auf das neue Format.
  * v6.9: Partner-Preregistration generiert jetzt Community-Link
- *       https://glulando.de/r/{dsid} statt Digistore-Redir.
- * v6.8: Affiliate Preregistration idempotent — Mailjet-Sync auch bei erneuter
- *       Registrierung mit gleicher DS24-ID. + Ausfuehrliches Debug-Logging.
+ * v6.8: Affiliate Preregistration idempotent — Mailjet-Sync auch bei erneuter Registrierung
  * v6.7: + Mailjet Kontaktliste 10583489 (Affiliate Partner)
  * v6.6: + Mailjet Bestaetigung nach Affiliate Preregistration
  * v6.5: + POST /api/v1/affiliate/preregister
@@ -114,6 +113,29 @@ return function ($router) {
     $router->get('/ref/{code}', [AffiliateController::class, 'trackClick']);
     $router->get('/api/v1/internal/domain-lookup', [CustomDomainController::class, 'lookup']);
 
+    // v6.15: Liste verfuegbarer Legal-Pages fuer aktuelle webapp_id (Footer-Loader).
+    // STATISCHE Route MUSS vor /api/v1/legal/{type} (Wildcard) stehen.
+    $router->get('/api/v1/legal', function () {
+        $webappId = $GLOBALS['webapp_id'] ?? null;
+        $db = \Glulando\Core\Database::getInstance();
+        $rows = [];
+        if ($webappId) {
+            $rows = $db->query(
+                "SELECT page_type, title FROM legal_pages WHERE webapp_id = ? AND published = 1 ORDER BY FIELD(page_type,'impressum','datenschutz','agb','widerrufsbelehrung','avv')",
+                [$webappId]
+            );
+        }
+        // Fallback auf Plattform-Defaults nur fuer Haupt-WebApp glulando.de (id=1)
+        if (empty($rows) && (int)$webappId === 1) {
+            $rows = $db->query(
+                "SELECT page_type, title FROM legal_pages WHERE webapp_id IS NULL AND published = 1 ORDER BY FIELD(page_type,'impressum','datenschutz','agb','widerrufsbelehrung','avv')"
+            );
+        }
+        $out = [];
+        foreach ($rows as $r) { $out[] = ['type' => $r->page_type, 'title' => $r->title]; }
+        \Glulando\Core\Response::success(['pages' => $out]);
+    });
+
     $router->get('/api/v1/legal/{type}', [ComplianceController::class, 'legalPage']);
     $router->post('/api/v1/cookie-consent', [ComplianceController::class, 'cookieConsent']);
     $router->get('/api/v1/email/confirm/{token}', [ComplianceController::class, 'confirmOptIn']);
@@ -189,8 +211,6 @@ return function ($router) {
     });
 
     // v6.12: Self-running Cron HTTP Trigger
-    // GET /api/cron/tick?token=XXX — fuehrt fallige Background-Tasks aus.
-    // Token wird beim ersten Aufruf automatisch generiert (siehe SuperAdmin-Endpoint).
     $router->get('/api/cron/tick', function() {
         $token = $_GET['token'] ?? '';
         $result = \Glulando\Services\LazyCronService::httpTrigger($token);
