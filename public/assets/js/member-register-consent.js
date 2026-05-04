@@ -1,5 +1,9 @@
 /**
- * glulando — Member Register Consent Upgrade v1.2
+ * glulando — Member Register Consent Upgrade v1.3
+ * v1.3 (20260504): Detail-Validierungsfehler werden angezeigt.
+ *                  data.errors[] aus 422-Response wird an die
+ *                  Fehlermeldung angehaengt, damit User sieht WELCHES
+ *                  Feld blockiert (vorher nur "Validierungsfehler").
  * v1.2 (20260503): EU AI Act Art.50 — Text in KI-Consent-Box klargestellt
  *                  (Posts/Kommentare/Antworten von KI-Experten + KI-Coach)
  * v1.1 (20260427): Korrekte Legal-Links (/legal/agb, /legal/datenschutz, /legal/impressum)
@@ -163,7 +167,12 @@ async function PageRegisterV2(_, el) {
                     showVerifyScreen(email);
                     return;
                 }
-                errEl.textContent = data.message || 'Fehler bei der Registrierung';
+                // v1.3: Detail-Errors aus data.errors[] anzeigen
+                var msg = data.message || 'Fehler bei der Registrierung';
+                if (data.errors && Array.isArray(data.errors) && data.errors.length) {
+                    msg += ': ' + data.errors.join(', ');
+                }
+                errEl.textContent = msg;
                 errEl.style.display = 'block';
                 btn.disabled = false; btn.textContent = 'Kostenlos registrieren';
                 return;
