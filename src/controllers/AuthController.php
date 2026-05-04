@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando.de — Auth Controller v5.5 (LITE)
+ * glulando.de — Auth Controller v5.6 (LITE)
+ * v5.6 04.05.2026: signupAdmin() — active_webapp_id + signup_webapp_id beim
+ *       User-Insert setzen, sonst kein sauberer Tenant-Kontext nach Login.
  * v5.5 03.05.2026: register() — Cloudflare Turnstile Bot-Challenge.
  *       Wenn TURNSTILE_SECRET_KEY in .env gesetzt ist, wird der Token
  *       vor jedem Mail-Versand serverseitig verifiziert. Kein Token /
@@ -318,7 +320,9 @@ class AuthController
 
         $tenantId = $this->db->insert("INSERT INTO tenants (name, subdomain, plan, plan_billing, status, primary_color, ds24_affiliate_id, tos_accepted_at, tos_version, created_at) VALUES (?, ?, ?, 'monthly', 'active', '#1E40AF', ?, NOW(), '1.0', NOW())", [$communityName, $subdomain, $plan, $ds24AffiliateId]);
         $webappId = $this->db->insert("INSERT INTO webapps (tenant_id, name, subdomain, description, niche, primary_color, status, billing_plan, billing_type, created_at) VALUES (?, ?, ?, ?, ?, '#1E40AF', 'active', ?, 'monthly', NOW())", [$tenantId, $communityName, $subdomain, 'Community von ' . $name, $niche, $plan]);
-        $userId = $this->db->insert("INSERT INTO users (tenant_id, email, password, name, first_name, last_name, role, access_level, status, onboarding_completed, email_verified_at, tos_accepted_at, registration_ip, created_at) VALUES (?, ?, ?, ?, ?, ?, 'admin', 'premium', 'active', 1, NOW(), NOW(), ?, NOW())", [$tenantId, $email, $this->auth->hashPassword($password), $name, $firstName, $lastName, $_SERVER['REMOTE_ADDR'] ?? null]);
+        // v5.6: active_webapp_id + signup_webapp_id mitschreiben — sonst hat der Admin
+        //       nach dem Login keinen sauberen Webapp-Kontext (Tenant-Isolation-Bug).
+        $userId = $this->db->insert("INSERT INTO users (tenant_id, email, password, name, first_name, last_name, role, access_level, status, onboarding_completed, email_verified_at, tos_accepted_at, registration_ip, active_webapp_id, signup_webapp_id, created_at) VALUES (?, ?, ?, ?, ?, ?, 'admin', 'premium', 'active', 1, NOW(), NOW(), ?, ?, ?, NOW())", [$tenantId, $email, $this->auth->hashPassword($password), $name, $firstName, $lastName, $_SERVER['REMOTE_ADDR'] ?? null, $webappId, $webappId]);
         $this->db->execute("UPDATE tenants SET owner_user_id = ? WHERE id = ?", [$userId, $tenantId]);
         $this->db->insert("INSERT INTO user_intent_profiles (user_id, intent, niche, detected_via) VALUES (?, 'business_builder', ?, 'registration')", [$userId, $niche]);
         $adIp = $_SERVER['REMOTE_ADDR'] ?? null;
