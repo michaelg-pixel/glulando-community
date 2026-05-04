@@ -1,11 +1,12 @@
 /* ═══════════════════════════════════════════════════
-   sidebar-light-unified.css v1.4 (04.05.2026)
+   sidebar-light-unified.css v1.5 (04.05.2026)
+   v1.5: SuperAdmin Sidebar-Texte explizit dunkel.
+         Logo "glulando" voll sichtbar (vorher: nur "glu" orange,
+         "lando" weiß auf weiß). Menü-Items, Section-Header,
+         Icons mit erzwungener Farbe — überbietet branding-contrast.css.
    v1.4: SuperAdmin Body/HTML/Topbar/page-content auch hell.
-         Schließt das letzte Loch: schwarzer Streifen rechts
-         neben Sidebar auf /superadmin (Body-Default war #0F172A).
    v1.3: Light-Sidebar auch auf DESKTOP (nicht mehr nur Mobile).
-   v1.2: FIX Mobile Avatar-Click - user-select:none, tap-highlight,
-         touch-action:manipulation, groesserer Touch-Bereich (44px min).
+   v1.2: FIX Mobile Avatar-Click - user-select:none, tap-highlight.
    v1.1: BULLETPROOF — ueberbietet body.dark + admin-light.
    v1.0: Mobile-Sidebar visuell synchron zur Desktop-Icon-Rail.
    ═══════════════════════════════════════════════════ */
@@ -164,9 +165,6 @@ body.sa-active .ai-footer-link-floating {
 
 /* ═══════════════════════════════════════════════════
    v1.4 — SuperAdmin: Body/HTML/Topbar/Content komplett hell
-   Verhindert dunklen Streifen rechts neben Sidebar (Body-Default
-   war #0F172A) und macht den ganzen Bereich konsistent zum
-   weißen Card-Content.
    ═══════════════════════════════════════════════════ */
 html:has(body.sa-active),
 html:has(body.admin-light) {
@@ -185,8 +183,10 @@ html body.sa-active .topbar {
 }
 html body.sa-active .topbar a,
 html body.sa-active .topbar button,
-html body.sa-active .topbar .text-muted {
-    color: #475569 !important;
+html body.sa-active .topbar .text-muted,
+html body.sa-active .topbar h2,
+html body.sa-active #page-title {
+    color: #1e293b !important;
 }
 
 /* Content-Area & main — heller Hintergrund */
@@ -215,3 +215,74 @@ html body.sa-active table tr:hover td { background: #f8fafc !important; }
 html body.sa-active .tabs { border-bottom-color: #e2e8f0 !important; }
 html body.sa-active .tab { color: #64748b !important; background: transparent !important; }
 html body.sa-active .tab.active { color: #1E40AF !important; border-bottom-color: #1E40AF !important; }
+
+/* ═══════════════════════════════════════════════════
+   v1.5 — SuperAdmin: Logo + Menü-Texte erzwungen dunkel
+   Überbietet branding-contrast.css (--primary orange) und
+   stellt sicher dass "glulando" voll sichtbar ist.
+   ═══════════════════════════════════════════════════ */
+
+/* Logo "glulando" — beide Hälften sichtbar */
+html body.sa-active .sidebar-logo {
+    color: #1e293b !important;
+    font-weight: 700 !important;
+}
+html body.sa-active .sidebar-logo span {
+    color: #1E40AF !important;
+    background: none !important;
+    -webkit-text-fill-color: #1E40AF !important;
+}
+
+/* Menü-Links: dunkler Text, schwarze Schrift */
+html body.sa-active .sidebar-nav a,
+html body.sa-active .sidebar-nav a:visited,
+html body.sa-active .sidebar-nav a:link {
+    color: #1e293b !important;
+    -webkit-text-fill-color: #1e293b !important;
+}
+html body.sa-active .sidebar-nav a:hover {
+    color: #1e293b !important;
+    -webkit-text-fill-color: #1e293b !important;
+    background: #f1f5f9 !important;
+}
+html body.sa-active .sidebar-nav a.active {
+    color: #00a884 !important;
+    -webkit-text-fill-color: #00a884 !important;
+    background: rgba(0,168,132,.08) !important;
+    border-left-color: #00a884 !important;
+}
+
+/* Icons (SVG) im Menü */
+html body.sa-active .sidebar-nav a .icon,
+html body.sa-active .sidebar-nav a .icon svg {
+    color: #475569 !important;
+    stroke: #475569 !important;
+    opacity: .8;
+}
+html body.sa-active .sidebar-nav a.active .icon,
+html body.sa-active .sidebar-nav a.active .icon svg {
+    color: #00a884 !important;
+    stroke: #00a884 !important;
+    opacity: 1;
+}
+
+/* Section-Header (PLATTFORM / SUPPORT / SYSTEM etc.) */
+html body.sa-active .sidebar-section,
+html body.sa-active .sidebar-section span {
+    color: #64748b !important;
+    -webkit-text-fill-color: #64748b !important;
+    font-weight: 600;
+    letter-spacing: .04em;
+}
+html body.sa-active .sidebar-section .icon,
+html body.sa-active .sidebar-section .icon svg {
+    color: #94a3b8 !important;
+    stroke: #94a3b8 !important;
+}
+
+/* Footer (Avatar-Bereich) — Name dunkel sichtbar */
+html body.sa-active .sidebar-footer .font-semibold,
+html body.sa-active .sidebar-footer [style*="color:#fff"] {
+    color: #1e293b !important;
+    -webkit-text-fill-color: #1e293b !important;
+}
