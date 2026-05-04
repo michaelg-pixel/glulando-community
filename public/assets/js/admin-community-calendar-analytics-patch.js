@@ -1,14 +1,14 @@
 /**
- * glulando — Calendar Analytics Patch v1.1
- * v1.1: DOM-basierte Erkennung statt hash-Check (System nutzt pathname-Routing)
- *       + Boot-Log + MutationObserver fuer SPA-Navigation
+ * glulando — Calendar Analytics Patch v1.2
+ * v1.2: FIX - API/Toast Globals direkt (nicht ueber window.API)
+ * v1.1: DOM-basierte Erkennung statt hash-Check
  * Fuegt einen Tab "Analyse" oberhalb des Post-Kalenders ein.
- * Zeigt Top-Posts der Woche/des Monats nach Engagement (Kommentare x2 + Likes).
+ * Top-Posts der Woche/des Monats nach Engagement (Kommentare x2 + Likes).
  * Button "Mit KI wiederholen" -> AI generiert Variation + plant in 7 Tagen.
  */
 (function () {
     'use strict';
-    console.log('[CalAnalytics] v1.1 boot');
+    console.log('[CalAnalytics] v1.2 boot');
 
     function injectStyle() {
         if (document.getElementById('cal-analytics-style')) return;
@@ -59,15 +59,22 @@
         document.head.appendChild(st);
     }
 
+    // Defensive Globals-Resolver (Toast/API koennen ueber window. ODER direkt verfuegbar sein)
+    const $api = () => (typeof API !== 'undefined' ? API : (window.API || null));
+    const $toast = () => (typeof Toast !== 'undefined' ? Toast : (window.Toast || null));
+
     async function loadAnalytics(panel) {
         const period = panel.querySelector('#an-period .an-pill.active')?.dataset.p || '7d';
         const type   = panel.querySelector('#an-type .an-pill.active')?.dataset.t || 'auto';
         const list   = panel.querySelector('#an-list-wrap');
         list.innerHTML = '<div class="an-loading">Lade Top-Posts...</div>';
 
+        const api = $api();
+        if (!api) { list.innerHTML = '<div class="an-empty">API nicht bereit. Seite neu laden.</div>'; return; }
+
         let data;
         try {
-            data = await window.API.get(`/admin/post-analytics?period=${period}&type=${type}`);
+            data = await api.get(`/admin/post-analytics?period=${period}&type=${type}`);
         } catch (e) {
             console.error('[CalAnalytics] API-Fehler', e);
             list.innerHTML = '<div class="an-empty">Fehler beim Laden. Bitte erneut versuchen.</div>';
@@ -140,17 +147,21 @@
             if (!when) return;
             const scheduled_at = when.length === 16 ? when + ':00' : when;
 
+            const api2 = $api();
+            const t = $toast();
+            if (!api2) { alert('API nicht bereit.'); return; }
+
             const orig = btn.textContent;
             btn.disabled = true; btn.textContent = useAi ? '⏳ KI schreibt...' : '⏳ Plane...';
             try {
-                const res = await window.API.post(`/admin/post-analytics/${id}/repeat`, { scheduled_at, use_ai: useAi });
+                const res = await api2.post(`/admin/post-analytics/${id}/repeat`, { scheduled_at, use_ai: useAi });
                 if (res?.scheduled_post_id) {
-                    window.Toast?.success(useAi ? '✅ KI-Variation geplant!' : '✅ Wiederholung geplant!');
+                    t?.success?.(useAi ? '✅ KI-Variation geplant!' : '✅ Wiederholung geplant!');
                 } else {
-                    window.Toast?.error('Konnte nicht planen.');
+                    t?.error?.('Konnte nicht planen.');
                 }
             } catch (e) {
-                window.Toast?.error(e?.message || 'Fehler beim Planen.');
+                t?.error?.(e?.message || 'Fehler beim Planen.');
             } finally {
                 btn.disabled = false; btn.textContent = orig;
             }
@@ -195,7 +206,6 @@
             calCard.style.display = isAn ? 'none' : '';
             header.style.display = isAn ? 'none' : '';
             panel.style.display = isAn ? 'block' : 'none';
-            // legend (geschwister von card) auch ausblenden
             const legend = calCard.querySelector('.cal-legend');
             if (legend) legend.style.display = isAn ? 'none' : '';
             if (isAn && !loaded) { loaded = true; loadAnalytics(panel); }
@@ -219,7 +229,6 @@
         injectTabs(header);
     }
 
-    // MutationObserver — reagiert auf SPA-Navigation und Re-Renders
     const observer = new MutationObserver(() => tryInject());
     function startObserver() {
         const target = document.body;
