@@ -5,9 +5,12 @@
  *              Owner-Fallback (andere Webapps des Users) →
  *              Platform-Fallback (SuperAdmin-geteilte Keys, share_with_tenant=1) →
  *              platform_settings → .env
+ * v1.5 — BLOCK-CHECK: feature_flags.platform_ai_fallback_blocked=1 deaktiviert
+ *        Platform-Fallback fuer den Tenant. Wird vom KiExpertSeedingService
+ *        nach erfolgreichem Onboarding-Seeding gesetzt → laufender Betrieb
+ *        laeuft ueber Tenant-eigenen Key, nicht ueber SuperAdmin (Kostenschutz).
  * v1.4 — Platform-Fallback: SuperAdmin-geteilte Keys gelten plattformweit
  *        fuer alle Communities, unabhaengig vom eingeloggten User.
- *        Fixt 'Kein KI-Key' bei zweiter Community mit anderem Admin-Account.
  * v1.3 — Owner-Fallback: Wenn die Ziel-Webapp keine Keys hat, suche Keys
  *        aus anderen Webapps, auf die der eingeloggte User Zugriff hat.
  * v1.2 — + DeepSeek, Mistral, Groq Keys (OpenAI-API-kompatibel)
@@ -71,8 +74,12 @@ class AiKeyResolver
             self::loadFromIntegrations($db, $webappId, $slugMap, $result, 'owner', $authUid);
         }
 
-        // 2c) v1.4: Platform-Fallback (SuperAdmin-geteilte Keys)
-        if (!empty(self::missingKeys($result, $allKeys))) {
+        // 2c) v1.5: Platform-Fallback (SuperAdmin-geteilte Keys)
+        //    BLOCK-CHECK: feature_flags.platform_ai_fallback_blocked=1 deaktiviert
+        //    diesen Fallback fuer den Tenant nach Onboarding. Schutz vor
+        //    Dauerbetrieb gegen SuperAdmin-Key (Kostenrisiko).
+        $platformBlocked = self::isPlatformFallbackBlocked($db, $webappId);
+        if (!$platformBlocked && !empty(self::missingKeys($result, $allKeys))) {
             self::loadFromIntegrations($db, $webappId, $slugMap, $result, 'platform');
         }
 
@@ -113,6 +120,25 @@ class AiKeyResolver
         }
 
         return $result;
+    }
+
+    /**
+     * v1.5: Prueft ob der Tenant von Platform-Fallback ausgeschlossen ist.
+     * KiExpertSeedingService setzt das Flag nach erfolgreichem Onboarding-Seeding.
+     */
+    private static function isPlatformFallbackBlocked(Database $db, int $webappId): bool
+    {
+        try {
+            $row = $db->queryOne(
+                "SELECT 1 AS blk FROM feature_flags
+                 WHERE webapp_id = ? AND feature = 'platform_ai_fallback_blocked'
+                   AND enabled = 1 LIMIT 1",
+                [$webappId]
+            );
+            return !empty($row);
+        } catch (\Throwable $e) {
+            return false;
+        }
     }
 
     private static function missingKeys(object $result, array $allKeys): array
