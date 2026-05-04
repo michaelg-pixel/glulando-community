@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <meta name="referrer" content="strict-origin-when-cross-origin">
     <meta name="description" content="glulando — Deine KI-Business-Community">
-    <meta name="theme-color" content="#1E40AF">
+    <meta name="theme-color" content="#0F172A">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -16,8 +16,8 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/assets/css/app.css?v=20260413-v168" onload="document.documentElement.style.opacity='1'">
-    <link rel="stylesheet" href="/assets/css/member.css?v=20260413-v168">
+    <link rel="stylesheet" href="/assets/css/app.css?v=20260504-v169">
+    <link rel="stylesheet" href="/assets/css/member.css?v=20260504-v169">
     <link rel="stylesheet" href="/assets/css/course-wizard.css?v=20260413-v168">
     <link rel="stylesheet" href="/assets/css/member-enhancements.css?v=20260413-v168">
     <link rel="stylesheet" href="/assets/css/member-action-cards.css?v=20260413-v168">
@@ -52,16 +52,18 @@
     <link rel="stylesheet" href="/assets/css/content-insights.css?v=20260413-v168">
     <link rel="stylesheet" href="/assets/css/sidebar-light-unified.css?v=20260502-v002">
     <style>
-        html { opacity: 0; transition: opacity 0.12s ease; }
         *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-        body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; background: #F9FAFB; color: #111827; }
-        #app-loading { display: flex; align-items: center; justify-content: center; min-height: 100vh; min-height: 100dvh; flex-direction: column; gap: 16px; }
-        #app-loading .spinner { width: 40px; height: 40px; border: 3px solid #DBEAFE; border-top-color: #1E40AF; border-radius: 50%; animation: spin 0.8s linear infinite; }
-        #app-loading p { color: #6B7280; font-size: 14px; }
-        @keyframes spin { to { transform: rotate(360deg); } }
-        body.dark { background: #0F172A; color: #E2E8F0; }
-        body.dark #app-loading .spinner { border-color: #1E3A5F; border-top-color: #3B82F6; }
-        body.dark #app-loading p { color: #94A3B8; }
+        body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; background: #0F172A; color: #E2E8F0; }
+        body.light-mode { background: #F9FAFB; color: #111827; }
+        /* Loading-Overlay: blockt bis SPA wirklich ready ist (verhindert Flash alter Login-Seiten) */
+        #gl-loading-overlay { position: fixed; inset: 0; z-index: 99999; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 16px; background: #0F172A; transition: opacity 0.25s ease; }
+        #gl-loading-overlay.gl-fade-out { opacity: 0; pointer-events: none; }
+        #gl-loading-overlay .spinner { width: 40px; height: 40px; border: 3px solid #1E3A5F; border-top-color: #3B82F6; border-radius: 50%; animation: glspin 0.8s linear infinite; }
+        #gl-loading-overlay p { color: #94A3B8; font-size: 14px; margin: 0; }
+        body.light-mode #gl-loading-overlay { background: #F9FAFB; }
+        body.light-mode #gl-loading-overlay .spinner { border-color: #DBEAFE; border-top-color: #1E40AF; }
+        body.light-mode #gl-loading-overlay p { color: #6B7280; }
+        @keyframes glspin { to { transform: rotate(360deg); } }
         .modal-overlay{position:fixed;inset:0;background:rgba(0,0,0,0.5);z-index:1000;display:flex;align-items:center;justify-content:center;padding:16px;}
         .modal{background:var(--bg-card,#fff);border-radius:16px;width:100%;max-width:560px;box-shadow:0 25px 50px rgba(0,0,0,0.25);}
         .modal-header{padding:16px 20px;border-bottom:1px solid var(--border,#E5E7EB);display:flex;justify-content:space-between;align-items:center;}
@@ -90,21 +92,16 @@
     <script>
     (function(){
         var pref = localStorage.getItem('gl_dark');
-        if (pref === '0') { document.documentElement.classList.remove('dark'); }
+        if (pref === '0') { document.documentElement.classList.remove('dark'); document.addEventListener('DOMContentLoaded', function(){ document.body.classList.add('light-mode'); }); }
         else { document.documentElement.classList.add('dark'); document.addEventListener('DOMContentLoaded', function(){ document.body.classList.add('dark'); }); if (pref === null) localStorage.setItem('gl_dark', '1'); }
-        setTimeout(function(){ document.documentElement.style.opacity = '1'; }, 3000);
     })();
     </script>
     <script>
     // Cache-Reset v9-lite (30.04.2026 — LITE-CLEANUP): HARTER Reset
-    // Bump auf v9-lite zwingt Browser zu komplettem SW+Cache-Reset
-    // Behebt: share-modal.js Cache-Geist, alte Bubble-JS-Refs, etc.
     (function(){
         var CV = 'gl-v9-lite';
         if (localStorage.getItem('gl_cache_v') === CV) return;
-
         localStorage.setItem('gl_cache_v', CV);
-
         var tasks = [];
         if ('caches' in window) {
             tasks.push(caches.keys().then(function(keys){
@@ -116,10 +113,7 @@
                 return Promise.all(regs.map(function(r){ return r.unregister(); }));
             }));
         }
-        Promise.all(tasks).finally(function(){
-            // Hard-Reload nach Kill — garantiert frische app.js etc.
-            location.reload();
-        });
+        Promise.all(tasks).finally(function(){ location.reload(); });
     })();
     </script>
     <script>
@@ -136,12 +130,28 @@
     </script>
 </head>
 <body class="dark">
-    <div id="app">
-        <div id="app-loading">
-            <div class="spinner"></div>
-            <p>glulando wird geladen...</p>
-        </div>
+    <!-- Loading-Overlay: ueberlagert SPA-Render bis 'gl-ready' Event vom boot-final-resolve.js -->
+    <div id="gl-loading-overlay" aria-hidden="true">
+        <div class="spinner"></div>
+        <p>glulando wird geladen...</p>
     </div>
+    <div id="app"></div>
+    <script>
+    // Overlay-Hide: hoert auf 'gl-ready' (von boot-final-resolve.js v2.3+) ODER Fallback nach 4s
+    (function(){
+        var overlay = document.getElementById('gl-loading-overlay');
+        if (!overlay) return;
+        var hidden = false;
+        function hide(){
+            if (hidden) return; hidden = true;
+            overlay.classList.add('gl-fade-out');
+            setTimeout(function(){ if (overlay && overlay.parentNode) overlay.parentNode.removeChild(overlay); }, 280);
+        }
+        document.addEventListener('gl-ready', hide, { once: true });
+        // Fallback: falls SPA haengt oder Event verpasst wird
+        setTimeout(hide, 4000);
+    })();
+    </script>
     <script>window.__GLULANDO__ = { apiBase: '/api/v1', version: '4.3.0-lite', env: 'production', debug: false, turnstileSiteKey: '<?php echo addslashes((string)(getenv("TURNSTILE_SITE_KEY") ?: "")); ?>' };</script>
     <script>
     (function(){
