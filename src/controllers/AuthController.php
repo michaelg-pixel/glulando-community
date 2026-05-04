@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando.de — Auth Controller v5.7 (LITE)
+ * glulando.de — Auth Controller v5.8 (LITE)
+ * v5.8 04.05.2026: signupAdmin() — FIX user_community_memberships moderator-Eintrag.
+ *       Ohne diesen Eintrag landete der Admin beim ersten Login als 'member' in
+ *       seiner eigenen Community (login() macht INSERT IGNORE 'member'), wodurch
+ *       die Community in CommunityListController::list() (filter role='moderator')
+ *       nicht mehr erschien -> /admin/home leer.
  * v5.7 04.05.2026: signupAdmin() — sendWelcome()-Aufruf ENTFERNT.
  *       Nach Setup wird nur noch die "Zugang aktiviert"-Mail aus dem
  *       PendingFeaturePurchaseResolver versendet (keine separate
@@ -187,7 +192,10 @@ class AuthController
         }
 
         $this->db->execute("UPDATE users SET last_login_at = NOW() WHERE id = ?", [$user->id]);
-        $this->db->execute("INSERT IGNORE INTO user_community_memberships (user_id, webapp_id, role, joined_at) VALUES (?, ?, 'member', NOW())", [$user->id, $webapp->id]);
+        // v5.8 LITE: Admins/Superadmins werden als 'moderator' eingetragen, alle anderen als 'member'.
+        // Verhindert dass /admin/home leer ist nach Signup (siehe CommunityListController::list filter role='moderator').
+        $defaultRole = in_array($user->role ?? '', ['admin', 'superadmin'], true) ? 'moderator' : 'member';
+        $this->db->execute("INSERT INTO user_community_memberships (user_id, webapp_id, role, joined_at) VALUES (?, ?, ?, NOW()) ON DUPLICATE KEY UPDATE role = IF(role='moderator', 'moderator', VALUES(role))", [$user->id, $webapp->id, $defaultRole]);
 
         $rememberMe = !empty($input['remember_me']);
         $config = require __DIR__ . '/../config/auth.php';
@@ -328,6 +336,8 @@ class AuthController
         //       nach dem Login keinen sauberen Webapp-Kontext (Tenant-Isolation-Bug).
         $userId = $this->db->insert("INSERT INTO users (tenant_id, email, password, name, first_name, last_name, role, access_level, status, onboarding_completed, email_verified_at, tos_accepted_at, registration_ip, active_webapp_id, signup_webapp_id, created_at) VALUES (?, ?, ?, ?, ?, ?, 'admin', 'premium', 'active', 1, NOW(), NOW(), ?, ?, ?, NOW())", [$tenantId, $email, $this->auth->hashPassword($password), $name, $firstName, $lastName, $_SERVER['REMOTE_ADDR'] ?? null, $webappId, $webappId]);
         $this->db->execute("UPDATE tenants SET owner_user_id = ? WHERE id = ?", [$userId, $tenantId]);
+        // v5.8 LITE: Admin direkt als 'moderator' in eigene Community eintragen, sonst /admin/home leer.
+        $this->db->insert("INSERT INTO user_community_memberships (user_id, webapp_id, role, joined_at) VALUES (?, ?, 'moderator', NOW())", [$userId, $webappId]);
         $this->db->insert("INSERT INTO user_intent_profiles (user_id, intent, niche, detected_via) VALUES (?, 'business_builder', ?, 'registration')", [$userId, $niche]);
         $adIp = $_SERVER['REMOTE_ADDR'] ?? null;
         $adUa = mb_substr($_SERVER['HTTP_USER_AGENT'] ?? '', 0, 500);
