@@ -1,10 +1,15 @@
 /**
- * admin-community-calendar-day-posts-patch.js v1.2
- * Behebt: Auf Mobile sind Posts ab Index 2 versteckt ("+N mehr") und unzugänglich.
- * Lösung: Tap auf "+N mehr" öffnet Bottom-Sheet mit allen Posts inkl. ✏️ + 🗑️.
+ * admin-community-calendar-day-posts-patch.js v1.3
+ * Behebt: Posts im Kalender koennen nicht direkt geloescht werden (nur via Edit-Modal).
+ * Loesung:
+ *  - Auf JEDEM Tag mit Posts erscheint ein "Liste"-Button oben rechts
+ *  - Tap darauf oeffnet Bottom-Sheet mit allen Posts inkl. Edit + Delete
+ *  - Auch Tap auf "+N mehr" (Mobile-Compact-Modus) oeffnet das Sheet
+ *  - Funktioniert Desktop UND Mobile
  *
- * v1.2: ES5-only (kein async/await, kein optional chaining, keine ternaries in Templates)
- *       → Behebt SyntaxError auf Android-Chrome / Service-Worker-Cache
+ * v1.3: Listen-Button auf allen Tagen mit Posts (Desktop + Mobile)
+ * v1.2: Pure ES5 (Android Chrome SyntaxError-Fix)
+ * v1.1: getComputedStyle, CSS-Shadowing-Fix, 300ms Reload
  */
 (function () {
 'use strict';
@@ -35,7 +40,12 @@ var SHEET_CSS = ''
 + '@keyframes cdsSlideUp{from{transform:translateY(100%)}to{transform:translateY(0)}}'
 + '@media(min-width:769px){#cal-day-sheet{align-items:center}#cal-day-sheet-inner{border-radius:16px;max-height:80vh;animation:cdsFadeIn .15s}}'
 + '.cal-more-indicator{cursor:pointer;-webkit-tap-highlight-color:transparent;transition:opacity .15s}'
-+ '.cal-more-indicator:active{opacity:.5}';
++ '.cal-more-indicator:active{opacity:.5}'
++ '.cds-day-list-btn{position:absolute;top:3px;right:3px;width:22px;height:22px;border-radius:50%;border:none;background:var(--primary,#3b82f6);color:#fff;font-size:11px;line-height:1;cursor:pointer;display:flex;align-items:center;justify-content:center;padding:0;font-weight:700;box-shadow:0 1px 3px rgba(0,0,0,.15);-webkit-tap-highlight-color:transparent;transition:transform .1s;z-index:5}'
++ '.cds-day-list-btn:hover{transform:scale(1.1)}'
++ '.cds-day-list-btn:active{transform:scale(.9)}'
++ '.cal-day{position:relative}'
++ '@media(max-width:768px){.cds-day-list-btn{width:24px;height:24px;font-size:12px;top:2px;right:2px}}';
 
 var styleEl = document.createElement('style');
 styleEl.id = 'cal-day-posts-css-v1';
@@ -43,8 +53,8 @@ styleEl.textContent = SHEET_CSS;
 document.head.appendChild(styleEl);
 
 var STATUS_COLORS = { scheduled:'#3b82f6', published:'#22c55e', draft:'#9ca3af', failed:'#ef4444' };
-var STATUS_LABELS = { scheduled:'Geplant', published:'Veröffentlicht', draft:'Entwurf', failed:'Fehler' };
-var MONTHS = ['Januar','Februar','März','April','Mai','Juni','Juli','August','September','Oktober','November','Dezember'];
+var STATUS_LABELS = { scheduled:'Geplant', published:'Veroeffentlicht', draft:'Entwurf', failed:'Fehler' };
+var MONTHS = ['Januar','Februar','Maerz','April','Mai','Juni','Juli','August','September','Oktober','November','Dezember'];
 
 function escHtml(s){
     var str = String(s == null ? '' : s);
@@ -228,6 +238,7 @@ function triggerDelete(postId){
 }
 
 function bindIndicators(){
+    // Mobile "+N mehr"-Indicator klickbar machen
     var inds = document.querySelectorAll('.cal-more-indicator');
     inds.forEach(function(ind){
         if (ind.dataset.boundDayPosts === '1') return;
@@ -237,6 +248,30 @@ function bindIndicators(){
             var day = ind.closest('.cal-day');
             if (day) openSheet(day);
         });
+    });
+
+    // NEU v1.3: Listen-Button auf jedem Tag mit Posts (Desktop + Mobile)
+    var days = document.querySelectorAll('.cal-day');
+    days.forEach(function(day){
+        var posts = day.querySelectorAll('.cal-post');
+        var existingBtn = day.querySelector('.cds-day-list-btn');
+        if (posts.length === 0) {
+            if (existingBtn) existingBtn.parentNode.removeChild(existingBtn);
+            return;
+        }
+        if (existingBtn) return;
+        var btn = document.createElement('button');
+        btn.className = 'cds-day-list-btn';
+        btn.type = 'button';
+        btn.setAttribute('aria-label', 'Posts dieses Tages verwalten');
+        btn.title = 'Posts verwalten (Bearbeiten / Loeschen)';
+        btn.textContent = String(posts.length);
+        btn.addEventListener('click', function(e){
+            e.stopPropagation();
+            e.preventDefault();
+            openSheet(day);
+        });
+        day.appendChild(btn);
     });
 }
 
@@ -252,5 +287,5 @@ document.addEventListener('keydown', function(e){
     if (e.key === 'Escape') closeSheet();
 });
 
-console.log('[CalDayPosts] v1.2 geladen');
+console.log('[CalDayPosts] v1.3 geladen — Listen-Button auf allen Tagen');
 })();
