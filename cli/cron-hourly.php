@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Cron: Hourly v1.8
+ * glulando.de — Cron: Hourly v1.9
+ * v1.9: + Space Auto-Post (KI-Posts in Spaces inkl. Paid-Spaces)
  * v1.8: + LaunchMailEngine (KI-personalisierte Launch-Mails)
  * v1.7: + Cross-Community Discovery Emails
  * v1.6: + Email Sequence Queue (Growth Features)
@@ -46,3 +47,7 @@ runCrossCommunityEmails();
 // v1.8: Launch Mail Engine (KI-Mails fuer aktive Launches)
 require_once __DIR__ . '/../src/cron/launch-mail-runner.php';
 runLaunchMailEngine();
+
+// v1.9: Space Auto-Post (KI-Posts in Spaces inkl. Paid-Spaces)
+require_once __DIR__ . '/../src/cron/space-autopost-runner.php';
+runSpaceAutoPost();
