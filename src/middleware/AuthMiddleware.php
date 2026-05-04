@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — Auth Middleware v2.1
+ * glulando.de — Auth Middleware v2.2
+ * v2.2 04.05.2026: ContextSwitch nur auf Admin-App-Hosts. Auf Tenant-Subdomains
+ *       gilt die von TenantMiddleware aufgeloeste webapp_id — verhindert,
+ *       dass ein Admin mit active_webapp_id=X auf der Subdomain von Y die
+ *       Settings/API-Keys von X sieht.
  * v2.1: + Query-Token-Fallback (nur GET) — ermoeglicht window.open mit ?token=xxx
  *       fuer HTML-Endpoints wie DSGVO-Audit-PDF
  * v2.0: Admin-Context-Switch — active_webapp_id ueberschreibt webapp_id
@@ -51,6 +55,12 @@ class AuthMiddleware
         $role = $payload->role ?? (is_array($payload) ? ($payload['role'] ?? '') : '');
         if (!in_array($role, ['admin', 'superadmin'])) return;
 
+        // v2.2: Override nur auf Admin-App-Hosts. Auf Tenant-Subdomains
+        //       (z.B. meinecommunity.glulando.de) bleibt webapp_id wie von
+        //       TenantMiddleware aus der URL aufgeloest — sonst kommt es zu
+        //       Tenant-Isolation-Bruch (fremde Settings/API-Keys sichtbar).
+        if (!$this->isAdminAppHost()) return;
+
         $userId = $payload->id ?? $payload->sub ?? (is_array($payload) ? ($payload['id'] ?? $payload['sub'] ?? 0) : 0);
         if (!$userId) return;
 
@@ -84,6 +94,23 @@ class AuthMiddleware
         } catch (\Throwable $e) {
             error_log('ContextSwitch error: ' . $e->getMessage());
         }
+    }
+
+    /**
+     * v2.2: Erkennt, ob der aktuelle Host die Admin-App ist.
+     * Admin-App-Hosts: glulando.de, www/app/admin.glulando.de, localhost.
+     * Alle anderen Hosts (Tenant-Subdomains, Custom-Domains) sind keine Admin-App.
+     */
+    private function isAdminAppHost(): bool
+    {
+        $host = strtolower(trim($_SERVER['HTTP_HOST'] ?? ''));
+        if (str_contains($host, ':')) {
+            $host = explode(':', $host)[0];
+        }
+        if ($host === '' || $host === 'localhost' || $host === '127.0.0.1' || $host === 'glulando.de') {
+            return true;
+        }
+        return (bool)preg_match('/^(www|app|admin)\.glulando\.de$/', $host);
     }
 
     private function extractToken(): ?string
