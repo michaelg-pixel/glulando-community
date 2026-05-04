@@ -1,7 +1,9 @@
 <?php
 /**
- * glulando.de — Space AI Config Service v1.0
- * 
+ * glulando.de — Space AI Config Service v1.1
+ * v1.1: Whitelist um autopost_*-Felder erweitert (autopost_enabled, autopost_frequency,
+ *       autopost_topics, autopost_as). Wird von SpaceAutoPostService gelesen.
+ *
  * Laedt KI-Config fuer einen Space mit Fallback auf Webapp-Config.
  * Space-Config ueberschreibt Webapp-Config wo gesetzt (nicht NULL).
  */
@@ -80,15 +82,20 @@ class SpaceAiConfigService
 
     /**
      * Space-Config speichern/updaten.
+     * v1.1: Whitelist enthaelt jetzt auch die autopost_*-Felder.
      */
     public static function saveSpaceConfig(int $spaceId, int $webappId, array $data): void
     {
         $db = Database::getInstance();
         $existing = $db->queryOne("SELECT id FROM community_space_ai_config WHERE space_id = ?", [$spaceId]);
 
-        $fields = ['enabled','ai_persona_name','comment_style','comment_prompt',
-                    'auto_reply_mode','use_rag','rag_collection','max_replies_per_day',
-                    'welcome_message'];
+        $fields = [
+            'enabled','ai_persona_name','comment_style','comment_prompt',
+            'auto_reply_mode','use_rag','rag_collection','max_replies_per_day',
+            'welcome_message',
+            // v1.1: Auto-Post-Felder
+            'autopost_enabled','autopost_frequency','autopost_topics','autopost_as',
+        ];
 
         if ($existing) {
             $sets = []; $vals = [];
@@ -104,7 +111,11 @@ class SpaceAiConfigService
             }
         } else {
             $db->insert(
-                "INSERT INTO community_space_ai_config (space_id, webapp_id, enabled, ai_persona_name, comment_style, comment_prompt, auto_reply_mode, use_rag, rag_collection, max_replies_per_day, welcome_message) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO community_space_ai_config
+                    (space_id, webapp_id, enabled, ai_persona_name, comment_style, comment_prompt,
+                     auto_reply_mode, use_rag, rag_collection, max_replies_per_day, welcome_message,
+                     autopost_enabled, autopost_frequency, autopost_topics, autopost_as)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 [
                     $spaceId, $webappId,
                     $data['enabled'] ?? 1,
@@ -116,6 +127,10 @@ class SpaceAiConfigService
                     $data['rag_collection'] ?? null,
                     $data['max_replies_per_day'] ?? null,
                     $data['welcome_message'] ?? null,
+                    (int)($data['autopost_enabled'] ?? 0),
+                    (int)($data['autopost_frequency'] ?? 3),
+                    $data['autopost_topics'] ?? null,
+                    $data['autopost_as'] ?? 'mix',
                 ]
             );
         }
