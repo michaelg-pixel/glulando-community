@@ -1,9 +1,12 @@
 /**
- * boot-final-resolve.js v2.2
+ * boot-final-resolve.js v2.3
  * MUSS das LETZTE Script in scripts.json sein!
  * Re-resolved wenn:
  * 1. 404-Seite gezeigt (Route noch nicht registriert)
  * 2. Altes Dashboard gerendert wegen Race Condition
+ * v2.3: + dispatch 'gl-ready' Event nach finalem Render-State.
+ *       Versteckt das Loading-Overlay in app.php → kein Flash mehr
+ *       von alten Login-Seiten beim ersten Page-Load.
  * v2.2: FIX Vorschau im neuen Tab (/courses/:id, /webinars/:id, /vsl/:id, /quiz/:id)
  *       Async-Pages werden jetzt doch geprueft, aber nur auf den
  *       Standard-Router-404 ("Zum Dashboard" + "Seite nicht gefunden").
@@ -13,9 +16,6 @@
  * v2.0: Re-resolve fuer veraltetes Dashboard
  */
 (function(){
-    // Seiten die ihren eigenen Ladezustand managen.
-    // Auf diesen Pfaden wird NUR der Standard-Router-404 als 404 gewertet,
-    // nicht die Controller-eigenen "...nicht gefunden"-Texte.
     var ASYNC_PAGES = ['/courses/', '/webinars/', '/vsl/', '/quiz/'];
 
     function isAsyncPage(){
@@ -35,8 +35,6 @@
     function is404(){
         var html = getHtml();
         if(isAsyncPage()){
-            // Async-Page: nur Standard-Router-404 erkennen (Lupe + "Zum Dashboard"-Button).
-            // Controller-404 ("Kurs nicht gefunden" + "Zurueck zu Kursen") nicht anfassen.
             return html.indexOf('Zum Dashboard') !== -1
                 && html.indexOf('Seite nicht gefunden') !== -1;
         }
@@ -47,7 +45,6 @@
         if(location.pathname !== '/dashboard') return false;
         var pc = document.getElementById('page-content');
         if(!pc) return false;
-        // Altes Dashboard hat kpi-grid/kpi-card, WA-Dashboard hat wa-shell
         var hasOld = pc.querySelector('.kpi-grid') !== null || pc.querySelector('.kpi-card') !== null;
         var hasNew = !!document.getElementById('wa-shell');
         return hasOld && !hasNew;
@@ -57,16 +54,24 @@
         return (is404() || isOldDashboard()) && !!State.token;
     }
 
-    // Sofort pruefen — alle Scripts sind jetzt geladen
+    function signalReady(){
+        try { document.dispatchEvent(new Event('gl-ready')); } catch(e){}
+    }
+
     if (shouldResolve()) {
-        Router.resolve();
+        Router.resolve().finally(signalReady);
         return;
     }
+
+    // Final state OK — direkt signalisieren
+    signalReady();
 
     // Safety: nochmal nach window.load (alle Ressourcen fertig)
     window.addEventListener('load', function(){
         if (shouldResolve()) {
-            Router.resolve();
+            Router.resolve().finally(signalReady);
+        } else {
+            signalReady();
         }
     });
 })();
