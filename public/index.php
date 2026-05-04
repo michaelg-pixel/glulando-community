@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando.de — Application Entry Point v3.13
+ * glulando.de — Application Entry Point v3.14
+ * v3.14: FIX Legal-Pages Tenant-Routing — $legalMap (statische Plattform-HTMLs)
+ *         greift jetzt NUR noch auf Plattform-Hosts (glulando.de, www, app,
+ *         community). Auf Tenant-Subdomains wie meinecommunity.glulando.de
+ *         faellt /legal/impressum durch ins SPA → /api/v1/legal/{type} laedt
+ *         Tenant-eigene Texte aus legal_pages (Wizard /admin/legal).
  * v3.13: Lite Cleanup — /signup ist nur auf app.glulando.de gültig.
  *         Tenant-Subdomains (community/*.glulando.de) + Marketing-Domain
  *         redirecten 301 auf app.glulando.de/signup (Single Source of Truth).
@@ -98,9 +103,17 @@ if (str_starts_with($requestPath, '/uploads/')) {
     http_response_code(404); exit;
 }
 
-// LEGAL PAGES (immer erreichbar — gesetzlich erforderlich)
+// LEGAL PAGES — Plattform-Default-HTMLs NUR auf Plattform-Hosts.
+// v3.14: Tenant-Subdomains (z.B. meinecommunity.glulando.de) fallen durch
+// ins SPA. Dort laedt /legal/{type} via /api/v1/legal/{type} die
+// tenant-eigenen Texte aus legal_pages (Wizard /admin/legal). Vorher
+// wurden hier IMMER die Glulando-Plattform-Texte ausgeliefert — egal
+// welche Subdomain. Das war der Bug.
+$_legalHost = strtolower($_SERVER['HTTP_HOST'] ?? '');
+if (str_contains($_legalHost, ':')) { $_legalHost = explode(':', $_legalHost)[0]; }
+$_platformHosts = ['glulando.de', 'www.glulando.de', 'app.glulando.de', 'community.glulando.de'];
 $legalMap = ['/legal/impressum'=>'legal-impressum.php','/legal/datenschutz'=>'legal-datenschutz.php','/legal/agb'=>'legal-agb.php'];
-if (isset($legalMap[$requestPath])) {
+if (in_array($_legalHost, $_platformHosts, true) && isset($legalMap[$requestPath])) {
     require __DIR__ . '/views/' . $legalMap[$requestPath]; exit;
 }
 
