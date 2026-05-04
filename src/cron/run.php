@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Cron Runner v6.0
+ * glulando.de — Cron Runner v6.1
+ * v6.1: publishScheduledPosts normalisiert media_type (NULL -> 'none') + error_log im Fehlerfall
  * v6.0: + runAiLabelBackfill() (minutely) — EU AI Act Art.50 Selbstheilung
  * v5.9: + runCatalogEnrichment() (minutely) — Auto-Sync product_catalog mit KI-Feldern
  * v5.8: + runChallengeEvaluation() (hourly) — Auto-Auswertung community_challenges + Punktevergabe
@@ -176,7 +177,7 @@ function runFunnelTrafficBilling(): void { try { $db = Database::getInstance(); 
 function runFunnelAnalysis(): void { try { $svc = new \Glulando\Services\FunnelAnalysisCronService(); $stats = $svc->run(); echo "  Funnel-Analyse: {$stats['analyzed']} analysiert, {$stats['pushed']} Alerts, {$stats['failed']} Fehler\n"; } catch (\Throwable $e) { echo "  Funnel-Analyse Error: " . $e->getMessage() . "\n"; } }
 function runBehavioralEngine(): void { try { $engine = new \Glulando\Services\BehavioralEngineService(); $stats = $engine->run(); echo "  Behavioral: {$stats['sent']} sent, {$stats['skipped']} skip, {$stats['failed']} fail\n"; } catch (\Throwable $e) { echo "  Behavioral Error: " . $e->getMessage() . "\n"; } }
 function processAutoReplyQueue(Database $db): void { processAutoReplyQueueV3($db); }
-/* v5.7: buildPublishMetadata (CTA + Scarcity) + CTA-URL ueberschreibt linked_type */
+/* v6.1: media_type-Normalisierung + error_log; v5.7: buildPublishMetadata + CTA-Override */
 function publishScheduledPosts(Database $db): void {
     $pending = $db->query("SELECT * FROM scheduled_posts WHERE status = 'scheduled' AND scheduled_at <= NOW() ORDER BY scheduled_at ASC LIMIT 50");
     if (empty($pending)) return;
@@ -186,14 +187,16 @@ function publishScheduledPosts(Database $db): void {
             $meta = \Glulando\Controllers\ScheduledPostController::buildPublishMetadata($sp);
             $linkedType = !empty($sp->cta_url) ? null : ($sp->linked_type ?? null);
             $linkedId   = !empty($sp->cta_url) ? null : ($sp->linked_id ?? null);
+            $mediaType  = \Glulando\Controllers\ScheduledPostController::normalizeMediaType($sp->media_type);
             $postId = $db->insert(
                 "INSERT INTO posts (webapp_id, user_id, content, media_url, media_type, image_url, likes_count, comments_count, is_pinned, linked_type, linked_id, metadata, created_at, last_activity_at) VALUES (?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?, ?, NOW(), NOW())",
-                [$sp->webapp_id, $sp->user_id, $sp->content, $sp->media_url, $sp->media_type, $sp->image_url ?? null, $linkedType, $linkedId, $meta]
+                [$sp->webapp_id, $sp->user_id, $sp->content, $sp->media_url, $mediaType, $sp->image_url ?? null, $linkedType, $linkedId, $meta]
             );
             $db->execute("UPDATE scheduled_posts SET status = 'published', published_post_id = ? WHERE id = ?", [$postId, $sp->id]);
             try { \Glulando\Controllers\ScheduledPostController::sendPublishPush((int)$sp->webapp_id, (int)$postId, (string)$sp->content); } catch (\Throwable $e) {}
             $published++;
         } catch (\Throwable $e) {
+            error_log("[ScheduledPost #{$sp->id}] publish failed: " . $e->getMessage());
             $db->execute("UPDATE scheduled_posts SET status = 'failed' WHERE id = ?", [$sp->id]);
         }
     }
