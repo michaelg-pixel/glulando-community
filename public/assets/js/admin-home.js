@@ -1,5 +1,6 @@
 /**
- * glulando — Admin Home v4.2 — Skool/Facebook Box Layout
+ * glulando — Admin Home v4.3 — Skool/Facebook Box Layout
+ * v4.3: FIX — Communities-Sidebar zeigt logo_url als <img> statt nur Initialen-Buchstabe
  * v4.2: FIX BUG-F Cleanup-Interval 300→1000ms (3x weniger CPU)
  * v4.1: BUG-1 Umsatz, BUG-2 SpeechRecognition, BUG-4 CustomEvent
  * BACKWARD COMPAT: #ah-wrap, #ah-msgs, #ah-bar, #ah-input, #ah-send, .ah-msg, .ah-bub, .ah-chip
@@ -116,7 +117,9 @@ function injectCSS(){
   '.ask-rec-time{font-size:11px;font-weight:700;color:#fff;margin-left:4px}',
   '.ask-com{display:flex;align-items:center;gap:10px;padding:8px 0;cursor:pointer;border-left:3px solid transparent;transition:all .15s;margin:0 -4px;padding-left:4px;border-radius:0 8px 8px 0}',
   '.ask-com:hover{background:#f5f5f5}.ask-com.on{background:#f0fdf4}',
-  '.ask-com-av{width:36px;height:36px;border-radius:10px;display:flex;align-items:center;justify-content:center;font-size:15px;font-weight:700;flex-shrink:0}',
+  /* v4.3: overflow:hidden + img-Styles damit Logos korrekt geclippt werden */
+  '.ask-com-av{width:36px;height:36px;border-radius:10px;display:flex;align-items:center;justify-content:center;font-size:15px;font-weight:700;flex-shrink:0;overflow:hidden}',
+  '.ask-com-av img{width:100%;height:100%;object-fit:cover;display:block}',
   '.ask-hbar{height:6px;background:#e2e8f0;border-radius:3px;overflow:hidden}',
   '#ask-hfill{height:6px;border-radius:3px;transition:width .5s}',
   '.ask-qa{display:grid;grid-template-columns:1fr 1fr;gap:6px}',
@@ -262,7 +265,9 @@ async function loadCommunities(){
   var activeId=(typeof State!=='undefined'&&State.webapp)?State.webapp.id:null;
   el.innerHTML=coms.map(function(c){
    var on=c.id==activeId,col=c.primary_color||'#6b7280',ini=(c.name||'?')[0].toUpperCase();
-   return '<div class="ask-com'+(on?' on':'')+'" data-wid="'+c.id+'" style="'+(on?'border-left-color:'+col:'')+'"><div class="ask-com-av" style="background:'+col+'18;color:'+col+'">'+ini+'</div><div style="flex:1;min-width:0"><div style="font-weight:600;font-size:13px">'+H.esc(c.name)+'</div><div style="font-size:11px;color:#94a3b8">'+(c.member_count||0)+' Members</div></div></div>';
+   /* v4.3: Logo statt Buchstabe wenn logo_url vorhanden */
+   var av=c.logo_url?'<img src="'+H.esc(c.logo_url)+'" alt="" loading="lazy">':ini;
+   return '<div class="ask-com'+(on?' on':'')+'" data-wid="'+c.id+'" style="'+(on?'border-left-color:'+col:'')+'"><div class="ask-com-av" style="background:'+col+'18;color:'+col+'">'+av+'</div><div style="flex:1;min-width:0"><div style="font-weight:600;font-size:13px">'+H.esc(c.name)+'</div><div style="font-size:11px;color:#94a3b8">'+(c.member_count||0)+' Members</div></div></div>';
   }).join('');
   el.querySelectorAll('.ask-com').forEach(function(c){
    c.addEventListener('click',function(){
