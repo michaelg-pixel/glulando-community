@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando — Admin Core Routes v3.4 (LITE Phase 3.1)
+ * glulando — Admin Core Routes v3.5 (LITE Phase 3.1)
+ * v3.5 04.05.2026: + Welcome-Popup Routes (WelcomePopupController) — einmaliges,
+ *       nicht-schliessbares Tutorial-Video beim ersten Admin-Login.
  * v3.4 03.05.2026: + POST /branding/auto-generate (BrandingController::autoGenerate)
  *       AI-Branding-Pipeline: Logo (fal.ai) + Slogan + Farben (AiService).
  * v3.3 02.05.2026: + GET /onboarding/seeding-status (LiteOnboardingController)
@@ -42,6 +44,7 @@ use Glulando\Controllers\AdminLegalController;
 use Glulando\Controllers\AdminAffiliateProductsController;
 use Glulando\Controllers\CommunityAdditionalController;
 use Glulando\Controllers\LiteOnboardingController;
+use Glulando\Controllers\WelcomePopupController;
 
 return function ($r) {
     $r->get('/intelligence', [AdminIntelligenceController::class, 'analyze']);
@@ -49,6 +52,10 @@ return function ($r) {
     $r->get('/home-insights', [AdminHomeInsightsController::class, 'index']);
     $r->get('/home-insights/sparklines', [AdminHomeInsightsController::class, 'sparklines']);
     $r->get('/home-insights/online', [AdminHomeInsightsController::class, 'online']);
+
+    // v3.5: Welcome-Popup (erstes Admin-Login, einmalig, nicht schliessbar)
+    $r->get('/welcome-popup', [WelcomePopupController::class, 'get']);
+    $r->post('/welcome-popup/seen', [WelcomePopupController::class, 'markSeen']);
 
     // v3.3: LITE Onboarding-Status (Polling waehrend Background-Seeding)
     $r->get('/onboarding/seeding-status', [LiteOnboardingController::class, 'seedingStatus']);
