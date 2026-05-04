@@ -1,14 +1,10 @@
 /**
- * admin-community-calendar-day-posts-patch.js v1.1
+ * admin-community-calendar-day-posts-patch.js v1.2
  * Behebt: Auf Mobile sind Posts ab Index 2 versteckt ("+N mehr") und unzugänglich.
  * Lösung: Tap auf "+N mehr" öffnet Bottom-Sheet mit allen Posts inkl. ✏️ + 🗑️.
- * Erweitert admin-community-calendar.js v3.2 + mobile-patch v4.0 (non-invasive).
  *
- * v1.1 Fixes:
- *  - Renamed local `CSS` var to `SHEET_CSS` (vermied Shadowing von window.CSS → CSS.escape funktioniert jetzt)
- *  - detectStatus nutzt getComputedStyle (deterministische rgb-Werte)
- *  - Reload-Timeout 50ms → 300ms (verhindert Race-Condition mit API-Call)
- *  - Instant DOM-Removal nach Delete für sofortiges Feedback
+ * v1.2: ES5-only (kein async/await, kein optional chaining, keine ternaries in Templates)
+ *       → Behebt SyntaxError auf Android-Chrome / Service-Worker-Cache
  */
 (function () {
 'use strict';
@@ -51,8 +47,13 @@ var STATUS_LABELS = { scheduled:'Geplant', published:'Veröffentlicht', draft:'E
 var MONTHS = ['Januar','Februar','März','April','Mai','Juni','Juli','August','September','Oktober','November','Dezember'];
 
 function escHtml(s){
-    return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){
-        return ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c];
+    var str = String(s == null ? '' : s);
+    return str.replace(/[&<>"']/g, function(c){
+        if (c === '&') return '&amp;';
+        if (c === '<') return '&lt;';
+        if (c === '>') return '&gt;';
+        if (c === '"') return '&quot;';
+        return '&#39;';
     });
 }
 
@@ -63,13 +64,12 @@ function formatDateLabel(yyyymmdd){
 }
 
 function detectStatus(postEl){
-    // v1.1: getComputedStyle liefert deterministische rgb()-Werte (auch bei var(--primary))
     var bl = '';
     try { bl = getComputedStyle(postEl).borderLeftColor.toLowerCase(); }
     catch(_) { bl = (postEl.style.borderLeftColor || '').toLowerCase(); }
-    if (bl.indexOf('34, 197') !== -1)  return 'published';   // #22c55e
-    if (bl.indexOf('156, 163') !== -1) return 'draft';       // #9ca3af
-    if (bl.indexOf('239, 68') !== -1)  return 'failed';      // #ef4444
+    if (bl.indexOf('34, 197') !== -1)  return 'published';
+    if (bl.indexOf('156, 163') !== -1) return 'draft';
+    if (bl.indexOf('239, 68') !== -1)  return 'failed';
     return 'scheduled';
 }
 
@@ -83,7 +83,7 @@ function ensureSheet(){
         + '<div id="cal-day-sheet-inner">'
         +   '<div id="cal-day-sheet-header">'
         +     '<h3 id="cal-day-sheet-title">Posts</h3>'
-        +     '<button id="cal-day-sheet-close" aria-label="Schließen" type="button">✕</button>'
+        +     '<button id="cal-day-sheet-close" aria-label="Schliessen" type="button">X</button>'
         +   '</div>'
         +   '<div id="cal-day-sheet-list"></div>'
         + '</div>';
@@ -97,6 +97,29 @@ function closeSheet(){
     if (ov) ov.classList.remove('open');
 }
 
+function buildItemHtml(p){
+    var id = p.getAttribute('data-id');
+    var fullText = p.getAttribute('title') || p.textContent || '';
+    var status = detectStatus(p);
+    var canDelete = status !== 'published';
+    var delBtn = '';
+    if (canDelete) {
+        delBtn = '<button type="button" class="cds-btn cds-btn-del" data-action="delete" aria-label="Loeschen">\u{1F5D1}\uFE0F</button>';
+    }
+    return ''
+        + '<div class="cds-item" data-post-id="' + escHtml(id) + '">'
+        +   '<div class="cds-status" style="background:' + STATUS_COLORS[status] + '"></div>'
+        +   '<div class="cds-content" data-action="edit">'
+        +     '<div class="cds-meta">' + (STATUS_LABELS[status] || '') + '</div>'
+        +     '<div class="cds-text">' + escHtml(fullText) + '</div>'
+        +   '</div>'
+        +   '<div class="cds-actions">'
+        +     '<button type="button" class="cds-btn cds-btn-edit" data-action="edit" aria-label="Bearbeiten">\u270F\uFE0F</button>'
+        +     delBtn
+        +   '</div>'
+        + '</div>';
+}
+
 function openSheet(dayEl){
     ensureSheet();
     var date = dayEl.getAttribute('data-date');
@@ -104,32 +127,15 @@ function openSheet(dayEl){
     var list = document.getElementById('cal-day-sheet-list');
     var title = document.getElementById('cal-day-sheet-title');
 
-    title.textContent = formatDateLabel(date) + (posts.length ? ' · ' + posts.length + ' Posts' : '');
+    var titleText = formatDateLabel(date);
+    if (posts.length) titleText += ' \u00B7 ' + posts.length + ' Posts';
+    title.textContent = titleText;
 
     if (!posts.length) {
         list.innerHTML = '<div class="cds-empty">Keine Posts an diesem Tag.</div>';
     } else {
         var html = '';
-        posts.forEach(function(p){
-            var id = p.getAttribute('data-id');
-            var fullText = p.getAttribute('title') || p.textContent || '';
-            var status = detectStatus(p);
-            var canDelete = status !== 'published';
-            html += ''
-                + '<div class="cds-item" data-post-id="' + escHtml(id) + '">'
-                +   '<div class="cds-status" style="background:' + STATUS_COLORS[status] + '"></div>'
-                +   '<div class="cds-content" data-action="edit">'
-                +     '<div class="cds-meta">' + (STATUS_LABELS[status] || '') + '</div>'
-                +     '<div class="cds-text">' + escHtml(fullText) + '</div>'
-                +   '</div>'
-                +   '<div class="cds-actions">'
-                +     '<button type="button" class="cds-btn cds-btn-edit" data-action="edit" aria-label="Bearbeiten">✏️</button>'
-                +     (canDelete
-                +       ? '<button type="button" class="cds-btn cds-btn-del" data-action="delete" aria-label="Löschen">🗑️</button>'
-                +       : '')
-                +   '</div>'
-                + '</div>';
-        });
+        posts.forEach(function(p){ html += buildItemHtml(p); });
         list.innerHTML = html;
 
         list.querySelectorAll('.cds-item').forEach(function(item){
@@ -145,7 +151,6 @@ function openSheet(dayEl){
 }
 
 function findPostEl(postId){
-    // v1.1: window.CSS.escape (lokale CSS-Variable wurde umbenannt → kein Shadowing mehr)
     var sel;
     if (window.CSS && typeof window.CSS.escape === 'function') {
         sel = '.cal-post[data-id="' + window.CSS.escape(postId) + '"]';
@@ -162,7 +167,6 @@ function triggerEdit(postId){
         if (window.Toast) window.Toast.error('Post nicht gefunden');
         return;
     }
-    // Original-Click-Handler aus admin-community-calendar.js triggern (öffnet Modal)
     var ev;
     try { ev = new MouseEvent('click', { bubbles:true, cancelable:true, view:window }); }
     catch(_) { ev = document.createEvent('MouseEvent'); ev.initEvent('click', true, true); }
@@ -170,51 +174,62 @@ function triggerEdit(postId){
 }
 
 function reloadMonth(){
-    // Prev → Next-Trick: lädt aktuellen Monat frisch vom Server (300ms für API-Call)
-    var prev = document.getElementById('cal-prev'), next = document.getElementById('cal-next');
+    var prev = document.getElementById('cal-prev');
+    var next = document.getElementById('cal-next');
     if (prev && next) {
         prev.click();
         setTimeout(function(){ next.click(); }, 300);
     }
 }
 
-async function triggerDelete(postId){
-    if (!window.confirm('Diesen Post wirklich löschen?')) return;
-    var ok = false, errMsg = '';
-    try {
-        if (window.API && typeof window.API.del === 'function') {
-            await window.API.del('/admin/scheduled-posts/' + postId);
-            ok = true;
+function onDeleteSuccess(postId){
+    if (window.Toast) window.Toast.success('Geloescht');
+    var postEl = findPostEl(postId);
+    if (postEl && postEl.parentNode) postEl.parentNode.removeChild(postEl);
+    var safeId = String(postId).replace(/"/g, '\\"');
+    var sheetItem = document.querySelector('.cds-item[data-post-id="' + safeId + '"]');
+    if (sheetItem && sheetItem.parentNode) sheetItem.parentNode.removeChild(sheetItem);
+    closeSheet();
+    reloadMonth();
+}
+
+function onDeleteFail(msg){
+    var t = 'Loeschen fehlgeschlagen';
+    if (msg) t += ': ' + msg;
+    if (window.Toast) window.Toast.error(t);
+}
+
+function triggerDelete(postId){
+    if (!window.confirm('Diesen Post wirklich loeschen?')) return;
+    var url = '/admin/scheduled-posts/' + postId;
+
+    if (window.API && typeof window.API.del === 'function') {
+        var p = window.API.del(url);
+        if (p && typeof p.then === 'function') {
+            p.then(function(){ onDeleteSuccess(postId); })
+             .catch(function(e){ onDeleteFail(e && e.message ? e.message : ''); });
         } else {
-            var base = (window.API && window.API.base) || '/api';
-            var token = (window.State && window.State.token) || '';
-            var res = await fetch(base + '/admin/scheduled-posts/' + postId, {
-                method: 'DELETE',
-                headers: token ? { 'Authorization': 'Bearer ' + token } : {},
-                credentials: 'include'
-            });
-            ok = res.ok;
-            if (!ok) errMsg = 'HTTP ' + res.status;
+            onDeleteSuccess(postId);
         }
-    } catch (e) {
-        errMsg = (e && e.message) || 'Fehler';
+        return;
     }
-    if (ok) {
-        if (window.Toast) window.Toast.success('Gelöscht');
-        // v1.1: Instant DOM-Removal für sofortiges Feedback (Reload synct calData)
-        var postEl = findPostEl(postId);
-        if (postEl && postEl.parentNode) postEl.parentNode.removeChild(postEl);
-        var sheetItem = document.querySelector('.cds-item[data-post-id="' + String(postId).replace(/"/g,'\\"') + '"]');
-        if (sheetItem && sheetItem.parentNode) sheetItem.parentNode.removeChild(sheetItem);
-        closeSheet();
-        reloadMonth();
-    } else {
-        if (window.Toast) window.Toast.error('Löschen fehlgeschlagen' + (errMsg ? ': ' + errMsg : ''));
-    }
+
+    var base = (window.API && window.API.base) ? window.API.base : '/api';
+    var token = (window.State && window.State.token) ? window.State.token : '';
+    var headers = {};
+    if (token) headers['Authorization'] = 'Bearer ' + token;
+
+    fetch(base + url, { method:'DELETE', headers:headers, credentials:'include' })
+        .then(function(res){
+            if (res.ok) onDeleteSuccess(postId);
+            else onDeleteFail('HTTP ' + res.status);
+        })
+        .catch(function(e){ onDeleteFail(e && e.message ? e.message : ''); });
 }
 
 function bindIndicators(){
-    document.querySelectorAll('.cal-more-indicator').forEach(function(ind){
+    var inds = document.querySelectorAll('.cal-more-indicator');
+    inds.forEach(function(ind){
         if (ind.dataset.boundDayPosts === '1') return;
         ind.dataset.boundDayPosts = '1';
         ind.addEventListener('click', function(e){
@@ -237,5 +252,5 @@ document.addEventListener('keydown', function(e){
     if (e.key === 'Escape') closeSheet();
 });
 
-console.log('[CalDayPosts] v1.1 geladen');
+console.log('[CalDayPosts] v1.2 geladen');
 })();
