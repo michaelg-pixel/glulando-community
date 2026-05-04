@@ -1,17 +1,15 @@
 <?php
 /**
- * glulando.de — Platform Purchase Mail Service v1.0
+ * glulando.de — Platform Purchase Mail Service v1.1
  *
- * Zentraler Mail-Versand fuer DS24-Plattform-Feature-Kaeufe.
- * Wird aufgerufen von:
- *   - PlatformDigistoreController (Upsell-Aktivierung + Pending-Logging)
- *   - PendingFeaturePurchaseResolver (Activation nach Signup)
+ * v1.1 04.05.2026: sendActivationConfirmed() nimmt optional eine $loginUrl
+ *       entgegen. Wenn nicht uebergeben: Fallback auf
+ *       https://app.glulando.de/admin/login (vorher: hardcoded community.*).
+ *       Caller (PendingFeaturePurchaseResolver) liefert die korrekte
+ *       Tenant-Subdomain-URL.
  *
- * Zwei Mail-Typen:
- *   1. sendPendingActivation()   — "Kauf erhalten, Account einrichten"
- *      KEIN §356-Erloeschen-Hinweis, da Ausfuehrung noch nicht begonnen hat.
- *   2. sendActivationConfirmed() — "Feature aktiv"
- *      MIT §356 Abs. 5 BGB Hinweis + Aktivierungszeitpunkt + Login-Link.
+ * sendPendingActivation() bleibt im Code, wird aber nicht mehr aufgerufen
+ * (siehe PendingPlanPurchaseHelper v1.1). Kann bei Bedarf reaktiviert werden.
  */
 
 namespace Glulando\Services;
@@ -26,13 +24,13 @@ class PlatformPurchaseMailService
     }
 
     /**
-     * Wird gerufen direkt nach DS24-IPN wenn der Kaeufer noch keinen Account hat.
-     * Liefert Bestellbestaetigung + Setup-Link zum Account-Anlegen.
+     * Wird aktuell NICHT mehr aufgerufen. Bleibt als Fallback im Code,
+     * falls wir spaeter wieder eine Pending-Mail brauchen.
      */
     public function sendPendingActivation(string $email, object $feature, string $orderId, float $amount): bool
     {
         try {
-            $signupUrl = 'https://glulando.de/admin/signup?email=' . urlencode($email);
+            $signupUrl = 'https://app.glulando.de/signup?email=' . urlencode($email);
             $amountFmt = number_format($amount, 2, ',', '.') . ' &euro;';
             $icon      = htmlspecialchars($feature->icon ?? '');
             $label     = htmlspecialchars($feature->label ?? '');
@@ -48,10 +46,11 @@ class PlatformPurchaseMailService
     }
 
     /**
-     * Wird gerufen wenn ein Feature aktiv wird (Upsell oder nach Pending-Resolve).
-     * Liefert §356 Abs. 5 BGB rechtssichere Aktivierungsbestaetigung.
+     * §356 Abs. 5 BGB konforme Aktivierungsbestaetigung.
+     * v1.1: $loginUrl optional. Caller sollte die Tenant-spezifische
+     *       Subdomain-URL uebergeben (z.B. https://meinecommunity.glulando.de/admin/login).
      */
-    public function sendActivationConfirmed(object $user, object $feature, string $orderId, float $amount): bool
+    public function sendActivationConfirmed(object $user, object $feature, string $orderId, float $amount, ?string $loginUrl = null): bool
     {
         try {
             $name        = trim(($user->first_name ?? '') . ' ' . ($user->last_name ?? '')) ?: 'Hallo';
@@ -60,14 +59,29 @@ class PlatformPurchaseMailService
             $icon        = htmlspecialchars($feature->icon ?? '');
             $label       = htmlspecialchars($feature->label ?? '');
             $subject     = "\u{2705} Zugang aktiviert: {$label}";
-            $html        = $this->buildActivationHtml($name, (string)($user->email ?? ''), $icon, $label, $orderId, $amountFmt, $activatedAt);
+            $finalLogin  = $this->sanitizeLoginUrl($loginUrl);
+            $html        = $this->buildActivationHtml($name, (string)($user->email ?? ''), $icon, $label, $orderId, $amountFmt, $activatedAt, $finalLogin);
             $sent        = $this->mail->send($user->email, $name, $subject, $html);
-            error_log("[PurchaseMail] Activation an {$user->email} (Order: {$orderId})");
+            error_log("[PurchaseMail] Activation an {$user->email} (Order: {$orderId}, Login: {$finalLogin})");
             return (bool)$sent;
         } catch (\Throwable $e) {
             error_log('[PurchaseMail] Activation-Mail Fehler: ' . $e->getMessage());
             return false;
         }
+    }
+
+    /**
+     * v1.1: Whitelist-Validierung der Login-URL. Fallback auf app.glulando.de.
+     */
+    private function sanitizeLoginUrl(?string $url): string
+    {
+        $fallback = 'https://app.glulando.de/admin/login';
+        if (!$url) return $fallback;
+        $url = trim($url);
+        if (!preg_match('#^https://([a-z0-9-]+)\.glulando\.de(/[\w/?=&%.-]*)?$#i', $url)) {
+            return $fallback;
+        }
+        return $url;
     }
 
     private function buildPendingHtml(string $email, string $icon, string $label, string $orderId, string $amountFmt, string $signupUrl): string
@@ -126,10 +140,9 @@ class PlatformPurchaseMailService
 </body></html>";
     }
 
-    private function buildActivationHtml(string $name, string $email, string $icon, string $label, string $orderId, string $amountFmt, string $activatedAt): string
+    private function buildActivationHtml(string $name, string $email, string $icon, string $label, string $orderId, string $amountFmt, string $activatedAt, string $loginUrl): string
     {
-        $loginUrl = 'https://community.glulando.de/admin/login';
-        $year     = date('Y');
+        $year = date('Y');
         return "<!DOCTYPE html><html><head><meta charset='utf-8'></head>
 <body style='margin:0;padding:0;background:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,sans-serif;'>
 <table width='100%' cellspacing='0' cellpadding='0' style='background:#f4f4f5;padding:32px 16px;'>
@@ -168,11 +181,13 @@ class PlatformPurchaseMailService
 
     <p style='margin:0 0 12px;font-size:15px;color:#475569;'>Du kannst dich jederzeit mit deiner Email-Adresse und dem von dir gew&auml;hlten Passwort einloggen.</p>
 
-    <table cellspacing='0' cellpadding='0' style='margin:0 0 28px;'>
+    <table cellspacing='0' cellpadding='0' style='margin:0 0 16px;'>
       <tr><td style='background:#4f46e5;border-radius:8px;padding:14px 28px;'>
         <a href='{$loginUrl}' style='color:#fff;text-decoration:none;font-weight:600;font-size:16px;'>Zum Login</a>
       </td></tr>
     </table>
+
+    <p style='margin:0 0 28px;font-size:12px;color:#94a3b8;'>Falls der Button nicht funktioniert, nutze diesen Link:<br><span style='word-break:break-all;'>{$loginUrl}</span></p>
 
     <table width='100%' cellspacing='0' cellpadding='0' style='background:#fef9ec;border:1px solid #fcd34d;border-radius:8px;'>
       <tr><td style='padding:16px 20px;'>
