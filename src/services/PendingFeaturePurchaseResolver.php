@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — Pending Feature Purchase Resolver v1.2
+ * glulando.de — Pending Feature Purchase Resolver v1.3
+ *
+ * v1.3 04.05.2026: Tenant-Subdomain wird beim User-Lookup mitgeladen und als
+ *       Login-URL (https://<subdomain>.glulando.de/admin/login) an die
+ *       Aktivierungs-Mail uebergeben (vorher: hardcoded community.glulando.de).
  *
  * v1.2: + Plan-Kaeufe (feature_key='plan_<plan>_<billing>') werden erkannt
  *         und fuehren ein Tenant-Plan-Upgrade durch (plan, plan_billing,
@@ -36,9 +40,13 @@ class PendingFeaturePurchaseResolver
         if (empty($pendings)) return 0;
 
         // v1.2: Nur Admin-/SuperAdmin-User koennen Pending-Kaeufe einloesen
+        // v1.3: + Tenant-Subdomain via JOIN (fuer Login-URL in Aktivierungs-Mail)
         $user = $db->queryOne(
-            "SELECT id, tenant_id, email, first_name, last_name, active_webapp_id
-             FROM users WHERE email = ? AND role IN ('admin','superadmin') LIMIT 1",
+            "SELECT u.id, u.tenant_id, u.email, u.first_name, u.last_name, u.active_webapp_id,
+                    t.subdomain AS tenant_subdomain
+             FROM users u
+             LEFT JOIN tenants t ON t.id = u.tenant_id
+             WHERE u.email = ? AND u.role IN ('admin','superadmin') LIMIT 1",
             [$email]
         );
         if (!$user) return 0;
@@ -52,6 +60,12 @@ class PendingFeaturePurchaseResolver
             $webappId = $wa ? (int)$wa->id : 0;
         }
         if (!$webappId) return 0;
+
+        // v1.3: Login-URL = https://<subdomain>.glulando.de/admin/login (Fallback: app.glulando.de)
+        $sub = trim((string)($user->tenant_subdomain ?? ''));
+        $loginUrl = ($sub !== '' && preg_match('/^[a-z0-9][a-z0-9-]*[a-z0-9]$/', $sub))
+            ? "https://{$sub}.glulando.de/admin/login"
+            : 'https://app.glulando.de/admin/login';
 
         $service  = new FeatureService();
         $mailer   = new PlatformPurchaseMailService();
@@ -82,7 +96,8 @@ class PendingFeaturePurchaseResolver
                     self::sendPlanActivationMail(
                         $mailer, $user, $featureKey,
                         (string)$p->digistore_order_id,
-                        (float)($p->amount_eur ?? 0)
+                        (float)($p->amount_eur ?? 0),
+                        $loginUrl
                     );
                     $resolved++;
                     error_log("[PendingResolver] Plan eingeloest: {$featureKey} fuer User {$user->id} (Order {$p->digistore_order_id})");
@@ -107,7 +122,8 @@ class PendingFeaturePurchaseResolver
                     $mailer->sendActivationConfirmed(
                         $user, $feature,
                         (string)$p->digistore_order_id,
-                        (float)($p->amount_eur ?? 0)
+                        (float)($p->amount_eur ?? 0),
+                        $loginUrl
                     );
                 }
 
@@ -190,14 +206,15 @@ class PendingFeaturePurchaseResolver
     }
 
     /**
-     * v1.2: Sendet die §356-konforme Aktivierungsmail fuer Plan-Kaeufe.
+     * v1.3: Sendet die §356-konforme Aktivierungsmail fuer Plan-Kaeufe inkl. Login-URL.
      */
     private static function sendPlanActivationMail(
         PlatformPurchaseMailService $mailer,
         object $user,
         string $featureKey,
         string $orderId,
-        float $amount
+        float $amount,
+        string $loginUrl
     ): void {
         $parts   = explode('_', $featureKey, 3);
         $plan    = $parts[1] ?? 'starter';
@@ -217,6 +234,6 @@ class PendingFeaturePurchaseResolver
             'label'       => trim('Glulando ' . ($names[$plan] ?? $plan) . ' ' . ($billings[$billing] ?? '')),
             'icon'        => $icons[$plan] ?? "\u{2B50}",
         ];
-        $mailer->sendActivationConfirmed($user, $fakeFeature, $orderId, $amount);
+        $mailer->sendActivationConfirmed($user, $fakeFeature, $orderId, $amount, $loginUrl);
     }
 }
