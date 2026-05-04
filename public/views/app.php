@@ -109,9 +109,12 @@ header('Expires: 0');
     })();
     </script>
     <script>
-    // Cache-Reset v11-flash (04.05.2026): erzwingt Reset bei allen Usern
+    // Cache-Reset v12-stale-purge (04.05.2026): erzwingt erneuten Reset bei allen Usern
+    // Grund: Auf Mobile wurde teils noch das alte Admin-Dashboard-Layout angezeigt
+    // (8 Stat-Tiles inkl. Kurse/Webinare/VSLs). Aktueller Code (admin-home.js v4.3)
+    // rendert dieses Layout nicht mehr — also definitiv stale Cache (Browser/SW/CF).
     (function(){
-        var CV = 'gl-v11-flash';
+        var CV = 'gl-v12-stale-purge';
         if (localStorage.getItem('gl_cache_v') === CV) return;
         localStorage.setItem('gl_cache_v', CV);
         var tasks = [];
