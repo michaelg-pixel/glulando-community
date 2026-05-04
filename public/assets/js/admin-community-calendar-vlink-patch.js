@@ -1,5 +1,5 @@
 /**
- * admin-community-calendar-vlink-patch.js v1.0
+ * admin-community-calendar-vlink-patch.js v1.1
  * Passt das "Neuer Post"-Modal im /admin/community-calendar an:
  *  1) Versteckt den "Verknüpfen"-Button + Content-Picker + Linked-Badge
  *     (Course/Webinar/VSL/Coaching sind in Lite raus → toter Button)
@@ -7,6 +7,9 @@
  *     (YouTube, Vimeo, Wistia, Bunny-Embed, beliebige https-Direkt-URLs)
  *  3) Hookt API.post + API.patch um media_url + media_type='bunny_video'
  *     in /posts und /admin/scheduled-posts zu injizieren
+ *  4) v1.1: Status-Farbe für "Geplant" auf Blau gefixt — vorher var(--primary)
+ *     was bei rotem Brand identisch zu "Fehler" aussah und der Hex-Alpha-Trick
+ *     `${c}20` mit var() ungültig ist (kein Background gerendert).
  *
  * Strategie: kein Backend-Patch, kein Eingriff in admin-community-calendar.js.
  * Bestehender bunny_video-Iframe-Renderer im Feed übernimmt die Anzeige.
@@ -15,6 +18,20 @@
 'use strict';
 
 var _embedUrl = null;
+
+/* ─── CSS-Override für Status "Geplant" (einmalig) ─── */
+function injectCalCss(){
+    if (document.getElementById('cal-vlink-css')) return;
+    var st = document.createElement('style');
+    st.id = 'cal-vlink-css';
+    /* matcht .cal-post mit inline-style der var(--primary) enthält → nur "scheduled" */
+    st.textContent =
+        '.cal-post[style*="var(--primary)"]{' +
+            'background:rgba(59,130,246,.13)!important;' +
+            'border-left-color:#3b82f6!important;' +
+        '}';
+    document.head.appendChild(st);
+}
 
 /* ─── URL → Embed-URL ─── */
 function toEmbedUrl(url){
@@ -195,6 +212,7 @@ var _t = null;
 function sched(){
     clearTimeout(_t);
     _t = setTimeout(function(){
+        injectCalCss();
         hideLinkUI();
         replaceVideoBtn();
         bindCloseReset();
