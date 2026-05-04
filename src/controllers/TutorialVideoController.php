@@ -1,6 +1,11 @@
 <?php
 /**
- * TutorialVideoController v2.1
+ * TutorialVideoController v2.2
+ * v2.2: + Welcome-Popup-Eintrag in $ADMIN_PAGES (page_key='welcome_popup'),
+ *       damit der SuperAdmin im Dropdown ein Video fuer das einmalige
+ *       Welcome-Modal beim ersten Admin-Login hinterlegen kann.
+ *       Das Modal wird vom WelcomePopupController + admin-welcome-popup.js
+ *       ausgespielt — diese Datei stellt nur die Pflege via UI bereit.
  * v2.1: Fix /admin -> /admin/home (reale Admin-Dashboard-Route); Alias-Fallback in getForPage
  * v2.0: + uploadToBunny() - direkter Datei-Upload zu Platform-Bunny (webapp_id=1)
  *       + erweiterte $ADMIN_PAGES Liste (~45 Seiten)
@@ -28,6 +33,9 @@ class TutorialVideoController
 
     // Alle definierten Admin-Seiten (fuer Dropdown im SuperAdmin-UI)
     private static array $ADMIN_PAGES = [
+        // Spezial: Einmaliges Welcome-Popup (nicht an Pfad gebunden)
+        'welcome_popup'          => '🎬 Welcome-Popup (erster Login, einmalig)',
+
         // Dashboard & Core
         '/admin/home'            => 'Admin Dashboard',
         '/admin/settings'        => 'Einstellungen',
