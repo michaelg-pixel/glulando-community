@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando.de — Scheduled Post Controller v2.8
+ * glulando.de — Scheduled Post Controller v2.9
+ * v2.9: + normalizeMediaType() - verhindert SQL-Fehler bei NULL media_type
+ *         (posts.media_type ist ENUM NOT NULL, scheduled_posts.media_type kann NULL sein)
  * v2.8: + cta_style (8 Button-Design-Varianten: classic/sunset/purple/gold/dark/outline/fire/neon)
  * v2.7: + externer CTA-Link (Digistore) mit Vorrang vor Verknuepfung
  * v2.6: + Scarcity + Push beim Publish
@@ -18,6 +20,7 @@ class ScheduledPostController
     private const VALID_LINKED = ['course','webinar','vsl','coaching'];
     private const LINKED_TABLES = ['course'=>'courses','webinar'=>'webinars','vsl'=>'vsls','coaching'=>'coaching_sessions'];
     private const VALID_CTA_STYLES = ['classic','sunset','purple','gold','dark','outline','fire','neon'];
+    private const VALID_MEDIA_TYPES = ['image','video','bunny_video','none'];
     private const PAST_TOLERANCE_SEC = 7200;
     private const MAX_SCARCITY_HOURS = 720;
 
@@ -221,13 +224,20 @@ class ScheduledPostController
 
         $postId = $this->db->insert(
             "INSERT INTO posts (webapp_id, user_id, content, media_url, media_type, image_url, likes_count, comments_count, is_pinned, linked_type, linked_id, metadata, created_at, last_activity_at) VALUES (?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?, ?, NOW(), NOW())",
-            [$webapp->id, $user->sub, $sp->content, $sp->media_url, $sp->media_type, $sp->image_url ?? null, $linkedTypeOut, $linkedIdOut, $metadataJson]
+            [$webapp->id, $user->sub, $sp->content, $sp->media_url, self::normalizeMediaType($sp->media_type), $sp->image_url ?? null, $linkedTypeOut, $linkedIdOut, $metadataJson]
         );
         $this->db->execute("UPDATE scheduled_posts SET status = 'published', published_post_id = ? WHERE id = ?", [$postId, $id]);
 
         try { self::sendPublishPush((int)$webapp->id, (int)$postId, (string)$sp->content); } catch (\Throwable $e) {}
 
         Response::success(['post_id' => $postId], 'Sofort veroeffentlicht.');
+    }
+
+    /* v2.9: Mappt scheduled_posts.media_type (varchar/NULL) auf posts.media_type ENUM (NOT NULL). */
+    public static function normalizeMediaType(?string $mt): string
+    {
+        $mt = trim((string)$mt);
+        return in_array($mt, self::VALID_MEDIA_TYPES, true) ? $mt : 'none';
     }
 
     /* v2.8: Kombiniertes Metadata-JSON (Scarcity + CTA + Style). */
