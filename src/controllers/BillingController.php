@@ -1,15 +1,12 @@
 <?php
 /**
- * glulando.de — Billing Controller v3.2
+ * glulando.de — Billing Controller v3.3
+ * v3.3: Addon-Community-Upsell jetzt staffelbar (3/5/10 Slots).
+ *       Neue Setting platform_settings.lite_addon_community_slots_map (JSON):
+ *         {"<product_id>": <slot_count>, ...}
+ *       Backwards-kompatibel: lite_addon_community_product_ids (CSV) = 1 Slot pro ID.
  * v3.2: + CommunityAffiliateConversionTracker-Hook im digistore24Webhook.
- *       Markiert community_affiliate_clicks als converted bei DS24-Sale,
- *       wenn campaignkey unsere Form `gl_{wid}_{post_id}_{click_id}` hat.
- *       1-Zeilen-Hook nach AffiliateSalesRecorder::dispatch — kein Eingriff
- *       in bestehende Pfade (Plan/Space/Founders/Addon-Kauf alle unangetastet).
  * v3.1: + Addon-Community-Upsell-Hook im handleDigistorePayment.
- *       Wenn product_id in platform_settings.lite_addon_community_product_ids
- *       enthalten ist, wird tenants.addon_communities_available++ fuer den
- *       Owner-User gesetzt + Mail an Owner. Routing geschieht VOR resolveProductPlan.
  * v3.0: + AffiliateSalesRecorder-Hook im digistore24Webhook (Lite Sales-Tracking)
  * v2.9: DS24-IPN routet Space-Kaeufe an SpacePaymentService (activate / refund / sub-cancel).
  * v2.8: handleDigistorePayment — Plan-Kaeufe gehen ueber Pending-Flow.
@@ -222,7 +219,7 @@ class BillingController
      *   1. Space-Kauf
      *   2. Founders Lifetime
      *   3. Platform-Feature
-     *   4. Addon-Community-Upsell (NEU v3.1)
+     *   4. Addon-Community-Upsell
      *   5. Plan-Kauf (Pending oder direkt)
      */
     private function handleDigistorePayment(array $data): void
@@ -259,7 +256,7 @@ class BillingController
             }
         } catch (\Throwable $e) { error_log("[Billing] Feature-Delegation Fehler: " . $e->getMessage()); }
 
-        // 4. v3.1: Addon-Community-Upsell
+        // 4. Addon-Community-Upsell (staffelbar 3/5/10)
         if ($this->isAddonCommunityProduct($productId)) {
             $this->handleAddonCommunityPurchase($data);
             if (!empty($data['affiliate'])) { $this->trackAffiliateConversion($data['affiliate'], $orderId, $productId, $amount); }
@@ -298,23 +295,45 @@ class BillingController
     }
 
     /**
-     * v3.1: Pruefen ob product_id als Addon-Community-Upsell konfiguriert ist.
-     * Setting-Format: comma-separated DS24 product IDs in
-     * platform_settings.lite_addon_community_product_ids
+     * v3.3: Slot-Anzahl fuer Addon-Community-Produkt ermitteln.
+     * Primaer: JSON-Map in platform_settings.lite_addon_community_slots_map
+     *          Format: {"<product_id>": <slots>, ...}  z.B. {"AAA":3,"BBB":5,"CCC":10}
+     * Fallback: alte CSV-Liste lite_addon_community_product_ids = jeweils 1 Slot.
+     * Return: 0 wenn nicht gemappt.
      */
-    private function isAddonCommunityProduct(string $productId): bool
+    private function getAddonCommunitySlots(string $productId): int
     {
-        if ($productId === '') return false;
+        if ($productId === '') return 0;
+
+        $row = $this->db->queryOne(
+            "SELECT `value` FROM platform_settings WHERE `key` = 'lite_addon_community_slots_map' LIMIT 1"
+        );
+        if ($row && !empty($row->value)) {
+            $map = json_decode((string)$row->value, true);
+            if (is_array($map) && isset($map[$productId])) {
+                return max(0, (int)$map[$productId]);
+            }
+        }
+
         $row = $this->db->queryOne(
             "SELECT `value` FROM platform_settings WHERE `key` = 'lite_addon_community_product_ids' LIMIT 1"
         );
-        if (!$row || empty($row->value)) return false;
-        $ids = array_filter(array_map('trim', explode(',', (string)$row->value)));
-        return in_array($productId, $ids, true);
+        if ($row && !empty($row->value)) {
+            $ids = array_filter(array_map('trim', explode(',', (string)$row->value)));
+            if (in_array($productId, $ids, true)) return 1;
+        }
+
+        return 0;
+    }
+
+    private function isAddonCommunityProduct(string $productId): bool
+    {
+        return $this->getAddonCommunitySlots($productId) > 0;
     }
 
     /**
-     * v3.1: Owner per Email finden, addon_communities_available++ + Mail an Owner.
+     * v3.3: Owner per Email finden, addon_communities_available um Slot-Anzahl
+     *       erhoehen + Mail an Owner.
      */
     private function handleAddonCommunityPurchase(array $data): void
     {
@@ -322,6 +341,8 @@ class BillingController
         $orderId   = (string)($data['order_id']   ?? '');
         $productId = (string)($data['product_id'] ?? '');
         $amount    = (float)($data['billing_amount'] ?? 0);
+        $slots     = $this->getAddonCommunitySlots($productId);
+        if ($slots <= 0) return;
 
         $row = $this->db->queryOne(
             "SELECT t.id AS tenant_id, t.subdomain, u.id AS user_id, u.first_name, u.email
@@ -333,67 +354,67 @@ class BillingController
         );
 
         if (!$row) {
-            // Owner existiert (noch) nicht → Pending-Mail an Email
             error_log("[Billing] Addon-Upsell: Owner mit Email {$email} nicht gefunden (Order {$orderId}). Pending.");
-            $this->logAddonPending($email, $orderId, $productId, $amount, $data);
+            $this->logAddonPending($email, $orderId, $productId, $amount, $slots, $data);
             return;
         }
 
         $this->db->execute(
             "UPDATE tenants
-             SET addon_communities_available = addon_communities_available + 1,
-                 addon_communities_purchased = addon_communities_purchased + 1
+             SET addon_communities_available = addon_communities_available + ?,
+                 addon_communities_purchased = addon_communities_purchased + ?
              WHERE id = ?",
-            [(int)$row->tenant_id]
+            [$slots, $slots, (int)$row->tenant_id]
         );
 
         $this->db->insert(
             "INSERT INTO audit_log (admin_user_id, action, entity_type, entity_id, new_value, ip_address, created_at)
              VALUES (0, 'addon_community_credited', 'tenant', ?, ?, ?, NOW())",
             [(int)$row->tenant_id, json_encode([
-                'email'=>$email,'order_id'=>$orderId,'product_id'=>$productId,'amount'=>$amount,
+                'email'=>$email,'order_id'=>$orderId,'product_id'=>$productId,'amount'=>$amount,'slots'=>$slots,
             ]), $_SERVER['REMOTE_ADDR'] ?? '']
         );
 
-        $this->sendAddonCreditMail($email, (string)($row->first_name ?? ''), (string)$row->subdomain);
+        $this->sendAddonCreditMail($email, (string)($row->first_name ?? ''), (string)$row->subdomain, $slots);
 
-        error_log("[Billing] Addon-Upsell OK: Tenant {$row->tenant_id} (+1 slot) Order {$orderId}");
+        error_log("[Billing] Addon-Upsell OK: Tenant {$row->tenant_id} (+{$slots} slots) Order {$orderId}");
     }
 
-    private function logAddonPending(string $email, string $orderId, string $productId, float $amount, array $data): void
+    private function logAddonPending(string $email, string $orderId, string $productId, float $amount, int $slots, array $data): void
     {
         try {
             $this->db->insert(
                 "INSERT INTO audit_log (admin_user_id, action, entity_type, entity_id, new_value, ip_address, created_at)
                  VALUES (0, 'addon_community_pending', 'order', 0, ?, ?, NOW())",
-                [json_encode(['email'=>$email,'order_id'=>$orderId,'product_id'=>$productId,'amount'=>$amount,'raw'=>$data]), $_SERVER['REMOTE_ADDR'] ?? '']
+                [json_encode(['email'=>$email,'order_id'=>$orderId,'product_id'=>$productId,'amount'=>$amount,'slots'=>$slots,'raw'=>$data]), $_SERVER['REMOTE_ADDR'] ?? '']
             );
         } catch (\Throwable $e) { error_log("[Billing] Addon-Pending Log Fehler: " . $e->getMessage()); }
     }
 
-    private function sendAddonCreditMail(string $email, string $firstName, string $primarySubdomain): void
+    private function sendAddonCreditMail(string $email, string $firstName, string $primarySubdomain, int $slots): void
     {
         try {
             $ms = new MailService();
             if (!$ms->isConfigured()) { error_log("[Billing] Addon-Mail: Mailjet nicht konfiguriert"); return; }
-            $url = "https://{$primarySubdomain}.glulando.de/admin?addon=ready";
+            $url  = "https://{$primarySubdomain}.glulando.de/admin?addon=ready";
             $name = trim($firstName) ?: 'Hallo';
+            $word = $slots === 1 ? 'eine weitere Community' : "{$slots} weitere Communities";
             $html = "<!DOCTYPE html><html><head><meta charset='utf-8'></head><body style='margin:0;padding:0;background:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,sans-serif;'>"
                 . "<table width='100%' cellspacing='0' cellpadding='0' style='background:#f4f4f5;padding:32px 16px;'><tr><td align='center'>"
                 . "<table width='560' cellspacing='0' cellpadding='0' style='background:#fff;border-radius:8px;overflow:hidden;'>"
                 . "<tr><td style='background:#1E40AF;padding:20px 24px;'><span style='color:#fff;font-size:20px;font-weight:700;'>glulando</span></td></tr>"
-                . "<tr><td style='padding:32px 24px;'><h1 style='margin:0 0 16px;font-size:22px;color:#1e293b;'>\u{2795} Neue Community freigeschaltet</h1>"
+                . "<tr><td style='padding:32px 24px;'><h1 style='margin:0 0 16px;font-size:22px;color:#1e293b;'>\u{2795} {$slots} neue Community-Slots freigeschaltet</h1>"
                 . "<div style='font-size:15px;line-height:1.6;color:#475569;'>"
                 . "<p>Hallo {$name},</p>"
-                . "<p>vielen Dank f\u{00fc}r deinen Upsell-Kauf! Wir haben einen weiteren Community-Slot in deinem Account hinterlegt.</p>"
-                . "<p>Du kannst die neue Community jetzt direkt in deinem Admin-Dashboard anlegen \u{2014} Subdomain w\u{00e4}hlen, fertig.</p>"
+                . "<p>vielen Dank f\u{00fc}r deinen Upsell-Kauf! Wir haben {$word} in deinem Account hinterlegt.</p>"
+                . "<p>Du kannst sie jetzt direkt in deinem Admin-Dashboard anlegen \u{2014} Subdomain w\u{00e4}hlen, fertig.</p>"
                 . "<table cellspacing='0' cellpadding='0' style='margin:24px auto;'><tr><td style='background:#1E40AF;border-radius:6px;padding:14px 28px;'>"
                 . "<a href='{$url}' style='color:#fff;text-decoration:none;font-weight:600;font-size:16px;'>Zum Dashboard \u{2192}</a></td></tr></table>"
                 . "<p style='font-size:13px;color:#94a3b8;'>Falls du Fragen hast, antworte einfach auf diese E-Mail.</p>"
                 . "</div></td></tr>"
                 . "<tr><td style='padding:16px 24px;background:#f8fafc;font-size:12px;color:#94a3b8;text-align:center;'>glulando.de</td></tr>"
                 . "</table></td></tr></table></body></html>";
-            $ms->send($email, $name, "\u{2795} Neue Community-Community freigeschaltet", $html);
+            $ms->send($email, $name, "\u{2795} {$slots} neue Community-Slots freigeschaltet", $html);
         } catch (\Throwable $e) { error_log("[Billing] Addon-Mail Fehler: " . $e->getMessage()); }
     }
 
@@ -432,13 +453,14 @@ class BillingController
         $user=$this->db->queryOne("SELECT * FROM users WHERE email=?",[$email]); if(!$user)return;
         $tenant=$this->db->queryOne("SELECT * FROM tenants WHERE owner_user_id=?",[$user->id]); if(!$tenant)return;
 
-        // v3.1: Addon-Refund → 1 verfuegbaren Slot abziehen (wenn vorhanden), sonst Plan-Refund
+        // v3.3: Addon-Refund → entsprechende Slot-Anzahl abziehen (gecapped auf 0)
         if ($this->isAddonCommunityProduct($productId)) {
+            $slots = $this->getAddonCommunitySlots($productId);
             $this->db->execute(
-                "UPDATE tenants SET addon_communities_available = GREATEST(0, addon_communities_available - 1) WHERE id = ?",
-                [$tenant->id]
+                "UPDATE tenants SET addon_communities_available = GREATEST(0, addon_communities_available - ?) WHERE id = ?",
+                [$slots, $tenant->id]
             );
-            error_log("[Billing] Addon-Refund: -1 slot fuer Tenant {$tenant->id}");
+            error_log("[Billing] Addon-Refund: -{$slots} slot(s) fuer Tenant {$tenant->id}");
             return;
         }
 
