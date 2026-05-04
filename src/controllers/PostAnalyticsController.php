@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando.de - PostAnalyticsController v1.0
- * Analyse der besten Posts (Auto + Manuell) der Woche/des Monats
- * + KI-gestuetzte Wiederholung (Variation generieren + neu planen)
+ * glulando.de - PostAnalyticsController v1.1
+ * v1.1: FIX SQL - fake_community_members.display_name (nicht .name)
+ * v1.0: Analyse + KI-Wiederholung
  *
  * Endpoints (gemounted unter /api/v1/admin):
  *   GET  /post-analytics?period=7d|30d&type=auto|all
@@ -43,7 +43,7 @@ class PostAnalyticsController
                     p.likes_count, p.comments_count, p.is_ai_generated, p.fake_member_id,
                     p.created_at, p.user_id,
                     (p.comments_count * 2 + p.likes_count) AS engagement_score,
-                    fm.name AS expert_name, fm.avatar_url AS expert_avatar, fm.specialty AS expert_specialty,
+                    fm.display_name AS expert_name, fm.avatar_url AS expert_avatar, fm.specialty AS expert_specialty,
                     u.name AS user_name
                FROM posts p
                LEFT JOIN fake_community_members fm ON fm.id = p.fake_member_id
