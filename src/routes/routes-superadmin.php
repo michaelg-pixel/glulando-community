@@ -1,6 +1,9 @@
 <?php
 /**
- * glulando - SuperAdmin Routes v17.4
+ * glulando - SuperAdmin Routes v17.5
+ * v17.5 04.05.2026: + Upsell-Verwaltung (SuperAdminUpsellController)
+ *        GET /upsells (Liste aller Upsell-Typen + Mappings)
+ *        PATCH /upsells (DS24-Produkt-IDs pro Typ aktualisieren)
  * v17.4 03.05.2026: + GET /mail-stats (SuperAdminMailStatsController)
  * v17.3: + POST /tenants/{id}/additional (Zusatz-Community fuer
  *        bestehenden Hauptkunden anlegen, gleicher Owner).
@@ -16,6 +19,7 @@ use Glulando\Controllers\SuperAdminCreditCostController;
 use Glulando\Controllers\SuperAdminMailjetController;
 use Glulando\Controllers\SuperAdminMailStatsController;
 use Glulando\Controllers\SuperAdminBillingExtController;
+use Glulando\Controllers\SuperAdminUpsellController;
 use Glulando\Controllers\CustomDomainController;
 use Glulando\Controllers\BillingController;
 use Glulando\Controllers\AffiliateController;
@@ -123,6 +127,10 @@ return function ($router) {
         $r->get('/billing/product-mappings', [SuperAdminBillingExtController::class, 'productMappings']);
         $r->get('/billing/ipn-logs',         [SuperAdminBillingExtController::class, 'ipnLogs']);
         $r->get('/billing/refund-disputes',  [SuperAdminBillingExtController::class, 'refundDisputes']);
+
+        // v17.5: Upsell-Mappings (DS24-Produkt-IDs fuer Slot-Pakete etc.)
+        $r->get('/upsells',   [SuperAdminUpsellController::class, 'index']);
+        $r->patch('/upsells', [SuperAdminUpsellController::class, 'update']);
 
         $r->get('/payouts', [PayoutController::class, 'index']);
         $r->get('/payouts/stats', [PayoutController::class, 'stats']);
