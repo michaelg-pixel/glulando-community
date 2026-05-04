@@ -1,23 +1,18 @@
 <?php
 /**
- * glulando.de — Community AutoPost Controller v7.5 (LITE Phase 3.5)
+ * glulando.de — Community AutoPost Controller v7.6 (LITE Phase 3.5)
+ * v7.6 (2026-05-04): + AiErrorHelper-Integration. preview/testNow/generate
+ *       liefern 503 mit error_code=AI_KEY_MISSING wenn der Tenant keinen
+ *       AI-Key hat (statt generischer 500). Frontend zeigt Toast mit
+ *       Link auf /admin/integrations.
  * v7.5: Featured-Produkt-Boost im Affiliate-Block.
  *       1) SQL-Fix: Aktionsprodukte (valid_until > NOW) UND Featured-Produkte
  *          (featured_until > NOW) landen IMMER in den Top-5 — kein Zufall mehr.
  *       2) Featured-Marker im Prompt: bei Featured-Produkten bekommt die KI
  *          einen starken Push-Hinweis. Bei "halbwegs passendem" Thema empfehlen.
  *       3) Reihenfolge: featured > aktion > priority > random.
- *       Damit kann der Admin gezielt 1 Produkt pro Woche pushen
- *          (UI-Toggle in Edit-Modal).
  * v7.4: + Affiliate-Button statt Roh-Link.
- *        KI darf KEINEN Affiliate-Link mehr in den Post-Text einbauen.
- *        Stattdessen Output-Format: AFFILIATE_ID:123|BUTTON:Label
- *        Frontend (community-affiliate-button.js) rendert farbigen CTA-Button
- *        unter dem Post. Klick → /api/v1/affiliate/click/{id} → Track + Redirect.
  * v7.3: + Affiliate-Empfehlungen aus product_catalog (category='affiliate').
- *        Toggle: autopost_allow_affiliate. KI bekommt Top-5 aktive Produkte
- *        mit ai_pitch_hint, Preis. Bei valid_until in Zukunft → Block
- *        markiert "AKTION endet ..." → KI bevorzugt leicht.
  * v7.2: + FORMAT-Regeln im Prompt: Hook + Absaetze + Frage am Ende
  * v7.1: + Polls + Challenges
  * v7.0: cronAutoPost() + Kurs/Produkt-Integration mit Links
@@ -28,11 +23,14 @@ namespace Glulando\Controllers;
 use Glulando\Core\Database;
 use Glulando\Core\Response;
 use Glulando\Services\AiService;
+use Glulando\Services\AiErrorHelper;
 use Glulando\Services\ChallengeEvaluatorService;
 
 class CommunityAutoPostController
 {
     private Database $db;
+    /** v7.6: Sentinel - wird in generatePostContent() gesetzt wenn AI-Key fehlt */
+    private bool $lastErrorWasMissingKey = false;
 
     private static array $CAMPAIGNS = [
         'mixed'         => 'Abwechslungsreicher Mix: Tips, Fragen, Motivation, Erfahrungen.',
@@ -124,7 +122,10 @@ class CommunityAutoPostController
         $input = json_decode(file_get_contents('php://input'), true) ?: [];
         $cfg = $this->db->queryOne("SELECT * FROM community_ai_config WHERE webapp_id = ?", [$wid]);
         $result = $this->generatePostContent($wid, $cfg, $input['topic'] ?? '');
-        if (!$result) { Response::error('KI konnte keinen Post generieren.', 500); return; }
+        if (!$result) {
+            if ($this->lastErrorWasMissingKey) { AiErrorHelper::respondMissingKey(); return; }
+            Response::error('KI konnte keinen Post generieren.', 500); return;
+        }
         Response::success(['content' => $result['content'], 'course_id' => $result['course_id']]);
     }
 
@@ -134,7 +135,10 @@ class CommunityAutoPostController
         $this->ensureConfigRow($wid);
         $cfg = $this->db->queryOne("SELECT * FROM community_ai_config WHERE webapp_id = ?", [$wid]);
         $result = $this->generatePostContent($wid, $cfg);
-        if (!$result) { Response::error('KI konnte keinen Post generieren.', 500); return; }
+        if (!$result) {
+            if ($this->lastErrorWasMissingKey) { AiErrorHelper::respondMissingKey(); return; }
+            Response::error('KI konnte keinen Post generieren.', 500); return;
+        }
         $userId = $this->getAdminUserId($wid);
         $postId = $this->insertPost($wid, $userId, $result);
         $this->db->execute("UPDATE community_ai_config SET autopost_last_run = NOW() WHERE webapp_id = ?", [$wid]);
@@ -166,7 +170,10 @@ class CommunityAutoPostController
             );
             $posts[] = ['id' => $spId, 'content' => $result['content'], 'scheduled_at' => $schedAt];
         }
-        if (empty($posts)) { Response::error('KI konnte keine Posts generieren.', 500); return; }
+        if (empty($posts)) {
+            if ($this->lastErrorWasMissingKey) { AiErrorHelper::respondMissingKey(); return; }
+            Response::error('KI konnte keine Posts generieren.', 500); return;
+        }
         Response::success(['posts' => $posts, 'count' => count($posts)], count($posts) . ' Posts geplant.');
     }
 
@@ -310,6 +317,10 @@ class CommunityAutoPostController
             ];
         } catch (\Throwable $e) {
             error_log("[AutoPost] AI Error wid={$wid}: " . $e->getMessage());
+            // v7.6: Sentinel setzen damit Caller 503 mit error_code zurueckgeben kann
+            if (AiErrorHelper::isMissingKey($e)) {
+                $this->lastErrorWasMissingKey = true;
+            }
             return null;
         }
     }
