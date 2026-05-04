@@ -1,9 +1,10 @@
 /**
- * glulando — Sidebar Lite Patch v2.5 (02.05.2026)
+ * glulando — Sidebar Lite Patch v2.6 (04.05.2026)
+ * v2.6: Admin-Sidebar: COMMUNITY-Section am Ende (mit /dashboard + /feed)
+ *       komplett entfernt — war Doppelung zu admin-layout-rail.js Item 2
+ *       (das zweite Community-Icon nach Support).
+ *       BUILT_FLAG bumped auf v26.
  * v2.5: + LITE_MEMBER_HREFS Whitelist-Cleanup gegen Coaching/Spaces-Leaks
- *       (sidebar-patches.js v34 + spaces-sidebar-patch.js fuegen alle 500ms
- *       fremde Member-Links ein - werden hier gnadenlos rausgeworfen).
- *       BUILT_FLAG bumped auf v25.
  * v2.4: + RECHTLICHES-Section im Member-Bereich (Impressum/Datenschutz/AGB)
  * v2.3: SuperAdmin auf /admin/* Pfaden zeigt Admin-Sidebar
  * v2.2: + Push-Nachrichten-Link unter ADMIN
@@ -14,7 +15,7 @@
 
     var REBUILD_GUARD = false;
     var BUILT_HASH = '';
-    var BUILT_FLAG = 'data-lite-built-v25';
+    var BUILT_FLAG = 'data-lite-built-v26';
 
     // v2.5: Erlaubte Member-Hrefs in Lite (Whitelist)
     var LITE_MEMBER_HREFS = [
@@ -56,6 +57,7 @@
                 lnk('/superadmin/settings', 'settings', 'System');
         }
         if (isAdmin) {
+            // v2.6: COMMUNITY-Section entfernt — /dashboard ist bereits in admin-layout-rail.js Item 2
             return '<div class="sidebar-section"><span>' + icon('admin') + ' ADMIN</span></div>' +
                 lnk('/admin', 'chart', 'Dashboard') +
                 lnk('/admin/members', 'users', 'Mitglieder') +
@@ -68,10 +70,7 @@
                 lnk('/admin/legal', 'shield', 'Legal/DSGVO') +
                 lnk('/admin/settings', 'settings', 'Einstellungen') +
                 (isSuperAdmin ? '<div class="sidebar-section"><span>' + icon('zap') + ' PLATTFORM</span></div>' +
-                    lnk('/superadmin/tenants', 'users', 'Zur\u00fcck zur Plattform') : '') +
-                '<div class="sidebar-section"><span>' + icon('home') + ' COMMUNITY</span></div>' +
-                lnk('/dashboard', 'home', 'Dashboard') +
-                lnk('/feed', 'users', 'Feed');
+                    lnk('/superadmin/tenants', 'users', 'Zur\u00fcck zur Plattform') : '');
         }
         // Member-Bereich Lite
         return lnk('/dashboard', 'home', 'Dashboard') +
@@ -104,7 +103,7 @@
         if (!nav) return;
         var html = buildHtml();
         if (!html) return;
-        var hash = 'v25_' + html.length;
+        var hash = 'v26_' + html.length;
         if (BUILT_HASH === hash && nav.getAttribute(BUILT_FLAG) === '1') {
             // Auch wenn Flag steht: trotzdem Leaks entfernen (alte Patches injizieren laufend)
             cleanupMemberLeaks();
@@ -116,6 +115,7 @@
             nav.removeAttribute('data-lite-built');
             nav.removeAttribute('data-lite-built-v23');
             nav.removeAttribute('data-lite-built-v24');
+            nav.removeAttribute('data-lite-built-v25');
             nav.setAttribute(BUILT_FLAG, '1');
             BUILT_HASH = hash;
         } finally {
@@ -158,6 +158,7 @@
                 nav.removeAttribute('data-lite-built');
                 nav.removeAttribute('data-lite-built-v23');
                 nav.removeAttribute('data-lite-built-v24');
+                nav.removeAttribute('data-lite-built-v25');
             }
             BUILT_HASH = '';
             var result = await origResolve();
@@ -194,10 +195,11 @@
             nav.removeAttribute('data-lite-built');
             nav.removeAttribute('data-lite-built-v23');
             nav.removeAttribute('data-lite-built-v24');
+            nav.removeAttribute('data-lite-built-v25');
         }
         BUILT_HASH = '';
         setTimeout(rebuildSidebar, 50);
     });
 
-    console.log('[Sidebar-Lite] v2.5 geladen \u2014 Member-Whitelist gegen fremde Link-Leaks aktiv');
+    console.log('[Sidebar-Lite] v2.6 geladen \u2014 Admin COMMUNITY-Section entfernt');
 })();
