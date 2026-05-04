@@ -63,6 +63,10 @@ header('Expires: 0');
         body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; color: #E2E8F0; min-height: 100vh; min-height: 100dvh; }
         body.light-mode, html.light-mode { background: #F9FAFB; }
         body.light-mode { color: #111827; }
+        /* FIX 04.05.2026: Admin-Light-Mode body+html aufhellen — verhindert
+           dass dunkler html/body-bg rechts neben dem Content-Container durchscheint
+           (schwarzer Streifen auf /admin/home @ Desktop). */
+        body.admin-light, html:has(body.admin-light) { background: #f0f2f5 !important; color: #1e293b; }
         /* Loading-Overlay: ueber allem bis SPA ready.
            Inline-style auf Element zusaetzlich (siehe body) — doppelt sicher. */
         #gl-loading-overlay { position: fixed; inset: 0; z-index: 2147483647; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 16px; background: #0F172A; transition: opacity 0.25s ease; }
