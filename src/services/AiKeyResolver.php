@@ -5,6 +5,9 @@
  *              Owner-Fallback (andere Webapps des Users) →
  *              Platform-Fallback (SuperAdmin-geteilte Keys, share_with_tenant=1) →
  *              platform_settings → .env
+ * v1.5.1 — Defense-in-Depth: Block-Check skipt webapp_id <= 1 (SuperAdmin selbst).
+ *          Konsistent mit IntegrationKeyHelper v3.3. Schuetzt davor dass eine
+ *          irrtuemliche feature_flags-Zeile fuer wid=1 den SuperAdmin lahmlegt.
  * v1.5 — BLOCK-CHECK: feature_flags.platform_ai_fallback_blocked=1 deaktiviert
  *        Platform-Fallback fuer den Tenant. Wird vom KiExpertSeedingService
  *        nach erfolgreichem Onboarding-Seeding gesetzt → laufender Betrieb
@@ -125,9 +128,12 @@ class AiKeyResolver
     /**
      * v1.5: Prueft ob der Tenant von Platform-Fallback ausgeschlossen ist.
      * KiExpertSeedingService setzt das Flag nach erfolgreichem Onboarding-Seeding.
+     * v1.5.1: webapp_id <= 1 (SuperAdmin) wird NIE blockiert (Defense-in-Depth,
+     *         konsistent mit IntegrationKeyHelper::isPlatformAiBlocked).
      */
     private static function isPlatformFallbackBlocked(Database $db, int $webappId): bool
     {
+        if ($webappId <= 1) return false; // SuperAdmin selbst nie blocken
         try {
             $row = $db->queryOne(
                 "SELECT 1 AS blk FROM feature_flags
