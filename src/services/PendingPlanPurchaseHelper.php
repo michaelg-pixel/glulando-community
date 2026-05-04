@@ -1,6 +1,12 @@
 <?php
 /**
- * glulando.de — Pending Plan Purchase Helper v1.0
+ * glulando.de — Pending Plan Purchase Helper v1.1
+ *
+ * v1.1 04.05.2026: sendPendingActivation()-Aufruf ENTFERNT.
+ *       Nach DS24-Kauf wird KEINE "Kauf bestaetigt"-Mail mehr versendet.
+ *       Der Kunde bekommt nur noch die DS24-Bestellbestaetigung (von DS24
+ *       selbst) + nach Setup die "Zugang aktiviert"-Mail aus dem
+ *       PendingFeaturePurchaseResolver.
  *
  * Wird vom BillingController::handleDigistorePayment fuer Plan-Kaeufe genutzt
  * (Pro Lifetime, Starter/Pro/Business/Enterprise Subscription), wenn:
@@ -8,9 +14,9 @@
  *   (b) der Kaeufer existiert nur als Free-Member ohne eigenen Tenant.
  *
  * Statt direkt einen Account anzulegen, wird ein feature_purchases-Eintrag
- * mit feature_key='plan_<plan>_<billing>' und status='pending_signup' erstellt,
- * und der Kaeufer bekommt eine Setup-Link-Mail mit Link zur /admin/signup-Seite
- * (vorausgefuellt mit seiner E-Mail).
+ * mit feature_key='plan_<plan>_<billing>' und status='pending_signup' erstellt.
+ * DS24 leitet den Kaeufer ueber die Thank-You-URL direkt zur Setup-Seite weiter,
+ * die Pending-Mail ist daher unnoetig (und wuerde nur Inbox-Clutter erzeugen).
  *
  * Sobald er sich auf der Signup-Seite registriert (AuthController::signupAdmin),
  * loest PendingFeaturePurchaseResolver::resolveForEmail() den Pending-Eintrag
@@ -59,47 +65,10 @@ class PendingPlanPurchaseHelper
                 [$featureKey, $orderId, $productId, $amount, json_encode($rawData), $email]
             );
             error_log("[PendingPlan] Pending angelegt: {$email} -> {$featureKey} (Order {$orderId})");
-
-            // Setup-Link-Mail (re-uses PlatformPurchaseMailService::sendPendingActivation).
-            // Das Mail-Template ist §356 Abs.5 BGB konform und enthaelt Bestellnummer,
-            // Betrag, Email + Link zur /admin/signup-Seite mit vorausgefuellter Email.
-            $fakeFeature = (object)[
-                'feature_key' => $featureKey,
-                'label'       => self::planLabel($plan, $billing),
-                'icon'        => self::planIcon($plan),
-            ];
-            (new PlatformPurchaseMailService())
-                ->sendPendingActivation($email, $fakeFeature, $orderId, $amount);
+            // v1.1: KEINE Pending-Mail mehr. Erst nach Account-Setup geht
+            //       die "Zugang aktiviert"-Mail raus (PendingFeaturePurchaseResolver).
         } catch (\Throwable $e) {
             error_log('[PendingPlan] Fehler: ' . $e->getMessage());
         }
-    }
-
-    private static function planLabel(string $plan, string $billing): string
-    {
-        $names = [
-            'starter'    => 'Starter',
-            'pro'        => 'Pro',
-            'business'   => 'Business',
-            'enterprise' => 'Enterprise',
-        ];
-        $billings = [
-            'monthly'  => 'Monatsplan',
-            'yearly'   => 'Jahresplan',
-            'lifetime' => 'Lifetime',
-        ];
-        $name = $names[$plan] ?? ucfirst($plan);
-        $bill = $billings[$billing] ?? '';
-        return trim("Glulando {$name} {$bill}");
-    }
-
-    private static function planIcon(string $plan): string
-    {
-        return match ($plan) {
-            'enterprise' => "\u{1F451}",
-            'business'   => "\u{1F48E}",
-            'pro'        => "\u{1F680}",
-            default      => "\u{2B50}",
-        };
     }
 }
