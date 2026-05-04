@@ -1,5 +1,9 @@
 /**
- * glulando Service Worker v2.3 - GAMIFICATION SUPPRESSION (Lite)
+ * glulando Service Worker v2.4 - ICON-FALLBACK FIX (Lite)
+ * v2.4: FIX — Default-Icon /assets/icons/icon-192.png existierte nicht (404).
+ *        Chrome verwarf Notifications stillschweigend. Fallback nun auf
+ *        /favicon.svg (existiert). Badge nur setzen wenn Backend eines
+ *        liefert (sonst Browser/OS-Default).
  * v2.3: Gamification-Pushes ("+X Punkte verdient", Streak, Achievement) werden
  *       still verworfen. DB-Awards + /rewards-Page bleiben unbeeinflusst —
  *       nur die Browser-Push-Anzeige wird geschluckt. Lite hat keine
@@ -103,10 +107,11 @@ self.addEventListener('push', function(e) {
     var url = extractUrl(data);
     var sendLogId = data.send_log_id || (data.data && data.data.send_log_id) || 0;
 
+    // v2.4: Icon-Fallback auf /favicon.svg (existiert garantiert).
+    // Vorher: /assets/icons/icon-192.png -> 404 -> Chrome verwarf Notification.
     var opts = {
         body: data.body || '',
-        icon: data.icon || '/assets/icons/icon-192.png',
-        badge: data.badge || '/assets/icons/icon-72.png',
+        icon: data.icon || '/favicon.svg',
         data: Object.assign({}, data.data || {}, {
             url: absoluteUrl(url),
             send_log_id: sendLogId
@@ -115,6 +120,9 @@ self.addEventListener('push', function(e) {
         requireInteraction: !!data.requireInteraction
     };
 
+    // v2.4: Badge nur setzen wenn Backend eines liefert; sonst OS-Default
+    // (vorher hardcoded /assets/icons/icon-72.png -> ebenfalls 404).
+    if (data.badge) opts.badge = data.badge;
     if (data.tag) opts.tag = data.tag;
     if (data.renotify) opts.renotify = true;
     if (data.image) opts.image = data.image;
