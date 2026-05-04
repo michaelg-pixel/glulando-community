@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando.de — Space Auto-Post Service v1.0
+ * glulando.de — Space Auto-Post Service v1.1
+ * v1.1: Bugfixes
+ *   - is_archived NULL-robust via COALESCE
+ *   - SpaceNotificationService-Hook (Member-Push + Teaser-Upsell)
+ *   - moderation_status aus INSERT entfernt (Tabelle hat NOT NULL DEFAULT 'approved')
+ * v1.0: Initial
  *
  * Generiert KI-Posts direkt in Spaces (inkl. Paid-Spaces).
  * Komplett separat vom CommunityAutoPostController — kein Eingriff dort.
@@ -47,7 +52,7 @@ class SpaceAutoPostService
              JOIN community_spaces s ON s.id = sc.space_id
              WHERE sc.autopost_enabled = 1
                AND s.status = 'active'
-               AND s.is_archived = 0"
+               AND COALESCE(s.is_archived, 0) = 0"
         );
         if (empty($rows)) return 0;
 
@@ -61,6 +66,14 @@ class SpaceAutoPostService
                         "UPDATE community_space_ai_config SET autopost_last_run = NOW() WHERE space_id = ?",
                         [$cfg->space_id]
                     );
+                    // v1.1: Push an Member + Teaser-Upsell an Nicht-Member
+                    try {
+                        (new SpaceNotificationService())->onNewSpacePost(
+                            (int)$postId, (int)$cfg->webapp_id, (int)$cfg->space_id
+                        );
+                    } catch (\Throwable $e) {
+                        error_log("[SpaceAutoPost] notify err: " . $e->getMessage());
+                    }
                     $created++;
                 }
             } catch (\Throwable $e) {
@@ -93,18 +106,18 @@ class SpaceAutoPostService
         $content = $this->generateContent($cfg, $persona);
         if (!$content) return null;
 
-        // Insert mit space_id (sichtbar nur fuer Space-Member!)
+        // v1.1: moderation_status weggelassen (NOT NULL DEFAULT 'approved' greift)
         $fakeMemberId = $persona['fake_member_id'] ?? null;
-        $displayName  = $persona['display_name'] ?? null;
-        $avatarUrl    = $persona['avatar_url'] ?? null;
+        $displayName  = $persona['display_name']  ?? null;
+        $avatarUrl    = $persona['avatar_url']    ?? null;
 
         $postId = $this->db->insert(
             "INSERT INTO posts
                 (webapp_id, user_id, content, space_id, media_url, media_type,
                  likes_count, comments_count, is_pinned, is_ai_generated,
                  fake_member_id, display_name_override, avatar_url_override,
-                 moderation_status, created_at, last_activity_at)
-             VALUES (?, ?, ?, ?, NULL, 'none', 0, 0, 0, 1, ?, ?, ?, 'approved', NOW(), NOW())",
+                 created_at, last_activity_at)
+             VALUES (?, ?, ?, ?, NULL, 'none', 0, 0, 0, 1, ?, ?, ?, NOW(), NOW())",
             [
                 (int)$cfg->webapp_id, $adminId, $content, (int)$cfg->space_id,
                 $fakeMemberId, $displayName, $avatarUrl,
