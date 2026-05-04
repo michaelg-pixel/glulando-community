@@ -1,8 +1,9 @@
 /* ═══════════════════════════════════════════════════
-   sidebar-light-unified.css v1.3 (02.05.2026)
+   sidebar-light-unified.css v1.4 (04.05.2026)
+   v1.4: SuperAdmin Body/HTML/Topbar/page-content auch hell.
+         Schließt das letzte Loch: schwarzer Streifen rechts
+         neben Sidebar auf /superadmin (Body-Default war #0F172A).
    v1.3: Light-Sidebar auch auf DESKTOP (nicht mehr nur Mobile).
-         User-Wunsch: einheitlicher heller Look ueberall, kein
-         schwarzer Hintergrund mehr im Member/Admin-Bereich.
    v1.2: FIX Mobile Avatar-Click - user-select:none, tap-highlight,
          touch-action:manipulation, groesserer Touch-Bereich (44px min).
    v1.1: BULLETPROOF — ueberbietet body.dark + admin-light.
@@ -160,3 +161,57 @@ body.admin-light .ai-footer-link-floating,
 body.sa-active .ai-footer-link-floating {
     display: none !important;
 }
+
+/* ═══════════════════════════════════════════════════
+   v1.4 — SuperAdmin: Body/HTML/Topbar/Content komplett hell
+   Verhindert dunklen Streifen rechts neben Sidebar (Body-Default
+   war #0F172A) und macht den ganzen Bereich konsistent zum
+   weißen Card-Content.
+   ═══════════════════════════════════════════════════ */
+html:has(body.sa-active),
+html:has(body.admin-light) {
+    background: #f0f2f5 !important;
+}
+body.sa-active {
+    background: #f0f2f5 !important;
+    color: #1e293b !important;
+}
+
+/* Topbar (oben) — weiß statt dunkel */
+html body.sa-active .topbar {
+    background: #ffffff !important;
+    color: #1e293b !important;
+    border-bottom: 1px solid #e2e8f0 !important;
+}
+html body.sa-active .topbar a,
+html body.sa-active .topbar button,
+html body.sa-active .topbar .text-muted {
+    color: #475569 !important;
+}
+
+/* Content-Area & main — heller Hintergrund */
+html body.sa-active .page-content,
+html body.sa-active .main-content,
+html body.sa-active main {
+    background: #f0f2f5 !important;
+    color: #1e293b !important;
+}
+
+/* SuperAdmin Cards — sicherstellen dass sie weiß bleiben */
+html body.sa-active .card {
+    background: #ffffff !important;
+    color: #1e293b !important;
+    border: 1px solid #e2e8f0 !important;
+}
+html body.sa-active .card .text-muted { color: #64748b !important; }
+
+/* Tabellen */
+html body.sa-active table { background: transparent !important; color: #1e293b !important; }
+html body.sa-active table th { color: #64748b !important; border-bottom-color: #e2e8f0 !important; }
+html body.sa-active table td { border-color: #e2e8f0 !important; }
+html body.sa-active table tr:hover td { background: #f8fafc !important; }
+
+/* Tabs */
+html body.sa-active .tabs { border-bottom-color: #e2e8f0 !important; }
+html body.sa-active .tab { color: #64748b !important; background: transparent !important; }
+html body.sa-active .tab.active { color: #1E40AF !important; border-bottom-color: #1E40AF !important; }
