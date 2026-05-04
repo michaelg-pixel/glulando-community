@@ -1,13 +1,12 @@
 /**
- * community-counter-render.js v2.0
+ * community-counter-render.js v2.1
+ * v2.1: + Backwards-Compat: [live-counter] ohne Werte → 100/0 Default
+ *         + Selektor .wfc-card (Member-Dashboard /dashboard nutzt wfc-Layout)
+ *         + Debug-Logs (console)
  * v2.0: Counter folgt Countdown-Logik des Posts.
- *         Token [live-counter:total:sold] wird aus Content-Body entfernt
- *         und Widget UNTER dem CTA-Button (.ccr-wrap) platziert.
- *         Sichtbar NUR im Zeitfenster countdown_target → countdown_cta_expires.
- *         Dynamisches Decrement via Sqrt-Curve + minuetlicher Jitter (echt wirkend),
- *         garantiert 0 bei expires.
- *         Fallback (kein Countdown am Post): statische Anzeige wie v1.
- * v1.0: Initiale Inline-Variante.
+ *         Token wird aus Content-Body entfernt, Widget UNTER .ccr-wrap (CTA).
+ *         Sichtbar nur countdown_target → countdown_cta_expires.
+ *         Sqrt-Curve Decrement, garantiert 0 bei expires.
  */
 (function(){
 'use strict';
@@ -35,9 +34,14 @@ st.textContent =
  '@media(max-width:480px){.glc-counter{padding:12px 14px;margin:8px 8px 4px}.glc-num{font-size:30px}.glc-num small{font-size:12px}}';
 document.head.appendChild(st);
 
-var TOKEN_RE = /\[live-counter:(\d+):(\d+)\]/;
-var TOKEN_RE_G = /\[live-counter(?::\d+:\d+)?\]\s*/g;
-var countdowns = {}; // post_id → {target, expires}
+var DBG = function(){ try { console.log.apply(console, ['[Counter]'].concat([].slice.call(arguments))); } catch(e){} };
+
+// Match: [live-counter:T:S] ODER [live-counter] (Default 100/0, Backwards-Compat)
+var TOKEN_FULL = /\[live-counter:(\d+):(\d+)\]/;
+var TOKEN_ANY = /\[live-counter(?::\d+:\d+)?\]/;
+var TOKEN_ANY_G = /\[live-counter(?::\d+:\d+)?\]\s*/g;
+
+var countdowns = {};
 var cdFetched = false, cdFetching = false;
 
 function parseDate(s){
@@ -60,10 +64,10 @@ function loadCountdowns(){
             };
         });
         cdFetched = true; cdFetching = false;
-    }).catch(function(){ cdFetched = true; cdFetching = false; });
+        DBG('Countdowns geladen:', Object.keys(countdowns).length, countdowns);
+    }).catch(function(e){ cdFetched = true; cdFetching = false; DBG('Countdown-Load fehler:', e); });
 }
 
-// Seeded RNG für stabilen Jitter pro Minute
 function rng(seed){
     return function(){ seed |= 0; seed = seed + 0x6D2B79F5 | 0;
         var t = Math.imul(seed ^ seed >>> 15, 1 | seed);
@@ -72,7 +76,6 @@ function rng(seed){
     };
 }
 
-// Zeit-basierter Sold-Wert mit sqrt-Curve + minuetlichem Jitter
 function timeSold(initSold, total, startMs, endMs){
     var now = Date.now();
     if (now <= startMs) return initSold;
@@ -105,13 +108,18 @@ function buildHtml(total, sold, soldOut){
 }
 
 function insertAfterAnchor(card, data){
-    // Anchor: CTA-Wrap > Card-Content (Fallback)
-    var anchor = card.querySelector('.ccr-wrap') || card.querySelector('.cf-card-content,.post-content');
-    if (!anchor) return null;
+    // Insert-Reihenfolge: nach CTA-Wrap, sonst nach Body, sonst ans Card-Ende
+    var anchor = card.querySelector('.ccr-wrap')
+              || card.querySelector('.cf-card-content,.wfc-body,.post-content');
+    if (!anchor) {
+        DBG('kein Anchor in Card', card.dataset.postId);
+        return null;
+    }
     var div = document.createElement('div');
     div.className = 'glc-counter ' + data.cls;
     div.innerHTML = data.html;
     anchor.parentNode.insertBefore(div, anchor.nextSibling);
+    DBG('Counter eingefuegt fuer Post', card.dataset.postId, 'nach', anchor.className);
     return div;
 }
 
@@ -130,17 +138,23 @@ function applyUpdate(el, data, total, sold){
 
 function processCard(card){
     var pid = card.dataset.postId; if (!pid) return;
-    var content = card.querySelector('.post-content,.cf-card-content');
+    var content = card.querySelector('.post-content,.cf-card-content,.wfc-body');
     if (!content) return;
 
-    // Token einmalig pro content-State extrahieren (Edit-fest: bei innerHTML-Change neu lesen)
+    // Token einmalig pro content-State extrahieren
     if (content.innerHTML.indexOf('[live-counter') !== -1) {
-        var m = content.innerHTML.match(TOKEN_RE);
-        if (m) {
-            card.dataset.counterTotal = m[1];
-            card.dataset.counterSold = m[2];
-            content.innerHTML = content.innerHTML.replace(TOKEN_RE_G, '');
+        var mFull = content.innerHTML.match(TOKEN_FULL);
+        if (mFull) {
+            card.dataset.counterTotal = mFull[1];
+            card.dataset.counterSold = mFull[2];
+            DBG('Token mit Werten gefunden:', pid, mFull[1] + '/' + mFull[2]);
+        } else if (TOKEN_ANY.test(content.innerHTML)) {
+            // Backwards-Compat: alter Token ohne Werte → Default 100/0
+            card.dataset.counterTotal = '100';
+            card.dataset.counterSold = '0';
+            DBG('Token ohne Werte (alter Format) gefunden, nutze 100/0:', pid);
         }
+        content.innerHTML = content.innerHTML.replace(TOKEN_ANY_G, '');
     }
 
     var totalAttr = card.dataset.counterTotal;
@@ -151,24 +165,21 @@ function processCard(card){
     if (total < 1) return;
 
     var cd = countdowns[String(pid)];
-    var existing = card.querySelector(':scope > .glc-counter, .cf-card-actions ~ .glc-counter, .glc-counter');
+    var existing = card.querySelector('.glc-counter');
     var now = Date.now();
 
-    // === ZUSTANDS-LOGIK ===
     if (cd && cd.target) {
-        // Vor Start: Counter ausgeblendet
         if (now < cd.target) {
             if (existing) existing.remove();
+            DBG('Pre-Launch fuer Post', pid, 'noch', Math.round((cd.target-now)/1000) + 's');
             return;
         }
-        // Nach Ende: garantiert 0
         if (cd.expires && now >= cd.expires) {
             var dEnd = buildHtml(total, total, true);
             if (existing) applyUpdate(existing, dEnd, total, total);
             else insertAfterAnchor(card, dEnd);
             return;
         }
-        // Aktiv: zeit-basiertes Decrement
         var endMs = cd.expires || (cd.target + 7 * 86400000);
         var sold = timeSold(initSold, total, cd.target, endMs);
         var dActive = buildHtml(total, sold, false);
@@ -177,20 +188,22 @@ function processCard(card){
         return;
     }
 
-    // Kein Countdown: statisch (Initial-Werte aus Token)
+    // Kein Countdown: statisch
     if (existing) return;
+    DBG('Kein Countdown fuer Post', pid, '— statischer Counter');
     insertAfterAnchor(card, buildHtml(total, initSold, initSold >= total));
 }
 
 function scan(){
-    document.querySelectorAll('.cf-card[data-post-id],.feed-post[data-post-id]').forEach(processCard);
+    var cards = document.querySelectorAll('.cf-card[data-post-id],.feed-post[data-post-id],.wfc-card[data-post-id]');
+    if (cards.length) DBG('Scan:', cards.length, 'Cards');
+    cards.forEach(processCard);
 }
 
 function tick(){
-    if (!document.querySelector('.glc-counter, [data-counter-total]')) return;
-    document.querySelectorAll('.cf-card[data-post-id],.feed-post[data-post-id]').forEach(function(card){
-        if (card.dataset.counterTotal) processCard(card);
-    });
+    var existing = document.querySelectorAll('[data-counter-total]');
+    if (!existing.length) return;
+    existing.forEach(processCard);
 }
 
 var scanScheduled = false;
@@ -206,8 +219,8 @@ var mo = new MutationObserver(function(muts){
         for (var j = 0; j < nodes.length; j++) {
             var n = nodes[j];
             if (n.nodeType !== 1) continue;
-            if ((n.matches && (n.matches('.cf-card,.feed-post') || n.matches('.post-content,.cf-card-content')))
-                || (n.querySelector && n.querySelector('.cf-card,.feed-post,.post-content,.cf-card-content'))) {
+            if ((n.matches && (n.matches('.cf-card,.feed-post,.wfc-card') || n.matches('.post-content,.cf-card-content,.wfc-body')))
+                || (n.querySelector && n.querySelector('.cf-card,.feed-post,.wfc-card,.post-content,.cf-card-content,.wfc-body'))) {
                 scheduleScan();
                 return;
             }
@@ -217,10 +230,10 @@ var mo = new MutationObserver(function(muts){
 
 function boot(){
     if (!document.body) { setTimeout(boot, 100); return; }
+    DBG('Boot v2.1');
     loadCountdowns().then(scan);
     mo.observe(document.body, { childList: true, subtree: true });
     setInterval(tick, 5000);
-    // Countdown-Cache periodisch refreshen (Admin koennte Countdown setzen waehrend offen)
     setInterval(function(){ cdFetched = false; loadCountdowns().then(scan); }, 60000);
 }
 boot();
