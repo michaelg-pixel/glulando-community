@@ -1,13 +1,17 @@
 /**
- * glulando — Member Register Consent Upgrade v1.3
- * v1.3 (20260504): Detail-Validierungsfehler werden angezeigt.
- *                  data.errors[] aus 422-Response wird an die
- *                  Fehlermeldung angehaengt, damit User sieht WELCHES
- *                  Feld blockiert (vorher nur "Validierungsfehler").
- * v1.2 (20260503): EU AI Act Art.50 — Text in KI-Consent-Box klargestellt
- *                  (Posts/Kommentare/Antworten von KI-Experten + KI-Coach)
- * v1.1 (20260427): Korrekte Legal-Links (/legal/agb, /legal/datenschutz, /legal/impressum)
- * v1.0: DSGVO-konformer Consent-Flow (AGB, Datenschutz, KI, Newsletter, Push)
+ * glulando — Member Register Consent Upgrade v1.4
+ * v1.4 (20260504): Turnstile + Honeypot Integration.
+ *                  V2-Form ist jetzt <form> (vorher <div>), email-Input
+ *                  bekommt name="email" → register-bot-shield.js und
+ *                  register-turnstile-patch.js erkennen Form automatisch
+ *                  und injizieren Honeypot + Turnstile-Widget.
+ *                  Submit-Handler liest beide Werte aus dem DOM und
+ *                  merged sie in den Payload, damit der direkte fetch()
+ *                  (ohne Auth.register-Wrapper) auch Bot-Schutz hat.
+ * v1.3 (20260504): Detail-Validierungsfehler aus data.errors[] anzeigen.
+ * v1.2 (20260503): EU AI Act Art.50 — Text in KI-Consent-Box klargestellt.
+ * v1.1 (20260427): Korrekte Legal-Links.
+ * v1.0: DSGVO-konformer Consent-Flow.
  */
 
 async function PageRegisterV2(_, el) {
@@ -49,13 +53,15 @@ async function PageRegisterV2(_, el) {
         '<h1 style="font-size:22px;text-align:center;margin-bottom:4px;">Konto erstellen</h1>' +
         '<p class="text-muted" style="text-align:center;margin-bottom:20px;font-size:14px;">Werde Teil der Community</p>' +
         ctxHtml +
-        '<div id="reg-step-form">' +
+        // v1.4: <form> statt <div> + onsubmit=return false (Submit nur via Button-Click)
+        '<form id="reg-step-form" onsubmit="return false;" autocomplete="on">' +
         '<div id="reg-err" style="color:#ef4444;font-size:13px;margin-bottom:12px;display:none;background:#fef2f2;border:1px solid #fecaca;border-radius:8px;padding:8px 12px;"></div>' +
         '<div style="display:flex;gap:10px;margin-bottom:14px;">' +
-        '<div style="flex:1;"><label class="form-label" style="font-size:12px;">Vorname *</label><input class="form-input" id="reg-first" placeholder="Max" autocomplete="given-name" value="' + H.esc(preName.split(' ')[0] || '') + '"></div>' +
-        '<div style="flex:1;"><label class="form-label" style="font-size:12px;">Nachname *</label><input class="form-input" id="reg-last" placeholder="Mustermann" autocomplete="family-name" value="' + H.esc(preName.split(' ').slice(1).join(' ') || '') + '"></div></div>' +
-        '<div style="margin-bottom:14px;"><label class="form-label" style="font-size:12px;">E-Mail *</label><input class="form-input" type="email" id="reg-email" placeholder="deine@email.de" autocomplete="email" value="' + H.esc(preEmail) + '"></div>' +
-        '<div style="margin-bottom:18px;"><label class="form-label" style="font-size:12px;">Passwort *</label><input class="form-input" type="password" id="reg-pw" minlength="8" placeholder="Mind. 8 Zeichen" autocomplete="new-password"></div>' +
+        '<div style="flex:1;"><label class="form-label" style="font-size:12px;">Vorname *</label><input class="form-input" id="reg-first" name="first_name" placeholder="Max" autocomplete="given-name" value="' + H.esc(preName.split(' ')[0] || '') + '"></div>' +
+        '<div style="flex:1;"><label class="form-label" style="font-size:12px;">Nachname *</label><input class="form-input" id="reg-last" name="last_name" placeholder="Mustermann" autocomplete="family-name" value="' + H.esc(preName.split(' ').slice(1).join(' ') || '') + '"></div></div>' +
+        // v1.4: name="email" → triggert Honeypot- und Turnstile-Auto-Inject
+        '<div style="margin-bottom:14px;"><label class="form-label" style="font-size:12px;">E-Mail *</label><input class="form-input" type="email" id="reg-email" name="email" placeholder="deine@email.de" autocomplete="email" value="' + H.esc(preEmail) + '"></div>' +
+        '<div style="margin-bottom:18px;"><label class="form-label" style="font-size:12px;">Passwort *</label><input class="form-input" type="password" id="reg-pw" name="password" minlength="8" placeholder="Mind. 8 Zeichen" autocomplete="new-password"></div>' +
 
         // ═══ CONSENT BLOCK ═══
         '<div style="border:1.5px solid var(--border);border-radius:12px;padding:16px;margin-bottom:18px;background:var(--bg-secondary);">' +
@@ -91,8 +97,9 @@ async function PageRegisterV2(_, el) {
 
         '</div>' + // end consent block
 
-        '<button class="btn btn-primary btn-block btn-lg" type="button" id="reg-submit" style="background:' + brandColor + ';border-radius:12px;font-size:16px;padding:14px;">Kostenlos registrieren</button>' +
-        '</div>' + // end reg-step-form
+        // v1.4: type="submit" + class btn-block → Turnstile-Widget wird DAVOR injiziert
+        '<button class="btn btn-primary btn-block btn-lg" type="submit" id="reg-submit" style="background:' + brandColor + ';border-radius:12px;font-size:16px;padding:14px;">Kostenlos registrieren</button>' +
+        '</form>' + // end reg-step-form
 
         // ═══ VERIFY PENDING (hidden) ═══
         '<div id="reg-step-verify" class="hidden" style="text-align:center;padding:20px 0;">' +
@@ -122,7 +129,8 @@ async function PageRegisterV2(_, el) {
     if (preEmail) setTimeout(function() { document.getElementById('reg-pw')?.focus(); }, 100);
 
     // ═══ SUBMIT ═══
-    document.getElementById('reg-submit').addEventListener('click', async function() {
+    document.getElementById('reg-submit').addEventListener('click', async function(e) {
+        if (e && e.preventDefault) e.preventDefault();
         var errEl = document.getElementById('reg-err');
         errEl.style.display = 'none';
 
@@ -153,6 +161,15 @@ async function PageRegisterV2(_, el) {
                 tos_accepted: true, privacy_accepted: true,
                 ai_consent: true, marketing_optin: newsletter, push_optin: push
             };
+
+            // v1.4: Honeypot-Wert (Bot-Shield) in Payload mergen
+            var hpEl = document.querySelector('input[name="_hp"][data-bot-shield="1"]');
+            payload._hp = hpEl ? (hpEl.value || '') : '';
+
+            // v1.4: Turnstile-Token in Payload mergen (falls Widget aktiv)
+            var tsEl = document.querySelector('input[name="cf-turnstile-response"]');
+            if (tsEl && tsEl.value) payload.turnstile_token = tsEl.value;
+
             var ref = new URLSearchParams(location.search).get('ref') || '';
             if (ref) payload.ref_code = ref;
 
@@ -175,6 +192,13 @@ async function PageRegisterV2(_, el) {
                 errEl.textContent = msg;
                 errEl.style.display = 'block';
                 btn.disabled = false; btn.textContent = 'Kostenlos registrieren';
+                // v1.4: Turnstile-Widget zuruecksetzen, damit User neu probieren kann
+                try {
+                    if (window.turnstile && tsEl) {
+                        var widget = tsEl.closest('[data-sitekey], .gl-turnstile-widget');
+                        if (widget && window.turnstile.reset) window.turnstile.reset();
+                    }
+                } catch(e) {}
                 return;
             }
 
