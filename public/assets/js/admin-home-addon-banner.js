@@ -1,5 +1,8 @@
 /**
- * glulando — Admin Home Addon-Community Banner v1
+ * glulando — Admin Home Addon-Community Banner v2
+ * v2: + window.glAddonBanner-Bridge (openCreate, fetchQuota, getQuota)
+ *     fuer Quota-gated "+"-Button (admin-home-coms-plus-btn.js v2).
+ *
  * Zeigt einen Top-Banner wenn der Owner verfuegbare Community-Slots
  * (DS24-Upsell) hat. Klick = Modal zum Anlegen.
  *
@@ -8,7 +11,7 @@
  *   POST /api/v1/admin/community/additional
  */
 (function () {
-    if (window.__gl_addon_banner_v1) return; window.__gl_addon_banner_v1 = true;
+    if (window.__gl_addon_banner_v2) return; window.__gl_addon_banner_v2 = true;
 
     const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
     const sanitizeSub = (v) => String(v||'').toLowerCase().replace(/[^a-z0-9-]/g,'-').replace(/-+/g,'-').replace(/^-|-$/g,'').slice(0,32);
@@ -29,9 +32,10 @@
             const res = await API.get('/admin/community/additional/quota');
             lastQuota = (res && typeof res.available !== 'undefined') ? res : null;
         } catch (e) {
-            lastQuota = null; // 403 = kein primary, etc.
+            lastQuota = null;
         }
         renderBanner();
+        return lastQuota;
     }
 
     function renderBanner() {
@@ -69,13 +73,13 @@
         `;
         div.innerHTML = `
             <span style="display:flex;align-items:center;gap:6px;">
-                <span style="font-size:18px;">➕</span>
+                <span style="font-size:18px;">\u2795</span>
                 <span data-addon-text>${text}</span>
             </span>
             <button id="gl-addon-cta" type="button" style="background:#92400e;color:#fff;border:none;padding:6px 14px;border-radius:6px;font-weight:600;cursor:pointer;font-size:12px;">
-                Jetzt anlegen →
+                Jetzt anlegen \u2192
             </button>
-            <button id="gl-addon-dismiss" type="button" title="Vorerst ausblenden" style="background:none;border:none;color:#78350f;cursor:pointer;font-size:18px;line-height:1;padding:0 4px;opacity:.6;">✕</button>
+            <button id="gl-addon-dismiss" type="button" title="Vorerst ausblenden" style="background:none;border:none;color:#78350f;cursor:pointer;font-size:18px;line-height:1;padding:0 4px;opacity:.6;">\u2715</button>
         `;
         document.body.insertBefore(div, document.body.firstChild);
         document.body.style.paddingTop = BANNER_HEIGHT + 'px';
@@ -87,7 +91,6 @@
             document.body.style.paddingTop = '';
         });
 
-        // Wenn in Session bereits dismissed → entferne wieder (nur Re-Render schiesst es zurueck)
         if (sessionStorage.getItem('gl_addon_banner_dismissed') === '1') {
             div.remove();
             document.body.style.paddingTop = '';
@@ -104,16 +107,16 @@
         modal.innerHTML = `
         <div class="modal" style="max-width:480px;">
             <div class="modal-header">
-                <h3>➕ Neue Community anlegen</h3>
-                <button class="btn btn-ghost btn-sm" id="gladd-close">✕</button>
+                <h3>\u2795 Neue Community anlegen</h3>
+                <button class="btn btn-ghost btn-sm" id="gladd-close">\u2715</button>
             </div>
             <div class="modal-body">
                 <div style="background:#fef3c7;color:#92400e;padding:10px 12px;border-radius:8px;margin-bottom:14px;font-size:13px;line-height:1.5;">
-                    Verfügbare Slots: <strong>${remaining}</strong>${parentSub ? `<br><span style="opacity:.8;">Hauptaccount: ${esc(parentSub)}.glulando.de</span>` : ''}
+                    Verf\u00fcgbare Slots: <strong>${remaining}</strong>${parentSub ? `<br><span style="opacity:.8;">Hauptaccount: ${esc(parentSub)}.glulando.de</span>` : ''}
                 </div>
                 <div class="form-group">
                     <label class="form-label">Name der Community *</label>
-                    <input class="form-input" id="gladd-name" placeholder="z.B. Yoga-Anfänger">
+                    <input class="form-input" id="gladd-name" placeholder="z.B. Yoga-Anf\u00e4nger">
                 </div>
                 <div class="form-group">
                     <label class="form-label">Subdomain *</label>
@@ -121,7 +124,7 @@
                         <input class="form-input" id="gladd-sub" style="flex:1;" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="z.B. yoga-anfaenger" maxlength="32">
                         <span class="text-sm text-muted">.glulando.de</span>
                     </div>
-                    <div class="text-xs text-muted" style="margin-top:4px;">3–32 Zeichen, nur a–z, 0–9 und Bindestrich</div>
+                    <div class="text-xs text-muted" style="margin-top:4px;">3\u201332 Zeichen, nur a\u2013z, 0\u20139 und Bindestrich</div>
                 </div>
             </div>
             <div class="modal-footer">
@@ -154,8 +157,8 @@
         document.getElementById('gladd-submit').addEventListener('click', async () => {
             const name = nameEl.value.trim();
             const sub = sanitizeSub(subEl.value.trim()); subEl.value = sub;
-            if (!name || !sub) { if (window.Toast) Toast.error('Pflichtfelder ausfüllen'); return; }
-            if (!/^[a-z0-9][a-z0-9-]{1,30}[a-z0-9]$/.test(sub)) { if (window.Toast) Toast.error('Subdomain ungültig (3–32 Zeichen)'); subEl.focus(); return; }
+            if (!name || !sub) { if (window.Toast) Toast.error('Pflichtfelder ausf\u00fcllen'); return; }
+            if (!/^[a-z0-9][a-z0-9-]{1,30}[a-z0-9]$/.test(sub)) { if (window.Toast) Toast.error('Subdomain ung\u00fcltig (3\u201332 Zeichen)'); subEl.focus(); return; }
 
             const btn = document.getElementById('gladd-submit');
             btn.disabled = true; btn.innerHTML = '<span class="spinner-sm"></span> Wird angelegt...';
@@ -165,9 +168,8 @@
                     if (window.Toast) Toast.success(`Community "${name}" angelegt!`);
                     close();
                     await fetchQuota();
-                    // Optional: User direkt zur neuen Subdomain weiterleiten
                     setTimeout(() => {
-                        if (confirm(`Community "${name}" wurde angelegt!\n\nMöchtest du jetzt direkt dorthin wechseln?\n(${res.subdomain}.glulando.de)`)) {
+                        if (confirm(`Community "${name}" wurde angelegt!\n\nM\u00f6chtest du jetzt direkt dorthin wechseln?\n(${res.subdomain}.glulando.de)`)) {
                             window.open(res.login_url || `https://${res.subdomain}.glulando.de/`, '_blank');
                         }
                     }, 200);
@@ -183,7 +185,7 @@
 
     function ensurePolling() {
         if (pollHandle) return;
-        fetchQuota(); // initial
+        fetchQuota();
         pollHandle = setInterval(() => {
             if (!isAdminRoute()) {
                 clearInterval(pollHandle); pollHandle = null;
@@ -192,14 +194,14 @@
                 return;
             }
             fetchQuota();
-        }, 60000); // alle 60s aktualisieren
+        }, 60000);
     }
 
     function boot() {
         if (isAdminRoute()) ensurePolling();
         window.addEventListener('popstate', () => setTimeout(() => {
             if (isAdminRoute()) {
-                sessionStorage.removeItem('gl_addon_banner_dismissed'); // bei Routenwechsel wieder anzeigen
+                sessionStorage.removeItem('gl_addon_banner_dismissed');
                 ensurePolling(); fetchQuota();
             } else {
                 if (pollHandle) { clearInterval(pollHandle); pollHandle = null; }
@@ -209,8 +211,15 @@
         }, 250));
     }
 
+    /* v2: Bridge fuer externe Trigger (Plus-Button etc.) */
+    window.glAddonBanner = {
+        openCreate: openModal,
+        fetchQuota: fetchQuota,
+        getQuota: () => lastQuota,
+    };
+
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
     else boot();
 
-    console.log('[gl-addon-banner v1] Loaded');
+    console.log('[gl-addon-banner v2] Loaded');
 })();
