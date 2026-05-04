@@ -4,11 +4,18 @@
  * Aufruf:  php cli/test-push.php [user_id] [webapp_id]
  * Beispiel: php cli/test-push.php 18 1
  */
-require __DIR__ . '/../vendor/autoload.php';
+require_once __DIR__ . '/../vendor/autoload.php';
 
-// Bootstrap minimal: .env + Database
-$dotenv = Dotenv\Dotenv::createImmutable(__DIR__ . '/..');
-$dotenv->safeLoad();
+// .env laden (manuell, kein Dotenv-Lib im autoload)
+$envFile = __DIR__ . '/../.env';
+if (file_exists($envFile)) {
+    foreach (file($envFile, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) as $line) {
+        if (str_starts_with(trim($line), '#') || !str_contains($line, '=')) continue;
+        [$k, $v] = explode('=', $line, 2);
+        $k = trim($k); $v = trim($v, " \t\n\r\0\x0B\"'");
+        if (!isset($_ENV[$k])) { $_ENV[$k] = $v; putenv("{$k}={$v}"); }
+    }
+}
 
 use Glulando\Core\Database;
 use Glulando\Services\PushService;
