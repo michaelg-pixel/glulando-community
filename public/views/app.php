@@ -1,4 +1,10 @@
-<!DOCTYPE html>
+<?php
+// app.php SPA-Shell — frisches HTML erzwingen (verhindert dass CF/Browser
+// die alte Shell mit altem Login-Markup ausliefert).
+header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+header('Pragma: no-cache');
+header('Expires: 0');
+?><!DOCTYPE html>
 <html lang="de" class="dark">
 <head>
     <meta charset="UTF-8">
@@ -16,8 +22,8 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/assets/css/app.css?v=20260504-v169">
-    <link rel="stylesheet" href="/assets/css/member.css?v=20260504-v169">
+    <link rel="stylesheet" href="/assets/css/app.css?v=20260504-v170">
+    <link rel="stylesheet" href="/assets/css/member.css?v=20260504-v170">
     <link rel="stylesheet" href="/assets/css/course-wizard.css?v=20260413-v168">
     <link rel="stylesheet" href="/assets/css/member-enhancements.css?v=20260413-v168">
     <link rel="stylesheet" href="/assets/css/member-action-cards.css?v=20260413-v168">
@@ -53,11 +59,17 @@
     <link rel="stylesheet" href="/assets/css/sidebar-light-unified.css?v=20260502-v002">
     <style>
         *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-        body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; background: #0F172A; color: #E2E8F0; }
-        body.light-mode { background: #F9FAFB; color: #111827; }
-        /* Loading-Overlay: blockt bis SPA wirklich ready ist (verhindert Flash alter Login-Seiten) */
-        #gl-loading-overlay { position: fixed; inset: 0; z-index: 99999; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 16px; background: #0F172A; transition: opacity 0.25s ease; }
-        #gl-loading-overlay.gl-fade-out { opacity: 0; pointer-events: none; }
+        html, body { background: #0F172A; }
+        body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; color: #E2E8F0; min-height: 100vh; min-height: 100dvh; }
+        body.light-mode, html.light-mode { background: #F9FAFB; }
+        body.light-mode { color: #111827; }
+        /* #app initial UNSICHTBAR — verhindert dass altes Login-HTML kurz aufblitzt.
+           Erst nach 'gl-ready' Event (oder 4s Fallback) wird #app sichtbar. */
+        #app { opacity: 0; visibility: hidden; transition: opacity 0.2s ease; }
+        body.gl-ready #app { opacity: 1; visibility: visible; }
+        /* Loading-Overlay: ueber allem bis SPA ready */
+        #gl-loading-overlay { position: fixed; inset: 0; z-index: 2147483647; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 16px; background: #0F172A; transition: opacity 0.25s ease; }
+        body.gl-ready #gl-loading-overlay { opacity: 0; pointer-events: none; }
         #gl-loading-overlay .spinner { width: 40px; height: 40px; border: 3px solid #1E3A5F; border-top-color: #3B82F6; border-radius: 50%; animation: glspin 0.8s linear infinite; }
         #gl-loading-overlay p { color: #94A3B8; font-size: 14px; margin: 0; }
         body.light-mode #gl-loading-overlay { background: #F9FAFB; }
@@ -92,14 +104,15 @@
     <script>
     (function(){
         var pref = localStorage.getItem('gl_dark');
-        if (pref === '0') { document.documentElement.classList.remove('dark'); document.addEventListener('DOMContentLoaded', function(){ document.body.classList.add('light-mode'); }); }
+        if (pref === '0') { document.documentElement.classList.remove('dark'); document.documentElement.classList.add('light-mode'); document.addEventListener('DOMContentLoaded', function(){ document.body.classList.add('light-mode'); }); }
         else { document.documentElement.classList.add('dark'); document.addEventListener('DOMContentLoaded', function(){ document.body.classList.add('dark'); }); if (pref === null) localStorage.setItem('gl_dark', '1'); }
     })();
     </script>
     <script>
-    // Cache-Reset v9-lite (30.04.2026 — LITE-CLEANUP): HARTER Reset
+    // Cache-Reset v10-flash (04.05.2026): forciert Reset bei allen Usern
+    // damit alte SW/Caches mit altem Login-HTML weg sind.
     (function(){
-        var CV = 'gl-v9-lite';
+        var CV = 'gl-v10-flash';
         if (localStorage.getItem('gl_cache_v') === CV) return;
         localStorage.setItem('gl_cache_v', CV);
         var tasks = [];
@@ -130,26 +143,29 @@
     </script>
 </head>
 <body class="dark">
-    <!-- Loading-Overlay: ueberlagert SPA-Render bis 'gl-ready' Event vom boot-final-resolve.js -->
+    <!-- Loading-Overlay: ueberlagert SPA bis 'gl-ready' Event (boot-final-resolve.js v2.3) -->
     <div id="gl-loading-overlay" aria-hidden="true">
         <div class="spinner"></div>
         <p>glulando wird geladen...</p>
     </div>
+    <!-- #app ist initial visibility:hidden + opacity:0 (siehe CSS oben).
+         Wird erst sichtbar wenn body.gl-ready Klasse gesetzt ist.
+         Verhindert garantiert dass altes Login-Markup kurz aufblitzt. -->
     <div id="app"></div>
     <script>
-    // Overlay-Hide: hoert auf 'gl-ready' (von boot-final-resolve.js v2.3+) ODER Fallback nach 4s
+    // Reveal: bei 'gl-ready' (von boot-final-resolve.js v2.3+) ODER Fallback nach 4s
     (function(){
-        var overlay = document.getElementById('gl-loading-overlay');
-        if (!overlay) return;
-        var hidden = false;
-        function hide(){
-            if (hidden) return; hidden = true;
-            overlay.classList.add('gl-fade-out');
-            setTimeout(function(){ if (overlay && overlay.parentNode) overlay.parentNode.removeChild(overlay); }, 280);
+        var revealed = false;
+        function reveal(){
+            if (revealed) return; revealed = true;
+            document.body.classList.add('gl-ready');
+            setTimeout(function(){
+                var ov = document.getElementById('gl-loading-overlay');
+                if (ov && ov.parentNode) ov.parentNode.removeChild(ov);
+            }, 320);
         }
-        document.addEventListener('gl-ready', hide, { once: true });
-        // Fallback: falls SPA haengt oder Event verpasst wird
-        setTimeout(hide, 4000);
+        document.addEventListener('gl-ready', reveal, { once: true });
+        setTimeout(reveal, 4000);
     })();
     </script>
     <script>window.__GLULANDO__ = { apiBase: '/api/v1', version: '4.3.0-lite', env: 'production', debug: false, turnstileSiteKey: '<?php echo addslashes((string)(getenv("TURNSTILE_SITE_KEY") ?: "")); ?>' };</script>
