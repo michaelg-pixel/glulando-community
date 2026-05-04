@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando.de — LiteChatController v1.1
+ * glulando.de — LiteChatController v1.2
+ * v1.2: Nutzt AiErrorHelper fuer einheitliche 503-Response (error_code=AI_KEY_MISSING).
+ *       Frontend kann damit speziell reagieren (Toast + Link auf /admin/integrations).
  * v1.1: + messageWithImage() (Vision via VisionAnalysisService, Gemini->OpenAI Fallback)
  * v1.0: Schlanker Chat-Endpoint fuer /admin/home (ersetzt geloeschten BubbleChatController).
  * Statischer System-Prompt — kein RAG, keine Credits, kein Bubble-Stack.
@@ -11,6 +13,7 @@ namespace Glulando\Controllers;
 use Glulando\Core\Database;
 use Glulando\Core\Response;
 use Glulando\Services\AiService;
+use Glulando\Services\AiErrorHelper;
 use Glulando\Services\VisionAnalysisService;
 
 class LiteChatController
@@ -60,12 +63,11 @@ class LiteChatController
             $model = $this->ai->resolveModel($wid, 'coaching');
             $resp  = $this->ai->chat($system, $history, $model, $wid, 0.6, 900);
         } catch (\Throwable $e) {
-            $err = $e->getMessage();
-            if (stripos($err, 'kein KI-API-Key') !== false || stripos($err, 'Kein KI') !== false) {
-                Response::error('Kein KI-API-Key konfiguriert. Bitte unter Einstellungen hinterlegen.', 503);
+            if (AiErrorHelper::isMissingKey($e)) {
+                AiErrorHelper::respondMissingKey();
                 return;
             }
-            error_log('[LiteChat] ' . $err);
+            error_log('[LiteChat] ' . $e->getMessage());
             Response::error('KI-Anbieter aktuell nicht erreichbar. Bitte in Kuerze erneut versuchen.', 503);
             return;
         }
@@ -127,10 +129,9 @@ class LiteChatController
             $vision = new VisionAnalysisService();
             $result = $vision->analyze($wid, $b64, $mime, $msg, $system);
         } catch (\Throwable $e) {
-            $err = $e->getMessage();
-            error_log('[LiteChat] Vision failed: ' . $err);
-            if (stripos($err, 'Kein API-Key') !== false || stripos($err, 'no api key') !== false) {
-                Response::error('Kein KI-API-Key (Gemini oder OpenAI) konfiguriert. Bitte unter Einstellungen hinterlegen.', 503);
+            error_log('[LiteChat] Vision failed: ' . $e->getMessage());
+            if (AiErrorHelper::isMissingKey($e)) {
+                AiErrorHelper::respondMissingKey('Kein KI-API-Key (Gemini oder OpenAI) konfiguriert. Bitte unter Einstellungen hinterlegen.');
                 return;
             }
             Response::error('Bild-Analyse fehlgeschlagen. Bitte erneut versuchen.', 503);
