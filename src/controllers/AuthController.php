@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — Auth Controller v5.6 (LITE)
+ * glulando.de — Auth Controller v5.7 (LITE)
+ * v5.7 04.05.2026: signupAdmin() — sendWelcome()-Aufruf ENTFERNT.
+ *       Nach Setup wird nur noch die "Zugang aktiviert"-Mail aus dem
+ *       PendingFeaturePurchaseResolver versendet (keine separate
+ *       "Willkommen bei glulando"-Mail mehr).
  * v5.6 04.05.2026: signupAdmin() — active_webapp_id + signup_webapp_id beim
  *       User-Insert setzen, sonst kein sauberer Tenant-Kontext nach Login.
  * v5.5 03.05.2026: register() — Cloudflare Turnstile Bot-Challenge.
@@ -354,7 +358,10 @@ class AuthController
 
         $this->db->insert("INSERT INTO audit_log (admin_user_id, action, entity_type, entity_id, new_value, created_at) VALUES (?, 'admin_signup', 'tenant', ?, ?, NOW())", [$userId, $tenantId, json_encode(['subdomain' => $subdomain, 'plan' => $plan, 'niche' => $niche, 'ds24_affiliate_id' => $ds24AffiliateId])]);
         try { ContractHelper::createSignupContracts($tenantId, $userId); } catch (\Exception $e) { error_log("Contract creation failed: " . $e->getMessage()); }
-        try { (new MailService())->sendWelcome($email, $firstName ?: $name, $signupCredits, $webappId); } catch (\Exception $e) {}
+
+        // v5.7 LITE: sendWelcome()-Aufruf ENTFERNT.
+        // Es geht nur noch die "Zugang aktiviert"-Mail aus dem
+        // PendingFeaturePurchaseResolver raus (siehe Aufruf direkt darunter).
 
         try { PendingFeaturePurchaseResolver::resolveForEmail($email); } catch (\Throwable $e) { error_log("[SignupAdmin] PendingResolver: " . $e->getMessage()); }
 
