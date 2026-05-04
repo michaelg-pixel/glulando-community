@@ -1,5 +1,9 @@
 /**
- * admin-composer-extras.js v5.6
+ * admin-composer-extras.js v5.7
+ * v5.7: Counter-Lite — Werte (total:sold) werden inline im Token gespeichert
+ *         [live-counter:100:5] statt globalem /admin/launch/slots-Endpoint.
+ *         Kompatibel mit community-counter-render.js. Kein Backend-Call mehr.
+ *         Vorbefuellung beim Oeffnen aus bestehendem Token im Textarea.
  * v5.6: CTA wird als Post-Metadata gesendet (cta_primary_url/text, cta_founder_url/text)
  *         statt als Text in den Post-Content. Founder-URL wird server-seitig nur
  *         an Founder-User ausgeliefert (Spoofing-Schutz).
@@ -49,7 +53,7 @@ function injectCounterBtn(){
 }
 setInterval(function(){if(location.pathname!=='/dashboard'&&location.pathname!=='/feed')return;injectCounterBtn();},600);
 
-/* Counter click */
+/* Counter click — Lite: Token-basiert, kein API-Call */
 document.addEventListener('click',function(e){
  if(!e.target.closest('#wfc-counter-btn'))return;
  e.preventDefault();e.stopPropagation();
@@ -58,19 +62,49 @@ document.addEventListener('click',function(e){
  var btn=document.getElementById('wfc-counter-btn');
  if(ex){ex.remove();if(btn)btn.style.background='';return;}
  if(btn)btn.style.background='rgba(99,102,241,.1)';
+
+ // Bestehenden Token aus Textarea lesen (falls vorhanden) — UX: Editieren statt Ueberschreiben
+ var ta=document.getElementById('wfc-ta');
+ var initT=100,initS=0;
+ if(ta){
+  var m=ta.value.match(/\[live-counter:(\d+):(\d+)\]/);
+  if(m){initT=parseInt(m[1],10)||100;initS=parseInt(m[2],10)||0;}
+ }
+
  var p=document.createElement('div');p.className='ace-panel ace-counter-panel';
- p.innerHTML='<div style="font-weight:700;font-size:13px;margin-bottom:8px">\uD83D\uDCCA Slot-Counter</div><div class="ace-row"><div><label>Gesamt</label><input type="number" class="ace-ct-total" value="100" min="1"></div><div><label>Vergeben</label><input type="number" class="ace-ct-sold" value="0" min="0"></div></div><div class="ace-live"><div class="ace-live-num ace-ct-preview-num">100</div><div style="font-size:11px;color:#94a3b8">noch verf\u00fcgbar</div><div class="ace-live-bar"><div class="ace-live-fill ace-ct-preview-bar" style="width:0%"></div></div></div><button class="ace-save ace-ct-save">\u2705 Speichern &amp; einf\u00fcgen</button>';
+ p.innerHTML='<div style="font-weight:700;font-size:13px;margin-bottom:8px">\uD83D\uDCCA Slot-Counter</div>'+
+   '<div class="ace-row"><div><label>Gesamt</label><input type="number" class="ace-ct-total" value="'+initT+'" min="1"></div>'+
+   '<div><label>Vergeben</label><input type="number" class="ace-ct-sold" value="'+initS+'" min="0"></div></div>'+
+   '<div class="ace-live"><div class="ace-live-num ace-ct-preview-num">'+Math.max(0,initT-initS)+'</div>'+
+   '<div style="font-size:11px;color:#94a3b8">noch verf\u00fcgbar</div>'+
+   '<div class="ace-live-bar"><div class="ace-live-fill ace-ct-preview-bar" style="width:'+Math.round(initS/initT*100)+'%"></div></div></div>'+
+   '<button class="ace-save ace-ct-save">\u2705 Speichern &amp; einf\u00fcgen</button>';
  var tb=comp.querySelector('.wfc-comp-toolbar');
  if(tb)comp.insertBefore(p,tb);else comp.appendChild(p);
- API.get('/launch/slots').then(function(r){var d=r?.data||r||{};if(d.total)p.querySelector('.ace-ct-total').value=d.total;if(d.sold)p.querySelector('.ace-ct-sold').value=d.sold;updP();}).catch(function(){});
- function updP(){var t=parseInt(p.querySelector('.ace-ct-total').value)||100,s=parseInt(p.querySelector('.ace-ct-sold').value)||0;p.querySelector('.ace-ct-preview-num').textContent=Math.max(0,t-s);p.querySelector('.ace-ct-preview-bar').style.width=Math.round(s/t*100)+'%';}
+
+ function updP(){
+  var t=parseInt(p.querySelector('.ace-ct-total').value)||100,s=parseInt(p.querySelector('.ace-ct-sold').value)||0;
+  if(s>t)s=t;
+  p.querySelector('.ace-ct-preview-num').textContent=Math.max(0,t-s);
+  p.querySelector('.ace-ct-preview-bar').style.width=Math.round(s/t*100)+'%';
+ }
  p.querySelector('.ace-ct-total').addEventListener('input',updP);
  p.querySelector('.ace-ct-sold').addEventListener('input',updP);
- p.querySelector('.ace-ct-save').addEventListener('click',async function(){
+
+ p.querySelector('.ace-ct-save').addEventListener('click',function(){
   var t=parseInt(p.querySelector('.ace-ct-total').value)||100,s=parseInt(p.querySelector('.ace-ct-sold').value)||0;
-  this.disabled=true;this.textContent='...';
-  try{await API.request('PATCH','/admin/launch/slots',{total:t,sold:s});Toast.success('Counter gespeichert');var ta=document.getElementById('wfc-ta');if(ta&&ta.value.indexOf('[live-counter]')===-1){ta.value+=(ta.value.trim()?'\n\n':'')+'[live-counter]';ta.dispatchEvent(new Event('input',{bubbles:true}));}p.remove();if(btn)btn.style.background='';}catch(ex){Toast.error('Fehler');}
-  this.disabled=false;this.textContent='\u2705 Speichern & einf\u00fcgen';
+  if(t<1)t=1;if(s<0)s=0;if(s>t)s=t;
+  var token='[live-counter:'+t+':'+s+']';
+  var ta2=document.getElementById('wfc-ta');
+  if(ta2){
+   // Bestehenden Counter-Token (mit oder ohne Werten) ersetzen, sonst anhaengen
+   var cleaned=ta2.value.replace(/\[live-counter(?::\d+:\d+)?\]\s*/g,'').trim();
+   ta2.value=cleaned?cleaned+'\n\n'+token:token;
+   ta2.dispatchEvent(new Event('input',{bubbles:true}));
+  }
+  if(typeof Toast!=='undefined')Toast.success('Counter eingef\u00fcgt');
+  p.remove();
+  if(btn)btn.style.background='';
  });
 });
 
