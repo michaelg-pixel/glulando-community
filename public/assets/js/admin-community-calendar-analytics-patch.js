@@ -1,15 +1,14 @@
 /**
- * glulando — Calendar Analytics Patch v1.0
+ * glulando — Calendar Analytics Patch v1.1
+ * v1.1: DOM-basierte Erkennung statt hash-Check (System nutzt pathname-Routing)
+ *       + Boot-Log + MutationObserver fuer SPA-Navigation
  * Fuegt einen Tab "Analyse" oberhalb des Post-Kalenders ein.
  * Zeigt Top-Posts der Woche/des Monats nach Engagement (Kommentare x2 + Likes).
  * Button "Mit KI wiederholen" -> AI generiert Variation + plant in 7 Tagen.
- *
- * Hooked sich nach Render in /admin/community-calendar ein (kein Router-Override).
  */
 (function () {
     'use strict';
-    const ROUTE = '/admin/community-calendar';
-    let injected = false;
+    console.log('[CalAnalytics] v1.1 boot');
 
     function injectStyle() {
         if (document.getElementById('cal-analytics-style')) return;
@@ -60,25 +59,6 @@
         document.head.appendChild(st);
     }
 
-    function buildAnalyticsHtml() {
-        return `
-<div id="an-panel" style="display:none">
-  <div class="an-bar">
-    <div class="an-pills" id="an-period">
-      <button class="an-pill active" data-p="7d">Diese Woche</button>
-      <button class="an-pill" data-p="30d">Dieser Monat</button>
-    </div>
-    <div class="an-pills" id="an-type">
-      <button class="an-pill active" data-t="auto">Nur Auto-Posts</button>
-      <button class="an-pill" data-t="all">Alle Posts</button>
-    </div>
-  </div>
-  <div id="an-stats-wrap"></div>
-  <div id="an-hours-wrap" class="an-hours"></div>
-  <div id="an-list-wrap" class="an-list"><div class="an-loading">Lade...</div></div>
-</div>`;
-    }
-
     async function loadAnalytics(panel) {
         const period = panel.querySelector('#an-period .an-pill.active')?.dataset.p || '7d';
         const type   = panel.querySelector('#an-type .an-pill.active')?.dataset.t || 'auto';
@@ -89,6 +69,7 @@
         try {
             data = await window.API.get(`/admin/post-analytics?period=${period}&type=${type}`);
         } catch (e) {
+            console.error('[CalAnalytics] API-Fehler', e);
             list.innerHTML = '<div class="an-empty">Fehler beim Laden. Bitte erneut versuchen.</div>';
             return;
         }
@@ -114,21 +95,20 @@
             return;
         }
 
+        const esc = s => String(s||'').replace(/[<>&]/g, c => ({'<':'&lt;','>':'&gt;','&':'&amp;'}[c]));
         list.innerHTML = posts.map((p, i) => {
             const rank = i + 1;
             const rankCls = rank <= 3 ? `r${rank}` : '';
             const aiBadge = p.is_ai ? '<span class="an-badge">🤖 KI</span>' : '';
-            const author  = (p.author_name || 'Coach').replace(/[<>&]/g, c => ({'<':'&lt;','>':'&gt;','&':'&amp;'}[c]));
-            const txt = (p.content || '').replace(/[<>&]/g, c => ({'<':'&lt;','>':'&gt;','&':'&amp;'}[c]));
             const long = (p.full_content || '').length > 280;
             return `
 <div class="an-card" data-id="${p.id}">
   <div class="an-card-head">
     <div class="an-rank ${rankCls}">${rank}</div>
-    <div class="an-author">${author}</div>
+    <div class="an-author">${esc(p.author_name || 'Coach')}</div>
     ${aiBadge}
   </div>
-  <div class="an-text collapsed">${txt}${long?'…':''}</div>
+  <div class="an-text collapsed">${esc(p.content)}${long?'…':''}</div>
   ${long ? '<span class="an-text-toggle" data-toggle="1">Mehr anzeigen</span>' : ''}
   <div class="an-meta">
     <span class="an-meta-i">💬 ${p.comments_count} Kommentare</span>
@@ -177,10 +157,10 @@
         }));
     }
 
-    function injectTabs(rootEl) {
-        if (rootEl.querySelector('.cal-tabs')) return;
-        const header = rootEl.querySelector('.cal-header-bar');
-        if (!header) return;
+    function injectTabs(header) {
+        if (header.parentNode.querySelector('.cal-tabs')) return false;
+        const calCard = header.parentNode.querySelector('.card');
+        if (!calCard) return false;
 
         const tabs = document.createElement('div');
         tabs.className = 'cal-tabs';
@@ -189,10 +169,23 @@
 <button class="cal-tab" data-tab="an">📊 Analyse</button>`;
         header.parentNode.insertBefore(tabs, header);
 
-        const calCard = rootEl.querySelector('.card');
-        const wrap = document.createElement('div');
-        wrap.innerHTML = buildAnalyticsHtml();
-        const panel = wrap.firstElementChild;
+        const panel = document.createElement('div');
+        panel.id = 'an-panel';
+        panel.style.display = 'none';
+        panel.innerHTML = `
+<div class="an-bar">
+  <div class="an-pills" id="an-period">
+    <button class="an-pill active" data-p="7d">Diese Woche</button>
+    <button class="an-pill" data-p="30d">Dieser Monat</button>
+  </div>
+  <div class="an-pills" id="an-type">
+    <button class="an-pill active" data-t="auto">Nur Auto-Posts</button>
+    <button class="an-pill" data-t="all">Alle Posts</button>
+  </div>
+</div>
+<div id="an-stats-wrap"></div>
+<div id="an-hours-wrap" class="an-hours"></div>
+<div id="an-list-wrap" class="an-list"><div class="an-loading">Lade...</div></div>`;
         calCard.parentNode.insertBefore(panel, calCard.nextSibling);
 
         let loaded = false;
@@ -202,34 +195,42 @@
             calCard.style.display = isAn ? 'none' : '';
             header.style.display = isAn ? 'none' : '';
             panel.style.display = isAn ? 'block' : 'none';
+            // legend (geschwister von card) auch ausblenden
+            const legend = calCard.querySelector('.cal-legend');
+            if (legend) legend.style.display = isAn ? 'none' : '';
             if (isAn && !loaded) { loaded = true; loadAnalytics(panel); }
         }));
 
         panel.querySelectorAll('.an-pills').forEach(group => {
             group.querySelectorAll('.an-pill').forEach(pill => pill.addEventListener('click', () => {
                 group.querySelectorAll('.an-pill').forEach(p => p.classList.toggle('active', p === pill));
-                loadAnalytics(panel);
+                if (loaded) loadAnalytics(panel);
             }));
         });
+        console.log('[CalAnalytics] Tabs injected');
+        return true;
     }
 
     function tryInject() {
-        if (injected) return;
-        const path = (window.location.hash || '').replace(/^#/, '').split('?')[0];
-        if (path !== ROUTE) return;
-        const rootEl = document.querySelector('#main-content, #app-content, main, .app-content') || document.body;
-        const header = rootEl.querySelector('.cal-header-bar');
+        const header = document.querySelector('.cal-header-bar');
         if (!header) return;
+        if (header.parentNode.querySelector('.cal-tabs')) return;
         injectStyle();
-        injectTabs(rootEl);
-        injected = true;
+        injectTabs(header);
     }
 
-    function reset() { injected = false; setTimeout(tryInject, 60); setTimeout(tryInject, 250); setTimeout(tryInject, 600); }
-    window.addEventListener('hashchange', reset);
+    // MutationObserver — reagiert auf SPA-Navigation und Re-Renders
+    const observer = new MutationObserver(() => tryInject());
+    function startObserver() {
+        const target = document.body;
+        if (!target) { setTimeout(startObserver, 50); return; }
+        observer.observe(target, { childList: true, subtree: true });
+        tryInject();
+    }
+
     if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', reset);
+        document.addEventListener('DOMContentLoaded', startObserver);
     } else {
-        reset();
+        startObserver();
     }
 })();
