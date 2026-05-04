@@ -1,6 +1,13 @@
 <?php
 /**
- * glulando.de - KiExpertSeedingService v1.2 (LITE)
+ * glulando.de - KiExpertSeedingService v1.3 (LITE)
+ * v1.3 04.05.2026: Defense-in-Depth - SOURCE-SCHUTZ.
+ *       seedFromNiche() und lockPlatformFallback() weigern sich, fuer
+ *       webapp_id <= 1 (SuperAdmin) zu arbeiten. Verhindert dass durch
+ *       fehlerhaften Aufruf 10 KI-Experten in die Plattform-Webapp
+ *       seeded werden ODER der Block-Flag fuer SuperAdmin gesetzt wird
+ *       (was Branding-Auto-Gen / Onboarding fuer alle neuen Tenants
+ *       lahmlegen wuerde, weil deren AI-Calls ueber webapp_id=1 laufen).
  * v1.2 02.05.2026: BUGFIX feature_flags.source ENUM. Erlaubte Werte sind nur
  *       default/manual/digistore/lifetime/superadmin/plan_purchase.
  *       'onboarding_seeded' war ungueltig -> strict mode haette das Insert
@@ -31,10 +38,22 @@ class KiExpertSeedingService
      * AI-Call ueber Plattform-Key (webapp_id=1).
      * Bei mind. 1 erfolgreichem Insert wird Plattform-Fallback fuer Tenant blockiert.
      *
+     * v1.3: REFUSE wenn webapp_id <= 1 (SuperAdmin selbst). Diese Methode darf
+     *       NIEMALS in die SuperAdmin-Webapp seeden, da
+     *       a) die Plattform-Webapp keine fake_community_members braucht
+     *       b) lockPlatformFallback() den SuperAdmin-Key fuer alle anderen
+     *          Tenants im Onboarding lahmlegen wuerde.
+     *
      * @return array{created:int,requested:int,errors:array}
      */
     public static function seedFromNiche(int $newWebappId, string $niche, string $communityName, string $tone = 'professional'): array
     {
+        // v1.3: Source-Schutz - SuperAdmin-Webapp niemals seeden
+        if ($newWebappId <= self::PLATFORM_WEBAPP_ID) {
+            error_log("[ExpertSeeding] REFUSED wid={$newWebappId} reason=superadmin_protected");
+            return ['created' => 0, 'requested' => 0, 'errors' => ['superadmin_protected']];
+        }
+
         $niche = trim(mb_substr($niche, 0, 400));
         $communityName = trim(mb_substr($communityName, 0, 200)) ?: 'Community';
 
@@ -88,9 +107,15 @@ class KiExpertSeedingService
      * v1.2: BUGFIX source-ENUM. Erlaubte Werte: default,manual,digistore,
      *       lifetime,superadmin,plan_purchase. Wir nutzen 'superadmin', da
      *       der Block ueber SuperAdmin-Plattform-Logik gesetzt wird.
+     * v1.3: REFUSE Block-Flag fuer webapp_id <= 1 - SuperAdmin darf nie
+     *       seinen eigenen Plattform-Fallback blockieren.
      */
     private static function lockPlatformFallback(Database $db, int $webappId): void
     {
+        if ($webappId <= self::PLATFORM_WEBAPP_ID) {
+            error_log("[ExpertSeeding] REFUSED to lock platform_fallback for SuperAdmin (wid={$webappId})");
+            return;
+        }
         $exists = $db->queryOne(
             "SELECT id FROM feature_flags WHERE webapp_id = ? AND feature = 'platform_ai_fallback_blocked' LIMIT 1",
             [$webappId]
