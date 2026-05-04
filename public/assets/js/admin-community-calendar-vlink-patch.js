@@ -1,37 +1,37 @@
 /**
- * admin-community-calendar-vlink-patch.js v1.1
+ * admin-community-calendar-vlink-patch.js v1.2
  * Passt das "Neuer Post"-Modal im /admin/community-calendar an:
- *  1) Versteckt den "Verknüpfen"-Button + Content-Picker + Linked-Badge
- *     (Course/Webinar/VSL/Coaching sind in Lite raus → toter Button)
- *  2) Ersetzt den Video-File-Upload durch eine Video-Link-Eingabe
- *     (YouTube, Vimeo, Wistia, Bunny-Embed, beliebige https-Direkt-URLs)
- *  3) Hookt API.post + API.patch um media_url + media_type='bunny_video'
- *     in /posts und /admin/scheduled-posts zu injizieren
- *  4) v1.1: Status-Farbe für "Geplant" auf Blau gefixt — vorher var(--primary)
- *     was bei rotem Brand identisch zu "Fehler" aussah und der Hex-Alpha-Trick
- *     `${c}20` mit var() ungültig ist (kein Background gerendert).
+ *  1) Versteckt "Verknüpfen"-Button + Content-Picker + Linked-Badge (CSS-only, greift sofort)
+ *  2) Versteckt File-Video-Label per CSS, fügt stattdessen "🎥 Video-Link"-Button ein
+ *  3) Hookt API.post + API.patch um media_url + media_type='bunny_video' zu injizieren
  *
- * Strategie: kein Backend-Patch, kein Eingriff in admin-community-calendar.js.
- * Bestehender bunny_video-Iframe-Renderer im Feed übernimmt die Anzeige.
+ * v1.2: CSS-First-Hide statt JS-Display-None (race-condition-frei).
+ *       Console-Logs für Diagnose. Robuster Button-Insert via insertBefore.
  */
 (function(){
 'use strict';
 
+console.log('[vlink-patch] v1.2 loaded');
+
 var _embedUrl = null;
 
-/* ─── CSS-Override für Status "Geplant" (einmalig) ─── */
-function injectCalCss(){
+/* ─── 1) CSS-Only-Hide (greift sofort, auch ohne JS-Run) ─── */
+(function injectCss(){
     if (document.getElementById('cal-vlink-css')) return;
     var st = document.createElement('style');
     st.id = 'cal-vlink-css';
-    /* matcht .cal-post mit inline-style der var(--primary) enthält → nur "scheduled" */
     st.textContent =
+        /* Verknüpfen-Button + Picker + Badge dauerhaft weg */
+        '#modal-link-content,#content-picker,#linked-badge{display:none!important}' +
+        /* File-Video-Label (das <label> das #modal-video-input enthält) verstecken */
+        'label:has(>#modal-video-input){display:none!important}' +
+        /* Status "Geplant" im Kalender: Blau statt Brand-Rot */
         '.cal-post[style*="var(--primary)"]{' +
             'background:rgba(59,130,246,.13)!important;' +
             'border-left-color:#3b82f6!important;' +
         '}';
-    document.head.appendChild(st);
-}
+    (document.head || document.documentElement).appendChild(st);
+})();
 
 /* ─── URL → Embed-URL ─── */
 function toEmbedUrl(url){
@@ -48,22 +48,13 @@ function toEmbedUrl(url){
     return null;
 }
 
-/* ─── Verknüpfen-Block komplett verbergen ─── */
-function hideLinkUI(){
-    var ids = ['modal-link-content', 'content-picker', 'linked-badge'];
-    ids.forEach(function(id){
-        var el = document.getElementById(id);
-        if (el) el.style.display = 'none';
-    });
-}
-
-/* ─── Video-File-Label → Video-Link-Button ─── */
-function replaceVideoBtn(){
+/* ─── Video-Link-Button neben das (versteckte) File-Label setzen ─── */
+function ensureVideoLinkBtn(){
     var input = document.getElementById('modal-video-input');
-    if (!input) return;
+    if (!input) return false;
     var label = input.closest('label');
-    if (!label || label.dataset.vlReplaced) return;
-    label.dataset.vlReplaced = '1';
+    if (!label) return false;
+    if (document.getElementById('modal-video-link-btn')) return true;
 
     var btn = document.createElement('button');
     btn.type = 'button';
@@ -71,17 +62,19 @@ function replaceVideoBtn(){
     btn.className = 'btn btn-ghost btn-sm';
     btn.style.cssText = 'border-radius:10px;cursor:pointer';
     btn.innerHTML = '🎥 Video-Link';
-    label.parentNode.replaceChild(btn, label);
+    label.parentNode.insertBefore(btn, label);
 
     btn.addEventListener('click', function(e){
         e.preventDefault();
         e.stopPropagation();
-        openPanel(btn);
+        openPanel();
     });
+    console.log('[vlink-patch] video-link button inserted');
+    return true;
 }
 
 /* ─── Inline-Panel zur URL-Eingabe ─── */
-function openPanel(btn){
+function openPanel(){
     var modal = document.querySelector('.cal-modal-inner');
     if (!modal) return;
     var existing = modal.querySelector('.cal-vlink-panel');
@@ -104,13 +97,10 @@ function openPanel(btn){
         '</div>';
 
     anchor.parentNode.insertBefore(p, anchor);
-
     var inp = p.querySelector('.vlink-url');
     var err = p.querySelector('.vlink-err');
     setTimeout(function(){ inp.focus(); }, 50);
-
     function close(){ p.remove(); }
-
     p.querySelector('.vlink-cancel').onclick = close;
     p.querySelector('.vlink-save').onclick = function(){
         var url = inp.value.trim();
@@ -166,7 +156,7 @@ function bindCloseReset(){
     });
 }
 
-/* ─── API-Hook: Embed-URL als bunny_video senden ─── */
+/* ─── API-Hook ─── */
 (function hookAPI(){
     if (typeof API === 'undefined' || !API.post || !API.patch){
         setTimeout(hookAPI, 200); return;
@@ -178,7 +168,6 @@ function bindCloseReset(){
         return path === '/posts' || path === 'posts'
             || /^\/?admin\/scheduled-posts(\/\d+)?$/.test(path);
     }
-
     function inject(body){
         body = body || {};
         body.media_url = _embedUrl;
@@ -195,7 +184,6 @@ function bindCloseReset(){
         }
         return p;
     };
-
     var origPatch = API.patch.bind(API);
     API.patch = function(path, body, opts){
         if (isPostsRoute(path) && _embedUrl) body = inject(body);
@@ -205,20 +193,25 @@ function bindCloseReset(){
         }
         return p;
     };
+    console.log('[vlink-patch] API hooks installed');
 })();
 
-/* ─── DOM-Observer: Modal kann mehrfach gerendert werden ─── */
-var _t = null;
+/* ─── DOM-Observer ─── */
+var _t = null, _runs = 0;
 function sched(){
     clearTimeout(_t);
     _t = setTimeout(function(){
-        injectCalCss();
-        hideLinkUI();
-        replaceVideoBtn();
+        _runs++;
+        var ok = ensureVideoLinkBtn();
         bindCloseReset();
+        if (_runs <= 3 || ok){
+            console.log('[vlink-patch] sched run', _runs, '— video-input:', !!document.getElementById('modal-video-input'), '— link-btn:', !!document.getElementById('modal-link-content'), '— inserted:', ok);
+        }
     }, 120);
 }
 new MutationObserver(sched).observe(document.body, { childList: true, subtree: true });
-setTimeout(sched, 600);
+setTimeout(sched, 300);
+setTimeout(sched, 1500);
+setTimeout(sched, 3000);
 
 })();
