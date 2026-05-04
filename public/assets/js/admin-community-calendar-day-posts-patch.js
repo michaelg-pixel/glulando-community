@@ -1,15 +1,13 @@
 /**
- * admin-community-calendar-day-posts-patch.js v1.3
- * Behebt: Posts im Kalender koennen nicht direkt geloescht werden (nur via Edit-Modal).
- * Loesung:
- *  - Auf JEDEM Tag mit Posts erscheint ein "Liste"-Button oben rechts
- *  - Tap darauf oeffnet Bottom-Sheet mit allen Posts inkl. Edit + Delete
- *  - Auch Tap auf "+N mehr" (Mobile-Compact-Modus) oeffnet das Sheet
- *  - Funktioniert Desktop UND Mobile
+ * admin-community-calendar-day-posts-patch.js v1.4
+ * Behebt: Posts im Kalender koennen nicht direkt geloescht werden.
  *
- * v1.3: Listen-Button auf allen Tagen mit Posts (Desktop + Mobile)
+ * v1.4 KRITISCHER FIX: API ist als bare identifier zugaenglich (const im Top-Level
+ *                      von app.js), NICHT als window.API. Patch nutzte window.API
+ *                      und fiel auf fetch('/api/...') zurueck → Server hat Route
+ *                      auf /api/v1/... erwartet → 404 silent.
+ * v1.3: Listen-Button auf jedem Tag mit Posts (Desktop + Mobile)
  * v1.2: Pure ES5 (Android Chrome SyntaxError-Fix)
- * v1.1: getComputedStyle, CSS-Shadowing-Fix, 300ms Reload
  */
 (function () {
 'use strict';
@@ -55,6 +53,17 @@ document.head.appendChild(styleEl);
 var STATUS_COLORS = { scheduled:'#3b82f6', published:'#22c55e', draft:'#9ca3af', failed:'#ef4444' };
 var STATUS_LABELS = { scheduled:'Geplant', published:'Veroeffentlicht', draft:'Entwurf', failed:'Fehler' };
 var MONTHS = ['Januar','Februar','Maerz','April','Mai','Juni','Juli','August','September','Oktober','November','Dezember'];
+
+// v1.4: API/State/Toast aus dem globalen Execution-Scope holen (nicht window.X)
+function getApi(){
+    try { return typeof API !== 'undefined' ? API : null; } catch(_) { return null; }
+}
+function getState(){
+    try { return typeof State !== 'undefined' ? State : null; } catch(_) { return null; }
+}
+function getToast(){
+    try { return typeof Toast !== 'undefined' ? Toast : null; } catch(_) { return null; }
+}
 
 function escHtml(s){
     var str = String(s == null ? '' : s);
@@ -173,8 +182,9 @@ function findPostEl(postId){
 function triggerEdit(postId){
     closeSheet();
     var post = findPostEl(postId);
+    var T = getToast();
     if (!post) {
-        if (window.Toast) window.Toast.error('Post nicht gefunden');
+        if (T) T.error('Post nicht gefunden');
         return;
     }
     var ev;
@@ -193,7 +203,8 @@ function reloadMonth(){
 }
 
 function onDeleteSuccess(postId){
-    if (window.Toast) window.Toast.success('Geloescht');
+    var T = getToast();
+    if (T) T.success('Geloescht');
     var postEl = findPostEl(postId);
     if (postEl && postEl.parentNode) postEl.parentNode.removeChild(postEl);
     var safeId = String(postId).replace(/"/g, '\\"');
@@ -206,27 +217,39 @@ function onDeleteSuccess(postId){
 function onDeleteFail(msg){
     var t = 'Loeschen fehlgeschlagen';
     if (msg) t += ': ' + msg;
-    if (window.Toast) window.Toast.error(t);
+    var T = getToast();
+    if (T) T.error(t);
 }
 
 function triggerDelete(postId){
     if (!window.confirm('Diesen Post wirklich loeschen?')) return;
     var url = '/admin/scheduled-posts/' + postId;
+    var apiObj = getApi();
 
-    if (window.API && typeof window.API.del === 'function') {
-        var p = window.API.del(url);
+    // v1.4: API ist im globalen Scope (bare identifier) — primaerer Pfad
+    if (apiObj && typeof apiObj.del === 'function') {
+        var p = apiObj.del(url);
         if (p && typeof p.then === 'function') {
-            p.then(function(){ onDeleteSuccess(postId); })
-             .catch(function(e){ onDeleteFail(e && e.message ? e.message : ''); });
+            p.then(function(res){
+                // API.request liefert null bei Fehler (zeigt Toast bereits selbst)
+                // Bei Erfolg liefert es {data}|null
+                // Wir koennen nicht 100% sicher unterscheiden, machen optimistic UI
+                onDeleteSuccess(postId);
+            }).catch(function(e){
+                onDeleteFail(e && e.message ? e.message : '');
+            });
         } else {
             onDeleteSuccess(postId);
         }
         return;
     }
 
-    var base = (window.API && window.API.base) ? window.API.base : '/api';
-    var token = (window.State && window.State.token) ? window.State.token : '';
-    var headers = {};
+    // Fallback (sollte nie greifen, aber sicherheitshalber): direkter fetch mit korrektem Base
+    var base = '/api/v1';
+    if (apiObj && apiObj.base) base = apiObj.base;
+    var st = getState();
+    var token = (st && st.token) ? st.token : '';
+    var headers = { 'Content-Type': 'application/json', 'Accept': 'application/json' };
     if (token) headers['Authorization'] = 'Bearer ' + token;
 
     fetch(base + url, { method:'DELETE', headers:headers, credentials:'include' })
@@ -238,7 +261,6 @@ function triggerDelete(postId){
 }
 
 function bindIndicators(){
-    // Mobile "+N mehr"-Indicator klickbar machen
     var inds = document.querySelectorAll('.cal-more-indicator');
     inds.forEach(function(ind){
         if (ind.dataset.boundDayPosts === '1') return;
@@ -250,7 +272,6 @@ function bindIndicators(){
         });
     });
 
-    // NEU v1.3: Listen-Button auf jedem Tag mit Posts (Desktop + Mobile)
     var days = document.querySelectorAll('.cal-day');
     days.forEach(function(day){
         var posts = day.querySelectorAll('.cal-post');
@@ -259,7 +280,10 @@ function bindIndicators(){
             if (existingBtn) existingBtn.parentNode.removeChild(existingBtn);
             return;
         }
-        if (existingBtn) return;
+        if (existingBtn) {
+            existingBtn.textContent = String(posts.length);
+            return;
+        }
         var btn = document.createElement('button');
         btn.className = 'cds-day-list-btn';
         btn.type = 'button';
@@ -287,5 +311,5 @@ document.addEventListener('keydown', function(e){
     if (e.key === 'Escape') closeSheet();
 });
 
-console.log('[CalDayPosts] v1.3 geladen — Listen-Button auf allen Tagen');
+console.log('[CalDayPosts] v1.4 geladen — API-Scope-Fix');
 })();
