@@ -1,5 +1,6 @@
 /**
- * glulando — Public Legal Page v1.0
+ * glulando — Public Legal Page v1.1
+ * v1.1: In-Page-Footer entfernt (war Duplikat zum globalen legal-footer.js)
  * Route: /legal/:type (kein Login erforderlich)
  * Rendert Impressum, Datenschutz, AGB, Widerrufsbelehrung
  */
@@ -37,9 +38,6 @@ async function PagePublicLegal({ type }, el) {
                 Version ${H.esc(page.version || '1.0')} • Zuletzt aktualisiert: ${page.updated_at ? new Date(page.updated_at).toLocaleDateString('de-DE') : '–'}
             </div>
             <div class="legal-content" style="line-height:1.8;font-size:15px;">${page.content}</div>
-            <div style="margin-top:48px;padding-top:24px;border-top:1px solid #E5E7EB;text-align:center;font-size:12px;color:#9CA3AF;">
-                ${_legalFooterLinks(mapped)}
-            </div>
         </div>
         <style>
             .legal-content h2 { font-size:20px;font-weight:700;margin:28px 0 12px;padding-top:16px;border-top:1px solid #F3F4F6; }
@@ -53,18 +51,6 @@ async function PagePublicLegal({ type }, el) {
     } catch {
         el.innerHTML = _legalNotFound();
     }
-}
-
-function _legalFooterLinks(current) {
-    const links = [
-        { type: 'impressum', label: 'Impressum' },
-        { type: 'datenschutz', label: 'Datenschutz' },
-        { type: 'agb', label: 'AGB' },
-    ];
-    return links.map(l => l.type === current
-        ? `<span style="font-weight:600;">${l.label}</span>`
-        : `<a href="/legal/${l.type}" data-link style="color:#6B7280;text-decoration:none;">${l.label}</a>`
-    ).join(' &nbsp;•&nbsp; ');
 }
 
 function _legalNotFound() {
