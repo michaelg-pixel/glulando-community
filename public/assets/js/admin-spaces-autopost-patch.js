@@ -1,5 +1,9 @@
 /**
- * admin-spaces-autopost-patch.js v1.0
+ * admin-spaces-autopost-patch.js v1.1
+ * v1.1: Bugfixes
+ *   - Space-Name im Modal: "Premium"-Badge-Text wird abgeschnitten
+ *   - Toggle-Slider: Knopf wird einmal gerendert, nur left-Position animiert
+ * v1.0: Initial
  *
  * Erweitert /admin/spaces um einen "KI-AutoPost"-Button pro Space-Card.
  * Klick oeffnet ein eigenes kleines Modal das die Auto-Post-Konfig
@@ -45,8 +49,21 @@
     });
   }
 
+  /**
+   * v1.1: liest sauberen Namen ohne Premium-Badge.
+   * Im DOM steht: <div class="font-semibold">Name <span>Premium</span></div>
+   * → wir nehmen NUR die direkten Text-Nodes des Containers.
+   */
+  function readCleanName(card){
+    const el = card.querySelector('.font-semibold');
+    if(!el) return 'Space';
+    let txt = '';
+    el.childNodes.forEach(n => { if(n.nodeType === Node.TEXT_NODE) txt += n.textContent; });
+    return txt.trim() || 'Space';
+  }
+
   async function openAutoPostModal(spaceId, card){
-    const spaceName = card.querySelector('.font-semibold')?.textContent?.trim() || 'Space';
+    const spaceName = readCleanName(card);
     let cfg = { ...LABEL_DEFAULTS };
     try {
       const res = await API.get(`/admin/spaces/${spaceId}/ai-config`);
@@ -78,9 +95,10 @@
               <div class="form-label" style="margin:0;font-weight:600;">Auto-Posts aktiv</div>
               <div class="text-sm text-muted">Cron pr&uuml;ft st&uuml;ndlich.</div>
             </div>
-            <label class="switch" style="position:relative;display:inline-block;width:48px;height:26px;flex-shrink:0;">
-              <input type="checkbox" id="ap-enabled" ${enabled?'checked':''} style="opacity:0;width:0;height:0;">
-              <span class="slider" style="position:absolute;cursor:pointer;inset:0;background:var(--border);border-radius:26px;transition:.2s;"></span>
+            <label class="ap-switch" style="position:relative;display:inline-block;width:48px;height:26px;flex-shrink:0;cursor:pointer;">
+              <input type="checkbox" id="ap-enabled" ${enabled?'checked':''} style="opacity:0;width:0;height:0;position:absolute;">
+              <span class="ap-slider" style="position:absolute;inset:0;background:var(--border);border-radius:26px;transition:background .2s;"></span>
+              <span class="ap-knob" style="position:absolute;height:20px;width:20px;top:3px;background:#fff;border-radius:50%;transition:left .2s;box-shadow:0 1px 3px rgba(0,0,0,.2);"></span>
             </label>
           </div>
 
@@ -120,15 +138,15 @@
     document.body.appendChild(overlay);
     setTimeout(()=>overlay.classList.add('visible'),10);
 
-    // Toggle-Styling
+    // v1.1: Toggle ohne innerHTML-Replace — Knob bleibt stabil, nur left + slider-bg wechseln
     const enabledInput = overlay.querySelector('#ap-enabled');
-    const slider = overlay.querySelector('.slider');
+    const slider = overlay.querySelector('.ap-slider');
+    const knob = overlay.querySelector('.ap-knob');
     const opts = overlay.querySelector('#ap-options');
     function repaintToggle(){
       const on = enabledInput.checked;
-      slider.style.background = on ? 'var(--primary)' : 'var(--border)';
-      slider.style.boxShadow = on ? 'inset 0 0 0 0 var(--primary)' : 'none';
-      slider.innerHTML = `<span style="position:absolute;height:20px;width:20px;left:${on?'24px':'3px'};top:3px;background:#fff;border-radius:50%;transition:.2s;"></span>`;
+      slider.style.background = on ? 'var(--primary, #6366F1)' : 'var(--border)';
+      knob.style.left = on ? '24px' : '3px';
       opts.style.opacity = on ? '1' : '.5';
       opts.style.pointerEvents = on ? '' : 'none';
     }
