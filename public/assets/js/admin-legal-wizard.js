@@ -1,11 +1,12 @@
 /**
- * glulando — Admin Legal Wizard v2.0 (LITE) — 30.04.2026
+ * glulando — Admin Legal Wizard v2.1 (LITE) — 04.05.2026
+ * v2.1: 👁-Vorschau-Button aus den Rechtstext-Karten entfernt (Wunsch Auftraggeber).
  * v2.0: Page-Builder-Integration entfernt (Page Builder gibt's in Lite nicht).
  *       - 🎨-Button raus
  *       - _openLegalInBuilder() raus
  *       - _legalHasPageBuilder() raus
  *       - Hinweistext "Page Builder aktiv" raus
- *       Bleibt: ✏️ Bearbeiten (Modal-Editor), 📡 Veroeffentlichen, 👁 Vorschau,
+ *       Bleibt: ✏️ Bearbeiten (Modal-Editor), 📡 Veroeffentlichen,
  *               🤖 KI-Assistent, AVV-Karte, Signierungs-Historie.
  * v1.4: 🎨-Button → Page Builder (entfernt in v2.0)
  */
@@ -91,7 +92,6 @@ async function PageAdminLegalV2(_, el) {
                     <div class="flex gap-2 flex-wrap">
                         <button class="btn btn-secondary btn-sm flex-1 edit-legal" data-type="${t.id}">✏️ Bearbeiten</button>
                         ${page && !page.published ? `<button class="btn btn-success btn-sm publish-legal" data-id="${page.id}" title="Veroeffentlichen">📡</button>` : ''}
-                        <a href="/legal/${t.id}" target="_blank" class="btn btn-ghost btn-sm" title="Vorschau">👁</a>
                     </div>
                 </div>
             </div>`;
