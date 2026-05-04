@@ -1,8 +1,12 @@
 /**
- * admin-autopost-expert-advanced.js v1.0
+ * admin-autopost-expert-advanced.js v1.1
+ * v1.1 (2026-05-04): Lite-Cleanup — "Kann Bilder generieren"-Toggle entfernt.
+ *      Per-Experten-Flag wurde nur in DB gespeichert, nie in der Cron-Logik
+ *      ausgelesen (FakeMemberImageService prueft community_ai_config global).
+ *      Im Lite-Plan laeuft fal.ai ausschliesslich beim Onboarding (Logo + Avatare).
  * Advanced tabbed edit modal for KI experts.
  * Injects a "🔧 Erweitert" button on each expert card.
- * Tabs: Basis / Frameworks / Links / Topics / Zeit & Bilder
+ * Tabs: Basis / Frameworks / Links / Topics / Zeit
  * Mobile-first, max 480px modal width.
  */
 (function(){
@@ -167,11 +171,6 @@ function renderModal(a){
      }).join('')+
     '</div>'+
 
-    '<label style="display:flex;align-items:flex-start;gap:8px;padding:10px;background:#f8fafc;border-radius:8px;cursor:pointer;margin-bottom:10px">'+
-     '<input type="checkbox" id="adv-can-img"'+(+a.can_generate_images?' checked':'')+' style="margin-top:2px">'+
-     '<div style="flex:1"><strong style="font-size:12px;color:#1e293b;display:block">🎨 Kann Bilder generieren</strong>'+
-     '<span style="font-size:10px;color:#64748b">Postet eigenstaendig Infografiken &amp; Bilder zum Thema</span></div>'+
-    '</label>'+
     '<label style="display:flex;align-items:flex-start;gap:8px;padding:10px;background:#f8fafc;border-radius:8px;cursor:pointer;margin-bottom:14px">'+
      '<input type="checkbox" id="adv-active"'+(+a.is_active?' checked':'')+' style="margin-top:2px">'+
      '<div style="flex:1"><strong style="font-size:12px;color:#1e293b;display:block">✅ Aktiv</strong>'+
@@ -248,7 +247,6 @@ function renderModal(a){
    specialty_topics: box.querySelector('#adv-topics').value.split('\n').map(function(x){ return x.trim(); }).filter(Boolean),
    writing_tone: (box.querySelector('input[name="adv-tone"]:checked')||{}).value || 'professional',
    preferred_time: (box.querySelector('input[name="adv-time"]:checked')||{}).value || 'mixed',
-   can_generate_images: box.querySelector('#adv-can-img').checked ? 1 : 0,
    is_active: box.querySelector('#adv-active').checked ? 1 : 0,
    resource_links: collectLinks(box)
   };
