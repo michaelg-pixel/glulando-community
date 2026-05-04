@@ -1,23 +1,19 @@
 /**
- * glulando — Legal Footer Tenant Patch v1.0
+ * glulando — Legal Footer Tenant Patch v1.1
+ * v1.1: Nutzt p.url aus API-Response wenn vorhanden (Branding-Override mit
+ *       externen URLs aus webapps.footer_links). Fallback /legal/{type}.
+ * v1.0: Initial: tenant-spezifische Pages aus /api/v1/legal.
  *
  * Macht legal-footer.js multi-tenant-sicher: ueberschreibt die hardcoded
  * DEFAULT_LINKS (Impressum/Datenschutz/AGB) durch dynamisch geladene Pages
  * der aktuellen webapp_id aus /api/v1/legal.
  *
  * Verhalten:
- *   keine published Pages → Footer wird komplett ausgeblendet (layout='hidden')
- *   1+ published Pages    → Footer zeigt EXAKT diese Links
+ *   keine Pages → Footer wird komplett ausgeblendet (layout='hidden')
+ *   1+ Pages    → Footer zeigt EXAKT diese Links (URL aus API oder /legal/{type})
  *
  * Wirkungsbereich: legal-footer.js's PUBLIC_ROUTES (/login, /register,
  * /signup, /p/, /legal/, /webinars/, /vsl/, /guest).
- *
- * Greift auf Kaeufer-Subdomains: dort liefert /api/v1/legal nur was unter
- * /admin/legal published ist. Glulando-Plattform-Texte werden NIE auf
- * Kaeufer-Subdomains verlinkt.
- *
- * Auf glulando.de selbst (webapp_id=1) liefert das Backend die
- * Plattform-Default-Pages → Footer zeigt korrekt Glulando-Texte.
  */
 (function() {
     var CACHE_KEY = 'gl_legal_pages_v1';
@@ -58,8 +54,13 @@
             // Layout zuruecksetzen: was vorher gesetzt war (z.B. 'columns' auf
             // glulando.de) ggf. wiederherstellen, sonst Default 'inline'.
             if (cfg.layout === 'hidden') cfg.layout = cfg._prevLayout || 'inline';
+            // v1.1: p.url aus API nutzen wenn vorhanden (Branding-Override
+            // mit externen URLs), sonst Fallback auf interne /legal/{type}.
             cfg.links = pages.map(function(p) {
-                return { label: p.title || p.type, url: '/legal/' + p.type };
+                return {
+                    label: p.title || p.type,
+                    url: p.url || ('/legal/' + p.type)
+                };
             });
             // White-Label: 'Powered by glulando' nur auf Hauptdomain zeigen
             var host = (location.hostname || '').toLowerCase();
