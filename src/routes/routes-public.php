@@ -1,11 +1,13 @@
 <?php
 /**
- * glulando — Public Routes v6.15
+ * glulando — Public Routes v6.16
+ * v6.16: /api/v1/legal — Branding-Override-Logik
+ *        Wenn webapps.footer_links (JSON) gesetzt ist → diese Links komplett
+ *        zurueckgeben (Admin-manuelle Wahl, z.B. externe Wix/Notion-URLs).
+ *        Sonst → wie bisher legal_pages aus DB.
+ *        Format: [{type, title, url}]. Frontend nutzt p.url wenn vorhanden,
+ *        sonst Fallback /legal/{p.type} (Backward-Compat).
  * v6.15: + GET /api/v1/legal — Liste verfuegbarer (published) Legal-Pages
- *        fuer die aktuelle webapp_id. Wird vom Community-Footer geladen,
- *        damit nur tatsaechlich vorhandene Rechtstexte verlinkt werden.
- *        Liefert nur {type, title} (kein Content) → klein + cachable.
- *        Statische Route MUSS vor /api/v1/legal/{type} stehen.
  * v6.14: Lite-Setup-Routes entfernt — admin-signup.php (app.glulando.de/signup)
  *        ist jetzt Single-Source-of-Truth für Admin-Registrierung.
  * v6.13: + Lite-Setup-Routes (GET /setup, POST /api/v1/setup/start, GET /api/v1/setup/status)
@@ -113,11 +115,36 @@ return function ($router) {
     $router->get('/ref/{code}', [AffiliateController::class, 'trackClick']);
     $router->get('/api/v1/internal/domain-lookup', [CustomDomainController::class, 'lookup']);
 
-    // v6.15: Liste verfuegbarer Legal-Pages fuer aktuelle webapp_id (Footer-Loader).
+    // v6.16: Footer-Links mit Branding-Override.
+    // 1. Wenn webapps.footer_links JSON gesetzt → komplett uebernehmen (externe URLs).
+    // 2. Sonst legal_pages aus DB (Wizard /admin/legal).
     // STATISCHE Route MUSS vor /api/v1/legal/{type} (Wildcard) stehen.
     $router->get('/api/v1/legal', function () {
         $webappId = $GLOBALS['webapp_id'] ?? null;
         $db = \Glulando\Core\Database::getInstance();
+        $out = [];
+
+        // 1) Branding-Override pruefen
+        if ($webappId) {
+            $w = $db->queryOne("SELECT footer_links FROM webapps WHERE id = ?", [$webappId]);
+            if ($w && !empty($w->footer_links)) {
+                $custom = json_decode($w->footer_links, true);
+                if (is_array($custom)) {
+                    foreach ($custom as $link) {
+                        if (!empty($link['label']) && !empty($link['url'])) {
+                            $out[] = [
+                                'type'  => 'custom',
+                                'title' => (string)$link['label'],
+                                'url'   => (string)$link['url'],
+                            ];
+                        }
+                    }
+                }
+                if (!empty($out)) { \Glulando\Core\Response::success(['pages' => $out]); return; }
+            }
+        }
+
+        // 2) Fallback: legal_pages aus DB
         $rows = [];
         if ($webappId) {
             $rows = $db->query(
@@ -125,14 +152,18 @@ return function ($router) {
                 [$webappId]
             );
         }
-        // Fallback auf Plattform-Defaults nur fuer Haupt-WebApp glulando.de (id=1)
         if (empty($rows) && (int)$webappId === 1) {
             $rows = $db->query(
                 "SELECT page_type, title FROM legal_pages WHERE webapp_id IS NULL AND published = 1 ORDER BY FIELD(page_type,'impressum','datenschutz','agb','widerrufsbelehrung','avv')"
             );
         }
-        $out = [];
-        foreach ($rows as $r) { $out[] = ['type' => $r->page_type, 'title' => $r->title]; }
+        foreach ($rows as $r) {
+            $out[] = [
+                'type'  => $r->page_type,
+                'title' => $r->title,
+                'url'   => '/legal/' . $r->page_type,
+            ];
+        }
         \Glulando\Core\Response::success(['pages' => $out]);
     });
 
@@ -166,10 +197,10 @@ return function ($router) {
         $dsid  = trim(strtolower(preg_replace('/\s+/', '', $body['digistore_id'] ?? '')));
 
         if (!$name || !$email || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
-            \Glulando\Core\Response::error('Name und g\u00fcltige E-Mail sind Pflicht.', 422); return;
+            \Glulando\Core\Response::error('Name und g\u{00fc}ltige E-Mail sind Pflicht.', 422); return;
         }
         if (strlen($dsid) < 3 || !preg_match('/^[a-z0-9_\-]+$/', $dsid)) {
-            \Glulando\Core\Response::error('Ung\u00fcltige Digistore24-ID.', 422); return;
+            \Glulando\Core\Response::error('Ung\u{00fc}ltige Digistore24-ID.', 422); return;
         }
 
         $db = \Glulando\Core\Database::getInstance();
