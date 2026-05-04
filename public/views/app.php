@@ -22,8 +22,8 @@ header('Expires: 0');
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/assets/css/app.css?v=20260504-v170">
-    <link rel="stylesheet" href="/assets/css/member.css?v=20260504-v170">
+    <link rel="stylesheet" href="/assets/css/app.css?v=20260504-v171">
+    <link rel="stylesheet" href="/assets/css/member.css?v=20260504-v171">
     <link rel="stylesheet" href="/assets/css/course-wizard.css?v=20260413-v168">
     <link rel="stylesheet" href="/assets/css/member-enhancements.css?v=20260413-v168">
     <link rel="stylesheet" href="/assets/css/member-action-cards.css?v=20260413-v168">
@@ -63,13 +63,9 @@ header('Expires: 0');
         body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; color: #E2E8F0; min-height: 100vh; min-height: 100dvh; }
         body.light-mode, html.light-mode { background: #F9FAFB; }
         body.light-mode { color: #111827; }
-        /* #app initial UNSICHTBAR — verhindert dass altes Login-HTML kurz aufblitzt.
-           Erst nach 'gl-ready' Event (oder 4s Fallback) wird #app sichtbar. */
-        #app { opacity: 0; visibility: hidden; transition: opacity 0.2s ease; }
-        body.gl-ready #app { opacity: 1; visibility: visible; }
-        /* Loading-Overlay: ueber allem bis SPA ready */
+        /* Loading-Overlay: ueber allem bis SPA ready.
+           Inline-style auf Element zusaetzlich (siehe body) — doppelt sicher. */
         #gl-loading-overlay { position: fixed; inset: 0; z-index: 2147483647; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 16px; background: #0F172A; transition: opacity 0.25s ease; }
-        body.gl-ready #gl-loading-overlay { opacity: 0; pointer-events: none; }
         #gl-loading-overlay .spinner { width: 40px; height: 40px; border: 3px solid #1E3A5F; border-top-color: #3B82F6; border-radius: 50%; animation: glspin 0.8s linear infinite; }
         #gl-loading-overlay p { color: #94A3B8; font-size: 14px; margin: 0; }
         body.light-mode #gl-loading-overlay { background: #F9FAFB; }
@@ -109,10 +105,9 @@ header('Expires: 0');
     })();
     </script>
     <script>
-    // Cache-Reset v10-flash (04.05.2026): forciert Reset bei allen Usern
-    // damit alte SW/Caches mit altem Login-HTML weg sind.
+    // Cache-Reset v11-flash (04.05.2026): erzwingt Reset bei allen Usern
     (function(){
-        var CV = 'gl-v10-flash';
+        var CV = 'gl-v11-flash';
         if (localStorage.getItem('gl_cache_v') === CV) return;
         localStorage.setItem('gl_cache_v', CV);
         var tasks = [];
@@ -148,21 +143,28 @@ header('Expires: 0');
         <div class="spinner"></div>
         <p>glulando wird geladen...</p>
     </div>
-    <!-- #app ist initial visibility:hidden + opacity:0 (siehe CSS oben).
-         Wird erst sichtbar wenn body.gl-ready Klasse gesetzt ist.
-         Verhindert garantiert dass altes Login-Markup kurz aufblitzt. -->
-    <div id="app"></div>
+    <!-- #app initial UNSICHTBAR via Inline-Style mit !important.
+         Inline + !important = hoechste CSS-Specifity, kann von KEINER externen
+         CSS-Datei (app.css, member.css etc.) overridden werden.
+         Reveal-Code unten entfernt diese Inline-Styles wenn 'gl-ready' kommt. -->
+    <div id="app" style="opacity:0!important;visibility:hidden!important;pointer-events:none!important"></div>
     <script>
-    // Reveal: bei 'gl-ready' (von boot-final-resolve.js v2.3+) ODER Fallback nach 4s
+    // Reveal: bei 'gl-ready' (von boot-final-resolve.js v2.3+) ODER Fallback nach 4s.
+    // Entfernt das style-Attribut von #app (Inline-!important) und fadet Overlay aus.
     (function(){
         var revealed = false;
         function reveal(){
             if (revealed) return; revealed = true;
+            var app = document.getElementById('app');
+            if (app) app.removeAttribute('style');
             document.body.classList.add('gl-ready');
-            setTimeout(function(){
-                var ov = document.getElementById('gl-loading-overlay');
-                if (ov && ov.parentNode) ov.parentNode.removeChild(ov);
-            }, 320);
+            var ov = document.getElementById('gl-loading-overlay');
+            if (ov) {
+                ov.style.transition = 'opacity 0.25s ease';
+                ov.style.opacity = '0';
+                ov.style.pointerEvents = 'none';
+                setTimeout(function(){ if (ov.parentNode) ov.parentNode.removeChild(ov); }, 320);
+            }
         }
         document.addEventListener('gl-ready', reveal, { once: true });
         setTimeout(reveal, 4000);
