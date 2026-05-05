@@ -1,21 +1,17 @@
 <?php
 /**
  * glulando.de — API Integration Controller
- * UPD 05.05.2026: + index() listet jetzt auch Owner-shared Integrationen anderer
- *                 Communities desselben Account-Owners. Adminins muessen API-Keys
- *                 nicht mehr in jeder Community neu eintragen — wenn share_with_tenant=1
- *                 in einer Community gesetzt ist, sehen alle anderen Communities
- *                 dieselbe Integration (read-only, mit Hinweis "Geteilt aus ...").
- *                 Backend-Lookup via IntegrationKeyHelper findet den Key sowieso
- *                 schon ueber Owner-Fallback — diese UI-Anpassung macht es sichtbar.
- * UPD 03.05.2026: + runProviderTest verbessert — fehlerresistente curl-Calls,
- *                 detaillierte Fehler-Messages, User-Agent-Header, JSON-Body-Parsing
- *                 fuer Anthropic. Behebt sporadische "Fehlgeschlagen"-Anzeigen
- *                 beim Claude-Test trotz funktionierender Keys.
- * UPD 01.05.2026 (b): Default share_with_tenant=1 jetzt fuer admin UND superadmin
- * UPD 01.05.2026: SuperAdmin legt Keys mit share_with_tenant=1 als Default an
- * UPD 27.04.2026: + auto_provisioned + bunnyProvision()
- * UPD 26.04.2026: + share_with_tenant Feld
+ * UPD 05.05.2026 (b): index() zeigt jetzt zusaetzlich SuperAdmin-Platform-Shares.
+ *                 Spiegelt das 3-stufige Fallback-Verhalten aus IntegrationKeyHelper:
+ *                 1) eigene 2) Owner-Communities (selber owner_user_id)
+ *                 3) Platform (SuperAdmin-shared). So sieht der Admin, welche Keys
+ *                 fuer seine Community technisch verfuegbar sind — egal ob aus
+ *                 eigener Tenant-Hierarchie oder Plattform-Default.
+ * UPD 05.05.2026: + index() listet Owner-shared Integrationen anderer Communities.
+ * UPD 03.05.2026: + runProviderTest verbessert.
+ * UPD 01.05.2026: Default share_with_tenant=1 fuer admin + superadmin.
+ * UPD 27.04.2026: + auto_provisioned + bunnyProvision().
+ * UPD 26.04.2026: + share_with_tenant Feld.
  */
 
 namespace Glulando\Controllers;
@@ -35,7 +31,7 @@ class ApiIntegrationController
     }
 
     /**
-     * UPD 05.05.2026: Eigene + Owner-shared Integrations anderer Communities.
+     * UPD 05.05.2026 (b): Eigene + Owner-shared + Platform-shared.
      */
     public function index(array $params = []): void
     {
@@ -50,9 +46,9 @@ class ApiIntegrationController
              WHERE wi.webapp_id = ? ORDER BY ap.sort_order, wi.added_at", [$webappId]);
 
         $result = array_map(fn($i) => $this->mapIntegration($i, false, null), $own);
-        $ownProviderIds = array_filter(array_map(fn($r) => $r['provider_id'], $result));
+        $seenProviderIds = array_filter(array_map(fn($r) => $r['provider_id'], $result));
 
-        // 2) Owner-shared Integrations anderer Communities desselben Owners
+        // 2) Owner-shared aus anderen Communities desselben owner_user_id
         if ($authUid > 0) {
             $shared = $this->db->query(
                 "SELECT wi.*, ap.slug, ap.name as provider_name, ap.category, ap.logo_emoji,
@@ -68,14 +64,42 @@ class ApiIntegrationController
                 [$webappId, $authUid]
             );
             foreach ($shared as $i) {
-                // Kein Duplikat anzeigen — eigene Configuration hat Vorrang
-                if ($i->provider_id && in_array((int)$i->provider_id, $ownProviderIds, true)) continue;
+                if ($i->provider_id && in_array((int)$i->provider_id, $seenProviderIds, true)) continue;
                 $result[] = $this->mapIntegration($i, true, [
                     'webapp_id' => (int)$i->src_webapp_id,
                     'name'      => $i->src_name,
                     'subdomain' => $i->src_subdomain,
+                    'source'    => 'owner',
                 ]);
+                if ($i->provider_id) $seenProviderIds[] = (int)$i->provider_id;
             }
+        }
+
+        // 3) Platform-shared (SuperAdmin-Owned + share_with_tenant=1) — fuer alle sichtbar
+        $platform = $this->db->query(
+            "SELECT wi.*, ap.slug, ap.name as provider_name, ap.category, ap.logo_emoji,
+                    ap.website_url, ap.docs_url, w_src.name as src_name, w_src.id as src_webapp_id,
+                    w_src.subdomain as src_subdomain
+             FROM webapp_api_integrations wi
+             JOIN api_providers ap ON ap.id = wi.provider_id
+             JOIN webapps w_src ON w_src.id = wi.webapp_id
+             JOIN tenants t ON t.id = w_src.tenant_id
+             JOIN users u ON u.id = t.owner_user_id
+             WHERE wi.share_with_tenant = 1 AND wi.active = 1 AND w_src.status = 'active'
+               AND wi.webapp_id != ?
+               AND u.role = 'superadmin'
+             ORDER BY ap.sort_order, wi.added_at",
+            [$webappId]
+        );
+        foreach ($platform as $i) {
+            if ($i->provider_id && in_array((int)$i->provider_id, $seenProviderIds, true)) continue;
+            $result[] = $this->mapIntegration($i, true, [
+                'webapp_id' => (int)$i->src_webapp_id,
+                'name'      => $i->src_name,
+                'subdomain' => $i->src_subdomain,
+                'source'    => 'platform',
+            ]);
+            if ($i->provider_id) $seenProviderIds[] = (int)$i->provider_id;
         }
 
         Response::success(['integrations' => $result]);
@@ -236,10 +260,7 @@ class ApiIntegrationController
         try {
             switch ($slug) {
                 case 'gemini':
-                    return $this->doCurl(
-                        "https://generativelanguage.googleapis.com/v1beta/models?key=" . urlencode($apiKey),
-                        [], null, 'Gemini'
-                    );
+                    return $this->doCurl("https://generativelanguage.googleapis.com/v1beta/models?key=" . urlencode($apiKey), [], null, 'Gemini');
                 case 'openai':
                     return $this->doCurl('https://api.openai.com/v1/models', ['Authorization: Bearer ' . $apiKey], null, 'OpenAI');
                 case 'anthropic':
