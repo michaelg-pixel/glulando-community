@@ -1,15 +1,12 @@
 /**
- * glulando — Admin Home Addon-Community Banner v3
+ * glulando — Admin Home Addon-Community Banner v4
+ * v4 05.05.2026: Kein Confirm-Dialog nach Anlegen. Stattdessen Liste
+ *      auf /admin/home neu laden via window.__ahcReload (admin-home-
+ *      communities.js). Neue Community erscheint direkt in der \u00dcbersicht.
+ *      Toast als Feedback, kein "Wechseln zu Subdomain"-Prompt mehr.
  * v3 05.05.2026: Bei unlimited:true (SuperAdmin) → Banner NICHT zeigen.
- *      Verhindert "Du hast 999 freie Slots" Banner fuer Plattform-Owner.
- *      Bridge bleibt aktiv (window.glAddonBanner) damit der +Button
- *      noch openCreate() aufrufen kann.
- * v2: + window.glAddonBanner-Bridge (openCreate, fetchQuota, getQuota)
+ * v2: + window.glAddonBanner-Bridge.
  * v1: Initial.
- *
- * Endpoints:
- *   GET  /api/v1/admin/community/additional/quota
- *   POST /api/v1/admin/community/additional
  */
 (function () {
     if (window.__gl_addon_banner_v2) return; window.__gl_addon_banner_v2 = true;
@@ -44,7 +41,6 @@
         const isUnlimited = lastQuota && lastQuota.unlimited === true;
         const host = document.getElementById(BANNER_ID);
 
-        // v3: SuperAdmin (unlimited) → Banner nicht zeigen
         if (available <= 0 || isUnlimited) {
             if (host) host.remove();
             document.body.style.paddingTop = '';
@@ -134,7 +130,7 @@
                     <div class="text-xs text-muted" style="margin-top:4px;">3\u201332 Zeichen, nur a\u2013z, 0\u20139 und Bindestrich</div>
                 </div>
                 <div style="font-size:11px;color:var(--text-muted);background:#eff6ff;border:1px solid #bfdbfe;padding:8px 10px;border-radius:6px;line-height:1.5">
-                    \u2728 KI-Experten werden im Hintergrund erstellt (~1 Min). Du kannst die Community sofort betreten.
+                    \u2728 KI-Experten werden im Hintergrund erstellt (~1 Min). Die Community erscheint sofort in deiner \u00dcbersicht.
                 </div>
             </div>
             <div class="modal-footer">
@@ -175,14 +171,20 @@
             try {
                 const res = await API.post('/admin/community/additional', { name, subdomain: sub });
                 if (res && res.tenant_id) {
-                    if (window.Toast) Toast.success(`Community "${name}" angelegt! KI-Experten werden im Hintergrund erstellt.`);
+                    if (window.Toast) Toast.success(`Community "${name}" angelegt!`);
                     close();
                     await fetchQuota();
-                    setTimeout(() => {
-                        if (confirm(`Community "${name}" wurde angelegt!\n\nM\u00f6chtest du jetzt direkt dorthin wechseln?\n(${res.subdomain}.glulando.de)`)) {
-                            window.open(res.login_url || `https://${res.subdomain}.glulando.de/`, '_blank');
+                    /* v4: Liste in der \u00dcbersicht neu laden, KEIN Confirm-Dialog mehr.
+                       Mehrere Versuche, da Liste evtl. asynchron mounted ist. */
+                    var tryReload = function(attempt){
+                        if (typeof window.__ahcReload === 'function') {
+                            window.__ahcReload();
+                            return true;
                         }
-                    }, 200);
+                        if (attempt < 5) setTimeout(function(){ tryReload(attempt + 1); }, 300);
+                        return false;
+                    };
+                    tryReload(0);
                 } else {
                     btn.disabled = false; btn.textContent = 'Community anlegen';
                 }
@@ -230,5 +232,5 @@
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
     else boot();
 
-    console.log('[gl-addon-banner v3] Loaded');
+    console.log('[gl-addon-banner v4] Loaded');
 })();
