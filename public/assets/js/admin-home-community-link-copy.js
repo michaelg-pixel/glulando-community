@@ -1,10 +1,13 @@
 /**
- * glulando — Admin Home Community Subdomain-Link & Copy v1.1
+ * glulando — Admin Home Community Subdomain-Link & Copy v1.2
+ * v1.2 (20260505): URL zeigt jetzt direkt auf /register (Member-Registrierung).
+ *                  Beim Teilen des Links landen User sofort auf der Anmelde-
+ *                  seite, nicht auf dem Login-Formular.
  * v1.1: Bugfixes — API-Retry-Backoff, H.esc fuer sub, Doppelaufruf weg, aria-label
  * v1.0: Initial
  *
  * Zeigt pro Community einen kopierbaren Subdomain-Link an.
- * URL-Format: https://{subdomain}.glulando.de  (Member-Login/Registrierung)
+ * URL-Format: https://{subdomain}.glulando.de/register  (direkt zur Member-Registrierung)
  * Targets:
  *   - Sidebar-Liste (#ask-com-list .ask-com)
  *   - Mobile Bottom-Sheet (#ahcm-sheet .ahcm-item)
@@ -13,6 +16,7 @@
 'use strict';
 
 var BASE = '.glulando.de';
+var REG_PATH = '/register';
 var _cache = {};       // webapp_id -> subdomain
 var _loading = false;
 var _loaded = false;
@@ -50,7 +54,7 @@ function loadCache(cb){
     });
 }
 
-function urlOf(sub){ return 'https://' + sub + BASE; }
+function urlOf(sub){ return 'https://' + sub + BASE + REG_PATH; }
 
 function copyText(text){
     if (navigator.clipboard && navigator.clipboard.writeText){
@@ -84,7 +88,7 @@ function buildRow(sub){
     row.innerHTML =
         '<span style="opacity:.65;flex-shrink:0;font-size:11px">\uD83D\uDD17</span>' +
         '<span class="ahcl-url" style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#6366f1;font-weight:600">' +
-        safeSub + BASE + '</span>' +
+        safeSub + BASE + REG_PATH + '</span>' +
         '<button type="button" class="ahcl-btn" aria-label="Community-Link kopieren" style="padding:5px 11px;border-radius:6px;border:none;background:#6366f1;color:#fff;font-size:11px;font-weight:600;cursor:pointer;flex-shrink:0;-webkit-tap-highlight-color:transparent;line-height:1">Kopieren</button>';
     row.addEventListener('click', function(e){ e.stopPropagation(); });
     var btn = row.querySelector('.ahcl-btn');
