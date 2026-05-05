@@ -1,6 +1,11 @@
 <?php
 /**
- * TutorialVideoController v2.2
+ * TutorialVideoController v2.3
+ * v2.3: + $MEMBER_PAGES Whitelist (aktuell: /dashboard) — Member duerfen
+ *       NUR Tutorial-Videos fuer explizit freigegebene Member-Seiten abrufen,
+ *       Admin-Tutorials bleiben Admin/SuperAdmin vorbehalten.
+ *       upsert() + index() akzeptieren jetzt auch Member-Pages, sodass der
+ *       SuperAdmin im Dropdown ein Video pro /dashboard hinterlegen kann.
  * v2.2: + Welcome-Popup-Eintrag in $ADMIN_PAGES (page_key='welcome_popup'),
  *       damit der SuperAdmin im Dropdown ein Video fuer das einmalige
  *       Welcome-Modal beim ersten Admin-Login hinterlegen kann.
@@ -10,7 +15,6 @@
  * v2.0: + uploadToBunny() - direkter Datei-Upload zu Platform-Bunny (webapp_id=1)
  *       + erweiterte $ADMIN_PAGES Liste (~45 Seiten)
  * SuperAdmin kann pro Admin-Seite ein Tutorial-Video (Vimeo/Bunny) hinterlegen.
- * Admins sehen das Video als ausklappbares Banner - Members sehen es NICHT.
  */
 namespace Glulando\Controllers;
 
@@ -29,6 +33,12 @@ class TutorialVideoController
     private static array $PATH_ALIASES = [
         '/admin'      => '/admin/home',
         '/admin/home' => '/admin',
+    ];
+
+    // v2.3: Member-Pages-Whitelist. Member duerfen NUR diese Pages abrufen.
+    // Hier bewusst klein gehalten — nur Pages mit echtem Tutorial-Bedarf.
+    private static array $MEMBER_PAGES = [
+        '/dashboard' => 'Mitglieder Dashboard',
     ];
 
     // Alle definierten Admin-Seiten (fuer Dropdown im SuperAdmin-UI)
@@ -95,6 +105,12 @@ class TutorialVideoController
         '/admin/help-center'     => 'Hilfe-Center',
     ];
 
+    // Kombinierte Liste fuer SuperAdmin-Validierung & Dropdown
+    private static function allPages(): array
+    {
+        return self::$ADMIN_PAGES + self::$MEMBER_PAGES;
+    }
+
     // --- SuperAdmin: alle Videos + Seiten-Katalog ----------------------------
     public function index(): void
     {
@@ -107,7 +123,7 @@ class TutorialVideoController
         foreach ($rows as $r) $byPage[$r->page_key] = $r;
 
         $pages = [];
-        foreach (self::$ADMIN_PAGES as $key => $label) {
+        foreach (self::allPages() as $key => $label) {
             $v = $byPage[$key] ?? null;
             $pages[] = [
                 'page_key'   => $key,
@@ -190,7 +206,9 @@ class TutorialVideoController
         $description = trim($data['description'] ?? '');
         $isActive    = isset($data['is_active']) ? (int)(bool)$data['is_active'] : 1;
 
-        if (!$pageKey || !isset(self::$ADMIN_PAGES[$pageKey])) {
+        // v2.3: Akzeptiere sowohl ADMIN_PAGES als auch MEMBER_PAGES
+        $allPages = self::allPages();
+        if (!$pageKey || !isset($allPages[$pageKey])) {
             Response::error('Ungueltige Seite', 400); return;
         }
         if (!in_array($videoType, ['vimeo', 'bunny'], true)) {
@@ -224,7 +242,7 @@ class TutorialVideoController
                 "INSERT INTO superadmin_tutorial_videos
                  (page_key, page_label, video_type, video_url, video_id, title, description, is_active)
                  VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                [$pageKey, self::$ADMIN_PAGES[$pageKey], $videoType, $videoUrl, $videoId,
+                [$pageKey, $allPages[$pageKey], $videoType, $videoUrl, $videoId,
                  $title ?: null, $description ?: null, $isActive]
             );
             $id = (int)$db->lastInsertId();
@@ -255,16 +273,29 @@ class TutorialVideoController
         Response::success(['message' => 'Status geaendert']);
     }
 
-    // --- Admin+SuperAdmin: Video fuer aktuelle Seite laden -------------------
-    // v2.1: Alias-Fallback. Wenn /admin angefragt aber nur /admin/home konfiguriert
-    // ist (oder umgekehrt), wird das Video trotzdem zurueckgegeben.
+    // --- Auth-User: Video fuer aktuelle Seite laden --------------------------
+    // v2.3: Member duerfen jetzt ebenfalls — aber NUR fuer Pages aus
+    //       $MEMBER_PAGES (aktuell /dashboard). Admin-Tutorials bleiben
+    //       Admins/SuperAdmins vorbehalten (z.B. /admin/legal).
+    // v2.1: Alias-Fallback. Wenn /admin angefragt aber nur /admin/home
+    //       konfiguriert ist (oder umgekehrt), wird das Video trotzdem zurueckgegeben.
     public function getForPage(): void
     {
         $pageKey = trim($_GET['page'] ?? '');
         if (!$pageKey) { Response::success(['video' => null]); return; }
 
         $authUser = $GLOBALS['auth_user'] ?? null;
-        if (!$authUser || !in_array($authUser->role, ['admin', 'superadmin'], true)) {
+        if (!$authUser) { Response::success(['video' => null]); return; }
+
+        $role = $authUser->role ?? null;
+        $isAdmin  = in_array($role, ['admin', 'superadmin'], true);
+        $isMember = $role === 'member';
+
+        // Member duerfen ausschliesslich Member-Whitelist-Pages abrufen
+        if ($isMember && !isset(self::$MEMBER_PAGES[$pageKey])) {
+            Response::success(['video' => null]); return;
+        }
+        if (!$isAdmin && !$isMember) {
             Response::success(['video' => null]); return;
         }
 
