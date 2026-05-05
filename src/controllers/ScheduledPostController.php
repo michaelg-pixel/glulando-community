@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando.de — Scheduled Post Controller v3.0
+ * glulando.de — Scheduled Post Controller v3.0.1
+ * v3.0.1: Bugfix sanitizeCountdown — Past-Check entfernt. Bei aktivem CTA-Expires kann
+ *          target in Vergangenheit sein (CTA-Phase). Cron-Job archiviert automatisch.
  * v3.0: + Countdown-Felder (countdown_target, countdown_label, countdown_emoji, countdown_cta_expires)
  *        Direkt im Calendar-Modal setzbar. Bei Recurrence nur auf Parent (Datum ist einmalig).
  *        Beim Publish wandern Werte in posts.metadata.countdown_* — Renderer (community-countdown-post.js) liest sie.
@@ -148,13 +150,14 @@ class ScheduledPostController
         return [$url, $text, $style];
     }
 
-    /* v3.0: Countdown-Sanitizer. Returns [target, label, emoji, cta_expires] or [null,null,null,null]. */
+    /* v3.0.1: Past-Check entfernt — bei aktivem cta_expires kann target in Vergangenheit sein.
+                Cron-Job (archive-countdown-runner) archiviert automatisch nach 24h+ Ablauf. */
     private function sanitizeCountdown(array $input): array
     {
         $target = trim((string)($input['countdown_target'] ?? ''));
         if ($target === '') return [null, null, null, null];
         $tts = strtotime($target);
-        if (!$tts || $tts < time() - 60) return [null, null, null, null];
+        if (!$tts) return [null, null, null, null];
         $label = mb_substr(trim((string)($input['countdown_label'] ?? 'Launch Countdown')), 0, 60);
         $emoji = mb_substr(trim((string)($input['countdown_emoji'] ?? "\xF0\x9F\x9A\x80")), 0, 8);
         $ctaExp = trim((string)($input['countdown_cta_expires'] ?? ''));
