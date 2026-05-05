@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Cron: Hourly v1.9
+ * glulando.de — Cron: Hourly v2.0
+ * v2.0: + Archive-Countdown-Runner (Posts 24h nach CTA-Ablauf archivieren)
  * v1.9: + Space Auto-Post (KI-Posts in Spaces inkl. Paid-Spaces)
  * v1.8: + LaunchMailEngine (KI-personalisierte Launch-Mails)
  * v1.7: + Cross-Community Discovery Emails
@@ -51,3 +52,7 @@ runLaunchMailEngine();
 // v1.9: Space Auto-Post (KI-Posts in Spaces inkl. Paid-Spaces)
 require_once __DIR__ . '/../src/cron/space-autopost-runner.php';
 runSpaceAutoPost();
+
+// v2.0: Archive Countdown-Posts (24h nach CTA-Ablauf)
+require_once __DIR__ . '/../src/cron/archive-countdown-runner.php';
+runArchiveCountdown();
