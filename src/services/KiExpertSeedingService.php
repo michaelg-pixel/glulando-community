@@ -1,25 +1,19 @@
 <?php
 /**
- * glulando.de - KiExpertSeedingService v1.3 (LITE)
+ * glulando.de - KiExpertSeedingService v1.4 (LITE)
+ * v1.4 05.05.2026: BUGFIX Doppel-Seeding. Bei Onboarding-Doppel-Submit oder
+ *       gleichzeitigem register_shutdown_function-Trigger wurden teilweise
+ *       17 Experten erstellt (8 + 9). Fix: Atomarer Lock via
+ *       INSERT IGNORE INTO feature_flags(experts_seeded) am Anfang. Wenn
+ *       affectedRows==0, ist Lock bereits gesetzt -> zweiter Aufruf bricht ab.
+ *       Unique Index (webapp_id, feature) garantiert Atomicity selbst bei
+ *       Race Conditions zwischen parallelen Requests.
  * v1.3 04.05.2026: Defense-in-Depth - SOURCE-SCHUTZ.
  *       seedFromNiche() und lockPlatformFallback() weigern sich, fuer
- *       webapp_id <= 1 (SuperAdmin) zu arbeiten. Verhindert dass durch
- *       fehlerhaften Aufruf 10 KI-Experten in die Plattform-Webapp
- *       seeded werden ODER der Block-Flag fuer SuperAdmin gesetzt wird
- *       (was Branding-Auto-Gen / Onboarding fuer alle neuen Tenants
- *       lahmlegen wuerde, weil deren AI-Calls ueber webapp_id=1 laufen).
- * v1.2 02.05.2026: BUGFIX feature_flags.source ENUM. Erlaubte Werte sind nur
- *       default/manual/digistore/lifetime/superadmin/plan_purchase.
- *       'onboarding_seeded' war ungueltig -> strict mode haette das Insert
- *       blockiert -> Plattform-Fallback waere nie geblockt worden.
- *       Fix: source = 'superadmin' (System-gesteuert ueber SuperAdmin-Logik).
+ *       webapp_id <= 1 (SuperAdmin) zu arbeiten.
+ * v1.2 02.05.2026: BUGFIX feature_flags.source ENUM. source = 'superadmin'.
  * v1.1: + Hard-Disable Plattform-Fallback nach erfolgreichem Seeding.
- *       Setzt feature_flags.platform_ai_fallback_blocked=1, sodass der Tenant
- *       nach Onboarding den SuperAdmin-Key NICHT mehr nutzen kann.
  * v1.0: Einmaliges Seeding von 10 KI-Experten beim Admin-Signup.
- *       AI-Call laeuft ueber PLATFORM-Key (webapp_id=1, SuperAdmin) -
- *       der Tenant hat zu diesem Zeitpunkt noch keinen eigenen Key hinterlegt.
- *       Inserts gehen in fake_community_members des NEUEN Tenant-Webapps.
  */
 
 namespace Glulando\Services;
@@ -36,13 +30,7 @@ class KiExpertSeedingService
     /**
      * Seedet bis zu 10 KI-Experten in fake_community_members des frisch erstellten Tenants.
      * AI-Call ueber Plattform-Key (webapp_id=1).
-     * Bei mind. 1 erfolgreichem Insert wird Plattform-Fallback fuer Tenant blockiert.
-     *
-     * v1.3: REFUSE wenn webapp_id <= 1 (SuperAdmin selbst). Diese Methode darf
-     *       NIEMALS in die SuperAdmin-Webapp seeden, da
-     *       a) die Plattform-Webapp keine fake_community_members braucht
-     *       b) lockPlatformFallback() den SuperAdmin-Key fuer alle anderen
-     *          Tenants im Onboarding lahmlegen wuerde.
+     * v1.4: Atomarer Lock via feature_flags(experts_seeded) gegen Doppel-Seeding.
      *
      * @return array{created:int,requested:int,errors:array}
      */
@@ -63,6 +51,27 @@ class KiExpertSeedingService
         }
 
         $db = Database::getInstance();
+
+        // v1.4: ATOMARER LOCK gegen Doppel-Seeding.
+        // Unique Index (webapp_id, feature) garantiert dass nur EIN Aufruf affectedRows=1 bekommt.
+        // Alle Folge-Aufrufe (Doppel-Submit, parallele shutdown_functions, Page-Reload waehrend Onboarding)
+        // bekommen affectedRows=0 und brechen sofort ab.
+        try {
+            $locked = $db->execute(
+                "INSERT IGNORE INTO feature_flags (webapp_id, feature, enabled, source, activated_at)
+                 VALUES (?, 'experts_seeded', 1, 'superadmin', NOW())",
+                [$newWebappId]
+            );
+            if ($locked === 0) {
+                error_log("[ExpertSeeding] LOCKED wid={$newWebappId} reason=already_seeded");
+                return ['created' => 0, 'requested' => 0, 'errors' => ['already_seeded']];
+            }
+        } catch (\Throwable $e) {
+            error_log("[ExpertSeeding] lock_insert_fail wid={$newWebappId}: " . $e->getMessage());
+            return ['created' => 0, 'requested' => 0, 'errors' => ['lock_failed']];
+        }
+
+        // Belt-and-suspenders: Falls Lock-Eintrag fehlt (manuell geloescht?), zusaetzlich Bestand pruefen.
         $existing = $db->queryOne(
             "SELECT COUNT(*) AS cnt FROM fake_community_members WHERE webapp_id = ? AND specialty IS NOT NULL",
             [$newWebappId]
@@ -75,6 +84,11 @@ class KiExpertSeedingService
         $experts = self::generateExpertsConfig($niche, $tone, $communityName, $freeSlots);
         if (!$experts) {
             error_log("[ExpertSeeding] ai_failed wid={$newWebappId} niche={$niche}");
+            // v1.4: Lock auf enabled=0 zuruecksetzen damit Retry moeglich ist
+            $db->execute(
+                "UPDATE feature_flags SET enabled = 0 WHERE webapp_id = ? AND feature = 'experts_seeded'",
+                [$newWebappId]
+            );
             return ['created' => 0, 'requested' => 0, 'errors' => ['ai_failed']];
         }
 
@@ -97,6 +111,12 @@ class KiExpertSeedingService
             } catch (\Throwable $e) {
                 error_log("[ExpertSeeding] lock_fail wid={$newWebappId}: " . $e->getMessage());
             }
+        } else {
+            // Kein Insert geklappt -> Lock zuruecksetzen fuer Retry
+            $db->execute(
+                "UPDATE feature_flags SET enabled = 0 WHERE webapp_id = ? AND feature = 'experts_seeded'",
+                [$newWebappId]
+            );
         }
 
         error_log("[ExpertSeeding] done wid={$newWebappId} created={$created}/" . count($experts) . " niche={$niche}");
@@ -104,11 +124,9 @@ class KiExpertSeedingService
     }
 
     /**
-     * v1.2: BUGFIX source-ENUM. Erlaubte Werte: default,manual,digistore,
-     *       lifetime,superadmin,plan_purchase. Wir nutzen 'superadmin', da
-     *       der Block ueber SuperAdmin-Plattform-Logik gesetzt wird.
-     * v1.3: REFUSE Block-Flag fuer webapp_id <= 1 - SuperAdmin darf nie
-     *       seinen eigenen Plattform-Fallback blockieren.
+     * v1.2: source-ENUM. Erlaubte Werte: default,manual,digistore,
+     *       lifetime,superadmin,plan_purchase. Wir nutzen 'superadmin'.
+     * v1.3: REFUSE Block-Flag fuer webapp_id <= 1.
      */
     private static function lockPlatformFallback(Database $db, int $webappId): void
     {
