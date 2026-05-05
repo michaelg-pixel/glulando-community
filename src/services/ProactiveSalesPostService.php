@@ -1,11 +1,12 @@
 <?php
 /**
- * glulando.de — Proactive Sales Post Service v1.2
- * v1.2: + FORMAT-Regeln im Prompt (Hook + Absaetze + CTA) — bessere Lesbarkeit
- * v1.1: Bugfix — cp.last_watched_at existiert nicht, nutze cp.updated_at
- * v1.0: KI erkennt Muster → eigenstaendige Coach-Posts
- *
- * Wird vom hourly Cron aufgerufen. Max 1 proaktiver Post pro Tag pro WebApp.
+ * glulando.de — Proactive Sales Post Service v1.3
+ * v1.3: Filter — nur Kurse mit generation_status='ready' UND echtem Titel
+ *       werden empfohlen. Verhindert Halluzinationen ueber leere Platzhalter-
+ *       Kurse wie "Unbenanntes Dokument" / "Untitled".
+ * v1.2: + FORMAT-Regeln im Prompt (Hook + Absaetze + CTA)
+ * v1.1: Bugfix cp.last_watched_at -> cp.updated_at
+ * v1.0: KI erkennt Muster -> eigenstaendige Coach-Posts
  */
 
 namespace Glulando\Services;
@@ -16,6 +17,16 @@ class ProactiveSalesPostService
 {
     private Database $db;
     private AiService $ai;
+
+    /** Filter-Snippet: nur Kurse mit echtem Inhalt sollen empfohlen werden. */
+    private const COURSE_VALID_SQL = "
+        c.generation_status = 'ready'
+        AND c.title IS NOT NULL
+        AND TRIM(c.title) <> ''
+        AND c.title NOT LIKE 'Unbenannt%'
+        AND c.title NOT LIKE 'Untitled%'
+        AND c.title NOT LIKE 'Neuer Kurs%'
+    ";
 
     public function __construct()
     {
@@ -59,16 +70,15 @@ class ProactiveSalesPostService
 
     private function detectPattern(int $wid): ?array
     {
-        // Pattern 1: Haeufiges Thema in letzten 3 Tagen
-        $topicCluster = $this->db->query(
-            "SELECT c.course_id, COUNT(*) as cnt, co.title as course_title
-             FROM course_interest_signals c
-             JOIN courses co ON co.id = c.course_id
-             WHERE c.webapp_id = ? AND c.created_at > DATE_SUB(NOW(), INTERVAL 3 DAY)
-               AND c.signal_type = 'detected'
-             GROUP BY c.course_id ORDER BY cnt DESC LIMIT 1",
-            [$wid]
-        );
+        // Pattern 1: Haeufiges Thema in letzten 3 Tagen — nur fuer ready-Kurse
+        $sql = "SELECT c.course_id, COUNT(*) as cnt, co.title as course_title
+                FROM course_interest_signals c
+                JOIN courses co ON co.id = c.course_id
+                WHERE c.webapp_id = ? AND c.created_at > DATE_SUB(NOW(), INTERVAL 3 DAY)
+                  AND c.signal_type = 'detected'
+                  AND " . str_replace('c.', 'co.', self::COURSE_VALID_SQL) . "
+                GROUP BY c.course_id ORDER BY cnt DESC LIMIT 1";
+        $topicCluster = $this->db->query($sql, [$wid]);
         if (!empty($topicCluster) && (int)$topicCluster[0]->cnt >= 3) {
             return [
                 'type' => 'topic_cluster',
@@ -79,16 +89,15 @@ class ProactiveSalesPostService
             ];
         }
 
-        // Pattern 2: Kurs ohne Enrollments
-        $emptyCourse = $this->db->queryOne(
-            "SELECT c.id, c.title, c.description, c.price
-             FROM courses c
-             WHERE c.webapp_id = ? AND c.status = 'published'
-               AND (SELECT COUNT(*) FROM course_enrollments ce WHERE ce.course_id = c.id) = 0
-               AND c.created_at < DATE_SUB(NOW(), INTERVAL 3 DAY)
-             ORDER BY c.created_at DESC LIMIT 1",
-            [$wid]
-        );
+        // Pattern 2: Kurs ohne Enrollments — nur ready-Kurse mit echtem Titel
+        $sql2 = "SELECT c.id, c.title, c.description, c.price
+                 FROM courses c
+                 WHERE c.webapp_id = ? AND c.status = 'published'
+                   AND " . self::COURSE_VALID_SQL . "
+                   AND (SELECT COUNT(*) FROM course_enrollments ce WHERE ce.course_id = c.id) = 0
+                   AND c.created_at < DATE_SUB(NOW(), INTERVAL 3 DAY)
+                 ORDER BY c.created_at DESC LIMIT 1";
+        $emptyCourse = $this->db->queryOne($sql2, [$wid]);
         if ($emptyCourse) {
             return [
                 'type' => 'empty_course',
@@ -98,17 +107,16 @@ class ProactiveSalesPostService
             ];
         }
 
-        // Pattern 3: Members stecken fest (nutze updated_at statt last_watched_at)
-        $stuckMembers = $this->db->queryOne(
-            "SELECT cp.course_id, co.title, COUNT(DISTINCT cp.user_id) as stuck_count
-             FROM course_progress cp
-             JOIN courses co ON co.id = cp.course_id
-             WHERE co.webapp_id = ? AND cp.completed = 0
-               AND cp.updated_at < DATE_SUB(NOW(), INTERVAL 5 DAY)
-               AND cp.progress_percent BETWEEN 20 AND 80
-             GROUP BY cp.course_id ORDER BY stuck_count DESC LIMIT 1",
-            [$wid]
-        );
+        // Pattern 3: Members stecken fest — nur ready-Kurse
+        $sql3 = "SELECT cp.course_id, co.title, COUNT(DISTINCT cp.user_id) as stuck_count
+                 FROM course_progress cp
+                 JOIN courses co ON co.id = cp.course_id
+                 WHERE co.webapp_id = ? AND cp.completed = 0
+                   AND cp.updated_at < DATE_SUB(NOW(), INTERVAL 5 DAY)
+                   AND cp.progress_percent BETWEEN 20 AND 80
+                   AND " . str_replace('c.', 'co.', self::COURSE_VALID_SQL) . "
+                 GROUP BY cp.course_id ORDER BY stuck_count DESC LIMIT 1";
+        $stuckMembers = $this->db->queryOne($sql3, [$wid]);
         if ($stuckMembers && (int)$stuckMembers->stuck_count >= 3) {
             return [
                 'type' => 'stuck_members',
@@ -132,6 +140,19 @@ class ProactiveSalesPostService
             [$courseId, $wid]
         );
         if (!$course) return false;
+
+        // v1.3: Defensive Validierung — Course-Status koennte sich seit detectPattern geaendert haben
+        $title = trim((string)($course->title ?? ''));
+        if (
+            ($course->generation_status ?? '') !== 'ready'
+            || $title === ''
+            || stripos($title, 'unbenannt') === 0
+            || stripos($title, 'untitled') === 0
+            || stripos($title, 'neuer kurs') === 0
+        ) {
+            error_log("ProactiveSalesPost: Skipping course #{$courseId} — invalid title or not ready");
+            return false;
+        }
 
         $admin = $this->db->queryOne(
             "SELECT u.id, u.first_name, u.name, w.bubble_coach_name, w.subdomain
