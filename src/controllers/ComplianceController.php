@@ -1,21 +1,20 @@
 <?php
 /**
- * glulando.de — Compliance Controller v1.6
- * v1.6 05.05.2026:
- *  - FIX BUG in effectiveLegalWebappId: Lookup ueber webapps→tenants statt
- *    `tenants WHERE id = webapp_id` (webapp_id !== tenant_id).
- *  - FIX BUG: Rueckgabe ist jetzt korrekt eine webapp_id (vorher tenant_id).
- *  - + Owner-Fallback: Wenn keine eigenen + keine Parent-Texte vorhanden,
- *    werden Rechtstexte aus anderen aktiven Webapps desselben Owners
- *    (owner_user_id) als Fallback gelesen. So wirken Texte einmalig
- *    erstellt fuer alle Communities desselben Admins.
- *  - Schreiben bleibt strikt auf eigene/Parent-Webapp (kein Cross-Owner-Write).
- *  - + inherited_from_webapp_id im Response, damit UI Banner zeigen kann.
- * v1.5: Legal-Vererbung primary↔additional Tenants (siehe v1.6 Bug-Fix)
- * v1.4: BUGFIX Router-Kompatibilitaet — array $params
- * v1.3: Multi-Tenant-Trennung der Legal-Seiten
- * v1.2: legalPage() checkt zuerst landing_pages
- * v1.1: + ai_disclosure als consent_type
+ * glulando.de — Compliance Controller v1.7
+ * v1.7 05.05.2026: Plattform-Default-Texte (webapp_id IS NULL) werden jetzt
+ *   in adminLegalPages() fuer ALLE Communities zurueckgegeben (nicht nur
+ *   webapp_id=1). Frontend zeigt sie als "Plattform-Standard"-Badge —
+ *   Admin kann sie als Vorlage nutzen und mit "Bearbeiten" eigene Version
+ *   fuer aktuelle Community anlegen. Loest: Communities ohne eigene Texte
+ *   sahen bisher gar nichts.
+ *   PUBLIC legalPage bleibt strikt — kein cross-tenant Plattform-Fallback
+ *   (sonst wuerde Glulando-Impressum als fremdes Tenant-Impressum erscheinen).
+ * v1.6: + Owner-Fallback + Bug-Fix effectiveLegalWebappId
+ * v1.5: Legal-Vererbung primary↔additional Tenants
+ * v1.4: Router-Kompatibilitaet array $params
+ * v1.3: Multi-Tenant-Trennung
+ * v1.2: legalPage() prueft landing_pages
+ * v1.1: + ai_disclosure consent_type
  */
 
 namespace Glulando\Controllers;
@@ -27,7 +26,7 @@ class ComplianceController
 {
     private Database $db;
 
-    /** v1.3: Plattform-Default-Fallback gilt nur fuer diese WebApp-ID (Haupt-glulando.de). */
+    /** v1.3: Plattform-Default-Fallback gilt fuer oeffentliche legalPage nur fuer diese WebApp-ID. */
     private const PLATFORM_WEBAPP_ID = 1;
 
     public function __construct()
@@ -35,11 +34,6 @@ class ComplianceController
         $this->db = Database::getInstance();
     }
 
-    /**
-     * v1.6 BUG-FIX: Korrekt ueber webapps→tenants lookup. Parent-Tenant-ID
-     * wird zur webapp_id der aeltesten aktiven Parent-Webapp konvertiert.
-     * Liefert die effektive WEBAPP-ID (nicht tenant_id) fuer Schreiboperationen.
-     */
     private function effectiveLegalWebappId(int $webappId): int
     {
         if ($webappId <= 0) return $webappId;
@@ -60,11 +54,6 @@ class ComplianceController
         return $parent ? (int)$parent->id : $webappId;
     }
 
-    /**
-     * v1.6: Owner-Fallback — andere aktive Webapps desselben Owners,
-     * die published Legal-Texte fuer den gegebenen page_type haben.
-     * Reihenfolge: aelteste zuerst (= "Master Webapp" des Owners).
-     */
     private function ownerFallbackWebappId(int $webappId, string $pageType): ?int
     {
         if ($webappId <= 0) return null;
@@ -85,7 +74,6 @@ class ComplianceController
         return $row ? (int)$row->webapp_id : null;
     }
 
-    /** v1.6: legalPage liest mit Vererbung: own → parent → owner-fallback → platform-default */
     public function legalPage(array $params): void
     {
         $type = (string)($params['type'] ?? '');
@@ -127,7 +115,7 @@ class ComplianceController
             }
         }
 
-        // Plattform-Default NUR fuer Haupt-WebApp glulando.de
+        // Plattform-Default NUR fuer Haupt-WebApp glulando.de (oeffentlich)
         if ($webappId === self::PLATFORM_WEBAPP_ID) {
             $result = $this->db->query(
                 "SELECT title, content, version, updated_at FROM legal_pages
@@ -181,8 +169,6 @@ class ComplianceController
         $allOk = !in_array('error', array_column($checks, 'status'));
         Response::success(['status' => $allOk ? 'healthy' : 'degraded', 'version' => '1.0.0', 'time' => date('c'), 'checks' => $checks]);
     }
-
-    // === MEMBER ===
 
     public function exportMyData(): void
     {
@@ -245,24 +231,22 @@ class ComplianceController
         Response::success(['message' => "Einwilligung '{$type}' wurde {$action}."]);
     }
 
-    // === ADMIN ===
-
     /**
-     * v1.6: Liefert eigene + ggf. Owner-vererbte Legal-Pages.
-     * webapp_pages = Liste aller Pages mit `inherited_from_webapp_id` (NULL = eigene).
-     * Frontend zeigt Banner: "Vererbt von [Community-Name]" — und Admin kann
-     * Texte explizit fuer aktuelle Community ueberschreiben.
+     * v1.7: Liefert eigene + Owner-vererbte + Plattform-Default-Pages.
+     * - own: legal_pages WHERE webapp_id = effective_webapp_id
+     * - inherited: legal_pages aus anderen Webapps des selben Owners (Owner-Fallback)
+     * - platform_pages: legal_pages WHERE webapp_id IS NULL (Vorlagen, fuer ALLE Communities)
+     * Frontend rendert eigene/inherited als "wp", Plattform-Default als "pf"
+     * mit Badge "Plattform-Standard".
      */
     public function adminLegalPages(): void
     {
         $webappId  = (int)($GLOBALS['webapp_id'] ?? 0);
         $effective = $this->effectiveLegalWebappId($webappId);
 
-        // Eigene Pages (auf effective_webapp_id = own oder Parent bei additional)
         $own = $this->db->query("SELECT *, NULL as inherited_from_webapp_id, NULL as inherited_from_name FROM legal_pages WHERE webapp_id = ? ORDER BY page_type", [$effective]);
         $ownTypes = array_column($own, 'page_type');
 
-        // v1.6: Owner-Fallback — fuer Typen die noch nicht eigen vorhanden sind
         $allTypes = ['impressum', 'datenschutz', 'agb', 'avv', 'widerrufsbelehrung'];
         $missingTypes = array_diff($allTypes, $ownTypes);
         $inherited = [];
@@ -281,9 +265,11 @@ class ComplianceController
             }
         }
 
-        $platformPages = ($webappId === self::PLATFORM_WEBAPP_ID)
-            ? $this->db->query("SELECT * FROM legal_pages WHERE webapp_id IS NULL ORDER BY page_type")
-            : [];
+        // v1.7: Plattform-Pages IMMER mitgeben — als Vorlage fuer Admins
+        // ohne eigene Texte. Frontend zeigt sie als "Plattform-Standard"-Badge.
+        $platformPages = $this->db->query(
+            "SELECT * FROM legal_pages WHERE webapp_id IS NULL AND published = TRUE ORDER BY page_type"
+        );
 
         Response::success([
             'webapp_pages' => array_merge($own, $inherited),
@@ -294,7 +280,6 @@ class ComplianceController
         ]);
     }
 
-    /** v1.5: Schreibt immer auf effective_webapp_id (= Parent bei additional) */
     public function adminSaveLegalPage(): void
     {
         $webappId  = (int)($GLOBALS['webapp_id'] ?? 0);
@@ -307,7 +292,6 @@ class ComplianceController
         Response::success(['message' => "Seite '{$type}' gespeichert.", 'effective_webapp_id' => $effective, 'shared_across_communities' => true]);
     }
 
-    /** v1.5: Publiziert auf effective_webapp_id (Parent bei additional) */
     public function adminPublishLegalPage(array $params): void
     {
         $id = (int)($params['id'] ?? 0);
@@ -334,8 +318,6 @@ class ComplianceController
         $stats = $this->db->query("SELECT COUNT(*) as total, SUM(CASE WHEN confirmed = TRUE THEN 1 ELSE 0 END) as confirmed, SUM(CASE WHEN confirmed = FALSE THEN 1 ELSE 0 END) as pending FROM email_opt_ins WHERE webapp_id = ?", [$webappId]);
         Response::success(['opt_ins' => $optIns, 'stats' => $stats[0] ?? null]);
     }
-
-    // === SUPERADMIN ===
 
     public function superadminDeletions(): void
     {
@@ -416,8 +398,6 @@ class ComplianceController
         $blockers = array_filter($checks, fn($c) => $c['status'] !== true);
         Response::success(['score' => $score, 'passed' => $passed, 'total' => $total, 'ready' => $score >= 80, 'blockers' => array_values($blockers), 'message' => $score === 100 ? 'Bereit!' : ($score >= 80 ? 'Fast bereit.' : 'Noch nicht bereit.')]);
     }
-
-    // === PRIVATE HELPERS ===
 
     private function logConsent(?int $userId, ?int $tenantId, string $type, string $version, string $action): void
     {
