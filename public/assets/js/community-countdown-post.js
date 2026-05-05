@@ -1,5 +1,6 @@
 /**
- * community-countdown-post.js v1.3
+ * community-countdown-post.js v1.4
+ * v1.4: + countdown_banner_color (green|blue|purple|red|orange|dark) für CTA-Banner-Gradient
  * v1.3: CTA button expires at countdown_cta_expires, shows expired_text after
  * v1.2: countdown disappears at zero, only CTA link remains
  */
@@ -7,6 +8,18 @@
 'use strict';
 
 var countdowns=null,timers=[];
+
+/* Banner-Farben (CTA-Banner nach Ablauf) */
+var BG={
+ green:  ['#059669','#10b981'],
+ blue:   ['#1d4ed8','#3b82f6'],
+ purple: ['#7c3aed','#a855f7'],
+ red:    ['#dc2626','#ef4444'],
+ orange: ['#ea580c','#f97316'],
+ dark:   ['#1e293b','#475569']
+};
+function gradient(c){var p=BG[c]||BG.green;return 'linear-gradient(135deg,'+p[0]+','+p[1]+')';}
+function ctaTextColor(c){var p=BG[c]||BG.green;return p[0];}
 
 async function loadCountdowns(){
  try{var res=await API.get('/community/countdown-posts');countdowns=res?.countdowns||[];}
@@ -53,6 +66,8 @@ function startTimer(widget,cd){
  var ctaUrl=cd.countdown_url||'';
  var ctaExpMs=cd.countdown_cta_expires?new Date(cd.countdown_cta_expires).getTime():0;
  var expText=cd.countdown_expired_text||'Dieses Angebot ist nicht mehr verf\u00fcgbar.';
+ var bannerBg=gradient(cd.countdown_banner_color);
+ var ctaTxt=ctaTextColor(cd.countdown_banner_color);
  var done=false;
 
  dateEl.textContent=new Date(cd.countdown_target).toLocaleDateString('de-DE',{day:'2-digit',month:'long',year:'numeric',hour:'2-digit',minute:'2-digit'})+' Uhr';
@@ -64,19 +79,17 @@ function startTimer(widget,cd){
 
   if(diff<=0){
    done=true;
-   /* CTA expired? */
    if(ctaExpMs&&now>ctaExpMs){
     widget.style.cssText='margin:10px 12px 6px;padding:16px;background:linear-gradient(135deg,#1e293b,#334155);border-radius:14px;text-align:center';
     inner.innerHTML='<div style="font-size:24px;margin-bottom:6px">\uD83D\uDD12</div><div style="font-size:14px;color:#94a3b8;font-weight:500">'+esc(expText)+'</div>';
    } else if(ctaUrl){
-    widget.style.cssText='margin:10px 12px 6px;padding:16px 20px;background:linear-gradient(135deg,#059669,#10b981);border-radius:14px;text-align:center';
+    widget.style.cssText='margin:10px 12px 6px;padding:16px 20px;background:'+bannerBg+';border-radius:14px;text-align:center';
     var ctaExpInfo=ctaExpMs?'<div style="font-size:11px;color:rgba(255,255,255,.7);margin-top:8px">\u23f0 Angebot endet '+new Date(ctaExpMs).toLocaleDateString('de-DE',{day:'2-digit',month:'long',hour:'2-digit',minute:'2-digit'})+' Uhr</div>':'';
     inner.innerHTML=
      '<div style="font-size:24px;margin-bottom:6px">\ud83c\udf89</div>'+
      '<div style="font-size:15px;font-weight:700;color:#fff;margin-bottom:12px">Es ist soweit!</div>'+
-     '<a href="'+esc(ctaUrl)+'" target="_blank" rel="noopener" style="display:inline-block;padding:12px 28px;background:#fff;color:#059669;border-radius:10px;text-decoration:none;font-weight:700;font-size:15px;box-shadow:0 4px 12px rgba(0,0,0,.15);transition:transform .15s" onmouseover="this.style.transform=\'scale(1.05)\'" onmouseout="this.style.transform=\'scale(1)\'">\ud83d\ude80 Jetzt sichern</a>'+
+     '<a href="'+esc(ctaUrl)+'" target="_blank" rel="noopener" style="display:inline-block;padding:12px 28px;background:#fff;color:'+ctaTxt+';border-radius:10px;text-decoration:none;font-weight:700;font-size:15px;box-shadow:0 4px 12px rgba(0,0,0,.15);transition:transform .15s" onmouseover="this.style.transform=\'scale(1.05)\'" onmouseout="this.style.transform=\'scale(1)\'">\ud83d\ude80 Jetzt sichern</a>'+
      ctaExpInfo;
-    /* Start CTA countdown check */
     if(ctaExpMs){
      var ctaIv=setInterval(function(){
       if(Date.now()>ctaExpMs){
@@ -88,7 +101,7 @@ function startTimer(widget,cd){
      timers.push(ctaIv);
     }
    } else {
-    widget.style.cssText='margin:10px 12px 6px;padding:16px;background:linear-gradient(135deg,#059669,#10b981);border-radius:14px;text-align:center';
+    widget.style.cssText='margin:10px 12px 6px;padding:16px;background:'+bannerBg+';border-radius:14px;text-align:center';
     inner.innerHTML='<div style="font-size:24px">\ud83c\udf89</div><div style="font-size:16px;font-weight:700;color:#fff;margin-top:6px">Es ist soweit!</div>';
    }
    return;
