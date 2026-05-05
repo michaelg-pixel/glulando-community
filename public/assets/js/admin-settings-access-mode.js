@@ -1,5 +1,10 @@
 /**
- * admin-settings-access-mode.js v1.0 (05.05.2026)
+ * admin-settings-access-mode.js v1.1 (05.05.2026)
+ *
+ * v1.1: - Stripe-Option entfernt (in Lite nicht konfigurierbar — Bug-Fix)
+ *       - DS24-Setup-Anleitung (3 Schritte) als Info-Box im Paid-Section
+ *       - Subdomain-spezifische IPN-URL automatisch eingeblendet
+ * v1.0: Erstversion mit Free/Paid + Stripe/DS24
  *
  * Zugangsmodell-Card auf /admin/settings (3. Card unter Allgemein + KI-Coach)
  * + dismissible Hinweis-Banner auf /admin/home wenn noch nicht konfiguriert.
@@ -9,7 +14,7 @@
  *   PATCH /api/v1/admin/plan/access
  *
  * DB: webapp_access_settings.member_paid_enabled / member_price_monthly /
- *     member_payment_provider / member_digistore_product_id / member_stripe_price_id
+ *     member_payment_provider / member_digistore_product_id
  *
  * Mobile-first. Verwendet vorhandene CSS-Variablen.
  */
@@ -31,8 +36,7 @@
         if (injected.settings) return;
         var area = document.getElementById('settings-area');
         if (!area) return;
-        // Warten bis Skeleton weg ist (lite-patch hat geladen)
-        if (area.querySelector('.skeleton')) return;
+        if (area.querySelector('.skeleton')) return; // warte bis lite-patch fertig
         if (document.getElementById(CARD_ID)) return;
         injected.settings = true;
 
@@ -64,41 +68,43 @@
 
         var isPaid = !!d.member_paid_enabled;
         var price = d.member_price_monthly != null ? String(d.member_price_monthly) : '';
-        var provider = d.member_payment_provider || 'digistore24';
         var dsId = d.member_digistore_product_id || '';
-        var stripeId = d.member_stripe_price_id || '';
+        var ipnUrl = location.origin + '/webhooks/digistore24';
 
         body.innerHTML =
             '<p style="margin:0 0 14px;font-size:13px;color:var(--text-muted,#64748b);line-height:1.5">' +
             'Lege fest, ob Mitglieder kostenlos beitreten oder vor dem Beitritt einen kostenpflichtigen Plan kaufen m\u00fcssen.' +
             '</p>' +
 
-            /* Mode-Switch — als 2 stapelbare Cards (mobile-first) */
+            /* Mode-Switch */
             '<div style="display:grid;gap:10px;margin-bottom:16px">' +
                 modeOption('free', '\uD83C\uDD93', 'Kostenlos', 'Mitglieder treten frei bei. Du verdienst \u00fcber DS24-Affiliate-Empfehlungen der KI-Experten.', !isPaid) +
-                modeOption('paid', '\uD83D\uDCB3', 'Kostenpflichtig', 'Mitglieder kaufen einen Plan via Stripe oder Digistore24, bevor sie Zugang erhalten.', isPaid) +
+                modeOption('paid', '\uD83D\uDCB3', 'Kostenpflichtig', 'Mitglieder kaufen \u00fcber Digistore24 vor dem Beitritt. Zugang wird automatisch nach Zahlungseingang aktiviert.', isPaid) +
             '</div>' +
 
             /* Paid-Detail-Felder */
             '<div id="acc-paid-fields" style="display:' + (isPaid ? 'block' : 'none') + ';' +
             'border-top:1px solid var(--border,#e2e8f0);padding-top:14px;margin-top:4px">' +
+
+                /* Setup-Anleitung */
+                '<div style="background:rgba(245,158,11,0.08);border:1px solid rgba(245,158,11,0.25);' +
+                'border-radius:10px;padding:12px 14px;margin-bottom:16px;font-size:12px;line-height:1.6;color:var(--text,#0f172a)">' +
+                    '<div style="font-weight:700;margin-bottom:6px">\uD83D\uDCDD So richtest du es ein:</div>' +
+                    '<ol style="margin:0;padding-left:18px">' +
+                        '<li>Erstelle ein Produkt in deinem <a href="https://www.digistore24.com/vendor/products" target="_blank" rel="noopener" style="font-weight:600">DS24-Vendor-Konto</a> mit dem Preis unten.</li>' +
+                        '<li>Trage als <b>IPN-URL</b> im DS24-Produkt ein: ' +
+                        '<code style="display:inline-block;margin-top:2px;padding:2px 6px;background:var(--bg-secondary,#f1f5f9);border-radius:4px;font-size:11px;word-break:break-all">' + H.esc(ipnUrl) + '</code> ' +
+                        '<button class="btn btn-ghost btn-sm acc-copy" data-url="' + H.esc(ipnUrl) + '" style="padding:0 6px;font-size:11px;vertical-align:middle">\uD83D\uDCCB</button></li>' +
+                        '<li>Kopiere die <b>Produkt-ID</b> aus DS24 in das Feld unten und speichere.</li>' +
+                    '</ol>' +
+                '</div>' +
+
                 '<div class="form-group"><label class="form-label" style="font-size:13px">Preis (\u20AC / Monat)</label>' +
                 '<input class="form-input" id="acc-price" type="number" min="0" step="0.01" placeholder="29.00" value="' + H.esc(price) + '"></div>' +
 
-                '<div class="form-group"><label class="form-label" style="font-size:13px">Zahlungsanbieter</label>' +
-                '<select class="form-input" id="acc-provider">' +
-                    '<option value="digistore24"' + (provider === 'digistore24' ? ' selected' : '') + '>Digistore24</option>' +
-                    '<option value="stripe"' + (provider === 'stripe' ? ' selected' : '') + '>Stripe</option>' +
-                '</select></div>' +
-
-                '<div class="form-group" id="acc-ds-wrap" style="display:' + (provider === 'digistore24' ? 'block' : 'none') + '">' +
-                '<label class="form-label" style="font-size:13px">Digistore24 Produkt-ID</label>' +
+                '<div class="form-group"><label class="form-label" style="font-size:13px">Digistore24 Produkt-ID</label>' +
                 '<input class="form-input" id="acc-ds-id" placeholder="z.B. 685858" value="' + H.esc(dsId) + '">' +
-                '<div style="font-size:11px;color:var(--text-muted,#64748b);margin-top:4px">Lege das Produkt in deinem DS24-Konto an und trage die ID ein.</div></div>' +
-
-                '<div class="form-group" id="acc-stripe-wrap" style="display:' + (provider === 'stripe' ? 'block' : 'none') + '">' +
-                '<label class="form-label" style="font-size:13px">Stripe Price-ID</label>' +
-                '<input class="form-input" id="acc-stripe-id" placeholder="price_..." value="' + H.esc(stripeId) + '"></div>' +
+                '<div style="font-size:11px;color:var(--text-muted,#64748b);margin-top:4px">Findest du in deinem DS24-Vendor-Dashboard unter dem angelegten Produkt.</div></div>' +
             '</div>' +
 
             '<button class="btn btn-primary" id="acc-save" style="width:100%;margin-top:6px">\uD83D\uDCBE Speichern</button>';
@@ -134,10 +140,11 @@
             });
         });
 
-        var prov = document.getElementById('acc-provider');
-        if (prov) prov.addEventListener('change', function () {
-            document.getElementById('acc-ds-wrap').style.display = prov.value === 'digistore24' ? 'block' : 'none';
-            document.getElementById('acc-stripe-wrap').style.display = prov.value === 'stripe' ? 'block' : 'none';
+        document.querySelectorAll('.acc-copy').forEach(function (b) {
+            b.addEventListener('click', function () {
+                navigator.clipboard && navigator.clipboard.writeText(b.dataset.url);
+                Toast.success('IPN-URL kopiert!');
+            });
         });
 
         document.getElementById('acc-save').addEventListener('click', saveAccess);
@@ -152,18 +159,11 @@
         if (paid) {
             var priceVal = parseFloat(document.getElementById('acc-price').value);
             if (!priceVal || priceVal <= 0) { Toast.error('Bitte einen g\u00fcltigen Preis eingeben.'); return; }
-            var prov = document.getElementById('acc-provider').value;
+            var dsId = document.getElementById('acc-ds-id').value.trim();
+            if (!dsId) { Toast.error('DS24-Produkt-ID erforderlich.'); return; }
             payload.member_price_monthly = priceVal;
-            payload.member_payment_provider = prov;
-            if (prov === 'digistore24') {
-                var dsId = document.getElementById('acc-ds-id').value.trim();
-                if (!dsId) { Toast.error('DS24-Produkt-ID erforderlich.'); return; }
-                payload.member_digistore_product_id = dsId;
-            } else {
-                var spId = document.getElementById('acc-stripe-id').value.trim();
-                if (!spId) { Toast.error('Stripe Price-ID erforderlich.'); return; }
-                payload.member_stripe_price_id = spId;
-            }
+            payload.member_payment_provider = 'digistore24';
+            payload.member_digistore_product_id = dsId;
         }
 
         btn.disabled = true; btn.textContent = '\u23F3 Speichern...';
@@ -185,19 +185,19 @@
         try { if (localStorage.getItem(DISMISS_KEY) === '1') return; } catch (e) {}
         if (document.getElementById(HINT_ID)) return;
 
-        // Mount-Point: Erste sinnvolle Stelle auf /admin/home
+        // Defensiv: nur fuer Admin-Rolle
+        if (typeof State !== 'undefined' && State.user && State.user.role && State.user.role !== 'admin') return;
+
         var host = document.querySelector('.admin-home, #admin-home, .page-content, main');
         if (!host) return;
 
-        // Nur fuer ganz neue Communities (noch nichts gesetzt) — Default = nicht configured
         var data;
         try {
             var res = await API.get('/admin/plan/access');
             data = (res && res.access) || {};
         } catch (e) { return; }
 
-        // Wenn member_paid_enabled bereits true ODER explizit konfiguriert mit DS24/Stripe ID -> kein Hinweis
-        if (data.member_paid_enabled || data.member_digistore_product_id || data.member_stripe_price_id) {
+        if (data.member_paid_enabled || data.member_digistore_product_id) {
             try { localStorage.setItem(DISMISS_KEY, '1'); } catch (e) {}
             return;
         }
@@ -250,5 +250,5 @@
         tick();
     }
 
-    console.log('[AccessMode] v1.0 loaded');
+    console.log('[AccessMode] v1.1 loaded');
 })();
