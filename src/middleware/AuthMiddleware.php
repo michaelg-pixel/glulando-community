@@ -1,19 +1,18 @@
 <?php
 /**
- * glulando.de — Auth Middleware v2.3
- * v2.3 05.05.2026: community.glulando.de wird auf /api/v1/admin/* und /api/v1/superadmin/*
- *       als Admin-App-Host anerkannt. Vorher wurde der via /admin/switch-context gesetzte
- *       active_webapp_id ignoriert, sodass z.B. /admin/branding immer die Insider-Community
- *       (webapp_id=1) lud, statt die in der Community-Sidebar gewaehlte Community.
- *       Member-API-Pfade (/api/v1/member/*) bleiben unberuehrt — Tenant-Isolation geschuetzt.
- * v2.2 04.05.2026: ContextSwitch nur auf Admin-App-Hosts. Auf Tenant-Subdomains
- *       gilt die von TenantMiddleware aufgeloeste webapp_id — verhindert,
- *       dass ein Admin mit active_webapp_id=X auf der Subdomain von Y die
- *       Settings/API-Keys von X sieht.
- * v2.1: + Query-Token-Fallback (nur GET) — ermoeglicht window.open mit ?token=xxx
- *       fuer HTML-Endpoints wie DSGVO-Audit-PDF
- * v2.0: Admin-Context-Switch — active_webapp_id ueberschreibt webapp_id
- * Validates JWT and injects user context
+ * glulando.de — Auth Middleware v2.4
+ * v2.4 05.05.2026: + Same-Owner-Switch auf beliebigen Tenant-Subdomains.
+ *       Ein Admin auf seiner eigenen Subdomain (z.B. meinecommunity.glulando.de)
+ *       kann via /admin/switch-context in eine andere seiner Communities wechseln —
+ *       der Switch greift jetzt auch hier auf /api/v1/admin/* + /api/v1/superadmin/*.
+ *       Schutz: Owner-Match — wechselt nur, wenn beide Communities (Subdomain +
+ *       active_webapp_id) demselben tenants.owner_user_id gehoeren. Fremde Tenants
+ *       bleiben isoliert.
+ * v2.3 05.05.2026: community.glulando.de wird auf Admin-API-Pfaden als
+ *       Admin-App-Host anerkannt (Hybrid-Host fuer Insider-Community + Admin-Hub).
+ * v2.2 04.05.2026: ContextSwitch nur auf Admin-App-Hosts.
+ * v2.1: + Query-Token-Fallback (nur GET).
+ * v2.0: Admin-Context-Switch — active_webapp_id ueberschreibt webapp_id.
  */
 
 namespace Glulando\Middleware;
@@ -60,32 +59,20 @@ class AuthMiddleware
         $role = $payload->role ?? (is_array($payload) ? ($payload['role'] ?? '') : '');
         if (!in_array($role, ['admin', 'superadmin'])) return;
 
-        // v2.2: Override nur auf Admin-App-Hosts. Auf Tenant-Subdomains
-        //       (z.B. meinecommunity.glulando.de) bleibt webapp_id wie von
-        //       TenantMiddleware aus der URL aufgeloest — sonst kommt es zu
-        //       Tenant-Isolation-Bruch (fremde Settings/API-Keys sichtbar).
-        if (!$this->isAdminAppHost()) return;
-
         $userId = $payload->id ?? $payload->sub ?? (is_array($payload) ? ($payload['id'] ?? $payload['sub'] ?? 0) : 0);
         if (!$userId) return;
 
         try {
             $db = Database::getInstance();
-            $user = $db->queryOne(
-                "SELECT active_webapp_id FROM users WHERE id = ?",
-                [(int)$userId]
-            );
-
+            $user = $db->queryOne("SELECT active_webapp_id FROM users WHERE id = ?", [(int)$userId]);
             if (!$user || empty($user->active_webapp_id)) return;
 
             $overrideId = (int)$user->active_webapp_id;
 
-            $webapp = $db->queryOne(
-                "SELECT id, status FROM webapps WHERE id = ? AND status = 'active'",
-                [$overrideId]
-            );
+            $webapp = $db->queryOne("SELECT id, status FROM webapps WHERE id = ? AND status = 'active'", [$overrideId]);
             if (!$webapp) return;
 
+            // Berechtigung pruefen — SuperAdmin darf alles, Admin braucht moderator-Membership
             if ($role !== 'superadmin') {
                 $access = $db->queryOne(
                     "SELECT id FROM user_community_memberships WHERE user_id = ? AND webapp_id = ? AND role = 'moderator'",
@@ -93,6 +80,9 @@ class AuthMiddleware
                 );
                 if (!$access) return;
             }
+
+            // v2.4: Override nur wenn (a) Admin-App-Host ODER (b) Same-Owner auf Tenant-Subdomain
+            if (!$this->mayApplySwitch($db, $overrideId)) return;
 
             $GLOBALS['webapp_id'] = $overrideId;
 
@@ -102,19 +92,17 @@ class AuthMiddleware
     }
 
     /**
-     * v2.3: Erkennt, ob der aktuelle Host die Admin-App ist.
-     * Reine Admin-App-Hosts: glulando.de, www/app/admin.glulando.de, localhost.
-     * Hybrid-Host community.glulando.de: nur auf Admin-/Superadmin-API-Pfaden,
-     * damit Member-API-Calls (/api/v1/member/*) nicht durch Admin-Context
-     * verfaelscht werden (Insider-Community ist gleichzeitig Member-Community
-     * fuer SuperAdmin Michael).
+     * v2.4: Entscheidet ob Switch greifen darf.
+     * - Reine Admin-App-Hosts (app/admin/www.glulando.de, glulando.de, localhost): immer
+     * - community.glulando.de: nur auf Admin-API-Pfaden (Hybrid-Host)
+     * - Andere Tenant-Subdomains: nur auf Admin-API-Pfaden + Same-Owner-Check
      */
-    private function isAdminAppHost(): bool
+    private function mayApplySwitch(Database $db, int $overrideId): bool
     {
         $host = strtolower(trim($_SERVER['HTTP_HOST'] ?? ''));
-        if (str_contains($host, ':')) {
-            $host = explode(':', $host)[0];
-        }
+        if (str_contains($host, ':')) $host = explode(':', $host)[0];
+
+        // (a) Reine Admin-App-Hosts
         if ($host === '' || $host === 'localhost' || $host === '127.0.0.1' || $host === 'glulando.de') {
             return true;
         }
@@ -122,16 +110,38 @@ class AuthMiddleware
             return true;
         }
 
-        // v2.3: community.glulando.de — Hybrid-Host, Override nur auf Admin-API-Pfaden
+        // Ab hier: nur Admin-API-Pfade erlauben Switch
+        if (!$this->isAdminApiPath()) return false;
+
+        // (b) community.glulando.de — Insider-Community + Admin-Hub-Hybrid
         if ($host === 'community.glulando.de') {
-            $path = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?? '/';
-            return str_starts_with($path, '/api/v1/admin/')
-                || str_starts_with($path, '/api/admin/')
-                || str_starts_with($path, '/api/v1/superadmin/')
-                || str_starts_with($path, '/api/superadmin/');
+            return true;
         }
 
-        return false;
+        // (c) v2.4: Andere Tenant-Subdomain — Same-Owner-Check
+        $currentWid = (int)($GLOBALS['webapp_id'] ?? 0);
+        if ($currentWid <= 0 || $currentWid === $overrideId) return true;
+
+        $row = $db->queryOne(
+            "SELECT t1.owner_user_id AS a, t2.owner_user_id AS b
+             FROM webapps w1 JOIN tenants t1 ON t1.id = w1.tenant_id
+             JOIN webapps w2 ON w2.id = ?
+             JOIN tenants t2 ON t2.id = w2.tenant_id
+             WHERE w1.id = ?",
+            [$overrideId, $currentWid]
+        );
+        if (!$row) return false;
+        $a = (int)($row->a ?? 0); $b = (int)($row->b ?? 0);
+        return $a > 0 && $a === $b;
+    }
+
+    private function isAdminApiPath(): bool
+    {
+        $path = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?? '/';
+        return str_starts_with($path, '/api/v1/admin/')
+            || str_starts_with($path, '/api/admin/')
+            || str_starts_with($path, '/api/v1/superadmin/')
+            || str_starts_with($path, '/api/superadmin/');
     }
 
     private function extractToken(): ?string
