@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando.de — Post Controller v4.3
+ * glulando.de — Post Controller v4.4
+ * v4.4: Auto-Reply auch fuer Community-Posts (ohne space_id) triggern
+ *       Fix: KI-Experten reagieren jetzt auch im Haupt-Feed
  * v4.3: resolveCta() reicht metadata.cta.style an Frontend (8 Design-Varianten)
  * v4.2: + Scarcity aus metadata.scarcity
  * v4.1.1: Hotfix resolveCta() return
@@ -181,7 +183,10 @@ class PostController
         $cta = $this->buildCtaMetadata($input);
         if ($cta) $metadataJson = json_encode($cta, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     }
-    $postId = $this->db->insert("INSERT INTO posts (webapp_id, user_id, space_id, content, media_url, media_type, image_url, likes_count, comments_count, is_pinned, linked_type, linked_id, metadata, created_at, last_activity_at) VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?, ?, NOW(), NOW())", [$webapp->id, $user->sub, $spaceId, $content ?: null, $mediaUrl, $mediaType, $imageUrl, $linkedType, $linkedId, $metadataJson]); $creditsUsed = 0; try { $credits = new CreditService(); if (!empty($imageUrl)) { $cost = $credits->getCost('post_image_upload', $webapp->id); if ($credits->webappHasCredits($webapp->id, $cost)) { $credits->deductWebapp($webapp->id, 'post_image_upload', "Post #{$postId}"); $creditsUsed += $cost; } } if ($mediaType === 'video' && !empty($mediaUrl)) { $cost = $credits->getCost('post_video_upload', $webapp->id); if ($credits->webappHasCredits($webapp->id, $cost)) { $credits->deductWebapp($webapp->id, 'post_video_upload', "Post #{$postId}"); $creditsUsed += $cost; } } } catch (\Throwable $e) {} try { if (!empty($content)) MemberActivityHooks::onPostCreated($user->sub, $webapp->id, $content); } catch (\Throwable $e) {} try { if ($spaceId && !empty($content)) (new SpaceAutoReplyService())->handleNewPost($postId, $webapp->id, $user->sub); } catch (\Throwable $e) {} $post = $this->db->queryOne("SELECT p.*, COALESCE(p.display_name_override, u.name) as author_name, COALESCE(p.avatar_url_override, u.avatar_url) as author_avatar, u.role as author_role FROM posts p JOIN users u ON u.id = p.user_id WHERE p.id = ?", [$postId]);
+    $postId = $this->db->insert("INSERT INTO posts (webapp_id, user_id, space_id, content, media_url, media_type, image_url, likes_count, comments_count, is_pinned, linked_type, linked_id, metadata, created_at, last_activity_at) VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?, ?, NOW(), NOW())", [$webapp->id, $user->sub, $spaceId, $content ?: null, $mediaUrl, $mediaType, $imageUrl, $linkedType, $linkedId, $metadataJson]); $creditsUsed = 0; try { $credits = new CreditService(); if (!empty($imageUrl)) { $cost = $credits->getCost('post_image_upload', $webapp->id); if ($credits->webappHasCredits($webapp->id, $cost)) { $credits->deductWebapp($webapp->id, 'post_image_upload', "Post #{$postId}"); $creditsUsed += $cost; } } if ($mediaType === 'video' && !empty($mediaUrl)) { $cost = $credits->getCost('post_video_upload', $webapp->id); if ($credits->webappHasCredits($webapp->id, $cost)) { $credits->deductWebapp($webapp->id, 'post_video_upload', "Post #{$postId}"); $creditsUsed += $cost; } } } catch (\Throwable $e) {} try { if (!empty($content)) MemberActivityHooks::onPostCreated($user->sub, $webapp->id, $content); } catch (\Throwable $e) {}
+    /* v4.4: Auto-Reply jetzt auch fuer Community-Posts (ohne space_id) */
+    try { if (!empty($content)) (new SpaceAutoReplyService())->handleNewPost($postId, $webapp->id, $user->sub); } catch (\Throwable $e) {}
+    $post = $this->db->queryOne("SELECT p.*, COALESCE(p.display_name_override, u.name) as author_name, COALESCE(p.avatar_url_override, u.avatar_url) as author_avatar, u.role as author_role FROM posts p JOIN users u ON u.id = p.user_id WHERE p.id = ?", [$postId]);
     $isFounder = $this->isFounder((int)$user->sub, $webapp);
     $item = $this->formatPost($post, $user->sub, null, [], true);
     $cta = $this->resolveCta($post->metadata ?? null, $isFounder);
