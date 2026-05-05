@@ -1,20 +1,21 @@
 <?php
 /**
- * glulando.de — Compliance Controller v1.5
- * v1.5: Legal-Vererbung primary↔additional Tenants:
- *       - additional tenant erbt automatisch Rechtstexte vom parent_tenant
- *       - Admin publiziert auf einer Community → gilt für alle seine Communities
- *       - Read: parent zuerst, dann own (Backward-Compat), dann Platform-Default
- *       - Save/Publish: immer am effective_webapp_id (Parent bei additional)
- *       Betrifft legalPage, adminLegalPages, adminSaveLegalPage, adminPublishLegalPage
- * v1.4: BUGFIX Router-Kompatibilitaet — alle Route-Handler-Methoden
- *       erwarten jetzt array $params (Router v2.3 uebergibt immer Array).
- * v1.3: Multi-Tenant-Trennung der Legal-Seiten:
- *       - adminLegalPages() liefert Plattform-Pages (webapp_id IS NULL)
- *         NUR fuer die Haupt-WebApp glulando.de (webapp_id=1) zurueck.
- *       - legalPage() faellt auf Plattform-Defaults nur fuer webapp_id=1 zurueck.
- * v1.2: legalPage() checkt zuerst landing_pages (slug=legal-{type}, published)
- * v1.1: + ai_disclosure als consent_type (EU AI Act Art. 50)
+ * glulando.de — Compliance Controller v1.6
+ * v1.6 05.05.2026:
+ *  - FIX BUG in effectiveLegalWebappId: Lookup ueber webapps→tenants statt
+ *    `tenants WHERE id = webapp_id` (webapp_id !== tenant_id).
+ *  - FIX BUG: Rueckgabe ist jetzt korrekt eine webapp_id (vorher tenant_id).
+ *  - + Owner-Fallback: Wenn keine eigenen + keine Parent-Texte vorhanden,
+ *    werden Rechtstexte aus anderen aktiven Webapps desselben Owners
+ *    (owner_user_id) als Fallback gelesen. So wirken Texte einmalig
+ *    erstellt fuer alle Communities desselben Admins.
+ *  - Schreiben bleibt strikt auf eigene/Parent-Webapp (kein Cross-Owner-Write).
+ *  - + inherited_from_webapp_id im Response, damit UI Banner zeigen kann.
+ * v1.5: Legal-Vererbung primary↔additional Tenants (siehe v1.6 Bug-Fix)
+ * v1.4: BUGFIX Router-Kompatibilitaet — array $params
+ * v1.3: Multi-Tenant-Trennung der Legal-Seiten
+ * v1.2: legalPage() checkt zuerst landing_pages
+ * v1.1: + ai_disclosure als consent_type
  */
 
 namespace Glulando\Controllers;
@@ -35,24 +36,56 @@ class ComplianceController
     }
 
     /**
-     * v1.5: Liefert die effektive webapp_id fuer Legal-Operationen.
-     * Ist der Tenant 'additional', wird parent_tenant_id zurueckgegeben,
-     * sodass alle Communities eines Admins dieselben Rechtstexte teilen.
+     * v1.6 BUG-FIX: Korrekt ueber webapps→tenants lookup. Parent-Tenant-ID
+     * wird zur webapp_id der aeltesten aktiven Parent-Webapp konvertiert.
+     * Liefert die effektive WEBAPP-ID (nicht tenant_id) fuer Schreiboperationen.
      */
     private function effectiveLegalWebappId(int $webappId): int
     {
         if ($webappId <= 0) return $webappId;
-        $t = $this->db->queryOne(
-            "SELECT tenant_type, parent_tenant_id FROM tenants WHERE id = ? LIMIT 1",
+        $row = $this->db->queryOne(
+            "SELECT t.tenant_type, t.parent_tenant_id
+             FROM webapps w JOIN tenants t ON t.id = w.tenant_id
+             WHERE w.id = ? LIMIT 1",
             [$webappId]
         );
-        if ($t && ($t->tenant_type ?? null) === 'additional' && !empty($t->parent_tenant_id)) {
-            return (int)$t->parent_tenant_id;
+        if (!$row || ($row->tenant_type ?? null) !== 'additional' || empty($row->parent_tenant_id)) {
+            return $webappId;
         }
-        return $webappId;
+        $parent = $this->db->queryOne(
+            "SELECT id FROM webapps WHERE tenant_id = ? AND status = 'active'
+             ORDER BY id ASC LIMIT 1",
+            [(int)$row->parent_tenant_id]
+        );
+        return $parent ? (int)$parent->id : $webappId;
     }
 
-    /** v1.5: legalPage liest mit Vererbung (parent zuerst, dann own als Backward-Compat) */
+    /**
+     * v1.6: Owner-Fallback — andere aktive Webapps desselben Owners,
+     * die published Legal-Texte fuer den gegebenen page_type haben.
+     * Reihenfolge: aelteste zuerst (= "Master Webapp" des Owners).
+     */
+    private function ownerFallbackWebappId(int $webappId, string $pageType): ?int
+    {
+        if ($webappId <= 0) return null;
+        $row = $this->db->queryOne(
+            "SELECT lp.webapp_id FROM legal_pages lp
+             JOIN webapps w ON w.id = lp.webapp_id
+             JOIN tenants t ON t.id = w.tenant_id
+             WHERE w.status = 'active' AND lp.published = TRUE AND lp.page_type = ?
+               AND t.owner_user_id = (
+                   SELECT t2.owner_user_id FROM webapps w2
+                   JOIN tenants t2 ON t2.id = w2.tenant_id
+                   WHERE w2.id = ? LIMIT 1
+               )
+               AND lp.webapp_id <> ?
+             ORDER BY lp.webapp_id ASC LIMIT 1",
+            [$pageType, $webappId, $webappId]
+        );
+        return $row ? (int)$row->webapp_id : null;
+    }
+
+    /** v1.6: legalPage liest mit Vererbung: own → parent → owner-fallback → platform-default */
     public function legalPage(array $params): void
     {
         $type = (string)($params['type'] ?? '');
@@ -61,13 +94,13 @@ class ComplianceController
         $webappId  = (int)($GLOBALS['webapp_id'] ?? 0);
         $effective = $this->effectiveLegalWebappId($webappId);
 
-        // Suche-Reihenfolge: erst Parent (= effective), dann own (Backward-Compat fuer alte additional-Daten)
         $candidates = [];
-        if ($effective > 0) $candidates[] = $effective;
-        if ($webappId > 0 && $webappId !== $effective) $candidates[] = $webappId;
+        if ($webappId > 0) $candidates[] = $webappId;
+        if ($effective > 0 && $effective !== $webappId) $candidates[] = $effective;
+        $owner = $this->ownerFallbackWebappId($webappId, $type);
+        if ($owner && !in_array($owner, $candidates, true)) $candidates[] = $owner;
 
         foreach ($candidates as $wid) {
-            // Prio 1 — im Page Builder gestaltete Legal-Seite (landing_pages)
             $lp = $this->db->queryOne(
                 "SELECT title, body_html, updated_at FROM landing_pages
                  WHERE webapp_id = ? AND slug = ? AND status = 'published' AND body_html IS NOT NULL AND body_html <> ''
@@ -78,11 +111,10 @@ class ComplianceController
                 Response::success([
                     'type' => $type, 'title' => $lp->title ?: ucfirst($type),
                     'content' => $lp->body_html, 'version' => 'builder',
-                    'updated_at' => $lp->updated_at,
+                    'updated_at' => $lp->updated_at, 'source_webapp_id' => $wid,
                 ]);
                 return;
             }
-            // Prio 2 — eigener HTML-Text in legal_pages
             $result = $this->db->query(
                 "SELECT title, content, version, updated_at FROM legal_pages
                  WHERE webapp_id = ? AND page_type = ? AND published = TRUE",
@@ -90,12 +122,12 @@ class ComplianceController
             );
             if (!empty($result)) {
                 $page = $result[0];
-                Response::success(['type' => $type, 'title' => $page->title, 'content' => $page->content, 'version' => $page->version, 'updated_at' => $page->updated_at]);
+                Response::success(['type' => $type, 'title' => $page->title, 'content' => $page->content, 'version' => $page->version, 'updated_at' => $page->updated_at, 'source_webapp_id' => $wid]);
                 return;
             }
         }
 
-        // Prio 3 — Plattform-Default NUR fuer Haupt-WebApp glulando.de
+        // Plattform-Default NUR fuer Haupt-WebApp glulando.de
         if ($webappId === self::PLATFORM_WEBAPP_ID) {
             $result = $this->db->query(
                 "SELECT title, content, version, updated_at FROM legal_pages
@@ -215,22 +247,49 @@ class ComplianceController
 
     // === ADMIN ===
 
-    /** v1.5: Liefert effective_webapp_id (Parent bei additional) — Admin sieht/bearbeitet die geteilte Version */
+    /**
+     * v1.6: Liefert eigene + ggf. Owner-vererbte Legal-Pages.
+     * webapp_pages = Liste aller Pages mit `inherited_from_webapp_id` (NULL = eigene).
+     * Frontend zeigt Banner: "Vererbt von [Community-Name]" — und Admin kann
+     * Texte explizit fuer aktuelle Community ueberschreiben.
+     */
     public function adminLegalPages(): void
     {
         $webappId  = (int)($GLOBALS['webapp_id'] ?? 0);
         $effective = $this->effectiveLegalWebappId($webappId);
-        $inherited = ($effective !== $webappId);
 
-        $webappPages = $this->db->query("SELECT * FROM legal_pages WHERE webapp_id = ? ORDER BY page_type", [$effective]);
+        // Eigene Pages (auf effective_webapp_id = own oder Parent bei additional)
+        $own = $this->db->query("SELECT *, NULL as inherited_from_webapp_id, NULL as inherited_from_name FROM legal_pages WHERE webapp_id = ? ORDER BY page_type", [$effective]);
+        $ownTypes = array_column($own, 'page_type');
+
+        // v1.6: Owner-Fallback — fuer Typen die noch nicht eigen vorhanden sind
+        $allTypes = ['impressum', 'datenschutz', 'agb', 'avv', 'widerrufsbelehrung'];
+        $missingTypes = array_diff($allTypes, $ownTypes);
+        $inherited = [];
+        foreach ($missingTypes as $t) {
+            $fbWid = $this->ownerFallbackWebappId($webappId, $t);
+            if (!$fbWid) continue;
+            $row = $this->db->queryOne(
+                "SELECT lp.*, w.name as inherited_from_name
+                 FROM legal_pages lp JOIN webapps w ON w.id = lp.webapp_id
+                 WHERE lp.webapp_id = ? AND lp.page_type = ? AND lp.published = TRUE LIMIT 1",
+                [$fbWid, $t]
+            );
+            if ($row) {
+                $row->inherited_from_webapp_id = $fbWid;
+                $inherited[] = $row;
+            }
+        }
+
         $platformPages = ($webappId === self::PLATFORM_WEBAPP_ID)
             ? $this->db->query("SELECT * FROM legal_pages WHERE webapp_id IS NULL ORDER BY page_type")
             : [];
+
         Response::success([
-            'webapp_pages' => $webappPages,
+            'webapp_pages' => array_merge($own, $inherited),
             'platform_pages' => $platformPages,
             'effective_webapp_id' => $effective,
-            'inherited_from_parent' => $inherited,
+            'inherited_from_parent' => ($effective !== $webappId),
             'shared_across_communities' => true,
         ]);
     }
