@@ -1,8 +1,10 @@
 /**
- * member-support-rail-patch.js v2.0 (02.05.2026)
+ * member-support-rail-patch.js v2.1 (05.05.2026)
  * Repliziert die WhatsApp-Rail aus /dashboard auf /support.
  * Versteckt die normale Layout-Sidebar+Topbar und rendert eine echte
  * .wa-rail (60px) links — identischer Look wie auf /dashboard.
+ *
+ * v2.1: Schwarzen Hintergrundbalken rechts gefixt (main-content full width + body bg).
  *
  * Nur Member, nur Desktop (Mobile bleibt mit Hamburger).
  */
@@ -29,7 +31,15 @@
             '@media (min-width: 769px) {',
             '  body.support-rail .sidebar { display: none !important; }',
             '  body.support-rail .topbar { display: none !important; }',
-            '  body.support-rail .main-content { margin-left: 0 !important; }',
+            '  body.support-rail { background: #f0f2f5 !important; }',
+            '  body.support-rail.dark { background: #0b141a !important; }',
+            '  body.support-rail .main-content {',
+            '    margin-left: 0 !important;',
+            '    width: 100% !important;',
+            '    max-width: 100% !important;',
+            '    left: 0 !important;',
+            '    right: 0 !important;',
+            '  }',
             '  body.support-rail .page-content { padding: 0 !important; }',
             '  #support-rail {',
             '    position: fixed; left: 0; top: 0; bottom: 0;',
@@ -38,7 +48,11 @@
             '  }',
             '  body.dark #support-rail { background: #111b21; border-right-color: #2a3942; }',
             '  body.support-rail .page-content > * { margin-left: 60px; }',
-            '  body.support-rail #page-content { background: #f0f2f5; min-height: 100vh; padding: 24px 24px 24px 84px !important; }',
+            '  body.support-rail #page-content {',
+            '    background: #f0f2f5; min-height: 100vh; min-height: 100dvh;',
+            '    width: 100%; padding: 24px 24px 24px 84px !important;',
+            '    box-sizing: border-box;',
+            '  }',
             '  body.dark.support-rail #page-content { background: #0b141a; }',
             '}',
             '@media (max-width: 768px) {',
