@@ -1,9 +1,11 @@
 /**
- * glulando — Sidebar Lite Patch v2.6 (04.05.2026)
+ * glulando — Sidebar Lite Patch v2.7 (05.05.2026)
+ * v2.7: SuperAdmin: Dashboard-Link als erster Eintrag in PLATTFORM-Section
+ *       (war bisher per URL erreichbar, aber nicht in Sidebar verlinkt).
+ *       BUILT_FLAG bumped auf v27.
  * v2.6: Admin-Sidebar: COMMUNITY-Section am Ende (mit /dashboard + /feed)
  *       komplett entfernt — war Doppelung zu admin-layout-rail.js Item 2
  *       (das zweite Community-Icon nach Support).
- *       BUILT_FLAG bumped auf v26.
  * v2.5: + LITE_MEMBER_HREFS Whitelist-Cleanup gegen Coaching/Spaces-Leaks
  * v2.4: + RECHTLICHES-Section im Member-Bereich (Impressum/Datenschutz/AGB)
  * v2.3: SuperAdmin auf /admin/* Pfaden zeigt Admin-Sidebar
@@ -15,7 +17,7 @@
 
     var REBUILD_GUARD = false;
     var BUILT_HASH = '';
-    var BUILT_FLAG = 'data-lite-built-v26';
+    var BUILT_FLAG = 'data-lite-built-v27';
 
     // v2.5: Erlaubte Member-Hrefs in Lite (Whitelist)
     var LITE_MEMBER_HREFS = [
@@ -46,6 +48,7 @@
 
         if (isSuperAdmin && !isOnAdminPath) {
             return '<div class="sidebar-section"><span>' + icon('zap') + ' PLATTFORM</span></div>' +
+                lnk('/superadmin', 'chart', 'Dashboard') +
                 lnk('/superadmin/tenants', 'users', 'Kunden') +
                 lnk('/superadmin/finance', 'dollar', 'Plans & Billing') +
                 lnk('/superadmin/providers', 'plug', 'AI-Fallback') +
@@ -103,7 +106,7 @@
         if (!nav) return;
         var html = buildHtml();
         if (!html) return;
-        var hash = 'v26_' + html.length;
+        var hash = 'v27_' + html.length;
         if (BUILT_HASH === hash && nav.getAttribute(BUILT_FLAG) === '1') {
             // Auch wenn Flag steht: trotzdem Leaks entfernen (alte Patches injizieren laufend)
             cleanupMemberLeaks();
@@ -116,6 +119,7 @@
             nav.removeAttribute('data-lite-built-v23');
             nav.removeAttribute('data-lite-built-v24');
             nav.removeAttribute('data-lite-built-v25');
+            nav.removeAttribute('data-lite-built-v26');
             nav.setAttribute(BUILT_FLAG, '1');
             BUILT_HASH = hash;
         } finally {
@@ -159,6 +163,7 @@
                 nav.removeAttribute('data-lite-built-v23');
                 nav.removeAttribute('data-lite-built-v24');
                 nav.removeAttribute('data-lite-built-v25');
+                nav.removeAttribute('data-lite-built-v26');
             }
             BUILT_HASH = '';
             var result = await origResolve();
@@ -196,10 +201,11 @@
             nav.removeAttribute('data-lite-built-v23');
             nav.removeAttribute('data-lite-built-v24');
             nav.removeAttribute('data-lite-built-v25');
+            nav.removeAttribute('data-lite-built-v26');
         }
         BUILT_HASH = '';
         setTimeout(rebuildSidebar, 50);
     });
 
-    console.log('[Sidebar-Lite] v2.6 geladen \u2014 Admin COMMUNITY-Section entfernt');
+    console.log('[Sidebar-Lite] v2.7 geladen \u2014 SuperAdmin Dashboard-Link erg\u00e4nzt');
 })();
