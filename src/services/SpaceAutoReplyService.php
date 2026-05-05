@@ -1,7 +1,10 @@
 <?php
 /**
- * glulando.de — Space Auto-Reply Service v2.6.1
- * v2.6.1 (2026-05-02): Doppelte ProductRecommendationService-Instanziierung weg.
+ * glulando.de — Space Auto-Reply Service v2.7
+ * v2.7 (2026-05-05): handleNewPost akzeptiert jetzt auch Posts ohne space_id.
+ *       Fallback auf community_ai_config wenn kein Space gesetzt.
+ *       Fix: KI-Experten reagieren jetzt auch im Community-Haupt-Feed.
+ * v2.6.1: Doppelte ProductRecommendationService-Instanziierung weg.
  * v2.6: + ProductRecommendationService Integration. Wenn
  *       community_ai_config.recommend_products=1 und ein passendes
  *       Affiliate-Produkt aus product_catalog gefunden wird, haengt der
@@ -38,18 +41,35 @@ class SpaceAutoReplyService
 
     public function __construct() { $this->db = Database::getInstance(); $this->ai = new AiService(); }
 
+    /**
+     * v2.7: Akzeptiert auch Posts ohne space_id. Fallback auf community_ai_config.
+     */
     public function handleNewPost(int $postId, int $webappId, int $authorId): bool
     {
         try {
             $post = $this->db->queryOne("SELECT id, space_id, content FROM posts WHERE id = ? AND webapp_id = ?", [$postId, $webappId]);
-            if (!$post || !$post->space_id || empty($post->content)) return false;
+            if (!$post || empty($post->content)) return false;
             $author = $this->db->queryOne("SELECT role FROM users WHERE id = ?", [$authorId]);
             if (in_array($author->role ?? '', ['admin', 'superadmin'])) return false;
-            $config = SpaceAiConfigService::getConfig($webappId, $postId);
+
+            // v2.7: Config je nach Kontext (Space oder Haupt-Community)
+            if ($post->space_id) {
+                $config = SpaceAiConfigService::getConfig($webappId, $postId);
+                $delayMin = max(1, (int)($config->auto_reply_delay_minutes ?? 2));
+            } else {
+                $cfg = $this->db->queryOne("SELECT enabled, auto_reply_mode FROM community_ai_config WHERE webapp_id = ?", [$webappId]);
+                if (!$cfg) return false;
+                $config = (object)[
+                    'enabled' => (bool)$cfg->enabled,
+                    'auto_reply_mode' => $cfg->auto_reply_mode ?? 'questions',
+                ];
+                $delayMin = 2;
+            }
+
             if (!$config->enabled || $config->auto_reply_mode === 'off') return false;
             $reason = $this->checkTrigger($config->auto_reply_mode, $post->content);
             if (!$reason) return false;
-            $delayMin = max(1, (int)($config->auto_reply_delay_minutes ?? 2));
+
             $this->db->insert(
                 "INSERT INTO comment_auto_reply_queue (webapp_id, comment_id, post_id, user_id, trigger_reason, source_type, status, process_after, created_at) VALUES (?, 0, ?, ?, ?, 'post', 'pending', DATE_ADD(NOW(), INTERVAL ? MINUTE), NOW())",
                 [$webappId, $postId, $authorId, $reason, $delayMin]
