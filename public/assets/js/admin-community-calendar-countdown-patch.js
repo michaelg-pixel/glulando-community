@@ -1,5 +1,8 @@
 /**
- * admin-community-calendar-countdown-patch.js v1.1
+ * admin-community-calendar-countdown-patch.js v1.2
+ * v1.2: Wenn Countdown aktiv + Target gesetzt → scheduled_at wird auf JETZT
+ *        ueberschrieben (Datum/Uhrzeit-Felder oben werden ignoriert + visuell
+ *        ausgegraut + Hinweis-Banner sichtbar). Countdown ist die fuehrende Zeit.
  * v1.1: + Banner-Farbe (countdown_banner_color, 6 Presets, Live-Preview)
  * v1.0: Countdown-Block im Calendar-Modal.
  */
@@ -19,6 +22,7 @@ st.textContent =
  '#accd-wrap .accd-hint{font-size:11px;color:var(--text-muted);margin-top:6px;line-height:1.4}' +
  '#accd-wrap .accd-hint b{color:#7c3aed}' +
  '#accd-wrap .accd-bg-prev{height:10px;border-radius:5px;margin-top:4px}' +
+ '#accd-lock-hint{background:rgba(124,58,237,.1);border:1px solid rgba(124,58,237,.3);border-radius:8px;padding:8px 10px;margin-top:8px;font-size:12px;color:#6d28d9;line-height:1.4}' +
  '@media(max-width:480px){#accd-wrap .accd-row>div{flex:1 1 100%;min-width:0}}';
 document.head.appendChild(st);
 
@@ -31,7 +35,6 @@ var EMOJIS = [
  {v:'\uD83C\uDF1F', l:'\uD83C\uDF1F Stern'}
 ];
 
-/* Banner-Color Presets (synchron mit community-countdown-post.js v1.4) */
 var COLORS = {
  green: ['#059669','#10b981','\uD83D\uDFE2 Gr\u00fcn'],
  blue:  ['#1d4ed8','#3b82f6','\uD83D\uDD35 Blau'],
@@ -102,9 +105,16 @@ function inject(){
 
  box.querySelector('#accd-toggle').addEventListener('click', function(){
   toggleBody(box, this);
+  updateLockState(box);
  });
  box.querySelector('#accd-bg').addEventListener('change', function(){
   box.querySelector('#accd-bg-prev').style.background = colorGradient(this.value);
+ });
+ box.querySelector('#accd-target').addEventListener('input', function(){
+  updateLockState(box);
+ });
+ box.querySelector('#accd-target').addEventListener('change', function(){
+  updateLockState(box);
  });
 
  hookOpen(modal, box);
@@ -126,6 +136,44 @@ function toggleBody(root, btn){
  }
 }
 
+/* v1.2: Wenn Countdown aktiv + target gesetzt → Datum/Uhrzeit-Felder ausgrauen + Hint zeigen */
+function updateLockState(box){
+ var bodyEl = box.querySelector('.accd-body');
+ var open = bodyEl && bodyEl.style.display !== 'none';
+ var target = (box.querySelector('#accd-target') || {}).value || '';
+ var locked = open && !!target;
+ applyLockUI(box, locked);
+}
+
+function applyLockUI(box, locked){
+ var modal = document.getElementById('cal-modal-overlay');
+ if (!modal) return;
+ var inputs = modal.querySelectorAll('input[type="date"],input[type="time"],input[type="datetime-local"]');
+ inputs.forEach(function(inp){
+  if (inp.closest('#accd-wrap')) return;
+  if (locked){
+   inp.style.opacity = '0.4';
+   inp.style.pointerEvents = 'none';
+   inp.dataset.cdLocked = '1';
+  } else if (inp.dataset.cdLocked){
+   inp.style.opacity = '';
+   inp.style.pointerEvents = '';
+   delete inp.dataset.cdLocked;
+  }
+ });
+ var hint = document.getElementById('accd-lock-hint');
+ if (locked){
+  if (!hint){
+   hint = document.createElement('div');
+   hint.id = 'accd-lock-hint';
+   hint.innerHTML = '\u2139\uFE0F Post wird <b>sofort ver\u00f6ffentlicht</b> \u2014 Datum/Uhrzeit oben werden ignoriert. Der Countdown bestimmt die Zeit.';
+   box.appendChild(hint);
+  }
+ } else if (hint){
+  hint.remove();
+ }
+}
+
 function toLocalInput(dt){
  if (!dt) return '';
  var d = new Date(dt.replace(' ', 'T'));
@@ -133,6 +181,14 @@ function toLocalInput(dt){
  var pad = function(n){ return n < 10 ? '0' + n : '' + n; };
  return d.getFullYear() + '-' + pad(d.getMonth()+1) + '-' + pad(d.getDate())
    + 'T' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+}
+
+/* v1.2: Format "JETZT + 30s" für scheduled_at-Override */
+function nowPlus30s(){
+ var d = new Date(); d.setSeconds(d.getSeconds() + 30);
+ var pad = function(n){return n<10?'0'+n:''+n;};
+ return d.getFullYear() + '-' + pad(d.getMonth()+1) + '-' + pad(d.getDate())
+  + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':00';
 }
 
 function _currentEditId(){
@@ -161,7 +217,7 @@ var _posts = {};
 
 function hookOpen(modal, box){
  new MutationObserver(function(){
-  if (modal.style.display !== 'flex') return;
+  if (modal.style.display !== 'flex'){ applyLockUI(box, false); return; }
   setTimeout(function(){
    var title = document.getElementById('modal-title');
    if (!title) return;
@@ -177,6 +233,7 @@ function hookOpen(modal, box){
     box.querySelector('#accd-bg-prev').style.background = colorGradient('green');
     bodyEl.style.display = 'none';
     btn.textContent = '+ hinzuf\u00fcgen';
+    applyLockUI(box, false);
     return;
    }
    var postId = _currentEditId();
@@ -192,6 +249,7 @@ function hookOpen(modal, box){
     box.querySelector('#accd-bg-prev').style.background = colorGradient(col);
     bodyEl.style.display = 'block';
     btn.textContent = '\u2212 ausblenden';
+    updateLockState(box);
    }
   }, 70);
  }).observe(modal, { attributes: true, attributeFilter: ['style'] });
@@ -233,6 +291,9 @@ function injectIntoBody(body){
  body.countdown_emoji = e;
  body.countdown_cta_expires = x ? (x.replace('T', ' ') + ':00') : '';
  body.countdown_banner_color = c;
+ /* v1.2: Countdown ist fuehrend → Post wird sofort live, scheduled_at = jetzt */
+ body.scheduled_at = nowPlus30s();
+ body.status = 'scheduled';
  return body;
 }
 
