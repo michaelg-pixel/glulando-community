@@ -293,6 +293,47 @@ public/assets/js/push-prompt.js              (~80 Zeilen)
 | 9 | Member kann spaeter Passwort setzen (Account upgraden) | Q2 | Retention |
 | 10 | Magic Link per QR-Code generierbar | Q2 | Offline/Events |
 | 11 | Webhook fuer externe Systeme bei Member-Beitritt | Q2 | Flexibilitaet |
+| 12 | Gemini Webhooks (Veo Video-Gen + Batch-Content) | Q3 | Pflicht sobald Veo Auto-Post-Videos einfuehrt — synchroner Call nicht moeglich |
+
+### Detail #12 — Gemini Webhooks Integration
+
+**Hintergrund:**
+Gemini API unterstuetzt seit 05/2026 Webhooks (Standard Webhooks Spec)
+fuer Batch-Jobs und lange Generierungen (z.B. Veo Video).
+Nicht relevant fuer aktuelle synchrone Text-Posts (Gemini Flash 2-5 Sek).
+
+**Wann pflicht:**
+- Sobald Veo-Videos fuer Auto-Posts eingefuehrt werden (Generierung dauert Minuten)
+- Bei Batch-Content-Generierung fuer 30-Tage-Kalender ueber viele Tenants
+
+**Implementierung (~250 Zeilen total):**
+```
+Endpoint:  https://glulando.de/api/webhooks/gemini
+Security:  HMAC-Signatur-Verifizierung (Standard Webhooks Spec)
+Retry:     "at-least-once" Delivery mit Backoff vom Provider
+```
+
+DB:
+```sql
+CREATE TABLE gemini_jobs (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    job_id VARCHAR(255) NOT NULL UNIQUE,
+    tenant_id INT NOT NULL,
+    job_type ENUM('video','batch','agent') NOT NULL,
+    status ENUM('pending','processing','done','failed') DEFAULT 'pending',
+    payload JSON NULL,
+    result_url VARCHAR(500) NULL,
+    created_at TIMESTAMP DEFAULT NOW(),
+    completed_at TIMESTAMP NULL
+);
+```
+
+Routen + Files:
+```
+POST /api/webhooks/gemini  → GeminiWebhookController::handle()
+src/controllers/GeminiWebhookController.php  (~150 Zeilen)
+src/services/GeminiJobService.php            (~100 Zeilen)
+```
 
 ---
 
@@ -304,5 +345,5 @@ public/assets/js/push-prompt.js              (~80 Zeilen)
 | Offene Bugs | 6 | 0 | 6 |
 | DSGVO-Massnahmen | 9 | 1 | 8 |
 | Server/Deployment | 1 | 0 | 1 |
-| Nach Launch | 11 | 0 | 11 |
-| **GESAMT** | **32** | **1** | **31** |
+| Nach Launch | 12 | 0 | 12 |
+| **GESAMT** | **33** | **1** | **32** |
