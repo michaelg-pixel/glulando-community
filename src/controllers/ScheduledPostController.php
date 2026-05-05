@@ -1,16 +1,12 @@
 <?php
 /**
- * glulando.de — Scheduled Post Controller v3.0.1
- * v3.0.1: Bugfix sanitizeCountdown — Past-Check entfernt. Bei aktivem CTA-Expires kann
- *          target in Vergangenheit sein (CTA-Phase). Cron-Job archiviert automatisch.
- * v3.0: + Countdown-Felder (countdown_target, countdown_label, countdown_emoji, countdown_cta_expires)
- *        Direkt im Calendar-Modal setzbar. Bei Recurrence nur auf Parent (Datum ist einmalig).
- *        Beim Publish wandern Werte in posts.metadata.countdown_* — Renderer (community-countdown-post.js) liest sie.
+ * glulando.de — Scheduled Post Controller v3.1
+ * v3.1: + countdown_banner_color (green|blue|purple|red|orange|dark)
+ *        Wird in scheduled_posts.countdown_banner_color gespeichert und beim Publish
+ *        in posts.metadata.countdown_banner_color uebernommen.
+ * v3.0.1: Bugfix sanitizeCountdown — Past-Check entfernt.
+ * v3.0: + Countdown-Felder
  * v2.9: + normalizeMediaType()
- * v2.8: + cta_style
- * v2.7: + externer CTA-Link
- * v2.6: + Scarcity + Push beim Publish
- * v2.5: Toleranz 2h TZ-Drift
  */
 
 namespace Glulando\Controllers;
@@ -25,6 +21,7 @@ class ScheduledPostController
     private const LINKED_TABLES = ['course'=>'courses','webinar'=>'webinars','vsl'=>'vsls','coaching'=>'coaching_sessions'];
     private const VALID_CTA_STYLES = ['classic','sunset','purple','gold','dark','outline','fire','neon'];
     private const VALID_MEDIA_TYPES = ['image','video','bunny_video','none'];
+    private const VALID_BANNER_COLORS = ['green','blue','purple','red','orange','dark'];
     private const PAST_TOLERANCE_SEC = 7200;
     private const MAX_SCARCITY_HOURS = 720;
 
@@ -42,6 +39,7 @@ class ScheduledPostController
                     sp.published_post_id, sp.recurrence, sp.recurrence_end, sp.linked_type, sp.linked_id,
                     sp.scarcity_text, sp.scarcity_hours, sp.cta_url, sp.cta_text, sp.cta_style,
                     sp.countdown_target, sp.countdown_label, sp.countdown_emoji, sp.countdown_cta_expires,
+                    sp.countdown_banner_color,
                     CASE
                         WHEN sp.linked_type = 'course' THEN (SELECT title FROM courses WHERE id = sp.linked_id LIMIT 1)
                         WHEN sp.linked_type = 'webinar' THEN (SELECT title FROM webinars WHERE id = sp.linked_id LIMIT 1)
@@ -77,6 +75,7 @@ class ScheduledPostController
                 'countdown_label' => $p->countdown_label ?? null,
                 'countdown_emoji' => $p->countdown_emoji ?? null,
                 'countdown_cta_expires' => $p->countdown_cta_expires ?? null,
+                'countdown_banner_color' => $p->countdown_banner_color ?? 'green',
             ];
         }
         Response::success(['calendar' => $calendar, 'month' => $month]);
@@ -97,7 +96,7 @@ class ScheduledPostController
         $imageUrl = $input['image_url'] ?? null;
         [$scarcityText, $scarcityHours] = $this->sanitizeScarcity($input);
         [$ctaUrl, $ctaText, $ctaStyle] = $this->sanitizeCta($input);
-        [$cdTarget, $cdLabel, $cdEmoji, $cdCtaExpires] = $this->sanitizeCountdown($input);
+        [$cdTarget, $cdLabel, $cdEmoji, $cdCtaExpires, $cdBannerColor] = $this->sanitizeCountdown($input);
 
         if (empty($content)) Response::error('Inhalt darf nicht leer sein.', 422);
         if (mb_strlen($content) > 5000) Response::error('Max 5000 Zeichen.', 422);
@@ -117,8 +116,8 @@ class ScheduledPostController
         }
 
         $parentId = $this->db->insert(
-            "INSERT INTO scheduled_posts (webapp_id, user_id, content, media_url, media_type, image_url, status, scheduled_at, recurrence, recurrence_end, linked_type, linked_id, scarcity_text, scarcity_hours, cta_url, cta_text, cta_style, countdown_target, countdown_label, countdown_emoji, countdown_cta_expires) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            [$webapp->id, $user->sub, $content, $input['media_url'] ?? null, $input['media_type'] ?? null, $imageUrl, $status, date('Y-m-d H:i:s', $ts), $recurrence, $recurrenceEnd, $linkedType, $linkedId, $scarcityText, $scarcityHours, $ctaUrl, $ctaText, $ctaStyle, $cdTarget, $cdLabel, $cdEmoji, $cdCtaExpires]
+            "INSERT INTO scheduled_posts (webapp_id, user_id, content, media_url, media_type, image_url, status, scheduled_at, recurrence, recurrence_end, linked_type, linked_id, scarcity_text, scarcity_hours, cta_url, cta_text, cta_style, countdown_target, countdown_label, countdown_emoji, countdown_cta_expires, countdown_banner_color) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            [$webapp->id, $user->sub, $content, $input['media_url'] ?? null, $input['media_type'] ?? null, $imageUrl, $status, date('Y-m-d H:i:s', $ts), $recurrence, $recurrenceEnd, $linkedType, $linkedId, $scarcityText, $scarcityHours, $ctaUrl, $ctaText, $ctaStyle, $cdTarget, $cdLabel, $cdEmoji, $cdCtaExpires, $cdBannerColor]
         );
 
         if ($recurrence !== 'none') {
@@ -150,14 +149,13 @@ class ScheduledPostController
         return [$url, $text, $style];
     }
 
-    /* v3.0.1: Past-Check entfernt — bei aktivem cta_expires kann target in Vergangenheit sein.
-                Cron-Job (archive-countdown-runner) archiviert automatisch nach 24h+ Ablauf. */
+    /* v3.1: + Banner-Color */
     private function sanitizeCountdown(array $input): array
     {
         $target = trim((string)($input['countdown_target'] ?? ''));
-        if ($target === '') return [null, null, null, null];
+        if ($target === '') return [null, null, null, null, 'green'];
         $tts = strtotime($target);
-        if (!$tts) return [null, null, null, null];
+        if (!$tts) return [null, null, null, null, 'green'];
         $label = mb_substr(trim((string)($input['countdown_label'] ?? 'Launch Countdown')), 0, 60);
         $emoji = mb_substr(trim((string)($input['countdown_emoji'] ?? "\xF0\x9F\x9A\x80")), 0, 8);
         $ctaExp = trim((string)($input['countdown_cta_expires'] ?? ''));
@@ -166,12 +164,14 @@ class ScheduledPostController
             $ets = strtotime($ctaExp);
             if ($ets && $ets > $tts) $ctaExpOut = date('Y-m-d H:i:s', $ets);
         }
-        return [date('Y-m-d H:i:s', $tts), $label ?: 'Launch Countdown', $emoji ?: "\xF0\x9F\x9A\x80", $ctaExpOut];
+        $color = trim((string)($input['countdown_banner_color'] ?? 'green'));
+        if (!in_array($color, self::VALID_BANNER_COLORS, true)) $color = 'green';
+        return [date('Y-m-d H:i:s', $tts), $label ?: 'Launch Countdown', $emoji ?: "\xF0\x9F\x9A\x80", $ctaExpOut, $color];
     }
 
     private function generateRecurring(int $wid, int $uid, int $parentId, string $content, ?string $mediaUrl, ?string $mediaType, ?string $imageUrl, string $status, int $startTs, string $recurrence, ?string $endDate, ?string $linkedType = null, ?int $linkedId = null, ?string $scarcityText = null, ?int $scarcityHours = null, ?string $ctaUrl = null, ?string $ctaText = null, ?string $ctaStyle = null): void
     {
-        /* Countdown wird bewusst NICHT auf wiederkehrende Posts kopiert (einmaliges Datum). */
+        /* Countdown wird bewusst NICHT auf wiederkehrende Posts kopiert. */
         $intervals = ['daily'=>'+1 day','weekly'=>'+1 week','biweekly'=>'+2 weeks','monthly'=>'+1 month'];
         $interval = $intervals[$recurrence] ?? null;
         if (!$interval) return;
@@ -222,12 +222,13 @@ class ScheduledPostController
             $sets[] = 'cta_text = ?'; $vals[] = $ct;
             $sets[] = 'cta_style = ?'; $vals[] = $cs;
         }
-        if (array_key_exists('countdown_target', $input) || array_key_exists('countdown_label', $input) || array_key_exists('countdown_emoji', $input) || array_key_exists('countdown_cta_expires', $input)) {
-            [$cdt, $cdl, $cde, $cdx] = $this->sanitizeCountdown($input);
+        if (array_key_exists('countdown_target', $input) || array_key_exists('countdown_label', $input) || array_key_exists('countdown_emoji', $input) || array_key_exists('countdown_cta_expires', $input) || array_key_exists('countdown_banner_color', $input)) {
+            [$cdt, $cdl, $cde, $cdx, $cdc] = $this->sanitizeCountdown($input);
             $sets[] = 'countdown_target = ?'; $vals[] = $cdt;
             $sets[] = 'countdown_label = ?'; $vals[] = $cdl;
             $sets[] = 'countdown_emoji = ?'; $vals[] = $cde;
             $sets[] = 'countdown_cta_expires = ?'; $vals[] = $cdx;
+            $sets[] = 'countdown_banner_color = ?'; $vals[] = $cdc;
         }
         if (empty($sets)) Response::error('Nichts zu aktualisieren.', 422);
         $vals[] = $id;
@@ -275,7 +276,7 @@ class ScheduledPostController
         return in_array($mt, self::VALID_MEDIA_TYPES, true) ? $mt : 'none';
     }
 
-    /* v3.0: + countdown_* aus scheduled_posts in posts.metadata.countdown_*  */
+    /* v3.1: + countdown_banner_color in posts.metadata */
     public static function buildPublishMetadata(object $sp): ?string
     {
         $meta = [];
@@ -297,6 +298,9 @@ class ScheduledPostController
             $meta['countdown_emoji']  = (string)($sp->countdown_emoji ?? "\xF0\x9F\x9A\x80");
             if (!empty($sp->countdown_cta_expires)) $meta['countdown_cta_expires'] = (string)$sp->countdown_cta_expires;
             if (!empty($sp->cta_url)) $meta['countdown_url'] = (string)$sp->cta_url;
+            $color = (string)($sp->countdown_banner_color ?? 'green');
+            if (!in_array($color, self::VALID_BANNER_COLORS, true)) $color = 'green';
+            $meta['countdown_banner_color'] = $color;
         }
         return $meta ? json_encode($meta, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) : null;
     }
