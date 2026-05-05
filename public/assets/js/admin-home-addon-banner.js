@@ -1,10 +1,11 @@
 /**
- * glulando — Admin Home Addon-Community Banner v2
+ * glulando — Admin Home Addon-Community Banner v3
+ * v3 05.05.2026: Bei unlimited:true (SuperAdmin) → Banner NICHT zeigen.
+ *      Verhindert "Du hast 999 freie Slots" Banner fuer Plattform-Owner.
+ *      Bridge bleibt aktiv (window.glAddonBanner) damit der +Button
+ *      noch openCreate() aufrufen kann.
  * v2: + window.glAddonBanner-Bridge (openCreate, fetchQuota, getQuota)
- *     fuer Quota-gated "+"-Button (admin-home-coms-plus-btn.js v2).
- *
- * Zeigt einen Top-Banner wenn der Owner verfuegbare Community-Slots
- * (DS24-Upsell) hat. Klick = Modal zum Anlegen.
+ * v1: Initial.
  *
  * Endpoints:
  *   GET  /api/v1/admin/community/additional/quota
@@ -40,9 +41,11 @@
 
     function renderBanner() {
         const available = lastQuota ? (parseInt(lastQuota.available) || 0) : 0;
+        const isUnlimited = lastQuota && lastQuota.unlimited === true;
         const host = document.getElementById(BANNER_ID);
 
-        if (available <= 0) {
+        // v3: SuperAdmin (unlimited) → Banner nicht zeigen
+        if (available <= 0 || isUnlimited) {
             if (host) host.remove();
             document.body.style.paddingTop = '';
             return;
@@ -101,6 +104,7 @@
         const parentName = lastQuota?.parent_name || '';
         const parentSub  = lastQuota?.parent_subdomain || '';
         const remaining  = parseInt(lastQuota?.available) || 0;
+        const isUnlimited = lastQuota?.unlimited === true;
 
         const modal = document.createElement('div');
         modal.className = 'modal-overlay';
@@ -112,7 +116,10 @@
             </div>
             <div class="modal-body">
                 <div style="background:#fef3c7;color:#92400e;padding:10px 12px;border-radius:8px;margin-bottom:14px;font-size:13px;line-height:1.5;">
-                    Verf\u00fcgbare Slots: <strong>${remaining}</strong>${parentSub ? `<br><span style="opacity:.8;">Hauptaccount: ${esc(parentSub)}.glulando.de</span>` : ''}
+                    ${isUnlimited
+                        ? `\u{1F451} <strong>Plattform-Owner</strong> \u2014 unbegrenzte Communities${parentSub ? `<br><span style="opacity:.8;">Hauptaccount: ${esc(parentSub)}.glulando.de</span>` : ''}`
+                        : `Verf\u00fcgbare Slots: <strong>${remaining}</strong>${parentSub ? `<br><span style="opacity:.8;">Hauptaccount: ${esc(parentSub)}.glulando.de</span>` : ''}`
+                    }
                 </div>
                 <div class="form-group">
                     <label class="form-label">Name der Community *</label>
@@ -125,6 +132,9 @@
                         <span class="text-sm text-muted">.glulando.de</span>
                     </div>
                     <div class="text-xs text-muted" style="margin-top:4px;">3\u201332 Zeichen, nur a\u2013z, 0\u20139 und Bindestrich</div>
+                </div>
+                <div style="font-size:11px;color:var(--text-muted);background:#eff6ff;border:1px solid #bfdbfe;padding:8px 10px;border-radius:6px;line-height:1.5">
+                    \u2728 KI-Experten werden im Hintergrund erstellt (~1 Min). Du kannst die Community sofort betreten.
                 </div>
             </div>
             <div class="modal-footer">
@@ -165,7 +175,7 @@
             try {
                 const res = await API.post('/admin/community/additional', { name, subdomain: sub });
                 if (res && res.tenant_id) {
-                    if (window.Toast) Toast.success(`Community "${name}" angelegt!`);
+                    if (window.Toast) Toast.success(`Community "${name}" angelegt! KI-Experten werden im Hintergrund erstellt.`);
                     close();
                     await fetchQuota();
                     setTimeout(() => {
@@ -211,7 +221,6 @@
         }, 250));
     }
 
-    /* v2: Bridge fuer externe Trigger (Plus-Button etc.) */
     window.glAddonBanner = {
         openCreate: openModal,
         fetchQuota: fetchQuota,
@@ -221,5 +230,5 @@
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
     else boot();
 
-    console.log('[gl-addon-banner v2] Loaded');
+    console.log('[gl-addon-banner v3] Loaded');
 })();
