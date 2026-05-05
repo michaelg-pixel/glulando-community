@@ -1,6 +1,7 @@
 <?php
 /**
- * Countdown Post Controller v1.2
+ * Countdown Post Controller v1.3
+ * v1.3: + countdown_banner_color (Banner-Farbauswahl: green|blue|purple|red|orange|dark)
  * v1.2: + countdown_cta_expires, countdown_expired_text
  */
 
@@ -12,6 +13,8 @@ use Glulando\Core\Response;
 class CountdownPostController
 {
     private Database $db;
+    private const ALLOWED_COLORS = ['green','blue','purple','red','orange','dark'];
+
     public function __construct() { $this->db = Database::getInstance(); }
 
     public function active(array $params = []): void
@@ -39,6 +42,7 @@ class CountdownPostController
                 'countdown_url'          => $meta['countdown_url'] ?? null,
                 'countdown_cta_expires'  => $meta['countdown_cta_expires'] ?? null,
                 'countdown_expired_text' => $meta['countdown_expired_text'] ?? null,
+                'countdown_banner_color' => $meta['countdown_banner_color'] ?? 'green',
                 'is_pinned'              => (bool)$p->is_pinned,
             ];
         }
@@ -59,6 +63,9 @@ class CountdownPostController
         $target = $input['countdown_target'] ?? null;
         if (!$target || strtotime($target) === false) { Response::error('Ung\u00fcltiges Datum.', 422); return; }
 
+        $color = trim($input['countdown_banner_color'] ?? 'green');
+        if (!in_array($color, self::ALLOWED_COLORS, true)) { $color = 'green'; }
+
         $meta = $post->metadata ? json_decode($post->metadata, true) : [];
         $meta['countdown_target']       = $target;
         $meta['countdown_label']        = trim($input['countdown_label'] ?? 'Launch Countdown');
@@ -66,6 +73,7 @@ class CountdownPostController
         $meta['countdown_url']          = trim($input['countdown_url'] ?? '');
         $meta['countdown_cta_expires']  = trim($input['countdown_cta_expires'] ?? '');
         $meta['countdown_expired_text'] = trim($input['countdown_expired_text'] ?? '');
+        $meta['countdown_banner_color'] = $color;
 
         $this->db->execute("UPDATE posts SET metadata = ? WHERE id = ?",
             [json_encode($meta, JSON_UNESCAPED_UNICODE), $postId]);
@@ -83,7 +91,15 @@ class CountdownPostController
         if (!$post) { Response::error('Post nicht gefunden.', 404); return; }
         if ((int)$post->webapp_id !== (int)$webapp->id) { Response::error('Kein Zugang.', 403); return; }
         $meta = $post->metadata ? json_decode($post->metadata, true) : [];
-        unset($meta['countdown_target'],$meta['countdown_label'],$meta['countdown_emoji'],$meta['countdown_url'],$meta['countdown_cta_expires'],$meta['countdown_expired_text']);
+        unset(
+            $meta['countdown_target'],
+            $meta['countdown_label'],
+            $meta['countdown_emoji'],
+            $meta['countdown_url'],
+            $meta['countdown_cta_expires'],
+            $meta['countdown_expired_text'],
+            $meta['countdown_banner_color']
+        );
         $metaJson = empty($meta) ? null : json_encode($meta, JSON_UNESCAPED_UNICODE);
         $this->db->execute("UPDATE posts SET metadata = ? WHERE id = ?", [$metaJson, $postId]);
         Response::success(null, 'Countdown entfernt.');
