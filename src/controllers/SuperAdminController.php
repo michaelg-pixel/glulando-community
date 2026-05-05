@@ -1,14 +1,13 @@
 <?php
 /**
- * glulando.de — SuperAdmin Controller v4.11
+ * glulando.de — SuperAdmin Controller v4.12
  *
- * v4.11: + addAdditional() — legt Zusatz-Community fuer bestehenden
- *        Hauptkunden an (gleicher owner_user_id, tenant_type='additional',
- *        parent_tenant_id=parent.id). Kein neuer User, kein Welcome-Mail.
+ * v4.12: + System-Protection: deleteTenant/updateTenantStatus/suspendTenant
+ *        respektieren webapps.is_system_protected (403). tenants() liefert
+ *        is_system_protected (max ueber alle Webapps des Tenants).
+ * v4.11: addAdditional()
  * v4.10: tenants() Filter ?type=primary|additional|all + counts.
  * v4.9.2: u.referral_digistore_id, referral_locked_at, referred_member_count
- * v4.9.1: FIX SQL-Syntax
- * v4.9: dashboard() liefert payment_methods + digistore health-stats
  */
 
 namespace Glulando\Controllers;
@@ -43,6 +42,21 @@ class SuperAdminController
     }
 
     private function id(array $params): int { return (int) ($params['id'] ?? 0); }
+
+    /**
+     * v4.12: Wirft 403 wenn IRGENDEIN webapp des Tenants is_system_protected=1.
+     * Greift fuer ALLE Rollen (auch SuperAdmin selbst).
+     */
+    private function assertNotProtected(int $tenantId): void
+    {
+        $row = $this->db->queryOne(
+            "SELECT 1 FROM webapps WHERE tenant_id = ? AND is_system_protected = 1 LIMIT 1",
+            [$tenantId]
+        );
+        if ($row) {
+            Response::error("System-gesch\u{00fc}tzt. Diese Aktion ist nicht erlaubt.", 403);
+        }
+    }
 
     // ═══════════════════════════════════════════════════
     // DASHBOARD
@@ -83,7 +97,8 @@ class SuperAdminController
         $cwc = !empty($countWhere) ? "WHERE ".implode(' AND ',$countWhere) : '';
         $countRow = $this->db->query("SELECT COUNT(*) AS total, SUM(CASE WHEN t.tenant_type='primary' THEN 1 ELSE 0 END) AS primary_count, SUM(CASE WHEN t.tenant_type='additional' THEN 1 ELSE 0 END) AS additional_count FROM tenants t LEFT JOIN users u ON u.id=t.owner_user_id {$cwc}", $cp);
 
-        $tenants = $this->db->query("SELECT t.id,t.name,t.subdomain,t.plan,t.plan_billing,t.member_limit,t.monthly_price_eur,t.subscription_status,t.status,t.tenant_type,t.parent_tenant_id,t.created_at,t.contract_signed_at,t.tos_accepted_at,t.next_billing_date,t.digistore_order_id,t.stripe_customer_id,t.lifetime_granted_at,u.id as owner_user_id,u.email,u.first_name,u.last_name,u.last_login_at,u.referral_digistore_id,u.referral_locked_at,p.name as parent_name,p.subdomain as parent_subdomain,(SELECT COUNT(*) FROM users WHERE tenant_id=t.id AND role NOT IN('admin','superadmin')) as member_count,(SELECT COUNT(*) FROM users WHERE tenant_id=t.id AND referral_digistore_id IS NOT NULL) as referred_member_count,(SELECT COUNT(*) FROM webapps WHERE tenant_id=t.id) as webapp_count,(SELECT COUNT(*) FROM tenants ch WHERE ch.parent_tenant_id=t.id) as additional_count,COALESCE((SELECT SUM(wc2.balance) FROM webapp_credits wc2 JOIN webapps w2 ON w2.id=wc2.webapp_id WHERE w2.tenant_id=t.id),0) as total_credits,(SELECT COUNT(*) FROM push_subscriptions ps JOIN users u2 ON u2.id=ps.user_id WHERE u2.tenant_id=t.id) as push_subs,(SELECT COUNT(*) FROM webapp_api_integrations wai JOIN webapps w3 ON w3.id=wai.webapp_id WHERE w3.tenant_id=t.id AND wai.api_key_enc IS NOT NULL AND wai.api_key_enc != '') as own_api_count,(SELECT a.promo_code FROM affiliates a WHERE a.user_id = t.owner_user_id AND a.status = 'active' LIMIT 1) as promo_code FROM tenants t LEFT JOIN users u ON u.id=t.owner_user_id LEFT JOIN tenants p ON p.id=t.parent_tenant_id {$wc} ORDER BY t.created_at DESC LIMIT 200", $p);
+        // v4.12: + is_system_protected (Subselect MAX ueber alle Webapps des Tenants)
+        $tenants = $this->db->query("SELECT t.id,t.name,t.subdomain,t.plan,t.plan_billing,t.member_limit,t.monthly_price_eur,t.subscription_status,t.status,t.tenant_type,t.parent_tenant_id,t.created_at,t.contract_signed_at,t.tos_accepted_at,t.next_billing_date,t.digistore_order_id,t.stripe_customer_id,t.lifetime_granted_at,u.id as owner_user_id,u.email,u.first_name,u.last_name,u.last_login_at,u.referral_digistore_id,u.referral_locked_at,p.name as parent_name,p.subdomain as parent_subdomain,(SELECT COUNT(*) FROM users WHERE tenant_id=t.id AND role NOT IN('admin','superadmin')) as member_count,(SELECT COUNT(*) FROM users WHERE tenant_id=t.id AND referral_digistore_id IS NOT NULL) as referred_member_count,(SELECT COUNT(*) FROM webapps WHERE tenant_id=t.id) as webapp_count,(SELECT COUNT(*) FROM tenants ch WHERE ch.parent_tenant_id=t.id) as additional_count,COALESCE((SELECT SUM(wc2.balance) FROM webapp_credits wc2 JOIN webapps w2 ON w2.id=wc2.webapp_id WHERE w2.tenant_id=t.id),0) as total_credits,(SELECT COUNT(*) FROM push_subscriptions ps JOIN users u2 ON u2.id=ps.user_id WHERE u2.tenant_id=t.id) as push_subs,(SELECT COUNT(*) FROM webapp_api_integrations wai JOIN webapps w3 ON w3.id=wai.webapp_id WHERE w3.tenant_id=t.id AND wai.api_key_enc IS NOT NULL AND wai.api_key_enc != '') as own_api_count,(SELECT a.promo_code FROM affiliates a WHERE a.user_id = t.owner_user_id AND a.status = 'active' LIMIT 1) as promo_code,COALESCE((SELECT MAX(is_system_protected) FROM webapps WHERE tenant_id=t.id),0) as is_system_protected FROM tenants t LEFT JOIN users u ON u.id=t.owner_user_id LEFT JOIN tenants p ON p.id=t.parent_tenant_id {$wc} ORDER BY t.created_at DESC LIMIT 200", $p);
 
         Response::success([
             'tenants' => $tenants,
@@ -194,9 +209,11 @@ class SuperAdminController
         } catch (\Throwable $e) { error_log("Welcome-Email fehlgeschlagen: " . $e->getMessage()); }
     }
 
+    /** v4.12: + System-Protection-Guard */
     public function deleteTenant(array $params = []): void
     {
         $id = $this->id($params);
+        $this->assertNotProtected($id);
         $tenant = $this->db->query("SELECT * FROM tenants WHERE id=?", [$id]);
         if (empty($tenant)) { Response::error('Nicht gefunden.', 404); return; }
         $t = $tenant[0];
@@ -234,12 +251,17 @@ class SuperAdminController
         Response::success(['token'=>$token,'subdomain'=>$tenant[0]->subdomain,'message'=>"Eingeloggt als {$owner[0]->email}."]);
     }
 
+    /** v4.12: + System-Protection-Guard (verhindert auch Umweg ueber status='cancelled'/'suspended') */
     public function updateTenantStatus(array $params = []): void
     {
         $id = $this->id($params);
         $data = json_decode(file_get_contents('php://input'), true);
         $status = $data['status'] ?? null;
         if (!$status||!in_array($status,['active','suspended','cancelled'])) { Response::error("Ung\u{00fc}ltiger Status.",422); return; }
+        // Reaktivieren ist immer ok, sperren/cancellen nur wenn nicht protected
+        if (in_array($status, ['suspended','cancelled'], true)) {
+            $this->assertNotProtected($id);
+        }
         $tenant = $this->db->query("SELECT * FROM tenants WHERE id=?",[$id]);
         if (empty($tenant)) { Response::error('Nicht gefunden.',404); return; }
         $this->db->execute("UPDATE tenants SET status=? WHERE id=?",[$status,$id]);
@@ -259,9 +281,11 @@ class SuperAdminController
         Response::success(['tenant'=>$tenant[0],'webapps'=>$webapps,'contracts'=>$contracts,'tickets'=>$tickets,'children'=>$children]);
     }
 
+    /** v4.12: + System-Protection-Guard */
     public function suspendTenant(array $params = []): void
     {
         $id = $this->id($params);
+        $this->assertNotProtected($id);
         $this->db->execute("UPDATE tenants SET status='suspended' WHERE id=?",[$id]);
         $this->logAudit('tenant_suspended','tenant',$id);
         Response::success(['message'=>'Gesperrt.']);
