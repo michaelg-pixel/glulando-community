@@ -1,7 +1,8 @@
 <?php
 /**
- * glulando — Community List Controller v2.3
- * v2.3: + Auto-Bunny-Provisioning bei create() + Deprovisioning bei delete()
+ * glulando — Community List Controller v2.4
+ * v2.4: + is_system_protected im list()-Response + delete()-Guard (403 bei Schutz)
+ * v2.3: Auto-Bunny-Provisioning bei create() + Deprovisioning bei delete()
  * v2.2: create() wechselt NICHT mehr active_webapp_id + legt community_ai_config an
  * v2.1: FIX — list() filtert nach status='active'
  */
@@ -92,13 +93,13 @@ class CommunityListController
 
         try {
             if ($role === 'superadmin') {
-                $communities = $this->db->query("SELECT id, name, emoji, subdomain, logo_url, primary_color, secondary_color, accent_color, status, visibility, join_price_eur, stripe_price_id, digistore_product_id, payment_type FROM webapps WHERE status = 'active' ORDER BY id ASC");
+                $communities = $this->db->query("SELECT id, name, emoji, subdomain, logo_url, primary_color, secondary_color, accent_color, status, visibility, join_price_eur, stripe_price_id, digistore_product_id, payment_type, is_system_protected FROM webapps WHERE status = 'active' ORDER BY id ASC");
             } elseif ($userId) {
-                $communities = $this->db->query("SELECT w.id, w.name, w.emoji, w.subdomain, w.logo_url, w.primary_color, w.secondary_color, w.accent_color, w.status, w.visibility, w.join_price_eur, w.stripe_price_id, w.digistore_product_id, w.payment_type FROM webapps w JOIN user_community_memberships ucm ON ucm.webapp_id = w.id WHERE ucm.user_id = ? AND ucm.role = 'moderator' AND w.status = 'active' ORDER BY w.id ASC", [$userId]);
+                $communities = $this->db->query("SELECT w.id, w.name, w.emoji, w.subdomain, w.logo_url, w.primary_color, w.secondary_color, w.accent_color, w.status, w.visibility, w.join_price_eur, w.stripe_price_id, w.digistore_product_id, w.payment_type, w.is_system_protected FROM webapps w JOIN user_community_memberships ucm ON ucm.webapp_id = w.id WHERE ucm.user_id = ? AND ucm.role = 'moderator' AND w.status = 'active' ORDER BY w.id ASC", [$userId]);
                 if (empty($communities)) {
                     $tenantId = is_object($user) ? (int)($user->tenant_id ?? 0) : 0;
                     if ($tenantId) {
-                        $communities = $this->db->query("SELECT id, name, emoji, subdomain, logo_url, primary_color, secondary_color, accent_color, status, visibility, join_price_eur, stripe_price_id, digistore_product_id, payment_type FROM webapps WHERE tenant_id = ? AND status = 'active' ORDER BY id ASC", [$tenantId]);
+                        $communities = $this->db->query("SELECT id, name, emoji, subdomain, logo_url, primary_color, secondary_color, accent_color, status, visibility, join_price_eur, stripe_price_id, digistore_product_id, payment_type, is_system_protected FROM webapps WHERE tenant_id = ? AND status = 'active' ORDER BY id ASC", [$tenantId]);
                         foreach ($communities as $c) { $this->db->execute("INSERT IGNORE INTO user_community_memberships (user_id, webapp_id, role, joined_at) VALUES (?, ?, 'moderator', NOW())", [$userId, $c->id]); }
                     }
                 }
@@ -116,6 +117,7 @@ class CommunityListController
                 $bal = $this->db->queryOne("SELECT balance FROM webapp_credits WHERE webapp_id = ?", [$c->id]);
                 $c->credit_balance = (int)($bal->balance ?? 0);
                 $c->is_active = ($activeWid && (int)$activeWid === (int)$c->id);
+                $c->is_system_protected = (int)($c->is_system_protected ?? 0);
             }
 
             Response::success(['communities' => $communities ?: [], 'active_webapp_id' => $activeWid ? (int)$activeWid : null]);
@@ -218,7 +220,7 @@ class CommunityListController
         Response::success(['community' => $c]);
     }
 
-    /** v2.3: + Auto-Bunny-Deprovisioning */
+    /** v2.4: System-Protection-Guard + Auto-Bunny-Deprovisioning */
     public function delete(array $params = []): void
     {
         $userId = $this->getUserId();
@@ -229,8 +231,14 @@ class CommunityListController
         $user = $GLOBALS['auth_user'] ?? null;
         $role = is_object($user) ? ($user->role ?? '') : '';
 
-        $webapp = $this->db->queryOne("SELECT id, name, tenant_id FROM webapps WHERE id = ? AND status = 'active'", [$id]);
+        $webapp = $this->db->queryOne("SELECT id, name, tenant_id, is_system_protected FROM webapps WHERE id = ? AND status = 'active'", [$id]);
         if (!$webapp) { Response::error('Community nicht gefunden.', 404); return; }
+
+        // v2.4: System-Schutz greift fuer ALLE Rollen (auch SuperAdmin)
+        if ((int)($webapp->is_system_protected ?? 0) === 1) {
+            Response::error("Diese System-Community ist gesch\u{00fc}tzt und kann nicht gel\u{00f6}scht werden.", 403);
+            return;
+        }
 
         if ($role !== 'superadmin') {
             $access = $this->db->queryOne("SELECT id FROM user_community_memberships WHERE user_id = ? AND webapp_id = ? AND role = 'moderator'", [$userId, $id]);
