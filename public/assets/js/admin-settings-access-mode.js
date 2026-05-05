@@ -1,22 +1,18 @@
 /**
- * admin-settings-access-mode.js v1.1 (05.05.2026)
+ * admin-settings-access-mode.js v1.2 (05.05.2026)
  *
- * v1.1: - Stripe-Option entfernt (in Lite nicht konfigurierbar — Bug-Fix)
- *       - DS24-Setup-Anleitung (3 Schritte) als Info-Box im Paid-Section
- *       - Subdomain-spezifische IPN-URL automatisch eingeblendet
- * v1.0: Erstversion mit Free/Paid + Stripe/DS24
- *
- * Zugangsmodell-Card auf /admin/settings (3. Card unter Allgemein + KI-Coach)
- * + dismissible Hinweis-Banner auf /admin/home wenn noch nicht konfiguriert.
+ * v1.2: BUGFIX — Banner auf /admin/home erscheint wieder.
+ *       - Role-Check entfernt (RoleMiddleware gated /admin/* server-side, redundant)
+ *       - Mount-Selector erweitert (deckt mehr Layout-Varianten ab)
+ *       - Auto-Dismiss nur bei member_paid_enabled=true (nicht mehr bei nur dsId)
+ *       - Save speichert NICHT mehr automatisch DISMISS_KEY (nur X-Click dismisst dauerhaft)
+ *       - Console.log fuer Debugging
+ * v1.1: Stripe-Option entfernt + DS24-Setup-Anleitung
+ * v1.0: Erstversion
  *
  * Backend:
  *   GET   /api/v1/admin/plan/access
  *   PATCH /api/v1/admin/plan/access
- *
- * DB: webapp_access_settings.member_paid_enabled / member_price_monthly /
- *     member_payment_provider / member_digistore_product_id
- *
- * Mobile-first. Verwendet vorhandene CSS-Variablen.
  */
 (function () {
     'use strict';
@@ -36,7 +32,7 @@
         if (injected.settings) return;
         var area = document.getElementById('settings-area');
         if (!area) return;
-        if (area.querySelector('.skeleton')) return; // warte bis lite-patch fertig
+        if (area.querySelector('.skeleton')) return;
         if (document.getElementById(CARD_ID)) return;
         injected.settings = true;
 
@@ -76,17 +72,14 @@
             'Lege fest, ob Mitglieder kostenlos beitreten oder vor dem Beitritt einen kostenpflichtigen Plan kaufen m\u00fcssen.' +
             '</p>' +
 
-            /* Mode-Switch */
             '<div style="display:grid;gap:10px;margin-bottom:16px">' +
                 modeOption('free', '\uD83C\uDD93', 'Kostenlos', 'Mitglieder treten frei bei. Du verdienst \u00fcber DS24-Affiliate-Empfehlungen der KI-Experten.', !isPaid) +
                 modeOption('paid', '\uD83D\uDCB3', 'Kostenpflichtig', 'Mitglieder kaufen \u00fcber Digistore24 vor dem Beitritt. Zugang wird automatisch nach Zahlungseingang aktiviert.', isPaid) +
             '</div>' +
 
-            /* Paid-Detail-Felder */
             '<div id="acc-paid-fields" style="display:' + (isPaid ? 'block' : 'none') + ';' +
             'border-top:1px solid var(--border,#e2e8f0);padding-top:14px;margin-top:4px">' +
 
-                /* Setup-Anleitung */
                 '<div style="background:rgba(245,158,11,0.08);border:1px solid rgba(245,158,11,0.25);' +
                 'border-radius:10px;padding:12px 14px;margin-bottom:16px;font-size:12px;line-height:1.6;color:var(--text,#0f172a)">' +
                     '<div style="font-weight:700;margin-bottom:6px">\uD83D\uDCDD So richtest du es ein:</div>' +
@@ -169,8 +162,11 @@
         btn.disabled = true; btn.textContent = '\u23F3 Speichern...';
         try {
             await API.patch('/admin/plan/access', payload);
-            try { localStorage.setItem(DISMISS_KEY, '1'); } catch (e) {}
             Toast.success(paid ? 'Kostenpflichtige Community gespeichert!' : 'Kostenlose Community gespeichert!');
+            // v1.2: Banner-Dismiss NUR wenn paid AKTIVIERT wurde — sonst weiter sichtbar
+            if (paid) { try { localStorage.setItem(DISMISS_KEY, '1'); } catch (e) {} }
+            // Hint-Banner sofort entfernen falls sichtbar
+            var existing = document.getElementById(HINT_ID); if (existing) existing.remove();
         } catch (e) {
             Toast.error(e.message || 'Fehler beim Speichern');
         }
@@ -182,23 +178,33 @@
        ============================================================ */
     async function injectHomeHint() {
         if (injected.home) return;
-        try { if (localStorage.getItem(DISMISS_KEY) === '1') return; } catch (e) {}
+        try {
+            if (localStorage.getItem(DISMISS_KEY) === '1') {
+                console.log('[AccessMode] Hint dismissed via localStorage. Reset: localStorage.removeItem("' + DISMISS_KEY + '")');
+                return;
+            }
+        } catch (e) {}
         if (document.getElementById(HINT_ID)) return;
 
-        // Defensiv: nur fuer Admin-Rolle
-        if (typeof State !== 'undefined' && State.user && State.user.role && State.user.role !== 'admin') return;
-
-        var host = document.querySelector('.admin-home, #admin-home, .page-content, main');
-        if (!host) return;
+        // v1.2: Mount-Selector erweitert
+        var host = document.querySelector('.admin-home, #admin-home, .page-content, .app-content, .main-content, #app, main');
+        if (!host) {
+            console.log('[AccessMode] Hint: kein Mount-Element gefunden');
+            return;
+        }
 
         var data;
         try {
             var res = await API.get('/admin/plan/access');
             data = (res && res.access) || {};
-        } catch (e) { return; }
+        } catch (e) {
+            console.log('[AccessMode] Hint: API-Fehler', e);
+            return;
+        }
 
-        if (data.member_paid_enabled || data.member_digistore_product_id) {
-            try { localStorage.setItem(DISMISS_KEY, '1'); } catch (e) {}
+        // v1.2: Auto-Dismiss NUR wenn paid wirklich aktiviert ist
+        if (data.member_paid_enabled) {
+            console.log('[AccessMode] Hint: paid bereits aktiviert, kein Banner');
             return;
         }
         injected.home = true;
@@ -221,6 +227,7 @@
             'style="background:transparent;border:0;font-size:18px;color:var(--text-muted,#64748b);cursor:pointer;padding:0 4px;flex-shrink:0">\u00D7</button>';
 
         host.insertBefore(hint, host.firstChild);
+        console.log('[AccessMode] Hint injected in', host.tagName, host.className || host.id);
 
         document.getElementById('acc-hint-x').addEventListener('click', function () {
             try { localStorage.setItem(DISMISS_KEY, '1'); } catch (e) {}
@@ -229,7 +236,7 @@
     }
 
     /* ============================================================
-       Polling-Loop (500ms — laut User-Memory zuverlaessiger als MutationObserver)
+       Polling-Loop (500ms)
        ============================================================ */
     function tick() {
         if (!loaded()) return;
@@ -240,7 +247,7 @@
             injected.home = false;
         }
         if (p === '/admin/settings') injectCard();
-        else if (p === '/admin/home' || p === '/admin') injectHomeHint();
+        else if (p === '/admin/home' || p === '/admin' || p === '/admin/') injectHomeHint();
     }
 
     setInterval(tick, 500);
@@ -250,5 +257,5 @@
         tick();
     }
 
-    console.log('[AccessMode] v1.1 loaded');
+    console.log('[AccessMode] v1.2 loaded');
 })();
