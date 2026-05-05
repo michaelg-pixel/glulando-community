@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Route Loader v9.6 (Lite)
+ * glulando.de — Route Loader v9.7 (Lite)
+ * v9.7: + routes-unsubscribe.php (DSGVO 1-Click Abmeldung)
  * v9.6: + routes-affiliate-clicks.php (Click-Tracking + Stats fuer DS24-Empfehlungen)
  * v9.5: + routes-admin-platform-support.php (Admin ↔ SuperAdmin Support)
  * v9.4: + routes-admin-audit-pdf.php (DSGVO-Nachweis-PDF pro Member)
@@ -17,6 +18,7 @@ return function (\Glulando\Core\Router $router) {
     (require $dir . '/routes-public.php')($router);
     (require $dir . '/routes-marketing.php')($router);
     (require $dir . '/routes-partner-ref.php')($router);
+    (require $dir . '/routes-unsubscribe.php')($router);
 
     // === MEMBER ===
     (require $dir . '/routes-member.php')($router);
