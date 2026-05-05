@@ -1,11 +1,14 @@
 <?php
 /**
- * glulando.de — Compliance Controller v1.4
+ * glulando.de — Compliance Controller v1.5
+ * v1.5: Legal-Vererbung primary↔additional Tenants:
+ *       - additional tenant erbt automatisch Rechtstexte vom parent_tenant
+ *       - Admin publiziert auf einer Community → gilt für alle seine Communities
+ *       - Read: parent zuerst, dann own (Backward-Compat), dann Platform-Default
+ *       - Save/Publish: immer am effective_webapp_id (Parent bei additional)
+ *       Betrifft legalPage, adminLegalPages, adminSaveLegalPage, adminPublishLegalPage
  * v1.4: BUGFIX Router-Kompatibilitaet — alle Route-Handler-Methoden
  *       erwarten jetzt array $params (Router v2.3 uebergibt immer Array).
- *       Vorher: typed scalars (int $id, string $type) → TypeError.
- *       Betroffen: legalPage, confirmOptIn, adminPublishLegalPage,
- *                  superadminProcessDeletion, superadminDataExport
  * v1.3: Multi-Tenant-Trennung der Legal-Seiten:
  *       - adminLegalPages() liefert Plattform-Pages (webapp_id IS NULL)
  *         NUR fuer die Haupt-WebApp glulando.de (webapp_id=1) zurueck.
@@ -31,57 +34,82 @@ class ComplianceController
         $this->db = Database::getInstance();
     }
 
-    /** v1.4: array $params statt string $type */
+    /**
+     * v1.5: Liefert die effektive webapp_id fuer Legal-Operationen.
+     * Ist der Tenant 'additional', wird parent_tenant_id zurueckgegeben,
+     * sodass alle Communities eines Admins dieselben Rechtstexte teilen.
+     */
+    private function effectiveLegalWebappId(int $webappId): int
+    {
+        if ($webappId <= 0) return $webappId;
+        $t = $this->db->queryOne(
+            "SELECT tenant_type, parent_tenant_id FROM tenants WHERE id = ? LIMIT 1",
+            [$webappId]
+        );
+        if ($t && ($t->tenant_type ?? null) === 'additional' && !empty($t->parent_tenant_id)) {
+            return (int)$t->parent_tenant_id;
+        }
+        return $webappId;
+    }
+
+    /** v1.5: legalPage liest mit Vererbung (parent zuerst, dann own als Backward-Compat) */
     public function legalPage(array $params): void
     {
         $type = (string)($params['type'] ?? '');
         $validTypes = ['impressum', 'datenschutz', 'agb', 'avv', 'widerrufsbelehrung'];
         if (!in_array($type, $validTypes)) { Response::error('Ung\u{00fc}ltiger Seitentyp.', 404); return; }
-        $webappId = $GLOBALS['webapp_id'] ?? null;
+        $webappId  = (int)($GLOBALS['webapp_id'] ?? 0);
+        $effective = $this->effectiveLegalWebappId($webappId);
 
-        // Prio 1 — im Page Builder gestaltete Legal-Seite (landing_pages)
-        if ($webappId) {
+        // Suche-Reihenfolge: erst Parent (= effective), dann own (Backward-Compat fuer alte additional-Daten)
+        $candidates = [];
+        if ($effective > 0) $candidates[] = $effective;
+        if ($webappId > 0 && $webappId !== $effective) $candidates[] = $webappId;
+
+        foreach ($candidates as $wid) {
+            // Prio 1 — im Page Builder gestaltete Legal-Seite (landing_pages)
             $lp = $this->db->queryOne(
                 "SELECT title, body_html, updated_at FROM landing_pages
                  WHERE webapp_id = ? AND slug = ? AND status = 'published' AND body_html IS NOT NULL AND body_html <> ''
                  LIMIT 1",
-                [$webappId, 'legal-' . $type]
+                [$wid, 'legal-' . $type]
             );
             if ($lp && !empty($lp->body_html)) {
                 Response::success([
-                    'type'       => $type,
-                    'title'      => $lp->title ?: ucfirst($type),
-                    'content'    => $lp->body_html,
-                    'version'    => 'builder',
+                    'type' => $type, 'title' => $lp->title ?: ucfirst($type),
+                    'content' => $lp->body_html, 'version' => 'builder',
                     'updated_at' => $lp->updated_at,
                 ]);
                 return;
             }
-        }
-
-        // Prio 2 — eigener HTML-Text in legal_pages
-        $page = null;
-        if ($webappId) {
+            // Prio 2 — eigener HTML-Text in legal_pages
             $result = $this->db->query(
                 "SELECT title, content, version, updated_at FROM legal_pages
                  WHERE webapp_id = ? AND page_type = ? AND published = TRUE",
-                [$webappId, $type]
+                [$wid, $type]
             );
-            if (!empty($result)) $page = $result[0];
+            if (!empty($result)) {
+                $page = $result[0];
+                Response::success(['type' => $type, 'title' => $page->title, 'content' => $page->content, 'version' => $page->version, 'updated_at' => $page->updated_at]);
+                return;
+            }
         }
 
-        // v1.3: Prio 3 — Plattform-Default NUR fuer Haupt-WebApp glulando.de
-        if (!$page && (int)$webappId === self::PLATFORM_WEBAPP_ID) {
+        // Prio 3 — Plattform-Default NUR fuer Haupt-WebApp glulando.de
+        if ($webappId === self::PLATFORM_WEBAPP_ID) {
             $result = $this->db->query(
                 "SELECT title, content, version, updated_at FROM legal_pages
                  WHERE webapp_id IS NULL AND page_type = ? AND published = TRUE",
                 [$type]
             );
-            if (!empty($result)) $page = $result[0];
+            if (!empty($result)) {
+                $page = $result[0];
+                Response::success(['type' => $type, 'title' => $page->title, 'content' => $page->content, 'version' => $page->version, 'updated_at' => $page->updated_at]);
+                return;
+            }
         }
 
-        if (!$page) { Response::error('Seite nicht gefunden.', 404); return; }
-        Response::success(['type' => $type, 'title' => $page->title, 'content' => $page->content, 'version' => $page->version, 'updated_at' => $page->updated_at]);
+        Response::error('Seite nicht gefunden.', 404);
     }
 
     public function cookieConsent(): void
@@ -98,7 +126,6 @@ class ComplianceController
         Response::success(['session_id' => $sessionId, 'message' => 'Cookie-Einwilligung gespeichert.']);
     }
 
-    /** v1.4: array $params statt string $token */
     public function confirmOptIn(array $params): void
     {
         $token = (string)($params['token'] ?? '');
@@ -172,7 +199,6 @@ class ComplianceController
         Response::success(['current' => $currentStatus, 'history' => $consents]);
     }
 
-    /** v1.1: + ai_disclosure als consent_type */
     public function updateConsent(): void
     {
         $userId = $GLOBALS['user_id'];
@@ -189,36 +215,50 @@ class ComplianceController
 
     // === ADMIN ===
 
+    /** v1.5: Liefert effective_webapp_id (Parent bei additional) — Admin sieht/bearbeitet die geteilte Version */
     public function adminLegalPages(): void
     {
-        $webappId = (int)($GLOBALS['webapp_id'] ?? 0);
-        $webappPages = $this->db->query("SELECT * FROM legal_pages WHERE webapp_id = ? ORDER BY page_type", [$webappId]);
+        $webappId  = (int)($GLOBALS['webapp_id'] ?? 0);
+        $effective = $this->effectiveLegalWebappId($webappId);
+        $inherited = ($effective !== $webappId);
+
+        $webappPages = $this->db->query("SELECT * FROM legal_pages WHERE webapp_id = ? ORDER BY page_type", [$effective]);
         $platformPages = ($webappId === self::PLATFORM_WEBAPP_ID)
             ? $this->db->query("SELECT * FROM legal_pages WHERE webapp_id IS NULL ORDER BY page_type")
             : [];
-        Response::success(['webapp_pages' => $webappPages, 'platform_pages' => $platformPages]);
+        Response::success([
+            'webapp_pages' => $webappPages,
+            'platform_pages' => $platformPages,
+            'effective_webapp_id' => $effective,
+            'inherited_from_parent' => $inherited,
+            'shared_across_communities' => true,
+        ]);
     }
 
+    /** v1.5: Schreibt immer auf effective_webapp_id (= Parent bei additional) */
     public function adminSaveLegalPage(): void
     {
-        $webappId = $GLOBALS['webapp_id']; $data = json_decode(file_get_contents('php://input'), true);
+        $webappId  = (int)($GLOBALS['webapp_id'] ?? 0);
+        $effective = $this->effectiveLegalWebappId($webappId);
+        $data = json_decode(file_get_contents('php://input'), true);
         $type = $data['page_type'] ?? ''; $title = $data['title'] ?? ''; $content = $data['content'] ?? ''; $version = $data['version'] ?? '1.0';
         $validTypes = ['impressum', 'datenschutz', 'agb', 'avv', 'widerrufsbelehrung'];
         if (!in_array($type, $validTypes) || empty($title) || empty($content)) { Response::error('Typ, Titel und Inhalt erforderlich.', 422); return; }
-        $this->db->query("INSERT INTO legal_pages (webapp_id, page_type, title, content, version) VALUES (?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE title = ?, content = ?, version = ?", [$webappId, $type, $title, $content, $version, $title, $content, $version]);
-        Response::success(['message' => "Seite '{$type}' gespeichert."]);
+        $this->db->query("INSERT INTO legal_pages (webapp_id, page_type, title, content, version) VALUES (?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE title = ?, content = ?, version = ?", [$effective, $type, $title, $content, $version, $title, $content, $version]);
+        Response::success(['message' => "Seite '{$type}' gespeichert.", 'effective_webapp_id' => $effective, 'shared_across_communities' => true]);
     }
 
-    /** v1.4: array $params statt int $id */
+    /** v1.5: Publiziert auf effective_webapp_id (Parent bei additional) */
     public function adminPublishLegalPage(array $params): void
     {
         $id = (int)($params['id'] ?? 0);
         if ($id <= 0) { Response::error('Ung\u{00fc}ltige ID.', 422); return; }
-        $webappId = $GLOBALS['webapp_id'];
-        $page = $this->db->query("SELECT id FROM legal_pages WHERE id = ? AND webapp_id = ?", [$id, $webappId]);
+        $webappId  = (int)($GLOBALS['webapp_id'] ?? 0);
+        $effective = $this->effectiveLegalWebappId($webappId);
+        $page = $this->db->query("SELECT id FROM legal_pages WHERE id = ? AND webapp_id = ?", [$id, $effective]);
         if (empty($page)) { Response::error('Seite nicht gefunden.', 404); return; }
         $this->db->query("UPDATE legal_pages SET published = TRUE, published_at = NOW() WHERE id = ?", [$id]);
-        Response::success(['message' => 'Seite ver\u{00f6}ffentlicht.']);
+        Response::success(['message' => 'Seite ver\u{00f6}ffentlicht.', 'effective_webapp_id' => $effective]);
     }
 
     public function adminConsentOverview(): void
@@ -247,7 +287,6 @@ class ComplianceController
         Response::success(['deletion_requests' => $requests]);
     }
 
-    /** v1.4: array $params statt int $id */
     public function superadminProcessDeletion(array $params): void
     {
         $id = (int)($params['id'] ?? 0);
@@ -267,7 +306,6 @@ class ComplianceController
         Response::success(['message' => "L\u{00f6}schanfrage auf '{$status}' gesetzt."]);
     }
 
-    /** v1.4: array $params statt int $uid */
     public function superadminDataExport(array $params): void
     {
         $uid = (int)($params['uid'] ?? $params['id'] ?? 0);
