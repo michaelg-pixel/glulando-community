@@ -1,15 +1,16 @@
 <?php
 /**
- * glulando.de — Platform Purchase Mail Service v1.1
+ * glulando.de — Platform Purchase Mail Service v1.2
  *
- * v1.1 04.05.2026: sendActivationConfirmed() nimmt optional eine $loginUrl
- *       entgegen. Wenn nicht uebergeben: Fallback auf
- *       https://app.glulando.de/admin/login (vorher: hardcoded community.*).
- *       Caller (PendingFeaturePurchaseResolver) liefert die korrekte
- *       Tenant-Subdomain-URL.
+ * v1.2 05.05.2026: Footer DSGVO/UWG-konform:
+ *       - Impressum/Datenschutz-Links zeigen auf eigene Plattform-Pages
+ *         (https://glulando.de/legal/impressum bzw. /legal/datenschutz)
+ *         statt auf michael-gluska.de.
+ *       - 1-Click-Abmeldelink (HMAC-Token via UnsubscribeService) ergaenzt.
+ *         Damit greift jetzt auch in diesen Templates der Pflicht-Footer.
+ * v1.1: sendActivationConfirmed() nimmt optional eine $loginUrl entgegen.
  *
- * sendPendingActivation() bleibt im Code, wird aber nicht mehr aufgerufen
- * (siehe PendingPlanPurchaseHelper v1.1). Kann bei Bedarf reaktiviert werden.
+ * sendPendingActivation() bleibt im Code, wird aber nicht mehr aufgerufen.
  */
 
 namespace Glulando\Services;
@@ -18,15 +19,14 @@ class PlatformPurchaseMailService
 {
     private MailService $mail;
 
+    private const IMPRESSUM_URL   = 'https://glulando.de/legal/impressum';
+    private const DATENSCHUTZ_URL = 'https://glulando.de/legal/datenschutz';
+
     public function __construct()
     {
         $this->mail = new MailService();
     }
 
-    /**
-     * Wird aktuell NICHT mehr aufgerufen. Bleibt als Fallback im Code,
-     * falls wir spaeter wieder eine Pending-Mail brauchen.
-     */
     public function sendPendingActivation(string $email, object $feature, string $orderId, float $amount): bool
     {
         try {
@@ -47,8 +47,6 @@ class PlatformPurchaseMailService
 
     /**
      * §356 Abs. 5 BGB konforme Aktivierungsbestaetigung.
-     * v1.1: $loginUrl optional. Caller sollte die Tenant-spezifische
-     *       Subdomain-URL uebergeben (z.B. https://meinecommunity.glulando.de/admin/login).
      */
     public function sendActivationConfirmed(object $user, object $feature, string $orderId, float $amount, ?string $loginUrl = null): bool
     {
@@ -70,9 +68,6 @@ class PlatformPurchaseMailService
         }
     }
 
-    /**
-     * v1.1: Whitelist-Validierung der Login-URL. Fallback auf app.glulando.de.
-     */
     private function sanitizeLoginUrl(?string $url): string
     {
         $fallback = 'https://app.glulando.de/admin/login';
@@ -84,9 +79,25 @@ class PlatformPurchaseMailService
         return $url;
     }
 
-    private function buildPendingHtml(string $email, string $icon, string $label, string $orderId, string $amountFmt, string $signupUrl): string
+    /** v1.2: gemeinsamer Footer mit Plattform-Pages + 1-Click-Abmeldelink. */
+    private function legalFooter(string $recipientEmail): string
     {
         $year = date('Y');
+        $unsubUrl = UnsubscribeService::makeUrl($recipientEmail);
+        $imp = self::IMPRESSUM_URL;
+        $dat = self::DATENSCHUTZ_URL;
+        return "
+  <tr><td style='padding:16px 24px;background:#f8fafc;font-size:11px;color:#94a3b8;text-align:center;line-height:1.6;'>
+    <a href='{$unsubUrl}' style='color:#64748b;text-decoration:underline;'>Vom Newsletter abmelden (1 Klick)</a><br><br>
+    <a href='{$imp}' style='color:#64748b;text-decoration:underline;'>Impressum</a> &middot;
+    <a href='{$dat}' style='color:#64748b;text-decoration:underline;'>Datenschutz</a><br>
+    glulando.de &mdash; Michael Gluska &middot; &copy; {$year}
+  </td></tr>";
+    }
+
+    private function buildPendingHtml(string $email, string $icon, string $label, string $orderId, string $amountFmt, string $signupUrl): string
+    {
+        $footer = $this->legalFooter($email);
         return "<!DOCTYPE html><html><head><meta charset='utf-8'></head>
 <body style='margin:0;padding:0;background:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,sans-serif;'>
 <table width='100%' cellspacing='0' cellpadding='0' style='background:#f4f4f5;padding:32px 16px;'>
@@ -129,11 +140,7 @@ class PlatformPurchaseMailService
 
     <p style='margin:0;font-size:12px;color:#94a3b8;'>Falls der Button nicht funktioniert, nutze diesen Link:<br><span style='word-break:break-all;'>{$signupUrl}</span></p>
   </td></tr>
-  <tr><td style='padding:16px 24px;background:#f8fafc;font-size:11px;color:#94a3b8;text-align:center;line-height:1.6;'>
-    <a href='https://michael-gluska.de/Impressum' style='color:#64748b;text-decoration:underline;'>Impressum</a> &middot;
-    <a href='https://michael-gluska.de/Datenschutz' style='color:#64748b;text-decoration:underline;'>Datenschutz</a><br>
-    glulando.de &mdash; Michael Gluska &middot; &copy; {$year}
-  </td></tr>
+  {$footer}
 </table>
 </td></tr>
 </table>
@@ -142,7 +149,7 @@ class PlatformPurchaseMailService
 
     private function buildActivationHtml(string $name, string $email, string $icon, string $label, string $orderId, string $amountFmt, string $activatedAt, string $loginUrl): string
     {
-        $year = date('Y');
+        $footer = $this->legalFooter($email);
         return "<!DOCTYPE html><html><head><meta charset='utf-8'></head>
 <body style='margin:0;padding:0;background:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,sans-serif;'>
 <table width='100%' cellspacing='0' cellpadding='0' style='background:#f4f4f5;padding:32px 16px;'>
@@ -201,11 +208,7 @@ class PlatformPurchaseMailService
       </td></tr>
     </table>
   </td></tr>
-  <tr><td style='padding:16px 24px;background:#f8fafc;font-size:11px;color:#94a3b8;text-align:center;line-height:1.6;'>
-    <a href='https://michael-gluska.de/Impressum' style='color:#64748b;text-decoration:underline;'>Impressum</a> &middot;
-    <a href='https://michael-gluska.de/Datenschutz' style='color:#64748b;text-decoration:underline;'>Datenschutz</a><br>
-    glulando.de &mdash; Michael Gluska &middot; &copy; {$year}
-  </td></tr>
+  {$footer}
 </table>
 </td></tr>
 </table>
