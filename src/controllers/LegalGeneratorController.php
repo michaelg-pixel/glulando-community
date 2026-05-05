@@ -1,12 +1,14 @@
 <?php
 /**
- * glulando.de — Legal Generator Controller v1.2
- * v1.2 05.05.2026: + Multi-Provider Auto-Fallback (Gemini → OpenAI → Anthropic)
- *       Vorher: Hardcoded Gemini → 500 wenn Tenant keinen Gemini-Key hatte
- *       UND platform_ai_fallback_blocked=1 (RuntimeException aus getKey).
- *       Jetzt: getKeySafe() pro Provider, erster Treffer gewinnt.
- *       Wenn KEIN Provider verfügbar → 400 mit klarer User-Meldung
- *       (statt unklarer 500).
+ * glulando.de — Legal Generator Controller v1.3
+ * v1.3 05.05.2026: FIX gemini-2.0-flash deprecated → gemini-2.5-flash-lite
+ *       (Migration siehe AiService::migrateModelString — alte Modelle geben 404).
+ *       FIX Provider-Order: Anthropic → OpenAI → Gemini (DSGVO-Reihenfolge
+ *       analog AiService v2.7 — Claude/OpenAI haben auto-DPA via Commercial Terms,
+ *       Gemini Free-Tier ist NICHT DSGVO-konform).
+ *       + Defensive $apiKey-Init vor Loop.
+ * v1.2: + Multi-Provider Auto-Fallback (vorher: Hardcoded Gemini → 500
+ *       bei platform_ai_fallback_blocked=1). getKeySafe() pro Provider.
  * v1.1: Datenschutz/AGB-Prompts mit KI-Pflichtabschnitt (EU AI Act Art. 50)
  * v1.0: KI-generierte Rechtstexte + Disclaimer-Logging
  *
@@ -44,9 +46,10 @@ class LegalGeneratorController
 
         $prompt = $this->buildPrompt($pageType, $data);
 
-        // v1.2: Provider-Chain — erster verfügbarer Key gewinnt
+        // v1.3: DSGVO-Reihenfolge — Claude/OpenAI haben auto-DPA, Gemini erst danach
         $provider = null;
-        foreach (['gemini', 'openai', 'anthropic'] as $slug) {
+        $apiKey = '';
+        foreach (['anthropic', 'openai', 'gemini'] as $slug) {
             $key = IntegrationKeyHelper::getKeySafe($slug, $webappId);
             if (!empty($key)) { $provider = $slug; $apiKey = $key; break; }
         }
@@ -54,7 +57,7 @@ class LegalGeneratorController
         if ($provider === null) {
             Response::error(
                 'Kein KI-Provider konfiguriert. Bitte hinterlege einen API-Key '
-                . '(Gemini, OpenAI oder Anthropic) unter Einstellungen → Integrationen.',
+                . '(Anthropic, OpenAI oder Gemini) unter Einstellungen → Integrationen.',
                 400
             );
             return;
@@ -64,7 +67,7 @@ class LegalGeneratorController
             $content = $this->callProvider($provider, $apiKey, $prompt);
 
             if (empty(trim($content))) {
-                Response::error('KI hat keinen Text generiert. Bitte erneut versuchen.', 500);
+                Response::error('KI hat keinen Text generiert. Bitte erneut versuchen.', 502);
                 return;
             }
 
@@ -81,19 +84,27 @@ class LegalGeneratorController
     }
 
     /**
-     * v1.2: Einheitliche Provider-Aufrufe. Gibt reinen Text zurück oder wirft Exception.
+     * v1.3: Aktuelle Modell-Strings (siehe AiService v2.7).
      */
     private function callProvider(string $provider, string $apiKey, string $prompt): string
     {
         switch ($provider) {
-            case 'gemini':
-                $url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key={$apiKey}";
+            case 'anthropic':
                 $payload = [
-                    'contents' => [['parts' => [['text' => $prompt]]]],
-                    'generationConfig' => ['temperature' => 0.3, 'maxOutputTokens' => 8192],
+                    'model' => 'claude-haiku-4-5-20251001',
+                    'max_tokens' => 4096,
+                    'messages' => [['role' => 'user', 'content' => $prompt]],
                 ];
-                $res = $this->httpPost($url, $payload, ['Content-Type: application/json']);
-                return $res['candidates'][0]['content']['parts'][0]['text'] ?? '';
+                $res = $this->httpPost('https://api.anthropic.com/v1/messages', $payload, [
+                    'Content-Type: application/json',
+                    'x-api-key: ' . $apiKey,
+                    'anthropic-version: 2023-06-01',
+                ]);
+                $text = '';
+                foreach (($res['content'] ?? []) as $b) {
+                    if (($b['type'] ?? '') === 'text') $text .= $b['text'];
+                }
+                return $text;
 
             case 'openai':
                 $payload = [
@@ -108,18 +119,15 @@ class LegalGeneratorController
                 ]);
                 return $res['choices'][0]['message']['content'] ?? '';
 
-            case 'anthropic':
+            case 'gemini':
+                // v1.3: 2.5-flash-lite (2.0-flash deprecated → 404)
+                $url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent?key={$apiKey}";
                 $payload = [
-                    'model' => 'claude-haiku-4-5-20251001',
-                    'max_tokens' => 4096,
-                    'messages' => [['role' => 'user', 'content' => $prompt]],
+                    'contents' => [['parts' => [['text' => $prompt]]]],
+                    'generationConfig' => ['temperature' => 0.3, 'maxOutputTokens' => 8192],
                 ];
-                $res = $this->httpPost('https://api.anthropic.com/v1/messages', $payload, [
-                    'Content-Type: application/json',
-                    'x-api-key: ' . $apiKey,
-                    'anthropic-version: 2023-06-01',
-                ]);
-                return $res['content'][0]['text'] ?? '';
+                $res = $this->httpPost($url, $payload, ['Content-Type: application/json']);
+                return $res['candidates'][0]['content']['parts'][0]['text'] ?? '';
         }
         throw new \RuntimeException("Unbekannter Provider: {$provider}");
     }
@@ -129,10 +137,11 @@ class LegalGeneratorController
         $ch = curl_init($url);
         curl_setopt_array($ch, [
             CURLOPT_POST => true,
-            CURLOPT_POSTFIELDS => json_encode($payload),
+            CURLOPT_POSTFIELDS => json_encode($payload, JSON_UNESCAPED_UNICODE),
             CURLOPT_HTTPHEADER => $headers,
             CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_TIMEOUT => 60,
+            CURLOPT_TIMEOUT => 90,
+            CURLOPT_CONNECTTIMEOUT => 10,
         ]);
         $raw = curl_exec($ch);
         $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
