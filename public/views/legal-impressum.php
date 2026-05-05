@@ -86,7 +86,6 @@ footer a{margin:0 4px}
 </div>
 
 <footer>
-  <a href="/">Startseite</a> &middot;
   <a href="/legal/impressum">Impressum</a> &middot;
   <a href="/legal/datenschutz">Datenschutz</a> &middot;
   <a href="/legal/agb">AGB</a>
