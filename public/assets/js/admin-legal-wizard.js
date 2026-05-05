@@ -1,14 +1,11 @@
 /**
- * glulando — Admin Legal Wizard v2.1 (LITE) — 04.05.2026
- * v2.1: 👁-Vorschau-Button aus den Rechtstext-Karten entfernt (Wunsch Auftraggeber).
- * v2.0: Page-Builder-Integration entfernt (Page Builder gibt's in Lite nicht).
- *       - 🎨-Button raus
- *       - _openLegalInBuilder() raus
- *       - _legalHasPageBuilder() raus
- *       - Hinweistext "Page Builder aktiv" raus
- *       Bleibt: ✏️ Bearbeiten (Modal-Editor), 📡 Veroeffentlichen,
- *               🤖 KI-Assistent, AVV-Karte, Signierungs-Historie.
- * v1.4: 🎨-Button → Page Builder (entfernt in v2.0)
+ * glulando — Admin Legal Wizard v2.2 (LITE) — 05.05.2026
+ * v2.2: + 🔗-Vererbt-Badge wenn Texte aus anderer Community des selben Owners
+ *         vererbt werden (Backend liefert inherited_from_webapp_id/name).
+ *         Edit-Button heisst dann "Eigene erstellen" statt "Bearbeiten" —
+ *         Speichern legt die Texte fuer die aktuelle Community an.
+ * v2.1: 👁-Vorschau-Button aus den Rechtstext-Karten entfernt.
+ * v2.0: Page-Builder-Integration entfernt.
  */
 
 const LEGAL_TYPES = [
@@ -47,7 +44,7 @@ async function PageAdminLegalV2(_, el) {
 
     <div class="card mb-4" style="border-left:4px solid #1E40AF;">
         <div class="card-body" style="font-size:13px;line-height:1.6;color:#475569;">
-            Du bist <strong>Verantwortlicher</strong> deiner Mitglieder-Daten (Art. 4 Nr. 7 DSGVO). Du benoetigst eigene Versionen von Impressum, Datenschutz und AGB. Der AVV regelt unser Verhaeltnis als Auftragsverarbeiter.
+            Du bist <strong>Verantwortlicher</strong> deiner Mitglieder-Daten (Art. 4 Nr. 7 DSGVO). Du benoetigst eigene Versionen von Impressum, Datenschutz und AGB. Texte aus anderen deiner Communities werden automatisch als 🔗 vererbt angezeigt — du kannst sie pro Community ueberschreiben.
         </div>
     </div>
 
@@ -77,7 +74,9 @@ async function PageAdminLegalV2(_, el) {
             const pf = pfPages.find(p => p.page_type === t.id);
             const page = wp || pf;
             const isOwn = !!wp;
-            return `<div class="card" style="border-left:3px solid ${page?.published ? 'var(--success)' : 'var(--border)'};">
+            const isInherited = !!wp?.inherited_from_webapp_id;
+            const inheritedName = wp?.inherited_from_name || '';
+            return `<div class="card" style="border-left:3px solid ${isInherited ? '#8B5CF6' : (page?.published ? 'var(--success)' : 'var(--border)')};">
                 <div class="card-body">
                     <div class="flex items-center gap-3 mb-3">
                         <span style="font-size:28px;">${t.icon}</span>
@@ -86,12 +85,15 @@ async function PageAdminLegalV2(_, el) {
                     </div>
                     <div class="flex gap-2 flex-wrap mb-3">
                         ${page ? `<span class="badge badge-${page.published ? 'success' : 'neutral'}">${page.published ? '✅ Live' : '📝 Entwurf'}</span>` : '<span class="badge badge-danger">❌ Fehlt</span>'}
-                        ${isOwn ? '<span class="badge badge-info">Eigener Text</span>' : (page ? '<span class="badge badge-neutral">Plattform-Standard</span>' : '')}
+                        ${isInherited
+                            ? `<span class="badge" style="background:#EDE9FE;color:#6D28D9;" title="Vererbt von ${H.esc(inheritedName)}">🔗 Vererbt${inheritedName ? ' aus ' + H.esc(inheritedName) : ''}</span>`
+                            : (isOwn ? '<span class="badge badge-info">Eigener Text</span>' : (page ? '<span class="badge badge-neutral">Plattform-Standard</span>' : ''))
+                        }
                         ${page?.version ? `<span class="badge badge-neutral">v${H.esc(page.version)}</span>` : ''}
                     </div>
                     <div class="flex gap-2 flex-wrap">
-                        <button class="btn btn-secondary btn-sm flex-1 edit-legal" data-type="${t.id}">✏️ Bearbeiten</button>
-                        ${page && !page.published ? `<button class="btn btn-success btn-sm publish-legal" data-id="${page.id}" title="Veroeffentlichen">📡</button>` : ''}
+                        <button class="btn btn-secondary btn-sm flex-1 edit-legal" data-type="${t.id}">${isInherited ? '✏️ Eigene erstellen' : '✏️ Bearbeiten'}</button>
+                        ${page && !page.published && !isInherited ? `<button class="btn btn-success btn-sm publish-legal" data-id="${page.id}" title="Veroeffentlichen">📡</button>` : ''}
                     </div>
                 </div>
             </div>`;
@@ -156,8 +158,14 @@ async function PageAdminLegalV2(_, el) {
 function openLegalEditor(type, wpPages, pfPages) {
     const t = LEGAL_TYPES.find(x => x.id === type);
     const page = wpPages.find(p => p.page_type === type) || pfPages.find(p => p.page_type === type);
+    const isInherited = !!page?.inherited_from_webapp_id;
+    const inheritedHint = isInherited
+        ? `<div style="background:#EDE9FE;border-left:3px solid #8B5CF6;padding:10px 12px;border-radius:6px;font-size:13px;margin-bottom:14px;">
+              🔗 Dieser Text ist <strong>vererbt</strong>${page.inherited_from_name ? ' aus <strong>' + H.esc(page.inherited_from_name) + '</strong>' : ''}. Beim Speichern legst du eine eigene Version fuer diese Community an — die Vererbung wird ueberschrieben.
+           </div>` : '';
 
     const { close } = createModal(t.icon + ' ' + t.label + ' bearbeiten', '700px', `
+        ${inheritedHint}
         <div class="form-group"><label class="form-label">Titel</label>
             <input class="form-input" id="le-title" value="${H.esc(page?.title || t.label)}"></div>
         <div class="form-group"><label class="form-label">Version</label>
