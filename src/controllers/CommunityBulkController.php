@@ -1,8 +1,15 @@
 <?php
 /**
- * glulando — Community Bulk Controller v2.7
- * v2.7: + Auto-Bunny-Provisioning (Phase 2) bei jeder neu erstellten Community
- * v2.6: Kulturell spezifische Country-Prompts (unterschiedliche Nischen pro Land)
+ * glulando — Community Bulk Controller v2.8
+ * v2.8 05.05.2026: SLOT-SCHUTZ. auth() jetzt nur noch SuperAdmin
+ *      (role=superadmin oder tenant_id=1). Normale Admins koennen den
+ *      Slot-basierten Quota-Schutz nicht mehr umgehen, indem sie ueber
+ *      diesen Bulk-Generator beliebig viele Communities anlegen.
+ *      → Bulk-Generator ist ein Plattform-Tool fuer Michael, kein
+ *      Kunden-Feature. Normale Admins muessen den +Button nutzen
+ *      (CommunityAdditionalController, mit Slot-Verbrauch).
+ * v2.7: + Auto-Bunny-Provisioning (Phase 2)
+ * v2.6: Kulturell spezifische Country-Prompts
  * v2.5: Englisch-L\u{00e4}nderauswahl
  */
 
@@ -24,11 +31,20 @@ class CommunityBulkController
         $this->ai = new AiService();
     }
 
+    /**
+     * v2.8: SuperAdmin-only. role=superadmin ODER tenant_id=1.
+     * Normale Admins erhalten 403 mit Hinweis auf den +Button.
+     */
     private function auth(): void
     {
         $user = $GLOBALS['auth_user'] ?? null;
-        if (!$user || !in_array($user->role ?? '', ['admin', 'superadmin'])) {
-            Response::error('Nur Admin/SuperAdmin', 403);
+        if (!$user) {
+            Response::error('Authentifizierung erforderlich', 401);
+            exit;
+        }
+        $isSuper = (($user->role ?? '') === 'superadmin') || ((int)($user->tid ?? 0) === 1);
+        if (!$isSuper) {
+            Response::error("Bulk-Generator ist nur f\u{00fc}r Plattform-Owner. F\u{00fc}r weitere Communities nutze bitte den +Button (Slot-basiert).", 403);
             exit;
         }
     }
@@ -186,10 +202,6 @@ PROMPT;
         Response::success(['created'=>count($created),'failed'=>count($failed),'results'=>$created,'errors'=>$failed,'avatars_queued'=>$generateAvatars]);
     }
 
-    /**
-     * v2.7: Auto-Bunny-Library erstellen — Fehler werden geschluckt damit
-     * Community-Erstellung niemals an Bunny haengen bleibt.
-     */
     private function autoProvisionBunny(int $webappId): void
     {
         try {
