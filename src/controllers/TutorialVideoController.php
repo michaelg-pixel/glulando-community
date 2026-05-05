@@ -1,6 +1,7 @@
 <?php
 /**
- * TutorialVideoController v2.4
+ * TutorialVideoController v2.5
+ * v2.5: + /admin/community-calendar in $ADMIN_PAGES (Auto-Post-Kalender).
  * v2.4: + /admin/affiliate-products in $ADMIN_PAGES (Affiliate-Produkte-Pflege).
  * v2.3: + $MEMBER_PAGES Whitelist (aktuell: /dashboard) — Member duerfen
  *       NUR Tutorial-Videos fuer explizit freigegebene Member-Seiten abrufen,
@@ -45,66 +46,67 @@ class TutorialVideoController
     // Alle definierten Admin-Seiten (fuer Dropdown im SuperAdmin-UI)
     private static array $ADMIN_PAGES = [
         // Spezial: Einmaliges Welcome-Popup (nicht an Pfad gebunden)
-        'welcome_popup'             => '🎬 Welcome-Popup (erster Login, einmalig)',
+        'welcome_popup'              => '🎬 Welcome-Popup (erster Login, einmalig)',
 
         // Dashboard & Core
-        '/admin/home'               => 'Admin Dashboard',
-        '/admin/settings'           => 'Einstellungen',
-        '/admin/integrations'       => 'Integrationen',
-        '/admin/branding'           => 'Branding',
-        '/admin/plan'               => 'Abo / Plan',
-        '/admin/credits'            => 'Credits',
-        '/admin/analytics'          => 'Analytics',
+        '/admin/home'                => 'Admin Dashboard',
+        '/admin/settings'            => 'Einstellungen',
+        '/admin/integrations'        => 'Integrationen',
+        '/admin/branding'            => 'Branding',
+        '/admin/plan'                => 'Abo / Plan',
+        '/admin/credits'             => 'Credits',
+        '/admin/analytics'           => 'Analytics',
 
         // Mitglieder & Community
-        '/admin/members'            => 'Mitglieder',
-        '/admin/community'          => 'Community',
-        '/admin/spaces'             => 'Spaces',
-        '/admin/fake-members'       => 'KI-Experten / Fake Members',
-        '/admin/gamification'       => 'Gamification',
-        '/admin/referral'           => 'Referral-System',
-        '/admin/affiliates'         => 'Affiliates',
-        '/admin/affiliate-products' => 'Affiliate-Produkte',
+        '/admin/members'             => 'Mitglieder',
+        '/admin/community'           => 'Community',
+        '/admin/community-calendar'  => 'Community-Kalender (Auto-Posts)',
+        '/admin/spaces'              => 'Spaces',
+        '/admin/fake-members'        => 'KI-Experten / Fake Members',
+        '/admin/gamification'        => 'Gamification',
+        '/admin/referral'            => 'Referral-System',
+        '/admin/affiliates'          => 'Affiliates',
+        '/admin/affiliate-products'  => 'Affiliate-Produkte',
 
         // Content & Kurse
-        '/admin/courses'            => 'Kurse',
-        '/admin/video-kurs'         => 'Video-Kurs Wizard',
-        '/admin/quizzes'            => 'Quizzes',
-        '/admin/webinars'           => 'Webinare',
-        '/admin/vsls'               => 'VSLs',
-        '/admin/contentflow'        => 'ContentFlow',
-        '/admin/reel-generator'     => 'Reel Generator',
-        '/admin/story-generator'    => 'Story Generator',
-        '/admin/assets'             => 'Asset-Center',
-        '/admin/rag'                => 'Wissensdatenbank (RAG)',
+        '/admin/courses'             => 'Kurse',
+        '/admin/video-kurs'          => 'Video-Kurs Wizard',
+        '/admin/quizzes'             => 'Quizzes',
+        '/admin/webinars'            => 'Webinare',
+        '/admin/vsls'                => 'VSLs',
+        '/admin/contentflow'         => 'ContentFlow',
+        '/admin/reel-generator'      => 'Reel Generator',
+        '/admin/story-generator'     => 'Story Generator',
+        '/admin/assets'              => 'Asset-Center',
+        '/admin/rag'                 => 'Wissensdatenbank (RAG)',
 
         // Funnel & Landing
-        '/admin/funnels'            => 'Funnel Builder',
-        '/admin/landing-pages'      => 'Landing Pages',
-        '/admin/product-catalog'    => 'Produkt-Katalog',
+        '/admin/funnels'             => 'Funnel Builder',
+        '/admin/landing-pages'       => 'Landing Pages',
+        '/admin/product-catalog'     => 'Produkt-Katalog',
 
         // KI & Agents
-        '/admin/bubble'             => 'Bubble / KI-Agent',
-        '/admin/coaching-agent'     => 'Coaching Agent',
-        '/admin/expert-team'        => 'Expert Team',
-        '/admin/group-coaching'     => 'Gruppen-Coaching',
-        '/admin/skills'             => 'Skills',
+        '/admin/bubble'              => 'Bubble / KI-Agent',
+        '/admin/coaching-agent'      => 'Coaching Agent',
+        '/admin/expert-team'         => 'Expert Team',
+        '/admin/group-coaching'      => 'Gruppen-Coaching',
+        '/admin/skills'              => 'Skills',
 
         // Kommunikation
-        '/admin/booking'            => 'SmartBooking',
-        '/admin/telephony'          => 'KI-Telefonie',
-        '/admin/crm'                => 'CRM',
-        '/admin/push'               => 'Push-Benachrichtigungen',
-        '/admin/email-templates'    => 'E-Mail-Templates',
-        '/admin/notifications'      => 'Notifications',
+        '/admin/booking'             => 'SmartBooking',
+        '/admin/telephony'           => 'KI-Telefonie',
+        '/admin/crm'                 => 'CRM',
+        '/admin/push'                => 'Push-Benachrichtigungen',
+        '/admin/email-templates'     => 'E-Mail-Templates',
+        '/admin/notifications'       => 'Notifications',
 
         // Support & Legal
-        '/admin/support'            => 'Support',
-        '/admin/escalations'        => 'Eskalationen',
-        '/admin/domains'            => 'Domains',
-        '/admin/legal'              => 'Legal / DSGVO',
-        '/admin/feature-pages'      => 'Feature-Seiten',
-        '/admin/help-center'        => 'Hilfe-Center',
+        '/admin/support'             => 'Support',
+        '/admin/escalations'         => 'Eskalationen',
+        '/admin/domains'             => 'Domains',
+        '/admin/legal'               => 'Legal / DSGVO',
+        '/admin/feature-pages'       => 'Feature-Seiten',
+        '/admin/help-center'         => 'Hilfe-Center',
     ];
 
     // Kombinierte Liste fuer SuperAdmin-Validierung & Dropdown
