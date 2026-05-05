@@ -1,17 +1,21 @@
 <?php
 /**
  * glulando.de — API Integration Controller
+ * UPD 05.05.2026: + index() listet jetzt auch Owner-shared Integrationen anderer
+ *                 Communities desselben Account-Owners. Adminins muessen API-Keys
+ *                 nicht mehr in jeder Community neu eintragen — wenn share_with_tenant=1
+ *                 in einer Community gesetzt ist, sehen alle anderen Communities
+ *                 dieselbe Integration (read-only, mit Hinweis "Geteilt aus ...").
+ *                 Backend-Lookup via IntegrationKeyHelper findet den Key sowieso
+ *                 schon ueber Owner-Fallback — diese UI-Anpassung macht es sichtbar.
  * UPD 03.05.2026: + runProviderTest verbessert — fehlerresistente curl-Calls,
  *                 detaillierte Fehler-Messages, User-Agent-Header, JSON-Body-Parsing
  *                 fuer Anthropic. Behebt sporadische "Fehlgeschlagen"-Anzeigen
  *                 beim Claude-Test trotz funktionierender Keys.
  * UPD 01.05.2026 (b): Default share_with_tenant=1 jetzt fuer admin UND superadmin
- *                     (Kaeufer-Admin legt mehrere Communities an → APIs gelten in allen)
  * UPD 01.05.2026: SuperAdmin legt Keys mit share_with_tenant=1 als Default an
- * UPD 27.04.2026 (Phase 3.1): + bunnyProvision() — manueller Trigger fuer bestehende Communities
- * UPD 27.04.2026 (Phase 3): + auto_provisioned in index() / read-only delete + update
- * UPD 27.04.2026: Bunny-Test mit Dual-Endpoint, bessere Fehlermeldungen
- * UPD 26.04.2026: + share_with_tenant Feld (Multi-Community-Sharing)
+ * UPD 27.04.2026: + auto_provisioned + bunnyProvision()
+ * UPD 26.04.2026: + share_with_tenant Feld
  */
 
 namespace Glulando\Controllers;
@@ -30,18 +34,80 @@ class ApiIntegrationController
         $this->db = Database::getInstance();
     }
 
+    /**
+     * UPD 05.05.2026: Eigene + Owner-shared Integrations anderer Communities.
+     */
     public function index(array $params = []): void
     {
-        $webappId = $GLOBALS['webapp_id'];
-        $integrations = $this->db->query(
+        $webappId = (int)($GLOBALS['webapp_id'] ?? 0);
+        $authUid = isset($GLOBALS['auth_user']->sub) ? (int)$GLOBALS['auth_user']->sub
+                 : (isset($GLOBALS['auth_user']->id) ? (int)$GLOBALS['auth_user']->id : 0);
+
+        // 1) Eigene Integrations dieser Community
+        $own = $this->db->query(
             "SELECT wi.*, ap.slug, ap.name as provider_name, ap.category, ap.logo_emoji, ap.website_url, ap.docs_url
              FROM webapp_api_integrations wi LEFT JOIN api_providers ap ON ap.id = wi.provider_id
              WHERE wi.webapp_id = ? ORDER BY ap.sort_order, wi.added_at", [$webappId]);
-        $result = array_map(function ($i) {
-            $cj = null; if (!empty($i->config_json)) { $cj = is_string($i->config_json) ? json_decode($i->config_json, true) : (array)$i->config_json; }
-            return ['id'=>(int)$i->id,'provider_id'=>$i->provider_id?(int)$i->provider_id:null,'slug'=>$i->slug??$i->custom_name,'name'=>$i->provider_name??$i->custom_name,'category'=>$i->category??$i->custom_category??'other','logo'=>$i->logo_emoji??'🔌','has_key'=>!empty($i->api_key_enc),'active'=>(bool)$i->active,'share_with_tenant'=>(bool)($i->share_with_tenant??0),'auto_provisioned'=>(bool)($i->auto_provisioned??0),'test_status'=>$i->test_status,'tested_at'=>$i->tested_at,'website_url'=>$i->website_url,'docs_url'=>$i->docs_url,'endpoint'=>$i->api_endpoint,'config_json'=>$cj,'added_at'=>$i->added_at];
-        }, $integrations);
+
+        $result = array_map(fn($i) => $this->mapIntegration($i, false, null), $own);
+        $ownProviderIds = array_filter(array_map(fn($r) => $r['provider_id'], $result));
+
+        // 2) Owner-shared Integrations anderer Communities desselben Owners
+        if ($authUid > 0) {
+            $shared = $this->db->query(
+                "SELECT wi.*, ap.slug, ap.name as provider_name, ap.category, ap.logo_emoji,
+                        ap.website_url, ap.docs_url, w_src.name as src_name, w_src.id as src_webapp_id,
+                        w_src.subdomain as src_subdomain
+                 FROM webapp_api_integrations wi
+                 JOIN api_providers ap ON ap.id = wi.provider_id
+                 JOIN webapps w_src ON w_src.id = wi.webapp_id
+                 WHERE wi.share_with_tenant = 1 AND wi.active = 1 AND w_src.status = 'active'
+                   AND wi.webapp_id != ?
+                   AND w_src.tenant_id IN (SELECT id FROM tenants WHERE owner_user_id = ?)
+                 ORDER BY ap.sort_order, wi.added_at",
+                [$webappId, $authUid]
+            );
+            foreach ($shared as $i) {
+                // Kein Duplikat anzeigen — eigene Configuration hat Vorrang
+                if ($i->provider_id && in_array((int)$i->provider_id, $ownProviderIds, true)) continue;
+                $result[] = $this->mapIntegration($i, true, [
+                    'webapp_id' => (int)$i->src_webapp_id,
+                    'name'      => $i->src_name,
+                    'subdomain' => $i->src_subdomain,
+                ]);
+            }
+        }
+
         Response::success(['integrations' => $result]);
+    }
+
+    private function mapIntegration(object $i, bool $isShared, ?array $sharedFrom): array
+    {
+        $cj = null;
+        if (!empty($i->config_json)) {
+            $cj = is_string($i->config_json) ? json_decode($i->config_json, true) : (array)$i->config_json;
+        }
+        return [
+            'id'                 => (int)$i->id,
+            'provider_id'        => $i->provider_id ? (int)$i->provider_id : null,
+            'slug'               => $i->slug ?? $i->custom_name,
+            'name'               => $i->provider_name ?? $i->custom_name,
+            'category'           => $i->category ?? $i->custom_category ?? 'other',
+            'logo'               => $i->logo_emoji ?? '🔌',
+            'has_key'            => !empty($i->api_key_enc),
+            'active'             => (bool)$i->active,
+            'share_with_tenant'  => (bool)($i->share_with_tenant ?? 0),
+            'auto_provisioned'   => (bool)($i->auto_provisioned ?? 0),
+            'test_status'        => $i->test_status,
+            'tested_at'          => $i->tested_at,
+            'website_url'        => $i->website_url,
+            'docs_url'           => $i->docs_url,
+            'endpoint'           => $i->api_endpoint,
+            'config_json'        => $cj,
+            'added_at'           => $i->added_at,
+            'is_shared_from_other' => $isShared,
+            'shared_from'        => $sharedFrom,
+        ];
     }
 
     public function catalog(array $params = []): void
@@ -165,12 +231,6 @@ class ApiIntegrationController
         $this->db->execute("UPDATE webapp_api_integrations SET test_status = ?, tested_at = NOW() WHERE id = ?", [$status, $id]);
     }
 
-    /**
-     * Robuster Connection-Test mit detailliertem Fehler-Reporting.
-     * Behebt: Sporadische "Fehlgeschlagen"-Anzeigen bei intakten Keys
-     * durch fehlende Error-Erfassung, fehlende User-Agent-Header und
-     * ungueltige JSON-Bodies.
-     */
     private function runProviderTest(string $slug, string $apiKey, object $integration): array
     {
         try {
@@ -180,42 +240,17 @@ class ApiIntegrationController
                         "https://generativelanguage.googleapis.com/v1beta/models?key=" . urlencode($apiKey),
                         [], null, 'Gemini'
                     );
-
                 case 'openai':
-                    return $this->doCurl(
-                        'https://api.openai.com/v1/models',
-                        ['Authorization: Bearer ' . $apiKey], null, 'OpenAI'
-                    );
-
+                    return $this->doCurl('https://api.openai.com/v1/models', ['Authorization: Bearer ' . $apiKey], null, 'OpenAI');
                 case 'anthropic':
-                    // Test mit cheapest model + minimaler payload
-                    $body = json_encode([
-                        'model' => 'claude-haiku-4-5-20251001',
-                        'max_tokens' => 5,
-                        'messages' => [['role' => 'user', 'content' => 'hi']]
-                    ]);
-                    return $this->doCurl(
-                        'https://api.anthropic.com/v1/messages',
-                        [
-                            'Content-Type: application/json',
-                            'x-api-key: ' . $apiKey,
-                            'anthropic-version: 2023-06-01',
-                        ],
-                        $body,
-                        'Anthropic Claude'
-                    );
-
+                    $body = json_encode(['model' => 'claude-haiku-4-5-20251001', 'max_tokens' => 5, 'messages' => [['role' => 'user', 'content' => 'hi']]]);
+                    return $this->doCurl('https://api.anthropic.com/v1/messages',
+                        ['Content-Type: application/json', 'x-api-key: ' . $apiKey, 'anthropic-version: 2023-06-01'],
+                        $body, 'Anthropic Claude');
                 case 'fal':
-                    return $this->doCurl(
-                        'https://fal.run/health',
-                        ['Authorization: Key ' . $apiKey],
-                        null, 'Fal.ai',
-                        [200, 401, 403, 404] // alle erreichbar = OK; 401/403 = Key-Fehler
-                    );
-
+                    return $this->doCurl('https://fal.run/health', ['Authorization: Key ' . $apiKey], null, 'Fal.ai', [200, 401, 403, 404]);
                 case 'bunny':
                     return $this->testBunny($apiKey, $integration);
-
                 default:
                     $url = $integration->api_endpoint ?: ($integration->base_url ?? '');
                     if (!$url) return ['success' => false, 'message' => 'Kein Endpunkt konfiguriert.'];
@@ -224,57 +259,20 @@ class ApiIntegrationController
                     $hv = $prefix ? "{$prefix} {$apiKey}" : $apiKey;
                     return $this->doCurl($url, ["{$hdr}: {$hv}"], null, ucfirst($slug ?: 'Provider'));
             }
-        } catch (\Throwable $e) {
-            return ['success' => false, 'message' => 'Test-Fehler: ' . $e->getMessage()];
-        }
+        } catch (\Throwable $e) { return ['success' => false, 'message' => 'Test-Fehler: ' . $e->getMessage()]; }
     }
 
-    /**
-     * Einheitlicher curl-Wrapper mit:
-     * - Robustem Error-Handling (curl_errno + curl_error)
-     * - User-Agent-Header (manche APIs brauchen das)
-     * - Connect-Timeout vs. Total-Timeout getrennt
-     * - JSON-Body-Parsing fuer aussagekraeftige Fehlermeldungen
-     */
     private function doCurl(string $url, array $headers, ?string $body, string $label, array $okCodes = [200, 201]): array
     {
         $ch = curl_init($url);
         $headers[] = 'User-Agent: Glulando/1.0 (+https://glulando.de)';
         $headers[] = 'Accept: application/json';
-
-        $opts = [
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_HTTPHEADER     => $headers,
-            CURLOPT_CONNECTTIMEOUT => 10,
-            CURLOPT_TIMEOUT        => 20,
-            CURLOPT_FOLLOWLOCATION => true,
-            CURLOPT_MAXREDIRS      => 3,
-            CURLOPT_SSL_VERIFYPEER => true,
-            CURLOPT_SSL_VERIFYHOST => 2,
-        ];
-        if ($body !== null) {
-            $opts[CURLOPT_POST]       = true;
-            $opts[CURLOPT_POSTFIELDS] = $body;
-        }
+        $opts = [CURLOPT_RETURNTRANSFER=>true, CURLOPT_HTTPHEADER=>$headers, CURLOPT_CONNECTTIMEOUT=>10, CURLOPT_TIMEOUT=>20, CURLOPT_FOLLOWLOCATION=>true, CURLOPT_MAXREDIRS=>3, CURLOPT_SSL_VERIFYPEER=>true, CURLOPT_SSL_VERIFYHOST=>2];
+        if ($body !== null) { $opts[CURLOPT_POST] = true; $opts[CURLOPT_POSTFIELDS] = $body; }
         curl_setopt_array($ch, $opts);
-
-        $response = curl_exec($ch);
-        $code     = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        $errno    = curl_errno($ch);
-        $error    = curl_error($ch);
-        curl_close($ch);
-
-        // Netzwerk-/SSL-/DNS-Fehler
-        if ($response === false || $errno !== 0) {
-            return ['success' => false, 'message' => "{$label}: Netzwerkfehler — {$error} (errno {$errno})"];
-        }
-
-        // OK-Codes
-        if (in_array($code, $okCodes, true) || ($code >= 200 && $code < 300 && empty($okCodes) === false && $okCodes === [200, 201])) {
-            return ['success' => true, 'message' => "{$label} verbunden!"];
-        }
-
-        // Fehler — Body parsen fuer aussagekraeftige Message
+        $response = curl_exec($ch); $code = curl_getinfo($ch, CURLINFO_HTTP_CODE); $errno = curl_errno($ch); $error = curl_error($ch); curl_close($ch);
+        if ($response === false || $errno !== 0) return ['success' => false, 'message' => "{$label}: Netzwerkfehler — {$error} (errno {$errno})"];
+        if (in_array($code, $okCodes, true) || ($code >= 200 && $code < 300 && $okCodes === [200, 201])) return ['success' => true, 'message' => "{$label} verbunden!"];
         $msg = $this->extractError($response ?: '');
         return ['success' => false, 'message' => "{$label}: HTTP {$code}" . ($msg ? " — {$msg}" : '')];
     }
@@ -285,11 +283,9 @@ class ApiIntegrationController
         if (!empty($integration->config_json)) { $config = is_string($integration->config_json) ? json_decode($integration->config_json, true) : (array)$integration->config_json; }
         $libraryId = $config['library_id'] ?? '';
         if (!$libraryId) return ['success'=>false,'message'=>'Library-ID fehlt.'];
-
         $ch = curl_init("https://video.bunnycdn.com/library/{$libraryId}/videos?page=1&itemsPerPage=1");
         curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER=>true,CURLOPT_TIMEOUT=>10,CURLOPT_HTTPHEADER=>["AccessKey: {$apiKey}",'Accept: application/json']]);
         $response = curl_exec($ch); $code = curl_getinfo($ch, CURLINFO_HTTP_CODE); curl_close($ch);
-
         if ($code === 200) {
             $data = json_decode($response, true);
             return ['success'=>true,'message'=>"Bunny.net verbunden! Library {$libraryId} (" . ($data['totalItems']??0) . " Videos).",'details'=>['library_id'=>$libraryId,'video_count'=>$data['totalItems']??0]];
@@ -311,13 +307,7 @@ class ApiIntegrationController
     {
         if (empty($response)) return '';
         $d = json_decode($response, true);
-        if (is_array($d)) {
-            return $d['error']['message']
-                ?? $d['error']['type']
-                ?? $d['message']
-                ?? $d['detail']
-                ?? substr($response, 0, 200);
-        }
+        if (is_array($d)) return $d['error']['message'] ?? $d['error']['type'] ?? $d['message'] ?? $d['detail'] ?? substr($response, 0, 200);
         return substr($response, 0, 200);
     }
 }
