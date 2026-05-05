@@ -1,13 +1,13 @@
 <?php
 /**
- * glulando.de — SuperAdmin Tenant Panel Controller v1.1
+ * glulando.de — SuperAdmin Tenant Panel Controller v1.2
  *
+ * v1.2 05.05.2026:
+ *  - panel(): + is_system_protected (max ueber alle Webapps des Tenants)
+ *    fuer System-Protection-Anzeige im Detail-Panel-UI.
  * v1.1 05.05.2026:
  *  - panel(): + addon_communities_available, addon_communities_purchased
- *    (fuer Slot-Manager im Detail-Panel-UI)
  *  - + grantSlots(): manuelle Slot-Vergabe ohne DS24-Kauf.
- *    Erhoeht addon_communities_available UND addon_communities_purchased
- *    am Primary-Tenant des Owners.
  * v1.0: Initial.
  */
 
@@ -48,7 +48,8 @@ class SuperAdminTenantPanelController
                     (SELECT COUNT(*) FROM push_subscriptions ps JOIN users u2 ON u2.id=ps.user_id
                       WHERE u2.tenant_id = t.id) AS push_subs,
                     (SELECT COUNT(*) FROM tenants ct
-                      WHERE ct.parent_tenant_id = t.id AND ct.tenant_type='additional') AS addon_used
+                      WHERE ct.parent_tenant_id = t.id AND ct.tenant_type='additional') AS addon_used,
+                    COALESCE((SELECT MAX(is_system_protected) FROM webapps WHERE tenant_id = t.id),0) AS is_system_protected
              FROM tenants t
              LEFT JOIN users u ON u.id = t.owner_user_id
              WHERE t.id = ?",
@@ -57,7 +58,7 @@ class SuperAdminTenantPanelController
         if (!$t) { Response::error('Nicht gefunden', 404); return; }
 
         $webapps = $this->db->query(
-            "SELECT w.id, w.name, w.subdomain, w.status,
+            "SELECT w.id, w.name, w.subdomain, w.status, w.is_system_protected,
                     COALESCE(wc.balance, 0) AS credit_balance
              FROM webapps w
              LEFT JOIN webapp_credits wc ON wc.webapp_id = w.id
