@@ -1,17 +1,17 @@
 <?php
 /**
- * glulando.de — Legal Builder Bridge Controller v1.0
+ * glulando.de — Legal Builder Bridge Controller v1.1
  *
- * Brücke zwischen legal_pages (HTML-Texte) und landing_pages (Page Builder).
+ * v1.1: Vererbung primary↔additional — Legal-Builder-Pages werden auf
+ *       effective_webapp_id (= parent bei additional) gehalten, damit
+ *       der Admin nur in einer Community pflegt und alle Communities
+ *       desselben Admins automatisch dieselbe Legal-Page sehen.
+ * v1.0: Brücke legal_pages (HTML-Texte) ↔ landing_pages (Page Builder)
  *
  * POST /api/v1/admin/legal/open-in-builder/{type}
- *   - Findet oder erstellt eine landing_page mit slug = "legal-{type}"
- *   - Seed-Inhalt: aktueller legal_pages.content als HTML-Element
- *   - Gibt page_id zurück, damit Frontend zu /admin/page-builder/{id} navigieren kann
- *
- * Wenn der Admin die Seite im Builder veröffentlicht, übernimmt
- * ComplianceController::legalPage() automatisch die neue Version
- * (dort schaut er zuerst in landing_pages mit slug=legal-{type} nach).
+ *   - Findet/erstellt landing_page mit slug = "legal-{type}" auf effective_webapp_id
+ *   - Seed-Inhalt: aktueller legal_pages.content (parent zuerst, dann own, dann platform)
+ *   - Gibt page_id zurück → Frontend navigiert zu /admin/page-builder/{id}
  */
 
 namespace Glulando\Controllers;
@@ -37,6 +37,23 @@ class LegalBuilderBridgeController
         $this->db = Database::getInstance();
     }
 
+    /**
+     * v1.1: Liefert effective_webapp_id (= parent_tenant_id bei additional, sonst self).
+     * Sorgt dafuer, dass Legal-Pages je Admin geteilt werden.
+     */
+    private function effectiveLegalWebappId(int $webappId): int
+    {
+        if ($webappId <= 0) return $webappId;
+        $t = $this->db->queryOne(
+            "SELECT tenant_type, parent_tenant_id FROM tenants WHERE id = ? LIMIT 1",
+            [$webappId]
+        );
+        if ($t && ($t->tenant_type ?? null) === 'additional' && !empty($t->parent_tenant_id)) {
+            return (int)$t->parent_tenant_id;
+        }
+        return $webappId;
+    }
+
     public function openLegal(array $params = []): void
     {
         $wid  = (int)($GLOBALS['webapp_id'] ?? 0);
@@ -52,21 +69,26 @@ class LegalBuilderBridgeController
             return;
         }
 
-        $slug  = 'legal-' . $type;
-        $title = self::TITLE_MAP[$type];
+        $effective = $this->effectiveLegalWebappId($wid);
+        $slug      = 'legal-' . $type;
+        $title     = self::TITLE_MAP[$type];
 
-        // 1) Existierende Landing Page für diesen Legal-Typ suchen
+        // 1) Existierende Landing Page auf effective_webapp_id (Parent bei additional)
         $existing = $this->db->queryOne(
             "SELECT id FROM landing_pages WHERE webapp_id = ? AND slug = ? LIMIT 1",
-            [$wid, $slug]
+            [$effective, $slug]
         );
         if ($existing && !empty($existing->id)) {
-            Response::success(['id' => (int)$existing->id, 'slug' => $slug, 'title' => $title, 'created' => false]);
+            Response::success([
+                'id' => (int)$existing->id, 'slug' => $slug, 'title' => $title,
+                'created' => false, 'effective_webapp_id' => $effective,
+                'shared_across_communities' => ($effective !== $wid),
+            ]);
             return;
         }
 
-        // 2) Seed-HTML aus legal_pages holen (eigener Text > Plattform-Default)
-        $legalHtml = $this->fetchLegalHtml($wid, $type);
+        // 2) Seed-HTML aus legal_pages (parent zuerst, dann own, dann platform)
+        $legalHtml = $this->fetchLegalHtml($wid, $effective, $type);
 
         // 3) page_data mit einem HTML-Element bauen
         $pageData = [
@@ -108,11 +130,11 @@ class LegalBuilderBridgeController
         ];
         $json = json_encode($pageData, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 
-        // 4) Neue landing_page anlegen
+        // 4) Neue landing_page auf effective_webapp_id (Parent) anlegen
         $newId = $this->db->insert(
             "INSERT INTO landing_pages (webapp_id, title, slug, page_type, page_data, status, publish_count, created_by, created_at)
              VALUES (?, ?, ?, 'custom', ?, 'draft', 0, ?, NOW())",
-            [$wid, $title, $slug, $json, $uid]
+            [$effective, $title, $slug, $json, $uid]
         );
 
         Response::success([
@@ -120,30 +142,46 @@ class LegalBuilderBridgeController
             'slug'    => $slug,
             'title'   => $title,
             'created' => true,
+            'effective_webapp_id' => $effective,
+            'shared_across_communities' => ($effective !== $wid),
         ]);
     }
 
-    private function fetchLegalHtml(int $wid, string $type): string
+    /**
+     * v1.1: Sucht in dieser Reihenfolge:
+     *  1) legal_pages auf effective_webapp_id (Parent bei additional)
+     *  2) legal_pages auf own webapp_id (Backward-Compat fuer alte Daten auf additional)
+     *  3) Plattform-Default (webapp_id IS NULL)
+     *  4) Placeholder
+     */
+    private function fetchLegalHtml(int $wid, int $effective, string $type): string
     {
-        // Eigener Text des Admins
-        $own = $this->db->queryOne(
-            "SELECT content FROM legal_pages WHERE webapp_id = ? AND page_type = ? LIMIT 1",
-            [$wid, $type]
-        );
-        if ($own && !empty($own->content)) {
-            return (string)$own->content;
+        // 1) Parent zuerst
+        if ($effective > 0) {
+            $row = $this->db->queryOne(
+                "SELECT content FROM legal_pages WHERE webapp_id = ? AND page_type = ? LIMIT 1",
+                [$effective, $type]
+            );
+            if ($row && !empty($row->content)) return (string)$row->content;
         }
 
-        // Plattform-Default
+        // 2) Own (Backward-Compat)
+        if ($wid > 0 && $wid !== $effective) {
+            $row = $this->db->queryOne(
+                "SELECT content FROM legal_pages WHERE webapp_id = ? AND page_type = ? LIMIT 1",
+                [$wid, $type]
+            );
+            if ($row && !empty($row->content)) return (string)$row->content;
+        }
+
+        // 3) Plattform-Default
         $pf = $this->db->queryOne(
             "SELECT content FROM legal_pages WHERE webapp_id IS NULL AND page_type = ? LIMIT 1",
             [$type]
         );
-        if ($pf && !empty($pf->content)) {
-            return (string)$pf->content;
-        }
+        if ($pf && !empty($pf->content)) return (string)$pf->content;
 
-        // Fallback-Placeholder
+        // 4) Fallback-Placeholder
         $label = self::TITLE_MAP[$type] ?? ucfirst($type);
         return "<h2>{$label}</h2>\n<p>Bitte hier deinen Text einfügen.</p>";
     }
