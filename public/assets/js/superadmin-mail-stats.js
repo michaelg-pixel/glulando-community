@@ -1,9 +1,14 @@
 /**
- * glulando.de Lite — SuperAdmin Mail-Stats Widget v1.0
+ * glulando.de Lite — SuperAdmin Mail-Stats Widget v1.1
  * 03.05.2026 — Mail-Verbrauch + Bot-Schutz-Status fuer SuperAdmin.
+ * 05.05.2026 v1.1 — UI-Fix: Widget rendert NICHT mehr auf /superadmin/settings
+ *                   und /superadmin/system (verursachte Overlap mit Sidebar
+ *                   weil Layout-Container dort kein page-content Wrapper hat).
+ *                   Fallback auf body.appendChild entfernt — wenn kein sauberer
+ *                   Content-Container gefunden wird, rendert das Widget gar nicht.
  *
  * Aktiv NUR im SuperAdmin-Bereich (body.sa-active).
- * Rendert ein Card-Widget oben im /superadmin/system und /superadmin/dashboard.
+ * Rendert ein Card-Widget nur auf /superadmin Dashboard.
  *
  * Endpoint: GET /api/v1/superadmin/mail-stats
  * Refresh: 60 Sekunden Auto-Reload solange Widget sichtbar.
@@ -19,11 +24,10 @@
     function shouldRender() {
         if (!document.body.classList.contains('sa-active')) return false;
         var p = location.pathname;
+        // Nur auf Dashboard — nicht auf Settings/System (UI-Overlap-Problem)
         return p === '/superadmin' ||
                p === '/superadmin/' ||
-               p === '/superadmin/dashboard' ||
-               p === '/superadmin/system' ||
-               p === '/superadmin/settings';
+               p === '/superadmin/dashboard';
     }
 
     function api() {
@@ -53,8 +57,15 @@
         return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
     }); }
 
+    function findContentContainer() {
+        // Nur SAUBERE Content-Container — kein body-Fallback mehr,
+        // sonst rendert das Widget oben links absolute und ueberlappt Sidebar.
+        return document.querySelector('.page-content') ||
+               document.querySelector('.main-content') ||
+               null;
+    }
+
     function renderWidget(data) {
-        var host = document.getElementById('app') || document.body;
         var existing = document.getElementById(WIDGET_ID);
         if (!data) {
             if (existing) existing.remove();
@@ -124,17 +135,23 @@
 
         if (existing) {
             existing.innerHTML = html;
+            return;
+        }
+
+        var content = findContentContainer();
+        if (!content) {
+            // Kein sauberer Container — Widget wird beim naechsten refresh
+            // erneut versucht. Niemals an body haengen (Overlap-Risiko).
+            return;
+        }
+
+        var wrap = document.createElement('div');
+        wrap.id = WIDGET_ID;
+        wrap.innerHTML = html;
+        if (content.firstChild) {
+            content.insertBefore(wrap, content.firstChild);
         } else {
-            var wrap = document.createElement('div');
-            wrap.id = WIDGET_ID;
-            wrap.innerHTML = html;
-            // Oben in den Hauptbereich einfuegen
-            var content = document.querySelector('.page-content, .main-content, #app > div');
-            if (content && content.firstChild) {
-                content.insertBefore(wrap, content.firstChild);
-            } else {
-                host.appendChild(wrap);
-            }
+            content.appendChild(wrap);
         }
     }
 
@@ -168,7 +185,6 @@
         refresh();
         startTimer();
         setInterval(watchPath, 1000);
-        // Bei Tab-Hide Timer pausieren
         document.addEventListener('visibilitychange', function () {
             if (document.hidden) { stopTimer(); }
             else { refresh(); startTimer(); }
