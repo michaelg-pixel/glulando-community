@@ -1,11 +1,15 @@
 /**
- * glulando - Auth Pages Redesign Patch v1.2
+ * glulando - Auth Pages Redesign Patch v1.3
  *
  * Ueberschreibt PageLogin, PageForgotPassword, PageResetPassword
  * mit dem modernen Editorial-Split-Layout (konsistent zum Registration-Gate v4.0).
  * Die alte .auth-page/.auth-card CSS aus app.css wird NICHT angefasst -
  * dieser Patch nutzt eigenen Namespace .ap-* und rendert das Layout selbst.
  *
+ * v1.3 (20260505): "Registrieren"-Link auf /login zeigt jetzt absolut auf
+ *   https://community.glulando.de/register (kein data-link → harte Navigation).
+ *   Stellt sicher dass User immer auf der zentralen Community-Registrierung
+ *   landen, egal von welcher Subdomain aus sie das Login-Formular oeffnen.
  * v1.2 (20260502): Guest-Link "Erstmal nur umschauen" auf /login entfernt (Lite-Cleanup).
  * v1.1 (20260421): /register NICHT mehr ueberschreiben!
  *   - Die /register Route gehoert member-register-consent.js (mit KI-Consent, DSGVO-konform).
@@ -14,7 +18,7 @@
  *   - PageRegister bleibt als Fallback-Funktion erhalten, wird aber nicht mehr registriert.
  *
  * Laeuft NACH app.js + login-branding-patch.js und re-registriert nur /login, /forgot-password, /reset-password.
- * 20260502-v003
+ * 20260505-v004
  */
 (function() {
 'use strict';
@@ -194,9 +198,10 @@ window.PageLogin = async function(_, el) {
         </div>
         <button class="ap-btn" type="submit">Anmelden</button>
     </form>`;
+    // v1.3: Absoluter Link auf community.glulando.de/register (Single Source of Truth)
     const footer = `
     <div class="ap-sep">oder</div>
-    <p class="ap-alt"><a href="/register" data-link>Noch kein Konto? <strong>Registrieren</strong></a></p>`;
+    <p class="ap-alt"><a href="https://community.glulando.de/register">Noch kein Konto? <strong>Registrieren</strong></a></p>`;
     el.innerHTML = renderShell(brand, 'Willkommen zuru\u0308ck', 'Melde dich an, um fortzufahren.', body, footer);
 
     bindPwToggle('ap-pw', 'ap-pw-toggle');
