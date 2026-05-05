@@ -1,31 +1,33 @@
 <?php
 /**
- * glulando.de — Application Entry Point v3.14
+ * glulando.de — Application Entry Point v3.15
+ * v3.15 05.05.2026: + /unsubscribe Standalone-Endpoint (vor /api/-Router).
+ *         Wird sowohl per GET (User-Klick im Mail-Footer) als auch per POST
+ *         (RFC 8058 One-Click via List-Unsubscribe-Header von Gmail/Yahoo)
+ *         aufgerufen. UnsubscribeController::show() entscheidet anhand der
+ *         HTTP-Methode. Der Router darf das nicht uebernehmen, weil
+ *         dispatch() unten nur fuer /api/ aufgerufen wird.
  * v3.14: FIX Legal-Pages Tenant-Routing — $legalMap (statische Plattform-HTMLs)
  *         greift jetzt NUR noch auf Plattform-Hosts (glulando.de, www, app,
  *         community). Auf Tenant-Subdomains wie meinecommunity.glulando.de
  *         faellt /legal/impressum durch ins SPA → /api/v1/legal/{type} laedt
  *         Tenant-eigene Texte aus legal_pages (Wizard /admin/legal).
  * v3.13: Lite Cleanup — /signup ist nur auf app.glulando.de gültig.
- *         Tenant-Subdomains (community/*.glulando.de) + Marketing-Domain
- *         redirecten 301 auf app.glulando.de/signup (Single Source of Truth).
- *         Vorher: community.glulando.de/signup fiel ins SPA (kaputt).
- * v3.12: /founders Pre-Launch-Waitlist-Page entfernt (aus marketingMap raus).
- * v3.11.1: Alter JSON-Maintenance-Block entfernt (blockierte Subdomains).
- *           HTML-Wartungsmodus ist jetzt domain-spezifisch nur für Marketing.
- * v3.11.0: + HTML-Wartungsmodus für Marketing-Domain (glulando.de/www.glulando.de)
+ * v3.12: /founders Pre-Launch-Waitlist-Page entfernt.
+ * v3.11.1: Alter JSON-Maintenance-Block entfernt.
+ * v3.11.0: + HTML-Wartungsmodus für Marketing-Domain.
  * v3.10.0: + LazyCron Hook (register_shutdown_function)
  * v3.9.0: + /features/{slug} Detail-Pages
- * v3.8.0: + Marketing-Pages auf glulando.de (/, /features, /preise, /ki-coach, /demo)
+ * v3.8.0: + Marketing-Pages auf glulando.de
  * v3.7.0: + /legal/impressum, /legal/datenschutz, /legal/agb Standalone-Pages
  * v3.6.1: Magnodesign DS24-Empfehlungslink eingetragen.
  * v3.6: + /magnodesign Sub-Affiliate Gate-Route.
- * v3.5: + /r/{digistore_id} Partner-Referral-Redirect (cookie-free).
- * v3.4: + /partner Affiliate-Preregistration Standalone-Page auf glulando.de
+ * v3.5: + /r/{digistore_id} Partner-Referral-Redirect.
+ * v3.4: + /partner Affiliate-Preregistration Standalone-Page.
  * v3.3: /signup und /admin/signup auf app.glulando.de Standalone-View.
- * v3.2: + Standalone /verify-email Seite (kein SPA-Overhead)
- * v3.1: FIX — Redirects zeigen auf echte SPA-Routen.
- * v3.0: Host-Routing + 301-Redirects für Subdomain-Migration.
+ * v3.2: + Standalone /verify-email Seite.
+ * v3.1: FIX Redirects.
+ * v3.0: Host-Routing + 301-Redirects.
  */
 
 // GLOBALER ERROR HANDLER
@@ -103,12 +105,17 @@ if (str_starts_with($requestPath, '/uploads/')) {
     http_response_code(404); exit;
 }
 
+// ══════════════════════════════════════════════════════════════════
+// v3.15 — UNSUBSCRIBE Standalone (vor jeglichem Subdomain-/Tenant-Routing).
+// Funktioniert auf allen Hosts. GET = User-Klick → HTML-Bestaetigung.
+// POST = RFC 8058 One-Click via List-Unsubscribe-Header (Gmail/Yahoo).
+// ══════════════════════════════════════════════════════════════════
+if ($requestPath === '/unsubscribe') {
+    (new \Glulando\Controllers\UnsubscribeController())->show([]);
+    exit;
+}
+
 // LEGAL PAGES — Plattform-Default-HTMLs NUR auf Plattform-Hosts.
-// v3.14: Tenant-Subdomains (z.B. meinecommunity.glulando.de) fallen durch
-// ins SPA. Dort laedt /legal/{type} via /api/v1/legal/{type} die
-// tenant-eigenen Texte aus legal_pages (Wizard /admin/legal). Vorher
-// wurden hier IMMER die Glulando-Plattform-Texte ausgeliefert — egal
-// welche Subdomain. Das war der Bug.
 $_legalHost = strtolower($_SERVER['HTTP_HOST'] ?? '');
 if (str_contains($_legalHost, ':')) { $_legalHost = explode(':', $_legalHost)[0]; }
 $_platformHosts = ['glulando.de', 'www.glulando.de', 'app.glulando.de', 'community.glulando.de'];
@@ -124,8 +131,6 @@ if (str_contains($host, ':')) { $host = explode(':', $host)[0]; }
 
 // ══════════════════════════════════════════════════════════════════
 // HTML-WARTUNGSMODUS — NUR für Marketing-Domain (glulando.de)
-// Subdomains (app, community, *.glulando.de) bleiben unberührt.
-// API/Uploads bleiben erreichbar (Health-Checks, Webhooks).
 // ══════════════════════════════════════════════════════════════════
 if (($host === 'glulando.de' || $host === 'www.glulando.de')
     && !str_starts_with($path, '/api/')
@@ -166,9 +171,6 @@ if ($host === 'app.glulando.de' && in_array($path, ['/admin/signup', '/signup'])
 
 // ══════════════════════════════════════════════════════════════════
 // LITE: /signup ist nur auf app.glulando.de gültig.
-// Alle anderen Hosts (community.glulando.de, *.glulando.de, glulando.de)
-// werden 301 auf app.glulando.de/signup umgeleitet (Single Source of Truth).
-// Behebt: community.glulando.de/signup landete vorher im SPA-Fallback.
 // ══════════════════════════════════════════════════════════════════
 if ($host !== 'app.glulando.de' && in_array($path, ['/signup', '/admin/signup'])) {
     header('Location: https://app.glulando.de/signup', true, 301); exit;
@@ -200,7 +202,7 @@ if (($host === 'glulando.de' || $host === 'www.glulando.de')
     header('Location: ' . $target, true, 302); exit;
 }
 
-// MARKETING-PAGES auf glulando.de — /founders entfernt (Lite)
+// MARKETING-PAGES auf glulando.de
 if ($host === 'glulando.de' || $host === 'www.glulando.de') {
     $marketingMap = [
         '/'         => 'home.php',
@@ -215,7 +217,6 @@ if ($host === 'glulando.de' || $host === 'www.glulando.de') {
         require __DIR__ . '/views/marketing/' . $marketingMap[$path];
         exit;
     }
-    // /founders → 301 auf Hauptseite (für alte Bookmarks/SEO)
     if ($path === '/founders') {
         header('Location: https://glulando.de/', true, 301); exit;
     }
