@@ -1,7 +1,15 @@
 /**
- * glulando — Login Branding Patch v1.0
+ * glulando — Login Branding Patch v1.1
  * Laedt das Admin-Branding (Logo, HG-Bild, Name, Farbe) auf der Login-Seite
  * Funktioniert auf Subdomains via /api/v1/webapp/login-branding (kein Auth noetig)
+ *
+ * v1.1 (20260505): /register-Handling ENTFERNT.
+ *   Bug: dieser Patch laeuft NACH member-register-consent.js und ueberschrieb
+ *   die /register-Route mit der alten basic PageRegister (ohne Consent-Checkboxen).
+ *   Folge: Auf community.glulando.de/register fehlten AGB/Datenschutz/KI-Consent.
+ *   Fix: Branding fuer /register macht jetzt member-register-consent.js selbst
+ *   (laedt /platform/info und nutzt webapp_name, primary_color, logo_url).
+ *
  * 20260318-v001
  */
 (function(){
@@ -26,7 +34,6 @@ async function fetchLoginBranding(){
 
 // Patch: Nach dem originalen PageLogin rendern, Branding anwenden
 const _origPageLogin = typeof PageLogin === 'function' ? PageLogin : null;
-const _origPageRegister = typeof PageRegister === 'function' ? PageRegister : null;
 
 async function applyLoginBranding(el){
   const b = await fetchLoginBranding();
@@ -88,7 +95,7 @@ async function applyLoginBranding(el){
 
 function escAttr(s){return (s||'').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
 
-// Ueberschreibe PageLogin
+// Ueberschreibe PageLogin (NUR /login — /register macht member-register-consent.js)
 if(_origPageLogin){
   window.PageLogin = async function(params, el){
     await _origPageLogin(params, el);
@@ -100,46 +107,6 @@ if(_origPageLogin){
   }
 }
 
-// Auch Register-Seite mit Branding versehen
-if(_origPageRegister){
-  window.PageRegister = async function(params, el){
-    await _origPageRegister(params, el);
-    const b = await fetchLoginBranding();
-    if(!b) return;
-    if(b.name) document.title = b.name + ' — Registrierung';
-    const authPage = el.querySelector('.auth-page');
-    if(!authPage) return;
-    if(b.login_bg_url){
-      authPage.style.backgroundImage = 'url(' + b.login_bg_url + ')';
-      authPage.style.backgroundSize = 'cover';
-      authPage.style.backgroundPosition = 'center';
-      authPage.style.position = 'relative';
-      if(!authPage.querySelector('.login-bg-overlay')){
-        const ov = document.createElement('div');
-        ov.className = 'login-bg-overlay';
-        ov.style.cssText = 'position:absolute;inset:0;background:rgba(0,0,0,.4);z-index:0;';
-        authPage.insertBefore(ov, authPage.firstChild);
-        const card = authPage.querySelector('.auth-card');
-        if(card){ card.style.position='relative'; card.style.zIndex='1'; }
-      }
-    }
-    const card = authPage.querySelector('.auth-card');
-    if(card){
-      const logoEl = card.querySelector('.logo');
-      if(logoEl && b.logo_url){
-        logoEl.innerHTML = '<img src="'+escAttr(b.logo_url)+'" alt="'+escAttr(b.name||'')+'" style="max-height:48px;border-radius:6px;display:block;margin:0 auto;">';
-      } else if(logoEl && b.name){
-        logoEl.textContent = b.name;
-      }
-      if(b.primary_color){
-        const btn = card.querySelector('.btn-primary');
-        if(btn){ btn.style.background=b.primary_color; btn.style.borderColor=b.primary_color; }
-      }
-    }
-  };
-  if(typeof Router !== 'undefined'){
-    Router.add('/register', window.PageRegister, {auth: false});
-  }
-}
+// /register-Handling ENTFERNT — siehe Header-Kommentar v1.1.
 
 })();
