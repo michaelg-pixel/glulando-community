@@ -1,29 +1,25 @@
 <?php
 /**
- * glulando — Public Routes v6.16
+ * glulando — Public Routes v6.17
+ * v6.17 05.05.2026: login-branding endpoint erweitert um paid_community + buy_url.
+ *        Wird vom Frontend-Patch auf /register genutzt: bei paid → Redirect zu /join.
  * v6.16: /api/v1/legal — Branding-Override-Logik
- *        Wenn webapps.footer_links (JSON) gesetzt ist → diese Links komplett
- *        zurueckgeben (Admin-manuelle Wahl, z.B. externe Wix/Notion-URLs).
- *        Sonst → wie bisher legal_pages aus DB.
- *        Format: [{type, title, url}]. Frontend nutzt p.url wenn vorhanden,
- *        sonst Fallback /legal/{p.type} (Backward-Compat).
  * v6.15: + GET /api/v1/legal — Liste verfuegbarer (published) Legal-Pages
- * v6.14: Lite-Setup-Routes entfernt — admin-signup.php (app.glulando.de/signup)
- *        ist jetzt Single-Source-of-Truth für Admin-Registrierung.
- * v6.13: + Lite-Setup-Routes (GET /setup, POST /api/v1/setup/start, GET /api/v1/setup/status)
- * v6.12: + GET /api/cron/tick — Self-running Cron HTTP Trigger (token-based)
- * v6.11: Partner-Preregistration speichert user_agent + consent_at (DSGVO-Doku)
- * v6.10: promoLink wird jetzt IMMER aus digistore_id generiert
- * v6.9: Partner-Preregistration generiert jetzt Community-Link
- * v6.8: Affiliate Preregistration idempotent — Mailjet-Sync auch bei erneuter Registrierung
- * v6.7: + Mailjet Kontaktliste 10583489 (Affiliate Partner)
+ * v6.14: Lite-Setup-Routes entfernt — admin-signup.php ist Single-Source-of-Truth
+ * v6.13: + Lite-Setup-Routes
+ * v6.12: + GET /api/cron/tick
+ * v6.11: Partner-Preregistration speichert user_agent + consent_at
+ * v6.10: promoLink wird IMMER aus digistore_id generiert
+ * v6.9: Partner-Preregistration generiert Community-Link
+ * v6.8: Affiliate Preregistration idempotent
+ * v6.7: + Mailjet Kontaktliste 10583489
  * v6.6: + Mailjet Bestaetigung nach Affiliate Preregistration
  * v6.5: + POST /api/v1/affiliate/preregister
- * v6.4: + Platform Digistore24 Webhook fuer Feature-Kaeufe (Phase 6)
- * v6.3: + Email-Verify Endpoints (Double Opt-in) fuer Member-Registrierung
- * v6.2: + GET /tool/{id} (oeffentliche Tool-Anzeige fuer Embed/iFrame)
- * v6.1: + GET /api/v1/vsl-public/slug/{slug} (VSL via Share-Link)
- * v6.0: + Agent Document Download (token-based, no auth required)
+ * v6.4: + Platform Digistore24 Webhook
+ * v6.3: + Email-Verify Endpoints
+ * v6.2: + GET /tool/{id}
+ * v6.1: + GET /api/v1/vsl-public/slug/{slug}
+ * v6.0: + Agent Document Download
  */
 
 use Glulando\Controllers\AuthController;
@@ -75,13 +71,26 @@ return function ($router) {
     $router->post('/api/v1/auth/resend-verification', [EmailVerifyController::class, 'resend']);
     $router->get('/api/v1/auth/verify-status', [EmailVerifyController::class, 'status']);
 
+    // v6.17: + paid_community + buy_url fuer Pay-First-Flow Frontend-Redirect
     $router->get('/api/v1/webapp/login-branding', function () {
         $wid = $GLOBALS['webapp_id'] ?? null;
         if (!$wid) { \Glulando\Core\Response::success(['name' => 'glulando', 'has_branding' => false]); return; }
         $db = \Glulando\Core\Database::getInstance();
         $b = $db->queryOne("SELECT name, logo_url, login_bg_url, primary_color, favicon_url FROM webapps WHERE id = ?", [$wid]);
         if (!$b) { \Glulando\Core\Response::success(['name' => 'glulando', 'has_branding' => false]); return; }
-        \Glulando\Core\Response::success(['has_branding'=>true,'name'=>$b->name?:'Community','logo_url'=>$b->logo_url,'login_bg_url'=>$b->login_bg_url,'primary_color'=>$b->primary_color?:'#1E40AF','favicon_url'=>$b->favicon_url]);
+        $a = $db->queryOne("SELECT member_paid_enabled, member_digistore_product_id, member_price_monthly FROM webapp_access_settings WHERE webapp_id = ?", [$wid]);
+        $isPaid = $a && (int)$a->member_paid_enabled === 1 && !empty($a->member_digistore_product_id);
+        \Glulando\Core\Response::success([
+            'has_branding'   => true,
+            'name'           => $b->name ?: 'Community',
+            'logo_url'       => $b->logo_url,
+            'login_bg_url'   => $b->login_bg_url,
+            'primary_color'  => $b->primary_color ?: '#1E40AF',
+            'favicon_url'    => $b->favicon_url,
+            'paid_community' => $isPaid,
+            'price_monthly'  => ($isPaid && $a->member_price_monthly) ? (float)$a->member_price_monthly : null,
+            'buy_url'        => $isPaid ? ('https://www.digistore24.com/product/' . urlencode((string)$a->member_digistore_product_id)) : null,
+        ]);
     });
 
     $router->post('/api/v1/auth/guest', [GuestController::class, 'enter']);
@@ -115,16 +124,11 @@ return function ($router) {
     $router->get('/ref/{code}', [AffiliateController::class, 'trackClick']);
     $router->get('/api/v1/internal/domain-lookup', [CustomDomainController::class, 'lookup']);
 
-    // v6.16: Footer-Links mit Branding-Override.
-    // 1. Wenn webapps.footer_links JSON gesetzt → komplett uebernehmen (externe URLs).
-    // 2. Sonst legal_pages aus DB (Wizard /admin/legal).
-    // STATISCHE Route MUSS vor /api/v1/legal/{type} (Wildcard) stehen.
     $router->get('/api/v1/legal', function () {
         $webappId = $GLOBALS['webapp_id'] ?? null;
         $db = \Glulando\Core\Database::getInstance();
         $out = [];
 
-        // 1) Branding-Override pruefen
         if ($webappId) {
             $w = $db->queryOne("SELECT footer_links FROM webapps WHERE id = ?", [$webappId]);
             if ($w && !empty($w->footer_links)) {
@@ -144,7 +148,6 @@ return function ($router) {
             }
         }
 
-        // 2) Fallback: legal_pages aus DB
         $rows = [];
         if ($webappId) {
             $rows = $db->query(
@@ -189,7 +192,6 @@ return function ($router) {
     $router->get('/api/v1/booking/verify-payment', [BookingPaymentController::class, 'verifyPayment']);
     $router->post('/api/v1/booking/{id}/cancel', [BookingController::class, 'bookingCancel']);
 
-    // v6.5-6.11: Affiliate Partner Preregistration + Mailjet + Community-Link + DSGVO-Doku
     $router->post('/api/v1/affiliate/preregister', function() {
         $body  = json_decode(file_get_contents('php://input'), true) ?? [];
         $name  = trim($body['name'] ?? '');
@@ -241,7 +243,6 @@ return function ($router) {
         \Glulando\Core\Response::success(['promo_link' => $promoLink, 'already_registered' => !$isNew]);
     });
 
-    // v6.12: Self-running Cron HTTP Trigger
     $router->get('/api/cron/tick', function() {
         $token = $_GET['token'] ?? '';
         $result = \Glulando\Services\LazyCronService::httpTrigger($token);
