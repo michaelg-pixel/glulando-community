@@ -1,13 +1,24 @@
 /**
- * glulando — Admin Home Communities Plus Button v2 (Quota-gated)
- * v2: Quota-Check vor Modal-Open. Wenn Slots verfuegbar -> Addon-Modal.
- *     Wenn keine Slots -> Upsell-Hinweis-Modal.
- *     Nutzt window.glAddonBanner-Bridge (admin-home-addon-banner.js v2).
- *
- * v1: Injizierte den vollen 3-Step-Wizard ohne Quota-Check (umging Upsell).
+ * glulando — Admin Home Communities Plus Button v3 (DS24-Direct + SuperAdmin-Skip)
+ * v3 05.05.2026:
+ *  - SuperAdmin (quota.unlimited === true) → direkt openCreate(), kein Modal
+ *  - Upsell-Modal: 3 separate Pakete (3/5/10 Communities) mit DIREKTEN
+ *    DS24-Checkout-Links (690165 / 690166 / 690168) statt Sammel-Link
+ *    auf nicht existierendes /upsell.
+ * v2: Quota-Check vor Modal-Open. Wenn Slots verfuegbar → Addon-Modal,
+ *     sonst Upsell-Modal (Bridge: window.glAddonBanner).
+ * v1: Injizierte den vollen 3-Step-Wizard ohne Quota-Check.
  */
 (function(){
 'use strict';
+
+/* DS24-Produkt-IDs aus platform_settings.lite_addon_community_slots_map */
+var DS24_PACKS = [
+    { slots: 3,  productId: '690165', popular: false },
+    { slots: 5,  productId: '690166', popular: true  },
+    { slots: 10, productId: '690168', popular: false }
+];
+var DS24_BASE = 'https://www.digistore24.com/product/';
 
 function injectPlusBtn(){
     if(location.pathname !== '/admin/home') return;
@@ -40,14 +51,19 @@ function injectPlusBtn(){
             return;
         }
 
-        /* Quota holen (cached oder frisch) */
+        /* Quota frisch holen damit unlimited-Flag aktuell ist */
         var quota = bridge.getQuota && bridge.getQuota();
         if (!quota) {
             try { quota = await bridge.fetchQuota(); } catch(_){}
         }
 
-        var available = parseInt(quota && quota.available || 0);
+        /* v3: SuperAdmin-Skip */
+        if (quota && quota.unlimited === true) {
+            bridge.openCreate();
+            return;
+        }
 
+        var available = parseInt(quota && quota.available || 0);
         if (available > 0) {
             bridge.openCreate();
         } else {
@@ -64,64 +80,56 @@ function showUpsellHint(quota){
     var purchased = parseInt(quota && quota.purchased || 0);
     var used = parseInt(quota && quota.used || 0);
 
+    var packsHtml = DS24_PACKS.map(function(p){
+        var url = DS24_BASE + p.productId;
+        var badge = p.popular
+            ? '<span style="position:absolute;top:-8px;right:10px;background:#ef4444;color:#fff;font-size:9px;font-weight:700;padding:3px 7px;border-radius:8px;letter-spacing:.3px">BELIEBT</span>'
+            : '';
+        return ''
+            + '<a href="'+url+'" target="_blank" rel="noopener" class="gl-pack" '
+            +    'style="position:relative;display:flex;align-items:center;justify-content:space-between;'
+            +           'padding:14px 16px;border-radius:12px;border:'+(p.popular?'2px solid #ef4444':'1px solid var(--border,#e2e8f0)')+';'
+            +           'background:'+(p.popular?'#fef2f208':'var(--bg-card,#fff)')+';'
+            +           'text-decoration:none;color:inherit;transition:transform .15s,box-shadow .15s;'
+            +           '-webkit-tap-highlight-color:transparent">'
+            +   badge
+            +   '<div>'
+            +     '<div style="font-weight:700;font-size:15px;color:var(--text,#1e293b)">+' + p.slots + ' Communities</div>'
+            +     '<div style="font-size:11px;color:var(--text-muted);margin-top:2px">via Digistore24 \u2197</div>'
+            +   '</div>'
+            +   '<span style="background:#1E40AF;color:#fff;font-size:12px;font-weight:600;padding:8px 14px;border-radius:8px">Kaufen \u2192</span>'
+            + '</a>';
+    }).join('');
+
     var modal = document.createElement('div');
     modal.id = 'gl-upsell-hint-modal';
     modal.className = 'modal-overlay';
+    modal.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,.5);z-index:10001;display:flex;align-items:center;justify-content:center;padding:16px;overflow-y:auto';
     modal.innerHTML = ''
-        + '<div class="modal" style="max-width:440px;">'
-        +   '<div class="modal-header">'
-        +     '<h3>\u{1F512} Keine freien Slots</h3>'
-        +     '<button class="btn btn-ghost btn-sm" id="glu-close">\u2715</button>'
+        + '<div class="modal" style="max-width:440px;width:100%;background:var(--bg-card,#fff);border-radius:14px;max-height:92vh;overflow-y:auto;">'
+        +   '<div class="modal-header" style="display:flex;align-items:center;justify-content:space-between;padding:14px 18px;border-bottom:1px solid var(--border,#e5e7eb)">'
+        +     '<h3 style="margin:0;font-size:15px;font-weight:700">\u{1F512} Keine freien Slots</h3>'
+        +     '<button class="btn btn-ghost btn-sm" id="glu-close" style="background:none;border:none;font-size:20px;cursor:pointer;color:#64748b;padding:0 4px">\u2715</button>'
         +   '</div>'
-        +   '<div class="modal-body">'
-        +     '<div style="text-align:center;padding:8px 0 16px">'
-        +       '<div style="font-size:48px;margin-bottom:12px">\u{1F381}</div>'
-        +       '<div style="font-size:16px;font-weight:700;margin-bottom:6px;color:var(--text,#1e293b)">Erweitere deinen Account</div>'
-        +       '<div style="font-size:13px;color:var(--text-muted);line-height:1.6">Du nutzt aktuell <strong>' + used + '</strong> von <strong>' + purchased + '</strong> Community-Slots.<br>F\u00fcr weitere Communities kannst du \u00fcber Digistore24 zus\u00e4tzliche Slots erwerben.</div>'
+        +   '<div class="modal-body" style="padding:16px 18px">'
+        +     '<div style="text-align:center;padding:6px 0 14px">'
+        +       '<div style="font-size:14px;color:var(--text-muted);line-height:1.55">Du nutzt aktuell <strong>' + used + '</strong> von <strong>' + purchased + '</strong> Slots.<br>W\u00e4hle ein Paket f\u00fcr weitere Communities:</div>'
         +     '</div>'
-        +     '<div style="background:#fef3c7;color:#92400e;padding:12px 14px;border-radius:10px;font-size:13px;line-height:1.6">'
-        +       '<div style="font-weight:700;margin-bottom:6px">\u{1F4E6} Verf\u00fcgbare Pakete</div>'
-        +       '<div>\u2022 +3 Communities</div>'
-        +       '<div>\u2022 +5 Communities</div>'
-        +       '<div>\u2022 +10 Communities</div>'
-        +       '<div style="margin-top:6px;font-size:12px;opacity:.8">Unbegrenzt? Schreib uns gern an.</div>'
-        +     '</div>'
-        +   '</div>'
-        +   '<div class="modal-footer">'
-        +     '<button class="btn btn-secondary" id="glu-cancel">Schlie\u00dfen</button>'
-        +     '<a href="https://glulando.de/upsell" target="_blank" rel="noopener" class="btn btn-primary" style="text-decoration:none">Slots kaufen \u2192</a>'
+        +     '<div style="display:flex;flex-direction:column;gap:10px">' + packsHtml + '</div>'
+        +     '<div style="margin-top:14px;font-size:11px;color:var(--text-muted);text-align:center;line-height:1.5">Mehr Slots ben\u00f6tigt? <a href="mailto:kontakt@michael-gluska.de" style="color:#1E40AF">Direkt anfragen \u2197</a></div>'
         +   '</div>'
         + '</div>';
     document.body.appendChild(modal);
 
     var close = function(){ try { document.body.removeChild(modal); } catch(_){} };
     document.getElementById('glu-close').addEventListener('click', close);
-    document.getElementById('glu-cancel').addEventListener('click', close);
     modal.addEventListener('click', function(e){ if(e.target===modal) close(); });
-}
 
-async function reloadSidebarList(el){
-    try {
-        var data = await API.get('/admin/communities');
-        var coms = data && data.communities || [];
-        var activeId = data && data.active_webapp_id || (typeof State!=='undefined' ? State.webapp && State.webapp.id : null);
-        el.innerHTML = coms.map(function(c){
-            var on = c.id == activeId, col = c.primary_color || '#6b7280';
-            var ini = (c.name||'?')[0].toUpperCase();
-            return '<div class="ask-com'+(on?' on':'')+'" data-wid="'+c.id+'" style="'+(on?'border-left-color:'+col:'')+'">'+
-                '<div class="ask-com-av" style="background:'+col+'18;color:'+col+'">'+ini+'</div>'+
-                '<div style="flex:1;min-width:0">'+
-                '<div style="font-weight:600;font-size:13px">'+H.esc(c.name)+'</div>'+
-                '<div style="font-size:11px;color:#94a3b8">'+(c.member_count||0)+' Members</div>'+
-                '</div></div>';
-        }).join('');
-        el.querySelectorAll('.ask-com').forEach(function(item){
-            item.addEventListener('click', function(){
-                var com = coms.find(function(x){return x.id==parseInt(item.dataset.wid);});
-                if(com && typeof window.__ahcSwitch === 'function') window.__ahcSwitch(com);
-            });
-        });
-    } catch(e){}
+    /* Hover-Effekte */
+    modal.querySelectorAll('.gl-pack').forEach(function(el){
+        el.addEventListener('mouseenter', function(){ el.style.transform='translateY(-1px)'; el.style.boxShadow='0 4px 12px rgba(0,0,0,.08)'; });
+        el.addEventListener('mouseleave', function(){ el.style.transform=''; el.style.boxShadow=''; });
+    });
 }
 
 /* Watch — inject whenever #ask-coms erscheint */
