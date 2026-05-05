@@ -1,9 +1,11 @@
 /**
- * admin-layout-rail.js v3.7 (LITE)
- * v3.7 04.05.2026: + body.admin-light .wa-rail{display:none} ergaenzt
- *                  Verhindert Doppel-Sidebar auf /dashboard fuer Admin
- *                  (admin-rail + wa-rail von member-dashboard-wa.js).
- *                  Nur Desktop (>=769px), Mobile bleibt unveraendert.
+ * admin-layout-rail.js v3.8 (LITE)
+ * v3.8 05.05.2026: REVERT v3.7 wa-rail-Hide. Admin braucht die Community-
+ *                  Section-Navigation (Community/Chats/Kanaele/Kurse/Updates/
+ *                  Medien) auf /dashboard. Doppel-Rail (admin-rail + wa-rail)
+ *                  ist bewusst akzeptiert — beide haben unterschiedliche
+ *                  Funktionen und zusammen ~116px Breite ist OK auf Desktop.
+ * v3.7 04.05.2026: + body.admin-light .wa-rail{display:none} (revert)
  * v3.6 02.05.2026: FIX /profile zu isA() ergaenzt - Icon-Rail bleibt auf Profil-Seite erhalten
  * v3.5 01.05.2026: + Push-Nachrichten Icon (Bell) nach Auto-Post-Kalender
  * v3.4 01.05.2026: KI-Experten-NAV-Eintrag entfernt
@@ -95,8 +97,7 @@ function injectCSS(){
   'body.admin-light #ah-community-panel{display:none!important}',
   'body.admin-light #bw-grid-wrap{display:none!important}',
   'body.admin-light .bw-drawer{display:none!important}',
-  /* v3.7: Doppel-Sidebar-Fix - .wa-rail von member-dashboard-wa.js auf Desktop verstecken */
-  '@media(min-width:769px){body.admin-light .wa-rail{display:none!important}}',
+  /* v3.8: wa-rail-Hide entfernt - Admin sieht Community-Section-Nav auf /dashboard */
   '@media(max-width:768px){',
   ' #admin-rail{display:none}',
   ' body.admin-light .sidebar{display:block!important;transform:translateX(-100%);transition:transform .3s}',
@@ -113,9 +114,9 @@ function injectRail(){
  if(!State.user || (State.user.role !== 'admin' && State.user.role !== 'superadmin')) return;
  forceLight();injectCSS();
  var existing = document.getElementById('admin-rail');
- if(existing && existing.getAttribute('data-lite-v') === '37'){updateActive();return;}
+ if(existing && existing.getAttribute('data-lite-v') === '38'){updateActive();return;}
  if(existing) existing.remove();
- var rail=document.createElement('div');rail.id='admin-rail';rail.setAttribute('data-lite-v','37');
+ var rail=document.createElement('div');rail.id='admin-rail';rail.setAttribute('data-lite-v','38');
  var top='<div class="ar-top">'+NAV.map(function(n){
   return '<button class="ar-btn" data-path="'+n.p+'" title="'+n.l+'"><span class="icon">'+ico(n.i)+'</span></button>';
  }).join('')+'</div>';
@@ -172,5 +173,5 @@ var poll=setInterval(function(){
 
 window.AdminRail = { inject: injectRail, remove: removeRail, update: updateActive };
 
-console.log('[AdminRail] v3.7 LITE — wa-rail Hide auf Desktop fuer Admin');
+console.log('[AdminRail] v3.8 LITE - wa-rail Hide rueckgaengig');
 })();
