@@ -1,9 +1,14 @@
 <?php
 /**
- * glulando — Public Routes v6.17
+ * glulando — Public Routes v6.18
+ * v6.18 05.05.2026: VARIANTE A — webapps.footer_links Override entfernt.
+ *        /api/v1/legal liefert ausschliesslich aus legal_pages (Wizard /admin/legal).
+ *        Fuer webapp_id=1 (Plattform-Community) werden globale Plattform-Pages
+ *        (webapp_id IS NULL) als Fallback fuer fehlende Page-Types ergaenzt.
+ *        AVV wird NICHT im Footer angezeigt (interner Vertrag) — nur impressum,
+ *        datenschutz, agb, widerrufsbelehrung.
  * v6.17 05.05.2026: login-branding endpoint erweitert um paid_community + buy_url.
- *        Wird vom Frontend-Patch auf /register genutzt: bei paid → Redirect zu /join.
- * v6.16: /api/v1/legal — Branding-Override-Logik
+ * v6.16: /api/v1/legal — Branding-Override-Logik (raus in v6.18)
  * v6.15: + GET /api/v1/legal — Liste verfuegbarer (published) Legal-Pages
  * v6.14: Lite-Setup-Routes entfernt — admin-signup.php ist Single-Source-of-Truth
  * v6.13: + Lite-Setup-Routes
@@ -124,48 +129,44 @@ return function ($router) {
     $router->get('/ref/{code}', [AffiliateController::class, 'trackClick']);
     $router->get('/api/v1/internal/domain-lookup', [CustomDomainController::class, 'lookup']);
 
+    /**
+     * v6.18 — Single Source of Truth: legal_pages (Wizard /admin/legal)
+     * - Eigene published Pages der webapp_id
+     * - Fuer webapp_id=1: globale Plattform-Pages (webapp_id IS NULL) als
+     *   Fallback fuer fehlende Page-Types
+     * - AVV wird NICHT zurueckgegeben (interner Vertrag, nicht im Footer)
+     */
     $router->get('/api/v1/legal', function () {
         $webappId = $GLOBALS['webapp_id'] ?? null;
-        $db = \Glulando\Core\Database::getInstance();
         $out = [];
+        if (!$webappId) { \Glulando\Core\Response::success(['pages' => $out]); return; }
 
-        if ($webappId) {
-            $w = $db->queryOne("SELECT footer_links FROM webapps WHERE id = ?", [$webappId]);
-            if ($w && !empty($w->footer_links)) {
-                $custom = json_decode($w->footer_links, true);
-                if (is_array($custom)) {
-                    foreach ($custom as $link) {
-                        if (!empty($link['label']) && !empty($link['url'])) {
-                            $out[] = [
-                                'type'  => 'custom',
-                                'title' => (string)$link['label'],
-                                'url'   => (string)$link['url'],
-                            ];
-                        }
-                    }
-                }
-                if (!empty($out)) { \Glulando\Core\Response::success(['pages' => $out]); return; }
+        $db = \Glulando\Core\Database::getInstance();
+        $rows = $db->query(
+            "SELECT page_type, title FROM legal_pages WHERE webapp_id = ? AND published = 1",
+            [$webappId]
+        );
+        $byType = [];
+        foreach ($rows as $r) $byType[$r->page_type] = $r;
+
+        if ((int)$webappId === 1) {
+            $globals = $db->query(
+                "SELECT page_type, title FROM legal_pages WHERE webapp_id IS NULL AND published = 1"
+            );
+            foreach ($globals as $g) {
+                if (!isset($byType[$g->page_type])) $byType[$g->page_type] = $g;
             }
         }
 
-        $rows = [];
-        if ($webappId) {
-            $rows = $db->query(
-                "SELECT page_type, title FROM legal_pages WHERE webapp_id = ? AND published = 1 ORDER BY FIELD(page_type,'impressum','datenschutz','agb','widerrufsbelehrung','avv')",
-                [$webappId]
-            );
-        }
-        if (empty($rows) && (int)$webappId === 1) {
-            $rows = $db->query(
-                "SELECT page_type, title FROM legal_pages WHERE webapp_id IS NULL AND published = 1 ORDER BY FIELD(page_type,'impressum','datenschutz','agb','widerrufsbelehrung','avv')"
-            );
-        }
-        foreach ($rows as $r) {
-            $out[] = [
-                'type'  => $r->page_type,
-                'title' => $r->title,
-                'url'   => '/legal/' . $r->page_type,
-            ];
+        // AVV bleibt absichtlich aussen vor (interner Vertrag, eigene Route /api/v1/admin/legal/avv-view)
+        foreach (['impressum','datenschutz','agb','widerrufsbelehrung'] as $t) {
+            if (isset($byType[$t])) {
+                $out[] = [
+                    'type'  => $t,
+                    'title' => $byType[$t]->title,
+                    'url'   => '/legal/' . $t,
+                ];
+            }
         }
         \Glulando\Core\Response::success(['pages' => $out]);
     });
