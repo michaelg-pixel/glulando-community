@@ -1,10 +1,12 @@
 <?php
 /**
- * glulando.de — Scheduled Post Controller v2.9
- * v2.9: + normalizeMediaType() - verhindert SQL-Fehler bei NULL media_type
- *         (posts.media_type ist ENUM NOT NULL, scheduled_posts.media_type kann NULL sein)
- * v2.8: + cta_style (8 Button-Design-Varianten: classic/sunset/purple/gold/dark/outline/fire/neon)
- * v2.7: + externer CTA-Link (Digistore) mit Vorrang vor Verknuepfung
+ * glulando.de — Scheduled Post Controller v3.0
+ * v3.0: + Countdown-Felder (countdown_target, countdown_label, countdown_emoji, countdown_cta_expires)
+ *        Direkt im Calendar-Modal setzbar. Bei Recurrence nur auf Parent (Datum ist einmalig).
+ *        Beim Publish wandern Werte in posts.metadata.countdown_* — Renderer (community-countdown-post.js) liest sie.
+ * v2.9: + normalizeMediaType()
+ * v2.8: + cta_style
+ * v2.7: + externer CTA-Link
  * v2.6: + Scarcity + Push beim Publish
  * v2.5: Toleranz 2h TZ-Drift
  */
@@ -37,6 +39,7 @@ class ScheduledPostController
             "SELECT sp.id, sp.content, sp.media_url, sp.media_type, sp.image_url, sp.status, sp.scheduled_at,
                     sp.published_post_id, sp.recurrence, sp.recurrence_end, sp.linked_type, sp.linked_id,
                     sp.scarcity_text, sp.scarcity_hours, sp.cta_url, sp.cta_text, sp.cta_style,
+                    sp.countdown_target, sp.countdown_label, sp.countdown_emoji, sp.countdown_cta_expires,
                     CASE
                         WHEN sp.linked_type = 'course' THEN (SELECT title FROM courses WHERE id = sp.linked_id LIMIT 1)
                         WHEN sp.linked_type = 'webinar' THEN (SELECT title FROM webinars WHERE id = sp.linked_id LIMIT 1)
@@ -68,6 +71,10 @@ class ScheduledPostController
                 'cta_url' => $p->cta_url ?? null,
                 'cta_text' => $p->cta_text ?? null,
                 'cta_style' => $p->cta_style ?? null,
+                'countdown_target' => $p->countdown_target ?? null,
+                'countdown_label' => $p->countdown_label ?? null,
+                'countdown_emoji' => $p->countdown_emoji ?? null,
+                'countdown_cta_expires' => $p->countdown_cta_expires ?? null,
             ];
         }
         Response::success(['calendar' => $calendar, 'month' => $month]);
@@ -88,6 +95,7 @@ class ScheduledPostController
         $imageUrl = $input['image_url'] ?? null;
         [$scarcityText, $scarcityHours] = $this->sanitizeScarcity($input);
         [$ctaUrl, $ctaText, $ctaStyle] = $this->sanitizeCta($input);
+        [$cdTarget, $cdLabel, $cdEmoji, $cdCtaExpires] = $this->sanitizeCountdown($input);
 
         if (empty($content)) Response::error('Inhalt darf nicht leer sein.', 422);
         if (mb_strlen($content) > 5000) Response::error('Max 5000 Zeichen.', 422);
@@ -107,8 +115,8 @@ class ScheduledPostController
         }
 
         $parentId = $this->db->insert(
-            "INSERT INTO scheduled_posts (webapp_id, user_id, content, media_url, media_type, image_url, status, scheduled_at, recurrence, recurrence_end, linked_type, linked_id, scarcity_text, scarcity_hours, cta_url, cta_text, cta_style) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            [$webapp->id, $user->sub, $content, $input['media_url'] ?? null, $input['media_type'] ?? null, $imageUrl, $status, date('Y-m-d H:i:s', $ts), $recurrence, $recurrenceEnd, $linkedType, $linkedId, $scarcityText, $scarcityHours, $ctaUrl, $ctaText, $ctaStyle]
+            "INSERT INTO scheduled_posts (webapp_id, user_id, content, media_url, media_type, image_url, status, scheduled_at, recurrence, recurrence_end, linked_type, linked_id, scarcity_text, scarcity_hours, cta_url, cta_text, cta_style, countdown_target, countdown_label, countdown_emoji, countdown_cta_expires) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            [$webapp->id, $user->sub, $content, $input['media_url'] ?? null, $input['media_type'] ?? null, $imageUrl, $status, date('Y-m-d H:i:s', $ts), $recurrence, $recurrenceEnd, $linkedType, $linkedId, $scarcityText, $scarcityHours, $ctaUrl, $ctaText, $ctaStyle, $cdTarget, $cdLabel, $cdEmoji, $cdCtaExpires]
         );
 
         if ($recurrence !== 'none') {
@@ -127,7 +135,6 @@ class ScheduledPostController
         return [$text, $hours];
     }
 
-    /* v2.8: + Style-Preset (ignoriert wenn ungueltig) */
     private function sanitizeCta(array $input): array
     {
         $url = trim((string)($input['cta_url'] ?? ''));
@@ -141,8 +148,27 @@ class ScheduledPostController
         return [$url, $text, $style];
     }
 
+    /* v3.0: Countdown-Sanitizer. Returns [target, label, emoji, cta_expires] or [null,null,null,null]. */
+    private function sanitizeCountdown(array $input): array
+    {
+        $target = trim((string)($input['countdown_target'] ?? ''));
+        if ($target === '') return [null, null, null, null];
+        $tts = strtotime($target);
+        if (!$tts || $tts < time() - 60) return [null, null, null, null];
+        $label = mb_substr(trim((string)($input['countdown_label'] ?? 'Launch Countdown')), 0, 60);
+        $emoji = mb_substr(trim((string)($input['countdown_emoji'] ?? "\xF0\x9F\x9A\x80")), 0, 8);
+        $ctaExp = trim((string)($input['countdown_cta_expires'] ?? ''));
+        $ctaExpOut = null;
+        if ($ctaExp !== '') {
+            $ets = strtotime($ctaExp);
+            if ($ets && $ets > $tts) $ctaExpOut = date('Y-m-d H:i:s', $ets);
+        }
+        return [date('Y-m-d H:i:s', $tts), $label ?: 'Launch Countdown', $emoji ?: "\xF0\x9F\x9A\x80", $ctaExpOut];
+    }
+
     private function generateRecurring(int $wid, int $uid, int $parentId, string $content, ?string $mediaUrl, ?string $mediaType, ?string $imageUrl, string $status, int $startTs, string $recurrence, ?string $endDate, ?string $linkedType = null, ?int $linkedId = null, ?string $scarcityText = null, ?int $scarcityHours = null, ?string $ctaUrl = null, ?string $ctaText = null, ?string $ctaStyle = null): void
     {
+        /* Countdown wird bewusst NICHT auf wiederkehrende Posts kopiert (einmaliges Datum). */
         $intervals = ['daily'=>'+1 day','weekly'=>'+1 week','biweekly'=>'+2 weeks','monthly'=>'+1 month'];
         $interval = $intervals[$recurrence] ?? null;
         if (!$interval) return;
@@ -193,6 +219,13 @@ class ScheduledPostController
             $sets[] = 'cta_text = ?'; $vals[] = $ct;
             $sets[] = 'cta_style = ?'; $vals[] = $cs;
         }
+        if (array_key_exists('countdown_target', $input) || array_key_exists('countdown_label', $input) || array_key_exists('countdown_emoji', $input) || array_key_exists('countdown_cta_expires', $input)) {
+            [$cdt, $cdl, $cde, $cdx] = $this->sanitizeCountdown($input);
+            $sets[] = 'countdown_target = ?'; $vals[] = $cdt;
+            $sets[] = 'countdown_label = ?'; $vals[] = $cdl;
+            $sets[] = 'countdown_emoji = ?'; $vals[] = $cde;
+            $sets[] = 'countdown_cta_expires = ?'; $vals[] = $cdx;
+        }
         if (empty($sets)) Response::error('Nichts zu aktualisieren.', 422);
         $vals[] = $id;
         $this->db->execute("UPDATE scheduled_posts SET " . implode(', ', $sets) . " WHERE id = ?", $vals);
@@ -233,14 +266,13 @@ class ScheduledPostController
         Response::success(['post_id' => $postId], 'Sofort veroeffentlicht.');
     }
 
-    /* v2.9: Mappt scheduled_posts.media_type (varchar/NULL) auf posts.media_type ENUM (NOT NULL). */
     public static function normalizeMediaType(?string $mt): string
     {
         $mt = trim((string)$mt);
         return in_array($mt, self::VALID_MEDIA_TYPES, true) ? $mt : 'none';
     }
 
-    /* v2.8: Kombiniertes Metadata-JSON (Scarcity + CTA + Style). */
+    /* v3.0: + countdown_* aus scheduled_posts in posts.metadata.countdown_*  */
     public static function buildPublishMetadata(object $sp): ?string
     {
         $meta = [];
@@ -255,6 +287,13 @@ class ScheduledPostController
                 'style' => $style,
                 'primary' => ['url' => (string)$sp->cta_url, 'text' => (string)($sp->cta_text ?: 'Jetzt sichern')]
             ];
+        }
+        if (!empty($sp->countdown_target)) {
+            $meta['countdown_target'] = (string)$sp->countdown_target;
+            $meta['countdown_label']  = (string)($sp->countdown_label ?? 'Launch Countdown');
+            $meta['countdown_emoji']  = (string)($sp->countdown_emoji ?? "\xF0\x9F\x9A\x80");
+            if (!empty($sp->countdown_cta_expires)) $meta['countdown_cta_expires'] = (string)$sp->countdown_cta_expires;
+            if (!empty($sp->cta_url)) $meta['countdown_url'] = (string)$sp->cta_url;
         }
         return $meta ? json_encode($meta, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) : null;
     }
