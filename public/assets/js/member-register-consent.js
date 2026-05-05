@@ -1,5 +1,9 @@
 /**
- * glulando — Member Register Consent Upgrade v1.4
+ * glulando — Member Register Consent Upgrade v1.5
+ * v1.5 (20260505): Branding-Logo prominenter im Header (72px), document.title +
+ *                  Favicon dynamisch auf Community-Branding gesetzt, sodass
+ *                  /register pro Tenant sofort als deren Marke erkennbar ist.
+ *                  Header-Bereich kompakt mit Logo + Community-Name.
  * v1.4 (20260504): Turnstile + Honeypot Integration.
  *                  V2-Form ist jetzt <form> (vorher <div>), email-Input
  *                  bekommt name="email" → register-bot-shield.js und
@@ -34,6 +38,23 @@ async function PageRegisterV2(_, el) {
         } catch(e) {}
     }
 
+    // v1.5: document.title + Favicon dynamisch auf Tenant-Branding setzen
+    try {
+        if (isSub && brandName) {
+            document.title = 'Konto erstellen \u2014 ' + brandName;
+        }
+        if (brandLogo) {
+            var existingFav = document.querySelector('link[rel="icon"], link[rel="shortcut icon"]');
+            if (existingFav) existingFav.href = brandLogo;
+            else {
+                var fav = document.createElement('link');
+                fav.rel = 'icon';
+                fav.href = brandLogo;
+                document.head.appendChild(fav);
+            }
+        }
+    } catch(e) {}
+
     var ctxHtml = '';
     if (redir) {
         var icon = redir.includes('webinar') ? '\uD83C\uDFA5' : '\uD83D\uDE80';
@@ -42,14 +63,27 @@ async function PageRegisterV2(_, el) {
             '<div style="font-size:12px;color:var(--text-muted);">Erstelle kostenlos ein Konto um loszulegen.</div></div></div>';
     }
 
-    var logoHtml = brandLogo
-        ? '<img src="' + H.esc(brandLogo) + '" alt="" style="width:48px;height:48px;border-radius:12px;object-fit:cover;margin:0 auto 12px;display:block;">'
-        : '<div class="logo" style="text-align:center;margin-bottom:12px;"><span>glu</span>lando</div>';
+    // v1.5: Logo prominenter (72px), Community-Name groesser direkt darunter
+    var headerHtml;
+    if (isSub && brandLogo) {
+        headerHtml = '<div style="text-align:center;margin-bottom:16px;">' +
+            '<img src="' + H.esc(brandLogo) + '" alt="' + H.esc(brandName) + '" style="width:72px;height:72px;border-radius:18px;object-fit:cover;display:block;margin:0 auto 10px;box-shadow:0 4px 12px rgba(0,0,0,0.08);">' +
+            '<div style="font-size:18px;font-weight:700;color:var(--text-primary,#1e293b);line-height:1.2;">' + H.esc(brandName) + '</div>' +
+            '</div>';
+    } else if (isSub) {
+        // Tenant ohne Logo: Initial-Avatar mit Brand-Farbe
+        var initial = (brandName || '?').charAt(0).toUpperCase();
+        headerHtml = '<div style="text-align:center;margin-bottom:16px;">' +
+            '<div style="width:72px;height:72px;border-radius:18px;background:' + brandColor + ';color:#fff;display:flex;align-items:center;justify-content:center;font-size:32px;font-weight:800;margin:0 auto 10px;box-shadow:0 4px 12px rgba(0,0,0,0.08);">' + initial + '</div>' +
+            '<div style="font-size:18px;font-weight:700;color:var(--text-primary,#1e293b);line-height:1.2;">' + H.esc(brandName) + '</div>' +
+            '</div>';
+    } else {
+        headerHtml = '<div class="logo" style="text-align:center;margin-bottom:16px;"><span>glu</span>lando</div>';
+    }
 
     el.innerHTML = '<div class="auth-page" style="min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:16px;">' +
         '<div class="auth-card" style="max-width:440px;width:100%;padding:28px 24px;">' +
-        logoHtml +
-        (isSub ? '<div style="text-align:center;margin-bottom:12px;"><span class="badge badge-info" style="font-size:12px;">Community: ' + H.esc(brandName) + '</span></div>' : '') +
+        headerHtml +
         '<h1 style="font-size:22px;text-align:center;margin-bottom:4px;">Konto erstellen</h1>' +
         '<p class="text-muted" style="text-align:center;margin-bottom:20px;font-size:14px;">Werde Teil der Community</p>' +
         ctxHtml +
