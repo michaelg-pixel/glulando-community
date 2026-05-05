@@ -1,11 +1,11 @@
 <?php
 /**
- * glulando.de — BrandingAutoGenService v1.2
- * v1.2 03.05.2026: Multi-Provider Logo-Chain.
- *      Reihenfolge: fal.ai (Flux) -> OpenAI (DALL-E 3) -> Gemini (Nano-Banana) -> Default-PNG.
- *      Erster Provider der erfolgreich liefert gewinnt; Errors aller fehlgeschlagenen
- *      Provider werden in logo_error aggregiert.
- *      Hinweis: Claude generiert KEINE Pixel-Bilder (nur Text/SVG). Daher nicht in Chain.
+ * glulando.de — BrandingAutoGenService v1.3
+ * v1.3 05.05.2026: + Favicon wird beim KI-Generieren automatisch mit auf logo_url gesetzt,
+ *      sofern bisher leer. Wenn der Admin bereits ein eigenes Favicon hochgeladen hat,
+ *      wird es NICHT ueberschrieben (favicon_url bleibt erhalten).
+ *      Quadratisches Logo eignet sich direkt als Favicon (Browser skaliert auf 16/32px).
+ * v1.2: Multi-Provider Logo-Chain (fal -> OpenAI -> Gemini -> Default).
  * v1.1: + Lokaler Download, size:square, logo_error im Response.
  * v1.0: Initial.
  */
@@ -33,7 +33,7 @@ class BrandingAutoGenService
         $text = $this->generateTextAssets($niche, $communityName);
         $logo = $this->generateLogo($niche, $text['primary_color']);
 
-        $this->saveToWebapp(
+        $faviconUrl = $this->saveToWebapp(
             $text['primary_color'],
             $text['secondary_color'],
             $text['accent_color'],
@@ -44,6 +44,7 @@ class BrandingAutoGenService
         return [
             'success'         => true,
             'logo_url'        => $logo['url'],
+            'favicon_url'     => $faviconUrl,
             'logo_error'      => $logo['error'],
             'logo_provider'   => $logo['provider'],
             'primary_color'   => $text['primary_color'],
@@ -186,7 +187,6 @@ class BrandingAutoGenService
         try {
             $key = IntegrationKeyHelper::getKeySafe('gemini', $this->webappId);
             if (empty($key)) return ['url' => null, 'error' => 'kein Key'];
-            // Gemini 2.5 Flash Image (Nano Banana) - generative Bildausgabe
             $url = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image:generateContent?key=' . $key;
             $body = $this->curlPost($url, [
                 'contents' => [['parts' => [['text' => 'Generate an image: ' . $prompt]]]],
@@ -260,11 +260,23 @@ class BrandingAutoGenService
         return is_string($body) ? $body : '';
     }
 
-    private function saveToWebapp(string $primary, string $secondary, string $accent, string $slogan, string $logoUrl): void
+    /**
+     * v1.3: Speichert Branding und uebernimmt Logo als Favicon, sofern noch keins vorhanden.
+     * Bestehendes favicon_url wird NICHT ueberschrieben.
+     * @return string|null Die nach dem Save gueltige favicon_url
+     */
+    private function saveToWebapp(string $primary, string $secondary, string $accent, string $slogan, string $logoUrl): ?string
     {
+        // Pruefen, ob bereits ein Favicon hinterlegt ist
+        $row = $this->db->query("SELECT favicon_url FROM webapps WHERE id = ?", [$this->webappId]);
+        $existingFavicon = !empty($row) ? trim((string)($row[0]->favicon_url ?? '')) : '';
+        $newFavicon = ($existingFavicon !== '') ? $existingFavicon : $logoUrl;
+
         $this->db->query(
-            "UPDATE webapps SET primary_color = ?, secondary_color = ?, accent_color = ?, welcome_message = ?, logo_url = ? WHERE id = ?",
-            [$primary, $secondary, $accent, $slogan, $logoUrl, $this->webappId]
+            "UPDATE webapps SET primary_color = ?, secondary_color = ?, accent_color = ?, welcome_message = ?, logo_url = ?, favicon_url = ? WHERE id = ?",
+            [$primary, $secondary, $accent, $slogan, $logoUrl, $newFavicon, $this->webappId]
         );
+
+        return $newFavicon ?: null;
     }
 }
