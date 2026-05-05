@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — CommunityPushService v1.2 (Lite)
+ * glulando.de — CommunityPushService v1.3 (Lite)
+ * v1.3: Feature-Gate fuer Upsell 'unlimited_push_notifications' (DS24 Produkt
+ *       690169). Wenn aktiv -> alreadyPushedToday() liefert false, d.h. das
+ *       1-Push-pro-Tag-pro-Eventtyp-Limit ist aufgehoben. Cache pro Service-
+ *       Instance, ein Query pro webapp_id.
  * v1.2: Trigger-Mapping fuer User-Push-Preferences:
  *        - Coach-Post   -> 'auto_posts'
  *        - Reaction     -> 'replies'
@@ -19,6 +23,9 @@ class CommunityPushService
 {
     private Database $db;
     private PushService $push;
+
+    /** v1.3: Cache fuer unlimited_push_notifications-Flag pro webapp_id */
+    private array $unlimitedCache = [];
 
     public function __construct()
     {
@@ -211,8 +218,31 @@ class CommunityPushService
     }
 
     // ═══ Helpers ═══
+
+    /**
+     * v1.3: Prueft ob das Webapp das Upsell-Feature 'unlimited_push_notifications'
+     *       (DS24 Produkt 690169) aktiv hat. Ergebnis wird pro Service-Instance
+     *       gecacht (1 Query pro webapp_id, nicht pro Member).
+     */
+    private function hasUnlimitedPush(int $wid): bool
+    {
+        if ($wid <= 0) return false;
+        if (array_key_exists($wid, $this->unlimitedCache)) return $this->unlimitedCache[$wid];
+        $r = $this->db->queryOne(
+            "SELECT 1 AS x FROM feature_flags
+             WHERE webapp_id = ? AND feature = 'unlimited_push_notifications'
+               AND enabled = 1 AND (expires_at IS NULL OR expires_at > NOW())
+             LIMIT 1",
+            [$wid]
+        );
+        return $this->unlimitedCache[$wid] = (bool)$r;
+    }
+
     private function alreadyPushedToday(int $wid, int $userId, string $type): bool
     {
+        // v1.3: Upsell 'unlimited_push_notifications' hebt das 1/Tag-Limit auf
+        if ($this->hasUnlimitedPush($wid)) return false;
+
         $r = $this->db->queryOne(
             "SELECT id FROM community_push_log WHERE webapp_id = ? AND user_id = ? AND event_type = ? AND DATE(created_at) = CURDATE()",
             [$wid, $userId, $type]
