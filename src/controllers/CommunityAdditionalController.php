@@ -1,15 +1,15 @@
 <?php
 /**
- * glulando.de — Community Additional Controller v1.3
+ * glulando.de — Community Additional Controller v1.4
  *
- * v1.3 05.05.2026: ASYNC SEEDING.
- *      Bisher blockierte KiExpertSeedingService::seedFromNiche() den
- *      Request fuer 50-150s (10 AI-Calls). Browser-Spinner blieb haengen.
- *      Jetzt: fastcgi_finish_request() + register_shutdown_function →
- *      Response geht sofort zurueck (~200ms), Seeding laeuft im Worker
- *      weiter bis max_execution_time. Gleiches Pattern wie Signup-Flow.
+ * v1.4 05.05.2026: + user_community_memberships (Owner als moderator).
+ *      Bisher fehlte dieser Eintrag → neue Community erschien NICHT in
+ *      der Liste auf /admin/home (CommunityListController filtert ueber
+ *      memberships). Jetzt wird der Owner direkt eingetragen.
+ *      + INSERT IGNORE webapp_credits (analog Bulk-Controller).
+ * v1.3 05.05.2026: ASYNC SEEDING via fastcgi_finish_request().
  * v1.2 05.05.2026: SuperAdmin-Bypass.
- * v1.1: + Auto-Seeding von 10 KI-Experten.
+ * v1.1: + Auto-Seeding KI-Experten.
  * v1.0: Owner-Self-Service Quota-Logik.
  */
 
@@ -151,6 +151,15 @@ class CommunityAdditionalController
                 [$tenantId, $name, $subdomain]
             );
             $this->db->execute("INSERT IGNORE INTO webapp_ai_settings (webapp_id) VALUES (?)", [$webappId]);
+
+            // v1.4: Owner als moderator zur Community hinzufuegen,
+            // damit sie in /admin/communities erscheint.
+            $this->db->execute(
+                "INSERT IGNORE INTO user_community_memberships (user_id, webapp_id, role, joined_at, created_at)
+                 VALUES (?, ?, 'moderator', NOW(), NOW())",
+                [$ownerId, $webappId]
+            );
+            $this->db->execute("INSERT IGNORE INTO webapp_credits (webapp_id, balance) VALUES (?, 0)", [$webappId]);
         } catch (\Throwable $e) {
             if (!$isSuper) {
                 $this->db->execute(
@@ -172,7 +181,6 @@ class CommunityAdditionalController
 
         $remaining = $isSuper ? 999 : max(0, (int)$ctx['available'] - 1);
 
-        // v1.3: Response SOFORT senden, Seeding async im Hintergrund
         Response::success([
             'message'    => "Community '{$name}' angelegt. KI-Experten werden im Hintergrund erstellt.",
             'tenant_id'  => $tenantId,
@@ -184,19 +192,13 @@ class CommunityAdditionalController
             'seeding'    => ['status' => 'queued', 'requested' => 10],
         ], 201);
 
-        // PHP-FPM: Connection schliessen, Worker laeuft weiter
         if (function_exists('fastcgi_finish_request')) {
             @fastcgi_finish_request();
         }
 
-        // Async Seeding (laeuft nach Response-Send)
         $this->runAsyncSeeding((int)$webappId, $niche, $name);
     }
 
-    /**
-     * v1.3: Wird NACH fastcgi_finish_request() ausgefuehrt — Browser
-     * hat bereits success bekommen, Seeding kann ruhig 60s+ brauchen.
-     */
     private function runAsyncSeeding(int $webappId, string $niche, string $name): void
     {
         @set_time_limit(180);
