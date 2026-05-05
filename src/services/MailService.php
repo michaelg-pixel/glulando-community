@@ -1,7 +1,9 @@
 <?php
 /**
- * glulando.de — Mail Service v2.7
- * v2.7 05.05.2026: Footer komplett ueberarbeitet (DSGVO/UWG-Compliance):
+ * glulando.de — Mail Service v2.7.1
+ * v2.7.1: Bugfix sendAffiliateConfirmation Headline — \u{2713} muss in
+ *         doppelten Anfuehrungszeichen stehen (PHP 7+ Escape-Syntax).
+ * v2.7: Footer komplett ueberarbeitet (DSGVO/UWG-Compliance):
  *       - Impressum & Datenschutz zeigen jetzt auf eigene Plattform-Pages
  *         (https://glulando.de/legal/impressum bzw. /legal/datenschutz),
  *         gepflegt im legal_pages-Wizard. Externer michael-gluska.de-Link raus.
@@ -135,7 +137,7 @@ class MailService
 <p style='font-size:13px;color:#94a3b8;'>Jeder Kauf &uuml;ber deinen Link = <strong style='color:#1e293b;'>30% Provision</strong>, automatisch &uuml;ber Digistore24 ausgezahlt.</p>
 ";
 
-        $html = $this->buildEmailHtml('Dein Partner-Link ist aktiv! \u{2713}', $body, '', '', $toEmail);
+        $html = $this->buildEmailHtml("Dein Partner-Link ist aktiv! \u{2713}", $body, '', '', $toEmail);
         return $this->send($toEmail, $toName, $subject, $html);
     }
 
