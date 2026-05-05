@@ -1,10 +1,7 @@
 /**
- * admin-community-calendar-countdown-patch.js v1.0
- * Countdown-Block im Calendar-Modal (analog Counter/Scarcity-Patch).
- * Felder: target, label, emoji, optional cta_expires.
- * Werte werden in scheduled_posts.countdown_* gespeichert (Backend v3.0+).
- * Beim Publish wandern sie in posts.metadata.countdown_* — Renderer rendert das Widget.
- * Auto-Archive 24h nach CTA-Ablauf via cron-hourly + archive-countdown-runner.php.
+ * admin-community-calendar-countdown-patch.js v1.1
+ * v1.1: + Banner-Farbe (countdown_banner_color, 6 Presets, Live-Preview)
+ * v1.0: Countdown-Block im Calendar-Modal.
  */
 (function(){
 'use strict';
@@ -21,6 +18,7 @@ st.textContent =
  '#accd-wrap input.form-input,#accd-wrap select.form-input{border-radius:10px;width:100%;box-sizing:border-box;padding:9px 12px;border:1px solid var(--border);font-size:14px;background:var(--bg,#f5f6f8);color:var(--text);font-family:inherit}' +
  '#accd-wrap .accd-hint{font-size:11px;color:var(--text-muted);margin-top:6px;line-height:1.4}' +
  '#accd-wrap .accd-hint b{color:#7c3aed}' +
+ '#accd-wrap .accd-bg-prev{height:10px;border-radius:5px;margin-top:4px}' +
  '@media(max-width:480px){#accd-wrap .accd-row>div{flex:1 1 100%;min-width:0}}';
 document.head.appendChild(st);
 
@@ -32,6 +30,26 @@ var EMOJIS = [
  {v:'\u26A1', l:'\u26A1 Blitz'},
  {v:'\uD83C\uDF1F', l:'\uD83C\uDF1F Stern'}
 ];
+
+/* Banner-Color Presets (synchron mit community-countdown-post.js v1.4) */
+var COLORS = {
+ green: ['#059669','#10b981','\uD83D\uDFE2 Gr\u00fcn'],
+ blue:  ['#1d4ed8','#3b82f6','\uD83D\uDD35 Blau'],
+ purple:['#7c3aed','#a855f7','\uD83D\uDFE3 Lila'],
+ red:   ['#dc2626','#ef4444','\uD83D\uDD34 Rot'],
+ orange:['#ea580c','#f97316','\uD83D\uDFE0 Orange'],
+ dark:  ['#1e293b','#475569','\u26AB Dunkel']
+};
+function colorOptions(selected){
+ selected = selected || 'green';
+ var html = '';
+ Object.keys(COLORS).forEach(function(k){
+  var sel = k === selected ? ' selected' : '';
+  html += '<option value="'+k+'"'+sel+'>'+COLORS[k][2]+'</option>';
+ });
+ return html;
+}
+function colorGradient(k){var c=COLORS[k]||COLORS.green;return 'linear-gradient(135deg,'+c[0]+','+c[1]+')';}
 
 function emojiOptions(selected){
  selected = selected || '\uD83D\uDE80';
@@ -54,9 +72,13 @@ function tpl(){
        '<div><label>Emoji</label><select class="form-input" id="accd-emoji">'+emojiOptions()+'</select></div>' +
      '</div>' +
      '<div class="accd-row">' +
+       '<div><label>Banner-Farbe (CTA nach Ablauf)</label><select class="form-input" id="accd-bg">'+colorOptions()+'</select>' +
+       '<div class="accd-bg-prev" id="accd-bg-prev" style="background:'+colorGradient('green')+'"></div></div>' +
+     '</div>' +
+     '<div class="accd-row">' +
        '<div><label>CTA-Ablauf (optional)</label><input class="form-input" id="accd-cta-expires" type="datetime-local"></div>' +
      '</div>' +
-     '<div class="accd-hint">Countdown z\u00e4hlt bis Zieldatum runter. Danach erscheint der CTA-Button (aus "Externer Link"). Wenn <b>CTA-Ablauf</b> gesetzt ist, wird der Button danach <b>deaktiviert</b>. Posts werden 24h nach CTA-Ablauf automatisch archiviert.</div>' +
+     '<div class="accd-hint">Countdown z\u00e4hlt bis Zieldatum runter. Danach erscheint der CTA-Button (aus "Externer Link") im gew\u00e4hlten Banner. Wenn <b>CTA-Ablauf</b> gesetzt ist, wird der Button danach <b>deaktiviert</b>. Posts werden 24h nach CTA-Ablauf automatisch archiviert.</div>' +
    '</div>';
 }
 
@@ -81,6 +103,9 @@ function inject(){
  box.querySelector('#accd-toggle').addEventListener('click', function(){
   toggleBody(box, this);
  });
+ box.querySelector('#accd-bg').addEventListener('change', function(){
+  box.querySelector('#accd-bg-prev').style.background = colorGradient(this.value);
+ });
 
  hookOpen(modal, box);
  hookSave();
@@ -96,10 +121,11 @@ function toggleBody(root, btn){
   root.querySelector('#accd-label').value = '';
   root.querySelector('#accd-cta-expires').value = '';
   root.querySelector('#accd-emoji').value = '\uD83D\uDE80';
+  root.querySelector('#accd-bg').value = 'green';
+  root.querySelector('#accd-bg-prev').style.background = colorGradient('green');
  }
 }
 
-/* ISO datetime to <input type="datetime-local"> Wert (lokal, ohne Sekunden) */
 function toLocalInput(dt){
  if (!dt) return '';
  var d = new Date(dt.replace(' ', 'T'));
@@ -147,6 +173,8 @@ function hookOpen(modal, box){
     box.querySelector('#accd-label').value = '';
     box.querySelector('#accd-emoji').value = '\uD83D\uDE80';
     box.querySelector('#accd-cta-expires').value = '';
+    box.querySelector('#accd-bg').value = 'green';
+    box.querySelector('#accd-bg-prev').style.background = colorGradient('green');
     bodyEl.style.display = 'none';
     btn.textContent = '+ hinzuf\u00fcgen';
     return;
@@ -159,6 +187,9 @@ function hookOpen(modal, box){
     box.querySelector('#accd-label').value = cached.countdown_label || 'Launch Countdown';
     box.querySelector('#accd-emoji').value = cached.countdown_emoji || '\uD83D\uDE80';
     box.querySelector('#accd-cta-expires').value = toLocalInput(cached.countdown_cta_expires);
+    var col = cached.countdown_banner_color || 'green';
+    box.querySelector('#accd-bg').value = col;
+    box.querySelector('#accd-bg-prev').style.background = colorGradient(col);
     bodyEl.style.display = 'block';
     btn.textContent = '\u2212 ausblenden';
    }
@@ -181,23 +212,27 @@ function injectIntoBody(body){
   body.countdown_label = '';
   body.countdown_emoji = '';
   body.countdown_cta_expires = '';
+  body.countdown_banner_color = 'green';
   return body;
  }
  var t = (document.getElementById('accd-target') || {}).value || '';
  var l = (document.getElementById('accd-label') || {}).value || '';
  var e = (document.getElementById('accd-emoji') || {}).value || '\uD83D\uDE80';
  var x = (document.getElementById('accd-cta-expires') || {}).value || '';
+ var c = (document.getElementById('accd-bg') || {}).value || 'green';
  if (!t){
   body.countdown_target = '';
   body.countdown_label = '';
   body.countdown_emoji = '';
   body.countdown_cta_expires = '';
+  body.countdown_banner_color = 'green';
   return body;
  }
  body.countdown_target = t.replace('T', ' ') + ':00';
  body.countdown_label = (l || 'Launch Countdown').slice(0, 60);
  body.countdown_emoji = e;
  body.countdown_cta_expires = x ? (x.replace('T', ' ') + ':00') : '';
+ body.countdown_banner_color = c;
  return body;
 }
 
