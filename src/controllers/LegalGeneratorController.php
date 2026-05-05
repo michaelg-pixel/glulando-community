@@ -1,10 +1,13 @@
 <?php
 /**
- * glulando.de — Legal Generator Controller v1.1
- * v1.1: + Datenschutz-Prompt fordert eigenen "Einsatz von Künstlicher Intelligenz" Abschnitt
- *         (Provider, Daten, EU AI Act Art. 50, Rechtsgrundlage, AVV-Hinweis)
- *       + AGB-Prompt fordert KI-Nutzung-Klausel
- *       (Compliance EU AI Act §50 + DSGVO Art. 13/14 für KI-Verarbeitung)
+ * glulando.de — Legal Generator Controller v1.2
+ * v1.2 05.05.2026: + Multi-Provider Auto-Fallback (Gemini → OpenAI → Anthropic)
+ *       Vorher: Hardcoded Gemini → 500 wenn Tenant keinen Gemini-Key hatte
+ *       UND platform_ai_fallback_blocked=1 (RuntimeException aus getKey).
+ *       Jetzt: getKeySafe() pro Provider, erster Treffer gewinnt.
+ *       Wenn KEIN Provider verfügbar → 400 mit klarer User-Meldung
+ *       (statt unklarer 500).
+ * v1.1: Datenschutz/AGB-Prompts mit KI-Pflichtabschnitt (EU AI Act Art. 50)
  * v1.0: KI-generierte Rechtstexte + Disclaimer-Logging
  *
  * POST /api/v1/admin/legal/generate   → KI-Text generieren
@@ -41,53 +44,107 @@ class LegalGeneratorController
 
         $prompt = $this->buildPrompt($pageType, $data);
 
+        // v1.2: Provider-Chain — erster verfügbarer Key gewinnt
+        $provider = null;
+        foreach (['gemini', 'openai', 'anthropic'] as $slug) {
+            $key = IntegrationKeyHelper::getKeySafe($slug, $webappId);
+            if (!empty($key)) { $provider = $slug; $apiKey = $key; break; }
+        }
+
+        if ($provider === null) {
+            Response::error(
+                'Kein KI-Provider konfiguriert. Bitte hinterlege einen API-Key '
+                . '(Gemini, OpenAI oder Anthropic) unter Einstellungen → Integrationen.',
+                400
+            );
+            return;
+        }
+
         try {
-            $geminiKey = IntegrationKeyHelper::getKey('gemini', $webappId);
-            if (!$geminiKey) {
-                Response::error('Gemini API-Key nicht konfiguriert.', 400);
-                return;
-            }
-
-            $apiUrl = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key={$geminiKey}";
-            $payload = [
-                'contents' => [['parts' => [['text' => $prompt]]]],
-                'generationConfig' => ['temperature' => 0.3, 'maxOutputTokens' => 8192],
-            ];
-
-            $ch = curl_init($apiUrl);
-            curl_setopt_array($ch, [
-                CURLOPT_POST => true,
-                CURLOPT_POSTFIELDS => json_encode($payload),
-                CURLOPT_HTTPHEADER => ['Content-Type: application/json'],
-                CURLOPT_RETURNTRANSFER => true,
-                CURLOPT_TIMEOUT => 60,
-            ]);
-            $result = curl_exec($ch);
-            $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-            curl_close($ch);
-
-            if ($httpCode >= 400) {
-                Response::error('KI-Generierung fehlgeschlagen (HTTP ' . $httpCode . ')', 500);
-                return;
-            }
-
-            $json = json_decode($result, true);
-            $content = $json['candidates'][0]['content']['parts'][0]['text'] ?? '';
+            $content = $this->callProvider($provider, $apiKey, $prompt);
 
             if (empty(trim($content))) {
-                Response::error('KI hat keinen Text generiert.', 500);
+                Response::error('KI hat keinen Text generiert. Bitte erneut versuchen.', 500);
                 return;
             }
 
             Response::success([
-                'content' => $content,
-                'page_type' => $pageType,
+                'content'      => $content,
+                'page_type'    => $pageType,
+                'provider'     => $provider,
                 'generated_at' => date('c'),
             ]);
-        } catch (\Exception $e) {
-            error_log("LegalGenerator Error: " . $e->getMessage());
-            Response::error('Generierung fehlgeschlagen: ' . $e->getMessage(), 500);
+        } catch (\Throwable $e) {
+            error_log("[LegalGenerator] {$provider} webapp={$webappId} type={$pageType}: " . $e->getMessage());
+            Response::error('KI-Generierung fehlgeschlagen. Bitte erneut versuchen.', 502);
         }
+    }
+
+    /**
+     * v1.2: Einheitliche Provider-Aufrufe. Gibt reinen Text zurück oder wirft Exception.
+     */
+    private function callProvider(string $provider, string $apiKey, string $prompt): string
+    {
+        switch ($provider) {
+            case 'gemini':
+                $url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key={$apiKey}";
+                $payload = [
+                    'contents' => [['parts' => [['text' => $prompt]]]],
+                    'generationConfig' => ['temperature' => 0.3, 'maxOutputTokens' => 8192],
+                ];
+                $res = $this->httpPost($url, $payload, ['Content-Type: application/json']);
+                return $res['candidates'][0]['content']['parts'][0]['text'] ?? '';
+
+            case 'openai':
+                $payload = [
+                    'model' => 'gpt-4o-mini',
+                    'messages' => [['role' => 'user', 'content' => $prompt]],
+                    'temperature' => 0.3,
+                    'max_tokens' => 4096,
+                ];
+                $res = $this->httpPost('https://api.openai.com/v1/chat/completions', $payload, [
+                    'Content-Type: application/json',
+                    'Authorization: Bearer ' . $apiKey,
+                ]);
+                return $res['choices'][0]['message']['content'] ?? '';
+
+            case 'anthropic':
+                $payload = [
+                    'model' => 'claude-haiku-4-5-20251001',
+                    'max_tokens' => 4096,
+                    'messages' => [['role' => 'user', 'content' => $prompt]],
+                ];
+                $res = $this->httpPost('https://api.anthropic.com/v1/messages', $payload, [
+                    'Content-Type: application/json',
+                    'x-api-key: ' . $apiKey,
+                    'anthropic-version: 2023-06-01',
+                ]);
+                return $res['content'][0]['text'] ?? '';
+        }
+        throw new \RuntimeException("Unbekannter Provider: {$provider}");
+    }
+
+    private function httpPost(string $url, array $payload, array $headers): array
+    {
+        $ch = curl_init($url);
+        curl_setopt_array($ch, [
+            CURLOPT_POST => true,
+            CURLOPT_POSTFIELDS => json_encode($payload),
+            CURLOPT_HTTPHEADER => $headers,
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT => 60,
+        ]);
+        $raw = curl_exec($ch);
+        $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $err = curl_error($ch);
+        curl_close($ch);
+
+        if ($raw === false) throw new \RuntimeException("cURL: {$err}");
+        if ($code >= 400) throw new \RuntimeException("HTTP {$code}: " . substr($raw, 0, 300));
+
+        $json = json_decode($raw, true);
+        if (!is_array($json)) throw new \RuntimeException("Invalid JSON response");
+        return $json;
     }
 
     public function logDisclaimer(array $params = []): void
@@ -140,7 +197,6 @@ class LegalGeneratorController
                 return $base . $info . "\nErstelle ein vollständiges Impressum gemäß §5 TMG / §5 DDG inkl. aller Pflichtangaben.";
 
             case 'datenschutz':
-                // v1.1: KI-Nutzung explizit als eigener Pflichtabschnitt
                 $services = $data['services'] ?? 'Kontaktformular, Newsletter, KI-Chat, KI-Community-Agenten, Cookies';
                 return $base . $info . "\nGenutzte Dienste: {$services}\n"
                      . "\nErstelle eine vollständige Datenschutzerklärung gemäß DSGVO Art. 13/14. "
