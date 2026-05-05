@@ -1,7 +1,11 @@
 <?php
 /**
- * glulando.de — Member Digistore24 Webhook Controller v3.4
- * v3.4 05.05.2026: + Community-Access-Match (Lite Pay-First-Flow)
+ * glulando.de — Member Digistore24 Webhook Controller v3.5
+ * v3.5 05.05.2026: handleRefund (Community-Access-Branch) sendet jetzt eine
+ *       Refund-Bestaetigungsmail an den Member ueber sendCommunityRefundMail().
+ *       Bisher war der Suspend stilles UPDATE — Member bekam keine direkte
+ *       Info von glulando, nur die DS24-Refund-Bestaetigung.
+ * v3.4: + Community-Access-Match (Lite Pay-First-Flow)
  *       Wenn product_id auf webapp_access_settings.member_digistore_product_id
  *       matcht und member_paid_enabled=1, wird der User automatisch als
  *       'member' angelegt (oder reaktiviert bei Refund) und bekommt eine
@@ -52,7 +56,7 @@ class MemberDigistoreController
             $platformCtrl = new PlatformDigistoreController();
             if ($platformCtrl->isPlatformFeatureProduct($productIdEarly)) {
                 $result = $platformCtrl->handleDelegated($data);
-                error_log("[MemberDS24] → PlatformDS24 delegated: " . json_encode($result));
+                error_log("[MemberDS24] \u{2192} PlatformDS24 delegated: " . json_encode($result));
                 Response::success($result + ['message' => 'OK (delegated to platform)']);
                 return;
             }
@@ -276,13 +280,15 @@ class MemberDigistoreController
         }
 
         $creditPkg = $this->db->queryOne("SELECT id, credits, name FROM credit_packages WHERE digistore_product_id = ? AND active = 1 AND (webapp_id = ? OR webapp_id IS NULL) ORDER BY webapp_id DESC LIMIT 1", [$productId, $webappId]);
-        $webapp = $this->db->queryOne("SELECT tenant_id FROM webapps WHERE id = ?", [$webappId]);
+        $webapp = $this->db->queryOne("SELECT tenant_id, subdomain, name FROM webapps WHERE id = ?", [$webappId]);
         if (!$webapp) return;
-        $user = $this->db->queryOne("SELECT id FROM users WHERE email = ? AND tenant_id = ?", [$email, $webapp->tenant_id]);
+        // v3.5: SELECT-Liste erweitert um name fuer Refund-Mail-Anrede
+        $user = $this->db->queryOne("SELECT id, name, email FROM users WHERE email = ? AND tenant_id = ?", [$email, $webapp->tenant_id]);
         if (!$user) return;
         if ($creditPkg) { (new CreditService())->deduct($user->id, $webappId, (int) $creditPkg->credits, 'refund', "Digistore24 Refund: -{$creditPkg->credits} Credits ({$creditPkg->name})"); return; }
 
         // v3.4: Community-Access-Refund — User suspenden bei matching member_digistore_product_id
+        // v3.5: + Refund-Mail an Member
         $accessSettings = $this->db->queryOne(
             "SELECT id FROM webapp_access_settings
              WHERE webapp_id = ? AND member_paid_enabled = 1 AND member_digistore_product_id = ?",
@@ -290,6 +296,7 @@ class MemberDigistoreController
         );
         if ($accessSettings) {
             $this->db->execute("UPDATE users SET status = 'suspended' WHERE id = ?", [$user->id]);
+            $this->sendCommunityRefundMail($user, $webapp);
             error_log("[MemberDS24] Community-Access REFUND: User {$user->id} suspended (Webapp {$webappId}, Product {$productId})");
             return;
         }
@@ -343,6 +350,27 @@ class MemberDigistoreController
             ? "Hallo {$user->name},\n\nwillkommen in der Community \"{$name}\"!\n\nDein Zugang ist ab sofort aktiv.\n\nLogin: https://{$host}/login\nE-Mail: {$user->email}\nPasswort: {$tempPassword}\n\nBitte aendere dein Passwort nach dem ersten Login.\n\n{$name}"
             : "Hallo {$user->name},\n\ndein Zugang zur Community \"{$name}\" wurde reaktiviert.\n\nLogin: https://{$host}/login\n\n{$name}";
         try { (new MailService())->send($user->email, $subject, $body); } catch (\Throwable $e) { error_log("[MemberDS24] Welcome-Mail-Fehler: " . $e->getMessage()); }
+    }
+
+    /**
+     * v3.5: Refund-Bestaetigungsmail an Member nach DS24-Refund (Pay-First-Community).
+     * Freundlich, knapp, weist auf Re-Beitritt-Moeglichkeit hin.
+     */
+    private function sendCommunityRefundMail(object $user, object $webapp): void
+    {
+        $host = ($webapp->subdomain ?? 'app') . '.glulando.de';
+        $name = $webapp->name ?: 'Community';
+        $subject = "Dein Zugang zu {$name} wurde beendet";
+        $body = "Hallo {$user->name},\n\n"
+              . "wir haben deine R\u{00fc}ckerstattungs-Anfrage zu deiner Mitgliedschaft \"{$name}\" verarbeitet.\n\n"
+              . "Dein Zugang wurde entsprechend deaktiviert. Schade, dass es nicht gepasst hat.\n\n"
+              . "Falls du dich sp\u{00e4}ter nochmal anders entscheidest, kannst du jederzeit erneut beitreten:\n"
+              . "https://{$host}/join\n\n"
+              . "Dein Konto bleibt erhalten — bei einem erneuten Kauf wird der Zugang automatisch wieder aktiviert.\n\n"
+              . "Bei Fragen melde dich gerne.\n\n"
+              . "Viele Gr\u{00fc}sse,\n"
+              . "{$name}";
+        try { (new MailService())->send($user->email, $subject, $body); } catch (\Throwable $e) { error_log("[MemberDS24] Refund-Mail-Fehler: " . $e->getMessage()); }
     }
 
     private function verifyIpn(array $data, int $webappId): bool
