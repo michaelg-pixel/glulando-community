@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — Auth Controller v5.8 (LITE)
+ * glulando.de — Auth Controller v5.9 (LITE)
+ * v5.9 05.05.2026: me() — addon_slots + child_tenants fuer admin/superadmin.
+ *       Liest tenants.addon_communities_purchased/available + parent_tenant_id-Kinder
+ *       und liefert sie im tenant-Block. Frontend kann damit "X von Y Slots genutzt"
+ *       und Liste der Tochter-Communities anzeigen.
  * v5.8 04.05.2026: signupAdmin() — FIX user_community_memberships moderator-Eintrag.
  *       Ohne diesen Eintrag landete der Admin beim ersten Login als 'member' in
  *       seiner eigenen Community (login() macht INSERT IGNORE 'member'), wodurch
@@ -402,7 +406,8 @@ class AuthController
         if (!$authUser) Response::error('Nicht autorisiert', 401);
         $user = $this->auth->getUserById($authUser->sub);
         if (!$user) Response::error('Benutzer nicht gefunden', 404);
-        $tenant = $this->db->queryOne("SELECT id, name, subdomain, plan, status, primary_color, logo_url, dark_mode_default FROM tenants WHERE id = ?", [$user->tenant_id]);
+        // v5.9 LITE: tenants-Query um addon_communities_purchased/available + tenant_type/parent erweitert
+        $tenant = $this->db->queryOne("SELECT id, name, subdomain, plan, status, primary_color, logo_url, dark_mode_default, addon_communities_purchased, addon_communities_available, tenant_type, parent_tenant_id FROM tenants WHERE id = ?", [$user->tenant_id]);
         $webapp = $this->db->queryOne("SELECT id, name, subdomain, niche, language, logo_url, primary_color, status FROM webapps WHERE tenant_id = ? AND status = 'active' LIMIT 1", [$user->tenant_id]);
         if ($webapp && in_array($user->role, ['free', 'member'])) {
             $this->db->execute("INSERT IGNORE INTO user_community_memberships (user_id, webapp_id, role, joined_at) VALUES (?, ?, 'member', NOW())", [$user->id, $webapp->id]);
@@ -418,6 +423,18 @@ class AuthController
         if ($webapp) { $flagRows = $this->db->query("SELECT feature, enabled FROM feature_flags WHERE webapp_id = ?", [$webapp->id]); foreach ($flagRows as $f) $flags[$f->feature] = (bool) $f->enabled; }
         $webappCredits = null;
         if ($webapp && in_array($user->role, ['admin', 'superadmin'])) { $wc = $this->db->queryOne("SELECT balance FROM webapp_credits WHERE webapp_id = ?", [$webapp->id]); $webappCredits = (int) ($wc->balance ?? 0); }
+
+        // v5.9 LITE: Addon-Slots + Tochter-Communities NUR fuer admin/superadmin
+        $addonSlots = null;
+        $childTenants = [];
+        if ($tenant && in_array($user->role, ['admin', 'superadmin'])) {
+            $purchased = (int)($tenant->addon_communities_purchased ?? 0);
+            $available = (int)($tenant->addon_communities_available ?? 0);
+            $addonSlots = ['purchased' => $purchased, 'available' => $available, 'used' => max(0, $purchased - $available)];
+            $kids = $this->db->query("SELECT id, name, subdomain FROM tenants WHERE parent_tenant_id = ? AND status = 'active' ORDER BY id", [$tenant->id]);
+            foreach ($kids as $k) { $childTenants[] = ['id' => (int)$k->id, 'name' => $k->name, 'subdomain' => $k->subdomain]; }
+        }
+
         $features = $flags;
         if ($isMember && $webapp) {
             $wid = $webapp->id; $uid = $user->id; $isPaid = ($user->access_level !== 'free');
@@ -430,7 +447,7 @@ class AuthController
             $hasCredits = (int)($credits->balance ?? 0) > 0 || (int)($credits->total_purchased ?? 0) > 0;
             $features = ['community' => $hasCommunity, 'courses' => $hasCourses, 'webinars' => $hasWebinars, 'member_credits' => $hasCredits, 'member_support' => !empty($flags['support_system']), 'gamification' => !empty($flags['gamification']) && $isPaid, 'contentflow' => !empty($flags['contentflow']) && $isPaid, 'smart_crm' => !empty($flags['smart_crm']) && $isPaid, 'smart_booking' => !empty($flags['smart_booking']) && $isPaid, 'affiliate' => !empty($flags['affiliate']) && $isPaid, 'coaching_1on1' => !empty($flags['coaching_1on1']) && $isPaid, 'group_coaching' => !empty($flags['group_coaching']) && $isPaid];
         }
-        Response::success(['user' => $this->sanitizeUser($user), 'tenant' => $tenant ? ['id'=>$tenant->id,'name'=>$tenant->name,'subdomain'=>$tenant->subdomain,'plan'=>$tenant->plan,'status'=>$tenant->status,'primary_color'=>$tenant->primary_color,'logo_url'=>$tenant->logo_url??null,'dark_mode'=>(bool)($tenant->dark_mode_default??false)] : null, 'webapp' => $webapp ? ['id'=>$webapp->id,'name'=>$webapp->name,'subdomain'=>$webapp->subdomain,'niche'=>$webapp->niche,'language'=>$webapp->language??'de','logo_url'=>$webapp->logo_url??null,'primary_color'=>$webapp->primary_color??null] : null, 'credits' => ['balance'=>(int)($credits->balance??0),'total_purchased'=>(int)($credits->total_purchased??0),'total_used'=>(int)($credits->total_used??0)], 'webapp_credits' => $webappCredits, 'intent' => $intent ? ['type'=>$intent->intent,'niche'=>$intent->niche,'level'=>$intent->experience_level,'monthly_goal'=>$intent->monthly_goal_eur,'onboarding_done'=>(bool)$intent->onboarding_completed,'onboarding_step'=>(int)$intent->onboarding_step,'first_quick_win'=>$intent->first_quick_win_at?true:false] : null, 'features'=> $features]);
+        Response::success(['user' => $this->sanitizeUser($user), 'tenant' => $tenant ? ['id'=>$tenant->id,'name'=>$tenant->name,'subdomain'=>$tenant->subdomain,'plan'=>$tenant->plan,'status'=>$tenant->status,'primary_color'=>$tenant->primary_color,'logo_url'=>$tenant->logo_url??null,'dark_mode'=>(bool)($tenant->dark_mode_default??false),'tenant_type'=>$tenant->tenant_type??'primary','parent_tenant_id'=>$tenant->parent_tenant_id?(int)$tenant->parent_tenant_id:null,'addon_slots'=>$addonSlots,'child_tenants'=>$childTenants] : null, 'webapp' => $webapp ? ['id'=>$webapp->id,'name'=>$webapp->name,'subdomain'=>$webapp->subdomain,'niche'=>$webapp->niche,'language'=>$webapp->language??'de','logo_url'=>$webapp->logo_url??null,'primary_color'=>$webapp->primary_color??null] : null, 'credits' => ['balance'=>(int)($credits->balance??0),'total_purchased'=>(int)($credits->total_purchased??0),'total_used'=>(int)($credits->total_used??0)], 'webapp_credits' => $webappCredits, 'intent' => $intent ? ['type'=>$intent->intent,'niche'=>$intent->niche,'level'=>$intent->experience_level,'monthly_goal'=>$intent->monthly_goal_eur,'onboarding_done'=>(bool)$intent->onboarding_completed,'onboarding_step'=>(int)$intent->onboarding_step,'first_quick_win'=>$intent->first_quick_win_at?true:false] : null, 'features'=> $features]);
     }
 
     public function updateMe(array $params): void
