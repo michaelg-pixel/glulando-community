@@ -1,6 +1,14 @@
 <?php
 /**
- * glulando.de - Platform Digistore24 Webhook v1.8
+ * glulando.de - Platform Digistore24 Webhook v1.9
+ *
+ * v1.9: handleRefund - Spezialbehandlung fuer feature_key='lifetime_future_upgrades':
+ *       Setzt tenants.lifetime_upgrades=0 und laesst ALLE feature_flags mit
+ *       source='lifetime' fuer den Tenant in der Grace-Period (+7 Tage) ablaufen.
+ *       Vorher: Refund von 688674 hatte praktisch keine Wirkung, weil
+ *       'lifetime_future_upgrades' selbst nie als feature_flag gesetzt wird
+ *       (is_meta=1) - die durch grantLifetime() aktivierten Features blieben
+ *       ewig aktiv.
  *
  * v1.8: handleRefund ruft RefundDisputeService::disputePlatformRefund
  *       fuer automatische §356 Abs. 5 BGB Einspruchs-Mail an Michael
@@ -215,6 +223,31 @@ class PlatformDigistoreController
         );
 
         error_log("[PlatformDS24] Refund: Feature '{$purchase->feature_key}' bei Webapp {$purchase->webapp_id} laeuft ab am {$graceEnd}");
+
+        // v1.9: Lifetime-Refund (Produkt 688674 / lifetime_future_upgrades) -
+        // alle durch grantLifetime() aktivierten Features ablaufen lassen
+        // und Lifetime-Marker am Tenant zuruecksetzen.
+        if ($purchase->feature_key === 'lifetime_future_upgrades' && (int)$purchase->tenant_id > 0) {
+            $this->db->execute(
+                "UPDATE tenants SET lifetime_upgrades = 0 WHERE id = ?",
+                [(int)$purchase->tenant_id]
+            );
+            $webapps = $this->db->query(
+                "SELECT id FROM webapps WHERE tenant_id = ?",
+                [(int)$purchase->tenant_id]
+            );
+            $expired = 0;
+            foreach ($webapps as $wa) {
+                $r = $this->db->execute(
+                    "UPDATE feature_flags SET expires_at = ?
+                     WHERE webapp_id = ? AND source = 'lifetime'
+                       AND (expires_at IS NULL OR expires_at > ?)",
+                    [$graceEnd, (int)$wa->id, $graceEnd]
+                );
+                $expired += is_numeric($r) ? (int)$r : 0;
+            }
+            error_log("[PlatformDS24] Lifetime-Refund: Tenant {$purchase->tenant_id} - lifetime_upgrades=0, source='lifetime' Flags ({$expired}) laufen ab am {$graceEnd}");
+        }
 
         // v1.8: Auto-Dispute mit allen Beweisen an Michael + DS24-Support waehrend der Grace-Period
         try {
