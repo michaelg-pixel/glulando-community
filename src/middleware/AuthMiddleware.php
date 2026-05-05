@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando.de — Auth Middleware v2.2
+ * glulando.de — Auth Middleware v2.3
+ * v2.3 05.05.2026: community.glulando.de wird auf /api/v1/admin/* und /api/v1/superadmin/*
+ *       als Admin-App-Host anerkannt. Vorher wurde der via /admin/switch-context gesetzte
+ *       active_webapp_id ignoriert, sodass z.B. /admin/branding immer die Insider-Community
+ *       (webapp_id=1) lud, statt die in der Community-Sidebar gewaehlte Community.
+ *       Member-API-Pfade (/api/v1/member/*) bleiben unberuehrt — Tenant-Isolation geschuetzt.
  * v2.2 04.05.2026: ContextSwitch nur auf Admin-App-Hosts. Auf Tenant-Subdomains
  *       gilt die von TenantMiddleware aufgeloeste webapp_id — verhindert,
  *       dass ein Admin mit active_webapp_id=X auf der Subdomain von Y die
@@ -97,9 +102,12 @@ class AuthMiddleware
     }
 
     /**
-     * v2.2: Erkennt, ob der aktuelle Host die Admin-App ist.
-     * Admin-App-Hosts: glulando.de, www/app/admin.glulando.de, localhost.
-     * Alle anderen Hosts (Tenant-Subdomains, Custom-Domains) sind keine Admin-App.
+     * v2.3: Erkennt, ob der aktuelle Host die Admin-App ist.
+     * Reine Admin-App-Hosts: glulando.de, www/app/admin.glulando.de, localhost.
+     * Hybrid-Host community.glulando.de: nur auf Admin-/Superadmin-API-Pfaden,
+     * damit Member-API-Calls (/api/v1/member/*) nicht durch Admin-Context
+     * verfaelscht werden (Insider-Community ist gleichzeitig Member-Community
+     * fuer SuperAdmin Michael).
      */
     private function isAdminAppHost(): bool
     {
@@ -110,7 +118,20 @@ class AuthMiddleware
         if ($host === '' || $host === 'localhost' || $host === '127.0.0.1' || $host === 'glulando.de') {
             return true;
         }
-        return (bool)preg_match('/^(www|app|admin)\.glulando\.de$/', $host);
+        if (preg_match('/^(www|app|admin)\.glulando\.de$/', $host)) {
+            return true;
+        }
+
+        // v2.3: community.glulando.de — Hybrid-Host, Override nur auf Admin-API-Pfaden
+        if ($host === 'community.glulando.de') {
+            $path = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?? '/';
+            return str_starts_with($path, '/api/v1/admin/')
+                || str_starts_with($path, '/api/admin/')
+                || str_starts_with($path, '/api/v1/superadmin/')
+                || str_starts_with($path, '/api/superadmin/');
+        }
+
+        return false;
     }
 
     private function extractToken(): ?string
