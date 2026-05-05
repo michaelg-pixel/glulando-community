@@ -1,13 +1,14 @@
 <?php
 /**
- * glulando.de — Community Additional Controller v1.1
+ * glulando.de — Community Additional Controller v1.2
  *
- * v1.1 03.05.2026: + Auto-Seeding von 10 KI-Experten beim Anlegen einer Zusatz-Community.
- *      Sync-Aufruf von KiExpertSeedingService::seedFromNiche() nach erfolgreichem
- *      webapps-Insert. Niche = $name (Memory: "Niche aus Name ableiten").
- *      Defensive: Seeding-Fehler bricht Community-Erstellung NICHT ab.
- *      Antwort enthaelt seeding-Block mit created/requested/errors fuer Frontend.
- *      set_time_limit(120) wegen AI-Call-Latenz.
+ * v1.2 05.05.2026: SuperAdmin-Bypass.
+ *      - SuperAdmin (role=superadmin oder tenant_id=1, Master-Tenant) bekommt
+ *        unbegrenzt Slots: quota() liefert unlimited:true / available:999.
+ *      - create() prueft dann nicht und dekrementiert nicht.
+ *      - Begruendung: Plattform-Owner Michael soll Communities ohne
+ *        DS24-Kauf erstellen koennen.
+ * v1.1: + Auto-Seeding von 10 KI-Experten (KiExpertSeedingService).
  * v1.0: Owner-Self-Service Quota-Logik.
  */
 
@@ -26,8 +27,47 @@ class CommunityAdditionalController
         $this->db = Database::getInstance();
     }
 
+    /**
+     * v1.2: SuperAdmin = role 'superadmin' ODER tenant_id 1 (Master-Tenant).
+     * Beide Michael-Accounts (user 1 + user 18) liegen in tenant_id 1.
+     */
+    private function isSuperAdmin(): bool
+    {
+        $auth = $GLOBALS['auth_user'] ?? null;
+        if (!$auth) return false;
+        if (($auth->role ?? '') === 'superadmin') return true;
+        if ((int)($auth->tid ?? 0) === 1) return true;
+        return false;
+    }
+
     public function quota(array $params = []): void
     {
+        // v1.2: SuperAdmin = unlimited
+        if ($this->isSuperAdmin()) {
+            $auth = $GLOBALS['auth_user'];
+            $row = $this->db->queryOne(
+                "SELECT id AS tenant_id, name, subdomain FROM tenants WHERE id=? LIMIT 1",
+                [(int)($auth->tid ?? 1)]
+            );
+            $children = $row ? $this->db->query(
+                "SELECT id, name, subdomain, status, created_at FROM tenants
+                 WHERE owner_user_id = ? AND tenant_type = 'additional'
+                 ORDER BY created_at DESC",
+                [(int)($auth->sub ?? 0)]
+            ) : [];
+            Response::success([
+                'available'        => 999,
+                'purchased'        => 999,
+                'used'             => count($children),
+                'unlimited'        => true,
+                'parent_tenant_id' => $row ? (int)$row->tenant_id : 1,
+                'parent_subdomain' => $row->subdomain ?? '',
+                'parent_name'      => $row->name ?? 'Master',
+                'children'         => $children,
+            ]);
+            return;
+        }
+
         $ctx = $this->ownerContext();
         if (!$ctx) { Response::error('Kein Hauptkunden-Kontext gefunden.', 403); return; }
 
@@ -41,6 +81,7 @@ class CommunityAdditionalController
             'available'        => (int)$ctx['available'],
             'purchased'        => (int)$ctx['purchased'],
             'used'             => count($children),
+            'unlimited'        => false,
             'parent_tenant_id' => (int)$ctx['tenant_id'],
             'parent_subdomain' => (string)$ctx['subdomain'],
             'parent_name'      => (string)$ctx['name'],
@@ -50,14 +91,18 @@ class CommunityAdditionalController
 
     public function create(array $params = []): void
     {
-        // v1.1: Seeding macht 1 AI-Call mit ~10s Latenz. Standard-FPM-Timeout zu kurz.
         @set_time_limit(120);
 
+        $isSuper = $this->isSuperAdmin();
         $ctx = $this->ownerContext();
-        if (!$ctx) { Response::error('Kein Hauptkunden-Kontext gefunden.', 403); return; }
-        if ((int)$ctx['available'] < 1) {
-            Response::error('Keine freien Community-Slots. Bitte erst einen Slot \u{00fc}ber Digistore24 erwerben.', 402);
-            return;
+
+        // SuperAdmin: kein Quota-Check noetig
+        if (!$isSuper) {
+            if (!$ctx) { Response::error('Kein Hauptkunden-Kontext gefunden.', 403); return; }
+            if ((int)$ctx['available'] < 1) {
+                Response::error("Keine freien Community-Slots. Bitte erst einen Slot \u{00fc}ber Digistore24 erwerben.", 402);
+                return;
+            }
         }
 
         $data = json_decode(file_get_contents('php://input'), true) ?: [];
@@ -79,18 +124,24 @@ class CommunityAdditionalController
         }
 
         if ($name === '') $name = ucfirst(str_replace('-', ' ', $subdomain));
-        // v1.1: Niche-Fallback auf Name
         if ($niche === '') $niche = $name;
 
-        // Atomic decrement
-        $affected = $this->db->execute(
-            "UPDATE tenants SET addon_communities_available = addon_communities_available - 1
-             WHERE id = ? AND addon_communities_available > 0",
-            [$ctx['tenant_id']]
-        );
-        if ((int)$affected !== 1) {
-            Response::error('Slot konnte nicht reserviert werden (race condition).', 409); return;
+        // Atomic decrement (nur Non-SuperAdmin)
+        if (!$isSuper) {
+            $affected = $this->db->execute(
+                "UPDATE tenants SET addon_communities_available = addon_communities_available - 1
+                 WHERE id = ? AND addon_communities_available > 0",
+                [$ctx['tenant_id']]
+            );
+            if ((int)$affected !== 1) {
+                Response::error('Slot konnte nicht reserviert werden (race condition).', 409); return;
+            }
         }
+
+        // SuperAdmin: parent_tenant_id auf Master-Tenant (1) setzen, owner = aktueller User
+        $auth = $GLOBALS['auth_user'];
+        $ownerId = $isSuper ? (int)($auth->sub ?? 1) : (int)$ctx['owner_user_id'];
+        $parentId = $isSuper ? (int)($auth->tid ?? 1) : (int)$ctx['tenant_id'];
 
         try {
             $tenantId = $this->db->insert(
@@ -98,7 +149,7 @@ class CommunityAdditionalController
                     (owner_user_id, name, subdomain, plan, plan_billing, member_limit,
                      monthly_price_eur, subscription_status, status, tenant_type, parent_tenant_id, created_at)
                  VALUES (?, ?, ?, 'starter', 'monthly', 100, 0, 'active', 'active', 'additional', ?, NOW())",
-                [(int)$ctx['owner_user_id'], $name, $subdomain, (int)$ctx['tenant_id']]
+                [$ownerId, $name, $subdomain, $parentId]
             );
             $webappId = $this->db->insert(
                 "INSERT INTO webapps
@@ -108,23 +159,28 @@ class CommunityAdditionalController
             );
             $this->db->execute("INSERT IGNORE INTO webapp_ai_settings (webapp_id) VALUES (?)", [$webappId]);
         } catch (\Throwable $e) {
-            $this->db->execute(
-                "UPDATE tenants SET addon_communities_available = addon_communities_available + 1 WHERE id = ?",
-                [$ctx['tenant_id']]
-            );
+            // Rollback Slot nur fuer Non-SuperAdmin
+            if (!$isSuper) {
+                $this->db->execute(
+                    "UPDATE tenants SET addon_communities_available = addon_communities_available + 1 WHERE id = ?",
+                    [$ctx['tenant_id']]
+                );
+            }
             error_log('[CommunityAdditional] create() Fehler: ' . $e->getMessage());
             Response::error('Anlegen fehlgeschlagen: ' . $e->getMessage(), 500); return;
         }
 
         $this->logAudit('addon_community_created', $tenantId, [
-            'parent_id'  => $ctx['tenant_id'],
-            'name'       => $name,
-            'subdomain'  => $subdomain,
-            'owner_user_id' => (int)$ctx['owner_user_id'],
+            'parent_id'     => $parentId,
+            'name'          => $name,
+            'subdomain'     => $subdomain,
+            'owner_user_id' => $ownerId,
+            'super_bypass'  => $isSuper,
         ]);
 
-        // v1.1: KI-Experten-Seeding (defensive, blockt nicht bei Fehler)
         $seedingResult = $this->triggerExpertSeeding((int)$webappId, $niche, $name);
+
+        $remaining = $isSuper ? 999 : max(0, (int)$ctx['available'] - 1);
 
         Response::success([
             'message'    => "Community '{$name}' angelegt.",
@@ -132,15 +188,12 @@ class CommunityAdditionalController
             'webapp_id'  => $webappId,
             'subdomain'  => $subdomain,
             'login_url'  => "https://{$subdomain}.glulando.de/login",
-            'remaining'  => max(0, (int)$ctx['available'] - 1),
+            'remaining'  => $remaining,
+            'unlimited'  => $isSuper,
             'seeding'    => $seedingResult,
         ], 201);
     }
 
-    /**
-     * v1.1: Defensive Seeding-Trigger. Failure-isolated.
-     * @return array{created:int,requested:int,errors:array}
-     */
     private function triggerExpertSeeding(int $webappId, string $niche, string $name): array
     {
         try {
