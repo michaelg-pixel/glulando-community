@@ -1,17 +1,21 @@
 <?php
 /**
- * glulando.de — Mail Service v2.6
+ * glulando.de — Mail Service v2.7
+ * v2.7 05.05.2026: Footer komplett ueberarbeitet (DSGVO/UWG-Compliance):
+ *       - Impressum & Datenschutz zeigen jetzt auf eigene Plattform-Pages
+ *         (https://glulando.de/legal/impressum bzw. /legal/datenschutz),
+ *         gepflegt im legal_pages-Wizard. Externer michael-gluska.de-Link raus.
+ *       - Abmeldelink ist jetzt ein 1-Click-Token-Link
+ *         (https://glulando.de/unsubscribe?t={hmac-token}).
+ *         Vorher: /settings — erforderte Login, nicht UWG-konform.
+ *       - List-Unsubscribe Header (RFC 8058) wird gesetzt fuer Mailjet.
+ *       - Pre-Send-Check via UnsubscribeService::isUnsubscribed().
  * v2.6: sendAffiliateConfirmation ohne Teilen-Button im Footer
- *       (Link + Copy-Texte bleiben im Body; CTA-Button entfernt).
- * v2.5: Mailjet-Keys jetzt via MailjetConfigHelper aus webapp_api_configs
- *       (Admin-Bereich), mit .env Fallback. Loest silent-failing Mailversand.
- * v2.4: Default-Fallback fuer Absender auf kontakt@glulando.de umgestellt
- *       (war: noreply@glulando.de). ENV MAIL_FROM_EMAIL ueberschreibt weiterhin.
- * v2.3: + sendAffiliateConfirmation() fuer Affiliate Partner Preregistration
- * v2.2: + sendDoubleOptin() fuer Member-Registrierungs-Bestaetigung
- * v2.1: + Impressum + Abmeldelink in JEDER Email (DSGVO/UWG Pflicht)
- *        + sendRaw() Methode fuer EmailSequenceService
- *        Impressum: https://michael-gluska.de/Impressum
+ * v2.5: Mailjet-Keys via MailjetConfigHelper aus webapp_api_configs
+ * v2.4: Default-Fallback Absender kontakt@glulando.de
+ * v2.3: + sendAffiliateConfirmation()
+ * v2.2: + sendDoubleOptin()
+ * v2.1: + Impressum + Abmeldelink in JEDER Email
  * v2.0: Mailjet API, DB-Templates, Fallbacks
  */
 
@@ -29,7 +33,8 @@ class MailService
     private Database $db;
     private array $templateCache = [];
 
-    private const IMPRESSUM_URL = 'https://michael-gluska.de/Impressum';
+    private const IMPRESSUM_URL   = 'https://glulando.de/legal/impressum';
+    private const DATENSCHUTZ_URL = 'https://glulando.de/legal/datenschutz';
 
     public function __construct()
     {
@@ -105,16 +110,13 @@ class MailService
         return $sent;
     }
 
-    /**
-     * v2.3: Bestaetigung fuer Affiliate-Partner nach Preregistration.
-     * v2.6: Teilen-Button am Email-Ende entfernt — Link + Copy-Texte stehen im Body.
-     */
+    /** v2.6: Teilen-Button am Email-Ende entfernt — Link + Copy-Texte stehen im Body. */
     public function sendAffiliateConfirmation(string $toEmail, string $toName, string $digistoreId, string $promoLink): bool
     {
         $subject = "Dein Affiliate-Link ist aktiv, {$toName}!";
 
-        $waText  = htmlspecialchars("Hey,\n\nich wollte dir kurz was zeigen — ich bin gerade einer Community beigetreten, die wirklich anders ist.\n\nKostenlos reinschauen:\n{$promoLink}\n\nLohnt sich. 😉");
-        $mailTxt = htmlspecialchars("Betreff: Kurze Empfehlung von mir\n\nHallo,\n\nich möchte dir kurz eine Community empfehlen, die ich gerade selbst nutze.\n\nEinfach kostenfrei reinschnuppern — ohne Verpflichtung:\n{$promoLink}\n\nViele Grüße,\n{$toName}");
+        $waText  = htmlspecialchars("Hey,\n\nich wollte dir kurz was zeigen — ich bin gerade einer Community beigetreten, die wirklich anders ist.\n\nKostenlos reinschauen:\n{$promoLink}\n\nLohnt sich. \u{1F609}");
+        $mailTxt = htmlspecialchars("Betreff: Kurze Empfehlung von mir\n\nHallo,\n\nich m\u{00F6}chte dir kurz eine Community empfehlen, die ich gerade selbst nutze.\n\nEinfach kostenfrei reinschnuppern \u{2014} ohne Verpflichtung:\n{$promoLink}\n\nViele Gr\u{00FC}\u{00DF}e,\n{$toName}");
 
         $body = "
 <p style='font-size:15px;line-height:1.6;color:#475569;margin:0 0 16px;'>Hallo {$toName},</p>
@@ -133,31 +135,24 @@ class MailService
 <p style='font-size:13px;color:#94a3b8;'>Jeder Kauf &uuml;ber deinen Link = <strong style='color:#1e293b;'>30% Provision</strong>, automatisch &uuml;ber Digistore24 ausgezahlt.</p>
 ";
 
-        // v2.6: Kein CTA-Button mehr am Ende der Email.
-        $html = $this->buildEmailHtml('Dein Partner-Link ist aktiv! ✓', $body);
+        $html = $this->buildEmailHtml('Dein Partner-Link ist aktiv! \u{2713}', $body, '', '', $toEmail);
         return $this->send($toEmail, $toName, $subject, $html);
     }
 
     public function sendCreditWarning(string $toEmail, string $toName, int $balance, ?int $webappId = null): bool
-    {
-        $sent = $this->sendByType('credit_warning', $toEmail, $toName, ['credits' => $balance], $webappId);
-        if (!$sent && $this->isConfigured()) return $this->sendCreditWarningFallback($toEmail, $toName, $balance);
-        return $sent;
-    }
+    { $sent = $this->sendByType('credit_warning', $toEmail, $toName, ['credits' => $balance], $webappId);
+      if (!$sent && $this->isConfigured()) return $this->sendCreditWarningFallback($toEmail, $toName, $balance);
+      return $sent; }
 
     public function sendReEngagement(string $toEmail, string $toName, string $lastActivity = '', ?int $webappId = null): bool
-    {
-        $sent = $this->sendByType('re_engage', $toEmail, $toName, ['last_activity' => $lastActivity], $webappId);
-        if (!$sent && $this->isConfigured()) return $this->sendReEngagementFallback($toEmail, $toName);
-        return $sent;
-    }
+    { $sent = $this->sendByType('re_engage', $toEmail, $toName, ['last_activity' => $lastActivity], $webappId);
+      if (!$sent && $this->isConfigured()) return $this->sendReEngagementFallback($toEmail, $toName);
+      return $sent; }
 
     public function sendNurture(string $toEmail, string $toName, int $day, string $niche = '', ?int $webappId = null): bool
-    {
-        $sent = $this->sendByType("nurture_day_{$day}", $toEmail, $toName, ['day' => $day, 'niche' => $niche], $webappId);
-        if (!$sent && $this->isConfigured()) return $this->sendNurtureFallback($toEmail, $toName, $day, $niche);
-        return $sent;
-    }
+    { $sent = $this->sendByType("nurture_day_{$day}", $toEmail, $toName, ['day' => $day, 'niche' => $niche], $webappId);
+      if (!$sent && $this->isConfigured()) return $this->sendNurtureFallback($toEmail, $toName, $day, $niche);
+      return $sent; }
 
     public function sendCourseComplete(string $toEmail, string $toName, string $courseTitle, ?int $webappId = null): bool
     { return $this->sendByType('course_complete', $toEmail, $toName, ['course_title' => $courseTitle], $webappId); }
@@ -183,7 +178,7 @@ class MailService
     public function sendSupportReply(string $toEmail, string $toName, int $ticketId, string $ticketSubject, string $replyPreview, ?int $webappId = null): bool
     { return $this->sendByType('support_reply', $toEmail, $toName, ['ticket_id' => $ticketId, 'ticket_subject' => $ticketSubject, 'reply_preview' => $replyPreview], $webappId); }
 
-    // ═══ RAW SEND (mit automatischem Legal-Footer) ═══
+    // ═══ RAW SEND (mit automatischem Legal-Footer + Pre-Send Unsub-Check) ═══
 
     public function send(string $toEmail, string $toName, string $subject, string $htmlBody, string $textBody = ''): bool
     {
@@ -192,7 +187,15 @@ class MailService
             return false;
         }
 
-        $htmlBody = $this->ensureLegalFooter($htmlBody);
+        // v2.7: Pre-Send Unsubscribe-Check (transaktionale Mails wie password_reset
+        //       koennen via Caller geprueft werden — hier global, sicherheitshalber).
+        if (UnsubscribeService::isUnsubscribed($toEmail)) {
+            error_log("MailService: skip {$toEmail} (unsubscribed)");
+            return false;
+        }
+
+        $unsubUrl = UnsubscribeService::makeUrl($toEmail);
+        $htmlBody = $this->ensureLegalFooter($htmlBody, $unsubUrl);
 
         $payload = [
             'Messages' => [[
@@ -201,6 +204,11 @@ class MailService
                 'Subject'  => $subject,
                 'HTMLPart' => $htmlBody,
                 'TextPart' => $textBody ?: strip_tags(str_replace(['<br>', '<br/>', '<br />', '</p>'], "\n", $htmlBody)),
+                // RFC 8058 / RFC 2369 — One-Click Unsubscribe Header (Gmail/Yahoo Pflicht ab 2024)
+                'Headers'  => [
+                    'List-Unsubscribe'      => '<' . $unsubUrl . '>',
+                    'List-Unsubscribe-Post' => 'List-Unsubscribe=One-Click',
+                ],
             ]],
         ];
 
@@ -210,19 +218,39 @@ class MailService
     public function sendMailjetTemplate(string $toEmail, string $toName, int $templateId, array $variables = [], string $subject = ''): bool
     {
         if (!$this->isConfigured()) return false;
-        $message = ['From' => ['Email' => $this->fromEmail, 'Name' => $this->fromName], 'To' => [['Email' => $toEmail, 'Name' => $toName]], 'TemplateID' => $templateId, 'TemplateLanguage' => true, 'Variables' => $variables];
+        if (UnsubscribeService::isUnsubscribed($toEmail)) return false;
+        $unsubUrl = UnsubscribeService::makeUrl($toEmail);
+        $message = [
+            'From' => ['Email' => $this->fromEmail, 'Name' => $this->fromName],
+            'To' => [['Email' => $toEmail, 'Name' => $toName]],
+            'TemplateID' => $templateId,
+            'TemplateLanguage' => true,
+            'Variables' => $variables,
+            'Headers' => [
+                'List-Unsubscribe'      => '<' . $unsubUrl . '>',
+                'List-Unsubscribe-Post' => 'List-Unsubscribe=One-Click',
+            ],
+        ];
         if ($subject) $message['Subject'] = $subject;
         return $this->post('/send', ['Messages' => [$message]]);
     }
 
     // ═══ LEGAL FOOTER ═══
 
-    private function ensureLegalFooter(string $html): string
+    /**
+     * v2.7: Footer wird nur dann nicht angefuegt, wenn beide Pflicht-Elemente
+     *       (Impressum-Link UND Abmelde-Link) bereits im HTML stehen.
+     *       Vorher: nur "Impressum" reichte — fuehrte zu fehlenden Abmeldelinks
+     *       in PlatformPurchaseMailService-Templates.
+     */
+    private function ensureLegalFooter(string $html, string $unsubUrl): string
     {
-        if (str_contains($html, self::IMPRESSUM_URL) || str_contains($html, 'Impressum')) {
-            return $html;
-        }
-        $footer = $this->buildLegalFooter();
+        $hasImpressum = (stripos($html, 'glulando.de/legal/impressum') !== false)
+                     || (stripos($html, '/legal/impressum') !== false);
+        $hasUnsub     = stripos($html, '/unsubscribe?t=') !== false;
+        if ($hasImpressum && $hasUnsub) return $html;
+
+        $footer = $this->buildLegalFooter($unsubUrl);
         if (str_contains($html, '</body>')) {
             return str_replace('</body>', $footer . '</body>', $html);
         }
@@ -233,19 +261,18 @@ class MailService
         return $html . $footer;
     }
 
-    private function buildLegalFooter(): string
+    private function buildLegalFooter(string $unsubUrl): string
     {
-        $unsubUrl = (getenv('APP_URL') ?: 'https://glulando.de') . '/settings';
         return '
 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin-top:24px;">
 <tr><td align="center" style="padding:16px;border-top:1px solid #e2e8f0;">
     <p style="margin:0 0 8px;font-size:11px;line-height:1.5;color:#94a3b8;font-family:-apple-system,BlinkMacSystemFont,sans-serif;">
         Du erh&auml;ltst diese E-Mail weil du Mitglied einer Community auf glulando.de bist.<br>
-        <a href="' . $unsubUrl . '" style="color:#64748b;text-decoration:underline;">E-Mail-Einstellungen &auml;ndern / Abmelden</a>
+        <a href="' . $unsubUrl . '" style="color:#64748b;text-decoration:underline;">Vom Newsletter abmelden (1 Klick)</a>
     </p>
     <p style="margin:0;font-size:11px;line-height:1.5;color:#94a3b8;font-family:-apple-system,BlinkMacSystemFont,sans-serif;">
         <a href="' . self::IMPRESSUM_URL . '" style="color:#64748b;text-decoration:underline;">Impressum</a> &middot;
-        <a href="https://michael-gluska.de/Datenschutz" style="color:#64748b;text-decoration:underline;">Datenschutz</a><br>
+        <a href="' . self::DATENSCHUTZ_URL . '" style="color:#64748b;text-decoration:underline;">Datenschutz</a><br>
         glulando.de &mdash; Michael Gluska &middot; &copy; ' . date('Y') . '
     </p>
 </td></tr>
@@ -257,31 +284,31 @@ class MailService
     private function sendWelcomeFallback(string $toEmail, string $toName, int $credits): bool
     {
         $subject = "Willkommen bei glulando, {$toName}!";
-        $html = $this->buildEmailHtml("Willkommen bei glulando!", "<p>Hallo {$toName},</p><p>dein Konto ist eingerichtet und du hast <strong>{$credits} Gratis-Credits</strong> bekommen.</p><p>Starte jetzt dein Onboarding!</p>", "Onboarding starten", "https://glulando.de/onboarding");
+        $html = $this->buildEmailHtml("Willkommen bei glulando!", "<p>Hallo {$toName},</p><p>dein Konto ist eingerichtet und du hast <strong>{$credits} Gratis-Credits</strong> bekommen.</p><p>Starte jetzt dein Onboarding!</p>", "Onboarding starten", "https://glulando.de/onboarding", $toEmail);
         return $this->send($toEmail, $toName, $subject, $html);
     }
 
     private function sendDoubleOptinFallback(string $toEmail, string $toName, string $verifyUrl): bool
     {
-        $subject = "Bitte best\xC3\xA4tige deine Email-Adresse";
+        $subject = "Bitte best\u{00E4}tige deine Email-Adresse";
         $body = "<p>Hallo {$toName},</p>"
-              . "<p>fast geschafft! Bitte best\xC3\xA4tige deine Email-Adresse mit einem Klick auf den Button. "
+              . "<p>fast geschafft! Bitte best\u{00E4}tige deine Email-Adresse mit einem Klick auf den Button. "
               . "Erst danach ist dein Konto aktiv und du kannst dich einloggen.</p>"
-              . "<p style='color:#64748b;font-size:13px;'>Der Link ist 48 Stunden g\xC3\xBCltig. "
+              . "<p style='color:#64748b;font-size:13px;'>Der Link ist 48 Stunden g\u{00FC}ltig. "
               . "Falls du dich nicht registriert hast, kannst du diese Email ignorieren.</p>";
-        $html = $this->buildEmailHtml("Email-Adresse best\xC3\xA4tigen", $body, "Jetzt best\xC3\xA4tigen", $verifyUrl);
+        $html = $this->buildEmailHtml("Email-Adresse best\u{00E4}tigen", $body, "Jetzt best\u{00E4}tigen", $verifyUrl, $toEmail);
         return $this->send($toEmail, $toName, $subject, $html);
     }
 
     private function sendCreditWarningFallback(string $toEmail, string $toName, int $balance): bool
     {
-        $html = $this->buildEmailHtml("Nur noch {$balance} Credits", "<p>Hallo {$toName},</p><p>dein KI-Coach hat noch <strong>{$balance} Credits</strong>. Lade jetzt nach.</p>", "Credits aufladen", "https://glulando.de/credits");
+        $html = $this->buildEmailHtml("Nur noch {$balance} Credits", "<p>Hallo {$toName},</p><p>dein KI-Coach hat noch <strong>{$balance} Credits</strong>. Lade jetzt nach.</p>", "Credits aufladen", "https://glulando.de/credits", $toEmail);
         return $this->send($toEmail, $toName, "{$toName}, deine Credits gehen zur Neige", $html);
     }
 
     private function sendReEngagementFallback(string $toEmail, string $toName): bool
     {
-        $html = $this->buildEmailHtml("Wir vermissen dich!", "<p>Hallo {$toName},</p><p>dein KI-Coach wartet darauf, mit dir weiterzumachen.</p>", "Jetzt weitermachen", "https://glulando.de/chat");
+        $html = $this->buildEmailHtml("Wir vermissen dich!", "<p>Hallo {$toName},</p><p>dein KI-Coach wartet darauf, mit dir weiterzumachen.</p>", "Jetzt weitermachen", "https://glulando.de/chat", $toEmail);
         return $this->send($toEmail, $toName, "{$toName}, dein KI-Coach wartet auf dich", $html);
     }
 
@@ -290,20 +317,21 @@ class MailService
         $fallback = [1 => ['subject' => "Tag 1: Dein Startplan wartet, {$toName}", 'headline' => 'Schritt 1: Dein Plan steht', 'cta' => 'Aufgabe 1 starten'], 2 => ['subject' => "Tag 2: Dein Coach hat eine Idee", 'headline' => 'Schritt 2: Momentum aufbauen', 'cta' => 'Weiter mit Tag 2'], 3 => ['subject' => "Tag 3: Community entdecken", 'headline' => 'Schritt 3: Von anderen lernen', 'cta' => 'Community entdecken'], 5 => ['subject' => "Tag 5: Halbzeit!", 'headline' => 'Halbzeit-Check', 'cta' => 'Coach fragen'], 7 => ['subject' => "Tag 7: Woche 1 geschafft!", 'headline' => 'Woche 1 geschafft!', 'cta' => 'Woche 2 starten']];
         if (!isset($fallback[$day])) return false;
         $f = $fallback[$day];
-        $html = $this->buildEmailHtml($f['headline'], "<p>Hallo {$toName},</p><p>Tag {$day} deiner Reise.</p>", $f['cta'], "https://glulando.de/chat");
+        $html = $this->buildEmailHtml($f['headline'], "<p>Hallo {$toName},</p><p>Tag {$day} deiner Reise.</p>", $f['cta'], "https://glulando.de/chat", $toEmail);
         return $this->send($toEmail, $toName, $f['subject'], $html);
     }
 
     // ═══ HTML BUILDER ═══
 
-    private function buildEmailHtml(string $headline, string $body, string $ctaText = '', string $ctaUrl = ''): string
+    /** v2.7: $recipientEmail Pflicht-Param fuer Token-Footer. */
+    private function buildEmailHtml(string $headline, string $body, string $ctaText = '', string $ctaUrl = '', string $recipientEmail = ''): string
     {
         $ctaBlock = '';
         if ($ctaText && $ctaUrl) {
             $ctaBlock = "<table role='presentation' cellspacing='0' cellpadding='0' style='margin:24px auto;'><tr><td style='background-color:#4f46e5;border-radius:8px;padding:14px 28px;'><a href='{$ctaUrl}' style='color:#fff;text-decoration:none;font-weight:600;font-size:16px;'>{$ctaText}</a></td></tr></table>";
         }
 
-        $unsubUrl = (getenv('APP_URL') ?: 'https://glulando.de') . '/settings';
+        $unsubUrl = $recipientEmail ? UnsubscribeService::makeUrl($recipientEmail) : (rtrim(getenv('APP_URL') ?: 'https://glulando.de', '/') . '/unsubscribe');
 
         return "<!DOCTYPE html><html><head><meta charset='utf-8'></head>
 <body style='margin:0;padding:0;background-color:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,sans-serif;'>
@@ -317,9 +345,9 @@ class MailService
             {$ctaBlock}
         </td></tr>
         <tr><td style='padding:16px 24px;background-color:#f8fafc;font-size:11px;color:#94a3b8;text-align:center;line-height:1.6;'>
-            <a href='{$unsubUrl}' style='color:#64748b;text-decoration:underline;'>E-Mail-Einstellungen / Abmelden</a><br><br>
+            <a href='{$unsubUrl}' style='color:#64748b;text-decoration:underline;'>Vom Newsletter abmelden (1 Klick)</a><br><br>
             <a href='" . self::IMPRESSUM_URL . "' style='color:#64748b;text-decoration:underline;'>Impressum</a> &middot;
-            <a href='https://michael-gluska.de/Datenschutz' style='color:#64748b;text-decoration:underline;'>Datenschutz</a><br>
+            <a href='" . self::DATENSCHUTZ_URL . "' style='color:#64748b;text-decoration:underline;'>Datenschutz</a><br>
             glulando.de &mdash; Michael Gluska &middot; &copy; " . date('Y') . "
         </td></tr>
     </table>
