@@ -1,31 +1,18 @@
 <?php
 /**
- * glulando.de — Member Digistore24 Webhook Controller v3.3
+ * glulando.de — Member Digistore24 Webhook Controller v3.4
+ * v3.4 05.05.2026: + Community-Access-Match (Lite Pay-First-Flow)
+ *       Wenn product_id auf webapp_access_settings.member_digistore_product_id
+ *       matcht und member_paid_enabled=1, wird der User automatisch als
+ *       'member' angelegt (oder reaktiviert bei Refund) und bekommt eine
+ *       Welcome-Mail mit Login-Daten. Kein Course/Mapping noetig.
  * v3.3: handleRefund triggert RefundDisputeService::disputeAdminProductRefund
  *       am Anfang (vor Revoke-Logik) fuer automatische §356 Abs. 5 BGB
  *       Einspruchs-Mail an Admin-Owner (TO) + Digistore24-Support (BCC).
- *       Das funktioniert fuer ALLE Admin-Produkt-Typen (Kurs, Credit-Paket,
- *       Booking, Learning Path) - der Service sammelt verfuegbare Beweise.
- * v3.2: + Affiliate-Attribution-Log: URL-Param 'affiliate' UND Email-Fallback
- *        gegen users.referral_digistore_id werden protokolliert. Bei Mismatch
- *        wird eine Warnung geloggt. Rein auditierend — Provisions-Auszahlung
- *        passiert bei Digistore24 selbst.
- * v3.1: + Option A Delegation-Weiche: Wenn das Produkt ein Platform-Feature
- *         ist (aus platform_features), wird der Call an PlatformDigistoreController
- *         delegiert. So funktioniert eine globale IPN-URL fuer Member- UND
- *         Platform-Kaeufe.
- * v3.0: Dedup-Key um product_id erweitert -> Upsells werden korrekt
- *       als eigenstaendige Kaeufe verarbeitet (auch bei gleicher order_id).
+ * v3.2: + Affiliate-Attribution-Log
+ * v3.1: + Option A Delegation-Weiche (Platform-Feature-Produkte)
+ * v3.0: Dedup-Key um product_id erweitert
  * v2.9: FIX IPN-Passphrase aus webapp_api_configs.digistore_ipn_password
- *       (UI-Tabelle, verschluesselt via EncryptionService)
- * v2.7: + AI Learning Path Kauf/Refund (custom=lp_{id})
- * v2.6: Fix Idempotenz — Event-Typ im Dedup-Key
- * v2.5: Fix Refund-Edge-Case — Fallback via order_id in course_enrollments
- * v2.4: + Tier-basierter Kursverkauf (custom=course_{id} + Preisstufen)
- * v2.3: + Booking-Checkout Erkennung (custom=booking_{id})
- * v2.2: + signup_source_id, DigistoreTrackingService
- * v2.1: + ProductDeliveryService
- * v2.0: + Credit-Paket-Kauf via DS24
  *
  * POST /api/v1/webhooks/digistore24/member
  * POST /webhooks/digistore24  (alias)
@@ -60,7 +47,6 @@ class MemberDigistoreController
         if (!$webappId) { error_log('[MemberDS24] Kein webapp_id'); Response::error('Tenant nicht erkannt.', 400); return; }
         if (!$this->verifyIpn($data, $webappId)) { error_log("[MemberDS24] Ungueltige IPN-Signatur"); Response::error('Ungueltige Signatur.', 403); return; }
 
-        // v3.1: PLATFORM-FEATURE-WEICHE (Option A: globale IPN-URL)
         $productIdEarly = (string)($data['product_id'] ?? '');
         if ($productIdEarly) {
             $platformCtrl = new PlatformDigistoreController();
@@ -92,19 +78,12 @@ class MemberDigistoreController
             default => error_log("[MemberDS24] Unbehandelter Event: {$event}"),
         };
 
-        // v3.2: Affiliate-Attribution-Log
         if (in_array($event, ['payment', 'subscription_payment'], true)) {
             $urlAffiliate  = trim((string)($data['affiliate'] ?? ''));
             $emailFallback = DigistoreCheckoutHelper::matchByEmail($email);
             if ($urlAffiliate || $emailFallback) {
                 $mismatch = ($urlAffiliate && $emailFallback && strcasecmp($urlAffiliate, $emailFallback) !== 0) ? ' MISMATCH' : '';
-                error_log(sprintf(
-                    '[MemberDS24] Affiliate-Attribution Order=%s Product=%s URL=%s Fallback=%s%s',
-                    $orderId, $productId,
-                    $urlAffiliate ?: '-',
-                    $emailFallback ?: '-',
-                    $mismatch
-                ));
+                error_log(sprintf('[MemberDS24] Affiliate-Attribution Order=%s Product=%s URL=%s Fallback=%s%s', $orderId, $productId, $urlAffiliate ?: '-', $emailFallback ?: '-', $mismatch));
             }
         }
 
@@ -166,7 +145,21 @@ class MemberDigistoreController
         $course = $this->db->queryOne("SELECT id, title, access_level FROM courses WHERE webapp_id = ? AND digistore_product_id = ? AND status = 'published'", [$webappId, $productId]);
         $mapping = null;
         if (!$course) { $mapping = $this->db->queryOne("SELECT * FROM digistore_product_mappings WHERE webapp_id = ? AND digistore_product_id = ? AND active = 1", [$webappId, $productId]); }
-        if (!$course && !$mapping) { error_log("[MemberDS24] Unbekanntes Produkt {$productId}"); return; }
+
+        // v3.4: Community-Access-Match (Lite Pay-First-Flow)
+        if (!$course && !$mapping) {
+            $accessSettings = $this->db->queryOne(
+                "SELECT id FROM webapp_access_settings
+                 WHERE webapp_id = ? AND member_paid_enabled = 1 AND member_digistore_product_id = ?",
+                [$webappId, $productId]
+            );
+            if ($accessSettings) {
+                $this->enrollCommunityMember($email, $firstName, $lastName, $orderId, $webappId);
+                return;
+            }
+            error_log("[MemberDS24] Unbekanntes Produkt {$productId}");
+            return;
+        }
 
         $this->enrollMember($email, $firstName, $lastName, $orderId, $course, $webappId, $mapping);
     }
@@ -207,6 +200,41 @@ class MemberDigistoreController
         error_log("[MemberDS24] Zugang: User {$user->id}, Kurs " . ($course->id ?? 'mapping') . ", Webapp {$webappId}");
     }
 
+    /**
+     * v3.4: Community-Member-Anlage nach DS24-Kauf (Lite Pay-First-Flow).
+     * Anders als enrollMember: kein Course/Mapping noetig, einfach Standard-Member.
+     */
+    private function enrollCommunityMember(string $email, string $firstName, string $lastName, string $orderId, int $webappId): void
+    {
+        $webapp = $this->db->queryOne("SELECT tenant_id, subdomain, name FROM webapps WHERE id = ?", [$webappId]);
+        if (!$webapp) return;
+        $tenantId = (int)$webapp->tenant_id;
+
+        $user = $this->db->queryOne("SELECT * FROM users WHERE email = ? AND tenant_id = ?", [$email, $tenantId]);
+        $tempPassword = null;
+        $isNewUser = false;
+
+        if (!$user) {
+            $isNewUser = true;
+            $tempPassword = $this->generatePassword();
+            $fullName = trim("{$firstName} {$lastName}") ?: 'Neues Mitglied';
+
+            $userId = $this->db->insert(
+                "INSERT INTO users (tenant_id, email, password, name, first_name, last_name, role, access_level, status, signup_source_type, signup_source_id, email_verified_at, created_at) VALUES (?, ?, ?, ?, ?, ?, 'member', 'member', 'active', 'digistore24', ?, NOW(), NOW())",
+                [$tenantId, $email, password_hash($tempPassword, PASSWORD_ARGON2ID), $fullName, $firstName, $lastName, $orderId]
+            );
+            $user = (object)['id' => $userId, 'email' => $email, 'name' => $fullName];
+
+            try { DigistoreTrackingService::confirmDelivery($orderId, $webappId); } catch (\Throwable $e) { error_log("[MemberDS24] Delivery-Confirm Fehler: " . $e->getMessage()); }
+        } else {
+            // Reaktiviert ggf. einen vorher per Refund suspendierten User
+            $this->db->execute("UPDATE users SET status = 'active' WHERE id = ? AND status != 'active'", [$user->id]);
+        }
+
+        $this->sendCommunityWelcomeMail($user, $webapp, $tempPassword, $isNewUser);
+        error_log("[MemberDS24] Community-Access: User {$user->id}, Webapp {$webappId}, Order {$orderId}" . ($isNewUser ? ' [NEW]' : ' [REACTIVATED]'));
+    }
+
     private function handleCreditPurchase(object $pkg, string $email, int $webappId, string $orderId, string $firstName, string $lastName): void
     {
         $webapp = $this->db->queryOne("SELECT tenant_id, subdomain, name FROM webapps WHERE id = ?", [$webappId]);
@@ -235,8 +263,6 @@ class MemberDigistoreController
         $custom = $data['custom'] ?? '';
         if (empty($email)) return;
 
-        // v3.3: Auto-Dispute am Anfang triggern - sammelt Beweise solange noch nichts revoked ist.
-        // Greift fuer ALLE Admin-Produkt-Typen (Kurs, Credits, Booking, Learning Path).
         if (!empty($orderId)) {
             try {
                 (new RefundDisputeService())->disputeAdminProductRefund($orderId, $webappId, $email, $custom, $productId);
@@ -255,6 +281,18 @@ class MemberDigistoreController
         $user = $this->db->queryOne("SELECT id FROM users WHERE email = ? AND tenant_id = ?", [$email, $webapp->tenant_id]);
         if (!$user) return;
         if ($creditPkg) { (new CreditService())->deduct($user->id, $webappId, (int) $creditPkg->credits, 'refund', "Digistore24 Refund: -{$creditPkg->credits} Credits ({$creditPkg->name})"); return; }
+
+        // v3.4: Community-Access-Refund — User suspenden bei matching member_digistore_product_id
+        $accessSettings = $this->db->queryOne(
+            "SELECT id FROM webapp_access_settings
+             WHERE webapp_id = ? AND member_paid_enabled = 1 AND member_digistore_product_id = ?",
+            [$webappId, $productId]
+        );
+        if ($accessSettings) {
+            $this->db->execute("UPDATE users SET status = 'suspended' WHERE id = ?", [$user->id]);
+            error_log("[MemberDS24] Community-Access REFUND: User {$user->id} suspended (Webapp {$webappId}, Product {$productId})");
+            return;
+        }
 
         if (str_starts_with($custom, 'course_')) {
             $courseId = (int)substr($custom, 7);
@@ -295,7 +333,18 @@ class MemberDigistoreController
         try { (new MailService())->send($user->email, $subject, $body); } catch (\Throwable $e) { error_log("[MemberDS24] Mail-Fehler: " . $e->getMessage()); }
     }
 
-    /** v2.9: IPN-Passphrase aus webapp_api_configs (UI-Tabelle), verschluesselt. */
+    /** v3.4: Welcome-Mail fuer Community-Member-Access (Lite Pay-First-Flow). */
+    private function sendCommunityWelcomeMail(object $user, object $webapp, ?string $tempPassword, bool $isNew): void
+    {
+        $host = ($webapp->subdomain ?? 'app') . '.glulando.de';
+        $name = $webapp->name ?: 'Community';
+        $subject = $isNew ? "Willkommen bei {$name}!" : "Dein Zugang zu {$name} wurde reaktiviert";
+        $body = $isNew && $tempPassword
+            ? "Hallo {$user->name},\n\nwillkommen in der Community \"{$name}\"!\n\nDein Zugang ist ab sofort aktiv.\n\nLogin: https://{$host}/login\nE-Mail: {$user->email}\nPasswort: {$tempPassword}\n\nBitte aendere dein Passwort nach dem ersten Login.\n\n{$name}"
+            : "Hallo {$user->name},\n\ndein Zugang zur Community \"{$name}\" wurde reaktiviert.\n\nLogin: https://{$host}/login\n\n{$name}";
+        try { (new MailService())->send($user->email, $subject, $body); } catch (\Throwable $e) { error_log("[MemberDS24] Welcome-Mail-Fehler: " . $e->getMessage()); }
+    }
+
     private function verifyIpn(array $data, int $webappId): bool
     {
         $ipnPassword = '';
@@ -310,7 +359,7 @@ class MemberDigistoreController
         if (empty($ipnPassword)) $ipnPassword = getenv('DIGISTORE_IPN_PASSWORD') ?: '';
 
         if (empty($ipnPassword)) {
-            error_log("[MemberDS24] WARN: Keine IPN-Passphrase konfiguriert (webapp_id={$webappId}). Trage sie unter /admin/settings > Payment > Digistore24 > IPN-Passwort ein.");
+            error_log("[MemberDS24] WARN: Keine IPN-Passphrase konfiguriert (webapp_id={$webappId}).");
             return true;
         }
 
