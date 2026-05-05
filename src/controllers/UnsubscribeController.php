@@ -1,9 +1,13 @@
 <?php
 /**
- * glulando.de — Unsubscribe Controller v1.0
+ * glulando.de — Unsubscribe Controller v1.1
  *
- * GET  /unsubscribe?t={token}        Bestaetigungsseite (1-Click DSGVO-konform)
- * POST /api/v1/unsubscribe/resub     Re-Subscribe per Token
+ * v1.1: + handlePost() fuer RFC 8058 One-Click Unsubscribe (Mailjet/Gmail).
+ *       + JS-Fix: Re-Subscribe nutzt jetzt j.message (Response::error) statt j.error.
+ *
+ * GET  /unsubscribe?t={token}        Bestaetigungsseite (User-Klick im Footer)
+ * POST /unsubscribe?t={token}        RFC 8058 One-Click (Mail-Client/Gmail)
+ * POST /api/v1/unsubscribe/resub     Re-Subscribe per Token (JSON)
  *
  * Antwortet mit selbsttragender HTML-Seite (kein SPA-Bootstrap noetig),
  * mobil-optimiert, Glulando-Branding.
@@ -15,8 +19,15 @@ use Glulando\Services\UnsubscribeService;
 
 class UnsubscribeController
 {
+    /** GET /unsubscribe?t=... — User klickt Link im Footer. */
     public function show(array $params = []): void
     {
+        // RFC 8058: gleicher URI muss POST akzeptieren. Wenn POST → handlePost().
+        if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
+            $this->handlePost();
+            return;
+        }
+
         $token = $_GET['t'] ?? '';
         $email = UnsubscribeService::verifyToken($token);
 
@@ -27,6 +38,21 @@ class UnsubscribeController
 
         UnsubscribeService::unsubscribe($email, 'all', 'email_link');
         $this->render(true, $email, null, $token);
+    }
+
+    /** RFC 8058 One-Click Unsubscribe via POST (Header List-Unsubscribe). */
+    private function handlePost(): void
+    {
+        $token = $_GET['t'] ?? ($_POST['t'] ?? '');
+        $email = UnsubscribeService::verifyToken($token);
+
+        if ($email) {
+            UnsubscribeService::unsubscribe($email, 'all', 'one_click_post');
+        }
+        // RFC 8058: 200 OK auch wenn Token ungueltig (kein Info-Leak fuer Crawler).
+        http_response_code(200);
+        header('Content-Type: text/plain; charset=utf-8');
+        echo "OK\n";
     }
 
     public function resubscribe(array $params = []): void
@@ -79,9 +105,13 @@ document.getElementById("resub").addEventListener("click", async (e) => {
       body: JSON.stringify({token: btn.dataset.token})
     });
     const j = await res.json();
-    document.getElementById("resub-msg").textContent =
-      j.success ? "\u2713 Du bist wieder angemeldet." : "Fehler: " + (j.error || "unbekannt");
-    if (j.success) btn.style.display = "none";
+    if (j && j.success) {
+      document.getElementById("resub-msg").textContent = "\u2713 Du bist wieder angemeldet.";
+      btn.style.display = "none";
+    } else {
+      document.getElementById("resub-msg").textContent = "Fehler: " + ((j && j.message) || "unbekannt");
+      btn.disabled = false; btn.textContent = "Doch wieder anmelden";
+    }
   } catch (err) {
     document.getElementById("resub-msg").textContent = "Netzwerkfehler.";
     btn.disabled = false; btn.textContent = "Doch wieder anmelden";
