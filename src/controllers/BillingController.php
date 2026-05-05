@@ -1,6 +1,13 @@
 <?php
 /**
- * glulando.de — Billing Controller v3.3
+ * glulando.de — Billing Controller v3.4
+ * v3.4: 685858 (Founders Lifetime / Launch-Angebot) setzt jetzt
+ *       tenants.lifetime_upgrades=1 (existing + neuer Customer). Damit
+ *       greift FeatureService::rolloutLaunch() automatisch fuer diese
+ *       Tenants bei kuenftigen Cohort-Releases (= 688674-Effekt ohne
+ *       separates Produkt). Refund 685858 setzt das Flag zurueck auf 0.
+ *       Keine sofortige Massen-Aktivierung von Features (kein
+ *       grantLifetime-Call), nur Marker-Setzen.
  * v3.3: Addon-Community-Upsell jetzt staffelbar (3/5/10 Slots).
  *       Neue Setting platform_settings.lite_addon_community_slots_map (JSON):
  *         {"<product_id>": <slot_count>, ...}
@@ -467,13 +474,16 @@ class BillingController
         $this->db->execute("UPDATE tenants SET status='suspended' WHERE id=?",[$tenant->id]);
 
         if ($this->isFoundersDealProduct($productId)) {
+            // v3.4: Lifetime-Marker zuruecksetzen damit kuenftige Cohort-Rollouts den Tenant ueberspringen
+            $this->db->execute("UPDATE tenants SET lifetime_upgrades=0 WHERE id=?", [$tenant->id]);
+
             $current = $this->db->queryOne("SELECT `value` FROM platform_settings WHERE `key` = 'launch_slots_sold' LIMIT 1");
             $newSold = max(0, (int)($current->value ?? 0) - 1);
             $this->db->execute(
                 "INSERT INTO platform_settings (`key`, `value`) VALUES ('launch_slots_sold', ?) ON DUPLICATE KEY UPDATE `value` = ?",
                 [(string)$newSold, (string)$newSold]
             );
-            error_log("[Founders] Refund — Slot freigegeben. Neuer Stand: {$newSold}");
+            error_log("[Founders] Refund — Slot freigegeben + lifetime_upgrades=0. Neuer Stand: {$newSold}");
         }
     }
 
@@ -512,11 +522,12 @@ class BillingController
         if ($user) {
             $tenant = $this->db->queryOne("SELECT * FROM tenants WHERE owner_user_id = ?", [$user->id]);
             if ($tenant) {
+                // v3.4: lifetime_upgrades=1 -> automatischer Cohort-Rollout fuer kuenftige Features
                 $this->db->execute(
                     "UPDATE tenants SET plan='pro', plan_billing='monthly', member_limit=?, monthly_price_eur=0,
-                     subscription_status='active', status='active', lifetime_granted_at=NOW(),
-                     digistore_order_id=?, digistore_product_id=?, next_billing_date=NULL WHERE id=?",
-                    [$planConfig['limit'], $orderId, $productId, $tenant->id]
+                     subscription_status='active', status='active', lifetime_granted_at=NOW(), lifetime_upgrades=1,
+                     digistore_order_id=?, digistore_product_id=?, lifetime_order_id=?, next_billing_date=NULL WHERE id=?",
+                    [$planConfig['limit'], $orderId, $productId, $orderId, $tenant->id]
                 );
                 $webapps = $this->db->query("SELECT id FROM webapps WHERE tenant_id = ?", [$tenant->id]);
                 foreach ($webapps as $wa) {
@@ -550,11 +561,13 @@ class BillingController
         if (strlen($slug) < 3) $slug = 'founder' . time();
         $planConfig = $this->b2bPlans['pro'];
 
+        // v3.4: lifetime_upgrades=1 + lifetime_order_id direkt beim Anlegen
         $tenantId = $this->db->insert(
             "INSERT INTO tenants (name, subdomain, plan, plan_billing, member_limit, monthly_price_eur,
-             status, subscription_status, digistore_order_id, digistore_product_id, lifetime_granted_at)
-             VALUES (?, ?, 'pro', 'monthly', ?, 0, 'active', 'active', ?, ?, NOW())",
-            [$fullName, $slug, $planConfig['limit'], $orderId, $productId]
+             status, subscription_status, digistore_order_id, digistore_product_id, lifetime_granted_at,
+             lifetime_upgrades, lifetime_order_id)
+             VALUES (?, ?, 'pro', 'monthly', ?, 0, 'active', 'active', ?, ?, NOW(), 1, ?)",
+            [$fullName, $slug, $planConfig['limit'], $orderId, $productId, $orderId]
         );
 
         $tempPassword = bin2hex(random_bytes(8));
