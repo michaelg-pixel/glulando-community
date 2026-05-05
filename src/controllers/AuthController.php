@@ -1,36 +1,21 @@
 <?php
 /**
- * glulando.de — Auth Controller v5.9 (LITE)
- * v5.9 05.05.2026: me() — addon_slots + child_tenants fuer admin/superadmin.
- *       Liest tenants.addon_communities_purchased/available + parent_tenant_id-Kinder
- *       und liefert sie im tenant-Block. Frontend kann damit "X von Y Slots genutzt"
- *       und Liste der Tochter-Communities anzeigen.
- * v5.8 04.05.2026: signupAdmin() — FIX user_community_memberships moderator-Eintrag.
- *       Ohne diesen Eintrag landete der Admin beim ersten Login als 'member' in
- *       seiner eigenen Community (login() macht INSERT IGNORE 'member'), wodurch
- *       die Community in CommunityListController::list() (filter role='moderator')
- *       nicht mehr erschien -> /admin/home leer.
- * v5.7 04.05.2026: signupAdmin() — sendWelcome()-Aufruf ENTFERNT.
- *       Nach Setup wird nur noch die "Zugang aktiviert"-Mail aus dem
- *       PendingFeaturePurchaseResolver versendet (keine separate
- *       "Willkommen bei glulando"-Mail mehr).
- * v5.6 04.05.2026: signupAdmin() — active_webapp_id + signup_webapp_id beim
- *       User-Insert setzen, sonst kein sauberer Tenant-Kontext nach Login.
- * v5.5 03.05.2026: register() — Cloudflare Turnstile Bot-Challenge.
- *       Wenn TURNSTILE_SECRET_KEY in .env gesetzt ist, wird der Token
- *       vor jedem Mail-Versand serverseitig verifiziert. Kein Token /
- *       ungueltig -> 403. Soft-Fallback bei CF-Network-Errors.
- * v5.4 03.05.2026: register() — Honeypot-Schutz (_hp Feld).
- *       Bots fuellen das versteckte Feld aus -> silent rejection (200 OK ohne Mail).
- * v5.3 03.05.2026: register() — Rate-Limit-Schutz vor Mailjet-Missbrauch.
- *       Default: 3/Std und 10/Tag pro IP, 100/Tag und 500/Monat pro Tenant.
- * v5.2 02.05.2026: signupAdmin() — Hook fuer KiExpertSeedingService.
- * v5.1 30.04.2026: signupAdmin() — AffiliatePool-Hook ENTFERNT.
- * v5.0: AffiliatePool-Hook (verworfen).
- * v4.9: signupAdmin() — +ds24_affiliate_id (DS24-Affiliate-ID des Admins).
- * v4.8: signupAdmin() — Inline pending-Purchase-Aktivierung.
- * v4.7: Kaufverifikation: nur mit pending Digistore-Purchase.
- * v4.0: DOUBLE OPT-IN — register() mit email_verified_at=NULL.
+ * glulando.de — Auth Controller v6.0 (LITE)
+ * v6.0 05.05.2026: register() — Pay-First-Gate fuer kostenpflichtige Communities.
+ *       Wenn webapp_access_settings.member_paid_enabled=1, wird Self-Registration
+ *       blockiert (403). Members muessen den Beitritt ueber DS24 buchen; der
+ *       MemberDigistoreController::enrollCommunityMember legt den Account dann
+ *       automatisch an. Verhindert dass Member ueber /register das Paywall umgehen.
+ * v5.9: me() — addon_slots + child_tenants fuer admin/superadmin
+ * v5.8: signupAdmin() — FIX user_community_memberships moderator-Eintrag
+ * v5.7: signupAdmin() — sendWelcome()-Aufruf ENTFERNT
+ * v5.6: signupAdmin() — active_webapp_id + signup_webapp_id setzen
+ * v5.5: register() — Cloudflare Turnstile Bot-Challenge
+ * v5.4: register() — Honeypot-Schutz
+ * v5.3: register() — Rate-Limit-Schutz
+ * v5.2: signupAdmin() — KiExpertSeedingService-Hook
+ * v4.9: signupAdmin() — +ds24_affiliate_id
+ * v4.0: DOUBLE OPT-IN — register() mit email_verified_at=NULL
  */
 
 namespace Glulando\Controllers;
@@ -84,10 +69,25 @@ class AuthController
         $webapp = $this->auth->resolveTenant($host);
         if (!$webapp) Response::error('WebApp nicht gefunden', 404);
 
+        // v6.0 LITE: Pay-First-Gate — Self-Registration sperren wenn Community kostenpflichtig.
+        // Members muessen ueber DS24 kaufen; MemberDigistoreController::enrollCommunityMember
+        // legt den Account automatisch an nach Zahlungseingang.
+        $access = $this->db->queryOne(
+            "SELECT member_paid_enabled, member_digistore_product_id, member_price_monthly FROM webapp_access_settings WHERE webapp_id = ?",
+            [$webapp->id]
+        );
+        if ($access && (int)$access->member_paid_enabled === 1 && !empty($access->member_digistore_product_id)) {
+            $price = $access->member_price_monthly ? number_format((float)$access->member_price_monthly, 2, ',', '') : null;
+            $buyUrl = 'https://www.digistore24.com/product/' . urlencode((string)$access->member_digistore_product_id);
+            $msg = $price
+                ? "Diese Community ist kostenpflichtig (\u{20AC}{$price}/Monat). Bitte schliesse zuerst deinen Kauf \u{00fc}ber Digistore24 ab. Dein Zugang wird automatisch nach Zahlungseingang freigeschaltet."
+                : "Diese Community ist kostenpflichtig. Bitte schliesse zuerst deinen Kauf \u{00fc}ber Digistore24 ab.";
+            Response::error($msg, 403, ['paid_community' => true, 'price_monthly' => $price, 'buy_url' => $buyUrl]);
+        }
+
         $regIp = $_SERVER['REMOTE_ADDR'] ?? null;
         $rateLimiter = new MailRateLimiter();
 
-        // v5.4 LITE: Honeypot-Check (silent rejection — Bot bekommt 200 OK ohne Mail)
         if (!empty($input['_hp'])) {
             $rateLimiter->record($regIp, (int)($webapp->id ?? 0), $input['email'] ?? null, 'honeypot_triggered');
             error_log("[Register] Honeypot triggered from IP {$regIp} for email " . ($input['email'] ?? '?'));
@@ -98,7 +98,6 @@ class AuthController
             ], 'Fast fertig! Wir haben dir eine Best&#xE4;tigungs-Email geschickt. Bitte pr&#xFC;fe dein Postfach (auch Spam).', 201);
         }
 
-        // v5.5 LITE: Cloudflare Turnstile Bot-Challenge (nur wenn TURNSTILE_SECRET_KEY gesetzt)
         if (TurnstileVerifier::isEnabled()) {
             $token = $input['turnstile_token'] ?? ($input['cf-turnstile-response'] ?? null);
             $verify = TurnstileVerifier::verify($token, $regIp);
@@ -109,7 +108,6 @@ class AuthController
             }
         }
 
-        // v5.3 LITE: Rate-Limit-Schutz vor Mailjet-Missbrauch (IP + Tenant)
         $rlCheck = $rateLimiter->checkRegister($regIp, (int)($webapp->id ?? 0), $input['email']);
         if (!$rlCheck['ok']) {
             $rateLimiter->record($regIp, (int)($webapp->id ?? 0), $input['email'], 'register_blocked');
@@ -170,7 +168,6 @@ class AuthController
             [$userId, $userId, $regIp]
         );
 
-        // v5.3 LITE: Erfolgreichen Register-Versuch fuer Rate-Limit-Tracking loggen
         $rateLimiter->record($regIp, (int)$webapp->id, $email, 'register');
 
         Response::success([
@@ -196,8 +193,6 @@ class AuthController
         }
 
         $this->db->execute("UPDATE users SET last_login_at = NOW() WHERE id = ?", [$user->id]);
-        // v5.8 LITE: Admins/Superadmins werden als 'moderator' eingetragen, alle anderen als 'member'.
-        // Verhindert dass /admin/home leer ist nach Signup (siehe CommunityListController::list filter role='moderator').
         $defaultRole = in_array($user->role ?? '', ['admin', 'superadmin'], true) ? 'moderator' : 'member';
         $this->db->execute("INSERT INTO user_community_memberships (user_id, webapp_id, role, joined_at) VALUES (?, ?, ?, NOW()) ON DUPLICATE KEY UPDATE role = IF(role='moderator', 'moderator', VALUES(role))", [$user->id, $webapp->id, $defaultRole]);
 
@@ -336,11 +331,8 @@ class AuthController
 
         $tenantId = $this->db->insert("INSERT INTO tenants (name, subdomain, plan, plan_billing, status, primary_color, ds24_affiliate_id, tos_accepted_at, tos_version, created_at) VALUES (?, ?, ?, 'monthly', 'active', '#1E40AF', ?, NOW(), '1.0', NOW())", [$communityName, $subdomain, $plan, $ds24AffiliateId]);
         $webappId = $this->db->insert("INSERT INTO webapps (tenant_id, name, subdomain, description, niche, primary_color, status, billing_plan, billing_type, created_at) VALUES (?, ?, ?, ?, ?, '#1E40AF', 'active', ?, 'monthly', NOW())", [$tenantId, $communityName, $subdomain, 'Community von ' . $name, $niche, $plan]);
-        // v5.6: active_webapp_id + signup_webapp_id mitschreiben — sonst hat der Admin
-        //       nach dem Login keinen sauberen Webapp-Kontext (Tenant-Isolation-Bug).
         $userId = $this->db->insert("INSERT INTO users (tenant_id, email, password, name, first_name, last_name, role, access_level, status, onboarding_completed, email_verified_at, tos_accepted_at, registration_ip, active_webapp_id, signup_webapp_id, created_at) VALUES (?, ?, ?, ?, ?, ?, 'admin', 'premium', 'active', 1, NOW(), NOW(), ?, ?, ?, NOW())", [$tenantId, $email, $this->auth->hashPassword($password), $name, $firstName, $lastName, $_SERVER['REMOTE_ADDR'] ?? null, $webappId, $webappId]);
         $this->db->execute("UPDATE tenants SET owner_user_id = ? WHERE id = ?", [$userId, $tenantId]);
-        // v5.8 LITE: Admin direkt als 'moderator' in eigene Community eintragen, sonst /admin/home leer.
         $this->db->insert("INSERT INTO user_community_memberships (user_id, webapp_id, role, joined_at) VALUES (?, ?, 'moderator', NOW())", [$userId, $webappId]);
         $this->db->insert("INSERT INTO user_intent_profiles (user_id, intent, niche, detected_via) VALUES (?, 'business_builder', ?, 'registration')", [$userId, $niche]);
         $adIp = $_SERVER['REMOTE_ADDR'] ?? null;
@@ -373,10 +365,6 @@ class AuthController
         $this->db->insert("INSERT INTO audit_log (admin_user_id, action, entity_type, entity_id, new_value, created_at) VALUES (?, 'admin_signup', 'tenant', ?, ?, NOW())", [$userId, $tenantId, json_encode(['subdomain' => $subdomain, 'plan' => $plan, 'niche' => $niche, 'ds24_affiliate_id' => $ds24AffiliateId])]);
         try { ContractHelper::createSignupContracts($tenantId, $userId); } catch (\Exception $e) { error_log("Contract creation failed: " . $e->getMessage()); }
 
-        // v5.7 LITE: sendWelcome()-Aufruf ENTFERNT.
-        // Es geht nur noch die "Zugang aktiviert"-Mail aus dem
-        // PendingFeaturePurchaseResolver raus (siehe Aufruf direkt darunter).
-
         try { PendingFeaturePurchaseResolver::resolveForEmail($email); } catch (\Throwable $e) { error_log("[SignupAdmin] PendingResolver: " . $e->getMessage()); }
 
         $seedWid = (int)$webappId;
@@ -406,7 +394,6 @@ class AuthController
         if (!$authUser) Response::error('Nicht autorisiert', 401);
         $user = $this->auth->getUserById($authUser->sub);
         if (!$user) Response::error('Benutzer nicht gefunden', 404);
-        // v5.9 LITE: tenants-Query um addon_communities_purchased/available + tenant_type/parent erweitert
         $tenant = $this->db->queryOne("SELECT id, name, subdomain, plan, status, primary_color, logo_url, dark_mode_default, addon_communities_purchased, addon_communities_available, tenant_type, parent_tenant_id FROM tenants WHERE id = ?", [$user->tenant_id]);
         $webapp = $this->db->queryOne("SELECT id, name, subdomain, niche, language, logo_url, primary_color, status FROM webapps WHERE tenant_id = ? AND status = 'active' LIMIT 1", [$user->tenant_id]);
         if ($webapp && in_array($user->role, ['free', 'member'])) {
@@ -424,7 +411,6 @@ class AuthController
         $webappCredits = null;
         if ($webapp && in_array($user->role, ['admin', 'superadmin'])) { $wc = $this->db->queryOne("SELECT balance FROM webapp_credits WHERE webapp_id = ?", [$webapp->id]); $webappCredits = (int) ($wc->balance ?? 0); }
 
-        // v5.9 LITE: Addon-Slots + Tochter-Communities NUR fuer admin/superadmin
         $addonSlots = null;
         $childTenants = [];
         if ($tenant && in_array($user->role, ['admin', 'superadmin'])) {
