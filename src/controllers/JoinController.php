@@ -1,7 +1,12 @@
 <?php
 /**
- * glulando.de — Join Page Controller v1.0
- * Öffentliche Einladungs-Vorschauseite für Communities
+ * glulando.de — Join Page Controller v1.1 (LITE)
+ * v1.1 05.05.2026: Pay-First-Flow — wenn member_paid_enabled=1, ersetzt der
+ *       "Kostenlos beitreten"-Button einen Buy-Button mit Preis-Label, der
+ *       direkt zur DS24-Kassenseite des Admin-Produkts linkt. Ohne paid:
+ *       unverändert /register.
+ * v1.0: Erstversion
+ *
  * URL: {subdomain}.glulando.de/join
  */
 
@@ -54,6 +59,13 @@ class JoinController
             [$webapp->id]
         );
 
+        // v1.1: Access-Settings laden für Pay-First-Flow
+        $access = $this->db->queryOne(
+            "SELECT member_paid_enabled, member_digistore_product_id, member_price_monthly
+             FROM webapp_access_settings WHERE webapp_id = ?",
+            [$webapp->id]
+        );
+
         $color = $branding->primary_color ?? $webapp->primary_color ?? '#1E40AF';
         $logo = $branding->logo_url ?? $webapp->logo_url ?? '';
         $emoji = $branding->emoji ?? '';
@@ -62,12 +74,24 @@ class JoinController
         $niche = $webapp->niche ?: '';
         $members = (int)($memberCount->cnt ?? 0);
         $courses = (int)($courseCount->cnt ?? 0);
-        $registerUrl = "/register";
 
-        $this->renderPage($name, $desc, $niche, $color, $logo, $emoji, $members, $courses, $registerUrl, $subdomain);
+        // v1.1: Bei paid → Buy-Button zur DS24-Kassenseite, sonst /register
+        $isPaid = $access
+            && (int)($access->member_paid_enabled ?? 0) === 1
+            && !empty($access->member_digistore_product_id);
+        $priceLabel = '';
+        $btnUrl = '/register';
+        if ($isPaid) {
+            $btnUrl = 'https://www.digistore24.com/product/' . urlencode((string)$access->member_digistore_product_id);
+            if (!empty($access->member_price_monthly)) {
+                $priceLabel = '€' . number_format((float)$access->member_price_monthly, 2, ',', '') . '/Monat';
+            }
+        }
+
+        $this->renderPage($name, $desc, $niche, $color, $logo, $emoji, $members, $courses, $btnUrl, $subdomain, $isPaid, $priceLabel);
     }
 
-    private function renderPage(string $name, string $desc, string $niche, string $color, string $logo, string $emoji, int $members, int $courses, string $registerUrl, string $subdomain): void
+    private function renderPage(string $name, string $desc, string $niche, string $color, string $logo, string $emoji, int $members, int $courses, string $btnUrl, string $subdomain, bool $isPaid = false, string $priceLabel = ''): void
     {
         $e = fn($s) => htmlspecialchars($s, ENT_QUOTES, 'UTF-8');
         $memberLabel = $members === 1 ? '1 Member' : "{$members} Members";
@@ -75,6 +99,12 @@ class JoinController
         $logoHtml = $logo
             ? '<img src="' . $e($logo) . '" alt="' . $e($name) . '" style="width:80px;height:80px;border-radius:20px;object-fit:cover">'
             : '<div style="width:80px;height:80px;border-radius:20px;background:' . $e($color) . ';display:flex;align-items:center;justify-content:center;font-size:36px;color:#fff;font-weight:800">' . ($emoji ?: mb_substr($name, 0, 1)) . '</div>';
+
+        // v1.1: Button-Text + Target je nach paid
+        $btnText = $isPaid
+            ? ('Jetzt beitreten' . ($priceLabel ? " — {$priceLabel}" : ''))
+            : 'Kostenlos beitreten';
+        $btnTarget = $isPaid ? ' target="_blank" rel="noopener"' : '';
 
         header('Content-Type: text/html; charset=UTF-8');
         echo <<<HTML
@@ -104,6 +134,7 @@ h1{font-size:24px;font-weight:800;margin-bottom:8px}
 .stat-lbl{font-size:11px;color:#64748B;text-transform:uppercase;letter-spacing:.5px}
 .btn{display:block;width:100%;padding:16px;background:{$e($color)};color:#fff;font-size:17px;font-weight:700;border:none;border-radius:14px;cursor:pointer;transition:transform .15s,opacity .15s;text-decoration:none}
 .btn:hover{opacity:.9;transform:translateY(-1px)}
+.pay-hint{margin-top:10px;font-size:12px;color:#94A3B8;display:flex;align-items:center;justify-content:center;gap:6px}
 .foot{margin-top:16px;font-size:12px;color:#475569}
 .foot a{color:{$e($color)};text-decoration:none}
 @media(max-width:480px){.card{padding:28px 20px;border-radius:20px}h1{font-size:20px}.stat-val{font-size:18px}}
@@ -120,7 +151,10 @@ HTML;
         echo '<div><div class="stat-val">' . $memberLabel . '</div><div class="stat-lbl">Community</div></div>';
         if ($courseLabel) echo '<div><div class="stat-val">' . $courseLabel . '</div><div class="stat-lbl">Lerninhalte</div></div>';
         echo '</div>';
-        echo '<a href="' . $e($registerUrl) . '" class="btn">Kostenlos beitreten</a>';
+        echo '<a href="' . $e($btnUrl) . '" class="btn"' . $btnTarget . '>' . $e($btnText) . '</a>';
+        if ($isPaid) {
+            echo '<div class="pay-hint">🔒 Sichere Zahlung über Digistore24</div>';
+        }
         echo '<p class="foot">Powered by <a href="https://glulando.de">glulando</a></p>';
         echo '</div></body></html>';
     }
