@@ -1,13 +1,11 @@
 <?php
 /**
- * glulando - SuperAdmin Routes v17.5
+ * glulando - SuperAdmin Routes v17.6
+ * v17.6 05.05.2026: + POST /tenants/{id}/grant-slots (manuelle Slot-Vergabe ohne DS24)
  * v17.5 04.05.2026: + Upsell-Verwaltung (SuperAdminUpsellController)
- *        GET /upsells (Liste aller Upsell-Typen + Mappings)
- *        PATCH /upsells (DS24-Produkt-IDs pro Typ aktualisieren)
  * v17.4 03.05.2026: + GET /mail-stats (SuperAdminMailStatsController)
- * v17.3: + POST /tenants/{id}/additional (Zusatz-Community fuer
- *        bestehenden Hauptkunden anlegen, gleicher Owner).
- * v17.2: + Billing-Ext Routes (product-mappings, ipn-logs, refund-disputes)
+ * v17.3: + POST /tenants/{id}/additional
+ * v17.2: + Billing-Ext Routes
  * v17.1: Affiliate-Pool-Routes ENTFERNT
  * v17.0: + Affiliate-Pool CRUD (verworfen).
  * v16.5: + POST /features/test-mail.
@@ -58,6 +56,8 @@ return function ($router) {
         $r->post('/tenants/{id}/send-message', [SuperAdminTenantPanelController::class, 'sendMessage']);
         $r->post('/tenants/{id}/send-push', [SuperAdminTenantPanelController::class, 'sendPush']);
         $r->post('/tenants/{id}/data-export', [SuperAdminTenantPanelController::class, 'dataExport']);
+        // v17.6: Manuelle Slot-Vergabe ohne DS24-Kauf
+        $r->post('/tenants/{id}/grant-slots', [SuperAdminTenantPanelController::class, 'grantSlots']);
 
         $r->get('/partner-referrals', [PartnerReferralMapController::class, 'map']);
 
@@ -112,7 +112,6 @@ return function ($router) {
         $r->patch('/mailjet',     [SuperAdminMailjetController::class, 'update']);
         $r->post('/mailjet/test', [SuperAdminMailjetController::class, 'test']);
 
-        // v17.4 LITE: Mail-Verbrauch + Bot-Schutz-Stats
         $r->get('/mail-stats', [SuperAdminMailStatsController::class, 'stats']);
 
         $r->get('/domains', [CustomDomainController::class, 'superadminIndex']);
@@ -123,12 +122,10 @@ return function ($router) {
         $r->get('/billing/plans', [BillingController::class, 'availablePlans']);
         $r->delete('/billing/transactions/{id}', [BillingController::class, 'deleteTransaction']);
 
-        // v17.2: Plans & Billing — Read-only Tabs
         $r->get('/billing/product-mappings', [SuperAdminBillingExtController::class, 'productMappings']);
         $r->get('/billing/ipn-logs',         [SuperAdminBillingExtController::class, 'ipnLogs']);
         $r->get('/billing/refund-disputes',  [SuperAdminBillingExtController::class, 'refundDisputes']);
 
-        // v17.5: Upsell-Mappings (DS24-Produkt-IDs fuer Slot-Pakete etc.)
         $r->get('/upsells',   [SuperAdminUpsellController::class, 'index']);
         $r->patch('/upsells', [SuperAdminUpsellController::class, 'update']);
 
