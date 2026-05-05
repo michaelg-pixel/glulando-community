@@ -1,9 +1,11 @@
 /**
- * admin-community-calendar-counter-patch.js v1.0
- * UI-Block fuer den Live-Counter (Plaetze-Knappheit) im Community-Calendar-Modal.
- * Fuegt einen Bereich direkt unter #accs-cta (Externer Link) ein.
+ * admin-community-calendar-counter-patch.js v1.1
+ * v1.1: BUGFIX — Hook nur aktiv bei offenem Modal & vorhandenem body.content.
+ *        Verhindert ueberschreiben des Contents bei Drag&Drop (movePost) und
+ *        anderen PATCH-Calls die nur Teilfelder mitschicken.
+ * v1.0: UI-Block fuer Live-Counter im Community-Calendar-Modal.
  *
- * Beim Save wird der Token [live-counter:TOTAL:SOLD] an body.content angehaengt.
+ * Beim Save wird Token [live-counter:TOTAL:SOLD] an body.content angehaengt.
  * Beim Edit wird der Token aus dem content extrahiert + Felder vorbefuellt.
  *
  * Renderer (community-counter-render.js) liest Token im Feed,
@@ -134,17 +136,23 @@ function buildToken(){
     return '[live-counter:' + total + ':' + sold + ']';
 }
 
+/**
+ * Hook nur aktiv wenn:
+ *  - Modal geoeffnet ist (Drag&Drop / movePost laufen ohne offenes Modal)
+ *  - body.content vorhanden ist (PATCH mit nur scheduled_at darf nicht angefasst werden)
+ */
+function isModalOpen(){
+    var ov = document.getElementById('cal-modal-overlay');
+    return !!(ov && ov.style.display === 'flex');
+}
+
 function injectIntoBody(body){
     body = body || {};
-    /* Token immer NEU anhaengen (alte Tokens entfernen, falls vorhanden) */
-    var raw = (typeof body.content === 'string') ? body.content : '';
-    raw = stripToken(raw);
+    if (!isModalOpen()) return body;
+    if (typeof body.content !== 'string') return body;
+    var raw = stripToken(body.content);
     var tk = buildToken();
-    if (tk){
-        body.content = raw ? (raw + '\n\n' + tk) : tk;
-    } else {
-        body.content = raw; /* Body leer / aus -> nur Cleanup */
-    }
+    body.content = tk ? (raw ? (raw + '\n\n' + tk) : tk) : raw;
     return body;
 }
 
