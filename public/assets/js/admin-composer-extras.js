@@ -1,12 +1,9 @@
 /**
- * admin-composer-extras.js v5.7
+ * admin-composer-extras.js v5.8
+ * v5.8: + Banner-Farbauswahl im Countdown-Panel (6 Presets, default green)
+ *         Wert wandert via API als countdown_banner_color in posts.metadata.
  * v5.7: Counter-Lite — Werte (total:sold) werden inline im Token gespeichert
- *         [live-counter:100:5] statt globalem /admin/launch/slots-Endpoint.
- *         Kompatibel mit community-counter-render.js. Kein Backend-Call mehr.
- *         Vorbefuellung beim Oeffnen aus bestehendem Token im Textarea.
  * v5.6: CTA wird als Post-Metadata gesendet (cta_primary_url/text, cta_founder_url/text)
- *         statt als Text in den Post-Content. Founder-URL wird server-seitig nur
- *         an Founder-User ausgeliefert (Spoofing-Schutz).
  * v5.5: CTA-Panel responsive: Desktop 2-spaltig, mobil untereinander.
  * v5.4: + Zweiter optionaler CTA-Button (fuer Bestandskunden-Link).
  * v5.3: + CTA expiry date + expired text in countdown panel
@@ -14,7 +11,7 @@
 (function(){
 'use strict';
 
-var _cdTarget=null,_cdLabel='',_cdEmoji='\ud83d\ude80',_cdUrl='',_cdCtaExp='',_cdExpText='';
+var _cdTarget=null,_cdLabel='',_cdEmoji='\ud83d\ude80',_cdUrl='',_cdCtaExp='',_cdExpText='',_cdBannerColor='green';
 var _ctaUrl='',_ctaText='Jetzt sichern';
 var _cta2Url='',_cta2Text='Bestandskunden';
 
@@ -36,6 +33,7 @@ if(!document.getElementById('ace-css')){
   '.ace-hint{font-size:11px;color:#9ca3af;margin-top:2px;margin-bottom:6px}'+
   '.ace-cta-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:start}'+
   '.ace-cta-col{min-width:0;padding:10px;background:#fff;border:1px solid #eef0f4;border-radius:8px}'+
+  '.ace-cd-preview{height:8px;border-radius:4px;margin:2px 0 8px}'+
   '@media(max-width:720px){.ace-cta-grid{grid-template-columns:1fr;gap:10px}.ace-cta-col{padding:8px}}'+
   '@media(max-width:480px){.ace-row{flex-direction:column}}';
  document.head.appendChild(s);
@@ -63,7 +61,6 @@ document.addEventListener('click',function(e){
  if(ex){ex.remove();if(btn)btn.style.background='';return;}
  if(btn)btn.style.background='rgba(99,102,241,.1)';
 
- // Bestehenden Token aus Textarea lesen (falls vorhanden) — UX: Editieren statt Ueberschreiben
  var ta=document.getElementById('wfc-ta');
  var initT=100,initS=0;
  if(ta){
@@ -97,7 +94,6 @@ document.addEventListener('click',function(e){
   var token='[live-counter:'+t+':'+s+']';
   var ta2=document.getElementById('wfc-ta');
   if(ta2){
-   // Bestehenden Counter-Token (mit oder ohne Werten) ersetzen, sonst anhaengen
    var cleaned=ta2.value.replace(/\[live-counter(?::\d+:\d+)?\]\s*/g,'').trim();
    ta2.value=cleaned?cleaned+'\n\n'+token:token;
    ta2.dispatchEvent(new Event('input',{bubbles:true}));
@@ -107,6 +103,20 @@ document.addEventListener('click',function(e){
   if(btn)btn.style.background='';
  });
 });
+
+/* Banner-Color Presets (synchron mit community-countdown-post.js v1.4) */
+var CD_COLORS={
+ green: ['#059669','#10b981','\uD83D\uDFE2 Gr\u00fcn'],
+ blue:  ['#1d4ed8','#3b82f6','\uD83D\uDD35 Blau'],
+ purple:['#7c3aed','#a855f7','\uD83D\uDFE3 Lila'],
+ red:   ['#dc2626','#ef4444','\uD83D\uDD34 Rot'],
+ orange:['#ea580c','#f97316','\uD83D\uDFE0 Orange'],
+ dark:  ['#1e293b','#475569','\u26AB Dunkel']
+};
+function colorOptions(){
+ var h='';Object.keys(CD_COLORS).forEach(function(k){h+='<option value="'+k+'">'+CD_COLORS[k][2]+'</option>';});return h;
+}
+function colorGradient(k){var c=CD_COLORS[k]||CD_COLORS.green;return 'linear-gradient(135deg,'+c[0]+','+c[1]+')';}
 
 /* Countdown button */
 document.addEventListener('click',function(e){
@@ -119,11 +129,13 @@ document.addEventListener('click',function(e){
  if(btn)btn.style.background='rgba(0,168,132,.08)';
  var d=new Date();d.setDate(d.getDate()+60);
  var d2=new Date();d2.setDate(d2.getDate()+67);
- _cdTarget=d.toISOString().slice(0,16);_cdLabel='Launch Countdown';_cdEmoji='\ud83d\ude80';_cdUrl='';_cdCtaExp=d2.toISOString().slice(0,16);_cdExpText='Angebot abgelaufen \u2014 Lifetime Deal ist nicht mehr verf\u00fcgbar.';
+ _cdTarget=d.toISOString().slice(0,16);_cdLabel='Launch Countdown';_cdEmoji='\ud83d\ude80';_cdUrl='';_cdCtaExp=d2.toISOString().slice(0,16);_cdExpText='Angebot abgelaufen \u2014 Lifetime Deal ist nicht mehr verf\u00fcgbar.';_cdBannerColor='green';
  var p=document.createElement('div');p.className='ace-panel ace-cd-panel';
  p.innerHTML=
   '<label>Countdown-Ziel</label><input type="datetime-local" class="ace-cd-t" value="'+_cdTarget+'">'+
   '<div class="ace-row"><div><label>Label</label><input class="ace-cd-l" value="Launch Countdown" maxlength="60"></div><div><label>Emoji</label><select class="ace-cd-e"><option value="\ud83d\ude80">\ud83d\ude80 Rakete</option><option value="\ud83d\udd25">\ud83d\udd25 Feuer</option><option value="\u23f0">\u23f0 Wecker</option><option value="\ud83c\udf89">\ud83c\udf89 Party</option><option value="\u26a1">\u26a1 Blitz</option></select></div></div>'+
+  '<label>Banner-Farbe (CTA nach Ablauf)</label><select class="ace-cd-bg">'+colorOptions()+'</select>'+
+  '<div class="ace-cd-preview" style="background:'+colorGradient('green')+'"></div>'+
   '<label>CTA-Link (erscheint bei Ablauf)</label><input type="url" class="ace-cd-url" placeholder="https://dein-angebot.de">'+
   '<hr style="border:none;border-top:1px solid #e5e7eb;margin:8px 0">'+
   '<label>CTA-Button l\u00e4uft ab am</label><input type="datetime-local" class="ace-cd-cta-exp" value="'+_cdCtaExp+'">'+
@@ -137,6 +149,10 @@ document.addEventListener('click',function(e){
  p.querySelector('.ace-cd-url').oninput=function(){_cdUrl=this.value.trim();};
  p.querySelector('.ace-cd-cta-exp').onchange=function(){_cdCtaExp=this.value;};
  p.querySelector('.ace-cd-exp-text').oninput=function(){_cdExpText=this.value;};
+ p.querySelector('.ace-cd-bg').onchange=function(){
+  _cdBannerColor=this.value;
+  p.querySelector('.ace-cd-preview').style.background=colorGradient(this.value);
+ };
 });
 
 /* CTA button - Panel oeffnen/schliessen */
@@ -176,7 +192,7 @@ document.addEventListener('click',function(e){
  p.querySelector('.ace-cta-t2').oninput=function(){_cta2Text=this.value.trim()||'Bestandskunden';};
 });
 
-/* v5.6: CTA via API-Metadata senden (NICHT mehr als Text anhaengen) */
+/* v5.6: CTA via API-Metadata senden */
 (function hookAPI(){
  if(typeof API==='undefined'||!API.post){setTimeout(hookAPI,200);return;}
  if(API._aceCtaHooked)return;API._aceCtaHooked=true;
@@ -189,7 +205,6 @@ document.addEventListener('click',function(e){
   }
   var p=_orig(path,body,opts);
   if((path==='/posts'||path==='posts')&&(_ctaUrl||_cta2Url)){
-   // Reset nach Send (auch wenn Promise noch laeuft)
    Promise.resolve(p).finally(function(){
     _ctaUrl='';_cta2Url='';
     var pp=document.querySelector('.ace-cta-panel');if(pp)pp.remove();
@@ -209,14 +224,15 @@ var _th=false;
  Toast.success=function(m){
   _o.call(Toast,m);
   if(!_cdTarget||typeof m!=='string'||m.indexOf('Gepostet')===-1)return;
-  var t=_cdTarget,l=_cdLabel,em=_cdEmoji,u=_cdUrl,ce=_cdCtaExp,et=_cdExpText;
+  var t=_cdTarget,l=_cdLabel,em=_cdEmoji,u=_cdUrl,ce=_cdCtaExp,et=_cdExpText,bc=_cdBannerColor;
   var el=document.querySelector('.ace-cd-t');if(el)t=el.value;
   var lE=document.querySelector('.ace-cd-l');if(lE)l=lE.value||l;
   var eE=document.querySelector('.ace-cd-e');if(eE)em=eE.value||em;
   var uE=document.querySelector('.ace-cd-url');if(uE)u=uE.value.trim();
   var cE=document.querySelector('.ace-cd-cta-exp');if(cE)ce=cE.value;
   var tE=document.querySelector('.ace-cd-exp-text');if(tE)et=tE.value;
-  _cdTarget=null;_cdUrl='';_cdCtaExp='';_cdExpText='';
+  var bE=document.querySelector('.ace-cd-bg');if(bE)bc=bE.value||'green';
+  _cdTarget=null;_cdUrl='';_cdCtaExp='';_cdExpText='';_cdBannerColor='green';
   var pp=document.querySelector('.ace-cd-panel');if(pp)pp.remove();
   document.getElementById('wfc-cd-btn')?.style&&(document.getElementById('wfc-cd-btn').style.background='');
   setTimeout(function(){
@@ -224,7 +240,8 @@ var _th=false;
     var ps=r?.posts||[];if(!ps.length)return;
     API.post('/community/countdown-posts/'+ps[0].id,{
      countdown_target:t,countdown_label:l||'Launch Countdown',countdown_emoji:em||'\ud83d\ude80',
-     countdown_url:u||'',countdown_cta_expires:ce||'',countdown_expired_text:et||''
+     countdown_url:u||'',countdown_cta_expires:ce||'',countdown_expired_text:et||'',
+     countdown_banner_color:bc||'green'
     }).then(function(){Toast.info('\u23f0 Countdown gesetzt!');if(typeof reinitCountdowns==='function')reinitCountdowns();});
    });
   },1200);
