@@ -1,14 +1,15 @@
 <?php
 /**
- * archive-countdown-runner.php v1.0
+ * archive-countdown-runner.php v1.1
+ * v1.1: CAST(REPLACE(... 'T', ' ') AS DATETIME) statt STR_TO_DATE — robust gegen
+ *       beide Datumsformate (mit und ohne 'T', mit und ohne Sekunden).
+ *       Hintergrund: admin-countdown-post-btn.js speichert 'YYYY-MM-DDTHH:MM' direkt,
+ *       Calendar-Modal speichert 'YYYY-MM-DD HH:MM:SS'. Beide muessen geparst werden.
+ * v1.0: erste Version (nur STR_TO_DATE — failed bei T-Format)
+ *
  * Archiviert Posts deren Countdown-CTA abgelaufen ist + 24h Karenzzeit.
- *
- * Logik:
- *   - Wenn metadata.countdown_cta_expires gesetzt und vor (NOW() - 24h) → archivieren.
- *   - Sonst wenn nur metadata.countdown_target gesetzt und vor (NOW() - 24h) → archivieren.
- *   - is_pinned wird auf 0 gesetzt, damit kein gepinnter Geister-Post bleibt.
- *
- * Archiviert = posts.archived_at = NOW(). Posts bleiben in DB (für Audit / Rollback).
+ * Wenn cta_expires fehlt: 24h nach countdown_target.
+ * archived_at = NOW(), is_pinned = 0. Posts bleiben in DB.
  * Filter im Feed (PostController v4.5+) blendet sie aus.
  */
 
@@ -17,7 +18,8 @@ use Glulando\Core\Database;
 function runArchiveCountdown(): void {
     try {
         $db = Database::getInstance();
-        /* Posts mit Countdown deren CTA-Ablauf > 24h zurueck ist */
+        /* CAST(REPLACE(...)) ist liberaler als STR_TO_DATE — akzeptiert
+           '2026-12-31 18:30:00' UND '2026-12-31 18:30' (ohne Sekunden). */
         $sql = "
             UPDATE posts
             SET archived_at = NOW(), is_pinned = 0
@@ -27,12 +29,12 @@ function runArchiveCountdown(): void {
               AND (
                    (
                      JSON_EXTRACT(metadata, '$.countdown_cta_expires') IS NOT NULL
-                     AND STR_TO_DATE(JSON_UNQUOTE(JSON_EXTRACT(metadata, '$.countdown_cta_expires')), '%Y-%m-%d %H:%i:%s') < DATE_SUB(NOW(), INTERVAL 24 HOUR)
+                     AND CAST(REPLACE(JSON_UNQUOTE(JSON_EXTRACT(metadata, '$.countdown_cta_expires')), 'T', ' ') AS DATETIME) < DATE_SUB(NOW(), INTERVAL 24 HOUR)
                    )
                    OR
                    (
                      JSON_EXTRACT(metadata, '$.countdown_cta_expires') IS NULL
-                     AND STR_TO_DATE(JSON_UNQUOTE(JSON_EXTRACT(metadata, '$.countdown_target')), '%Y-%m-%d %H:%i:%s') < DATE_SUB(NOW(), INTERVAL 24 HOUR)
+                     AND CAST(REPLACE(JSON_UNQUOTE(JSON_EXTRACT(metadata, '$.countdown_target')), 'T', ' ') AS DATETIME) < DATE_SUB(NOW(), INTERVAL 24 HOUR)
                    )
               )
         ";
