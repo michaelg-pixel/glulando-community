@@ -1,12 +1,11 @@
 /**
- * admin-settings-access-mode.js v1.2 (05.05.2026)
+ * admin-settings-access-mode.js v1.3 (05.05.2026)
  *
- * v1.2: BUGFIX — Banner auf /admin/home erscheint wieder.
- *       - Role-Check entfernt (RoleMiddleware gated /admin/* server-side, redundant)
- *       - Mount-Selector erweitert (deckt mehr Layout-Varianten ab)
- *       - Auto-Dismiss nur bei member_paid_enabled=true (nicht mehr bei nur dsId)
- *       - Save speichert NICHT mehr automatisch DISMISS_KEY (nur X-Click dismisst dauerhaft)
- *       - Console.log fuer Debugging
+ * v1.3: Banner verschwindet nun nach JEDEM erfolgreichen Speichern (Free + Paid).
+ *       Begruendung: Wer "Kostenlos" speichert hat eine bewusste Entscheidung
+ *       getroffen — der Hinweis wird also nicht mehr gebraucht.
+ * v1.2: BUGFIX — Banner auf /admin/home erscheint wieder
+ *       (Role-Check raus, Mount-Selector breiter, Console-Logs)
  * v1.1: Stripe-Option entfernt + DS24-Setup-Anleitung
  * v1.0: Erstversion
  *
@@ -163,8 +162,8 @@
         try {
             await API.patch('/admin/plan/access', payload);
             Toast.success(paid ? 'Kostenpflichtige Community gespeichert!' : 'Kostenlose Community gespeichert!');
-            // v1.2: Banner-Dismiss NUR wenn paid AKTIVIERT wurde — sonst weiter sichtbar
-            if (paid) { try { localStorage.setItem(DISMISS_KEY, '1'); } catch (e) {} }
+            // v1.3: Banner immer dismissen — egal ob Free oder Paid (bewusste Entscheidung getroffen)
+            try { localStorage.setItem(DISMISS_KEY, '1'); } catch (e) {}
             // Hint-Banner sofort entfernen falls sichtbar
             var existing = document.getElementById(HINT_ID); if (existing) existing.remove();
         } catch (e) {
@@ -186,7 +185,6 @@
         } catch (e) {}
         if (document.getElementById(HINT_ID)) return;
 
-        // v1.2: Mount-Selector erweitert
         var host = document.querySelector('.admin-home, #admin-home, .page-content, .app-content, .main-content, #app, main');
         if (!host) {
             console.log('[AccessMode] Hint: kein Mount-Element gefunden');
@@ -202,7 +200,6 @@
             return;
         }
 
-        // v1.2: Auto-Dismiss NUR wenn paid wirklich aktiviert ist
         if (data.member_paid_enabled) {
             console.log('[AccessMode] Hint: paid bereits aktiviert, kein Banner');
             return;
@@ -257,5 +254,5 @@
         tick();
     }
 
-    console.log('[AccessMode] v1.2 loaded');
+    console.log('[AccessMode] v1.3 loaded');
 })();
