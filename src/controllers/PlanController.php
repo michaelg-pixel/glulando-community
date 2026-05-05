@@ -1,8 +1,12 @@
 <?php
 /**
- * glulando.de — PlanController v2.2
+ * glulando.de — PlanController v2.3
  * Feature-Gating + Access-Settings + Feature-Toggles
  *
+ * v2.3 05.05.2026: Conflict-Check in updateAccess — verhindert dass dieselbe
+ *       DS24-Produkt-ID in zwei Communities des gleichen Admins (primary +
+ *       additional via parent_tenant_id) gleichzeitig genutzt wird. Verhindert
+ *       falschen IPN-Match bei Multi-Community-Setup.
  * FIX v2.1 03.03.2026: SIDEBAR_MAP korrigiert
  * FIX v2.2 03.03.2026: Alle 6 fehlenden Seiten erstellt → null durch echte Routen ersetzt
  */
@@ -201,11 +205,45 @@ class PlanController
 
     // ═══════════════════════════════════════════════════════════
     // PATCH /admin/plan/access — Access-Settings speichern
+    // v2.3: + Conflict-Check fuer DS24-Produkt-ID across Tenant-Tree
     // ═══════════════════════════════════════════════════════════
     public function updateAccess(): void
     {
         $webappId = $GLOBALS['webapp_id'];
         $data = json_decode(file_get_contents('php://input'), true);
+
+        // v2.3: Conflict-Check — Produkt-ID darf nicht in anderer Community des gleichen Admins existieren
+        $dsId = trim((string)($data['member_digistore_product_id'] ?? ''));
+        $paid = !empty($data['member_paid_enabled']);
+        if ($paid && $dsId !== '') {
+            $tenantId = (int)($GLOBALS['tenant_id'] ?? 0);
+            $tenant = $this->db->queryOne(
+                "SELECT IFNULL(parent_tenant_id, id) AS primary_id FROM tenants WHERE id = ?",
+                [$tenantId]
+            );
+            if ($tenant) {
+                $primaryId = (int)$tenant->primary_id;
+                $conflict = $this->db->queryOne(
+                    "SELECT w.subdomain, w.name FROM webapp_access_settings was
+                     JOIN webapps w ON w.id = was.webapp_id
+                     JOIN tenants t ON t.id = w.tenant_id
+                     WHERE was.member_digistore_product_id = ?
+                       AND was.webapp_id != ?
+                       AND was.member_paid_enabled = 1
+                       AND (t.id = ? OR t.parent_tenant_id = ?)
+                     LIMIT 1",
+                    [$dsId, $webappId, $primaryId, $primaryId]
+                );
+                if ($conflict) {
+                    $sub = $conflict->subdomain ? ($conflict->subdomain . '.glulando.de') : 'einer anderen Community';
+                    Response::error(
+                        "Diese DS24-Produkt-ID wird bereits in deiner Community \"{$conflict->name}\" ({$sub}) verwendet. Lege fuer jede Community ein eigenes DS24-Produkt an.",
+                        422
+                    );
+                    return;
+                }
+            }
+        }
 
         $this->db->query(
             "INSERT INTO webapp_access_settings (webapp_id) VALUES (?) ON DUPLICATE KEY UPDATE webapp_id = webapp_id",
