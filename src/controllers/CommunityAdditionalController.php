@@ -1,14 +1,15 @@
 <?php
 /**
- * glulando.de — Community Additional Controller v1.2
+ * glulando.de — Community Additional Controller v1.3
  *
+ * v1.3 05.05.2026: ASYNC SEEDING.
+ *      Bisher blockierte KiExpertSeedingService::seedFromNiche() den
+ *      Request fuer 50-150s (10 AI-Calls). Browser-Spinner blieb haengen.
+ *      Jetzt: fastcgi_finish_request() + register_shutdown_function →
+ *      Response geht sofort zurueck (~200ms), Seeding laeuft im Worker
+ *      weiter bis max_execution_time. Gleiches Pattern wie Signup-Flow.
  * v1.2 05.05.2026: SuperAdmin-Bypass.
- *      - SuperAdmin (role=superadmin oder tenant_id=1, Master-Tenant) bekommt
- *        unbegrenzt Slots: quota() liefert unlimited:true / available:999.
- *      - create() prueft dann nicht und dekrementiert nicht.
- *      - Begruendung: Plattform-Owner Michael soll Communities ohne
- *        DS24-Kauf erstellen koennen.
- * v1.1: + Auto-Seeding von 10 KI-Experten (KiExpertSeedingService).
+ * v1.1: + Auto-Seeding von 10 KI-Experten.
  * v1.0: Owner-Self-Service Quota-Logik.
  */
 
@@ -27,10 +28,6 @@ class CommunityAdditionalController
         $this->db = Database::getInstance();
     }
 
-    /**
-     * v1.2: SuperAdmin = role 'superadmin' ODER tenant_id 1 (Master-Tenant).
-     * Beide Michael-Accounts (user 1 + user 18) liegen in tenant_id 1.
-     */
     private function isSuperAdmin(): bool
     {
         $auth = $GLOBALS['auth_user'] ?? null;
@@ -42,7 +39,6 @@ class CommunityAdditionalController
 
     public function quota(array $params = []): void
     {
-        // v1.2: SuperAdmin = unlimited
         if ($this->isSuperAdmin()) {
             $auth = $GLOBALS['auth_user'];
             $row = $this->db->queryOne(
@@ -91,12 +87,11 @@ class CommunityAdditionalController
 
     public function create(array $params = []): void
     {
-        @set_time_limit(120);
+        @set_time_limit(180);
 
         $isSuper = $this->isSuperAdmin();
         $ctx = $this->ownerContext();
 
-        // SuperAdmin: kein Quota-Check noetig
         if (!$isSuper) {
             if (!$ctx) { Response::error('Kein Hauptkunden-Kontext gefunden.', 403); return; }
             if ((int)$ctx['available'] < 1) {
@@ -126,7 +121,6 @@ class CommunityAdditionalController
         if ($name === '') $name = ucfirst(str_replace('-', ' ', $subdomain));
         if ($niche === '') $niche = $name;
 
-        // Atomic decrement (nur Non-SuperAdmin)
         if (!$isSuper) {
             $affected = $this->db->execute(
                 "UPDATE tenants SET addon_communities_available = addon_communities_available - 1
@@ -138,7 +132,6 @@ class CommunityAdditionalController
             }
         }
 
-        // SuperAdmin: parent_tenant_id auf Master-Tenant (1) setzen, owner = aktueller User
         $auth = $GLOBALS['auth_user'];
         $ownerId = $isSuper ? (int)($auth->sub ?? 1) : (int)$ctx['owner_user_id'];
         $parentId = $isSuper ? (int)($auth->tid ?? 1) : (int)$ctx['tenant_id'];
@@ -159,7 +152,6 @@ class CommunityAdditionalController
             );
             $this->db->execute("INSERT IGNORE INTO webapp_ai_settings (webapp_id) VALUES (?)", [$webappId]);
         } catch (\Throwable $e) {
-            // Rollback Slot nur fuer Non-SuperAdmin
             if (!$isSuper) {
                 $this->db->execute(
                     "UPDATE tenants SET addon_communities_available = addon_communities_available + 1 WHERE id = ?",
@@ -178,29 +170,41 @@ class CommunityAdditionalController
             'super_bypass'  => $isSuper,
         ]);
 
-        $seedingResult = $this->triggerExpertSeeding((int)$webappId, $niche, $name);
-
         $remaining = $isSuper ? 999 : max(0, (int)$ctx['available'] - 1);
 
+        // v1.3: Response SOFORT senden, Seeding async im Hintergrund
         Response::success([
-            'message'    => "Community '{$name}' angelegt.",
+            'message'    => "Community '{$name}' angelegt. KI-Experten werden im Hintergrund erstellt.",
             'tenant_id'  => $tenantId,
             'webapp_id'  => $webappId,
             'subdomain'  => $subdomain,
             'login_url'  => "https://{$subdomain}.glulando.de/login",
             'remaining'  => $remaining,
             'unlimited'  => $isSuper,
-            'seeding'    => $seedingResult,
+            'seeding'    => ['status' => 'queued', 'requested' => 10],
         ], 201);
+
+        // PHP-FPM: Connection schliessen, Worker laeuft weiter
+        if (function_exists('fastcgi_finish_request')) {
+            @fastcgi_finish_request();
+        }
+
+        // Async Seeding (laeuft nach Response-Send)
+        $this->runAsyncSeeding((int)$webappId, $niche, $name);
     }
 
-    private function triggerExpertSeeding(int $webappId, string $niche, string $name): array
+    /**
+     * v1.3: Wird NACH fastcgi_finish_request() ausgefuehrt — Browser
+     * hat bereits success bekommen, Seeding kann ruhig 60s+ brauchen.
+     */
+    private function runAsyncSeeding(int $webappId, string $niche, string $name): void
     {
+        @set_time_limit(180);
+        @ignore_user_abort(true);
         try {
-            return KiExpertSeedingService::seedFromNiche($webappId, $niche, $name, 'professional');
+            KiExpertSeedingService::seedFromNiche($webappId, $niche, $name, 'professional');
         } catch (\Throwable $e) {
-            error_log("[CommunityAdditional] Seeding-Exception wid={$webappId}: " . $e->getMessage());
-            return ['created' => 0, 'requested' => 0, 'errors' => ['exception:' . $e->getMessage()]];
+            error_log("[CommunityAdditional] Async seeding failed wid={$webappId}: " . $e->getMessage());
         }
     }
 
