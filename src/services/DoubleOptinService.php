@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando.de — Double Opt-in Service v1.1
+ * glulando.de — Double Opt-in Service v1.2
+ * v1.2 05.05.2026: sendWelcome()-Aufruf ENTFERNT (Lite-Cleanup).
+ *       Begruessung erfolgt jetzt ausschliesslich ueber den Welcome-Post
+ *       des KI-Coaches im Community-Feed (siehe LITE_PLAN §8).
+ *       Die alte "Du hast 10 Credits"-Mail nach Email-Verifikation
+ *       entfaellt — kein Credits-Modell mehr in Lite.
  * v1.1: FIX audit_log column: user_id → admin_user_id
  * v1.0: Initial — Email-Bestaetigungs-Flow fuer Member-Registrierungen
  */
@@ -138,8 +143,9 @@ class DoubleOptinService
         // v1.1: FIX column name admin_user_id
         $this->db->insert("INSERT INTO audit_log (admin_user_id, action, entity_type, entity_id, ip_address, created_at) VALUES (?, 'email_verified', 'user', ?, ?, NOW())", [$user->id, $user->id, $ip]);
 
+        // v1.2: sendWelcome() entfernt — keine "10 Credits"-Mail mehr.
+        //       Begruessung erfolgt durch Welcome-Post des KI-Coaches im Feed.
         $name = $user->first_name ?: ($user->name ?: 'Nutzer');
-        try { $this->mail->sendWelcome($user->email, $name, 10, $webappId ?: null); } catch (\Throwable $e) { error_log("[DoubleOptin] Welcome mail failed u#{$user->id}: " . $e->getMessage()); }
         try { (new AutoresponderService())->subscribe($webappId, $user->email, $name); } catch (\Throwable $e) { error_log("[DoubleOptin] Autoresponder failed u#{$user->id}: " . $e->getMessage()); }
 
         return $user;
