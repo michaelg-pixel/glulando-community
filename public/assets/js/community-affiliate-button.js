@@ -1,15 +1,12 @@
 /**
- * community-affiliate-button.js v1.1 (LITE Phase 3.4)
- * v1.1: Umbau auf Bulk-Meta-Endpoint /api/v1/community/affiliate-feed-meta.
- *       Liefert Map post_id/comment_id → Affiliate-Daten.
- *       Renderer matched per data-post-id / data-comment-id.
- *       KEIN Eingriff in PostController/CommentController noetig.
- * v1.0: Erste Version, las metadata aus DOM (lief ins Leere).
- *
- * Pattern wie community-countdown-post.js:
- * - MutationObserver fuer dynamisch geladene Posts
- * - Idempotent (data-aff-injected) — kein doppeltes Rendering
- * - Mobile-first, Dark-Mode-kompatibel via CSS-Vars im Inline-Style
+ * community-affiliate-button.js v1.2 (Compliance Update)
+ * v1.2: + UWG §5a Werbe-Kennzeichnung
+ *       - Header: "Anzeige · Affiliate" statt "Empfehlung"
+ *       - Provisionshinweis als Footer im Button (Pflichtangabe)
+ *       - rel="sponsored noopener nofollow" (vorhanden)
+ *       Schliesst Abmahnrisiko Schleichwerbung.
+ * v1.1: Bulk-Meta-Endpoint /api/v1/community/affiliate-feed-meta.
+ * v1.0: Erste Version.
  */
 (function(){
 'use strict';
@@ -46,21 +43,31 @@ function buildButton(productData, ctx) {
         ? '<img src="' + escAttr(productData.image_url) + '" alt="" style="width:48px;height:48px;border-radius:8px;object-fit:cover;flex-shrink:0;background:rgba(255,255,255,.15)">'
         : '<div style="width:48px;height:48px;border-radius:8px;background:rgba(255,255,255,.15);display:flex;align-items:center;justify-content:center;font-size:22px;flex-shrink:0">\uD83D\uDED2</div>';
 
+    // v1.2: UWG §5a Werbe-Label statt "Empfehlung"
+    var adLabel = '\uD83D\uDCE2 Anzeige \u00B7 Affiliate';
+    // v1.2: Pflicht-Disclosure (Provisionshinweis)
+    var disclosure = 'Provisionslink \u2014 bei Kauf erhalten Coach und Plattform eine Verg\u00FCtung. Kein Aufpreis f\u00FCr dich.';
+
     var box = document.createElement('div');
     box.className = 'community-aff-btn';
-    box.style.cssText = 'margin:10px 12px 6px;padding:14px 16px;background:linear-gradient(135deg,#10b981,#059669);border-radius:14px;display:flex;align-items:center;gap:12px;box-shadow:0 4px 14px rgba(16,185,129,.25);color:#fff';
+    box.setAttribute('data-ad', '1');
+    box.style.cssText = 'margin:10px 12px 6px;padding:14px 16px 10px;background:linear-gradient(135deg,#10b981,#059669);border-radius:14px;color:#fff;box-shadow:0 4px 14px rgba(16,185,129,.25)';
     box.innerHTML =
-        img +
-        '<div style="flex:1;min-width:0">' +
-            '<div style="font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.5px;opacity:.85;margin-bottom:2px">\uD83D\uDC8E Empfehlung</div>' +
-            '<div style="font-weight:700;font-size:14px;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + escHtml(productData.name) + '</div>' +
-            (priceTxt ? '<div style="font-size:12px;opacity:.85;margin-top:2px">' + priceTxt + '</div>' : '') +
+        '<div style="display:flex;align-items:center;gap:12px">' +
+            img +
+            '<div style="flex:1;min-width:0">' +
+                '<div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.6px;opacity:.95;margin-bottom:3px;background:rgba(0,0,0,.18);display:inline-block;padding:2px 7px;border-radius:4px">' + adLabel + '</div>' +
+                '<div style="font-weight:700;font-size:14px;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + escHtml(productData.name) + '</div>' +
+                (priceTxt ? '<div style="font-size:12px;opacity:.85;margin-top:2px">' + priceTxt + '</div>' : '') +
+            '</div>' +
+            '<a href="' + escAttr(href) + '" target="_blank" rel="sponsored noopener nofollow" ' +
+               'style="background:#fff;color:#059669;padding:10px 16px;border-radius:10px;text-decoration:none;font-weight:700;font-size:13px;white-space:nowrap;flex-shrink:0;box-shadow:0 2px 6px rgba(0,0,0,.1);transition:transform .15s" ' +
+               'onmouseover="this.style.transform=\'scale(1.05)\'" onmouseout="this.style.transform=\'scale(1)\'">' +
+               escHtml(btnLabel) + ' \u2192' +
+            '</a>' +
         '</div>' +
-        '<a href="' + escAttr(href) + '" target="_blank" rel="noopener sponsored" ' +
-           'style="background:#fff;color:#059669;padding:10px 16px;border-radius:10px;text-decoration:none;font-weight:700;font-size:13px;white-space:nowrap;flex-shrink:0;box-shadow:0 2px 6px rgba(0,0,0,.1);transition:transform .15s" ' +
-           'onmouseover="this.style.transform=\'scale(1.05)\'" onmouseout="this.style.transform=\'scale(1)\'">' +
-           escHtml(btnLabel) + ' \u2192' +
-        '</a>';
+        // v1.2: Pflicht-Disclosure-Footer
+        '<div style="font-size:10.5px;line-height:1.4;opacity:.85;margin-top:8px;padding-top:8px;border-top:1px solid rgba(255,255,255,.18)">\u2139\uFE0F ' + escHtml(disclosure) + '</div>';
     return box;
 }
 
@@ -93,9 +100,8 @@ function injectIntoPosts() {
             source: 'context_reply',
             commentId: cid
         });
-        // Bei Comments etwas kompakter
         btn.style.margin = '8px 0 4px';
-        btn.style.padding = '10px 12px';
+        btn.style.padding = '10px 12px 8px';
         el.appendChild(btn);
     });
 }
