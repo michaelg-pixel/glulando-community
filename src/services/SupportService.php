@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — Support Service v2.9
+ * glulando.de — Support Service v3.0
+ * v3.0: callAiProvider() mit Auto-Fallback. Wenn der eingestellte Provider keinen Key hat,
+ *       wird automatisch ein anderer Provider mit Key probiert (anthropic -> openai -> gemini).
+ *       Verhindert "KI-Support nicht konfiguriert"-Fehler bei Tenants die nur einen
+ *       Provider hinterlegt haben (z.B. nur OpenAI) aber als Default 'gemini' im Code steht.
  * v2.9: FIX Push-Link — Frontend-Route ist /admin/support (kein /tickets/{id}!).
  *       Push-Link jetzt /admin/support?ticket={id}. Email-Link zur korrekten
  *       Tenant-Subdomain (vorher hart auf glulando.de = falsche Domain).
@@ -22,6 +26,17 @@ use Glulando\Services\MailService;
 
 class SupportService
 {
+    /** v3.0: Reihenfolge der Provider beim Auto-Fallback. */
+    private const PROVIDER_FALLBACK_ORDER = ['anthropic', 'openai', 'gemini'];
+
+    /** v3.0: Provider -> Slug-Mapping fuer IntegrationKeyHelper. */
+    private const PROVIDER_KEY_SLUG = [
+        'claude'    => 'anthropic',
+        'anthropic' => 'anthropic',
+        'openai'    => 'openai',
+        'gemini'    => 'gemini',
+    ];
+
     private Database $db;
 
     public function __construct()
@@ -300,16 +315,37 @@ class SupportService
         return null;
     }
 
+    /**
+     * v3.0: Auto-Fallback. Wenn der gewuenschte Provider keinen Key hat, probier andere durch.
+     * Verhindert "KI-Support nicht konfiguriert"-Fehler wenn IRGENDEIN Provider verfuegbar ist.
+     */
     private function callAiProvider(string $provider, string $sp, array $messages, int $webappId): string
     {
-        switch ($provider) {
-            case 'openai':
-                return $this->callOpenAi(IntegrationKeyHelper::getKeySafe('openai', $webappId), $sp, $messages);
-            case 'claude':
-                return $this->callClaude(IntegrationKeyHelper::getKeySafe('anthropic', $webappId), $sp, $messages);
-            default:
-                return $this->callGemini(IntegrationKeyHelper::getKeySafe('gemini', $webappId), $sp, $messages);
+        $primary = $provider;
+        $tried = [];
+        $order = [$primary];
+        foreach (self::PROVIDER_FALLBACK_ORDER as $fb) {
+            if (!in_array($fb, $order, true)) $order[] = $fb;
         }
+
+        foreach ($order as $p) {
+            $slug = self::PROVIDER_KEY_SLUG[$p] ?? $p;
+            $key = IntegrationKeyHelper::getKeySafe($slug, $webappId);
+            if (empty($key)) { $tried[] = $p; continue; }
+
+            if ($p !== $primary) {
+                error_log("[SupportService] Primary '{$primary}' ohne Key, Fallback auf '{$p}' fuer wid={$webappId}");
+            }
+            switch ($p) {
+                case 'openai':                    return $this->callOpenAi($key, $sp, $messages);
+                case 'claude':
+                case 'anthropic':                 return $this->callClaude($key, $sp, $messages);
+                case 'gemini': default:           return $this->callGemini($key, $sp, $messages);
+            }
+        }
+
+        error_log("[SupportService] Kein AI-Provider verfuegbar fuer wid={$webappId}. Versuchte: " . implode(',', $tried));
+        return 'KI-Support nicht konfiguriert. Bitte wende dich an den Admin.';
     }
 
     private function callGemini(?string $apiKey, string $sp, array $messages): string
