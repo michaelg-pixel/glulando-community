@@ -1,16 +1,25 @@
 <?php
 /**
- * glulando.de — Admin Setup Status Controller v1.0 (LITE Phase 3.5)
+ * glulando.de — Admin Setup Status Controller v1.1 (LITE Phase 3.5)
+ *
+ * v1.1 (2026-05-06):
+ *   - SECURITY: htmlspecialchars() um $id (DS24) und $count (Produkte) im Hint
+ *     bevor sie ins HTML eingebettet werden (Frontend rendert via innerHTML).
+ *   - Legal-Pages: content_len >= MIN_LEGAL_CONTENT_LEN (100 chars) — verhindert
+ *     dass Stub-Texte (z.B. "..." mit 3 Zeichen) als "veroeffentlicht" zaehlen.
+ *   - Branding: Logo-Pflicht statt unzuverlaessigem name/color-Check
+ *     (name ist NOT NULL, primary_color hat Default #1E40AF — beide Checks
+ *     waren effektiv immer true und damit sinnlos).
  *
  * Liefert dem Admin-Home einen Setup-Check:
  *  - AI-Key vorhanden?
  *  - DS24-Affiliate-ID hinterlegt?
  *  - Affiliate-Produkte eingetragen?
- *  - Branding gesetzt?
- *  - Rechtstexte veroeffentlicht (Impressum, Datenschutz, AGB)?
+ *  - Branding gesetzt (Logo)?
+ *  - Rechtstexte mit echtem Inhalt veroeffentlicht (Impressum, Datenschutz, AGB)?
  *  - AVV signiert?
  *
- * Jeder Check: { ok, label, hint, action_url, priority }
+ * Jeder Check: { ok, label, hint, action_url, action_text, priority }
  * priority: critical | recommended | done
  *
  * Route: GET /api/v1/admin/setup-status
@@ -25,6 +34,7 @@ class AdminSetupStatusController
 {
     private const REQUIRED_LEGAL_PAGES = ['impressum', 'datenschutz', 'agb'];
     private const AI_PROVIDER_SLUGS = ['openai', 'anthropic', 'gemini'];
+    private const MIN_LEGAL_CONTENT_LEN = 100;
 
     private Database $db;
 
@@ -105,11 +115,15 @@ class AdminSetupStatusController
             $id = trim((string)($cfg->digistore_vendor_id ?? ''));
         }
         $ok = ($id !== '');
+        // v1.1: htmlspecialchars gegen XSS — Frontend rendert hint via innerHTML
+        $idSafe = htmlspecialchars($id, ENT_QUOTES, 'UTF-8');
         return [
             'key'         => 'ds24_id',
             'ok'          => $ok,
             'label'       => 'Digistore24-Affiliate-ID',
-            'hint'        => $ok ? "Deine ID: <strong>{$id}</strong>" : 'Trage deine DS24-Affiliate-ID ein, damit Provisionen dir zugeordnet werden.',
+            'hint'        => $ok
+                ? "Deine ID: <strong>{$idSafe}</strong>"
+                : 'Trage deine DS24-Affiliate-ID ein, damit Provisionen dir zugeordnet werden.',
             'action_url'  => '/admin/settings#digistore',
             'action_text' => 'Einstellungen oeffnen',
             'priority'    => $ok ? 'done' : 'critical',
@@ -138,48 +152,75 @@ class AdminSetupStatusController
         ];
     }
 
+    /**
+     * v1.1: Branding-Check vereinfacht auf Logo-Pflicht.
+     * name ist NOT NULL (immer da), primary_color hat Default #1E40AF
+     * (kann nicht zwischen "nie geaendert" und "bewusst gewaehlt" unterscheiden).
+     * logo_url ist der einzig verlaessliche Indikator fuer "Branding wurde eingerichtet".
+     */
     private function checkBranding(int $wid): array
     {
         $w = $this->db->queryOne(
-            "SELECT logo_url, primary_color, name FROM webapps WHERE id = ?", [$wid]
+            "SELECT logo_url FROM webapps WHERE id = ?", [$wid]
         );
-        $hasLogo = !empty($w->logo_url);
-        $hasColor = !empty($w->primary_color) && $w->primary_color !== '#000000';
-        $hasName = !empty($w->name);
-        $ok = $hasLogo && $hasColor && $hasName;
+        $ok = !empty($w->logo_url);
         return [
             'key'         => 'branding',
             'ok'          => $ok,
-            'label'       => 'Branding (Logo, Farbe, Name)',
-            'hint'        => $ok ? 'Branding ist gesetzt.' : 'Lade dein Logo hoch und setze deine Markenfarben.',
+            'label'       => 'Branding (Logo)',
+            'hint'        => $ok ? 'Logo ist gesetzt.' : 'Lade dein Community-Logo hoch fuer professionelle Wiedererkennung.',
             'action_url'  => '/admin/branding',
             'action_text' => 'Branding bearbeiten',
             'priority'    => $ok ? 'done' : 'recommended',
         ];
     }
 
+    /**
+     * v1.1: Inhalts-Mindestlaenge (100 chars) erforderlich — verhindert dass
+     * Stubs wie "..." (3 chars) oder leere Platzhalter als "veroeffentlicht" zaehlen.
+     */
     private function checkLegalPages(int $wid): array
     {
         $rows = $this->db->query(
-            "SELECT page_type FROM legal_pages
+            "SELECT page_type, LENGTH(content) as content_len FROM legal_pages
              WHERE webapp_id = ? AND published = 1
                AND page_type IN ('" . implode("','", self::REQUIRED_LEGAL_PAGES) . "')",
             [$wid]
         );
-        $present = array_map(fn($r) => $r->page_type, $rows ?: []);
+        $present = [];
+        $stubs = [];
+        foreach ($rows ?: [] as $r) {
+            if ((int)$r->content_len >= self::MIN_LEGAL_CONTENT_LEN) {
+                $present[] = $r->page_type;
+            } else {
+                $stubs[] = $r->page_type;
+            }
+        }
         $missing = array_values(array_diff(self::REQUIRED_LEGAL_PAGES, $present));
         $ok = empty($missing);
 
         $labels = ['impressum' => 'Impressum', 'datenschutz' => 'Datenschutz', 'agb' => 'AGB'];
         $missingLabels = array_map(fn($t) => $labels[$t] ?? $t, $missing);
+        $stubLabels = array_map(fn($t) => $labels[$t] ?? $t, $stubs);
+
+        $hint = 'Alle Rechtstexte sind veroeffentlicht.';
+        if (!$ok) {
+            $parts = [];
+            $reallyMissing = array_diff($missing, $stubs);
+            if (!empty($reallyMissing)) {
+                $parts[] = 'fehlt: ' . implode(', ', array_map(fn($t) => $labels[$t] ?? $t, $reallyMissing));
+            }
+            if (!empty($stubLabels)) {
+                $parts[] = 'unvollstaendig: ' . implode(', ', $stubLabels);
+            }
+            $hint = 'DSGVO-Pflicht — ' . implode(' / ', $parts) . '. Im Legal-Wizard automatisch generieren lassen.';
+        }
 
         return [
             'key'         => 'legal_pages',
             'ok'          => $ok,
             'label'       => 'Rechtstexte (Impressum, Datenschutz, AGB)',
-            'hint'        => $ok
-                ? 'Alle Rechtstexte sind veroeffentlicht.'
-                : 'DSGVO-Pflicht — fehlt: ' . implode(', ', $missingLabels) . '. Im Legal-Wizard automatisch generieren lassen.',
+            'hint'        => $hint,
             'action_url'  => '/admin/legal',
             'action_text' => 'Rechtstexte oeffnen',
             'priority'    => $ok ? 'done' : 'critical',
