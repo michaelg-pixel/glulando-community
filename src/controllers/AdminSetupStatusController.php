@@ -1,15 +1,17 @@
 <?php
 /**
- * glulando.de — Admin Setup Status Controller v1.1 (LITE Phase 3.5)
+ * glulando.de — Admin Setup Status Controller v1.2 (LITE Phase 3.5)
+ *
+ * v1.2 (2026-05-06):
+ *   - FIX: Umlaute korrekt mit \u{XXXX} Escapes (double-quoted Strings).
+ *     Vorher "koennen/oeffnen/unvollstaendig" als ASCII-Ersatz, jetzt
+ *     "k\u{00F6}nnen / \u{00F6}ffnen / unvollst\u{00E4}ndig" → rendert als
+ *     korrekte UTF-8 Umlaute.
  *
  * v1.1 (2026-05-06):
- *   - SECURITY: htmlspecialchars() um $id (DS24) und $count (Produkte) im Hint
- *     bevor sie ins HTML eingebettet werden (Frontend rendert via innerHTML).
- *   - Legal-Pages: content_len >= MIN_LEGAL_CONTENT_LEN (100 chars) — verhindert
- *     dass Stub-Texte (z.B. "..." mit 3 Zeichen) als "veroeffentlicht" zaehlen.
- *   - Branding: Logo-Pflicht statt unzuverlaessigem name/color-Check
- *     (name ist NOT NULL, primary_color hat Default #1E40AF — beide Checks
- *     waren effektiv immer true und damit sinnlos).
+ *   - SECURITY: htmlspecialchars() um $id (DS24) und $count (Produkte).
+ *   - Legal-Pages: content_len >= MIN_LEGAL_CONTENT_LEN (100 chars).
+ *   - Branding: Logo-Pflicht statt unzuverlaessigem name/color-Check.
  *
  * Liefert dem Admin-Home einen Setup-Check:
  *  - AI-Key vorhanden?
@@ -95,9 +97,9 @@ class AdminSetupStatusController
             'key'         => 'ai_key',
             'ok'          => $ok,
             'label'       => 'KI-Key hinterlegt',
-            'hint'        => $ok ? 'Mindestens ein AI-Provider ist aktiv.' : 'Hinterlege deinen Claude/OpenAI/Gemini-Key, damit KI-Experten antworten koennen.',
+            'hint'        => $ok ? 'Mindestens ein AI-Provider ist aktiv.' : "Hinterlege deinen Claude/OpenAI/Gemini-Key, damit KI-Experten antworten k\u{00F6}nnen.",
             'action_url'  => '/admin/integrations',
-            'action_text' => 'Integrationen oeffnen',
+            'action_text' => "Integrationen \u{00F6}ffnen",
             'priority'    => $ok ? 'done' : 'recommended',
         ];
     }
@@ -115,7 +117,6 @@ class AdminSetupStatusController
             $id = trim((string)($cfg->digistore_vendor_id ?? ''));
         }
         $ok = ($id !== '');
-        // v1.1: htmlspecialchars gegen XSS — Frontend rendert hint via innerHTML
         $idSafe = htmlspecialchars($id, ENT_QUOTES, 'UTF-8');
         return [
             'key'         => 'ds24_id',
@@ -125,7 +126,7 @@ class AdminSetupStatusController
                 ? "Deine ID: <strong>{$idSafe}</strong>"
                 : 'Trage deine DS24-Affiliate-ID ein, damit Provisionen dir zugeordnet werden.',
             'action_url'  => '/admin/settings#digistore',
-            'action_text' => 'Einstellungen oeffnen',
+            'action_text' => "Einstellungen \u{00F6}ffnen",
             'priority'    => $ok ? 'done' : 'critical',
         ];
     }
@@ -144,20 +145,14 @@ class AdminSetupStatusController
             'ok'          => $ok,
             'label'       => 'Affiliate-Produkte',
             'hint'        => $ok
-                ? "{$count} aktive Produkte. KI-Experten koennen sie empfehlen."
-                : 'Trage deine DS24-Promolinks ein, damit KI-Experten passende Empfehlungen geben koennen.',
+                ? "{$count} aktive Produkte. KI-Experten k\u{00F6}nnen sie empfehlen."
+                : "Trage deine DS24-Promolinks ein, damit KI-Experten passende Empfehlungen geben k\u{00F6}nnen.",
             'action_url'  => '/admin/affiliate-products',
-            'action_text' => 'Produkte hinzufuegen',
+            'action_text' => "Produkte hinzuf\u{00FC}gen",
             'priority'    => $ok ? 'done' : 'recommended',
         ];
     }
 
-    /**
-     * v1.1: Branding-Check vereinfacht auf Logo-Pflicht.
-     * name ist NOT NULL (immer da), primary_color hat Default #1E40AF
-     * (kann nicht zwischen "nie geaendert" und "bewusst gewaehlt" unterscheiden).
-     * logo_url ist der einzig verlaessliche Indikator fuer "Branding wurde eingerichtet".
-     */
     private function checkBranding(int $wid): array
     {
         $w = $this->db->queryOne(
@@ -168,17 +163,13 @@ class AdminSetupStatusController
             'key'         => 'branding',
             'ok'          => $ok,
             'label'       => 'Branding (Logo)',
-            'hint'        => $ok ? 'Logo ist gesetzt.' : 'Lade dein Community-Logo hoch fuer professionelle Wiedererkennung.',
+            'hint'        => $ok ? 'Logo ist gesetzt.' : "Lade dein Community-Logo hoch f\u{00FC}r professionelle Wiedererkennung.",
             'action_url'  => '/admin/branding',
             'action_text' => 'Branding bearbeiten',
             'priority'    => $ok ? 'done' : 'recommended',
         ];
     }
 
-    /**
-     * v1.1: Inhalts-Mindestlaenge (100 chars) erforderlich — verhindert dass
-     * Stubs wie "..." (3 chars) oder leere Platzhalter als "veroeffentlicht" zaehlen.
-     */
     private function checkLegalPages(int $wid): array
     {
         $rows = $this->db->query(
@@ -200,10 +191,9 @@ class AdminSetupStatusController
         $ok = empty($missing);
 
         $labels = ['impressum' => 'Impressum', 'datenschutz' => 'Datenschutz', 'agb' => 'AGB'];
-        $missingLabels = array_map(fn($t) => $labels[$t] ?? $t, $missing);
         $stubLabels = array_map(fn($t) => $labels[$t] ?? $t, $stubs);
 
-        $hint = 'Alle Rechtstexte sind veroeffentlicht.';
+        $hint = "Alle Rechtstexte sind ver\u{00F6}ffentlicht.";
         if (!$ok) {
             $parts = [];
             $reallyMissing = array_diff($missing, $stubs);
@@ -211,9 +201,9 @@ class AdminSetupStatusController
                 $parts[] = 'fehlt: ' . implode(', ', array_map(fn($t) => $labels[$t] ?? $t, $reallyMissing));
             }
             if (!empty($stubLabels)) {
-                $parts[] = 'unvollstaendig: ' . implode(', ', $stubLabels);
+                $parts[] = "unvollst\u{00E4}ndig: " . implode(', ', $stubLabels);
             }
-            $hint = 'DSGVO-Pflicht — ' . implode(' / ', $parts) . '. Im Legal-Wizard automatisch generieren lassen.';
+            $hint = "DSGVO-Pflicht \u{2014} " . implode(' / ', $parts) . '. Im Legal-Wizard automatisch generieren lassen.';
         }
 
         return [
@@ -222,7 +212,7 @@ class AdminSetupStatusController
             'label'       => 'Rechtstexte (Impressum, Datenschutz, AGB)',
             'hint'        => $hint,
             'action_url'  => '/admin/legal',
-            'action_text' => 'Rechtstexte oeffnen',
+            'action_text' => "Rechtstexte \u{00F6}ffnen",
             'priority'    => $ok ? 'done' : 'critical',
         ];
     }
@@ -241,7 +231,7 @@ class AdminSetupStatusController
             'label'       => 'AVV-Vertrag (Auftragsverarbeitung)',
             'hint'        => $ok
                 ? 'AVV ist akzeptiert (DSGVO-Audit-Trail vorhanden).'
-                : 'Pflicht nach Art. 28 DSGVO — bitte den AVV-Vertrag akzeptieren.',
+                : "Pflicht nach Art. 28 DSGVO \u{2014} bitte den AVV-Vertrag akzeptieren.",
             'action_url'  => '/admin/legal',
             'action_text' => 'AVV akzeptieren',
             'priority'    => $ok ? 'done' : 'critical',
