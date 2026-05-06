@@ -15,39 +15,39 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/assets/css/app.css?v=20260413-v168" onload="document.documentElement.style.opacity='1'">
-    <link rel="stylesheet" href="/assets/css/member.css?v=20260413-v168">
-    <link rel="stylesheet" href="/assets/css/course-wizard.css?v=20260413-v168">
-    <link rel="stylesheet" href="/assets/css/member-enhancements.css?v=20260413-v168">
-    <link rel="stylesheet" href="/assets/css/member-action-cards.css?v=20260413-v168">
-    <link rel="stylesheet" href="/assets/css/admin-members-responsive.css?v=20260413-v168">
-    <link rel="stylesheet" href="/assets/css/admin-members-modal-dark.css?v=20260413-v168">
-    <link rel="stylesheet" href="/assets/css/admin-integrations-mobile.css?v=20260413-v168">
-    <link rel="stylesheet" href="/assets/css/admin-courses-mobile.css?v=20260421-v001">
-    <link rel="stylesheet" href="/assets/css/admin-help-center.css?v=20260413-v168">
-    <link rel="stylesheet" href="/assets/css/bubble-agent.css?v=20260413-v168">
-    <link rel="stylesheet" href="/assets/css/bubble-panel-light.css?v=20260413-v168">
-    <link rel="stylesheet" href="/assets/css/bubble-widgets.css?v=20260413-v168">
-    <link rel="stylesheet" href="/assets/css/chat-v3-ui.css?v=20260413-v168">
-    <link rel="stylesheet" href="/assets/css/sidebar-autopin.css?v=20260413-v168">
-    <link rel="stylesheet" href="/assets/css/mobile-bottom-fix.css?v=20260413-v168">
-    <link rel="stylesheet" href="/assets/css/mobile-responsive-patch.css?v=20260413-v168">
-    <link rel="stylesheet" href="/assets/css/admin-home-communities.css?v=20260413-v168">
-    <link rel="stylesheet" href="/assets/css/member-dashboard-mobile.css?v=20260413-v168">
-    <link rel="stylesheet" href="/assets/css/branding-contrast.css?v=20260413-v168">
-    <link rel="stylesheet" href="/assets/css/member-rewards.css?v=20260413-v168">
-    <link rel="stylesheet" href="/assets/css/course-reward-lock.css?v=20260413-v168">
-    <link rel="stylesheet" href="/assets/css/group-coaching.css?v=20260413-v168">
-    <link rel="stylesheet" href="/assets/css/niche-finder.css?v=20260413-v168">
-    <link rel="stylesheet" href="/assets/css/course-production.css?v=20260413-v168">
-    <link rel="stylesheet" href="/assets/css/sales-cta-button.css?v=20260413-v168">
-    <link rel="stylesheet" href="/assets/css/member-wa-chat.css?v=20260413-v168">
-    <link rel="stylesheet" href="/assets/css/member-wa-desktop.css?v=20260413-v168">
-    <link rel="stylesheet" href="/assets/css/member-wa-mobile.css?v=20260413-v168">
-    <link rel="stylesheet" href="/assets/css/member-engage.css?v=20260413-v168">
-    <link rel="stylesheet" href="/assets/css/lp-builder.css?v=20260413-v168">
-    <link rel="stylesheet" href="/assets/css/webinar-landing.css?v=20260413-v168">
-    <link rel="stylesheet" href="/assets/css/content-insights.css?v=20260413-v168">
+    <link rel="stylesheet" href="/assets/css/app.css?v=20260506-v169" onload="document.documentElement.style.opacity='1'">
+    <link rel="stylesheet" href="/assets/css/member.css?v=20260506-v169">
+    <link rel="stylesheet" href="/assets/css/course-wizard.css?v=20260506-v169">
+    <link rel="stylesheet" href="/assets/css/member-enhancements.css?v=20260506-v169">
+    <link rel="stylesheet" href="/assets/css/member-action-cards.css?v=20260506-v169">
+    <link rel="stylesheet" href="/assets/css/admin-members-responsive.css?v=20260506-v169">
+    <link rel="stylesheet" href="/assets/css/admin-members-modal-dark.css?v=20260506-v169">
+    <link rel="stylesheet" href="/assets/css/admin-integrations-mobile.css?v=20260506-v169">
+    <link rel="stylesheet" href="/assets/css/admin-courses-mobile.css?v=20260506-v169">
+    <link rel="stylesheet" href="/assets/css/admin-help-center.css?v=20260506-v169">
+    <link rel="stylesheet" href="/assets/css/bubble-agent.css?v=20260506-v169">
+    <link rel="stylesheet" href="/assets/css/bubble-panel-light.css?v=20260506-v169">
+    <link rel="stylesheet" href="/assets/css/bubble-widgets.css?v=20260506-v169">
+    <link rel="stylesheet" href="/assets/css/chat-v3-ui.css?v=20260506-v169">
+    <link rel="stylesheet" href="/assets/css/sidebar-autopin.css?v=20260506-v169">
+    <link rel="stylesheet" href="/assets/css/mobile-bottom-fix.css?v=20260506-v169">
+    <link rel="stylesheet" href="/assets/css/mobile-responsive-patch.css?v=20260506-v169">
+    <link rel="stylesheet" href="/assets/css/admin-home-communities.css?v=20260506-v169">
+    <link rel="stylesheet" href="/assets/css/member-dashboard-mobile.css?v=20260506-v169">
+    <link rel="stylesheet" href="/assets/css/branding-contrast.css?v=20260506-v169">
+    <link rel="stylesheet" href="/assets/css/member-rewards.css?v=20260506-v169">
+    <link rel="stylesheet" href="/assets/css/course-reward-lock.css?v=20260506-v169">
+    <link rel="stylesheet" href="/assets/css/group-coaching.css?v=20260506-v169">
+    <link rel="stylesheet" href="/assets/css/niche-finder.css?v=20260506-v169">
+    <link rel="stylesheet" href="/assets/css/course-production.css?v=20260506-v169">
+    <link rel="stylesheet" href="/assets/css/sales-cta-button.css?v=20260506-v169">
+    <link rel="stylesheet" href="/assets/css/member-wa-chat.css?v=20260506-v169">
+    <link rel="stylesheet" href="/assets/css/member-wa-desktop.css?v=20260506-v169">
+    <link rel="stylesheet" href="/assets/css/member-wa-mobile.css?v=20260506-v169">
+    <link rel="stylesheet" href="/assets/css/member-engage.css?v=20260506-v169">
+    <link rel="stylesheet" href="/assets/css/lp-builder.css?v=20260506-v169">
+    <link rel="stylesheet" href="/assets/css/webinar-landing.css?v=20260506-v169">
+    <link rel="stylesheet" href="/assets/css/content-insights.css?v=20260506-v169">
     <style>
         html { opacity: 0; transition: opacity 0.12s ease; }
         *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
@@ -93,11 +93,12 @@
     })();
     </script>
     <script>
-    // Cache-Reset v8 (21.04.2026): HARTER Reset — caches + SW-unregister + forced reload
-    // Bump auf v8 um Browser zum Reload zu zwingen (scripts.json war gecached).
-    // Jeder Browser triggert diesen Block genau EINMAL beim Bump von gl_cache_v.
+    // Cache-Reset v9 (06.05.2026): Mobile-Drawer-Fix (Swipe-Drawer entfernt)
+    //   + Tutorial-Banner-Mobile-Margins.
+    // Bump auf v9 -> einmaliger Hard-Reload, damit alte CSS/JS aus dem
+    // ServiceWorker-Cache verschwinden.
     (function(){
-        var CV = 'gl-v8';
+        var CV = 'gl-v9';
         if (localStorage.getItem('gl_cache_v') === CV) return;
 
         localStorage.setItem('gl_cache_v', CV);
