@@ -1,19 +1,18 @@
 <?php
-// v3.1: Vorname raus. Mail 2 ohne Prompt-Versprechen. Mail 5 korrigiert (KI-Auto-Post,
-//        Support, Verkaufsagent, Scarcity). Funnel-Links (/v/N?aff=ID) f\u00fcr Mails,
-//        Promolink direkt nur f\u00fcr Quick-Share/Pitch. Umlaute \u00fcberall korrekt.
-// v3.0: Sofort-Generator + Video-Serie + HAPS-Akkordeon.
+// v3.2: Mails neu f\u00fcr Zielgruppe "Online-Geld-verdienen-Einsteiger" (kein Coach,
+//        kein Experte, keine Liste). Hooks: kein eigenes Wissen, kein eigenes Produkt,
+//        kein technisches Setup. Skeptizismus offen aufgreifen.
+// v3.1: Vorname raus, Funnel-Links, Mail 2 ohne Prompt-Versprechen.
 $magnodesignMode        = $magnodesignMode        ?? false;
 $magnodesignDs24Link    = $magnodesignDs24Link    ?? '#';
 $magnodesignPartnerName = $magnodesignPartnerName ?? 'Dein Partner';
 
-// Video-Serie (Funnel-Pages auf glulando.de/v/N)
 $videos = [
-  ['n'=>1,'t'=>'Hook &amp; Vision: KI-Community in 60 Sekunden'],
-  ['n'=>2,'t'=>'Wie 90% der Community-Arbeit autonom l&auml;uft'],
-  ['n'=>3,'t'=>'Live-Walkthrough: Setup von 0 auf live'],
-  ['n'=>4,'t'=>'Der Affiliate-Loop: Wie KI verkauft'],
-  ['n'=>5,'t'=>'Der Pitch: Glulando Lite &mdash; Lifetime-Angebot'],
+  ['n'=>1,'t'=>'Wie normale Menschen 2026 online Geld verdienen'],
+  ['n'=>2,'t'=>'Du brauchst kein Wissen \u2013 die KI ist der Experte'],
+  ['n'=>3,'t'=>'Live-Walkthrough: Community in 60 Sekunden'],
+  ['n'=>4,'t'=>'Wie das Geld wirklich reinkommt'],
+  ['n'=>5,'t'=>'Glulando Lite \u2013 Lifetime-Deal'],
 ];
 ?>
 <!DOCTYPE html>
@@ -174,7 +173,7 @@ function unlockGate(){try{localStorage.setItem('magnodesign_unlocked','1');}catc
 <div class="hero">
   <div class="badge"><span class="dot"></span> Launch &middot; 4. Juni 2026 &middot; 20:00 Uhr</div>
   <h1>Verdiene bis zu <span>477&euro;</span> pro K&auml;ufer &mdash; Lifetime First-ID.</h1>
-  <p class="sub">30% Provision auf Hauptprodukt + 3 Upsells. Trag deine Digistore24-ID ein und du bekommst sofort: Promolink, Funnel-Tracking-Links f&uuml;r 5 Videos und fertige HAPS-Mail-Sequenz f&uuml;r deine Liste.</p>
+  <p class="sub">30% Provision auf Hauptprodukt + 3 Upsells. Trag deine Digistore24-ID ein und du bekommst sofort: Promolink, Funnel-Tracking-Links f&uuml;r 5 Videos und fertige Mail-Sequenz f&uuml;r deine Liste \u2013 zugeschnitten auf Online-Geld-verdienen-Einsteiger.</p>
 
   <div class="cd" id="cd">
     <div class="cd-lbl">Launch-Start in</div>
@@ -225,11 +224,11 @@ function unlockGate(){try{localStorage.setItem('magnodesign_unlocked','1');}catc
     <h2>Funnel-Link f&uuml;r Werbung &middot; Promolink f&uuml;r Checkout.</h2>
     <p class="lead">F&uuml;r Mails und Social-Posts immer den <b style="color:#e8c97a">Funnel-Link</b> nutzen &mdash; der f&uuml;hrt auf die Video-Seite und trackt deine ID. Der direkte Promolink ist nur der Endpunkt.</p>
 
-    <div class="link-box"><span id="funnelLink"></span><button class="copy-btn gold" onclick="copy('funnelLink')">Kopieren</button></div>
+    <div class="link-box"><span id="funnelLink"></span><button class="copy-btn gold" onclick="copy('funnelLink',event)">Kopieren</button></div>
     <p class="link-note"><b>Funnel-Link</b> &mdash; Standard-Einstieg. F&uuml;hrt auf die Video-Funnel-Seite, deine Affiliate-ID wird im Cookie gespeichert. Beim Klick auf "Jetzt sichern" wird automatisch der Promolink mit deiner ID aufgerufen.</p>
 
-    <div class="link-box alt"><span id="promoLink"></span><button class="copy-btn" onclick="copy('promoLink')">Kopieren</button></div>
-    <p class="link-note"><b>Direkter Promolink</b> &mdash; nur f&uuml;r Quick-Share oder wenn du bewusst direkt zur Checkout-Seite leiten willst. Format: <code style="color:#e8c97a">digistore24.com/redir/685858/&lbrace;ID&rbrace;/&lbrace;kampagne&rbrace;</code></p>
+    <div class="link-box alt"><span id="promoLink"></span><button class="copy-btn" onclick="copy('promoLink',event)">Kopieren</button></div>
+    <p class="link-note"><b>Direkter Promolink</b> &mdash; nur f&uuml;r Quick-Share oder wenn du bewusst direkt zur Checkout-Seite leiten willst.</p>
   </div>
 
   <div class="sec">
@@ -242,16 +241,16 @@ function unlockGate(){try{localStorage.setItem('magnodesign_unlocked','1');}catc
   <div class="sec">
     <span class="sec-lbl">3. Mail-Sequenz (HAPS)</span>
     <h2>6 Mails &mdash; copy &amp; paste.</h2>
-    <p class="lead">High Attendance &middot; Active Involvement &middot; Productive Value &middot; Sales. Funnel-Links sind eingebaut. <b style="color:#c0c0c0">Anrede und Absender-Name passt du in deinem Mail-Tool an.</b></p>
+    <p class="lead">Geschrieben f&uuml;r Empf&auml;nger, die <b style="color:#c0c0c0">online Geld verdienen wollen</b> &mdash; kein Vorwissen, keine Liste, kein Produkt. Funnel-Links sind eingebaut. <b style="color:#c0c0c0">Anrede und Absender passt du in deinem Mail-Tool an.</b></p>
     <div class="faqs" id="mails"></div>
   </div>
 
   <div class="sec">
     <span class="sec-lbl">4. Quick-Share</span>
     <h2>WhatsApp, Story, Kurz-Mail.</h2>
-    <div class="tmpl"><div class="tmpl-hdr"><span class="tmpl-label">&#128241; WhatsApp</span><button class="copy-btn" onclick="copy('t0')">Kopieren</button></div><div class="tmpl-text" id="t0"></div></div>
-    <div class="tmpl"><div class="tmpl-hdr"><span class="tmpl-label">&#128247; Story / Post</span><button class="copy-btn" onclick="copy('t1')">Kopieren</button></div><div class="tmpl-text" id="t1"></div></div>
-    <div class="tmpl"><div class="tmpl-hdr"><span class="tmpl-label">&#9993; E-Mail kurz</span><button class="copy-btn" onclick="copy('t2')">Kopieren</button></div><div class="tmpl-text" id="t2"></div></div>
+    <div class="tmpl"><div class="tmpl-hdr"><span class="tmpl-label">&#128241; WhatsApp</span><button class="copy-btn" onclick="copy('t0',event)">Kopieren</button></div><div class="tmpl-text" id="t0"></div></div>
+    <div class="tmpl"><div class="tmpl-hdr"><span class="tmpl-label">&#128247; Story / Post</span><button class="copy-btn" onclick="copy('t1',event)">Kopieren</button></div><div class="tmpl-text" id="t1"></div></div>
+    <div class="tmpl"><div class="tmpl-hdr"><span class="tmpl-label">&#9993; E-Mail kurz</span><button class="copy-btn" onclick="copy('t2',event)">Kopieren</button></div><div class="tmpl-text" id="t2"></div></div>
   </div>
 
 </div>
@@ -260,11 +259,11 @@ function unlockGate(){try{localStorage.setItem('magnodesign_unlocked','1');}catc
   <span class="sec-lbl">FAQs</span>
   <h2>H&auml;ufige Fragen.</h2>
   <div class="faqs">
-    <details class="faq"><summary>Muss ich mich irgendwo registrieren?</summary><div class="faq-body" style="font-size:13px;color:#b4b4b4;line-height:1.6">Nein. Du brauchst nur ein <b style="color:#e8c97a">Digistore24-Konto</b> (kostenlos auf digistore24.com) &mdash; und das Hauptprodukt 685858 als Affiliate freischalten. Den Promolink generierst du hier oben, ohne Backend.</div></details>
-    <details class="faq"><summary>Wieso Funnel-Link statt direktem Promolink?</summary><div class="faq-body" style="font-size:13px;color:#b4b4b4;line-height:1.6">Ein direkter Checkout-Link aus einer Mail konvertiert deutlich schlechter. Der <b style="color:#e8c97a">Funnel-Link</b> f&uuml;hrt erst auf die Video-Seite mit Pre-Sell &mdash; deine Affiliate-ID wird per Cookie gespeichert. Beim "Jetzt kaufen"-Klick wird die ID automatisch im DS24-Promolink mitgegeben.</div></details>
-    <details class="faq"><summary>Wie funktioniert das First-ID-Tracking?</summary><div class="faq-body" style="font-size:13px;color:#b4b4b4;line-height:1.6">DS24 verkn&uuml;pft deine Affiliate-ID dauerhaft mit dem Lead &mdash; nicht in einem Cookie. Wer dich zuerst bringt, beh&auml;lt dich auch beim sp&auml;teren Kauf der Upsells.</div></details>
+    <details class="faq"><summary>Muss ich mich irgendwo registrieren?</summary><div class="faq-body" style="font-size:13px;color:#b4b4b4;line-height:1.6">Nein. Du brauchst nur ein <b style="color:#e8c97a">Digistore24-Konto</b> und das Hauptprodukt 685858 als Affiliate freischalten. Promolink generierst du hier, ohne Backend.</div></details>
+    <details class="faq"><summary>Wieso Funnel-Link statt direktem Promolink?</summary><div class="faq-body" style="font-size:13px;color:#b4b4b4;line-height:1.6">Direkter Checkout-Link aus einer Mail konvertiert deutlich schlechter. Der <b style="color:#e8c97a">Funnel-Link</b> f&uuml;hrt erst auf die Video-Seite mit Pre-Sell &mdash; deine Affiliate-ID wird per Cookie gespeichert und beim Kauf-Klick automatisch im DS24-Promolink mitgegeben.</div></details>
+    <details class="faq"><summary>Wie funktioniert das First-ID-Tracking?</summary><div class="faq-body" style="font-size:13px;color:#b4b4b4;line-height:1.6">DS24 verkn&uuml;pft deine Affiliate-ID dauerhaft mit dem Lead. Wer dich zuerst bringt, beh&auml;lt dich auch beim sp&auml;teren Kauf der Upsells.</div></details>
     <details class="faq"><summary>Was kostet mich die Partnerschaft?</summary><div class="faq-body" style="font-size:13px;color:#b4b4b4;line-height:1.6"><b style="color:#e8c97a">Nichts.</b> Keine Geb&uuml;hr, kein Abo, kein Mindestumsatz.</div></details>
-    <details class="faq"><summary>Wann werde ich ausgezahlt?</summary><div class="faq-body" style="font-size:13px;color:#b4b4b4;line-height:1.6">Auszahlungen laufen direkt &uuml;ber <b style="color:#e8c97a">Digistore24</b> &mdash; automatisch und zuverl&auml;ssig nach Auszahlungsplan.</div></details>
+    <details class="faq"><summary>Wann werde ich ausgezahlt?</summary><div class="faq-body" style="font-size:13px;color:#b4b4b4;line-height:1.6">Auszahlungen laufen direkt &uuml;ber <b style="color:#e8c97a">Digistore24</b> &mdash; automatisch nach Auszahlungsplan.</div></details>
   </div>
 </div>
 
@@ -289,7 +288,6 @@ function unlockGate(){try{localStorage.setItem('magnodesign_unlocked','1');}catc
 </div>
 
 <script>
-// COUNTDOWN
 var LAUNCH_DATE='2026-06-04T20:00:00+02:00';
 function pad(x){return x<10?'0'+x:''+x;}
 function tick(){
@@ -301,102 +299,120 @@ function tick(){
 }
 tick();setInterval(tick,1000);
 
-// COOKIE
 function showCookie(){document.getElementById('cookieBar').className='cookie show';}
 function hideCookie(){document.getElementById('cookieBar').className='cookie';}
 function cookieChoice(v){try{localStorage.setItem('gl_cookie',v);}catch(e){}hideCookie();}
 (function(){try{if(!localStorage.getItem('gl_cookie'))setTimeout(showCookie,800);}catch(e){}})();
 
-// COPY
 function copyText(t,btn){
   function ok(){if(btn){var o=btn.textContent;btn.textContent='\u2713 Kopiert';btn.classList.add('ok');setTimeout(function(){btn.textContent=o;btn.classList.remove('ok');},1400);}}
   if(navigator.clipboard)navigator.clipboard.writeText(t).then(ok);
   else{var ta=document.createElement('textarea');ta.value=t;document.body.appendChild(ta);ta.select();document.execCommand('copy');document.body.removeChild(ta);ok();}
 }
-function copy(id,evt){var el=document.getElementById(id);var btn=(evt&&evt.target)||(window.event&&window.event.target)||null;copyText(el.innerText||el.textContent,btn);}
+function copy(id,evt){var el=document.getElementById(id);var btn=(evt&&evt.target)||null;copyText(el.innerText||el.textContent,btn);}
 
-// VIDEOS PHP-Daten
 var VIDEOS=<?= json_encode(array_map(function($v){return ['n'=>$v['n'],'t'=>strip_tags(html_entity_decode($v['t'],ENT_QUOTES,'UTF-8'))];},$videos)) ?>;
 
-// HAPS-MAIL-VORLAGEN (Umlaute via \u-Escapes)
+// HAPS-MAILS f\u00fcr Online-Geld-verdienen-Einsteiger (kein Coach, kein Experte, keine Liste)
 var MAILS=[
-{n:1,subj:"Tag 1 \u2013 Wie KI-Communitys 2026 wirklich funktionieren",
- meta:"Hook + Authority + Open Loop zu Tag 2",
+{n:1,subj:"Tag 1 \u2013 Wie normale Menschen 2026 wirklich online Geld verdienen",
+ meta:"Hook + Pain + Open Loop zu Tag 2",
  body:
 "Hi,\n\n"+
-"hier kommt Teil 1 meiner 5-teiligen Serie zum Thema KI-Communitys.\n\n"+
-"Im ersten Video zeige ich, warum 90% der Online-Coaches gerade auf das falsche Pferd setzen \u2013 und warum eine einzige Plattform-Entscheidung den Unterschied zwischen \u201eleerer Feed\u201c und \u201elebendige Community\u201c ausmacht.\n\n"+
+"kurze Frage: hast du dich auch schon gefragt, wie diese Leute auf Instagram angeblich \u201ein 2 Stunden am Tag\u201c online Geld verdienen?\n\n"+
+"Ich auch. Und ich habe ehrlich gesagt das meiste davon f\u00fcr Quatsch gehalten. Bis ich vor ein paar Wochen auf etwas gesto\u00dfen bin, das alles auf den Kopf gestellt hat.\n\n"+
+"Es ist eine neue Plattform aus Deutschland, die du in den n\u00e4chsten 5 Tagen kennenlernen wirst. Sie macht etwas, das vorher niemand so gemacht hat: KI \u00fcbernimmt 90% der Arbeit, du machst den Rest.\n\n"+
+"Du brauchst dabei:\n"+
+"\u2022 Kein eigenes Wissen \u00fcber irgendeine Nische\n"+
+"\u2022 Kein eigenes Produkt, keinen Kurs, kein Coaching-Programm\n"+
+"\u2022 Keine eigene Website oder technisches Know-how\n"+
+"\u2022 Keine gro\u00dfe Liste oder Reichweite\n\n"+
+"Klingt zu einfach? Dachte ich auch. Bis ich Video 1 gesehen habe.\n\n"+
 "\u2192 Hier ansehen: {V1}\n\n"+
-"Morgen folgt Teil 2 \u2013 da geht\u2019s darum, wie 90% der Community-Arbeit autonom l\u00e4uft. Ohne dass du jeden Tag posten musst, ohne Texte schreiben, ohne 24/7 im Feed zu stehen.\n\n"+
-"Bis morgen,\n[Dein Name]\n\nPS: Teil 2 lohnt sich besonders, wenn du dich in deiner Community zur Zeit selbst verbrennst."},
+"Morgen schicke ich dir Video 2. Da geht es darum, warum du f\u00fcr dieses Modell wirklich kein Experte sein musst \u2013 die KI ist der Experte.\n\n"+
+"Bis morgen,\n[Dein Name]\n\nPS: Falls du gerade frustriert bist, weil du schon einiges ausprobiert hast und nichts funktioniert hat \u2013 schau dir Video 1 an. Du wirst verstehen, warum die meisten gescheitert sind."},
 
-{n:2,subj:"Tag 2 \u2013 Wie 90% deiner Community-Arbeit autonom l\u00e4uft",
- meta:"Productive Value + Active Involvement + Loop zu Tag 3",
+{n:2,subj:"Tag 2 \u2013 Du brauchst kein Wissen. Wirklich keins.",
+ meta:"Productive Value 1 \u2013 Hauptbedenken aufl\u00f6sen",
  body:
 "Hi,\n\n"+
-"versprochen ist versprochen. Heute Teil 2 der Serie.\n\n"+
-"Darin zeige ich, wie 10 KI-Experten und ein KI-Coach in einer Glulando-Community t\u00e4glich autonom posten, kommentieren und Member-Fragen beantworten \u2013 ohne dass du eine Zeile schreibst. Auch der Member-Support l\u00e4uft komplett \u00fcber KI: 95% aller Fragen werden direkt im Chat beantwortet, ohne dass du eingreifen musst.\n\n"+
+"die h\u00e4ufigste Antwort, die ich gestern auf Mail 1 bekommen habe war:\n\n"+
+"\u201eKlingt gut, aber ich kenne mich in keiner Nische wirklich aus.\u201c\n\n"+
+"Das ist genau der Punkt. Du musst dich auch in keiner Nische auskennen.\n\n"+
+"In Video 2 zeige ich dir, wie das funktioniert: In jeder Glulando-Community gibt es 10 KI-Experten und einen KI-Coach. Die wissen Bescheid. Die posten t\u00e4glich automatisch im Feed, kommentieren, beantworten Fragen der Mitglieder.\n\n"+
+"Ein Beispiel: Du baust eine Community zum Thema \u201eAbnehmen nach 40\u201c. Du selbst hast vielleicht keine Ahnung von Ern\u00e4hrung oder Sport. Macht nichts. Die KI-Experten posten t\u00e4glich Tipps, Rezepte, Motivation. Mitglieder fragen \u2013 KI antwortet. Auch der Support l\u00e4uft \u00fcber KI: 95% aller Fragen werden direkt im Chat beantwortet. Ohne dass du eine Zeile schreibst.\n\n"+
 "\u2192 Hier ansehen: {V2}\n\n"+
-"Schreib mir gerne kurz zur\u00fcck: in welcher Nische w\u00fcrdest du das aufsetzen? Ich antworte pers\u00f6nlich.\n\n"+
-"Morgen folgt der Live-Walkthrough \u2013 ich richte vor deinen Augen eine komplette KI-Community ein. Vom Klick bis zum ersten Auto-Post in unter 60 Sekunden.\n\n"+
+"Antworte mir kurz auf diese Mail: in welchem Bereich w\u00fcrdest du gerne starten? Fitness, Finanzen, Hunde, Beziehungen, irgendwas? Ich antworte dir pers\u00f6nlich.\n\n"+
+"Morgen geht es darum, wie schnell und einfach das Setup wirklich ist. Ich richte vor deinen Augen eine komplette Community ein. In unter einer Minute.\n\n"+
 "Bis morgen,\n[Dein Name]"},
 
-{n:3,subj:"Tag 3 \u2013 Live-Walkthrough: Setup von 0 auf live",
- meta:"Productive Value (Peak) + Loop zu Tag 4",
+{n:3,subj:"Tag 3 \u2013 Schau das. 60 Sekunden Setup.",
+ meta:"Productive Value 2 (Peak) \u2013 Beweis, dass es einfach ist",
  body:
 "Hi,\n\n"+
-"das Video heute ist das Herzst\u00fcck der Serie.\n\n"+
-"Ich richte komplett von Null eine fertige KI-Community ein: AI-Branding (Logo, Farben, Slogan) wird automatisch generiert, eigene Subdomain steht, 10 KI-Experten + KI-Coach starten direkt mit dem autonomen Posten. Der Auto-Post-Kalender ist KI-getrieben \u2013 die KI entscheidet selbst, was wann gepostet wird, basierend auf der Nische und der Member-Aktivit\u00e4t.\n\n"+
+"das hier ist mein Lieblingsvideo der ganzen Serie.\n\n"+
+"Weil es eine Sache beweist, die fast keiner glaubt: dass man eine fertige KI-Community wirklich in 60 Sekunden aufbauen kann. Kein Witz.\n\n"+
+"In Video 3 setze ich live eine Community auf. Du siehst:\n"+
+"\u2022 Wie das Branding (Logo, Farben, Slogan) automatisch generiert wird\n"+
+"\u2022 Wie die eigene Subdomain (z.B. deinName.glulando.de) sofort steht\n"+
+"\u2022 Wie die KI-Experten und der KI-Coach direkt anfangen zu posten\n"+
+"\u2022 Wie der Feed ab Sekunde 60 lebendig ist \u2013 mit Posts, Kommentaren, Reaktionen\n\n"+
 "\u2192 Walkthrough ansehen: {V3}\n\n"+
-"Morgen wird es richtig interessant: ich zeige den Affiliate-Loop. Wie die KI-Verkaufsagenten automatisch passende Digistore24-Produkte (oder eigene Produkte) im Feed empfehlen \u2013 und dabei nicht wie Spam wirken, sondern wie echter Mehrwert. Plus das Launch-System mit Counter, Countdown und Verknappung.\n\n"+
-"Bis morgen,\n[Dein Name]"},
+"Genau das ist der Punkt, an dem die meisten dachten \u201eMoment, das war\u2019s? Ich dachte, das ist viel komplizierter\u201c. Ist es nicht.\n\n"+
+"Morgen wird es spannend: ich erkl\u00e4re den Mechanismus, der aus der Community wirklich Geld macht. Ohne dass du was verkaufen musst. Ohne dass du Werbung schalten musst.\n\n"+
+"Bis morgen,\n[Dein Name]\n\nPS: Falls du dich fragst \u201eund wie verdiene ich damit jetzt eigentlich?\u201c \u2013 morgen ist die Antwort drauf da."},
 
-{n:4,subj:"Tag 4 \u2013 Wie die KI f\u00fcr dich verkauft (auch wenn du schl\u00e4fst)",
- meta:"Pre-Pitch + Cliffhanger zu Tag 5",
+{n:4,subj:"Tag 4 \u2013 Wie das Geld wirklich reinkommt",
+ meta:"Productive Value 3 + Pre-Pitch + Cliffhanger zu Tag 5",
  body:
 "Hi,\n\n"+
-"Tag 4 \u2013 jetzt zeige ich dir den Mechanismus, der das ganze System erst lukrativ macht.\n\n"+
-"Im Video erkl\u00e4re ich den Affiliate-Loop: KI-Verkaufsagenten empfehlen autonom Produkte im Community-Feed \u2013 entweder deine eigenen Produkte oder kuratierte Digistore24-Produkte mit deiner Affiliate-ID. Plus: ich zeige das integrierte Launch-System mit Countdown, Verknappung und Scarcity-Triggern. Damit l\u00e4uft jeder Launch wie ein klassisches Webinar \u2013 nur ohne dass du live sein musst.\n\n"+
-"\u2192 Hier ansehen: {V4}\n\n"+
-"Morgen geht es live. Glulando Lite wird ab morgen verf\u00fcgbar sein \u2013 mit einem Lifetime-Deal, der nur w\u00e4hrend der Launch-Woche gilt. Wenn du in den letzten Mails was Konkretes mitgenommen hast: morgen wird die logische Konsequenz daraus.\n\n"+
-"Bis morgen,\n[Dein Name]"},
+"jetzt zur wichtigsten Frage: wie verdienst du mit so einer Community wirklich Geld?\n\n"+
+"Die ehrliche Antwort: \u00fcber Affiliate-Provisionen. Aber nicht so, wie du es kennst.\n\n"+
+"Glulando hat einen Mechanismus eingebaut, den ich vorher noch nirgends gesehen habe: Die KI-Verkaufsagenten in der Community empfehlen automatisch passende Produkte. Du w\u00e4hlst nur, ob die KI Produkte vom Digistore24-Marktplatz nutzt (\u00fcber 10.000 Produkte) \u2013 oder ob du eigene Produkte hinterlegst.\n\n"+
+"Das hei\u00dft konkret:\n"+
+"\u2022 KI-Experte postet im Feed: \u201eIch habe diese Woche XY ausprobiert\u2026\u201c \u2192 Affiliate-Link mit deiner Digistore24-ID\n"+
+"\u2022 Mitglied kauft \u2192 du bekommst die Provision\n"+
+"\u2022 Plus: du kannst eigene Launches im Feed starten \u2013 mit Countdown, Verknappung und Scarcity-Triggern. Wie ein klassisches Webinar, nur ohne dass du live sein musst\n\n"+
+"\u2192 Im Video erkl\u00e4re ich es Schritt f\u00fcr Schritt: {V4}\n\n"+
+"Morgen geht Glulando Lite live. Mit einem Lifetime-Deal, der nur w\u00e4hrend dieser einen Woche verf\u00fcgbar ist. Wenn du in den letzten Mails was Konkretes mitgenommen hast: morgen wird die logische Konsequenz draus.\n\n"+
+"Bis morgen,\n[Dein Name]\n\nPS: Ich verstehe, dass das nach den letzten 3 Tagen vielleicht nach \u201edas ist zu gut um wahr zu sein\u201c klingt. Genau deshalb gibt es Video 5 morgen \u2013 mit allen Details und ohne Marketing-Bullshit."},
 
-{n:5,subj:"Tag 5 \u2013 Heute geht es live (Lifetime-Deal nur diese Woche)",
+{n:5,subj:"Heute live \u2013 Lifetime-Deal nur diese Woche",
  meta:"Sales Conversion \u2013 Pitch + Stack + Verknappung",
  body:
 "Hi,\n\n"+
-"heute geht es live. Glulando Lite ist ab jetzt verf\u00fcgbar.\n\n"+
-"Im finalen Video zeige ich genau, was im Lifetime-Paket drin ist \u2013 und warum der Preis nur w\u00e4hrend der Launch-Woche so g\u00fcltig ist.\n\n"+
+"heute ist der Tag.\n\n"+
+"Glulando Lite ist ab jetzt verf\u00fcgbar. Im finalen Video zeige ich dir genau, was im Lifetime-Paket drin ist und warum der Preis nur w\u00e4hrend dieser einen Woche g\u00fcltig ist.\n\n"+
 "\u2192 Hier ansehen + sichern: {V5}\n\n"+
-"Was du bekommst:\n"+
-"\u2022 KI-Community-Plattform (Lifetime, eigene Subdomain)\n"+
+"Was du bekommst (alles einmalig zahlen, lebenslanger Zugang):\n\n"+
+"\u2022 KI-Community-Plattform mit eigener Subdomain\n"+
 "\u2022 10 KI-Experten + 1 KI-Coach \u2013 posten und kommentieren autonom\n"+
-"\u2022 KI-Support \u2013 beantwortet 95% der Member-Fragen ohne dich\n"+
-"\u2022 KI-Verkaufsagenten \u2013 empfehlen DS24-Produkte oder deine eigenen\n"+
+"\u2022 KI-Support \u2013 beantwortet 95% der Mitglieder-Fragen ohne dich\n"+
+"\u2022 KI-Verkaufsagenten \u2013 empfehlen Digistore24-Produkte oder deine eigenen\n"+
 "\u2022 Launch-System mit Counter, Countdown und Verknappung\n"+
 "\u2022 AI-Branding \u2013 Logo, Farben, Slogan automatisch generiert\n"+
 "\u2022 Mobile-First Feed mit Push-Nachrichten\n\n"+
-"Plus optionale Upsells im Checkout (Dauerhafte Updates, 5 zus\u00e4tzliche Communitys, Unlimited Push) \u2013 nimmst du nur, was du brauchst.\n\n"+
+"Optional gibt es im Checkout 3 Upsells (Dauerhafte Updates, 5 zus\u00e4tzliche Communitys, Unlimited Push) \u2013 die kannst du mitnehmen oder weglassen, wie du willst.\n\n"+
 "\u2192 Direkt sichern: {V5}\n\n"+
-"Bei Fragen einfach Antwort auf diese Mail.\n\n"+
-"[Dein Name]\n\nPS: Der Lifetime-Preis gilt nur w\u00e4hrend der Launch-Woche. Danach geht der Preis hoch."},
+"Wenn du Fragen hast: einfach Antwort auf diese Mail.\n\n"+
+"[Dein Name]\n\nPS: Der Lifetime-Preis gilt nur w\u00e4hrend dieser Launch-Woche. Danach geht der Preis hoch und es gibt nur noch monatliche Tarife."},
 
 {n:6,subj:"Letzte Chance \u2013 Lifetime-Fenster schlie\u00dft heute",
- meta:"Last-Chance-Reminder (Tag 7)",
+ meta:"Last-Chance-Reminder",
  body:
 "Hi,\n\n"+
 "kurze Erinnerung \u2013 das Lifetime-Fenster f\u00fcr Glulando Lite schlie\u00dft heute Abend.\n\n"+
-"Falls du in den letzten Tagen die Videos gesehen hast und dachtest \u201edas probiere ich sp\u00e4ter mal\u201c \u2013 heute ist der Tag.\n\n"+
+"Wenn du in den letzten Tagen die Videos gesehen hast und dachtest \u201eich \u00fcberlege noch\u201c \u2013 jetzt ist der letzte Moment.\n\n"+
 "Nach heute:\n"+
-"\u2022 Kein Lifetime mehr in dieser Form verf\u00fcgbar\n"+
+"\u2022 Kein Lifetime mehr in dieser Form\n"+
+"\u2022 Plattform geht in den regul\u00e4ren monatlichen Tarif\n"+
 "\u2022 Upsell-Konditionen \u00e4ndern sich\n\n"+
-"Was bleibt: das System l\u00e4uft genau so wie in den Videos gezeigt. KI-Community in 60 Sekunden, autonomes Posting, KI-Support, KI-Verkaufsagenten und Launch-System mit Scarcity.\n\n"+
+"Was bleibt: die Plattform funktioniert genau so wie in den Videos gezeigt. KI-Community in 60 Sekunden, 10 KI-Experten, KI-Support, Affiliate-Loop und Launch-System.\n\n"+
 "\u2192 Jetzt sichern (letzter Tag): {V5}\n\n"+
-"Falls du nicht weitermachen willst \u2013 alles gut. Du hast 5 Videos mit echtem Mehrwert bekommen, ohne dass es dich was gekostet hat.\n\n"+
-"[Dein Name]"}
+"Falls du dich gegen die Plattform entscheidest \u2013 alles okay. Du hast 5 Videos mit echtem Mehrwert bekommen, ohne dass es dich was gekostet hat.\n\n"+
+"[Dein Name]\n\nPS: Bei Fragen einfach kurz auf die Mail antworten."}
 ];
 
-// GENERATOR
 function showErr(m){var e=document.getElementById('errBox');e.textContent=m;e.className='err show';}
 function escHtml(s){return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
 
@@ -408,14 +424,12 @@ function doGen(){
 
   var promo='https://www.digistore24.com/redir/685858/'+dsid+'/'+(camp?camp+'/':'');
   var qs='?aff='+encodeURIComponent(dsid)+(camp?'&c='+encodeURIComponent(camp):'');
-  var funnelBase='https://glulando.de/v/';
   var funnelEntry='https://glulando.de/'+qs;
-  var vUrls=VIDEOS.map(function(v){return funnelBase+v.n+qs;});
+  var vUrls=VIDEOS.map(function(v){return 'https://glulando.de/v/'+v.n+qs;});
 
   document.getElementById('promoLink').textContent=promo;
   document.getElementById('funnelLink').textContent=funnelEntry;
 
-  // Video-Slots rendern
   var vh='';
   VIDEOS.forEach(function(v,i){
     var url=vUrls[i];
@@ -423,7 +437,6 @@ function doGen(){
   });
   document.getElementById('vids').innerHTML=vh;
 
-  // Mails rendern
   var mh='';
   MAILS.forEach(function(m){
     var body=m.body
@@ -440,10 +453,9 @@ function doGen(){
   });
   document.getElementById('mails').innerHTML=mh;
 
-  // Quick-Share (nutzt Funnel-Entry-Link, nicht direkt Promolink)
-  var t0='Hey,\n\nschau dir das mal an \u2013 KI-Community in 60 Sekunden, eigene Subdomain, 10 KI-Experten posten autonom f\u00fcr dich.\n\nKostenlos reinschauen:\n'+funnelEntry+'\n\nLohnt sich.';
-  var t1='\uD83D\uDC49 KI-Community in 60 Sekunden. Reinschauen:\n\n'+funnelEntry;
-  var t2='Betreff: Kurze Empfehlung\n\nHallo,\n\nich m\u00f6chte dir kurz eine Plattform empfehlen, die KI-Communities in 60 Sekunden aufsetzt \u2013 mit 10 KI-Experten, die autonom Posts und Antworten produzieren.\n\nReinschnuppern:\n'+funnelEntry+'\n\nViele Gr\u00fc\u00dfe,\n[Dein Name]';
+  var t0='Hey, schau dir das mal an \u2013 ne Plattform aus Deutschland, mit der man online Geld verdient ohne eigenes Produkt oder eigenes Wissen. KI macht den Job. Klang f\u00fcr mich auch erst zu einfach, ist aber wirklich so.\n\nReinschauen ist kostenlos:\n'+funnelEntry;
+  var t1='\uD83D\uDC49 Online Geld verdienen ohne eigenes Produkt? Schau dir das an:\n\n'+funnelEntry;
+  var t2='Betreff: Schau dir das mal an\n\nHallo,\n\nich m\u00f6chte dir kurz was zeigen, das ich gerade entdeckt habe. Eine deutsche Plattform, die KI-Communitys in 60 Sekunden aufsetzt \u2013 du brauchst kein eigenes Produkt und kein Vorwissen. Verdient wird \u00fcber Affiliate-Provisionen, die KI \u00fcbernimmt das Posten und den Support.\n\nReinschnuppern ist kostenlos:\n'+funnelEntry+'\n\nViele Gr\u00fc\u00dfe,\n[Dein Name]';
   document.getElementById('t0').textContent=t0;
   document.getElementById('t1').textContent=t1;
   document.getElementById('t2').textContent=t2;
