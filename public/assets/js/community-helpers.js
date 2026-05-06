@@ -1,5 +1,9 @@
 /**
- * glulando — Community Helpers v3.6
+ * glulando — Community Helpers v3.7
+ * v3.7: BUGFIX — data-ai-labeled NUR setzen wenn Badge wirklich da ist.
+ *       Vorher wurde das Attribut immer auf "" gesetzt -> hasAttribute() = true
+ *       -> member-ai-label.js skipte Coach-Auto-Reply-Kommentare und konnte
+ *       das KI-Badge nicht via _aiCommentIds nachtraeglich setzen.
  * v3.6: FIX — URL-Links in Kommentaren klickbar (nicht mehr nur in Admin-Posts)
  * v3.5: AI-Badge DIREKT in renderCommentNode eingebaut (kein nachtraegliches Patchen)
  * v3.4: + data-author-id auf comment-node
@@ -94,7 +98,9 @@ function buildCommentTree(comments) {
     return roots;
 }
 
-/** v3.5: AI-Badge direkt im HTML wenn authorId >= 900000 */
+/** v3.7: data-ai-labeled NUR setzen wenn badge wirklich da ist —
+ *  sonst blockiert hasAttribute() das nachtraegliche Labeling durch member-ai-label.js
+ *  (das Coach-Auto-Replies via _aiCommentIds erkennen will). */
 function renderCommentNode(c, postId, depth, isAdmin) {
     const indent = Math.min(depth, 2) * 24;
     const aInit = (c.author?.name||'?')[0].toUpperCase();
@@ -103,10 +109,11 @@ function renderCommentNode(c, postId, depth, isAdmin) {
     const canDel = c.is_mine || isAdmin;
     const authorId = c.author?.id || '';
     const badge = _aiBadgeHtml(authorId, true);
+    const labeledAttr = badge ? ' data-ai-labeled="1"' : '';
     const avatarHtml = (c.author?.avatar && c.author.avatar.length > 4)
         ? `<img src="${H.esc(c.author.avatar)}" style="width:28px;height:28px;border-radius:50%;object-fit:cover;display:block;" loading="lazy">`
         : aInit;
-    let html = `<div class="comment-node" data-cid="${c.id}" data-author-id="${authorId}" data-ai-labeled="${badge?'1':''}" style="padding-left:${indent}px;margin-bottom:10px">
+    let html = `<div class="comment-node" data-cid="${c.id}" data-author-id="${authorId}"${labeledAttr} style="padding-left:${indent}px;margin-bottom:10px">
         <div class="flex gap-2">
             <div class="avatar" style="width:28px;height:28px;font-size:11px;flex-shrink:0;overflow:hidden;">${avatarHtml}</div>
             <div style="flex:1;min-width:0">
