@@ -1,11 +1,11 @@
 /**
- * glulando — Admin Home Setup Status v1.3
- * v1.3 (2026-05-06): Erledigte Schritte komplett ausblenden — sobald ein Check
- *       ok=true ist, verschwindet die Zeile. Wenn alle Checks erledigt sind,
- *       wird gar keine Karte mehr gerendert (Platz frei).
- * v1.2: erledigte als gruene Zeile (zurueckgenommen).
- * v1.1: Wait-for-Mount + Path-Match exakt /admin/home + Cleanup bei Wechsel.
- * v1.0: Initial.
+ * glulando — Admin Home Setup Status v1.4
+ * v1.4 (2026-05-06): Multi-Community Support — sendet ?webapp_id=X aus
+ *       State.webapp.id mit; lauscht auf 'community-switch' Event und
+ *       refreshed Karte ohne Page-Reload. Backend macht Parent-Tenant
+ *       Fallback fuer geerbte Settings (AI-Key, DS24-ID, Legal, AVV).
+ * v1.3: Erledigte ausblenden, Karte verschwindet bei all_done.
+ * v1.0-1.2: Initial + Wait-for-Mount.
  */
 (function () {
     if (window.__gl_setup_status_v1) return;
@@ -27,8 +27,22 @@
         if (old) old.remove();
     }
 
+    /** v1.4: aktive webapp_id aus State holen (oder null = URL-Default) */
+    function getActiveWebappId() {
+        try {
+            if (typeof State !== 'undefined' && State.webapp && State.webapp.id) {
+                return parseInt(State.webapp.id, 10);
+            }
+        } catch (_) {}
+        return null;
+    }
+
     async function fetchStatus() {
-        try { return await API.get('/admin/setup-status'); }
+        try {
+            const wid = getActiveWebappId();
+            const url = wid ? `/admin/setup-status?webapp_id=${wid}` : '/admin/setup-status';
+            return await API.get(url);
+        }
         catch (e) { console.warn('[setup-status] fetch failed:', e); return null; }
     }
 
@@ -69,8 +83,6 @@
 
     function renderCard(data) {
         const { all_done, progress, total_checks, done_count, critical_open, recommended_open, checks } = data;
-
-        // v1.3: Wenn alles erledigt → gar keine Karte rendern.
         if (all_done) return '';
 
         const headerColor = critical_open > 0 ? '#ef4444' : '#f59e0b';
@@ -80,8 +92,6 @@
             : `${recommended_open} empfohlene${recommended_open !== 1 ? '' : 'r'} Schritt${recommended_open !== 1 ? 'e' : ''}`;
 
         const subText = `${done_count} von ${total_checks} erledigt`;
-
-        // v1.3: Nur offene Checks anzeigen, erledigte ausblenden
         const openChecks = checks.filter(c => !c.ok);
         const rowsHtml = openChecks.map(renderCheckRow).join('');
 
@@ -126,30 +136,31 @@
         setTimeout(() => waitForMount(callback, attempts + 1), 200);
     }
 
+    let _renderInFlight = false;
     async function render() {
-        if (!isAdminHome()) {
+        if (!isAdminHome()) { removeCard(); return; }
+        if (_renderInFlight) return;
+        _renderInFlight = true;
+        try {
+            const data = await fetchStatus();
+            if (!data || !isAdminHome()) return;
+
+            const html = renderCard(data);
             removeCard();
-            return;
+            if (!html) return;
+
+            waitForMount((mount) => {
+                if (document.getElementById(CARD_ID)) return;
+                const wrapper = document.createElement('div');
+                wrapper.innerHTML = html;
+                const card = wrapper.firstElementChild;
+                if (!card) return;
+                mount.insertBefore(card, mount.firstChild);
+                bindEvents(card);
+            });
+        } finally {
+            _renderInFlight = false;
         }
-
-        const data = await fetchStatus();
-        if (!data) return;
-
-        if (!isAdminHome()) return;
-
-        const html = renderCard(data);
-        removeCard();
-        if (!html) return;
-
-        waitForMount((mount) => {
-            if (document.getElementById(CARD_ID)) return;
-            const wrapper = document.createElement('div');
-            wrapper.innerHTML = html;
-            const card = wrapper.firstElementChild;
-            if (!card) return;
-            mount.insertBefore(card, mount.firstChild);
-            bindEvents(card);
-        });
     }
 
     let routeWatchHandle = null;
@@ -165,9 +176,18 @@
         }, 800);
     }
 
+    /** v1.4: Listener fuer Community-Switch — Karte direkt neu laden */
+    function bindCommunitySwitch() {
+        window.addEventListener('community-switch', () => {
+            // kleine Verzoegerung damit State.webapp.id schon umgeschrieben ist
+            setTimeout(render, 150);
+        });
+    }
+
     function boot() {
         if (isAdminHome()) setTimeout(render, 600);
         startRouteWatch();
+        bindCommunitySwitch();
         window.addEventListener('popstate', () => setTimeout(render, 400));
     }
 
@@ -179,5 +199,5 @@
         boot();
     }
 
-    console.log('[gl-setup-status v1.3] Loaded');
+    console.log('[gl-setup-status v1.4] Loaded');
 })();
