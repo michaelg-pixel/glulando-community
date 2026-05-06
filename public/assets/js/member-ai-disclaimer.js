@@ -1,10 +1,12 @@
 /**
- * glulando — AI Disclosure Notice v1.1
- * v1.1: + Permanenter Footer-Link "KI-Hinweis" (immer sichtbar, klickbar → Modal mit Details)
- *       Schliesst die letzte EU-AI-Act-§50-Luecke fuer User > 72h
+ * glulando — AI Disclosure Notice v1.2
+ * v1.2: + Affiliate-/Profiling-Hinweis im Modal (UWG §5a + KI-VO Art. 50)
+ *       Macht transparent dass:
+ *       - KI Beitr\u00e4ge analysiert um Empfehlungen auszuspielen (Profiling)
+ *       - Empfehlungen sind Affiliate-Werbung — Coach erh\u00e4lt Provisionen
+ *       - Kennzeichnung "Anzeige" auf gesponserten Inhalten
+ * v1.1: + Permanenter Footer-Link "KI-Hinweis"
  * v1.0: Onboarding/Hub/Dashboard-Banner + Consent-Log
- *
- * EU AI Act Art. 50: Transparenzhinweis beim Onboarding + Community-Join.
  */
 (function() {
     'use strict';
@@ -17,14 +19,15 @@
         de: {
             notice: 'Diese Community wird durch KI-Agenten unterst\u00fctzt, um 24/7 Support und Interaktion zu gew\u00e4hrleisten.',
             short: 'KI-unterst\u00fctzt',
-            footerLink: 'KI-Hinweis',
+            footerLink: 'KI- & Werbehinweis',
             modalTitle: 'KI-unterst\u00fctzte Community',
             modalIntro: 'In dieser Community kommen KI-Agenten zum Einsatz, um Mitglieder rund um die Uhr zu unterst\u00fctzen.',
             modalPoints: [
                 'KI-generierte Beitr\u00e4ge und Antworten sind mit einem <strong>\uD83E\uDD16 KI</strong>-Badge gekennzeichnet.',
-                'Der KI-Coach im unteren Bildschirmrand zeigt dauerhaft den Hinweis "KI-gesteuert".',
                 'Du kannst jederzeit erkennen, ob ein Beitrag oder Kommentar von einer realen Person oder einer KI stammt.',
-                'Alle KI-Inhalte werden gem\u00e4\u00df EU-KI-Verordnung (Art. 50) transparent gekennzeichnet.'
+                'Die KI analysiert Beitr\u00e4ge und Kommentare, um relevante Empfehlungen auszuspielen (sog. Profiling). Du kannst dies jederzeit in den Einstellungen widersprechen.',
+                'Empfohlene Produkte und Kurse sind <strong>Werbung</strong> und mit dem Label <strong>\uD83D\uDCE2 Anzeige</strong> oder <strong>Affiliate</strong> gekennzeichnet. Der Coach erh\u00e4lt eine Provision bei Kauf \u2014 f\u00fcr dich entstehen keine Mehrkosten.',
+                'Alle KI- und Werbeinhalte werden gem\u00e4\u00df EU-KI-Verordnung (Art. 50) und UWG \u00a75a transparent gekennzeichnet.'
             ],
             modalPrivacy: 'Mehr Infos in der Datenschutzerkl\u00e4rung',
             modalClose: 'Verstanden',
@@ -33,14 +36,15 @@
         en: {
             notice: 'This community uses AI agents to provide 24/7 support and interaction.',
             short: 'AI-powered',
-            footerLink: 'AI Notice',
+            footerLink: 'AI & Ad Notice',
             modalTitle: 'AI-Powered Community',
             modalIntro: 'This community uses AI agents to support members around the clock.',
             modalPoints: [
                 'AI-generated posts and replies are marked with a <strong>\uD83E\uDD16 AI</strong> badge.',
-                'The AI coach at the bottom of the screen permanently shows the "AI-driven" hint.',
                 'You can always identify whether a post or comment is from a real person or an AI.',
-                'All AI content is transparently labeled according to the EU AI Act (Art. 50).'
+                'AI analyzes posts and comments to surface relevant recommendations (profiling). You may opt out anytime in settings.',
+                'Recommended products and courses are <strong>advertising</strong>, labeled as <strong>\uD83D\uDCE2 Sponsored</strong> or <strong>Affiliate</strong>. The coach earns a commission on purchase \u2014 no extra cost to you.',
+                'All AI and advertising content is transparently labeled according to EU AI Act (Art. 50) and UWG \u00a75a.'
             ],
             modalPrivacy: 'More info in the privacy policy',
             modalClose: 'Got it',
@@ -52,7 +56,6 @@
     function t(key) { return (TEXTS[lang()] || TEXTS.en)[key]; }
     function esc(s) { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
 
-    // === Onboarding-Seite ===
     function injectOnboardingNotice() {
         const header = document.querySelector('.gl-onboard-header');
         if (!header || header.hasAttribute(ATTR)) return;
@@ -64,7 +67,6 @@
         logDisclosure();
     }
 
-    // === Hub-Discovery ===
     function injectHubNotice() {
         const overlay = document.getElementById('gl-discover-overlay');
         if (overlay && !overlay.hasAttribute(ATTR)) {
@@ -88,7 +90,6 @@
         }
     }
 
-    // === Dashboard (72h-Banner für neue User) ===
     function injectDashboardNotice() {
         if (sessionStorage.getItem(STORAGE_KEY)) return;
         const role = window.GL_USER?.role || '';
@@ -119,15 +120,11 @@
         });
     }
 
-    // === v1.1: Permanenter Footer-Link (immer sichtbar) ===
     function injectFooterLink() {
-        // Nicht für SuperAdmin/Admin (die wissen es eh)
         const role = window.GL_USER?.role || '';
         if (role === 'superadmin') return;
-
         if (document.getElementById(FOOTER_ID)) return;
 
-        // Versuche an bestehenden Footer anzudocken
         const footer = document.querySelector('.app-footer, .legal-footer, #app-footer');
         const link = document.createElement('a');
         link.id = FOOTER_ID;
@@ -140,13 +137,11 @@
         if (footer) {
             footer.appendChild(link);
         } else {
-            // Fallback: Floating-Pill unten links (dezent, nicht aufdringlich)
             link.classList.add('ai-footer-link-floating');
             document.body.appendChild(link);
         }
     }
 
-    // === v1.1: Modal mit Detail-Erklärung ===
     function openModal() {
         if (document.getElementById('ai-notice-modal')) return;
 
@@ -161,7 +156,7 @@
                 <h3>${esc(t('modalTitle'))}</h3>
                 <p class="ai-modal-intro">${esc(t('modalIntro'))}</p>
                 <ul class="ai-modal-points">${points}</ul>
-                <a href="/legal/privacy" class="ai-modal-privacy" data-link>\u2192 ${esc(t('modalPrivacy'))}</a>
+                <a href="/legal/datenschutz" class="ai-modal-privacy" data-link>\u2192 ${esc(t('modalPrivacy'))}</a>
                 <button class="btn btn-primary ai-modal-ok">${esc(t('modalClose'))}</button>
             </div>`;
         document.body.appendChild(ov);
@@ -173,20 +168,19 @@
         logDisclosure();
     }
 
-    // === Consent loggen ===
     function logDisclosure() {
-        if (localStorage.getItem('gl_ai_consent_logged')) return;
+        if (localStorage.getItem('gl_ai_consent_logged_v12')) return;
         if (typeof API === 'undefined' || !API.post) return;
+        // v1.2: Loggt Disclosure als version 1.2 (mit Affiliate-/Profiling-Hinweis)
         API.post('/privacy/consents', {
             consent_type: 'ai_disclosure',
             action: 'accepted',
-            version: '1.1'
+            version: '1.2'
         }).then(() => {
-            localStorage.setItem('gl_ai_consent_logged', '1');
+            localStorage.setItem('gl_ai_consent_logged_v12', '1');
         }).catch(() => {});
     }
 
-    // === Styles ===
     function injectStyles() {
         if (document.getElementById('ai-notice-css')) return;
         const s = document.createElement('style');
@@ -204,13 +198,13 @@
 .ai-footer-link-floating{position:fixed;bottom:8px;left:8px;z-index:50;background:rgba(255,255,255,.92);backdrop-filter:blur(6px);border:1px solid rgba(139,92,246,.2);font-size:10px;padding:3px 8px;box-shadow:0 1px 3px rgba(0,0,0,.05)}
 @media(max-width:640px){.ai-footer-link-floating{bottom:74px}}
 .ai-modal-overlay{position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:99999;display:flex;align-items:center;justify-content:center;padding:16px;animation:aiFI .2s}
-.ai-modal{background:#fff;border-radius:16px;max-width:440px;width:100%;padding:24px 22px 20px;position:relative;animation:aiSU .25s;max-height:90vh;overflow-y:auto;color:#1e293b}
+.ai-modal{background:#fff;border-radius:16px;max-width:460px;width:100%;padding:24px 22px 20px;position:relative;animation:aiSU .25s;max-height:90vh;overflow-y:auto;color:#1e293b}
 .ai-modal-close{position:absolute;top:8px;right:12px;background:none;border:none;font-size:22px;color:#94a3b8;cursor:pointer;line-height:1;padding:4px 8px}
 .ai-modal-icon{font-size:36px;text-align:center;margin-bottom:8px}
 .ai-modal h3{margin:0 0 10px;font-size:18px;text-align:center;color:#1e293b}
 .ai-modal-intro{font-size:14px;color:#475569;line-height:1.5;margin:0 0 14px;text-align:center}
 .ai-modal-points{margin:0 0 16px;padding-left:20px;color:#475569;font-size:13px;line-height:1.6}
-.ai-modal-points li{margin-bottom:6px}
+.ai-modal-points li{margin-bottom:8px}
 .ai-modal-privacy{display:block;font-size:13px;color:#8b5cf6;text-align:center;margin:0 0 16px;text-decoration:none}
 .ai-modal-privacy:hover{text-decoration:underline}
 .ai-modal-ok{width:100%;padding:11px;font-size:14px;font-weight:600}
