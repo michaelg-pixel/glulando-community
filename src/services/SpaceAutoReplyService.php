@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando.de — Space Auto-Reply Service v2.7
+ * glulando.de — Space Auto-Reply Service v2.8
+ * v2.8 (2026-05-06): getAdminUser() + persona-name-Fallback nutzen jetzt tenants.owner_user_id
+ *       wenn kein Admin in users mit u.tenant_id = w.tenant_id existiert. Fix fuer
+ *       Tenants deren owner_user_id einem User aus einem ANDEREN Tenant gehoert
+ *       (z.B. Test-Tenants 47/48 mit owner=18 der zu tenant 1 gehoert) — ohne
+ *       Fallback returnt getAdminUser() null und kein Auto-Reply wird erstellt.
  * v2.7 (2026-05-05): handleNewPost akzeptiert jetzt auch Posts ohne space_id.
  *       Fallback auf community_ai_config wenn kein Space gesetzt.
  *       Fix: KI-Experten reagieren jetzt auch im Community-Haupt-Feed.
@@ -128,7 +133,10 @@ class SpaceAutoReplyService
         }
         if (empty($content)) return false;
         $adminUser = $this->getAdminUser($item->webapp_id);
-        if (!$adminUser) return false;
+        if (!$adminUser) {
+            error_log("[SpaceAutoReply] No admin user found for wid={$item->webapp_id}");
+            return false;
+        }
 
         if ($post->space_id) {
             $config = SpaceAiConfigService::getConfig($item->webapp_id, $item->post_id);
@@ -201,8 +209,9 @@ class SpaceAutoReplyService
         $spaceDesc = $space->description ?? '';
         $personaName = $config->ai_persona_name ?? null;
         if (!$personaName) {
-            $admin = $this->db->queryOne("SELECT first_name, name FROM users u JOIN webapps w ON w.tenant_id = u.tenant_id WHERE w.id = ? AND u.role = 'admin' LIMIT 1", [$webappId]);
-            $personaName = $admin->first_name ?: $admin->name ?: 'Coach';
+            // v2.8: Selbe Fallback-Logik wie getAdminUser — sonst leerer Persona-Name bei verwaisten Tenants
+            $personaUser = $this->getAdminUser($webappId);
+            $personaName = $personaUser ? ($personaUser->first_name ?? $personaUser->name ?? 'Coach') : 'Coach';
         }
 
         $style = $config->comment_style ?? 'freundlich, hilfsbereit, motivierend';
@@ -308,8 +317,29 @@ class SpaceAutoReplyService
         return "\n\nEMPFEHLUNGSPROGRAMM: Vorhanden ({$credits} Credits + {$xp} XP). Bei positiven Posts dezent erwaehnen.";
     }
 
+    /**
+     * v2.8: Mit Fallback auf tenants.owner_user_id.
+     * Wichtig fuer Tenants deren owner_user_id zu einem User aus einem anderen Tenant gehoert
+     * (z.B. wenn ein Admin mehrere Tenants betreut). Ohne Fallback returnt die Methode null
+     * und der ganze Auto-Reply wird verworfen.
+     */
     private function getAdminUser(int $webappId): ?object
     {
-        return $this->db->queryOne("SELECT u.id, u.name, u.avatar_url FROM users u JOIN webapps w ON w.tenant_id = u.tenant_id WHERE w.id = ? AND u.role = 'admin' LIMIT 1", [$webappId]);
+        $admin = $this->db->queryOne(
+            "SELECT u.id, u.name, u.first_name, u.avatar_url
+             FROM users u JOIN webapps w ON w.tenant_id = u.tenant_id
+             WHERE w.id = ? AND u.role IN ('admin','superadmin') LIMIT 1",
+            [$webappId]
+        );
+        if ($admin) return $admin;
+
+        // Fallback: Owner-User aus tenants.owner_user_id
+        return $this->db->queryOne(
+            "SELECT u.id, u.name, u.first_name, u.avatar_url
+             FROM users u JOIN tenants t ON t.owner_user_id = u.id
+             JOIN webapps w ON w.tenant_id = t.id
+             WHERE w.id = ? LIMIT 1",
+            [$webappId]
+        );
     }
 }
