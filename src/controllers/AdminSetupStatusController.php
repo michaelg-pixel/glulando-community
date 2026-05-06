@@ -1,16 +1,12 @@
 <?php
 /**
- * glulando.de — Admin Setup Status Controller v1.3 (LITE Phase 3.5)
+ * glulando.de — Admin Setup Status Controller v1.4 (LITE Phase 3.5)
  *
- * v1.3 (2026-05-06):
- *   - Multi-Community: akzeptiert ?webapp_id=X Parameter (UI Community-Switch)
- *   - Validierung: User darf nur eigene Tenants/additional sehen (sonst 403).
- *   - Parent-Tenant-Fallback fuer geerbte Settings:
- *       AI-Key, DS24-ID, Rechtstexte, AVV → erst current, dann parent
- *       Branding (Logo) + Affiliate-Produkte → bleiben pro Community
+ * v1.4 (2026-05-06): FIX — JWT-Feld heisst 'tid' (nicht 'tenant_id'). Auth-Check
+ *       schlug fuer alle User fehl (403). + Owner-Fallback ueber
+ *       tenants.owner_user_id fuer Same-Owner-Multi-Community-Cases.
  *
- * v1.2: Umlaute via \u{XXXX} Escapes.
- * v1.1: htmlspecialchars um $id, MIN_LEGAL_CONTENT_LEN, Logo-Pflicht.
+ * v1.3: Multi-Community: ?webapp_id=X + Parent-Tenant-Fallback.
  *
  * Route: GET /api/v1/admin/setup-status?webapp_id=X
  */
@@ -36,11 +32,9 @@ class AdminSetupStatusController
         $user = $GLOBALS['auth_user'] ?? null;
         if (!$user) { Response::error('Nicht autorisiert.', 401); return; }
 
-        // v1.3: Webapp aus Query-Param ODER URL-Subdomain
         $reqWid = !empty($_GET['webapp_id']) ? (int)$_GET['webapp_id'] : (int)($GLOBALS['webapp_id'] ?? 0);
         if ($reqWid <= 0) { Response::error('Kein WebApp-Kontext.', 400); return; }
 
-        // Resolve Context: aktuelle webapp + parent fuer geerbte Settings
         $ctx = $this->resolveContext($reqWid, $user);
         if (!$ctx) { Response::error('Zugriff verweigert.', 403); return; }
 
@@ -75,14 +69,13 @@ class AdminSetupStatusController
     }
 
     /**
-     * v1.3: Loese Webapp-Context auf inkl. Parent-Tenant fuer Vererbung.
-     * Sicherheit: User muss admin/owner des tenants oder parent-tenants sein.
-     * Returns: ['wid', 'tid', 'parent_wid', 'parent_tid'] oder null bei Zugriffsfehler.
+     * v1.4: JWT-Feld heisst 'tid' (Auth.php Z.36) — NICHT 'tenant_id'.
+     * + Owner-Fallback via tenants.owner_user_id fuer Same-Owner-Multi-Communities.
      */
     private function resolveContext(int $wid, object $user): ?array
     {
         $w = $this->db->queryOne(
-            "SELECT w.id, w.tenant_id, t.parent_tenant_id, t.tenant_type
+            "SELECT w.id, w.tenant_id, t.parent_tenant_id, t.owner_user_id, t.tenant_type
              FROM webapps w JOIN tenants t ON t.id = w.tenant_id
              WHERE w.id = ? AND w.status = 'active'",
             [$wid]
@@ -91,16 +84,24 @@ class AdminSetupStatusController
 
         $tid = (int)$w->tenant_id;
         $parentTid = !empty($w->parent_tenant_id) ? (int)$w->parent_tenant_id : null;
+        $ownerUid  = !empty($w->owner_user_id)  ? (int)$w->owner_user_id  : null;
 
-        // Zugriffspruefung: User-Tenant muss zur webapp passen ODER user ist superadmin
-        $userTid = (int)($user->tenant_id ?? 0);
+        // v1.4 FIX: JWT verwendet 'tid' (Auth.php), Fallback auf 'tenant_id'
+        $userTid = (int)($user->tid ?? $user->tenant_id ?? 0);
+        $userId  = (int)($user->sub ?? $user->id ?? 0);
         $isSuperadmin = ($user->role ?? '') === 'superadmin';
+
+        $parentOwnerUid = null;
+        if ($parentTid) {
+            $pt = $this->db->queryOne("SELECT owner_user_id FROM tenants WHERE id = ?", [$parentTid]);
+            $parentOwnerUid = $pt && !empty($pt->owner_user_id) ? (int)$pt->owner_user_id : null;
+        }
+
         $allowed = $isSuperadmin
-            || $userTid === $tid
-            || ($parentTid && $userTid === $parentTid);
+            || ($userTid && ($userTid === $tid || ($parentTid && $userTid === $parentTid)))
+            || ($userId && ($userId === $ownerUid || $userId === $parentOwnerUid));
         if (!$allowed) return null;
 
-        // Parent-WebApp ermitteln (primary tenant's webapp)
         $parentWid = null;
         if ($parentTid) {
             $pw = $this->db->queryOne(
