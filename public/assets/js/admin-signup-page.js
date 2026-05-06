@@ -1,6 +1,10 @@
-/* glulando — Admin-Signup Page (Standalone) v1.3 (LITE)
- * v1.3 30.04.2026: + niche + ds24_affiliate_id im payload (Phase 2 Lite-Plan)
- *                  Beide Pflichtfelder, Format-Validierung clientseitig.
+/* glulando — Admin-Signup Page (Standalone) v1.4 (LITE)
+ * v1.4 06.05.2026: + accept_ai_disclosure in Consent-Check + ai_consent im Payload.
+ *                  Backend AuthController::signupAdmin() loggt damit ai_disclosure
+ *                  + ai_profiling in consent_log (EU AI Act Art. 50 + UWG §5a
+ *                  Schleichwerbe-Schutz, weil AI-Affiliate-Empfehlungen ausgespielt
+ *                  werden). Vorher wurde Checkbox angezeigt aber nicht uebergeben.
+ * v1.3 30.04.2026: + niche + ds24_affiliate_id im payload (Phase 2 Lite-Plan).
  * v1.2: Fix sdValid Race-Condition.
  * v1.1: Entferne unnoetige localStorage-Speicherung.
  * v1.0: Initial.
@@ -12,8 +16,10 @@
  * Field-Mapping Frontend -> Backend:
  *   first_name, last_name, community_name, subdomain, niche,
  *   ds24_affiliate_id, email, password -> 1:1
- *   accept_tos + accept_privacy + accept_dpa -> tos_accepted: true
- *   accept_newsletter -> marketing_optin (optional)
+ *   accept_tos + accept_privacy + accept_dpa + accept_ai_disclosure -> tos_accepted: true
+ *   accept_dpa            -> av_accepted: true
+ *   accept_ai_disclosure  -> ai_consent: true   (v1.4)
+ *   accept_newsletter     -> marketing_optin (optional)
  */
 (function () {
   'use strict';
@@ -147,8 +153,12 @@
     if (!sdValid)         { showError('Subdomain-Pr\u00fcfung l\u00e4uft noch. Bitte kurz warten.'); return; }
 
     var fd = new FormData(form);
-    var allConsents = !!fd.get('accept_tos') && !!fd.get('accept_privacy') && !!fd.get('accept_dpa');
-    if (!allConsents) { showError('Bitte akzeptiere AGB, Datenschutzerkl\u00e4rung und AVV.'); return; }
+    // v1.4: AI-Disclosure-Checkbox nun auch im Consent-Gate
+    var allConsents = !!fd.get('accept_tos')
+                   && !!fd.get('accept_privacy')
+                   && !!fd.get('accept_dpa')
+                   && !!fd.get('accept_ai_disclosure');
+    if (!allConsents) { showError('Bitte akzeptiere AGB, Datenschutz, KI-Hinweis und AVV.'); return; }
 
     var payload = {
       first_name:        (fd.get('first_name')        || '').trim(),
@@ -162,6 +172,7 @@
       plan:              'starter',
       tos_accepted:      true,
       av_accepted:       true,
+      ai_consent:        true,             // v1.4: triggert Backend-Logging ai_disclosure + ai_profiling
       marketing_optin:   !!fd.get('accept_newsletter')
     };
     var ref = getCookie('gl_ref');
