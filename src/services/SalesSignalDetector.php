@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — Sales Signal Detector v4.5
+ * glulando.de — Sales Signal Detector v4.6
+ * v4.6 (2026-05-06): Member/Free-Filter konsistent + Schutz gegen KI-Comments.
+ *       - u.role IN ('member','free') statt nur 'member' (free-Member werden sonst ignoriert)
+ *       - c.fake_member_id IS NULL (verhindert SalesSignal-Trigger auf KI-Experten-Comments)
+ *       - p.fake_member_id IS NULL als Belt-and-Suspenders zusaetzlich zu is_ai_generated=0
  * v4.5: + Relevance-Threshold (>=70) im AI-Call — verhindert unpassende Kurs-Empfehlungen.
  *       Beispiel-Bug: Frage "Wie kann ich mit insta Geld verdienen" -> Kurs
  *       "Die 5 haeufigsten Fehler beim Empfehlen vermeiden" empfohlen, weil
@@ -68,19 +72,25 @@ class SalesSignalDetector
             );
             if (empty($courses)) continue;
 
+            // v4.6: + c.fake_member_id IS NULL + role free auch erlaubt
             $comments = $this->db->query(
                 "SELECT c.id, c.content, c.user_id, c.post_id, 'comment' as src, u.name as user_name, u.first_name
                  FROM comments c JOIN users u ON u.id = c.user_id JOIN posts p ON p.id = c.post_id
-                 WHERE p.webapp_id = ? AND c.is_ai_reply = 0 AND c.created_at > DATE_SUB(NOW(), INTERVAL 20 MINUTE) AND u.role = 'member'
+                 WHERE p.webapp_id = ? AND c.is_ai_reply = 0 AND c.fake_member_id IS NULL
+                   AND c.created_at > DATE_SUB(NOW(), INTERVAL 20 MINUTE)
+                   AND u.role IN ('member','free')
                    AND c.id NOT IN (SELECT CAST(JSON_UNQUOTE(JSON_EXTRACT(signal_data, '$.comment_id')) AS UNSIGNED)
                        FROM course_interest_signals WHERE webapp_id = ? AND signal_type = 'detected' AND JSON_EXTRACT(signal_data, '$.source') = 'comment')
                  ORDER BY c.created_at DESC LIMIT 10", [$wid, $wid]
             );
 
+            // v4.6: + p.fake_member_id IS NULL + role free auch erlaubt
             $posts = $this->db->query(
                 "SELECT p.id, p.id as post_id, p.content, p.user_id, 'post' as src, u.name as user_name, u.first_name
                  FROM posts p JOIN users u ON u.id = p.user_id
-                 WHERE p.webapp_id = ? AND p.is_ai_generated = 0 AND p.created_at > DATE_SUB(NOW(), INTERVAL 20 MINUTE) AND u.role = 'member'
+                 WHERE p.webapp_id = ? AND p.is_ai_generated = 0 AND p.fake_member_id IS NULL
+                   AND p.created_at > DATE_SUB(NOW(), INTERVAL 20 MINUTE)
+                   AND u.role IN ('member','free')
                    AND p.id NOT IN (SELECT CAST(JSON_UNQUOTE(JSON_EXTRACT(signal_data, '$.post_id')) AS UNSIGNED)
                        FROM course_interest_signals WHERE webapp_id = ? AND signal_type = 'detected' AND JSON_EXTRACT(signal_data, '$.source') = 'post')
                  ORDER BY p.created_at DESC LIMIT 10", [$wid, $wid]
