@@ -1,14 +1,10 @@
 <?php
+// v2.2: Upsell-Stack ersetzt Recurring-Logik. 30% auf Hauptprodukt (685858/599€)
+//        + Dauerhafte Neuerungen (688674/197€) + 5 Communitys (690166/497€)
+//        + Unlimited Push (690169/297€) = bis 477€ Provision pro Käufer.
 // v2.1: Launch-Datum 11.06.2026 → 04.06.2026 (Counter + alle Datums-Mentions).
-// v2.0: Lite-Anpassung — kein 8-Launches-Plan, nur 1 Launch, Features auf Lite reduziert.
-//        30% Provision bleibt + Hervorhebung Recurring-Abo (97€/Monat).
-// v1.7: Launch-Zeiten auf 20:00 Uhr (war 00:00 - Timer falsch).
-// v1.6: YouTube-Embed (youtube-nocookie.com) fuer Feature-Walkthrough.
-// v1.5: + Dailymotion-Embed fuer Feature-Walkthrough Video (2. Video-Dummy).
-// v1.4: + dummy video, legal links inside gate-card; cookie banner stays accessible on gate
-// v1.3: + dummy video above hero CTA, AGB in footer, cookie settings button
-// v1.2: Removed gate-skip button and first hero-video (above stats).
-// v1.1: Gate-Mode Support fuer /magnodesign Sub-Affiliate Recruitment.
+// v2.0: Lite-Anpassung — kein 8-Launches-Plan, nur 1 Launch.
+// v1.x: Gate-Mode, Cookie-Banner, Toasts (unverändert).
 $magnodesignMode        = $magnodesignMode        ?? false;
 $magnodesignDs24Link    = $magnodesignDs24Link    ?? '#';
 $magnodesignPartnerName = $magnodesignPartnerName ?? 'Dein Partner';
@@ -83,13 +79,15 @@ h1 span{color:#e8c97a}
 .nb p{font-size:13px;color:#c0c0c0;line-height:1.55}
 .upsells{display:flex;flex-direction:column;gap:8px;margin-bottom:14px}
 .upsell{background:#161616;border:1px solid #2e2e2e;border-radius:12px;padding:14px 16px;display:flex;justify-content:space-between;align-items:center;gap:12px}
+.upsell.main{background:linear-gradient(135deg,#e8c97a18,#e8c97a05);border-color:#e8c97a60}
 .upsell-l{flex:1;min-width:0}
 .upsell-l b{display:block;font-size:14px;font-weight:700;color:#f0ede8;margin-bottom:2px;line-height:1.35}
+.upsell.main .upsell-l b{color:#e8c97a}
 .upsell-l span{font-size:12px;color:#a0a0a0;line-height:1.4}
 .upsell-r{text-align:right;flex-shrink:0;min-width:88px}
 .upsell-r strong{display:block;color:#e8c97a;font-size:17px;font-weight:900;letter-spacing:-.3px}
 .upsell-r em{font-size:10.5px;color:#888;font-style:normal;text-transform:uppercase;letter-spacing:.4px;display:block;margin-top:1px}
-.upsell-r .vk{display:block;color:#666;font-size:11px;font-weight:500;text-decoration:line-through;margin-bottom:2px}
+.upsell-r .vk{display:block;color:#666;font-size:11px;font-weight:500;margin-bottom:2px}
 .upsell-sum{background:#e8c97a12;border:1px solid #e8c97a40;border-radius:12px;padding:16px 18px;text-align:center;font-size:13.5px;color:#f0ede8;font-weight:600}
 .upsell-sum b{color:#e8c97a;font-size:22px;display:block;margin-top:4px;letter-spacing:-.5px}
 .upsell-sum small{display:block;color:#888;font-size:11px;font-weight:500;margin-top:4px;text-transform:uppercase;letter-spacing:.5px}
@@ -210,7 +208,7 @@ body.gate-on .hdr,body.gate-on .wrap,body.gate-on footer,body.gate-on .toast{fil
 <div class="gate" id="gate" style="display:none">
   <div class="gate-card">
     <div class="g-logo">G</div>
-    <h2>Werde Affiliate-Partner.<br><span>30% Provision &mdash; lebenslang &amp; recurring.</span></h2>
+    <h2>Werde Affiliate-Partner.<br><span>Bis zu 477&euro; Provision pro K&auml;ufer.</span></h2>
     <p class="g-sub">Verkn&uuml;pfe dich in 30&nbsp;Sekunden mit Digistore24 &mdash; dann schalten wir dir die komplette Partnerseite frei.</p>
 
     <div class="gate-video">
@@ -258,8 +256,8 @@ function unlockGate(){
 
 <div class="hero">
   <div class="badge"><span class="dot"></span> Launch &middot; 4. Juni 2026 &middot; 20:00 Uhr</div>
-  <h1>Verdiene <span>30%</span> &mdash; auch auf jedes Folge-Monat. Lifetime.</h1>
-  <p class="sub">Schick deine Kontakte zu Glulando. In 60&nbsp;Sekunden steht ihre KI-Community &mdash; mit 10&nbsp;KI-Experten, 30&nbsp;Tagen Posts und eigener Subdomain. Du verdienst beim Erstkauf <strong style="color:#e8c97a">und</strong> bei jedem Folge-Monat des Abos. Deine ID bleibt f&uuml;r immer im System.</p>
+  <h1>Verdiene bis zu <span>477&euro;</span> pro K&auml;ufer &mdash; Lifetime First-ID.</h1>
+  <p class="sub">Schick deine Kontakte zu Glulando. In 60&nbsp;Sekunden steht ihre KI-Community. Du verdienst <strong style="color:#e8c97a">30%</strong> auf das Hauptprodukt <strong style="color:#e8c97a">und</strong> jeden Upsell &mdash; bis zu <strong style="color:#e8c97a">477&euro;</strong> pro Käufer. Deine ID bleibt für immer im System.</p>
 
   <div class="cd" id="cd">
     <div class="cd-lbl">Launch-Start in</div>
@@ -273,8 +271,8 @@ function unlockGate(){
   </div>
 
   <div class="stats">
-    <div class="stat"><strong>30%</strong><span>Provision<br>je Verkauf</span></div>
-    <div class="stat"><strong>Recurring</strong><span>Auch auf jedes<br>Folge-Monat</span></div>
+    <div class="stat"><strong>30%</strong><span>Provision auf<br>jedes Produkt</span></div>
+    <div class="stat"><strong>477&euro;</strong><span>Maximum pro<br>K&auml;ufer m&ouml;glich</span></div>
     <div class="stat"><strong>First-ID</strong><span>Lifetime &mdash;<br>kein Last-Cookie</span></div>
   </div>
 
@@ -287,7 +285,7 @@ function unlockGate(){
 </div>
 
 <div class="quote">
-  <p>Wir verkaufen kein komplexes Tool &mdash; <b>wir liefern fertige KI-Communities.</b> Der K&auml;ufer macht in 60&nbsp;Sekunden ein Setup, dann l&auml;uft alles: 10&nbsp;KI-Experten, 30&nbsp;Tage Posts, Affiliate-Sales mit seiner DS24-ID. <b>Deine ID bleibt f&uuml;r immer im System &mdash; auch beim monatlichen Abo.</b></p>
+  <p>Wir verkaufen kein komplexes Tool &mdash; <b>wir liefern fertige KI-Communities.</b> Der K&auml;ufer macht in 60&nbsp;Sekunden ein Setup, dann l&auml;uft alles. Beim Checkout sieht er <b>3 starke Upsells</b> &mdash; Dauerhafte Updates, mehr Communitys, Unlimited Push. <b>Du verdienst 30% auf jedes davon.</b></p>
 </div>
 
 <div class="sec">
@@ -336,7 +334,7 @@ function unlockGate(){
   <h2>5 Gr&uuml;nde, die den Unterschied machen.</h2>
   <div class="nobrainer">
     <div class="nb"><h3><span class="nb-ico">&#128274;</span>Kein Last-Cookie</h3><p>Wer den Lead zuerst bringt, beh&auml;lt ihn. Deine ID wird mit dem Nutzer dauerhaft verkn&uuml;pft &mdash; nicht in einem Cookie.</p></div>
-    <div class="nb"><h3><span class="nb-ico">&#128181;</span>Recurring Provision</h3><p>30% beim Erstkauf <b>und</b> auf jedes Folge-Monat. Solange dein Kunde aktiv ist, verdienst du mit.</p></div>
+    <div class="nb"><h3><span class="nb-ico">&#128200;</span>Upsell-Stack im Checkout</h3><p>3 starke Upsells direkt im Checkout-Flow &mdash; Dauerhafte Updates, 5 Communitys, Unlimited Push. <b>Bis zu 477&euro;</b> Provision pro K&auml;ufer.</p></div>
     <div class="nb"><h3><span class="nb-ico">&#9889;</span>60-Sek-Onboarding</h3><p>Kein Funnel-Lernkurve, kein Setup-Marathon. Bezahlen &rarr; Form &rarr; Live. Conversion-Killer eliminiert.</p></div>
     <div class="nb"><h3><span class="nb-ico">&#129302;</span>KI macht den Rest</h3><p>10 KI-Experten posten, antworten, verkaufen. Der K&auml;ufer muss nichts schreiben. Activity-Rate &uarr;.</p></div>
     <div class="nb"><h3><span class="nb-ico">&#127919;</span>First-Mover Markt</h3><p>Eine Multi-Tenant-KI-Community-Plattform mit Auto-Setup gibt es im DACH-Raum so noch nicht.</p></div>
@@ -345,14 +343,16 @@ function unlockGate(){
 
 <div class="sec">
   <span class="sec-lbl">Deine Provisionen</span>
-  <h2>Erstkauf + Recurring-Abo.</h2>
-  <p class="lead">Der K&auml;ufer zahlt einmalig und dann monatlich. Du bekommst <strong style="color:#e8c97a">30% auf beides &mdash; lifetime</strong>:</p>
+  <h2>Hauptprodukt + 3 Upsells.</h2>
+  <p class="lead">Der K&auml;ufer sieht im Checkout das Hauptprodukt &mdash; danach <strong style="color:#e8c97a">3 Upsells direkt im Flow</strong>. Du bekommst <strong style="color:#e8c97a">30% auf alles</strong>:</p>
   <div class="upsells">
-    <div class="upsell"><div class="upsell-l"><b>Erstkauf &mdash; Glulando Lite</b><span>Setup + Lifetime-Plattform-Zugang</span></div><div class="upsell-r"><span class="vk">599&euro;</span><strong>179,70&euro;</strong><em>einmalig</em></div></div>
-    <div class="upsell"><div class="upsell-l"><b>Folge-Abo &mdash; Glulando Lite Monthly</b><span>Plattform-Betrieb, Updates, Support</span></div><div class="upsell-r"><span class="vk">97&euro;</span><strong>29,10&euro;</strong><em>pro Monat</em></div></div>
+    <div class="upsell main"><div class="upsell-l"><b>Hauptprodukt &mdash; Glulando Lite Lifetime</b><span>Setup + Lifetime-Plattform-Zugang</span></div><div class="upsell-r"><span class="vk">599&euro;</span><strong>179,70&euro;</strong><em>einmalig</em></div></div>
+    <div class="upsell"><div class="upsell-l"><b>Upsell 1 &mdash; Dauerhafte Neuerungen</b><span>Lifetime auf alle k&uuml;nftigen Features</span></div><div class="upsell-r"><span class="vk">197&euro;</span><strong>59,10&euro;</strong><em>einmalig</em></div></div>
+    <div class="upsell"><div class="upsell-l"><b>Upsell 2 &mdash; 5 zus&auml;tzliche Communitys</b><span>Mehr Subdomains, mehr Nischen</span></div><div class="upsell-r"><span class="vk">497&euro;</span><strong>149,10&euro;</strong><em>einmalig</em></div></div>
+    <div class="upsell"><div class="upsell-l"><b>Upsell 3 &mdash; Unlimited Push-Nachrichten</b><span>Kein Tageslimit f&uuml;r KI-Pushes</span></div><div class="upsell-r"><span class="vk">297&euro;</span><strong>89,10&euro;</strong><em>einmalig</em></div></div>
   </div>
-  <div class="upsell-sum">Pro aktivem Kunden im 1.&nbsp;Jahr<b>528,90&euro;</b><small>179,70&euro; einmalig + 12&times; 29,10&euro; recurring</small></div>
-  <p style="font-size:12px;color:#888;line-height:1.5;margin-top:10px;text-align:center">Bleibt der Kunde l&auml;nger aktiv, l&auml;uft die Recurring-Provision weiter. Auszahlung direkt &uuml;ber Digistore24.</p>
+  <div class="upsell-sum">Maximum pro K&auml;ufer (alle Upsells)<b>477,00&euro;</b><small>1.590&euro; VK &middot; 30% Provision &middot; einmalig je Verkauf</small></div>
+  <p style="font-size:12px;color:#888;line-height:1.5;margin-top:10px;text-align:center">Auch wer nur das Hauptprodukt kauft &mdash; du bekommst <b style="color:#e8c97a">179,70&euro;</b>. Auszahlung direkt &uuml;ber Digistore24.</p>
 </div>
 
 <div class="sec">
@@ -394,8 +394,8 @@ function unlockGate(){
   <div class="faqs">
     <details class="faq"><summary>Was kostet mich die Partnerschaft?</summary><div class="faq-body"><b>Nichts.</b> Keine Geb&uuml;hr, kein Abo, kein Mindestumsatz.</div></details>
     <details class="faq"><summary>Wie funktioniert das First-ID-Tracking?</summary><div class="faq-body">Deine <b>Digistore24-ID wird dauerhaft mit dem Nutzer verkn&uuml;pft</b> &mdash; nicht in einem Cookie. Wer dich zuerst bringt, beh&auml;lt dich.</div></details>
-    <details class="faq"><summary>Bekomme ich auch Provision auf das Folge-Abo?</summary><div class="faq-body"><b>Ja.</b> 30% sowohl auf den Erstkauf (599&euro;) als auch auf jedes Folge-Monat (97&euro;). Solange dein Kunde aktiv bleibt, l&auml;uft deine Provision weiter.</div></details>
-    <details class="faq"><summary>Was verdiene ich pro Kunde?</summary><div class="faq-body">Erstkauf: <b>179,70&euro;</b> einmalig. Recurring: <b>29,10&euro;/Monat</b>. Im ersten Jahr also <b>528,90&euro;</b> pro aktivem Kunden &mdash; und mehr, wenn er l&auml;nger bleibt.</div></details>
+    <details class="faq"><summary>Bekomme ich auch Provision auf die Upsells?</summary><div class="faq-body"><b>Ja &mdash; 30% auf jeden.</b> Hauptprodukt 599&euro; (179,70&euro;) + Dauerhafte Updates 197&euro; (59,10&euro;) + 5 Communitys 497&euro; (149,10&euro;) + Unlimited Push 297&euro; (89,10&euro;). Maximum: <b>477&euro; pro K&auml;ufer.</b></div></details>
+    <details class="faq"><summary>Was verdiene ich pro Kunde?</summary><div class="faq-body">Minimum (nur Hauptprodukt): <b>179,70&euro;</b>. Maximum (alle Upsells): <b>477&euro;</b>. Realistisch ist mit 1&ndash;2 Upsells zu rechnen &mdash; also <b>240&ndash;330&euro;</b> Schnitt pro K&auml;ufer.</div></details>
     <details class="faq"><summary>Wann werde ich ausgezahlt?</summary><div class="faq-body">Auszahlungen laufen direkt &uuml;ber <b>Digistore24</b> &mdash; automatisch und zuverl&auml;ssig.</div></details>
     <details class="faq"><summary>Muss ich selbst verkaufen?</summary><div class="faq-body">Nein. Die KI &uuml;bernimmt Onboarding, Coaching und Closing. Du schickst die Leads &mdash; den Rest macht die Plattform.</div></details>
     <details class="faq"><summary>Was passiert mit meinen Daten?</summary><div class="faq-body">DSGVO-konform, Server in Deutschland. Details: <a href="/legal/datenschutz">Datenschutz</a>.</div></details>
