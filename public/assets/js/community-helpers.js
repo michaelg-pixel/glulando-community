@@ -1,9 +1,9 @@
 /**
- * glulando — Community Helpers v3.7
+ * glulando — Community Helpers v3.8
+ * v3.8: KI-Badge auch fuer Admin-User-Kommentare mit is_ai_reply=1 (nicht nur Fake-Members).
+ *       _aiBadgeHtml() akzeptiert jetzt 3. Parameter isAiReply.
+ *       renderCommentNode uebergibt c.is_ai_reply.
  * v3.7: BUGFIX — data-ai-labeled NUR setzen wenn Badge wirklich da ist.
- *       Vorher wurde das Attribut immer auf "" gesetzt -> hasAttribute() = true
- *       -> member-ai-label.js skipte Coach-Auto-Reply-Kommentare und konnte
- *       das KI-Badge nicht via _aiCommentIds nachtraeglich setzen.
  * v3.6: FIX — URL-Links in Kommentaren klickbar (nicht mehr nur in Admin-Posts)
  * v3.5: AI-Badge DIREKT in renderCommentNode eingebaut (kein nachtraegliches Patchen)
  * v3.4: + data-author-id auf comment-node
@@ -38,9 +38,11 @@ const REACTIONS = {like:'\u2764\uFE0F', fire:'\uD83D\uDD25', lightbulb:'\uD83D\u
 const LINKED_ICONS = {course:'\uD83C\uDF93',webinar:'\uD83C\uDF99\uFE0F',vsl:'\uD83C\uDFAC',coaching:'\uD83D\uDC65'};
 const LINKED_LABELS = {course:'Zum Kurs',webinar:'Zum Webinar',vsl:'Zum Video',coaching:'Zum Coaching'};
 
-/** v3.5: Inline AI-Badge fuer Fake-Member-Inhalte */
-function _aiBadgeHtml(authorId, small) {
-    if (!authorId || parseInt(authorId, 10) < 900000) return '';
+/** v3.8: Inline AI-Badge — greift bei Fake-Members ODER bei is_ai_reply=1 (Admin-Coach-Replies) */
+function _aiBadgeHtml(authorId, small, isAiReply) {
+    var isFakeAi = authorId && parseInt(authorId, 10) >= 900000;
+    var isAdminAi = !!isAiReply;
+    if (!isFakeAi && !isAdminAi) return '';
     var lbl = (window.GL_LANG || 'de') === 'en' ? 'AI' : 'KI';
     var cls = small ? 'ai-badge ai-badge-sm' : 'ai-badge';
     return ' <span class="' + cls + '" title="' + ((window.GL_LANG || 'de') === 'en' ? 'AI-generated content' : 'KI-generierter Inhalt') + '">\u{1F916} ' + lbl + '</span>';
@@ -50,13 +52,11 @@ function renderContent(text, authorRole) {
     if (!text) return '';
     let s = H.esc(text);
     const isAdminPost = authorRole === 'admin' || authorRole === 'superadmin';
-    // Button-Syntax: nur Admin darf interaktive Buttons einbauen
     if (isAdminPost) {
         s = s.replace(/\[button:([^\]|]+)\|([^\]]+)\]/g, '<a href="$2" target="_blank" rel="noopener" style="display:inline-block;margin:8px 0 4px;padding:10px 20px;background:var(--primary);color:#fff;border-radius:10px;text-decoration:none;font-weight:600;font-size:14px">$1</a>');
     } else {
         s = s.replace(/\[button:([^\]|]+)\|([^\]]+)\]/g, '$1');
     }
-    // v3.6 FIX: URL-Links IMMER klickbar (fuer alle Rollen, inkl. Kommentare)
     s = s.replace(/(https?:\/\/[^\s<"']+)/g, '<a href="$1" target="_blank" rel="noopener" style="color:var(--primary);text-decoration:underline;word-break:break-all">$1</a>');
     s = s.replace(/#(\w{2,30})/g, '<span class="hashtag" style="color:var(--primary);cursor:pointer;font-weight:600" data-tag="$1">#$1</span>');
     s = s.replace(/@(\w{2,30})/g, '<span class="mention" style="color:var(--primary-light);cursor:pointer;font-weight:600" data-user="$1">@$1</span>');
@@ -98,9 +98,7 @@ function buildCommentTree(comments) {
     return roots;
 }
 
-/** v3.7: data-ai-labeled NUR setzen wenn badge wirklich da ist —
- *  sonst blockiert hasAttribute() das nachtraegliche Labeling durch member-ai-label.js
- *  (das Coach-Auto-Replies via _aiCommentIds erkennen will). */
+/** v3.8: c.is_ai_reply wird an _aiBadgeHtml uebergeben — KI-Badge greift auch bei Admin-Coach-Replies */
 function renderCommentNode(c, postId, depth, isAdmin) {
     const indent = Math.min(depth, 2) * 24;
     const aInit = (c.author?.name||'?')[0].toUpperCase();
@@ -108,7 +106,7 @@ function renderCommentNode(c, postId, depth, isAdmin) {
     const nameSlug = (c.author?.name||'').replace(/\s+/g,'').substring(0,20);
     const canDel = c.is_mine || isAdmin;
     const authorId = c.author?.id || '';
-    const badge = _aiBadgeHtml(authorId, true);
+    const badge = _aiBadgeHtml(authorId, true, c.is_ai_reply);
     const labeledAttr = badge ? ' data-ai-labeled="1"' : '';
     const avatarHtml = (c.author?.avatar && c.author.avatar.length > 4)
         ? `<img src="${H.esc(c.author.avatar)}" style="width:28px;height:28px;border-radius:50%;object-fit:cover;display:block;" loading="lazy">`
