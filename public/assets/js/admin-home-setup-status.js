@@ -1,9 +1,11 @@
 /**
- * glulando — Admin Home Setup Status v1.0
- * Zeigt einen Setup-Check oben im Admin-Home.
- * Prueft: AI-Key, DS24-ID, Affiliate-Produkte, Branding, Rechtstexte, AVV.
- * Polling: 1x bei Mount + nach Tab-Switch zurueck zu /admin/home.
- * Wenn alles done -> Erfolgs-Banner (24h dismissed in localStorage).
+ * glulando — Admin Home Setup Status v1.1
+ * v1.1 (2026-05-06): Fix Mount-Point — .ask-feed (linke Spalte von admin-home.js)
+ *       statt vager Generic-Selektoren. + Wait-for-Mount Polling fuer Race-Condition.
+ *       + Path-Match exakt /admin/home (admin-home.js hoert nur auf diesen Pfad).
+ *       + Cleanup bei Page-Wechsel weg von /admin/home.
+ * v1.0: Initial — Setup-Check Block (AI-Key, DS24-ID, Affiliate-Produkte,
+ *       Branding, Rechtstexte, AVV) oben im Admin-Home.
  */
 (function () {
     if (window.__gl_setup_status_v1) return;
@@ -12,19 +14,14 @@
     const CARD_ID = 'gl-setup-status-card';
     const STORE_KEY = 'gl_setup_done_seen_at';
     const DISMISS_HOURS = 24;
+    const MOUNT_SELECTOR = '.ask-feed';
 
     function esc(s) {
         return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
     }
 
     function isAdminHome() {
-        return /^\/admin\/(home|dashboard)\/?$/.test(location.pathname);
-    }
-
-    function getMountPoint() {
-        return document.querySelector('.admin-home, #admin-home, .home-container, main.app-main, [data-page="admin-home"]')
-            || document.querySelector('main')
-            || document.body;
+        return location.pathname === '/admin/home';
     }
 
     function isDoneSeenRecently() {
@@ -36,6 +33,11 @@
 
     function markDoneSeen() {
         try { localStorage.setItem(STORE_KEY, String(Date.now())); } catch (_) {}
+    }
+
+    function removeCard() {
+        const old = document.getElementById(CARD_ID);
+        if (old) old.remove();
     }
 
     async function fetchStatus() {
@@ -51,14 +53,13 @@
 
     function renderCheckRow(c) {
         const col = priorityColor(c.priority, c.ok);
-        const action = c.ok
-            ? ''
-            : `<a href="${esc(c.action_url)}" class="gl-setup-action" data-action-url="${esc(c.action_url)}"
-                  style="display:inline-block;background:${col.border};color:#fff;padding:6px 12px;
-                         border-radius:6px;text-decoration:none;font-size:12px;font-weight:600;
-                         white-space:nowrap;">
-                  ${esc(c.action_text || 'Einrichten')} \u2192
-               </a>`;
+        const action = c.ok ? '' :
+            `<a href="${esc(c.action_url)}" class="gl-setup-action" data-action-url="${esc(c.action_url)}"
+                style="display:inline-block;background:${col.border};color:#fff;padding:6px 12px;
+                       border-radius:6px;text-decoration:none;font-size:12px;font-weight:600;
+                       white-space:nowrap;">
+                ${esc(c.action_text || 'Einrichten')} \u2192
+             </a>`;
 
         return `
         <div class="gl-setup-row" style="
@@ -74,7 +75,7 @@
               ${esc(c.label)}
             </div>
             <div style="color:${col.text};opacity:.85;font-size:12px;line-height:1.4;margin-top:2px;">
-              ${c.hint /* hint kann <strong> enthalten - vom Backend geprueft */}
+              ${c.hint /* Backend liefert kontrolliertes HTML */}
             </div>
           </div>
           ${action}
@@ -83,7 +84,6 @@
 
     function renderCard(data) {
         const { all_done, progress, total_checks, done_count, critical_open, recommended_open, checks } = data;
-
         if (all_done && isDoneSeenRecently()) return '';
 
         const headerColor = critical_open > 0 ? '#ef4444' : (recommended_open > 0 ? '#f59e0b' : '#10b981');
@@ -95,7 +95,7 @@
                 : `${recommended_open} empfohlene${recommended_open !== 1 ? '' : 'r'} Schritt${recommended_open !== 1 ? 'e' : ''}`);
 
         const subText = all_done
-            ? 'Deine Community ist startklar. Trag noch fehlende Affiliate-Produkte ein wenn du Empfehlungen willst.'
+            ? 'Deine Community ist startklar.'
             : `${done_count} von ${total_checks} erledigt`;
 
         const closeBtn = all_done
@@ -104,13 +104,11 @@
                          font-size:18px;line-height:1;padding:4px 8px;opacity:.6;">\u2715</button>`
             : '';
 
-        const rowsHtml = all_done
-            ? ''
-            : checks.filter(c => !c.ok).map(renderCheckRow).join('');
+        const rowsHtml = all_done ? '' : checks.filter(c => !c.ok).map(renderCheckRow).join('');
 
         return `
         <div id="${CARD_ID}" style="
-            background:#fff;border:1px solid #e5e7eb;border-radius:10px;
+            background:#fff;border:1px solid #e2e8f0;border-radius:12px;
             padding:16px;margin:0 0 16px;box-shadow:0 1px 3px rgba(0,0,0,.04);">
           <div style="display:flex;align-items:flex-start;gap:12px;margin-bottom:${all_done ? '0' : '12px'};">
             <div style="font-size:24px;line-height:1;">${headerIcon}</div>
@@ -118,8 +116,8 @@
               <div style="font-weight:700;font-size:15px;color:${headerColor};line-height:1.2;">
                 ${esc(headerText)}
               </div>
-              <div style="font-size:12px;color:#6b7280;margin-top:2px;">${esc(subText)}</div>
-              <div style="margin-top:8px;height:6px;background:#f3f4f6;border-radius:3px;overflow:hidden;">
+              <div style="font-size:12px;color:#64748b;margin-top:2px;">${esc(subText)}</div>
+              <div style="margin-top:8px;height:6px;background:#f1f5f9;border-radius:3px;overflow:hidden;">
                 <div style="width:${progress}%;height:100%;background:${headerColor};
                             transition:width .4s ease;"></div>
               </div>
@@ -139,42 +137,56 @@
             });
         }
 
-        // SPA-Navigation fuer Action-Links
         host.querySelectorAll('.gl-setup-action').forEach(a => {
             a.addEventListener('click', (e) => {
                 const url = a.getAttribute('data-action-url');
-                if (url && window.Router && typeof window.Router.navigate === 'function') {
+                if (url && typeof Router !== 'undefined' && typeof Router.navigate === 'function') {
                     e.preventDefault();
-                    window.Router.navigate(url);
+                    Router.navigate(url);
                 }
+                // sonst: normale Browser-Navigation als Fallback
             });
         });
     }
 
+    /**
+     * v1.1: Wartet bis .ask-feed im DOM ist (admin-home.js mountet asynchron via Router).
+     * Maximal 4s warten (20 * 200ms).
+     */
+    function waitForMount(callback, attempts) {
+        attempts = attempts || 0;
+        const mount = document.querySelector(MOUNT_SELECTOR);
+        if (mount) return callback(mount);
+        if (attempts >= 20 || !isAdminHome()) return;
+        setTimeout(() => waitForMount(callback, attempts + 1), 200);
+    }
+
     async function render() {
         if (!isAdminHome()) {
-            const old = document.getElementById(CARD_ID);
-            if (old) old.remove();
+            removeCard();
             return;
         }
 
         const data = await fetchStatus();
         if (!data) return;
 
+        // Nochmal pruefen — kann sein dass User waehrenddessen weiternavigiert ist
+        if (!isAdminHome()) return;
+
         const html = renderCard(data);
-
-        const old = document.getElementById(CARD_ID);
-        if (old) old.remove();
-
+        removeCard();
         if (!html) return;
 
-        const mount = getMountPoint();
-        const wrapper = document.createElement('div');
-        wrapper.innerHTML = html;
-        const card = wrapper.firstElementChild;
-        mount.insertBefore(card, mount.firstChild);
-
-        bindEvents(card, data.all_done);
+        waitForMount((mount) => {
+            // Falls in der Zwischenzeit doch noch eine Card erstellt wurde
+            if (document.getElementById(CARD_ID)) return;
+            const wrapper = document.createElement('div');
+            wrapper.innerHTML = html;
+            const card = wrapper.firstElementChild;
+            if (!card) return;
+            mount.insertBefore(card, mount.firstChild);
+            bindEvents(card, data.all_done);
+        });
     }
 
     let routeWatchHandle = null;
@@ -185,15 +197,16 @@
         routeWatchHandle = setInterval(() => {
             if (location.pathname !== lastPath) {
                 lastPath = location.pathname;
-                if (isAdminHome()) setTimeout(render, 300);
+                // immer rendern → render() entscheidet selber ob Card raus oder neu
+                setTimeout(render, 400);
             }
         }, 800);
     }
 
     function boot() {
-        if (isAdminHome()) setTimeout(render, 500);
+        if (isAdminHome()) setTimeout(render, 600);
         startRouteWatch();
-        window.addEventListener('popstate', () => setTimeout(render, 300));
+        window.addEventListener('popstate', () => setTimeout(render, 400));
     }
 
     window.glSetupStatus = { refresh: render };
@@ -204,5 +217,5 @@
         boot();
     }
 
-    console.log('[gl-setup-status v1] Loaded');
+    console.log('[gl-setup-status v1.1] Loaded');
 })();
