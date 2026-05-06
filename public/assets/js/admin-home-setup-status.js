@@ -1,11 +1,15 @@
 /**
- * glulando — Admin Home Setup Status v1.5
- * v1.5 (2026-05-06): FIX — Community-Switch rendert korrekt neue Daten:
- *       - webapp_id explizit durch render/fetchStatus durchreichen (kein State-Read)
- *       - _renderInFlight Lock wird bei Community-Switch ignoriert (forcedWid)
- *       - Nach community-switch: removeCard + sofort neu laden mit neuer wid
- * v1.4: Multi-Community Support (webapp_id aus State).
+ * glulando.de — Admin Home Setup Status v1.5 (LITE Phase 3.6)
+ *
+ * v1.5 (2026-05-06):
+ *   - Retry-Interval: alle 8s prüfen ob Karte fehlt → erneut rendern.
+ *     Behebt Race-Condition wenn Initial-Render beim API-Call scheitert.
+ *   - Share-Banner entfernt (aus scripts.json gelöscht) → kein CSS-Order-Konflikt mehr.
+ *
+ * v1.4 (2026-05-06): Multi-Community Support — sendet ?webapp_id=X aus
+ *       State.webapp.id mit; lauscht auf 'community-switch' Event.
  * v1.3: Erledigte ausblenden, Karte verschwindet bei all_done.
+ * v1.0-1.2: Initial + Wait-for-Mount.
  */
 (function () {
     if (window.__gl_setup_status_v1) return;
@@ -36,10 +40,10 @@
         return null;
     }
 
-    async function fetchStatus(wid) {
+    async function fetchStatus() {
         try {
-            const id = wid || getActiveWebappId();
-            const url = id ? `/admin/setup-status?webapp_id=${id}` : '/admin/setup-status';
+            const wid = getActiveWebappId();
+            const url = wid ? `/admin/setup-status?webapp_id=${wid}` : '/admin/setup-status';
             return await API.get(url);
         }
         catch (e) { console.warn('[setup-status] fetch failed:', e); return null; }
@@ -136,14 +140,12 @@
     }
 
     let _renderInFlight = false;
-
-    /** v1.5: forced=true ignoriert _renderInFlight (fuer Community-Switch) */
-    async function render(wid, forced) {
+    async function render() {
         if (!isAdminHome()) { removeCard(); return; }
-        if (_renderInFlight && !forced) return;
+        if (_renderInFlight) return;
         _renderInFlight = true;
         try {
-            const data = await fetchStatus(wid || null);
+            const data = await fetchStatus();
             if (!data || !isAdminHome()) return;
 
             const html = renderCard(data);
@@ -164,31 +166,39 @@
         }
     }
 
-    let _lastPath = location.pathname;
+    let lastPath = location.pathname;
 
     function startRouteWatch() {
         setInterval(() => {
-            if (location.pathname !== _lastPath) {
-                _lastPath = location.pathname;
-                setTimeout(() => render(null, false), 400);
+            if (location.pathname !== lastPath) {
+                lastPath = location.pathname;
+                setTimeout(render, 400);
             }
         }, 800);
     }
 
-    /** v1.5: webapp_id direkt aus Event-Detail — kein State-Timing-Problem */
+    /** v1.5: Retry-Interval — alle 8s prüfen ob Karte fehlt */
+    function startRetryWatch() {
+        setInterval(() => {
+            if (!isAdminHome()) return;
+            if (document.getElementById(CARD_ID)) return; // bereits vorhanden
+            if (_renderInFlight) return;
+            render();
+        }, 8000);
+    }
+
     function bindCommunitySwitch() {
-        window.addEventListener('community-switch', (e) => {
-            const wid = e.detail?.webapp_id ? parseInt(e.detail.webapp_id, 10) : null;
-            removeCard(); // sofort alte Karte weg
-            setTimeout(() => render(wid, true), 200); // forced=true, explizite wid
+        window.addEventListener('community-switch', () => {
+            setTimeout(render, 150);
         });
     }
 
     function boot() {
-        if (isAdminHome()) setTimeout(() => render(null, false), 600);
+        if (isAdminHome()) setTimeout(render, 800);
         startRouteWatch();
+        startRetryWatch();
         bindCommunitySwitch();
-        window.addEventListener('popstate', () => setTimeout(() => render(null, false), 400));
+        window.addEventListener('popstate', () => setTimeout(render, 400));
     }
 
     window.glSetupStatus = { refresh: render };
