@@ -1,11 +1,12 @@
 /* ═══════════════════════════════════════════════════
-   glulando — Mobile Responsive Patch v1.0
+   glulando — Mobile Responsive Patch v1.1
    Fixes fuer:
    1. SuperAdmin Credits Feature-Preise Tabelle
    2. SuperAdmin Dashboard Tabellen
    3. Admin Referral Member-Tab
    4. Credit-Input Touch-Targets
    5. Admin Home Chat Chips
+   6. Tutorial-Video-Banner Mobile-Margins (v1.1)
    ═══════════════════════════════════════════════════ */
 
 /* ─── 1. SuperAdmin Credits: Feature-Preise Tabelle ─── */
@@ -147,5 +148,33 @@
   .ah-bub {
     max-width: 90% !important;
     font-size: 13px !important;
+  }
+}
+
+/* ─── 6. Tutorial-Video-Banner: Mobile Margins (v1.1) ─
+   Problem: Banner wird via JS in #page-content injiziert mit
+   margin-bottom:20px aber ohne horizontale Margins. Auf
+   /admin/home setzt admin-home.js padding:0 auf #page-content,
+   wodurch das Banner auf mobil bis an die Rand klebt.
+   Loesung: explizite horizontale Margins fuer das Banner auf
+   mobil, plus block-Sizing damit die Margins greifen.
+   ─────────────────────────────────────────────────── */
+@media (max-width: 768px) {
+  #tutorial-video-banner {
+    margin-left: 12px !important;
+    margin-right: 12px !important;
+    margin-top: 12px !important;
+    margin-bottom: 16px !important;
+    /* falls Container-padding unterschiedlich, width clampen damit
+       sie nicht laenger als der sichtbare Bereich wird */
+    max-width: calc(100% - 24px) !important;
+    box-sizing: border-box !important;
+  }
+}
+@media (max-width: 400px) {
+  #tutorial-video-banner {
+    margin-left: 8px !important;
+    margin-right: 8px !important;
+    max-width: calc(100% - 16px) !important;
   }
 }
