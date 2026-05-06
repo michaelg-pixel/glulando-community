@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — Compliance Controller v1.7
+ * glulando.de — Compliance Controller v1.8
+ * v1.8 06.05.2026: FIX executeDataDeletion() — password_hash existiert nicht.
+ *   Spalte heisst 'password'. Vorher schlug die Datenloeschung mit SQL-Error
+ *   ab → User-Anonymisierung wurde nie durchgefuehrt → DSGVO Art. 17 Verletzung.
+ *   ENUM users.status wurde zudem um 'deleted' erweitert (DB-Migration).
  * v1.7 05.05.2026: Plattform-Default-Texte (webapp_id IS NULL) werden jetzt
  *   in adminLegalPages() fuer ALLE Communities zurueckgegeben (nicht nur
  *   webapp_id=1). Frontend zeigt sie als "Plattform-Standard"-Badge —
@@ -405,6 +409,11 @@ class ComplianceController
         $this->db->query("INSERT INTO consent_log (user_id, tenant_id, consent_type, version, action, ip_address, user_agent) VALUES (?, ?, ?, ?, ?, ?, ?)", [$userId, $tenantId, $type, $version, $action, $_SERVER['REMOTE_ADDR'] ?? null, mb_substr($_SERVER['HTTP_USER_AGENT'] ?? '', 0, 500)]);
     }
 
+    /**
+     * v1.8 FIX: password_hash existiert nicht, Spalte heisst 'password'.
+     * Vorher: SQL-Error → User-Anonymisierung schlug fehl → DSGVO-Verletzung.
+     * status='deleted' nun gueltig (ENUM um 'deleted' erweitert).
+     */
     private function executeDataDeletion(int $userId, int $tenantId): void
     {
         $this->db->query("DELETE FROM chat_messages WHERE user_id = ?", [$userId]);
@@ -419,6 +428,6 @@ class ComplianceController
         $this->db->query("DELETE FROM course_progress WHERE user_id = ?", [$userId]);
         $this->db->query("DELETE FROM user_intent_profiles WHERE user_id = ?", [$userId]);
         $this->db->query("DELETE FROM cookie_consents WHERE user_id = ?", [$userId]);
-        $this->db->query("UPDATE users SET email = CONCAT('deleted_', id, '@anonymized.local'), first_name = 'Gel\u{00f6}scht', last_name = 'DSGVO', password_hash = '', avatar_url = NULL, status = 'deleted' WHERE id = ?", [$userId]);
+        $this->db->query("UPDATE users SET email = CONCAT('deleted_', id, '@anonymized.local'), first_name = 'Gel\u{00f6}scht', last_name = 'DSGVO', password = '', avatar_url = NULL, status = 'deleted' WHERE id = ?", [$userId]);
     }
 }
