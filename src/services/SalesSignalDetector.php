@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — Sales Signal Detector v4.4
+ * glulando.de — Sales Signal Detector v4.5
+ * v4.5: + Relevance-Threshold (>=70) im AI-Call — verhindert unpassende Kurs-Empfehlungen.
+ *       Beispiel-Bug: Frage "Wie kann ich mit insta Geld verdienen" -> Kurs
+ *       "Die 5 haeufigsten Fehler beim Empfehlen vermeiden" empfohlen, weil
+ *       KI gezwungen war IRGENDEINEN Kurs zu liefern. Jetzt: relevance unter 70 = kein Signal.
  * v4.4: + SalesGuardService Integration (Kill-Switch, Opt-out, Cooldown) | Negativ-Intent -> persistent Opt-out
  * v4.3: + Negativ-Intent-Guard: stoppt Sales-Signal bei Ablehnungs-Keywords
  * v4.2: FIX — Queue-Dedup auf DB-Ebene (verhindert Duplikate auch bei failed/skipped)
@@ -14,6 +18,9 @@ use Glulando\Core\Database;
 
 class SalesSignalDetector
 {
+    /** v4.5: Mindest-Relevance fuer eine Kurs-Empfehlung. Darunter -> kein Signal. */
+    private const MIN_RELEVANCE = 70;
+
     /** v4.3: Negativ-Keywords — wenn eines vorkommt -> kein Sales-Signal + Opt-out */
     private const NEGATIVE_KEYWORDS = [
         'kein interesse', 'keine interesse', 'nicht interessiert',
@@ -190,15 +197,42 @@ class SalesSignalDetector
             fn($c) => "ID:{$c->id} \"{$c->title}\" — " . mb_substr($c->description ?? '', 0, 80), $courses
         ));
 
-        $prompt = "Community-Beitrag:\n\"{$text}\"\n\nKurse:\n{$courseList}\n\n"
-            . "Kaufsignal? JSON: {\"signal\":true/false,\"course_id\":123,\"reason\":\"...\",\"hook\":\"Aufhaenger\",\"hook_type\":\"frage|frustration|lernwunsch|hilfe\"}\n"
-            . "Kein Signal: {\"signal\":false}";
+        // v4.5: Prompt mit Relevance-Score + klarem Beispiel gegen Halluzination
+        $threshold = self::MIN_RELEVANCE;
+        $prompt = "Community-Beitrag:\n\"{$text}\"\n\nVerfuegbare Kurse:\n{$courseList}\n\n"
+            . "AUFGABE: Pruefe ob EINER der Kurse THEMATISCH WIRKLICH zur Frage des Members passt.\n\n"
+            . "WICHTIG: Wenn KEIN Kurs konkret die Frage loest, gib signal:false zurueck.\n"
+            . "Lieber kein Signal als ein unpassender Kurs.\n\n"
+            . "BEISPIELE:\n"
+            . "- Frage 'Wie verdiene ich mit Insta Geld?' + Kurs 'Empfehlungen geben' = relevance 20 -> signal:false\n"
+            . "- Frage 'SEO Tipps?' + Kurs 'SEO Mastery' = relevance 95 -> signal:true\n"
+            . "- Frage 'Ich bin neu' + Kurs 'Funnel-Aufbau' = relevance 25 -> signal:false\n\n"
+            . "JSON-Format:\n"
+            . "{\"signal\":true,\"course_id\":123,\"relevance\":0-100,\"reason\":\"warum passt der Kurs\",\"hook\":\"Aufhaenger\",\"hook_type\":\"frage|frustration|lernwunsch|hilfe\"}\n"
+            . "Bei relevance unter {$threshold} ODER kein passender Kurs:\n"
+            . "{\"signal\":false}";
 
         try {
-            $r = $this->ai->chat('Sales-Analyst. Kaufsignale erkennen. NUR JSON.',
+            $r = $this->ai->chat('Sales-Analyst. Streng. Lieber kein Signal als ein unpassender Kurs. NUR JSON.',
                 [['role' => 'user', 'content' => $prompt]], '', $wid, 0.3, 200);
             $parsed = $this->parseJson($r['content'] ?? '');
-            if ($parsed && !empty($parsed['signal']) && !empty($parsed['course_id'])) return $parsed;
+            if (!$parsed || empty($parsed['signal']) || empty($parsed['course_id'])) return null;
+
+            // v4.5: Relevance-Threshold-Gate
+            $relevance = (int)($parsed['relevance'] ?? 0);
+            if ($relevance < self::MIN_RELEVANCE) {
+                error_log("[SalesSignal] Skip wid={$wid} relevance={$relevance} text=" . mb_substr($text, 0, 60));
+                return null;
+            }
+
+            // Sicherheitscheck: course_id muss in der gelieferten Liste sein
+            $validIds = array_map(fn($c) => (int)$c->id, $courses);
+            if (!in_array((int)$parsed['course_id'], $validIds, true)) {
+                error_log("[SalesSignal] Invalid course_id={$parsed['course_id']} wid={$wid}");
+                return null;
+            }
+
+            return $parsed;
         } catch (\Throwable $e) { error_log("SalesSignal AI: " . $e->getMessage()); }
         return null;
     }
