@@ -1,11 +1,11 @@
 /**
- * glulando — Admin Home Setup Status v1.1
- * v1.1 (2026-05-06): Fix Mount-Point — .ask-feed (linke Spalte von admin-home.js)
- *       statt vager Generic-Selektoren. + Wait-for-Mount Polling fuer Race-Condition.
- *       + Path-Match exakt /admin/home (admin-home.js hoert nur auf diesen Pfad).
- *       + Cleanup bei Page-Wechsel weg von /admin/home.
- * v1.0: Initial — Setup-Check Block (AI-Key, DS24-ID, Affiliate-Produkte,
- *       Branding, Rechtstexte, AVV) oben im Admin-Home.
+ * glulando — Admin Home Setup Status v1.2
+ * v1.2 (2026-05-06): Erledigte Aufgaben werden jetzt als gruene Zeile gezeigt
+ *       (statt ausgefiltert). Setup-Karte zeigt vollstaendigen Status —
+ *       erledigt = gruen mit Haken, offen = rot/gelb mit !/Kreis.
+ *       Bessere UX, klarer Fortschritts-Eindruck.
+ * v1.1: Wait-for-Mount + Path-Match exakt /admin/home + Cleanup bei Wechsel.
+ * v1.0: Initial — Setup-Check Block oben im Admin-Home.
  */
 (function () {
     if (window.__gl_setup_status_v1) return;
@@ -53,6 +53,7 @@
 
     function renderCheckRow(c) {
         const col = priorityColor(c.priority, c.ok);
+        // v1.2: erledigte Checks zeigen keinen Action-Button mehr — sind ja fertig
         const action = c.ok ? '' :
             `<a href="${esc(c.action_url)}" class="gl-setup-action" data-action-url="${esc(c.action_url)}"
                 style="display:inline-block;background:${col.border};color:#fff;padding:6px 12px;
@@ -104,7 +105,9 @@
                          font-size:18px;line-height:1;padding:4px 8px;opacity:.6;">\u2715</button>`
             : '';
 
-        const rowsHtml = all_done ? '' : checks.filter(c => !c.ok).map(renderCheckRow).join('');
+        // v1.2: ALLE Checks anzeigen (auch erledigte = gruen) statt nur offene.
+        // Bei all_done bleibt's ausgeblendet (Header reicht).
+        const rowsHtml = all_done ? '' : checks.map(renderCheckRow).join('');
 
         return `
         <div id="${CARD_ID}" style="
@@ -144,15 +147,10 @@
                     e.preventDefault();
                     Router.navigate(url);
                 }
-                // sonst: normale Browser-Navigation als Fallback
             });
         });
     }
 
-    /**
-     * v1.1: Wartet bis .ask-feed im DOM ist (admin-home.js mountet asynchron via Router).
-     * Maximal 4s warten (20 * 200ms).
-     */
     function waitForMount(callback, attempts) {
         attempts = attempts || 0;
         const mount = document.querySelector(MOUNT_SELECTOR);
@@ -170,7 +168,6 @@
         const data = await fetchStatus();
         if (!data) return;
 
-        // Nochmal pruefen — kann sein dass User waehrenddessen weiternavigiert ist
         if (!isAdminHome()) return;
 
         const html = renderCard(data);
@@ -178,7 +175,6 @@
         if (!html) return;
 
         waitForMount((mount) => {
-            // Falls in der Zwischenzeit doch noch eine Card erstellt wurde
             if (document.getElementById(CARD_ID)) return;
             const wrapper = document.createElement('div');
             wrapper.innerHTML = html;
@@ -197,7 +193,6 @@
         routeWatchHandle = setInterval(() => {
             if (location.pathname !== lastPath) {
                 lastPath = location.pathname;
-                // immer rendern → render() entscheidet selber ob Card raus oder neu
                 setTimeout(render, 400);
             }
         }, 800);
@@ -217,5 +212,5 @@
         boot();
     }
 
-    console.log('[gl-setup-status v1.1] Loaded');
+    console.log('[gl-setup-status v1.2] Loaded');
 })();
