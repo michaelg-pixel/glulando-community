@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — Auth Controller v6.0 (LITE)
+ * glulando.de — Auth Controller v6.1 (LITE)
+ * v6.1 06.05.2026: signupAdmin() — loggt ai_disclosure + ai_profiling in
+ *       consent_log wenn ai_consent im Payload (EU AI Act Art. 50 + UWG §5a).
+ *       Frontend admin-signup-page.js v1.4 sendet das Flag jetzt mit; vorher
+ *       war Checkbox im UI aber Wert wurde nie zum Backend transportiert.
  * v6.0 05.05.2026: register() — Pay-First-Gate fuer kostenpflichtige Communities.
  *       Wenn webapp_access_settings.member_paid_enabled=1, wird Self-Registration
  *       blockiert (403). Members muessen den Beitritt ueber DS24 buchen; der
@@ -341,6 +345,11 @@ class AuthController
         $this->db->insert("INSERT INTO consent_log (user_id, tenant_id, consent_type, version, action, ip_address, user_agent) VALUES (?, ?, 'datenschutz', '1.0', 'accepted', ?, ?)", [$userId, $tenantId, $adIp, $adUa]);
         if (!empty($input['av_accepted'])) {
             $this->db->insert("INSERT INTO consent_log (user_id, tenant_id, consent_type, version, action, ip_address, user_agent) VALUES (?, ?, 'avv', '1.0', 'accepted', ?, ?)", [$userId, $tenantId, $adIp, $adUa]);
+        }
+        // v6.1: ai_consent → ai_disclosure + ai_profiling (EU AI Act Art. 50 + UWG §5a)
+        if (!empty($input['ai_consent'])) {
+            $this->db->insert("INSERT INTO consent_log (user_id, tenant_id, consent_type, version, action, ip_address, user_agent) VALUES (?, ?, 'ai_disclosure', '1.0', 'accepted', ?, ?)", [$userId, $tenantId, $adIp, $adUa]);
+            $this->db->insert("INSERT INTO consent_log (user_id, tenant_id, consent_type, version, action, ip_address, user_agent) VALUES (?, ?, 'ai_profiling', '1.0', 'accepted', ?, ?)", [$userId, $tenantId, $adIp, $adUa]);
         }
         if (!empty($input['marketing_optin']) || !empty($input['newsletter'])) {
             $this->db->insert("INSERT INTO consent_log (user_id, tenant_id, consent_type, version, action, ip_address, user_agent) VALUES (?, ?, 'marketing_email', '1.0', 'accepted', ?, ?)", [$userId, $tenantId, $adIp, $adUa]);
