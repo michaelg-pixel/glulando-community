@@ -1,30 +1,18 @@
 <?php
 /**
- * glulando.de — Admin Setup Status Controller v1.2 (LITE Phase 3.5)
+ * glulando.de — Admin Setup Status Controller v1.3 (LITE Phase 3.5)
  *
- * v1.2 (2026-05-06):
- *   - FIX: Umlaute korrekt mit \u{XXXX} Escapes (double-quoted Strings).
- *     Vorher "koennen/oeffnen/unvollstaendig" als ASCII-Ersatz, jetzt
- *     "k\u{00F6}nnen / \u{00F6}ffnen / unvollst\u{00E4}ndig" → rendert als
- *     korrekte UTF-8 Umlaute.
+ * v1.3 (2026-05-06):
+ *   - Multi-Community: akzeptiert ?webapp_id=X Parameter (UI Community-Switch)
+ *   - Validierung: User darf nur eigene Tenants/additional sehen (sonst 403).
+ *   - Parent-Tenant-Fallback fuer geerbte Settings:
+ *       AI-Key, DS24-ID, Rechtstexte, AVV → erst current, dann parent
+ *       Branding (Logo) + Affiliate-Produkte → bleiben pro Community
  *
- * v1.1 (2026-05-06):
- *   - SECURITY: htmlspecialchars() um $id (DS24) und $count (Produkte).
- *   - Legal-Pages: content_len >= MIN_LEGAL_CONTENT_LEN (100 chars).
- *   - Branding: Logo-Pflicht statt unzuverlaessigem name/color-Check.
+ * v1.2: Umlaute via \u{XXXX} Escapes.
+ * v1.1: htmlspecialchars um $id, MIN_LEGAL_CONTENT_LEN, Logo-Pflicht.
  *
- * Liefert dem Admin-Home einen Setup-Check:
- *  - AI-Key vorhanden?
- *  - DS24-Affiliate-ID hinterlegt?
- *  - Affiliate-Produkte eingetragen?
- *  - Branding gesetzt (Logo)?
- *  - Rechtstexte mit echtem Inhalt veroeffentlicht (Impressum, Datenschutz, AGB)?
- *  - AVV signiert?
- *
- * Jeder Check: { ok, label, hint, action_url, action_text, priority }
- * priority: critical | recommended | done
- *
- * Route: GET /api/v1/admin/setup-status
+ * Route: GET /api/v1/admin/setup-status?webapp_id=X
  */
 
 namespace Glulando\Controllers;
@@ -42,20 +30,27 @@ class AdminSetupStatusController
 
     public function __construct() { $this->db = Database::getInstance(); }
 
-    /** GET /admin/setup-status */
+    /** GET /admin/setup-status?webapp_id=X */
     public function index(array $params = []): void
     {
-        $wid = (int)($GLOBALS['webapp_id'] ?? 0);
-        $tid = (int)($GLOBALS['tenant_id'] ?? 0);
-        if ($wid <= 0 || $tid <= 0) { Response::error('Kein WebApp-Kontext.', 400); return; }
+        $user = $GLOBALS['auth_user'] ?? null;
+        if (!$user) { Response::error('Nicht autorisiert.', 401); return; }
+
+        // v1.3: Webapp aus Query-Param ODER URL-Subdomain
+        $reqWid = !empty($_GET['webapp_id']) ? (int)$_GET['webapp_id'] : (int)($GLOBALS['webapp_id'] ?? 0);
+        if ($reqWid <= 0) { Response::error('Kein WebApp-Kontext.', 400); return; }
+
+        // Resolve Context: aktuelle webapp + parent fuer geerbte Settings
+        $ctx = $this->resolveContext($reqWid, $user);
+        if (!$ctx) { Response::error('Zugriff verweigert.', 403); return; }
 
         $checks = [
-            $this->checkAiKey($wid),
-            $this->checkDs24Id($wid, $tid),
-            $this->checkAffiliateProducts($wid),
-            $this->checkBranding($wid),
-            $this->checkLegalPages($wid),
-            $this->checkAvv($tid),
+            $this->checkAiKey($ctx),
+            $this->checkDs24Id($ctx),
+            $this->checkAffiliateProducts($ctx['wid']),
+            $this->checkBranding($ctx['wid']),
+            $this->checkLegalPages($ctx),
+            $this->checkAvv($ctx),
         ];
 
         $criticalOpen = 0; $recommendedOpen = 0; $done = 0;
@@ -64,70 +59,116 @@ class AdminSetupStatusController
             if ($c['priority'] === 'critical') $criticalOpen++;
             else $recommendedOpen++;
         }
-
         $totalOpen = $criticalOpen + $recommendedOpen;
         $progress = (int) round(($done / count($checks)) * 100);
-        $allDone = ($totalOpen === 0);
 
         Response::success([
-            'all_done'         => $allDone,
-            'progress'         => $progress,
-            'total_checks'     => count($checks),
-            'done_count'       => $done,
-            'critical_open'    => $criticalOpen,
+            'all_done' => ($totalOpen === 0),
+            'progress' => $progress,
+            'total_checks' => count($checks),
+            'done_count' => $done,
+            'critical_open' => $criticalOpen,
             'recommended_open' => $recommendedOpen,
-            'checks'           => $checks,
+            'webapp_id' => $ctx['wid'],
+            'checks' => $checks,
         ]);
+    }
+
+    /**
+     * v1.3: Loese Webapp-Context auf inkl. Parent-Tenant fuer Vererbung.
+     * Sicherheit: User muss admin/owner des tenants oder parent-tenants sein.
+     * Returns: ['wid', 'tid', 'parent_wid', 'parent_tid'] oder null bei Zugriffsfehler.
+     */
+    private function resolveContext(int $wid, object $user): ?array
+    {
+        $w = $this->db->queryOne(
+            "SELECT w.id, w.tenant_id, t.parent_tenant_id, t.tenant_type
+             FROM webapps w JOIN tenants t ON t.id = w.tenant_id
+             WHERE w.id = ? AND w.status = 'active'",
+            [$wid]
+        );
+        if (!$w) return null;
+
+        $tid = (int)$w->tenant_id;
+        $parentTid = !empty($w->parent_tenant_id) ? (int)$w->parent_tenant_id : null;
+
+        // Zugriffspruefung: User-Tenant muss zur webapp passen ODER user ist superadmin
+        $userTid = (int)($user->tenant_id ?? 0);
+        $isSuperadmin = ($user->role ?? '') === 'superadmin';
+        $allowed = $isSuperadmin
+            || $userTid === $tid
+            || ($parentTid && $userTid === $parentTid);
+        if (!$allowed) return null;
+
+        // Parent-WebApp ermitteln (primary tenant's webapp)
+        $parentWid = null;
+        if ($parentTid) {
+            $pw = $this->db->queryOne(
+                "SELECT id FROM webapps WHERE tenant_id = ? AND status = 'active' LIMIT 1",
+                [$parentTid]
+            );
+            $parentWid = $pw ? (int)$pw->id : null;
+        }
+
+        return ['wid' => (int)$w->id, 'tid' => $tid, 'parent_wid' => $parentWid, 'parent_tid' => $parentTid];
     }
 
     /* ──────────────────── Einzelne Checks ──────────────────── */
 
-    private function checkAiKey(int $wid): array
+    private function checkAiKey(array $ctx): array
     {
+        $wids = array_filter([$ctx['wid'], $ctx['parent_wid']]);
+        $placeholders = implode(',', array_fill(0, count($wids), '?'));
         $row = $this->db->queryOne(
             "SELECT COUNT(*) as cnt FROM webapp_api_integrations i
              JOIN api_providers p ON p.id = i.provider_id
-             WHERE i.webapp_id = ? AND i.active = 1
+             WHERE i.webapp_id IN ($placeholders) AND i.active = 1
                AND i.api_key_enc IS NOT NULL AND LENGTH(i.api_key_enc) > 0
                AND p.slug IN ('" . implode("','", self::AI_PROVIDER_SLUGS) . "')",
-            [$wid]
+            $wids
         );
         $ok = (int)($row->cnt ?? 0) > 0;
         return [
-            'key'         => 'ai_key',
-            'ok'          => $ok,
-            'label'       => 'KI-Key hinterlegt',
-            'hint'        => $ok ? 'Mindestens ein AI-Provider ist aktiv.' : "Hinterlege deinen Claude/OpenAI/Gemini-Key, damit KI-Experten antworten k\u{00F6}nnen.",
-            'action_url'  => '/admin/integrations',
+            'key' => 'ai_key',
+            'ok' => $ok,
+            'label' => 'KI-Key hinterlegt',
+            'hint' => $ok ? 'Mindestens ein AI-Provider ist aktiv.' : "Hinterlege deinen Claude/OpenAI/Gemini-Key, damit KI-Experten antworten k\u{00F6}nnen.",
+            'action_url' => '/admin/integrations',
             'action_text' => "Integrationen \u{00F6}ffnen",
-            'priority'    => $ok ? 'done' : 'recommended',
+            'priority' => $ok ? 'done' : 'recommended',
         ];
     }
 
-    private function checkDs24Id(int $wid, int $tid): array
+    private function checkDs24Id(array $ctx): array
     {
-        $tenant = $this->db->queryOne(
-            "SELECT ds24_affiliate_id FROM tenants WHERE id = ?", [$tid]
+        $tids = array_filter([$ctx['tid'], $ctx['parent_tid']]);
+        $placeholders = implode(',', array_fill(0, count($tids), '?'));
+        $row = $this->db->queryOne(
+            "SELECT ds24_affiliate_id FROM tenants WHERE id IN ($placeholders) AND ds24_affiliate_id IS NOT NULL AND ds24_affiliate_id != '' LIMIT 1",
+            $tids
         );
-        $id = trim((string)($tenant->ds24_affiliate_id ?? ''));
+        $id = trim((string)($row->ds24_affiliate_id ?? ''));
         if ($id === '') {
+            $wids = array_filter([$ctx['wid'], $ctx['parent_wid']]);
+            $ph2 = implode(',', array_fill(0, count($wids), '?'));
             $cfg = $this->db->queryOne(
-                "SELECT digistore_vendor_id FROM webapp_api_configs WHERE webapp_id = ?", [$wid]
+                "SELECT digistore_vendor_id FROM webapp_api_configs WHERE webapp_id IN ($ph2) AND digistore_vendor_id IS NOT NULL AND digistore_vendor_id != '' LIMIT 1",
+                $wids
             );
             $id = trim((string)($cfg->digistore_vendor_id ?? ''));
         }
         $ok = ($id !== '');
         $idSafe = htmlspecialchars($id, ENT_QUOTES, 'UTF-8');
         return [
-            'key'         => 'ds24_id',
-            'ok'          => $ok,
-            'label'       => 'Digistore24-Affiliate-ID',
-            'hint'        => $ok
+            'key' => 'ds24_id',
+            'ok' => $ok,
+            'label' => 'Digistore24-Affiliate-ID',
+            'hint' => $ok
                 ? "Deine ID: <strong>{$idSafe}</strong>"
                 : 'Trage deine DS24-Affiliate-ID ein, damit Provisionen dir zugeordnet werden.',
-            'action_url'  => '/admin/settings#digistore',
+            'action_url' => '/admin/settings#digistore',
             'action_text' => "Einstellungen \u{00F6}ffnen",
-            'priority'    => $ok ? 'done' : 'critical',
+            'priority' => $ok ? 'done' : 'critical',
         ];
     }
 
@@ -141,51 +182,48 @@ class AdminSetupStatusController
         $count = (int)($row->cnt ?? 0);
         $ok = ($count > 0);
         return [
-            'key'         => 'affiliate_products',
-            'ok'          => $ok,
-            'label'       => 'Affiliate-Produkte',
-            'hint'        => $ok
+            'key' => 'affiliate_products',
+            'ok' => $ok,
+            'label' => 'Affiliate-Produkte',
+            'hint' => $ok
                 ? "{$count} aktive Produkte. KI-Experten k\u{00F6}nnen sie empfehlen."
                 : "Trage deine DS24-Promolinks ein, damit KI-Experten passende Empfehlungen geben k\u{00F6}nnen.",
-            'action_url'  => '/admin/affiliate-products',
+            'action_url' => '/admin/affiliate-products',
             'action_text' => "Produkte hinzuf\u{00FC}gen",
-            'priority'    => $ok ? 'done' : 'recommended',
+            'priority' => $ok ? 'done' : 'recommended',
         ];
     }
 
     private function checkBranding(int $wid): array
     {
-        $w = $this->db->queryOne(
-            "SELECT logo_url FROM webapps WHERE id = ?", [$wid]
-        );
+        $w = $this->db->queryOne("SELECT logo_url FROM webapps WHERE id = ?", [$wid]);
         $ok = !empty($w->logo_url);
         return [
-            'key'         => 'branding',
-            'ok'          => $ok,
-            'label'       => 'Branding (Logo)',
-            'hint'        => $ok ? 'Logo ist gesetzt.' : "Lade dein Community-Logo hoch f\u{00FC}r professionelle Wiedererkennung.",
-            'action_url'  => '/admin/branding',
+            'key' => 'branding',
+            'ok' => $ok,
+            'label' => 'Branding (Logo)',
+            'hint' => $ok ? 'Logo ist gesetzt.' : "Lade dein Community-Logo hoch f\u{00FC}r professionelle Wiedererkennung.",
+            'action_url' => '/admin/branding',
             'action_text' => 'Branding bearbeiten',
-            'priority'    => $ok ? 'done' : 'recommended',
+            'priority' => $ok ? 'done' : 'recommended',
         ];
     }
 
-    private function checkLegalPages(int $wid): array
+    private function checkLegalPages(array $ctx): array
     {
+        $wids = array_filter([$ctx['wid'], $ctx['parent_wid']]);
+        $placeholders = implode(',', array_fill(0, count($wids), '?'));
         $rows = $this->db->query(
-            "SELECT page_type, LENGTH(content) as content_len FROM legal_pages
-             WHERE webapp_id = ? AND published = 1
-               AND page_type IN ('" . implode("','", self::REQUIRED_LEGAL_PAGES) . "')",
-            [$wid]
+            "SELECT page_type, MAX(LENGTH(content)) as content_len FROM legal_pages
+             WHERE webapp_id IN ($placeholders) AND published = 1
+               AND page_type IN ('" . implode("','", self::REQUIRED_LEGAL_PAGES) . "')
+             GROUP BY page_type",
+            $wids
         );
-        $present = [];
-        $stubs = [];
+        $present = []; $stubs = [];
         foreach ($rows ?: [] as $r) {
-            if ((int)$r->content_len >= self::MIN_LEGAL_CONTENT_LEN) {
-                $present[] = $r->page_type;
-            } else {
-                $stubs[] = $r->page_type;
-            }
+            if ((int)$r->content_len >= self::MIN_LEGAL_CONTENT_LEN) $present[] = $r->page_type;
+            else $stubs[] = $r->page_type;
         }
         $missing = array_values(array_diff(self::REQUIRED_LEGAL_PAGES, $present));
         $ok = empty($missing);
@@ -207,34 +245,37 @@ class AdminSetupStatusController
         }
 
         return [
-            'key'         => 'legal_pages',
-            'ok'          => $ok,
-            'label'       => 'Rechtstexte (Impressum, Datenschutz, AGB)',
-            'hint'        => $hint,
-            'action_url'  => '/admin/legal',
+            'key' => 'legal_pages',
+            'ok' => $ok,
+            'label' => 'Rechtstexte (Impressum, Datenschutz, AGB)',
+            'hint' => $hint,
+            'action_url' => '/admin/legal',
             'action_text' => "Rechtstexte \u{00F6}ffnen",
-            'priority'    => $ok ? 'done' : 'critical',
+            'priority' => $ok ? 'done' : 'critical',
         ];
     }
 
-    private function checkAvv(int $tid): array
+    private function checkAvv(array $ctx): array
     {
+        $tids = array_filter([$ctx['tid'], $ctx['parent_tid']]);
+        $placeholders = implode(',', array_fill(0, count($tids), '?'));
         $row = $this->db->queryOne(
             "SELECT signed_at FROM contracts
-             WHERE tenant_id = ? AND type = 'data_processing' LIMIT 1",
-            [$tid]
+             WHERE tenant_id IN ($placeholders) AND type = 'data_processing'
+               AND signed_at IS NOT NULL LIMIT 1",
+            $tids
         );
         $ok = !empty($row->signed_at ?? null);
         return [
-            'key'         => 'avv',
-            'ok'          => $ok,
-            'label'       => 'AVV-Vertrag (Auftragsverarbeitung)',
-            'hint'        => $ok
+            'key' => 'avv',
+            'ok' => $ok,
+            'label' => 'AVV-Vertrag (Auftragsverarbeitung)',
+            'hint' => $ok
                 ? 'AVV ist akzeptiert (DSGVO-Audit-Trail vorhanden).'
                 : "Pflicht nach Art. 28 DSGVO \u{2014} bitte den AVV-Vertrag akzeptieren.",
-            'action_url'  => '/admin/legal',
+            'action_url' => '/admin/legal',
             'action_text' => 'AVV akzeptieren',
-            'priority'    => $ok ? 'done' : 'critical',
+            'priority' => $ok ? 'done' : 'critical',
         ];
     }
 }
