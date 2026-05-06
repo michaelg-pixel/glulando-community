@@ -1,12 +1,18 @@
 <?php
 /**
- * glulando.de — Sales Reply Service v2.5
- * v2.5: + SalesReplyPushNotifier — dedizierter Push mit Consent-Check + Dedup
- * v2.4: + SalesGuardService Integration (Kill-Switch, Opt-out, Rate-Limit, Cooldown)
- * v2.3: + Max 2 AI-Replies pro Post | Reply wird von zufaelligem Fake-Expert gepostet
- * v2.2: FIX — Endlos-Loop-Guard: kein Reply wenn AI-Reply <24h ohne User-Reaktion
- * v2.1: + Bonus-Tools als Verkaufsargument in Community-Kommentaren
- * v2.0: + Queue-Verarbeitung, CTA-Button, Conversion-Tracking, Best-Hook-Feedback
+ * glulando.de — Sales Reply Service v2.6
+ * v2.6: + UWG \xC2\xA75a / KI-VO Werbe-Kennzeichnung im Reply
+ *       - Prefix "\xF0\x9F\x93\xA2 Anzeige" wird automatisch dem Reply vorangestellt
+ *       - Disclosure-Footer (Provisionshinweis) wird angeh\xC3\xA4ngt
+ *       - System-Prompt-Hinweis dass es Werbung ist
+ *       Kombiniert mit Frontend-Badge (member-sales-comment-ad-badge.js)
+ *       und KI-Disclaimer-Modal v1.2.
+ * v2.5: + SalesReplyPushNotifier
+ * v2.4: + SalesGuardService Integration
+ * v2.3: + Max 2 AI-Replies pro Post | Reply von zufaelligem Fake-Expert
+ * v2.2: FIX Endlos-Loop-Guard
+ * v2.1: + Bonus-Tools als Verkaufsargument
+ * v2.0: + Queue, CTA-Button, Conversion-Tracking
  */
 
 namespace Glulando\Services;
@@ -16,6 +22,10 @@ use Glulando\Core\Database;
 class SalesReplyService
 {
     private const MAX_AI_REPLIES_PER_POST = 2;
+
+    // v2.6: Werbe-Kennzeichnung (UWG \xC2\xA75a) — wird vor jedem Reply gesetzt
+    private const AD_PREFIX = "\xF0\x9F\x93\xA2 Anzeige\n\n";
+    private const AD_FOOTER = "\n\n\xE2\x80\x94\n\xE2\x84\xB9\xEF\xB8\x8F Provisionslink \xE2\x80\x94 bei Kauf erh\xC3\xA4lt der Coach eine Verg\xC3\xBCtung.";
 
     private Database $db;
     private AiService $ai;
@@ -58,14 +68,12 @@ class SalesReplyService
 
     public function postSalesReply(int $wid, int $postId, int $memberId, int $courseId, string $memberComment, string $hook): ?int
     {
-        // v2.4: Zentrale Guard-Pruefung (Kill-Switch, Opt-out, Rate-Limit, Cooldown)
         $block = SalesGuardService::blockReason($wid, $memberId, $postId);
         if ($block) {
             error_log("[SalesReply] Skip post {$postId} user {$memberId}: {$block}");
             return null;
         }
 
-        // v2.3 GUARD A: Max 2 AI-Replies pro Post
         $aiCount = $this->db->queryOne(
             "SELECT COUNT(*) as cnt FROM comments WHERE post_id = ? AND is_ai_reply = 1",
             [$postId]
@@ -75,7 +83,6 @@ class SalesReplyService
             return null;
         }
 
-        // v2.2 GUARD B: AI-Reply <24h ohne User-Reaktion -> stop
         $lastAiReply = $this->db->queryOne(
             "SELECT id, created_at FROM comments
              WHERE post_id = ? AND is_ai_reply = 1 AND created_at > DATE_SUB(NOW(), INTERVAL 24 HOUR)
@@ -149,7 +156,9 @@ class SalesReplyService
         );
         if (!$reply) return null;
 
-        // v2.3: Zufaelligen Fake-Expert als Absender (Fallback = Admin)
+        // v2.6: Werbe-Kennzeichnung wrappen (UWG \xC2\xA75a)
+        $reply = self::AD_PREFIX . $reply . self::AD_FOOTER;
+
         $expert = $this->pickExpertFakeMember($wid, (string)($course->niche ?? ''));
         if ($expert) {
             $commentId = $this->db->insert(
@@ -171,7 +180,6 @@ class SalesReplyService
         if ($commentId) {
             try { (new CommentNotificationService())->notify($postId, $commentId, $coachName, (int)$admin->id); } catch (\Throwable $e) {}
 
-            // v2.5: Dedizierter Sales-Push (Consent-aware + Dedup)
             try {
                 (new SalesReplyPushNotifier())->sendReplyPush(
                     $wid, $postId, $commentId, $memberId, $coachName, $reply, $courseId
@@ -187,6 +195,7 @@ class SalesReplyService
             ProductRecommendationService::logEvent($wid, 'sales_reply_posted', $memberId, $courseId, 0, 1, [
                 'post_id' => $postId, 'comment_id' => $commentId, 'checkout_url' => $checkoutUrl,
                 'fake_member_id' => $expert ? (int)$expert->id : null,
+                'ad_labeled' => true, // v2.6: Audit-Trail
             ]);
         }
 
@@ -223,10 +232,13 @@ class SalesReplyService
         $style = $coachStyle->comment_style ?? 'motivierend, kompetent, nahbar';
         $mention = $memberFirst ? "@{$memberFirst} " : '';
 
+        // v2.6: Werbe-Hinweis im System-Prompt
         $sys = "Du bist ein erfahrenes Community-Mitglied. Stil: {$style}\n\n"
+            . "WICHTIG: Dein Kommentar ist eine Produktempfehlung mit Provisionslink (Werbung).\n"
+            . "Die Plattform setzt automatisch eine 'Anzeige'-Kennzeichnung dazu — du musst sie nicht selbst schreiben.\n\n"
             . "AUFGABE: Hilfreicher Kommentar mit Kurs-Empfehlung aus Peer-Perspektive.\n"
             . "1. Problem/Frage ernst nehmen + konkreter Tipp\n"
-            . "2. Kurs als natuerliche Loesung empfehlen (nicht als Coach, sondern als jemand der ihn selbst nutzt)\n"
+            . "2. Kurs als natuerliche Loesung empfehlen (ehrlich, nicht aufdringlich)\n"
             . "3. Checkout-Link als CTA einbauen\n\n"
             . "KURS: \"{$course->title}\" ({$course->video_count} Videos)\n"
             . "Beschreibung: " . mb_substr($course->description ?? '', 0, 120) . "\n";
@@ -239,8 +251,9 @@ class SalesReplyService
 
         $sys .= "\nCheckout: {$checkoutUrl}\n\n"
             . "REGELN:\n- Starte mit {$mention}\n- Max 400 Zeichen\n"
-            . "- KEIN 'Ich hab da einen Kurs'\n- Nutzen betonen\n"
-            . "- Link am Ende als: \xF0\x9F\x91\x89 [Link]\n- Max 1 Emoji\n- Kein Markdown";
+            . "- KEIN 'Ich hab da einen Kurs' / kein aggressiver Hard-Sell\n- Nutzen ehrlich betonen\n"
+            . "- Link am Ende als: \xF0\x9F\x91\x89 [Link]\n- Max 1 Emoji\n- Kein Markdown\n"
+            . "- Schreibe NICHT 'Anzeige' oder 'Werbung' selbst — die Plattform tut das automatisch";
 
         $result = $this->ai->chat($sys,
             [['role' => 'user', 'content' => "Beitrag:\n\"{$comment}\"\nAufhaenger: {$hook}"]],
