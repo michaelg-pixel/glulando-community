@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — Join Page Controller v1.1 (LITE)
+ * glulando.de — Join Page Controller v1.2 (LITE)
+ * v1.2 06.05.2026: + KI-Hinweis-Banner VOR Beitritt-Button (UWG / KI-VO Art. 50).
+ *       Pflichtinformation gem. EU-AI-Act: Nutzer muessen bereits VOR Interaktion
+ *       mit KI-System darueber aufgeklaert werden. Bisher kam Aufklaerung erst
+ *       auf /register im Consent-Block.
  * v1.1 05.05.2026: Pay-First-Flow — wenn member_paid_enabled=1, ersetzt der
  *       "Kostenlos beitreten"-Button einen Buy-Button mit Preis-Label, der
  *       direkt zur DS24-Kassenseite des Admin-Produkts linkt. Ohne paid:
@@ -84,7 +88,7 @@ class JoinController
         if ($isPaid) {
             $btnUrl = 'https://www.digistore24.com/product/' . urlencode((string)$access->member_digistore_product_id);
             if (!empty($access->member_price_monthly)) {
-                $priceLabel = '€' . number_format((float)$access->member_price_monthly, 2, ',', '') . '/Monat';
+                $priceLabel = "\u{20AC}" . number_format((float)$access->member_price_monthly, 2, ',', '') . '/Monat';
             }
         }
 
@@ -102,7 +106,7 @@ class JoinController
 
         // v1.1: Button-Text + Target je nach paid
         $btnText = $isPaid
-            ? ('Jetzt beitreten' . ($priceLabel ? " — {$priceLabel}" : ''))
+            ? ('Jetzt beitreten' . ($priceLabel ? " \u{2014} {$priceLabel}" : ''))
             : 'Kostenlos beitreten';
         $btnTarget = $isPaid ? ' target="_blank" rel="noopener"' : '';
 
@@ -113,9 +117,9 @@ class JoinController
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Tritt bei — {$e($name)}</title>
+<title>Tritt bei \u{2014} {$e($name)}</title>
 <meta name="description" content="{$e($desc)}">
-<meta property="og:title" content="Tritt bei — {$e($name)}">
+<meta property="og:title" content="Tritt bei \u{2014} {$e($name)}">
 <meta property="og:description" content="{$e($desc)}">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://{$e($subdomain)}.glulando.de/join">
@@ -129,15 +133,18 @@ body{font-family:'Inter',sans-serif;background:#0F172A;color:#E2E8F0;min-height:
 h1{font-size:24px;font-weight:800;margin-bottom:8px}
 .desc{font-size:15px;color:#94A3B8;line-height:1.6;margin-bottom:20px}
 .niche{display:inline-block;background:{$e($color)}22;color:{$e($color)};font-size:12px;font-weight:600;padding:4px 12px;border-radius:20px;margin-bottom:16px}
-.stats{display:flex;justify-content:center;gap:24px;margin-bottom:28px}
+.stats{display:flex;justify-content:center;gap:24px;margin-bottom:20px}
 .stat-val{font-size:22px;font-weight:800}
 .stat-lbl{font-size:11px;color:#64748B;text-transform:uppercase;letter-spacing:.5px}
+.ai-hint{display:flex;gap:10px;align-items:flex-start;text-align:left;background:rgba(139,92,246,.12);border:1px solid rgba(139,92,246,.28);border-radius:12px;padding:11px 13px;margin:0 0 18px;font-size:12px;color:#cbd5e1;line-height:1.5}
+.ai-hint-icon{font-size:18px;line-height:1.2;flex-shrink:0}
+.ai-hint b{color:#a78bfa;font-weight:700}
 .btn{display:block;width:100%;padding:16px;background:{$e($color)};color:#fff;font-size:17px;font-weight:700;border:none;border-radius:14px;cursor:pointer;transition:transform .15s,opacity .15s;text-decoration:none}
 .btn:hover{opacity:.9;transform:translateY(-1px)}
 .pay-hint{margin-top:10px;font-size:12px;color:#94A3B8;display:flex;align-items:center;justify-content:center;gap:6px}
 .foot{margin-top:16px;font-size:12px;color:#475569}
 .foot a{color:{$e($color)};text-decoration:none}
-@media(max-width:480px){.card{padding:28px 20px;border-radius:20px}h1{font-size:20px}.stat-val{font-size:18px}}
+@media(max-width:480px){.card{padding:28px 20px;border-radius:20px}h1{font-size:20px}.stat-val{font-size:18px}.ai-hint{font-size:11.5px;padding:10px 12px}}
 </style>
 </head>
 <body>
@@ -151,9 +158,16 @@ HTML;
         echo '<div><div class="stat-val">' . $memberLabel . '</div><div class="stat-lbl">Community</div></div>';
         if ($courseLabel) echo '<div><div class="stat-val">' . $courseLabel . '</div><div class="stat-lbl">Lerninhalte</div></div>';
         echo '</div>';
+
+        // v1.2: KI-Hinweis-Banner — UWG / KI-VO Art. 50 Pflichtinfo VOR Interaktion
+        echo '<div class="ai-hint" role="note">'
+           . '<span class="ai-hint-icon">' . "\u{1F916}" . '</span>'
+           . '<span><b>KI-unterst&uuml;tzte Community.</b> Posts, Kommentare und Empfehlungen werden &uuml;berwiegend durch KI-Experten &amp; einen KI-Coach erzeugt &mdash; alle KI-Inhalte sind sichtbar mit &bdquo;' . "\u{1F916}" . ' KI&ldquo; gekennzeichnet.</span>'
+           . '</div>';
+
         echo '<a href="' . $e($btnUrl) . '" class="btn"' . $btnTarget . '>' . $e($btnText) . '</a>';
         if ($isPaid) {
-            echo '<div class="pay-hint">🔒 Sichere Zahlung über Digistore24</div>';
+            echo '<div class="pay-hint">' . "\u{1F512}" . ' Sichere Zahlung &uuml;ber Digistore24</div>';
         }
         echo '<p class="foot">Powered by <a href="https://glulando.de">glulando</a></p>';
         echo '</div></body></html>';
