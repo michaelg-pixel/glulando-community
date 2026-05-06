@@ -1,5 +1,6 @@
 /**
- * member-wa-feed-detail.js v1.1
+ * member-wa-feed-detail.js v1.2
+ * v1.2: KI-Badge direkt im Render bei is_ai_reply=1 (kein Polling-Patch noetig)
  * v1.1: FIX — Kommentare laden via /posts/{id} statt /posts/{id}/comments
  *       + verschachtelte Antworten (parent_id) + Antwort-Button
  */
@@ -29,16 +30,24 @@ function bindReactions(postId,p){
  });
 }
 
+/* v1.2: KI-Badge inline (statisch, ohne Polling) */
+function aiBadgeHtml(){
+ return ' <span class="wfd-ai-ki-badge" title="Diese Antwort wurde durch KI erstellt" style="display:inline-flex;align-items:center;font-size:9px;font-weight:700;color:#8b5cf6;background:rgba(139,92,246,.12);padding:1px 6px;border-radius:4px;margin-left:4px;letter-spacing:.3px;vertical-align:middle">\uD83E\uDD16 KI</span>';
+}
+
 function renderSingleComment(c,isReply){
  var isCoach=c.author?.role==='admin'||c.author?.role==='superadmin';
+ var isAi=!!c.is_ai_reply;
  var avBg=isCoach?'#00a884':'#6366f1';
  var avInit=(c.author?.name||'?')[0].toUpperCase();
  var avHtml=c.author?.avatar?'<img src="'+H.esc(c.author.avatar)+'" style="width:'+(isReply?'26':'30')+'px;height:'+(isReply?'26':'30')+'px;border-radius:50%;object-fit:cover">':avInit;
  var ml=isReply?'margin-left:36px;':'';
- return '<div style="display:flex;gap:8px;margin-bottom:10px;'+ml+'" data-cid="'+c.id+'">'+
+ var coachBadge=isCoach?' <span style="font-size:9px;background:rgba(0,168,132,.15);color:#00a884;padding:1px 5px;border-radius:3px">Coach</span>':'';
+ var kiBadge=isAi?aiBadgeHtml():'';
+ return '<div style="display:flex;gap:8px;margin-bottom:10px;'+ml+'" data-cid="'+c.id+'"'+(isAi?' data-ai-ki-done="1"':'')+'>'+
   '<div style="width:'+(isReply?'26':'30')+'px;height:'+(isReply?'26':'30')+'px;border-radius:50%;background:'+avBg+';color:#fff;display:flex;align-items:center;justify-content:center;font-size:'+(isReply?'10':'12')+'px;font-weight:700;flex-shrink:0">'+avHtml+'</div>'+
   '<div style="flex:1;background:#f0f2f5;border-radius:0 10px 10px 10px;padding:8px 12px">'+
-   '<div style="font-size:12px;font-weight:700;color:#374151;margin-bottom:2px">'+H.esc(c.author?.name||'?')+(isCoach?' <span style="font-size:9px;background:rgba(0,168,132,.15);color:#00a884;padding:1px 5px;border-radius:3px">Coach</span>':'')+'</div>'+
+   '<div style="font-size:12px;font-weight:700;color:#374151;margin-bottom:2px">'+H.esc(c.author?.name||'?')+coachBadge+kiBadge+'</div>'+
    '<div style="font-size:13px;line-height:1.5;white-space:pre-wrap;word-break:break-word">'+H.esc(c.content||'')+'</div>'+
    '<div style="display:flex;align-items:center;gap:12px;margin-top:4px">'+
     '<span style="font-size:10px;color:#8696a0">'+H.ago(c.created_at)+'</span>'+
@@ -49,14 +58,12 @@ function renderSingleComment(c,isReply){
 async function loadComments(postId){
  var box=document.getElementById('wfd-comments');if(!box)return;
  try{
-  // v1.1: Lade ueber /posts/{id} — dort sind comments enthalten
   var r=await API.get('/posts/'+postId);
   var comments=r?.comments||[];
   if(!comments.length){
    box.innerHTML='<div style="text-align:center;padding:20px;opacity:.4;font-size:13px">Noch keine Kommentare. Sei der Erste!</div>';
    return;
   }
-  // Sortiere: Top-Level zuerst, dann Replies unter ihrem Parent
   var topLevel=comments.filter(function(c){return !c.parent_id;});
   var replies=comments.filter(function(c){return !!c.parent_id;});
   var html='';
@@ -66,14 +73,12 @@ async function loadComments(postId){
     html+=renderSingleComment(r,true);
    });
   });
-  // Orphan replies (parent geloescht)
   var usedIds=topLevel.map(function(c){return c.id;});
   replies.filter(function(r){return !usedIds.includes(r.parent_id)&&!topLevel.find(function(t){return t.id===r.parent_id;});}).forEach(function(r){
    html+=renderSingleComment(r,false);
   });
   box.innerHTML=html;
 
-  // Antwort-Buttons binden
   box.querySelectorAll('.wfd-reply-btn').forEach(function(btn){
    btn.addEventListener('click',function(){
     var input=document.getElementById('wfd-input');
