@@ -1,6 +1,12 @@
 <?php
 /**
- * glulando.de — FakeMemberExpertReplyService v3.8 (LITE Phase 3.4)
+ * glulando.de — FakeMemberExpertReplyService v3.9 (LITE Phase 3.5)
+ * v3.9 (2026-05-06): KI-Experten reagieren NUR noch auf Member-Posts/-Kommentare.
+ *       userAllowedSql() ohne Admin-OR (war v3.7 fuer Tests). Posts-Query
+ *       zusaetzlich p.is_ai_generated = 0 — verhindert Reply auf KI-Posts
+ *       die unter Admin-Account laufen (z.B. autopostete Coach-Posts).
+ *       Konsequenz: KI antwortet nicht mehr auf Admin/SuperAdmin-Posts und
+ *       nicht mehr auf is_ai_generated=1-Posts. Genau wie im Lite-Plan vorgesehen.
  * v3.8: + ContextualAffiliateRecommender-Hook nach dem Comment-Insert.
  *        Pruef 4 Schutzregeln (Toggle, Coach, 7-Tage-Cooldown, 1x-pro-Post)
  *        und macht ggf. einen schlanken Zweit-AI-Call mit Relevance >= 80.
@@ -8,7 +14,7 @@
  *        Bestehender Reply-Pfad UNVERAENDERT — additive Schicht.
  * v3.7: Admin-in-eigener-Community wird wie Member behandelt. Member-Filter
  *       erweitert: role IN (member,free) ODER (role=admin AND tenant_id=owner_of_wid).
- *       Loest Problem: Admin der eigenen Community bekommt keine KI-Antworten.
+ *       (Mit v3.9 wieder zurueckgenommen — Admin gehoert nicht zu den Member-Antworten.)
  * v3.6: Text-Abbruch-Fix — max_tokens 1500->2500, 3-5 Schritte.
  * v3.5: Coach-Eskalation bei wid=1 + platform_meta.
  * v3.4: Ton-Schalter community_ai_config.expert_tone.
@@ -28,15 +34,12 @@ class FakeMemberExpertReplyService
     private const ESCALATE_WEBAPP_IDS = [1];
 
     /**
-     * v3.7: SQL-Snippet — User-Filter fuer KI-Antworten.
-     * Erlaubt: member, free, UND Admin/SuperAdmin der EIGENEN Community.
-     * Nutzung: "...AND " . self::userAllowedSql() in WHERE-Klauseln, $wid als Param.
+     * v3.9: Nur Member/Free duerfen KI-Antworten ausloesen. Kein Admin mehr.
+     * Reicht ohne Parameter-Binding aus.
      */
     private static function userAllowedSql(): string
     {
-        return "(u.role IN ('member','free')
-                 OR (u.role IN ('admin','superadmin')
-                     AND u.tenant_id = (SELECT tenant_id FROM webapps WHERE id = ?)))";
+        return "u.role IN ('member','free')";
     }
 
     private const SPECIALTY_KEYWORDS = [
@@ -101,7 +104,7 @@ class FakeMemberExpertReplyService
         foreach ($agents as &$a) { $a->_trigger_kw = !empty($a->trigger_keywords) ? json_decode($a->trigger_keywords, true) : []; }
         unset($a);
 
-        // v3.7: userAllowedSql() braucht $wid als Param -> 2 zusaetzliche Bindings
+        // v3.9: userAllowedSql() jetzt parameterlos (nur Member/Free)
         $userSql = self::userAllowedSql();
 
         $questions = $this->db->query(
@@ -110,15 +113,17 @@ class FakeMemberExpertReplyService
              WHERE p.webapp_id = ? AND c.created_at >= DATE_SUB(NOW(), INTERVAL 12 HOUR) AND c.created_at <= DATE_SUB(NOW(), INTERVAL 3 MINUTE)
                AND c.fake_member_id IS NULL AND c.is_ai_reply = 0 AND {$userSql}
                AND (c.content LIKE '%?%' OR c.content REGEXP '(hilfe|tipp|empfehl|wie |welche |was |kennt|strategy|strategi|analy|check|schau|bewert|meinung|feedback|help|how|what|which|review|suggest|recommend|advise|longtail|keyword)')
-             ORDER BY c.created_at DESC LIMIT 10", [$wid, $wid]
+             ORDER BY c.created_at DESC LIMIT 10", [$wid]
         );
 
+        // v3.9: + p.is_ai_generated = 0 — kein Reply auf KI-Posts (auch nicht wenn unter Admin-Account)
         $postQuestions = $this->db->query(
             "SELECT p.id as post_id, 0 as id, p.content, p.user_id, p.fake_member_id as asker_fm_id, COALESCE(p.display_name_override, u.name) as asker_name
              FROM posts p JOIN users u ON u.id = p.user_id
              WHERE p.webapp_id = ? AND p.created_at >= DATE_SUB(NOW(), INTERVAL 24 HOUR) AND p.created_at <= DATE_SUB(NOW(), INTERVAL 3 MINUTE)
-               AND p.fake_member_id IS NULL AND p.ai_commented = 0 AND {$userSql} AND LENGTH(p.content) > 15
-             ORDER BY p.created_at DESC LIMIT 5", [$wid, $wid]
+               AND p.fake_member_id IS NULL AND p.ai_commented = 0 AND p.is_ai_generated = 0
+               AND {$userSql} AND LENGTH(p.content) > 15
+             ORDER BY p.created_at DESC LIMIT 5", [$wid]
         );
 
         $allQuestions = array_merge($questions, $postQuestions);
