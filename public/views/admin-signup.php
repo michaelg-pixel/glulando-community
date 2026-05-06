@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando — Admin-Signup Standalone Page v1.5 (LITE)
+ * glulando — Admin-Signup Standalone Page v1.6 (LITE)
+ * v1.6 06.05.2026: Cache-Bust JS auf v006 (admin-signup-page.js v1.4 mit
+ *       ai_consent-Payload + accept_ai_disclosure im Consent-Gate).
  * v1.5: + EU AI Act Art.50 Hinweis-Box im Hero + accept_ai_disclosure Checkbox (verpflichtend)
  *       Cache-Bust JS auf v005
  * v1.4: + Niche-Dropdown + DS24-Affiliate-ID Felder (Phase 2 Lite-Plan)
@@ -191,6 +193,6 @@ h2{font-size:26px;font-weight:800;margin:0 0 8px;letter-spacing:-.4px}
   </form>
 </main>
 
-<script src="/assets/js/admin-signup-page.js?v=20260503-v005" defer></script>
+<script src="/assets/js/admin-signup-page.js?v=20260506-v006" defer></script>
 </body>
 </html>
