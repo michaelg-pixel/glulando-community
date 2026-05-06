@@ -1,11 +1,11 @@
 /**
- * glulando — Admin Home Setup Status v1.4
- * v1.4 (2026-05-06): Multi-Community Support — sendet ?webapp_id=X aus
- *       State.webapp.id mit; lauscht auf 'community-switch' Event und
- *       refreshed Karte ohne Page-Reload. Backend macht Parent-Tenant
- *       Fallback fuer geerbte Settings (AI-Key, DS24-ID, Legal, AVV).
+ * glulando — Admin Home Setup Status v1.5
+ * v1.5 (2026-05-06): FIX — Community-Switch rendert korrekt neue Daten:
+ *       - webapp_id explizit durch render/fetchStatus durchreichen (kein State-Read)
+ *       - _renderInFlight Lock wird bei Community-Switch ignoriert (forcedWid)
+ *       - Nach community-switch: removeCard + sofort neu laden mit neuer wid
+ * v1.4: Multi-Community Support (webapp_id aus State).
  * v1.3: Erledigte ausblenden, Karte verschwindet bei all_done.
- * v1.0-1.2: Initial + Wait-for-Mount.
  */
 (function () {
     if (window.__gl_setup_status_v1) return;
@@ -27,7 +27,6 @@
         if (old) old.remove();
     }
 
-    /** v1.4: aktive webapp_id aus State holen (oder null = URL-Default) */
     function getActiveWebappId() {
         try {
             if (typeof State !== 'undefined' && State.webapp && State.webapp.id) {
@@ -37,10 +36,10 @@
         return null;
     }
 
-    async function fetchStatus() {
+    async function fetchStatus(wid) {
         try {
-            const wid = getActiveWebappId();
-            const url = wid ? `/admin/setup-status?webapp_id=${wid}` : '/admin/setup-status';
+            const id = wid || getActiveWebappId();
+            const url = id ? `/admin/setup-status?webapp_id=${id}` : '/admin/setup-status';
             return await API.get(url);
         }
         catch (e) { console.warn('[setup-status] fetch failed:', e); return null; }
@@ -74,7 +73,7 @@
               ${esc(c.label)}
             </div>
             <div style="color:${col.text};opacity:.85;font-size:12px;line-height:1.4;margin-top:2px;">
-              ${c.hint /* Backend liefert kontrolliertes HTML */}
+              ${c.hint}
             </div>
           </div>
           ${action}
@@ -137,12 +136,14 @@
     }
 
     let _renderInFlight = false;
-    async function render() {
+
+    /** v1.5: forced=true ignoriert _renderInFlight (fuer Community-Switch) */
+    async function render(wid, forced) {
         if (!isAdminHome()) { removeCard(); return; }
-        if (_renderInFlight) return;
+        if (_renderInFlight && !forced) return;
         _renderInFlight = true;
         try {
-            const data = await fetchStatus();
+            const data = await fetchStatus(wid || null);
             if (!data || !isAdminHome()) return;
 
             const html = renderCard(data);
@@ -163,32 +164,31 @@
         }
     }
 
-    let routeWatchHandle = null;
-    let lastPath = location.pathname;
+    let _lastPath = location.pathname;
 
     function startRouteWatch() {
-        if (routeWatchHandle) return;
-        routeWatchHandle = setInterval(() => {
-            if (location.pathname !== lastPath) {
-                lastPath = location.pathname;
-                setTimeout(render, 400);
+        setInterval(() => {
+            if (location.pathname !== _lastPath) {
+                _lastPath = location.pathname;
+                setTimeout(() => render(null, false), 400);
             }
         }, 800);
     }
 
-    /** v1.4: Listener fuer Community-Switch — Karte direkt neu laden */
+    /** v1.5: webapp_id direkt aus Event-Detail — kein State-Timing-Problem */
     function bindCommunitySwitch() {
-        window.addEventListener('community-switch', () => {
-            // kleine Verzoegerung damit State.webapp.id schon umgeschrieben ist
-            setTimeout(render, 150);
+        window.addEventListener('community-switch', (e) => {
+            const wid = e.detail?.webapp_id ? parseInt(e.detail.webapp_id, 10) : null;
+            removeCard(); // sofort alte Karte weg
+            setTimeout(() => render(wid, true), 200); // forced=true, explizite wid
         });
     }
 
     function boot() {
-        if (isAdminHome()) setTimeout(render, 600);
+        if (isAdminHome()) setTimeout(() => render(null, false), 600);
         startRouteWatch();
         bindCommunitySwitch();
-        window.addEventListener('popstate', () => setTimeout(render, 400));
+        window.addEventListener('popstate', () => setTimeout(() => render(null, false), 400));
     }
 
     window.glSetupStatus = { refresh: render };
@@ -199,5 +199,5 @@
         boot();
     }
 
-    console.log('[gl-setup-status v1.4] Loaded');
+    console.log('[gl-setup-status v1.5] Loaded');
 })();
