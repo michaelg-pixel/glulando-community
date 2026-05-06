@@ -1,19 +1,17 @@
 /**
- * glulando — Admin Home Setup Status v1.2
- * v1.2 (2026-05-06): Erledigte Aufgaben werden jetzt als gruene Zeile gezeigt
- *       (statt ausgefiltert). Setup-Karte zeigt vollstaendigen Status —
- *       erledigt = gruen mit Haken, offen = rot/gelb mit !/Kreis.
- *       Bessere UX, klarer Fortschritts-Eindruck.
+ * glulando — Admin Home Setup Status v1.3
+ * v1.3 (2026-05-06): Erledigte Schritte komplett ausblenden — sobald ein Check
+ *       ok=true ist, verschwindet die Zeile. Wenn alle Checks erledigt sind,
+ *       wird gar keine Karte mehr gerendert (Platz frei).
+ * v1.2: erledigte als gruene Zeile (zurueckgenommen).
  * v1.1: Wait-for-Mount + Path-Match exakt /admin/home + Cleanup bei Wechsel.
- * v1.0: Initial — Setup-Check Block oben im Admin-Home.
+ * v1.0: Initial.
  */
 (function () {
     if (window.__gl_setup_status_v1) return;
     window.__gl_setup_status_v1 = true;
 
     const CARD_ID = 'gl-setup-status-card';
-    const STORE_KEY = 'gl_setup_done_seen_at';
-    const DISMISS_HOURS = 24;
     const MOUNT_SELECTOR = '.ask-feed';
 
     function esc(s) {
@@ -22,17 +20,6 @@
 
     function isAdminHome() {
         return location.pathname === '/admin/home';
-    }
-
-    function isDoneSeenRecently() {
-        try {
-            const ts = parseInt(localStorage.getItem(STORE_KEY) || '0', 10);
-            return ts && (Date.now() - ts) < DISMISS_HOURS * 3600 * 1000;
-        } catch (_) { return false; }
-    }
-
-    function markDoneSeen() {
-        try { localStorage.setItem(STORE_KEY, String(Date.now())); } catch (_) {}
     }
 
     function removeCard() {
@@ -45,17 +32,14 @@
         catch (e) { console.warn('[setup-status] fetch failed:', e); return null; }
     }
 
-    function priorityColor(priority, ok) {
-        if (ok) return { bg: '#ecfdf5', border: '#10b981', text: '#065f46', icon: '\u2713' };
+    function priorityColor(priority) {
         if (priority === 'critical') return { bg: '#fef2f2', border: '#ef4444', text: '#991b1b', icon: '!' };
         return { bg: '#fffbeb', border: '#f59e0b', text: '#92400e', icon: '\u25CB' };
     }
 
     function renderCheckRow(c) {
-        const col = priorityColor(c.priority, c.ok);
-        // v1.2: erledigte Checks zeigen keinen Action-Button mehr — sind ja fertig
-        const action = c.ok ? '' :
-            `<a href="${esc(c.action_url)}" class="gl-setup-action" data-action-url="${esc(c.action_url)}"
+        const col = priorityColor(c.priority);
+        const action = `<a href="${esc(c.action_url)}" class="gl-setup-action" data-action-url="${esc(c.action_url)}"
                 style="display:inline-block;background:${col.border};color:#fff;padding:6px 12px;
                        border-radius:6px;text-decoration:none;font-size:12px;font-weight:600;
                        white-space:nowrap;">
@@ -85,35 +69,27 @@
 
     function renderCard(data) {
         const { all_done, progress, total_checks, done_count, critical_open, recommended_open, checks } = data;
-        if (all_done && isDoneSeenRecently()) return '';
 
-        const headerColor = critical_open > 0 ? '#ef4444' : (recommended_open > 0 ? '#f59e0b' : '#10b981');
-        const headerIcon = all_done ? '\u{1F389}' : (critical_open > 0 ? '\u26A0\uFE0F' : '\u{1F44B}');
-        const headerText = all_done
-            ? 'Setup abgeschlossen!'
-            : (critical_open > 0
-                ? `${critical_open} Pflicht-Schritt${critical_open !== 1 ? 'e' : ''} offen`
-                : `${recommended_open} empfohlene${recommended_open !== 1 ? '' : 'r'} Schritt${recommended_open !== 1 ? 'e' : ''}`);
+        // v1.3: Wenn alles erledigt → gar keine Karte rendern.
+        if (all_done) return '';
 
-        const subText = all_done
-            ? 'Deine Community ist startklar.'
-            : `${done_count} von ${total_checks} erledigt`;
+        const headerColor = critical_open > 0 ? '#ef4444' : '#f59e0b';
+        const headerIcon = critical_open > 0 ? '\u26A0\uFE0F' : '\u{1F44B}';
+        const headerText = critical_open > 0
+            ? `${critical_open} Pflicht-Schritt${critical_open !== 1 ? 'e' : ''} offen`
+            : `${recommended_open} empfohlene${recommended_open !== 1 ? '' : 'r'} Schritt${recommended_open !== 1 ? 'e' : ''}`;
 
-        const closeBtn = all_done
-            ? `<button class="gl-setup-close" type="button" title="Ausblenden"
-                  style="background:none;border:none;color:#6b7280;cursor:pointer;
-                         font-size:18px;line-height:1;padding:4px 8px;opacity:.6;">\u2715</button>`
-            : '';
+        const subText = `${done_count} von ${total_checks} erledigt`;
 
-        // v1.2: ALLE Checks anzeigen (auch erledigte = gruen) statt nur offene.
-        // Bei all_done bleibt's ausgeblendet (Header reicht).
-        const rowsHtml = all_done ? '' : checks.map(renderCheckRow).join('');
+        // v1.3: Nur offene Checks anzeigen, erledigte ausblenden
+        const openChecks = checks.filter(c => !c.ok);
+        const rowsHtml = openChecks.map(renderCheckRow).join('');
 
         return `
         <div id="${CARD_ID}" style="
             background:#fff;border:1px solid #e2e8f0;border-radius:12px;
             padding:16px;margin:0 0 16px;box-shadow:0 1px 3px rgba(0,0,0,.04);">
-          <div style="display:flex;align-items:flex-start;gap:12px;margin-bottom:${all_done ? '0' : '12px'};">
+          <div style="display:flex;align-items:flex-start;gap:12px;margin-bottom:12px;">
             <div style="font-size:24px;line-height:1;">${headerIcon}</div>
             <div style="flex:1;min-width:0;">
               <div style="font-weight:700;font-size:15px;color:${headerColor};line-height:1.2;">
@@ -125,21 +101,12 @@
                             transition:width .4s ease;"></div>
               </div>
             </div>
-            ${closeBtn}
           </div>
           ${rowsHtml ? `<div style="margin-top:12px;">${rowsHtml}</div>` : ''}
         </div>`;
     }
 
-    function bindEvents(host, allDone) {
-        if (allDone) {
-            const btn = host.querySelector('.gl-setup-close');
-            if (btn) btn.addEventListener('click', () => {
-                markDoneSeen();
-                host.remove();
-            });
-        }
-
+    function bindEvents(host) {
         host.querySelectorAll('.gl-setup-action').forEach(a => {
             a.addEventListener('click', (e) => {
                 const url = a.getAttribute('data-action-url');
@@ -181,7 +148,7 @@
             const card = wrapper.firstElementChild;
             if (!card) return;
             mount.insertBefore(card, mount.firstChild);
-            bindEvents(card, data.all_done);
+            bindEvents(card);
         });
     }
 
@@ -212,5 +179,5 @@
         boot();
     }
 
-    console.log('[gl-setup-status v1.2] Loaded');
+    console.log('[gl-setup-status v1.3] Loaded');
 })();
