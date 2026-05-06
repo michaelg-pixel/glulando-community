@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando — Admin Core Routes v3.5 (LITE Phase 3.1)
+ * glulando — Admin Core Routes v3.6 (LITE Phase 3.5)
+ * v3.6 06.05.2026: + GET /setup-status (AdminSetupStatusController) — Admin-Home Setup-Check
+ *       (AI-Key, DS24-ID, Affiliate-Produkte, Branding, Rechtstexte, AVV).
  * v3.5 04.05.2026: + Welcome-Popup Routes (WelcomePopupController) — einmaliges,
  *       nicht-schliessbares Tutorial-Video beim ersten Admin-Login.
  * v3.4 03.05.2026: + POST /branding/auto-generate (BrandingController::autoGenerate)
@@ -35,6 +37,7 @@ use Glulando\Controllers\SidebarLabelController;
 use Glulando\Controllers\BubbleConfigController;
 use Glulando\Controllers\AdminIntelligenceController;
 use Glulando\Controllers\AdminHomeInsightsController;
+use Glulando\Controllers\AdminSetupStatusController;
 use Glulando\Controllers\AdminAiModelController;
 use Glulando\Controllers\KiAutoTaskController;
 use Glulando\Controllers\CoachProfileController;
@@ -52,6 +55,9 @@ return function ($r) {
     $r->get('/home-insights', [AdminHomeInsightsController::class, 'index']);
     $r->get('/home-insights/sparklines', [AdminHomeInsightsController::class, 'sparklines']);
     $r->get('/home-insights/online', [AdminHomeInsightsController::class, 'online']);
+
+    // v3.6: Setup-Status fuer Admin-Home (Onboarding-Check fuer neue Admins)
+    $r->get('/setup-status', [AdminSetupStatusController::class, 'index']);
 
     // v3.5: Welcome-Popup (erstes Admin-Login, einmalig, nicht schliessbar)
     $r->get('/welcome-popup', [WelcomePopupController::class, 'get']);
