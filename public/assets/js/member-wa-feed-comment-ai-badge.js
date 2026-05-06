@@ -1,14 +1,13 @@
 /**
- * member-wa-feed-comment-ai-badge.js v1.0
- * Zeigt 🤖 KI Badge bei Coach-Auto-Reply Kommentaren (is_ai_reply=1) und
- * fake_member-Kommentaren im WA-Feed-Detail an.
+ * member-wa-feed-comment-ai-badge.js v2.0
+ * v2.0: Globaler Scan aller [data-cid]-Container (nicht mehr nur #wfd-comments).
+ *       Funktioniert in Hauptfeed, Spaces-Feed, Detail-View, allen Render-Pfaden.
+ *       Selbststaendig — unabhaengig von member-ai-label.js (das nur bei
+ *       .comment-node[data-author-id] mit <strong>-Element greift).
+ * v1.0: Initial — nur #wfd-comments
  *
- * Problem: member-ai-label.js sucht .comment-node[data-author-id] mit <strong>
- * Element. Das Markup in member-wa-feed-detail.js renderSingleComment() hat
- * weder die Klasse noch <strong>, daher kein Badge bei is_ai_reply=1.
- *
- * Loesung: Eigener Patch der direkt im #wfd-comments-Container die KI-Badges
- * basierend auf /community/ai-labels (aiCommentIds) setzt.
+ * Zweck: Kommentare mit is_ai_reply=1 (Coach-Auto-Reply unter Admin-Account)
+ * bekommen das KI-Badge. Lookup via /community/ai-labels (aiCommentIds).
  */
 (function(){
 'use strict';
@@ -17,9 +16,9 @@ let aiCommentIds = new Set();
 let lastFetch = 0;
 const REFRESH_MS = 60000; // 1 min cache
 
-async function loadAiIds() {
+async function loadAiIds(force) {
     const now = Date.now();
-    if (now - lastFetch < REFRESH_MS && lastFetch > 0) return;
+    if (!force && now - lastFetch < REFRESH_MS && lastFetch > 0) return;
     if (typeof State === 'undefined' || !State || !State.token) return;
     if (!window.API || typeof window.API.get !== 'function') return;
     lastFetch = now;
@@ -44,32 +43,44 @@ function makeBadge() {
     return b;
 }
 
+/**
+ * Sucht die "Name"-Stelle in einem Comment-Container.
+ * Funktioniert mit verschiedenen Render-Pfaden:
+ *  - community-helpers.js (renderCommentNode):  <strong>Name</strong>
+ *  - member-wa-feed-detail.js (renderSingleComment):  <div style="font-weight:700">Name</div>
+ */
+function findNameEl(el) {
+    return el.querySelector('strong')
+        || el.querySelector('div[style*="font-weight:700"]');
+}
+
 function injectBadges() {
-    const box = document.getElementById('wfd-comments');
-    if (!box) return;
-    box.querySelectorAll('[data-cid]').forEach(el => {
+    if (aiCommentIds.size === 0) return;
+    document.querySelectorAll('[data-cid]').forEach(el => {
         if (el.dataset.aiKiDone) return;
         const cid = parseInt(el.dataset.cid, 10);
-        if (!cid) return;
-        if (!aiCommentIds.has(cid)) return;
-        // Name-Container ist das erste div mit font-weight:700
-        const nameEl = el.querySelector('div[style*="font-weight:700"]');
-        if (!nameEl) return;
-        if (nameEl.querySelector('.wfd-ai-ki-badge')) {
+        if (!cid || !aiCommentIds.has(cid)) return;
+        // Skip wenn schon ein Badge da ist (Inline via _aiBadgeHtml fuer fake_member)
+        if (el.querySelector('.ai-badge') || el.querySelector('.wfd-ai-ki-badge')) {
             el.dataset.aiKiDone = '1';
             return;
         }
+        const nameEl = findNameEl(el);
+        if (!nameEl) return;
         nameEl.appendChild(makeBadge());
         el.dataset.aiKiDone = '1';
     });
 }
 
 // Initial laden + alle 1.5s rendern (deckt Detail-Open + neue Kommentare ab)
-setTimeout(loadAiIds, 1500);
+setTimeout(() => loadAiIds(), 1200);
 setInterval(() => {
     if (typeof State === 'undefined' || !State || !State.token) return;
     loadAiIds();
     injectBadges();
 }, 1500);
+
+// Refresh AI-IDs alle 60s
+setInterval(() => loadAiIds(true), REFRESH_MS);
 
 })();
