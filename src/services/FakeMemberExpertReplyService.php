@@ -1,6 +1,12 @@
 <?php
 /**
- * glulando.de — FakeMemberExpertReplyService v3.9 (LITE Phase 3.5)
+ * glulando.de — FakeMemberExpertReplyService v3.10 (LITE Phase 3.5)
+ * v3.10 (2026-05-06): + commentTargetsNonFakeUser() — KI-Experten antworten NICHT
+ *       mehr auf Member-Kommentare die einen @-Mention an einen Nicht-KI-User
+ *       enthalten (z.B. @MichaelGluska, @Coach, @Admin). Verhindert Cross-Talk
+ *       wo Lisa Keller auf eine Frage antwortet die explizit an Michael Gluska
+ *       gerichtet war. @-Mention an einen KI-Experten -> der MentionService
+ *       (FakeMemberMentionService) uebernimmt korrekt.
  * v3.9 (2026-05-06): KI-Experten reagieren NUR noch auf Member-Posts/-Kommentare.
  *       userAllowedSql() ohne Admin-OR (war v3.7 fuer Tests). Posts-Query
  *       zusaetzlich p.is_ai_generated = 0 — verhindert Reply auf KI-Posts
@@ -8,13 +14,7 @@
  *       Konsequenz: KI antwortet nicht mehr auf Admin/SuperAdmin-Posts und
  *       nicht mehr auf is_ai_generated=1-Posts. Genau wie im Lite-Plan vorgesehen.
  * v3.8: + ContextualAffiliateRecommender-Hook nach dem Comment-Insert.
- *        Pruef 4 Schutzregeln (Toggle, Coach, 7-Tage-Cooldown, 1x-pro-Post)
- *        und macht ggf. einen schlanken Zweit-AI-Call mit Relevance >= 80.
- *        Match → Eintrag in contextual_affiliate_log → Frontend rendert Button.
- *        Bestehender Reply-Pfad UNVERAENDERT — additive Schicht.
- * v3.7: Admin-in-eigener-Community wird wie Member behandelt. Member-Filter
- *       erweitert: role IN (member,free) ODER (role=admin AND tenant_id=owner_of_wid).
- *       (Mit v3.9 wieder zurueckgenommen — Admin gehoert nicht zu den Member-Antworten.)
+ * v3.7: Admin-in-eigener-Community wie Member behandelt.
  * v3.6: Text-Abbruch-Fix — max_tokens 1500->2500, 3-5 Schritte.
  * v3.5: Coach-Eskalation bei wid=1 + platform_meta.
  * v3.4: Ton-Schalter community_ai_config.expert_tone.
@@ -33,10 +33,6 @@ class FakeMemberExpertReplyService
     private const COOLDOWN_SECONDS = 600;
     private const ESCALATE_WEBAPP_IDS = [1];
 
-    /**
-     * v3.9: Nur Member/Free duerfen KI-Antworten ausloesen. Kein Admin mehr.
-     * Reicht ohne Parameter-Binding aus.
-     */
     private static function userAllowedSql(): string
     {
         return "u.role IN ('member','free')";
@@ -86,6 +82,52 @@ class FakeMemberExpertReplyService
         $this->db->insert("INSERT INTO credit_transactions (webapp_id, amount, type, description, created_at) VALUES (?, ?, 'debit', ?, NOW())", [$wid, -$amount, $desc]);
     }
 
+    /**
+     * v3.10: Prueft ob ein Comment-Inhalt einen @-Mention enthaelt der NICHT
+     * zu einem aktiven KI-Experten passt. Wenn ja: KI-Experten-Auto-Reply skippen
+     * (der Mention zielt auf Admin/Coach/anderen Member — die angesprochene Person
+     * antwortet selbst, oder der separate FakeMemberMentionService uebernimmt
+     * wenn ein KI-Experte gemeint war).
+     *
+     * @param string $content   Comment-Inhalt
+     * @param array  $agents    Aktive KI-Agenten (mit display_name)
+     * @return bool true wenn Mention vorhanden und KEIN Match auf KI-Experte
+     */
+    private function commentTargetsNonFakeUser(string $content, array $agents): bool
+    {
+        if (!str_contains($content, '@')) return false;
+        if (!preg_match_all('/@(\w+(?:\s*\w+)?)/ui', $content, $matches) || empty($matches[1])) {
+            return false;
+        }
+
+        // Index der KI-Experten-Namen (full, first, joined)
+        $byFull = []; $byFirst = []; $byJoined = [];
+        foreach ($agents as $a) {
+            $full = mb_strtolower($a->display_name ?? '');
+            if ($full === '') continue;
+            $first = mb_strtolower(explode(' ', $a->display_name)[0]);
+            $joined = str_replace(' ', '', $full);
+            $byFull[$full] = 1;
+            $byJoined[$joined] = 1;
+            $byFirst[$first] = 1;
+        }
+
+        $hasMention = false;
+        foreach ($matches[1] as $mention) {
+            $key = mb_strtolower(trim($mention));
+            if ($key === '') continue;
+            $hasMention = true;
+            $keyJoined = str_replace(' ', '', $key);
+            // Match auf KI-Experte? -> MentionService uebernimmt, wir muessen nicht skippen
+            if (isset($byFull[$key]) || isset($byJoined[$keyJoined]) || isset($byFirst[$key])) {
+                return false;
+            }
+        }
+
+        // Mention vorhanden, aber kein KI-Experte gemeint -> skip
+        return $hasMention;
+    }
+
     public function handleExpertReplies(int $wid): int
     {
         $cfg = $this->db->queryOne("SELECT expert_replies_max_per_day, expert_reply_credit_cost, expert_replies_max_per_member_day FROM community_ai_config WHERE webapp_id = ?", [$wid]);
@@ -104,7 +146,6 @@ class FakeMemberExpertReplyService
         foreach ($agents as &$a) { $a->_trigger_kw = !empty($a->trigger_keywords) ? json_decode($a->trigger_keywords, true) : []; }
         unset($a);
 
-        // v3.9: userAllowedSql() jetzt parameterlos (nur Member/Free)
         $userSql = self::userAllowedSql();
 
         $questions = $this->db->query(
@@ -116,7 +157,6 @@ class FakeMemberExpertReplyService
              ORDER BY c.created_at DESC LIMIT 10", [$wid]
         );
 
-        // v3.9: + p.is_ai_generated = 0 — kein Reply auf KI-Posts (auch nicht wenn unter Admin-Account)
         $postQuestions = $this->db->query(
             "SELECT p.id as post_id, 0 as id, p.content, p.user_id, p.fake_member_id as asker_fm_id, COALESCE(p.display_name_override, u.name) as asker_name
              FROM posts p JOIN users u ON u.id = p.user_id
@@ -146,6 +186,13 @@ class FakeMemberExpertReplyService
 
             $isPost = ((int)($q->id ?? 0) === 0);
             $targetId = $isPost ? null : (int)$q->id;
+
+            // v3.10: Skip wenn Comment einen @-Mention an Nicht-KI-Experte hat
+            // (z.B. @MichaelGluska, @Coach) — der angesprochene antwortet selbst.
+            if (!$isPost && $this->commentTargetsNonFakeUser((string)$q->content, $agents)) {
+                error_log("[ExpertAgent] skip comment={$q->id}: @-mention targets non-fake user");
+                continue;
+            }
 
             if ($isPost) {
                 $existing = $this->db->queryOne(
@@ -200,7 +247,6 @@ class FakeMemberExpertReplyService
             $this->db->execute("UPDATE posts SET comments_count = comments_count + 1, last_activity_at = NOW() WHERE id = ?", [$q->post_id]);
             $this->db->execute("UPDATE fake_community_members SET last_activity_at = NOW() WHERE id = ?", [$agent->id]);
 
-            // v3.8: Kontextuelle Affiliate-Empfehlung (4 Schutzregeln in ContextualAffiliateRecommender)
             try {
                 (new ContextualAffiliateRecommender())->attemptRecommendation($wid, $agent, $q, (int)$commentId, $reply);
             } catch (\Throwable $e) { error_log("[ExpertAgent] AffiliateRec: " . $e->getMessage()); }
