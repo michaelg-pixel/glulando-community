@@ -1,13 +1,14 @@
 /**
- * admin-settings-access-mode.js v1.3 (05.05.2026)
+ * admin-settings-access-mode.js v1.4 (08.05.2026)
  *
- * v1.3: Banner verschwindet nun nach JEDEM erfolgreichen Speichern (Free + Paid).
- *       Begruendung: Wer "Kostenlos" speichert hat eine bewusste Entscheidung
- *       getroffen — der Hinweis wird also nicht mehr gebraucht.
- * v1.2: BUGFIX — Banner auf /admin/home erscheint wieder
- *       (Role-Check raus, Mount-Selector breiter, Console-Logs)
- * v1.1: Stripe-Option entfernt + DS24-Setup-Anleitung
- * v1.0: Erstversion
+ * v1.4: + Share-Link-Box fuer Paid-Communities. Sobald DS24-ID gespeichert ist,
+ *       sieht der Admin zwei dynamische Links zum Bewerben:
+ *         1) Beitritts-Link {subdomain}.glulando.de/join (Landingpage mit Buy-Button)
+ *         2) DS24-Direkt-Link (springt direkt zur Kasse)
+ *       Beide mit Copy-Button.
+ * v1.3: Banner verschwindet nach jedem erfolgreichen Speichern.
+ * v1.2: BUGFIX Banner /admin/home.
+ * v1.1: Stripe-Option entfernt + DS24-Setup-Anleitung.
  *
  * Backend:
  *   GET   /api/v1/admin/plan/access
@@ -66,6 +67,11 @@
         var dsId = d.member_digistore_product_id || '';
         var ipnUrl = location.origin + '/webhooks/digistore24';
 
+        // v1.4: Share-Links nur wenn Paid + DS24-ID gespeichert
+        var hasSaved = isPaid && dsId;
+        var joinUrl = location.origin + '/join';
+        var buyUrl = hasSaved ? ('https://www.digistore24.com/product/' + encodeURIComponent(String(dsId))) : '';
+
         body.innerHTML =
             '<p style="margin:0 0 14px;font-size:13px;color:var(--text-muted,#64748b);line-height:1.5">' +
             'Lege fest, ob Mitglieder kostenlos beitreten oder vor dem Beitritt einen kostenpflichtigen Plan kaufen m\u00fcssen.' +
@@ -97,9 +103,29 @@
                 '<div class="form-group"><label class="form-label" style="font-size:13px">Digistore24 Produkt-ID</label>' +
                 '<input class="form-input" id="acc-ds-id" placeholder="z.B. 685858" value="' + H.esc(dsId) + '">' +
                 '<div style="font-size:11px;color:var(--text-muted,#64748b);margin-top:4px">Findest du in deinem DS24-Vendor-Dashboard unter dem angelegten Produkt.</div></div>' +
+
+                /* v1.4: Share-Link-Box (nur sichtbar wenn gespeichert) */
+                (hasSaved ? (
+                    '<div style="background:linear-gradient(135deg,rgba(16,185,129,0.08),rgba(59,130,246,0.06));' +
+                    'border:1px solid rgba(16,185,129,0.28);border-radius:10px;padding:14px;margin-top:14px">' +
+                        '<div style="font-weight:700;font-size:13px;margin-bottom:4px;display:flex;align-items:center;gap:6px">' +
+                            '\uD83D\uDD17 Deine Bewerbungs-Links' +
+                        '</div>' +
+                        '<div style="font-size:12px;color:var(--text-muted,#64748b);margin-bottom:12px;line-height:1.5">' +
+                            'Teile diese Links in Social Media, Ads oder E-Mails. K\u00e4ufer landen automatisch im DS24-Checkout, ' +
+                            'nach Zahlungseingang erhalten sie Zugang zur Community.' +
+                        '</div>' +
+
+                        shareLinkRow('\uD83C\uDFE0 Beitritts-Seite (empfohlen)', joinUrl,
+                            'Sch\u00f6ne Landingpage mit Community-Vorschau und Buy-Button.') +
+
+                        shareLinkRow('\u26A1 DS24-Direktlink', buyUrl,
+                            'Springt direkt zum Checkout, ohne Zwischenseite.')
+                    + '</div>'
+                ) : '') +
             '</div>' +
 
-            '<button class="btn btn-primary" id="acc-save" style="width:100%;margin-top:6px">\uD83D\uDCBE Speichern</button>';
+            '<button class="btn btn-primary" id="acc-save" style="width:100%;margin-top:14px">\uD83D\uDCBE Speichern</button>';
 
         bindCardEvents();
     }
@@ -118,6 +144,23 @@
             '</div></label>';
     }
 
+    /* v1.4: Hilfs-Renderer fuer Share-Link-Zeile */
+    function shareLinkRow(title, url, desc) {
+        return '<div style="background:var(--bg-card,#fff);border:1px solid var(--border,#e2e8f0);' +
+            'border-radius:8px;padding:10px 12px;margin-bottom:8px">' +
+            '<div style="font-size:12px;font-weight:600;margin-bottom:2px">' + title + '</div>' +
+            '<div style="font-size:11px;color:var(--text-muted,#64748b);margin-bottom:8px;line-height:1.4">' + desc + '</div>' +
+            '<div style="display:flex;gap:6px;align-items:center">' +
+                '<code style="flex:1;min-width:0;font-size:11px;background:var(--bg-secondary,#f1f5f9);' +
+                'padding:6px 8px;border-radius:6px;word-break:break-all;line-height:1.4">' + H.esc(url) + '</code>' +
+                '<button class="btn btn-secondary btn-sm acc-copy" data-url="' + H.esc(url) + '" ' +
+                'style="flex-shrink:0;padding:6px 10px;font-size:12px">\uD83D\uDCCB Kopieren</button>' +
+                '<a href="' + H.esc(url) + '" target="_blank" rel="noopener" class="btn btn-ghost btn-sm" ' +
+                'style="flex-shrink:0;padding:6px 8px;font-size:12px" title="\u00d6ffnen">\u2197</a>' +
+            '</div>' +
+        '</div>';
+    }
+
     function bindCardEvents() {
         document.querySelectorAll('.acc-mode').forEach(function (el) {
             el.addEventListener('click', function () {
@@ -134,8 +177,8 @@
 
         document.querySelectorAll('.acc-copy').forEach(function (b) {
             b.addEventListener('click', function () {
-                navigator.clipboard && navigator.clipboard.writeText(b.dataset.url);
-                Toast.success('IPN-URL kopiert!');
+                if (navigator.clipboard) navigator.clipboard.writeText(b.dataset.url);
+                Toast.success('Link kopiert!');
             });
         });
 
@@ -162,48 +205,41 @@
         try {
             await API.patch('/admin/plan/access', payload);
             Toast.success(paid ? 'Kostenpflichtige Community gespeichert!' : 'Kostenlose Community gespeichert!');
-            // v1.3: Banner immer dismissen — egal ob Free oder Paid (bewusste Entscheidung getroffen)
             try { localStorage.setItem(DISMISS_KEY, '1'); } catch (e) {}
-            // Hint-Banner sofort entfernen falls sichtbar
             var existing = document.getElementById(HINT_ID); if (existing) existing.remove();
+
+            // v1.4: Card neu rendern damit Share-Links sofort sichtbar werden
+            renderCard({
+                member_paid_enabled: payload.member_paid_enabled,
+                member_price_monthly: payload.member_price_monthly,
+                member_digistore_product_id: payload.member_digistore_product_id
+            });
         } catch (e) {
             Toast.error(e.message || 'Fehler beim Speichern');
+            btn.disabled = false; btn.textContent = '\uD83D\uDCBE Speichern';
         }
-        btn.disabled = false; btn.textContent = '\uD83D\uDCBE Speichern';
     }
 
     /* ============================================================
-       HINT-BANNER auf /admin/home (Option B – leichter Hinweis)
+       HINT-BANNER auf /admin/home
        ============================================================ */
     async function injectHomeHint() {
         if (injected.home) return;
         try {
-            if (localStorage.getItem(DISMISS_KEY) === '1') {
-                console.log('[AccessMode] Hint dismissed via localStorage. Reset: localStorage.removeItem("' + DISMISS_KEY + '")');
-                return;
-            }
+            if (localStorage.getItem(DISMISS_KEY) === '1') return;
         } catch (e) {}
         if (document.getElementById(HINT_ID)) return;
 
         var host = document.querySelector('.admin-home, #admin-home, .page-content, .app-content, .main-content, #app, main');
-        if (!host) {
-            console.log('[AccessMode] Hint: kein Mount-Element gefunden');
-            return;
-        }
+        if (!host) return;
 
         var data;
         try {
             var res = await API.get('/admin/plan/access');
             data = (res && res.access) || {};
-        } catch (e) {
-            console.log('[AccessMode] Hint: API-Fehler', e);
-            return;
-        }
+        } catch (e) { return; }
 
-        if (data.member_paid_enabled) {
-            console.log('[AccessMode] Hint: paid bereits aktiviert, kein Banner');
-            return;
-        }
+        if (data.member_paid_enabled) return;
         injected.home = true;
 
         var hint = document.createElement('div');
@@ -224,7 +260,6 @@
             'style="background:transparent;border:0;font-size:18px;color:var(--text-muted,#64748b);cursor:pointer;padding:0 4px;flex-shrink:0">\u00D7</button>';
 
         host.insertBefore(hint, host.firstChild);
-        console.log('[AccessMode] Hint injected in', host.tagName, host.className || host.id);
 
         document.getElementById('acc-hint-x').addEventListener('click', function () {
             try { localStorage.setItem(DISMISS_KEY, '1'); } catch (e) {}
@@ -254,5 +289,5 @@
         tick();
     }
 
-    console.log('[AccessMode] v1.3 loaded');
+    console.log('[AccessMode] v1.4 loaded');
 })();
