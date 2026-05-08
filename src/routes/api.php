@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Route Loader v9.8 (Lite)
+ * glulando.de — Route Loader v9.9 (Lite)
+ * v9.9: + routes-courses-stub.php (leere Course-Endpoints gegen 404-Spam)
  * v9.8: + routes-admin-own-offers.php (eigene Angebote: Coachings, Produkte)
  * v9.7: + routes-unsubscribe.php (DSGVO 1-Click Abmeldung)
  * v9.6: + routes-affiliate-clicks.php (Click-Tracking + Stats fuer DS24-Empfehlungen)
@@ -34,6 +35,9 @@ return function (\Glulando\Core\Router $router) {
     (require $dir . '/routes-hub.php')($router);
     (require $dir . '/routes-group-invitations.php')($router);
     (require $dir . '/routes-cross-community.php')($router);
+
+    // === COURSES (Lite-Stub, leere Listen) ===
+    (require $dir . '/routes-courses-stub.php')($router);
 
     // === PUSH / NOTIFICATIONS ===
     (require $dir . '/routes-push.php')($router);
