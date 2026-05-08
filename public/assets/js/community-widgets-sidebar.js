@@ -1,15 +1,14 @@
 /**
- * community-widgets-sidebar.js v1.0
- * Rechte Sidebar mit Widgets neben dem Feed (/feed).
- * Desktop (>=1280px): fixiert rechts. Tablet/Mobile: ausklappbar oben rechts ueber Button.
+ * community-widgets-sidebar.js v1.1
+ * v1.1: Toggle-Button neben FAB (bottom statt top), kollidiert nicht mehr mit wa-header
+ * v1.0: Rechte Sidebar mit Widgets neben dem Feed (/feed).
+ * Desktop (>=1280px): fixiert rechts. Tablet/Mobile: ausklappbar via Button neben FAB.
  * Admin sieht "+ Widget"-Button + Loesch-Buttons. Member nur Read-only.
  */
 (function(){
 'use strict';
 
-var DRAWER_ID = 'cw-drawer';
 var WRAP_ID = 'cw-wrap';
-var _open = false;
 var _widgets = [];
 var _catalog = [];
 
@@ -20,9 +19,9 @@ function injectCSS(){
     if(document.getElementById('cw-css')) return;
     var s = document.createElement('style'); s.id = 'cw-css';
     s.textContent = [
-        '#cw-wrap{position:fixed;top:60px;right:16px;width:300px;max-height:calc(100vh - 100px);overflow-y:auto;z-index:25;display:none;padding-bottom:80px}',
+        '#cw-wrap{position:fixed;top:60px;right:16px;width:300px;max-height:calc(100vh - 100px);overflow-y:auto;z-index:25;display:none;padding-bottom:90px}',
         '@media(min-width:1280px){#cw-wrap.cw-on{display:block}}',
-        '#cw-toggle{position:fixed;top:14px;right:16px;z-index:35;width:38px;height:38px;border-radius:50%;background:var(--bg-card,#1a2332);border:1px solid var(--border);color:var(--text);cursor:pointer;font-size:18px;display:none;align-items:center;justify-content:center;box-shadow:0 2px 8px rgba(0,0,0,.2)}',
+        '#cw-toggle{position:fixed;bottom:90px;right:24px;z-index:31;width:46px;height:46px;border-radius:50%;background:var(--bg-card,#1a2332);border:1px solid var(--border);color:var(--text);cursor:pointer;font-size:18px;display:none;align-items:center;justify-content:center;box-shadow:0 4px 12px rgba(0,0,0,.3)}',
         '@media(max-width:1279px){#cw-toggle.cw-on{display:flex}}',
         '#cw-drawer{position:fixed;top:0;right:-340px;width:320px;max-width:88vw;height:100vh;background:var(--bg,#0f172a);z-index:50;transition:right .25s ease;overflow-y:auto;box-shadow:-4px 0 16px rgba(0,0,0,.4);padding-bottom:80px}',
         '#cw-drawer.cw-d-open{right:0}',
@@ -162,7 +161,7 @@ function attachToFeed(){
 
     var toggle = document.createElement('button');
     toggle.id = 'cw-toggle'; toggle.className = 'cw-on';
-    toggle.innerHTML = '&#9776;';
+    toggle.innerHTML = '&#9881;'; // Zahnrad-Icon
     toggle.title = 'Widgets';
     toggle.onclick = openDrawer;
     document.body.appendChild(toggle);
