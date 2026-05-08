@@ -1,16 +1,15 @@
 <?php
 /**
- * glulando.de — Join Page Controller v1.3 (LITE)
- * v1.3 08.05.2026: BUGFIX — Tabelle webapp_branding existiert nicht. Branding
- *       direkt aus webapps lesen (logo_url, primary_color, secondary_color,
- *       accent_color, login_bg_url, favicon_url, emoji). Vorher crashte
- *       JoinController::show() bei der webapp_branding-Query und das SPA-
- *       Fallback in index.php leitete den User zu /login um.
- * v1.2 06.05.2026: + KI-Hinweis-Banner VOR Beitritt-Button (UWG / KI-VO Art. 50).
- * v1.1 05.05.2026: Pay-First-Flow — Buy-Button bei member_paid_enabled=1.
+ * glulando.de — Join Page Controller v1.4 (LITE)
+ * v1.4 08.05.2026: + Legal-Footer (Impressum, Datenschutz, AGB, Widerrufsbelehrung).
+ *       Lädt Tenant-eigene legal_pages mit Fallback auf Plattform-Defaults
+ *       (webapp_id IS NULL) für Pflicht-Types die der Tenant nicht selbst
+ *       angelegt hat (insb. widerrufsbelehrung — bei kostenpflichtigen Communities
+ *       gesetzlich verpflichtend).
+ * v1.3: BUGFIX webapp_branding existiert nicht — direkt aus webapps lesen.
+ * v1.2: KI-Hinweis-Banner (UWG / KI-VO Art. 50).
+ * v1.1: Pay-First-Flow.
  * v1.0: Erstversion
- *
- * URL: {subdomain}.glulando.de/join
  */
 
 namespace Glulando\Controllers;
@@ -21,21 +20,16 @@ class JoinController
 {
     private Database $db;
 
-    public function __construct()
-    {
-        $this->db = Database::getInstance();
-    }
+    public function __construct() { $this->db = Database::getInstance(); }
 
     public function show(): void
     {
         $host = $_SERVER['HTTP_HOST'] ?? '';
         $subdomain = explode('.', $host)[0] ?? '';
 
-        // v1.3: Branding direkt aus webapps (webapp_branding existiert nicht)
         $webapp = $this->db->queryOne(
             "SELECT w.id, w.name, w.subdomain, w.description, w.niche,
-                    w.logo_url, w.primary_color, w.secondary_color, w.accent_color,
-                    w.emoji, w.favicon_url, w.login_bg_url,
+                    w.logo_url, w.primary_color, w.emoji,
                     t.name as tenant_name
              FROM webapps w
              JOIN tenants t ON t.id = w.tenant_id
@@ -54,16 +48,14 @@ class JoinController
             [$webapp->id]
         );
 
-        // courses-Tabelle existiert in der Lite-DB; falls nicht, Fallback auf 0
         $courseCount = null;
         try {
             $courseCount = $this->db->queryOne(
                 "SELECT COUNT(*) as cnt FROM courses WHERE webapp_id = ? AND status = 'published'",
                 [$webapp->id]
             );
-        } catch (\Throwable $e) { /* Tabelle ggf. nicht vorhanden — kein Hard-Fail */ }
+        } catch (\Throwable $e) {}
 
-        // Access-Settings für Pay-First-Flow
         $access = null;
         try {
             $access = $this->db->queryOne(
@@ -71,7 +63,10 @@ class JoinController
                  FROM webapp_access_settings WHERE webapp_id = ?",
                 [$webapp->id]
             );
-        } catch (\Throwable $e) { /* Settings optional */ }
+        } catch (\Throwable $e) {}
+
+        // v1.4: Legal-Pages laden — Tenant-eigene + Fallback auf Plattform-Defaults
+        $legal = $this->loadLegalPages((int)$webapp->id);
 
         $color = $webapp->primary_color ?? '#1E40AF';
         $logo = $webapp->logo_url ?? '';
@@ -82,7 +77,6 @@ class JoinController
         $members = (int)($memberCount->cnt ?? 0);
         $courses = (int)($courseCount->cnt ?? 0);
 
-        // Pay-First-Flow
         $isPaid = $access
             && (int)($access->member_paid_enabled ?? 0) === 1
             && !empty($access->member_digistore_product_id);
@@ -95,10 +89,40 @@ class JoinController
             }
         }
 
-        $this->renderPage($name, $desc, $niche, $color, $logo, $emoji, $members, $courses, $btnUrl, $subdomain, $isPaid, $priceLabel);
+        $this->renderPage($name, $desc, $niche, $color, $logo, $emoji, $members, $courses, $btnUrl, $subdomain, $isPaid, $priceLabel, $legal);
     }
 
-    private function renderPage(string $name, string $desc, string $niche, string $color, string $logo, string $emoji, int $members, int $courses, string $btnUrl, string $subdomain, bool $isPaid = false, string $priceLabel = ''): void
+    /**
+     * v1.4: Lädt Legal-Pages für Tenant + Fallback auf Plattform-Defaults.
+     * Pay-First-Communities brauchen widerrufsbelehrung gesetzlich (FernAbsG / EU-VRRL).
+     */
+    private function loadLegalPages(int $webappId): array
+    {
+        $pages = [];
+        try {
+            $own = $this->db->query(
+                "SELECT page_type, title FROM legal_pages WHERE webapp_id = ? AND published = 1",
+                [$webappId]
+            );
+            foreach ($own as $r) $pages[$r->page_type] = $r->title;
+
+            // Fallback: fehlende Pflicht-Types aus Plattform-Defaults
+            $globals = $this->db->query(
+                "SELECT page_type, title FROM legal_pages WHERE webapp_id IS NULL AND published = 1"
+            );
+            foreach ($globals as $g) {
+                if (!isset($pages[$g->page_type])) $pages[$g->page_type] = $g->title;
+            }
+        } catch (\Throwable $e) {}
+
+        $out = [];
+        foreach (['impressum','datenschutz','agb','widerrufsbelehrung'] as $t) {
+            if (isset($pages[$t])) $out[] = ['type' => $t, 'title' => $pages[$t]];
+        }
+        return $out;
+    }
+
+    private function renderPage(string $name, string $desc, string $niche, string $color, string $logo, string $emoji, int $members, int $courses, string $btnUrl, string $subdomain, bool $isPaid, string $priceLabel, array $legal): void
     {
         $e = fn($s) => htmlspecialchars($s, ENT_QUOTES, 'UTF-8');
         $memberLabel = $members === 1 ? '1 Member' : "{$members} Members";
@@ -129,7 +153,7 @@ class JoinController
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap" rel="stylesheet">
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
-body{font-family:'Inter',sans-serif;background:#0F172A;color:#E2E8F0;min-height:100vh;min-height:100dvh;display:flex;align-items:center;justify-content:center;padding:24px}
+body{font-family:'Inter',sans-serif;background:#0F172A;color:#E2E8F0;min-height:100vh;min-height:100dvh;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px;gap:16px}
 .card{background:#1E293B;border-radius:24px;padding:40px 32px;max-width:420px;width:100%;text-align:center;box-shadow:0 25px 60px rgba(0,0,0,.4)}
 .logo{margin:0 auto 20px}
 h1{font-size:24px;font-weight:800;margin-bottom:8px}
@@ -146,7 +170,11 @@ h1{font-size:24px;font-weight:800;margin-bottom:8px}
 .pay-hint{margin-top:10px;font-size:12px;color:#94A3B8;display:flex;align-items:center;justify-content:center;gap:6px}
 .foot{margin-top:16px;font-size:12px;color:#475569}
 .foot a{color:{$e($color)};text-decoration:none}
-@media(max-width:480px){.card{padding:28px 20px;border-radius:20px}h1{font-size:20px}.stat-val{font-size:18px}.ai-hint{font-size:11.5px;padding:10px 12px}}
+.legal-foot{max-width:420px;width:100%;text-align:center;font-size:12px;color:#64748B;line-height:1.6}
+.legal-foot a{color:#94A3B8;text-decoration:none;margin:0 8px;display:inline-block}
+.legal-foot a:hover{color:{$e($color)};text-decoration:underline}
+.legal-sep{color:#475569;margin:0 2px}
+@media(max-width:480px){.card{padding:28px 20px;border-radius:20px}h1{font-size:20px}.stat-val{font-size:18px}.ai-hint{font-size:11.5px;padding:10px 12px}.legal-foot a{margin:0 4px;font-size:11.5px}}
 </style>
 </head>
 <body>
@@ -161,7 +189,7 @@ HTML;
         if ($courseLabel) echo '<div><div class="stat-val">' . $courseLabel . '</div><div class="stat-lbl">Lerninhalte</div></div>';
         echo '</div>';
 
-        // KI-Hinweis-Banner — UWG / KI-VO Art. 50 Pflichtinfo VOR Interaktion
+        // KI-Hinweis-Banner — UWG / KI-VO Art. 50
         echo '<div class="ai-hint" role="note">'
            . '<span class="ai-hint-icon">' . "\u{1F916}" . '</span>'
            . '<span><b>KI-unterst&uuml;tzte Community.</b> Posts, Kommentare und Empfehlungen werden &uuml;berwiegend durch KI-Experten &amp; einen KI-Coach erzeugt &mdash; alle KI-Inhalte sind sichtbar mit &bdquo;' . "\u{1F916}" . ' KI&ldquo; gekennzeichnet.</span>'
@@ -172,6 +200,19 @@ HTML;
             echo '<div class="pay-hint">' . "\u{1F512}" . ' Sichere Zahlung &uuml;ber Digistore24</div>';
         }
         echo '<p class="foot">Powered by <a href="https://glulando.de">glulando</a></p>';
-        echo '</div></body></html>';
+        echo '</div>';
+
+        // v1.4: Legal-Footer
+        if (!empty($legal)) {
+            echo '<div class="legal-foot">';
+            $links = [];
+            foreach ($legal as $p) {
+                $links[] = '<a href="/legal/' . $e($p['type']) . '">' . $e($p['title']) . '</a>';
+            }
+            echo implode('<span class="legal-sep">&middot;</span>', $links);
+            echo '</div>';
+        }
+
+        echo '</body></html>';
     }
 }
