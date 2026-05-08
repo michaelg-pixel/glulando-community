@@ -1,13 +1,15 @@
 <?php
 /**
- * routes-affiliate-clicks.php v1.2 (LITE Phase 3.5)
+ * routes-affiliate-clicks.php v1.3
+ * v1.3: + POST /api/v1/community/widgets/click (Widget-Affiliate-Klicks tracken)
  * v1.2: + /admin/affiliate-products/stats-overview (Bulk-Stats für Produkt-Karten)
  *        WICHTIG: static route VOR /{id}/stats (Wildcard) registrieren!
  * v1.1: + /api/v1/community/affiliate-feed-meta
- * v1.0: Click-Tracking + Stats.
+ * v1.0: Klick-Tracking + Stats.
  */
 
 use Glulando\Controllers\AffiliateClickController;
+use Glulando\Controllers\CommunityWidgetController;
 use Glulando\Middleware\AuthMiddleware;
 use Glulando\Middleware\RoleMiddleware;
 
@@ -18,6 +20,8 @@ return function ($router) {
     // AUTH: Feed-Meta fuer Frontend-Renderer (Member + Admin)
     $router->group('/api/v1/community', function ($r) {
         $r->get('/affiliate-feed-meta', [AffiliateClickController::class, 'feedMeta']);
+        // v1.3: Widget-Klick-Tracking
+        $r->post('/widgets/click', [CommunityWidgetController::class, 'trackClick']);
     }, [new AuthMiddleware()]);
 
     // ADMIN: Stats — STATIC vor WILDCARD!
