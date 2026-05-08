@@ -1,16 +1,16 @@
 <?php
 /**
- * glulando.de — Admin Setup Status Controller v1.5 (LITE Phase 3.5)
+ * glulando.de — Admin Setup Status Controller v1.6 (LITE Phase 3.5)
  *
- * v1.5 (2026-05-08): Child-Communities (parent_tenant_id != null) zeigen nur
- *       community-spezifische Pflicht-Schritte: Affiliate-Produkte + Branding.
- *       Globale Items (KI-Key, DS24-ID, Rechtstexte, AVV) werden in der
- *       Haupt-Community gepflegt und gelten dort einmal für alle Sub-Communities.
+ * v1.6 (2026-05-08): Owner-basierte Vererbung. Globale Items (KI-Key, DS24-ID,
+ *       Rechtstexte, AVV) werden bei ALLEN Communities desselben owner_user_id
+ *       als done gewertet, sobald sie in EINER seiner Communities hinterlegt sind.
+ *       Damit funktioniert die Vererbung auch wenn die zweite Community als
+ *       eigene 'primary' angelegt ist (nicht als additional mit parent_tenant_id).
+ *       Affiliate-Produkte + Branding bleiben strikt community-spezifisch.
  *
- * v1.4 (2026-05-06): FIX — JWT-Feld heisst 'tid' (nicht 'tenant_id'). Auth-Check
- *       schlug fuer alle User fehl (403). + Owner-Fallback ueber
- *       tenants.owner_user_id fuer Same-Owner-Multi-Community-Cases.
- *
+ * v1.5: Child-Bypass via parent_tid (ersetzt durch v1.6 Owner-Vererbung).
+ * v1.4: JWT-Feld heisst 'tid' (nicht 'tenant_id').
  * v1.3: Multi-Community: ?webapp_id=X + Parent-Tenant-Fallback.
  *
  * Route: GET /api/v1/admin/setup-status?webapp_id=X
@@ -43,26 +43,14 @@ class AdminSetupStatusController
         $ctx = $this->resolveContext($reqWid, $user);
         if (!$ctx) { Response::error('Zugriff verweigert.', 403); return; }
 
-        // v1.5: Child-Communities (additional) zeigen nur community-spezifische
-        // Pflicht-Schritte. Globale Items werden in der Haupt-Community gepflegt
-        // und gelten dort einmal für alle Sub-Communities desselben Owners.
-        $isChild = !empty($ctx['parent_tid']);
-
-        if ($isChild) {
-            $checks = [
-                $this->checkAffiliateProducts($ctx['wid']),
-                $this->checkBranding($ctx['wid']),
-            ];
-        } else {
-            $checks = [
-                $this->checkAiKey($ctx),
-                $this->checkDs24Id($ctx),
-                $this->checkAffiliateProducts($ctx['wid']),
-                $this->checkBranding($ctx['wid']),
-                $this->checkLegalPages($ctx),
-                $this->checkAvv($ctx),
-            ];
-        }
+        $checks = [
+            $this->checkAiKey($ctx),
+            $this->checkDs24Id($ctx),
+            $this->checkAffiliateProducts($ctx['wid']),
+            $this->checkBranding($ctx['wid']),
+            $this->checkLegalPages($ctx),
+            $this->checkAvv($ctx),
+        ];
 
         $criticalOpen = 0; $recommendedOpen = 0; $done = 0;
         foreach ($checks as $c) {
@@ -81,14 +69,14 @@ class AdminSetupStatusController
             'critical_open' => $criticalOpen,
             'recommended_open' => $recommendedOpen,
             'webapp_id' => $ctx['wid'],
-            'is_child_community' => $isChild,
+            'is_secondary_community' => !empty($ctx['is_secondary']),
             'checks' => $checks,
         ]);
     }
 
     /**
-     * v1.4: JWT-Feld heisst 'tid' (Auth.php Z.36) — NICHT 'tenant_id'.
-     * + Owner-Fallback via tenants.owner_user_id fuer Same-Owner-Multi-Communities.
+     * v1.6: Sammelt zusaetzlich alle webapp/tenant-IDs des gleichen owner_user_id
+     * fuer Owner-basierte Vererbung der globalen Pflicht-Items.
      */
     private function resolveContext(int $wid, object $user): ?array
     {
@@ -104,7 +92,6 @@ class AdminSetupStatusController
         $parentTid = !empty($w->parent_tenant_id) ? (int)$w->parent_tenant_id : null;
         $ownerUid  = !empty($w->owner_user_id)  ? (int)$w->owner_user_id  : null;
 
-        // v1.4 FIX: JWT verwendet 'tid' (Auth.php), Fallback auf 'tenant_id'
         $userTid = (int)($user->tid ?? $user->tenant_id ?? 0);
         $userId  = (int)($user->sub ?? $user->id ?? 0);
         $isSuperadmin = ($user->role ?? '') === 'superadmin';
@@ -120,6 +107,23 @@ class AdminSetupStatusController
             || ($userId && ($userId === $ownerUid || $userId === $parentOwnerUid));
         if (!$allowed) return null;
 
+        // v1.6: Alle webapps/tenants des gleichen Owners sammeln (Owner-Vererbung)
+        $ownerWids = []; $ownerTids = [];
+        if ($ownerUid) {
+            $rows = $this->db->query(
+                "SELECT t.id AS tid, w.id AS wid
+                 FROM tenants t
+                 LEFT JOIN webapps w ON w.tenant_id = t.id AND w.status = 'active'
+                 WHERE t.owner_user_id = ?",
+                [$ownerUid]
+            );
+            foreach ($rows ?: [] as $r) {
+                if (!empty($r->tid)) $ownerTids[] = (int)$r->tid;
+                if (!empty($r->wid)) $ownerWids[] = (int)$r->wid;
+            }
+        }
+
+        // Parent-IDs zusaetzlich aufnehmen falls Parent einem anderen Owner gehoert
         $parentWid = null;
         if ($parentTid) {
             $pw = $this->db->queryOne(
@@ -128,15 +132,43 @@ class AdminSetupStatusController
             );
             $parentWid = $pw ? (int)$pw->id : null;
         }
+        if ($parentTid) $ownerTids[] = $parentTid;
+        if ($parentWid) $ownerWids[] = $parentWid;
 
-        return ['wid' => (int)$w->id, 'tid' => $tid, 'parent_wid' => $parentWid, 'parent_tid' => $parentTid];
+        $ownerWids = array_values(array_unique(array_filter($ownerWids)));
+        $ownerTids = array_values(array_unique(array_filter($ownerTids)));
+
+        // Secondary = User hat mehr als 1 webapp, und das ist nicht die einzige
+        $isSecondary = (count($ownerWids) > 1) || !empty($parentTid);
+
+        return [
+            'wid' => (int)$w->id,
+            'tid' => $tid,
+            'parent_wid' => $parentWid,
+            'parent_tid' => $parentTid,
+            'owner_wids' => $ownerWids,
+            'owner_tids' => $ownerTids,
+            'is_secondary' => $isSecondary,
+        ];
+    }
+
+    /** Globale Pflicht-Items: alle Owner-Webapps */
+    private function ownerWidList(array $ctx): array
+    {
+        return !empty($ctx['owner_wids']) ? $ctx['owner_wids'] : [$ctx['wid']];
+    }
+
+    /** Globale Pflicht-Items: alle Owner-Tenants */
+    private function ownerTidList(array $ctx): array
+    {
+        return !empty($ctx['owner_tids']) ? $ctx['owner_tids'] : [$ctx['tid']];
     }
 
     /* ──────────────────── Einzelne Checks ──────────────────── */
 
     private function checkAiKey(array $ctx): array
     {
-        $wids = array_filter([$ctx['wid'], $ctx['parent_wid']]);
+        $wids = $this->ownerWidList($ctx);
         $placeholders = implode(',', array_fill(0, count($wids), '?'));
         $row = $this->db->queryOne(
             "SELECT COUNT(*) as cnt FROM webapp_api_integrations i
@@ -160,7 +192,7 @@ class AdminSetupStatusController
 
     private function checkDs24Id(array $ctx): array
     {
-        $tids = array_filter([$ctx['tid'], $ctx['parent_tid']]);
+        $tids = $this->ownerTidList($ctx);
         $placeholders = implode(',', array_fill(0, count($tids), '?'));
         $row = $this->db->queryOne(
             "SELECT ds24_affiliate_id FROM tenants WHERE id IN ($placeholders) AND ds24_affiliate_id IS NOT NULL AND ds24_affiliate_id != '' LIMIT 1",
@@ -168,7 +200,7 @@ class AdminSetupStatusController
         );
         $id = trim((string)($row->ds24_affiliate_id ?? ''));
         if ($id === '') {
-            $wids = array_filter([$ctx['wid'], $ctx['parent_wid']]);
+            $wids = $this->ownerWidList($ctx);
             $ph2 = implode(',', array_fill(0, count($wids), '?'));
             $cfg = $this->db->queryOne(
                 "SELECT digistore_vendor_id FROM webapp_api_configs WHERE webapp_id IN ($ph2) AND digistore_vendor_id IS NOT NULL AND digistore_vendor_id != '' LIMIT 1",
@@ -230,7 +262,7 @@ class AdminSetupStatusController
 
     private function checkLegalPages(array $ctx): array
     {
-        $wids = array_filter([$ctx['wid'], $ctx['parent_wid']]);
+        $wids = $this->ownerWidList($ctx);
         $placeholders = implode(',', array_fill(0, count($wids), '?'));
         $rows = $this->db->query(
             "SELECT page_type, MAX(LENGTH(content)) as content_len FROM legal_pages
@@ -276,7 +308,7 @@ class AdminSetupStatusController
 
     private function checkAvv(array $ctx): array
     {
-        $tids = array_filter([$ctx['tid'], $ctx['parent_tid']]);
+        $tids = $this->ownerTidList($ctx);
         $placeholders = implode(',', array_fill(0, count($tids), '?'));
         $row = $this->db->queryOne(
             "SELECT signed_at FROM contracts
