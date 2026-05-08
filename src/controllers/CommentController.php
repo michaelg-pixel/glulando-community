@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando.de — Comment Controller v2.0
+ * glulando.de — Comment Controller v2.1
+ * v2.1 (2026-05-08): Trigger-Logik in ReplyTriggerHelper ausgelagert.
+ *      + 'smart'-Mode (Fragen + Hilfegesuche) wird jetzt unterstuetzt.
  * v2.0: @fake_member-Mention skippt AutoReply-Queue (MentionService uebernimmt)
  * v1.9: + Gamification-Hook onCommentCreated
  * v1.8: Bump last_activity_at auf Post bei neuem Kommentar
@@ -14,6 +16,7 @@ use Glulando\Core\Response;
 use Glulando\Services\SpaceAiConfigService;
 use Glulando\Services\CommentNotificationService;
 use Glulando\Services\MemberActivityHooks;
+use Glulando\Services\ReplyTriggerHelper;
 
 class CommentController
 {
@@ -112,13 +115,16 @@ class CommentController
         return false;
     }
 
+    /**
+     * v2.1: Trigger-Logik via ReplyTriggerHelper (zentral, smart-fähig).
+     */
     private function queueAutoReply(int $webappId, int $postId, int $commentId, int $userId, string $content, ?int $spaceId): bool
     {
         try {
             $author = $this->db->queryOne("SELECT role FROM users WHERE id = ?", [$userId]);
             if (in_array($author->role ?? '', ['admin', 'superadmin'])) return false;
 
-            // v2.0: Wenn @fake_member erwaehnt, uebernimmt MentionService — keine Coach-Queue
+            // v2.0: Wenn @fake_member erwaehnt, uebernimmt MentionService
             if ($this->mentionsFakeMember($webappId, $content)) {
                 error_log("[CommentCtrl] queueAutoReply skipped comment={$commentId}: @fake_member mentioned");
                 return false;
@@ -137,16 +143,9 @@ class CommentController
                 $mode = $cfg->auto_reply_mode ?? 'off';
                 $maxPerDay = (int)($cfg->max_comments_per_day ?? 10);
             }
-            if ($mode === 'off') return false;
 
-            $reason = null;
-            if ($mode === 'tagged') {
-                if (preg_match('/@(coach|ki|agent|bot)\b/i', $content)) $reason = 'tagged';
-            } elseif ($mode === 'questions') {
-                if (str_contains($content, '?') || preg_match('/@(coach|ki|agent|bot)\b/i', $content)) $reason = 'question';
-            } elseif ($mode === 'all') {
-                $reason = 'all';
-            }
+            // v2.1: Zentraler Trigger-Helper
+            $reason = ReplyTriggerHelper::getReason($mode, $content);
             if (!$reason) return false;
 
             $todayCount = $this->db->queryOne("SELECT COUNT(*) as cnt FROM comment_auto_reply_queue WHERE webapp_id = ? AND DATE(created_at) = CURDATE() AND status IN ('done','pending','processing')", [$webappId]);
