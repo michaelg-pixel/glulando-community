@@ -1,8 +1,7 @@
 /**
- * admin-spaces-templates-patch.js v1.0
- * Erweitert /admin/spaces: Klick auf "+ Neuer Space" zeigt zuerst eine Vorlagen-Galerie.
- * Klick auf Vorlage → POST /admin/spaces mit vordefinierten Werten + danach Modal zum Feintuning.
- * "Leerer Space" oeffnet direkt das klassische Modal.
+ * admin-spaces-templates-patch.js v1.1
+ * v1.1: Bugfix — Page nach Create via PageAdminSpaces() neu rendern (statt Router.navigate)
+ * v1.0: Vorlagen-Galerie auf /admin/spaces
  */
 (function(){
 'use strict';
@@ -24,7 +23,7 @@ function injectCSS(){
     var s = document.createElement('style'); s.id = 'astp-css';
     s.textContent = [
         '.astp-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin-top:8px}',
-        '.astp-card{border:1px solid var(--border);border-radius:10px;padding:12px;cursor:pointer;transition:all .15s;background:var(--bg-card);text-align:left;display:flex;flex-direction:column;gap:6px;min-height:120px}',
+        '.astp-card{border:1px solid var(--border);border-radius:10px;padding:12px;cursor:pointer;transition:all .15s;background:var(--bg-card,#fff);text-align:left;display:flex;flex-direction:column;gap:6px;min-height:120px;color:inherit;font-family:inherit}',
         '.astp-card:hover{border-color:var(--primary,#3b82f6);transform:translateY(-2px);box-shadow:0 4px 12px rgba(0,0,0,.15)}',
         '.astp-icon{font-size:28px;line-height:1}',
         '.astp-name{font-weight:700;font-size:13px}',
@@ -99,16 +98,21 @@ async function applyTemplate(key){
         var res = await API.post('/admin/spaces', body);
         if(res){
             if(typeof Toast !== 'undefined') Toast.success('Space "'+tpl.name+'" erstellt');
-            // Liste neuladen via Reload der Page
-            if(typeof Router !== 'undefined' && location.pathname === '/admin/spaces'){
-                Router.navigate('/admin/spaces');
-            }
-            // Sidebar refresh anstossen
+            // Page neu rendern
+            await rerenderPage();
             if(typeof window.refreshSpacesSidebarIcons === 'function') window.refreshSpacesSidebarIcons();
         }
     }catch(e){
         if(typeof Toast !== 'undefined') Toast.error('Fehler beim Erstellen');
     }
+}
+
+async function rerenderPage(){
+    if(location.pathname !== '/admin/spaces') return;
+    if(typeof window.PageAdminSpaces !== 'function') return;
+    var el = document.querySelector('.page-content') || document.querySelector('#page-content') || document.querySelector('main');
+    if(!el) return;
+    try{ await window.PageAdminSpaces({}, el); }catch(e){}
 }
 
 async function nextSortOrder(){
