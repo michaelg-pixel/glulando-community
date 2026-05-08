@@ -1,6 +1,9 @@
 <?php
 /**
- * glulando.de — Sales Chat Responder v3.2
+ * glulando.de — Sales Chat Responder v3.3
+ * v3.3: + AiSellingComplianceGuard (EU AI Act Art. 5/50). KI antwortet nicht
+ *       mehr automatisch in Sales-Chat-Rooms wenn Tenant kein explizites
+ *       Opt-in (sales_replies_enabled=1) hat. Default ist seit Mai 2026 OFF.
  * v3.2: + Bonus-Tools als Verkaufsargument (Kurs-Tools laden + Prompt-Regeln)
  * v3.1: Bugfix UTF-8 Emoji
  * v3.0: + Dynamische Gutscheine bei Preis-Einwaenden
@@ -35,6 +38,13 @@ class SalesChatResponder
         if (!$sales) return false;
 
         $wid = (int)$sales->webapp_id;
+
+        // v3.3: Compliance-Guard. Wenn Tenant nicht explizit opt-in hat, KI
+        // greift nicht ein. Sales-Chat-Room bleibt offen, aber ohne KI-Reply.
+        if (!AiSellingComplianceGuard::canSendSalesReply($wid)) {
+            return false;
+        }
+
         $admin = $this->db->queryOne(
             "SELECT u.id FROM users u JOIN webapps w ON w.tenant_id = u.tenant_id
              WHERE w.id = ? AND u.role = 'admin' LIMIT 1", [$wid]
