@@ -1,6 +1,8 @@
 /**
- * admin-spaces-templates-patch.js v1.1
- * v1.1: Bugfix — Page nach Create via PageAdminSpaces() neu rendern (statt Router.navigate)
+ * admin-spaces-templates-patch.js v1.2
+ * v1.2: window.openSpaceTemplateGallery() global exposed (fuer Quick-Access-Button-Aufruf)
+ *       + Fallback: wenn add-space-btn nicht greifbar, eigenen Trigger nutzen
+ * v1.1: Bugfix re-render
  * v1.0: Vorlagen-Galerie auf /admin/spaces
  */
 (function(){
@@ -23,12 +25,12 @@ function injectCSS(){
     var s = document.createElement('style'); s.id = 'astp-css';
     s.textContent = [
         '.astp-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin-top:8px}',
-        '.astp-card{border:1px solid var(--border);border-radius:10px;padding:12px;cursor:pointer;transition:all .15s;background:var(--bg-card,#fff);text-align:left;display:flex;flex-direction:column;gap:6px;min-height:120px;color:inherit;font-family:inherit}',
-        '.astp-card:hover{border-color:var(--primary,#3b82f6);transform:translateY(-2px);box-shadow:0 4px 12px rgba(0,0,0,.15)}',
+        '.astp-card{border:1px solid var(--border,#e2e8f0);border-radius:10px;padding:12px;cursor:pointer;transition:all .15s;background:#fff;text-align:left;display:flex;flex-direction:column;gap:6px;min-height:120px;color:#1e293b;font-family:inherit}',
+        '.astp-card:hover{border-color:#3b82f6;transform:translateY(-2px);box-shadow:0 4px 12px rgba(0,0,0,.08)}',
         '.astp-icon{font-size:28px;line-height:1}',
         '.astp-name{font-weight:700;font-size:13px}',
-        '.astp-desc{font-size:11px;opacity:.65;line-height:1.4}',
-        '.astp-empty{border:2px dashed var(--border);background:transparent}',
+        '.astp-desc{font-size:11px;color:#64748b;line-height:1.4}',
+        '.astp-empty{border:2px dashed #cbd5e1;background:transparent}',
         '@media(max-width:520px){.astp-grid{grid-template-columns:repeat(2,1fr)}}',
     ].join('\n');
     document.head.appendChild(s);
@@ -50,21 +52,22 @@ function tplGalleryHtml(){
     return '<div class="astp-grid">'+cards+'</div>';
 }
 
-function showGallery(origClickHandler){
+function showGallery(emptyCallback){
     injectCSS();
     var overlay = document.createElement('div');
     overlay.className = 'modal-overlay';
-    overlay.innerHTML = '<div class="modal" style="max-width:680px;max-height:90vh;overflow-y:auto;">' +
-        '<div class="modal-header"><h3>Vorlage waehlen</h3><button class="btn btn-ghost btn-sm modal-close">\u2715</button></div>' +
-        '<div class="modal-body">' +
-            '<p class="text-sm text-muted" style="margin-top:0;margin-bottom:10px;">Waehle eine fertige Vorlage oder starte mit einem leeren Space.</p>' +
+    overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:1000;display:flex;align-items:center;justify-content:center;padding:16px;opacity:0;transition:opacity .2s';
+    overlay.innerHTML = '<div class="modal" style="max-width:680px;max-height:90vh;overflow-y:auto;background:#fff;border-radius:14px;padding:0;color:#1e293b;width:100%">' +
+        '<div style="display:flex;justify-content:space-between;align-items:center;padding:14px 18px;border-bottom:1px solid #e2e8f0"><h3 style="margin:0;font-size:17px">Vorlage waehlen</h3><button class="astp-close" style="background:none;border:none;font-size:22px;cursor:pointer;color:#64748b">&times;</button></div>' +
+        '<div style="padding:14px 18px 18px">' +
+            '<p style="margin:0 0 10px;font-size:13px;color:#64748b">Waehle eine fertige Vorlage oder starte mit einem leeren Space.</p>' +
             tplGalleryHtml() +
         '</div></div>';
     document.body.appendChild(overlay);
-    setTimeout(function(){ overlay.classList.add('visible'); }, 10);
+    setTimeout(function(){ overlay.style.opacity = '1'; }, 10);
 
-    function close(){ overlay.classList.remove('visible'); setTimeout(function(){ overlay.remove(); }, 250); }
-    overlay.querySelectorAll('.modal-close').forEach(function(b){ b.onclick = close; });
+    function close(){ overlay.style.opacity = '0'; setTimeout(function(){ overlay.remove(); }, 200); }
+    overlay.querySelectorAll('.astp-close').forEach(function(b){ b.onclick = close; });
     overlay.addEventListener('click', function(e){ if(e.target === overlay) close(); });
 
     overlay.querySelectorAll('[data-tpl-key]').forEach(function(card){
@@ -72,12 +75,26 @@ function showGallery(origClickHandler){
             var key = card.dataset.tplKey;
             close();
             if(key === '__empty'){
-                origClickHandler();
+                if(typeof emptyCallback === 'function') emptyCallback();
+                else triggerEmptyModal();
                 return;
             }
             applyTemplate(key);
         };
     });
+}
+
+function triggerEmptyModal(){
+    var btn = document.getElementById('add-space-btn');
+    if(btn && btn.dataset.astpOriginal){
+        // Original-Handler ausfuehren
+        var origCode = btn.dataset.astpOriginal;
+        try{ new Function(origCode).call(btn); }catch(e){}
+    } else {
+        // Hilfsmeldung wenn auf falscher Seite
+        if(typeof Toast !== 'undefined') Toast.info('Bitte zur Spaces-Verwaltung wechseln');
+        if(typeof Router !== 'undefined') Router.navigate('/admin/spaces');
+    }
 }
 
 async function applyTemplate(key){
@@ -98,7 +115,6 @@ async function applyTemplate(key){
         var res = await API.post('/admin/spaces', body);
         if(res){
             if(typeof Toast !== 'undefined') Toast.success('Space "'+tpl.name+'" erstellt');
-            // Page neu rendern
             await rerenderPage();
             if(typeof window.refreshSpacesSidebarIcons === 'function') window.refreshSpacesSidebarIcons();
         }
@@ -125,15 +141,28 @@ async function nextSortOrder(){
     }catch(e){ return 0; }
 }
 
-/** Den +Neuer-Space-Button intercepten */
+/** Public API */
+window.openSpaceTemplateGallery = function(){ showGallery(); };
+
+/** Den +Neuer-Space-Button auf /admin/spaces intercepten */
 function patchAddBtn(){
     var btn = document.getElementById('add-space-btn');
     if(!btn || btn.dataset.astpPatched) return;
     btn.dataset.astpPatched = '1';
     var origHandler = btn.onclick;
+    // Original speichern fuer "Leerer Space"
     btn.onclick = function(e){
         if(e) e.preventDefault();
-        showGallery(function(){ if(typeof origHandler === 'function') origHandler.call(btn); });
+        showGallery(function(){
+            // Leerer Space → Original-Handler triggern
+            if(typeof origHandler === 'function'){
+                btn.dataset.astpPatched = '0';
+                btn.onclick = origHandler;
+                btn.click();
+                btn.dataset.astpPatched = '1';
+                btn.onclick = arguments.callee;
+            }
+        });
     };
 }
 
