@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — Member Routes v8.0 (Lite)
+ * glulando — Member Routes v8.1 (Lite)
+ * v8.1: + GET /community/widgets — Member Widget-Sidebar
  * v8.0: Lite-Cleanup — Course/Webinar/VSL/Quiz/Coaching/Booking/
  *       Telephony/ContentCalendar/Certificate/Credits/Lesson Routes raus
  * v7.0: + GET /upgrade-checkout/{feature_key}
@@ -36,6 +37,7 @@ use Glulando\Controllers\CommunityAiController;
 use Glulando\Controllers\MemberEngagementController;
 use Glulando\Controllers\SpacesController;
 use Glulando\Controllers\DashboardFeedController;
+use Glulando\Controllers\CommunityWidgetController;
 use Glulando\Middleware\AuthMiddleware;
 
 return function ($router) {
@@ -76,6 +78,10 @@ return function ($router) {
         $r->post('/dashboard/widgets', [WebAppController::class, 'addWidget']);
         $r->delete('/dashboard/widgets', [WebAppController::class, 'removeWidget']);
         $r->patch('/dashboard/widgets/reorder', [WebAppController::class, 'reorderWidgets']);
+
+        // === COMMUNITY WIDGETS (rechte Sidebar im Feed) ===
+        $r->get('/community/widgets', [CommunityWidgetController::class, 'memberList']);
+        $r->get('/community/widgets/catalog', [CommunityWidgetController::class, 'catalog']);
 
         // === ENGAGEMENT ===
         $r->get('/engagement/achievements', [MemberEngagementController::class, 'achievements']);
