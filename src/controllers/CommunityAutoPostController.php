@@ -1,6 +1,9 @@
 <?php
 /**
- * glulando.de — Community AutoPost Controller v7.6 (LITE Phase 3.5)
+ * glulando.de — Community AutoPost Controller v7.7 (LITE Phase 3.5)
+ * v7.7 (2026-05-09): + AiComplianceTextRules am Ende des System-Prompts.
+ *       EU KI-VO Art. 50 + UWG: KI-Identitaetsklarstellung,
+ *       Werbekennzeichnung Affiliate-Links, vorsichtige Preisaussagen.
  * v7.6 (2026-05-04): + AiErrorHelper-Integration. preview/testNow/generate
  *       liefern 503 mit error_code=AI_KEY_MISSING wenn der Tenant keinen
  *       AI-Key hat (statt generischer 500). Frontend zeigt Toast mit
@@ -22,6 +25,7 @@ namespace Glulando\Controllers;
 
 use Glulando\Core\Database;
 use Glulando\Core\Response;
+use Glulando\Services\AiComplianceTextRules;
 use Glulando\Services\AiService;
 use Glulando\Services\AiErrorHelper;
 use Glulando\Services\ChallengeEvaluatorService;
@@ -269,6 +273,9 @@ class CommunityAutoPostController
             $sys .= "\nFordere zur Teilnahme im Kommentarbereich auf (z.B. 'Schreibt eure beste X in die Kommentare'). Sieger erhalten {$cw} Punkte fuer Kurse, Deadline 5 Tage. Erwaehne die Punkte natuerlich im Text.";
             $sys .= "\nAm ENDE schreiben: CHALLENGE:1 (oder CHALLENGE:0 wenn keine)";
         }
+
+        // v7.7: EU KI-VO Art. 50 + UWG - Pflicht-Regeln am Ende
+        try { $sys .= AiComplianceTextRules::block('auto_post', $coachName, true); } catch (\Throwable $e) {}
 
         try {
             $ai     = new AiService();
