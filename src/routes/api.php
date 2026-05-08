@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Route Loader v9.7 (Lite)
+ * glulando.de — Route Loader v9.8 (Lite)
+ * v9.8: + routes-admin-own-offers.php (eigene Angebote: Coachings, Produkte)
  * v9.7: + routes-unsubscribe.php (DSGVO 1-Click Abmeldung)
  * v9.6: + routes-affiliate-clicks.php (Click-Tracking + Stats fuer DS24-Empfehlungen)
  * v9.5: + routes-admin-platform-support.php (Admin ↔ SuperAdmin Support)
@@ -52,6 +53,7 @@ return function (\Glulando\Core\Router $router) {
     // === ADMIN / SUPERADMIN ===
     (require $dir . '/routes-admin.php')($router);
     (require $dir . '/routes-admin-affiliate-sales.php')($router);
+    (require $dir . '/routes-admin-own-offers.php')($router);
     (require $dir . '/routes-admin-audit-pdf.php')($router);
     (require $dir . '/routes-admin-platform-support.php')($router);
     (require $dir . '/routes-superadmin.php')($router);
