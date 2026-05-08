@@ -1,6 +1,9 @@
 /**
- * community-spaces-sidebar-icons.js v2.1
- * v2.1: Spaces direkt am Ende von .wa-rail-top (statt zwischen top/bot mit space-between Bug)
+ * community-spaces-sidebar-icons.js v3.0
+ * v3.0: Rail-Injection auf /dashboard entfernt — Spaces erscheinen nur noch in der Kanäle-Liste,
+ *       nicht doppelt als bunte Icons in der wa-rail. Standard-Sidebar: title-Tooltip + neutraler
+ *       Icon-Hintergrund (nicht mehr bunt).
+ * v2.1: Spaces direkt am Ende von .wa-rail-top
  * v2.0: + /dashboard-Support
  * v1.0: Spaces als einzelne Icons in der linken Sidebar
  */
@@ -22,24 +25,15 @@ function injectCSS(){
     if(document.getElementById('csi-css')) return;
     var s = document.createElement('style'); s.id = 'csi-css';
     s.textContent = [
-        // Standard sidebar-nav
         '.csi-section{padding:8px 0;border-top:1px solid var(--border,rgba(255,255,255,.08));margin-top:6px}',
         '.csi-title{font-size:10px;text-transform:uppercase;letter-spacing:.5px;opacity:.5;padding:4px 14px 6px;font-weight:700}',
         '.csi-item{display:flex;align-items:center;gap:10px;padding:7px 14px;cursor:pointer;font-size:13px;color:inherit;text-decoration:none;border-left:3px solid transparent;transition:background .15s}',
         '.csi-item:hover{background:var(--bg-hover,rgba(255,255,255,.05))}',
         '.csi-item.active{background:var(--bg-hover,rgba(255,255,255,.08));border-left-color:var(--primary,#3b82f6)}',
-        '.csi-icon{width:24px;height:24px;border-radius:6px;display:flex;align-items:center;justify-content:center;font-size:14px;flex-shrink:0;overflow:hidden}',
+        '.csi-icon{width:24px;height:24px;border-radius:6px;display:flex;align-items:center;justify-content:center;font-size:14px;flex-shrink:0;overflow:hidden;background:var(--bg-hover,rgba(0,0,0,.05));border:1px solid var(--border,rgba(0,0,0,.06));color:var(--text-muted,#54656f)}',
         '.csi-icon img{width:100%;height:100%;object-fit:cover}',
         '.csi-name{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
         '.csi-lock{font-size:10px;opacity:.5;flex-shrink:0}',
-        // Dashboard wa-rail (innerhalb wa-rail-top)
-        '.csi-rail-divider{width:60%;height:1px;margin:6px auto 4px;background:rgba(0,0,0,.1)}',
-        '.csi-rail-btn{width:44px;height:44px;border-radius:14px;display:flex;align-items:center;justify-content:center;font-size:18px;cursor:pointer;border:none;background:transparent;transition:all .15s;position:relative;overflow:hidden;color:#54656f}',
-        '.csi-rail-btn:hover{background:rgba(0,168,132,.1);color:#00a884}',
-        '.csi-rail-btn.active{background:rgba(0,168,132,.15);color:#00a884}',
-        '.csi-rail-btn img{width:32px;height:32px;border-radius:10px;object-fit:cover}',
-        '.csi-rail-btn .csi-rail-tip{position:absolute;left:54px;top:50%;transform:translateY(-50%);background:#222;color:#fff;padding:4px 8px;border-radius:6px;font-size:11px;white-space:nowrap;opacity:0;pointer-events:none;transition:opacity .15s;z-index:100}',
-        '.csi-rail-btn:hover .csi-rail-tip{opacity:1}',
     ].join('\n');
     document.head.appendChild(s);
 }
@@ -58,20 +52,20 @@ async function fetchSpaces(force){
     return _spaces;
 }
 
-// ═══ Standard sidebar-nav ═══
+// ═══ Standard sidebar-nav (kein /dashboard) ═══
 function renderItems(){
     var path = location.pathname;
     if(!_spaces.length) return '';
     return _spaces.map(function(s){
         var locked = !s.has_access && s.access_type !== 'free';
         var active = path === '/spaces/' + s.id;
+        var name = s.name || 'Space';
         var iconHtml = s.image_url
             ? '<img src="' + escapeHtml(s.image_url) + '" alt="">'
             : decodeHtml(s.icon || '&#128172;');
-        var bgStyle = !s.image_url ? ('background:' + escapeHtml(s.color || '#6366F1') + '22') : '';
-        return '<a class="csi-item' + (active?' active':'') + '" href="/spaces/' + s.id + '" data-link data-space-id="' + s.id + '">' +
-               '<span class="csi-icon" style="' + bgStyle + '">' + iconHtml + '</span>' +
-               '<span class="csi-name">' + escapeHtml(s.name||'Space') + '</span>' +
+        return '<a class="csi-item' + (active?' active':'') + '" href="/spaces/' + s.id + '" data-link data-space-id="' + s.id + '" title="' + escapeHtml(name) + '">' +
+               '<span class="csi-icon">' + iconHtml + '</span>' +
+               '<span class="csi-name">' + escapeHtml(name) + '</span>' +
                (locked ? '<span class="csi-lock">&#128274;</span>' : '') +
                '</a>';
     }).join('');
@@ -85,7 +79,7 @@ function buildSection(){
     return section;
 }
 function bindClicks(scope){
-    scope.querySelectorAll('.csi-item, .csi-rail-btn[data-space-id]').forEach(function(a){
+    scope.querySelectorAll('.csi-item').forEach(function(a){
         a.addEventListener('click', function(e){
             e.preventDefault();
             var sid = a.dataset.spaceId;
@@ -115,48 +109,19 @@ async function injectStandard(){
     }
 }
 
-// ═══ Dashboard wa-rail — direkt in wa-rail-top hineinfuegen ═══
-async function injectRail(){
+// ═══ /dashboard wa-rail: KEINE Space-Icons mehr injizieren — nur altes Element entfernen ═══
+function cleanupRail(){
     var railTop = document.querySelector('.wa-rail .wa-rail-top');
     if(!railTop) return;
-    await fetchSpaces();
     var existingRail = railTop.querySelector('[' + _railMarker + ']');
-    if(!_spaces.length){
-        if(existingRail) existingRail.remove();
-        return;
-    }
-    if(existingRail){
-        existingRail.innerHTML = railItemsHtml();
-        bindClicks(existingRail);
-        return;
-    }
-    var container = document.createElement('div');
-    container.setAttribute(_railMarker, '1');
-    container.style.cssText = 'display:flex;flex-direction:column;align-items:center;gap:4px;width:100%';
-    container.innerHTML = '<div class="csi-rail-divider"></div>' + railItemsHtml();
-    // Direkt am Ende von .wa-rail-top (nach den Standard-Menue-Icons)
-    railTop.appendChild(container);
-    bindClicks(container);
-}
-function railItemsHtml(){
-    var path = location.pathname;
-    return _spaces.slice(0, 8).map(function(s){
-        var iconHtml = s.image_url
-            ? '<img src="' + escapeHtml(s.image_url) + '" alt="">'
-            : '<span style="font-size:18px">' + decodeHtml(s.icon || '&#128172;') + '</span>';
-        var bg = s.image_url ? '' : ('background:' + escapeHtml(s.color || '#6366F1') + '22');
-        var active = path === '/spaces/' + s.id ? ' active' : '';
-        return '<button class="csi-rail-btn' + active + '" data-space-id="' + s.id + '" style="' + bg + '" type="button">' +
-               iconHtml +
-               '<span class="csi-rail-tip">' + escapeHtml(s.name || 'Space') + '</span>' +
-               '</button>';
-    }).join('');
+    if(existingRail) existingRail.remove();
 }
 
-function refresh(){ _lastFetch = 0; injectStandard(); injectRail(); }
+function refresh(){ _lastFetch = 0; injectStandard(); cleanupRail(); }
 window.refreshSpacesSidebarIcons = refresh;
 
 injectCSS();
+cleanupRail(); // Sofort beim Laden alte Rail-Spaces entfernen (Cache-Übergangsphase)
 
 setInterval(function(){
     if(typeof State === 'undefined' || !State.user) return;
@@ -164,7 +129,7 @@ setInterval(function(){
     var wid = getCurrentWebappId();
     if(wid !== _lastWebappId) refresh();
     if(location.pathname === '/dashboard'){
-        injectRail();
+        cleanupRail();
     } else {
         injectStandard();
     }
