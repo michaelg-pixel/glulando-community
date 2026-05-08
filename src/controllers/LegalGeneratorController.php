@@ -1,14 +1,15 @@
 <?php
 /**
- * glulando.de — Legal Generator Controller v1.4
- * v1.4 05.05.2026: REFACTOR auf AiServiceHelper::callRaw — nutzt jetzt die
- *       zentrale, getestete AiService-Engine (statt eigene Provider-Calls).
- *       Vorteile:
- *       - Auto-Migration deprecated Modelle (gemini-2.0 → 2.5)
- *       - Multi-Provider Fallback Claude → OpenAI → Gemini → DeepSeek/...
- *       - Default-Model claude-haiku-4-5 (DSGVO-konform via Commercial Terms)
- *       - Konsistent mit BrandingAutoGen / KiExpertSeeding / etc.
- *       + Klare Fehlermeldung an Frontend (statt generisches "fehlgeschlagen")
+ * glulando.de — Legal Generator Controller v1.5
+ * v1.5 08.05.2026: + EU-KI-VO Art. 5 (Manipulation/Social Scoring) Compliance-
+ *       Klauseln in Datenschutz + AGB.
+ *       - Datenschutz: KI-Coach + KI-Experten geben KEINE direkten
+ *         Verkaufsempfehlungen (Art. 5 Abs. 1 lit. a/b)
+ *       - AGB: Punktesystem ist Gamification, KEIN Social Scoring
+ *         (Art. 5 Abs. 1 lit. c)
+ *       - AGB: Neuer Abschnitt zu Affiliate-/Werbe-Empfehlungen
+ *         (Werbung-Disclosure-Widget, UWG § 5a)
+ * v1.4: REFACTOR auf AiServiceHelper::callRaw
  * v1.3: gemini-2.0-flash → 2.5-flash-lite, Provider-Order anthropic-first
  * v1.2: Multi-Provider Auto-Fallback
  * v1.1: KI-Pflichtabschnitt EU AI Act Art. 50
@@ -47,7 +48,10 @@ class LegalGeneratorController
         }
 
         $system = "Du bist ein Experte für deutsches Internetrecht (DSGVO, TMG, UWG, BGB) "
-                . "und kennst die EU-KI-Verordnung (AI Act, Verordnung (EU) 2024/1689). "
+                . "und kennst die EU-KI-Verordnung (AI Act, Verordnung (EU) 2024/1689) "
+                . "einschliesslich der Verbotstatbestaende aus Art. 5 (Manipulation, "
+                . "Ausbeutung von Schutzbeduerftigen, Social Scoring) und der "
+                . "Transparenzpflichten aus Art. 50. "
                 . "Erstelle vollständige, professionelle Rechtstexte auf Deutsch. "
                 . "Verwende HTML-Formatierung (h2, h3, p, ul, li). "
                 . "WICHTIG: Dies ist ein ENTWURF, der von einem Anwalt geprüft werden sollte.";
@@ -61,7 +65,6 @@ class LegalGeneratorController
             $err = $result['error'] ?? 'unknown';
             error_log("[LegalGenerator] webapp={$webappId} type={$pageType} FAIL: {$err}");
 
-            // User-friendly Mapping haeufiger Fehlerursachen
             $userMsg = 'KI-Generierung fehlgeschlagen.';
             if (stripos($err, 'kein KI-API-Key') !== false || stripos($err, 'Kein API-Key') !== false) {
                 $userMsg = 'Kein KI-Provider konfiguriert. Bitte hinterlege einen Anthropic-, '
@@ -147,7 +150,21 @@ class LegalGeneratorController
                      . "- Rechtsgrundlage: Art. 6 Abs. 1 lit. b und f DSGVO.\n"
                      . "- Transparenz EU-KI-VO Art. 50: KI-Inhalte sind als 🤖 KI-Badge gekennzeichnet.\n"
                      . "- Speicherdauer + Rechte (Art. 15-22 DSGVO).\n"
-                     . "- Hinweis dass KEINE vollautomatische Entscheidung iSv Art. 22 DSGVO stattfindet.";
+                     . "- Hinweis dass KEINE vollautomatische Entscheidung iSv Art. 22 DSGVO stattfindet.\n\n"
+                     . "PFLICHT: Erstelle einen weiteren Abschnitt <h2>Schutz vor Manipulation (EU-KI-VO Art. 5)</h2> mit:\n"
+                     . "- KI-Coach und KI-Experten geben in der Community KEINE direkten Verkaufs- "
+                     . "  oder Kaufempfehlungen, sondern liefern ausschliesslich Wissen, Antworten und Coaching.\n"
+                     . "- Affiliate-/Werbeempfehlungen werden ausschliesslich ueber gesonderte, klar als "
+                     . "  'Werbung / Affiliate' gekennzeichnete Bereiche (Empfehlungs-Widget) ausgespielt.\n"
+                     . "- Es findet keine Ausnutzung schutzbeduerftiger Personen, keine unterschwellige "
+                     . "  Beeinflussung und keine manipulative Verhaltenssteuerung iSv Art. 5 Abs. 1 lit. a/b "
+                     . "  EU-KI-VO statt.\n"
+                     . "- Punkte/Gamification: Mitglieder koennen durch Aktivitaet Punkte sammeln. "
+                     . "  Diese sind reines Gamification-Tool zur Engagement-Foerderung und stellen "
+                     . "  KEIN Social Scoring iSv Art. 5 Abs. 1 lit. c EU-KI-VO dar — sie werden "
+                     . "  nicht zur Bewertung der Vertrauenswuerdigkeit oder fuer Nachteile in "
+                     . "  unzusammenhaengenden Lebensbereichen verwendet.\n"
+                     . "- Punkte werden nicht fuer Kaufverhalten oder Affiliate-Klicks vergeben.\n";
 
             case 'agb':
                 $productType = $data['product_type'] ?? 'Community-Mitgliedschaft, Affiliate-Empfehlungen';
@@ -159,7 +176,26 @@ class LegalGeneratorController
                      . "- KI-Agenten erzeugen automatisch Beiträge und Antworten.\n"
                      . "- KI-Inhalte sind als 🤖 KI-Badge gekennzeichnet (EU-KI-VO Art. 50).\n"
                      . "- Anbieter haftet nicht für inhaltliche Richtigkeit KI-generierter Aussagen.\n"
-                     . "- Nutzer akzeptiert KI-Interaktionen mit Vertragsschluss.";
+                     . "- Nutzer akzeptiert KI-Interaktionen mit Vertragsschluss.\n\n"
+                     . "PFLICHT: Eigener Abschnitt <h3>Verbot manipulativer KI-Praktiken (EU-KI-VO Art. 5)</h3> mit:\n"
+                     . "- Anbieter setzt keine KI-Systeme ein, die zur Manipulation, zur Ausnutzung von "
+                     . "  Schutzbeduerftigen oder zum Social Scoring (Art. 5 EU-KI-VO) eingesetzt werden.\n"
+                     . "- KI-Personas (KI-Coach, KI-Experten) geben standardmaessig keine direkten "
+                     . "  Verkaufsempfehlungen ab. Falls einzelne Anbieter ihre KI auf eigene Verantwortung "
+                     . "  und mit zusaetzlichen rechtlichen Sicherungen aktivieren, muessen sie dies "
+                     . "  ausdruecklich bestaetigen und sind allein verantwortlich.\n\n"
+                     . "PFLICHT: Eigener Abschnitt <h3>Affiliate- und Werbeempfehlungen</h3> mit:\n"
+                     . "- Empfehlungen mit Affiliate-Links erscheinen ausschliesslich in einem klar "
+                     . "  als 'Werbung / Affiliate' gekennzeichneten Bereich (Sidebar-Widget).\n"
+                     . "- Beim Kauf ueber diese Links erhaelt der Anbieter ggf. eine Provision (UWG § 5a Abs. 4).\n"
+                     . "- Die Kennzeichnung erfolgt sichtbar oberhalb des Empfehlungs-Inhalts.\n\n"
+                     . "PFLICHT: Eigener Abschnitt <h3>Punkte- und Belohnungssystem</h3> mit:\n"
+                     . "- Mitglieder koennen durch Aktivitaeten (Login, Beitraege, Kommentare, Lernfortschritt) "
+                     . "  Punkte sammeln. Punkte sind ein Gamification-Element zur Foerderung des Engagements.\n"
+                     . "- Punkte stellen kein Social Scoring iSv Art. 5 Abs. 1 lit. c EU-KI-VO dar.\n"
+                     . "- Punkte koennen gegen Inhalte oder Belohnungen eingeloest werden, NICHT gegen Bargeld.\n"
+                     . "- Punkte werden NICHT fuer Kaufverhalten oder Affiliate-Klicks vergeben.\n"
+                     . "- Anbieter behaelt sich vor, das Punktesystem mit angemessener Vorankuendigung zu aendern.";
 
             case 'widerrufsbelehrung':
                 return $info . "\nErstelle eine Widerrufsbelehrung gemäß BGB §§ 355ff für digitale Inhalte und Dienstleistungen. "
