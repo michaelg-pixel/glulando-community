@@ -1,8 +1,8 @@
 /**
- * glulando — Admin Push Notifications UI v2.2 (Lite)
+ * glulando — Admin Push Notifications UI v2.3 (Lite)
+ * v2.3: Push-URLs auf /dashboard — echte Community mit Kommentaren.
+ *        /feed ist nur Skeleton ohne WaContent, redirect via feed-to-dashboard-redirect.js.
  * v2.2: FIX — Templates füllen jetzt auch Haupt-Link (push-url).
- *        Leeres URL-Feld führte zu url='/' → SPA redirectete Admin zu /admin statt Feed.
- *        URL-Default von '/' auf '/dashboard' geändert (korrekte Zielseite für Member).
  * v2.1: Fix Light-Theme — CSS-Fallbacks auf Hell (Plattform ist Light-Mode)
  * v2.0: Tabs Senden/Analytics + KPI-Cards + Recent + Top + Vorschlaege
  * Route: /admin/push
@@ -110,7 +110,7 @@ async function PageAdminPush(_, el) {
                 </div>
                 <div class="form-group">
                     <label class="form-label">Link (wohin beim Tippen öffnen?)</label>
-                    <input class="form-input" id="push-url" placeholder="/feed oder https://...">
+                    <input class="form-input" id="push-url" placeholder="/dashboard oder https://...">
                     <div class="text-sm text-muted mt-1">Leer lassen = öffnet Community-Feed</div>
                 </div>
                 <div class="form-group">
@@ -154,10 +154,10 @@ async function PageAdminPush(_, el) {
                 <div class="pn-card" style="margin-bottom:14px;">
                     <div class="pn-card-title">📋 Vorlagen</div>
                     <div class="flex flex-col gap-2" id="push-templates">
-                        <button class="btn btn-secondary btn-sm push-tpl" data-title="Neuer Beitrag in der Community" data-body="Schau jetzt im Feed vorbei — es gibt einen neuen Post!" data-url="/feed" data-act1="Zum Feed" data-act1url="/feed">📝 Neuer Beitrag</button>
-                        <button class="btn btn-secondary btn-sm push-tpl" data-title="Empfehlung der Woche" data-body="Unsere KI-Experten haben einen heißen Tipp für dich — jetzt ansehen." data-url="/feed">💡 Affiliate-Tipp</button>
+                        <button class="btn btn-secondary btn-sm push-tpl" data-title="Neuer Beitrag in der Community" data-body="Schau jetzt im Feed vorbei — es gibt einen neuen Post!" data-url="/dashboard" data-act1="Zum Feed" data-act1url="/dashboard">📝 Neuer Beitrag</button>
+                        <button class="btn btn-secondary btn-sm push-tpl" data-title="Empfehlung der Woche" data-body="Unsere KI-Experten haben einen heißen Tipp für dich — jetzt ansehen." data-url="/dashboard">💡 Affiliate-Tipp</button>
                         <button class="btn btn-secondary btn-sm push-tpl" data-title="Dein Coach hat eine Nachricht" data-body="Dein KI-Coach hat einen Tipp für dich. Schau mal rein!" data-url="/dashboard">🎯 Coach-Nachricht</button>
-                        <button class="btn btn-secondary btn-sm push-tpl" data-title="Community-Update" data-body="Es gibt neue Beiträge in der Community. Schau vorbei!" data-url="/feed" data-act1="Zum Feed" data-act1url="/feed">🔥 Community-Update</button>
+                        <button class="btn btn-secondary btn-sm push-tpl" data-title="Community-Update" data-body="Es gibt neue Beiträge in der Community. Schau vorbei!" data-url="/dashboard" data-act1="Jetzt anschauen" data-act1url="/dashboard">🔥 Community-Update</button>
                     </div>
                 </div>
                 <div class="pn-card">
@@ -231,7 +231,6 @@ async function PageAdminPush(_, el) {
             document.getElementById('push-title').value = btn.dataset.title || '';
             document.getElementById('push-body').value = btn.dataset.body || '';
             document.getElementById('push-chars').textContent = (btn.dataset.body || '').length;
-            // v2.2: Haupt-Link aus Template übernehmen
             if (btn.dataset.url) document.getElementById('push-url').value = btn.dataset.url;
             if (btn.dataset.act1) {
                 document.getElementById('push-act1-title').value = btn.dataset.act1 || '';
@@ -245,8 +244,7 @@ async function PageAdminPush(_, el) {
             const p = {
                 title: document.getElementById('push-title').value.trim(),
                 body: document.getElementById('push-body').value.trim(),
-                // v2.2: Fallback auf /feed statt / — verhindert Redirect zu /admin bei leerem Link
-                url: document.getElementById('push-url').value.trim() || '/feed',
+                url: document.getElementById('push-url').value.trim() || '/dashboard',
             };
             if (pushImageUrl) p.image = pushImageUrl;
             const a1t = document.getElementById('push-act1-title').value.trim();
