@@ -1,10 +1,10 @@
 <?php
 /**
- * glulando.de — Agent System Prompt Builder v2.7
- * v2.7: + Compliance-Klausel via AiSellingComplianceGuard. Wenn Tenant
- *       kein Sales-Opt-in hat, bekommt JEDER Agent-Typ den klaren
- *       Hinweis: Keine Produktempfehlungen, kein Affiliate, Hinweis auf
- *       Empfehlungs-Widget. EU AI Act Art. 5/50.
+ * glulando.de — Agent System Prompt Builder v2.8
+ * v2.8: + AiComplianceTextRules ALS LETZTES im System-Prompt.
+ *       EU KI-VO Art. 50 + UWG: Identitaetsklarstellung, Werbe-
+ *       kennzeichnung Affiliate-Links, vorsichtige Preisaussagen.
+ * v2.7: + Compliance-Klausel via AiSellingComplianceGuard.
  * v2.6: + SalesChatHook Protokoll-Block bei sales-Agent (Tool-Call-Format)
  * v2.5: + Sales-Agent: DB-System-Prompt aus ai_agents nutzen,
  *         + SalesAgentContext fuer Produktkatalog/Member-History
@@ -34,6 +34,19 @@ class AgentSystemPromptBuilder
         if ($cfg && $cfg->language && in_array($cfg->language, ['de','en'])) return $cfg->language;
         $wa = $this->db->queryOne("SELECT language FROM webapps WHERE id = ?", [$webappId]);
         return ($wa && $wa->language === 'en') ? 'en' : 'de';
+    }
+
+    private function resolveCoachName(int $webappId): string
+    {
+        $row = $this->db->queryOne(
+            "SELECT COALESCE(NULLIF(TRIM(CONCAT(COALESCE(u.first_name,''),' ',COALESCE(u.last_name,''))),''), w.name) AS coach_name
+             FROM webapps w
+             LEFT JOIN tenants t ON t.id = w.tenant_id
+             LEFT JOIN users u ON u.id = t.owner_user_id
+             WHERE w.id = ? LIMIT 1",
+            [$webappId]
+        );
+        return trim((string)($row->coach_name ?? ''));
     }
 
     public function build(int $webappId, string $agentType, ?int $userId = null): string
@@ -92,6 +105,20 @@ class AgentSystemPromptBuilder
             $prompt .= AiSellingComplianceGuard::systemPromptCompliance($webappId);
         } catch (\Throwable $e) {
             error_log("ComplianceGuard Prompt Error: " . $e->getMessage());
+        }
+
+        // v2.8: AiComplianceTextRules ALS LETZTES — Identitaet, Werbung, Preise.
+        // Steht nach Compliance-Guard, damit es die finale Anweisung vor dem AI-Call ist.
+        try {
+            $coachName = $this->resolveCoachName($webappId);
+            $personaType = match ($agentType) {
+                'coach', 'support', 'navigator' => 'coach',
+                'sales' => 'auto_post',
+                default => '',
+            };
+            $prompt .= AiComplianceTextRules::block($personaType, $coachName, $lang === 'de');
+        } catch (\Throwable $e) {
+            error_log("AiComplianceTextRules Error: " . $e->getMessage());
         }
 
         return $prompt;
