@@ -1,6 +1,7 @@
 <?php
 /**
- * UserWidgetController v1.0
+ * UserWidgetController v1.1
+ * v1.1: Fix wReferral - nutzt affiliates.promo_code (Spalte users.referral_token existiert nicht)
  * Persoenliche Widgets, die der einzelne Member fuer sich selbst aktiviert.
  * Im Gegensatz zu CommunityWidgetController (Admin-weit) gehoeren diese
  * dem User und sind nur fuer ihn sichtbar.
@@ -115,7 +116,7 @@ class UserWidgetController
             case 'my_bookmarks': return $this->wBookmarks($uid, $wid);
             case 'my_profile':   return $this->wProfile($uid);
             case 'my_streak':    return $this->wStreak($uid, $wid);
-            case 'my_referral':  return $this->wReferral($uid);
+            case 'my_referral':  return $this->wReferral($uid, $wid);
             case 'quick_links':  return ['links' => $cfg['links'] ?? []];
         }
         return null;
@@ -144,13 +145,22 @@ class UserWidgetController
         return ['streak_days' => (int)($g->streak_days ?? 0), 'xp_total' => (int)($g->xp_total ?? 0)];
     }
 
-    private function wReferral(int $uid): array
+    private function wReferral(int $uid, int $wid): array
     {
-        $u = $this->db->queryOne("SELECT referral_token FROM users WHERE id = ?", [$uid]);
-        $token = $u->referral_token ?? null;
-        $host = $_SERVER['HTTP_HOST'] ?? 'glulando.de';
-        $url = $token ? ('https://' . $host . '/?ref=' . $token) : null;
-        return ['token' => $token, 'url' => $url];
+        // Promo-Code aus affiliates-Tabelle (existierendes System)
+        $aff = $this->db->queryOne(
+            "SELECT promo_code FROM affiliates WHERE user_id = ? AND webapp_id = ? LIMIT 1",
+            [$uid, $wid]
+        );
+        $code = $aff->promo_code ?? null;
+
+        // Subdomain der Webapp fuer korrekte URL
+        $w = $this->db->queryOne("SELECT subdomain FROM webapps WHERE id = ?", [$wid]);
+        $sub = $w->subdomain ?? null;
+        $host = $sub ? ($sub . '.glulando.de') : ($_SERVER['HTTP_HOST'] ?? 'glulando.de');
+
+        $url = $code ? ('https://' . $host . '/ref/' . $code) : null;
+        return ['token' => $code, 'url' => $url];
     }
 
     private function ctx(): array
