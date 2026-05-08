@@ -1,6 +1,9 @@
 <?php
 /**
- * glulando.de — FakeMemberExpertReplyService v3.11 (LITE Phase 3.5)
+ * glulando.de — FakeMemberExpertReplyService v3.12 (LITE Phase 3.5)
+ * v3.12 (2026-05-09): + AiComplianceTextRules am Ende des System-Prompts.
+ *      EU KI-VO Art. 50 + UWG: KI-Identitaetsklarstellung,
+ *      Werbekennzeichnung Affiliate-Links, vorsichtige Preisaussagen.
  * v3.11 (2026-05-08): + OfferContextHelper im Experten-Prompt, shouldAllowReply
  *      mit webappId (Lite-Tenants antworten immer). Anti-Hallu-Regel angepasst:
  *      KI darf aus ANGEBOTSLISTE empfehlen mit Preis und Link.
@@ -293,6 +296,7 @@ class FakeMemberExpertReplyService
     }
 
     /**
+     * v3.12: + AiComplianceTextRules am Ende des System-Prompts (EU KI-VO Art. 50 + UWG).
      * v3.11: + OfferContextHelper (Preise + Links), lockere Anti-Hallu-Regel.
      */
     private function generateExpertResponse(int $wid, object $agent, object $question, ?array $enforcedContext = null): ?string
@@ -344,6 +348,12 @@ class FakeMemberExpertReplyService
                 if ($promptBlock !== '') $sys .= $promptBlock;
             } catch (\Throwable $e) { error_log("[ExpertAgent] Recommender: " . $e->getMessage()); }
         }
+
+        // v3.12: EU KI-VO Art. 50 + UWG - Pflicht-Regeln am Ende (Identitaet/Werbung/Preise)
+        try {
+            $personaType = ($agent->agent_role === 'coach' || $agent->agent_role === 'main_coach') ? 'coach' : 'expert';
+            $sys .= AiComplianceTextRules::block($personaType, '', $isDE);
+        } catch (\Throwable $e) { error_log("[ExpertAgent] ComplianceRules: " . $e->getMessage()); }
 
         try {
             $ai = new AiService(); $model = $ai->resolveModel($wid, 'coaching');
