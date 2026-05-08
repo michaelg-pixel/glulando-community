@@ -1,18 +1,15 @@
 /**
- * glulando — Admin Community AI v2.0
- * v2.0 (Lite-Cleanup):
- *   - RAG-Toggle entfernt (kein RAG in Lite)
- *   - Experten-Ton-Schalter entfernt (gehört zu /admin/community-autopost)
- *   - "Weitere KI-Systeme im Einsatz" Kacheln entfernt (redundant)
- *   - Wissensquellen + Sales-Replies zu "Empfehlungen & Sales" zusammengefasst
- *   - Backend-kompatibel: nicht gesendete Felder behalten DB-Defaults
- * v1.7.4: Fake-Members + KI-Experten-Team Kacheln linken zu /admin/community-autopost
+ * glulando — Admin Community AI v2.1
+ * v2.1 (2026-05-08): + 'smart'-Mode als erste Option und Default-Empfehlung.
+ *      Smart = Fragen + Hilfegesuche (DE/EN) — der natuerliche Default.
+ * v2.0 (Lite-Cleanup): RAG-Toggle/Experten-Ton entfernt, Backend-kompatibel.
  * Route: /admin/community-ai
  * Mobil optimiert
  */
 
 const REPLY_MODES = {
-    questions: {label:'Bei Fragen',desc:'KI antwortet wenn Member eine Frage stellen',icon:'❓'},
+    smart:     {label:'Smart',desc:'Bei Fragen UND Hilfegesuchen reagieren (empfohlen)',icon:'🧠'},
+    questions: {label:'Nur Fragen',desc:'Nur wenn Member eine Frage stellen',icon:'❓'},
     all:       {label:'Alle Kommentare',desc:'KI antwortet auf jeden Kommentar',icon:'💬'},
     tagged:    {label:'Nur bei @mention',desc:'KI antwortet nur wenn sie erwähnt wird',icon:'📌'},
     off:       {label:'Nur manuell',desc:'Kein Auto-Reply — du steuerst per 🤖-Button',icon:'✋'},
@@ -90,7 +87,7 @@ Router.add('/admin/community-ai', async function PageAdminCommunityAi(_, el) {
         <button class="btn btn-primary" id="cai-save" style="width:100%;padding:14px;font-size:16px;margin-bottom:24px">💾 Einstellungen speichern</button>
     </div>`;
 
-    let selMode = c.auto_reply_mode || 'questions';
+    let selMode = c.auto_reply_mode || 'smart';
     el.querySelectorAll('.cai-mode-card').forEach(card => {
         card.addEventListener('click', () => {
             el.querySelectorAll('.cai-mode-card').forEach(x => {
