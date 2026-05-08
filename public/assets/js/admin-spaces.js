@@ -1,5 +1,6 @@
 /**
- * admin-spaces.js — Community Spaces Verwaltung v1.4
+ * admin-spaces.js — Community Spaces Verwaltung v1.5
+ * v1.5: Icon-Form vereinheitlicht (48x48, neutral grau, kein bunter border-left), title-Tooltip beim Hover
  * v1.4: + Digistore24 Produkt-ID (Pflicht bei Bezahlt)
  * v1.3: + Quality Gate Settings (Min. Zeichen, KI-Check, Admin-Freigabe)
  * v1.2: + Teaser-Text + Benefits
@@ -27,14 +28,17 @@ async function loadList(){
     const spaces = data?.spaces || [];
     if(!spaces.length){ list.innerHTML = '<div class="empty-state"><div class="icon">&#x1F3E0;</div><h3>Noch keine Spaces</h3></div>'; return; }
     list.innerHTML = spaces.map(s => {
-        const thumb = s.image_url ? `<img src="${H.esc(s.image_url)}" style="width:48px;height:48px;border-radius:10px;object-fit:cover;flex-shrink:0;">` : `<div style="font-size:32px;flex-shrink:0;width:48px;text-align:center;">${H.esc(s.icon)}</div>`;
+        const safeName = H.esc(s.name);
+        const thumb = s.image_url
+            ? `<img src="${H.esc(s.image_url)}" alt="" title="${safeName}" style="width:48px;height:48px;border-radius:12px;object-fit:cover;flex-shrink:0;">`
+            : `<div title="${safeName}" style="width:48px;height:48px;border-radius:12px;background:var(--bg-hover,rgba(0,0,0,.05));border:1px solid var(--border,rgba(0,0,0,.06));display:flex;align-items:center;justify-content:center;font-size:22px;flex-shrink:0;color:var(--text-muted,#54656f);">${H.esc(s.icon)}</div>`;
         const isPremium = s.access_type!=='free';
         const pending = parseInt(s.pending_count||0);
-        return `<div class="card mb-3 space-card" data-id="${s.id}" style="border-left:4px solid ${H.esc(s.color)}${isPremium?';border:1.5px solid #F59E0B40':''}">
+        return `<div class="card mb-3 space-card" data-id="${s.id}" title="${safeName}"${isPremium?' style="border:1.5px solid #F59E0B40"':''}>
             <div class="card-body" style="display:flex;align-items:center;gap:16px;flex-wrap:wrap;">
                 ${thumb}
                 <div style="flex:1;min-width:150px;">
-                    <div class="font-semibold" style="font-size:16px;">${H.esc(s.name)}${isPremium?' <span style="display:inline-flex;align-items:center;gap:2px;background:linear-gradient(135deg,#F59E0B,#D97706);color:#fff;font-size:9px;font-weight:700;padding:1px 6px;border-radius:8px;vertical-align:middle;">Premium</span>':''}</div>
+                    <div class="font-semibold" style="font-size:16px;">${safeName}${isPremium?' <span style="display:inline-flex;align-items:center;gap:2px;background:linear-gradient(135deg,#F59E0B,#D97706);color:#fff;font-size:9px;font-weight:700;padding:1px 6px;border-radius:8px;vertical-align:middle;">Premium</span>':''}</div>
                     <div class="text-sm text-muted">${H.truncate(s.description,80)}</div>
                     <div class="flex gap-2 mt-2 flex-wrap">
                         <span class="badge ${ABADGE[s.access_type]||'badge-neutral'}">${ACCESS[s.access_type]||s.access_type}</span>
