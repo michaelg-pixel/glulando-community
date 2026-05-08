@@ -1,13 +1,13 @@
 <?php
 /**
- * glulando.de — AI Selling Compliance Routes v1.0 (Lite)
+ * glulando.de — AI Selling Compliance Routes v1.1 (Lite)
  *
  * Admin:
  *   GET  /api/v1/admin/compliance/ai-selling           Status + History
  *   POST /api/v1/admin/compliance/ai-selling           Toggle setzen + Audit-Log
  *
  * SuperAdmin:
- *   GET  /api/v1/superadmin/compliance/{wid}/ai-selling Audit-Trail je Tenant
+ *   GET  /api/v1/superadmin/tenants/{id}/compliance/ai-selling  Audit-Trail je Tenant
  */
 
 use Glulando\Controllers\AiSellingComplianceController;
@@ -21,8 +21,9 @@ return function ($router) {
         $r->post('/compliance/ai-selling', [AiSellingComplianceController::class, 'setStatus']);
     }, [new AuthMiddleware(), RoleMiddleware::admin()]);
 
-    // SuperAdmin (alle Tenants einsehbar)
+    // SuperAdmin — per Tenant-ID (resolved im Controller zu Webapp-ID)
     $router->group('/api/v1/superadmin', function ($r) {
-        $r->get('/compliance/{wid}/ai-selling', [AiSellingComplianceController::class, 'superadminAuditLog']);
+        $r->get('/tenants/{id}/compliance/ai-selling',
+                [AiSellingComplianceController::class, 'superadminAuditLog']);
     }, [new AuthMiddleware(), RoleMiddleware::superadmin()]);
 };
