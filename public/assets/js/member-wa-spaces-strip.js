@@ -1,0 +1,140 @@
+/**
+ * member-wa-spaces-strip.js v1.0
+ * Mobile-only: Horizontale Spaces-Bar oberhalb der Bottom-Tabs.
+ * Tap = Section 'channels' + Item-Click (gleiche Logik wie wa-rail).
+ * Sichtbar nur auf /dashboard, wenn Spaces vorhanden und kein Chat/Space-Feed offen.
+ */
+(function(){
+'use strict';
+if(typeof API==='undefined'||typeof Router==='undefined') return;
+
+var BAR='wa-spaces-strip', POLL=1500, COOL=20000;
+var TS=0, CACHE=[], LAST_W=null;
+
+function isMobile(){return window.innerWidth<=768;}
+function onDash(){return location.pathname==='/dashboard';}
+function getWid(){try{return localStorage.getItem('gl_last_community')||null;}catch(e){return null;}}
+function ctOpen(){return !!document.querySelector('.wa-shell.wa-show-ct');}
+function isSuper(){return typeof State!=='undefined'&&State.user&&State.user.role==='superadmin';}
+
+function injectCSS(){
+ if(document.getElementById('wa-strip-css')) return;
+ var s=document.createElement('style');s.id='wa-strip-css';
+ s.textContent=[
+  '@media(max-width:768px){',
+  '#'+BAR+'{position:fixed;left:0;right:0;bottom:calc(56px + env(safe-area-inset-bottom,0px));z-index:55;background:#fff;border-top:1px solid #e9edef;padding:8px 0 6px;display:none;overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch;scrollbar-width:none;scroll-snap-type:x proximity}',
+  '#'+BAR+'::-webkit-scrollbar{display:none}',
+  '#'+BAR+'.show{display:flex;gap:4px;padding-left:8px;padding-right:8px}',
+  '.wa-strip-it{flex:0 0 auto;display:flex;flex-direction:column;align-items:center;gap:3px;width:62px;cursor:pointer;scroll-snap-align:start;-webkit-tap-highlight-color:transparent;padding:2px 0}',
+  '.wa-strip-av{width:46px;height:46px;border-radius:14px;display:flex;align-items:center;justify-content:center;font-size:20px;background:#f0f2f5;overflow:hidden;border:2px solid transparent;transition:border-color .15s;flex-shrink:0}',
+  '.wa-strip-av img{width:100%;height:100%;object-fit:cover;border-radius:12px}',
+  '.wa-strip-it.active .wa-strip-av{border-color:#00a884}',
+  '.wa-strip-nm{font-size:11px;color:#54656f;text-align:center;width:62px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.2}',
+  '.wa-strip-it.active .wa-strip-nm{color:#00a884;font-weight:600}',
+  'body.wa-strip-on .wa-items{padding-bottom:160px!important}',
+  '}'
+ ].join('');
+ document.head.appendChild(s);
+}
+
+function ensureBar(){
+ var b=document.getElementById(BAR);
+ if(b) return b;
+ b=document.createElement('div');b.id=BAR;
+ document.body.appendChild(b);
+ return b;
+}
+
+async function fetchSpaces(force){
+ var now=Date.now(),wid=getWid();
+ if(wid!==LAST_W){TS=0;LAST_W=wid;}
+ if(!force && now-TS<COOL && CACHE.length) return CACHE;
+ TS=now;
+ try{
+  var url=wid?'/spaces?webapp_id='+wid:'/spaces';
+  var r=await API.get(url);
+  CACHE=(r&&r.spaces)?r.spaces:[];
+ }catch(e){CACHE=[];}
+ return CACHE;
+}
+
+function esc(s){
+ if(s==null) return '';
+ return String(s).replace(/[&<>"']/g,function(c){
+  return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];
+ });
+}
+function decodeIcon(s){
+ var d=document.createElement('div');d.innerHTML=String(s||'&#128172;');
+ return d.textContent||'?';
+}
+
+function hide(bar){
+ if(bar) bar.classList.remove('show');
+ document.body.classList.remove('wa-strip-on');
+}
+
+function render(){
+ var bar=ensureBar();
+ if(!isMobile()||!onDash()||ctOpen()||isSuper()||!CACHE.length){
+  hide(bar);return;
+ }
+ var path=location.pathname;
+ var html=CACHE.map(function(s){
+  var locked=!s.has_access&&s.access_type!=='free';
+  var name=s.name||'Space';
+  var ic=s.image_url
+   ?'<img src="'+esc(s.image_url)+'" alt="">'
+   :decodeIcon(s.icon);
+  var col=s.color||'#6366F1';
+  var act=path==='/spaces/'+s.id?' active':'';
+  return '<div class="wa-strip-it'+act+'" data-sid="'+s.id+'" title="'+esc(name)+'">'
+       +'<div class="wa-strip-av" style="background:'+col+'15;color:'+col+'">'+ic+'</div>'
+       +'<div class="wa-strip-nm">'+(locked?'\uD83D\uDD12 ':'')+esc(name)+'</div>'
+       +'</div>';
+ }).join('');
+ bar.innerHTML=html;
+ bar.classList.add('show');
+ document.body.classList.add('wa-strip-on');
+ bar.querySelectorAll('.wa-strip-it').forEach(function(el){
+  el.addEventListener('click',function(){
+   var sid=el.dataset.sid;if(!sid) return;
+   try{
+    if(typeof WaDash!=='undefined'&&WaDash.switchSection){
+     WaDash.switchSection('channels');
+     setTimeout(function(){
+      var item=document.querySelector('.wa-it[data-id="sp-'+sid+'"]');
+      if(item) item.click();
+     },220);
+     return;
+    }
+   }catch(e){}
+   Router.navigate('/spaces/'+sid);
+  });
+ });
+}
+
+async function refresh(force){
+ var bar=document.getElementById(BAR);
+ if(!isMobile()||!onDash()||isSuper()){ hide(bar); return; }
+ await fetchSpaces(force);
+ render();
+}
+
+injectCSS();
+
+setInterval(function(){
+ if(typeof State==='undefined'||!State.user) return;
+ var wid=getWid();
+ var force=wid!==LAST_W;
+ refresh(force);
+},POLL);
+
+/* Resize: hide on Desktop */
+window.addEventListener('resize',function(){
+ if(!isMobile()) hide(document.getElementById(BAR));
+});
+
+window.refreshSpacesStrip=function(){refresh(true);};
+
+})();
