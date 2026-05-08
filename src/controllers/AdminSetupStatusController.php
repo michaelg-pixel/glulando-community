@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando.de — Admin Setup Status Controller v1.4 (LITE Phase 3.5)
+ * glulando.de — Admin Setup Status Controller v1.5 (LITE Phase 3.5)
+ *
+ * v1.5 (2026-05-08): Child-Communities (parent_tenant_id != null) zeigen nur
+ *       community-spezifische Pflicht-Schritte: Affiliate-Produkte + Branding.
+ *       Globale Items (KI-Key, DS24-ID, Rechtstexte, AVV) werden in der
+ *       Haupt-Community gepflegt und gelten dort einmal für alle Sub-Communities.
  *
  * v1.4 (2026-05-06): FIX — JWT-Feld heisst 'tid' (nicht 'tenant_id'). Auth-Check
  *       schlug fuer alle User fehl (403). + Owner-Fallback ueber
@@ -38,14 +43,26 @@ class AdminSetupStatusController
         $ctx = $this->resolveContext($reqWid, $user);
         if (!$ctx) { Response::error('Zugriff verweigert.', 403); return; }
 
-        $checks = [
-            $this->checkAiKey($ctx),
-            $this->checkDs24Id($ctx),
-            $this->checkAffiliateProducts($ctx['wid']),
-            $this->checkBranding($ctx['wid']),
-            $this->checkLegalPages($ctx),
-            $this->checkAvv($ctx),
-        ];
+        // v1.5: Child-Communities (additional) zeigen nur community-spezifische
+        // Pflicht-Schritte. Globale Items werden in der Haupt-Community gepflegt
+        // und gelten dort einmal für alle Sub-Communities desselben Owners.
+        $isChild = !empty($ctx['parent_tid']);
+
+        if ($isChild) {
+            $checks = [
+                $this->checkAffiliateProducts($ctx['wid']),
+                $this->checkBranding($ctx['wid']),
+            ];
+        } else {
+            $checks = [
+                $this->checkAiKey($ctx),
+                $this->checkDs24Id($ctx),
+                $this->checkAffiliateProducts($ctx['wid']),
+                $this->checkBranding($ctx['wid']),
+                $this->checkLegalPages($ctx),
+                $this->checkAvv($ctx),
+            ];
+        }
 
         $criticalOpen = 0; $recommendedOpen = 0; $done = 0;
         foreach ($checks as $c) {
@@ -64,6 +81,7 @@ class AdminSetupStatusController
             'critical_open' => $criticalOpen,
             'recommended_open' => $recommendedOpen,
             'webapp_id' => $ctx['wid'],
+            'is_child_community' => $isChild,
             'checks' => $checks,
         ]);
     }
