@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Route Loader v10.0 (Lite)
+ * glulando.de — Route Loader v10.1 (Lite)
+ * v10.1: + routes-space-thanks.php (Public Danke-Seite nach Space-Kauf)
  * v10.0: + routes-admin-compliance.php (EU-KI-VO Art. 5 Toggle + Audit-Trail)
  * v9.9: + routes-courses-stub.php (leere Course-Endpoints gegen 404-Spam)
  * v9.8: + routes-admin-own-offers.php (eigene Angebote: Coachings, Produkte)
@@ -22,6 +23,7 @@ return function (\Glulando\Core\Router $router) {
     (require $dir . '/routes-marketing.php')($router);
     (require $dir . '/routes-partner-ref.php')($router);
     (require $dir . '/routes-unsubscribe.php')($router);
+    (require $dir . '/routes-space-thanks.php')($router); // v10.1
 
     // === MEMBER ===
     (require $dir . '/routes-member.php')($router);
