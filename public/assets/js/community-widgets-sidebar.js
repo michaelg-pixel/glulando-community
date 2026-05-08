@@ -1,10 +1,10 @@
 /**
- * community-widgets-sidebar.js v3.2
- * v3.2: + Drag & Drop Sortierung (HTML5 native)
- *       + Auf /dashboard: Pin-Sidebar via flex-Spalte INNERHALB .wa-shell (statt fixed)
- *       + Sortierungs-Persistenz via PATCH position
- * v3.1: User-Widgets in Pin-Sidebar
- * v3.0: Toggle in Feed-Container, 2 Tabs
+ * community-widgets-sidebar.js v3.3
+ * v3.3: Layout-Fix Dashboard:
+ *       - Spalte schmaler (260px), Liste-Spalte schmaler (clamp 240..320px)
+ *       - Bei jedem attachToPage Daten neu laden (verhindert leere Render)
+ *       - WebApp-Wechsel triggert sofortigen Reload
+ * v3.2: Drag&Drop Sortierung
  */
 (function(){
 'use strict';
@@ -39,15 +39,18 @@ function injectCSS(){
     var s = document.createElement('style'); s.id = 'cw-css';
     s.textContent = [
         // Pin-Sidebar (fuer /feed)
-        '#cw-wrap{position:fixed;top:70px;right:16px;width:300px;max-height:calc(100vh - 100px);overflow-y:auto;z-index:25;display:none;padding-bottom:90px;background:transparent}',
+        '#cw-wrap{position:fixed;top:70px;right:16px;width:280px;max-height:calc(100vh - 100px);overflow-y:auto;z-index:25;display:none;padding-bottom:90px;background:transparent}',
         '@media(min-width:1280px){#cw-wrap.cw-on{display:block}}',
-        // Dashboard-Spalte (fuer /dashboard) — flex-child der wa-shell
-        '#cw-dash-col{display:none;width:300px;flex-shrink:0;overflow-y:auto;padding:16px 14px;border-left:1px solid #e9edef;background:#f0f2f5}',
+        // Dashboard-Spalte — flex-child der wa-shell (schmaler)
+        '#cw-dash-col{display:none;width:260px;flex-shrink:0;overflow-y:auto;padding:14px 12px 80px;border-left:1px solid #e9edef;background:#f0f2f5}',
         '@media(min-width:1280px){#cw-dash-col.cw-on{display:block}}',
+        '@media(max-width:1279px){#cw-dash-col{display:none !important}}',
+        // Liste-Spalte schmaler machen wenn Widgets-Spalte sichtbar (Dashboard breit genug)
+        '@media(min-width:1280px){body[data-cw-pinned="1"] .wa-list{width:clamp(240px,22vw,320px) !important}}',
         // Section-Labels
         '.cw-section-label{font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.6px;color:#94a3b8;padding:4px 4px 8px;margin-top:4px}',
         '.cw-section-label:first-child{margin-top:0}',
-        // Toggle Button
+        // Toggle
         '#cw-toggle{position:absolute;top:16px;right:16px;z-index:31;width:44px;height:44px;border-radius:50%;background:#00a884;color:#fff;border:none;cursor:pointer;font-size:20px;display:flex;align-items:center;justify-content:center;box-shadow:0 4px 14px rgba(0,168,132,.4);transition:all .2s}',
         '#cw-toggle:hover{transform:scale(1.08);background:#008f70}',
         '#cw-toggle.cw-pulse{animation:cw-pulse 1.5s infinite}',
@@ -65,36 +68,36 @@ function injectCSS(){
         '.cw-tab{flex:1;padding:12px;background:none;border:none;cursor:pointer;font-size:13px;font-weight:600;color:#64748b;border-bottom:3px solid transparent;transition:all .15s}',
         '.cw-tab.active{color:#00a884;border-bottom-color:#00a884;background:#f0fdf6}',
         '.cw-drawer-body{flex:1;overflow-y:auto;padding:14px 18px 80px}',
-        // Cards mit Drag & Drop
-        '.cw-card{background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:14px;margin-bottom:10px;position:relative;transition:transform .12s,opacity .12s,box-shadow .15s}',
+        // Cards
+        '.cw-card{background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:12px;margin-bottom:10px;position:relative;transition:transform .12s,opacity .12s,box-shadow .15s}',
         '.cw-card.cw-dragging{opacity:.4;transform:scale(.98)}',
         '.cw-card.cw-drag-over{box-shadow:0 0 0 2px #00a884}',
         '.cw-card[draggable="true"]{cursor:grab}',
         '.cw-card[draggable="true"]:active{cursor:grabbing}',
-        '.cw-h{display:flex;align-items:center;gap:8px;margin-bottom:10px;font-size:13px;font-weight:700;color:#475569}',
-        '.cw-h-handle{cursor:grab;color:#cbd5e1;font-size:14px;padding:0 2px;user-select:none;letter-spacing:-1px}',
+        '.cw-h{display:flex;align-items:center;gap:6px;margin-bottom:10px;font-size:12px;font-weight:700;color:#475569}',
+        '.cw-h-handle{cursor:grab;color:#cbd5e1;font-size:14px;padding:0 1px;user-select:none;letter-spacing:-1px;flex-shrink:0}',
         '.cw-h-handle:hover{color:#00a884}',
-        '.cw-h-icon{font-size:16px}',
-        '.cw-h-actions{margin-left:auto;display:flex;gap:2px}',
-        '.cw-h-actions button{background:none;border:none;color:#94a3b8;cursor:pointer;font-size:13px;padding:2px 6px;border-radius:4px;line-height:1}',
+        '.cw-h-icon{font-size:15px;flex-shrink:0}',
+        '.cw-h>span:not(.cw-h-handle):not(.cw-h-icon){flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+        '.cw-h-actions{margin-left:auto;display:flex;gap:1px;flex-shrink:0}',
+        '.cw-h-actions button{background:none;border:none;color:#94a3b8;cursor:pointer;font-size:12px;padding:2px 5px;border-radius:4px;line-height:1}',
         '.cw-h-actions button:hover{background:#f8fafc;color:#1e293b}',
         '.cw-h-actions .cw-rm:hover{background:#fef2f2;color:#ef4444}',
-        // Add Button
-        '.cw-add-btn{display:flex;align-items:center;justify-content:center;gap:6px;width:100%;padding:11px;background:#fff;border:2px dashed #cbd5e1;border-radius:12px;color:#64748b;cursor:pointer;font-size:13px;font-weight:600;transition:all .15s;margin-top:6px;margin-bottom:6px}',
+        '.cw-add-btn{display:flex;align-items:center;justify-content:center;gap:6px;width:100%;padding:10px;background:#fff;border:2px dashed #cbd5e1;border-radius:12px;color:#64748b;cursor:pointer;font-size:12px;font-weight:600;transition:all .15s;margin-top:6px;margin-bottom:6px}',
         '.cw-add-btn:hover{border-color:#00a884;color:#00a884;background:#f0fdf6}',
         // Misc
-        '.cw-row{display:flex;align-items:center;gap:10px;padding:5px 0;font-size:13px}',
-        '.cw-row .cw-av{width:28px;height:28px;border-radius:50%;background:#e2e8f0;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;flex-shrink:0;overflow:hidden;color:#475569}',
+        '.cw-row{display:flex;align-items:center;gap:8px;padding:5px 0;font-size:12px}',
+        '.cw-row .cw-av{width:26px;height:26px;border-radius:50%;background:#e2e8f0;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;flex-shrink:0;overflow:hidden;color:#475569}',
         '.cw-row .cw-av img{width:100%;height:100%;object-fit:cover}',
         '.cw-row .cw-name{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
-        '.cw-row .cw-meta{font-size:11px;color:#94a3b8;flex-shrink:0}',
+        '.cw-row .cw-meta{font-size:10px;color:#94a3b8;flex-shrink:0}',
         '.cw-bar{height:6px;background:#e2e8f0;border-radius:3px;overflow:hidden;margin-top:6px}',
         '.cw-bar-fill{height:100%;background:linear-gradient(90deg,#00a884,#22d3ee);transition:width .3s}',
         '.cw-rec-img{width:100%;border-radius:8px;margin-bottom:8px;aspect-ratio:16/9;object-fit:cover;background:#e2e8f0}',
         '.cw-cta{display:block;width:100%;padding:8px;background:#00a884;color:#fff;border-radius:8px;text-align:center;text-decoration:none;font-size:12px;font-weight:600;margin-top:8px;border:none;cursor:pointer}',
         '.cw-online-dot{width:7px;height:7px;border-radius:50%;background:#22c55e;flex-shrink:0;display:inline-block;margin-right:4px}',
-        '.cw-empty{text-align:center;padding:14px 12px;color:#94a3b8;font-size:12px}',
-        // Catalog Modal
+        '.cw-empty{text-align:center;padding:12px 10px;color:#94a3b8;font-size:11px}',
+        // Modal
         '.cw-modal{position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:60;display:flex;align-items:center;justify-content:center;padding:16px}',
         '.cw-modal-inner{background:#fff;border-radius:14px;max-width:420px;width:100%;max-height:80vh;overflow-y:auto;color:#1e293b}',
         '.cw-modal-head{padding:14px 18px;border-bottom:1px solid #e2e8f0;display:flex;justify-content:space-between;align-items:center}',
@@ -153,9 +156,9 @@ function renderCommunityWidget(w){
 function renderAboutAdmin(d){
     var ini = (d.name||'?').substring(0,1).toUpperCase();
     var av = d.avatar ? '<img src="'+esc(d.avatar)+'">' : ini;
-    return '<div style="display:flex;gap:10px;align-items:center;margin-bottom:8px"><div class="cw-av" style="width:48px;height:48px;font-size:18px">'+av+'</div>' +
-        '<div style="flex:1;min-width:0"><div style="font-weight:700;font-size:14px">'+esc(d.name)+'</div><div style="opacity:.6;font-size:11px">Coach</div></div></div>' +
-        (d.bio ? '<div style="font-size:12px;line-height:1.5;color:#475569">'+esc(d.bio)+'</div>' : '');
+    return '<div style="display:flex;gap:10px;align-items:center;margin-bottom:6px"><div class="cw-av" style="width:42px;height:42px;font-size:16px">'+av+'</div>' +
+        '<div style="flex:1;min-width:0"><div style="font-weight:700;font-size:13px">'+esc(d.name)+'</div><div style="opacity:.6;font-size:11px">Coach</div></div></div>' +
+        (d.bio ? '<div style="font-size:11px;line-height:1.4;color:#475569">'+esc(d.bio)+'</div>' : '');
 }
 function renderLeaderboard(d){
     var top = d.top || [];
@@ -163,22 +166,22 @@ function renderLeaderboard(d){
     return top.map(function(m,i){
         var ini = (m.name||'?').substring(0,1).toUpperCase();
         var av = m.avatar ? '<img src="'+esc(m.avatar)+'">' : ini;
-        return '<div class="cw-row"><span class="cw-meta" style="width:18px;text-align:center;font-weight:700;color:#64748b">'+(i+1)+'</span><span class="cw-av">'+av+'</span><span class="cw-name">'+esc(m.name)+'</span><span class="cw-meta">'+m.xp+' XP</span></div>';
+        return '<div class="cw-row"><span class="cw-meta" style="width:16px;text-align:center;font-weight:700;color:#64748b">'+(i+1)+'</span><span class="cw-av">'+av+'</span><span class="cw-name">'+esc(m.name)+'</span><span class="cw-meta">'+m.xp+'</span></div>';
     }).join('');
 }
 function renderMyPoints(d){
     var pct = Math.min(100, Math.round((d.xp_total / Math.max(d.next_level_xp,1)) * 100));
-    return '<div style="font-size:24px;font-weight:800">'+d.xp_total+' <span style="font-size:12px;color:#94a3b8;font-weight:500">XP</span></div>' +
-           '<div style="font-size:11px;color:#64748b;margin-top:2px">Level '+d.level+' &middot; '+esc(d.level_name)+'</div>' +
+    return '<div style="font-size:22px;font-weight:800">'+d.xp_total+' <span style="font-size:11px;color:#94a3b8;font-weight:500">XP</span></div>' +
+           '<div style="font-size:10px;color:#64748b;margin-top:2px">Level '+d.level+' &middot; '+esc(d.level_name)+'</div>' +
            '<div class="cw-bar"><div class="cw-bar-fill" style="width:'+pct+'%"></div></div>' +
-           '<div style="font-size:10px;color:#94a3b8;margin-top:4px">'+d.xp_total+' / '+d.next_level_xp+' XP</div>' +
-           (d.streak_days>0?'<div style="font-size:11px;margin-top:6px">&#128293; '+d.streak_days+' Tage Streak</div>':'');
+           '<div style="font-size:10px;color:#94a3b8;margin-top:4px">'+d.xp_total+' / '+d.next_level_xp+'</div>' +
+           (d.streak_days>0?'<div style="font-size:11px;margin-top:6px">&#128293; '+d.streak_days+' Tage</div>':'');
 }
 function renderOnlineNow(d){
     var list = d.online || [];
     if(!list.length) return '<div class="cw-empty">Niemand online</div>';
-    return '<div style="font-size:12px;color:#64748b;margin-bottom:6px"><span class="cw-online-dot"></span>'+d.total+' aktiv</div>' +
-        list.slice(0,8).map(function(m){
+    return '<div style="font-size:11px;color:#64748b;margin-bottom:4px"><span class="cw-online-dot"></span>'+d.total+' aktiv</div>' +
+        list.slice(0,6).map(function(m){
             var ini = (m.name||'?').substring(0,1).toUpperCase();
             var av = m.avatar ? '<img src="'+esc(m.avatar)+'">' : ini;
             return '<div class="cw-row"><span class="cw-av">'+av+'</span><span class="cw-name">'+esc(m.name)+'</span></div>';
@@ -189,13 +192,11 @@ function renderRecommendation(d){
     var img = d.image ? '<img class="cw-rec-img" src="'+esc(d.image)+'">' : '';
     var price = d.price>0 ? Math.round(d.price)+' '+(d.currency||'EUR').toUpperCase() : '';
     var url = d.url ? '<a class="cw-cta" href="'+esc(d.url)+'" target="_blank" rel="noopener">Anschauen'+(price?' &middot; '+price:'')+'</a>' : '';
-    return img + '<div style="font-weight:700;font-size:13px">'+esc(d.name)+'</div>' +
-           (d.description?'<div style="font-size:11px;color:#64748b;margin-top:4px;line-height:1.4">'+esc(d.description.substring(0,90))+'</div>':'') +
-           url;
+    return img + '<div style="font-weight:700;font-size:12px;line-height:1.3">'+esc(d.name.substring(0,60))+'</div>' + url;
 }
 function renderNextEvents(d){
     var ev = d.events || [];
-    if(!ev.length) return '<div class="cw-empty">Keine Events geplant</div>';
+    if(!ev.length) return '<div class="cw-empty">Keine Events</div>';
     return ev.map(function(e){return '<div class="cw-row"><span class="cw-name">'+esc(e.title||'')+'</span><span class="cw-meta">'+esc(e.date||'')+'</span></div>';}).join('');
 }
 
@@ -219,31 +220,31 @@ function renderUserWidget(w){
 function renderMyNotes(w){
     var t = (w.config && w.config.text) || '';
     if(!t) return '<div class="cw-empty">Klick &#9998; um Notiz zu schreiben</div>';
-    return '<div style="font-size:13px;line-height:1.5;color:#475569;white-space:pre-wrap">' + esc(t) + '</div>';
+    return '<div style="font-size:12px;line-height:1.5;color:#475569;white-space:pre-wrap">' + esc(t) + '</div>';
 }
 function renderMyBookmarks(w){
     var posts = (w.data && w.data.posts) || [];
     if(!posts.length) return '<div class="cw-empty">Noch keine Bookmarks</div>';
     return posts.map(function(p){
-        return '<div style="padding:6px 0;font-size:12px;border-bottom:1px solid #f1f5f9"><a href="/posts/' + p.id + '" data-link style="color:#475569;text-decoration:none">' + esc(p.snippet || '') + '...</a></div>';
+        return '<div style="padding:5px 0;font-size:11px;border-bottom:1px solid #f1f5f9"><a href="/posts/' + p.id + '" data-link style="color:#475569;text-decoration:none">' + esc(p.snippet || '') + '...</a></div>';
     }).join('');
 }
 function renderMyProfile(w){
     var d = w.data || {};
     var ini = (d.name||'?').substring(0,1).toUpperCase();
     var av = d.avatar ? '<img src="'+esc(d.avatar)+'">' : ini;
-    return '<div style="display:flex;gap:10px;align-items:center"><div class="cw-av" style="width:42px;height:42px;font-size:16px">'+av+'</div><div style="flex:1"><div style="font-weight:700;font-size:13px">'+esc(d.name)+'</div>' + (d.bio ? '<div style="font-size:11px;color:#64748b;margin-top:2px">'+esc(d.bio.substring(0,80))+'</div>' : '<div style="font-size:11px;color:#94a3b8">Profil bearbeiten...</div>') + '</div></div>';
+    return '<div style="display:flex;gap:10px;align-items:center"><div class="cw-av" style="width:38px;height:38px;font-size:14px">'+av+'</div><div style="flex:1;min-width:0"><div style="font-weight:700;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+esc(d.name)+'</div>' + (d.bio ? '<div style="font-size:10px;color:#64748b;margin-top:2px">'+esc(d.bio.substring(0,60))+'</div>' : '<div style="font-size:10px;color:#94a3b8">Profil bearbeiten...</div>') + '</div></div>';
 }
 function renderMyStreak(w){
     var d = w.data || {};
     var s = d.streak_days || 0;
-    return '<div style="text-align:center;padding:6px 0"><div style="font-size:32px">&#128293;</div><div style="font-size:24px;font-weight:800;margin-top:4px">'+s+'</div><div style="font-size:11px;color:#64748b">Tage in Folge</div></div>';
+    return '<div style="text-align:center;padding:4px 0"><div style="font-size:28px">&#128293;</div><div style="font-size:22px;font-weight:800;margin-top:2px">'+s+'</div><div style="font-size:10px;color:#64748b">Tage in Folge</div></div>';
 }
 function renderMyReferral(w){
     var d = w.data || {};
-    if(!d.url) return '<div class="cw-empty">Kein Referral-Link verfuegbar</div>';
+    if(!d.url) return '<div class="cw-empty">Kein Referral-Link</div>';
     var short = d.url.replace(/^https?:\/\//,'');
-    return '<div style="font-size:12px;color:#64748b;margin-bottom:8px">+50 XP pro Beitritt:</div><div style="font-size:11px;font-family:monospace;background:#f8fafc;padding:8px;border-radius:6px;border:1px solid #e2e8f0;word-break:break-all;margin-bottom:8px">'+esc(short)+'</div><button class="cw-cta" onclick="navigator.clipboard.writeText(\''+esc(d.url)+'\');if(typeof Toast!==\'undefined\')Toast.success(\'Link kopiert!\')">Link kopieren</button>';
+    return '<div style="font-size:11px;color:#64748b;margin-bottom:6px">+50 XP pro Beitritt:</div><div style="font-size:10px;font-family:monospace;background:#f8fafc;padding:6px;border-radius:6px;border:1px solid #e2e8f0;word-break:break-all;margin-bottom:6px">'+esc(short)+'</div><button class="cw-cta" onclick="navigator.clipboard.writeText(\''+esc(d.url)+'\');if(typeof Toast!==\'undefined\')Toast.success(\'Link kopiert!\')">Link kopieren</button>';
 }
 function renderQuickLinks(w){
     var links = (w.config && w.config.links) || [];
@@ -272,7 +273,6 @@ function bindDragDrop(scope){
         };
         card.ondragover = function(e){
             if(!_dragSrc || _dragSrc === card) return;
-            // Nur gleiches Kind (cmty<>cmty oder user<>user)
             if(_dragSrc.dataset.wKind !== card.dataset.wKind) return;
             e.preventDefault();
             e.dataTransfer.dropEffect = 'move';
@@ -284,16 +284,11 @@ function bindDragDrop(scope){
             card.classList.remove('cw-drag-over');
             if(!_dragSrc || _dragSrc === card) return;
             if(_dragSrc.dataset.wKind !== card.dataset.wKind) return;
-            // DOM swap
             var parent = card.parentNode;
             var srcIdx = Array.prototype.indexOf.call(parent.children, _dragSrc);
             var dstIdx = Array.prototype.indexOf.call(parent.children, card);
-            if(srcIdx < dstIdx){
-                parent.insertBefore(_dragSrc, card.nextSibling);
-            } else {
-                parent.insertBefore(_dragSrc, card);
-            }
-            // Persist
+            if(srcIdx < dstIdx){ parent.insertBefore(_dragSrc, card.nextSibling); }
+            else { parent.insertBefore(_dragSrc, card); }
             await persistOrder(card.dataset.wKind);
         };
     });
@@ -309,25 +304,7 @@ async function persistOrder(kind){
     try{
         await Promise.all(promises);
         if(typeof Toast !== 'undefined') Toast.success('Reihenfolge gespeichert');
-        // In-Memory aktualisieren ohne refetch
-        if(kind === 'user'){
-            var newOrder = [];
-            cards.forEach(function(card){
-                var w = _userWidgets.find(function(x){ return x.id == card.dataset.wId; });
-                if(w) newOrder.push(w);
-            });
-            _userWidgets = newOrder;
-        } else {
-            var newOrder = [];
-            cards.forEach(function(card){
-                var w = _community.find(function(x){ return x.id == card.dataset.wId; });
-                if(w) newOrder.push(w);
-            });
-            _community = newOrder;
-        }
-    }catch(e){
-        if(typeof Toast !== 'undefined') Toast.error('Speichern fehlgeschlagen');
-    }
+    }catch(e){ if(typeof Toast !== 'undefined') Toast.error('Speichern fehlgeschlagen'); }
 }
 
 // ═══ DRAWER ═══════════════════════════════════
@@ -357,11 +334,9 @@ function refreshDrawer(){
     var d = document.getElementById('cw-drawer');
     if(d && d.classList.contains('cw-d-open')){
         d.innerHTML = drawerHtml();
-        bindAllEvents(d);
-        bindTabEvents(d);
+        bindAllEvents(d); bindTabEvents(d);
     }
 }
-
 function bindTabEvents(scope){
     var c = scope.querySelector('#cw-d-close'); if(c) c.onclick = closeDrawer;
     scope.querySelectorAll('.cw-tab').forEach(function(t){
@@ -370,7 +345,6 @@ function bindTabEvents(scope){
     var addCmty = scope.querySelector('#cw-add-cmty'); if(addCmty) addCmty.onclick = openCommunityCatalog;
     var addUser = scope.querySelector('#cw-add-user'); if(addUser) addUser.onclick = openUserCatalog;
 }
-
 function bindAllEvents(scope){
     scope.querySelectorAll('.cw-rm[data-rm-cmty]').forEach(function(b){
         b.onclick = async function(){
@@ -448,12 +422,9 @@ function openEditor(id, type){
     var cfg = w.config || {};
     var formHtml = '';
     if(type === 'my_notes'){
-        formHtml = '<label style="display:block;font-size:12px;color:#64748b;margin-bottom:6px">Notizen</label>' +
-                   '<textarea class="cw-input" id="cw-ed-text" placeholder="Hier schreiben...">' + esc(cfg.text || '') + '</textarea>';
+        formHtml = '<label style="display:block;font-size:12px;color:#64748b;margin-bottom:6px">Notizen</label><textarea class="cw-input" id="cw-ed-text" placeholder="Hier schreiben...">' + esc(cfg.text || '') + '</textarea>';
     } else if(type === 'quick_links'){
-        formHtml = '<label style="display:block;font-size:12px;color:#64748b;margin-bottom:6px">Schnell-Links</label>' +
-                   '<div id="cw-ed-links">' + (cfg.links||[]).map(linkRowHtml).join('') + '</div>' +
-                   '<button class="cw-add-btn" id="cw-ed-add-link" style="padding:8px;margin-top:6px">+ Link hinzufuegen</button>';
+        formHtml = '<label style="display:block;font-size:12px;color:#64748b;margin-bottom:6px">Schnell-Links</label><div id="cw-ed-links">' + (cfg.links||[]).map(linkRowHtml).join('') + '</div><button class="cw-add-btn" id="cw-ed-add-link" style="padding:8px;margin-top:6px">+ Link hinzufuegen</button>';
     } else {
         formHtml = '<div class="cw-empty">Dieses Widget hat keine Einstellungen.</div>';
     }
@@ -515,7 +486,6 @@ function pinSidebarHtml(){
     html += '<button class="cw-add-btn" id="cw-pin-add-user">&#43; Mein Widget</button>';
     return html;
 }
-
 function bindPinAddBtns(scope){
     var addCmty = scope.querySelector('#cw-pin-add-cmty');
     if(addCmty) addCmty.onclick = openCommunityCatalog;
@@ -524,7 +494,7 @@ function bindPinAddBtns(scope){
 }
 
 // ═══ ATTACH ═══════════════════════════════════
-function attachToPage(){
+async function attachToPage(){
     var path = location.pathname;
     if(!isDrawerRoute(path)){
         removeAll();
@@ -532,7 +502,9 @@ function attachToPage(){
         return;
     }
 
-    // Strategie 1: Dashboard (innerhalb wa-shell)
+    // Daten frisch laden bei jedem Attach (verhindert leere Render bei Webapp-Wechsel)
+    await Promise.all([loadCommunity(), loadUserWidgets()]);
+
     if(isDashRoute(path)){
         var shell = document.querySelector('.wa-shell');
         if(shell){
@@ -541,19 +513,16 @@ function attachToPage(){
             if(!col){
                 col = document.createElement('aside');
                 col.id = DASH_COL_ID; col.className = 'cw-on';
-                shell.appendChild(col); // Letzte Spalte rechts
+                shell.appendChild(col);
             }
             col.innerHTML = pinSidebarHtml();
             bindAllEvents(col);
             bindPinAddBtns(col);
-            // Toggle weg auf Dashboard wenn Spalte sichtbar (>=1280)
         } else {
             document.body.removeAttribute('data-cw-pinned');
         }
-        // /feed-Wrap entfernen falls da
         var fw = document.getElementById(WRAP_ID); if(fw) fw.remove();
     }
-    // Strategie 2: /feed (fixed Sidebar)
     else if(isPinRoute(path)){
         document.body.setAttribute('data-cw-pinned', '1');
         var existing = document.getElementById(WRAP_ID);
@@ -565,10 +534,8 @@ function attachToPage(){
         existing.innerHTML = pinSidebarHtml();
         bindAllEvents(existing);
         bindPinAddBtns(existing);
-        // Dash-Col entfernen falls da
         var dc = document.getElementById(DASH_COL_ID); if(dc) dc.remove();
     }
-    // Strategie 3: nur Drawer (z.B. /community, /spaces/{id})
     else {
         document.body.removeAttribute('data-cw-pinned');
         ['cw-wrap', DASH_COL_ID].forEach(function(id){var e=document.getElementById(id);if(e)e.remove();});
@@ -578,7 +545,6 @@ function attachToPage(){
 }
 
 function placeToggle(){
-    // Auf /dashboard mit sichtbarer Spalte: kein Toggle (data-cw-pinned blendet aus)
     var container;
     if(location.pathname === '/dashboard'){ container = document.querySelector('.wa-ct'); }
     if(!container) container = document.querySelector('.page-content') || document.body;
@@ -616,8 +582,7 @@ function openDrawer(){
         document.body.appendChild(bd); document.body.appendChild(d);
     }
     d.innerHTML = drawerHtml();
-    bindAllEvents(d);
-    bindTabEvents(d);
+    bindAllEvents(d); bindTabEvents(d);
     setTimeout(function(){
         d.classList.add('cw-d-open');
         document.getElementById('cw-backdrop').classList.add('cw-d-open');
@@ -632,8 +597,7 @@ async function init(){
     if(typeof State === 'undefined' || !State.user) return;
     if(State.user.role === 'superadmin') return;
     injectCSS();
-    await Promise.all([loadCommunity(), loadUserWidgets()]);
-    attachToPage();
+    await attachToPage();
 }
 
 var _lastPath = '';
@@ -642,15 +606,14 @@ setInterval(function(){
     var wid = getCurrentWebappId();
     var widChanged = wid !== _lastWebappId;
     _lastWebappId = wid;
-    if(location.pathname !== _lastPath || widChanged){
+    if(location.pathname !== _lastPath){
         _lastPath = location.pathname;
-        if(isDrawerRoute(location.pathname)){
-            init();
-        } else {
-            removeAll();
-        }
+        if(isDrawerRoute(location.pathname)){ init(); }
+        else { removeAll(); }
+    } else if(widChanged && isDrawerRoute(location.pathname)){
+        // Webapp-Wechsel auf Drawer-Route → Spalte mit neuen Daten neu rendern
+        init();
     } else if(isDrawerRoute(location.pathname)){
-        // Re-attach falls Container neu gerendert wurde
         var pinExpected = isPinRoute(location.pathname) || isDashRoute(location.pathname);
         if(pinExpected){
             var hasWrap = document.getElementById(WRAP_ID) || document.getElementById(DASH_COL_ID);
