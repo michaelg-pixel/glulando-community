@@ -1,7 +1,10 @@
 <?php
 /**
- * glulando.de — GamificationService v1.0
- * Automatische Punktevergabe, Streak-Tracking, Level-Berechnung
+ * glulando.de — GamificationService v1.1
+ * v1.1: + In-App Notification beim Punkte-Gewinn (korrekte Schreibweise "Punkte")
+ *       + Achievement-Auto-Check via AchievementService nach award()
+ *       + award() returns mit 'achievements'-Array für Frontend-Toast
+ * v1.0: Automatische Punktevergabe, Streak-Tracking, Level-Berechnung
  */
 namespace Glulando\Services;
 
@@ -32,6 +35,7 @@ class GamificationService
 
     /**
      * Punkte für eine Aktion vergeben (mit Checks)
+     * Returns: ['points'=>int, 'label'=>str, 'icon'=>str, 'achievements'=>array, 'level_up'=>bool]
      */
     public function award(int $webappId, int $userId, string $actionKey, ?int $refId = null): ?array
     {
@@ -48,8 +52,8 @@ class GamificationService
         if ($rule->is_once) {
             $exists = $this->db->queryOne(
                 "SELECT id FROM gamification_points
-                 WHERE user_id = ? AND webapp_id = ? AND reason LIKE ?",
-                [$userId, $webappId, '%' . $rule->label . '%']
+                 WHERE user_id = ? AND webapp_id = ? AND reference_type = ?",
+                [$userId, $webappId, $actionKey]
             );
             if ($exists) return null;
         }
@@ -58,11 +62,14 @@ class GamificationService
         if ($rule->max_per_day) {
             $today = $this->db->queryOne(
                 "SELECT COUNT(*) as c FROM gamification_points
-                 WHERE user_id = ? AND webapp_id = ? AND reason LIKE ? AND DATE(created_at) = CURDATE()",
-                [$userId, $webappId, '%' . $rule->label . '%']
+                 WHERE user_id = ? AND webapp_id = ? AND reference_type = ? AND DATE(created_at) = CURDATE()",
+                [$userId, $webappId, $actionKey]
             );
             if ((int)$today->c >= $rule->max_per_day) return null;
         }
+
+        // Level vor Vergabe (für Level-Up-Detection)
+        $oldLevel = $this->getCurrentLevel($webappId, $userId);
 
         // Punkte vergeben
         $this->db->insert(
@@ -75,7 +82,96 @@ class GamificationService
         $this->updateStreak($webappId, $userId);
         $this->updateLevel($webappId, $userId);
 
-        return ['points' => (int)$rule->points, 'label' => $rule->label, 'icon' => $rule->icon];
+        $newLevel = $this->getCurrentLevel($webappId, $userId);
+        $levelUp = $newLevel > $oldLevel;
+
+        // In-App Notification (korrekte Schreibweise: "Punkte")
+        $this->createPointsNotification($webappId, $userId, (int)$rule->points, (string)$rule->label, (string)$rule->icon);
+
+        // Level-Up Notification + Push
+        if ($levelUp) {
+            $this->notifyLevelUp($webappId, $userId, $newLevel);
+        }
+
+        // Achievement-Check (Auto-Badges)
+        $achievements = [];
+        try {
+            $achievements = (new AchievementService())->checkAfterAward($webappId, $userId, $actionKey);
+        } catch (\Throwable $e) {
+            error_log("Achievement check failed: " . $e->getMessage());
+        }
+
+        return [
+            'points'       => (int)$rule->points,
+            'label'        => $rule->label,
+            'icon'         => $rule->icon,
+            'achievements' => $achievements,
+            'level_up'     => $levelUp,
+            'new_level'    => $newLevel,
+        ];
+    }
+
+    /**
+     * In-App Notification beim Punktegewinn
+     */
+    private function createPointsNotification(int $webappId, int $userId, int $points, string $label, string $icon): void
+    {
+        try {
+            $this->db->insert(
+                "INSERT INTO notifications (user_id, webapp_id, type, title, message, link)
+                 VALUES (?, ?, 'gamification_points', ?, ?, '/dashboard')",
+                [
+                    $userId,
+                    $webappId,
+                    $icon . ' +' . $points . ' Punkte',
+                    'Du hast ' . $points . ' Punkte erhalten f\u{00FC}r: ' . $label
+                ]
+            );
+        } catch (\Throwable $e) {
+            error_log("createPointsNotification Error: " . $e->getMessage());
+        }
+    }
+
+    /**
+     * Level-Up Notification + Push (Milestone)
+     */
+    private function notifyLevelUp(int $webappId, int $userId, int $newLevel): void
+    {
+        $levelName = self::LEVELS[$newLevel]['name'] ?? 'Level ' . $newLevel;
+        try {
+            $this->db->insert(
+                "INSERT INTO notifications (user_id, webapp_id, type, title, message, link)
+                 VALUES (?, ?, 'level_up', ?, ?, '/dashboard')",
+                [
+                    $userId,
+                    $webappId,
+                    "\u{1F389} Level " . $newLevel . " erreicht!",
+                    'Gl\u{00FC}ckwunsch! Du bist jetzt: ' . $levelName
+                ]
+            );
+
+            try {
+                $push = new PushService();
+                $push->sendToUser($userId, $webappId, [
+                    'title' => "\u{1F389} Level " . $newLevel . " erreicht!",
+                    'body'  => 'Du bist jetzt: ' . $levelName,
+                    'data'  => ['url' => '/dashboard'],
+                ], 'admin_pushes');
+            } catch (\Throwable $e) {
+                error_log("LevelUp Push Error: " . $e->getMessage());
+            }
+        } catch (\Throwable $e) {
+            error_log("notifyLevelUp Error: " . $e->getMessage());
+        }
+    }
+
+    private function getCurrentLevel(int $webappId, int $userId): int
+    {
+        $row = $this->db->queryOne(
+            "SELECT level FROM user_gamification WHERE user_id = ? AND webapp_id = ?",
+            [$userId, $webappId]
+        );
+        return (int)($row->level ?? 1);
     }
 
     /**
@@ -98,7 +194,7 @@ class GamificationService
             return;
         }
 
-        if ($row->last_activity_date === $today) return; // Schon heute aktiv
+        if ($row->last_activity_date === $today) return;
 
         $yesterday = date('Y-m-d', strtotime('-1 day'));
         $newStreak = ($row->last_activity_date === $yesterday) ? $row->streak_days + 1 : 1;
@@ -112,7 +208,7 @@ class GamificationService
         // Streak-Bonus vergeben
         foreach (self::STREAK_BONUSES as $days => $bonus) {
             if ($newStreak === $days) {
-                $label = "\xF0\x9F\x94\xA5 {$days}-Tage-Streak Bonus!";
+                $label = "\u{1F525} {$days}-Tage-Streak Bonus!";
                 $exists = $this->db->queryOne(
                     "SELECT id FROM gamification_points WHERE user_id = ? AND webapp_id = ? AND reason = ? AND DATE(created_at) = CURDATE()",
                     [$userId, $webappId, $label]
