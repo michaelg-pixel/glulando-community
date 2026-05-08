@@ -1,6 +1,9 @@
 <?php
 /**
- * glulando.de — GC Autonomous Sales Service v1.1
+ * glulando.de — GC Autonomous Sales Service v1.2
+ * v1.2: + AiSellingComplianceGuard (EU AI Act Art. 5/50). announceInFeed,
+ *       enrichPrompt und followUpAfterSession liefern keinen Sales-Output
+ *       mehr ohne explizites Tenant-Opt-in.
  * v1.1: + KI-Sales-Anrufe fuer Premium-Kurse (>= 197 EUR) via SalesCallTriggerService
  * v1.0: Community-Post + Sales-Kontext + Follow-up
  */
@@ -19,6 +22,9 @@ class GcAutonomousSalesService
 
     public static function announceInFeed(int $wid, int $roomId): ?int
     {
+        // v1.2: Compliance-Guard. KI postet keinen Werbe-Post ohne Opt-in.
+        if (!AiSellingComplianceGuard::canDoProactiveSales($wid)) return null;
+
         $db = self::db();
         $room = $db->queryOne("SELECT title, description, scheduled_at, duration_minutes, target_course_id FROM group_coaching_rooms WHERE id = ?", [$roomId]);
         if (!$room) return null;
@@ -67,6 +73,9 @@ class GcAutonomousSalesService
 
     public static function enrichPrompt(int $wid, int $roomId): string
     {
+        // v1.2: Compliance-Guard. Kein Sales-Kontext im KI-Prompt ohne Opt-in.
+        if (!AiSellingComplianceGuard::canSendSalesReply($wid)) return '';
+
         $db = self::db();
         $room = $db->queryOne("SELECT target_course_id, cta_url FROM group_coaching_rooms WHERE id = ?", [$roomId]);
         if (!$room || !$room->target_course_id) return '';
@@ -113,6 +122,10 @@ class GcAutonomousSalesService
      * v1.1: Zweistufiges Follow-up:
      * 1. Notification an alle aktiven Nicht-Kaeufer (sofort)
      * 2. KI-Sales-Anruf bei Premium-Kursen >= 197 EUR (2h spaeter, nur mit Consent)
+     *
+     * v1.2: Stufe 2 (KI-Anruf) nur noch mit explizitem Compliance-Opt-in.
+     * Stufe 1 (neutrale Notification an Teilnehmer) bleibt immer erlaubt —
+     * das ist Service-Kommunikation, kein KI-Sales-Push.
      */
     public static function followUpAfterSession(int $roomId): int
     {
@@ -136,7 +149,7 @@ class GcAutonomousSalesService
         $course = $db->queryOne("SELECT title FROM courses WHERE id = ?", [$cid]);
         $courseTitle = $course->title ?? 'Kurs';
 
-        // Stufe 1: Notification an alle
+        // Stufe 1: Notification an alle (neutrale Service-Kommunikation, immer erlaubt)
         $sent = 0;
         foreach ($nonBuyers as $member) {
             $firstName = $member->first_name ?: explode(' ', $member->name ?? '')[0] ?: 'Hey';
@@ -147,6 +160,11 @@ class GcAutonomousSalesService
                  "/group-coaching/{$roomId}"]
             );
             $sent++;
+        }
+
+        // v1.2: Stufe 2 nur mit Compliance-Opt-in
+        if (!AiSellingComplianceGuard::canSendSalesReply($wid)) {
+            return $sent;
         }
 
         // Stufe 2: KI-Sales-Anrufe fuer Premium-Kurse (>= 197 EUR)
