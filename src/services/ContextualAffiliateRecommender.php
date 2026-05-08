@@ -1,18 +1,23 @@
 <?php
 /**
- * glulando.de — ContextualAffiliateRecommender v1.0 (LITE Phase 3.4)
+ * glulando.de — ContextualAffiliateRecommender v1.1 (LITE Phase 3.4)
+ *
+ * v1.1: + AiSellingComplianceGuard.
+ *       Bestehender Check `sales_replies_enabled` bleibt — Guard ist die
+ *       zweite Verteidigungslinie und prueft zusaetzlich `autopost_allow_affiliate`,
+ *       weil hier Affiliate-Produkte in einen KI-Reply injiziert werden.
  *
  * Prueft nach einem KI-Experten-Reply, ob ein Affiliate-Produkt PERFEKT
  * zur Member-Frage + Reply passt — und legt ggf. einen Eintrag in
  * contextual_affiliate_log an. Frontend rendert dann unter dem Comment
  * einen farbigen CTA-Button.
  *
- * 4 Schutzregeln (alle MUESSEN passen, sonst null):
- *   1. sales_replies_enabled = 1            (Master-Toggle)
- *   2. KI-Experte ist KEIN Coach            (agent_role/specialty Check)
- *   3. Cooldown: Member hat in den letzten N Tagen
- *      keine Empfehlung erhalten             (sales_user_rate_limit_7d)
- *   4. Dieser Post hat noch KEINE Empfehlung (1x-pro-Post-Regel)
+ * 5 Schutzregeln (alle MUESSEN passen, sonst null):
+ *   0. AiSellingComplianceGuard::canEnrichWithAffiliate
+ *   1. sales_replies_enabled = 1
+ *   2. KI-Experte ist KEIN Coach
+ *   3. Cooldown: keine Empfehlung in N Tagen
+ *   4. Post hat noch KEINE Empfehlung (1x-pro-Post-Regel)
  *
  * Plus: KI muss RELEVANCE >= 80 zurueckmelden, sonst kein Button.
  *
@@ -42,6 +47,9 @@ class ContextualAffiliateRecommender
         int $commentId,
         string $replyText
     ): ?array {
+        // === Regel 0 (v1.1): Compliance-Guard ===
+        if (!AiSellingComplianceGuard::canEnrichWithAffiliate($wid)) return null;
+
         // === Regel 1: Toggle aktiv? ===
         $cfg = $this->db->queryOne(
             "SELECT sales_replies_enabled, sales_user_rate_limit_7d
