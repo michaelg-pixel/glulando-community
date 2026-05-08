@@ -1,16 +1,15 @@
 <?php
 /**
- * glulando.de — Join Page Controller v1.5 (LITE)
- * v1.5 08.05.2026: + Danke-State (?danke=1) als DS24-Thank-You-URL.
- *       Käufer landen nach DS24-Kauf hier: Erfolgs-Bestätigung + Login-Button
- *       zur Community + Footer-Rechtslinks + Reseller-Hinweis.
- *       Plus: Buy-Button-Hinweis von "Sichere Zahlung über Digistore24" auf
- *       "Abbuchung erfolgt durch digistore24.com (Reseller)" geändert
- *       — UWG / FernAbsG transparenter Reseller-Hinweis.
- * v1.4: Legal-Footer (Impressum, Datenschutz, AGB, Widerruf).
+ * glulando.de — Join Page Controller v1.6 (LITE)
+ * v1.6 08.05.2026: Sales-Seite vereinfacht.
+ *       - KI-Hinweis-Banner entfernt: Pflichtaufklärung gehört dort hin, wo
+ *         der User mit dem KI-System interagiert (Registrierungs-Checkbox +
+ *         erstes Login-Modal), nicht auf den Sales-Pitch ohne Checkbox.
+ *       - Member-Count entfernt: bei neuer Community immer 0, wirkt unprofessionell.
+ *       - Kurse-Count bleibt (nur wenn >0).
+ * v1.5: Danke-State (?danke=1) + DS24-Reseller-Hinweis.
+ * v1.4: Legal-Footer.
  * v1.3: BUGFIX webapp_branding existiert nicht.
- * v1.2: KI-Hinweis-Banner (UWG / KI-VO Art. 50).
- * v1.1: Pay-First-Flow.
  */
 
 namespace Glulando\Controllers;
@@ -50,17 +49,13 @@ class JoinController
         $emoji = $webapp->emoji ?? '';
         $name = $webapp->name;
 
-        // v1.5: Danke-State (DS24 Thank-You-URL: ?danke=1)
+        // Danke-State (DS24 Thank-You-URL)
         if (!empty($_GET['danke']) || !empty($_GET['paid'])) {
             $this->renderThankYou($name, $color, $logo, $emoji, $subdomain, $legal);
             return;
         }
 
-        $memberCount = $this->db->queryOne(
-            "SELECT COUNT(*) as cnt FROM users WHERE tenant_id = (SELECT tenant_id FROM webapps WHERE id = ?) AND role IN ('member','free')",
-            [$webapp->id]
-        );
-
+        // v1.6: Member-Count entfernt
         $courseCount = null;
         try {
             $courseCount = $this->db->queryOne(
@@ -80,7 +75,6 @@ class JoinController
 
         $desc = $webapp->description ?: "Werde Teil von {$name}";
         $niche = $webapp->niche ?: '';
-        $members = (int)($memberCount->cnt ?? 0);
         $courses = (int)($courseCount->cnt ?? 0);
 
         $isPaid = $access
@@ -95,7 +89,7 @@ class JoinController
             }
         }
 
-        $this->renderPage($name, $desc, $niche, $color, $logo, $emoji, $members, $courses, $btnUrl, $subdomain, $isPaid, $priceLabel, $legal);
+        $this->renderPage($name, $desc, $niche, $color, $logo, $emoji, $courses, $btnUrl, $subdomain, $isPaid, $priceLabel, $legal);
     }
 
     private function loadLegalPages(int $webappId): array
@@ -135,11 +129,9 @@ class JoinController
         return '<div class="legal-foot">' . implode('<span class="legal-sep">&middot;</span>', $links) . '</div>';
     }
 
-    private function renderPage(string $name, string $desc, string $niche, string $color, string $logo, string $emoji, int $members, int $courses, string $btnUrl, string $subdomain, bool $isPaid, string $priceLabel, array $legal): void
+    private function renderPage(string $name, string $desc, string $niche, string $color, string $logo, string $emoji, int $courses, string $btnUrl, string $subdomain, bool $isPaid, string $priceLabel, array $legal): void
     {
         $e = fn($s) => htmlspecialchars($s, ENT_QUOTES, 'UTF-8');
-        $memberLabel = $members === 1 ? '1 Member' : "{$members} Members";
-        $courseLabel = $courses > 0 ? "{$courses} Kurse" : '';
         $logoHtml = $this->logoHtml($logo, $color, $emoji, $name);
 
         $btnText = $isPaid
@@ -154,17 +146,15 @@ class JoinController
         echo '<h1>' . $e($name) . '</h1>';
         echo '<p class="desc">' . $e($desc) . '</p>';
         if ($niche) echo '<span class="niche">' . $e($niche) . '</span>';
-        echo '<div class="stats">';
-        echo '<div><div class="stat-val">' . $memberLabel . '</div><div class="stat-lbl">Community</div></div>';
-        if ($courseLabel) echo '<div><div class="stat-val">' . $courseLabel . '</div><div class="stat-lbl">Lerninhalte</div></div>';
-        echo '</div>';
-        echo '<div class="ai-hint" role="note">'
-           . '<span class="ai-hint-icon">' . "\u{1F916}" . '</span>'
-           . '<span><b>KI-unterst&uuml;tzte Community.</b> Posts, Kommentare und Empfehlungen werden &uuml;berwiegend durch KI-Experten &amp; einen KI-Coach erzeugt &mdash; alle KI-Inhalte sind sichtbar mit &bdquo;' . "\u{1F916}" . ' KI&ldquo; gekennzeichnet.</span>'
-           . '</div>';
+
+        // v1.6: Nur noch Kurse-Count, wenn >0
+        if ($courses > 0) {
+            $courseLabel = $courses === 1 ? '1 Kurs' : "{$courses} Kurse";
+            echo '<div class="stats"><div><div class="stat-val">' . $courseLabel . '</div><div class="stat-lbl">Lerninhalte</div></div></div>';
+        }
+
         echo '<a href="' . $e($btnUrl) . '" class="btn"' . $btnTarget . '>' . $e($btnText) . '</a>';
         if ($isPaid) {
-            // v1.5: klarerer Reseller-Hinweis
             echo '<div class="pay-hint">' . "\u{1F512}" . ' Abbuchung erfolgt durch digistore24.com (Reseller)</div>';
         }
         echo '<p class="foot">Powered by <a href="https://glulando.de">glulando</a></p>';
@@ -173,7 +163,7 @@ class JoinController
         echo '</body></html>';
     }
 
-    /** v1.5: Danke-State nach DS24-Kauf (Thank-You-URL: /join?danke=1) */
+    /** Danke-State nach DS24-Kauf (Thank-You-URL: /join?danke=1) */
     private function renderThankYou(string $name, string $color, string $logo, string $emoji, string $subdomain, array $legal): void
     {
         $e = fn($s) => htmlspecialchars($s, ENT_QUOTES, 'UTF-8');
@@ -196,7 +186,6 @@ class JoinController
         echo '</body></html>';
     }
 
-    /** Gemeinsamer HTML-Head + CSS für beide States */
     private function htmlHead(string $name, string $color, string $title, string $desc, ?string $ogUrl, bool $noIndex = false): string
     {
         $e = fn($s) => htmlspecialchars($s, ENT_QUOTES, 'UTF-8');
@@ -226,9 +215,6 @@ h1{font-size:22px;font-weight:800;margin-bottom:8px}
 .stats{display:flex;justify-content:center;gap:24px;margin-bottom:20px}
 .stat-val{font-size:22px;font-weight:800}
 .stat-lbl{font-size:11px;color:#64748B;text-transform:uppercase;letter-spacing:.5px}
-.ai-hint{display:flex;gap:10px;align-items:flex-start;text-align:left;background:rgba(139,92,246,.12);border:1px solid rgba(139,92,246,.28);border-radius:12px;padding:11px 13px;margin:0 0 18px;font-size:12px;color:#cbd5e1;line-height:1.5}
-.ai-hint-icon{font-size:18px;line-height:1.2;flex-shrink:0}
-.ai-hint b{color:#a78bfa;font-weight:700}
 .info-box{background:rgba(16,185,129,.12);border:1px solid rgba(16,185,129,.28);border-radius:12px;padding:11px 13px;margin:0 0 18px;font-size:12.5px;color:#cbd5e1;line-height:1.55;text-align:left}
 .btn{display:block;width:100%;padding:16px;background:{$e($color)};color:#fff;font-size:17px;font-weight:700;border:none;border-radius:14px;cursor:pointer;transition:transform .15s,opacity .15s;text-decoration:none}
 .btn:hover{opacity:.9;transform:translateY(-1px)}
