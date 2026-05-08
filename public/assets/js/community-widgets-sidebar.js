@@ -1,34 +1,36 @@
 /**
- * community-widgets-sidebar.js v2.0
- * v2.0: + /dashboard-Support (Toggle-Drawer von rechts)
- *       + Auf /spaces/{id} und /community ebenfalls aktiv
- *       + Webapp-Wechsel via gl_last_community automatisch
- * v1.1: Toggle bottom statt top
- * v1.0: Rechte Sidebar mit Widgets
+ * community-widgets-sidebar.js v3.0
+ * v3.0: + Toggle-Button auffaellig RECHTS NEBEN dem Feed (im .wa-ct-Container)
+ *       + 2 Tabs im Drawer: "Community" (Admin-Widgets) + "Meine" (User-Widgets)
+ *       + Member kann eigene Widgets hinzufuegen, sortieren, loeschen
+ *       + Editierbare Widgets: my_notes (Text), quick_links (Link-Liste)
+ * v2.0: Drawer auf /dashboard /community /spaces/{id}
+ * v1.0: rechte Sidebar im Feed
  */
 (function(){
 'use strict';
 
 var WRAP_ID = 'cw-wrap';
-var _widgets = [];
-var _catalog = [];
+var TOGGLE_ID = 'cw-toggle';
+var _community = [];        // Admin-Widgets
+var _userWidgets = [];      // User-Widgets
+var _communityCatalog = [];
+var _userCatalog = [];
+var _activeTab = 'community';
 var _lastWebappId = null;
-var _ROUTES_DESKTOP_PIN = ['/feed']; // Hier wird die Sidebar fest eingeblendet (Desktop)
-var _ROUTES_DRAWER = ['/feed','/dashboard','/community']; // Hier ist mind. der Drawer-Button da
-var _ROUTES_DRAWER_PREFIX = ['/spaces/']; // Prefix-Match (z.B. /spaces/123)
+var _ROUTES_PIN = ['/feed'];
+var _ROUTES_DRAWER = ['/feed','/dashboard','/community'];
+var _ROUTES_DRAWER_PREFIX = ['/spaces/'];
 
 function isAdmin(){ return typeof State!=='undefined' && State.user && (State.user.role==='admin'||State.user.role==='superadmin'); }
 function esc(s){ return !s?'':String(s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
-
 function isDrawerRoute(p){
     if(_ROUTES_DRAWER.indexOf(p) >= 0) return true;
     return _ROUTES_DRAWER_PREFIX.some(function(pref){ return p.indexOf(pref) === 0; });
 }
-function isPinRoute(p){ return _ROUTES_DESKTOP_PIN.indexOf(p) >= 0; }
-
-function getCurrentWebappId(){
-    try{ return localStorage.getItem('gl_last_community') || null; }catch(e){ return null; }
-}
+function isPinRoute(p){ return _ROUTES_PIN.indexOf(p) >= 0; }
+function getCurrentWebappId(){ try{ return localStorage.getItem('gl_last_community') || null; }catch(e){ return null; } }
+function widParam(){ var w = getCurrentWebappId(); return w ? '?webapp_id=' + w : ''; }
 
 function injectCSS(){
     if(document.getElementById('cw-css')) return;
@@ -36,81 +38,109 @@ function injectCSS(){
     s.textContent = [
         '#cw-wrap{position:fixed;top:60px;right:16px;width:300px;max-height:calc(100vh - 100px);overflow-y:auto;z-index:25;display:none;padding-bottom:90px}',
         '@media(min-width:1280px){#cw-wrap.cw-on{display:block}}',
-        '#cw-toggle{position:fixed;bottom:90px;right:24px;z-index:31;width:46px;height:46px;border-radius:50%;background:#fff;border:1px solid #e2e8f0;color:#1e293b;cursor:pointer;font-size:18px;display:none;align-items:center;justify-content:center;box-shadow:0 4px 12px rgba(0,0,0,.15)}',
-        '#cw-toggle.cw-on{display:flex}',
+        // Toggle-Button — gross, gruen, im wa-ct rechts oben
+        '#cw-toggle{position:absolute;top:16px;right:16px;z-index:31;width:44px;height:44px;border-radius:50%;background:#00a884;color:#fff;border:none;cursor:pointer;font-size:20px;display:flex;align-items:center;justify-content:center;box-shadow:0 4px 14px rgba(0,168,132,.4);transition:all .2s}',
+        '#cw-toggle:hover{transform:scale(1.08);background:#008f70}',
+        '#cw-toggle.cw-pulse{animation:cw-pulse 1.5s infinite}',
+        '@keyframes cw-pulse{0%,100%{box-shadow:0 4px 14px rgba(0,168,132,.4)}50%{box-shadow:0 4px 24px rgba(0,168,132,.7)}}',
         '@media(min-width:1280px){body[data-cw-pinned="1"] #cw-toggle{display:none}}',
-        '#cw-drawer{position:fixed;top:0;right:-360px;width:340px;max-width:90vw;height:100vh;background:#fff;color:#1e293b;z-index:50;transition:right .25s ease;overflow-y:auto;box-shadow:-4px 0 16px rgba(0,0,0,.2);padding-bottom:80px}',
+        // Drawer
+        '#cw-drawer{position:fixed;top:0;right:-380px;width:360px;max-width:92vw;height:100vh;background:#fff;color:#1e293b;z-index:50;transition:right .25s ease;overflow-y:auto;box-shadow:-4px 0 20px rgba(0,0,0,.2);display:flex;flex-direction:column}',
         '#cw-drawer.cw-d-open{right:0}',
         '#cw-backdrop{position:fixed;inset:0;background:rgba(0,0,0,.4);z-index:45;display:none}',
         '#cw-backdrop.cw-d-open{display:block}',
+        '.cw-drawer-head{padding:14px 18px;border-bottom:1px solid #e2e8f0;display:flex;justify-content:space-between;align-items:center;flex-shrink:0}',
+        '.cw-drawer-head h3{margin:0;font-size:17px;font-weight:700}',
+        '.cw-drawer-close{background:none;border:none;color:#64748b;font-size:24px;cursor:pointer;padding:0 6px;line-height:1}',
+        '.cw-tabs{display:flex;border-bottom:1px solid #e2e8f0;flex-shrink:0}',
+        '.cw-tab{flex:1;padding:12px;background:none;border:none;cursor:pointer;font-size:13px;font-weight:600;color:#64748b;border-bottom:3px solid transparent;transition:all .15s}',
+        '.cw-tab.active{color:#00a884;border-bottom-color:#00a884;background:#f0fdf6}',
+        '.cw-drawer-body{flex:1;overflow-y:auto;padding:14px 18px 80px}',
+        // Cards
         '.cw-card{background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:14px;margin-bottom:12px;position:relative}',
         '.cw-h{display:flex;align-items:center;gap:8px;margin-bottom:10px;font-size:13px;font-weight:700;color:#475569}',
         '.cw-h-icon{font-size:16px}',
-        '.cw-rm{position:absolute;top:8px;right:8px;background:none;border:none;color:#94a3b8;cursor:pointer;font-size:14px;padding:2px 6px;border-radius:4px}',
-        '.cw-rm:hover{background:#fef2f2;color:#ef4444}',
-        '.cw-add-btn{display:flex;align-items:center;justify-content:center;gap:6px;width:100%;padding:10px;background:transparent;border:2px dashed #cbd5e1;border-radius:12px;color:#64748b;cursor:pointer;font-size:13px;font-weight:600;transition:all .15s}',
-        '.cw-add-btn:hover{border-color:#3b82f6;color:#3b82f6}',
-        '.cw-row{display:flex;align-items:center;gap:10px;padding:6px 0;font-size:13px}',
+        '.cw-h-actions{margin-left:auto;display:flex;gap:2px}',
+        '.cw-h-actions button{background:none;border:none;color:#94a3b8;cursor:pointer;font-size:13px;padding:2px 6px;border-radius:4px;line-height:1}',
+        '.cw-h-actions button:hover{background:#fff;color:#1e293b}',
+        '.cw-h-actions .cw-rm:hover{background:#fef2f2;color:#ef4444}',
+        '.cw-add-btn{display:flex;align-items:center;justify-content:center;gap:6px;width:100%;padding:12px;background:transparent;border:2px dashed #cbd5e1;border-radius:12px;color:#64748b;cursor:pointer;font-size:13px;font-weight:600;transition:all .15s}',
+        '.cw-add-btn:hover{border-color:#00a884;color:#00a884;background:#f0fdf6}',
+        '.cw-row{display:flex;align-items:center;gap:10px;padding:5px 0;font-size:13px}',
         '.cw-row .cw-av{width:28px;height:28px;border-radius:50%;background:#e2e8f0;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;flex-shrink:0;overflow:hidden;color:#475569}',
         '.cw-row .cw-av img{width:100%;height:100%;object-fit:cover}',
         '.cw-row .cw-name{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
         '.cw-row .cw-meta{font-size:11px;color:#94a3b8;flex-shrink:0}',
         '.cw-bar{height:6px;background:#e2e8f0;border-radius:3px;overflow:hidden;margin-top:6px}',
-        '.cw-bar-fill{height:100%;background:linear-gradient(90deg,#3b82f6,#22d3ee);transition:width .3s}',
+        '.cw-bar-fill{height:100%;background:linear-gradient(90deg,#00a884,#22d3ee);transition:width .3s}',
         '.cw-rec-img{width:100%;border-radius:8px;margin-bottom:8px;aspect-ratio:16/9;object-fit:cover;background:#e2e8f0}',
-        '.cw-cta{display:block;width:100%;padding:8px;background:#3b82f6;color:#fff;border-radius:8px;text-align:center;text-decoration:none;font-size:12px;font-weight:600;margin-top:8px}',
+        '.cw-cta{display:block;width:100%;padding:8px;background:#00a884;color:#fff;border-radius:8px;text-align:center;text-decoration:none;font-size:12px;font-weight:600;margin-top:8px;border:none;cursor:pointer}',
         '.cw-online-dot{width:7px;height:7px;border-radius:50%;background:#22c55e;flex-shrink:0;display:inline-block;margin-right:4px}',
+        '.cw-empty{text-align:center;padding:20px 12px;color:#94a3b8;font-size:13px}',
+        // Catalog modal
         '.cw-modal{position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:60;display:flex;align-items:center;justify-content:center;padding:16px}',
-        '.cw-modal-inner{background:#fff;border-radius:14px;max-width:420px;width:100%;max-height:80vh;overflow-y:auto;padding:16px;color:#1e293b}',
-        '.cw-cat-item{display:flex;gap:10px;padding:10px;border:1px solid #e2e8f0;border-radius:10px;margin-bottom:8px;cursor:pointer;align-items:center;transition:all .15s}',
-        '.cw-cat-item:hover{border-color:#3b82f6;background:#eff6ff}',
+        '.cw-modal-inner{background:#fff;border-radius:14px;max-width:420px;width:100%;max-height:80vh;overflow-y:auto;color:#1e293b}',
+        '.cw-modal-head{padding:14px 18px;border-bottom:1px solid #e2e8f0;display:flex;justify-content:space-between;align-items:center}',
+        '.cw-modal-body{padding:14px 18px 18px}',
+        '.cw-cat-item{display:flex;gap:10px;padding:12px;border:1px solid #e2e8f0;border-radius:10px;margin-bottom:8px;cursor:pointer;align-items:center;transition:all .15s}',
+        '.cw-cat-item:hover{border-color:#00a884;background:#f0fdf6}',
         '.cw-cat-item.cw-disabled{opacity:.4;pointer-events:none}',
-        '.cw-cat-icon{font-size:22px;flex-shrink:0}',
-        '.cw-empty{text-align:center;padding:24px 12px;color:#94a3b8;font-size:13px}',
-        '.cw-drawer-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;padding:0 0 10px;border-bottom:1px solid #e2e8f0}',
-        '.cw-drawer-close{background:none;border:none;color:#64748b;font-size:22px;cursor:pointer;padding:0 6px}',
+        '.cw-cat-icon{font-size:24px;flex-shrink:0}',
+        // Inputs
+        '.cw-input{width:100%;padding:8px 10px;border:1px solid #e2e8f0;border-radius:8px;font-size:13px;outline:none;background:#fff;color:#1e293b;box-sizing:border-box;font-family:inherit}',
+        '.cw-input:focus{border-color:#00a884}',
+        'textarea.cw-input{min-height:80px;resize:vertical}',
+        '.cw-link-row{display:flex;gap:6px;margin-bottom:6px;align-items:center}',
+        '.cw-link-row .cw-input{flex:1}',
+        '.cw-link-rm{background:none;border:none;color:#ef4444;font-size:14px;cursor:pointer;padding:0 4px}',
+        '.cw-quick-link{display:block;padding:7px 10px;background:#fff;border:1px solid #e2e8f0;border-radius:8px;font-size:12px;font-weight:600;color:#1e293b;text-decoration:none;margin-bottom:6px;text-align:center;transition:all .15s}',
+        '.cw-quick-link:hover{border-color:#00a884;color:#00a884}',
     ].join('\n');
     document.head.appendChild(s);
 }
 
-async function loadWidgets(){
+async function loadCommunity(){
     try{
-        var wid = getCurrentWebappId();
-        var url = wid ? '/community/widgets?webapp_id=' + wid : '/community/widgets';
-        var r = await API.get(url);
-        _widgets = (r && r.widgets) ? r.widgets : [];
-    }catch(e){ _widgets = []; }
+        var r = await API.get('/community/widgets' + widParam());
+        _community = (r && r.widgets) ? r.widgets : [];
+    }catch(e){ _community = []; }
+}
+async function loadUserWidgets(){
+    try{
+        var r = await API.get('/me/widgets' + widParam());
+        _userWidgets = (r && r.widgets) ? r.widgets : [];
+    }catch(e){ _userWidgets = []; }
+}
+async function loadCommunityCatalog(){
+    if(_communityCatalog.length) return;
+    try{ var r = await API.get('/community/widgets/catalog'); _communityCatalog = (r && r.catalog) ? r.catalog : []; }catch(e){}
+}
+async function loadUserCatalog(){
+    if(_userCatalog.length) return;
+    try{ var r = await API.get('/me/widgets/catalog'); _userCatalog = (r && r.catalog) ? r.catalog : []; }catch(e){}
 }
 
-async function loadCatalog(){
-    if(_catalog.length) return _catalog;
-    try{
-        var r = await API.get('/community/widgets/catalog');
-        _catalog = (r && r.catalog) ? r.catalog : [];
-    }catch(e){ _catalog = []; }
-    return _catalog;
-}
-
-function renderWidget(w){
+// ═══ RENDER COMMUNITY-WIDGETS ═══════════════════
+function renderCommunityWidget(w){
     var d = w.data || {};
-    var head = '<div class="cw-h"><span class="cw-h-icon">' + (w.icon||'') + '</span><span>' + esc(w.label) + '</span></div>';
-    var rm = isAdmin() ? '<button class="cw-rm" data-rm-id="' + w.id + '" title="Entfernen">&times;</button>' : '';
+    var actions = isAdmin() ? '<div class="cw-h-actions"><button class="cw-rm" data-rm-cmty="' + w.id + '" title="Entfernen">&times;</button></div>' : '';
+    var head = '<div class="cw-h"><span class="cw-h-icon">' + (w.icon||'') + '</span><span>' + esc(w.label) + '</span>' + actions + '</div>';
     var body = '';
     switch(w.type){
-        case 'about_admin':    body = renderAboutAdmin(d); break;
-        case 'leaderboard':    body = renderLeaderboard(d); break;
-        case 'my_points':      body = renderMyPoints(d); break;
-        case 'online_now':     body = renderOnlineNow(d); break;
+        case 'about_admin': body = renderAboutAdmin(d); break;
+        case 'leaderboard': body = renderLeaderboard(d); break;
+        case 'my_points':   body = renderMyPoints(d); break;
+        case 'online_now':  body = renderOnlineNow(d); break;
         case 'recommendation': body = renderRecommendation(d); break;
-        case 'next_events':    body = renderNextEvents(d); break;
+        case 'next_events': body = renderNextEvents(d); break;
         default: body = '<div class="cw-empty">' + esc(w.type) + '</div>';
     }
-    return '<div class="cw-card" data-widget-id="' + w.id + '">' + rm + head + body + '</div>';
+    return '<div class="cw-card">' + head + body + '</div>';
 }
 
 function renderAboutAdmin(d){
     var ini = (d.name||'?').substring(0,1).toUpperCase();
-    var av = d.avatar ? '<img src="'+esc(d.avatar)+'" alt="">' : ini;
+    var av = d.avatar ? '<img src="'+esc(d.avatar)+'">' : ini;
     return '<div style="display:flex;gap:10px;align-items:center;margin-bottom:8px"><div class="cw-av" style="width:48px;height:48px;font-size:18px">'+av+'</div>' +
         '<div style="flex:1;min-width:0"><div style="font-weight:700;font-size:14px">'+esc(d.name)+'</div><div style="opacity:.6;font-size:11px">Coach</div></div></div>' +
         (d.bio ? '<div style="font-size:12px;line-height:1.5;color:#475569">'+esc(d.bio)+'</div>' : '');
@@ -120,7 +150,7 @@ function renderLeaderboard(d){
     if(!top.length) return '<div class="cw-empty">Noch kein Ranking</div>';
     return top.map(function(m,i){
         var ini = (m.name||'?').substring(0,1).toUpperCase();
-        var av = m.avatar ? '<img src="'+esc(m.avatar)+'" alt="">' : ini;
+        var av = m.avatar ? '<img src="'+esc(m.avatar)+'">' : ini;
         return '<div class="cw-row"><span class="cw-meta" style="width:18px;text-align:center;font-weight:700;color:#64748b">'+(i+1)+'</span><span class="cw-av">'+av+'</span><span class="cw-name">'+esc(m.name)+'</span><span class="cw-meta">'+m.xp+' XP</span></div>';
     }).join('');
 }
@@ -138,13 +168,13 @@ function renderOnlineNow(d){
     return '<div style="font-size:12px;color:#64748b;margin-bottom:6px"><span class="cw-online-dot"></span>'+d.total+' aktiv</div>' +
         list.slice(0,8).map(function(m){
             var ini = (m.name||'?').substring(0,1).toUpperCase();
-            var av = m.avatar ? '<img src="'+esc(m.avatar)+'" alt="">' : ini;
+            var av = m.avatar ? '<img src="'+esc(m.avatar)+'">' : ini;
             return '<div class="cw-row"><span class="cw-av">'+av+'</span><span class="cw-name">'+esc(m.name)+'</span></div>';
         }).join('');
 }
 function renderRecommendation(d){
     if(!d || !d.name) return '<div class="cw-empty">Keine Empfehlung</div>';
-    var img = d.image ? '<img class="cw-rec-img" src="'+esc(d.image)+'" alt="">' : '';
+    var img = d.image ? '<img class="cw-rec-img" src="'+esc(d.image)+'">' : '';
     var price = d.price>0 ? Math.round(d.price)+' '+(d.currency||'EUR').toUpperCase() : '';
     var url = d.url ? '<a class="cw-cta" href="'+esc(d.url)+'" target="_blank" rel="noopener">Anschauen'+(price?' &middot; '+price:'')+'</a>' : '';
     return img + '<div style="font-weight:700;font-size:13px">'+esc(d.name)+'</div>' +
@@ -157,19 +187,222 @@ function renderNextEvents(d){
     return ev.map(function(e){return '<div class="cw-row"><span class="cw-name">'+esc(e.title||'')+'</span><span class="cw-meta">'+esc(e.date||'')+'</span></div>';}).join('');
 }
 
-function renderPanel(){
-    var inner = '';
-    if(_widgets.length){
-        inner = _widgets.map(renderWidget).join('');
+// ═══ RENDER USER-WIDGETS ═══════════════════════
+function renderUserWidget(w){
+    var actions = '<div class="cw-h-actions"><button class="cw-edit" data-edit-user="' + w.id + '" data-type="' + w.type + '" title="Bearbeiten">&#9998;</button><button class="cw-rm" data-rm-user="' + w.id + '" title="Entfernen">&times;</button></div>';
+    var head = '<div class="cw-h"><span class="cw-h-icon">' + (w.icon||'') + '</span><span>' + esc(w.label) + '</span>' + actions + '</div>';
+    var body = '';
+    switch(w.type){
+        case 'my_notes':     body = renderMyNotes(w); break;
+        case 'my_bookmarks': body = renderMyBookmarks(w); break;
+        case 'my_profile':   body = renderMyProfile(w); break;
+        case 'my_streak':    body = renderMyStreak(w); break;
+        case 'my_referral':  body = renderMyReferral(w); break;
+        case 'quick_links':  body = renderQuickLinks(w); break;
+        default: body = '<div class="cw-empty">' + esc(w.type) + '</div>';
     }
-    if(isAdmin()){
-        inner += '<button class="cw-add-btn" id="cw-add-btn">&#43; Widget hinzufuegen</button>';
-    } else if(!_widgets.length){
-        inner = '<div class="cw-empty">Hier erscheinen Widgets sobald der Coach welche aktiviert.</div>';
-    }
-    return inner;
+    return '<div class="cw-card">' + head + body + '</div>';
+}
+function renderMyNotes(w){
+    var t = (w.data && w.data.text) || '';
+    if(!t) return '<div class="cw-empty">Noch keine Notiz. Klick &#9998; zum Bearbeiten.</div>';
+    return '<div style="font-size:13px;line-height:1.5;color:#475569;white-space:pre-wrap">' + esc(t) + '</div>';
+}
+function renderMyBookmarks(w){
+    var posts = (w.data && w.data.posts) || [];
+    if(!posts.length) return '<div class="cw-empty">Noch keine Bookmarks</div>';
+    return posts.map(function(p){
+        return '<div style="padding:6px 0;font-size:12px;border-bottom:1px solid #f1f5f9"><a href="/posts/' + p.id + '" data-link style="color:#475569;text-decoration:none">' + esc(p.snippet || '') + '...</a></div>';
+    }).join('');
+}
+function renderMyProfile(w){
+    var d = w.data || {};
+    var ini = (d.name||'?').substring(0,1).toUpperCase();
+    var av = d.avatar ? '<img src="'+esc(d.avatar)+'">' : ini;
+    return '<div style="display:flex;gap:10px;align-items:center"><div class="cw-av" style="width:42px;height:42px;font-size:16px">'+av+'</div><div style="flex:1"><div style="font-weight:700;font-size:13px">'+esc(d.name)+'</div>' + (d.bio ? '<div style="font-size:11px;color:#64748b;margin-top:2px">'+esc(d.bio.substring(0,80))+'</div>' : '<div style="font-size:11px;color:#94a3b8">Profil bearbeiten...</div>') + '</div></div>';
+}
+function renderMyStreak(w){
+    var d = w.data || {};
+    var s = d.streak_days || 0;
+    return '<div style="text-align:center;padding:6px 0"><div style="font-size:32px">&#128293;</div><div style="font-size:24px;font-weight:800;margin-top:4px">'+s+'</div><div style="font-size:11px;color:#64748b">Tage in Folge</div></div>';
+}
+function renderMyReferral(w){
+    var d = w.data || {};
+    if(!d.url) return '<div class="cw-empty">Kein Referral-Link verfuegbar</div>';
+    var short = d.url.replace(/^https?:\/\//,'');
+    return '<div style="font-size:12px;color:#64748b;margin-bottom:8px">Teile diesen Link &mdash; bekomme +50 XP pro Beitritt:</div><div style="font-size:12px;font-family:monospace;background:#fff;padding:8px;border-radius:6px;border:1px solid #e2e8f0;word-break:break-all;margin-bottom:8px">'+esc(short)+'</div><button class="cw-cta" onclick="navigator.clipboard.writeText(\''+esc(d.url)+'\');if(typeof Toast!==\'undefined\')Toast.success(\'Link kopiert!\')">Link kopieren</button>';
+}
+function renderQuickLinks(w){
+    var links = (w.data && w.data.links) || [];
+    if(!links.length) return '<div class="cw-empty">Keine Links. Klick &#9998; zum Hinzufuegen.</div>';
+    return links.map(function(l){
+        var url = l.url || '#';
+        var label = l.label || url;
+        return '<a class="cw-quick-link" href="'+esc(url)+'" target="_blank" rel="noopener">'+esc(label)+'</a>';
+    }).join('');
 }
 
+// ═══ DRAWER ═══════════════════════════════════
+function drawerHtml(){
+    var commCount = _community.length;
+    var userCount = _userWidgets.length;
+    var content = '';
+    if(_activeTab === 'community'){
+        content = _community.length
+            ? _community.map(renderCommunityWidget).join('')
+            : '<div class="cw-empty">Hier erscheinen Widgets sobald der Coach welche aktiviert.</div>';
+        if(isAdmin()) content += '<button class="cw-add-btn" id="cw-add-cmty">&#43; Community-Widget</button>';
+    } else {
+        content = _userWidgets.length
+            ? _userWidgets.map(renderUserWidget).join('')
+            : '<div class="cw-empty">Erstelle deine eigenen Widgets &mdash; nur fuer dich sichtbar.</div>';
+        content += '<button class="cw-add-btn" id="cw-add-user">&#43; Mein Widget</button>';
+    }
+    return '<div class="cw-drawer-head"><h3>Widgets</h3><button class="cw-drawer-close" id="cw-d-close">&times;</button></div>' +
+        '<div class="cw-tabs">' +
+            '<button class="cw-tab' + (_activeTab==='community'?' active':'') + '" data-tab="community">Community ' + (commCount?'<span style="opacity:.6">('+commCount+')</span>':'') + '</button>' +
+            '<button class="cw-tab' + (_activeTab==='user'?' active':'') + '" data-tab="user">Meine ' + (userCount?'<span style="opacity:.6">('+userCount+')</span>':'') + '</button>' +
+        '</div>' +
+        '<div class="cw-drawer-body">' + content + '</div>';
+}
+
+function refreshDrawer(){
+    var d = document.getElementById('cw-drawer');
+    if(d && d.classList.contains('cw-d-open')){
+        d.innerHTML = drawerHtml();
+        bindDrawerEvents(d);
+    }
+}
+
+function bindDrawerEvents(scope){
+    scope.querySelector('#cw-d-close').onclick = closeDrawer;
+    scope.querySelectorAll('.cw-tab').forEach(function(t){
+        t.onclick = function(){ _activeTab = t.dataset.tab; refreshDrawer(); };
+    });
+    scope.querySelectorAll('.cw-rm[data-rm-cmty]').forEach(function(b){
+        b.onclick = async function(){
+            if(!confirm('Widget entfernen?')) return;
+            await API.del('/admin/community/widgets/' + b.dataset.rmCmty);
+            await loadCommunity(); refreshDrawer();
+            if(typeof Toast !== 'undefined') Toast.success('Widget entfernt');
+        };
+    });
+    scope.querySelectorAll('.cw-rm[data-rm-user]').forEach(function(b){
+        b.onclick = async function(){
+            if(!confirm('Widget entfernen?')) return;
+            await API.del('/me/widgets/' + b.dataset.rmUser);
+            await loadUserWidgets(); refreshDrawer();
+            if(typeof Toast !== 'undefined') Toast.success('Widget entfernt');
+        };
+    });
+    scope.querySelectorAll('.cw-edit[data-edit-user]').forEach(function(b){
+        b.onclick = function(){ openEditor(b.dataset.editUser, b.dataset.type); };
+    });
+    var addCmty = scope.querySelector('#cw-add-cmty');
+    if(addCmty) addCmty.onclick = function(){ openCommunityCatalog(); };
+    var addUser = scope.querySelector('#cw-add-user');
+    if(addUser) addUser.onclick = function(){ openUserCatalog(); };
+}
+
+async function openCommunityCatalog(){
+    await loadCommunityCatalog();
+    var existing = _community.map(function(w){return w.type;});
+    showCatalogModal('Community-Widget hinzufuegen', _communityCatalog, existing, async function(type){
+        await API.post('/admin/community/widgets', {widget_type: type});
+        await loadCommunity(); refreshDrawer();
+        if(typeof Toast !== 'undefined') Toast.success('Widget hinzugefuegt');
+    });
+}
+async function openUserCatalog(){
+    await loadUserCatalog();
+    var existing = _userWidgets.map(function(w){return w.type;});
+    showCatalogModal('Eigenes Widget hinzufuegen', _userCatalog, existing, async function(type){
+        await API.post('/me/widgets' + widParam(), {widget_type: type});
+        await loadUserWidgets(); refreshDrawer();
+        if(typeof Toast !== 'undefined') Toast.success('Widget hinzugefuegt');
+        // Bei editierbaren direkt Editor oeffnen
+        if(type === 'my_notes' || type === 'quick_links'){
+            var fresh = _userWidgets.find(function(w){ return w.type === type; });
+            if(fresh) setTimeout(function(){ openEditor(fresh.id, type); }, 200);
+        }
+    });
+}
+function showCatalogModal(title, catalog, existing, onPick){
+    var html = '<div class="cw-modal" id="cw-modal-cat"><div class="cw-modal-inner"><div class="cw-modal-head"><div style="font-weight:700;font-size:16px">'+esc(title)+'</div><button onclick="document.getElementById(\'cw-modal-cat\').remove()" style="background:none;border:none;font-size:22px;cursor:pointer;color:#64748b">&times;</button></div><div class="cw-modal-body">';
+    html += catalog.map(function(c){
+        var disabled = existing.indexOf(c.type) >= 0;
+        return '<div class="cw-cat-item' + (disabled?' cw-disabled':'') + '" data-add-type="' + c.type + '"><div class="cw-cat-icon">' + c.icon + '</div><div style="flex:1"><div style="font-weight:600;font-size:13px">' + esc(c.label) + (disabled?' &#10003;':'') + '</div><div style="font-size:11px;color:#64748b">' + esc(c.desc) + '</div></div></div>';
+    }).join('');
+    html += '</div></div></div>';
+    var div = document.createElement('div'); div.innerHTML = html;
+    document.body.appendChild(div.firstChild);
+    document.querySelectorAll('[data-add-type]').forEach(function(el){
+        if(el.classList.contains('cw-disabled')) return;
+        el.onclick = async function(){
+            var modal = document.getElementById('cw-modal-cat');
+            if(modal) modal.remove();
+            await onPick(el.dataset.addType);
+        };
+    });
+}
+
+function openEditor(id, type){
+    var w = _userWidgets.find(function(x){ return x.id == id; });
+    if(!w) return;
+    var cfg = w.config || {};
+    var formHtml = '';
+    if(type === 'my_notes'){
+        formHtml = '<label style="display:block;font-size:12px;color:#64748b;margin-bottom:6px">Notizen</label>' +
+                   '<textarea class="cw-input" id="cw-ed-text" placeholder="Hier schreiben...">' + esc(cfg.text || '') + '</textarea>';
+    } else if(type === 'quick_links'){
+        formHtml = '<label style="display:block;font-size:12px;color:#64748b;margin-bottom:6px">Schnell-Links</label>' +
+                   '<div id="cw-ed-links">' + (cfg.links||[]).map(linkRowHtml).join('') + '</div>' +
+                   '<button class="cw-add-btn" id="cw-ed-add-link" style="padding:8px;margin-top:6px">+ Link hinzufuegen</button>';
+    } else {
+        formHtml = '<div class="cw-empty">Dieses Widget hat keine Einstellungen.</div>';
+    }
+    var html = '<div class="cw-modal" id="cw-modal-ed"><div class="cw-modal-inner"><div class="cw-modal-head"><div style="font-weight:700;font-size:16px">' + esc(w.label) + ' bearbeiten</div><button id="cw-ed-cancel" style="background:none;border:none;font-size:22px;cursor:pointer;color:#64748b">&times;</button></div><div class="cw-modal-body">' + formHtml + '<button class="cw-cta" id="cw-ed-save" style="margin-top:14px">Speichern</button></div></div></div>';
+    var div = document.createElement('div'); div.innerHTML = html;
+    document.body.appendChild(div.firstChild);
+    document.getElementById('cw-ed-cancel').onclick = function(){ document.getElementById('cw-modal-ed').remove(); };
+    if(type === 'quick_links'){
+        document.getElementById('cw-ed-add-link').onclick = function(){
+            var c = document.getElementById('cw-ed-links');
+            var d = document.createElement('div'); d.innerHTML = linkRowHtml({});
+            c.appendChild(d.firstChild);
+            bindLinkRowRemovers();
+        };
+        bindLinkRowRemovers();
+    }
+    document.getElementById('cw-ed-save').onclick = async function(){
+        var newConfig = {};
+        if(type === 'my_notes'){
+            newConfig.text = document.getElementById('cw-ed-text').value;
+        } else if(type === 'quick_links'){
+            var links = [];
+            document.querySelectorAll('#cw-ed-links .cw-link-row').forEach(function(row){
+                var label = row.querySelector('.cw-link-label').value.trim();
+                var url = row.querySelector('.cw-link-url').value.trim();
+                if(url) links.push({label: label || url, url: url});
+            });
+            newConfig.links = links;
+        }
+        await API.patch('/me/widgets/' + id, {config: newConfig});
+        document.getElementById('cw-modal-ed').remove();
+        await loadUserWidgets(); refreshDrawer();
+        if(typeof Toast !== 'undefined') Toast.success('Gespeichert');
+    };
+}
+function linkRowHtml(l){
+    return '<div class="cw-link-row"><input class="cw-input cw-link-label" placeholder="Label" value="'+esc((l&&l.label)||'')+'"><input class="cw-input cw-link-url" placeholder="https://..." value="'+esc((l&&l.url)||'')+'"><button class="cw-link-rm" type="button">&times;</button></div>';
+}
+function bindLinkRowRemovers(){
+    document.querySelectorAll('.cw-link-rm').forEach(function(b){
+        b.onclick = function(){ b.parentNode.remove(); };
+    });
+}
+
+// ═══ ATTACH ═══════════════════════════════════
 function attachToPage(){
     var path = location.pathname;
     if(!isDrawerRoute(path)){
@@ -177,35 +410,66 @@ function attachToPage(){
         document.body.removeAttribute('data-cw-pinned');
         return;
     }
-
-    // Pin-Sidebar nur auf /feed (Desktop)
+    // Pin auf /feed
     if(isPinRoute(path)){
         document.body.setAttribute('data-cw-pinned', '1');
         if(!document.getElementById(WRAP_ID)){
             var wrap = document.createElement('aside');
             wrap.id = WRAP_ID; wrap.className = 'cw-on';
-            wrap.innerHTML = renderPanel();
+            wrap.innerHTML = renderPinnedSidebar();
             document.body.appendChild(wrap);
-            bindEvents(wrap);
         }
     } else {
         document.body.removeAttribute('data-cw-pinned');
         var w = document.getElementById(WRAP_ID); if(w) w.remove();
     }
+    // Toggle in den richtigen Container
+    placeToggle();
+}
 
-    // Toggle-Button (immer auf Drawer-Routen)
-    if(!document.getElementById('cw-toggle')){
-        var toggle = document.createElement('button');
-        toggle.id = 'cw-toggle'; toggle.className = 'cw-on';
-        toggle.innerHTML = '&#9881;';
-        toggle.title = 'Widgets';
-        toggle.onclick = openDrawer;
-        document.body.appendChild(toggle);
+function renderPinnedSidebar(){
+    return _community.map(renderCommunityWidget).join('') + (isAdmin() ? '<button class="cw-add-btn" onclick="document.getElementById(\'cw-toggle\').click()">&#43; Widget</button>' : '');
+}
+
+/** Toggle-Button in den richtigen Content-Container haengen (auffaellig) */
+function placeToggle(){
+    // Such den passenden Container — auf /dashboard ist es .wa-ct, sonst .page-content
+    var container;
+    if(location.pathname === '/dashboard'){
+        container = document.querySelector('.wa-ct');
     }
+    if(!container) container = document.querySelector('.page-content') || document.body;
+
+    // Wenn der Toggle bereits drin ist, nichts tun
+    if(document.getElementById(TOGGLE_ID) && container.contains(document.getElementById(TOGGLE_ID))) return;
+
+    // Alten entfernen falls in falschem Container
+    var old = document.getElementById(TOGGLE_ID); if(old) old.remove();
+
+    var btn = document.createElement('button');
+    btn.id = TOGGLE_ID;
+    btn.className = 'cw-pulse';
+    btn.innerHTML = '&#9881;';
+    btn.title = 'Widgets';
+    btn.onclick = openDrawer;
+    // Bei body als Container: position fixed, sonst absolute (relative im Container)
+    if(container === document.body){
+        btn.style.cssText = 'position:fixed;bottom:90px;right:24px;top:auto';
+    }
+    container.appendChild(btn);
+    // Container muss position:relative haben damit absolute funktioniert
+    if(container !== document.body){
+        var pos = window.getComputedStyle(container).position;
+        if(pos === 'static') container.style.position = 'relative';
+    }
+    // Pulse nach 4 Sek deaktivieren (nicht nervig)
+    setTimeout(function(){ btn.classList.remove('cw-pulse'); }, 4000);
 }
 
 function removeAll(){
-    ['cw-wrap','cw-toggle','cw-drawer','cw-backdrop'].forEach(function(id){var e=document.getElementById(id);if(e)e.remove();});
+    [WRAP_ID, TOGGLE_ID, 'cw-drawer', 'cw-backdrop'].forEach(function(id){
+        var e = document.getElementById(id); if(e) e.remove();
+    });
 }
 
 function openDrawer(){
@@ -216,8 +480,8 @@ function openDrawer(){
         bd.onclick = closeDrawer;
         document.body.appendChild(bd); document.body.appendChild(d);
     }
-    d.innerHTML = '<div style="padding:14px"><div class="cw-drawer-head"><div style="font-weight:700;font-size:16px">Widgets</div><button class="cw-drawer-close" onclick="document.getElementById(\'cw-drawer\').classList.remove(\'cw-d-open\');document.getElementById(\'cw-backdrop\').classList.remove(\'cw-d-open\');">&times;</button></div>' + renderPanel() + '</div>';
-    bindEvents(d);
+    d.innerHTML = drawerHtml();
+    bindDrawerEvents(d);
     setTimeout(function(){
         d.classList.add('cw-d-open');
         document.getElementById('cw-backdrop').classList.add('cw-d-open');
@@ -228,59 +492,15 @@ function closeDrawer(){
     if(d) d.classList.remove('cw-d-open'); if(bd) bd.classList.remove('cw-d-open');
 }
 
-function bindEvents(scope){
-    scope.querySelectorAll('.cw-rm').forEach(function(b){
-        b.onclick = async function(){
-            if(!confirm('Widget entfernen?')) return;
-            await API.del('/admin/community/widgets/' + b.dataset.rmId);
-            await loadWidgets(); refresh();
-            if(typeof Toast !== 'undefined') Toast.success('Widget entfernt');
-        };
-    });
-    var addBtn = scope.querySelector('#cw-add-btn');
-    if(addBtn) addBtn.onclick = openCatalog;
-}
-
-async function openCatalog(){
-    await loadCatalog();
-    var existing = _widgets.map(function(w){return w.type;});
-    var html = '<div class="cw-modal" id="cw-modal-cat"><div class="cw-modal-inner"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px"><div style="font-weight:700;font-size:16px">Widget hinzufuegen</div><button onclick="document.getElementById(\'cw-modal-cat\').remove()" style="background:none;border:none;color:inherit;font-size:22px;cursor:pointer">&times;</button></div>';
-    html += _catalog.map(function(c){
-        var disabled = existing.indexOf(c.type) >= 0;
-        return '<div class="cw-cat-item' + (disabled?' cw-disabled':'') + '" data-add-type="' + c.type + '"><div class="cw-cat-icon">' + c.icon + '</div><div style="flex:1"><div style="font-weight:600;font-size:13px">' + esc(c.label) + (disabled?' &#10003;':'') + '</div><div style="font-size:11px;color:#64748b">' + esc(c.desc) + '</div></div></div>';
-    }).join('');
-    html += '</div></div>';
-    var div = document.createElement('div'); div.innerHTML = html;
-    document.body.appendChild(div.firstChild);
-    document.querySelectorAll('[data-add-type]').forEach(function(el){
-        if(el.classList.contains('cw-disabled')) return;
-        el.onclick = async function(){
-            var type = el.dataset.addType;
-            var modal = document.getElementById('cw-modal-cat');
-            if(modal) modal.remove();
-            await API.post('/admin/community/widgets', {widget_type: type});
-            await loadWidgets(); refresh();
-            if(typeof Toast !== 'undefined') Toast.success('Widget hinzugefuegt');
-        };
-    });
-}
-
-async function refresh(){
-    var w = document.getElementById(WRAP_ID);
-    if(w){ w.innerHTML = renderPanel(); bindEvents(w); }
-    var d = document.getElementById('cw-drawer');
-    if(d && d.classList.contains('cw-d-open')) openDrawer();
-}
-
 async function init(){
     if(typeof State === 'undefined' || !State.user) return;
     if(State.user.role === 'superadmin') return;
     injectCSS();
-    await loadWidgets();
+    await Promise.all([loadCommunity(), loadUserWidgets()]);
     attachToPage();
 }
 
-// Polling auf Routen-Wechsel + Webapp-Wechsel
+// Polling fuer Routen-Wechsel + Container-Detection
 var _lastPath = '';
 setInterval(function(){
     if(typeof State === 'undefined' || !State.user) return;
@@ -294,6 +514,9 @@ setInterval(function(){
         } else {
             removeAll();
         }
+    } else if(isDrawerRoute(location.pathname) && !document.getElementById(TOGGLE_ID)){
+        // Container wurde re-rendert — Toggle neu platzieren
+        placeToggle();
     }
-}, 400);
+}, 500);
 })();
