@@ -5,16 +5,16 @@ header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
 header('Pragma: no-cache');
 header('Expires: 0');
 ?><!DOCTYPE html>
-<html lang="de" class="dark">
+<html lang="de">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <meta name="referrer" content="strict-origin-when-cross-origin">
     <meta name="description" content="glulando — Deine KI-Business-Community">
-    <meta name="theme-color" content="#0F172A">
+    <meta name="theme-color" content="#F9FAFB">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="mobile-web-app-capable" content="yes">
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
     <title>glulando — KI Business Navigator</title>
     <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
     <link rel="manifest" href="/manifest.json">
@@ -59,22 +59,15 @@ header('Expires: 0');
     <link rel="stylesheet" href="/assets/css/sidebar-light-unified.css?v=20260502-v002">
     <style>
         *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-        html, body { background: #0F172A; }
-        body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; color: #E2E8F0; min-height: 100vh; min-height: 100dvh; }
+        /* Lite: immer Light-Mode — kein dunkles html/body */
+        html, body { background: #F9FAFB; }
+        body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; color: #111827; min-height: 100vh; min-height: 100dvh; }
         body.light-mode, html.light-mode { background: #F9FAFB; }
         body.light-mode { color: #111827; }
-        /* FIX 04.05.2026: Admin-Light-Mode body+html aufhellen — verhindert
-           dass dunkler html/body-bg rechts neben dem Content-Container durchscheint
-           (schwarzer Streifen auf /admin/home @ Desktop). */
         body.admin-light, html:has(body.admin-light) { background: #f0f2f5 !important; color: #1e293b; }
-        /* Loading-Overlay: ueber allem bis SPA ready.
-           Inline-style auf Element zusaetzlich (siehe body) — doppelt sicher. */
-        #gl-loading-overlay { position: fixed; inset: 0; z-index: 2147483647; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 16px; background: #0F172A; transition: opacity 0.25s ease; }
-        #gl-loading-overlay .spinner { width: 40px; height: 40px; border: 3px solid #1E3A5F; border-top-color: #3B82F6; border-radius: 50%; animation: glspin 0.8s linear infinite; }
-        #gl-loading-overlay p { color: #94A3B8; font-size: 14px; margin: 0; }
-        body.light-mode #gl-loading-overlay { background: #F9FAFB; }
-        body.light-mode #gl-loading-overlay .spinner { border-color: #DBEAFE; border-top-color: #1E40AF; }
-        body.light-mode #gl-loading-overlay p { color: #6B7280; }
+        #gl-loading-overlay { position: fixed; inset: 0; z-index: 2147483647; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 16px; background: #F9FAFB; transition: opacity 0.25s ease; }
+        #gl-loading-overlay .spinner { width: 40px; height: 40px; border: 3px solid #DBEAFE; border-top-color: #1E40AF; border-radius: 50%; animation: glspin 0.8s linear infinite; }
+        #gl-loading-overlay p { color: #6B7280; font-size: 14px; margin: 0; }
         @keyframes glspin { to { transform: rotate(360deg); } }
         .modal-overlay{position:fixed;inset:0;background:rgba(0,0,0,0.5);z-index:1000;display:flex;align-items:center;justify-content:center;padding:16px;}
         .modal{background:var(--bg-card,#fff);border-radius:16px;width:100%;max-width:560px;box-shadow:0 25px 50px rgba(0,0,0,0.25);}
@@ -102,19 +95,18 @@ header('Expires: 0');
         body.sa-active .ba-quick-menu{display:none!important;}
     </style>
     <script>
+    /* Lite: Dark-Mode IMMER deaktivieren — sofort im Head, vor jedem CSS-Render.
+       Verhindert Dark-Mode-Flash bei Push-Notification-Klick oder Fresh-Load. */
     (function(){
-        var pref = localStorage.getItem('gl_dark');
-        if (pref === '0') { document.documentElement.classList.remove('dark'); document.documentElement.classList.add('light-mode'); document.addEventListener('DOMContentLoaded', function(){ document.body.classList.add('light-mode'); }); }
-        else { document.documentElement.classList.add('dark'); document.addEventListener('DOMContentLoaded', function(){ document.body.classList.add('dark'); }); if (pref === null) localStorage.setItem('gl_dark', '1'); }
+        document.documentElement.classList.remove('dark');
+        document.documentElement.classList.add('light-mode');
+        localStorage.setItem('gl_dark', '0');
     })();
     </script>
     <script>
-    // Cache-Reset v12-stale-purge (04.05.2026): erzwingt erneuten Reset bei allen Usern
-    // Grund: Auf Mobile wurde teils noch das alte Admin-Dashboard-Layout angezeigt
-    // (8 Stat-Tiles inkl. Kurse/Webinare/VSLs). Aktueller Code (admin-home.js v4.3)
-    // rendert dieses Layout nicht mehr — also definitiv stale Cache (Browser/SW/CF).
+    // Cache-Reset v13-light-mode-fix (08.05.2026): Force light mode + dark mode kill
     (function(){
-        var CV = 'gl-v12-stale-purge';
+        var CV = 'gl-v13-light-mode-fix';
         if (localStorage.getItem('gl_cache_v') === CV) return;
         localStorage.setItem('gl_cache_v', CV);
         var tasks = [];
@@ -144,20 +136,14 @@ header('Expires: 0');
     })();
     </script>
 </head>
-<body class="dark">
+<body>
     <!-- Loading-Overlay: ueberlagert SPA bis 'gl-ready' Event (boot-final-resolve.js v2.3) -->
     <div id="gl-loading-overlay" aria-hidden="true">
         <div class="spinner"></div>
         <p>glulando wird geladen...</p>
     </div>
-    <!-- #app initial UNSICHTBAR via Inline-Style mit !important.
-         Inline + !important = hoechste CSS-Specifity, kann von KEINER externen
-         CSS-Datei (app.css, member.css etc.) overridden werden.
-         Reveal-Code unten entfernt diese Inline-Styles wenn 'gl-ready' kommt. -->
     <div id="app" style="opacity:0!important;visibility:hidden!important;pointer-events:none!important"></div>
     <script>
-    // Reveal: bei 'gl-ready' (von boot-final-resolve.js v2.3+) ODER Fallback nach 4s.
-    // Entfernt das style-Attribut von #app (Inline-!important) und fadet Overlay aus.
     (function(){
         var revealed = false;
         function reveal(){
