@@ -1,5 +1,6 @@
 /**
- * admin-spaces.js — Community Spaces Verwaltung v1.6
+ * admin-spaces.js — Community Spaces Verwaltung v1.7
+ * v1.7: Paid-Spaces: Danke-Seite-URL (Copy-Button) für Digistore24 Thank-You-URL
  * v1.6: Emoji-Icons grayscale (nicht mehr bunt) in Modal-Auswahl + Liste
  * v1.5: Icon-Form vereinheitlicht (48x48, neutral grau, kein bunter border-left), title-Tooltip beim Hover
  * v1.4: + Digistore24 Produkt-ID (Pflicht bei Bezahlt)
@@ -12,6 +13,8 @@ const COLORS = ['#6366F1','#EC4899','#10B981','#F59E0B','#EF4444','#8B5CF6','#06
 const ACCESS = {free:'Kostenlos',paid:'Bezahlt',credits:'Credits',drip:'Drip-Zugang',invite:'Nur Einladung'};
 const ABADGE = {free:'badge-success',paid:'badge-warning',credits:'badge-info',drip:'badge-neutral',invite:'badge-neutral'};
 const GRAYSCALE = 'filter:grayscale(1);opacity:.8;';
+
+function thanksUrlFor(slug){ return 'https://' + location.host + '/danke/space/' + slug; }
 
 window.PageAdminSpaces = async function(_,el){
     Layout.setTitle('Community Spaces');
@@ -69,10 +72,22 @@ async function loadList(){
 
 function openModal(space){
     const isEdit = !!space;
-    const s = space || {name:'',description:'',teaser_text:'',teaser_benefits:null,icon:'&#x1F4AC;',color:'#6366F1',image_url:null,access_type:'free',price_eur:0,price_interval:'monthly',digistore_product_id:'',credit_cost:0,credit_interval:'once',drip_days:0,sort_order:0,quality_min_chars:0,quality_ai_check:0,quality_admin_approval:0};
+    const s = space || {name:'',description:'',teaser_text:'',teaser_benefits:null,icon:'&#x1F4AC;',color:'#6366F1',image_url:null,access_type:'free',price_eur:0,price_interval:'monthly',digistore_product_id:'',credit_cost:0,credit_interval:'once',drip_days:0,sort_order:0,quality_min_chars:0,quality_ai_check:0,quality_admin_approval:0,slug:''};
     const benefits = (()=>{try{const b=typeof s.teaser_benefits==='string'?JSON.parse(s.teaser_benefits):s.teaser_benefits;return Array.isArray(b)?b.join('\n'):'';}catch{return '';}})();
     let imageUrl = s.image_url || null;
     const isPaid = s.access_type!=='free';
+    const thanksBoxHtml = (isEdit && s.slug)
+        ? `<div class="form-group" style="background:var(--bg-hover,#f8fafc);padding:12px;border-radius:10px;border:1px solid var(--border,#e2e8f0);margin-top:10px">
+            <label class="form-label" style="display:flex;align-items:center;gap:6px;margin-bottom:6px">&#128279; Danke-Seite-URL f\u00FCr Digistore24</label>
+            <div style="display:flex;gap:6px;align-items:stretch">
+                <input class="form-input" id="sp-thanks-url" readonly value="${H.esc(thanksUrlFor(s.slug))}" style="font-size:12px;font-family:ui-monospace,monospace;flex:1">
+                <button type="button" class="btn btn-secondary btn-sm" id="sp-thanks-copy" style="white-space:nowrap">Kopieren</button>
+            </div>
+            <div class="text-sm text-muted" style="margin-top:6px;line-height:1.5">Diese URL bei Digistore24 als <strong>Thank-You-URL</strong> eintragen. Member sehen nach dem Kauf: Bestätigung &middot; Hinweis "Abbuchung durch Digistore24" &middot; Direktlink zum Space.</div>
+        </div>`
+        : `<div class="form-group" style="background:var(--bg-hover,#f8fafc);padding:12px;border-radius:10px;border:1px dashed var(--border,#cbd5e1);margin-top:10px">
+            <div class="text-sm text-muted" style="line-height:1.5">&#128279; <strong>Danke-Seite:</strong> Die URL f\u00FCr Digistore24 wird nach dem Erstellen des Spaces angezeigt.</div>
+        </div>`;
     const overlay = document.createElement('div');
     overlay.className = 'modal-overlay';
     overlay.innerHTML = `<div class="modal" style="max-width:520px;max-height:90vh;overflow-y:auto;">
@@ -93,6 +108,7 @@ function openModal(space){
                 <div class="form-row"><div class="form-group"><label class="form-label">Preis (EUR)</label><input class="form-input" id="sp-price" type="number" step="0.01" value="${s.price_eur}"></div>
                 <div class="form-group"><label class="form-label">Intervall</label><select class="form-input" id="sp-price-int"><option value="monthly" ${s.price_interval==='monthly'?'selected':''}>Monatlich</option><option value="yearly" ${s.price_interval==='yearly'?'selected':''}>J\u00E4hrlich</option><option value="once" ${s.price_interval==='once'?'selected':''}>Einmalig</option></select></div></div>
                 <div class="form-group"><label class="form-label">Digistore24 Produkt-ID <span style="color:var(--danger);">*</span></label><input class="form-input" id="sp-ds24" value="${H.esc(s.digistore_product_id||'')}" placeholder="z.B. 685858" inputmode="numeric"><div class="text-sm text-muted" style="margin-top:2px;">Pflichtfeld f\u00FCr kostenpflichtige Spaces. Erstelle das Produkt in deinem Digistore24-Konto und trage hier die Produkt-ID ein.</div></div>
+                ${thanksBoxHtml}
             </div>
             <div id="sp-credit-opts" class="${s.access_type==='credits'?'':'hidden'}"><div class="form-row"><div class="form-group"><label class="form-label">Credits</label><input class="form-input" id="sp-credits" type="number" value="${s.credit_cost}"></div><div class="form-group"><label class="form-label">Intervall</label><select class="form-input" id="sp-credit-int"><option value="once" ${s.credit_interval==='once'?'selected':''}>Einmalig</option><option value="monthly" ${s.credit_interval==='monthly'?'selected':''}>Monatlich</option></select></div></div></div>
             <div id="sp-drip-opts" class="${s.access_type==='drip'?'':'hidden'}"><div class="form-group"><label class="form-label">Freischaltung nach X Tagen</label><input class="form-input" id="sp-drip" type="number" value="${s.drip_days}" min="0"></div></div>
@@ -123,6 +139,20 @@ function openModal(space){
         try{const res=await fetch(API.base+'/admin/upload/image',{method:'POST',headers:{'Authorization':'Bearer '+State.token},credentials:'include',body:fd});const d=await res.json();if(res.ok&&d.data?.url){imageUrl=d.data.url;overlay.querySelector('#sp-img-preview').innerHTML=`<img src="${H.esc(imageUrl)}" style="width:100%;height:100%;object-fit:cover;">`;Toast.success('OK!');}else Toast.error('Fehler');}catch{Toast.error('Fehler');}e.target.value='';
     });
     overlay.querySelector('#sp-img-remove')?.addEventListener('click',()=>{imageUrl=null;overlay.querySelector('#sp-img-preview').innerHTML='<span class="text-muted" style="font-size:24px;">&#x1F4F7;</span>';});
+
+    // v1.7: Copy-Button für Danke-Seite-URL
+    const copyBtn = overlay.querySelector('#sp-thanks-copy');
+    if(copyBtn) copyBtn.onclick = async () => {
+        const inp = overlay.querySelector('#sp-thanks-url');
+        if(!inp) return;
+        try {
+            await navigator.clipboard.writeText(inp.value);
+            Toast.success('URL kopiert!');
+        } catch {
+            inp.select(); document.execCommand('copy');
+            Toast.success('URL kopiert!');
+        }
+    };
 
     let selIcon=s.icon,selColor=s.color;
     overlay.querySelectorAll('.sp-icon-btn').forEach(b=>b.onclick=()=>{overlay.querySelectorAll('.sp-icon-btn').forEach(x=>x.style.outline='');b.style.outline='2px solid var(--primary)';b.style.borderRadius='8px';selIcon=b.dataset.icon;});
