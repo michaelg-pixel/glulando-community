@@ -1,6 +1,9 @@
 <?php
 /**
- * glulando.de — Space Auto-Post Service v1.1
+ * glulando.de — Space Auto-Post Service v1.2
+ * v1.2 (2026-05-09): + AiComplianceTextRules am Ende des System-Prompts.
+ *      EU KI-VO Art. 50 + UWG: KI-Identitaetsklarstellung,
+ *      Werbekennzeichnung Affiliate-Links, vorsichtige Preisaussagen.
  * v1.1: Bugfixes
  *   - is_archived NULL-robust via COALESCE
  *   - SpaceNotificationService-Hook (Member-Push + Teaser-Upsell)
@@ -221,6 +224,12 @@ class SpaceAutoPostService
         $sys .= "4. Leerzeile\n";
         $sys .= "5. ABSCHLUSS: Frage an die Community auf eigener Zeile\n\n";
         $sys .= "REGELN: Max 700 Zeichen. Max 2 Emojis. Du-Form. Keine Markdown-Sterne. Keine Headlines. Kein Label am Anfang.";
+
+        // v1.2: EU KI-VO Art. 50 + UWG - Pflicht-Regeln am Ende
+        try {
+            $coachName = $persona['coach_name'] ?? '';
+            $sys .= AiComplianceTextRules::block('auto_post', $coachName, true);
+        } catch (\Throwable $e) { error_log("[SpaceAutoPost] ComplianceRules: " . $e->getMessage()); }
 
         try {
             $model  = $this->ai->resolveModel((int)$cfg->webapp_id, 'coaching');
