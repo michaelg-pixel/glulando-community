@@ -1,5 +1,6 @@
 /**
- * glulando — Public Legal Page v1.1
+ * glulando — Public Legal Page v1.2 (08.05.2026)
+ * v1.2: "Zurück zur Startseite"-Back-Link oben entfernt (User-Wunsch).
  * v1.1: In-Page-Footer entfernt (war Duplikat zum globalen legal-footer.js)
  * Route: /legal/:type (kein Login erforderlich)
  * Rendert Impressum, Datenschutz, AGB, Widerrufsbelehrung
@@ -30,9 +31,6 @@ async function PagePublicLegal({ type }, el) {
 
         el.innerHTML = `
         <div style="max-width:800px;margin:0 auto;padding:40px 20px 60px;">
-            <div style="margin-bottom:32px;">
-                <a href="/" data-link style="color:var(--primary,#1E40AF);text-decoration:none;font-size:14px;">← Zurück zur Startseite</a>
-            </div>
             <h1 style="font-size:clamp(24px,4vw,36px);font-weight:800;margin:0 0 8px;">${H.esc(page.title)}</h1>
             <div style="font-size:13px;color:#6B7280;margin-bottom:32px;">
                 Version ${H.esc(page.version || '1.0')} • Zuletzt aktualisiert: ${page.updated_at ? new Date(page.updated_at).toLocaleDateString('de-DE') : '–'}
