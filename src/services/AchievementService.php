@@ -1,7 +1,11 @@
 <?php
 /**
- * glulando.de — AchievementService v1.0
- * Automatische Badge-Vergabe für Member basierend auf Aktionen, Streaks, Level, Punkten.
+ * glulando.de — AchievementService v1.1
+ * v1.1: Bug-Fix: atomares INSERT IGNORE (verhindert doppelte Notifications/Pushes
+ *       bei Race Conditions zwischen Check und Insert). Notification + Push nur
+ *       wenn Achievement WIRKLICH neu vergeben wurde (rowCount > 0).
+ * v1.0: Automatische Badge-Vergabe basierend auf Aktionen, Streaks, Level, Punkten.
+ *
  * Wird vom GamificationService::award() nach jeder Punkte-Vergabe aufgerufen.
  *
  * Bestehende achievement_keys (DB):
@@ -18,35 +22,24 @@ class AchievementService
 {
     private Database $db;
 
-    /** Achievement-Definitionen (key => [title, icon, condition_type, threshold, action_key?]) */
+    /** Achievement-Definitionen (key => [title, icon, type, threshold, action_key?]) */
     private const DEFS = [
-        // Erste Aktionen
-        'first_post'       => ['title' => 'Erster Post',           'icon' => "\u{1F4DD}", 'type' => 'action_count',  'threshold' => 1,  'action' => 'community_post'],
-        'first_comment'    => ['title' => 'Erster Kommentar',       'icon' => "\u{1F4AC}", 'type' => 'action_count',  'threshold' => 1,  'action' => 'community_comment'],
-        'chat_starter'     => ['title' => 'Coach-Talk gestartet',   'icon' => "\u{1F916}", 'type' => 'action_count',  'threshold' => 1,  'action' => 'ai_coach_chat'],
-
-        // Aktivitäts-Meilensteine
+        'first_post'       => ['title' => 'Erster Post',           'icon' => "\u{1F4DD}",        'type' => 'action_count', 'threshold' => 1,  'action' => 'community_post'],
+        'first_comment'    => ['title' => 'Erster Kommentar',       'icon' => "\u{1F4AC}",        'type' => 'action_count', 'threshold' => 1,  'action' => 'community_comment'],
+        'chat_starter'     => ['title' => 'Coach-Talk gestartet',   'icon' => "\u{1F916}",        'type' => 'action_count', 'threshold' => 1,  'action' => 'ai_coach_chat'],
         'commentator'      => ['title' => 'Aktiver Schreiber',      'icon' => "\u{270D}\u{FE0F}", 'type' => 'action_count', 'threshold' => 25, 'action' => 'community_comment'],
-        'social_butterfly' => ['title' => 'Community-Star',         'icon' => "\u{1F98B}", 'type' => 'action_count',  'threshold' => 10, 'action' => 'community_post'],
-        'bookworm'         => ['title' => 'Lerneifer',              'icon' => "\u{1F4DA}", 'type' => 'action_count',  'threshold' => 10, 'action' => 'video_complete'],
-
-        // Streaks
-        'streak_3'         => ['title' => '3-Tage-Streak',          'icon' => "\u{1F525}", 'type' => 'streak',        'threshold' => 3],
-        'streak_7'         => ['title' => 'Wochenkrieger',          'icon' => "\u{1F525}", 'type' => 'streak',        'threshold' => 7],
-        'streak_30'        => ['title' => 'Disziplin-K\u{00F6}nig', 'icon' => "\u{1F451}", 'type' => 'streak',        'threshold' => 30],
-
-        // Level-Aufstieg
-        'level_2'          => ['title' => 'Content Creator',        'icon' => "\u{2B50}",  'type' => 'level',         'threshold' => 2],
-        'level_3'          => ['title' => 'Digitaler Unternehmer',  'icon' => "\u{1F31F}", 'type' => 'level',         'threshold' => 3],
-        'level_4'          => ['title' => 'Online-Profi',           'icon' => "\u{1F3C5}", 'type' => 'level',         'threshold' => 4],
-
-        // Punkte-Meilensteine
-        'points_500'       => ['title' => '500 Punkte',             'icon' => "\u{1F48E}", 'type' => 'points',        'threshold' => 500],
-        'points_1000'      => ['title' => '1.000 Punkte',           'icon' => "\u{1F4B0}", 'type' => 'points',        'threshold' => 1000],
-
-        // Spezial
-        'referral_first'   => ['title' => 'Erste Empfehlung',       'icon' => "\u{1F517}", 'type' => 'action_count',  'threshold' => 1,  'action' => 'member_referral'],
-        'helpful'          => ['title' => 'Hilfreiche Antwort',     'icon' => "\u{2B50}",  'type' => 'action_count',  'threshold' => 1,  'action' => 'helpful_answer'],
+        'social_butterfly' => ['title' => 'Community-Star',         'icon' => "\u{1F98B}",        'type' => 'action_count', 'threshold' => 10, 'action' => 'community_post'],
+        'bookworm'         => ['title' => 'Lerneifer',              'icon' => "\u{1F4DA}",        'type' => 'action_count', 'threshold' => 10, 'action' => 'video_complete'],
+        'streak_3'         => ['title' => '3-Tage-Streak',          'icon' => "\u{1F525}",        'type' => 'streak',       'threshold' => 3],
+        'streak_7'         => ['title' => 'Wochenkrieger',          'icon' => "\u{1F525}",        'type' => 'streak',       'threshold' => 7],
+        'streak_30'        => ['title' => 'Disziplin-K\u{00F6}nig', 'icon' => "\u{1F451}",        'type' => 'streak',       'threshold' => 30],
+        'level_2'          => ['title' => 'Content Creator',        'icon' => "\u{2B50}",         'type' => 'level',        'threshold' => 2],
+        'level_3'          => ['title' => 'Digitaler Unternehmer',  'icon' => "\u{1F31F}",        'type' => 'level',        'threshold' => 3],
+        'level_4'          => ['title' => 'Online-Profi',           'icon' => "\u{1F3C5}",        'type' => 'level',        'threshold' => 4],
+        'points_500'       => ['title' => '500 Punkte',             'icon' => "\u{1F48E}",        'type' => 'points',       'threshold' => 500],
+        'points_1000'      => ['title' => '1.000 Punkte',           'icon' => "\u{1F4B0}",        'type' => 'points',       'threshold' => 1000],
+        'referral_first'   => ['title' => 'Erste Empfehlung',       'icon' => "\u{1F517}",        'type' => 'action_count', 'threshold' => 1,  'action' => 'member_referral'],
+        'helpful'          => ['title' => 'Hilfreiche Antwort',     'icon' => "\u{2B50}",         'type' => 'action_count', 'threshold' => 1,  'action' => 'helpful_answer'],
     ];
 
     public function __construct()
@@ -56,14 +49,14 @@ class AchievementService
 
     /**
      * Prüft alle relevanten Achievements nach einer Punkte-Vergabe.
-     * Vergibt neue Badges + erstellt Notifications.
-     * Gibt Liste der NEU vergebenen Achievements zurück (für Toast/Push).
+     * Vergibt neue Badges atomar (INSERT IGNORE) + erstellt Notifications NUR bei echtem Insert.
+     * Returns: Liste der NEU vergebenen Achievements (für Toast/Push).
      */
     public function checkAfterAward(int $webappId, int $userId, string $actionKey): array
     {
         $newlyUnlocked = [];
 
-        // Bereits vergebene Keys laden
+        // Bereits vergebene Keys laden (für Vor-Filter, spart unnötige Inserts)
         $owned = $this->db->query(
             "SELECT achievement_key FROM member_achievements WHERE user_id = ? AND webapp_id = ?",
             [$userId, $webappId]
@@ -91,8 +84,10 @@ class AchievementService
             }
 
             if ($unlocked) {
-                $this->unlock($webappId, $userId, $key, $def);
-                $newlyUnlocked[] = ['key' => $key, 'title' => $def['title'], 'icon' => $def['icon']];
+                $wasNew = $this->unlock($webappId, $userId, $key, $def);
+                if ($wasNew) {
+                    $newlyUnlocked[] = ['key' => $key, 'title' => $def['title'], 'icon' => $def['icon']];
+                }
             }
         }
 
@@ -100,16 +95,22 @@ class AchievementService
     }
 
     /**
-     * Achievement freischalten + Notification + optional Push
+     * Achievement atomar freischalten (INSERT IGNORE).
+     * Returns true wenn Achievement WIRKLICH neu war (rowCount > 0),
+     * false wenn bereits durch Race Condition vergeben.
      */
-    private function unlock(int $webappId, int $userId, string $key, array $def): void
+    private function unlock(int $webappId, int $userId, string $key, array $def): bool
     {
         try {
-            $this->db->insert(
-                "INSERT INTO member_achievements (user_id, webapp_id, achievement_key, title, icon, notified)
+            // Atomarer Insert — UNIQUE-Constraint uq_ach (user_id, webapp_id, achievement_key)
+            $affected = $this->db->execute(
+                "INSERT IGNORE INTO member_achievements (user_id, webapp_id, achievement_key, title, icon, notified)
                  VALUES (?, ?, ?, ?, ?, 0)",
                 [$userId, $webappId, $key, $def['title'], $def['icon']]
             );
+
+            // Race Condition: anderer Request war schneller — keine Doppel-Notification
+            if ($affected === 0) return false;
 
             // In-App Notification
             $this->db->insert(
@@ -136,8 +137,11 @@ class AchievementService
                     error_log("Achievement Push Error: " . $e->getMessage());
                 }
             }
+
+            return true;
         } catch (\Throwable $e) {
             error_log("AchievementService::unlock [{$key}] Error: " . $e->getMessage());
+            return false;
         }
     }
 
