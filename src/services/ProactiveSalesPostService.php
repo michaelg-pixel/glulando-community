@@ -1,6 +1,9 @@
 <?php
 /**
- * glulando.de — Proactive Sales Post Service v1.4
+ * glulando.de — Proactive Sales Post Service v1.5
+ * v1.5 (2026-05-09): + AiComplianceTextRules am Ende des System-Prompts.
+ *      EU KI-VO Art. 50 + UWG: KI-Identitaetsklarstellung,
+ *      Werbekennzeichnung, vorsichtige Preisaussagen.
  * v1.4: + AiSellingComplianceGuard (EU AI Act Art. 5/50). Service liefert
  *       jetzt nur noch fuer Tenants mit explizitem Opt-in
  *       (recommend_products=1) Posts. Defaults wurden DB-seitig auf 0
@@ -182,6 +185,7 @@ class ProactiveSalesPostService
                 : "https://{$sub}.glulando.de/courses/{$courseId}");
 
         $style = $wa->comment_style ?? 'motivierend, kompetent, nahbar';
+        $coachName = trim(($admin->first_name ?? '') ?: ($admin->name ?? ''));
 
         $sys = "Du bist Coach in der Community \"{$wa->name}\". Stil: {$style}\n\n"
             . "AUFGABE: Schreibe einen eigenstaendigen Community-Post (KEIN Kommentar!).\n"
@@ -201,6 +205,11 @@ class ProactiveSalesPostService
             . "4. LEERZEILE (\\n\\n).\n"
             . "5. CTA mit Checkout-Link auf eigener Zeile.\n"
             . "Kein Block-Text. Lieber kurze Saetze und Atempausen.";
+
+        // v1.5: EU KI-VO Art. 50 + UWG - Pflicht-Regeln am Ende
+        try {
+            $sys .= AiComplianceTextRules::block('auto_post', $coachName, true);
+        } catch (\Throwable $e) { error_log("[ProactiveSalesPost] ComplianceRules: " . $e->getMessage()); }
 
         try {
             $result = $this->ai->chat($sys,
