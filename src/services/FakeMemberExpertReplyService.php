@@ -1,26 +1,21 @@
 <?php
 /**
- * glulando.de — FakeMemberExpertReplyService v3.10 (LITE Phase 3.5)
- * v3.10 (2026-05-06): + commentTargetsNonFakeUser() — KI-Experten antworten NICHT
- *       mehr auf Member-Kommentare die einen @-Mention an einen Nicht-KI-User
- *       enthalten (z.B. @MichaelGluska, @Coach, @Admin). Verhindert Cross-Talk
- *       wo Lisa Keller auf eine Frage antwortet die explizit an Michael Gluska
- *       gerichtet war. @-Mention an einen KI-Experten -> der MentionService
- *       (FakeMemberMentionService) uebernimmt korrekt.
- * v3.9 (2026-05-06): KI-Experten reagieren NUR noch auf Member-Posts/-Kommentare.
- *       userAllowedSql() ohne Admin-OR (war v3.7 fuer Tests). Posts-Query
- *       zusaetzlich p.is_ai_generated = 0 — verhindert Reply auf KI-Posts
- *       die unter Admin-Account laufen (z.B. autopostete Coach-Posts).
- *       Konsequenz: KI antwortet nicht mehr auf Admin/SuperAdmin-Posts und
- *       nicht mehr auf is_ai_generated=1-Posts. Genau wie im Lite-Plan vorgesehen.
- * v3.8: + ContextualAffiliateRecommender-Hook nach dem Comment-Insert.
- * v3.7: Admin-in-eigener-Community wie Member behandelt.
- * v3.6: Text-Abbruch-Fix — max_tokens 1500->2500, 3-5 Schritte.
- * v3.5: Coach-Eskalation bei wid=1 + platform_meta.
- * v3.4: Ton-Schalter community_ai_config.expert_tone.
- * v3.3: Pre-Check gegen Doppel-Kommentare + Sales-Kontext-Guard.
- * v3.2: Universeller Tonfall-Override.
- * v3.1: Anti-Halluzination via QueryIntentClassifier + RagEnforcer.
+ * glulando.de — FakeMemberExpertReplyService v3.11 (LITE Phase 3.5)
+ * v3.11 (2026-05-08): + OfferContextHelper im Experten-Prompt, shouldAllowReply
+ *      mit webappId (Lite-Tenants antworten immer). Anti-Hallu-Regel angepasst:
+ *      KI darf aus ANGEBOTSLISTE empfehlen mit Preis und Link.
+ *      Ziel: KI-Coach + KI-Experten beantworten Preisfragen selbst, Real-Coach
+ *      muss nicht mehr manuell eingreifen.
+ * v3.10: commentTargetsNonFakeUser - skip wenn @-Mention an Nicht-KI-User
+ * v3.9: KI-Experten reagieren NUR noch auf Member-Posts/-Kommentare
+ * v3.8: + ContextualAffiliateRecommender-Hook nach Comment-Insert
+ * v3.7: Admin-in-eigener-Community wie Member behandelt
+ * v3.6: Text-Abbruch-Fix - max_tokens 2500
+ * v3.5: Coach-Eskalation bei wid=1
+ * v3.4: Ton-Schalter community_ai_config.expert_tone
+ * v3.3: Pre-Check gegen Doppel-Kommentare + Sales-Kontext-Guard
+ * v3.2: Universeller Tonfall-Override
+ * v3.1: Anti-Halluzination via QueryIntentClassifier + RagEnforcer
  */
 namespace Glulando\Services;
 
@@ -82,17 +77,6 @@ class FakeMemberExpertReplyService
         $this->db->insert("INSERT INTO credit_transactions (webapp_id, amount, type, description, created_at) VALUES (?, ?, 'debit', ?, NOW())", [$wid, -$amount, $desc]);
     }
 
-    /**
-     * v3.10: Prueft ob ein Comment-Inhalt einen @-Mention enthaelt der NICHT
-     * zu einem aktiven KI-Experten passt. Wenn ja: KI-Experten-Auto-Reply skippen
-     * (der Mention zielt auf Admin/Coach/anderen Member — die angesprochene Person
-     * antwortet selbst, oder der separate FakeMemberMentionService uebernimmt
-     * wenn ein KI-Experte gemeint war).
-     *
-     * @param string $content   Comment-Inhalt
-     * @param array  $agents    Aktive KI-Agenten (mit display_name)
-     * @return bool true wenn Mention vorhanden und KEIN Match auf KI-Experte
-     */
     private function commentTargetsNonFakeUser(string $content, array $agents): bool
     {
         if (!str_contains($content, '@')) return false;
@@ -100,7 +84,6 @@ class FakeMemberExpertReplyService
             return false;
         }
 
-        // Index der KI-Experten-Namen (full, first, joined)
         $byFull = []; $byFirst = []; $byJoined = [];
         foreach ($agents as $a) {
             $full = mb_strtolower($a->display_name ?? '');
@@ -118,13 +101,11 @@ class FakeMemberExpertReplyService
             if ($key === '') continue;
             $hasMention = true;
             $keyJoined = str_replace(' ', '', $key);
-            // Match auf KI-Experte? -> MentionService uebernimmt, wir muessen nicht skippen
             if (isset($byFull[$key]) || isset($byJoined[$keyJoined]) || isset($byFirst[$key])) {
                 return false;
             }
         }
 
-        // Mention vorhanden, aber kein KI-Experte gemeint -> skip
         return $hasMention;
     }
 
@@ -132,14 +113,14 @@ class FakeMemberExpertReplyService
     {
         $cfg = $this->db->queryOne("SELECT expert_replies_max_per_day, expert_reply_credit_cost, expert_replies_max_per_member_day FROM community_ai_config WHERE webapp_id = ?", [$wid]);
         $maxPerDay = (int)($cfg->expert_replies_max_per_day ?? 10);
-        $creditCost = (int)($cfg->expert_reply_credit_cost ?? 1);
+        $creditCost = (int)($cfg->expert_reply_credit_cost ?? 0); // v3.11: Default 0 (Lite = kein Credit)
         $maxPerMemberDay = (int)($cfg->expert_replies_max_per_member_day ?? 3);
 
         $todayCount = $this->db->queryOne("SELECT COUNT(*) as cnt FROM fake_member_activities WHERE webapp_id = ? AND activity_type IN ('comment','expert_analysis','strategy') AND fake_member_id IN (SELECT id FROM fake_community_members WHERE webapp_id = ? AND specialty IS NOT NULL) AND DATE(created_at) = CURDATE()", [$wid, $wid]);
         if ((int)($todayCount->cnt ?? 0) >= $maxPerDay) return 0;
         $remaining = $maxPerDay - (int)($todayCount->cnt ?? 0);
 
-        if ($creditCost > 0 && $this->getBalance($wid) < $creditCost) { error_log("[ExpertAgent] wid={$wid} \u{2014} nicht genug Credits"); return 0; }
+        if ($creditCost > 0 && $this->getBalance($wid) < $creditCost) { error_log("[ExpertAgent] wid={$wid} - nicht genug Credits"); return 0; }
 
         $agents = $this->db->query("SELECT id, display_name, avatar_url, bio, interests, persona_type, writing_style, specialty, expertise_prompt, trigger_keywords, can_analyze, can_strategize, agent_role, max_response_chars, last_activity_at, country, language FROM fake_community_members WHERE webapp_id = ? AND is_active = 1 AND specialty IS NOT NULL", [$wid]);
         if (empty($agents)) return 0;
@@ -153,7 +134,7 @@ class FakeMemberExpertReplyService
              FROM comments c JOIN users u ON u.id = c.user_id JOIN posts p ON p.id = c.post_id
              WHERE p.webapp_id = ? AND c.created_at >= DATE_SUB(NOW(), INTERVAL 12 HOUR) AND c.created_at <= DATE_SUB(NOW(), INTERVAL 3 MINUTE)
                AND c.fake_member_id IS NULL AND c.is_ai_reply = 0 AND {$userSql}
-               AND (c.content LIKE '%?%' OR c.content REGEXP '(hilfe|tipp|empfehl|wie |welche |was |kennt|strategy|strategi|analy|check|schau|bewert|meinung|feedback|help|how|what|which|review|suggest|recommend|advise|longtail|keyword)')
+               AND (c.content LIKE '%?%' OR c.content REGEXP '(hilfe|tipp|empfehl|wie |welche |was |kennt|strategy|strategi|analy|check|schau|bewert|meinung|feedback|preis|kostet|kosten|help|how|what|which|review|suggest|recommend|advise|longtail|keyword|price)')
              ORDER BY c.created_at DESC LIMIT 10", [$wid]
         );
 
@@ -187,8 +168,6 @@ class FakeMemberExpertReplyService
             $isPost = ((int)($q->id ?? 0) === 0);
             $targetId = $isPost ? null : (int)$q->id;
 
-            // v3.10: Skip wenn Comment einen @-Mention an Nicht-KI-Experte hat
-            // (z.B. @MichaelGluska, @Coach) — der angesprochene antwortet selbst.
             if (!$isPost && $this->commentTargetsNonFakeUser((string)$q->content, $agents)) {
                 error_log("[ExpertAgent] skip comment={$q->id}: @-mention targets non-fake user");
                 continue;
@@ -213,6 +192,7 @@ class FakeMemberExpertReplyService
             $intent  = $classifier->classify($wid, $q->content);
             $context = $enforcer->buildEnforcedContext($wid, $q->content, $intent['intent']);
 
+            // v3.11: Eskalation nur fuer Glulando-Plattform (wid=1).
             if (in_array($wid, self::ESCALATE_WEBAPP_IDS, true)
                 && ($intent['intent'] ?? '') === 'platform_meta') {
                 try {
@@ -230,7 +210,8 @@ class FakeMemberExpertReplyService
             $agent = $this->findBestAgent($q->content, (int)$q->post_id, $agents, (int)($q->asker_fm_id ?? 0));
             if (!$agent) { if ($isPost) $this->db->execute("UPDATE posts SET ai_commented = 0 WHERE id = ?", [$q->post_id]); continue; }
 
-            $allow = $enforcer->shouldAllowReply($intent['intent'], $context['confidence']);
+            // v3.11: webappId an shouldAllowReply -> Lite-Tenants antworten immer
+            $allow = $enforcer->shouldAllowReply($intent['intent'], $context['confidence'], $wid);
             $enforcer->logDecision($wid, $q->content, $context, $allow);
 
             if (!$allow['allow']) {
@@ -311,6 +292,9 @@ class FakeMemberExpertReplyService
         return '';
     }
 
+    /**
+     * v3.11: + OfferContextHelper (Preise + Links), lockere Anti-Hallu-Regel.
+     */
     private function generateExpertResponse(int $wid, object $agent, object $question, ?array $enforcedContext = null): ?string
     {
         $maxChars = max(2000, (int)($agent->max_response_chars ?: 2500));
@@ -323,21 +307,30 @@ class FakeMemberExpertReplyService
                 . "\n\nSTRUKTUR:\n- Kurzer Einstieg (1 Satz, optional mit @{$askerFirst})"
                 . "\n- 3-5 nummerierte Schritte, pro Schritt MAX 120 Woerter."
                 . "\n- Kurzer Abschluss-Satz."
-                . "\n\nWICHTIG \u{2014} FORMATIERUNG (Frontend rendert KEIN Markdown):"
+                . "\n\nWICHTIG - FORMATIERUNG (Frontend rendert KEIN Markdown):"
                 . "\n- KEIN **bold**, KEIN __underline__, KEIN ## Header, KEIN * Listen-Bullet."
                 . "\n- Schritte so: '1. Titel: Beschreibung...' (mit Punkt und Leerzeichen)"
                 . "\n- Absaetze durch Leerzeilen trennen."
                 . "\n\nREGELN:\n- MAX {$maxChars} Zeichen."
                 . "\n- ZWINGEND: Antwort MUSS vollstaendig abgeschlossen sein."
                 . "\n- Wenn Platz knapp wird: Schritte zusammenfassen statt neue starten."
-                . "\n- Du-Form, konkrete Zahlen, Tools, Aktionen.\n- KEINE Floskeln, keine Signatur.";
+                . "\n- Du-Form, konkrete Zahlen, Tools, Aktionen."
+                . "\n- KEINE Floskeln, keine Signatur."
+                . "\n- Bei Preisfragen: nutze die ANGEBOTSLISTE unten und nenne EXAKTEN Preis + Link."
+                . "\n- Bei Empfehlungs-Fragen: pick das passende Angebot aus der Liste."
+                . "\n- Erfinde NIE Produkte oder Preise die NICHT in der Liste stehen.";
         } else {
-            $sys .= "\n\nMODE: COMPACT EXPERT ANSWER. 3-5 numbered steps, max 120 words each. Must be COMPLETE. Plain text, NO markdown. Max {$maxChars} chars.";
+            $sys .= "\n\nMODE: COMPACT EXPERT ANSWER. 3-5 numbered steps, max 120 words each. Must be COMPLETE. Plain text, NO markdown. Max {$maxChars} chars."
+                . "\nFor price questions: use the OFFER LIST below and give exact price + link."
+                . "\nDo NOT invent products or prices.";
         }
 
         if (!empty($enforcedContext['context_block'])) {
             $sys .= "\n\n" . $enforcedContext['context_block'];
         }
+
+        // v3.11: OfferContextHelper - alle Angebote mit Preis + Link
+        try { $sys .= OfferContextHelper::getOfferBlock($wid); } catch (\Throwable $e) {}
 
         $skipRecommender = false;
         if (!empty($enforcedContext['intent']) && $enforcedContext['intent'] === 'platform_meta') $skipRecommender = true;
@@ -380,7 +373,7 @@ class FakeMemberExpertReplyService
         $base = !empty($agent->expertise_prompt)
             ? $agent->expertise_prompt
             : ($isDE
-                ? "Du bist {$agent->display_name}, Experte f\u{00fc}r {$specLabel}."
+                ? "Du bist {$agent->display_name}, Experte fuer {$specLabel}."
                 : "You are {$agent->display_name}, expert in {$spec}.");
         $roleLabel = match($agent->agent_role) {
             'support_agent' => $isDE ? 'KI-Assistent' : 'AI Assistant',
@@ -410,16 +403,16 @@ class FakeMemberExpertReplyService
 
         switch ($tone) {
             case 'professional':
-                return "\n\n## TONFALL \u{2014} PROFESSIONELL:"
+                return "\n\n## TONFALL - PROFESSIONELL:"
                     . "\n- Sachlich, neutral, kompetent. Wie ein erfahrener Berater."
-                    . "\n- Klare Struktur, pr\u{00e4}zise Formulierungen." . $forbidden;
+                    . "\n- Klare Struktur, praezise Formulierungen." . $forbidden;
             case 'direct':
-                return "\n\n## TONFALL \u{2014} DIREKT:"
+                return "\n\n## TONFALL - DIREKT:"
                     . "\n- Auf den Punkt, ergebnisfokussiert. Konkrete Empfehlungen."
-                    . "\n- Freundlich aber bestimmt. Direkt heisst NICHT unh\u{00f6}flich." . $forbidden;
+                    . "\n- Freundlich aber bestimmt. Direkt heisst NICHT unhoeflich." . $forbidden;
             case 'friendly':
             default:
-                return "\n\n## TONFALL \u{2014} FREUNDLICH:"
+                return "\n\n## TONFALL - FREUNDLICH:"
                     . "\n- Freundlich, respektvoll, hilfsbereit. Wie ein Kollege."
                     . "\n- Nimm jede Frage ernst. Du bist Teil der Community, kein Guru." . $forbidden;
         }
@@ -429,17 +422,17 @@ class FakeMemberExpertReplyService
     {
         switch ($tone) {
             case 'professional':
-                return "\n\n## TONE \u{2014} PROFESSIONAL: Objective, competent. No insults.";
+                return "\n\n## TONE - PROFESSIONAL: Objective, competent. No insults.";
             case 'direct':
-                return "\n\n## TONE \u{2014} DIRECT: To the point, results-focused. No insults.";
+                return "\n\n## TONE - DIRECT: To the point, results-focused. No insults.";
             case 'friendly':
             default:
-                return "\n\n## TONE \u{2014} FRIENDLY: Friendly, respectful, helpful. No insults.";
+                return "\n\n## TONE - FRIENDLY: Friendly, respectful, helpful. No insults.";
         }
     }
 
     private static function specialtyLabelDE(string $s): string { return match($s) { 'seo'=>'SEO','copywriting'=>'Copywriting','ads'=>'Bezahlte Werbung','analytics'=>'Datenanalyse','finance'=>'Finanzen','mindset'=>'Mindset','tech'=>'Technik & KI','design'=>'Design & Branding','sales'=>'Vertrieb','strategy'=>'Business-Strategie','content'=>'Content & Social Media','email'=>'E-Mail-Marketing',default=>$s }; }
-    private function isAnalysisRequest(string $t): bool { return (bool)preg_match('/(analy|check|bewert|schau.*an|pr\u{00fc}f|audit|review|evaluate)/i', $t); }
+    private function isAnalysisRequest(string $t): bool { return (bool)preg_match('/(analy|check|bewert|schau.*an|pruef|audit|review|evaluate)/i', $t); }
     private function isStrategyRequest(string $t): bool { return (bool)preg_match('/(strategi|plan|roadmap|schritt|vorgehen|action plan|aktionsplan)/i', $t); }
     private static function enforceCharLimit(string $text, int $max = 2500): string { $text = trim($text, "\"'\xE2\x80\x9C\xE2\x80\x9D"); if (mb_strlen($text) <= $max) return $text; $cut = mb_substr($text, 0, $max); $lastDot = max((int)mb_strrpos($cut, '.'), (int)mb_strrpos($cut, '!'), (int)mb_strrpos($cut, '?')); return $lastDot > 40 ? mb_substr($cut, 0, $lastDot + 1) : $cut; }
     private function getAdminId(int $wid): ?int { $a = $this->db->queryOne("SELECT u.id FROM users u JOIN webapps w ON w.tenant_id = u.tenant_id WHERE w.id = ? AND u.role IN ('admin','superadmin') LIMIT 1", [$wid]); if ($a) return (int)$a->id; $t = $this->db->queryOne("SELECT t.owner_user_id FROM tenants t JOIN webapps w ON w.tenant_id = t.id WHERE w.id = ?", [$wid]); return $t ? (int)$t->owner_user_id : null; }
