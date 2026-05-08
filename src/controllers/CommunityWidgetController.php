@@ -1,9 +1,10 @@
 <?php
 /**
- * CommunityWidgetController v1.2
+ * CommunityWidgetController v1.3
+ * v1.3: Umlaute (\u{XXXX}-Syntax) + about_admin via Widget-Config editierbar
+ *       (Name, Bio, Avatar, Social-Links als Override - sonst Defaults aus users-Tabelle)
  * v1.2: Fix wOnlineNow - DISTINCT entfernt + last_login_at in SELECT (MySQL ONLY_FULL_GROUP_BY)
  * v1.1: + ?webapp_id=X Query-Param-Override fuer Member (cross-community auf /dashboard)
- *       Validierung: User muss Mitglied dieser Webapp sein
  * v1.0: Widgets fuer rechte Sidebar im Feed.
  */
 namespace Glulando\Controllers;
@@ -16,21 +17,24 @@ class CommunityWidgetController
     private Database $db;
 
     /** Widget-Katalog (single source of truth) */
-    private const CATALOG = [
-        'about_admin'    => ['label' => 'Ueber den Coach',    'icon' => "\xF0\x9F\xA7\x91", 'desc' => 'Foto, Bio, Social-Links'],
-        'leaderboard'    => ['label' => 'Top 5 des Monats',   'icon' => "\xF0\x9F\x8F\x86", 'desc' => 'Punkte-Ranking'],
-        'my_points'      => ['label' => 'Meine Punkte',       'icon' => "\xE2\xAD\x90",     'desc' => 'Eigener Stand + Level'],
-        'online_now'     => ['label' => 'Online jetzt',       'icon' => "\xF0\x9F\x91\xA5", 'desc' => 'Aktive Member'],
-        'recommendation' => ['label' => 'Empfehlung des Tages','icon' => "\xF0\x9F\x92\xB0", 'desc' => 'Affiliate-Produkt'],
-        'next_events'    => ['label' => 'Naechste Events',    'icon' => "\xF0\x9F\x93\x85", 'desc' => 'Kommende Termine'],
-    ];
+    private static function catalog(): array
+    {
+        return [
+            'about_admin'    => ['label' => "\u{00DC}ber den Coach",     'icon' => "\u{1F9D1}", 'desc' => 'Foto, Bio, Social-Links'],
+            'leaderboard'    => ['label' => 'Top 5 des Monats',           'icon' => "\u{1F3C6}", 'desc' => 'Punkte-Ranking'],
+            'my_points'      => ['label' => 'Meine Punkte',               'icon' => "\u{2B50}",  'desc' => 'Eigener Stand + Level'],
+            'online_now'     => ['label' => 'Online jetzt',               'icon' => "\u{1F465}", 'desc' => 'Aktive Member'],
+            'recommendation' => ['label' => 'Empfehlung des Tages',       'icon' => "\u{1F4B0}", 'desc' => 'Affiliate-Produkt'],
+            'next_events'    => ['label' => "N\u{00E4}chste Events",      'icon' => "\u{1F4C5}", 'desc' => 'Kommende Termine'],
+        ];
+    }
 
     public function __construct() { $this->db = Database::getInstance(); }
 
     public function catalog(array $params): void
     {
         $items = [];
-        foreach (self::CATALOG as $type => $info) {
+        foreach (self::catalog() as $type => $info) {
             $items[] = ['type' => $type] + $info;
         }
         Response::success(['catalog' => $items]);
@@ -43,9 +47,10 @@ class CommunityWidgetController
             "SELECT id, widget_type, config, position, is_active, visibility FROM community_widgets WHERE webapp_id = ? ORDER BY position ASC, id ASC",
             [$webapp->id]
         );
+        $catalog = self::catalog();
         foreach ($rows as &$r) {
             $r->config = $r->config ? json_decode($r->config, true) : new \stdClass();
-            $r->meta = self::CATALOG[$r->widget_type] ?? ['label' => $r->widget_type, 'icon' => '?', 'desc' => ''];
+            $r->meta = $catalog[$r->widget_type] ?? ['label' => $r->widget_type, 'icon' => '?', 'desc' => ''];
         }
         Response::success(['widgets' => $rows]);
     }
@@ -55,7 +60,7 @@ class CommunityWidgetController
         [, $webapp] = $this->auth(false);
         $d = $this->json();
         $type = $d['widget_type'] ?? '';
-        if (!isset(self::CATALOG[$type])) { Response::error('Unbekannter Widget-Typ.', 422); return; }
+        if (!isset(self::catalog()[$type])) { Response::error('Unbekannter Widget-Typ.', 422); return; }
         $exists = $this->db->queryOne("SELECT id FROM community_widgets WHERE webapp_id = ? AND widget_type = ?", [$webapp->id, $type]);
         if ($exists) { Response::error('Widget bereits vorhanden.', 409); return; }
         $maxPos = $this->db->queryOne("SELECT MAX(position) as p FROM community_widgets WHERE webapp_id = ?", [$webapp->id]);
@@ -64,7 +69,7 @@ class CommunityWidgetController
             "INSERT INTO community_widgets (webapp_id, widget_type, config, position, is_active, visibility) VALUES (?, ?, ?, ?, 1, ?)",
             [$webapp->id, $type, isset($d['config']) ? json_encode($d['config']) : null, $pos, $d['visibility'] ?? 'all']
         );
-        Response::success(['id' => $id], 'Widget hinzugefuegt.', 201);
+        Response::success(['id' => $id], "Widget hinzugef\u{00FC}gt.", 201);
     }
 
     public function adminUpdate(array $params): void
@@ -78,8 +83,8 @@ class CommunityWidgetController
         if (array_key_exists('is_active', $d))  { $fields[] = 'is_active = ?';  $vals[] = (int)$d['is_active']; }
         if (array_key_exists('position', $d))   { $fields[] = 'position = ?';   $vals[] = (int)$d['position']; }
         if (array_key_exists('visibility', $d)) { $fields[] = 'visibility = ?'; $vals[] = $d['visibility']; }
-        if (array_key_exists('config', $d))     { $fields[] = 'config = ?';     $vals[] = json_encode($d['config']); }
-        if (empty($fields)) { Response::error('Keine Aenderungen.', 422); return; }
+        if (array_key_exists('config', $d))     { $fields[] = 'config = ?';     $vals[] = $d['config'] ? json_encode($d['config']) : null; }
+        if (empty($fields)) { Response::error("Keine \u{00C4}nderungen.", 422); return; }
         $vals[] = $id;
         $this->db->execute("UPDATE community_widgets SET " . implode(', ', $fields) . " WHERE id = ?", $vals);
         Response::success(null, 'Widget aktualisiert.');
@@ -100,12 +105,14 @@ class CommunityWidgetController
             "SELECT id, widget_type, config, position FROM community_widgets WHERE webapp_id = ? AND is_active = 1 ORDER BY position ASC, id ASC",
             [$webapp->id]
         );
+        $catalog = self::catalog();
         $out = [];
         foreach ($rows as $r) {
             $cfg = $r->config ? json_decode($r->config, true) : [];
+            if (!is_array($cfg)) $cfg = [];
             $data = $this->renderWidget($r->widget_type, $webapp->id, (int)$user->sub, $cfg);
             if ($data === null) continue;
-            $meta = self::CATALOG[$r->widget_type] ?? null;
+            $meta = $catalog[$r->widget_type] ?? null;
             $out[] = [
                 'id' => $r->id,
                 'type' => $r->widget_type,
@@ -120,25 +127,40 @@ class CommunityWidgetController
     private function renderWidget(string $type, int $wid, int $uid, array $cfg): ?array
     {
         switch ($type) {
-            case 'about_admin':    return $this->wAboutAdmin($wid);
+            case 'about_admin':    return $this->wAboutAdmin($wid, $cfg);
             case 'leaderboard':    return $this->wLeaderboard($wid, (int)($cfg['limit'] ?? 5));
             case 'my_points':      return $this->wMyPoints($wid, $uid);
             case 'online_now':     return $this->wOnlineNow($wid, (int)($cfg['limit'] ?? 8));
-            case 'recommendation': return $this->wRecommendation($wid);
+            case 'recommendation': return $this->wRecommendation($wid, $cfg);
             case 'next_events':    return ['events' => []];
         }
         return null;
     }
 
-    private function wAboutAdmin(int $wid): array
+    /**
+     * About-Admin Widget mit Config-Override.
+     * Config-Felder: name, bio, avatar, instagram, youtube, website
+     * Defaults stammen aus der users-Tabelle (Admin-User der Webapp).
+     */
+    private function wAboutAdmin(int $wid, array $cfg): array
     {
         $admin = $this->db->queryOne(
             "SELECT u.id, u.first_name, u.last_name, u.name, u.avatar_url, u.bio FROM users u JOIN webapps w ON w.tenant_id = u.tenant_id WHERE w.id = ? AND u.role = 'admin' ORDER BY u.id ASC LIMIT 1",
             [$wid]
         );
-        if (!$admin) return ['name' => 'Coach', 'avatar' => null, 'bio' => null];
-        $name = trim(($admin->first_name ?? '') . ' ' . ($admin->last_name ?? '')) ?: ($admin->name ?? 'Coach');
-        return ['name' => $name, 'avatar' => $admin->avatar_url, 'bio' => $admin->bio, 'user_id' => (int)$admin->id];
+        $defaultName = $admin ? (trim(($admin->first_name ?? '') . ' ' . ($admin->last_name ?? '')) ?: ($admin->name ?? 'Coach')) : 'Coach';
+        $name   = !empty($cfg['name'])   ? (string)$cfg['name']   : $defaultName;
+        $avatar = !empty($cfg['avatar']) ? (string)$cfg['avatar'] : ($admin->avatar_url ?? null);
+        $bio    = array_key_exists('bio', $cfg) ? (string)$cfg['bio'] : ($admin->bio ?? null);
+        return [
+            'name'      => $name,
+            'avatar'    => $avatar,
+            'bio'       => $bio,
+            'instagram' => !empty($cfg['instagram']) ? (string)$cfg['instagram'] : null,
+            'youtube'   => !empty($cfg['youtube'])   ? (string)$cfg['youtube']   : null,
+            'website'   => !empty($cfg['website'])   ? (string)$cfg['website']   : null,
+            'user_id'   => $admin ? (int)$admin->id : 0,
+        ];
     }
 
     private function wLeaderboard(int $wid, int $limit): array
@@ -165,7 +187,6 @@ class CommunityWidgetController
     {
         $limit = max(3, min(20, $limit));
         $threshold = time() - 300;
-        // u.id ist UNIQUE → DISTINCT ist unnoetig. last_login_at in SELECT damit ORDER BY mit ONLY_FULL_GROUP_BY laeuft
         $rows = $this->db->query(
             "SELECT u.id, u.first_name, u.name, u.avatar_url, u.last_login_at
              FROM users u
@@ -184,12 +205,20 @@ class CommunityWidgetController
         return ['online' => $list, 'total' => (int)($count->c ?? count($list))];
     }
 
-    private function wRecommendation(int $wid): ?array
+    private function wRecommendation(int $wid, array $cfg): ?array
     {
-        $p = $this->db->queryOne(
-            "SELECT id, name, description, image_url, price_eur, currency, COALESCE(affiliate_promo_url, purchase_url) as url FROM product_catalog WHERE webapp_id = ? AND active = 1 AND (category = 'affiliate' OR source = 'digistore24') ORDER BY (featured_until IS NULL OR featured_until > NOW()) DESC, RAND() LIMIT 1",
-            [$wid]
-        );
+        // Optional: konkretes Produkt pinnen via cfg.product_id
+        if (!empty($cfg['product_id'])) {
+            $p = $this->db->queryOne(
+                "SELECT id, name, description, image_url, price_eur, currency, COALESCE(affiliate_promo_url, purchase_url) as url FROM product_catalog WHERE webapp_id = ? AND id = ? AND active = 1 LIMIT 1",
+                [$wid, (int)$cfg['product_id']]
+            );
+        } else {
+            $p = $this->db->queryOne(
+                "SELECT id, name, description, image_url, price_eur, currency, COALESCE(affiliate_promo_url, purchase_url) as url FROM product_catalog WHERE webapp_id = ? AND active = 1 AND (category = 'affiliate' OR source = 'digistore24') ORDER BY (featured_until IS NULL OR featured_until > NOW()) DESC, RAND() LIMIT 1",
+                [$wid]
+            );
+        }
         if (!$p) return null;
         return ['id' => (int)$p->id, 'name' => $p->name, 'description' => $p->description, 'image' => $p->image_url, 'price' => (float)$p->price_eur, 'currency' => $p->currency ?: 'eur', 'url' => $p->url];
     }
@@ -204,7 +233,6 @@ class CommunityWidgetController
         if (!$user) { Response::error('Nicht autorisiert', 401); exit; }
         $userId = (int)$user->sub;
 
-        // Query-Override (nur Member mit Cross-Community-Zugriff)
         if ($allowQueryOverride && !empty($_GET['webapp_id'])) {
             $reqWid = (int)$_GET['webapp_id'];
             if ($reqWid > 0) {
