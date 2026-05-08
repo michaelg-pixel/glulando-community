@@ -1,6 +1,7 @@
 <?php
 /**
- * CommunityWidgetController v1.1
+ * CommunityWidgetController v1.2
+ * v1.2: Fix wOnlineNow - DISTINCT entfernt + last_login_at in SELECT (MySQL ONLY_FULL_GROUP_BY)
  * v1.1: + ?webapp_id=X Query-Param-Override fuer Member (cross-community auf /dashboard)
  *       Validierung: User muss Mitglied dieser Webapp sein
  * v1.0: Widgets fuer rechte Sidebar im Feed.
@@ -164,12 +165,19 @@ class CommunityWidgetController
     {
         $limit = max(3, min(20, $limit));
         $threshold = time() - 300;
+        // u.id ist UNIQUE → DISTINCT ist unnoetig. last_login_at in SELECT damit ORDER BY mit ONLY_FULL_GROUP_BY laeuft
         $rows = $this->db->query(
-            "SELECT DISTINCT u.id, u.first_name, u.name, u.avatar_url FROM users u WHERE u.tenant_id = (SELECT tenant_id FROM webapps WHERE id = ?) AND (u.last_login_at >= FROM_UNIXTIME(?) OR EXISTS (SELECT 1 FROM sessions s WHERE s.user_id = u.id AND s.last_activity >= ?)) ORDER BY u.last_login_at DESC LIMIT ?",
+            "SELECT u.id, u.first_name, u.name, u.avatar_url, u.last_login_at
+             FROM users u
+             WHERE u.tenant_id = (SELECT tenant_id FROM webapps WHERE id = ?)
+               AND (u.last_login_at >= FROM_UNIXTIME(?)
+                    OR EXISTS (SELECT 1 FROM sessions s WHERE s.user_id = u.id AND s.last_activity >= ?))
+             ORDER BY u.last_login_at DESC
+             LIMIT ?",
             [$wid, $threshold, $threshold, $limit]
         );
         $count = $this->db->queryOne(
-            "SELECT COUNT(DISTINCT u.id) as c FROM users u WHERE u.tenant_id = (SELECT tenant_id FROM webapps WHERE id = ?) AND (u.last_login_at >= FROM_UNIXTIME(?) OR EXISTS (SELECT 1 FROM sessions s WHERE s.user_id = u.id AND s.last_activity >= ?))",
+            "SELECT COUNT(*) as c FROM users u WHERE u.tenant_id = (SELECT tenant_id FROM webapps WHERE id = ?) AND (u.last_login_at >= FROM_UNIXTIME(?) OR EXISTS (SELECT 1 FROM sessions s WHERE s.user_id = u.id AND s.last_activity >= ?))",
             [$wid, $threshold, $threshold]
         );
         $list = array_map(fn($r) => ['id' => (int)$r->id, 'name' => $r->first_name ?: ($r->name ?? '?'), 'avatar' => $r->avatar_url], $rows);
