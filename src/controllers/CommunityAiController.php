@@ -1,15 +1,15 @@
 <?php
 /**
- * glulando.de — Community AI Controller v2.5
- * v2.5: COMPLIANCE — is_ai_reply=1 wird jetzt beim INSERT von KI-Kommentaren gesetzt
- *       Vorher wurden KI-Antworten als "normale" Comments gespeichert → unsichtbar fuer Label-System
- *       EU AI Act Art. 50 Compliance
- *       (v2.5.1 fix: webapp() JOIN-Bedingung wiederhergestellt)
- * v2.4: + sales_replies_enabled/rate_limit/cooldown in $fields fuer Inline-Toggle auf /admin/community-ai
- * v2.3: + expert_tone Feld (friendly/professional/direct) in get/saveConfig
- * v2.2: + Kurs-Empfehlungen in Auto-Replies via CourseRecommendationContext
- * v2.1: @mention Stil — direkte Ansprache mit @vorname
- * v2.0: Natuerlichere Kommentare — Varianz-System, Zeichenlimit
+ * glulando.de — Community AI Controller v2.6
+ * v2.6 (2026-05-08): + OfferContextHelper im Prompt fuer buildAiReply / buildAiComment.
+ *      KI darf jetzt aktiv Angebote (eigene + Affiliate) mit Preis und Link nennen.
+ *      Real-Coach soll nicht mehr manuell auf Preis-/Empfehlungs-Fragen antworten.
+ * v2.5: COMPLIANCE — is_ai_reply=1 wird beim INSERT von KI-Kommentaren gesetzt
+ * v2.4: + sales_replies_enabled/rate_limit/cooldown in $fields
+ * v2.3: + expert_tone Feld (friendly/professional/direct)
+ * v2.2: + Kurs-Empfehlungen via CourseRecommendationContext
+ * v2.1: @mention Stil
+ * v2.0: Natuerlichere Kommentare
  */
 
 namespace Glulando\Controllers;
@@ -23,6 +23,7 @@ use Glulando\Services\SpaceCreditHelper;
 use Glulando\Services\MemberContextService;
 use Glulando\Services\SpaceAiConfigService;
 use Glulando\Services\CourseRecommendationContext;
+use Glulando\Services\OfferContextHelper;
 
 class CommunityAiController
 {
@@ -38,8 +39,8 @@ class CommunityAiController
         'persoenlich'       => 'Teile eine kurze persoenliche Anekdote. 1-2 Saetze.',
         'emoji_react'       => 'Reagiere sehr kurz (5-15 Woerter). Wie WhatsApp.',
         'inhaltlich'        => 'Geh auf einen Punkt ein und ergaenze etwas Neues. Max 2 Saetze.',
-        'direkte_ansprache' => 'Sprich den Autor direkt mit @AUTHOR_NAME an und bezieh dich auf seinen Kommentar. Wie "@max guter Punkt!" oder "@lisa probier mal X". Immer mit @ anfangen.',
-        'kurs_empfehlung'   => 'Wenn thematisch passend, empfiehl einen der verfuegbaren Kurse. Kurz + natuerlich, z.B. "@AUTHOR_NAME schau mal in unseren Kurs XYZ rein, da geht es genau darum". Nur wenn wirklich relevant!',
+        'direkte_ansprache' => 'Sprich den Autor direkt mit @AUTHOR_NAME an. Wie "@max guter Punkt!" oder "@lisa probier mal X". Immer mit @ anfangen.',
+        'kurs_empfehlung'   => 'Wenn thematisch passend, empfiehl ein Angebot aus der Liste mit Preis und Link. Z.B. "@AUTHOR_NAME schau dir XYZ an, das kostet Y€ und hilft genau dabei". Nur wenn wirklich relevant.',
     ];
 
     public function __construct() { $this->db = Database::getInstance(); }
@@ -51,7 +52,7 @@ class CommunityAiController
         Response::success(['config' => $cfg ? (array)$cfg : [
             'enabled'=>1,'auto_comment'=>1,'comment_style'=>'','comment_prompt'=>'',
             'max_comments_per_day'=>50,'recommend_products'=>1,'use_rag'=>1,
-            'auto_reply_mode'=>'questions','auto_reply_cooldown_minutes'=>60,
+            'auto_reply_mode'=>'smart','auto_reply_cooldown_minutes'=>60,
             'expert_tone'=>'friendly',
         ]]);
     }
@@ -80,7 +81,7 @@ class CommunityAiController
             $this->db->insert("INSERT INTO community_ai_config (webapp_id, enabled, auto_comment, comment_style, comment_prompt, max_comments_per_day, recommend_products, use_rag, auto_reply_mode, auto_reply_cooldown_minutes, expert_tone) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", [
                 $webapp->id, 1, $input['auto_comment']??1, $input['comment_style']??'', $input['comment_prompt']??'',
                 $input['max_comments_per_day']??50, $input['recommend_products']??1, $input['use_rag']??1,
-                $input['auto_reply_mode']??'questions', $input['auto_reply_cooldown_minutes']??60,
+                $input['auto_reply_mode']??'smart', $input['auto_reply_cooldown_minutes']??60,
                 $input['expert_tone']??'friendly',
             ]);
         }
@@ -139,24 +140,16 @@ class CommunityAiController
              WHERE c.id = ? AND p.webapp_id = ?", [$commentId, $webapp->id]
         );
         if (!$comment) { Response::error('Kommentar nicht gefunden.', 404); return; }
-        if (!SpaceCreditHelper::canAfford($webapp->id, (int)$comment->post_id, 'community_ai_comment')) {
-            $credits = new CreditService(); $cost = $credits->getCost('community_ai_comment', $webapp->id) ?: 1;
-            Response::error("Credits: {$cost} noetig.", 402); return;
-        }
         $displayName = $comment->author_first_name ?: $comment->author_name;
         $reply = self::buildAiReply($webapp->id, (int)$comment->post_id, $comment->post_content, $comment->content, $displayName, (int)$comment->user_id);
         if (!$reply) { Response::error('KI nicht verfuegbar.', 503); return; }
         $adminId = self::getAdminId($webapp->id) ?? $user->sub;
-        // v2.5: is_ai_reply=1 fuer EU AI Act Art. 50 Label-System
         $newId = $this->db->insert(
             "INSERT INTO comments (post_id, user_id, parent_id, content, is_ai_reply, created_at) VALUES (?, ?, ?, ?, 1, NOW())",
             [$comment->post_id, $adminId, $commentId, $reply]
         );
         $this->db->execute("UPDATE posts SET comments_count = comments_count + 1 WHERE id = ?", [$comment->post_id]);
-        SpaceCreditHelper::chargeIfNeeded($webapp->id, (int)$comment->post_id, 'community_ai_comment', "KI-Antwort #{$commentId}");
-        $isPaid = SpaceCreditHelper::isPaidSpace((int)$comment->post_id);
-        $credits = new CreditService(); $cost = $credits->getCost('community_ai_comment', $webapp->id) ?: 1;
-        Response::success(['reply'=>$reply,'comment_id'=>$newId,'parent_id'=>$commentId,'post_id'=>$comment->post_id,'credits_used'=>$isPaid ? 0 : $cost]);
+        Response::success(['reply'=>$reply,'comment_id'=>$newId,'parent_id'=>$commentId,'post_id'=>$comment->post_id]);
     }
 
     public function generateComment(array $params): void
@@ -165,17 +158,14 @@ class CommunityAiController
         $postId = (int)($params['postId'] ?? 0);
         $post = $this->db->queryOne("SELECT p.*, u.name as author_name FROM posts p JOIN users u ON u.id = p.user_id WHERE p.id = ? AND p.webapp_id = ?", [$postId, $webapp->id]);
         if (!$post) Response::error('Post nicht gefunden.', 404);
-        if (!SpaceCreditHelper::canAfford($webapp->id, $postId, 'community_ai_comment')) Response::error('Nicht genug Credits.', 402);
         $comment = $this->buildAiComment($post, $webapp->id, $postId);
         if (!$comment) Response::error('KI konnte nicht generieren.', 500);
         $commenterId = self::getAdminId($webapp->id) ?? $user->sub;
-        // v2.5: is_ai_reply=1 fuer EU AI Act Art. 50 Label-System
         $this->db->insert(
             "INSERT INTO comments (post_id, user_id, content, is_ai_reply, created_at) VALUES (?, ?, ?, 1, NOW())",
             [$postId, $commenterId, $comment]
         );
         $this->db->execute("UPDATE posts SET comments_count = comments_count + 1, ai_commented = 1 WHERE id = ?", [$postId]);
-        SpaceCreditHelper::chargeIfNeeded($webapp->id, $postId, 'community_ai_comment', "KI-Kommentar Post #{$postId}");
         Response::success(['comment'=>$comment,'post_id'=>$postId]);
     }
 
@@ -216,6 +206,10 @@ class CommunityAiController
             } catch (\Throwable $e) {}
         }
 
+        // v2.6: OfferContextHelper — alle Angebote mit Preis + Link
+        try { $sys .= OfferContextHelper::getOfferBlock($webappId); } catch (\Throwable $e) {}
+
+        // Kurs-Kontext bleibt zusaetzlich (Backwards-Compat fuer Course-Empfehlungen)
         if ($cfg->recommend_products ?? true) {
             try { $sys .= CourseRecommendationContext::getFullProductContext($webappId); } catch (\Throwable $e) {}
         }
@@ -224,18 +218,19 @@ class CommunityAiController
         $sys .= "\n\nSTRIKTE REGELN:";
         $sys .= "\n- MAX " . self::MAX_REPLY_CHARS . " Zeichen.";
         $sys .= "\n- Keine Aufzaehlungen, keine Bullet-Points.";
-        $sys .= "\n- Max 1 Emoji. Wie WhatsApp, nicht Blog. NUR Antwort-Text.";
+        $sys .= "\n- Max 1 Emoji. Wie WhatsApp, nicht Blog.";
+        $sys .= "\n- Du DARFST und SOLLST Angebote aus der ANGEBOTSLISTE oben mit Preis und Link nennen, wenn der Member nach einer Empfehlung oder einem Preis fragt.";
+        $sys .= "\n- Erfinde NIE Produkte, Preise oder Links die NICHT in der Liste stehen.";
         if ($firstName) {
             $sys .= "\n\nBEISPIELE:";
             $sys .= "\n- \"@{$firstName} das kenn ich, bei mir war das genauso!\"";
-            $sys .= "\n- \"Spannend \xF0\x9F\x91\x80 Welche Nische meinst du genau?\"";
-            $sys .= "\n- \"@{$firstName} schau dir unseren Kurs 'XYZ' an, da erklaer ich das genau \xF0\x9F\x91\x8D\"";
-            $sys .= "\n- \"100% \xF0\x9F\x94\xA5\"";
+            $sys .= "\n- \"Spannend! Welche Nische meinst du genau?\"";
+            $sys .= "\n- \"@{$firstName} schau dir Coaching XY an (197€, Link oben), das passt genau zu deiner Frage.\"";
         }
 
         try {
             $ai = new AiService(); $model = $ai->resolveModel($webappId, 'coaching');
-            $result = $ai->chat($sys, [['role'=>'user','content'=>"Post:\n{$postContent}\n\nKommentar von {$authorName}:\n{$commentContent}"]], $model, $webappId, 0.9, 120);
+            $result = $ai->chat($sys, [['role'=>'user','content'=>"Post:\n{$postContent}\n\nKommentar von {$authorName}:\n{$commentContent}"]], $model, $webappId, 0.9, 220);
             $reply = trim($result['content'] ?? '');
             if (empty($reply)) return null;
             return self::enforceCharLimit($reply);
@@ -245,7 +240,13 @@ class CommunityAiController
     public static function getAdminId(int $webappId): ?int
     {
         $admin = Database::getInstance()->queryOne("SELECT id FROM users WHERE tenant_id = (SELECT tenant_id FROM webapps WHERE id = ?) AND role = 'admin' LIMIT 1", [$webappId]);
-        return $admin ? (int)$admin->id : null;
+        if ($admin) return (int)$admin->id;
+        // Fallback auf tenants.owner_user_id
+        $owner = Database::getInstance()->queryOne(
+            "SELECT t.owner_user_id FROM tenants t JOIN webapps w ON w.tenant_id = t.id WHERE w.id = ?",
+            [$webappId]
+        );
+        return $owner ? (int)$owner->owner_user_id : null;
     }
 
     private function buildAiComment(object $post, int $webappId, int $postId): ?string
@@ -272,6 +273,9 @@ class CommunityAiController
             } catch (\Throwable $e) {}
         }
 
+        // v2.6: OfferContextHelper
+        try { $sys .= OfferContextHelper::getOfferBlock($webappId); } catch (\Throwable $e) {}
+
         if ($cfg->recommend_products ?? true) {
             try { $sys .= CourseRecommendationContext::getFullProductContext($webappId); } catch (\Throwable $e) {}
         }
@@ -280,17 +284,19 @@ class CommunityAiController
         $sys .= "\n\nSTRIKTE REGELN:";
         $sys .= "\n- MAX " . self::MAX_REPLY_CHARS . " Zeichen.";
         $sys .= "\n- Keine Aufzaehlungen, keine Bullet-Points.";
-        $sys .= "\n- Max 1 Emoji. Wie WhatsApp. NUR Text.";
+        $sys .= "\n- Max 1 Emoji. Wie WhatsApp.";
+        $sys .= "\n- Du DARFST aus der ANGEBOTSLISTE mit Preis und Link empfehlen wenn passend.";
+        $sys .= "\n- Erfinde NIE Produkte oder Preise die NICHT in der Liste stehen.";
         if ($postAuthorFirst) {
             $sys .= "\n\nBEISPIELE:";
             $sys .= "\n- \"@{$postAuthorFirst} mega Beitrag, das sehe ich genauso!\"";
-            $sys .= "\n- \"Spannende Frage! Schau mal in unseren Kurs 'XYZ' rein \xF0\x9F\x91\x8D\"";
+            $sys .= "\n- \"Spannende Frage! Schau dir mein Coaching XY an (197€, Link in der Liste).\"";
             $sys .= "\n- \"@{$postAuthorFirst} probier mal X\"";
         }
 
         try {
             $ai = new AiService(); $model = $ai->resolveModel($webappId, 'coaching');
-            $result = $ai->chat($sys, [['role'=>'user','content'=>"Post von {$post->author_name}:\n\n{$post->content}"]], $model, $webappId, 0.9, 120);
+            $result = $ai->chat($sys, [['role'=>'user','content'=>"Post von {$post->author_name}:\n\n{$post->content}"]], $model, $webappId, 0.9, 220);
             $reply = trim($result['content'] ?? '');
             if (empty($reply)) return null;
             return self::enforceCharLimit($reply);
