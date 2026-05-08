@@ -1,8 +1,8 @@
 /**
- * community-spaces-sidebar-icons.js v4.0
- * v4.0: Rail-Icons WIEDER aktiv, aber neutral grau (nicht bunt). Tooltip bleibt.
- *       Standard-Sidebar: title-Tooltip + neutraler Icon-BG.
- * v3.0: Rail-Injection entfernt (zu radikal — User will Icons behalten, nur entfärbt)
+ * community-spaces-sidebar-icons.js v4.1
+ * v4.1: Emoji-Inhalte in csi-icon und csi-rail-btn grayscale (Bilder bleiben farbig)
+ * v4.0: Rail-Icons wieder aktiv, neutral grau, Tooltip
+ * v3.0: Rail-Injection entfernt (zu radikal)
  * v2.1: Spaces direkt am Ende von .wa-rail-top
  * v2.0: + /dashboard-Support
  * v1.0: Spaces als einzelne Icons in der linken Sidebar
@@ -31,17 +31,18 @@ function injectCSS(){
         '.csi-item{display:flex;align-items:center;gap:10px;padding:7px 14px;cursor:pointer;font-size:13px;color:inherit;text-decoration:none;border-left:3px solid transparent;transition:background .15s}',
         '.csi-item:hover{background:var(--bg-hover,rgba(255,255,255,.05))}',
         '.csi-item.active{background:var(--bg-hover,rgba(255,255,255,.08));border-left-color:var(--primary,#3b82f6)}',
-        '.csi-icon{width:24px;height:24px;border-radius:6px;display:flex;align-items:center;justify-content:center;font-size:14px;flex-shrink:0;overflow:hidden;background:var(--bg-hover,rgba(0,0,0,.05));border:1px solid var(--border,rgba(0,0,0,.06));color:var(--text-muted,#54656f)}',
-        '.csi-icon img{width:100%;height:100%;object-fit:cover;border-radius:5px}',
+        '.csi-icon{width:24px;height:24px;border-radius:6px;display:flex;align-items:center;justify-content:center;font-size:14px;flex-shrink:0;overflow:hidden;background:var(--bg-hover,rgba(0,0,0,.05));border:1px solid var(--border,rgba(0,0,0,.06));color:var(--text-muted,#54656f);filter:grayscale(1);opacity:.85}',
+        '.csi-icon img{width:100%;height:100%;object-fit:cover;border-radius:5px;filter:none;opacity:1}',
         '.csi-name{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
         '.csi-lock{font-size:10px;opacity:.5;flex-shrink:0}',
-        // Dashboard wa-rail — neutral grau (nicht bunt)
+        // Dashboard wa-rail — neutral grau
         '.csi-rail-divider{width:60%;height:1px;margin:6px auto 4px;background:rgba(0,0,0,.1)}',
         '.csi-rail-btn{width:44px;height:44px;border-radius:14px;display:flex;align-items:center;justify-content:center;font-size:18px;cursor:pointer;border:1px solid var(--border,rgba(0,0,0,.08));background:var(--bg-hover,rgba(0,0,0,.04));transition:all .15s;position:relative;overflow:hidden;color:#54656f}',
         '.csi-rail-btn:hover{background:rgba(0,168,132,.1);color:#00a884;border-color:rgba(0,168,132,.2)}',
         '.csi-rail-btn.active{background:rgba(0,168,132,.15);color:#00a884;border-color:rgba(0,168,132,.3)}',
-        '.csi-rail-btn img{width:32px;height:32px;border-radius:10px;object-fit:cover}',
-        '.csi-rail-btn .csi-rail-tip{position:absolute;left:54px;top:50%;transform:translateY(-50%);background:#222;color:#fff;padding:4px 8px;border-radius:6px;font-size:11px;white-space:nowrap;opacity:0;pointer-events:none;transition:opacity .15s;z-index:100}',
+        '.csi-rail-btn > span:not(.csi-rail-tip){filter:grayscale(1);opacity:.85}',
+        '.csi-rail-btn img{width:32px;height:32px;border-radius:10px;object-fit:cover;filter:none;opacity:1}',
+        '.csi-rail-btn .csi-rail-tip{position:absolute;left:54px;top:50%;transform:translateY(-50%);background:#222;color:#fff;padding:4px 8px;border-radius:6px;font-size:11px;white-space:nowrap;opacity:0;pointer-events:none;transition:opacity .15s;z-index:100;filter:none}',
         '.csi-rail-btn:hover .csi-rail-tip{opacity:1}',
     ].join('\n');
     document.head.appendChild(s);
@@ -61,7 +62,6 @@ async function fetchSpaces(force){
     return _spaces;
 }
 
-// ═══ Standard sidebar-nav ═══
 function renderItems(){
     var path = location.pathname;
     if(!_spaces.length) return '';
@@ -118,7 +118,6 @@ async function injectStandard(){
     }
 }
 
-// ═══ Dashboard wa-rail — neutral grau, kein buntes Tinting mehr ═══
 async function injectRail(){
     var railTop = document.querySelector('.wa-rail .wa-rail-top');
     if(!railTop) return;
