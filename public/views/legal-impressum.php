@@ -1,5 +1,6 @@
 <?php
 // legal-impressum.php — Impressum gemaess § 5 TMG
+// v1.1 (2026-05-09): + Stand-Datum (Konsistenz mit AGB v2.1 + Datenschutz v2.2)
 ?>
 <!DOCTYPE html>
 <html lang="de">
@@ -39,7 +40,7 @@ footer a{margin:0 4px}
 <div class="hero">
   <div class="badge">Rechtliches</div>
   <h1>Impressum</h1>
-  <p style="font-size:14px;color:#888">Angaben gem&auml;&szlig; &sect; 5 TMG</p>
+  <p style="font-size:14px;color:#888">Angaben gem&auml;&szlig; &sect; 5 TMG &mdash; Stand: Mai 2026</p>
 </div>
 
 <div class="card">
