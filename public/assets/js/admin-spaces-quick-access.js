@@ -1,9 +1,10 @@
 /**
- * admin-spaces-quick-access.js — Spaces & Widgets Schnellzugriff v2.2
- * v2.2: "+ Neuer Space" auch auf /admin/spaces ausgeblendet (Page hat eigenen Button)
+ * admin-spaces-quick-access.js — Spaces & Widgets Schnellzugriff v2.3
+ * v2.3: "+ Neuer Space" ruft window.openSpaceTemplateGallery() direkt auf (kein Hash-Trick)
+ * v2.2: "+ Neuer Space" auf /admin/spaces ausgeblendet (Doppelung)
  * v2.1: + "Widgets"-Button (fuehrt zu /admin/widgets)
- * v2.0: Inline "+ Neuer Space" Button (oeffnet Space-Modal direkt)
- * v1.0: Bar mit "Spaces verwalten" Button auf /admin/community-calendar + /admin/members
+ * v2.0: Inline "+ Neuer Space" Button
+ * v1.0: Bar mit "Spaces verwalten" Button
  */
 (function () {
     'use strict';
@@ -58,7 +59,6 @@
         bar.id = BAR_ID;
 
         var actions = '';
-        // "+ Neuer Space" — nicht auf /admin/spaces (eigener Button) und nicht auf /admin/widgets
         if(path !== '/admin/widgets' && path !== '/admin/spaces'){
             actions += '<button class="asqa-btn asqa-primary" data-act="new-space" type="button">+ Neuer Space</button>';
         }
@@ -75,45 +75,24 @@
         pc.prepend(bar);
 
         var newBtn = bar.querySelector('[data-act="new-space"]');
-        if(newBtn) newBtn.addEventListener('click', function(){ navigate('/admin/spaces#new'); });
+        if(newBtn) newBtn.addEventListener('click', function(){
+            // Direkt Galerie aufrufen, falls Patch geladen — sonst zur /admin/spaces navigieren
+            if(typeof window.openSpaceTemplateGallery === 'function'){
+                window.openSpaceTemplateGallery();
+            } else {
+                navigate('/admin/spaces');
+            }
+        });
         bar.querySelector('[data-act="goto-spaces"]').addEventListener('click', function(){ navigate('/admin/spaces'); });
         bar.querySelector('[data-act="goto-widgets"]').addEventListener('click', function(){ navigate('/admin/widgets'); });
     }
 
     function navigate(target){
-        var hash = '';
-        if(target.indexOf('#') >= 0){
-            hash = target.substring(target.indexOf('#'));
-            target = target.substring(0, target.indexOf('#'));
-        }
-        if (typeof Router !== 'undefined') {
-            Router.navigate(target);
-            if(hash) setTimeout(function(){ location.hash = hash; tryAutoOpen(); }, 250);
-        } else {
-            location.href = target + hash;
-        }
-    }
-
-    function tryAutoOpen(){
-        if(location.pathname !== '/admin/spaces') return;
-        if(location.hash !== '#new') return;
-        var attempts = 0;
-        var iv = setInterval(function(){
-            attempts++;
-            var btn = document.getElementById('add-space-btn');
-            if(btn){
-                clearInterval(iv);
-                btn.click();
-                history.replaceState(null, '', '/admin/spaces');
-            } else if(attempts > 30){ clearInterval(iv); }
-        }, 100);
+        if (typeof Router !== 'undefined') Router.navigate(target);
+        else location.href = target;
     }
 
     injectCSS();
-
-    if(location.pathname === '/admin/spaces' && location.hash === '#new'){
-        setTimeout(tryAutoOpen, 300);
-    }
 
     var _boot = setInterval(function () {
         if (typeof Router === 'undefined') return;
@@ -124,7 +103,6 @@
             var old = document.getElementById(BAR_ID);
             if (old) old.remove();
             setTimeout(injectBar, 200);
-            setTimeout(tryAutoOpen, 300);
         };
         setTimeout(injectBar, 300);
     }, 80);
