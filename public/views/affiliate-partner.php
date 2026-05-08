@@ -1,4 +1,5 @@
 <?php
+// v3.5: Launch-Datum auf 11.06.2026 20:00 Uhr aktualisiert.
 // v3.4: DS24 Content-Link 55172 aktiv. URL-Format: digistore24.com/content/685858/{ID}/{AFF}/{CAMP}.
 // v3.3: Webinar statt 5er-Videoserie. DS24 Content-Link-Support.
 //        Quick-Share: Set-and-forget, kein Gesicht, jede Branche, besser als E-Mail-Liste.
@@ -8,7 +9,7 @@ $magnodesignPartnerName = $magnodesignPartnerName ?? 'Dein Partner';
 
 // WEBINAR-KONFIGURATION
 $webinarTitel   = 'Wie du mit einer KI-Community online Geld verdienst - ohne eigenes Produkt';
-$webinarDatum   = ''; // z.B. "Dienstag, 10. Juni 2026"
+$webinarDatum   = ''; // z.B. "Donnerstag, 11. Juni 2026"
 $webinarUhrzeit = '20:00 Uhr';
 $webinarUrl     = ''; // Webinar-Anmeldeseite
 $ds24ContentId  = '55172'; // DS24 Content-Link-ID (Affiliate -> Content-Links) - Produkt 685858
@@ -165,7 +166,7 @@ function unlockGate(){try{localStorage.setItem('magnodesign_unlocked','1');}catc
 <div class="wrap">
 
 <div class="hero">
-  <div class="badge"><span class="dot"></span> Launch &middot; 4. Juni 2026 &middot; 20:00 Uhr</div>
+  <div class="badge"><span class="dot"></span> Launch &middot; 11. Juni 2026 &middot; 20:00 Uhr</div>
   <h1>Verdiene bis zu <span>477&euro;</span> pro K&auml;ufer &mdash; Lifetime First-ID.</h1>
   <p class="sub">30% Provision auf Hauptprodukt + 3 Upsells. Trag deine Digistore24-ID ein und du bekommst sofort deinen pers&ouml;nlichen Webinar-Link und eine fertige 6-teilige Mail-Sequenz f&uuml;r deine Liste.</p>
 
@@ -276,7 +277,7 @@ function unlockGate(){try{localStorage.setItem('magnodesign_unlocked','1');}catc
 </div>
 
 <script>
-var LAUNCH_DATE='2026-06-04T20:00:00+02:00';
+var LAUNCH_DATE='2026-06-11T20:00:00+02:00';
 function pad(x){return x<10?'0'+x:''+x;}
 function tick(){
   var now=new Date(),end=new Date(LAUNCH_DATE);
@@ -287,7 +288,7 @@ function tick(){
   if(el=document.getElementById('cdH'))el.textContent=pad(h);
   if(el=document.getElementById('cdM'))el.textContent=pad(m);
   if(el=document.getElementById('cdS'))el.textContent=pad(s);
-  if(el=document.getElementById('cdNext'))el.innerHTML='Glulando Lite &middot; <b>04.06.2026 &middot; 20:00 Uhr</b>';
+  if(el=document.getElementById('cdNext'))el.innerHTML='Glulando Lite &middot; <b>11.06.2026 &middot; 20:00 Uhr</b>';
 }
 tick();setInterval(tick,1000);
 
