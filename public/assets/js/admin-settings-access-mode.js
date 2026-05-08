@@ -1,11 +1,11 @@
 /**
- * admin-settings-access-mode.js v1.4 (08.05.2026)
+ * admin-settings-access-mode.js v1.5 (08.05.2026)
  *
- * v1.4: + Share-Link-Box fuer Paid-Communities. Sobald DS24-ID gespeichert ist,
- *       sieht der Admin zwei dynamische Links zum Bewerben:
- *         1) Beitritts-Link {subdomain}.glulando.de/join (Landingpage mit Buy-Button)
- *         2) DS24-Direkt-Link (springt direkt zur Kasse)
- *       Beide mit Copy-Button.
+ * v1.5: + Dritter Bewerbungs-Link "Danke-Seite" für DS24-Thank-You-URL Setup.
+ *       Käufer landen nach DS24-Kauf auf {join}?danke=1 mit Login-Button +
+ *       Reseller-Hinweis + Footer-Rechtslinks. Diese URL trägt der Admin
+ *       in seinem DS24-Produkt unter "Danke-Seite" ein.
+ * v1.4: Share-Link-Box (Beitritts-Seite + DS24-Direkt).
  * v1.3: Banner verschwindet nach jedem erfolgreichen Speichern.
  * v1.2: BUGFIX Banner /admin/home.
  * v1.1: Stripe-Option entfernt + DS24-Setup-Anleitung.
@@ -25,9 +25,6 @@
 
     function loaded() { return typeof API !== 'undefined' && typeof H !== 'undefined' && typeof Toast !== 'undefined'; }
 
-    /* ============================================================
-       CARD auf /admin/settings
-       ============================================================ */
     async function injectCard() {
         if (injected.settings) return;
         var area = document.getElementById('settings-area');
@@ -67,9 +64,9 @@
         var dsId = d.member_digistore_product_id || '';
         var ipnUrl = location.origin + '/webhooks/digistore24';
 
-        // v1.4: Share-Links nur wenn Paid + DS24-ID gespeichert
         var hasSaved = isPaid && dsId;
         var joinUrl = location.origin + '/join';
+        var thankYouUrl = location.origin + '/join?danke=1';
         var buyUrl = hasSaved ? ('https://www.digistore24.com/product/' + encodeURIComponent(String(dsId))) : '';
 
         body.innerHTML =
@@ -94,6 +91,7 @@
                         '<code style="display:inline-block;margin-top:2px;padding:2px 6px;background:var(--bg-secondary,#f1f5f9);border-radius:4px;font-size:11px;word-break:break-all">' + H.esc(ipnUrl) + '</code> ' +
                         '<button class="btn btn-ghost btn-sm acc-copy" data-url="' + H.esc(ipnUrl) + '" style="padding:0 6px;font-size:11px;vertical-align:middle">\uD83D\uDCCB</button></li>' +
                         '<li>Kopiere die <b>Produkt-ID</b> aus DS24 in das Feld unten und speichere.</li>' +
+                        '<li>Trage die <b>Danke-Seite</b> (siehe unten) in deinem DS24-Produkt unter &bdquo;Danke-Seite&ldquo; ein.</li>' +
                     '</ol>' +
                 '</div>' +
 
@@ -104,7 +102,6 @@
                 '<input class="form-input" id="acc-ds-id" placeholder="z.B. 685858" value="' + H.esc(dsId) + '">' +
                 '<div style="font-size:11px;color:var(--text-muted,#64748b);margin-top:4px">Findest du in deinem DS24-Vendor-Dashboard unter dem angelegten Produkt.</div></div>' +
 
-                /* v1.4: Share-Link-Box (nur sichtbar wenn gespeichert) */
                 (hasSaved ? (
                     '<div style="background:linear-gradient(135deg,rgba(16,185,129,0.08),rgba(59,130,246,0.06));' +
                     'border:1px solid rgba(16,185,129,0.28);border-radius:10px;padding:14px;margin-top:14px">' +
@@ -112,15 +109,17 @@
                             '\uD83D\uDD17 Deine Bewerbungs-Links' +
                         '</div>' +
                         '<div style="font-size:12px;color:var(--text-muted,#64748b);margin-bottom:12px;line-height:1.5">' +
-                            'Teile diese Links in Social Media, Ads oder E-Mails. K\u00e4ufer landen automatisch im DS24-Checkout, ' +
-                            'nach Zahlungseingang erhalten sie Zugang zur Community.' +
+                            'Nutze die ersten beiden Links zum Bewerben. Den dritten Link tr\u00e4gst du in deinem DS24-Produkt als &bdquo;Danke-Seite&ldquo; ein.' +
                         '</div>' +
 
                         shareLinkRow('\uD83C\uDFE0 Beitritts-Seite (empfohlen)', joinUrl,
                             'Sch\u00f6ne Landingpage mit Community-Vorschau und Buy-Button.') +
 
                         shareLinkRow('\u26A1 DS24-Direktlink', buyUrl,
-                            'Springt direkt zum Checkout, ohne Zwischenseite.')
+                            'Springt direkt zum Checkout, ohne Zwischenseite.') +
+
+                        shareLinkRow('\uD83C\uDF89 Danke-Seite (f\u00fcr DS24)', thankYouUrl,
+                            'Trage diese URL bei DS24 als &bdquo;Danke-Seite&ldquo; ein. K\u00e4ufer landen hier nach erfolgter Zahlung mit Login-Button.')
                     + '</div>'
                 ) : '') +
             '</div>' +
@@ -144,7 +143,6 @@
             '</div></label>';
     }
 
-    /* v1.4: Hilfs-Renderer fuer Share-Link-Zeile */
     function shareLinkRow(title, url, desc) {
         return '<div style="background:var(--bg-card,#fff);border:1px solid var(--border,#e2e8f0);' +
             'border-radius:8px;padding:10px 12px;margin-bottom:8px">' +
@@ -208,7 +206,6 @@
             try { localStorage.setItem(DISMISS_KEY, '1'); } catch (e) {}
             var existing = document.getElementById(HINT_ID); if (existing) existing.remove();
 
-            // v1.4: Card neu rendern damit Share-Links sofort sichtbar werden
             renderCard({
                 member_paid_enabled: payload.member_paid_enabled,
                 member_price_monthly: payload.member_price_monthly,
@@ -220,14 +217,9 @@
         }
     }
 
-    /* ============================================================
-       HINT-BANNER auf /admin/home
-       ============================================================ */
     async function injectHomeHint() {
         if (injected.home) return;
-        try {
-            if (localStorage.getItem(DISMISS_KEY) === '1') return;
-        } catch (e) {}
+        try { if (localStorage.getItem(DISMISS_KEY) === '1') return; } catch (e) {}
         if (document.getElementById(HINT_ID)) return;
 
         var host = document.querySelector('.admin-home, #admin-home, .page-content, .app-content, .main-content, #app, main');
@@ -267,9 +259,6 @@
         });
     }
 
-    /* ============================================================
-       Polling-Loop (500ms)
-       ============================================================ */
     function tick() {
         if (!loaded()) return;
         var p = location.pathname;
@@ -289,5 +278,5 @@
         tick();
     }
 
-    console.log('[AccessMode] v1.4 loaded');
+    console.log('[AccessMode] v1.5 loaded');
 })();
