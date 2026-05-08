@@ -1,5 +1,9 @@
 /**
- * glulando Service Worker v2.4 - ICON-FALLBACK FIX (Lite)
+ * glulando Service Worker v2.5 - ACTION-URL FIX
+ * v2.5: FIX — actionUrls wurden nicht in opts.data gespeichert.
+ *        notificationclick-Handler las e.notification.data.actionUrls,
+ *        das war immer undefined -> Button-Klick öffnete immer nur die
+ *        Haupt-URL statt der Button-URL. Jetzt: actionUrls in opts.data.
  * v2.4: FIX — Default-Icon /assets/icons/icon-192.png existierte nicht (404).
  *        Chrome verwarf Notifications stillschweigend. Fallback nun auf
  *        /favicon.svg (existiert). Badge nur setzen wenn Backend eines
@@ -52,26 +56,18 @@ function track(kind, id) {
 }
 
 // v2.3: Gamification-Filter
-// Matcht "+15 Punkte", "5 Punkte verdient", "Streak", "Achievement freigeschaltet"
-// Bewusst breit gefasst, da Lite keine Punkte-Pushes mehr nutzt.
 var GAMIFICATION_RX = /(\+\s*\d+\s*Punkte?\b|\bPunkte?\s+verdient\b|\bStreak\b|\bAchievement\b|\bLevel\s+aufgestiegen\b|\bXP\s+verdient\b)/i;
 
 function isGamificationPush(data, title) {
     if (!data) return false;
-    // 1) Strukturierter Hinweis aus Payload
     var dtype = (data.type || (data.data && data.data.type) || '').toString().toLowerCase();
     if (dtype === 'gamification' || dtype === 'points' || dtype === 'streak' || dtype === 'achievement') return true;
     var dtag = (data.tag || '').toString();
     if (/^gl-(gam|points|streak|achievement)/i.test(dtag)) return true;
-    // 2) Textuelle Pattern in Title oder Body
     var t = (title || '') + ' ' + (data.body || '');
     return GAMIFICATION_RX.test(t);
 }
 
-// v2.3: Stilles Schlucken mit Pflicht-Notification (Chrome verlangt sichtbare Notif
-// bei userVisibleOnly:true, sonst zeigt der Browser eine generische "Diese Seite
-// hat eine Benachrichtigung gesendet"-Notif). Wir zeigen daher minimal+silent und
-// schliessen direkt wieder.
 function suppressNotification(registration) {
     var TAG = 'gl-suppressed';
     return registration.showNotification(' ', {
@@ -98,7 +94,6 @@ self.addEventListener('push', function(e) {
 
     var title = data.title || 'glulando';
 
-    // v2.3: Gamification-Pushes vor Anzeige schlucken
     if (isGamificationPush(data, title)) {
         e.waitUntil(suppressNotification(self.registration));
         return;
@@ -107,21 +102,19 @@ self.addEventListener('push', function(e) {
     var url = extractUrl(data);
     var sendLogId = data.send_log_id || (data.data && data.data.send_log_id) || 0;
 
-    // v2.4: Icon-Fallback auf /favicon.svg (existiert garantiert).
-    // Vorher: /assets/icons/icon-192.png -> 404 -> Chrome verwarf Notification.
+    // v2.5: actionUrls in opts.data speichern, damit notificationclick darauf zugreifen kann
     var opts = {
         body: data.body || '',
         icon: data.icon || '/favicon.svg',
         data: Object.assign({}, data.data || {}, {
             url: absoluteUrl(url),
-            send_log_id: sendLogId
+            send_log_id: sendLogId,
+            actionUrls: data.actionUrls || {}
         }),
         vibrate: [200, 100, 200],
         requireInteraction: !!data.requireInteraction
     };
 
-    // v2.4: Badge nur setzen wenn Backend eines liefert; sonst OS-Default
-    // (vorher hardcoded /assets/icons/icon-72.png -> ebenfalls 404).
     if (data.badge) opts.badge = data.badge;
     if (data.tag) opts.tag = data.tag;
     if (data.renotify) opts.renotify = true;
