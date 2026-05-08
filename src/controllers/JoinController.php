@@ -1,14 +1,13 @@
 <?php
 /**
- * glulando.de — Join Page Controller v1.2 (LITE)
+ * glulando.de — Join Page Controller v1.3 (LITE)
+ * v1.3 08.05.2026: BUGFIX — Tabelle webapp_branding existiert nicht. Branding
+ *       direkt aus webapps lesen (logo_url, primary_color, secondary_color,
+ *       accent_color, login_bg_url, favicon_url, emoji). Vorher crashte
+ *       JoinController::show() bei der webapp_branding-Query und das SPA-
+ *       Fallback in index.php leitete den User zu /login um.
  * v1.2 06.05.2026: + KI-Hinweis-Banner VOR Beitritt-Button (UWG / KI-VO Art. 50).
- *       Pflichtinformation gem. EU-AI-Act: Nutzer muessen bereits VOR Interaktion
- *       mit KI-System darueber aufgeklaert werden. Bisher kam Aufklaerung erst
- *       auf /register im Consent-Block.
- * v1.1 05.05.2026: Pay-First-Flow — wenn member_paid_enabled=1, ersetzt der
- *       "Kostenlos beitreten"-Button einen Buy-Button mit Preis-Label, der
- *       direkt zur DS24-Kassenseite des Admin-Produkts linkt. Ohne paid:
- *       unverändert /register.
+ * v1.1 05.05.2026: Pay-First-Flow — Buy-Button bei member_paid_enabled=1.
  * v1.0: Erstversion
  *
  * URL: {subdomain}.glulando.de/join
@@ -32,8 +31,11 @@ class JoinController
         $host = $_SERVER['HTTP_HOST'] ?? '';
         $subdomain = explode('.', $host)[0] ?? '';
 
+        // v1.3: Branding direkt aus webapps (webapp_branding existiert nicht)
         $webapp = $this->db->queryOne(
-            "SELECT w.id, w.name, w.subdomain, w.description, w.niche, w.logo_url, w.primary_color,
+            "SELECT w.id, w.name, w.subdomain, w.description, w.niche,
+                    w.logo_url, w.primary_color, w.secondary_color, w.accent_color,
+                    w.emoji, w.favicon_url, w.login_bg_url,
                     t.name as tenant_name
              FROM webapps w
              JOIN tenants t ON t.id = w.tenant_id
@@ -52,34 +54,35 @@ class JoinController
             [$webapp->id]
         );
 
-        $courseCount = $this->db->queryOne(
-            "SELECT COUNT(*) as cnt FROM courses WHERE webapp_id = ? AND status = 'published'",
-            [$webapp->id]
-        );
+        // courses-Tabelle existiert in der Lite-DB; falls nicht, Fallback auf 0
+        $courseCount = null;
+        try {
+            $courseCount = $this->db->queryOne(
+                "SELECT COUNT(*) as cnt FROM courses WHERE webapp_id = ? AND status = 'published'",
+                [$webapp->id]
+            );
+        } catch (\Throwable $e) { /* Tabelle ggf. nicht vorhanden — kein Hard-Fail */ }
 
-        $branding = $this->db->queryOne(
-            "SELECT primary_color, secondary_color, accent_color, bg_color, logo_url, emoji
-             FROM webapp_branding WHERE webapp_id = ?",
-            [$webapp->id]
-        );
+        // Access-Settings für Pay-First-Flow
+        $access = null;
+        try {
+            $access = $this->db->queryOne(
+                "SELECT member_paid_enabled, member_digistore_product_id, member_price_monthly
+                 FROM webapp_access_settings WHERE webapp_id = ?",
+                [$webapp->id]
+            );
+        } catch (\Throwable $e) { /* Settings optional */ }
 
-        // v1.1: Access-Settings laden für Pay-First-Flow
-        $access = $this->db->queryOne(
-            "SELECT member_paid_enabled, member_digistore_product_id, member_price_monthly
-             FROM webapp_access_settings WHERE webapp_id = ?",
-            [$webapp->id]
-        );
-
-        $color = $branding->primary_color ?? $webapp->primary_color ?? '#1E40AF';
-        $logo = $branding->logo_url ?? $webapp->logo_url ?? '';
-        $emoji = $branding->emoji ?? '';
+        $color = $webapp->primary_color ?? '#1E40AF';
+        $logo = $webapp->logo_url ?? '';
+        $emoji = $webapp->emoji ?? '';
         $name = $webapp->name;
         $desc = $webapp->description ?: "Werde Teil von {$name}";
         $niche = $webapp->niche ?: '';
         $members = (int)($memberCount->cnt ?? 0);
         $courses = (int)($courseCount->cnt ?? 0);
 
-        // v1.1: Bei paid → Buy-Button zur DS24-Kassenseite, sonst /register
+        // Pay-First-Flow
         $isPaid = $access
             && (int)($access->member_paid_enabled ?? 0) === 1
             && !empty($access->member_digistore_product_id);
@@ -104,7 +107,6 @@ class JoinController
             ? '<img src="' . $e($logo) . '" alt="' . $e($name) . '" style="width:80px;height:80px;border-radius:20px;object-fit:cover">'
             : '<div style="width:80px;height:80px;border-radius:20px;background:' . $e($color) . ';display:flex;align-items:center;justify-content:center;font-size:36px;color:#fff;font-weight:800">' . ($emoji ?: mb_substr($name, 0, 1)) . '</div>';
 
-        // v1.1: Button-Text + Target je nach paid
         $btnText = $isPaid
             ? ('Jetzt beitreten' . ($priceLabel ? " \u{2014} {$priceLabel}" : ''))
             : 'Kostenlos beitreten';
@@ -159,7 +161,7 @@ HTML;
         if ($courseLabel) echo '<div><div class="stat-val">' . $courseLabel . '</div><div class="stat-lbl">Lerninhalte</div></div>';
         echo '</div>';
 
-        // v1.2: KI-Hinweis-Banner — UWG / KI-VO Art. 50 Pflichtinfo VOR Interaktion
+        // KI-Hinweis-Banner — UWG / KI-VO Art. 50 Pflichtinfo VOR Interaktion
         echo '<div class="ai-hint" role="note">'
            . '<span class="ai-hint-icon">' . "\u{1F916}" . '</span>'
            . '<span><b>KI-unterst&uuml;tzte Community.</b> Posts, Kommentare und Empfehlungen werden &uuml;berwiegend durch KI-Experten &amp; einen KI-Coach erzeugt &mdash; alle KI-Inhalte sind sichtbar mit &bdquo;' . "\u{1F916}" . ' KI&ldquo; gekennzeichnet.</span>'
