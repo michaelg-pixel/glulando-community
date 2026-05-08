@@ -1,5 +1,6 @@
 /**
- * member-wa-spaces-strip.js v1.0
+ * member-wa-spaces-strip.js v1.1
+ * v1.1: Hash-Check (kein Re-Render bei jedem Tick), Click-Retry-Loop, Resize-Refresh
  * Mobile-only: Horizontale Spaces-Bar oberhalb der Bottom-Tabs.
  * Tap = Section 'channels' + Item-Click (gleiche Logik wie wa-rail).
  * Sichtbar nur auf /dashboard, wenn Spaces vorhanden und kein Chat/Space-Feed offen.
@@ -9,7 +10,7 @@
 if(typeof API==='undefined'||typeof Router==='undefined') return;
 
 var BAR='wa-spaces-strip', POLL=1500, COOL=20000;
-var TS=0, CACHE=[], LAST_W=null;
+var TS=0, CACHE=[], LAST_W=null, LAST_HASH='';
 
 function isMobile(){return window.innerWidth<=768;}
 function onDash(){return location.pathname==='/dashboard';}
@@ -47,7 +48,7 @@ function ensureBar(){
 
 async function fetchSpaces(force){
  var now=Date.now(),wid=getWid();
- if(wid!==LAST_W){TS=0;LAST_W=wid;}
+ if(wid!==LAST_W){TS=0;LAST_W=wid;LAST_HASH='';}
  if(!force && now-TS<COOL && CACHE.length) return CACHE;
  TS=now;
  try{
@@ -72,6 +73,31 @@ function decodeIcon(s){
 function hide(bar){
  if(bar) bar.classList.remove('show');
  document.body.classList.remove('wa-strip-on');
+ LAST_HASH='';
+}
+
+function buildHash(){
+ var path=location.pathname;
+ return path+'|'+CACHE.map(function(s){
+  return s.id+':'+(s.name||'')+':'+(s.image_url||'')+':'+(s.icon||'')+':'+(s.has_access?1:0);
+ }).join(',');
+}
+
+function gotoSpace(sid){
+ try{
+  if(typeof WaDash!=='undefined'&&WaDash.switchSection){
+   WaDash.switchSection('channels');
+   var tries=0;
+   var t=setInterval(function(){
+    tries++;
+    var item=document.querySelector('.wa-it[data-id="sp-'+sid+'"]');
+    if(item){clearInterval(t);item.click();}
+    else if(tries>15){clearInterval(t);}
+   },150);
+   return;
+  }
+ }catch(e){}
+ Router.navigate('/spaces/'+sid);
 }
 
 function render(){
@@ -79,6 +105,11 @@ function render(){
  if(!isMobile()||!onDash()||ctOpen()||isSuper()||!CACHE.length){
   hide(bar);return;
  }
+ /* Hash-Check: nur neu rendern wenn sich was \u00e4ndert (Scroll-Position bleibt) */
+ var newHash=buildHash();
+ if(newHash===LAST_HASH && bar.classList.contains('show')) return;
+ LAST_HASH=newHash;
+
  var path=location.pathname;
  var html=CACHE.map(function(s){
   var locked=!s.has_access&&s.access_type!=='free';
@@ -99,17 +130,7 @@ function render(){
  bar.querySelectorAll('.wa-strip-it').forEach(function(el){
   el.addEventListener('click',function(){
    var sid=el.dataset.sid;if(!sid) return;
-   try{
-    if(typeof WaDash!=='undefined'&&WaDash.switchSection){
-     WaDash.switchSection('channels');
-     setTimeout(function(){
-      var item=document.querySelector('.wa-it[data-id="sp-'+sid+'"]');
-      if(item) item.click();
-     },220);
-     return;
-    }
-   }catch(e){}
-   Router.navigate('/spaces/'+sid);
+   gotoSpace(sid);
   });
  });
 }
@@ -130,11 +151,13 @@ setInterval(function(){
  refresh(force);
 },POLL);
 
-/* Resize: hide on Desktop */
+/* Resize: sofort reagieren statt auf n\u00e4chsten Polling-Tick warten */
+var _rsT=null;
 window.addEventListener('resize',function(){
- if(!isMobile()) hide(document.getElementById(BAR));
+ if(_rsT) clearTimeout(_rsT);
+ _rsT=setTimeout(function(){ refresh(false); },200);
 });
 
-window.refreshSpacesStrip=function(){refresh(true);};
+window.refreshSpacesStrip=function(){LAST_HASH='';refresh(true);};
 
 })();
