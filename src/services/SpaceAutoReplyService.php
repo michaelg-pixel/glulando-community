@@ -1,19 +1,15 @@
 <?php
 /**
- * glulando.de — Space Auto-Reply Service v2.9
- * v2.9 (2026-05-08): + 'smart'-Mode (Fragen + Hilfegesuche).
- *      checkTrigger nutzt jetzt ReplyTriggerHelper. modeInstruction-match
- *      um 'smart'-Branch erweitert (sonst Fall-through ins [NO_REPLY]-Default).
- * v2.8 (2026-05-06): getAdminUser() + persona-name-Fallback nutzen jetzt tenants.owner_user_id
- *       wenn kein Admin in users mit u.tenant_id = w.tenant_id existiert.
- * v2.7 (2026-05-05): handleNewPost akzeptiert jetzt auch Posts ohne space_id.
- * v2.6.1: Doppelte ProductRecommendationService-Instanziierung weg.
+ * glulando.de — Space Auto-Reply Service v3.0
+ * v3.0 (2026-05-08): Lite-Mode — KI antwortet IMMER auch auf Preis-/Empfehlungs-Fragen.
+ *      + OfferContextHelper liefert Liste eigener Angebote + Affiliate-Produkte
+ *        mit Preis und Link in den System-Prompt.
+ *      + Anti-Halluzination-Regel umgekehrt: KI DARF und SOLL aus der Liste empfehlen.
+ *      Real-Coach soll nicht mehr manuell antworten muessen.
+ * v2.9: + 'smart'-Mode (Fragen + Hilfegesuche).
+ * v2.8: getAdminUser-Fallback auf tenants.owner_user_id.
+ * v2.7: handleNewPost akzeptiert Posts ohne space_id.
  * v2.6: + ProductRecommendationService Integration.
- * v2.5: + Globaler Glulando-Guard-Block.
- * v2.4: + Anti-Halluzination.
- * v2.3: Kollisions-Check mit SalesSignalDetector.
- * v2.2: Bump last_activity_at bei Kommentar.
- * v2.1: @mention Stil.
  */
 
 namespace Glulando\Services;
@@ -34,14 +30,11 @@ class SpaceAutoReplyService
         'persoenlich'       => 'Teile eine kurze persoenliche Anekdote. 1-2 Saetze.',
         'emoji_react'       => 'Reagiere sehr kurz (5-15 Woerter). Wie WhatsApp.',
         'inhaltlich'        => 'Geh auf einen Punkt ein und ergaenze etwas Neues. Max 2 Saetze.',
-        'direkte_ansprache' => 'Sprich den Autor direkt mit @AUTHOR_NAME an und bezieh dich konkret auf seinen Kommentar. Wie "@max guter Punkt, das seh ich auch so!" oder "@lisa probier mal X dafuer". Immer mit @ anfangen.',
+        'direkte_ansprache' => 'Sprich den Autor direkt mit @AUTHOR_NAME an und bezieh dich auf seinen Kommentar. Wie "@max guter Punkt!" oder "@lisa probier mal X". Immer mit @ anfangen.',
     ];
 
     public function __construct() { $this->db = Database::getInstance(); $this->ai = new AiService(); }
 
-    /**
-     * v2.7: Akzeptiert auch Posts ohne space_id. Fallback auf community_ai_config.
-     */
     public function handleNewPost(int $postId, int $webappId, int $authorId): bool
     {
         try {
@@ -178,15 +171,13 @@ class SpaceAutoReplyService
         return true;
     }
 
-    /**
-     * v2.9: Zentraler Trigger-Helper (smart-Mode wird unterstuetzt).
-     */
     private function checkTrigger(string $mode, string $content): ?string
     {
         return ReplyTriggerHelper::getReason($mode, $content);
     }
 
     /**
+     * v3.0: + OfferContext, lockere Anti-Hallu-Regel.
      * @return array{reply:string,product:?array}|null
      */
     private function generateReply(string $content, object $config, ?object $space, int $webappId, int $authorId = 0, string $authorName = ''): ?array
@@ -201,7 +192,6 @@ class SpaceAutoReplyService
 
         $style = $config->comment_style ?? 'freundlich, hilfsbereit, motivierend';
         $customPrompt = $config->comment_prompt ?? '';
-        // v2.9: + 'smart'-Branch (sonst Fall-through ins default = [NO_REPLY])
         $modeInstruction = match ($config->auto_reply_mode) {
             'questions' => 'Antworte NUR bei echten Fragen. Bei reinen Aussagen: [NO_REPLY]',
             'smart'     => 'Antworte bei Fragen ODER erkennbaren Hilfegesuchen / Problemen. Bei reinen Zustimmungen oder Erfolgsmeldungen: [NO_REPLY]',
@@ -225,8 +215,9 @@ class SpaceAutoReplyService
         if ($customPrompt) $sys .= "\nAdmin-Vorgabe: {$customPrompt}";
         $sys .= "\n\n{$modeInstruction}\n\nDEINE AUFGABE: {$styleInstruction}";
         $sys .= "\n\nSTRIKTE REGELN:\n- MAX " . self::MAX_REPLY_CHARS . " Zeichen.\n- Keine Aufzaehlungen.\n- Max 1 Emoji. Wie WhatsApp.";
-        $sys .= "\n- NIEMALS konkrete Kurse, Videos, Produkte, Links, PDFs oder Ressourcen empfehlen oder benennen, die nicht WORTWOERTLICH in 'Admin-Vorgabe', 'Wissen' oder 'PRODUKT-EMPFEHLUNG' unten stehen. Keine erfundenen Kursnamen wie 'Kurs fuer Einsteiger' o.ae.";
-        $sys .= "\n- Wenn jemand nach einem Kurs/Video/Tool fragt und nichts Passendes im Wissen steht: allgemein bleiben, einen Tipp geben ODER nachfragen. Nie etwas erfinden.";
+        // v3.0: lockere Regel — KI darf empfehlen wenn was passt
+        $sys .= "\n- Du DARFST und SOLLST passende Angebote aus der ANGEBOTSLISTE (siehe weiter unten) mit Preis und Link nennen, wenn der Member nach einer Empfehlung oder einem Preis fragt.";
+        $sys .= "\n- Erfinde NIE Produkte, Preise oder Links die NICHT in der Angebotsliste stehen.";
         $sys .= "\n\nBEISPIELE:\n- \"Guter Punkt! Bei mir hats geholfen, erstmal klein anzufangen.\"";
         $sys .= "\n- \"Spannend \xF0\x9F\x91\x80 Welche Nische hast du dir ausgeguckt?\"";
         if ($authorName) {
@@ -235,6 +226,9 @@ class SpaceAutoReplyService
         }
 
         $sys .= $this->buildReferralHint($webappId, $authorId);
+
+        // v3.0: OfferContext — KI sieht alle Angebote mit Preis + Link
+        try { $sys .= OfferContextHelper::getOfferBlock($webappId); } catch (\Throwable $e) {}
 
         $sys .= GlulandoKnowledgeBase::getGlobalGuardBlock();
 
@@ -259,7 +253,7 @@ class SpaceAutoReplyService
         }
 
         $model = $this->ai->resolveModel($webappId, 'coaching');
-        $result = $this->ai->chat($sys, [['role' => 'user', 'content' => $content]], $model, $webappId, 0.9, 160);
+        $result = $this->ai->chat($sys, [['role' => 'user', 'content' => $content]], $model, $webappId, 0.9, 220);
         $reply = trim($result['content'] ?? '');
         if (empty($reply) || str_contains($reply, '[NO_REPLY]')) return null;
         return ['reply' => $this->enforceCharLimit($reply), 'product' => $product];
@@ -297,9 +291,6 @@ class SpaceAutoReplyService
         return "\n\nEMPFEHLUNGSPROGRAMM: Vorhanden ({$credits} Credits + {$xp} XP). Bei positiven Posts dezent erwaehnen.";
     }
 
-    /**
-     * v2.8: Mit Fallback auf tenants.owner_user_id.
-     */
     private function getAdminUser(int $webappId): ?object
     {
         $admin = $this->db->queryOne(
