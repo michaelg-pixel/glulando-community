@@ -1,19 +1,13 @@
 /**
- * community-widgets-extras-patch.js v1.0
+ * community-widgets-extras-patch.js v1.1
+ * v1.1: Bug-Fixes
+ *  - Initial Race: Wenn loadCommunity() VOR API-Hook lief und Cache leer ist,
+ *    triggert patchEmptyCards einmalig einen aktiven Reload (mit Mutex).
+ *  - Carousel: mouseleave-Event resumiert Auto-Switch (vorher dauerhaft pausiert).
+ *  - Cleanup: dead code (head/body Variablen) entfernt.
+ * v1.0: Renderer + Click-Tracking + Carousel + Countdown.
  *
- * Erweitert community-widgets-sidebar.js um Renderer fuer 5 neue Widget-Typen:
- *  - bestsellers
- *  - deal_of_the_day  (mit Live-Countdown)
- *  - recommendation_carousel
- *  - paid_spaces_cta
- *  - trending_posts
- *
- * + Click-Tracking auf Affiliate-Buttons (POST /community/widgets/click).
- *
- * Mechanik: Wir hooken in den globalen Render-Switch. Da der Original-Renderer
- * im IIFE gekapselt ist, nutzen wir einen MutationObserver der nach dem Render
- * leere Karten mit unseren Daten fuellt — und ein delegiertes Click-Listener
- * fuer Affiliate-CTAs.
+ * Renderer fuer 5 neue Widget-Typen + Click-Tracking auf Affiliate-CTAs.
  */
 (function(){
 'use strict';
@@ -111,49 +105,89 @@ var RENDERERS = {
 };
 
 /* ── Patch in den Sidebar-Renderer einklinken ─────────────────── */
+var _refetchInFlight = false;
+
 function patchEmptyCards(scope){
     if(!scope) return;
+    var emptyCardsWithExtraTypes = false;
     scope.querySelectorAll('.cw-card[data-w-id]').forEach(function(card){
-        // Schon gerendert? (Body hat schon Inhalt)
-        var head = card.querySelector('.cw-h');
-        if(!head) return;
-        var body = head.nextSibling;
-        // Original-Renderer schreibt fuer unbekannte Typen "<div class="cw-empty">{type}</div>"
         var emptyHook = card.querySelector('.cw-empty');
         if(!emptyHook) return;
         var typeFromEmpty = (emptyHook.textContent || '').trim();
         if(EXTRA_TYPES.indexOf(typeFromEmpty) < 0) return;
-        // Daten aus dem _community-State holen — dafuer triggern wir das letzte
-        // API-Result aus window.__cwData, das wir unten verfuegbar machen
+        emptyCardsWithExtraTypes = true;
         var wid = card.dataset.wId;
-        var w = (window.__cwLatestWidgets || []).find(function(x){ return x.id == wid; });
+        var cache = window.__cwLatestWidgets || [];
+        var w = cache.find(function(x){ return x.id == wid; });
         if(!w) return;
         var fn = RENDERERS[w.type];
         if(!fn) return;
         emptyHook.outerHTML = fn(w.data || {});
         bindCarousel(card);
     });
+
+    // v1.1 Fix: Wenn empty Cards mit Extra-Types vorhanden sind, aber Cache
+    // leer/unvollstaendig ist -> einmaligen aktiven Reload triggern
+    if(emptyCardsWithExtraTypes && !_refetchInFlight && typeof API !== 'undefined' && API.get){
+        var cache = window.__cwLatestWidgets || [];
+        var hasMatch = false;
+        scope.querySelectorAll('.cw-card[data-w-id] .cw-empty').forEach(function(h){
+            var t = (h.textContent || '').trim();
+            if(EXTRA_TYPES.indexOf(t) >= 0){
+                var wid = h.closest('.cw-card').dataset.wId;
+                if(cache.find(function(x){ return x.id == wid; })) hasMatch = true;
+            }
+        });
+        if(!hasMatch){
+            _refetchInFlight = true;
+            try {
+                var widParam = '';
+                try {
+                    var w = localStorage.getItem('gl_last_community');
+                    if(w) widParam = '?webapp_id=' + w;
+                } catch(_){}
+                Promise.resolve(API.get('/community/widgets' + widParam))
+                    .catch(function(){})
+                    .finally(function(){
+                        setTimeout(function(){ _refetchInFlight = false; }, 1500);
+                    });
+            } catch(_){ _refetchInFlight = false; }
+        }
+    }
 }
 
 function bindCarousel(scope){
     scope.querySelectorAll('.cw-cs-wrap').forEach(function(wrap){
-        var dots = scope.querySelectorAll('.cw-cs-dot');
+        if(wrap.__bound) return;
+        wrap.__bound = true;
+        var card = wrap.closest('.cw-card') || wrap.parentNode;
+        var dots = card.querySelectorAll('.cw-cs-dot');
         var slides = wrap.querySelectorAll('.cw-cs-slide');
         if(!dots.length || !slides.length) return;
-        var auto = setInterval(function(){
+
+        var auto = null;
+        function step(){
             var current = -1;
             slides.forEach(function(s,i){ if(s.style.display !== 'none') current = i; });
             var next = (current + 1) % slides.length;
             slides.forEach(function(s,i){ s.style.display = i===next?'block':'none'; });
             dots.forEach(function(d,i){ d.style.background = i===next?'#00a884':'#cbd5e1'; });
-        }, 5000);
-        wrap.addEventListener('mouseenter', function(){ clearInterval(auto); });
+        }
+        function start(){ if(!auto) auto = setInterval(step, 5000); }
+        function stop(){ if(auto){ clearInterval(auto); auto = null; } }
+
+        start();
+        // v1.1 Fix: mouseleave resumiert (vorher dauerhaft pausiert)
+        wrap.addEventListener('mouseenter', stop);
+        wrap.addEventListener('mouseleave', start);
+
         dots.forEach(function(dot){
             dot.onclick = function(e){
                 e.preventDefault(); e.stopPropagation();
                 var idx = parseInt(dot.dataset.idx,10) || 0;
                 slides.forEach(function(s,i){ s.style.display = i===idx?'block':'none'; });
                 dots.forEach(function(d,i){ d.style.background = i===idx?'#00a884':'#cbd5e1'; });
+                stop(); start();
             };
         });
     });
@@ -215,7 +249,5 @@ var iv = setInterval(function(){
 }, 150);
 
 startCountdowns();
-
-// Fallback: Periodisch leere Karten patchen (falls Sidebar verzoegert rendert)
 setInterval(function(){ patchEmptyCards(document); }, 1500);
 })();
