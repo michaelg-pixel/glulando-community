@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — AI Selling Compliance Controller v1.0
+ * glulando.de — AI Selling Compliance Controller v1.1
+ *
+ * v1.1: superadminAuditLog akzeptiert nun Tenant-ID statt Webapp-ID
+ *       (passt zum SuperAdmin-Routing-Schema /tenants/{id}/...).
+ *       Webapp-ID wird intern aufgeloest (erste aktive Webapp des Tenants).
  *
  * Verwaltet das EU-KI-VO Art. 5 Opt-in fuer KI-Persona-Verkauf.
  * Default ist OFF (compliant). Admin kann auf eigene Verantwortung opt-in,
@@ -8,11 +12,11 @@
  * und Versions-Hash in legal_disclaimer_log persistiert.
  *
  * Endpoints (Admin):
- *   GET  /api/v1/admin/compliance/ai-selling           → Status + History
- *   POST /api/v1/admin/compliance/ai-selling           → Status setzen + Audit
+ *   GET  /api/v1/admin/compliance/ai-selling            → Status + History
+ *   POST /api/v1/admin/compliance/ai-selling            → Status setzen + Audit
  *
  * Endpoints (SuperAdmin):
- *   GET  /api/v1/superadmin/compliance/{wid}/ai-selling → Audit-Trail je Tenant
+ *   GET  /api/v1/superadmin/tenants/{id}/compliance/ai-selling
  *
  * Audit-Strategie:
  *   - page_type = 'ai_selling_optin'
@@ -187,22 +191,30 @@ class AiSellingComplianceController
         ]);
     }
 
-    /** GET /superadmin/compliance/{wid}/ai-selling — voller Audit-Trail (SuperAdmin) */
+    /**
+     * GET /superadmin/tenants/{id}/compliance/ai-selling — Audit-Trail je Tenant.
+     *
+     * v1.1: Akzeptiert TENANT-ID (nicht webapp-ID) und resolved zu Webapp.
+     */
     public function superadminAuditLog(array $params): void
     {
-        $wid = (int)($params['wid'] ?? 0);
-        if ($wid <= 0) { Response::error('Webapp-ID erforderlich.', 422); return; }
+        $tenantId = (int)($params['id'] ?? 0);
+        if ($tenantId <= 0) { Response::error('Tenant-ID erforderlich.', 422); return; }
 
+        // Erste aktive Webapp des Tenants
         $tenant = $this->db->queryOne(
-            "SELECT w.id, w.name, w.subdomain, t.id AS tenant_id,
+            "SELECT w.id AS webapp_id, w.name, w.subdomain, t.id AS tenant_id,
                     u.email AS owner_email, u.first_name, u.last_name
-             FROM webapps w
-             JOIN tenants t ON t.id = w.tenant_id
+             FROM tenants t
+             JOIN webapps w ON w.tenant_id = t.id AND w.status = 'active'
              LEFT JOIN users u ON u.id = t.owner_user_id
-             WHERE w.id = ? LIMIT 1",
-            [$wid]
+             WHERE t.id = ?
+             ORDER BY w.id ASC LIMIT 1",
+            [$tenantId]
         );
-        if (!$tenant) { Response::error('Webapp nicht gefunden.', 404); return; }
+        if (!$tenant) { Response::error('Tenant nicht gefunden oder ohne aktive Webapp.', 404); return; }
+
+        $wid = (int)$tenant->webapp_id;
 
         $cfg = $this->db->queryOne(
             "SELECT recommend_products, sales_replies_enabled, autopost_use_products,
@@ -244,7 +256,8 @@ class AiSellingComplianceController
 
         Response::success([
             'tenant'        => [
-                'webapp_id'   => (int)$tenant->id,
+                'tenant_id'   => (int)$tenant->tenant_id,
+                'webapp_id'   => $wid,
                 'name'        => $tenant->name,
                 'subdomain'   => $tenant->subdomain,
                 'owner_email' => $tenant->owner_email,
