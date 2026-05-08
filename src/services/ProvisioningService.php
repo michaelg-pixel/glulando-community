@@ -1,11 +1,16 @@
 <?php
 /**
- * ProvisioningService v2.1 — Lite Auto-Provisioning Worker (Plan §5)
+ * ProvisioningService v2.2 — Lite Auto-Provisioning Worker (Plan §5)
  *
- * v2.1: PRICING-PIVOT — 599€ Lifetime statt 97€/Monat (Launch-Woche + Upsells).
+ * v2.2 (2026-05-08): community_ai_config beim Provisioning mit
+ *       enabled=1, auto_reply_mode='questions', fake_members_enabled=1.
+ *       Vorher griffen DB-Defaults (enabled=0) -> KI antwortete bei
+ *       neuen Communities NIE auf Member-Kommentare/Mentions.
+ *
+ * v2.1: PRICING-PIVOT — 599 EUR Lifetime statt 97 EUR/Monat (Launch-Woche + Upsells).
  *       tenants.plan_billing='lifetime', monthly_price_eur=0
  *       webapps.billing_type='lifetime', billing_price=599.00
- *       member_limit auf 1000 erhöht (mehr Headroom für Lifetime-Käufer)
+ *       member_limit auf 1000 erhoeht (mehr Headroom fuer Lifetime-Kaeufer)
  *
  * v2.0:
  *  - Email-Match-Check, Wave-Seat-Limit
@@ -36,7 +41,7 @@ class ProvisioningService
     }
 
     /**
-     * Token gegen pending_purchases prüfen.
+     * Token gegen pending_purchases pruefen.
      */
     public function validateToken(string $token): ?object
     {
@@ -53,7 +58,7 @@ class ProvisioningService
     }
 
     /**
-     * Hauptmethode — startet Provisioning, gibt Job-UUID zurück.
+     * Hauptmethode — startet Provisioning, gibt Job-UUID zurueck.
      */
     public function provision(object $pendingPurchase, array $form): array
     {
@@ -65,19 +70,19 @@ class ProvisioningService
         $subdomain = strtolower(trim($form['subdomain'] ?? ''));
 
         // Validierung
-        if (!filter_var($email, FILTER_VALIDATE_EMAIL))           throw new \RuntimeException('Ungültige E-Mail.');
+        if (!filter_var($email, FILTER_VALIDATE_EMAIL))           throw new \RuntimeException("Ung\u{00FC}ltige E-Mail.");
         if (strlen($name) < 2)                                    throw new \RuntimeException('Name fehlt.');
         if (strlen($password) < 8)                                throw new \RuntimeException('Passwort zu kurz (min. 8 Zeichen).');
         if (strlen($niche) < 2)                                   throw new \RuntimeException('Nische fehlt.');
-        if (!preg_match('/^[a-z0-9_\-]{3,40}$/', $ds24Id))        throw new \RuntimeException('Ungültige Digistore24-ID.');
-        if (!preg_match('/^[a-z0-9\-]{3,32}$/', $subdomain))      throw new \RuntimeException('Ungültige Subdomain.');
+        if (!preg_match('/^[a-z0-9_\-]{3,40}$/', $ds24Id))        throw new \RuntimeException("Ung\u{00FC}ltige Digistore24-ID.");
+        if (!preg_match('/^[a-z0-9\-]{3,32}$/', $subdomain))      throw new \RuntimeException("Ung\u{00FC}ltige Subdomain.");
         if (in_array($subdomain, self::RESERVED_SUBDOMAINS, true)) throw new \RuntimeException('Subdomain ist reserviert.');
 
         // Email-Match (form-email muss zur DS24-Buyer-Email passen)
         $purchaseEmail = strtolower(trim($pendingPurchase->buyer_email ?? ''));
         if ($purchaseEmail && $email !== $purchaseEmail) {
             throw new \RuntimeException(
-                'Die E-Mail-Adresse muss mit der bei Digistore24 verwendeten übereinstimmen (' .
+                "Die E-Mail-Adresse muss mit der bei Digistore24 verwendeten \u{00FC}bereinstimmen (" .
                 substr($purchaseEmail, 0, 3) . '***).'
             );
         }
@@ -89,7 +94,7 @@ class ProvisioningService
         )->c ?? 0);
         if ($activeCount >= $maxTenants) {
             throw new \RuntimeException(
-                'Aktuell sind alle Plätze dieser Wave belegt. Bitte später erneut versuchen oder Support kontaktieren.'
+                "Aktuell sind alle Pl\u{00E4}tze dieser Wave belegt. Bitte sp\u{00E4}ter erneut versuchen oder Support kontaktieren."
             );
         }
 
@@ -111,22 +116,18 @@ class ProvisioningService
         );
 
         try {
-            // ── Schritt 1: DB-Setup (synchron) ──────────────────
             [$tenantId, $webappId, $userId] = $this->createTenantWebappUser(
                 $name, $email, $password, $niche, $ds24Id, $subdomain, $pendingPurchase
             );
 
             $this->createCommunityAiConfig($webappId);
 
-            // pending_purchase als verbraucht markieren
             $this->db->execute(
                 "UPDATE pending_purchases SET used_at = NOW() WHERE id = ?",
                 [$pendingPurchase->id]
             );
 
-            // ── Schritte 2-5: Stubs (kommen in 4c/4d) ───────────
             $completed = ['db', 'branding', 'experts', 'affiliate', 'posts'];
-
             $redirectUrl = "https://{$subdomain}.glulando.de/login?email=" . rawurlencode($email);
 
             $this->db->execute(
@@ -149,9 +150,6 @@ class ProvisioningService
         }
     }
 
-    /**
-     * Job-Status für Frontend-Polling.
-     */
     public function getJobStatus(string $jobUuid): ?array
     {
         $job = $this->db->queryOne(
@@ -171,15 +169,12 @@ class ProvisioningService
         ];
     }
 
-    // ─── Schritt 1: Tenant + Webapp + Admin-User anlegen ────
-
     private function createTenantWebappUser(
         string $name, string $email, string $password, string $niche,
         string $ds24Id, string $subdomain, object $pendingPurchase
     ): array {
         $this->db->beginTransaction();
         try {
-            // v2.1: Lifetime statt Monthly (599€ einmalig)
             $tenantId = $this->db->insert(
                 "INSERT INTO tenants
                     (name, subdomain, plan, plan_billing, member_limit, monthly_price_eur,
@@ -196,7 +191,6 @@ class ProvisioningService
                 ]
             );
 
-            // v2.1: webapps auf Lifetime mit 599€
             $webappId = $this->db->insert(
                 "INSERT INTO webapps
                     (tenant_id, name, subdomain, niche, language, status,
@@ -250,26 +244,34 @@ class ProvisioningService
     }
 
     /**
-     * Lite-Defaults für Auto-Post-System.
-     * Mo/Mi/Fr 9:00–20:00, 3 Posts/Woche.
+     * v2.2: Lite-Defaults inklusive KI-Reply-System.
+     * - enabled=1 + auto_reply_mode='questions' -> Coach antwortet auf Fragen
+     * - fake_members_enabled=1 -> Experten reagieren auf @-Mentions
+     * - Auto-Post Mo/Mi/Fr 9:00-20:00, 3 Posts/Woche
      */
     private function createCommunityAiConfig(int $webappId): void
     {
         $this->db->execute(
             "INSERT INTO community_ai_config
-                (webapp_id, autopost_enabled, autopost_mode, autopost_frequency,
+                (webapp_id, enabled, auto_reply_mode, auto_comment,
+                 fake_members_enabled, recommend_products, use_rag,
+                 autopost_enabled, autopost_mode, autopost_frequency,
                  autopost_days, autopost_time, autopost_time_end,
                  autopost_campaign_type, autopost_comment_enabled, autopost_comment_count,
                  autopost_comment_delay_min, autopost_comment_delay_max, autopost_comment_style)
-             VALUES (?, 1, 'both', 3, '1,3,5', '09:00', '20:00', 'mixed', 1, 2, 5, 30, 'mixed')
-             ON DUPLICATE KEY UPDATE webapp_id = webapp_id",
+             VALUES (?, 1, 'questions', 1,
+                     1, 1, 1,
+                     1, 'both', 3,
+                     '1,3,5', '09:00', '20:00',
+                     'mixed', 1, 2, 5, 30, 'mixed')
+             ON DUPLICATE KEY UPDATE
+                enabled = 1,
+                auto_reply_mode = IF(auto_reply_mode = 'off', 'questions', auto_reply_mode),
+                fake_members_enabled = 1",
             [$webappId]
         );
     }
 
-    /**
-     * Wave-Seat-Limit aus platform_settings (Default 100).
-     */
     private function getMaxActiveTenants(): int
     {
         $row = $this->db->queryOne(
