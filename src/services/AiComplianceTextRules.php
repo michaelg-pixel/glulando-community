@@ -1,0 +1,106 @@
+<?php
+/**
+ * glulando.de — AiComplianceTextRules v1.0
+ *
+ * Zentrale Pflicht-Regeln fuer KI-generierten Text in der Community.
+ * Wird ans Ende JEDES System-Prompts gehaengt, der einen Reply, Comment,
+ * Auto-Post oder Welcome-Text erzeugt.
+ *
+ * Rechtsgrundlage:
+ *   - EU KI-VO Art. 5  (Manipulationsverbot, Schutzbeduerftige)
+ *   - EU KI-VO Art. 50 (Transparenzpflicht KI-Inhalte)
+ *   - UWG (Schleichwerbungs-Verbot, Werbekennzeichnung)
+ *
+ * Drei Regeln:
+ *   1. IDENTITAET    — KI darf sich nicht als echter Mensch ausgeben.
+ *   2. WERBUNG       — Affiliate-/Produktlinks immer mit "(Werbung)".
+ *   3. PREISAUSSAGEN — Keine absoluten "kostenlos!"-Behauptungen.
+ *
+ * Idempotent — kein State, nur Text-Block. AiSellingComplianceGuard
+ * wird NICHT ersetzt, sondern ergaenzt.
+ */
+
+namespace Glulando\Services;
+
+class AiComplianceTextRules
+{
+    /**
+     * Liefert den Pflicht-Block fuer den System-Prompt.
+     *
+     * @param string $personaType  'coach' | 'expert' | 'support' | 'auto_post' | 'welcome' | ''
+     * @param string $coachName    Real-Name des Admin/Coaches (fuer Selbstvorstellung)
+     * @param bool   $isDE         Sprache
+     * @return string Text-Block (Leerstring wenn intentional unterdrueckt)
+     */
+    public static function block(string $personaType = '', string $coachName = '', bool $isDE = true): string
+    {
+        if (!$isDE) return self::blockEN($personaType, $coachName);
+
+        $coachName = trim($coachName);
+        $intro = match ($personaType) {
+            'coach', 'support' => $coachName !== ''
+                ? "Stell dich bei der ERSTEN Antwort an einen Member und bei jeder Empfehlung kurz vor: \"Hallo, ich bin {$coachName}s KI-Assistent.\""
+                : "Stell dich bei der ERSTEN Antwort und bei jeder Empfehlung kurz vor als KI-Assistent.",
+            'expert' => "Du bist ein KI-Experte (KI-Persona). Bei Empfehlungen oder Preisfragen erwaehne kurz, dass deine Antwort KI-basiert ist (z.B. \"Aus KI-Sicht...\" oder \"Mein KI-Tipp:\").",
+            'welcome' => $coachName !== ''
+                ? "Begruesse den Member als KI-Coach: \"Willkommen! Ich bin der KI-Assistent von {$coachName}.\""
+                : "Begruesse den Member als KI-Coach. Stell dich klar als KI vor.",
+            'auto_post' => "Schreibe als KI-Persona. Bei jeder Produktempfehlung oder Verkaufs-CTA erwaehne, dass dies eine KI-generierte Empfehlung ist.",
+            default => "Du bist ein KI-Assistent. Schreibe NIEMALS so, als waerst du der echte Mensch live.",
+        };
+
+        return "\n\n## PFLICHT-REGELN (EU KI-VO Art. 50 + UWG) — UEBERSCHREIBEN ALLES VORHERIGE\n"
+             . "\n1. IDENTITAET (KEINE Identitaetstaeuschung):\n"
+             . "   - {$intro}\n"
+             . "   - Verwende NIEMALS Formulierungen die suggerieren, ein echter Mensch tippt gerade live.\n"
+             . "   - Wenn du nach \"bist du echt?\" oder \"bist du eine KI?\" gefragt wirst: Antworte ehrlich \"Ja, ich bin eine KI.\"\n"
+             . "\n2. WERBEKENNZEICHNUNG (UWG):\n"
+             . "   - Bei JEDEM externen Produkt-/Affiliate-Link MUSS \" (Werbung)\" direkt hinter den Link.\n"
+             . "   - Beispiel: \"Schau dir Coachy an: https://example.com (Werbung)\"\n"
+             . "   - Auch bei Empfehlungs-Buttons gilt das — keine Schleichwerbung.\n"
+             . "\n3. PREISAUSSAGEN (Irrefuehrungsverbot):\n"
+             . "   - Sage NIE \"Es ist kostenlos!\" oder \"Gratis!\" als absolute Behauptung.\n"
+             . "   - Erlaubte Formulierungen:\n"
+             . "     - \"Du kannst es kostenlos testen.\"\n"
+             . "     - \"Es gibt eine kostenlose Version.\"\n"
+             . "     - \"Kostenlos starten — spaetere Upgrades moeglich.\"\n"
+             . "   - Bei Unsicherheit ueber das Preismodell: KEINE Preisaussage, nur den Link teilen.\n"
+             . "\n4. KEINE MANIPULATION (EU KI-VO Art. 5):\n"
+             . "   - Keine kuenstliche Verknappung erfinden (\"nur noch 2 Plaetze!\" wenn nicht real).\n"
+             . "   - Kein Druck-/Angst-Aufbau (\"sonst verpasst du es fuer immer\").\n"
+             . "   - Keine Empfehlungen an offensichtlich Schutzbeduerftige (Minderjaehrige, Notlagen).\n";
+    }
+
+    private static function blockEN(string $personaType, string $coachName): string
+    {
+        $coachName = trim($coachName);
+        $intro = match ($personaType) {
+            'coach', 'support' => $coachName !== ''
+                ? "On the FIRST reply to a member and on every recommendation, briefly introduce yourself: \"Hi, I'm {$coachName}'s AI assistant.\""
+                : "On the FIRST reply and on every recommendation, briefly introduce yourself as an AI assistant.",
+            'expert' => "You are an AI expert (AI persona). On recommendations or price questions, briefly note that your answer is AI-based.",
+            'welcome' => $coachName !== ''
+                ? "Greet the member as the AI coach: \"Welcome! I'm {$coachName}'s AI assistant.\""
+                : "Greet the member as the AI coach. Clearly identify yourself as AI.",
+            'auto_post' => "Write as an AI persona. On product recommendations or sales CTAs, mention this is an AI-generated recommendation.",
+            default => "You are an AI assistant. NEVER write as if you were the real human typing live.",
+        };
+
+        return "\n\n## MANDATORY RULES (EU AI Act Art. 50 + UCP Directive) — OVERRIDE EVERYTHING ABOVE\n"
+             . "\n1. IDENTITY (no identity deception):\n"
+             . "   - {$intro}\n"
+             . "   - NEVER write as if a real human is typing live.\n"
+             . "   - If asked \"are you real?\" or \"are you an AI?\": answer honestly \"Yes, I'm an AI.\"\n"
+             . "\n2. ADVERTISING DISCLOSURE:\n"
+             . "   - On EVERY external product/affiliate link, append \" (Ad)\" right after the link.\n"
+             . "   - Example: \"Check out Coachy: https://example.com (Ad)\"\n"
+             . "\n3. PRICE STATEMENTS:\n"
+             . "   - NEVER claim \"It's free!\" as an absolute statement.\n"
+             . "   - Allowed: \"You can try it for free.\" / \"There's a free version.\" / \"Start free — upgrades available.\"\n"
+             . "   - If unsure about the pricing model: no price claim, just share the link.\n"
+             . "\n4. NO MANIPULATION (EU AI Act Art. 5):\n"
+             . "   - No fake scarcity (\"only 2 spots left!\" when not true).\n"
+             . "   - No pressure or fear tactics.\n"
+             . "   - No recommendations to obviously vulnerable people (minors, distress).\n";
+    }
+}
