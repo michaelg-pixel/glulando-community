@@ -1,9 +1,10 @@
 /**
- * community-widgets-sidebar.js v3.0
- * v3.0: + Toggle-Button auffaellig RECHTS NEBEN dem Feed (im .wa-ct-Container)
- *       + 2 Tabs im Drawer: "Community" (Admin-Widgets) + "Meine" (User-Widgets)
- *       + Member kann eigene Widgets hinzufuegen, sortieren, loeschen
- *       + Editierbare Widgets: my_notes (Text), quick_links (Link-Liste)
+ * community-widgets-sidebar.js v3.1
+ * v3.1: + User-Widgets erscheinen auch in der Pin-Sidebar rechts vom Feed
+ *       + Pin-Sidebar auch auf /dashboard (Desktop >=1280px), nicht nur /feed
+ *       + "+ Mein Widget" Button direkt in der Pin-Sidebar
+ *       + Edit/Delete-Events binden auch in Pin-Sidebar
+ * v3.0: Toggle in Feed-Container, 2 Tabs Community/Meine, User-Widgets editierbar
  * v2.0: Drawer auf /dashboard /community /spaces/{id}
  * v1.0: rechte Sidebar im Feed
  */
@@ -12,13 +13,13 @@
 
 var WRAP_ID = 'cw-wrap';
 var TOGGLE_ID = 'cw-toggle';
-var _community = [];        // Admin-Widgets
-var _userWidgets = [];      // User-Widgets
+var _community = [];
+var _userWidgets = [];
 var _communityCatalog = [];
 var _userCatalog = [];
 var _activeTab = 'community';
 var _lastWebappId = null;
-var _ROUTES_PIN = ['/feed'];
+var _ROUTES_PIN = ['/feed', '/dashboard'];
 var _ROUTES_DRAWER = ['/feed','/dashboard','/community'];
 var _ROUTES_DRAWER_PREFIX = ['/spaces/'];
 
@@ -36,15 +37,15 @@ function injectCSS(){
     if(document.getElementById('cw-css')) return;
     var s = document.createElement('style'); s.id = 'cw-css';
     s.textContent = [
-        '#cw-wrap{position:fixed;top:60px;right:16px;width:300px;max-height:calc(100vh - 100px);overflow-y:auto;z-index:25;display:none;padding-bottom:90px}',
+        '#cw-wrap{position:fixed;top:70px;right:16px;width:300px;max-height:calc(100vh - 100px);overflow-y:auto;z-index:25;display:none;padding-bottom:90px}',
         '@media(min-width:1280px){#cw-wrap.cw-on{display:block}}',
-        // Toggle-Button — gross, gruen, im wa-ct rechts oben
+        '#cw-wrap .cw-section-label{font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.6px;color:#94a3b8;padding:4px 4px 8px;margin-top:4px}',
+        '#cw-wrap .cw-section-label:first-child{margin-top:0}',
         '#cw-toggle{position:absolute;top:16px;right:16px;z-index:31;width:44px;height:44px;border-radius:50%;background:#00a884;color:#fff;border:none;cursor:pointer;font-size:20px;display:flex;align-items:center;justify-content:center;box-shadow:0 4px 14px rgba(0,168,132,.4);transition:all .2s}',
         '#cw-toggle:hover{transform:scale(1.08);background:#008f70}',
         '#cw-toggle.cw-pulse{animation:cw-pulse 1.5s infinite}',
         '@keyframes cw-pulse{0%,100%{box-shadow:0 4px 14px rgba(0,168,132,.4)}50%{box-shadow:0 4px 24px rgba(0,168,132,.7)}}',
         '@media(min-width:1280px){body[data-cw-pinned="1"] #cw-toggle{display:none}}',
-        // Drawer
         '#cw-drawer{position:fixed;top:0;right:-380px;width:360px;max-width:92vw;height:100vh;background:#fff;color:#1e293b;z-index:50;transition:right .25s ease;overflow-y:auto;box-shadow:-4px 0 20px rgba(0,0,0,.2);display:flex;flex-direction:column}',
         '#cw-drawer.cw-d-open{right:0}',
         '#cw-backdrop{position:fixed;inset:0;background:rgba(0,0,0,.4);z-index:45;display:none}',
@@ -56,7 +57,6 @@ function injectCSS(){
         '.cw-tab{flex:1;padding:12px;background:none;border:none;cursor:pointer;font-size:13px;font-weight:600;color:#64748b;border-bottom:3px solid transparent;transition:all .15s}',
         '.cw-tab.active{color:#00a884;border-bottom-color:#00a884;background:#f0fdf6}',
         '.cw-drawer-body{flex:1;overflow-y:auto;padding:14px 18px 80px}',
-        // Cards
         '.cw-card{background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:14px;margin-bottom:12px;position:relative}',
         '.cw-h{display:flex;align-items:center;gap:8px;margin-bottom:10px;font-size:13px;font-weight:700;color:#475569}',
         '.cw-h-icon{font-size:16px}',
@@ -64,7 +64,7 @@ function injectCSS(){
         '.cw-h-actions button{background:none;border:none;color:#94a3b8;cursor:pointer;font-size:13px;padding:2px 6px;border-radius:4px;line-height:1}',
         '.cw-h-actions button:hover{background:#fff;color:#1e293b}',
         '.cw-h-actions .cw-rm:hover{background:#fef2f2;color:#ef4444}',
-        '.cw-add-btn{display:flex;align-items:center;justify-content:center;gap:6px;width:100%;padding:12px;background:transparent;border:2px dashed #cbd5e1;border-radius:12px;color:#64748b;cursor:pointer;font-size:13px;font-weight:600;transition:all .15s}',
+        '.cw-add-btn{display:flex;align-items:center;justify-content:center;gap:6px;width:100%;padding:12px;background:transparent;border:2px dashed #cbd5e1;border-radius:12px;color:#64748b;cursor:pointer;font-size:13px;font-weight:600;transition:all .15s;margin-top:6px}',
         '.cw-add-btn:hover{border-color:#00a884;color:#00a884;background:#f0fdf6}',
         '.cw-row{display:flex;align-items:center;gap:10px;padding:5px 0;font-size:13px}',
         '.cw-row .cw-av{width:28px;height:28px;border-radius:50%;background:#e2e8f0;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;flex-shrink:0;overflow:hidden;color:#475569}',
@@ -76,8 +76,7 @@ function injectCSS(){
         '.cw-rec-img{width:100%;border-radius:8px;margin-bottom:8px;aspect-ratio:16/9;object-fit:cover;background:#e2e8f0}',
         '.cw-cta{display:block;width:100%;padding:8px;background:#00a884;color:#fff;border-radius:8px;text-align:center;text-decoration:none;font-size:12px;font-weight:600;margin-top:8px;border:none;cursor:pointer}',
         '.cw-online-dot{width:7px;height:7px;border-radius:50%;background:#22c55e;flex-shrink:0;display:inline-block;margin-right:4px}',
-        '.cw-empty{text-align:center;padding:20px 12px;color:#94a3b8;font-size:13px}',
-        // Catalog modal
+        '.cw-empty{text-align:center;padding:14px 12px;color:#94a3b8;font-size:12px}',
         '.cw-modal{position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:60;display:flex;align-items:center;justify-content:center;padding:16px}',
         '.cw-modal-inner{background:#fff;border-radius:14px;max-width:420px;width:100%;max-height:80vh;overflow-y:auto;color:#1e293b}',
         '.cw-modal-head{padding:14px 18px;border-bottom:1px solid #e2e8f0;display:flex;justify-content:space-between;align-items:center}',
@@ -86,7 +85,6 @@ function injectCSS(){
         '.cw-cat-item:hover{border-color:#00a884;background:#f0fdf6}',
         '.cw-cat-item.cw-disabled{opacity:.4;pointer-events:none}',
         '.cw-cat-icon{font-size:24px;flex-shrink:0}',
-        // Inputs
         '.cw-input{width:100%;padding:8px 10px;border:1px solid #e2e8f0;border-radius:8px;font-size:13px;outline:none;background:#fff;color:#1e293b;box-sizing:border-box;font-family:inherit}',
         '.cw-input:focus{border-color:#00a884}',
         'textarea.cw-input{min-height:80px;resize:vertical}',
@@ -100,16 +98,10 @@ function injectCSS(){
 }
 
 async function loadCommunity(){
-    try{
-        var r = await API.get('/community/widgets' + widParam());
-        _community = (r && r.widgets) ? r.widgets : [];
-    }catch(e){ _community = []; }
+    try{ var r = await API.get('/community/widgets' + widParam()); _community = (r && r.widgets) ? r.widgets : []; }catch(e){ _community = []; }
 }
 async function loadUserWidgets(){
-    try{
-        var r = await API.get('/me/widgets' + widParam());
-        _userWidgets = (r && r.widgets) ? r.widgets : [];
-    }catch(e){ _userWidgets = []; }
+    try{ var r = await API.get('/me/widgets' + widParam()); _userWidgets = (r && r.widgets) ? r.widgets : []; }catch(e){ _userWidgets = []; }
 }
 async function loadCommunityCatalog(){
     if(_communityCatalog.length) return;
@@ -137,7 +129,6 @@ function renderCommunityWidget(w){
     }
     return '<div class="cw-card">' + head + body + '</div>';
 }
-
 function renderAboutAdmin(d){
     var ini = (d.name||'?').substring(0,1).toUpperCase();
     var av = d.avatar ? '<img src="'+esc(d.avatar)+'">' : ini;
@@ -204,8 +195,8 @@ function renderUserWidget(w){
     return '<div class="cw-card">' + head + body + '</div>';
 }
 function renderMyNotes(w){
-    var t = (w.data && w.data.text) || '';
-    if(!t) return '<div class="cw-empty">Noch keine Notiz. Klick &#9998; zum Bearbeiten.</div>';
+    var t = (w.config && w.config.text) || (w.data && w.data.text) || '';
+    if(!t) return '<div class="cw-empty">Noch keine Notiz. Klick &#9998;</div>';
     return '<div style="font-size:13px;line-height:1.5;color:#475569;white-space:pre-wrap">' + esc(t) + '</div>';
 }
 function renderMyBookmarks(w){
@@ -230,11 +221,11 @@ function renderMyReferral(w){
     var d = w.data || {};
     if(!d.url) return '<div class="cw-empty">Kein Referral-Link verfuegbar</div>';
     var short = d.url.replace(/^https?:\/\//,'');
-    return '<div style="font-size:12px;color:#64748b;margin-bottom:8px">Teile diesen Link &mdash; bekomme +50 XP pro Beitritt:</div><div style="font-size:12px;font-family:monospace;background:#fff;padding:8px;border-radius:6px;border:1px solid #e2e8f0;word-break:break-all;margin-bottom:8px">'+esc(short)+'</div><button class="cw-cta" onclick="navigator.clipboard.writeText(\''+esc(d.url)+'\');if(typeof Toast!==\'undefined\')Toast.success(\'Link kopiert!\')">Link kopieren</button>';
+    return '<div style="font-size:12px;color:#64748b;margin-bottom:8px">Teile diesen Link &mdash; bekomme +50 XP pro Beitritt:</div><div style="font-size:11px;font-family:monospace;background:#fff;padding:8px;border-radius:6px;border:1px solid #e2e8f0;word-break:break-all;margin-bottom:8px">'+esc(short)+'</div><button class="cw-cta" onclick="navigator.clipboard.writeText(\''+esc(d.url)+'\');if(typeof Toast!==\'undefined\')Toast.success(\'Link kopiert!\')">Link kopieren</button>';
 }
 function renderQuickLinks(w){
-    var links = (w.data && w.data.links) || [];
-    if(!links.length) return '<div class="cw-empty">Keine Links. Klick &#9998; zum Hinzufuegen.</div>';
+    var links = (w.config && w.config.links) || (w.data && w.data.links) || [];
+    if(!links.length) return '<div class="cw-empty">Keine Links. Klick &#9998;</div>';
     return links.map(function(l){
         var url = l.url || '#';
         var label = l.label || url;
@@ -265,38 +256,20 @@ function drawerHtml(){
         '</div>' +
         '<div class="cw-drawer-body">' + content + '</div>';
 }
-
 function refreshDrawer(){
     var d = document.getElementById('cw-drawer');
     if(d && d.classList.contains('cw-d-open')){
         d.innerHTML = drawerHtml();
-        bindDrawerEvents(d);
+        bindWidgetEvents(d);
+        bindTabEvents(d);
     }
 }
 
-function bindDrawerEvents(scope){
-    scope.querySelector('#cw-d-close').onclick = closeDrawer;
+function bindTabEvents(scope){
+    var c = scope.querySelector('#cw-d-close');
+    if(c) c.onclick = closeDrawer;
     scope.querySelectorAll('.cw-tab').forEach(function(t){
         t.onclick = function(){ _activeTab = t.dataset.tab; refreshDrawer(); };
-    });
-    scope.querySelectorAll('.cw-rm[data-rm-cmty]').forEach(function(b){
-        b.onclick = async function(){
-            if(!confirm('Widget entfernen?')) return;
-            await API.del('/admin/community/widgets/' + b.dataset.rmCmty);
-            await loadCommunity(); refreshDrawer();
-            if(typeof Toast !== 'undefined') Toast.success('Widget entfernt');
-        };
-    });
-    scope.querySelectorAll('.cw-rm[data-rm-user]').forEach(function(b){
-        b.onclick = async function(){
-            if(!confirm('Widget entfernen?')) return;
-            await API.del('/me/widgets/' + b.dataset.rmUser);
-            await loadUserWidgets(); refreshDrawer();
-            if(typeof Toast !== 'undefined') Toast.success('Widget entfernt');
-        };
-    });
-    scope.querySelectorAll('.cw-edit[data-edit-user]').forEach(function(b){
-        b.onclick = function(){ openEditor(b.dataset.editUser, b.dataset.type); };
     });
     var addCmty = scope.querySelector('#cw-add-cmty');
     if(addCmty) addCmty.onclick = function(){ openCommunityCatalog(); };
@@ -304,12 +277,42 @@ function bindDrawerEvents(scope){
     if(addUser) addUser.onclick = function(){ openUserCatalog(); };
 }
 
+/** Bindings die in BEIDEN (Drawer + Pin-Sidebar) gebraucht werden */
+function bindWidgetEvents(scope){
+    scope.querySelectorAll('.cw-rm[data-rm-cmty]').forEach(function(b){
+        b.onclick = async function(){
+            if(!confirm('Widget entfernen?')) return;
+            await API.del('/admin/community/widgets/' + b.dataset.rmCmty);
+            await loadCommunity(); refreshAll();
+            if(typeof Toast !== 'undefined') Toast.success('Widget entfernt');
+        };
+    });
+    scope.querySelectorAll('.cw-rm[data-rm-user]').forEach(function(b){
+        b.onclick = async function(){
+            if(!confirm('Widget entfernen?')) return;
+            await API.del('/me/widgets/' + b.dataset.rmUser);
+            await loadUserWidgets(); refreshAll();
+            if(typeof Toast !== 'undefined') Toast.success('Widget entfernt');
+        };
+    });
+    scope.querySelectorAll('.cw-edit[data-edit-user]').forEach(function(b){
+        b.onclick = function(){ openEditor(b.dataset.editUser, b.dataset.type); };
+    });
+}
+
+/** Refresht Pin-Sidebar UND Drawer (falls offen) */
+function refreshAll(){
+    var w = document.getElementById(WRAP_ID);
+    if(w){ w.innerHTML = pinSidebarHtml(); bindWidgetEvents(w); bindPinAddBtns(w); }
+    refreshDrawer();
+}
+
 async function openCommunityCatalog(){
     await loadCommunityCatalog();
     var existing = _community.map(function(w){return w.type;});
     showCatalogModal('Community-Widget hinzufuegen', _communityCatalog, existing, async function(type){
         await API.post('/admin/community/widgets', {widget_type: type});
-        await loadCommunity(); refreshDrawer();
+        await loadCommunity(); refreshAll();
         if(typeof Toast !== 'undefined') Toast.success('Widget hinzugefuegt');
     });
 }
@@ -318,9 +321,8 @@ async function openUserCatalog(){
     var existing = _userWidgets.map(function(w){return w.type;});
     showCatalogModal('Eigenes Widget hinzufuegen', _userCatalog, existing, async function(type){
         await API.post('/me/widgets' + widParam(), {widget_type: type});
-        await loadUserWidgets(); refreshDrawer();
+        await loadUserWidgets(); refreshAll();
         if(typeof Toast !== 'undefined') Toast.success('Widget hinzugefuegt');
-        // Bei editierbaren direkt Editor oeffnen
         if(type === 'my_notes' || type === 'quick_links'){
             var fresh = _userWidgets.find(function(w){ return w.type === type; });
             if(fresh) setTimeout(function(){ openEditor(fresh.id, type); }, 200);
@@ -389,7 +391,7 @@ function openEditor(id, type){
         }
         await API.patch('/me/widgets/' + id, {config: newConfig});
         document.getElementById('cw-modal-ed').remove();
-        await loadUserWidgets(); refreshDrawer();
+        await loadUserWidgets(); refreshAll();
         if(typeof Toast !== 'undefined') Toast.success('Gespeichert');
     };
 }
@@ -402,7 +404,35 @@ function bindLinkRowRemovers(){
     });
 }
 
-// ═══ ATTACH ═══════════════════════════════════
+// ═══ PIN-SIDEBAR (rechts neben Feed, Desktop >=1280px) ═══
+function pinSidebarHtml(){
+    var html = '';
+    // Community-Widgets
+    if(_community.length){
+        html += '<div class="cw-section-label">Community</div>';
+        html += _community.map(renderCommunityWidget).join('');
+    }
+    // Admin: "+ Community-Widget" Button
+    if(isAdmin()){
+        html += '<button class="cw-add-btn" id="cw-pin-add-cmty">&#43; Community-Widget</button>';
+    }
+    // User-Widgets
+    if(_userWidgets.length){
+        html += '<div class="cw-section-label">Meine Widgets</div>';
+        html += _userWidgets.map(renderUserWidget).join('');
+    }
+    // "+ Mein Widget" Button (immer sichtbar)
+    html += '<button class="cw-add-btn" id="cw-pin-add-user">&#43; Mein Widget</button>';
+    return html;
+}
+
+function bindPinAddBtns(scope){
+    var addCmty = scope.querySelector('#cw-pin-add-cmty');
+    if(addCmty) addCmty.onclick = openCommunityCatalog;
+    var addUser = scope.querySelector('#cw-pin-add-user');
+    if(addUser) addUser.onclick = openUserCatalog;
+}
+
 function attachToPage(){
     var path = location.pathname;
     if(!isDrawerRoute(path)){
@@ -410,59 +440,44 @@ function attachToPage(){
         document.body.removeAttribute('data-cw-pinned');
         return;
     }
-    // Pin auf /feed
     if(isPinRoute(path)){
         document.body.setAttribute('data-cw-pinned', '1');
-        if(!document.getElementById(WRAP_ID)){
-            var wrap = document.createElement('aside');
-            wrap.id = WRAP_ID; wrap.className = 'cw-on';
-            wrap.innerHTML = renderPinnedSidebar();
-            document.body.appendChild(wrap);
+        var existing = document.getElementById(WRAP_ID);
+        if(!existing){
+            existing = document.createElement('aside');
+            existing.id = WRAP_ID; existing.className = 'cw-on';
+            document.body.appendChild(existing);
         }
+        existing.innerHTML = pinSidebarHtml();
+        bindWidgetEvents(existing);
+        bindPinAddBtns(existing);
     } else {
         document.body.removeAttribute('data-cw-pinned');
         var w = document.getElementById(WRAP_ID); if(w) w.remove();
     }
-    // Toggle in den richtigen Container
     placeToggle();
 }
 
-function renderPinnedSidebar(){
-    return _community.map(renderCommunityWidget).join('') + (isAdmin() ? '<button class="cw-add-btn" onclick="document.getElementById(\'cw-toggle\').click()">&#43; Widget</button>' : '');
-}
-
-/** Toggle-Button in den richtigen Content-Container haengen (auffaellig) */
 function placeToggle(){
-    // Such den passenden Container — auf /dashboard ist es .wa-ct, sonst .page-content
     var container;
-    if(location.pathname === '/dashboard'){
-        container = document.querySelector('.wa-ct');
-    }
+    if(location.pathname === '/dashboard'){ container = document.querySelector('.wa-ct'); }
     if(!container) container = document.querySelector('.page-content') || document.body;
 
-    // Wenn der Toggle bereits drin ist, nichts tun
     if(document.getElementById(TOGGLE_ID) && container.contains(document.getElementById(TOGGLE_ID))) return;
 
-    // Alten entfernen falls in falschem Container
     var old = document.getElementById(TOGGLE_ID); if(old) old.remove();
-
     var btn = document.createElement('button');
     btn.id = TOGGLE_ID;
     btn.className = 'cw-pulse';
     btn.innerHTML = '&#9881;';
     btn.title = 'Widgets';
     btn.onclick = openDrawer;
-    // Bei body als Container: position fixed, sonst absolute (relative im Container)
-    if(container === document.body){
-        btn.style.cssText = 'position:fixed;bottom:90px;right:24px;top:auto';
-    }
+    if(container === document.body){ btn.style.cssText = 'position:fixed;bottom:90px;right:24px;top:auto'; }
     container.appendChild(btn);
-    // Container muss position:relative haben damit absolute funktioniert
     if(container !== document.body){
         var pos = window.getComputedStyle(container).position;
         if(pos === 'static') container.style.position = 'relative';
     }
-    // Pulse nach 4 Sek deaktivieren (nicht nervig)
     setTimeout(function(){ btn.classList.remove('cw-pulse'); }, 4000);
 }
 
@@ -481,7 +496,8 @@ function openDrawer(){
         document.body.appendChild(bd); document.body.appendChild(d);
     }
     d.innerHTML = drawerHtml();
-    bindDrawerEvents(d);
+    bindWidgetEvents(d);
+    bindTabEvents(d);
     setTimeout(function(){
         d.classList.add('cw-d-open');
         document.getElementById('cw-backdrop').classList.add('cw-d-open');
@@ -500,7 +516,6 @@ async function init(){
     attachToPage();
 }
 
-// Polling fuer Routen-Wechsel + Container-Detection
 var _lastPath = '';
 setInterval(function(){
     if(typeof State === 'undefined' || !State.user) return;
@@ -514,8 +529,7 @@ setInterval(function(){
         } else {
             removeAll();
         }
-    } else if(isDrawerRoute(location.pathname) && !document.getElementById(TOGGLE_ID)){
-        // Container wurde re-rendert — Toggle neu platzieren
+    } else if(isDrawerRoute(location.pathname) && !document.getElementById(TOGGLE_ID) && !document.getElementById(WRAP_ID)){
         placeToggle();
     }
 }, 500);
