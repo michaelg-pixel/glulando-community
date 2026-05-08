@@ -1,10 +1,8 @@
 <?php
 /**
- * glulando — Member Routes v8.1 (Lite)
+ * glulando — Member Routes v8.2 (Lite)
+ * v8.2: + GET/POST/PATCH/DELETE /me/widgets — User-eigene Widgets
  * v8.1: + GET /community/widgets — Member Widget-Sidebar
- * v8.0: Lite-Cleanup — Course/Webinar/VSL/Quiz/Coaching/Booking/
- *       Telephony/ContentCalendar/Certificate/Credits/Lesson Routes raus
- * v7.0: + GET /upgrade-checkout/{feature_key}
  */
 
 use Glulando\Controllers\AuthController;
@@ -38,6 +36,7 @@ use Glulando\Controllers\MemberEngagementController;
 use Glulando\Controllers\SpacesController;
 use Glulando\Controllers\DashboardFeedController;
 use Glulando\Controllers\CommunityWidgetController;
+use Glulando\Controllers\UserWidgetController;
 use Glulando\Middleware\AuthMiddleware;
 
 return function ($router) {
@@ -55,6 +54,13 @@ return function ($router) {
         $r->get('/users/{id}', [UserController::class, 'show']);
         $r->patch('/users/{id}', [UserController::class, 'update']);
         $r->delete('/users/{id}', [UserController::class, 'delete']);
+
+        // === USER WIDGETS (persoenlich, je Webapp) ===
+        $r->get('/me/widgets/catalog', [UserWidgetController::class, 'catalog']);
+        $r->get('/me/widgets', [UserWidgetController::class, 'list']);
+        $r->post('/me/widgets', [UserWidgetController::class, 'create']);
+        $r->patch('/me/widgets/{id}', [UserWidgetController::class, 'update']);
+        $r->delete('/me/widgets/{id}', [UserWidgetController::class, 'delete']);
 
         // === WEBAPP / BRANDING / FEATURES ===
         $r->get('/webapp', [WebAppController::class, 'current']);
@@ -79,7 +85,7 @@ return function ($router) {
         $r->delete('/dashboard/widgets', [WebAppController::class, 'removeWidget']);
         $r->patch('/dashboard/widgets/reorder', [WebAppController::class, 'reorderWidgets']);
 
-        // === COMMUNITY WIDGETS (rechte Sidebar im Feed) ===
+        // === COMMUNITY WIDGETS (Admin-weit, rechte Sidebar im Feed) ===
         $r->get('/community/widgets', [CommunityWidgetController::class, 'memberList']);
         $r->get('/community/widgets/catalog', [CommunityWidgetController::class, 'catalog']);
 
@@ -94,7 +100,7 @@ return function ($router) {
         $r->get('/engagement/tour-status', [MemberEngagementController::class, 'tourStatus']);
         $r->post('/engagement/tour-complete', [MemberEngagementController::class, 'tourComplete']);
 
-        // === REFERRAL & AFFILIATE (LITE-CORE!) ===
+        // === REFERRAL & AFFILIATE ===
         $r->get('/referral/my', [ReferralController::class, 'memberDashboard']);
         $r->post('/referral/ai-text', [ReferralController::class, 'aiText']);
         $r->get('/affiliate/dashboard', [AffiliateController::class, 'dashboard']);
@@ -113,7 +119,7 @@ return function ($router) {
         $r->post('/onboarding/quick-win', [OnboardingController::class, 'quickWin']);
         $r->post('/onboarding/reset', [OnboardingController::class, 'reset']);
 
-        // === CHAT (KI-Support, kein Bubble mehr) ===
+        // === CHAT ===
         $r->post('/chat/stream', [ChatStreamController::class, 'stream']);
         $r->post('/chat/message', [ChatController::class, 'message']);
         $r->post('/chat/upload-image', [ChatController::class, 'uploadImage']);
@@ -126,7 +132,7 @@ return function ($router) {
         $r->delete('/chat/memory', [ChatController::class, 'clearMemory']);
         $r->delete('/chat/memory/{key}', [ChatController::class, 'deleteMemoryKey']);
 
-        // === CHAT-ROOMS (Member-Direktnachrichten / Gruppen) ===
+        // === CHAT-ROOMS ===
         $r->get('/chat-rooms/unread-count', [ChatRoomController::class, 'unreadCount']);
         $r->post('/chat-rooms/dm/{id}', [ChatRoomController::class, 'startDm']);
         $r->post('/chat-rooms/join/{id}', [ChatRoomInviteController::class, 'joinViaToken']);
@@ -153,7 +159,7 @@ return function ($router) {
         $r->post('/spaces/{id}/join', [SpacesController::class, 'memberJoin']);
         $r->get('/spaces/{id}/feed', [SpacesController::class, 'memberFeed']);
 
-        // === COMMUNITY-FEED (POSTS / COMMENTS / LIKES) ===
+        // === COMMUNITY-FEED ===
         $r->get('/feed', [PostController::class, 'feed']);
         $r->post('/posts', [PostController::class, 'create']);
         $r->get('/posts/{id}', [PostController::class, 'show']);
@@ -178,7 +184,7 @@ return function ($router) {
         $r->post('/notifications/read-all', [NotificationController::class, 'markAllRead']);
         $r->get('/notifications/unread-count', [NotificationController::class, 'unreadCount']);
 
-        // === SUPPORT (KI-Support ohne RAG) ===
+        // === SUPPORT ===
         $r->post('/support/tickets', [SupportController::class, 'createTicket']);
         $r->get('/support/tickets', [SupportController::class, 'myTickets']);
         $r->get('/support/tickets/{id}', [SupportController::class, 'showTicket']);
@@ -193,7 +199,7 @@ return function ($router) {
         $r->get('/privacy/consents', [ComplianceController::class, 'myConsents']);
         $r->post('/privacy/consents', [ComplianceController::class, 'updateConsent']);
 
-        // === TUTORIAL-VIDEOS (URL-basiert via Vimeo/YouTube) ===
+        // === TUTORIAL-VIDEOS ===
         $r->get('/tutorial-videos/page', [TutorialVideoController::class, 'getForPage']);
 
         // === GAMIFICATION ===
@@ -203,7 +209,7 @@ return function ($router) {
         $r->post('/gamification/redeem/{id}', [GamificationController::class, 'redeem']);
         $r->get('/gamification/my-redemptions', [GamificationController::class, 'myRedemptions']);
 
-        // === PRODUCTS (DS24-Affiliate-Empfehlungen) ===
+        // === PRODUCTS ===
         $r->get('/products', [ProductAgentController::class, 'memberProducts']);
         $r->post('/products/{id}/redeem', [ProductAgentController::class, 'redeemWithPoints']);
         $r->post('/products/track/{id}/click', [ProductAgentController::class, 'memberTrackClick']);
