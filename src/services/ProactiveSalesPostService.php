@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando.de — Proactive Sales Post Service v1.3
+ * glulando.de — Proactive Sales Post Service v1.4
+ * v1.4: + AiSellingComplianceGuard (EU AI Act Art. 5/50). Service liefert
+ *       jetzt nur noch fuer Tenants mit explizitem Opt-in
+ *       (recommend_products=1) Posts. Defaults wurden DB-seitig auf 0
+ *       gesetzt — bestehender SQL-Filter greift damit weiterhin, aber wir
+ *       haerten den Check zusaetzlich pro Tenant ab.
  * v1.3: Filter — nur Kurse mit generation_status='ready' UND echtem Titel
  *       werden empfohlen. Verhindert Halluzinationen ueber leere Platzhalter-
  *       Kurse wie "Unbenanntes Dokument" / "Untitled".
@@ -36,7 +41,7 @@ class ProactiveSalesPostService
 
     public function run(): array
     {
-        $stats = ['posted' => 0, 'skipped' => 0];
+        $stats = ['posted' => 0, 'skipped' => 0, 'compliance_blocked' => 0];
 
         $webapps = $this->db->query(
             "SELECT w.id, w.subdomain, w.name, cac.comment_style
@@ -47,6 +52,14 @@ class ProactiveSalesPostService
 
         foreach ($webapps ?: [] as $wa) {
             $wid = (int)$wa->id;
+
+            // v1.4: Compliance-Guard (EU AI Act). Auch wenn SQL-Filter schon
+            // greift — defensive Doppelpruefung. Falls jemand den Flag manuell
+            // umstellt aber DPA-Pflichten nicht erfuellt, blockiert der Guard.
+            if (!AiSellingComplianceGuard::canDoProactiveSales($wid)) {
+                $stats['compliance_blocked']++;
+                continue;
+            }
 
             // Max 1 proaktiver Sales-Post pro Tag
             $todayPost = $this->db->queryOne(
