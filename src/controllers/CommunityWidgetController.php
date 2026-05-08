@@ -1,6 +1,9 @@
 <?php
 /**
- * CommunityWidgetController v1.3
+ * CommunityWidgetController v1.4
+ * v1.4: FIX - private static catalog() umbenannt zu catalogItems(), da PHP "Cannot redeclare method"
+ *       wirft (Konflikt mit public catalog(array $params)). Dadurch waren ALLE Widget-Endpunkte
+ *       (adminList/adminCreate/catalog/memberList) auf 500 gelaufen.
  * v1.3: Umlaute (\u{XXXX}-Syntax) + about_admin via Widget-Config editierbar
  *       (Name, Bio, Avatar, Social-Links als Override - sonst Defaults aus users-Tabelle)
  * v1.2: Fix wOnlineNow - DISTINCT entfernt + last_login_at in SELECT (MySQL ONLY_FULL_GROUP_BY)
@@ -17,7 +20,7 @@ class CommunityWidgetController
     private Database $db;
 
     /** Widget-Katalog (single source of truth) */
-    private static function catalog(): array
+    private static function catalogItems(): array
     {
         return [
             'about_admin'    => ['label' => "\u{00DC}ber den Coach",     'icon' => "\u{1F9D1}", 'desc' => 'Foto, Bio, Social-Links'],
@@ -34,7 +37,7 @@ class CommunityWidgetController
     public function catalog(array $params): void
     {
         $items = [];
-        foreach (self::catalog() as $type => $info) {
+        foreach (self::catalogItems() as $type => $info) {
             $items[] = ['type' => $type] + $info;
         }
         Response::success(['catalog' => $items]);
@@ -47,7 +50,7 @@ class CommunityWidgetController
             "SELECT id, widget_type, config, position, is_active, visibility FROM community_widgets WHERE webapp_id = ? ORDER BY position ASC, id ASC",
             [$webapp->id]
         );
-        $catalog = self::catalog();
+        $catalog = self::catalogItems();
         foreach ($rows as &$r) {
             $r->config = $r->config ? json_decode($r->config, true) : new \stdClass();
             $r->meta = $catalog[$r->widget_type] ?? ['label' => $r->widget_type, 'icon' => '?', 'desc' => ''];
@@ -60,7 +63,7 @@ class CommunityWidgetController
         [, $webapp] = $this->auth(false);
         $d = $this->json();
         $type = $d['widget_type'] ?? '';
-        if (!isset(self::catalog()[$type])) { Response::error('Unbekannter Widget-Typ.', 422); return; }
+        if (!isset(self::catalogItems()[$type])) { Response::error('Unbekannter Widget-Typ.', 422); return; }
         $exists = $this->db->queryOne("SELECT id FROM community_widgets WHERE webapp_id = ? AND widget_type = ?", [$webapp->id, $type]);
         if ($exists) { Response::error('Widget bereits vorhanden.', 409); return; }
         $maxPos = $this->db->queryOne("SELECT MAX(position) as p FROM community_widgets WHERE webapp_id = ?", [$webapp->id]);
@@ -105,7 +108,7 @@ class CommunityWidgetController
             "SELECT id, widget_type, config, position FROM community_widgets WHERE webapp_id = ? AND is_active = 1 ORDER BY position ASC, id ASC",
             [$webapp->id]
         );
-        $catalog = self::catalog();
+        $catalog = self::catalogItems();
         $out = [];
         foreach ($rows as $r) {
             $cfg = $r->config ? json_decode($r->config, true) : [];
