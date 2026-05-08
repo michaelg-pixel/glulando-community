@@ -1,4 +1,5 @@
 <?php
+// v3.4: DS24 Content-Link 55172 aktiv. URL-Format: digistore24.com/content/685858/{ID}/{AFF}/{CAMP}.
 // v3.3: Webinar statt 5er-Videoserie. DS24 Content-Link-Support.
 //        Quick-Share: Set-and-forget, kein Gesicht, jede Branche, besser als E-Mail-Liste.
 $magnodesignMode        = $magnodesignMode        ?? false;
@@ -10,7 +11,7 @@ $webinarTitel   = 'Wie du mit einer KI-Community online Geld verdienst - ohne ei
 $webinarDatum   = ''; // z.B. "Dienstag, 10. Juni 2026"
 $webinarUhrzeit = '20:00 Uhr';
 $webinarUrl     = ''; // Webinar-Anmeldeseite
-$ds24ContentId  = ''; // DS24 Content-Link-ID (Affiliate -> Content-Links)
+$ds24ContentId  = '55172'; // DS24 Content-Link-ID (Affiliate -> Content-Links) - Produkt 685858
 ?>
 <!DOCTYPE html>
 <html lang="de">
@@ -336,7 +337,8 @@ function doGen(){
 
   var wLink;
   if(DS24_CONTENT_ID){
-    wLink='https://www.checkout-ds24.com/cl/'+DS24_CONTENT_ID+'/'+dsid+'/'+(camp?camp+'/':'');
+    // DS24 Content-Link Format: digistore24.com/content/{PRODUCT_ID}/{CONTENT_ID}/{AFFILIATE}/{CAMPAIGN}
+    wLink='https://www.digistore24.com/content/685858/'+DS24_CONTENT_ID+'/'+dsid+(camp?'/'+camp:'');
   } else if(WEBINAR_URL){
     wLink=WEBINAR_URL+(WEBINAR_URL.indexOf('?')>=0?'&':'?')+'aff='+encodeURIComponent(dsid)+(camp?'&c='+encodeURIComponent(camp):'');
   } else {
