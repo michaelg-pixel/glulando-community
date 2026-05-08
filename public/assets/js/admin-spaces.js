@@ -1,5 +1,6 @@
 /**
- * admin-spaces.js — Community Spaces Verwaltung v1.5
+ * admin-spaces.js — Community Spaces Verwaltung v1.6
+ * v1.6: Emoji-Icons grayscale (nicht mehr bunt) in Modal-Auswahl + Liste
  * v1.5: Icon-Form vereinheitlicht (48x48, neutral grau, kein bunter border-left), title-Tooltip beim Hover
  * v1.4: + Digistore24 Produkt-ID (Pflicht bei Bezahlt)
  * v1.3: + Quality Gate Settings (Min. Zeichen, KI-Check, Admin-Freigabe)
@@ -10,6 +11,7 @@ const ICONS = ['&#x1F4AC;','&#x1F525;','&#x2B50;','&#x1F3AF;','&#x1F48E;','&#x1F
 const COLORS = ['#6366F1','#EC4899','#10B981','#F59E0B','#EF4444','#8B5CF6','#06B6D4','#F97316'];
 const ACCESS = {free:'Kostenlos',paid:'Bezahlt',credits:'Credits',drip:'Drip-Zugang',invite:'Nur Einladung'};
 const ABADGE = {free:'badge-success',paid:'badge-warning',credits:'badge-info',drip:'badge-neutral',invite:'badge-neutral'};
+const GRAYSCALE = 'filter:grayscale(1);opacity:.8;';
 
 window.PageAdminSpaces = async function(_,el){
     Layout.setTitle('Community Spaces');
@@ -31,7 +33,7 @@ async function loadList(){
         const safeName = H.esc(s.name);
         const thumb = s.image_url
             ? `<img src="${H.esc(s.image_url)}" alt="" title="${safeName}" style="width:48px;height:48px;border-radius:12px;object-fit:cover;flex-shrink:0;">`
-            : `<div title="${safeName}" style="width:48px;height:48px;border-radius:12px;background:var(--bg-hover,rgba(0,0,0,.05));border:1px solid var(--border,rgba(0,0,0,.06));display:flex;align-items:center;justify-content:center;font-size:22px;flex-shrink:0;color:var(--text-muted,#54656f);">${H.esc(s.icon)}</div>`;
+            : `<div title="${safeName}" style="width:48px;height:48px;border-radius:12px;background:var(--bg-hover,rgba(0,0,0,.05));border:1px solid var(--border,rgba(0,0,0,.06));display:flex;align-items:center;justify-content:center;font-size:22px;flex-shrink:0;color:var(--text-muted,#54656f);${GRAYSCALE}">${H.esc(s.icon)}</div>`;
         const isPremium = s.access_type!=='free';
         const pending = parseInt(s.pending_count||0);
         return `<div class="card mb-3 space-card" data-id="${s.id}" title="${safeName}"${isPremium?' style="border:1.5px solid #F59E0B40"':''}>
@@ -84,7 +86,7 @@ function openModal(space){
                     <div><label class="btn btn-secondary btn-sm" style="cursor:pointer;">&#x1F4F7; Bild<input type="file" id="sp-img-input" accept="image/*" style="display:none;"></label>${imageUrl?'<button class="btn btn-ghost btn-sm" id="sp-img-remove" style="color:var(--danger);margin-left:4px;">Entf.</button>':''}</div>
                 </div>
             </div>
-            <div class="form-group"><label class="form-label">Icon</label><div class="flex gap-2 flex-wrap" id="sp-icons">${ICONS.map(i=>{const raw=decodeHTMLEntities(i);return `<button class="btn btn-ghost btn-sm sp-icon-btn" data-icon="${raw}" style="font-size:20px;padding:6px;${raw===s.icon?'outline:2px solid var(--primary);border-radius:8px;':''}">${i}</button>`;}).join('')}</div></div>
+            <div class="form-group"><label class="form-label">Icon</label><div class="flex gap-2 flex-wrap" id="sp-icons">${ICONS.map(i=>{const raw=decodeHTMLEntities(i);return `<button class="btn btn-ghost btn-sm sp-icon-btn" data-icon="${raw}" style="font-size:20px;padding:6px;${GRAYSCALE}${raw===s.icon?'outline:2px solid var(--primary);border-radius:8px;':''}">${i}</button>`;}).join('')}</div></div>
             <div class="form-group"><label class="form-label">Farbe</label><div class="flex gap-2 flex-wrap" id="sp-colors">${COLORS.map(c=>`<button class="btn btn-ghost btn-sm sp-color-btn" data-color="${c}" style="width:32px;height:32px;border-radius:8px;background:${c};${c===s.color?'outline:3px solid var(--text);outline-offset:2px;':''}"></button>`).join('')}</div></div>
             <div class="form-group"><label class="form-label">Zugangstyp</label><select class="form-input" id="sp-access">${Object.entries(ACCESS).map(([k,v])=>`<option value="${k}" ${k===s.access_type?'selected':''}>${v}</option>`).join('')}</select></div>
             <div id="sp-paid-opts" class="${s.access_type==='paid'?'':'hidden'}">
