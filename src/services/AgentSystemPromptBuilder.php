@@ -1,6 +1,9 @@
 <?php
 /**
- * glulando.de — Agent System Prompt Builder v2.8
+ * glulando.de — Agent System Prompt Builder v2.8.1
+ * v2.8.1 (2026-05-09): Bugfix — resolveCoachName mit Nullsafe-Operator,
+ *       falls webapp_id keinen DB-Treffer hat (verhindert PHP-Warning
+ *       "Attempt to read property 'coach_name' on null").
  * v2.8: + AiComplianceTextRules ALS LETZTES im System-Prompt.
  *       EU KI-VO Art. 50 + UWG: Identitaetsklarstellung, Werbe-
  *       kennzeichnung Affiliate-Links, vorsichtige Preisaussagen.
@@ -38,6 +41,7 @@ class AgentSystemPromptBuilder
 
     private function resolveCoachName(int $webappId): string
     {
+        if ($webappId <= 0) return '';
         $row = $this->db->queryOne(
             "SELECT COALESCE(NULLIF(TRIM(CONCAT(COALESCE(u.first_name,''),' ',COALESCE(u.last_name,''))),''), w.name) AS coach_name
              FROM webapps w
@@ -46,7 +50,8 @@ class AgentSystemPromptBuilder
              WHERE w.id = ? LIMIT 1",
             [$webappId]
         );
-        return trim((string)($row->coach_name ?? ''));
+        // v2.8.1: Nullsafe-Operator falls $row null ist (webapp existiert nicht)
+        return trim((string)($row?->coach_name ?? ''));
     }
 
     public function build(int $webappId, string $agentType, ?int $userId = null): string
