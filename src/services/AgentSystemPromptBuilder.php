@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — Agent System Prompt Builder v2.6
+ * glulando.de — Agent System Prompt Builder v2.7
+ * v2.7: + Compliance-Klausel via AiSellingComplianceGuard. Wenn Tenant
+ *       kein Sales-Opt-in hat, bekommt JEDER Agent-Typ den klaren
+ *       Hinweis: Keine Produktempfehlungen, kein Affiliate, Hinweis auf
+ *       Empfehlungs-Widget. EU AI Act Art. 5/50.
  * v2.6: + SalesChatHook Protokoll-Block bei sales-Agent (Tool-Call-Format)
  * v2.5: + Sales-Agent: DB-System-Prompt aus ai_agents nutzen,
  *         + SalesAgentContext fuer Produktkatalog/Member-History
@@ -79,6 +83,15 @@ class AgentSystemPromptBuilder
             catch (\Throwable $e) { error_log("SalesAgentContext Error: " . $e->getMessage()); }
             try { $prompt .= SalesChatHook::getProtocolPromptBlock(); }
             catch (\Throwable $e) { error_log("SalesChatHook Error: " . $e->getMessage()); }
+        }
+
+        // v2.7: Compliance-Klausel ANS ENDE haengen — ueberschreibt damit
+        // alle vorherigen Sales-/Affiliate-Hinweise. Bei sales-Agent mit
+        // Opt-in liefert der Guard einen leeren String zurueck.
+        try {
+            $prompt .= AiSellingComplianceGuard::systemPromptCompliance($webappId);
+        } catch (\Throwable $e) {
+            error_log("ComplianceGuard Prompt Error: " . $e->getMessage());
         }
 
         return $prompt;
