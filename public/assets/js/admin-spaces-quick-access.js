@@ -1,7 +1,8 @@
 /**
- * admin-spaces-quick-access.js — Spaces Schnellzugriff v1.0
- * Platziert "Spaces verwalten" Button auf Community-relevanten Admin-Seiten,
- * da /admin/spaces nicht in der Auto-Pin-Sidebar erscheint.
+ * admin-spaces-quick-access.js — Spaces Schnellzugriff v2.0
+ * v2.0: + Inline "+ Neuer Space" Button (oeffnet direkt das Space-Modal)
+ *       + Triggert sidebar-Refresh nach Aktion via #new-Hash
+ * v1.0: Bar mit "Spaces verwalten" Button auf /admin/community-calendar + /admin/members
  */
 (function () {
     'use strict';
@@ -20,11 +21,14 @@
         var s = document.createElement('style');
         s.id = 'asqa-css';
         s.textContent = [
-            '#asqa-bar{display:flex;align-items:center;justify-content:space-between;padding:10px 16px;margin:0 0 12px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;font-size:13px;color:#334155}',
-            '#asqa-bar .asqa-label{display:flex;align-items:center;gap:8px;font-weight:500}',
+            '#asqa-bar{display:flex;align-items:center;justify-content:space-between;padding:10px 16px;margin:0 0 12px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;font-size:13px;color:#334155;flex-wrap:wrap;gap:8px}',
+            '#asqa-bar .asqa-label{display:flex;align-items:center;gap:8px;font-weight:500;flex:1;min-width:140px}',
             '#asqa-bar .asqa-icon{width:18px;height:18px;flex-shrink:0;color:#64748b}',
-            '#asqa-bar .asqa-btn{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;background:#fff;color:#1e293b;border:1px solid #cbd5e1;border-radius:8px;font-size:12px;font-weight:600;cursor:pointer;text-decoration:none;transition:all .15s}',
+            '#asqa-bar .asqa-actions{display:flex;gap:6px;flex-shrink:0}',
+            '#asqa-bar .asqa-btn{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;background:#fff;color:#1e293b;border:1px solid #cbd5e1;border-radius:8px;font-size:12px;font-weight:600;cursor:pointer;text-decoration:none;transition:all .15s;white-space:nowrap}',
             '#asqa-bar .asqa-btn:hover{background:#1e293b;color:#fff;border-color:#1e293b}',
+            '#asqa-bar .asqa-btn.asqa-primary{background:#3b82f6;color:#fff;border-color:#3b82f6}',
+            '#asqa-bar .asqa-btn.asqa-primary:hover{background:#2563eb;border-color:#2563eb}',
             '@media(max-width:640px){#asqa-bar{padding:9px 12px;font-size:12px}#asqa-bar .asqa-btn{padding:5px 10px;font-size:11px}#asqa-bar .asqa-label span:not(.asqa-icon-wrap){display:none}}'
         ].join('\n');
         document.head.appendChild(s);
@@ -38,7 +42,7 @@
         }
         if (document.getElementById(BAR_ID)) return;
 
-        // Nur für Admin/SuperAdmin
+        // Nur fuer Admin/SuperAdmin
         if (typeof State === 'undefined' || !State.user) return;
         var role = State.user.role;
         if (role !== 'admin' && role !== 'superadmin') return;
@@ -53,18 +57,58 @@
                 '<span class="asqa-icon-wrap"><svg class="asqa-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18"/><path d="M9 9v12"/></svg></span>' +
                 '<span>Community-Spaces verwalten</span>' +
             '</div>' +
-            '<button class="asqa-btn" type="button">\u00d6ffnen \u2192</button>';
+            '<div class="asqa-actions">' +
+                '<button class="asqa-btn asqa-primary" data-act="new" type="button">+ Neuer Space</button>' +
+                '<button class="asqa-btn" data-act="manage" type="button">\u00d6ffnen \u2192</button>' +
+            '</div>';
 
         pc.prepend(bar);
-        bar.querySelector('.asqa-btn').addEventListener('click', function () {
-            if (typeof Router !== 'undefined') Router.navigate('/admin/spaces');
-            else location.href = '/admin/spaces';
+        bar.querySelector('[data-act="manage"]').addEventListener('click', function () {
+            navigate('/admin/spaces');
         });
+        bar.querySelector('[data-act="new"]').addEventListener('click', function () {
+            navigate('/admin/spaces#new');
+        });
+    }
+
+    function navigate(target){
+        var hash = '';
+        if(target.indexOf('#') >= 0){
+            hash = target.substring(target.indexOf('#'));
+            target = target.substring(0, target.indexOf('#'));
+        }
+        if (typeof Router !== 'undefined') {
+            Router.navigate(target);
+            if(hash) setTimeout(function(){ location.hash = hash; tryAutoOpen(); }, 250);
+        } else {
+            location.href = target + hash;
+        }
+    }
+
+    /** Wenn /admin/spaces mit #new geladen wird, "+ Neuer Space"-Button automatisch klicken */
+    function tryAutoOpen(){
+        if(location.pathname !== '/admin/spaces') return;
+        if(location.hash !== '#new') return;
+        var attempts = 0;
+        var iv = setInterval(function(){
+            attempts++;
+            var btn = document.getElementById('add-space-btn');
+            if(btn){
+                clearInterval(iv);
+                btn.click();
+                history.replaceState(null, '', '/admin/spaces');
+            } else if(attempts > 30){ clearInterval(iv); }
+        }, 100);
     }
 
     injectCSS();
 
-    // Bei Route-Wechsel neu prüfen
+    // Beim ersten Laden mit #new direkt Modal oeffnen
+    if(location.pathname === '/admin/spaces' && location.hash === '#new'){
+        setTimeout(tryAutoOpen, 300);
+    }
+
+    // Bei Route-Wechsel neu pruefen
     var _boot = setInterval(function () {
         if (typeof Router === 'undefined') return;
         clearInterval(_boot);
@@ -74,6 +118,7 @@
             var old = document.getElementById(BAR_ID);
             if (old) old.remove();
             setTimeout(injectBar, 200);
+            setTimeout(tryAutoOpen, 300);
         };
         setTimeout(injectBar, 300);
     }, 80);
