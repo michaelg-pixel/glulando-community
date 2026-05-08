@@ -1,5 +1,6 @@
 <?php
 // legal-datenschutz.php — DSGVO-konforme Datenschutzerklaerung fuer Glulando Lite
+// v2.2 (2026-05-09): Stand-Datum angeglichen auf Mai 2026 (Konsistenz mit AGB v2.1)
 // v2.1: AVV-Section verschaerft — DPAs der KI-Anbieter sind via Online-Akzeptanz
 //       der Commercial Terms automatisch aktiv (Anthropic, OpenAI, Google Paid)
 // v2.0: Lite-Anpassung — Anbieter-Stack reduziert, EU AI Act Art.50 verschaerft
@@ -45,7 +46,7 @@ footer a{margin:0 4px}
 <div class="hero">
   <div class="badge">Rechtliches</div>
   <h1>Datenschutzerkl&auml;rung</h1>
-  <p style="font-size:14px;color:#888">Gem&auml;&szlig; DSGVO (EU) 2016/679 &mdash; Stand: Juni 2026</p>
+  <p style="font-size:14px;color:#888">Gem&auml;&szlig; DSGVO (EU) 2016/679 &mdash; Stand: Mai 2026</p>
 </div>
 
 <div class="card">
