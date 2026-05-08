@@ -1,17 +1,20 @@
 /**
- * community-widgets-spaces-filter-patch.js v1.0
- * Blendet bestimmte Widget-Typen auf /spaces/* Routen aus.
- * Affiliate-Empfehlungen ("recommendation") gehören nur in den Haupt-Feed
- * und auf das Dashboard, nicht in die Spaces.
- *
- * Mechanismus: Wir wrappen API.get auf /community/widgets - nur wenn der
- * aktuelle Pfad ein Space ist, filtern wir den Response.
+ * community-widgets-spaces-filter-patch.js v1.1
+ * v1.1: Filter erweitert um alle externen Affiliate-Widgets (bestsellers,
+ *       deal_of_the_day, recommendation_carousel). Interne Widgets wie
+ *       paid_spaces_cta und trending_posts bleiben in Spaces sichtbar.
+ * v1.0: Erste Version - blendet 'recommendation' in Spaces aus.
  */
 (function(){
 'use strict';
 
-// Welche Widget-Typen sollen in Spaces NICHT erscheinen
-var HIDE_IN_SPACES = ['recommendation'];
+// In Spaces NICHT sichtbar - alles was externe Affiliate-Provisionen pusht
+var HIDE_IN_SPACES = [
+    'recommendation',
+    'bestsellers',
+    'deal_of_the_day',
+    'recommendation_carousel'
+];
 
 function isSpaceRoute(){
     var p = location.pathname || '';
@@ -35,8 +38,6 @@ function applyFilter(payload){
 
 function isWidgetEndpoint(url){
     if(!url) return false;
-    // /community/widgets oder /community/widgets?webapp_id=X
-    // NICHT /community/widgets/catalog (das soll im Admin verfügbar bleiben)
     if(url.indexOf('/community/widgets/catalog') >= 0) return false;
     return /\/community\/widgets(\?|$)/.test(url);
 }
@@ -55,7 +56,6 @@ function hookApi(){
     return true;
 }
 
-// API kann verzögert geladen werden -> mehrfach versuchen
 var attempts = 0;
 var iv = setInterval(function(){
     attempts++;
