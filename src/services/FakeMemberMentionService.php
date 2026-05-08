@@ -1,9 +1,10 @@
 <?php
 /**
- * glulando.de — FakeMemberMentionService v2.0
+ * glulando.de — FakeMemberMentionService v2.1
+ * v2.1 (2026-05-08): + OfferContextHelper im Prompt - @-Mention auf KI-Experten
+ *      kann jetzt auch Preisfragen mit korrekten Werten + Links beantworten.
  * v2.0: Thread-Kontext (vorheriger Expert-Kommentar) + Deep-Dive-Erkennung
  *       fuer ausfuehrliche Folgefrage-Antworten. Char-Limit 150 -> 1500.
- *       Nutzt RagService + stripMarkdown wie Expert-Replies.
  * v1.2: CommentNotificationService
  * v1.1: Duplicate guard + better @name matching
  */
@@ -15,8 +16,8 @@ class FakeMemberMentionService
 {
     private Database $db;
 
-    /** Deep-Dive-Muster — loesen ausfuehrliche Antwort aus */
-    private const DEEP_DIVE_PATTERNS = '/(genauer|erklae?r|erkl\u{00e4}r|detail|step \d|schritt \d|wie genau|kannst du|noch mehr|vertief|beispiel|konkret)/i';
+    /** Deep-Dive-Muster - loesen ausfuehrliche Antwort aus */
+    private const DEEP_DIVE_PATTERNS = '/(genauer|erklae?r|erkl\u{00e4}r|detail|step \d|schritt \d|wie genau|kannst du|noch mehr|vertief|beispiel|konkret|preis|kostet|was kostet)/i';
 
     public function __construct() { $this->db = Database::getInstance(); }
 
@@ -58,14 +59,12 @@ class FakeMemberMentionService
                 $m = $byFull[$key] ?? $byJoined[$keyJoined] ?? $byFirst[$key] ?? null;
                 if (!$m) continue;
 
-                // v2.0: Dedup — nicht ZWEIMAL auf denselben Member-Kommentar antworten
                 $dupOnThisComment = $this->db->queryOne(
                     "SELECT id FROM comments WHERE parent_id = ? AND fake_member_id = ? LIMIT 1",
                     [$c->id, $m->id]
                 );
                 if ($dupOnThisComment) continue;
 
-                // v2.0: Vorherigen Expert-Kommentar im Thread laden (fuer Kontext)
                 $previousOwnComment = $this->db->queryOne(
                     "SELECT content FROM comments WHERE post_id = ? AND fake_member_id = ?
                      ORDER BY created_at DESC LIMIT 1", [$c->post_id, $m->id]
@@ -82,7 +81,6 @@ class FakeMemberMentionService
                 $this->db->execute("UPDATE posts SET comments_count = comments_count + 1, last_activity_at = NOW() WHERE id = ?", [$c->post_id]);
                 $this->db->execute("UPDATE fake_community_members SET last_activity_at = NOW() WHERE id = ?", [$m->id]);
 
-                // v2.0: Abbruch der AutoReply-Queue falls Coach parallel auch antworten wollte
                 $this->db->execute(
                     "UPDATE comment_auto_reply_queue SET status = 'skipped', processed_at = NOW()
                      WHERE comment_id = ? AND status = 'pending'", [$c->id]
@@ -97,7 +95,7 @@ class FakeMemberMentionService
         return $replied;
     }
 
-    /** v2.0: Thread-Kontext + Deep-Dive-aware + RAG */
+    /** v2.1: Thread-Kontext + Deep-Dive-aware + RAG + OfferContext */
     private function generateMentionReply(int $wid, object $m, object $comment, ?object $previousOwnComment): ?string
     {
         $isDeep = (bool)preg_match(self::DEEP_DIVE_PATTERNS, $comment->content);
@@ -122,7 +120,6 @@ class FakeMemberMentionService
         if (!empty($m->bio)) $sys .= "\nBIO: {$m->bio}";
         if (!empty($m->writing_style)) $sys .= "\nSTIL: {$m->writing_style}";
 
-        // v2.0: Thread-Kontext
         if ($previousOwnComment && !empty($previousOwnComment->content)) {
             $prev = mb_substr($previousOwnComment->content, 0, 1200);
             $sys .= "\n\nDU HAST FRUEHER IN DIESEM THREAD GESCHRIEBEN:\n\"{$prev}\"\n\n"
@@ -131,9 +128,8 @@ class FakeMemberMentionService
             $sys .= "\n\nJemand hat dich mit @{$m->display_name} erwaehnt. Beantworte die Frage als Experte.";
         }
 
-        // v2.0: Mode — Deep-Dive oder kurz
         if ($isDeep) {
-            $sys .= "\n\nMODUS: DEEP-DIVE. Die Person will es GENAUER wissen (z.B. einen bestimmten Schritt vertiefen)."
+            $sys .= "\n\nMODUS: DEEP-DIVE. Die Person will es GENAUER wissen."
                   . "\nGib eine AUSFUEHRLICHE Antwort mit konkreten Details, Zahlen, Tools, Beispielen."
                   . "\nStruktur: Kurzer Einstieg, dann 3-5 Punkte oder Sub-Schritte, dann Abschluss."
                   . "\nMAX {$maxChars} Zeichen.";
@@ -144,10 +140,12 @@ class FakeMemberMentionService
 
         $sys .= "\n\nFORMATIERUNG (Frontend rendert KEIN Markdown):"
               . "\n- KEIN **bold**, KEIN ## Header, KEIN * Listen-Bullet."
-              . "\n- Schritte/Punkte als '1. Titel: Text'"
-              . "\n- Du-Form, keine Signatur, kein Name am Ende.";
+              . "\n- Schritte als '1. Titel: Text'"
+              . "\n- Du-Form, keine Signatur, kein Name am Ende."
+              . "\n\nBEI PREISFRAGEN/EMPFEHLUNGEN:"
+              . "\n- Nutze die ANGEBOTSLISTE unten und nenne EXAKT den Preis + Link."
+              . "\n- Erfinde NIE Produkte oder Preise die NICHT in der Liste stehen.";
 
-        // v2.0: RAG wenn aktiv
         try {
             $rag = new RagService();
             $chunks = $rag->retrieve($wid, $comment->content);
@@ -156,6 +154,9 @@ class FakeMemberMentionService
                       . "\n\nPriorisiere das Wissen aus der Datenbank oben.";
             }
         } catch (\Throwable $e) { error_log("[Mention] RAG: " . $e->getMessage()); }
+
+        // v2.1: OfferContextHelper - alle Angebote mit Preis + Link
+        try { $sys .= OfferContextHelper::getOfferBlock($wid); } catch (\Throwable $e) {}
 
         try {
             $ai = new AiService();
