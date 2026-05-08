@@ -1,19 +1,20 @@
 <?php
 /**
- * CommunityWidgetController v1.4
- * v1.4: FIX - private static catalog() umbenannt zu catalogItems(), da PHP "Cannot redeclare method"
- *       wirft (Konflikt mit public catalog(array $params)). Dadurch waren ALLE Widget-Endpunkte
- *       (adminList/adminCreate/catalog/memberList) auf 500 gelaufen.
- * v1.3: Umlaute (\u{XXXX}-Syntax) + about_admin via Widget-Config editierbar
- *       (Name, Bio, Avatar, Social-Links als Override - sonst Defaults aus users-Tabelle)
- * v1.2: Fix wOnlineNow - DISTINCT entfernt + last_login_at in SELECT (MySQL ONLY_FULL_GROUP_BY)
- * v1.1: + ?webapp_id=X Query-Param-Override fuer Member (cross-community auf /dashboard)
+ * CommunityWidgetController v1.5
+ * v1.5: + 5 neue Widget-Typen (paid_spaces_cta, bestsellers, deal_of_the_day,
+ *       recommendation_carousel, trending_posts) via WidgetService.
+ *       + Click-Tracking-Endpoint (/community/widgets/click).
+ * v1.4: FIX - private static catalog() umbenannt zu catalogItems() (Methoden-Konflikt).
+ * v1.3: Umlaute + about_admin via Widget-Config editierbar.
+ * v1.2: Fix wOnlineNow.
+ * v1.1: + ?webapp_id=X Query-Param-Override fuer Member.
  * v1.0: Widgets fuer rechte Sidebar im Feed.
  */
 namespace Glulando\Controllers;
 
 use Glulando\Core\Database;
 use Glulando\Core\Response;
+use Glulando\Services\WidgetService;
 
 class CommunityWidgetController
 {
@@ -23,12 +24,17 @@ class CommunityWidgetController
     private static function catalogItems(): array
     {
         return [
-            'about_admin'    => ['label' => "\u{00DC}ber den Coach",     'icon' => "\u{1F9D1}", 'desc' => 'Foto, Bio, Social-Links'],
-            'leaderboard'    => ['label' => 'Top 5 des Monats',           'icon' => "\u{1F3C6}", 'desc' => 'Punkte-Ranking'],
-            'my_points'      => ['label' => 'Meine Punkte',               'icon' => "\u{2B50}",  'desc' => 'Eigener Stand + Level'],
-            'online_now'     => ['label' => 'Online jetzt',               'icon' => "\u{1F465}", 'desc' => 'Aktive Member'],
-            'recommendation' => ['label' => 'Empfehlung des Tages',       'icon' => "\u{1F4B0}", 'desc' => 'Affiliate-Produkt'],
-            'next_events'    => ['label' => "N\u{00E4}chste Events",      'icon' => "\u{1F4C5}", 'desc' => 'Kommende Termine'],
+            'about_admin'            => ['label' => "\u{00DC}ber den Coach",          'icon' => "\u{1F9D1}", 'desc' => 'Foto, Bio, Social-Links'],
+            'leaderboard'            => ['label' => 'Top 5 des Monats',                'icon' => "\u{1F3C6}", 'desc' => 'Punkte-Ranking'],
+            'my_points'              => ['label' => 'Meine Punkte',                    'icon' => "\u{2B50}",  'desc' => 'Eigener Stand + Level'],
+            'online_now'             => ['label' => 'Online jetzt',                    'icon' => "\u{1F465}", 'desc' => 'Aktive Member'],
+            'recommendation'         => ['label' => 'Empfehlung des Tages',            'icon' => "\u{1F4B0}", 'desc' => '1 Affiliate-Produkt'],
+            'bestsellers'            => ['label' => 'Bestseller',                      'icon' => "\u{1F525}", 'desc' => 'Top 3 Affiliate-Produkte'],
+            'deal_of_the_day'        => ['label' => 'Tagesdeal',                       'icon' => "\u{23F3}",  'desc' => '1 Produkt mit Countdown'],
+            'recommendation_carousel'=> ['label' => 'Produkt-Carousel',                'icon' => "\u{1F501}", 'desc' => '3 Produkte rotierend'],
+            'paid_spaces_cta'        => ['label' => "Premium-Spaces",                  'icon' => "\u{1F451}", 'desc' => 'Eigene Paid-Spaces pushen'],
+            'trending_posts'         => ['label' => 'Trending Posts',                  'icon' => "\u{1F4C8}", 'desc' => 'Top 3 der letzten 7 Tage'],
+            'next_events'            => ['label' => "N\u{00E4}chste Events",           'icon' => "\u{1F4C5}", 'desc' => 'Kommende Termine'],
         ];
     }
 
@@ -127,24 +133,40 @@ class CommunityWidgetController
         Response::success(['widgets' => $out]);
     }
 
+    /**
+     * Click-Tracking fuer Widget-Affiliate-Klicks.
+     * POST /community/widgets/click  body: {product_id: int, widget_type: string}
+     */
+    public function trackClick(array $params): void
+    {
+        [$user, $webapp] = $this->auth(true);
+        $d = $this->json();
+        $productId  = (int)($d['product_id'] ?? 0);
+        $widgetType = (string)($d['widget_type'] ?? '');
+        if ($productId <= 0 || $widgetType === '') { Response::error('Invalid payload.', 422); return; }
+        $ok = WidgetService::trackClick($this->db, (int)$webapp->id, $productId, (int)$user->sub, $widgetType);
+        if (!$ok) { Response::error('Track failed.', 422); return; }
+        Response::success(null, 'tracked');
+    }
+
     private function renderWidget(string $type, int $wid, int $uid, array $cfg): ?array
     {
         switch ($type) {
-            case 'about_admin':    return $this->wAboutAdmin($wid, $cfg);
-            case 'leaderboard':    return $this->wLeaderboard($wid, (int)($cfg['limit'] ?? 5));
-            case 'my_points':      return $this->wMyPoints($wid, $uid);
-            case 'online_now':     return $this->wOnlineNow($wid, (int)($cfg['limit'] ?? 8));
-            case 'recommendation': return $this->wRecommendation($wid, $cfg);
-            case 'next_events':    return ['events' => []];
+            case 'about_admin':              return $this->wAboutAdmin($wid, $cfg);
+            case 'leaderboard':              return $this->wLeaderboard($wid, (int)($cfg['limit'] ?? 5));
+            case 'my_points':                return $this->wMyPoints($wid, $uid);
+            case 'online_now':               return $this->wOnlineNow($wid, (int)($cfg['limit'] ?? 8));
+            case 'recommendation':           return $this->wRecommendation($wid, $cfg);
+            case 'next_events':              return ['events' => []];
+            case 'bestsellers':              return WidgetService::bestsellers($this->db, $wid);
+            case 'deal_of_the_day':          return WidgetService::dealOfTheDay($this->db, $wid, $cfg);
+            case 'recommendation_carousel':  return WidgetService::recommendationCarousel($this->db, $wid);
+            case 'paid_spaces_cta':          return WidgetService::paidSpacesCta($this->db, $wid, $uid);
+            case 'trending_posts':           return WidgetService::trendingPosts($this->db, $wid);
         }
         return null;
     }
 
-    /**
-     * About-Admin Widget mit Config-Override.
-     * Config-Felder: name, bio, avatar, instagram, youtube, website
-     * Defaults stammen aus der users-Tabelle (Admin-User der Webapp).
-     */
     private function wAboutAdmin(int $wid, array $cfg): array
     {
         $admin = $this->db->queryOne(
@@ -152,13 +174,10 @@ class CommunityWidgetController
             [$wid]
         );
         $defaultName = $admin ? (trim(($admin->first_name ?? '') . ' ' . ($admin->last_name ?? '')) ?: ($admin->name ?? 'Coach')) : 'Coach';
-        $name   = !empty($cfg['name'])   ? (string)$cfg['name']   : $defaultName;
-        $avatar = !empty($cfg['avatar']) ? (string)$cfg['avatar'] : ($admin->avatar_url ?? null);
-        $bio    = array_key_exists('bio', $cfg) ? (string)$cfg['bio'] : ($admin->bio ?? null);
         return [
-            'name'      => $name,
-            'avatar'    => $avatar,
-            'bio'       => $bio,
+            'name'      => !empty($cfg['name'])   ? (string)$cfg['name']   : $defaultName,
+            'avatar'    => !empty($cfg['avatar']) ? (string)$cfg['avatar'] : ($admin->avatar_url ?? null),
+            'bio'       => array_key_exists('bio', $cfg) ? (string)$cfg['bio'] : ($admin->bio ?? null),
             'instagram' => !empty($cfg['instagram']) ? (string)$cfg['instagram'] : null,
             'youtube'   => !empty($cfg['youtube'])   ? (string)$cfg['youtube']   : null,
             'website'   => !empty($cfg['website'])   ? (string)$cfg['website']   : null,
@@ -173,9 +192,7 @@ class CommunityWidgetController
             "SELECT u.id, u.first_name, u.name, u.avatar_url, g.xp_total, g.level FROM user_gamification g JOIN users u ON u.id = g.user_id WHERE g.webapp_id = ? AND u.role = 'member' AND g.xp_total > 0 ORDER BY g.xp_total DESC LIMIT ?",
             [$wid, $limit]
         );
-        return ['top' => array_map(function($r) {
-            return ['id' => (int)$r->id, 'name' => $r->first_name ?: ($r->name ?? '?'), 'avatar' => $r->avatar_url, 'xp' => (int)$r->xp_total, 'level' => (int)($r->level ?? 1)];
-        }, $rows)];
+        return ['top' => array_map(fn($r) => ['id' => (int)$r->id, 'name' => $r->first_name ?: ($r->name ?? '?'), 'avatar' => $r->avatar_url, 'xp' => (int)$r->xp_total, 'level' => (int)($r->level ?? 1)], $rows)];
     }
 
     private function wMyPoints(int $wid, int $uid): array
@@ -210,7 +227,6 @@ class CommunityWidgetController
 
     private function wRecommendation(int $wid, array $cfg): ?array
     {
-        // Optional: konkretes Produkt pinnen via cfg.product_id
         if (!empty($cfg['product_id'])) {
             $p = $this->db->queryOne(
                 "SELECT id, name, description, image_url, price_eur, currency, COALESCE(affiliate_promo_url, purchase_url) as url FROM product_catalog WHERE webapp_id = ? AND id = ? AND active = 1 LIMIT 1",
@@ -226,10 +242,6 @@ class CommunityWidgetController
         return ['id' => (int)$p->id, 'name' => $p->name, 'description' => $p->description, 'image' => $p->image_url, 'price' => (float)$p->price_eur, 'currency' => $p->currency ?: 'eur', 'url' => $p->url];
     }
 
-    /**
-     * @param bool $allowQueryOverride Wenn true: ?webapp_id=X aus GET wird beruecksichtigt
-     *                                 (mit Membership-Validierung)
-     */
     private function auth(bool $allowQueryOverride): array
     {
         $user = $GLOBALS['auth_user'] ?? null;
