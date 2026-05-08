@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Route Loader v9.9 (Lite)
+ * glulando.de — Route Loader v10.0 (Lite)
+ * v10.0: + routes-admin-compliance.php (EU-KI-VO Art. 5 Toggle + Audit-Trail)
  * v9.9: + routes-courses-stub.php (leere Course-Endpoints gegen 404-Spam)
  * v9.8: + routes-admin-own-offers.php (eigene Angebote: Coachings, Produkte)
  * v9.7: + routes-unsubscribe.php (DSGVO 1-Click Abmeldung)
@@ -60,6 +61,7 @@ return function (\Glulando\Core\Router $router) {
     (require $dir . '/routes-admin-own-offers.php')($router);
     (require $dir . '/routes-admin-audit-pdf.php')($router);
     (require $dir . '/routes-admin-platform-support.php')($router);
+    (require $dir . '/routes-admin-compliance.php')($router); // v10.0
     (require $dir . '/routes-superadmin.php')($router);
 
     // === UPLOADS ===
