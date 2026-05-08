@@ -1,8 +1,10 @@
 <?php
 /**
- * WidgetService v1.0
- * Render-Logik fuer die neuen Widget-Typen, ausgelagert um den
- * CommunityWidgetController unter 300 Zeilen zu halten.
+ * WidgetService v1.1
+ * v1.1: + widget_type Whitelist-Check in trackClick (verhindert beliebige
+ *       campaign_key-Werte in der DB).
+ * v1.0: Render-Logik fuer 5 Widget-Typen, ausgelagert um den
+ *       CommunityWidgetController unter 300 Zeilen zu halten.
  *
  * Methoden geben null zurueck wenn das Widget keine Daten anzeigen kann
  * (z.B. keine Affiliate-Produkte vorhanden) -> Renderer blendet es aus.
@@ -13,6 +15,14 @@ use Glulando\Core\Database;
 
 class WidgetService
 {
+    /** Erlaubte widget_type-Werte fuer Click-Tracking */
+    private const TRACKABLE_TYPES = [
+        'recommendation',
+        'bestsellers',
+        'deal_of_the_day',
+        'recommendation_carousel',
+    ];
+
     /** Top-3 Affiliate-Produkte als Liste */
     public static function bestsellers(Database $db, int $wid): ?array
     {
@@ -42,7 +52,6 @@ class WidgetService
     /** Tagesdeal: 1 Produkt + Countdown bis Mitternacht (lokaler Server-TZ) */
     public static function dealOfTheDay(Database $db, int $wid, array $cfg): ?array
     {
-        // Tagesgleicher Index -> dasselbe Produkt fuer alle Member den ganzen Tag
         $count = $db->queryOne(
             "SELECT COUNT(*) AS c FROM product_catalog WHERE webapp_id = ? AND active = 1
              AND (category = 'affiliate' OR source = 'digistore24')",
@@ -174,12 +183,14 @@ class WidgetService
 
     /**
      * Click-Tracking: schreibt einen Eintrag in community_affiliate_clicks
-     * mit source='widget'. Nutzt 'widget' als campaign_key-Praefix.
+     * mit source='widget'. Whitelist-validiert.
      */
     public static function trackClick(Database $db, int $wid, int $productId, ?int $userId, string $widgetType): bool
     {
         if ($productId <= 0) return false;
-        // product_id muss zur webapp gehoeren (Sicherheits-Check)
+        // v1.1: Whitelist-Check - nur erlaubte Widget-Typen tracken
+        if (!in_array($widgetType, self::TRACKABLE_TYPES, true)) return false;
+
         $exists = $db->queryOne(
             "SELECT id FROM product_catalog WHERE id = ? AND webapp_id = ?",
             [$productId, $wid]
