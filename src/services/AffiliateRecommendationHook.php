@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando.de — Affiliate Recommendation Hook v1.0 (LITE Phase 3.2)
+ * glulando.de — Affiliate Recommendation Hook v1.1 (LITE Phase 3.2)
+ *
+ * v1.1: + AiSellingComplianceGuard.
+ *       Bevor ein Affiliate-Block in einen KI-Prompt injiziert wird,
+ *       prueft der Guard ob der Tenant explizites Opt-in hat. Default
+ *       seit Mai 2026: OFF (EU AI Act Art. 5 Compliance).
  *
  * Liefert Prompt-Bloecke fuer KI-Experten-Posts/Kommentare, die ein
  * passendes Affiliate-Produkt aus product_catalog organisch erwaehnen.
@@ -39,6 +44,10 @@ class AffiliateRecommendationHook
     public static function getPromoBlock(int $webappId, string $country = 'DE', string $context = ''): string
     {
         if ($webappId <= 0) return '';
+
+        // v1.1: Compliance-Guard. Affiliate-Injection in KI-Persona-Output
+        // ist Art. 5 AI Act-relevant und seit Mai 2026 default OFF.
+        if (!AiSellingComplianceGuard::canEnrichWithAffiliate($webappId)) return '';
 
         // 1. Wuerfeln ob ueberhaupt
         if (rand(1, 100) > self::PROBABILITY_PERCENT) return '';
