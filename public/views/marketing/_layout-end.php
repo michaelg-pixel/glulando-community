@@ -1,4 +1,4 @@
-<?php /** Marketing Layout End v2.2 — Footer + Social + Cookie-Banner + Scripts */ ?>
+<?php /** Marketing Layout End v2.3 — Footer + Social + Cookie-Banner + Scripts + KI-VO Disclosure */ ?>
 <footer style="background:var(--surface);border-top:1px solid var(--border);padding:60px 0 28px">
   <div class="container">
     <div class="grid grid-4" style="gap:40px;margin-bottom:48px">
@@ -47,7 +47,13 @@
         </div>
       </div>
     </div>
-    <div style="display:flex;justify-content:space-between;align-items:center;padding-top:28px;border-top:1px solid var(--border);color:var(--dim);font-size:13px;flex-wrap:wrap;gap:12px">
+
+    <!-- v2.3: KI-Transparenz-Hinweis (EU KI-VO Art. 50 + UWG §5a) -->
+    <div style="margin-bottom:20px;padding:14px 16px;background:rgba(232,201,122,.06);border:1px solid rgba(232,201,122,.18);border-radius:12px;font-size:12.5px;color:var(--mute);line-height:1.6">
+      <strong style="color:var(--ink-2)">&#129302; KI-betriebene Plattform.</strong> Posts, Kommentare und Avatare in Glulando-Communities werden &uuml;berwiegend von KI-Modellen generiert und sind sichtbar als &bdquo;<strong>&#129302; KI</strong>&ldquo; gekennzeichnet (EU&nbsp;KI-VO Art.&nbsp;50). Affiliate- und Produktempfehlungen werden als &bdquo;<strong>&#128226;&nbsp;Anzeige</strong>&ldquo; ausgewiesen (UWG&nbsp;&sect;&nbsp;5a). KI-Personas geben sich gegen&uuml;ber Mitgliedern als KI zu erkennen. Details: <a href="/legal/agb" style="color:var(--gold);font-weight:600">AGB &sect;&nbsp;9 + 10</a>.
+    </div>
+
+    <div style="display:flex;justify-content:space-between;align-items:center;padding-top:18px;border-top:1px solid var(--border);color:var(--dim);font-size:13px;flex-wrap:wrap;gap:12px">
       <div>&copy; <?= date('Y') ?> Glulando. Made with care in Germany.</div>
       <div style="display:flex;gap:8px"><span class="chip chip-accent">&#9679;&nbsp;Alle Systeme online</span></div>
     </div>
