@@ -1,7 +1,7 @@
 /**
- * admin-spaces-quick-access.js — Spaces & Widgets Schnellzugriff v2.1
+ * admin-spaces-quick-access.js — Spaces & Widgets Schnellzugriff v2.2
+ * v2.2: "+ Neuer Space" auch auf /admin/spaces ausgeblendet (Page hat eigenen Button)
  * v2.1: + "Widgets"-Button (fuehrt zu /admin/widgets)
- *       + Bar erscheint auch auf /admin/spaces selbst (ohne den "Spaces oeffnen"-Button dort)
  * v2.0: Inline "+ Neuer Space" Button (oeffnet Space-Modal direkt)
  * v1.0: Bar mit "Spaces verwalten" Button auf /admin/community-calendar + /admin/members
  */
@@ -58,13 +58,11 @@
         bar.id = BAR_ID;
 
         var actions = '';
-        // "+ Neuer Space" — wenn nicht /admin/widgets
-        if(path !== '/admin/widgets'){
+        // "+ Neuer Space" — nicht auf /admin/spaces (eigener Button) und nicht auf /admin/widgets
+        if(path !== '/admin/widgets' && path !== '/admin/spaces'){
             actions += '<button class="asqa-btn asqa-primary" data-act="new-space" type="button">+ Neuer Space</button>';
         }
-        // Spaces-Tab
         actions += '<button class="asqa-btn'+(path === '/admin/spaces' ? ' active' : '')+'" data-act="goto-spaces" type="button">\uD83C\uDFA8 Spaces</button>';
-        // Widgets-Tab
         actions += '<button class="asqa-btn'+(path === '/admin/widgets' ? ' active' : '')+'" data-act="goto-widgets" type="button">\u2699 Widgets</button>';
 
         bar.innerHTML =
@@ -96,7 +94,6 @@
         }
     }
 
-    /** Wenn /admin/spaces mit #new geladen wird, "+ Neuer Space"-Button automatisch klicken */
     function tryAutoOpen(){
         if(location.pathname !== '/admin/spaces') return;
         if(location.hash !== '#new') return;
