@@ -1,10 +1,9 @@
 <?php
 /**
- * CommunityWidgetController v1.0
- * Widgets fuer rechte Sidebar im Feed.
- * - memberList: rendert aktive Widgets mit Daten fuer den aktuellen User
- * - adminList/Create/Update/Delete: CRUD fuer Admin
- * - catalog: verfuegbare Widget-Typen fuer "+ Widget"-Galerie
+ * CommunityWidgetController v1.1
+ * v1.1: + ?webapp_id=X Query-Param-Override fuer Member (cross-community auf /dashboard)
+ *       Validierung: User muss Mitglied dieser Webapp sein
+ * v1.0: Widgets fuer rechte Sidebar im Feed.
  */
 namespace Glulando\Controllers;
 
@@ -27,7 +26,6 @@ class CommunityWidgetController
 
     public function __construct() { $this->db = Database::getInstance(); }
 
-    // ═══ KATALOG ═══════════════════════════════
     public function catalog(array $params): void
     {
         $items = [];
@@ -37,10 +35,9 @@ class CommunityWidgetController
         Response::success(['catalog' => $items]);
     }
 
-    // ═══ ADMIN CRUD ════════════════════════════
     public function adminList(array $params): void
     {
-        [, $webapp] = $this->auth();
+        [, $webapp] = $this->auth(false);
         $rows = $this->db->query(
             "SELECT id, widget_type, config, position, is_active, visibility FROM community_widgets WHERE webapp_id = ? ORDER BY position ASC, id ASC",
             [$webapp->id]
@@ -54,7 +51,7 @@ class CommunityWidgetController
 
     public function adminCreate(array $params): void
     {
-        [, $webapp] = $this->auth();
+        [, $webapp] = $this->auth(false);
         $d = $this->json();
         $type = $d['widget_type'] ?? '';
         if (!isset(self::CATALOG[$type])) { Response::error('Unbekannter Widget-Typ.', 422); return; }
@@ -71,7 +68,7 @@ class CommunityWidgetController
 
     public function adminUpdate(array $params): void
     {
-        [, $webapp] = $this->auth();
+        [, $webapp] = $this->auth(false);
         $id = (int)($params['id'] ?? 0);
         $w = $this->db->queryOne("SELECT id FROM community_widgets WHERE id = ? AND webapp_id = ?", [$id, $webapp->id]);
         if (!$w) { Response::error('Widget nicht gefunden.', 404); return; }
@@ -89,16 +86,15 @@ class CommunityWidgetController
 
     public function adminDelete(array $params): void
     {
-        [, $webapp] = $this->auth();
+        [, $webapp] = $this->auth(false);
         $id = (int)($params['id'] ?? 0);
         $this->db->execute("DELETE FROM community_widgets WHERE id = ? AND webapp_id = ?", [$id, $webapp->id]);
         Response::success(null, 'Widget entfernt.');
     }
 
-    // ═══ MEMBER: gerenderte Daten ══════════════
     public function memberList(array $params): void
     {
-        [$user, $webapp] = $this->auth();
+        [$user, $webapp] = $this->auth(true);
         $rows = $this->db->query(
             "SELECT id, widget_type, config, position FROM community_widgets WHERE webapp_id = ? AND is_active = 1 ORDER BY position ASC, id ASC",
             [$webapp->id]
@@ -128,7 +124,7 @@ class CommunityWidgetController
             case 'my_points':      return $this->wMyPoints($wid, $uid);
             case 'online_now':     return $this->wOnlineNow($wid, (int)($cfg['limit'] ?? 8));
             case 'recommendation': return $this->wRecommendation($wid);
-            case 'next_events':    return ['events' => []]; // Stub bis event-Space-Type da ist
+            case 'next_events':    return ['events' => []];
         }
         return null;
     }
@@ -151,10 +147,9 @@ class CommunityWidgetController
             "SELECT u.id, u.first_name, u.name, u.avatar_url, g.xp_total, g.level FROM user_gamification g JOIN users u ON u.id = g.user_id WHERE g.webapp_id = ? AND u.role = 'member' AND g.xp_total > 0 ORDER BY g.xp_total DESC LIMIT ?",
             [$wid, $limit]
         );
-        $top = array_map(function($r) {
+        return ['top' => array_map(function($r) {
             return ['id' => (int)$r->id, 'name' => $r->first_name ?: ($r->name ?? '?'), 'avatar' => $r->avatar_url, 'xp' => (int)$r->xp_total, 'level' => (int)($r->level ?? 1)];
-        }, $rows);
-        return ['top' => $top];
+        }, $rows)];
     }
 
     private function wMyPoints(int $wid, int $uid): array
@@ -162,14 +157,12 @@ class CommunityWidgetController
         $g = $this->db->queryOne("SELECT xp_total, xp_this_week, level, level_name, streak_days FROM user_gamification WHERE user_id = ? AND webapp_id = ?", [$uid, $wid]);
         if (!$g) return ['xp_total' => 0, 'xp_this_week' => 0, 'level' => 1, 'level_name' => 'Einsteiger', 'streak_days' => 0, 'next_level_xp' => 100];
         $level = (int)($g->level ?? 1);
-        $nextXp = $level * 100; // einfache Stufe: Level * 100 XP
-        return ['xp_total' => (int)$g->xp_total, 'xp_this_week' => (int)$g->xp_this_week, 'level' => $level, 'level_name' => $g->level_name ?: 'Einsteiger', 'streak_days' => (int)$g->streak_days, 'next_level_xp' => $nextXp];
+        return ['xp_total' => (int)$g->xp_total, 'xp_this_week' => (int)$g->xp_this_week, 'level' => $level, 'level_name' => $g->level_name ?: 'Einsteiger', 'streak_days' => (int)$g->streak_days, 'next_level_xp' => $level * 100];
     }
 
     private function wOnlineNow(int $wid, int $limit): array
     {
         $limit = max(3, min(20, $limit));
-        // Online = sessions.last_activity in den letzten 5 Minuten ODER users.last_login_at < 5 Min
         $threshold = time() - 300;
         $rows = $this->db->query(
             "SELECT DISTINCT u.id, u.first_name, u.name, u.avatar_url FROM users u WHERE u.tenant_id = (SELECT tenant_id FROM webapps WHERE id = ?) AND (u.last_login_at >= FROM_UNIXTIME(?) OR EXISTS (SELECT 1 FROM sessions s WHERE s.user_id = u.id AND s.last_activity >= ?)) ORDER BY u.last_login_at DESC LIMIT ?",
@@ -193,15 +186,35 @@ class CommunityWidgetController
         return ['id' => (int)$p->id, 'name' => $p->name, 'description' => $p->description, 'image' => $p->image_url, 'price' => (float)$p->price_eur, 'currency' => $p->currency ?: 'eur', 'url' => $p->url];
     }
 
-    // ═══ HELPERS ════════════════════════════════
-    private function auth(): array
+    /**
+     * @param bool $allowQueryOverride Wenn true: ?webapp_id=X aus GET wird beruecksichtigt
+     *                                 (mit Membership-Validierung)
+     */
+    private function auth(bool $allowQueryOverride): array
     {
         $user = $GLOBALS['auth_user'] ?? null;
         if (!$user) { Response::error('Nicht autorisiert', 401); exit; }
+        $userId = (int)$user->sub;
+
+        // Query-Override (nur Member mit Cross-Community-Zugriff)
+        if ($allowQueryOverride && !empty($_GET['webapp_id'])) {
+            $reqWid = (int)$_GET['webapp_id'];
+            if ($reqWid > 0) {
+                $isMember = $this->db->queryOne(
+                    "SELECT w.id, w.tenant_id FROM webapps w WHERE w.id = ? AND w.status = 'active' AND (
+                        EXISTS (SELECT 1 FROM users u WHERE u.id = ? AND u.tenant_id = w.tenant_id) OR
+                        EXISTS (SELECT 1 FROM user_community_memberships m WHERE m.user_id = ? AND m.webapp_id = w.id)
+                    ) LIMIT 1",
+                    [$reqWid, $userId, $userId]
+                );
+                if ($isMember) return [$user, $isMember];
+            }
+        }
+
         $wid = $GLOBALS['webapp_id'] ?? null;
         $webapp = $wid
             ? $this->db->queryOne("SELECT id, tenant_id FROM webapps WHERE id = ? AND status = 'active'", [$wid])
-            : $this->db->queryOne("SELECT w.id, w.tenant_id FROM webapps w JOIN users u ON u.tenant_id = w.tenant_id WHERE u.id = ? AND w.status = 'active' LIMIT 1", [$user->sub]);
+            : $this->db->queryOne("SELECT w.id, w.tenant_id FROM webapps w JOIN users u ON u.tenant_id = w.tenant_id WHERE u.id = ? AND w.status = 'active' LIMIT 1", [$userId]);
         if (!$webapp) { Response::error('Keine WebApp.', 404); exit; }
         return [$user, $webapp];
     }
