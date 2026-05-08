@@ -1,9 +1,9 @@
 /**
- * community-widgets-sidebar.js v3.3
- * v3.3: Layout-Fix Dashboard:
- *       - Spalte schmaler (260px), Liste-Spalte schmaler (clamp 240..320px)
- *       - Bei jedem attachToPage Daten neu laden (verhindert leere Render)
- *       - WebApp-Wechsel triggert sofortigen Reload
+ * community-widgets-sidebar.js v3.4
+ * v3.4: Bug-Fix: openCommunityCatalog/openUserCatalog laden jetzt erst die aktuelle Widget-Liste
+ *       (verhindert "existiert schon"-Banner ohne Render). POST in try/catch — bei "existiert
+ *       schon"-Fehler wird trotzdem refreshed, damit das vorhandene Widget angezeigt wird.
+ * v3.3: Layout-Fix Dashboard
  * v3.2: Drag&Drop Sortierung
  */
 (function(){
@@ -38,25 +38,19 @@ function injectCSS(){
     if(document.getElementById('cw-css')) return;
     var s = document.createElement('style'); s.id = 'cw-css';
     s.textContent = [
-        // Pin-Sidebar (fuer /feed)
         '#cw-wrap{position:fixed;top:70px;right:16px;width:280px;max-height:calc(100vh - 100px);overflow-y:auto;z-index:25;display:none;padding-bottom:90px;background:transparent}',
         '@media(min-width:1280px){#cw-wrap.cw-on{display:block}}',
-        // Dashboard-Spalte — flex-child der wa-shell (schmaler)
         '#cw-dash-col{display:none;width:260px;flex-shrink:0;overflow-y:auto;padding:14px 12px 80px;border-left:1px solid #e9edef;background:#f0f2f5}',
         '@media(min-width:1280px){#cw-dash-col.cw-on{display:block}}',
         '@media(max-width:1279px){#cw-dash-col{display:none !important}}',
-        // Liste-Spalte schmaler machen wenn Widgets-Spalte sichtbar (Dashboard breit genug)
         '@media(min-width:1280px){body[data-cw-pinned="1"] .wa-list{width:clamp(240px,22vw,320px) !important}}',
-        // Section-Labels
         '.cw-section-label{font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.6px;color:#94a3b8;padding:4px 4px 8px;margin-top:4px}',
         '.cw-section-label:first-child{margin-top:0}',
-        // Toggle
         '#cw-toggle{position:absolute;top:16px;right:16px;z-index:31;width:44px;height:44px;border-radius:50%;background:#00a884;color:#fff;border:none;cursor:pointer;font-size:20px;display:flex;align-items:center;justify-content:center;box-shadow:0 4px 14px rgba(0,168,132,.4);transition:all .2s}',
         '#cw-toggle:hover{transform:scale(1.08);background:#008f70}',
         '#cw-toggle.cw-pulse{animation:cw-pulse 1.5s infinite}',
         '@keyframes cw-pulse{0%,100%{box-shadow:0 4px 14px rgba(0,168,132,.4)}50%{box-shadow:0 4px 24px rgba(0,168,132,.7)}}',
         '@media(min-width:1280px){body[data-cw-pinned="1"] #cw-toggle{display:none}}',
-        // Drawer
         '#cw-drawer{position:fixed;top:0;right:-380px;width:360px;max-width:92vw;height:100vh;background:#fff;color:#1e293b;z-index:50;transition:right .25s ease;overflow-y:auto;box-shadow:-4px 0 20px rgba(0,0,0,.2);display:flex;flex-direction:column}',
         '#cw-drawer.cw-d-open{right:0}',
         '#cw-backdrop{position:fixed;inset:0;background:rgba(0,0,0,.4);z-index:45;display:none}',
@@ -68,7 +62,6 @@ function injectCSS(){
         '.cw-tab{flex:1;padding:12px;background:none;border:none;cursor:pointer;font-size:13px;font-weight:600;color:#64748b;border-bottom:3px solid transparent;transition:all .15s}',
         '.cw-tab.active{color:#00a884;border-bottom-color:#00a884;background:#f0fdf6}',
         '.cw-drawer-body{flex:1;overflow-y:auto;padding:14px 18px 80px}',
-        // Cards
         '.cw-card{background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:12px;margin-bottom:10px;position:relative;transition:transform .12s,opacity .12s,box-shadow .15s}',
         '.cw-card.cw-dragging{opacity:.4;transform:scale(.98)}',
         '.cw-card.cw-drag-over{box-shadow:0 0 0 2px #00a884}',
@@ -85,7 +78,6 @@ function injectCSS(){
         '.cw-h-actions .cw-rm:hover{background:#fef2f2;color:#ef4444}',
         '.cw-add-btn{display:flex;align-items:center;justify-content:center;gap:6px;width:100%;padding:10px;background:#fff;border:2px dashed #cbd5e1;border-radius:12px;color:#64748b;cursor:pointer;font-size:12px;font-weight:600;transition:all .15s;margin-top:6px;margin-bottom:6px}',
         '.cw-add-btn:hover{border-color:#00a884;color:#00a884;background:#f0fdf6}',
-        // Misc
         '.cw-row{display:flex;align-items:center;gap:8px;padding:5px 0;font-size:12px}',
         '.cw-row .cw-av{width:26px;height:26px;border-radius:50%;background:#e2e8f0;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;flex-shrink:0;overflow:hidden;color:#475569}',
         '.cw-row .cw-av img{width:100%;height:100%;object-fit:cover}',
@@ -97,7 +89,6 @@ function injectCSS(){
         '.cw-cta{display:block;width:100%;padding:8px;background:#00a884;color:#fff;border-radius:8px;text-align:center;text-decoration:none;font-size:12px;font-weight:600;margin-top:8px;border:none;cursor:pointer}',
         '.cw-online-dot{width:7px;height:7px;border-radius:50%;background:#22c55e;flex-shrink:0;display:inline-block;margin-right:4px}',
         '.cw-empty{text-align:center;padding:12px 10px;color:#94a3b8;font-size:11px}',
-        // Modal
         '.cw-modal{position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:60;display:flex;align-items:center;justify-content:center;padding:16px}',
         '.cw-modal-inner{background:#fff;border-radius:14px;max-width:420px;width:100%;max-height:80vh;overflow-y:auto;color:#1e293b}',
         '.cw-modal-head{padding:14px 18px;border-bottom:1px solid #e2e8f0;display:flex;justify-content:space-between;align-items:center}',
@@ -106,7 +97,6 @@ function injectCSS(){
         '.cw-cat-item:hover{border-color:#00a884;background:#f0fdf6}',
         '.cw-cat-item.cw-disabled{opacity:.4;pointer-events:none}',
         '.cw-cat-icon{font-size:24px;flex-shrink:0}',
-        // Inputs
         '.cw-input{width:100%;padding:8px 10px;border:1px solid #e2e8f0;border-radius:8px;font-size:13px;outline:none;background:#fff;color:#1e293b;box-sizing:border-box;font-family:inherit}',
         '.cw-input:focus{border-color:#00a884}',
         'textarea.cw-input{min-height:80px;resize:vertical}',
@@ -134,7 +124,6 @@ async function loadUserCatalog(){
     try{ var r = await API.get('/me/widgets/catalog'); _userCatalog = (r && r.catalog) ? r.catalog : []; }catch(e){}
 }
 
-// ═══ RENDER COMMUNITY-WIDGETS ═══════════════════
 function renderCommunityWidget(w){
     var d = w.data || {};
     var canEdit = isAdmin();
@@ -200,7 +189,6 @@ function renderNextEvents(d){
     return ev.map(function(e){return '<div class="cw-row"><span class="cw-name">'+esc(e.title||'')+'</span><span class="cw-meta">'+esc(e.date||'')+'</span></div>';}).join('');
 }
 
-// ═══ RENDER USER-WIDGETS ═══════════════════════
 function renderUserWidget(w){
     var handle = '<span class="cw-h-handle" title="Verschieben">::</span>';
     var actions = '<div class="cw-h-actions"><button class="cw-edit" data-edit-user="' + w.id + '" data-type="' + w.type + '" title="Bearbeiten">&#9998;</button><button class="cw-rm" data-rm-user="' + w.id + '" title="Entfernen">&times;</button></div>';
@@ -256,7 +244,6 @@ function renderQuickLinks(w){
     }).join('');
 }
 
-// ═══ DRAG & DROP ═══════════════════════════════
 var _dragSrc = null;
 function bindDragDrop(scope){
     scope.querySelectorAll('.cw-card[draggable="true"]').forEach(function(card){
@@ -307,7 +294,6 @@ async function persistOrder(kind){
     }catch(e){ if(typeof Toast !== 'undefined') Toast.error('Speichern fehlgeschlagen'); }
 }
 
-// ═══ DRAWER ═══════════════════════════════════
 function drawerHtml(){
     var commCount = _community.length;
     var userCount = _userWidgets.length;
@@ -377,21 +363,41 @@ function refreshAll(){
 }
 
 async function openCommunityCatalog(){
-    await loadCommunityCatalog();
+    // v3.4: Vor Catalog-Öffnen aktuelle Liste laden — verhindert "existiert schon"-Banner
+    await Promise.all([loadCommunityCatalog(), loadCommunity()]);
     var existing = _community.map(function(w){return w.type;});
     showCatalogModal('Community-Widget hinzufuegen', _communityCatalog, existing, async function(type){
-        await API.post('/admin/community/widgets', {widget_type: type});
+        var ok = true;
+        try {
+            await API.post('/admin/community/widgets', {widget_type: type});
+        } catch(e) {
+            // Backend sagt "schon vorhanden" — trotzdem reload + render
+            ok = false;
+        }
         await loadCommunity(); refreshAll();
-        if(typeof Toast !== 'undefined') Toast.success('Widget hinzugefuegt');
+        if(typeof Toast !== 'undefined'){
+            if(ok) Toast.success('Widget hinzugefuegt');
+            else Toast.info('Widget bereits vorhanden — wird angezeigt');
+        }
     });
 }
 async function openUserCatalog(){
-    await loadUserCatalog();
+    // v3.4: Vor Catalog-Öffnen aktuelle Liste laden — verhindert "existiert schon"-Banner
+    await Promise.all([loadUserCatalog(), loadUserWidgets()]);
     var existing = _userWidgets.map(function(w){return w.type;});
     showCatalogModal('Eigenes Widget hinzufuegen', _userCatalog, existing, async function(type){
-        await API.post('/me/widgets' + widParam(), {widget_type: type});
+        var ok = true;
+        try {
+            await API.post('/me/widgets' + widParam(), {widget_type: type});
+        } catch(e) {
+            // Backend sagt "schon vorhanden" — trotzdem reload + render
+            ok = false;
+        }
         await loadUserWidgets(); refreshAll();
-        if(typeof Toast !== 'undefined') Toast.success('Widget hinzugefuegt');
+        if(typeof Toast !== 'undefined'){
+            if(ok) Toast.success('Widget hinzugefuegt');
+            else Toast.info('Widget bereits vorhanden — wird angezeigt');
+        }
         if(type === 'my_notes' || type === 'quick_links'){
             var fresh = _userWidgets.find(function(w){ return w.type === type; });
             if(fresh) setTimeout(function(){ openEditor(fresh.id, type); }, 200);
@@ -469,7 +475,6 @@ function bindLinkRowRemovers(){
     });
 }
 
-// ═══ PIN-SIDEBAR HTML ═══════════════════════════
 function pinSidebarHtml(){
     var html = '';
     if(_community.length){
@@ -493,7 +498,6 @@ function bindPinAddBtns(scope){
     if(addUser) addUser.onclick = openUserCatalog;
 }
 
-// ═══ ATTACH ═══════════════════════════════════
 async function attachToPage(){
     var path = location.pathname;
     if(!isDrawerRoute(path)){
@@ -502,7 +506,6 @@ async function attachToPage(){
         return;
     }
 
-    // Daten frisch laden bei jedem Attach (verhindert leere Render bei Webapp-Wechsel)
     await Promise.all([loadCommunity(), loadUserWidgets()]);
 
     if(isDashRoute(path)){
@@ -611,7 +614,6 @@ setInterval(function(){
         if(isDrawerRoute(location.pathname)){ init(); }
         else { removeAll(); }
     } else if(widChanged && isDrawerRoute(location.pathname)){
-        // Webapp-Wechsel auf Drawer-Route → Spalte mit neuen Daten neu rendern
         init();
     } else if(isDrawerRoute(location.pathname)){
         var pinExpected = isPinRoute(location.pathname) || isDashRoute(location.pathname);
