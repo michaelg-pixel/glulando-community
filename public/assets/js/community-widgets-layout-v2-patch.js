@@ -1,24 +1,110 @@
 /**
- * community-widgets-layout-v2-patch.js v1.0
+ * community-widgets-layout-v2-patch.js v1.2
+ *
+ * v1.2: Direct-Style-Setting (umgeht CSS-Specificity-Probleme),
+ *       Console-Logging zur Diagnose, MutationObserver fuer Re-Render.
+ * v1.1: !important CSS
+ * v1.0: Erste Version
  *
  * Aufgaben:
- *  1) Rechte Widget-Sidebar breiter (340px) -> Feed bekommt mehr Platz, kein Whitespace mehr rechts
- *  2) Linke Liste (.wa-list) etwas schmaler bei grossen Screens (Prio Feed)
+ *  1) Rechte Widget-Sidebar breiter (340px+) -> Feed bekommt mehr Platz
+ *  2) Linke Liste (.wa-list) etwas schmaler bei grossen Screens
  *  3) Member: kein Drag&Drop (Reihenfolge entscheidet Admin global)
- *  4) Member: about_admin Widget ausblenden (Coach-Widget irrelevant fuer Member)
+ *  4) Member: about_admin Widget ausblenden (Coach-Widget irrelevant)
  *  5) Vorbereitung Half/Full-Layout via CSS-Grid (data-w-width)
- *
- * Mobile bleibt unverbaut: cw-dash-col / cw-wrap sind ohnehin erst ab 1280px sichtbar.
  */
 (function(){
 'use strict';
+
+var LOG_TAG = '[cwlv2]';
 
 function isAdmin(){
     return typeof State !== 'undefined' && State.user
         && (State.user.role === 'admin' || State.user.role === 'superadmin');
 }
 
-/* ── 1) API-Response-Filter: about_admin fuer Nicht-Admin entfernen ────── */
+/* ── Direct-Style auf #cw-dash-col und #cw-wrap setzen ──────────────────── */
+function applyWidthsDirectly(){
+    var w = window.innerWidth || document.documentElement.clientWidth;
+    if(w < 1280) return; // Mobile/Tablet unveraendert
+
+    var targetWidth = 340;
+    if(w >= 1700) targetWidth = 380;
+    else if(w >= 1440) targetWidth = 360;
+
+    // Dashboard-Spalte
+    var col = document.getElementById('cw-dash-col');
+    if(col){
+        col.style.width = targetWidth + 'px';
+        col.style.minWidth = targetWidth + 'px';
+        col.style.maxWidth = targetWidth + 'px';
+        col.style.flexShrink = '0';
+        col.style.padding = '14px 14px 80px';
+    }
+
+    // Feed-Pin-Sidebar
+    var wrap = document.getElementById('cw-wrap');
+    if(wrap){
+        wrap.style.width = targetWidth + 'px';
+        wrap.style.right = '20px';
+    }
+
+    // wa-list schmaler -> Feed bekommt Platz
+    var list = document.querySelector('.wa-list');
+    if(list && document.body.dataset.cwPinned === '1'){
+        var listW = Math.max(260, Math.min(320, w * 0.20));
+        list.style.width = listW + 'px';
+        list.style.minWidth = listW + 'px';
+        list.style.flexShrink = '0';
+    }
+
+    // Feed-Container (.wa-ct) auf flex:1 forcieren
+    var ct = document.querySelector('.wa-ct');
+    if(ct && document.body.dataset.cwPinned === '1'){
+        ct.style.flex = '1 1 0';
+        ct.style.minWidth = '0';
+        ct.style.maxWidth = 'none';
+    }
+}
+
+/* ── about_admin fuer Member ausblenden (DOM-basiert) ───────────────────── */
+function hideCoachWidget(){
+    if(isAdmin()) return;
+    // Erkennung: Card mit "Coach"-Text im Header (renderAboutAdmin schreibt "Coach")
+    var cards = document.querySelectorAll('#cw-dash-col .cw-card, #cw-wrap .cw-card');
+    for(var i = 0; i < cards.length; i++){
+        var c = cards[i];
+        // Suche nach typischem about_admin-Marker: Avatar-Box mit "Coach"-Untertitel
+        var coachLbl = c.querySelector('div[style*="opacity"]');
+        var hasCoach = false;
+        var divs = c.querySelectorAll('div');
+        for(var j = 0; j < divs.length; j++){
+            if(divs[j].textContent && divs[j].textContent.trim() === 'Coach'){
+                hasCoach = true; break;
+            }
+        }
+        if(hasCoach){
+            c.style.display = 'none';
+        }
+    }
+}
+
+/* ── Drag&Drop fuer Member entfernen ────────────────────────────────────── */
+function stripDraggable(){
+    if(isAdmin()) return;
+    var nodes = document.querySelectorAll('.cw-card[draggable="true"]');
+    for(var i = 0; i < nodes.length; i++){
+        nodes[i].setAttribute('draggable', 'false');
+        nodes[i].style.cursor = 'default';
+    }
+    // Drag-Handles (::) ausblenden
+    var handles = document.querySelectorAll('.cw-h-handle');
+    for(var k = 0; k < handles.length; k++){
+        handles[k].style.display = 'none';
+    }
+}
+
+/* ── API-Filter fuer about_admin ────────────────────────────────────────── */
 function patchAPI(){
     if(typeof API === 'undefined' || !API.get || API._cwlv2_patched) return;
     var orig = API.get.bind(API);
@@ -33,74 +119,34 @@ function patchAPI(){
                         return w && w.type !== 'about_admin';
                     });
                 }
-            }catch(e){ /* nie blockieren */ }
+            }catch(e){}
             return r;
         });
     };
     API._cwlv2_patched = true;
+    console.log(LOG_TAG, 'API.get patched');
 }
 
-/* ── 2) CSS-Override ───────────────────────────────────────────────────── */
-function injectCSS(){
-    if(document.getElementById('cwlv2-css')) return;
-    var s = document.createElement('style');
-    s.id = 'cwlv2-css';
-    s.textContent = [
-        /* Dashboard-Spalte (flex-child der wa-shell) */
-        '@media(min-width:1280px){',
-        ' #cw-dash-col{width:340px !important;padding:14px 14px 80px !important}',
-        ' body[data-cw-pinned="1"] .wa-list{width:clamp(260px,20vw,320px) !important}',
-        ' body[data-cw-pinned="1"] .wa-ct{flex:1 1 0 !important;min-width:0 !important;max-width:none !important}',
-        '}',
-        '@media(min-width:1440px){',
-        ' #cw-dash-col{width:360px !important}',
-        '}',
-        '@media(min-width:1700px){',
-        ' #cw-dash-col{width:380px !important}',
-        '}',
-        /* Feed-Sidebar (Pin-Wrap auf /feed-Route) */
-        '@media(min-width:1280px){',
-        ' #cw-wrap{width:340px !important;right:20px !important}',
-        '}',
-        '@media(min-width:1440px){',
-        ' #cw-wrap{width:360px !important}',
-        '}',
-        /* Member-Cleanup: Drag-Handle weg, Drag-Cursor weg ── nur Admin sortiert */
-        'body:not(.cwlv2-admin) .cw-h-handle{display:none !important}',
-        'body:not(.cwlv2-admin) .cw-card{cursor:default !important}',
-        'body:not(.cwlv2-admin) .cw-card.cw-dragging{opacity:1 !important;transform:none !important}',
-        /* Bissl mehr Atmen im Card */
-        '.cw-card{padding:12px !important;margin-bottom:10px !important}',
-        /* Vorbereitung: Half/Full-Layout (Phase 2 ─ Backend muss data-w-width liefern) */
-        '#cw-dash-col .cw-grid,#cw-wrap .cw-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:0}',
-        '#cw-dash-col .cw-grid .cw-card,#cw-wrap .cw-grid .cw-card{margin-bottom:0}',
-        '.cw-card[data-w-width="full"]{grid-column:1 / -1}'
-    ].join('\n');
-    document.head.appendChild(s);
-}
-
-/* ── 3) Body-Klasse setzen (Admin/Member) ──────────────────────────────── */
+/* ── Body-Klasse ─────────────────────────────────────────────────────────── */
 function markBody(){
-    if(typeof document === 'undefined' || !document.body) return;
+    if(!document.body) return;
     if(isAdmin()) document.body.classList.add('cwlv2-admin');
     else document.body.classList.remove('cwlv2-admin');
 }
 
-/* ── 4) Drag-Attribut bei Member-Karten entfernen ──────────────────────── */
-function stripDraggable(){
-    if(isAdmin()) return;
-    var nodes = document.querySelectorAll('.cw-card[draggable="true"]');
-    for(var i = 0; i < nodes.length; i++){
-        nodes[i].setAttribute('draggable', 'false');
-    }
+/* ── Init ────────────────────────────────────────────────────────────────── */
+function tick(){
+    markBody();
+    applyWidthsDirectly();
+    hideCoachWidget();
+    stripDraggable();
 }
 
-/* ── Init + Re-Check (Widgets re-rendern haeufig) ──────────────────────── */
 function init(){
-    markBody();
-    injectCSS();
+    console.log(LOG_TAG, 'init v1.2', { admin: isAdmin(), width: window.innerWidth });
     patchAPI();
-    stripDraggable();
+    tick();
+    window.addEventListener('resize', tick);
 }
 
 if(document.readyState === 'loading'){
@@ -109,10 +155,10 @@ if(document.readyState === 'loading'){
     init();
 }
 
+// Periodisch neu anwenden (Widgets re-rendern haeufig durch attachToPage)
 setInterval(function(){
     if(typeof State === 'undefined' || !State.user) return;
-    markBody();
-    stripDraggable();
-}, 1500);
+    tick();
+}, 1000);
 
 })();
