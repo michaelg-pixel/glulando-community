@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando.de — SpacePaymentService v2.1
+ * glulando.de — SpacePaymentService v2.2
+ * v2.2: + unlockByPoints() — Space freischalten via Gamification-Punkte (type='spend')
+ *       Cost aus community_spaces.credit_cost, Interval credit_interval (once/monthly).
  * v2.1: Bugfix — joined_at bleibt bei Reaktivierung erhalten (nur INSERT setzt es)
  * v2.0: + Digistore24 Support (activateFromDs24, cancelFromDs24*)
  * v1.1: + static dispatch() fuer Webhook-Integration
@@ -42,7 +44,7 @@ class SpacePaymentService
         $customerId = $session['customer'] ?? null;
         $payType = $mode === 'subscription' ? 'subscription' : 'once';
         $this->upsertActive($spaceId, $userId, $payType, ['stripe_subscription_id'=>$subId, 'stripe_customer_id'=>$customerId]);
-        error_log("[SpacePayment] Stripe Zugang: User {$userId} → Space {$spaceId} ({$payType})");
+        error_log("[SpacePayment] Stripe Zugang: User {$userId} \u{2192} Space {$spaceId} ({$payType})");
     }
 
     public function handleSubscriptionDeleted(array $sub): void
@@ -65,19 +67,13 @@ class SpacePaymentService
 
     /** ═══ DIGISTORE24 ═══ */
 
-    /**
-     * Versucht aus IPN-Daten Space + User zu identifizieren.
-     * Returns ['space_id'=>int, 'user_id'=>int, 'webapp_id'=>int] oder null.
-     */
     public function resolveSpacePurchase(array $data): ?array
     {
-        // 1. custom-Parameter parsen: "space-X-user-Y-webapp-Z"
         $custom = (string)($data['custom'] ?? '');
         if ($custom !== '' && preg_match('/space-(\d+)-user-(\d+)-webapp-(\d+)/', $custom, $m)) {
             return ['space_id' => (int)$m[1], 'user_id' => (int)$m[2], 'webapp_id' => (int)$m[3]];
         }
 
-        // 2. Fallback: product_id → space, email → user
         $productId = (string)($data['product_id'] ?? '');
         $email = strtolower(trim((string)($data['email'] ?? '')));
         if ($productId === '' || $email === '') return null;
@@ -94,7 +90,6 @@ class SpacePaymentService
         return ['space_id' => (int)$space->id, 'user_id' => (int)$user->id, 'webapp_id' => (int)$space->webapp_id];
     }
 
-    /** Bei IPN payment / subscription_payment / subscription_created */
     public function activateFromDs24(array $data): bool
     {
         $resolved = $this->resolveSpacePurchase($data);
@@ -103,7 +98,6 @@ class SpacePaymentService
         $spaceId = $resolved['space_id'];
         $userId = $resolved['user_id'];
 
-        // Subscription oder One-Time?
         $payType = 'once';
         $billingType = (string)($data['billing_type'] ?? '');
         if (in_array($billingType, ['installment', 'subscription', 'rebill'], true)) $payType = 'subscription';
@@ -115,11 +109,10 @@ class SpacePaymentService
             'digistore_product_id'  => (string)($data['product_id'] ?? ''),
         ]);
 
-        error_log("[SpacePayment] DS24 Zugang: User {$userId} → Space {$spaceId} (Order {$data['order_id']})");
+        error_log("[SpacePayment] DS24 Zugang: User {$userId} \u{2192} Space {$spaceId} (Order {$data['order_id']})");
         return true;
     }
 
-    /** Bei IPN refund */
     public function cancelFromDs24Refund(array $data): bool
     {
         $orderId = (string)($data['order_id'] ?? '');
@@ -127,11 +120,10 @@ class SpacePaymentService
         $row = $this->db->queryOne("SELECT id FROM community_space_members WHERE digistore_order_id = ?", [$orderId]);
         if (!$row) return false;
         $this->db->execute("UPDATE community_space_members SET payment_status = 'cancelled' WHERE id = ?", [$row->id]);
-        error_log("[SpacePayment] DS24 Refund → Member {$row->id} gesperrt");
+        error_log("[SpacePayment] DS24 Refund \u{2192} Member {$row->id} gesperrt");
         return true;
     }
 
-    /** Bei IPN subscription_cancelled */
     public function cancelFromDs24Subscription(array $data): bool
     {
         $purchaseId = (string)($data['subscription_id'] ?? $data['purchase_id'] ?? '');
@@ -141,8 +133,82 @@ class SpacePaymentService
         elseif ($orderId !== '') { $where = 'digistore_order_id = ?'; $param = $orderId; }
         else return false;
         $this->db->execute("UPDATE community_space_members SET payment_status = 'cancelled' WHERE {$where}", [$param]);
-        error_log("[SpacePayment] DS24 Sub Cancel → {$where}={$param}");
+        error_log("[SpacePayment] DS24 Sub Cancel \u{2192} {$where}={$param}");
         return true;
+    }
+
+    /** ═══ PUNKTE-EINTAUSCH (v2.2) ═══
+     * Returns:
+     *   ['ok'=>true,  'space_name'=>str, 'points_spent'=>int, 'remaining'=>int, 'expires_at'=>?str]
+     *   ['ok'=>false, 'error'=>str, 'code'=>int, 'balance'=>?int, 'required'=>?int]
+     */
+    public function unlockByPoints(int $spaceId, int $userId, int $webappId): array
+    {
+        $space = $this->db->queryOne(
+            "SELECT id, access_type, credit_cost, credit_interval, webapp_id, name
+             FROM community_spaces WHERE id = ? AND status = 'active'",
+            [$spaceId]
+        );
+        if (!$space) return ['ok'=>false, 'error'=>'Space nicht gefunden.', 'code'=>404];
+        if ((int)$space->webapp_id !== $webappId) return ['ok'=>false, 'error'=>'Kein Zugriff auf diese Community.', 'code'=>403];
+        if ($space->access_type !== 'credits') return ['ok'=>false, 'error'=>'Dieser Space ist nicht \u{00FC}ber Punkte freischaltbar.', 'code'=>422];
+
+        $cost = (int)$space->credit_cost;
+        if ($cost <= 0) return ['ok'=>false, 'error'=>'Punkte-Kosten f\u{00FC}r diesen Space sind nicht konfiguriert.', 'code'=>500];
+
+        // Bereits aktive (nicht abgelaufene) Mitgliedschaft?
+        $existing = $this->db->queryOne(
+            "SELECT id, expires_at FROM community_space_members
+             WHERE space_id = ? AND user_id = ? AND payment_status = 'active'",
+            [$spaceId, $userId]
+        );
+        if ($existing && (!$existing->expires_at || strtotime($existing->expires_at) > time())) {
+            return ['ok'=>false, 'error'=>'Du bist bereits Mitglied dieses Spaces.', 'code'=>409];
+        }
+
+        // Balance via GamificationService (live aus gamification_points aggregiert)
+        $gam = new GamificationService();
+        $profile = $gam->getProfile($webappId, $userId);
+        $balance = (int)($profile['balance'] ?? 0);
+        if ($balance < $cost) {
+            return [
+                'ok'       => false,
+                'error'    => "Nicht genug Punkte. Du hast {$balance}, ben\u{00F6}tigt werden {$cost}.",
+                'code'     => 402,
+                'balance'  => $balance,
+                'required' => $cost,
+            ];
+        }
+
+        // Punkte abziehen (type='spend')
+        $this->db->insert(
+            "INSERT INTO gamification_points (webapp_id, user_id, points, type, reason, reference_type, reference_id)
+             VALUES (?, ?, ?, 'spend', ?, 'space_unlock', ?)",
+            [$webappId, $userId, $cost, "Space freigeschaltet: {$space->name}", $spaceId]
+        );
+        $gam->updateLevel($webappId, $userId);
+
+        // Membership aktivieren (payment_type 'once', mit/ohne expires_at)
+        $expiresAt = ($space->credit_interval === 'monthly')
+            ? date('Y-m-d H:i:s', strtotime('+30 days'))
+            : null;
+
+        $this->upsertActive($spaceId, $userId, 'once', []);
+        $this->db->execute(
+            "UPDATE community_space_members SET expires_at = ? WHERE space_id = ? AND user_id = ?",
+            [$expiresAt, $spaceId, $userId]
+        );
+
+        error_log("[SpacePayment] Punkte-Eintausch: User {$userId} \u{2192} Space {$spaceId} (-{$cost} Pkt, expires={$expiresAt})");
+
+        return [
+            'ok'           => true,
+            'space_id'     => $spaceId,
+            'space_name'   => $space->name,
+            'points_spent' => $cost,
+            'remaining'    => $balance - $cost,
+            'expires_at'   => $expiresAt,
+        ];
     }
 
     /**
