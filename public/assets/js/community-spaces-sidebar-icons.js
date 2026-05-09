@@ -1,11 +1,8 @@
 /**
- * community-spaces-sidebar-icons.js v4.1
+ * community-spaces-sidebar-icons.js v4.2
+ * v4.2: Backward-compat fuer SVG-Icon-Keys (z.B. 'chat','users') aus Lucide-Icons-Set
  * v4.1: Emoji-Inhalte in csi-icon und csi-rail-btn grayscale (Bilder bleiben farbig)
  * v4.0: Rail-Icons wieder aktiv, neutral grau, Tooltip
- * v3.0: Rail-Injection entfernt (zu radikal)
- * v2.1: Spaces direkt am Ende von .wa-rail-top
- * v2.0: + /dashboard-Support
- * v1.0: Spaces als einzelne Icons in der linken Sidebar
  */
 (function(){
 'use strict';
@@ -21,27 +18,38 @@ var _lastWebappId = null;
 function isSuperAdmin(){ return typeof State!=='undefined' && State.user && State.user.role==='superadmin'; }
 function getCurrentWebappId(){ try{ return localStorage.getItem('gl_last_community') || null; }catch(e){ return null; } }
 
+/* SVG-Key oder Emoji rendern */
+function spaceIconHtml(val, sizePx){
+    sizePx = sizePx || 18;
+    if(!val) val = 'chat';
+    if(typeof Icons !== 'undefined' && Icons[val]){
+        return '<span class="icon" style="width:'+sizePx+'px;height:'+sizePx+'px;display:inline-flex;align-items:center;justify-content:center">'+Icons[val]+'</span>';
+    }
+    return decodeHtml(val);
+}
+
 function injectCSS(){
     if(document.getElementById('csi-css')) return;
     var s = document.createElement('style'); s.id = 'csi-css';
     s.textContent = [
-        // Standard sidebar-nav
         '.csi-section{padding:8px 0;border-top:1px solid var(--border,rgba(255,255,255,.08));margin-top:6px}',
         '.csi-title{font-size:10px;text-transform:uppercase;letter-spacing:.5px;opacity:.5;padding:4px 14px 6px;font-weight:700}',
         '.csi-item{display:flex;align-items:center;gap:10px;padding:7px 14px;cursor:pointer;font-size:13px;color:inherit;text-decoration:none;border-left:3px solid transparent;transition:background .15s}',
         '.csi-item:hover{background:var(--bg-hover,rgba(255,255,255,.05))}',
         '.csi-item.active{background:var(--bg-hover,rgba(255,255,255,.08));border-left-color:var(--primary,#3b82f6)}',
-        '.csi-icon{width:24px;height:24px;border-radius:6px;display:flex;align-items:center;justify-content:center;font-size:14px;flex-shrink:0;overflow:hidden;background:var(--bg-hover,rgba(0,0,0,.05));border:1px solid var(--border,rgba(0,0,0,.06));color:var(--text-muted,#54656f);filter:grayscale(1);opacity:.85}',
-        '.csi-icon img{width:100%;height:100%;object-fit:cover;border-radius:5px;filter:none;opacity:1}',
+        '.csi-icon{width:24px;height:24px;border-radius:6px;display:flex;align-items:center;justify-content:center;font-size:14px;flex-shrink:0;overflow:hidden;background:var(--bg-hover,rgba(0,0,0,.05));border:1px solid var(--border,rgba(0,0,0,.06));color:var(--text-muted,#54656f)}',
+        '.csi-icon.is-emoji{filter:grayscale(1);opacity:.85}',
+        '.csi-icon img{width:100%;height:100%;object-fit:cover;border-radius:5px}',
+        '.csi-icon .icon svg{width:14px;height:14px}',
         '.csi-name{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
         '.csi-lock{font-size:10px;opacity:.5;flex-shrink:0}',
-        // Dashboard wa-rail — neutral grau
         '.csi-rail-divider{width:60%;height:1px;margin:6px auto 4px;background:rgba(0,0,0,.1)}',
         '.csi-rail-btn{width:44px;height:44px;border-radius:14px;display:flex;align-items:center;justify-content:center;font-size:18px;cursor:pointer;border:1px solid var(--border,rgba(0,0,0,.08));background:var(--bg-hover,rgba(0,0,0,.04));transition:all .15s;position:relative;overflow:hidden;color:#54656f}',
         '.csi-rail-btn:hover{background:rgba(0,168,132,.1);color:#00a884;border-color:rgba(0,168,132,.2)}',
         '.csi-rail-btn.active{background:rgba(0,168,132,.15);color:#00a884;border-color:rgba(0,168,132,.3)}',
-        '.csi-rail-btn > span:not(.csi-rail-tip){filter:grayscale(1);opacity:.85}',
-        '.csi-rail-btn img{width:32px;height:32px;border-radius:10px;object-fit:cover;filter:none;opacity:1}',
+        '.csi-rail-btn.is-emoji > span:not(.csi-rail-tip){filter:grayscale(1);opacity:.85}',
+        '.csi-rail-btn .icon svg{width:20px;height:20px}',
+        '.csi-rail-btn img{width:32px;height:32px;border-radius:10px;object-fit:cover}',
         '.csi-rail-btn .csi-rail-tip{position:absolute;left:54px;top:50%;transform:translateY(-50%);background:#222;color:#fff;padding:4px 8px;border-radius:6px;font-size:11px;white-space:nowrap;opacity:0;pointer-events:none;transition:opacity .15s;z-index:100;filter:none}',
         '.csi-rail-btn:hover .csi-rail-tip{opacity:1}',
     ].join('\n');
@@ -62,6 +70,8 @@ async function fetchSpaces(force){
     return _spaces;
 }
 
+function isSvgKey(val){ return val && typeof Icons !== 'undefined' && !!Icons[val]; }
+
 function renderItems(){
     var path = location.pathname;
     if(!_spaces.length) return '';
@@ -69,11 +79,17 @@ function renderItems(){
         var locked = !s.has_access && s.access_type !== 'free';
         var active = path === '/spaces/' + s.id;
         var name = s.name || 'Space';
-        var iconHtml = s.image_url
-            ? '<img src="' + escapeHtml(s.image_url) + '" alt="">'
-            : decodeHtml(s.icon || '&#128172;');
+        var iconHtml, emojiCls = '';
+        if(s.image_url){
+            iconHtml = '<img src="' + escapeHtml(s.image_url) + '" alt="">';
+        } else if(isSvgKey(s.icon)){
+            iconHtml = spaceIconHtml(s.icon, 14);
+        } else {
+            iconHtml = decodeHtml(s.icon || '&#128172;');
+            emojiCls = ' is-emoji';
+        }
         return '<a class="csi-item' + (active?' active':'') + '" href="/spaces/' + s.id + '" data-link data-space-id="' + s.id + '" title="' + escapeHtml(name) + '">' +
-               '<span class="csi-icon">' + iconHtml + '</span>' +
+               '<span class="csi-icon' + emojiCls + '">' + iconHtml + '</span>' +
                '<span class="csi-name">' + escapeHtml(name) + '</span>' +
                (locked ? '<span class="csi-lock">&#128274;</span>' : '') +
                '</a>';
@@ -142,12 +158,18 @@ async function injectRail(){
 function railItemsHtml(){
     var path = location.pathname;
     return _spaces.slice(0, 8).map(function(s){
-        var iconHtml = s.image_url
-            ? '<img src="' + escapeHtml(s.image_url) + '" alt="">'
-            : '<span style="font-size:18px">' + decodeHtml(s.icon || '&#128172;') + '</span>';
+        var iconHtml, emojiCls='';
+        if(s.image_url){
+            iconHtml = '<img src="' + escapeHtml(s.image_url) + '" alt="">';
+        } else if(isSvgKey(s.icon)){
+            iconHtml = spaceIconHtml(s.icon, 20);
+        } else {
+            iconHtml = '<span style="font-size:18px">' + decodeHtml(s.icon || '&#128172;') + '</span>';
+            emojiCls = ' is-emoji';
+        }
         var active = path === '/spaces/' + s.id ? ' active' : '';
         var name = s.name || 'Space';
-        return '<button class="csi-rail-btn' + active + '" data-space-id="' + s.id + '" type="button" title="' + escapeHtml(name) + '">' +
+        return '<button class="csi-rail-btn' + active + emojiCls + '" data-space-id="' + s.id + '" type="button" title="' + escapeHtml(name) + '">' +
                iconHtml +
                '<span class="csi-rail-tip">' + escapeHtml(name) + '</span>' +
                '</button>';
