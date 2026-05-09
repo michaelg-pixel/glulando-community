@@ -1,6 +1,7 @@
 <?php
 // legal-agb.php — Allgemeine Geschaeftsbedingungen fuer Glulando Lite
-// v2.3 (2026-05-09): + §9 Avatar-Bilder (Art. 50(2)) und Voice-Clone (Art. 50(4)) explizit
+// v2.4 (2026-05-09): Voice-Clone-Block entfernt (nicht im Lite-Scope)
+// v2.3 (2026-05-09): + §9 Avatar-Bilder (Art. 50(2)) explizit
 // v2.2 (2026-05-09): + neuer Abschnitt "Coach-Identitaet, Namens- und Bildverwendung"
 // v2.1 (2026-05-09): + EU KI-VO Art. 5 (Manipulationsverbot) Klausel in §9, UWG §5a §10
 // v2.0: Lite-Anpassung (Community + KI-Experten + Affiliate), EU AI Act Art.50 verschaerft
@@ -114,25 +115,18 @@ footer a{margin:0 4px}
     <li>Branding-Elemente (Logo, Farben, Slogan) werden beim Onboarding KI-generiert.</li>
     <li>KI-generierte Inhalte k&ouml;nnen Fehler, Ungenauigkeiten oder Halluzinationen enthalten.</li>
   </ul>
-  <p><strong>Synthetische Bilder &amp; Avatare (Art. 50 Abs. 2 EU KI-VO):</strong> Profilbilder der KI-Experten und der KI-Coach-Avatar werden mit generativen Bildmodellen (z.B. fal.ai / Flux) erzeugt. Sie zeigen <strong>keine realen Personen</strong>, sondern synthetische Darstellungen. Im UI tragen die Avatare ein sichtbares &#129302;-Indikator-Badge. Soweit technisch verf&uuml;gbar, werden synthetische Bilder zus&auml;tzlich mit maschinenlesbaren Metadaten (z.B. C2PA / IPTC) ausgezeichnet.</p>
-  <p><strong>Synthetische Audio-Inhalte / Voice-Clone (Art. 50 Abs. 4 EU KI-VO):</strong> Sofern der Coach eine optionale Voice-Clone-Funktion (z.B. ElevenLabs) aktiviert, werden Audio-Antworten der KI mit einer geklonten Stimme erzeugt (&bdquo;Deep Fake&ldquo; im Sinne der KI-VO). Hierf&uuml;r gilt:</p>
-  <ul>
-    <li>Eine schriftliche, ausdr&uuml;ckliche und revisionssicher protokollierte Einwilligung des Coaches in die Stimm-Klonung ist zwingend erforderlich (&sect; 22 KUG, Art. 6 Abs. 1 lit. a DSGVO).</li>
-    <li>Jede Wiedergabe einer geklonten Stimme wird im UI sichtbar als &bdquo;<strong>&#127897; KI-Stimme</strong>&ldquo; gekennzeichnet.</li>
-    <li>Die Einwilligung kann jederzeit widerrufen werden; bestehende Audio-Outputs werden auf Aufforderung gel&ouml;scht.</li>
-    <li>Geklonte Stimmen d&uuml;rfen ausschlie&szlig;lich vom Stimm-Inhaber selbst trainiert werden &mdash; das Klonen fremder Stimmen ohne deren Einwilligung ist untersagt und f&uuml;hrt zur sofortigen Sperrung.</li>
-  </ul>
+  <p><strong>Synthetische Bilder &amp; Avatare (Art. 50 Abs. 2 EU KI-VO):</strong> Profilbilder der KI-Experten und der KI-Coach-Avatar werden beim Onboarding mit generativen Bildmodellen (z.B. fal.ai / Flux) erzeugt. Sie zeigen <strong>keine realen Personen</strong>, sondern synthetische Darstellungen. Im UI tragen die Avatare ein sichtbares &#129302;-Indikator-Badge. Soweit technisch verf&uuml;gbar, werden synthetische Bilder zus&auml;tzlich mit maschinenlesbaren Metadaten (z.B. C2PA / IPTC) ausgezeichnet.</p>
   <p><strong>Verbot manipulativer KI-Praktiken (Art. 5 EU KI-VO):</strong> Der Anbieter setzt keine KI-Systeme ein, die zur unterschwelligen Manipulation, zur Ausnutzung von Schutzbed&uuml;rftigen oder zum Social Scoring eingesetzt werden. KI-Personas geben sich gegen&uuml;ber Mitgliedern bei jeder Empfehlung und auf Nachfrage als KI zu erkennen. KI-Systeme der Plattform treffen keine vollautomatisierten Entscheidungen mit Rechtswirkung im Sinne von Art. 22 DSGVO.</p>
   <p>Der Anbieter haftet nicht f&uuml;r Entscheidungen, die auf Basis KI-generierter Outputs getroffen werden. Der Nutzer ist verpflichtet, KI-Outputs vor Verwendung in eigenen Kontexten zu pr&uuml;fen. Mit Buchung des Tarifs best&auml;tigt der Nutzer, dass er &uuml;ber den KI-Charakter der Plattform informiert ist und seine Community-Mitglieder entsprechend informiert.</p>
 </div>
 
 <div class="card">
   <h2>&sect; 9a Coach-Identit&auml;t, Namens- und Bildverwendung</h2>
-  <p>Der KI-Coach tr&auml;gt typischerweise den Namen, das Profilbild und &ndash; sofern vom Coach hinterlegt &ndash; den Schreibstil sowie die Inhalte des Anbieters bzw. des jeweiligen Tarif-Inhabers (Coach). Mit Buchung des Tarifs willigt der Coach ausdr&uuml;cklich darin ein, dass</p>
+  <p>Der KI-Coach tr&auml;gt typischerweise den Namen und das Profilbild des jeweiligen Tarif-Inhabers (Coach), sofern vom Coach hinterlegt. Mit Buchung des Tarifs willigt der Coach ausdr&uuml;cklich darin ein, dass</p>
   <ul>
     <li>sein Name,</li>
     <li>sein Profilbild,</li>
-    <li>seine bereitgestellten Materialien (z.B. Kursinhalte, FAQs, Schreibstil, Posts)</li>
+    <li>seine bereitgestellten Materialien (z.B. FAQs, Posts)</li>
   </ul>
   <p>zur Personalisierung des KI-Coaches und der KI-Experten verwendet werden d&uuml;rfen (Einwilligung iSv &sect; 22 KUG &amp; Art. 6 Abs. 1 lit. a DSGVO). KI-generierte Beitr&auml;ge gelten ausdr&uuml;cklich <strong>nicht</strong> als pers&ouml;nliche Aussage des Coaches und werden mit dem Hinweis &bdquo;<strong>&#129302; KI</strong>&ldquo; gekennzeichnet.</p>
   <p>Diese Einwilligung kann jederzeit &uuml;ber die Account-Einstellungen oder per E-Mail an <a href="mailto:kontakt@glulando.de">kontakt@glulando.de</a> widerrufen werden; mit Widerruf endet der automatisierte KI-Betrieb der Community des Coaches.</p>
