@@ -1,8 +1,9 @@
 /**
- * admin-spaces.js — Community Spaces Verwaltung v1.8
- * v1.8: Icon-Buttons transparent (kein grauer btn-ghost Hintergrund mehr im Modal),
- *       Farbauswahl entfernt (Space nutzt automatisch die Branding-Primärfarbe)
- * v1.7: Paid-Spaces: Danke-Seite-URL (Copy-Button) für Digistore24 Thank-You-URL
+ * admin-spaces.js — Community Spaces Verwaltung v1.9
+ * v1.9: UI-Label "Credits" → "Punkte-Einlösung" (nutzt gamification_points System,
+ *       Backend-Felder credit_cost/credit_interval bleiben unverändert)
+ * v1.8: Icon-Buttons transparent, Farbauswahl entfernt
+ * v1.7: Paid-Spaces: Danke-Seite-URL Copy-Button für Digistore24 Thank-You-URL
  * v1.6: Emoji-Icons grayscale (nicht mehr bunt) in Modal-Auswahl + Liste
  * v1.5: Icon-Form vereinheitlicht (48x48, neutral grau, kein bunter border-left), title-Tooltip beim Hover
  * v1.4: + Digistore24 Produkt-ID (Pflicht bei Bezahlt)
@@ -11,7 +12,7 @@
  */
 (function(){
 const ICONS = ['&#x1F4AC;','&#x1F525;','&#x2B50;','&#x1F3AF;','&#x1F48E;','&#x1F3C6;','&#x1F4DA;','&#x1F393;','&#x1F4A1;','&#x1F680;','&#x1F3A8;','&#x1F4AA;','&#x1F9E0;','&#x2764;&#xFE0F;','&#x1F451;','&#x1F31F;'];
-const ACCESS = {free:'Kostenlos',paid:'Bezahlt',credits:'Credits',drip:'Drip-Zugang',invite:'Nur Einladung'};
+const ACCESS = {free:'Kostenlos',paid:'Bezahlt (Digistore24)',credits:'Punkte-Eintausch',drip:'Drip-Zugang',invite:'Nur Einladung'};
 const ABADGE = {free:'badge-success',paid:'badge-warning',credits:'badge-info',drip:'badge-neutral',invite:'badge-neutral'};
 const GRAYSCALE = 'filter:grayscale(1);opacity:.85;';
 const DEFAULT_COLOR = '#6366F1';
@@ -51,7 +52,7 @@ async function loadList(){
                         <span class="badge ${ABADGE[s.access_type]||'badge-neutral'}">${ACCESS[s.access_type]||s.access_type}</span>
                         ${s.access_type==='paid'?`<span class="badge badge-warning">${H.formatEur(s.price_eur)}/${s.price_interval==='monthly'?'Mo':'Jahr'}</span>`:''}
                         ${s.access_type==='paid'&&s.digistore_product_id?`<span class="badge badge-info">DS24: ${H.esc(s.digistore_product_id)}</span>`:''}
-                        ${s.access_type==='credits'?`<span class="badge badge-info">${s.credit_cost} Cr${s.credit_interval==='monthly'?'/Mo':''}</span>`:''}
+                        ${s.access_type==='credits'?`<span class="badge badge-info">${s.credit_cost} Pkt${s.credit_interval==='monthly'?'/Mo':''}</span>`:''}
                         ${pending>0?`<span class="badge badge-danger">${pending} ausstehend</span>`:''}
                         ${s.is_archived?'<span class="badge badge-danger">Archiviert</span>':''}
                         <span class="text-sm text-muted">${s.member_count||0} Mitgl.</span>
@@ -111,7 +112,13 @@ function openModal(space){
                 <div class="form-group"><label class="form-label">Digistore24 Produkt-ID <span style="color:var(--danger);">*</span></label><input class="form-input" id="sp-ds24" value="${H.esc(s.digistore_product_id||'')}" placeholder="z.B. 685858" inputmode="numeric"><div class="text-sm text-muted" style="margin-top:2px;">Pflichtfeld f\u00FCr kostenpflichtige Spaces. Erstelle das Produkt in deinem Digistore24-Konto und trage hier die Produkt-ID ein.</div></div>
                 ${thanksBoxHtml}
             </div>
-            <div id="sp-credit-opts" class="${s.access_type==='credits'?'':'hidden'}"><div class="form-row"><div class="form-group"><label class="form-label">Credits</label><input class="form-input" id="sp-credits" type="number" value="${s.credit_cost}"></div><div class="form-group"><label class="form-label">Intervall</label><select class="form-input" id="sp-credit-int"><option value="once" ${s.credit_interval==='once'?'selected':''}>Einmalig</option><option value="monthly" ${s.credit_interval==='monthly'?'selected':''}>Monatlich</option></select></div></div></div>
+            <div id="sp-credit-opts" class="${s.access_type==='credits'?'':'hidden'}">
+                <div class="form-row">
+                    <div class="form-group"><label class="form-label">Punkte-Kosten</label><input class="form-input" id="sp-credits" type="number" min="0" value="${s.credit_cost}" placeholder="z.B. 500"></div>
+                    <div class="form-group"><label class="form-label">Zugang</label><select class="form-input" id="sp-credit-int"><option value="once" ${s.credit_interval==='once'?'selected':''}>Einmalig (dauerhaft)</option><option value="monthly" ${s.credit_interval==='monthly'?'selected':''}>Monatlich (erneuern)</option></select></div>
+                </div>
+                <div class="text-sm text-muted" style="margin-top:-4px;line-height:1.5">Member l\u00F6sen Punkte aus ihrem Gamification-Konto ein, um diesen Space freizuschalten. Punkte werden durch Aktivit\u00E4t verdient (Posts, Kommentare, Streaks &hellip;).</div>
+            </div>
             <div id="sp-drip-opts" class="${s.access_type==='drip'?'':'hidden'}"><div class="form-group"><label class="form-label">Freischaltung nach X Tagen</label><input class="form-input" id="sp-drip" type="number" value="${s.drip_days}" min="0"></div></div>
             ${isEdit&&s.access_type==='invite'?`<div class="form-group"><label class="form-label">Einladungscode</label><div class="flex gap-2"><input class="form-input" id="sp-invite" value="${H.esc(s.invite_code||'')}" readonly><button class="btn btn-secondary btn-sm" id="sp-regen">Neu</button></div></div>`:''}
 
@@ -150,7 +157,7 @@ function openModal(space){
     };
 
     let selIcon = s.icon;
-    const selColor = s.color || DEFAULT_COLOR; // v1.8: nicht mehr im UI wählbar, kommt aus Branding/Default
+    const selColor = s.color || DEFAULT_COLOR;
     overlay.querySelectorAll('.sp-icon-btn').forEach(b=>b.onclick=()=>{
         overlay.querySelectorAll('.sp-icon-btn').forEach(x=>{x.style.borderColor='transparent';x.style.background='transparent';});
         b.style.borderColor='var(--primary,#6366F1)';
@@ -185,6 +192,7 @@ function openModal(space){
         };
         if(!body.name){Toast.error('Name erforderlich');return;}
         if(accessVal==='paid' && !ds24){Toast.error('Digistore24 Produkt-ID erforderlich');overlay.querySelector('#sp-ds24')?.focus();return;}
+        if(accessVal==='credits' && body.credit_cost<=0){Toast.error('Punkte-Kosten m\u00FCssen \u003E 0 sein');overlay.querySelector('#sp-credits')?.focus();return;}
         const res=isEdit?await API.patch(`/admin/spaces/${s.id}`,body):await API.post('/admin/spaces',body);
         if(res){Toast.success(isEdit?'Gespeichert':'Erstellt');close();loadList();}
     };
