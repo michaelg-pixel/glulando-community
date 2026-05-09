@@ -1,14 +1,7 @@
 /**
- * admin-spaces.js — Community Spaces Verwaltung v1.9
- * v1.9: UI-Label "Credits" → "Punkte-Einlösung" (nutzt gamification_points System,
- *       Backend-Felder credit_cost/credit_interval bleiben unverändert)
- * v1.8: Icon-Buttons transparent, Farbauswahl entfernt
- * v1.7: Paid-Spaces: Danke-Seite-URL Copy-Button für Digistore24 Thank-You-URL
- * v1.6: Emoji-Icons grayscale (nicht mehr bunt) in Modal-Auswahl + Liste
- * v1.5: Icon-Form vereinheitlicht (48x48, neutral grau, kein bunter border-left), title-Tooltip beim Hover
- * v1.4: + Digistore24 Produkt-ID (Pflicht bei Bezahlt)
- * v1.3: + Quality Gate Settings (Min. Zeichen, KI-Check, Admin-Freigabe)
- * v1.2: + Teaser-Text + Benefits
+ * admin-spaces.js — Community Spaces Verwaltung v2.0
+ * v2.0: DS24 Webhook-Guide + Icon-Buttons im csi-rail-btn-Style
+ * v1.9: UI-Label "Credits" → "Punkte-Einlösung"
  */
 (function(){
 const ICONS = ['&#x1F4AC;','&#x1F525;','&#x2B50;','&#x1F3AF;','&#x1F48E;','&#x1F3C6;','&#x1F4DA;','&#x1F393;','&#x1F4A1;','&#x1F680;','&#x1F3A8;','&#x1F4AA;','&#x1F9E0;','&#x2764;&#xFE0F;','&#x1F451;','&#x1F31F;'];
@@ -16,6 +9,7 @@ const ACCESS = {free:'Kostenlos',paid:'Bezahlt (Digistore24)',credits:'Punkte-Ei
 const ABADGE = {free:'badge-success',paid:'badge-warning',credits:'badge-info',drip:'badge-neutral',invite:'badge-neutral'};
 const GRAYSCALE = 'filter:grayscale(1);opacity:.85;';
 const DEFAULT_COLOR = '#6366F1';
+const IPN_URL = 'https://glulando.de/api/webhooks/digistore';
 
 function thanksUrlFor(slug){ return 'https://' + location.host + '/danke/space/' + slug; }
 
@@ -39,7 +33,7 @@ async function loadList(){
         const safeName = H.esc(s.name);
         const thumb = s.image_url
             ? `<img src="${H.esc(s.image_url)}" alt="" title="${safeName}" style="width:48px;height:48px;border-radius:12px;object-fit:cover;flex-shrink:0;">`
-            : `<div title="${safeName}" style="width:48px;height:48px;border-radius:12px;background:var(--bg-hover,rgba(0,0,0,.05));border:1px solid var(--border,rgba(0,0,0,.06));display:flex;align-items:center;justify-content:center;font-size:22px;flex-shrink:0;color:var(--text-muted,#54656f);${GRAYSCALE}">${H.esc(s.icon)}</div>`;
+            : `<div title="${safeName}" style="width:48px;height:48px;border-radius:14px;background:var(--bg-hover,rgba(0,0,0,.04));border:1px solid var(--border,rgba(0,0,0,.08));display:flex;align-items:center;justify-content:center;font-size:22px;flex-shrink:0;color:var(--text-muted,#54656f);${GRAYSCALE}">${H.esc(s.icon)}</div>`;
         const isPremium = s.access_type!=='free';
         const pending = parseInt(s.pending_count||0);
         return `<div class="card mb-3 space-card" data-id="${s.id}" title="${safeName}"${isPremium?' style="border:1.5px solid #F59E0B40"':''}>
@@ -79,6 +73,22 @@ function openModal(space){
     const benefits = (()=>{try{const b=typeof s.teaser_benefits==='string'?JSON.parse(s.teaser_benefits):s.teaser_benefits;return Array.isArray(b)?b.join('\n'):'';}catch{return '';}})();
     let imageUrl = s.image_url || null;
     const isPaid = s.access_type!=='free';
+
+    // DS24-Webhook-Guide
+    const webhookGuideHtml = `<div style="background:rgba(59,130,246,.06);border:1px solid rgba(59,130,246,.2);border-radius:10px;padding:12px;margin-bottom:10px;">
+        <div style="font-size:12px;font-weight:700;margin-bottom:8px;">&#128279; Digistore24-Produkt einrichten</div>
+        <ol style="font-size:12px;color:var(--text-muted);margin:0 0 8px;padding-left:16px;line-height:1.9;">
+            <li>DS24 &#8594; <strong>Produkte</strong> &#8594; Neues Produkt anlegen</li>
+            <li>IPN-Webhook-URL eintragen (unten kopieren)</li>
+            <li>Produkt-ID kopieren &#8594; oben einfügen</li>
+            <li>Thank-You-URL (weiter unten) bei DS24 hinterlegen</li>
+        </ol>
+        <div style="display:flex;gap:6px;align-items:center;">
+            <input class="form-input" id="sp-webhook-url" readonly value="${IPN_URL}" style="font-size:11px;font-family:ui-monospace,monospace;flex:1;min-width:0;">
+            <button type="button" class="btn btn-secondary btn-sm" id="sp-webhook-copy" style="white-space:nowrap;">Kopieren</button>
+        </div>
+    </div>`;
+
     const thanksBoxHtml = (isEdit && s.slug)
         ? `<div class="form-group" style="background:var(--bg-hover,#f8fafc);padding:12px;border-radius:10px;border:1px solid var(--border,#e2e8f0);margin-top:10px">
             <label class="form-label" style="display:flex;align-items:center;gap:6px;margin-bottom:6px">&#128279; Danke-Seite-URL f\u00FCr Digistore24</label>
@@ -86,11 +96,19 @@ function openModal(space){
                 <input class="form-input" id="sp-thanks-url" readonly value="${H.esc(thanksUrlFor(s.slug))}" style="font-size:12px;font-family:ui-monospace,monospace;flex:1">
                 <button type="button" class="btn btn-secondary btn-sm" id="sp-thanks-copy" style="white-space:nowrap">Kopieren</button>
             </div>
-            <div class="text-sm text-muted" style="margin-top:6px;line-height:1.5">Diese URL bei Digistore24 als <strong>Thank-You-URL</strong> eintragen. Member sehen nach dem Kauf: Bestätigung &middot; Hinweis "Abbuchung durch Digistore24" &middot; Direktlink zum Space.</div>
+            <div class="text-sm text-muted" style="margin-top:6px;line-height:1.5">Diese URL bei Digistore24 als <strong>Thank-You-URL</strong> eintragen. Member sehen nach dem Kauf: Best\u00E4tigung &middot; Direktlink zum Space.</div>
         </div>`
         : `<div class="form-group" style="background:var(--bg-hover,#f8fafc);padding:12px;border-radius:10px;border:1px dashed var(--border,#cbd5e1);margin-top:10px">
-            <div class="text-sm text-muted" style="line-height:1.5">&#128279; <strong>Danke-Seite:</strong> Die URL f\u00FCr Digistore24 wird nach dem Erstellen des Spaces angezeigt.</div>
+            <div class="text-sm text-muted" style="line-height:1.5">&#128279; <strong>Danke-Seite:</strong> URL wird nach dem Erstellen des Spaces angezeigt.</div>
         </div>`;
+
+    // Icon-Buttons im csi-rail-btn-Style (passend zur Sidebar)
+    const iconBtnsHtml = ICONS.map(i=>{
+        const raw=decodeHTMLEntities(i);
+        const sel=raw===s.icon;
+        return `<button type="button" class="sp-icon-btn" data-icon="${raw}" style="width:40px;height:40px;border-radius:12px;display:flex;align-items:center;justify-content:center;font-size:18px;cursor:pointer;border:1px solid ${sel?'var(--primary,#6366F1)':'var(--border,rgba(0,0,0,.08))'};background:${sel?'rgba(99,102,241,.08)':'var(--bg-hover,rgba(0,0,0,.04))'};${GRAYSCALE}transition:all .15s;line-height:1;">${i}</button>`;
+    }).join('');
+
     const overlay = document.createElement('div');
     overlay.className = 'modal-overlay';
     overlay.innerHTML = `<div class="modal" style="max-width:520px;max-height:90vh;overflow-y:auto;">
@@ -100,16 +118,17 @@ function openModal(space){
             <div class="form-group"><label class="form-label">Beschreibung</label><textarea class="form-textarea" id="sp-desc" rows="2" placeholder="Worum geht es?">${H.esc(s.description)}</textarea></div>
             <div class="form-group"><label class="form-label">Space-Bild</label>
                 <div id="sp-img-area" style="display:flex;align-items:center;gap:12px;">
-                    <div id="sp-img-preview" style="width:80px;height:80px;border-radius:12px;border:2px dashed var(--border);display:flex;align-items:center;justify-content:center;overflow:hidden;background:var(--bg-hover);flex-shrink:0;">${imageUrl?`<img src="${H.esc(imageUrl)}" style="width:100%;height:100%;object-fit:cover;">`:'<span class="text-muted" style="font-size:24px;">&#x1F4F7;</span>'}</div>
+                    <div id="sp-img-preview" style="width:80px;height:80px;border-radius:14px;border:2px dashed var(--border);display:flex;align-items:center;justify-content:center;overflow:hidden;background:var(--bg-hover);flex-shrink:0;">${imageUrl?`<img src="${H.esc(imageUrl)}" style="width:100%;height:100%;object-fit:cover;">`:'<span class="text-muted" style="font-size:24px;">&#x1F4F7;</span>'}</div>
                     <div><label class="btn btn-secondary btn-sm" style="cursor:pointer;">&#x1F4F7; Bild<input type="file" id="sp-img-input" accept="image/*" style="display:none;"></label>${imageUrl?'<button class="btn btn-ghost btn-sm" id="sp-img-remove" style="color:var(--danger);margin-left:4px;">Entf.</button>':''}</div>
                 </div>
             </div>
-            <div class="form-group"><label class="form-label">Icon</label><div class="flex gap-2 flex-wrap" id="sp-icons">${ICONS.map(i=>{const raw=decodeHTMLEntities(i);const sel=raw===s.icon;return `<button type="button" class="sp-icon-btn" data-icon="${raw}" style="background:transparent;border:1px solid transparent;cursor:pointer;font-size:24px;padding:8px;border-radius:10px;line-height:1;${GRAYSCALE}${sel?'border-color:var(--primary,#6366F1);background:rgba(99,102,241,.08);':''}">${i}</button>`;}).join('')}</div></div>
+            <div class="form-group"><label class="form-label">Icon</label><div class="flex gap-2 flex-wrap" id="sp-icons" style="gap:8px;">${iconBtnsHtml}</div></div>
             <div class="form-group"><label class="form-label">Zugangstyp</label><select class="form-input" id="sp-access">${Object.entries(ACCESS).map(([k,v])=>`<option value="${k}" ${k===s.access_type?'selected':''}>${v}</option>`).join('')}</select></div>
             <div id="sp-paid-opts" class="${s.access_type==='paid'?'':'hidden'}">
+                ${webhookGuideHtml}
                 <div class="form-row"><div class="form-group"><label class="form-label">Preis (EUR)</label><input class="form-input" id="sp-price" type="number" step="0.01" value="${s.price_eur}"></div>
                 <div class="form-group"><label class="form-label">Intervall</label><select class="form-input" id="sp-price-int"><option value="monthly" ${s.price_interval==='monthly'?'selected':''}>Monatlich</option><option value="yearly" ${s.price_interval==='yearly'?'selected':''}>J\u00E4hrlich</option><option value="once" ${s.price_interval==='once'?'selected':''}>Einmalig</option></select></div></div>
-                <div class="form-group"><label class="form-label">Digistore24 Produkt-ID <span style="color:var(--danger);">*</span></label><input class="form-input" id="sp-ds24" value="${H.esc(s.digistore_product_id||'')}" placeholder="z.B. 685858" inputmode="numeric"><div class="text-sm text-muted" style="margin-top:2px;">Pflichtfeld f\u00FCr kostenpflichtige Spaces. Erstelle das Produkt in deinem Digistore24-Konto und trage hier die Produkt-ID ein.</div></div>
+                <div class="form-group"><label class="form-label">Digistore24 Produkt-ID <span style="color:var(--danger);">*</span></label><input class="form-input" id="sp-ds24" value="${H.esc(s.digistore_product_id||'')}" placeholder="z.B. 685858" inputmode="numeric"></div>
                 ${thanksBoxHtml}
             </div>
             <div id="sp-credit-opts" class="${s.access_type==='credits'?'':'hidden'}">
@@ -117,7 +136,7 @@ function openModal(space){
                     <div class="form-group"><label class="form-label">Punkte-Kosten</label><input class="form-input" id="sp-credits" type="number" min="0" value="${s.credit_cost}" placeholder="z.B. 500"></div>
                     <div class="form-group"><label class="form-label">Zugang</label><select class="form-input" id="sp-credit-int"><option value="once" ${s.credit_interval==='once'?'selected':''}>Einmalig (dauerhaft)</option><option value="monthly" ${s.credit_interval==='monthly'?'selected':''}>Monatlich (erneuern)</option></select></div>
                 </div>
-                <div class="text-sm text-muted" style="margin-top:-4px;line-height:1.5">Member l\u00F6sen Punkte aus ihrem Gamification-Konto ein, um diesen Space freizuschalten. Punkte werden durch Aktivit\u00E4t verdient (Posts, Kommentare, Streaks &hellip;).</div>
+                <div class="text-sm text-muted" style="margin-top:-4px;line-height:1.5">Member l\u00F6sen Punkte aus ihrem Gamification-Konto ein, um diesen Space freizuschalten.</div>
             </div>
             <div id="sp-drip-opts" class="${s.access_type==='drip'?'':'hidden'}"><div class="form-group"><label class="form-label">Freischaltung nach X Tagen</label><input class="form-input" id="sp-drip" type="number" value="${s.drip_days}" min="0"></div></div>
             ${isEdit&&s.access_type==='invite'?`<div class="form-group"><label class="form-label">Einladungscode</label><div class="flex gap-2"><input class="form-input" id="sp-invite" value="${H.esc(s.invite_code||'')}" readonly><button class="btn btn-secondary btn-sm" id="sp-regen">Neu</button></div></div>`:''}
@@ -126,7 +145,6 @@ function openModal(space){
                 <div style="display:flex;align-items:center;gap:6px;margin-bottom:10px;"><span style="color:#F59E0B;">&#x1F451;</span><span class="form-label" style="margin:0;font-weight:700;">Premium-Einstellungen</span></div>
                 <div class="form-group"><label class="form-label">Teaser-Text</label><textarea class="form-textarea" id="sp-teaser" rows="2" placeholder="Was erwartet den Member?">${H.esc(s.teaser_text||'')}</textarea></div>
                 <div class="form-group"><label class="form-label">Benefits (eine pro Zeile)</label><textarea class="form-textarea" id="sp-benefits" rows="3" placeholder="W\u00F6chentliche Live-Q&amp;As\nExklusive Templates">${H.esc(benefits)}</textarea></div>
-
                 <div style="display:flex;align-items:center;gap:6px;margin:14px 0 8px;"><span style="color:#10B981;">&#x2705;</span><span class="form-label" style="margin:0;font-weight:700;">Qualit\u00E4tssicherung</span></div>
                 <div class="form-group"><label class="form-label">Min. Zeichenl\u00E4nge f\u00FCr Posts</label><input class="form-input" id="sp-qmin" type="number" value="${s.quality_min_chars||0}" min="0" placeholder="0 = kein Minimum"><div class="text-sm text-muted" style="margin-top:2px;">0 = Standard (80 Zeichen f\u00FCr Paid Spaces)</div></div>
                 <div class="form-group" style="display:flex;align-items:center;gap:10px;"><input type="checkbox" id="sp-qai" ${parseInt(s.quality_ai_check)?'checked':''}><label for="sp-qai" class="form-label" style="margin:0;cursor:pointer;">KI-Qualit\u00E4tspr\u00FCfung</label></div>
@@ -148,6 +166,11 @@ function openModal(space){
     });
     overlay.querySelector('#sp-img-remove')?.addEventListener('click',()=>{imageUrl=null;overlay.querySelector('#sp-img-preview').innerHTML='<span class="text-muted" style="font-size:24px;">&#x1F4F7;</span>';});
 
+    const webhookCopyBtn = overlay.querySelector('#sp-webhook-copy');
+    if(webhookCopyBtn) webhookCopyBtn.onclick = async () => {
+        try { await navigator.clipboard.writeText(IPN_URL); Toast.success('Webhook-URL kopiert!'); }
+        catch { Toast.info(IPN_URL); }
+    };
     const copyBtn = overlay.querySelector('#sp-thanks-copy');
     if(copyBtn) copyBtn.onclick = async () => {
         const inp = overlay.querySelector('#sp-thanks-url');
@@ -157,15 +180,19 @@ function openModal(space){
     };
 
     let selIcon = s.icon;
-    const selColor = s.color || DEFAULT_COLOR;
     overlay.querySelectorAll('.sp-icon-btn').forEach(b=>b.onclick=()=>{
-        overlay.querySelectorAll('.sp-icon-btn').forEach(x=>{x.style.borderColor='transparent';x.style.background='transparent';});
+        overlay.querySelectorAll('.sp-icon-btn').forEach(x=>{x.style.borderColor='var(--border,rgba(0,0,0,.08))';x.style.background='var(--bg-hover,rgba(0,0,0,.04))';});
         b.style.borderColor='var(--primary,#6366F1)';
         b.style.background='rgba(99,102,241,.08)';
         selIcon=b.dataset.icon;
     });
     const access=overlay.querySelector('#sp-access');
-    access.onchange=()=>{overlay.querySelector('#sp-paid-opts').classList.toggle('hidden',access.value!=='paid');overlay.querySelector('#sp-credit-opts').classList.toggle('hidden',access.value!=='credits');overlay.querySelector('#sp-drip-opts').classList.toggle('hidden',access.value!=='drip');overlay.querySelector('#sp-teaser-section').style.display=access.value==='free'?'none':'';};
+    access.onchange=()=>{
+        overlay.querySelector('#sp-paid-opts').classList.toggle('hidden',access.value!=='paid');
+        overlay.querySelector('#sp-credit-opts').classList.toggle('hidden',access.value!=='credits');
+        overlay.querySelector('#sp-drip-opts').classList.toggle('hidden',access.value!=='drip');
+        overlay.querySelector('#sp-teaser-section').style.display=access.value==='free'?'none':'';
+    };
     overlay.querySelectorAll('.modal-close').forEach(b=>b.onclick=close);
     overlay.addEventListener('click',e=>{if(e.target===overlay)close();});
     if(isEdit&&overlay.querySelector('#sp-regen')){overlay.querySelector('#sp-regen').onclick=async()=>{const r=await API.post(`/admin/spaces/${s.id}/regen-invite`);if(r?.invite_code){overlay.querySelector('#sp-invite').value=r.invite_code;Toast.success('Neu!');}};}
@@ -181,7 +208,7 @@ function openModal(space){
             quality_min_chars:parseInt(overlay.querySelector('#sp-qmin')?.value||0),
             quality_ai_check:overlay.querySelector('#sp-qai')?.checked?1:0,
             quality_admin_approval:overlay.querySelector('#sp-qapproval')?.checked?1:0,
-            icon:selIcon,color:selColor,image_url:imageUrl,access_type:accessVal,
+            icon:selIcon,color:s.color||DEFAULT_COLOR,image_url:imageUrl,access_type:accessVal,
             price_eur:parseFloat(overlay.querySelector('#sp-price')?.value||0),
             price_interval:overlay.querySelector('#sp-price-int')?.value||'monthly',
             digistore_product_id:ds24||null,
