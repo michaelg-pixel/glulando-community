@@ -315,7 +315,7 @@ $launchDate = '2026-06-11T20:00:00+02:00';
       <div class="card" data-reveal>
         <div class="card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M8 12l2 2 5-5"/></svg></div>
         <h3>KI-Coach 24/7 <span class="status live" style="vertical-align:middle">Live</span></h3>
-        <p style="color:var(--mute);font-size:14.5px">Moderiert deine Community, beantwortet Fragen, postet Impulse. Nutzt deine Inhalte und deinen Stil als Wissensbasis (RAG) — keine generischen ChatGPT-Antworten.</p>
+        <p style="color:var(--mute);font-size:14.5px">Moderiert deine Community, beantwortet Fragen, postet Impulse. Persönlichkeit wird beim Onboarding zur Nische generiert.</p>
       </div>
       <div class="card" data-reveal data-reveal-delay="1">
         <div class="card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 11h-6M19 8v6"/></svg></div>
