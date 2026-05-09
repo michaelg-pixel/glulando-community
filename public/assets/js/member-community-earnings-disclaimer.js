@@ -1,5 +1,7 @@
 /**
- * glulando — Community Earnings Disclaimer v1.4
+ * glulando — Community Earnings Disclaimer v1.5
+ * v1.5: Touch-Target Close-Button 24x24 -> 32x32 (Mobile UX)
+ *       Padding-right 32 -> 40 fuer ausreichend Sicherheitsabstand
  * v1.4: + Schliessen-Kreuz oben rechts (Session-Dismiss)
  *       Hinweis erscheint nach Tab-Reload / neuer Session erneut (Pflichthinweis)
  * v1.3: BUGFIX Auth — window.API.get() statt nacktem fetch (AuthMiddleware blockt sonst mit 401)
@@ -88,22 +90,23 @@
         var s = document.createElement('style');
         s.id = 'gl-earn-css';
         s.textContent =
-            '#' + ID + '{position:relative;margin:18px 12px 96px;padding:11px 32px 11px 14px;border-radius:10px;' +
+            '#' + ID + '{position:relative;margin:18px 12px 96px;padding:11px 40px 11px 14px;border-radius:10px;' +
             'background:rgba(148,163,184,.08);border:1px solid rgba(148,163,184,.18);' +
             'font-size:11.5px;line-height:1.5;color:var(--text-muted,#94a3b8);' +
             'display:flex;gap:9px;align-items:flex-start}' +
             '#' + ID + ' .ed-ic{flex-shrink:0;font-size:14px;opacity:.8;margin-top:1px}' +
             '#' + ID + ' strong{color:var(--text,#cbd5e1);font-weight:600}' +
-            '#' + ID + ' .ed-close{position:absolute;top:4px;right:4px;width:24px;height:24px;' +
+            '#' + ID + ' .ed-close{position:absolute;top:4px;right:4px;width:32px;height:32px;' +
             'display:flex;align-items:center;justify-content:center;background:none;border:none;' +
-            'border-radius:6px;cursor:pointer;color:var(--text-muted,#94a3b8);font-size:18px;' +
-            'line-height:1;opacity:.6;transition:opacity .15s,background .15s;padding:0}' +
-            '#' + ID + ' .ed-close:hover{opacity:1;background:rgba(148,163,184,.15)}' +
+            'border-radius:8px;cursor:pointer;color:var(--text-muted,#94a3b8);font-size:18px;' +
+            'line-height:1;opacity:.6;transition:opacity .15s,background .15s;padding:0;' +
+            '-webkit-tap-highlight-color:transparent}' +
+            '#' + ID + ' .ed-close:hover,#' + ID + ' .ed-close:active{opacity:1;background:rgba(148,163,184,.15)}' +
             '.wa-shell #' + ID + '{margin:16px 12px 24px;background:rgba(0,0,0,.04);' +
             'border-color:rgba(0,0,0,.1);color:#64748b;}' +
             '.wa-shell #' + ID + ' strong{color:#334155;}' +
             '.wa-shell #' + ID + ' .ed-close{color:#64748b}' +
-            '.wa-shell #' + ID + ' .ed-close:hover{background:rgba(0,0,0,.06)}' +
+            '.wa-shell #' + ID + ' .ed-close:hover,.wa-shell #' + ID + ' .ed-close:active{background:rgba(0,0,0,.06)}' +
             '@media(min-width:768px){#' + ID + '{margin:20px 24px 40px;font-size:12px}}';
         document.head.appendChild(s);
     }
