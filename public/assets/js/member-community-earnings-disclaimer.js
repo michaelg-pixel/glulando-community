@@ -1,5 +1,7 @@
 /**
- * glulando — Community Earnings Disclaimer v1.3
+ * glulando — Community Earnings Disclaimer v1.4
+ * v1.4: + Schliessen-Kreuz oben rechts (Session-Dismiss)
+ *       Hinweis erscheint nach Tab-Reload / neuer Session erneut (Pflichthinweis)
  * v1.3: BUGFIX Auth — window.API.get() statt nacktem fetch (AuthMiddleware blockt sonst mit 401)
  *       sessionStorage-Cache nur bei positivem Treffer (negative Antwort soll erneut prüfen)
  * v1.2: + /dashboard Route + .wa-ct als Container fuer WA-Shell-Layout
@@ -12,10 +14,20 @@
     var ID = 'gl-earnings-disclaimer';
     var ROUTES = ['/feed', '/community', '/c/', '/dashboard'];
     var CACHE_KEY = 'gl_ai_active';
+    var DISMISS_KEY = 'gl_earn_dismissed';
     var CACHE_MS = 15 * 60 * 1000;
     var FAKE_THRESHOLD = 900000;
 
     var aiActive = null;
+
+    function isDismissed() {
+        try { return sessionStorage.getItem(DISMISS_KEY) === '1'; }
+        catch (e) { return false; }
+    }
+
+    function markDismissed() {
+        try { sessionStorage.setItem(DISMISS_KEY, '1'); } catch (e) {}
+    }
 
     function shouldRouteShow() {
         var role = (window.State && State.user && State.user.role) ||
@@ -41,24 +53,20 @@
     }
 
     function domHasAi() {
-        // (1) Fake-Member-Posts: data-author-id >= 900000
         var nodes = document.querySelectorAll('[data-author-id]');
         for (var i = 0; i < nodes.length; i++) {
             var aid = parseInt(nodes[i].getAttribute('data-author-id') || '0', 10);
             if (aid >= FAKE_THRESHOLD) return true;
         }
-        // (2) KI-Posts unter Admin-UID — markiert via member-ai-label.js (Badge "KI-generiert")
         if (document.querySelector('.gl-ai-badge,.ai-generated-badge,[data-ai-generated="1"]')) return true;
         return false;
     }
 
     async function checkAiStatus() {
-        // Nur POSITIVE Cache-Treffer wiederverwenden — negativ stets neu prüfen
         var cached = readCache();
         if (cached === true) { aiActive = true; return true; }
 
         try {
-            // window.API.get() liefert Bearer-Token-Auth automatisch (siehe app.js)
             if (window.API && typeof window.API.get === 'function') {
                 var d = await window.API.get('/community/ai-labels');
                 var ids = (d && d.aiPostIds) || [];
@@ -80,15 +88,22 @@
         var s = document.createElement('style');
         s.id = 'gl-earn-css';
         s.textContent =
-            '#' + ID + '{margin:18px 12px 96px;padding:11px 14px;border-radius:10px;' +
+            '#' + ID + '{position:relative;margin:18px 12px 96px;padding:11px 32px 11px 14px;border-radius:10px;' +
             'background:rgba(148,163,184,.08);border:1px solid rgba(148,163,184,.18);' +
             'font-size:11.5px;line-height:1.5;color:var(--text-muted,#94a3b8);' +
             'display:flex;gap:9px;align-items:flex-start}' +
             '#' + ID + ' .ed-ic{flex-shrink:0;font-size:14px;opacity:.8;margin-top:1px}' +
             '#' + ID + ' strong{color:var(--text,#cbd5e1);font-weight:600}' +
+            '#' + ID + ' .ed-close{position:absolute;top:4px;right:4px;width:24px;height:24px;' +
+            'display:flex;align-items:center;justify-content:center;background:none;border:none;' +
+            'border-radius:6px;cursor:pointer;color:var(--text-muted,#94a3b8);font-size:18px;' +
+            'line-height:1;opacity:.6;transition:opacity .15s,background .15s;padding:0}' +
+            '#' + ID + ' .ed-close:hover{opacity:1;background:rgba(148,163,184,.15)}' +
             '.wa-shell #' + ID + '{margin:16px 12px 24px;background:rgba(0,0,0,.04);' +
             'border-color:rgba(0,0,0,.1);color:#64748b;}' +
             '.wa-shell #' + ID + ' strong{color:#334155;}' +
+            '.wa-shell #' + ID + ' .ed-close{color:#64748b}' +
+            '.wa-shell #' + ID + ' .ed-close:hover{background:rgba(0,0,0,.06)}' +
             '@media(min-width:768px){#' + ID + '{margin:20px 24px 40px;font-size:12px}}';
         document.head.appendChild(s);
     }
@@ -103,7 +118,17 @@
             'und Bildungszwecken. Sie stellen <strong>keine Garantie f\u00fcr Einkommen, ' +
             'Erfolg oder bestimmte Ergebnisse</strong> dar. Individuelle Resultate h\u00e4ngen ' +
             'von Umsetzung, Markt und weiteren Faktoren ab. Keine Anlage-, Steuer- oder ' +
-            'Rechtsberatung.</span>';
+            'Rechtsberatung.</span>' +
+            '<button type="button" class="ed-close" aria-label="Hinweis ausblenden" title="Ausblenden">\u00d7</button>';
+        var btn = d.querySelector('.ed-close');
+        if (btn) {
+            btn.addEventListener('click', function (e) {
+                e.preventDefault();
+                e.stopPropagation();
+                markDismissed();
+                d.remove();
+            });
+        }
         return d;
     }
 
@@ -118,6 +143,7 @@
     }
 
     function attach() {
+        if (isDismissed()) return;
         if (document.getElementById(ID)) return;
         var feed = findContainer();
         if (!feed) return;
@@ -135,6 +161,7 @@
 
     async function inject() {
         if (!shouldRouteShow()) { remove(); return; }
+        if (isDismissed()) { remove(); return; }
         var ok = await checkAiStatus();
         if (ok) attach(); else remove();
     }
@@ -152,6 +179,7 @@
             run();
             return;
         }
+        if (isDismissed()) return;
         if (aiActive !== true && shouldRouteShow() && domHasAi()) {
             aiActive = true; writeCache(true); attach();
         }
@@ -167,7 +195,6 @@
     }
     window.addEventListener('popstate', run);
 
-    // Alten negativen Cache vom v1.2 (ohne Auth) invalidieren
     try {
         var raw = sessionStorage.getItem(CACHE_KEY);
         if (raw) { var o = JSON.parse(raw); if (o && o.v === false) sessionStorage.removeItem(CACHE_KEY); }
