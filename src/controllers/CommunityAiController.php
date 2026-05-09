@@ -1,6 +1,9 @@
 <?php
 /**
- * glulando.de — Community AI Controller v2.6
+ * glulando.de — Community AI Controller v2.7
+ * v2.7 (2026-05-09): + AiComplianceTextRules in buildAiReply + buildAiComment.
+ *      Erzwingt KI-Identitaet, "(Werbung)" bei Affiliate-Links und kein "kostenlos!".
+ *      EU KI-VO Art. 50 + UWG-Compliance.
  * v2.6 (2026-05-08): + OfferContextHelper im Prompt fuer buildAiReply / buildAiComment.
  *      KI darf jetzt aktiv Angebote (eigene + Affiliate) mit Preis und Link nennen.
  *      Real-Coach soll nicht mehr manuell auf Preis-/Empfehlungs-Fragen antworten.
@@ -24,6 +27,7 @@ use Glulando\Services\MemberContextService;
 use Glulando\Services\SpaceAiConfigService;
 use Glulando\Services\CourseRecommendationContext;
 use Glulando\Services\OfferContextHelper;
+use Glulando\Services\AiComplianceTextRules;
 
 class CommunityAiController
 {
@@ -40,7 +44,7 @@ class CommunityAiController
         'emoji_react'       => 'Reagiere sehr kurz (5-15 Woerter). Wie WhatsApp.',
         'inhaltlich'        => 'Geh auf einen Punkt ein und ergaenze etwas Neues. Max 2 Saetze.',
         'direkte_ansprache' => 'Sprich den Autor direkt mit @AUTHOR_NAME an. Wie "@max guter Punkt!" oder "@lisa probier mal X". Immer mit @ anfangen.',
-        'kurs_empfehlung'   => 'Wenn thematisch passend, empfiehl ein Angebot aus der Liste mit Preis und Link. Z.B. "@AUTHOR_NAME schau dir XYZ an, das kostet Y€ und hilft genau dabei". Nur wenn wirklich relevant.',
+        'kurs_empfehlung'   => 'Wenn thematisch passend, empfiehl ein Angebot aus der Liste mit Preis und Link. Z.B. "@AUTHOR_NAME schau dir XYZ an, das kostet Y\u{20ac} und hilft genau dabei". Nur wenn wirklich relevant.',
     ];
 
     public function __construct() { $this->db = Database::getInstance(); }
@@ -225,8 +229,11 @@ class CommunityAiController
             $sys .= "\n\nBEISPIELE:";
             $sys .= "\n- \"@{$firstName} das kenn ich, bei mir war das genauso!\"";
             $sys .= "\n- \"Spannend! Welche Nische meinst du genau?\"";
-            $sys .= "\n- \"@{$firstName} schau dir Coaching XY an (197€, Link oben), das passt genau zu deiner Frage.\"";
+            $sys .= "\n- \"@{$firstName} schau dir Coaching XY an (197\u{20ac}, Link oben), das passt genau zu deiner Frage.\"";
         }
+
+        // v2.7: Compliance-Pflichtblock (EU KI-VO Art. 50 + UWG)
+        try { $sys .= AiComplianceTextRules::block('coach', $coachName, true); } catch (\Throwable $e) {}
 
         try {
             $ai = new AiService(); $model = $ai->resolveModel($webappId, 'coaching');
@@ -290,9 +297,12 @@ class CommunityAiController
         if ($postAuthorFirst) {
             $sys .= "\n\nBEISPIELE:";
             $sys .= "\n- \"@{$postAuthorFirst} mega Beitrag, das sehe ich genauso!\"";
-            $sys .= "\n- \"Spannende Frage! Schau dir mein Coaching XY an (197€, Link in der Liste).\"";
+            $sys .= "\n- \"Spannende Frage! Schau dir mein Coaching XY an (197\u{20ac}, Link in der Liste).\"";
             $sys .= "\n- \"@{$postAuthorFirst} probier mal X\"";
         }
+
+        // v2.7: Compliance-Pflichtblock (EU KI-VO Art. 50 + UWG)
+        try { $sys .= AiComplianceTextRules::block('coach', $coachName, true); } catch (\Throwable $e) {}
 
         try {
             $ai = new AiService(); $model = $ai->resolveModel($webappId, 'coaching');
