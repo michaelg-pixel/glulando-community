@@ -89,16 +89,16 @@ class CoachDmController
             [$roomId, $messageId, $voucher->id]
         );
 
-        // Notification fuer Coach (best-effort, keine harte Abhaengigkeit)
+        // Notification fuer Coach (nutzt nur vorhandene Spalten: type, title, message, link)
         try {
             $this->db->insert(
-                "INSERT INTO notifications (webapp_id, user_id, type, title, message, reference_type, reference_id, created_at)
-                 VALUES (?, ?, 'coach_dm_priority', ?, ?, 'chat_room', ?, NOW())",
+                "INSERT INTO notifications (webapp_id, user_id, type, title, message, link, is_read, created_at)
+                 VALUES (?, ?, 'coach_dm_priority', ?, ?, ?, 0, NOW())",
                 [
                     $webapp->id, $coachId,
                     "\u{2B50} Priority-DM von einem Member",
-                    mb_substr($message, 0, 120) . (mb_strlen($message) > 120 ? '…' : ''),
-                    $roomId,
+                    mb_substr($message, 0, 180) . (mb_strlen($message) > 180 ? '…' : ''),
+                    '/chat-rooms/' . $roomId,
                 ]
             );
         } catch (\Throwable $e) { /* schemas can vary */ }
