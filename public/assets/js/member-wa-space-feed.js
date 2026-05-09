@@ -1,6 +1,7 @@
 /**
- * member-wa-space-feed.js v1.1
- * v1.1: Reactions, Kommentare, Bookmark, Delete — nutzt shared community-helpers
+ * member-wa-space-feed.js v1.2
+ * v1.2: 4 Hooks fuer GLEventUI (Space-Open, Composer-Toggle, Post-Body-Enrich, Card-Enrich)
+ * v1.1: Reactions, Kommentare, Bookmark, Delete \u2014 nutzt shared community-helpers
  * v1.0: Card layout, correct API endpoints, composer
  */
 (function(){
@@ -21,6 +22,7 @@ waitPatch();
 function openSpaceFeed(item){
  _spaceCtx=item;_composerOpen=false;_mediaUrl=null;_mediaType=null;
  _page=1;_hasMore=true;_loading=false;
+ try{window.GLEventUI&&window.GLEventUI.onSpaceOpen&&window.GLEventUI.onSpaceOpen(item);}catch(e){}
  var ct=document.getElementById('wa-ct');if(!ct)return;
  var w=document.getElementById('wa-welcome');if(w)w.style.display='none';
  var s=item.raw||{},col=s.color||'#6366F1';
@@ -69,6 +71,7 @@ function toggleComposer(force){
  _composerOpen=typeof force==='boolean'?force:!_composerOpen;
  c.style.display=_composerOpen?'block':'none';
  if(_composerOpen){var ta=document.getElementById('sf-ta');if(ta)ta.focus();}
+ try{window.GLEventUI&&window.GLEventUI.onComposerToggle&&window.GLEventUI.onComposerToggle(_composerOpen,_spaceCtx);}catch(e){}
 }
 function clearMedia(){
  _mediaUrl=null;_mediaType=null;
@@ -114,6 +117,7 @@ async function doPost(){
  if(_mediaUrl){body.media_url=_mediaUrl;body.media_type=_mediaType||'image';}
  var wid=null;try{wid=localStorage.getItem('gl_last_community');}catch(e){}
  if(wid)body.webapp_id=parseInt(wid);
+ try{window.GLEventUI&&window.GLEventUI.enrichPostBody&&window.GLEventUI.enrichPostBody(body,_spaceCtx);}catch(e){if(btn){btn.disabled=false;btn.textContent='Posten';}return;}
  try{
   var r=await API.post('/posts',body);
   if(r){Toast.success('Gepostet!');if(ta)ta.value='';clearMedia();toggleComposer(false);loadSpaceFeed();}
@@ -136,6 +140,7 @@ async function loadSpaceFeed(append){
   }
   var frag=document.createElement('div');
   frag.innerHTML=posts.map(function(p){return renderCard(p,uid);}).join('');
+  try{window.GLEventUI&&window.GLEventUI.enrichCards&&window.GLEventUI.enrichCards(frag,posts);}catch(e){}
   bindCardEvents(frag);
   while(frag.firstChild)box.appendChild(frag.firstChild);
   if(posts.length<20)_hasMore=false;
