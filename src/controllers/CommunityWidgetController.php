@@ -1,6 +1,7 @@
 <?php
 /**
- * CommunityWidgetController v1.5
+ * CommunityWidgetController v1.6
+ * v1.6: next_events Widget liest Events aus posts.metadata.event (statt leerem Array)
  * v1.5: + 5 neue Widget-Typen (paid_spaces_cta, bestsellers, deal_of_the_day,
  *       recommendation_carousel, trending_posts) via WidgetService.
  *       + Click-Tracking-Endpoint (/community/widgets/click).
@@ -157,7 +158,7 @@ class CommunityWidgetController
             case 'my_points':                return $this->wMyPoints($wid, $uid);
             case 'online_now':               return $this->wOnlineNow($wid, (int)($cfg['limit'] ?? 8));
             case 'recommendation':           return $this->wRecommendation($wid, $cfg);
-            case 'next_events':              return ['events' => []];
+            case 'next_events':              return $this->wNextEvents($wid, (int)($cfg['limit'] ?? 5));
             case 'bestsellers':              return WidgetService::bestsellers($this->db, $wid);
             case 'deal_of_the_day':          return WidgetService::dealOfTheDay($this->db, $wid, $cfg);
             case 'recommendation_carousel':  return WidgetService::recommendationCarousel($this->db, $wid);
@@ -240,6 +241,59 @@ class CommunityWidgetController
         }
         if (!$p) return null;
         return ['id' => (int)$p->id, 'name' => $p->name, 'description' => $p->description, 'image' => $p->image_url, 'price' => (float)$p->price_eur, 'currency' => $p->currency ?: 'eur', 'url' => $p->url];
+    }
+
+    /**
+     * v1.6: Naechste Events aus posts.metadata.event filtern (zukuenftige Termine).
+     * Quelle: Posts in event-Spaces ODER Posts mit metadata.event.starts_at.
+     */
+    private function wNextEvents(int $wid, int $limit): array
+    {
+        $limit = max(3, min(10, $limit));
+        // Posts mit event-Metadaten holen (max. letzte 90 Tage angelegt, da Events meist zeitnah)
+        $rows = $this->db->query(
+            "SELECT p.id, p.content, p.metadata, p.space_id, s.name as space_name, s.icon as space_icon, s.color as space_color
+             FROM posts p
+             LEFT JOIN community_spaces s ON s.id = p.space_id
+             WHERE p.webapp_id = ?
+               AND p.archived_at IS NULL
+               AND p.moderation_status = 'approved'
+               AND p.metadata IS NOT NULL
+               AND JSON_EXTRACT(p.metadata, '$.event.starts_at') IS NOT NULL
+               AND p.created_at > DATE_SUB(NOW(), INTERVAL 90 DAY)
+             ORDER BY p.created_at DESC
+             LIMIT 50",
+            [$wid]
+        );
+
+        $events = [];
+        $now = time();
+        foreach ($rows as $r) {
+            $m = $r->metadata ? json_decode($r->metadata, true) : null;
+            $e = $m['event'] ?? null;
+            if (!$e || empty($e['starts_at'])) continue;
+            $ts = strtotime($e['starts_at']);
+            if ($ts === false || $ts < $now) continue; // nur zukuenftige
+            $events[] = [
+                'post_id'       => (int)$r->id,
+                'title'         => $r->content ? mb_substr(trim((string)$r->content), 0, 80) : '',
+                'starts_at'     => (string)$e['starts_at'],
+                'starts_ts'     => $ts,
+                'duration_min'  => isset($e['duration_min']) ? (int)$e['duration_min'] : null,
+                'location'      => isset($e['location']) ? (string)$e['location'] : null,
+                'location_type' => $e['location_type'] ?? 'online',
+                'space_id'      => $r->space_id ? (int)$r->space_id : null,
+                'space_name'    => $r->space_name,
+                'space_icon'    => $r->space_icon,
+                'space_color'   => $r->space_color,
+            ];
+        }
+        // chronologisch sortieren und limitieren
+        usort($events, fn($a, $b) => $a['starts_ts'] <=> $b['starts_ts']);
+        $events = array_slice($events, 0, $limit);
+        // starts_ts entfernen (nur intern fuer Sort)
+        foreach ($events as &$ev) unset($ev['starts_ts']);
+        return ['events' => $events];
     }
 
     private function auth(bool $allowQueryOverride): array
