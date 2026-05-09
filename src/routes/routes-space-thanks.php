@@ -1,9 +1,10 @@
 <?php
 /**
- * glulando — Space Thank-You Route v1.1
+ * glulando — Space Thank-You Route v1.2
+ * v1.2: + Legal-Footer (Impressum, Datenschutz, AGB) — Plattform-Defaults via /legal/{type}.
+ *       + Logo onerror-Fallback (kein gebrochenes Bild bei fehlender Datei).
+ *       + Logo nur rendern wenn Datei tatsächlich existiert.
  * v1.1: FIX Router v2.3 uebergibt IMMER ein $params-Array.
- *       Vorher: function ($slug) → $slug war das Array, Query lieferte 404.
- *       Jetzt:  function (array $params) → $slug = $params['slug'].
  * v1.0: Public HTML-Seite für DS24 Thank-You-URL nach Space-Kauf.
  *
  * URL: https://{subdomain}.glulando.de/danke/space/{slug}
@@ -49,11 +50,24 @@ return function ($router) {
         $color    = $space->primary_color ?: '#10B981';
         $name     = htmlspecialchars($space->name, ENT_QUOTES, 'UTF-8');
         $cName    = htmlspecialchars($space->community_name ?: 'Community', ENT_QUOTES, 'UTF-8');
-        $logo     = $space->logo_url ? htmlspecialchars($space->logo_url, ENT_QUOTES, 'UTF-8') : '';
         $spaceUrl = '/spaces/' . (int)$space->id;
         $price    = number_format((float)$space->price_eur, 2, ',', '.') . ' €';
         $intvLbl  = $space->price_interval === 'monthly' ? '/Monat'
                   : ($space->price_interval === 'yearly' ? '/Jahr' : ' einmalig');
+
+        // v1.2: Logo nur wenn Datei tatsächlich existiert (vermeidet gebrochene img-Tags)
+        $logoUrl = '';
+        if (!empty($space->logo_url)) {
+            $candidate = $space->logo_url;
+            if (str_starts_with($candidate, '/uploads/')) {
+                $absPath = __DIR__ . '/../../public' . $candidate;
+                if (is_file($absPath)) {
+                    $logoUrl = htmlspecialchars($candidate, ENT_QUOTES, 'UTF-8');
+                }
+            } elseif (preg_match('#^https?://#i', $candidate)) {
+                $logoUrl = htmlspecialchars($candidate, ENT_QUOTES, 'UTF-8');
+            }
+        }
 
         header('Content-Type: text/html; charset=utf-8');
         ?>
@@ -68,7 +82,9 @@ return function ($router) {
 *{box-sizing:border-box;margin:0;padding:0}
 html,body{min-height:100%;background:linear-gradient(180deg,#f8fafc 0%,#fff 60%);font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;color:#1e293b;-webkit-font-smoothing:antialiased}
 .wrap{min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:32px 20px;text-align:center}
-.logo{max-width:120px;max-height:60px;margin-bottom:32px;object-fit:contain}
+.brand{display:flex;flex-direction:column;align-items:center;gap:8px;margin-bottom:28px}
+.brand img{max-width:120px;max-height:60px;object-fit:contain}
+.brand-name{font-size:14px;font-weight:600;color:#475569;letter-spacing:.2px}
 .check{width:80px;height:80px;border-radius:50%;background:<?= $color ?>;display:flex;align-items:center;justify-content:center;margin-bottom:24px;box-shadow:0 8px 24px <?= $color ?>33}
 .check svg{width:40px;height:40px;color:#fff}
 h1{font-size:clamp(24px,5vw,34px);font-weight:800;margin-bottom:12px;line-height:1.2}
@@ -84,13 +100,23 @@ h1{font-size:clamp(24px,5vw,34px);font-weight:800;margin-bottom:12px;line-height
 .cta svg{width:16px;height:16px}
 .ds24{margin-top:32px;padding:14px 18px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;font-size:12px;color:#64748b;max-width:440px;display:flex;align-items:center;gap:10px;line-height:1.5;text-align:left}
 .ds24-icon{flex-shrink:0;width:20px;height:20px;color:#94a3b8}
-.foot{margin-top:24px;font-size:11px;color:#94a3b8}
-@media(max-width:480px){.wrap{padding:24px 16px}.space-card{padding:16px}.space-icon{width:48px;height:48px;font-size:20px}}
+.foot{margin-top:32px;padding-top:18px;border-top:1px solid #e2e8f0;width:100%;max-width:440px;display:flex;flex-direction:column;align-items:center;gap:10px}
+.foot-name{font-size:12px;color:#94a3b8}
+.foot-legal{display:flex;align-items:center;gap:14px;flex-wrap:wrap;justify-content:center}
+.foot-legal a{font-size:12px;color:#64748b;text-decoration:none;transition:color .15s}
+.foot-legal a:hover{color:<?= $color ?>}
+.foot-legal .sep{color:#cbd5e1;font-size:12px}
+@media(max-width:480px){.wrap{padding:24px 16px}.space-card{padding:16px}.space-icon{width:48px;height:48px;font-size:20px}.foot-legal{gap:10px}}
 </style>
 </head>
 <body>
 <div class="wrap">
-    <?php if ($logo): ?><img src="<?= $logo ?>" alt="<?= $cName ?>" class="logo"><?php endif; ?>
+    <div class="brand">
+        <?php if ($logoUrl): ?>
+            <img src="<?= $logoUrl ?>" alt="<?= $cName ?>" onerror="this.style.display='none';">
+        <?php endif; ?>
+        <div class="brand-name"><?= $cName ?></div>
+    </div>
     <div class="check">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
     </div>
@@ -99,7 +125,7 @@ h1{font-size:clamp(24px,5vw,34px);font-weight:800;margin-bottom:12px;line-height
     <div class="space-card">
         <div class="space-icon"><?php
             if ($space->image_url) {
-                echo '<img src="' . htmlspecialchars($space->image_url, ENT_QUOTES, 'UTF-8') . '" alt="">';
+                echo '<img src="' . htmlspecialchars($space->image_url, ENT_QUOTES, 'UTF-8') . '" alt="" onerror="this.style.display=\'none\';this.parentNode.innerHTML=\'&#128172;\';">';
             } else {
                 echo $space->icon ?: '&#128172;';
             }
@@ -117,7 +143,16 @@ h1{font-size:clamp(24px,5vw,34px);font-weight:800;margin-bottom:12px;line-height
         <svg class="ds24-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
         <span>Die Abbuchung erfolgt durch <strong>Digistore24 GmbH</strong>. Du erhältst die Rechnung per E-Mail.</span>
     </div>
-    <div class="foot"><?= $cName ?></div>
+    <div class="foot">
+        <div class="foot-legal">
+            <a href="/legal/impressum">Impressum</a>
+            <span class="sep">·</span>
+            <a href="/legal/datenschutz">Datenschutz</a>
+            <span class="sep">·</span>
+            <a href="/legal/agb">AGB</a>
+        </div>
+        <div class="foot-name"><?= $cName ?></div>
+    </div>
 </div>
 </body>
 </html>
