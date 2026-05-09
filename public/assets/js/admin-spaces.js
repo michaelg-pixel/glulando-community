@@ -1,5 +1,6 @@
 /**
- * admin-spaces.js \u2014 Community Spaces Verwaltung v2.2
+ * admin-spaces.js \u2014 Community Spaces Verwaltung v2.3
+ * v2.3: + Auto-Detect Type aus Name (Events/Termin -> event, Frage/Hilfe -> qa, etc.)
  * v2.2: + space_type Selector mit smarten Defaults pro Typ (Phase 1)
  * v2.1: Lucide-SVG-Icon-Picker (clean, kein Hintergrund) + backward-compat fuer alte Emoji-Spaces
  * v2.0: DS24 Webhook-Guide + Icon-Buttons im csi-rail-btn-Style
@@ -12,7 +13,7 @@ const ABADGE = {free:'badge-success',paid:'badge-warning',credits:'badge-info',d
 const SPACE_TYPES = {
     feed:         {label:'\ud83d\udcac Feed (Standard-Diskussion)',     icon:'chat',     ai:0, hint:'Klassischer Feed fuer offene Diskussionen.'},
     announcement: {label:'\ud83d\udce2 Ankuendigungen',                  icon:'zap',      ai:0, hint:'Nur Admin/KI postet, Member lesen mit.'},
-    event:        {label:'\ud83d\udcc5 Events & Termine',                icon:'calendar', ai:0, hint:'Veranstaltungen mit Datum/Uhrzeit (RSVP folgt in Phase 2).'},
+    event:        {label:'\ud83d\udcc5 Events & Termine',                icon:'calendar', ai:0, hint:'Veranstaltungen mit Datum/Uhrzeit + RSVP.'},
     qa:           {label:'\u2753 Fragen & Antworten',                    icon:'comment',  ai:1, hint:'Fragen bekommen KI-Antworten. KI-Qualitaetspruefung empfohlen.'},
     poll:         {label:'\ud83d\udcca Umfragen',                        icon:'chart',    ai:0, hint:'Abstimmungen mit Multiple-Choice (Phase 2).'},
     gallery:      {label:'\ud83d\uddbc\ufe0f Galerie / Bilder',          icon:'video',    ai:0, hint:'Bilder/Video-Grid statt Listen-Feed (Phase 2).'},
@@ -24,6 +25,25 @@ const DEFAULT_COLOR = '#6366F1';
 const DEFAULT_ICON = 'chat';
 const DEFAULT_TYPE = 'feed';
 const IPN_URL = 'https://glulando.de/api/webhooks/digistore';
+
+// v2.3: Auto-Detect basierend auf Name. Reihenfolge wichtig (spezifisch -> generisch).
+const TYPE_KEYWORDS = [
+    {type:'event',        re:/event|termin|veranstal|webinar|live[-\s]?session|treffen|meet[-\s]?up|kalender/i},
+    {type:'qa',           re:/q[-\s&\/]?a|frage|hilfe|support|fa[qg]/i},
+    {type:'announcement', re:/ank(u|\u00fc)nd|news|update|info|mitteilung|broadcast/i},
+    {type:'poll',         re:/umfrage|abstimm|poll|voting|feedback/i},
+    {type:'gallery',      re:/galerie|gallery|bilder|fotos|media|inspiration/i},
+    {type:'marketplace',  re:/markt|marketplace|biete|suche|swap|tausch/i},
+    {type:'resources',    re:/ressource|resource|material|download|tool|template|wissen/i},
+    {type:'course',       re:/kurs|course|lektion|modul|akademie|lernen|training/i},
+];
+function detectTypeFromName(name){
+    if(!name) return null;
+    const n = name.trim();
+    if(n.length < 3) return null;
+    for(const k of TYPE_KEYWORDS){ if(k.re.test(n)) return k.type; }
+    return null;
+}
 
 function thanksUrlFor(slug){ return 'https://' + location.host + '/danke/space/' + slug; }
 function typeLabel(t){ return (SPACE_TYPES[t]||SPACE_TYPES.feed).label; }
@@ -146,11 +166,13 @@ function openModal(space){
         <div class="modal-header"><h3>${isEdit?'Space bearbeiten':'Neuer Space'}</h3><button class="btn btn-ghost btn-sm modal-close">${icon('close')}</button></div>
         <div class="modal-body">
             <div class="form-group">
-                <label class="form-label">Space-Typ</label>
+                <label class="form-label">Name <span style="color:var(--text-muted);font-weight:400;font-size:11px">(z.B. "Events &amp; Termine" \u2192 Typ wird erkannt)</span></label>
+                <input class="form-input" id="sp-name" value="${H.esc(s.name)}" placeholder="z.B. Events &amp; Termine, Fragen &amp; Hilfe, Galerie..."></div>
+            <div class="form-group">
+                <label class="form-label">Space-Typ <span id="sp-type-auto" style="display:none;color:#10B981;font-size:11px;font-weight:600;margin-left:6px">\u2728 automatisch erkannt</span></label>
                 <select class="form-input" id="sp-type">${typeOptionsHtml}</select>
                 <div class="text-sm text-muted" id="sp-type-hint" style="margin-top:6px;line-height:1.4;">${SPACE_TYPES[currentType].hint}</div>
             </div>
-            <div class="form-group"><label class="form-label">Name</label><input class="form-input" id="sp-name" value="${H.esc(s.name)}" placeholder="z.B. Masterclass"></div>
             <div class="form-group"><label class="form-label">Beschreibung</label><textarea class="form-textarea" id="sp-desc" rows="2" placeholder="Worum geht es?">${H.esc(s.description)}</textarea></div>
             <div class="form-group"><label class="form-label">Space-Bild</label>
                 <div id="sp-img-area" style="display:flex;align-items:center;gap:12px;">
@@ -196,15 +218,17 @@ function openModal(space){
     document.body.appendChild(overlay); setTimeout(()=>overlay.classList.add('visible'),10);
 
     let selIcon = ICON_KEYS.includes(s.icon) ? s.icon : DEFAULT_ICON;
+    let userChangedType = false; // v2.3: Track ob User Type-Selector manuell angefasst hat
 
-    // Type-Selector Logik: bei Wechsel sinnvolle Defaults setzen (nur wenn neuer Space oder User wechselt aktiv)
     const typeSelect = overlay.querySelector('#sp-type');
     const typeHint = overlay.querySelector('#sp-type-hint');
+    const typeAuto = overlay.querySelector('#sp-type-auto');
     typeSelect.onchange = () => {
+        userChangedType = true;
+        if(typeAuto) typeAuto.style.display = 'none';
         const t = typeSelect.value;
         const cfg = SPACE_TYPES[t] || SPACE_TYPES.feed;
         typeHint.textContent = cfg.hint;
-        // Nur bei NEU oder wenn Icon noch Default ist: Icon updaten (zerstoert nicht User-Auswahl)
         if(!isEdit || selIcon===DEFAULT_ICON){
             selIcon = cfg.icon;
             overlay.querySelectorAll('.sp-icon-btn').forEach(b=>{
@@ -214,12 +238,39 @@ function openModal(space){
                 b.style.color = isSel?'var(--primary,#6366F1)':'var(--text-muted,#54656f)';
             });
         }
-        // KI-Check empfohlen bei QA-Spaces
         if(!isEdit){
             const qai = overlay.querySelector('#sp-qai');
             if(qai) qai.checked = !!cfg.ai;
         }
     };
+
+    // v2.3: Auto-Detect aus Name. Nur wenn User Type-Selector nicht manuell geaendert hat.
+    const nameInput = overlay.querySelector('#sp-name');
+    if(nameInput) nameInput.addEventListener('input', () => {
+        if(userChangedType) return;
+        const detected = detectTypeFromName(nameInput.value);
+        if(!detected) return;
+        if(typeSelect.value === detected) return;
+        typeSelect.value = detected;
+        const cfg = SPACE_TYPES[detected];
+        typeHint.textContent = cfg.hint;
+        if(typeAuto) typeAuto.style.display = 'inline';
+        if(!isEdit || selIcon===DEFAULT_ICON){
+            selIcon = cfg.icon;
+            overlay.querySelectorAll('.sp-icon-btn').forEach(b=>{
+                const isSel = b.dataset.icon===selIcon;
+                b.style.borderColor = isSel?'var(--primary,#6366F1)':'transparent';
+                b.style.background = isSel?'rgba(99,102,241,.06)':'transparent';
+                b.style.color = isSel?'var(--primary,#6366F1)':'var(--text-muted,#54656f)';
+            });
+        }
+        if(!isEdit){
+            const qai = overlay.querySelector('#sp-qai');
+            if(qai) qai.checked = !!cfg.ai;
+        }
+    });
+    // Initial: bei NEU mit vorhandenem Namen direkt detecten
+    if(!isEdit && nameInput && nameInput.value) nameInput.dispatchEvent(new Event('input'));
 
     overlay.querySelector('#sp-img-input')?.addEventListener('change', async e => {
         const file=e.target.files[0];if(!file)return;if(file.size>5*1024*1024){Toast.error('Max 5 MB');return;}
