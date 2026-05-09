@@ -1,12 +1,19 @@
 <?php
 /**
- * glulando.de — Product Recommendation Service v1.0
- * Intelligente Produkt-Empfehlungen fuer die Bubble.
+ * glulando.de — Product Recommendation Service v1.1
  *
- * - Relevanz-Scoring basierend auf Member-Kontext
- * - Rate-Limiting: max 1 Empfehlung pro Tag pro Member
- * - Revenue-Event-Tracking fuer ROI-Dashboard
- * - Filtert bereits gekaufte Produkte
+ * v1.1 (2026-05-09):
+ *   - MIN_RELEVANCE 0.5 -> 1.2 (verhindert Empfehlungen bei nur Base-Score)
+ *   - Hard-Filter: mind. 1 echter Keyword-Treffer Pflicht
+ *   - Trust-Buildup: bei optionalem $postId muss User mind. 3 eigene Comments
+ *     im Post-Thread haben bevor die erste Empfehlung gezeigt wird.
+ *   - Behebt: KI empfiehlt Klick-Tipp bei Instagram-Frage / zu fruehe Pitches.
+ *
+ * v1.0:
+ *   - Relevanz-Scoring basierend auf Member-Kontext
+ *   - Rate-Limiting: max 1 Empfehlung pro Tag pro Member
+ *   - Revenue-Event-Tracking fuer ROI-Dashboard
+ *   - Filtert bereits gekaufte Produkte
  */
 
 namespace Glulando\Services;
@@ -18,7 +25,8 @@ class ProductRecommendationService
     private Database $db;
 
     private const MAX_PER_DAY = 1;
-    private const MIN_RELEVANCE = 0.5;
+    private const MIN_RELEVANCE = 1.2;
+    private const MIN_THREAD_DEPTH = 3; // User muss >= 3 eigene Comments im Thread haben
 
     public function __construct()
     {
@@ -27,9 +35,11 @@ class ProductRecommendationService
 
     /**
      * Beste Produkt-Empfehlung fuer den aktuellen Kontext.
-     * Returnt null wenn Rate-Limit erreicht oder kein passendes Produkt.
+     * Returnt null wenn Rate-Limit erreicht, Trust nicht aufgebaut, oder kein passendes Produkt.
+     *
+     * @param int|null $postId  Optional: Post-Thread-ID fuer Trust-Buildup-Check.
      */
-    public function getBestMatch(int $wid, int $userId, string $conversationContext = ''): ?array
+    public function getBestMatch(int $wid, int $userId, string $conversationContext = '', ?int $postId = null): ?array
     {
         // Rate-Limit: max 1 pro Tag
         $todayCount = $this->db->queryOne(
@@ -37,6 +47,18 @@ class ProductRecommendationService
             [$wid, $userId]
         );
         if (($todayCount->cnt ?? 0) >= self::MAX_PER_DAY) return null;
+
+        // v1.1: Trust-Buildup — User muss mind. N eigene Comments im Post-Thread haben.
+        // (Nur wenn $postId uebergeben wurde; Bubble-Aufrufe ohne PostId bleiben unbeeinflusst.)
+        if ($postId !== null && $postId > 0) {
+            $depth = $this->db->queryOne(
+                "SELECT COUNT(*) as cnt FROM comments WHERE post_id = ? AND user_id = ? AND (is_ai_reply IS NULL OR is_ai_reply = 0)",
+                [$postId, $userId]
+            );
+            if (($depth->cnt ?? 0) < self::MIN_THREAD_DEPTH) {
+                return null; // Noch zu frueh fuer Empfehlung — erst Vertrauen aufbauen.
+            }
+        }
 
         // Aktive Produkte laden
         $products = $this->db->query(
@@ -82,6 +104,10 @@ class ProductRecommendationService
             foreach ($keywords as $kw) {
                 if (mb_strpos($lowerCtx, $kw) !== false) $hits++;
             }
+
+            // v1.1: HARD-FILTER — ohne mind. 1 echten Keyword-Treffer keine Empfehlung.
+            if ($hits === 0) continue;
+
             if (count($keywords) > 0) {
                 $score += min(0.5, ($hits / count($keywords)) * 2);
             }
@@ -150,6 +176,7 @@ class ProductRecommendationService
         $lines[] = "- Nutzen vor Preis. Nie aufdringlich oder werblich.";
         $lines[] = "- Max 1-2 Saetze zur Empfehlung, eingebettet in die Antwort.";
         $lines[] = "- Wenn es nicht passt: NICHT erwaehnen.";
+        $lines[] = "- WICHTIG: Den Link IMMER VOLLSTAENDIG ausschreiben + direkt dahinter \" (Werbung)\".";
 
         return implode("\n", $lines);
     }
@@ -159,13 +186,11 @@ class ProductRecommendationService
      */
     public function trackRecommendationShown(int $wid, int $userId, int $productId, float $relevance): void
     {
-        // In product_recommendations
         $this->db->insert(
             "INSERT INTO product_recommendations (webapp_id, user_id, product_id, agent_key, context_summary) VALUES (?, ?, ?, 'bubble', ?)",
             [$wid, $userId, $productId, "Relevanz: {$relevance}"]
         );
 
-        // In agent_revenue_events
         $this->db->insert(
             "INSERT INTO agent_revenue_events (webapp_id, user_id, product_id, event_type, metadata) VALUES (?, ?, ?, 'product_recommendation_shown', ?)",
             [$wid, $userId, $productId, json_encode(['relevance' => $relevance, 'source' => 'bubble'])]
