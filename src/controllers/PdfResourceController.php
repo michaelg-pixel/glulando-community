@@ -40,7 +40,7 @@ class PdfResourceController
         Response::success(['pdfs' => $rows]);
     }
 
-    // ─── Download (ACL-Check via user_perks) ───────────────
+    // ─── Download (ACL-Check via user_perks + Path-Traversal-Schutz) ───
     public function download(array $params): void
     {
         [$user, $webapp] = $this->auth();
@@ -62,12 +62,40 @@ class PdfResourceController
         );
         if (!$pdf) Response::error('PDF nicht gefunden.', 404);
 
-        $base = realpath(__DIR__ . '/../../');
-        $abs  = $base . '/' . ltrim($pdf->file_path, '/');
-        if (!file_exists($abs) || !is_readable($abs)) {
-            error_log('[PDF] Datei fehlt: ' . $abs);
+        // Erlaubte Storage-Roots — alles ausserhalb wird abgewiesen (Path-Traversal-Schutz)
+        $projectRoot = realpath(__DIR__ . '/../../');
+        if (!$projectRoot) Response::error('Server-Konfiguration fehlerhaft.', 500);
+        $allowedBases = [
+            realpath($projectRoot . '/storage/pdfs'),
+            realpath($projectRoot . '/public/uploads/pdfs'),
+        ];
+        $allowedBases = array_values(array_filter($allowedBases));
+        if (empty($allowedBases)) Response::error('PDF-Storage nicht konfiguriert.', 500);
+
+        // Pfad relativ zu projectRoot aufloesen
+        $candidate = $projectRoot . '/' . ltrim($pdf->file_path, '/');
+        $abs = realpath($candidate);
+        if ($abs === false || !is_readable($abs)) {
+            error_log('[PDF] Datei fehlt oder nicht lesbar: ' . $candidate);
             Response::error('Datei nicht verfuegbar.', 410);
         }
+
+        // Path-Traversal-Schutz: aufgeloester Pfad MUSS unter einem allowedBase liegen
+        $insideAllowed = false;
+        foreach ($allowedBases as $base) {
+            if (strpos($abs, $base . DIRECTORY_SEPARATOR) === 0 || $abs === $base) {
+                $insideAllowed = true;
+                break;
+            }
+        }
+        if (!$insideAllowed) {
+            error_log('[PDF] Path-Traversal-Versuch blockiert: ' . $abs);
+            Response::error('Ungueltiger Pfad.', 403);
+        }
+
+        // MIME-Pruefung — nur PDF erlaubt
+        $ext = strtolower(pathinfo($abs, PATHINFO_EXTENSION));
+        if ($ext !== 'pdf') Response::error('Ungueltiger Dateityp.', 415);
 
         // Sichere Filename-Bereinigung
         $cleanName = preg_replace('/[^a-zA-Z0-9._-]+/', '_', $pdf->title) . '.pdf';
