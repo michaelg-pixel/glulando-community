@@ -7,6 +7,7 @@ namespace Glulando\Controllers;
 
 use Glulando\Core\Database;
 use Glulando\Core\Response;
+use Glulando\Services\RewardEffectService;
 
 class GamificationController
 {
@@ -73,12 +74,17 @@ class GamificationController
         );
         if (!$reward) Response::error('Reward nicht gefunden.', 404);
 
-        // Bereits eingelöst?
-        $exists = $this->db->queryOne(
-            "SELECT id FROM gamification_redemptions WHERE user_id = ? AND reward_id = ?",
-            [$user->sub, $rewardId]
-        );
-        if ($exists) Response::error('Bereits eingelöst.', 409);
+        // Wiederholbare Reward-Types (Voucher / Verbrauchs-Perks)
+        $repeatable = ['post_boost','super_like','coach_dm','ai_premium','coaching_discount','multiplier','referral_boost'];
+        $isRepeatable = in_array($reward->reward_type, $repeatable, true);
+
+        if (!$isRepeatable) {
+            $exists = $this->db->queryOne(
+                "SELECT id FROM gamification_redemptions WHERE user_id = ? AND reward_id = ?",
+                [$user->sub, $rewardId]
+            );
+            if ($exists) Response::error('Bereits eingelöst.', 409);
+        }
 
         // Max erreicht?
         if ($reward->max_redemptions && $reward->current_redemptions >= $reward->max_redemptions) {
@@ -103,13 +109,22 @@ class GamificationController
         );
 
         // Einlösung speichern
-        $this->db->insert(
+        $redemptionId = (int)$this->db->insert(
             "INSERT INTO gamification_redemptions (webapp_id, user_id, reward_id, points_spent) VALUES (?, ?, ?, ?)",
             [$webapp->id, $user->sub, $rewardId, $reward->points_cost]
         );
 
         // Counter erhöhen
         $this->db->execute("UPDATE gamification_rewards SET current_redemptions = current_redemptions + 1 WHERE id = ?", [$rewardId]);
+
+        // Effekt anwenden (Badge, Frame, Boost, etc.) via Service
+        $effect = ['type' => $reward->reward_type, 'message' => 'Eingelöst.'];
+        try {
+            $svc = new RewardEffectService();
+            $effect = $svc->apply($reward, (int)$user->sub, (int)$webapp->id, $redemptionId);
+        } catch (\Throwable $e) {
+            error_log('[RewardEffect] ' . $e->getMessage());
+        }
 
         // Kurs-Enrollment anlegen (für Drip-Content-Startpunkt)
         if ($reward->reward_type === 'course' && $reward->reward_reference_id) {
@@ -130,8 +145,9 @@ class GamificationController
         Response::success([
             'reward' => $reward->title,
             'points_spent' => $reward->points_cost,
-            'points_remaining' => $remaining
-        ], '🎉 Erfolgreich eingelöst!');
+            'points_remaining' => $remaining,
+            'effect' => $effect,
+        ], $effect['message'] ?? '🎉 Erfolgreich eingelöst!');
     }
 
     // ─── MEMBER: Meine Einlösungen ──────────────────────────
@@ -147,6 +163,53 @@ class GamificationController
             [$user->sub, $webapp->id]
         );
         Response::success(['redemptions' => $rows]);
+    }
+
+    // ─── MEMBER: Aktive Perks (fuer Frontend-Rendering) ─────
+    public function myPerks(array $params): void
+    {
+        [$user, $webapp] = $this->auth();
+        $rows = $this->db->query(
+            "SELECT id, perk_type, perk_value, meta, expires_at, consumed_at, created_at
+             FROM user_perks
+             WHERE user_id = ? AND webapp_id = ?
+               AND consumed_at IS NULL
+               AND (expires_at IS NULL OR expires_at > NOW())
+             ORDER BY created_at DESC",
+            [$user->sub, $webapp->id]
+        );
+        // meta JSON dekodieren
+        foreach ($rows as $r) {
+            if (!empty($r->meta) && is_string($r->meta)) {
+                $r->meta = json_decode($r->meta, true);
+            }
+        }
+        Response::success(['perks' => $rows]);
+    }
+
+    // ─── MEMBER: Perks anderer User (fuer Feed-Rendering) ───
+    public function publicPerks(array $params): void
+    {
+        [$user, $webapp] = $this->auth();
+        $userIds = $params['user_ids'] ?? '';
+        $ids = array_filter(array_map('intval', explode(',', $userIds)));
+        if (empty($ids)) Response::success(['perks' => []]);
+        $placeholders = implode(',', array_fill(0, count($ids), '?'));
+        $rows = $this->db->query(
+            "SELECT user_id, perk_type, perk_value, meta
+             FROM user_perks
+             WHERE webapp_id = ? AND user_id IN ($placeholders)
+               AND perk_type IN ('badge','avatar_frame')
+               AND consumed_at IS NULL
+               AND (expires_at IS NULL OR expires_at > NOW())",
+            array_merge([$webapp->id], $ids)
+        );
+        foreach ($rows as $r) {
+            if (!empty($r->meta) && is_string($r->meta)) {
+                $r->meta = json_decode($r->meta, true);
+            }
+        }
+        Response::success(['perks' => $rows]);
     }
 
     // ─── ADMIN: Rewards CRUD ────────────────────────────────
