@@ -1,6 +1,12 @@
 <?php
 /**
- * glulando — Space Thank-You Route v1.2
+ * glulando — Space Thank-You Route v1.3
+ * v1.3: CTA fuehrt jetzt auf /dashboard?openSpace={id} (WhatsApp-Shell mit
+ *       Auto-Open) statt auf die alte Standalone-Page /spaces/{id}.
+ *       Damit landet der Kunde nach DS24-Kauf direkt im richtigen Layout
+ *       inkl. Sidebar (Channels/Spaces) und Widgets — nicht in einer
+ *       isolierten Space-View ohne Navigation.
+ *       Hook in der Shell: community-wa-open-space-from-url.js
  * v1.2: + Legal-Footer (Impressum, Datenschutz, AGB) — Plattform-Defaults via /legal/{type}.
  *       + Logo onerror-Fallback (kein gebrochenes Bild bei fehlender Datei).
  *       + Logo nur rendern wenn Datei tatsächlich existiert.
@@ -50,7 +56,8 @@ return function ($router) {
         $color    = $space->primary_color ?: '#10B981';
         $name     = htmlspecialchars($space->name, ENT_QUOTES, 'UTF-8');
         $cName    = htmlspecialchars($space->community_name ?: 'Community', ENT_QUOTES, 'UTF-8');
-        $spaceUrl = '/spaces/' . (int)$space->id;
+        // v1.3: WhatsApp-Shell + Auto-Open statt alte Standalone-Page
+        $spaceUrl = '/dashboard?openSpace=' . (int)$space->id;
         $price    = number_format((float)$space->price_eur, 2, ',', '.') . ' €';
         $intvLbl  = $space->price_interval === 'monthly' ? '/Monat'
                   : ($space->price_interval === 'yearly' ? '/Jahr' : ' einmalig');
