@@ -1,5 +1,7 @@
 /**
- * admin-spaces.js \u2014 Community Spaces Verwaltung v2.3
+ * admin-spaces.js \u2014 Community Spaces Verwaltung v2.4
+ * v2.4: SPACE_TYPES Icons als Emojis statt Lucide-Keys (Fix: 'calendar'-Text-Bug)
+ *       + selIcon-Init behaelt Emoji-Werte (kein Reset auf DEFAULT_ICON mehr)
  * v2.3: + Auto-Detect Type aus Name (Events/Termin -> event, Frage/Hilfe -> qa, etc.)
  * v2.2: + space_type Selector mit smarten Defaults pro Typ (Phase 1)
  * v2.1: Lucide-SVG-Icon-Picker (clean, kein Hintergrund) + backward-compat fuer alte Emoji-Spaces
@@ -9,24 +11,24 @@
 const ICON_KEYS = ['chat','users','book','video','calendar','chart','target','heart','comment','robot','zap','globe','dollar','file','list','shield'];
 const ACCESS = {free:'Kostenlos',paid:'Bezahlt (Digistore24)',credits:'Punkte-Eintausch',drip:'Drip-Zugang',invite:'Nur Einladung'};
 const ABADGE = {free:'badge-success',paid:'badge-warning',credits:'badge-info',drip:'badge-neutral',invite:'badge-neutral'};
-// Space-Typen: pro Typ Label + Default-Icon + Default-Quality-Settings
+// v2.4: Default-Icon ist jetzt Emoji (nicht Lucide-Key) damit Render konsistent ist.
+//       User kann \u00FCber Icon-Picker dennoch ein Lucide-Icon w\u00E4hlen.
 const SPACE_TYPES = {
-    feed:         {label:'\ud83d\udcac Feed (Standard-Diskussion)',     icon:'chat',     ai:0, hint:'Klassischer Feed fuer offene Diskussionen.'},
-    announcement: {label:'\ud83d\udce2 Ankuendigungen',                  icon:'zap',      ai:0, hint:'Nur Admin/KI postet, Member lesen mit.'},
-    event:        {label:'\ud83d\udcc5 Events & Termine',                icon:'calendar', ai:0, hint:'Veranstaltungen mit Datum/Uhrzeit + RSVP.'},
-    qa:           {label:'\u2753 Fragen & Antworten',                    icon:'comment',  ai:1, hint:'Fragen bekommen KI-Antworten. KI-Qualitaetspruefung empfohlen.'},
-    poll:         {label:'\ud83d\udcca Umfragen',                        icon:'chart',    ai:0, hint:'Abstimmungen mit Multiple-Choice (Phase 2).'},
-    gallery:      {label:'\ud83d\uddbc\ufe0f Galerie / Bilder',          icon:'video',    ai:0, hint:'Bilder/Video-Grid statt Listen-Feed (Phase 2).'},
-    marketplace:  {label:'\ud83d\udecd\ufe0f Marktplatz / Suche-Biete',  icon:'dollar',   ai:0, hint:'Member bieten oder suchen Leistungen (Phase 2).'},
-    resources:    {label:'\ud83d\udcda Ressourcen & Tipps',              icon:'book',     ai:0, hint:'Kuratierte Link- und PDF-Sammlung.'},
-    course:       {label:'\ud83c\udf93 Kurs (Module/Lektionen)',         icon:'book',     ai:0, hint:'Strukturierter Lerninhalt mit Fortschritt.'},
+    feed:         {label:'\ud83d\udcac Feed (Standard-Diskussion)',     icon:'\ud83d\udcac', ai:0, hint:'Klassischer Feed fuer offene Diskussionen.'},
+    announcement: {label:'\ud83d\udce2 Ankuendigungen',                  icon:'\ud83d\udce2', ai:0, hint:'Nur Admin/KI postet, Member lesen mit.'},
+    event:        {label:'\ud83d\udcc5 Events & Termine',                icon:'\ud83d\udcc5', ai:0, hint:'Veranstaltungen mit Datum/Uhrzeit + RSVP.'},
+    qa:           {label:'\u2753 Fragen & Antworten',                    icon:'\u2753',       ai:1, hint:'Fragen bekommen KI-Antworten. KI-Qualitaetspruefung empfohlen.'},
+    poll:         {label:'\ud83d\udcca Umfragen',                        icon:'\ud83d\udcca', ai:0, hint:'Abstimmungen mit Multiple-Choice (Phase 2).'},
+    gallery:      {label:'\ud83d\uddbc\ufe0f Galerie / Bilder',          icon:'\ud83d\uddbc\ufe0f', ai:0, hint:'Bilder/Video-Grid statt Listen-Feed (Phase 2).'},
+    marketplace:  {label:'\ud83d\udecd\ufe0f Marktplatz / Suche-Biete',  icon:'\ud83d\udecd\ufe0f', ai:0, hint:'Member bieten oder suchen Leistungen (Phase 2).'},
+    resources:    {label:'\ud83d\udcda Ressourcen & Tipps',              icon:'\ud83d\udcda', ai:0, hint:'Kuratierte Link- und PDF-Sammlung.'},
+    course:       {label:'\ud83c\udf93 Kurs (Module/Lektionen)',         icon:'\ud83c\udf93', ai:0, hint:'Strukturierter Lerninhalt mit Fortschritt.'},
 };
 const DEFAULT_COLOR = '#6366F1';
-const DEFAULT_ICON = 'chat';
+const DEFAULT_ICON = '\ud83d\udcac'; // v2.4: Default = chat-Emoji (nicht 'chat'-Lucide-Key)
 const DEFAULT_TYPE = 'feed';
 const IPN_URL = 'https://glulando.de/api/webhooks/digistore';
 
-// v2.3: Auto-Detect basierend auf Name. Reihenfolge wichtig (spezifisch -> generisch).
 const TYPE_KEYWORDS = [
     {type:'event',        re:/event|termin|veranstal|webinar|live[-\s]?session|treffen|meet[-\s]?up|kalender/i},
     {type:'qa',           re:/q[-\s&\/]?a|frage|hilfe|support|fa[qg]/i},
@@ -155,6 +157,7 @@ function openModal(space){
             <div class="text-sm text-muted" style="line-height:1.5">&#128279; <strong>Danke-Seite:</strong> URL wird nach dem Erstellen des Spaces angezeigt.</div>
         </div>`;
 
+    // v2.4: Im Picker werden Lucide-Icons als ALTERNATIVE angeboten. Default ist Emoji vom Type.
     const iconBtnsHtml = ICON_KEYS.map(k=>{
         const sel = k===s.icon;
         return `<button type="button" class="sp-icon-btn" data-icon="${k}" title="${k}" style="width:42px;height:42px;border-radius:10px;display:flex;align-items:center;justify-content:center;cursor:pointer;border:1.5px solid ${sel?'var(--primary,#6366F1)':'transparent'};background:${sel?'rgba(99,102,241,.06)':'transparent'};color:${sel?'var(--primary,#6366F1)':'var(--text-muted,#54656f)'};transition:all .15s;padding:0;"><span class="icon" style="width:22px;height:22px;display:inline-flex;align-items:center;justify-content:center">${Icons[k]||''}</span></button>`;
@@ -180,7 +183,7 @@ function openModal(space){
                     <div><label class="btn btn-secondary btn-sm" style="cursor:pointer;">&#x1F4F7; Bild<input type="file" id="sp-img-input" accept="image/*" style="display:none;"></label>${imageUrl?'<button class="btn btn-ghost btn-sm" id="sp-img-remove" style="color:var(--danger);margin-left:4px;">Entf.</button>':''}</div>
                 </div>
             </div>
-            <div class="form-group"><label class="form-label">Icon</label><div class="flex flex-wrap" id="sp-icons" style="gap:6px;">${iconBtnsHtml}</div></div>
+            <div class="form-group"><label class="form-label">Icon <span style="color:var(--text-muted);font-weight:400;font-size:11px">(optional, ersetzt Standard-Emoji)</span></label><div class="flex flex-wrap" id="sp-icons" style="gap:6px;">${iconBtnsHtml}</div></div>
             <div class="form-group"><label class="form-label">Zugangstyp</label><select class="form-input" id="sp-access">${Object.entries(ACCESS).map(([k,v])=>`<option value="${k}" ${k===s.access_type?'selected':''}>${v}</option>`).join('')}</select></div>
             <div id="sp-paid-opts" class="${s.access_type==='paid'?'':'hidden'}">
                 ${webhookGuideHtml}
@@ -217,34 +220,42 @@ function openModal(space){
     </div>`;
     document.body.appendChild(overlay); setTimeout(()=>overlay.classList.add('visible'),10);
 
-    let selIcon = ICON_KEYS.includes(s.icon) ? s.icon : DEFAULT_ICON;
-    let userChangedType = false; // v2.3: Track ob User Type-Selector manuell angefasst hat
+    // v2.4: selIcon kann sowohl Lucide-Key als auch Emoji sein. Default = Type-Emoji.
+    let selIcon = s.icon || SPACE_TYPES[currentType]?.icon || DEFAULT_ICON;
+    let userChangedType = false;
 
     const typeSelect = overlay.querySelector('#sp-type');
     const typeHint = overlay.querySelector('#sp-type-hint');
     const typeAuto = overlay.querySelector('#sp-type-auto');
+
+    function applyTypeIcon(forceUpdate){
+        const t = typeSelect.value;
+        const cfg = SPACE_TYPES[t] || SPACE_TYPES.feed;
+        // v2.4: Bei NEU oder wenn User den Lucide-Picker nicht aktiv genutzt hat: Emoji vom Type setzen
+        const userPickedLucide = ICON_KEYS.includes(selIcon);
+        if(forceUpdate || !isEdit || (!userPickedLucide && !ICON_KEYS.includes(s.icon))){
+            selIcon = cfg.icon;
+            // Picker-Buttons clearen (Emoji ist nicht in ICON_KEYS, also kein Button hervorheben)
+            overlay.querySelectorAll('.sp-icon-btn').forEach(b=>{
+                b.style.borderColor='transparent';
+                b.style.background='transparent';
+                b.style.color='var(--text-muted,#54656f)';
+            });
+        }
+    }
+
     typeSelect.onchange = () => {
         userChangedType = true;
         if(typeAuto) typeAuto.style.display = 'none';
-        const t = typeSelect.value;
-        const cfg = SPACE_TYPES[t] || SPACE_TYPES.feed;
+        const cfg = SPACE_TYPES[typeSelect.value] || SPACE_TYPES.feed;
         typeHint.textContent = cfg.hint;
-        if(!isEdit || selIcon===DEFAULT_ICON){
-            selIcon = cfg.icon;
-            overlay.querySelectorAll('.sp-icon-btn').forEach(b=>{
-                const isSel = b.dataset.icon===selIcon;
-                b.style.borderColor = isSel?'var(--primary,#6366F1)':'transparent';
-                b.style.background = isSel?'rgba(99,102,241,.06)':'transparent';
-                b.style.color = isSel?'var(--primary,#6366F1)':'var(--text-muted,#54656f)';
-            });
-        }
+        applyTypeIcon(true);
         if(!isEdit){
             const qai = overlay.querySelector('#sp-qai');
             if(qai) qai.checked = !!cfg.ai;
         }
     };
 
-    // v2.3: Auto-Detect aus Name. Nur wenn User Type-Selector nicht manuell geaendert hat.
     const nameInput = overlay.querySelector('#sp-name');
     if(nameInput) nameInput.addEventListener('input', () => {
         if(userChangedType) return;
@@ -255,21 +266,12 @@ function openModal(space){
         const cfg = SPACE_TYPES[detected];
         typeHint.textContent = cfg.hint;
         if(typeAuto) typeAuto.style.display = 'inline';
-        if(!isEdit || selIcon===DEFAULT_ICON){
-            selIcon = cfg.icon;
-            overlay.querySelectorAll('.sp-icon-btn').forEach(b=>{
-                const isSel = b.dataset.icon===selIcon;
-                b.style.borderColor = isSel?'var(--primary,#6366F1)':'transparent';
-                b.style.background = isSel?'rgba(99,102,241,.06)':'transparent';
-                b.style.color = isSel?'var(--primary,#6366F1)':'var(--text-muted,#54656f)';
-            });
-        }
+        applyTypeIcon(true);
         if(!isEdit){
             const qai = overlay.querySelector('#sp-qai');
             if(qai) qai.checked = !!cfg.ai;
         }
     });
-    // Initial: bei NEU mit vorhandenem Namen direkt detecten
     if(!isEdit && nameInput && nameInput.value) nameInput.dispatchEvent(new Event('input'));
 
     overlay.querySelector('#sp-img-input')?.addEventListener('change', async e => {
@@ -301,7 +303,7 @@ function openModal(space){
         b.style.borderColor='var(--primary,#6366F1)';
         b.style.background='rgba(99,102,241,.06)';
         b.style.color='var(--primary,#6366F1)';
-        selIcon=b.dataset.icon;
+        selIcon=b.dataset.icon; // v2.4: Lucide-Key wird gewaehlt -> ueberschreibt Type-Emoji
     });
     const access=overlay.querySelector('#sp-access');
     access.onchange=()=>{
