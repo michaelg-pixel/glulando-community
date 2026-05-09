@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Community Spaces Controller v3.5
+ * glulando.de — Community Spaces Controller v3.6
+ * v3.6: memberFeed liefert event-Metadaten (Datum/Ort/RSVP-Counts/my_rsvp) an Frontend
  * v3.5: + space_type Feld (feed/announcement/event/qa/poll/gallery/marketplace/resources/course)
  * v3.4: Bugfix — DS24-Validation in adminUpdate nur wenn pricing-relevante Felder im Body
  * v3.3: + digistore_product_id (Pflicht bei access_type=paid)
@@ -208,16 +209,54 @@ class SpacesController
             $rows = $this->db->query("SELECT post_id, reaction_type, COUNT(*) as cnt FROM likes WHERE post_id IN ({$ph}) GROUP BY post_id, reaction_type", $postIds);
             foreach ($rows as $r) $reactionCounts[$r->post_id][$r->reaction_type] = (int)$r->cnt;
         }
-        $formattedPosts = array_map(function($p) use ($user, $myReactions, $reactionCounts, $isAdmin) {
+        // v3.6: RSVP-Daten fuer Event-Posts holen
+        $rsvpData = $this->fetchRsvpData($postIds, (int)$user->sub);
+        $formattedPosts = array_map(function($p) use ($user, $myReactions, $reactionCounts, $isAdmin, $rsvpData) {
             $authorName = $p->display_name_override ?: ($p->first_name ? trim($p->first_name.' '.$p->last_name) : $p->name);
             $authorAvatar = $p->avatar_url_override ?: $p->avatar_url;
             $item = ['id'=>$p->id,'user_id'=>$p->user_id,'content'=>$p->content,'image_url'=>$p->image_url,'media_url'=>$p->media_url,'media_type'=>$p->media_type,'likes_count'=>(int)$p->likes_count,'comments_count'=>(int)$p->comments_count,'is_pinned'=>(bool)$p->is_pinned,'created_at'=>$p->created_at,'is_mine'=>(int)$p->user_id===(int)$user->sub,'liked_by_me'=>isset($myReactions[$p->id]),'my_reaction'=>$myReactions[$p->id]??null,'reaction_counts'=>$reactionCounts[$p->id]??[],'author'=>['name'=>$authorName,'avatar'=>$authorAvatar,'role'=>$p->author_role,'id'=>$p->user_id]];
             if ($isAdmin) { $item['moderation_status'] = $p->moderation_status; $item['quality_score'] = $p->quality_score; }
+            // v3.6: Event-Metadaten aufloesen, damit Frontend (GLEventUI.enrichCards) den Termin-Banner + RSVP-Buttons rendern kann
+            $event = $this->resolveEvent($p->metadata ?? null);
+            if ($event) {
+                $event['rsvp_counts'] = $rsvpData['counts'][$p->id] ?? [];
+                $event['my_rsvp']     = $rsvpData['mine'][$p->id] ?? null;
+                $item['event'] = $event;
+            }
             return $item;
         }, $posts);
         $members = $this->db->query("SELECT u.id, u.name, u.first_name, u.last_name, u.avatar_url FROM community_space_members sm JOIN users u ON u.id = sm.user_id WHERE sm.space_id = ? AND sm.payment_status = 'active' ORDER BY sm.joined_at DESC LIMIT 8", [$id]);
         $mc = $this->db->queryOne("SELECT COUNT(*) as cnt FROM community_space_members WHERE space_id = ? AND payment_status = 'active'", [$id]);
         Response::success(['posts'=>$formattedPosts,'space'=>$space,'members'=>$members,'member_count'=>(int)($mc->cnt??0),'current_user_id'=>(int)$user->sub,'is_admin'=>$isAdmin]);
+    }
+
+    /** v3.6: Event-Metadaten aus Post-JSON parsen (parallel zu PostController::resolveEvent) */
+    private function resolveEvent($metadataRaw): ?array
+    {
+        if (!$metadataRaw) return null;
+        $m = is_array($metadataRaw) ? $metadataRaw : json_decode($metadataRaw, true);
+        if (!is_array($m) || empty($m['event']) || empty($m['event']['starts_at'])) return null;
+        $e = $m['event'];
+        return [
+            'starts_at'     => (string)$e['starts_at'],
+            'duration_min'  => isset($e['duration_min']) ? (int)$e['duration_min'] : null,
+            'location'      => isset($e['location']) ? (string)$e['location'] : null,
+            'location_type' => in_array($e['location_type'] ?? '', ['online','offline','hybrid']) ? $e['location_type'] : 'online',
+            'rsvp_enabled'  => !empty($e['rsvp_enabled']),
+        ];
+    }
+
+    /** v3.6: RSVP-Counts und mein Status fuer Posts (parallel zu PostController::fetchRsvpData) */
+    private function fetchRsvpData(array $postIds, int $userId): array
+    {
+        if (empty($postIds)) return ['counts' => [], 'mine' => []];
+        $ph = implode(',', array_fill(0, count($postIds), '?'));
+        $counts = []; $mine = [];
+        $rows = $this->db->query("SELECT post_id, status, COUNT(*) as cnt FROM post_rsvps WHERE post_id IN ({$ph}) GROUP BY post_id, status", $postIds);
+        foreach ($rows as $r) { $counts[$r->post_id][$r->status] = (int)$r->cnt; }
+        $rows = $this->db->query("SELECT post_id, status FROM post_rsvps WHERE user_id = ? AND post_id IN ({$ph})", array_merge([$userId], $postIds));
+        foreach ($rows as $r) { $mine[$r->post_id] = $r->status; }
+        return ['counts' => $counts, 'mine' => $mine];
     }
 
     public function qualityPreCheck(array $params): void
