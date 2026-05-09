@@ -1,19 +1,30 @@
 <?php
 /**
- * glulando — Space Thank-You Route v1.0
- * Public HTML-Seite für DS24 Thank-You-URL nach Space-Kauf.
- * Rendert "Abbuchung durch Digistore24" + Direkt-Link zum Space + Branding.
+ * glulando — Space Thank-You Route v1.1
+ * v1.1: FIX Router v2.3 uebergibt IMMER ein $params-Array.
+ *       Vorher: function ($slug) → $slug war das Array, Query lieferte 404.
+ *       Jetzt:  function (array $params) → $slug = $params['slug'].
+ * v1.0: Public HTML-Seite für DS24 Thank-You-URL nach Space-Kauf.
  *
  * URL: https://{subdomain}.glulando.de/danke/space/{slug}
  */
 return function ($router) {
 
-    $router->get('/danke/space/{slug}', function ($slug) {
+    $router->get('/danke/space/{slug}', function (array $params) {
+        $slug = (string)($params['slug'] ?? '');
         $webappId = $GLOBALS['webapp_id'] ?? null;
+
         if (!$webappId) {
             http_response_code(404);
             header('Content-Type: text/html; charset=utf-8');
             echo '<!doctype html><meta charset="utf-8"><title>404</title><body style="font-family:system-ui;text-align:center;padding:60px">Community nicht gefunden.</body>';
+            return;
+        }
+
+        if ($slug === '') {
+            http_response_code(404);
+            header('Content-Type: text/html; charset=utf-8');
+            echo '<!doctype html><meta charset="utf-8"><title>404</title><body style="font-family:system-ui;text-align:center;padding:60px">Space nicht angegeben.</body>';
             return;
         }
 
