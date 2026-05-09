@@ -1,17 +1,28 @@
 /**
- * admin-spaces.js — Community Spaces Verwaltung v2.0
+ * admin-spaces.js — Community Spaces Verwaltung v2.1
+ * v2.1: Lucide-SVG-Icon-Picker (clean, kein Hintergrund) + backward-compat fuer alte Emoji-Spaces
  * v2.0: DS24 Webhook-Guide + Icon-Buttons im csi-rail-btn-Style
- * v1.9: UI-Label "Credits" → "Punkte-Einlösung"
  */
 (function(){
-const ICONS = ['&#x1F4AC;','&#x1F525;','&#x2B50;','&#x1F3AF;','&#x1F48E;','&#x1F3C6;','&#x1F4DA;','&#x1F393;','&#x1F4A1;','&#x1F680;','&#x1F3A8;','&#x1F4AA;','&#x1F9E0;','&#x2764;&#xFE0F;','&#x1F451;','&#x1F31F;'];
+// Curated Lucide-SVG Keys (aus app.js Icons) — passend als Space-Topics
+const ICON_KEYS = ['chat','users','book','video','calendar','chart','target','heart','comment','robot','zap','globe','dollar','file','list','shield'];
 const ACCESS = {free:'Kostenlos',paid:'Bezahlt (Digistore24)',credits:'Punkte-Eintausch',drip:'Drip-Zugang',invite:'Nur Einladung'};
 const ABADGE = {free:'badge-success',paid:'badge-warning',credits:'badge-info',drip:'badge-neutral',invite:'badge-neutral'};
-const GRAYSCALE = 'filter:grayscale(1);opacity:.85;';
 const DEFAULT_COLOR = '#6366F1';
+const DEFAULT_ICON = 'chat';
 const IPN_URL = 'https://glulando.de/api/webhooks/digistore';
 
 function thanksUrlFor(slug){ return 'https://' + location.host + '/danke/space/' + slug; }
+
+// Renders icon: SVG via Icons[key] or fallback to emoji/HTML-entity for legacy spaces
+function spIconHtml(val, sizePx){
+    sizePx = sizePx || 18;
+    if(!val) val = DEFAULT_ICON;
+    if(typeof Icons!=='undefined' && Icons[val]){
+        return '<span class="icon" style="width:'+sizePx+'px;height:'+sizePx+'px;display:inline-flex;align-items:center;justify-content:center;color:var(--text-muted,#54656f)">'+Icons[val]+'</span>';
+    }
+    return '<span style="font-size:'+sizePx+'px;line-height:1">'+val+'</span>';
+}
 
 window.PageAdminSpaces = async function(_,el){
     Layout.setTitle('Community Spaces');
@@ -33,7 +44,7 @@ async function loadList(){
         const safeName = H.esc(s.name);
         const thumb = s.image_url
             ? `<img src="${H.esc(s.image_url)}" alt="" title="${safeName}" style="width:48px;height:48px;border-radius:12px;object-fit:cover;flex-shrink:0;">`
-            : `<div title="${safeName}" style="width:48px;height:48px;border-radius:14px;background:var(--bg-hover,rgba(0,0,0,.04));border:1px solid var(--border,rgba(0,0,0,.08));display:flex;align-items:center;justify-content:center;font-size:22px;flex-shrink:0;color:var(--text-muted,#54656f);${GRAYSCALE}">${H.esc(s.icon)}</div>`;
+            : `<div title="${safeName}" style="width:48px;height:48px;border-radius:14px;display:flex;align-items:center;justify-content:center;flex-shrink:0;">${spIconHtml(s.icon,22)}</div>`;
         const isPremium = s.access_type!=='free';
         const pending = parseInt(s.pending_count||0);
         return `<div class="card mb-3 space-card" data-id="${s.id}" title="${safeName}"${isPremium?' style="border:1.5px solid #F59E0B40"':''}>
@@ -69,12 +80,11 @@ async function loadList(){
 
 function openModal(space){
     const isEdit = !!space;
-    const s = space || {name:'',description:'',teaser_text:'',teaser_benefits:null,icon:'&#x1F4AC;',color:DEFAULT_COLOR,image_url:null,access_type:'free',price_eur:0,price_interval:'monthly',digistore_product_id:'',credit_cost:0,credit_interval:'once',drip_days:0,sort_order:0,quality_min_chars:0,quality_ai_check:0,quality_admin_approval:0,slug:''};
+    const s = space || {name:'',description:'',teaser_text:'',teaser_benefits:null,icon:DEFAULT_ICON,color:DEFAULT_COLOR,image_url:null,access_type:'free',price_eur:0,price_interval:'monthly',digistore_product_id:'',credit_cost:0,credit_interval:'once',drip_days:0,sort_order:0,quality_min_chars:0,quality_ai_check:0,quality_admin_approval:0,slug:''};
     const benefits = (()=>{try{const b=typeof s.teaser_benefits==='string'?JSON.parse(s.teaser_benefits):s.teaser_benefits;return Array.isArray(b)?b.join('\n'):'';}catch{return '';}})();
     let imageUrl = s.image_url || null;
     const isPaid = s.access_type!=='free';
 
-    // DS24-Webhook-Guide
     const webhookGuideHtml = `<div style="background:rgba(59,130,246,.06);border:1px solid rgba(59,130,246,.2);border-radius:10px;padding:12px;margin-bottom:10px;">
         <div style="font-size:12px;font-weight:700;margin-bottom:8px;">&#128279; Digistore24-Produkt einrichten</div>
         <ol style="font-size:12px;color:var(--text-muted);margin:0 0 8px;padding-left:16px;line-height:1.9;">
@@ -102,11 +112,10 @@ function openModal(space){
             <div class="text-sm text-muted" style="line-height:1.5">&#128279; <strong>Danke-Seite:</strong> URL wird nach dem Erstellen des Spaces angezeigt.</div>
         </div>`;
 
-    // Icon-Buttons im csi-rail-btn-Style (passend zur Sidebar)
-    const iconBtnsHtml = ICONS.map(i=>{
-        const raw=decodeHTMLEntities(i);
-        const sel=raw===s.icon;
-        return `<button type="button" class="sp-icon-btn" data-icon="${raw}" style="width:40px;height:40px;border-radius:12px;display:flex;align-items:center;justify-content:center;font-size:18px;cursor:pointer;border:1px solid ${sel?'var(--primary,#6366F1)':'var(--border,rgba(0,0,0,.08))'};background:${sel?'rgba(99,102,241,.08)':'var(--bg-hover,rgba(0,0,0,.04))'};${GRAYSCALE}transition:all .15s;line-height:1;">${i}</button>`;
+    // Icon-Picker: clean SVG-Buttons, kein Hintergrund
+    const iconBtnsHtml = ICON_KEYS.map(k=>{
+        const sel = k===s.icon;
+        return `<button type="button" class="sp-icon-btn" data-icon="${k}" title="${k}" style="width:42px;height:42px;border-radius:10px;display:flex;align-items:center;justify-content:center;cursor:pointer;border:1.5px solid ${sel?'var(--primary,#6366F1)':'transparent'};background:${sel?'rgba(99,102,241,.06)':'transparent'};color:${sel?'var(--primary,#6366F1)':'var(--text-muted,#54656f)'};transition:all .15s;padding:0;"><span class="icon" style="width:22px;height:22px;display:inline-flex;align-items:center;justify-content:center">${Icons[k]||''}</span></button>`;
     }).join('');
 
     const overlay = document.createElement('div');
@@ -122,7 +131,7 @@ function openModal(space){
                     <div><label class="btn btn-secondary btn-sm" style="cursor:pointer;">&#x1F4F7; Bild<input type="file" id="sp-img-input" accept="image/*" style="display:none;"></label>${imageUrl?'<button class="btn btn-ghost btn-sm" id="sp-img-remove" style="color:var(--danger);margin-left:4px;">Entf.</button>':''}</div>
                 </div>
             </div>
-            <div class="form-group"><label class="form-label">Icon</label><div class="flex gap-2 flex-wrap" id="sp-icons" style="gap:8px;">${iconBtnsHtml}</div></div>
+            <div class="form-group"><label class="form-label">Icon</label><div class="flex flex-wrap" id="sp-icons" style="gap:6px;">${iconBtnsHtml}</div></div>
             <div class="form-group"><label class="form-label">Zugangstyp</label><select class="form-input" id="sp-access">${Object.entries(ACCESS).map(([k,v])=>`<option value="${k}" ${k===s.access_type?'selected':''}>${v}</option>`).join('')}</select></div>
             <div id="sp-paid-opts" class="${s.access_type==='paid'?'':'hidden'}">
                 ${webhookGuideHtml}
@@ -179,11 +188,16 @@ function openModal(space){
         catch { inp.select(); document.execCommand('copy'); Toast.success('URL kopiert!'); }
     };
 
-    let selIcon = s.icon;
+    let selIcon = ICON_KEYS.includes(s.icon) ? s.icon : DEFAULT_ICON;
     overlay.querySelectorAll('.sp-icon-btn').forEach(b=>b.onclick=()=>{
-        overlay.querySelectorAll('.sp-icon-btn').forEach(x=>{x.style.borderColor='var(--border,rgba(0,0,0,.08))';x.style.background='var(--bg-hover,rgba(0,0,0,.04))';});
+        overlay.querySelectorAll('.sp-icon-btn').forEach(x=>{
+            x.style.borderColor='transparent';
+            x.style.background='transparent';
+            x.style.color='var(--text-muted,#54656f)';
+        });
         b.style.borderColor='var(--primary,#6366F1)';
-        b.style.background='rgba(99,102,241,.08)';
+        b.style.background='rgba(99,102,241,.06)';
+        b.style.color='var(--primary,#6366F1)';
         selIcon=b.dataset.icon;
     });
     const access=overlay.querySelector('#sp-access');
@@ -226,6 +240,5 @@ function openModal(space){
     function close(){overlay.classList.remove('visible');setTimeout(()=>overlay.remove(),300);}
 }
 
-function decodeHTMLEntities(str){const el=document.createElement('span');el.innerHTML=str;return el.textContent;}
 Router.add('/admin/spaces',window.PageAdminSpaces,{auth:true,admin:true});
 })();
