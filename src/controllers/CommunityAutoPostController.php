@@ -1,24 +1,22 @@
 <?php
 /**
- * glulando.de — Community AutoPost Controller v7.7 (LITE Phase 3.5)
- * v7.7 (2026-05-09): + AiComplianceTextRules am Ende des System-Prompts.
+ * glulando.de — Community AutoPost Controller v7.8 (LITE Phase 3.5)
+ * v7.8 (2026-05-09): saveConfig() prueft AiSellingComplianceGuard bevor
+ *       autopost_allow_affiliate oder autopost_use_products/courses auf 1
+ *       gesetzt werden koennen. Ohne Compliance-Opt-in (Disclaimer auf
+ *       /admin/legal) werden diese Felder ignoriert und auf 0 erzwungen.
+ *       Schliesst die Luecke: Admin konnte Affiliate-AutoPost aktivieren
+ *       ohne den dokumentierten Disclaimer-Prozess zu durchlaufen.
+ * v7.7: + AiComplianceTextRules am Ende des System-Prompts.
  *       EU KI-VO Art. 50 + UWG: KI-Identitaetsklarstellung,
  *       Werbekennzeichnung Affiliate-Links, vorsichtige Preisaussagen.
- * v7.6 (2026-05-04): + AiErrorHelper-Integration. preview/testNow/generate
- *       liefern 503 mit error_code=AI_KEY_MISSING wenn der Tenant keinen
- *       AI-Key hat (statt generischer 500). Frontend zeigt Toast mit
- *       Link auf /admin/integrations.
+ * v7.6: + AiErrorHelper-Integration.
  * v7.5: Featured-Produkt-Boost im Affiliate-Block.
- *       1) SQL-Fix: Aktionsprodukte (valid_until > NOW) UND Featured-Produkte
- *          (featured_until > NOW) landen IMMER in den Top-5 — kein Zufall mehr.
- *       2) Featured-Marker im Prompt: bei Featured-Produkten bekommt die KI
- *          einen starken Push-Hinweis. Bei "halbwegs passendem" Thema empfehlen.
- *       3) Reihenfolge: featured > aktion > priority > random.
  * v7.4: + Affiliate-Button statt Roh-Link.
- * v7.3: + Affiliate-Empfehlungen aus product_catalog (category='affiliate').
- * v7.2: + FORMAT-Regeln im Prompt: Hook + Absaetze + Frage am Ende
- * v7.1: + Polls + Challenges
- * v7.0: cronAutoPost() + Kurs/Produkt-Integration mit Links
+ * v7.3: + Affiliate-Empfehlungen aus product_catalog.
+ * v7.2: + FORMAT-Regeln im Prompt.
+ * v7.1: + Polls + Challenges.
+ * v7.0: cronAutoPost() + Kurs/Produkt-Integration.
  */
 
 namespace Glulando\Controllers;
@@ -26,6 +24,7 @@ namespace Glulando\Controllers;
 use Glulando\Core\Database;
 use Glulando\Core\Response;
 use Glulando\Services\AiComplianceTextRules;
+use Glulando\Services\AiSellingComplianceGuard;
 use Glulando\Services\AiService;
 use Glulando\Services\AiErrorHelper;
 use Glulando\Services\ChallengeEvaluatorService;
@@ -33,7 +32,6 @@ use Glulando\Services\ChallengeEvaluatorService;
 class CommunityAutoPostController
 {
     private Database $db;
-    /** v7.6: Sentinel - wird in generatePostContent() gesetzt wenn AI-Key fehlt */
     private bool $lastErrorWasMissingKey = false;
 
     private static array $CAMPAIGNS = [
@@ -46,9 +44,14 @@ class CommunityAutoPostController
         'onboarding'    => 'WILLKOMMENS-KAMPAGNE: Neue Mitglieder abholen und integrieren.',
     ];
 
-    public function __construct() { $this->db = Database::getInstance(); }
+    /** Felder die ein Compliance-Opt-in erfordern wenn auf 1 gesetzt */
+    private const COMPLIANCE_GATED_FIELDS = [
+        'autopost_allow_affiliate',
+        'autopost_use_products',
+        'autopost_use_courses',
+    ];
 
-    /* ═══ API Endpoints ═══ */
+    public function __construct() { $this->db = Database::getInstance(); }
 
     public function getConfig(array $params = []): void
     {
@@ -82,13 +85,34 @@ class CommunityAutoPostController
             'autopost_challenge_budget_weekly' => 20, 'autopost_challenge_max_participants' => 10,
         ];
         $data['campaigns'] = array_keys(self::$CAMPAIGNS);
+        // v7.8: Compliance-Status mitliefern damit Frontend Toggle sperren kann
+        $data['compliance_opt_in'] = AiSellingComplianceGuard::canEnrichWithAffiliate($wid);
         Response::success(['config' => $data]);
     }
 
+    /**
+     * v7.8: Compliance-Gate in saveConfig().
+     * Wenn autopost_allow_affiliate / autopost_use_products / autopost_use_courses
+     * auf 1 gesetzt werden sollen, MUSS der Tenant den Compliance-Disclaimer
+     * auf /admin/legal bestaetigt haben.
+     * Ohne Opt-in: Wert wird auf 0 erzwungen, kein Fehler — Admin bemerkt es
+     * wenn er die Config wieder laedt (compliance_opt_in = false).
+     */
     public function saveConfig(array $params = []): void
     {
         $wid = $this->webappId();
         $input = json_decode(file_get_contents('php://input'), true) ?: [];
+
+        // v7.8: Compliance-Check fuer Verkaufs-Felder
+        $hasComplianceOptIn = AiSellingComplianceGuard::canEnrichWithAffiliate($wid);
+        foreach (self::COMPLIANCE_GATED_FIELDS as $field) {
+            if (isset($input[$field]) && (int)$input[$field] === 1 && !$hasComplianceOptIn) {
+                // Erzwinge 0 statt Fehler — sanftere UX, Hinweis kommt via compliance_opt_in
+                $input[$field] = 0;
+                error_log("[AutoPost] Compliance-Gate: webapp={$wid} tried to enable {$field} without opt-in — forced to 0");
+            }
+        }
+
         $fields = [
             'autopost_enabled' => 'int', 'autopost_mode' => 'string',
             'autopost_frequency' => 'int', 'autopost_days' => 'string',
@@ -181,8 +205,6 @@ class CommunityAutoPostController
         Response::success(['posts' => $posts, 'count' => count($posts)], count($posts) . ' Posts geplant.');
     }
 
-    /* ═══ CRON: Automatisches Posten ═══ */
-
     public static function cronAutoPost(): int
     {
         $db = Database::getInstance();
@@ -216,8 +238,6 @@ class CommunityAutoPostController
         return $count;
     }
 
-    /* ═══ Post-Generierung ═══ */
-
     private function generatePostContent(int $wid, ?object $cfg, string $topic = ''): ?array
     {
         $campaign = $cfg?->autopost_campaign_type ?? 'mixed';
@@ -230,12 +250,13 @@ class CommunityAutoPostController
         );
         $coachName = trim(($adminRow->first_name ?? '') ?: ($adminRow->name ?? 'Coach'));
 
-        $useCourses     = (int)($cfg?->autopost_use_courses ?? 0);
-        $useProducts    = (int)($cfg?->autopost_use_products ?? 0);
-        $allowAffiliate = (int)($cfg?->autopost_allow_affiliate ?? 0);
+        // v7.8: Compliance-Guard auch beim Generieren (Cron-Schutz)
+        $useCourses     = (int)($cfg?->autopost_use_courses ?? 0) && AiSellingComplianceGuard::canReferenceOwnProducts($wid) ? 1 : 0;
+        $useProducts    = (int)($cfg?->autopost_use_products ?? 0) && AiSellingComplianceGuard::canReferenceOwnProducts($wid) ? 1 : 0;
+        $allowAffiliate = (int)($cfg?->autopost_allow_affiliate ?? 0) && AiSellingComplianceGuard::canEnrichWithAffiliate($wid) ? 1 : 0;
         $allowPolls     = (int)($cfg?->autopost_allow_polls ?? 0);
         $allowChall     = (int)($cfg?->autopost_allow_challenges ?? 0);
-        $courseBlock    = ($useCourses || $useProducts) ? $this->buildCourseBlock($wid, $useCourses, $useProducts) : '';
+        $courseBlock    = ($useCourses || $useProducts) ? $this->buildCourseBlock($wid, (bool)$useCourses, (bool)$useProducts) : '';
         $affiliateBlock = $allowAffiliate ? $this->buildAffiliateBlock($wid) : '';
 
         $sys  = "Du bist {$coachName}, Coach dieser Community. Schreibe einen authentischen Community-Post auf Deutsch.";
@@ -258,10 +279,9 @@ class CommunityAutoPostController
         }
         if ($affiliateBlock) {
             $sys .= "\n\nAFFILIATE-EMPFEHLUNG: Wenn ein Affiliate-Produkt zum Post-Thema passt, erwaehne es natuerlich. Sei ehrlich — nicht jeder Post braucht eine Empfehlung. Bei Aktionen (\xF0\x9F\x94\xA5) leicht bevorzugen, bei Featured-Produkten (\xE2\xAD\x90) STARK bevorzugen.";
-            $sys .= "\nWICHTIG: Schreibe KEINEN Link in den Text! Der Klick-Button mit Link erscheint AUTOMATISCH unter dem Post. Erwaehne das Produkt nur namentlich (z.B. \"FunnelCockpit\" oder \"das Tool von Klick-Tipp\").";
+            $sys .= "\nWICHTIG: Schreibe KEINEN Link in den Text! Der Klick-Button mit Link erscheint AUTOMATISCH unter dem Post. Erwaehne das Produkt nur namentlich.";
             $sys .= "\nAm ENDE schreiben: AFFILIATE_ID:123|BUTTON:KurzLabel";
-            $sys .= "\nLabel max. 22 Zeichen, klar und konkret. Beispiele: \"FunnelCockpit ansehen\", \"Mehr erfahren\", \"Jetzt testen\", \"Zum Angebot\".";
-            $sys .= "\nWenn keine Empfehlung passt: AFFILIATE_ID:0|BUTTON:0";
+            $sys .= "\nLabel max. 22 Zeichen. Wenn keine Empfehlung passt: AFFILIATE_ID:0|BUTTON:0";
         }
         if ($allowPolls) {
             $sys .= "\n\nUMFRAGEN ERLAUBT: Du darfst gelegentlich (max. 1 von 4 Posts) eine Umfrage einbauen. Format am ENDE des Posts:\nPOLL:Frage hier?|Option 1|Option 2|Option 3";
@@ -270,11 +290,10 @@ class CommunityAutoPostController
         if ($allowChall) {
             $cw = (int)($cfg?->autopost_challenge_credits ?? 5);
             $sys .= "\n\nCHALLENGES ERLAUBT: Du darfst gelegentlich (max. 1 von 5 Posts) eine Mini-Challenge erstellen.";
-            $sys .= "\nFordere zur Teilnahme im Kommentarbereich auf (z.B. 'Schreibt eure beste X in die Kommentare'). Sieger erhalten {$cw} Punkte fuer Kurse, Deadline 5 Tage. Erwaehne die Punkte natuerlich im Text.";
+            $sys .= "\nFordere zur Teilnahme im Kommentarbereich auf. Sieger erhalten {$cw} Punkte, Deadline 5 Tage.";
             $sys .= "\nAm ENDE schreiben: CHALLENGE:1 (oder CHALLENGE:0 wenn keine)";
         }
 
-        // v7.7: EU KI-VO Art. 50 + UWG - Pflicht-Regeln am Ende
         try { $sys .= AiComplianceTextRules::block('auto_post', $coachName, true); } catch (\Throwable $e) {}
 
         try {
@@ -291,7 +310,6 @@ class CommunityAutoPostController
                 $courseId = (int)$m[1] ?: null;
                 $text = trim(preg_replace('/\n?KURS_ID:\d+/i', '', $text));
             }
-            // v7.4: AFFILIATE_ID:123|BUTTON:Label  (BUTTON-Teil optional, fallback auf Produktname)
             if (preg_match('/AFFILIATE_ID:(\d+)(?:\s*\|\s*BUTTON:\s*([^\r\n|]+))?/i', $text, $m)) {
                 $affiliateId = (int)$m[1] ?: null;
                 if (!empty($m[2])) {
@@ -324,10 +342,7 @@ class CommunityAutoPostController
             ];
         } catch (\Throwable $e) {
             error_log("[AutoPost] AI Error wid={$wid}: " . $e->getMessage());
-            // v7.6: Sentinel setzen damit Caller 503 mit error_code zurueckgeben kann
-            if (AiErrorHelper::isMissingKey($e)) {
-                $this->lastErrorWasMissingKey = true;
-            }
+            if (AiErrorHelper::isMissingKey($e)) $this->lastErrorWasMissingKey = true;
             return null;
         }
     }
@@ -353,8 +368,7 @@ class CommunityAutoPostController
                     $url = $r->purchase_url ?: "{$base}/courses/{$r->id}";
                     $price = (float)($r->price_eur ?: $r->price ?: 0);
                     $ps = $price > 0 ? number_format($price, 0, ',', '.') . ' EUR' : 'kostenlos';
-                    $desc = mb_substr($r->description ?? '', 0, 100);
-                    $lines[] = "- [ID:{$r->id}] \"{$r->title}\" ({$ps}) — {$desc}";
+                    $lines[] = "- [ID:{$r->id}] \"{$r->title}\" ({$ps}) — " . mb_substr($r->description ?? '', 0, 100);
                     $lines[] = "  Link: {$url}";
                     if ($r->ai_pitch_hint) $lines[] = "  Pitch-Tipp: " . mb_substr($r->ai_pitch_hint, 0, 120);
                 }
@@ -377,12 +391,6 @@ class CommunityAutoPostController
         return empty($lines) ? '' : implode("\n", $lines);
     }
 
-    /**
-     * v7.5: Liefert Top-5 aktive Affiliate-Produkte als KI-Prompt-Block.
-     * SQL-Boost: featured_until > NOW UND valid_until > NOW landen IMMER
-     * in den Top-5 — kein Zufall mehr.
-     * Featured-Produkte bekommen einen starken Push-Hinweis im Prompt.
-     */
     private function buildAffiliateBlock(int $wid): string
     {
         $rows = $this->db->query(
@@ -404,30 +412,15 @@ class CommunityAutoPostController
             $price = (float)($r->price_eur ?? 0);
             $ps = $price > 0 ? ' (' . number_format($price, 0, ',', '.') . ' EUR)' : '';
             $line  = "- [ID:{$r->id}] \"{$r->name}\"{$ps}";
-            if (!empty($r->ai_pitch_hint)) {
-                $line .= "\n  Wann empfehlen: " . mb_substr($r->ai_pitch_hint, 0, 200);
-            }
-            // v7.5: Featured-Boost (stark) — Admin hat dieses Produkt explizit gepusht
-            if (!empty($r->featured_until)) {
-                $endTs = strtotime($r->featured_until);
-                if ($endTs && $endTs > $now) {
-                    $line .= "\n  \xE2\xAD\x90 DIESE WOCHE GEPUSHT vom Coach — bei nur halbwegs passendem Thema STARK BEVORZUGEN!";
-                }
-            }
-            // Aktion-Boost (leicht) — Live-Countdown wird automatisch gerendert
-            if (!empty($r->valid_until)) {
-                $endTs = strtotime($r->valid_until);
-                if ($endTs && $endTs > $now) {
-                    $until = date('d.m.Y H:i', $endTs);
-                    $line .= "\n  \xF0\x9F\x94\xA5 AKTION endet {$until} — bei passendem Thema bevorzugen. Live-Countdown wird automatisch eingeblendet.";
-                }
-            }
+            if (!empty($r->ai_pitch_hint)) $line .= "\n  Wann empfehlen: " . mb_substr($r->ai_pitch_hint, 0, 200);
+            if (!empty($r->featured_until) && ($ts = strtotime($r->featured_until)) && $ts > $now)
+                $line .= "\n  \xE2\xAD\x90 DIESE WOCHE GEPUSHT — bei halbwegs passendem Thema STARK BEVORZUGEN!";
+            if (!empty($r->valid_until) && ($ts = strtotime($r->valid_until)) && $ts > $now)
+                $line .= "\n  \xF0\x9F\x94\xA5 AKTION endet " . date('d.m.Y H:i', $ts) . " — bei passendem Thema bevorzugen.";
             $lines[] = $line;
         }
         return implode("\n", $lines);
     }
-
-    /* ═══ Helper ═══ */
 
     private function insertPost(int $wid, int $userId, array $result): int
     {
@@ -436,7 +429,6 @@ class CommunityAutoPostController
         $metadata = ['type' => 'autopost'];
         if (!empty($result['poll'])) $metadata['poll'] = $result['poll'];
 
-        // v7.4: Affiliate-Empfehlung mit Button-Label + optionalem Auto-Countdown
         if (!empty($result['affiliate_id'])) {
             $aff = $this->db->queryOne(
                 "SELECT name, valid_until, affiliate_promo_url FROM product_catalog
@@ -445,9 +437,7 @@ class CommunityAutoPostController
             );
             if ($aff) {
                 $metadata['affiliate_product_id'] = (int)$result['affiliate_id'];
-                if (!empty($result['affiliate_button_label'])) {
-                    $metadata['affiliate_button_label'] = $result['affiliate_button_label'];
-                }
+                if (!empty($result['affiliate_button_label'])) $metadata['affiliate_button_label'] = $result['affiliate_button_label'];
                 if (!empty($aff->valid_until)) {
                     $endTs = strtotime($aff->valid_until);
                     if ($endTs && $endTs > time()) {
