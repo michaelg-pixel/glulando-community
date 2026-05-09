@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Route Loader v10.1 (Lite)
+ * glulando.de — Route Loader v10.2 (Lite)
+ * v10.2: + routes-post-boost.php (Boost-Voucher anwenden auf eigene Posts)
  * v10.1: + routes-space-thanks.php (Public Danke-Seite nach Space-Kauf)
  * v10.0: + routes-admin-compliance.php (EU-KI-VO Art. 5 Toggle + Audit-Trail)
  * v9.9: + routes-courses-stub.php (leere Course-Endpoints gegen 404-Spam)
@@ -29,6 +30,7 @@ return function (\Glulando\Core\Router $router) {
     (require $dir . '/routes-member.php')($router);
     (require $dir . '/routes-member-upload.php')($router);
     (require $dir . '/routes-member-actions.php')($router);
+    (require $dir . '/routes-post-boost.php')($router); // v10.2
 
     // === COMMUNITY ===
     (require $dir . '/routes-community-intel-member.php')($router);
