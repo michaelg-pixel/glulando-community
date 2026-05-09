@@ -1,14 +1,11 @@
 /**
- * member-perks-vault.js v1.0
- * "Mein Tresor" — Bottom-Sheet mit allen einloesbaren / nutzbaren Perks:
- *  - Premium-KI-Credits → Frage-Modal
- *  - Freigeschaltete PDFs → Download
- *  - Coaching-Rabatt-Codes → Copy
- *  - Andere aktive Perks (Multiplier, etc.) → Status
+ * member-perks-vault.js v1.1
+ * v1.1: PDF-Download via fetch+Blob (statt window.open) — JWT-Auth via Header
+ * v1.0: "Mein Tresor" — Bottom-Sheet mit allen einloesbaren / nutzbaren Perks
  *
  * Trigger:
  *  - window.OpenMyVault() (global, aufrufbar von anderen Patches)
- *  - Indicator-Badge am Punkte-Chip wenn aktive Perks da sind
+ *  - Floating-Button rechts unten wenn aktive Items
  */
 (function(){
 'use strict';
@@ -29,13 +26,11 @@ function injectCSS(){
     var s = document.createElement('style');
     s.id = 'm-pv-css';
     s.textContent = [
-        // Indicator-Badge am Punkte-Chip
         '#m-rew-chip[data-vault="1"]::after{content:"\u{1F381}";position:absolute;top:-6px;left:-6px;',
         'background:#FF6B35;border-radius:50%;width:18px;height:18px;display:flex;',
         'align-items:center;justify-content:center;font-size:10px;',
         'box-shadow:0 2px 4px rgba(0,0,0,.2);animation:m-pv-bounce 2s ease-in-out infinite}',
         '@keyframes m-pv-bounce{0%,100%{transform:scale(1)}50%{transform:scale(1.15)}}',
-        // Bottom-Sheet
         '.m-pv-modal{position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:9999;',
         'display:flex;align-items:flex-end;justify-content:center}',
         '.m-pv-inner{background:#fff;border-radius:20px 20px 0 0;width:100%;max-width:540px;',
@@ -50,7 +45,6 @@ function injectCSS(){
         '.m-pv-body{padding:14px 20px 20px}',
         '.m-pv-empty{text-align:center;padding:40px 20px;color:#667781}',
         '.m-pv-empty-ico{font-size:48px;margin-bottom:8px}',
-        // Section
         '.m-pv-sec{margin-bottom:20px}',
         '.m-pv-sec h3{margin:0 0 8px;font-size:13px;font-weight:700;text-transform:uppercase;',
         'color:#667781;letter-spacing:.5px}',
@@ -66,9 +60,9 @@ function injectCSS(){
         'font-size:12px;font-weight:600;font-family:inherit;background:#00a884;color:#fff;',
         'flex-shrink:0}',
         '.m-pv-btn:active{transform:scale(.95)}',
+        '.m-pv-btn:disabled{opacity:.6;cursor:wait}',
         '.m-pv-code{font-family:monospace;background:#fff;border:2px dashed #FFD700;',
         'padding:6px 10px;border-radius:8px;font-size:13px;font-weight:700;color:#5a3a00}',
-        // AI-Frage-Modal (verschachtelt)
         '.m-pv-ai-textarea{width:100%;min-height:120px;padding:12px;border-radius:10px;',
         'border:1px solid #d1d7db;font-size:14px;font-family:inherit;resize:vertical;box-sizing:border-box}',
         '.m-pv-ai-textarea:focus{outline:none;border-color:#7C3AED}',
@@ -79,7 +73,6 @@ function injectCSS(){
     document.head.appendChild(s);
 }
 
-// ─── Daten holen ────────────────────────────────────────
 async function fetchAll(){
     var now = Date.now();
     if(now - lastFetch < 30000) return;
@@ -123,10 +116,39 @@ function escHtml(s){
     });
 }
 
-// ─── Bottom-Sheet rendern ───────────────────────────────
-function openVault(){
-    fetchAll().then(render);
+// ─── PDF-Download via fetch+Blob (mit Bearer-Token aus State) ──
+async function downloadPdf(pdfId, title, btn){
+    var orig = btn ? btn.textContent : '';
+    if(btn){ btn.disabled = true; btn.textContent = '\u2026'; }
+    try{
+        var token = (typeof State!=='undefined' && State.token) ? State.token : '';
+        var headers = token ? { 'Authorization': 'Bearer ' + token } : {};
+        var resp = await fetch('/api/v1/pdf-resources/' + pdfId + '/download', { headers: headers });
+        if(!resp.ok) throw new Error('HTTP ' + resp.status);
+        var blob = await resp.blob();
+        var url = URL.createObjectURL(blob);
+        var a = document.createElement('a');
+        a.href = url;
+        a.download = (title || 'download') + '.pdf';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(function(){ URL.revokeObjectURL(url); }, 1000);
+        if(btn){ btn.textContent = '\u2713'; }
+    } catch(e){
+        if(typeof Toast !== 'undefined') Toast.error('Download fehlgeschlagen');
+        if(btn){ btn.textContent = orig; }
+    } finally {
+        if(btn){
+            setTimeout(function(){
+                btn.disabled = false;
+                if(btn.textContent === '\u2713') btn.textContent = orig;
+            }, 1500);
+        }
+    }
 }
+
+function openVault(){ fetchAll().then(render); }
 
 function render(){
     var existing = document.querySelector('.m-pv-modal');
@@ -146,16 +168,13 @@ function render(){
 
     if(!hasAnyVaultItem()){
         body.innerHTML =
-            '<div class="m-pv-empty">' +
-            '<div class="m-pv-empty-ico">\u{1F381}</div>' +
-            '<div>Hier landen deine Belohnungen sobald du welche eingeloest hast.</div>' +
-            '</div>';
+            '<div class="m-pv-empty"><div class="m-pv-empty-ico">\u{1F381}</div>' +
+            '<div>Hier landen deine Belohnungen sobald du welche eingeloest hast.</div></div>';
         return;
     }
 
     var html = '';
 
-    // AI-Premium-Section
     if(aiCredits > 0){
         html += '<div class="m-pv-sec"><h3>Premium-KI</h3>' +
                 '<div class="m-pv-card">' +
@@ -168,7 +187,6 @@ function render(){
                 '</div></div>';
     }
 
-    // PDFs
     if(pdfs.length){
         html += '<div class="m-pv-sec"><h3>Meine PDFs</h3>';
         pdfs.forEach(function(p){
@@ -178,13 +196,12 @@ function render(){
                     '<div class="m-pv-card-title">' + escHtml(p.title) + '</div>' +
                     (p.description ? '<div class="m-pv-card-sub">' + escHtml(String(p.description).slice(0,80)) + '</div>' : '') +
                     '</div>' +
-                    '<button class="m-pv-btn" data-pdf-id="' + p.id + '">Download</button>' +
+                    '<button class="m-pv-btn" data-pdf-id="' + p.id + '" data-pdf-title="' + escHtml(p.title) + '">Download</button>' +
                     '</div>';
         });
         html += '</div>';
     }
 
-    // Coaching-Codes + andere Voucher
     var codes = perks.filter(function(p){ return p.perk_type==='coaching_discount' && p.perk_value; });
     if(codes.length){
         html += '<div class="m-pv-sec"><h3>Rabatt-Codes</h3>';
@@ -203,7 +220,6 @@ function render(){
         html += '</div>';
     }
 
-    // Voucher (Boost/Super-Like/Coach-DM)
     var vouchers = perks.filter(function(p){
         return ['super_like_voucher','post_boost_voucher','coach_dm_voucher'].indexOf(p.perk_type) !== -1;
     });
@@ -228,15 +244,11 @@ function render(){
 
     body.innerHTML = html;
 
-    // Event-Listener
     body.querySelectorAll('[data-pdf-id]').forEach(function(btn){
         btn.addEventListener('click', function(){
             var id = btn.getAttribute('data-pdf-id');
-            // Direct-Download via JWT-Auth in URL ist tricky → window.open mit Token
-            var token = (typeof State!=='undefined' && State.token) ? State.token : '';
-            var url = '/api/v1/pdf-resources/' + id + '/download';
-            // Fallback: window.open (Token muss via Cookie/Header da sein)
-            window.open(url, '_blank');
+            var title = btn.getAttribute('data-pdf-title') || 'download';
+            downloadPdf(id, title, btn);
         });
     });
     body.querySelectorAll('[data-copy]').forEach(function(btn){
@@ -255,7 +267,6 @@ function render(){
     if(aiBtn) aiBtn.addEventListener('click', openAiAsk);
 }
 
-// ─── AI-Premium Frage-Modal ─────────────────────────────
 function openAiAsk(){
     var modal = document.querySelector('.m-pv-modal');
     if(!modal) return;
@@ -301,7 +312,6 @@ function openAiAsk(){
     });
 }
 
-// ─── Init ───────────────────────────────────────────────
 function init(){
     if(booted) return;
     if(!isMember()) return;
@@ -310,26 +320,8 @@ function init(){
     fetchAll();
     setInterval(fetchAll, 60000);
 
-    // Globale Funktion fuer andere Patches
     window.OpenMyVault = openVault;
 
-    // Punkte-Chip um Vault-Klick erweitern wenn Vault-Items da sind
-    setInterval(function(){
-        var chip = document.getElementById('m-rew-chip');
-        if(!chip || chip.dataset.vaultBound) return;
-        chip.dataset.vaultBound = '1';
-        var origClick = chip.onclick;
-        chip.addEventListener('click', function(e){
-            if(hasAnyVaultItem()){
-                // Long-Press oder Modifier? Pragmatisch: einfacher Long-Press-Indikator durchs Badge
-                // Standard-Klick fuehrt zu Rewards. Vault ueber Touch-and-Hold? Komplex.
-                // Kompromiss: Wenn Member Vault-Items hat, oeffnet Klick einen 2-Tab-Bottom-Sheet.
-                // Fuer jetzt: stille Lösung - Vault wird via window.OpenMyVault() von anderen Stellen getriggert.
-            }
-        });
-    }, 1500);
-
-    // Hook in API.post fuer redeem → re-fetch + Toast-CTA
     if(typeof window.API !== 'undefined' && window.API.post){
         var origPost = window.API.post;
         window.API.post = function(){
@@ -355,7 +347,6 @@ function init(){
         };
     }
 
-    // Globaler Floating-Button "Mein Tresor" wenn aktive Items
     setInterval(function(){
         if(!hasAnyVaultItem()){
             var f = document.getElementById('m-pv-fab');
