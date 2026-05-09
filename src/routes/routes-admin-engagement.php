@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — Admin Engagement Routes v4.6
+ * glulando — Admin Engagement Routes v4.7
+ * v4.7: + GET /community-autopost/analytics (AutoPostAnalyticsController stub)
  * v4.6: + POST /support/tickets/{id}/ai-suggest (KI-Antwort-Vorschlag fuer Admin)
  * v4.5: FIX + /community-ai/config GET+POST (Route fehlte — Controller existiert seit v2.x)
  * v4.4: + agents/{id}/generate-portrait (fal.ai avatar upgrade)
@@ -30,6 +31,7 @@ use Glulando\Controllers\FakeMemberAgentController;
 use Glulando\Controllers\FakeMemberBulkExpertController;
 use Glulando\Controllers\CommunityAutoPostController;
 use Glulando\Controllers\AutoPostAutopilotController;
+use Glulando\Controllers\AutoPostAnalyticsController;
 
 return function ($r) {
     $r->get('/behavioral/rules', [BehavioralController::class, 'list']);
@@ -58,11 +60,12 @@ return function ($r) {
     $r->patch('/fake-members/{id}/toggle', [FakeMemberController::class, 'toggle']);
     $r->delete('/fake-members/{id}', [FakeMemberController::class, 'destroy']);
 
-    // v4.5: Community AI — Global Config (Reply-Agent, Stil, Ton)
+    // Community AI — Global Config
     $r->get('/community-ai/config', [CommunityAiController::class, 'getConfig']);
     $r->post('/community-ai/config', [CommunityAiController::class, 'saveConfig']);
 
     // Community AutoPost — static routes BEFORE wildcards!
+    $r->get('/community-autopost/analytics', [AutoPostAnalyticsController::class, 'analytics']); // v4.7
     $r->get('/community-autopost/config', [CommunityAutoPostController::class, 'getConfig']);
     $r->post('/community-autopost/config', [CommunityAutoPostController::class, 'saveConfig']);
     $r->post('/community-autopost/test-now', [CommunityAutoPostController::class, 'testNow']);
@@ -131,7 +134,6 @@ return function ($r) {
     $r->post('/support/tickets/{id}/escalate', [SupportController::class, 'adminEscalate']);
     $r->post('/support/tickets/{id}/voice-url', [SupportController::class, 'adminVoiceUrl']);
     $r->post('/support/tickets/{id}/tts', [SupportController::class, 'adminTts']);
-    // v4.6: KI-Antwort-Vorschlag sofort generieren (kein Cron-Delay)
     $r->post('/support/tickets/{id}/ai-suggest', [SupportAiSuggestController::class, 'suggest']);
 
     $r->get('/booking/slots', [BookingController::class, 'bookingSlots']);
