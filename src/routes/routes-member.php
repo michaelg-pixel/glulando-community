@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — Member Routes v8.2 (Lite)
+ * glulando — Member Routes v8.3 (Lite)
+ * v8.3: + POST /posts/{id}/rsvp  + GET /posts/{id}/rsvps (Event-Posts)
  * v8.2: + GET/POST/PATCH/DELETE /me/widgets — User-eigene Widgets
  * v8.1: + GET /community/widgets — Member Widget-Sidebar
  */
@@ -19,6 +20,7 @@ use Glulando\Controllers\ChatRoomMessageController;
 use Glulando\Controllers\ChatRoomInviteController;
 use Glulando\Controllers\ChatRoomFeedController;
 use Glulando\Controllers\PostController;
+use Glulando\Controllers\PostRsvpController;
 use Glulando\Controllers\CommentController;
 use Glulando\Controllers\LikeController;
 use Glulando\Controllers\NotificationController;
@@ -169,6 +171,8 @@ return function ($router) {
         $r->post('/posts/{id}/react', [LikeController::class, 'react']);
         $r->post('/posts/{id}/pin', [PostController::class, 'pin']);
         $r->post('/posts/{id}/bookmark', [PostController::class, 'toggleBookmark']);
+        $r->post('/posts/{id}/rsvp', [PostRsvpController::class, 'set']);
+        $r->get('/posts/{id}/rsvps', [PostRsvpController::class, 'list']);
         $r->get('/bookmarks', [PostController::class, 'bookmarks']);
         $r->post('/posts/{id}/comments', [CommentController::class, 'create']);
         $r->patch('/comments/{id}', [CommentController::class, 'update']);
