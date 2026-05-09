@@ -1,6 +1,13 @@
 <?php
 /**
- * glulando.de — Space Auto-Reply Service v3.1
+ * glulando.de — Space Auto-Reply Service v3.2
+ * v3.2 (2026-05-09):
+ *      - Wenn Produkt im Prompt ist: MAX_REPLY_CHARS 280->600, max_tokens 220->450.
+ *        Vorher wurden Antworten + Links abgeschnitten (z.B. "https://www.digistore24.").
+ *      - Neue Methode ensureAdvertLabel(): haengt automatisch " (Werbung)" hinter
+ *        jeden Link der noch keine Werbe-Kennzeichnung hat. Verhindert UWG-Verstoesse
+ *        auch wenn die KI das Label vergisst oder die Antwort fast voll ist.
+ *      - getBestMatch erhaelt jetzt $item->post_id fuer Trust-Buildup-Check.
  * v3.1 (2026-05-09): + AiComplianceTextRules::block() im System-Prompt.
  *      Erzwingt KI-Identitaet ("ich bin Coach-X's KI-Assistent"), Werbe-Kennzeichnung
  *      "(Werbung)" bei Affiliate-Links und Verbot von "kostenlos!"-Aussagen.
@@ -26,6 +33,7 @@ class SpaceAutoReplyService
     private AiService $ai;
 
     private const MAX_REPLY_CHARS = 280;
+    private const MAX_REPLY_CHARS_WITH_PRODUCT = 600; // v3.2
 
     private const REPLY_STYLES = [
         'zustimmung'        => 'Stimme kurz zu oder teile eine aehnliche Erfahrung. 1 Satz reicht.',
@@ -141,7 +149,7 @@ class SpaceAutoReplyService
             $space = null;
         }
 
-        $genResult = $this->generateReply($content, $config, $space, $item->webapp_id, $item->user_id, $authorName);
+        $genResult = $this->generateReply($content, $config, $space, (int)$item->webapp_id, (int)$item->user_id, $authorName, (int)$item->post_id);
         if (!$genResult || empty($genResult['reply'])) return false;
         $reply   = $genResult['reply'];
         $product = $genResult['product'] ?? null;
@@ -181,11 +189,12 @@ class SpaceAutoReplyService
     }
 
     /**
+     * v3.2: + dynamische Limits abhaengig von Produkt-Praesenz; + ensureAdvertLabel
      * v3.1: + AiComplianceTextRules am Prompt-Ende.
      * v3.0: + OfferContext, lockere Anti-Hallu-Regel.
      * @return array{reply:string,product:?array}|null
      */
-    private function generateReply(string $content, object $config, ?object $space, int $webappId, int $authorId = 0, string $authorName = ''): ?array
+    private function generateReply(string $content, object $config, ?object $space, int $webappId, int $authorId = 0, string $authorName = '', int $postId = 0): ?array
     {
         $spaceName = $space->name ?? 'Community';
         $spaceDesc = $space->description ?? '';
@@ -215,14 +224,26 @@ class SpaceAutoReplyService
             if ($chosenKey === 'direkte_ansprache') $styleInstruction = self::REPLY_STYLES['inhaltlich'];
         }
 
+        // v3.2: Produkt zuerst pruefen, damit wir das richtige Char-Limit setzen koennen.
+        $product = null;
+        if ($authorId > 0 && !empty($config->recommend_products)) {
+            try {
+                $rec = new ProductRecommendationService();
+                $product = $rec->getBestMatch($webappId, $authorId, $content, $postId > 0 ? $postId : null);
+            } catch (\Throwable $e) { error_log('[SpaceAutoReply] Product-Match: ' . $e->getMessage()); }
+        }
+
+        $maxChars  = $product ? self::MAX_REPLY_CHARS_WITH_PRODUCT : self::MAX_REPLY_CHARS;
+        $maxTokens = $product ? 450 : 220;
+
         $sys = "Du bist '{$personaName}' in der Community '{$spaceName}'. Stil: {$style}";
         if ($spaceDesc) $sys .= " | Thema: {$spaceDesc}";
         if ($customPrompt) $sys .= "\nAdmin-Vorgabe: {$customPrompt}";
         $sys .= "\n\n{$modeInstruction}\n\nDEINE AUFGABE: {$styleInstruction}";
-        $sys .= "\n\nSTRIKTE REGELN:\n- MAX " . self::MAX_REPLY_CHARS . " Zeichen.\n- Keine Aufzaehlungen.\n- Max 1 Emoji. Wie WhatsApp.";
-        // v3.0: lockere Regel — KI darf empfehlen wenn was passt
+        $sys .= "\n\nSTRIKTE REGELN:\n- MAX {$maxChars} Zeichen.\n- Keine Aufzaehlungen.\n- Max 1 Emoji. Wie WhatsApp.";
         $sys .= "\n- Du DARFST und SOLLST passende Angebote aus der ANGEBOTSLISTE (siehe weiter unten) mit Preis und Link nennen, wenn der Member nach einer Empfehlung oder einem Preis fragt.";
         $sys .= "\n- Erfinde NIE Produkte, Preise oder Links die NICHT in der Angebotsliste stehen.";
+        $sys .= "\n- Wenn du einen Link nennst: IMMER vollstaendigen URL ausschreiben + direkt dahinter \" (Werbung)\".";
         $sys .= "\n\nBEISPIELE:\n- \"Guter Punkt! Bei mir hats geholfen, erstmal klein anzufangen.\"";
         $sys .= "\n- \"Spannend \xF0\x9F\x91\x80 Welche Nische hast du dir ausgeguckt?\"";
         if ($authorName) {
@@ -232,12 +253,10 @@ class SpaceAutoReplyService
 
         $sys .= $this->buildReferralHint($webappId, $authorId);
 
-        // v3.0: OfferContext — KI sieht alle Angebote mit Preis + Link
         try { $sys .= OfferContextHelper::getOfferBlock($webappId); } catch (\Throwable $e) {}
 
         $sys .= GlulandoKnowledgeBase::getGlobalGuardBlock();
 
-        // v3.1: Compliance-Pflichtblock (EU KI-VO Art. 50 + UWG)
         try { $sys .= AiComplianceTextRules::block('coach', $personaName, true); } catch (\Throwable $e) {}
 
         if ($config->use_rag ?? false) {
@@ -249,22 +268,46 @@ class SpaceAutoReplyService
             } catch (\Throwable $e) {}
         }
 
-        $product = null;
-        if ($authorId > 0 && !empty($config->recommend_products)) {
+        if ($product) {
             try {
                 $rec = new ProductRecommendationService();
-                $product = $rec->getBestMatch($webappId, $authorId, $content);
-                if ($product) {
-                    $sys .= "\n\n---\n" . $rec->getRecommendationPromptBlock($product);
-                }
-            } catch (\Throwable $e) { error_log('[SpaceAutoReply] Product-Match: ' . $e->getMessage()); }
+                $sys .= "\n\n---\n" . $rec->getRecommendationPromptBlock($product);
+            } catch (\Throwable $e) {}
         }
 
         $model = $this->ai->resolveModel($webappId, 'coaching');
-        $result = $this->ai->chat($sys, [['role' => 'user', 'content' => $content]], $model, $webappId, 0.9, 220);
+        $result = $this->ai->chat($sys, [['role' => 'user', 'content' => $content]], $model, $webappId, 0.9, $maxTokens);
         $reply = trim($result['content'] ?? '');
         if (empty($reply) || str_contains($reply, '[NO_REPLY]')) return null;
-        return ['reply' => $this->enforceCharLimit($reply), 'product' => $product];
+
+        // v3.2: Sicherheitsnetz — jeder Link ohne (Werbung) bekommt es automatisch angehaengt.
+        $reply = $this->ensureAdvertLabel($reply);
+
+        return ['reply' => $this->enforceCharLimit($reply, $maxChars), 'product' => $product];
+    }
+
+    /**
+     * v3.2: Findet alle Links und stellt sicher dass " (Werbung)" direkt dahinter steht.
+     * Verhindert UWG-Verstoesse wenn die KI das Label vergisst oder die Antwort knapp wird.
+     */
+    private function ensureAdvertLabel(string $text): string
+    {
+        return preg_replace_callback(
+            '#(https?://[^\s<>"\']+)#u',
+            function ($m) use ($text) {
+                $url = rtrim($m[1], '.,;:!?)');
+                $trailing = substr($m[1], strlen($url));
+                // Pruefen was nach diesem Link in den naechsten 25 Zeichen steht
+                $pos = mb_strpos($text, $m[1]);
+                if ($pos === false) return $m[1] . ' (Werbung)';
+                $after = mb_substr($text, $pos + mb_strlen($m[1]), 25);
+                if (preg_match('/^\s*\((?:Werbung|Anzeige|Ad)\)/iu', $after)) {
+                    return $m[1]; // schon korrekt gekennzeichnet
+                }
+                return $url . $trailing . ' (Werbung)';
+            },
+            $text
+        );
     }
 
     private function replyContainsProduct(string $reply, array $product): bool
@@ -280,10 +323,13 @@ class SpaceAutoReplyService
         return false;
     }
 
-    private function enforceCharLimit(string $text): string
+    /**
+     * v3.2: nimmt jetzt $max optional, default = MAX_REPLY_CHARS.
+     */
+    private function enforceCharLimit(string $text, int $max = self::MAX_REPLY_CHARS): string
     {
-        if (mb_strlen($text) <= self::MAX_REPLY_CHARS) return $text;
-        $cut = mb_substr($text, 0, self::MAX_REPLY_CHARS);
+        if (mb_strlen($text) <= $max) return $text;
+        $cut = mb_substr($text, 0, $max);
         $lastDot = max((int)mb_strrpos($cut, '.'), (int)mb_strrpos($cut, '!'), (int)mb_strrpos($cut, '?'));
         return $lastDot > 50 ? mb_substr($cut, 0, $lastDot + 1) : $cut;
     }
