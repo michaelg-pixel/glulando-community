@@ -46,7 +46,7 @@ class SuperLikeController
         if ((int)$post->user_id === (int)$user->sub) Response::error('Du kannst eigene Posts nicht super-liken.', 422);
 
         $voucher = $this->db->queryOne(
-            "SELECT id FROM user_perks
+            "SELECT id, meta FROM user_perks
              WHERE user_id = ? AND webapp_id = ? AND perk_type = 'super_like_voucher'
                AND consumed_at IS NULL
                AND (expires_at IS NULL OR expires_at > NOW())
@@ -73,12 +73,12 @@ class SuperLikeController
             $this->db->execute("UPDATE posts SET likes_count = likes_count + 1 WHERE id = ?", [$postId]);
         }
 
-        // Voucher konsumieren
+        // Voucher konsumieren — Meta PHP-seitig sicher mergen
+        $meta = is_string($voucher->meta) ? (json_decode($voucher->meta, true) ?: []) : ($voucher->meta ?: []);
+        $meta['applied_to_post'] = $postId;
         $this->db->execute(
-            "UPDATE user_perks SET consumed_at = NOW(),
-             meta = JSON_SET(COALESCE(meta,'{}'), '$.applied_to_post', ?)
-             WHERE id = ?",
-            [$postId, $voucher->id]
+            "UPDATE user_perks SET consumed_at = NOW(), meta = ? WHERE id = ?",
+            [json_encode($meta, JSON_UNESCAPED_UNICODE), $voucher->id]
         );
 
         Response::success([
