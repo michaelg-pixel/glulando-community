@@ -1,13 +1,12 @@
 /**
- * glulando — Sidebar Lite Patch v2.7 (05.05.2026)
- * v2.7: SuperAdmin: Dashboard-Link als erster Eintrag in PLATTFORM-Section
- *       (war bisher per URL erreichbar, aber nicht in Sidebar verlinkt).
- *       BUILT_FLAG bumped auf v27.
- * v2.6: Admin-Sidebar: COMMUNITY-Section am Ende (mit /dashboard + /feed)
- *       komplett entfernt — war Doppelung zu admin-layout-rail.js Item 2
- *       (das zweite Community-Icon nach Support).
+ * glulando — Sidebar Lite Patch v2.8 (09.05.2026)
+ * v2.8: + Admin: Link "Punkte & Rewards" (/admin/gamification) in ADMIN-Section
+ *       + Member: Link "Meine Punkte" (/rewards) im Member-Bereich + in Whitelist
+ *       BUILT_FLAG bumped auf v28.
+ * v2.7: SuperAdmin: Dashboard-Link als erster Eintrag in PLATTFORM-Section.
+ * v2.6: Admin-Sidebar: COMMUNITY-Section am Ende entfernt.
  * v2.5: + LITE_MEMBER_HREFS Whitelist-Cleanup gegen Coaching/Spaces-Leaks
- * v2.4: + RECHTLICHES-Section im Member-Bereich (Impressum/Datenschutz/AGB)
+ * v2.4: + RECHTLICHES-Section im Member-Bereich
  * v2.3: SuperAdmin auf /admin/* Pfaden zeigt Admin-Sidebar
  * v2.2: + Push-Nachrichten-Link unter ADMIN
  * v2.1: KI-Experten-Link entfernt
@@ -17,11 +16,11 @@
 
     var REBUILD_GUARD = false;
     var BUILT_HASH = '';
-    var BUILT_FLAG = 'data-lite-built-v27';
+    var BUILT_FLAG = 'data-lite-built-v28';
 
-    // v2.5: Erlaubte Member-Hrefs in Lite (Whitelist)
+    // v2.8: /rewards in Whitelist (Member-Punkte-Page)
     var LITE_MEMBER_HREFS = [
-        '/dashboard', '/feed', '/support', '/profile',
+        '/dashboard', '/feed', '/support', '/profile', '/rewards',
         '/legal/impressum', '/legal/datenschutz', '/legal/agb'
     ];
 
@@ -60,12 +59,13 @@
                 lnk('/superadmin/settings', 'settings', 'System');
         }
         if (isAdmin) {
-            // v2.6: COMMUNITY-Section entfernt — /dashboard ist bereits in admin-layout-rail.js Item 2
+            // v2.8: + Punkte & Rewards in ADMIN-Section (zwischen Push und Branding)
             return '<div class="sidebar-section"><span>' + icon('admin') + ' ADMIN</span></div>' +
                 lnk('/admin', 'chart', 'Dashboard') +
                 lnk('/admin/members', 'users', 'Mitglieder') +
                 lnk('/admin/community/calendar', 'calendar', 'Auto-Post-Kalender') +
                 lnk('/admin/push', 'bell', 'Push-Nachrichten') +
+                lnk('/admin/gamification', 'star', 'Punkte & Rewards') +
                 lnk('/admin/branding', 'target', 'Branding') +
                 lnk('/admin/integrations', 'plug', 'Integrationen (AI-Key)') +
                 lnk('/admin/partners', 'share', 'Affiliate-Produkte') +
@@ -75,15 +75,16 @@
                 (isSuperAdmin ? '<div class="sidebar-section"><span>' + icon('zap') + ' PLATTFORM</span></div>' +
                     lnk('/superadmin/tenants', 'users', 'Zur\u00fcck zur Plattform') : '');
         }
-        // Member-Bereich Lite
+        // v2.8: Member-Bereich Lite + "Meine Punkte"
         return lnk('/dashboard', 'home', 'Dashboard') +
             lnk('/feed', 'users', 'Community') +
+            lnk('/rewards', 'star', 'Meine Punkte') +
             lnk('/support', 'support', 'Support') +
             lnk('/profile', 'settings', 'Profil') +
             legalSection;
     }
 
-    // v2.5: Wirft fremde Member-Links raus (Coaching, Spaces, Rewards, etc.)
+    // v2.5: Wirft fremde Member-Links raus (Coaching, Spaces, etc.)
     function cleanupMemberLeaks() {
         if (typeof State === 'undefined' || !State.user) return;
         var role = State.user.role || 'member';
@@ -106,20 +107,17 @@
         if (!nav) return;
         var html = buildHtml();
         if (!html) return;
-        var hash = 'v27_' + html.length;
+        var hash = 'v28_' + html.length;
         if (BUILT_HASH === hash && nav.getAttribute(BUILT_FLAG) === '1') {
-            // Auch wenn Flag steht: trotzdem Leaks entfernen (alte Patches injizieren laufend)
             cleanupMemberLeaks();
             return;
         }
         REBUILD_GUARD = true;
         try {
             nav.innerHTML = html;
-            nav.removeAttribute('data-lite-built');
-            nav.removeAttribute('data-lite-built-v23');
-            nav.removeAttribute('data-lite-built-v24');
-            nav.removeAttribute('data-lite-built-v25');
-            nav.removeAttribute('data-lite-built-v26');
+            ['data-lite-built','data-lite-built-v23','data-lite-built-v24',
+             'data-lite-built-v25','data-lite-built-v26','data-lite-built-v27']
+                .forEach(function(a){ nav.removeAttribute(a); });
             nav.setAttribute(BUILT_FLAG, '1');
             BUILT_HASH = hash;
         } finally {
@@ -140,7 +138,6 @@
                         rebuildSidebar();
                         return;
                     }
-                    // Flag ist gesetzt -> trotzdem Leaks pruefen
                     cleanupMemberLeaks();
                     return;
                 }
@@ -158,12 +155,9 @@
         Router.resolve = async function () {
             var nav = document.querySelector('.sidebar-nav');
             if (nav) {
-                nav.removeAttribute(BUILT_FLAG);
-                nav.removeAttribute('data-lite-built');
-                nav.removeAttribute('data-lite-built-v23');
-                nav.removeAttribute('data-lite-built-v24');
-                nav.removeAttribute('data-lite-built-v25');
-                nav.removeAttribute('data-lite-built-v26');
+                ['data-lite-built-v28','data-lite-built','data-lite-built-v23','data-lite-built-v24',
+                 'data-lite-built-v25','data-lite-built-v26','data-lite-built-v27']
+                    .forEach(function(a){ nav.removeAttribute(a); });
             }
             BUILT_HASH = '';
             var result = await origResolve();
@@ -178,8 +172,6 @@
         startObserver();
         hookRouter();
         rebuildSidebar();
-        // Periodische Leak-Bereinigung gegen sidebar-patches.js (500ms-Loop) und
-        // spaces-sidebar-patch.js (500ms-Loop) - laeuft alle 700ms.
         setInterval(cleanupMemberLeaks, 700);
         setTimeout(rebuildSidebar, 100);
         setTimeout(rebuildSidebar, 500);
@@ -196,16 +188,13 @@
     window.addEventListener('popstate', function () {
         var nav = document.querySelector('.sidebar-nav');
         if (nav) {
-            nav.removeAttribute(BUILT_FLAG);
-            nav.removeAttribute('data-lite-built');
-            nav.removeAttribute('data-lite-built-v23');
-            nav.removeAttribute('data-lite-built-v24');
-            nav.removeAttribute('data-lite-built-v25');
-            nav.removeAttribute('data-lite-built-v26');
+            ['data-lite-built-v28','data-lite-built','data-lite-built-v23','data-lite-built-v24',
+             'data-lite-built-v25','data-lite-built-v26','data-lite-built-v27']
+                .forEach(function(a){ nav.removeAttribute(a); });
         }
         BUILT_HASH = '';
         setTimeout(rebuildSidebar, 50);
     });
 
-    console.log('[Sidebar-Lite] v2.7 geladen \u2014 SuperAdmin Dashboard-Link erg\u00e4nzt');
+    console.log('[Sidebar-Lite] v2.8 geladen \u2014 + Admin & Member Punkte/Rewards Link');
 })();
