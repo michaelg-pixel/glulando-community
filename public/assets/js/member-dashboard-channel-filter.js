@@ -1,8 +1,7 @@
 /**
- * member-dashboard-channel-filter.js v1.3
+ * member-dashboard-channel-filter.js v1.4
+ * v1.4: spaceItemHtml() rendert SVG-Icon-Keys (Lucide) zusaetzlich zu Emojis
  * v1.3: FIX — _origSwitch aufrufen + delayed loadAllChannels (kein manueller State)
- * v1.2: Race-Condition Ansatz (hat State gebrochen)
- * v1.1: ico/avatar im Item
  */
 (function(){
 if(typeof WaDash==='undefined')return;
@@ -10,12 +9,9 @@ if(typeof WaDash==='undefined')return;
 var _allSpaces=[],_communities=[],_selCom='all',_origSwitch=WaDash.switchSection;
 
 WaDash.switchSection=function(s,isInit){
- /* Immer _origSwitch aufrufen fuer korrekten internen State */
  _origSwitch.call(WaDash,s,isInit);
-
  if(s==='channels'){
   _selCom='all';
-  /* Delay: loadSection async abwarten, dann ueberschreiben */
   setTimeout(function(){ loadAllChannels(); }, 200);
  }
 };
@@ -31,7 +27,6 @@ async function loadAllChannels(){
   _communities=(r&&r.communities)?r.communities:[];
  }catch(e){_communities=[];}
 
- /* Fallback: direkt /spaces wenn keine Communities */
  if(!_communities.length){
   try{
    var sr=await API.get('/spaces');
@@ -129,14 +124,17 @@ function renderFilteredChannels(box){
 function spaceItemHtml(s){
  var col=s.color||'#6366F1';
  var pc=parseInt(s.post_count)||0;
- var avHtml='';
+ var avHtml='', extraStyle='';
  if(s.image_url){
   avHtml='<img src="'+H.esc(s.image_url)+'" style="width:100%;height:100%;object-fit:cover;border-radius:12px">';
+ } else if(typeof Icons !== 'undefined' && Icons[s.icon]){
+  avHtml='<span class="icon" style="width:22px;height:22px;display:inline-flex;color:'+col+'">'+Icons[s.icon]+'</span>';
  } else {
   avHtml=s.icon||'&#128172;';
+  extraStyle='font-size:20px;';
  }
  return '<div class="wa-it" data-id="sp-'+s.id+'">'
-  +'<div class="wa-it-av" style="border-radius:12px;background:'+col+'15;font-size:20px;display:flex;align-items:center;justify-content:center">'+avHtml+'</div>'
+  +'<div class="wa-it-av" style="border-radius:12px;background:'+col+'15;display:flex;align-items:center;justify-content:center;'+extraStyle+'">'+avHtml+'</div>'
   +'<div class="wa-it-info">'
   +'<div class="wa-it-row"><span class="wa-it-name">'+H.esc(s.name||'Space')+'</span>'
   +(pc>0?'<span style="background:#25d366;color:#fff;font-size:11px;font-weight:700;min-width:22px;height:22px;border-radius:11px;display:inline-flex;align-items:center;justify-content:center;padding:0 6px;flex-shrink:0">'+pc+'</span>':'')
