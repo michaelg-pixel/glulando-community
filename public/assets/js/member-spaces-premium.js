@@ -1,5 +1,7 @@
 /**
- * member-spaces-premium.js — Premium Spaces UI v1.2
+ * member-spaces-premium.js — Premium Spaces UI v1.3
+ * v1.3: Punkte-Eintausch Modal (statt confirm) mit Balance-Anzeige + Endpoint /redeem-points
+ *       priceLabel: "Credits" → "Punkte"
  * v1.2: DS24 Checkout (statt Stripe) + Affiliate-Ref-Tracking via ?ref= URL-Param
  * v1.1: Stripe Checkout Redirect
  * v1.0: Badge, Teaser-Seite, Blurred Posts, Social Proof, Teaser-Text
@@ -26,41 +28,94 @@ function priceLabel(s){
         const iv={monthly:'/ Monat',yearly:'/ Jahr',once:'einmalig'};
         return `${parseFloat(s.price_eur).toFixed(2).replace('.',',')} \u20AC ${iv[s.price_interval]||''}`;
     }
-    if(s.access_type==='credits') return `${s.credit_cost} Credits${s.credit_interval==='monthly'?' / Monat':''}`;
+    if(s.access_type==='credits') return `${s.credit_cost} Punkte${s.credit_interval==='monthly'?' / Monat':''}`;
     if(s.access_type==='drip') return `Ab Tag ${s.drip_days}`;
     if(s.access_type==='invite') return 'Nur mit Einladung';
     return '';
 }
 
-// v1.2: Ref aus URL oder LocalStorage holen (fuer Affiliate-Tracking)
 function getRefId(){
     try {
         const url = new URL(location.href);
         const ref = (url.searchParams.get('ref') || '').trim();
-        if (ref) {
-            try { localStorage.setItem('gl_aff_ref', ref); } catch(e){}
-            return ref;
-        }
+        if (ref) { try { localStorage.setItem('gl_aff_ref', ref); } catch(e){} return ref; }
         return (localStorage.getItem('gl_aff_ref') || '').trim();
     } catch(e) { return ''; }
 }
 
-// ═══ Checkout-Success Detection ═══
 function checkCheckoutSuccess(){
     const url = new URL(location.href);
     if(url.searchParams.get('checkout')==='success'){
         setTimeout(()=>Toast.success('Zahlung erfolgreich! Willkommen im Space.'),500);
-        url.searchParams.delete('checkout');
-        history.replaceState(null,'',url.pathname);
+        url.searchParams.delete('checkout'); history.replaceState(null,'',url.pathname);
         try { localStorage.removeItem('gl_aff_ref'); } catch(e){}
     } else if(url.searchParams.get('checkout')==='cancelled'){
         setTimeout(()=>Toast.info('Zahlung abgebrochen.'),500);
-        url.searchParams.delete('checkout');
-        history.replaceState(null,'',url.pathname);
+        url.searchParams.delete('checkout'); history.replaceState(null,'',url.pathname);
     }
 }
 
-// ═══ Override: Space-Liste mit Premium-Features ═══
+// v1.3: Punkte-Eintausch Modal
+async function openPointsRedeemModal(sp, sid){
+    let prof = null;
+    try { prof = await API.get('/gamification/profile'); } catch(e){}
+    const balance = parseInt(prof?.balance ?? 0);
+    const cost = parseInt(sp.credit_cost || 0);
+    const enough = balance >= cost;
+    const remaining = Math.max(0, balance - cost);
+    const missing = Math.max(0, cost - balance);
+    const isMonthly = sp.credit_interval === 'monthly';
+
+    const ov = document.createElement('div');
+    ov.className = 'modal-overlay';
+    ov.innerHTML = `<div class="modal" style="max-width:420px;">
+        <div class="modal-header"><h3 style="margin:0;display:flex;align-items:center;gap:8px;">\u{1F48E} Mit Punkten freischalten</h3><button class="btn btn-ghost btn-sm modal-close">${typeof icon==='function'?icon('close'):'\u00D7'}</button></div>
+        <div class="modal-body" style="padding:16px;">
+            <div style="display:flex;align-items:center;gap:12px;padding:12px;border-radius:10px;background:var(--bg-hover,#f8fafc);margin-bottom:14px;">
+                ${spaceThumb(sp,40)}
+                <div style="flex:1;min-width:0;">
+                    <div style="font-weight:700;font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${H.esc(sp.name)}</div>
+                    <div class="text-sm text-muted">${isMonthly?'Zugang f\u00FCr 30 Tage':'Dauerhafter Zugang'}</div>
+                </div>
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:14px;">
+                <div style="padding:10px 12px;border-radius:10px;border:1px solid var(--border);">
+                    <div class="text-sm text-muted">Dein Punktestand</div>
+                    <div style="font-size:20px;font-weight:800;">${balance}</div>
+                </div>
+                <div style="padding:10px 12px;border-radius:10px;border:1px solid ${enough?'#10B98140':'#EF444440'};background:${enough?'#10B98108':'#EF444408'};">
+                    <div class="text-sm text-muted">Kosten</div>
+                    <div style="font-size:20px;font-weight:800;color:${enough?'#10B981':'#EF4444'};">\u2212${cost}</div>
+                </div>
+            </div>
+            ${enough?`<div style="padding:10px 12px;border-radius:10px;background:#10B98112;border:1px solid #10B98130;font-size:14px;margin-bottom:14px;">Verbleibend nach Eintausch: <strong>${remaining} Punkte</strong></div>`
+                    :`<div style="padding:10px 12px;border-radius:10px;background:#FEF3C7;border:1px solid #F59E0B40;font-size:13px;line-height:1.5;margin-bottom:14px;color:#92400E;">Dir fehlen noch <strong>${missing} Punkte</strong>. Sammle mehr durch Posts, Kommentare, t\u00E4gliche Logins und Streaks.</div>`}
+        </div>
+        <div class="modal-footer"><button class="btn btn-ghost modal-close">Abbrechen</button>${enough?`<button class="btn btn-primary" id="pts-confirm" style="background:linear-gradient(135deg,#F59E0B,#D97706);border:none;font-weight:700;">F\u00FCr ${cost} Punkte freischalten</button>`:`<button class="btn btn-secondary" disabled>Nicht genug Punkte</button>`}</div>
+    </div>`;
+    document.body.appendChild(ov); setTimeout(()=>ov.classList.add('visible'),10);
+
+    const close = ()=>{ ov.classList.remove('visible'); setTimeout(()=>ov.remove(),300); };
+    ov.querySelectorAll('.modal-close').forEach(b=>b.onclick=close);
+    ov.addEventListener('click', e => { if(e.target===ov) close(); });
+
+    const confirmBtn = ov.querySelector('#pts-confirm');
+    if(confirmBtn) confirmBtn.onclick = async () => {
+        confirmBtn.disabled = true;
+        confirmBtn.textContent = 'Wird eingel\u00F6st...';
+        const r = await API.post('/spaces/'+sid+'/redeem-points');
+        if(r){
+            close();
+            const remain = parseInt(r.remaining ?? 0);
+            Toast.success(`Freigeschaltet! \u{1F389}  Verbleibend: ${remain} Punkte`);
+            setTimeout(()=>Router.navigate('/spaces/'+sid), 400);
+        } else {
+            confirmBtn.disabled = false;
+            confirmBtn.textContent = `F\u00FCr ${cost} Punkte freischalten`;
+        }
+    };
+}
+
 window.PageSpaces = async function(_,el){
     Layout.setTitle('Spaces');
     el.innerHTML='<div class="skeleton" style="height:200px"></div>';
@@ -109,7 +164,6 @@ function renderLockedList(list){
     </div>`}).join('');
 }
 
-// ═══ Teaser / Preview Seite ═══
 window.PageSpacePreview = async function(params,el){
     const sid=params.id;
     el.innerHTML='<div class="skeleton" style="height:400px"></div>';
@@ -120,7 +174,11 @@ window.PageSpacePreview = async function(params,el){
     const benefits=(sp.teaser_benefits||[]);
     const memberRing=members.slice(0,6).map(m=>miniAv(m.avatar_url,m.first_name||m.name,28)).join('');
     const isSub=sp.price_interval==='monthly'||sp.price_interval==='yearly';
-    const ctaText=sp.access_type==='paid'?(isSub?'Jetzt abonnieren':'Jetzt kaufen'):'Jetzt freischalten';
+    let ctaText;
+    if(sp.access_type==='paid') ctaText = isSub?'Jetzt abonnieren':'Jetzt kaufen';
+    else if(sp.access_type==='credits') ctaText = `F\u00FCr ${sp.credit_cost} Punkte freischalten`;
+    else ctaText = 'Jetzt freischalten';
+
     const blurredPosts=posts.map(p=>`<div style="position:relative;padding:12px;border-radius:8px;border:1px solid var(--border);margin-bottom:8px;overflow:hidden;">
         <div style="filter:blur(5px);pointer-events:none;user-select:none;">
             <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;">
@@ -172,9 +230,7 @@ window.PageSpacePreview = async function(params,el){
                 else { Toast.error(r?.message||'Checkout nicht verf\u00FCgbar'); btn.disabled=false; btn.textContent=ctaText; }
             } catch(e){ Toast.error(e?.message||'Fehler beim Checkout'); btn.disabled=false; btn.textContent=ctaText; }
         } else if(sp.access_type==='credits'){
-            if(!confirm('Dieser Space kostet '+sp.credit_cost+' Credits. Beitreten?')) return;
-            const r=await API.post('/spaces/'+sid+'/join');
-            if(r){Toast.success('Willkommen!');Router.navigate('/spaces/'+sid);}
+            await openPointsRedeemModal(sp, sid);
         } else if(sp.access_type==='invite'){
             const code=prompt('Einladungscode:');
             if(code){const r=await API.post('/spaces/'+sid+'/join',{invite_code:code});if(r){Toast.success('Willkommen!');Router.navigate('/spaces/'+sid);}}
@@ -185,7 +241,6 @@ window.PageSpacePreview = async function(params,el){
     checkCheckoutSuccess();
 };
 
-// ═══ CSS ═══
 if(!document.getElementById('sp-premium-css')){
     const st=document.createElement('style');st.id='sp-premium-css';
     st.textContent=`.sp-premium-row:hover{border-color:#F59E0B80!important;background:linear-gradient(135deg,#FEF9C340,#FDE68A20)!important;transform:translateY(-1px);box-shadow:0 4px 12px rgba(245,158,11,.12);}`;
