@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — Legal Generator Controller v1.5
+ * glulando.de — Legal Generator Controller v1.6
+ * v1.6 09.05.2026: + Pflicht-Abschnitt "Coach-Identitaet, Namens- und
+ *       Bildverwendung" im AGB-Template. Neue Tenants bekommen so automatisch
+ *       die Einwilligungsklausel fuer KI-Coach-Personalisierung gemaess
+ *       §22 KUG + Art. 6 Abs. 1 lit. a DSGVO.
  * v1.5 08.05.2026: + EU-KI-VO Art. 5 (Manipulation/Social Scoring) Compliance-
  *       Klauseln in Datenschutz + AGB.
  *       - Datenschutz: KI-Coach + KI-Experten geben KEINE direkten
@@ -43,18 +47,18 @@ class LegalGeneratorController
         $pageType = $data['page_type'] ?? '';
         $validTypes = ['impressum', 'datenschutz', 'agb', 'widerrufsbelehrung'];
         if (!in_array($pageType, $validTypes)) {
-            Response::error('Ungültiger Seitentyp.', 422);
+            Response::error('Ung\u{00fc}ltiger Seitentyp.', 422);
             return;
         }
 
-        $system = "Du bist ein Experte für deutsches Internetrecht (DSGVO, TMG, UWG, BGB) "
+        $system = "Du bist ein Experte f\u{00fc}r deutsches Internetrecht (DSGVO, TMG, UWG, BGB) "
                 . "und kennst die EU-KI-Verordnung (AI Act, Verordnung (EU) 2024/1689) "
                 . "einschliesslich der Verbotstatbestaende aus Art. 5 (Manipulation, "
                 . "Ausbeutung von Schutzbeduerftigen, Social Scoring) und der "
                 . "Transparenzpflichten aus Art. 50. "
-                . "Erstelle vollständige, professionelle Rechtstexte auf Deutsch. "
+                . "Erstelle vollst\u{00e4}ndige, professionelle Rechtstexte auf Deutsch. "
                 . "Verwende HTML-Formatierung (h2, h3, p, ul, li). "
-                . "WICHTIG: Dies ist ein ENTWURF, der von einem Anwalt geprüft werden sollte.";
+                . "WICHTIG: Dies ist ein ENTWURF, der von einem Anwalt gepr\u{00fc}ft werden sollte.";
 
         $userPrompt = $this->buildUserPrompt($pageType, $data);
 
@@ -68,7 +72,7 @@ class LegalGeneratorController
             $userMsg = 'KI-Generierung fehlgeschlagen.';
             if (stripos($err, 'kein KI-API-Key') !== false || stripos($err, 'Kein API-Key') !== false) {
                 $userMsg = 'Kein KI-Provider konfiguriert. Bitte hinterlege einen Anthropic-, '
-                         . 'OpenAI- oder Gemini-Key unter Einstellungen → Integrationen.';
+                         . 'OpenAI- oder Gemini-Key unter Einstellungen \u{2192} Integrationen.';
             } elseif (stripos($err, 'Alle KI-Provider') !== false) {
                 $userMsg = 'Alle KI-Provider haben fehlgeschlagen. Details: ' . $err;
             } else {
@@ -119,7 +123,7 @@ class LegalGeneratorController
     {
         $company = $data['company_name'] ?? '[Firmenname]';
         $owner = $data['owner_name'] ?? '[Vor- und Nachname]';
-        $address = $data['address'] ?? '[Straße, PLZ Ort]';
+        $address = $data['address'] ?? '[Stra\u{00df}e, PLZ Ort]';
         $email = $data['email'] ?? '[E-Mail]';
         $phone = $data['phone'] ?? '[Telefon]';
         $ustId = $data['ust_id'] ?? '';
@@ -133,22 +137,22 @@ class LegalGeneratorController
 
         switch ($type) {
             case 'impressum':
-                return $info . "\nErstelle ein vollständiges Impressum gemäß §5 TMG / §5 DDG inkl. aller Pflichtangaben.";
+                return $info . "\nErstelle ein vollst\u{00e4}ndiges Impressum gem\u{00e4}\u{00df} \u{00a7}5 TMG / \u{00a7}5 DDG inkl. aller Pflichtangaben.";
 
             case 'datenschutz':
                 $services = $data['services'] ?? 'Kontaktformular, Newsletter, KI-Chat, KI-Community-Agenten, Cookies';
                 return $info . "\nGenutzte Dienste: {$services}\n"
-                     . "\nErstelle eine vollständige Datenschutzerklärung gemäß DSGVO Art. 13/14. "
+                     . "\nErstelle eine vollst\u{00e4}ndige Datenschutzerkl\u{00e4}rung gem\u{00e4}\u{00df} DSGVO Art. 13/14. "
                      . "Beinhalte: Verantwortlicher, Hosting, Cookies, Kontaktformular, Newsletter, "
                      . "Rechte der Betroffenen, Widerruf, Beschwerderecht, Auftragsverarbeitung.\n\n"
-                     . "PFLICHT: Erstelle einen eigenen Abschnitt <h2>Einsatz von Künstlicher Intelligenz (KI)</h2> mit:\n"
-                     . "- Hinweis dass KI-Agenten in der Community automatisch Beiträge/Kommentare erzeugen.\n"
-                     . "- Welche Daten verarbeitet werden (Profile, Beiträge, Interaktionen).\n"
+                     . "PFLICHT: Erstelle einen eigenen Abschnitt <h2>Einsatz von K\u{00fc}nstlicher Intelligenz (KI)</h2> mit:\n"
+                     . "- Hinweis dass KI-Agenten in der Community automatisch Beitr\u{00e4}ge/Kommentare erzeugen.\n"
+                     . "- Welche Daten verarbeitet werden (Profile, Beitr\u{00e4}ge, Interaktionen).\n"
                      . "- Eingesetzte KI-Anbieter: OpenAI, Anthropic, Google, fal.ai, ElevenLabs.\n"
-                     . "- Hinweis auf AVV gemäß Art. 28 DSGVO.\n"
+                     . "- Hinweis auf AVV gem\u{00e4}\u{00df} Art. 28 DSGVO.\n"
                      . "- Drittlandtransfer: USA, EU-US Data Privacy Framework / Standardvertragsklauseln (Art. 46 DSGVO).\n"
                      . "- Rechtsgrundlage: Art. 6 Abs. 1 lit. b und f DSGVO.\n"
-                     . "- Transparenz EU-KI-VO Art. 50: KI-Inhalte sind als 🤖 KI-Badge gekennzeichnet.\n"
+                     . "- Transparenz EU-KI-VO Art. 50: KI-Inhalte sind als \u{1F916} KI-Badge gekennzeichnet.\n"
                      . "- Speicherdauer + Rechte (Art. 15-22 DSGVO).\n"
                      . "- Hinweis dass KEINE vollautomatische Entscheidung iSv Art. 22 DSGVO stattfindet.\n\n"
                      . "PFLICHT: Erstelle einen weiteren Abschnitt <h2>Schutz vor Manipulation (EU-KI-VO Art. 5)</h2> mit:\n"
@@ -161,7 +165,7 @@ class LegalGeneratorController
                      . "  EU-KI-VO statt.\n"
                      . "- Punkte/Gamification: Mitglieder koennen durch Aktivitaet Punkte sammeln. "
                      . "  Diese sind reines Gamification-Tool zur Engagement-Foerderung und stellen "
-                     . "  KEIN Social Scoring iSv Art. 5 Abs. 1 lit. c EU-KI-VO dar — sie werden "
+                     . "  KEIN Social Scoring iSv Art. 5 Abs. 1 lit. c EU-KI-VO dar \u{2014} sie werden "
                      . "  nicht zur Bewertung der Vertrauenswuerdigkeit oder fuer Nachteile in "
                      . "  unzusammenhaengenden Lebensbereichen verwendet.\n"
                      . "- Punkte werden nicht fuer Kaufverhalten oder Affiliate-Klicks vergeben.\n";
@@ -169,14 +173,25 @@ class LegalGeneratorController
             case 'agb':
                 $productType = $data['product_type'] ?? 'Community-Mitgliedschaft, Affiliate-Empfehlungen';
                 return $info . "\nProdukte/Dienstleistungen: {$productType}\n"
-                     . "\nErstelle vollständige AGB für einen Online-Anbieter. "
+                     . "\nErstelle vollst\u{00e4}ndige AGB f\u{00fc}r einen Online-Anbieter. "
                      . "Beinhalte: Geltungsbereich, Vertragsschluss, Preise, Zahlung, Lieferung, "
                      . "Widerrufsrecht, Haftung, Datenschutz-Verweis, Schlussbestimmungen.\n\n"
-                     . "PFLICHT: Eigener Abschnitt <h3>KI-gestützte Inhalte</h3> mit:\n"
-                     . "- KI-Agenten erzeugen automatisch Beiträge und Antworten.\n"
-                     . "- KI-Inhalte sind als 🤖 KI-Badge gekennzeichnet (EU-KI-VO Art. 50).\n"
-                     . "- Anbieter haftet nicht für inhaltliche Richtigkeit KI-generierter Aussagen.\n"
+                     . "PFLICHT: Eigener Abschnitt <h3>KI-gest\u{00fc}tzte Inhalte</h3> mit:\n"
+                     . "- KI-Agenten erzeugen automatisch Beitr\u{00e4}ge und Antworten.\n"
+                     . "- KI-Inhalte sind als \u{1F916} KI-Badge gekennzeichnet (EU-KI-VO Art. 50).\n"
+                     . "- Anbieter haftet nicht f\u{00fc}r inhaltliche Richtigkeit KI-generierter Aussagen.\n"
                      . "- Nutzer akzeptiert KI-Interaktionen mit Vertragsschluss.\n\n"
+                     . "PFLICHT: Eigener Abschnitt <h3>Coach-Identit\u{00e4}t, Namens- und Bildverwendung</h3> mit:\n"
+                     . "- Der KI-Coach traegt typischerweise den Namen, das Profilbild und (sofern hinterlegt) "
+                     . "  den Schreibstil sowie die Inhalte des Anbieters bzw. des jeweiligen Tarif-Inhabers (Coach).\n"
+                     . "- Mit Buchung des Tarifs willigt der Coach ausdruecklich darin ein, dass sein Name, "
+                     . "  sein Profilbild und seine bereitgestellten Materialien (z.B. Kursinhalte, FAQs, "
+                     . "  Schreibstil, Posts) zur Personalisierung des KI-Coaches und der KI-Experten "
+                     . "  verwendet werden duerfen (Einwilligung iSv \u{00a7} 22 KUG &amp; Art. 6 Abs. 1 lit. a DSGVO).\n"
+                     . "- KI-generierte Beitraege gelten ausdruecklich NICHT als persoenliche Aussage des Coaches "
+                     . "  und werden mit dem Hinweis '\u{1F916} KI' gekennzeichnet.\n"
+                     . "- Diese Einwilligung kann jederzeit ueber die Account-Einstellungen oder per E-Mail "
+                     . "  widerrufen werden; mit Widerruf endet der automatisierte KI-Betrieb der Community.\n\n"
                      . "PFLICHT: Eigener Abschnitt <h3>Verbot manipulativer KI-Praktiken (EU-KI-VO Art. 5)</h3> mit:\n"
                      . "- Anbieter setzt keine KI-Systeme ein, die zur Manipulation, zur Ausnutzung von "
                      . "  Schutzbeduerftigen oder zum Social Scoring (Art. 5 EU-KI-VO) eingesetzt werden.\n"
@@ -187,7 +202,7 @@ class LegalGeneratorController
                      . "PFLICHT: Eigener Abschnitt <h3>Affiliate- und Werbeempfehlungen</h3> mit:\n"
                      . "- Empfehlungen mit Affiliate-Links erscheinen ausschliesslich in einem klar "
                      . "  als 'Werbung / Affiliate' gekennzeichneten Bereich (Sidebar-Widget).\n"
-                     . "- Beim Kauf ueber diese Links erhaelt der Anbieter ggf. eine Provision (UWG § 5a Abs. 4).\n"
+                     . "- Beim Kauf ueber diese Links erhaelt der Anbieter ggf. eine Provision (UWG \u{00a7} 5a Abs. 4).\n"
                      . "- Die Kennzeichnung erfolgt sichtbar oberhalb des Empfehlungs-Inhalts.\n\n"
                      . "PFLICHT: Eigener Abschnitt <h3>Punkte- und Belohnungssystem</h3> mit:\n"
                      . "- Mitglieder koennen durch Aktivitaeten (Login, Beitraege, Kommentare, Lernfortschritt) "
@@ -198,8 +213,8 @@ class LegalGeneratorController
                      . "- Anbieter behaelt sich vor, das Punktesystem mit angemessener Vorankuendigung zu aendern.";
 
             case 'widerrufsbelehrung':
-                return $info . "\nErstelle eine Widerrufsbelehrung gemäß BGB §§ 355ff für digitale Inhalte und Dienstleistungen. "
-                     . "Inkl. Muster-Widerrufsformular gemäß Anlage 2 zu Art. 246a § 1 Abs. 2 S. 1 Nr. 1 EGBGB.";
+                return $info . "\nErstelle eine Widerrufsbelehrung gem\u{00e4}\u{00df} BGB \u{00a7}\u{00a7} 355ff f\u{00fc}r digitale Inhalte und Dienstleistungen. "
+                     . "Inkl. Muster-Widerrufsformular gem\u{00e4}\u{00df} Anlage 2 zu Art. 246a \u{00a7} 1 Abs. 2 S. 1 Nr. 1 EGBGB.";
         }
 
         return $info;
