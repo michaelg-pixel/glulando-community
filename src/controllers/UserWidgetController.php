@@ -1,6 +1,7 @@
 <?php
 /**
- * UserWidgetController v1.1
+ * UserWidgetController v1.2
+ * v1.2: Fix wBookmarks - korrekte Tabelle ist post_bookmarks (nicht bookmarks)
  * v1.1: Fix wReferral - nutzt affiliates.promo_code (Spalte users.referral_token existiert nicht)
  * Persoenliche Widgets, die der einzelne Member fuer sich selbst aktiviert.
  * Im Gegensatz zu CommunityWidgetController (Admin-weit) gehoeren diese
@@ -124,8 +125,9 @@ class UserWidgetController
 
     private function wBookmarks(int $uid, int $wid): array
     {
+        // v1.2: korrekte Tabelle ist post_bookmarks
         $rows = $this->db->query(
-            "SELECT p.id, LEFT(p.content, 60) as snippet, p.created_at FROM bookmarks b JOIN posts p ON p.id = b.post_id WHERE b.user_id = ? AND p.webapp_id = ? ORDER BY b.created_at DESC LIMIT 5",
+            "SELECT p.id, LEFT(p.content, 60) as snippet, p.created_at FROM post_bookmarks b JOIN posts p ON p.id = b.post_id WHERE b.user_id = ? AND p.webapp_id = ? ORDER BY b.created_at DESC LIMIT 5",
             [$uid, $wid]
         );
         return ['posts' => array_map(fn($r) => ['id' => (int)$r->id, 'snippet' => $r->snippet, 'created_at' => $r->created_at], $rows)];
