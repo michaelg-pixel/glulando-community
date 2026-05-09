@@ -54,7 +54,7 @@ class CoachDmController
 
         // Voucher pruefen
         $voucher = $this->db->queryOne(
-            "SELECT id FROM user_perks
+            "SELECT id, meta FROM user_perks
              WHERE user_id = ? AND webapp_id = ? AND perk_type = 'coach_dm_voucher'
                AND consumed_at IS NULL
                AND (expires_at IS NULL OR expires_at > NOW())
@@ -81,15 +81,16 @@ class CoachDmController
             [$roomId, $user->sub, $prefixedMessage]
         );
 
-        // Voucher konsumieren + Meta updaten
+        // Voucher konsumieren — Meta sicher PHP-seitig mergen
+        $meta = is_string($voucher->meta) ? (json_decode($voucher->meta, true) ?: []) : ($voucher->meta ?: []);
+        $meta['room_id'] = $roomId;
+        $meta['message_id'] = $messageId;
         $this->db->execute(
-            "UPDATE user_perks SET consumed_at = NOW(),
-             meta = JSON_SET(COALESCE(meta,'{}'), '$.room_id', ?, '$.message_id', ?)
-             WHERE id = ?",
-            [$roomId, $messageId, $voucher->id]
+            "UPDATE user_perks SET consumed_at = NOW(), meta = ? WHERE id = ?",
+            [json_encode($meta, JSON_UNESCAPED_UNICODE), $voucher->id]
         );
 
-        // Notification fuer Coach (nutzt nur vorhandene Spalten: type, title, message, link)
+        // Notification fuer Coach (nutzt nur vorhandene Spalten)
         try {
             $this->db->insert(
                 "INSERT INTO notifications (webapp_id, user_id, type, title, message, link, is_read, created_at)
@@ -128,7 +129,6 @@ class CoachDmController
 
     private function findOrCreateDmRoom(int $memberId, int $coachId, int $webappId): ?int
     {
-        // Existierenden DM-Room mit beiden Teilnehmern finden
         $existing = $this->db->queryOne(
             "SELECT cr.id FROM chat_rooms cr
              JOIN chat_room_members m1 ON m1.room_id = cr.id AND m1.user_id = ?
@@ -139,7 +139,6 @@ class CoachDmController
         );
         if ($existing) return (int)$existing->id;
 
-        // Neu anlegen
         try {
             $roomId = (int)$this->db->insert(
                 "INSERT INTO chat_rooms (webapp_id, name, type, created_by, created_at)
