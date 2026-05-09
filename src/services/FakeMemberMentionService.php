@@ -1,10 +1,10 @@
 <?php
 /**
- * glulando.de — FakeMemberMentionService v2.1
- * v2.1 (2026-05-08): + OfferContextHelper im Prompt - @-Mention auf KI-Experten
- *      kann jetzt auch Preisfragen mit korrekten Werten + Links beantworten.
- * v2.0: Thread-Kontext (vorheriger Expert-Kommentar) + Deep-Dive-Erkennung
- *       fuer ausfuehrliche Folgefrage-Antworten. Char-Limit 150 -> 1500.
+ * glulando.de — FakeMemberMentionService v2.2
+ * v2.2 (2026-05-09): + AdvertLabelEnforcer auf finalem Reply (UWG §5a Abs. 4).
+ *      Garantiert Werbe-Kennzeichnung bei externen Links auch bei @-Mentions.
+ * v2.1: + OfferContextHelper im Prompt
+ * v2.0: Thread-Kontext + Deep-Dive-Erkennung. Char-Limit 150 -> 1500.
  * v1.2: CommentNotificationService
  * v1.1: Duplicate guard + better @name matching
  */
@@ -72,6 +72,9 @@ class FakeMemberMentionService
 
                 $reply = $this->generateMentionReply($wid, $m, $c, $previousOwnComment);
                 if (!$reply) continue;
+
+                // v2.2: Werbe-Kennzeichnung garantieren — Sicherheitsnetz vor Insert.
+                $reply = AdvertLabelEnforcer::enforce($reply);
 
                 $commentId = $this->db->insert(
                     "INSERT INTO comments (post_id, user_id, parent_id, content, fake_member_id, display_name_override, avatar_url_override, created_at)
@@ -144,7 +147,8 @@ class FakeMemberMentionService
               . "\n- Du-Form, keine Signatur, kein Name am Ende."
               . "\n\nBEI PREISFRAGEN/EMPFEHLUNGEN:"
               . "\n- Nutze die ANGEBOTSLISTE unten und nenne EXAKT den Preis + Link."
-              . "\n- Erfinde NIE Produkte oder Preise die NICHT in der Liste stehen.";
+              . "\n- Erfinde NIE Produkte oder Preise die NICHT in der Liste stehen."
+              . "\n- Bei jedem externen Link: direkt dahinter \" (Werbung)\" anfuegen.";
 
         try {
             $rag = new RagService();
@@ -155,7 +159,6 @@ class FakeMemberMentionService
             }
         } catch (\Throwable $e) { error_log("[Mention] RAG: " . $e->getMessage()); }
 
-        // v2.1: OfferContextHelper - alle Angebote mit Preis + Link
         try { $sys .= OfferContextHelper::getOfferBlock($wid); } catch (\Throwable $e) {}
 
         try {
