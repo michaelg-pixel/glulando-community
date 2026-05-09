@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Cron: Minutely v1.6
+ * glulando.de — Cron: Minutely v1.7
+ * v1.7: + EventReminders (60min/15min/start Push fuer RSVP=going)
  * v1.6: FIX — register() entfernt (existierte nicht, crashte den gesamten Cron)
  * v1.5: + FakeMemberLangPatch registrieren (EN-Communities posten auf Englisch)
  * v1.4: + BulkAvatarQueue (Coach-Avatar-Generierung)
@@ -36,3 +37,7 @@ runFunnelAutopilotQueue();
 // v1.4: Bulk Avatar Queue (Coach-Avatare via fal.ai)
 require_once __DIR__ . '/../src/cron/bulk-avatar-runner.php';
 runBulkAvatarQueue();
+
+// v1.7: Event-Reminder Pushes (60min / 15min / Start)
+require_once __DIR__ . '/../src/cron/event-reminders-runner.php';
+runEventReminders();
