@@ -1,18 +1,17 @@
 /**
- * community-spaces-card-fix.js v1.1
- * v1.1: Populiert globale Icons-Map damit community-spaces-sidebar-icons.js
- *       Lucide-Namen ('users','calendar','dollar','comment'...) korrekt rendert.
- *       Plus DOM-Enhancement fuer .wa-it Channels-Liste (Defense in Depth).
+ * community-spaces-card-fix.js v1.2
+ * v1.2: TreeWalker-Approach. Sucht in space-items und rail nach Text-Nodes
+ *       die EXAKT einen Lucide-Icon-Namen enthalten (z.B. 'calendar','dollar')
+ *       und ersetzt sie durch das passende SVG. Funktioniert unabhaengig
+ *       von der konkreten DOM-Struktur. Plus globale Icons-Map Befuellung.
+ * v1.1: Globale Icons-Map befuellt
  * v1.0: DOM-Observer fuer .wa-it Items
- *
- * Non-invasiv: kein Eingriff in Original-Files.
  */
 (function(){
 'use strict';
 
 var SA = 'width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"';
 
-/* ── Lucide-Icon Map (kompakt) ──────────────────────────── */
 var ICONS = {
  'users':'<svg '+SA+'><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>',
  'user':'<svg '+SA+'><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>',
@@ -52,128 +51,92 @@ ICONS['robot'] = ICONS['bot'];
 ICONS['chat'] = ICONS['message-circle'];
 ICONS['euro'] = ICONS['dollar'];
 
-/* ── Globale Icons-Map befuellen (zentraler Fix) ────────── */
+/* Globale Icons-Map befuellen */
 window.Icons = window.Icons || {};
 Object.keys(ICONS).forEach(function(k){
  if(!window.Icons[k]) window.Icons[k] = ICONS[k];
 });
 
-/* Bestehende Renderer triggern damit sie neu zeichnen */
-function triggerExistingRenderers(){
- try{ if(typeof window.refreshSpacesSidebarIcons === 'function') window.refreshSpacesSidebarIcons(); }catch(e){}
- try{ if(typeof window.refreshSpacesStrip === 'function') window.refreshSpacesStrip(); }catch(e){}
+/* ── TreeWalker: Text-Nodes mit Icon-Namen ersetzen ───── */
+var SCAN_SELECTORS = [
+ '[data-id^="sp-"]',
+ '.csi-item',
+ '.csi-rail-btn',
+ '.wa-strip-it',
+ '[data-space-id]',
+ '[data-sid]'
+];
+
+var _replaced = new WeakSet();
+var _stats = { scanned: 0, fixed: 0 };
+
+function fixIconTextIn(root){
+ if(!root || _replaced.has(root)) return 0;
+ var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+  acceptNode: function(node){
+   var t = node.textContent.trim();
+   if(t.length < 2 || t.length > 30) return NodeFilter.FILTER_REJECT;
+   if(!/^[a-z][a-z0-9\-]*$/.test(t)) return NodeFilter.FILTER_REJECT;
+   if(!ICONS[t]) return NodeFilter.FILTER_REJECT;
+   return NodeFilter.FILTER_ACCEPT;
+  }
+ });
+
+ var nodes = [];
+ var n;
+ while((n = walker.nextNode())) nodes.push(n);
+ if(!nodes.length){ _replaced.add(root); return 0; }
+
+ nodes.forEach(function(textNode){
+  var key = textNode.textContent.trim();
+  var parent = textNode.parentElement;
+  if(!parent) return;
+  /* Ganzen Parent-Inhalt durch SVG ersetzen */
+  parent.innerHTML = '<span style="display:flex;align-items:center;justify-content:center;width:100%;height:100%;color:currentColor">'+ICONS[key]+'</span>';
+  _stats.fixed++;
+ });
+
+ _replaced.add(root);
+ return nodes.length;
 }
 
-if(document.readyState === 'loading'){
- document.addEventListener('DOMContentLoaded', triggerExistingRenderers);
-} else {
- setTimeout(triggerExistingRenderers, 100);
-}
-
-/* ── Optionale DOM-Aufwertung fuer .wa-it Channels-Liste ─ */
-function isLucideName(s){ return typeof s==='string' && /^[a-z][a-z0-9\-]*$/.test(s); }
-
-function escAttr(s){
- return String(s||'').replace(/[&<>"']/g, function(c){
-  return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];
+function scan(){
+ _stats.scanned = 0;
+ SCAN_SELECTORS.forEach(function(sel){
+  document.querySelectorAll(sel).forEach(function(el){
+   _stats.scanned++;
+   fixIconTextIn(el);
+  });
  });
 }
 
-function decodeFallback(raw){
- var d=document.createElement('div');
- d.innerHTML=String(raw||'&#128172;');
- return d.textContent || '\uD83D\uDCAC';
-}
-
-window.GlSpaceIcon = {
- render: function(space){
-  if(!space) return decodeFallback(null);
-  if(space.image_url){
-   return '<img src="'+escAttr(space.image_url)+'" alt="" style="width:100%;height:100%;border-radius:12px;object-fit:cover">';
-  }
-  var col = space.color || '#6366F1';
-  if(isLucideName(space.icon) && ICONS[space.icon]){
-   return '<span style="display:flex;align-items:center;justify-content:center;width:100%;height:100%;color:'+col+'">'+ICONS[space.icon]+'</span>';
-  }
-  return '<span style="font-size:22px">'+decodeFallback(space.icon)+'</span>';
- }
+/* ── Globale API + Refresh-Trigger ─────────────────────── */
+window.GlSpaceFix = {
+ scan: scan,
+ stats: function(){ return Object.assign({}, _stats); },
+ reset: function(){ _replaced = new WeakSet(); scan(); }
 };
 
-if(typeof API === 'undefined') return;
-
-var _cache = null, _fetching = false, _lastFetch = 0;
-var TTL = 30000;
-
-async function getSpaces(force){
- var now = Date.now();
- if(!force && _cache && now - _lastFetch < TTL) return _cache;
- if(_fetching) return _cache || [];
- _fetching = true;
- try{
-  var r = await API.get('/spaces');
-  _cache = (r && r.spaces) ? r.spaces : (Array.isArray(r) ? r : []);
-  _lastFetch = now;
-  window._waSpacesCache = _cache;
- }catch(e){ _cache = _cache || []; }
- _fetching = false;
- return _cache;
-}
-
-function isChannelsActive(){
- return !!document.querySelector('.wa-rb[data-s="channels"].active');
-}
-
-function enhanceItem(el, space){
- if(!space || el.dataset.glFixed === '1') return;
- el.dataset.glFixed = '1';
- var av = el.querySelector('.wa-it-av');
- if(av){
-  av.innerHTML = window.GlSpaceIcon.render(space);
-  av.style.background = (space.color || '#6366F1') + '14';
-  av.style.borderRadius = '12px';
- }
- var msg = el.querySelector('.wa-it-msg');
- if(msg){
-  var bits = [];
-  if(space.member_count) bits.push(space.member_count + ' Mitgl.');
-  if(space.post_count) bits.push(space.post_count + ' Posts');
-  var meta = bits.join(' \u00B7 ');
-  if(space.description){
-   var d = space.description.length > 38 ? space.description.substring(0,38)+'\u2026' : space.description;
-   msg.innerHTML = '<span>'+escAttr(d)+'</span>'+(meta?'<div style="font-size:11px;opacity:.65;margin-top:2px">'+meta+'</div>':'');
-  } else if(meta){
-   msg.textContent = meta;
-  } else {
-   msg.innerHTML = '<span style="opacity:.55">Noch keine Beitr\u00E4ge</span>';
-  }
- }
- if(!space.has_access && space.access_type !== 'free' && space.access_type){
-  el.style.opacity = '.65';
- }
-}
-
-async function enhanceList(){
- if(!isChannelsActive()) return;
- var box = document.getElementById('wa-items');
- if(!box) return;
- var items = box.querySelectorAll('.wa-it[data-id^="sp-"]');
- if(!items.length) return;
- var spaces = await getSpaces(false);
- if(!spaces.length) return;
- var byId = {};
- spaces.forEach(function(s){ byId['sp-'+s.id] = s; });
- items.forEach(function(el){ var sp = byId[el.dataset.id]; if(sp) enhanceItem(el, sp); });
-}
-
+/* ── Observer mit Debounce ─────────────────────────────── */
 var _t;
 function schedule(){
  if(_t) clearTimeout(_t);
- _t = setTimeout(enhanceList, 80);
+ _t = setTimeout(scan, 120);
+}
+
+if(document.readyState === 'loading'){
+ document.addEventListener('DOMContentLoaded', scan);
+} else {
+ setTimeout(scan, 50);
 }
 
 var obs = new MutationObserver(schedule);
-obs.observe(document.body, {childList:true, subtree:true});
+obs.observe(document.body, { childList:true, subtree:true, characterData:true });
 
-window.refreshGlSpaces = function(){ _lastFetch = 0; schedule(); triggerExistingRenderers(); };
+/* ── Bestehende Renderer triggern ──────────────────────── */
+setTimeout(function(){
+ try{ if(typeof window.refreshSpacesSidebarIcons === 'function') window.refreshSpacesSidebarIcons(); }catch(e){}
+ setTimeout(scan, 200);
+}, 300);
 
 })();
