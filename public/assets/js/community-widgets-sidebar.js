@@ -1,10 +1,9 @@
 /**
- * community-widgets-sidebar.js v3.5
- * v3.5: next_events Widget zeigt jetzt Bild + Titel + Datum als klickbare Card,
- *       fuehrt direkt zum Original-Post (data-link fuer SPA-Router).
- * v3.4: Bug-Fix: openCommunityCatalog/openUserCatalog laden jetzt erst die aktuelle Widget-Liste
- *       (verhindert "existiert schon"-Banner ohne Render). POST in try/catch — bei "existiert
- *       schon"-Fehler wird trotzdem refreshed, damit das vorhandene Widget angezeigt wird.
+ * community-widgets-sidebar.js v3.6
+ * v3.6: next_events Click bleibt im Feed - Post-Element wird gescrollt + highlighted
+ *       (kein Seiten-Wechsel mehr, wenn Post im aktuellen DOM ist).
+ * v3.5: next_events Widget zeigt Bild + Titel + Datum als klickbare Card.
+ * v3.4: openCommunityCatalog/openUserCatalog laden vor Catalog-Open aktuelle Liste.
  * v3.3: Layout-Fix Dashboard
  * v3.2: Drag&Drop Sortierung
  */
@@ -91,7 +90,7 @@ function injectCSS(){
         '.cw-cta{display:block;width:100%;padding:8px;background:#00a884;color:#fff;border-radius:8px;text-align:center;text-decoration:none;font-size:12px;font-weight:600;margin-top:8px;border:none;cursor:pointer}',
         '.cw-online-dot{width:7px;height:7px;border-radius:50%;background:#22c55e;flex-shrink:0;display:inline-block;margin-right:4px}',
         '.cw-empty{text-align:center;padding:12px 10px;color:#94a3b8;font-size:11px}',
-        /* v3.5 next_events Card-Style */
+        /* v3.5+ next_events Card */
         '.cw-ev-row{display:flex;align-items:center;gap:9px;padding:6px;margin:0 -4px 4px;border-radius:8px;text-decoration:none;color:inherit;cursor:pointer;transition:background .15s}',
         '.cw-ev-row:hover{background:#f1f5f9}',
         '.cw-ev-row:last-child{margin-bottom:0}',
@@ -99,6 +98,9 @@ function injectCSS(){
         '.cw-ev-meta{flex:1;min-width:0}',
         '.cw-ev-title{font-size:12px;font-weight:600;color:#1e293b;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-bottom:2px}',
         '.cw-ev-date{font-size:10px;color:#00a884;font-weight:600}',
+        /* v3.6 Highlight beim Scrollen zum Post im Feed */
+        '.cw-post-hl{animation:cw-flash 2.2s ease}',
+        '@keyframes cw-flash{0%{box-shadow:0 0 0 0 rgba(0,168,132,.55),0 0 0 0 rgba(0,168,132,.4)}40%{box-shadow:0 0 0 4px rgba(0,168,132,.55),0 0 24px 6px rgba(0,168,132,.25)}100%{box-shadow:0 0 0 0 rgba(0,168,132,0),0 0 0 0 rgba(0,168,132,0)}}',
         '.cw-modal{position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:60;display:flex;align-items:center;justify-content:center;padding:16px}',
         '.cw-modal-inner{background:#fff;border-radius:14px;max-width:420px;width:100%;max-height:80vh;overflow-y:auto;color:#1e293b}',
         '.cw-modal-head{padding:14px 18px;border-bottom:1px solid #e2e8f0;display:flex;justify-content:space-between;align-items:center}',
@@ -194,14 +196,15 @@ function renderRecommendation(d){
     return img + '<div style="font-weight:700;font-size:12px;line-height:1.3">'+esc(d.name.substring(0,60))+'</div>' + url;
 }
 /**
- * v3.5: Klickbare Event-Card mit Bild + Datum.
- * Klick fuehrt direkt zum Original-Post (data-link = SPA-Router).
+ * v3.5+: Klickbare Event-Card mit Bild + Datum.
+ * v3.6: Klick scrollt zum Post im Feed wenn vorhanden, sonst SPA-Nav (data-link).
  */
 function renderNextEvents(d){
     var ev = d.events || [];
     if(!ev.length) return '<div class="cw-empty">Keine Events</div>';
     return ev.map(function(e){
-        var url = e.post_url || (e.post_id ? ('/posts/' + e.post_id) : '#');
+        var pid = e.post_id || 0;
+        var url = e.post_url || (pid ? ('/posts/' + pid) : '#');
         var thumb;
         if(e.image){
             var safeImg = String(e.image).replace(/'/g, '%27').replace(/"/g, '%22');
@@ -209,7 +212,7 @@ function renderNextEvents(d){
         } else {
             thumb = '<div class="cw-ev-thumb">&#128197;</div>';
         }
-        return '<a class="cw-ev-row" href="'+esc(url)+'" data-link>' +
+        return '<a class="cw-ev-row" href="'+esc(url)+'" data-link data-event-post="'+pid+'">' +
             thumb +
             '<div class="cw-ev-meta">' +
                 '<div class="cw-ev-title">'+esc(e.title||'Termin')+'</div>' +
@@ -217,6 +220,22 @@ function renderNextEvents(d){
             '</div>' +
         '</a>';
     }).join('');
+}
+
+/**
+ * v3.6: Versucht zuerst Inline-Scroll im aktuellen Feed.
+ * Gibt true zurueck wenn Post gefunden + gescrollt wurde -> Caller cancelt Navigation.
+ */
+function tryScrollToPostInFeed(postId){
+    if(!postId) return false;
+    var el = document.querySelector('[data-post-id="'+postId+'"]');
+    if(!el) return false;
+    try{ el.scrollIntoView({behavior:'smooth', block:'center'}); }catch(_){ el.scrollIntoView(); }
+    el.classList.remove('cw-post-hl');
+    void el.offsetWidth; // restart animation
+    el.classList.add('cw-post-hl');
+    setTimeout(function(){ el.classList.remove('cw-post-hl'); }, 2400);
+    return true;
 }
 
 function renderUserWidget(w){
@@ -380,6 +399,20 @@ function bindAllEvents(scope){
     });
     scope.querySelectorAll('.cw-edit[data-edit-user]').forEach(function(b){
         b.onclick = function(){ openEditor(b.dataset.editUser, b.dataset.type); };
+    });
+    // v3.6: Event-Card Click - inline scrollen wenn Post im Feed sichtbar
+    scope.querySelectorAll('.cw-ev-row[data-event-post]').forEach(function(row){
+        row.addEventListener('click', function(e){
+            var pid = parseInt(row.getAttribute('data-event-post'), 10) || 0;
+            if(!pid) return;
+            // Drawer schliessen falls offen, damit User den Post sieht
+            var drawerOpen = document.getElementById('cw-drawer') && document.getElementById('cw-drawer').classList.contains('cw-d-open');
+            if(tryScrollToPostInFeed(pid)){
+                e.preventDefault(); e.stopPropagation();
+                if(drawerOpen) closeDrawer();
+            }
+            // sonst: data-link greift, SPA navigiert zu /posts/{id}
+        });
     });
     bindDragDrop(scope);
 }
