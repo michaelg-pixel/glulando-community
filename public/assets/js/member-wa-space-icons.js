@@ -1,12 +1,11 @@
 /**
- * member-wa-space-icons.js v3.0
- * Minimal: Fixt nur den Content-Panel Header wenn Space geoeffnet wird.
- * Sidebar-Rendering ist komplett in member-dashboard-channel-filter.js v1.1
+ * member-wa-space-icons.js v3.1
+ * v3.1: Backward-compat fuer SVG-Icon-Keys (Lucide) zusaetzlich zu Emojis
+ * v3.0: Minimal: Fixt nur Content-Panel Header
  */
 (function(){
 'use strict';
 
-/* Header-Fix: ersetze "undefined" / Globe mit echtem Space-Icon */
 var obs = new MutationObserver(function(){
     if(location.pathname !== '/dashboard') return;
     var cache = window._waSpacesCache;
@@ -32,11 +31,15 @@ var obs = new MutationObserver(function(){
     } else {
         var col = sp.color || '#6366F1';
         avEl.style.background = col + '14';
-        avEl.style.fontSize = '22px';
         avEl.style.display = 'flex';
         avEl.style.alignItems = 'center';
         avEl.style.justifyContent = 'center';
-        avEl.innerHTML = sp.icon || '&#128172;';
+        if(typeof Icons !== 'undefined' && Icons[sp.icon]){
+            avEl.innerHTML = '<span class="icon" style="width:22px;height:22px;display:inline-flex;color:'+col+'">'+Icons[sp.icon]+'</span>';
+        } else {
+            avEl.style.fontSize = '22px';
+            avEl.innerHTML = sp.icon || '&#128172;';
+        }
     }
 });
 obs.observe(document.body, {childList:true, subtree:true});
