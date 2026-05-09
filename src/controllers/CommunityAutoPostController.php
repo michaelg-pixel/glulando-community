@@ -1,15 +1,11 @@
 <?php
 /**
- * glulando.de — Community AutoPost Controller v7.8 (LITE Phase 3.5)
- * v7.8 (2026-05-09): saveConfig() prueft AiSellingComplianceGuard bevor
- *       autopost_allow_affiliate oder autopost_use_products/courses auf 1
- *       gesetzt werden koennen. Ohne Compliance-Opt-in (Disclaimer auf
- *       /admin/legal) werden diese Felder ignoriert und auf 0 erzwungen.
- *       Schliesst die Luecke: Admin konnte Affiliate-AutoPost aktivieren
- *       ohne den dokumentierten Disclaimer-Prozess zu durchlaufen.
+ * glulando.de — Community AutoPost Controller v7.9 (LITE Phase 3.5)
+ * v7.9 (2026-05-09): + AdvertLabelEnforcer auf finalem Post-Content (UWG §5a Abs. 4).
+ *      Greift wenn die KI in Kurs-/Affiliate-Posts einen Link einbaut ohne
+ *      "(Werbung)"-Label. Garantiert UWG-Konformitaet auf der finalen Text-Ebene.
+ * v7.8: saveConfig() prueft AiSellingComplianceGuard (Compliance-Gate).
  * v7.7: + AiComplianceTextRules am Ende des System-Prompts.
- *       EU KI-VO Art. 50 + UWG: KI-Identitaetsklarstellung,
- *       Werbekennzeichnung Affiliate-Links, vorsichtige Preisaussagen.
  * v7.6: + AiErrorHelper-Integration.
  * v7.5: Featured-Produkt-Boost im Affiliate-Block.
  * v7.4: + Affiliate-Button statt Roh-Link.
@@ -23,6 +19,7 @@ namespace Glulando\Controllers;
 
 use Glulando\Core\Database;
 use Glulando\Core\Response;
+use Glulando\Services\AdvertLabelEnforcer;
 use Glulando\Services\AiComplianceTextRules;
 use Glulando\Services\AiSellingComplianceGuard;
 use Glulando\Services\AiService;
@@ -44,7 +41,6 @@ class CommunityAutoPostController
         'onboarding'    => 'WILLKOMMENS-KAMPAGNE: Neue Mitglieder abholen und integrieren.',
     ];
 
-    /** Felder die ein Compliance-Opt-in erfordern wenn auf 1 gesetzt */
     private const COMPLIANCE_GATED_FIELDS = [
         'autopost_allow_affiliate',
         'autopost_use_products',
@@ -85,29 +81,18 @@ class CommunityAutoPostController
             'autopost_challenge_budget_weekly' => 20, 'autopost_challenge_max_participants' => 10,
         ];
         $data['campaigns'] = array_keys(self::$CAMPAIGNS);
-        // v7.8: Compliance-Status mitliefern damit Frontend Toggle sperren kann
         $data['compliance_opt_in'] = AiSellingComplianceGuard::canEnrichWithAffiliate($wid);
         Response::success(['config' => $data]);
     }
 
-    /**
-     * v7.8: Compliance-Gate in saveConfig().
-     * Wenn autopost_allow_affiliate / autopost_use_products / autopost_use_courses
-     * auf 1 gesetzt werden sollen, MUSS der Tenant den Compliance-Disclaimer
-     * auf /admin/legal bestaetigt haben.
-     * Ohne Opt-in: Wert wird auf 0 erzwungen, kein Fehler — Admin bemerkt es
-     * wenn er die Config wieder laedt (compliance_opt_in = false).
-     */
     public function saveConfig(array $params = []): void
     {
         $wid = $this->webappId();
         $input = json_decode(file_get_contents('php://input'), true) ?: [];
 
-        // v7.8: Compliance-Check fuer Verkaufs-Felder
         $hasComplianceOptIn = AiSellingComplianceGuard::canEnrichWithAffiliate($wid);
         foreach (self::COMPLIANCE_GATED_FIELDS as $field) {
             if (isset($input[$field]) && (int)$input[$field] === 1 && !$hasComplianceOptIn) {
-                // Erzwinge 0 statt Fehler — sanftere UX, Hinweis kommt via compliance_opt_in
                 $input[$field] = 0;
                 error_log("[AutoPost] Compliance-Gate: webapp={$wid} tried to enable {$field} without opt-in — forced to 0");
             }
@@ -250,7 +235,6 @@ class CommunityAutoPostController
         );
         $coachName = trim(($adminRow->first_name ?? '') ?: ($adminRow->name ?? 'Coach'));
 
-        // v7.8: Compliance-Guard auch beim Generieren (Cron-Schutz)
         $useCourses     = (int)($cfg?->autopost_use_courses ?? 0) && AiSellingComplianceGuard::canReferenceOwnProducts($wid) ? 1 : 0;
         $useProducts    = (int)($cfg?->autopost_use_products ?? 0) && AiSellingComplianceGuard::canReferenceOwnProducts($wid) ? 1 : 0;
         $allowAffiliate = (int)($cfg?->autopost_allow_affiliate ?? 0) && AiSellingComplianceGuard::canEnrichWithAffiliate($wid) ? 1 : 0;
@@ -275,6 +259,7 @@ class CommunityAutoPostController
         $sys .= "\nKein einziger Block-Text. Lieber kurze Saetze und Atempausen.";
         if ($courseBlock) {
             $sys .= "\n\nWenn du einen Kurs/Produkt empfiehlst, baue den EXAKTEN Link natuerlich in den Text ein. Nicht jeder Post muss empfehlen.";
+            $sys .= "\nBei JEDEM Link den du in den Text schreibst: direkt dahinter \" (Werbung)\" anfuegen.";
             $sys .= "\nSchreibe am ENDE: KURS_ID:123 (oder KURS_ID:0)";
         }
         if ($affiliateBlock) {
@@ -332,6 +317,10 @@ class CommunityAutoPostController
                 $isChall = ((int)$m[1] === 1);
                 $text = trim(preg_replace('/\n?CHALLENGE:\d/i', '', $text));
             }
+
+            // v7.9: Werbe-Kennzeichnung garantieren — Sicherheitsnetz auf Text-Ebene.
+            $text = AdvertLabelEnforcer::enforce($text);
+
             return [
                 'content'                => $text,
                 'course_id'              => $courseId,
