@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — Space Auto-Reply Service v3.0
+ * glulando.de — Space Auto-Reply Service v3.1
+ * v3.1 (2026-05-09): + AiComplianceTextRules::block() im System-Prompt.
+ *      Erzwingt KI-Identitaet ("ich bin Coach-X's KI-Assistent"), Werbe-Kennzeichnung
+ *      "(Werbung)" bei Affiliate-Links und Verbot von "kostenlos!"-Aussagen.
+ *      EU KI-VO Art. 50 + UWG-Compliance.
  * v3.0 (2026-05-08): Lite-Mode — KI antwortet IMMER auch auf Preis-/Empfehlungs-Fragen.
  *      + OfferContextHelper liefert Liste eigener Angebote + Affiliate-Produkte
  *        mit Preis und Link in den System-Prompt.
@@ -177,6 +181,7 @@ class SpaceAutoReplyService
     }
 
     /**
+     * v3.1: + AiComplianceTextRules am Prompt-Ende.
      * v3.0: + OfferContext, lockere Anti-Hallu-Regel.
      * @return array{reply:string,product:?array}|null
      */
@@ -231,6 +236,9 @@ class SpaceAutoReplyService
         try { $sys .= OfferContextHelper::getOfferBlock($webappId); } catch (\Throwable $e) {}
 
         $sys .= GlulandoKnowledgeBase::getGlobalGuardBlock();
+
+        // v3.1: Compliance-Pflichtblock (EU KI-VO Art. 50 + UWG)
+        try { $sys .= AiComplianceTextRules::block('coach', $personaName, true); } catch (\Throwable $e) {}
 
         if ($config->use_rag ?? false) {
             try {
