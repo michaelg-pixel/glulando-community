@@ -1,5 +1,7 @@
 /**
- * community-widgets-sidebar.js v3.4
+ * community-widgets-sidebar.js v3.5
+ * v3.5: next_events Widget zeigt jetzt Bild + Titel + Datum als klickbare Card,
+ *       fuehrt direkt zum Original-Post (data-link fuer SPA-Router).
  * v3.4: Bug-Fix: openCommunityCatalog/openUserCatalog laden jetzt erst die aktuelle Widget-Liste
  *       (verhindert "existiert schon"-Banner ohne Render). POST in try/catch — bei "existiert
  *       schon"-Fehler wird trotzdem refreshed, damit das vorhandene Widget angezeigt wird.
@@ -89,6 +91,14 @@ function injectCSS(){
         '.cw-cta{display:block;width:100%;padding:8px;background:#00a884;color:#fff;border-radius:8px;text-align:center;text-decoration:none;font-size:12px;font-weight:600;margin-top:8px;border:none;cursor:pointer}',
         '.cw-online-dot{width:7px;height:7px;border-radius:50%;background:#22c55e;flex-shrink:0;display:inline-block;margin-right:4px}',
         '.cw-empty{text-align:center;padding:12px 10px;color:#94a3b8;font-size:11px}',
+        /* v3.5 next_events Card-Style */
+        '.cw-ev-row{display:flex;align-items:center;gap:9px;padding:6px;margin:0 -4px 4px;border-radius:8px;text-decoration:none;color:inherit;cursor:pointer;transition:background .15s}',
+        '.cw-ev-row:hover{background:#f1f5f9}',
+        '.cw-ev-row:last-child{margin-bottom:0}',
+        '.cw-ev-thumb{width:44px;height:44px;border-radius:8px;background:#e2e8f0 center/cover no-repeat;flex-shrink:0;display:flex;align-items:center;justify-content:center;font-size:18px;color:#94a3b8}',
+        '.cw-ev-meta{flex:1;min-width:0}',
+        '.cw-ev-title{font-size:12px;font-weight:600;color:#1e293b;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-bottom:2px}',
+        '.cw-ev-date{font-size:10px;color:#00a884;font-weight:600}',
         '.cw-modal{position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:60;display:flex;align-items:center;justify-content:center;padding:16px}',
         '.cw-modal-inner{background:#fff;border-radius:14px;max-width:420px;width:100%;max-height:80vh;overflow-y:auto;color:#1e293b}',
         '.cw-modal-head{padding:14px 18px;border-bottom:1px solid #e2e8f0;display:flex;justify-content:space-between;align-items:center}',
@@ -183,10 +193,30 @@ function renderRecommendation(d){
     var url = d.url ? '<a class="cw-cta" href="'+esc(d.url)+'" target="_blank" rel="noopener">Anschauen'+(price?' &middot; '+price:'')+'</a>' : '';
     return img + '<div style="font-weight:700;font-size:12px;line-height:1.3">'+esc(d.name.substring(0,60))+'</div>' + url;
 }
+/**
+ * v3.5: Klickbare Event-Card mit Bild + Datum.
+ * Klick fuehrt direkt zum Original-Post (data-link = SPA-Router).
+ */
 function renderNextEvents(d){
     var ev = d.events || [];
     if(!ev.length) return '<div class="cw-empty">Keine Events</div>';
-    return ev.map(function(e){return '<div class="cw-row"><span class="cw-name">'+esc(e.title||'')+'</span><span class="cw-meta">'+esc(e.date||'')+'</span></div>';}).join('');
+    return ev.map(function(e){
+        var url = e.post_url || (e.post_id ? ('/posts/' + e.post_id) : '#');
+        var thumb;
+        if(e.image){
+            var safeImg = String(e.image).replace(/'/g, '%27').replace(/"/g, '%22');
+            thumb = '<div class="cw-ev-thumb" style="background-image:url(\''+safeImg+'\')"></div>';
+        } else {
+            thumb = '<div class="cw-ev-thumb">&#128197;</div>';
+        }
+        return '<a class="cw-ev-row" href="'+esc(url)+'" data-link>' +
+            thumb +
+            '<div class="cw-ev-meta">' +
+                '<div class="cw-ev-title">'+esc(e.title||'Termin')+'</div>' +
+                '<div class="cw-ev-date">'+esc(e.date||'')+'</div>' +
+            '</div>' +
+        '</a>';
+    }).join('');
 }
 
 function renderUserWidget(w){
@@ -363,17 +393,12 @@ function refreshAll(){
 }
 
 async function openCommunityCatalog(){
-    // v3.4: Vor Catalog-Öffnen aktuelle Liste laden — verhindert "existiert schon"-Banner
     await Promise.all([loadCommunityCatalog(), loadCommunity()]);
     var existing = _community.map(function(w){return w.type;});
     showCatalogModal('Community-Widget hinzufuegen', _communityCatalog, existing, async function(type){
         var ok = true;
-        try {
-            await API.post('/admin/community/widgets', {widget_type: type});
-        } catch(e) {
-            // Backend sagt "schon vorhanden" — trotzdem reload + render
-            ok = false;
-        }
+        try { await API.post('/admin/community/widgets', {widget_type: type}); }
+        catch(e) { ok = false; }
         await loadCommunity(); refreshAll();
         if(typeof Toast !== 'undefined'){
             if(ok) Toast.success('Widget hinzugefuegt');
@@ -382,17 +407,12 @@ async function openCommunityCatalog(){
     });
 }
 async function openUserCatalog(){
-    // v3.4: Vor Catalog-Öffnen aktuelle Liste laden — verhindert "existiert schon"-Banner
     await Promise.all([loadUserCatalog(), loadUserWidgets()]);
     var existing = _userWidgets.map(function(w){return w.type;});
     showCatalogModal('Eigenes Widget hinzufuegen', _userCatalog, existing, async function(type){
         var ok = true;
-        try {
-            await API.post('/me/widgets' + widParam(), {widget_type: type});
-        } catch(e) {
-            // Backend sagt "schon vorhanden" — trotzdem reload + render
-            ok = false;
-        }
+        try { await API.post('/me/widgets' + widParam(), {widget_type: type}); }
+        catch(e) { ok = false; }
         await loadUserWidgets(); refreshAll();
         if(typeof Toast !== 'undefined'){
             if(ok) Toast.success('Widget hinzugefuegt');
