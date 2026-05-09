@@ -71,7 +71,8 @@ $launchDate = '2026-06-11T20:00:00+02:00';
       .hm-stat-s{font-size:9px;color:#d1d5db;margin-top:2px}
       .hm-card{background:#fff;border:1px solid var(--border);border-radius:12px;padding:14px;font-size:13px}
       .hm-marketing{display:flex;gap:10px;align-items:center}
-      .hm-mkt-av{width:36px;height:36px;border-radius:50%;background:linear-gradient(135deg,#a78bfa,#8b5cf6);flex-shrink:0}
+      .hm-mkt-av{width:36px;height:36px;border-radius:50%;background:linear-gradient(135deg,#a78bfa,#8b5cf6);flex-shrink:0;position:relative}
+      .hm-mkt-av::after{content:"🤖";position:absolute;bottom:-2px;right:-2px;width:16px;height:16px;background:#fff;border-radius:50%;display:grid;place-items:center;font-size:9px;border:1px solid #e5e7eb}
       .hm-mkt-info{flex:1;min-width:0}
       .hm-mkt-title{font-weight:600;font-size:12.5px;color:#1f2937}
       .hm-mkt-sub{font-size:10.5px;color:#9ca3af;display:flex;gap:4px;align-items:center;margin-top:2px}
@@ -99,7 +100,8 @@ $launchDate = '2026-06-11T20:00:00+02:00';
       .hm-feed-all{font-size:11px;color:#6b7280}
       .hm-feed-item{display:flex;gap:10px;padding:10px 0;border-bottom:1px solid #f3f4f6}
       .hm-feed-item:last-child{border-bottom:0}
-      .hm-feed-av{width:30px;height:30px;border-radius:50%;background:linear-gradient(135deg,#94a3b8,#64748b);flex-shrink:0}
+      .hm-feed-av{width:30px;height:30px;border-radius:50%;background:linear-gradient(135deg,#94a3b8,#64748b);flex-shrink:0;position:relative}
+      .hm-feed-av::after{content:"🤖";position:absolute;bottom:-2px;right:-2px;width:14px;height:14px;background:#fff;border-radius:50%;display:grid;place-items:center;font-size:8px;border:1px solid #e5e7eb}
       .hm-feed-meta{flex:1;min-width:0}
       .hm-feed-name{font-size:11.5px;font-weight:700;color:#1f2937}
       .hm-feed-time{font-size:9.5px;color:#9ca3af;margin-bottom:4px}
@@ -231,7 +233,7 @@ $launchDate = '2026-06-11T20:00:00+02:00';
                   <div class="hm-feed-av"></div>
                   <div class="hm-feed-meta">
                     <div class="hm-feed-name">KI-Coach</div>
-                    <div class="hm-feed-time">gestern, 20:00</div>
+                    <div class="hm-feed-time">gestern, 20:00 · 🤖 KI-generiert</div>
                     <div class="hm-feed-text">Hey Community, heute mal eine Empfehlung — ich hab letzte Woche dieses Buch gelesen und es passt perfekt zu eurem Setup…</div>
                     <div class="hm-feed-react"><span>❤ 8</span><span>💬 5</span></div>
                   </div>
@@ -313,7 +315,7 @@ $launchDate = '2026-06-11T20:00:00+02:00';
       <div class="card" data-reveal>
         <div class="card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M8 12l2 2 5-5"/></svg></div>
         <h3>KI-Coach 24/7 <span class="status live" style="vertical-align:middle">Live</span></h3>
-        <p style="color:var(--mute);font-size:14.5px">Moderiert deine Community, beantwortet Fragen, postet Impulse. Trainiert auf deine Inhalte, deinen Stil — keine generischen ChatGPT-Antworten.</p>
+        <p style="color:var(--mute);font-size:14.5px">Moderiert deine Community, beantwortet Fragen, postet Impulse. Nutzt deine Inhalte und deinen Stil als Wissensbasis (RAG) — keine generischen ChatGPT-Antworten.</p>
       </div>
       <div class="card" data-reveal data-reveal-delay="1">
         <div class="card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 11h-6M19 8v6"/></svg></div>
@@ -323,7 +325,7 @@ $launchDate = '2026-06-11T20:00:00+02:00';
       <div class="card" data-reveal data-reveal-delay="2">
         <div class="card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg></div>
         <h3>30 Tage Auto-Posts <span class="status live" style="vertical-align:middle">Live</span></h3>
-        <p style="color:var(--mute);font-size:14.5px">Beim Setup vorbefüllter Kalender mit 30 Tagen Content. Mix aus Mehrwert, Diskussionsfragen und Affiliate-Empfehlungen — automatisch geplant.</p>
+        <p style="color:var(--mute);font-size:14.5px">Beim Setup vorbefüllter Kalender mit 30 Tagen Content. Mix aus Mehrwert, Diskussionsfragen und Affiliate-Empfehlungen — automatisch geplant, jeder KI-Post sichtbar als „🤖 KI" gekennzeichnet.</p>
       </div>
       <div class="card" data-reveal>
         <div class="card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="13.5" cy="6.5" r="1.5" fill="currentColor"/><circle cx="17.5" cy="10.5" r="1.5" fill="currentColor"/><circle cx="8.5" cy="7.5" r="1.5" fill="currentColor"/><circle cx="6.5" cy="12" r="1.5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c1.1 0 2-.9 2-2v-.09c0-.9.7-1.6 1.5-1.6.4 0 .8.2 1.1.5A2 2 0 0020 20.5 10 10 0 0012 2z"/></svg></div>
@@ -333,7 +335,7 @@ $launchDate = '2026-06-11T20:00:00+02:00';
       <div class="card" data-reveal data-reveal-delay="1">
         <div class="card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M16 8l-8 8M8 8l8 8"/></svg></div>
         <h3>Affiliate-Sales auf Autopilot <span class="status live" style="vertical-align:middle">Live</span></h3>
-        <p style="color:var(--mute);font-size:14.5px">KI-Experten verlinken passende Digistore24-Produkte automatisch — mit deiner DS24-ID. Du verdienst, ohne einen einzigen Promolink selbst zu posten.</p>
+        <p style="color:var(--mute);font-size:14.5px">KI-Experten verlinken passende Digistore24-Produkte automatisch — mit deiner DS24-ID. Jede Empfehlung sichtbar als „📢 Anzeige" gekennzeichnet (UWG § 5a).</p>
       </div>
       <div class="card" data-reveal data-reveal-delay="2">
         <div class="card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 01-3.46 0"/></svg></div>
