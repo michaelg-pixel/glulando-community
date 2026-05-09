@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando.de — GamificationService v1.1
+ * glulando.de — GamificationService v1.2
+ * v1.2: Fix — Punkte-Notification: Unicode-Escape \u{00FC} (für) wurde in Single-Quote-String literal gespeichert.
+ *       Lösung: Double-Quote-String, sodass PHP "für" korrekt interpretiert.
  * v1.1: + In-App Notification beim Punkte-Gewinn (korrekte Schreibweise "Punkte")
  *       + Achievement-Auto-Check via AchievementService nach award()
  *       + award() returns mit 'achievements'-Array für Frontend-Toast
@@ -113,19 +115,17 @@ class GamificationService
 
     /**
      * In-App Notification beim Punktegewinn
+     * WICHTIG: Double-Quote-String für korrekte Unicode-Interpretation von "f\u{00FC}r" → "für"
      */
     private function createPointsNotification(int $webappId, int $userId, int $points, string $label, string $icon): void
     {
         try {
+            $title   = $icon . ' +' . $points . ' Punkte';
+            $message = "Du hast {$points} Punkte erhalten f\u{00FC}r: {$label}";
             $this->db->insert(
                 "INSERT INTO notifications (user_id, webapp_id, type, title, message, link)
-                 VALUES (?, ?, 'gamification_points', ?, ?, '/dashboard')",
-                [
-                    $userId,
-                    $webappId,
-                    $icon . ' +' . $points . ' Punkte',
-                    'Du hast ' . $points . ' Punkte erhalten f\u{00FC}r: ' . $label
-                ]
+                 VALUES (?, ?, 'gamification_points', ?, ?, '/rewards')",
+                [$userId, $webappId, $title, $message]
             );
         } catch (\Throwable $e) {
             error_log("createPointsNotification Error: " . $e->getMessage());
@@ -139,23 +139,20 @@ class GamificationService
     {
         $levelName = self::LEVELS[$newLevel]['name'] ?? 'Level ' . $newLevel;
         try {
+            $title   = "\u{1F389} Level " . $newLevel . " erreicht!";
+            $message = "Gl\u{00FC}ckwunsch! Du bist jetzt: " . $levelName;
             $this->db->insert(
                 "INSERT INTO notifications (user_id, webapp_id, type, title, message, link)
-                 VALUES (?, ?, 'level_up', ?, ?, '/dashboard')",
-                [
-                    $userId,
-                    $webappId,
-                    "\u{1F389} Level " . $newLevel . " erreicht!",
-                    'Gl\u{00FC}ckwunsch! Du bist jetzt: ' . $levelName
-                ]
+                 VALUES (?, ?, 'level_up', ?, ?, '/rewards')",
+                [$userId, $webappId, $title, $message]
             );
 
             try {
                 $push = new PushService();
                 $push->sendToUser($userId, $webappId, [
-                    'title' => "\u{1F389} Level " . $newLevel . " erreicht!",
-                    'body'  => 'Du bist jetzt: ' . $levelName,
-                    'data'  => ['url' => '/dashboard'],
+                    'title' => $title,
+                    'body'  => $message,
+                    'data'  => ['url' => '/rewards'],
                 ], 'admin_pushes');
             } catch (\Throwable $e) {
                 error_log("LevelUp Push Error: " . $e->getMessage());
