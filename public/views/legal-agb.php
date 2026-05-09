@@ -1,5 +1,8 @@
 <?php
 // legal-agb.php — Allgemeine Geschaeftsbedingungen fuer Glulando Lite
+// v2.2 (2026-05-09): + neuer Abschnitt "Coach-Identitaet, Namens- und Bildverwendung"
+//      regelt die Einwilligung des Coaches in Namens-/Bildnutzung durch
+//      KI-Coach und KI-Experten (Persoenlichkeitsrecht §22 KUG, AI Act Art. 50)
 // v2.1 (2026-05-09): + EU KI-VO Art. 5 (Manipulationsverbot) Klausel in §9,
 //      + UWG §5a Werbe-Kennzeichnungspflicht in §10, + §10a Sales-Opt-in
 // v2.0: Lite-Anpassung (Community + KI-Experten + Affiliate), EU AI Act Art.50 verschaerft
@@ -115,6 +118,18 @@ footer a{margin:0 4px}
   </ul>
   <p><strong>Verbot manipulativer KI-Praktiken (Art. 5 EU-KI-VO):</strong> Der Anbieter setzt keine KI-Systeme ein, die zur unterschwelligen Manipulation, zur Ausnutzung von Schutzbed&uuml;rftigen oder zum Social Scoring eingesetzt werden. KI-Personas geben sich gegen&uuml;ber Mitgliedern bei jeder Empfehlung und auf Nachfrage als KI zu erkennen. KI-Systeme der Plattform treffen keine vollautomatisierten Entscheidungen mit Rechtswirkung im Sinne von Art. 22 DSGVO.</p>
   <p>Der Anbieter haftet nicht f&uuml;r Entscheidungen, die auf Basis KI-generierter Outputs getroffen werden. Der Nutzer ist verpflichtet, KI-Outputs vor Verwendung in eigenen Kontexten zu pr&uuml;fen. Mit Buchung des Tarifs best&auml;tigt der Nutzer, dass er &uuml;ber den KI-Charakter der Plattform informiert ist und seine Community-Mitglieder entsprechend informiert.</p>
+</div>
+
+<div class="card">
+  <h2>&sect; 9a Coach-Identit&auml;t, Namens- und Bildverwendung</h2>
+  <p>Der KI-Coach tr&auml;gt typischerweise den Namen, das Profilbild und &ndash; sofern vom Coach hinterlegt &ndash; den Schreibstil sowie die Inhalte des Anbieters bzw. des jeweiligen Tarif-Inhabers (Coach). Mit Buchung des Tarifs willigt der Coach ausdr&uuml;cklich darin ein, dass</p>
+  <ul>
+    <li>sein Name,</li>
+    <li>sein Profilbild,</li>
+    <li>seine bereitgestellten Materialien (z.B. Kursinhalte, FAQs, Schreibstil, Posts)</li>
+  </ul>
+  <p>zur Personalisierung des KI-Coaches und der KI-Experten verwendet werden d&uuml;rfen (Einwilligung iSv &sect; 22 KUG &amp; Art. 6 Abs. 1 lit. a DSGVO). KI-generierte Beitr&auml;ge gelten ausdr&uuml;cklich <strong>nicht</strong> als pers&ouml;nliche Aussage des Coaches und werden mit dem Hinweis &bdquo;<strong>&#129302; KI</strong>&ldquo; gekennzeichnet.</p>
+  <p>Diese Einwilligung kann jederzeit &uuml;ber die Account-Einstellungen oder per E-Mail an <a href="mailto:kontakt@glulando.de">kontakt@glulando.de</a> widerrufen werden; mit Widerruf endet der automatisierte KI-Betrieb der Community des Coaches.</p>
 </div>
 
 <div class="card">
