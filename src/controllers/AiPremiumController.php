@@ -74,7 +74,7 @@ class AiPremiumController
             $result = $ai->chat($systemPrompt, $messages, self::PREMIUM_MODEL, (int)$webapp->id, 0.65, self::PREMIUM_MAX_TOKENS);
         } catch (\Throwable $e) {
             error_log('[AiPremium] AI failed: ' . $e->getMessage());
-            Response::error('KI-Service vorrübergehend nicht verfügbar. Versuch es spaeter erneut.', 503);
+            Response::error('KI-Service voruebergehend nicht verfuegbar. Versuch es spaeter erneut.', 503);
         }
 
         // Credit dekrementieren
