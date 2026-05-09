@@ -1,8 +1,9 @@
 <?php
 /**
- * glulando.de — Post Controller v4.6
+ * glulando.de \u2014 Post Controller v4.7
+ * v4.7: + Event-Metadata Handling (metadata.event) + RSVP-Counts in feed/show/bookmarks
  * v4.6: + is_ai_reply im show() Comment-Output (fuer KI-Badge in Frontend)
- * v4.5: + WHERE p.archived_at IS NULL in feed() & bookmarks() — abgelaufene Countdown-Posts werden ausgeblendet
+ * v4.5: + WHERE p.archived_at IS NULL in feed() & bookmarks()
  * v4.4: Auto-Reply auch fuer Community-Posts (ohne space_id) triggern
  * v4.3: resolveCta() reicht metadata.cta.style an Frontend (8 Design-Varianten)
  * v4.2: + Scarcity aus metadata.scarcity
@@ -79,6 +80,22 @@ class PostController
         return ['text' => (string)$m['scarcity']['text'], 'expires_at' => (string)$exp, 'expired' => strtotime($exp) < time()];
     }
 
+    /** v4.7: Event-Metadata aus Post auslesen, um Frontend Datum/Uhrzeit/RSVP-Counts zu liefern */
+    private function resolveEvent($metadataRaw): ?array
+    {
+        if (!$metadataRaw) return null;
+        $m = is_array($metadataRaw) ? $metadataRaw : json_decode($metadataRaw, true);
+        if (!is_array($m) || empty($m['event']) || empty($m['event']['starts_at'])) return null;
+        $e = $m['event'];
+        return [
+            'starts_at'     => (string)$e['starts_at'],
+            'duration_min'  => isset($e['duration_min']) ? (int)$e['duration_min'] : null,
+            'location'      => isset($e['location']) ? (string)$e['location'] : null,
+            'location_type' => in_array($e['location_type'] ?? '', ['online','offline','hybrid']) ? $e['location_type'] : 'online',
+            'rsvp_enabled'  => !empty($e['rsvp_enabled']),
+        ];
+    }
+
     private function buildCtaMetadata(array $input): ?array
     {
         $cta = [];
@@ -93,6 +110,38 @@ class PostController
         return $cta ? ['cta' => $cta] : null;
     }
 
+    /** v4.7: Event-Felder aus Input parsen \u2192 metadata.event */
+    private function buildEventMetadata(array $input): ?array
+    {
+        if (empty($input['event']) || !is_array($input['event'])) return null;
+        $e = $input['event'];
+        $startsAt = trim((string)($e['starts_at'] ?? ''));
+        if ($startsAt === '' || strtotime($startsAt) === false) return null;
+        $event = ['starts_at' => date('c', strtotime($startsAt))];
+        if (!empty($e['duration_min'])) {
+            $d = (int)$e['duration_min'];
+            if ($d > 0 && $d <= 60 * 24 * 14) $event['duration_min'] = $d;
+        }
+        if (!empty($e['location'])) $event['location'] = mb_substr((string)$e['location'], 0, 500);
+        $lt = $e['location_type'] ?? 'online';
+        $event['location_type'] = in_array($lt, ['online','offline','hybrid']) ? $lt : 'online';
+        $event['rsvp_enabled'] = !empty($e['rsvp_enabled']);
+        return ['event' => $event];
+    }
+
+    /** v4.7: RSVP-Counts und eigenes Status fuer einen Batch von Post-IDs holen */
+    private function fetchRsvpData(array $postIds, int $userId): array
+    {
+        if (empty($postIds)) return ['counts' => [], 'mine' => []];
+        $ph = implode(',', array_fill(0, count($postIds), '?'));
+        $counts = []; $mine = [];
+        $rows = $this->db->query("SELECT post_id, status, COUNT(*) as cnt FROM post_rsvps WHERE post_id IN ({$ph}) GROUP BY post_id, status", $postIds);
+        foreach ($rows as $r) { $counts[$r->post_id][$r->status] = (int)$r->cnt; }
+        $rows = $this->db->query("SELECT post_id, status FROM post_rsvps WHERE user_id = ? AND post_id IN ({$ph})", array_merge([$userId], $postIds));
+        foreach ($rows as $r) { $mine[$r->post_id] = $r->status; }
+        return ['counts' => $counts, 'mine' => $mine];
+    }
+
     public function feed(array $params): void
     {
         $user = $this->getAuthUser();
@@ -103,7 +152,6 @@ class PostController
         $offset = ($page - 1) * $limit;
         $search = trim($_GET['search'] ?? '');
 
-        /* v4.5: archivierte (Countdown abgelaufen) Posts ausblenden */
         $where = 'p.webapp_id = ? AND p.space_id IS NULL AND p.chat_room_id IS NULL AND p.archived_at IS NULL'; $binds = [$webapp->id];
         if ($search !== '') { $where .= ' AND p.content LIKE ?'; $binds[] = '%' . $search . '%'; }
 
@@ -125,13 +173,14 @@ class PostController
             $rows = $this->db->query("SELECT post_id FROM post_bookmarks WHERE user_id = ? AND post_id IN ({$ph})", array_merge([$user->sub], $postIds));
             foreach ($rows as $r) $myBookmarks[$r->post_id] = true;
         }
+        $rsvpData = $this->fetchRsvpData($postIds, (int)$user->sub);
 
         $salespageUrls = $this->resolveSalespageUrls($posts, $webapp->id);
         $userRecord = $this->db->queryOne("SELECT role FROM users WHERE id = ?", [$user->sub]);
         $isAdmin = in_array($userRecord->role ?? '', ['admin', 'superadmin']);
         $isFounder = $this->isFounder((int)$user->sub, $webapp);
 
-        $items = array_map(function($p) use ($user, $myReactions, $reactionCounts, $isAdmin, $salespageUrls, $myBookmarks, $isFounder) {
+        $items = array_map(function($p) use ($user, $myReactions, $reactionCounts, $isAdmin, $salespageUrls, $myBookmarks, $isFounder, $rsvpData) {
             $item = $this->formatPost($p, $user->sub, $myReactions[$p->id] ?? null, $reactionCounts[$p->id] ?? [], $isAdmin);
             $item['is_admin'] = $isAdmin;
             $item['bookmarked_by_me'] = isset($myBookmarks[$p->id]);
@@ -139,6 +188,12 @@ class PostController
             if ($cta) $item['cta'] = $cta;
             $scarcity = $this->resolveScarcity($p->metadata ?? null);
             if ($scarcity) $item['scarcity'] = $scarcity;
+            $event = $this->resolveEvent($p->metadata ?? null);
+            if ($event) {
+                $event['rsvp_counts'] = $rsvpData['counts'][$p->id] ?? [];
+                $event['my_rsvp']     = $rsvpData['mine'][$p->id] ?? null;
+                $item['event'] = $event;
+            }
             if ($p->linked_type && $p->linked_id) {
                 $item['linked_type'] = $p->linked_type; $item['linked_id'] = (int)$p->linked_id;
                 $item['salespage_url'] = $salespageUrls[$p->linked_type . ':' . $p->linked_id] ?? null;
@@ -172,18 +227,32 @@ class PostController
     public function bookmarks(): void
     { $user = $this->getAuthUser(); $webapp = $this->getWebApp($user); $page = max(1, (int) ($_GET['page'] ?? 1)); $limit = 20; $offset = ($page - 1) * $limit; $isFounder = $this->isFounder((int)$user->sub, $webapp); $total = $this->db->queryOne("SELECT COUNT(*) as cnt FROM post_bookmarks pb JOIN posts p ON p.id = pb.post_id WHERE pb.user_id = ? AND p.webapp_id = ? AND p.archived_at IS NULL", [$user->sub, $webapp->id]); $posts = $this->db->query("SELECT p.id, p.user_id, p.content, p.media_url, p.media_type, p.image_url, p.likes_count, p.comments_count, p.is_pinned, p.created_at, p.linked_type, p.linked_id, p.fake_member_id, p.metadata, COALESCE(p.display_name_override, u.name) as author_name, COALESCE(p.avatar_url_override, u.avatar_url) as author_avatar, CASE WHEN p.fake_member_id IS NOT NULL THEN 'member' ELSE u.role END as author_role FROM post_bookmarks pb JOIN posts p ON p.id = pb.post_id JOIN users u ON u.id = p.user_id WHERE pb.user_id = ? AND p.webapp_id = ? AND p.archived_at IS NULL ORDER BY pb.created_at DESC LIMIT ? OFFSET ?", [$user->sub, $webapp->id, $limit, $offset]);
     $salespageUrls = $this->resolveSalespageUrls($posts, $webapp->id);
-    $items = array_map(function($p) use ($user, $isFounder, $salespageUrls) { $it = array_merge($this->formatPost($p, $user->sub, null, [], false), ['bookmarked_by_me' => true]); $cta = $this->resolveCta($p->metadata ?? null, $isFounder); if ($cta) $it['cta'] = $cta; $sc = $this->resolveScarcity($p->metadata ?? null); if ($sc) $it['scarcity'] = $sc; if ($p->linked_type && $p->linked_id) { $it['linked_type'] = $p->linked_type; $it['linked_id'] = (int)$p->linked_id; $it['salespage_url'] = $salespageUrls[$p->linked_type . ':' . $p->linked_id] ?? null; } return $it; }, $posts); Response::success(['posts' => $items, 'pagination' => ['page' => $page, 'limit' => $limit, 'total' => (int) $total->cnt, 'total_pages' => ceil((int) $total->cnt / $limit)]]); }
+    $rsvpData = $this->fetchRsvpData(array_column($posts, 'id'), (int)$user->sub);
+    $items = array_map(function($p) use ($user, $isFounder, $salespageUrls, $rsvpData) {
+        $it = array_merge($this->formatPost($p, $user->sub, null, [], false), ['bookmarked_by_me' => true]);
+        $cta = $this->resolveCta($p->metadata ?? null, $isFounder); if ($cta) $it['cta'] = $cta;
+        $sc = $this->resolveScarcity($p->metadata ?? null); if ($sc) $it['scarcity'] = $sc;
+        $ev = $this->resolveEvent($p->metadata ?? null);
+        if ($ev) { $ev['rsvp_counts'] = $rsvpData['counts'][$p->id] ?? []; $ev['my_rsvp'] = $rsvpData['mine'][$p->id] ?? null; $it['event'] = $ev; }
+        if ($p->linked_type && $p->linked_id) { $it['linked_type'] = $p->linked_type; $it['linked_id'] = (int)$p->linked_id; $it['salespage_url'] = $salespageUrls[$p->linked_type . ':' . $p->linked_id] ?? null; }
+        return $it;
+    }, $posts);
+    Response::success(['posts' => $items, 'pagination' => ['page' => $page, 'limit' => $limit, 'total' => (int) $total->cnt, 'total_pages' => ceil((int) $total->cnt / $limit)]]); }
 
     public function create(array $params): void
     { $user = $this->getAuthUser(); $input = $this->getJsonInput(); $targetWid = isset($input['webapp_id']) ? (int)$input['webapp_id'] : 0; $webapp = $this->resolveWebApp($user, $targetWid ?: null); $content = trim($input['content'] ?? ''); $mediaUrl = $input['media_url'] ?? null; $mediaType = $input['media_type'] ?? 'none'; $imageUrl = $input['image_url'] ?? null; $spaceId = isset($input['space_id']) ? (int)$input['space_id'] : null; if (empty($content) && empty($mediaUrl) && empty($imageUrl)) { Response::error('Post braucht Text, Bild oder Video.', 422); return; } if (mb_strlen($content) > self::MAX_CONTENT_LENGTH) { Response::error('Max ' . self::MAX_CONTENT_LENGTH . ' Zeichen.', 422); return; } if (!in_array($mediaType, ['image', 'video', 'bunny_video', 'none'])) $mediaType = 'none'; if ($mediaType !== 'none' && empty($mediaUrl)) $mediaType = 'none'; if ($spaceId) { $space = $this->db->queryOne("SELECT id FROM community_spaces WHERE id = ? AND webapp_id = ? AND status = 'active'", [$spaceId, $webapp->id]); if (!$space) $spaceId = null; }
     if ($spaceId) { $guard = new PremiumContentGuard(); $q = $guard->check($webapp->id, $spaceId, $content, $mediaUrl); if (!$q['pass']) { Response::error($q['feedback'], 422); return; } }
     $linkedType = in_array($input['linked_type'] ?? '', ['course','webinar','vsl','coaching']) ? $input['linked_type'] : null; $linkedId = $linkedType ? ((int)($input['linked_id'] ?? 0) ?: null) : null;
     $metadataJson = null;
+    $metaArr = [];
     $userRecord = $this->db->queryOne("SELECT role FROM users WHERE id = ?", [$user->sub]);
     if (in_array($userRecord->role ?? '', ['admin','superadmin'])) {
         $cta = $this->buildCtaMetadata($input);
-        if ($cta) $metadataJson = json_encode($cta, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        if ($cta) $metaArr = array_merge($metaArr, $cta);
     }
+    $eventMeta = $this->buildEventMetadata($input);
+    if ($eventMeta) $metaArr = array_merge($metaArr, $eventMeta);
+    if (!empty($metaArr)) $metadataJson = json_encode($metaArr, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     $postId = $this->db->insert("INSERT INTO posts (webapp_id, user_id, space_id, content, media_url, media_type, image_url, likes_count, comments_count, is_pinned, linked_type, linked_id, metadata, created_at, last_activity_at) VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?, ?, NOW(), NOW())", [$webapp->id, $user->sub, $spaceId, $content ?: null, $mediaUrl, $mediaType, $imageUrl, $linkedType, $linkedId, $metadataJson]); $creditsUsed = 0; try { $credits = new CreditService(); if (!empty($imageUrl)) { $cost = $credits->getCost('post_image_upload', $webapp->id); if ($credits->webappHasCredits($webapp->id, $cost)) { $credits->deductWebapp($webapp->id, 'post_image_upload', "Post #{$postId}"); $creditsUsed += $cost; } } if ($mediaType === 'video' && !empty($mediaUrl)) { $cost = $credits->getCost('post_video_upload', $webapp->id); if ($credits->webappHasCredits($webapp->id, $cost)) { $credits->deductWebapp($webapp->id, 'post_video_upload', "Post #{$postId}"); $creditsUsed += $cost; } } } catch (\Throwable $e) {} try { if (!empty($content)) MemberActivityHooks::onPostCreated($user->sub, $webapp->id, $content); } catch (\Throwable $e) {}
     try { if (!empty($content)) (new SpaceAutoReplyService())->handleNewPost($postId, $webapp->id, $user->sub); } catch (\Throwable $e) {}
     $post = $this->db->queryOne("SELECT p.*, COALESCE(p.display_name_override, u.name) as author_name, COALESCE(p.avatar_url_override, u.avatar_url) as author_avatar, u.role as author_role FROM posts p JOIN users u ON u.id = p.user_id WHERE p.id = ?", [$postId]);
@@ -192,6 +261,8 @@ class PostController
     $cta = $this->resolveCta($post->metadata ?? null, $isFounder);
     if ($cta) $item['cta'] = $cta;
     $sc = $this->resolveScarcity($post->metadata ?? null); if ($sc) $item['scarcity'] = $sc;
+    $ev = $this->resolveEvent($post->metadata ?? null);
+    if ($ev) { $ev['rsvp_counts'] = []; $ev['my_rsvp'] = null; $item['event'] = $ev; }
     if ($post->linked_type && $post->linked_id) { $item['linked_type'] = $post->linked_type; $item['linked_id'] = (int)$post->linked_id; $urls = $this->resolveSalespageUrls([$post], $webapp->id); $item['salespage_url'] = $urls[$post->linked_type . ':' . $post->linked_id] ?? null; }
     Response::success(['post' => $item, 'credits_used' => $creditsUsed], 'Post erstellt', 201); }
 
@@ -203,6 +274,8 @@ class PostController
     $cta = $this->resolveCta($post->metadata ?? null, $isFounder);
     if ($cta) $postData['cta'] = $cta;
     $sc = $this->resolveScarcity($post->metadata ?? null); if ($sc) $postData['scarcity'] = $sc;
+    $ev = $this->resolveEvent($post->metadata ?? null);
+    if ($ev) { $rsvpData = $this->fetchRsvpData([$postId], (int)$user->sub); $ev['rsvp_counts'] = $rsvpData['counts'][$postId] ?? []; $ev['my_rsvp'] = $rsvpData['mine'][$postId] ?? null; $postData['event'] = $ev; }
     if ($post->linked_type && $post->linked_id) {
         $postData['linked_type'] = $post->linked_type;
         $postData['linked_id'] = (int)$post->linked_id;
@@ -212,11 +285,21 @@ class PostController
     $bm = $this->db->queryOne("SELECT id FROM post_bookmarks WHERE post_id = ? AND user_id = ?", [$postId, $user->sub]); $postData['bookmarked_by_me'] = !!$bm; Response::success(['post' => $postData, 'comments' => $commentItems]); }
 
     public function update(array $params): void
-    { $user = $this->getAuthUser(); $webapp = $this->getWebApp($user); $input = $this->getJsonInput(); $postId = (int) ($params['id'] ?? 0); $post = $this->db->queryOne("SELECT id, user_id, webapp_id FROM posts WHERE id = ?", [$postId]); if (!$post) Response::error('Nicht gefunden.', 404); if ((int) $post->user_id !== (int) $user->sub) Response::error('Nur eigene.', 403); $content = trim($input['content'] ?? ''); if (empty($content)) Response::error('Leer.', 422);
+    { $user = $this->getAuthUser(); $webapp = $this->getWebApp($user); $input = $this->getJsonInput(); $postId = (int) ($params['id'] ?? 0); $post = $this->db->queryOne("SELECT id, user_id, webapp_id, metadata FROM posts WHERE id = ?", [$postId]); if (!$post) Response::error('Nicht gefunden.', 404); if ((int) $post->user_id !== (int) $user->sub) Response::error('Nur eigene.', 403); $content = trim($input['content'] ?? ''); if (empty($content)) Response::error('Leer.', 422);
     $userRecord = $this->db->queryOne("SELECT role FROM users WHERE id = ?", [$user->sub]);
+    $existing = $post->metadata ? (json_decode($post->metadata, true) ?: []) : [];
+    $newMeta = $existing;
+    $changed = false;
     if (in_array($userRecord->role ?? '', ['admin','superadmin']) && (isset($input['cta_primary_url']) || isset($input['cta_founder_url']))) {
         $cta = $this->buildCtaMetadata($input);
-        $metadataJson = $cta ? json_encode($cta, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) : null;
+        if ($cta) { $newMeta = array_merge($newMeta, $cta); $changed = true; } elseif (isset($newMeta['cta'])) { unset($newMeta['cta']); $changed = true; }
+    }
+    if (array_key_exists('event', $input)) {
+        $eventMeta = $this->buildEventMetadata($input);
+        if ($eventMeta) { $newMeta = array_merge($newMeta, $eventMeta); $changed = true; } elseif (isset($newMeta['event'])) { unset($newMeta['event']); $changed = true; }
+    }
+    if ($changed) {
+        $metadataJson = !empty($newMeta) ? json_encode($newMeta, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) : null;
         $this->db->execute("UPDATE posts SET content = ?, metadata = ? WHERE id = ?", [$content, $metadataJson, $postId]);
     } else {
         $this->db->execute("UPDATE posts SET content = ? WHERE id = ?", [$content, $postId]);
