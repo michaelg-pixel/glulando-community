@@ -1,19 +1,22 @@
 /**
- * community-wa-open-space-from-url.js v1.0
+ * community-wa-open-space-from-url.js v2.0
  *
  * Liest ?openSpace=NN aus der URL und oeffnet den Space in der WhatsApp-Shell.
  * Nutzung: Danke-Seite (routes-space-thanks.php) linkt nach DS24-Kauf auf
- *          /dashboard?openSpace={id} — dieser Patch klickt das passende
- *          Sidebar-Item, sodass der Kunde direkt im Space landet, mit
- *          Channel-Sidebar links und Widgets rechts.
+ *          /dashboard?openSpace={id}.
  *
- * Mechanik (uebernommen aus member-wa-spaces-strip.js gotoSpace()):
- *   1. Section auf 'channels' wechseln (WaDash.switchSection)
- *   2. Spaces-Strip refreshen (sodass Item gerendert wird)
- *   3. Polling auf .wa-it[data-id="sp-NN"] und click()
- *   4. URL-Param entfernen (kein Re-Trigger bei Reload)
+ * v2.0: Race-Condition gefixt. member-dashboard-wa.js ruft beim /dashboard-
+ *       Boot zuerst autoOpenCommunity() auf (oeffnet zuletzt aktive Community).
+ *       Frueher hat unser Patch parallel switchSection('channels') gerufen —
+ *       autoOpenCommunity ueberschrieb danach den rechten Pane mit dem
+ *       Community-Feed (= Effekt: "Menue blinkt, aber Space-Feed kommt nicht").
  *
- * Voraussetzungen: WaDash + member-wa-spaces-strip.js geladen.
+ *       Jetzt phasen-basiert:
+ *         1) Warten bis WaDash bereit
+ *         2) Warten bis autoOpenCommunity fertig ist (Marker: .wa-show-ct)
+ *            ODER 2s Timeout (z.B. wenn keine Community-Mitgliedschaft)
+ *         3) Genau einmal WaDash.switchSection('channels')
+ *         4) Polling auf .wa-it[data-id="sp-NN"] → click()
  */
 (function(){
 'use strict';
@@ -34,32 +37,56 @@ function clearParam(){
     } catch(e){}
 }
 
-function tryOpen(sid){
+function waitForWaDash(cb){
     var tries = 0;
     var iv = setInterval(function(){
-        tries++;
-
-        // WaDash bereit?
         if (typeof WaDash !== 'undefined' && WaDash.switchSection) {
-            try { WaDash.switchSection('channels'); } catch(e){}
-            if (typeof refreshSpacesStrip === 'function') {
-                try { refreshSpacesStrip(); } catch(e){}
-            }
-            var item = document.querySelector('.wa-it[data-id="sp-' + sid + '"]');
-            if (item) {
-                clearInterval(iv);
-                item.click();
-                clearParam();
-                return;
-            }
-        }
-
-        // Timeout nach ~10s — dann aufgeben, Param trotzdem clearen
-        if (tries > 50) {
             clearInterval(iv);
-            clearParam();
+            cb();
+            return;
         }
+        if (++tries > 50) { clearInterval(iv); clearParam(); } // ~10s
     }, 200);
+}
+
+function waitForInitialOpen(cb){
+    // autoOpenCommunity setzt .wa-show-ct auf #wa-shell.
+    // Falls keine Community auto-oeffnet (Edge-Case), nach 2s trotzdem weiter.
+    var tries = 0;
+    var iv = setInterval(function(){
+        var shell = document.getElementById('wa-shell');
+        if (shell && shell.classList.contains('wa-show-ct')) {
+            clearInterval(iv);
+            cb();
+            return;
+        }
+        if (++tries > 10) { clearInterval(iv); cb(); } // ~2s Timeout
+    }, 200);
+}
+
+function pollAndClickItem(sid){
+    var tries = 0;
+    var iv = setInterval(function(){
+        var item = document.querySelector('.wa-it[data-id="sp-' + sid + '"]');
+        if (item) {
+            clearInterval(iv);
+            item.click();
+            clearParam();
+            return;
+        }
+        if (++tries > 30) { clearInterval(iv); clearParam(); } // ~6s
+    }, 200);
+}
+
+function run(sid){
+    waitForWaDash(function(){
+        waitForInitialOpen(function(){
+            // Genau einmal Section wechseln — kein Spam-Loop mehr
+            try { WaDash.switchSection('channels'); } catch(e){}
+            // Kurze Pause, damit loadSection('channels') die Spaces gerendert hat
+            setTimeout(function(){ pollAndClickItem(sid); }, 250);
+        });
+    });
 }
 
 function init(){
@@ -68,11 +95,9 @@ function init(){
     if (!sid) return;
 
     if (document.readyState === 'complete') {
-        setTimeout(function(){ tryOpen(sid); }, 300);
+        run(sid);
     } else {
-        window.addEventListener('load', function(){
-            setTimeout(function(){ tryOpen(sid); }, 300);
-        });
+        window.addEventListener('load', function(){ run(sid); });
     }
 }
 
