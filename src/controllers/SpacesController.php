@@ -1,8 +1,8 @@
 <?php
 /**
- * glulando.de — Community Spaces Controller v3.4
+ * glulando.de — Community Spaces Controller v3.5
+ * v3.5: + space_type Feld (feed/announcement/event/qa/poll/gallery/marketplace/resources/course)
  * v3.4: Bugfix — DS24-Validation in adminUpdate nur wenn pricing-relevante Felder im Body
- *       (sonst blockt sie Bestands-Paid-Spaces ohne DS24-ID bei harmlosen Updates)
  * v3.3: + digistore_product_id (Pflicht bei access_type=paid)
  * v3.2: + PremiumContentGuard (Quality Gate)
  * v3.1: + payment_status Check
@@ -17,9 +17,11 @@ use Glulando\Services\PremiumContentGuard;
 class SpacesController
 {
     private Database $db;
+    private const VALID_SPACE_TYPES = ['feed','announcement','event','qa','poll','gallery','marketplace','resources','course'];
+
     public function __construct() { $this->db = Database::getInstance(); }
 
-    // ═══════ ADMIN ═══════════════════════════════
+    // \xE2\x95\x90\xE2\x95\x90 ADMIN \xE2\x95\x90\xE2\x95\x90
     public function adminList(array $params): void
     {
         [, $webapp] = $this->auth();
@@ -43,13 +45,15 @@ class SpacesController
         if ($accessType === 'paid' && $ds24Id === '') {
             Response::error('Digistore24 Produkt-ID ist bei kostenpflichtigen Spaces erforderlich.', 422);
         }
+        $spaceType = $d['space_type'] ?? 'feed';
+        if (!in_array($spaceType, self::VALID_SPACE_TYPES, true)) $spaceType = 'feed';
         $slug = $this->makeSlug($name, $webapp->id);
         $teaserBenefits = isset($d['teaser_benefits']) ? json_encode($d['teaser_benefits']) : null;
         $id = $this->db->insert(
-            "INSERT INTO community_spaces (webapp_id, name, slug, description, teaser_text, teaser_benefits, quality_min_chars, quality_ai_check, quality_admin_approval, icon, color, image_url, sort_order, access_type, price_eur, price_interval, digistore_product_id, credit_cost, credit_interval, drip_days, invite_code, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            [$webapp->id, $name, $slug, $d['description'] ?? '', $d['teaser_text'] ?? null, $teaserBenefits, (int)($d['quality_min_chars'] ?? 0), (int)($d['quality_ai_check'] ?? 0), (int)($d['quality_admin_approval'] ?? 0), $d['icon'] ?? "\xF0\x9F\x92\xAC", $d['color'] ?? '#6366F1', $d['image_url'] ?? null, (int)($d['sort_order'] ?? 0), $accessType, (float)($d['price_eur'] ?? 0), $d['price_interval'] ?? 'monthly', $ds24Id !== '' ? $ds24Id : null, (int)($d['credit_cost'] ?? 0), $d['credit_interval'] ?? 'once', (int)($d['drip_days'] ?? 0), $accessType === 'invite' ? bin2hex(random_bytes(8)) : null, 'active']
+            "INSERT INTO community_spaces (webapp_id, name, space_type, slug, description, teaser_text, teaser_benefits, quality_min_chars, quality_ai_check, quality_admin_approval, icon, color, image_url, sort_order, access_type, price_eur, price_interval, digistore_product_id, credit_cost, credit_interval, drip_days, invite_code, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            [$webapp->id, $name, $spaceType, $slug, $d['description'] ?? '', $d['teaser_text'] ?? null, $teaserBenefits, (int)($d['quality_min_chars'] ?? 0), (int)($d['quality_ai_check'] ?? 0), (int)($d['quality_admin_approval'] ?? 0), $d['icon'] ?? "\xF0\x9F\x92\xAC", $d['color'] ?? '#6366F1', $d['image_url'] ?? null, (int)($d['sort_order'] ?? 0), $accessType, (float)($d['price_eur'] ?? 0), $d['price_interval'] ?? 'monthly', $ds24Id !== '' ? $ds24Id : null, (int)($d['credit_cost'] ?? 0), $d['credit_interval'] ?? 'once', (int)($d['drip_days'] ?? 0), $accessType === 'invite' ? bin2hex(random_bytes(8)) : null, 'active']
         );
-        Response::success(['id' => $id, 'slug' => $slug], 'Space erstellt.', 201);
+        Response::success(['id' => $id, 'slug' => $slug, 'space_type' => $spaceType], 'Space erstellt.', 201);
     }
 
     public function adminUpdate(array $params): void
@@ -60,8 +64,6 @@ class SpacesController
         if (!$space) Response::error('Space nicht gefunden.', 404);
         $d = $this->json();
 
-        // v3.4: Validation NUR wenn pricing-relevante Felder im Body sind.
-        // Sonst werden harmlose Updates (Name aendern etc.) auf Bestands-Paid-Spaces ohne DS24-ID geblockt.
         $accessChanged = array_key_exists('access_type', $d);
         $ds24Changed   = array_key_exists('digistore_product_id', $d);
         if ($accessChanged || $ds24Changed) {
@@ -75,6 +77,13 @@ class SpacesController
         $fields = []; $vals = [];
         foreach (['name','description','teaser_text','icon','color','image_url','access_type','price_interval','credit_interval','status'] as $f) {
             if (array_key_exists($f, $d)) { $fields[] = "$f = ?"; $vals[] = $d[$f]; }
+        }
+        if (array_key_exists('space_type', $d)) {
+            $st = $d['space_type'];
+            if (in_array($st, self::VALID_SPACE_TYPES, true)) {
+                $fields[] = "space_type = ?";
+                $vals[] = $st;
+            }
         }
         if (array_key_exists('digistore_product_id', $d)) {
             $fields[] = "digistore_product_id = ?";
@@ -108,7 +117,6 @@ class SpacesController
     public function adminRegenInvite(array $params): void
     { [, $webapp] = $this->auth(); $id = (int)($params['id'] ?? 0); $code = bin2hex(random_bytes(8)); $this->db->execute("UPDATE community_spaces SET invite_code = ? WHERE id = ? AND webapp_id = ?", [$code, $id, $webapp->id]); Response::success(['invite_code' => $code]); }
 
-    /** v3.2: Admin genehmigt/lehnt ausstehende Posts ab */
     public function adminModeratePost(array $params): void
     {
         [, $webapp] = $this->auth();
@@ -122,13 +130,13 @@ class SpacesController
         Response::success(null, $action === 'approve' ? 'Post freigegeben.' : 'Post abgelehnt.');
     }
 
-    // ═══════ MEMBER ═══════════════════════════════
+    // \xE2\x95\x90\xE2\x95\x90 MEMBER \xE2\x95\x90\xE2\x95\x90
 
     public function memberList(array $params): void
     {
         [$user, $webapp] = $this->auth();
         $spaces = $this->db->query(
-            "SELECT s.id, s.name, s.slug, s.description, s.teaser_text, s.teaser_benefits, s.icon, s.color, s.image_url, s.access_type, s.price_eur, s.price_interval, s.digistore_product_id, s.credit_cost, s.credit_interval, s.drip_days, s.is_archived, s.quality_min_chars, s.quality_ai_check,
+            "SELECT s.id, s.name, s.space_type, s.slug, s.description, s.teaser_text, s.teaser_benefits, s.icon, s.color, s.image_url, s.access_type, s.price_eur, s.price_interval, s.digistore_product_id, s.credit_cost, s.credit_interval, s.drip_days, s.is_archived, s.quality_min_chars, s.quality_ai_check,
                     (SELECT COUNT(*) FROM community_space_members WHERE space_id = s.id AND payment_status = 'active') as member_count,
                     (SELECT COUNT(*) FROM posts WHERE space_id = s.id AND moderation_status = 'approved') as post_count,
                     (SELECT COUNT(*) FROM posts WHERE space_id = s.id AND created_at > DATE_SUB(NOW(), INTERVAL 7 DAY) AND moderation_status = 'approved') as recent_posts,
@@ -212,7 +220,6 @@ class SpacesController
         Response::success(['posts'=>$formattedPosts,'space'=>$space,'members'=>$members,'member_count'=>(int)($mc->cnt??0),'current_user_id'=>(int)$user->sub,'is_admin'=>$isAdmin]);
     }
 
-    /** v3.2: Quality Pre-Check */
     public function qualityPreCheck(array $params): void
     {
         $user = $GLOBALS['auth_user'] ?? null;
@@ -225,7 +232,6 @@ class SpacesController
         Response::success($result);
     }
 
-    /** v3.2: Post mit Quality Gate */
     public function createSpacePost(array $params): void
     {
         $user = $GLOBALS['auth_user'] ?? null;
