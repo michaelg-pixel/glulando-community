@@ -1,26 +1,21 @@
 <?php
 /**
- * glulando.de — Space Auto-Reply Service v3.2
+ * glulando.de — Space Auto-Reply Service v3.3
+ * v3.3 (2026-05-09):
+ *      + Depth-Request-Detection: bei "wie/schritte/anleitung/X steps/erklaer mir"
+ *        antwortet Coach-AI strukturiert (3-5 Schritte, max 1500 Zeichen, max_tokens 900).
+ *        Vorher kam bei "kannst du mir 10 steps geben?" eine 1-Satz-Antwort, weil
+ *        REPLY_STYLES random (z.B. emoji_react = 5-15 Woerter) gepickt wurde.
+ *      + Random-Style nur bei NICHT-Tiefen-Fragen.
+ *      + Zusaetzlicher Push fuer Plain-Text (kein Markdown, da Frontend nichts rendert).
  * v3.2 (2026-05-09):
  *      - Wenn Produkt im Prompt ist: MAX_REPLY_CHARS 280->600, max_tokens 220->450.
- *        Vorher wurden Antworten + Links abgeschnitten (z.B. "https://www.digistore24.").
- *      - Neue Methode ensureAdvertLabel(): haengt automatisch " (Werbung)" hinter
- *        jeden Link der noch keine Werbe-Kennzeichnung hat. Verhindert UWG-Verstoesse
- *        auch wenn die KI das Label vergisst oder die Antwort fast voll ist.
+ *      - Neue Methode ensureAdvertLabel() haengt automatisch " (Werbung)" hinter Links.
  *      - getBestMatch erhaelt jetzt $item->post_id fuer Trust-Buildup-Check.
- * v3.1 (2026-05-09): + AiComplianceTextRules::block() im System-Prompt.
- *      Erzwingt KI-Identitaet ("ich bin Coach-X's KI-Assistent"), Werbe-Kennzeichnung
- *      "(Werbung)" bei Affiliate-Links und Verbot von "kostenlos!"-Aussagen.
- *      EU KI-VO Art. 50 + UWG-Compliance.
- * v3.0 (2026-05-08): Lite-Mode — KI antwortet IMMER auch auf Preis-/Empfehlungs-Fragen.
- *      + OfferContextHelper liefert Liste eigener Angebote + Affiliate-Produkte
- *        mit Preis und Link in den System-Prompt.
- *      + Anti-Halluzination-Regel umgekehrt: KI DARF und SOLL aus der Liste empfehlen.
- *      Real-Coach soll nicht mehr manuell antworten muessen.
+ * v3.1: + AiComplianceTextRules::block() im System-Prompt (EU KI-VO Art. 50 + UWG).
+ * v3.0: Lite-Mode — KI antwortet auch auf Preis-/Empfehlungs-Fragen (OfferContextHelper).
  * v2.9: + 'smart'-Mode (Fragen + Hilfegesuche).
  * v2.8: getAdminUser-Fallback auf tenants.owner_user_id.
- * v2.7: handleNewPost akzeptiert Posts ohne space_id.
- * v2.6: + ProductRecommendationService Integration.
  */
 
 namespace Glulando\Services;
@@ -33,7 +28,8 @@ class SpaceAutoReplyService
     private AiService $ai;
 
     private const MAX_REPLY_CHARS = 280;
-    private const MAX_REPLY_CHARS_WITH_PRODUCT = 600; // v3.2
+    private const MAX_REPLY_CHARS_WITH_PRODUCT = 600;
+    private const MAX_REPLY_CHARS_DEPTH = 1500; // v3.3
 
     private const REPLY_STYLES = [
         'zustimmung'        => 'Stimme kurz zu oder teile eine aehnliche Erfahrung. 1 Satz reicht.',
@@ -189,9 +185,24 @@ class SpaceAutoReplyService
     }
 
     /**
+     * v3.3: erkennt Tiefen-/How-to-Fragen die eine strukturierte Antwort verlangen.
+     */
+    private function isDepthRequest(string $content): bool
+    {
+        $c = mb_strtolower($content);
+        // Frage nach Schritten/Anleitung/Vorgehen
+        if (preg_match('/\b(\d{1,2})\s*(schritte|steps|tipps|punkte)\b/u', $c)) return true;
+        if (preg_match('/(schritt[\s-]?fuer[\s-]?schritt|step[\s-]?by[\s-]?step)/u', $c)) return true;
+        if (preg_match('/(anleitung|guide|tutorial|wie\s+gehe?\s+ich\s+vor|wie\s+fang|wie\s+sollte\s+ich|wie\s+kann\s+ich|how\s+do\s+i)/u', $c)) return true;
+        if (preg_match('/(erklaer\w*\s+mir|kannst\s+du\s+mir.*(geben|zeigen|erklaer))/u', $c)) return true;
+        if (preg_match('/(action\s?plan|aktionsplan|roadmap|vorgehen|vorgehensweise)/u', $c)) return true;
+        return false;
+    }
+
+    /**
+     * v3.3: + Depth-Mode (1500 Zeichen, festes Step-by-Step Format)
      * v3.2: + dynamische Limits abhaengig von Produkt-Praesenz; + ensureAdvertLabel
      * v3.1: + AiComplianceTextRules am Prompt-Ende.
-     * v3.0: + OfferContext, lockere Anti-Hallu-Regel.
      * @return array{reply:string,product:?array}|null
      */
     private function generateReply(string $content, object $config, ?object $space, int $webappId, int $authorId = 0, string $authorName = '', int $postId = 0): ?array
@@ -214,17 +225,32 @@ class SpaceAutoReplyService
             default     => '[NO_REPLY]',
         };
 
-        $styleKeys = array_keys(self::REPLY_STYLES);
-        $chosenKey = $styleKeys[array_rand($styleKeys)];
-        $styleInstruction = self::REPLY_STYLES[$chosenKey];
-        if ($authorName) {
-            $firstName = explode(' ', trim($authorName))[0];
-            $styleInstruction = str_replace('AUTHOR_NAME', $firstName, $styleInstruction);
+        // v3.3: Depth-Detection bestimmt Format/Limits
+        $isDepth = $this->isDepthRequest($content);
+
+        if ($isDepth) {
+            $firstName = $authorName ? explode(' ', trim($authorName))[0] : '';
+            $askLine = $firstName ? "@{$firstName} " : '';
+            $styleInstruction = "Strukturierte Step-by-Step-Antwort. Format:"
+                . "\n- 1 kurzer Einstieg (max 1 Satz, beginne mit '{$askLine}')"
+                . "\n- 3-5 nummerierte Schritte. Schreibe sie als '1. Titel: Beschreibung...' (NICHT mit '**' oder Markdown)"
+                . "\n- Pro Schritt 1-2 Saetze, konkret, mit Tools/Zahlen wenn moeglich."
+                . "\n- 1 Abschluss-Satz mit Frage oder Motivation."
+                . "\n- Absaetze durch Leerzeilen trennen."
+                . "\n- KEIN **fett**, KEIN ## Header, KEIN * Bullet (Frontend rendert KEIN Markdown).";
         } else {
-            if ($chosenKey === 'direkte_ansprache') $styleInstruction = self::REPLY_STYLES['inhaltlich'];
+            $styleKeys = array_keys(self::REPLY_STYLES);
+            $chosenKey = $styleKeys[array_rand($styleKeys)];
+            $styleInstruction = self::REPLY_STYLES[$chosenKey];
+            if ($authorName) {
+                $firstName = explode(' ', trim($authorName))[0];
+                $styleInstruction = str_replace('AUTHOR_NAME', $firstName, $styleInstruction);
+            } else {
+                if ($chosenKey === 'direkte_ansprache') $styleInstruction = self::REPLY_STYLES['inhaltlich'];
+            }
         }
 
-        // v3.2: Produkt zuerst pruefen, damit wir das richtige Char-Limit setzen koennen.
+        // Produkt zuerst pruefen, damit das richtige Char-Limit gesetzt werden kann.
         $product = null;
         if ($authorId > 0 && !empty($config->recommend_products)) {
             try {
@@ -233,22 +259,36 @@ class SpaceAutoReplyService
             } catch (\Throwable $e) { error_log('[SpaceAutoReply] Product-Match: ' . $e->getMessage()); }
         }
 
-        $maxChars  = $product ? self::MAX_REPLY_CHARS_WITH_PRODUCT : self::MAX_REPLY_CHARS;
-        $maxTokens = $product ? 450 : 220;
+        if ($isDepth) {
+            $maxChars  = self::MAX_REPLY_CHARS_DEPTH;
+            $maxTokens = 900;
+        } elseif ($product) {
+            $maxChars  = self::MAX_REPLY_CHARS_WITH_PRODUCT;
+            $maxTokens = 450;
+        } else {
+            $maxChars  = self::MAX_REPLY_CHARS;
+            $maxTokens = 220;
+        }
 
         $sys = "Du bist '{$personaName}' in der Community '{$spaceName}'. Stil: {$style}";
         if ($spaceDesc) $sys .= " | Thema: {$spaceDesc}";
         if ($customPrompt) $sys .= "\nAdmin-Vorgabe: {$customPrompt}";
         $sys .= "\n\n{$modeInstruction}\n\nDEINE AUFGABE: {$styleInstruction}";
-        $sys .= "\n\nSTRIKTE REGELN:\n- MAX {$maxChars} Zeichen.\n- Keine Aufzaehlungen.\n- Max 1 Emoji. Wie WhatsApp.";
+        $sys .= "\n\nSTRIKTE REGELN:\n- MAX {$maxChars} Zeichen.";
+        $sys .= "\n- ZWINGEND: Antwort MUSS vollstaendig abgeschlossen sein (Link inkl. \" (Werbung)\" passt rein).";
+        $sys .= "\n- KEIN Markdown (kein **, kein ##, kein * Bullet). Reiner Text.";
+        if (!$isDepth) $sys .= "\n- Max 1 Emoji. Wie WhatsApp.";
         $sys .= "\n- Du DARFST und SOLLST passende Angebote aus der ANGEBOTSLISTE (siehe weiter unten) mit Preis und Link nennen, wenn der Member nach einer Empfehlung oder einem Preis fragt.";
         $sys .= "\n- Erfinde NIE Produkte, Preise oder Links die NICHT in der Angebotsliste stehen.";
         $sys .= "\n- Wenn du einen Link nennst: IMMER vollstaendigen URL ausschreiben + direkt dahinter \" (Werbung)\".";
-        $sys .= "\n\nBEISPIELE:\n- \"Guter Punkt! Bei mir hats geholfen, erstmal klein anzufangen.\"";
-        $sys .= "\n- \"Spannend \xF0\x9F\x91\x80 Welche Nische hast du dir ausgeguckt?\"";
-        if ($authorName) {
-            $fn = explode(' ', trim($authorName))[0];
-            $sys .= "\n- \"@{$fn} das kenn ich, die ersten Monate waren bei mir auch wild.\"";
+
+        if (!$isDepth) {
+            $sys .= "\n\nBEISPIELE:\n- \"Guter Punkt! Bei mir hats geholfen, erstmal klein anzufangen.\"";
+            $sys .= "\n- \"Spannend \xF0\x9F\x91\x80 Welche Nische hast du dir ausgeguckt?\"";
+            if ($authorName) {
+                $fn = explode(' ', trim($authorName))[0];
+                $sys .= "\n- \"@{$fn} das kenn ich, die ersten Monate waren bei mir auch wild.\"";
+            }
         }
 
         $sys .= $this->buildReferralHint($webappId, $authorId);
@@ -276,19 +316,33 @@ class SpaceAutoReplyService
         }
 
         $model = $this->ai->resolveModel($webappId, 'coaching');
-        $result = $this->ai->chat($sys, [['role' => 'user', 'content' => $content]], $model, $webappId, 0.9, $maxTokens);
+        $temp  = $isDepth ? 0.7 : 0.9;
+        $result = $this->ai->chat($sys, [['role' => 'user', 'content' => $content]], $model, $webappId, $temp, $maxTokens);
         $reply = trim($result['content'] ?? '');
         if (empty($reply) || str_contains($reply, '[NO_REPLY]')) return null;
 
-        // v3.2: Sicherheitsnetz — jeder Link ohne (Werbung) bekommt es automatisch angehaengt.
+        $reply = $this->stripMarkdown($reply);
         $reply = $this->ensureAdvertLabel($reply);
 
         return ['reply' => $this->enforceCharLimit($reply, $maxChars), 'product' => $product];
     }
 
     /**
+     * v3.3: Markdown raus — Frontend rendert nur Plain-Text.
+     */
+    private function stripMarkdown(string $text): string
+    {
+        $text = preg_replace('/\*\*(.+?)\*\*/s', '$1', $text);
+        $text = preg_replace('/__(.+?)__/s', '$1', $text);
+        $text = preg_replace('/(?<!\*)\*(?!\*)(.+?)(?<!\*)\*(?!\*)/s', '$1', $text);
+        $text = preg_replace('/^#+\s+/m', '', $text);
+        $text = preg_replace('/^[\*\-]\s+/m', '- ', $text);
+        $text = preg_replace('/\[([^\]]+)\]\(([^)]+)\)/', '$1: $2', $text);
+        return $text;
+    }
+
+    /**
      * v3.2: Findet alle Links und stellt sicher dass " (Werbung)" direkt dahinter steht.
-     * Verhindert UWG-Verstoesse wenn die KI das Label vergisst oder die Antwort knapp wird.
      */
     private function ensureAdvertLabel(string $text): string
     {
@@ -297,12 +351,11 @@ class SpaceAutoReplyService
             function ($m) use ($text) {
                 $url = rtrim($m[1], '.,;:!?)');
                 $trailing = substr($m[1], strlen($url));
-                // Pruefen was nach diesem Link in den naechsten 25 Zeichen steht
                 $pos = mb_strpos($text, $m[1]);
                 if ($pos === false) return $m[1] . ' (Werbung)';
                 $after = mb_substr($text, $pos + mb_strlen($m[1]), 25);
                 if (preg_match('/^\s*\((?:Werbung|Anzeige|Ad)\)/iu', $after)) {
-                    return $m[1]; // schon korrekt gekennzeichnet
+                    return $m[1];
                 }
                 return $url . $trailing . ' (Werbung)';
             },
@@ -323,9 +376,6 @@ class SpaceAutoReplyService
         return false;
     }
 
-    /**
-     * v3.2: nimmt jetzt $max optional, default = MAX_REPLY_CHARS.
-     */
     private function enforceCharLimit(string $text, int $max = self::MAX_REPLY_CHARS): string
     {
         if (mb_strlen($text) <= $max) return $text;
