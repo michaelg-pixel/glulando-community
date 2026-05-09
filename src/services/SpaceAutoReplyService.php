@@ -1,21 +1,12 @@
 <?php
 /**
- * glulando.de — Space Auto-Reply Service v3.3
- * v3.3 (2026-05-09):
- *      + Depth-Request-Detection: bei "wie/schritte/anleitung/X steps/erklaer mir"
- *        antwortet Coach-AI strukturiert (3-5 Schritte, max 1500 Zeichen, max_tokens 900).
- *        Vorher kam bei "kannst du mir 10 steps geben?" eine 1-Satz-Antwort, weil
- *        REPLY_STYLES random (z.B. emoji_react = 5-15 Woerter) gepickt wurde.
- *      + Random-Style nur bei NICHT-Tiefen-Fragen.
- *      + Zusaetzlicher Push fuer Plain-Text (kein Markdown, da Frontend nichts rendert).
- * v3.2 (2026-05-09):
- *      - Wenn Produkt im Prompt ist: MAX_REPLY_CHARS 280->600, max_tokens 220->450.
- *      - Neue Methode ensureAdvertLabel() haengt automatisch " (Werbung)" hinter Links.
- *      - getBestMatch erhaelt jetzt $item->post_id fuer Trust-Buildup-Check.
- * v3.1: + AiComplianceTextRules::block() im System-Prompt (EU KI-VO Art. 50 + UWG).
- * v3.0: Lite-Mode — KI antwortet auch auf Preis-/Empfehlungs-Fragen (OfferContextHelper).
- * v2.9: + 'smart'-Mode (Fragen + Hilfegesuche).
- * v2.8: getAdminUser-Fallback auf tenants.owner_user_id.
+ * glulando.de — Space Auto-Reply Service v3.4
+ * v3.4 (2026-05-09): ensureAdvertLabel delegiert jetzt an zentralen
+ *      AdvertLabelEnforcer (gleiche Garantie auch in Experten/Mentions/Auto-Posts).
+ * v3.3: Depth-Request-Detection + Markdown-Stripping.
+ * v3.2: Dynamische Limits + ensureAdvertLabel + post_id an getBestMatch.
+ * v3.1: + AiComplianceTextRules::block() im System-Prompt.
+ * v3.0: Lite-Mode mit OfferContextHelper.
  */
 
 namespace Glulando\Services;
@@ -29,7 +20,7 @@ class SpaceAutoReplyService
 
     private const MAX_REPLY_CHARS = 280;
     private const MAX_REPLY_CHARS_WITH_PRODUCT = 600;
-    private const MAX_REPLY_CHARS_DEPTH = 1500; // v3.3
+    private const MAX_REPLY_CHARS_DEPTH = 1500;
 
     private const REPLY_STYLES = [
         'zustimmung'        => 'Stimme kurz zu oder teile eine aehnliche Erfahrung. 1 Satz reicht.',
@@ -184,13 +175,9 @@ class SpaceAutoReplyService
         return ReplyTriggerHelper::getReason($mode, $content);
     }
 
-    /**
-     * v3.3: erkennt Tiefen-/How-to-Fragen die eine strukturierte Antwort verlangen.
-     */
     private function isDepthRequest(string $content): bool
     {
         $c = mb_strtolower($content);
-        // Frage nach Schritten/Anleitung/Vorgehen
         if (preg_match('/\b(\d{1,2})\s*(schritte|steps|tipps|punkte)\b/u', $c)) return true;
         if (preg_match('/(schritt[\s-]?fuer[\s-]?schritt|step[\s-]?by[\s-]?step)/u', $c)) return true;
         if (preg_match('/(anleitung|guide|tutorial|wie\s+gehe?\s+ich\s+vor|wie\s+fang|wie\s+sollte\s+ich|wie\s+kann\s+ich|how\s+do\s+i)/u', $c)) return true;
@@ -200,9 +187,6 @@ class SpaceAutoReplyService
     }
 
     /**
-     * v3.3: + Depth-Mode (1500 Zeichen, festes Step-by-Step Format)
-     * v3.2: + dynamische Limits abhaengig von Produkt-Praesenz; + ensureAdvertLabel
-     * v3.1: + AiComplianceTextRules am Prompt-Ende.
      * @return array{reply:string,product:?array}|null
      */
     private function generateReply(string $content, object $config, ?object $space, int $webappId, int $authorId = 0, string $authorName = '', int $postId = 0): ?array
@@ -225,7 +209,6 @@ class SpaceAutoReplyService
             default     => '[NO_REPLY]',
         };
 
-        // v3.3: Depth-Detection bestimmt Format/Limits
         $isDepth = $this->isDepthRequest($content);
 
         if ($isDepth) {
@@ -250,7 +233,6 @@ class SpaceAutoReplyService
             }
         }
 
-        // Produkt zuerst pruefen, damit das richtige Char-Limit gesetzt werden kann.
         $product = null;
         if ($authorId > 0 && !empty($config->recommend_products)) {
             try {
@@ -322,14 +304,11 @@ class SpaceAutoReplyService
         if (empty($reply) || str_contains($reply, '[NO_REPLY]')) return null;
 
         $reply = $this->stripMarkdown($reply);
-        $reply = $this->ensureAdvertLabel($reply);
+        $reply = AdvertLabelEnforcer::enforce($reply); // v3.4: zentraler Helper
 
         return ['reply' => $this->enforceCharLimit($reply, $maxChars), 'product' => $product];
     }
 
-    /**
-     * v3.3: Markdown raus — Frontend rendert nur Plain-Text.
-     */
     private function stripMarkdown(string $text): string
     {
         $text = preg_replace('/\*\*(.+?)\*\*/s', '$1', $text);
@@ -337,30 +316,7 @@ class SpaceAutoReplyService
         $text = preg_replace('/(?<!\*)\*(?!\*)(.+?)(?<!\*)\*(?!\*)/s', '$1', $text);
         $text = preg_replace('/^#+\s+/m', '', $text);
         $text = preg_replace('/^[\*\-]\s+/m', '- ', $text);
-        $text = preg_replace('/\[([^\]]+)\]\(([^)]+)\)/', '$1: $2', $text);
         return $text;
-    }
-
-    /**
-     * v3.2: Findet alle Links und stellt sicher dass " (Werbung)" direkt dahinter steht.
-     */
-    private function ensureAdvertLabel(string $text): string
-    {
-        return preg_replace_callback(
-            '#(https?://[^\s<>"\']+)#u',
-            function ($m) use ($text) {
-                $url = rtrim($m[1], '.,;:!?)');
-                $trailing = substr($m[1], strlen($url));
-                $pos = mb_strpos($text, $m[1]);
-                if ($pos === false) return $m[1] . ' (Werbung)';
-                $after = mb_substr($text, $pos + mb_strlen($m[1]), 25);
-                if (preg_match('/^\s*\((?:Werbung|Anzeige|Ad)\)/iu', $after)) {
-                    return $m[1];
-                }
-                return $url . $trailing . ' (Werbung)';
-            },
-            $text
-        );
     }
 
     private function replyContainsProduct(string $reply, array $product): bool
