@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Route Loader v10.4 (Lite)
+ * glulando.de — Route Loader v10.5 (Lite)
+ * v10.5: + routes-rewards-batch4.php (AI-Premium + PDF-Unlock)
  * v10.4: + routes-super-like.php (Super-Reaktion via Voucher)
  * v10.3: + routes-coach-dm.php (Priority-DM via Voucher an Tenant-Admin)
  * v10.2: + routes-post-boost.php (Boost-Voucher anwenden auf eigene Posts)
@@ -32,9 +33,10 @@ return function (\Glulando\Core\Router $router) {
     (require $dir . '/routes-member.php')($router);
     (require $dir . '/routes-member-upload.php')($router);
     (require $dir . '/routes-member-actions.php')($router);
-    (require $dir . '/routes-post-boost.php')($router); // v10.2
-    (require $dir . '/routes-coach-dm.php')($router);   // v10.3
-    (require $dir . '/routes-super-like.php')($router); // v10.4
+    (require $dir . '/routes-post-boost.php')($router);     // v10.2
+    (require $dir . '/routes-coach-dm.php')($router);       // v10.3
+    (require $dir . '/routes-super-like.php')($router);     // v10.4
+    (require $dir . '/routes-rewards-batch4.php')($router); // v10.5
 
     // === COMMUNITY ===
     (require $dir . '/routes-community-intel-member.php')($router);
