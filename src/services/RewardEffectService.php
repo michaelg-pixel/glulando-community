@@ -96,8 +96,7 @@ class RewardEffectService
     // ─── POST BOOST: 24h Pin (Gutschein-Pattern) ─────────────
     private function grantPostBoost(object $r, int $userId, int $webappId, int $redemptionId, array $ctx): array
     {
-        // Speichert einen "Gutschein" — Member wendet ihn spaeter auf einen seiner Posts an
-        $expires = date('Y-m-d H:i:s', strtotime('+30 days')); // Gutschein 30 Tage gueltig
+        $expires = date('Y-m-d H:i:s', strtotime('+30 days')); // Voucher 30 Tage gueltig
         $perkId = $this->createPerk($webappId, $userId, 'post_boost_voucher', null, $this->metaFromReward($r), $expires, (int)$r->id, $redemptionId);
         return ['type' => 'post_boost', 'perk_id' => $perkId, 'message' => 'Boost-Gutschein erhalten! Wende ihn auf einen Post an.'];
     }
@@ -150,12 +149,13 @@ class RewardEffectService
         return ['type' => 'pdf_unlock', 'perk_id' => $perkId, 'message' => 'PDF freigeschaltet!'];
     }
 
-    // ─── EVENT VIP ───────────────────────────────────────────
+    // ─── EVENT VIP: zeitbegrenzter VIP-Status ────────────────
     private function grantEventVip(object $r, int $userId, int $webappId, int $redemptionId): array
     {
-        $value = $r->reward_reference_id ? (string)$r->reward_reference_id : null;
-        $perkId = $this->createPerk($webappId, $userId, 'event_vip', $value, $this->metaFromReward($r), null, (int)$r->id, $redemptionId);
-        return ['type' => 'event_vip', 'perk_id' => $perkId, 'message' => 'VIP-Event-Zugang freigeschaltet!'];
+        $days = (int)($r->reward_reference_id ?? 90);
+        $expires = date('Y-m-d H:i:s', strtotime('+' . $days . ' days'));
+        $perkId = $this->createPerk($webappId, $userId, 'event_vip', 'all', $this->metaFromReward($r, ['days' => $days]), $expires, (int)$r->id, $redemptionId);
+        return ['type' => 'event_vip', 'perk_id' => $perkId, 'message' => 'VIP-Pass aktiv fuer ' . $days . ' Tage!'];
     }
 
     // ─── COACHING DISCOUNT ───────────────────────────────────
