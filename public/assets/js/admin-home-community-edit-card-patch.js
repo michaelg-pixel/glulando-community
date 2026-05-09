@@ -1,9 +1,11 @@
 /**
- * glulando — Admin Home Community Edit-Button (Card-List) v1.0
+ * glulando — Admin Home Community Edit-Button (Card-List) v1.1
  *
  * Fügt in der /admin/home Card-Liste (#ask-com-list .ask-com) einen
  * Edit-Button (✏️) oben rechts ein. Klick → switcht Community falls
  * nötig + navigiert zu /admin/branding (Logo, Farben, Name bearbeiten).
+ *
+ * v1.1: Button IMMER sichtbar (nicht nur on-hover) — bessere UX
  *
  * Targets: #ask-com-list .ask-com   (NICHT das Desktop-Panel #ahc-list,
  *          dort existiert der Edit-Btn bereits in admin-home-communities.js)
@@ -12,23 +14,21 @@
 'use strict';
 
 var CSS = [
-    '#ask-com-list .ask-com{position:relative}',
+    '#ask-com-list .ask-com{position:relative;padding-right:36px}',
     '.ahce-card-btn{',
-    '  position:absolute;top:6px;right:6px;',
-    '  width:26px;height:26px;border-radius:7px;',
+    '  position:absolute;top:50%;right:6px;transform:translateY(-50%);',
+    '  width:28px;height:28px;border-radius:8px;',
     '  border:none;background:rgba(99,102,241,.12);',
     '  color:#6366f1;font-size:13px;cursor:pointer;',
     '  display:flex;align-items:center;justify-content:center;',
-    '  opacity:0;transition:opacity .15s,background .15s,transform .12s;',
+    '  transition:background .15s,transform .12s;',
     '  -webkit-tap-highlight-color:transparent;z-index:3;line-height:1',
     '}',
-    '#ask-com-list .ask-com:hover .ahce-card-btn{opacity:1}',
-    '.ahce-card-btn:hover{background:rgba(99,102,241,.25)}',
-    '.ahce-card-btn:active{transform:scale(.92)}',
-    /* Mobile: immer sichtbar (kein hover) */
+    '.ahce-card-btn:hover{background:rgba(99,102,241,.22)}',
+    '.ahce-card-btn:active{transform:translateY(-50%) scale(.92)}',
     '@media(max-width:768px){',
-    '  .ahce-card-btn{opacity:1;background:rgba(99,102,241,.1);',
-    '    width:30px;height:30px;font-size:14px;top:8px;right:8px}',
+    '  .ahce-card-btn{width:32px;height:32px;font-size:14px;right:8px}',
+    '  #ask-com-list .ask-com{padding-right:42px}',
     '}'
 ].join('\n');
 
@@ -48,7 +48,6 @@ function navigateToBranding(){
 }
 
 function handleEdit(wid){
-    /* Bei Bedarf vorher Community wechseln, dann zu /admin/branding */
     var active = (typeof window.__ahcGetActive === 'function') ? window.__ahcGetActive() : null;
     if (active && active.id === wid) { navigateToBranding(); return; }
 
@@ -90,7 +89,6 @@ function injectButtons(){
     });
 }
 
-/* Re-Inject bei List-Re-Render (z.B. nach community-switch) */
 new MutationObserver(function(){
     if (location.pathname === '/admin/home') injectButtons();
 }).observe(document.body, {childList:true, subtree:true});
