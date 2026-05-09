@@ -1,5 +1,7 @@
 /**
- * admin-spaces.js — Community Spaces Verwaltung v1.7
+ * admin-spaces.js — Community Spaces Verwaltung v1.8
+ * v1.8: Icon-Buttons transparent (kein grauer btn-ghost Hintergrund mehr im Modal),
+ *       Farbauswahl entfernt (Space nutzt automatisch die Branding-Primärfarbe)
  * v1.7: Paid-Spaces: Danke-Seite-URL (Copy-Button) für Digistore24 Thank-You-URL
  * v1.6: Emoji-Icons grayscale (nicht mehr bunt) in Modal-Auswahl + Liste
  * v1.5: Icon-Form vereinheitlicht (48x48, neutral grau, kein bunter border-left), title-Tooltip beim Hover
@@ -9,10 +11,10 @@
  */
 (function(){
 const ICONS = ['&#x1F4AC;','&#x1F525;','&#x2B50;','&#x1F3AF;','&#x1F48E;','&#x1F3C6;','&#x1F4DA;','&#x1F393;','&#x1F4A1;','&#x1F680;','&#x1F3A8;','&#x1F4AA;','&#x1F9E0;','&#x2764;&#xFE0F;','&#x1F451;','&#x1F31F;'];
-const COLORS = ['#6366F1','#EC4899','#10B981','#F59E0B','#EF4444','#8B5CF6','#06B6D4','#F97316'];
 const ACCESS = {free:'Kostenlos',paid:'Bezahlt',credits:'Credits',drip:'Drip-Zugang',invite:'Nur Einladung'};
 const ABADGE = {free:'badge-success',paid:'badge-warning',credits:'badge-info',drip:'badge-neutral',invite:'badge-neutral'};
-const GRAYSCALE = 'filter:grayscale(1);opacity:.8;';
+const GRAYSCALE = 'filter:grayscale(1);opacity:.85;';
+const DEFAULT_COLOR = '#6366F1';
 
 function thanksUrlFor(slug){ return 'https://' + location.host + '/danke/space/' + slug; }
 
@@ -72,7 +74,7 @@ async function loadList(){
 
 function openModal(space){
     const isEdit = !!space;
-    const s = space || {name:'',description:'',teaser_text:'',teaser_benefits:null,icon:'&#x1F4AC;',color:'#6366F1',image_url:null,access_type:'free',price_eur:0,price_interval:'monthly',digistore_product_id:'',credit_cost:0,credit_interval:'once',drip_days:0,sort_order:0,quality_min_chars:0,quality_ai_check:0,quality_admin_approval:0,slug:''};
+    const s = space || {name:'',description:'',teaser_text:'',teaser_benefits:null,icon:'&#x1F4AC;',color:DEFAULT_COLOR,image_url:null,access_type:'free',price_eur:0,price_interval:'monthly',digistore_product_id:'',credit_cost:0,credit_interval:'once',drip_days:0,sort_order:0,quality_min_chars:0,quality_ai_check:0,quality_admin_approval:0,slug:''};
     const benefits = (()=>{try{const b=typeof s.teaser_benefits==='string'?JSON.parse(s.teaser_benefits):s.teaser_benefits;return Array.isArray(b)?b.join('\n'):'';}catch{return '';}})();
     let imageUrl = s.image_url || null;
     const isPaid = s.access_type!=='free';
@@ -101,8 +103,7 @@ function openModal(space){
                     <div><label class="btn btn-secondary btn-sm" style="cursor:pointer;">&#x1F4F7; Bild<input type="file" id="sp-img-input" accept="image/*" style="display:none;"></label>${imageUrl?'<button class="btn btn-ghost btn-sm" id="sp-img-remove" style="color:var(--danger);margin-left:4px;">Entf.</button>':''}</div>
                 </div>
             </div>
-            <div class="form-group"><label class="form-label">Icon</label><div class="flex gap-2 flex-wrap" id="sp-icons">${ICONS.map(i=>{const raw=decodeHTMLEntities(i);return `<button class="btn btn-ghost btn-sm sp-icon-btn" data-icon="${raw}" style="font-size:20px;padding:6px;${GRAYSCALE}${raw===s.icon?'outline:2px solid var(--primary);border-radius:8px;':''}">${i}</button>`;}).join('')}</div></div>
-            <div class="form-group"><label class="form-label">Farbe</label><div class="flex gap-2 flex-wrap" id="sp-colors">${COLORS.map(c=>`<button class="btn btn-ghost btn-sm sp-color-btn" data-color="${c}" style="width:32px;height:32px;border-radius:8px;background:${c};${c===s.color?'outline:3px solid var(--text);outline-offset:2px;':''}"></button>`).join('')}</div></div>
+            <div class="form-group"><label class="form-label">Icon</label><div class="flex gap-2 flex-wrap" id="sp-icons">${ICONS.map(i=>{const raw=decodeHTMLEntities(i);const sel=raw===s.icon;return `<button type="button" class="sp-icon-btn" data-icon="${raw}" style="background:transparent;border:1px solid transparent;cursor:pointer;font-size:24px;padding:8px;border-radius:10px;line-height:1;${GRAYSCALE}${sel?'border-color:var(--primary,#6366F1);background:rgba(99,102,241,.08);':''}">${i}</button>`;}).join('')}</div></div>
             <div class="form-group"><label class="form-label">Zugangstyp</label><select class="form-input" id="sp-access">${Object.entries(ACCESS).map(([k,v])=>`<option value="${k}" ${k===s.access_type?'selected':''}>${v}</option>`).join('')}</select></div>
             <div id="sp-paid-opts" class="${s.access_type==='paid'?'':'hidden'}">
                 <div class="form-row"><div class="form-group"><label class="form-label">Preis (EUR)</label><input class="form-input" id="sp-price" type="number" step="0.01" value="${s.price_eur}"></div>
@@ -140,23 +141,22 @@ function openModal(space){
     });
     overlay.querySelector('#sp-img-remove')?.addEventListener('click',()=>{imageUrl=null;overlay.querySelector('#sp-img-preview').innerHTML='<span class="text-muted" style="font-size:24px;">&#x1F4F7;</span>';});
 
-    // v1.7: Copy-Button für Danke-Seite-URL
     const copyBtn = overlay.querySelector('#sp-thanks-copy');
     if(copyBtn) copyBtn.onclick = async () => {
         const inp = overlay.querySelector('#sp-thanks-url');
         if(!inp) return;
-        try {
-            await navigator.clipboard.writeText(inp.value);
-            Toast.success('URL kopiert!');
-        } catch {
-            inp.select(); document.execCommand('copy');
-            Toast.success('URL kopiert!');
-        }
+        try { await navigator.clipboard.writeText(inp.value); Toast.success('URL kopiert!'); }
+        catch { inp.select(); document.execCommand('copy'); Toast.success('URL kopiert!'); }
     };
 
-    let selIcon=s.icon,selColor=s.color;
-    overlay.querySelectorAll('.sp-icon-btn').forEach(b=>b.onclick=()=>{overlay.querySelectorAll('.sp-icon-btn').forEach(x=>x.style.outline='');b.style.outline='2px solid var(--primary)';b.style.borderRadius='8px';selIcon=b.dataset.icon;});
-    overlay.querySelectorAll('.sp-color-btn').forEach(b=>b.onclick=()=>{overlay.querySelectorAll('.sp-color-btn').forEach(x=>x.style.outlineWidth='0');b.style.outline='3px solid var(--text)';b.style.outlineOffset='2px';selColor=b.dataset.color;});
+    let selIcon = s.icon;
+    const selColor = s.color || DEFAULT_COLOR; // v1.8: nicht mehr im UI wählbar, kommt aus Branding/Default
+    overlay.querySelectorAll('.sp-icon-btn').forEach(b=>b.onclick=()=>{
+        overlay.querySelectorAll('.sp-icon-btn').forEach(x=>{x.style.borderColor='transparent';x.style.background='transparent';});
+        b.style.borderColor='var(--primary,#6366F1)';
+        b.style.background='rgba(99,102,241,.08)';
+        selIcon=b.dataset.icon;
+    });
     const access=overlay.querySelector('#sp-access');
     access.onchange=()=>{overlay.querySelector('#sp-paid-opts').classList.toggle('hidden',access.value!=='paid');overlay.querySelector('#sp-credit-opts').classList.toggle('hidden',access.value!=='credits');overlay.querySelector('#sp-drip-opts').classList.toggle('hidden',access.value!=='drip');overlay.querySelector('#sp-teaser-section').style.display=access.value==='free'?'none':'';};
     overlay.querySelectorAll('.modal-close').forEach(b=>b.onclick=close);
