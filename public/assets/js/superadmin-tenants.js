@@ -1,5 +1,6 @@
 /**
- * glulando — SuperAdmin Tenants v11 (IIFE)
+ * glulando — SuperAdmin Tenants v12 (IIFE)
+ * v12: Community-Links zeigen auf /register statt Root (Login-Seite).
  * v11: Tabs (Alle / Hauptkunden / Zusatz-Communities) + Type-Badges.
  *      Server-Filter via ?type=primary|additional, KPIs basieren auf counts.
  *      Card zeigt bei "additional" Hinweis auf Parent-Subdomain.
@@ -7,7 +8,7 @@
  * v9 : IIFE
  */
 (function() {
-    console.log('[sa-tenants v11] Loading…');
+    console.log('[sa-tenants v12] Loading…');
 
     const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
     const maskEmail = (e) => { if (!e) return '—'; const [u, d] = String(e).split('@'); if (!d) return '—'; return (u[0] || '') + '***@' + d; };
@@ -45,13 +46,12 @@
         const isAdditional = t.tenant_type === 'additional';
         const addCount = parseInt(t.additional_count) || 0;
 
-        // Type-Badge (primary = Hauptkunde, additional = Zusatz)
         const typeBadge = isAdditional
             ? `<div class="satc-chip satc-type-add" title="Zusatz-Community (Upsell, kein eigener DS24-Kauf)">➕ Zusatz</div>`
             : `<div class="satc-chip satc-type-prim" title="Hauptkunde (eigene Subscription)">🏠 Hauptkunde${addCount > 0 ? ` · +${addCount}` : ''}</div>`;
 
         const parentLine = isAdditional && t.parent_subdomain
-            ? `<div class="satc-parent">↳ unter <a href="https://${esc(t.parent_subdomain)}.glulando.de" target="_blank" rel="noopener">${esc(t.parent_subdomain)}.glulando.de</a></div>`
+            ? `<div class="satc-parent">↳ unter <a href="https://${esc(t.parent_subdomain)}.glulando.de/register" target="_blank" rel="noopener">${esc(t.parent_subdomain)}.glulando.de</a></div>`
             : '';
 
         const digi = t.digistore_order_id ? `<div class="satc-chip" style="background:#fef3c7;color:#92400e;" title="Digistore: ${esc(t.digistore_order_id)}">💳 DS24</div>` : '';
@@ -59,7 +59,7 @@
         return `<div class="satc-card ${isAdditional ? 'satc-card-add' : ''}" data-search="${esc(((t.name||'')+(t.subdomain||'')+(t.email||'')).toLowerCase())}" data-status="${esc(t.status||'')}">
             <div class="satc-main">
                 <div class="satc-name">${esc(t.first_name||t.name||'—')} ${esc(t.last_name||'')}</div>
-                ${t.subdomain ? `<a href="https://${esc(t.subdomain)}.glulando.de" target="_blank" rel="noopener" class="satc-sub">${esc(t.subdomain)}.glulando.de ↗</a>` : ''}
+                ${t.subdomain ? `<a href="https://${esc(t.subdomain)}.glulando.de/register" target="_blank" rel="noopener" class="satc-sub">${esc(t.subdomain)}.glulando.de/register ↗</a>` : ''}
                 ${parentLine}
                 <div class="satc-email">
                     <span class="satc-mask" data-full="${esc(t.email||'')}">${esc(maskEmail(t.email))}</span>
@@ -111,7 +111,6 @@
         const tenants = data.tenants || [];
         const counts = data.counts || { total: 0, primary: 0, additional: 0 };
 
-        // KPIs (basieren auf Gesamtmenge, nicht aktiv gefiltert)
         const kpiMrr = tenants.reduce((s, t) => s + (parseFloat(t.monthly_price_eur) || 0), 0);
         const kpiActive = tenants.filter(t => t.status === 'active').length;
         const kpiPush = tenants.reduce((s, t) => s + (parseInt(t.push_subs) || 0), 0);
@@ -176,20 +175,18 @@
                 .satc-tab{padding:8px 10px;font-size:12px;}
             }
         </style>
-        <h1 class="page-title">👥 Kunden <span style="font-size:11px;color:#999;font-weight:normal;">(v11)</span></h1>
+        <h1 class="page-title">👥 Kunden <span style="font-size:11px;color:#999;font-weight:normal;">(v12)</span></h1>
         <div id="sa-tenants-area"><div class="skeleton" style="height:400px"></div></div>`;
 
         const area = document.getElementById('sa-tenants-area');
 
         const attachHandlers = (root, type) => {
-            // Tab-Switch
             root.querySelectorAll('.satc-tab').forEach(b => b.addEventListener('click', () => {
                 const t = b.dataset.tab; if (t === currentType) return;
                 currentType = t;
                 loadAndRender(currentType, area, attachHandlers);
             }));
 
-            // Filter
             const applyFilter = () => {
                 const q = (document.getElementById('satc-search')?.value || '').toLowerCase();
                 const st = document.getElementById('satc-filter')?.value || '';
@@ -200,14 +197,12 @@
             document.getElementById('satc-search')?.addEventListener('input', applyFilter);
             document.getElementById('satc-filter')?.addEventListener('change', applyFilter);
 
-            // Reveal
             root.querySelectorAll('.satc-reveal').forEach(b => b.addEventListener('click', () => {
                 const span = b.previousElementSibling, full = span?.dataset?.full;
                 if (!full) return; span.textContent = full; b.style.display = 'none';
                 if (typeof Toast !== 'undefined' && Toast.info) Toast.info('E-Mail aufgedeckt. Zugriff wird protokolliert.');
             }));
 
-            // Impersonate
             root.querySelectorAll('.satc-imp').forEach(b => b.addEventListener('click', async () => {
                 const sub = b.dataset.sub, name = b.dataset.name;
                 if (!sub) { Toast.error('Keine Subdomain'); return; }
@@ -218,7 +213,6 @@
                 b.disabled = false; b.textContent = '👤';
             }));
 
-            // Export
             root.querySelectorAll('.satc-exp').forEach(b => b.addEventListener('click', async () => {
                 const uid = b.dataset.uid, name = b.dataset.name; if (!uid) return;
                 if (!confirm(`DSGVO-Export für "${name}" (Art. 15/20)?\nAls JSON herunterladen, wird protokolliert.`)) return;
@@ -237,7 +231,6 @@
                 b.disabled = false; b.textContent = '📥';
             }));
 
-            // Toggle
             root.querySelectorAll('.satc-tog').forEach(b => b.addEventListener('click', async () => {
                 const ns = b.dataset.status==='active'?'suspended':'active';
                 if (!confirm(`Kunde ${ns==='active'?'aktivieren':'sperren'}?`)) return;
@@ -245,7 +238,6 @@
                 if (res) { Toast.success('Status geändert'); loadAndRender(currentType, area, attachHandlers); }
             }));
 
-            // Delete
             root.querySelectorAll('.satc-del').forEach(b => b.addEventListener('click', async () => {
                 const name = b.dataset.name;
                 if (!confirm(`⚠️ DSGVO Art. 17 — "${name}" UNWIDERRUFLICH löschen?\n\nEntfernt: Users, Webapps, Push-Abos, Credits, Notifications.\nVertrag/Rechnungen bleiben (\u00a7 147 AO).`)) return;
@@ -256,7 +248,6 @@
                 else { b.disabled = false; b.textContent = '🗑️'; }
             }));
 
-            // Add-Modal
             document.getElementById('satc-add')?.addEventListener('click', () => openAddModal(() => loadAndRender(currentType, area, attachHandlers)));
         };
 
@@ -317,7 +308,7 @@
                 <tbody>${webapps.map(w => `<tr>
                     <td class="font-semibold">${esc(w.name||'')}</td>
                     <td class="text-sm">${esc(w.tenant_name||'')}</td>
-                    <td>${w.subdomain||w.slug?`<a href="https://${esc(w.subdomain||w.slug)}.glulando.de" target="_blank" class="badge badge-info" style="text-decoration:none;">${esc(w.subdomain||w.slug)} ↗</a>`:'—'}</td>
+                    <td>${w.subdomain||w.slug?`<a href="https://${esc(w.subdomain||w.slug)}.glulando.de/register" target="_blank" class="badge badge-info" style="text-decoration:none;">${esc(w.subdomain||w.slug)} ↗</a>`:'—'}</td>
                     <td><span class="badge badge-${w.status==='active'?'success':'danger'}">${esc(w.status)}</span></td>
                     <td class="text-sm">${w.member_count ?? 0}</td>
                 </tr>`).join('') || '<tr><td colspan="5" class="text-muted" style="text-align:center;padding:32px;">Keine WebApps</td></tr>'}</tbody>
@@ -330,8 +321,8 @@
     if (typeof Router !== 'undefined') {
         Router.add('/superadmin/tenants', PageSATenants, { auth: true, superadmin: true });
         Router.add('/superadmin/webapps', PageSAWebApps, { auth: true, superadmin: true });
-        console.log('[sa-tenants v11] Routes registered');
+        console.log('[sa-tenants v12] Routes registered');
     } else {
-        console.error('[sa-tenants v11] Router not available!');
+        console.error('[sa-tenants v12] Router not available!');
     }
 })();
