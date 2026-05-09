@@ -43,7 +43,7 @@ class PostBoostController
 
         // Aktiven Voucher finden
         $voucher = $this->db->queryOne(
-            "SELECT id FROM user_perks
+            "SELECT id, meta FROM user_perks
              WHERE user_id = ? AND webapp_id = ? AND perk_type = 'post_boost_voucher'
                AND consumed_at IS NULL
                AND (expires_at IS NULL OR expires_at > NOW())
@@ -52,12 +52,16 @@ class PostBoostController
         );
         if (!$voucher) Response::error('Kein Boost-Gutschein verfuegbar. Loese zuerst einen Boost-Reward ein.', 422);
 
-        // Voucher konsumieren + Boost setzen (Transaction-Light)
+        // Voucher konsumieren + Boost setzen
         $until = date('Y-m-d H:i:s', time() + self::BOOST_HOURS * 3600);
 
+        // Meta sicher mergen (PHP-seitig statt JSON_SET wegen Type-Cast-Issues bei NULL)
+        $meta = is_string($voucher->meta) ? (json_decode($voucher->meta, true) ?: []) : ($voucher->meta ?: []);
+        $meta['applied_to_post'] = $postId;
+
         $this->db->execute(
-            "UPDATE user_perks SET consumed_at = NOW(), meta = JSON_SET(COALESCE(meta,'{}'), '$.applied_to_post', ?) WHERE id = ?",
-            [$postId, $voucher->id]
+            "UPDATE user_perks SET consumed_at = NOW(), meta = ? WHERE id = ?",
+            [json_encode($meta, JSON_UNESCAPED_UNICODE), $voucher->id]
         );
         $this->db->execute(
             "UPDATE posts SET is_pinned = 1, boost_until = ?, last_activity_at = NOW() WHERE id = ?",
@@ -105,17 +109,13 @@ class PostBoostController
                AND boost_until IS NOT NULL AND boost_until > NOW()",
             array_merge([$webapp->id], $ids)
         );
-        $boosted = array_map(function($r){
+        $boosted = array_map(function($r) use ($user){
             return [
                 'id'          => (int)$r->id,
                 'boost_until' => $r->boost_until,
-                'is_mine'     => false, // wird unten gesetzt
+                'is_mine'     => ((int)$r->user_id === (int)$user->sub),
             ];
         }, $rows);
-        // is_mine markieren
-        foreach ($boosted as $i => $b) {
-            $boosted[$i]['is_mine'] = ((int)$rows[$i]->user_id === (int)$user->sub);
-        }
         Response::success(['boosted' => $boosted]);
     }
 
@@ -147,14 +147,13 @@ class PostBoostController
     }
 
     // ─── Cleanup-Endpoint (Cron) ───────────────────────────
-    // Kann auch von einem Cron-Job aufgerufen werden, um abgelaufene Boosts zu unpinnen.
     public function cleanup(array $params): void
     {
         $secret = $_GET['secret'] ?? '';
         $expected = $_ENV['CRON_SECRET'] ?? getenv('CRON_SECRET') ?? '';
         if (!$expected || $secret !== $expected) Response::error('Unauthorized', 401);
 
-        $rows = $this->db->execute(
+        $this->db->execute(
             "UPDATE posts SET is_pinned = 0, boost_until = NULL
              WHERE boost_until IS NOT NULL AND boost_until <= NOW()"
         );
