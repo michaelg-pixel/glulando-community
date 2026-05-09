@@ -1,6 +1,7 @@
 <?php
 /**
- * CommunityWidgetController v1.6
+ * CommunityWidgetController v1.7
+ * v1.7: next_events liefert formatiertes 'date'-Feld (Frontend-Renderer erwartet e.date)
  * v1.6: next_events Widget liest Events aus posts.metadata.event (statt leerem Array)
  * v1.5: + 5 neue Widget-Typen (paid_spaces_cta, bestsellers, deal_of_the_day,
  *       recommendation_carousel, trending_posts) via WidgetService.
@@ -244,13 +245,13 @@ class CommunityWidgetController
     }
 
     /**
-     * v1.6: Naechste Events aus posts.metadata.event filtern (zukuenftige Termine).
+     * v1.6+: Naechste Events aus posts.metadata.event filtern (zukuenftige Termine).
      * Quelle: Posts in event-Spaces ODER Posts mit metadata.event.starts_at.
+     * v1.7: 'date'-Feld (kompakt formatiert) fuer Frontend-Renderer.
      */
     private function wNextEvents(int $wid, int $limit): array
     {
         $limit = max(3, min(10, $limit));
-        // Posts mit event-Metadaten holen (max. letzte 90 Tage angelegt, da Events meist zeitnah)
         $rows = $this->db->query(
             "SELECT p.id, p.content, p.metadata, p.space_id, s.name as space_name, s.icon as space_icon, s.color as space_color
              FROM posts p
@@ -274,11 +275,15 @@ class CommunityWidgetController
             if (!$e || empty($e['starts_at'])) continue;
             $ts = strtotime($e['starts_at']);
             if ($ts === false || $ts < $now) continue; // nur zukuenftige
+            // Title-Fallback: Post-Content > Space-Name > "Termin"
+            $rawTitle = trim((string)($r->content ?? ''));
+            $title = $rawTitle !== '' ? mb_substr($rawTitle, 0, 60) : (trim((string)($r->space_name ?? '')) ?: 'Termin');
             $events[] = [
                 'post_id'       => (int)$r->id,
-                'title'         => $r->content ? mb_substr(trim((string)$r->content), 0, 80) : '',
+                'title'         => $title,
                 'starts_at'     => (string)$e['starts_at'],
                 'starts_ts'     => $ts,
+                'date'          => date('d.m. H:i', $ts), // Kurzformat fuer Sidebar (z.B. "10.05. 19:00")
                 'duration_min'  => isset($e['duration_min']) ? (int)$e['duration_min'] : null,
                 'location'      => isset($e['location']) ? (string)$e['location'] : null,
                 'location_type' => $e['location_type'] ?? 'online',
@@ -288,10 +293,8 @@ class CommunityWidgetController
                 'space_color'   => $r->space_color,
             ];
         }
-        // chronologisch sortieren und limitieren
         usort($events, fn($a, $b) => $a['starts_ts'] <=> $b['starts_ts']);
         $events = array_slice($events, 0, $limit);
-        // starts_ts entfernen (nur intern fuer Sort)
         foreach ($events as &$ev) unset($ev['starts_ts']);
         return ['events' => $events];
     }
