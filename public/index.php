@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando.de — Application Entry Point v3.15
+ * glulando.de — Application Entry Point v3.16
+ * v3.16 09.05.2026: + Public Dispatch fuer /danke/space/{slug} (DS24 Thank-You-URL).
+ *         Vorher fiel der Pfad in den SPA-Fallback und wurde zur Login-Seite
+ *         umgeleitet. Jetzt wird der Router auch fuer diesen Public-Pfad
+ *         aufgerufen — analog zu /api/-Pfaden, aber ohne Auth-Erfordernis,
+ *         da der DS24-Kaeufer nach dem Kauf nicht zwingend eingeloggt ist.
  * v3.15 05.05.2026: + /unsubscribe Standalone-Endpoint (vor /api/-Router).
  *         Wird sowohl per GET (User-Klick im Mail-Footer) als auch per POST
  *         (RFC 8058 One-Click via List-Unsubscribe-Header von Gmail/Yahoo)
@@ -285,6 +290,16 @@ $registerRoutes = require __DIR__ . '/../src/routes/api.php';
 $registerRoutes($router);
 
 $method = $_SERVER['REQUEST_METHOD'];
+
+// ══════════════════════════════════════════════════════════════════
+// v3.16 — Public Danke-Seite nach DS24-Space-Kauf.
+// DS24 leitet den Käufer auf https://{subdomain}.glulando.de/danke/space/{slug}.
+// Der Käufer ist nicht zwingend eingeloggt → Pfad muss public dispatchen,
+// nicht in den SPA-Fallback fallen (welcher zur Login-Seite umleitet).
+// ══════════════════════════════════════════════════════════════════
+if (preg_match('#^/danke/space/[a-z0-9][a-z0-9\-_]*$#i', $requestPath)) {
+    $router->dispatch($method, $uri); exit;
+}
 
 if (str_starts_with($uri, '/api/')) {
     $router->dispatch($method, $uri); exit;
