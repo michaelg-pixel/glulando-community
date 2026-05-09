@@ -1,6 +1,7 @@
 <?php
 /**
- * CommunityWidgetController v1.7
+ * CommunityWidgetController v1.8
+ * v1.8: next_events liefert image + post_url damit Widget Bild + Klick-zum-Post anzeigt
  * v1.7: next_events liefert formatiertes 'date'-Feld (Frontend-Renderer erwartet e.date)
  * v1.6: next_events Widget liest Events aus posts.metadata.event (statt leerem Array)
  * v1.5: + 5 neue Widget-Typen (paid_spaces_cta, bestsellers, deal_of_the_day,
@@ -246,14 +247,16 @@ class CommunityWidgetController
 
     /**
      * v1.6+: Naechste Events aus posts.metadata.event filtern (zukuenftige Termine).
-     * Quelle: Posts in event-Spaces ODER Posts mit metadata.event.starts_at.
      * v1.7: 'date'-Feld (kompakt formatiert) fuer Frontend-Renderer.
+     * v1.8: + image (aus media_url wenn media_type='image' / image_url Fallback)
+     *       + post_url damit Widget-Eintrag direkt zum Post fuehrt.
      */
     private function wNextEvents(int $wid, int $limit): array
     {
         $limit = max(3, min(10, $limit));
         $rows = $this->db->query(
-            "SELECT p.id, p.content, p.metadata, p.space_id, s.name as space_name, s.icon as space_icon, s.color as space_color
+            "SELECT p.id, p.content, p.metadata, p.image_url, p.media_url, p.media_type,
+                    p.space_id, s.name as space_name, s.icon as space_icon, s.color as space_color
              FROM posts p
              LEFT JOIN community_spaces s ON s.id = p.space_id
              WHERE p.webapp_id = ?
@@ -275,15 +278,20 @@ class CommunityWidgetController
             if (!$e || empty($e['starts_at'])) continue;
             $ts = strtotime($e['starts_at']);
             if ($ts === false || $ts < $now) continue; // nur zukuenftige
-            // Title-Fallback: Post-Content > Space-Name > "Termin"
             $rawTitle = trim((string)($r->content ?? ''));
             $title = $rawTitle !== '' ? mb_substr($rawTitle, 0, 60) : (trim((string)($r->space_name ?? '')) ?: 'Termin');
+            // v1.8: Bild ermitteln (media_url wenn Bild, sonst image_url Fallback)
+            $img = null;
+            if (!empty($r->media_url) && ($r->media_type ?? '') === 'image') $img = $r->media_url;
+            elseif (!empty($r->image_url)) $img = $r->image_url;
             $events[] = [
                 'post_id'       => (int)$r->id,
+                'post_url'      => '/posts/' . (int)$r->id,
+                'image'         => $img,
                 'title'         => $title,
                 'starts_at'     => (string)$e['starts_at'],
                 'starts_ts'     => $ts,
-                'date'          => date('d.m. H:i', $ts), // Kurzformat fuer Sidebar (z.B. "10.05. 19:00")
+                'date'          => date('d.m. H:i', $ts),
                 'duration_min'  => isset($e['duration_min']) ? (int)$e['duration_min'] : null,
                 'location'      => isset($e['location']) ? (string)$e['location'] : null,
                 'location_type' => $e['location_type'] ?? 'online',
