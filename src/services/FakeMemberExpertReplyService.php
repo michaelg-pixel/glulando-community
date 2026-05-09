@@ -1,14 +1,11 @@
 <?php
 /**
- * glulando.de — FakeMemberExpertReplyService v3.12 (LITE Phase 3.5)
- * v3.12 (2026-05-09): + AiComplianceTextRules am Ende des System-Prompts.
- *      EU KI-VO Art. 50 + UWG: KI-Identitaetsklarstellung,
- *      Werbekennzeichnung Affiliate-Links, vorsichtige Preisaussagen.
- * v3.11 (2026-05-08): + OfferContextHelper im Experten-Prompt, shouldAllowReply
- *      mit webappId (Lite-Tenants antworten immer). Anti-Hallu-Regel angepasst:
- *      KI darf aus ANGEBOTSLISTE empfehlen mit Preis und Link.
- *      Ziel: KI-Coach + KI-Experten beantworten Preisfragen selbst, Real-Coach
- *      muss nicht mehr manuell eingreifen.
+ * glulando.de — FakeMemberExpertReplyService v3.13 (LITE Phase 3.5)
+ * v3.13 (2026-05-09): + AdvertLabelEnforcer auf finalem Reply (UWG §5a Abs. 4).
+ *      Garantiert dass jeder externe Link " (Werbung)" traegt - auch wenn die KI
+ *      die Compliance-Regel im Prompt vergisst.
+ * v3.12: + AiComplianceTextRules am Ende des System-Prompts.
+ * v3.11: + OfferContextHelper im Experten-Prompt.
  * v3.10: commentTargetsNonFakeUser - skip wenn @-Mention an Nicht-KI-User
  * v3.9: KI-Experten reagieren NUR noch auf Member-Posts/-Kommentare
  * v3.8: + ContextualAffiliateRecommender-Hook nach Comment-Insert
@@ -116,7 +113,7 @@ class FakeMemberExpertReplyService
     {
         $cfg = $this->db->queryOne("SELECT expert_replies_max_per_day, expert_reply_credit_cost, expert_replies_max_per_member_day FROM community_ai_config WHERE webapp_id = ?", [$wid]);
         $maxPerDay = (int)($cfg->expert_replies_max_per_day ?? 10);
-        $creditCost = (int)($cfg->expert_reply_credit_cost ?? 0); // v3.11: Default 0 (Lite = kein Credit)
+        $creditCost = (int)($cfg->expert_reply_credit_cost ?? 0);
         $maxPerMemberDay = (int)($cfg->expert_replies_max_per_member_day ?? 3);
 
         $todayCount = $this->db->queryOne("SELECT COUNT(*) as cnt FROM fake_member_activities WHERE webapp_id = ? AND activity_type IN ('comment','expert_analysis','strategy') AND fake_member_id IN (SELECT id FROM fake_community_members WHERE webapp_id = ? AND specialty IS NOT NULL) AND DATE(created_at) = CURDATE()", [$wid, $wid]);
@@ -195,7 +192,6 @@ class FakeMemberExpertReplyService
             $intent  = $classifier->classify($wid, $q->content);
             $context = $enforcer->buildEnforcedContext($wid, $q->content, $intent['intent']);
 
-            // v3.11: Eskalation nur fuer Glulando-Plattform (wid=1).
             if (in_array($wid, self::ESCALATE_WEBAPP_IDS, true)
                 && ($intent['intent'] ?? '') === 'platform_meta') {
                 try {
@@ -213,7 +209,6 @@ class FakeMemberExpertReplyService
             $agent = $this->findBestAgent($q->content, (int)$q->post_id, $agents, (int)($q->asker_fm_id ?? 0));
             if (!$agent) { if ($isPost) $this->db->execute("UPDATE posts SET ai_commented = 0 WHERE id = ?", [$q->post_id]); continue; }
 
-            // v3.11: webappId an shouldAllowReply -> Lite-Tenants antworten immer
             $allow = $enforcer->shouldAllowReply($intent['intent'], $context['confidence'], $wid);
             $enforcer->logDecision($wid, $q->content, $context, $allow);
 
@@ -224,6 +219,9 @@ class FakeMemberExpertReplyService
 
             $reply = $this->generateExpertResponse($wid, $agent, $q, $context);
             if (!$reply) { if ($isPost) $this->db->execute("UPDATE posts SET ai_commented = 0 WHERE id = ?", [$q->post_id]); continue; }
+
+            // v3.13: Werbe-Kennzeichnung garantieren — Sicherheitsnetz vor Insert.
+            $reply = AdvertLabelEnforcer::enforce($reply);
 
             if ($creditCost > 0) { $this->deductCredits($wid, $creditCost, "KI-Experte: {$agent->display_name} ({$agent->specialty})"); }
 
@@ -295,10 +293,6 @@ class FakeMemberExpertReplyService
         return '';
     }
 
-    /**
-     * v3.12: + AiComplianceTextRules am Ende des System-Prompts (EU KI-VO Art. 50 + UWG).
-     * v3.11: + OfferContextHelper (Preise + Links), lockere Anti-Hallu-Regel.
-     */
     private function generateExpertResponse(int $wid, object $agent, object $question, ?array $enforcedContext = null): ?string
     {
         $maxChars = max(2000, (int)($agent->max_response_chars ?: 2500));
@@ -322,18 +316,19 @@ class FakeMemberExpertReplyService
                 . "\n- KEINE Floskeln, keine Signatur."
                 . "\n- Bei Preisfragen: nutze die ANGEBOTSLISTE unten und nenne EXAKTEN Preis + Link."
                 . "\n- Bei Empfehlungs-Fragen: pick das passende Angebot aus der Liste."
-                . "\n- Erfinde NIE Produkte oder Preise die NICHT in der Liste stehen.";
+                . "\n- Erfinde NIE Produkte oder Preise die NICHT in der Liste stehen."
+                . "\n- Bei jedem externen Link: direkt dahinter \" (Werbung)\".";
         } else {
             $sys .= "\n\nMODE: COMPACT EXPERT ANSWER. 3-5 numbered steps, max 120 words each. Must be COMPLETE. Plain text, NO markdown. Max {$maxChars} chars."
                 . "\nFor price questions: use the OFFER LIST below and give exact price + link."
-                . "\nDo NOT invent products or prices.";
+                . "\nDo NOT invent products or prices."
+                . "\nFor every external link: append \" (Ad)\" right after the URL.";
         }
 
         if (!empty($enforcedContext['context_block'])) {
             $sys .= "\n\n" . $enforcedContext['context_block'];
         }
 
-        // v3.11: OfferContextHelper - alle Angebote mit Preis + Link
         try { $sys .= OfferContextHelper::getOfferBlock($wid); } catch (\Throwable $e) {}
 
         $skipRecommender = false;
@@ -349,7 +344,6 @@ class FakeMemberExpertReplyService
             } catch (\Throwable $e) { error_log("[ExpertAgent] Recommender: " . $e->getMessage()); }
         }
 
-        // v3.12: EU KI-VO Art. 50 + UWG - Pflicht-Regeln am Ende (Identitaet/Werbung/Preise)
         try {
             $personaType = ($agent->agent_role === 'coach' || $agent->agent_role === 'main_coach') ? 'coach' : 'expert';
             $sys .= AiComplianceTextRules::block($personaType, '', $isDE);
