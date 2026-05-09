@@ -1,15 +1,13 @@
 /**
- * admin-layout-rail.js v3.8 (LITE)
- * v3.8 05.05.2026: REVERT v3.7 wa-rail-Hide. Admin braucht die Community-
- *                  Section-Navigation (Community/Chats/Kanaele/Kurse/Updates/
- *                  Medien) auf /dashboard. Doppel-Rail (admin-rail + wa-rail)
- *                  ist bewusst akzeptiert — beide haben unterschiedliche
- *                  Funktionen und zusammen ~116px Breite ist OK auf Desktop.
+ * admin-layout-rail.js v3.9 (LITE)
+ * v3.9 09.05.2026: + Trophy-Icon "Punkte & Rewards" (/admin/gamification) nach Push-Nachrichten.
+ *                  data-lite-v auf '39' gebumpt (erzwingt Rail-Rebuild).
+ * v3.8 05.05.2026: REVERT v3.7 wa-rail-Hide. Doppel-Rail bewusst akzeptiert.
  * v3.7 04.05.2026: + body.admin-light .wa-rail{display:none} (revert)
- * v3.6 02.05.2026: FIX /profile zu isA() ergaenzt - Icon-Rail bleibt auf Profil-Seite erhalten
- * v3.5 01.05.2026: + Push-Nachrichten Icon (Bell) nach Auto-Post-Kalender
+ * v3.6 02.05.2026: FIX /profile zu isA() ergaenzt
+ * v3.5 01.05.2026: + Push-Nachrichten Icon (Bell)
  * v3.4 01.05.2026: KI-Experten-NAV-Eintrag entfernt
- * v3.3 30.04.2026: + NAV "Affiliate-Produkte" (LITE Phase 3.1)
+ * v3.3 30.04.2026: + NAV "Affiliate-Produkte"
  * v3.2: NAV "Affiliate" raus
  * v3.1: FIX Calendar-Route-Pfad
  * v3.0: NAV-Array auf Lite-Inhalte gekuerzt
@@ -23,13 +21,15 @@ var SVG_LEGAL='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke
 var SVG_CALENDAR='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>';
 var SVG_SHOP='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 3h2l2.4 12.3a2 2 0 002 1.7h9.7a2 2 0 002-1.6L23 8H6"/><circle cx="9" cy="20" r="1.5"/><circle cx="18" cy="20" r="1.5"/></svg>';
 var SVG_BELL='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 00-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 01-3.46 0"/></svg>';
+var SVG_TROPHY='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9H4.5a2.5 2.5 0 010-5H6"/><path d="M18 9h1.5a2.5 2.5 0 000-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20 17 22"/><path d="M18 2H6v7a6 6 0 0012 0V2z"/></svg>';
 
-// === LITE-NAV (10 Eintraege - Push-Nachrichten ergaenzt) ===
+// === LITE-NAV (11 Eintraege - + Punkte & Rewards) ===
 var NAV=[
  {p:'/admin/home',i:'home',l:'Home'},
  {p:'/dashboard',i:'_community',l:'Community'},
  {p:'/admin/community-calendar',i:'_calendar',l:'Auto-Post-Kalender'},
  {p:'/admin/push',i:'_bell',l:'Push-Nachrichten'},
+ {p:'/admin/gamification',i:'_trophy',l:'Punkte & Rewards'},
  {p:'/admin/affiliate-products',i:'_shop',l:'Affiliate-Produkte'},
  {p:'/admin/branding',i:'_pal',l:'Branding'},
  {p:'/admin/members',i:'users',l:'Members'},
@@ -45,6 +45,7 @@ function ico(k){
  if(k==='_calendar')return SVG_CALENDAR;
  if(k==='_shop')return SVG_SHOP;
  if(k==='_bell')return SVG_BELL;
+ if(k==='_trophy')return SVG_TROPHY;
  return(typeof Icons!=='undefined'&&Icons[k])||'';
 }
 function isA(){var p=location.pathname;return p==='/admin'||p.startsWith('/admin/')||p==='/dashboard'||p.startsWith('/posts/')||p==='/profile';}
@@ -97,7 +98,6 @@ function injectCSS(){
   'body.admin-light #ah-community-panel{display:none!important}',
   'body.admin-light #bw-grid-wrap{display:none!important}',
   'body.admin-light .bw-drawer{display:none!important}',
-  /* v3.8: wa-rail-Hide entfernt - Admin sieht Community-Section-Nav auf /dashboard */
   '@media(max-width:768px){',
   ' #admin-rail{display:none}',
   ' body.admin-light .sidebar{display:block!important;transform:translateX(-100%);transition:transform .3s}',
@@ -114,9 +114,9 @@ function injectRail(){
  if(!State.user || (State.user.role !== 'admin' && State.user.role !== 'superadmin')) return;
  forceLight();injectCSS();
  var existing = document.getElementById('admin-rail');
- if(existing && existing.getAttribute('data-lite-v') === '38'){updateActive();return;}
+ if(existing && existing.getAttribute('data-lite-v') === '39'){updateActive();return;}
  if(existing) existing.remove();
- var rail=document.createElement('div');rail.id='admin-rail';rail.setAttribute('data-lite-v','38');
+ var rail=document.createElement('div');rail.id='admin-rail';rail.setAttribute('data-lite-v','39');
  var top='<div class="ar-top">'+NAV.map(function(n){
   return '<button class="ar-btn" data-path="'+n.p+'" title="'+n.l+'"><span class="icon">'+ico(n.i)+'</span></button>';
  }).join('')+'</div>';
@@ -173,5 +173,5 @@ var poll=setInterval(function(){
 
 window.AdminRail = { inject: injectRail, remove: removeRail, update: updateActive };
 
-console.log('[AdminRail] v3.8 LITE - wa-rail Hide rueckgaengig');
+console.log('[AdminRail] v3.9 LITE - + Trophy/Punkte & Rewards Icon');
 })();
