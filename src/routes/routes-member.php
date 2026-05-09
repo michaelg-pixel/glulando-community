@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — Member Routes v8.3 (Lite)
+ * glulando — Member Routes v8.4 (Lite)
+ * v8.4: + GET /gamification/perks (eigene aktive Perks) + GET /gamification/perks/public (Badges/Frames anderer User)
  * v8.3: + POST /posts/{id}/rsvp  + GET /posts/{id}/rsvps (Event-Posts)
  * v8.2: + GET/POST/PATCH/DELETE /me/widgets — User-eigene Widgets
  * v8.1: + GET /community/widgets — Member Widget-Sidebar
@@ -212,6 +213,8 @@ return function ($router) {
         $r->get('/gamification/rewards', [GamificationController::class, 'rewards']);
         $r->post('/gamification/redeem/{id}', [GamificationController::class, 'redeem']);
         $r->get('/gamification/my-redemptions', [GamificationController::class, 'myRedemptions']);
+        $r->get('/gamification/perks', [GamificationController::class, 'myPerks']);
+        $r->get('/gamification/perks/public', [GamificationController::class, 'publicPerks']);
 
         // === PRODUCTS ===
         $r->get('/products', [ProductAgentController::class, 'memberProducts']);
