@@ -1,13 +1,8 @@
 /**
- * glulando — Admin Home Community Edit-Button (Card-List) v1.2
+ * glulando — Admin Home Community Edit-Button (Card-List) v1.3
  *
- * Fügt in der /admin/home Card-Liste (#ask-com-list .ask-com) einen
- * Edit-Button (✏️) ein. Klick → switcht Community falls nötig +
- * navigiert zu /admin/branding (Logo, Farben, Name bearbeiten).
- *
- * v1.2: Stift LINKS vom Mülleimer positionieren (Kollision vermieden)
- *       Mülleimer (admin-home-community-delete.js) sitzt bei right:4px,
- *       Stift jetzt bei right:36px → ca. 6px Gap.
+ * Stift oben rechts, Mülleimer unten rechts (überschrieben per !important).
+ * → mehr Platz für den Subdomain-Link in der Mitte.
  *
  * Targets: #ask-com-list .ask-com
  */
@@ -15,9 +10,10 @@
 'use strict';
 
 var CSS = [
-    '#ask-com-list .ask-com{position:relative;padding-right:72px}',
+    '#ask-com-list .ask-com{position:relative;padding-right:38px}',
+    /* Stift (Edit) — oben rechts */
     '.ahce-card-btn{',
-    '  position:absolute;top:50%;right:36px;transform:translateY(-50%);',
+    '  position:absolute;top:6px;right:6px;',
     '  width:26px;height:26px;border-radius:7px;',
     '  border:none;background:rgba(99,102,241,.12);',
     '  color:#6366f1;font-size:13px;cursor:pointer;',
@@ -26,10 +22,16 @@ var CSS = [
     '  -webkit-tap-highlight-color:transparent;z-index:3;line-height:1',
     '}',
     '.ahce-card-btn:hover{background:rgba(99,102,241,.22)}',
-    '.ahce-card-btn:active{transform:translateY(-50%) scale(.92)}',
+    '.ahce-card-btn:active{transform:scale(.92)}',
+    /* Mülleimer (Trash) — Position überschreiben → unten rechts */
+    '#ask-com-list .ask-com .ahcd-trash{',
+    '  top:auto!important;bottom:6px!important;right:6px!important;',
+    '  transform:none!important',
+    '}',
+    '#ask-com-list .ask-com .ahcd-trash:active{transform:scale(.92)!important}',
     '@media(max-width:768px){',
-    '  .ahce-card-btn{width:30px;height:30px;font-size:14px;right:40px}',
-    '  #ask-com-list .ask-com{padding-right:80px}',
+    '  .ahce-card-btn{width:28px;height:28px;font-size:14px}',
+    '  #ask-com-list .ask-com{padding-right:42px}',
     '}'
 ].join('\n');
 
