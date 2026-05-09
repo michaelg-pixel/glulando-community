@@ -1,20 +1,33 @@
 /**
- * admin-spaces.js — Community Spaces Verwaltung v2.1
+ * admin-spaces.js \u2014 Community Spaces Verwaltung v2.2
+ * v2.2: + space_type Selector mit smarten Defaults pro Typ (Phase 1)
  * v2.1: Lucide-SVG-Icon-Picker (clean, kein Hintergrund) + backward-compat fuer alte Emoji-Spaces
  * v2.0: DS24 Webhook-Guide + Icon-Buttons im csi-rail-btn-Style
  */
 (function(){
-// Curated Lucide-SVG Keys (aus app.js Icons) — passend als Space-Topics
 const ICON_KEYS = ['chat','users','book','video','calendar','chart','target','heart','comment','robot','zap','globe','dollar','file','list','shield'];
 const ACCESS = {free:'Kostenlos',paid:'Bezahlt (Digistore24)',credits:'Punkte-Eintausch',drip:'Drip-Zugang',invite:'Nur Einladung'};
 const ABADGE = {free:'badge-success',paid:'badge-warning',credits:'badge-info',drip:'badge-neutral',invite:'badge-neutral'};
+// Space-Typen: pro Typ Label + Default-Icon + Default-Quality-Settings
+const SPACE_TYPES = {
+    feed:         {label:'\ud83d\udcac Feed (Standard-Diskussion)',     icon:'chat',     ai:0, hint:'Klassischer Feed fuer offene Diskussionen.'},
+    announcement: {label:'\ud83d\udce2 Ankuendigungen',                  icon:'zap',      ai:0, hint:'Nur Admin/KI postet, Member lesen mit.'},
+    event:        {label:'\ud83d\udcc5 Events & Termine',                icon:'calendar', ai:0, hint:'Veranstaltungen mit Datum/Uhrzeit (RSVP folgt in Phase 2).'},
+    qa:           {label:'\u2753 Fragen & Antworten',                    icon:'comment',  ai:1, hint:'Fragen bekommen KI-Antworten. KI-Qualitaetspruefung empfohlen.'},
+    poll:         {label:'\ud83d\udcca Umfragen',                        icon:'chart',    ai:0, hint:'Abstimmungen mit Multiple-Choice (Phase 2).'},
+    gallery:      {label:'\ud83d\uddbc\ufe0f Galerie / Bilder',          icon:'video',    ai:0, hint:'Bilder/Video-Grid statt Listen-Feed (Phase 2).'},
+    marketplace:  {label:'\ud83d\udecd\ufe0f Marktplatz / Suche-Biete',  icon:'dollar',   ai:0, hint:'Member bieten oder suchen Leistungen (Phase 2).'},
+    resources:    {label:'\ud83d\udcda Ressourcen & Tipps',              icon:'book',     ai:0, hint:'Kuratierte Link- und PDF-Sammlung.'},
+    course:       {label:'\ud83c\udf93 Kurs (Module/Lektionen)',         icon:'book',     ai:0, hint:'Strukturierter Lerninhalt mit Fortschritt.'},
+};
 const DEFAULT_COLOR = '#6366F1';
 const DEFAULT_ICON = 'chat';
+const DEFAULT_TYPE = 'feed';
 const IPN_URL = 'https://glulando.de/api/webhooks/digistore';
 
 function thanksUrlFor(slug){ return 'https://' + location.host + '/danke/space/' + slug; }
+function typeLabel(t){ return (SPACE_TYPES[t]||SPACE_TYPES.feed).label; }
 
-// Renders icon: SVG via Icons[key] or fallback to emoji/HTML-entity for legacy spaces
 function spIconHtml(val, sizePx){
     sizePx = sizePx || 18;
     if(!val) val = DEFAULT_ICON;
@@ -47,6 +60,10 @@ async function loadList(){
             : `<div title="${safeName}" style="width:48px;height:48px;border-radius:14px;display:flex;align-items:center;justify-content:center;flex-shrink:0;">${spIconHtml(s.icon,22)}</div>`;
         const isPremium = s.access_type!=='free';
         const pending = parseInt(s.pending_count||0);
+        const stype = s.space_type || 'feed';
+        const typeBadge = stype !== 'feed'
+            ? `<span class="badge badge-info" title="Space-Typ" style="font-size:10px">${H.esc(typeLabel(stype))}</span>`
+            : '';
         return `<div class="card mb-3 space-card" data-id="${s.id}" title="${safeName}"${isPremium?' style="border:1.5px solid #F59E0B40"':''}>
             <div class="card-body" style="display:flex;align-items:center;gap:16px;flex-wrap:wrap;">
                 ${thumb}
@@ -54,6 +71,7 @@ async function loadList(){
                     <div class="font-semibold" style="font-size:16px;">${safeName}${isPremium?' <span style="display:inline-flex;align-items:center;gap:2px;background:linear-gradient(135deg,#F59E0B,#D97706);color:#fff;font-size:9px;font-weight:700;padding:1px 6px;border-radius:8px;vertical-align:middle;">Premium</span>':''}</div>
                     <div class="text-sm text-muted">${H.truncate(s.description,80)}</div>
                     <div class="flex gap-2 mt-2 flex-wrap">
+                        ${typeBadge}
                         <span class="badge ${ABADGE[s.access_type]||'badge-neutral'}">${ACCESS[s.access_type]||s.access_type}</span>
                         ${s.access_type==='paid'?`<span class="badge badge-warning">${H.formatEur(s.price_eur)}/${s.price_interval==='monthly'?'Mo':'Jahr'}</span>`:''}
                         ${s.access_type==='paid'&&s.digistore_product_id?`<span class="badge badge-info">DS24: ${H.esc(s.digistore_product_id)}</span>`:''}
@@ -80,17 +98,22 @@ async function loadList(){
 
 function openModal(space){
     const isEdit = !!space;
-    const s = space || {name:'',description:'',teaser_text:'',teaser_benefits:null,icon:DEFAULT_ICON,color:DEFAULT_COLOR,image_url:null,access_type:'free',price_eur:0,price_interval:'monthly',digistore_product_id:'',credit_cost:0,credit_interval:'once',drip_days:0,sort_order:0,quality_min_chars:0,quality_ai_check:0,quality_admin_approval:0,slug:''};
+    const s = space || {name:'',space_type:DEFAULT_TYPE,description:'',teaser_text:'',teaser_benefits:null,icon:DEFAULT_ICON,color:DEFAULT_COLOR,image_url:null,access_type:'free',price_eur:0,price_interval:'monthly',digistore_product_id:'',credit_cost:0,credit_interval:'once',drip_days:0,sort_order:0,quality_min_chars:0,quality_ai_check:0,quality_admin_approval:0,slug:''};
     const benefits = (()=>{try{const b=typeof s.teaser_benefits==='string'?JSON.parse(s.teaser_benefits):s.teaser_benefits;return Array.isArray(b)?b.join('\n'):'';}catch{return '';}})();
     let imageUrl = s.image_url || null;
     const isPaid = s.access_type!=='free';
+    const currentType = s.space_type || DEFAULT_TYPE;
+
+    const typeOptionsHtml = Object.entries(SPACE_TYPES).map(([k,v])=>
+        `<option value="${k}" ${k===currentType?'selected':''}>${v.label}</option>`
+    ).join('');
 
     const webhookGuideHtml = `<div style="background:rgba(59,130,246,.06);border:1px solid rgba(59,130,246,.2);border-radius:10px;padding:12px;margin-bottom:10px;">
         <div style="font-size:12px;font-weight:700;margin-bottom:8px;">&#128279; Digistore24-Produkt einrichten</div>
         <ol style="font-size:12px;color:var(--text-muted);margin:0 0 8px;padding-left:16px;line-height:1.9;">
             <li>DS24 &#8594; <strong>Produkte</strong> &#8594; Neues Produkt anlegen</li>
             <li>IPN-Webhook-URL eintragen (unten kopieren)</li>
-            <li>Produkt-ID kopieren &#8594; oben einfügen</li>
+            <li>Produkt-ID kopieren &#8594; oben einf\u00FCgen</li>
             <li>Thank-You-URL (weiter unten) bei DS24 hinterlegen</li>
         </ol>
         <div style="display:flex;gap:6px;align-items:center;">
@@ -106,13 +129,12 @@ function openModal(space){
                 <input class="form-input" id="sp-thanks-url" readonly value="${H.esc(thanksUrlFor(s.slug))}" style="font-size:12px;font-family:ui-monospace,monospace;flex:1">
                 <button type="button" class="btn btn-secondary btn-sm" id="sp-thanks-copy" style="white-space:nowrap">Kopieren</button>
             </div>
-            <div class="text-sm text-muted" style="margin-top:6px;line-height:1.5">Diese URL bei Digistore24 als <strong>Thank-You-URL</strong> eintragen. Member sehen nach dem Kauf: Best\u00E4tigung &middot; Direktlink zum Space.</div>
+            <div class="text-sm text-muted" style="margin-top:6px;line-height:1.5">Diese URL bei Digistore24 als <strong>Thank-You-URL</strong> eintragen.</div>
         </div>`
         : `<div class="form-group" style="background:var(--bg-hover,#f8fafc);padding:12px;border-radius:10px;border:1px dashed var(--border,#cbd5e1);margin-top:10px">
             <div class="text-sm text-muted" style="line-height:1.5">&#128279; <strong>Danke-Seite:</strong> URL wird nach dem Erstellen des Spaces angezeigt.</div>
         </div>`;
 
-    // Icon-Picker: clean SVG-Buttons, kein Hintergrund
     const iconBtnsHtml = ICON_KEYS.map(k=>{
         const sel = k===s.icon;
         return `<button type="button" class="sp-icon-btn" data-icon="${k}" title="${k}" style="width:42px;height:42px;border-radius:10px;display:flex;align-items:center;justify-content:center;cursor:pointer;border:1.5px solid ${sel?'var(--primary,#6366F1)':'transparent'};background:${sel?'rgba(99,102,241,.06)':'transparent'};color:${sel?'var(--primary,#6366F1)':'var(--text-muted,#54656f)'};transition:all .15s;padding:0;"><span class="icon" style="width:22px;height:22px;display:inline-flex;align-items:center;justify-content:center">${Icons[k]||''}</span></button>`;
@@ -123,6 +145,11 @@ function openModal(space){
     overlay.innerHTML = `<div class="modal" style="max-width:520px;max-height:90vh;overflow-y:auto;">
         <div class="modal-header"><h3>${isEdit?'Space bearbeiten':'Neuer Space'}</h3><button class="btn btn-ghost btn-sm modal-close">${icon('close')}</button></div>
         <div class="modal-body">
+            <div class="form-group">
+                <label class="form-label">Space-Typ</label>
+                <select class="form-input" id="sp-type">${typeOptionsHtml}</select>
+                <div class="text-sm text-muted" id="sp-type-hint" style="margin-top:6px;line-height:1.4;">${SPACE_TYPES[currentType].hint}</div>
+            </div>
             <div class="form-group"><label class="form-label">Name</label><input class="form-input" id="sp-name" value="${H.esc(s.name)}" placeholder="z.B. Masterclass"></div>
             <div class="form-group"><label class="form-label">Beschreibung</label><textarea class="form-textarea" id="sp-desc" rows="2" placeholder="Worum geht es?">${H.esc(s.description)}</textarea></div>
             <div class="form-group"><label class="form-label">Space-Bild</label>
@@ -168,6 +195,32 @@ function openModal(space){
     </div>`;
     document.body.appendChild(overlay); setTimeout(()=>overlay.classList.add('visible'),10);
 
+    let selIcon = ICON_KEYS.includes(s.icon) ? s.icon : DEFAULT_ICON;
+
+    // Type-Selector Logik: bei Wechsel sinnvolle Defaults setzen (nur wenn neuer Space oder User wechselt aktiv)
+    const typeSelect = overlay.querySelector('#sp-type');
+    const typeHint = overlay.querySelector('#sp-type-hint');
+    typeSelect.onchange = () => {
+        const t = typeSelect.value;
+        const cfg = SPACE_TYPES[t] || SPACE_TYPES.feed;
+        typeHint.textContent = cfg.hint;
+        // Nur bei NEU oder wenn Icon noch Default ist: Icon updaten (zerstoert nicht User-Auswahl)
+        if(!isEdit || selIcon===DEFAULT_ICON){
+            selIcon = cfg.icon;
+            overlay.querySelectorAll('.sp-icon-btn').forEach(b=>{
+                const isSel = b.dataset.icon===selIcon;
+                b.style.borderColor = isSel?'var(--primary,#6366F1)':'transparent';
+                b.style.background = isSel?'rgba(99,102,241,.06)':'transparent';
+                b.style.color = isSel?'var(--primary,#6366F1)':'var(--text-muted,#54656f)';
+            });
+        }
+        // KI-Check empfohlen bei QA-Spaces
+        if(!isEdit){
+            const qai = overlay.querySelector('#sp-qai');
+            if(qai) qai.checked = !!cfg.ai;
+        }
+    };
+
     overlay.querySelector('#sp-img-input')?.addEventListener('change', async e => {
         const file=e.target.files[0];if(!file)return;if(file.size>5*1024*1024){Toast.error('Max 5 MB');return;}
         Toast.info('Upload...');const fd=new FormData();fd.append('file',file);fd.append('purpose','space');
@@ -188,7 +241,6 @@ function openModal(space){
         catch { inp.select(); document.execCommand('copy'); Toast.success('URL kopiert!'); }
     };
 
-    let selIcon = ICON_KEYS.includes(s.icon) ? s.icon : DEFAULT_ICON;
     overlay.querySelectorAll('.sp-icon-btn').forEach(b=>b.onclick=()=>{
         overlay.querySelectorAll('.sp-icon-btn').forEach(x=>{
             x.style.borderColor='transparent';
@@ -216,6 +268,7 @@ function openModal(space){
         const ds24=(overlay.querySelector('#sp-ds24')?.value||'').trim();
         const body={
             name:overlay.querySelector('#sp-name').value.trim(),
+            space_type:typeSelect.value || DEFAULT_TYPE,
             description:overlay.querySelector('#sp-desc').value.trim(),
             teaser_text:overlay.querySelector('#sp-teaser')?.value.trim()||null,
             teaser_benefits:benefitsRaw.length?benefitsRaw:null,
