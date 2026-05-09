@@ -1,12 +1,12 @@
 /**
- * member-rewards-earn-info.js v1.0
- * Zeigt dem Member, WOFUER er Punkte bekommt.
+ * member-rewards-earn-info.js v1.1
+ * v1.1: Mobile-Erkennung ueber wa-lh-title statt .wa-rb (Desktop-only war Bug)
+ * v1.0: Zeigt dem Member, WOFUER er Punkte bekommt.
  *
  * Mechanik:
- *  - DOM-Observer erkennt das Rewards-Modal (#wa-items wird befuellt)
+ *  - DOM-Observer erkennt das Rewards-Modal (Titel == "Rewards")
  *  - Faedelt einen "So verdienst du Punkte"-Banner OBEN ein
  *  - Klick → expandiert Liste aller aktiven earn_rules, gruppiert nach Kategorie
- *  - Zeigt fuer jede Aktion: Icon, Label, Punkte (+ "max X/Tag" wenn relevant)
  */
 (function(){
 'use strict';
@@ -49,7 +49,6 @@ function injectCSS(){
         '.m-rei-banner-text small{display:block;font-weight:400;opacity:.92;font-size:12px;margin-top:2px}',
         '.m-rei-chev{font-size:18px;transition:transform .25s ease}',
         '.m-rei-banner.m-rei-open .m-rei-chev{transform:rotate(180deg)}',
-        // Expandable Content
         '.m-rei-content{margin:0 16px 14px;background:#f7f8fa;border-radius:0 0 12px 12px;',
         'padding:6px 0;max-height:0;overflow:hidden;transition:max-height .35s ease}',
         '.m-rei-content.m-rei-show{max-height:1500px}',
@@ -70,7 +69,7 @@ function injectCSS(){
 
 async function fetchRules(){
     var now = Date.now();
-    if(rulesCache && now - lastFetch < 300000) return rulesCache; // 5 Min Cache
+    if(rulesCache && now - lastFetch < 300000) return rulesCache;
     lastFetch = now;
     try{
         var d = await API.get('/gamification/earn-rules');
@@ -83,7 +82,6 @@ function renderRulesHtml(rules){
     if(!rules.length){
         return '<div style="padding:20px;text-align:center;color:#667781;font-size:13px">Keine Regeln gefunden.</div>';
     }
-    // Gruppieren nach category
     var groups = {};
     rules.forEach(function(r){
         var cat = r.category || 'special';
@@ -113,27 +111,16 @@ function renderRulesHtml(rules){
     return html;
 }
 
-// ─── Banner in das Rewards-Modal einfuegen ─────────────────
+// ─── Banner einfuegen — Mobile + Desktop ─────────────────
 async function injectBanner(){
     var items = document.getElementById('wa-items');
     if(!items || items.dataset.reiInjected === '1') return;
-    // Heuristik: Erscheint wa-items im Rewards-Mode? Pruefe nach Punktestand-Block
-    var ct = document.getElementById('wa-ct');
-    if(!ct) return;
-    var welcome = ct.querySelector('.wa-welcome h3');
-    var isRewards = items.querySelector('[data-reward]') ||
-                    (welcome && /Reward/i.test(welcome.textContent || ''));
-    // Auch zeigen wenn die Liste leer ist aber Header sagt Rewards
-    if(!isRewards){
-        // Pruefe ob items Inhalt hat, der Punktestand-Header enthaelt
-        var firstChild = items.firstElementChild;
-        if(!firstChild || firstChild.textContent.indexOf('\u{1F689}') === -1){
-            // Trophy-Icon aus wa-gamification Code: \u{1F689} ist der Trophy-Char wird oben gerendert
-            // Fallback: Banner trotzdem einfuegen wenn in /dashboard mit aktivem rewards-Tab
-            var trophyActive = document.querySelector('.wa-rb.active[data-s="rewards"]');
-            if(!trophyActive) return;
-        }
-    }
+
+    // v1.1: Erkennung ueber wa-lh-title (funktioniert auf Mobile UND Desktop)
+    var titleEl = document.getElementById('wa-lh-title');
+    var titleTxt = titleEl ? (titleEl.textContent || '').trim() : '';
+    if(titleTxt !== 'Rewards') return;
+
     items.dataset.reiInjected = '1';
 
     var rules = await fetchRules();
@@ -152,7 +139,6 @@ async function injectBanner(){
     content.className = 'm-rei-content';
     content.innerHTML = renderRulesHtml(rules);
 
-    // Direkt vor das erste Element in items einfuegen (vor Punkte-Header)
     items.parentNode.insertBefore(content, items);
     items.parentNode.insertBefore(banner, content);
 
@@ -162,7 +148,6 @@ async function injectBanner(){
     });
 }
 
-// Wenn Member zwischen Rewards/anderen Sections wechselt → Reset
 function watchReset(){
     var lastTitle = '';
     setInterval(function(){
@@ -170,7 +155,6 @@ function watchReset(){
         var t = title ? (title.textContent || '').trim() : '';
         if(t !== lastTitle){
             lastTitle = t;
-            // Banner entfernen wenn nicht mehr in Rewards
             if(t !== 'Rewards'){
                 document.querySelectorAll('.m-rei-banner, .m-rei-content').forEach(function(el){ el.remove(); });
                 var items = document.getElementById('wa-items');
