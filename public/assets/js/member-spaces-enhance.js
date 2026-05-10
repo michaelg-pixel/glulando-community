@@ -1,5 +1,6 @@
 /**
- * member-spaces-enhance.js — Space Composer Enhancements v1.1
+ * member-spaces-enhance.js — Space Composer Enhancements v1.2
+ * v1.2: KI-Button ohne "1 Cr." Label (Flat-Subscription, keine Credits)
  * v1.1: + Upload-Endpoint auf Member-Route geaendert (/upload/image statt /admin/upload/image)
  * Bild-Upload (alle), Video-Upload (Admin), Link-Einfuegen (Admin), Voice-Button
  * Abhaengig von: member-spaces.js (muss vorher laden)
@@ -87,11 +88,11 @@ function injectComposerButtons(){
         wrap.appendChild(linkBtn);
     }
 
-    // KI-Button
+    // KI-Button (v1.2: ohne "1 Cr." Label)
     const aiBtn = document.createElement('button');
     aiBtn.className = 'btn btn-ghost btn-sm';
     aiBtn.style.cssText = 'font-size:13px;';
-    aiBtn.innerHTML = '&#x2728; KI <span class="text-muted" style="font-size:10px">1 Cr.</span>';
+    aiBtn.innerHTML = '&#x2728; KI';
     aiBtn.addEventListener('click', async () => {
         const ta = document.getElementById('sp-input');
         const text = ta?.value?.trim();
@@ -99,10 +100,10 @@ function injectComposerButtons(){
         aiBtn.disabled = true; aiBtn.textContent = '\u23F3...';
         try {
             const res = await API.post('/community/improve-text',{text});
-            if(res?.improved_text){ ta.value = res.improved_text; ta.dispatchEvent(new Event('input')); Toast.success('Verbessert! ('+( res.credits_used||1)+' Credit)'); }
+            if(res?.improved_text){ ta.value = res.improved_text; ta.dispatchEvent(new Event('input')); Toast.success('Verbessert!'); }
             else Toast.error(res?.message||'KI nicht verf\u00FCgbar');
         } catch(e){ Toast.error(e?.message||'KI-Fehler'); }
-        aiBtn.disabled = false; aiBtn.innerHTML = '&#x2728; KI <span class="text-muted" style="font-size:10px">1 Cr.</span>';
+        aiBtn.disabled = false; aiBtn.innerHTML = '&#x2728; KI';
     });
     wrap.appendChild(aiBtn);
 }
