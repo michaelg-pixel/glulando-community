@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — Affiliate Controller v4
+ * glulando.de — Affiliate Controller v5
+ * v5: trackClick() redirected zur Tenant-Subdomain /register?ref={code}
+ *     statt static auf glulando.de. Cookie bleibt zusaetzlich gesetzt fuer
+ *     Cross-Subdomain-Fallback. Affiliates ohne webapp_id fallen auf
+ *     Hostname-Detection oder platform_settings.affiliate_landing_url zurueck.
  * v4: Credits statt €-Provisionen, credits_earned in Stats
  */
 
@@ -59,7 +63,7 @@ class AffiliateController
         $data = json_decode(file_get_contents('php://input'), true);
         $affiliate = $this->db->query("SELECT * FROM affiliates WHERE user_id = ?", [$userId]);
         if (empty($affiliate)) { Response::error('Nicht als Affiliate registriert.', 404); return; }
-        if (!isset($data['digistore_vendor_id'])) { Response::error('Keine Änderungen.', 422); return; }
+        if (!isset($data['digistore_vendor_id'])) { Response::error('Keine \u{00c4}nderungen.', 422); return; }
         $this->db->query("UPDATE affiliates SET digistore_vendor_id = ? WHERE user_id = ?", [$data['digistore_vendor_id'], $userId]);
         Response::success(['message' => 'Einstellungen aktualisiert.']);
     }
@@ -80,22 +84,49 @@ class AffiliateController
         Response::success(['assets' => $grouped]);
     }
 
+    /**
+     * v5: Tenant-aware Redirect.
+     *   1. Affiliate hat webapp_id  -> https://{subdomain}.glulando.de/register?ref={code}
+     *   2. sonst Host ist Subdomain -> aktuelle Subdomain /register?ref={code}
+     *   3. sonst Fallback           -> platform_settings.affiliate_landing_url || glulando.de
+     * Cookie gl_ref bleibt fuer Cross-Subdomain Tracking gesetzt.
+     */
     public function trackClick(string $promoCode): void
     {
         $affiliate = $this->db->query("SELECT * FROM affiliates WHERE promo_code = ? AND status = 'active'", [$promoCode]);
         if (empty($affiliate)) { header('Location: https://glulando.de'); exit; }
         $a = $affiliate[0];
-        $this->db->query("INSERT INTO affiliate_clicks (affiliate_id, promo_link, referer_url, ip_address, user_agent) VALUES (?, ?, ?, ?, ?)",
-            [$a->id, "https://glulando.de/ref/{$promoCode}", $_SERVER['HTTP_REFERER'] ?? '', $_SERVER['REMOTE_ADDR'] ?? '', substr($_SERVER['HTTP_USER_AGENT'] ?? '', 0, 500)]);
+
+        $this->db->query(
+            "INSERT INTO affiliate_clicks (affiliate_id, promo_link, referer_url, ip_address, user_agent) VALUES (?, ?, ?, ?, ?)",
+            [$a->id, "https://glulando.de/ref/{$promoCode}", $_SERVER['HTTP_REFERER'] ?? '', $_SERVER['REMOTE_ADDR'] ?? '', substr($_SERVER['HTTP_USER_AGENT'] ?? '', 0, 500)]
+        );
         $this->db->query("UPDATE affiliates SET total_clicks = total_clicks + 1 WHERE id = ?", [$a->id]);
         setcookie('gl_ref', $promoCode, time() + (30 * 86400), '/', '.glulando.de', true, true);
-        $landing = $this->db->query("SELECT value FROM platform_settings WHERE `key` = 'affiliate_landing_url'");
-        header("Location: " . ($landing[0]->value ?? 'https://glulando.de')); exit;
+
+        $target = null;
+        if (!empty($a->webapp_id)) {
+            $wa = $this->db->query("SELECT subdomain FROM webapps WHERE id = ? AND status = 'active'", [$a->webapp_id]);
+            if (!empty($wa) && !empty($wa[0]->subdomain)) {
+                $target = "https://{$wa[0]->subdomain}.glulando.de/register?ref=" . urlencode($promoCode);
+            }
+        }
+        if (!$target) {
+            $host = strtolower($_SERVER['HTTP_HOST'] ?? '');
+            if (preg_match('/^([a-z0-9][a-z0-9-]*)\.glulando\.de$/i', $host, $m) && $m[1] !== 'www') {
+                $target = "https://{$host}/register?ref=" . urlencode($promoCode);
+            } else {
+                $landing = $this->db->query("SELECT value FROM platform_settings WHERE `key` = 'affiliate_landing_url'");
+                $target = $landing[0]->value ?? 'https://glulando.de';
+            }
+        }
+        header("Location: " . $target);
+        exit;
     }
 
-    // ═══════════════════════════════════════════════════════════
+    // \u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550
     // SUPERADMIN
-    // ═══════════════════════════════════════════════════════════
+    // \u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550
 
     public function superadminIndex(): void
     {
@@ -117,7 +148,7 @@ class AffiliateController
         if (empty($affiliate)) { Response::error('Affiliate nicht gefunden.', 404); return; }
         $updates = []; $p = [];
         if (isset($data['status']) && in_array($data['status'], ['active', 'inactive', 'suspended'])) { $updates[] = "status = ?"; $p[] = $data['status']; }
-        if (empty($updates)) { Response::error('Keine Änderungen.', 422); return; }
+        if (empty($updates)) { Response::error('Keine \u{00c4}nderungen.', 422); return; }
         $p[] = $id;
         $this->db->query("UPDATE affiliates SET " . implode(', ', $updates) . " WHERE id = ?", $p);
         Response::success(['message' => 'Affiliate aktualisiert.']);
@@ -184,7 +215,7 @@ class AffiliateController
         if (!$title || !$fileUrl) { Response::error('title und file_url erforderlich.', 422); return; }
         $validCats = ['banner', 'email_text', 'social_post', 'video', 'pdf', 'other'];
         $category = $data['category'] ?? 'banner';
-        if (!in_array($category, $validCats)) { Response::error('Ungültige Kategorie.', 422); return; }
+        if (!in_array($category, $validCats)) { Response::error('Ung\u{00fc}ltige Kategorie.', 422); return; }
         $this->db->query("INSERT INTO affiliate_assets (title, category, file_url, dimensions, file_type, language, status) VALUES (?, ?, ?, ?, ?, ?, 'active')",
             [$title, $category, $fileUrl, $data['dimensions'] ?? null, $data['file_type'] ?? 'image', $data['language'] ?? 'de']);
         Response::success(['message' => 'Asset erstellt.', 'id' => $this->db->lastInsertId()], 201);
