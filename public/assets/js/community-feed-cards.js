@@ -1,6 +1,8 @@
 /**
- * glulando — Community Feed Cards v1.0
- * Card-basiertes Feed-Layout (ersetzt WA-Bubbles)
+ * glulando — Community Feed Cards v1.1
+ * v1.1: + data-ai-generated Attribut am Card-Element fuer sofortiges KI-Badge
+ *         (member-ai-label.js v1.5 prueft dieses Attribut direkt, kein API-Cache noetig)
+ * v1.0: Card-basiertes Feed-Layout (ersetzt WA-Bubbles)
  * Abhaengig von: community-helpers.js
  */
 (function(){
@@ -65,7 +67,6 @@ Router.add('/feed', async function PageCardFeed(_, el) {
     const userAvatar = State.user?.avatar;
     let page = 1, loading = false, hasMore = true, searchQuery = '';
 
-    // Webapp info for banner
     const webapp = State.webapp || {};
     const wName = webapp.name || 'Community';
     const wLogo = webapp.logo_url || '';
@@ -120,18 +121,15 @@ Router.add('/feed', async function PageCardFeed(_, el) {
         </div>
     </div>`;
 
-    // ── Tabs (nur Feed aktiv, rest Placeholder) ──
     el.querySelectorAll('.cf-tab').forEach(t => t.onclick = () => {
         el.querySelectorAll('.cf-tab').forEach(x => x.classList.remove('active'));
         t.classList.add('active');
         if (t.dataset.tab !== 'feed') Toast.info('Kommt bald!');
     });
 
-    // ── Search ──
     let sTimer;
     el.querySelector('#cf-search').oninput = e => { clearTimeout(sTimer); sTimer = setTimeout(() => { searchQuery = e.target.value.trim(); page = 1; hasMore = true; el.querySelector('#cf-feed-list').innerHTML = ''; loadPage(); }, 400); };
 
-    // ── Composer ──
     let mediaUrl = null;
     el.querySelector('#cf-compose-trigger').onclick = () => { const c = el.querySelector('#cf-composer-full'); c.style.display = c.style.display === 'none' ? 'block' : 'none'; if (c.style.display === 'block') el.querySelector('#cf-post-ta').focus(); };
     el.querySelector('#cf-post-ta').oninput = e => el.querySelector('#cf-char').textContent = `${e.target.value.length}/5000`;
@@ -141,6 +139,7 @@ Router.add('/feed', async function PageCardFeed(_, el) {
     el.querySelector('#cf-send').onclick = async () => { const content=el.querySelector('#cf-post-ta').value.trim(); if(!content&&!mediaUrl){Toast.error('Beitrag darf nicht leer sein');return;} const btn=el.querySelector('#cf-send');btn.disabled=true;btn.textContent='...'; const body={content};if(mediaUrl){body.media_url=mediaUrl;body.media_type='image';} const res=await API.post('/posts',body); if(res){Toast.success('Gepostet!');el.querySelector('#cf-post-ta').value='';el.querySelector('#cf-char').textContent='0/5000';mediaUrl=null;el.querySelector('#cf-media-prev').style.display='none';el.querySelector('#cf-composer-full').style.display='none';page=1;hasMore=true;el.querySelector('#cf-feed-list').innerHTML='';loadPage();}btn.disabled=false;btn.textContent='Posten'; };
 
     // ── Render Card ──
+    // v1.1: data-ai-generated="${p.is_ai_generated ? '1' : '0'}" fuer sofortiges KI-Badge
     function renderCard(p) {
         const aInit=(p.author?.name||'?')[0].toUpperCase(), aName=H.esc(p.author?.name||'Unbekannt'), aRole=p.author?.role||'member';
         const isCoach=aRole==='admin'||aRole==='superadmin';
@@ -151,16 +150,16 @@ Router.add('/feed', async function PageCardFeed(_, el) {
         const media=renderMedia(p);
         const link=renderSalespageBadge(p);
         const rc=p.reaction_counts||{}, totalR=Object.values(rc).reduce((a,b)=>a+b,0);
-        const myR=p.my_reaction, hasMyR=!!myR;
+        const myR=p.my_reaction;
         const cCount=p.comments_count||0;
-        // Action buttons
+        const aiGenerated=p.is_ai_generated?'1':'0';
         const acts=[];
         if(p.is_mine) acts.push(`<button class="btn btn-ghost btn-sm edit-post" data-id="${p.id}" title="Bearbeiten" style="font-size:14px">&#9999;&#65039;</button>`);
         if(p.is_mine||isAdmin) acts.push(`<button class="btn btn-ghost btn-sm delete-post" data-id="${p.id}" title="Loeschen" style="font-size:14px">&#128465;&#65039;</button>`);
         acts.push(`<button class="btn btn-ghost btn-sm bookmark-btn" data-id="${p.id}" style="font-size:14px;${p.bookmarked_by_me?'color:var(--primary)':''}">${p.bookmarked_by_me?'&#128278;':'&#127991;&#65039;'}</button>`);
         if(isAdmin) acts.push(`<button class="btn btn-ghost btn-sm pin-post" data-id="${p.id}" style="font-size:14px">${p.is_pinned?'&#128204;':'&#128205;'}</button>`);
 
-        return `<div class="cf-card feed-post" data-post-id="${p.id}" data-author-id="${p.author?.id||''}">
+        return `<div class="cf-card feed-post" data-post-id="${p.id}" data-author-id="${p.author?.id||''}" data-ai-generated="${aiGenerated}">
             <div class="cf-card-head">
                 <div class="cf-card-avatar" style="background:${avBg}">${avHtml}</div>
                 <div style="flex:1;min-width:0">
@@ -188,7 +187,6 @@ Router.add('/feed', async function PageCardFeed(_, el) {
         return `${top} ${total}`;
     }
 
-    // ── Bind Events ──
     function bindEvents(container) {
         bindSharedPostEvents(container, () => { page=1;hasMore=true;el.querySelector('#cf-feed-list').innerHTML='';loadPage(); }, isAdmin);
         container.querySelectorAll('.comment-toggle').forEach(b => { b.onclick = async () => {
@@ -199,7 +197,6 @@ Router.add('/feed', async function PageCardFeed(_, el) {
         }; });
     }
 
-    // ── Infinite Scroll ──
     async function loadPage() {
         if(loading||!hasMore) return; loading=true;
         el.querySelector('#cf-loader').style.display='block';
