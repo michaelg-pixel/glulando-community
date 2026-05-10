@@ -1,5 +1,6 @@
 /**
- * glulando — Community Feed Enhance v3.0
+ * glulando — Community Feed Enhance v3.1
+ * v3.1: KI-Button ohne "1 Cr." Label (Flat-Subscription)
  * v3.0: Refactored — Helpers + PostDetail ausgelagert
  * Abhaengig von: community-helpers.js (MUSS vorher laden)
  */
@@ -39,7 +40,7 @@ Router.add('/feed', async function PageFeedEnhanced(_, el) {
             <label class="btn btn-ghost btn-sm" style="cursor:pointer">\uD83D\uDDBC\uFE0F Bild<input type="file" id="post-image-input" accept="image/*" style="display:none"></label>
             ${isAdmin ? '<label class="btn btn-ghost btn-sm" style="cursor:pointer">\uD83C\uDFAC Video<input type="file" id="post-video-input" accept="video/mp4,video/webm" style="display:none"></label>' : ''}
             ${isAdmin ? '<button class="btn btn-ghost btn-sm" id="insert-link-btn">\uD83D\uDD17 Link</button>' : ''}
-            <button class="btn btn-ghost btn-sm" id="ai-assist-btn">\u2728 KI <span class="text-muted" style="font-size:10px">1 Cr.</span></button>
+            <button class="btn btn-ghost btn-sm" id="ai-assist-btn">\u2728 KI</button>
         </div><div class="flex gap-2 items-center">
             <span class="text-sm text-muted" id="post-char-count">0/5000</span>
             <button class="btn btn-primary btn-sm" id="submit-post">Posten</button>
@@ -70,7 +71,7 @@ Router.add('/feed', async function PageFeedEnhanced(_, el) {
     }
     el.querySelector('#post-image-input').onchange = async e => { const file = e.target.files[0]; if (!file) return; if (file.size > 5 * 1024 * 1024) { Toast.error('Max 5 MB'); return; } const fd = new FormData(); fd.append('file', file); fd.append('purpose', 'post'); Toast.info('Bild wird hochgeladen...'); try { const res = await fetch(API.base + '/admin/upload/image', { method: 'POST', headers: { 'Authorization': `Bearer ${State.token}` }, credentials: 'include', body: fd }); const d = await res.json(); if (res.ok && d.data?.url) { mediaUrl = d.data.url; el.querySelector('#post-preview-img').src = mediaUrl; el.querySelector('#post-media-preview').style.display = 'block'; Toast.success('Bereit!'); } else Toast.error('Upload fehlgeschlagen'); } catch { Toast.error('Upload-Fehler'); } e.target.value = ''; };
 
-    el.querySelector('#ai-assist-btn').onclick = async () => { const ta = el.querySelector('#post-content'), text = ta.value.trim(); if (!text) { Toast.error('Schreibe zuerst etwas'); return; } const btn = el.querySelector('#ai-assist-btn'); btn.disabled = true; btn.textContent = '\u23F3...'; try { const res = await API.post('/community/improve-text', { text }); if (res?.improved_text) { ta.value = res.improved_text; ta.dispatchEvent(new Event('input')); Toast.success(`\u2728 Verbessert! (${res.credits_used || 1} Credit)`); } else if (res?.message?.includes('Credits')) { Toast.error(res.message); } else Toast.error('KI nicht verfuegbar'); } catch (e) { Toast.error(e?.message || 'KI-Fehler'); } btn.disabled = false; btn.innerHTML = '\u2728 KI <span class="text-muted" style="font-size:10px">1 Cr.</span>'; };
+    el.querySelector('#ai-assist-btn').onclick = async () => { const ta = el.querySelector('#post-content'), text = ta.value.trim(); if (!text) { Toast.error('Schreibe zuerst etwas'); return; } const btn = el.querySelector('#ai-assist-btn'); btn.disabled = true; btn.textContent = '\u23F3...'; try { const res = await API.post('/community/improve-text', { text }); if (res?.improved_text) { ta.value = res.improved_text; ta.dispatchEvent(new Event('input')); Toast.success('\u2728 Verbessert!'); } else Toast.error('KI nicht verfuegbar'); } catch (e) { Toast.error(e?.message || 'KI-Fehler'); } btn.disabled = false; btn.innerHTML = '\u2728 KI'; };
 
     el.querySelector('#submit-post').onclick = async () => { const content = el.querySelector('#post-content').value.trim(); if (!content && !mediaUrl && !videoUrl) { Toast.error('Beitrag darf nicht leer sein'); return; } const btn = el.querySelector('#submit-post'); btn.disabled = true; btn.textContent = 'Wird gepostet...'; const body = { content }; if (videoUrl) { body.media_url = videoUrl; body.media_type = 'video'; } else if (mediaUrl) { body.media_url = mediaUrl; body.media_type = 'image'; } const res = await API.post('/posts', body); if (res) { Toast.success('Gepostet!'); el.querySelector('#post-content').value = ''; el.querySelector('#post-char-count').textContent = '0/5000'; mediaUrl = null; videoUrl = null; el.querySelector('#post-media-preview').style.display = 'none'; if (el.querySelector('#post-video-area')) el.querySelector('#post-video-area').style.display = 'none'; el.querySelector('#post-composer').style.display = 'none'; doSearch(''); } btn.disabled = false; btn.textContent = 'Posten'; };
 
@@ -98,7 +99,7 @@ Router.add('/feed', async function PageFeedEnhanced(_, el) {
     // ── bindEvents ──
     function bindEvents(container) {
         bindSharedPostEvents(container, () => doSearch(searchQuery), isAdmin);
-        container.querySelectorAll('.ai-comment-btn').forEach(b => { b.onclick = async () => { b.disabled = true; b.textContent = '\u23F3'; try { const res = await API.post(`/admin/community-ai/suggest-comment/${b.dataset.id}`); if (res?.suggestion && confirm(`KI-Vorschlag (2 Cr.):\n\n${res.suggestion}\n\nJetzt posten?`)) { await API.post(`/admin/community-ai/comment/${b.dataset.id}`); Toast.success('KI-Kommentar gepostet!'); doSearch(searchQuery); } } catch { Toast.error('KI-Fehler'); } b.disabled = false; b.textContent = '\uD83E\uDD16'; }; });
+        container.querySelectorAll('.ai-comment-btn').forEach(b => { b.onclick = async () => { b.disabled = true; b.textContent = '\u23F3'; try { const res = await API.post(`/admin/community-ai/suggest-comment/${b.dataset.id}`); if (res?.suggestion && confirm(`KI-Vorschlag:\n\n${res.suggestion}\n\nJetzt posten?`)) { await API.post(`/admin/community-ai/comment/${b.dataset.id}`); Toast.success('KI-Kommentar gepostet!'); doSearch(searchQuery); } } catch { Toast.error('KI-Fehler'); } b.disabled = false; b.textContent = '\uD83E\uDD16'; }; });
         container.querySelectorAll('.comment-toggle').forEach(b => { b.onclick = async () => {
             const id = b.dataset.id, sec = document.getElementById(`comments-${id}`);
             if (sec.style.display !== 'none') { sec.style.display = 'none'; return; }
