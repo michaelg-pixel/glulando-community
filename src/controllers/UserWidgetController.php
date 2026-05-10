@@ -1,11 +1,10 @@
 <?php
 /**
- * UserWidgetController v1.2
+ * UserWidgetController v1.3
+ * v1.3: + my_scheduled_posts Widget (eigene geplante Posts, Edit/Delete via /community/schedule-post)
  * v1.2: Fix wBookmarks - korrekte Tabelle ist post_bookmarks (nicht bookmarks)
  * v1.1: Fix wReferral - nutzt affiliates.promo_code (Spalte users.referral_token existiert nicht)
  * Persoenliche Widgets, die der einzelne Member fuer sich selbst aktiviert.
- * Im Gegensatz zu CommunityWidgetController (Admin-weit) gehoeren diese
- * dem User und sind nur fuer ihn sichtbar.
  */
 namespace Glulando\Controllers;
 
@@ -17,12 +16,13 @@ class UserWidgetController
     private Database $db;
 
     private const CATALOG = [
-        'my_notes'      => ['label' => 'Meine Notizen',      'icon' => "\xF0\x9F\x93\x9D", 'desc' => 'Persoenlicher Notizblock'],
-        'my_bookmarks'  => ['label' => 'Meine Bookmarks',    'icon' => "\xF0\x9F\x94\x96", 'desc' => 'Gespeicherte Posts'],
-        'my_profile'    => ['label' => 'Mein Profil',        'icon' => "\xF0\x9F\x91\xA4", 'desc' => 'Avatar, Name, Bio'],
-        'my_streak'     => ['label' => 'Mein Streak',        'icon' => "\xF0\x9F\x94\xA5", 'desc' => 'Tagesserie'],
-        'my_referral'   => ['label' => 'Mein Werbelink',     'icon' => "\xF0\x9F\x8E\x81", 'desc' => 'Freunde einladen'],
-        'quick_links'   => ['label' => 'Schnell-Links',      'icon' => "\xE2\x9A\xA1",     'desc' => 'Eigene Links als Buttons'],
+        'my_notes'           => ['label' => 'Meine Notizen',         'icon' => "\xF0\x9F\x93\x9D", 'desc' => 'Persoenlicher Notizblock'],
+        'my_bookmarks'       => ['label' => 'Meine Bookmarks',       'icon' => "\xF0\x9F\x94\x96", 'desc' => 'Gespeicherte Posts'],
+        'my_profile'         => ['label' => 'Mein Profil',           'icon' => "\xF0\x9F\x91\xA4", 'desc' => 'Avatar, Name, Bio'],
+        'my_streak'          => ['label' => 'Mein Streak',           'icon' => "\xF0\x9F\x94\xA5", 'desc' => 'Tagesserie'],
+        'my_referral'        => ['label' => 'Mein Werbelink',        'icon' => "\xF0\x9F\x8E\x81", 'desc' => 'Freunde einladen'],
+        'quick_links'        => ['label' => 'Schnell-Links',         'icon' => "\xE2\x9A\xA1",     'desc' => 'Eigene Links als Buttons'],
+        'my_scheduled_posts' => ['label' => 'Geplante Beitr' . "\xC3\xA4" . 'ge', 'icon' => "\xF0\x9F\x95\x90", 'desc' => 'Eigene geplante Posts verwalten'],
     ];
 
     public function __construct() { $this->db = Database::getInstance(); }
@@ -113,19 +113,19 @@ class UserWidgetController
     private function renderWidget(string $type, int $uid, int $wid, array $cfg): ?array
     {
         switch ($type) {
-            case 'my_notes':     return ['text' => (string)($cfg['text'] ?? '')];
-            case 'my_bookmarks': return $this->wBookmarks($uid, $wid);
-            case 'my_profile':   return $this->wProfile($uid);
-            case 'my_streak':    return $this->wStreak($uid, $wid);
-            case 'my_referral':  return $this->wReferral($uid, $wid);
-            case 'quick_links':  return ['links' => $cfg['links'] ?? []];
+            case 'my_notes':           return ['text' => (string)($cfg['text'] ?? '')];
+            case 'my_bookmarks':       return $this->wBookmarks($uid, $wid);
+            case 'my_profile':         return $this->wProfile($uid);
+            case 'my_streak':          return $this->wStreak($uid, $wid);
+            case 'my_referral':        return $this->wReferral($uid, $wid);
+            case 'quick_links':        return ['links' => $cfg['links'] ?? []];
+            case 'my_scheduled_posts': return $this->wScheduledPosts($uid, $wid);
         }
         return null;
     }
 
     private function wBookmarks(int $uid, int $wid): array
     {
-        // v1.2: korrekte Tabelle ist post_bookmarks
         $rows = $this->db->query(
             "SELECT p.id, LEFT(p.content, 60) as snippet, p.created_at FROM post_bookmarks b JOIN posts p ON p.id = b.post_id WHERE b.user_id = ? AND p.webapp_id = ? ORDER BY b.created_at DESC LIMIT 5",
             [$uid, $wid]
@@ -149,20 +149,47 @@ class UserWidgetController
 
     private function wReferral(int $uid, int $wid): array
     {
-        // Promo-Code aus affiliates-Tabelle (existierendes System)
         $aff = $this->db->queryOne(
             "SELECT promo_code FROM affiliates WHERE user_id = ? AND webapp_id = ? LIMIT 1",
             [$uid, $wid]
         );
         $code = $aff->promo_code ?? null;
-
-        // Subdomain der Webapp fuer korrekte URL
         $w = $this->db->queryOne("SELECT subdomain FROM webapps WHERE id = ?", [$wid]);
         $sub = $w->subdomain ?? null;
         $host = $sub ? ($sub . '.glulando.de') : ($_SERVER['HTTP_HOST'] ?? 'glulando.de');
-
         $url = $code ? ('https://' . $host . '/ref/' . $code) : null;
         return ['token' => $code, 'url' => $url];
+    }
+
+    /**
+     * v1.3: Eigene geplante Posts. Liefert Liste der naechsten geplanten Posts
+     * inkl. Bild/Video-Metadaten fuer Preview im Widget. Edit/Delete laeuft
+     * via /community/schedule-post/{id} (PATCH/DELETE) im Frontend.
+     */
+    private function wScheduledPosts(int $uid, int $wid): array
+    {
+        $rows = $this->db->query(
+            "SELECT id, content, media_url, media_type, image_url, scheduled_at, status
+             FROM scheduled_posts
+             WHERE user_id = ? AND webapp_id = ? AND status IN ('scheduled','draft')
+             ORDER BY scheduled_at ASC
+             LIMIT 20",
+            [$uid, $wid]
+        );
+        $list = [];
+        foreach ($rows as $r) {
+            $list[] = [
+                'id'           => (int)$r->id,
+                'content'      => (string)$r->content,
+                'snippet'      => mb_substr((string)$r->content, 0, 80),
+                'media_url'    => $r->media_url,
+                'media_type'   => $r->media_type,
+                'image_url'    => $r->image_url,
+                'scheduled_at' => $r->scheduled_at,
+                'status'       => $r->status,
+            ];
+        }
+        return ['posts' => $list, 'count' => count($list)];
     }
 
     private function ctx(): array
