@@ -1,12 +1,11 @@
 /**
- * member-wa-composer-extras.js v2.5
- * v2.5: KEIN Fallback rechts mehr. Wartet bis Bild-Label im DOM ist,
- *       platziert dann LINKS neben Bild und entfernt lokalen Video-Upload.
- *       Cleanup alter wce-btns beim Re-Inject.
+ * member-wa-composer-extras.js v2.6
+ * v2.6: Schedule nutzt /admin/scheduled-posts (richtiger Endpoint).
+ *       /posts ignoriert scheduled_at → dort erschien Post sofort.
  */
 (function(){
 'use strict';
-console.log('[wce] v2.5 loading...');
+console.log('[wce] v2.6 loading...');
 
 var _embedUrl = null;
 
@@ -137,9 +136,17 @@ function showScheduleDialog(content, taEl){
         var sub = ov.querySelector('#wce-ssubmit');
         sub.disabled=true; sub.textContent='⏳ Wird geplant...';
         try{
-            var body = { content: content, scheduled_at: new Date(val).toISOString() };
-            if(_embedUrl){ body.media_url = _embedUrl; body.media_type = 'bunny_video'; }
-            var res = await API.post('/posts', body);
+            var body = {
+                content: content,
+                scheduled_at: new Date(val).toISOString(),
+                status: 'scheduled'
+            };
+            if(_embedUrl){
+                body.media_url = _embedUrl;
+                body.media_type = 'bunny_video';
+            }
+            // Richtiger Endpoint: ScheduledPostController::store unter /admin/scheduled-posts
+            var res = await API.post('/admin/scheduled-posts', body);
             if(res){
                 ov.remove();
                 if(taEl){ taEl.value=''; taEl.dispatchEvent(new Event('input')); }
@@ -151,13 +158,17 @@ function showScheduleDialog(content, taEl){
                 sub.disabled=false; sub.textContent='📅 Planen';
             }
         }catch(err){
-            Toast.error(err && err.message || 'Fehler');
+            var msg = (err && err.message) || 'Fehler';
+            if(msg.indexOf('autorisiert')>=0 || msg.indexOf('403')>=0){
+                msg = 'Nur Admins koennen Posts planen';
+            }
+            Toast.error(msg);
             sub.disabled=false; sub.textContent='📅 Planen';
         }
     };
 }
 
-/* ─── API.post Hook ─── */
+/* ─── API.post Hook (nur fuer Direkt-Posts /posts) ─── */
 (function hookAPI(){
     if(typeof API==='undefined' || !API.post){ setTimeout(hookAPI, 200); return; }
     if(API._wceHooked) return;
@@ -225,20 +236,16 @@ function tryInject(taId, sendId){
     var send = document.getElementById(sendId);
     if(!ta || !send) return false;
 
-    // Schon korrekt links injected? Dann fertig.
     var existingLeft = document.querySelector('.wce-btn[data-wce-pos="left"]');
     if(existingLeft && existingLeft.offsetParent) return false;
 
     var bildEl = findUploadElement('image') || findVisibleByText('Bild');
     if(!bildEl || !bildEl.parentNode){
-        // Bild noch nicht im DOM → warten, KEIN Fallback rechts mehr
         return false;
     }
 
-    // Cleanup: alte fehlplatzierte wce-Buttons (z.B. rechts) entfernen
     document.querySelectorAll('.wce-btn').forEach(function(b){ b.remove(); });
 
-    // Lokalen Video-Upload entfernen (User-Wunsch: Video-Link ersetzt das)
     var videoEl = findUploadElement('video') || findVisibleByText('Video');
     if(videoEl && videoEl.parentNode === bildEl.parentNode){
         videoEl.remove();
@@ -337,19 +344,17 @@ setInterval(function(){
     }
 }, 500);
 
-console.log('[wce] v2.5 ready');
+console.log('[wce] v2.6 ready');
 
 window.wceDebug = function(){
     var bildUpload = findUploadElement('image');
     var videoUpload = findUploadElement('video');
     return {
-        version: '2.5',
+        version: '2.6',
         wfcTa: !!document.getElementById('wfc-ta'),
         wfcSend: !!document.getElementById('wfc-send'),
         bildUpload: bildUpload ? bildUpload.tagName+'#'+bildUpload.id+'.'+bildUpload.className : null,
         videoUpload: videoUpload ? videoUpload.tagName+'#'+videoUpload.id+'.'+videoUpload.className : null,
-        bildByText: !!findVisibleByText('Bild'),
-        videoByText: !!findVisibleByText('Video'),
         injectedBtns: document.querySelectorAll('.wce-btn').length,
         leftBtns: document.querySelectorAll('.wce-btn[data-wce-pos="left"]').length,
         apiHooked: typeof API !== 'undefined' && !!API._wceHooked
