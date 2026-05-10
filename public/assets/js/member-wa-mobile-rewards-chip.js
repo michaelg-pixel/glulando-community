@@ -1,12 +1,11 @@
 /**
- * member-wa-mobile-rewards-chip.js v2.0
- * v2.0: Eigenständiges Mobile-Bottom-Sheet (kein Trophy-Hijack mehr).
- *       Position so verschoben dass Widget-Button frei bleibt.
+ * member-wa-mobile-rewards-chip.js v2.1
+ * v2.1: Chip jetzt auch auf Desktop sichtbar (eigenständiges Bottom-Sheet)
+ *       Trophy-Icon in wa-rail-top bleibt parallel — keine Doppelung,
+ *       da unterschiedliche Positionen (Chip oben rechts, Trophy links).
+ * v2.0: Eigenständiges Mobile-Bottom-Sheet (kein Trophy-Hijack)
+ *       Position so verschoben dass Widget-Button frei bleibt
  * v1.0: Kompakter Punkte-Chip oben rechts auf Mobile
- *
- * - Klick oeffnet Rewards-Bottom-Sheet (eigenes Modal, nutzt /gamification/rewards API)
- * - Desktop: versteckt (dort existiert Trophy in wa-rail-top)
- * - Polling alle 60s fuer aktuellen Punktestand
  */
 (function(){
 'use strict';
@@ -32,30 +31,38 @@ function injectCSS(){
     var s = document.createElement('style');
     s.id = 'm-rew-chip-css';
     s.textContent = [
-        // Chip — verschoben nach links neben Widget-Button (Widget-Button ist normalerweise rechts oben)
-        '#m-rew-chip{position:fixed;top:8px;right:56px;z-index:998;',
+        // Chip — Mobile: oben rechts neben Widget-Button. Desktop: oben rechts mit mehr Abstand.
+        '#m-rew-chip{position:fixed;top:12px;right:18px;z-index:998;',
         'background:linear-gradient(135deg,#00a884,#22d3ee);color:#fff;',
-        'padding:5px 10px;border-radius:14px;font-size:12px;font-weight:700;',
-        'display:none;align-items:center;gap:4px;cursor:pointer;',
+        'padding:6px 12px;border-radius:16px;font-size:13px;font-weight:700;',
+        'display:flex;align-items:center;gap:5px;cursor:pointer;',
         'box-shadow:0 3px 10px rgba(0,168,132,.35);user-select:none;',
         'transition:transform .15s ease,opacity .2s ease;border:none;',
         'font-family:inherit;line-height:1.2;-webkit-tap-highlight-color:transparent}',
+        '#m-rew-chip:hover{transform:translateY(-1px);box-shadow:0 4px 14px rgba(0,168,132,.45)}',
         '#m-rew-chip:active{transform:scale(.94)}',
         '#m-rew-chip.m-rew-pulse{animation:m-rew-pulse .5s ease}',
         '@keyframes m-rew-pulse{0%{transform:scale(1)}50%{transform:scale(1.15)}100%{transform:scale(1)}}',
-        '#m-rew-chip .m-rew-ico{font-size:13px;line-height:1}',
-        '@media(max-width:768px){#m-rew-chip{display:flex}}',
+        '#m-rew-chip .m-rew-ico{font-size:14px;line-height:1}',
+        // Mobile: kompakter + naeher an Widget-Button
+        '@media(max-width:768px){#m-rew-chip{top:8px;right:56px;padding:5px 10px;font-size:12px;border-radius:14px}}',
         '#m-rew-chip.m-rew-hidden{opacity:0;pointer-events:none}',
         // iOS Safe-Area
-        '@supports(top:env(safe-area-inset-top)){#m-rew-chip{top:calc(8px + env(safe-area-inset-top))}}',
+        '@supports(top:env(safe-area-inset-top)){#m-rew-chip{top:calc(12px + env(safe-area-inset-top))}',
+        '@media(max-width:768px){#m-rew-chip{top:calc(8px + env(safe-area-inset-top))}}}',
 
-        // ─── Eigenständiges Bottom-Sheet ───
+        // ─── Bottom-Sheet (Mobile) / Modal (Desktop) ───
         '.m-rew-sheet{position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:9999;',
         'display:flex;align-items:flex-end;justify-content:center}',
         '.m-rew-sheet-inner{background:#fff;border-radius:20px 20px 0 0;width:100%;max-width:540px;',
         'max-height:90vh;overflow-y:auto;animation:m-rew-slide .3s ease-out;',
         'padding-bottom:env(safe-area-inset-bottom)}',
         '@keyframes m-rew-slide{from{transform:translateY(100%)}to{transform:translateY(0)}}',
+        // Desktop: Modal zentriert mit allen Ecken rund
+        '@media(min-width:769px){.m-rew-sheet{align-items:center;padding:20px}',
+        '.m-rew-sheet-inner{border-radius:18px;animation:m-rew-fade .25s ease-out}',
+        '@keyframes m-rew-fade{from{opacity:0;transform:scale(.96)}to{opacity:1;transform:scale(1)}}}',
+
         '.m-rew-sheet-head{padding:18px 20px 14px;display:flex;align-items:center;justify-content:space-between;',
         'border-bottom:1px solid #eee;position:sticky;top:0;background:#fff;z-index:1}',
         '.m-rew-sheet-head h2{margin:0;font-size:18px;font-weight:700;display:flex;align-items:center;gap:8px}',
@@ -64,7 +71,6 @@ function injectCSS(){
         '.m-rew-sheet-x{background:none;border:none;font-size:24px;cursor:pointer;color:#667781;',
         'line-height:1;padding:0;width:32px;height:32px}',
         '.m-rew-sheet-body{padding:8px 0 20px}',
-        // Earn-Banner im Sheet
         '.m-rew-earn{margin:12px 16px;padding:12px 14px;border-radius:12px;',
         'background:linear-gradient(135deg,#10B981,#06B6D4);color:#fff;cursor:pointer;',
         'display:flex;align-items:center;gap:10px;box-shadow:0 2px 6px rgba(16,185,129,.3);',
@@ -88,7 +94,6 @@ function injectCSS(){
         '.m-rew-earn-rule-meta{font-size:11px;color:#667781;margin-top:1px}',
         '.m-rew-earn-rule-pts{background:linear-gradient(135deg,#FFD700,#FFA500);color:#5a3a00;',
         'padding:3px 9px;border-radius:10px;font-size:12px;font-weight:700;flex-shrink:0;line-height:1}',
-        // Reward-Cards
         '.m-rew-section-title{padding:14px 20px 8px;font-size:13px;font-weight:700;',
         'text-transform:uppercase;color:#667781;letter-spacing:.5px}',
         '.m-rew-card{display:flex;gap:12px;padding:12px 16px;border-bottom:1px solid #f0f2f5;',
@@ -105,6 +110,7 @@ function injectCSS(){
         'background:linear-gradient(135deg,#FFD700,#FFA500);color:#5a3a00;line-height:1}',
         '.m-rew-card-btn:disabled{opacity:.45;cursor:not-allowed;background:#e5e7eb;color:#9ca3af}',
         '.m-rew-card-btn:active:not(:disabled){transform:scale(.95)}',
+        '.m-rew-card-btn:hover:not(:disabled){transform:translateY(-1px);box-shadow:0 3px 8px rgba(255,165,0,.4)}',
         '.m-rew-empty{padding:40px 20px;text-align:center;color:#667781;font-size:14px}',
     ].join('');
     document.head.appendChild(s);
@@ -119,7 +125,6 @@ function createChip(){
     chip.innerHTML = '<span class="m-rew-ico">\u2B50</span><span id="m-rew-bal">--</span>';
     document.body.appendChild(chip);
 
-    // Click + Touch fuer iOS-Safari Reliability
     var handler = function(e){
         if(e) { e.preventDefault(); e.stopPropagation(); }
         openSheet();
@@ -128,7 +133,6 @@ function createChip(){
     chip.addEventListener('touchend', handler, { passive: false });
 }
 
-// ─── Bottom-Sheet öffnen ────────────────────────────────
 async function openSheet(){
     if(document.querySelector('.m-rew-sheet')) return;
 
@@ -149,7 +153,6 @@ async function openSheet(){
     sheet.querySelector('[data-x]').addEventListener('click', close);
     sheet.addEventListener('click', function(e){ if(e.target===sheet) close(); });
 
-    // Daten laden parallel
     var rewardsP = API.get('/gamification/rewards').catch(function(){ return null; });
     var earnP = API.get('/gamification/earn-rules').catch(function(){ return null; });
 
@@ -167,7 +170,6 @@ async function openSheet(){
         renderEarnSection(earnRules) +
         renderRewardsSection(rewards, balance);
 
-    // Earn-Banner togglen
     var earnBanner = body.querySelector('.m-rew-earn');
     var earnList = body.querySelector('.m-rew-earn-list');
     if(earnBanner && earnList){
@@ -177,7 +179,6 @@ async function openSheet(){
         });
     }
 
-    // Reward einlösen
     body.querySelectorAll('[data-redeem]').forEach(function(btn){
         btn.addEventListener('click', async function(){
             var id = btn.getAttribute('data-redeem');
