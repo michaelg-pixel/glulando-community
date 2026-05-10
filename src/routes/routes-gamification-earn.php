@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — Gamification Earn Rules Routes v1.2
+ * glulando — Gamification Earn Rules Routes v1.3
+ * v1.3: + /gamification/balance (leichtgewichtiger Chip-Endpoint)
  * v1.2: Korrekte Middleware (AuthMiddleware + RoleMiddleware::admin())
  */
 
@@ -12,19 +13,20 @@ return function ($router) {
 
     // ─── MEMBER ROUTES (Auth required) ─────────────────────
     $router->group('/api/v1', function ($r) {
-        $r->get('/gamification/profile', [GamificationEarnController::class, 'profile']);
-        $r->get('/gamification/earn-rules', [GamificationEarnController::class, 'earnRules']);
-        $r->get('/gamification/leaderboard', [GamificationEarnController::class, 'leaderboard']);
+        $r->get('/gamification/balance',      [GamificationEarnController::class, 'balance']);
+        $r->get('/gamification/profile',      [GamificationEarnController::class, 'profile']);
+        $r->get('/gamification/earn-rules',   [GamificationEarnController::class, 'earnRules']);
+        $r->get('/gamification/leaderboard',  [GamificationEarnController::class, 'leaderboard']);
         $r->get('/gamification/achievements', [GamificationEarnController::class, 'achievements']);
     }, [new AuthMiddleware()]);
 
     // ─── ADMIN ROUTES (Auth + Admin required) ──────────────
     $router->group('/api/v1/admin', function ($r) {
-        $r->get('/gamification/earn-rules', [GamificationEarnController::class, 'adminListRules']);
-        $r->post('/gamification/earn-rules', [GamificationEarnController::class, 'adminCreateRule']);
-        $r->patch('/gamification/earn-rules/{id}', [GamificationEarnController::class, 'adminUpdateRule']);
-        $r->delete('/gamification/earn-rules/{id}', [GamificationEarnController::class, 'adminDeleteRule']);
-        $r->post('/gamification/seed-rules', [GamificationEarnController::class, 'adminSeedRules']);
-        $r->post('/gamification/award-action', [GamificationEarnController::class, 'adminAwardAction']);
+        $r->get('/gamification/earn-rules',          [GamificationEarnController::class, 'adminListRules']);
+        $r->post('/gamification/earn-rules',         [GamificationEarnController::class, 'adminCreateRule']);
+        $r->patch('/gamification/earn-rules/{id}',   [GamificationEarnController::class, 'adminUpdateRule']);
+        $r->delete('/gamification/earn-rules/{id}',  [GamificationEarnController::class, 'adminDeleteRule']);
+        $r->post('/gamification/seed-rules',         [GamificationEarnController::class, 'adminSeedRules']);
+        $r->post('/gamification/award-action',       [GamificationEarnController::class, 'adminAwardAction']);
     }, [new AuthMiddleware(), RoleMiddleware::admin()]);
 };
