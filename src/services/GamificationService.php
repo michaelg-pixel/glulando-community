@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — GamificationService v1.3
+ * glulando.de — GamificationService v1.4
+ * v1.4: + User-Perk-Multiplier (perk_type='multiplier' / 'referral_boost' aus user_perks)
+ *       wird in award() zusätzlich zur webapp-weiten points_multiplier-Kampagne ausgewertet.
+ *       Damit greifen die Belohnungen "7 Tage doppelte Punkte" und "7 Tage Referral-Boost".
+ *       Es gilt der höhere Faktor (Kampagne ODER User-Perk), keine Multiplikation.
  * v1.3: + points_multiplier Support (zeitlich begrenzte Doppelpunkte-Kampagnen)
  *       Award multipliziert Basispunkte wenn multiplier_expires_at in der Zukunft liegt.
  * v1.2: Fix — Punkte-Notification: Unicode-Escape \u{00FC} (für) wurde in Single-Quote-String literal gespeichert.
@@ -72,20 +76,44 @@ class GamificationService
             if ((int)$today->c >= $rule->max_per_day) return null;
         }
 
-        // Punkte-Multiplikator (Doppelpunkte-Kampagne)
+        // Punkte-Multiplikator (Doppelpunkte-Kampagne, webapp-weit)
         $multiplier = 1.0;
         $multiplierActive = false;
+        $multiplierSource = null;
         if (!empty($rule->points_multiplier) && (float)$rule->points_multiplier > 1.0) {
             $expiresAt = $rule->multiplier_expires_at ?? null;
             if ($expiresAt === null || strtotime($expiresAt) > time()) {
                 $multiplier = (float)$rule->points_multiplier;
                 $multiplierActive = true;
+                $multiplierSource = 'campaign';
             }
         }
+
+        // v1.4: User-spezifische Perks (multiplier global + referral_boost nur bei member_referral)
+        $perkTypes = ['multiplier'];
+        if ($actionKey === 'member_referral') $perkTypes[] = 'referral_boost';
+        $ph = implode(',', array_fill(0, count($perkTypes), '?'));
+        $perk = $this->db->queryOne(
+            "SELECT perk_type, meta FROM user_perks
+             WHERE user_id = ? AND webapp_id = ? AND perk_type IN ($ph)
+               AND consumed_at IS NULL AND (expires_at IS NULL OR expires_at > NOW())
+             ORDER BY created_at DESC LIMIT 1",
+            array_merge([$userId, $webappId], $perkTypes)
+        );
+        if ($perk) {
+            $meta = is_string($perk->meta) ? (json_decode($perk->meta, true) ?: []) : ($perk->meta ?: []);
+            $userFactor = (float)($meta['factor'] ?? 2.0);
+            if ($userFactor > $multiplier) {
+                $multiplier = $userFactor;
+                $multiplierActive = true;
+                $multiplierSource = $perk->perk_type;
+            }
+        }
+
         $basePoints = (int)$rule->points;
         $actualPoints = (int)round($basePoints * $multiplier);
 
-        // Label mit Bonus-Hinweis wenn Kampagne aktiv
+        // Label mit Bonus-Hinweis wenn Multiplier aktiv
         $displayLabel = $rule->label;
         if ($multiplierActive && $multiplier >= 2.0) {
             $displayLabel = $rule->label . " \u{00D7}" . number_format($multiplier, 0) . " Bonus";
@@ -125,14 +153,15 @@ class GamificationService
         }
 
         return [
-            'points'       => $actualPoints,
-            'base_points'  => $basePoints,
-            'multiplier'   => $multiplier,
-            'label'        => $displayLabel,
-            'icon'         => $rule->icon,
-            'achievements' => $achievements,
-            'level_up'     => $levelUp,
-            'new_level'    => $newLevel,
+            'points'             => $actualPoints,
+            'base_points'        => $basePoints,
+            'multiplier'         => $multiplier,
+            'multiplier_source'  => $multiplierSource,
+            'label'              => $displayLabel,
+            'icon'               => $rule->icon,
+            'achievements'       => $achievements,
+            'level_up'           => $levelUp,
+            'new_level'          => $newLevel,
         ];
     }
 
@@ -303,14 +332,33 @@ class GamificationService
             ];
         }
 
+        // v1.4: Aktiver User-Perk-Multiplier (für Frontend-Hinweis)
+        $userPerk = $this->db->queryOne(
+            "SELECT perk_type, meta, expires_at FROM user_perks
+             WHERE user_id = ? AND webapp_id = ? AND perk_type IN ('multiplier','referral_boost')
+               AND consumed_at IS NULL AND (expires_at IS NULL OR expires_at > NOW())
+             ORDER BY created_at DESC LIMIT 1",
+            [$userId, $webappId]
+        );
+        $activeUserBoost = null;
+        if ($userPerk) {
+            $meta = is_string($userPerk->meta) ? (json_decode($userPerk->meta, true) ?: []) : ($userPerk->meta ?: []);
+            $activeUserBoost = [
+                'type'        => $userPerk->perk_type,
+                'factor'      => (float)($meta['factor'] ?? 2.0),
+                'expires_at'  => $userPerk->expires_at,
+            ];
+        }
+
         return [
-            'balance'          => $total,
-            'level'            => $level,
-            'level_name'       => $gam->level_name ?? 'Einsteiger',
-            'next_level_at'    => $nextMin,
-            'streak_days'      => (int)($gam->streak_days ?? 0),
-            'streak_best'      => (int)($gam->streak_best ?? 0),
-            'active_campaign'  => $activeCampaign,
+            'balance'           => $total,
+            'level'             => $level,
+            'level_name'        => $gam->level_name ?? 'Einsteiger',
+            'next_level_at'     => $nextMin,
+            'streak_days'       => (int)($gam->streak_days ?? 0),
+            'streak_best'       => (int)($gam->streak_best ?? 0),
+            'active_campaign'   => $activeCampaign,
+            'active_user_boost' => $activeUserBoost,
         ];
     }
 
