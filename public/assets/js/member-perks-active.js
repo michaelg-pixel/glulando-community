@@ -1,7 +1,8 @@
 /**
- * member-perks-active.js v1.2
- * v1.2: Selector erweitert um Card-Feed (.cf-card-actions) — Super-Like-Button
- *       erscheint jetzt auch im aktuellen Card-Layout. Variante-Styling pro Slot.
+ * member-perks-active.js v1.3
+ * v1.3: Selector um .wfc-actions erweitert (member-wa-feed-cards-patch v6.2 Layout).
+ *       Das ist der tatsaechlich aktive Card-Renderer im Lite-Feed.
+ * v1.2: Selector erweitert um Card-Feed (.cf-card-actions)
  * v1.1: Selector-Fix WA-Feed (.wa-reactions) + Voucher-Fallback aus /perks
  * v1.0: Sichtbar machen aktiver Boost-Perks + Super-Like-Aktion.
  */
@@ -31,14 +32,16 @@ function injectCSS(){
         '.m-pa-pill-ref{background:linear-gradient(135deg,#10B981,#06B6D4)}',
         '.m-pa-pill .m-pa-ico{font-size:13px}',
         '.m-pa-pill .m-pa-time{opacity:.85;font-weight:500;font-size:11px}',
-        // Card-Feed Variante: passt sich der .cf-card-actions Reihe an
-        '.cf-card-actions .m-pa-super{flex:1;display:flex;align-items:center;justify-content:center;gap:5px;',
-        'padding:10px 0;background:linear-gradient(135deg,#FFD700,#FF6B35);color:#fff;border:none;',
-        'cursor:pointer;font-size:13px;font-weight:700;font-family:inherit;line-height:1;',
-        'border-top:1px solid var(--border);transition:opacity .15s}',
-        '.cf-card-actions .m-pa-super:hover{opacity:.9}',
-        '.cf-card-actions .m-pa-super:active{transform:scale(.98)}',
-        // WA-Feed Variante (klein, schwebend)
+        // Card-Feed (.wfc-actions / .cf-card-actions): goldener Pill am Ende der Action-Reihe
+        '.wfc-actions .m-pa-super,.cf-card-actions .m-pa-super{',
+        'flex:0 0 auto !important;display:inline-flex;align-items:center;gap:5px;',
+        'padding:6px 12px;margin:4px 0 4px 6px;background:linear-gradient(135deg,#FFD700,#FF6B35) !important;',
+        'color:#fff !important;border:none;border-radius:14px;font-size:12px;font-weight:700;',
+        'font-family:inherit;cursor:pointer;line-height:1;box-shadow:0 2px 6px rgba(255,107,53,.4);',
+        'transition:transform .15s ease}',
+        '.wfc-actions .m-pa-super:hover,.cf-card-actions .m-pa-super:hover{transform:translateY(-1px);color:#fff !important}',
+        '.wfc-actions .m-pa-super:active,.cf-card-actions .m-pa-super:active{transform:scale(.95)}',
+        // WA-Feed Variante
         '.wa-reactions .m-pa-super,.wa-msg-actions .m-pa-super,.post-actions .m-pa-super{',
         'display:inline-flex;align-items:center;gap:4px;padding:4px 9px;',
         'background:linear-gradient(135deg,#FFD700,#FF6B35);color:#fff;border:none;',
@@ -75,7 +78,7 @@ async function refreshPerks(force){
             }
         });
         var sl = perks.filter(function(p){ return p.perk_type === 'super_like_voucher'; }).length;
-        if(sl > 0) superLikeCount = sl;
+        superLikeCount = sl;  // Primaerquelle
         renderStatus();
     } catch(e){}
 
@@ -105,7 +108,8 @@ function renderStatus(){
     var slot = document.getElementById('wa-ct') ||
                document.querySelector('.wa-feed-top') ||
                document.querySelector('[data-feed-top]') ||
-               document.querySelector('.cf-body');
+               document.querySelector('.cf-body') ||
+               document.querySelector('.wfc-scroll');
     if(!slot) return;
     statusBar = document.createElement('div');
     statusBar.className = 'm-pa-bar';
@@ -125,8 +129,9 @@ function injectSuperLikeButtons(){
     var posts = document.querySelectorAll('[data-post-id]:not([data-super-checked])');
     posts.forEach(function(p){
         p.setAttribute('data-super-checked','1');
-        // Reihenfolge: Card-Feed → WA-Feed → generisch
-        var slot = p.querySelector('.cf-card-actions') ||
+        // Aktiv genutzt: .wfc-actions (member-wa-feed-cards-patch v6.2)
+        var slot = p.querySelector('.wfc-actions') ||
+                   p.querySelector('.cf-card-actions') ||
                    p.querySelector('.wa-reactions') ||
                    p.querySelector('[data-post-actions]') ||
                    p.querySelector('.post-actions') ||
