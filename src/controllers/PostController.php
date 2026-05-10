@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando.de \u2014 Post Controller v4.7
+ * glulando.de \u2014 Post Controller v4.8
+ * v4.8 (2026-05-10): + is_ai_generated IMMER im API-Response (feed/bookmarks/show/create).
+ *      Vorher: Frontend musste auf separaten /community/ai-labels Cache (5 Min)
+ *      warten \u2192 KI-Posts kurzzeitig ohne Badge. Jetzt: Frontend bekommt
+ *      is_ai_generated direkt im Post-Objekt \u2192 sofortiges Badge, kein Cache-Lag.
+ *      EU AI Act Art. 50 Compliance: Badge MUSS sofort sichtbar sein.
  * v4.7: + Event-Metadata Handling (metadata.event) + RSVP-Counts in feed/show/bookmarks
  * v4.6: + is_ai_reply im show() Comment-Output (fuer KI-Badge in Frontend)
  * v4.5: + WHERE p.archived_at IS NULL in feed() & bookmarks()
@@ -80,7 +85,6 @@ class PostController
         return ['text' => (string)$m['scarcity']['text'], 'expires_at' => (string)$exp, 'expired' => strtotime($exp) < time()];
     }
 
-    /** v4.7: Event-Metadata aus Post auslesen, um Frontend Datum/Uhrzeit/RSVP-Counts zu liefern */
     private function resolveEvent($metadataRaw): ?array
     {
         if (!$metadataRaw) return null;
@@ -110,7 +114,6 @@ class PostController
         return $cta ? ['cta' => $cta] : null;
     }
 
-    /** v4.7: Event-Felder aus Input parsen \u2192 metadata.event */
     private function buildEventMetadata(array $input): ?array
     {
         if (empty($input['event']) || !is_array($input['event'])) return null;
@@ -129,7 +132,6 @@ class PostController
         return ['event' => $event];
     }
 
-    /** v4.7: RSVP-Counts und eigenes Status fuer einen Batch von Post-IDs holen */
     private function fetchRsvpData(array $postIds, int $userId): array
     {
         if (empty($postIds)) return ['counts' => [], 'mine' => []];
@@ -157,8 +159,9 @@ class PostController
 
         $total = $this->db->queryOne("SELECT COUNT(*) as cnt FROM posts p WHERE {$where}", $binds);
 
+        // v4.8: + p.is_ai_generated im SELECT fuer KI-Badge
         $posts = $this->db->query(
-            "SELECT p.id, p.user_id, p.content, p.media_url, p.media_type, p.image_url, p.likes_count, p.comments_count, p.is_pinned, p.created_at, p.last_activity_at, p.linked_type, p.linked_id, p.fake_member_id, p.metadata, COALESCE(p.display_name_override, u.name) as author_name, COALESCE(p.avatar_url_override, u.avatar_url) as author_avatar, CASE WHEN p.fake_member_id IS NOT NULL THEN 'member' ELSE u.role END as author_role FROM posts p JOIN users u ON u.id = p.user_id WHERE {$where} ORDER BY p.is_pinned DESC, COALESCE(p.last_activity_at, p.created_at) DESC LIMIT ? OFFSET ?",
+            "SELECT p.id, p.user_id, p.content, p.media_url, p.media_type, p.image_url, p.likes_count, p.comments_count, p.is_pinned, p.is_ai_generated, p.created_at, p.last_activity_at, p.linked_type, p.linked_id, p.fake_member_id, p.metadata, COALESCE(p.display_name_override, u.name) as author_name, COALESCE(p.avatar_url_override, u.avatar_url) as author_avatar, CASE WHEN p.fake_member_id IS NOT NULL THEN 'member' ELSE u.role END as author_role FROM posts p JOIN users u ON u.id = p.user_id WHERE {$where} ORDER BY p.is_pinned DESC, COALESCE(p.last_activity_at, p.created_at) DESC LIMIT ? OFFSET ?",
             array_merge($binds, [$limit, $offset])
         );
 
@@ -225,7 +228,9 @@ class PostController
     { $user = $this->getAuthUser(); $webapp = $this->getWebApp($user); $postId = (int) ($params['id'] ?? 0); $post = $this->db->queryOne("SELECT id, webapp_id FROM posts WHERE id = ?", [$postId]); if (!$post) Response::error('Post nicht gefunden.', 404); if ((int)$post->webapp_id !== (int)$webapp->id) { $mem = $this->db->queryOne("SELECT id FROM user_community_memberships WHERE user_id = ? AND webapp_id = ?", [$user->sub, $post->webapp_id]); if (!$mem) Response::error('Kein Zugang.', 403); } $existing = $this->db->queryOne("SELECT id FROM post_bookmarks WHERE post_id = ? AND user_id = ?", [$postId, $user->sub]); if ($existing) { $this->db->execute("DELETE FROM post_bookmarks WHERE post_id = ? AND user_id = ?", [$postId, $user->sub]); Response::success(['bookmarked' => false]); } else { $this->db->insert("INSERT INTO post_bookmarks (post_id, user_id) VALUES (?, ?)", [$postId, $user->sub]); Response::success(['bookmarked' => true]); } }
 
     public function bookmarks(): void
-    { $user = $this->getAuthUser(); $webapp = $this->getWebApp($user); $page = max(1, (int) ($_GET['page'] ?? 1)); $limit = 20; $offset = ($page - 1) * $limit; $isFounder = $this->isFounder((int)$user->sub, $webapp); $total = $this->db->queryOne("SELECT COUNT(*) as cnt FROM post_bookmarks pb JOIN posts p ON p.id = pb.post_id WHERE pb.user_id = ? AND p.webapp_id = ? AND p.archived_at IS NULL", [$user->sub, $webapp->id]); $posts = $this->db->query("SELECT p.id, p.user_id, p.content, p.media_url, p.media_type, p.image_url, p.likes_count, p.comments_count, p.is_pinned, p.created_at, p.linked_type, p.linked_id, p.fake_member_id, p.metadata, COALESCE(p.display_name_override, u.name) as author_name, COALESCE(p.avatar_url_override, u.avatar_url) as author_avatar, CASE WHEN p.fake_member_id IS NOT NULL THEN 'member' ELSE u.role END as author_role FROM post_bookmarks pb JOIN posts p ON p.id = pb.post_id JOIN users u ON u.id = p.user_id WHERE pb.user_id = ? AND p.webapp_id = ? AND p.archived_at IS NULL ORDER BY pb.created_at DESC LIMIT ? OFFSET ?", [$user->sub, $webapp->id, $limit, $offset]);
+    { $user = $this->getAuthUser(); $webapp = $this->getWebApp($user); $page = max(1, (int) ($_GET['page'] ?? 1)); $limit = 20; $offset = ($page - 1) * $limit; $isFounder = $this->isFounder((int)$user->sub, $webapp); $total = $this->db->queryOne("SELECT COUNT(*) as cnt FROM post_bookmarks pb JOIN posts p ON p.id = pb.post_id WHERE pb.user_id = ? AND p.webapp_id = ? AND p.archived_at IS NULL", [$user->sub, $webapp->id]);
+    // v4.8: + p.is_ai_generated im SELECT fuer KI-Badge
+    $posts = $this->db->query("SELECT p.id, p.user_id, p.content, p.media_url, p.media_type, p.image_url, p.likes_count, p.comments_count, p.is_pinned, p.is_ai_generated, p.created_at, p.linked_type, p.linked_id, p.fake_member_id, p.metadata, COALESCE(p.display_name_override, u.name) as author_name, COALESCE(p.avatar_url_override, u.avatar_url) as author_avatar, CASE WHEN p.fake_member_id IS NOT NULL THEN 'member' ELSE u.role END as author_role FROM post_bookmarks pb JOIN posts p ON p.id = pb.post_id JOIN users u ON u.id = p.user_id WHERE pb.user_id = ? AND p.webapp_id = ? AND p.archived_at IS NULL ORDER BY pb.created_at DESC LIMIT ? OFFSET ?", [$user->sub, $webapp->id, $limit, $offset]);
     $salespageUrls = $this->resolveSalespageUrls($posts, $webapp->id);
     $rsvpData = $this->fetchRsvpData(array_column($posts, 'id'), (int)$user->sub);
     $items = array_map(function($p) use ($user, $isFounder, $salespageUrls, $rsvpData) {
@@ -312,9 +317,11 @@ class PostController
     public function pin(array $params): void
     { $user = $this->getAuthUser(); $webapp = $this->getWebApp($user); $userRecord = $this->db->queryOne("SELECT role FROM users WHERE id = ?", [$user->sub]); if (!in_array($userRecord->role ?? '', ['admin', 'superadmin'])) Response::error('Nur Admins.', 403); $postId = (int) ($params['id'] ?? 0); $post = $this->db->queryOne("SELECT id, is_pinned FROM posts WHERE id = ? AND webapp_id = ?", [$postId, $webapp->id]); if (!$post) Response::error('Nicht gefunden.', 404); $new = $post->is_pinned ? 0 : 1; $this->db->execute("UPDATE posts SET is_pinned = ? WHERE id = ?", [$new, $postId]); Response::success(['is_pinned' => (bool) $new]); }
 
+    /** v4.8: + is_ai_generated im Output (EU AI Act Art. 50 Compliance) */
     private function formatPost(object $post, int $currentUserId, ?string $myReaction, array $reactionCounts, bool $isAdmin = false): array
     {
         $isFake = !empty($post->fake_member_id ?? null);
+        $aiGenerated = (int)($post->is_ai_generated ?? 0);
         $item = [
             'id' => $post->id, 'content' => $post->content,
             'media_url' => $post->media_url, 'media_type' => $post->media_type,
@@ -322,6 +329,7 @@ class PostController
             'likes_count' => (int) $post->likes_count,
             'comments_count' => (int) $post->comments_count,
             'is_pinned' => (bool) ($post->is_pinned ?? 0),
+            'is_ai_generated' => $aiGenerated,
             'liked_by_me' => $myReaction !== null,
             'my_reaction' => $myReaction,
             'reaction_counts' => $reactionCounts,
