@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Route Loader v10.6 (Lite)
+ * glulando.de — Route Loader v10.7 (Lite)
+ * v10.7: + routes-community-schedule.php (Schedule-Posten ohne Admin-Lock)
  * v10.6: routes-post-boost + routes-super-like VOR routes-member.php
  *        → verhindert dass /posts/{id} Wildcard die statischen Routen matched
  * v10.5: + routes-rewards-batch4.php (AI-Premium + PDF-Unlock)
@@ -44,6 +45,7 @@ return function (\Glulando\Core\Router $router) {
 
     // === COMMUNITY ===
     (require $dir . '/routes-community-intel-member.php')($router);
+    (require $dir . '/routes-community-schedule.php')($router);
     (require $dir . '/routes-countdown-posts.php')($router);
     (require $dir . '/routes-comment-feedback.php')($router);
     (require $dir . '/routes-gamification-earn.php')($router);
