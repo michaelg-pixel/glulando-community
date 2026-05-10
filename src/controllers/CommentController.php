@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Comment Controller v2.1
+ * glulando.de — Comment Controller v2.2
+ * v2.2 (2026-05-10): getWebApp() nutzt active_webapp_id zuerst → Cross-Tenant-Fix
  * v2.1 (2026-05-08): Trigger-Logik in ReplyTriggerHelper ausgelagert.
  *      + 'smart'-Mode (Fragen + Hilfegesuche) wird jetzt unterstuetzt.
  * v2.0: @fake_member-Mention skippt AutoReply-Queue (MentionService uebernimmt)
@@ -168,6 +169,22 @@ class CommentController
     }
 
     private function getAuthUser(): object { $u = $GLOBALS['auth_user'] ?? null; if (!$u) { Response::error('Nicht autorisiert', 401); exit; } return $u; }
-    private function getWebApp(object $user): object { $w = $this->db->queryOne("SELECT w.id, w.tenant_id FROM webapps w JOIN users u ON u.tenant_id = w.tenant_id WHERE u.id = ? AND w.status = 'active' LIMIT 1", [$user->sub]); if (!$w) { Response::error('Keine aktive WebApp.', 404); exit; } return $w; }
+
+    /**
+     * v2.2: Nutzt active_webapp_id zuerst → Cross-Tenant (z.B. SuperAdmin in fremder Community)
+     */
+    private function getWebApp(object $user): object
+    {
+        $u = $this->db->queryOne("SELECT active_webapp_id FROM users WHERE id = ?", [$user->sub]);
+        if ($u && $u->active_webapp_id) {
+            $w = $this->db->queryOne("SELECT id, tenant_id FROM webapps WHERE id = ? AND status = 'active'", [$u->active_webapp_id]);
+            if ($w) return $w;
+        }
+        // Fallback: ueber tenant_id (normaler Member)
+        $w = $this->db->queryOne("SELECT w.id, w.tenant_id FROM webapps w JOIN users u ON u.tenant_id = w.tenant_id WHERE u.id = ? AND w.status = 'active' LIMIT 1", [$user->sub]);
+        if (!$w) { Response::error('Keine aktive WebApp.', 404); exit; }
+        return $w;
+    }
+
     private function getJsonInput(): array { return json_decode(file_get_contents('php://input'), true) ?: []; }
 }
