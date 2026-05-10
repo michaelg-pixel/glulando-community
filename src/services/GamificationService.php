@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando.de — GamificationService v1.2
+ * glulando.de — GamificationService v1.3
+ * v1.3: + points_multiplier Support (zeitlich begrenzte Doppelpunkte-Kampagnen)
+ *       Award multipliziert Basispunkte wenn multiplier_expires_at in der Zukunft liegt.
  * v1.2: Fix — Punkte-Notification: Unicode-Escape \u{00FC} (für) wurde in Single-Quote-String literal gespeichert.
  *       Lösung: Double-Quote-String, sodass PHP "für" korrekt interpretiert.
  * v1.1: + In-App Notification beim Punkte-Gewinn (korrekte Schreibweise "Punkte")
@@ -37,7 +39,7 @@ class GamificationService
 
     /**
      * Punkte für eine Aktion vergeben (mit Checks)
-     * Returns: ['points'=>int, 'label'=>str, 'icon'=>str, 'achievements'=>array, 'level_up'=>bool]
+     * Returns: ['points'=>int, 'label'=>str, 'icon'=>str, 'achievements'=>array, 'level_up'=>bool, 'multiplier'=>float]
      */
     public function award(int $webappId, int $userId, string $actionKey, ?int $refId = null): ?array
     {
@@ -70,14 +72,33 @@ class GamificationService
             if ((int)$today->c >= $rule->max_per_day) return null;
         }
 
+        // Punkte-Multiplikator (Doppelpunkte-Kampagne)
+        $multiplier = 1.0;
+        $multiplierActive = false;
+        if (!empty($rule->points_multiplier) && (float)$rule->points_multiplier > 1.0) {
+            $expiresAt = $rule->multiplier_expires_at ?? null;
+            if ($expiresAt === null || strtotime($expiresAt) > time()) {
+                $multiplier = (float)$rule->points_multiplier;
+                $multiplierActive = true;
+            }
+        }
+        $basePoints = (int)$rule->points;
+        $actualPoints = (int)round($basePoints * $multiplier);
+
+        // Label mit Bonus-Hinweis wenn Kampagne aktiv
+        $displayLabel = $rule->label;
+        if ($multiplierActive && $multiplier >= 2.0) {
+            $displayLabel = $rule->label . " \u{00D7}" . number_format($multiplier, 0) . " Bonus";
+        }
+
         // Level vor Vergabe (für Level-Up-Detection)
         $oldLevel = $this->getCurrentLevel($webappId, $userId);
 
-        // Punkte vergeben
+        // Punkte vergeben (mit Multiplikator)
         $this->db->insert(
             "INSERT INTO gamification_points (webapp_id, user_id, points, type, reason, reference_type, reference_id)
              VALUES (?, ?, ?, 'earn', ?, ?, ?)",
-            [$webappId, $userId, $rule->points, $rule->label, $actionKey, $refId]
+            [$webappId, $userId, $actualPoints, $displayLabel, $actionKey, $refId]
         );
 
         // Streak + Level aktualisieren
@@ -87,8 +108,8 @@ class GamificationService
         $newLevel = $this->getCurrentLevel($webappId, $userId);
         $levelUp = $newLevel > $oldLevel;
 
-        // In-App Notification (korrekte Schreibweise: "Punkte")
-        $this->createPointsNotification($webappId, $userId, (int)$rule->points, (string)$rule->label, (string)$rule->icon);
+        // In-App Notification
+        $this->createPointsNotification($webappId, $userId, $actualPoints, $displayLabel, (string)$rule->icon);
 
         // Level-Up Notification + Push
         if ($levelUp) {
@@ -104,8 +125,10 @@ class GamificationService
         }
 
         return [
-            'points'       => (int)$rule->points,
-            'label'        => $rule->label,
+            'points'       => $actualPoints,
+            'base_points'  => $basePoints,
+            'multiplier'   => $multiplier,
+            'label'        => $displayLabel,
             'icon'         => $rule->icon,
             'achievements' => $achievements,
             'level_up'     => $levelUp,
@@ -115,7 +138,6 @@ class GamificationService
 
     /**
      * In-App Notification beim Punktegewinn
-     * WICHTIG: Double-Quote-String für korrekte Unicode-Interpretation von "f\u{00FC}r" → "für"
      */
     private function createPointsNotification(int $webappId, int $userId, int $points, string $label, string $icon): void
     {
@@ -265,13 +287,30 @@ class GamificationService
         $level = $gam ? (int)$gam->level : 1;
         $nextMin = self::LEVELS[$level + 1]['min'] ?? self::LEVELS[$level]['min'];
 
+        // Aktive Kampagne prüfen (für Frontend-Hinweis)
+        $campaign = $this->db->queryOne(
+            "SELECT MAX(points_multiplier) as max_mult, MIN(multiplier_expires_at) as expires
+             FROM gamification_earn_rules
+             WHERE webapp_id = ? AND status = 'active' AND points_multiplier > 1.0
+               AND (multiplier_expires_at IS NULL OR multiplier_expires_at > NOW())",
+            [$webappId]
+        );
+        $activeCampaign = null;
+        if ($campaign && (float)($campaign->max_mult ?? 1.0) > 1.0) {
+            $activeCampaign = [
+                'multiplier'  => (float)$campaign->max_mult,
+                'expires_at'  => $campaign->expires,
+            ];
+        }
+
         return [
-            'balance'       => $total,
-            'level'         => $level,
-            'level_name'    => $gam->level_name ?? 'Einsteiger',
-            'next_level_at' => $nextMin,
-            'streak_days'   => (int)($gam->streak_days ?? 0),
-            'streak_best'   => (int)($gam->streak_best ?? 0),
+            'balance'          => $total,
+            'level'            => $level,
+            'level_name'       => $gam->level_name ?? 'Einsteiger',
+            'next_level_at'    => $nextMin,
+            'streak_days'      => (int)($gam->streak_days ?? 0),
+            'streak_best'      => (int)($gam->streak_best ?? 0),
+            'active_campaign'  => $activeCampaign,
         ];
     }
 
