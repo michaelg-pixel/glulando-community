@@ -1,26 +1,20 @@
 <?php
 /**
- * glulando.de - AI Selling Compliance Guard v1.0
+ * glulando.de - AI Selling Compliance Guard v1.1
  *
- * Zentrale Compliance-Stelle fuer EU AI Act Art. 5 (Manipulation) und Art. 50
- * (Transparenz). KI-Personas (KI-Coach, KI-Experten) duerfen NICHT direkt
- * Affiliate-/Verkaufsempfehlungen aussprechen, weil sie als Menschen
- * wahrgenommen werden koennen und damit manipulativ wirken.
+ * v1.1: canEnrichWithAffiliate() + canReferenceOwnProducts() lesen jetzt
+ *       community_ai_config.compliance_opt_in statt der zirkulaeren
+ *       autopost_allow_affiliate / autopost_use_products Spalten.
+ *       Vorher: Gate-Flag war identisch mit dem Feld das es gaten sollte
+ *       → einmal auf 0 gesetzt, konnte der Admin es per UI nie wieder
+ *       aktivieren. Jetzt: compliance_opt_in ist der separate Gate-Flag
+ *       (gesetzt vom SuperAdmin), autopost_allow_affiliate/use_products
+ *       bleiben die echten Feature-Toggles des Admins.
  *
- * Architektur:
- *  - Defaults in community_ai_config sind auf 0 (compliant) gesetzt.
- *  - Tenants koennen explizit opt-in - dafuer brauchen sie eigene Rechts-
- *    pruefung (DPA, Risikoanalyse). UI fuer den Toggle: SuperAdmin oder
- *    Tenant-Settings (kommt in spaeterer Iteration).
- *  - Affiliate-Empfehlungen laufen sauber getrennt ueber das
- *    `recommendation`-Widget mit klarem "Werbung"-Label.
- *
- * Nutzung in betroffenen Services:
- *  if (!AiSellingComplianceGuard::canDoProactiveSales($webappId)) return;
- *  if (!AiSellingComplianceGuard::canSendSalesReply($webappId)) return false;
- *  if (!AiSellingComplianceGuard::canEnrichWithAffiliate($webappId)) return $text;
- *
- * Defensive Strategie: Bei DB-Fehler oder fehlender Config -> immer DENY.
+ * v1.0: Zentrale Compliance-Stelle fuer EU AI Act Art. 5 (Manipulation)
+ *       und Art. 50 (Transparenz). KI-Personas duerfen NICHT direkt
+ *       Affiliate-/Verkaufsempfehlungen aussprechen.
+ *       Defensive Strategie: Bei DB-Fehler oder fehlender Config -> DENY.
  */
 
 namespace Glulando\Services;
@@ -34,7 +28,6 @@ class AiSellingComplianceGuard
 
     /**
      * Darf die KI proaktiv Sales-/Verkaufs-Posts im Feed erstellen?
-     * Trifft: ProactiveSalesPostService, GcAutonomousSalesService.
      */
     public static function canDoProactiveSales(int $webappId): bool
     {
@@ -42,8 +35,7 @@ class AiSellingComplianceGuard
     }
 
     /**
-     * Darf die KI im Chat (KI-Coach, Sales-Chat-Room) Verkaufs-Antworten geben?
-     * Trifft: SalesChatResponder, SalesReplyService.
+     * Darf die KI im Chat Verkaufs-Antworten geben?
      */
     public static function canSendSalesReply(int $webappId): bool
     {
@@ -52,32 +44,28 @@ class AiSellingComplianceGuard
 
     /**
      * Darf eine KI-Antwort/Post mit Affiliate-Links angereichert werden?
-     * Trifft: AffiliateAiEnricher, AffiliateRecommendationHook,
-     * ContextualAffiliateRecommender.
+     * Gate: compliance_opt_in (SuperAdmin setzt das) — NICHT autopost_allow_affiliate
+     * (das waere zirkulaer: man koennte das Feld nie wieder per UI aktivieren).
      */
     public static function canEnrichWithAffiliate(int $webappId): bool
     {
-        return self::flag($webappId, 'autopost_allow_affiliate');
+        return self::flag($webappId, 'compliance_opt_in');
     }
 
     /**
-     * Darf die KI ueberhaupt eigene Produkte/Kurse in Auto-Posts referenzieren?
-     * Eigene Produkte sind weniger heikel als Affiliate, aber wenn die KI als
-     * Persona auftritt, gilt: nur mit Opt-in.
+     * Darf die KI eigene Produkte/Kurse in Auto-Posts referenzieren?
+     * Gate: compliance_opt_in — gleiche Logik wie canEnrichWithAffiliate.
      */
     public static function canReferenceOwnProducts(int $webappId): bool
     {
-        return self::flag($webappId, 'autopost_use_products');
+        return self::flag($webappId, 'compliance_opt_in');
     }
 
     /**
      * Strippt Affiliate-/Marketing-Links aus einem KI-Output.
-     * Wird als Fallback genutzt, falls die KI trotz System-Prompt-Regeln
-     * Links einbaut. Behaelt eigene Domain-Links (glulando.de) unberuehrt.
      */
     public static function stripAffiliateLinks(string $text): string
     {
-        // Digistore24, Amazon, klassische Affiliate-Patterns
         $patterns = [
             '#https?://(?:www\.)?digistore24\.com\S*#i',
             '#https?://(?:www\.)?amzn\.(?:to|de)\S*#i',
@@ -87,20 +75,17 @@ class AiSellingComplianceGuard
             '#/aff/[a-z0-9_\-/]+#i',
         ];
         $cleaned = preg_replace($patterns, '', $text);
-        // Doppelte Zeilenumbrueche aufraeumen
         $cleaned = preg_replace("/\n{3,}/", "\n\n", $cleaned);
         return trim($cleaned ?? $text);
     }
 
     /**
-     * Liefert Zusatz-Regel fuer KI-System-Prompts. Wenn Compliance-Mode aktiv,
-     * wird der KI explizit mitgegeben dass sie KEINE Verkaufsempfehlungen
-     * aussprechen darf. Das wird in AgentSystemPromptBuilder eingehaengt.
+     * Zusatz-Regel fuer KI-System-Prompts wenn kein Sales-Opt-in.
      */
     public static function systemPromptCompliance(int $webappId): string
     {
         if (self::canSendSalesReply($webappId)) {
-            return ''; // Tenant hat opt-in, keine Einschraenkung
+            return '';
         }
         return "\n\nWICHTIG (Compliance):\n"
             . "Du bist eine KI und wirst als KI-Assistent gekennzeichnet. "
@@ -124,13 +109,11 @@ class AiSellingComplianceGuard
         }
 
         try {
-            $db  = Database::getInstance();
-            // Whitelist der zulaessigen Spalten - kein User-Input direkt!
+            $db = Database::getInstance();
             $allowed = [
                 'recommend_products',
                 'sales_replies_enabled',
-                'autopost_use_products',
-                'autopost_allow_affiliate',
+                'compliance_opt_in',
             ];
             if (!in_array($column, $allowed, true)) {
                 return self::$cache[$cacheKey] = false;
@@ -147,7 +130,7 @@ class AiSellingComplianceGuard
         }
     }
 
-    /** Test/SuperAdmin-Helper - Cache invalidieren nach Settings-Aenderung. */
+    /** Cache invalidieren nach Settings-Aenderung. */
     public static function clearCache(): void
     {
         self::$cache = [];
