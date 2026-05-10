@@ -1,6 +1,13 @@
 <?php
 /**
- * glulando.de — Application Entry Point v3.16
+ * glulando.de — Application Entry Point v3.17
+ * v3.17 10.05.2026: + /ref/{code} host-agnostischer Affiliate-Klick-Redirect.
+ *         Vorher fiel /ref/... in den SPA-Fallback (Router dispatched nur
+ *         /api/-Pfade), SPA leitete unbekannte Pfade zur /login. Der
+ *         Member-Werbe-Link aus dem "Mein Werbelink"-Widget war damit
+ *         funktionslos auf community.glulando.de und allen Tenant-Subdomains.
+ *         Jetzt: AffiliateController::trackClick() wird direkt aufgerufen —
+ *         analog zum bestehenden /r/{dsid} Block, aber host-agnostisch.
  * v3.16 09.05.2026: + Public Dispatch fuer /danke/space/{slug} (DS24 Thank-You-URL).
  *         Vorher fiel der Pfad in den SPA-Fallback und wurde zur Login-Seite
  *         umgeleitet. Jetzt wird der Router auch fuer diesen Public-Pfad
@@ -133,6 +140,24 @@ if (in_array($_legalHost, $_platformHosts, true) && isset($legalMap[$requestPath
 $host = strtolower($_SERVER['HTTP_HOST'] ?? '');
 $path = $requestPath;
 if (str_contains($host, ':')) { $host = explode(':', $host)[0]; }
+
+// ══════════════════════════════════════════════════════════════════
+// v3.17 — REFERRAL CLICK (host-agnostisch, vor allen Host-Weichen).
+// /ref/{code} -> AffiliateController::trackClick() loggt Klick + redirected
+// zur Tenant-Registrierung ({subdomain}.glulando.de/register?ref=...).
+// Wuerde sonst in den SPA-Fallback fallen und faelschlich zur /login leiten.
+// Bewusst VOR der Plattform-Host-Logik & Tenant-Resolution platziert, damit
+// der Klick auf JEDER Subdomain wirkt (community, meinecommunity, etc.).
+// ══════════════════════════════════════════════════════════════════
+if (preg_match('#^/ref/([a-zA-Z0-9_\-]{3,100})$#', $path, $refMatch)) {
+    try {
+        (new \Glulando\Controllers\AffiliateController())->trackClick($refMatch[1]);
+    } catch (\Throwable $e) {
+        error_log('[Referral] trackClick failed for "' . $refMatch[1] . '": ' . $e->getMessage());
+        header('Location: https://' . $host . '/register?ref=' . urlencode($refMatch[1]), true, 302);
+    }
+    exit;
+}
 
 // ══════════════════════════════════════════════════════════════════
 // HTML-WARTUNGSMODUS — NUR für Marketing-Domain (glulando.de)
