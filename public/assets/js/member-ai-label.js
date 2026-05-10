@@ -1,10 +1,11 @@
 /**
- * glulando — AI Transparency Labels v1.5
+ * glulando — AI Transparency Labels v1.6
+ * v1.6:   + MutationObserver fuer SOFORTIGE Erkennung neuer Posts/Kommentare.
+ *         + Drei-Schichten-Check: data-ai-generated → fake_member_threshold → _aiPostIds.
+ *         + Comments lesen auch is_ai_reply via data-ai-reply Attribut (Phase 2 zukuenftig).
+ *         EU AI Act Art. 50 Compliance: KI-Badge MUSS immer sichtbar sein.
  * v1.5:   BUGFIX — data-ai-generated="1" Attribut direkt am Card-Element pruefen.
- *         Vorher: Badge nur via _aiPostIds (5-min-Cache) → neue Posts hatten
- *         bis zu 5 Min kein Badge. Jetzt: sofortige Erkennung per HTML-Attribut.
- * v1.4:   BUGFIX Auth — window.API.get() statt fetch (sonst 401 → keine aiPostIds → keine Badges)
- *         Posts mit is_ai_generated=1 unter Admin-UID bekamen kein Badge.
+ * v1.4:   BUGFIX Auth — window.API.get() statt fetch.
  * v1.3.1: FIX — Comment-Lookup nutzt jetzt data-cid (Standard im Feed) UND data-comment-id (Fallback)
  * v1.3:   + aiPostIds/aiCommentIds Check fuer KI-Inhalte unter Admin-UID
  * v1.2:   + .wa-sender Selektor + robustere Kommentar-Erkennung
@@ -15,11 +16,12 @@
 
     const FAKE_THRESHOLD = 900000;
     const ATTR = 'data-ai-labeled';
-    const REFRESH_MS = 5 * 60 * 1000;
+    const REFRESH_MS = 60 * 1000; // v1.6: 1 Min statt 5 Min — schneller bei Cache-Fallback
 
     let _aiPostIds = new Set();
     let _aiCommentIds = new Set();
     let _lastFetch = 0;
+    let _observer = null;
 
     function lang() { return window.GL_LANG || 'de'; }
     function label() { return lang() === 'en' ? 'AI' : 'KI'; }
@@ -64,22 +66,27 @@
             const data = d.data || d;
             if (data?.aiPostIds) _aiPostIds = new Set(data.aiPostIds);
             if (data?.aiCommentIds) _aiCommentIds = new Set(data.aiCommentIds);
+            // Nach Refresh: alle bereits sichtbaren Posts erneut pruefen
+            labelPosts();
+            labelComments();
         } catch (e) { /* silent */ }
     }
 
     // === Posts labeln ===
+    // v1.6: 3 Layer Check — IMMER Badge wenn KI:
+    //   1. data-ai-generated="1" (Backend liefert is_ai_generated direkt)
+    //   2. author_id >= 900000 (Fake-Member)
+    //   3. _aiPostIds enthaelt post_id (Cache-Fallback)
     function labelPosts() {
         document.querySelectorAll('[data-author-id]').forEach(el => {
             if (el.hasAttribute(ATTR)) return;
             const aid = parseInt(el.dataset.authorId, 10);
             const pid = parseInt(el.dataset.postId || '0', 10);
-            // v1.5: data-ai-generated="1" direkt am Element (kein API-Cache noetig)
             const isAi = el.dataset.aiGenerated === '1'
                 || (aid && aid >= FAKE_THRESHOLD)
                 || (pid && _aiPostIds.has(pid));
             if (!isAi) return;
             el.setAttribute(ATTR, '1');
-
             const nameEl = findNameEl(el);
             if (nameEl && !nameEl.querySelector('.ai-badge')) {
                 nameEl.appendChild(makeBadge(false));
@@ -94,11 +101,11 @@
             const aid = parseInt(el.dataset.authorId, 10);
             const cid = parseInt(el.dataset.cid || el.dataset.commentId || '0', 10);
             const isAi = el.dataset.aiGenerated === '1'
+                || el.dataset.aiReply === '1'
                 || (aid && aid >= FAKE_THRESHOLD)
                 || (cid && _aiCommentIds.has(cid));
             if (!isAi) return;
             el.setAttribute(ATTR, '1');
-
             const nameEl = el.querySelector('strong');
             if (nameEl && !nameEl.querySelector('.ai-badge')) {
                 nameEl.appendChild(makeBadge(true));
@@ -120,7 +127,6 @@
                 h.appendChild(b);
             }
         });
-
         const bubble = document.querySelector('#gl-bubble, .gl-bubble-container, .bubble-wrap');
         if (bubble && !bubble.querySelector('.ai-disclosure')) {
             const d = document.createElement('div');
@@ -144,6 +150,13 @@
         });
     }
 
+    function labelAll() {
+        labelPosts();
+        labelComments();
+        labelBubble();
+        labelGc();
+    }
+
     // === Styles ===
     function injectStyles() {
         if (document.getElementById('ai-label-css')) return;
@@ -157,13 +170,32 @@
         document.head.appendChild(s);
     }
 
+    // v1.6: MutationObserver — sofortige Reaktion auf neue Posts im DOM
+    function startObserver() {
+        if (_observer) return;
+        try {
+            _observer = new MutationObserver((mutations) => {
+                let needsRun = false;
+                for (const m of mutations) {
+                    if (m.addedNodes && m.addedNodes.length > 0) { needsRun = true; break; }
+                }
+                if (needsRun) {
+                    // Microtask delay damit Browser das DOM fertig rendert
+                    requestAnimationFrame(labelAll);
+                }
+            });
+            _observer.observe(document.body, { childList: true, subtree: true });
+        } catch (e) {
+            // Fallback: setInterval reicht aus
+            console.warn('[ai-label] MutationObserver failed, fallback to interval', e);
+        }
+    }
+
     async function run() {
         injectStyles();
         await fetchAiIds();
-        labelPosts();
-        labelComments();
-        labelBubble();
-        labelGc();
+        labelAll();
+        startObserver();
     }
 
     if (document.readyState === 'loading') {
@@ -171,13 +203,10 @@
     } else {
         setTimeout(run, 600);
     }
-    setInterval(() => {
-        injectStyles();
-        labelPosts();
-        labelComments();
-        labelBubble();
-        labelGc();
-    }, 1500);
 
+    // Backup-Polling falls MutationObserver versagt — alle 1.5s
+    setInterval(() => { injectStyles(); labelAll(); }, 1500);
+
+    // Cache-Refresh fuer aiPostIds Fallback (bei Posts ohne data-ai-generated)
     setInterval(() => fetchAiIds(true), REFRESH_MS);
 })();
