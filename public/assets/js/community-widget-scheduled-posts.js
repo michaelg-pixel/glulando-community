@@ -1,12 +1,13 @@
 /**
- * community-widget-scheduled-posts.js v1.0
- * Renderer + Edit/Delete fuer User-Widget "my_scheduled_posts".
+ * community-widget-scheduled-posts.js v1.1
+ * v1.1: + Edit-Modal laedt frisch wenn Cache leer/abgelaufen
+ *       + Drag-Prevention auf Action-Buttons (kein versehentlicher Card-Drag)
+ * v1.0: Renderer + Edit/Delete fuer User-Widget "my_scheduled_posts"
  *
  * Strategie: community-widgets-sidebar.js v3.6 wird NICHT modifiziert.
  * Stattdessen MutationObserver auf cw-card-Elemente: wenn Body als
  * '<div class="cw-empty">my_scheduled_posts</div>' gerendert wurde,
- * holt der Patch das Widget-Data via window.__cwUserData (vom Sidebar
- * gespeichert) oder per direktem API-Call und ersetzt den Body.
+ * ersetzt der Patch den Body durch eine echte Liste.
  *
  * Edit:   PATCH /community/schedule-post/{id}  (datetime + content)
  * Delete: DELETE /community/schedule-post/{id}
@@ -52,7 +53,8 @@ function renderRow(p){
     var thumb = '';
     if(p.image_url || (p.media_url && p.media_type === 'image')){
         var u = p.image_url || p.media_url;
-        thumb = '<div class="msp-thumb" style="background-image:url(\''+esc(u).replace(/'/g,'%27')+'\')"></div>';
+        /* CSS-quote-safe: \xC2\xAB style mit doppelten Quotes */
+        thumb = '<div class="msp-thumb" style="background-image:url(&quot;'+esc(u)+'&quot;)"></div>';
     } else if(p.media_url && (p.media_type === 'video' || p.media_type === 'bunny_video')){
         thumb = '<div class="msp-thumb msp-vid">&#9658;</div>';
     } else {
@@ -87,8 +89,17 @@ function bindRowEvents(scope){
         var id = row.getAttribute('data-msp-id');
         var ed = row.querySelector('.msp-edit');
         var dl = row.querySelector('.msp-del');
-        if(ed) ed.onclick = function(e){ e.stopPropagation(); openEditModal(id); };
-        if(dl) dl.onclick = function(e){ e.stopPropagation(); deletePost(id); };
+        if(ed){
+            ed.onclick = function(e){ e.stopPropagation(); openEditModal(id); };
+            /* v1.1: Drag-Prevention - mousedown/touchstart soll nicht bis zum Card bubblen */
+            ed.addEventListener('mousedown', function(e){ e.stopPropagation(); });
+            ed.addEventListener('touchstart', function(e){ e.stopPropagation(); }, {passive:true});
+        }
+        if(dl){
+            dl.onclick = function(e){ e.stopPropagation(); deletePost(id); };
+            dl.addEventListener('mousedown', function(e){ e.stopPropagation(); });
+            dl.addEventListener('touchstart', function(e){ e.stopPropagation(); }, {passive:true});
+        }
     });
 }
 
@@ -104,10 +115,22 @@ async function deletePost(id){
     }
 }
 
-function openEditModal(id){
+/**
+ * v1.1: Wenn Post nicht im Cache (z.B. nach Cache-Expiry), erst frisch laden.
+ */
+async function openEditModal(id){
     var posts = CACHE.posts || [];
     var p = posts.find(function(x){ return String(x.id) === String(id); });
-    if(!p){ if(typeof Toast!=='undefined') Toast.error('Nicht gefunden'); return; }
+    if(!p){
+        /* Frisch laden statt "Nicht gefunden" zu zeigen */
+        posts = await fetchPosts(true);
+        p = posts.find(function(x){ return String(x.id) === String(id); });
+        if(!p){
+            if(typeof Toast!=='undefined') Toast.error('Nicht gefunden');
+            refreshAllWidgetCards(); /* synchen falls Liste veraltet */
+            return;
+        }
+    }
     var old = document.getElementById('msp-edit-ov'); if(old) old.remove();
     var min = toLocalInput(new Date(Date.now()+5*60000).toISOString());
     var cur = toLocalInput(p.scheduled_at);
