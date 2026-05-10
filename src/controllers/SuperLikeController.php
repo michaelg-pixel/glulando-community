@@ -1,17 +1,20 @@
 <?php
 /**
- * glulando.de — Super Like Controller
- * Wendet einen super_like_voucher (aus user_perks) auf einen Post an.
- * Setzt reaction_type='super' in likes-Tabelle und konsumiert den Voucher.
+ * glulando.de — Super Like Controller v1.2
+ * v1.2: + Push-Notification an Post-Autor + Batch-Endpoint /posts/super-reactions
+ *        fuer Frontend-Anzeige (wer hat super-reagiert)
+ * v1.1: Wendet einen super_like_voucher (aus user_perks) auf einen Post an.
  *
  * Endpoints:
- *  POST  /api/v1/posts/{id}/super-like  — Super-Reaktion setzen (verbraucht Voucher)
- *  GET   /api/v1/me/super-like-status   — Voucher verfuegbar?
+ *  POST  /api/v1/posts/{id}/super-like      — Super-Reaktion setzen (verbraucht Voucher)
+ *  GET   /api/v1/me/super-like-status       — Voucher verfuegbar?
+ *  GET   /api/v1/posts/super-reactions      — Batch: super-likers fuer ?ids=1,2,3
  */
 namespace Glulando\Controllers;
 
 use Glulando\Core\Database;
 use Glulando\Core\Response;
+use Glulando\Services\PushService;
 
 class SuperLikeController
 {
@@ -32,13 +35,55 @@ class SuperLikeController
         Response::success(['available_vouchers' => (int)$count->c]);
     }
 
+    /**
+     * Batch-Endpoint: pro Post-ID super-Liker (Top 3 + Count + my_super)
+     * GET /posts/super-reactions?ids=1,2,3
+     * Output: { "1": {count:2, my:false, users:[{id,name,avatar}, ...]}, ... }
+     */
+    public function batch(array $params): void
+    {
+        [$user, $webapp] = $this->auth();
+        $idsParam = $_GET['ids'] ?? ($params['ids'] ?? '');
+        $ids = array_filter(array_map('intval', explode(',', (string)$idsParam)));
+        if (empty($ids) || count($ids) > 50) Response::success(['posts' => (object)[]]);
+
+        $placeholders = implode(',', array_fill(0, count($ids), '?'));
+        $rows = $this->db->query(
+            "SELECT l.post_id, l.user_id, u.name, u.avatar_url, l.created_at
+             FROM likes l
+             LEFT JOIN users u ON u.id = l.user_id
+             WHERE l.post_id IN ($placeholders) AND l.reaction_type = 'super'
+             ORDER BY l.created_at DESC",
+            $ids
+        );
+
+        $result = [];
+        foreach ($ids as $id) $result[(string)$id] = ['count' => 0, 'my' => false, 'users' => []];
+
+        foreach ($rows as $r) {
+            $pid = (string)$r->post_id;
+            if (!isset($result[$pid])) continue;
+            $result[$pid]['count']++;
+            if ((int)$r->user_id === (int)$user->sub) $result[$pid]['my'] = true;
+            if (count($result[$pid]['users']) < 5) {
+                $result[$pid]['users'][] = [
+                    'id'     => (int)$r->user_id,
+                    'name'   => (string)($r->name ?? 'Mitglied'),
+                    'avatar' => $r->avatar_url ?? null,
+                ];
+            }
+        }
+
+        Response::success(['posts' => $result]);
+    }
+
     public function apply(array $params): void
     {
         [$user, $webapp] = $this->auth();
         $postId = (int)($params['id'] ?? 0);
 
         $post = $this->db->queryOne(
-            "SELECT id, user_id, webapp_id FROM posts WHERE id = ?",
+            "SELECT id, user_id, webapp_id, content FROM posts WHERE id = ?",
             [$postId]
         );
         if (!$post) Response::error('Post nicht gefunden.', 404);
@@ -55,7 +100,6 @@ class SuperLikeController
         );
         if (!$voucher) Response::error('Keine Super-Reaktion verfuegbar.', 422);
 
-        // Existing-Like updaten oder neu anlegen
         $existing = $this->db->queryOne(
             "SELECT id FROM likes WHERE post_id = ? AND user_id = ?",
             [$postId, $user->sub]
@@ -73,7 +117,6 @@ class SuperLikeController
             $this->db->execute("UPDATE posts SET likes_count = likes_count + 1 WHERE id = ?", [$postId]);
         }
 
-        // Voucher konsumieren — Meta PHP-seitig sicher mergen
         $meta = is_string($voucher->meta) ? (json_decode($voucher->meta, true) ?: []) : ($voucher->meta ?: []);
         $meta['applied_to_post'] = $postId;
         $this->db->execute(
@@ -81,10 +124,36 @@ class SuperLikeController
             [json_encode($meta, JSON_UNESCAPED_UNICODE), $voucher->id]
         );
 
+        // Push an Post-Autor + In-App-Notification
+        try {
+            $liker = $this->db->queryOne("SELECT name FROM users WHERE id = ?", [$user->sub]);
+            $likerName = (string)($liker->name ?? 'Jemand');
+
+            $this->db->insert(
+                "INSERT INTO notifications (user_id, webapp_id, type, title, message, link)
+                 VALUES (?, ?, 'super_like', ?, ?, '/feed')",
+                [
+                    (int)$post->user_id,
+                    (int)$webapp->id,
+                    "\u{2728} Super-Reaktion!",
+                    $likerName . ' hat deinen Post super-bewertet.'
+                ]
+            );
+
+            $push = new PushService();
+            $push->sendToUser((int)$post->user_id, (int)$webapp->id, [
+                'title' => "\u{2728} Super-Reaktion!",
+                'body'  => $likerName . ' hat deinen Post super-bewertet.',
+                'data'  => ['url' => '/feed', 'post_id' => $postId],
+            ], 'replies');
+        } catch (\Throwable $e) {
+            error_log('[SuperLike push] ' . $e->getMessage());
+        }
+
         Response::success([
             'post_id' => $postId,
             'reaction_type' => 'super',
-        ], 'Super-Reaktion gesetzt! \u{2728}');
+        ], "Super-Reaktion gesetzt! \u{2728}");
     }
 
     private function auth(): array
