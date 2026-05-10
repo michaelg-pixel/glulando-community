@@ -1,5 +1,6 @@
 /**
- * member-wa-feed-cards-patch.js v6.2 (Lite)
+ * member-wa-feed-cards-patch.js v6.3 (Lite)
+ * v6.3: Credits entfernt — keine Cr.-Anzeige mehr in Bild/Video-Buttons; Credit-Check bypass
  * v6.2: + inline KI-Badge VOR Coach-Badge (EU AI Act Art. 50)
  *       Lädt /community/ai-labels einmalig, rendert Badge direkt im Card-Header.
  *       Kein Backend-Patch nötig — Endpoint existiert bereits (AiLabelController v1.1).
@@ -10,7 +11,6 @@
 (function(){
 'use strict';
 var CSS_ID='wfc-css',_mediaUrl=null,_mediaType=null,_composerOpen=false,_activeWid=null;
-var UPLOAD_COSTS={image:2,video:5};
 var _feedPage=1, _feedHasMore=true, _feedLoading=false;
 var _aiPostIds=new Set(), _aiLabelsFetched=false;
 
@@ -39,12 +39,10 @@ async function loadAiLabels(force){
  }catch(e){/* silent — Fallback ist member-ai-label.js */}
 }
 
-/* Lite v6.1: /credits/upload-costs entfernt - Defaults bleiben hardcoded (image:2, video:5) */
-
 function injectCSS(){
  if(document.getElementById(CSS_ID))return;
  var s=document.createElement('style');s.id=CSS_ID;
- s.textContent='.wfc-scroll{overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:10px;height:100%}.wfc-compose{display:flex;align-items:center;gap:10px;padding:12px 14px;background:linear-gradient(135deg,#f0fdf4,#ecfdf5);border-radius:12px;border:2px solid #00a884;cursor:pointer;transition:all .15s;flex-shrink:0}.wfc-compose:hover{border-color:#059669;box-shadow:0 2px 8px rgba(0,168,132,.15)}.wfc-compose-av{width:36px;height:36px;border-radius:50%;background:#00a884;color:#fff;display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:700;flex-shrink:0}.wfc-compose-av img{width:100%;height:100%;border-radius:50%;object-fit:cover}.wfc-card{background:var(--bg-card,#fff);border-radius:10px;border:1px solid #e5e7eb;overflow:hidden}.wfc-card:hover{box-shadow:0 1px 6px rgba(0,0,0,.06)}.wfc-head{padding:10px 12px 0;display:flex;align-items:center;gap:8px}.wfc-av{width:36px;height:36px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:14px;flex-shrink:0;color:#fff}.wfc-av img{width:100%;height:100%;border-radius:50%;object-fit:cover}.wfc-name{font-weight:700;font-size:13px;display:flex;align-items:center;gap:4px;flex-wrap:wrap}.wfc-badge{font-size:9px;font-weight:700;color:#00a884;background:rgba(0,168,132,.1);padding:1px 5px;border-radius:3px}.wfc-ai-inline{font-size:9px;font-weight:700;color:#8b5cf6;background:rgba(139,92,246,.12);padding:1px 6px;border-radius:3px;letter-spacing:.2px;white-space:nowrap}.wfc-time{font-size:11px;color:#8696a0}.wfc-pin{font-size:9px;background:rgba(245,158,11,.1);color:#f59e0b;padding:1px 5px;border-radius:3px;font-weight:600}.wfc-body{padding:8px 12px 0;font-size:13px;line-height:1.5;word-break:break-word;white-space:pre-wrap}.wfc-media{margin:8px 8px 0}.wfc-media img,.wfc-media video{width:100%;border-radius:8px;max-height:280px;object-fit:cover;display:block;cursor:zoom-in}.wfc-stats{padding:4px 12px 0;display:flex;justify-content:space-between;font-size:11px;color:#8696a0}.wfc-actions{display:flex;border-top:1px solid #e5e7eb;margin:6px 12px 0}.wfc-actions button{flex:1;padding:8px 0;background:none;border:none;cursor:pointer;font-size:12px;color:#8696a0;font-family:inherit;transition:color .15s}.wfc-actions button:hover,.wfc-actions button.active{color:#00a884}.wfc-comments{border-top:1px solid #e5e7eb;padding:10px 12px;background:#f0f2f5}.wfc-menu{display:flex;gap:2px}.wfc-menu button{background:none;border:none;cursor:pointer;padding:2px;color:#8696a0;font-size:14px;line-height:1}.wfc-empty{text-align:center;padding:40px 20px;opacity:.4}.wfc-comp-full{background:var(--bg-card,#fff);border-radius:12px;border:1px solid #e5e7eb;overflow:visible;flex-shrink:0}.wfc-comp-full textarea{width:100%;border:none;border-bottom:1px solid #e5e7eb;padding:12px 14px;font-size:14px;resize:vertical;min-height:70px;font-family:inherit;outline:none;box-sizing:border-box}.wfc-comp-toolbar{display:flex;align-items:center;justify-content:space-between;padding:8px 12px;flex-wrap:wrap;gap:6px}.wfc-comp-btns{display:flex;gap:4px;flex-wrap:wrap}.wfc-comp-btns label,.wfc-comp-btns button{display:flex;align-items:center;gap:4px;padding:5px 10px;border-radius:8px;border:none;background:#f3f4f6;cursor:pointer;font-size:12px;color:#374151;font-family:inherit;transition:background .15s}.wfc-comp-btns label:hover,.wfc-comp-btns button:hover{background:#e5e7eb}.wfc-comp-btns input[type=file]{display:none}.wfc-comp-right{display:flex;align-items:center;gap:8px}.wfc-preview{display:flex;gap:8px;flex-wrap:wrap;padding:8px 12px;background:#f9fafb;border-bottom:1px solid #e5e7eb}.wfc-preview-item{position:relative;border-radius:8px;overflow:hidden;border:1px solid #e5e7eb}.wfc-preview-item img,.wfc-preview-item video{height:80px;max-width:140px;display:block;object-fit:cover}.wfc-preview-rm{position:absolute;top:3px;right:3px;width:20px;height:20px;border-radius:50%;background:rgba(0,0,0,.7);color:#fff;border:none;cursor:pointer;font-size:10px;display:flex;align-items:center;justify-content:center}.wfc-cr-hint{font-size:10px;color:#8696a0;margin-left:2px}.wfc-loadmore{text-align:center;padding:16px 12px;cursor:pointer;color:#00a884;font-weight:600;font-size:14px;margin-top:4px;border-radius:10px;transition:background .15s}.wfc-loadmore:hover{background:rgba(0,168,132,.06)}.wfc-loadmore.done{color:#8696a0;cursor:default;font-weight:400}.wfc-loadmore.done:hover{background:none}';
+ s.textContent='.wfc-scroll{overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:10px;height:100%}.wfc-compose{display:flex;align-items:center;gap:10px;padding:12px 14px;background:linear-gradient(135deg,#f0fdf4,#ecfdf5);border-radius:12px;border:2px solid #00a884;cursor:pointer;transition:all .15s;flex-shrink:0}.wfc-compose:hover{border-color:#059669;box-shadow:0 2px 8px rgba(0,168,132,.15)}.wfc-compose-av{width:36px;height:36px;border-radius:50%;background:#00a884;color:#fff;display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:700;flex-shrink:0}.wfc-compose-av img{width:100%;height:100%;border-radius:50%;object-fit:cover}.wfc-card{background:var(--bg-card,#fff);border-radius:10px;border:1px solid #e5e7eb;overflow:hidden}.wfc-card:hover{box-shadow:0 1px 6px rgba(0,0,0,.06)}.wfc-head{padding:10px 12px 0;display:flex;align-items:center;gap:8px}.wfc-av{width:36px;height:36px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:14px;flex-shrink:0;color:#fff}.wfc-av img{width:100%;height:100%;border-radius:50%;object-fit:cover}.wfc-name{font-weight:700;font-size:13px;display:flex;align-items:center;gap:4px;flex-wrap:wrap}.wfc-badge{font-size:9px;font-weight:700;color:#00a884;background:rgba(0,168,132,.1);padding:1px 5px;border-radius:3px}.wfc-ai-inline{font-size:9px;font-weight:700;color:#8b5cf6;background:rgba(139,92,246,.12);padding:1px 6px;border-radius:3px;letter-spacing:.2px;white-space:nowrap}.wfc-time{font-size:11px;color:#8696a0}.wfc-pin{font-size:9px;background:rgba(245,158,11,.1);color:#f59e0b;padding:1px 5px;border-radius:3px;font-weight:600}.wfc-body{padding:8px 12px 0;font-size:13px;line-height:1.5;word-break:break-word;white-space:pre-wrap}.wfc-media{margin:8px 8px 0}.wfc-media img,.wfc-media video{width:100%;border-radius:8px;max-height:280px;object-fit:cover;display:block;cursor:zoom-in}.wfc-stats{padding:4px 12px 0;display:flex;justify-content:space-between;font-size:11px;color:#8696a0}.wfc-actions{display:flex;border-top:1px solid #e5e7eb;margin:6px 12px 0}.wfc-actions button{flex:1;padding:8px 0;background:none;border:none;cursor:pointer;font-size:12px;color:#8696a0;font-family:inherit;transition:color .15s}.wfc-actions button:hover,.wfc-actions button.active{color:#00a884}.wfc-comments{border-top:1px solid #e5e7eb;padding:10px 12px;background:#f0f2f5}.wfc-menu{display:flex;gap:2px}.wfc-menu button{background:none;border:none;cursor:pointer;padding:2px;color:#8696a0;font-size:14px;line-height:1}.wfc-empty{text-align:center;padding:40px 20px;opacity:.4}.wfc-comp-full{background:var(--bg-card,#fff);border-radius:12px;border:1px solid #e5e7eb;overflow:visible;flex-shrink:0}.wfc-comp-full textarea{width:100%;border:none;border-bottom:1px solid #e5e7eb;padding:12px 14px;font-size:14px;resize:vertical;min-height:70px;font-family:inherit;outline:none;box-sizing:border-box}.wfc-comp-toolbar{display:flex;align-items:center;justify-content:space-between;padding:8px 12px;flex-wrap:wrap;gap:6px}.wfc-comp-btns{display:flex;gap:4px;flex-wrap:wrap}.wfc-comp-btns label,.wfc-comp-btns button{display:flex;align-items:center;gap:4px;padding:5px 10px;border-radius:8px;border:none;background:#f3f4f6;cursor:pointer;font-size:12px;color:#374151;font-family:inherit;transition:background .15s}.wfc-comp-btns label:hover,.wfc-comp-btns button:hover{background:#e5e7eb}.wfc-comp-btns input[type=file]{display:none}.wfc-comp-right{display:flex;align-items:center;gap:8px}.wfc-preview{display:flex;gap:8px;flex-wrap:wrap;padding:8px 12px;background:#f9fafb;border-bottom:1px solid #e5e7eb}.wfc-preview-item{position:relative;border-radius:8px;overflow:hidden;border:1px solid #e5e7eb}.wfc-preview-item img,.wfc-preview-item video{height:80px;max-width:140px;display:block;object-fit:cover}.wfc-preview-rm{position:absolute;top:3px;right:3px;width:20px;height:20px;border-radius:50%;background:rgba(0,0,0,.7);color:#fff;border:none;cursor:pointer;font-size:10px;display:flex;align-items:center;justify-content:center}.wfc-loadmore{text-align:center;padding:16px 12px;cursor:pointer;color:#00a884;font-weight:600;font-size:14px;margin-top:4px;border-radius:10px;transition:background .15s}.wfc-loadmore:hover{background:rgba(0,168,132,.06)}.wfc-loadmore.done{color:#8696a0;cursor:default;font-weight:400}.wfc-loadmore.done:hover{background:none}';
  document.head.appendChild(s);
 }
 
@@ -79,10 +77,10 @@ function openCardFeed(item){
  var adm=isAdm();
  var admBtns=adm?'<button type="button" id="wfc-cd-btn">\u23f0 Countdown</button><button type="button" id="wfc-cta-btn">\uD83D\uDD17 CTA</button>':'';
 
- /* Admin: Bunny Video button | Member: regular video button */
+ /* Admin: Bunny Video button | Member: regular video button — v6.3: keine Cr.-Anzeige */
  var vidBtn=adm
-  ?'<label style="background:#e0f2fe;color:#0369a1;border:1px solid #7dd3fc">&#127909; Video (Bunny) <span class="wfc-cr-hint">max 500MB</span><input type="file" id="wfc-bunny-vid" accept="video/mp4,video/webm,video/quicktime,video/x-msvideo"></label>'
-  :'<label>&#127909; Video <span class="wfc-cr-hint">'+UPLOAD_COSTS.video+' Cr.</span><input type="file" id="wfc-vid" accept="video/mp4,video/webm"></label>';
+  ?'<label style="background:#e0f2fe;color:#0369a1;border:1px solid #7dd3fc">&#127909; Video (Bunny)<input type="file" id="wfc-bunny-vid" accept="video/mp4,video/webm,video/quicktime,video/x-msvideo"></label>'
+  :'<label>&#127909; Video<input type="file" id="wfc-vid" accept="video/mp4,video/webm"></label>';
 
  ct.innerHTML='<div class="wa-ct-head"><button class="wa-back" id="wa-back-btn">&#8592;</button><div class="wa-ct-head-av" style="border-radius:14px;background:'+col+'18">'+avC+'</div><div class="wa-ct-head-info"><div class="wa-ct-head-name">'+H.esc(c.name)+'</div><div class="wa-ct-head-sub">'+(c.member_count||0)+' Mitglieder</div></div></div>'+
   '<div class="wa-ct-body wfc-scroll" id="wfc-feed" style="padding:10px 12px">'+
@@ -91,7 +89,7 @@ function openCardFeed(item){
     '<textarea id="wfc-ta" placeholder="Was besch\u00e4ftigt dich gerade?" rows="3"></textarea>'+
     '<div id="wfc-preview" class="wfc-preview" style="display:none"></div>'+
     '<div class="wfc-comp-toolbar"><div class="wfc-comp-btns">'+
-     '<label>&#128247; Bild <span class="wfc-cr-hint">'+UPLOAD_COSTS.image+' Cr.</span><input type="file" id="wfc-img" accept="image/*"></label>'+
+     '<label>&#128247; Bild<input type="file" id="wfc-img" accept="image/*"></label>'+
      vidBtn+
      '<button id="wfc-ai">&#10024; KI</button>'+
      admBtns+
@@ -163,13 +161,11 @@ function showBunnyPreview(){
  p.querySelector('.wfc-preview-rm')?.addEventListener('click',function(e){e.preventDefault();e.stopPropagation();clearPreview();});
 }
 
-/* ── Member: Regular Upload ── */
+/* ── Member: Regular Upload — v6.3: kein Credit-Check mehr ── */
 async function handleUpload(file,type){
  if(!file)return;
  var maxMB=type==='video'?50:5;
  if(file.size>maxMB*1024*1024){Toast.error('Max '+maxMB+' MB');return;}
- var cost=UPLOAD_COSTS[type]||1;
- try{var bal=await API.get('/credits/balance');if((bal?.balance||0)<cost){Toast.error('Nicht gen\u00fcgend Credits');return;}}catch(e){}
  Toast.info((type==='video'?'Video':'Bild')+' wird hochgeladen...');
  var fd=new FormData();fd.append('file',file);fd.append('type',type);
  try{
