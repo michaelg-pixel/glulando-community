@@ -1,11 +1,8 @@
 /**
- * member-wa-mobile-rewards-chip.js v2.1
- * v2.1: Chip jetzt auch auf Desktop sichtbar (eigenständiges Bottom-Sheet)
- *       Trophy-Icon in wa-rail-top bleibt parallel — keine Doppelung,
- *       da unterschiedliche Positionen (Chip oben rechts, Trophy links).
- * v2.0: Eigenständiges Mobile-Bottom-Sheet (kein Trophy-Hijack)
- *       Position so verschoben dass Widget-Button frei bleibt
- * v1.0: Kompakter Punkte-Chip oben rechts auf Mobile
+ * member-wa-mobile-rewards-chip.js v2.2
+ * v2.2: Echte Umlaute statt ae/oe/ue
+ * v2.1: Chip jetzt auch auf Desktop sichtbar
+ * v2.0: Eigenstaendiges Mobile-Bottom-Sheet
  */
 (function(){
 'use strict';
@@ -31,7 +28,6 @@ function injectCSS(){
     var s = document.createElement('style');
     s.id = 'm-rew-chip-css';
     s.textContent = [
-        // Chip — Mobile: oben rechts neben Widget-Button. Desktop: oben rechts mit mehr Abstand.
         '#m-rew-chip{position:fixed;top:12px;right:18px;z-index:998;',
         'background:linear-gradient(135deg,#00a884,#22d3ee);color:#fff;',
         'padding:6px 12px;border-radius:16px;font-size:13px;font-weight:700;',
@@ -44,25 +40,19 @@ function injectCSS(){
         '#m-rew-chip.m-rew-pulse{animation:m-rew-pulse .5s ease}',
         '@keyframes m-rew-pulse{0%{transform:scale(1)}50%{transform:scale(1.15)}100%{transform:scale(1)}}',
         '#m-rew-chip .m-rew-ico{font-size:14px;line-height:1}',
-        // Mobile: kompakter + naeher an Widget-Button
         '@media(max-width:768px){#m-rew-chip{top:8px;right:56px;padding:5px 10px;font-size:12px;border-radius:14px}}',
         '#m-rew-chip.m-rew-hidden{opacity:0;pointer-events:none}',
-        // iOS Safe-Area
         '@supports(top:env(safe-area-inset-top)){#m-rew-chip{top:calc(12px + env(safe-area-inset-top))}',
         '@media(max-width:768px){#m-rew-chip{top:calc(8px + env(safe-area-inset-top))}}}',
-
-        // ─── Bottom-Sheet (Mobile) / Modal (Desktop) ───
         '.m-rew-sheet{position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:9999;',
         'display:flex;align-items:flex-end;justify-content:center}',
         '.m-rew-sheet-inner{background:#fff;border-radius:20px 20px 0 0;width:100%;max-width:540px;',
         'max-height:90vh;overflow-y:auto;animation:m-rew-slide .3s ease-out;',
         'padding-bottom:env(safe-area-inset-bottom)}',
         '@keyframes m-rew-slide{from{transform:translateY(100%)}to{transform:translateY(0)}}',
-        // Desktop: Modal zentriert mit allen Ecken rund
         '@media(min-width:769px){.m-rew-sheet{align-items:center;padding:20px}',
         '.m-rew-sheet-inner{border-radius:18px;animation:m-rew-fade .25s ease-out}',
         '@keyframes m-rew-fade{from{opacity:0;transform:scale(.96)}to{opacity:1;transform:scale(1)}}}',
-
         '.m-rew-sheet-head{padding:18px 20px 14px;display:flex;align-items:center;justify-content:space-between;',
         'border-bottom:1px solid #eee;position:sticky;top:0;background:#fff;z-index:1}',
         '.m-rew-sheet-head h2{margin:0;font-size:18px;font-weight:700;display:flex;align-items:center;gap:8px}',
@@ -141,11 +131,11 @@ async function openSheet(){
     sheet.innerHTML =
         '<div class="m-rew-sheet-inner">' +
         '<div class="m-rew-sheet-head">' +
-        '<h2>\u{1F381} Belohnungen <span class="m-rew-bal-big" id="m-rew-bal-big">…</span></h2>' +
+        '<h2>\u{1F381} Belohnungen <span class="m-rew-bal-big" id="m-rew-bal-big">\u2026</span></h2>' +
         '<button class="m-rew-sheet-x" data-x>\u00D7</button>' +
         '</div>' +
         '<div class="m-rew-sheet-body" id="m-rew-sheet-body">' +
-        '<div class="m-rew-empty">Lade…</div>' +
+        '<div class="m-rew-empty">Lade\u2026</div>' +
         '</div></div>';
     document.body.appendChild(sheet);
 
@@ -183,20 +173,20 @@ async function openSheet(){
         btn.addEventListener('click', async function(){
             var id = btn.getAttribute('data-redeem');
             var cost = parseInt(btn.getAttribute('data-cost'),10) || 0;
-            if(!confirm('Diese Belohnung fuer ' + cost + ' Punkte einloesen?')) return;
+            if(!confirm('Diese Belohnung f\u00FCr ' + cost + ' Punkte einl\u00F6sen?')) return;
             btn.disabled = true;
-            btn.textContent = '…';
+            btn.textContent = '\u2026';
             try{
                 var res = await API.post('/gamification/redeem/' + id);
                 if(res){
-                    if(typeof Toast !== 'undefined') Toast.success(res.effect && res.effect.message || 'Eingeloest!');
+                    if(typeof Toast !== 'undefined') Toast.success(res.effect && res.effect.message || 'Eingel\u00F6st!');
                     close();
                     setTimeout(updateBalance, 500);
                 }
             } catch(e){
-                if(typeof Toast !== 'undefined') Toast.error('Einloesung fehlgeschlagen');
+                if(typeof Toast !== 'undefined') Toast.error('Einl\u00F6sung fehlgeschlagen');
                 btn.disabled = false;
-                btn.textContent = cost + ' P einloesen';
+                btn.textContent = cost + ' P einl\u00F6sen';
             }
         });
     });
@@ -211,7 +201,7 @@ function renderEarnSection(rules){
         groups[c].push(r);
     });
     var labels = {
-        'daily': 'Taeglich', 'engage': 'Aktivitaet', 'learn': 'Lernen',
+        'daily': 'T\u00E4glich', 'engage': 'Aktivit\u00E4t', 'learn': 'Lernen',
         'once': 'Einmalig', 'special': 'Besondere Aktionen'
     };
     var listHtml = '';
@@ -243,9 +233,9 @@ function renderEarnSection(rules){
 
 function renderRewardsSection(rewards, balance){
     if(!rewards || !rewards.length){
-        return '<div class="m-rew-empty">Aktuell sind keine Belohnungen verfuegbar.</div>';
+        return '<div class="m-rew-empty">Aktuell sind keine Belohnungen verf\u00FCgbar.</div>';
     }
-    var html = '<div class="m-rew-section-title">\u{1F3C6} Belohnungen einloesen</div>';
+    var html = '<div class="m-rew-section-title">\u{1F3C6} Belohnungen einl\u00F6sen</div>';
     rewards.forEach(function(r){
         var cost = parseInt(r.points_cost, 10) || 0;
         var canAfford = balance >= cost;
@@ -254,9 +244,9 @@ function renderRewardsSection(rewards, balance){
         var isRepeatable = repeatableTypes.indexOf(r.reward_type) !== -1;
         var maxedOut = r.max_redemptions && r.current_redemptions >= r.max_redemptions;
         var disabled = !canAfford || (alreadyRedeemed && !isRepeatable) || maxedOut;
-        var btnText = cost + ' P einloesen';
+        var btnText = cost + ' P einl\u00F6sen';
         if(maxedOut) btnText = 'Ausverkauft';
-        else if(alreadyRedeemed && !isRepeatable) btnText = '\u2713 Eingeloest';
+        else if(alreadyRedeemed && !isRepeatable) btnText = '\u2713 Eingel\u00F6st';
         else if(!canAfford) btnText = 'Brauchst ' + (cost - balance) + ' P';
         html +=
             '<div class="m-rew-card">' +
