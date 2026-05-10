@@ -1,18 +1,11 @@
 <?php
 /**
- * glulando.de — Community AI Controller v2.7
+ * glulando.de — Community AI Controller v2.8
+ * v2.8 (2026-05-10): MAX_REPLY_CHARS 280→800, max_tokens 220→500.
+ *      KI-Coach-Antworten wurden bei URLs abgeschnitten. Fix.
  * v2.7 (2026-05-09): + AiComplianceTextRules in buildAiReply + buildAiComment.
- *      Erzwingt KI-Identitaet, "(Werbung)" bei Affiliate-Links und kein "kostenlos!".
- *      EU KI-VO Art. 50 + UWG-Compliance.
- * v2.6 (2026-05-08): + OfferContextHelper im Prompt fuer buildAiReply / buildAiComment.
- *      KI darf jetzt aktiv Angebote (eigene + Affiliate) mit Preis und Link nennen.
- *      Real-Coach soll nicht mehr manuell auf Preis-/Empfehlungs-Fragen antworten.
- * v2.5: COMPLIANCE — is_ai_reply=1 wird beim INSERT von KI-Kommentaren gesetzt
- * v2.4: + sales_replies_enabled/rate_limit/cooldown in $fields
- * v2.3: + expert_tone Feld (friendly/professional/direct)
- * v2.2: + Kurs-Empfehlungen via CourseRecommendationContext
- * v2.1: @mention Stil
- * v2.0: Natuerlichere Kommentare
+ * v2.6 (2026-05-08): + OfferContextHelper im Prompt.
+ * v2.5: COMPLIANCE — is_ai_reply=1 beim INSERT.
  */
 
 namespace Glulando\Controllers;
@@ -33,18 +26,18 @@ class CommunityAiController
 {
     private Database $db;
 
-    private const MAX_REPLY_CHARS = 280;
+    private const MAX_REPLY_CHARS = 800;
     private const VALID_EXPERT_TONES = ['friendly','professional','direct'];
 
     private const REPLY_STYLES = [
-        'zustimmung'        => 'Stimme kurz zu oder teile eine aehnliche Erfahrung. 1 Satz reicht.',
-        'gegenfrage'        => 'Stelle eine kurze Gegenfrage die zum Nachdenken anregt. Nur die Frage.',
-        'tipp'              => 'Gib genau EINEN konkreten Tipp. Kein Aufzaehlen.',
-        'persoenlich'       => 'Teile eine kurze persoenliche Anekdote. 1-2 Saetze.',
-        'emoji_react'       => 'Reagiere sehr kurz (5-15 Woerter). Wie WhatsApp.',
-        'inhaltlich'        => 'Geh auf einen Punkt ein und ergaenze etwas Neues. Max 2 Saetze.',
-        'direkte_ansprache' => 'Sprich den Autor direkt mit @AUTHOR_NAME an. Wie "@max guter Punkt!" oder "@lisa probier mal X". Immer mit @ anfangen.',
-        'kurs_empfehlung'   => 'Wenn thematisch passend, empfiehl ein Angebot aus der Liste mit Preis und Link. Z.B. "@AUTHOR_NAME schau dir XYZ an, das kostet Y\u{20ac} und hilft genau dabei". Nur wenn wirklich relevant.',
+        'zustimmung'        => 'Stimme kurz zu oder teile eine aehnliche Erfahrung. 1-2 Saetze.',
+        'gegenfrage'        => 'Stelle eine kurze Gegenfrage die zum Nachdenken anregt.',
+        'tipp'              => 'Gib einen konkreten Tipp. Klar und direkt.',
+        'persoenlich'       => 'Teile eine kurze persoenliche Anekdote. 2-3 Saetze.',
+        'emoji_react'       => 'Reagiere kurz und herzlich. Wie WhatsApp.',
+        'inhaltlich'        => 'Geh auf einen Punkt ein und ergaenze etwas Neues. 2-3 Saetze.',
+        'direkte_ansprache' => 'Sprich den Autor direkt mit @AUTHOR_NAME an. Immer mit @ anfangen.',
+        'kurs_empfehlung'   => 'Wenn thematisch passend, empfiehl ein Angebot aus der Liste mit Preis und vollstaendigem Link. Z.B. "@AUTHOR_NAME schau dir XYZ an, das kostet Y\u{20ac}: [vollstaendiger Link]". Nur wenn wirklich relevant.',
     ];
 
     public function __construct() { $this->db = Database::getInstance(); }
@@ -196,7 +189,7 @@ class CommunityAiController
         $firstName = $authorName ? explode(' ', trim($authorName))[0] : '';
         $chosenStyle = self::pickStyle($firstName);
 
-        $sys = "Du bist {$coachName}, Coach dieser Community. Du antwortest auf einen Kommentar.";
+        $sys = "Du bist {$coachName}, Coach dieser Community. Du antwortest auf einen Kommentar eines Members.";
         if (!empty($cfg->comment_style)) $sys .= "\nTonalitaet: {$cfg->comment_style}";
         if (!empty($cfg->comment_prompt)) $sys .= "\nAdmin-Vorgabe: {$cfg->comment_prompt}";
 
@@ -210,34 +203,30 @@ class CommunityAiController
             } catch (\Throwable $e) {}
         }
 
-        // v2.6: OfferContextHelper — alle Angebote mit Preis + Link
         try { $sys .= OfferContextHelper::getOfferBlock($webappId); } catch (\Throwable $e) {}
 
-        // Kurs-Kontext bleibt zusaetzlich (Backwards-Compat fuer Course-Empfehlungen)
         if ($cfg->recommend_products ?? true) {
             try { $sys .= CourseRecommendationContext::getFullProductContext($webappId); } catch (\Throwable $e) {}
         }
 
         $sys .= "\n\nDEINE AUFGABE: {$chosenStyle}";
         $sys .= "\n\nSTRIKTE REGELN:";
-        $sys .= "\n- MAX " . self::MAX_REPLY_CHARS . " Zeichen.";
-        $sys .= "\n- Keine Aufzaehlungen, keine Bullet-Points.";
-        $sys .= "\n- Max 1 Emoji. Wie WhatsApp, nicht Blog.";
-        $sys .= "\n- Du DARFST und SOLLST Angebote aus der ANGEBOTSLISTE oben mit Preis und Link nennen, wenn der Member nach einer Empfehlung oder einem Preis fragt.";
+        $sys .= "\n- Max " . self::MAX_REPLY_CHARS . " Zeichen. Versuche kuerzere Antworten, aber NIEMALS mitten in einer URL oder einem Satz abbrechen.";
+        $sys .= "\n- Keine Bullet-Points oder Nummerierungen ausser bei Produkt-Empfehlungen.";
+        $sys .= "\n- Max 2 Emojis.";
+        $sys .= "\n- Du DARFST und SOLLST Angebote aus der ANGEBOTSLISTE mit vollstaendigem Preis und vollstaendigem Link nennen.";
         $sys .= "\n- Erfinde NIE Produkte, Preise oder Links die NICHT in der Liste stehen.";
         if ($firstName) {
             $sys .= "\n\nBEISPIELE:";
             $sys .= "\n- \"@{$firstName} das kenn ich, bei mir war das genauso!\"";
-            $sys .= "\n- \"Spannend! Welche Nische meinst du genau?\"";
-            $sys .= "\n- \"@{$firstName} schau dir Coaching XY an (197\u{20ac}, Link oben), das passt genau zu deiner Frage.\"";
+            $sys .= "\n- \"Ich empfehle FunnelCockpit, das ist genau das richtige fuer dich: https://www.digistore24.com/redir/12345/abc\"";
         }
 
-        // v2.7: Compliance-Pflichtblock (EU KI-VO Art. 50 + UWG)
         try { $sys .= AiComplianceTextRules::block('coach', $coachName, true); } catch (\Throwable $e) {}
 
         try {
             $ai = new AiService(); $model = $ai->resolveModel($webappId, 'coaching');
-            $result = $ai->chat($sys, [['role'=>'user','content'=>"Post:\n{$postContent}\n\nKommentar von {$authorName}:\n{$commentContent}"]], $model, $webappId, 0.9, 220);
+            $result = $ai->chat($sys, [['role'=>'user','content'=>"Post:\n{$postContent}\n\nKommentar von {$authorName}:\n{$commentContent}"]], $model, $webappId, 0.9, 500);
             $reply = trim($result['content'] ?? '');
             if (empty($reply)) return null;
             return self::enforceCharLimit($reply);
@@ -248,7 +237,6 @@ class CommunityAiController
     {
         $admin = Database::getInstance()->queryOne("SELECT id FROM users WHERE tenant_id = (SELECT tenant_id FROM webapps WHERE id = ?) AND role = 'admin' LIMIT 1", [$webappId]);
         if ($admin) return (int)$admin->id;
-        // Fallback auf tenants.owner_user_id
         $owner = Database::getInstance()->queryOne(
             "SELECT t.owner_user_id FROM tenants t JOIN webapps w ON w.tenant_id = t.id WHERE w.id = ?",
             [$webappId]
@@ -280,7 +268,6 @@ class CommunityAiController
             } catch (\Throwable $e) {}
         }
 
-        // v2.6: OfferContextHelper
         try { $sys .= OfferContextHelper::getOfferBlock($webappId); } catch (\Throwable $e) {}
 
         if ($cfg->recommend_products ?? true) {
@@ -289,24 +276,21 @@ class CommunityAiController
 
         $sys .= "\n\nDEINE AUFGABE: {$chosenStyle}";
         $sys .= "\n\nSTRIKTE REGELN:";
-        $sys .= "\n- MAX " . self::MAX_REPLY_CHARS . " Zeichen.";
-        $sys .= "\n- Keine Aufzaehlungen, keine Bullet-Points.";
-        $sys .= "\n- Max 1 Emoji. Wie WhatsApp.";
-        $sys .= "\n- Du DARFST aus der ANGEBOTSLISTE mit Preis und Link empfehlen wenn passend.";
+        $sys .= "\n- Max " . self::MAX_REPLY_CHARS . " Zeichen. Niemals mitten in einer URL oder einem Satz abbrechen.";
+        $sys .= "\n- Max 2 Emojis.";
+        $sys .= "\n- Du DARFST aus der ANGEBOTSLISTE mit vollstaendigem Preis und Link empfehlen wenn passend.";
         $sys .= "\n- Erfinde NIE Produkte oder Preise die NICHT in der Liste stehen.";
         if ($postAuthorFirst) {
             $sys .= "\n\nBEISPIELE:";
             $sys .= "\n- \"@{$postAuthorFirst} mega Beitrag, das sehe ich genauso!\"";
-            $sys .= "\n- \"Spannende Frage! Schau dir mein Coaching XY an (197\u{20ac}, Link in der Liste).\"";
-            $sys .= "\n- \"@{$postAuthorFirst} probier mal X\"";
+            $sys .= "\n- \"Schau dir FunnelCockpit an (197\u{20ac}): https://www.digistore24.com/redir/12345/abc\"";
         }
 
-        // v2.7: Compliance-Pflichtblock (EU KI-VO Art. 50 + UWG)
         try { $sys .= AiComplianceTextRules::block('coach', $coachName, true); } catch (\Throwable $e) {}
 
         try {
             $ai = new AiService(); $model = $ai->resolveModel($webappId, 'coaching');
-            $result = $ai->chat($sys, [['role'=>'user','content'=>"Post von {$post->author_name}:\n\n{$post->content}"]], $model, $webappId, 0.9, 220);
+            $result = $ai->chat($sys, [['role'=>'user','content'=>"Post von {$post->author_name}:\n\n{$post->content}"]], $model, $webappId, 0.9, 500);
             $reply = trim($result['content'] ?? '');
             if (empty($reply)) return null;
             return self::enforceCharLimit($reply);
@@ -330,6 +314,11 @@ class CommunityAiController
     {
         if (mb_strlen($text) <= self::MAX_REPLY_CHARS) return $text;
         $cut = mb_substr($text, 0, self::MAX_REPLY_CHARS);
+        // Nie mitten in einer URL abschneiden
+        if (preg_match('/https?:\/\/\S+$/', $cut)) {
+            // URL am Ende unvollstaendig — geh zurueck zum letzten Satzende vor der URL
+            $cut = preg_replace('/\s*https?:\/\/\S+$/', '', $cut);
+        }
         $lastDot = max((int)mb_strrpos($cut, '.'), (int)mb_strrpos($cut, '!'), (int)mb_strrpos($cut, '?'));
         return $lastDot > 50 ? mb_substr($cut, 0, $lastDot + 1) : $cut;
     }
