@@ -1,8 +1,7 @@
 <?php
 /**
- * glulando.de — Gamification Earn Rules + Profile Controller
- * Admin: CRUD Earn Rules, Seed
- * Member: Earn Rules anzeigen, Profil/Streak, Leaderboard
+ * glulando.de — Gamification Earn Rules + Profile Controller v1.1
+ * v1.1: + balance() Endpoint — leichtgewichtig, für Chip-Polling
  */
 namespace Glulando\Controllers;
 
@@ -17,6 +16,18 @@ class GamificationEarnController
     public function __construct()
     {
         $this->db = Database::getInstance();
+    }
+
+    // ─── MEMBER: Nur Punktestand (leichtgewichtig für Chip) ─
+    public function balance(array $params): void
+    {
+        [$user, $webapp] = $this->auth();
+        $bal = $this->db->queryOne(
+            "SELECT COALESCE(SUM(CASE WHEN type IN ('earn','admin','refund') THEN points ELSE -points END), 0) as total
+             FROM gamification_points WHERE user_id = ? AND webapp_id = ?",
+            [$user->sub, $webapp->id]
+        );
+        Response::success(['points' => (int)$bal->total]);
     }
 
     // ─── MEMBER: Profil (Balance, Level, Streak) ────────────
@@ -47,7 +58,6 @@ class GamificationEarnController
         [$user, $webapp] = $this->auth();
         $svc = new GamificationService();
         $board = $svc->getLeaderboard($webapp->id);
-        // User-Position markieren
         foreach ($board as &$row) {
             $row->is_you = ((int)$row->user_id === (int)$user->sub);
         }
