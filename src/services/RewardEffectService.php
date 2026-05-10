@@ -24,13 +24,6 @@ class RewardEffectService
 
     /**
      * Wendet den Reward-Effekt an.
-     *
-     * @param object $reward       Datensatz aus gamification_rewards
-     * @param int    $userId       Empfaenger
-     * @param int    $webappId     Tenant
-     * @param int    $redemptionId ID der Einloesung
-     * @param array  $context      Optionale Zusatzdaten (z.B. post_id beim Boost)
-     * @return array               Daten fuer Frontend (perk_id, expires_at, message)
      */
     public function apply(object $reward, int $userId, int $webappId, int $redemptionId, array $context = []): array
     {
@@ -52,7 +45,6 @@ class RewardEffectService
         return ['type' => $type, 'message' => 'Eingeloest.'];
     }
 
-    // ─── Helper: Perk anlegen ────────────────────────────────
     private function createPerk(int $webappId, int $userId, string $type, ?string $value, ?array $meta, ?string $expiresAt, int $rewardId, int $redemptionId): int
     {
         return (int)$this->db->insert(
@@ -71,18 +63,34 @@ class RewardEffectService
         return $meta;
     }
 
-    // ─── BADGE: dauerhaft im Profil ──────────────────────────
+    /**
+     * BADGE: dauerhaft im Profil + im Achievement-Tab sichtbar.
+     * v1.1: spiegelt Reward-Badges zusaetzlich in member_achievements,
+     *       damit sie ueberall im UI erscheinen (Profil, Sidebar, Leaderboard).
+     */
     private function grantBadge(object $r, int $userId, int $webappId, int $redemptionId): array
     {
         $value = $r->reward_reference_id ? (string)$r->reward_reference_id : 'custom';
         $perkId = $this->createPerk($webappId, $userId, 'badge', $value, $this->metaFromReward($r), null, (int)$r->id, $redemptionId);
+
+        try {
+            $achievementKey = 'reward_' . (int)$r->id;
+            $title = (string)($r->title ?? 'Abzeichen');
+            $icon = "\u{1F451}";
+            $this->db->execute(
+                "INSERT IGNORE INTO member_achievements (user_id, webapp_id, achievement_key, title, icon, notified)
+                 VALUES (?, ?, ?, ?, ?, 0)",
+                [$userId, $webappId, $achievementKey, $title, $icon]
+            );
+        } catch (\Throwable $e) {
+            error_log('[grantBadge member_achievements] ' . $e->getMessage());
+        }
+
         return ['type' => 'badge', 'perk_id' => $perkId, 'message' => 'Abzeichen freigeschaltet!'];
     }
 
-    // ─── AVATAR FRAME: dauerhaft ums Avatar ──────────────────
     private function grantAvatarFrame(object $r, int $userId, int $webappId, int $redemptionId): array
     {
-        // Vorherigen aktiven Frame deaktivieren — nur 1 Frame gleichzeitig sichtbar
         $this->db->execute(
             "UPDATE user_perks SET consumed_at = NOW()
              WHERE user_id = ? AND webapp_id = ? AND perk_type = 'avatar_frame' AND consumed_at IS NULL",
@@ -93,15 +101,13 @@ class RewardEffectService
         return ['type' => 'avatar_frame', 'perk_id' => $perkId, 'message' => 'Avatar-Rahmen aktiviert!'];
     }
 
-    // ─── POST BOOST: 24h Pin (Gutschein-Pattern) ─────────────
     private function grantPostBoost(object $r, int $userId, int $webappId, int $redemptionId, array $ctx): array
     {
-        $expires = date('Y-m-d H:i:s', strtotime('+30 days')); // Voucher 30 Tage gueltig
+        $expires = date('Y-m-d H:i:s', strtotime('+30 days'));
         $perkId = $this->createPerk($webappId, $userId, 'post_boost_voucher', null, $this->metaFromReward($r), $expires, (int)$r->id, $redemptionId);
         return ['type' => 'post_boost', 'perk_id' => $perkId, 'message' => 'Boost-Gutschein erhalten! Wende ihn auf einen Post an.'];
     }
 
-    // ─── MULTIPLIER: 7 Tage doppelte Punkte ──────────────────
     private function grantMultiplier(object $r, int $userId, int $webappId, int $redemptionId): array
     {
         $days = (int)($r->reward_reference_id ?? 7);
@@ -110,7 +116,6 @@ class RewardEffectService
         return ['type' => 'multiplier', 'perk_id' => $perkId, 'message' => $days . ' Tage doppelte Punkte aktiv!'];
     }
 
-    // ─── REFERRAL BOOST ──────────────────────────────────────
     private function grantReferralBoost(object $r, int $userId, int $webappId, int $redemptionId): array
     {
         $days = (int)($r->reward_reference_id ?? 7);
@@ -119,14 +124,12 @@ class RewardEffectService
         return ['type' => 'referral_boost', 'perk_id' => $perkId, 'message' => 'Referral-Boost aktiv!'];
     }
 
-    // ─── SUPER LIKE: 1× Verbrauchs-Reaktion ──────────────────
     private function grantSuperLike(object $r, int $userId, int $webappId, int $redemptionId): array
     {
         $perkId = $this->createPerk($webappId, $userId, 'super_like_voucher', null, $this->metaFromReward($r), null, (int)$r->id, $redemptionId);
         return ['type' => 'super_like', 'perk_id' => $perkId, 'message' => 'Super-Reaktion freigeschaltet!'];
     }
 
-    // ─── AI PREMIUM: 5 erweiterte KI-Antworten ───────────────
     private function grantAiPremium(object $r, int $userId, int $webappId, int $redemptionId): array
     {
         $count = (int)($r->reward_reference_id ?? 5);
@@ -134,14 +137,12 @@ class RewardEffectService
         return ['type' => 'ai_premium', 'perk_id' => $perkId, 'message' => $count . ' Premium-KI-Antworten erhalten!'];
     }
 
-    // ─── COACH DM: 1× direkte Nachricht ──────────────────────
     private function grantCoachDm(object $r, int $userId, int $webappId, int $redemptionId): array
     {
         $perkId = $this->createPerk($webappId, $userId, 'coach_dm_voucher', null, $this->metaFromReward($r), null, (int)$r->id, $redemptionId);
         return ['type' => 'coach_dm', 'perk_id' => $perkId, 'message' => 'Direkter Draht zum Coach freigeschaltet!'];
     }
 
-    // ─── PDF UNLOCK ──────────────────────────────────────────
     private function grantPdfUnlock(object $r, int $userId, int $webappId, int $redemptionId): array
     {
         $value = $r->reward_reference_id ? (string)$r->reward_reference_id : null;
@@ -149,7 +150,6 @@ class RewardEffectService
         return ['type' => 'pdf_unlock', 'perk_id' => $perkId, 'message' => 'PDF freigeschaltet!'];
     }
 
-    // ─── EVENT VIP: zeitbegrenzter VIP-Status ────────────────
     private function grantEventVip(object $r, int $userId, int $webappId, int $redemptionId): array
     {
         $days = (int)($r->reward_reference_id ?? 90);
@@ -158,7 +158,6 @@ class RewardEffectService
         return ['type' => 'event_vip', 'perk_id' => $perkId, 'message' => 'VIP-Pass aktiv fuer ' . $days . ' Tage!'];
     }
 
-    // ─── COACHING DISCOUNT ───────────────────────────────────
     private function grantCoachingDiscount(object $r, int $userId, int $webappId, int $redemptionId): array
     {
         $percent = (int)($r->reward_reference_id ?? 10);
@@ -167,7 +166,6 @@ class RewardEffectService
         return ['type' => 'coaching_discount', 'perk_id' => $perkId, 'code' => $code, 'message' => $percent . '% Rabatt-Code: ' . $code];
     }
 
-    // ─── SPACE PREMIUM ───────────────────────────────────────
     private function grantSpacePremium(object $r, int $userId, int $webappId, int $redemptionId): array
     {
         $value = $r->reward_reference_id ? (string)$r->reward_reference_id : null;
