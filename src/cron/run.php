@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Cron Runner v6.1
+ * glulando.de — Cron Runner v6.2
+ * v6.2: + runEventReminders() (minutely) — Push-Erinnerungen an Event-RSVPs (60min/15min/start)
  * v6.1: publishScheduledPosts normalisiert media_type (NULL -> 'none') + error_log im Fehlerfall
  * v6.0: + runAiLabelBackfill() (minutely) — EU AI Act Art.50 Selbstheilung
  * v5.9: + runCatalogEnrichment() (minutely) — Auto-Sync product_catalog mit KI-Feldern
@@ -78,6 +79,7 @@ if ($mode === 'minutely') {
     runSupportAiQueue();
     runCatalogEnrichment();
     runAiLabelBackfill();
+    runEventReminders();
     publishScheduledPosts($db);
 }
 
@@ -150,6 +152,8 @@ if ($mode === 'daily') {
     if ($qfClean) echo "  Quality-Feedback Cleanup: {$qfClean} Eintraege\n";
     $bgClean = $db->execute("DELETE FROM api_budget_tracking WHERE period_month < DATE_FORMAT(DATE_SUB(NOW(), INTERVAL 12 MONTH), '%Y-%m')");
     if ($bgClean) echo "  Budget-Snapshots Cleanup: {$bgClean} Eintraege\n";
+    $erClean = $db->execute("DELETE FROM event_reminders_sent WHERE sent_at < DATE_SUB(NOW(), INTERVAL 60 DAY)");
+    if ($erClean) echo "  Event-Reminder Cleanup: {$erClean} alte Eintraege\n";
     runSalesChatCleanup();
     cleanupGroupInvitations();
 }
@@ -163,6 +167,7 @@ function runApiSpikeCheck(): void { $hour = (int)date('G'); if ($hour < 8 || $ho
 function runApiBudgetTracker(): void { try { $svc = new \Glulando\Services\ApiBudgetTracker(); $stats = $svc->runForAll(); echo "  Budget-Tracker: {$stats['webapps']} Tenants, {$stats['updated']} Snapshots, {$stats['alerted']} Alerts, {$stats['errors']} Fehler\n"; } catch (\Throwable $e) { echo "  Budget-Tracker Error: " . $e->getMessage() . "\n"; } }
 function runApiAutoApply(): void { try { $svc = new \Glulando\Services\ApiAutoApplyService(); $stats = $svc->runForAll(); if ($stats['tenants_enabled'] > 0 || $stats['applied'] > 0) echo "  API-AutoApply: {$stats['tenants_enabled']} Tenants opt-in, {$stats['applied']} auto-applied, {$stats['skipped']} skipped, {$stats['errors']} Fehler\n"; } catch (\Throwable $e) { echo "  API-AutoApply Error: " . $e->getMessage() . "\n"; } }
 function runGcReminders(): void { try { $svc = new \Glulando\Services\GroupCoachingLiveService(); $stats = $svc->processReminders(); if ($stats['sent'] > 0 || $stats['failed'] > 0) echo "  GC-Reminder: {$stats['sent']} sent, {$stats['failed']} failed\n"; } catch (\Throwable $e) { echo "  GC-Reminder Error: " . $e->getMessage() . "\n"; } }
+function runEventReminders(): void { try { $svc = new \Glulando\Services\EventReminderService(); $stats = $svc->processDue(); $total = ($stats['60min'] ?? 0) + ($stats['15min'] ?? 0) + ($stats['start'] ?? 0); if ($total > 0) echo "  Event-Reminder: 60min={$stats['60min']} 15min={$stats['15min']} start={$stats['start']}\n"; } catch (\Throwable $e) { echo "  Event-Reminder Error: " . $e->getMessage() . "\n"; } }
 function runAccountabilityPartner(): void { $hour = (int)date('G'); if ($hour < 8 || $hour > 10) return; try { $svc = new \Glulando\Services\AccountabilityPartnerService(); $stats = $svc->runDaily(); if ($stats['sent'] > 0) echo "  Accountability: {$stats['sent']} sent, {$stats['skipped']} skipped\n"; } catch (\Throwable $e) { echo "  Accountability Error: " . $e->getMessage() . "\n"; } }
 function runReferralFraudCheck(): void { try { $svc = new \Glulando\Services\ReferralFraudService(); $stats = $svc->cronProcessPending(); if ($stats['granted'] > 0 || $stats['blocked'] > 0) echo "  Referral-Fraud: {$stats['granted']} granted, {$stats['blocked']} blocked\n"; } catch (\Throwable $e) { echo "  Referral-Fraud Error: " . $e->getMessage() . "\n"; } }
 function runContentMetricsCollector(): void { try { $svc = new \Glulando\Services\ContentMetricsCollector(); $stats = $svc->run(); echo "  Content-Metriken: {$stats['updated']} aktualisiert, {$stats['tracked_new']} neu getrackt, {$stats['skipped']} uebersprungen\n"; } catch (\Throwable $e) { echo "  Content-Metriken Error: " . $e->getMessage() . "\n"; } }
