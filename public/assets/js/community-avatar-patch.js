@@ -1,37 +1,29 @@
 /**
- * glulando — Community Avatar Patch v1.0
- * Zeigt avatar_url statt Initialen im Community Feed + Post-Detail
- * Patcht die DOM-Avatare nach dem Rendern
+ * glulando — Community Avatar Patch v1.1
+ * Zeigt avatar_url statt Initialen im Community Feed + Post-Detail.
+ *
+ * v1.1: Setzt class="avatar" am injizierten <img> und data-perk-slot="avatar"
+ *       am Wrapper, damit member-perks-display.js den Avatar-Frame korrekt
+ *       um den Avatar wickeln kann (Goldener/Blauer Rahmen aus Belohnungen).
  */
 
 (function () {
-    function patchAvatars() {
-        if (!['/feed', '/community'].includes(location.pathname) && !location.pathname.startsWith('/posts/')) return;
-
-        document.querySelectorAll('.feed-post .post-header .avatar, .flex .avatar').forEach(el => {
-            if (el.dataset.avatarPatched) return;
-            el.dataset.avatarPatched = '1';
-
-            // Finde den zugehörigen Post/Kommentar
-            const post = el.closest('[data-post-id]');
-            if (!post) return;
-        });
+    // Hilfs-Render: <img> + Wrapper-Markierung idempotent setzen
+    function injectAvatar(wrapperEl, src) {
+        if (!wrapperEl || !src) return;
+        if (wrapperEl.dataset.avDone) return;
+        wrapperEl.dataset.avDone = '1';
+        // Wrapper als Avatar-Slot markieren — fuer member-perks-display.js
+        wrapperEl.setAttribute('data-perk-slot', 'avatar');
+        // Bestehenden Inhalt (Initialen) ersetzen
+        wrapperEl.innerHTML =
+            '<img class="avatar" src="' + src +
+            '" style="width:100%;height:100%;object-fit:cover;border-radius:50%;display:block;" alt="">';
     }
 
-    // Globaler Override: renderPost Avatar-Logik patchen
-    // Wir überschreiben die Avatar-Generierung im Feed
-    const origRenderPost = window.renderPost;
-
-    // Stattdessen patchen wir die DOM-Elemente nachträglich
-    // Der Feed speichert Author-Daten nicht am DOM, also müssen wir
-    // die Avatare über einen MutationObserver patchen wenn Posts geladen werden
-
-    // Patch: Alle .avatar Elemente im Feed mit echten Bildern ersetzen
     function patchFeedAvatars() {
-        if (!['/feed', '/community'].includes(location.pathname) && !location.pathname.startsWith('/posts/')) return;
-
-        // Feed-Posts haben author.avatar in den API-Daten
-        // Wir cachen die Posts-Daten beim Laden
+        if (!['/feed', '/community'].includes(location.pathname) &&
+            !location.pathname.startsWith('/posts/')) return;
         if (!window._glFeedPostsCache) return;
 
         const posts = window._glFeedPostsCache;
@@ -39,42 +31,32 @@
             const pid = card.dataset.postId;
             const post = posts.find(p => String(p.id) === pid);
             if (!post || !post.author?.avatar) return;
-
             const avatarEl = card.querySelector('.post-header .avatar');
-            if (!avatarEl || avatarEl.dataset.avDone) return;
-            avatarEl.dataset.avDone = '1';
-            avatarEl.innerHTML = `<img src="${post.author.avatar}" style="width:100%;height:100%;object-fit:cover;border-radius:50%;">`;
+            injectAvatar(avatarEl, post.author.avatar);
         });
     }
 
-    // Monkey-patch API.get um Feed-Daten zu cachen
-    const origApiGet = API.get.bind(API);
-    API.get = async function (url, ...args) {
-        const result = await origApiGet(url, ...args);
-        if (url.startsWith('/feed') && result?.posts) {
-            window._glFeedPostsCache = result.posts;
-            setTimeout(patchFeedAvatars, 100);
-        }
-        if (url.startsWith('/posts/') && result?.post) {
-            // Detail-Seite: Patch Avatar
-            setTimeout(() => {
-                const av = result.post.author?.avatar;
-                if (!av) return;
-                const el = document.querySelector('.card-body .avatar');
-                if (el && !el.dataset.avDone) {
-                    el.dataset.avDone = '1';
-                    el.innerHTML = `<img src="${av}" style="width:100%;height:100%;object-fit:cover;border-radius:50%;">`;
-                }
-                // Kommentar-Avatare
-                (result.comments || []).forEach(c => {
-                    if (!c.author?.avatar) return;
-                    // Kommentare sind schwerer zu matchen, wir nutzen den Index
-                });
-            }, 150);
-        }
-        return result;
-    };
+    // API.get monkey-patch: Feed-Daten cachen + Avatare patchen
+    if (typeof API !== 'undefined' && API.get) {
+        const origApiGet = API.get.bind(API);
+        API.get = async function (url, ...args) {
+            const result = await origApiGet(url, ...args);
+            if (url.startsWith('/feed') && result?.posts) {
+                window._glFeedPostsCache = result.posts;
+                setTimeout(patchFeedAvatars, 100);
+            }
+            if (url.startsWith('/posts/') && result?.post) {
+                setTimeout(() => {
+                    const av = result.post.author?.avatar;
+                    if (!av) return;
+                    const el = document.querySelector('.card-body .avatar');
+                    injectAvatar(el, av);
+                }, 150);
+            }
+            return result;
+        };
+    }
 
-    // Regelmäßig patchen (für dynamisch nachgeladene Inhalte)
+    // Periodisch nachpatchen (SPA-Reloads, Pagination, dynamisches Nachladen)
     setInterval(patchFeedAvatars, 1500);
 })();
