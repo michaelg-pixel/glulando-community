@@ -64,15 +64,15 @@ class RewardEffectService
     }
 
     /**
-     * BADGE: dauerhaft im Profil + im Achievement-Tab sichtbar.
-     * v1.1: spiegelt Reward-Badges zusaetzlich in member_achievements,
-     *       damit sie ueberall im UI erscheinen (Profil, Sidebar, Leaderboard).
+     * BADGE: dauerhaft im Profil + im Achievement-Tab sichtbar + Feed-Post.
+     * v1.2: erstellt sichtbaren Feed-Post damit das Abzeichen in der Community erscheint.
      */
     private function grantBadge(object $r, int $userId, int $webappId, int $redemptionId): array
     {
         $value = $r->reward_reference_id ? (string)$r->reward_reference_id : 'custom';
         $perkId = $this->createPerk($webappId, $userId, 'badge', $value, $this->metaFromReward($r), null, (int)$r->id, $redemptionId);
 
+        // member_achievements Mirror
         try {
             $achievementKey = 'reward_' . (int)$r->id;
             $title = (string)($r->title ?? 'Abzeichen');
@@ -84,6 +84,22 @@ class RewardEffectService
             );
         } catch (\Throwable $e) {
             error_log('[grantBadge member_achievements] ' . $e->getMessage());
+        }
+
+        // Feed-Post erstellen
+        try {
+            $user = $this->db->queryOne("SELECT name FROM users WHERE id = ?", [$userId]);
+            $name = $user ? (string)$user->name : 'Ein Member';
+            $badgeTitle = (string)($r->title ?? 'Abzeichen');
+            $content = "\ud83c\udf89 " . $name . " hat das Abzeichen \ud83d\udc51 " . $badgeTitle . " freigeschaltet! Gl\u{00fc}ckwunsch! \ud83c\udf1f";
+            $meta = json_encode(['type' => 'achievement', 'badge_reward_id' => (int)$r->id, 'badge_title' => $badgeTitle]);
+            $this->db->insert(
+                "INSERT INTO posts (webapp_id, user_id, content, metadata, moderation_status, is_ai_generated)
+                 VALUES (?, ?, ?, ?, 'approved', 0)",
+                [$webappId, $userId, $content, $meta]
+            );
+        } catch (\Throwable $e) {
+            error_log('[grantBadge feed_post] ' . $e->getMessage());
         }
 
         return ['type' => 'badge', 'perk_id' => $perkId, 'message' => 'Abzeichen freigeschaltet!'];
