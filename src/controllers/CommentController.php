@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — Comment Controller v2.3
+ * glulando.de — Comment Controller v2.4
+ * v2.4 (2026-05-10): queueAutoReply uebergibt Admin-Namen der Webapp an
+ *      ReplyTriggerHelper. @<AdminName> in einem Kommentar triggert jetzt
+ *      auch im 'smart'/'questions'-Mode eine KI-Antwort.
+ *      Neue private Methode getAdminNames().
  * v2.3 (2026-05-10): create() sucht Post ohne webapp_id-Constraint, nutzt
  *      post->webapp_id direkt fuer alle Folge-Operationen.
  *      → Loest Cross-Tenant-Kommentar-Bug (Admin in fremder Community).
@@ -150,6 +154,32 @@ class CommentController
         return false;
     }
 
+    /**
+     * v2.4: Liefert Admin/SuperAdmin-Namen (full + first_name) der Webapp.
+     * Ergebnis fliesst in ReplyTriggerHelper -> @<AdminName> triggert KI-Reply
+     * auch im 'smart'/'questions'-Mode.
+     */
+    private function getAdminNames(int $webappId): array
+    {
+        try {
+            $rows = $this->db->query(
+                "SELECT u.name, u.first_name FROM users u
+                 JOIN webapps w ON w.tenant_id = u.tenant_id
+                 WHERE w.id = ? AND u.role IN ('admin','superadmin')",
+                [$webappId]
+            );
+            $names = [];
+            foreach ($rows as $r) {
+                if (!empty($r->name)) $names[] = $r->name;
+                if (!empty($r->first_name)) $names[] = $r->first_name;
+            }
+            return array_values(array_unique($names));
+        } catch (\Throwable $e) {
+            error_log("CommentController getAdminNames: " . $e->getMessage());
+            return [];
+        }
+    }
+
     private function queueAutoReply(int $webappId, int $postId, int $commentId, int $userId, string $content, ?int $spaceId): bool
     {
         try {
@@ -171,7 +201,9 @@ class CommentController
                 $maxPerDay = (int)($cfg->max_comments_per_day ?? 10);
             }
 
-            $reason = ReplyTriggerHelper::getReason($mode, $content);
+            // v2.4: Admin-Namen mitgeben -> @<AdminName> triggert auch im smart-Mode
+            $adminNames = $this->getAdminNames($webappId);
+            $reason = ReplyTriggerHelper::getReason($mode, $content, $adminNames);
             if (!$reason) return false;
 
             $todayCount = $this->db->queryOne("SELECT COUNT(*) as cnt FROM comment_auto_reply_queue WHERE webapp_id = ? AND DATE(created_at) = CURDATE() AND status IN ('done','pending','processing')", [$webappId]);
