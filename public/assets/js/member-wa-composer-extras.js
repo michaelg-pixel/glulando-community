@@ -1,12 +1,12 @@
 /**
- * member-wa-composer-extras.js v2.2
- * v2.2: WFC-Composer Support (#wfc-ta + #wfc-send) – das ist der ECHTE
- *       Composer im /dashboard mit ausgewählter Community.
- *       Unterstützt: wfc-ta, wa-input, wa-post-ta, cf-post-ta
+ * member-wa-composer-extras.js v2.3
+ * v2.3: Buttons LINKS neben "Bild" platzieren (nicht mehr rechts).
+ *       Lokaler "Video"-Upload-Button wird entfernt – ersetzt durch Video-Link.
+ *       Reihenfolge: Bild | 📹 Video-Link | 🕐 Geplant | KI
  */
 (function(){
 'use strict';
-console.log('[wce] v2.2 loading...');
+console.log('[wce] v2.3 loading...');
 
 var _embedUrl = null;
 
@@ -45,7 +45,6 @@ function showVideoDialog(){
         '<button id="wce-vsubmit" style="margin-top:14px;width:100%;padding:12px;background:#00a884;color:#fff;border:none;border-radius:10px;font-size:15px;font-weight:600;cursor:pointer">Übernehmen</button>'+
         '</div>';
     document.body.appendChild(ov);
-
     var inp = ov.querySelector('#wce-vurl');
     var prev = ov.querySelector('#wce-vprev');
     var iframe = ov.querySelector('#wce-viframe');
@@ -67,13 +66,17 @@ function showVideoDialog(){
         if(!embed){ Toast.error('Ungültige URL'); return; }
         _embedUrl = embed;
         ov.remove();
-        document.querySelectorAll('.wce-vlink-btn').forEach(function(b){
-            b.style.background = 'rgba(0,168,132,.2)';
-            b.style.opacity = '1';
-        });
+        markVlinkActive(true);
         Toast.success('Video bereit – jetzt "Posten" drücken');
     };
     setTimeout(function(){ inp.focus(); }, 50);
+}
+
+function markVlinkActive(active){
+    document.querySelectorAll('.wce-vlink-btn').forEach(function(b){
+        if(active){ b.style.background='#d1fae5'; b.style.color='#065f46'; b.dataset.wceActive='1'; }
+        else{ b.style.background='#f3f4f6'; b.style.color='#374151'; delete b.dataset.wceActive; }
+    });
 }
 
 /* ─── Schedule Dialog ─── */
@@ -111,7 +114,6 @@ function showScheduleDialog(content, taEl){
         '<button id="wce-ssubmit" style="margin-top:14px;width:100%;padding:12px;background:#00a884;color:#fff;border:none;border-radius:10px;font-size:15px;font-weight:600;cursor:pointer">📅 Planen</button>'+
         '</div>';
     document.body.appendChild(ov);
-
     var dti = ov.querySelector('#wce-sdt');
     var summ = ov.querySelector('#wce-ssumm');
     function upd(){
@@ -120,7 +122,6 @@ function showScheduleDialog(content, taEl){
         summ.textContent = 'Erscheint am '+d.toLocaleDateString('de-DE',{weekday:'long',day:'2-digit',month:'long'})+' um '+d.toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'})+' Uhr';
     }
     dti.addEventListener('input', upd); upd();
-
     ov.querySelectorAll('.wce-sq').forEach(function(b){
         b.onclick = function(){
             dti.value = b.dataset.v; upd();
@@ -130,7 +131,6 @@ function showScheduleDialog(content, taEl){
     });
     ov.querySelector('#wce-sclose').onclick = function(){ ov.remove(); };
     ov.addEventListener('click', function(e){ if(e.target===ov) ov.remove(); });
-
     ov.querySelector('#wce-ssubmit').onclick = async function(){
         var val = dti.value;
         if(!val){ Toast.error('Bitte Datum wählen'); return; }
@@ -138,16 +138,13 @@ function showScheduleDialog(content, taEl){
         sub.disabled=true; sub.textContent='⏳ Wird geplant...';
         try{
             var body = { content: content, scheduled_at: new Date(val).toISOString() };
-            if(_embedUrl){
-                body.media_url = _embedUrl;
-                body.media_type = 'bunny_video';
-            }
+            if(_embedUrl){ body.media_url = _embedUrl; body.media_type = 'bunny_video'; }
             var res = await API.post('/posts', body);
             if(res){
                 ov.remove();
                 if(taEl){ taEl.value=''; taEl.dispatchEvent(new Event('input')); }
                 _embedUrl = null;
-                document.querySelectorAll('.wce-vlink-btn').forEach(function(b){ b.style.background=''; b.style.opacity='.7'; });
+                markVlinkActive(false);
                 Toast.success('📅 Geplant für '+new Date(val).toLocaleString('de-DE',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}));
             } else {
                 Toast.error('Fehler beim Planen');
@@ -176,10 +173,7 @@ function showScheduleDialog(content, taEl){
         if(isPost && _embedUrl){
             Promise.resolve(p).finally(function(){
                 _embedUrl = null;
-                document.querySelectorAll('.wce-vlink-btn').forEach(function(b){
-                    b.style.background = '';
-                    b.style.opacity = '.7';
-                });
+                markVlinkActive(false);
             });
         }
         return p;
@@ -189,17 +183,30 @@ function showScheduleDialog(content, taEl){
 
 /* ─── Inject Buttons ─── */
 
-function makeBtn(emoji, title, cls, handler){
+// Styled-Btn im Stil der existierenden "Bild"/"KI" Buttons
+function makeStyledBtn(emoji, label, title, cls, handler){
     var b = document.createElement('button');
     b.type = 'button';
-    b.className = cls;
+    b.className = 'wce-btn ' + (cls||'');
     b.title = title;
-    b.textContent = emoji;
-    b.style.cssText = 'background:none;border:1px solid transparent;cursor:pointer;font-size:18px;opacity:.7;padding:4px 8px;line-height:1;flex-shrink:0;border-radius:8px;transition:all .15s';
-    b.onmouseenter = function(){ b.style.opacity='1'; b.style.background='rgba(0,168,132,.08)'; };
-    b.onmouseleave = function(){ if(!b.classList.contains('wce-active')) b.style.background=''; b.style.opacity='.7'; };
+    b.style.cssText = 'background:#f3f4f6;border:none;border-radius:8px;padding:6px 12px;cursor:pointer;font-size:13px;display:inline-flex;align-items:center;gap:6px;color:#374151;font-family:inherit;font-weight:500;line-height:1;height:32px;white-space:nowrap';
+    b.innerHTML = '<span style="font-size:15px;line-height:1">'+emoji+'</span><span>'+label+'</span>';
+    b.onmouseenter = function(){ if(!b.dataset.wceActive) b.style.background='#e5e7eb'; };
+    b.onmouseleave = function(){ if(!b.dataset.wceActive) b.style.background='#f3f4f6'; };
     b.onclick = function(e){ e.preventDefault(); e.stopPropagation(); handler(); };
     return b;
+}
+
+// Findet sichtbaren Button anhand seines Texts
+function findVisibleButtonByText(text){
+    var btns = document.querySelectorAll('button');
+    for(var i=0; i<btns.length; i++){
+        var b = btns[i];
+        if(!b.offsetParent) continue;
+        var t = (b.textContent||'').replace(/[^\wäöüÄÖÜß]/g,'').trim();
+        if(t === text) return b;
+    }
+    return null;
 }
 
 function tryInject(taId, sendId){
@@ -207,25 +214,50 @@ function tryInject(taId, sendId){
     var send = document.getElementById(sendId);
     if(!ta || !send) return false;
     if(send.dataset.wceMarked === '1') return false;
-    send.dataset.wceMarked = '1';
 
-    var v = makeBtn('📹', 'Video-Link einfügen', 'wce-vlink-btn wce-btn', showVideoDialog);
-    var l = makeBtn('🕐', 'Geplant posten', 'wce-later-btn wce-btn', function(){
+    // Buttons LINKS neben "Bild" platzieren, lokalen "Video" entfernen
+    var bildBtn = findVisibleButtonByText('Bild');
+    var videoBtn = findVisibleButtonByText('Video');
+
+    if(bildBtn && bildBtn.parentNode){
+        send.dataset.wceMarked = '1';
+
+        // Lokalen Video-Upload-Button entfernen (wird durch Video-Link ersetzt)
+        if(videoBtn && videoBtn.parentNode === bildBtn.parentNode){
+            videoBtn.remove();
+        }
+
+        var v = makeStyledBtn('📹', 'Video-Link', 'Video als Link einfügen (YouTube, Vimeo, ...)', 'wce-vlink-btn', showVideoDialog);
+        var l = makeStyledBtn('🕐', 'Geplant', 'Beitrag für später planen', 'wce-later-btn', function(){
+            var c = (ta.value||'').trim();
+            if(!c){ Toast.error('Bitte zuerst Text eingeben'); return; }
+            showScheduleDialog(c, ta);
+        });
+
+        // Einfügen direkt nach "Bild" → Reihenfolge: Bild | 📹 | 🕐 | KI
+        bildBtn.parentNode.insertBefore(v, bildBtn.nextSibling);
+        bildBtn.parentNode.insertBefore(l, v.nextSibling);
+        console.log('[wce] Buttons injected next to Bild (left side)');
+        return true;
+    }
+
+    // Fallback: rechts neben Send-Button
+    send.dataset.wceMarked = '1';
+    var vF = makeStyledBtn('📹', 'Video', 'Video-Link einfügen', 'wce-vlink-btn', showVideoDialog);
+    var lF = makeStyledBtn('🕐', '', 'Geplant posten', 'wce-later-btn', function(){
         var c = (ta.value||'').trim();
         if(!c){ Toast.error('Bitte zuerst Text eingeben'); return; }
         showScheduleDialog(c, ta);
     });
-
     var parent = send.parentElement;
     if(!parent) return false;
-    parent.insertBefore(l, send);
-    parent.insertBefore(v, l);
-    console.log('[wce] Buttons injected at', taId, '/', sendId);
+    parent.insertBefore(lF, send);
+    parent.insertBefore(vF, lF);
+    console.log('[wce] Buttons injected (fallback right)');
     return true;
 }
 
 function injectAll(){
-    // Reihenfolge: WFC zuerst (das ist der aktuelle echte Composer)
     tryInject('wfc-ta', 'wfc-send');
     tryInject('wa-input', 'wa-send-btn');
     tryInject('wa-post-ta', 'wa-send');
@@ -302,15 +334,15 @@ setInterval(function(){
     }
 }, 500);
 
-console.log('[wce] v2.2 ready (wfc-ta + wa-input + wa-post-ta + cf-post-ta)');
+console.log('[wce] v2.3 ready');
 
 window.wceDebug = function(){
     return {
-        version: '2.2',
+        version: '2.3',
         wfcTa: !!document.getElementById('wfc-ta'),
         wfcSend: !!document.getElementById('wfc-send'),
-        waInput: !!document.getElementById('wa-input'),
-        waSendBtn: !!document.getElementById('wa-send-btn'),
+        bildBtn: !!findVisibleButtonByText('Bild'),
+        videoBtn: !!findVisibleButtonByText('Video'),
         injectedBtns: document.querySelectorAll('.wce-btn').length,
         apiHooked: typeof API !== 'undefined' && !!API._wceHooked,
         embedUrl: _embedUrl
