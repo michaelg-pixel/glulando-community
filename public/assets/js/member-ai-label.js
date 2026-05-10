@@ -1,5 +1,8 @@
 /**
- * glulando — AI Transparency Labels v1.4
+ * glulando — AI Transparency Labels v1.5
+ * v1.5:   BUGFIX — data-ai-generated="1" Attribut direkt am Card-Element pruefen.
+ *         Vorher: Badge nur via _aiPostIds (5-min-Cache) → neue Posts hatten
+ *         bis zu 5 Min kein Badge. Jetzt: sofortige Erkennung per HTML-Attribut.
  * v1.4:   BUGFIX Auth — window.API.get() statt fetch (sonst 401 → keine aiPostIds → keine Badges)
  *         Posts mit is_ai_generated=1 unter Admin-UID bekamen kein Badge.
  * v1.3.1: FIX — Comment-Lookup nutzt jetzt data-cid (Standard im Feed) UND data-comment-id (Fallback)
@@ -55,14 +58,13 @@
         if (!force && now - _lastFetch < REFRESH_MS && _lastFetch > 0) return;
         _lastFetch = now;
         try {
-            // BUGFIX v1.4: window.API.get() liefert Bearer-Token-Auth automatisch
             if (!window.API || typeof window.API.get !== 'function') return;
             const d = await window.API.get('/community/ai-labels');
             if (!d) return;
             const data = d.data || d;
             if (data?.aiPostIds) _aiPostIds = new Set(data.aiPostIds);
             if (data?.aiCommentIds) _aiCommentIds = new Set(data.aiCommentIds);
-        } catch (e) { /* silent — fallback auf UID-Threshold */ }
+        } catch (e) { /* silent */ }
     }
 
     // === Posts labeln ===
@@ -71,7 +73,10 @@
             if (el.hasAttribute(ATTR)) return;
             const aid = parseInt(el.dataset.authorId, 10);
             const pid = parseInt(el.dataset.postId || '0', 10);
-            const isAi = (aid && aid >= FAKE_THRESHOLD) || (pid && _aiPostIds.has(pid));
+            // v1.5: data-ai-generated="1" direkt am Element (kein API-Cache noetig)
+            const isAi = el.dataset.aiGenerated === '1'
+                || (aid && aid >= FAKE_THRESHOLD)
+                || (pid && _aiPostIds.has(pid));
             if (!isAi) return;
             el.setAttribute(ATTR, '1');
 
@@ -88,7 +93,9 @@
             if (el.hasAttribute(ATTR)) return;
             const aid = parseInt(el.dataset.authorId, 10);
             const cid = parseInt(el.dataset.cid || el.dataset.commentId || '0', 10);
-            const isAi = (aid && aid >= FAKE_THRESHOLD) || (cid && _aiCommentIds.has(cid));
+            const isAi = el.dataset.aiGenerated === '1'
+                || (aid && aid >= FAKE_THRESHOLD)
+                || (cid && _aiCommentIds.has(cid));
             if (!isAi) return;
             el.setAttribute(ATTR, '1');
 
