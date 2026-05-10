@@ -1,16 +1,9 @@
 /**
- * member-perks-active.js v1.1
- * v1.1: Selector-Fix — Super-Like-Button findet jetzt auch die WA-Feed Reaktions-Bar
- *       (.wa-reactions). Vorher wurde der Button nicht angezeigt da der Slot fehlte.
+ * member-perks-active.js v1.2
+ * v1.2: Selector erweitert um Card-Feed (.cf-card-actions) — Super-Like-Button
+ *       erscheint jetzt auch im aktuellen Card-Layout. Variante-Styling pro Slot.
+ * v1.1: Selector-Fix WA-Feed (.wa-reactions) + Voucher-Fallback aus /perks
  * v1.0: Sichtbar machen aktiver Boost-Perks + Super-Like-Aktion.
- *
- * 1. MULTIPLIER-Status: zeigt einen kleinen Status-Pill oben am Feed wenn aktiv
- * 2. REFERRAL-BOOST-Status: analog
- * 3. SUPER-LIKE-Button: erscheint im Reaktions-Bereich bei Voucher
- *
- * Datenquellen:
- *  - /gamification/perks (eigene aktive Perks)
- *  - /me/super-like-status (separater schneller Endpoint)
  */
 (function(){
 'use strict';
@@ -31,27 +24,29 @@ function injectCSS(){
     var s = document.createElement('style');
     s.id = 'm-pa-css';
     s.textContent = [
-        '.m-pa-bar{display:flex;flex-wrap:wrap;gap:6px;padding:8px 12px;align-items:center;',
-        'background:transparent}',
+        '.m-pa-bar{display:flex;flex-wrap:wrap;gap:6px;padding:8px 12px;align-items:center;background:transparent}',
         '.m-pa-pill{display:inline-flex;align-items:center;gap:6px;padding:5px 11px;border-radius:14px;',
-        'font-size:12px;font-weight:700;color:#fff;line-height:1.2;',
-        'box-shadow:0 2px 6px rgba(0,0,0,.12)}',
+        'font-size:12px;font-weight:700;color:#fff;line-height:1.2;box-shadow:0 2px 6px rgba(0,0,0,.12)}',
         '.m-pa-pill-mult{background:linear-gradient(135deg,#7C3AED,#EC4899)}',
         '.m-pa-pill-ref{background:linear-gradient(135deg,#10B981,#06B6D4)}',
         '.m-pa-pill .m-pa-ico{font-size:13px}',
         '.m-pa-pill .m-pa-time{opacity:.85;font-weight:500;font-size:11px}',
-        '.m-pa-super{display:inline-flex;align-items:center;gap:4px;padding:4px 9px;',
+        // Card-Feed Variante: passt sich der .cf-card-actions Reihe an
+        '.cf-card-actions .m-pa-super{flex:1;display:flex;align-items:center;justify-content:center;gap:5px;',
+        'padding:10px 0;background:linear-gradient(135deg,#FFD700,#FF6B35);color:#fff;border:none;',
+        'cursor:pointer;font-size:13px;font-weight:700;font-family:inherit;line-height:1;',
+        'border-top:1px solid var(--border);transition:opacity .15s}',
+        '.cf-card-actions .m-pa-super:hover{opacity:.9}',
+        '.cf-card-actions .m-pa-super:active{transform:scale(.98)}',
+        // WA-Feed Variante (klein, schwebend)
+        '.wa-reactions .m-pa-super,.wa-msg-actions .m-pa-super,.post-actions .m-pa-super{',
+        'display:inline-flex;align-items:center;gap:4px;padding:4px 9px;',
         'background:linear-gradient(135deg,#FFD700,#FF6B35);color:#fff;border:none;',
         'border-radius:14px;font-size:11px;font-weight:700;cursor:pointer;line-height:1;',
-        'box-shadow:0 2px 6px rgba(255,107,53,.4);font-family:inherit;',
-        'transition:transform .15s ease}',
-        '.m-pa-super:hover{transform:translateY(-1px)}',
-        '.m-pa-super:active{transform:scale(.94)}',
-        '.m-pa-super .m-pa-ico{font-size:13px;animation:m-pa-twinkle 2s ease-in-out infinite}',
+        'box-shadow:0 2px 6px rgba(255,107,53,.4);font-family:inherit;transition:transform .15s ease}',
+        '.wa-reactions .m-pa-super:hover{transform:translateY(-1px)}',
+        '.m-pa-super .m-pa-ico{animation:m-pa-twinkle 2s ease-in-out infinite}',
         '@keyframes m-pa-twinkle{0%,100%{transform:rotate(0)}25%{transform:rotate(15deg)}75%{transform:rotate(-15deg)}}',
-        '.m-pa-super-mark{display:inline-flex;align-items:center;gap:3px;color:#FF6B35;',
-        'font-weight:700;font-size:13px;animation:m-pa-pulse 1.5s ease-in-out infinite}',
-        '@keyframes m-pa-pulse{0%,100%{opacity:1}50%{opacity:.65}}',
     ].join('');
     document.head.appendChild(s);
 }
@@ -79,7 +74,6 @@ async function refreshPerks(force){
                 activePerks.referral_boost = { expires_at: p.expires_at };
             }
         });
-        // Super-Like Voucher direkt aus Perks zaehlen (Fallback wenn Endpoint fehlt)
         var sl = perks.filter(function(p){ return p.perk_type === 'super_like_voucher'; }).length;
         if(sl > 0) superLikeCount = sl;
         renderStatus();
@@ -98,27 +92,20 @@ function renderStatus(){
     var items = [];
     if(activePerks.multiplier){
         var d = daysLeft(activePerks.multiplier.expires_at);
-        items.push({
-            cls: 'm-pa-pill-mult',
-            ico: '\u{1F680}',
-            txt: '2x Punkte aktiv',
-            time: d ? ('noch ' + d + ' Tag' + (d===1?'':'e')) : '',
-        });
+        items.push({ cls:'m-pa-pill-mult', ico:'\u{1F680}', txt:'2x Punkte aktiv',
+            time: d ? ('noch '+d+' Tag'+(d===1?'':'e')) : '' });
     }
     if(activePerks.referral_boost){
         var dr = daysLeft(activePerks.referral_boost.expires_at);
-        items.push({
-            cls: 'm-pa-pill-ref',
-            ico: '\u{1F465}',
-            txt: '2x Referral-Punkte',
-            time: dr ? ('noch ' + dr + ' Tag' + (dr===1?'':'e')) : '',
-        });
+        items.push({ cls:'m-pa-pill-ref', ico:'\u{1F465}', txt:'2x Referral-Punkte',
+            time: dr ? ('noch '+dr+' Tag'+(dr===1?'':'e')) : '' });
     }
     if(!items.length) return;
 
     var slot = document.getElementById('wa-ct') ||
                document.querySelector('.wa-feed-top') ||
-               document.querySelector('[data-feed-top]');
+               document.querySelector('[data-feed-top]') ||
+               document.querySelector('.cf-body');
     if(!slot) return;
     statusBar = document.createElement('div');
     statusBar.className = 'm-pa-bar';
@@ -133,17 +120,17 @@ function renderStatus(){
     slot.insertBefore(statusBar, slot.firstChild);
 }
 
-// Super-Like Button im Post-Footer einfuegen
 function injectSuperLikeButtons(){
     if(superLikeCount <= 0) return;
-    // Selektor erweitert: WA-Feed nutzt .wa-bubble-wrap[data-post-id] + .wa-reactions
     var posts = document.querySelectorAll('[data-post-id]:not([data-super-checked])');
     posts.forEach(function(p){
         p.setAttribute('data-super-checked','1');
-        var slot = p.querySelector('[data-post-actions]') ||
+        // Reihenfolge: Card-Feed → WA-Feed → generisch
+        var slot = p.querySelector('.cf-card-actions') ||
+                   p.querySelector('.wa-reactions') ||
+                   p.querySelector('[data-post-actions]') ||
                    p.querySelector('.post-actions') ||
-                   p.querySelector('.wa-msg-actions') ||
-                   p.querySelector('.wa-reactions');
+                   p.querySelector('.wa-msg-actions');
         if(!slot) return;
         if(slot.querySelector('.m-pa-super')) return;
         var btn = document.createElement('button');
