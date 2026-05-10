@@ -75,13 +75,14 @@ class CoachDmController
         // Priority-Marker als Prefix in der Nachricht (sichtbar fuer Coach)
         $prefixedMessage = "\u{2B50} [Priority-DM aus Punkte-Einloesung]\n\n" . $message;
 
+        // Spalte heisst sender_id (nicht user_id)
         $messageId = $this->db->insert(
-            "INSERT INTO chat_room_messages (room_id, user_id, content, message_type, created_at)
+            "INSERT INTO chat_room_messages (room_id, sender_id, content, message_type, created_at)
              VALUES (?, ?, ?, 'text', NOW())",
             [$roomId, $user->sub, $prefixedMessage]
         );
 
-        // Voucher konsumieren — Meta sicher PHP-seitig mergen
+        // Voucher konsumieren
         $meta = is_string($voucher->meta) ? (json_decode($voucher->meta, true) ?: []) : ($voucher->meta ?: []);
         $meta['room_id'] = $roomId;
         $meta['message_id'] = $messageId;
@@ -90,7 +91,7 @@ class CoachDmController
             [json_encode($meta, JSON_UNESCAPED_UNICODE), $voucher->id]
         );
 
-        // Notification fuer Coach (nutzt nur vorhandene Spalten)
+        // Notification fuer Coach
         try {
             $this->db->insert(
                 "INSERT INTO notifications (webapp_id, user_id, type, title, message, link, is_read, created_at)
