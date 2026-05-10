@@ -1,11 +1,14 @@
 /**
- * member-super-reaction-display.js v1.0
+ * member-super-reaction-display.js v1.1
  * Visualisiert Super-Reaktionen auf Posts:
- *  - Goldener funkelnder Marker oben rechts auf der Post-Card
+ *  - Goldener funkelnder Marker oben rechts INNERHALB der Post-Card (nicht mehr abgeschnitten)
  *  - Kleine Zeile unter dem Post-Body: "Super-reagiert von X, Y"
  *
  * Fetcht Daten batched via GET /posts/super-reactions?ids=1,2,3
  * Hooked in alle gaengigen Card-Layouts (.wfc-card / .cf-card / .feed-post / .wa-bubble-wrap).
+ *
+ * v1.1 (Mai 2026): Badge-Position korrigiert (vorher top:-8px → durch overflow:hidden
+ *                  abgeschnitten). Jetzt top:8px, leicht groesser, bessere Lesbarkeit.
  */
 (function(){
 'use strict';
@@ -21,16 +24,19 @@ function injectCSS(){
     s.id = 'm-sr-css';
     s.textContent = [
         '[data-post-id]{position:relative}',
-        '.m-sr-mark{position:absolute;top:-8px;right:10px;z-index:5;',
+        '.m-sr-mark{position:absolute;top:8px;right:8px;z-index:5;',
         'background:linear-gradient(135deg,#FFD700,#FF6B35);color:#fff;',
-        'padding:3px 9px;border-radius:12px;font-size:11px;font-weight:800;',
-        'box-shadow:0 3px 10px rgba(255,107,53,.45);',
+        'padding:4px 10px;border-radius:14px;font-size:12px;font-weight:800;',
+        'box-shadow:0 2px 8px rgba(255,107,53,.35);',
         'display:inline-flex;align-items:center;gap:4px;line-height:1;',
+        'letter-spacing:.2px;',
         'animation:m-sr-glow 2.4s ease-in-out infinite}',
-        '.m-sr-mark .m-sr-spark{animation:m-sr-spin 3s linear infinite;display:inline-block}',
-        '@keyframes m-sr-glow{0%,100%{box-shadow:0 3px 10px rgba(255,107,53,.45)}',
-        '50%{box-shadow:0 3px 18px rgba(255,215,0,.7)}}',
+        '.m-sr-mark .m-sr-spark{animation:m-sr-spin 3s linear infinite;display:inline-block;font-size:13px}',
+        '@keyframes m-sr-glow{0%,100%{box-shadow:0 2px 8px rgba(255,107,53,.35)}',
+        '50%{box-shadow:0 3px 14px rgba(255,215,0,.6)}}',
         '@keyframes m-sr-spin{0%,100%{transform:rotate(0)}25%{transform:rotate(20deg)}75%{transform:rotate(-20deg)}}',
+        // Mobile: kompakter, aber lesbar
+        '@media (max-width:480px){.m-sr-mark{top:6px;right:6px;padding:3px 8px;font-size:11px;border-radius:12px}.m-sr-mark .m-sr-spark{font-size:12px}}',
         '.m-sr-line{margin:6px 12px 0;padding:6px 10px;',
         'background:linear-gradient(135deg,rgba(255,215,0,.12),rgba(255,107,53,.1));',
         'border-radius:8px;font-size:11.5px;color:#92400e;font-weight:600;',
