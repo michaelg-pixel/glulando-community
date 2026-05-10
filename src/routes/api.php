@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando.de — Route Loader v10.5 (Lite)
+ * glulando.de — Route Loader v10.6 (Lite)
+ * v10.6: routes-post-boost + routes-super-like VOR routes-member.php
+ *        → verhindert dass /posts/{id} Wildcard die statischen Routen matched
  * v10.5: + routes-rewards-batch4.php (AI-Premium + PDF-Unlock)
  * v10.4: + routes-super-like.php (Super-Reaktion via Voucher)
  * v10.3: + routes-coach-dm.php (Priority-DM via Voucher an Tenant-Admin)
@@ -27,16 +29,18 @@ return function (\Glulando\Core\Router $router) {
     (require $dir . '/routes-marketing.php')($router);
     (require $dir . '/routes-partner-ref.php')($router);
     (require $dir . '/routes-unsubscribe.php')($router);
-    (require $dir . '/routes-space-thanks.php')($router); // v10.1
+    (require $dir . '/routes-space-thanks.php')($router);
 
-    // === MEMBER ===
+    // === STATISCHE POST-ROUTEN (müssen VOR routes-member.php, da /posts/{id} sonst matched) ===
+    (require $dir . '/routes-post-boost.php')($router);     // GET /posts/boosted
+    (require $dir . '/routes-super-like.php')($router);     // GET /posts/super-reactions
+    (require $dir . '/routes-coach-dm.php')($router);
+
+    // === MEMBER (enthält /posts/{id} Wildcard) ===
     (require $dir . '/routes-member.php')($router);
     (require $dir . '/routes-member-upload.php')($router);
     (require $dir . '/routes-member-actions.php')($router);
-    (require $dir . '/routes-post-boost.php')($router);     // v10.2
-    (require $dir . '/routes-coach-dm.php')($router);       // v10.3
-    (require $dir . '/routes-super-like.php')($router);     // v10.4
-    (require $dir . '/routes-rewards-batch4.php')($router); // v10.5
+    (require $dir . '/routes-rewards-batch4.php')($router);
 
     // === COMMUNITY ===
     (require $dir . '/routes-community-intel-member.php')($router);
@@ -47,7 +51,7 @@ return function (\Glulando\Core\Router $router) {
     (require $dir . '/routes-group-invitations.php')($router);
     (require $dir . '/routes-cross-community.php')($router);
 
-    // === COURSES (Lite-Stub, leere Listen) ===
+    // === COURSES (Lite-Stub) ===
     (require $dir . '/routes-courses-stub.php')($router);
 
     // === PUSH / NOTIFICATIONS ===
@@ -71,20 +75,9 @@ return function (\Glulando\Core\Router $router) {
     (require $dir . '/routes-admin-own-offers.php')($router);
     (require $dir . '/routes-admin-audit-pdf.php')($router);
     (require $dir . '/routes-admin-platform-support.php')($router);
-    (require $dir . '/routes-admin-compliance.php')($router); // v10.0
+    (require $dir . '/routes-admin-compliance.php')($router);
     (require $dir . '/routes-superadmin.php')($router);
 
     // === UPLOADS ===
     (require $dir . '/routes-avatar.php')($router);
-
-    // === LITE-ENTFERNT (siehe GLULANDO_LITE_PLAN.md):
-    // routes-bubble.php / routes-bubble-enhanced.php / routes-bubble-intelligence.php
-    // routes-launches-public.php / routes-launch-counter.php
-    // routes-agent-executor.php / routes-ki-editor.php / routes-smart-ai.php
-    // routes-business-builder.php / routes-tool-data.php / routes-tools.php
-    // routes-gc-autopilot.php / routes-gc-meeting.php
-    // routes-content-insights.php / routes-learning-paths.php / routes-proactive.php
-    // routes-tasks.php / routes-community-challenges.php
-    // routes-admin-pptx-course.php / routes-course-tools.php / routes-course-rag-sync.php
-    // routes-member-credits-ext.php (kein Credits)
 };
