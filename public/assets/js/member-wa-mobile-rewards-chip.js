@@ -1,12 +1,12 @@
 /**
- * member-wa-mobile-rewards-chip.js v1.0
- * Kompakter Punkte-Chip oben rechts auf Mobile.
- * - Klick oeffnet Rewards-Seite (triggert bestehenden Trophy-Button)
+ * member-wa-mobile-rewards-chip.js v2.0
+ * v2.0: Eigenständiges Mobile-Bottom-Sheet (kein Trophy-Hijack mehr).
+ *       Position so verschoben dass Widget-Button frei bleibt.
+ * v1.0: Kompakter Punkte-Chip oben rechts auf Mobile
+ *
+ * - Klick oeffnet Rewards-Bottom-Sheet (eigenes Modal, nutzt /gamification/rewards API)
  * - Desktop: versteckt (dort existiert Trophy in wa-rail-top)
  * - Polling alle 60s fuer aktuellen Punktestand
- * - Versteckt sich wenn Member bereits in Rewards-Ansicht ist
- *
- * Loest Mobile-UX-Luecke: vorher waren Rewards auf Mobile nicht findbar.
  */
 (function(){
 'use strict';
@@ -21,24 +21,91 @@ function isMember(){
     return typeof State!=='undefined' && State.user && State.user.role==='member';
 }
 
+function escHtml(s){
+    return String(s||'').replace(/[&<>"']/g, function(c){
+        return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];
+    });
+}
+
 function injectCSS(){
     if(document.getElementById('m-rew-chip-css')) return;
     var s = document.createElement('style');
     s.id = 'm-rew-chip-css';
     s.textContent = [
-        '#m-rew-chip{position:fixed;top:10px;right:12px;z-index:998;',
+        // Chip — verschoben nach links neben Widget-Button (Widget-Button ist normalerweise rechts oben)
+        '#m-rew-chip{position:fixed;top:8px;right:56px;z-index:998;',
         'background:linear-gradient(135deg,#00a884,#22d3ee);color:#fff;',
-        'padding:6px 12px;border-radius:18px;font-size:13px;font-weight:700;',
-        'display:none;align-items:center;gap:5px;cursor:pointer;',
+        'padding:5px 10px;border-radius:14px;font-size:12px;font-weight:700;',
+        'display:none;align-items:center;gap:4px;cursor:pointer;',
         'box-shadow:0 3px 10px rgba(0,168,132,.35);user-select:none;',
         'transition:transform .15s ease,opacity .2s ease;border:none;',
-        'font-family:inherit;line-height:1}',
+        'font-family:inherit;line-height:1.2;-webkit-tap-highlight-color:transparent}',
         '#m-rew-chip:active{transform:scale(.94)}',
         '#m-rew-chip.m-rew-pulse{animation:m-rew-pulse .5s ease}',
         '@keyframes m-rew-pulse{0%{transform:scale(1)}50%{transform:scale(1.15)}100%{transform:scale(1)}}',
-        '#m-rew-chip .m-rew-ico{font-size:14px;line-height:1}',
+        '#m-rew-chip .m-rew-ico{font-size:13px;line-height:1}',
         '@media(max-width:768px){#m-rew-chip{display:flex}}',
         '#m-rew-chip.m-rew-hidden{opacity:0;pointer-events:none}',
+        // iOS Safe-Area
+        '@supports(top:env(safe-area-inset-top)){#m-rew-chip{top:calc(8px + env(safe-area-inset-top))}}',
+
+        // ─── Eigenständiges Bottom-Sheet ───
+        '.m-rew-sheet{position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:9999;',
+        'display:flex;align-items:flex-end;justify-content:center}',
+        '.m-rew-sheet-inner{background:#fff;border-radius:20px 20px 0 0;width:100%;max-width:540px;',
+        'max-height:90vh;overflow-y:auto;animation:m-rew-slide .3s ease-out;',
+        'padding-bottom:env(safe-area-inset-bottom)}',
+        '@keyframes m-rew-slide{from{transform:translateY(100%)}to{transform:translateY(0)}}',
+        '.m-rew-sheet-head{padding:18px 20px 14px;display:flex;align-items:center;justify-content:space-between;',
+        'border-bottom:1px solid #eee;position:sticky;top:0;background:#fff;z-index:1}',
+        '.m-rew-sheet-head h2{margin:0;font-size:18px;font-weight:700;display:flex;align-items:center;gap:8px}',
+        '.m-rew-sheet-head .m-rew-bal-big{margin-left:8px;background:linear-gradient(135deg,#FFD700,#FFA500);',
+        'color:#5a3a00;padding:3px 10px;border-radius:11px;font-size:13px;font-weight:700}',
+        '.m-rew-sheet-x{background:none;border:none;font-size:24px;cursor:pointer;color:#667781;',
+        'line-height:1;padding:0;width:32px;height:32px}',
+        '.m-rew-sheet-body{padding:8px 0 20px}',
+        // Earn-Banner im Sheet
+        '.m-rew-earn{margin:12px 16px;padding:12px 14px;border-radius:12px;',
+        'background:linear-gradient(135deg,#10B981,#06B6D4);color:#fff;cursor:pointer;',
+        'display:flex;align-items:center;gap:10px;box-shadow:0 2px 6px rgba(16,185,129,.3);',
+        'user-select:none}',
+        '.m-rew-earn-ico{font-size:22px}',
+        '.m-rew-earn-txt{flex:1;font-size:14px;font-weight:600;line-height:1.3}',
+        '.m-rew-earn-txt small{display:block;font-weight:400;opacity:.92;font-size:12px;margin-top:2px}',
+        '.m-rew-earn-chev{font-size:16px;transition:transform .25s ease}',
+        '.m-rew-earn.m-rew-earn-open .m-rew-earn-chev{transform:rotate(180deg)}',
+        '.m-rew-earn-list{margin:0 16px 12px;background:#f7f8fa;border-radius:12px;',
+        'padding:6px 0;max-height:0;overflow:hidden;transition:max-height .35s ease}',
+        '.m-rew-earn-list.m-rew-earn-show{max-height:1500px}',
+        '.m-rew-earn-cat{padding:10px 14px 4px;font-size:11px;font-weight:700;text-transform:uppercase;',
+        'color:#667781;letter-spacing:.5px}',
+        '.m-rew-earn-rule{display:flex;align-items:center;gap:10px;padding:8px 14px;',
+        'border-bottom:1px solid #eaecef}',
+        '.m-rew-earn-rule:last-child{border-bottom:none}',
+        '.m-rew-earn-rule-ico{font-size:18px;width:24px;text-align:center;flex-shrink:0}',
+        '.m-rew-earn-rule-info{flex:1;min-width:0}',
+        '.m-rew-earn-rule-label{font-size:13px;font-weight:600;color:#1f2937;line-height:1.3}',
+        '.m-rew-earn-rule-meta{font-size:11px;color:#667781;margin-top:1px}',
+        '.m-rew-earn-rule-pts{background:linear-gradient(135deg,#FFD700,#FFA500);color:#5a3a00;',
+        'padding:3px 9px;border-radius:10px;font-size:12px;font-weight:700;flex-shrink:0;line-height:1}',
+        // Reward-Cards
+        '.m-rew-section-title{padding:14px 20px 8px;font-size:13px;font-weight:700;',
+        'text-transform:uppercase;color:#667781;letter-spacing:.5px}',
+        '.m-rew-card{display:flex;gap:12px;padding:12px 16px;border-bottom:1px solid #f0f2f5;',
+        'align-items:center}',
+        '.m-rew-card:last-child{border-bottom:none}',
+        '.m-rew-card-ico{width:42px;height:42px;border-radius:10px;display:flex;align-items:center;',
+        'justify-content:center;font-size:22px;flex-shrink:0;',
+        'background:linear-gradient(135deg,#7C3AED,#EC4899);color:#fff}',
+        '.m-rew-card-info{flex:1;min-width:0}',
+        '.m-rew-card-title{font-size:14px;font-weight:600;line-height:1.3}',
+        '.m-rew-card-desc{font-size:12px;color:#667781;margin-top:2px;line-height:1.4}',
+        '.m-rew-card-btn{padding:8px 14px;border-radius:10px;border:none;cursor:pointer;',
+        'font-size:13px;font-weight:600;font-family:inherit;flex-shrink:0;',
+        'background:linear-gradient(135deg,#FFD700,#FFA500);color:#5a3a00;line-height:1}',
+        '.m-rew-card-btn:disabled{opacity:.45;cursor:not-allowed;background:#e5e7eb;color:#9ca3af}',
+        '.m-rew-card-btn:active:not(:disabled){transform:scale(.95)}',
+        '.m-rew-empty{padding:40px 20px;text-align:center;color:#667781;font-size:14px}',
     ].join('');
     document.head.appendChild(s);
 }
@@ -52,64 +119,187 @@ function createChip(){
     chip.innerHTML = '<span class="m-rew-ico">\u2B50</span><span id="m-rew-bal">--</span>';
     document.body.appendChild(chip);
 
-    chip.addEventListener('click', function(e){
-        e.stopPropagation();
-        openRewards();
+    // Click + Touch fuer iOS-Safari Reliability
+    var handler = function(e){
+        if(e) { e.preventDefault(); e.stopPropagation(); }
+        openSheet();
+    };
+    chip.addEventListener('click', handler);
+    chip.addEventListener('touchend', handler, { passive: false });
+}
+
+// ─── Bottom-Sheet öffnen ────────────────────────────────
+async function openSheet(){
+    if(document.querySelector('.m-rew-sheet')) return;
+
+    var sheet = document.createElement('div');
+    sheet.className = 'm-rew-sheet';
+    sheet.innerHTML =
+        '<div class="m-rew-sheet-inner">' +
+        '<div class="m-rew-sheet-head">' +
+        '<h2>\u{1F381} Belohnungen <span class="m-rew-bal-big" id="m-rew-bal-big">…</span></h2>' +
+        '<button class="m-rew-sheet-x" data-x>\u00D7</button>' +
+        '</div>' +
+        '<div class="m-rew-sheet-body" id="m-rew-sheet-body">' +
+        '<div class="m-rew-empty">Lade…</div>' +
+        '</div></div>';
+    document.body.appendChild(sheet);
+
+    var close = function(){ sheet.remove(); };
+    sheet.querySelector('[data-x]').addEventListener('click', close);
+    sheet.addEventListener('click', function(e){ if(e.target===sheet) close(); });
+
+    // Daten laden parallel
+    var rewardsP = API.get('/gamification/rewards').catch(function(){ return null; });
+    var earnP = API.get('/gamification/earn-rules').catch(function(){ return null; });
+
+    var rd = await rewardsP;
+    var ed = await earnP;
+
+    var balance = (rd && typeof rd.balance === 'number') ? rd.balance : 0;
+    var rewards = (rd && rd.rewards) || [];
+    var earnRules = (ed && (ed.rules || ed.earn_rules || ed.items)) || [];
+
+    document.getElementById('m-rew-bal-big').textContent = '\u2B50 ' + balance;
+
+    var body = document.getElementById('m-rew-sheet-body');
+    body.innerHTML =
+        renderEarnSection(earnRules) +
+        renderRewardsSection(rewards, balance);
+
+    // Earn-Banner togglen
+    var earnBanner = body.querySelector('.m-rew-earn');
+    var earnList = body.querySelector('.m-rew-earn-list');
+    if(earnBanner && earnList){
+        earnBanner.addEventListener('click', function(){
+            earnBanner.classList.toggle('m-rew-earn-open');
+            earnList.classList.toggle('m-rew-earn-show');
+        });
+    }
+
+    // Reward einlösen
+    body.querySelectorAll('[data-redeem]').forEach(function(btn){
+        btn.addEventListener('click', async function(){
+            var id = btn.getAttribute('data-redeem');
+            var cost = parseInt(btn.getAttribute('data-cost'),10) || 0;
+            if(!confirm('Diese Belohnung fuer ' + cost + ' Punkte einloesen?')) return;
+            btn.disabled = true;
+            btn.textContent = '…';
+            try{
+                var res = await API.post('/gamification/redeem/' + id);
+                if(res){
+                    if(typeof Toast !== 'undefined') Toast.success(res.effect && res.effect.message || 'Eingeloest!');
+                    close();
+                    setTimeout(updateBalance, 500);
+                }
+            } catch(e){
+                if(typeof Toast !== 'undefined') Toast.error('Einloesung fehlgeschlagen');
+                btn.disabled = false;
+                btn.textContent = cost + ' P einloesen';
+            }
+        });
     });
 }
 
-function openRewards(){
-    // Triggert bestehenden Trophy-Button im wa-rail-top (member-wa-gamification.js)
-    var trophyBtn = document.querySelector('.wa-rb[data-s="rewards"]');
-    if(trophyBtn){
-        trophyBtn.click();
-        return;
+function renderEarnSection(rules){
+    if(!rules || !rules.length) return '';
+    var groups = {};
+    rules.forEach(function(r){
+        var c = r.category || 'special';
+        if(!groups[c]) groups[c] = [];
+        groups[c].push(r);
+    });
+    var labels = {
+        'daily': 'Taeglich', 'engage': 'Aktivitaet', 'learn': 'Lernen',
+        'once': 'Einmalig', 'special': 'Besondere Aktionen'
+    };
+    var listHtml = '';
+    ['daily','engage','learn','once','special'].forEach(function(c){
+        if(!groups[c]) return;
+        listHtml += '<div class="m-rew-earn-cat">' + escHtml(labels[c] || c) + '</div>';
+        groups[c].forEach(function(r){
+            var meta = '';
+            if(r.is_once == 1) meta = 'Einmalig';
+            else if(r.max_per_day) meta = 'Max ' + r.max_per_day + '/Tag';
+            listHtml +=
+                '<div class="m-rew-earn-rule">' +
+                '<div class="m-rew-earn-rule-ico">' + escHtml(r.icon || '\u{2B50}') + '</div>' +
+                '<div class="m-rew-earn-rule-info">' +
+                '<div class="m-rew-earn-rule-label">' + escHtml(r.label) + '</div>' +
+                (meta ? '<div class="m-rew-earn-rule-meta">' + meta + '</div>' : '') +
+                '</div>' +
+                '<div class="m-rew-earn-rule-pts">+' + (parseInt(r.points,10) || 0) + '</div>' +
+                '</div>';
+        });
+    });
+    return '<div class="m-rew-earn">' +
+           '<div class="m-rew-earn-ico">\u{1F4A1}</div>' +
+           '<div class="m-rew-earn-txt">So verdienst du Punkte<small>Tippe um die ' + rules.length + ' Aktionen zu sehen</small></div>' +
+           '<div class="m-rew-earn-chev">\u{25BC}</div>' +
+           '</div>' +
+           '<div class="m-rew-earn-list">' + listHtml + '</div>';
+}
+
+function renderRewardsSection(rewards, balance){
+    if(!rewards || !rewards.length){
+        return '<div class="m-rew-empty">Aktuell sind keine Belohnungen verfuegbar.</div>';
     }
-    // Fallback: zum Dashboard navigieren, dann erneut versuchen
-    if(typeof Router !== 'undefined' && location.pathname !== '/dashboard'){
-        Router.navigate('/dashboard');
-        setTimeout(function(){
-            var btn = document.querySelector('.wa-rb[data-s="rewards"]');
-            if(btn) btn.click();
-        }, 400);
-    }
+    var html = '<div class="m-rew-section-title">\u{1F3C6} Belohnungen einloesen</div>';
+    rewards.forEach(function(r){
+        var cost = parseInt(r.points_cost, 10) || 0;
+        var canAfford = balance >= cost;
+        var alreadyRedeemed = parseInt(r.already_redeemed||0) > 0;
+        var repeatableTypes = ['post_boost','super_like','coach_dm','ai_premium','coaching_discount','multiplier','referral_boost'];
+        var isRepeatable = repeatableTypes.indexOf(r.reward_type) !== -1;
+        var maxedOut = r.max_redemptions && r.current_redemptions >= r.max_redemptions;
+        var disabled = !canAfford || (alreadyRedeemed && !isRepeatable) || maxedOut;
+        var btnText = cost + ' P einloesen';
+        if(maxedOut) btnText = 'Ausverkauft';
+        else if(alreadyRedeemed && !isRepeatable) btnText = '\u2713 Eingeloest';
+        else if(!canAfford) btnText = 'Brauchst ' + (cost - balance) + ' P';
+        html +=
+            '<div class="m-rew-card">' +
+            '<div class="m-rew-card-ico">' + escHtml(rewardIcon(r.reward_type)) + '</div>' +
+            '<div class="m-rew-card-info">' +
+            '<div class="m-rew-card-title">' + escHtml(r.title) + '</div>' +
+            (r.description ? '<div class="m-rew-card-desc">' + escHtml(r.description) + '</div>' : '') +
+            '</div>' +
+            '<button class="m-rew-card-btn" data-redeem="' + r.id + '" data-cost="' + cost + '"' +
+            (disabled ? ' disabled' : '') + '>' + btnText + '</button>' +
+            '</div>';
+    });
+    return html;
+}
+
+function rewardIcon(type){
+    var map = {
+        'badge':'\u{1F3C6}', 'avatar_frame':'\u{1F31F}', 'post_boost':'\u{1F451}',
+        'coach_dm':'\u{1F4DC}', 'multiplier':'\u{1F680}', 'referral_boost':'\u{1F465}',
+        'super_like':'\u{2728}', 'ai_premium':'\u{1F916}', 'pdf_unlock':'\u{1F4C4}',
+        'event_vip':'\u{1F39F}', 'coaching_discount':'\u{1F4B0}', 'space_premium':'\u{1F511}'
+    };
+    return map[type] || '\u{1F381}';
 }
 
 async function updateBalance(){
     if(!isMember()) return;
     try{
-        var data = await API.get('/gamification/rewards');
-        var balance = (data && typeof data.balance === 'number') ? data.balance : 0;
+        var data = await API.get('/gamification/balance');
+        var balance = (data && typeof data.points === 'number') ? data.points : null;
+        if(balance === null) return;
         if(balance !== lastBalance){
             var prev = lastBalance;
             lastBalance = balance;
             var bal = document.getElementById('m-rew-bal');
             if(bal){
                 bal.textContent = balance;
-                // Pulse-Animation bei Punkte-Zuwachs (nicht beim ersten Load)
                 if(prev !== null && balance > prev && chip){
                     chip.classList.add('m-rew-pulse');
                     setTimeout(function(){ chip.classList.remove('m-rew-pulse'); }, 600);
                 }
             }
         }
-    } catch(e){
-        // silent — kein Toast-Spam wenn API kurz nicht erreichbar
-    }
-}
-
-// Versteckt Chip wenn Member gerade in Rewards-Ansicht ist (Doppelung vermeiden)
-function checkVisibility(){
-    if(!chip) return;
-    var shell = document.getElementById('wa-shell');
-    var inRewards = false;
-    if(shell){
-        var activeRb = shell.querySelector('.wa-rb.active[data-s="rewards"]');
-        var titleEl = document.getElementById('wa-lh-title');
-        var titleTxt = titleEl ? (titleEl.textContent || '').trim() : '';
-        if(activeRb || titleTxt === 'Rewards') inRewards = true;
-    }
-    chip.classList.toggle('m-rew-hidden', inRewards);
+    } catch(e){}
 }
 
 function init(){
@@ -120,10 +310,8 @@ function init(){
     createChip();
     updateBalance();
     setInterval(updateBalance, POLL_MS);
-    setInterval(checkVisibility, 800);
 }
 
-// Wartet auf State.user (analog member-points-toast.js Pattern)
 var bootInt = setInterval(function(){
     if(typeof State!=='undefined' && State.user){
         clearInterval(bootInt);
