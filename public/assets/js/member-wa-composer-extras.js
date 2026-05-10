@@ -1,11 +1,10 @@
 /**
- * member-wa-composer-extras.js v2.6
- * v2.6: Schedule nutzt /admin/scheduled-posts (richtiger Endpoint).
- *       /posts ignoriert scheduled_at → dort erschien Post sofort.
+ * member-wa-composer-extras.js v2.7
+ * v2.7: Schedule-Endpoint /community/schedule-post (kein Admin/Feature-Lock)
  */
 (function(){
 'use strict';
-console.log('[wce] v2.6 loading...');
+console.log('[wce] v2.7 loading...');
 
 var _embedUrl = null;
 
@@ -145,8 +144,8 @@ function showScheduleDialog(content, taEl){
                 body.media_url = _embedUrl;
                 body.media_type = 'bunny_video';
             }
-            // Richtiger Endpoint: ScheduledPostController::store unter /admin/scheduled-posts
-            var res = await API.post('/admin/scheduled-posts', body);
+            // Eigener Endpoint ohne Admin/Feature-Lock
+            var res = await API.post('/community/schedule-post', body);
             if(res){
                 ov.remove();
                 if(taEl){ taEl.value=''; taEl.dispatchEvent(new Event('input')); }
@@ -158,11 +157,7 @@ function showScheduleDialog(content, taEl){
                 sub.disabled=false; sub.textContent='📅 Planen';
             }
         }catch(err){
-            var msg = (err && err.message) || 'Fehler';
-            if(msg.indexOf('autorisiert')>=0 || msg.indexOf('403')>=0){
-                msg = 'Nur Admins koennen Posts planen';
-            }
-            Toast.error(msg);
+            Toast.error((err && err.message) || 'Fehler');
             sub.disabled=false; sub.textContent='📅 Planen';
         }
     };
@@ -344,13 +339,13 @@ setInterval(function(){
     }
 }, 500);
 
-console.log('[wce] v2.6 ready');
+console.log('[wce] v2.7 ready');
 
 window.wceDebug = function(){
     var bildUpload = findUploadElement('image');
     var videoUpload = findUploadElement('video');
     return {
-        version: '2.6',
+        version: '2.7',
         wfcTa: !!document.getElementById('wfc-ta'),
         wfcSend: !!document.getElementById('wfc-send'),
         bildUpload: bildUpload ? bildUpload.tagName+'#'+bildUpload.id+'.'+bildUpload.className : null,
