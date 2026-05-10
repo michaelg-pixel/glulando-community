@@ -1,22 +1,10 @@
 <?php
 /**
- * glulando.de — Member Activity Hooks v2.1
+ * glulando.de — Member Activity Hooks v2.2
+ * v2.2: + BadgeService::check() nach jeder Gamification-Aktion
  * v2.1: + onDailyLogin triggert DigistoreTrackingService::trackFirstLogin
- *        (sendet "buyer_has_access" Bestaetigung an DS24 beim ersten Login
- *         eines DS24-Kaeufers — Pflicht fuer Affiliate-Provisionsfreigabe).
  * v2.0: + Gamification-Integration (automatische Punktevergabe)
  * v1.0: Coach-Memory via MemberContextService
- * 
- * Wird von PostController, CommentController, CourseController,
- * QuizController, AuthController, BubbleChatController aufgerufen.
- *
- * Nutzung:
- *   MemberActivityHooks::onPostCreated($userId, $webappId, $content, $postId);
- *   MemberActivityHooks::onCommentCreated($userId, $webappId, $commentId);
- *   MemberActivityHooks::onVideoCompleted($userId, $webappId, $courseId);
- *   MemberActivityHooks::onQuizCompleted($userId, $webappId, $quizTitle, $score, $max, $passed);
- *   MemberActivityHooks::onDailyLogin($userId, $webappId);
- *   MemberActivityHooks::onCoachChat($userId, $webappId);
  */
 
 namespace Glulando\Services;
@@ -25,9 +13,6 @@ use Glulando\Core\Database;
 
 class MemberActivityHooks
 {
-    /**
-     * Gamification-Award (fire-and-forget, nie Exception werfen)
-     */
     private static function gamify(int $webappId, int $userId, string $actionKey, ?int $refId = null): void
     {
         try {
@@ -38,9 +23,16 @@ class MemberActivityHooks
         }
     }
 
-    /**
-     * Hook: Member hat einen Community-Post erstellt.
-     */
+    /** Badge-Check nach jeder Aktivität (fire-and-forget) */
+    private static function checkBadges(int $userId, int $webappId): void
+    {
+        try {
+            BadgeService::check($userId, $webappId);
+        } catch (\Throwable $e) {
+            error_log("BadgeService::check Error: " . $e->getMessage());
+        }
+    }
+
     public static function onPostCreated(int $userId, int $webappId, string $content, ?int $postId = null): void
     {
         try {
@@ -49,19 +41,15 @@ class MemberActivityHooks
             error_log("MemberActivityHooks::onPostCreated Error: " . $e->getMessage());
         }
         self::gamify($webappId, $userId, 'community_post', $postId);
+        self::checkBadges($userId, $webappId);
     }
 
-    /**
-     * Hook: Member hat einen Kommentar geschrieben.
-     */
     public static function onCommentCreated(int $userId, int $webappId, ?int $commentId = null): void
     {
         self::gamify($webappId, $userId, 'community_comment', $commentId);
+        self::checkBadges($userId, $webappId);
     }
 
-    /**
-     * Hook: Member hat ein Video abgeschlossen.
-     */
     public static function onVideoCompleted(int $userId, int $webappId, int $courseId): void
     {
         try {
@@ -73,7 +61,6 @@ class MemberActivityHooks
             if (!$course) return;
 
             $total = count(json_decode($course->video_ids ?? '[]', true) ?: []);
-            // Fallback: relationale Videos zaehlen
             if ($total === 0) {
                 $relCount = $db->queryOne("SELECT COUNT(*) as cnt FROM course_videos WHERE course_id = ?", [$courseId]);
                 $total = (int) ($relCount->cnt ?? 0);
@@ -88,21 +75,22 @@ class MemberActivityHooks
                 $userId, $webappId, $course->title, $doneCount, $total
             );
 
-            // Gamification: Video abgeschlossen
             self::gamify($webappId, $userId, 'video_complete', $courseId);
 
-            // Gamification: Ganzer Kurs abgeschlossen?
             if ($total > 0 && $doneCount >= $total) {
                 self::gamify($webappId, $userId, 'course_complete', $courseId);
+                // Kurs-Badges direkt vergeben
+                try {
+                    BadgeService::awardBadge($userId, $webappId, 'course_starter');
+                    BadgeService::awardBadge($userId, $webappId, 'course_pro');
+                } catch (\Throwable $e) {}
             }
         } catch (\Throwable $e) {
             error_log("MemberActivityHooks::onVideoCompleted Error: " . $e->getMessage());
         }
+        self::checkBadges($userId, $webappId);
     }
 
-    /**
-     * Hook: Member hat ein Quiz abgeschlossen.
-     */
     public static function onQuizCompleted(int $userId, int $webappId, string $quizTitle, int $score, int $maxScore, bool $passed): void
     {
         try {
@@ -112,23 +100,16 @@ class MemberActivityHooks
         } catch (\Throwable $e) {
             error_log("MemberActivityHooks::onQuizCompleted Error: " . $e->getMessage());
         }
-        // Gamification: Nur bei bestandenem Quiz
         if ($passed) {
             self::gamify($webappId, $userId, 'quiz_passed');
         }
     }
 
-    /**
-     * Hook: Taeglicher Login (1x pro Tag)
-     * v2.1: Triggert Digistore24-First-Login-Tracking fuer DS24-Kaeufer
-     *       (sendet "buyer_has_access" Bestaetigung — Pflicht fuer Provisionsfreigabe).
-     *       trackFirstLogin ist idempotent (prueft ds24_first_login_at selbst).
-     */
     public static function onDailyLogin(int $userId, int $webappId): void
     {
         self::gamify($webappId, $userId, 'daily_login');
+        self::checkBadges($userId, $webappId);
 
-        // v2.1: DS24 informieren (fire-and-forget)
         try {
             DigistoreTrackingService::trackFirstLogin($userId, $webappId);
         } catch (\Throwable $e) {
@@ -136,9 +117,6 @@ class MemberActivityHooks
         }
     }
 
-    /**
-     * Hook: KI-Coach Chat-Nachricht
-     */
     public static function onCoachChat(int $userId, int $webappId): void
     {
         self::gamify($webappId, $userId, 'ai_coach_chat');
