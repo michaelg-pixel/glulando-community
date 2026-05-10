@@ -1,21 +1,14 @@
 /**
- * member-wa-composer-extras.js v2.0
- * v2.0: Dashboard-Layout (.wa-ct-foot) + /feed (#wa-composer) UNTERSTÜTZT
- *       - Buttons werden in BEIDE Composer-Strukturen injiziert
- *       - #wa-attach Button wird per Clone ersetzt (entfernt alte Listener)
- *       - Video-Link, Geplant, Foto, Dokument, Sprach in EINEM Menü
- *
- * Features:
- *  1. Video-Link (YouTube / Vimeo / Wistia / https-mp4)
- *  2. Geplant posten (Datepicker)
- *  3. Auto-Refresh: Banner bei neuen Posts (60s Polling)
+ * member-wa-composer-extras.js v2.1
+ * v2.1: Selektor-frei – greift direkt auf #wa-input / #wa-send-btn zu,
+ *       egal in welchem Container. Diagnose-Logs.
  */
 (function(){
 'use strict';
+console.log('[wce] v2.1 loading...');
 
 var _embedUrl = null;
 
-/* ─── URL → Embed-URL ─── */
 function toEmbed(url){
     url = (url||'').trim();
     var yt = url.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/)([a-zA-Z0-9_-]{11})/);
@@ -27,6 +20,8 @@ function toEmbed(url){
     if(/^https:\/\//i.test(url)) return url;
     return null;
 }
+
+function escHtml(s){ return (s||'').replace(/[<>&"']/g,function(c){return{'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;',"'":'&#39;'}[c];}); }
 
 /* ─── Video-Link Dialog ─── */
 function showVideoDialog(){
@@ -75,7 +70,7 @@ function showVideoDialog(){
             b.style.background = 'rgba(0,168,132,.2)';
             b.style.opacity = '1';
         });
-        Toast.success('Video-Link bereit – jetzt senden');
+        Toast.success('Video bereit – jetzt senden');
     };
     setTimeout(function(){ inp.focus(); }, 50);
 }
@@ -86,7 +81,6 @@ function dtStr(d){ return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getD
 function tomorrowAt(h){ var d=new Date(); d.setDate(d.getDate()+1); d.setHours(h,0,0,0); return dtStr(d); }
 function inHours(n){ return dtStr(new Date(Date.now()+n*3600000)); }
 function todayAt(h){ var d=new Date(); d.setHours(h,0,0,0); return dtStr(d); }
-function escHtml(s){ return (s||'').replace(/[<>&"']/g,function(c){return{'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;',"'":'&#39;'}[c];}); }
 
 function showScheduleDialog(content){
     var old = document.getElementById('wce-sched-ov'); if(old) old.remove();
@@ -161,7 +155,7 @@ function showScheduleDialog(content){
     };
 }
 
-/* ─── API.post Hook (Video-URL injizieren) ─── */
+/* ─── API.post Hook ─── */
 (function hookAPI(){
     if(typeof API==='undefined' || !API.post){ setTimeout(hookAPI, 200); return; }
     if(API._wceHooked) return;
@@ -186,87 +180,60 @@ function showScheduleDialog(content){
         }
         return p;
     };
+    console.log('[wce] API.post hook installed');
 })();
 
-/* ─── Buttons in /feed Composer (#wa-composer) ─── */
-function injectFeedComposer(){
-    var comp = document.getElementById('wa-composer');
-    if(!comp) return;
-    var actions = comp.querySelector('.wa-composer-actions');
-    if(!actions || actions.dataset.wcePatched === '1') return;
-    var divs = actions.querySelectorAll(':scope > div');
-    if(divs.length < 2) return;
-    var sendBtn = document.getElementById('wa-send');
-    if(!sendBtn) return;
-    actions.dataset.wcePatched = '1';
+/* ─── Inject Buttons – SELEKTOR-FREI ─── */
 
-    if(!divs[0].querySelector('.wce-vlink-btn')){
-        var v = document.createElement('button');
-        v.className = 'wce-vlink-btn';
-        v.type = 'button'; v.title = 'Video-Link einfügen';
-        v.style.cssText = 'background:none;border:none;cursor:pointer;font-size:18px;opacity:.6;padding:2px 6px;border-radius:6px;line-height:1';
-        v.textContent = '📹';
-        v.onclick = function(e){ e.preventDefault(); e.stopPropagation(); showVideoDialog(); };
-        divs[0].appendChild(v);
-    }
-    if(!divs[divs.length-1].querySelector('.wce-later-btn')){
-        var l = document.createElement('button');
-        l.className = 'wce-later-btn';
-        l.type = 'button'; l.title = 'Geplant posten';
-        l.style.cssText = 'background:none;border:none;cursor:pointer;font-size:18px;opacity:.6;padding:2px 6px;border-radius:6px;line-height:1;margin-right:4px';
-        l.textContent = '🕐';
-        l.onclick = function(e){
-            e.preventDefault(); e.stopPropagation();
-            var ta = document.getElementById('wa-post-ta');
-            var c = (ta?ta.value:'').trim();
-            if(!c){ Toast.error('Bitte zuerst Text eingeben'); return; }
-            showScheduleDialog(c);
-        };
-        divs[divs.length-1].insertBefore(l, sendBtn);
-    }
+function makeBtn(emoji, title, cls, handler){
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.className = cls;
+    b.title = title;
+    b.textContent = emoji;
+    b.style.cssText = 'background:none;border:none;cursor:pointer;font-size:20px;opacity:.7;padding:0 6px;line-height:1;flex-shrink:0;align-self:center';
+    b.onclick = function(e){ e.preventDefault(); e.stopPropagation(); handler(); };
+    return b;
 }
 
-/* ─── Buttons in /dashboard Composer (.wa-ct-foot) ─── */
-function injectDashFooter(){
-    var foot = document.querySelector('.wa-ct-foot');
-    if(!foot || foot.dataset.wcePatched === '1') return;
-    var attach = foot.querySelector('#wa-attach');
-    var input = foot.querySelector('#wa-input');
-    if(!attach || !input) return; // noch nicht enhanced von member-wa-input-bar.js
-    foot.dataset.wcePatched = '1';
-
-    // Video-Link Button direkt nach #wa-attach
-    if(!foot.querySelector('.wce-vlink-btn')){
-        var v = document.createElement('button');
-        v.className = 'wa-ib-btn wce-vlink-btn';
-        v.type = 'button'; v.title = 'Video-Link einfügen';
-        v.style.cssText = 'background:none;border:none;cursor:pointer;padding:6px;color:#54656f;flex-shrink:0;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:18px';
-        v.textContent = '📹';
-        v.onclick = function(e){
-            e.preventDefault(); e.stopPropagation();
-            showVideoDialog();
-        };
-        attach.parentNode.insertBefore(v, attach.nextSibling);
+function injectIntoComposer(){
+    // Finde alle wa-input + wa-send-btn Paare die noch nicht gepatched sind
+    var input = document.getElementById('wa-input');
+    var send = document.getElementById('wa-send-btn');
+    if(input && send && !send.dataset.wceMarked){
+        send.dataset.wceMarked = '1';
+        var parent = send.parentElement;
+        if(parent){
+            // 📹 vor Send einfügen
+            var v = makeBtn('📹', 'Video-Link einfügen', 'wce-vlink-btn wce-btn', showVideoDialog);
+            // 🕐 vor Send
+            var l = makeBtn('🕐', 'Geplant posten', 'wce-later-btn wce-btn', function(){
+                var c = (input.value||'').trim();
+                if(!c){ Toast.error('Bitte zuerst Text eingeben'); return; }
+                showScheduleDialog(c);
+            });
+            parent.insertBefore(v, send);
+            parent.insertBefore(l, send);
+            console.log('[wce] Buttons injected (wa-input)');
+        }
     }
 
-    // Geplant Button
-    if(!foot.querySelector('.wce-later-btn')){
-        var l = document.createElement('button');
-        l.className = 'wa-ib-btn wce-later-btn';
-        l.type = 'button'; l.title = 'Geplant posten';
-        l.style.cssText = 'background:none;border:none;cursor:pointer;padding:6px;color:#54656f;flex-shrink:0;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:18px';
-        l.textContent = '🕐';
-        l.onclick = function(e){
-            e.preventDefault(); e.stopPropagation();
-            var c = (input.value||'').trim();
-            if(!c){ Toast.error('Bitte zuerst Text eingeben'); return; }
-            showScheduleDialog(c);
-        };
-        var emoji = foot.querySelector('#wa-emoji');
-        if(emoji){
-            emoji.parentNode.insertBefore(l, emoji.nextSibling);
-        } else {
-            attach.parentNode.insertBefore(l, attach.nextSibling);
+    // /feed Composer
+    var ta = document.getElementById('wa-post-ta');
+    var sendFeed = document.getElementById('wa-send');
+    if(ta && sendFeed && !sendFeed.dataset.wceMarked){
+        sendFeed.dataset.wceMarked = '1';
+        var parent2 = sendFeed.parentElement;
+        if(parent2){
+            var v2 = makeBtn('📹', 'Video-Link einfügen', 'wce-vlink-btn wce-btn', showVideoDialog);
+            var l2 = makeBtn('🕐', 'Geplant posten', 'wce-later-btn wce-btn', function(){
+                var c = (ta.value||'').trim();
+                if(!c){ Toast.error('Bitte zuerst Text eingeben'); return; }
+                showScheduleDialog(c);
+            });
+            parent2.insertBefore(v2, sendFeed);
+            parent2.insertBefore(l2, sendFeed);
+            console.log('[wce] Buttons injected (wa-post-ta)');
         }
     }
 }
@@ -280,11 +247,8 @@ async function checkNewPosts(){
     var path = location.pathname;
     if(path !== '/dashboard' && path !== '/feed') return;
     if(typeof API === 'undefined' || !API.get) return;
-    // Nur wenn Community-View aktiv (Feed sichtbar)
     var hasFeed = document.getElementById('wa-msgs') ||
-                  document.getElementById('cf-feed-list') ||
-                  document.querySelector('.wa-ct .wfc-feed') ||
-                  document.querySelector('.wa-ct .post-content');
+                  document.getElementById('cf-feed-list');
     if(!hasFeed) return;
     _checking = true;
     try{
@@ -313,11 +277,10 @@ function showNewPostsBanner(){
     b.textContent = '🔄 Neue Beiträge – Tippe zum Aktualisieren';
     b.onclick = function(){
         b.remove();
-        // Sanfte Aktualisierung: Community neu öffnen
         if(typeof WaContent !== 'undefined' && WaContent.reloadCurrent){
             WaContent.reloadCurrent();
-        } else if(typeof Router !== 'undefined'){
-            Router.navigate(location.pathname, true);
+        } else {
+            location.reload();
         }
     };
     document.body.appendChild(b);
@@ -329,16 +292,11 @@ function showNewPostsBanner(){
 
 /* ─── Init ─── */
 
-function tick(){
-    injectFeedComposer();
-    injectDashFooter();
-}
-
-var _obs = new MutationObserver(tick);
+var _obs = new MutationObserver(injectIntoComposer);
 _obs.observe(document.body, { childList: true, subtree: true });
-setTimeout(tick, 800);
-setTimeout(tick, 2000);
-setTimeout(tick, 4000);
+setTimeout(injectIntoComposer, 500);
+setTimeout(injectIntoComposer, 1500);
+setTimeout(injectIntoComposer, 3000);
 
 setInterval(checkNewPosts, 60000);
 
@@ -353,6 +311,20 @@ setInterval(function(){
     }
 }, 500);
 
-console.log('[wce] member-wa-composer-extras v2.0 loaded');
+console.log('[wce] v2.1 ready');
+
+// Diagnose-Helper für Debugging in Konsole
+window.wceDebug = function(){
+    return {
+        version: '2.1',
+        waInput: !!document.getElementById('wa-input'),
+        waSendBtn: !!document.getElementById('wa-send-btn'),
+        waPostTa: !!document.getElementById('wa-post-ta'),
+        waSend: !!document.getElementById('wa-send'),
+        waCtFoot: document.querySelectorAll('.wa-ct-foot').length,
+        injectedBtns: document.querySelectorAll('.wce-btn').length,
+        apiHooked: typeof API !== 'undefined' && !!API._wceHooked
+    };
+};
 
 })();
