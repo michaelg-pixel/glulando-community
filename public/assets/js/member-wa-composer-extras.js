@@ -1,15 +1,12 @@
 /**
- * member-wa-composer-extras.js v2.4
- * v2.4: Mehrere Detektions-Strategien für Bild/Video-Komponente:
- *       1. file-input mit accept="image/*" → der Container ist Bild
- *       2. file-input mit accept="video/*" → der Container ist Video
- *       3. Text-Match (Fallback)
- *       4. ID-Prefix wfc-* (Fallback)
- *       5. Rechts neben Send (letzter Fallback)
+ * member-wa-composer-extras.js v2.5
+ * v2.5: KEIN Fallback rechts mehr. Wartet bis Bild-Label im DOM ist,
+ *       platziert dann LINKS neben Bild und entfernt lokalen Video-Upload.
+ *       Cleanup alter wce-btns beim Re-Inject.
  */
 (function(){
 'use strict';
-console.log('[wce] v2.4 loading...');
+console.log('[wce] v2.5 loading...');
 
 var _embedUrl = null;
 
@@ -199,31 +196,26 @@ function makeStyledBtn(emoji, label, title, cls, handler){
     return b;
 }
 
-// Strategie 1: file-input mit bestimmtem accept-Attribut → Container finden
 function findUploadElement(acceptKeyword){
     var inputs = document.querySelectorAll('input[type="file"]');
     for(var i=0; i<inputs.length; i++){
         var inp = inputs[i];
         var accept = (inp.accept||'').toLowerCase();
         if(accept.indexOf(acceptKeyword) < 0) continue;
-        // Suche das visuelle Wrapper-Element (label, button, oder div mit cursor:pointer)
         var wrapper = inp.closest('label') || inp.closest('button') || inp.parentElement;
-        if(wrapper && wrapper.offsetParent) return wrapper;
+        if(wrapper && wrapper.offsetParent && !wrapper.classList.contains('wce-btn')) return wrapper;
     }
     return null;
 }
 
-// Strategie 2: Text-Matching
-function findVisibleByText(text, tags){
-    tags = tags || ['button','label','div','span','a'];
-    for(var t=0; t<tags.length; t++){
-        var els = document.querySelectorAll(tags[t]);
-        for(var i=0; i<els.length; i++){
-            var el = els[i];
-            if(!el.offsetParent) continue;
-            var txt = (el.textContent||'').replace(/[^\wäöüÄÖÜß]/g,'').trim();
-            if(txt === text) return el;
-        }
+function findVisibleByText(text){
+    var els = document.querySelectorAll('button, label, div, span, a');
+    for(var i=0; i<els.length; i++){
+        var el = els[i];
+        if(!el.offsetParent) continue;
+        if(el.classList && el.classList.contains('wce-btn')) continue;
+        var txt = (el.textContent||'').replace(/[^\wäöüÄÖÜß]/g,'').trim();
+        if(txt === text) return el;
     }
     return null;
 }
@@ -232,47 +224,39 @@ function tryInject(taId, sendId){
     var ta = document.getElementById(taId);
     var send = document.getElementById(sendId);
     if(!ta || !send) return false;
-    if(send.dataset.wceMarked === '1') return false;
 
-    // Bild- und Video-Element finden (mehrere Strategien)
+    // Schon korrekt links injected? Dann fertig.
+    var existingLeft = document.querySelector('.wce-btn[data-wce-pos="left"]');
+    if(existingLeft && existingLeft.offsetParent) return false;
+
     var bildEl = findUploadElement('image') || findVisibleByText('Bild');
-    var videoEl = findUploadElement('video') || findVisibleByText('Video');
-
-    if(bildEl && bildEl.parentNode){
-        send.dataset.wceMarked = '1';
-
-        // Lokalen Video-Upload entfernen (wird durch Video-Link ersetzt)
-        if(videoEl && videoEl.parentNode === bildEl.parentNode){
-            videoEl.remove();
-        }
-
-        var v = makeStyledBtn('📹', 'Video-Link', 'Video als Link einfügen (YouTube, Vimeo)', 'wce-vlink-btn', showVideoDialog);
-        var l = makeStyledBtn('🕐', 'Geplant', 'Beitrag für später planen', 'wce-later-btn', function(){
-            var c = (ta.value||'').trim();
-            if(!c){ Toast.error('Bitte zuerst Text eingeben'); return; }
-            showScheduleDialog(c, ta);
-        });
-
-        // Direkt nach "Bild" → Bild | 📹 | 🕐 | KI
-        bildEl.parentNode.insertBefore(v, bildEl.nextSibling);
-        bildEl.parentNode.insertBefore(l, v.nextSibling);
-        console.log('[wce] Buttons injected next to Bild', bildEl.tagName);
-        return true;
+    if(!bildEl || !bildEl.parentNode){
+        // Bild noch nicht im DOM → warten, KEIN Fallback rechts mehr
+        return false;
     }
 
-    // Fallback: rechts neben Send
-    send.dataset.wceMarked = '1';
-    var vF = makeStyledBtn('📹', 'Video', 'Video-Link einfügen', 'wce-vlink-btn', showVideoDialog);
-    var lF = makeStyledBtn('🕐', '', 'Geplant posten', 'wce-later-btn', function(){
+    // Cleanup: alte fehlplatzierte wce-Buttons (z.B. rechts) entfernen
+    document.querySelectorAll('.wce-btn').forEach(function(b){ b.remove(); });
+
+    // Lokalen Video-Upload entfernen (User-Wunsch: Video-Link ersetzt das)
+    var videoEl = findUploadElement('video') || findVisibleByText('Video');
+    if(videoEl && videoEl.parentNode === bildEl.parentNode){
+        videoEl.remove();
+    }
+
+    var v = makeStyledBtn('📹', 'Video-Link', 'Video als Link einfügen (YouTube, Vimeo)', 'wce-vlink-btn', showVideoDialog);
+    var l = makeStyledBtn('🕐', 'Geplant', 'Beitrag für später planen', 'wce-later-btn', function(){
         var c = (ta.value||'').trim();
         if(!c){ Toast.error('Bitte zuerst Text eingeben'); return; }
         showScheduleDialog(c, ta);
     });
-    var parent = send.parentElement;
-    if(!parent) return false;
-    parent.insertBefore(lF, send);
-    parent.insertBefore(vF, lF);
-    console.warn('[wce] Buttons injected (fallback right) – Bild-Element nicht gefunden');
+    v.dataset.wcePos = 'left';
+    l.dataset.wcePos = 'left';
+
+    bildEl.parentNode.insertBefore(v, bildEl.nextSibling);
+    bildEl.parentNode.insertBefore(l, v.nextSibling);
+    send.dataset.wceMarked = '1';
+    console.log('[wce] Buttons placed LEFT after Bild');
     return true;
 }
 
@@ -353,13 +337,13 @@ setInterval(function(){
     }
 }, 500);
 
-console.log('[wce] v2.4 ready');
+console.log('[wce] v2.5 ready');
 
 window.wceDebug = function(){
     var bildUpload = findUploadElement('image');
     var videoUpload = findUploadElement('video');
     return {
-        version: '2.4',
+        version: '2.5',
         wfcTa: !!document.getElementById('wfc-ta'),
         wfcSend: !!document.getElementById('wfc-send'),
         bildUpload: bildUpload ? bildUpload.tagName+'#'+bildUpload.id+'.'+bildUpload.className : null,
@@ -367,6 +351,7 @@ window.wceDebug = function(){
         bildByText: !!findVisibleByText('Bild'),
         videoByText: !!findVisibleByText('Video'),
         injectedBtns: document.querySelectorAll('.wce-btn').length,
+        leftBtns: document.querySelectorAll('.wce-btn[data-wce-pos="left"]').length,
         apiHooked: typeof API !== 'undefined' && !!API._wceHooked
     };
 };
