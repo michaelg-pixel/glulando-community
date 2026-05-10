@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de \u2014 Post Controller v4.8
+ * glulando.de — Post Controller v4.9
+ * v4.9 (2026-05-10): getWebApp() nutzt active_webapp_id zuerst → Cross-Tenant-Fix
  * v4.8 (2026-05-10): + is_ai_generated IMMER im API-Response (feed/bookmarks/show/create).
  *      Vorher: Frontend musste auf separaten /community/ai-labels Cache (5 Min)
  *      warten \u2192 KI-Posts kurzzeitig ohne Badge. Jetzt: Frontend bekommt
@@ -345,6 +346,22 @@ class PostController
     }
 
     private function getAuthUser(): object { $u = $GLOBALS['auth_user'] ?? null; if (!$u) { Response::error('Nicht autorisiert', 401); exit; } return $u; }
-    private function getWebApp(object $user): object { $w = $this->db->queryOne("SELECT w.id, w.tenant_id, w.founder_cutoff_date FROM webapps w JOIN users u ON u.tenant_id = w.tenant_id WHERE u.id = ? AND w.status = 'active' LIMIT 1", [$user->sub]); if (!$w) { Response::error('Keine aktive WebApp.', 404); exit; } return $w; }
+
+    /**
+     * v4.9: Nutzt active_webapp_id zuerst → Cross-Tenant-Fix (SuperAdmin in fremder Community)
+     */
+    private function getWebApp(object $user): object
+    {
+        $u = $this->db->queryOne("SELECT active_webapp_id FROM users WHERE id = ?", [$user->sub]);
+        if ($u && $u->active_webapp_id) {
+            $w = $this->db->queryOne("SELECT id, tenant_id, founder_cutoff_date FROM webapps WHERE id = ? AND status = 'active'", [$u->active_webapp_id]);
+            if ($w) return $w;
+        }
+        // Fallback: ueber tenant_id (normaler Member)
+        $w = $this->db->queryOne("SELECT w.id, w.tenant_id, w.founder_cutoff_date FROM webapps w JOIN users u ON u.tenant_id = w.tenant_id WHERE u.id = ? AND w.status = 'active' LIMIT 1", [$user->sub]);
+        if (!$w) { Response::error('Keine aktive WebApp.', 404); exit; }
+        return $w;
+    }
+
     private function getJsonInput(): array { return json_decode(file_get_contents('php://input'), true) ?: []; }
 }
