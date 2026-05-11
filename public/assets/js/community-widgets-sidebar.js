@@ -1,9 +1,12 @@
 /**
- * community-widgets-sidebar.js v3.6
+ * community-widgets-sidebar.js v3.7
+ * v3.7: renderMyReferral zeigt dynamische Punkte + Boost-Badge + Live-Countdown.
+ *       Quelle: /me/widgets liefert points_per_referral, boost_active,
+ *       boost_factor, boost_expires_at (siehe UserWidgetController v1.5).
+ *       Countdown laeuft als 1s-Tick; bei Ablauf wird Widget neu geladen.
  * v3.6: next_events Click bleibt im Feed - Post-Element wird gescrollt + highlighted
- *       (kein Seiten-Wechsel mehr, wenn Post im aktuellen DOM ist).
- * v3.5: next_events Widget zeigt Bild + Titel + Datum als klickbare Card.
- * v3.4: openCommunityCatalog/openUserCatalog laden vor Catalog-Open aktuelle Liste.
+ * v3.5: next_events Widget zeigt Bild + Titel + Datum als klickbare Card
+ * v3.4: openCommunityCatalog/openUserCatalog laden vor Catalog-Open
  * v3.3: Layout-Fix Dashboard
  * v3.2: Drag&Drop Sortierung
  */
@@ -23,6 +26,7 @@ var _ROUTES_PIN = ['/feed'];
 var _ROUTES_DASHBOARD = ['/dashboard'];
 var _ROUTES_DRAWER_ALL = ['/feed','/dashboard','/community'];
 var _ROUTES_DRAWER_PREFIX = ['/spaces/'];
+var _boostTickHandle = null; // v3.7: globaler Countdown-Ticker
 
 function isAdmin(){ return typeof State!=='undefined' && State.user && (State.user.role==='admin'||State.user.role==='superadmin'); }
 function esc(s){ return !s?'':String(s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
@@ -90,7 +94,6 @@ function injectCSS(){
         '.cw-cta{display:block;width:100%;padding:8px;background:#00a884;color:#fff;border-radius:8px;text-align:center;text-decoration:none;font-size:12px;font-weight:600;margin-top:8px;border:none;cursor:pointer}',
         '.cw-online-dot{width:7px;height:7px;border-radius:50%;background:#22c55e;flex-shrink:0;display:inline-block;margin-right:4px}',
         '.cw-empty{text-align:center;padding:12px 10px;color:#94a3b8;font-size:11px}',
-        /* v3.5+ next_events Card */
         '.cw-ev-row{display:flex;align-items:center;gap:9px;padding:6px;margin:0 -4px 4px;border-radius:8px;text-decoration:none;color:inherit;cursor:pointer;transition:background .15s}',
         '.cw-ev-row:hover{background:#f1f5f9}',
         '.cw-ev-row:last-child{margin-bottom:0}',
@@ -98,7 +101,6 @@ function injectCSS(){
         '.cw-ev-meta{flex:1;min-width:0}',
         '.cw-ev-title{font-size:12px;font-weight:600;color:#1e293b;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-bottom:2px}',
         '.cw-ev-date{font-size:10px;color:#00a884;font-weight:600}',
-        /* v3.6 Highlight beim Scrollen zum Post im Feed */
         '.cw-post-hl{animation:cw-flash 2.2s ease}',
         '@keyframes cw-flash{0%{box-shadow:0 0 0 0 rgba(0,168,132,.55),0 0 0 0 rgba(0,168,132,.4)}40%{box-shadow:0 0 0 4px rgba(0,168,132,.55),0 0 24px 6px rgba(0,168,132,.25)}100%{box-shadow:0 0 0 0 rgba(0,168,132,0),0 0 0 0 rgba(0,168,132,0)}}',
         '.cw-modal{position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:60;display:flex;align-items:center;justify-content:center;padding:16px}',
@@ -117,6 +119,13 @@ function injectCSS(){
         '.cw-link-rm{background:none;border:none;color:#ef4444;font-size:14px;cursor:pointer;padding:0 4px}',
         '.cw-quick-link{display:block;padding:7px 10px;background:#fff;border:1px solid #e2e8f0;border-radius:8px;font-size:12px;font-weight:600;color:#1e293b;text-decoration:none;margin-bottom:6px;text-align:center;transition:all .15s}',
         '.cw-quick-link:hover{border-color:#00a884;color:#00a884}',
+        /* v3.7: Referral-Boost Badge + Countdown */
+        '.cw-boost-badge{display:flex;align-items:center;gap:6px;background:linear-gradient(90deg,#f59e0b,#ef4444);color:#fff;padding:6px 9px;border-radius:8px;margin-bottom:6px;font-size:11px;font-weight:700;box-shadow:0 2px 6px rgba(239,68,68,.25)}',
+        '.cw-boost-badge .cw-boost-icon{font-size:14px;line-height:1}',
+        '.cw-boost-cd{margin-left:auto;font-variant-numeric:tabular-nums;background:rgba(255,255,255,.22);padding:2px 6px;border-radius:5px;font-size:10px}',
+        '.cw-ref-pts{font-size:12px;color:#64748b;margin-bottom:6px;display:flex;align-items:center;gap:4px}',
+        '.cw-ref-pts strong{color:#0f172a;font-weight:700}',
+        '.cw-ref-pts .cw-old-pts{text-decoration:line-through;color:#cbd5e1;font-size:11px;font-weight:500}',
     ].join('\n');
     document.head.appendChild(s);
 }
@@ -195,10 +204,6 @@ function renderRecommendation(d){
     var url = d.url ? '<a class="cw-cta" href="'+esc(d.url)+'" target="_blank" rel="noopener">Anschauen'+(price?' &middot; '+price:'')+'</a>' : '';
     return img + '<div style="font-weight:700;font-size:12px;line-height:1.3">'+esc(d.name.substring(0,60))+'</div>' + url;
 }
-/**
- * v3.5+: Klickbare Event-Card mit Bild + Datum.
- * v3.6: Klick scrollt zum Post im Feed wenn vorhanden, sonst SPA-Nav (data-link).
- */
 function renderNextEvents(d){
     var ev = d.events || [];
     if(!ev.length) return '<div class="cw-empty">Keine Events</div>';
@@ -222,17 +227,13 @@ function renderNextEvents(d){
     }).join('');
 }
 
-/**
- * v3.6: Versucht zuerst Inline-Scroll im aktuellen Feed.
- * Gibt true zurueck wenn Post gefunden + gescrollt wurde -> Caller cancelt Navigation.
- */
 function tryScrollToPostInFeed(postId){
     if(!postId) return false;
     var el = document.querySelector('[data-post-id="'+postId+'"]');
     if(!el) return false;
     try{ el.scrollIntoView({behavior:'smooth', block:'center'}); }catch(_){ el.scrollIntoView(); }
     el.classList.remove('cw-post-hl');
-    void el.offsetWidth; // restart animation
+    void el.offsetWidth;
     el.classList.add('cw-post-hl');
     setTimeout(function(){ el.classList.remove('cw-post-hl'); }, 2400);
     return true;
@@ -277,11 +278,44 @@ function renderMyStreak(w){
     var s = d.streak_days || 0;
     return '<div style="text-align:center;padding:4px 0"><div style="font-size:28px">&#128293;</div><div style="font-size:22px;font-weight:800;margin-top:2px">'+s+'</div><div style="font-size:10px;color:#64748b">Tage in Folge</div></div>';
 }
+/**
+ * v3.7: Dynamische Punkte + Boost-Badge + Live-Countdown.
+ * Datenquelle: UserWidgetController::wReferral() v1.5.
+ */
 function renderMyReferral(w){
     var d = w.data || {};
     if(!d.url) return '<div class="cw-empty">Kein Referral-Link</div>';
     var short = d.url.replace(/^https?:\/\//,'');
-    return '<div style="font-size:11px;color:#64748b;margin-bottom:6px">+50 XP pro Beitritt:</div><div style="font-size:10px;font-family:monospace;background:#f8fafc;padding:6px;border-radius:6px;border:1px solid #e2e8f0;word-break:break-all;margin-bottom:6px">'+esc(short)+'</div><button class="cw-cta" onclick="navigator.clipboard.writeText(\''+esc(d.url)+'\');if(typeof Toast!==\'undefined\')Toast.success(\'Link kopiert!\')">Link kopieren</button>';
+    var base = parseInt(d.points_per_referral || 0, 10);
+    var eff  = parseInt(d.effective_points || base, 10);
+    var boost = !!d.boost_active;
+    var factor = parseFloat(d.boost_factor || 1);
+
+    // Boost-Badge mit Live-Countdown (Hydration in hydrateBoostCountdowns)
+    var boostHtml = '';
+    if(boost && d.boost_expires_at){
+        var expTs = Date.parse(d.boost_expires_at);
+        var factorStr = (factor % 1 === 0) ? factor.toFixed(0) : factor.toFixed(1);
+        boostHtml = '<div class="cw-boost-badge" data-boost-expires="'+expTs+'">' +
+            '<span class="cw-boost-icon">&#128640;</span>' +
+            '<span>'+factorStr+'x Referral-Boost aktiv</span>' +
+            '<span class="cw-boost-cd">&hellip;</span>' +
+        '</div>';
+    }
+
+    var ptsLine;
+    if(boost && eff > base){
+        ptsLine = '<div class="cw-ref-pts">Pro Beitritt: <strong>+'+eff+' Punkte</strong> <span class="cw-old-pts">+'+base+'</span></div>';
+    } else if(base > 0){
+        ptsLine = '<div class="cw-ref-pts">Pro Beitritt: <strong>+'+base+' Punkte</strong></div>';
+    } else {
+        ptsLine = '';
+    }
+
+    var safeUrl = String(d.url).replace(/'/g, "\\'");
+    return boostHtml + ptsLine +
+        '<div style="font-size:10px;font-family:monospace;background:#f8fafc;padding:6px;border-radius:6px;border:1px solid #e2e8f0;word-break:break-all;margin-bottom:6px">'+esc(short)+'</div>' +
+        '<button class="cw-cta" onclick="navigator.clipboard.writeText(\''+safeUrl+'\');if(typeof Toast!==\'undefined\')Toast.success(\'Link kopiert!\')">Link kopieren</button>';
 }
 function renderQuickLinks(w){
     var links = (w.config && w.config.links) || [];
@@ -291,6 +325,44 @@ function renderQuickLinks(w){
         var label = l.label || url;
         return '<a class="cw-quick-link" href="'+esc(url)+'" target="_blank" rel="noopener">'+esc(label)+'</a>';
     }).join('');
+}
+
+/**
+ * v3.7: Live-Countdown fuer alle aktiven Boost-Badges.
+ * Wird nach jedem Render aufgerufen. Tickt 1x/Sekunde.
+ * Bei Ablauf -> User-Widgets neu laden, damit Badge weg ist.
+ */
+function fmtCountdown(ms){
+    if(ms <= 0) return 'abgelaufen';
+    var s = Math.floor(ms/1000);
+    var d = Math.floor(s/86400); s -= d*86400;
+    var h = Math.floor(s/3600); s -= h*3600;
+    var m = Math.floor(s/60); s -= m*60;
+    if(d > 0) return d+'d '+h+'h';
+    if(h > 0) return h+'h '+(m<10?'0':'')+m+'m';
+    return m+'m '+(s<10?'0':'')+s+'s';
+}
+function tickBoostCountdowns(){
+    var badges = document.querySelectorAll('.cw-boost-badge[data-boost-expires]');
+    if(!badges.length) return;
+    var now = Date.now();
+    var anyExpired = false;
+    badges.forEach(function(b){
+        var exp = parseInt(b.getAttribute('data-boost-expires'), 10) || 0;
+        var rem = exp - now;
+        var cd = b.querySelector('.cw-boost-cd');
+        if(cd) cd.textContent = fmtCountdown(rem);
+        if(rem <= 0) anyExpired = true;
+    });
+    if(anyExpired){
+        // Boost abgelaufen -> Widget-Daten refreshen, damit Badge verschwindet
+        (async function(){ await loadUserWidgets(); refreshAll(); })();
+    }
+}
+function startBoostTicker(){
+    if(_boostTickHandle) return;
+    tickBoostCountdowns();
+    _boostTickHandle = setInterval(tickBoostCountdowns, 1000);
 }
 
 var _dragSrc = null;
@@ -370,6 +442,7 @@ function refreshDrawer(){
     if(d && d.classList.contains('cw-d-open')){
         d.innerHTML = drawerHtml();
         bindAllEvents(d); bindTabEvents(d);
+        startBoostTicker();
     }
 }
 function bindTabEvents(scope){
@@ -400,18 +473,15 @@ function bindAllEvents(scope){
     scope.querySelectorAll('.cw-edit[data-edit-user]').forEach(function(b){
         b.onclick = function(){ openEditor(b.dataset.editUser, b.dataset.type); };
     });
-    // v3.6: Event-Card Click - inline scrollen wenn Post im Feed sichtbar
     scope.querySelectorAll('.cw-ev-row[data-event-post]').forEach(function(row){
         row.addEventListener('click', function(e){
             var pid = parseInt(row.getAttribute('data-event-post'), 10) || 0;
             if(!pid) return;
-            // Drawer schliessen falls offen, damit User den Post sieht
             var drawerOpen = document.getElementById('cw-drawer') && document.getElementById('cw-drawer').classList.contains('cw-d-open');
             if(tryScrollToPostInFeed(pid)){
                 e.preventDefault(); e.stopPropagation();
                 if(drawerOpen) closeDrawer();
             }
-            // sonst: data-link greift, SPA navigiert zu /posts/{id}
         });
     });
     bindDragDrop(scope);
@@ -423,6 +493,7 @@ function refreshAll(){
     var dc = document.getElementById(DASH_COL_ID);
     if(dc){ dc.innerHTML = pinSidebarHtml(); bindAllEvents(dc); bindPinAddBtns(dc); }
     refreshDrawer();
+    startBoostTicker();
 }
 
 async function openCommunityCatalog(){
@@ -598,6 +669,7 @@ async function attachToPage(){
     }
 
     placeToggle();
+    startBoostTicker();
 }
 
 function placeToggle(){
@@ -643,6 +715,7 @@ function openDrawer(){
         d.classList.add('cw-d-open');
         document.getElementById('cw-backdrop').classList.add('cw-d-open');
     }, 10);
+    startBoostTicker();
 }
 function closeDrawer(){
     var d = document.getElementById('cw-drawer'); var bd = document.getElementById('cw-backdrop');
