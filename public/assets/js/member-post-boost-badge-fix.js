@@ -1,11 +1,11 @@
 /**
- * member-post-boost-badge-fix.js v1.0
+ * member-post-boost-badge-fix.js v1.1
  *
- * UI-Fix: Der "Geboostet"-Badge (.m-pb-crown) hatte gelben Gradient mit
- * dunkelbrauner Schrift — auf weißem Post-Hintergrund schlecht lesbar.
+ * Boost-Badge (.m-pb-crown) im Luxus-Look:
+ * Tiefes Schwarz mit Gold-Akzent (Border + Text + Glow).
  *
- * Neue Optik: tiefes Amber/Orange + weiße Schrift mit Textschatten +
- * dezenter Border. Klar lesbar, premium-mäßig, Krone-Emoji bleibt unverändert.
+ * Klar abgegrenzt vom Post-Hintergrund, premium und unaufdringlich.
+ * Krone-Emoji bleibt unverändert, bekommt aber leichten Gold-Glow.
  *
  * Lädt NACH member-post-boost.js und member-post-boost-cf-patch.js.
  */
@@ -16,19 +16,20 @@
     s.id = 'm-pb-badge-fix-css';
     s.textContent = [
         '.m-pb-crown{',
-        'background:linear-gradient(135deg,#D97706,#B45309) !important;',
-        'color:#fff !important;',
-        'border:1px solid rgba(255,255,255,.35) !important;',
-        'box-shadow:0 2px 8px rgba(180,83,9,.45) !important;',
-        'text-shadow:0 1px 1px rgba(0,0,0,.3);',
-        'padding:4px 10px !important;',
-        'letter-spacing:.3px;',
+        'background:linear-gradient(135deg,#1a1a1a 0%,#000 100%) !important;',
+        'color:#FBBF24 !important;',
+        'border:1px solid #D4AF37 !important;',
+        'box-shadow:0 2px 10px rgba(212,175,55,.35),inset 0 1px 0 rgba(212,175,55,.18) !important;',
+        'text-shadow:0 1px 2px rgba(0,0,0,.5);',
+        'padding:4px 11px !important;',
+        'letter-spacing:.4px;',
         'font-size:11px !important;',
+        'font-weight:600 !important;',
         '}',
-        '.m-pb-crown .m-pb-ico{text-shadow:none}',
+        '.m-pb-crown .m-pb-ico{text-shadow:0 1px 2px rgba(212,175,55,.4) !important}',
         // Mobile: etwas kompakter
         '@media (max-width:600px){',
-        '.m-pb-crown{font-size:10px !important;padding:3px 8px !important;top:-9px !important;right:10px !important}',
+        '.m-pb-crown{font-size:10px !important;padding:3px 9px !important;top:-9px !important;right:10px !important}',
         '}',
     ].join('');
     document.head.appendChild(s);
