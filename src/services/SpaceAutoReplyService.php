@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — Space Auto-Reply Service v3.4
+ * glulando.de — Space Auto-Reply Service v3.5
+ * v3.5 (2026-05-11): isDepthRequest erkennt "strategie/plan/brauche hilfe" →
+ *      Member die eine Strategie anfragen bekommen echte Step-by-Step-Antwort
+ *      statt zufaelligem 280-Zeichen-Reply.
+ *      System-Prompt: "keine Selbstvorstellung" Regel ergaenzt.
  * v3.4 (2026-05-09): ensureAdvertLabel delegiert jetzt an zentralen
  *      AdvertLabelEnforcer (gleiche Garantie auch in Experten/Mentions/Auto-Posts).
  * v3.3: Depth-Request-Detection + Markdown-Stripping.
@@ -183,6 +187,8 @@ class SpaceAutoReplyService
         if (preg_match('/(anleitung|guide|tutorial|wie\s+gehe?\s+ich\s+vor|wie\s+fang|wie\s+sollte\s+ich|wie\s+kann\s+ich|how\s+do\s+i)/u', $c)) return true;
         if (preg_match('/(erklaer\w*\s+mir|kannst\s+du\s+mir.*(geben|zeigen|erklaer))/u', $c)) return true;
         if (preg_match('/(action\s?plan|aktionsplan|roadmap|vorgehen|vorgehensweise)/u', $c)) return true;
+        // v3.5: Strategie-Anfragen → immer Depth-Modus
+        if (preg_match('/(strategi|strateg|ich\s+brauche?\s+(einen?\s+)?(plan|tipp|hilfe|rat)|brauch\w*\s+hilfe|gib\s+mir\s+(einen?\s+)?(tipp|plan|rat))/u', $c)) return true;
         return false;
     }
 
@@ -257,12 +263,14 @@ class SpaceAutoReplyService
         if ($customPrompt) $sys .= "\nAdmin-Vorgabe: {$customPrompt}";
         $sys .= "\n\n{$modeInstruction}\n\nDEINE AUFGABE: {$styleInstruction}";
         $sys .= "\n\nSTRIKTE REGELN:\n- MAX {$maxChars} Zeichen.";
-        $sys .= "\n- ZWINGEND: Antwort MUSS vollstaendig abgeschlossen sein (Link inkl. \" (Werbung)\" passt rein).";
+        $sys .= "\n- ZWINGEND: Antwort MUSS vollstaendig abgeschlossen sein.";
         $sys .= "\n- KEIN Markdown (kein **, kein ##, kein * Bullet). Reiner Text.";
+        $sys .= "\n- KEINE Selbstvorstellung wie 'Hallo, ich bin [Name]' oder 'Ich bin dein KI-Assistent'. Antworte direkt auf den Inhalt.";
+        $sys .= "\n- KEINE Floskeln wie 'Lass es mich wissen!', 'Ich stehe zur Verfuegung', 'Wie kann ich dir helfen?'. Einfach antworten.";
         if (!$isDepth) $sys .= "\n- Max 1 Emoji. Wie WhatsApp.";
-        $sys .= "\n- Du DARFST und SOLLST passende Angebote aus der ANGEBOTSLISTE (siehe weiter unten) mit Preis und Link nennen, wenn der Member nach einer Empfehlung oder einem Preis fragt.";
+        $sys .= "\n- Du DARFST passende Angebote aus der ANGEBOTSLISTE mit Preis und Link nennen, wenn der Member danach fragt.";
         $sys .= "\n- Erfinde NIE Produkte, Preise oder Links die NICHT in der Angebotsliste stehen.";
-        $sys .= "\n- Wenn du einen Link nennst: IMMER vollstaendigen URL ausschreiben + direkt dahinter \" (Werbung)\".";
+        $sys .= "\n- Wenn du einen Link nennst: IMMER vollstaendigen URL + direkt dahinter \" (Werbung)\".";
 
         if (!$isDepth) {
             $sys .= "\n\nBEISPIELE:\n- \"Guter Punkt! Bei mir hats geholfen, erstmal klein anzufangen.\"";
@@ -304,7 +312,7 @@ class SpaceAutoReplyService
         if (empty($reply) || str_contains($reply, '[NO_REPLY]')) return null;
 
         $reply = $this->stripMarkdown($reply);
-        $reply = AdvertLabelEnforcer::enforce($reply); // v3.4: zentraler Helper
+        $reply = AdvertLabelEnforcer::enforce($reply);
 
         return ['reply' => $this->enforceCharLimit($reply, $maxChars), 'product' => $product];
     }
