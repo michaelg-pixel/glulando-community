@@ -1,8 +1,11 @@
 <?php
 /**
- * glulando.de — Community AI Controller v2.8
+ * glulando.de — Community AI Controller v2.9
+ * v2.9 (2026-05-11): + Thread-Kontext im System-Prompt (verhindert doppelte
+ *      KI-Antworten von verschiedenen Experten). + Hard-Cap: max 2 KI-Kommentare
+ *      pro Post. + getThreadContext() Helper. buildAiComment/buildAiReply lesen
+ *      jetzt bestehende Kommentare und weisen die KI an, etwas Neues zu bringen.
  * v2.8 (2026-05-10): MAX_REPLY_CHARS 280→800, max_tokens 220→500.
- *      KI-Coach-Antworten wurden bei URLs abgeschnitten. Fix.
  * v2.7 (2026-05-09): + AiComplianceTextRules in buildAiReply + buildAiComment.
  * v2.6 (2026-05-08): + OfferContextHelper im Prompt.
  * v2.5: COMPLIANCE — is_ai_reply=1 beim INSERT.
@@ -27,6 +30,9 @@ class CommunityAiController
     private Database $db;
 
     private const MAX_REPLY_CHARS = 800;
+    private const MAX_AI_COMMENTS_PER_POST = 2; // Hard-Cap gegen KI-Spam
+    private const THREAD_CONTEXT_LIMIT = 10;    // letzte N Kommentare als Kontext
+
     private const VALID_EXPERT_TONES = ['friendly','professional','direct'];
 
     private const REPLY_STYLES = [
@@ -155,6 +161,13 @@ class CommunityAiController
         $postId = (int)($params['postId'] ?? 0);
         $post = $this->db->queryOne("SELECT p.*, u.name as author_name FROM posts p JOIN users u ON u.id = p.user_id WHERE p.id = ? AND p.webapp_id = ?", [$postId, $webapp->id]);
         if (!$post) Response::error('Post nicht gefunden.', 404);
+
+        // v2.9: Hard-Cap pruefen — max N KI-Kommentare pro Post
+        if (self::aiCommentCount($postId) >= self::MAX_AI_COMMENTS_PER_POST) {
+            Response::error('Bereits genug KI-Antworten auf diesem Post (Anti-Spam-Limit).', 429);
+            return;
+        }
+
         $comment = $this->buildAiComment($post, $webapp->id, $postId);
         if (!$comment) Response::error('KI konnte nicht generieren.', 500);
         $commenterId = self::getAdminId($webapp->id) ?? $user->sub;
@@ -173,6 +186,46 @@ class CommunityAiController
         $post = $this->db->queryOne("SELECT p.*, u.name as author_name FROM posts p JOIN users u ON u.id = p.user_id WHERE p.id = ? AND p.webapp_id = ?", [$postId, $webapp->id]);
         if (!$post) Response::error('Post nicht gefunden.', 404);
         Response::success(['suggestion' => $this->buildAiComment($post, $webapp->id, $postId)]);
+    }
+
+    /**
+     * v2.9: Laedt bestehende Kommentare als Thread-Kontext.
+     * Verhindert, dass mehrere KI-Experten identische Antworten geben.
+     */
+    private static function getThreadContext(int $postId, ?int $excludeCommentId = null): string
+    {
+        $db = Database::getInstance();
+        $sql = "SELECT c.content, c.is_ai_reply, u.first_name, u.name
+                FROM comments c JOIN users u ON u.id = c.user_id
+                WHERE c.post_id = ? AND c.parent_id IS NULL";
+        $params = [$postId];
+        if ($excludeCommentId) { $sql .= " AND c.id <> ?"; $params[] = $excludeCommentId; }
+        $sql .= " ORDER BY c.created_at ASC LIMIT " . self::THREAD_CONTEXT_LIMIT;
+        $rows = $db->query($sql, $params);
+        if (empty($rows)) return '';
+
+        $lines = [];
+        foreach ($rows as $r) {
+            $who = $r->first_name ?: $r->name ?: 'Member';
+            $marker = $r->is_ai_reply ? '[KI]' : '[Member]';
+            $preview = mb_substr(trim(preg_replace('/\s+/', ' ', (string)$r->content)), 0, 220);
+            $lines[] = "- {$marker} {$who}: {$preview}";
+        }
+        return "\n\nBEREITS IM THREAD GESCHRIEBEN — WIEDERHOLE DIESE INHALTE NICHT:\n"
+             . implode("\n", $lines)
+             . "\n\nDeine Antwort MUSS einen ANDEREN Aspekt/Winkel bringen als oben. "
+             . "Keine Listen wiederholen, die schon genannt wurden. Wenn du nichts wirklich Neues beitragen kannst, "
+             . "antworte kurz und persoenlich (1-2 Saetze, eigene Erfahrung oder Gegenfrage) — niemals eine generische Liste.";
+    }
+
+    /** v2.9: Zaehlt bestehende KI-Kommentare auf einem Post (Top-Level). */
+    private static function aiCommentCount(int $postId): int
+    {
+        $r = Database::getInstance()->queryOne(
+            "SELECT COUNT(*) as cnt FROM comments WHERE post_id = ? AND parent_id IS NULL AND is_ai_reply = 1",
+            [$postId]
+        );
+        return $r ? (int)$r->cnt : 0;
     }
 
     public static function buildAiReply(int $webappId, int $postId, string $postContent, string $commentContent, string $authorName, int $commentUserId = 0): ?string
@@ -208,6 +261,9 @@ class CommunityAiController
         if ($cfg->recommend_products ?? true) {
             try { $sys .= CourseRecommendationContext::getFullProductContext($webappId); } catch (\Throwable $e) {}
         }
+
+        // v2.9: Thread-Kontext einfuegen (gegen Duplikate)
+        $sys .= self::getThreadContext($postId);
 
         $sys .= "\n\nDEINE AUFGABE: {$chosenStyle}";
         $sys .= "\n\nSTRIKTE REGELN:";
@@ -274,6 +330,9 @@ class CommunityAiController
             try { $sys .= CourseRecommendationContext::getFullProductContext($webappId); } catch (\Throwable $e) {}
         }
 
+        // v2.9: Thread-Kontext einfuegen (gegen Duplikate)
+        $sys .= self::getThreadContext($postId);
+
         $sys .= "\n\nDEINE AUFGABE: {$chosenStyle}";
         $sys .= "\n\nSTRIKTE REGELN:";
         $sys .= "\n- Max " . self::MAX_REPLY_CHARS . " Zeichen. Niemals mitten in einer URL oder einem Satz abbrechen.";
@@ -314,9 +373,7 @@ class CommunityAiController
     {
         if (mb_strlen($text) <= self::MAX_REPLY_CHARS) return $text;
         $cut = mb_substr($text, 0, self::MAX_REPLY_CHARS);
-        // Nie mitten in einer URL abschneiden
         if (preg_match('/https?:\/\/\S+$/', $cut)) {
-            // URL am Ende unvollstaendig — geh zurueck zum letzten Satzende vor der URL
             $cut = preg_replace('/\s*https?:\/\/\S+$/', '', $cut);
         }
         $lastDot = max((int)mb_strrpos($cut, '.'), (int)mb_strrpos($cut, '!'), (int)mb_strrpos($cut, '?'));
