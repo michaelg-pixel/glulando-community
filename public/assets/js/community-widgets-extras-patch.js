@@ -1,5 +1,7 @@
 /**
- * community-widgets-extras-patch.js v1.1
+ * community-widgets-extras-patch.js v1.2
+ * v1.2: Tagesdeal-Card komplett ausblenden bei abgelaufenem Counter
+ *       (vorher: nur "Abgelaufen" angezeigt, Card blieb sichtbar).
  * v1.1: Bug-Fixes
  *  - Initial Race: Wenn loadCommunity() VOR API-Hook lief und Cache leer ist,
  *    triggert patchEmptyCards einmalig einen aktiven Reload (mit Mutex).
@@ -198,7 +200,12 @@ function startCountdowns(){
         document.querySelectorAll('.cw-deal-cd').forEach(function(el){
             var ends = parseInt(el.dataset.ends,10) || 0;
             var diff = ends - Date.now();
-            if(diff <= 0){ el.textContent = 'Abgelaufen'; return; }
+            // v1.2: Bei Ablauf komplette Tagesdeal-Card ausblenden statt nur Counter-Text aendern
+            if(diff <= 0){
+                var card = el.closest('.cw-card');
+                if(card) card.style.display = 'none';
+                return;
+            }
             var h = Math.floor(diff/3600000);
             var m = Math.floor((diff%3600000)/60000);
             var s = Math.floor((diff%60000)/1000);
