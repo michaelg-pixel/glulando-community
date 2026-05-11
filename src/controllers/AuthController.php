@@ -1,6 +1,12 @@
 <?php
 /**
- * glulando.de — Auth Controller v6.1 (LITE)
+ * glulando.de — Auth Controller v6.2 (LITE)
+ * v6.2 11.05.2026: me() — daily_login wird jetzt SYNCHRON vergeben (statt
+ *      via register_shutdown_function). Vorher: Shutdown-Callback war
+ *      unreliable, daily_login wurde an manchen Tagen nicht vergeben
+ *      (z.B. 11.05.2026 user_id=19 webapp_id=1 — kein Eintrag trotz Login).
+ *      DS24-Tracking laeuft weiterhin nicht-blockierend (jetzt via
+ *      MemberActivityHooks::onDailyLogin selbst).
  * v6.1 06.05.2026: signupAdmin() — loggt ai_disclosure + ai_profiling in
  *       consent_log wenn ai_consent im Payload (EU AI Act Art. 50 + UWG §5a).
  *       Frontend admin-signup-page.js v1.4 sendet das Flag jetzt mit; vorher
@@ -411,9 +417,17 @@ class AuthController
         $credits = $this->db->queryOne("SELECT balance, total_purchased, total_used FROM user_credits WHERE user_id = ? AND webapp_id = ?", [$user->id, $webapp->id ?? 0]);
         $intent = $this->db->queryOne("SELECT intent, niche, experience_level, monthly_goal_eur, onboarding_completed, onboarding_step, onboarding_answers, first_quick_win_at, first_quick_win_type FROM user_intent_profiles WHERE user_id = ?", [$user->id]);
         $isMember = in_array($user->role, ['free', 'member']);
+        // v6.2: daily_login SYNCHRON vergeben (vorher via register_shutdown_function -> unreliable).
+        // MemberActivityHooks v2.3+ kuemmert sich intern um langsames DS24-Tracking (Shutdown).
         if ($isMember && $webapp) {
             $alreadyToday = $this->db->queryOne("SELECT id FROM gamification_points WHERE user_id=? AND webapp_id=? AND reference_type='daily_login' AND DATE(created_at)=CURDATE() LIMIT 1", [$user->id, $webapp->id]);
-            if (!$alreadyToday) { $uid = (int)$user->id; $wid = (int)$webapp->id; register_shutdown_function(function() use ($uid, $wid) { try { MemberActivityHooks::onDailyLogin($uid, $wid); } catch (\Throwable $e) {} }); }
+            if (!$alreadyToday) {
+                try {
+                    MemberActivityHooks::onDailyLogin((int)$user->id, (int)$webapp->id);
+                } catch (\Throwable $e) {
+                    error_log("[me] daily_login award failed: " . $e->getMessage());
+                }
+            }
         }
         $flags = [];
         if ($webapp) { $flagRows = $this->db->query("SELECT feature, enabled FROM feature_flags WHERE webapp_id = ?", [$webapp->id]); foreach ($flagRows as $f) $flags[$f->feature] = (bool) $f->enabled; }
