@@ -1,5 +1,10 @@
 /**
- * community-widget-scheduled-posts.js v1.2
+ * community-widget-scheduled-posts.js v1.3
+ * v1.3 (11.05.2026): CROSS-COMMUNITY-FIX — PATCH/DELETE schicken webapp_id als
+ *       Query-Param mit, damit Edit/Löschen in der richtigen Community greift.
+ *       Frontend filtert das Widget bereits via webapp_id; Backend brauchte aber
+ *       ebenfalls den Hinweis, sonst wurde via Heim-Webapp des Tenants gesucht
+ *       → Post nicht gefunden → Fehler.
  * v1.2 (11.05.2026): TIMEZONE-FIX — DB-Strings werden jetzt als UTC interpretiert
  *       (Append "Z" wenn kein Offset). Das ist die Frontend-Seite zu Controller v3.2.
  *       Vorher: DB lieferte "2026-05-11 09:00:00" → new Date() parste als Browser-
@@ -19,6 +24,14 @@ var CACHE_TTL_MS = 8000;
 
 function esc(s){ return !s?'':String(s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
 function pad(n){ return n<10?'0'+n:n; }
+
+function currentWebappId(){
+    try{ return localStorage.getItem('gl_last_community') || null; }catch(e){ return null; }
+}
+function widQS(){
+    var w = currentWebappId();
+    return w ? ('?webapp_id=' + w) : '';
+}
 
 /* v1.2: DB-Strings ohne TZ-Info als UTC behandeln */
 function parseDbDate(s){
@@ -48,9 +61,7 @@ function toLocalInput(dtStr){
 async function fetchPosts(force){
     if(!force && CACHE.posts && (Date.now()-CACHE.ts) < CACHE_TTL_MS) return CACHE.posts;
     try{
-        var wid = (typeof localStorage!=='undefined') ? localStorage.getItem('gl_last_community') : null;
-        var qs = wid ? ('?webapp_id='+wid) : '';
-        var r = await API.get('/me/widgets'+qs);
+        var r = await API.get('/me/widgets'+widQS());
         var widgets = (r && r.widgets) || [];
         var w = widgets.find(function(x){ return x.type === 'my_scheduled_posts'; });
         var posts = (w && w.data && w.data.posts) || [];
@@ -114,7 +125,8 @@ function bindRowEvents(scope){
 async function deletePost(id){
     if(!confirm('Geplanten Beitrag wirklich l\u00f6schen?')) return;
     try{
-        await API.del('/community/schedule-post/'+id);
+        /* v1.3: webapp_id mitgeben damit Backend in der richtigen Community sucht */
+        await API.del('/community/schedule-post/'+id+widQS());
         if(typeof Toast!=='undefined') Toast.success('Gel\u00f6scht');
         CACHE.posts = null;
         refreshAllWidgetCards();
@@ -166,12 +178,15 @@ async function openEditModal(id){
         if(!dt){ if(typeof Toast!=='undefined') Toast.error('Datum w\u00e4hlen'); return; }
         btn.disabled = true; btn.textContent = '\u23f3 Speichert\u2026';
         try{
-            /* datetime-local Wert → ISO mit Z (UTC). Backend speichert UTC. */
-            await API.patch('/community/schedule-post/'+id, {
+            /* v1.3: webapp_id im Body mitgeben + datetime-local Wert → ISO mit Z (UTC) */
+            var body = {
                 content: content,
                 scheduled_at: new Date(dt).toISOString(),
                 status: 'scheduled'
-            });
+            };
+            var wid = currentWebappId();
+            if(wid) body.webapp_id = parseInt(wid, 10);
+            await API.patch('/community/schedule-post/'+id, body);
             ov.remove();
             if(typeof Toast!=='undefined') Toast.success('Gespeichert');
             CACHE.posts = null;
