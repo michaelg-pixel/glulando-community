@@ -1,14 +1,13 @@
 /**
- * member-post-boost-cf-patch.js v1.0
+ * member-post-boost-cf-patch.js v1.1
  *
- * Ergänzung zu member-post-boost.js:
- * Das aktive Feed-Layout (community-feed-cards.js) rendert Posts mit
- * .cf-card / data-author-id / .cf-menu-actions — nicht mit data-user-id
- * und .wa-msg-actions. Der Original-Boost-Button-Injector matched
- * deshalb keine cf-Cards. Diese Datei rendert den Button dort nach.
+ * v1.1: Unterstützt nun beide aktive Feed-Layouts:
+ *       - .wfc-card (member-wa-feed-cards-patch.js, aktiv im Member-Dashboard)
+ *       - .cf-card  (community-feed-cards.js, /feed-Route)
+ *       Slot je nach Layout: .wfc-menu oder .cf-menu-actions
  *
- * Nutzt die vom Original injizierten CSS-Klassen (.m-pb-active, .m-pb-crown)
- * für Highlight und Krone — also gleiches Aussehen.
+ * Ergänzt member-post-boost.js: Boost-👑-Button auf eigenen Posts rendern,
+ * weil das Original nur wa-msg-* (Chat-Bubble) sucht — nicht die Card-Feeds.
  */
 (function () {
     'use strict';
@@ -71,7 +70,11 @@
         if (!hasVoucher) return;
         var myId = getMyId();
         if (!myId) return;
-        var cards = document.querySelectorAll('.cf-card[data-post-id]:not([data-pb-cf])');
+        // Beide Card-Layouts gleichzeitig erfassen
+        var cards = document.querySelectorAll(
+            '.wfc-card[data-post-id]:not([data-pb-cf]),' +
+            ' .cf-card[data-post-id]:not([data-pb-cf])'
+        );
         cards.forEach(function (p) {
             p.setAttribute('data-pb-cf', '1');
             var ownerId = parseInt(p.getAttribute('data-author-id') || '0', 10);
@@ -79,7 +82,6 @@
             var postId = parseInt(p.getAttribute('data-post-id'), 10);
             if (!postId) return;
             if (boostedCache[postId]) {
-                // schon geboostet → Crown + Highlight setzen
                 p.classList.add('m-pb-active');
                 if (!p.querySelector('.m-pb-crown')) {
                     var crown = document.createElement('div');
@@ -89,13 +91,15 @@
                 }
                 return;
             }
-            var slot = p.querySelector('.cf-menu-actions');
+            // Slot je nach Layout
+            var slot = p.querySelector('.wfc-menu') || p.querySelector('.cf-menu-actions');
             if (!slot || slot.querySelector('.m-pb-btn-cf')) return;
             var btn = document.createElement('button');
-            btn.className = 'btn btn-ghost btn-sm m-pb-btn-cf';
+            btn.className = 'm-pb-btn-cf';
             btn.type = 'button';
             btn.title = 'Post 24h boosten (verbraucht Voucher)';
-            btn.style.cssText = 'font-size:14px;color:#F59E0B';
+            btn.style.cssText = 'background:none;border:none;cursor:pointer;padding:2px;'
+                + 'font-size:14px;color:#F59E0B;line-height:1';
             btn.innerHTML = '\u{1F451}';
             btn.addEventListener('click', function (e) {
                 e.stopPropagation();
@@ -122,7 +126,7 @@
                     if (url.indexOf('/gamification/redeem') !== -1) {
                         Promise.resolve(p).then(function () {
                             setTimeout(function () {
-                                document.querySelectorAll('.cf-card[data-pb-cf]').forEach(function (c) {
+                                document.querySelectorAll('[data-pb-cf]').forEach(function (c) {
                                     c.removeAttribute('data-pb-cf');
                                 });
                                 lastFetch = 0;
