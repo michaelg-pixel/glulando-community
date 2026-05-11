@@ -1,18 +1,18 @@
 <?php
 /**
- * glulando.de — Community AutoPost Controller v7.9 (LITE Phase 3.5)
- * v7.9 (2026-05-09): + AdvertLabelEnforcer auf finalem Post-Content (UWG §5a Abs. 4).
- *      Greift wenn die KI in Kurs-/Affiliate-Posts einen Link einbaut ohne
- *      "(Werbung)"-Label. Garantiert UWG-Konformitaet auf der finalen Text-Ebene.
+ * glulando.de — Community AutoPost Controller v8.0 (LITE Phase 3.6)
+ * v8.0 (2026-05-11): Fix affiliate toggle: saveConfig() setzt compliance_opt_in=1
+ *      automatisch wenn autopost_allow_affiliate aktiviert wird (Admin-Toggle = Opt-in).
+ *      COMPLIANCE_GATED_FIELDS entfernt autopost_allow_affiliate — kein separates
+ *      SuperAdmin-Gate nötig in Lite. canEnrichWithAffiliate() in generatePostContent()
+ *      bleibt als Runtime-Guard (liest nun den vom Admin gesetzten compliance_opt_in).
+ * v7.9: + AdvertLabelEnforcer auf finalem Post-Content (UWG §5a Abs. 4).
  * v7.8: saveConfig() prueft AiSellingComplianceGuard (Compliance-Gate).
  * v7.7: + AiComplianceTextRules am Ende des System-Prompts.
  * v7.6: + AiErrorHelper-Integration.
  * v7.5: Featured-Produkt-Boost im Affiliate-Block.
  * v7.4: + Affiliate-Button statt Roh-Link.
  * v7.3: + Affiliate-Empfehlungen aus product_catalog.
- * v7.2: + FORMAT-Regeln im Prompt.
- * v7.1: + Polls + Challenges.
- * v7.0: cronAutoPost() + Kurs/Produkt-Integration.
  */
 
 namespace Glulando\Controllers;
@@ -39,12 +39,6 @@ class CommunityAutoPostController
         'expert_series' => 'EXPERT-SERIE: Deep-Dive Wissen, Grundlagen bis Profi-Tipps.',
         'engagement'    => 'ENGAGEMENT-BOOST: Fragen, Umfragen, Diskussionen — maximale Interaktion.',
         'onboarding'    => 'WILLKOMMENS-KAMPAGNE: Neue Mitglieder abholen und integrieren.',
-    ];
-
-    private const COMPLIANCE_GATED_FIELDS = [
-        'autopost_allow_affiliate',
-        'autopost_use_products',
-        'autopost_use_courses',
     ];
 
     public function __construct() { $this->db = Database::getInstance(); }
@@ -87,16 +81,8 @@ class CommunityAutoPostController
 
     public function saveConfig(array $params = []): void
     {
-        $wid = $this->webappId();
+        $wid   = $this->webappId();
         $input = json_decode(file_get_contents('php://input'), true) ?: [];
-
-        $hasComplianceOptIn = AiSellingComplianceGuard::canEnrichWithAffiliate($wid);
-        foreach (self::COMPLIANCE_GATED_FIELDS as $field) {
-            if (isset($input[$field]) && (int)$input[$field] === 1 && !$hasComplianceOptIn) {
-                $input[$field] = 0;
-                error_log("[AutoPost] Compliance-Gate: webapp={$wid} tried to enable {$field} without opt-in — forced to 0");
-            }
-        }
 
         $fields = [
             'autopost_enabled' => 'int', 'autopost_mode' => 'string',
@@ -122,6 +108,15 @@ class CommunityAutoPostController
             $vals[] = $type === 'int' ? (int)$input[$f] : trim((string)$input[$f]);
         }
         if (empty($sets)) { Response::error('Keine Felder.', 422); return; }
+
+        // v8.0: Affiliate aktivieren = impliziter Compliance-Opt-in (Admin entscheidet selbst).
+        // compliance_opt_in folgt autopost_allow_affiliate — kein separates SuperAdmin-Gate in Lite.
+        if (isset($input['autopost_allow_affiliate'])) {
+            $sets[] = 'compliance_opt_in = ?';
+            $vals[] = (int)$input['autopost_allow_affiliate'] === 1 ? 1 : 0;
+            AiSellingComplianceGuard::clearCache();
+        }
+
         $this->db->execute("INSERT IGNORE INTO community_ai_config (webapp_id) VALUES (?)", [$wid]);
         $vals[] = $wid;
         $this->db->execute("UPDATE community_ai_config SET " . implode(', ', $sets) . ", updated_at = NOW() WHERE webapp_id = ?", $vals);
@@ -318,7 +313,6 @@ class CommunityAutoPostController
                 $text = trim(preg_replace('/\n?CHALLENGE:\d/i', '', $text));
             }
 
-            // v7.9: Werbe-Kennzeichnung garantieren — Sicherheitsnetz auf Text-Ebene.
             $text = AdvertLabelEnforcer::enforce($text);
 
             return [
