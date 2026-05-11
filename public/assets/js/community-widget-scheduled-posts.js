@@ -1,15 +1,14 @@
 /**
- * community-widget-scheduled-posts.js v1.1
+ * community-widget-scheduled-posts.js v1.2
+ * v1.2 (11.05.2026): TIMEZONE-FIX — DB-Strings werden jetzt als UTC interpretiert
+ *       (Append "Z" wenn kein Offset). Das ist die Frontend-Seite zu Controller v3.2.
+ *       Vorher: DB lieferte "2026-05-11 09:00:00" → new Date() parste als Browser-
+ *       lokal → falsche Anzeige + falsches datetime-local Default.
  * v1.1: + Edit-Modal laedt frisch wenn Cache leer/abgelaufen
- *       + Drag-Prevention auf Action-Buttons (kein versehentlicher Card-Drag)
+ *       + Drag-Prevention auf Action-Buttons
  * v1.0: Renderer + Edit/Delete fuer User-Widget "my_scheduled_posts"
  *
- * Strategie: community-widgets-sidebar.js v3.6 wird NICHT modifiziert.
- * Stattdessen MutationObserver auf cw-card-Elemente: wenn Body als
- * '<div class="cw-empty">my_scheduled_posts</div>' gerendert wurde,
- * ersetzt der Patch den Body durch eine echte Liste.
- *
- * Edit:   PATCH /community/schedule-post/{id}  (datetime + content)
+ * Edit:   PATCH /community/schedule-post/{id}
  * Delete: DELETE /community/schedule-post/{id}
  */
 (function(){
@@ -19,19 +18,30 @@ var CACHE = { posts: null, ts: 0 };
 var CACHE_TTL_MS = 8000;
 
 function esc(s){ return !s?'':String(s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
+function pad(n){ return n<10?'0'+n:n; }
+
+/* v1.2: DB-Strings ohne TZ-Info als UTC behandeln */
+function parseDbDate(s){
+    if(!s) return null;
+    var t = String(s);
+    if (t.length >= 19 && !t.endsWith('Z') && !/[+-]\d{2}:?\d{2}$/.test(t)) {
+        t = t.replace(' ', 'T') + 'Z';
+    } else {
+        t = t.replace(' ', 'T');
+    }
+    var d = new Date(t);
+    return isNaN(d.getTime()) ? null : d;
+}
 
 function fmt(dt){
-    if(!dt) return '';
-    var d = new Date(dt.replace(' ', 'T'));
-    if(isNaN(d.getTime())) return esc(dt);
+    var d = parseDbDate(dt);
+    if(!d) return esc(dt||'');
     return d.toLocaleDateString('de-DE',{day:'2-digit',month:'2-digit'}) + ' ' + d.toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'});
 }
 
-function pad(n){ return n<10?'0'+n:n; }
 function toLocalInput(dtStr){
-    if(!dtStr) return '';
-    var d = new Date(dtStr.replace(' ','T'));
-    if(isNaN(d.getTime())) return '';
+    var d = parseDbDate(dtStr);
+    if(!d) return '';
     return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())+'T'+pad(d.getHours())+':'+pad(d.getMinutes());
 }
 
@@ -53,7 +63,6 @@ function renderRow(p){
     var thumb = '';
     if(p.image_url || (p.media_url && p.media_type === 'image')){
         var u = p.image_url || p.media_url;
-        /* CSS-quote-safe: \xC2\xAB style mit doppelten Quotes */
         thumb = '<div class="msp-thumb" style="background-image:url(&quot;'+esc(u)+'&quot;)"></div>';
     } else if(p.media_url && (p.media_type === 'video' || p.media_type === 'bunny_video')){
         thumb = '<div class="msp-thumb msp-vid">&#9658;</div>';
@@ -91,7 +100,6 @@ function bindRowEvents(scope){
         var dl = row.querySelector('.msp-del');
         if(ed){
             ed.onclick = function(e){ e.stopPropagation(); openEditModal(id); };
-            /* v1.1: Drag-Prevention - mousedown/touchstart soll nicht bis zum Card bubblen */
             ed.addEventListener('mousedown', function(e){ e.stopPropagation(); });
             ed.addEventListener('touchstart', function(e){ e.stopPropagation(); }, {passive:true});
         }
@@ -115,24 +123,22 @@ async function deletePost(id){
     }
 }
 
-/**
- * v1.1: Wenn Post nicht im Cache (z.B. nach Cache-Expiry), erst frisch laden.
- */
 async function openEditModal(id){
     var posts = CACHE.posts || [];
     var p = posts.find(function(x){ return String(x.id) === String(id); });
     if(!p){
-        /* Frisch laden statt "Nicht gefunden" zu zeigen */
         posts = await fetchPosts(true);
         p = posts.find(function(x){ return String(x.id) === String(id); });
         if(!p){
             if(typeof Toast!=='undefined') Toast.error('Nicht gefunden');
-            refreshAllWidgetCards(); /* synchen falls Liste veraltet */
+            refreshAllWidgetCards();
             return;
         }
     }
     var old = document.getElementById('msp-edit-ov'); if(old) old.remove();
-    var min = toLocalInput(new Date(Date.now()+5*60000).toISOString());
+    /* v1.2: Min-Wert als lokales Format (datetime-local braucht KEIN Z) */
+    var minD = new Date(Date.now()+5*60000);
+    var min = minD.getFullYear()+'-'+pad(minD.getMonth()+1)+'-'+pad(minD.getDate())+'T'+pad(minD.getHours())+':'+pad(minD.getMinutes());
     var cur = toLocalInput(p.scheduled_at);
     var ov = document.createElement('div');
     ov.id = 'msp-edit-ov';
@@ -160,6 +166,7 @@ async function openEditModal(id){
         if(!dt){ if(typeof Toast!=='undefined') Toast.error('Datum w\u00e4hlen'); return; }
         btn.disabled = true; btn.textContent = '\u23f3 Speichert\u2026';
         try{
+            /* datetime-local Wert → ISO mit Z (UTC). Backend speichert UTC. */
             await API.patch('/community/schedule-post/'+id, {
                 content: content,
                 scheduled_at: new Date(dt).toISOString(),
@@ -206,7 +213,6 @@ function upgradeCard(card, emptyDiv){
     renderInto(host);
 }
 
-/* ─── CSS ─── */
 function injectCSS(){
     if(document.getElementById('msp-css')) return;
     var s = document.createElement('style'); s.id = 'msp-css';
@@ -228,7 +234,6 @@ function injectCSS(){
     document.head.appendChild(s);
 }
 
-/* ─── Boot ─── */
 injectCSS();
 
 var _scanT = null;
