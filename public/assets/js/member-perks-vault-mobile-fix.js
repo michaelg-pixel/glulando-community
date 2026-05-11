@@ -1,7 +1,9 @@
 /**
- * member-perks-vault-mobile-fix.js v1.0
- * Fix: #m-pv-fab (Tresor-Button unten rechts) auf Mobile korrekt positionieren.
- * Problem: Hardcoded bottom:160px ohne safe-area-inset → überlappt Inhalt auf Mobile.
+ * member-perks-vault-mobile-fix.js v1.1
+ * Fix: #m-pv-fab (Tresor-Button unten rechts) korrekt positionieren.
+ * v1.0: Mobile-safe-area
+ * v1.1: Desktop bottom:160px ergänzt — vorher fehlte das CSS, weil inline-style
+ *       entfernt wurde aber kein Desktop-Fallback existierte → FAB unsichtbar.
  */
 (function(){
 'use strict';
@@ -12,9 +14,9 @@ if(document.getElementById(CSS_ID)) return;
 var s = document.createElement('style');
 s.id = CSS_ID;
 s.textContent = [
-    /* Desktop: unverändert */
+    /* Desktop: bottom:160px (vorher als inline-style gesetzt, jetzt im CSS) */
     '#m-pv-fab{',
-    '  position:fixed;right:18px;z-index:996;',
+    '  position:fixed;right:18px;bottom:160px;z-index:996;',
     '  background:linear-gradient(135deg,#FFD700,#FF6B35);color:#fff;',
     '  border:none;border-radius:50%;width:50px;height:50px;',
     '  cursor:pointer;font-size:22px;display:flex;',
