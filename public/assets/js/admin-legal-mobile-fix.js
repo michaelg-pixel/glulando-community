@@ -1,25 +1,32 @@
 /**
- * admin-legal-mobile-fix.js v1.0
+ * admin-legal-mobile-fix.js v1.1
  *
  * Mobile-Anpassung fuer /admin/legal:
- *  - Tutorial-Banner: "Nur fuer Admins" + "Erklaervideo ansehen"
- *    werden gleich breit (flex:1) und kompakter
- *  - Auf <420px Phones: Texte gekuerzt ("Admin" / "Video ansehen")
- *  - "KI-Assistent"-Button im Page-Header: nicht mehr edge-to-edge,
- *    kompakter auf Mobile, eigene Zeile rechts ausgerichtet
+ *  - Tutorial-Banner-Buttons gleich breit, kompakter
+ *  - KI-Assistent-Button: nicht edge-to-edge, kompakt
+ *  - Page-Title (h1) kompakter auf Mobile
+ *  - Erklaerungs-Card (Verantwortlicher-Hinweis): word-wrap + overflow fix
+ *    → behebt rechts-abgeschnittenen Text
+ *  - Legal-Cards-Grid: 1fr auf <480px (statt minmax(280px,1fr))
+ *  - Disclaimer-Texte: overflow-wrap:anywhere
+ *  - Cards-Container: padding nach links/rechts
  *
- * Globaler CSS-Scope: Tutorial-Banner-Buttons greifen ueberall (alle
- * Admin-Pages haben dieses Banner). KI-Assistent-Regel ist per ID
- * auf Legal-Page beschraenkt.
+ * Scope: NUR aktiv auf Pfad /admin/legal (per body-Attribut + JS-Check).
  */
 (function () {
     'use strict';
+
+    function isLegalPage() {
+        return location.pathname === '/admin/legal' ||
+               location.pathname.indexOf('/admin/legal') === 0;
+    }
 
     function injectCss() {
         if (document.getElementById('alm-mobile-fix-css')) return;
         var s = document.createElement('style');
         s.id = 'alm-mobile-fix-css';
         s.textContent = [
+            /* ===== Allgemeines Mobile (<=768px) ===== */
             '@media(max-width:768px){',
             /* Tutorial-Banner: Buttons-Row gleich breit */
             '  #tutorial-video-banner button,',
@@ -32,7 +39,8 @@
             '    font-size:12px!important;',
             '    padding:7px 10px!important;',
             '  }',
-            /* KI-Assistent (Legal-Page-Header): kompakt, nicht voll breit */
+            /* KI-Assistent-Button: kompakt, eigene Zeile rechts */
+            '  body[data-page="legal"] #legal-wizard-btn,',
             '  #legal-wizard-btn{',
             '    width:auto!important;',
             '    flex:0 0 auto!important;',
@@ -41,16 +49,81 @@
             '    padding:8px 14px!important;',
             '    margin-left:0!important;',
             '  }',
+            /* Page-Header: Title + KI-Button kompakt anordnen */
+            '  body[data-page="legal"] .page-title,',
+            '  body[data-page="legal"] h1.page-title{',
+            '    font-size:22px!important;',
+            '    line-height:1.25!important;',
+            '    margin:0!important;',
+            '  }',
+            /* Erklaerungs-Card (Verantwortlicher-Hinweis): overflow fix */
+            '  body[data-page="legal"] .card,',
+            '  body[data-page="legal"] .card .card-body{',
+            '    max-width:100%!important;',
+            '    box-sizing:border-box!important;',
+            '    overflow-wrap:anywhere!important;',
+            '    word-wrap:break-word!important;',
+            '    word-break:break-word!important;',
+            '  }',
+            '  body[data-page="legal"] .card .card-body{',
+            '    padding:14px 14px!important;',
+            '    font-size:13px!important;',
+            '    line-height:1.55!important;',
+            '  }',
+            /* Legal-Cards-Grid: 1 Spalte auf Mobile statt minmax(280px,1fr) */
+            '  body[data-page="legal"] #legal-cards{',
+            '    grid-template-columns:1fr!important;',
+            '    gap:12px!important;',
+            '    margin-bottom:18px!important;',
+            '  }',
+            /* Legal-Cards: inner buttons row breakpoints */
+            '  body[data-page="legal"] #legal-cards .card .flex.gap-2{',
+            '    flex-wrap:wrap!important;',
+            '  }',
+            '  body[data-page="legal"] #legal-cards .edit-legal{',
+            '    flex:1 1 100%!important;',
+            '    min-width:0!important;',
+            '  }',
+            /* Page-Content Padding (verhindert edge-to-edge) */
+            '  body[data-page="legal"] #page-content{',
+            '    padding-left:12px!important;',
+            '    padding-right:12px!important;',
+            '    overflow-x:hidden!important;',
+            '  }',
+            /* Tabellen-Wrap nicht ueberlaufen lassen */
+            '  body[data-page="legal"] .table-wrap{',
+            '    overflow-x:auto!important;',
+            '    -webkit-overflow-scrolling:touch;',
+            '  }',
             '}',
-            /* Sehr schmal: KI-Assistent noch kompakter */
+            /* ===== Sehr schmal (<=420px) ===== */
             '@media(max-width:420px){',
             '  #legal-wizard-btn{',
             '    font-size:12px!important;',
             '    padding:7px 12px!important;',
             '  }',
+            '  body[data-page="legal"] .page-title{',
+            '    font-size:20px!important;',
+            '  }',
+            '  body[data-page="legal"] .card .card-body{',
+            '    font-size:12.5px!important;',
+            '    padding:12px!important;',
+            '  }',
             '}'
         ].join('\n');
         document.head.appendChild(s);
+    }
+
+    /**
+     * Markiert body mit data-page="legal" wenn auf Legal-Page.
+     * So greifen die CSS-Regeln scoped, nicht global.
+     */
+    function markBody() {
+        if (isLegalPage()) {
+            document.body.setAttribute('data-page', 'legal');
+        } else if (document.body.getAttribute('data-page') === 'legal') {
+            document.body.removeAttribute('data-page');
+        }
     }
 
     /**
@@ -99,19 +172,45 @@
         });
     }
 
+    /**
+     * Hook in Router um body-Markierung bei jedem Route-Wechsel zu aktualisieren.
+     */
+    function hookRouter() {
+        if (typeof Router === 'undefined' || !Router.resolve) {
+            setTimeout(hookRouter, 300);
+            return;
+        }
+        if (Router._almLegalHooked) return;
+        Router._almLegalHooked = true;
+        var base = Router.resolve.bind(Router);
+        Router.resolve = async function () {
+            await base();
+            markBody();
+            // Nach Route-Wechsel: Card-Inhalte ggf. neu rendern → re-check
+            setTimeout(markBody, 200);
+            setTimeout(shortenBannerTexts, 400);
+        };
+    }
+
     function boot() {
         injectCss();
+        markBody();
         // Initial + periodisch (Banner wird asynchron injiziert)
         shortenBannerTexts();
-        var iv = setInterval(shortenBannerTexts, 800);
-        // Nach 30s aufhoeren (Banner sollte laengst da sein)
+        var iv = setInterval(function () {
+            markBody();
+            shortenBannerTexts();
+        }, 800);
+        // Nach 30s aufhoeren
         setTimeout(function () { clearInterval(iv); }, 30000);
-        // Bei Resize ueber 420px: Originaltexte zurueck
+        // Bei Resize: Originaltexte zurueck / neu shorten
         window.addEventListener('resize', function () {
             restoreOnResize();
             shortenBannerTexts();
         });
-        window.__almLegalMobileFixLoaded = '1.0';
+        // Router-Hook fuer SPA-Navigation
+        setTimeout(hookRouter, 800);
+        window.__almLegalMobileFixLoaded = '1.1';
     }
 
     if (document.readyState === 'loading') {
