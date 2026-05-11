@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando.de — Scheduled Post Controller v3.2
+ * glulando.de — Scheduled Post Controller v3.3
+ * v3.3 (11.05.2026): CROSS-COMMUNITY-FIX — webapp() akzeptiert jetzt webapp_id
+ *        aus JSON-Body (POST/PATCH) oder Query-String (GET/DELETE). Damit landen
+ *        Schedule-Posts in der richtigen Community, auch wenn der Member nur
+ *        via user_community_memberships verbunden ist (nicht via tenant_id).
+ *        Vorher: jeder Schedule-Post wanderte in die Heim-Webapp des Tenants.
  * v3.2 (11.05.2026): TIMEZONE-FIX — speichert scheduled_at und countdown-Felder
  *        jetzt konsequent als UTC (gmdate) in der DB. PHP-Default-TZ ist
  *        Europe/Berlin, DB ist UTC. Vorher landeten Berlin-Wallclock-Strings
@@ -87,8 +92,10 @@ class ScheduledPostController
 
     public function store(): void
     {
-        $user = $this->auth(); $webapp = $this->webapp($user);
+        $user = $this->auth();
         $input = json_decode(file_get_contents('php://input'), true) ?: [];
+        /* v3.3: webapp_id aus Body bevorzugen (mit Membership-Check) */
+        $webapp = $this->webapp($user, $input);
 
         $content = trim($input['content'] ?? '');
         $scheduledAt = $input['scheduled_at'] ?? null;
@@ -194,9 +201,11 @@ class ScheduledPostController
 
     public function update(array $params): void
     {
-        $user = $this->auth(); $webapp = $this->webapp($user);
-        $id = (int)($params['id'] ?? 0);
+        $user = $this->auth();
         $input = json_decode(file_get_contents('php://input'), true) ?: [];
+        /* v3.3: webapp_id aus Body bevorzugen (mit Membership-Check) */
+        $webapp = $this->webapp($user, $input);
+        $id = (int)($params['id'] ?? 0);
         $post = $this->db->queryOne("SELECT id, status FROM scheduled_posts WHERE id = ? AND webapp_id = ? AND user_id = ?", [$id, $webapp->id, $user->sub]);
         if (!$post) Response::error('Nicht gefunden.', 404);
         if ($post->status === 'published') Response::error('Bereits veroeffentlicht.', 422);
@@ -247,7 +256,10 @@ class ScheduledPostController
     {
         $user = $this->auth(); $webapp = $this->webapp($user);
         $id = (int)($params['id'] ?? 0);
-        $post = $this->db->queryOne("SELECT id, status FROM scheduled_posts WHERE id = ? AND webapp_id = ? AND user_id = ?", [$id, $webapp->id, $user->sub]);
+        /* v3.3: Fallback - falls webapp() die Heim-Webapp liefert, der Post aber
+           in einer anderen Community des Members liegt, suche ueber alle dem User
+           zugaengliche Webapps (user_id-Filter schuetzt vor Cross-User). */
+        $post = $this->db->queryOne("SELECT id, webapp_id, status FROM scheduled_posts WHERE id = ? AND user_id = ?", [$id, $user->sub]);
         if (!$post) Response::error('Nicht gefunden.', 404);
         if ($post->status === 'published') Response::error('Bereits veroeffentlicht.', 422);
         $this->db->execute("DELETE FROM scheduled_posts WHERE recurrence_parent_id = ? AND status != 'published'", [$id]);
@@ -351,5 +363,39 @@ class ScheduledPostController
     }
 
     private function auth(): object { $u = $GLOBALS['auth_user'] ?? null; if (!$u) { Response::error('Nicht autorisiert', 401); exit; } return $u; }
-    private function webapp(object $user): object { $w = Database::getInstance()->queryOne("SELECT w.id, w.tenant_id FROM webapps w JOIN users u ON u.tenant_id = w.tenant_id WHERE u.id = ? AND w.status = 'active' LIMIT 1", [$user->sub]); if (!$w) { Response::error('Keine WebApp.', 404); exit; } return $w; }
+
+    /**
+     * v3.3: webapp_id-Resolver mit Cross-Community-Support.
+     * Reihenfolge: 1) Body (POST/PATCH JSON), 2) Query (GET/DELETE), 3) Fallback Heim-Webapp.
+     * Sicherheit: Bei expliziter webapp_id MUSS User entweder Tenant-Owner ODER
+     * Community-Member sein – sonst Fallback auf Heim-Webapp.
+     */
+    private function webapp(object $user, ?array $input = null): object
+    {
+        $db = Database::getInstance();
+        $uid = (int)$user->sub;
+
+        $reqWid = 0;
+        if (is_array($input) && !empty($input['webapp_id'])) {
+            $reqWid = (int)$input['webapp_id'];
+        } elseif (!empty($_GET['webapp_id'])) {
+            $reqWid = (int)$_GET['webapp_id'];
+        }
+
+        if ($reqWid > 0) {
+            $ok = $db->queryOne(
+                "SELECT w.id, w.tenant_id FROM webapps w
+                 WHERE w.id = ? AND w.status = 'active' AND (
+                    EXISTS (SELECT 1 FROM users u WHERE u.id = ? AND u.tenant_id = w.tenant_id)
+                    OR EXISTS (SELECT 1 FROM user_community_memberships m WHERE m.user_id = ? AND m.webapp_id = w.id)
+                 ) LIMIT 1",
+                [$reqWid, $uid, $uid]
+            );
+            if ($ok) return $ok;
+        }
+
+        $w = $db->queryOne("SELECT w.id, w.tenant_id FROM webapps w JOIN users u ON u.tenant_id = w.tenant_id WHERE u.id = ? AND w.status = 'active' LIMIT 1", [$uid]);
+        if (!$w) { Response::error('Keine WebApp.', 404); exit; }
+        return $w;
+    }
 }
