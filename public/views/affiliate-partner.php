@@ -1,4 +1,5 @@
 <?php
+// v3.6: Vimeo-Video (1191083759) unter Countdown im Hero eingefügt.
 // v3.5: Launch-Datum auf 11.06.2026 20:00 Uhr aktualisiert.
 // v3.4: DS24 Content-Link 55172 aktiv. URL-Format: digistore24.com/content/685858/{ID}/{AFF}/{CAMP}.
 // v3.3: Webinar statt 5er-Videoserie. DS24 Content-Link-Support.
@@ -47,6 +48,8 @@ h1 span{color:#e8c97a}
 .cd-c span{font-size:10px;color:#a0a0a0;text-transform:uppercase;letter-spacing:.5px;margin-top:2px;display:block;font-weight:600}
 .cd-next{font-size:12.5px;color:#d0d0d0;font-weight:600;margin-top:2px}
 .cd-next b{color:#e8c97a;font-weight:800}
+.hero-video{position:relative;width:100%;aspect-ratio:16/9;border-radius:14px;overflow:hidden;background:#000;border:1px solid #2e2e2e;margin:0 0 22px;box-shadow:0 8px 32px rgba(0,0,0,.4)}
+.hero-video iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
 .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:1px;background:#2e2e2e;border:1px solid #2e2e2e;border-radius:14px;overflow:hidden;margin-bottom:16px}
 .stat{background:#161616;padding:18px 10px;text-align:center}
 .stat strong{display:block;font-size:22px;font-weight:900;color:#e8c97a;letter-spacing:-.5px}
@@ -179,6 +182,10 @@ function unlockGate(){try{localStorage.setItem('magnodesign_unlocked','1');}catc
       <div class="cd-c"><strong id="cdS">00</strong><span>Sek</span></div>
     </div>
     <div class="cd-next" id="cdNext">&nbsp;</div>
+  </div>
+
+  <div class="hero-video">
+    <iframe src="https://player.vimeo.com/video/1191083759?title=0&amp;byline=0&amp;portrait=0&amp;dnt=1" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen loading="lazy" title="Glulando Partner Video"></iframe>
   </div>
 
   <div class="stats">
