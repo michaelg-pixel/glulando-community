@@ -1,189 +1,128 @@
 /**
- * admin-tutorial-banner-mobile-fix.js v2.2
+ * admin-tutorial-banner-mobile-fix.js v2.3
  *
- * v2.2: JS-Brute-Force statt nur CSS — wendet inline-styles per JS direkt
- *       auf das Banner an. Funktioniert unabhaengig von Klassen/Struktur.
- *       Auf Mobile (<768px):
- *         - Banner: max-width:calc(100vw - 24px), 12px margin, overflow:hidden
- *         - Erstes child-DIV (header-row): flex-direction:column, gap:8px
- *         - Play-Icon-Kreis (jedes child mit fester Pixelbreite >50px): 40px
- *         - Buttons im Banner: flex:1, kleiner padding+font
+ * v2.3: KOMPLETT NEU GEDACHT
+ *   - Page-Level overflow-x:hidden auf html/body/main-content/page-content
+ *     → kein horizontaler Scroll mehr, Logout-Button wieder sichtbar
+ *   - Banner: alles per CSS, max-width via 100% vom Container (statt 100vw)
+ *   - Header-Row: flex-wrap auf Mobile, Play-Icon via Attribut-Selektor klein
+ *   - Buttons: alle button-Elemente im Banner kompakt
+ *   - JS-DOM-Manipulation aus v2.2 entfernt (war Ursache fuer Layout-Bruch)
  *
- * v2.1: CSS-Versuch mit positionalen Selektoren (greift nicht zuverlaessig)
- * v2.0: Banner 12px Margin, Header kompakt
- * v1.0: Re-Inject Logik fuer /admin/push
+ * v2.2: JS brute-force (zu aggressiv, hat Topbar-Layout gebrochen)
+ * v2.0: 12px Margin Banner
  */
 (function () {
     'use strict';
 
-    var MOBILE_BREAK = 768;
-    var STYLED = 'data-atbStyled';
-
-    function isMobile() { return window.innerWidth <= MOBILE_BREAK; }
-
     function injectMobileCss() {
-        if (document.getElementById('atb-mobile-css')) return;
+        if (document.getElementById('atb-mobile-css')) {
+            document.getElementById('atb-mobile-css').remove();
+        }
         var s = document.createElement('style');
         s.id = 'atb-mobile-css';
         s.textContent = [
+            /* ── Page-Level: kein horizontaler Scroll auf Mobile ── */
             '@media(max-width:768px){',
+            '  html,body{',
+            '    overflow-x:hidden!important;',
+            '    max-width:100vw!important;',
+            '  }',
+            '  .main-content,#page-content,.page-content{',
+            '    max-width:100vw!important;',
+            '    overflow-x:hidden!important;',
+            '    box-sizing:border-box!important;',
+            '  }',
+            /* Topbar darf nicht ueber Viewport hinaus */
+            '  .topbar{',
+            '    max-width:100vw!important;',
+            '    overflow:hidden!important;',
+            '    box-sizing:border-box!important;',
+            '  }',
+            /* ── Tutorial-Banner: Container ── */
             '  #tutorial-video-banner,',
             '  [id$="tutorial-banner"],',
             '  .tutorial-video-banner,',
             '  .admin-tutorial-banner{',
-            '    margin:0 12px 16px 12px!important;',
-            '    max-width:calc(100vw - 24px)!important;',
+            '    margin:12px!important;',
+            '    max-width:calc(100% - 24px)!important;',
             '    width:auto!important;',
             '    box-sizing:border-box!important;',
             '    border-radius:10px!important;',
             '    overflow:hidden!important;',
             '  }',
-            '  body.ah-active #tutorial-video-banner{margin:12px!important;}',
+            /* Banner-Inner: nichts darf rausragen */
             '  #tutorial-video-banner *,',
             '  .tutorial-video-banner *{',
             '    box-sizing:border-box!important;',
+            '    max-width:100%!important;',
             '    word-wrap:break-word!important;',
             '    overflow-wrap:anywhere!important;',
+            '  }',
+            /* Direct-Child-Row: flex-wrap erlauben */
+            '  #tutorial-video-banner > div,',
+            '  .tutorial-video-banner > div{',
+            '    flex-wrap:wrap!important;',
+            '    gap:10px!important;',
+            '    padding:12px!important;',
             '    max-width:100%!important;',
             '  }',
-            '  #tutorial-video-banner iframe,',
-            '  .tutorial-video-banner iframe{',
+            /* Play-Icon shrinken (mehrere Selektor-Fallbacks) */
+            '  #tutorial-video-banner [class*="play"],',
+            '  #tutorial-video-banner [class*="Play"],',
+            '  #tutorial-video-banner [class*="icon"],',
+            '  #tutorial-video-banner [aria-label*="Play"],',
+            '  #tutorial-video-banner > div > div:first-child,',
+            '  #tutorial-video-banner > div > button:first-child{',
+            '    width:42px!important;',
+            '    height:42px!important;',
+            '    min-width:42px!important;',
+            '    min-height:42px!important;',
+            '    max-width:42px!important;',
+            '    max-height:42px!important;',
+            '    flex:0 0 42px!important;',
+            '    font-size:16px!important;',
+            '  }',
+            /* SVG/IMG im Play-Icon */
+            '  #tutorial-video-banner > div > div:first-child svg,',
+            '  #tutorial-video-banner > div > div:first-child img{',
+            '    width:18px!important;height:18px!important;',
+            '  }',
+            /* Buttons im Banner kompakt */
+            '  #tutorial-video-banner button{',
+            '    flex:1 1 0!important;',
+            '    min-width:0!important;',
+            '    white-space:nowrap!important;',
+            '    overflow:hidden!important;',
+            '    text-overflow:ellipsis!important;',
+            '    font-size:12px!important;',
+            '    padding:8px 10px!important;',
+            '  }',
+            /* iframe responsive */
+            '  #tutorial-video-banner iframe{',
             '    width:100%!important;height:auto!important;aspect-ratio:16/9;',
             '  }',
             '  #tv-banner-iframe-host{padding:0 12px 12px!important;}',
+            /* /admin/push: pn-wrap */
             '  .pn-wrap{padding-left:12px!important;padding-right:12px!important;}',
+            '}',
+            /* <380px: Play-Icon noch kleiner */
+            '@media(max-width:380px){',
+            '  #tutorial-video-banner > div > div:first-child,',
+            '  #tutorial-video-banner [class*="play"]{',
+            '    width:36px!important;height:36px!important;',
+            '    min-width:36px!important;min-height:36px!important;',
+            '    max-width:36px!important;max-height:36px!important;',
+            '    flex:0 0 36px!important;',
+            '  }',
+            '  #tutorial-video-banner > div{padding:10px!important;gap:8px!important;}',
+            '  #tutorial-video-banner button{font-size:11px!important;padding:7px 8px!important;}',
             '}'
         ].join('\n');
         document.head.appendChild(s);
     }
 
-    /**
-     * Brute-Force per JS: setzt inline-styles direkt am Banner und
-     * Strukturelementen. Unabhaengig von Klassen.
-     */
-    function styleBanner() {
-        if (!isMobile()) {
-            // Desktop: vorher gesetzte Styles zuruecknehmen
-            document.querySelectorAll('#tutorial-video-banner[' + STYLED + ']').forEach(function (b) {
-                clearInlineStyles(b);
-            });
-            return;
-        }
-        var banner = document.getElementById('tutorial-video-banner');
-        if (!banner) return;
-        if (banner.getAttribute(STYLED) === '1') return;
-        banner.setAttribute(STYLED, '1');
-
-        // 1) Banner-Container selbst
-        applyStyle(banner, {
-            margin: '12px',
-            maxWidth: 'calc(100vw - 24px)',
-            width: 'auto',
-            boxSizing: 'border-box',
-            borderRadius: '10px',
-            overflow: 'hidden'
-        });
-
-        // 2) Header-Row (erster direkter Child-DIV) → column layout
-        var header = banner.querySelector(':scope > div');
-        if (header) {
-            applyStyle(header, {
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'stretch',
-                gap: '10px',
-                padding: '12px',
-                maxWidth: '100%'
-            });
-        }
-
-        // 3) Play-Icon: jedes direkte Kind mit width/height >=50px shrinken
-        if (header) {
-            var directKids = header.querySelectorAll(':scope > *');
-            directKids.forEach(function (k) {
-                var r = k.getBoundingClientRect();
-                // Play-Icon-Kreis erkennen: ~quadratisch und gross
-                if (r.width >= 50 && r.height >= 50 && Math.abs(r.width - r.height) < 20) {
-                    applyStyle(k, {
-                        width: '40px',
-                        height: '40px',
-                        minWidth: '40px',
-                        minHeight: '40px',
-                        maxWidth: '40px',
-                        flex: '0 0 40px',
-                        alignSelf: 'flex-start'
-                    });
-                    // SVG/Icon innen
-                    var inner = k.querySelector('svg, img');
-                    if (inner) applyStyle(inner, { width: '18px', height: '18px' });
-                }
-            });
-        }
-
-        // 4) Buttons im Banner: flex:1, kompakt
-        banner.querySelectorAll('button').forEach(function (btn) {
-            applyStyle(btn, {
-                flex: '1 1 0',
-                minWidth: '0',
-                whiteSpace: 'nowrap',
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-                fontSize: '12px',
-                padding: '8px 10px'
-            });
-        });
-
-        // 5) Button-Rows → flex mit gap
-        banner.querySelectorAll(':scope > div > div').forEach(function (div) {
-            var btns = div.querySelectorAll(':scope > button');
-            if (btns.length >= 2) {
-                applyStyle(div, {
-                    display: 'flex',
-                    gap: '8px',
-                    width: '100%',
-                    flexWrap: 'wrap'
-                });
-            }
-        });
-
-        // 6) "Nur fuer Admins"-Badge ausblenden (Text-Check)
-        banner.querySelectorAll('span').forEach(function (s) {
-            var t = (s.textContent || '').trim();
-            if (/Nur f[uü]r Admins/i.test(t) || /^Admins?$/i.test(t)) {
-                s.style.display = 'none';
-            }
-        });
-    }
-
-    function applyStyle(el, styles) {
-        Object.keys(styles).forEach(function (k) {
-            try { el.style.setProperty(camelToKebab(k), styles[k], 'important'); }
-            catch (e) { el.style[k] = styles[k]; }
-        });
-    }
-
-    function camelToKebab(s) {
-        return s.replace(/[A-Z]/g, function (m) { return '-' + m.toLowerCase(); });
-    }
-
-    function clearInlineStyles(banner) {
-        banner.removeAttribute(STYLED);
-        // Lassen wir die inline-styles drin, da sie nur auf Mobile aktiv sind
-        // (Desktop hat eigene Layouts vom Banner-Code).
-    }
-
-    // Watch loop: Banner kann nach Page-Wechsel re-injected werden
-    function watchBanner() {
-        styleBanner();
-        var observer = new MutationObserver(function () {
-            // Debounce
-            clearTimeout(window.__atbStyleDebounce);
-            window.__atbStyleDebounce = setTimeout(styleBanner, 100);
-        });
-        observer.observe(document.body, { childList: true, subtree: true });
-    }
-
-    // Re-Inject fuer Pages die el.innerHTML komplett ersetzen
+    /* Re-Inject fuer /admin/push, /admin/notifications */
     var FORCE_REINJECT_PATHS = ['/admin/push', '/admin/notifications'];
 
     function triggerBannerReinject() {
@@ -207,33 +146,17 @@
         var base = Router.resolve.bind(Router);
         Router.resolve = async function () {
             await base();
-            var p = location.pathname;
-            if (FORCE_REINJECT_PATHS.indexOf(p) === -1) return;
+            if (FORCE_REINJECT_PATHS.indexOf(location.pathname) === -1) return;
             [120, 500, 1200, 2200].forEach(function (d) {
                 setTimeout(triggerBannerReinject, d);
-            });
-            // Bei jeder Route neu stylen (Banner kann re-injected sein)
-            [200, 800, 2000].forEach(function (d) {
-                setTimeout(function () {
-                    var b = document.getElementById('tutorial-video-banner');
-                    if (b) b.removeAttribute(STYLED);
-                    styleBanner();
-                }, d);
             });
         };
     }
 
     function boot() {
         injectMobileCss();
-        watchBanner();
         setTimeout(hookRouterForPush, 1000);
-        // Bei Resize neu evaluieren
-        window.addEventListener('resize', function () {
-            var b = document.getElementById('tutorial-video-banner');
-            if (b) b.removeAttribute(STYLED);
-            styleBanner();
-        });
-        window.__atbMobileFixLoaded = '2.2';
+        window.__atbMobileFixLoaded = '2.3';
     }
 
     if (document.readyState === 'loading') {
