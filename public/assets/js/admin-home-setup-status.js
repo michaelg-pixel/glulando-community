@@ -1,13 +1,14 @@
 /**
- * glulando.de — Admin Home Setup Status v1.5 (LITE Phase 3.6)
+ * glulando.de — Admin Home Setup Status v1.6 (LITE Phase 3.6)
  *
- * v1.5 (2026-05-06):
- *   - Retry-Interval: alle 8s prüfen ob Karte fehlt → erneut rendern.
- *     Behebt Race-Condition wenn Initial-Render beim API-Call scheitert.
- *   - Share-Banner entfernt (aus scripts.json gelöscht) → kein CSS-Order-Konflikt mehr.
+ * v1.6 (2026-05-11):
+ *   - Sub-Text aufgeteilt — Pflicht/Empfehlung/Erledigt getrennt sichtbar.
+ *     Vorher: "1 Pflicht-Schritt offen / 2 von 6 erledigt" (verwirrend, weil
+ *     6 = Pflicht + Empfehlung gemischt). Jetzt klar getrennt:
+ *     "1 Pflicht offen · 3 Empfehlungen offen · 2 erledigt".
  *
- * v1.4 (2026-05-06): Multi-Community Support — sendet ?webapp_id=X aus
- *       State.webapp.id mit; lauscht auf 'community-switch' Event.
+ * v1.5: Retry-Interval (alle 8s).
+ * v1.4: Multi-Community Support (?webapp_id=X + 'community-switch' Event).
  * v1.3: Erledigte ausblenden, Karte verschwindet bei all_done.
  * v1.0-1.2: Initial + Wait-for-Mount.
  */
@@ -84,6 +85,23 @@
         </div>`;
     }
 
+    /**
+     * v1.6: Klar getrennte Status-Pills statt vermischter "X von Y erledigt".
+     */
+    function buildSubText(critical_open, recommended_open, done_count) {
+        const parts = [];
+        if (critical_open > 0) {
+            parts.push(`<span style="color:#991b1b;font-weight:600;">${critical_open} Pflicht offen</span>`);
+        }
+        if (recommended_open > 0) {
+            parts.push(`<span style="color:#92400e;">${recommended_open} Empfehlung${recommended_open !== 1 ? 'en' : ''} offen</span>`);
+        }
+        if (done_count > 0) {
+            parts.push(`<span style="color:#15803d;">${done_count} erledigt</span>`);
+        }
+        return parts.join(' &middot; ');
+    }
+
     function renderCard(data) {
         const { all_done, progress, total_checks, done_count, critical_open, recommended_open, checks } = data;
         if (all_done) return '';
@@ -94,7 +112,7 @@
             ? `${critical_open} Pflicht-Schritt${critical_open !== 1 ? 'e' : ''} offen`
             : `${recommended_open} empfohlene${recommended_open !== 1 ? '' : 'r'} Schritt${recommended_open !== 1 ? 'e' : ''}`;
 
-        const subText = `${done_count} von ${total_checks} erledigt`;
+        const subText = buildSubText(critical_open, recommended_open, done_count);
         const openChecks = checks.filter(c => !c.ok);
         const rowsHtml = openChecks.map(renderCheckRow).join('');
 
@@ -108,7 +126,7 @@
               <div style="font-weight:700;font-size:15px;color:${headerColor};line-height:1.2;">
                 ${esc(headerText)}
               </div>
-              <div style="font-size:12px;color:#64748b;margin-top:2px;">${esc(subText)}</div>
+              <div style="font-size:12px;color:#64748b;margin-top:4px;line-height:1.4;">${subText}</div>
               <div style="margin-top:8px;height:6px;background:#f1f5f9;border-radius:3px;overflow:hidden;">
                 <div style="width:${progress}%;height:100%;background:${headerColor};
                             transition:width .4s ease;"></div>
@@ -177,11 +195,10 @@
         }, 800);
     }
 
-    /** v1.5: Retry-Interval — alle 8s prüfen ob Karte fehlt */
     function startRetryWatch() {
         setInterval(() => {
             if (!isAdminHome()) return;
-            if (document.getElementById(CARD_ID)) return; // bereits vorhanden
+            if (document.getElementById(CARD_ID)) return;
             if (_renderInFlight) return;
             render();
         }, 8000);
@@ -209,5 +226,5 @@
         boot();
     }
 
-    console.log('[gl-setup-status v1.5] Loaded');
+    console.log('[gl-setup-status v1.6] Loaded');
 })();
