@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — Auth Controller v6.2 (LITE)
+ * glulando.de — Auth Controller v6.3 (LITE)
+ * v6.3 11.05.2026: signupAdmin() — ContentCalendarSeedingService-Hook
+ *      Nach KiExpertSeedingService (10 Experten) laeuft jetzt auch
+ *      ContentCalendarSeedingService (1 KI-Coach + 30 vorgeplante Posts in
+ *      scheduled_posts mit Wochen-Story-Struktur + 60/40 Mix).
  * v6.2 11.05.2026: me() — daily_login wird jetzt SYNCHRON vergeben (statt
  *      via register_shutdown_function). Vorher: Shutdown-Callback war
  *      unreliable, daily_login wurde an manchen Tagen nicht vergeben
@@ -41,6 +45,7 @@ use Glulando\Services\DoubleOptinService;
 use Glulando\Services\PartnerReferralService;
 use Glulando\Services\PendingFeaturePurchaseResolver;
 use Glulando\Services\KiExpertSeedingService;
+use Glulando\Services\ContentCalendarSeedingService;
 use Glulando\Services\MailRateLimiter;
 use Glulando\Services\TurnstileVerifier;
 use Glulando\Helpers\ContractHelper;
@@ -382,17 +387,23 @@ class AuthController
 
         try { PendingFeaturePurchaseResolver::resolveForEmail($email); } catch (\Throwable $e) { error_log("[SignupAdmin] PendingResolver: " . $e->getMessage()); }
 
+        // v6.3: Background-Seeding — 10 Experten + KI-Coach + 30 Posts
         $seedWid = (int)$webappId;
         $seedNiche = $niche;
         $seedCom = $communityName;
         register_shutdown_function(function () use ($seedWid, $seedNiche, $seedCom) {
             if (function_exists('fastcgi_finish_request')) { @fastcgi_finish_request(); }
             @ignore_user_abort(true);
-            @set_time_limit(120);
+            @set_time_limit(180);
             try {
                 KiExpertSeedingService::seedFromNiche($seedWid, $seedNiche, $seedCom);
             } catch (\Throwable $e) {
                 error_log("[SignupAdmin] Expert seeding failed wid={$seedWid}: " . $e->getMessage());
+            }
+            try {
+                ContentCalendarSeedingService::seedForWebapp($seedWid, $seedNiche, $seedCom);
+            } catch (\Throwable $e) {
+                error_log("[SignupAdmin] Calendar seeding failed wid={$seedWid}: " . $e->getMessage());
             }
         });
 
