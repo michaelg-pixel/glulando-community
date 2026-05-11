@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando.de — Cron Runner v6.2
+ * glulando.de — Cron Runner v6.3
+ * v6.3 11.05.2026: publishScheduledPosts uebernimmt is_ai_generated,
+ *      fake_member_id, display_name_override, avatar_url_override aus
+ *      scheduled_posts (fuer 🤖-KI-Badge im Feed). Welcome-Posts der
+ *      ContentCalendar-Seeding-Funktion (seeding_source='signup_30day_seed_welcome')
+ *      werden automatisch 7 Tage gepinnt (is_pinned=1 + boost_until=NOW+7d).
  * v6.2: + runEventReminders() (minutely) — Push-Erinnerungen an Event-RSVPs (60min/15min/start)
  * v6.1: publishScheduledPosts normalisiert media_type (NULL -> 'none') + error_log im Fehlerfall
  * v6.0: + runAiLabelBackfill() (minutely) — EU AI Act Art.50 Selbstheilung
@@ -182,7 +187,9 @@ function runFunnelTrafficBilling(): void { try { $db = Database::getInstance(); 
 function runFunnelAnalysis(): void { try { $svc = new \Glulando\Services\FunnelAnalysisCronService(); $stats = $svc->run(); echo "  Funnel-Analyse: {$stats['analyzed']} analysiert, {$stats['pushed']} Alerts, {$stats['failed']} Fehler\n"; } catch (\Throwable $e) { echo "  Funnel-Analyse Error: " . $e->getMessage() . "\n"; } }
 function runBehavioralEngine(): void { try { $engine = new \Glulando\Services\BehavioralEngineService(); $stats = $engine->run(); echo "  Behavioral: {$stats['sent']} sent, {$stats['skipped']} skip, {$stats['failed']} fail\n"; } catch (\Throwable $e) { echo "  Behavioral Error: " . $e->getMessage() . "\n"; } }
 function processAutoReplyQueue(Database $db): void { processAutoReplyQueueV3($db); }
-/* v6.1: media_type-Normalisierung + error_log; v5.7: buildPublishMetadata + CTA-Override */
+/* v6.3: + is_ai_generated/fake_member_id/display_name_override/avatar_url_override
+        + auto-pin Welcome (seeding_source='signup_30day_seed_welcome') fuer 7 Tage.
+   v6.1: media_type-Normalisierung; v5.7: buildPublishMetadata + CTA-Override */
 function publishScheduledPosts(Database $db): void {
     $pending = $db->query("SELECT * FROM scheduled_posts WHERE status = 'scheduled' AND scheduled_at <= NOW() ORDER BY scheduled_at ASC LIMIT 50");
     if (empty($pending)) return;
@@ -193,9 +200,16 @@ function publishScheduledPosts(Database $db): void {
             $linkedType = !empty($sp->cta_url) ? null : ($sp->linked_type ?? null);
             $linkedId   = !empty($sp->cta_url) ? null : ($sp->linked_id ?? null);
             $mediaType  = \Glulando\Controllers\ScheduledPostController::normalizeMediaType($sp->media_type);
+            $isAi       = (int)($sp->is_ai_generated ?? 0);
+            $fakeMid    = $sp->fake_member_id ?? null;
+            $nameOv     = $sp->display_name_override ?? null;
+            $avatarOv   = $sp->avatar_url_override ?? null;
+            $isWelcome  = ($sp->seeding_source ?? '') === 'signup_30day_seed_welcome';
+            $isPinned   = $isWelcome ? 1 : 0;
+            $boostUntil = $isWelcome ? gmdate('Y-m-d H:i:s', time() + 7*86400) : null;
             $postId = $db->insert(
-                "INSERT INTO posts (webapp_id, user_id, content, media_url, media_type, image_url, likes_count, comments_count, is_pinned, linked_type, linked_id, metadata, created_at, last_activity_at) VALUES (?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?, ?, NOW(), NOW())",
-                [$sp->webapp_id, $sp->user_id, $sp->content, $sp->media_url, $mediaType, $sp->image_url ?? null, $linkedType, $linkedId, $meta]
+                "INSERT INTO posts (webapp_id, user_id, content, media_url, media_type, image_url, likes_count, comments_count, is_pinned, boost_until, is_ai_generated, fake_member_id, display_name_override, avatar_url_override, linked_type, linked_id, metadata, created_at, last_activity_at) VALUES (?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())",
+                [$sp->webapp_id, $sp->user_id, $sp->content, $sp->media_url, $mediaType, $sp->image_url ?? null, $isPinned, $boostUntil, $isAi, $fakeMid, $nameOv, $avatarOv, $linkedType, $linkedId, $meta]
             );
             $db->execute("UPDATE scheduled_posts SET status = 'published', published_post_id = ? WHERE id = ?", [$postId, $sp->id]);
             try { \Glulando\Controllers\ScheduledPostController::sendPublishPush((int)$sp->webapp_id, (int)$postId, (string)$sp->content); } catch (\Throwable $e) {}
