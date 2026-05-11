@@ -1,17 +1,22 @@
 <?php
 /**
- * glulando.de — Legal Builder Bridge Controller v1.1
+ * glulando.de — Legal Builder Bridge Controller v1.2
  *
- * v1.1: Vererbung primary↔additional — Legal-Builder-Pages werden auf
+ * v1.2 11.05.2026: Platform-Fallback (webapp_id IS NULL) im Seed-Lookup ENTFERNT.
+ *       Frische Tenants bekamen sonst Michaels Plattform-Impressum/AGB als Seed
+ *       (Adresse "Maerkische Allee 198, 12679 Berlin") — DSGVO-Problem, weil der
+ *       Kunde die Texte versehentlich uebernommen haben koennte. Jetzt:
+ *       parent → own → Placeholder. Keine Plattform-Daten mehr im neuen Tenant.
+ * v1.1: Vererbung primary <-> additional — Legal-Builder-Pages werden auf
  *       effective_webapp_id (= parent bei additional) gehalten, damit
  *       der Admin nur in einer Community pflegt und alle Communities
  *       desselben Admins automatisch dieselbe Legal-Page sehen.
- * v1.0: Brücke legal_pages (HTML-Texte) ↔ landing_pages (Page Builder)
+ * v1.0: Bruecke legal_pages (HTML-Texte) <-> landing_pages (Page Builder)
  *
  * POST /api/v1/admin/legal/open-in-builder/{type}
  *   - Findet/erstellt landing_page mit slug = "legal-{type}" auf effective_webapp_id
- *   - Seed-Inhalt: aktueller legal_pages.content (parent zuerst, dann own, dann platform)
- *   - Gibt page_id zurück → Frontend navigiert zu /admin/page-builder/{id}
+ *   - Seed-Inhalt: legal_pages.content (parent zuerst, dann own, sonst Placeholder)
+ *   - Gibt page_id zurueck → Frontend navigiert zu /admin/page-builder/{id}
  */
 
 namespace Glulando\Controllers;
@@ -32,6 +37,13 @@ class LegalBuilderBridgeController
         'widerrufsbelehrung'=> 'Widerrufsbelehrung',
     ];
 
+    private const PLACEHOLDER_HINT = [
+        'impressum' => 'Bitte fuelle dein Impressum aus. Klicke unter "Admin → Rechtstexte" auf den Legal-Generator, um automatisch einen DSGVO-konformen Entwurf erzeugen zu lassen.',
+        'datenschutz' => 'Bitte fuelle deine Datenschutzerklaerung aus. Nutze den Legal-Generator unter "Admin → Rechtstexte" fuer einen automatisch erzeugten DSGVO-konformen Entwurf.',
+        'agb' => 'Bitte fuelle deine AGB aus. Nutze den Legal-Generator unter "Admin → Rechtstexte" fuer einen automatisch erzeugten Entwurf.',
+        'widerrufsbelehrung' => 'Bitte fuelle deine Widerrufsbelehrung aus. Nutze den Legal-Generator unter "Admin → Rechtstexte".',
+    ];
+
     public function __construct()
     {
         $this->db = Database::getInstance();
@@ -39,7 +51,6 @@ class LegalBuilderBridgeController
 
     /**
      * v1.1: Liefert effective_webapp_id (= parent_tenant_id bei additional, sonst self).
-     * Sorgt dafuer, dass Legal-Pages je Admin geteilt werden.
      */
     private function effectiveLegalWebappId(int $webappId): int
     {
@@ -61,7 +72,7 @@ class LegalBuilderBridgeController
         $type = strtolower(trim((string)($params['type'] ?? '')));
 
         if (!in_array($type, self::VALID_TYPES, true)) {
-            Response::error('Ungültiger Legal-Typ.', 422);
+            Response::error('Ungueltiger Legal-Typ.', 422);
             return;
         }
         if (!$wid) {
@@ -73,7 +84,6 @@ class LegalBuilderBridgeController
         $slug      = 'legal-' . $type;
         $title     = self::TITLE_MAP[$type];
 
-        // 1) Existierende Landing Page auf effective_webapp_id (Parent bei additional)
         $existing = $this->db->queryOne(
             "SELECT id FROM landing_pages WHERE webapp_id = ? AND slug = ? LIMIT 1",
             [$effective, $slug]
@@ -87,10 +97,8 @@ class LegalBuilderBridgeController
             return;
         }
 
-        // 2) Seed-HTML aus legal_pages (parent zuerst, dann own, dann platform)
         $legalHtml = $this->fetchLegalHtml($wid, $effective, $type);
 
-        // 3) page_data mit einem HTML-Element bauen
         $pageData = [
             'sections' => [[
                 'id'      => 's_' . substr(md5(microtime()), 0, 6),
@@ -130,7 +138,6 @@ class LegalBuilderBridgeController
         ];
         $json = json_encode($pageData, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 
-        // 4) Neue landing_page auf effective_webapp_id (Parent) anlegen
         $newId = $this->db->insert(
             "INSERT INTO landing_pages (webapp_id, title, slug, page_type, page_data, status, publish_count, created_by, created_at)
              VALUES (?, ?, ?, 'custom', ?, 'draft', 0, ?, NOW())",
@@ -148,15 +155,17 @@ class LegalBuilderBridgeController
     }
 
     /**
-     * v1.1: Sucht in dieser Reihenfolge:
+     * v1.2: Sucht in dieser Reihenfolge:
      *  1) legal_pages auf effective_webapp_id (Parent bei additional)
      *  2) legal_pages auf own webapp_id (Backward-Compat fuer alte Daten auf additional)
-     *  3) Plattform-Default (webapp_id IS NULL)
-     *  4) Placeholder
+     *  3) Placeholder mit Hinweis auf Legal-Generator
+     *
+     * v1.2 ENTFERNT: Schritt 3 alt (Plattform-Default webapp_id IS NULL) — DSGVO-Risiko,
+     * weil neue Tenants Michaels Plattform-Texte versehentlich uebernommen haben.
      */
     private function fetchLegalHtml(int $wid, int $effective, string $type): string
     {
-        // 1) Parent zuerst
+        // 1) Parent zuerst (bei additional Tenant)
         if ($effective > 0) {
             $row = $this->db->queryOne(
                 "SELECT content FROM legal_pages WHERE webapp_id = ? AND page_type = ? LIMIT 1",
@@ -165,7 +174,7 @@ class LegalBuilderBridgeController
             if ($row && !empty($row->content)) return (string)$row->content;
         }
 
-        // 2) Own (Backward-Compat)
+        // 2) Own (Backward-Compat fuer alte Daten)
         if ($wid > 0 && $wid !== $effective) {
             $row = $this->db->queryOne(
                 "SELECT content FROM legal_pages WHERE webapp_id = ? AND page_type = ? LIMIT 1",
@@ -174,15 +183,9 @@ class LegalBuilderBridgeController
             if ($row && !empty($row->content)) return (string)$row->content;
         }
 
-        // 3) Plattform-Default
-        $pf = $this->db->queryOne(
-            "SELECT content FROM legal_pages WHERE webapp_id IS NULL AND page_type = ? LIMIT 1",
-            [$type]
-        );
-        if ($pf && !empty($pf->content)) return (string)$pf->content;
-
-        // 4) Fallback-Placeholder
+        // 3) Placeholder — KEIN Plattform-Fallback mehr (DSGVO-konforme Trennung)
         $label = self::TITLE_MAP[$type] ?? ucfirst($type);
-        return "<h2>{$label}</h2>\n<p>Bitte hier deinen Text einfügen.</p>";
+        $hint  = self::PLACEHOLDER_HINT[$type] ?? 'Bitte fuelle diesen Rechtstext aus.';
+        return "<h2>{$label}</h2>\n<p><em>{$hint}</em></p>\n<p>Pfad: <strong>Admin &rarr; Rechtstexte</strong></p>";
     }
 }
