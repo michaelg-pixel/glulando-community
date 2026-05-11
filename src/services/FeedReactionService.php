@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — Feed Reaction Service v1.0
+ * glulando.de — Feed Reaction Service v1.1
+ * v1.1 (2026-05-11): FIX is_ai_reply=1 wird gesetzt → KI-Badge erscheint im
+ *      Frontend + EU AI Act Art. 50 Transparenz erfüllt. Vorher fehlte das
+ *      Flag, dadurch sahen KI-Kommentare aus wie echte Admin-Posts.
+ *
  * Bubble reagiert im Feed als Coach-Persona.
  *
  * Regeln:
@@ -69,9 +73,9 @@ class FeedReactionService
             $reaction = $this->generateReaction($wid, $post, $coachName);
             if (!$reaction) { $stats['skipped']++; continue; }
 
-            // Kommentar posten
+            // v1.1: is_ai_reply=1 → Frontend zeigt KI-Badge (EU AI Act Art. 50)
             $commentId = $this->db->insert(
-                "INSERT INTO comments (post_id, user_id, content, created_at) VALUES (?, ?, ?, NOW())",
+                "INSERT INTO comments (post_id, user_id, content, is_ai_reply, created_at) VALUES (?, ?, ?, 1, NOW())",
                 [$post->id, $admin->id, $reaction['text']]
             );
             $this->db->execute("UPDATE posts SET comments_count = comments_count + 1 WHERE id = ?", [$post->id]);
