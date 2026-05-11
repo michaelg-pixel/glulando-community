@@ -1,12 +1,13 @@
 <?php
 /**
- * UserWidgetController v1.5
- * v1.5: wReferral liefert points_per_referral (basis + boost-multiplikator) +
- *       boost_active/boost_expires_at/boost_factor fuer Widget-Countdown.
- *       Quelle Basis-Punkte: gamification_earn_rules.member_referral (Fallback referral_settings.reward_xp).
- *       Boost wird aus user_perks (perk_type='referral_boost') gelesen.
- * v1.4: wReferral mit Lazy-Create - jeder Member bekommt automatisch einen
- *       Werbelink pro Community (analog ReferralController::memberDashboard).
+ * UserWidgetController v1.6
+ * v1.6: wReferral berechnet effective_points jetzt mit Campaign-Multiplier
+ *       (points_multiplier aus earn_rule) UND User-Perk additiv kombiniert -
+ *       identisch zu GamificationService::award() (v1.5 Stacking).
+ *       Bugfix: vorher wurde Campaign ignoriert, Widget zeigte falsche Punkte
+ *       wenn beide aktiv waren.
+ * v1.5: wReferral liefert points_per_referral + boost-Daten fuer Countdown
+ * v1.4: wReferral mit Lazy-Create
  * v1.3: + my_scheduled_posts Widget
  * v1.2: Fix wBookmarks - korrekte Tabelle ist post_bookmarks
  * v1.1: Fix wReferral - nutzt affiliates.promo_code
@@ -114,7 +115,6 @@ class UserWidgetController
         Response::success(null, 'Widget entfernt.');
     }
 
-    // ═══ Render-Funktionen ═══════════════════════
     private function renderWidget(string $type, int $uid, int $wid, array $cfg): ?array
     {
         switch ($type) {
@@ -153,15 +153,16 @@ class UserWidgetController
     }
 
     /**
-     * v1.5: Erweitert um points_per_referral + boost-Daten fuer Widget-Countdown.
-     * Punkte-Hierarchie: gamification_earn_rules.member_referral > referral_settings.reward_xp.
-     * Boost: aktiver user_perks-Eintrag mit perk_type='referral_boost' verdoppelt
-     *        die Belohnung (basis + bonus = effective). Quelle der Boost-Faktor:
-     *        meta.factor (default 2.0).
+     * v1.6: effective_points berechnet sich identisch zu GamificationService::award():
+     *   effectiveMultiplier = campaignFactor + (userPerkFactor - 1.0)   [additiv]
+     *   effectivePoints     = basePoints * effectiveMultiplier
+     *
+     * Damit zeigt das Widget die echte Belohnung, die der User beim naechsten
+     * Referral-Beitritt bekommt - inkl. einer ggf. aktiven Community-Campaign.
      */
     private function wReferral(int $uid, int $wid): array
     {
-        // ── Affiliate-Code lazy create (unveraendert) ──
+        // ── Affiliate-Code lazy create ──
         $aff = $this->db->queryOne(
             "SELECT promo_code FROM affiliates WHERE user_id = ? AND webapp_id = ? LIMIT 1",
             [$uid, $wid]
@@ -196,22 +197,29 @@ class UserWidgetController
         $host = $sub ? ($sub . '.glulando.de') : ($_SERVER['HTTP_HOST'] ?? 'glulando.de');
         $url = $code ? ('https://' . $host . '/ref/' . $code) : null;
 
-        // ── v1.5: Punkte pro Referral aus earn_rule, sonst referral_settings ──
+        // ── Basis-Punkte + ggf. Campaign-Faktor aus earn_rule ──
         $basePoints = 0;
+        $campaignFactor = 1.0;
         $rule = $this->db->queryOne(
-            "SELECT points FROM gamification_earn_rules
+            "SELECT points, points_multiplier, multiplier_expires_at
+             FROM gamification_earn_rules
              WHERE action_key = 'member_referral' AND (webapp_id = ? OR webapp_id = 0) AND status = 'active'
              ORDER BY webapp_id DESC LIMIT 1",
             [$wid]
         );
         if ($rule && (int)$rule->points > 0) {
             $basePoints = (int)$rule->points;
+            $mult = isset($rule->points_multiplier) ? (float)$rule->points_multiplier : 1.0;
+            $expAt = $rule->multiplier_expires_at ?? null;
+            if ($mult > 1.0 && ($expAt === null || strtotime($expAt) > time())) {
+                $campaignFactor = $mult;
+            }
         } else {
             $rs = $this->db->queryOne("SELECT reward_xp FROM referral_settings WHERE webapp_id = ?", [$wid]);
             $basePoints = (int)($rs->reward_xp ?? 0);
         }
 
-        // ── v1.5: Aktiver Referral-Boost ──
+        // ── Aktiver User-Perk Referral-Boost ──
         $boost = $this->db->queryOne(
             "SELECT meta, expires_at FROM user_perks
              WHERE user_id = ? AND webapp_id = ? AND perk_type = 'referral_boost'
@@ -224,22 +232,29 @@ class UserWidgetController
         $boostExpiresAt = null;
         if ($boost) {
             $meta = is_string($boost->meta) ? (json_decode($boost->meta, true) ?: []) : ($boost->meta ?: []);
-            $boostFactor = (float)($meta['factor'] ?? 2.0);
-            if ($boostFactor > 1.0) {
+            $f = (float)($meta['factor'] ?? 2.0);
+            if ($f > 1.0) {
                 $boostActive = true;
+                $boostFactor = $f;
                 $boostExpiresAt = $boost->expires_at;
             }
         }
-        $effectivePoints = (int)round($basePoints * ($boostActive ? $boostFactor : 1.0));
+
+        // v1.6: Additives Stacking identisch zu GamificationService::award
+        $userBonus = $boostActive ? ($boostFactor - 1.0) : 0.0;
+        $effectiveMultiplier = $campaignFactor + $userBonus;
+        $effectivePoints = (int)round($basePoints * $effectiveMultiplier);
 
         return [
             'token'               => $code,
             'url'                 => $url,
             'points_per_referral' => $basePoints,
             'effective_points'    => $effectivePoints,
+            'campaign_factor'     => $campaignFactor,
             'boost_active'        => $boostActive,
             'boost_factor'        => $boostFactor,
             'boost_expires_at'    => $boostExpiresAt,
+            'effective_multiplier'=> $effectiveMultiplier,
         ];
     }
 
