@@ -1,18 +1,18 @@
 <?php
 /**
- * glulando.de — Post Boost Controller v1.1
- * v1.1: + FIFO-Limit: max. 3 gleichzeitige Boosts pro Community.
- *         Bei vollen Slots wird der älteste laufende Boost beendet.
- *       + status() liefert active_boost_count + free_slots + max_slots.
+ * glulando.de — Post Boost Controller v1.2
  *
- * Wendet einen post_boost_voucher (aus user_perks) auf einen eigenen Post an.
- * Effekt: 24h Pin im Feed + goldenes Highlight im Frontend.
+ * v1.2: + ATOMARE TRANSAKTION um Voucher-Konsum + Post-Update + FIFO-Bump.
+ *         Verhindert "Geistervouchers" (Voucher weg ohne Boost) bei DB-Fehlern.
+ *       + FIFO-Voucher-Refund: gekickter Member bekommt frischen Voucher
+ *         (perk_type=post_boost_voucher, 30 Tage gültig, meta.refund_reason).
+ * v1.1: FIFO-Limit max. 3 gleichzeitige Boosts pro Community + Slot-Info im status().
  *
  * Endpoints:
- *  POST   /api/v1/posts/{id}/boost           — Boost auf eigenen Post anwenden
- *  POST   /api/v1/posts/{id}/boost/cancel    — Boost vorzeitig beenden (eigener Post)
- *  GET    /api/v1/posts/boosted?ids=1,2,3    — Welche Posts sind aktuell aktiv geboostet
- *  GET    /api/v1/me/boost-status            — Habe ich aktive Voucher? + laufende Boosts
+ *  POST   /api/v1/posts/{id}/boost
+ *  POST   /api/v1/posts/{id}/boost/cancel
+ *  GET    /api/v1/posts/boosted?ids=1,2,3
+ *  GET    /api/v1/me/boost-status
  */
 namespace Glulando\Controllers;
 
@@ -24,6 +24,7 @@ class PostBoostController
     private Database $db;
     private const BOOST_HOURS = 24;
     private const MAX_ACTIVE_BOOSTS = 3;
+    private const REFUND_VOUCHER_DAYS = 30;
 
     public function __construct() { $this->db = Database::getInstance(); }
 
@@ -41,12 +42,11 @@ class PostBoostController
         if ((int)$post->user_id !== (int)$user->sub) Response::error('Du kannst nur eigene Posts boosten.', 403);
         if ((int)$post->webapp_id !== (int)$webapp->id) Response::error('Falsche Community.', 403);
 
-        // Bereits aktiv?
         if (!empty($post->boost_until) && strtotime($post->boost_until) > time()) {
             Response::error('Dieser Post ist bereits geboostet.', 409);
         }
 
-        // Aktiven Voucher finden
+        // Voucher finden (noch NICHT konsumieren)
         $voucher = $this->db->queryOne(
             "SELECT id, meta FROM user_perks
              WHERE user_id = ? AND webapp_id = ? AND perk_type = 'post_boost_voucher'
@@ -57,56 +57,99 @@ class PostBoostController
         );
         if (!$voucher) Response::error('Kein Boost-Gutschein verfuegbar. Loese zuerst einen Boost-Reward ein.', 422);
 
-        // ── FIFO-Limit: max. 3 gleichzeitige Boosts pro Community ──
-        // Bei vollen Slots wird der älteste laufende Boost beendet
-        // (kleinstes boost_until = lief am längsten / kommt zuerst).
+        // Aktuellen Slot-Count holen
         $active = $this->db->queryOne(
             "SELECT COUNT(*) AS c FROM posts WHERE webapp_id = ? AND boost_until > NOW()",
             [$webapp->id]
         );
-        $bumpedPostId = null;
-        if ((int)$active->c >= self::MAX_ACTIVE_BOOSTS) {
-            $oldest = $this->db->queryOne(
-                "SELECT id FROM posts WHERE webapp_id = ? AND boost_until > NOW()
-                 ORDER BY boost_until ASC LIMIT 1",
-                [$webapp->id]
-            );
-            if ($oldest) {
-                $this->db->execute(
-                    "UPDATE posts SET is_pinned = 0, boost_until = NULL WHERE id = ?",
-                    [$oldest->id]
-                );
-                $bumpedPostId = (int)$oldest->id;
-            }
-        }
 
-        // Voucher konsumieren + Boost setzen
         $until = date('Y-m-d H:i:s', time() + self::BOOST_HOURS * 3600);
-
-        // Meta sicher mergen (PHP-seitig statt JSON_SET wegen Type-Cast-Issues bei NULL)
         $meta = is_string($voucher->meta) ? (json_decode($voucher->meta, true) ?: []) : ($voucher->meta ?: []);
         $meta['applied_to_post'] = $postId;
 
-        $this->db->execute(
-            "UPDATE user_perks SET consumed_at = NOW(), meta = ? WHERE id = ?",
-            [json_encode($meta, JSON_UNESCAPED_UNICODE), $voucher->id]
-        );
-        $this->db->execute(
-            "UPDATE posts SET is_pinned = 1, boost_until = ?, last_activity_at = NOW() WHERE id = ?",
-            [$until, $postId]
-        );
+        // ═══════════════════════════════════════════════════════════
+        // ATOMARE TRANSAKTION: FIFO-Bump + Refund + Voucher-Konsum
+        // + Post-Boost. Failed irgendein Schritt → Rollback → keine
+        // "Geistervouchers" und keine Halb-Boosts.
+        // ═══════════════════════════════════════════════════════════
+        $bumpedPostId = null;
+        $bumpedUserId = null;
+        $refundPerkId = null;
+
+        $this->db->beginTransaction();
+        try {
+            // 1. FIFO: bei vollen Slots ältesten Boost beenden + Voucher refunden
+            if ((int)$active->c >= self::MAX_ACTIVE_BOOSTS) {
+                $oldest = $this->db->queryOne(
+                    "SELECT id, user_id FROM posts
+                     WHERE webapp_id = ? AND boost_until > NOW()
+                     ORDER BY boost_until ASC LIMIT 1",
+                    [$webapp->id]
+                );
+                if ($oldest) {
+                    $this->db->execute(
+                        "UPDATE posts SET is_pinned = 0, boost_until = NULL WHERE id = ?",
+                        [$oldest->id]
+                    );
+                    $bumpedPostId = (int)$oldest->id;
+                    $bumpedUserId = (int)$oldest->user_id;
+
+                    // Voucher-Refund: frischer Voucher für gekickten Member (30 Tage)
+                    $refundMeta = [
+                        'title'         => 'Post-Boost-Refund',
+                        'refund_reason' => 'fifo_bumped',
+                        'bumped_post'   => $bumpedPostId,
+                        'bumped_at'     => date('Y-m-d H:i:s'),
+                    ];
+                    $refundExpires = date('Y-m-d H:i:s', time() + self::REFUND_VOUCHER_DAYS * 86400);
+                    $refundPerkId = (int)$this->db->insert(
+                        "INSERT INTO user_perks
+                         (webapp_id, user_id, perk_type, perk_value, meta, reward_id, redemption_id, expires_at)
+                         VALUES (?, ?, 'post_boost_voucher', NULL, ?, NULL, NULL, ?)",
+                        [
+                            $webapp->id,
+                            $bumpedUserId,
+                            json_encode($refundMeta, JSON_UNESCAPED_UNICODE),
+                            $refundExpires
+                        ]
+                    );
+                }
+            }
+
+            // 2. Voucher konsumieren
+            $this->db->execute(
+                "UPDATE user_perks SET consumed_at = NOW(), meta = ? WHERE id = ?",
+                [json_encode($meta, JSON_UNESCAPED_UNICODE), $voucher->id]
+            );
+
+            // 3. Post boosten
+            $this->db->execute(
+                "UPDATE posts SET is_pinned = 1, boost_until = ?, last_activity_at = NOW() WHERE id = ?",
+                [$until, $postId]
+            );
+
+            $this->db->commit();
+        } catch (\Throwable $e) {
+            $this->db->rollBack();
+            error_log('[PostBoostController::apply] Rollback: ' . $e->getMessage());
+            Response::error('Boost fehlgeschlagen — Voucher wurde nicht verbraucht. Bitte erneut versuchen.', 500);
+            return;
+        }
 
         $msg = 'Boost aktiv! Dein Post ist jetzt 24 Stunden ganz oben.';
         if ($bumpedPostId !== null) {
-            $msg .= ' (Ältester Boost wurde beendet — max. ' . self::MAX_ACTIVE_BOOSTS . ' gleichzeitig.)';
+            $msg .= ' (Ältester Boost wurde beendet — max. ' . self::MAX_ACTIVE_BOOSTS
+                  . ' gleichzeitig. Verdrängter Member hat einen Voucher zurückerhalten.)';
         }
 
         Response::success([
-            'post_id'     => $postId,
-            'boost_until' => $until,
-            'duration_h'  => self::BOOST_HOURS,
-            'bumped'      => $bumpedPostId,
-            'max_slots'   => self::MAX_ACTIVE_BOOSTS,
+            'post_id'        => $postId,
+            'boost_until'    => $until,
+            'duration_h'     => self::BOOST_HOURS,
+            'bumped'         => $bumpedPostId,
+            'bumped_user'    => $bumpedUserId,
+            'refund_perk_id' => $refundPerkId,
+            'max_slots'      => self::MAX_ACTIVE_BOOSTS,
         ], $msg);
     }
 
@@ -175,7 +218,6 @@ class PostBoostController
             [$user->sub, $webapp->id]
         );
 
-        // Community-weiter Slot-Status
         $activeCount = $this->db->queryOne(
             "SELECT COUNT(*) AS c FROM posts WHERE webapp_id = ? AND boost_until > NOW()",
             [$webapp->id]
