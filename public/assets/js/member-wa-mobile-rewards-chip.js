@@ -1,5 +1,8 @@
 /**
- * member-wa-mobile-rewards-chip.js v2.2
+ * member-wa-mobile-rewards-chip.js v2.3
+ * v2.3 (2026-05-11): POLL_MS 60s -> 20s (schnelleres Balance-Update nach
+ *      Post/Comment). + window event listener 'gulu:points-changed' fuer
+ *      sofortiges Refresh wenn member-points-toast.js einen Punkte-Toast zeigt.
  * v2.2: Echte Umlaute statt ae/oe/ue
  * v2.1: Chip jetzt auch auf Desktop sichtbar
  * v2.0: Eigenstaendiges Mobile-Bottom-Sheet
@@ -8,7 +11,7 @@
 'use strict';
 if(typeof API==='undefined') return;
 
-var POLL_MS = 60000;
+var POLL_MS = 20000;
 var chip = null;
 var lastBalance = null;
 var booted = false;
@@ -301,6 +304,10 @@ function init(){
     createChip();
     updateBalance();
     setInterval(updateBalance, POLL_MS);
+    // v2.3: Sofort-Refresh wenn Punkte vergeben werden (Trigger aus member-points-toast.js)
+    window.addEventListener('gulu:points-changed', function(){
+        setTimeout(updateBalance, 300);
+    });
 }
 
 var bootInt = setInterval(function(){
