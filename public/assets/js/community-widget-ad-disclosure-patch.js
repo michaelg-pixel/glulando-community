@@ -1,22 +1,23 @@
 /**
- * community-widget-ad-disclosure-patch.js v1.2
+ * community-widget-ad-disclosure-patch.js v1.3
  *
- * v1.2: Flag-freie Idempotenz - Patch prueft Vorhandensein des Badge im DOM
- *       statt eines dataset-Flags. Verhindert dass Badge/Hinweis dauerhaft weg
- *       sind nachdem ein anderer Patch den Card-Inhalt re-rendert (refreshAll,
- *       patchEmptyCards usw.). Tick-Intervall 1.5s statt 2s.
- * v1.1: + Erkennung fuer Bestseller-Widget (.cw-bs-item) - mehrere Affiliate-Items
- *       pro Card, alle bekommen rel="sponsored". Disclosure-Badge einmal pro Card.
- * v1.0: Recommendation-Widgets via .cw-cta[target="_blank"] erkennen.
+ * v1.3: MutationObserver auf cw-wrap/cw-dash-col/cw-drawer + RAF-debounced Scan.
+ *       Reagiert sofort auf jeden Re-Render (refreshAll, patchEmptyCards, etc.)
+ *       statt 1.5s zu warten. Tick-Intervall jetzt 500ms als Fallback.
+ *       Behebt sichtbares Flackern des Hinweistexts.
+ * v1.2: Flag-freie Idempotenz - Vorhandensein des Badge im DOM pruefen statt Flag.
+ * v1.1: Bestseller-Widget Support (.cw-bs-item).
+ * v1.0: Recommendation-Widgets via .cw-cta[target="_blank"].
  *
  * Identifikation Affiliate-Card:
- *  → .cw-card mit .cw-cta[target="_blank"] (Recommendation, Deal, Carousel)
+ *  → .cw-card mit .cw-cta[target="_blank"]   (Recommendation, Deal, Carousel)
  *  → .cw-card mit .cw-bs-item[target="_blank"] (Bestseller-Liste)
  */
 (function(){
 'use strict';
 
 var CSS_ID = 'cw-ad-disc-css';
+var CONTAINERS = ['cw-wrap','cw-dash-col','cw-drawer'];
 var CSS = [
     '.cw-ad-disclosure{display:flex;align-items:center;gap:6px;font-size:9px;font-weight:700;',
     'text-transform:uppercase;letter-spacing:.6px;color:#a16207;background:#fef3c7;',
@@ -38,27 +39,23 @@ function injectCSS(){
 
 function setSponsoredRel(link){
     if(!link) return;
-    var existingRel = (link.getAttribute('rel') || '').toLowerCase();
-    var relParts = existingRel.split(/\s+/).filter(Boolean);
+    var rel = (link.getAttribute('rel') || '').toLowerCase().split(/\s+/).filter(Boolean);
     ['noopener','nofollow','sponsored'].forEach(function(r){
-        if(relParts.indexOf(r) === -1) relParts.push(r);
+        if(rel.indexOf(r) === -1) rel.push(r);
     });
-    link.setAttribute('rel', relParts.join(' '));
+    link.setAttribute('rel', rel.join(' '));
 }
 
 function patchCard(card){
     if(!card) return;
-
-    // Affiliate-Links sammeln
     var ctas = card.querySelectorAll('.cw-cta[target="_blank"]');
     var bsItems = card.querySelectorAll('.cw-bs-item[target="_blank"]');
     if(!ctas.length && !bsItems.length) return;
 
-    // rel-Attribute immer setzen (idempotent)
     ctas.forEach(setSponsoredRel);
     bsItems.forEach(setSponsoredRel);
 
-    // Badge nur einfuegen wenn nicht vorhanden
+    // Badge oben (idempotent: nur einfuegen wenn nicht vorhanden)
     if(!card.querySelector('.cw-ad-disclosure')){
         var header = card.querySelector('.cw-h');
         if(header && header.parentNode){
@@ -70,8 +67,7 @@ function patchCard(card){
         }
     }
 
-    // Hinweistext unter CTA nur bei single .cw-cta (nicht bei Bestseller-Liste)
-    // und nur wenn noch nicht vorhanden
+    // Hinweistext direkt unter dem einzigen CTA-Button
     if(ctas.length === 1 && !card.querySelector('.cw-ad-disclosure-info')){
         var cta = ctas[0];
         var info = document.createElement('div');
@@ -86,19 +82,48 @@ function scanContainer(root){
     root.querySelectorAll('.cw-card').forEach(patchCard);
 }
 
-function tick(){
+/* ── RAF-debounced Scan ──────────────────────────────────────────
+ * Bei jedem Mutation feuert MutationObserver -> scheduleScan().
+ * Mehrere Mutations innerhalb eines Frames werden zu EINEM Scan
+ * zusammengefasst. patchCard ist idempotent -> kein Endlos-Loop
+ * obwohl Badge-Einfuegung selbst eine Mutation triggert.
+ */
+var scanScheduled = false;
+var rafFn = window.requestAnimationFrame || function(cb){ return setTimeout(cb, 16); };
+function scheduleScan(){
+    if(scanScheduled) return;
+    scanScheduled = true;
+    rafFn(function(){
+        scanScheduled = false;
+        runTick();
+    });
+}
+
+function attachObserver(root){
+    if(!root || root.__cwAdObs) return;
+    root.__cwAdObs = true;
+    try {
+        var obs = new MutationObserver(scheduleScan);
+        obs.observe(root, {childList: true, subtree: true});
+    } catch(e){}
+}
+
+function runTick(){
     injectCSS();
-    ['cw-wrap','cw-dash-col','cw-drawer'].forEach(function(id){
+    CONTAINERS.forEach(function(id){
         var el = document.getElementById(id);
-        if(el) scanContainer(el);
+        if(el){
+            scanContainer(el);
+            attachObserver(el);
+        }
     });
 }
 
 if(document.readyState === 'loading'){
-    document.addEventListener('DOMContentLoaded', tick);
+    document.addEventListener('DOMContentLoaded', runTick);
 } else {
-    tick();
+    runTick();
 }
-// Periodisch alle Cards neu pruefen - deckt jeden Re-Render ab
-setInterval(tick, 1500);
+// Sicherheitsnetz: alle 500ms pruefen falls Container erst spaeter erstellt wurden
+setInterval(runTick, 500);
 })();
