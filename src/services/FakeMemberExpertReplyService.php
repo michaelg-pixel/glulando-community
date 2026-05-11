@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando.de — FakeMemberExpertReplyService v3.13 (LITE Phase 3.5)
+ * glulando.de — FakeMemberExpertReplyService v3.14 (LITE Phase 3.5)
+ * v3.14 (2026-05-11): FIX is_ai_reply=1 wird beim INSERT gesetzt → konsistent
+ *      mit autoreply-queue-v3.php + EU AI Act Art. 50 (Transparenz).
  * v3.13 (2026-05-09): + AdvertLabelEnforcer auf finalem Reply (UWG §5a Abs. 4).
  *      Garantiert dass jeder externe Link " (Werbung)" traegt - auch wenn die KI
  *      die Compliance-Regel im Prompt vergisst.
@@ -225,7 +227,8 @@ class FakeMemberExpertReplyService
 
             if ($creditCost > 0) { $this->deductCredits($wid, $creditCost, "KI-Experte: {$agent->display_name} ({$agent->specialty})"); }
 
-            $commentId = $this->db->insert("INSERT INTO comments (post_id, user_id, parent_id, content, fake_member_id, display_name_override, avatar_url_override, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, NOW())", [$q->post_id, $adminId, $targetId, $reply, $agent->id, $agent->display_name, $agent->avatar_url]);
+            // v3.14: is_ai_reply=1 → KI-Badge im Frontend + EU AI Act Art. 50.
+            $commentId = $this->db->insert("INSERT INTO comments (post_id, user_id, parent_id, content, fake_member_id, display_name_override, avatar_url_override, is_ai_reply, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 1, NOW())", [$q->post_id, $adminId, $targetId, $reply, $agent->id, $agent->display_name, $agent->avatar_url]);
             $this->db->execute("UPDATE posts SET comments_count = comments_count + 1, last_activity_at = NOW() WHERE id = ?", [$q->post_id]);
             $this->db->execute("UPDATE fake_community_members SET last_activity_at = NOW() WHERE id = ?", [$agent->id]);
 
