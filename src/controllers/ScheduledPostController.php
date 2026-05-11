@@ -1,6 +1,14 @@
 <?php
 /**
- * glulando.de — Scheduled Post Controller v3.3
+ * glulando.de — Scheduled Post Controller v3.4
+ * v3.4 (11.05.2026): + KI-Seeding-Support
+ *   - index(): liefert is_ai_generated, seeding_source, display_name_override,
+ *     avatar_url_override, fake_member_id im Calendar-Response (Frontend nutzt
+ *     diese fuer 🤖-Lila-Faerbung + Filter).
+ *   - publishNow(): uebernimmt die 4 KI-Felder beim INSERT in posts +
+ *     auto-pin Welcome-Post (seeding_source='signup_30day_seed_welcome') fuer 7 Tage.
+ *   - + bulkDeleteSeed(): loescht alle scheduled Posts mit seeding_source LIKE
+ *     'signup_30day_seed%' (status IN scheduled/draft). Published bleiben.
  * v3.3 (11.05.2026): CROSS-COMMUNITY-FIX — webapp() akzeptiert jetzt webapp_id
  *        aus JSON-Body (POST/PATCH) oder Query-String (GET/DELETE). Damit landen
  *        Schedule-Posts in der richtigen Community, auch wenn der Member nur
@@ -49,6 +57,7 @@ class ScheduledPostController
                     sp.scarcity_text, sp.scarcity_hours, sp.cta_url, sp.cta_text, sp.cta_style,
                     sp.countdown_target, sp.countdown_label, sp.countdown_emoji, sp.countdown_cta_expires,
                     sp.countdown_banner_color,
+                    sp.is_ai_generated, sp.fake_member_id, sp.display_name_override, sp.avatar_url_override, sp.seeding_source,
                     CASE
                         WHEN sp.linked_type = 'course' THEN (SELECT title FROM courses WHERE id = sp.linked_id LIMIT 1)
                         WHEN sp.linked_type = 'webinar' THEN (SELECT title FROM webinars WHERE id = sp.linked_id LIMIT 1)
@@ -85,6 +94,12 @@ class ScheduledPostController
                 'countdown_emoji' => $p->countdown_emoji ?? null,
                 'countdown_cta_expires' => $p->countdown_cta_expires ?? null,
                 'countdown_banner_color' => $p->countdown_banner_color ?? 'green',
+                // v3.4: KI-Seeding-Felder
+                'is_ai_generated' => (int)($p->is_ai_generated ?? 0),
+                'fake_member_id' => $p->fake_member_id ? (int)$p->fake_member_id : null,
+                'display_name_override' => $p->display_name_override ?? null,
+                'avatar_url_override' => $p->avatar_url_override ?? null,
+                'seeding_source' => $p->seeding_source ?? null,
             ];
         }
         Response::success(['calendar' => $calendar, 'month' => $month]);
@@ -267,6 +282,45 @@ class ScheduledPostController
         Response::success(null, 'Geloescht.');
     }
 
+    /**
+     * v3.4: Bulk-Delete fuer KI-Seeding-Posts.
+     * DELETE /admin/scheduled-posts/bulk?source=signup_30day_seed
+     * Loescht alle scheduled/draft Posts mit seeding_source LIKE 'signup_30day_seed%'.
+     * Published Posts bleiben unangetastet.
+     * Optional ?source=... fuer spezifischen Marker; Default = alle signup-Seeds.
+     */
+    public function bulkDeleteSeed(array $params = []): void
+    {
+        $user = $this->auth(); $webapp = $this->webapp($user);
+        $source = trim((string)($_GET['source'] ?? 'signup_30day_seed'));
+        if (!preg_match('/^[a-z0-9_]{3,40}$/', $source)) {
+            Response::error('Ungueltiger source-Parameter.', 422);
+        }
+        // LIKE-Pattern zulassen: 'signup_30day_seed' matched auch 'signup_30day_seed_welcome'
+        $likePattern = $source . '%';
+
+        $countRow = $this->db->queryOne(
+            "SELECT COUNT(*) as cnt FROM scheduled_posts
+             WHERE webapp_id = ? AND user_id = ? AND status IN ('scheduled','draft')
+               AND seeding_source LIKE ?",
+            [$webapp->id, $user->sub, $likePattern]
+        );
+        $count = (int)($countRow->cnt ?? 0);
+
+        if ($count === 0) {
+            Response::success(['deleted' => 0], 'Keine KI-Seed-Posts zum Loeschen.');
+        }
+
+        $this->db->execute(
+            "DELETE FROM scheduled_posts
+             WHERE webapp_id = ? AND user_id = ? AND status IN ('scheduled','draft')
+               AND seeding_source LIKE ?",
+            [$webapp->id, $user->sub, $likePattern]
+        );
+        Response::success(['deleted' => $count], "{$count} KI-Seed-Posts geloescht.");
+    }
+
+    /* v3.4: publishNow uebernimmt KI-Felder + auto-pin Welcome-Post */
     public function publishNow(array $params): void
     {
         $user = $this->auth(); $webapp = $this->webapp($user);
@@ -278,9 +332,17 @@ class ScheduledPostController
         $linkedTypeOut = !empty($sp->cta_url) ? null : $sp->linked_type;
         $linkedIdOut = !empty($sp->cta_url) ? null : $sp->linked_id;
 
+        $isAi       = (int)($sp->is_ai_generated ?? 0);
+        $fakeMid    = $sp->fake_member_id ?? null;
+        $nameOv     = $sp->display_name_override ?? null;
+        $avatarOv   = $sp->avatar_url_override ?? null;
+        $isWelcome  = ($sp->seeding_source ?? '') === 'signup_30day_seed_welcome';
+        $isPinned   = $isWelcome ? 1 : 0;
+        $boostUntil = $isWelcome ? gmdate('Y-m-d H:i:s', time() + 7*86400) : null;
+
         $postId = $this->db->insert(
-            "INSERT INTO posts (webapp_id, user_id, content, media_url, media_type, image_url, likes_count, comments_count, is_pinned, linked_type, linked_id, metadata, created_at, last_activity_at) VALUES (?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?, ?, NOW(), NOW())",
-            [$webapp->id, $user->sub, $sp->content, $sp->media_url, self::normalizeMediaType($sp->media_type), $sp->image_url ?? null, $linkedTypeOut, $linkedIdOut, $metadataJson]
+            "INSERT INTO posts (webapp_id, user_id, content, media_url, media_type, image_url, likes_count, comments_count, is_pinned, boost_until, is_ai_generated, fake_member_id, display_name_override, avatar_url_override, linked_type, linked_id, metadata, created_at, last_activity_at) VALUES (?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())",
+            [$webapp->id, $user->sub, $sp->content, $sp->media_url, self::normalizeMediaType($sp->media_type), $sp->image_url ?? null, $isPinned, $boostUntil, $isAi, $fakeMid, $nameOv, $avatarOv, $linkedTypeOut, $linkedIdOut, $metadataJson]
         );
         $this->db->execute("UPDATE scheduled_posts SET status = 'published', published_post_id = ? WHERE id = ?", [$postId, $id]);
 
