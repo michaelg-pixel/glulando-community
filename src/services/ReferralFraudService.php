@@ -1,12 +1,11 @@
 <?php
 /**
- * glulando — ReferralFraudService v2.2
- * v2.2: XP-Vergabe geht jetzt durch GamificationService::award('member_referral'),
- *       damit Multiplier (Campaign + User-Perk 'referral_boost') greifen.
- *       Vorher: direkter INSERT umging den Boost komplett (User loeste
- *       "7 Tage Referral-Boost" ein, bekam aber trotzdem nur 50 Punkte).
- *       affiliate_rewards.credits_granted wird auf tatsaechlich vergebene
- *       Punkte aktualisiert. credits_earned in affiliates ebenso.
+ * glulando — ReferralFraudService v2.3
+ * v2.3: Bugfix Doppelvergabe-Risiko: status='granted' wird VOR grantReward()
+ *       gesetzt (mit credits_granted=0). Wenn grantReward crashed, wird der
+ *       Eintrag nicht beim naechsten Cron erneut verarbeitet. credits_granted
+ *       wird danach in zweitem UPDATE mit dem tatsaechlichen Wert gefuellt.
+ * v2.2: XP-Vergabe via GamificationService::award() -> Multiplier greifen
  * v2.1: FIX countLoginDays (Multi-Source), FIX credits_earned trackt XP
  * v2: Nur XP-Punkte, verschärfte Anti-Fraud (9 Checks), 48h Delay
  */
@@ -190,16 +189,25 @@ class ReferralFraudService
             $settings = $this->getSettings((int)$r->webapp_id);
             $credits  = $settings['reward_credits'];
 
-            // v2.2: grantReward gibt jetzt die TATSAECHLICH vergebenen Punkte zurueck
+            // v2.3: Status ZUERST auf 'granted' setzen (idempotent), DANN auszahlen.
+            // Falls grantReward() crashed -> bleibt status='granted' mit credits_granted=0,
+            // wird beim naechsten Cron NICHT erneut verarbeitet (Schutz vor Doppelvergabe).
+            $this->db->query(
+                "UPDATE affiliate_rewards SET status = 'granted', credits_granted = 0, fraud_score = ?, fraud_flags = ? WHERE id = ?",
+                [$score, json_encode($flags), $r->id]
+            );
+
             $actualXp = $this->grantReward(
                 (int)$r->affiliate_id, (int)$r->webapp_id, $credits,
                 (int)$r->referred_user_id
             );
 
-            $this->db->query(
-                "UPDATE affiliate_rewards SET status = 'granted', credits_granted = ?, fraud_score = ?, fraud_flags = ? WHERE id = ?",
-                [$actualXp, $score, json_encode($flags), $r->id]
-            );
+            if ($actualXp > 0) {
+                $this->db->query(
+                    "UPDATE affiliate_rewards SET credits_granted = ? WHERE id = ?",
+                    [$actualXp, $r->id]
+                );
+            }
             $results['granted']++;
         }
 
@@ -305,7 +313,6 @@ class ReferralFraudService
             }
         }
 
-        // v2.2: XP via GamificationService::award() -> Multiplier (Campaign + User-Boost) greifen
         $actualXp = 0;
         try {
             $svc = new GamificationService();
@@ -313,7 +320,6 @@ class ReferralFraudService
             $actualXp = (int)($awardResult['points'] ?? 0);
         } catch (\Throwable $e) {
             error_log("[Referral] award() failed: " . $e->getMessage());
-            // Fallback: direkter Insert mit Basis-XP aus Settings, damit User nicht leer ausgeht
             $settings = $this->getSettings($webappId);
             $fallbackXp = (int)$settings['reward_xp'];
             if ($fallbackXp > 0) {
