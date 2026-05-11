@@ -1,6 +1,8 @@
 <?php
 /**
- * UserWidgetController v1.3
+ * UserWidgetController v1.4
+ * v1.4: wReferral mit Lazy-Create - jeder Member bekommt automatisch einen
+ *       Werbelink pro Community (analog ReferralController::memberDashboard).
  * v1.3: + my_scheduled_posts Widget (eigene geplante Posts, Edit/Delete via /community/schedule-post)
  * v1.2: Fix wBookmarks - korrekte Tabelle ist post_bookmarks (nicht bookmarks)
  * v1.1: Fix wReferral - nutzt affiliates.promo_code (Spalte users.referral_token existiert nicht)
@@ -147,6 +149,11 @@ class UserWidgetController
         return ['streak_days' => (int)($g->streak_days ?? 0), 'xp_total' => (int)($g->xp_total ?? 0)];
     }
 
+    /**
+     * v1.4: Lazy-Create. Jeder Member bekommt automatisch einen Werbelink fuer
+     * jede Community, in der er Mitglied ist - kein manueller Setup-Schritt
+     * mehr noetig. Logik identisch zu ReferralController::memberDashboard().
+     */
     private function wReferral(int $uid, int $wid): array
     {
         $aff = $this->db->queryOne(
@@ -154,6 +161,31 @@ class UserWidgetController
             [$uid, $wid]
         );
         $code = $aff->promo_code ?? null;
+
+        if (!$code) {
+            $u = $this->db->queryOne("SELECT first_name, last_name FROM users WHERE id = ?", [$uid]);
+            $baseName = strtolower(preg_replace('/[^a-z0-9]/', '', (($u->first_name ?? '') . ($u->last_name ?? ''))));
+            $code = ($baseName ?: 'ref') . rand(100, 999);
+            for ($i = 0; $i < 10; $i++) {
+                $ex = $this->db->queryOne("SELECT id FROM affiliates WHERE promo_code = ?", [$code]);
+                if (!$ex) break;
+                $code = ($baseName ?: 'ref') . rand(1000, 9999);
+            }
+            try {
+                $this->db->execute(
+                    "INSERT INTO affiliates (user_id, webapp_id, promo_code, status) VALUES (?, ?, ?, 'active')",
+                    [$uid, $wid, $code]
+                );
+            } catch (\Throwable $e) {
+                // Race-Condition: parallel angelegt - nochmal lesen
+                $aff = $this->db->queryOne(
+                    "SELECT promo_code FROM affiliates WHERE user_id = ? AND webapp_id = ? LIMIT 1",
+                    [$uid, $wid]
+                );
+                $code = $aff->promo_code ?? null;
+            }
+        }
+
         $w = $this->db->queryOne("SELECT subdomain FROM webapps WHERE id = ?", [$wid]);
         $sub = $w->subdomain ?? null;
         $host = $sub ? ($sub . '.glulando.de') : ($_SERVER['HTTP_HOST'] ?? 'glulando.de');
