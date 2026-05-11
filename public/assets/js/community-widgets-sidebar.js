@@ -1,12 +1,12 @@
 /**
- * community-widgets-sidebar.js v3.7
- * v3.7: renderMyReferral zeigt dynamische Punkte + Boost-Badge + Live-Countdown.
- *       Quelle: /me/widgets liefert points_per_referral, boost_active,
- *       boost_factor, boost_expires_at (siehe UserWidgetController v1.5).
- *       Countdown laeuft als 1s-Tick; bei Ablauf wird Widget neu geladen.
- * v3.6: next_events Click bleibt im Feed - Post-Element wird gescrollt + highlighted
- * v3.5: next_events Widget zeigt Bild + Titel + Datum als klickbare Card
- * v3.4: openCommunityCatalog/openUserCatalog laden vor Catalog-Open
+ * community-widgets-sidebar.js v3.8
+ * v3.8: Bugfix renderMyReferral - effective_points wird auch dann angezeigt
+ *       wenn nur eine Campaign aktiv ist (kein User-Boost). Vorher fiel der
+ *       Renderer auf base zurueck wenn boost=false, obwohl eff > base war.
+ * v3.7: Boost-Badge + Live-Countdown
+ * v3.6: next_events Click bleibt im Feed
+ * v3.5: next_events Widget mit Bild + Datum
+ * v3.4: Catalogs neu laden
  * v3.3: Layout-Fix Dashboard
  * v3.2: Drag&Drop Sortierung
  */
@@ -26,7 +26,7 @@ var _ROUTES_PIN = ['/feed'];
 var _ROUTES_DASHBOARD = ['/dashboard'];
 var _ROUTES_DRAWER_ALL = ['/feed','/dashboard','/community'];
 var _ROUTES_DRAWER_PREFIX = ['/spaces/'];
-var _boostTickHandle = null; // v3.7: globaler Countdown-Ticker
+var _boostTickHandle = null;
 
 function isAdmin(){ return typeof State!=='undefined' && State.user && (State.user.role==='admin'||State.user.role==='superadmin'); }
 function esc(s){ return !s?'':String(s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
@@ -119,13 +119,13 @@ function injectCSS(){
         '.cw-link-rm{background:none;border:none;color:#ef4444;font-size:14px;cursor:pointer;padding:0 4px}',
         '.cw-quick-link{display:block;padding:7px 10px;background:#fff;border:1px solid #e2e8f0;border-radius:8px;font-size:12px;font-weight:600;color:#1e293b;text-decoration:none;margin-bottom:6px;text-align:center;transition:all .15s}',
         '.cw-quick-link:hover{border-color:#00a884;color:#00a884}',
-        /* v3.7: Referral-Boost Badge + Countdown */
         '.cw-boost-badge{display:flex;align-items:center;gap:6px;background:linear-gradient(90deg,#f59e0b,#ef4444);color:#fff;padding:6px 9px;border-radius:8px;margin-bottom:6px;font-size:11px;font-weight:700;box-shadow:0 2px 6px rgba(239,68,68,.25)}',
         '.cw-boost-badge .cw-boost-icon{font-size:14px;line-height:1}',
         '.cw-boost-cd{margin-left:auto;font-variant-numeric:tabular-nums;background:rgba(255,255,255,.22);padding:2px 6px;border-radius:5px;font-size:10px}',
-        '.cw-ref-pts{font-size:12px;color:#64748b;margin-bottom:6px;display:flex;align-items:center;gap:4px}',
+        '.cw-ref-pts{font-size:12px;color:#64748b;margin-bottom:6px;display:flex;align-items:center;gap:4px;flex-wrap:wrap}',
         '.cw-ref-pts strong{color:#0f172a;font-weight:700}',
         '.cw-ref-pts .cw-old-pts{text-decoration:line-through;color:#cbd5e1;font-size:11px;font-weight:500}',
+        '.cw-ref-pts .cw-campaign-tag{font-size:10px;background:#fef3c7;color:#b45309;padding:1px 6px;border-radius:4px;font-weight:600}',
     ].join('\n');
     document.head.appendChild(s);
 }
@@ -279,8 +279,11 @@ function renderMyStreak(w){
     return '<div style="text-align:center;padding:4px 0"><div style="font-size:28px">&#128293;</div><div style="font-size:22px;font-weight:800;margin-top:2px">'+s+'</div><div style="font-size:10px;color:#64748b">Tage in Folge</div></div>';
 }
 /**
- * v3.7: Dynamische Punkte + Boost-Badge + Live-Countdown.
- * Datenquelle: UserWidgetController::wReferral() v1.5.
+ * v3.8: Bugfix - effective_points wird auch bei aktiver Campaign ohne User-Boost
+ *       angezeigt. Drei Faelle:
+ *       a) boost && eff>base    -> "+eff Punkte" mit durchgestrichener Basis + Badge
+ *       b) eff > base (Campaign)-> "+eff Punkte" + Campaign-Tag (kein durchstreichen)
+ *       c) sonst                -> "+base Punkte"
  */
 function renderMyReferral(w){
     var d = w.data || {};
@@ -291,7 +294,6 @@ function renderMyReferral(w){
     var boost = !!d.boost_active;
     var factor = parseFloat(d.boost_factor || 1);
 
-    // Boost-Badge mit Live-Countdown (Hydration in hydrateBoostCountdowns)
     var boostHtml = '';
     if(boost && d.boost_expires_at){
         var expTs = Date.parse(d.boost_expires_at);
@@ -303,13 +305,16 @@ function renderMyReferral(w){
         '</div>';
     }
 
-    var ptsLine;
+    var ptsLine = '';
     if(boost && eff > base){
+        // a) User-Boost (ggf. + Campaign)
         ptsLine = '<div class="cw-ref-pts">Pro Beitritt: <strong>+'+eff+' Punkte</strong> <span class="cw-old-pts">+'+base+'</span></div>';
+    } else if(eff > base){
+        // b) Nur Community-Campaign
+        ptsLine = '<div class="cw-ref-pts">Pro Beitritt: <strong>+'+eff+' Punkte</strong> <span class="cw-campaign-tag">Aktion</span></div>';
     } else if(base > 0){
+        // c) Normal
         ptsLine = '<div class="cw-ref-pts">Pro Beitritt: <strong>+'+base+' Punkte</strong></div>';
-    } else {
-        ptsLine = '';
     }
 
     var safeUrl = String(d.url).replace(/'/g, "\\'");
@@ -327,11 +332,6 @@ function renderQuickLinks(w){
     }).join('');
 }
 
-/**
- * v3.7: Live-Countdown fuer alle aktiven Boost-Badges.
- * Wird nach jedem Render aufgerufen. Tickt 1x/Sekunde.
- * Bei Ablauf -> User-Widgets neu laden, damit Badge weg ist.
- */
 function fmtCountdown(ms){
     if(ms <= 0) return 'abgelaufen';
     var s = Math.floor(ms/1000);
@@ -342,7 +342,9 @@ function fmtCountdown(ms){
     if(h > 0) return h+'h '+(m<10?'0':'')+m+'m';
     return m+'m '+(s<10?'0':'')+s+'s';
 }
+var _reloadingForExpiredBoost = false;
 function tickBoostCountdowns(){
+    if(_reloadingForExpiredBoost) return;
     var badges = document.querySelectorAll('.cw-boost-badge[data-boost-expires]');
     if(!badges.length) return;
     var now = Date.now();
@@ -355,8 +357,11 @@ function tickBoostCountdowns(){
         if(rem <= 0) anyExpired = true;
     });
     if(anyExpired){
-        // Boost abgelaufen -> Widget-Daten refreshen, damit Badge verschwindet
-        (async function(){ await loadUserWidgets(); refreshAll(); })();
+        _reloadingForExpiredBoost = true;
+        (async function(){
+            try{ await loadUserWidgets(); refreshAll(); }
+            finally{ _reloadingForExpiredBoost = false; }
+        })();
     }
 }
 function startBoostTicker(){
