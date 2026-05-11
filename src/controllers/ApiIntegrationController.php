@@ -1,12 +1,13 @@
 <?php
 /**
  * glulando.de — API Integration Controller
- * UPD 05.05.2026 (b): index() zeigt jetzt zusaetzlich SuperAdmin-Platform-Shares.
- *                 Spiegelt das 3-stufige Fallback-Verhalten aus IntegrationKeyHelper:
- *                 1) eigene 2) Owner-Communities (selber owner_user_id)
- *                 3) Platform (SuperAdmin-shared). So sieht der Admin, welche Keys
- *                 fuer seine Community technisch verfuegbar sind — egal ob aus
- *                 eigener Tenant-Hierarchie oder Plattform-Default.
+ * UPD 11.05.2026: index() zeigt KEINE Platform-Shared SuperAdmin-Keys mehr.
+ *                 Frische Tenants sahen Anthropic/OpenAI/Gemini als "verfuegbar"
+ *                 obwohl es Plattform-Fallback war — Verwirrung beim Onboarding.
+ *                 Backend-Fallback (IntegrationKeyHelper) bleibt aktiv solange
+ *                 platform_ai_fallback_blocked nicht gesetzt ist. Nur die UI
+ *                 zeigt jetzt eine ehrliche, leere Liste fuer neue Kunden.
+ *                 Owner-Shared bleibt erhalten (gleicher Admin, mehrere Communities).
  * UPD 05.05.2026: + index() listet Owner-shared Integrationen anderer Communities.
  * UPD 03.05.2026: + runProviderTest verbessert.
  * UPD 01.05.2026: Default share_with_tenant=1 fuer admin + superadmin.
@@ -31,7 +32,8 @@ class ApiIntegrationController
     }
 
     /**
-     * UPD 05.05.2026 (b): Eigene + Owner-shared + Platform-shared.
+     * UPD 11.05.2026: Nur eigene + Owner-shared (NICHT Platform-Shared mehr).
+     * Frische Tenants sehen damit eine ehrliche "leere" Integrations-Liste.
      */
     public function index(array $params = []): void
     {
@@ -49,6 +51,7 @@ class ApiIntegrationController
         $seenProviderIds = array_filter(array_map(fn($r) => $r['provider_id'], $result));
 
         // 2) Owner-shared aus anderen Communities desselben owner_user_id
+        //    (legitim: ein Admin betreibt mehrere Communities und teilt seinen Key)
         if ($authUid > 0) {
             $shared = $this->db->query(
                 "SELECT wi.*, ap.slug, ap.name as provider_name, ap.category, ap.logo_emoji,
@@ -57,9 +60,12 @@ class ApiIntegrationController
                  FROM webapp_api_integrations wi
                  JOIN api_providers ap ON ap.id = wi.provider_id
                  JOIN webapps w_src ON w_src.id = wi.webapp_id
+                 JOIN tenants t_src ON t_src.id = w_src.tenant_id
+                 JOIN users u_src ON u_src.id = t_src.owner_user_id
                  WHERE wi.share_with_tenant = 1 AND wi.active = 1 AND w_src.status = 'active'
                    AND wi.webapp_id != ?
-                   AND w_src.tenant_id IN (SELECT id FROM tenants WHERE owner_user_id = ?)
+                   AND t_src.owner_user_id = ?
+                   AND u_src.role != 'superadmin'
                  ORDER BY ap.sort_order, wi.added_at",
                 [$webappId, $authUid]
             );
@@ -75,32 +81,10 @@ class ApiIntegrationController
             }
         }
 
-        // 3) Platform-shared (SuperAdmin-Owned + share_with_tenant=1) — fuer alle sichtbar
-        $platform = $this->db->query(
-            "SELECT wi.*, ap.slug, ap.name as provider_name, ap.category, ap.logo_emoji,
-                    ap.website_url, ap.docs_url, w_src.name as src_name, w_src.id as src_webapp_id,
-                    w_src.subdomain as src_subdomain
-             FROM webapp_api_integrations wi
-             JOIN api_providers ap ON ap.id = wi.provider_id
-             JOIN webapps w_src ON w_src.id = wi.webapp_id
-             JOIN tenants t ON t.id = w_src.tenant_id
-             JOIN users u ON u.id = t.owner_user_id
-             WHERE wi.share_with_tenant = 1 AND wi.active = 1 AND w_src.status = 'active'
-               AND wi.webapp_id != ?
-               AND u.role = 'superadmin'
-             ORDER BY ap.sort_order, wi.added_at",
-            [$webappId]
-        );
-        foreach ($platform as $i) {
-            if ($i->provider_id && in_array((int)$i->provider_id, $seenProviderIds, true)) continue;
-            $result[] = $this->mapIntegration($i, true, [
-                'webapp_id' => (int)$i->src_webapp_id,
-                'name'      => $i->src_name,
-                'subdomain' => $i->src_subdomain,
-                'source'    => 'platform',
-            ]);
-            if ($i->provider_id) $seenProviderIds[] = (int)$i->provider_id;
-        }
+        // 3) Platform-Shared (SuperAdmin) wird NICHT mehr angezeigt.
+        //    Backend-Fallback bleibt im IntegrationKeyHelper aktiv (solange
+        //    platform_ai_fallback_blocked nicht gesetzt ist). Aber Kunde
+        //    soll in der UI sehen: "ich muss meinen eigenen Key eintragen".
 
         Response::success(['integrations' => $result]);
     }
