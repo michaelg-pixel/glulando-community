@@ -1,8 +1,22 @@
 /**
- * glulando — Community Post Scheduler v3.2
- * v3.2: ENTFERNT doppelte Route '/admin/community-ai' — wird jetzt von admin-community-ai.js v1.7+ bedient
+ * glulando — Community Post Scheduler v3.3
+ * v3.3 (11.05.2026): TIMEZONE-FIX — DB-Strings (jetzt UTC nach Controller v3.2)
+ *       werden ueber dbTimeToLocal() korrekt zu lokaler Berlin-Zeit konvertiert.
+ *       Vorher: substring(11,16) zeigte UTC-Stunden statt Berlin-Stunden.
+ * v3.2: ENTFERNT doppelte Route '/admin/community-ai'
  * v3.1: Mobile-Optimierung + Drag & Drop + Bild+Video gleichzeitig
  */
+
+/* v3.3: Helper — DB-UTC-String zu lokalem HH:MM */
+function _calDbTimeToLocal(s){
+    if(!s) return '09:00';
+    var t = String(s);
+    if (t.length >= 19 && !t.endsWith('Z') && !/[+-]\d{2}:?\d{2}$/.test(t)) t = t.replace(' ','T') + 'Z';
+    else t = t.replace(' ','T');
+    var d = new Date(t);
+    if (isNaN(d.getTime())) return '09:00';
+    return String(d.getHours()).padStart(2,'0') + ':' + String(d.getMinutes()).padStart(2,'0');
+}
 
 Router.add('/admin/community-calendar', async function PageCommunityCalendar(_, el) {
     Layout.setTitle('Post-Kalender');
@@ -228,7 +242,8 @@ Router.add('/admin/community-calendar', async function PageCommunityCalendar(_, 
         if(fromDate===toDate)return;
         const post=(calData[fromDate]||[]).find(p=>String(p.id)===String(postId));
         if(!post||post.status==='published')return;
-        const oldTime=post.scheduled_at.substring(11,16)||'09:00';
+        /* v3.3: UTC-DB-Zeit zu Berlin */
+        const oldTime=_calDbTimeToLocal(post.scheduled_at);
         const newAt=`${toDate} ${oldTime}:00`;
         try{
             await API.patch(`/admin/scheduled-posts/${postId}`,{scheduled_at:newAt});
@@ -273,7 +288,8 @@ Router.add('/admin/community-calendar', async function PageCommunityCalendar(_, 
         el.querySelector('#cal-modal-overlay').style.display='flex';
         el.querySelector('#modal-title').textContent=editId?'Post bearbeiten':'Neuer Post';
         el.querySelector('#modal-content').value=post?.full_content||'';el.querySelector('#modal-date').value=date||'';
-        el.querySelector('#modal-time').value=post?post.scheduled_at.substring(11,16):'09:00';
+        /* v3.3: UTC-DB-Zeit zu Berlin */
+        el.querySelector('#modal-time').value=post?_calDbTimeToLocal(post.scheduled_at):'09:00';
         el.querySelector('#modal-status').value=post?.status||'scheduled';el.querySelector('#modal-recurrence').value=post?.recurrence||'none';
         el.querySelector('#recurrence-end-wrap').style.display=(post?.recurrence&&post.recurrence!=='none')?'block':'none';
         el.querySelector('#modal-delete').style.display=editId&&post?.status!=='published'?'inline-flex':'none';
