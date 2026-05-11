@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — FakeMemberMentionService v2.2
+ * glulando.de — FakeMemberMentionService v2.3
+ * v2.3 (2026-05-11): FIX is_ai_reply=1 wird beim INSERT gesetzt → KI-Badge im
+ *      Frontend + EU AI Act Art. 50. Vorher fehlte das Flag, der DB-Trigger
+ *      (cli/install-ai-flag-triggers.php) faengt es bereits ab, aber Code
+ *      soll explizit sauber sein.
  * v2.2 (2026-05-09): + AdvertLabelEnforcer auf finalem Reply (UWG §5a Abs. 4).
  *      Garantiert Werbe-Kennzeichnung bei externen Links auch bei @-Mentions.
  * v2.1: + OfferContextHelper im Prompt
@@ -76,9 +80,10 @@ class FakeMemberMentionService
                 // v2.2: Werbe-Kennzeichnung garantieren — Sicherheitsnetz vor Insert.
                 $reply = AdvertLabelEnforcer::enforce($reply);
 
+                // v2.3: is_ai_reply=1 → KI-Badge im Frontend + EU AI Act Art. 50.
                 $commentId = $this->db->insert(
-                    "INSERT INTO comments (post_id, user_id, parent_id, content, fake_member_id, display_name_override, avatar_url_override, created_at)
-                     VALUES (?, ?, ?, ?, ?, ?, ?, NOW())",
+                    "INSERT INTO comments (post_id, user_id, parent_id, content, fake_member_id, display_name_override, avatar_url_override, is_ai_reply, created_at)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, 1, NOW())",
                     [$c->post_id, $adminId, $c->id, $reply, $m->id, $m->display_name, $m->avatar_url]
                 );
                 $this->db->execute("UPDATE posts SET comments_count = comments_count + 1, last_activity_at = NOW() WHERE id = ?", [$c->post_id]);
