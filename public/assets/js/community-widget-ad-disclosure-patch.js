@@ -1,5 +1,10 @@
 /**
- * community-widget-ad-disclosure-patch.js v1.1
+ * community-widget-ad-disclosure-patch.js v1.2
+ *
+ * v1.2: Flag-freie Idempotenz - Patch prueft Vorhandensein des Badge im DOM
+ *       statt eines dataset-Flags. Verhindert dass Badge/Hinweis dauerhaft weg
+ *       sind nachdem ein anderer Patch den Card-Inhalt re-rendert (refreshAll,
+ *       patchEmptyCards usw.). Tick-Intervall 1.5s statt 2s.
  * v1.1: + Erkennung fuer Bestseller-Widget (.cw-bs-item) - mehrere Affiliate-Items
  *       pro Card, alle bekommen rel="sponsored". Disclosure-Badge einmal pro Card.
  * v1.0: Recommendation-Widgets via .cw-cta[target="_blank"] erkennen.
@@ -7,8 +12,6 @@
  * Identifikation Affiliate-Card:
  *  → .cw-card mit .cw-cta[target="_blank"] (Recommendation, Deal, Carousel)
  *  → .cw-card mit .cw-bs-item[target="_blank"] (Bestseller-Liste)
- *
- * Idempotent — markiert verarbeitete Cards mit data-ad-disc="1".
  */
 (function(){
 'use strict';
@@ -44,87 +47,51 @@ function setSponsoredRel(link){
 }
 
 function patchCard(card){
-    if(!card || card.dataset.adDisc === '1') return;
+    if(!card) return;
 
-    // Beide Marker akzeptieren - Recommendation/Deal/Carousel ODER Bestseller
+    // Affiliate-Links sammeln
     var ctas = card.querySelectorAll('.cw-cta[target="_blank"]');
     var bsItems = card.querySelectorAll('.cw-bs-item[target="_blank"]');
     if(!ctas.length && !bsItems.length) return;
 
-    // rel-Attribute auf ALLEN Affiliate-Links setzen
+    // rel-Attribute immer setzen (idempotent)
     ctas.forEach(setSponsoredRel);
     bsItems.forEach(setSponsoredRel);
 
-    // Disclosure-Badge einmal pro Card nach dem Header
-    var header = card.querySelector('.cw-h');
-    if(header && !card.querySelector('.cw-ad-disclosure')){
-        var badge = document.createElement('div');
-        badge.className = 'cw-ad-disclosure';
-        badge.textContent = 'Werbung \u00b7 Affiliate';
-        badge.title = 'Wir erhalten ggf. eine Provision wenn du ueber diesen Link kaufst.';
-        header.parentNode.insertBefore(badge, header.nextSibling);
-
-        // Hinweis nur bei klassischer .cw-cta (Bestseller hat eigene Liste)
-        if(ctas.length === 1){
-            var cta = ctas[0];
-            var info = document.createElement('div');
-            info.className = 'cw-ad-disclosure-info';
-            info.textContent = 'Affiliate-Link \u2013 wir erhalten ggf. eine Provision.';
-            cta.parentNode.insertBefore(info, cta.nextSibling);
+    // Badge nur einfuegen wenn nicht vorhanden
+    if(!card.querySelector('.cw-ad-disclosure')){
+        var header = card.querySelector('.cw-h');
+        if(header && header.parentNode){
+            var badge = document.createElement('div');
+            badge.className = 'cw-ad-disclosure';
+            badge.textContent = 'Werbung \u00b7 Affiliate';
+            badge.title = 'Wir erhalten ggf. eine Provision wenn du ueber diesen Link kaufst.';
+            header.parentNode.insertBefore(badge, header.nextSibling);
         }
     }
 
-    card.dataset.adDisc = '1';
+    // Hinweistext unter CTA nur bei single .cw-cta (nicht bei Bestseller-Liste)
+    // und nur wenn noch nicht vorhanden
+    if(ctas.length === 1 && !card.querySelector('.cw-ad-disclosure-info')){
+        var cta = ctas[0];
+        var info = document.createElement('div');
+        info.className = 'cw-ad-disclosure-info';
+        info.textContent = 'Affiliate-Link \u2013 wir erhalten ggf. eine Provision.';
+        if(cta.parentNode) cta.parentNode.insertBefore(info, cta.nextSibling);
+    }
 }
 
 function scanContainer(root){
     if(!root || !root.querySelectorAll) return;
-    root.querySelectorAll('.cw-card:not([data-ad-disc="1"])').forEach(patchCard);
-}
-
-function observeRoot(root){
-    if(!root || root.__adDiscObs) return;
-    var obs = new MutationObserver(function(muts){
-        muts.forEach(function(m){
-            if(m.type === 'childList'){
-                m.addedNodes.forEach(function(n){
-                    if(n.nodeType !== 1) return;
-                    if(n.classList && n.classList.contains('cw-card')) patchCard(n);
-                    else scanContainer(n);
-                });
-            }
-            // Bei Mutationen INNERHALB einer Card (z.B. patchEmptyCards aus Extras-Patch)
-            // muss die Card neu geprueft werden - sie kann jetzt Affiliate-Links enthalten
-            if(m.type === 'childList' && m.target && m.target.classList){
-                var card = m.target.closest && m.target.closest('.cw-card');
-                if(card && card.dataset.adDisc !== '1') patchCard(card);
-            }
-        });
-    });
-    obs.observe(root, {childList: true, subtree: true});
-    root.__adDiscObs = true;
-    scanContainer(root);
+    root.querySelectorAll('.cw-card').forEach(patchCard);
 }
 
 function tick(){
     injectCSS();
     ['cw-wrap','cw-dash-col','cw-drawer'].forEach(function(id){
         var el = document.getElementById(id);
-        if(el) observeRoot(el);
+        if(el) scanContainer(el);
     });
-    if(!document.body.__adDiscBodyObs){
-        var bobs = new MutationObserver(function(){
-            ['cw-wrap','cw-dash-col','cw-drawer'].forEach(function(id){
-                var el = document.getElementById(id);
-                if(el) observeRoot(el);
-            });
-        });
-        bobs.observe(document.body, {childList: true});
-        document.body.__adDiscBodyObs = true;
-    }
-    // Periodisch ALLE Cards neu pruefen - deckt nachtraegliches
-    // patchEmptyCards aus Extras-Patch ab (Bestseller-Items werden spaeter eingefuegt)
-    document.querySelectorAll('.cw-card:not([data-ad-disc="1"])').forEach(patchCard);
 }
 
 if(document.readyState === 'loading'){
@@ -132,5 +99,6 @@ if(document.readyState === 'loading'){
 } else {
     tick();
 }
-setInterval(tick, 2000);
+// Periodisch alle Cards neu pruefen - deckt jeden Re-Render ab
+setInterval(tick, 1500);
 })();
