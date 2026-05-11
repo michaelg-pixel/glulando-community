@@ -1,5 +1,8 @@
 /**
- * member-points-toast.js v1.2
+ * member-points-toast.js v1.3
+ * v1.3 (2026-05-11): Dispatcht window event 'gulu:points-changed' wenn ein
+ *      Punkte-/Badge-/Level-Up-Toast gezeigt wird. Der Mobile-Rewards-Chip
+ *      hoert darauf und refresht seine Balance sofort statt erst nach Polling.
  * v1.2: badge_unlock – spektakulärer Badge-Toast mit Konfetti + längerer Anzeigezeit
  * v1.1: Bug-Fixes (stacking, escapeHtml, polling-limit)
  * v1.0: In-App Toast bei Punkten/Achievements/Level-Up.
@@ -102,6 +105,13 @@ function showToast(icon, title, sub, isBadge){
     setTimeout(dismiss,duration);
 }
 
+// v1.3: Sofort-Refresh-Trigger fuer den Rewards-Chip
+function notifyPointsChanged(){
+    try {
+        window.dispatchEvent(new CustomEvent('gulu:points-changed'));
+    } catch(e) {}
+}
+
 async function checkNotifications(){
     if(!isMember()) return;
     try{
@@ -118,15 +128,19 @@ async function checkNotifications(){
             if(type==='badge_unlock'){
                 showToast('\u{1F3C5}',n.title||'Abzeichen freigeschaltet!',n.message||'',true);
                 seenIds.add(id);
+                notifyPointsChanged();
             } else if(type==='gamification_points'){
                 showToast('\u{2B50}',n.title||'+Punkte',n.message||'',false);
                 seenIds.add(id);
+                notifyPointsChanged();
             } else if(type==='achievement'){
                 showToast('\u{1F3C6}',n.title||'Neues Abzeichen!',n.message||'',false);
                 seenIds.add(id);
+                notifyPointsChanged();
             } else if(type==='level_up'){
                 showToast('\u{1F389}',n.title||'Level-Up!',n.message||'',false);
                 seenIds.add(id);
+                notifyPointsChanged();
             } else {
                 seenIds.add(id);
             }
