@@ -1,10 +1,9 @@
 /**
- * glulando — AI Disclosure Notice v1.2
+ * glulando — AI Disclosure Notice v1.3
+ * v1.3: Datenschutz-Link dynamisch aus Legal-API-Cache (gl_legal_pages_v1)
+ *       Kein data-link mehr → normaler Browser-Navigation / neuer Tab
+ *       Fallback: /legal/datenschutz ohne data-link
  * v1.2: + Affiliate-/Profiling-Hinweis im Modal (UWG §5a + KI-VO Art. 50)
- *       Macht transparent dass:
- *       - KI Beitr\u00e4ge analysiert um Empfehlungen auszuspielen (Profiling)
- *       - Empfehlungen sind Affiliate-Werbung — Coach erh\u00e4lt Provisionen
- *       - Kennzeichnung "Anzeige" auf gesponserten Inhalten
  * v1.1: + Permanenter Footer-Link "KI-Hinweis"
  * v1.0: Onboarding/Hub/Dashboard-Banner + Consent-Log
  */
@@ -17,21 +16,21 @@
 
     const TEXTS = {
         de: {
-            notice: 'Diese Community wird durch KI-Agenten unterst\u00fctzt, um 24/7 Support und Interaktion zu gew\u00e4hrleisten.',
-            short: 'KI-unterst\u00fctzt',
+            notice: 'Diese Community wird durch KI-Agenten unterstützt, um 24/7 Support und Interaktion zu gewährleisten.',
+            short: 'KI-unterstützt',
             footerLink: 'KI- & Werbehinweis',
-            modalTitle: 'KI-unterst\u00fctzte Community',
-            modalIntro: 'In dieser Community kommen KI-Agenten zum Einsatz, um Mitglieder rund um die Uhr zu unterst\u00fctzen.',
+            modalTitle: 'KI-unterstützte Community',
+            modalIntro: 'In dieser Community kommen KI-Agenten zum Einsatz, um Mitglieder rund um die Uhr zu unterstützen.',
             modalPoints: [
-                'KI-generierte Beitr\u00e4ge und Antworten sind mit einem <strong>\uD83E\uDD16 KI</strong>-Badge gekennzeichnet.',
+                'KI-generierte Beiträge und Antworten sind mit einem <strong>🤖 KI</strong>-Badge gekennzeichnet.',
                 'Du kannst jederzeit erkennen, ob ein Beitrag oder Kommentar von einer realen Person oder einer KI stammt.',
-                'Die KI analysiert Beitr\u00e4ge und Kommentare, um relevante Empfehlungen auszuspielen (sog. Profiling). Du kannst dies jederzeit in den Einstellungen widersprechen.',
-                'Empfohlene Produkte und Kurse sind <strong>Werbung</strong> und mit dem Label <strong>\uD83D\uDCE2 Anzeige</strong> oder <strong>Affiliate</strong> gekennzeichnet. Der Coach erh\u00e4lt eine Provision bei Kauf \u2014 f\u00fcr dich entstehen keine Mehrkosten.',
-                'Alle KI- und Werbeinhalte werden gem\u00e4\u00df EU-KI-Verordnung (Art. 50) und UWG \u00a75a transparent gekennzeichnet.'
+                'Die KI analysiert Beiträge und Kommentare, um relevante Empfehlungen auszuspielen (sog. Profiling). Du kannst dies jederzeit in den Einstellungen widersprechen.',
+                'Empfohlene Produkte und Kurse sind <strong>Werbung</strong> und mit dem Label <strong>📢 Anzeige</strong> oder <strong>Affiliate</strong> gekennzeichnet. Der Coach erhält eine Provision bei Kauf — für dich entstehen keine Mehrkosten.',
+                'Alle KI- und Werbeinhalte werden gemäß EU-KI-Verordnung (Art. 50) und UWG §5a transparent gekennzeichnet.'
             ],
-            modalPrivacy: 'Mehr Infos in der Datenschutzerkl\u00e4rung',
+            modalPrivacy: 'Mehr Infos in der Datenschutzerklärung',
             modalClose: 'Verstanden',
-            icon: '\u{1F916}'
+            icon: '🤖'
         },
         en: {
             notice: 'This community uses AI agents to provide 24/7 support and interaction.',
@@ -40,21 +39,35 @@
             modalTitle: 'AI-Powered Community',
             modalIntro: 'This community uses AI agents to support members around the clock.',
             modalPoints: [
-                'AI-generated posts and replies are marked with a <strong>\uD83E\uDD16 AI</strong> badge.',
+                'AI-generated posts and replies are marked with a <strong>🤖 AI</strong> badge.',
                 'You can always identify whether a post or comment is from a real person or an AI.',
                 'AI analyzes posts and comments to surface relevant recommendations (profiling). You may opt out anytime in settings.',
-                'Recommended products and courses are <strong>advertising</strong>, labeled as <strong>\uD83D\uDCE2 Sponsored</strong> or <strong>Affiliate</strong>. The coach earns a commission on purchase \u2014 no extra cost to you.',
-                'All AI and advertising content is transparently labeled according to EU AI Act (Art. 50) and UWG \u00a75a.'
+                'Recommended products and courses are <strong>advertising</strong>, labeled as <strong>📢 Sponsored</strong> or <strong>Affiliate</strong>. The coach earns a commission on purchase — no extra cost to you.',
+                'All AI and advertising content is transparently labeled according to EU AI Act (Art. 50) and UWG §5a.'
             ],
             modalPrivacy: 'More info in the privacy policy',
             modalClose: 'Got it',
-            icon: '\u{1F916}'
+            icon: '🤖'
         }
     };
 
     function lang() { return window.GL_LANG || 'de'; }
     function t(key) { return (TEXTS[lang()] || TEXTS.en)[key]; }
     function esc(s) { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
+
+    /** v1.3: Datenschutz-URL aus Legal-API-Cache lesen (gesetzt von legal-footer-tenant-patch.js) */
+    function getPrivacyUrl() {
+        try {
+            const cached = sessionStorage.getItem('gl_legal_pages_v1');
+            if (cached) {
+                const c = JSON.parse(cached);
+                const pages = c && c.d ? c.d : [];
+                const dp = pages.find(p => p.type === 'datenschutz' || (p.title || '').toLowerCase().includes('datenschutz'));
+                if (dp) return dp.url || '/legal/datenschutz';
+            }
+        } catch (e) {}
+        return '/legal/datenschutz';
+    }
 
     function injectOnboardingNotice() {
         const header = document.querySelector('.gl-onboard-header');
@@ -109,7 +122,7 @@
             <div class="ai-notice-banner-inner">
                 <span class="ai-notice-icon">${t('icon')}</span>
                 <span>${esc(t('notice'))}</span>
-                <button class="ai-notice-close" id="ai-notice-dismiss">\u00d7</button>
+                <button class="ai-notice-close" id="ai-notice-dismiss">×</button>
             </div>`;
         dashboard.prepend(banner);
 
@@ -145,18 +158,20 @@
     function openModal() {
         if (document.getElementById('ai-notice-modal')) return;
 
+        // v1.3: URL dynamisch aus Cache, kein data-link, target="_blank"
+        const privacyUrl = getPrivacyUrl();
         const points = t('modalPoints').map(p => `<li>${p}</li>`).join('');
         const ov = document.createElement('div');
         ov.id = 'ai-notice-modal';
         ov.className = 'ai-modal-overlay';
         ov.innerHTML = `
             <div class="ai-modal">
-                <button class="ai-modal-close" aria-label="Schliessen">\u00d7</button>
+                <button class="ai-modal-close" aria-label="Schliessen">×</button>
                 <div class="ai-modal-icon">${t('icon')}</div>
                 <h3>${esc(t('modalTitle'))}</h3>
                 <p class="ai-modal-intro">${esc(t('modalIntro'))}</p>
                 <ul class="ai-modal-points">${points}</ul>
-                <a href="/legal/datenschutz" class="ai-modal-privacy" data-link>\u2192 ${esc(t('modalPrivacy'))}</a>
+                <a href="${esc(privacyUrl)}" class="ai-modal-privacy" target="_blank" rel="noopener">→ ${esc(t('modalPrivacy'))}</a>
                 <button class="btn btn-primary ai-modal-ok">${esc(t('modalClose'))}</button>
             </div>`;
         document.body.appendChild(ov);
@@ -171,7 +186,6 @@
     function logDisclosure() {
         if (localStorage.getItem('gl_ai_consent_logged_v12')) return;
         if (typeof API === 'undefined' || !API.post) return;
-        // v1.2: Loggt Disclosure als version 1.2 (mit Affiliate-/Profiling-Hinweis)
         API.post('/privacy/consents', {
             consent_type: 'ai_disclosure',
             action: 'accepted',
