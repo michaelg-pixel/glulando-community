@@ -1,12 +1,15 @@
 <?php
 /**
- * UserWidgetController v1.4
+ * UserWidgetController v1.5
+ * v1.5: wReferral liefert points_per_referral (basis + boost-multiplikator) +
+ *       boost_active/boost_expires_at/boost_factor fuer Widget-Countdown.
+ *       Quelle Basis-Punkte: gamification_earn_rules.member_referral (Fallback referral_settings.reward_xp).
+ *       Boost wird aus user_perks (perk_type='referral_boost') gelesen.
  * v1.4: wReferral mit Lazy-Create - jeder Member bekommt automatisch einen
  *       Werbelink pro Community (analog ReferralController::memberDashboard).
- * v1.3: + my_scheduled_posts Widget (eigene geplante Posts, Edit/Delete via /community/schedule-post)
- * v1.2: Fix wBookmarks - korrekte Tabelle ist post_bookmarks (nicht bookmarks)
- * v1.1: Fix wReferral - nutzt affiliates.promo_code (Spalte users.referral_token existiert nicht)
- * Persoenliche Widgets, die der einzelne Member fuer sich selbst aktiviert.
+ * v1.3: + my_scheduled_posts Widget
+ * v1.2: Fix wBookmarks - korrekte Tabelle ist post_bookmarks
+ * v1.1: Fix wReferral - nutzt affiliates.promo_code
  */
 namespace Glulando\Controllers;
 
@@ -150,12 +153,15 @@ class UserWidgetController
     }
 
     /**
-     * v1.4: Lazy-Create. Jeder Member bekommt automatisch einen Werbelink fuer
-     * jede Community, in der er Mitglied ist - kein manueller Setup-Schritt
-     * mehr noetig. Logik identisch zu ReferralController::memberDashboard().
+     * v1.5: Erweitert um points_per_referral + boost-Daten fuer Widget-Countdown.
+     * Punkte-Hierarchie: gamification_earn_rules.member_referral > referral_settings.reward_xp.
+     * Boost: aktiver user_perks-Eintrag mit perk_type='referral_boost' verdoppelt
+     *        die Belohnung (basis + bonus = effective). Quelle der Boost-Faktor:
+     *        meta.factor (default 2.0).
      */
     private function wReferral(int $uid, int $wid): array
     {
+        // ── Affiliate-Code lazy create (unveraendert) ──
         $aff = $this->db->queryOne(
             "SELECT promo_code FROM affiliates WHERE user_id = ? AND webapp_id = ? LIMIT 1",
             [$uid, $wid]
@@ -177,7 +183,6 @@ class UserWidgetController
                     [$uid, $wid, $code]
                 );
             } catch (\Throwable $e) {
-                // Race-Condition: parallel angelegt - nochmal lesen
                 $aff = $this->db->queryOne(
                     "SELECT promo_code FROM affiliates WHERE user_id = ? AND webapp_id = ? LIMIT 1",
                     [$uid, $wid]
@@ -190,14 +195,54 @@ class UserWidgetController
         $sub = $w->subdomain ?? null;
         $host = $sub ? ($sub . '.glulando.de') : ($_SERVER['HTTP_HOST'] ?? 'glulando.de');
         $url = $code ? ('https://' . $host . '/ref/' . $code) : null;
-        return ['token' => $code, 'url' => $url];
+
+        // ── v1.5: Punkte pro Referral aus earn_rule, sonst referral_settings ──
+        $basePoints = 0;
+        $rule = $this->db->queryOne(
+            "SELECT points FROM gamification_earn_rules
+             WHERE action_key = 'member_referral' AND (webapp_id = ? OR webapp_id = 0) AND status = 'active'
+             ORDER BY webapp_id DESC LIMIT 1",
+            [$wid]
+        );
+        if ($rule && (int)$rule->points > 0) {
+            $basePoints = (int)$rule->points;
+        } else {
+            $rs = $this->db->queryOne("SELECT reward_xp FROM referral_settings WHERE webapp_id = ?", [$wid]);
+            $basePoints = (int)($rs->reward_xp ?? 0);
+        }
+
+        // ── v1.5: Aktiver Referral-Boost ──
+        $boost = $this->db->queryOne(
+            "SELECT meta, expires_at FROM user_perks
+             WHERE user_id = ? AND webapp_id = ? AND perk_type = 'referral_boost'
+               AND consumed_at IS NULL AND (expires_at IS NULL OR expires_at > NOW())
+             ORDER BY created_at DESC LIMIT 1",
+            [$uid, $wid]
+        );
+        $boostActive = false;
+        $boostFactor = 1.0;
+        $boostExpiresAt = null;
+        if ($boost) {
+            $meta = is_string($boost->meta) ? (json_decode($boost->meta, true) ?: []) : ($boost->meta ?: []);
+            $boostFactor = (float)($meta['factor'] ?? 2.0);
+            if ($boostFactor > 1.0) {
+                $boostActive = true;
+                $boostExpiresAt = $boost->expires_at;
+            }
+        }
+        $effectivePoints = (int)round($basePoints * ($boostActive ? $boostFactor : 1.0));
+
+        return [
+            'token'               => $code,
+            'url'                 => $url,
+            'points_per_referral' => $basePoints,
+            'effective_points'    => $effectivePoints,
+            'boost_active'        => $boostActive,
+            'boost_factor'        => $boostFactor,
+            'boost_expires_at'    => $boostExpiresAt,
+        ];
     }
 
-    /**
-     * v1.3: Eigene geplante Posts. Liefert Liste der naechsten geplanten Posts
-     * inkl. Bild/Video-Metadaten fuer Preview im Widget. Edit/Delete laeuft
-     * via /community/schedule-post/{id} (PATCH/DELETE) im Frontend.
-     */
     private function wScheduledPosts(int $uid, int $wid): array
     {
         $rows = $this->db->query(
