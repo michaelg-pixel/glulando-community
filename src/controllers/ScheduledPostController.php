@@ -1,9 +1,13 @@
 <?php
 /**
- * glulando.de — Scheduled Post Controller v3.1
- * v3.1: + countdown_banner_color (green|blue|purple|red|orange|dark)
- *        Wird in scheduled_posts.countdown_banner_color gespeichert und beim Publish
- *        in posts.metadata.countdown_banner_color uebernommen.
+ * glulando.de — Scheduled Post Controller v3.2
+ * v3.2 (11.05.2026): TIMEZONE-FIX — speichert scheduled_at und countdown-Felder
+ *        jetzt konsequent als UTC (gmdate) in der DB. PHP-Default-TZ ist
+ *        Europe/Berlin, DB ist UTC. Vorher landeten Berlin-Wallclock-Strings
+ *        in der UTC-DB, wodurch der Cron-Vergleich `scheduled_at <= NOW()`
+ *        2h (CEST) bzw. 1h (CET) zu spät matchte. Frontend interpretiert
+ *        DB-Strings ab v3.2 ebenfalls als UTC.
+ * v3.1: + countdown_banner_color
  * v3.0.1: Bugfix sanitizeCountdown — Past-Check entfernt.
  * v3.0: + Countdown-Felder
  * v2.9: + normalizeMediaType()
@@ -115,9 +119,10 @@ class ScheduledPostController
             }
         }
 
+        /* v3.2: gmdate() statt date() → schreibt UTC in die UTC-DB */
         $parentId = $this->db->insert(
             "INSERT INTO scheduled_posts (webapp_id, user_id, content, media_url, media_type, image_url, status, scheduled_at, recurrence, recurrence_end, linked_type, linked_id, scarcity_text, scarcity_hours, cta_url, cta_text, cta_style, countdown_target, countdown_label, countdown_emoji, countdown_cta_expires, countdown_banner_color) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            [$webapp->id, $user->sub, $content, $input['media_url'] ?? null, $input['media_type'] ?? null, $imageUrl, $status, date('Y-m-d H:i:s', $ts), $recurrence, $recurrenceEnd, $linkedType, $linkedId, $scarcityText, $scarcityHours, $ctaUrl, $ctaText, $ctaStyle, $cdTarget, $cdLabel, $cdEmoji, $cdCtaExpires, $cdBannerColor]
+            [$webapp->id, $user->sub, $content, $input['media_url'] ?? null, $input['media_type'] ?? null, $imageUrl, $status, gmdate('Y-m-d H:i:s', $ts), $recurrence, $recurrenceEnd, $linkedType, $linkedId, $scarcityText, $scarcityHours, $ctaUrl, $ctaText, $ctaStyle, $cdTarget, $cdLabel, $cdEmoji, $cdCtaExpires, $cdBannerColor]
         );
 
         if ($recurrence !== 'none') {
@@ -149,7 +154,7 @@ class ScheduledPostController
         return [$url, $text, $style];
     }
 
-    /* v3.1: + Banner-Color */
+    /* v3.2: gmdate() statt date() → UTC */
     private function sanitizeCountdown(array $input): array
     {
         $target = trim((string)($input['countdown_target'] ?? ''));
@@ -162,13 +167,14 @@ class ScheduledPostController
         $ctaExpOut = null;
         if ($ctaExp !== '') {
             $ets = strtotime($ctaExp);
-            if ($ets && $ets > $tts) $ctaExpOut = date('Y-m-d H:i:s', $ets);
+            if ($ets && $ets > $tts) $ctaExpOut = gmdate('Y-m-d H:i:s', $ets);
         }
         $color = trim((string)($input['countdown_banner_color'] ?? 'green'));
         if (!in_array($color, self::VALID_BANNER_COLORS, true)) $color = 'green';
-        return [date('Y-m-d H:i:s', $tts), $label ?: 'Launch Countdown', $emoji ?: "\xF0\x9F\x9A\x80", $ctaExpOut, $color];
+        return [gmdate('Y-m-d H:i:s', $tts), $label ?: 'Launch Countdown', $emoji ?: "\xF0\x9F\x9A\x80", $ctaExpOut, $color];
     }
 
+    /* v3.2: gmdate() statt date() → UTC */
     private function generateRecurring(int $wid, int $uid, int $parentId, string $content, ?string $mediaUrl, ?string $mediaType, ?string $imageUrl, string $status, int $startTs, string $recurrence, ?string $endDate, ?string $linkedType = null, ?int $linkedId = null, ?string $scarcityText = null, ?int $scarcityHours = null, ?string $ctaUrl = null, ?string $ctaText = null, ?string $ctaStyle = null): void
     {
         /* Countdown wird bewusst NICHT auf wiederkehrende Posts kopiert. */
@@ -180,7 +186,7 @@ class ScheduledPostController
         while ($current <= $maxEnd && $current <= strtotime('+6 months')) {
             $this->db->insert(
                 "INSERT INTO scheduled_posts (webapp_id, user_id, content, media_url, media_type, image_url, status, scheduled_at, recurrence, recurrence_end, recurrence_parent_id, linked_type, linked_id, scarcity_text, scarcity_hours, cta_url, cta_text, cta_style) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                [$wid, $uid, $content, $mediaUrl, $mediaType, $imageUrl, $status, date('Y-m-d H:i:s', $current), $recurrence, $endDate, $parentId, $linkedType, $linkedId, $scarcityText, $scarcityHours, $ctaUrl, $ctaText, $ctaStyle]
+                [$wid, $uid, $content, $mediaUrl, $mediaType, $imageUrl, $status, gmdate('Y-m-d H:i:s', $current), $recurrence, $endDate, $parentId, $linkedType, $linkedId, $scarcityText, $scarcityHours, $ctaUrl, $ctaText, $ctaStyle]
             );
             $current = strtotime($interval, $current);
         }
@@ -199,7 +205,8 @@ class ScheduledPostController
         if (isset($input['scheduled_at'])) {
             $ts = strtotime($input['scheduled_at']);
             if ($ts && $ts >= time() - self::PAST_TOLERANCE_SEC) {
-                $sets[] = 'scheduled_at = ?'; $vals[] = date('Y-m-d H:i:s', $ts);
+                /* v3.2: gmdate() → UTC */
+                $sets[] = 'scheduled_at = ?'; $vals[] = gmdate('Y-m-d H:i:s', $ts);
             }
         }
         if (isset($input['status']) && in_array($input['status'], ['draft', 'scheduled'])) { $sets[] = 'status = ?'; $vals[] = $input['status']; }
@@ -276,13 +283,13 @@ class ScheduledPostController
         return in_array($mt, self::VALID_MEDIA_TYPES, true) ? $mt : 'none';
     }
 
-    /* v3.1: + countdown_banner_color in posts.metadata */
+    /* v3.2: scarcity expires_at jetzt UTC (gmdate) */
     public static function buildPublishMetadata(object $sp): ?string
     {
         $meta = [];
         $text = $sp->scarcity_text ?? null; $hours = isset($sp->scarcity_hours) ? (int)$sp->scarcity_hours : 0;
         if ($text && $hours > 0) {
-            $meta['scarcity'] = ['text' => $text, 'expires_at' => date('Y-m-d H:i:s', time() + $hours * 3600)];
+            $meta['scarcity'] = ['text' => $text, 'expires_at' => gmdate('Y-m-d H:i:s', time() + $hours * 3600)];
         }
         if (!empty($sp->cta_url)) {
             $style = $sp->cta_style ?? 'classic';
@@ -305,10 +312,11 @@ class ScheduledPostController
         return $meta ? json_encode($meta, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) : null;
     }
 
+    /* v3.2: scarcity expires_at jetzt UTC (gmdate) */
     public static function buildScarcityMetadata(?string $text, ?int $hours): ?string
     {
         if (!$text || !$hours || $hours < 1) return null;
-        return json_encode(['scarcity' => ['text' => $text, 'expires_at' => date('Y-m-d H:i:s', time() + $hours * 3600)]], JSON_UNESCAPED_UNICODE);
+        return json_encode(['scarcity' => ['text' => $text, 'expires_at' => gmdate('Y-m-d H:i:s', time() + $hours * 3600)]], JSON_UNESCAPED_UNICODE);
     }
 
     public static function sendPublishPush(int $webappId, int $postId, string $content): void
