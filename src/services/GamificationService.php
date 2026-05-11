@@ -1,17 +1,14 @@
 <?php
 /**
- * glulando.de — GamificationService v1.4
- * v1.4: + User-Perk-Multiplier (perk_type='multiplier' / 'referral_boost' aus user_perks)
- *       wird in award() zusätzlich zur webapp-weiten points_multiplier-Kampagne ausgewertet.
- *       Damit greifen die Belohnungen "7 Tage doppelte Punkte" und "7 Tage Referral-Boost".
- *       Es gilt der höhere Faktor (Kampagne ODER User-Perk), keine Multiplikation.
- * v1.3: + points_multiplier Support (zeitlich begrenzte Doppelpunkte-Kampagnen)
- *       Award multipliziert Basispunkte wenn multiplier_expires_at in der Zukunft liegt.
- * v1.2: Fix — Punkte-Notification: Unicode-Escape \u{00FC} (für) wurde in Single-Quote-String literal gespeichert.
- *       Lösung: Double-Quote-String, sodass PHP "für" korrekt interpretiert.
- * v1.1: + In-App Notification beim Punkte-Gewinn (korrekte Schreibweise "Punkte")
- *       + Achievement-Auto-Check via AchievementService nach award()
- *       + award() returns mit 'achievements'-Array für Frontend-Toast
+ * glulando.de — GamificationService v1.5
+ * v1.5: Additives Stacking — User-Perk + Campaign werden ADDIERT statt MAX.
+ *       Vorher: bei Campaign 2.0 + Perk 2.0 wurde nur 2.0 angewendet (Perk = wirkungslos).
+ *       Jetzt: Campaign 2.0 + Perk 2.0 → effektiv 3.0 (Campaign + Perk-Bonus 1.0).
+ *       Der gekaufte Perk bringt damit IMMER spürbaren Mehrwert.
+ * v1.4: User-Perk-Multiplier (multiplier / referral_boost aus user_perks)
+ * v1.3: points_multiplier Support (zeitlich begrenzte Doppelpunkte-Kampagnen)
+ * v1.2: Fix Punkte-Notification Unicode-Escape
+ * v1.1: In-App Notification + Achievement-Auto-Check
  * v1.0: Automatische Punktevergabe, Streak-Tracking, Level-Berechnung
  */
 namespace Glulando\Services;
@@ -76,20 +73,22 @@ class GamificationService
             if ((int)$today->c >= $rule->max_per_day) return null;
         }
 
-        // Punkte-Multiplikator (Doppelpunkte-Kampagne, webapp-weit)
-        $multiplier = 1.0;
-        $multiplierActive = false;
-        $multiplierSource = null;
+        // ─── v1.5: ADDITIVES STACKING ───────────────────────────
+        // Campaign (webapp-weit) und User-Perk werden addiert.
+        // Beispiel: Campaign ×2 + User-Perk ×2 → effektiv ×3
+        //   (Campaign 2.0 + Perk-Bonus (2.0 - 1.0) = 3.0)
+        // So bringt der gekaufte Perk immer Mehrwert.
+
+        // 1. Campaign-Faktor ermitteln (webapp-weit, aus earn_rule)
+        $campaignFactor = 1.0;
         if (!empty($rule->points_multiplier) && (float)$rule->points_multiplier > 1.0) {
             $expiresAt = $rule->multiplier_expires_at ?? null;
             if ($expiresAt === null || strtotime($expiresAt) > time()) {
-                $multiplier = (float)$rule->points_multiplier;
-                $multiplierActive = true;
-                $multiplierSource = 'campaign';
+                $campaignFactor = (float)$rule->points_multiplier;
             }
         }
 
-        // v1.4: User-spezifische Perks (multiplier global + referral_boost nur bei member_referral)
+        // 2. User-Perk laden (multiplier global + referral_boost nur bei member_referral)
         $perkTypes = ['multiplier'];
         if ($actionKey === 'member_referral') $perkTypes[] = 'referral_boost';
         $ph = implode(',', array_fill(0, count($perkTypes), '?'));
@@ -100,14 +99,27 @@ class GamificationService
              ORDER BY created_at DESC LIMIT 1",
             array_merge([$userId, $webappId], $perkTypes)
         );
+        $userBonus = 0.0;
+        $perkType = null;
         if ($perk) {
             $meta = is_string($perk->meta) ? (json_decode($perk->meta, true) ?: []) : ($perk->meta ?: []);
             $userFactor = (float)($meta['factor'] ?? 2.0);
-            if ($userFactor > $multiplier) {
-                $multiplier = $userFactor;
-                $multiplierActive = true;
-                $multiplierSource = $perk->perk_type;
+            if ($userFactor > 1.0) {
+                $userBonus = $userFactor - 1.0;  // additive Differenz zur 1.0-Basis
+                $perkType = $perk->perk_type;
             }
+        }
+
+        // 3. Additive Kombination
+        $multiplier = $campaignFactor + $userBonus;
+        $multiplierActive = $multiplier > 1.0;
+        $multiplierSource = null;
+        if ($campaignFactor > 1.0 && $userBonus > 0) {
+            $multiplierSource = 'stacked';
+        } elseif ($userBonus > 0) {
+            $multiplierSource = $perkType;
+        } elseif ($campaignFactor > 1.0) {
+            $multiplierSource = 'campaign';
         }
 
         $basePoints = (int)$rule->points;
@@ -116,7 +128,11 @@ class GamificationService
         // Label mit Bonus-Hinweis wenn Multiplier aktiv
         $displayLabel = $rule->label;
         if ($multiplierActive && $multiplier >= 2.0) {
-            $displayLabel = $rule->label . " \u{00D7}" . number_format($multiplier, 0) . " Bonus";
+            // 2.0 → "2", 3.0 → "3", 2.5 → "2.5"
+            $multStr = (fmod($multiplier, 1.0) === 0.0)
+                ? number_format($multiplier, 0)
+                : number_format($multiplier, 1);
+            $displayLabel = $rule->label . " \u{00D7}" . $multStr . " Bonus";
         }
 
         // Level vor Vergabe (für Level-Up-Detection)
@@ -299,6 +315,7 @@ class GamificationService
 
     /**
      * Member-Profil laden (Balance, Level, Streak)
+     * v1.5: + effective_multiplier (campaign + user-bonus, additiv)
      */
     public function getProfile(int $webappId, int $userId): array
     {
@@ -325,14 +342,16 @@ class GamificationService
             [$webappId]
         );
         $activeCampaign = null;
+        $campaignFactor = 1.0;
         if ($campaign && (float)($campaign->max_mult ?? 1.0) > 1.0) {
+            $campaignFactor = (float)$campaign->max_mult;
             $activeCampaign = [
-                'multiplier'  => (float)$campaign->max_mult,
+                'multiplier'  => $campaignFactor,
                 'expires_at'  => $campaign->expires,
             ];
         }
 
-        // v1.4: Aktiver User-Perk-Multiplier (für Frontend-Hinweis)
+        // Aktiver User-Perk-Multiplier
         $userPerk = $this->db->queryOne(
             "SELECT perk_type, meta, expires_at FROM user_perks
              WHERE user_id = ? AND webapp_id = ? AND perk_type IN ('multiplier','referral_boost')
@@ -341,24 +360,33 @@ class GamificationService
             [$userId, $webappId]
         );
         $activeUserBoost = null;
+        $userBonus = 0.0;
         if ($userPerk) {
             $meta = is_string($userPerk->meta) ? (json_decode($userPerk->meta, true) ?: []) : ($userPerk->meta ?: []);
+            $userFactor = (float)($meta['factor'] ?? 2.0);
+            if ($userFactor > 1.0) $userBonus = $userFactor - 1.0;
             $activeUserBoost = [
                 'type'        => $userPerk->perk_type,
-                'factor'      => (float)($meta['factor'] ?? 2.0),
+                'factor'      => $userFactor,
                 'expires_at'  => $userPerk->expires_at,
             ];
         }
 
+        // v1.5: Effektiver Gesamt-Multiplier (additiv gestackt)
+        $effectiveMultiplier = $campaignFactor + $userBonus;
+        $stacked = ($campaignFactor > 1.0 && $userBonus > 0);
+
         return [
-            'balance'           => $total,
-            'level'             => $level,
-            'level_name'        => $gam->level_name ?? 'Einsteiger',
-            'next_level_at'     => $nextMin,
-            'streak_days'       => (int)($gam->streak_days ?? 0),
-            'streak_best'       => (int)($gam->streak_best ?? 0),
-            'active_campaign'   => $activeCampaign,
-            'active_user_boost' => $activeUserBoost,
+            'balance'              => $total,
+            'level'                => $level,
+            'level_name'           => $gam->level_name ?? 'Einsteiger',
+            'next_level_at'        => $nextMin,
+            'streak_days'          => (int)($gam->streak_days ?? 0),
+            'streak_best'          => (int)($gam->streak_best ?? 0),
+            'active_campaign'      => $activeCampaign,
+            'active_user_boost'    => $activeUserBoost,
+            'effective_multiplier' => $effectiveMultiplier,
+            'multiplier_stacked'   => $stacked,
         ];
     }
 
