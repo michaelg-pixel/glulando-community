@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — Post Boost Controller
+ * glulando.de — Post Boost Controller v1.1
+ * v1.1: + FIFO-Limit: max. 3 gleichzeitige Boosts pro Community.
+ *         Bei vollen Slots wird der älteste laufende Boost beendet.
+ *       + status() liefert active_boost_count + free_slots + max_slots.
+ *
  * Wendet einen post_boost_voucher (aus user_perks) auf einen eigenen Post an.
  * Effekt: 24h Pin im Feed + goldenes Highlight im Frontend.
  *
@@ -19,6 +23,7 @@ class PostBoostController
 {
     private Database $db;
     private const BOOST_HOURS = 24;
+    private const MAX_ACTIVE_BOOSTS = 3;
 
     public function __construct() { $this->db = Database::getInstance(); }
 
@@ -32,7 +37,7 @@ class PostBoostController
             "SELECT id, user_id, webapp_id, is_pinned, boost_until FROM posts WHERE id = ?",
             [$postId]
         );
-        if (!$post)                                Response::error('Post nicht gefunden.', 404);
+        if (!$post)                                  Response::error('Post nicht gefunden.', 404);
         if ((int)$post->user_id !== (int)$user->sub) Response::error('Du kannst nur eigene Posts boosten.', 403);
         if ((int)$post->webapp_id !== (int)$webapp->id) Response::error('Falsche Community.', 403);
 
@@ -52,6 +57,29 @@ class PostBoostController
         );
         if (!$voucher) Response::error('Kein Boost-Gutschein verfuegbar. Loese zuerst einen Boost-Reward ein.', 422);
 
+        // ── FIFO-Limit: max. 3 gleichzeitige Boosts pro Community ──
+        // Bei vollen Slots wird der älteste laufende Boost beendet
+        // (kleinstes boost_until = lief am längsten / kommt zuerst).
+        $active = $this->db->queryOne(
+            "SELECT COUNT(*) AS c FROM posts WHERE webapp_id = ? AND boost_until > NOW()",
+            [$webapp->id]
+        );
+        $bumpedPostId = null;
+        if ((int)$active->c >= self::MAX_ACTIVE_BOOSTS) {
+            $oldest = $this->db->queryOne(
+                "SELECT id FROM posts WHERE webapp_id = ? AND boost_until > NOW()
+                 ORDER BY boost_until ASC LIMIT 1",
+                [$webapp->id]
+            );
+            if ($oldest) {
+                $this->db->execute(
+                    "UPDATE posts SET is_pinned = 0, boost_until = NULL WHERE id = ?",
+                    [$oldest->id]
+                );
+                $bumpedPostId = (int)$oldest->id;
+            }
+        }
+
         // Voucher konsumieren + Boost setzen
         $until = date('Y-m-d H:i:s', time() + self::BOOST_HOURS * 3600);
 
@@ -68,11 +96,18 @@ class PostBoostController
             [$until, $postId]
         );
 
+        $msg = 'Boost aktiv! Dein Post ist jetzt 24 Stunden ganz oben.';
+        if ($bumpedPostId !== null) {
+            $msg .= ' (Ältester Boost wurde beendet — max. ' . self::MAX_ACTIVE_BOOSTS . ' gleichzeitig.)';
+        }
+
         Response::success([
             'post_id'     => $postId,
             'boost_until' => $until,
             'duration_h'  => self::BOOST_HOURS,
-        ], 'Boost aktiv! Dein Post ist jetzt 24 Stunden ganz oben.');
+            'bumped'      => $bumpedPostId,
+            'max_slots'   => self::MAX_ACTIVE_BOOSTS,
+        ], $msg);
     }
 
     // ─── Boost vorzeitig beenden ───────────────────────────
@@ -119,7 +154,7 @@ class PostBoostController
         Response::success(['boosted' => $boosted]);
     }
 
-    // ─── Eigener Status: Voucher + laufende Boosts ─────────
+    // ─── Eigener Status: Voucher + laufende Boosts + Slots ─
     public function status(array $params): void
     {
         [$user, $webapp] = $this->auth();
@@ -140,9 +175,18 @@ class PostBoostController
             [$user->sub, $webapp->id]
         );
 
+        // Community-weiter Slot-Status
+        $activeCount = $this->db->queryOne(
+            "SELECT COUNT(*) AS c FROM posts WHERE webapp_id = ? AND boost_until > NOW()",
+            [$webapp->id]
+        );
+
         Response::success([
             'available_vouchers' => (int)$voucherCount->c,
             'active_boosts'      => $activeBoosts,
+            'active_boost_count' => (int)$activeCount->c,
+            'max_slots'          => self::MAX_ACTIVE_BOOSTS,
+            'free_slots'         => max(0, self::MAX_ACTIVE_BOOSTS - (int)$activeCount->c),
         ]);
     }
 
