@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — Comment Controller v2.5
+ * glulando.de — Comment Controller v2.6
+ * v2.6 (2026-05-11): FIX @-Mention Regex war zu greedy - matched bis zu 2 Woerter
+ *      ("@JörgLehmann was" statt nur "JörgLehmann"), wodurch der Lookup fehlschlug
+ *      und target_fake_member_id NULL blieb -> Coach antwortete statt Experte.
+ *      Neue Regex: nur erstes Wort nach @ (Twitter/Slack-Pattern).
  * v2.5 (2026-05-10): @<FakeExperte> erzeugt jetzt Queue-Eintrag mit
  *      target_fake_member_id -> Worker laesst genau diesen Experten antworten
  *      (statt Skip). findMentionedFakeMember() ersetzt boolschen Check.
@@ -116,34 +120,36 @@ class CommentController
     { return ['id' => $c->id, 'parent_id' => $c->parent_id, 'content' => $c->content, 'media_url' => $c->media_url ?? null, 'media_type' => $c->media_type ?? 'none', 'is_mine' => (int) $c->user_id === $currentUserId, 'author' => ['id' => $c->user_id, 'name' => $c->author_name, 'avatar' => $c->author_avatar ?? null, 'role' => $c->author_role], 'created_at' => $c->created_at]; }
 
     /**
-     * v2.5: Sucht im Content nach @<FakeExperte> und gibt die ID zurueck.
-     * Vorher: nur boolean. Wird in queueAutoReply gebraucht, um den
-     * Experten gezielt ueber target_fake_member_id zu adressieren.
+     * v2.6: Sucht im Content nach @<FakeExperte> und gibt die ID zurueck.
+     * Regex matched NUR das erste Wort nach @ (Twitter/Slack-Pattern). Vorher
+     * war die Regex zu greedy und fing 2 Woerter ein ("JörgLehmann was"),
+     * wodurch der Lookup fehlschlug. \p{L} matched Unicode-Letter (ö, ü, ä...).
      */
     private function findMentionedFakeMember(int $webappId, string $content): ?int
     {
         if (!str_contains($content, '@')) return null;
-        if (!preg_match_all('/@(\w+(?:\s*\w+)?)/ui', $content, $matches)) return null;
+        if (!preg_match_all('/@([\p{L}\p{N}_]+)/u', $content, $matches)) return null;
         if (empty($matches[1])) return null;
 
-        $members = $this->db->query("SELECT id, display_name FROM fake_community_members WHERE webapp_id = ? AND is_active = 1", [$webappId]);
+        $members = $this->db->query(
+            "SELECT id, display_name FROM fake_community_members WHERE webapp_id = ? AND is_active = 1",
+            [$webappId]
+        );
         if (empty($members)) return null;
 
         $lookup = []; // key (lowercase) -> id
         foreach ($members as $m) {
-            $full = mb_strtolower($m->display_name);
-            $first = mb_strtolower(explode(' ', $m->display_name)[0]);
+            $full   = mb_strtolower($m->display_name);
+            $first  = mb_strtolower(explode(' ', $m->display_name)[0] ?? '');
             $joined = str_replace(' ', '', $full);
-            $lookup[$full] = (int)$m->id;
-            $lookup[$first] = (int)$m->id;
+            $lookup[$full]   = (int)$m->id;
+            if ($first !== '') $lookup[$first] = (int)$m->id;
             $lookup[$joined] = (int)$m->id;
         }
 
         foreach ($matches[1] as $mention) {
             $key = mb_strtolower(trim($mention));
-            $keyJoined = str_replace(' ', '', $key);
-            if (isset($lookup[$key])) return $lookup[$key];
-            if (isset($lookup[$keyJoined])) return $lookup[$keyJoined];
+            if ($key !== '' && isset($lookup[$key])) return $lookup[$key];
         }
         return null;
     }
