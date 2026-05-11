@@ -1,4 +1,5 @@
 <?php
+// v3.7: Direkten DS24-Checkout-Promolink aus UI entfernt. Mails 5 + 6 nutzen ebenfalls Webinar-Link statt {PROMO}. Partner teilt durchgehend nur den getrackten Webinar-Link.
 // v3.6: Vimeo-Video (1191083759) unter Countdown im Hero eingefügt.
 // v3.5: Launch-Datum auf 11.06.2026 20:00 Uhr aktualisiert.
 // v3.4: DS24 Content-Link 55172 aktiv. URL-Format: digistore24.com/content/685858/{ID}/{AFF}/{CAMP}.
@@ -91,8 +92,6 @@ h1 span{color:#e8c97a}
 .assets.show{display:block}
 .link-box{background:#0f0f0f;border:1px solid #e8c97a40;border-radius:10px;padding:12px 14px;display:flex;gap:10px;align-items:center;margin-bottom:8px}
 .link-box span{font-size:12.5px;color:#e8c97a;word-break:break-all;flex:1;font-family:monospace;line-height:1.5}
-.link-box.alt{border-color:#2e2e2e}
-.link-box.alt span{color:#c0c0c0}
 .link-note{font-size:11.5px;color:#888;line-height:1.55;margin-bottom:14px}
 .link-note b{color:#e8c97a;font-weight:700}
 .copy-btn{background:#2e2e2e;color:#f0ede8;border:none;border-radius:7px;padding:8px 12px;font-size:12px;font-weight:600;cursor:pointer;white-space:nowrap;transition:background .15s;flex-shrink:0}
@@ -223,16 +222,14 @@ function unlockGate(){try{localStorage.setItem('magnodesign_unlocked','1');}catc
 
   <div class="sec" style="padding-top:0">
     <span class="sec-lbl">1. Dein Webinar-Link</span>
-    <h2>Diesen Link teilst du &mdash; nicht den Promolink.</h2>
+    <h2>Diesen Link teilst du &mdash; &uuml;berall.</h2>
     <div class="webinar-box">
       <div class="wb-label">&#127897; Webinar</div>
       <div class="wb-title"><?= htmlspecialchars($webinarTitel) ?></div>
       <?php if ($webinarDatum): ?><div class="wb-meta"><?= htmlspecialchars($webinarDatum) ?> &middot; <?= htmlspecialchars($webinarUhrzeit) ?></div><?php endif; ?>
     </div>
     <div class="link-box"><span id="webinarLink"></span><button class="copy-btn gold" onclick="copy('webinarLink',event)">Kopieren</button></div>
-    <p class="link-note"><b>Webinar-Link mit deiner Affiliate-ID.</b> DS24 trackt automatisch &mdash; wenn jemand &uuml;ber diesen Link ins Webinar kommt und danach kauft, bekommst du die Provision.</p>
-    <div class="link-box alt"><span id="promoLink"></span><button class="copy-btn" onclick="copy('promoLink',event)">Kopieren</button></div>
-    <p class="link-note"><b>Direkter Checkout-Promolink</b> &mdash; nur f&uuml;r Quick-Share nach dem Webinar (Mails 5 &amp; 6).</p>
+    <p class="link-note"><b>Dein pers&ouml;nlicher Webinar-Link mit Affiliate-Tracking.</b> DS24 trackt automatisch &mdash; wenn jemand &uuml;ber diesen Link ins Webinar kommt und sp&auml;ter kauft, bekommst du die Provision auf Hauptprodukt + alle Upsells.</p>
   </div>
 
   <div class="sec">
@@ -257,7 +254,7 @@ function unlockGate(){try{localStorage.setItem('magnodesign_unlocked','1');}catc
   <h2>H&auml;ufige Fragen.</h2>
   <div class="faqs">
     <details class="faq"><summary>Wie funktioniert das DS24 Content-Link-Tracking?</summary><div class="faq-body" style="font-size:13px;color:#b4b4b4;line-height:1.6">Du erstellst in DS24 unter <b style="color:#e8c97a">Affiliate &rarr; Content-Links</b> einen Link f&uuml;r die Webinar-URL. DS24 generiert eine Content-Link-ID. Damit wird deine Affiliate-ID automatisch mitgef&uuml;hrt.</div></details>
-    <details class="faq"><summary>Wieso Webinar-Link statt direktem Promolink?</summary><div class="faq-body" style="font-size:13px;color:#b4b4b4;line-height:1.6">Direkter Checkout-Link konvertiert deutlich schlechter. Das Webinar &uuml;bernimmt den Pre-Sell &mdash; deine Affiliate-ID bleibt durch DS24-Tracking erhalten.</div></details>
+    <details class="faq"><summary>Wieso nur den Webinar-Link &mdash; nicht direkt zum Checkout?</summary><div class="faq-body" style="font-size:13px;color:#b4b4b4;line-height:1.6">Direkter Checkout-Link konvertiert deutlich schlechter. Das Webinar &uuml;bernimmt den Pre-Sell und f&uuml;hrt die Interessenten zum richtigen Zeitpunkt zum Kauf. Deine Affiliate-ID bleibt durch DS24-Tracking erhalten &mdash; auch beim sp&auml;teren Kauf der Upsells.</div></details>
     <details class="faq"><summary>Was kostet mich die Partnerschaft?</summary><div class="faq-body" style="font-size:13px;color:#b4b4b4;line-height:1.6"><b style="color:#e8c97a">Nichts.</b> Keine Geb&uuml;hr, kein Abo, kein Mindestumsatz.</div></details>
     <details class="faq"><summary>Wann werde ich ausgezahlt?</summary><div class="faq-body" style="font-size:13px;color:#b4b4b4;line-height:1.6">Direkt &uuml;ber <b style="color:#e8c97a">Digistore24</b> &mdash; automatisch nach Auszahlungsplan.</div></details>
   </div>
@@ -328,10 +325,10 @@ body:"Hi,\n\nheute Abend geht es los.\n\nHier der direkte Zugang zum Webinar:\n\
 body:"Hi,\n\nfalls du gestern nicht beim Webinar dabei sein konntest \u2013 hier ist der Replay-Link:\n\u2192 {WLINK}\n\nDer Replay l\u00e4uft noch f\u00fcr begrenzte Zeit. Wenn du dir das Modell ansehen willst, tu es jetzt.\n\nZur Zusammenfassung f\u00fcr die, die dabei waren:\n\u2022 Die Plattform hei\u00dft Glulando \u2013 KI-Communities in 60 Sekunden\n\u2022 10 KI-Experten und ein KI-Coach posten und antworten autonom\n\u2022 Geld kommt \u00fcber Affiliate-Provisionen \u2013 die KI empfiehlt passende Produkte\n\u2022 Setup in unter einer Minute \u2013 live gezeigt im Webinar\n\nMorgen schicke ich dir die Details zum Angebot, das im Webinar vorgestellt wurde.\n\nBis morgen,\n[Dein Name]"},
 
 {n:5,subj:"Das Angebot aus dem Webinar \u2013 l\u00e4uft bald ab",meta:"Sales Conversion \u2013 Pitch + Stack + Verknappung",
-body:"Hi,\n\nhier noch mal das Angebot, das im Webinar vorgestellt wurde.\n\nGlulando Lite ist jetzt verf\u00fcgbar \u2013 zum Lifetime-Preis, der nur w\u00e4hrend dieser Woche gilt.\n\nWas du bekommst (einmalig zahlen, lebenslanger Zugang):\n\n\u2022 KI-Community-Plattform mit eigener Subdomain\n\u2022 10 KI-Experten + 1 KI-Coach \u2013 posten und kommentieren autonom\n\u2022 KI-Support \u2013 beantwortet 95% der Mitglieder-Fragen ohne dich\n\u2022 KI-Verkaufsagenten \u2013 empfehlen Digistore24-Produkte oder deine eigenen\n\u2022 Launch-System mit Counter, Countdown und Verknappung\n\u2022 AI-Branding \u2013 Logo, Farben, Slogan automatisch generiert\n\u2022 Mobile-First Feed mit Push-Nachrichten\n\nZus\u00e4tzlich gibt es im Checkout 3 optionale Upsells (Dauerhafte Updates, 5 weitere Communitys, Unlimited Push).\n\n\u2192 Hier sichern: {PROMO}\n\nBei Fragen einfach kurz antworten.\n\n[Dein Name]\n\nPS: Der Lifetime-Preis gilt nur diese Woche. Danach geht es in den monatlichen Tarif \u00fcber."},
+body:"Hi,\n\nhier noch mal das Angebot, das im Webinar vorgestellt wurde.\n\nGlulando Lite ist jetzt verf\u00fcgbar \u2013 zum Lifetime-Preis, der nur w\u00e4hrend dieser Woche gilt.\n\nWas du bekommst (einmalig zahlen, lebenslanger Zugang):\n\n\u2022 KI-Community-Plattform mit eigener Subdomain\n\u2022 10 KI-Experten + 1 KI-Coach \u2013 posten und kommentieren autonom\n\u2022 KI-Support \u2013 beantwortet 95% der Mitglieder-Fragen ohne dich\n\u2022 KI-Verkaufsagenten \u2013 empfehlen Digistore24-Produkte oder deine eigenen\n\u2022 Launch-System mit Counter, Countdown und Verknappung\n\u2022 AI-Branding \u2013 Logo, Farben, Slogan automatisch generiert\n\u2022 Mobile-First Feed mit Push-Nachrichten\n\nZus\u00e4tzlich gibt es im Checkout 3 optionale Upsells (Dauerhafte Updates, 5 weitere Communitys, Unlimited Push).\n\nDie Details und das gesamte Angebot siehst du noch einmal im Webinar-Replay:\n\u2192 {WLINK}\n\nBei Fragen einfach kurz antworten.\n\n[Dein Name]\n\nPS: Der Lifetime-Preis gilt nur diese Woche. Danach geht es in den monatlichen Tarif \u00fcber."},
 
 {n:6,subj:"Letzte Chance \u2013 Lifetime-Deal l\u00e4uft heute ab",meta:"Last-Chance-Reminder",
-body:"Hi,\n\nkurze letzte Erinnerung \u2013 heute l\u00e4uft der Lifetime-Deal f\u00fcr Glulando Lite ab.\n\nNach heute:\n\u2022 Kein Lifetime mehr in dieser Form\n\u2022 Plattform wechselt in den monatlichen Tarif\n\nWas das Modell nochmal kurz zusammengefasst:\nDu baust eine KI-Community in einer Nische deiner Wahl. Die KI postet, antwortet, empfiehlt Produkte. Du verdienst \u00fcber Affiliate-Provisionen. Kein eigenes Produkt, kein Fachwissen, Setup in 60 Sekunden.\n\n\u2192 Letzter Tag: {PROMO}\n\nFalls du dich dagegen entscheidest \u2013 alles gut.\n\n[Dein Name]"}
+body:"Hi,\n\nkurze letzte Erinnerung \u2013 heute l\u00e4uft der Lifetime-Deal f\u00fcr Glulando Lite ab.\n\nNach heute:\n\u2022 Kein Lifetime mehr in dieser Form\n\u2022 Plattform wechselt in den monatlichen Tarif\n\nWas das Modell nochmal kurz zusammengefasst:\nDu baust eine KI-Community in einer Nische deiner Wahl. Die KI postet, antwortet, empfiehlt Produkte. Du verdienst \u00fcber Affiliate-Provisionen. Kein eigenes Produkt, kein Fachwissen, Setup in 60 Sekunden.\n\nAlle Details im Webinar-Replay (letzter Tag):\n\u2192 {WLINK}\n\nFalls du dich dagegen entscheidest \u2013 alles gut.\n\n[Dein Name]"}
 ];
 
 function showErr(m){var e=document.getElementById('errBox');e.textContent=m;e.className='err show';}
@@ -352,14 +349,12 @@ function doGen(){
   } else {
     wLink='[Webinar-URL noch nicht konfiguriert \u2013 bitte $webinarUrl oder $ds24ContentId setzen]';
   }
-  var promo='https://www.digistore24.com/redir/685858/'+dsid+'/'+(camp?camp+'/':'');
 
   document.getElementById('webinarLink').textContent=wLink;
-  document.getElementById('promoLink').textContent=promo;
 
   var mh='';
   MAILS.forEach(function(m){
-    var body=m.body.replace(/\{WLINK\}/g,wLink).replace(/\{PROMO\}/g,promo);
+    var body=m.body.replace(/\{WLINK\}/g,wLink);
     mh+='<details class="faq"><summary>Mail '+m.n+': '+escHtml(m.subj)+'<small>'+escHtml(m.meta)+'</small></summary><div class="faq-body">'+
       '<div class="mail-meta"><b>Betreff:</b> '+escHtml(m.subj)+'</div>'+
       '<div class="mail-text" id="mail'+m.n+'">'+escHtml(body)+'</div>'+
