@@ -1,12 +1,20 @@
 /**
- * member-wa-composer-extras.js v2.7
+ * member-wa-composer-extras.js v2.8
+ * v2.8 (11.05.2026): CROSS-COMMUNITY-FIX — Schedule-Body bekommt jetzt webapp_id
+ *       aus localStorage.gl_last_community. Damit landet der geplante Post in der
+ *       aktiv angezeigten Community, nicht in der Heim-Webapp des Tenants.
  * v2.7: Schedule-Endpoint /community/schedule-post (kein Admin/Feature-Lock)
  */
 (function(){
 'use strict';
-console.log('[wce] v2.7 loading...');
+console.log('[wce] v2.8 loading...');
 
 var _embedUrl = null;
+
+function currentWebappId(){
+    try{ var v = localStorage.getItem('gl_last_community'); return v ? parseInt(v, 10) || null : null; }
+    catch(e){ return null; }
+}
 
 function toEmbed(url){
     url = (url||'').trim();
@@ -140,6 +148,9 @@ function showScheduleDialog(content, taEl){
                 scheduled_at: new Date(val).toISOString(),
                 status: 'scheduled'
             };
+            /* v2.8: webapp_id aus aktiver Community mitsenden → Cross-Community-Fix */
+            var wid = currentWebappId();
+            if(wid) body.webapp_id = wid;
             if(_embedUrl){
                 body.media_url = _embedUrl;
                 body.media_type = 'bunny_video';
@@ -339,13 +350,14 @@ setInterval(function(){
     }
 }, 500);
 
-console.log('[wce] v2.7 ready');
+console.log('[wce] v2.8 ready');
 
 window.wceDebug = function(){
     var bildUpload = findUploadElement('image');
     var videoUpload = findUploadElement('video');
     return {
-        version: '2.7',
+        version: '2.8',
+        currentWebappId: currentWebappId(),
         wfcTa: !!document.getElementById('wfc-ta'),
         wfcSend: !!document.getElementById('wfc-send'),
         bildUpload: bildUpload ? bildUpload.tagName+'#'+bildUpload.id+'.'+bildUpload.className : null,
