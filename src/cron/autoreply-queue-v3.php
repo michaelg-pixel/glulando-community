@@ -1,15 +1,13 @@
 <?php
 /**
- * processAutoReplyQueue v3.6 — Lite-Cleanup
- * v3.6 (2026-05-08): KEIN Credit-Check mehr. Lite = flat subscription, nicht
- *      Credit-basiert. Vorher: bei neuen Communities (webapp_credits.balance=0
- *      oder kein Eintrag) wurden ALLE Member-Kommentare stillschweigend
- *      'skipped' — KI-Coach antwortete nie. Jetzt: Coach-Reply ist Plattform-
- *      Feature, kein Credit-Verbrauch. Paid-Spaces bleiben unberuehrt
- *      (SpaceCreditHelper laeuft separat fuer echte paid joins).
- * v3.5: last_activity_at bump bei Coach-Reply (Feed-Sortierung)
- * v3.4: + CommentNotificationService for post author notification
- * v3.3: FIX — Use display_name_override for fake member comments
+ * processAutoReplyQueue v3.7 — Targeted Expert Replies
+ * v3.7 (2026-05-10): Bei target_fake_member_id != NULL antwortet GENAU dieser
+ *      Fake-Experte (TargetedExpertReplyService). User wird ueber den Reply
+ *      benachrichtigt wie bei einem Coach-Reply.
+ * v3.6: Credit-Check entfernt (Lite-Flat).
+ * v3.5: last_activity_at bump
+ * v3.4: + CommentNotificationService
+ * v3.3: FIX display_name_override for fake member comments
  */
 
 function processAutoReplyQueueV3(\Glulando\Core\Database $db): void
@@ -39,8 +37,53 @@ function processAutoReplyQueueV3(\Glulando\Core\Database $db): void
             $existingReply = $db->queryOne("SELECT id FROM comments WHERE parent_id = ? AND is_ai_reply = 1 LIMIT 1", [$item->comment_id]);
             if ($existingReply) { $db->execute("UPDATE comment_auto_reply_queue SET status = 'skipped', processed_at = NOW() WHERE id = ?", [$item->id]); $skip++; continue; }
 
-            // v3.6: Credit-Check entfernt — Lite ist flat-rate, kein Verbrauch.
+            // v3.7: Wenn target_fake_member_id gesetzt -> dedizierter Experten-Reply
+            $targetFmId = (int)($item->target_fake_member_id ?? 0);
+            if ($targetFmId > 0) {
+                $result = (new \Glulando\Services\TargetedExpertReplyService())
+                    ->buildReply((int)$item->webapp_id, $targetFmId, (int)$item->post_id, (int)$item->comment_id);
 
+                if (!$result) {
+                    $db->execute("UPDATE comment_auto_reply_queue SET status = 'failed', processed_at = NOW() WHERE id = ?", [$item->id]);
+                    $fail++; continue;
+                }
+
+                $adminId = \Glulando\Controllers\CommunityAiController::getAdminId((int)$item->webapp_id);
+                if (!$adminId) { $db->execute("UPDATE comment_auto_reply_queue SET status = 'skipped', processed_at = NOW() WHERE id = ?", [$item->id]); $skip++; continue; }
+
+                $agent = $result['agent'];
+                $newCommentId = $db->insert(
+                    "INSERT INTO comments (post_id, user_id, parent_id, content, fake_member_id, display_name_override, avatar_url_override, is_ai_reply, created_at)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, 1, NOW())",
+                    [$item->post_id, $adminId, $item->comment_id, $result['reply'], $agent->id, $agent->display_name, $agent->avatar_url]
+                );
+                $db->execute("UPDATE posts SET comments_count = comments_count + 1, last_activity_at = NOW() WHERE id = ?", [$item->post_id]);
+                $db->execute("UPDATE fake_community_members SET last_activity_at = NOW() WHERE id = ?", [$agent->id]);
+
+                // Activity-Log (analog FakeMemberExpertReplyService)
+                try {
+                    $db->insert(
+                        "INSERT INTO fake_member_activities (webapp_id, fake_member_id, activity_type, target_post_id, content, created_at)
+                         VALUES (?, ?, 'comment', ?, ?, NOW())",
+                        [$item->webapp_id, $agent->id, $item->post_id, mb_substr($result['reply'], 0, 500)]
+                    );
+                } catch (\Throwable $e) {}
+
+                notifyMemberOfReply($db, (int)$item->webapp_id, (int)$item->comment_user_id, $adminId, (int)$item->post_id, $result['reply'], $agent->display_name);
+
+                try {
+                    (new \Glulando\Services\CommentNotificationService())
+                        ->notify((int)$item->post_id, $newCommentId, $agent->display_name, $adminId, (int)$agent->id);
+                } catch (\Throwable $e) {}
+
+                $db->execute("UPDATE comment_auto_reply_queue SET status = 'done', processed_at = NOW() WHERE id = ?", [$item->id]);
+                echo "    Queue #{$item->id}: OK -> Comment #{$item->comment_id} beantwortet (Experte: {$agent->display_name})\n";
+                $ok++;
+                usleep(300000);
+                continue;
+            }
+
+            // Standard-Pfad: KI-Coach (Admin) antwortet
             $isFake = !empty($item->fake_member_id);
             $displayName = $isFake ? ($item->display_name_override ?: 'Mitglied') : ($item->author_first_name ?: $item->author_name);
 
@@ -52,8 +95,6 @@ function processAutoReplyQueueV3(\Glulando\Core\Database $db): void
 
             $newCommentId = $db->insert("INSERT INTO comments (post_id, user_id, parent_id, content, is_ai_reply, created_at) VALUES (?, ?, ?, ?, 1, NOW())", [$item->post_id, $adminId, $item->comment_id, $reply]);
             $db->execute("UPDATE posts SET comments_count = comments_count + 1, last_activity_at = NOW() WHERE id = ?", [$item->post_id]);
-
-            // v3.6: deductWebapp entfernt — kein Credit-Verbrauch im Lite-Modell.
 
             if (!$isFake) { notifyMemberOfReply($db, $item->webapp_id, (int)$item->comment_user_id, $adminId, (int)$item->post_id, $reply); }
 
@@ -78,11 +119,15 @@ function processAutoReplyQueueV3(\Glulando\Core\Database $db): void
     echo "  Auto-Reply: {$ok} ok, {$skip} skip, {$fail} fail\n";
 }
 
-function notifyMemberOfReply(\Glulando\Core\Database $db, int $webappId, int $memberId, int $adminId, int $postId, string $replyText): void
+function notifyMemberOfReply(\Glulando\Core\Database $db, int $webappId, int $memberId, int $adminId, int $postId, string $replyText, ?string $senderNameOverride = null): void
 {
     try {
-        $admin = $db->queryOne("SELECT first_name, name FROM users WHERE id = ?", [$adminId]);
-        $coachName = $admin->first_name ?: $admin->name ?: 'Dein Coach';
+        if ($senderNameOverride) {
+            $coachName = $senderNameOverride;
+        } else {
+            $admin = $db->queryOne("SELECT first_name, name FROM users WHERE id = ?", [$adminId]);
+            $coachName = $admin->first_name ?: $admin->name ?: 'Dein Coach';
+        }
         $preview = mb_substr(strip_tags($replyText), 0, 80);
         if (mb_strlen($replyText) > 80) $preview .= '...';
         $db->insert("INSERT INTO notifications (user_id, webapp_id, type, title, message, link, is_read, created_at) VALUES (?, ?, 'coach_reply', ?, ?, ?, 0, NOW())", [$memberId, $webappId, "{$coachName} hat geantwortet", $preview, "/posts/{$postId}"]);
