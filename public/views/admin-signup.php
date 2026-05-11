@@ -1,13 +1,11 @@
 <?php
 /**
- * glulando — Admin-Signup Standalone Page v1.6 (LITE)
- * v1.6 06.05.2026: Cache-Bust JS auf v006 (admin-signup-page.js v1.4 mit
- *       ai_consent-Payload + accept_ai_disclosure im Consent-Gate).
- * v1.5: + EU AI Act Art.50 Hinweis-Box im Hero + accept_ai_disclosure Checkbox (verpflichtend)
- *       Cache-Bust JS auf v005
- * v1.4: + Niche-Dropdown + DS24-Affiliate-ID Felder (Phase 2 Lite-Plan)
- * v1.3: Cache-Bust JS auf v003 (Bugfix sdValid Race-Condition)
- * v1.2: + Digistore24-Abbuchungshinweis im Hero
+ * glulando — Admin-Signup Standalone Page v1.7 (LITE)
+ * v1.7 11.05.2026: + Footer mit Legal-Links (Impressum/Datenschutz/AGB/AVV/Cookies)
+ *       analog glulando.de + KI-Transparenz-Hinweis (EU KI-VO Art. 50)
+ * v1.6: Cache-Bust JS auf v006 (admin-signup-page.js v1.4 mit ai_consent-Payload)
+ * v1.5: + EU AI Act Art.50 Hinweis-Box im Hero + accept_ai_disclosure Checkbox
+ * v1.4: + Niche-Dropdown + DS24-Affiliate-ID Felder
  * Route: app.glulando.de/signup
  * Backend: POST /api/v1/auth/signup-admin
  *          GET  /api/v1/auth/check-subdomain?subdomain=xxx
@@ -34,7 +32,7 @@ a{color:#111;text-decoration:underline;text-underline-offset:2px}
 .ds-badge{display:inline-flex;align-items:center;gap:6px;margin-top:16px;padding:7px 12px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);border-radius:999px;font-size:12px;color:#e5e7eb;font-weight:500;letter-spacing:.2px}
 .ds-badge svg{flex-shrink:0;opacity:.8}
 .ds-badge b{color:#fff;font-weight:700}
-main{max-width:560px;margin:0 auto;padding:26px 22px 80px}
+main{max-width:560px;margin:0 auto;padding:26px 22px 60px}
 h2{font-size:26px;font-weight:800;margin:0 0 8px;letter-spacing:-.4px}
 .sub{color:#555;font-size:15px;margin:0 0 22px}
 .row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
@@ -70,15 +68,28 @@ h2{font-size:26px;font-weight:800;margin:0 0 8px;letter-spacing:-.4px}
 .ai-notice b{font-weight:700}
 .payinfo{font-size:12px;color:#6b7280;text-align:center;margin:10px 0 0;line-height:1.5}
 .payinfo a{color:#6b7280;text-decoration:underline}
+/* Footer */
+.gl-footer{background:#0b0b0b;color:#c9c9c9;padding:36px 22px 24px;margin-top:auto}
+.gl-footer-inner{max-width:700px;margin:0 auto}
+.gl-footer-top{display:grid;grid-template-columns:1fr 1fr;gap:28px;margin-bottom:24px}
+.gl-footer-col h4{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:1.2px;color:#fff;margin:0 0 12px}
+.gl-footer-col a{display:block;color:#c9c9c9;text-decoration:none;font-size:14px;padding:4px 0;transition:color .15s}
+.gl-footer-col a:hover{color:#fff}
+.gl-footer-ai{background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.1);border-radius:10px;padding:12px 14px;font-size:12px;color:#a8a8a8;line-height:1.55;margin-bottom:18px}
+.gl-footer-ai b{color:#fff}
+.gl-footer-bottom{display:flex;justify-content:space-between;align-items:center;padding-top:18px;border-top:1px solid rgba(255,255,255,.08);font-size:12px;color:#8a8e94;flex-wrap:wrap;gap:10px}
 @media (min-width:720px){
   .hero{padding:40px 40px 48px;border-radius:0 0 12px 12px;max-width:700px;margin:24px auto 0}
   .hero h1{font-size:36px}
-  main{padding:30px 40px 80px}
+  main{padding:30px 40px 60px}
+  .gl-footer{padding:48px 40px 28px;border-radius:12px 12px 0 0;max-width:700px;margin:0 auto}
+  .gl-footer-top{grid-template-columns:repeat(3,1fr);gap:32px}
 }
 @media (max-width:380px){
   .row2{grid-template-columns:1fr}
   .hero h1{font-size:26px}
   .sd-wrap .suffix{padding:0 10px;font-size:13px}
+  .gl-footer-top{grid-template-columns:1fr}
 }
 </style>
 </head>
@@ -192,6 +203,42 @@ h2{font-size:26px;font-weight:800;margin:0 0 8px;letter-spacing:-.4px}
     <p class="alt">Bereits registriert? <a href="/login">Zum Login</a></p>
   </form>
 </main>
+
+<footer class="gl-footer">
+  <div class="gl-footer-inner">
+    <div class="gl-footer-top">
+      <div class="gl-footer-col">
+        <h4>Plattform</h4>
+        <a href="https://glulando.de/features">Funktionen</a>
+        <a href="https://glulando.de/ki-coach">KI-Coach</a>
+        <a href="https://glulando.de/preise">Preise</a>
+        <a href="https://glulando.de/demo">Demo</a>
+      </div>
+      <div class="gl-footer-col">
+        <h4>Ressourcen</h4>
+        <a href="https://glulando.de/partner">Partner-Programm</a>
+        <a href="/login">Login</a>
+        <a href="mailto:support@glulando.de">Support</a>
+      </div>
+      <div class="gl-footer-col">
+        <h4>Rechtliches</h4>
+        <a href="/legal/impressum">Impressum</a>
+        <a href="/legal/datenschutz">Datenschutz</a>
+        <a href="/legal/agb">AGB</a>
+        <a href="/legal/avv">AVV</a>
+      </div>
+    </div>
+
+    <div class="gl-footer-ai">
+      <b>&#129302; KI-betriebene Plattform.</b> Posts, Kommentare und Avatare in Glulando-Communities werden &uuml;berwiegend von KI-Modellen generiert und sind sichtbar als &bdquo;<b>&#129302; KI</b>&ldquo; gekennzeichnet (EU&nbsp;KI-VO Art.&nbsp;50). Affiliate- und Produktempfehlungen werden als &bdquo;<b>&#128226;&nbsp;Anzeige</b>&ldquo; ausgewiesen (UWG&nbsp;&sect;&nbsp;5a).
+    </div>
+
+    <div class="gl-footer-bottom">
+      <div>&copy; <?= date('Y') ?> Glulando &middot; Made in Germany</div>
+      <div>&#9679;&nbsp;Alle Systeme online</div>
+    </div>
+  </div>
+</footer>
 
 <script src="/assets/js/admin-signup-page.js?v=20260506-v006" defer></script>
 </body>
