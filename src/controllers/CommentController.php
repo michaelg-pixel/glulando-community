@@ -1,20 +1,15 @@
 <?php
 /**
- * glulando.de — Comment Controller v2.4
- * v2.4 (2026-05-10): queueAutoReply uebergibt Admin-Namen der Webapp an
- *      ReplyTriggerHelper. @<AdminName> in einem Kommentar triggert jetzt
- *      auch im 'smart'/'questions'-Mode eine KI-Antwort.
- *      Neue private Methode getAdminNames().
- * v2.3 (2026-05-10): create() sucht Post ohne webapp_id-Constraint, nutzt
- *      post->webapp_id direkt fuer alle Folge-Operationen.
- *      → Loest Cross-Tenant-Kommentar-Bug (Admin in fremder Community).
- *      Zugangs-Check: user->tenant_id ODER user_community_memberships ODER superadmin.
- * v2.2: getWebApp() nutzt active_webapp_id (Cross-Tenant-Ansatz, abgeloest durch v2.3)
+ * glulando.de — Comment Controller v2.5
+ * v2.5 (2026-05-10): @<FakeExperte> erzeugt jetzt Queue-Eintrag mit
+ *      target_fake_member_id -> Worker laesst genau diesen Experten antworten
+ *      (statt Skip). findMentionedFakeMember() ersetzt boolschen Check.
+ * v2.4: queueAutoReply uebergibt Admin-Namen an ReplyTriggerHelper
+ * v2.3: Cross-Tenant-Kommentar-Fix (post->webapp_id Single-Source)
+ * v2.2: getWebApp() nutzt active_webapp_id
  * v2.1: Trigger-Logik in ReplyTriggerHelper
  * v2.0: @fake_member-Mention skippt AutoReply-Queue
  * v1.9: Gamification-Hook onCommentCreated
- * v1.8: Bump last_activity_at
- * v1.7: CommentNotificationService
  */
 
 namespace Glulando\Controllers;
@@ -39,14 +34,12 @@ class CommentController
         $input   = $this->getJsonInput();
         $postId  = (int) ($params['id'] ?? 0);
 
-        // v2.3: Post ohne webapp_id-Constraint suchen → Cross-Tenant-sicher
         $post = $this->db->queryOne(
             "SELECT id, webapp_id, user_id, space_id, chat_room_id FROM posts WHERE id = ?",
             [$postId]
         );
         if (!$post) { Response::error('Post nicht gefunden.', 404); return; }
 
-        // Zugangs-Check: eigener Tenant ODER Membership ODER superadmin
         if (!$this->canAccessWebapp((int)$user->sub, (int)$post->webapp_id)) {
             Response::error('Kein Zugang zu dieser Community.', 403); return;
         }
@@ -102,25 +95,14 @@ class CommentController
         Response::success(['comment' => $this->formatComment($comment, $user->sub), 'ai_queued' => $aiQueued], 'Kommentar erstellt', 201);
     }
 
-    /**
-     * v2.3: Zugangs-Check ohne webapp_id-Constraint in der Post-Query.
-     * Gibt true wenn: eigener Tenant, Membership, oder SuperAdmin.
-     */
     private function canAccessWebapp(int $userId, int $webappId): bool
     {
         $u = $this->db->queryOne("SELECT role, tenant_id FROM users WHERE id = ?", [$userId]);
         if (!$u) return false;
         if ($u->role === 'superadmin') return true;
-
-        // Eigener Tenant
         $wa = $this->db->queryOne("SELECT tenant_id FROM webapps WHERE id = ?", [$webappId]);
         if ($wa && (int)$wa->tenant_id === (int)$u->tenant_id) return true;
-
-        // Community-Membership
-        $mem = $this->db->queryOne(
-            "SELECT id FROM user_community_memberships WHERE user_id = ? AND webapp_id = ?",
-            [$userId, $webappId]
-        );
+        $mem = $this->db->queryOne("SELECT id FROM user_community_memberships WHERE user_id = ? AND webapp_id = ?", [$userId, $webappId]);
         return $mem !== null;
     }
 
@@ -133,32 +115,39 @@ class CommentController
     private function formatComment(object $c, int $currentUserId): array
     { return ['id' => $c->id, 'parent_id' => $c->parent_id, 'content' => $c->content, 'media_url' => $c->media_url ?? null, 'media_type' => $c->media_type ?? 'none', 'is_mine' => (int) $c->user_id === $currentUserId, 'author' => ['id' => $c->user_id, 'name' => $c->author_name, 'avatar' => $c->author_avatar ?? null, 'role' => $c->author_role], 'created_at' => $c->created_at]; }
 
-    private function mentionsFakeMember(int $webappId, string $content): bool
+    /**
+     * v2.5: Sucht im Content nach @<FakeExperte> und gibt die ID zurueck.
+     * Vorher: nur boolean. Wird in queueAutoReply gebraucht, um den
+     * Experten gezielt ueber target_fake_member_id zu adressieren.
+     */
+    private function findMentionedFakeMember(int $webappId, string $content): ?int
     {
-        if (!str_contains($content, '@')) return false;
-        preg_match_all('/@(\w+(?:\s*\w+)?)/ui', $content, $matches);
-        if (empty($matches[1])) return false;
-        $members = $this->db->query("SELECT display_name FROM fake_community_members WHERE webapp_id = ? AND is_active = 1", [$webappId]);
-        if (empty($members)) return false;
-        $names = []; $firsts = []; $joined = [];
+        if (!str_contains($content, '@')) return null;
+        if (!preg_match_all('/@(\w+(?:\s*\w+)?)/ui', $content, $matches)) return null;
+        if (empty($matches[1])) return null;
+
+        $members = $this->db->query("SELECT id, display_name FROM fake_community_members WHERE webapp_id = ? AND is_active = 1", [$webappId]);
+        if (empty($members)) return null;
+
+        $lookup = []; // key (lowercase) -> id
         foreach ($members as $m) {
             $full = mb_strtolower($m->display_name);
-            $names[$full] = 1;
-            $firsts[mb_strtolower(explode(' ', $m->display_name)[0])] = 1;
-            $joined[str_replace(' ', '', $full)] = 1;
+            $first = mb_strtolower(explode(' ', $m->display_name)[0]);
+            $joined = str_replace(' ', '', $full);
+            $lookup[$full] = (int)$m->id;
+            $lookup[$first] = (int)$m->id;
+            $lookup[$joined] = (int)$m->id;
         }
+
         foreach ($matches[1] as $mention) {
             $key = mb_strtolower(trim($mention));
-            if (isset($names[$key]) || isset($firsts[$key]) || isset($joined[str_replace(' ', '', $key)])) return true;
+            $keyJoined = str_replace(' ', '', $key);
+            if (isset($lookup[$key])) return $lookup[$key];
+            if (isset($lookup[$keyJoined])) return $lookup[$keyJoined];
         }
-        return false;
+        return null;
     }
 
-    /**
-     * v2.4: Liefert Admin/SuperAdmin-Namen (full + first_name) der Webapp.
-     * Ergebnis fliesst in ReplyTriggerHelper -> @<AdminName> triggert KI-Reply
-     * auch im 'smart'/'questions'-Mode.
-     */
     private function getAdminNames(int $webappId): array
     {
         try {
@@ -185,7 +174,9 @@ class CommentController
         try {
             $author = $this->db->queryOne("SELECT role FROM users WHERE id = ?", [$userId]);
             if (in_array($author->role ?? '', ['admin', 'superadmin'])) return false;
-            if ($this->mentionsFakeMember($webappId, $content)) return false;
+
+            // v2.5: Fake-Mention -> targeted Reply von genau diesem Experten
+            $targetFmId = $this->findMentionedFakeMember($webappId, $content);
 
             $mode = 'off'; $delayMin = 2; $maxPerDay = 10;
             if ($spaceId) {
@@ -201,9 +192,14 @@ class CommentController
                 $maxPerDay = (int)($cfg->max_comments_per_day ?? 10);
             }
 
-            // v2.4: Admin-Namen mitgeben -> @<AdminName> triggert auch im smart-Mode
-            $adminNames = $this->getAdminNames($webappId);
-            $reason = ReplyTriggerHelper::getReason($mode, $content, $adminNames);
+            $reason = null;
+            if ($targetFmId !== null) {
+                // Direkte @Experten-Mention -> immer triggern, unabhaengig vom Mode
+                $reason = 'expert_mention';
+            } else {
+                $adminNames = $this->getAdminNames($webappId);
+                $reason = ReplyTriggerHelper::getReason($mode, $content, $adminNames);
+            }
             if (!$reason) return false;
 
             $todayCount = $this->db->queryOne("SELECT COUNT(*) as cnt FROM comment_auto_reply_queue WHERE webapp_id = ? AND DATE(created_at) = CURDATE() AND status IN ('done','pending','processing')", [$webappId]);
@@ -214,9 +210,9 @@ class CommentController
             if ($queueDup) return true;
 
             $this->db->insert(
-                "INSERT INTO comment_auto_reply_queue (webapp_id, comment_id, post_id, user_id, trigger_reason, source_type, status, process_after, created_at)
-                 VALUES (?, ?, ?, ?, ?, 'comment', 'pending', DATE_ADD(NOW(), INTERVAL ? MINUTE), NOW())",
-                [$webappId, $commentId, $postId, $userId, $reason, $delayMin]
+                "INSERT INTO comment_auto_reply_queue (webapp_id, comment_id, post_id, user_id, target_fake_member_id, trigger_reason, source_type, status, process_after, created_at)
+                 VALUES (?, ?, ?, ?, ?, ?, 'comment', 'pending', DATE_ADD(NOW(), INTERVAL ? MINUTE), NOW())",
+                [$webappId, $commentId, $postId, $userId, $targetFmId, $reason, $delayMin]
             );
             return true;
         } catch (\Throwable $e) {
