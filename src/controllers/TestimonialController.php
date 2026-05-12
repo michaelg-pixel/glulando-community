@@ -1,15 +1,17 @@
 <?php
 /**
- * glulando.de — Testimonial Controller v1.0
+ * glulando.de — Testimonial Controller v1.1
  *
- * POST /api/v1/testimonials/submit       — Public, FormData (multipart)
- * GET  /api/v1/admin/testimonials        — SuperAdmin: Liste
- * GET  /api/v1/admin/testimonials/{id}   — SuperAdmin: Detail
- * PATCH /api/v1/admin/testimonials/{id}  — SuperAdmin: Status/Notes ändern
- * DELETE /api/v1/admin/testimonials/{id} — SuperAdmin: Löschen
+ * POST /api/v1/testimonials/submit               — Public, FormData
+ * GET  /api/v1/admin/testimonials                — SuperAdmin: Liste
+ * GET  /api/v1/admin/testimonials/settings/all   — SuperAdmin: Settings lesen
+ * PATCH /api/v1/admin/testimonials/settings      — SuperAdmin: Settings speichern
+ * GET  /api/v1/admin/testimonials/{id}           — SuperAdmin: Detail
+ * PATCH /api/v1/admin/testimonials/{id}          — SuperAdmin: Status/Notes
+ * DELETE /api/v1/admin/testimonials/{id}         — SuperAdmin: Löschen
  *
- * Speicherort: /public/uploads/testimonials/{timestamp}_{slug}.{ext}
- * Mailjet-Notification an testimonials_notify_email (platform_settings).
+ * v1.1: + adminGetSettings / adminSaveSettings (Erklär-Video URL,
+ *       Notification-Email, Erklär-Text aus platform_settings).
  */
 
 namespace Glulando\Controllers;
@@ -24,6 +26,12 @@ class TestimonialController
     private const ALLOWED_MIME = ['video/mp4','video/quicktime','video/webm','video/x-m4v'];
     private const ALLOWED_EXT  = ['mp4','mov','webm','m4v'];
 
+    private const SETTING_KEYS = [
+        'testimonials_explainer_video_url',
+        'testimonials_notify_email',
+        'testimonials_explainer_text',
+    ];
+
     /** POST /api/v1/testimonials/submit — Public Submit */
     public function submit(array $params = []): void
     {
@@ -37,7 +45,6 @@ class TestimonialController
         $consentText = substr(trim($_POST['consent_text'] ?? ''), 0, 5000);
         $videoUrl = trim($_POST['video_url'] ?? '');
 
-        // ─── Validation ─────────────────────────────────────────────
         if ($name === '' || strlen($name) > 150) {
             Response::error('Bitte gib deinen Namen an.', 422); return;
         }
@@ -55,7 +62,6 @@ class TestimonialController
             Response::error('Der Video-Link ist ungültig.', 422); return;
         }
 
-        // ─── File-Upload verarbeiten ────────────────────────────────
         $filePath = null; $fileSize = null;
         if ($hasFile) {
             $f = $_FILES['video'];
@@ -66,7 +72,6 @@ class TestimonialController
             if (!in_array($ext, self::ALLOWED_EXT, true)) {
                 Response::error('Ungültiges Datei-Format. Erlaubt: MP4, MOV, WEBM.', 415); return;
             }
-            // MIME-Check
             $finfo = new \finfo(FILEINFO_MIME_TYPE);
             $mime = $finfo->file($f['tmp_name']);
             if (!in_array($mime, self::ALLOWED_MIME, true)) {
@@ -92,7 +97,6 @@ class TestimonialController
             $fileSize = (int)$f['size'];
         }
 
-        // ─── DB-Insert ──────────────────────────────────────────────
         $ip = $_SERVER['HTTP_CF_CONNECTING_IP'] ?? $_SERVER['HTTP_X_FORWARDED_FOR'] ?? $_SERVER['REMOTE_ADDR'] ?? null;
         $ua = substr($_SERVER['HTTP_USER_AGENT'] ?? '', 0, 500);
         $db = Database::getInstance();
@@ -103,7 +107,6 @@ class TestimonialController
         );
         $id = (int)$db->lastInsertId();
 
-        // ─── Admin-Notification (Mailjet) ───────────────────────────
         try {
             $notifyRow = $db->queryOne("SELECT `value` FROM platform_settings WHERE `key` = 'testimonials_notify_email'");
             $notify = trim($notifyRow->value ?? 'info@glulando.de');
@@ -121,7 +124,7 @@ class TestimonialController
         Response::success(['id' => $id, 'message' => 'Vielen Dank für dein Testimonial!']);
     }
 
-    /** GET /api/v1/admin/testimonials — Liste (SuperAdmin) */
+    /** GET /api/v1/admin/testimonials */
     public function adminList(array $params = []): void
     {
         $this->requireSuperAdmin();
@@ -136,7 +139,7 @@ class TestimonialController
         Response::success(['items' => $rows, 'counts' => $cnt]);
     }
 
-    /** GET /api/v1/admin/testimonials/{id} — Detail */
+    /** GET /api/v1/admin/testimonials/{id} */
     public function adminDetail(array $params = []): void
     {
         $this->requireSuperAdmin();
@@ -146,7 +149,7 @@ class TestimonialController
         Response::success(['item' => $row]);
     }
 
-    /** PATCH /api/v1/admin/testimonials/{id} — Status / Notes */
+    /** PATCH /api/v1/admin/testimonials/{id} */
     public function adminUpdate(array $params = []): void
     {
         $uid = $this->requireSuperAdmin();
@@ -185,6 +188,45 @@ class TestimonialController
         }
         $db->execute("DELETE FROM testimonials WHERE id = ?", [$id]);
         Response::success(['deleted' => true]);
+    }
+
+    /** GET /api/v1/admin/testimonials/settings/all */
+    public function adminGetSettings(array $params = []): void
+    {
+        $this->requireSuperAdmin();
+        $db = Database::getInstance();
+        $place = implode(',', array_fill(0, count(self::SETTING_KEYS), '?'));
+        $rows = $db->query("SELECT `key`, `value` FROM platform_settings WHERE `key` IN ({$place})", self::SETTING_KEYS);
+        $out = [];
+        foreach (self::SETTING_KEYS as $k) $out[$k] = '';
+        foreach ($rows as $r) $out[$r->key] = (string)$r->value;
+        Response::success($out);
+    }
+
+    /** PATCH /api/v1/admin/testimonials/settings */
+    public function adminSaveSettings(array $params = []): void
+    {
+        $this->requireSuperAdmin();
+        $body = json_decode(file_get_contents('php://input'), true) ?? [];
+        $db = Database::getInstance();
+        $saved = 0;
+        foreach (self::SETTING_KEYS as $k) {
+            if (!array_key_exists($k, $body)) continue;
+            $val = trim((string)$body[$k]);
+            // Validierung
+            if ($k === 'testimonials_explainer_video_url' && $val !== '' && !filter_var($val, FILTER_VALIDATE_URL)) {
+                Response::error('Ungültige Video-URL.', 422); return;
+            }
+            if ($k === 'testimonials_notify_email' && $val !== '' && !filter_var($val, FILTER_VALIDATE_EMAIL)) {
+                Response::error('Ungültige Notification-E-Mail.', 422); return;
+            }
+            $db->execute(
+                "INSERT INTO platform_settings (`key`, `value`) VALUES (?, ?) ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)",
+                [$k, $val]
+            );
+            $saved++;
+        }
+        Response::success(['saved' => $saved]);
     }
 
     // ─── Helpers ────────────────────────────────────────────────────
