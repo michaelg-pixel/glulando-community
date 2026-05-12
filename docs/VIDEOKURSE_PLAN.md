@@ -40,13 +40,241 @@ if (!$featureService->hasPurchased($tenantId, 'video_courses')) {
 
 ---
 
-## 3. Existierende Infrastruktur (Wiederverwendung)
+## 3. UI-Darstellung (Member-Sicht)
+
+### 3.1 Grid-Übersicht im Space „Kurse"
+Erreichbar über linkes Hauptmenü → „📚 Kurse"
+
+```
+┌─────────────────────────────────────────────────────────┐
+│  Alle Kurse  |  Meine Kurse  |  Bundles                 │
+├─────────────────────────────────────────────────────────┤
+│  ┌─────────┐  ┌─────────┐  ┌─────────┐  ┌─────────┐    │
+│  │ [thumb] │  │ [thumb] │  │ [thumb] │  │ [thumb] │    │
+│  │         │  │         │  │ NEU     │  │ BUNDLE  │    │
+│  │ Titel   │  │ Titel   │  │ Titel   │  │ Titel   │    │
+│  │ 99€     │  │ ✓ 40%   │  │ 49€     │  │ 199€    │    │
+│  │ [Info]  │  │ [Weiter]│  │ [Info]  │  │ [Info]  │    │
+│  └─────────┘  └─────────┘  └─────────┘  └─────────┘    │
+└─────────────────────────────────────────────────────────┘
+```
+
+- **Kacheln:** Thumbnail, Titel, Teaser, Preis, Badges (NEU / BUNDLE / KOSTENLOS)
+- **Gekauft:** Progress-Balken (z.B. „✓ 40%") + Button „Weiter lernen"
+- **Nicht gekauft:** Button „Info" → Kurs-Detailseite
+- **Filter-Tabs:** Alle / Meine Kurse / Bundles
+- **Mobile:** 2 Spalten statt 4, sonst gleich
+
+### 3.2 Kurs-Detailseite (= Verkaufsseite im Feed-Bereich)
+Erreichbar via Klick auf Kachel ODER über Feed-Post-CTA
+
+```
+┌──────────────────────────────────────────────────┐
+│  ◀ zurück zur Kursübersicht                      │
+├──────────────────────────────────────────────────┤
+│                                                  │
+│  [VORSCHAU-VIDEO LÄUFT HIER]                     │
+│   (erstes Video mit is_free_preview=1)           │
+│                                                  │
+│  HEADLINE DES KURSES                             │
+│  Untertitel / kurzer Hook                        │
+│                                                  │
+│  Verkaufstext / Beschreibung                     │
+│  (Mehrere Absätze, formatierbar)                 │
+│                                                  │
+│  Was du in diesem Kurs lernst:                   │
+│  ✓ Punkt 1                                       │
+│  ✓ Punkt 2                                       │
+│  ✓ Punkt 3                                       │
+│  ✓ Punkt 4                                       │
+│                                                  │
+│  Modul-Übersicht:                                │
+│  ▸ Modul 1: Einführung (3 Lektionen)             │
+│  ▸ Modul 2: Grundlagen (5 Lektionen)             │
+│  ▸ Modul 3: Profi-Tipps (4 Lektionen)            │
+│                                                  │
+│  ┌──────────────────────────────────────────┐    │
+│  │  🎓  JETZT FÜR 99€ KAUFEN  →             │    │
+│  └──────────────────────────────────────────┘    │
+│  Sicheres Bezahlen über Digistore24              │
+└──────────────────────────────────────────────────┘
+```
+
+- **Nach Kauf:** Button wechselt zu „▶ JETZT STARTEN" → führt zu Player
+- **CTA-Button:** Verlinkt auf `courses.digistore_product_id`-Checkout
+
+### 3.3 Player-Ansicht (nach Kauf, 3-Spalten-Layout)
+
+```
+┌────┬──────────────────┬─────────────────────────┬─────────┐
+│ M  │ MODULE/LEKTIONEN │   [VIDEO LÄUFT HIER]    │ Widget  │
+│ E  │                  │                         │ Sidebar │
+│ N  │ ▼ Modul 1        │   Lektion 3:            │         │
+│ Ü  │   ✓ Lektion 1    │   „Verkaufstexte"       │ 🏆      │
+│    │   ✓ Lektion 2    │                         │ Punkte  │
+│ (  │   ▶ Lektion 3 ●  │   ───────────────       │ 245     │
+│ S  │   🔒 Lektion 4   │                         │         │
+│ I  │                  │   Beschreibung:         │ Top 5   │
+│ D  │ ▼ Modul 2 🔒     │   In dieser Lektion...  │ Member  │
+│ E  │   (gesperrt –    │                         │ ...     │
+│ B  │    in 3 Tagen)   │   📎 PDF herunterladen  │         │
+│ A  │                  │                         │         │
+│ R  │ ▼ Modul 3 🔒     │   Notizen:              │         │
+│    │                  │   [_________________]   │         │
+│ )  │ Fortschritt:     │                         │         │
+│    │ ▓▓▓░░░ 40%       │   [✓ Lektion als        │         │
+│    │                  │      abgeschlossen      │         │
+│    │ [🏆 Zertifikat]  │      markieren]         │         │
+│    │  (nach Abschl.)  │                         │         │
+└────┴──────────────────┴─────────────────────────┴─────────┘
+```
+
+- **Linke Spalte** (Module/Lektionen-Akkordeon):
+  - Sticky beim Scrollen
+  - ✓ grün = abgeschlossen
+  - ▶ farblich hervorgehoben = aktuelle
+  - 🔒 grau = gesperrt (mit Drip-Hinweis „in X Tagen")
+  - Fortschrittsbalken pro Kurs
+  - Zertifikat-Download-Button nach Abschluss
+- **Mitte** (Hauptbereich):
+  - Video-Embed (YouTube/Vimeo iFrame oder `<video>`-Tag)
+  - Titel + Beschreibung
+  - PDF-Download falls vorhanden
+  - Notizen-Feld (persistiert pro User/Lektion in `lesson_notes`)
+  - Button „Als abgeschlossen markieren" → triggert Punkte + Progress
+- **Rechte Spalte** (Widget-Sidebar):
+  - Standard-Community-Widgets (Punkte, Leaderboard etc.)
+  - Kann bei wenig Platz ausgeblendet werden
+
+**Mobile-Layout:**
+- Linke Spalte wird zur **Drawer** (Hamburger-Icon oben links)
+- Video nimmt volle Breite ein
+- Rechte Widget-Sidebar entfällt komplett
+- Akkordeon öffnet sich von links über Swipe oder Tap
+
+### 3.4 Feed-Post-Typ `course_promo` (im normalen Community-Feed)
+
+```
+┌──────────────────────────────────────────────────┐
+│ 🤖 KI-Experte „Anna"      •      vor 2h          │
+│                                                  │
+│ Hey Community, ich bin gerade durch den neuen    │
+│ Kurs durch und MUSSTE den hier teilen 👇         │
+│                                                  │
+│ ┌──────────────────────────────────────────┐    │
+│ │  [Thumbnail des Kurses]                   │    │
+│ │                                           │    │
+│ │  KURSNAME                                 │    │
+│ │  Kurzer Verkaufstext (1-2 Sätze)          │    │
+│ │                                           │    │
+│ │  ✓ Punkt 1                                │    │
+│ │  ✓ Punkt 2                                │    │
+│ │  ✓ Punkt 3                                │    │
+│ │                                           │    │
+│ │  [🎓 Jetzt für 99€ kaufen →]              │    │
+│ └──────────────────────────────────────────┘    │
+│                                                  │
+│ ❤️ 12   💬 3 Kommentare                          │
+└──────────────────────────────────────────────────┘
+```
+
+- **CTA-Button verlinkt auf:** DS24-Checkout direkt ODER auf Kurs-Detailseite (Admin entscheidet)
+- **Nach Kauf:** Button wechselt zu „▶ Kurs öffnen"
+- **Kommentare:** wie bei jedem Feed-Post möglich
+- **AI-Label:** Pflicht bei KI-generierten Posts (EU AI Act Art. 50)
+
+### 3.5 Dankesseite (`/kurs/danke/{slug}?token=...`)
+
+```
+┌──────────────────────────────────────────────────┐
+│                                                  │
+│              ✅                                  │
+│         Kauf erfolgreich!                        │
+│                                                  │
+│      Willkommen zu [Kursname]                    │
+│                                                  │
+│   📧 Deine Zugangsdaten wurden an                │
+│      anna@example.com gesendet.                  │
+│                                                  │
+│   💳 Abbuchung erfolgt durch                     │
+│      Digistore24 GmbH                            │
+│      [Link kopieren 📋]                          │
+│                                                  │
+│   ┌─────────────────────────────────────┐        │
+│   │   🎓  JETZT ZUM KURS  →             │        │
+│   └─────────────────────────────────────┘        │
+│                                                  │
+│   Probleme? support@glulando.de                  │
+│                                                  │
+└──────────────────────────────────────────────────┘
+```
+
+- Vollbild auf Mobile, zentriert auf Desktop
+- Klick auf „Jetzt zum Kurs" → Auto-Login via Token → Player
+
+---
+
+## 4. UI-Darstellung (Admin-Sicht)
+
+### 4.1 Ohne Kauf des Add-Ons
+```
+Menüpunkt „Kurse" → Klick →
+┌──────────────────────────────────────────────────┐
+│  🔒  Videokurs-Modul nicht aktiviert             │
+│                                                  │
+│  Erstelle deine eigenen Videokurse und           │
+│  verkaufe sie direkt aus der Community.          │
+│                                                  │
+│  Was du bekommst:                                │
+│  ✓ Unbegrenzte Kurse + Module + Lektionen        │
+│  ✓ Bundle-Verkauf                                │
+│  ✓ Zertifikate                                   │
+│  ✓ Drip-Content (zeitgesteuerte Freischaltung)   │
+│  ✓ Automatischer Zugang nach DS24-Kauf           │
+│                                                  │
+│  ┌────────────────────────────────────────┐      │
+│  │  Jetzt für 777€ freischalten  →         │      │
+│  └────────────────────────────────────────┘      │
+└──────────────────────────────────────────────────┘
+```
+
+### 4.2 Mit Kauf – Kurs-Verwaltung
+```
+┌──────────────────────────────────────────────────┐
+│  Meine Kurse                  [+ Neuer Kurs]     │
+├──────────────────────────────────────────────────┤
+│  ┌─────────┐  ┌─────────┐  ┌─────────┐           │
+│  │ [thumb] │  │ [thumb] │  │ + Neu   │           │
+│  │ Kurs A  │  │ Kurs B  │  │         │           │
+│  │ ●       │  │ Entwurf │  │         │           │
+│  │ 42 Käufe│  │         │  │         │           │
+│  │ [Edit]  │  │ [Edit]  │  │         │           │
+│  └─────────┘  └─────────┘  └─────────┘           │
+│                                                  │
+│  Bundles                      [+ Neues Bundle]   │
+│  ┌─────────┐                                     │
+│  │ Bundle 1│                                     │
+│  └─────────┘                                     │
+└──────────────────────────────────────────────────┘
+```
+
+### 4.3 Kurs-Editor
+- **Tab 1:** Grunddaten (Titel, Slug, Thumbnail, Verkaufstext, Bullets)
+- **Tab 2:** Preis + DS24 (Produkt-ID, Thank-You-URL, Sales-Page-URL)
+- **Tab 3:** Module + Lektionen (Drag & Drop, Video-URLs, PDFs, Drip-Settings)
+- **Tab 4:** Zertifikat (Design + Bedingungen aus `course_certificates`)
+- **Tab 5:** Vorschau + Veröffentlichen (Entwurf/Live-Toggle)
+- **Button:** „Als Feed-Post veröffentlichen" → erstellt `course_promo`-Post
+
+---
+
+## 5. Existierende Infrastruktur (Wiederverwendung)
 
 ### DB-Tabellen (alle vorhanden, keine neuen!)
 | Tabelle | Zweck |
 |---|---|
-| `courses` | Kurs (mit `digistore_product_id`, `payment_provider`, `thankyou_page_id`, `salespage_id`, `price`, `launch_price`, `is_free_preview`) |
-| `course_modules` | Module (mit `drip_days`, `drip_type` für Freischalt-Logik) |
+| `courses` | Kurs (mit `digistore_product_id`, `payment_provider`, `thankyou_page_id`, `price`) |
+| `course_modules` | Module (mit `drip_days`, `drip_type`) |
 | `course_videos` | Lektionen (mit `video_url`, `drip_days`, `is_free_preview`, `transcript`) |
 | `course_enrollments` | Käufe/Zugänge (mit `source='digistore24'`, `status='active'/'revoked'`) |
 | `course_bundles` | Bundles (mit `bundle_price`, JSON `courses`-Liste) |
@@ -73,37 +301,33 @@ if (!$featureService->hasPurchased($tenantId, 'video_courses')) {
 ### Controller (Großteil vorhanden)
 - `BillingController` – DS24-IPN (existiert, ggf. erweitern für `course_enrollments`-Pfad)
 - `LessonDiscussionController` – **NICHT nutzen** (Member-Wunsch: nur Feed-Kommentare)
-- Admin-CRUD für Kurse: nicht klar vorhanden → ggf. **neu bauen** als `AdminCourseController`
+- Admin-CRUD für Kurse: nicht klar vorhanden → **neu bauen** als `AdminCourseController`
 
 ---
 
-## 4. Was fehlt / muss gebaut werden
+## 6. Was fehlt / muss gebaut werden
 
-### Klein – ergänzen
-1. **Admin-UI:** Kurs-CRUD-Oberfläche (Listenansicht + Editor)
-   - `AdminCourseController` (~250 Zeilen)
+1. **Admin-UI:** Kurs-CRUD (Listenansicht + Editor)
+   - `AdminCourseController` (~250 Zeilen, gegated mit `hasPurchased('video_courses')`)
    - Views: `views/admin/courses/index.php`, `editor.php`
-2. **Member-UI:** „Kurse"-Space mit Grid-Übersicht + Detailseite
+2. **Member-UI:** „Kurse"-Space mit Grid + Detailseite + Player
    - `MemberCourseController` (~200 Zeilen)
-   - Views: `views/community/courses/grid.php`, `player.php`
-3. **Feed-Post Typ `course_promo`** – Rendering im Feed
+   - Views: `views/community/courses/grid.php`, `detail.php`, `player.php`
+3. **Feed-Post Typ `course_promo`**
    - `posts.post_type = 'course_promo'` + `posts.course_id`
    - JS-Patch für Rendering (~80 Zeilen)
 4. **Dankesseite** `/kurs/danke/{slug}?token=...`
    - Route + Controller (~80 Zeilen)
-   - Pflicht-Hinweis „Abbuchung erfolgt durch Digistore24 GmbH" + Email-Info
-5. **Auto-Login-Token** für Email-Links
-   - Neue Tabelle `course_access_tokens` (klein)
-   - Alternativ existierende `password_resets`/JWT-Token-Logik mitbenutzen
-6. **Bundle-Verkauf-Flow** – DS24-IPN erkennt Bundle-Produkt-ID → `course_enrollments` für jeden enthaltenen Kurs
+5. **Auto-Login-Token** für Email-Links (`course_access_tokens`)
+6. **Bundle-Verkauf-Flow** im DS24-IPN
 
 ### Mailjet (vorhanden, neue Templates)
-- Template „Kurs-Zugang nach Kauf" (Login-Link + DS24-Hinweis)
+- Template „Kurs-Zugang nach Kauf"
 - Template „Bundle-Zugang nach Kauf"
 
 ---
 
-## 5. Käufer-Flow (komplett)
+## 7. Käufer-Flow (komplett)
 
 ```
 1. Member klickt CTA im Feed-Post oder Kurs-Detailseite
@@ -121,55 +345,19 @@ if (!$featureService->hasPurchased($tenantId, 'video_courses')) {
 6. DS24 leitet auf Glulando-Dankesseite:
    /kurs/danke/{slug}?token={access_token}
         ↓
-7. Dankesseite (Glulando-Branding):
-   ✅ "Kauf erfolgreich – Willkommen zu [Kursname]"
-   📧 "Deine Zugangsdaten wurden an [email] gesendet"
-   💳 "Abbuchung erfolgt durch Digistore24 GmbH" [📋 kopieren]
-   🎓 [ JETZT ZUM KURS → ]
+7. Dankesseite (siehe §3.5)
         ↓
 8. Parallel: PlatformPurchaseMailService.send() via Mailjet
-   - Begrüßung mit Name
-   - Login-Link mit Auto-Login-Token
+   - Begrüßung mit Name + Login-Link mit Auto-Login-Token
    - Bei Neukunde: Passwort
-   - Direktlink zum Kurs
    - Hinweis "Abbuchung durch Digistore24 GmbH"
         ↓
-9. Klick auf "Jetzt zum Kurs" → Auto-Login → Kurs-Player
+9. Klick auf "Jetzt zum Kurs" → Auto-Login → Player-Ansicht
 ```
-
-### Pro Kurs eigene DS24-Thank-You-URL
-- Admin trägt bei Kurs-Anlage die DS24-Thank-You-URL ein  
-  (DS24 verwaltet Thank-You-URL pro Produkt → Admin kopiert sie aus DS24-Dashboard)
-- Format: `https://{subdomain}.glulando.de/kurs/danke/{slug}`
-- Feld bereits da: `courses.thankyou_page_id` (kann ggf. umgenutzt werden) oder neue Spalte `ds24_thankyou_url VARCHAR(500)` ergänzen
 
 ---
 
-## 6. Space „Kurse"
-
-### Menü links
-```
-📚 Kurse
-  └ Alle Kurse      → Grid-Übersicht (alle Angebote inkl. Bundles)
-  └ Meine Kurse     → nur gekaufte Kurse
-```
-
-### Grid-Übersicht
-- Kacheln: Thumbnail, Titel, Teaser, Preis, Badge „Neu" / „Bundle"
-- Gekaufte Kurse: Progress-Balken + „Weiter lernen"
-- Nicht gekaufte: „Mehr erfahren" → Kurs-Detailseite
-- Filter: Alle / Gekauft / Kostenlos / Bundles
-
-### Kurs-Detailseite
-- Verkaufstext (`courses.description` + ggf. JSON-Bullets-Spalte ergänzen)
-- Vorschau-Video: erstes Video mit `is_free_preview=1`
-- CTA-Button → DS24-Checkout (`courses.digistore_product_id`)
-- Nach Kauf (`course_enrollments` aktiv): Button wechselt zu „Jetzt starten"
-- Linke Spalte: Akkordeon Module/Lektionen (nur für Käufer)
-
----
-
-## 7. Freischalt-Logik (vorhanden!)
+## 8. Freischalt-Logik (vorhanden!)
 
 `course_modules.drip_type` ENUM bietet bereits:
 - `immediate` → sofort verfügbar
@@ -177,64 +365,41 @@ if (!$featureService->hasPurchased($tenantId, 'video_courses')) {
 - `days_after_previous` → X Tage nach vorigem Modul
 - `fixed_date` → festes Datum
 
-`course_videos.drip_days` → Drip pro Lektion zusätzlich möglich  
-`course_videos.is_free_preview` → kostenlose Vorschau
-
----
-
-## 8. Feed-Integration
-
-### Neuer Post-Typ `course_promo`
-- `posts.post_type = 'course_promo'` + neue Spalte `posts.course_id BIGINT NULL`
-- Rendering im Feed:
-```
-┌──────────────────────────────────────────┐
-│ [Thumbnail]                              │
-│ Kursname – Headline                      │
-│ Teaser-Text                              │
-│ ✓ Punkt 1                                │
-│ ✓ Punkt 2                                │
-│ [🎓 Jetzt für 99€ kaufen →]              │
-└──────────────────────────────────────────┘
-```
-- Nach Kauf: Button wechselt zu „Kurs öffnen"
-- Admin-UI: Button „Als Feed-Post veröffentlichen" beim Kurs
-- KI-Experten können Kurs-Empfehlungs-Posts generieren (über `CommunityAutoPostController`)
+`course_videos.drip_days` → Drip pro Lektion zusätzlich  
+`course_videos.is_free_preview` → kostenlose Vorschau (für Sales-Page)
 
 ---
 
 ## 9. Bundles
 
-### Vorhanden: `course_bundles`
+`course_bundles`-Tabelle vorhanden:
 - `name`, `description`, `bundle_price`, `courses` JSON (Liste der Kurs-IDs)
-- `stripe_price_id` vorhanden – **`digistore_product_id` ergänzen**
+- `stripe_price_id` vorhanden → **`digistore_product_id` ergänzen**
 
-### Bundle-Kauf-Flow
+**Bundle-Kauf-Flow:**
 - IPN-Webhook erkennt Bundle-Produkt-ID
 - Erstellt `course_enrollments` für **jeden** Kurs aus `course_bundles.courses` JSON
-- Member sieht alle in „Meine Kurse"
+- Member sieht alle in „Meine Kurse" (Filter zeigt zusätzlich Bundle-Badge)
 
 ---
 
 ## 10. Zertifikate (vorhanden!)
 
 `course_certificates`-Tabelle bietet vollständiges Custom-Design:
-- Titel, Subtitle, Beschreibung
-- Issuer-Name, Issuer-Titel, Signatur-URL
+- Titel, Subtitle, Beschreibung, Issuer-Name, Signatur-URL
 - Logo, Hintergrund-Bild/Farbe, Akzentfarbe
 - Bedingungen: `require_all_videos`, `require_all_quizzes`, `min_quiz_score`
-- E-Mail-Versand-Toggle `send_email`
 
-**Statt PDF-Upload:** Admin pflegt Konfiguration im UI, System rendert PDF dynamisch on-the-fly (TCPDF oder HTML-to-PDF).
+**Statt PDF-Upload:** Admin pflegt Konfiguration im UI, System rendert PDF dynamisch on-the-fly.
 
-Falls Admin lieber fixes PDF hochlädt → Spalte `certificate_pdf_url VARCHAR(500)` ergänzen, optional zur dynamischen Variante.
+Falls Admin lieber fixes PDF hochlädt → optional `certificate_pdf_url`-Spalte ergänzen.
 
 ---
 
 ## 11. Kommentare
 
 - **NUR im Community-Feed** (Feed-Post `course_promo`)
-- `LessonDiscussionController` / `lesson_discussions`-Tabelle **NICHT nutzen** (Member-Wunsch)
+- `LessonDiscussionController` / `lesson_discussions`-Tabelle **NICHT nutzen**
 - Keine Kommentar-Sektion in Lesson-Player-UI
 
 ---
@@ -243,21 +408,22 @@ Falls Admin lieber fixes PDF hochlädt → Spalte `certificate_pdf_url VARCHAR(5
 
 | # | Aktion | Wiederverwendung | Aufwand |
 |---|---|---|---|
-| 1 | DS24-Produkt-ID `75457` ist bereits konfiguriert – Admin-Gating-Flow testen | `FeatureService` | Klein |
-| 2 | Spalten ergänzen: `courses.ds24_thankyou_url`, `courses.sales_headline`, `courses.sales_bullets` (JSON), `posts.course_id`, `course_bundles.digistore_product_id` | – | Klein |
-| 3 | `AdminCourseController` bauen (Listen + Editor, gegated mit `hasPurchased('video_courses')`) | – | Mittel |
-| 4 | Admin-View: Kurs anlegen + Module + Lektionen + Bundle | – | Mittel |
-| 5 | „Kurse"-Space anlegen (über `SpacesController`), Grid-Ansicht (Member) | `SpacesController` | Mittel |
-| 6 | Kurs-Detailseite + Lesson-Player + Akkordeon | – | Mittel |
-| 7 | Feed-Post-Typ `course_promo` Rendering | `PostController` | Klein |
-| 8 | DS24-IPN für `course_enrollments` (Kurs+Bundle) | `BillingController`, `CourseCheckoutService` | Klein |
-| 9 | Dankesseite `/kurs/danke/{slug}` + Auto-Login-Token | – | Klein |
-| 10 | Mailjet-Template + `PlatformPurchaseMailService` erweitern | `PlatformPurchaseMailService` | Klein |
-| 11 | Drip-Content prüfen (existierende Felder nutzen) | `CourseChapterService` | Klein |
-| 12 | Punkte + Badge bei Abschluss | `CourseRewardSync`, `GamificationService` | Klein |
-| 13 | Zertifikat-Generierung (PDF on-the-fly) | `course_certificates` | Mittel |
-| 14 | KI-Experten Kurs-Empfehlungs-Posts | `CommunityAutoPostController` | Klein |
-| 15 | scripts.json bumpen + SW + Cloudflare Purge | – | Klein |
+| 1 | DS24-Produkt 75457 + Admin-Gating-Flow testen | `FeatureService` | Klein |
+| 2 | Spalten ergänzen (siehe §15) | – | Klein |
+| 3 | `AdminCourseController` bauen | – | Mittel |
+| 4 | Admin-Editor: Kurs + Module + Lektionen + Bundle | – | Mittel |
+| 5 | „Kurse"-Space anlegen, Grid-Ansicht | `SpacesController` | Mittel |
+| 6 | Kurs-Detailseite | – | Klein |
+| 7 | Lesson-Player (3-Spalten) | – | Mittel |
+| 8 | Feed-Post-Typ `course_promo` | `PostController` | Klein |
+| 9 | DS24-IPN für `course_enrollments` (Kurs+Bundle) | `BillingController`, `CourseCheckoutService` | Klein |
+| 10 | Dankesseite + Auto-Login-Token | – | Klein |
+| 11 | Mailjet-Templates | `PlatformPurchaseMailService` | Klein |
+| 12 | Drip-Content prüfen | `CourseChapterService` | Klein |
+| 13 | Punkte + Badge bei Abschluss | `CourseRewardSync`, `GamificationService` | Klein |
+| 14 | Zertifikat-Generierung | `course_certificates` | Mittel |
+| 15 | KI-Experten Kurs-Empfehlungs-Posts | `CommunityAutoPostController` | Klein |
+| 16 | scripts.json bumpen + SW + CF-Purge | – | Klein |
 
 ---
 
@@ -265,17 +431,38 @@ Falls Admin lieber fixes PDF hochlädt → Spalte `certificate_pdf_url VARCHAR(5
 
 - ✅ Admin-Zugriff nur nach DS24-Kauf des Add-Ons `video_courses` (777€, Produkt 75457)
 - ✅ Bestehende Infrastruktur maximal wiederverwenden
-- ✅ Pro Kurs eigene DS24-Thank-You-URL (Admin trägt sie bei Kurs-Anlage ein)
+- ✅ Pro Kurs eigene DS24-Thank-You-URL
 - ✅ Pflicht-Hinweis „Abbuchung durch Digistore24 GmbH" auf Dankesseite + Email
-- ✅ Zugangs-Email nach Kauf via Mailjet (PlatformPurchaseMailService)
-- ✅ Zertifikat: existierende `course_certificates` Custom-Design, optional PDF-Upload als Fallback
+- ✅ Zugangs-Email nach Kauf via Mailjet
+- ✅ Zertifikat: `course_certificates` Custom-Design, optional PDF-Upload als Fallback
 - ✅ Bewertungen: nein
 - ✅ Kommentare: nur Community-Feed, nicht pro Lektion
 - ✅ Bundles: mit eigener DS24-Produkt-ID
 
 ---
 
-## 14. Minimale DB-Migration
+## 14. Was ist neu vs. alt übernommen?
+
+| Bereich | Alt (übernommen) | Neu (für Anforderungen) |
+|---|---|---|
+| DB-Tabellen | ✅ alle 10 Tabellen | – |
+| Services (Checkout, Mail, Completion) | ✅ alle 9 Services | – |
+| Drip-Content-Logik | ✅ | – |
+| Feature-Gating | ✅ `FeatureService` | – |
+| Zertifikate (Datenstruktur) | ✅ `course_certificates` | – |
+| Grid-Übersicht im „Kurse"-Space | – | ✅ neu (UI) |
+| Verkaufstext-Layout in Kurs-Detailseite | – | ✅ neu (UI) |
+| 3-Spalten-Player mit Akkordeon | – | ✅ neu (UI) |
+| Feed-Post-Typ `course_promo` | – | ✅ neu |
+| DS24-Dankesseite pro Kurs | – | ✅ neu |
+| Pflicht-Hinweis „Abbuchung durch DS24" | – | ✅ neu |
+| Auto-Login per Email-Token | – | ✅ neu |
+| Bundles mit DS24-Produkt-ID | teils alt (Stripe) | ✅ DS24-Erweiterung |
+| Mobile-Drawer-Layout | – | ✅ neu |
+
+---
+
+## 15. Minimale DB-Migration
 
 ```sql
 ALTER TABLE courses
@@ -294,7 +481,7 @@ ALTER TABLE posts
   ADD COLUMN course_id BIGINT NULL AFTER post_type,
   ADD COLUMN bundle_id BIGINT NULL AFTER course_id;
 
--- Optional, falls keine bestehende Token-Logik passt:
+-- Optional Token-Tabelle:
 CREATE TABLE course_access_tokens (
   token VARCHAR(64) PRIMARY KEY,
   user_id BIGINT NOT NULL,
@@ -306,4 +493,4 @@ CREATE TABLE course_access_tokens (
 );
 ```
 
-→ Insgesamt **0 neue große Tabellen**, nur 1 kleine Token-Tabelle + Spalten-Erweiterungen.
+→ **0 neue große Tabellen**, nur 1 kleine Token-Tabelle + Spalten-Erweiterungen.
