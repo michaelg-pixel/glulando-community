@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — Course Thank You Controller v1.1
+ * glulando.de — Course Thank You Controller v1.2
  *
  * Oeffentliche Dankesseite nach DS24-Kauf eines Kurses/Bundles.
  *  - URL: /kurs/danke/{slug}?token={token}
@@ -8,6 +8,9 @@
  *  - Generiert JWT fuer Auto-Login + leitet auf Player weiter.
  *  - Rendert HTML-Seite mit Pflicht-Hinweis "Abbuchung durch Digistore24 GmbH".
  *
+ * v1.2 (Mai 2026): Status-Filter 'published' entfernt — auch Draft-Kurse zeigbar,
+ *                  damit Admin seine Thank-You-URL testen kann (Inhalt der Page
+ *                  ist nur Titel+Thumbnail+Login-CTA, kein Risiko).
  * v1.1 (Mai 2026): Thumbnail des Kurses wird oben angezeigt (wenn vorhanden).
  *
  * Nicht via JSON-API — gibt direkt HTML zurueck.
@@ -68,10 +71,10 @@ class CourseThankYouController
     {
         if ($slug === '') return null;
 
-        // 1. Kurs
+        // 1. Kurs (Status-Filter entfernt v1.2 — auch Draft erlaubt für Admin-Test)
         $course = $this->db->queryOne(
             "SELECT id, title, slug, thumbnail_url, webapp_id, 'course' AS kind
-             FROM courses WHERE slug = ? AND status = 'published' LIMIT 1",
+             FROM courses WHERE slug = ? LIMIT 1",
             [$slug]
         );
         if ($course) {
@@ -88,7 +91,7 @@ class CourseThankYouController
         // 2. Bundle
         $bundle = $this->db->queryOne(
             "SELECT id, name AS title, slug, webapp_id, 'bundle' AS kind
-             FROM course_bundles WHERE slug = ? AND active = 1 LIMIT 1",
+             FROM course_bundles WHERE slug = ? LIMIT 1",
             [$slug]
         );
         if ($bundle) {
@@ -153,7 +156,6 @@ class CourseThankYouController
         $ctaLabel = $autoLogin ? 'Jetzt zum Kurs &rarr;' : 'Zum Login &rarr;';
         $ctaUrl = $autoLogin ? $playerUrl : ('https://' . htmlspecialchars($entity['subdomain']) . '.glulando.de/login');
 
-        // Thumbnail-Block (nur wenn vorhanden)
         $thumbBlock = '';
         if (!empty($entity['thumbnail'])) {
             $thumb = htmlspecialchars($entity['thumbnail']);
