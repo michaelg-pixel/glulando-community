@@ -1,12 +1,14 @@
 <?php
 /**
- * glulando.de — Testimonial Controller v1.3
+ * glulando.de — Testimonial Controller v1.4
+ *
+ * v1.4 12.05.2026: + adminConsentExport — liefert DSGVO-relevante
+ *   Einwilligungs-Daten (Name, Email, IP, User-Agent, consent_text,
+ *   consent_at) für PDF-Export. JS rendert daraus eine druckbare Ansicht.
  *
  * v1.3 12.05.2026: requireSuperAdmin() liest jetzt $GLOBALS['auth_user']
  *   (gesetzt von AuthMiddleware) statt der nicht-existenten Methode
  *   AuthMiddleware::getUser() — vorheriger 500-Fehler behoben.
- *   Routes liegen nun in einer Middleware-Group (siehe routes-testimonials.php v1.2).
- *
  * v1.2 12.05.2026: Robuster Upload-Dir-Resolver + bessere Fehler-Diagnose.
  * v1.1: + adminGetSettings / adminSaveSettings.
  * v1.0: Initial.
@@ -168,6 +170,29 @@ class TestimonialController
         Response::success(['items' => $rows, 'counts' => $cnt]);
     }
 
+    /**
+     * v1.4 NEU — GET /api/v1/admin/testimonials/consent/export
+     * Liefert alle DSGVO-relevanten Einwilligungs-Daten aller Testimonials.
+     * Frontend rendert daraus eine druckbare PDF-Ansicht.
+     */
+    public function adminConsentExport(array $params = []): void
+    {
+        $this->requireSuperAdmin();
+        $db = Database::getInstance();
+        $rows = $db->query(
+            "SELECT id, name, email, phone, city, consent_advertising, consent_text,
+                    consent_at, ip_address, user_agent, status, created_at
+             FROM testimonials
+             WHERE consent_advertising = 1
+             ORDER BY consent_at DESC, created_at DESC"
+        );
+        Response::success([
+            'items'      => $rows,
+            'exported_at'=> date('Y-m-d H:i:s'),
+            'total'      => count($rows),
+        ]);
+    }
+
     /** GET /api/v1/admin/testimonials/{id} */
     public function adminDetail(array $params = []): void
     {
@@ -259,11 +284,6 @@ class TestimonialController
 
     // ─── Helpers ────────────────────────────────────────────────────
 
-    /**
-     * v1.3: Liest User aus $GLOBALS['auth_user'] (von AuthMiddleware gesetzt).
-     * Rolle wird zusaetzlich von RoleMiddleware::superadmin() in der Route-Group
-     * vorgeprueft — dieser Check ist nur Defense-in-Depth.
-     */
     private function requireSuperAdmin(): int
     {
         $user = $GLOBALS['auth_user'] ?? null;
