@@ -1,6 +1,9 @@
 <?php
 /**
- * glulando — Admin Routes Loader v6.1
+ * glulando — Admin Routes Loader v6.2
+ * v6.2: routes-admin-content.php entfernt — referenzierte tote Lite-Controller
+ *       (CourseController, WebinarController, VslController, LandingPageController)
+ *       und blockierte echte /admin/courses-Routes via /courses/{id}-Wildcard.
  * v6.1: + routes-admin-widgets.php (Community-Widget CRUD)
  * v6.0: + routes-admin-gc-ext.php (DELETE Group Coaching Räume)
  * v5.9: + routes-launches.php (KI-Launch-Mail-Engine Admin)
@@ -24,7 +27,6 @@ return function ($router) {
     $router->group('/api/v1/admin', function ($r) use ($dir) {
         (require $dir . '/routes-admin-core.php')($r);
         (require $dir . '/routes-admin-generators.php')($r);
-        (require $dir . '/routes-admin-content.php')($r);
         (require $dir . '/routes-admin-services.php')($r);
         (require $dir . '/routes-admin-engagement.php')($r);
         (require $dir . '/routes-admin-funnels.php')($r);
