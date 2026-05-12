@@ -1,15 +1,17 @@
 /**
- * admin-tutorial-banner-mobile-fix.js v2.3
+ * admin-tutorial-banner-mobile-fix.js v2.4
  *
- * v2.3: KOMPLETT NEU GEDACHT
- *   - Page-Level overflow-x:hidden auf html/body/main-content/page-content
- *     → kein horizontaler Scroll mehr, Logout-Button wieder sichtbar
- *   - Banner: alles per CSS, max-width via 100% vom Container (statt 100vw)
- *   - Header-Row: flex-wrap auf Mobile, Play-Icon via Attribut-Selektor klein
- *   - Buttons: alle button-Elemente im Banner kompakt
- *   - JS-DOM-Manipulation aus v2.2 entfernt (war Ursache fuer Layout-Bruch)
+ * v2.4: FIX Mobile-Aufklappen zeigt kein Video
+ *   - v2.3 setzte iframe auf height:auto + aspect-ratio:16/9 !important
+ *     -> iframe ist absolut positioniert in 16:9-padding-bottom-Wrapper
+ *     -> height:auto kollabierte iframe auf intrinsic 0
+ *     -> Video unsichtbar, Banner-Inhalt leer
+ *   - Jetzt: iframe behaelt position:absolute;width:100%;height:100%
+ *   - 16:9-Wrapper-Div (#tv-banner-iframe-host > div) explizit abgesichert
+ *   - Sicherheits-Reflow nach Toggle (force re-measure scrollHeight)
  *
- * v2.2: JS brute-force (zu aggressiv, hat Topbar-Layout gebrochen)
+ * v2.3: Page-Level overflow-x:hidden, Banner-Container Mobile-sicher
+ * v2.2: JS brute-force (zu aggressiv)
  * v2.0: 12px Margin Banner
  */
 (function () {
@@ -22,23 +24,13 @@
         var s = document.createElement('style');
         s.id = 'atb-mobile-css';
         s.textContent = [
-            /* ── Page-Level: kein horizontaler Scroll auf Mobile ── */
+            /* ── Page-Level: kein horizontaler Scroll ── */
             '@media(max-width:768px){',
-            '  html,body{',
-            '    overflow-x:hidden!important;',
-            '    max-width:100vw!important;',
-            '  }',
+            '  html,body{overflow-x:hidden!important;max-width:100vw!important;}',
             '  .main-content,#page-content,.page-content{',
-            '    max-width:100vw!important;',
-            '    overflow-x:hidden!important;',
-            '    box-sizing:border-box!important;',
+            '    max-width:100vw!important;overflow-x:hidden!important;box-sizing:border-box!important;',
             '  }',
-            /* Topbar darf nicht ueber Viewport hinaus */
-            '  .topbar{',
-            '    max-width:100vw!important;',
-            '    overflow:hidden!important;',
-            '    box-sizing:border-box!important;',
-            '  }',
+            '  .topbar{max-width:100vw!important;overflow:hidden!important;box-sizing:border-box!important;}',
             /* ── Tutorial-Banner: Container ── */
             '  #tutorial-video-banner,',
             '  [id$="tutorial-banner"],',
@@ -51,75 +43,106 @@
             '    border-radius:10px!important;',
             '    overflow:hidden!important;',
             '  }',
-            /* Banner-Inner: nichts darf rausragen */
-            '  #tutorial-video-banner *,',
-            '  .tutorial-video-banner *{',
+            /* Banner-Inner: Wrap + Box-Sizing - aber NICHT iframe-Wrapper-Div anfassen */
+            '  #tutorial-video-banner .tv-banner-header,',
+            '  #tutorial-video-banner .tv-banner-header *{',
             '    box-sizing:border-box!important;',
-            '    max-width:100%!important;',
             '    word-wrap:break-word!important;',
             '    overflow-wrap:anywhere!important;',
             '  }',
-            /* Direct-Child-Row: flex-wrap erlauben */
-            '  #tutorial-video-banner > div,',
-            '  .tutorial-video-banner > div{',
+            /* Header-Row: flex-wrap erlauben */
+            '  #tutorial-video-banner .tv-banner-header{',
             '    flex-wrap:wrap!important;',
             '    gap:10px!important;',
             '    padding:12px!important;',
             '    max-width:100%!important;',
             '  }',
-            /* Play-Icon shrinken (mehrere Selektor-Fallbacks) */
-            '  #tutorial-video-banner [class*="play"],',
-            '  #tutorial-video-banner [class*="Play"],',
-            '  #tutorial-video-banner [class*="icon"],',
-            '  #tutorial-video-banner [aria-label*="Play"],',
-            '  #tutorial-video-banner > div > div:first-child,',
-            '  #tutorial-video-banner > div > button:first-child{',
-            '    width:42px!important;',
-            '    height:42px!important;',
-            '    min-width:42px!important;',
-            '    min-height:42px!important;',
-            '    max-width:42px!important;',
-            '    max-height:42px!important;',
-            '    flex:0 0 42px!important;',
-            '    font-size:16px!important;',
-            '  }',
-            /* SVG/IMG im Play-Icon */
-            '  #tutorial-video-banner > div > div:first-child svg,',
-            '  #tutorial-video-banner > div > div:first-child img{',
-            '    width:18px!important;height:18px!important;',
+            /* Play-Icon shrinken */
+            '  #tutorial-video-banner .tv-banner-header > div:first-child > div:first-child{',
+            '    width:42px!important;height:42px!important;',
+            '    min-width:42px!important;min-height:42px!important;',
+            '    max-width:42px!important;max-height:42px!important;',
+            '    flex:0 0 42px!important;font-size:16px!important;',
             '  }',
             /* Buttons im Banner kompakt */
-            '  #tutorial-video-banner button{',
-            '    flex:1 1 0!important;',
-            '    min-width:0!important;',
+            '  #tutorial-video-banner .tv-banner-header span{',
             '    white-space:nowrap!important;',
             '    overflow:hidden!important;',
             '    text-overflow:ellipsis!important;',
-            '    font-size:12px!important;',
-            '    padding:8px 10px!important;',
             '  }',
-            /* iframe responsive */
-            '  #tutorial-video-banner iframe{',
-            '    width:100%!important;height:auto!important;aspect-ratio:16/9;',
+            /* ── KRITISCH: Iframe-Wrapper voll responsive ── */
+            '  #tv-banner-video-wrap{',
+            '    max-width:100%!important;',
+            '    width:100%!important;',
+            '    box-sizing:border-box!important;',
             '  }',
-            '  #tv-banner-iframe-host{padding:0 12px 12px!important;}',
+            '  #tv-banner-iframe-host{',
+            '    padding:0 12px 12px!important;',
+            '    width:100%!important;',
+            '    max-width:100%!important;',
+            '    box-sizing:border-box!important;',
+            '  }',
+            /* 16:9-Aspect-Ratio-Wrapper-Div (direktes Child von iframe-host) */
+            '  #tv-banner-iframe-host > div{',
+            '    position:relative!important;',
+            '    padding-bottom:56.25%!important;',
+            '    height:0!important;',
+            '    width:100%!important;',
+            '    max-width:100%!important;',
+            '    overflow:hidden!important;',
+            '    border-radius:8px!important;',
+            '    background:#000!important;',
+            '    box-sizing:border-box!important;',
+            '  }',
+            /* iframe MUSS absolut positioniert + 100% fuellen (override v2.3 bug) */
+            '  #tutorial-video-banner iframe,',
+            '  #tv-banner-iframe-host iframe{',
+            '    position:absolute!important;',
+            '    top:0!important;left:0!important;',
+            '    width:100%!important;',
+            '    height:100%!important;',
+            '    aspect-ratio:auto!important;',
+            '    border:0!important;',
+            '    max-width:100%!important;',
+            '  }',
             /* /admin/push: pn-wrap */
             '  .pn-wrap{padding-left:12px!important;padding-right:12px!important;}',
             '}',
             /* <380px: Play-Icon noch kleiner */
             '@media(max-width:380px){',
-            '  #tutorial-video-banner > div > div:first-child,',
-            '  #tutorial-video-banner [class*="play"]{',
+            '  #tutorial-video-banner .tv-banner-header > div:first-child > div:first-child{',
             '    width:36px!important;height:36px!important;',
             '    min-width:36px!important;min-height:36px!important;',
             '    max-width:36px!important;max-height:36px!important;',
             '    flex:0 0 36px!important;',
             '  }',
-            '  #tutorial-video-banner > div{padding:10px!important;gap:8px!important;}',
-            '  #tutorial-video-banner button{font-size:11px!important;padding:7px 8px!important;}',
+            '  #tutorial-video-banner .tv-banner-header{padding:10px!important;gap:8px!important;}',
+            '  #tv-banner-iframe-host{padding:0 10px 10px!important;}',
             '}'
         ].join('\n');
         document.head.appendChild(s);
+    }
+
+    /* Sicherheits-Reflow: bei Toggle-Klick scrollHeight neu messen
+       (falls iframe gerade erst injiziert wurde). */
+    function attachToggleSafeguard() {
+        document.addEventListener('click', function (e) {
+            var header = e.target.closest('#tutorial-video-banner .tv-banner-header');
+            if (!header) return;
+            var wrap = document.getElementById('tv-banner-video-wrap');
+            if (!wrap) return;
+            /* Nach 50ms / 200ms / 500ms erneut die korrekte Hoehe setzen,
+               falls iframe erst nach Reflow seine Hoehe bekommt. */
+            [50, 200, 500].forEach(function (delay) {
+                setTimeout(function () {
+                    /* Nur wenn Banner offen (height != 0) */
+                    var h = wrap.style.height;
+                    if (h === '0' || h === '0px' || h === '') return;
+                    /* Auf 'auto' setzen damit Inhalt frei flowt */
+                    wrap.style.height = 'auto';
+                }, delay);
+            });
+        }, true);
     }
 
     /* Re-Inject fuer /admin/push, /admin/notifications */
@@ -155,8 +178,9 @@
 
     function boot() {
         injectMobileCss();
+        attachToggleSafeguard();
         setTimeout(hookRouterForPush, 1000);
-        window.__atbMobileFixLoaded = '2.3';
+        window.__atbMobileFixLoaded = '2.4';
     }
 
     if (document.readyState === 'loading') {
