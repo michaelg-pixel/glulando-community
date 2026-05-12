@@ -1,0 +1,291 @@
+<?php
+/**
+ * glulando.de — Course Payment Service v1.0
+ *
+ * Behandelt Digistore24-Kaeufe von Videokursen + Bundles:
+ *  - Resolved Produkt-ID gegen courses.digistore_product_id und
+ *    course_bundles.digistore_product_id
+ *  - Legt Account an wenn Email-Kaeufer noch kein User ist
+ *  - Schreibt course_enrollments (bei Bundle: pro enthaltenem Kurs einen)
+ *  - Generiert Auto-Login-Token (course_access_tokens)
+ *  - Versendet Welcome-Email via Mailjet mit Link zur Dankesseite
+ *
+ * Refund: setzt enrollment.status = 'revoked' fuer betroffene Käufe.
+ */
+namespace Glulando\Services;
+
+use Glulando\Core\Database;
+
+class CoursePaymentService
+{
+    private Database $db;
+
+    public function __construct() { $this->db = Database::getInstance(); }
+
+    // ───────────────────────────────────────────────────────────────
+    // Public API (vom BillingController gerufen)
+    // ───────────────────────────────────────────────────────────────
+
+    /**
+     * Versucht Kurs- oder Bundle-Kauf zu aktivieren.
+     * Returns true wenn Produkt-ID erkannt + verarbeitet, false sonst.
+     */
+    public function activateFromDs24(array $data): bool
+    {
+        $productId = (string)($data['product_id'] ?? '');
+        $email     = strtolower(trim((string)($data['email'] ?? '')));
+        if ($productId === '' || $email === '') return false;
+
+        $resolved = $this->resolvePurchase($productId);
+        if (!$resolved) return false;
+
+        // User finden oder anlegen
+        $user = $this->findOrCreateUser($email, $data, $resolved['webapp_id']);
+        if (!$user) {
+            error_log("[CoursePayment] User-Setup fehlgeschlagen fuer {$email}");
+            return false;
+        }
+
+        $orderId = (string)($data['order_id'] ?? '');
+        $courseIds = $resolved['course_ids'];
+
+        // Enrollments anlegen
+        foreach ($courseIds as $cid) {
+            $this->db->execute(
+                "INSERT INTO course_enrollments
+                    (user_id, course_id, webapp_id, source, status, order_id, enrolled_at)
+                 VALUES (?, ?, ?, 'digistore24', 'active', ?, NOW())
+                 ON DUPLICATE KEY UPDATE
+                    status = 'active',
+                    order_id = VALUES(order_id),
+                    source = 'digistore24'",
+                [$user->id, (int)$cid, $resolved['webapp_id'], $orderId]
+            );
+        }
+
+        // Auto-Login-Token
+        $token = $this->createAccessToken(
+            (int)$user->id,
+            $resolved['type'] === 'course' ? (int)$courseIds[0] : null,
+            $resolved['type'] === 'bundle' ? (int)$resolved['bundle_id'] : null
+        );
+
+        // Mail senden
+        $this->sendAccessMail($user, $resolved, $token, $orderId, (float)($data['billing_amount'] ?? 0));
+
+        error_log("[CoursePayment] OK: {$resolved['type']} \u{2192} User {$user->id} (Order {$orderId})");
+        return true;
+    }
+
+    /**
+     * Refund: sperrt enrollments fuer betroffene Order-ID.
+     */
+    public function cancelFromDs24Refund(array $data): bool
+    {
+        $orderId = (string)($data['order_id'] ?? '');
+        if ($orderId === '') return false;
+
+        $rows = $this->db->query(
+            "SELECT id FROM course_enrollments WHERE order_id = ? AND status = 'active'",
+            [$orderId]
+        );
+        if (empty($rows)) return false;
+
+        $this->db->execute(
+            "UPDATE course_enrollments SET status = 'revoked' WHERE order_id = ?",
+            [$orderId]
+        );
+        error_log("[CoursePayment] Refund \u{2192} " . count($rows) . " Enrollment(s) gesperrt (Order {$orderId})");
+        return true;
+    }
+
+    // ───────────────────────────────────────────────────────────────
+    // Resolve: Produkt-ID gegen courses + course_bundles
+    // ───────────────────────────────────────────────────────────────
+    private function resolvePurchase(string $productId): ?array
+    {
+        // 1. Einzelkurs
+        $course = $this->db->queryOne(
+            "SELECT id, webapp_id, slug, title, ds24_thankyou_url
+             FROM courses
+             WHERE digistore_product_id = ? AND status = 'published'
+             LIMIT 1",
+            [$productId]
+        );
+        if ($course) {
+            return [
+                'type'        => 'course',
+                'course_ids'  => [(int)$course->id],
+                'webapp_id'   => (int)$course->webapp_id,
+                'slug'        => (string)$course->slug,
+                'title'       => (string)$course->title,
+                'thankyou_url'=> (string)($course->ds24_thankyou_url ?? ''),
+            ];
+        }
+
+        // 2. Bundle
+        $bundle = $this->db->queryOne(
+            "SELECT id, webapp_id, slug, name AS title, courses, ds24_thankyou_url
+             FROM course_bundles
+             WHERE digistore_product_id = ? AND active = 1
+             LIMIT 1",
+            [$productId]
+        );
+        if ($bundle) {
+            $courseIds = array_map('intval', json_decode((string)$bundle->courses, true) ?: []);
+            if (empty($courseIds)) return null;
+            return [
+                'type'        => 'bundle',
+                'bundle_id'   => (int)$bundle->id,
+                'course_ids'  => $courseIds,
+                'webapp_id'   => (int)$bundle->webapp_id,
+                'slug'        => (string)$bundle->slug,
+                'title'       => (string)$bundle->title,
+                'thankyou_url'=> (string)($bundle->ds24_thankyou_url ?? ''),
+            ];
+        }
+
+        return null;
+    }
+
+    // ───────────────────────────────────────────────────────────────
+    // User: finden oder anlegen
+    // ───────────────────────────────────────────────────────────────
+    private function findOrCreateUser(string $email, array $data, int $webappId): ?object
+    {
+        $user = $this->db->queryOne("SELECT id, email, first_name, last_name FROM users WHERE email = ?", [$email]);
+        if ($user) {
+            // Sicherstellen dass User Member dieser Community ist
+            $this->ensureMembership((int)$user->id, $webappId);
+            return $user;
+        }
+
+        // Tenant ueber webapp_id finden
+        $tenantRow = $this->db->queryOne("SELECT tenant_id FROM webapps WHERE id = ?", [$webappId]);
+        if (!$tenantRow) return null;
+
+        $first = trim((string)($data['address_first_name'] ?? ''));
+        $last  = trim((string)($data['address_last_name'] ?? ''));
+        $name  = trim("{$first} {$last}") ?: 'Kursteilnehmer';
+        $tempPw = bin2hex(random_bytes(8));
+
+        $userId = $this->db->insert(
+            "INSERT INTO users (tenant_id, email, password, name, first_name, last_name, role, status, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, 'member', 'active', NOW())",
+            [(int)$tenantRow->tenant_id, $email, password_hash($tempPw, PASSWORD_ARGON2ID), $name, $first, $last]
+        );
+
+        $this->ensureMembership($userId, $webappId);
+
+        $user = $this->db->queryOne("SELECT id, email, first_name, last_name FROM users WHERE id = ?", [$userId]);
+        $user->_temp_password = $tempPw;
+        return $user;
+    }
+
+    private function ensureMembership(int $userId, int $webappId): void
+    {
+        // user_community_memberships - falls existiert
+        try {
+            $this->db->execute(
+                "INSERT IGNORE INTO user_community_memberships (user_id, webapp_id, role, joined_at)
+                 VALUES (?, ?, 'member', NOW())",
+                [$userId, $webappId]
+            );
+        } catch (\Throwable $e) { /* Tabelle nicht da oder anderer Fehler */ }
+    }
+
+    // ───────────────────────────────────────────────────────────────
+    // Access-Token
+    // ───────────────────────────────────────────────────────────────
+    private function createAccessToken(int $userId, ?int $courseId, ?int $bundleId): string
+    {
+        $token = bin2hex(random_bytes(32));
+        $this->db->insert(
+            "INSERT INTO course_access_tokens
+                (token, user_id, course_id, bundle_id, expires_at, created_at)
+             VALUES (?, ?, ?, ?, DATE_ADD(NOW(), INTERVAL 7 DAY), NOW())",
+            [$token, $userId, $courseId, $bundleId]
+        );
+        return $token;
+    }
+
+    // ───────────────────────────────────────────────────────────────
+    // Mail
+    // ───────────────────────────────────────────────────────────────
+    private function sendAccessMail(object $user, array $resolved, string $token, string $orderId, float $amount): void
+    {
+        try {
+            $ms = new MailService();
+            if (!$ms->isConfigured()) { error_log('[CoursePayment] Mailjet nicht konfiguriert'); return; }
+
+            $subdomain = $this->getSubdomain($resolved['webapp_id']);
+            $base = "https://{$subdomain}.glulando.de";
+            $thankUrl = "{$base}/kurs/danke/" . urlencode($resolved['slug']) . "?token={$token}";
+
+            $name = trim(($user->first_name ?? '') . ' ' . ($user->last_name ?? '')) ?: 'Hallo';
+            $tempPw = $user->_temp_password ?? null;
+            $title = htmlspecialchars($resolved['title']);
+            $orderIdEsc = htmlspecialchars($orderId);
+            $amountFmt = number_format($amount, 2, ',', '.') . ' &euro;';
+            $emailEsc = htmlspecialchars((string)$user->email);
+
+            $pwBlock = $tempPw ? "<p style='margin:0 0 14px;font-size:14px;color:#475569;'><strong>Temporaeres Passwort:</strong> <code style='background:#f1f5f9;padding:3px 8px;border-radius:4px'>{$tempPw}</code><br><span style='font-size:12px;color:#94a3b8'>Bitte aendere es nach dem ersten Login.</span></p>" : '';
+
+            $subject = "\u{1F393} Dein Zugang zu: {$resolved['title']}";
+
+            $html = "<!DOCTYPE html><html><head><meta charset='utf-8'></head>
+<body style='margin:0;padding:0;background:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,sans-serif;'>
+<table width='100%' cellspacing='0' cellpadding='0' style='background:#f4f4f5;padding:32px 16px;'>
+<tr><td align='center'>
+<table width='560' cellspacing='0' cellpadding='0' style='background:#fff;border-radius:8px;overflow:hidden;max-width:560px;'>
+  <tr><td style='background:#0f0f0f;padding:20px 24px;'><span style='color:#e8c97a;font-size:20px;font-weight:700;'>glulando</span></td></tr>
+  <tr><td style='padding:32px 24px;'>
+    <h1 style='margin:0 0 8px;font-size:22px;color:#1e293b;'>\u{1F389} Willkommen!</h1>
+    <p style='margin:0 0 16px;font-size:15px;color:#475569;'>Hallo {$name},<br>vielen Dank fuer deinen Kauf. Dein Zugang zu <strong>{$title}</strong> ist sofort aktiv.</p>
+
+    {$pwBlock}
+
+    <table cellspacing='0' cellpadding='0' style='margin:24px 0;'><tr>
+      <td style='background:#4f46e5;border-radius:8px;padding:14px 28px;'>
+        <a href='{$thankUrl}' style='color:#fff;text-decoration:none;font-weight:600;font-size:16px;'>\u{1F680} Jetzt zum Kurs</a>
+      </td>
+    </tr></table>
+
+    <p style='margin:0 0 12px;font-size:13px;color:#94a3b8;'>Falls der Button nicht funktioniert, nutze diesen Link:<br><span style='word-break:break-all;font-family:monospace;font-size:11px'>{$thankUrl}</span></p>
+
+    <table width='100%' cellspacing='0' cellpadding='0' style='border:1px solid #e2e8f0;border-radius:8px;margin:20px 0 0;'>
+      <tr><td style='padding:13px 20px;border-bottom:1px solid #f1f5f9;'>
+        <span style='font-size:11px;color:#94a3b8;display:block;margin-bottom:2px;'>Bestellnummer</span>
+        <span style='font-size:14px;font-weight:600;color:#1e293b;font-family:monospace;'>{$orderIdEsc}</span>
+      </td></tr>
+      <tr><td style='padding:13px 20px;border-bottom:1px solid #f1f5f9;'>
+        <span style='font-size:11px;color:#94a3b8;display:block;margin-bottom:2px;'>Betrag</span>
+        <span style='font-size:14px;font-weight:600;color:#1e293b;'>{$amountFmt}</span>
+      </td></tr>
+      <tr><td style='padding:13px 20px;'>
+        <span style='font-size:11px;color:#94a3b8;display:block;margin-bottom:2px;'>Email</span>
+        <span style='font-size:14px;font-weight:600;color:#1e293b;'>{$emailEsc}</span>
+      </td></tr>
+    </table>
+
+    <p style='margin:20px 0 0;font-size:12px;color:#94a3b8;'>\u{1F4B3} Abbuchung erfolgt durch <strong>Digistore24 GmbH</strong>.</p>
+  </td></tr>
+  <tr><td style='padding:16px 24px;background:#f8fafc;font-size:11px;color:#94a3b8;text-align:center;'>glulando.de</td></tr>
+</table>
+</td></tr>
+</table>
+</body></html>";
+
+            $ms->send((string)$user->email, $name, $subject, $html);
+            error_log("[CoursePayment] Mail an {$user->email} (Order {$orderId})");
+        } catch (\Throwable $e) {
+            error_log('[CoursePayment] Mail-Fehler: ' . $e->getMessage());
+        }
+    }
+
+    private function getSubdomain(int $webappId): string
+    {
+        $row = $this->db->queryOne("SELECT subdomain FROM webapps WHERE id = ?", [$webappId]);
+        return (string)($row->subdomain ?? 'app');
+    }
+}
