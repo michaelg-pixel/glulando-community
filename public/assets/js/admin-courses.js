@@ -1,5 +1,5 @@
 /**
- * glulando — Admin Courses v1.0
+ * glulando — Admin Courses v1.1
  *
  * Verwaltung von Videokursen + Bundles fuer Admins.
  * Gating: video_courses Add-On (DS24-Produkt 75457, 777€).
@@ -8,6 +8,9 @@
  * Route: /admin/courses
  * Detail-Editor: /admin/courses/{id}/edit  → admin-course-editor.js
  * Mobile-optimiert
+ *
+ * v1.1 (Mai 2026): Thank-You-URL wird automatisch generiert (subdomain/kurs/danke/{slug})
+ * und im Modal mit Copy-Button angezeigt. Bei Neuanlage Hinweis "nach Speichern verfügbar".
  */
 
 Router.add('/admin/courses', async function PageAdminCourses(_, el) {
@@ -22,6 +25,9 @@ Router.add('/admin/courses', async function PageAdminCourses(_, el) {
     if (!hasFeature) {
         return renderUpgrade(el, status);
     }
+
+    // Helper: Auto-Thank-You-URL aus Slug bauen
+    const autoThankUrl = (slug) => slug ? `${location.protocol}//${location.host}/kurs/danke/${slug}` : '';
 
     const render = async () => {
         el.innerHTML = '<div class="skeleton" style="height:400px"></div>';
@@ -151,6 +157,47 @@ Router.add('/admin/courses', async function PageAdminCourses(_, el) {
         </div>`;
     }
 
+    // Reusable: Render Thank-You-URL-Block (entweder Auto-URL+Copy oder Hinweis)
+    function thankUrlBlock(slug, customUrl, inputId) {
+        const auto = autoThankUrl(slug);
+        if (!auto) {
+            // Neuanlage – noch kein Slug vorhanden
+            return `<div class="form-group">
+                <label class="form-label">📎 DS24 Thank-You-URL <span class="text-xs text-muted">(in DS24 hinterlegen)</span></label>
+                <div style="padding:10px 12px;background:var(--bg-secondary);border:1px dashed var(--border);border-radius:8px;font-size:13px;color:var(--text-muted)">
+                    ⏳ Wird automatisch nach dem Speichern angezeigt
+                </div>
+                <input type="hidden" id="${inputId}" value="">
+            </div>`;
+        }
+        // Edit: read-only Display + Copy
+        const displayUrl = customUrl && customUrl.trim() ? customUrl : auto;
+        return `<div class="form-group">
+            <label class="form-label">📎 DS24 Thank-You-URL <span class="text-xs text-muted">(diese URL in DS24 hinterlegen)</span></label>
+            <div style="display:flex;gap:6px;align-items:center;background:var(--bg-secondary);border:1px solid var(--border);border-radius:8px;padding:6px 8px">
+                <input type="text" readonly value="${H.esc(displayUrl)}" id="${inputId}-display"
+                    style="flex:1;border:none;background:transparent;font-size:12px;font-family:monospace;padding:4px;color:var(--text);min-width:0;outline:none">
+                <button class="btn btn-ghost ${inputId}-copy" type="button" style="padding:6px 10px;font-size:12px;white-space:nowrap;flex-shrink:0">📋 Kopieren</button>
+            </div>
+            <p class="text-xs text-muted" style="margin:6px 0 0">Kopiere diese URL und trage sie in deinem DS24-Produkt unter „Thank-You-URL" ein.</p>
+            <input type="hidden" id="${inputId}" value="${H.esc(displayUrl)}">
+        </div>`;
+    }
+
+    // Reusable: Copy-Handler binden
+    function bindCopy(inputId, modal) {
+        const btn = modal.querySelector(`.${inputId}-copy`);
+        const inp = document.getElementById(`${inputId}-display`);
+        if (!btn || !inp) return;
+        btn.onclick = () => {
+            navigator.clipboard.writeText(inp.value).then(() => {
+                const orig = btn.textContent;
+                btn.textContent = '✓ Kopiert';
+                setTimeout(() => { btn.textContent = orig; }, 1500);
+            }).catch(() => Toast.error('Kopieren fehlgeschlagen'));
+        };
+    }
+
     function openCourseModal(item = null) {
         const isEdit = !!item;
         const bullets = item?.sales_bullets ? (typeof item.sales_bullets === 'string' ? JSON.parse(item.sales_bullets) : item.sales_bullets) : [];
@@ -172,8 +219,7 @@ Router.add('/admin/courses', async function PageAdminCourses(_, el) {
                 <div class="form-group"><label class="form-label">DS24 Produkt-ID</label>
                     <input class="form-input" id="cm-ds24" value="${H.esc(item?.digistore_product_id || '')}" placeholder="z.B. 12345"></div>
             </div>
-            <div class="form-group"><label class="form-label">DS24 Thank-You-URL <span class="text-xs text-muted">(in DS24 hinterlegen)</span></label>
-                <input class="form-input" id="cm-thank" value="${H.esc(item?.ds24_thankyou_url || '')}" placeholder="https://..." maxlength="500"></div>
+            ${thankUrlBlock(item?.slug, item?.ds24_thankyou_url, 'cm-thank')}
             ${isEdit ? `<div class="form-group"><label class="form-label">Status</label>
                 <select class="form-input" id="cm-status">
                     <option value="draft" ${item.status === 'draft' ? 'selected' : ''}>Entwurf</option>
@@ -184,6 +230,7 @@ Router.add('/admin/courses', async function PageAdminCourses(_, el) {
                 <button class="btn btn-ghost" id="cm-cancel" style="flex:1;min-width:100px">Abbrechen</button>
             </div>
         `);
+        bindCopy('cm-thank', m);
 
         document.getElementById('cm-cancel').onclick = () => m.remove();
         document.getElementById('cm-save').onclick = async () => {
@@ -237,13 +284,14 @@ Router.add('/admin/courses', async function PageAdminCourses(_, el) {
                 <div class="form-group"><label class="form-label">DS24 Produkt-ID</label>
                     <input class="form-input" id="bm-ds24" value="${H.esc(item?.digistore_product_id || '')}" placeholder="12345"></div>
             </div>
-            <div class="form-group"><label class="form-label">DS24 Thank-You-URL</label>
-                <input class="form-input" id="bm-thank" value="${H.esc(item?.ds24_thankyou_url || '')}" placeholder="https://..."></div>
+            ${thankUrlBlock(item?.slug, item?.ds24_thankyou_url, 'bm-thank')}
             <div style="display:flex;gap:8px;margin-top:16px;flex-wrap:wrap">
                 <button class="btn btn-primary" id="bm-save" style="flex:1;min-width:140px">💾 Speichern</button>
                 <button class="btn btn-ghost" id="bm-cancel" style="flex:1;min-width:100px">Abbrechen</button>
             </div>
         `);
+        bindCopy('bm-thank', m);
+
         document.getElementById('bm-cancel').onclick = () => m.remove();
         document.getElementById('bm-save').onclick = async () => {
             const courseIds = Array.from(m.querySelectorAll('.bm-course:checked')).map(i => parseInt(i.value));
