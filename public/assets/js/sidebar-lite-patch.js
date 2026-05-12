@@ -1,8 +1,9 @@
 /**
- * glulando — Sidebar Lite Patch v2.8 (09.05.2026)
- * v2.8: + Admin: Link "Punkte & Rewards" (/admin/gamification) in ADMIN-Section
- *       + Member: Link "Meine Punkte" (/rewards) im Member-Bereich + in Whitelist
- *       BUILT_FLAG bumped auf v28.
+ * glulando — Sidebar Lite Patch v2.9 (12.05.2026)
+ * v2.9: + Admin: Link "Videokurse" (/admin/courses) in ADMIN-Section
+ *       BUILT_FLAG bumped auf v29.
+ * v2.8: + Admin: Link "Punkte & Rewards" (/admin/gamification)
+ *       + Member: Link "Meine Punkte" (/rewards)
  * v2.7: SuperAdmin: Dashboard-Link als erster Eintrag in PLATTFORM-Section.
  * v2.6: Admin-Sidebar: COMMUNITY-Section am Ende entfernt.
  * v2.5: + LITE_MEMBER_HREFS Whitelist-Cleanup gegen Coaching/Spaces-Leaks
@@ -16,11 +17,10 @@
 
     var REBUILD_GUARD = false;
     var BUILT_HASH = '';
-    var BUILT_FLAG = 'data-lite-built-v28';
+    var BUILT_FLAG = 'data-lite-built-v29';
 
-    // v2.8: /rewards in Whitelist (Member-Punkte-Page)
     var LITE_MEMBER_HREFS = [
-        '/dashboard', '/feed', '/support', '/profile', '/rewards',
+        '/dashboard', '/feed', '/support', '/profile', '/rewards', '/courses',
         '/legal/impressum', '/legal/datenschutz', '/legal/agb'
     ];
 
@@ -59,11 +59,12 @@
                 lnk('/superadmin/settings', 'settings', 'System');
         }
         if (isAdmin) {
-            // v2.8: + Punkte & Rewards in ADMIN-Section (zwischen Push und Branding)
+            // v2.9: + Videokurse-Link in ADMIN-Section (nach Auto-Post-Kalender)
             return '<div class="sidebar-section"><span>' + icon('admin') + ' ADMIN</span></div>' +
                 lnk('/admin', 'chart', 'Dashboard') +
                 lnk('/admin/members', 'users', 'Mitglieder') +
                 lnk('/admin/community/calendar', 'calendar', 'Auto-Post-Kalender') +
+                lnk('/admin/courses', 'video', 'Videokurse') +
                 lnk('/admin/push', 'bell', 'Push-Nachrichten') +
                 lnk('/admin/gamification', 'star', 'Punkte & Rewards') +
                 lnk('/admin/branding', 'target', 'Branding') +
@@ -75,16 +76,16 @@
                 (isSuperAdmin ? '<div class="sidebar-section"><span>' + icon('zap') + ' PLATTFORM</span></div>' +
                     lnk('/superadmin/tenants', 'users', 'Zur\u00fcck zur Plattform') : '');
         }
-        // v2.8: Member-Bereich Lite + "Meine Punkte"
+        // v2.9: Member-Bereich + "/courses" in Whitelist
         return lnk('/dashboard', 'home', 'Dashboard') +
             lnk('/feed', 'users', 'Community') +
+            lnk('/courses', 'video', 'Kurse') +
             lnk('/rewards', 'star', 'Meine Punkte') +
             lnk('/support', 'support', 'Support') +
             lnk('/profile', 'settings', 'Profil') +
             legalSection;
     }
 
-    // v2.5: Wirft fremde Member-Links raus (Coaching, Spaces, etc.)
     function cleanupMemberLeaks() {
         if (typeof State === 'undefined' || !State.user) return;
         var role = State.user.role || 'member';
@@ -107,7 +108,7 @@
         if (!nav) return;
         var html = buildHtml();
         if (!html) return;
-        var hash = 'v28_' + html.length;
+        var hash = 'v29_' + html.length;
         if (BUILT_HASH === hash && nav.getAttribute(BUILT_FLAG) === '1') {
             cleanupMemberLeaks();
             return;
@@ -116,7 +117,7 @@
         try {
             nav.innerHTML = html;
             ['data-lite-built','data-lite-built-v23','data-lite-built-v24',
-             'data-lite-built-v25','data-lite-built-v26','data-lite-built-v27']
+             'data-lite-built-v25','data-lite-built-v26','data-lite-built-v27','data-lite-built-v28']
                 .forEach(function(a){ nav.removeAttribute(a); });
             nav.setAttribute(BUILT_FLAG, '1');
             BUILT_HASH = hash;
@@ -155,8 +156,8 @@
         Router.resolve = async function () {
             var nav = document.querySelector('.sidebar-nav');
             if (nav) {
-                ['data-lite-built-v28','data-lite-built','data-lite-built-v23','data-lite-built-v24',
-                 'data-lite-built-v25','data-lite-built-v26','data-lite-built-v27']
+                ['data-lite-built-v29','data-lite-built-v28','data-lite-built','data-lite-built-v23',
+                 'data-lite-built-v24','data-lite-built-v25','data-lite-built-v26','data-lite-built-v27']
                     .forEach(function(a){ nav.removeAttribute(a); });
             }
             BUILT_HASH = '';
@@ -188,13 +189,13 @@
     window.addEventListener('popstate', function () {
         var nav = document.querySelector('.sidebar-nav');
         if (nav) {
-            ['data-lite-built-v28','data-lite-built','data-lite-built-v23','data-lite-built-v24',
-             'data-lite-built-v25','data-lite-built-v26','data-lite-built-v27']
+            ['data-lite-built-v29','data-lite-built-v28','data-lite-built','data-lite-built-v23',
+             'data-lite-built-v24','data-lite-built-v25','data-lite-built-v26','data-lite-built-v27']
                 .forEach(function(a){ nav.removeAttribute(a); });
         }
         BUILT_HASH = '';
         setTimeout(rebuildSidebar, 50);
     });
 
-    console.log('[Sidebar-Lite] v2.8 geladen \u2014 + Admin & Member Punkte/Rewards Link');
+    console.log('[Sidebar-Lite] v2.9 geladen \u2014 + Videokurse-Link');
 })();
