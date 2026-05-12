@@ -1,28 +1,27 @@
 /**
- * glulando — Sidebar Lite Patch v2.9 (12.05.2026)
- * v2.9: + Admin: Link "Videokurse" (/admin/courses) in ADMIN-Section
- *       BUILT_FLAG bumped auf v29.
- * v2.8: + Admin: Link "Punkte & Rewards" (/admin/gamification)
- *       + Member: Link "Meine Punkte" (/rewards)
- * v2.7: SuperAdmin: Dashboard-Link als erster Eintrag in PLATTFORM-Section.
- * v2.6: Admin-Sidebar: COMMUNITY-Section am Ende entfernt.
- * v2.5: + LITE_MEMBER_HREFS Whitelist-Cleanup gegen Coaching/Spaces-Leaks
- * v2.4: + RECHTLICHES-Section im Member-Bereich
- * v2.3: SuperAdmin auf /admin/* Pfaden zeigt Admin-Sidebar
- * v2.2: + Push-Nachrichten-Link unter ADMIN
- * v2.1: KI-Experten-Link entfernt
+ * glulando — Sidebar Lite Patch v2.10 (12.05.2026)
+ * v2.10: BUGFIX — icon('video') returnt "flex"-Strings, durch Emoji ersetzt fuer
+ *        Videokurse-Link (admin + member). Wrappt Emoji-Icons im gleichen
+ *        Span-Style wie andere Lite-Patches damit Layout konsistent.
+ * v2.9: + Admin: Link "Videokurse" (/admin/courses)
+ * v2.8: + Admin & Member: Punkte/Rewards-Links
  */
 (function () {
     'use strict';
 
     var REBUILD_GUARD = false;
     var BUILT_HASH = '';
-    var BUILT_FLAG = 'data-lite-built-v29';
+    var BUILT_FLAG = 'data-lite-built-v210';
 
     var LITE_MEMBER_HREFS = [
         '/dashboard', '/feed', '/support', '/profile', '/rewards', '/courses',
         '/legal/impressum', '/legal/datenschutz', '/legal/agb'
     ];
+
+    // Sauberer Emoji-Wrap (ersetzt fehlerhaftes icon('video'))
+    function emoji(e) {
+        return '<span style="font-size:16px;line-height:1;width:18px;display:inline-block;text-align:center">' + e + '</span>';
+    }
 
     function buildHtml() {
         if (typeof State === 'undefined' || !State.user) return '';
@@ -38,6 +37,12 @@
         function lnk(href, ico, label) {
             var active = cur === href || (href.length > 1 && cur.indexOf(href) === 0 && (cur.length === href.length || cur.charAt(href.length) === '/'));
             return '<a href="' + href + '" data-link class="' + (active ? 'active' : '') + '">' + icon(ico) + ' ' + label + '</a>';
+        }
+
+        // Emoji-Variante fuer Icons die icon()-Funktion nicht sauber rendert
+        function lnkEmoji(href, e, label) {
+            var active = cur === href || (href.length > 1 && cur.indexOf(href) === 0 && (cur.length === href.length || cur.charAt(href.length) === '/'));
+            return '<a href="' + href + '" data-link class="' + (active ? 'active' : '') + '" style="display:flex;align-items:center;gap:10px">' + emoji(e) + '<span>' + label + '</span></a>';
         }
 
         var legalSection = '<div class="sidebar-section"><span>' + icon('shield') + ' RECHTLICHES</span></div>' +
@@ -59,12 +64,11 @@
                 lnk('/superadmin/settings', 'settings', 'System');
         }
         if (isAdmin) {
-            // v2.9: + Videokurse-Link in ADMIN-Section (nach Auto-Post-Kalender)
             return '<div class="sidebar-section"><span>' + icon('admin') + ' ADMIN</span></div>' +
                 lnk('/admin', 'chart', 'Dashboard') +
                 lnk('/admin/members', 'users', 'Mitglieder') +
                 lnk('/admin/community/calendar', 'calendar', 'Auto-Post-Kalender') +
-                lnk('/admin/courses', 'video', 'Videokurse') +
+                lnkEmoji('/admin/courses', '\u{1F3AC}', 'Videokurse') +
                 lnk('/admin/push', 'bell', 'Push-Nachrichten') +
                 lnk('/admin/gamification', 'star', 'Punkte & Rewards') +
                 lnk('/admin/branding', 'target', 'Branding') +
@@ -76,10 +80,9 @@
                 (isSuperAdmin ? '<div class="sidebar-section"><span>' + icon('zap') + ' PLATTFORM</span></div>' +
                     lnk('/superadmin/tenants', 'users', 'Zur\u00fcck zur Plattform') : '');
         }
-        // v2.9: Member-Bereich + "/courses" in Whitelist
         return lnk('/dashboard', 'home', 'Dashboard') +
             lnk('/feed', 'users', 'Community') +
-            lnk('/courses', 'video', 'Kurse') +
+            lnkEmoji('/courses', '\u{1F3AC}', 'Kurse') +
             lnk('/rewards', 'star', 'Meine Punkte') +
             lnk('/support', 'support', 'Support') +
             lnk('/profile', 'settings', 'Profil') +
@@ -108,7 +111,7 @@
         if (!nav) return;
         var html = buildHtml();
         if (!html) return;
-        var hash = 'v29_' + html.length;
+        var hash = 'v210_' + html.length;
         if (BUILT_HASH === hash && nav.getAttribute(BUILT_FLAG) === '1') {
             cleanupMemberLeaks();
             return;
@@ -117,7 +120,8 @@
         try {
             nav.innerHTML = html;
             ['data-lite-built','data-lite-built-v23','data-lite-built-v24',
-             'data-lite-built-v25','data-lite-built-v26','data-lite-built-v27','data-lite-built-v28']
+             'data-lite-built-v25','data-lite-built-v26','data-lite-built-v27',
+             'data-lite-built-v28','data-lite-built-v29']
                 .forEach(function(a){ nav.removeAttribute(a); });
             nav.setAttribute(BUILT_FLAG, '1');
             BUILT_HASH = hash;
@@ -156,8 +160,9 @@
         Router.resolve = async function () {
             var nav = document.querySelector('.sidebar-nav');
             if (nav) {
-                ['data-lite-built-v29','data-lite-built-v28','data-lite-built','data-lite-built-v23',
-                 'data-lite-built-v24','data-lite-built-v25','data-lite-built-v26','data-lite-built-v27']
+                ['data-lite-built-v210','data-lite-built-v29','data-lite-built-v28',
+                 'data-lite-built','data-lite-built-v23','data-lite-built-v24',
+                 'data-lite-built-v25','data-lite-built-v26','data-lite-built-v27']
                     .forEach(function(a){ nav.removeAttribute(a); });
             }
             BUILT_HASH = '';
@@ -189,13 +194,14 @@
     window.addEventListener('popstate', function () {
         var nav = document.querySelector('.sidebar-nav');
         if (nav) {
-            ['data-lite-built-v29','data-lite-built-v28','data-lite-built','data-lite-built-v23',
-             'data-lite-built-v24','data-lite-built-v25','data-lite-built-v26','data-lite-built-v27']
+            ['data-lite-built-v210','data-lite-built-v29','data-lite-built-v28',
+             'data-lite-built','data-lite-built-v23','data-lite-built-v24',
+             'data-lite-built-v25','data-lite-built-v26','data-lite-built-v27']
                 .forEach(function(a){ nav.removeAttribute(a); });
         }
         BUILT_HASH = '';
         setTimeout(rebuildSidebar, 50);
     });
 
-    console.log('[Sidebar-Lite] v2.9 geladen \u2014 + Videokurse-Link');
+    console.log('[Sidebar-Lite] v2.10 \u2014 Videokurse mit Emoji-Icon');
 })();
