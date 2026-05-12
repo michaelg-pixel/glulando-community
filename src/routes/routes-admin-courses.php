@@ -1,20 +1,21 @@
 <?php
 /**
- * glulando.de — Admin Course Routes v1.1
- * v1.1: + GET /{id}/detail fuer Editor-UI (Module + Lektionen geschachtelt)
+ * glulando.de — Admin Course Routes v1.2
+ * v1.2: + Promote-Endpoints (Feed-Post erstellen aus Kurs / Bundle)
+ * v1.1: + GET /{id}/detail fuer Editor-UI
  *
  * Gating: AdminCourseController prueft intern via FeatureService::hasPurchased
- * auf 'video_courses' (DS24-Produkt 75457). Frontend ruft zuerst /feature-status
- * auf und zeigt Upgrade-CTA falls nicht gekauft.
+ * auf 'video_courses' (DS24-Produkt 75457).
  */
 
 use Glulando\Controllers\AdminCourseController;
+use Glulando\Controllers\AdminCoursePromoController;
 use Glulando\Middleware\AuthMiddleware;
 use Glulando\Middleware\RoleMiddleware;
 
 return function ($router) {
     $router->group('/api/v1/admin/courses', function ($r) {
-        // Feature-Gating-Status (nicht gated)
+        // Feature-Gating-Status
         $r->get('/feature-status', [AdminCourseController::class, 'featureStatus']);
 
         // Kurse
@@ -38,5 +39,9 @@ return function ($router) {
         $r->post('/bundles',         [AdminCourseController::class, 'createBundle']);
         $r->patch('/bundles/{id}',   [AdminCourseController::class, 'updateBundle']);
         $r->delete('/bundles/{id}',  [AdminCourseController::class, 'deleteBundle']);
+
+        // Promote (Feed-Post veroeffentlichen)
+        $r->post('/{id}/promote',         [AdminCoursePromoController::class, 'promoteCourse']);
+        $r->post('/bundles/{id}/promote', [AdminCoursePromoController::class, 'promoteBundle']);
     }, [new AuthMiddleware(), RoleMiddleware::admin()]);
 };
