@@ -1,6 +1,9 @@
 <?php
 /**
- * glulando.de — Route Loader v10.7 (Lite)
+ * glulando.de — Route Loader v10.8 (Lite)
+ * v10.8: + routes-admin-courses.php (AdminCourseController, gated via FeatureService)
+ *        Bleibt zusaetzlich zum routes-courses-stub.php (Stub bleibt fuer
+ *        Member-Endpoints bis MemberCourseController gebaut ist).
  * v10.7: + routes-community-schedule.php (Schedule-Posten ohne Admin-Lock)
  * v10.6: routes-post-boost + routes-super-like VOR routes-member.php
  *        → verhindert dass /posts/{id} Wildcard die statischen Routen matched
@@ -53,7 +56,7 @@ return function (\Glulando\Core\Router $router) {
     (require $dir . '/routes-group-invitations.php')($router);
     (require $dir . '/routes-cross-community.php')($router);
 
-    // === COURSES (Lite-Stub) ===
+    // === COURSES (Lite-Stub für Member-Endpoints) ===
     (require $dir . '/routes-courses-stub.php')($router);
 
     // === PUSH / NOTIFICATIONS ===
@@ -75,6 +78,7 @@ return function (\Glulando\Core\Router $router) {
     (require $dir . '/routes-admin.php')($router);
     (require $dir . '/routes-admin-affiliate-sales.php')($router);
     (require $dir . '/routes-admin-own-offers.php')($router);
+    (require $dir . '/routes-admin-courses.php')($router);
     (require $dir . '/routes-admin-audit-pdf.php')($router);
     (require $dir . '/routes-admin-platform-support.php')($router);
     (require $dir . '/routes-admin-compliance.php')($router);
