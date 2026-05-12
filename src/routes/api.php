@@ -1,8 +1,9 @@
 <?php
 /**
- * glulando.de — Route Loader v10.9 (Lite)
- * v10.9: + routes-course-thanks.php (Public Dankesseite nach DS24-Kurs/Bundle-Kauf)
- * v10.8: + routes-admin-courses.php (AdminCourseController, gated via FeatureService)
+ * glulando.de — Route Loader v10.10 (Lite)
+ * v10.10: + routes-certificate-public.php (Public /zertifikat/{number} Print-View)
+ * v10.9: + routes-course-thanks.php
+ * v10.8: + routes-admin-courses.php
  * v10.7: + routes-community-schedule.php
  * v10.6: routes-post-boost + routes-super-like VOR routes-member.php
  * v10.5: + routes-rewards-batch4.php
@@ -11,15 +12,6 @@
  * v10.2: + routes-post-boost.php
  * v10.1: + routes-space-thanks.php
  * v10.0: + routes-admin-compliance.php
- * v9.9: + routes-courses-stub.php
- * v9.8: + routes-admin-own-offers.php
- * v9.7: + routes-unsubscribe.php
- * v9.6: + routes-affiliate-clicks.php
- * v9.5: + routes-admin-platform-support.php
- * v9.4: + routes-admin-audit-pdf.php
- * v9.3: + routes-admin-affiliate-sales.php
- * v9.2: + routes-bubble-lite.php
- * v9.1: + routes-affiliate-setup.php
  * v9.0: Lite-Cleanup
  */
 
@@ -33,6 +25,7 @@ return function (\Glulando\Core\Router $router) {
     (require $dir . '/routes-unsubscribe.php')($router);
     (require $dir . '/routes-space-thanks.php')($router);
     (require $dir . '/routes-course-thanks.php')($router);
+    (require $dir . '/routes-certificate-public.php')($router);
 
     // === STATISCHE POST-ROUTEN ===
     (require $dir . '/routes-post-boost.php')($router);
