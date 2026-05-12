@@ -1,10 +1,11 @@
 <?php
 /**
- * glulando.de — Gamification Controller v2.0
+ * glulando.de — Gamification Controller v2.1
  *
- * v2.0: + DB-Transaktion um redeem() (Fix gegen Geisterbuchungen ohne Redemption/Perk)
- *       + Repeatable-Logik fuer Voucher-Types (post_boost, super_like, multiplier, etc.)
- *       + myPerks() / publicPerks() fuer Frontend-Rendering
+ * v2.1: + adminSeedRewards() — kopiert Standard-Rewards aus Master-Template
+ *       (webapp_id = TEMPLATE_WEBAPP_ID) in die aktuelle WebApp.
+ *       Duplikate (gleicher title + reward_type) werden uebersprungen.
+ * v2.0: + DB-Transaktion um redeem(), Repeatable-Logik, myPerks/publicPerks
  */
 namespace Glulando\Controllers;
 
@@ -14,6 +15,9 @@ use Glulando\Services\RewardEffectService;
 
 class GamificationController
 {
+    /** Master-WebApp aus der Reward-Templates kopiert werden (Glulando-Master) */
+    private const TEMPLATE_WEBAPP_ID = 1;
+
     private Database $db;
 
     public function __construct()
@@ -77,7 +81,6 @@ class GamificationController
         );
         if (!$reward) Response::error('Reward nicht gefunden.', 404);
 
-        // Wiederholbare Reward-Types (Voucher / Verbrauchs-Perks)
         $repeatable = ['post_boost','super_like','coach_dm','ai_premium','coaching_discount','multiplier','referral_boost'];
         $isRepeatable = in_array($reward->reward_type, $repeatable, true);
 
@@ -89,12 +92,10 @@ class GamificationController
             if ($exists) Response::error('Bereits eingelöst.', 409);
         }
 
-        // Max erreicht?
         if ($reward->max_redemptions && $reward->current_redemptions >= $reward->max_redemptions) {
             Response::error('Maximale Einlösungen erreicht.', 409);
         }
 
-        // Genug Punkte?
         $bal = $this->db->queryOne(
             "SELECT COALESCE(SUM(CASE WHEN type IN ('earn','admin','refund') THEN points ELSE -points END), 0) as total
              FROM gamification_points WHERE user_id = ? AND webapp_id = ?",
@@ -104,43 +105,25 @@ class GamificationController
             Response::error('Nicht genug Punkte. Du brauchst ' . $reward->points_cost . ', hast aber nur ' . (int)$bal->total . '.', 422);
         }
 
-        // === ATOMARE TRANSAKTION ====================================
-        // Ohne Transaktion: bei Fehler zwischen Punktabzug und Perk-
-        // Insert sind die Punkte weg, der Reward kommt aber nie an
-        // (= "Geisterbuchung", siehe gamification_points ID 209 vom
-        // 10.05.2026). Mit Transaktion rollt ein Fehler in einer der
-        // Schreiboperationen den kompletten Vorgang zurueck.
         $effect = ['type' => $reward->reward_type, 'message' => 'Eingelöst.'];
         $this->db->beginTransaction();
         try {
-            // 1. Punkte abziehen
             $this->db->insert(
                 "INSERT INTO gamification_points (webapp_id, user_id, points, type, reason, reference_type, reference_id)
                  VALUES (?, ?, ?, 'spend', ?, 'reward', ?)",
                 [$webapp->id, $user->sub, $reward->points_cost, 'Eingelöst: ' . $reward->title, $rewardId]
             );
-
-            // 2. Einlösung speichern
             $redemptionId = (int)$this->db->insert(
                 "INSERT INTO gamification_redemptions (webapp_id, user_id, reward_id, points_spent) VALUES (?, ?, ?, ?)",
                 [$webapp->id, $user->sub, $rewardId, $reward->points_cost]
             );
-
-            // 3. Counter erhöhen
             $this->db->execute(
                 "UPDATE gamification_rewards SET current_redemptions = current_redemptions + 1 WHERE id = ?",
                 [$rewardId]
             );
-
-            // 4. Effekt anwenden via Service (Badge, Frame, Voucher, etc.)
-            //    Innerhalb der Transaktion: ein DB-Fehler im Service
-            //    rollt automatisch alles zurueck. Nicht-kritische
-            //    Side-Effects (Feed-Post, Achievement-Mirror) sind im
-            //    Service per try/catch eingehuellt.
             $svc = new RewardEffectService();
             $effect = $svc->apply($reward, (int)$user->sub, (int)$webapp->id, $redemptionId);
 
-            // 5. Kurs-Enrollment fuer course-Rewards
             if ($reward->reward_type === 'course' && $reward->reward_reference_id) {
                 $courseId = (int)$reward->reward_reference_id;
                 $alreadyEnrolled = $this->db->queryOne(
@@ -154,7 +137,6 @@ class GamificationController
                     );
                 }
             }
-
             $this->db->commit();
         } catch (\Throwable $e) {
             $this->db->rollBack();
@@ -302,6 +284,59 @@ class GamificationController
         $this->db->execute("DELETE FROM gamification_redemptions WHERE reward_id = ?", [$id]);
         $this->db->execute("DELETE FROM gamification_rewards WHERE id = ?", [$id]);
         Response::success(null, 'Reward gelöscht.');
+    }
+
+    // ─── ADMIN: Standard-Rewards importieren (v2.1) ─────────
+    //
+    // Kopiert alle aktiven Rewards aus der Master-WebApp
+    // (TEMPLATE_WEBAPP_ID = 1) in die aktuelle WebApp.
+    // Duplikate (gleicher title + reward_type) werden uebersprungen.
+    public function adminSeedRewards(array $params): void
+    {
+        [$user, $webapp] = $this->auth();
+
+        if ((int)$webapp->id === self::TEMPLATE_WEBAPP_ID) {
+            Response::error('Diese Community ist bereits das Master-Template.', 422);
+            return;
+        }
+
+        $templates = $this->db->query(
+            "SELECT title, description, points_cost, reward_type, reward_reference_id,
+                    image_url, max_redemptions, sort_order
+             FROM gamification_rewards
+             WHERE webapp_id = ? AND status = 'active'
+             ORDER BY sort_order ASC, id ASC",
+            [self::TEMPLATE_WEBAPP_ID]
+        );
+
+        $seeded = 0; $skipped = 0;
+        foreach ($templates as $t) {
+            $exists = $this->db->queryOne(
+                "SELECT id FROM gamification_rewards
+                 WHERE webapp_id = ? AND title = ? AND reward_type = ?",
+                [$webapp->id, $t->title, $t->reward_type]
+            );
+            if ($exists) { $skipped++; continue; }
+
+            // reward_reference_id NICHT mitkopieren — verweist auf Master-Kurs
+            // und wuerde in der neuen WebApp ins Leere zeigen.
+            $this->db->insert(
+                "INSERT INTO gamification_rewards
+                    (webapp_id, title, description, points_cost, reward_type,
+                     reward_reference_id, image_url, max_redemptions, sort_order, status)
+                 VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, 'active')",
+                [
+                    $webapp->id, $t->title, $t->description, (int)$t->points_cost,
+                    $t->reward_type, $t->image_url, $t->max_redemptions, (int)$t->sort_order
+                ]
+            );
+            $seeded++;
+        }
+
+        Response::success(
+            ['seeded' => $seeded, 'skipped' => $skipped, 'total' => count($templates)],
+            "$seeded Rewards importiert" . ($skipped ? " ($skipped übersprungen, da bereits vorhanden)" : '') . '.'
+        );
     }
 
     // ─── ADMIN: Punkte vergeben ─────────────────────────────
