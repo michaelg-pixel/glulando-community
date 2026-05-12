@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — Application Entry Point v3.17
+ * glulando.de — Application Entry Point v3.18
+ * v3.18 12.05.2026: + /testimonials Public Page (Marketing-Domain only).
+ *         Standalone-View public/views/testimonials.php mit Upload-Form +
+ *         5 Script-Vorlagen + Einwilligung. POST geht an
+ *         /api/v1/testimonials/submit (routes-testimonials.php).
  * v3.17 10.05.2026: + /ref/{code} host-agnostischer Affiliate-Klick-Redirect.
  *         Vorher fiel /ref/... in den SPA-Fallback (Router dispatched nur
  *         /api/-Pfade), SPA leitete unbekannte Pfade zur /login. Der
@@ -9,37 +13,9 @@
  *         Jetzt: AffiliateController::trackClick() wird direkt aufgerufen —
  *         analog zum bestehenden /r/{dsid} Block, aber host-agnostisch.
  * v3.16 09.05.2026: + Public Dispatch fuer /danke/space/{slug} (DS24 Thank-You-URL).
- *         Vorher fiel der Pfad in den SPA-Fallback und wurde zur Login-Seite
- *         umgeleitet. Jetzt wird der Router auch fuer diesen Public-Pfad
- *         aufgerufen — analog zu /api/-Pfaden, aber ohne Auth-Erfordernis,
- *         da der DS24-Kaeufer nach dem Kauf nicht zwingend eingeloggt ist.
  * v3.15 05.05.2026: + /unsubscribe Standalone-Endpoint (vor /api/-Router).
- *         Wird sowohl per GET (User-Klick im Mail-Footer) als auch per POST
- *         (RFC 8058 One-Click via List-Unsubscribe-Header von Gmail/Yahoo)
- *         aufgerufen. UnsubscribeController::show() entscheidet anhand der
- *         HTTP-Methode. Der Router darf das nicht uebernehmen, weil
- *         dispatch() unten nur fuer /api/ aufgerufen wird.
- * v3.14: FIX Legal-Pages Tenant-Routing — $legalMap (statische Plattform-HTMLs)
- *         greift jetzt NUR noch auf Plattform-Hosts (glulando.de, www, app,
- *         community). Auf Tenant-Subdomains wie meinecommunity.glulando.de
- *         faellt /legal/impressum durch ins SPA → /api/v1/legal/{type} laedt
- *         Tenant-eigene Texte aus legal_pages (Wizard /admin/legal).
+ * v3.14: FIX Legal-Pages Tenant-Routing.
  * v3.13: Lite Cleanup — /signup ist nur auf app.glulando.de gültig.
- * v3.12: /founders Pre-Launch-Waitlist-Page entfernt.
- * v3.11.1: Alter JSON-Maintenance-Block entfernt.
- * v3.11.0: + HTML-Wartungsmodus für Marketing-Domain.
- * v3.10.0: + LazyCron Hook (register_shutdown_function)
- * v3.9.0: + /features/{slug} Detail-Pages
- * v3.8.0: + Marketing-Pages auf glulando.de
- * v3.7.0: + /legal/impressum, /legal/datenschutz, /legal/agb Standalone-Pages
- * v3.6.1: Magnodesign DS24-Empfehlungslink eingetragen.
- * v3.6: + /magnodesign Sub-Affiliate Gate-Route.
- * v3.5: + /r/{digistore_id} Partner-Referral-Redirect.
- * v3.4: + /partner Affiliate-Preregistration Standalone-Page.
- * v3.3: /signup und /admin/signup auf app.glulando.de Standalone-View.
- * v3.2: + Standalone /verify-email Seite.
- * v3.1: FIX Redirects.
- * v3.0: Host-Routing + 301-Redirects.
  */
 
 // GLOBALER ERROR HANDLER
@@ -105,7 +81,7 @@ if (str_starts_with($requestPath, '/uploads/')) {
     $realFile = realpath($filePath);
     if ($realFile && str_starts_with($realFile, $realBase) && is_file($realFile)) {
         $ext = strtolower(pathinfo($realFile, PATHINFO_EXTENSION));
-        $mimes = ['jpg'=>'image/jpeg','jpeg'=>'image/jpeg','png'=>'image/png','gif'=>'image/gif','webp'=>'image/webp','mp3'=>'audio/mpeg','ogg'=>'audio/ogg','wav'=>'audio/wav','mp4'=>'video/mp4','pdf'=>'application/pdf'];
+        $mimes = ['jpg'=>'image/jpeg','jpeg'=>'image/jpeg','png'=>'image/png','gif'=>'image/gif','webp'=>'image/webp','mp3'=>'audio/mpeg','ogg'=>'audio/ogg','wav'=>'audio/wav','mp4'=>'video/mp4','mov'=>'video/quicktime','webm'=>'video/webm','m4v'=>'video/x-m4v','pdf'=>'application/pdf'];
         $mime = $mimes[$ext] ?? 'application/octet-stream';
         header('Content-Type: ' . $mime);
         header('Content-Length: ' . filesize($realFile));
@@ -118,9 +94,7 @@ if (str_starts_with($requestPath, '/uploads/')) {
 }
 
 // ══════════════════════════════════════════════════════════════════
-// v3.15 — UNSUBSCRIBE Standalone (vor jeglichem Subdomain-/Tenant-Routing).
-// Funktioniert auf allen Hosts. GET = User-Klick → HTML-Bestaetigung.
-// POST = RFC 8058 One-Click via List-Unsubscribe-Header (Gmail/Yahoo).
+// UNSUBSCRIBE Standalone
 // ══════════════════════════════════════════════════════════════════
 if ($requestPath === '/unsubscribe') {
     (new \Glulando\Controllers\UnsubscribeController())->show([]);
@@ -142,12 +116,7 @@ $path = $requestPath;
 if (str_contains($host, ':')) { $host = explode(':', $host)[0]; }
 
 // ══════════════════════════════════════════════════════════════════
-// v3.17 — REFERRAL CLICK (host-agnostisch, vor allen Host-Weichen).
-// /ref/{code} -> AffiliateController::trackClick() loggt Klick + redirected
-// zur Tenant-Registrierung ({subdomain}.glulando.de/register?ref=...).
-// Wuerde sonst in den SPA-Fallback fallen und faelschlich zur /login leiten.
-// Bewusst VOR der Plattform-Host-Logik & Tenant-Resolution platziert, damit
-// der Klick auf JEDER Subdomain wirkt (community, meinecommunity, etc.).
+// REFERRAL CLICK (host-agnostisch)
 // ══════════════════════════════════════════════════════════════════
 if (preg_match('#^/ref/([a-zA-Z0-9_\-]{3,100})$#', $path, $refMatch)) {
     try {
@@ -215,6 +184,15 @@ if (($host === 'glulando.de' || $host === 'www.glulando.de') && $path === '/magn
     $magnodesignDs24Link = 'https://www.digistore24.com/signup/685858,ERWYJyW2dM/Magnodesign';
     $magnodesignPartnerName = 'Magnodesign';
     require __DIR__ . '/views/affiliate-partner.php'; exit;
+}
+
+// ══════════════════════════════════════════════════════════════════
+// v3.18 — TESTIMONIALS Public Page (nur Marketing-Domain glulando.de)
+// Standalone-View, lädt Marketing-Layout + 5 Script-Vorlagen + Upload-Form.
+// POST geht via fetch an /api/v1/testimonials/submit (routes-testimonials.php).
+// ══════════════════════════════════════════════════════════════════
+if (($host === 'glulando.de' || $host === 'www.glulando.de') && $path === '/testimonials') {
+    require __DIR__ . '/views/testimonials.php'; exit;
 }
 
 // PARTNER REFERRAL
@@ -316,12 +294,7 @@ $registerRoutes($router);
 
 $method = $_SERVER['REQUEST_METHOD'];
 
-// ══════════════════════════════════════════════════════════════════
-// v3.16 — Public Danke-Seite nach DS24-Space-Kauf.
-// DS24 leitet den Käufer auf https://{subdomain}.glulando.de/danke/space/{slug}.
-// Der Käufer ist nicht zwingend eingeloggt → Pfad muss public dispatchen,
-// nicht in den SPA-Fallback fallen (welcher zur Login-Seite umleitet).
-// ══════════════════════════════════════════════════════════════════
+// Public Danke-Seite nach DS24-Space-Kauf
 if (preg_match('#^/danke/space/[a-z0-9][a-z0-9\-_]*$#i', $requestPath)) {
     $router->dispatch($method, $uri); exit;
 }
