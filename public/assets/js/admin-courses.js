@@ -1,0 +1,309 @@
+/**
+ * glulando — Admin Courses v1.0
+ *
+ * Verwaltung von Videokursen + Bundles fuer Admins.
+ * Gating: video_courses Add-On (DS24-Produkt 75457, 777€).
+ * Ohne Kauf → Upgrade-CTA. Mit Kauf → Vollzugriff.
+ *
+ * Route: /admin/courses
+ * Detail-Editor: /admin/courses/{id}/edit  → admin-course-editor.js
+ * Mobile-optimiert
+ */
+
+Router.add('/admin/courses', async function PageAdminCourses(_, el) {
+    Layout.setTitle('Videokurse');
+
+    el.innerHTML = '<div class="skeleton" style="height:400px"></div>';
+
+    // 1. Feature-Status prüfen
+    const status = await API.get('/admin/courses/feature-status');
+    const hasFeature = status?.has_feature === true;
+
+    if (!hasFeature) {
+        return renderUpgrade(el, status);
+    }
+
+    const render = async () => {
+        el.innerHTML = '<div class="skeleton" style="height:400px"></div>';
+        const res = await API.get('/admin/courses');
+        const courses = res?.courses || [];
+        const bundles = res?.bundles || [];
+
+        el.innerHTML = `
+        <div style="max-width:980px;margin:0 auto;padding:0 16px;">
+            <div class="flex justify-between items-center mb-3" style="flex-wrap:wrap;gap:8px;">
+                <div>
+                    <h1 class="page-title" style="margin:0">🎓 Videokurse</h1>
+                    <p class="text-sm text-muted" style="margin:4px 0 0">Verkaufe eigene Kurse direkt aus der Community</p>
+                </div>
+                <button class="btn btn-primary" id="c-add" style="padding:10px 16px">＋ Neuer Kurs</button>
+            </div>
+
+            <div id="c-list" style="margin-bottom:32px">
+                ${courses.length === 0 ? renderEmpty('kurs') : `
+                    <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px">
+                        ${courses.map(renderCourseCard).join('')}
+                    </div>
+                `}
+            </div>
+
+            <div class="flex justify-between items-center mb-3" style="flex-wrap:wrap;gap:8px;margin-top:24px">
+                <h2 style="margin:0;font-size:18px">📦 Bundles</h2>
+                <button class="btn btn-ghost" id="b-add" ${courses.length === 0 ? 'disabled title="Erst Kurse anlegen"' : ''}>＋ Neues Bundle</button>
+            </div>
+
+            <div id="b-list">
+                ${bundles.length === 0 ? renderEmpty('bundle') : `
+                    <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px">
+                        ${bundles.map(b => renderBundleCard(b, courses)).join('')}
+                    </div>
+                `}
+            </div>
+        </div>`;
+
+        document.getElementById('c-add').onclick = () => openCourseModal();
+        const bAdd = document.getElementById('b-add');
+        if (bAdd && !bAdd.disabled) bAdd.onclick = () => openBundleModal(null, courses);
+
+        el.querySelectorAll('.c-edit').forEach(b => b.onclick = e => {
+            const id = parseInt(e.currentTarget.dataset.id);
+            Router.go(`/admin/courses/${id}/edit`);
+        });
+        el.querySelectorAll('.c-meta').forEach(b => b.onclick = e => {
+            const id = parseInt(e.currentTarget.dataset.id);
+            const course = courses.find(c => c.id === id);
+            if (course) openCourseModal(course);
+        });
+        el.querySelectorAll('.c-del').forEach(b => b.onclick = async e => {
+            if (!confirm('Wirklich löschen? Alle Module und Lektionen werden mit gelöscht.')) return;
+            const id = parseInt(e.currentTarget.dataset.id);
+            await API.delete(`/admin/courses/${id}`);
+            Toast.success('Gelöscht');
+            render();
+        });
+        el.querySelectorAll('.b-edit').forEach(b => b.onclick = e => {
+            const id = parseInt(e.currentTarget.dataset.id);
+            const bundle = bundles.find(x => x.id === id);
+            if (bundle) openBundleModal(bundle, courses);
+        });
+        el.querySelectorAll('.b-del').forEach(b => b.onclick = async e => {
+            if (!confirm('Bundle wirklich löschen? Die enthaltenen Kurse bleiben erhalten.')) return;
+            const id = parseInt(e.currentTarget.dataset.id);
+            await API.delete(`/admin/courses/bundles/${id}`);
+            Toast.success('Gelöscht');
+            render();
+        });
+    };
+
+    function renderEmpty(type) {
+        const isCourse = type === 'kurs';
+        return `<div class="card"><div class="card-body" style="text-align:center;padding:32px 16px">
+            <div style="font-size:42px;margin-bottom:8px">${isCourse ? '🎓' : '📦'}</div>
+            <h3 style="margin:0 0 6px">Noch ${isCourse ? 'kein Kurs' : 'kein Bundle'} angelegt</h3>
+            <p class="text-sm text-muted" style="margin:0">${isCourse ? 'Lege deinen ersten Kurs an' : 'Erstelle ein Bundle aus mehreren Kursen'}.</p>
+        </div></div>`;
+    }
+
+    function renderCourseCard(c) {
+        const statusBadge = c.status === 'published'
+            ? '<span style="background:var(--success);color:#fff;padding:2px 8px;border-radius:10px;font-size:11px">● Live</span>'
+            : '<span style="background:var(--bg-secondary);padding:2px 8px;border-radius:10px;font-size:11px">Entwurf</span>';
+        const thumb = c.thumbnail_url
+            ? `<img src="${H.esc(c.thumbnail_url)}" alt="" style="width:100%;height:120px;object-fit:cover;border-radius:8px 8px 0 0">`
+            : `<div style="width:100%;height:120px;background:linear-gradient(135deg,var(--primary),#8b5cf6);border-radius:8px 8px 0 0;display:flex;align-items:center;justify-content:center;font-size:32px">🎓</div>`;
+        return `<div class="card" style="overflow:hidden">
+            ${thumb}
+            <div class="card-body" style="padding:12px 14px">
+                <div style="display:flex;justify-content:space-between;gap:8px;margin-bottom:6px;flex-wrap:wrap">
+                    <strong style="font-size:14px;line-height:1.3">${H.esc(c.title || 'Ohne Titel')}</strong>
+                    ${statusBadge}
+                </div>
+                <div style="font-size:13px;margin-bottom:8px;color:var(--text-muted)">
+                    ${c.price > 0 ? `<strong style="color:var(--text)">${formatPrice(c.price)}</strong> · ` : ''}
+                    ${c.module_count || 0} Module · ${c.enrollment_count || 0} Käufe
+                </div>
+                <div style="display:flex;gap:4px;flex-wrap:wrap">
+                    <button class="btn btn-primary c-edit" data-id="${c.id}" style="flex:1;min-width:90px;padding:6px 8px;font-size:12px">Editor</button>
+                    <button class="btn btn-ghost c-meta" data-id="${c.id}" style="padding:6px 8px;font-size:12px" title="Grunddaten">⚙️</button>
+                    <button class="btn btn-ghost c-del" data-id="${c.id}" style="padding:6px 8px;font-size:12px" title="Löschen">🗑️</button>
+                </div>
+            </div>
+        </div>`;
+    }
+
+    function renderBundleCard(b, allCourses) {
+        const courseList = JSON.parse(b.courses || '[]') || [];
+        const titles = courseList.map(id => allCourses.find(c => c.id === id)?.title || '?').slice(0, 3);
+        return `<div class="card">
+            <div class="card-body" style="padding:14px">
+                <div style="display:flex;justify-content:space-between;gap:8px;margin-bottom:6px;flex-wrap:wrap">
+                    <strong style="font-size:14px">📦 ${H.esc(b.name)}</strong>
+                    <span style="font-weight:600">${formatPrice(b.bundle_price)}</span>
+                </div>
+                <div style="font-size:12px;color:var(--text-muted);margin-bottom:10px">
+                    ${courseList.length} Kurse${titles.length ? ': ' + titles.map(H.esc).join(', ') + (courseList.length > 3 ? '…' : '') : ''}
+                </div>
+                <div style="display:flex;gap:4px">
+                    <button class="btn btn-ghost b-edit" data-id="${b.id}" style="flex:1;padding:6px 8px;font-size:12px">✏️ Bearbeiten</button>
+                    <button class="btn btn-ghost b-del" data-id="${b.id}" style="padding:6px 8px;font-size:12px">🗑️</button>
+                </div>
+            </div>
+        </div>`;
+    }
+
+    function openCourseModal(item = null) {
+        const isEdit = !!item;
+        const bullets = item?.sales_bullets ? (typeof item.sales_bullets === 'string' ? JSON.parse(item.sales_bullets) : item.sales_bullets) : [];
+        const m = makeModal(`
+            <h3 style="margin:0 0 12px">${isEdit ? '⚙️ Kurs-Grunddaten' : '＋ Neuer Kurs'}</h3>
+            <div class="form-group"><label class="form-label">Titel *</label>
+                <input class="form-input" id="cm-title" value="${H.esc(item?.title || '')}" placeholder="z.B. Online-Business für Einsteiger" maxlength="255"></div>
+            <div class="form-group"><label class="form-label">Verkaufs-Headline</label>
+                <input class="form-input" id="cm-headline" value="${H.esc(item?.sales_headline || '')}" placeholder="z.B. In 30 Tagen zum ersten Kunden" maxlength="255"></div>
+            <div class="form-group"><label class="form-label">Beschreibung / Verkaufstext</label>
+                <textarea class="form-textarea" id="cm-desc" rows="4" placeholder="Erklär was der Kurs bringt...">${H.esc(item?.description || '')}</textarea></div>
+            <div class="form-group"><label class="form-label">Was lernt der Kunde? (1 pro Zeile)</label>
+                <textarea class="form-textarea" id="cm-bullets" rows="4" placeholder="Punkt 1\nPunkt 2\nPunkt 3">${H.esc(bullets.join('\n'))}</textarea></div>
+            <div class="form-group"><label class="form-label">Thumbnail-URL</label>
+                <input class="form-input" id="cm-thumb" value="${H.esc(item?.thumbnail_url || '')}" placeholder="https://..." maxlength="500"></div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+                <div class="form-group"><label class="form-label">Preis (€)</label>
+                    <input class="form-input" type="number" step="0.01" min="0" id="cm-price" value="${item?.price || ''}" placeholder="99.00"></div>
+                <div class="form-group"><label class="form-label">DS24 Produkt-ID</label>
+                    <input class="form-input" id="cm-ds24" value="${H.esc(item?.digistore_product_id || '')}" placeholder="z.B. 12345"></div>
+            </div>
+            <div class="form-group"><label class="form-label">DS24 Thank-You-URL <span class="text-xs text-muted">(in DS24 hinterlegen)</span></label>
+                <input class="form-input" id="cm-thank" value="${H.esc(item?.ds24_thankyou_url || '')}" placeholder="https://..." maxlength="500"></div>
+            ${isEdit ? `<div class="form-group"><label class="form-label">Status</label>
+                <select class="form-input" id="cm-status">
+                    <option value="draft" ${item.status === 'draft' ? 'selected' : ''}>Entwurf</option>
+                    <option value="published" ${item.status === 'published' ? 'selected' : ''}>Veröffentlicht</option>
+                </select></div>` : ''}
+            <div style="display:flex;gap:8px;margin-top:16px;flex-wrap:wrap">
+                <button class="btn btn-primary" id="cm-save" style="flex:1;min-width:140px">💾 Speichern</button>
+                <button class="btn btn-ghost" id="cm-cancel" style="flex:1;min-width:100px">Abbrechen</button>
+            </div>
+        `);
+
+        document.getElementById('cm-cancel').onclick = () => m.remove();
+        document.getElementById('cm-save').onclick = async () => {
+            const bulletsArr = document.getElementById('cm-bullets').value.split('\n').map(s => s.trim()).filter(Boolean);
+            const payload = {
+                title: document.getElementById('cm-title').value.trim(),
+                sales_headline: document.getElementById('cm-headline').value.trim(),
+                description: document.getElementById('cm-desc').value.trim(),
+                sales_bullets: bulletsArr,
+                thumbnail_url: document.getElementById('cm-thumb').value.trim(),
+                price: parseFloat(document.getElementById('cm-price').value) || 0,
+                digistore_product_id: document.getElementById('cm-ds24').value.trim(),
+                ds24_thankyou_url: document.getElementById('cm-thank').value.trim(),
+            };
+            if (isEdit) payload.status = document.getElementById('cm-status').value;
+            if (!payload.title) { Toast.error('Titel erforderlich'); return; }
+            const btn = document.getElementById('cm-save');
+            btn.disabled = true; btn.textContent = '⏳ Speichern...';
+            const res = isEdit
+                ? await API.patch(`/admin/courses/${item.id}`, payload)
+                : await API.post('/admin/courses', payload);
+            if (res) {
+                Toast.success(isEdit ? 'Aktualisiert' : 'Angelegt');
+                m.remove();
+                if (!isEdit && res.data?.id) Router.go(`/admin/courses/${res.data.id}/edit`);
+                else render();
+            } else { btn.disabled = false; btn.textContent = '💾 Speichern'; }
+        };
+    }
+
+    function openBundleModal(item, allCourses) {
+        const isEdit = !!item;
+        const selected = isEdit ? (JSON.parse(item.courses || '[]') || []) : [];
+        const m = makeModal(`
+            <h3 style="margin:0 0 12px">${isEdit ? '✏️ Bundle bearbeiten' : '＋ Neues Bundle'}</h3>
+            <div class="form-group"><label class="form-label">Name *</label>
+                <input class="form-input" id="bm-name" value="${H.esc(item?.title || item?.name || '')}" placeholder="z.B. Komplett-Paket" maxlength="200"></div>
+            <div class="form-group"><label class="form-label">Beschreibung</label>
+                <textarea class="form-textarea" id="bm-desc" rows="3">${H.esc(item?.description || '')}</textarea></div>
+            <div class="form-group"><label class="form-label">Enthaltene Kurse *</label>
+                <div id="bm-courses" style="max-height:200px;overflow-y:auto;border:1px solid var(--border);border-radius:8px;padding:8px">
+                    ${allCourses.map(c => `<label style="display:flex;align-items:center;gap:8px;padding:6px;cursor:pointer">
+                        <input type="checkbox" class="bm-course" value="${c.id}" ${selected.includes(c.id) ? 'checked' : ''}>
+                        <span>${H.esc(c.title)} ${c.price > 0 ? `<span class="text-xs text-muted">(${formatPrice(c.price)})</span>` : ''}</span>
+                    </label>`).join('')}
+                </div>
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+                <div class="form-group"><label class="form-label">Bundle-Preis (€) *</label>
+                    <input class="form-input" type="number" step="0.01" min="0" id="bm-price" value="${item?.price || item?.bundle_price || ''}" placeholder="199.00"></div>
+                <div class="form-group"><label class="form-label">DS24 Produkt-ID</label>
+                    <input class="form-input" id="bm-ds24" value="${H.esc(item?.digistore_product_id || '')}" placeholder="12345"></div>
+            </div>
+            <div class="form-group"><label class="form-label">DS24 Thank-You-URL</label>
+                <input class="form-input" id="bm-thank" value="${H.esc(item?.ds24_thankyou_url || '')}" placeholder="https://..."></div>
+            <div style="display:flex;gap:8px;margin-top:16px;flex-wrap:wrap">
+                <button class="btn btn-primary" id="bm-save" style="flex:1;min-width:140px">💾 Speichern</button>
+                <button class="btn btn-ghost" id="bm-cancel" style="flex:1;min-width:100px">Abbrechen</button>
+            </div>
+        `);
+        document.getElementById('bm-cancel').onclick = () => m.remove();
+        document.getElementById('bm-save').onclick = async () => {
+            const courseIds = Array.from(m.querySelectorAll('.bm-course:checked')).map(i => parseInt(i.value));
+            const payload = {
+                name: document.getElementById('bm-name').value.trim(),
+                description: document.getElementById('bm-desc').value.trim(),
+                courses: courseIds,
+                bundle_price: parseFloat(document.getElementById('bm-price').value) || 0,
+                digistore_product_id: document.getElementById('bm-ds24').value.trim(),
+                ds24_thankyou_url: document.getElementById('bm-thank').value.trim(),
+            };
+            if (!payload.name) { Toast.error('Name erforderlich'); return; }
+            if (courseIds.length === 0) { Toast.error('Mindestens 1 Kurs auswählen'); return; }
+            const btn = document.getElementById('bm-save');
+            btn.disabled = true; btn.textContent = '⏳ Speichern...';
+            const res = isEdit
+                ? await API.patch(`/admin/courses/bundles/${item.id}`, payload)
+                : await API.post('/admin/courses/bundles', payload);
+            if (res) { Toast.success(isEdit ? 'Aktualisiert' : 'Angelegt'); m.remove(); render(); }
+            else { btn.disabled = false; btn.textContent = '💾 Speichern'; }
+        };
+    }
+
+    function makeModal(html) {
+        const m = document.createElement('div');
+        m.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:9999;display:flex;align-items:flex-start;justify-content:center;padding:16px;overflow-y:auto';
+        m.innerHTML = `<div style="background:var(--bg);border-radius:12px;max-width:560px;width:100%;margin:20px 0;padding:20px">${html}</div>`;
+        document.body.appendChild(m);
+        m.onclick = e => { if (e.target === m) m.remove(); };
+        return m;
+    }
+
+    function formatPrice(eur) {
+        return (parseFloat(eur) || 0).toLocaleString('de-DE', { style: 'currency', currency: 'EUR' });
+    }
+
+    function renderUpgrade(el, status) {
+        const price = status?.price_eur ? formatPrice(status.price_eur) : '777,00 €';
+        const url = status?.checkout_url || '#';
+        el.innerHTML = `
+        <div style="max-width:640px;margin:0 auto;padding:20px 16px">
+            <div class="card"><div class="card-body" style="text-align:center;padding:32px 20px">
+                <div style="font-size:48px;margin-bottom:12px">🔒</div>
+                <h1 style="margin:0 0 8px">Videokurs-Modul nicht aktiviert</h1>
+                <p style="margin:0 0 20px;color:var(--text-muted)">Erstelle eigene Videokurse und verkaufe sie direkt aus deiner Community.</p>
+                <div style="text-align:left;max-width:380px;margin:0 auto 24px;font-size:14px;line-height:1.8">
+                    <div>✓ Unbegrenzte Kurse + Module + Lektionen</div>
+                    <div>✓ Bundle-Verkauf</div>
+                    <div>✓ Drip-Content (zeitgesteuerte Freischaltung)</div>
+                    <div>✓ Zertifikate</div>
+                    <div>✓ Automatischer Zugang nach DS24-Kauf</div>
+                    <div>✓ Mailjet-Email an Käufer</div>
+                </div>
+                <a href="${H.esc(url)}" target="_blank" rel="noopener" class="btn btn-primary" style="padding:14px 28px;font-size:15px;display:inline-block;text-decoration:none">
+                    Jetzt für ${price} freischalten →
+                </a>
+                <p class="text-xs text-muted" style="margin:12px 0 0">Sicheres Bezahlen über Digistore24</p>
+            </div></div>
+        </div>`;
+    }
+
+    render();
+}, { auth: true, admin: true });
