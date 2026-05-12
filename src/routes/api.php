@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Route Loader v10.11 (Lite)
+ * glulando.de — Route Loader v10.12 (Lite)
+ * v10.12: + routes-feature-thanks.php (DS24-Dankesseite pro Platform-Feature)
  * v10.11: + routes-testimonials.php (Public /testimonials Page + SuperAdmin CRUD)
  * v10.10: + routes-certificate-public.php (Public /zertifikat/{number} Print-View)
  * v10.9: + routes-course-thanks.php
@@ -27,6 +28,7 @@ return function (\Glulando\Core\Router $router) {
     (require $dir . '/routes-testimonials.php')($router);
     (require $dir . '/routes-space-thanks.php')($router);
     (require $dir . '/routes-course-thanks.php')($router);
+    (require $dir . '/routes-feature-thanks.php')($router);
     (require $dir . '/routes-certificate-public.php')($router);
 
     // === STATISCHE POST-ROUTEN ===
