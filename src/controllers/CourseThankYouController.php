@@ -1,12 +1,14 @@
 <?php
 /**
- * glulando.de — Course Thank You Controller v1.0
+ * glulando.de — Course Thank You Controller v1.1
  *
  * Oeffentliche Dankesseite nach DS24-Kauf eines Kurses/Bundles.
  *  - URL: /kurs/danke/{slug}?token={token}
  *  - Token validiert gegen course_access_tokens (7 Tage gueltig, einmalig).
  *  - Generiert JWT fuer Auto-Login + leitet auf Player weiter.
  *  - Rendert HTML-Seite mit Pflicht-Hinweis "Abbuchung durch Digistore24 GmbH".
+ *
+ * v1.1 (Mai 2026): Thumbnail des Kurses wird oben angezeigt (wenn vorhanden).
  *
  * Nicht via JSON-API — gibt direkt HTML zurueck.
  */
@@ -49,7 +51,6 @@ class CourseThankYouController
                     [(int)$tokenRow->user_id]
                 );
                 if ($user) {
-                    // Token als verwendet markieren (idempotent, mehrfache Klicks ok solange < expires)
                     $this->db->execute(
                         "UPDATE course_access_tokens SET used_at = NOW() WHERE token = ? AND used_at IS NULL",
                         [$token]
@@ -74,14 +75,13 @@ class CourseThankYouController
             [$slug]
         );
         if ($course) {
-            $subdomain = $this->getSubdomain((int)$course->webapp_id);
             return [
                 'kind'      => 'course',
                 'id'        => (int)$course->id,
                 'title'     => (string)$course->title,
                 'slug'      => (string)$course->slug,
                 'thumbnail' => (string)($course->thumbnail_url ?? ''),
-                'subdomain' => $subdomain,
+                'subdomain' => $this->getSubdomain((int)$course->webapp_id),
             ];
         }
 
@@ -92,14 +92,13 @@ class CourseThankYouController
             [$slug]
         );
         if ($bundle) {
-            $subdomain = $this->getSubdomain((int)$bundle->webapp_id);
             return [
                 'kind'      => 'bundle',
                 'id'        => (int)$bundle->id,
                 'title'     => (string)$bundle->title,
                 'slug'      => (string)$bundle->slug,
                 'thumbnail' => '',
-                'subdomain' => $subdomain,
+                'subdomain' => $this->getSubdomain((int)$bundle->webapp_id),
             ];
         }
 
@@ -122,7 +121,6 @@ class CourseThankYouController
                 'email' => (string)$user->email,
                 'role'  => 'member',
             ];
-            // Hilfsweise generieren - Auth-API kann variieren, daher try/catch
             if (method_exists($auth, 'generateAccessToken')) {
                 return $auth->generateAccessToken($payload);
             }
@@ -155,6 +153,13 @@ class CourseThankYouController
         $ctaLabel = $autoLogin ? 'Jetzt zum Kurs &rarr;' : 'Zum Login &rarr;';
         $ctaUrl = $autoLogin ? $playerUrl : ('https://' . htmlspecialchars($entity['subdomain']) . '.glulando.de/login');
 
+        // Thumbnail-Block (nur wenn vorhanden)
+        $thumbBlock = '';
+        if (!empty($entity['thumbnail'])) {
+            $thumb = htmlspecialchars($entity['thumbnail']);
+            $thumbBlock = "<div class='thumb-wrap'><img src='{$thumb}' alt='' loading='lazy'></div>";
+        }
+
         $expiredHint = ($user === null && !empty($_GET['token']))
             ? '<p style="margin:12px 0 0;font-size:13px;color:#dc2626;">Der Zugangs-Link ist abgelaufen oder ungueltig. Bitte melde dich mit deiner Email und dem Passwort aus der Bestaetigungsmail an.</p>'
             : '';
@@ -173,28 +178,29 @@ class CourseThankYouController
 *{box-sizing:border-box}
 body{margin:0;padding:0;background:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#1e293b;-webkit-font-smoothing:antialiased}
 .wrap{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:16px}
-.card{background:#fff;border-radius:14px;max-width:520px;width:100%;padding:32px 24px;box-shadow:0 10px 40px rgba(0,0,0,.08);text-align:center}
-.icon{font-size:56px;margin-bottom:8px}
+.card{background:#fff;border-radius:14px;max-width:520px;width:100%;padding:28px 24px;box-shadow:0 10px 40px rgba(0,0,0,.08);text-align:center}
+.thumb-wrap{margin:-8px 0 18px;border-radius:10px;overflow:hidden;background:#f1f5f9;aspect-ratio:16/9;display:flex;align-items:center;justify-content:center}
+.thumb-wrap img{width:100%;height:100%;object-fit:cover;display:block}
+.icon{font-size:48px;margin-bottom:6px}
 h1{margin:0 0 6px;font-size:22px;color:#0f172a}
-.subtitle{margin:0 0 24px;font-size:15px;color:#475569;line-height:1.5}
+.subtitle{margin:0 0 20px;font-size:15px;color:#475569;line-height:1.5}
 .title-box{background:#f0fdf4;border:1px solid #86efac;border-radius:10px;padding:14px 18px;margin:0 0 20px}
 .title-box small{display:block;font-size:11px;color:#16a34a;font-weight:700;text-transform:uppercase;letter-spacing:.5px;margin-bottom:4px}
 .title-box strong{font-size:17px;color:#0f172a}
 .info-row{padding:12px 16px;border:1px solid #e2e8f0;border-radius:8px;margin:0 0 14px;font-size:14px;line-height:1.5;text-align:left;color:#475569}
 .info-row .label{font-size:11px;color:#94a3b8;text-transform:uppercase;font-weight:600;letter-spacing:.3px;display:block;margin-bottom:3px}
-.ds24-hint{background:#fef9ec;border:1px solid #fcd34d;border-radius:8px;padding:12px 14px;margin:0 0 20px;font-size:13px;color:#78350f;display:flex;align-items:center;gap:8px;justify-content:center;flex-wrap:wrap}
-.copy-btn{background:#fff;border:1px solid #f59e0b;color:#92400e;padding:4px 10px;border-radius:6px;cursor:pointer;font-size:12px;font-weight:600}
-.copy-btn:hover{background:#fff7ed}
+.ds24-hint{background:#fef9ec;border:1px solid #fcd34d;border-radius:8px;padding:12px 14px;margin:0 0 20px;font-size:13px;color:#78350f;text-align:center}
 .cta{display:inline-block;background:#4f46e5;color:#fff;text-decoration:none;font-weight:600;font-size:16px;padding:14px 32px;border-radius:10px;margin:8px 0;width:100%;max-width:320px}
 .cta:hover{background:#4338ca}
 .support{margin-top:20px;font-size:12px;color:#94a3b8}
 .support a{color:#64748b;text-decoration:underline}
-@media (max-width:480px){.card{padding:24px 18px} h1{font-size:20px}}
+@media (max-width:480px){.card{padding:20px 16px} h1{font-size:20px} .thumb-wrap{margin:-4px 0 14px}}
 </style>
 </head>
 <body>
 <div class='wrap'>
   <div class='card'>
+    {$thumbBlock}
     <div class='icon'>&#9989;</div>
     <h1>Kauf erfolgreich!</h1>
     <p class='subtitle'>Willkommen zu deinem Kurs.</p>
@@ -210,8 +216,7 @@ h1{margin:0 0 6px;font-size:22px;color:#0f172a}
     </div>
 
     <div class='ds24-hint'>
-      <span>&#128179; Abbuchung erfolgt durch <strong>Digistore24 GmbH</strong></span>
-      <button class='copy-btn' onclick=\"navigator.clipboard.writeText('Abbuchung erfolgt durch Digistore24 GmbH').then(function(){this.textContent='&#10003; Kopiert';}.bind(this));return false;\">&#128203; Kopieren</button>
+      &#128179; Abbuchung erfolgt durch <strong>Digistore24 GmbH</strong>
     </div>
 
     <a class='cta' href='{$ctaUrl}'>{$ctaLabel}</a>
