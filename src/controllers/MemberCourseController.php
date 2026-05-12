@@ -1,12 +1,9 @@
 <?php
 /**
- * glulando.de — Member Course Controller v1.1
- * v1.1: BUGFIX course_progress.lesson_id existiert nicht — Spalte heisst video_id (varchar).
- *       + completed=1 Flag setzen damit Gamification-Counts greifen
- *       + course_id im INSERT (unique key user_id+course_id+video_id)
- *       + MemberActivityHooks::onVideoCompleted nach markComplete:
- *         vergibt Punkte (video_complete + bei Vollendung course_complete)
- *         + Badges (course_starter, course_pro)
+ * glulando.de — Member Course Controller v1.2
+ * v1.2: + fixed_unlock_date Support fuer drip_type='fixed_date'
+ *       (Module unlock zu festem Datum statt enrollmentbezogen)
+ * v1.1: BUGFIX video_id Schema + MemberActivityHooks::onVideoCompleted
  * v1.0: Initial
  */
 
@@ -120,13 +117,13 @@ class MemberCourseController
         );
         if (!$enrollment) { Response::error('Kein Zugriff. Bitte erst kaufen.', 403); return; }
 
+        // v1.2: fixed_unlock_date mitladen
         $modules = $this->db->query(
-            "SELECT id, title, description, sort_order, drip_type, drip_days
+            "SELECT id, title, description, sort_order, drip_type, drip_days, fixed_unlock_date
              FROM course_modules WHERE course_id = ? ORDER BY sort_order ASC, id ASC",
             [$course->id]
         );
 
-        // v1.1: video_id (varchar) statt lesson_id
         $lessons = $this->db->query(
             "SELECT v.id, v.module_id, v.title, v.description, v.video_url,
                     v.thumbnail_url, v.sort_order, v.is_free_preview, v.drip_days,
@@ -194,10 +191,6 @@ class MemberCourseController
         Response::success(['progress' => $rows]);
     }
 
-    /**
-     * v1.1: Schreibt mit korrektem Schema (video_id varchar, course_id, completed=1).
-     * Triggert MemberActivityHooks::onVideoCompleted → Punkte + Badges.
-     */
     public function markComplete(array $params): void
     {
         $uid = $this->uid();
@@ -217,7 +210,6 @@ class MemberCourseController
         $videoIdStr = (string)$id;
         $courseId = (int)$lesson->course_id;
 
-        // Pruefen ob schon completed (idempotent: keine Doppel-Punkte)
         $existing = $this->db->queryOne(
             "SELECT id, completed FROM course_progress
              WHERE user_id = ? AND course_id = ? AND video_id = ?",
@@ -244,7 +236,6 @@ class MemberCourseController
             );
         }
 
-        // Gamification + Badges nur beim ERSTEN Mal vergeben (keine Doppel-Punkte)
         if (!$wasAlreadyComplete) {
             try {
                 MemberActivityHooks::onVideoCompleted($uid, $wid, $courseId);
@@ -262,7 +253,6 @@ class MemberCourseController
         $uid = $this->uid();
         $id  = (int)($params['id'] ?? 0);
 
-        // courseId zur Sicherheit holen
         $lesson = $this->db->queryOne("SELECT course_id FROM course_videos WHERE id = ?", [$id]);
         if (!$lesson) { Response::success(null, 'Bereits offen'); return; }
 
@@ -290,15 +280,28 @@ class MemberCourseController
         return (int)round((int)($done->n ?? 0) / $totalN * 100);
     }
 
+    /**
+     * v1.2: fixed_date nutzt jetzt fixed_unlock_date-Spalte.
+     * Fallback bei NULL: enrollmentDatum (= sofort offen).
+     */
     private function moduleUnlockTimestamp(object $m, int $enrolledAt, int $prevModuleUnlockedAt): int
     {
         $days = (int)($m->drip_days ?? 0);
         switch ($m->drip_type ?? 'immediate') {
-            case 'days_after_enrollment': return $enrolledAt + $days * 86400;
-            case 'days_after_previous':   return $prevModuleUnlockedAt + $days * 86400;
-            case 'fixed_date':            return $enrolledAt; // TODO: separate Spalte fuer Datum
+            case 'days_after_enrollment':
+                return $enrolledAt + $days * 86400;
+            case 'days_after_previous':
+                return $prevModuleUnlockedAt + $days * 86400;
+            case 'fixed_date':
+                $fixed = $m->fixed_unlock_date ?? null;
+                if ($fixed) {
+                    $ts = strtotime((string)$fixed);
+                    if ($ts !== false) return $ts;
+                }
+                return $enrolledAt; // Fallback: sofort offen
             case 'immediate':
-            default:                      return $enrolledAt;
+            default:
+                return $enrolledAt;
         }
     }
 
