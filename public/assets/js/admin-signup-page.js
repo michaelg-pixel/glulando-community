@@ -1,10 +1,13 @@
-/* glulando — Admin-Signup Page (Standalone) v1.4 (LITE)
+/* glulando — Admin-Signup Page (Standalone) v1.5 (LITE)
+ * v1.5 12.05.2026: + accept_waiver-Checkbox im Consent-Gate Pflicht +
+ *                  withdrawal_waiver:true im Payload. Backend
+ *                  AuthController::signupAdmin() schreibt withdrawal_waiver_at +
+ *                  IP in tenants und loggt consent_type=withdrawal_waiver in
+ *                  consent_log. Erforderlich nach § 356 Abs. 5 BGB damit das
+ *                  14-tägige Widerrufsrecht beim sofortigen Provisioning
+ *                  wirksam erlischt.
  * v1.4 06.05.2026: + accept_ai_disclosure in Consent-Check + ai_consent im Payload.
- *                  Backend AuthController::signupAdmin() loggt damit ai_disclosure
- *                  + ai_profiling in consent_log (EU AI Act Art. 50 + UWG §5a
- *                  Schleichwerbe-Schutz, weil AI-Affiliate-Empfehlungen ausgespielt
- *                  werden). Vorher wurde Checkbox angezeigt aber nicht uebergeben.
- * v1.3 30.04.2026: + niche + ds24_affiliate_id im payload (Phase 2 Lite-Plan).
+ * v1.3 30.04.2026: + niche + ds24_affiliate_id im payload.
  * v1.2: Fix sdValid Race-Condition.
  * v1.1: Entferne unnoetige localStorage-Speicherung.
  * v1.0: Initial.
@@ -18,7 +21,8 @@
  *   ds24_affiliate_id, email, password -> 1:1
  *   accept_tos + accept_privacy + accept_dpa + accept_ai_disclosure -> tos_accepted: true
  *   accept_dpa            -> av_accepted: true
- *   accept_ai_disclosure  -> ai_consent: true   (v1.4)
+ *   accept_ai_disclosure  -> ai_consent: true
+ *   accept_waiver         -> withdrawal_waiver: true   (v1.5)
  *   accept_newsletter     -> marketing_optin (optional)
  */
 (function () {
@@ -153,12 +157,17 @@
     if (!sdValid)         { showError('Subdomain-Pr\u00fcfung l\u00e4uft noch. Bitte kurz warten.'); return; }
 
     var fd = new FormData(form);
-    // v1.4: AI-Disclosure-Checkbox nun auch im Consent-Gate
     var allConsents = !!fd.get('accept_tos')
                    && !!fd.get('accept_privacy')
                    && !!fd.get('accept_dpa')
                    && !!fd.get('accept_ai_disclosure');
     if (!allConsents) { showError('Bitte akzeptiere AGB, Datenschutz, KI-Hinweis und AVV.'); return; }
+
+    // v1.5: Widerrufsverzicht separat prüfen — eigene, deutliche Fehlermeldung.
+    if (!fd.get('accept_waiver')) {
+      showError('Bitte best\u00e4tige den Widerrufsverzicht. Ohne diese Zustimmung k\u00f6nnen wir deine Community nicht sofort einrichten.');
+      return;
+    }
 
     var payload = {
       first_name:        (fd.get('first_name')        || '').trim(),
@@ -172,7 +181,8 @@
       plan:              'starter',
       tos_accepted:      true,
       av_accepted:       true,
-      ai_consent:        true,             // v1.4: triggert Backend-Logging ai_disclosure + ai_profiling
+      ai_consent:        true,
+      withdrawal_waiver: true,        // v1.5: §356 Abs. 5 BGB — Widerrufsrecht erlischt
       marketing_optin:   !!fd.get('accept_newsletter')
     };
     var ref = getCookie('gl_ref');
