@@ -1,8 +1,8 @@
 /**
- * glulando — Admin Course Editor v1.0
- *
- * Detail-Editor fuer einen einzelnen Kurs: Module + Lektionen verwalten.
- * Drag & Drop fuer Reihenfolge (HTML5 nativ).
+ * glulando — Admin Course Editor v1.1
+ * v1.1: + fixed_date Datums-Picker (drip_type='fixed_date')
+ *       Toggle-Logik: Datum sichtbar bei fixed_date, Tage sonst.
+ * v1.0: Initial - Module + Lektionen verwalten
  *
  * Route: /admin/courses/{id}/edit
  * Mobile-optimiert
@@ -14,7 +14,6 @@ Router.add('/admin/courses/{id}/edit', async function PageAdminCourseEditor(para
 
     el.innerHTML = '<div class="skeleton" style="height:400px"></div>';
 
-    // Feature-Status zuerst
     const status = await API.get('/admin/courses/feature-status');
     if (!status?.has_feature) {
         Toast.error('Videokurs-Modul nicht aktiviert');
@@ -30,7 +29,6 @@ Router.add('/admin/courses/{id}/edit', async function PageAdminCourseEditor(para
             return;
         }
 
-        // Module + Lektionen direkt laden via separater Endpoint:
         const detail = await API.get(`/admin/courses/${courseId}/detail`).catch(() => null);
         const modules = detail?.modules || [];
 
@@ -50,7 +48,6 @@ Router.add('/admin/courses/{id}/edit', async function PageAdminCourseEditor(para
                 </div>
                 <button class="btn btn-primary" id="mod-add" style="padding:10px 16px">＋ Neues Modul</button>
             </div>
-
             <div id="mod-list">
                 ${modules.length === 0 ? `
                     <div class="card"><div class="card-body" style="text-align:center;padding:32px 16px">
@@ -97,12 +94,18 @@ Router.add('/admin/courses/{id}/edit', async function PageAdminCourseEditor(para
     };
 
     function renderModule(m) {
-        const dripLabel = {
-            'immediate': 'sofort',
-            'days_after_enrollment': `${m.drip_days || 0}T nach Kauf`,
-            'days_after_previous': `${m.drip_days || 0}T nach vorigem`,
-            'fixed_date': 'festes Datum'
-        }[m.drip_type] || 'sofort';
+        let dripLabel;
+        if (m.drip_type === 'fixed_date') {
+            dripLabel = m.fixed_unlock_date
+                ? 'ab ' + new Date(m.fixed_unlock_date).toLocaleDateString('de-DE', {day:'2-digit', month:'2-digit', year:'numeric'})
+                : 'festes Datum (nicht gesetzt)';
+        } else {
+            dripLabel = {
+                'immediate': 'sofort',
+                'days_after_enrollment': `${m.drip_days || 0}T nach Kauf`,
+                'days_after_previous': `${m.drip_days || 0}T nach vorigem`,
+            }[m.drip_type] || 'sofort';
+        }
 
         return `<div class="card mb-3"><div class="card-body" style="padding:14px 16px">
             <div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start;margin-bottom:10px;flex-wrap:wrap">
@@ -142,6 +145,12 @@ Router.add('/admin/courses/{id}/edit', async function PageAdminCourseEditor(para
 
     function openModuleModal(mod = null) {
         const isEdit = !!mod;
+        const dripType = mod?.drip_type || 'immediate';
+        // ISO-Format fuer datetime-local: YYYY-MM-DDTHH:mm
+        const fixedVal = mod?.fixed_unlock_date
+            ? mod.fixed_unlock_date.replace(' ', 'T').slice(0, 16)
+            : '';
+
         const m = makeModal(`
             <h3 style="margin:0 0 12px">${isEdit ? '✏️ Modul bearbeiten' : '＋ Neues Modul'}</h3>
             <div class="form-group"><label class="form-label">Titel *</label>
@@ -150,32 +159,44 @@ Router.add('/admin/courses/{id}/edit', async function PageAdminCourseEditor(para
                 <textarea class="form-textarea" id="mm-desc" rows="2">${H.esc(mod?.description || '')}</textarea></div>
             <div class="form-group"><label class="form-label">Freischaltung</label>
                 <select class="form-input" id="mm-drip">
-                    <option value="immediate" ${(mod?.drip_type || 'immediate') === 'immediate' ? 'selected' : ''}>Sofort verfügbar</option>
-                    <option value="days_after_enrollment" ${mod?.drip_type === 'days_after_enrollment' ? 'selected' : ''}>X Tage nach Kauf</option>
-                    <option value="days_after_previous" ${mod?.drip_type === 'days_after_previous' ? 'selected' : ''}>X Tage nach vorigem Modul</option>
-                    <option value="fixed_date" ${mod?.drip_type === 'fixed_date' ? 'selected' : ''}>Festes Datum</option>
+                    <option value="immediate" ${dripType === 'immediate' ? 'selected' : ''}>Sofort verfügbar</option>
+                    <option value="days_after_enrollment" ${dripType === 'days_after_enrollment' ? 'selected' : ''}>X Tage nach Kauf</option>
+                    <option value="days_after_previous" ${dripType === 'days_after_previous' ? 'selected' : ''}>X Tage nach vorigem Modul</option>
+                    <option value="fixed_date" ${dripType === 'fixed_date' ? 'selected' : ''}>📅 Festes Datum</option>
                 </select></div>
-            <div class="form-group" id="mm-days-grp" style="display:${(mod?.drip_type || 'immediate') !== 'immediate' ? 'block' : 'none'}">
+            <div class="form-group" id="mm-days-grp" style="display:${(dripType === 'days_after_enrollment' || dripType === 'days_after_previous') ? 'block' : 'none'}">
                 <label class="form-label">Tage</label>
                 <input class="form-input" type="number" min="0" id="mm-days" value="${mod?.drip_days || 0}">
+            </div>
+            <div class="form-group" id="mm-date-grp" style="display:${dripType === 'fixed_date' ? 'block' : 'none'}">
+                <label class="form-label">Freischaltungs-Datum + Uhrzeit</label>
+                <input class="form-input" type="datetime-local" id="mm-fixed-date" value="${fixedVal}">
+                <p class="text-xs text-muted" style="margin:4px 0 0">Das Modul wird für alle Mitglieder zu diesem Zeitpunkt freigeschaltet.</p>
             </div>
             <div style="display:flex;gap:8px;margin-top:16px;flex-wrap:wrap">
                 <button class="btn btn-primary" id="mm-save" style="flex:1;min-width:140px">💾 Speichern</button>
                 <button class="btn btn-ghost" id="mm-cancel" style="flex:1;min-width:100px">Abbrechen</button>
             </div>
         `);
+
         document.getElementById('mm-drip').onchange = e => {
-            document.getElementById('mm-days-grp').style.display = e.target.value !== 'immediate' ? 'block' : 'none';
+            const v = e.target.value;
+            document.getElementById('mm-days-grp').style.display = (v === 'days_after_enrollment' || v === 'days_after_previous') ? 'block' : 'none';
+            document.getElementById('mm-date-grp').style.display = v === 'fixed_date' ? 'block' : 'none';
         };
         document.getElementById('mm-cancel').onclick = () => m.remove();
         document.getElementById('mm-save').onclick = async () => {
+            const drip = document.getElementById('mm-drip').value;
+            const fixedDateVal = document.getElementById('mm-fixed-date').value;
             const payload = {
                 title: document.getElementById('mm-title').value.trim(),
                 description: document.getElementById('mm-desc').value.trim(),
-                drip_type: document.getElementById('mm-drip').value,
+                drip_type: drip,
                 drip_days: parseInt(document.getElementById('mm-days').value) || 0,
+                fixed_unlock_date: drip === 'fixed_date' ? (fixedDateVal || null) : null,
             };
             if (!payload.title) { Toast.error('Titel erforderlich'); return; }
+            if (drip === 'fixed_date' && !fixedDateVal) { Toast.error('Bitte Datum + Uhrzeit wählen'); return; }
             const btn = document.getElementById('mm-save');
             btn.disabled = true; btn.textContent = '⏳ Speichern...';
             const res = isEdit
