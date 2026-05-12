@@ -1,5 +1,6 @@
 /**
- * glulando — Admin Affiliate-Products Page v1.6 (LITE Phase 3.5)
+ * glulando — Admin Affiliate-Products Page v1.7 (LITE Phase 3.5)
+ * v1.7: Thumbnail 180px + Badges als Overlay auf Bild.
  * v1.6: + Featured-Push-Block im Edit-Modal (Quick-Buttons 1W/2W/Aus + custom date).
  *       + Featured-Badge auf Karte wenn aktiv ("⭐ Gepusht bis ...").
  *       Backend nimmt featured_until im PATCH entgegen.
@@ -59,7 +60,7 @@ function renderList(items, statsMap) {
             <div style="font-size:13px">Klicke oben auf <strong>+ Produkt hinzuf&uuml;gen</strong>.</div>
         </div></div>`;
     }
-    return `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:14px;">
+    return `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:16px;">
         ${items.map(p => renderCard(p, statsMap[p.id] || null)).join('')}
     </div>`;
 }
@@ -83,23 +84,33 @@ function renderStatsRow(s) {
 }
 
 function renderCard(p, stats) {
-    const img = p.image_url ? `<img src="${H.esc(p.image_url)}" alt="" style="width:100%;height:120px;object-fit:cover;border-radius:8px 8px 0 0;background:var(--bg-secondary)">` : `<div style="width:100%;height:120px;background:var(--bg-secondary);border-radius:8px 8px 0 0;display:flex;align-items:center;justify-content:center;font-size:32px;">🛒</div>`;
-    const price = p.price_eur > 0 ? `${(parseFloat(p.price_eur)).toFixed(2).replace('.', ',')} &euro;` : '&mdash;';
-    const comm = p.commission_percent > 0 ? `${parseFloat(p.commission_percent)}%` : '&mdash;';
-    const activeColor = p.active ? 'var(--success)' : 'var(--text-muted)';
     const featuredBadge = formatFeaturedBadge(p.featured_until);
     const promoBadge = formatPromoBadge(p.valid_until);
+    const hasBadges = featuredBadge || promoBadge;
+
+    // Thumbnail-Bereich mit Overlay-Badges
+    const imgEl = p.image_url
+        ? `<img src="${H.esc(p.image_url)}" alt="" loading="lazy" style="width:100%;height:180px;object-fit:cover;display:block;">`
+        : `<div style="width:100%;height:180px;background:var(--bg-secondary);display:flex;align-items:center;justify-content:center;font-size:40px;">🛒</div>`;
+
+    const badgeOverlay = hasBadges
+        ? `<div style="position:absolute;top:8px;left:8px;right:8px;display:flex;flex-wrap:wrap;gap:4px;">${featuredBadge}${promoBadge}</div>`
+        : '';
+
+    const activeColor = p.active ? 'var(--success)' : 'var(--text-muted)';
+    const price = p.price_eur > 0 ? `${parseFloat(p.price_eur).toFixed(2).replace('.', ',')} &euro;` : '';
+    const comm = p.commission_percent > 0 ? `<span style="color:var(--success);font-weight:600">${parseFloat(p.commission_percent)}% Provision</span>` : '<span style="color:var(--text-muted)">— Provision</span>';
     const statsRow = `<div data-stats-wrap data-id="${p.id}">${renderStatsRow(stats)}</div>`;
-    return `<div class="card" style="overflow:hidden;border-left:3px solid ${activeColor};">
-        ${img}
-        <div class="card-body" style="padding:12px;">
-            ${featuredBadge}${promoBadge}
-            <div style="font-weight:600;font-size:14px;line-height:1.3;margin-bottom:6px;min-height:36px;">${H.esc(p.name)}</div>
-            <div style="font-size:12px;color:var(--text-muted);margin-bottom:8px;">DS24 #${H.esc(p.ref_digistore_product_id)}</div>
-            <div style="display:flex;gap:10px;font-size:13px;margin-bottom:10px;">
-                <span><strong>${price}</strong></span>
-                <span style="color:var(--success)">${comm} Provision</span>
-            </div>
+
+    return `<div class="card" style="overflow:hidden;border-left:3px solid ${activeColor};padding:0;">
+        <div style="position:relative;border-radius:8px 8px 0 0;overflow:hidden;">
+            ${imgEl}
+            ${badgeOverlay}
+        </div>
+        <div style="padding:12px;">
+            <div style="font-weight:600;font-size:14px;line-height:1.4;margin-bottom:4px;">${H.esc(p.name)}</div>
+            <div style="font-size:12px;color:var(--text-muted);margin-bottom:8px;">DS24 #${H.esc(p.ref_digistore_product_id)}${price ? ' &middot; ' + price : ''}</div>
+            <div style="font-size:13px;margin-bottom:10px;">${comm}</div>
             ${statsRow}
             ${p.ai_pitch_hint ? `<div style="font-size:12px;color:var(--text-muted);background:var(--bg-secondary);padding:6px 8px;border-radius:6px;margin-bottom:8px;">💡 ${H.esc(p.ai_pitch_hint).substring(0, 80)}${p.ai_pitch_hint.length > 80 ? '&hellip;' : ''}</div>` : ''}
             <div style="display:flex;gap:6px;flex-wrap:wrap;">
@@ -118,19 +129,18 @@ function formatPromoBadge(validUntil) {
     if (isNaN(end.getTime())) return '';
     const now = new Date();
     if (end <= now) {
-        return `<div style="display:inline-block;background:#E5E7EB;color:#6B7280;font-size:11px;padding:2px 8px;border-radius:10px;margin-bottom:6px;margin-right:4px;">⌛ Aktion abgelaufen</div>`;
+        return `<span style="display:inline-block;background:rgba(0,0,0,.55);color:#ccc;font-size:11px;padding:2px 8px;border-radius:10px;backdrop-filter:blur(4px);">⌛ Abgelaufen</span>`;
     }
     const dateStr = end.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' });
-    return `<div style="display:inline-block;background:#FEF3C7;color:#92400e;font-size:11px;padding:2px 8px;border-radius:10px;margin-bottom:6px;margin-right:4px;font-weight:600;">🔥 Aktion bis ${dateStr}</div>`;
+    return `<span style="display:inline-block;background:rgba(146,64,14,.85);color:#FEF3C7;font-size:11px;padding:2px 8px;border-radius:10px;font-weight:600;backdrop-filter:blur(4px);">🔥 Aktion bis ${dateStr}</span>`;
 }
 
-/** v1.6: Featured-Badge — wenn Admin das Produkt diese Woche pusht */
 function formatFeaturedBadge(featuredUntil) {
     if (!featuredUntil) return '';
     const end = new Date(featuredUntil.replace(' ', 'T'));
     if (isNaN(end.getTime()) || end <= new Date()) return '';
     const dateStr = end.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' });
-    return `<div style="display:inline-block;background:linear-gradient(135deg,#FBBF24,#F59E0B);color:#fff;font-size:11px;padding:2px 8px;border-radius:10px;margin-bottom:6px;margin-right:4px;font-weight:600;box-shadow:0 1px 3px rgba(245,158,11,.3);">⭐ Gepusht bis ${dateStr}</div>`;
+    return `<span style="display:inline-block;background:linear-gradient(135deg,#FBBF24,#F59E0B);color:#fff;font-size:11px;padding:2px 8px;border-radius:10px;font-weight:600;box-shadow:0 1px 4px rgba(0,0,0,.3);">⭐ Gepusht bis ${dateStr}</span>`;
 }
 
 function toLocalInput(dbDateTime) {
@@ -141,7 +151,6 @@ function toLocalInput(dbDateTime) {
     return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-/** v1.6: Helper — datum N Tage in die Zukunft als datetime-local String */
 function daysFromNow(days) {
     const d = new Date();
     d.setDate(d.getDate() + days);
@@ -414,7 +423,6 @@ async function openEditModal(id) {
         </div>
     `);
 
-    // Quick-Buttons fuer Featured
     document.querySelectorAll('.ape-feat-quick').forEach(b => b.addEventListener('click', () => {
         const days = parseInt(b.dataset.days, 10);
         document.getElementById('ape-featured-until').value = daysFromNow(days);
