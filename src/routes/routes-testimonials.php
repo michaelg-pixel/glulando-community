@@ -1,11 +1,11 @@
 <?php
 /**
- * glulando.de — Testimonials Routes v1.1
+ * glulando.de — Testimonials Routes v1.2
  *
  * Public:
  *   POST /api/v1/testimonials/submit
  *
- * SuperAdmin (Auth via Middleware im Controller geprueft):
+ * SuperAdmin (via AuthMiddleware + RoleMiddleware::superadmin()):
  *   GET    /api/v1/admin/testimonials
  *   GET    /api/v1/admin/testimonials/settings/all
  *   PATCH  /api/v1/admin/testimonials/settings
@@ -13,25 +13,33 @@
  *   PATCH  /api/v1/admin/testimonials/{id}
  *   DELETE /api/v1/admin/testimonials/{id}
  *
- * v1.1: + settings get/patch (Erklär-Video URL, Notification-Email, Erklär-Text)
- *       Statische /settings-Routes VOR den /{id}-Wildcard-Routes registriert.
+ * v1.2 12.05.2026: Admin-Routes in Middleware-Group verschoben
+ *       (vorher: Controller rief AuthMiddleware::getUser() auf — Methode existiert nicht
+ *       → 500 Serverfehler). Jetzt setzt AuthMiddleware $GLOBALS['auth_user'],
+ *       RoleMiddleware prueft die Rolle.
+ * v1.1: + settings get/patch.
  */
 
 use Glulando\Controllers\TestimonialController;
+use Glulando\Middleware\AuthMiddleware;
+use Glulando\Middleware\RoleMiddleware;
 
 return function ($router) {
-    // Public submit (multipart/form-data)
+    // Public submit (multipart/form-data) — keine Auth
     $router->post('/api/v1/testimonials/submit', [TestimonialController::class, 'submit']);
 
-    // SuperAdmin Liste
-    $router->get('/api/v1/admin/testimonials', [TestimonialController::class, 'adminList']);
+    // SuperAdmin-Group — Auth + Role werden via Middleware geprueft
+    $router->group('/api/v1/admin/testimonials', function ($r) {
+        // Liste
+        $r->get('', [TestimonialController::class, 'adminList']);
 
-    // SuperAdmin Settings — statische Pfade VOR Wildcard {id}
-    $router->get  ('/api/v1/admin/testimonials/settings/all', [TestimonialController::class, 'adminGetSettings']);
-    $router->patch('/api/v1/admin/testimonials/settings',     [TestimonialController::class, 'adminSaveSettings']);
+        // Settings — statische Pfade VOR Wildcard {id}
+        $r->get  ('/settings/all', [TestimonialController::class, 'adminGetSettings']);
+        $r->patch('/settings',     [TestimonialController::class, 'adminSaveSettings']);
 
-    // SuperAdmin Detail/Update/Delete
-    $router->get   ('/api/v1/admin/testimonials/{id}', [TestimonialController::class, 'adminDetail']);
-    $router->patch ('/api/v1/admin/testimonials/{id}', [TestimonialController::class, 'adminUpdate']);
-    $router->delete('/api/v1/admin/testimonials/{id}', [TestimonialController::class, 'adminDelete']);
+        // Detail/Update/Delete
+        $r->get   ('/{id}', [TestimonialController::class, 'adminDetail']);
+        $r->patch ('/{id}', [TestimonialController::class, 'adminUpdate']);
+        $r->delete('/{id}', [TestimonialController::class, 'adminDelete']);
+    }, [new AuthMiddleware(), RoleMiddleware::superadmin()]);
 };
