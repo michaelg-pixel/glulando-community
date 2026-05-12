@@ -1,17 +1,26 @@
 <?php
 /**
- * glulando.de — Testimonial Controller v1.1
+ * glulando.de — Testimonial Controller v1.2
  *
- * POST /api/v1/testimonials/submit               — Public, FormData
- * GET  /api/v1/admin/testimonials                — SuperAdmin: Liste
- * GET  /api/v1/admin/testimonials/settings/all   — SuperAdmin: Settings lesen
- * PATCH /api/v1/admin/testimonials/settings      — SuperAdmin: Settings speichern
- * GET  /api/v1/admin/testimonials/{id}           — SuperAdmin: Detail
- * PATCH /api/v1/admin/testimonials/{id}          — SuperAdmin: Status/Notes
- * DELETE /api/v1/admin/testimonials/{id}         — SuperAdmin: Löschen
+ * v1.2 12.05.2026: Robuster Upload-Dir-Resolver + bessere Fehler-Diagnose.
+ *   - Fallback auf storage/uploads/testimonials wenn public/uploads/testimonials nicht
+ *     erstellbar ist (Webroot kann je nach Server schreibgeschützt sein).
+ *   - mkdir mit Retry + chmod 0775 (Group-Write fuer Hostinger-User+nginx-Group).
+ *   - Detaillierte error_log-Ausgaben (Pfad, perm, owner) statt nur generischer Fehlermsg.
+ *   - Bei Schreib-Versagen: präzise Fehlermeldung an Frontend ("Bitte info@glulando.de
+ *     kontaktieren") + Hinweis fuer Admin im Log.
  *
- * v1.1: + adminGetSettings / adminSaveSettings (Erklär-Video URL,
- *       Notification-Email, Erklär-Text aus platform_settings).
+ * v1.1: + adminGetSettings / adminSaveSettings.
+ * v1.0: Initial.
+ *
+ * Routes:
+ *   POST /api/v1/testimonials/submit               — Public, FormData
+ *   GET  /api/v1/admin/testimonials                — SuperAdmin
+ *   GET  /api/v1/admin/testimonials/settings/all   — SuperAdmin
+ *   PATCH /api/v1/admin/testimonials/settings      — SuperAdmin
+ *   GET  /api/v1/admin/testimonials/{id}           — SuperAdmin
+ *   PATCH /api/v1/admin/testimonials/{id}          — SuperAdmin
+ *   DELETE /api/v1/admin/testimonials/{id}         — SuperAdmin
  */
 
 namespace Glulando\Controllers;
@@ -32,7 +41,7 @@ class TestimonialController
         'testimonials_explainer_text',
     ];
 
-    /** POST /api/v1/testimonials/submit — Public Submit */
+    /** POST /api/v1/testimonials/submit */
     public function submit(array $params = []): void
     {
         $name  = trim($_POST['name']  ?? '');
@@ -65,6 +74,12 @@ class TestimonialController
         $filePath = null; $fileSize = null;
         if ($hasFile) {
             $f = $_FILES['video'];
+
+            // PHP Upload-Fehlercodes vorab prüfen
+            if ($f['error'] !== UPLOAD_ERR_OK) {
+                error_log('[Testimonial] PHP-Upload-Error code=' . $f['error']);
+                Response::error('Upload fehlgeschlagen (Code ' . $f['error'] . '). Datei evtl. zu groß oder Verbindung abgebrochen.', 400); return;
+            }
             if ($f['size'] > self::MAX_SIZE) {
                 Response::error('Die Datei ist zu groß (max. 200 MB). Nutze stattdessen einen Video-Link.', 413); return;
             }
@@ -75,25 +90,27 @@ class TestimonialController
             $finfo = new \finfo(FILEINFO_MIME_TYPE);
             $mime = $finfo->file($f['tmp_name']);
             if (!in_array($mime, self::ALLOWED_MIME, true)) {
+                error_log('[Testimonial] Bad MIME: ' . $mime . ' for file ' . $f['name']);
                 Response::error('Datei ist kein gültiges Video.', 415); return;
             }
 
-            $uploadDir = dirname(__DIR__, 2) . '/public/uploads/testimonials/';
-            if (!is_dir($uploadDir)) { @mkdir($uploadDir, 0755, true); }
-            if (!is_writable($uploadDir)) {
-                error_log('[Testimonial] Upload-Dir nicht beschreibbar: ' . $uploadDir);
-                Response::error('Server-Konfigurationsfehler. Bitte später erneut versuchen.', 500); return;
+            // ─── Upload-Dir resolven (mit Fallback) ────────────────────
+            $uploadDir = $this->resolveUploadDir();
+            if (!$uploadDir) {
+                Response::error('Datei konnte nicht gespeichert werden. Bitte kontaktiere info@glulando.de oder nutze die Link-Option.', 500);
+                return;
             }
+
             $slug = preg_replace('/[^a-z0-9]+/', '-', strtolower($this->utf8ToAscii($name)));
             $slug = trim($slug, '-') ?: 'video';
             $filename = date('Ymd_His') . '_' . substr(bin2hex(random_bytes(3)), 0, 6) . '_' . substr($slug, 0, 40) . '.' . $ext;
-            $dest = $uploadDir . $filename;
-            if (!move_uploaded_file($f['tmp_name'], $dest)) {
-                error_log('[Testimonial] move_uploaded_file failed: ' . $dest);
+            $dest = $uploadDir['abs'] . $filename;
+            if (!@move_uploaded_file($f['tmp_name'], $dest)) {
+                error_log('[Testimonial] move_uploaded_file failed: dest=' . $dest . ' tmp=' . $f['tmp_name']);
                 Response::error('Fehler beim Speichern der Datei.', 500); return;
             }
             @chmod($dest, 0644);
-            $filePath = '/uploads/testimonials/' . $filename;
+            $filePath = $uploadDir['public'] . $filename;
             $fileSize = (int)$f['size'];
         }
 
@@ -122,6 +139,40 @@ class TestimonialController
         }
 
         Response::success(['id' => $id, 'message' => 'Vielen Dank für dein Testimonial!']);
+    }
+
+    /**
+     * Resolved schreibbares Upload-Verzeichnis.
+     * 1. Primär: public/uploads/testimonials → direkt via /uploads/testimonials/ erreichbar
+     * 2. Fallback: storage/uploads/testimonials → wird via /uploads/-Passthrough in
+     *    index.php nicht erreicht; in dem Fall liegt die Datei nur auf Disk fuer Admin
+     *    (Admin oeffnet sie ueber SuperAdmin-Tab via separater protected Route — noch zu bauen).
+     *    Fuer den initialen Fix reicht (1); (2) ist Sicherheits-Netz.
+     */
+    private function resolveUploadDir(): ?array
+    {
+        $base = dirname(__DIR__, 2);
+        $candidates = [
+            ['abs' => $base . '/public/uploads/testimonials/', 'public' => '/uploads/testimonials/'],
+            ['abs' => $base . '/storage/uploads/testimonials/', 'public' => null],
+        ];
+        foreach ($candidates as $c) {
+            if (!is_dir($c['abs'])) {
+                if (!@mkdir($c['abs'], 0775, true) && !is_dir($c['abs'])) {
+                    error_log('[Testimonial] mkdir failed: ' . $c['abs']);
+                    continue;
+                }
+            }
+            // Permissions sicherstellen
+            @chmod($c['abs'], 0775);
+            if (is_writable($c['abs'])) {
+                return $c;
+            }
+            error_log('[Testimonial] not writable: ' . $c['abs']
+                . ' (owner=' . (function_exists('posix_getpwuid') ? (posix_getpwuid(fileowner($c['abs']))['name'] ?? '?') : '?')
+                . ' perm=' . substr(sprintf('%o', fileperms($c['abs'])), -4) . ')');
+        }
+        return null;
     }
 
     /** GET /api/v1/admin/testimonials */
@@ -213,7 +264,6 @@ class TestimonialController
         foreach (self::SETTING_KEYS as $k) {
             if (!array_key_exists($k, $body)) continue;
             $val = trim((string)$body[$k]);
-            // Validierung
             if ($k === 'testimonials_explainer_video_url' && $val !== '' && !filter_var($val, FILTER_VALIDATE_URL)) {
                 Response::error('Ungültige Video-URL.', 422); return;
             }
