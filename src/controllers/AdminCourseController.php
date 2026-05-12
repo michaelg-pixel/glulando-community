@@ -1,0 +1,457 @@
+<?php
+/**
+ * glulando.de — Admin Course Controller v1.0
+ *
+ * Verwaltung von Videokursen (Kurs / Modul / Lektion / Bundle).
+ *
+ * Gating: Admin braucht das Add-On 'video_courses' (DS24-Produkt 75457, 777€).
+ * → FeatureService::hasPurchased($tenantId, 'video_courses') wird in jeder
+ *   schreibenden Methode geprueft. GET /admin/courses/feature-status liefert
+ *   den Gating-Status (kein Hard-Gate, damit Frontend Upgrade-CTA rendern kann).
+ *
+ * Wiederverwendung: courses, course_modules, course_videos, course_bundles
+ *   (alle Tabellen bereits vorhanden, nur Spalten ergaenzt).
+ *
+ * Endpoints (alle unter /api/v1/admin/courses, AuthMiddleware + admin-Role):
+ *   GET    /feature-status
+ *   GET    /                       — Liste eigener Kurse + Bundles
+ *   POST   /                       — Kurs anlegen
+ *   PATCH  /{id}                   — Kurs aktualisieren
+ *   DELETE /{id}                   — Kurs loeschen
+ *   POST   /{id}/modules           — Modul anlegen
+ *   PATCH  /modules/{id}           — Modul aktualisieren
+ *   DELETE /modules/{id}           — Modul loeschen
+ *   POST   /modules/{id}/lessons   — Lektion anlegen
+ *   PATCH  /lessons/{id}           — Lektion aktualisieren
+ *   DELETE /lessons/{id}           — Lektion loeschen
+ *   POST   /bundles                — Bundle anlegen
+ *   PATCH  /bundles/{id}           — Bundle aktualisieren
+ *   DELETE /bundles/{id}           — Bundle loeschen
+ */
+
+namespace Glulando\Controllers;
+
+use Glulando\Core\Database;
+use Glulando\Core\Response;
+use Glulando\Services\FeatureService;
+
+class AdminCourseController
+{
+    private Database $db;
+    private FeatureService $features;
+    private const FEATURE_KEY = 'video_courses';
+
+    public function __construct()
+    {
+        $this->db       = Database::getInstance();
+        $this->features = new FeatureService();
+    }
+
+    // ───────────────────────────────────────────────────────────────
+    // Feature-Status (nicht-gated)
+    // ───────────────────────────────────────────────────────────────
+    public function featureStatus(array $params): void
+    {
+        $tid = $this->tid();
+        $hasFeature = $this->features->hasPurchased($tid, self::FEATURE_KEY);
+        $feature = $this->features->getFeature(self::FEATURE_KEY);
+
+        Response::success([
+            'has_feature'      => $hasFeature,
+            'feature_key'      => self::FEATURE_KEY,
+            'price_eur'        => $feature?->price_eur ? (float)$feature->price_eur : null,
+            'digistore_id'     => $feature?->digistore_product_id ?? null,
+            'checkout_url'     => $feature?->digistore_product_id
+                ? "https://www.digistore24.com/product/{$feature->digistore_product_id}"
+                : null,
+        ]);
+    }
+
+    // ───────────────────────────────────────────────────────────────
+    // Kurse
+    // ───────────────────────────────────────────────────────────────
+    public function listCourses(array $params): void
+    {
+        $this->requireFeature();
+        $wid = $this->wid();
+
+        $courses = $this->db->query(
+            "SELECT id, title, slug, description, sales_headline, thumbnail_url,
+                    price, digistore_product_id, ds24_thankyou_url, status,
+                    sort_order, created_at,
+                    (SELECT COUNT(*) FROM course_enrollments
+                     WHERE course_id = c.id AND status = 'active') AS enrollment_count,
+                    (SELECT COUNT(*) FROM course_modules WHERE course_id = c.id) AS module_count
+             FROM courses c
+             WHERE webapp_id = ?
+             ORDER BY sort_order ASC, created_at DESC",
+            [$wid]
+        );
+        $bundles = $this->db->query(
+            "SELECT id, name AS title, slug, description, bundle_price AS price,
+                    digistore_product_id, ds24_thankyou_url, active AS status, created_at
+             FROM course_bundles
+             WHERE webapp_id = ?
+             ORDER BY created_at DESC",
+            [$wid]
+        );
+        Response::success(['courses' => $courses, 'bundles' => $bundles]);
+    }
+
+    public function createCourse(array $params): void
+    {
+        $this->requireFeature();
+        $wid = $this->wid();
+        $in  = $this->json();
+
+        $errors = $this->validateCourse($in, true);
+        if ($errors) { Response::error('Validierungsfehler', 422, $errors); return; }
+
+        $slug = $this->makeSlug($wid, 'courses', $in['title']);
+        $id = $this->db->insert(
+            "INSERT INTO courses
+                (webapp_id, title, slug, description, sales_headline, sales_bullets,
+                 thumbnail_url, price, digistore_product_id, ds24_thankyou_url,
+                 payment_provider, status, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'digistore', 'draft', NOW())",
+            [
+                $wid,
+                trim($in['title']),
+                $slug,
+                trim((string)($in['description'] ?? '')),
+                trim((string)($in['sales_headline'] ?? '')),
+                isset($in['sales_bullets']) ? json_encode($in['sales_bullets']) : null,
+                trim((string)($in['thumbnail_url'] ?? '')),
+                (float)($in['price'] ?? 0),
+                trim((string)($in['digistore_product_id'] ?? '')),
+                trim((string)($in['ds24_thankyou_url'] ?? '')),
+            ]
+        );
+        Response::success(['id' => $id, 'slug' => $slug], 'Kurs angelegt', 201);
+    }
+
+    public function updateCourse(array $params): void
+    {
+        $this->requireFeature();
+        $wid = $this->wid();
+        $id  = (int)($params['id'] ?? 0);
+        if (!$this->ownsCourse($id, $wid)) { Response::error('Kurs nicht gefunden', 404); return; }
+
+        $in = $this->json();
+        $allowed = ['title','description','sales_headline','sales_bullets','thumbnail_url',
+                    'price','digistore_product_id','ds24_thankyou_url','status','sort_order'];
+        $set = []; $vals = [];
+        foreach ($allowed as $k) {
+            if (!array_key_exists($k, $in)) continue;
+            $v = $in[$k];
+            if ($k === 'sales_bullets') $v = json_encode($v);
+            elseif ($k === 'price') $v = (float)$v;
+            elseif ($k === 'sort_order') $v = (int)$v;
+            elseif ($k === 'status') {
+                if (!in_array($v, ['draft','published'], true)) continue;
+            }
+            else $v = trim((string)$v);
+            $set[] = "$k = ?";
+            $vals[] = $v;
+        }
+        if (!$set) { Response::error('Keine Aenderungen', 422); return; }
+        $vals[] = $id;
+        $this->db->execute("UPDATE courses SET " . implode(', ', $set) . " WHERE id = ?", $vals);
+        Response::success(null, 'Aktualisiert');
+    }
+
+    public function deleteCourse(array $params): void
+    {
+        $this->requireFeature();
+        $wid = $this->wid();
+        $id  = (int)($params['id'] ?? 0);
+        if (!$this->ownsCourse($id, $wid)) { Response::error('Kurs nicht gefunden', 404); return; }
+        $this->db->execute("DELETE FROM courses WHERE id = ?", [$id]);
+        Response::success(null, 'Geloescht');
+    }
+
+    // ───────────────────────────────────────────────────────────────
+    // Module
+    // ───────────────────────────────────────────────────────────────
+    public function createModule(array $params): void
+    {
+        $this->requireFeature();
+        $wid = $this->wid();
+        $courseId = (int)($params['id'] ?? 0);
+        if (!$this->ownsCourse($courseId, $wid)) { Response::error('Kurs nicht gefunden', 404); return; }
+
+        $in = $this->json();
+        if (empty(trim((string)($in['title'] ?? '')))) { Response::error('Titel erforderlich', 422); return; }
+
+        $dripType = $in['drip_type'] ?? 'immediate';
+        if (!in_array($dripType, ['immediate','days_after_enrollment','days_after_previous','fixed_date'], true)) {
+            $dripType = 'immediate';
+        }
+
+        $id = $this->db->insert(
+            "INSERT INTO course_modules (course_id, title, description, sort_order, drip_type, drip_days)
+             VALUES (?, ?, ?, ?, ?, ?)",
+            [$courseId, trim($in['title']), trim((string)($in['description'] ?? '')),
+             (int)($in['sort_order'] ?? 0), $dripType, (int)($in['drip_days'] ?? 0)]
+        );
+        Response::success(['id' => $id], 'Modul angelegt', 201);
+    }
+
+    public function updateModule(array $params): void
+    {
+        $this->requireFeature();
+        $wid = $this->wid();
+        $id  = (int)($params['id'] ?? 0);
+        if (!$this->ownsModule($id, $wid)) { Response::error('Modul nicht gefunden', 404); return; }
+
+        $in = $this->json();
+        $allowed = ['title','description','sort_order','drip_type','drip_days'];
+        $set = []; $vals = [];
+        foreach ($allowed as $k) {
+            if (!array_key_exists($k, $in)) continue;
+            $v = $in[$k];
+            if (in_array($k, ['sort_order','drip_days'], true)) $v = (int)$v;
+            elseif ($k === 'drip_type' && !in_array($v, ['immediate','days_after_enrollment','days_after_previous','fixed_date'], true)) continue;
+            else $v = trim((string)$v);
+            $set[] = "$k = ?";
+            $vals[] = $v;
+        }
+        if (!$set) { Response::error('Keine Aenderungen', 422); return; }
+        $vals[] = $id;
+        $this->db->execute("UPDATE course_modules SET " . implode(', ', $set) . " WHERE id = ?", $vals);
+        Response::success(null, 'Aktualisiert');
+    }
+
+    public function deleteModule(array $params): void
+    {
+        $this->requireFeature();
+        $wid = $this->wid();
+        $id  = (int)($params['id'] ?? 0);
+        if (!$this->ownsModule($id, $wid)) { Response::error('Modul nicht gefunden', 404); return; }
+        $this->db->execute("DELETE FROM course_modules WHERE id = ?", [$id]);
+        Response::success(null, 'Geloescht');
+    }
+
+    // ───────────────────────────────────────────────────────────────
+    // Lektionen (course_videos)
+    // ───────────────────────────────────────────────────────────────
+    public function createLesson(array $params): void
+    {
+        $this->requireFeature();
+        $wid = $this->wid();
+        $moduleId = (int)($params['id'] ?? 0);
+        $mod = $this->db->queryOne(
+            "SELECT m.id, m.course_id FROM course_modules m
+             JOIN courses c ON c.id = m.course_id
+             WHERE m.id = ? AND c.webapp_id = ?",
+            [$moduleId, $wid]
+        );
+        if (!$mod) { Response::error('Modul nicht gefunden', 404); return; }
+
+        $in = $this->json();
+        if (empty(trim((string)($in['title'] ?? '')))) { Response::error('Titel erforderlich', 422); return; }
+
+        $id = $this->db->insert(
+            "INSERT INTO course_videos
+                (course_id, module_id, title, description, video_url, thumbnail_url,
+                 sort_order, is_free_preview, drip_days)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            [(int)$mod->course_id, $moduleId, trim($in['title']),
+             trim((string)($in['description'] ?? '')),
+             trim((string)($in['video_url'] ?? '')),
+             trim((string)($in['thumbnail_url'] ?? '')),
+             (int)($in['sort_order'] ?? 0),
+             (int)(bool)($in['is_free_preview'] ?? false),
+             (int)($in['drip_days'] ?? 0)]
+        );
+        Response::success(['id' => $id], 'Lektion angelegt', 201);
+    }
+
+    public function updateLesson(array $params): void
+    {
+        $this->requireFeature();
+        $wid = $this->wid();
+        $id  = (int)($params['id'] ?? 0);
+        if (!$this->ownsLesson($id, $wid)) { Response::error('Lektion nicht gefunden', 404); return; }
+
+        $in = $this->json();
+        $allowed = ['title','description','video_url','thumbnail_url','sort_order',
+                    'is_free_preview','drip_days'];
+        $set = []; $vals = [];
+        foreach ($allowed as $k) {
+            if (!array_key_exists($k, $in)) continue;
+            $v = $in[$k];
+            if (in_array($k, ['sort_order','drip_days'], true)) $v = (int)$v;
+            elseif ($k === 'is_free_preview') $v = (int)(bool)$v;
+            else $v = trim((string)$v);
+            $set[] = "$k = ?";
+            $vals[] = $v;
+        }
+        if (!$set) { Response::error('Keine Aenderungen', 422); return; }
+        $vals[] = $id;
+        $this->db->execute("UPDATE course_videos SET " . implode(', ', $set) . " WHERE id = ?", $vals);
+        Response::success(null, 'Aktualisiert');
+    }
+
+    public function deleteLesson(array $params): void
+    {
+        $this->requireFeature();
+        $wid = $this->wid();
+        $id  = (int)($params['id'] ?? 0);
+        if (!$this->ownsLesson($id, $wid)) { Response::error('Lektion nicht gefunden', 404); return; }
+        $this->db->execute("DELETE FROM course_videos WHERE id = ?", [$id]);
+        Response::success(null, 'Geloescht');
+    }
+
+    // ───────────────────────────────────────────────────────────────
+    // Bundles
+    // ───────────────────────────────────────────────────────────────
+    public function createBundle(array $params): void
+    {
+        $this->requireFeature();
+        $wid = $this->wid();
+        $in  = $this->json();
+
+        if (empty(trim((string)($in['name'] ?? '')))) { Response::error('Name erforderlich', 422); return; }
+        if (empty($in['courses']) || !is_array($in['courses'])) { Response::error('Mindestens 1 Kurs erforderlich', 422); return; }
+
+        // Pruefen: alle Kurse gehoeren dem Tenant
+        $courseIds = array_map('intval', $in['courses']);
+        $check = $this->db->queryOne(
+            "SELECT COUNT(*) AS n FROM courses WHERE webapp_id = ? AND id IN (" . implode(',', array_fill(0, count($courseIds), '?')) . ")",
+            array_merge([$wid], $courseIds)
+        );
+        if ((int)$check->n !== count($courseIds)) { Response::error('Ungueltige Kurs-IDs', 422); return; }
+
+        $slug = $this->makeSlug($wid, 'course_bundles', $in['name']);
+        $id = $this->db->insert(
+            "INSERT INTO course_bundles
+                (webapp_id, name, slug, description, courses, bundle_price,
+                 digistore_product_id, ds24_thankyou_url, active)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)",
+            [$wid, trim($in['name']), $slug, trim((string)($in['description'] ?? '')),
+             json_encode($courseIds), (float)($in['bundle_price'] ?? 0),
+             trim((string)($in['digistore_product_id'] ?? '')),
+             trim((string)($in['ds24_thankyou_url'] ?? ''))]
+        );
+        Response::success(['id' => $id, 'slug' => $slug], 'Bundle angelegt', 201);
+    }
+
+    public function updateBundle(array $params): void
+    {
+        $this->requireFeature();
+        $wid = $this->wid();
+        $id  = (int)($params['id'] ?? 0);
+        $row = $this->db->queryOne("SELECT id FROM course_bundles WHERE id = ? AND webapp_id = ?", [$id, $wid]);
+        if (!$row) { Response::error('Bundle nicht gefunden', 404); return; }
+
+        $in = $this->json();
+        $allowed = ['name','description','courses','bundle_price','digistore_product_id','ds24_thankyou_url','active'];
+        $set = []; $vals = [];
+        foreach ($allowed as $k) {
+            if (!array_key_exists($k, $in)) continue;
+            $v = $in[$k];
+            if ($k === 'courses') $v = json_encode(array_map('intval', (array)$v));
+            elseif ($k === 'bundle_price') $v = (float)$v;
+            elseif ($k === 'active') $v = (int)(bool)$v;
+            else $v = trim((string)$v);
+            $set[] = "$k = ?";
+            $vals[] = $v;
+        }
+        if (!$set) { Response::error('Keine Aenderungen', 422); return; }
+        $vals[] = $id;
+        $this->db->execute("UPDATE course_bundles SET " . implode(', ', $set) . " WHERE id = ?", $vals);
+        Response::success(null, 'Aktualisiert');
+    }
+
+    public function deleteBundle(array $params): void
+    {
+        $this->requireFeature();
+        $wid = $this->wid();
+        $id  = (int)($params['id'] ?? 0);
+        $this->db->execute("DELETE FROM course_bundles WHERE id = ? AND webapp_id = ?", [$id, $wid]);
+        Response::success(null, 'Geloescht');
+    }
+
+    // ───────────────────────────────────────────────────────────────
+    // Helpers
+    // ───────────────────────────────────────────────────────────────
+    private function requireFeature(): void
+    {
+        if (!$this->features->hasPurchased($this->tid(), self::FEATURE_KEY)) {
+            Response::error('Videokurs-Modul nicht aktiviert. Bitte erst freischalten.', 402);
+            exit;
+        }
+    }
+
+    private function validateCourse(array $in, bool $isCreate): array
+    {
+        $errors = [];
+        if ($isCreate && empty(trim((string)($in['title'] ?? '')))) $errors[] = 'Titel erforderlich';
+        if (isset($in['price']) && (float)$in['price'] < 0) $errors[] = 'Preis darf nicht negativ sein';
+        return $errors;
+    }
+
+    private function ownsCourse(int $id, int $wid): bool
+    {
+        if ($id <= 0) return false;
+        $r = $this->db->queryOne("SELECT id FROM courses WHERE id = ? AND webapp_id = ?", [$id, $wid]);
+        return $r !== null;
+    }
+
+    private function ownsModule(int $id, int $wid): bool
+    {
+        if ($id <= 0) return false;
+        $r = $this->db->queryOne(
+            "SELECT m.id FROM course_modules m JOIN courses c ON c.id = m.course_id
+             WHERE m.id = ? AND c.webapp_id = ?",
+            [$id, $wid]
+        );
+        return $r !== null;
+    }
+
+    private function ownsLesson(int $id, int $wid): bool
+    {
+        if ($id <= 0) return false;
+        $r = $this->db->queryOne(
+            "SELECT v.id FROM course_videos v JOIN courses c ON c.id = v.course_id
+             WHERE v.id = ? AND c.webapp_id = ?",
+            [$id, $wid]
+        );
+        return $r !== null;
+    }
+
+    private function makeSlug(int $wid, string $table, string $title): string
+    {
+        $base = strtolower(preg_replace('/[^a-z0-9]+/i', '-', $title));
+        $base = trim($base, '-');
+        if ($base === '') $base = 'kurs';
+        $slug = $base;
+        $i = 2;
+        while ($this->db->queryOne("SELECT id FROM $table WHERE webapp_id = ? AND slug = ?", [$wid, $slug])) {
+            $slug = $base . '-' . $i++;
+        }
+        return $slug;
+    }
+
+    private function wid(): int
+    {
+        $w = (int)($GLOBALS['webapp_id'] ?? 0);
+        if ($w <= 0) { Response::error('Webapp-Kontext fehlt', 400); exit; }
+        return $w;
+    }
+
+    private function tid(): int
+    {
+        $wid = $this->wid();
+        $r = $this->db->queryOne("SELECT tenant_id FROM webapps WHERE id = ?", [$wid]);
+        $t = (int)($r->tenant_id ?? 0);
+        if ($t <= 0) { Response::error('Tenant-Kontext fehlt', 400); exit; }
+        return $t;
+    }
+
+    private function json(): array
+    {
+        return json_decode(file_get_contents('php://input'), true) ?: [];
+    }
+}
