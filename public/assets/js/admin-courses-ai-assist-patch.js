@@ -1,12 +1,15 @@
 /**
- * glulando — admin-courses-ai-assist-patch.js v1.0 (Mai 2026)
+ * glulando — admin-courses-ai-assist-patch.js v1.1 (Mai 2026)
  *
  * Fügt ✨ KI-Buttons in die Felder "Beschreibung" und "Was lernt der Kunde?"
  * im Kurs-Grunddaten-Modal ein. MutationObserver detektiert das Modal
  * automatisch sobald es geöffnet wird (egal ob "Neuer Kurs" oder "Edit").
  *
+ * v1.1: FIX — `window.API` ist undefined (API ist als const global, nicht auf window).
+ *             Direkt `API` und `Toast` nutzen.
+ *
  * Backend: POST /admin/courses/ai-generate (CourseAiAssistController)
- * Mobile-optimiert (kleine Buttons, gut tappbar).
+ * Mobile-optimiert.
  */
 
 (function () {
@@ -68,7 +71,7 @@
 
         const title = v('#cm-title');
         if (!title) {
-            window.Toast?.error?.('Bitte erst einen Titel eingeben');
+            (typeof Toast !== 'undefined') && Toast.error?.('Bitte erst einen Titel eingeben');
             return;
         }
 
@@ -77,6 +80,11 @@
         btn.innerHTML = '⏳ Generiere...';
 
         try {
+            // API ist global (const) — kein window.API
+            if (typeof API === 'undefined' || !API?.post) {
+                throw new Error('API-Helper nicht verfügbar — Seite neu laden');
+            }
+
             const payload = {
                 field: field,
                 title: title,
@@ -84,28 +92,27 @@
                 current_description: v('#cm-desc'),
                 current_bullets: v('#cm-bullets').split('\n').map(s => s.trim()).filter(Boolean),
             };
-            const res = await window.API.post('/admin/courses/ai-generate', payload);
+            const res = await API.post('/admin/courses/ai-generate', payload);
 
             if (!res) {
-                window.Toast?.error?.('KI-Antwort leer');
-                return;
+                throw new Error('KI-Antwort leer');
             }
 
             const data = res.data || res;
             if (field === 'description' && data.text) {
                 target.value = data.text;
                 target.dispatchEvent(new Event('input', { bubbles: true }));
-                window.Toast?.success?.('Verkaufstext generiert');
+                (typeof Toast !== 'undefined') && Toast.success?.('Verkaufstext generiert');
             } else if (field === 'bullets' && Array.isArray(data.bullets) && data.bullets.length) {
                 target.value = data.bullets.join('\n');
                 target.dispatchEvent(new Event('input', { bubbles: true }));
-                window.Toast?.success?.(data.bullets.length + ' Bullets generiert');
+                (typeof Toast !== 'undefined') && Toast.success?.(data.bullets.length + ' Bullets generiert');
             } else {
-                window.Toast?.error?.('KI hat keinen Inhalt zurückgegeben');
+                throw new Error('KI hat keinen Inhalt zurückgegeben');
             }
         } catch (err) {
             console.error('[admin-courses-ai-assist]', err);
-            window.Toast?.error?.('KI-Fehler: ' + (err?.message || 'unbekannt'));
+            (typeof Toast !== 'undefined') && Toast.error?.('KI-Fehler: ' + (err?.message || 'unbekannt'));
         } finally {
             btn.disabled = false;
             btn.innerHTML = origLabel;
