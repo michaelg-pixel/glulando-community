@@ -1,38 +1,27 @@
 <?php
 /**
- * glulando.de - Feature Service v1.6
+ * glulando.de - Feature Service v1.7
+ *
+ * v1.7: NEUE REGEL "frei wenn nicht monetarisiert".
+ *       Features OHNE digistore_product_id UND OHNE price_eur (und is_meta=0,
+ *       nicht in der Zukunft) werden als frei behandelt:
+ *         - getAdminFeatureView liefert enabled=true zurueck.
+ *         - isFreeForAll(feature_key) als Public-Helper fuer Routen-Guards.
+ *       Sobald der SuperAdmin Preis ODER ID setzt, kippt das Feature
+ *       automatisch in den "Upsell"-Modus. Hintergrund: aktuell sind nur
+ *       course_templates_pack + unlimited_push_notifications echte Upsells,
+ *       der Rest soll im Lite-Paket inklusive sein.
  *
  * v1.6: getAdminFeatureView - Platform-Feature-Kaufbuttons werden jetzt mit
  *       Affiliate-ID des Users angereichert (users.referral_digistore_id).
- *       Partner bekommt automatisch 30% Provision auf JEDEN Platform-Feature-
- *       Kauf. ADMIN-Produkte (eigene Kurse etc.) sind davon unberuehrt.
  *
  * v1.5: FIX getAdminFeatureView - Zukunfts-Features mit Digistore-Link
- *       werden jetzt AUSGELIEFERT (inkl. price_eur + checkout_url), statt
- *       ausgefiltert. Vorher sah der User "Komm spaeter wieder" statt
- *       Kaufbutton, obwohl Preis + Produkt-ID konfiguriert waren.
- *       Nur wenn NICHTS zu kaufen ist (keine digistore_product_id) und
- *       das Feature noch nicht live ist, wird es weiterhin ausgeblendet.
+ *       werden jetzt AUSGELIEFERT (inkl. price_eur + checkout_url).
  *
- * v1.4: + Purchase-Hook fuer sales_agent ruft SalesAgentActivationService
- *         auf (seeded 7 Tools + aktiviert Agent). Ebenso bei setFlag mit
- *         source=superadmin/lifetime wenn feature=sales_agent.
- * v1.3: + backfillPastLaunches() - Bugfixes:
- *         * Prueft jetzt "wurde tatsaechlich ausgerollt?" via feature_flags
- *           (source IN 'superadmin','digistore','lifetime') statt
- *           "available_from <= today" - korrekt auch bei frueh-Rollouts.
- *         * Ueberspringt Features die bereits mit source='digistore' oder
- *           'lifetime' aktiv sind (kein Audit-Trail zerstoeren).
- *
- * v1.2: + rolloutLaunch() aktiviert Features zusaetzlich fuer alle
- *         SuperAdmin-Webapps (tenant_id = 1). Damit bekommt Michael bei
- *         jedem Launch genau die Features des Cohorts fuer seine eigenen
- *         Communitys - nicht mehr, nicht weniger. Analog zu Kaeufern.
- *
- * v1.1: getAdminFeatureView - enabled Features werden auch pre-launch
- *       zurueckgegeben (z.B. Lifetime-User sieht seine geschenkten Features)
- *
- * Zentrale Business-Logik fuer Feature-Flags, Purchases und Lifetime-Sync.
+ * v1.4: + Purchase-Hook fuer sales_agent ruft SalesAgentActivationService auf.
+ * v1.3: + backfillPastLaunches() - aktiviert Features deren Cohort bereits live ist.
+ * v1.2: + rolloutLaunch() aktiviert Features auch fuer SuperAdmin-Webapps (tenant_id=1).
+ * v1.1: getAdminFeatureView - enabled Features werden auch pre-launch zurueckgegeben.
  */
 
 namespace Glulando\Services;
@@ -44,13 +33,8 @@ class FeatureService
 {
     private Database $db;
 
-    /** SuperAdmin-Tenant - dessen Webapps bekommen Features beim Rollout automatisch */
     private const SUPERADMIN_TENANT_ID = 1;
-
-    /** Sources die einen Rollout signalisieren */
     private const ROLLOUT_SOURCES = ['superadmin', 'digistore', 'lifetime'];
-
-    /** Features mit Aktivierungs-Seiteneffekten (Tools seeden, Agent-Config, ...) */
     private const ACTIVATION_HOOKS = [
         'sales_agent' => SalesAgentActivationService::class,
     ];
@@ -77,6 +61,28 @@ class FeatureService
             "SELECT * FROM platform_features WHERE feature_key = ? LIMIT 1",
             [$key]
         );
+    }
+
+    /**
+     * v1.7: "Frei verfuegbar"-Check fuer ein einzelnes Feature.
+     * Frei wenn: keine digistore_product_id + kein price_eur + is_meta=0
+     *            + available_from leer/in der Vergangenheit.
+     */
+    public function isFreeForAll(string $featureKey): bool
+    {
+        $f = $this->getFeature($featureKey);
+        if (!$f) return false;
+        return $this->isFreeForAllRow($f);
+    }
+
+    private function isFreeForAllRow(object $f): bool
+    {
+        $hasProduct = !empty($f->digistore_product_id);
+        $hasPrice   = $f->price_eur !== null && (float)$f->price_eur > 0;
+        $isMeta     = (int)($f->is_meta ?? 0) === 1;
+        $availFrom  = !empty($f->available_from) ? substr((string)$f->available_from, 0, 10) : null;
+        $isFuture   = $availFrom && $availFrom > date('Y-m-d');
+        return !$hasProduct && !$hasPrice && !$isMeta && !$isFuture;
     }
 
     public function getMatrixForWebapp(int $webappId, int $tenantId): array
@@ -126,7 +132,6 @@ class FeatureService
              $actorUserId ?: null, $orderId]
         );
 
-        // v1.4: Aktivierungs-Hook ausfuehren (seeded Tools, etc.)
         if ($enabled && isset(self::ACTIVATION_HOOKS[$featureKey])) {
             $this->runActivationHook($featureKey, $webappId, true);
         } elseif (!$enabled && isset(self::ACTIVATION_HOOKS[$featureKey])) {
@@ -134,11 +139,6 @@ class FeatureService
         }
     }
 
-    /**
-     * v1.4: Ruft den Aktivierungs-Hook fuer ein Feature auf.
-     * Fehler werden geloggt aber nicht propagiert (Purchase soll nicht
-     * fehlschlagen nur weil Tool-Seeding crashed).
-     */
     private function runActivationHook(string $featureKey, int $webappId, bool $activate): void
     {
         $serviceClass = self::ACTIVATION_HOOKS[$featureKey] ?? null;
@@ -182,7 +182,6 @@ class FeatureService
             return ['status' => 'lifetime_granted', 'tenant_id' => $tenantId];
         }
 
-        // setFlag triggert automatisch den ACTIVATION_HOOK falls vorhanden
         $this->setFlag($webappId, $featureKey, true, 'digistore', 0, $orderId);
         return ['status' => 'feature_granted', 'feature' => $featureKey];
     }
@@ -228,13 +227,6 @@ class FeatureService
         return $count;
     }
 
-    /**
-     * Rollout eines Launch-Cohorts.
-     * Aktiviert alle Features des Cohorts fuer:
-     *  - alle Kaeufer (source='digistore')
-     *  - alle Lifetime-Tenants (source='lifetime')
-     *  - alle SuperAdmin-Webapps (tenant_id=1, source='superadmin') [v1.2]
-     */
     public function rolloutLaunch(string $cohort, int $actorUserId): array
     {
         $features = $this->db->query(
@@ -247,14 +239,10 @@ class FeatureService
         }
 
         $stats = [
-            'cohort'                => $cohort,
-            'features'              => count($features),
-            'activated_buyers'      => 0,
-            'activated_lifetime'    => 0,
-            'activated_superadmin'  => 0,
+            'cohort' => $cohort, 'features' => count($features),
+            'activated_buyers' => 0, 'activated_lifetime' => 0, 'activated_superadmin' => 0,
         ];
 
-        // Kaeufer
         foreach ($features as $f) {
             $buyers = $this->db->query(
                 "SELECT DISTINCT fp.webapp_id, fp.tenant_id
@@ -263,13 +251,11 @@ class FeatureService
                 [$f->feature_key]
             );
             foreach ($buyers as $b) {
-                $this->setFlag((int)$b->webapp_id, $f->feature_key, true,
-                              'digistore', $actorUserId);
+                $this->setFlag((int)$b->webapp_id, $f->feature_key, true, 'digistore', $actorUserId);
                 $stats['activated_buyers']++;
             }
         }
 
-        // Lifetime-Tenants
         $lifetimers = $this->db->query(
             "SELECT t.id AS tenant_id, w.id AS webapp_id
              FROM tenants t
@@ -278,21 +264,18 @@ class FeatureService
         );
         foreach ($lifetimers as $l) {
             foreach ($features as $f) {
-                $this->setFlag((int)$l->webapp_id, $f->feature_key, true,
-                              'lifetime', $actorUserId);
+                $this->setFlag((int)$l->webapp_id, $f->feature_key, true, 'lifetime', $actorUserId);
                 $stats['activated_lifetime']++;
             }
         }
 
-        // v1.2 - SuperAdmin-eigene Webapps (tenant_id = 1)
         $superadminWebapps = $this->db->query(
             "SELECT id FROM webapps WHERE tenant_id = ? AND status = 'active'",
             [self::SUPERADMIN_TENANT_ID]
         );
         foreach ($superadminWebapps as $sa) {
             foreach ($features as $f) {
-                $this->setFlag((int)$sa->id, $f->feature_key, true,
-                              'superadmin', $actorUserId);
+                $this->setFlag((int)$sa->id, $f->feature_key, true, 'superadmin', $actorUserId);
                 $stats['activated_superadmin']++;
             }
         }
@@ -300,26 +283,11 @@ class FeatureService
         return $stats;
     }
 
-    /**
-     * v1.3 - Backfill: Holt fuer eine WebApp alle Features nach, deren
-     * Cohort bereits ausgerollt wurde. "Ausgerollt" = es gibt mindestens
-     * eine aktive feature_flags-Zeile mit source IN ('superadmin',
-     * 'digistore', 'lifetime') fuer ein Feature dieses Cohorts.
-     *
-     * Bereits aktive Features (egal welche Source) werden uebersprungen -
-     * kein Audit-Trail zerstoeren.
-     *
-     * Use-Case: Michael legt nachtraeglich eine neue eigene Community an.
-     *
-     * @return array {webapp_id, cohorts:[{cohort, activated, skipped}], total_features}
-     */
     public function backfillPastLaunches(int $webappId, int $actorUserId = 0): array
     {
-        // Platzhalter fuer IN-Clause
         $sources = self::ROLLOUT_SOURCES;
         $ph = implode(',', array_fill(0, count($sources), '?'));
 
-        // Alle Features deren Cohort bereits ausgerollt wurde
         $rolledOutFeatures = $this->db->query(
             "SELECT DISTINCT pf.feature_key, pf.launch_cohort, pf.sort_order
              FROM platform_features pf
@@ -336,44 +304,27 @@ class FeatureService
             $sources
         );
 
-        $stats = [
-            'webapp_id'      => $webappId,
-            'cohorts'        => [],
-            'total_features' => 0,
-        ];
+        $stats = ['webapp_id' => $webappId, 'cohorts' => [], 'total_features' => 0];
+        if (empty($rolledOutFeatures)) return $stats;
 
-        if (empty($rolledOutFeatures)) {
-            return $stats;
-        }
-
-        // Pro Cohort gruppieren fuer Reporting
         $byCohort = [];
         foreach ($rolledOutFeatures as $f) {
             $byCohort[$f->launch_cohort][] = $f->feature_key;
         }
 
         foreach ($byCohort as $cohort => $keys) {
-            $activated = 0;
-            $skipped   = 0;
+            $activated = 0; $skipped = 0;
             foreach ($keys as $key) {
-                // Schon aktiv? -> Audit-Trail respektieren, skip
                 $existing = $this->db->queryOne(
                     "SELECT enabled, source FROM feature_flags
                      WHERE webapp_id = ? AND feature = ?",
                     [$webappId, $key]
                 );
-                if ($existing && (int)$existing->enabled === 1) {
-                    $skipped++;
-                    continue;
-                }
+                if ($existing && (int)$existing->enabled === 1) { $skipped++; continue; }
                 $this->setFlag($webappId, $key, true, 'superadmin', $actorUserId);
                 $activated++;
             }
-            $stats['cohorts'][] = [
-                'cohort'    => $cohort,
-                'activated' => $activated,
-                'skipped'   => $skipped,
-            ];
+            $stats['cohorts'][] = ['cohort' => $cohort, 'activated' => $activated, 'skipped' => $skipped];
             $stats['total_features'] += $activated;
         }
 
@@ -381,16 +332,11 @@ class FeatureService
     }
 
     /**
-     * v1.6: Liefert fuer einen Admin-User alle relevanten Features
-     *  - Enabled Features IMMER (auch pre-launch)
-     *  - Gesperrte Features:
-     *      * wenn live (available_from <= heute) ODER
-     *      * wenn kaufbar (digistore_product_id gesetzt) -> Kaufbutton anzeigen
-     *      * sonst ausblenden (Zukunfts-Feature ohne Produkt = nichts zu tun)
-     *  - price_eur + checkout_url werden fuer gesperrte kaufbare Features
-     *    mitgegeben, damit das Upgrade-Modal den Kauf-CTA rendern kann.
-     *  - v1.6: checkout_url wird via DigistoreCheckoutHelper mit
-     *    referral_digistore_id des Users angereichert (Partner-Provision).
+     * v1.7: Liefert fuer einen Admin-User alle relevanten Features.
+     *  - Features OHNE Produkt-ID UND ohne Preis (is_meta=0, nicht zukuenftig)
+     *    werden als enabled=true zurueckgegeben (Regel "frei wenn nicht monetarisiert").
+     *  - Features mit Produkt-ID/Preis sind Upsells und bekommen Kaufbutton.
+     *  - Zukunfts-Features ohne Produkt werden ausgeblendet.
      */
     public function getAdminFeatureView(int $webappId, int $tenantId, ?int $userId = null): array
     {
@@ -399,16 +345,18 @@ class FeatureService
         $out    = [];
 
         foreach ($matrix as $m) {
-            $isEnabled   = (int)$m->enabled === 1;
-            $availFrom   = $m->available_from ? substr((string)$m->available_from, 0, 10) : null;
-            $isFuture    = $availFrom && $availFrom > $today;
+            $isEnabled     = (int)$m->enabled === 1;
+            $availFrom     = $m->available_from ? substr((string)$m->available_from, 0, 10) : null;
+            $isFuture      = $availFrom && $availFrom > $today;
             $isPurchasable = !empty($m->digistore_product_id);
+            $isFree        = $this->isFreeForAllRow($m);
 
-            // v1.5: Nur ausblenden wenn wirklich nichts zu tun/zu kaufen ist
+            // v1.7: Frei verfuegbar → behandeln als aktiv (egal was feature_flags sagt)
+            if ($isFree) $isEnabled = true;
+
+            // Zukunfts-Features ohne irgendwas zu tun: ausblenden
             if ($isFuture && !$isEnabled && !$isPurchasable) continue;
 
-            // v1.6: Checkout-URL mit Affiliate-ID des Users anreichern.
-            // Gilt AUSSCHLIESSLICH fuer Platform-Features (nicht fuer Admin-Produkte).
             $checkoutUrl = null;
             if (!$isEnabled && $isPurchasable) {
                 $baseUrl = "https://www.digistore24.com/product/{$m->digistore_product_id}";
@@ -426,6 +374,7 @@ class FeatureService
                 'category'             => $m->category,
                 'enabled'              => $isEnabled,
                 'is_core'              => (int)$m->is_core === 1,
+                'is_free'              => $isFree,
                 'price_eur'            => $m->price_eur ? (float)$m->price_eur : null,
                 'digistore_product_id' => $m->digistore_product_id,
                 'checkout_url'         => $checkoutUrl,
