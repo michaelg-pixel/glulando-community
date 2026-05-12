@@ -1,30 +1,27 @@
 /**
- * glulando — SuperAdmin Tenant Detail Panel v1.0
+ * glulando — SuperAdmin Tenant Detail Panel v1.1
  *
- * Side-Panel fuer Tenant-Details (Vorschlag B):
- *  - Klick auf Karte oeffnet Panel rechts
- *  - Zeigt: Revenue, Features, Webapps, Activity, Tickets
- *  - Actions: Einloggen, E-Mail senden, Push senden, DSGVO-Export,
- *             Sperren/Aktivieren, Löschen
- *
- * Ersetzt die alten 4-Icon-Actions (die Card-Icons werden auf nur
- * noch ein "Details öffnen" reduziert, alles andere ins Panel).
+ * v1.1 12.05.2026:
+ *  - Neue Section "Rechtliches" mit AGB-Akzeptanz + Widerrufsverzicht-Status
+ *    (§ 356 Abs. 5 BGB). Felder kommen aus
+ *    SuperAdminTenantPanelController::panel() v1.3+.
+ * v1.0: Initial
  */
 (function() {
 'use strict';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
 const fmtDate = (iso) => {
-    if (!iso) return '—';
+    if (!iso) return '\u2014';
     try { return new Date(String(iso).replace(' ', 'T')).toLocaleDateString('de-DE'); }
-    catch(e) { return '—'; }
+    catch(e) { return '\u2014'; }
 };
 const fmtDateTime = (iso) => {
-    if (!iso) return '—';
+    if (!iso) return '\u2014';
     try {
         const d = new Date(String(iso).replace(' ', 'T'));
         return d.toLocaleDateString('de-DE') + ' ' + d.toLocaleTimeString('de-DE', {hour:'2-digit', minute:'2-digit'});
-    } catch(e) { return '—'; }
+    } catch(e) { return '\u2014'; }
 };
 
 async function apiCall(method, path, body) {
@@ -50,7 +47,6 @@ function toast(msg, type) {
     }
 }
 
-// ═══ STYLES (einmalig injizieren) ═══
 function injectStyles() {
     if (document.getElementById('satd-styles')) return;
     const s = document.createElement('style');
@@ -85,6 +81,9 @@ function injectStyles() {
 .satd-feature-chip{display:inline-block;background:#eef2ff;color:#3730a3;padding:3px 8px;border-radius:4px;font-size:11px;margin:2px;}
 .satd-ticket{background:#fffbeb;border-left:3px solid #f59e0b;padding:8px 10px;border-radius:4px;margin-bottom:6px;font-size:12px;}
 .satd-empty{color:#94a3b8;font-size:12px;font-style:italic;text-align:center;padding:12px;}
+.satd-legal-ok{color:#047857;font-weight:600;}
+.satd-legal-warn{color:#b45309;font-weight:600;}
+.satd-legal-bad{color:#b91c1c;font-weight:600;}
 .satd-modal-form{padding:16px;}
 .satd-modal-form label{display:block;font-size:12px;font-weight:600;margin-bottom:4px;color:#475569;}
 .satd-modal-form input,.satd-modal-form textarea{width:100%;padding:10px;border:1px solid #e2e8f0;border-radius:6px;font-size:14px;font-family:inherit;margin-bottom:12px;box-sizing:border-box;}
@@ -95,7 +94,6 @@ function injectStyles() {
     document.head.appendChild(s);
 }
 
-// ═══ PANEL ═══
 let currentTenantId = null;
 let currentOwnerEmail = null;
 
@@ -116,7 +114,6 @@ async function openPanel(tenantId) {
     injectStyles();
     currentTenantId = tenantId;
 
-    // Backdrop + Panel DOM
     document.getElementById('satd-backdrop')?.remove();
     document.getElementById('satd-panel')?.remove();
 
@@ -129,13 +126,12 @@ async function openPanel(tenantId) {
     const pn = document.createElement('div');
     pn.id = 'satd-panel';
     pn.className = 'satd-panel';
-    pn.innerHTML = `<div class="satd-head"><div><h2>Lade…</h2></div><button class="satd-close">&times;</button></div><div class="satd-body"><div class="satd-empty">Daten werden geladen…</div></div>`;
+    pn.innerHTML = `<div class="satd-head"><div><h2>Lade\u2026</h2></div><button class="satd-close">&times;</button></div><div class="satd-body"><div class="satd-empty">Daten werden geladen\u2026</div></div>`;
     document.body.appendChild(pn);
     pn.querySelector('.satd-close').addEventListener('click', closePanel);
 
     setTimeout(() => { bd.classList.add('open'); pn.classList.add('open'); }, 10);
 
-    // Daten laden
     let data;
     try {
         data = await apiCall('GET', `/superadmin/tenants/${tenantId}/panel`);
@@ -154,14 +150,25 @@ function render(pn, data) {
     const sub = t.subdomain || '';
     const ownerName = (t.first_name || '') + ' ' + (t.last_name || '');
     const features = data.features || [];
-    const webapps = data.webapps || [];
     const tickets = data.tickets || [];
     const a = data.activity || {};
 
+    // v1.1: Widerrufsverzicht-Status berechnen (§ 356 Abs. 5 BGB)
+    const waiverAt = t.withdrawal_waiver_at;
+    const waiverIp = t.withdrawal_waiver_ip;
+    const tosAt   = t.tos_accepted_at;
+    const legalRows = [];
+    legalRows.push(`<div class="satd-row"><span class="k">AGB akzeptiert</span><span class="v">${tosAt ? '<span class="satd-legal-ok">\u2713 ' + fmtDateTime(tosAt) + '</span>' : '<span class="satd-legal-bad">\u2717 fehlt</span>'}</span></div>`);
+    if (waiverAt) {
+        legalRows.push(`<div class="satd-row"><span class="k">Widerrufsverzicht<br><small style="color:#94a3b8;font-weight:400">\xA7 356 Abs. 5 BGB</small></span><span class="v"><span class="satd-legal-ok">\u2713 ${fmtDateTime(waiverAt)}</span>${waiverIp ? '<br><small style="color:#94a3b8;font-weight:400">IP: ' + esc(waiverIp) + '</small>' : ''}</span></div>`);
+    } else {
+        legalRows.push(`<div class="satd-row"><span class="k">Widerrufsverzicht<br><small style="color:#94a3b8;font-weight:400">\xA7 356 Abs. 5 BGB</small></span><span class="v"><span class="satd-legal-warn">\u26A0 nicht erteilt</span><br><small style="color:#94a3b8;font-weight:400">Altdaten vor 12.05.2026</small></span></div>`);
+    }
+
     pn.querySelector('.satd-head').innerHTML = `
         <div>
-            <h2>${esc(ownerName.trim() || t.name || '—')}</h2>
-            ${sub ? `<div class="sub"><a href="https://${esc(sub)}.glulando.de" target="_blank" style="color:#1E40AF;text-decoration:none;">${esc(sub)}.glulando.de ↗</a></div>` : ''}
+            <h2>${esc(ownerName.trim() || t.name || '\u2014')}</h2>
+            ${sub ? `<div class="sub"><a href="https://${esc(sub)}.glulando.de" target="_blank" style="color:#1E40AF;text-decoration:none;">${esc(sub)}.glulando.de \u2197</a></div>` : ''}
         </div>
         <button class="satd-close">&times;</button>
     `;
@@ -172,23 +179,23 @@ function render(pn, data) {
         : `<div class="satd-empty">Keine Platform-Features aktiv</div>`;
 
     const ticketHtml = tickets.length
-        ? tickets.map(tk => `<div class="satd-ticket"><strong>#${tk.id} ${esc(tk.subject || 'Kein Betreff')}</strong><br><span style="color:#64748b;">${esc(tk.status)} · ${fmtDate(tk.created_at)}</span></div>`).join('')
+        ? tickets.map(tk => `<div class="satd-ticket"><strong>#${tk.id} ${esc(tk.subject || 'Kein Betreff')}</strong><br><span style="color:#64748b;">${esc(tk.status)} \u00b7 ${fmtDate(tk.created_at)}</span></div>`).join('')
         : `<div class="satd-empty">Keine offenen Tickets</div>`;
 
     pn.querySelector('.satd-body').innerHTML = `
         <div class="satd-actions">
-            <button class="primary" data-action="email">✉️ E-Mail</button>
-            <button data-action="push">🔔 Push senden</button>
-            <button data-action="impersonate">👤 Einloggen</button>
-            <button data-action="dsgvo">📥 DSGVO-Export</button>
-            <button data-action="toggle">${isActive ? '🔒 Sperren' : '🔓 Reaktivieren'}</button>
-            <button class="danger" data-action="delete">🗑️ Löschen</button>
+            <button class="primary" data-action="email">\u2709\uFE0F E-Mail</button>
+            <button data-action="push">\uD83D\uDD14 Push senden</button>
+            <button data-action="impersonate">\uD83D\uDC64 Einloggen</button>
+            <button data-action="dsgvo">\uD83D\uDCE5 DSGVO-Export</button>
+            <button data-action="toggle">${isActive ? '\uD83D\uDD12 Sperren' : '\uD83D\uDD13 Reaktivieren'}</button>
+            <button class="danger" data-action="delete">\uD83D\uDDD1\uFE0F L\u00f6schen</button>
         </div>
 
         <div class="satd-section">
-            <h3>Übersicht</h3>
+            <h3>\u00dcbersicht</h3>
             <div class="satd-grid">
-                <div class="satd-stat"><div class="v">€${(data.total_revenue || 0).toFixed(0)}</div><div class="l">Revenue gesamt</div></div>
+                <div class="satd-stat"><div class="v">\u20AC${(data.total_revenue || 0).toFixed(0)}</div><div class="l">Revenue gesamt</div></div>
                 <div class="satd-stat"><div class="v">${t.member_count || 0}</div><div class="l">Mitglieder</div></div>
                 <div class="satd-stat"><div class="v">${features.length}</div><div class="l">Features aktiv</div></div>
                 <div class="satd-stat"><div class="v">${t.push_subs || 0}</div><div class="l">Push-Abos</div></div>
@@ -196,7 +203,7 @@ function render(pn, data) {
         </div>
 
         <div class="satd-section">
-            <h3>Aktivität (7 Tage)</h3>
+            <h3>Aktivit\u00e4t (7 Tage)</h3>
             <div class="satd-row"><span class="k">Aktive User</span><span class="v">${a.active_users_7d || 0}</span></div>
             <div class="satd-row"><span class="k">Posts</span><span class="v">${a.posts_7d || 0}</span></div>
             <div class="satd-row"><span class="k">Chat-Nachrichten</span><span class="v">${a.messages_7d || 0}</span></div>
@@ -205,12 +212,17 @@ function render(pn, data) {
 
         <div class="satd-section">
             <h3>Stammdaten</h3>
-            <div class="satd-row"><span class="k">E-Mail</span><span class="v">${esc(t.email || '—')}</span></div>
-            <div class="satd-row"><span class="k">Status</span><span class="v">${esc(t.status || '—')}</span></div>
+            <div class="satd-row"><span class="k">E-Mail</span><span class="v">${esc(t.email || '\u2014')}</span></div>
+            <div class="satd-row"><span class="k">Status</span><span class="v">${esc(t.status || '\u2014')}</span></div>
             <div class="satd-row"><span class="k">Angelegt</span><span class="v">${fmtDate(t.created_at)}</span></div>
-            ${t.referral_digistore_id ? `<div class="satd-row"><span class="k">Geworben von</span><span class="v">🤝 ${esc(t.referral_digistore_id)}</span></div>` : ''}
+            ${t.referral_digistore_id ? `<div class="satd-row"><span class="k">Geworben von</span><span class="v">\uD83E\uDD1D ${esc(t.referral_digistore_id)}</span></div>` : ''}
             ${data.referred_count > 0 ? `<div class="satd-row"><span class="k">Members via Partner</span><span class="v">${data.referred_count}</span></div>` : ''}
             ${t.lifetime_granted_at ? `<div class="satd-row"><span class="k">Lifetime seit</span><span class="v">${fmtDate(t.lifetime_granted_at)}</span></div>` : ''}
+        </div>
+
+        <div class="satd-section">
+            <h3>Rechtliches</h3>
+            ${legalRows.join('')}
         </div>
 
         <div class="satd-section">
@@ -224,13 +236,11 @@ function render(pn, data) {
         </div>
     `;
 
-    // Action-Handler
     pn.querySelectorAll('.satd-actions button').forEach(btn => {
         btn.addEventListener('click', () => handleAction(btn.dataset.action, t));
     });
 }
 
-// ═══ ACTIONS ═══
 async function handleAction(action, tenant) {
     switch (action) {
         case 'email': return openEmailModal(tenant);
@@ -264,7 +274,7 @@ function openModal(title, formHtml, onSubmit) {
     m.addEventListener('click', e => { if (e.target === m) close(); });
     m.querySelector('.satd-m-submit').addEventListener('click', async () => {
         const btn = m.querySelector('.satd-m-submit');
-        btn.disabled = true; btn.textContent = '…';
+        btn.disabled = true; btn.textContent = '\u2026';
         try { await onSubmit(m); close(); }
         catch (e) { toast(e.message, 'error'); btn.disabled = false; btn.textContent = 'Senden'; }
     });
@@ -310,13 +320,13 @@ async function doImpersonate(tenant) {
         if (res?.token && res?.subdomain) {
             const url = `https://${res.subdomain}.glulando.de/?gl_impersonate=${encodeURIComponent(res.token)}`;
             window.open(url, '_blank');
-            toast('Tab geöffnet. Falls Login-Maske erscheint: Seite einmal neu laden.');
+            toast('Tab ge\u00f6ffnet. Falls Login-Maske erscheint: Seite einmal neu laden.');
         }
     } catch (e) { toast(e.message, 'error'); }
 }
 
 async function doDsgvoExport(tenant) {
-    if (!confirm(`DSGVO-Export (Art. 15/20) für "${tenant.name || tenant.email}"?`)) return;
+    if (!confirm(`DSGVO-Export (Art. 15/20) f\u00fcr "${tenant.name || tenant.email}"?`)) return;
     try {
         const data = await apiCall('POST', `/superadmin/tenants/${currentTenantId}/data-export`);
         const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
@@ -331,46 +341,43 @@ async function doDsgvoExport(tenant) {
 
 async function doToggleStatus(tenant) {
     const newStatus = tenant.status === 'active' ? 'suspended' : 'active';
-    if (!confirm(`Status auf "${newStatus}" ändern?`)) return;
+    if (!confirm(`Status auf "${newStatus}" \u00e4ndern?`)) return;
     try {
         await apiCall('PATCH', `/superadmin/tenants/${currentTenantId}`, { status: newStatus });
-        toast('Status geändert');
+        toast('Status ge\u00e4ndert');
         closePanel();
         if (typeof Router !== 'undefined') Router.navigate('/superadmin/tenants');
     } catch (e) { toast(e.message, 'error'); }
 }
 
 async function doDelete(tenant) {
-    if (!confirm(`⚠️ "${tenant.name || tenant.email}" UNWIDERRUFLICH löschen?\n\nDSGVO Art. 17 — entfernt Users, Webapps, Push-Abos, Credits.`)) return;
-    if (!confirm(`Letzte Bestätigung: "${tenant.name || tenant.email}"?`)) return;
+    if (!confirm(`\u26A0\uFE0F "${tenant.name || tenant.email}" UNWIDERRUFLICH l\u00f6schen?\n\nDSGVO Art. 17 \u2014 entfernt Users, Webapps, Push-Abos, Credits.`)) return;
+    if (!confirm(`Letzte Best\u00e4tigung: "${tenant.name || tenant.email}"?`)) return;
     try {
         await apiCall('DELETE', `/superadmin/tenants/${currentTenantId}`);
-        toast('Kunde gelöscht');
+        toast('Kunde gel\u00f6scht');
         closePanel();
         if (typeof Router !== 'undefined') Router.navigate('/superadmin/tenants');
     } catch (e) { toast(e.message, 'error'); }
 }
 
-// ═══ KARTEN-PATCH ═══
 function patchCardsClickable() {
     const cards = document.querySelectorAll('.satc-card');
     cards.forEach(card => {
         if (card.dataset.detailPanelAttached === '1') return;
         card.dataset.detailPanelAttached = '1';
 
-        // Actions-Bereich: alte Buttons durch 1 "Details"-Button ersetzen
         const actions = card.querySelector('.satc-actions');
         const imp = card.querySelector('.satc-imp');
         const tenantId = imp ? imp.dataset.id : null;
         if (!tenantId || !actions) return;
 
-        actions.innerHTML = `<button class="btn btn-primary btn-sm" data-detail-id="${tenantId}" title="Details öffnen" style="padding:6px 12px;font-size:12px;">Details →</button>`;
+        actions.innerHTML = `<button class="btn btn-primary btn-sm" data-detail-id="${tenantId}" title="Details \u00f6ffnen" style="padding:6px 12px;font-size:12px;">Details \u2192</button>`;
         actions.querySelector('button').addEventListener('click', (e) => {
             e.stopPropagation();
             openPanel(tenantId);
         });
 
-        // Card selbst klickbar
         card.style.cursor = 'pointer';
         card.addEventListener('click', (e) => {
             if (e.target.closest('a, button, .satc-reveal')) return;
@@ -394,12 +401,11 @@ function observe() {
         setTimeout(patchCardsClickable, 1500);
     }
 
-    // ESC schließt Panel
     document.addEventListener('keydown', (e) => {
         if (e.key === 'Escape' && document.getElementById('satd-panel')) closePanel();
     });
 
-    console.log('[sa-tenant-detail v1.0] observer attached');
+    console.log('[sa-tenant-detail v1.1] observer attached');
 }
 
 if (document.readyState === 'loading') {
