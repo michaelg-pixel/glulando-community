@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — Admin Engagement Routes v4.7
+ * glulando — Admin Engagement Routes v4.8
+ * v4.8: + POST /gamification/seed-rewards (Standard-Rewards aus Master importieren)
  * v4.7: + GET /community-autopost/analytics (AutoPostAnalyticsController stub)
  * v4.6: + POST /support/tickets/{id}/ai-suggest (KI-Antwort-Vorschlag fuer Admin)
  * v4.5: FIX + /community-ai/config GET+POST (Route fehlte — Controller existiert seit v2.x)
@@ -144,6 +145,8 @@ return function ($r) {
     $r->patch('/booking/appointments/{id}', [BookingController::class, 'bookingUpdateAppointment']);
     $r->get('/booking/stats', [BookingController::class, 'bookingStats']);
 
+    // Gamification — static seed-rewards BEFORE wildcard {id}!
+    $r->post('/gamification/seed-rewards', [GamificationController::class, 'adminSeedRewards']); // v4.8
     $r->get('/gamification/rewards', [GamificationController::class, 'adminRewards']);
     $r->post('/gamification/rewards', [GamificationController::class, 'adminCreateReward']);
     $r->patch('/gamification/rewards/{id}', [GamificationController::class, 'adminUpdateReward']);
