@@ -1,6 +1,9 @@
 <?php
 /**
- * glulando.de — Application Entry Point v3.19
+ * glulando.de — Application Entry Point v3.20
+ * v3.20 12.05.2026: + /legal/widerrufsbelehrung im legalMap (passend zu
+ *         neuer View legal-widerrufsbelehrung.php). Fix fuer Footer-Links
+ *         der DS24-Danke-Seiten, die vorher in den SPA-Fallback fielen.
  * v3.19 12.05.2026: + Public Dispatch fuer /danke/feature/{feature_key}
  *         (DS24 Thank-You-URL pro Platform-Feature, analog zu /danke/space/).
  *         Vorher fiel /danke/feature/... in den SPA-Fallback (app.php),
@@ -110,7 +113,12 @@ if ($requestPath === '/unsubscribe') {
 $_legalHost = strtolower($_SERVER['HTTP_HOST'] ?? '');
 if (str_contains($_legalHost, ':')) { $_legalHost = explode(':', $_legalHost)[0]; }
 $_platformHosts = ['glulando.de', 'www.glulando.de', 'app.glulando.de', 'community.glulando.de'];
-$legalMap = ['/legal/impressum'=>'legal-impressum.php','/legal/datenschutz'=>'legal-datenschutz.php','/legal/agb'=>'legal-agb.php'];
+$legalMap = [
+    '/legal/impressum'         => 'legal-impressum.php',
+    '/legal/datenschutz'       => 'legal-datenschutz.php',
+    '/legal/agb'               => 'legal-agb.php',
+    '/legal/widerrufsbelehrung'=> 'legal-widerrufsbelehrung.php',
+];
 if (in_array($_legalHost, $_platformHosts, true) && isset($legalMap[$requestPath])) {
     require __DIR__ . '/views/' . $legalMap[$requestPath]; exit;
 }
