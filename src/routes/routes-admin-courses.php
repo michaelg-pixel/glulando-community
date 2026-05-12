@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Admin Course Routes v1.4
+ * glulando.de — Admin Course Routes v1.5
+ * v1.5: + /ai-generate (KI-Verkaufstext + Bullets im Modal)
  * v1.4: + /{id}/promote-by-expert (KI-Experte empfiehlt Kurs/Bundle)
  * v1.3: + Certificate-Config Endpoints
  * v1.2: + Promote-Endpoints
@@ -9,6 +10,7 @@
 
 use Glulando\Controllers\AdminCourseController;
 use Glulando\Controllers\AdminCoursePromoController;
+use Glulando\Controllers\CourseAiAssistController;
 use Glulando\Controllers\CourseCertificateController;
 use Glulando\Middleware\AuthMiddleware;
 use Glulando\Middleware\RoleMiddleware;
@@ -16,6 +18,9 @@ use Glulando\Middleware\RoleMiddleware;
 return function ($router) {
     $router->group('/api/v1/admin/courses', function ($r) {
         $r->get('/feature-status', [AdminCourseController::class, 'featureStatus']);
+
+        // KI-Assist (v1.5) — vor der wildcard-Route '/{id}/detail' platzieren
+        $r->post('/ai-generate',     [CourseAiAssistController::class, 'generate']);
 
         $r->get('',                  [AdminCourseController::class, 'listCourses']);
         $r->get('/{id}/detail',      [AdminCourseController::class, 'courseDetail']);
