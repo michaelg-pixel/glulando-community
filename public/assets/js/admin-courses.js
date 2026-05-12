@@ -1,5 +1,5 @@
 /**
- * glulando — Admin Courses v1.1
+ * glulando — Admin Courses v1.2
  *
  * Verwaltung von Videokursen + Bundles fuer Admins.
  * Gating: video_courses Add-On (DS24-Produkt 75457, 777€).
@@ -9,8 +9,10 @@
  * Detail-Editor: /admin/courses/{id}/edit  → admin-course-editor.js
  * Mobile-optimiert
  *
+ * v1.2 (Mai 2026): Begriffe vereinheitlicht — "Editor" → "📚 Inhalte",
+ *                  "Grunddaten" → "Einstellungen". Tooltips für alle Icons.
  * v1.1 (Mai 2026): Thank-You-URL wird automatisch generiert (subdomain/kurs/danke/{slug})
- * und im Modal mit Copy-Button angezeigt. Bei Neuanlage Hinweis "nach Speichern verfügbar".
+ *                  und im Modal mit Copy-Button angezeigt.
  */
 
 Router.add('/admin/courses', async function PageAdminCourses(_, el) {
@@ -129,9 +131,9 @@ Router.add('/admin/courses', async function PageAdminCourses(_, el) {
                     ${c.module_count || 0} Module · ${c.enrollment_count || 0} Käufe
                 </div>
                 <div style="display:flex;gap:4px;flex-wrap:wrap">
-                    <button class="btn btn-primary c-edit" data-id="${c.id}" style="flex:1;min-width:90px;padding:6px 8px;font-size:12px">Editor</button>
-                    <button class="btn btn-ghost c-meta" data-id="${c.id}" style="padding:6px 8px;font-size:12px" title="Grunddaten">⚙️</button>
-                    <button class="btn btn-ghost c-del" data-id="${c.id}" style="padding:6px 8px;font-size:12px" title="Löschen">🗑️</button>
+                    <button class="btn btn-primary c-edit" data-id="${c.id}" style="flex:1;min-width:90px;padding:6px 8px;font-size:12px" title="Module + Lektionen bearbeiten">📚 Inhalte</button>
+                    <button class="btn btn-ghost c-meta" data-id="${c.id}" style="padding:6px 8px;font-size:12px" title="Einstellungen (Titel, Preis, Cover, DS24)">⚙️</button>
+                    <button class="btn btn-ghost c-del" data-id="${c.id}" style="padding:6px 8px;font-size:12px" title="Kurs löschen">🗑️</button>
                 </div>
             </div>
         </div>`;
@@ -150,8 +152,8 @@ Router.add('/admin/courses', async function PageAdminCourses(_, el) {
                     ${courseList.length} Kurse${titles.length ? ': ' + titles.map(H.esc).join(', ') + (courseList.length > 3 ? '…' : '') : ''}
                 </div>
                 <div style="display:flex;gap:4px">
-                    <button class="btn btn-ghost b-edit" data-id="${b.id}" style="flex:1;padding:6px 8px;font-size:12px">✏️ Bearbeiten</button>
-                    <button class="btn btn-ghost b-del" data-id="${b.id}" style="padding:6px 8px;font-size:12px">🗑️</button>
+                    <button class="btn btn-ghost b-edit" data-id="${b.id}" style="flex:1;padding:6px 8px;font-size:12px" title="Bundle bearbeiten">✏️ Bearbeiten</button>
+                    <button class="btn btn-ghost b-del" data-id="${b.id}" style="padding:6px 8px;font-size:12px" title="Bundle löschen">🗑️</button>
                 </div>
             </div>
         </div>`;
@@ -161,7 +163,6 @@ Router.add('/admin/courses', async function PageAdminCourses(_, el) {
     function thankUrlBlock(slug, customUrl, inputId) {
         const auto = autoThankUrl(slug);
         if (!auto) {
-            // Neuanlage – noch kein Slug vorhanden
             return `<div class="form-group">
                 <label class="form-label">📎 DS24 Thank-You-URL <span class="text-xs text-muted">(in DS24 hinterlegen)</span></label>
                 <div style="padding:10px 12px;background:var(--bg-secondary);border:1px dashed var(--border);border-radius:8px;font-size:13px;color:var(--text-muted)">
@@ -170,7 +171,6 @@ Router.add('/admin/courses', async function PageAdminCourses(_, el) {
                 <input type="hidden" id="${inputId}" value="">
             </div>`;
         }
-        // Edit: read-only Display + Copy
         const displayUrl = customUrl && customUrl.trim() ? customUrl : auto;
         return `<div class="form-group">
             <label class="form-label">📎 DS24 Thank-You-URL <span class="text-xs text-muted">(diese URL in DS24 hinterlegen)</span></label>
@@ -184,7 +184,6 @@ Router.add('/admin/courses', async function PageAdminCourses(_, el) {
         </div>`;
     }
 
-    // Reusable: Copy-Handler binden
     function bindCopy(inputId, modal) {
         const btn = modal.querySelector(`.${inputId}-copy`);
         const inp = document.getElementById(`${inputId}-display`);
@@ -202,7 +201,7 @@ Router.add('/admin/courses', async function PageAdminCourses(_, el) {
         const isEdit = !!item;
         const bullets = item?.sales_bullets ? (typeof item.sales_bullets === 'string' ? JSON.parse(item.sales_bullets) : item.sales_bullets) : [];
         const m = makeModal(`
-            <h3 style="margin:0 0 12px">${isEdit ? '⚙️ Kurs-Grunddaten' : '＋ Neuer Kurs'}</h3>
+            <h3 style="margin:0 0 12px">${isEdit ? '⚙️ Einstellungen' : '＋ Neuer Kurs'}</h3>
             <div class="form-group"><label class="form-label">Titel *</label>
                 <input class="form-input" id="cm-title" value="${H.esc(item?.title || '')}" placeholder="z.B. Online-Business für Einsteiger" maxlength="255"></div>
             <div class="form-group"><label class="form-label">Verkaufs-Headline</label>
@@ -211,7 +210,7 @@ Router.add('/admin/courses', async function PageAdminCourses(_, el) {
                 <textarea class="form-textarea" id="cm-desc" rows="4" placeholder="Erklär was der Kurs bringt...">${H.esc(item?.description || '')}</textarea></div>
             <div class="form-group"><label class="form-label">Was lernt der Kunde? (1 pro Zeile)</label>
                 <textarea class="form-textarea" id="cm-bullets" rows="4" placeholder="Punkt 1\nPunkt 2\nPunkt 3">${H.esc(bullets.join('\n'))}</textarea></div>
-            <div class="form-group"><label class="form-label">Thumbnail-URL</label>
+            <div class="form-group"><label class="form-label">Thumbnail-URL <span class="text-xs text-muted">(oder unten generieren)</span></label>
                 <input class="form-input" id="cm-thumb" value="${H.esc(item?.thumbnail_url || '')}" placeholder="https://..." maxlength="500"></div>
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
                 <div class="form-group"><label class="form-label">Preis (€)</label>
