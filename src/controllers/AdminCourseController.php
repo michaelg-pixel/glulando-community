@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Admin Course Controller v1.0
+ * glulando.de — Admin Course Controller v1.1
+ * v1.1: + courseDetail (Module + Lektionen geschachtelt) fuer Editor-UI
  *
  * Verwaltung von Videokursen (Kurs / Modul / Lektion / Bundle).
  *
@@ -15,6 +16,7 @@
  * Endpoints (alle unter /api/v1/admin/courses, AuthMiddleware + admin-Role):
  *   GET    /feature-status
  *   GET    /                       — Liste eigener Kurse + Bundles
+ *   GET    /{id}/detail            — Kurs mit Modulen + Lektionen (Editor)
  *   POST   /                       — Kurs anlegen
  *   PATCH  /{id}                   — Kurs aktualisieren
  *   DELETE /{id}                   — Kurs loeschen
@@ -89,13 +91,49 @@ class AdminCourseController
         );
         $bundles = $this->db->query(
             "SELECT id, name AS title, slug, description, bundle_price AS price,
-                    digistore_product_id, ds24_thankyou_url, active AS status, created_at
+                    digistore_product_id, ds24_thankyou_url, active AS status, courses, created_at
              FROM course_bundles
              WHERE webapp_id = ?
              ORDER BY created_at DESC",
             [$wid]
         );
         Response::success(['courses' => $courses, 'bundles' => $bundles]);
+    }
+
+    public function courseDetail(array $params): void
+    {
+        $this->requireFeature();
+        $wid = $this->wid();
+        $id  = (int)($params['id'] ?? 0);
+        if (!$this->ownsCourse($id, $wid)) { Response::error('Kurs nicht gefunden', 404); return; }
+
+        $course = $this->db->queryOne(
+            "SELECT id, title, slug, description, sales_headline, sales_bullets,
+                    thumbnail_url, price, digistore_product_id, ds24_thankyou_url,
+                    status, created_at
+             FROM courses WHERE id = ?",
+            [$id]
+        );
+
+        $modules = $this->db->query(
+            "SELECT id, title, description, sort_order, drip_type, drip_days
+             FROM course_modules WHERE course_id = ? ORDER BY sort_order ASC, id ASC",
+            [$id]
+        );
+
+        $lessons = $this->db->query(
+            "SELECT id, module_id, title, description, video_url, thumbnail_url,
+                    sort_order, is_free_preview, drip_days, duration_seconds
+             FROM course_videos WHERE course_id = ? ORDER BY sort_order ASC, id ASC",
+            [$id]
+        );
+
+        // Lektionen den Modulen zuordnen
+        foreach ($modules as $m) {
+            $m->lessons = array_values(array_filter($lessons, fn($l) => (int)$l->module_id === (int)$m->id));
+        }
+
+        Response::success(['course' => $course, 'modules' => $modules]);
     }
 
     public function createCourse(array $params): void
@@ -188,11 +226,15 @@ class AdminCourseController
             $dripType = 'immediate';
         }
 
+        // Naechste sort_order
+        $next = $this->db->queryOne("SELECT COALESCE(MAX(sort_order),0)+1 AS n FROM course_modules WHERE course_id = ?", [$courseId]);
+        $sortOrder = isset($in['sort_order']) ? (int)$in['sort_order'] : (int)$next->n;
+
         $id = $this->db->insert(
             "INSERT INTO course_modules (course_id, title, description, sort_order, drip_type, drip_days)
              VALUES (?, ?, ?, ?, ?, ?)",
             [$courseId, trim($in['title']), trim((string)($in['description'] ?? '')),
-             (int)($in['sort_order'] ?? 0), $dripType, (int)($in['drip_days'] ?? 0)]
+             $sortOrder, $dripType, (int)($in['drip_days'] ?? 0)]
         );
         Response::success(['id' => $id], 'Modul angelegt', 201);
     }
@@ -251,6 +293,10 @@ class AdminCourseController
         $in = $this->json();
         if (empty(trim((string)($in['title'] ?? '')))) { Response::error('Titel erforderlich', 422); return; }
 
+        // Naechste sort_order pro Modul
+        $next = $this->db->queryOne("SELECT COALESCE(MAX(sort_order),0)+1 AS n FROM course_videos WHERE module_id = ?", [$moduleId]);
+        $sortOrder = isset($in['sort_order']) ? (int)$in['sort_order'] : (int)$next->n;
+
         $id = $this->db->insert(
             "INSERT INTO course_videos
                 (course_id, module_id, title, description, video_url, thumbnail_url,
@@ -260,7 +306,7 @@ class AdminCourseController
              trim((string)($in['description'] ?? '')),
              trim((string)($in['video_url'] ?? '')),
              trim((string)($in['thumbnail_url'] ?? '')),
-             (int)($in['sort_order'] ?? 0),
+             $sortOrder,
              (int)(bool)($in['is_free_preview'] ?? false),
              (int)($in['drip_days'] ?? 0)]
         );
@@ -315,7 +361,6 @@ class AdminCourseController
         if (empty(trim((string)($in['name'] ?? '')))) { Response::error('Name erforderlich', 422); return; }
         if (empty($in['courses']) || !is_array($in['courses'])) { Response::error('Mindestens 1 Kurs erforderlich', 422); return; }
 
-        // Pruefen: alle Kurse gehoeren dem Tenant
         $courseIds = array_map('intval', $in['courses']);
         $check = $this->db->queryOne(
             "SELECT COUNT(*) AS n FROM courses WHERE webapp_id = ? AND id IN (" . implode(',', array_fill(0, count($courseIds), '?')) . ")",
