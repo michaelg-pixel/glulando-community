@@ -1,5 +1,7 @@
 /**
- * glulando SPA — Admin Gamification v2.0
+ * glulando SPA — Admin Gamification v2.1
+ * v2.1: + Rewards-Import-Button (Empty-State + Header) analog "Punkte pro Aktion"
+ *       → POST /admin/gamification/seed-rewards
  * v2.0: + Tab "🎯 Punkte pro Aktion" (Earn-Rules verwalten, Default-Tab)
  *       + Member /rewards komplett neu: nur Punktestand + Earn-Rules-Übersicht
  *       + Reward-Einlösung im Frontend ausgeblendet (Backend bleibt erhalten)
@@ -103,19 +105,51 @@ async function PageAdminGamification(_, el) {
         }));
     }
 
-    // ─── Rewards Tab (bestehend) ─────────────────────
+    // ─── Rewards Tab ─────────────────────────────────
     async function renderRewards(area) {
         const data = await API.get('/admin/gamification/rewards').catch(()=>null);
         const rewards = data?.rewards || [];
-        const header = `<div class="flex justify-end mb-3"><button class="btn btn-primary btn-sm" id="add-reward-btn">${icon('plus')} Neuer Reward</button></div>`;
+
+        // v2.1: Import-Handler (wird sowohl im Empty-State als auch im Header genutzt)
+        async function importRewards(silent) {
+            if (!silent && !confirm('Standard-Rewards aus der Glulando-Vorlage importieren?\n\nVorhandene Rewards mit gleichem Titel werden übersprungen.')) return;
+            const res = await API.post('/admin/gamification/seed-rewards');
+            if (res) {
+                const msg = res.seeded > 0
+                    ? `${res.seeded} Rewards importiert!${res.skipped ? ` (${res.skipped} übersprungen)` : ''}`
+                    : 'Keine neuen Rewards – alle bereits vorhanden.';
+                Toast.success(msg);
+                renderTab('rewards');
+            }
+        }
+
         if (!rewards.length) {
-            area.innerHTML = header + `<div class="empty-state"><div class="icon">🎁</div><h3>Noch keine Rewards</h3>
-                <p class="text-muted">Rewards (Kurse, Webinare, Assets) zum Einlösen mit Punkten – Member-UI dafür kommt in Kürze.</p></div>`;
+            area.innerHTML = `<div class="empty-state"><div class="icon">🎁</div>
+                <h3>Noch keine Rewards</h3>
+                <p class="text-muted">Importiere die Standard-Vorlage mit 16 fertigen Rewards (Badges, Avatar-Rahmen, Post-Boost, Coach-DM uvm.) oder lege eigene an.</p>
+                <div class="flex justify-center gap-2" style="flex-wrap:wrap;margin-top:14px;">
+                    <button class="btn btn-primary" id="seed-rewards-btn">📥 Standard-Rewards übernehmen</button>
+                    <button class="btn btn-secondary" id="add-reward-btn">${icon('plus')} Eigener Reward</button>
+                </div></div>`;
+            document.getElementById('seed-rewards-btn').addEventListener('click', () => importRewards(true));
             document.getElementById('add-reward-btn').addEventListener('click', () => openRewardEditor(null, () => renderTab('rewards')));
             return;
         }
-        const typeLabels = { course:'📚 Kurs', webinar:'🎥 Webinar', vsl:'🎬 VSL', asset:'📦 Asset', custom:'✨ Custom' };
-        area.innerHTML = header + rewards.map(r => `
+
+        const typeLabels = { course:'📚 Kurs', webinar:'🎥 Webinar', vsl:'🎬 VSL', asset:'📦 Asset', custom:'✨ Custom',
+            badge:'🏅 Badge', avatar_frame:'🖼️ Rahmen', post_boost:'🚀 Post-Boost', coach_dm:'💬 Coach-DM',
+            ai_premium:'⚡ AI-Premium', pdf_unlock:'📄 PDF', event_vip:'🎟️ Event-VIP',
+            coaching_discount:'💰 Rabatt', multiplier:'✖️ Multiplier', referral_boost:'🔗 Referral',
+            super_like:'⭐ Super-Like', space_premium:'🔒 Premium-Space' };
+
+        area.innerHTML = `
+            <div class="flex justify-end gap-2 mb-3" style="flex-wrap:wrap;">
+                <button class="btn btn-secondary btn-sm" id="seed-rewards-btn" title="Standard-Rewards aus Glulando-Vorlage importieren">
+                    📥 Vorlage importieren
+                </button>
+                <button class="btn btn-primary btn-sm" id="add-reward-btn">${icon('plus')} Neuer Reward</button>
+            </div>
+            ${rewards.map(r => `
             <div class="card mb-2" style="border-left:3px solid ${r.status==='active'?'var(--success)':'var(--border)'};">
                 <div class="card-body" style="padding:12px 14px;">
                     <div class="flex justify-between items-center" style="gap:8px;flex-wrap:wrap;">
@@ -133,7 +167,9 @@ async function PageAdminGamification(_, el) {
                         </div>
                     </div>
                 </div>
-            </div>`).join('');
+            </div>`).join('')}`;
+
+        document.getElementById('seed-rewards-btn').addEventListener('click', () => importRewards(false));
         document.getElementById('add-reward-btn').addEventListener('click', () => openRewardEditor(null, () => renderTab('rewards')));
         area.querySelectorAll('.edit-rw').forEach(b => b.addEventListener('click', () => openRewardEditor(rewards.find(r=>r.id==b.dataset.id), () => renderTab('rewards'))));
         area.querySelectorAll('.del-rw').forEach(b => b.addEventListener('click', async () => {
