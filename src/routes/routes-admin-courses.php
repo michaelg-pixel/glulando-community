@@ -1,15 +1,14 @@
 <?php
 /**
- * glulando.de — Admin Course Routes v1.2
+ * glulando.de — Admin Course Routes v1.3
+ * v1.3: + Certificate-Config Endpoints (GET/PUT /{id}/certificate)
  * v1.2: + Promote-Endpoints (Feed-Post erstellen aus Kurs / Bundle)
  * v1.1: + GET /{id}/detail fuer Editor-UI
- *
- * Gating: AdminCourseController prueft intern via FeatureService::hasPurchased
- * auf 'video_courses' (DS24-Produkt 75457).
  */
 
 use Glulando\Controllers\AdminCourseController;
 use Glulando\Controllers\AdminCoursePromoController;
+use Glulando\Controllers\CourseCertificateController;
 use Glulando\Middleware\AuthMiddleware;
 use Glulando\Middleware\RoleMiddleware;
 
@@ -40,8 +39,12 @@ return function ($router) {
         $r->patch('/bundles/{id}',   [AdminCourseController::class, 'updateBundle']);
         $r->delete('/bundles/{id}',  [AdminCourseController::class, 'deleteBundle']);
 
-        // Promote (Feed-Post veroeffentlichen)
+        // Promote
         $r->post('/{id}/promote',         [AdminCoursePromoController::class, 'promoteCourse']);
         $r->post('/bundles/{id}/promote', [AdminCoursePromoController::class, 'promoteBundle']);
+
+        // Zertifikat-Config (v1.3)
+        $r->get('/{id}/certificate', [CourseCertificateController::class, 'getConfig']);
+        $r->put('/{id}/certificate', [CourseCertificateController::class, 'saveConfig']);
     }, [new AuthMiddleware(), RoleMiddleware::admin()]);
 };
