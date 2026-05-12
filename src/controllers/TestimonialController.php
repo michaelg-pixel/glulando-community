@@ -1,26 +1,15 @@
 <?php
 /**
- * glulando.de — Testimonial Controller v1.2
+ * glulando.de — Testimonial Controller v1.3
+ *
+ * v1.3 12.05.2026: requireSuperAdmin() liest jetzt $GLOBALS['auth_user']
+ *   (gesetzt von AuthMiddleware) statt der nicht-existenten Methode
+ *   AuthMiddleware::getUser() — vorheriger 500-Fehler behoben.
+ *   Routes liegen nun in einer Middleware-Group (siehe routes-testimonials.php v1.2).
  *
  * v1.2 12.05.2026: Robuster Upload-Dir-Resolver + bessere Fehler-Diagnose.
- *   - Fallback auf storage/uploads/testimonials wenn public/uploads/testimonials nicht
- *     erstellbar ist (Webroot kann je nach Server schreibgeschützt sein).
- *   - mkdir mit Retry + chmod 0775 (Group-Write fuer Hostinger-User+nginx-Group).
- *   - Detaillierte error_log-Ausgaben (Pfad, perm, owner) statt nur generischer Fehlermsg.
- *   - Bei Schreib-Versagen: präzise Fehlermeldung an Frontend ("Bitte info@glulando.de
- *     kontaktieren") + Hinweis fuer Admin im Log.
- *
  * v1.1: + adminGetSettings / adminSaveSettings.
  * v1.0: Initial.
- *
- * Routes:
- *   POST /api/v1/testimonials/submit               — Public, FormData
- *   GET  /api/v1/admin/testimonials                — SuperAdmin
- *   GET  /api/v1/admin/testimonials/settings/all   — SuperAdmin
- *   PATCH /api/v1/admin/testimonials/settings      — SuperAdmin
- *   GET  /api/v1/admin/testimonials/{id}           — SuperAdmin
- *   PATCH /api/v1/admin/testimonials/{id}          — SuperAdmin
- *   DELETE /api/v1/admin/testimonials/{id}         — SuperAdmin
  */
 
 namespace Glulando\Controllers;
@@ -75,7 +64,6 @@ class TestimonialController
         if ($hasFile) {
             $f = $_FILES['video'];
 
-            // PHP Upload-Fehlercodes vorab prüfen
             if ($f['error'] !== UPLOAD_ERR_OK) {
                 error_log('[Testimonial] PHP-Upload-Error code=' . $f['error']);
                 Response::error('Upload fehlgeschlagen (Code ' . $f['error'] . '). Datei evtl. zu groß oder Verbindung abgebrochen.', 400); return;
@@ -94,7 +82,6 @@ class TestimonialController
                 Response::error('Datei ist kein gültiges Video.', 415); return;
             }
 
-            // ─── Upload-Dir resolven (mit Fallback) ────────────────────
             $uploadDir = $this->resolveUploadDir();
             if (!$uploadDir) {
                 Response::error('Datei konnte nicht gespeichert werden. Bitte kontaktiere info@glulando.de oder nutze die Link-Option.', 500);
@@ -141,14 +128,6 @@ class TestimonialController
         Response::success(['id' => $id, 'message' => 'Vielen Dank für dein Testimonial!']);
     }
 
-    /**
-     * Resolved schreibbares Upload-Verzeichnis.
-     * 1. Primär: public/uploads/testimonials → direkt via /uploads/testimonials/ erreichbar
-     * 2. Fallback: storage/uploads/testimonials → wird via /uploads/-Passthrough in
-     *    index.php nicht erreicht; in dem Fall liegt die Datei nur auf Disk fuer Admin
-     *    (Admin oeffnet sie ueber SuperAdmin-Tab via separater protected Route — noch zu bauen).
-     *    Fuer den initialen Fix reicht (1); (2) ist Sicherheits-Netz.
-     */
     private function resolveUploadDir(): ?array
     {
         $base = dirname(__DIR__, 2);
@@ -163,7 +142,6 @@ class TestimonialController
                     continue;
                 }
             }
-            // Permissions sicherstellen
             @chmod($c['abs'], 0775);
             if (is_writable($c['abs'])) {
                 return $c;
@@ -183,7 +161,7 @@ class TestimonialController
         $status = $_GET['status'] ?? null;
         $where = $status ? "WHERE status = ?" : "";
         $args  = $status ? [$status] : [];
-        $rows = $db->query("SELECT id, name, email, phone, city, status, video_url, video_file_path, selected_script, created_at, processed_at FROM testimonials $where ORDER BY created_at DESC LIMIT 200", $args);
+        $rows = $db->query("SELECT id, name, email, phone, city, status, video_url, video_file_path, selected_script, consent_at, created_at, processed_at FROM testimonials $where ORDER BY created_at DESC LIMIT 200", $args);
         $counts = $db->query("SELECT status, COUNT(*) AS n FROM testimonials GROUP BY status");
         $cnt = ['new' => 0, 'contacted' => 0, 'account_created' => 0, 'declined' => 0];
         foreach ($counts as $r) { $cnt[$r->status] = (int)$r->n; }
@@ -281,13 +259,21 @@ class TestimonialController
 
     // ─── Helpers ────────────────────────────────────────────────────
 
+    /**
+     * v1.3: Liest User aus $GLOBALS['auth_user'] (von AuthMiddleware gesetzt).
+     * Rolle wird zusaetzlich von RoleMiddleware::superadmin() in der Route-Group
+     * vorgeprueft — dieser Check ist nur Defense-in-Depth.
+     */
     private function requireSuperAdmin(): int
     {
-        $user = \Glulando\Middleware\AuthMiddleware::getUser();
-        if (!$user || empty($user->is_superadmin)) {
-            Response::error('Nicht autorisiert.', 403); exit;
+        $user = $GLOBALS['auth_user'] ?? null;
+        $role = $user->role ?? (is_array($user) ? ($user['role'] ?? '') : '');
+        if (!$user || $role !== 'superadmin') {
+            Response::error('Nicht autorisiert.', 403);
+            exit;
         }
-        return (int)$user->id;
+        $id = $user->id ?? $user->sub ?? (is_array($user) ? ($user['id'] ?? $user['sub'] ?? 0) : 0);
+        return (int)$id;
     }
 
     private function utf8ToAscii(string $s): string
