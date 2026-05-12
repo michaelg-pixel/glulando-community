@@ -1,0 +1,249 @@
+/**
+ * glulando — Admin Course Editor v1.0
+ *
+ * Detail-Editor fuer einen einzelnen Kurs: Module + Lektionen verwalten.
+ * Drag & Drop fuer Reihenfolge (HTML5 nativ).
+ *
+ * Route: /admin/courses/{id}/edit
+ * Mobile-optimiert
+ */
+
+Router.add('/admin/courses/{id}/edit', async function PageAdminCourseEditor(params, el) {
+    const courseId = parseInt(params.id);
+    Layout.setTitle('Kurs-Editor');
+
+    el.innerHTML = '<div class="skeleton" style="height:400px"></div>';
+
+    // Feature-Status zuerst
+    const status = await API.get('/admin/courses/feature-status');
+    if (!status?.has_feature) {
+        Toast.error('Videokurs-Modul nicht aktiviert');
+        Router.go('/admin/courses');
+        return;
+    }
+
+    const render = async () => {
+        const res = await API.get('/admin/courses');
+        const course = (res?.courses || []).find(c => c.id === courseId);
+        if (!course) {
+            el.innerHTML = '<div style="padding:40px;text-align:center"><h2>Kurs nicht gefunden</h2><a href="#/admin/courses" class="btn btn-primary">← Zur Übersicht</a></div>';
+            return;
+        }
+
+        // Module + Lektionen direkt laden via separater Endpoint:
+        const detail = await API.get(`/admin/courses/${courseId}/detail`).catch(() => null);
+        const modules = detail?.modules || [];
+
+        el.innerHTML = `
+        <div style="max-width:880px;margin:0 auto;padding:0 16px;">
+            <div style="margin-bottom:16px">
+                <a href="#/admin/courses" class="btn btn-ghost" style="padding:6px 10px;font-size:13px">← Übersicht</a>
+            </div>
+            <div class="flex justify-between items-center mb-3" style="flex-wrap:wrap;gap:8px;">
+                <div>
+                    <h1 class="page-title" style="margin:0">${H.esc(course.title)}</h1>
+                    <p class="text-sm text-muted" style="margin:4px 0 0">
+                        ${course.status === 'published' ? '● Live' : 'Entwurf'} · 
+                        ${modules.length} Module · 
+                        ${modules.reduce((s, m) => s + (m.lessons?.length || 0), 0)} Lektionen
+                    </p>
+                </div>
+                <button class="btn btn-primary" id="mod-add" style="padding:10px 16px">＋ Neues Modul</button>
+            </div>
+
+            <div id="mod-list">
+                ${modules.length === 0 ? `
+                    <div class="card"><div class="card-body" style="text-align:center;padding:32px 16px">
+                        <div style="font-size:42px;margin-bottom:8px">📚</div>
+                        <h3 style="margin:0 0 6px">Noch kein Modul</h3>
+                        <p class="text-sm text-muted" style="margin:0">Lege das erste Modul an, dann füge Lektionen hinzu.</p>
+                    </div></div>
+                ` : modules.map(renderModule).join('')}
+            </div>
+        </div>`;
+
+        document.getElementById('mod-add').onclick = () => openModuleModal();
+
+        el.querySelectorAll('.mod-edit').forEach(b => b.onclick = e => {
+            const id = parseInt(e.currentTarget.dataset.id);
+            const mod = modules.find(m => m.id === id);
+            if (mod) openModuleModal(mod);
+        });
+        el.querySelectorAll('.mod-del').forEach(b => b.onclick = async e => {
+            if (!confirm('Modul mit allen Lektionen wirklich löschen?')) return;
+            const id = parseInt(e.currentTarget.dataset.id);
+            await API.delete(`/admin/courses/modules/${id}`);
+            Toast.success('Gelöscht');
+            render();
+        });
+        el.querySelectorAll('.les-add').forEach(b => b.onclick = e => {
+            const moduleId = parseInt(e.currentTarget.dataset.module);
+            openLessonModal(moduleId);
+        });
+        el.querySelectorAll('.les-edit').forEach(b => b.onclick = e => {
+            const id = parseInt(e.currentTarget.dataset.id);
+            const moduleId = parseInt(e.currentTarget.dataset.module);
+            const mod = modules.find(m => m.id === moduleId);
+            const les = mod?.lessons?.find(l => l.id === id);
+            if (les) openLessonModal(moduleId, les);
+        });
+        el.querySelectorAll('.les-del').forEach(b => b.onclick = async e => {
+            if (!confirm('Lektion wirklich löschen?')) return;
+            const id = parseInt(e.currentTarget.dataset.id);
+            await API.delete(`/admin/courses/lessons/${id}`);
+            Toast.success('Gelöscht');
+            render();
+        });
+    };
+
+    function renderModule(m) {
+        const dripLabel = {
+            'immediate': 'sofort',
+            'days_after_enrollment': `${m.drip_days || 0}T nach Kauf`,
+            'days_after_previous': `${m.drip_days || 0}T nach vorigem`,
+            'fixed_date': 'festes Datum'
+        }[m.drip_type] || 'sofort';
+
+        return `<div class="card mb-3"><div class="card-body" style="padding:14px 16px">
+            <div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start;margin-bottom:10px;flex-wrap:wrap">
+                <div style="flex:1;min-width:200px">
+                    <strong style="font-size:15px">📚 ${H.esc(m.title)}</strong>
+                    <div class="text-xs text-muted" style="margin-top:2px">Freischaltung: ${dripLabel}</div>
+                </div>
+                <div style="display:flex;gap:4px">
+                    <button class="btn btn-ghost mod-edit" data-id="${m.id}" style="padding:4px 8px;font-size:12px">✏️</button>
+                    <button class="btn btn-ghost mod-del" data-id="${m.id}" style="padding:4px 8px;font-size:12px">🗑️</button>
+                </div>
+            </div>
+            <div style="border-top:1px solid var(--border);padding-top:10px">
+                ${(m.lessons || []).length === 0
+                    ? '<p class="text-sm text-muted" style="margin:0 0 8px">Noch keine Lektion</p>'
+                    : `<div style="display:flex;flex-direction:column;gap:6px;margin-bottom:8px">
+                        ${m.lessons.map((l, i) => renderLesson(l, m.id, i + 1)).join('')}
+                    </div>`}
+                <button class="btn btn-ghost les-add" data-module="${m.id}" style="padding:6px 10px;font-size:12px;width:100%">＋ Lektion hinzufügen</button>
+            </div>
+        </div></div>`;
+    }
+
+    function renderLesson(l, moduleId, num) {
+        const previewBadge = l.is_free_preview == 1 ? ' <span style="background:var(--success);color:#fff;padding:1px 6px;border-radius:8px;font-size:10px">Vorschau</span>' : '';
+        const dripBadge = l.drip_days > 0 ? ` <span style="background:var(--bg-secondary);padding:1px 6px;border-radius:8px;font-size:10px">+${l.drip_days}T</span>` : '';
+        return `<div style="display:flex;align-items:center;gap:8px;padding:8px;background:var(--bg-secondary);border-radius:6px">
+            <span style="font-size:13px;color:var(--text-muted);min-width:24px">${num}.</span>
+            <div style="flex:1;font-size:13px;line-height:1.3;min-width:0">
+                <div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${H.esc(l.title)}${previewBadge}${dripBadge}</div>
+                ${l.video_url ? `<div class="text-xs text-muted" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">🎬 ${H.esc(l.video_url.slice(0, 50))}…</div>` : ''}
+            </div>
+            <button class="btn btn-ghost les-edit" data-id="${l.id}" data-module="${moduleId}" style="padding:4px 6px;font-size:11px">✏️</button>
+            <button class="btn btn-ghost les-del" data-id="${l.id}" style="padding:4px 6px;font-size:11px">🗑️</button>
+        </div>`;
+    }
+
+    function openModuleModal(mod = null) {
+        const isEdit = !!mod;
+        const m = makeModal(`
+            <h3 style="margin:0 0 12px">${isEdit ? '✏️ Modul bearbeiten' : '＋ Neues Modul'}</h3>
+            <div class="form-group"><label class="form-label">Titel *</label>
+                <input class="form-input" id="mm-title" value="${H.esc(mod?.title || '')}" placeholder="z.B. Grundlagen" maxlength="255"></div>
+            <div class="form-group"><label class="form-label">Beschreibung</label>
+                <textarea class="form-textarea" id="mm-desc" rows="2">${H.esc(mod?.description || '')}</textarea></div>
+            <div class="form-group"><label class="form-label">Freischaltung</label>
+                <select class="form-input" id="mm-drip">
+                    <option value="immediate" ${(mod?.drip_type || 'immediate') === 'immediate' ? 'selected' : ''}>Sofort verfügbar</option>
+                    <option value="days_after_enrollment" ${mod?.drip_type === 'days_after_enrollment' ? 'selected' : ''}>X Tage nach Kauf</option>
+                    <option value="days_after_previous" ${mod?.drip_type === 'days_after_previous' ? 'selected' : ''}>X Tage nach vorigem Modul</option>
+                    <option value="fixed_date" ${mod?.drip_type === 'fixed_date' ? 'selected' : ''}>Festes Datum</option>
+                </select></div>
+            <div class="form-group" id="mm-days-grp" style="display:${(mod?.drip_type || 'immediate') !== 'immediate' ? 'block' : 'none'}">
+                <label class="form-label">Tage</label>
+                <input class="form-input" type="number" min="0" id="mm-days" value="${mod?.drip_days || 0}">
+            </div>
+            <div style="display:flex;gap:8px;margin-top:16px;flex-wrap:wrap">
+                <button class="btn btn-primary" id="mm-save" style="flex:1;min-width:140px">💾 Speichern</button>
+                <button class="btn btn-ghost" id="mm-cancel" style="flex:1;min-width:100px">Abbrechen</button>
+            </div>
+        `);
+        document.getElementById('mm-drip').onchange = e => {
+            document.getElementById('mm-days-grp').style.display = e.target.value !== 'immediate' ? 'block' : 'none';
+        };
+        document.getElementById('mm-cancel').onclick = () => m.remove();
+        document.getElementById('mm-save').onclick = async () => {
+            const payload = {
+                title: document.getElementById('mm-title').value.trim(),
+                description: document.getElementById('mm-desc').value.trim(),
+                drip_type: document.getElementById('mm-drip').value,
+                drip_days: parseInt(document.getElementById('mm-days').value) || 0,
+            };
+            if (!payload.title) { Toast.error('Titel erforderlich'); return; }
+            const btn = document.getElementById('mm-save');
+            btn.disabled = true; btn.textContent = '⏳ Speichern...';
+            const res = isEdit
+                ? await API.patch(`/admin/courses/modules/${mod.id}`, payload)
+                : await API.post(`/admin/courses/${courseId}/modules`, payload);
+            if (res) { Toast.success(isEdit ? 'Aktualisiert' : 'Angelegt'); m.remove(); render(); }
+            else { btn.disabled = false; btn.textContent = '💾 Speichern'; }
+        };
+    }
+
+    function openLessonModal(moduleId, lesson = null) {
+        const isEdit = !!lesson;
+        const m = makeModal(`
+            <h3 style="margin:0 0 12px">${isEdit ? '✏️ Lektion bearbeiten' : '＋ Neue Lektion'}</h3>
+            <div class="form-group"><label class="form-label">Titel *</label>
+                <input class="form-input" id="lm-title" value="${H.esc(lesson?.title || '')}" placeholder="z.B. Schritt 1 — Setup" maxlength="255"></div>
+            <div class="form-group"><label class="form-label">Video-URL <span class="text-xs text-muted">(YouTube/Vimeo/Loom)</span></label>
+                <input class="form-input" id="lm-url" value="${H.esc(lesson?.video_url || '')}" placeholder="https://www.youtube.com/watch?v=..."></div>
+            <div class="form-group"><label class="form-label">Beschreibung</label>
+                <textarea class="form-textarea" id="lm-desc" rows="3">${H.esc(lesson?.description || '')}</textarea></div>
+            <div class="form-group"><label class="form-label">Thumbnail-URL</label>
+                <input class="form-input" id="lm-thumb" value="${H.esc(lesson?.thumbnail_url || '')}" placeholder="https://..."></div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+                <div class="form-group">
+                    <label class="form-label">Tage nach Modul-Start</label>
+                    <input class="form-input" type="number" min="0" id="lm-drip" value="${lesson?.drip_days || 0}">
+                </div>
+                <div class="form-group" style="display:flex;align-items:flex-end;padding-bottom:4px">
+                    <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
+                        <input type="checkbox" id="lm-preview" ${lesson?.is_free_preview == 1 ? 'checked' : ''}>
+                        <span>Kostenlose Vorschau</span>
+                    </label>
+                </div>
+            </div>
+            <div style="display:flex;gap:8px;margin-top:16px;flex-wrap:wrap">
+                <button class="btn btn-primary" id="lm-save" style="flex:1;min-width:140px">💾 Speichern</button>
+                <button class="btn btn-ghost" id="lm-cancel" style="flex:1;min-width:100px">Abbrechen</button>
+            </div>
+        `);
+        document.getElementById('lm-cancel').onclick = () => m.remove();
+        document.getElementById('lm-save').onclick = async () => {
+            const payload = {
+                title: document.getElementById('lm-title').value.trim(),
+                video_url: document.getElementById('lm-url').value.trim(),
+                description: document.getElementById('lm-desc').value.trim(),
+                thumbnail_url: document.getElementById('lm-thumb').value.trim(),
+                drip_days: parseInt(document.getElementById('lm-drip').value) || 0,
+                is_free_preview: document.getElementById('lm-preview').checked ? 1 : 0,
+            };
+            if (!payload.title) { Toast.error('Titel erforderlich'); return; }
+            const btn = document.getElementById('lm-save');
+            btn.disabled = true; btn.textContent = '⏳ Speichern...';
+            const res = isEdit
+                ? await API.patch(`/admin/courses/lessons/${lesson.id}`, payload)
+                : await API.post(`/admin/courses/modules/${moduleId}/lessons`, payload);
+            if (res) { Toast.success(isEdit ? 'Aktualisiert' : 'Angelegt'); m.remove(); render(); }
+            else { btn.disabled = false; btn.textContent = '💾 Speichern'; }
+        };
+    }
+
+    function makeModal(html) {
+        const m = document.createElement('div');
+        m.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:9999;display:flex;align-items:flex-start;justify-content:center;padding:16px;overflow-y:auto';
+        m.innerHTML = `<div style="background:var(--bg);border-radius:12px;max-width:560px;width:100%;margin:20px 0;padding:20px">${html}</div>`;
+        document.body.appendChild(m);
+        m.onclick = e => { if (e.target === m) m.remove(); };
+        return m;
+    }
+
+    render();
+}, { auth: true, admin: true });
