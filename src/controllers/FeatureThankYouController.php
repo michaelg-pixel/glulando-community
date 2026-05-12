@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando.de — Feature Thank You Controller v1.0
+ * glulando.de — Feature Thank You Controller v1.1
+ *
+ * v1.1 12.05.2026: FIX Footer-Links — vorher /impressum, /datenschutz, /agb,
+ *                  /widerrufsbelehrung -> fiel in SPA-Fallback (app.php).
+ *                  Jetzt: /legal/impressum, /legal/datenschutz, /legal/agb,
+ *                  /legal/widerrufsbelehrung (statische Plattform-Views).
  *
  * Oeffentliche DS24-Dankesseite nach Feature-Kauf.
  * URL: https://glulando.de/danke/feature/{feature_key}
@@ -8,7 +13,7 @@
  * Pro Feature individualisierte Seite (Label, Icon, Beschreibung aus platform_features).
  * Pflicht-Hinweis: "Abbuchung durch Digistore24 GmbH".
  * Steps: Bestaetigungsmail -> Login -> Funktion freigeschaltet.
- * Footer-Links: Impressum, Datenschutz, AGB.
+ * Footer-Links: Impressum, Datenschutz, AGB, Widerruf.
  */
 
 namespace Glulando\Controllers;
@@ -111,7 +116,7 @@ HTML;
       </li>
       <li>
         <strong>🔑 In dein Admin-Dashboard einloggen</strong>
-        <small>Mit deinen bekannten Zugangsdaten unter glulando.de/login.</small>
+        <small>Mit deinen bekannten Zugangsdaten unter app.glulando.de/login.</small>
       </li>
       <li>
         <strong>🎉 Funktion ist freigeschaltet</strong>
@@ -131,13 +136,13 @@ HTML;
   </div>
 
   <div class="footer">
-    <a href="https://glulando.de/impressum">Impressum</a>
+    <a href="/legal/impressum">Impressum</a>
     <span class="sep">·</span>
-    <a href="https://glulando.de/datenschutz">Datenschutz</a>
+    <a href="/legal/datenschutz">Datenschutz</a>
     <span class="sep">·</span>
-    <a href="https://glulando.de/agb">AGB</a>
+    <a href="/legal/agb">AGB</a>
     <span class="sep">·</span>
-    <a href="https://glulando.de/widerrufsbelehrung">Widerruf</a>
+    <a href="/legal/widerrufsbelehrung">Widerruf</a>
     <div style="margin-top:8px">© glulando.de</div>
   </div>
 </div>
