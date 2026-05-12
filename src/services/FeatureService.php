@@ -1,6 +1,14 @@
 <?php
 /**
- * glulando.de - Feature Service v1.7
+ * glulando.de - Feature Service v1.8
+ *
+ * v1.8: hasPurchased() erweitert um drei Bypaesse (verhindert Geister-Paywalls):
+ *         1) SuperAdmin-Tenant (id=1) hat Vollzugriff (Plattform-Eigentuemer).
+ *         2) Feature ist isFreeForAll -> automatisch freigeschaltet.
+ *         3) feature_flags.enabled=1 fuer eine Webapp des Tenants -> freigeschaltet.
+ *       feature_purchases bleibt als Fallback (Audit/IPN-Pfad). Behebt Fall:
+ *       video_courses (kein Preis, keine DS24-ID, kein purchases-Eintrag) wurde
+ *       trotz v1.7-UI-Logik im Gate als nicht-gekauft behandelt.
  *
  * v1.7: NEUE REGEL "frei wenn nicht monetarisiert".
  *       Features OHNE digistore_product_id UND OHNE price_eur (und is_meta=0,
@@ -8,9 +16,7 @@
  *         - getAdminFeatureView liefert enabled=true zurueck.
  *         - isFreeForAll(feature_key) als Public-Helper fuer Routen-Guards.
  *       Sobald der SuperAdmin Preis ODER ID setzt, kippt das Feature
- *       automatisch in den "Upsell"-Modus. Hintergrund: aktuell sind nur
- *       course_templates_pack + unlimited_push_notifications echte Upsells,
- *       der Rest soll im Lite-Paket inklusive sein.
+ *       automatisch in den "Upsell"-Modus.
  *
  * v1.6: getAdminFeatureView - Platform-Feature-Kaufbuttons werden jetzt mit
  *       Affiliate-ID des Users angereichert (users.referral_digistore_id).
@@ -104,8 +110,29 @@ class FeatureService
         );
     }
 
+    /**
+     * v1.8: Zugriffspruefung mit drei Bypaessen vor dem feature_purchases-Check.
+     */
     public function hasPurchased(int $tenantId, string $featureKey): bool
     {
+        // 1) SuperAdmin-Tenant (Plattform-Eigentuemer) hat immer Zugriff
+        if ($tenantId === self::SUPERADMIN_TENANT_ID) return true;
+
+        // 2) Feature ist "frei wenn nicht monetarisiert" (v1.7-Regel)
+        if ($this->isFreeForAll($featureKey)) return true;
+
+        // 3) feature_flags ist die kanonische Aktivierungs-Quelle
+        //    (gesetzt durch IPN, Lifetime-Grant, SuperAdmin-Rollout, manuell)
+        $flagRow = $this->db->queryOne(
+            "SELECT 1 AS ok FROM feature_flags ff
+             JOIN webapps w ON w.id = ff.webapp_id
+             WHERE w.tenant_id = ? AND ff.feature = ? AND ff.enabled = 1
+             LIMIT 1",
+            [$tenantId, $featureKey]
+        );
+        if ($flagRow) return true;
+
+        // 4) Fallback: feature_purchases (Audit-Trail bei direktem IPN)
         $r = $this->db->queryOne(
             "SELECT COUNT(*) AS n FROM feature_purchases
              WHERE tenant_id = ? AND feature_key = ? AND status = 'paid'",
