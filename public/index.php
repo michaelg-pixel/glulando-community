@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando.de — Application Entry Point v3.18
+ * glulando.de — Application Entry Point v3.19
+ * v3.19 12.05.2026: + Public Dispatch fuer /danke/feature/{feature_key}
+ *         (DS24 Thank-You-URL pro Platform-Feature, analog zu /danke/space/).
+ *         Vorher fiel /danke/feature/... in den SPA-Fallback (app.php),
+ *         der ohne Auth zur /login weiterleitete. Jetzt dispatched der
+ *         Router direkt an FeatureThankYouController::show().
  * v3.18 12.05.2026: + /testimonials Public Page (Marketing-Domain only).
  *         Standalone-View public/views/testimonials.php mit Upload-Form +
  *         5 Script-Vorlagen + Einwilligung. POST geht an
@@ -296,6 +301,11 @@ $method = $_SERVER['REQUEST_METHOD'];
 
 // Public Danke-Seite nach DS24-Space-Kauf
 if (preg_match('#^/danke/space/[a-z0-9][a-z0-9\-_]*$#i', $requestPath)) {
+    $router->dispatch($method, $uri); exit;
+}
+
+// v3.19: Public Danke-Seite nach DS24-Feature-Kauf
+if (preg_match('#^/danke/feature/[a-z0-9][a-z0-9\-_]*$#i', $requestPath)) {
     $router->dispatch($method, $uri); exit;
 }
 
