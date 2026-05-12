@@ -1,25 +1,24 @@
 <?php
 /**
- * glulando.de — Auth Controller v6.3 (LITE)
+ * glulando.de — Auth Controller v6.4 (LITE)
+ * v6.4 12.05.2026: signupAdmin() — withdrawal_waiver verarbeiten.
+ *      Speichert withdrawal_waiver_at + IP in tenants und loggt
+ *      consent_type='withdrawal_waiver' in consent_log. Erforderlich nach
+ *      § 356 Abs. 5 BGB damit das 14-tägige Widerrufsrecht beim sofortigen
+ *      Provisioning wirksam erlischt. Frontend admin-signup-page.js v1.5
+ *      sendet das Flag jetzt mit; Pflichtangabe (eigene Checkbox).
  * v6.3 11.05.2026: signupAdmin() — ContentCalendarSeedingService-Hook
  *      Nach KiExpertSeedingService (10 Experten) laeuft jetzt auch
  *      ContentCalendarSeedingService (1 KI-Coach + 30 vorgeplante Posts in
  *      scheduled_posts mit Wochen-Story-Struktur + 60/40 Mix).
  * v6.2 11.05.2026: me() — daily_login wird jetzt SYNCHRON vergeben (statt
  *      via register_shutdown_function). Vorher: Shutdown-Callback war
- *      unreliable, daily_login wurde an manchen Tagen nicht vergeben
- *      (z.B. 11.05.2026 user_id=19 webapp_id=1 — kein Eintrag trotz Login).
+ *      unreliable, daily_login wurde an manchen Tagen nicht vergeben.
  *      DS24-Tracking laeuft weiterhin nicht-blockierend (jetzt via
  *      MemberActivityHooks::onDailyLogin selbst).
  * v6.1 06.05.2026: signupAdmin() — loggt ai_disclosure + ai_profiling in
  *       consent_log wenn ai_consent im Payload (EU AI Act Art. 50 + UWG §5a).
- *       Frontend admin-signup-page.js v1.4 sendet das Flag jetzt mit; vorher
- *       war Checkbox im UI aber Wert wurde nie zum Backend transportiert.
  * v6.0 05.05.2026: register() — Pay-First-Gate fuer kostenpflichtige Communities.
- *       Wenn webapp_access_settings.member_paid_enabled=1, wird Self-Registration
- *       blockiert (403). Members muessen den Beitritt ueber DS24 buchen; der
- *       MemberDigistoreController::enrollCommunityMember legt den Account dann
- *       automatisch an. Verhindert dass Member ueber /register das Paywall umgehen.
  * v5.9: me() — addon_slots + child_tenants fuer admin/superadmin
  * v5.8: signupAdmin() — FIX user_community_memberships moderator-Eintrag
  * v5.7: signupAdmin() — sendWelcome()-Aufruf ENTFERNT
@@ -84,9 +83,6 @@ class AuthController
         $webapp = $this->auth->resolveTenant($host);
         if (!$webapp) Response::error('WebApp nicht gefunden', 404);
 
-        // v6.0 LITE: Pay-First-Gate — Self-Registration sperren wenn Community kostenpflichtig.
-        // Members muessen ueber DS24 kaufen; MemberDigistoreController::enrollCommunityMember
-        // legt den Account automatisch an nach Zahlungseingang.
         $access = $this->db->queryOne(
             "SELECT member_paid_enabled, member_digistore_product_id, member_price_monthly FROM webapp_access_settings WHERE webapp_id = ?",
             [$webapp->id]
@@ -332,6 +328,8 @@ class AuthController
         if (in_array($subdomain, $this->getReservedSubdomains())) $errors[] = 'Diese Subdomain ist reserviert';
         if (!in_array($plan, ['starter', 'pro', 'business', 'enterprise'])) $errors[] = "Ung\xC3\xBCltiger Plan";
         if (empty($input['tos_accepted'])) $errors[] = "AGB m\xC3\xBCssen akzeptiert werden";
+        // v6.4: Widerrufsverzicht ist Pflicht (§ 356 Abs. 5 BGB).
+        if (empty($input['withdrawal_waiver'])) $errors[] = "Widerrufsverzicht muss best\xC3\xA4tigt werden (sofortige Bereitstellung)";
         if ($errors) Response::error('Validierungsfehler', 422, $errors);
         if ($this->db->queryOne("SELECT id FROM tenants WHERE subdomain = ?", [$subdomain]) || $this->db->queryOne("SELECT id FROM webapps WHERE subdomain = ?", [$subdomain])) Response::error('Diese Subdomain ist bereits vergeben', 409);
         if ($this->db->queryOne("SELECT id FROM users WHERE email = ? AND role = 'admin'", [$email])) Response::error('Diese E-Mail ist bereits als Admin registriert', 409);
@@ -344,24 +342,30 @@ class AuthController
             Response::error("Wir konnten keinen passenden Kauf finden. Bitte schliesse zuerst deinen Kauf bei Digistore24 ab. Falls du gerade eben gekauft hast, warte einen Moment und versuche es erneut.", 403);
         }
 
-        $tenantId = $this->db->insert("INSERT INTO tenants (name, subdomain, plan, plan_billing, status, primary_color, ds24_affiliate_id, tos_accepted_at, tos_version, created_at) VALUES (?, ?, ?, 'monthly', 'active', '#1E40AF', ?, NOW(), '1.0', NOW())", [$communityName, $subdomain, $plan, $ds24AffiliateId]);
+        $adIp = $_SERVER['REMOTE_ADDR'] ?? null;
+        $adUa = mb_substr($_SERVER['HTTP_USER_AGENT'] ?? '', 0, 500);
+
+        // v6.4: withdrawal_waiver_at + IP direkt in tenants speichern
+        $tenantId = $this->db->insert(
+            "INSERT INTO tenants (name, subdomain, plan, plan_billing, status, primary_color, ds24_affiliate_id, tos_accepted_at, tos_version, withdrawal_waiver_at, withdrawal_waiver_ip, created_at) VALUES (?, ?, ?, 'monthly', 'active', '#1E40AF', ?, NOW(), '1.0', NOW(), ?, NOW())",
+            [$communityName, $subdomain, $plan, $ds24AffiliateId, $adIp]
+        );
         $webappId = $this->db->insert("INSERT INTO webapps (tenant_id, name, subdomain, description, niche, primary_color, status, billing_plan, billing_type, created_at) VALUES (?, ?, ?, ?, ?, '#1E40AF', 'active', ?, 'monthly', NOW())", [$tenantId, $communityName, $subdomain, 'Community von ' . $name, $niche, $plan]);
-        $userId = $this->db->insert("INSERT INTO users (tenant_id, email, password, name, first_name, last_name, role, access_level, status, onboarding_completed, email_verified_at, tos_accepted_at, registration_ip, active_webapp_id, signup_webapp_id, created_at) VALUES (?, ?, ?, ?, ?, ?, 'admin', 'premium', 'active', 1, NOW(), NOW(), ?, ?, ?, NOW())", [$tenantId, $email, $this->auth->hashPassword($password), $name, $firstName, $lastName, $_SERVER['REMOTE_ADDR'] ?? null, $webappId, $webappId]);
+        $userId = $this->db->insert("INSERT INTO users (tenant_id, email, password, name, first_name, last_name, role, access_level, status, onboarding_completed, email_verified_at, tos_accepted_at, registration_ip, active_webapp_id, signup_webapp_id, created_at) VALUES (?, ?, ?, ?, ?, ?, 'admin', 'premium', 'active', 1, NOW(), NOW(), ?, ?, ?, NOW())", [$tenantId, $email, $this->auth->hashPassword($password), $name, $firstName, $lastName, $adIp, $webappId, $webappId]);
         $this->db->execute("UPDATE tenants SET owner_user_id = ? WHERE id = ?", [$userId, $tenantId]);
         $this->db->insert("INSERT INTO user_community_memberships (user_id, webapp_id, role, joined_at) VALUES (?, ?, 'moderator', NOW())", [$userId, $webappId]);
         $this->db->insert("INSERT INTO user_intent_profiles (user_id, intent, niche, detected_via) VALUES (?, 'business_builder', ?, 'registration')", [$userId, $niche]);
-        $adIp = $_SERVER['REMOTE_ADDR'] ?? null;
-        $adUa = mb_substr($_SERVER['HTTP_USER_AGENT'] ?? '', 0, 500);
         $this->db->insert("INSERT INTO consent_log (user_id, tenant_id, consent_type, version, action, ip_address, user_agent) VALUES (?, ?, 'tos', '1.0', 'accepted', ?, ?)", [$userId, $tenantId, $adIp, $adUa]);
         $this->db->insert("INSERT INTO consent_log (user_id, tenant_id, consent_type, version, action, ip_address, user_agent) VALUES (?, ?, 'datenschutz', '1.0', 'accepted', ?, ?)", [$userId, $tenantId, $adIp, $adUa]);
         if (!empty($input['av_accepted'])) {
             $this->db->insert("INSERT INTO consent_log (user_id, tenant_id, consent_type, version, action, ip_address, user_agent) VALUES (?, ?, 'avv', '1.0', 'accepted', ?, ?)", [$userId, $tenantId, $adIp, $adUa]);
         }
-        // v6.1: ai_consent → ai_disclosure + ai_profiling (EU AI Act Art. 50 + UWG §5a)
         if (!empty($input['ai_consent'])) {
             $this->db->insert("INSERT INTO consent_log (user_id, tenant_id, consent_type, version, action, ip_address, user_agent) VALUES (?, ?, 'ai_disclosure', '1.0', 'accepted', ?, ?)", [$userId, $tenantId, $adIp, $adUa]);
             $this->db->insert("INSERT INTO consent_log (user_id, tenant_id, consent_type, version, action, ip_address, user_agent) VALUES (?, ?, 'ai_profiling', '1.0', 'accepted', ?, ?)", [$userId, $tenantId, $adIp, $adUa]);
         }
+        // v6.4: Widerrufsverzicht im Audit-Log
+        $this->db->insert("INSERT INTO consent_log (user_id, tenant_id, consent_type, version, action, ip_address, user_agent) VALUES (?, ?, 'withdrawal_waiver', '2.0', 'accepted', ?, ?)", [$userId, $tenantId, $adIp, $adUa]);
         if (!empty($input['marketing_optin']) || !empty($input['newsletter'])) {
             $this->db->insert("INSERT INTO consent_log (user_id, tenant_id, consent_type, version, action, ip_address, user_agent) VALUES (?, ?, 'marketing_email', '1.0', 'accepted', ?, ?)", [$userId, $tenantId, $adIp, $adUa]);
         }
@@ -382,12 +386,11 @@ class AuthController
             $this->db->insert("INSERT IGNORE INTO feature_flags (webapp_id, feature, enabled, `limit`, source, activated_at) VALUES (?, ?, ?, ?, 'default', NOW())", [$webappId, $d->feature, (int)$d->enabled, $d->limit]);
         }
 
-        $this->db->insert("INSERT INTO audit_log (admin_user_id, action, entity_type, entity_id, new_value, created_at) VALUES (?, 'admin_signup', 'tenant', ?, ?, NOW())", [$userId, $tenantId, json_encode(['subdomain' => $subdomain, 'plan' => $plan, 'niche' => $niche, 'ds24_affiliate_id' => $ds24AffiliateId])]);
+        $this->db->insert("INSERT INTO audit_log (admin_user_id, action, entity_type, entity_id, new_value, created_at) VALUES (?, 'admin_signup', 'tenant', ?, ?, NOW())", [$userId, $tenantId, json_encode(['subdomain' => $subdomain, 'plan' => $plan, 'niche' => $niche, 'ds24_affiliate_id' => $ds24AffiliateId, 'withdrawal_waiver' => true])]);
         try { ContractHelper::createSignupContracts($tenantId, $userId); } catch (\Exception $e) { error_log("Contract creation failed: " . $e->getMessage()); }
 
         try { PendingFeaturePurchaseResolver::resolveForEmail($email); } catch (\Throwable $e) { error_log("[SignupAdmin] PendingResolver: " . $e->getMessage()); }
 
-        // v6.3: Background-Seeding — 10 Experten + KI-Coach + 30 Posts
         $seedWid = (int)$webappId;
         $seedNiche = $niche;
         $seedCom = $communityName;
@@ -428,8 +431,6 @@ class AuthController
         $credits = $this->db->queryOne("SELECT balance, total_purchased, total_used FROM user_credits WHERE user_id = ? AND webapp_id = ?", [$user->id, $webapp->id ?? 0]);
         $intent = $this->db->queryOne("SELECT intent, niche, experience_level, monthly_goal_eur, onboarding_completed, onboarding_step, onboarding_answers, first_quick_win_at, first_quick_win_type FROM user_intent_profiles WHERE user_id = ?", [$user->id]);
         $isMember = in_array($user->role, ['free', 'member']);
-        // v6.2: daily_login SYNCHRON vergeben (vorher via register_shutdown_function -> unreliable).
-        // MemberActivityHooks v2.3+ kuemmert sich intern um langsames DS24-Tracking (Shutdown).
         if ($isMember && $webapp) {
             $alreadyToday = $this->db->queryOne("SELECT id FROM gamification_points WHERE user_id=? AND webapp_id=? AND reference_type='daily_login' AND DATE(created_at)=CURDATE() LIMIT 1", [$user->id, $webapp->id]);
             if (!$alreadyToday) {
