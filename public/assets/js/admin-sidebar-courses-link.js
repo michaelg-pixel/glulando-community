@@ -1,14 +1,9 @@
 /**
- * glulando — Admin Sidebar Courses Link v1.0
- *
- * Defensiver Patch: Injiziert "Videokurse"-Link in die Admin-Sidebar,
- * egal welche Variante (Lite oder Voll) gerade gerendert wird.
- *
- * Hängt sich per MutationObserver an die Sidebar an und sucht nach
- * existierenden Admin-Links (z.B. /admin/push) als Anker, um den
- * Videokurse-Link daneben einzusetzen.
- *
- * Idempotent (mehrfache Calls schaden nicht).
+ * glulando — Admin Sidebar Courses Link v1.1
+ * v1.1: BUGFIX innerHTML — Emoji statt icon('video') (icon-Fn returnt "flex"-Strings).
+ *       + explizite Sichtbarkeits-Styles (display, color, padding).
+ *       + Selbst-Reinjection wenn Element entfernt/überschrieben wird.
+ * v1.0: Initial defensiver Inject
  */
 (function () {
     'use strict';
@@ -23,11 +18,6 @@
         return role === 'admin' || role === 'superadmin';
     }
 
-    function getIconHtml(name) {
-        if (typeof icon === 'function') return icon(name);
-        return '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="23 7 16 12 23 17 23 7"></polygon><rect x="1" y="5" width="15" height="14" rx="2" ry="2"></rect></svg>';
-    }
-
     function buildLink() {
         var cur = (window.Router && Router.current) || location.pathname;
         var href = '/admin/courses';
@@ -37,7 +27,12 @@
         a.setAttribute('data-link', '');
         a.setAttribute(INSERTED_FLAG, '1');
         if (active) a.className = 'active';
-        a.innerHTML = getIconHtml('video') + ' Videokurse';
+        // Explizite Sichtbarkeit (defensiv)
+        a.style.display = 'flex';
+        a.style.alignItems = 'center';
+        a.style.gap = '10px';
+        // Sauberes innerHTML mit Emoji — kein icon()-Call
+        a.innerHTML = '<span style="font-size:16px;line-height:1;width:18px;text-align:center">\u{1F3AC}</span><span>Videokurse</span>';
         return a;
     }
 
@@ -46,12 +41,19 @@
         var nav = document.querySelector('.sidebar-nav') || document.querySelector('#sidebar .nav') || document.querySelector('#sidebar');
         if (!nav) return;
 
-        // Schon vorhanden?
-        if (nav.querySelector('a[href="/admin/courses"]')) {
-            return;
+        // Existierenden defekten Link entfernen (von v1.0 oder anderer Quelle mit kaputtem innerHTML)
+        var existing = nav.querySelector('a[href="/admin/courses"]');
+        if (existing) {
+            var text = (existing.textContent || '').trim();
+            // Wenn vorhanden UND sauber → fertig
+            if (text === 'Videokurse' || /^[\u{1F3AC}]?\s*Videokurse$/u.test(text)) {
+                return;
+            }
+            // Sonst neu erstellen
+            existing.parentNode.removeChild(existing);
         }
 
-        // Anker suchen: bevorzugt /admin/push, dann /admin/community/calendar, dann /admin
+        // Anker suchen
         var anchor = nav.querySelector('a[href="/admin/push"]')
             || nav.querySelector('a[href="/admin/gamification"]')
             || nav.querySelector('a[href="/admin/community/calendar"]')
@@ -62,7 +64,6 @@
         if (anchor && anchor.parentNode) {
             anchor.parentNode.insertBefore(link, anchor);
         } else {
-            // Letzter Fallback: einfach an Sidebar anhängen
             nav.appendChild(link);
         }
     }
@@ -70,14 +71,10 @@
     function init() {
         inject();
 
-        // Observer für SPA-Rerender
-        var obs = new MutationObserver(function () {
-            inject();
-        });
+        var obs = new MutationObserver(function () { inject(); });
         var target = document.querySelector('#sidebar') || document.body;
         obs.observe(target, { childList: true, subtree: true });
 
-        // Router-Hook für Active-State
         if (typeof Router !== 'undefined' && Router.resolve) {
             var orig = Router.resolve.bind(Router);
             Router.resolve = async function () {
@@ -88,7 +85,6 @@
             };
         }
 
-        // Safety-Net
         setInterval(inject, 1500);
     }
 
