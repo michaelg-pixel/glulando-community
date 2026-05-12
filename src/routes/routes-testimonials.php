@@ -1,6 +1,6 @@
 <?php
 /**
- * glulando.de — Testimonials Routes v1.2
+ * glulando.de — Testimonials Routes v1.3
  *
  * Public:
  *   POST /api/v1/testimonials/submit
@@ -9,14 +9,13 @@
  *   GET    /api/v1/admin/testimonials
  *   GET    /api/v1/admin/testimonials/settings/all
  *   PATCH  /api/v1/admin/testimonials/settings
+ *   GET    /api/v1/admin/testimonials/consent/export   (v1.3 NEU — DSGVO-PDF)
  *   GET    /api/v1/admin/testimonials/{id}
  *   PATCH  /api/v1/admin/testimonials/{id}
  *   DELETE /api/v1/admin/testimonials/{id}
  *
- * v1.2 12.05.2026: Admin-Routes in Middleware-Group verschoben
- *       (vorher: Controller rief AuthMiddleware::getUser() auf — Methode existiert nicht
- *       → 500 Serverfehler). Jetzt setzt AuthMiddleware $GLOBALS['auth_user'],
- *       RoleMiddleware prueft die Rolle.
+ * v1.3 12.05.2026: + consent/export Route (statisch VOR /{id}).
+ * v1.2 12.05.2026: Admin-Routes in Middleware-Group verschoben.
  * v1.1: + settings get/patch.
  */
 
@@ -33,9 +32,10 @@ return function ($router) {
         // Liste
         $r->get('', [TestimonialController::class, 'adminList']);
 
-        // Settings — statische Pfade VOR Wildcard {id}
-        $r->get  ('/settings/all', [TestimonialController::class, 'adminGetSettings']);
-        $r->patch('/settings',     [TestimonialController::class, 'adminSaveSettings']);
+        // Statische Pfade VOR Wildcard {id}
+        $r->get  ('/settings/all',   [TestimonialController::class, 'adminGetSettings']);
+        $r->patch('/settings',       [TestimonialController::class, 'adminSaveSettings']);
+        $r->get  ('/consent/export', [TestimonialController::class, 'adminConsentExport']);
 
         // Detail/Update/Delete
         $r->get   ('/{id}', [TestimonialController::class, 'adminDetail']);
