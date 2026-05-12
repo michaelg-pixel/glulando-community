@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Admin Course Routes v1.0
+ * glulando.de — Admin Course Routes v1.1
+ * v1.1: + GET /{id}/detail fuer Editor-UI (Module + Lektionen geschachtelt)
  *
  * Gating: AdminCourseController prueft intern via FeatureService::hasPurchased
  * auf 'video_courses' (DS24-Produkt 75457). Frontend ruft zuerst /feature-status
@@ -18,16 +19,17 @@ return function ($router) {
 
         // Kurse
         $r->get('',                  [AdminCourseController::class, 'listCourses']);
+        $r->get('/{id}/detail',      [AdminCourseController::class, 'courseDetail']);
         $r->post('',                 [AdminCourseController::class, 'createCourse']);
         $r->patch('/{id}',           [AdminCourseController::class, 'updateCourse']);
         $r->delete('/{id}',          [AdminCourseController::class, 'deleteCourse']);
 
-        // Module (unter Kurs angelegt, dann frei adressiert)
+        // Module
         $r->post('/{id}/modules',    [AdminCourseController::class, 'createModule']);
         $r->patch('/modules/{id}',   [AdminCourseController::class, 'updateModule']);
         $r->delete('/modules/{id}',  [AdminCourseController::class, 'deleteModule']);
 
-        // Lektionen (unter Modul angelegt, dann frei adressiert)
+        // Lektionen
         $r->post('/modules/{id}/lessons', [AdminCourseController::class, 'createLesson']);
         $r->patch('/lessons/{id}',        [AdminCourseController::class, 'updateLesson']);
         $r->delete('/lessons/{id}',       [AdminCourseController::class, 'deleteLesson']);
