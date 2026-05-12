@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Route Loader v10.10 (Lite)
+ * glulando.de — Route Loader v10.11 (Lite)
+ * v10.11: + routes-testimonials.php (Public /testimonials Page + SuperAdmin CRUD)
  * v10.10: + routes-certificate-public.php (Public /zertifikat/{number} Print-View)
  * v10.9: + routes-course-thanks.php
  * v10.8: + routes-admin-courses.php
@@ -23,6 +24,7 @@ return function (\Glulando\Core\Router $router) {
     (require $dir . '/routes-marketing.php')($router);
     (require $dir . '/routes-partner-ref.php')($router);
     (require $dir . '/routes-unsubscribe.php')($router);
+    (require $dir . '/routes-testimonials.php')($router);
     (require $dir . '/routes-space-thanks.php')($router);
     (require $dir . '/routes-course-thanks.php')($router);
     (require $dir . '/routes-certificate-public.php')($router);
