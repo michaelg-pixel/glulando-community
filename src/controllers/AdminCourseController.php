@@ -1,34 +1,9 @@
 <?php
 /**
- * glulando.de — Admin Course Controller v1.1
+ * glulando.de — Admin Course Controller v1.2
+ * v1.2: + fixed_unlock_date Support fuer drip_type='fixed_date'
+ *       courseDetail liefert es jetzt, createModule + updateModule akzeptieren es.
  * v1.1: + courseDetail (Module + Lektionen geschachtelt) fuer Editor-UI
- *
- * Verwaltung von Videokursen (Kurs / Modul / Lektion / Bundle).
- *
- * Gating: Admin braucht das Add-On 'video_courses' (DS24-Produkt 75457, 777€).
- * → FeatureService::hasPurchased($tenantId, 'video_courses') wird in jeder
- *   schreibenden Methode geprueft. GET /admin/courses/feature-status liefert
- *   den Gating-Status (kein Hard-Gate, damit Frontend Upgrade-CTA rendern kann).
- *
- * Wiederverwendung: courses, course_modules, course_videos, course_bundles
- *   (alle Tabellen bereits vorhanden, nur Spalten ergaenzt).
- *
- * Endpoints (alle unter /api/v1/admin/courses, AuthMiddleware + admin-Role):
- *   GET    /feature-status
- *   GET    /                       — Liste eigener Kurse + Bundles
- *   GET    /{id}/detail            — Kurs mit Modulen + Lektionen (Editor)
- *   POST   /                       — Kurs anlegen
- *   PATCH  /{id}                   — Kurs aktualisieren
- *   DELETE /{id}                   — Kurs loeschen
- *   POST   /{id}/modules           — Modul anlegen
- *   PATCH  /modules/{id}           — Modul aktualisieren
- *   DELETE /modules/{id}           — Modul loeschen
- *   POST   /modules/{id}/lessons   — Lektion anlegen
- *   PATCH  /lessons/{id}           — Lektion aktualisieren
- *   DELETE /lessons/{id}           — Lektion loeschen
- *   POST   /bundles                — Bundle anlegen
- *   PATCH  /bundles/{id}           — Bundle aktualisieren
- *   DELETE /bundles/{id}           — Bundle loeschen
  */
 
 namespace Glulando\Controllers;
@@ -49,9 +24,6 @@ class AdminCourseController
         $this->features = new FeatureService();
     }
 
-    // ───────────────────────────────────────────────────────────────
-    // Feature-Status (nicht-gated)
-    // ───────────────────────────────────────────────────────────────
     public function featureStatus(array $params): void
     {
         $tid = $this->tid();
@@ -59,11 +31,11 @@ class AdminCourseController
         $feature = $this->features->getFeature(self::FEATURE_KEY);
 
         Response::success([
-            'has_feature'      => $hasFeature,
-            'feature_key'      => self::FEATURE_KEY,
-            'price_eur'        => $feature?->price_eur ? (float)$feature->price_eur : null,
-            'digistore_id'     => $feature?->digistore_product_id ?? null,
-            'checkout_url'     => $feature?->digistore_product_id
+            'has_feature'  => $hasFeature,
+            'feature_key'  => self::FEATURE_KEY,
+            'price_eur'    => $feature?->price_eur ? (float)$feature->price_eur : null,
+            'digistore_id' => $feature?->digistore_product_id ?? null,
+            'checkout_url' => $feature?->digistore_product_id
                 ? "https://www.digistore24.com/product/{$feature->digistore_product_id}"
                 : null,
         ]);
@@ -115,8 +87,9 @@ class AdminCourseController
             [$id]
         );
 
+        // v1.2: + fixed_unlock_date
         $modules = $this->db->query(
-            "SELECT id, title, description, sort_order, drip_type, drip_days
+            "SELECT id, title, description, sort_order, drip_type, drip_days, fixed_unlock_date
              FROM course_modules WHERE course_id = ? ORDER BY sort_order ASC, id ASC",
             [$id]
         );
@@ -128,7 +101,6 @@ class AdminCourseController
             [$id]
         );
 
-        // Lektionen den Modulen zuordnen
         foreach ($modules as $m) {
             $m->lessons = array_values(array_filter($lessons, fn($l) => (int)$l->module_id === (int)$m->id));
         }
@@ -209,7 +181,7 @@ class AdminCourseController
     }
 
     // ───────────────────────────────────────────────────────────────
-    // Module
+    // Module (v1.2: fixed_unlock_date)
     // ───────────────────────────────────────────────────────────────
     public function createModule(array $params): void
     {
@@ -225,16 +197,16 @@ class AdminCourseController
         if (!in_array($dripType, ['immediate','days_after_enrollment','days_after_previous','fixed_date'], true)) {
             $dripType = 'immediate';
         }
+        $fixedDate = $this->validDatetime($in['fixed_unlock_date'] ?? null);
 
-        // Naechste sort_order
         $next = $this->db->queryOne("SELECT COALESCE(MAX(sort_order),0)+1 AS n FROM course_modules WHERE course_id = ?", [$courseId]);
         $sortOrder = isset($in['sort_order']) ? (int)$in['sort_order'] : (int)$next->n;
 
         $id = $this->db->insert(
-            "INSERT INTO course_modules (course_id, title, description, sort_order, drip_type, drip_days)
-             VALUES (?, ?, ?, ?, ?, ?)",
+            "INSERT INTO course_modules (course_id, title, description, sort_order, drip_type, drip_days, fixed_unlock_date)
+             VALUES (?, ?, ?, ?, ?, ?, ?)",
             [$courseId, trim($in['title']), trim((string)($in['description'] ?? '')),
-             $sortOrder, $dripType, (int)($in['drip_days'] ?? 0)]
+             $sortOrder, $dripType, (int)($in['drip_days'] ?? 0), $fixedDate]
         );
         Response::success(['id' => $id], 'Modul angelegt', 201);
     }
@@ -247,13 +219,14 @@ class AdminCourseController
         if (!$this->ownsModule($id, $wid)) { Response::error('Modul nicht gefunden', 404); return; }
 
         $in = $this->json();
-        $allowed = ['title','description','sort_order','drip_type','drip_days'];
+        $allowed = ['title','description','sort_order','drip_type','drip_days','fixed_unlock_date'];
         $set = []; $vals = [];
         foreach ($allowed as $k) {
             if (!array_key_exists($k, $in)) continue;
             $v = $in[$k];
             if (in_array($k, ['sort_order','drip_days'], true)) $v = (int)$v;
             elseif ($k === 'drip_type' && !in_array($v, ['immediate','days_after_enrollment','days_after_previous','fixed_date'], true)) continue;
+            elseif ($k === 'fixed_unlock_date') $v = $this->validDatetime($v);
             else $v = trim((string)$v);
             $set[] = "$k = ?";
             $vals[] = $v;
@@ -275,7 +248,7 @@ class AdminCourseController
     }
 
     // ───────────────────────────────────────────────────────────────
-    // Lektionen (course_videos)
+    // Lektionen
     // ───────────────────────────────────────────────────────────────
     public function createLesson(array $params): void
     {
@@ -293,7 +266,6 @@ class AdminCourseController
         $in = $this->json();
         if (empty(trim((string)($in['title'] ?? '')))) { Response::error('Titel erforderlich', 422); return; }
 
-        // Naechste sort_order pro Modul
         $next = $this->db->queryOne("SELECT COALESCE(MAX(sort_order),0)+1 AS n FROM course_videos WHERE module_id = ?", [$moduleId]);
         $sortOrder = isset($in['sort_order']) ? (int)$in['sort_order'] : (int)$next->n;
 
@@ -421,6 +393,15 @@ class AdminCourseController
     // ───────────────────────────────────────────────────────────────
     // Helpers
     // ───────────────────────────────────────────────────────────────
+    /** v1.2: ISO/HTML datetime-local Strings -> MySQL DATETIME, leer -> NULL */
+    private function validDatetime($v): ?string
+    {
+        if ($v === null || $v === '') return null;
+        $ts = strtotime((string)$v);
+        if ($ts === false) return null;
+        return date('Y-m-d H:i:s', $ts);
+    }
+
     private function requireFeature(): void
     {
         if (!$this->features->hasPurchased($this->tid(), self::FEATURE_KEY)) {
