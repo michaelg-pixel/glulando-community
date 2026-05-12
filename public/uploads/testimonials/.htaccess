@@ -1,0 +1,13 @@
+# Testimonials Upload-Ordner - nur Video-MIME-Types ausliefern
+<FilesMatch "\.(mp4|webm|mov|m4v)$">
+  Header set Cache-Control "public, max-age=2592000"
+  Header set X-Content-Type-Options "nosniff"
+</FilesMatch>
+
+# Verhindere Ausführung von PHP/HTML/SVG/Scripts
+<FilesMatch "\.(php|phtml|html|htm|svg|js)$">
+  Require all denied
+</FilesMatch>
+
+# Directory Listing aus
+Options -Indexes
