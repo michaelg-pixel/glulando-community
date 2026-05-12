@@ -1,11 +1,14 @@
 /**
- * glulando SuperAdmin — Testimonials v1.0
+ * glulando SuperAdmin — Testimonials v1.1
+ *
+ * v1.1 12.05.2026:
+ *   - Defensive: `settings || {}` (kein Crash mehr wenn API null returned).
+ *   - Liste zeigt explizit consent_at (Zeitpunkt der DSGVO-Einwilligung) statt
+ *     created_at — Fallback auf created_at falls nicht gesetzt.
+ *   - "Einwilligung erteilt am" Spalte zusaetzlich im Detail-Header (visuell hervorgehoben).
  *
  * Route: /superadmin/testimonials
- * API:   /api/v1/admin/testimonials (CRUD via TestimonialController)
- *
- * Zeigt eingereichte Testimonials, Status-Workflow + Settings
- * (Erklär-Video-URL + Notification-Email aus platform_settings).
+ * API:   /api/v1/admin/testimonials
  */
 (function () {
   const STATUS_LABEL = { new: '🆕 Neu', contacted: '📞 Kontaktiert', account_created: '✅ Account angelegt', declined: '❌ Abgelehnt' };
@@ -15,14 +18,17 @@
     if (typeof Layout !== 'undefined' && Layout.setTitle) Layout.setTitle('Testimonials');
     el.innerHTML = '<h1 class="page-title">🎬 Testimonials</h1><div id="tm-wrap"><div class="skeleton" style="height:300px"></div></div>';
 
-    const [data, settings] = await Promise.all([
-      API.get('/admin/testimonials'),
-      API.get('/admin/testimonials/settings/all').catch(() => ({}))
+    const [dataRaw, settingsRaw] = await Promise.all([
+      API.get('/admin/testimonials').catch(() => null),
+      API.get('/admin/testimonials/settings/all').catch(() => null)
     ]);
 
-    const items = data?.items || [];
-    const c = data?.counts || { new: 0, contacted: 0, account_created: 0, declined: 0 };
+    const data = dataRaw || {};
+    const settings = settingsRaw || {};
+    const items = data.items || [];
+    const c = data.counts || { new: 0, contacted: 0, account_created: 0, declined: 0 };
     const wrap = document.getElementById('tm-wrap');
+    if (!wrap) return;
     const filter = (window.tmFilter || 'all');
 
     wrap.innerHTML = `
@@ -40,8 +46,8 @@
         .tm-item-info{flex:1;min-width:0}
         .tm-item-name{font-weight:600;color:#0f172a;font-size:14px}
         .tm-item-meta{font-size:12px;color:#64748b;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+        .tm-item-consent{font-size:11px;color:#059669;margin-top:3px;font-weight:600}
         .tm-item-badge{padding:4px 10px;border-radius:6px;font-size:11px;font-weight:600;color:#fff;white-space:nowrap}
-        .tm-sect-title{font-size:13px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:.5px;margin:24px 0 10px}
         .tm-empty{padding:40px 20px;text-align:center;color:#94a3b8;background:#fafbfc;border:1px dashed #e5e7eb;border-radius:12px}
         .tm-settings-card{background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:18px;margin-bottom:16px}
       </style>
@@ -87,16 +93,13 @@
       </div>
     `;
 
-    // Filter
     wrap.querySelectorAll('[data-filter]').forEach(b => b.addEventListener('click', () => {
       window.tmFilter = b.dataset.filter;
       PageSATestimonials(null, el);
     }));
 
-    // Row click
     wrap.querySelectorAll('.tm-item').forEach(r => r.addEventListener('click', () => openDetail(r.dataset.id)));
 
-    // Save settings
     document.getElementById('tm-save-settings').addEventListener('click', async () => {
       const btn = document.getElementById('tm-save-settings');
       btn.disabled = true; btn.textContent = 'Speichert...';
@@ -112,11 +115,13 @@
 
   function renderRow(i) {
     const has = i.video_file_path ? '📹' : (i.video_url ? '🔗' : '⚠️');
+    const consentDate = i.consent_at || i.created_at;
     return `<div class="tm-item" data-id="${i.id}">
       <div style="font-size:22px">${has}</div>
       <div class="tm-item-info">
         <div class="tm-item-name">${escapeHtml(i.name)}</div>
-        <div class="tm-item-meta">${escapeHtml(i.email)} · ${formatDate(i.created_at)}${i.city ? ' · '+escapeHtml(i.city) : ''}</div>
+        <div class="tm-item-meta">${escapeHtml(i.email)}${i.city ? ' · '+escapeHtml(i.city) : ''}</div>
+        <div class="tm-item-consent">✓ Einwilligung erteilt: ${formatDate(consentDate)}</div>
       </div>
       <span class="tm-item-badge" style="background:${STATUS_COLORS[i.status]}">${STATUS_LABEL[i.status]}</span>
     </div>`;
@@ -145,7 +150,7 @@
         ${video}
         ${it.message ? `<div style="padding:12px;background:#fafbfc;border:1px solid #e5e7eb;border-radius:8px;font-size:14px;white-space:pre-wrap">${escapeHtml(it.message)}</div>` : ''}
         <div style="padding:12px;background:#fef3c7;border:1px solid #fcd34d;border-radius:8px;font-size:12.5px;line-height:1.6">
-          <strong>✓ Einwilligung zur Werbenutzung</strong> erteilt am ${formatDate(it.consent_at)}<br>
+          <strong>✓ Einwilligung zur Werbenutzung</strong> erteilt am ${formatDate(it.consent_at || it.created_at)}<br>
           IP: <code>${escapeHtml(it.ip_address || '—')}</code><br>
           ${it.selected_script ? 'Vorlage Nr. ' + it.selected_script + '<br>' : ''}
           ${it.consent_text ? '<details style="margin-top:6px"><summary style="cursor:pointer">Einwilligungstext anzeigen</summary><div style="margin-top:6px;color:#475569;font-size:12px">'+escapeHtml(it.consent_text)+'</div></details>' : ''}
@@ -169,7 +174,7 @@
       const notes = document.getElementById('tm-notes').value;
       if (act === 'delete') {
         if (!confirm('Wirklich löschen? Video-Datei wird mitgelöscht.')) return;
-        await API.delete(`/admin/testimonials/${id}`);
+        await (API.del || API.delete).call(API, `/admin/testimonials/${id}`);
         Toast.success('Gelöscht.'); Modal.close();
       } else {
         await API.patch(`/admin/testimonials/${id}`, { status: act, admin_notes: notes });
@@ -181,7 +186,7 @@
 
   function escapeHtml(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
   function escapeAttr(s) { return escapeHtml(s); }
-  function formatDate(s) { if (!s) return ''; const d = new Date(s.replace(' ', 'T')); return d.toLocaleString('de-DE', { day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit' }); }
+  function formatDate(s) { if (!s) return '—'; const d = new Date(String(s).replace(' ', 'T')); if (isNaN(d.getTime())) return '—'; return d.toLocaleString('de-DE', { day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit' }); }
 
   if (typeof Router !== 'undefined' && Router.add) {
     Router.add('/superadmin/testimonials', PageSATestimonials, { auth: true, superadmin: true });
