@@ -1,12 +1,11 @@
 /**
- * glulando — Admin Courses Promote Button v1.0
+ * glulando — Admin Courses Promote Button v1.1
+ * v1.1: Sucht nach existierenden .c-edit/.b-edit Buttons (von admin-courses.js)
+ *       statt nach data-course-id. Funktioniert ohne Änderungen an admin-courses.js.
  *
  * Fuegt einen "Im Feed posten"-Button zu jeder Kurs- und Bundle-Karte
  * im Admin-Bereich (/admin/courses) hinzu. Ruft POST /admin/courses/{id}/promote
  * bzw. /admin/courses/bundles/{id}/promote auf.
- *
- * MutationObserver sucht Karten mit data-course-id / data-bundle-id und
- * patcht sie nachtraeglich. Funktioniert unabhaengig vom Render-Cycle.
  *
  * Mobile-optimiert
  */
@@ -14,71 +13,84 @@
     if (window.__glAdminCoursePromoBtn) return;
     window.__glAdminCoursePromoBtn = true;
 
-    const BTN_CLASS = 'gl-promote-btn';
+    const FLAG = 'data-gl-promote-added';
 
-    function addBtnTo(card, kind, id) {
-        if (card.querySelector('.' + BTN_CLASS)) return;
-
-        // Suche existierende Action-Leiste oder erzeuge eigene
-        let actions = card.querySelector('.course-card-actions, .bundle-card-actions, .card-actions, .actions');
-        if (!actions) {
-            actions = document.createElement('div');
-            actions.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;padding:0 14px 12px';
-            card.appendChild(actions);
-        }
-
+    function makeBtn(kind, id) {
         const btn = document.createElement('button');
-        btn.className = BTN_CLASS + ' btn btn-ghost btn-sm';
         btn.type = 'button';
-        btn.style.cssText = 'display:inline-flex;align-items:center;gap:6px;padding:6px 12px;background:rgba(79,70,229,.08);border:1px solid rgba(79,70,229,.2);color:#4f46e5;border-radius:8px;font-size:12px;font-weight:600;cursor:pointer;font-family:inherit';
-        btn.innerHTML = '📣 Im Feed posten';
+        btn.className = 'btn btn-ghost gl-promote-btn';
+        btn.dataset.id = String(id);
+        btn.title = 'Als Verkaufs-Post im Community-Feed veröffentlichen';
+        btn.style.cssText = 'padding:6px 8px;font-size:12px;background:rgba(79,70,229,.08);border:1px solid rgba(79,70,229,.2);color:#4f46e5';
+        btn.innerHTML = '📣';
+
         btn.onclick = async (e) => {
             e.preventDefault();
             e.stopPropagation();
-            if (!confirm('Diesen ' + (kind === 'bundle' ? 'Bundle' : 'Kurs') + ' als Verkaufs-Post im Community-Feed veroeffentlichen?')) return;
+            const label = kind === 'bundle' ? 'Bundle' : 'Kurs';
+            if (!confirm(`Diesen ${label} als Verkaufs-Post im Community-Feed veröffentlichen?\n\nDer Post erscheint sofort im Feed mit Thumbnail, Beschreibung und Kauf-Button.`)) return;
+
             btn.disabled = true;
-            btn.innerHTML = '⏳ Wird gepostet...';
+            const orig = btn.innerHTML;
+            btn.innerHTML = '⏳';
             const path = kind === 'bundle'
                 ? `/admin/courses/bundles/${id}/promote`
                 : `/admin/courses/${id}/promote`;
             try {
                 const res = await API.post(path, {});
-                if (res && res.post_id) {
-                    btn.innerHTML = '✓ Im Feed';
+                if (res && (res.post_id || res.data?.post_id)) {
+                    btn.innerHTML = '✓';
                     btn.style.background = 'rgba(16,185,129,.1)';
                     btn.style.borderColor = 'rgba(16,185,129,.3)';
                     btn.style.color = '#10b981';
-                    if (window.Toast) Toast.success('Im Community-Feed veroeffentlicht');
+                    if (window.Toast) Toast.success('Im Community-Feed veröffentlicht');
                     setTimeout(() => {
                         btn.disabled = false;
-                        btn.innerHTML = '📣 Erneut posten';
+                        btn.innerHTML = orig;
                         btn.style.background = 'rgba(79,70,229,.08)';
                         btn.style.borderColor = 'rgba(79,70,229,.2)';
                         btn.style.color = '#4f46e5';
                     }, 3500);
                 } else {
                     btn.disabled = false;
-                    btn.innerHTML = '📣 Im Feed posten';
+                    btn.innerHTML = orig;
+                    if (window.Toast) Toast.error(res?.message || 'Fehler');
                 }
             } catch (err) {
                 btn.disabled = false;
-                btn.innerHTML = '📣 Im Feed posten';
-                if (window.Toast) Toast.error('Fehler beim Veroeffentlichen');
+                btn.innerHTML = orig;
+                if (window.Toast) Toast.error('Fehler beim Veröffentlichen');
             }
         };
-        actions.appendChild(btn);
+        return btn;
     }
 
     function scan(root = document) {
-        root.querySelectorAll('[data-course-id]:not([data-gl-promote-scanned])').forEach(card => {
-            const id = parseInt(card.dataset.courseId, 10);
-            if (id > 0) addBtnTo(card, 'course', id);
-            card.dataset.glPromoteScanned = '1';
+        // Kurs-Karten: .c-edit[data-id="N"] ist der Editor-Button
+        root.querySelectorAll('.c-edit[data-id]').forEach(editBtn => {
+            const actions = editBtn.parentElement;
+            if (!actions || actions.hasAttribute(FLAG)) return;
+            const id = parseInt(editBtn.dataset.id, 10);
+            if (!id) return;
+            // Einfügen NACH dem ⚙️ Meta-Button, VOR dem 🗑 Delete-Button
+            const delBtn = actions.querySelector('.c-del[data-id]');
+            const promo = makeBtn('course', id);
+            if (delBtn) actions.insertBefore(promo, delBtn);
+            else actions.appendChild(promo);
+            actions.setAttribute(FLAG, '1');
         });
-        root.querySelectorAll('[data-bundle-id]:not([data-gl-promote-scanned])').forEach(card => {
-            const id = parseInt(card.dataset.bundleId, 10);
-            if (id > 0) addBtnTo(card, 'bundle', id);
-            card.dataset.glPromoteScanned = '1';
+
+        // Bundle-Karten: .b-edit[data-id]
+        root.querySelectorAll('.b-edit[data-id]').forEach(editBtn => {
+            const actions = editBtn.parentElement;
+            if (!actions || actions.hasAttribute(FLAG)) return;
+            const id = parseInt(editBtn.dataset.id, 10);
+            if (!id) return;
+            const delBtn = actions.querySelector('.b-del[data-id]');
+            const promo = makeBtn('bundle', id);
+            if (delBtn) actions.insertBefore(promo, delBtn);
+            else actions.appendChild(promo);
+            actions.setAttribute(FLAG, '1');
         });
     }
 
