@@ -1,7 +1,9 @@
 /**
- * admin-layout-rail.js v3.9 (LITE)
+ * admin-layout-rail.js v4.0 (LITE)
+ * v4.0 12.05.2026: + Videokurse-Icon (/admin/courses) direkt nach Push-Nachrichten.
+ *                  Ersetzt floating "Videokurse"-Button (admin-courses-fab.js → No-Op).
+ *                  data-lite-v auf '40' gebumpt (erzwingt Rail-Rebuild).
  * v3.9 09.05.2026: + Trophy-Icon "Punkte & Rewards" (/admin/gamification) nach Push-Nachrichten.
- *                  data-lite-v auf '39' gebumpt (erzwingt Rail-Rebuild).
  * v3.8 05.05.2026: REVERT v3.7 wa-rail-Hide. Doppel-Rail bewusst akzeptiert.
  * v3.7 04.05.2026: + body.admin-light .wa-rail{display:none} (revert)
  * v3.6 02.05.2026: FIX /profile zu isA() ergaenzt
@@ -22,13 +24,15 @@ var SVG_CALENDAR='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" str
 var SVG_SHOP='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 3h2l2.4 12.3a2 2 0 002 1.7h9.7a2 2 0 002-1.6L23 8H6"/><circle cx="9" cy="20" r="1.5"/><circle cx="18" cy="20" r="1.5"/></svg>';
 var SVG_BELL='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 00-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 01-3.46 0"/></svg>';
 var SVG_TROPHY='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9H4.5a2.5 2.5 0 010-5H6"/><path d="M18 9h1.5a2.5 2.5 0 000-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20 17 22"/><path d="M18 2H6v7a6 6 0 0012 0V2z"/></svg>';
+var SVG_VIDEO='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></svg>';
 
-// === LITE-NAV (11 Eintraege - + Punkte & Rewards) ===
+// === LITE-NAV (12 Eintraege - + Videokurse nach Push-Nachrichten) ===
 var NAV=[
  {p:'/admin/home',i:'home',l:'Home'},
  {p:'/dashboard',i:'_community',l:'Community'},
  {p:'/admin/community-calendar',i:'_calendar',l:'Auto-Post-Kalender'},
  {p:'/admin/push',i:'_bell',l:'Push-Nachrichten'},
+ {p:'/admin/courses',i:'_video',l:'Videokurse'},
  {p:'/admin/gamification',i:'_trophy',l:'Punkte & Rewards'},
  {p:'/admin/affiliate-products',i:'_shop',l:'Affiliate-Produkte'},
  {p:'/admin/branding',i:'_pal',l:'Branding'},
@@ -46,6 +50,7 @@ function ico(k){
  if(k==='_shop')return SVG_SHOP;
  if(k==='_bell')return SVG_BELL;
  if(k==='_trophy')return SVG_TROPHY;
+ if(k==='_video')return SVG_VIDEO;
  return(typeof Icons!=='undefined'&&Icons[k])||'';
 }
 function isA(){var p=location.pathname;return p==='/admin'||p.startsWith('/admin/')||p==='/dashboard'||p.startsWith('/posts/')||p==='/profile';}
@@ -98,6 +103,9 @@ function injectCSS(){
   'body.admin-light #ah-community-panel{display:none!important}',
   'body.admin-light #bw-grid-wrap{display:none!important}',
   'body.admin-light .bw-drawer{display:none!important}',
+  /* v4.0: Floating Videokurse-FAB ausblenden, falls Altcode noch injiziert */
+  'body.admin-light #gl-courses-fab{display:none!important}',
+  '#gl-courses-fab{display:none!important}',
   '@media(max-width:768px){',
   ' #admin-rail{display:none}',
   ' body.admin-light .sidebar{display:block!important;transform:translateX(-100%);transition:transform .3s}',
@@ -114,9 +122,9 @@ function injectRail(){
  if(!State.user || (State.user.role !== 'admin' && State.user.role !== 'superadmin')) return;
  forceLight();injectCSS();
  var existing = document.getElementById('admin-rail');
- if(existing && existing.getAttribute('data-lite-v') === '39'){updateActive();return;}
+ if(existing && existing.getAttribute('data-lite-v') === '40'){updateActive();return;}
  if(existing) existing.remove();
- var rail=document.createElement('div');rail.id='admin-rail';rail.setAttribute('data-lite-v','39');
+ var rail=document.createElement('div');rail.id='admin-rail';rail.setAttribute('data-lite-v','40');
  var top='<div class="ar-top">'+NAV.map(function(n){
   return '<button class="ar-btn" data-path="'+n.p+'" title="'+n.l+'"><span class="icon">'+ico(n.i)+'</span></button>';
  }).join('')+'</div>';
@@ -131,6 +139,8 @@ function injectRail(){
   b.addEventListener('click',function(){if(typeof Router!=='undefined')Router.navigate(b.dataset.path);});
  });
  document.getElementById('ar-prof')?.addEventListener('click',function(){if(typeof Router!=='undefined')Router.navigate('/profile');});
+ // v4.0: Alten Floating-FAB defensiv entfernen, falls noch im DOM
+ var fab=document.getElementById('gl-courses-fab');if(fab)fab.remove();
  updateActive();
 }
 
@@ -173,5 +183,5 @@ var poll=setInterval(function(){
 
 window.AdminRail = { inject: injectRail, remove: removeRail, update: updateActive };
 
-console.log('[AdminRail] v3.9 LITE - + Trophy/Punkte & Rewards Icon');
+console.log('[AdminRail] v4.0 LITE - + Videokurse-Icon nach Push-Nachrichten');
 })();
