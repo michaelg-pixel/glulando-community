@@ -1,12 +1,9 @@
 /**
- * glulando — Admin Affiliate-Products Page v1.7 (LITE Phase 3.5)
+ * glulando — Admin Affiliate-Products Page v1.8 (LITE Phase 3.5)
+ * v1.8: object-fit:contain + bg damit vollständiges Produktbild sichtbar ist.
  * v1.7: Thumbnail 180px + Badges als Overlay auf Bild.
- * v1.6: + Featured-Push-Block im Edit-Modal (Quick-Buttons 1W/2W/Aus + custom date).
- *       + Featured-Badge auf Karte wenn aktiv ("⭐ Gepusht bis ...").
- *       Backend nimmt featured_until im PATCH entgegen.
- *       Damit kann der Admin gezielt 1 Produkt pro Woche pushen — KI
- *       bevorzugt es dann massiv in AutoPosts.
- * v1.5: BUGFIX openStatsModal (createModal liefert nur {close})
+ * v1.6: + Featured-Push-Block im Edit-Modal.
+ * v1.5: BUGFIX openStatsModal
  * v1.4: + Inline-Mini-Stats + Detail-Modal mit Sparkline
  * v1.3: + valid_until + Aktions-Badge
  *
@@ -88,9 +85,9 @@ function renderCard(p, stats) {
     const promoBadge = formatPromoBadge(p.valid_until);
     const hasBadges = featuredBadge || promoBadge;
 
-    // Thumbnail-Bereich mit Overlay-Badges
+    // contain: zeigt vollständiges Produktbild ohne Cropping
     const imgEl = p.image_url
-        ? `<img src="${H.esc(p.image_url)}" alt="" loading="lazy" style="width:100%;height:180px;object-fit:cover;display:block;">`
+        ? `<img src="${H.esc(p.image_url)}" alt="" loading="lazy" style="width:100%;height:180px;object-fit:contain;object-position:center;display:block;background:var(--bg-secondary);padding:8px;box-sizing:border-box;">`
         : `<div style="width:100%;height:180px;background:var(--bg-secondary);display:flex;align-items:center;justify-content:center;font-size:40px;">🛒</div>`;
 
     const badgeOverlay = hasBadges
@@ -103,7 +100,7 @@ function renderCard(p, stats) {
     const statsRow = `<div data-stats-wrap data-id="${p.id}">${renderStatsRow(stats)}</div>`;
 
     return `<div class="card" style="overflow:hidden;border-left:3px solid ${activeColor};padding:0;">
-        <div style="position:relative;border-radius:8px 8px 0 0;overflow:hidden;">
+        <div style="position:relative;border-radius:8px 8px 0 0;overflow:hidden;background:var(--bg-secondary);">
             ${imgEl}
             ${badgeOverlay}
         </div>
@@ -204,14 +201,8 @@ async function openStatsModal(productId) {
     try {
         const res = await API.get('/admin/affiliate-products/' + productId + '/stats');
         stats = res?.stats || res?.data?.stats;
-    } catch (e) {
-        Toast.error('Statistik konnte nicht geladen werden');
-        return;
-    }
-    if (!stats) {
-        Toast.error('Keine Daten gefunden');
-        return;
-    }
+    } catch (e) { Toast.error('Statistik konnte nicht geladen werden'); return; }
+    if (!stats) { Toast.error('Keine Daten gefunden'); return; }
 
     const fmtEur = v => v > 0 ? v.toFixed(2).replace('.', ',') + ' €' : '—';
     const topPostsHtml = (stats.top_posts || []).length
@@ -233,14 +224,8 @@ async function openStatsModal(productId) {
             <div style="font-size:13px;font-weight:600;margin-bottom:8px">📈 Klicks letzte 30 Tage</div>
             <div style="background:var(--bg-secondary);padding:10px;border-radius:8px">${buildSparklineSvg(stats.sparkline)}</div>
         </div>
-        <div style="margin-bottom:14px">
-            <div style="font-size:13px;font-weight:600;margin-bottom:8px">🏆 Top-Posts</div>
-            ${topPostsHtml}
-        </div>
-        <div style="margin-bottom:14px">
-            <div style="font-size:13px;font-weight:600;margin-bottom:8px">💬 Top KI-Empfehlungen</div>
-            ${topCmtsHtml}
-        </div>
+        <div style="margin-bottom:14px"><div style="font-size:13px;font-weight:600;margin-bottom:8px">🏆 Top-Posts</div>${topPostsHtml}</div>
+        <div style="margin-bottom:14px"><div style="font-size:13px;font-weight:600;margin-bottom:8px">💬 Top KI-Empfehlungen</div>${topCmtsHtml}</div>
         <div class="flex" style="margin-top:14px">
             <button class="btn btn-secondary" id="ap-stats-close" style="width:100%">Schließen</button>
         </div>
@@ -268,33 +253,26 @@ function openAddModal() {
                 <span>✨</span><span>KI hat die Felder ausgef&uuml;llt &mdash; bitte pr&uuml;fen</span>
             </div>
             <div id="ap-preview-box" style="display:flex;gap:12px;background:var(--bg-secondary);padding:10px;border-radius:8px;margin-bottom:14px;align-items:center;">
-                <img id="ap-preview-img" src="" alt="" style="width:80px;height:80px;object-fit:cover;border-radius:6px;background:var(--border)">
+                <img id="ap-preview-img" src="" alt="" style="width:80px;height:80px;object-fit:contain;border-radius:6px;background:var(--border)">
                 <div style="flex:1;min-width:0">
                     <div id="ap-preview-name" style="font-weight:600;font-size:14px;line-height:1.3;margin-bottom:4px;"></div>
                     <div id="ap-preview-id" style="font-size:12px;color:var(--text-muted)"></div>
                 </div>
             </div>
             <div class="form-row">
-                <div class="form-group"><label class="form-label">Name</label>
-                    <input class="form-input" id="ap-name"></div>
-                <div class="form-group"><label class="form-label">Preis (&euro;)${optLbl}</label>
-                    <input class="form-input" id="ap-price" type="number" step="0.01" min="0"></div>
+                <div class="form-group"><label class="form-label">Name</label><input class="form-input" id="ap-name"></div>
+                <div class="form-group"><label class="form-label">Preis (&euro;)${optLbl}</label><input class="form-input" id="ap-price" type="number" step="0.01" min="0"></div>
             </div>
             <div class="form-row">
-                <div class="form-group"><label class="form-label">Provision (%)${optLbl}</label>
-                    <input class="form-input" id="ap-commission" type="number" step="0.1" min="0" max="100"></div>
-                <div class="form-group"><label class="form-label">Priorit&auml;t (0&ndash;10)</label>
-                    <input class="form-input" id="ap-priority" type="number" min="0" max="10" value="5"></div>
+                <div class="form-group"><label class="form-label">Provision (%)${optLbl}</label><input class="form-input" id="ap-commission" type="number" step="0.1" min="0" max="100"></div>
+                <div class="form-group"><label class="form-label">Priorit&auml;t (0&ndash;10)</label><input class="form-input" id="ap-priority" type="number" min="0" max="10" value="5"></div>
             </div>
             <div class="form-group">
                 <label class="form-label">💡 Wann soll KI das empfehlen? <span style="color:var(--danger)">*</span></label>
                 <textarea class="form-input" id="ap-pitch" rows="3" placeholder="z.B. Wenn jemand nach Fettverbrennung oder Workout-Plan fragt"></textarea>
                 <div class="text-xs text-muted" style="margin-top:4px">Wichtigstes Feld &mdash; je pr&auml;ziser, desto besser empfiehlt die KI.</div>
             </div>
-            <div class="form-group">
-                <label class="form-label">Beschreibung${optLbl}</label>
-                <textarea class="form-input" id="ap-description" rows="2"></textarea>
-            </div>
+            <div class="form-group"><label class="form-label">Beschreibung${optLbl}</label><textarea class="form-input" id="ap-description" rows="2"></textarea></div>
             <div class="form-group">
                 <label class="form-label">🔥 Aktion endet am${optLbl}</label>
                 <input class="form-input" id="ap-valid-until" type="datetime-local">
@@ -308,13 +286,11 @@ function openAddModal() {
     `);
 
     let preview = null;
-
     document.getElementById('ap-cancel-1').addEventListener('click', () => close());
     document.getElementById('ap-back').addEventListener('click', () => {
         document.getElementById('ap-step-form').classList.add('hidden');
         document.getElementById('ap-step-paste').classList.remove('hidden');
     });
-
     document.getElementById('ap-fetch').addEventListener('click', async () => {
         const link = document.getElementById('ap-promolink').value.trim();
         if (!link) { Toast.error('Promolink einf&uuml;gen'); return; }
@@ -333,8 +309,7 @@ function openAddModal() {
             document.getElementById('ap-description').value = data.description || '';
             document.getElementById('ap-pitch').value = data.ai_pitch_hint || '';
             const aiBadge = document.getElementById('ap-ai-badge');
-            if (data.ai_enriched && data.ai_pitch_hint) aiBadge.classList.remove('hidden');
-            else aiBadge.classList.add('hidden');
+            if (data.ai_enriched && data.ai_pitch_hint) aiBadge.classList.remove('hidden'); else aiBadge.classList.add('hidden');
             const warning = res?.warning || res?.data?.warning;
             const already = res?.already_in_list || res?.data?.already_in_list;
             const wEl = document.getElementById('ap-warning');
@@ -349,22 +324,20 @@ function openAddModal() {
             btn.disabled = false; btn.innerHTML = '⚡ Daten + KI laden';
         }
     });
-
     document.getElementById('ap-save').addEventListener('click', async () => {
         const pitch = document.getElementById('ap-pitch').value.trim();
         const name = document.getElementById('ap-name').value.trim();
         if (!name) { Toast.error('Name erforderlich'); return; }
         if (!pitch) { Toast.error('KI-Pitch-Hinweis erforderlich'); return; }
         const payload = {
-            product_id:         preview.product_id,
-            name:               name,
-            description:        document.getElementById('ap-description').value.trim(),
-            image_url:          preview.image_url || '',
-            price_eur:          parseFloat(document.getElementById('ap-price').value) || 0,
+            product_id: preview.product_id, name,
+            description: document.getElementById('ap-description').value.trim(),
+            image_url: preview.image_url || '',
+            price_eur: parseFloat(document.getElementById('ap-price').value) || 0,
             commission_percent: parseFloat(document.getElementById('ap-commission').value) || 0,
-            priority:           parseInt(document.getElementById('ap-priority').value, 10) || 5,
-            ai_pitch_hint:      pitch,
-            valid_until:        document.getElementById('ap-valid-until').value || null,
+            priority: parseInt(document.getElementById('ap-priority').value, 10) || 5,
+            ai_pitch_hint: pitch,
+            valid_until: document.getElementById('ap-valid-until').value || null,
         };
         const btn = document.getElementById('ap-save');
         btn.disabled = true; btn.innerHTML = '⏳ Speichere&hellip;';
@@ -386,7 +359,6 @@ async function openEditModal(id) {
     const items = res?.items || res?.data?.items || [];
     const p = items.find(x => parseInt(x.id, 10) === id);
     if (!p) { Toast.error('Produkt nicht gefunden'); return; }
-
     const isFeatured = p.featured_until && new Date(p.featured_until.replace(' ', 'T')) > new Date();
 
     const { close } = createModal('🛒 ' + (p.name || 'Produkt bearbeiten'), '500px', `
@@ -403,7 +375,6 @@ async function openEditModal(id) {
             <input class="form-input" id="ape-valid-until" type="datetime-local" value="${toLocalInput(p.valid_until)}">
             <div class="text-xs text-muted" style="margin-top:4px">Mit Aktion → Live-Countdown im Post.</div>
         </div>
-
         <div class="form-group" style="background:linear-gradient(135deg,#FEF3C7,#FDE68A);padding:14px;border-radius:10px;border:1px solid #F59E0B;">
             <label class="form-label" style="font-weight:700;color:#92400e;">⭐ Featured-Push${optLbl}</label>
             <div class="text-xs" style="color:#92400e;margin-bottom:10px;">Bei aktivem Push landet dieses Produkt <strong>immer</strong> in der KI-Auswahl &mdash; und wird stark bevorzugt.</div>
@@ -416,7 +387,6 @@ async function openEditModal(id) {
             <input class="form-input" id="ape-featured-until" type="datetime-local" value="${toLocalInput(p.featured_until)}" style="background:#fff;">
             <div class="text-xs" style="color:#92400e;margin-top:6px;">${isFeatured ? '✓ Aktiv bis ' + new Date(p.featured_until.replace(' ', 'T')).toLocaleDateString('de-DE') : 'Nicht aktiv &mdash; Quick-Button klicken oder Datum w&auml;hlen.'}</div>
         </div>
-
         <div class="flex gap-2" style="margin-top:14px">
             <button class="btn btn-secondary" id="ape-cancel" style="flex:1">Abbrechen</button>
             <button class="btn btn-primary" id="ape-save" style="flex:2">💾 Speichern</button>
@@ -424,13 +394,9 @@ async function openEditModal(id) {
     `);
 
     document.querySelectorAll('.ape-feat-quick').forEach(b => b.addEventListener('click', () => {
-        const days = parseInt(b.dataset.days, 10);
-        document.getElementById('ape-featured-until').value = daysFromNow(days);
+        document.getElementById('ape-featured-until').value = daysFromNow(parseInt(b.dataset.days, 10));
     }));
-    document.querySelector('.ape-feat-clear')?.addEventListener('click', () => {
-        document.getElementById('ape-featured-until').value = '';
-    });
-
+    document.querySelector('.ape-feat-clear')?.addEventListener('click', () => { document.getElementById('ape-featured-until').value = ''; });
     document.getElementById('ape-cancel').addEventListener('click', () => close());
     document.getElementById('ape-save').addEventListener('click', async () => {
         const pitch = document.getElementById('ape-pitch').value.trim();
