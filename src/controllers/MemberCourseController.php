@@ -1,29 +1,20 @@
 <?php
 /**
- * glulando.de — Member Course Controller v1.0
- *
- * Member-seitige Endpoints fuer Videokurse:
- *  - Grid-Uebersicht aller veroeffentlichten Kurse + Bundles
- *  - Detail-/Verkaufsseite mit Vorschau-Video
- *  - Player (Modul/Lektionen-Struktur, nur fuer Kaeufer)
- *  - Fortschritts-Tracking
- *
- * Wiederverwendung: courses, course_modules, course_videos, course_bundles,
- *   course_enrollments, course_progress (alle existieren).
- *
- * Endpoints (alle unter /api/v1, AuthMiddleware):
- *   GET  /courses                          — Grid (publizierte Kurse + Bundles)
- *   GET  /courses/{slug}                   — Detail (Verkaufsseite + Modul-Outline)
- *   GET  /courses/{slug}/player            — Player-Daten (nur fuer Kaeufer)
- *   GET  /courses/my/progress              — Eigene Fortschritte
- *   POST /courses/lessons/{id}/complete    — Lektion abschliessen (+ Punkte)
- *   POST /courses/lessons/{id}/uncomplete  — Abschluss zuruecknehmen
+ * glulando.de — Member Course Controller v1.1
+ * v1.1: BUGFIX course_progress.lesson_id existiert nicht — Spalte heisst video_id (varchar).
+ *       + completed=1 Flag setzen damit Gamification-Counts greifen
+ *       + course_id im INSERT (unique key user_id+course_id+video_id)
+ *       + MemberActivityHooks::onVideoCompleted nach markComplete:
+ *         vergibt Punkte (video_complete + bei Vollendung course_complete)
+ *         + Badges (course_starter, course_pro)
+ * v1.0: Initial
  */
 
 namespace Glulando\Controllers;
 
 use Glulando\Core\Database;
 use Glulando\Core\Response;
+use Glulando\Services\MemberActivityHooks;
 
 class MemberCourseController
 {
@@ -31,9 +22,6 @@ class MemberCourseController
 
     public function __construct() { $this->db = Database::getInstance(); }
 
-    // ───────────────────────────────────────────────────────────────
-    // Grid-Uebersicht
-    // ───────────────────────────────────────────────────────────────
     public function listCourses(array $params): void
     {
         $wid = $this->wid();
@@ -53,7 +41,6 @@ class MemberCourseController
             [$uid, $wid]
         );
 
-        // Fortschritt pro gekauftem Kurs berechnen
         foreach ($courses as $c) {
             $c->has_access = !empty($c->enrollment_id);
             $c->progress_pct = $c->has_access ? $this->calcProgress((int)$c->id, $uid) : 0;
@@ -70,9 +57,6 @@ class MemberCourseController
         Response::success(['courses' => $courses, 'bundles' => $bundles]);
     }
 
-    // ───────────────────────────────────────────────────────────────
-    // Detail (Verkaufsseite)
-    // ───────────────────────────────────────────────────────────────
     public function getCourse(array $params): void
     {
         $wid  = $this->wid();
@@ -87,7 +71,6 @@ class MemberCourseController
         );
         if (!$course) { Response::error('Kurs nicht gefunden', 404); return; }
 
-        // Zugriff pruefen
         $enrollment = $this->db->queryOne(
             "SELECT id, enrolled_at FROM course_enrollments
              WHERE course_id = ? AND user_id = ? AND status = 'active'",
@@ -95,7 +78,6 @@ class MemberCourseController
         );
         $course->has_access = $enrollment !== null;
 
-        // Modul-Outline (immer sichtbar, auch ohne Kauf)
         $modules = $this->db->query(
             "SELECT id, title, sort_order,
                     (SELECT COUNT(*) FROM course_videos WHERE module_id = m.id) AS lesson_count
@@ -103,7 +85,6 @@ class MemberCourseController
             [$course->id]
         );
 
-        // Vorschau-Video: erste Lektion mit is_free_preview = 1
         $preview = $this->db->queryOne(
             "SELECT v.id, v.title, v.video_url, v.thumbnail_url
              FROM course_videos v JOIN course_modules m ON m.id = v.module_id
@@ -113,15 +94,12 @@ class MemberCourseController
         );
 
         Response::success([
-            'course'       => $course,
-            'modules'      => $modules,
-            'preview'      => $preview,
+            'course'  => $course,
+            'modules' => $modules,
+            'preview' => $preview,
         ]);
     }
 
-    // ───────────────────────────────────────────────────────────────
-    // Player (nur fuer Kaeufer)
-    // ───────────────────────────────────────────────────────────────
     public function getPlayer(array $params): void
     {
         $wid  = $this->wid();
@@ -135,7 +113,6 @@ class MemberCourseController
         );
         if (!$course) { Response::error('Kurs nicht gefunden', 404); return; }
 
-        // Zugriff Pflicht
         $enrollment = $this->db->queryOne(
             "SELECT id, enrolled_at FROM course_enrollments
              WHERE course_id = ? AND user_id = ? AND status = 'active'",
@@ -149,27 +126,28 @@ class MemberCourseController
             [$course->id]
         );
 
+        // v1.1: video_id (varchar) statt lesson_id
         $lessons = $this->db->query(
             "SELECT v.id, v.module_id, v.title, v.description, v.video_url,
                     v.thumbnail_url, v.sort_order, v.is_free_preview, v.drip_days,
                     v.duration_seconds,
                     (SELECT 1 FROM course_progress
-                     WHERE lesson_id = v.id AND user_id = ? LIMIT 1) AS completed
+                     WHERE video_id = CAST(v.id AS CHAR)
+                       AND user_id = ? AND course_id = ? AND completed = 1 LIMIT 1) AS completed
              FROM course_videos v
              WHERE v.course_id = ? ORDER BY v.sort_order ASC, v.id ASC",
-            [$uid, $course->id]
+            [$uid, $course->id, $course->id]
         );
 
         $enrolledAt = strtotime((string)$enrollment->enrolled_at);
         $now = time();
 
-        // Drip-Logik pro Modul + Lektion
         $prevModuleUnlockedAt = $enrolledAt;
         foreach ($modules as $m) {
             $unlockAt = $this->moduleUnlockTimestamp($m, $enrolledAt, $prevModuleUnlockedAt);
-            $m->unlocked   = $unlockAt <= $now;
-            $m->unlock_at  = $unlockAt > $now ? date('c', $unlockAt) : null;
-            $m->lessons    = [];
+            $m->unlocked  = $unlockAt <= $now;
+            $m->unlock_at = $unlockAt > $now ? date('c', $unlockAt) : null;
+            $m->lessons   = [];
             $prevModuleUnlockedAt = $unlockAt;
 
             foreach ($lessons as $l) {
@@ -185,16 +163,13 @@ class MemberCourseController
         $progressPct = $this->calcProgress((int)$course->id, $uid);
 
         Response::success([
-            'course'        => $course,
-            'modules'       => $modules,
-            'enrolled_at'   => $enrollment->enrolled_at,
-            'progress_pct'  => $progressPct,
+            'course'       => $course,
+            'modules'      => $modules,
+            'enrolled_at'  => $enrollment->enrolled_at,
+            'progress_pct' => $progressPct,
         ]);
     }
 
-    // ───────────────────────────────────────────────────────────────
-    // Fortschritt
-    // ───────────────────────────────────────────────────────────────
     public function myProgress(array $params): void
     {
         $uid = $this->uid();
@@ -203,9 +178,8 @@ class MemberCourseController
         $rows = $this->db->query(
             "SELECT c.id, c.title, c.slug, c.thumbnail_url,
                     (SELECT COUNT(*) FROM course_videos WHERE course_id = c.id) AS total,
-                    (SELECT COUNT(*) FROM course_progress cp
-                     JOIN course_videos v ON v.id = cp.lesson_id
-                     WHERE cp.user_id = ? AND v.course_id = c.id) AS done
+                    (SELECT COUNT(*) FROM course_progress
+                     WHERE user_id = ? AND course_id = c.id AND completed = 1) AS done
              FROM course_enrollments e
              JOIN courses c ON c.id = e.course_id
              WHERE e.user_id = ? AND e.status = 'active' AND c.webapp_id = ?
@@ -220,12 +194,16 @@ class MemberCourseController
         Response::success(['progress' => $rows]);
     }
 
+    /**
+     * v1.1: Schreibt mit korrektem Schema (video_id varchar, course_id, completed=1).
+     * Triggert MemberActivityHooks::onVideoCompleted → Punkte + Badges.
+     */
     public function markComplete(array $params): void
     {
         $uid = $this->uid();
+        $wid = $this->wid();
         $id  = (int)($params['id'] ?? 0);
 
-        // Zugriff pruefen
         $lesson = $this->db->queryOne(
             "SELECT v.id, v.course_id FROM course_videos v
              WHERE v.id = ? AND EXISTS (
@@ -236,13 +214,46 @@ class MemberCourseController
         );
         if (!$lesson) { Response::error('Kein Zugriff auf Lektion', 403); return; }
 
-        $this->db->execute(
-            "INSERT IGNORE INTO course_progress (user_id, lesson_id, completed_at)
-             VALUES (?, ?, NOW())",
-            [$uid, $id]
+        $videoIdStr = (string)$id;
+        $courseId = (int)$lesson->course_id;
+
+        // Pruefen ob schon completed (idempotent: keine Doppel-Punkte)
+        $existing = $this->db->queryOne(
+            "SELECT id, completed FROM course_progress
+             WHERE user_id = ? AND course_id = ? AND video_id = ?",
+            [$uid, $courseId, $videoIdStr]
         );
 
-        $pct = $this->calcProgress((int)$lesson->course_id, $uid);
+        $wasAlreadyComplete = $existing && (int)$existing->completed === 1;
+
+        if ($existing) {
+            if (!$wasAlreadyComplete) {
+                $this->db->execute(
+                    "UPDATE course_progress
+                     SET completed = 1, completed_at = NOW(), progress_percent = 100
+                     WHERE id = ?",
+                    [(int)$existing->id]
+                );
+            }
+        } else {
+            $this->db->execute(
+                "INSERT INTO course_progress
+                    (user_id, course_id, video_id, completed, completed_at, progress_percent)
+                 VALUES (?, ?, ?, 1, NOW(), 100)",
+                [$uid, $courseId, $videoIdStr]
+            );
+        }
+
+        // Gamification + Badges nur beim ERSTEN Mal vergeben (keine Doppel-Punkte)
+        if (!$wasAlreadyComplete) {
+            try {
+                MemberActivityHooks::onVideoCompleted($uid, $wid, $courseId);
+            } catch (\Throwable $e) {
+                error_log('[MemberCourse] Hook-Fehler: ' . $e->getMessage());
+            }
+        }
+
+        $pct = $this->calcProgress($courseId, $uid);
         Response::success(['progress_pct' => $pct], 'Lektion abgeschlossen');
     }
 
@@ -251,9 +262,14 @@ class MemberCourseController
         $uid = $this->uid();
         $id  = (int)($params['id'] ?? 0);
 
+        // courseId zur Sicherheit holen
+        $lesson = $this->db->queryOne("SELECT course_id FROM course_videos WHERE id = ?", [$id]);
+        if (!$lesson) { Response::success(null, 'Bereits offen'); return; }
+
         $this->db->execute(
-            "DELETE FROM course_progress WHERE user_id = ? AND lesson_id = ?",
-            [$uid, $id]
+            "DELETE FROM course_progress
+             WHERE user_id = ? AND course_id = ? AND video_id = ?",
+            [$uid, (int)$lesson->course_id, (string)$id]
         );
         Response::success(null, 'Zurueckgesetzt');
     }
@@ -267,9 +283,8 @@ class MemberCourseController
         $totalN = (int)($total->n ?? 0);
         if ($totalN === 0) return 0;
         $done = $this->db->queryOne(
-            "SELECT COUNT(*) AS n FROM course_progress cp
-             JOIN course_videos v ON v.id = cp.lesson_id
-             WHERE cp.user_id = ? AND v.course_id = ?",
+            "SELECT COUNT(*) AS n FROM course_progress
+             WHERE user_id = ? AND course_id = ? AND completed = 1",
             [$uid, $courseId]
         );
         return (int)round((int)($done->n ?? 0) / $totalN * 100);
