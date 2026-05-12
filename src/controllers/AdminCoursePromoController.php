@@ -1,24 +1,16 @@
 <?php
 /**
- * glulando.de — Admin Course Promo Controller v1.0
- *
- * Erstellt Feed-Posts vom Typ "course_promo" fuer Kurse oder Bundles.
- * Der Post wird mit linked_type='course' bzw. 'course_bundle' und linked_id
- * angelegt. Das Frontend rendert ihn dann als Verkaufs-Karte (siehe
- * community-feed-course-card.js).
- *
- * Endpoints:
- *   POST /admin/courses/{id}/promote        — Kurs als Feed-Post veroeffentlichen
- *   POST /admin/courses/bundles/{id}/promote — Bundle als Feed-Post veroeffentlichen
- *
- * Gating: video_courses Add-On (analog AdminCourseController).
+ * glulando.de — Admin Course Promo Controller v1.1
+ * v1.1: + promoteCourseByExpert / promoteBundleByExpert
+ *       (KI-Experte erstellt organischen Empfehlungs-Post)
+ * v1.0: Promote als Admin-Post
  */
-
 namespace Glulando\Controllers;
 
 use Glulando\Core\Database;
 use Glulando\Core\Response;
 use Glulando\Services\FeatureService;
+use Glulando\Services\KiExpertCoursePromoService;
 
 class AdminCoursePromoController
 {
@@ -32,6 +24,9 @@ class AdminCoursePromoController
         $this->features = new FeatureService();
     }
 
+    // ─────────────────────────────────────────────
+    // Admin-Post (eigene Identitaet)
+    // ─────────────────────────────────────────────
     public function promoteCourse(array $params): void
     {
         $this->requireFeature();
@@ -87,9 +82,58 @@ class AdminCoursePromoController
         Response::success(['post_id' => $postId, 'slug' => $bundle->slug], 'Bundle als Feed-Post veroeffentlicht', 201);
     }
 
+    // ─────────────────────────────────────────────
+    // KI-Experte-Post (v1.1)
+    // ─────────────────────────────────────────────
+    public function promoteCourseByExpert(array $params): void
+    {
+        $this->requireFeature();
+        $wid = $this->wid();
+        $id  = (int)($params['id'] ?? 0);
+
+        $course = $this->db->queryOne(
+            "SELECT id, status FROM courses WHERE id = ? AND webapp_id = ?",
+            [$id, $wid]
+        );
+        if (!$course) { Response::error('Kurs nicht gefunden', 404); return; }
+        if ($course->status !== 'published') {
+            Response::error('Bitte erst den Kurs veroeffentlichen.', 422);
+            return;
+        }
+
+        $svc = new KiExpertCoursePromoService();
+        $res = $svc->promoteCourse($wid, (int)$course->id);
+        if (isset($res['error'])) { Response::error($res['error'], 422); return; }
+        Response::success($res, "KI-Experte \"{$res['expert_name']}\" hat den Kurs empfohlen", 201);
+    }
+
+    public function promoteBundleByExpert(array $params): void
+    {
+        $this->requireFeature();
+        $wid = $this->wid();
+        $id  = (int)($params['id'] ?? 0);
+
+        $bundle = $this->db->queryOne(
+            "SELECT id, active FROM course_bundles WHERE id = ? AND webapp_id = ?",
+            [$id, $wid]
+        );
+        if (!$bundle) { Response::error('Bundle nicht gefunden', 404); return; }
+        if ((int)$bundle->active !== 1) {
+            Response::error('Bitte erst das Bundle aktivieren.', 422);
+            return;
+        }
+
+        $svc = new KiExpertCoursePromoService();
+        $res = $svc->promoteBundle($wid, (int)$bundle->id);
+        if (isset($res['error'])) { Response::error($res['error'], 422); return; }
+        Response::success($res, "KI-Experte \"{$res['expert_name']}\" hat das Bundle empfohlen", 201);
+    }
+
+    // ─────────────────────────────────────────────
+    // Helpers
+    // ─────────────────────────────────────────────
     private function createPost(int $wid, int $uid, string $content, string $linkedType, int $linkedId, ?int $spaceId, string $imageUrl): int
     {
-        // Falls kein Space-ID angegeben, ersten passenden Feed-Space des Webapps nehmen (best effort, sonst NULL = Main-Feed)
         if ($spaceId === null) {
             $row = $this->db->queryOne(
                 "SELECT id FROM community_spaces WHERE webapp_id = ? AND IFNULL(is_archived, 0) = 0 ORDER BY id ASC LIMIT 1",
@@ -97,7 +141,6 @@ class AdminCoursePromoController
             );
             $spaceId = $row ? (int)$row->id : null;
         } else {
-            // Pruefen ob Space zu diesem Webapp gehoert
             $check = $this->db->queryOne(
                 "SELECT id FROM community_spaces WHERE id = ? AND webapp_id = ?",
                 [$spaceId, $wid]
@@ -114,9 +157,6 @@ class AdminCoursePromoController
         );
     }
 
-    /**
-     * Baut einen sinnvollen Default-Text aus headline/desc/bullets falls Admin keinen eigenen liefert.
-     */
     private function buildDefaultContent(string $headline, string $description, $bulletsJson): string
     {
         $parts = [];
