@@ -1,25 +1,21 @@
 <?php
 /**
- * glulando.de — Billing Controller v3.4
+ * glulando.de — Billing Controller v3.5
+ * v3.5: + CoursePaymentService-Hook im handleDigistorePayment +
+ *       handleDigistoreRefund. Routet Kurs/Bundle-Kaeufe (courses bzw.
+ *       course_bundles mit digistore_product_id) analog zu Space-Payment.
+ *       Refund setzt course_enrollments.status = 'revoked'.
  * v3.4: 685858 (Founders Lifetime / Launch-Angebot) setzt jetzt
  *       tenants.lifetime_upgrades=1 (existing + neuer Customer). Damit
  *       greift FeatureService::rolloutLaunch() automatisch fuer diese
  *       Tenants bei kuenftigen Cohort-Releases (= 688674-Effekt ohne
  *       separates Produkt). Refund 685858 setzt das Flag zurueck auf 0.
- *       Keine sofortige Massen-Aktivierung von Features (kein
- *       grantLifetime-Call), nur Marker-Setzen.
  * v3.3: Addon-Community-Upsell jetzt staffelbar (3/5/10 Slots).
- *       Neue Setting platform_settings.lite_addon_community_slots_map (JSON):
- *         {"<product_id>": <slot_count>, ...}
- *       Backwards-kompatibel: lite_addon_community_product_ids (CSV) = 1 Slot pro ID.
  * v3.2: + CommunityAffiliateConversionTracker-Hook im digistore24Webhook.
  * v3.1: + Addon-Community-Upsell-Hook im handleDigistorePayment.
  * v3.0: + AffiliateSalesRecorder-Hook im digistore24Webhook (Lite Sales-Tracking)
- * v2.9: DS24-IPN routet Space-Kaeufe an SpacePaymentService (activate / refund / sub-cancel).
+ * v2.9: DS24-IPN routet Space-Kaeufe an SpacePaymentService.
  * v2.8: handleDigistorePayment — Plan-Kaeufe gehen ueber Pending-Flow.
- * v2.7: Platform-Feature-Delegation.
- * v2.6: + Founders Lifetime Deal Handling.
- * v2.5: deleteTransaction() — audit_log Eintrag loeschen.
  */
 
 namespace Glulando\Controllers;
@@ -110,7 +106,6 @@ class BillingController
         Response::success(['portal_url' => $portal['url']]);
     }
 
-    // ═══ STRIPE WEBHOOK ═══
     public function stripeWebhook(): void
     {
         $payload = file_get_contents('php://input');
@@ -200,7 +195,6 @@ class BillingController
         }
     }
 
-    // ═══ DIGISTORE24 ═══
     public function digistore24Webhook(): void
     {
         $data = $_POST; $ipnPassword = getenv('DIGISTORE_IPN_PASSWORD') ?: '';
@@ -222,12 +216,13 @@ class BillingController
     }
 
     /**
-     * v3.1: Routing-Reihenfolge:
+     * v3.5: Routing-Reihenfolge:
      *   1. Space-Kauf
-     *   2. Founders Lifetime
-     *   3. Platform-Feature
-     *   4. Addon-Community-Upsell
-     *   5. Plan-Kauf (Pending oder direkt)
+     *   2. Kurs/Bundle-Kauf (NEU)
+     *   3. Founders Lifetime
+     *   4. Platform-Feature
+     *   5. Addon-Community-Upsell
+     *   6. Plan-Kauf (Pending oder direkt)
      */
     private function handleDigistorePayment(array $data): void
     {
@@ -247,13 +242,23 @@ class BillingController
             }
         } catch (\Throwable $e) { error_log("[Billing] Space-Aktivierung Fehler: " . $e->getMessage()); }
 
-        // 2. Founders Lifetime Deal
+        // 2. Kurs / Bundle-Kauf (v3.5)
+        try {
+            $courseSvc = new \Glulando\Services\CoursePaymentService();
+            if ($courseSvc->activateFromDs24($data)) {
+                error_log("[Billing] DS24 → Kurs/Bundle-Kauf aktiviert (Order {$orderId})");
+                if (!empty($data['affiliate'])) { $this->trackAffiliateConversion($data['affiliate'], $orderId, $productId, $amount); }
+                return;
+            }
+        } catch (\Throwable $e) { error_log("[Billing] Course-Aktivierung Fehler: " . $e->getMessage()); }
+
+        // 3. Founders Lifetime Deal
         if ($this->isFoundersDealProduct($productId)) {
             $this->handleFoundersLifetimePurchase($data);
             return;
         }
 
-        // 3. Platform-Feature-Kauf
+        // 4. Platform-Feature-Kauf
         try {
             $pfCtrl = new PlatformDigistoreController();
             if ($pfCtrl->isPlatformFeatureProduct($productId)) {
@@ -263,14 +268,14 @@ class BillingController
             }
         } catch (\Throwable $e) { error_log("[Billing] Feature-Delegation Fehler: " . $e->getMessage()); }
 
-        // 4. Addon-Community-Upsell (staffelbar 3/5/10)
+        // 5. Addon-Community-Upsell (staffelbar 3/5/10)
         if ($this->isAddonCommunityProduct($productId)) {
             $this->handleAddonCommunityPurchase($data);
             if (!empty($data['affiliate'])) { $this->trackAffiliateConversion($data['affiliate'], $orderId, $productId, $amount); }
             return;
         }
 
-        // 5. Plan-Kauf
+        // 6. Plan-Kauf
         $planInfo = $this->resolveProductPlan($productId);
         if (!$planInfo) {
             error_log("[Billing] Digistore: Unbekannte Product-ID '{$productId}'");
@@ -301,13 +306,6 @@ class BillingController
         }
     }
 
-    /**
-     * v3.3: Slot-Anzahl fuer Addon-Community-Produkt ermitteln.
-     * Primaer: JSON-Map in platform_settings.lite_addon_community_slots_map
-     *          Format: {"<product_id>": <slots>, ...}  z.B. {"AAA":3,"BBB":5,"CCC":10}
-     * Fallback: alte CSV-Liste lite_addon_community_product_ids = jeweils 1 Slot.
-     * Return: 0 wenn nicht gemappt.
-     */
     private function getAddonCommunitySlots(string $productId): int
     {
         if ($productId === '') return 0;
@@ -338,10 +336,6 @@ class BillingController
         return $this->getAddonCommunitySlots($productId) > 0;
     }
 
-    /**
-     * v3.3: Owner per Email finden, addon_communities_available um Slot-Anzahl
-     *       erhoehen + Mail an Owner.
-     */
     private function handleAddonCommunityPurchase(array $data): void
     {
         $email     = strtolower(trim($data['email'] ?? ''));
@@ -414,10 +408,8 @@ class BillingController
                 . "<div style='font-size:15px;line-height:1.6;color:#475569;'>"
                 . "<p>Hallo {$name},</p>"
                 . "<p>vielen Dank f\u{00fc}r deinen Upsell-Kauf! Wir haben {$word} in deinem Account hinterlegt.</p>"
-                . "<p>Du kannst sie jetzt direkt in deinem Admin-Dashboard anlegen \u{2014} Subdomain w\u{00e4}hlen, fertig.</p>"
                 . "<table cellspacing='0' cellpadding='0' style='margin:24px auto;'><tr><td style='background:#1E40AF;border-radius:6px;padding:14px 28px;'>"
                 . "<a href='{$url}' style='color:#fff;text-decoration:none;font-weight:600;font-size:16px;'>Zum Dashboard \u{2192}</a></td></tr></table>"
-                . "<p style='font-size:13px;color:#94a3b8;'>Falls du Fragen hast, antworte einfach auf diese E-Mail.</p>"
                 . "</div></td></tr>"
                 . "<tr><td style='padding:16px 24px;background:#f8fafc;font-size:12px;color:#94a3b8;text-align:center;'>glulando.de</td></tr>"
                 . "</table></td></tr></table></body></html>";
@@ -449,6 +441,13 @@ class BillingController
         $this->db->execute("UPDATE tenants SET subscription_status='cancelled' WHERE id=?",[$tenant->id]);
     }
 
+    /**
+     * v3.5: Refund-Reihenfolge:
+     *   1. Space-Refund
+     *   2. Kurs/Bundle-Refund (NEU)
+     *   3. Addon-Refund
+     *   4. Founders / Plan
+     */
     private function handleDigistoreRefund(array $data): void
     {
         try {
@@ -456,11 +455,16 @@ class BillingController
             if ($svc->cancelFromDs24Refund($data)) return;
         } catch (\Throwable $e) { error_log("[Billing] Space-Refund Fehler: " . $e->getMessage()); }
 
+        // v3.5: Kurs/Bundle-Refund
+        try {
+            $courseSvc = new \Glulando\Services\CoursePaymentService();
+            if ($courseSvc->cancelFromDs24Refund($data)) return;
+        } catch (\Throwable $e) { error_log("[Billing] Course-Refund Fehler: " . $e->getMessage()); }
+
         $email=$data['email']??''; $productId=$data['product_id']??'';
         $user=$this->db->queryOne("SELECT * FROM users WHERE email=?",[$email]); if(!$user)return;
         $tenant=$this->db->queryOne("SELECT * FROM tenants WHERE owner_user_id=?",[$user->id]); if(!$tenant)return;
 
-        // v3.3: Addon-Refund → entsprechende Slot-Anzahl abziehen (gecapped auf 0)
         if ($this->isAddonCommunityProduct($productId)) {
             $slots = $this->getAddonCommunitySlots($productId);
             $this->db->execute(
@@ -474,7 +478,6 @@ class BillingController
         $this->db->execute("UPDATE tenants SET status='suspended' WHERE id=?",[$tenant->id]);
 
         if ($this->isFoundersDealProduct($productId)) {
-            // v3.4: Lifetime-Marker zuruecksetzen damit kuenftige Cohort-Rollouts den Tenant ueberspringen
             $this->db->execute("UPDATE tenants SET lifetime_upgrades=0 WHERE id=?", [$tenant->id]);
 
             $current = $this->db->queryOne("SELECT `value` FROM platform_settings WHERE `key` = 'launch_slots_sold' LIMIT 1");
@@ -522,7 +525,6 @@ class BillingController
         if ($user) {
             $tenant = $this->db->queryOne("SELECT * FROM tenants WHERE owner_user_id = ?", [$user->id]);
             if ($tenant) {
-                // v3.4: lifetime_upgrades=1 -> automatischer Cohort-Rollout fuer kuenftige Features
                 $this->db->execute(
                     "UPDATE tenants SET plan='pro', plan_billing='monthly', member_limit=?, monthly_price_eur=0,
                      subscription_status='active', status='active', lifetime_granted_at=NOW(), lifetime_upgrades=1,
@@ -535,8 +537,6 @@ class BillingController
                     $this->db->execute("UPDATE webapps SET billing_plan='pro', billing_type='monthly', billing_price=0 WHERE id=?", [$wa->id]);
                 }
                 error_log("[Founders] Existing user {$email} → Tenant #{$tenant->id} upgraded to Pro + Lifetime");
-            } else {
-                error_log("[Founders] User {$email} hat keinen Tenant — manueller Eingriff nötig.");
             }
         } else {
             $this->createFoundersCustomer($email, $firstName, $lastName, $orderId, $productId);
@@ -561,7 +561,6 @@ class BillingController
         if (strlen($slug) < 3) $slug = 'founder' . time();
         $planConfig = $this->b2bPlans['pro'];
 
-        // v3.4: lifetime_upgrades=1 + lifetime_order_id direkt beim Anlegen
         $tenantId = $this->db->insert(
             "INSERT INTO tenants (name, subdomain, plan, plan_billing, member_limit, monthly_price_eur,
              status, subscription_status, digistore_order_id, digistore_product_id, lifetime_granted_at,
