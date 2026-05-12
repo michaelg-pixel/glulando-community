@@ -1,10 +1,13 @@
 <?php
 /**
- * glulando — Admin-Signup Standalone Page v1.7 (LITE)
- * v1.7 11.05.2026: + Footer mit Legal-Links (Impressum/Datenschutz/AGB/AVV/Cookies)
- *       analog glulando.de + KI-Transparenz-Hinweis (EU KI-VO Art. 50)
- * v1.6: Cache-Bust JS auf v006 (admin-signup-page.js v1.4 mit ai_consent-Payload)
- * v1.5: + EU AI Act Art.50 Hinweis-Box im Hero + accept_ai_disclosure Checkbox
+ * glulando — Admin-Signup Standalone Page v1.8 (LITE)
+ * v1.8 12.05.2026: + Widerrufsverzicht-Checkbox (eigene Box, prominent, getrennt von AGB).
+ *       Erforderlich nach § 356 Abs. 5 BGB damit das Widerrufsrecht beim digitalen
+ *       Inhalt (sofortiges Provisioning) wirksam erlischt. Backend speichert
+ *       withdrawal_waiver_at + IP in tenants + consent_log.
+ * v1.7: + Footer mit Legal-Links (Impressum/Datenschutz/AGB/AVV/Cookies)
+ * v1.6: Cache-Bust JS auf v006
+ * v1.5: + EU AI Act Art.50 Hinweis-Box + accept_ai_disclosure Checkbox
  * v1.4: + Niche-Dropdown + DS24-Affiliate-ID Felder
  * Route: app.glulando.de/signup
  * Backend: POST /api/v1/auth/signup-admin
@@ -49,11 +52,18 @@ h2{font-size:26px;font-weight:800;margin:0 0 8px;letter-spacing:-.4px}
 .sd-status.ok{color:#137f3b}
 .sd-status.err{color:#c1271b}
 .sd-status.loading{color:#6b7280}
-.consent{background:#f4f5f7;border:1px solid #e5e7eb;border-radius:14px;padding:16px 16px 6px;margin:14px 0 18px}
+.consent{background:#f4f5f7;border:1px solid #e5e7eb;border-radius:14px;padding:16px 16px 6px;margin:14px 0 14px}
 .consent .hd{font-size:11px;font-weight:700;letter-spacing:1px;color:#6b7280;margin-bottom:10px}
 .ck{display:flex;gap:12px;align-items:flex-start;padding:8px 0;font-size:14px;color:#1f2428;cursor:pointer}
 .ck input{margin:2px 0 0;width:18px;height:18px;accent-color:#111;flex-shrink:0}
 .ck span small{color:#6b7280;font-weight:400}
+.waiver{background:#fff7ed;border:1.5px solid #fb923c;margin:14px 0 18px;padding:14px 16px 8px}
+.waiver .hd{color:#9a3412;font-weight:800}
+.waiver p{margin:0 0 8px;font-size:13px;color:#7c2d12;line-height:1.5}
+.waiver p b{color:#7c2d12}
+.waiver .ck{color:#7c2d12;font-weight:500}
+.waiver .ck input{accent-color:#c2410c}
+.waiver .ck a{color:#9a3412;font-weight:600}
 .btn{display:block;width:100%;padding:16px;border:none;border-radius:14px;background:#0b0b0b;color:#fff;font-size:16px;font-weight:700;cursor:pointer;transition:transform .08s,background .15s}
 .btn:hover{background:#1e1e1e}
 .btn:active{transform:scale(.99)}
@@ -194,6 +204,12 @@ h2{font-size:26px;font-weight:800;margin:0 0 8px;letter-spacing:-.4px}
       <label class="ck"><input type="checkbox" name="accept_newsletter"><span>News und Produkt-Updates per E-Mail <small>(optional)</small></span></label>
     </div>
 
+    <div class="consent waiver">
+      <div class="hd">&#9888;&#65039; WIDERRUFSVERZICHT (PFLICHTANGABE)</div>
+      <p>Deine Community wird unmittelbar nach Best&auml;tigung automatisch eingerichtet (Subdomain, KI-Branding, 10 KI-Experten + KI-Coach, 30-Tage-Auto-Post-Kalender). Mit der folgenden Zustimmung beginnt die Bereitstellung sofort &mdash; dein 14-t&auml;giges Widerrufsrecht <b>erlischt</b> dadurch gem&auml;&szlig; &sect;&nbsp;356&nbsp;Abs.&nbsp;5&nbsp;BGB.</p>
+      <label class="ck"><input type="checkbox" name="accept_waiver" required><span>Ich stimme <b>ausdr&uuml;cklich</b> zu, dass Glulando sofort mit der Bereitstellung beginnt, und best&auml;tige meine Kenntnis, dass mein <b>Widerrufsrecht damit erlischt</b>. <a href="/legal/widerrufsbelehrung" target="_blank" rel="noopener">Widerrufsbelehrung lesen</a></span></label>
+    </div>
+
     <button type="submit" class="btn" id="btn">Community starten</button>
 
     <p class="payinfo">
@@ -225,6 +241,7 @@ h2{font-size:26px;font-weight:800;margin:0 0 8px;letter-spacing:-.4px}
         <a href="/legal/impressum">Impressum</a>
         <a href="/legal/datenschutz">Datenschutz</a>
         <a href="/legal/agb">AGB</a>
+        <a href="/legal/widerrufsbelehrung">Widerruf</a>
         <a href="/legal/avv">AVV</a>
       </div>
     </div>
@@ -240,6 +257,6 @@ h2{font-size:26px;font-weight:800;margin:0 0 8px;letter-spacing:-.4px}
   </div>
 </footer>
 
-<script src="/assets/js/admin-signup-page.js?v=20260506-v006" defer></script>
+<script src="/assets/js/admin-signup-page.js?v=20260512-v007" defer></script>
 </body>
 </html>
