@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Admin Course Routes v1.5
+ * glulando.de — Admin Course Routes v1.6
+ * v1.6: + /cover-generate + /cover-options (3D-Box + KI-Cover für Modal)
  * v1.5: + /ai-generate (KI-Verkaufstext + Bullets im Modal)
  * v1.4: + /{id}/promote-by-expert (KI-Experte empfiehlt Kurs/Bundle)
  * v1.3: + Certificate-Config Endpoints
@@ -12,6 +13,7 @@ use Glulando\Controllers\AdminCourseController;
 use Glulando\Controllers\AdminCoursePromoController;
 use Glulando\Controllers\CourseAiAssistController;
 use Glulando\Controllers\CourseCertificateController;
+use Glulando\Controllers\CourseCoverGenController;
 use Glulando\Middleware\AuthMiddleware;
 use Glulando\Middleware\RoleMiddleware;
 
@@ -19,8 +21,10 @@ return function ($router) {
     $router->group('/api/v1/admin/courses', function ($r) {
         $r->get('/feature-status', [AdminCourseController::class, 'featureStatus']);
 
-        // KI-Assist (v1.5) — vor der wildcard-Route '/{id}/detail' platzieren
+        // KI-Assist (v1.5) + Cover-Gen (v1.6) — vor wildcard-Routes platzieren
         $r->post('/ai-generate',     [CourseAiAssistController::class, 'generate']);
+        $r->post('/cover-generate',  [CourseCoverGenController::class, 'generate']);
+        $r->get('/cover-options',    [CourseCoverGenController::class, 'options']);
 
         $r->get('',                  [AdminCourseController::class, 'listCourses']);
         $r->get('/{id}/detail',      [AdminCourseController::class, 'courseDetail']);
