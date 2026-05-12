@@ -1,11 +1,9 @@
 /**
- * glulando SPA — Admin Gamification v2.1
+ * glulando SPA — Admin Gamification v2.2
+ * v2.2: FIX Empty-State Rewards: icon('plus') -> Emoji + Buttons mit auto-width
+ *       (icon-SVG ohne max-width hatte beide Buttons auf 50%-Spalten aufgeblaeht)
  * v2.1: + Rewards-Import-Button (Empty-State + Header) analog "Punkte pro Aktion"
- *       → POST /admin/gamification/seed-rewards
- * v2.0: + Tab "🎯 Punkte pro Aktion" (Earn-Rules verwalten, Default-Tab)
- *       + Member /rewards komplett neu: nur Punktestand + Earn-Rules-Übersicht
- *       + Reward-Einlösung im Frontend ausgeblendet (Backend bleibt erhalten)
- *       + Mobile-first
+ * v2.0: + Tab "🎯 Punkte pro Aktion", Member /rewards neu, Mobile-first
  */
 
 // ═══════════════════════════════════════════════════
@@ -110,7 +108,6 @@ async function PageAdminGamification(_, el) {
         const data = await API.get('/admin/gamification/rewards').catch(()=>null);
         const rewards = data?.rewards || [];
 
-        // v2.1: Import-Handler (wird sowohl im Empty-State als auch im Header genutzt)
         async function importRewards(silent) {
             if (!silent && !confirm('Standard-Rewards aus der Glulando-Vorlage importieren?\n\nVorhandene Rewards mit gleichem Titel werden übersprungen.')) return;
             const res = await API.post('/admin/gamification/seed-rewards');
@@ -124,12 +121,14 @@ async function PageAdminGamification(_, el) {
         }
 
         if (!rewards.length) {
+            // v2.2: Buttons mit inline width:auto + Emoji statt SVG-icon('plus')
+            // (das SVG hatte ohne max-width die Buttons aufgebläht)
             area.innerHTML = `<div class="empty-state"><div class="icon">🎁</div>
                 <h3>Noch keine Rewards</h3>
-                <p class="text-muted">Importiere die Standard-Vorlage mit 16 fertigen Rewards (Badges, Avatar-Rahmen, Post-Boost, Coach-DM uvm.) oder lege eigene an.</p>
-                <div class="flex justify-center gap-2" style="flex-wrap:wrap;margin-top:14px;">
-                    <button class="btn btn-primary" id="seed-rewards-btn">📥 Standard-Rewards übernehmen</button>
-                    <button class="btn btn-secondary" id="add-reward-btn">${icon('plus')} Eigener Reward</button>
+                <p class="text-muted" style="max-width:520px;margin:0 auto 16px;">Importiere die Standard-Vorlage mit 16 fertigen Rewards (Badges, Avatar-Rahmen, Post-Boost, Coach-DM uvm.) oder lege eigene an.</p>
+                <div style="display:inline-flex;gap:8px;flex-wrap:wrap;justify-content:center;">
+                    <button class="btn btn-primary" id="seed-rewards-btn" style="width:auto;flex:0 0 auto;">📥 Standard-Rewards übernehmen</button>
+                    <button class="btn btn-secondary" id="add-reward-btn" style="width:auto;flex:0 0 auto;">➕ Eigener Reward</button>
                 </div></div>`;
             document.getElementById('seed-rewards-btn').addEventListener('click', () => importRewards(true));
             document.getElementById('add-reward-btn').addEventListener('click', () => openRewardEditor(null, () => renderTab('rewards')));
@@ -147,7 +146,7 @@ async function PageAdminGamification(_, el) {
                 <button class="btn btn-secondary btn-sm" id="seed-rewards-btn" title="Standard-Rewards aus Glulando-Vorlage importieren">
                     📥 Vorlage importieren
                 </button>
-                <button class="btn btn-primary btn-sm" id="add-reward-btn">${icon('plus')} Neuer Reward</button>
+                <button class="btn btn-primary btn-sm" id="add-reward-btn">➕ Neuer Reward</button>
             </div>
             ${rewards.map(r => `
             <div class="card mb-2" style="border-left:3px solid ${r.status==='active'?'var(--success)':'var(--border)'};">
