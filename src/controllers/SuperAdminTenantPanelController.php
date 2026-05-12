@@ -1,10 +1,12 @@
 <?php
 /**
- * glulando.de — SuperAdmin Tenant Panel Controller v1.2
+ * glulando.de — SuperAdmin Tenant Panel Controller v1.3
  *
+ * v1.3 12.05.2026:
+ *  - panel(): + withdrawal_waiver_at + withdrawal_waiver_ip im SELECT,
+ *    damit das Detail-Panel den § 356 Abs. 5 BGB-Verzichtsstatus anzeigt.
  * v1.2 05.05.2026:
- *  - panel(): + is_system_protected (max ueber alle Webapps des Tenants)
- *    fuer System-Protection-Anzeige im Detail-Panel-UI.
+ *  - panel(): + is_system_protected (max ueber alle Webapps des Tenants).
  * v1.1 05.05.2026:
  *  - panel(): + addon_communities_available, addon_communities_purchased
  *  - + grantSlots(): manuelle Slot-Vergabe ohne DS24-Kauf.
@@ -39,6 +41,8 @@ class SuperAdminTenantPanelController
                     t.next_billing_date, t.lifetime_granted_at,
                     t.tenant_type, t.parent_tenant_id,
                     t.addon_communities_available, t.addon_communities_purchased,
+                    t.tos_accepted_at, t.tos_version,
+                    t.withdrawal_waiver_at, t.withdrawal_waiver_ip,
                     u.id AS owner_user_id, u.email, u.first_name, u.last_name,
                     u.last_login_at, u.referral_digistore_id, u.referral_locked_at,
                     (SELECT COUNT(*) FROM users WHERE tenant_id = t.id
