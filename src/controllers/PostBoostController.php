@@ -1,11 +1,15 @@
 <?php
 /**
- * glulando.de — Post Boost Controller v1.2
+ * glulando.de — Post Boost Controller v1.3
  *
- * v1.2: + ATOMARE TRANSAKTION um Voucher-Konsum + Post-Update + FIFO-Bump.
- *         Verhindert "Geistervouchers" (Voucher weg ohne Boost) bei DB-Fehlern.
- *       + FIFO-Voucher-Refund: gekickter Member bekommt frischen Voucher
- *         (perk_type=post_boost_voucher, 30 Tage gültig, meta.refund_reason).
+ * v1.3: + Notification an FIFO-verdraengten Member nach Boost-Bump.
+ *         Member erhaelt 'boost_bumped'-Notification mit Hinweis auf
+ *         den frisch erstatteten Voucher (best-effort, ausserhalb der
+ *         Transaction, schlaegt fehl ohne Boost zu blockieren).
+ * v1.2: ATOMARE TRANSAKTION um Voucher-Konsum + Post-Update + FIFO-Bump.
+ *         Verhindert "Geistervouchers" bei DB-Fehlern.
+ *         FIFO-Voucher-Refund: gekickter Member bekommt frischen Voucher
+ *         (perk_type=post_boost_voucher, 30 Tage gueltig, meta.refund_reason).
  * v1.1: FIFO-Limit max. 3 gleichzeitige Boosts pro Community + Slot-Info im status().
  *
  * Endpoints:
@@ -134,6 +138,27 @@ class PostBoostController
             error_log('[PostBoostController::apply] Rollback: ' . $e->getMessage());
             Response::error('Boost fehlgeschlagen — Voucher wurde nicht verbraucht. Bitte erneut versuchen.', 500);
             return;
+        }
+
+        // ─── Notification an verdraengten Member (v1.3) ─────
+        // Best-effort, ausserhalb Transaction. Fehler hier blockieren
+        // den erfolgreichen Boost nicht.
+        if ($bumpedUserId !== null) {
+            try {
+                $this->db->execute(
+                    "INSERT INTO notifications
+                     (user_id, webapp_id, type, title, message, link, is_read)
+                     VALUES (?, ?, 'boost_bumped', ?, ?, '/rewards', 0)",
+                    [
+                        $bumpedUserId,
+                        $webapp->id,
+                        '🎁 Boost-Voucher zurückerstattet',
+                        'Dein Boost wurde von einem neueren überholt. Du hast einen frischen Voucher zurückerhalten – 30 Tage gültig.'
+                    ]
+                );
+            } catch (\Throwable $e) {
+                error_log('[PostBoostController::apply] bump-notification failed: ' . $e->getMessage());
+            }
         }
 
         $msg = 'Boost aktiv! Dein Post ist jetzt 24 Stunden ganz oben.';
