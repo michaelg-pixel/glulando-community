@@ -1,12 +1,13 @@
 /**
- * glulando — admin-courses-cover-gen-patch.js v1.0 (Mai 2026)
+ * glulando — admin-courses-cover-gen-patch.js v1.1 (Mai 2026)
  *
  * Fügt Cover-Generator-UI ins Kurs-Grunddaten-Modal ein:
  *   - 2 Buttons unter "Thumbnail-URL": 🎁 3D-Box (sofort) + 🎨 KI-Cover (~30 Sek)
  *   - Klick → Loading → Preview erscheint inline → Buttons "Übernehmen" + "Neu" + Download
  *
+ * v1.1: FIX — `window.API` ist undefined. Direkt `API` und `Toast` nutzen.
+ *
  * Backend: POST /admin/courses/cover-generate
- * MutationObserver-basiert (greift automatisch beim Modal-Öffnen).
  * Mobile-optimiert.
  */
 
@@ -63,7 +64,7 @@
 
         const title = v('#cm-title');
         if (!title) {
-            window.Toast?.error?.('Bitte erst einen Titel eingeben');
+            (typeof Toast !== 'undefined') && Toast.error?.('Bitte erst einen Titel eingeben');
             return;
         }
         const desc = v('#cm-headline') || v('#cm-desc').slice(0, 120);
@@ -83,8 +84,12 @@
         `;
 
         try {
+            if (typeof API === 'undefined' || !API?.post) {
+                throw new Error('API-Helper nicht verfügbar — Seite neu laden');
+            }
+
             const payload = { mode, title, description: desc };
-            const res = await window.API.post('/admin/courses/cover-generate', payload);
+            const res = await API.post('/admin/courses/cover-generate', payload);
             const data = res?.data || res;
             if (!data?.url) {
                 throw new Error(res?.message || 'Keine URL zurückgegeben');
@@ -116,7 +121,7 @@
                 if (thumb) {
                     thumb.value = absUrl;
                     thumb.dispatchEvent(new Event('input', { bubbles: true }));
-                    window.Toast?.success?.('Cover übernommen');
+                    (typeof Toast !== 'undefined') && Toast.success?.('Cover übernommen');
                     previewEl.style.display = 'none';
                 }
             };
