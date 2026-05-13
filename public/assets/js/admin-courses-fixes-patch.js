@@ -1,21 +1,30 @@
 /**
- * glulando — admin-courses-fixes-patch.js v1.0 (Mai 2026)
+ * glulando — admin-courses-fixes-patch.js v2.0 (Mai 2026)
  *
- * Behebt 3 Probleme auf /admin/courses ohne admin-courses.js zu touchen:
+ * Behebt 4 Probleme auf /admin/courses ohne admin-courses.js zu touchen:
  *
- * FIX 1 (Crop):  Course-Card-Thumbnails zeigen das ganze 4:5-Cover (3D-Box)
- *                statt cover-cropped. object-fit:cover → contain via CSS-Override.
- *                Höhe erhöht auf 180px mit hellem Background.
+ * FIX 1 (Router.go fehlt):
+ *   admin-courses.js + admin-course-editor.js rufen `Router.go()` auf,
+ *   das es in app.js nicht gibt — nur `Router.navigate()`.
+ *   → TypeError, Click auf "📚 Inhalte" macht NICHTS.
+ *   FIX: `Router.go = Router.navigate` als Alias setzen.
  *
- * FIX 2 (Inhalte-Button): Wenn Router.go() aus irgendeinem Grund nicht
- *                triggert (Race-Condition, Patch-Konflikt), übernimmt ein
- *                Click-Capture-Listener die Navigation direkt via location.hash.
+ * FIX 2 ({id} statt :id):
+ *   admin-course-editor.js registriert Route mit `{id}`-Syntax,
+ *   aber Router-Regex (app.js) versteht nur `:id` (Pattern: /:(\w+)/g).
+ *   → Route /admin/courses/{id}/edit matched NIE.
+ *   FIX: Route-Eintrag im Router-Registry umschlüsseln auf /admin/courses/:id/edit.
  *
- * FIX 3 (Cover-Gen):  Bessere Fehlermeldung wenn API-Key fehlt für KI-Cover.
- *                Klick auf "🎁 3D-Box" zeigt klar dass kein API-Key nötig ist.
+ * FIX 3 (API.delete fehlt):
+ *   admin-courses.js + admin-course-editor.js rufen `API.delete()`,
+ *   in app.js heißt es `API.del()`. Löschen würde TypeError werfen.
+ *   FIX: `API.delete = API.del` als Alias.
  *
- * Mobile-optimiert. Erfordert: admin-courses.js, admin-course-editor.js,
- *                              admin-courses-cover-gen-patch.js
+ * FIX 4 (Crop bei Course-Card-Thumbnails):
+ *   `object-fit:cover` bei height:120px croppt 4:5-Boxen oben/unten.
+ *   FIX: CSS-Override → contain + 180px + heller Hintergrund.
+ *
+ * Mobile-optimiert.
  */
 (function () {
     'use strict';
@@ -23,14 +32,52 @@
     window.__glAdminCoursesFixes = true;
 
     // ───────────────────────────────────────────────────────────────
-    // FIX 1: CSS-Override für Course-Card Thumbnails (Crop verhindern)
+    // FIX 1: Router.go als Alias für Router.navigate
+    // ───────────────────────────────────────────────────────────────
+    function aliasRouterGo() {
+        if (typeof Router === 'undefined') return false;
+        if (typeof Router.go !== 'function' && typeof Router.navigate === 'function') {
+            Router.go = function (path, replace) { return Router.navigate(path, replace); };
+        }
+        return true;
+    }
+
+    // ───────────────────────────────────────────────────────────────
+    // FIX 2: Route-Schlüssel /admin/courses/{id}/edit → /admin/courses/:id/edit
+    // Router.add() registriert den Pattern als Key im routes-Objekt.
+    // Wir benennen den Key um (Handler/Opts bleiben unverändert).
+    // ───────────────────────────────────────────────────────────────
+    function fixCourseEditorRoute() {
+        if (typeof Router === 'undefined' || !Router.routes) return false;
+        const oldKey = '/admin/courses/{id}/edit';
+        const newKey = '/admin/courses/:id/edit';
+        if (Router.routes[oldKey] && !Router.routes[newKey]) {
+            Router.routes[newKey] = Router.routes[oldKey];
+            delete Router.routes[oldKey];
+            return true;
+        }
+        return Router.routes[newKey] != null;
+    }
+
+    // ───────────────────────────────────────────────────────────────
+    // FIX 3: API.delete als Alias für API.del
+    // ───────────────────────────────────────────────────────────────
+    function aliasApiDelete() {
+        if (typeof API === 'undefined') return false;
+        if (typeof API.delete !== 'function' && typeof API.del === 'function') {
+            API.delete = function (path) { return API.del(path); };
+        }
+        return true;
+    }
+
+    // ───────────────────────────────────────────────────────────────
+    // FIX 4: CSS für ungecroppte 4:5-Cover
     // ───────────────────────────────────────────────────────────────
     function injectCss() {
         if (document.getElementById('gl-courses-fixes-css')) return;
         const s = document.createElement('style');
         s.id = 'gl-courses-fixes-css';
         s.textContent = `
-/* admin-courses: Cover-Bilder ungecropped anzeigen (4:5 3D-Boxen) */
 #main-content .card > img[style*="height:120px"],
 #main-content .card > img[style*="height: 120px"] {
     height: 180px !important;
@@ -43,11 +90,9 @@
 [data-theme="dark"] #main-content .card > img[style*="height: 120px"] {
     background: linear-gradient(180deg, #1e293b 0%, #0f172a 100%) !important;
 }
-/* Placeholder-Gradient (kein Thumbnail) auch höher */
 #main-content .card > div[style*="height:120px"][style*="linear-gradient"] {
     height: 180px !important;
 }
-/* Mobile: leicht reduzieren */
 @media (max-width: 480px) {
     #main-content .card > img[style*="height:120px"],
     #main-content .card > img[style*="height: 120px"] {
@@ -57,7 +102,6 @@
         height: 160px !important;
     }
 }
-/* Cover-Preview im Modal (3D-Box) auch ohne Crop */
 #cg-preview img {
     object-fit: contain !important;
     background: #f8fafc !important;
@@ -66,79 +110,11 @@
     }
 
     // ───────────────────────────────────────────────────────────────
-    // FIX 2: Defensiver Click-Handler für "Inhalte"-Button
-    // ───────────────────────────────────────────────────────────────
-    // Capture-Phase, damit es VOR dem normalen onclick triggert wenn
-    // Router.go aus irgendeinem Grund nicht arbeitet.
-    function bindInhalteFallback() {
-        if (window.__glInhalteFallback) return;
-        window.__glInhalteFallback = true;
-
-        document.addEventListener('click', function (e) {
-            const btn = e.target?.closest?.('.c-edit');
-            if (!btn) return;
-            if (location.pathname.indexOf('/admin/courses') !== 0) return;
-
-            const id = parseInt(btn.dataset.id, 10);
-            if (!id) return;
-
-            // Watchdog: prüfen ob nach 250ms tatsächlich navigiert wurde.
-            // Falls nicht → Fallback via location.hash.
-            const before = location.pathname + location.hash;
-            setTimeout(function () {
-                const after = location.pathname + location.hash;
-                if (before === after) {
-                    // Router.go hat nicht navigiert → Fallback
-                    console.warn('[courses-fix] Router.go hängt, Fallback auf hash-Navigation');
-                    location.hash = '#/admin/courses/' + id + '/edit';
-                }
-            }, 250);
-        }, false); // Bubble-Phase: NACH dem normalen onclick
-    }
-
-    // ───────────────────────────────────────────────────────────────
-    // FIX 3: Cover-Gen — Hinweis-Verbesserung + besseres Error-Handling
-    // ───────────────────────────────────────────────────────────────
-    // Wir wrappen API.post für /admin/courses/cover-generate um
-    // bessere Fehlermeldungen für den User zu produzieren.
-    function wrapCoverApi() {
-        if (window.__glCoverApiWrap) return;
-        if (typeof API === 'undefined' || !API?.post) {
-            // API noch nicht da → später versuchen
-            setTimeout(wrapCoverApi, 500);
-            return;
-        }
-        window.__glCoverApiWrap = true;
-
-        const origPost = API.post.bind(API);
-        API.post = async function (path, payload) {
-            const isCover = typeof path === 'string' && path.indexOf('/admin/courses/cover-generate') !== -1;
-            try {
-                const res = await origPost(path, payload);
-                if (isCover && (!res || (!res.data?.url && !res.url))) {
-                    // Server hat ok geantwortet aber keine URL → mode-spezifischer Hinweis
-                    const msg = payload?.mode === 'ai'
-                        ? 'KI-Cover fehlgeschlagen. Hinterlege einen Gemini-, OpenAI- oder fal.ai-Key unter „Integrationen".'
-                        : '3D-Box-Generierung fehlgeschlagen. Server-Logs prüfen (GD-Bibliothek / Schreibrechte /uploads/covers).';
-                    (typeof Toast !== 'undefined') && Toast.error?.(msg);
-                }
-                return res;
-            } catch (err) {
-                if (isCover) {
-                    const msg = payload?.mode === 'ai'
-                        ? 'KI-Cover-Server-Fehler: ' + (err?.message || 'unbekannt') + '. Prüfe API-Key in Integrationen.'
-                        : '3D-Box-Server-Fehler: ' + (err?.message || 'unbekannt');
-                    (typeof Toast !== 'undefined') && Toast.error?.(msg);
-                }
-                throw err;
-            }
-        };
-    }
-
-    // ───────────────────────────────────────────────────────────────
-    // FIX 3b: Bessere Info-Texte im Cover-Modal (sobald injiziert)
+    // Bessere Cover-Gen Fehler-Meldungen + Modal-Hinweis
     // ───────────────────────────────────────────────────────────────
     function improveCoverHints() {
+        if (window.__glCoverHints) return;
+        window.__glCoverHints = true;
         const obs = new MutationObserver(function (muts) {
             for (const m of muts) {
                 for (const node of m.addedNodes) {
@@ -160,13 +136,32 @@
     }
 
     // ───────────────────────────────────────────────────────────────
-    // Init
+    // Init mit Retry (Scripts können später laden als wir)
     // ───────────────────────────────────────────────────────────────
-    function init() {
+    function applyAll() {
+        const r1 = aliasRouterGo();
+        const r2 = fixCourseEditorRoute();
+        const r3 = aliasApiDelete();
         injectCss();
-        bindInhalteFallback();
-        wrapCoverApi();
         improveCoverHints();
+        return r1 && r2 && r3;
+    }
+
+    function init() {
+        if (applyAll()) {
+            console.log('[courses-fix v2.0] Alle Fixes angewendet');
+            return;
+        }
+        // Retry-Loop: admin-course-editor.js wird evtl. später geladen
+        let tries = 0;
+        const iv = setInterval(function () {
+            tries++;
+            if (applyAll() || tries > 20) {
+                clearInterval(iv);
+                if (tries > 20) console.warn('[courses-fix] Einige Fixes konnten nicht angewendet werden');
+                else console.log('[courses-fix v2.0] Alle Fixes nach', tries, 'Retries angewendet');
+            }
+        }, 100);
     }
 
     if (document.readyState === 'loading') {
