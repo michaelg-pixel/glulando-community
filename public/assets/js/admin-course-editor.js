@@ -1,5 +1,7 @@
 /**
- * glulando — Admin Course Editor v1.1
+ * glulando — Admin Course Editor v1.2
+ * v1.2: Fix "← Übersicht"-Link — nutzt jetzt Router.go() statt Hash-Anchor.
+ *       Hash-Anchor (#/admin/courses) hängte nur an URL, triggerte kein Routing.
  * v1.1: + fixed_date Datums-Picker (drip_type='fixed_date')
  *       Toggle-Logik: Datum sichtbar bei fixed_date, Tage sonst.
  * v1.0: Initial - Module + Lektionen verwalten
@@ -25,7 +27,12 @@ Router.add('/admin/courses/{id}/edit', async function PageAdminCourseEditor(para
         const res = await API.get('/admin/courses');
         const course = (res?.courses || []).find(c => c.id === courseId);
         if (!course) {
-            el.innerHTML = '<div style="padding:40px;text-align:center"><h2>Kurs nicht gefunden</h2><a href="#/admin/courses" class="btn btn-primary">← Zur Übersicht</a></div>';
+            el.innerHTML = `<div style="padding:40px;text-align:center">
+                <h2>Kurs nicht gefunden</h2>
+                <button class="btn btn-primary" id="ce-back-empty">← Zur Übersicht</button>
+            </div>`;
+            const beBtn = document.getElementById('ce-back-empty');
+            if (beBtn) beBtn.onclick = () => Router.go('/admin/courses');
             return;
         }
 
@@ -35,7 +42,7 @@ Router.add('/admin/courses/{id}/edit', async function PageAdminCourseEditor(para
         el.innerHTML = `
         <div style="max-width:880px;margin:0 auto;padding:0 16px;">
             <div style="margin-bottom:16px">
-                <a href="#/admin/courses" class="btn btn-ghost" style="padding:6px 10px;font-size:13px">← Übersicht</a>
+                <button class="btn btn-ghost" id="ce-back" style="padding:6px 10px;font-size:13px">← Übersicht</button>
             </div>
             <div class="flex justify-between items-center mb-3" style="flex-wrap:wrap;gap:8px;">
                 <div>
@@ -58,6 +65,9 @@ Router.add('/admin/courses/{id}/edit', async function PageAdminCourseEditor(para
                 ` : modules.map(renderModule).join('')}
             </div>
         </div>`;
+
+        const backBtn = document.getElementById('ce-back');
+        if (backBtn) backBtn.onclick = () => Router.go('/admin/courses');
 
         document.getElementById('mod-add').onclick = () => openModuleModal();
 
