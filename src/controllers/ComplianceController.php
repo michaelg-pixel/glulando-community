@@ -1,18 +1,20 @@
 <?php
 /**
- * glulando.de — Compliance Controller v1.8
+ * glulando.de — Compliance Controller v1.9
+ * v1.9 13.05.2026: adminLegalPages() liefert keine Plattform-Default-Texte
+ *   (webapp_id IS NULL) mehr an Tenants. Neu angelegte Communities sahen
+ *   sonst Michaels Plattform-Impressum/Datenschutz/AGB als "Vorlage" und
+ *   konnten diese versehentlich uebernehmen — DSGVO-Risiko + falsche
+ *   Anbieterdaten in Kunden-Communities. platform_pages bleibt als Key im
+ *   Response (=[]) fuer Backward-Compat mit dem Frontend (admin-legal-wizard).
+ *   Public legalPage() bleibt unveraendert — Plattform-Fallback nur fuer
+ *   die Haupt-WebApp (PLATFORM_WEBAPP_ID).
  * v1.8 06.05.2026: FIX executeDataDeletion() — password_hash existiert nicht.
  *   Spalte heisst 'password'. Vorher schlug die Datenloeschung mit SQL-Error
  *   ab → User-Anonymisierung wurde nie durchgefuehrt → DSGVO Art. 17 Verletzung.
  *   ENUM users.status wurde zudem um 'deleted' erweitert (DB-Migration).
- * v1.7 05.05.2026: Plattform-Default-Texte (webapp_id IS NULL) werden jetzt
- *   in adminLegalPages() fuer ALLE Communities zurueckgegeben (nicht nur
- *   webapp_id=1). Frontend zeigt sie als "Plattform-Standard"-Badge —
- *   Admin kann sie als Vorlage nutzen und mit "Bearbeiten" eigene Version
- *   fuer aktuelle Community anlegen. Loest: Communities ohne eigene Texte
- *   sahen bisher gar nichts.
- *   PUBLIC legalPage bleibt strikt — kein cross-tenant Plattform-Fallback
- *   (sonst wuerde Glulando-Impressum als fremdes Tenant-Impressum erscheinen).
+ * v1.7 05.05.2026: Plattform-Default-Texte (webapp_id IS NULL) in
+ *   adminLegalPages() zurueckgegeben — wieder entfernt in v1.9.
  * v1.6: + Owner-Fallback + Bug-Fix effectiveLegalWebappId
  * v1.5: Legal-Vererbung primary↔additional Tenants
  * v1.4: Router-Kompatibilitaet array $params
@@ -236,12 +238,12 @@ class ComplianceController
     }
 
     /**
-     * v1.7: Liefert eigene + Owner-vererbte + Plattform-Default-Pages.
+     * v1.9: Liefert eigene + Owner-vererbte Pages.
      * - own: legal_pages WHERE webapp_id = effective_webapp_id
      * - inherited: legal_pages aus anderen Webapps des selben Owners (Owner-Fallback)
-     * - platform_pages: legal_pages WHERE webapp_id IS NULL (Vorlagen, fuer ALLE Communities)
-     * Frontend rendert eigene/inherited als "wp", Plattform-Default als "pf"
-     * mit Badge "Plattform-Standard".
+     * - platform_pages: IMMER [] — Tenants sollen Michaels Plattform-Texte
+     *   NICHT als Vorlage sehen (DSGVO + falsche Anbieterdaten in Kunden-Communities).
+     *   Key bleibt im Response fuer Backward-Compat (admin-legal-wizard.js).
      */
     public function adminLegalPages(): void
     {
@@ -269,15 +271,9 @@ class ComplianceController
             }
         }
 
-        // v1.7: Plattform-Pages IMMER mitgeben — als Vorlage fuer Admins
-        // ohne eigene Texte. Frontend zeigt sie als "Plattform-Standard"-Badge.
-        $platformPages = $this->db->query(
-            "SELECT * FROM legal_pages WHERE webapp_id IS NULL AND published = TRUE ORDER BY page_type"
-        );
-
         Response::success([
             'webapp_pages' => array_merge($own, $inherited),
-            'platform_pages' => $platformPages,
+            'platform_pages' => [], // v1.9: KEINE Plattform-Default-Texte mehr fuer Tenants
             'effective_webapp_id' => $effective,
             'inherited_from_parent' => ($effective !== $webappId),
             'shared_across_communities' => true,
