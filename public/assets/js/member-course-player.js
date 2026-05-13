@@ -1,16 +1,14 @@
 /**
- * glulando — Member Course Player v3.0
+ * glulando — Member Course Player v3.1
+ *
+ * v3.1: Route-Pattern auf :slug umgestellt (Router versteht nur :name-Syntax,
+ *       {slug} wurde als Literal interpretiert -> 404 "Seite nicht gefunden").
  *
  * Layout:
  *   Desktop: Video + Inhalt links, Kursinhalt-Sidebar rechts (mit Thumbnails)
  *   Mobile:  Sidebar als Drawer von rechts, Video full width
  *
- * Neu (v3.0):
- *   - Sidebar-Header "Kapitel — Lektion X von Y"
- *   - Autoplay-Toggle (persistiert in localStorage)
- *   - Lesson-Buttons mit Thumbnail-Vorschau + Dauer-Badge
- *
- * Route: /courses/{slug}/learn
+ * Route: /courses/:slug/learn
  */
 
 (function () {
@@ -25,7 +23,7 @@ const AUTOPLAY_KEY = 'gl_course_autoplay';
 
 function bootRoute() {
     if (typeof Router === 'undefined' || !Router.add) return setTimeout(bootRoute, 100);
-    Router.add('/courses/{slug}/learn', PageCoursePlayer, { auth: true });
+    Router.add('/courses/:slug/learn', PageCoursePlayer, { auth: true });
 }
 bootRoute();
 
