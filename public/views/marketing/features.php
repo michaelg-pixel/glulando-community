@@ -3,8 +3,8 @@ $meta=['title'=>'Features — Alle Funktionen von Glulando im Überblick','descr
 require __DIR__.'/_layout-start.php';
 
 function fcard($slug,$icon,$title,$desc,$status='live',$badges=[],$launchInfo=''){
-  $statusLabel=['live'=>'Live','beta'=>'Beta','soon'=>'Q3 2026','q4_2026'=>'Q4 2026','q1_2027'=>'Q1 2027','q2_2027'=>'Q2 2027','q3_2027'=>'Q3 2027','q4_2027'=>'Q4 2027','plan'=>'Geplant'][$status] ?? 'Live';
-  $statusText=$launchInfo ?: (['live'=>'Sofort verfügbar bei Launch','beta'=>'Verfügbar · in Verbesserung','soon'=>'Launch #2 · 11.09.2026','q4_2026'=>'Launch #3 · 11.12.2026','q1_2027'=>'Launch #4 · 11.03.2027','q2_2027'=>'Launch #5 · 11.06.2027','q3_2027'=>'Launch #6 · 11.09.2027','q4_2027'=>'Launch #7 · 11.12.2027','plan'=>'Geplant'][$status] ?? '');
+  $statusLabel=['live'=>'Live','beta'=>'Beta','soon'=>'Geplant','q4_2026'=>'Geplant','q1_2027'=>'Geplant','q2_2027'=>'Geplant','q3_2027'=>'Geplant','q4_2027'=>'Geplant','plan'=>'Geplant'][$status] ?? 'Live';
+  $statusText=$launchInfo ?: (['live'=>'Sofort verfügbar bei Launch','beta'=>'Verfügbar · in Verbesserung','soon'=>'In Planung','q4_2026'=>'In Planung','q1_2027'=>'In Planung','q2_2027'=>'In Planung','q3_2027'=>'In Planung','q4_2027'=>'In Planung','plan'=>'In Planung'][$status] ?? '');
   $cssStatus = in_array($status,['q4_2026','q1_2027','q2_2027','q3_2027','q4_2027']) ? 'plan' : $status;
   $href = $slug === 'ki-coach' ? '/ki-coach' : '/features/'.htmlspecialchars($slug);
   echo '<a class="card" href="'.$href.'" data-reveal style="text-decoration:none;display:block;cursor:pointer">';
@@ -47,7 +47,7 @@ function fcard($slug,$icon,$title,$desc,$status='live',$badges=[],$launchInfo=''
   <div class="container">
     <div data-reveal class="card" style="max-width:920px;margin:0 auto;background:linear-gradient(135deg,var(--gold-bg),#fff);border-color:var(--gold);padding:28px">
       <div style="display:flex;gap:20px;align-items:center;flex-wrap:wrap">
-        <div style="flex-shrink:0;display:flex;gap:6px;flex-wrap:wrap"><span class="status live">Live ab Launch</span><span class="status soon">Q3 2026</span><span class="status plan">Spätere Launches</span></div>
+        <div style="flex-shrink:0;display:flex;gap:6px;flex-wrap:wrap"><span class="status live">Live ab Launch</span><span class="status soon">Geplant</span><span class="status plan">Spätere Launches</span></div>
         <div style="flex:1;min-width:240px;font-size:14.5px;color:var(--mute);line-height:1.6"><strong style="color:var(--ink)">Volle Transparenz:</strong> Jedes Feature trägt einen Status. <strong style="color:var(--ink)">Alle 3 Monate</strong> launchen wir ein neues Modul. Klicke auf eine Karte für Details.</div>
       </div>
     </div>
@@ -83,10 +83,10 @@ function fcard($slug,$icon,$title,$desc,$status='live',$badges=[],$launchInfo=''
   </div>
 </section>
 
-<!-- LAUNCH #2 — Sales & Video (11.09.2026) -->
+<!-- LAUNCH #2 — Sales & Video -->
 <section class="feat-launch-sec" style="background:var(--surface)">
   <div class="container">
-    <div class="text-center mb-40" style="max-width:680px;margin:0 auto 40px"><span class="chip chip-gold mb-12" data-reveal>Launch #2 · Sales & Video · 11.09.2026</span><h2 data-reveal data-reveal-delay="1">VSL & Webinare mit KI</h2></div>
+    <div class="text-center mb-40" style="max-width:680px;margin:0 auto 40px"><span class="chip chip-gold mb-12" data-reveal>Launch #2 · Sales & Video</span><h2 data-reveal data-reveal-delay="1">VSL & Webinare mit KI</h2></div>
     <div class="grid grid-3">
       <?php
       fcard('ki-webinar-generator','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>','KI-Webinar-Generator','Skript → Slides → Voice-Over → Evergreen-Video. Inkl. Fake-Chat-Plan, Scarcity, Reminder-Mails.','soon');
@@ -96,10 +96,10 @@ function fcard($slug,$icon,$title,$desc,$status='live',$badges=[],$launchInfo=''
   </div>
 </section>
 
-<!-- LAUNCH #3 — Builder Suite (11.12.2026) -->
+<!-- LAUNCH #3 — Builder Suite -->
 <section class="feat-launch-sec">
   <div class="container">
-    <div class="text-center mb-40" style="max-width:680px;margin:0 auto 40px"><span class="chip chip-gold mb-12" data-reveal>Launch #3 · Builder Suite · 11.12.2026</span><h2 data-reveal data-reveal-delay="1">Funnels & Landing-Pages mit KI</h2></div>
+    <div class="text-center mb-40" style="max-width:680px;margin:0 auto 40px"><span class="chip chip-gold mb-12" data-reveal>Launch #3 · Builder Suite</span><h2 data-reveal data-reveal-delay="1">Funnels & Landing-Pages mit KI</h2></div>
     <div class="grid grid-3">
       <?php
       fcard('landing-page-builder','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/></svg>','Landing-Page-Builder','Drag & Drop, 18+ Elemente, KI-Texte, mobile-first. Salespage, Opt-in, VSL, Danke-Seite.','q4_2026');
@@ -110,10 +110,10 @@ function fcard($slug,$icon,$title,$desc,$status='live',$badges=[],$launchInfo=''
   </div>
 </section>
 
-<!-- LAUNCH #4 — Voice & Content (11.03.2027) -->
+<!-- LAUNCH #4 — Voice & Content -->
 <section class="feat-launch-sec" style="background:var(--surface)">
   <div class="container">
-    <div class="text-center mb-40" style="max-width:680px;margin:0 auto 40px"><span class="chip chip-gold mb-12" data-reveal>Launch #4 · Voice & Content · 11.03.2027</span><h2 data-reveal data-reveal-delay="1">Stimme & Reichweite</h2></div>
+    <div class="text-center mb-40" style="max-width:680px;margin:0 auto 40px"><span class="chip chip-gold mb-12" data-reveal>Launch #4 · Voice & Content</span><h2 data-reveal data-reveal-delay="1">Stimme & Reichweite</h2></div>
     <div class="grid grid-3">
       <?php
       fcard('ki-telefonie','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 16.92v3a2 2 0 01-2.18 2 19.79 19.79 0 01-8.63-3.07 19.5 19.5 0 01-6-6 19.79 19.79 0 01-3.07-8.67A2 2 0 014.11 2h3a2 2 0 012 1.72c.13.96.36 1.9.7 2.81a2 2 0 01-.45 2.11L8.09 9.91a16 16 0 006 6l1.27-1.27a2 2 0 012.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0122 16.92z"/></svg>','KI-Telefonie','Retell AI / Vapi / Bland. KI ruft Members an oder umgekehrt — in deiner geklonten Stimme.','q1_2027');
@@ -126,10 +126,10 @@ function fcard($slug,$icon,$title,$desc,$status='live',$badges=[],$launchInfo=''
 <!-- LAUNCH #5–8 — Spätere Launches (kompakt) -->
 <section class="feat-launch-sec">
   <div class="container">
-    <div class="text-center mb-40" style="max-width:680px;margin:0 auto 40px"><span class="chip chip-gold mb-12" data-reveal>Launch #5–#8 · 2027–2028</span><h2 data-reveal data-reveal-delay="1">Spätere Module</h2></div>
+    <div class="text-center mb-40" style="max-width:680px;margin:0 auto 40px"><span class="chip chip-gold mb-12" data-reveal>Launch #5–#8</span><h2 data-reveal data-reveal-delay="1">Spätere Module</h2></div>
     <div class="grid grid-3">
       <?php
-      fcard('voice-clone','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 1a3 3 0 00-3 3v8a3 3 0 006 0V4a3 3 0 00-3-3zM19 10v2a7 7 0 01-14 0v-2M12 19v4M8 23h8"/></svg>','Voice-Clone','3 Min deiner Stimme reichen. ElevenLabs / Cartesia. KI-Coach antwortet hörbar in deiner Stimme.','q3_2027',['ElevenLabs','Cartesia'],'Launch #6 · 11.09.2027');
+      fcard('voice-clone','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 1a3 3 0 00-3 3v8a3 3 0 006 0V4a3 3 0 00-3-3zM19 10v2a7 7 0 01-14 0v-2M12 19v4M8 23h8"/></svg>','Voice-Clone','3 Min deiner Stimme reichen. ElevenLabs / Cartesia. KI-Coach antwortet hörbar in deiner Stimme.','q3_2027',['ElevenLabs','Cartesia']);
       fcard('buddy-system','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M5 21v-2a4 4 0 014-4h6a4 4 0 014 4v2"/></svg>','Buddy-System','Automatisches Member-Matching nach Interessen, Zielen und Aktivität.','q2_2027');
       fcard('smartcrm','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg>','SmartCRM & Funnel AI','Pipeline mit KI-Lead-Scoring, Behavioral Intelligence, Done-For-You Funnel AI.','q4_2027');
       fcard('leaderboard','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>','Leaderboard','Wöchentliches Ranking nach XP. Erzeugt FOMO und freundlichen Wettbewerb.','q2_2027');
@@ -167,36 +167,36 @@ function fcard($slug,$icon,$title,$desc,$status='live',$badges=[],$launchInfo=''
           'Gamification & internes Empfehlungsprogramm',
           'Lifetime-Zugang statt Abo',
         ]],
-        ['11.09.2026','Launch #2 — Sales & Video','soon',[
+        ['','Launch #2 — Sales & Video','soon',[
           'VSL-Builder mit KI — in 5 Minuten fertiger VSL',
           'Webinare mit KI plus KI-Chatbot',
         ]],
-        ['11.12.2026','Launch #3 — Builder Suite','plan',[
+        ['','Launch #3 — Builder Suite','plan',[
           'Landing-Page-Builder mit KI-Funktionen',
           'Funnel-Builder 3.0 mit vielen KI-Funktionen',
         ]],
-        ['11.03.2027','Launch #4 — Voice & Content','plan',[
+        ['','Launch #4 — Voice & Content','plan',[
           'KI-Telefonie',
           'ContentFlow',
         ]],
-        ['11.06.2027','Launch #5 — Coaching Power','plan',[
+        ['','Launch #5 — Coaching Power','plan',[
           '1:1-Coaching',
           'Gruppen-Coaching mit KI & Voice-Cloning',
           'Buddy-System',
         ]],
-        ['11.09.2027','Launch #6 — Autopilot','plan',[
+        ['','Launch #6 — Autopilot','plan',[
           'KI-Avatar Studio',
           'Auto-Pilot Mode',
           'Coach-Voice-Clone-System',
           'Premium-Coach-Profil',
         ]],
-        ['11.12.2027','Launch #7 — Growth Engine','plan',[
+        ['','Launch #7 — Growth Engine','plan',[
           'Done-For-You Funnel AI',
           'Affiliate-System',
           'Push-Nachrichten KI-System',
           'Launch-Content-System',
         ]],
-        ['11.03.2028','Launch #8 — Finale','plan',[
+        ['','Launch #8 — Finale','plan',[
           'Webinar Reels-Autopilot',
           'Member-Landing-Pages',
         ]],
@@ -205,7 +205,7 @@ function fcard($slug,$icon,$title,$desc,$status='live',$badges=[],$launchInfo=''
       <div class="feat-roadmap-item">
         <div class="feat-roadmap-dot" style="box-shadow:0 0 0 4px <?= $st==='live'?'rgba(232,201,122,.35)':'transparent' ?>"></div>
         <div style="display:flex;gap:10px;align-items:center;margin-bottom:6px;flex-wrap:wrap">
-          <span style="font-size:12.5px;color:var(--mute);font-weight:600;letter-spacing:.5px"><?= $l[0] ?></span>
+          <?php if($l[0]): ?><span style="font-size:12.5px;color:var(--mute);font-weight:600;letter-spacing:.5px"><?= $l[0] ?></span><?php endif; ?>
           <span class="status <?= $st ?>"><?= $stLabel ?></span>
         </div>
         <h3 style="font-size:17px;margin-bottom:10px"><?= $l[1] ?></h3>
