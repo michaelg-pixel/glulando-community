@@ -1,51 +1,36 @@
 /**
- * glulando — admin-courses-fixes-patch.js v2.0 (Mai 2026)
+ * glulando — admin-courses-fixes-patch.js v3.0 (Mai 2026)
  *
- * Behebt 4 Probleme auf /admin/courses ohne admin-courses.js zu touchen:
+ * v3.0: FORCE-Setting für API.delete + Router.go (überschreibt immer,
+ *       nicht nur wenn undefined). Plus Belt-and-Suspenders:
+ *       Delegated Click-Handler für ALLE Delete-Buttons (.c-del, .b-del,
+ *       .mod-del, .les-del) als Fallback wenn der Original-onclick
+ *       aus irgendeinem Grund nicht greift.
  *
- * FIX 1 (Router.go fehlt):
- *   admin-courses.js + admin-course-editor.js rufen `Router.go()` auf,
- *   das es in app.js nicht gibt — nur `Router.navigate()`.
- *   → TypeError, Click auf "📚 Inhalte" macht NICHTS.
- *   FIX: `Router.go = Router.navigate` als Alias setzen.
+ * v2.0: Router.go + API.delete Alias, Route-Pattern {id}→:id, CSS-Crop-Fix
  *
- * FIX 2 ({id} statt :id):
- *   admin-course-editor.js registriert Route mit `{id}`-Syntax,
- *   aber Router-Regex (app.js) versteht nur `:id` (Pattern: /:(\w+)/g).
- *   → Route /admin/courses/{id}/edit matched NIE.
- *   FIX: Route-Eintrag im Router-Registry umschlüsseln auf /admin/courses/:id/edit.
- *
- * FIX 3 (API.delete fehlt):
- *   admin-courses.js + admin-course-editor.js rufen `API.delete()`,
- *   in app.js heißt es `API.del()`. Löschen würde TypeError werfen.
- *   FIX: `API.delete = API.del` als Alias.
- *
- * FIX 4 (Crop bei Course-Card-Thumbnails):
- *   `object-fit:cover` bei height:120px croppt 4:5-Boxen oben/unten.
- *   FIX: CSS-Override → contain + 180px + heller Hintergrund.
- *
- * Mobile-optimiert.
+ * Behebt:
+ *   - Klick "📚 Inhalte" macht nichts (Router.go undefined)
+ *   - Klick "🗑️ Löschen" macht nichts (API.delete undefined)
+ *   - Cover-Bilder gecroppt
+ *   - Route /admin/courses/{id}/edit matched nie
  */
 (function () {
     'use strict';
-    if (window.__glAdminCoursesFixes) return;
-    window.__glAdminCoursesFixes = true;
+    if (window.__glAdminCoursesFixesV3) return;
+    window.__glAdminCoursesFixesV3 = true;
 
     // ───────────────────────────────────────────────────────────────
-    // FIX 1: Router.go als Alias für Router.navigate
+    // FIX 1: Router.go FORCE als Alias für Router.navigate
     // ───────────────────────────────────────────────────────────────
     function aliasRouterGo() {
-        if (typeof Router === 'undefined') return false;
-        if (typeof Router.go !== 'function' && typeof Router.navigate === 'function') {
-            Router.go = function (path, replace) { return Router.navigate(path, replace); };
-        }
+        if (typeof Router === 'undefined' || typeof Router.navigate !== 'function') return false;
+        Router.go = function (path, replace) { return Router.navigate(path, replace); };
         return true;
     }
 
     // ───────────────────────────────────────────────────────────────
-    // FIX 2: Route-Schlüssel /admin/courses/{id}/edit → /admin/courses/:id/edit
-    // Router.add() registriert den Pattern als Key im routes-Objekt.
-    // Wir benennen den Key um (Handler/Opts bleiben unverändert).
+    // FIX 2: Route-Schlüssel {id} → :id umbenennen
     // ───────────────────────────────────────────────────────────────
     function fixCourseEditorRoute() {
         if (typeof Router === 'undefined' || !Router.routes) return false;
@@ -54,20 +39,88 @@
         if (Router.routes[oldKey] && !Router.routes[newKey]) {
             Router.routes[newKey] = Router.routes[oldKey];
             delete Router.routes[oldKey];
+            console.log('[courses-fix v3] Route umbenannt {id} → :id');
             return true;
         }
         return Router.routes[newKey] != null;
     }
 
     // ───────────────────────────────────────────────────────────────
-    // FIX 3: API.delete als Alias für API.del
+    // FIX 3: API.delete FORCE-Setting (mit Fallback-Kette)
     // ───────────────────────────────────────────────────────────────
     function aliasApiDelete() {
         if (typeof API === 'undefined') return false;
-        if (typeof API.delete !== 'function' && typeof API.del === 'function') {
-            API.delete = function (path) { return API.del(path); };
-        }
+        // Force: immer setzen, auch wenn API.delete bereits existiert
+        API.delete = function (path) {
+            if (typeof API.del === 'function')      return API.del(path);
+            if (typeof API.request === 'function')  return API.request('DELETE', path);
+            console.error('[courses-fix] API.del + API.request fehlen!');
+            return Promise.resolve(null);
+        };
         return true;
+    }
+
+    // ───────────────────────────────────────────────────────────────
+    // BELT-AND-SUSPENDERS: Delegated Delete-Handler
+    // Falls Original-onclick aus irgendeinem Grund nicht greift.
+    // Läuft NUR wenn der Button noch nicht reagiert hat.
+    // ───────────────────────────────────────────────────────────────
+    function bindDelegatedDeletes() {
+        if (window.__glDelegatedDeletes) return;
+        window.__glDelegatedDeletes = true;
+
+        document.addEventListener('click', async function (e) {
+            const btn = e.target?.closest?.('.c-del, .b-del, .mod-del, .les-del');
+            if (!btn) return;
+
+            // Wenn Original-onclick existiert, lass den primär feuern.
+            // Wir kommen nur dran wenn der originale Handler weg ist (z.B. nach Race-Condition).
+            if (btn.dataset.glDelHandled === '1') return;
+            if (typeof btn.onclick === 'function') return; // Original übernimmt
+
+            btn.dataset.glDelHandled = '1';
+
+            const id = parseInt(btn.dataset.id, 10);
+            if (!id) return;
+
+            let url, label;
+            if (btn.classList.contains('c-del'))      { url = `/admin/courses/${id}`;          label = 'Kurs'; }
+            else if (btn.classList.contains('b-del')) { url = `/admin/courses/bundles/${id}`; label = 'Bundle'; }
+            else if (btn.classList.contains('mod-del')) { url = `/admin/courses/modules/${id}`; label = 'Modul'; }
+            else if (btn.classList.contains('les-del')) { url = `/admin/courses/lessons/${id}`; label = 'Lektion'; }
+            else return;
+
+            if (!confirm(label + ' wirklich löschen?')) {
+                btn.dataset.glDelHandled = '0';
+                return;
+            }
+
+            try {
+                if (typeof API !== 'undefined' && typeof API.del === 'function') {
+                    await API.del(url);
+                } else if (typeof API !== 'undefined' && typeof API.request === 'function') {
+                    await API.request('DELETE', url);
+                } else {
+                    // Letzter Fallback: nacktes fetch
+                    await fetch('/api/v1' + url, {
+                        method: 'DELETE',
+                        credentials: 'include',
+                        headers: {
+                            'Accept': 'application/json',
+                            'Authorization': State.token ? 'Bearer ' + State.token : ''
+                        }
+                    });
+                }
+                if (typeof Toast !== 'undefined') Toast.success?.(label + ' gelöscht');
+                // Liste neu laden
+                if (typeof Router !== 'undefined' && typeof Router.resolve === 'function') {
+                    Router.resolve();
+                }
+            } catch (err) {
+                console.error('[courses-fix] Delete fehlgeschlagen:', err);
+                if (typeof Toast !== 'undefined') Toast.error?.('Löschen fehlgeschlagen: ' + (err?.message || 'unbekannt'));
+            }
+        }, false);
     }
 
     // ───────────────────────────────────────────────────────────────
@@ -110,7 +163,7 @@
     }
 
     // ───────────────────────────────────────────────────────────────
-    // Bessere Cover-Gen Fehler-Meldungen + Modal-Hinweis
+    // Cover-Gen: Modal-Hinweis verbessern
     // ───────────────────────────────────────────────────────────────
     function improveCoverHints() {
         if (window.__glCoverHints) return;
@@ -136,7 +189,7 @@
     }
 
     // ───────────────────────────────────────────────────────────────
-    // Init mit Retry (Scripts können später laden als wir)
+    // Init mit Retry (max 20x à 100ms = 2 Sek)
     // ───────────────────────────────────────────────────────────────
     function applyAll() {
         const r1 = aliasRouterGo();
@@ -144,22 +197,22 @@
         const r3 = aliasApiDelete();
         injectCss();
         improveCoverHints();
+        bindDelegatedDeletes();
         return r1 && r2 && r3;
     }
 
     function init() {
         if (applyAll()) {
-            console.log('[courses-fix v2.0] Alle Fixes angewendet');
+            console.log('[courses-fix v3.0] ✅ Alle Fixes angewendet');
             return;
         }
-        // Retry-Loop: admin-course-editor.js wird evtl. später geladen
         let tries = 0;
         const iv = setInterval(function () {
             tries++;
             if (applyAll() || tries > 20) {
                 clearInterval(iv);
-                if (tries > 20) console.warn('[courses-fix] Einige Fixes konnten nicht angewendet werden');
-                else console.log('[courses-fix v2.0] Alle Fixes nach', tries, 'Retries angewendet');
+                if (tries > 20) console.warn('[courses-fix v3.0] ⚠️ Einige Fixes konnten nicht angewendet werden');
+                else console.log('[courses-fix v3.0] ✅ Alle Fixes nach', tries, 'Retries angewendet');
             }
         }, 100);
     }
