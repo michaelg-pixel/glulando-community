@@ -1,5 +1,5 @@
 /**
- * admin-settings-password-patch.js v1.0 (13.05.2026)
+ * admin-settings-password-patch.js v1.1 (13.05.2026)
  *
  * Fuegt eine 3. Karte "Passwort & Sicherheit" auf /admin/settings ein.
  *
@@ -9,6 +9,11 @@
  *  2) Reset-Link per E-Mail: POST /api/v1/auth/forgot-password
  *     -> nutzt Mailjet via MailService::sendPasswordReset()
  *        Template-Type 'password_reset' liegt in email_templates.
+ *        Rate-Limit: 3 Anfragen / Stunde (AuthController::forgotPassword).
+ *
+ * v1.1: BUGFIX — globale User-Variable ist State.user (nicht Store/App).
+ *       Plus async-Fallback ueber API.get('/users/me') wenn State noch leer.
+ *       Cleanup beim Verlassen der Settings-Seite.
  *
  * Mobile-optimiert: nutzt vorhandene .card / .form-input / .btn-primary.
  * Hooked sich per MutationObserver an #settings-area (Lite-Settings-Page).
@@ -19,8 +24,7 @@
 
     var INJECTED_ID = 'pw-security-card';
     var _hookedPath = '';
-
-    function esc(s) { var d = document.createElement('div'); d.textContent = s == null ? '' : String(s); return d.innerHTML; }
+    var _injected = false;
 
     function buildCardHtml() {
         return '' +
@@ -58,14 +62,26 @@
             '</div>';
     }
 
-    function bindHandlers() {
-        // Eigene E-Mail anzeigen
+    async function resolveEmail() {
+        // 1) State.user (Standard im System)
         try {
-            var me = (window.Store && Store.user) || (window.App && App.user) || null;
-            var email = me && me.email ? me.email : '';
-            var el = document.getElementById('pw-reset-email');
-            if (el && email) el.textContent = 'E-Mail: ' + email;
+            if (window.State && State.user && State.user.email) return State.user.email;
         } catch (e) {}
+        // 2) API-Fallback
+        try {
+            var r = await API.get('/users/me');
+            var email = (r && r.user && r.user.email) || (r && r.data && r.data.user && r.data.user.email) || '';
+            return email || '';
+        } catch (e) {
+            return '';
+        }
+    }
+
+    async function bindHandlers() {
+        // Eigene E-Mail anzeigen
+        var email = await resolveEmail();
+        var emailEl = document.getElementById('pw-reset-email');
+        if (emailEl && email) emailEl.textContent = 'E-Mail: ' + email;
 
         // Passwort direkt aendern
         var saveBtn = document.getElementById('pw-save-btn');
@@ -95,17 +111,16 @@
         var resetBtn = document.getElementById('pw-reset-btn');
         if (resetBtn) {
             resetBtn.addEventListener('click', async function () {
-                var me = (window.Store && Store.user) || (window.App && App.user) || null;
-                var email = me && me.email ? me.email : '';
-                if (!email) { Toast.error('E-Mail konnte nicht ermittelt werden'); return; }
-                if (!confirm('Reset-Link an ' + email + ' senden?')) return;
+                var target = email || await resolveEmail();
+                if (!target) { Toast.error('E-Mail konnte nicht ermittelt werden'); return; }
+                if (!confirm('Reset-Link an ' + target + ' senden?')) return;
                 resetBtn.disabled = true;
                 try {
                     var base = (window.API && API.base) ? API.base : '/api/v1';
                     var res = await fetch(base + '/auth/forgot-password', {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ email: email })
+                        body: JSON.stringify({ email: target })
                     });
                     var data = {};
                     try { data = await res.json(); } catch (e) {}
@@ -127,12 +142,17 @@
         if (document.getElementById(INJECTED_ID)) return;
         var area = document.getElementById('settings-area');
         if (!area) return;
-        // Warten bis die 2 Karten der Lite-Settings gerendert sind
         var cards = area.querySelectorAll(':scope > .card');
         if (cards.length < 2) return;
-        // Karte anhaengen
         area.insertAdjacentHTML('beforeend', buildCardHtml());
+        _injected = true;
         bindHandlers();
+    }
+
+    function cleanup() {
+        var el = document.getElementById(INJECTED_ID);
+        if (el) el.remove();
+        _injected = false;
     }
 
     // MutationObserver: reagiert wenn Settings-Bereich gerendert wird
@@ -145,6 +165,7 @@
         if (p === _hookedPath) return;
         _hookedPath = p;
         if (p === '/admin/settings') setTimeout(injectIfReady, 300);
+        else if (_injected) cleanup();
     }, 400);
 
     if (location.pathname === '/admin/settings') setTimeout(injectIfReady, 400);
