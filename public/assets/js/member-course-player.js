@@ -1,6 +1,11 @@
 /**
- * glulando — Member Course Player v3.2
+ * glulando — Member Course Player v3.3
  *
+ * v3.3: Bugfix Zurueck-Button. Hash-Links (#/courses/...) aenderten nur den
+ *       Fragment-Identifier, nicht den Pfad /learn -> Router triggerte nicht
+ *       und die Seite blieb auf der Lern-Ansicht.
+ *       Loesung: data-link Pattern (analog member-course-detail-redesign.js)
+ *       mit echtem Pfad /courses/{slug} -> Router.navigate greift sauber.
  * v3.2: Lock-Screen zeigt jetzt HTTP-Status + Fehlermeldung (Debug),
  *       damit wir bei "Kein Zugriff" sehen WARUM (401/403/404/500/Netz).
  *       Direkter fetch statt API.get, weil API.get nur null zurueckliefert
@@ -78,7 +83,7 @@ async function PageCoursePlayer(params, el) {
             + '<h2 style="margin:0 0 8px;color:' + C.text + '">Kein Zugriff</h2>'
             + '<p style="color:' + C.muted + ';margin:0 0 16px">Du hast diesen Kurs noch nicht freigeschaltet.</p>'
             + '<div style="font-size:11px;color:#9ca3af;margin:0 0 20px;padding:8px 10px;background:#f3f4f6;border-radius:6px;font-family:monospace;word-break:break-all">Debug: ' + escapeHtml(dbgLine) + '</div>'
-            + '<a href="#/courses/' + slug + '" style="display:inline-block;padding:10px 18px;background:' + C.primary + ';color:#fff;border-radius:8px;text-decoration:none;font-weight:600">Zur Kurs-Seite</a>'
+            + '<a href="/courses/' + slug + '" data-link style="display:inline-block;padding:10px 18px;background:' + C.primary + ';color:#fff;border-radius:8px;text-decoration:none;font-weight:600">Zur Kurs-Seite</a>'
             + '</div>';
         return;
     }
@@ -274,7 +279,7 @@ async function PageCoursePlayer(params, el) {
         el.innerHTML =
             '<div style="background:' + C.bg + ';min-height:100vh;color:' + C.text + '"><div style="max-width:1320px;margin:0 auto;padding:12px 14px 40px">'
                 + '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px">'
-                    + '<a href="#/courses/' + slug + '" style="padding:7px 12px;font-size:13px;text-decoration:none;background:' + C.card + ';color:' + C.text + ';border:1px solid ' + C.border + ';border-radius:8px;font-weight:500">← Kurs</a>'
+                    + '<a href="/courses/' + slug + '" data-link style="padding:7px 12px;font-size:13px;text-decoration:none;background:' + C.card + ';color:' + C.text + ';border:1px solid ' + C.border + ';border-radius:8px;font-weight:500">← Kurs</a>'
                     + (mob ? '<button id="cp-menu" style="padding:7px 12px;font-size:13px;background:' + C.card + ';color:' + C.text + ';border:1px solid ' + C.border + ';border-radius:8px;cursor:pointer;font-weight:500">📚 Kapitel</button>' : '')
                     + '<div style="flex:1;min-width:160px">'
                         + '<div style="display:flex;justify-content:space-between;font-size:11px;margin-bottom:4px;color:' + C.muted + '"><span>Fortschritt</span><span style="color:' + C.text + '"><strong>' + progressPct + '%</strong></span></div>'
