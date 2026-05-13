@@ -1,0 +1,174 @@
+/**
+ * member-wa-space-course-type.js v1.0
+ *
+ * Hooks in WaContent.open NACH member-wa-space-feed.js.
+ * Wenn ein Space vom Typ "course" geöffnet wird → rendert
+ * Kursübersicht (Cards) statt Feed mit Composer.
+ *
+ * Klick auf Kurs:
+ *   - has_access → Router.go('/courses/{slug}/learn')  (Player existiert)
+ *   - sonst      → Router.go('/courses/{slug}')        (Detail/Kauf existiert)
+ *
+ * Nutzt vorhandene API /courses und vorhandene Routes aus member-courses.js
+ * Mobile-optimiert
+ */
+(function () {
+'use strict';
+
+function waitAndPatch() {
+    if (typeof WaContent === 'undefined' || !WaContent.open) {
+        return setTimeout(waitAndPatch, 250);
+    }
+    var _prev = WaContent.open;
+    WaContent.open = function (item) {
+        if (item && item.type === 'space' && item.raw && item.raw.space_type === 'course') {
+            openCourseSpace(item);
+            return;
+        }
+        _prev.call(WaContent, item);
+    };
+}
+waitAndPatch();
+
+function openCourseSpace(item) {
+    try { window.GLEventUI && window.GLEventUI.onSpaceOpen && window.GLEventUI.onSpaceOpen(item); } catch (e) {}
+    var ct = document.getElementById('wa-ct');
+    if (!ct) return;
+    var w = document.getElementById('wa-welcome');
+    if (w) w.style.display = 'none';
+
+    var s = item.raw || {};
+    var col = s.color || '#6366F1';
+    var avH = s.image_url
+        ? '<img src="' + H.esc(s.image_url) + '" style="width:40px;height:40px;border-radius:12px;object-fit:cover">'
+        : (s.icon || '🎓');
+
+    ct.innerHTML =
+        '<div class="wa-ct-head">' +
+            '<button class="wa-back" id="cs-back-btn">&#8592;</button>' +
+            '<div class="wa-ct-head-av" style="border-radius:12px;background:' + col + '18;font-size:22px;display:flex;align-items:center;justify-content:center">' + avH + '</div>' +
+            '<div class="wa-ct-head-info">' +
+                '<div class="wa-ct-head-name">' + H.esc(s.name || 'Kurse') + '</div>' +
+                '<div class="wa-ct-head-sub">' + H.esc(s.description ? H.truncate(s.description, 50) : 'Wähle einen Kurs') + '</div>' +
+            '</div>' +
+        '</div>' +
+        '<div class="wa-ct-body wfc-scroll" id="cs-body" style="padding:12px">' +
+            '<div id="cs-tabs" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px"></div>' +
+            '<div id="cs-grid"><div style="text-align:center;padding:24px;opacity:.5">Lade Kurse...</div></div>' +
+        '</div>';
+
+    document.getElementById('cs-back-btn')?.addEventListener('click', function () {
+        document.getElementById('wa-shell')?.classList.remove('wa-show-ct');
+    });
+
+    loadCourses();
+}
+
+var _filter = 'all';
+var _courses = [];
+
+async function loadCourses() {
+    try {
+        var r = await API.get('/courses');
+        _courses = r?.courses || [];
+        draw();
+    } catch (e) {
+        var g = document.getElementById('cs-grid');
+        if (g) g.innerHTML = '<div style="text-align:center;padding:40px;opacity:.5">Fehler beim Laden</div>';
+    }
+}
+
+function draw() {
+    var tabs = document.getElementById('cs-tabs');
+    var grid = document.getElementById('cs-grid');
+    if (!tabs || !grid) return;
+
+    var mine = _courses.filter(function (c) { return c.has_access; });
+    var list = _filter === 'mine' ? mine : _courses;
+
+    var btn = function (key, label, n) {
+        var on = _filter === key;
+        return '<button class="cs-tab" data-tab="' + key + '" style="padding:7px 14px;border-radius:8px;border:1px solid ' +
+            (on ? '#00a884' : '#e5e7eb') + ';background:' + (on ? '#00a884' : '#fff') + ';color:' +
+            (on ? '#fff' : '#374151') + ';cursor:pointer;font-size:13px;font-weight:500;font-family:inherit">' +
+            label + ' <span style="opacity:.75">(' + n + ')</span></button>';
+    };
+
+    tabs.innerHTML = btn('all', 'Alle', _courses.length) + btn('mine', 'Meine', mine.length);
+
+    if (!list.length) {
+        grid.innerHTML =
+            '<div style="text-align:center;padding:40px 16px;opacity:.55">' +
+                '<div style="font-size:42px;margin-bottom:8px">🎓</div>' +
+                '<div style="font-weight:600;margin-bottom:4px">' +
+                    (_filter === 'mine' ? 'Noch keine Kurse gekauft' : 'Noch keine Kurse verfügbar') +
+                '</div>' +
+                '<div style="font-size:13px;opacity:.8">' +
+                    (_filter === 'mine' ? 'Schau bei "Alle" vorbei.' : 'Bald verfügbar.') +
+                '</div>' +
+            '</div>';
+    } else {
+        grid.innerHTML =
+            '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px">' +
+                list.map(card).join('') +
+            '</div>';
+    }
+
+    grid.querySelectorAll('.cs-card').forEach(function (el) {
+        el.addEventListener('click', function () {
+            var slug = el.dataset.slug;
+            var hasAccess = el.dataset.access === '1';
+            if (!slug) return;
+            try {
+                Router.go('/courses/' + encodeURIComponent(slug) + (hasAccess ? '/learn' : ''));
+            } catch (e) {
+                location.hash = '#/courses/' + encodeURIComponent(slug) + (hasAccess ? '/learn' : '');
+            }
+        });
+    });
+
+    tabs.querySelectorAll('.cs-tab').forEach(function (b) {
+        b.addEventListener('click', function (e) {
+            _filter = e.currentTarget.dataset.tab;
+            draw();
+        });
+    });
+}
+
+function card(c) {
+    var pct = parseInt(c.progress_pct || 0, 10);
+    var thumb = c.thumbnail_url
+        ? '<img src="' + H.esc(c.thumbnail_url) + '" loading="lazy" style="width:100%;height:120px;object-fit:cover;display:block">'
+        : '<div style="width:100%;height:120px;background:linear-gradient(135deg,#00a884,#0ea5e9);display:flex;align-items:center;justify-content:center;font-size:34px">🎓</div>';
+    var badge = c.has_access
+        ? '<span style="position:absolute;top:8px;left:8px;background:#00a884;color:#fff;padding:3px 8px;border-radius:10px;font-size:10px;font-weight:600">✓ MEIN KURS</span>'
+        : '';
+    var price = parseFloat(c.price) || 0;
+    var priceStr = price > 0
+        ? '<strong style="font-size:14px">' + price.toLocaleString('de-DE', { style: 'currency', currency: 'EUR' }) + '</strong>'
+        : '<strong style="color:#00a884;font-size:13px">Kostenlos</strong>';
+
+    var foot = c.has_access
+        ? '<div style="margin-top:8px">' +
+            '<div style="display:flex;justify-content:space-between;font-size:11px;margin-bottom:3px;color:#6b7280"><span>Fortschritt</span><span>' + pct + '%</span></div>' +
+            '<div style="height:5px;background:#f0f2f5;border-radius:3px;overflow:hidden"><div style="width:' + pct + '%;height:100%;background:#00a884"></div></div>' +
+          '</div>'
+        : '<div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px">' +
+            priceStr +
+            '<span style="font-size:11px;color:#6b7280">' + (c.module_count || 0) + ' Modul' + ((c.module_count == 1) ? '' : 'e') + '</span>' +
+          '</div>';
+
+    return '<div class="cs-card" data-slug="' + H.esc(c.slug || '') + '" data-access="' + (c.has_access ? '1' : '0') +
+        '" style="background:#fff;border:1px solid #e5e7eb;border-radius:10px;overflow:hidden;cursor:pointer;position:relative;transition:transform .15s,box-shadow .15s" ' +
+        'onmouseover="this.style.transform=\'translateY(-2px)\';this.style.boxShadow=\'0 4px 12px rgba(0,0,0,.08)\'" ' +
+        'onmouseout="this.style.transform=\'\';this.style.boxShadow=\'\'">' +
+            thumb + badge +
+            '<div style="padding:10px 12px">' +
+                '<div style="font-weight:600;font-size:14px;line-height:1.3;margin-bottom:4px">' + H.esc(c.title || '') + '</div>' +
+                (c.sales_headline ? '<div style="font-size:11px;color:#6b7280;line-height:1.4">' + H.esc(H.truncate(c.sales_headline, 60)) + '</div>' : '') +
+                foot +
+            '</div>' +
+        '</div>';
+}
+
+})();
