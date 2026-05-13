@@ -1,6 +1,10 @@
 /**
- * glulando — Member Course Player v3.1
+ * glulando — Member Course Player v3.2
  *
+ * v3.2: Lock-Screen zeigt jetzt HTTP-Status + Fehlermeldung (Debug),
+ *       damit wir bei "Kein Zugriff" sehen WARUM (401/403/404/500/Netz).
+ *       Direkter fetch statt API.get, weil API.get nur null zurueckliefert
+ *       ohne Status-Info. Console-Log zusaetzlich.
  * v3.1: Route-Pattern auf :slug umgestellt (Router versteht nur :name-Syntax,
  *       {slug} wurde als Literal interpretiert -> 404 "Seite nicht gefunden").
  *
@@ -27,19 +31,53 @@ function bootRoute() {
 }
 bootRoute();
 
+function escapeHtml(s) {
+    return String(s || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
 async function PageCoursePlayer(params, el) {
     try { Layout && Layout.setTitle && Layout.setTitle('Lernen'); } catch (e) {}
     el.innerHTML = '<div style="padding:40px;text-align:center;color:' + C.muted + '">Lade Kurs…</div>';
 
     const slug = encodeURIComponent(params.slug);
-    let res;
-    try { res = await API.get('/courses/' + slug + '/player'); } catch (e) { res = null; }
+
+    // v3.2: Direkter fetch fuer Debug-Info bei Fehlern
+    let res = null;
+    let debugStatus = '?';
+    let debugMessage = '';
+    let debugError = '';
+    try {
+        const apiBase = (typeof API !== 'undefined' && API.base) ? API.base : '/api/v1';
+        const headers = { 'Accept': 'application/json' };
+        if (typeof State !== 'undefined' && State.token) {
+            headers['Authorization'] = 'Bearer ' + State.token;
+        }
+        const r = await fetch(apiBase + '/courses/' + slug + '/player', {
+            method: 'GET',
+            headers: headers,
+            credentials: 'include'
+        });
+        debugStatus = String(r.status);
+        let data = {};
+        try { data = await r.json(); } catch (e) { debugError = 'JSON-Parse fehlgeschlagen'; }
+        debugMessage = data.message || r.statusText || '';
+        console.log('[Course-Player] GET /courses/' + slug + '/player ->', r.status, data);
+        if (r.ok) {
+            res = data.data || data;
+        }
+    } catch (e) {
+        debugError = e && e.message ? e.message : String(e);
+        console.error('[Course-Player] Fetch-Fehler:', e);
+    }
 
     if (!res || !res.course) {
-        el.innerHTML = '<div style="padding:48px 16px;text-align:center;max-width:480px;margin:40px auto;background:' + C.card + ';border-radius:12px;color:' + C.text + '">'
+        const dbgLine = 'HTTP ' + debugStatus + (debugMessage ? ' · ' + debugMessage : '') + (debugError ? ' · ' + debugError : '');
+        console.warn('[Course-Player] Kein Zugriff. Debug:', dbgLine);
+        el.innerHTML = '<div style="padding:48px 16px;text-align:center;max-width:520px;margin:40px auto;background:' + C.card + ';border-radius:12px;color:' + C.text + '">'
             + '<div style="font-size:48px;margin-bottom:12px">🔒</div>'
             + '<h2 style="margin:0 0 8px;color:' + C.text + '">Kein Zugriff</h2>'
-            + '<p style="color:' + C.muted + ';margin:0 0 20px">Du hast diesen Kurs noch nicht freigeschaltet.</p>'
+            + '<p style="color:' + C.muted + ';margin:0 0 16px">Du hast diesen Kurs noch nicht freigeschaltet.</p>'
+            + '<div style="font-size:11px;color:#9ca3af;margin:0 0 20px;padding:8px 10px;background:#f3f4f6;border-radius:6px;font-family:monospace;word-break:break-all">Debug: ' + escapeHtml(dbgLine) + '</div>'
             + '<a href="#/courses/' + slug + '" style="display:inline-block;padding:10px 18px;background:' + C.primary + ';color:#fff;border-radius:8px;text-decoration:none;font-weight:600">Zur Kurs-Seite</a>'
             + '</div>';
         return;
@@ -63,7 +101,7 @@ async function PageCoursePlayer(params, el) {
 
     function escape(s) {
         if (typeof H !== 'undefined' && H.esc) return H.esc(s || '');
-        return String(s || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+        return escapeHtml(s);
     }
 
     function fmtDuration(sec) {
