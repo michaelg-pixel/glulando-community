@@ -1,0 +1,249 @@
+/**
+ * member-course-detail-redesign.js v1.0
+ *
+ * Ueberschreibt Router.add('/courses/:id') aus member-pages.js mit
+ * korrektem Datenfluss (Backend liefert modules+lessons, nicht videos)
+ * + neuem Player-Layout: Video links GROSS, Lektionen rechts mit Thumbnails.
+ *
+ * Quelle: /courses/{slug}/player (MemberCourseController::getPlayer)
+ *  - has_access erforderlich, sonst 403 → fallback auf Sales-Detail
+ *
+ * Mobile: Lektionen-Drawer von rechts.
+ */
+(function () {
+    'use strict';
+
+    function boot() {
+        if (typeof Router === 'undefined' || !Router.add) return setTimeout(boot, 120);
+        Router.add('/courses/:id', PageCourseRedesign, { auth: true });
+    }
+    boot();
+
+    const C = {
+        bg:'#f9fafb', card:'#ffffff', text:'#111827', muted:'#6b7280',
+        border:'#e5e7eb', primary:'#10b981', primaryBg:'rgba(16,185,129,.10)'
+    };
+    const AP_KEY = 'gl_course_autoplay';
+
+    async function PageCourseRedesign(params, el) {
+        try { Layout && Layout.setTitle && Layout.setTitle('Lernen'); } catch(e){}
+        document.body.classList.remove('gl-immersive');
+        try { Layout && Layout.showShell && Layout.showShell(); } catch(e){}
+        el.innerHTML = '<div style="padding:40px;text-align:center;color:'+C.muted+'">Lade Kurs…</div>';
+
+        const slug = encodeURIComponent(params.id || params.slug || '');
+        let res = null;
+        try { res = await API.get('/courses/' + slug + '/player'); } catch(e){}
+
+        if (!res || !res.course) {
+            return renderSales(slug, el);
+        }
+
+        const course = res.course;
+        const modules = res.modules || [];
+        let progressPct = res.progress_pct || 0;
+        let autoplay = localStorage.getItem(AP_KEY) === '1';
+
+        const flat = [];
+        modules.forEach(m => (m.lessons || []).forEach(l => flat.push({ lesson: l, module: m })));
+
+        let active = flat.find(x => x.lesson.unlocked && !x.lesson.completed)
+                  || flat.find(x => x.lesson.unlocked) || flat[0];
+
+        const mob = () => window.innerWidth < 1024;
+        let drawer = !mob();
+
+        function esc(s) { return (typeof H!=='undefined'&&H.esc) ? H.esc(s||'') : String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+        function fmtDur(s){ s=parseInt(s,10)||0; if(!s)return ''; const m=Math.floor(s/60),sec=s%60; return m+':'+(sec<10?'0':'')+sec; }
+
+        function bunnyThumb(url) {
+            const m = url && url.match(/iframe\.mediadelivery\.net\/embed\/(\d+)\/([a-f0-9-]+)/i);
+            if (!m) return null;
+            return 'https://vz-'+m[1]+'.b-cdn.net/'+m[2]+'/thumbnail.jpg';
+        }
+
+        function renderVideo(url) {
+            const wrap = 'position:relative;width:100%;aspect-ratio:16/9;background:#000;border-radius:12px;overflow:hidden;box-shadow:0 6px 24px rgba(0,0,0,.12)';
+            if (!url) return '<div style="'+wrap+';display:flex;align-items:center;justify-content:center;color:#9ca3af;font-size:14px">📺 Kein Video</div>';
+            const ap = autoplay ? '1' : '0';
+            const iframe = src => '<div style="'+wrap+'"><iframe src="'+src+'" style="position:absolute;inset:0;width:100%;height:100%;border:0;display:block" allow="autoplay;encrypted-media;fullscreen;picture-in-picture" allowfullscreen></iframe></div>';
+            if (/iframe\.mediadelivery\.net/.test(url)) { const sep = url.indexOf('?')>=0?'&':'?'; return iframe(url+sep+'autoplay='+ap); }
+            let m;
+            if ((m = url.match(/(?:youtube\.com\/(?:watch\?v=|embed\/)|youtu\.be\/)([\w-]+)/))) return iframe('https://www.youtube.com/embed/'+m[1]+'?autoplay='+ap+'&rel=0&modestbranding=1');
+            if ((m = url.match(/vimeo\.com\/(\d+)/))) return iframe('https://player.vimeo.com/video/'+m[1]+'?autoplay='+ap);
+            if ((m = url.match(/loom\.com\/share\/([\w-]+)/))) return iframe('https://www.loom.com/embed/'+m[1]+(autoplay?'?autoplay=1':''));
+            return '<div style="'+wrap+'"><video controls playsinline '+(autoplay?'autoplay':'')+' style="position:absolute;inset:0;width:100%;height:100%;display:block;object-fit:contain"><source src="'+esc(url)+'"></video></div>';
+        }
+
+        function thumb(l, n) {
+            const dur = fmtDur(l.duration_seconds);
+            const durB = dur ? '<span style="position:absolute;bottom:3px;right:3px;background:rgba(0,0,0,.78);color:#fff;font-size:10px;padding:1px 5px;border-radius:3px;font-weight:600">'+dur+'</span>' : '';
+            const src = l.thumbnail_url || bunnyThumb(l.video_url);
+            if (src) {
+                return '<div style="position:relative;flex-shrink:0;width:84px;height:50px;border-radius:6px;overflow:hidden;background:#000">'
+                    + '<img src="'+esc(src)+'" loading="lazy" onerror="this.style.display=\'none\'" style="width:100%;height:100%;object-fit:cover;display:block">'
+                    + durB + '</div>';
+            }
+            return '<div style="position:relative;flex-shrink:0;width:84px;height:50px;border-radius:6px;overflow:hidden;background:linear-gradient(135deg,#6366f1,#8b5cf6);display:flex;align-items:center;justify-content:center;color:#fff;font-weight:700;font-size:15px">'+n+durB+'</div>';
+        }
+
+        function setActive(id) {
+            const f = flat.find(x => x.lesson.id === id);
+            if (!f) return;
+            if (!f.lesson.unlocked) { try{Toast.error('Lektion noch nicht freigeschaltet');}catch(e){} return; }
+            active = f;
+            if (mob()) drawer = false;
+            render(); window.scrollTo({top:0,behavior:'smooth'});
+        }
+
+        const idx = () => flat.findIndex(x => x.lesson.id === (active && active.lesson.id));
+        const nextL = () => { for (let k = idx()+1; k < flat.length; k++) if (flat[k].lesson.unlocked) return flat[k]; return null; };
+        const prevL = () => { for (let k = idx()-1; k >= 0; k--) if (flat[k].lesson.unlocked) return flat[k]; return null; };
+
+        async function toggleDone() {
+            if (!active) return;
+            const l = active.lesson;
+            const was = !!l.completed;
+            const btn = document.getElementById('cr-done');
+            if (btn) btn.disabled = true;
+            try {
+                const r = was ? await API.post('/courses/lessons/'+l.id+'/uncomplete')
+                              : await API.post('/courses/lessons/'+l.id+'/complete');
+                if (r) {
+                    l.completed = !was;
+                    if (typeof r.progress_pct === 'number') progressPct = r.progress_pct;
+                    try{Toast.success(was?'Zurückgesetzt':'✓ Abgeschlossen');}catch(e){}
+                    if (!was) { const n = nextL(); if (n) active = n; }
+                    render();
+                }
+            } catch(e){}
+            if (btn) btn.disabled = false;
+        }
+
+        function renderSidebar() {
+            const m_ = mob();
+            const base = m_
+                ? 'position:fixed;top:0;right:0;bottom:0;width:88%;max-width:380px;background:'+C.card+';z-index:10000;overflow-y:auto;box-shadow:-4px 0 24px rgba(0,0,0,.2);transform:translateX('+(drawer?'0':'100%')+');transition:transform .25s'
+                : 'position:sticky;top:12px;align-self:start;max-height:calc(100vh - 24px);overflow-y:auto;background:'+C.card+';border:1px solid '+C.border+';border-radius:12px';
+
+            const cur = idx();
+            const total = flat.length;
+            const curN = cur >= 0 ? cur+1 : 1;
+            let n = 0, bn = 0;
+
+            const lessonBtn = (l) => {
+                n++;
+                const isA = active && l.id === active.lesson.id;
+                const bg = isA ? C.primaryBg : 'transparent';
+                const bd = isA ? C.primary : 'transparent';
+                const lock = !l.unlocked ? '<div style="position:absolute;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;color:#fff;font-size:14px">🔒</div>' : '';
+                const chk = l.completed ? '<span style="color:'+C.primary+';font-size:14px;flex-shrink:0">✓</span>' : '';
+                return '<button class="cr-l" data-id="'+l.id+'" '+(l.unlocked?'':'disabled')+' style="display:flex;align-items:center;gap:10px;padding:9px 12px 9px 13px;width:100%;background:'+bg+';border:0;border-left:3px solid '+bd+';color:'+(l.unlocked?C.text:'#9ca3af')+';text-align:left;cursor:'+(l.unlocked?'pointer':'not-allowed')+';font-family:inherit">'
+                    + '<span style="font-size:11px;color:'+C.muted+';width:18px;text-align:center;flex-shrink:0;font-weight:600">'+n+'</span>'
+                    + '<div style="position:relative">'+thumb(l,n)+lock+'</div>'
+                    + '<div style="flex:1;min-width:0"><div style="font-size:13px;font-weight:'+(isA?'600':'500')+';line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">'+esc(l.title)+'</div></div>'
+                    + chk + '</button>';
+            };
+
+            const mods = modules.map(m => {
+                bn++;
+                const ls = m.lessons || [];
+                const all = ls.length && ls.every(l => l.completed);
+                const ic = !m.unlocked ? ' 🔒' : (all ? ' ✓' : '');
+                const hint = (!m.unlocked && m.unlock_at) ? '<div style="font-size:11px;color:#9ca3af;padding:2px 16px 6px">Frei ab '+new Date(m.unlock_at).toLocaleDateString('de-DE')+'</div>' : '';
+                return '<div style="padding:6px 0;border-top:1px solid '+C.border+'">'
+                    + '<div style="padding:10px 16px 6px;font-size:11px;font-weight:700;color:'+(m.unlocked?C.text:'#9ca3af')+';text-transform:uppercase;letter-spacing:.5px">Modul '+bn+' · '+esc(m.title)+ic+'</div>'
+                    + hint + ls.map(lessonBtn).join('') + '</div>';
+            }).join('');
+
+            return '<aside id="cr-side" style="'+base+'">'
+                + '<div style="padding:14px 16px 12px;border-bottom:1px solid '+C.border+'">'
+                    + '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px">'
+                        + '<div style="font-weight:700;font-size:14px;color:'+C.text+'">Kapitel</div>'
+                        + (m_ ? '<button id="cr-close" style="border:0;background:transparent;font-size:22px;cursor:pointer;color:'+C.muted+';padding:0 4px">×</button>' : '')
+                    + '</div>'
+                    + '<div style="font-size:12px;color:'+C.muted+';margin-bottom:10px">Lektion '+curN+' von '+total+'</div>'
+                    + '<label style="display:flex;align-items:center;gap:8px;font-size:13px;color:'+C.text+';cursor:pointer;user-select:none">'
+                        + '<input type="checkbox" id="cr-ap" '+(autoplay?'checked':'')+' style="cursor:pointer;accent-color:'+C.primary+'"><span>Autoplay</span></label>'
+                + '</div>'
+                + mods + '</aside>'
+                + (m_ && drawer ? '<div id="cr-ov" style="position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:9999"></div>' : '');
+        }
+
+        function renderMain() {
+            if (!active) return '<div style="background:'+C.card+';border:1px solid '+C.border+';border-radius:12px;padding:60px 20px;text-align:center"><h3 style="margin:0 0 6px">Keine Lektion verfügbar</h3><p style="color:'+C.muted+';margin:0">Module noch nicht freigeschaltet.</p></div>';
+            const l = active.lesson, m = active.module;
+            const p = prevL(), nx = nextL();
+            return ''
+                + renderVideo(l.video_url)
+                + '<div style="background:'+C.card+';border:1px solid '+C.border+';border-radius:12px;padding:20px;margin-top:16px">'
+                    + '<div style="font-size:11px;color:'+C.muted+';text-transform:uppercase;letter-spacing:.5px;margin-bottom:6px;font-weight:600">'+esc(m.title)+'</div>'
+                    + '<h1 style="margin:0 0 12px;font-size:22px;line-height:1.3;color:'+C.text+'">'+esc(l.title)+'</h1>'
+                    + (l.description ? '<div style="line-height:1.65;white-space:pre-wrap;color:'+C.text+';font-size:14px">'+esc(l.description)+'</div>' : '')
+                + '</div>'
+                + '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:16px">'
+                    + '<button id="cr-prev" '+(p?'':'disabled')+' style="padding:11px 16px;font-size:13px;background:'+C.card+';color:'+(p?C.text:'#9ca3af')+';border:1px solid '+C.border+';border-radius:8px;cursor:'+(p?'pointer':'not-allowed')+';font-weight:600">← Zurück</button>'
+                    + '<button id="cr-done" style="padding:11px 18px;font-size:13px;background:'+(l.completed?C.card:C.primary)+';color:'+(l.completed?C.text:'#fff')+';border:1px solid '+(l.completed?C.border:C.primary)+';border-radius:8px;cursor:pointer;font-weight:600;flex:1;min-width:200px">'+(l.completed?'✓ Abgeschlossen – zurücksetzen':'✓ Als abgeschlossen markieren')+'</button>'
+                    + '<button id="cr-next" '+(nx?'':'disabled')+' style="padding:11px 16px;font-size:13px;background:'+(nx?C.primary:C.card)+';color:'+(nx?'#fff':'#9ca3af')+';border:1px solid '+(nx?C.primary:C.border)+';border-radius:8px;cursor:'+(nx?'pointer':'not-allowed')+';font-weight:600">Weiter →</button>'
+                + '</div>';
+        }
+
+        function render() {
+            const m_ = mob();
+            try { Layout.setTitle(course.title); } catch(e){}
+            el.innerHTML =
+                '<div style="background:'+C.bg+';min-height:100vh;color:'+C.text+'"><div style="max-width:1320px;margin:0 auto;padding:12px 14px 40px">'
+                    + '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px">'
+                        + '<a href="/courses" data-link style="padding:7px 12px;font-size:13px;text-decoration:none;background:'+C.card+';color:'+C.text+';border:1px solid '+C.border+';border-radius:8px;font-weight:500">← Kurse</a>'
+                        + (m_ ? '<button id="cr-menu" style="padding:7px 12px;font-size:13px;background:'+C.card+';color:'+C.text+';border:1px solid '+C.border+';border-radius:8px;cursor:pointer;font-weight:500">📚 Kapitel</button>' : '')
+                        + '<div style="flex:1;min-width:160px">'
+                            + '<div style="display:flex;justify-content:space-between;font-size:11px;margin-bottom:4px;color:'+C.muted+'"><span>Fortschritt</span><span style="color:'+C.text+'"><strong>'+progressPct+'%</strong></span></div>'
+                            + '<div style="height:7px;background:'+C.border+';border-radius:4px;overflow:hidden"><div style="width:'+progressPct+'%;height:100%;background:'+C.primary+';transition:width .3s"></div></div>'
+                        + '</div>'
+                    + '</div>'
+                    + '<div style="display:grid;grid-template-columns:'+(m_?'1fr':'minmax(0,1fr) 380px')+';gap:20px;align-items:start">'
+                        + '<main style="min-width:0">'+renderMain()+'</main>' + renderSidebar()
+                    + '</div>'
+                + '</div></div>';
+
+            el.querySelectorAll('.cr-l').forEach(b => b.addEventListener('click', e => setActive(parseInt(e.currentTarget.dataset.id,10))));
+            const $ = id => document.getElementById(id);
+            $('cr-menu') && ($('cr-menu').onclick = () => { drawer = true; render(); });
+            $('cr-close') && ($('cr-close').onclick = () => { drawer = false; render(); });
+            $('cr-ov') && ($('cr-ov').onclick = () => { drawer = false; render(); });
+            $('cr-done') && ($('cr-done').onclick = toggleDone);
+            $('cr-prev') && ($('cr-prev').onclick = () => { const p = prevL(); if (p) { active = p; render(); window.scrollTo({top:0,behavior:'smooth'}); } });
+            $('cr-next') && ($('cr-next').onclick = () => { const n = nextL(); if (n) { active = n; render(); window.scrollTo({top:0,behavior:'smooth'}); } });
+            $('cr-ap') && ($('cr-ap').onchange = e => { autoplay = !!e.target.checked; localStorage.setItem(AP_KEY, autoplay?'1':'0'); });
+        }
+
+        let rt;
+        window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { drawer = !mob(); render(); }, 180); });
+        render();
+    }
+
+    async function renderSales(slug, el) {
+        let data = null;
+        try { data = await API.get('/courses/' + slug); } catch(e){}
+        if (!data || !data.course) {
+            el.innerHTML = '<div style="padding:48px;text-align:center;max-width:480px;margin:40px auto"><h2>Kurs nicht gefunden</h2><a href="/courses" data-link class="btn btn-primary" style="margin-top:16px">← Übersicht</a></div>';
+            return;
+        }
+        const c = data.course;
+        const checkoutUrl = c.digistore_product_id ? 'https://www.digistore24.com/product/'+encodeURIComponent(c.digistore_product_id) : null;
+        const price = (parseFloat(c.price)||0).toLocaleString('de-DE',{style:'currency',currency:'EUR'});
+        const esc2 = s => (typeof H!=='undefined'&&H.esc)?H.esc(s||''):String(s||'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+        try { Layout.setTitle(c.title); } catch(e){}
+        el.innerHTML = '<div style="max-width:760px;margin:0 auto;padding:20px 16px">'
+            + '<a href="/courses" data-link style="display:inline-block;margin-bottom:14px;padding:6px 12px;font-size:13px;background:#fff;color:#111827;border:1px solid #e5e7eb;border-radius:8px;text-decoration:none">← Kurse</a>'
+            + (c.thumbnail_url ? '<img src="'+esc2(c.thumbnail_url)+'" style="width:100%;border-radius:12px;display:block;margin-bottom:20px">' : '')
+            + '<h1 style="margin:0 0 8px;font-size:24px">'+esc2(c.title)+'</h1>'
+            + (c.sales_headline ? '<p style="margin:0 0 16px;color:#6b7280;font-size:16px">'+esc2(c.sales_headline)+'</p>' : '')
+            + (c.description ? '<div style="margin-bottom:20px;line-height:1.65;white-space:pre-wrap">'+esc2(c.description)+'</div>' : '')
+            + '<div style="background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:18px;text-align:center;position:sticky;bottom:8px">'
+                + '<div style="font-size:24px;font-weight:700;margin-bottom:10px">'+price+'</div>'
+                + (checkoutUrl ? '<a href="'+esc2(checkoutUrl)+'" target="_blank" rel="noopener" style="display:block;padding:14px;background:#10b981;color:#fff;border-radius:8px;text-decoration:none;font-weight:600">🎓 Jetzt kaufen →</a><p style="font-size:11px;color:#6b7280;margin:8px 0 0">Sicheres Bezahlen über Digistore24</p>' : '<p style="color:#6b7280;margin:0">Kurs derzeit nicht buchbar</p>')
+            + '</div></div>';
+    }
+})();
