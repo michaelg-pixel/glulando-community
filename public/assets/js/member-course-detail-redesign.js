@@ -1,14 +1,13 @@
 /**
- * member-course-detail-redesign.js v1.0
+ * member-course-detail-redesign.js v1.1
  *
- * Ueberschreibt Router.add('/courses/:id') aus member-pages.js mit
- * korrektem Datenfluss (Backend liefert modules+lessons, nicht videos)
- * + neuem Player-Layout: Video links GROSS, Lektionen rechts mit Thumbnails.
+ * v1.1: Sales-View ueberarbeitet
+ *   - Curriculum-Vorschau (Module + Lektion-Anzahl)
+ *   - "Kostenlos starten" Button fuer Gratis-Kurse (POST /courses/{slug}/enroll)
+ *   - schoeneres Card-Layout
+ * v1.0: Player-Redesign
  *
- * Quelle: /courses/{slug}/player (MemberCourseController::getPlayer)
- *  - has_access erforderlich, sonst 403 → fallback auf Sales-Detail
- *
- * Mobile: Lektionen-Drawer von rechts.
+ * Routes: /courses/:id  → Player (mit Zugriff)  ODER  Sales-Detail (ohne Zugriff)
  */
 (function () {
     'use strict';
@@ -24,6 +23,9 @@
         border:'#e5e7eb', primary:'#10b981', primaryBg:'rgba(16,185,129,.10)'
     };
     const AP_KEY = 'gl_course_autoplay';
+
+    function esc(s) { return (typeof H!=='undefined'&&H.esc) ? H.esc(s||'') : String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+    function fmtDur(s){ s=parseInt(s,10)||0; if(!s)return ''; const m=Math.floor(s/60),sec=s%60; return m+':'+(sec<10?'0':'')+sec; }
 
     async function PageCourseRedesign(params, el) {
         try { Layout && Layout.setTitle && Layout.setTitle('Lernen'); } catch(e){}
@@ -52,9 +54,6 @@
 
         const mob = () => window.innerWidth < 1024;
         let drawer = !mob();
-
-        function esc(s) { return (typeof H!=='undefined'&&H.esc) ? H.esc(s||'') : String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
-        function fmtDur(s){ s=parseInt(s,10)||0; if(!s)return ''; const m=Math.floor(s/60),sec=s%60; return m+':'+(sec<10?'0':'')+sec; }
 
         function bunnyThumb(url) {
             const m = url && url.match(/iframe\.mediadelivery\.net\/embed\/(\d+)\/([a-f0-9-]+)/i);
@@ -226,24 +225,79 @@
         let data = null;
         try { data = await API.get('/courses/' + slug); } catch(e){}
         if (!data || !data.course) {
-            el.innerHTML = '<div style="padding:48px;text-align:center;max-width:480px;margin:40px auto"><h2>Kurs nicht gefunden</h2><a href="/courses" data-link class="btn btn-primary" style="margin-top:16px">← Übersicht</a></div>';
+            el.innerHTML = '<div style="padding:48px;text-align:center;max-width:480px;margin:40px auto;color:'+C.text+'"><h2 style="margin:0 0 12px">Kurs nicht gefunden</h2><a href="/courses" data-link style="display:inline-block;padding:10px 18px;background:'+C.primary+';color:#fff;border-radius:8px;text-decoration:none;font-weight:600">← Übersicht</a></div>';
             return;
         }
         const c = data.course;
-        const checkoutUrl = c.digistore_product_id ? 'https://www.digistore24.com/product/'+encodeURIComponent(c.digistore_product_id) : null;
-        const price = (parseFloat(c.price)||0).toLocaleString('de-DE',{style:'currency',currency:'EUR'});
-        const esc2 = s => (typeof H!=='undefined'&&H.esc)?H.esc(s||''):String(s||'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+        const mods = data.modules || [];
+        const lessonTotal = mods.reduce((s,m)=>s+(parseInt(m.lesson_count,10)||0),0);
+        const price = parseFloat(c.price) || 0;
+        const hasDs24 = !!(c.digistore_product_id && String(c.digistore_product_id).trim() !== '');
+        const isFree = price <= 0 && !hasDs24;
+        const checkoutUrl = hasDs24 ? 'https://www.digistore24.com/product/'+encodeURIComponent(c.digistore_product_id) : null;
+        const priceTxt = price > 0 ? price.toLocaleString('de-DE',{style:'currency',currency:'EUR'}) : 'Kostenlos';
 
         try { Layout.setTitle(c.title); } catch(e){}
-        el.innerHTML = '<div style="max-width:760px;margin:0 auto;padding:20px 16px">'
-            + '<a href="/courses" data-link style="display:inline-block;margin-bottom:14px;padding:6px 12px;font-size:13px;background:#fff;color:#111827;border:1px solid #e5e7eb;border-radius:8px;text-decoration:none">← Kurse</a>'
-            + (c.thumbnail_url ? '<img src="'+esc2(c.thumbnail_url)+'" style="width:100%;border-radius:12px;display:block;margin-bottom:20px">' : '')
-            + '<h1 style="margin:0 0 8px;font-size:24px">'+esc2(c.title)+'</h1>'
-            + (c.sales_headline ? '<p style="margin:0 0 16px;color:#6b7280;font-size:16px">'+esc2(c.sales_headline)+'</p>' : '')
-            + (c.description ? '<div style="margin-bottom:20px;line-height:1.65;white-space:pre-wrap">'+esc2(c.description)+'</div>' : '')
-            + '<div style="background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:18px;text-align:center;position:sticky;bottom:8px">'
-                + '<div style="font-size:24px;font-weight:700;margin-bottom:10px">'+price+'</div>'
-                + (checkoutUrl ? '<a href="'+esc2(checkoutUrl)+'" target="_blank" rel="noopener" style="display:block;padding:14px;background:#10b981;color:#fff;border-radius:8px;text-decoration:none;font-weight:600">🎓 Jetzt kaufen →</a><p style="font-size:11px;color:#6b7280;margin:8px 0 0">Sicheres Bezahlen über Digistore24</p>' : '<p style="color:#6b7280;margin:0">Kurs derzeit nicht buchbar</p>')
+
+        const modList = mods.length ? mods.map((m,i)=>(
+            '<div style="display:flex;align-items:center;gap:12px;padding:12px 14px;border-bottom:1px solid '+C.border+'">'
+            + '<div style="width:30px;height:30px;border-radius:50%;background:'+C.primaryBg+';color:'+C.primary+';display:flex;align-items:center;justify-content:center;font-weight:700;font-size:13px;flex-shrink:0">'+(i+1)+'</div>'
+            + '<div style="flex:1;min-width:0"><div style="font-size:14px;font-weight:600;color:'+C.text+';line-height:1.3">'+esc(m.title)+'</div>'
+            + '<div style="font-size:12px;color:'+C.muted+';margin-top:2px">'+(parseInt(m.lesson_count,10)||0)+' Lektionen</div></div>'
+            + '<div style="color:'+C.muted+';font-size:14px;flex-shrink:0">🔒</div>'
+            + '</div>'
+        )).join('') : '<div style="padding:20px;text-align:center;color:'+C.muted+';font-size:13px">Noch keine Module verfügbar</div>';
+
+        let ctaBlock;
+        if (isFree) {
+            ctaBlock = '<button id="cr-enroll" style="display:block;width:100%;padding:14px;background:'+C.primary+';color:#fff;border:0;border-radius:10px;font-weight:700;font-size:15px;cursor:pointer">🚀 Jetzt kostenlos starten</button>'
+                + '<p style="font-size:11px;color:'+C.muted+';margin:8px 0 0;text-align:center">Sofortiger Zugriff · Keine Zahlung</p>';
+        } else if (checkoutUrl) {
+            ctaBlock = '<a href="'+esc(checkoutUrl)+'" target="_blank" rel="noopener" style="display:block;padding:14px;background:'+C.primary+';color:#fff;border-radius:10px;text-decoration:none;font-weight:700;font-size:15px;text-align:center">🎓 Jetzt kaufen →</a>'
+                + '<p style="font-size:11px;color:'+C.muted+';margin:8px 0 0;text-align:center">Sicheres Bezahlen über Digistore24</p>';
+        } else {
+            ctaBlock = '<p style="color:'+C.muted+';margin:0;text-align:center;font-size:14px">Kurs derzeit nicht buchbar</p>';
+        }
+
+        el.innerHTML =
+            '<div style="background:'+C.bg+';min-height:100vh;padding:16px 14px 40px"><div style="max-width:780px;margin:0 auto">'
+            + '<a href="/courses" data-link style="display:inline-block;margin-bottom:14px;padding:7px 12px;font-size:13px;background:'+C.card+';color:'+C.text+';border:1px solid '+C.border+';border-radius:8px;text-decoration:none;font-weight:500">← Kurse</a>'
+            + '<div style="background:'+C.card+';border:1px solid '+C.border+';border-radius:14px;overflow:hidden;box-shadow:0 2px 12px rgba(0,0,0,.04)">'
+            + (c.thumbnail_url ? '<img src="'+esc(c.thumbnail_url)+'" style="width:100%;aspect-ratio:16/9;object-fit:cover;display:block">' : '<div style="aspect-ratio:16/9;background:linear-gradient(135deg,#6366f1,#8b5cf6);display:flex;align-items:center;justify-content:center;color:#fff;font-size:48px">🎓</div>')
+            + '<div style="padding:22px 20px 20px">'
+            + '<h1 style="margin:0 0 8px;font-size:22px;line-height:1.3;color:'+C.text+'">'+esc(c.title)+'</h1>'
+            + (c.sales_headline ? '<p style="margin:0 0 14px;color:'+C.muted+';font-size:15px;line-height:1.5">'+esc(c.sales_headline)+'</p>' : '')
+            + '<div style="display:flex;gap:14px;flex-wrap:wrap;font-size:13px;color:'+C.muted+';margin-bottom:16px;padding:10px 12px;background:'+C.bg+';border-radius:8px">'
+                + '<span>📚 <strong style="color:'+C.text+'">'+mods.length+'</strong> Module</span>'
+                + '<span>🎬 <strong style="color:'+C.text+'">'+lessonTotal+'</strong> Lektionen</span>'
+            + '</div>'
+            + (c.description ? '<div style="margin-bottom:18px;line-height:1.65;white-space:pre-wrap;color:'+C.text+';font-size:14px">'+esc(c.description)+'</div>' : '')
+            + '</div></div>'
+            + '<div style="margin-top:18px;background:'+C.card+';border:1px solid '+C.border+';border-radius:14px;overflow:hidden">'
+                + '<div style="padding:14px 16px;border-bottom:1px solid '+C.border+';font-weight:700;font-size:14px;color:'+C.text+'">Das erwartet dich im Kurs</div>'
+                + modList
+            + '</div>'
+            + '<div style="margin-top:18px;background:'+C.card+';border:1px solid '+C.border+';border-radius:14px;padding:18px;position:sticky;bottom:8px;box-shadow:0 -2px 12px rgba(0,0,0,.04)">'
+                + '<div style="font-size:24px;font-weight:800;color:'+C.text+';text-align:center;margin-bottom:12px">'+esc(priceTxt)+'</div>'
+                + ctaBlock
+            + '</div>'
             + '</div></div>';
+
+        const enrollBtn = document.getElementById('cr-enroll');
+        if (enrollBtn) enrollBtn.onclick = async () => {
+            enrollBtn.disabled = true;
+            enrollBtn.textContent = '⏳ Wird freigeschaltet…';
+            try {
+                const r = await API.post('/courses/' + slug + '/enroll');
+                if (r) {
+                    try { Toast.success('✓ Kurs freigeschaltet'); } catch(e){}
+                    setTimeout(() => window.location.reload(), 400);
+                    return;
+                }
+            } catch(e){}
+            enrollBtn.disabled = false;
+            enrollBtn.textContent = '🚀 Jetzt kostenlos starten';
+            try { Toast.error('Konnte nicht freischalten. Bitte erneut versuchen.'); } catch(e){}
+        };
     }
 })();
