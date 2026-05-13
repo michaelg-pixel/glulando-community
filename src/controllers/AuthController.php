@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — Auth Controller v4.8
+ * glulando.de — Auth Controller v4.9
+ * v4.9: signupAdmin() — legt direkt eine moderator-Membership in der eigenen
+ *       Webapp an (INSERT IGNORE). Vorher entstand die Membership erst spaeter
+ *       ueber login()/me()-Pfade, was den kommenden Webapp-Scope-Check in
+ *       RoleMiddleware fuer frische Admin-Signups sofort blockiert haette.
  * v4.8: signupAdmin() — Inline pending-Purchase-Aktivierung ersetzt durch
  *       PendingFeaturePurchaseResolver::resolveForEmail(). Der Resolver
  *       behandelt 'lifetime_future_upgrades' korrekt via grantLifetime()
@@ -310,6 +314,16 @@ class AuthController
         $webappId = $this->db->insert("INSERT INTO webapps (tenant_id, name, subdomain, description, niche, primary_color, status, billing_plan, billing_type, created_at) VALUES (?, ?, ?, ?, ?, '#1E40AF', 'active', ?, 'monthly', NOW())", [$tenantId, $communityName, $subdomain, 'Community von ' . $name, $niche, $plan]);
         $userId = $this->db->insert("INSERT INTO users (tenant_id, email, password, name, first_name, last_name, role, access_level, status, onboarding_completed, email_verified_at, tos_accepted_at, registration_ip, created_at) VALUES (?, ?, ?, ?, ?, ?, 'admin', 'premium', 'active', 1, NOW(), NOW(), ?, NOW())", [$tenantId, $email, $this->auth->hashPassword($password), $name, $firstName, $lastName, $_SERVER['REMOTE_ADDR'] ?? null]);
         $this->db->execute("UPDATE tenants SET owner_user_id = ? WHERE id = ?", [$userId, $tenantId]);
+
+        // v4.9: Moderator-Membership in der eigenen Webapp anlegen.
+        // Ohne diesen Eintrag wuerde der Webapp-Scope-Check in RoleMiddleware
+        // (Owner-Fallback existiert, aber wir wollen den expliziten Eintrag haben)
+        // bei frischen Signups vor dem ersten Login fehlschlagen.
+        $this->db->execute(
+            "INSERT IGNORE INTO user_community_memberships (user_id, webapp_id, role, joined_at, created_at) VALUES (?, ?, 'moderator', NOW(), NOW())",
+            [$userId, $webappId]
+        );
+
         $this->db->insert("INSERT INTO user_intent_profiles (user_id, intent, niche, detected_via) VALUES (?, 'business_builder', ?, 'registration')", [$userId, $niche]);
         $adIp = $_SERVER['REMOTE_ADDR'] ?? null;
         $adUa = mb_substr($_SERVER['HTTP_USER_AGENT'] ?? '', 0, 500);
