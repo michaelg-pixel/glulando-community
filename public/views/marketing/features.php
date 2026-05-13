@@ -1,8 +1,7 @@
 <?php
-$meta=['title'=>'Features — Alle Funktionen von Glulando im Überblick','description'=>'KI-Coach, Community-Feed, Videokurs-Generator, AutoPost, Daily-Brief, KI-Support, Multi-Community. Alle Features für deine eigene Online-Community ab Launch 11.06.2026.','canonical'=>'https://glulando.de/features','active'=>'features'];
+$meta=['title'=>'Features — Alle Funktionen von Glulando im Überblick','description'=>'KI-Coach, Community-Feed, KI-Verkaufsmaschine, AutoPost, Daily-Brief, KI-Support, Multi-Community. Alle Features für deine eigene Online-Community ab Launch 11.06.2026.','canonical'=>'https://glulando.de/features','active'=>'features'];
 require __DIR__.'/_layout-start.php';
 
-// Status-Map auf Launch-Datum mappen — synchronisiert mit Roadmap unten + /partner
 function fcard($slug,$icon,$title,$desc,$status='live',$badges=[],$launchInfo=''){
   $statusLabel=['live'=>'Live','beta'=>'Beta','soon'=>'Q3 2026','q4_2026'=>'Q4 2026','q1_2027'=>'Q1 2027','q2_2027'=>'Q2 2027','q3_2027'=>'Q3 2027','q4_2027'=>'Q4 2027','plan'=>'Geplant'][$status] ?? 'Live';
   $statusText=$launchInfo ?: (['live'=>'Sofort verfügbar bei Launch','beta'=>'Verfügbar · in Verbesserung','soon'=>'Launch #2 · 11.09.2026','q4_2026'=>'Launch #3 · 11.12.2026','q1_2027'=>'Launch #4 · 11.03.2027','q2_2027'=>'Launch #5 · 11.06.2027','q3_2027'=>'Launch #6 · 11.09.2027','q4_2027'=>'Launch #7 · 11.12.2027','plan'=>'Geplant'][$status] ?? '');
@@ -40,7 +39,7 @@ function fcard($slug,$icon,$title,$desc,$status='live',$badges=[],$launchInfo=''
   <div class="container" style="position:relative;z-index:2;text-align:center;max-width:780px;margin:0 auto">
     <span class="eyebrow" data-reveal><span class="dot"></span>Alle Features im Überblick</span>
     <h1 data-reveal data-reveal-delay="1">Eine Plattform. <span class="gold-grad">Alles was du brauchst.</span></h1>
-    <p class="lead" data-reveal data-reveal-delay="2" style="margin:24px auto 0">Von der ersten Landingpage bis zum vollautomatischen Webinar-Funnel — Glulando vereint alle Tools, die sonst in 7 verschiedenen Abos verteilt sind.</p>
+    <p class="lead" data-reveal data-reveal-delay="2" style="margin:24px auto 0">Von der ersten Community bis zur vollautomatischen KI-Verkaufsmaschine — Glulando vereint alle Tools, die sonst in 7 verschiedenen Abos verteilt sind.</p>
   </div>
 </section>
 
@@ -65,11 +64,11 @@ function fcard($slug,$icon,$title,$desc,$status='live',$badges=[],$launchInfo=''
       fcard('mitgliederbereich','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="7" r="4"/><path d="M5 21v-2a4 4 0 014-4h6a4 4 0 014 4v2"/></svg>','Mitgliederbereich','Verwalte Members, setze Level (free/member/premium), sperre oder lade ein. KI-Lead-Scoring inklusive.','live');
       fcard('multi-community','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>','Unlimitierte Communities','Erstelle beliebig viele Communities — eigene Subdomain, eigenes Branding, eigener KI-Coach. Perfekt auch für Agenturen.','live',['Multi-Tenant']);
       fcard('branding-domain','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 19l7-7 3 3-7 7-3-3z"/><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18z"/></svg>','Branding & Custom Domain','Eigene Subdomain (deins.glulando.de) oder Custom-Domain mit SSL. Logo, Primärfarbe, White-Label.','live',['Wildcard SSL','CNAME']);
-      fcard('video-hosting','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>','Video-Hosting','Bunny.net CDN für Kurse & Webinare — schnell, stabil, weltweit. Auto-Untertitel via Whisper.','live',['Bunny CDN','Whisper']);
       fcard('push-benachrichtigungen','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9"/></svg>','Push-Benachrichtigungen','Eigener VAPID-Key, kein OneSignal/Firebase. Pro WebApp eigene Push — DSGVO-konform.','live');
       fcard('dsgvo','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>','DSGVO & Datenschutz','Server in Deutschland, AVV-Verträge mit allen AI-Anbietern, EU AI Act Article 50 ready (Aug 2026).','live');
-      fcard('ki-coach','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M8 12l2 2 5-5"/></svg>','KI-Coach (RAG)','Trainiert auf deinen PDFs, Videos, Skripten via Qdrant Vektor-Datenbank. Multi-Provider: Gemini, OpenAI, Anthropic.','live',['Qdrant','RAG','Multi-LLM']);
-      fcard('ki-kurs-autopilot','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>','KI-Kurs-Autopilot','Skript → TTS → Video-Render via FFmpeg → Bunny.net Upload. Komplette Module mit Lektionen automatisch.','live',['FFmpeg','TTS','Module']);
+      fcard('ki-coach','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M8 12l2 2 5-5"/></svg>','KI-Coach','Beantwortet Member-Fragen, postet aktiv im Feed und führt neue Members durch dein System. Multi-Provider: Gemini, OpenAI, Anthropic.','live',['Multi-LLM','24/7']);
+      fcard('ki-verkaufsmaschine','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>','KI-Verkaufsmaschine','KI-Experten empfehlen automatisch Digistore24-Produkte im Feed — mit deiner Affiliate-ID oder deinen eigenen DS24-Produkten. 24/7 verkaufen ohne manuellen Aufwand.','live',['DS24 Affiliate','Eigene Produkte','Auto-Posts']);
+      fcard('ki-kurs-autopilot','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>','KI-Kurs-Autopilot','Skript → TTS → Video-Render via FFmpeg → Upload. Komplette Module mit Lektionen automatisch erstellen.','live',['FFmpeg','TTS','Module']);
       fcard('auto-reply','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 11.5a8.4 8.4 0 11-16 .8L3 21l8.7-2"/></svg>','Auto-Reply','KI antwortet auf Posts und Kommentare automatisch — mit konfigurierbarer Verzögerung für natürliches Wirken.','live');
       fcard('community-autopost','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3h18v18H3z"/><path d="M3 9h18M9 21V9"/><circle cx="15" cy="15" r="1.5" fill="currentColor"/></svg>','Community-AutoPost','KI postet automatisch im Feed (1×/Woche, Mo–Fr, konfigurierbarer Slot). Kein leerer Feed mehr — Community bleibt aktiv ohne tägliches Posten.','live',['Cron','KI-Posts']);
       fcard('community-seeding','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/></svg>','Community-Seeding','Fake-Members mit Personas, Sprachvarianten, Cron-basierter Aktivität. Niemand sieht eine leere Community.','live');
@@ -140,7 +139,7 @@ function fcard($slug,$icon,$title,$desc,$status='live',$badges=[],$launchInfo=''
   </div>
 </section>
 
-<!-- LAUNCH-ROADMAP — synchronisiert mit /partner -->
+<!-- LAUNCH-ROADMAP -->
 <section style="padding:70px 0;background:var(--surface)">
   <div class="container">
     <div class="text-center mb-60" style="max-width:740px;margin:0 auto 50px">
@@ -153,8 +152,9 @@ function fcard($slug,$icon,$title,$desc,$status='live',$badges=[],$launchInfo=''
       <?php
       $launches = [
         ['11.06.2026','Launch #1 — Genesis','live',[
-          'Community mit KI-Coach-Unterstützung',
-          'KI-Coach, der 24/7 deine Produkte verkauft',
+          'Community mit KI-Coach',
+          'KI-Verkaufsmaschine — automatisch DS24-Produkte verkaufen (Affiliate + eigene)',
+          'KI-Coach, der 24/7 deine Community belebt',
           'Video-Kurse erstellen mit KI',
           'Onboarding-Flow',
           'Support-System mit KI — arbeitet 24/7 für dich',
@@ -220,7 +220,7 @@ function fcard($slug,$icon,$title,$desc,$status='live',$badges=[],$launchInfo=''
   </div>
 </section>
 
-<!-- FINAL CTA: Free Community Single-Focus -->
+<!-- FINAL CTA -->
 <section style="padding:80px 0;background:linear-gradient(135deg,var(--gold-bg),#fff);text-align:center">
   <div class="container">
     <h2 data-reveal>Sei beim Launch dabei.</h2>
