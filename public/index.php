@@ -1,6 +1,13 @@
 <?php
 /**
- * glulando.de — Application Entry Point v3.20
+ * glulando.de — Application Entry Point v3.21
+ * v3.21 13.05.2026: + Public Dispatch fuer /kurs/danke/{slug} (DS24
+ *         Thank-You-URL fuer Kurs- und Bundle-Kaeufe, analog zu
+ *         /danke/space/ und /danke/feature/). Vorher fiel
+ *         /kurs/danke/abnehmen in den SPA-Fallback (app.php), der ohne
+ *         Auth zur /login weiterleitete — obwohl die Route in
+ *         routes-course-thanks.php registriert ist und der
+ *         CourseThankYouController public HTML rendert.
  * v3.20 12.05.2026: + /legal/widerrufsbelehrung im legalMap (passend zu
  *         neuer View legal-widerrufsbelehrung.php). Fix fuer Footer-Links
  *         der DS24-Danke-Seiten, die vorher in den SPA-Fallback fielen.
@@ -314,6 +321,11 @@ if (preg_match('#^/danke/space/[a-z0-9][a-z0-9\-_]*$#i', $requestPath)) {
 
 // v3.19: Public Danke-Seite nach DS24-Feature-Kauf
 if (preg_match('#^/danke/feature/[a-z0-9][a-z0-9\-_]*$#i', $requestPath)) {
+    $router->dispatch($method, $uri); exit;
+}
+
+// v3.21: Public Danke-Seite nach DS24-Kurs- oder Bundle-Kauf
+if (preg_match('#^/kurs/danke/[a-z0-9][a-z0-9\-_]*$#i', $requestPath)) {
     $router->dispatch($method, $uri); exit;
 }
 
