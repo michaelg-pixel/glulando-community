@@ -1,33 +1,37 @@
 /**
- * admin-spaces-templates-patch.js v2.0
- * v2.0: Neue Vorlagen-Galerie mit Lucide-SVG-Icons (passend zum Picker-Style)
- *       14 sinnvolle Templates inkl. Kurse, Webinare, VIP, Affiliate
- *       Premium-Badge fuer Paid-Templates
+ * admin-spaces-templates-patch.js v2.1
+ * v2.1: + space_type Mapping (Templates senden korrekten space_type ans Backend)
+ *       + Kurse/Webinare auf 'free' umgestellt (Bezahlung pro Kurs, nicht pro Space)
+ *       → Kein "Premium"-Badge mehr, kein DS24-Pflichtfeld beim Erstellen
+ * v2.0: Neue Vorlagen-Galerie mit Lucide-SVG-Icons
  * v1.2: window.openSpaceTemplateGallery() + Fallback
  */
 (function(){
 'use strict';
 
+// space_type: muss zu Backend ENUM passen: feed|announcement|event|qa|poll|gallery|marketplace|resources|course
 var TEMPLATES = [
     // Diskussion & Community
-    {key:'feed',     name:'Allgemeiner Feed',  icon:'chat',     color:'#6366F1', desc:'Hauptkanal fuer alle Posts und Diskussionen.', access:'free'},
-    {key:'intro',    name:'Vorstellungsrunde', icon:'users',    color:'#10B981', desc:'Neue Member stellen sich vor.', access:'free'},
-    {key:'qa',       name:'Fragen & Hilfe',    icon:'comment',  color:'#3B82F6', desc:'Q&A — Stelle deine Fragen, hilf anderen.', access:'free'},
-    {key:'ideas',    name:'Ideen & Brainstorm',icon:'zap',      color:'#EC4899', desc:'Brainstorming, Inspiration, neue Konzepte.', access:'free'},
+    {key:'feed',     name:'Allgemeiner Feed',  icon:'chat',     color:'#6366F1', desc:'Hauptkanal fuer alle Posts und Diskussionen.', access:'free', space_type:'feed'},
+    {key:'intro',    name:'Vorstellungsrunde', icon:'users',    color:'#10B981', desc:'Neue Member stellen sich vor.', access:'free', space_type:'feed'},
+    {key:'qa',       name:'Fragen & Hilfe',    icon:'comment',  color:'#3B82F6', desc:'Q&A — Stelle deine Fragen, hilf anderen.', access:'free', space_type:'qa'},
+    {key:'ideas',    name:'Ideen & Brainstorm',icon:'zap',      color:'#EC4899', desc:'Brainstorming, Inspiration, neue Konzepte.', access:'free', space_type:'feed'},
     // Coach-Content
-    {key:'announce', name:'Ankuendigungen',    icon:'zap',      color:'#F59E0B', desc:'Wichtige Updates vom Coach. Read-only fuer Member.', access:'free'},
-    {key:'events',   name:'Events & Termine',  icon:'calendar', color:'#0EA5E9', desc:'Live-Sessions, Webinare, Treffen.', access:'free'},
-    {key:'aicoach',  name:'KI-Coach Tipps',    icon:'robot',    color:'#8B5CF6', desc:'Taegliche KI-Impulse und Empfehlungen.', access:'free'},
+    {key:'announce', name:'Ankuendigungen',    icon:'zap',      color:'#F59E0B', desc:'Wichtige Updates vom Coach. Read-only fuer Member.', access:'free', space_type:'announcement'},
+    {key:'events',   name:'Events & Termine',  icon:'calendar', color:'#0EA5E9', desc:'Live-Sessions, Webinare, Treffen.', access:'free', space_type:'event'},
+    {key:'aicoach',  name:'KI-Coach Tipps',    icon:'robot',    color:'#8B5CF6', desc:'Taegliche KI-Impulse und Empfehlungen.', access:'free', space_type:'feed'},
     // Erfolg & Engagement
-    {key:'wins',     name:'Wins & Erfolge',    icon:'target',   color:'#EAB308', desc:'Teile deine Erfolge mit der Community.', access:'free'},
+    {key:'wins',     name:'Wins & Erfolge',    icon:'target',   color:'#EAB308', desc:'Teile deine Erfolge mit der Community.', access:'free', space_type:'feed'},
     // Ressourcen
-    {key:'resources',name:'Ressourcen',        icon:'file',     color:'#06B6D4', desc:'Links, PDFs, Tools, Empfehlungen.', access:'free'},
-    {key:'tools',    name:'Templates & Tools', icon:'list',     color:'#64748B', desc:'Vorlagen, Checklisten, Skripte.', access:'free'},
-    // Premium / Monetarisierung
-    {key:'courses',  name:'Kurse',             icon:'book',     color:'#7C3AED', desc:'Strukturiertes Lernen mit Modulen. Spaeter ausbaubar.', access:'paid', premium:true},
-    {key:'webinars', name:'Webinare & Live',   icon:'video',    color:'#DC2626', desc:'Live-Sessions und Aufzeichnungen.', access:'paid', premium:true},
-    {key:'vip',      name:'VIP / Premium',     icon:'shield',   color:'#D97706', desc:'Exklusiver Bereich fuer Premium-Member.', access:'paid', premium:true},
-    {key:'affiliate',name:'Empfehlungen',      icon:'dollar',   color:'#16A34A', desc:'Affiliate-Tipps & Produkt-Empfehlungen.', access:'free'},
+    {key:'resources',name:'Ressourcen',        icon:'file',     color:'#06B6D4', desc:'Links, PDFs, Tools, Empfehlungen.', access:'free', space_type:'resources'},
+    {key:'tools',    name:'Templates & Tools', icon:'list',     color:'#64748B', desc:'Vorlagen, Checklisten, Skripte.', access:'free', space_type:'resources'},
+    // Lern-Bereiche (Container gratis, Inhalte können bepreist sein)
+    {key:'courses',  name:'Kurse',             icon:'book',     color:'#7C3AED', desc:'Strukturiertes Lernen mit Modulen. Einzelne Kurse koennen kostenpflichtig sein.', access:'free', space_type:'course'},
+    {key:'webinars', name:'Webinare & Live',   icon:'video',    color:'#DC2626', desc:'Live-Sessions und Aufzeichnungen.', access:'free', space_type:'event'},
+    // Premium-Bereich (eigentlicher Paid-Space)
+    {key:'vip',      name:'VIP / Premium',     icon:'shield',   color:'#D97706', desc:'Exklusiver Bereich fuer Premium-Member.', access:'paid', premium:true, space_type:'feed'},
+    // Empfehlungen
+    {key:'affiliate',name:'Empfehlungen',      icon:'dollar',   color:'#16A34A', desc:'Affiliate-Tipps & Produkt-Empfehlungen.', access:'free', space_type:'feed'},
 ];
 
 function injectCSS(){
@@ -123,6 +127,7 @@ async function applyTemplate(key){
         icon: tpl.icon,
         color: tpl.color,
         access_type: tpl.access || 'free',
+        space_type: tpl.space_type || 'feed',
         price_eur: 0,
         sort_order: sortOrder,
     };
@@ -135,7 +140,7 @@ async function applyTemplate(key){
             if(typeof Toast !== 'undefined') Toast.success(msg);
             await rerenderPage();
             if(typeof window.refreshSpacesSidebarIcons === 'function') window.refreshSpacesSidebarIcons();
-            // Premium → direkt Edit-Modal oeffnen damit Admin DS24-ID eintraegt
+            // Nur echte Premium-Templates (paid) → direkt Edit-Modal fuer DS24-ID
             if(tpl.premium && res && res.id){
                 setTimeout(function(){
                     var btn = document.querySelector('.edit-space[data-id="'+res.id+'"]');
