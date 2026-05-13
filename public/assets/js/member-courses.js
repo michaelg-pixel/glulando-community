@@ -1,12 +1,15 @@
 /**
- * glulando — Member Courses v1.0
+ * glulando — Member Courses v1.1
+ *
+ * v1.1: Route-Pattern :slug statt {slug} (Router-Regex versteht nur :name).
+ *       /bundles/{slug} matchte vorher nie -> 404 beim Bundle-Klick.
  *
  * Routen:
  *   /courses           → Grid-Uebersicht aller Kurse + Bundles
- *   /courses/{slug}    → Detail-/Verkaufsseite mit Vorschau-Video
- *   /bundles/{slug}    → Bundle-Detailseite (alle enthaltenen Kurse)
+ *   /courses/:slug     → (Detail wird von member-course-detail-redesign.js geliefert)
+ *   /bundles/:slug     → Bundle-Detailseite (alle enthaltenen Kurse)
  *
- * Player ist in member-course-player.js (eigene Route /courses/{slug}/learn).
+ * Player ist in member-course-player.js (eigene Route /courses/:slug/learn).
  * Mobile-optimiert
  */
 
@@ -128,9 +131,10 @@ Router.add('/courses', async function PageMemberCourses(_, el) {
 }, { auth: true });
 
 // ═══════════════════════════════════════════════════════════════
-// Route: /courses/{slug}  →  Detail / Verkaufsseite
+// Route: /courses/:slug  →  Detail / Verkaufsseite (Fallback;
+//   primaer von member-course-detail-redesign.js bedient)
 // ═══════════════════════════════════════════════════════════════
-Router.add('/courses/{slug}', async function PageCourseDetail(params, el) {
+Router.add('/courses/:slug', async function PageCourseDetail(params, el) {
     Layout.setTitle('Kurs');
     el.innerHTML = '<div class="skeleton" style="height:400px"></div>';
 
@@ -227,9 +231,9 @@ Router.add('/courses/{slug}', async function PageCourseDetail(params, el) {
 }, { auth: true });
 
 // ═══════════════════════════════════════════════════════════════
-// Route: /bundles/{slug}  →  Bundle-Detail
+// Route: /bundles/:slug  →  Bundle-Detail
 // ═══════════════════════════════════════════════════════════════
-Router.add('/bundles/{slug}', async function PageBundleDetail(params, el) {
+Router.add('/bundles/:slug', async function PageBundleDetail(params, el) {
     Layout.setTitle('Bundle');
     el.innerHTML = '<div class="skeleton" style="height:400px"></div>';
 
