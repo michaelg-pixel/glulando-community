@@ -1,6 +1,13 @@
 <?php
 /**
- * glulando.de — Role Middleware v2.0
+ * glulando.de — Role Middleware v2.1
+ *
+ * v2.1: Audit-Logging fuer abgewiesene Admin-Zugriffe.
+ *   Jeder 403 aus dem Webapp-Scope-Check (v2.0) schreibt einen Eintrag
+ *   in audit_log mit action='admin_access_denied_webapp_scope'. Details
+ *   landen als JSON in new_value: subdomain, request_uri, method, UA.
+ *   Logging ist try/catch-gekapselt — DB-Fehler beim Log brechen den
+ *   Request nicht ab.
  *
  * v2.0: Webapp-Scope-Check fuer role='admin'.
  *
@@ -53,6 +60,9 @@ class RoleMiddleware
         // v2.0: Webapp-Scope-Check fuer 'admin' (nicht superadmin).
         if (($user->role ?? '') === 'admin') {
             if (!$this->hasWebappAccess($user)) {
+                // v2.1: Versuch in audit_log protokollieren BEVOR Response::error()
+                // den Request beendet.
+                $this->logAccessDenied($user);
                 Response::error('Zugriff verweigert (nicht Admin dieser Community)', 403);
                 return false;
             }
@@ -111,6 +121,48 @@ class RoleMiddleware
             // Bei DB-Fehler: fail-closed, aber loggen.
             error_log('[RoleMiddleware::hasWebappAccess] ' . $e->getMessage());
             return false;
+        }
+    }
+
+    /**
+     * v2.1: Schreibt einen audit_log-Eintrag fuer abgewiesene Admin-Zugriffe.
+     *
+     * Bewusst tolerant: Bei DB-Fehlern wird nur per error_log geloggt — der
+     * Request darf NICHT wegen eines Logging-Fehlers haengen bleiben.
+     */
+    private function logAccessDenied(object $user): void
+    {
+        try {
+            $userId = (int)($user->sub ?? $user->id ?? 0);
+            if ($userId <= 0) return;
+
+            $webappId = (int)($GLOBALS['webapp_id'] ?? 0);
+            $tenant   = $GLOBALS['tenant'] ?? null;
+            $subdomain = is_object($tenant) ? ($tenant->subdomain ?? null) : null;
+
+            $details = [
+                'subdomain'      => $subdomain,
+                'webapp_id'      => $webappId > 0 ? $webappId : null,
+                'request_uri'    => mb_substr((string)($_SERVER['REQUEST_URI']    ?? ''), 0, 500),
+                'request_method' => (string)($_SERVER['REQUEST_METHOD'] ?? ''),
+                'user_agent'     => mb_substr((string)($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 500),
+                'host'           => (string)($_SERVER['HTTP_HOST']       ?? ''),
+                'user_role'      => $user->role ?? null,
+                'user_email'     => $user->email ?? null,
+            ];
+
+            Database::getInstance()->insert(
+                "INSERT INTO audit_log (admin_user_id, action, entity_type, entity_id, new_value, ip_address, created_at)
+                 VALUES (?, 'admin_access_denied_webapp_scope', 'webapp', ?, ?, ?, NOW())",
+                [
+                    $userId,
+                    $webappId > 0 ? $webappId : null,
+                    json_encode($details, JSON_UNESCAPED_UNICODE),
+                    mb_substr((string)($_SERVER['REMOTE_ADDR'] ?? ''), 0, 45),
+                ]
+            );
+        } catch (\Throwable $e) {
+            error_log('[RoleMiddleware::logAccessDenied] ' . $e->getMessage());
         }
     }
 
