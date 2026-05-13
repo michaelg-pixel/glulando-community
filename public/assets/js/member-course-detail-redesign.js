@@ -1,10 +1,12 @@
 /**
- * member-course-detail-redesign.js v1.1
+ * member-course-detail-redesign.js v1.2
  *
- * v1.1: Sales-View ueberarbeitet
- *   - Curriculum-Vorschau (Module + Lektion-Anzahl)
- *   - "Kostenlos starten" Button fuer Gratis-Kurse (POST /courses/{slug}/enroll)
- *   - schoeneres Card-Layout
+ * v1.2: Sales-View Fullscreen-Redesign
+ *   - Hide Sidebar+Topbar via Layout.hideShell() für fokussierte Verkaufsseite
+ *   - Zentriertes Hero-Layout, prominenter CTA
+ *   - Trust-Footer (Impressum/Datenschutz/AGB, ohne Widerruf)
+ *   - Shell-Guard via popstate für sauberes Verlassen
+ * v1.1: Sales-View ueberarbeitet (Curriculum, Free-Enroll)
  * v1.0: Player-Redesign
  *
  * Routes: /courses/:id  → Player (mit Zugriff)  ODER  Sales-Detail (ohne Zugriff)
@@ -26,6 +28,19 @@
 
     function esc(s) { return (typeof H!=='undefined'&&H.esc) ? H.esc(s||'') : String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
     function fmtDur(s){ s=parseInt(s,10)||0; if(!s)return ''; const m=Math.floor(s/60),sec=s%60; return m+':'+(sec<10?'0':'')+sec; }
+
+    // Shell-Guard: wenn User per popstate aus Sales-View raus navigiert,
+    // Sidebar+Topbar wieder einblenden.
+    function ensureShellGuard() {
+        if (window.__crShellGuard) return;
+        window.__crShellGuard = true;
+        window.addEventListener('popstate', () => {
+            const p = location.pathname || '';
+            if (!/^\/courses\/[^\/]+/.test(p) || /^\/courses\/?$/.test(p)) {
+                try { Layout.showShell(); } catch(e){}
+            }
+        });
+    }
 
     async function PageCourseRedesign(params, el) {
         try { Layout && Layout.setTitle && Layout.setTitle('Lernen'); } catch(e){}
@@ -224,10 +239,17 @@
     async function renderSales(slug, el) {
         let data = null;
         try { data = await API.get('/courses/' + slug); } catch(e){}
+
         if (!data || !data.course) {
+            try { Layout.showShell(); } catch(e){}
             el.innerHTML = '<div style="padding:48px;text-align:center;max-width:480px;margin:40px auto;color:'+C.text+'"><h2 style="margin:0 0 12px">Kurs nicht gefunden</h2><a href="/courses" data-link style="display:inline-block;padding:10px 18px;background:'+C.primary+';color:#fff;border-radius:8px;text-decoration:none;font-weight:600">← Übersicht</a></div>';
             return;
         }
+
+        // Fullscreen-Verkaufsseite: Sidebar+Topbar weg
+        try { Layout.hideShell(); } catch(e){}
+        ensureShellGuard();
+
         const c = data.course;
         const mods = data.modules || [];
         const lessonTotal = mods.reduce((s,m)=>s+(parseInt(m.lesson_count,10)||0),0);
@@ -239,49 +261,57 @@
 
         try { Layout.setTitle(c.title); } catch(e){}
 
-        const modList = mods.length ? mods.map((m,i)=>(
-            '<div style="display:flex;align-items:center;gap:12px;padding:12px 14px;border-bottom:1px solid '+C.border+'">'
-            + '<div style="width:30px;height:30px;border-radius:50%;background:'+C.primaryBg+';color:'+C.primary+';display:flex;align-items:center;justify-content:center;font-weight:700;font-size:13px;flex-shrink:0">'+(i+1)+'</div>'
-            + '<div style="flex:1;min-width:0"><div style="font-size:14px;font-weight:600;color:'+C.text+';line-height:1.3">'+esc(m.title)+'</div>'
-            + '<div style="font-size:12px;color:'+C.muted+';margin-top:2px">'+(parseInt(m.lesson_count,10)||0)+' Lektionen</div></div>'
-            + '<div style="color:'+C.muted+';font-size:14px;flex-shrink:0">🔒</div>'
-            + '</div>'
-        )).join('') : '<div style="padding:20px;text-align:center;color:'+C.muted+';font-size:13px">Noch keine Module verfügbar</div>';
+        const cover = c.thumbnail_url
+            ? '<img src="'+esc(c.thumbnail_url)+'" style="width:100%;aspect-ratio:16/9;object-fit:cover;display:block">'
+            : '<div style="aspect-ratio:16/9;background:linear-gradient(135deg,#6366f1,#8b5cf6);display:flex;align-items:center;justify-content:center;color:#fff;font-size:56px">🎓</div>';
+
+        const stats = '<div style="display:flex;gap:20px;justify-content:center;font-size:13px;color:'+C.muted+';margin:16px 0 20px;flex-wrap:wrap">'
+            + '<span>📚 <strong style="color:'+C.text+'">'+mods.length+'</strong> Module</span>'
+            + '<span>🎬 <strong style="color:'+C.text+'">'+lessonTotal+'</strong> Lektionen</span>'
+            + '</div>';
 
         let ctaBlock;
         if (isFree) {
-            ctaBlock = '<button id="cr-enroll" style="display:block;width:100%;padding:14px;background:'+C.primary+';color:#fff;border:0;border-radius:10px;font-weight:700;font-size:15px;cursor:pointer">🚀 Jetzt kostenlos starten</button>'
-                + '<p style="font-size:11px;color:'+C.muted+';margin:8px 0 0;text-align:center">Sofortiger Zugriff · Keine Zahlung</p>';
+            ctaBlock = '<button id="cr-enroll" style="display:block;width:100%;padding:16px;background:'+C.primary+';color:#fff;border:0;border-radius:12px;font-weight:700;font-size:16px;cursor:pointer;box-shadow:0 4px 16px rgba(16,185,129,.35);font-family:inherit">🚀 Jetzt kostenlos starten</button>'
+                + '<p style="font-size:12px;color:'+C.muted+';margin:10px 0 0;text-align:center">Sofortiger Zugriff · Keine Zahlung</p>';
         } else if (checkoutUrl) {
-            ctaBlock = '<a href="'+esc(checkoutUrl)+'" target="_blank" rel="noopener" style="display:block;padding:14px;background:'+C.primary+';color:#fff;border-radius:10px;text-decoration:none;font-weight:700;font-size:15px;text-align:center">🎓 Jetzt kaufen →</a>'
-                + '<p style="font-size:11px;color:'+C.muted+';margin:8px 0 0;text-align:center">Sicheres Bezahlen über Digistore24</p>';
+            ctaBlock = '<a href="'+esc(checkoutUrl)+'" target="_blank" rel="noopener" style="display:block;padding:16px;background:'+C.primary+';color:#fff;border-radius:12px;text-decoration:none;font-weight:700;font-size:16px;text-align:center;box-shadow:0 4px 16px rgba(16,185,129,.35)">🎓 Jetzt kaufen →</a>'
+                + '<p style="font-size:12px;color:'+C.muted+';margin:10px 0 0;text-align:center">Sicheres Bezahlen über Digistore24</p>';
         } else {
             ctaBlock = '<p style="color:'+C.muted+';margin:0;text-align:center;font-size:14px">Kurs derzeit nicht buchbar</p>';
         }
 
         el.innerHTML =
-            '<div style="background:'+C.bg+';min-height:100vh;padding:16px 14px 40px"><div style="max-width:780px;margin:0 auto">'
-            + '<a href="/courses" data-link style="display:inline-block;margin-bottom:14px;padding:7px 12px;font-size:13px;background:'+C.card+';color:'+C.text+';border:1px solid '+C.border+';border-radius:8px;text-decoration:none;font-weight:500">← Kurse</a>'
-            + '<div style="background:'+C.card+';border:1px solid '+C.border+';border-radius:14px;overflow:hidden;box-shadow:0 2px 12px rgba(0,0,0,.04)">'
-            + (c.thumbnail_url ? '<img src="'+esc(c.thumbnail_url)+'" style="width:100%;aspect-ratio:16/9;object-fit:cover;display:block">' : '<div style="aspect-ratio:16/9;background:linear-gradient(135deg,#6366f1,#8b5cf6);display:flex;align-items:center;justify-content:center;color:#fff;font-size:48px">🎓</div>')
-            + '<div style="padding:22px 20px 20px">'
-            + '<h1 style="margin:0 0 8px;font-size:22px;line-height:1.3;color:'+C.text+'">'+esc(c.title)+'</h1>'
-            + (c.sales_headline ? '<p style="margin:0 0 14px;color:'+C.muted+';font-size:15px;line-height:1.5">'+esc(c.sales_headline)+'</p>' : '')
-            + '<div style="display:flex;gap:14px;flex-wrap:wrap;font-size:13px;color:'+C.muted+';margin-bottom:16px;padding:10px 12px;background:'+C.bg+';border-radius:8px">'
-                + '<span>📚 <strong style="color:'+C.text+'">'+mods.length+'</strong> Module</span>'
-                + '<span>🎬 <strong style="color:'+C.text+'">'+lessonTotal+'</strong> Lektionen</span>'
-            + '</div>'
-            + (c.description ? '<div style="margin-bottom:18px;line-height:1.65;white-space:pre-wrap;color:'+C.text+';font-size:14px">'+esc(c.description)+'</div>' : '')
-            + '</div></div>'
-            + '<div style="margin-top:18px;background:'+C.card+';border:1px solid '+C.border+';border-radius:14px;overflow:hidden">'
-                + '<div style="padding:14px 16px;border-bottom:1px solid '+C.border+';font-weight:700;font-size:14px;color:'+C.text+'">Das erwartet dich im Kurs</div>'
-                + modList
-            + '</div>'
-            + '<div style="margin-top:18px;background:'+C.card+';border:1px solid '+C.border+';border-radius:14px;padding:18px;position:sticky;bottom:8px;box-shadow:0 -2px 12px rgba(0,0,0,.04)">'
-                + '<div style="font-size:24px;font-weight:800;color:'+C.text+';text-align:center;margin-bottom:12px">'+esc(priceTxt)+'</div>'
-                + ctaBlock
-            + '</div>'
+            '<div style="background:'+C.bg+';min-height:100vh;padding:20px 16px 32px">'
+            + '<div style="max-width:680px;margin:0 auto">'
+                + '<button id="cr-back" style="background:transparent;border:0;color:'+C.muted+';font-size:13px;cursor:pointer;padding:6px 10px;margin-bottom:12px;font-family:inherit;display:inline-flex;align-items:center;gap:4px">← Zurück</button>'
+                + '<div style="background:'+C.card+';border:1px solid '+C.border+';border-radius:16px;overflow:hidden;box-shadow:0 4px 24px rgba(0,0,0,.06)">'
+                    + cover
+                    + '<div style="padding:26px 22px 8px">'
+                        + '<h1 style="margin:0 0 8px;font-size:24px;line-height:1.25;color:'+C.text+';text-align:center;font-weight:800">'+esc(c.title)+'</h1>'
+                        + (c.sales_headline ? '<p style="margin:0;color:'+C.muted+';font-size:15px;line-height:1.55;text-align:center">'+esc(c.sales_headline)+'</p>' : '')
+                        + stats
+                        + (c.description ? '<div style="line-height:1.65;white-space:pre-wrap;color:'+C.text+';font-size:14px;padding-top:18px;border-top:1px solid '+C.border+';margin-bottom:18px">'+esc(c.description)+'</div>' : '')
+                    + '</div>'
+                    + '<div style="padding:22px;border-top:1px solid '+C.border+';background:linear-gradient(180deg,'+C.bg+' 0%,'+C.card+' 100%)">'
+                        + '<div style="font-size:30px;font-weight:800;color:'+C.text+';text-align:center;margin-bottom:14px">'+esc(priceTxt)+'</div>'
+                        + ctaBlock
+                    + '</div>'
+                + '</div>'
+                + '<div style="margin-top:22px;text-align:center;font-size:12px;color:'+C.muted+'">'
+                    + '<a href="/impressum" data-link style="color:'+C.muted+';text-decoration:none;margin:0 6px">Impressum</a>'
+                    + '·<a href="/datenschutz" data-link style="color:'+C.muted+';text-decoration:none;margin:0 6px">Datenschutz</a>'
+                    + '·<a href="/agb" data-link style="color:'+C.muted+';text-decoration:none;margin:0 6px">AGB</a>'
+                + '</div>'
             + '</div></div>';
+
+        const back = document.getElementById('cr-back');
+        if (back) back.onclick = () => {
+            try { Layout.showShell(); } catch(e){}
+            if (typeof Router !== 'undefined' && Router.go) { Router.go('/courses'); return; }
+            if (window.history.length > 1) { window.history.back(); return; }
+            window.location.href = '/courses';
+        };
 
         const enrollBtn = document.getElementById('cr-enroll');
         if (enrollBtn) enrollBtn.onclick = async () => {
@@ -291,6 +321,7 @@
                 const r = await API.post('/courses/' + slug + '/enroll');
                 if (r) {
                     try { Toast.success('✓ Kurs freigeschaltet'); } catch(e){}
+                    try { Layout.showShell(); } catch(e){}
                     setTimeout(() => window.location.reload(), 400);
                     return;
                 }
