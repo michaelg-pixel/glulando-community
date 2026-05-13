@@ -91,6 +91,7 @@ function fcard($slug,$icon,$title,$desc,$status='live',$badges=[],$launchInfo=''
       <?php
       fcard('ki-webinar-generator','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>','KI-Webinar-Generator','Skript → Slides → Voice-Over → Evergreen-Video. Inkl. Fake-Chat-Plan, Scarcity, Reminder-Mails.','soon');
       fcard('evergreen-webinare','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>','Evergreen-Webinare','3 rechtssichere Modi: Aufzeichnung · Just-in-Time · Live-ähnlich. Mit Chat-Plan, Replay-Page.','soon',['DSGVO','Replay']);
+      fcard('videokurse','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 10v6M2 10l10-5 10 5-10 5z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/></svg>','Videokurse anbieten','Eigene Kurse mit Modulen & Lektionen. Videos via YouTube/Vimeo/Loom-URL — kein eigenes Hosting. PDFs, Stripe-Checkout, Punkte-Einlösung.','soon',['Module','Stripe','Freemium']);
       ?>
     </div>
   </div>
@@ -170,6 +171,7 @@ function fcard($slug,$icon,$title,$desc,$status='live',$badges=[],$launchInfo=''
         ['','Launch #2 — Sales & Video','soon',[
           'VSL-Builder mit KI — in 5 Minuten fertiger VSL',
           'Webinare mit KI plus KI-Chatbot',
+          'Videokurse anbieten — eigene Kurse mit Modulen, Lektionen & Stripe-Checkout',
         ]],
         ['','Launch #3 — Builder Suite','plan',[
           'Landing-Page-Builder mit KI-Funktionen',
