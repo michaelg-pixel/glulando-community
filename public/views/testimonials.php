@@ -1,6 +1,6 @@
 <?php
 /**
- * Public Testimonials Page v1.0
+ * Public Testimonials Page v1.1
  * Standalone-View — wird via /testimonials von index.php geladen.
  * Mobile-first, nutzt Marketing-Layout (Header + Footer + Cookie-Banner).
  */
@@ -82,6 +82,20 @@ require __DIR__ . '/marketing/_layout-start.php';
 .tm-consent{display:flex;gap:12px;align-items:flex-start;padding:14px;background:var(--gold-bg);border:1px solid var(--gold);border-radius:12px;margin:20px 0;font-size:13.5px;line-height:1.55;color:var(--ink-2)}
 .tm-consent input{margin-top:2px;width:18px;height:18px;flex-shrink:0;accent-color:var(--gold-2);cursor:pointer}
 .tm-consent label{cursor:pointer}
+
+/* Countdown */
+.tm-countdown{background:linear-gradient(135deg,#fff8e1,#ffeaa0);border:2px solid var(--gold);border-radius:14px;padding:18px 16px;margin:20px 0;text-align:center}
+.tm-countdown .tm-cd-label{font-size:13px;font-weight:700;color:#8a6a1f;margin-bottom:12px;letter-spacing:.2px}
+.tm-countdown .tm-cd-timer{display:flex;justify-content:center;gap:8px;margin-bottom:10px}
+.tm-countdown .tm-cd-unit{background:#fff;border-radius:10px;padding:8px 10px;min-width:56px;box-shadow:0 2px 6px rgba(0,0,0,.08)}
+.tm-countdown .tm-cd-val{font-size:1.9rem;font-weight:800;color:var(--ink);line-height:1;display:block}
+.tm-countdown .tm-cd-lbl{font-size:10px;color:var(--mute);font-weight:600;text-transform:uppercase;letter-spacing:.5px;display:block;margin-top:3px}
+.tm-countdown .tm-cd-date{font-size:12.5px;color:#8a6a1f}
+.tm-countdown.expired{background:#fdecea;border-color:#e57373}
+.tm-countdown.expired .tm-cd-label{color:#c62828}
+.tm-deadline-warning{background:#fdecea;border:1px solid #e57373;border-radius:12px;padding:14px 16px;margin-top:14px;font-size:13.5px;line-height:1.65;color:#b71c1c;display:flex;gap:10px;align-items:flex-start}
+.tm-deadline-warning .tm-dw-icon{font-size:18px;flex-shrink:0;margin-top:1px}
+@media(max-width:480px){.tm-countdown .tm-cd-unit{min-width:46px;padding:7px 6px}.tm-countdown .tm-cd-val{font-size:1.55rem}}
 
 .tm-submit{width:100%;padding:16px;background:var(--gold);color:var(--ink);border:none;border-radius:12px;font-size:16px;font-weight:700;cursor:pointer;transition:all .2s}
 .tm-submit:hover:not(:disabled){background:var(--gold-2);transform:translateY(-1px)}
@@ -191,7 +205,25 @@ require __DIR__ . '/marketing/_layout-start.php';
           <label for="tmConsent"><strong>Ich bin damit einverstanden,</strong> dass mein Video, mein Vor- und Nachname sowie meine Stadt von Glulando (Michael Gluska) zeitlich unbefristet, weltweit und in allen Medien (Website, Social Media, Werbeanzeigen, Verkaufsseiten, Newsletter) zu Werbe- und Marketingzwecken verwendet werden dürfen. Diese Einwilligung kann ich jederzeit per E-Mail an <a href="mailto:info@glulando.de" style="color:#8a6a1f;font-weight:600">info@glulando.de</a> mit Wirkung für die Zukunft widerrufen.</label>
         </div>
 
+        <!-- Countdown -->
+        <div class="tm-countdown" id="tmCountdown">
+          <div class="tm-cd-label">⏰ Noch verbleibende Zeit zum Einreichen</div>
+          <div class="tm-cd-timer">
+            <div class="tm-cd-unit"><span class="tm-cd-val" id="cdDays">--</span><span class="tm-cd-lbl">Tage</span></div>
+            <div class="tm-cd-unit"><span class="tm-cd-val" id="cdHours">--</span><span class="tm-cd-lbl">Std</span></div>
+            <div class="tm-cd-unit"><span class="tm-cd-val" id="cdMins">--</span><span class="tm-cd-lbl">Min</span></div>
+            <div class="tm-cd-unit"><span class="tm-cd-val" id="cdSecs">--</span><span class="tm-cd-lbl">Sek</span></div>
+          </div>
+          <div class="tm-cd-date">Deadline: <strong>22. Mai 2026 um 11:00 Uhr</strong></div>
+        </div>
+
         <button type="submit" class="tm-submit" id="tmSubmit">Testimonial einreichen</button>
+
+        <div class="tm-deadline-warning">
+          <span class="tm-dw-icon">⚠️</span>
+          <span><strong>Wichtiger Hinweis:</strong> Wenn du bis zum <strong>22. Mai 2026 um 11:00 Uhr</strong> kein Video eingereicht hast, das geprüft und akzeptiert wurde, wird dein Software-Zugang automatisch wieder deaktiviert.</span>
+        </div>
+
         <div class="tm-error" id="tmError"></div>
       </form>
 
@@ -208,6 +240,41 @@ require __DIR__ . '/marketing/_layout-start.php';
 (function(){
   const $=(s)=>document.querySelector(s);
   let mode='upload',file=null;
+
+  // Countdown — Deadline 22.05.2026 11:00 Uhr CEST (= 09:00 UTC)
+  const DEADLINE = new Date('2026-05-22T09:00:00Z');
+  function lockForm(){
+    const btn=$('#tmSubmit');
+    btn.disabled=true;btn.textContent='Einreichung nicht mehr möglich';
+    const dz=$('#tmDropZone');
+    if(dz){dz.style.pointerEvents='none';dz.style.opacity='.4';dz.style.cursor='default';}
+    const fi=$('#tmFile');if(fi)fi.disabled=true;
+    const vu=$('#tmVideoUrl');if(vu)vu.disabled=true;
+    document.querySelectorAll('.tm-tab').forEach(t=>{t.style.pointerEvents='none';t.style.opacity='.5'});
+  }
+  function updateCountdown(){
+    const diff=DEADLINE-new Date();
+    const cd=$('#tmCountdown');
+    if(diff<=0){
+      cd.classList.add('expired');
+      cd.querySelector('.tm-cd-label').textContent='⏱ Einsendeschluss abgelaufen';
+      cd.querySelector('.tm-cd-date').textContent='Die Frist ist abgelaufen.';
+      ['cdDays','cdHours','cdMins','cdSecs'].forEach(id=>document.getElementById(id).textContent='00');
+      lockForm();
+      clearInterval(cdTimer);
+      return;
+    }
+    const d=Math.floor(diff/86400000),
+          h=Math.floor((diff%86400000)/3600000),
+          m=Math.floor((diff%3600000)/60000),
+          s=Math.floor((diff%60000)/1000);
+    document.getElementById('cdDays').textContent=String(d).padStart(2,'0');
+    document.getElementById('cdHours').textContent=String(h).padStart(2,'0');
+    document.getElementById('cdMins').textContent=String(m).padStart(2,'0');
+    document.getElementById('cdSecs').textContent=String(s).padStart(2,'0');
+  }
+  updateCountdown();
+  const cdTimer=setInterval(updateCountdown,1000);
 
   // Tabs
   document.querySelectorAll('.tm-tab').forEach(t=>t.addEventListener('click',()=>{
@@ -233,6 +300,7 @@ require __DIR__ . '/marketing/_layout-start.php';
   // Submit
   $('#tmForm').addEventListener('submit',(e)=>{
     e.preventDefault();
+    if(DEADLINE-new Date()<=0){return;}// serverseitige Absicherung greift ohnehin
     const err=$('#tmError');err.classList.remove('show');
     if(!$('#tmConsent').checked){err.textContent='Bitte die Einwilligung zur Werbenutzung bestätigen.';err.classList.add('show');return}
     if(mode==='upload'&&!file){err.textContent='Bitte ein Video auswählen oder zur Link-Option wechseln.';err.classList.add('show');return}
