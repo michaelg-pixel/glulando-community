@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — Member Course Controller v1.2
+ * glulando.de — Member Course Controller v1.3
+ * v1.3: BUGFIX Collation-Mismatch — CAST(v.id AS CHAR) erzeugt String
+ *       mit Connection-Default-Collation (utf8mb4_0900_ai_ci), aber
+ *       course_progress.video_id ist utf8mb4_general_ci.
+ *       Fix: COLLATE utf8mb4_general_ci im CAST.
  * v1.2: + fixed_unlock_date Support fuer drip_type='fixed_date'
  *       (Module unlock zu festem Datum statt enrollmentbezogen)
  * v1.1: BUGFIX video_id Schema + MemberActivityHooks::onVideoCompleted
@@ -124,12 +128,14 @@ class MemberCourseController
             [$course->id]
         );
 
+        // v1.3: COLLATE-Fix — video_id ist utf8mb4_general_ci, CAST liefert
+        //       sonst utf8mb4_0900_ai_ci -> Illegal mix of collations
         $lessons = $this->db->query(
             "SELECT v.id, v.module_id, v.title, v.description, v.video_url,
                     v.thumbnail_url, v.sort_order, v.is_free_preview, v.drip_days,
                     v.duration_seconds,
                     (SELECT 1 FROM course_progress
-                     WHERE video_id = CAST(v.id AS CHAR)
+                     WHERE video_id = CAST(v.id AS CHAR) COLLATE utf8mb4_general_ci
                        AND user_id = ? AND course_id = ? AND completed = 1 LIMIT 1) AS completed
              FROM course_videos v
              WHERE v.course_id = ? ORDER BY v.sort_order ASC, v.id ASC",
