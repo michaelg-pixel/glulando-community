@@ -1,28 +1,27 @@
 /**
- * glulando — Member Course Player v2.1
+ * glulando — Member Course Player v3.0
  *
  * Layout:
- *   Desktop: Video + Inhalt links, Kursinhalt-Sidebar rechts (Plattform-Sidebar ist links)
+ *   Desktop: Video + Inhalt links, Kursinhalt-Sidebar rechts (mit Thumbnails)
  *   Mobile:  Sidebar als Drawer von rechts, Video full width
  *
- * Farben: explizit gesetzt (Light-Theme), unabhängig von Plattform-CSS-Variablen
- * Route:  /courses/{slug}/learn
+ * Neu (v3.0):
+ *   - Sidebar-Header "Kapitel — Lektion X von Y"
+ *   - Autoplay-Toggle (persistiert in localStorage)
+ *   - Lesson-Buttons mit Thumbnail-Vorschau + Dauer-Badge
+ *
+ * Route: /courses/{slug}/learn
  */
 
 (function () {
 'use strict';
 
-// Farben fest definiert, damit es immer lesbar ist
 const C = {
-    bg:       '#f9fafb',
-    card:     '#ffffff',
-    text:     '#111827',
-    muted:    '#6b7280',
-    border:   '#e5e7eb',
-    primary:  '#10b981',
-    primaryBg:'rgba(16,185,129,.10)',
-    accent:   '#6366f1'
+    bg:'#f9fafb', card:'#ffffff', text:'#111827', muted:'#6b7280',
+    border:'#e5e7eb', primary:'#10b981', primaryBg:'rgba(16,185,129,.10)', accent:'#6366f1'
 };
+
+const AUTOPLAY_KEY = 'gl_course_autoplay';
 
 function bootRoute() {
     if (typeof Router === 'undefined' || !Router.add) return setTimeout(bootRoute, 100);
@@ -51,6 +50,7 @@ async function PageCoursePlayer(params, el) {
     const course = res.course;
     const modules = res.modules || [];
     let progressPct = res.progress_pct || 0;
+    let autoplay = localStorage.getItem(AUTOPLAY_KEY) === '1';
     try { Layout.setTitle(course.title); } catch (e) {}
 
     const flat = [];
@@ -66,6 +66,13 @@ async function PageCoursePlayer(params, el) {
     function escape(s) {
         if (typeof H !== 'undefined' && H.esc) return H.esc(s || '');
         return String(s || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    }
+
+    function fmtDuration(sec) {
+        sec = parseInt(sec, 10) || 0;
+        if (!sec) return '';
+        const m = Math.floor(sec / 60), s = sec % 60;
+        return m + ':' + (s < 10 ? '0' : '') + s;
     }
 
     function setActiveById(id) {
@@ -96,7 +103,8 @@ async function PageCoursePlayer(params, el) {
                 l.completed = !wasDone;
                 if (r && typeof r.progress_pct === 'number') progressPct = r.progress_pct;
                 Toast && Toast.success && Toast.success(wasDone ? 'Zurückgesetzt' : '✓ Abgeschlossen');
-                if (!wasDone) { const n = nextLesson(); if (n) active = n; }
+                if (!wasDone && autoplay) { const n = nextLesson(); if (n) active = n; }
+                else if (!wasDone) { const n = nextLesson(); if (n) active = n; }
                 render();
             }
         } catch (e) {}
@@ -106,33 +114,60 @@ async function PageCoursePlayer(params, el) {
     function renderVideo(url) {
         const wrap = 'position:relative;width:100%;aspect-ratio:16/9;background:#000;border-radius:12px;overflow:hidden;box-shadow:0 4px 16px rgba(0,0,0,.12)';
         if (!url) return '<div style="' + wrap + ';display:flex;align-items:center;justify-content:center;color:#9ca3af;font-size:14px">📺 Kein Video verfügbar</div>';
-        const iframe = src => '<div style="' + wrap + '"><iframe src="' + src + '" style="position:absolute;inset:0;width:100%;height:100%;border:0" allow="autoplay;encrypted-media;fullscreen;picture-in-picture" allowfullscreen></iframe></div>';
-        if (/iframe\.mediadelivery\.net/.test(url)) return iframe(url);
+        const ap = autoplay ? '1' : '0';
+        const iframe = src => '<div style="' + wrap + '"><iframe src="' + src + '" style="position:absolute;inset:0;width:100%;height:100%;border:0;display:block" allow="autoplay;encrypted-media;fullscreen;picture-in-picture" allowfullscreen></iframe></div>';
+        if (/iframe\.mediadelivery\.net/.test(url)) {
+            const sep = url.indexOf('?') >= 0 ? '&' : '?';
+            return iframe(url + sep + 'autoplay=' + ap);
+        }
         let m;
-        if ((m = url.match(/(?:youtube\.com\/(?:watch\?v=|embed\/)|youtu\.be\/)([\w-]+)/))) return iframe('https://www.youtube.com/embed/' + m[1]);
-        if ((m = url.match(/vimeo\.com\/(\d+)/))) return iframe('https://player.vimeo.com/video/' + m[1]);
-        if ((m = url.match(/loom\.com\/share\/([\w-]+)/))) return iframe('https://www.loom.com/embed/' + m[1]);
-        return '<div style="' + wrap + '"><video controls playsinline style="position:absolute;inset:0;width:100%;height:100%"><source src="' + escape(url) + '"></video></div>';
+        if ((m = url.match(/(?:youtube\.com\/(?:watch\?v=|embed\/)|youtu\.be\/)([\w-]+)/))) return iframe('https://www.youtube.com/embed/' + m[1] + '?autoplay=' + ap + '&rel=0&modestbranding=1');
+        if ((m = url.match(/vimeo\.com\/(\d+)/))) return iframe('https://player.vimeo.com/video/' + m[1] + '?autoplay=' + ap);
+        if ((m = url.match(/loom\.com\/share\/([\w-]+)/))) return iframe('https://www.loom.com/embed/' + m[1] + (autoplay ? '?autoplay=1' : ''));
+        return '<div style="' + wrap + '"><video controls playsinline ' + (autoplay ? 'autoplay' : '') + ' style="position:absolute;inset:0;width:100%;height:100%;display:block;object-fit:cover"><source src="' + escape(url) + '"></video></div>';
+    }
+
+    function lessonThumb(l, num) {
+        const dur = fmtDuration(l.duration_seconds);
+        const durBadge = dur ? '<span style="position:absolute;bottom:3px;right:3px;background:rgba(0,0,0,.75);color:#fff;font-size:10px;padding:1px 4px;border-radius:3px;font-weight:600">' + dur + '</span>' : '';
+        if (l.thumbnail_url) {
+            return '<div style="position:relative;flex-shrink:0;width:72px;height:44px;border-radius:6px;overflow:hidden;background:#000">'
+                + '<img src="' + escape(l.thumbnail_url) + '" loading="lazy" style="width:100%;height:100%;object-fit:cover;display:block">'
+                + durBadge + '</div>';
+        }
+        return '<div style="position:relative;flex-shrink:0;width:72px;height:44px;border-radius:6px;overflow:hidden;background:linear-gradient(135deg,#6366f1,#8b5cf6);display:flex;align-items:center;justify-content:center;color:#fff;font-weight:700;font-size:14px">'
+            + num + durBadge + '</div>';
     }
 
     function renderSidebar() {
         const mob = isMobile();
         const base = mob
-            ? 'position:fixed;top:0;right:0;bottom:0;width:88%;max-width:360px;background:' + C.card + ';color:' + C.text + ';z-index:10000;overflow-y:auto;box-shadow:-4px 0 24px rgba(0,0,0,.2);transform:translateX(' + (drawerOpen ? '0' : '100%') + ');transition:transform .25s'
+            ? 'position:fixed;top:0;right:0;bottom:0;width:88%;max-width:380px;background:' + C.card + ';color:' + C.text + ';z-index:10000;overflow-y:auto;box-shadow:-4px 0 24px rgba(0,0,0,.2);transform:translateX(' + (drawerOpen ? '0' : '100%') + ');transition:transform .25s'
             : 'position:sticky;top:12px;align-self:start;max-height:calc(100vh - 24px);overflow-y:auto;background:' + C.card + ';color:' + C.text + ';border:1px solid ' + C.border + ';border-radius:12px';
 
+        const curIdx = idx();
+        const totalCount = flat.length;
+        const curNum = curIdx >= 0 ? curIdx + 1 : 1;
+
+        let globalNum = 0;
         const lessonBtn = (l) => {
+            globalNum++;
             const isAct = active && l.id === active.lesson.id;
-            const icon = !l.unlocked ? '🔒' : (l.completed ? '✓' : '▶');
-            const fg = !l.unlocked ? '#9ca3af' : (l.completed ? C.primary : (isAct ? C.text : C.text));
             const bg = isAct ? C.primaryBg : 'transparent';
             const bord = isAct ? C.primary : 'transparent';
-            return '<button class="cp-lesson" data-id="' + l.id + '" style="display:flex;align-items:center;gap:10px;padding:9px 14px 9px 16px;width:100%;background:' + bg + ';border:0;border-left:3px solid ' + bord + ';color:' + fg + ';font-weight:' + (isAct ? '600' : '400') + ';text-align:left;cursor:' + (l.unlocked ? 'pointer' : 'not-allowed') + ';font-size:13px;line-height:1.35;font-family:inherit">'
-                + '<span style="flex-shrink:0;width:18px;text-align:center;font-size:13px">' + icon + '</span>'
-                + '<span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + escape(l.title) + '</span>'
+            const lock = !l.unlocked ? '<div style="position:absolute;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;color:#fff;font-size:14px">🔒</div>' : '';
+            const check = l.completed ? '<span style="color:' + C.primary + ';font-size:13px;flex-shrink:0">✓</span>' : '';
+            return '<button class="cp-lesson" data-id="' + l.id + '" ' + (l.unlocked ? '' : 'disabled') + ' style="display:flex;align-items:center;gap:10px;padding:8px 12px 8px 13px;width:100%;background:' + bg + ';border:0;border-left:3px solid ' + bord + ';color:' + (l.unlocked ? C.text : '#9ca3af') + ';text-align:left;cursor:' + (l.unlocked ? 'pointer' : 'not-allowed') + ';font-family:inherit">'
+                + '<span style="font-size:11px;color:' + C.muted + ';width:18px;text-align:center;flex-shrink:0;font-weight:600">' + globalNum + '</span>'
+                + '<div style="position:relative">' + lessonThumb(l, globalNum) + lock + '</div>'
+                + '<div style="flex:1;min-width:0">'
+                    + '<div style="font-size:13px;font-weight:' + (isAct ? '600' : '500') + ';line-height:1.3;overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical">' + escape(l.title) + '</div>'
+                + '</div>'
+                + check
                 + '</button>';
         };
 
+        let blockNum = 0;
         const modBlocks = modules.map(m => {
             const lessons = m.lessons || [];
             const allDone = lessons.length && lessons.every(l => l.completed);
@@ -140,17 +175,25 @@ async function PageCoursePlayer(params, el) {
             const hint = !m.unlocked && m.unlock_at
                 ? '<div style="font-size:11px;color:#9ca3af;padding:2px 16px 6px">Frei ab ' + new Date(m.unlock_at).toLocaleDateString('de-DE') + '</div>'
                 : '';
-            return '<div style="padding:10px 0;border-top:1px solid ' + C.border + '">'
-                + '<div style="padding:8px 16px;font-size:11px;font-weight:700;color:' + (m.unlocked ? C.text : '#9ca3af') + ';text-transform:uppercase;letter-spacing:.5px">' + escape(m.title) + ico + '</div>'
+            blockNum++;
+            return '<div style="padding:6px 0;border-top:1px solid ' + C.border + '">'
+                + '<div style="padding:10px 16px 6px;font-size:11px;font-weight:700;color:' + (m.unlocked ? C.text : '#9ca3af') + ';text-transform:uppercase;letter-spacing:.5px">Modul ' + blockNum + ' · ' + escape(m.title) + ico + '</div>'
                 + hint
                 + lessons.map(lessonBtn).join('')
                 + '</div>';
         }).join('');
 
         return '<aside id="cp-sidebar" style="' + base + '">'
-            + '<div style="padding:14px 16px;font-weight:700;font-size:14px;color:' + C.text + ';display:flex;align-items:center;justify-content:space-between">'
-                + '<span>📚 Kursinhalt</span>'
-                + (mob ? '<button id="cp-close" style="border:0;background:transparent;font-size:22px;cursor:pointer;color:' + C.muted + ';line-height:1;padding:0 4px">×</button>' : '')
+            + '<div style="padding:14px 16px 12px;border-bottom:1px solid ' + C.border + '">'
+                + '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px">'
+                    + '<div style="font-weight:700;font-size:14px;color:' + C.text + '">Kapitel</div>'
+                    + (mob ? '<button id="cp-close" style="border:0;background:transparent;font-size:22px;cursor:pointer;color:' + C.muted + ';line-height:1;padding:0 4px">×</button>' : '')
+                + '</div>'
+                + '<div style="font-size:12px;color:' + C.muted + ';margin-bottom:10px">Lektion ' + curNum + ' von ' + totalCount + '</div>'
+                + '<label style="display:flex;align-items:center;gap:8px;font-size:13px;color:' + C.text + ';cursor:pointer;user-select:none">'
+                    + '<input type="checkbox" id="cp-autoplay" ' + (autoplay ? 'checked' : '') + ' style="cursor:pointer;accent-color:' + C.primary + '">'
+                    + '<span>Autoplay</span>'
+                + '</label>'
             + '</div>'
             + modBlocks
             + '</aside>'
@@ -193,16 +236,16 @@ async function PageCoursePlayer(params, el) {
     function render() {
         const mob = isMobile();
         el.innerHTML =
-            '<div style="background:' + C.bg + ';min-height:100vh;color:' + C.text + '"><div style="max-width:1280px;margin:0 auto;padding:12px 14px 40px">'
+            '<div style="background:' + C.bg + ';min-height:100vh;color:' + C.text + '"><div style="max-width:1320px;margin:0 auto;padding:12px 14px 40px">'
                 + '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px">'
                     + '<a href="#/courses/' + slug + '" style="padding:7px 12px;font-size:13px;text-decoration:none;background:' + C.card + ';color:' + C.text + ';border:1px solid ' + C.border + ';border-radius:8px;font-weight:500">← Kurs</a>'
-                    + (mob ? '<button id="cp-menu" style="padding:7px 12px;font-size:13px;background:' + C.card + ';color:' + C.text + ';border:1px solid ' + C.border + ';border-radius:8px;cursor:pointer;font-weight:500">📚 Module</button>' : '')
+                    + (mob ? '<button id="cp-menu" style="padding:7px 12px;font-size:13px;background:' + C.card + ';color:' + C.text + ';border:1px solid ' + C.border + ';border-radius:8px;cursor:pointer;font-weight:500">📚 Kapitel</button>' : '')
                     + '<div style="flex:1;min-width:160px">'
                         + '<div style="display:flex;justify-content:space-between;font-size:11px;margin-bottom:4px;color:' + C.muted + '"><span>Fortschritt</span><span style="color:' + C.text + '"><strong>' + progressPct + '%</strong></span></div>'
                         + '<div style="height:7px;background:' + C.border + ';border-radius:4px;overflow:hidden"><div style="width:' + progressPct + '%;height:100%;background:' + C.primary + ';transition:width .3s"></div></div>'
                     + '</div>'
                 + '</div>'
-                + '<div style="display:grid;grid-template-columns:' + (mob ? '1fr' : 'minmax(0,1fr) 320px') + ';gap:20px;align-items:start">'
+                + '<div style="display:grid;grid-template-columns:' + (mob ? '1fr' : 'minmax(0,1fr) 360px') + ';gap:20px;align-items:start">'
                     + '<main style="min-width:0">' + renderMain() + '</main>'
                     + renderSidebar()
                 + '</div>'
@@ -215,6 +258,7 @@ async function PageCoursePlayer(params, el) {
         const cb = document.getElementById('cp-complete'); if (cb) cb.onclick = toggleComplete;
         const pb = document.getElementById('cp-prev'); if (pb) pb.onclick = () => { const p = prevLesson(); if (p) { active = p; render(); window.scrollTo({ top: 0, behavior: 'smooth' }); } };
         const nb = document.getElementById('cp-next'); if (nb) nb.onclick = () => { const n = nextLesson(); if (n) { active = n; render(); window.scrollTo({ top: 0, behavior: 'smooth' }); } };
+        const ap = document.getElementById('cp-autoplay'); if (ap) ap.onchange = e => { autoplay = !!e.target.checked; localStorage.setItem(AUTOPLAY_KEY, autoplay ? '1' : '0'); };
     }
 
     let rt;
