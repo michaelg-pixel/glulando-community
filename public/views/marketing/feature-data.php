@@ -129,6 +129,12 @@ return [
     'use_cases'=>[['Erst-Kurs','Dein erster Online-Kurs in unter 30 Minuten'],['Update bestehender Inhalte','Bestehende Texte → fertiger Videokurs'],['Mehrsprachig','Selber Kurs in DE/EN/ES — KI generiert alles']],
     'related'=>['video-hosting','voice-clone','evergreen-webinare']],
 
+  'videokurse' => ['title'=>'Videokurse anbieten','subtitle'=>'Eigene Kurse mit Modulen, Lektionen & Stripe-Checkout','status'=>'soon','category'=>'KI-Tools',
+    'description'=>'Lege deine eigenen Videokurse strukturiert an: Course → Module → Lektionen. Videos werden über externe Player (YouTube, Vimeo, Loom) per URL eingebunden — kein eigenes Hosting, kein CDN-Kostenrisiko, kein Bunny.net nötig. Modul 1 immer frei als Lead-Magnet, ab Modul 2 kostenpflichtig via Stripe oder Digistore24, alternativ einlösbar mit Punkten aus dem Gamification-System.',
+    'bullets'=>['Strukturierte Hierarchie: Course → Module → Lesson','Video-Player via YouTube / Vimeo / Loom URL — kein Upload','PDFs & Texte als zusätzliche Lektions-Materialien','Freemium-Gate: Modul 1 gratis, weitere Module Paid oder per Punkte','Stripe-Checkout (einmalig oder Abo) + Digistore24-Integration','Fortschritts-Tracking + automatische Punkte-Vergabe pro Lektion','KI-Coach beantwortet Fragen zu Lektionsinhalten direkt im Kurs'],
+    'use_cases'=>[['Erst-Kurs ohne Aufwand','Bestehende YouTube-Videos strukturiert als Kurs verkaufen'],['Lead-Magnet-Funnel','Modul 1 gratis als Eintritt in deine Community'],['Punkte-Ökonomie','Aktive Members können Module ohne Geld einlösen — höheres Engagement'],['Hybrid-Bundle','Kurs + Community-Zugang als DS24-Paket verkaufen']],
+    'related'=>['ki-kurs-autopilot','spaces','gamification']],
+
   'ki-funnel-wizard' => ['title'=>'KI-Funnel-Wizard','subtitle'=>'Chat-basiert. Komplette Funnels in 5 Minuten.','status'=>'q4_2026','category'=>'KI-Tools',
     'description'=>'Sag der KI was du verkaufen willst. Sie fragt nach Nische, Preis, Telefonie-Tool, Payment. Generiert kompletten Funnel inkl. Salespage, Opt-in, Email-Sequenz, Telefon-Script — alles im Canvas-Editor bearbeitbar.',
     'bullets'=>['Chat-Wizard fragt nach allem Wichtigen','19 Node-Typen automatisch verbunden','Texte für alle Seiten KI-generiert','Email-Sequenzen mit Trigger-Logik','Credit-Vorschau vor Generierung'],
