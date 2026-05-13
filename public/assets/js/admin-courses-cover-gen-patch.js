@@ -1,19 +1,27 @@
 /**
- * glulando — admin-courses-cover-gen-patch.js v1.1 (Mai 2026)
+ * glulando — admin-courses-cover-gen-patch.js v1.2 (Mai 2026)
  *
- * Fügt Cover-Generator-UI ins Kurs-Grunddaten-Modal ein:
- *   - 2 Buttons unter "Thumbnail-URL": 🎁 3D-Box (sofort) + 🎨 KI-Cover (~30 Sek)
- *   - Klick → Loading → Preview erscheint inline → Buttons "Übernehmen" + "Neu" + Download
+ * Cover-Generator-UI im Kurs-Grunddaten-Modal:
+ *   - 🎁 3D-Box (sofort, PHP-GD lokal) + 🎨 KI-Cover (~30s, Gemini/OpenAI/fal.ai)
  *
- * v1.1: FIX — `window.API` ist undefined. Direkt `API` und `Toast` nutzen.
+ * v1.2: FIX "Keine URL zurückgegeben"
+ *   - Eigener fetch() statt API.post() → bypass des 25s-Timeouts im
+ *     api-resilience-patch (KI-Cover braucht oft >30s, lief sonst in Abort+Retry).
+ *   - Unterschiedliche Timeouts: 15s für 3D-Box, 90s für KI-Cover.
+ *   - Kein automatisches Retry (verhindert doppelte teure AI-Calls).
+ *   - Server-Fehlermeldung wird durchgereicht statt generisches "Keine URL".
+ * v1.1: API/Toast direkt statt window.API
  *
- * Backend: POST /admin/courses/cover-generate
+ * Endpoint: POST /api/v1/admin/courses/cover-generate
  * Mobile-optimiert.
  */
 
 (function () {
     if (window.__GL_COURSE_COVER_PATCH) return;
     window.__GL_COURSE_COVER_PATCH = true;
+
+    const TIMEOUT_BOX = 15000;   // 3D-Box: schnell, nur lokal
+    const TIMEOUT_AI  = 90000;   // KI-Cover: bis zu 90s warten
 
     const obs = new MutationObserver((muts) => {
         for (const m of muts) {
@@ -48,7 +56,7 @@
                 </button>
             </div>
             <p class="text-xs text-muted" style="margin:6px 0 0">
-                3D-Box ist sofort fertig. KI-Cover braucht einen API-Key (Gemini/OpenAI/fal.ai) und ca. 30 Sek.
+                🎁 3D-Box: sofort fertig, kein API-Key nötig. 🎨 KI-Cover: braucht Gemini-, OpenAI- oder fal.ai-Key (~30 Sek).
             </p>
             <div id="cg-preview" style="display:none;margin-top:10px"></div>
         `;
@@ -56,6 +64,51 @@
 
         wrap.querySelector('#cg-box').onclick = () => runGenerate('box');
         wrap.querySelector('#cg-ai').onclick  = () => runGenerate('ai');
+    }
+
+    /**
+     * Eigener fetch — bypasst api-resilience-patch.
+     * Wirft Error mit echter Server-Message bei Fehler.
+     */
+    async function coverFetch(payload, timeoutMs) {
+        const base = (typeof API !== 'undefined' && API?.base) ? API.base : '/api/v1';
+        const url  = base + '/admin/courses/cover-generate';
+
+        const headers = { 'Content-Type': 'application/json', 'Accept': 'application/json' };
+        const tok = (typeof State !== 'undefined' && State?.token) ? State.token : null;
+        if (tok) headers['Authorization'] = 'Bearer ' + tok;
+
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+
+        try {
+            const res = await fetch(url, {
+                method: 'POST',
+                headers,
+                credentials: 'include',
+                body: JSON.stringify(payload),
+                signal: ctrl.signal
+            });
+            clearTimeout(timer);
+
+            let data = null;
+            try { data = await res.json(); } catch (_) { /* leere/kaputte Response */ }
+
+            if (!res.ok) {
+                const msg = data?.message || data?.error || `Server-Fehler ${res.status}`;
+                const err = new Error(msg);
+                err.status = res.status;
+                throw err;
+            }
+            // API wrapped Format: { success, data: {...} } ODER direkt { url, mode, ... }
+            return data?.data || data || {};
+        } catch (e) {
+            clearTimeout(timer);
+            if (e.name === 'AbortError') {
+                throw new Error('Zeitüberschreitung nach ' + Math.round(timeoutMs/1000) + 's — bitte erneut versuchen.');
+            }
+            throw e;
+        }
     }
 
     async function runGenerate(mode) {
@@ -78,21 +131,18 @@
         previewEl.style.display = 'block';
         previewEl.innerHTML = `
             <div style="padding:14px;background:var(--bg-secondary);border:1px solid var(--border);border-radius:8px;text-align:center;font-size:13px;color:var(--text-muted)">
-                ${mode === 'ai' ? '🎨 KI generiert Cover... (kann bis 30 Sek dauern)' : '🎁 3D-Box wird gerendert...'}
+                ${mode === 'ai' ? '🎨 KI generiert Cover... (kann bis 90 Sek dauern)' : '🎁 3D-Box wird gerendert...'}
                 <div class="skeleton" style="height:160px;margin-top:10px;border-radius:6px"></div>
             </div>
         `;
 
         try {
-            if (typeof API === 'undefined' || !API?.post) {
-                throw new Error('API-Helper nicht verfügbar — Seite neu laden');
-            }
-
             const payload = { mode, title, description: desc };
-            const res = await API.post('/admin/courses/cover-generate', payload);
-            const data = res?.data || res;
+            const timeout = mode === 'ai' ? TIMEOUT_AI : TIMEOUT_BOX;
+            const data = await coverFetch(payload, timeout);
+
             if (!data?.url) {
-                throw new Error(res?.message || 'Keine URL zurückgegeben');
+                throw new Error(data?.message || 'Server gab keine URL zurück');
             }
 
             const absUrl = data.url.startsWith('http') ? data.url
@@ -129,12 +179,18 @@
         } catch (err) {
             console.error('[cover-gen]', err);
             previewEl.innerHTML = `
-                <div style="padding:12px;background:#fef2f2;border:1px solid #fca5a5;border-radius:8px;color:#7f1d1d;font-size:12px">
-                    Fehler: ${(err?.message || 'Unbekannt')}
+                <div style="padding:12px;background:#fef2f2;border:1px solid #fca5a5;border-radius:8px;color:#7f1d1d;font-size:12px;line-height:1.5">
+                    <strong>Fehler:</strong> ${escapeHtml(err?.message || 'Unbekannt')}
                 </div>
             `;
         } finally {
             boxBtn.disabled = false; aiBtn.disabled = false;
         }
+    }
+
+    function escapeHtml(s) {
+        return String(s).replace(/[&<>"']/g, c => (
+            {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]
+        ));
     }
 })();
