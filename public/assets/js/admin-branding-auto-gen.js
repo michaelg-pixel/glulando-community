@@ -1,11 +1,13 @@
 /**
  * glulando — Admin Branding Auto-Gen Patch v1.3
- * v1.3: Logo + Favicon wieder anzeigen (Backend liefert es ueber fal/openai/gemini).
- *       Provider-Hinweis im Status. Image-Preview-Refresh.
- * v1.2: Logo entfernt (Backend lieferte temporaer keins).
+ * v1.3: Logo wieder im UI. Multi-Provider Chain (fal -> OpenAI/DALL-E3 -> Gemini).
+ *       Nach Generierung: Logo/Favicon-Inputs befuellt, Thumbnail aktualisiert.
+ *       Bei logo_error: Warn-Toast, aber Farben/Slogan trotzdem angewendet.
+ * v1.2: Logo entfernt (Backend liefert keins mehr) - rueckgaengig gemacht.
  * v1.1: Thumbnail-Refresh + logo_error-Toast.
  * v1.0: Initial.
  * Triggert POST /admin/branding/auto-generate (BrandingController v1.8).
+ * 20260514-v2390
  */
 (function(){
   if (window.__brAutoGenPatchLoaded) return;
@@ -25,8 +27,8 @@
           '<div style="font-weight:700;font-size:16px;">Logo, Farben &amp; Slogan in 30 Sekunden</div>' +
         '</div>' +
         '<p style="font-size:13px;opacity:.92;margin-bottom:14px;line-height:1.5;">' +
-          'KI erstellt Logo, Favicon, Farben &amp; Slogan passend zu deiner Nische. ' +
-          'Voraussetzung: ein API-Key (fal.ai, OpenAI oder Gemini) in den Einstellungen.' +
+          'KI erstellt Logo, passende Farben und Slogan zu deiner Nische. ' +
+          'Funktioniert mit fal.ai, OpenAI (DALL-E 3) oder Gemini.' +
         '</p>' +
         '<div class="br-auto-gen-row" style="display:flex;flex-direction:column;gap:8px;">' +
           '<input class="form-input br-niche-input" placeholder="Nische (z.B. Fitness, Yoga, Online-Marketing)" maxlength="100" style="background:rgba(255,255,255,.95);color:#111;font-size:14px;">' +
@@ -54,9 +56,9 @@
         return;
       }
       btn.disabled = true;
-      btn.innerHTML = '&#9203; KI generiert... (~15-30 Sek)';
+      btn.innerHTML = '&#9203; KI generiert... (~10-20 Sek)';
       status.style.display = 'block';
-      status.textContent = 'Logo wird gerendert, Farben gemischt, Slogan formuliert...';
+      status.textContent = 'Logo wird gemalt, Farben gemischt, Slogan formuliert...';
 
       try {
         const res = await API.post('/admin/branding/auto-generate', {
@@ -65,23 +67,18 @@
         });
         if (res && res.branding) {
           applyBranding(res.branding);
-
-          const provider = res.branding.logo_provider || 'unbekannt';
-          const logoErr  = res.branding.logo_error || '';
-
-          if (res.branding.logo_url && provider !== 'default') {
-            if (typeof Toast !== 'undefined') {
-              Toast.success('Logo + Farben + Slogan generiert (' + provider + ')');
+          const hasLogo = res.branding.logo_url && res.branding.logo_url.indexOf('default-logo') === -1;
+          if (typeof Toast !== 'undefined') {
+            if (hasLogo) {
+              Toast.success('Logo + Farben + Slogan generiert und gespeichert!');
+            } else if (res.branding.logo_error) {
+              Toast.warning('Farben/Slogan ok, Logo fehlgeschlagen: ' + res.branding.logo_error);
+            } else {
+              Toast.success('Farben + Slogan generiert!');
             }
-            status.textContent = 'Fertig! Provider: ' + provider + '. Du kannst Felder noch anpassen.';
-          } else {
-            // Logo fehlgeschlagen — Farben + Slogan wurden aber gesetzt
-            if (typeof Toast !== 'undefined') {
-              Toast.warning('Farben + Slogan gespeichert, Logo nicht. ' + (logoErr ? 'Grund: ' + logoErr.substring(0, 80) : ''));
-            }
-            status.textContent = 'Farben + Slogan ok. Logo bitte selbst hochladen. ' + (logoErr ? '(' + logoErr.substring(0, 80) + ')' : '');
           }
-          setTimeout(() => { status.style.display = 'none'; }, 8000);
+          status.textContent = 'Fertig! Du kannst Felder noch anpassen.';
+          setTimeout(() => { status.style.display = 'none'; }, 5000);
         } else {
           throw new Error('Leere Antwort');
         }
@@ -108,28 +105,27 @@
     if (b.secondary_color) { set('br-secondary', b.secondary_color); set('br-secondary-hex', b.secondary_color); }
     if (b.accent_color)    { set('br-accent', b.accent_color);    set('br-accent-hex', b.accent_color); }
     if (b.slogan)          set('br-welcome', b.slogan);
-
-    // v1.3: Logo + Favicon in Inputs setzen + Preview refreshen
-    if (b.logo_url) {
-      set('br-logo-url', b.logo_url);
-      refreshImagePreview('br-logo-url', b.logo_url);
-    }
-    if (b.favicon_url) {
-      set('br-favicon-url', b.favicon_url);
-      refreshImagePreview('br-favicon-url', b.favicon_url);
-    }
+    if (b.logo_url)        { set('br-logo', b.logo_url); refreshThumb(b.logo_url); }
+    if (b.favicon_url)     set('br-favicon', b.favicon_url);
   }
 
-  // Sucht naechstes <img> in der Naehe und aktualisiert src mit Cache-Buster.
-  function refreshImagePreview(inputId, url) {
-    const input = document.querySelector('#' + inputId);
-    if (!input) return;
-    const parent = input.closest('.br-grid > div') || input.parentElement;
-    if (!parent) return;
-    const img = parent.querySelector('img');
-    if (img) {
-      img.src = url + (url.includes('?') ? '&' : '?') + 't=' + Date.now();
-      img.style.display = 'block';
+  function refreshThumb(logoUrl) {
+    // Thumbnail neben dem Logo-Input aktualisieren (oder neu anlegen)
+    const logoInput = document.querySelector('#br-logo');
+    if (!logoInput) return;
+    const formGroup = logoInput.closest('.form-group');
+    if (!formGroup) return;
+    let thumb = formGroup.querySelector('.br-logo-thumb');
+    if (thumb) {
+      thumb.src = logoUrl + '?t=' + Date.now();
+    } else {
+      thumb = document.createElement('img');
+      thumb.className = 'br-logo-thumb';
+      thumb.src = logoUrl + '?t=' + Date.now();
+      thumb.style.maxHeight = '40px';
+      thumb.style.borderRadius = '6px';
+      thumb.style.marginTop = '6px';
+      formGroup.appendChild(thumb);
     }
   }
 
