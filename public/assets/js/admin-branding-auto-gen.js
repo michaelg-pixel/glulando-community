@@ -1,5 +1,6 @@
 /**
- * glulando — Admin Branding Auto-Gen Patch v1.3
+ * glulando — Admin Branding Auto-Gen Patch v1.4
+ * v1.4: Bugfix: Toast.warning -> Toast.error (Toast.warning existiert nicht).
  * v1.3: Logo wieder im UI. Multi-Provider Chain (fal -> OpenAI/DALL-E3 -> Gemini).
  *       Nach Generierung: Logo/Favicon-Inputs befuellt, Thumbnail aktualisiert.
  *       Bei logo_error: Warn-Toast, aber Farben/Slogan trotzdem angewendet.
@@ -7,7 +8,7 @@
  * v1.1: Thumbnail-Refresh + logo_error-Toast.
  * v1.0: Initial.
  * Triggert POST /admin/branding/auto-generate (BrandingController v1.8).
- * 20260514-v2390
+ * 20260514-v2391
  */
 (function(){
   if (window.__brAutoGenPatchLoaded) return;
@@ -72,7 +73,7 @@
             if (hasLogo) {
               Toast.success('Logo + Farben + Slogan generiert und gespeichert!');
             } else if (res.branding.logo_error) {
-              Toast.warning('Farben/Slogan ok, Logo fehlgeschlagen: ' + res.branding.logo_error);
+              Toast.error('Farben/Slogan ok, Logo fehlgeschlagen: ' + res.branding.logo_error);
             } else {
               Toast.success('Farben + Slogan generiert!');
             }
@@ -110,7 +111,6 @@
   }
 
   function refreshThumb(logoUrl) {
-    // Thumbnail neben dem Logo-Input aktualisieren (oder neu anlegen)
     const logoInput = document.querySelector('#br-logo');
     if (!logoInput) return;
     const formGroup = logoInput.closest('.form-group');
@@ -129,7 +129,6 @@
     }
   }
 
-  // MutationObserver: feuert wenn Branding-Page-DOM gerendert wurde.
   const observer = new MutationObserver(() => {
     const designTab = document.querySelector('.br-tab-content[data-tab="design"]');
     if (designTab && !designTab.querySelector('.br-auto-gen-card')) {
@@ -138,7 +137,6 @@
   });
   observer.observe(document.body, { childList: true, subtree: true });
 
-  // Mobile-CSS: Buttons stretchen, Inputs full-width
   const style = document.createElement('style');
   style.textContent =
     '@media(max-width:600px){' +
