@@ -1,6 +1,9 @@
 <?php
 /**
- * glulando.de — BrandingAutoGenService v1.3
+ * glulando.de — BrandingAutoGenService v1.4
+ * v1.4 14.05.2026: OpenAI Multi-Modell-Fallback: dall-e-3 -> dall-e-2.
+ *      Falls Account keinen DALL-E-3-Zugriff hat (Org-Verification),
+ *      wird automatisch auf dall-e-2 (1024x1024) zurueckgegriffen.
  * v1.3 05.05.2026: + Favicon wird beim KI-Generieren automatisch mit auf logo_url gesetzt,
  *      sofern bisher leer. Wenn der Admin bereits ein eigenes Favicon hochgeladen hat,
  *      wird es NICHT ueberschrieben (favicon_url bleibt erhalten).
@@ -156,30 +159,57 @@ class BrandingAutoGenService
         }
     }
 
+    /**
+     * v1.4: Probiert dall-e-3 zuerst, faellt bei "model does not exist" auf dall-e-2 zurueck.
+     * dall-e-2 funktioniert bei Accounts ohne Org-Verification.
+     */
     private function tryOpenAiLogo(string $prompt): array
     {
-        try {
-            $key = IntegrationKeyHelper::getKeySafe('openai', $this->webappId);
-            if (empty($key)) return ['url' => null, 'error' => 'kein Key'];
-            $body = $this->curlPost('https://api.openai.com/v1/images/generations', [
-                'model'           => 'dall-e-3',
-                'prompt'          => $prompt,
-                'n'               => 1,
-                'size'            => '1024x1024',
-                'response_format' => 'url',
-                'quality'         => 'standard',
-            ], [
-                'Authorization: Bearer ' . $key,
-                'Content-Type: application/json',
-            ], 90);
-            $data = json_decode($body, true) ?: [];
-            $remote = $data['data'][0]['url'] ?? '';
-            if (empty($remote)) return ['url' => null, 'error' => $data['error']['message'] ?? 'kein Bild'];
-            $local = $this->downloadImage($remote);
-            return $local ? ['url' => $local, 'error' => null] : ['url' => null, 'error' => 'Download'];
-        } catch (\Throwable $e) {
-            return ['url' => null, 'error' => $e->getMessage()];
+        $key = IntegrationKeyHelper::getKeySafe('openai', $this->webappId);
+        if (empty($key)) return ['url' => null, 'error' => 'kein Key'];
+
+        $lastError = '';
+        foreach (['dall-e-3', 'dall-e-2'] as $model) {
+            try {
+                $payload = [
+                    'model'           => $model,
+                    'prompt'          => $prompt,
+                    'n'               => 1,
+                    'size'            => '1024x1024',
+                    'response_format' => 'url',
+                ];
+                if ($model === 'dall-e-3') $payload['quality'] = 'standard';
+
+                $body = $this->curlPost('https://api.openai.com/v1/images/generations', $payload, [
+                    'Authorization: Bearer ' . $key,
+                    'Content-Type: application/json',
+                ], 90);
+                $data = json_decode($body, true) ?: [];
+                $remote = $data['data'][0]['url'] ?? '';
+
+                if (empty($remote)) {
+                    $errMsg = $data['error']['message'] ?? 'kein Bild';
+                    $lastError = "{$model}: {$errMsg}";
+                    // Wenn Modell nicht existiert oder kein Zugriff: naechstes Modell probieren
+                    if (stripos($errMsg, 'does not exist') !== false
+                        || stripos($errMsg, 'do not have access') !== false
+                        || stripos($errMsg, 'model_not_found') !== false) {
+                        continue;
+                    }
+                    // Andere Fehler (Key, Quota): nicht weiter probieren
+                    return ['url' => null, 'error' => $lastError];
+                }
+
+                $local = $this->downloadImage($remote);
+                return $local
+                    ? ['url' => $local, 'error' => null]
+                    : ['url' => null, 'error' => "{$model}: Download fehlgeschlagen"];
+            } catch (\Throwable $e) {
+                $lastError = "{$model}: " . $e->getMessage();
+                continue;
+            }
         }
+        return ['url' => null, 'error' => $lastError ?: 'kein OpenAI-Modell verfuegbar'];
     }
 
     private function tryGeminiLogo(string $prompt): array
@@ -267,7 +297,6 @@ class BrandingAutoGenService
      */
     private function saveToWebapp(string $primary, string $secondary, string $accent, string $slogan, string $logoUrl): ?string
     {
-        // Pruefen, ob bereits ein Favicon hinterlegt ist
         $row = $this->db->query("SELECT favicon_url FROM webapps WHERE id = ?", [$this->webappId]);
         $existingFavicon = !empty($row) ? trim((string)($row[0]->favicon_url ?? '')) : '';
         $newFavicon = ($existingFavicon !== '') ? $existingFavicon : $logoUrl;
