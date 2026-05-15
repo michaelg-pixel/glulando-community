@@ -1,34 +1,24 @@
 /**
- * member-course-player-shell-patch.js v1.1
+ * member-course-player-shell-patch.js v1.2
  *
- * v1.1: Fix "Gruener Button erst nach Refresh sichtbar" bei In-App-Navigation
- *       (z.B. aus Space "Kurse" in der Community).
- *       Ursache: hide() lief erst 80ms NACH Router.navigate -> waehrend
- *       PageCoursePlayer schon "Lade Kurs..." anzeigte und kurz darauf
- *       rendert, springt Sidebar/Topbar erst danach weg -> Layout-Sprung
- *       laesst den unteren Button-Bereich aus dem Viewport rutschen.
- *       Bei F5 lief hide() in bootInit() synchron VOR dem Player-Render
- *       -> kein Sprung. Fix: wenn navigate-Ziel /learn ist, hide() jetzt
- *       SYNCHRON vor dem Original-navigate, plus harter scrollTo(0,0)
- *       nach navigate.
+ * v1.2: FIX "Gruener Button + Weiter-Button erst nach Refresh sichtbar"
+ *       (Navigation aus Community-Dashboard -> Space "Kurse" -> Kurs).
+ *       Echte Ursache war NICHT Scroll, sondern dass vorherige Views
+ *       (z.B. wa-feed / Spaces) inline-Styles auf #page-content, .main-content,
+ *       body und/oder html hinterlassen (max-height, overflow:hidden,
+ *       height:100vh). Der Router ersetzt nur innerHTML, nicht die Styles.
+ *       Folge: Buttons sind im DOM, aber durch den abgeschnittenen Container
+ *       NICHT sichtbar und auch nicht durch window.scrollTo erreichbar.
+ *       F5 raeumt alles auf -> deshalb funktionierte Refresh.
+ *       Fix:
+ *         a) hide() raeumt jetzt aktiv die kritischen inline-Styles ab.
+ *         b) Staerkere CSS-Overrides: overflow:visible/auto + height:auto
+ *            + max-height:none auf body, html, #page-content, .main-content.
  *
- * v1.0: Layout-Shell-Hide + Race-Condition-Retry (siehe unten).
+ * v1.1: Layout-Shell SYNCHRON vor Router.navigate + Scroll-Reset.
+ * v1.0: Layout-Shell-Hide + Race-Condition-Retry.
  *
- * Zwei Fixes fuer die Lern-Seite /courses/{slug}/learn:
- *
- * 1) Layout: Player nutzt die volle Breite. Globale Sidebar +
- *    Topbar werden ausgeblendet (Layout.hideShell), die Lektionen-
- *    Liste sitzt damit konsistent rechts vom Videoplayer.
- *    Beim Verlassen der /learn-Route -> Layout.showShell + Cleanup.
- *
- * 2) Race-Condition: Wenn der Router beim Cold-Start aufloest,
- *    bevor member-course-player.js die Route registriert hat,
- *    zeigt die App kurz die rote "Seite nicht gefunden"-Page.
- *    Pattern analog zu boot-final-resolve.js v2.4 (admin/home):
- *    one-shot Router.resolve() retry nach Navigation auf /learn,
- *    wenn 404-Marker im DOM steht.
- *
- * Wird NACH member-course-player.js geladen, vor boot-final-resolve.js.
+ * Route: /courses/:slug/learn
  */
 (function () {
     'use strict';
@@ -42,8 +32,24 @@
         return LEARN_RE.test(path || location.pathname);
     }
 
+    /* v1.2: kritische inline-Styles aus vorheriger View entfernen */
+    function clearStaleStyles() {
+        var nodes = [
+            document.getElementById('page-content'),
+            document.querySelector('.main-content'),
+            document.body,
+            document.documentElement
+        ];
+        var props = ['height','minHeight','maxHeight','overflow','overflowY','overflowX'];
+        nodes.forEach(function (n) {
+            if (!n || !n.style) return;
+            props.forEach(function (p) { try { n.style[p] = ''; } catch (e) {} });
+        });
+    }
+
     function hide() {
         document.body.classList.add(BODY_CLASS);
+        clearStaleStyles();
         try {
             if (typeof Layout !== 'undefined' && Layout.hideShell) Layout.hideShell();
         } catch (e) {}
@@ -56,7 +62,6 @@
         } catch (e) {}
     }
 
-    /* v1.1: harter Scroll-Reset (instant), gegen Browser/Router-Restoration */
     function hardScrollTop() {
         try { window.scrollTo({ top: 0, left: 0, behavior: 'auto' }); } catch (e) {
             try { window.scrollTo(0, 0); } catch (e2) {}
@@ -83,9 +88,7 @@
         if (typeof Router === 'undefined' || !Router.resolve) return;
         if (typeof State !== 'undefined' && !State.token) return;
         _retryGuard = true;
-        try {
-            Router.resolve();
-        } catch (e) {}
+        try { Router.resolve(); } catch (e) {}
         setTimeout(function () { _retryGuard = false; }, 1500);
     }
 
@@ -96,7 +99,6 @@
         _wasLearn = now;
     }
 
-    /* Router.navigate hooken (analog boot-final-resolve v2.4) */
     function hookRouter() {
         if (typeof Router === 'undefined' || typeof Router.navigate !== 'function') {
             return setTimeout(hookRouter, 100);
@@ -106,11 +108,11 @@
 
         var origNav = Router.navigate.bind(Router);
         Router.navigate = function (path, replace) {
-            /* v1.1: Wenn Ziel /learn -> hide() SYNCHRON VOR navigate,
-               damit das Layout schon stimmt wenn PageCoursePlayer rendert.
-               Verhindert Layout-Sprung nach Render. */
             var willBeLearn = typeof path === 'string' && LEARN_RE.test(path);
-            if (willBeLearn && !_wasLearn) {
+            if (willBeLearn) {
+                /* v1.2: IMMER neu aufraeumen vor Navigation nach /learn,
+                   nicht nur beim ersten Mal. Auch innerhalb von /learn kann
+                   ein anderer Patch zwischendurch inline-Styles setzen. */
                 try { hide(); _wasLearn = true; } catch (e) {}
                 hardScrollTop();
             }
@@ -120,12 +122,11 @@
                 Promise.resolve(result).then(function () {
                     setTimeout(function () {
                         applyForCurrentPath();
-                        if (isLearn()) hardScrollTop();
+                        if (isLearn()) { clearStaleStyles(); hardScrollTop(); }
                         maybeRetry();
                     }, 80);
-                    /* Zweiter Check nach Async-Render (Player laedt via API) */
                     setTimeout(function () {
-                        if (isLearn()) hardScrollTop();
+                        if (isLearn()) { clearStaleStyles(); hardScrollTop(); }
                         maybeRetry();
                     }, 600);
                 });
@@ -134,19 +135,16 @@
         };
     }
 
-    /* popstate fuer Browser-Back/Forward */
     window.addEventListener('popstate', function () {
         setTimeout(function () {
             applyForCurrentPath();
-            if (isLearn()) hardScrollTop();
+            if (isLearn()) { clearStaleStyles(); hardScrollTop(); }
             maybeRetry();
         }, 50);
     });
 
-    /* Initial-Check beim Boot (deckt direkten Reload auf /learn ab) */
     function bootInit() {
         applyForCurrentPath();
-        /* Falls Player noch nicht registriert war und 404 sichtbar ist */
         setTimeout(maybeRetry, 200);
         setTimeout(maybeRetry, 800);
     }
@@ -161,13 +159,14 @@
         hookRouter();
     }
 
-    /* gl-ready Event (von boot-final-resolve.js dispatched) */
     document.addEventListener('gl-ready', function () {
         applyForCurrentPath();
         setTimeout(maybeRetry, 100);
     });
 
-    /* CSS fuer Body-Class: page-content randlos + KI-Werbehinweis-Footer aus */
+    /* CSS: Shell verstecken + Container OEFFNEN (overflow visible, height auto,
+       max-height none) -- damit Buttons unter dem Video nicht abgeschnitten
+       werden, falls eine vorherige View etwas darauf gesetzt hat. */
     (function injectCss() {
         if (document.getElementById('gl-course-learn-css')) return;
         var s = document.createElement('style');
@@ -179,8 +178,21 @@
             'body.' + BODY_CLASS + ' .ai-werbehinweis-pill,' +
             'body.' + BODY_CLASS + ' [data-legal-pill],' +
             'body.' + BODY_CLASS + ' .legal-footer{display:none !important}' +
-            'body.' + BODY_CLASS + ' .main-content{margin-left:0 !important;padding:0 !important}' +
-            'body.' + BODY_CLASS + ' #page-content{padding:0 !important;max-width:none !important}' +
+            'html:has(body.' + BODY_CLASS + '),' +
+            'body.' + BODY_CLASS + '{' +
+              'height:auto !important;min-height:100% !important;max-height:none !important;' +
+              'overflow:visible !important;overflow-y:auto !important;' +
+            '}' +
+            'body.' + BODY_CLASS + ' .main-content{' +
+              'margin-left:0 !important;padding:0 !important;' +
+              'height:auto !important;min-height:auto !important;max-height:none !important;' +
+              'overflow:visible !important;overflow-y:visible !important;' +
+            '}' +
+            'body.' + BODY_CLASS + ' #page-content{' +
+              'padding:0 !important;max-width:none !important;' +
+              'height:auto !important;min-height:auto !important;max-height:none !important;' +
+              'overflow:visible !important;overflow-y:visible !important;' +
+            '}' +
             '@media(max-width:768px){body.' + BODY_CLASS + ' #page-content{padding:0 !important}}';
         document.head.appendChild(s);
     })();
