@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de - KiExpertSeedingService v1.4 (LITE)
+ * glulando.de - KiExpertSeedingService v1.5 (LITE)
+ * v1.5 15.05.2026: BUGFIX min-niche-length 5 -> 3. "Yoga" (4 Zeichen),
+ *       "SEO" (3), "Keto" (4) wurden vorher mit niche_too_short geblockt
+ *       und das Seeding lief nicht. Folge: Tenant hatte nur den KI-Coach
+ *       von ContentCalendarSeedingService, nicht die 10 Experten.
  * v1.4 05.05.2026: BUGFIX Doppel-Seeding. Bei Onboarding-Doppel-Submit oder
  *       gleichzeitigem register_shutdown_function-Trigger wurden teilweise
  *       17 Experten erstellt (8 + 9). Fix: Atomarer Lock via
@@ -23,6 +27,7 @@ use Glulando\Core\Database;
 class KiExpertSeedingService
 {
     private const MAX_EXPERTS = 10;
+    private const MIN_NICHE_LEN = 3;
     private const PLATFORM_WEBAPP_ID = 1;
     private const DICEBEAR_STYLES = ['adventurer-neutral','avataaars-neutral','notionists-neutral','personas','lorelei-neutral','big-smile','micah'];
     private const VALID_TIMES = ['morning','afternoon','evening','mixed'];
@@ -45,7 +50,8 @@ class KiExpertSeedingService
         $niche = trim(mb_substr($niche, 0, 400));
         $communityName = trim(mb_substr($communityName, 0, 200)) ?: 'Community';
 
-        if (mb_strlen($niche) < 5) {
+        // v1.5: min-length 3 (vorher 5 hat Yoga/SEO/Keto geblockt)
+        if (mb_strlen($niche) < self::MIN_NICHE_LEN) {
             error_log("[ExpertSeeding] skip wid={$newWebappId} reason=niche_too_short");
             return ['created' => 0, 'requested' => 0, 'errors' => ['niche_too_short']];
         }
