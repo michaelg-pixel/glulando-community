@@ -1,5 +1,9 @@
 /**
- * glulando — Admin Home Community Create Modal v1.4
+ * glulando — Admin Home Community Create Modal v1.5
+ * v1.5 15.05.2026: + Niche-Feld in Step 1 (freie Eingabe + 8 Preset-Chips).
+ *      Backend triggert mit niche das KI-Experten-Seeding (10 Experten) und
+ *      ContentCalendarSeedingService (30 Tage Posts + KI-Coach). Ohne Niche
+ *      laeuft beim Anlegen einer 2./3. Community kein automatisches Seeding.
  * v1.4: + Payment-Felder bei Kostenpflichtig (Preis, Stripe/Digistore ID)
  * v1.3: + Visibility selection (public/paid/secret) in Step 1
  * 3-Step Flow: Grundinfo → Branding → Fertig
@@ -21,6 +25,17 @@ var VIS_OPTS = [
     {key:'paid',   ico:'\uD83D\uDCB0', title:'Kostenpflichtig',  desc:'Sichtbar, aber Beitritt kostet Geld.'},
     {key:'secret', ico:'\uD83D\uDD12', title:'Geheim',           desc:'Unsichtbar f\u00fcr andere. Nur per Einladung.'}
 ];
+/* v1.5: Niche-Presets (analog AutoPost-Modal) */
+var NICHE_PRESETS = [
+    {emo:'\uD83D\uDCAA', label:'Fitness & Abnehmen'},
+    {emo:'\uD83C\uDFAF', label:'Online-Marketing'},
+    {emo:'\uD83D\uDCC8', label:'Trading & B\u00F6rse'},
+    {emo:'\uD83D\uDED2', label:'E-Commerce'},
+    {emo:'\uD83E\uDDE0', label:'Coaching & Mindset'},
+    {emo:'\uD83E\uDD51', label:'Ern\u00E4hrung'},
+    {emo:'\uD83C\uDFE0', label:'Immobilien'},
+    {emo:'\uD83D\uDCF1', label:'Social Media'}
+];
 
 function toSlug(str) {
     return str.toLowerCase().replace(/[\s_]+/g,'-').replace(/[^a-z0-9-]/g,'').replace(/-+/g,'-').replace(/^-|-$/g,'').substring(0,40);
@@ -29,7 +44,7 @@ function isValidSub(s) { return /^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/.test(s) || /
 
 window.__ahcOpenCreate = function(onDone) {
     if (document.getElementById('ahc-create-modal')) return;
-    var st = {step:1, emoji:'', name:'', sub:'', vis:'public', scheme:null,
+    var st = {step:1, emoji:'', name:'', niche:'', sub:'', vis:'public', scheme:null,
         pri:'#0d9488', sec:'#64748b', acc:'#f59e0b', logoUrl:null,
         price:'', stripePriceId:'', digistoreProductId:'', paymentType:'one_time'};
 
@@ -39,6 +54,12 @@ window.__ahcOpenCreate = function(onDone) {
     document.body.appendChild(ov);
     render();
 
+    function saveStep1Fields(){
+        st.name = document.getElementById('ahcc-name')?.value?.trim() || st.name;
+        st.niche = document.getElementById('ahcc-niche')?.value?.trim() || st.niche;
+        st.sub = (document.getElementById('ahcc-sub')?.value?.trim() || st.sub).toLowerCase();
+        if (st.vis === 'paid') savePaidFields();
+    }
     function savePaidFields(){
         st.price = document.getElementById('ahcc-price')?.value || st.price;
         st.stripePriceId = document.getElementById('ahcc-stripe-id')?.value?.trim() || st.stripePriceId;
@@ -73,8 +94,20 @@ window.__ahcOpenCreate = function(onDone) {
 
     function step1() {
         var h = '<div class="form-group"><label class="form-label">Community-Name</label>' +
-            '<input class="form-input" id="ahcc-name" value="' + H.esc(st.name) + '" placeholder="z.B. Yoga &amp; Breathwork" maxlength="100" autocomplete="off"></div>' +
-            '<div class="form-group"><label class="form-label">Emoji / Icon</label>' +
+            '<input class="form-input" id="ahcc-name" value="' + H.esc(st.name) + '" placeholder="z.B. Yoga &amp; Breathwork" maxlength="100" autocomplete="off"></div>';
+
+        /* v1.5: Niche-Feld */
+        h += '<div class="form-group"><label class="form-label">Nische <span style="color:#ef4444">*</span></label>' +
+            '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px">' +
+            NICHE_PRESETS.map(function(p){
+                var sel = st.niche === p.label;
+                return '<button type="button" class="ahcc-niche-preset" data-n="' + H.esc(p.label) + '" style="font-size:12px;padding:6px 10px;border-radius:999px;cursor:pointer;border:1px solid ' + (sel?'#22c55e':'var(--border,#e2e8f0)') + ';background:' + (sel?'rgba(34,197,94,0.1)':'transparent') + ';color:var(--text,#1e293b);font-weight:' + (sel?'600':'400') + '">' +
+                    p.emo + ' ' + H.esc(p.label) + '</button>';
+            }).join('') + '</div>' +
+            '<input class="form-input" id="ahcc-niche" value="' + H.esc(st.niche) + '" placeholder="oder eigene Nische eingeben (z.B. Yoga, Hundetraining)" maxlength="200" autocomplete="off">' +
+            '<div style="font-size:11px;color:var(--text-muted,#94a3b8);margin-top:4px">Bestimmt, welche KI-Experten und Auto-Posts erstellt werden. Mind. 3 Zeichen.</div></div>';
+
+        h += '<div class="form-group"><label class="form-label">Emoji / Icon</label>' +
             '<div style="display:flex;gap:6px;flex-wrap:wrap">' + EMOJIS.map(function(e){
                 var sel = st.emoji === e;
                 return '<button class="btn btn-secondary btn-sm ahcc-em" data-e="' + e + '" style="font-size:18px;padding:6px 10px;' +
@@ -98,7 +131,6 @@ window.__ahcOpenCreate = function(onDone) {
                     '</div>';
             }).join('') + '</div></div>';
 
-        /* v1.4: Payment-Felder wenn paid */
         if (st.vis === 'paid') {
             h += '<div style="padding:14px;border-radius:12px;border:1px solid #f59e0b44;background:#f59e0b0a;margin-bottom:8px">' +
                 '<div style="font-weight:700;font-size:13px;margin-bottom:10px">\uD83D\uDCB3 Zahlungs-Einstellungen</div>' +
@@ -174,7 +206,13 @@ window.__ahcOpenCreate = function(onDone) {
             '<div style="font-size:14px;color:var(--text-muted);margin-bottom:6px"><strong>' + H.esc(st.sub) + '.glulando.de</strong> ist live.</div>' +
             '<div style="display:inline-flex;align-items:center;gap:6px;padding:4px 12px;border-radius:20px;font-size:12px;font-weight:600;background:rgba(34,197,94,0.1);color:#16a34a;margin-bottom:12px">' + visLabel + '</div>';
 
-        /* v1.4: Payment-Info anzeigen */
+        /* v1.5: Niche-Info im Erfolgs-Screen */
+        if (st.niche) {
+            h += '<div style="text-align:left;padding:10px 14px;border-radius:10px;background:rgba(139,92,246,0.08);border:1px solid rgba(139,92,246,0.2);margin-bottom:12px;font-size:12px;line-height:1.5">' +
+                '<div style="font-weight:700;margin-bottom:4px">\u2728 Nische: ' + H.esc(st.niche) + '</div>' +
+                '<div style="color:var(--text-muted)">10 KI-Experten und 30 Tage Auto-Posts werden im Hintergrund erstellt (~1\u20132 Minuten).</div></div>';
+        }
+
         if (st.vis === 'paid') {
             var parts = [];
             if (st.price) parts.push(parseFloat(st.price).toFixed(2) + ' \u20AC ' + (st.paymentType==='recurring'?'/ Monat':'einmalig'));
@@ -214,29 +252,32 @@ window.__ahcOpenCreate = function(onDone) {
                 var v = subInp.value.replace(/[^a-z0-9-]/g,'').replace(/-+/g,'-');
                 if (v !== subInp.value) subInp.value = v;
             });
+            /* v1.5: Niche-Preset-Klicks */
+            ov.querySelectorAll('.ahcc-niche-preset').forEach(function(b){
+                b.addEventListener('click', function(){
+                    saveStep1Fields();
+                    st.niche = b.dataset.n;
+                    render();
+                });
+            });
             ov.querySelectorAll('.ahcc-em').forEach(function(b){
                 b.addEventListener('click', function(){
+                    saveStep1Fields();
                     st.emoji = b.dataset.e;
-                    st.name = document.getElementById('ahcc-name')?.value?.trim() || st.name;
-                    st.sub = document.getElementById('ahcc-sub')?.value?.trim() || st.sub;
-                    if (st.vis === 'paid') savePaidFields();
                     render();
                 });
             });
             ov.querySelectorAll('.ahcc-vis').forEach(function(c){
                 c.addEventListener('click', function(){
-                    if (st.vis === 'paid') savePaidFields();
+                    saveStep1Fields();
                     st.vis = c.dataset.v;
-                    st.name = document.getElementById('ahcc-name')?.value?.trim() || st.name;
-                    st.sub = document.getElementById('ahcc-sub')?.value?.trim() || st.sub;
                     render();
                 });
             });
             document.getElementById('ahcc-next1')?.addEventListener('click', function(){
-                st.name = document.getElementById('ahcc-name')?.value?.trim() || '';
-                st.sub = (document.getElementById('ahcc-sub')?.value?.trim() || '').toLowerCase();
-                if (st.vis === 'paid') savePaidFields();
+                saveStep1Fields();
                 if (!st.name) { Toast.error('Community-Name eingeben'); return; }
+                if (!st.niche || st.niche.length < 3) { Toast.error('Nische eingeben (mind. 3 Zeichen)'); return; }
                 if (!st.sub || st.sub.length < 3) { Toast.error('Subdomain mind. 3 Zeichen'); return; }
                 if (!isValidSub(st.sub)) { Toast.error('Nur a-z, 0-9 und Bindestriche erlaubt'); return; }
                 if (st.vis === 'paid' && !st.price && !st.stripePriceId && !st.digistoreProductId) {
@@ -277,7 +318,7 @@ window.__ahcOpenCreate = function(onDone) {
                 btn.disabled = true; btn.textContent = 'Wird erstellt...';
                 try {
                     var payload = {
-                        name: st.name, subdomain: st.sub, emoji: st.emoji,
+                        name: st.name, subdomain: st.sub, emoji: st.emoji, niche: st.niche,
                         primary_color: st.pri, secondary_color: st.sec, accent_color: st.acc,
                         logo_url: st.logoUrl, visibility: st.vis
                     };
