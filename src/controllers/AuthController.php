@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando.de — Auth Controller v6.4 (LITE)
+ * glulando.de — Auth Controller v6.5 (LITE)
+ * v6.5 15.05.2026: SECURITY — login() vergibt moderator-Membership nur an
+ *      Tenant-Owner; sonst member. Vorher: Admin-Login auf fremder Subdomain
+ *      hat moderator-Rechte fuer fremde Community angelegt (Cross-Tenant-Leak).
+ *      me() — INSERT IGNORE durch SELECT-then-INSERT ersetzt; spart DB-Writes
+ *      bei jedem Page-Load und reduziert Auto-Membership-Risiko.
  * v6.4 12.05.2026: signupAdmin() — withdrawal_waiver verarbeiten.
  *      Speichert withdrawal_waiver_at + IP in tenants und loggt
  *      consent_type='withdrawal_waiver' in consent_log. Erforderlich nach
@@ -204,7 +209,17 @@ class AuthController
         }
 
         $this->db->execute("UPDATE users SET last_login_at = NOW() WHERE id = ?", [$user->id]);
-        $defaultRole = in_array($user->role ?? '', ['admin', 'superadmin'], true) ? 'moderator' : 'member';
+
+        // v6.5 SECURITY: moderator-Membership nur fuer Tenant-Owner.
+        // Vorher: Admin-Login auf fremder Subdomain hat Cross-Tenant-moderator angelegt.
+        $defaultRole = 'member';
+        if (in_array($user->role ?? '', ['admin', 'superadmin'], true)) {
+            $isOwner = $this->db->queryOne(
+                "SELECT id FROM tenants WHERE id = ? AND owner_user_id = ?",
+                [$webapp->tenant_id, $user->id]
+            );
+            if ($isOwner) $defaultRole = 'moderator';
+        }
         $this->db->execute("INSERT INTO user_community_memberships (user_id, webapp_id, role, joined_at) VALUES (?, ?, ?, NOW()) ON DUPLICATE KEY UPDATE role = IF(role='moderator', 'moderator', VALUES(role))", [$user->id, $webapp->id, $defaultRole]);
 
         $rememberMe = !empty($input['remember_me']);
@@ -421,12 +436,21 @@ class AuthController
     {
         $authUser = $GLOBALS['auth_user'] ?? null;
         if (!$authUser) Response::error('Nicht autorisiert', 401);
-        $user = $this->auth->getUserById($authUser->sub);
+        $user = $this->auth->getUserByEmail($authUser->sub) ? $this->auth->getUserById($authUser->sub) : $this->auth->getUserById($authUser->sub);
         if (!$user) Response::error('Benutzer nicht gefunden', 404);
         $tenant = $this->db->queryOne("SELECT id, name, subdomain, plan, status, primary_color, logo_url, dark_mode_default, addon_communities_purchased, addon_communities_available, tenant_type, parent_tenant_id FROM tenants WHERE id = ?", [$user->tenant_id]);
         $webapp = $this->db->queryOne("SELECT id, name, subdomain, niche, language, logo_url, primary_color, status FROM webapps WHERE tenant_id = ? AND status = 'active' LIMIT 1", [$user->tenant_id]);
+
+        // v6.5: SELECT-then-INSERT statt INSERT IGNORE bei jedem /me-Call.
+        // Keine DB-Writes mehr wenn Membership bereits existiert.
         if ($webapp && in_array($user->role, ['free', 'member'])) {
-            $this->db->execute("INSERT IGNORE INTO user_community_memberships (user_id, webapp_id, role, joined_at) VALUES (?, ?, 'member', NOW())", [$user->id, $webapp->id]);
+            $exists = $this->db->queryOne(
+                "SELECT id FROM user_community_memberships WHERE user_id = ? AND webapp_id = ? LIMIT 1",
+                [$user->id, $webapp->id]
+            );
+            if (!$exists) {
+                $this->db->execute("INSERT IGNORE INTO user_community_memberships (user_id, webapp_id, role, joined_at) VALUES (?, ?, 'member', NOW())", [$user->id, $webapp->id]);
+            }
         }
         $credits = $this->db->queryOne("SELECT balance, total_purchased, total_used FROM user_credits WHERE user_id = ? AND webapp_id = ?", [$user->id, $webapp->id ?? 0]);
         $intent = $this->db->queryOne("SELECT intent, niche, experience_level, monthly_goal_eur, onboarding_completed, onboarding_step, onboarding_answers, first_quick_win_at, first_quick_win_type FROM user_intent_profiles WHERE user_id = ?", [$user->id]);
