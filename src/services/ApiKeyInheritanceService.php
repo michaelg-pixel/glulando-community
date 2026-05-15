@@ -1,6 +1,12 @@
 <?php
 /**
- * glulando.de — API Key Inheritance Service v1.0 (15.05.2026)
+ * glulando.de — API Key Inheritance Service v1.1 (15.05.2026)
+ *
+ * v1.1: + propagateMasterKey() — bei Update eines SuperAdmin-Keys werden alle
+ *       auto_provisioned=1 Kopien in Plattform-Admin-Webapps automatisch
+ *       mit-synchronisiert. Verhindert Master-Slave-Drift (z.B. wenn Key
+ *       ablaeuft und in Hauptcommunity neu eingetragen wird, aber Sub-Communities
+ *       noch den alten Key haben).
  *
  * Kopiert beim Anlegen einer NEUEN Community automatisch die share_with_tenant=1
  * API-Keys aus der Superadmin-Hauptcommunity in die neue Webapp — aber NUR fuer
@@ -109,6 +115,69 @@ class ApiKeyInheritanceService
         }
 
         return ['copied' => $copied, 'skipped' => $skipped];
+    }
+
+    /**
+     * v1.1: Wenn ein SuperAdmin seinen Master-Key aktualisiert hat,
+     * verteile den neuen Wert an alle auto_provisioned=1 Kopien.
+     *
+     * Wird aufgerufen aus ApiIntegrationController::update() nach erfolgreichem Save.
+     *
+     * @return array{synced:int, reason?:string}
+     */
+    public static function propagateMasterKey(int $integrationId): array
+    {
+        $db = Database::getInstance();
+
+        // Master-Eintrag lesen — nur wenn share_with_tenant=1 + Owner=superadmin
+        $master = $db->queryOne(
+            "SELECT wai.id, wai.webapp_id, wai.provider_id, wai.api_key_enc, wai.api_endpoint,
+                    wai.auth_type, wai.auth_header, wai.auth_prefix, wai.config_json,
+                    wai.share_with_tenant, wai.active, u.role AS owner_role
+             FROM webapp_api_integrations wai
+             JOIN webapps w ON w.id = wai.webapp_id
+             JOIN tenants t ON t.id = w.tenant_id
+             JOIN users u ON u.id = t.owner_user_id
+             WHERE wai.id = ? LIMIT 1",
+            [$integrationId]
+        );
+
+        if (!$master) return ['synced' => 0, 'reason' => 'not_found'];
+        if (($master->owner_role ?? '') !== 'superadmin') return ['synced' => 0, 'reason' => 'not_superadmin'];
+        if (!$master->share_with_tenant) return ['synced' => 0, 'reason' => 'not_shared'];
+        if (!$master->provider_id) return ['synced' => 0, 'reason' => 'custom_provider_unsupported'];
+
+        // Alle auto_provisioned=1 Kopien fuer DIESEN provider_id finden
+        $synced = $db->execute(
+            "UPDATE webapp_api_integrations
+                SET api_key_enc = ?,
+                    api_endpoint = ?,
+                    auth_type = ?,
+                    auth_header = ?,
+                    auth_prefix = ?,
+                    config_json = ?,
+                    test_status = 'untested',
+                    tested_at = NULL
+              WHERE provider_id = ?
+                AND auto_provisioned = 1
+                AND webapp_id != ?",
+            [
+                $master->api_key_enc,
+                $master->api_endpoint,
+                $master->auth_type ?: 'bearer',
+                $master->auth_header ?: 'Authorization',
+                $master->auth_prefix ?: 'Bearer',
+                is_string($master->config_json) ? $master->config_json : ($master->config_json ? json_encode($master->config_json) : null),
+                $master->provider_id,
+                $master->webapp_id,
+            ]
+        );
+
+        if ($synced > 0) {
+            error_log("[ApiKeyInheritance] propagateMasterKey: provider {$master->provider_id} -> {$synced} Kopien synchronisiert");
+        }
+
+        return ['synced' => (int)$synced];
     }
 
     /**
