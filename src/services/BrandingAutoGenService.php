@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando.de — BrandingAutoGenService v1.4
+ * glulando.de — BrandingAutoGenService v1.6
+ * v1.6 15.05.2026: FIX OpenAI dall-e-3 ablehnt 'response_format' seit Mai 2026.
+ *      Parameter komplett entfernt (url ist Default).
+ *      FIX fal.ai 401 fuer flux: zweiter Versuch mit fal-ai/recraft-v3
+ *      (niedrigerer Access-Tier), bevor zum naechsten Provider gewechselt wird.
+ * v1.5: + Fallback-Modell-Chain bei fal.ai 4xx.
  * v1.4 14.05.2026: OpenAI Multi-Modell-Fallback: dall-e-3 -> dall-e-2.
  *      Falls Account keinen DALL-E-3-Zugriff hat (Org-Verification),
  *      wird automatisch auf dall-e-2 (1024x1024) zurueckgegriffen.
@@ -138,30 +143,58 @@ class BrandingAutoGenService
         ];
     }
 
+    /**
+     * v1.6: Multi-Model-Fallback bei fal.ai.
+     * Wenn flux/schnell 401/403 wirft (Tier-Problem), versuche recraft-v3.
+     */
     private function tryFalLogo(string $prompt): array
     {
-        try {
-            $key = IntegrationKeyHelper::getKeySafe('fal', $this->webappId);
-            if (empty($key)) return ['url' => null, 'error' => 'kein Key'];
-            $fal = new FalAiService($key, 30);
-            $res = $fal->generateImage($prompt, [
-                'model' => 'fal-ai/flux/schnell',
-                'size'  => 'square',
-                'count' => 1,
-            ]);
-            if (empty($res['success'])) return ['url' => null, 'error' => $res['error'] ?? 'unknown'];
-            $remote = $res['data']['images'][0]['url'] ?? '';
-            if (empty($remote)) return ['url' => null, 'error' => 'kein Bild'];
-            $local = $this->downloadImage($remote);
-            return $local ? ['url' => $local, 'error' => null] : ['url' => null, 'error' => 'Download'];
-        } catch (\Throwable $e) {
-            return ['url' => null, 'error' => $e->getMessage()];
+        $key = IntegrationKeyHelper::getKeySafe('fal', $this->webappId);
+        if (empty($key)) return ['url' => null, 'error' => 'kein Key'];
+
+        $models = [
+            'fal-ai/flux/schnell',
+            'fal-ai/recraft-v3',    // Fallback: oft niedrigerer Tier-Zugriff noetig
+        ];
+
+        $lastError = '';
+        foreach ($models as $model) {
+            try {
+                $fal = new FalAiService($key, 30);
+                $res = $fal->generateImage($prompt, [
+                    'model' => $model,
+                    'size'  => 'square',
+                    'count' => 1,
+                ]);
+                if (!empty($res['success'])) {
+                    $remote = $res['data']['images'][0]['url'] ?? '';
+                    if ($remote) {
+                        $local = $this->downloadImage($remote);
+                        if ($local) return ['url' => $local, 'error' => null];
+                        $lastError = "{$model}: Download fehlgeschlagen";
+                        continue;
+                    }
+                    $lastError = "{$model}: kein Bild im Response";
+                    continue;
+                }
+                $err = (string)($res['error'] ?? 'unknown');
+                $lastError = "{$model}: {$err}";
+                // Bei 401/403 -> naechstes Modell. Bei anderen Fehlern: abbrechen.
+                if (stripos($err, '401') === false && stripos($err, '403') === false
+                    && stripos($err, 'cannot access') === false) {
+                    break;
+                }
+            } catch (\Throwable $e) {
+                $lastError = "{$model}: " . $e->getMessage();
+                continue;
+            }
         }
+        return ['url' => null, 'error' => $lastError ?: 'fal.ai alle Modelle fehlgeschlagen'];
     }
 
     /**
-     * v1.4: Probiert dall-e-3 zuerst, faellt bei "model does not exist" auf dall-e-2 zurueck.
-     * dall-e-2 funktioniert bei Accounts ohne Org-Verification.
+     * v1.6: response_format entfernt (OpenAI lehnt es seit Mai 2026 ab, 'url' ist Default).
+     * v1.4: dall-e-3 -> dall-e-2 Fallback bei Org-Verification-Issues.
      */
     private function tryOpenAiLogo(string $prompt): array
     {
@@ -172,11 +205,11 @@ class BrandingAutoGenService
         foreach (['dall-e-3', 'dall-e-2'] as $model) {
             try {
                 $payload = [
-                    'model'           => $model,
-                    'prompt'          => $prompt,
-                    'n'               => 1,
-                    'size'            => '1024x1024',
-                    'response_format' => 'url',
+                    'model'  => $model,
+                    'prompt' => $prompt,
+                    'n'      => 1,
+                    'size'   => '1024x1024',
+                    // response_format wurde von OpenAI entfernt - 'url' ist jetzt Default
                 ];
                 if ($model === 'dall-e-3') $payload['quality'] = 'standard';
 
@@ -185,9 +218,12 @@ class BrandingAutoGenService
                     'Content-Type: application/json',
                 ], 90);
                 $data = json_decode($body, true) ?: [];
-                $remote = $data['data'][0]['url'] ?? '';
 
-                if (empty($remote)) {
+                // OpenAI liefert je nach Modell entweder 'url' oder 'b64_json' im Response
+                $remote = $data['data'][0]['url'] ?? '';
+                $b64    = $data['data'][0]['b64_json'] ?? '';
+
+                if (empty($remote) && empty($b64)) {
                     $errMsg = $data['error']['message'] ?? 'kein Bild';
                     $lastError = "{$model}: {$errMsg}";
                     // Wenn Modell nicht existiert oder kein Zugriff: naechstes Modell probieren
@@ -200,10 +236,12 @@ class BrandingAutoGenService
                     return ['url' => null, 'error' => $lastError];
                 }
 
-                $local = $this->downloadImage($remote);
+                $local = $b64
+                    ? $this->saveBase64Image($b64)
+                    : $this->downloadImage($remote);
                 return $local
                     ? ['url' => $local, 'error' => null]
-                    : ['url' => null, 'error' => "{$model}: Download fehlgeschlagen"];
+                    : ['url' => null, 'error' => "{$model}: Download/Save fehlgeschlagen"];
             } catch (\Throwable $e) {
                 $lastError = "{$model}: " . $e->getMessage();
                 continue;
