@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando — Community List Controller v2.6
+ * glulando — Community List Controller v2.7
+ * v2.7 15.05.2026: create() — ApiKeyInheritanceService aufrufen damit
+ *       neue Communities von Plattform-Admins (Whitelist in
+ *       platform_settings.platform_admin_emails) sofort die share_with_tenant=1
+ *       Master-Keys (auto_provisioned=1) bekommen. Fremdkunden bekommen NICHTS
+ *       uebertragen (Kostenschutz). Synchron, schnell (<50ms), idempotent.
  * v2.6 15.05.2026: create() — niche aus Payload uebernehmen (max 200 Zeichen,
  *       mind. 3) + KiExpertSeedingService und ContentCalendarSeedingService
  *       asynchron via register_shutdown_function triggern (analog
@@ -23,6 +28,7 @@ use Glulando\Core\Response;
 use Glulando\Services\BunnyProvisionService;
 use Glulando\Services\KiExpertSeedingService;
 use Glulando\Services\ContentCalendarSeedingService;
+use Glulando\Services\ApiKeyInheritanceService;
 
 class CommunityListController
 {
@@ -144,7 +150,7 @@ class CommunityListController
         }
     }
 
-    /** v2.6: + niche + KI-Seeding (Experten + Calendar) async; v2.3: + Bunny */
+    /** v2.7: + ApiKeyInheritance fuer Plattform-Admins; v2.6: + niche + KI-Seeding async; v2.3: + Bunny */
     public function create(array $params = []): void
     {
         $userId = $this->getUserId();
@@ -185,6 +191,15 @@ class CommunityListController
             $this->db->execute("INSERT IGNORE INTO community_ai_config (webapp_id, fake_members_enabled, fake_members_count, fake_members_auto_retire, created_at, updated_at) VALUES (?, 0, 5, 1, NOW(), NOW())", [$webappId]);
             $this->autoProvisionBunny((int)$webappId);
 
+            // v2.7: API-Keys vererben — synchron, schnell, idempotent.
+            // Nur fuer Plattform-Admins (Whitelist) — Fremdkunden bekommen NICHTS.
+            $inheritResult = ['copied' => 0, 'skipped' => 0];
+            try {
+                $inheritResult = ApiKeyInheritanceService::inheritForWebapp((int)$webappId, (int)$userId);
+            } catch (\Throwable $e) {
+                error_log("[CommunityCreate] ApiKeyInheritance failed wid={$webappId}: " . $e->getMessage());
+            }
+
             // v2.6: KI-Seeding asynchron nach fastcgi_finish_request
             $seedWid = (int)$webappId;
             $seedNiche = $niche;
@@ -211,6 +226,7 @@ class CommunityListController
                 'visibility' => $visibility,
                 'niche' => $niche,
                 'seeding_started' => true,
+                'api_keys_inherited' => (int)($inheritResult['copied'] ?? 0),
             ];
             if ($visibility === 'paid') {
                 $responseData['payment'] = [
