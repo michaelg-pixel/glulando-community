@@ -1,6 +1,14 @@
 <?php
 /**
- * glulando — Public Routes v6.19
+ * glulando — Public Routes v6.20
+ * v6.20 15.05.2026: /api/v1/platform/info liefert jetzt zusaetzlich
+ *        webapp_name, logo_url, primary_color, favicon_url aus der
+ *        webapps-Tabelle (basierend auf $GLOBALS['webapp_id'] vom
+ *        TenantMiddleware). Fix fuer /register auf Tenant-Subdomains:
+ *        member-register-consent.js v1.6 erwartete diese Felder, der
+ *        Endpoint hat sie aber nie geliefert — Folge: Header zeigte
+ *        immer 'glulando' statt Community-Name + Logo. AGB/Datenschutz
+ *        und alle anderen Felder bleiben kompatibel.
  * v6.19 15.05.2026: /api/v1/legal Plattform-Fallback (webapp_id IS NULL) gilt
  *        jetzt fuer ALLE Communities (nicht nur webapp_id=1). Neue Tenants ohne
  *        eigene legal_pages zeigen damit im Footer (Login/Register/Public-Pages)
@@ -260,10 +268,36 @@ return function ($router) {
 
     $router->get('/api/health', function () { \Glulando\Core\Response::success(['status'=>'ok','version'=>'4.2.0','time'=>date('c')]); });
     $router->get('/api/v1/health', function () { \Glulando\Core\Response::success(['status'=>'ok','version'=>'4.2.0','time'=>date('c')]); });
+
+    // v6.20: + webapp_name, logo_url, primary_color, favicon_url
+    // Fix fuer /register auf Tenant-Subdomains (member-register-consent.js v1.6
+    // erwartete diese Felder, wurden aber nie geliefert).
     $router->get('/api/v1/platform/info', function () {
         $db=\Glulando\Core\Database::getInstance();
         $s=$db->query("SELECT `key`,`value` FROM platform_settings WHERE `key` IN ('platform_version','maintenance_mode','signup_credits')");
         $i=[];foreach($s as $r){$i[$r->key]=$r->value;}
-        \Glulando\Core\Response::success(['platform'=>'glulando','version'=>$i['platform_version']??'4.2.0','maintenance'=>($i['maintenance_mode']??'false')==='true','signup_credits'=>(int)($i['signup_credits']??10)]);
+
+        $webappName = null; $logoUrl = null; $primaryColor = null; $faviconUrl = null;
+        $wid = $GLOBALS['webapp_id'] ?? null;
+        if ($wid) {
+            $b = $db->queryOne("SELECT name, logo_url, primary_color, favicon_url FROM webapps WHERE id = ?", [$wid]);
+            if ($b) {
+                $webappName   = $b->name ?: null;
+                $logoUrl      = $b->logo_url ?: null;
+                $primaryColor = $b->primary_color ?: null;
+                $faviconUrl   = $b->favicon_url ?: null;
+            }
+        }
+
+        \Glulando\Core\Response::success([
+            'platform'        => 'glulando',
+            'version'         => $i['platform_version'] ?? '4.2.0',
+            'maintenance'     => ($i['maintenance_mode'] ?? 'false') === 'true',
+            'signup_credits'  => (int)($i['signup_credits'] ?? 10),
+            'webapp_name'     => $webappName,
+            'logo_url'        => $logoUrl,
+            'primary_color'   => $primaryColor,
+            'favicon_url'     => $faviconUrl,
+        ]);
     });
 };
