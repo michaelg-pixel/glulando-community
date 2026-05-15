@@ -436,7 +436,7 @@ class AuthController
     {
         $authUser = $GLOBALS['auth_user'] ?? null;
         if (!$authUser) Response::error('Nicht autorisiert', 401);
-        $user = $this->auth->getUserByEmail($authUser->sub) ? $this->auth->getUserById($authUser->sub) : $this->auth->getUserById($authUser->sub);
+        $user = $this->auth->getUserById($authUser->sub);
         if (!$user) Response::error('Benutzer nicht gefunden', 404);
         $tenant = $this->db->queryOne("SELECT id, name, subdomain, plan, status, primary_color, logo_url, dark_mode_default, addon_communities_purchased, addon_communities_available, tenant_type, parent_tenant_id FROM tenants WHERE id = ?", [$user->tenant_id]);
         $webapp = $this->db->queryOne("SELECT id, name, subdomain, niche, language, logo_url, primary_color, status FROM webapps WHERE tenant_id = ? AND status = 'active' LIMIT 1", [$user->tenant_id]);
