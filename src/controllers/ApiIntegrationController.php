@@ -1,17 +1,15 @@
 <?php
 /**
- * glulando.de — API Integration Controller v3.6
- * UPD 15.05.2026: + update() propagiert Master-Key bei SuperAdmin-Saves
- *                 automatisch an alle auto_provisioned=1 Kopien. Verhindert
- *                 Drift wenn Master-Key aktualisiert wird (neuer Token,
- *                 abgelaufener Key etc.) und Sub-Communities noch alten haben.
- * UPD 11.05.2026: index() zeigt KEINE Platform-Shared SuperAdmin-Keys mehr.
- *                 Frische Tenants sahen Anthropic/OpenAI/Gemini als "verfuegbar"
- *                 obwohl es Plattform-Fallback war — Verwirrung beim Onboarding.
- *                 Backend-Fallback (IntegrationKeyHelper) bleibt aktiv solange
- *                 platform_ai_fallback_blocked nicht gesetzt ist. Nur die UI
- *                 zeigt jetzt eine ehrliche, leere Liste fuer neue Kunden.
- *                 Owner-Shared bleibt erhalten (gleicher Admin, mehrere Communities).
+ * glulando.de — API Integration Controller v3.7
+ * UPD 15.05.2026 (v3.7): index() zeigt Platform-Shared SuperAdmin-Keys WIEDER an,
+ *                 aber mit Marker is_platform_shared=true (read-only in UI).
+ *                 Loest Sub-Community-Verwirrung: Admin sieht jetzt welche APIs
+ *                 via Plattform-Fallback verfuegbar sind. Frontend rendert
+ *                 dedizierte read-only Card mit Plattform-Badge.
+ * UPD 15.05.2026 (v3.6): + update() propagiert Master-Key bei SuperAdmin-Saves
+ *                 automatisch an alle auto_provisioned=1 Kopien.
+ * UPD 11.05.2026: index() zeigte KEINE Platform-Shared SuperAdmin-Keys mehr.
+ *                 -> mit v3.7 zurueckgenommen, aber als read-only mit Badge.
  * UPD 05.05.2026: + index() listet Owner-shared Integrationen anderer Communities.
  * UPD 03.05.2026: + runProviderTest verbessert.
  * UPD 01.05.2026: Default share_with_tenant=1 fuer admin + superadmin.
@@ -37,8 +35,10 @@ class ApiIntegrationController
     }
 
     /**
-     * UPD 11.05.2026: Nur eigene + Owner-shared (NICHT Platform-Shared mehr).
-     * Frische Tenants sehen damit eine ehrliche "leere" Integrations-Liste.
+     * v3.7: Liste enthaelt drei Quellen:
+     *   1) Eigene WebApp-Integrationen (editierbar)
+     *   2) Owner-Shared aus anderen Communities desselben Admin (read-only, is_shared_from_other)
+     *   3) Platform-Shared SuperAdmin-Keys (read-only, is_platform_shared)
      */
     public function index(array $params = []): void
     {
@@ -52,11 +52,10 @@ class ApiIntegrationController
              FROM webapp_api_integrations wi LEFT JOIN api_providers ap ON ap.id = wi.provider_id
              WHERE wi.webapp_id = ? ORDER BY ap.sort_order, wi.added_at", [$webappId]);
 
-        $result = array_map(fn($i) => $this->mapIntegration($i, false, null), $own);
+        $result = array_map(fn($i) => $this->mapIntegration($i, false, null, false), $own);
         $seenProviderIds = array_filter(array_map(fn($r) => $r['provider_id'], $result));
 
         // 2) Owner-shared aus anderen Communities desselben owner_user_id
-        //    (legitim: ein Admin betreibt mehrere Communities und teilt seinen Key)
         if ($authUid > 0) {
             $shared = $this->db->query(
                 "SELECT wi.*, ap.slug, ap.name as provider_name, ap.category, ap.logo_emoji,
@@ -81,20 +80,50 @@ class ApiIntegrationController
                     'name'      => $i->src_name,
                     'subdomain' => $i->src_subdomain,
                     'source'    => 'owner',
-                ]);
+                ], false);
                 if ($i->provider_id) $seenProviderIds[] = (int)$i->provider_id;
             }
         }
 
-        // 3) Platform-Shared (SuperAdmin) wird NICHT mehr angezeigt.
-        //    Backend-Fallback bleibt im IntegrationKeyHelper aktiv (solange
-        //    platform_ai_fallback_blocked nicht gesetzt ist). Aber Kunde
-        //    soll in der UI sehen: "ich muss meinen eigenen Key eintragen".
+        // 3) v3.7: Platform-Shared (SuperAdmin) — read-only Anzeige mit Badge.
+        //    Nur fuer Sub-Communities (webapp_id != 1). Wird nicht angezeigt wenn
+        //    Platform-AI-Fallback fuer diesen Tenant hard-blocked ist.
+        $blocked = $this->db->queryOne(
+            "SELECT 1 FROM feature_flags WHERE webapp_id = ? AND feature = 'platform_ai_fallback_blocked' AND enabled = 1 LIMIT 1",
+            [$webappId]
+        );
+        if (!$blocked && $webappId > 0) {
+            $platform = $this->db->query(
+                "SELECT wi.*, ap.slug, ap.name as provider_name, ap.category, ap.logo_emoji,
+                        ap.website_url, ap.docs_url, w_src.name as src_name, w_src.id as src_webapp_id,
+                        w_src.subdomain as src_subdomain
+                 FROM webapp_api_integrations wi
+                 JOIN api_providers ap ON ap.id = wi.provider_id
+                 JOIN webapps w_src ON w_src.id = wi.webapp_id
+                 JOIN tenants t_src ON t_src.id = w_src.tenant_id
+                 JOIN users u_src ON u_src.id = t_src.owner_user_id
+                 WHERE wi.share_with_tenant = 1 AND wi.active = 1 AND w_src.status = 'active'
+                   AND wi.webapp_id != ?
+                   AND u_src.role = 'superadmin'
+                 ORDER BY ap.sort_order, wi.added_at",
+                [$webappId]
+            );
+            foreach ($platform as $i) {
+                if ($i->provider_id && in_array((int)$i->provider_id, $seenProviderIds, true)) continue;
+                $result[] = $this->mapIntegration($i, false, [
+                    'webapp_id' => (int)$i->src_webapp_id,
+                    'name'      => $i->src_name,
+                    'subdomain' => $i->src_subdomain,
+                    'source'    => 'platform',
+                ], true);
+                if ($i->provider_id) $seenProviderIds[] = (int)$i->provider_id;
+            }
+        }
 
         Response::success(['integrations' => $result]);
     }
 
-    private function mapIntegration(object $i, bool $isShared, ?array $sharedFrom): array
+    private function mapIntegration(object $i, bool $isShared, ?array $sharedFrom, bool $isPlatformShared = false): array
     {
         $cj = null;
         if (!empty($i->config_json)) {
@@ -119,6 +148,7 @@ class ApiIntegrationController
             'config_json'        => $cj,
             'added_at'           => $i->added_at,
             'is_shared_from_other' => $isShared,
+            'is_platform_shared' => $isPlatformShared,
             'shared_from'        => $sharedFrom,
         ];
     }
@@ -183,8 +213,6 @@ class ApiIntegrationController
         $vals[] = $id; $vals[] = $webappId;
         $this->db->execute("UPDATE webapp_api_integrations SET " . implode(', ', $sets) . " WHERE id = ? AND webapp_id = ?", $vals);
 
-        // UPD 15.05.2026: Master-Slave-Sync. Wenn SuperAdmin seinen share_with_tenant=1 Key
-        // aendert (Key oder Endpoint), propagieren an alle auto_provisioned=1 Kopien.
         $syncedCount = 0;
         try {
             $keyChanged = isset($data['api_key']) && !str_contains((string)$data['api_key'], '●');
