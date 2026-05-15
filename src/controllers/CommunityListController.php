@@ -1,6 +1,12 @@
 <?php
 /**
- * glulando — Community List Controller v2.7
+ * glulando — Community List Controller v2.8
+ * v2.8 15.05.2026: SECURITY — list() liest role + tenant_id frisch aus der DB,
+ *       nicht mehr aus dem JWT. Verhindert dass ein veralteter JWT mit
+ *       role='superadmin' (z.B. nach DB-Rollback auf 'admin') weiterhin
+ *       alle Communities sieht. Defense-in-depth zusaetzlich zum
+ *       Membership-Filter aus v2.5. Gleicher Schutz auch fuer switchContext(),
+ *       updateVisibility() und delete().
  * v2.7 15.05.2026: create() — ApiKeyInheritanceService aufrufen damit
  *       neue Communities von Plattform-Admins (Whitelist in
  *       platform_settings.platform_admin_emails) sofort die share_with_tenant=1
@@ -51,6 +57,16 @@ class CommunityListController
         return 0;
     }
 
+    /**
+     * v2.8: Liest role frisch aus DB. JWT-Payload wird bewusst ignoriert.
+     */
+    private function getDbRole(int $userId): string
+    {
+        if ($userId <= 0) return '';
+        $u = $this->db->queryOne("SELECT role FROM users WHERE id = ?", [$userId]);
+        return $u ? (string)($u->role ?? '') : '';
+    }
+
     private function visibilityFields(string $visibility): array
     {
         return match ($visibility) {
@@ -92,7 +108,7 @@ class CommunityListController
         if (!$webappId) { Response::error('webapp_id erforderlich.', 422); return; }
         $webapp = $this->db->queryOne("SELECT id, name, emoji, subdomain, primary_color FROM webapps WHERE id = ? AND status = 'active'", [$webappId]);
         if (!$webapp) { Response::error('Community nicht gefunden.', 404); return; }
-        $role = $GLOBALS['auth_user']->role ?? '';
+        $role = $this->getDbRole($userId);
         if ($role !== 'superadmin') {
             $access = $this->db->queryOne("SELECT id FROM user_community_memberships WHERE user_id = ? AND webapp_id = ? AND role = 'moderator'", [$userId, $webappId]);
             if (!$access) { Response::error('Kein Zugriff auf diese Community.', 403); return; }
@@ -105,8 +121,20 @@ class CommunityListController
     public function list(array $params = []): void
     {
         $userId = $this->getUserId();
-        $user = $GLOBALS['auth_user'] ?? null;
-        $role = is_object($user) ? ($user->role ?? '') : '';
+
+        // v2.8 SECURITY: role + tenant_id IMMER frisch aus DB lesen.
+        // JWT-Payload wird hier bewusst ignoriert — ein alter Token mit
+        // veralteter role='superadmin' wuerde sonst die DB-Demotion auf
+        // 'admin' aushebeln und alle Communities offenlegen.
+        $role = '';
+        $tenantId = 0;
+        if ($userId) {
+            $dbUser = $this->db->queryOne("SELECT role, tenant_id FROM users WHERE id = ?", [$userId]);
+            if ($dbUser) {
+                $role = (string)($dbUser->role ?? '');
+                $tenantId = (int)($dbUser->tenant_id ?? 0);
+            }
+        }
 
         try {
             if ($role === 'superadmin') {
@@ -115,15 +143,12 @@ class CommunityListController
                 $communities = $this->db->query("SELECT w.id, w.name, w.emoji, w.subdomain, w.logo_url, w.primary_color, w.secondary_color, w.accent_color, w.status, w.visibility, w.join_price_eur, w.stripe_price_id, w.digistore_product_id, w.payment_type, w.is_system_protected FROM webapps w JOIN user_community_memberships ucm ON ucm.webapp_id = w.id WHERE ucm.user_id = ? AND ucm.role = 'moderator' AND w.status = 'active' ORDER BY w.id ASC", [$userId]);
 
                 // v2.5 SECURITY: Fallback NUR fuer eigene Tenants (owner_user_id = $userId).
-                if (empty($communities)) {
-                    $tenantId = is_object($user) ? (int)($user->tenant_id ?? 0) : 0;
-                    if ($tenantId) {
-                        $ownTenant = $this->db->queryOne("SELECT id FROM tenants WHERE id = ? AND owner_user_id = ?", [$tenantId, $userId]);
-                        if ($ownTenant) {
-                            $communities = $this->db->query("SELECT id, name, emoji, subdomain, logo_url, primary_color, secondary_color, accent_color, status, visibility, join_price_eur, stripe_price_id, digistore_product_id, payment_type, is_system_protected FROM webapps WHERE tenant_id = ? AND status = 'active' ORDER BY id ASC", [$tenantId]);
-                            foreach ($communities as $c) {
-                                $this->db->execute("INSERT IGNORE INTO user_community_memberships (user_id, webapp_id, role, joined_at) VALUES (?, ?, 'moderator', NOW())", [$userId, $c->id]);
-                            }
+                if (empty($communities) && $tenantId > 0) {
+                    $ownTenant = $this->db->queryOne("SELECT id FROM tenants WHERE id = ? AND owner_user_id = ?", [$tenantId, $userId]);
+                    if ($ownTenant) {
+                        $communities = $this->db->query("SELECT id, name, emoji, subdomain, logo_url, primary_color, secondary_color, accent_color, status, visibility, join_price_eur, stripe_price_id, digistore_product_id, payment_type, is_system_protected FROM webapps WHERE tenant_id = ? AND status = 'active' ORDER BY id ASC", [$tenantId]);
+                        foreach ($communities as $c) {
+                            $this->db->execute("INSERT IGNORE INTO user_community_memberships (user_id, webapp_id, role, joined_at) VALUES (?, ?, 'moderator', NOW())", [$userId, $c->id]);
                         }
                     }
                 }
@@ -247,8 +272,7 @@ class CommunityListController
         $id = (int)($params['id'] ?? 0);
         if (!$id) { Response::error('ID fehlt.', 422); return; }
 
-        $user = $GLOBALS['auth_user'] ?? null;
-        $role = is_object($user) ? ($user->role ?? '') : '';
+        $role = $this->getDbRole($userId);
         if ($role !== 'superadmin') {
             $access = $this->db->queryOne("SELECT id FROM user_community_memberships WHERE user_id = ? AND webapp_id = ? AND role = 'moderator'", [$userId, $id]);
             if (!$access) { Response::error('Kein Zugriff.', 403); return; }
@@ -290,8 +314,7 @@ class CommunityListController
         $id = (int)($params['id'] ?? 0);
         if (!$id) { Response::error('ID fehlt.', 422); return; }
 
-        $user = $GLOBALS['auth_user'] ?? null;
-        $role = is_object($user) ? ($user->role ?? '') : '';
+        $role = $this->getDbRole($userId);
 
         $webapp = $this->db->queryOne("SELECT id, name, tenant_id, is_system_protected FROM webapps WHERE id = ? AND status = 'active'", [$id]);
         if (!$webapp) { Response::error('Community nicht gefunden.', 404); return; }
