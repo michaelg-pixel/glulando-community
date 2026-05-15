@@ -1,5 +1,5 @@
 /**
- * glulando — Admin Courses v1.2
+ * glulando — Admin Courses v1.3
  *
  * Verwaltung von Videokursen + Bundles fuer Admins.
  * Gating: video_courses Add-On (DS24-Produkt 75457, 777€).
@@ -9,6 +9,8 @@
  * Detail-Editor: /admin/courses/{id}/edit  → admin-course-editor.js
  * Mobile-optimiert
  *
+ * v1.3 (Mai 2026): Cover-Thumbnail nicht mehr croppen — object-fit:contain
+ *                  + heller Letterbox-BG, Höhe 140px für mehr Sichtbarkeit.
  * v1.2 (Mai 2026): Begriffe vereinheitlicht — "Editor" → "📚 Inhalte",
  *                  "Grunddaten" → "Einstellungen". Tooltips für alle Icons.
  * v1.1 (Mai 2026): Thank-You-URL wird automatisch generiert (subdomain/kurs/danke/{slug})
@@ -117,8 +119,8 @@ Router.add('/admin/courses', async function PageAdminCourses(_, el) {
             ? '<span style="background:var(--success);color:#fff;padding:2px 8px;border-radius:10px;font-size:11px">● Live</span>'
             : '<span style="background:var(--bg-secondary);padding:2px 8px;border-radius:10px;font-size:11px">Entwurf</span>';
         const thumb = c.thumbnail_url
-            ? `<img src="${H.esc(c.thumbnail_url)}" alt="" style="width:100%;height:120px;object-fit:cover;border-radius:8px 8px 0 0">`
-            : `<div style="width:100%;height:120px;background:linear-gradient(135deg,var(--primary),#8b5cf6);border-radius:8px 8px 0 0;display:flex;align-items:center;justify-content:center;font-size:32px">🎓</div>`;
+            ? `<img src="${H.esc(c.thumbnail_url)}" alt="" style="width:100%;height:140px;object-fit:contain;background:#f8fafc;border-radius:8px 8px 0 0;display:block">`
+            : `<div style="width:100%;height:140px;background:linear-gradient(135deg,var(--primary),#8b5cf6);border-radius:8px 8px 0 0;display:flex;align-items:center;justify-content:center;font-size:32px">🎓</div>`;
         return `<div class="card" style="overflow:hidden">
             ${thumb}
             <div class="card-body" style="padding:12px 14px">
