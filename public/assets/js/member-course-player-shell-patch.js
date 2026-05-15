@@ -1,5 +1,18 @@
 /**
- * member-course-player-shell-patch.js v1.0
+ * member-course-player-shell-patch.js v1.1
+ *
+ * v1.1: Fix "Gruener Button erst nach Refresh sichtbar" bei In-App-Navigation
+ *       (z.B. aus Space "Kurse" in der Community).
+ *       Ursache: hide() lief erst 80ms NACH Router.navigate -> waehrend
+ *       PageCoursePlayer schon "Lade Kurs..." anzeigte und kurz darauf
+ *       rendert, springt Sidebar/Topbar erst danach weg -> Layout-Sprung
+ *       laesst den unteren Button-Bereich aus dem Viewport rutschen.
+ *       Bei F5 lief hide() in bootInit() synchron VOR dem Player-Render
+ *       -> kein Sprung. Fix: wenn navigate-Ziel /learn ist, hide() jetzt
+ *       SYNCHRON vor dem Original-navigate, plus harter scrollTo(0,0)
+ *       nach navigate.
+ *
+ * v1.0: Layout-Shell-Hide + Race-Condition-Retry (siehe unten).
  *
  * Zwei Fixes fuer die Lern-Seite /courses/{slug}/learn:
  *
@@ -43,6 +56,15 @@
         } catch (e) {}
     }
 
+    /* v1.1: harter Scroll-Reset (instant), gegen Browser/Router-Restoration */
+    function hardScrollTop() {
+        try { window.scrollTo({ top: 0, left: 0, behavior: 'auto' }); } catch (e) {
+            try { window.scrollTo(0, 0); } catch (e2) {}
+        }
+        try { if (document.documentElement) document.documentElement.scrollTop = 0; } catch (e) {}
+        try { if (document.body) document.body.scrollTop = 0; } catch (e) {}
+    }
+
     function pageHtml() {
         var pc = document.getElementById('page-content');
         var app = document.getElementById('app');
@@ -84,15 +106,28 @@
 
         var origNav = Router.navigate.bind(Router);
         Router.navigate = function (path, replace) {
+            /* v1.1: Wenn Ziel /learn -> hide() SYNCHRON VOR navigate,
+               damit das Layout schon stimmt wenn PageCoursePlayer rendert.
+               Verhindert Layout-Sprung nach Render. */
+            var willBeLearn = typeof path === 'string' && LEARN_RE.test(path);
+            if (willBeLearn && !_wasLearn) {
+                try { hide(); _wasLearn = true; } catch (e) {}
+                hardScrollTop();
+            }
+
             var result = origNav(path, replace);
             try {
                 Promise.resolve(result).then(function () {
                     setTimeout(function () {
                         applyForCurrentPath();
+                        if (isLearn()) hardScrollTop();
                         maybeRetry();
                     }, 80);
                     /* Zweiter Check nach Async-Render (Player laedt via API) */
-                    setTimeout(maybeRetry, 600);
+                    setTimeout(function () {
+                        if (isLearn()) hardScrollTop();
+                        maybeRetry();
+                    }, 600);
                 });
             } catch (e) {}
             return result;
@@ -103,6 +138,7 @@
     window.addEventListener('popstate', function () {
         setTimeout(function () {
             applyForCurrentPath();
+            if (isLearn()) hardScrollTop();
             maybeRetry();
         }, 50);
     });
