@@ -1,20 +1,19 @@
 /**
- * member-course-player-shell-patch.js v1.2
+ * member-course-player-shell-patch.js v1.3
  *
- * v1.2: FIX "Gruener Button + Weiter-Button erst nach Refresh sichtbar"
- *       (Navigation aus Community-Dashboard -> Space "Kurse" -> Kurs).
- *       Echte Ursache war NICHT Scroll, sondern dass vorherige Views
- *       (z.B. wa-feed / Spaces) inline-Styles auf #page-content, .main-content,
- *       body und/oder html hinterlassen (max-height, overflow:hidden,
- *       height:100vh). Der Router ersetzt nur innerHTML, nicht die Styles.
- *       Folge: Buttons sind im DOM, aber durch den abgeschnittenen Container
- *       NICHT sichtbar und auch nicht durch window.scrollTo erreichbar.
- *       F5 raeumt alles auf -> deshalb funktionierte Refresh.
- *       Fix:
- *         a) hide() raeumt jetzt aktiv die kritischen inline-Styles ab.
- *         b) Staerkere CSS-Overrides: overflow:visible/auto + height:auto
- *            + max-height:none auf body, html, #page-content, .main-content.
+ * v1.3: STAERKER. v1.2 (clear inline styles + overflow:visible) hat nicht
+ *       gereicht -- der Container blieb durch Parent-Constraints (oder
+ *       eine CSS-Regel mit hoeherer Spezifitaet) auf Viewport-Hoehe
+ *       gekappt, Buttons unsichtbar. Bei Zoom 90% sichtbar -> klassisches
+ *       Fixed-Height-Symptom.
+ *       Loesung: Page-Content selbst wird zum Fullscreen-Overlay
+ *       (position:fixed; inset:0; overflow-y:auto). Damit ist der Player
+ *       100% immun gegen alle Parent-Layouts. Gleicher Trick wie
+ *       member-course-detail-redirect-to-learn-patch.js fuer die Sales-View.
+ *       Beim Verlassen von /learn (show()) wird die position:fixed
+ *       automatisch ueber die body-Class wieder entfernt.
  *
+ * v1.2: clearStaleStyles + overflow:visible CSS.
  * v1.1: Layout-Shell SYNCHRON vor Router.navigate + Scroll-Reset.
  * v1.0: Layout-Shell-Hide + Race-Condition-Retry.
  *
@@ -32,7 +31,6 @@
         return LEARN_RE.test(path || location.pathname);
     }
 
-    /* v1.2: kritische inline-Styles aus vorheriger View entfernen */
     function clearStaleStyles() {
         var nodes = [
             document.getElementById('page-content'),
@@ -57,6 +55,7 @@
 
     function show() {
         document.body.classList.remove(BODY_CLASS);
+        clearStaleStyles();
         try {
             if (typeof Layout !== 'undefined' && Layout.showShell) Layout.showShell();
         } catch (e) {}
@@ -68,6 +67,9 @@
         }
         try { if (document.documentElement) document.documentElement.scrollTop = 0; } catch (e) {}
         try { if (document.body) document.body.scrollTop = 0; } catch (e) {}
+        /* v1.3: Page-Content ist jetzt selbst scrollbar */
+        var pc = document.getElementById('page-content');
+        if (pc) { try { pc.scrollTop = 0; } catch (e) {} }
     }
 
     function pageHtml() {
@@ -110,9 +112,6 @@
         Router.navigate = function (path, replace) {
             var willBeLearn = typeof path === 'string' && LEARN_RE.test(path);
             if (willBeLearn) {
-                /* v1.2: IMMER neu aufraeumen vor Navigation nach /learn,
-                   nicht nur beim ersten Mal. Auch innerhalb von /learn kann
-                   ein anderer Patch zwischendurch inline-Styles setzen. */
                 try { hide(); _wasLearn = true; } catch (e) {}
                 hardScrollTop();
             }
@@ -164,36 +163,44 @@
         setTimeout(maybeRetry, 100);
     });
 
-    /* CSS: Shell verstecken + Container OEFFNEN (overflow visible, height auto,
-       max-height none) -- damit Buttons unter dem Video nicht abgeschnitten
-       werden, falls eine vorherige View etwas darauf gesetzt hat. */
+    /* v1.3: Page-Content als Fullscreen-Overlay (position:fixed; inset:0).
+       Damit hat der Player IMMER seinen eigenen Scroll-Kontext und ist
+       komplett immun gegen jeden Parent-Constraint (max-height, overflow:hidden,
+       height:100vh etc). Gleicher Mechanismus wie die Sales-Overlay-View. */
     (function injectCss() {
         if (document.getElementById('gl-course-learn-css')) return;
         var s = document.createElement('style');
         s.id = 'gl-course-learn-css';
         s.textContent =
+            /* Shell verstecken */
             'body.' + BODY_CLASS + ' .sidebar,' +
             'body.' + BODY_CLASS + ' .topbar,' +
             'body.' + BODY_CLASS + ' #gl-community-footer,' +
             'body.' + BODY_CLASS + ' .ai-werbehinweis-pill,' +
             'body.' + BODY_CLASS + ' [data-legal-pill],' +
             'body.' + BODY_CLASS + ' .legal-footer{display:none !important}' +
-            'html:has(body.' + BODY_CLASS + '),' +
-            'body.' + BODY_CLASS + '{' +
-              'height:auto !important;min-height:100% !important;max-height:none !important;' +
-              'overflow:visible !important;overflow-y:auto !important;' +
-            '}' +
-            'body.' + BODY_CLASS + ' .main-content{' +
-              'margin-left:0 !important;padding:0 !important;' +
-              'height:auto !important;min-height:auto !important;max-height:none !important;' +
-              'overflow:visible !important;overflow-y:visible !important;' +
-            '}' +
+
+            /* Body/HTML: kein eigener Scroll, kein Bounce */
+            'body.' + BODY_CLASS + '{margin:0 !important;padding:0 !important;overflow:hidden !important;height:100vh !important;height:100dvh !important;width:100vw !important}' +
+            'html:has(body.' + BODY_CLASS + '){overflow:hidden !important;height:100% !important}' +
+
+            /* main-content: aus dem Weg */
+            'body.' + BODY_CLASS + ' .main-content{margin:0 !important;padding:0 !important;width:auto !important}' +
+
+            /* PAGE-CONTENT als Fullscreen-Overlay mit eigenem Scroll-Kontext */
             'body.' + BODY_CLASS + ' #page-content{' +
-              'padding:0 !important;max-width:none !important;' +
-              'height:auto !important;min-height:auto !important;max-height:none !important;' +
-              'overflow:visible !important;overflow-y:visible !important;' +
-            '}' +
-            '@media(max-width:768px){body.' + BODY_CLASS + ' #page-content{padding:0 !important}}';
+              'position:fixed !important;' +
+              'inset:0 !important;' +
+              'top:0 !important;left:0 !important;right:0 !important;bottom:0 !important;' +
+              'width:100vw !important;width:100dvw !important;' +
+              'height:100vh !important;height:100dvh !important;' +
+              'max-width:none !important;max-height:none !important;' +
+              'margin:0 !important;padding:0 !important;' +
+              'overflow-y:auto !important;overflow-x:hidden !important;' +
+              '-webkit-overflow-scrolling:touch !important;' +
+              'z-index:9990 !important;' +
+              'background:#f9fafb !important;' +
+            '}';
         document.head.appendChild(s);
     })();
 
