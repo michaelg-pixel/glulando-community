@@ -1,11 +1,17 @@
 /**
- * admin-community-autopost.js v2.8 (LITE Phase 3.3)
- * v2.8: Lite-Umbau — Kurse/Produkte/Challenges-Toggles raus, dafuer
+ * admin-community-autopost.js v2.9 (LITE Phase 3.3)
+ * v2.9: FIX FOUC beim SPA-Navigieren auf /admin/community-autopost.
+ *       body.ap-page wurde bisher NUR via setInterval(600ms) in
+ *       admin-autopost-restructure.js gesetzt -> bis zu 600ms lang ohne
+ *       Dark-Text-Override -> Seite sah beim Reinkommen kaputt aus,
+ *       nach Refresh ok. Fix: Klasse direkt im Route-Handler setzen,
+ *       BEVOR der Content rendert.
+ * v2.8: Lite-Umbau - Kurse/Produkte/Challenges-Toggles raus, dafuer
  *       "Affiliate-Empfehlungen" rein (autopost_allow_affiliate).
  *       Hinweis-Box verlinkt auf /admin/affiliate-products.
  *       Challenge-Punkte-Card entfernt. Umfragen bleiben.
  *       Save-Payload setzt Kurse/Produkte/Challenges hart auf 0 (Lite).
- * v2.7: Credits → Punkte (Member sammeln Punkte für Kurse statt Credits)
+ * v2.7: Credits -> Punkte (Member sammeln Punkte fuer Kurse statt Credits)
  *       + Info-Tooltips bei Umfragen/Challenges, klarere Subtitles
  * v2.6: Tabs ENTFERNT - Race-Condition mit admin-autopost-restructure.js v4.1
  * Max 300 Zeilen, mobil optimiert
@@ -25,6 +31,9 @@ var CAMPS={
 };
 
 Router.add('/admin/community-autopost', async function(_,el){
+ // v2.9: Klasse SOFORT setzen, bevor Skeleton rendert -> keine FOUC mehr.
+ // admin-autopost-restructure.js entfernt sie spaeter via setInterval beim Verlassen.
+ document.body.classList.add('ap-page');
  Layout.setTitle('Community AutoPost');
  el.innerHTML='<div class="skeleton" style="height:300px"></div>';
  var cfg=await API.get('/admin/community-autopost/config');
