@@ -1,35 +1,20 @@
 /**
- * glulando — Member Course Player v3.5
+ * glulando — Member Course Player v3.6
  *
- * v3.5: Bugfix Scroll-Reset wirkt auch bei Navigation aus dem Space-Feed.
- *       v3.4 setzte scrollTo(0,0) nur VOR dem fetch (waehrend "Lade Kurs..."
- *       angezeigt wurde). Wenn der User aus einem Space/Community-Feed kam,
- *       restaurierte der Browser (oder Router) die Scroll-Position NACH
- *       dem render() -> "Weiter"-Button war wieder out-of-viewport.
- *       Fix: zusaetzlicher scrollTo(0,0) im rAF nach dem ersten render(),
- *       mit behavior:'auto' (instant) + documentElement+body als Fallback.
- *       Identische Wirkung wie F5-Refresh, ohne Layout-Aenderung.
- * v3.4: Bugfix "Grüner Button erst nach Refresh sichtbar".
- *       Bei In-App-Navigation (z.B. von /courses/{slug} -> /learn) blieb
- *       die Scroll-Position der Vorgängerseite erhalten -> der Button
- *       unter Video + Titel-Block war out-of-viewport. F5-Refresh setzt
- *       Scroll auf 0,0 und das Problem verschwand. Fix: scrollTo(0,0)
- *       beim Page-Init, identisch zu Browser-Refresh-Verhalten.
- * v3.3: Bugfix Zurueck-Button. Hash-Links (#/courses/...) aenderten nur den
- *       Fragment-Identifier, nicht den Pfad /learn -> Router triggerte nicht
- *       und die Seite blieb auf der Lern-Ansicht.
- *       Loesung: data-link Pattern (analog member-course-detail-redesign.js)
- *       mit echtem Pfad /courses/{slug} -> Router.navigate greift sauber.
- * v3.2: Lock-Screen zeigt jetzt HTTP-Status + Fehlermeldung (Debug),
- *       damit wir bei "Kein Zugriff" sehen WARUM (401/403/404/500/Netz).
- *       Direkter fetch statt API.get, weil API.get nur null zurueckliefert
- *       ohne Status-Info. Console-Log zusaetzlich.
- * v3.1: Route-Pattern auf :slug umgestellt (Router versteht nur :name-Syntax,
- *       {slug} wurde als Literal interpretiert -> 404 "Seite nicht gefunden").
+ * v3.6: Bugfix Fortschrittsbalken erreicht 100% wenn alle Lektionen
+ *       abgeschlossen sind. Bisher wurde progress_pct blind vom Backend
+ *       uebernommen -- das Backend zaehlt aber offenbar anders (z.B. inkl.
+ *       gesperrter Lektionen oder mit Rundungsfehler), wodurch der Balken
+ *       bei UI-seitig 100% completed stehengeblieben ist bei z.B. 87%.
+ *       Fix: progressPct wird jetzt lokal aus dem flat-Array berechnet
+ *       (completed / unlocked-or-completed). So passt der Balken IMMER
+ *       zum sichtbaren Lektionen-Status.
  *
- * Layout:
- *   Desktop: Video + Inhalt links, Kursinhalt-Sidebar rechts (mit Thumbnails)
- *   Mobile:  Sidebar als Drawer von rechts, Video full width
+ * v3.5: Scroll-Reset auch bei Navigation aus Space-Feed (mehrfach via rAF).
+ * v3.4: Scroll-Reset beim Init.
+ * v3.3: Zurueck-Button via data-link (echter Pfad statt #-Hash).
+ * v3.2: Lock-Screen mit HTTP-Status-Debug.
+ * v3.1: Route-Pattern :slug (Router-Syntax).
  *
  * Route: /courses/:slug/learn
  */
@@ -44,7 +29,6 @@ const C = {
 
 const AUTOPLAY_KEY = 'gl_course_autoplay';
 
-/* v3.5: harter Scroll-Reset (instant, alle scrollables) */
 function hardScrollTop() {
     try { window.scrollTo({ top: 0, left: 0, behavior: 'auto' }); } catch (e) {
         try { window.scrollTo(0, 0); } catch (e2) {}
@@ -65,13 +49,11 @@ function escapeHtml(s) {
 
 async function PageCoursePlayer(params, el) {
     try { Layout && Layout.setTitle && Layout.setTitle('Lernen'); } catch (e) {}
-    /* v3.4: Scroll-Reset beim Init (instant) */
     hardScrollTop();
     el.innerHTML = '<div style="padding:40px;text-align:center;color:' + C.muted + '">Lade Kurs…</div>';
 
     const slug = encodeURIComponent(params.slug);
 
-    // v3.2: Direkter fetch fuer Debug-Info bei Fehlern
     let res = null;
     let debugStatus = '?';
     let debugMessage = '';
@@ -83,9 +65,7 @@ async function PageCoursePlayer(params, el) {
             headers['Authorization'] = 'Bearer ' + State.token;
         }
         const r = await fetch(apiBase + '/courses/' + slug + '/player', {
-            method: 'GET',
-            headers: headers,
-            credentials: 'include'
+            method: 'GET', headers: headers, credentials: 'include'
         });
         debugStatus = String(r.status);
         let data = {};
@@ -115,12 +95,23 @@ async function PageCoursePlayer(params, el) {
 
     const course = res.course;
     const modules = res.modules || [];
-    let progressPct = res.progress_pct || 0;
     let autoplay = localStorage.getItem(AUTOPLAY_KEY) === '1';
     try { Layout.setTitle(course.title); } catch (e) {}
 
     const flat = [];
     modules.forEach(m => (m.lessons || []).forEach(l => flat.push({ lesson: l, module: m })));
+
+    /* v3.6: Fortschritt lokal aus tatsaechlichem Lektionen-Status berechnen.
+       Basis = freigeschaltete Lektionen (oder bereits abgeschlossene, falls
+       der Status durch ein Backend-Detail noch "locked" zurueckkommt).
+       So passt der Balken IMMER zur sichtbaren UI. */
+    function computeProgress() {
+        const counted = flat.filter(x => x.lesson.unlocked || x.lesson.completed);
+        if (!counted.length) return 0;
+        const done = counted.filter(x => x.lesson.completed).length;
+        return Math.round((done / counted.length) * 100);
+    }
+    let progressPct = computeProgress();
 
     let active = flat.find(x => x.lesson.unlocked && !x.lesson.completed)
               || flat.find(x => x.lesson.unlocked)
@@ -167,7 +158,8 @@ async function PageCoursePlayer(params, el) {
                 : await API.post('/courses/lessons/' + l.id + '/complete');
             if (r) {
                 l.completed = !wasDone;
-                if (r && typeof r.progress_pct === 'number') progressPct = r.progress_pct;
+                /* v3.6: Nicht mehr blind vom Backend uebernehmen -- lokal berechnen */
+                progressPct = computeProgress();
                 Toast && Toast.success && Toast.success(wasDone ? 'Zurückgesetzt' : '✓ Abgeschlossen');
                 if (!wasDone && autoplay) { const n = nextLesson(); if (n) active = n; }
                 else if (!wasDone) { const n = nextLesson(); if (n) active = n; }
@@ -332,9 +324,6 @@ async function PageCoursePlayer(params, el) {
 
     render();
 
-    /* v3.5: Scroll-Reset NACH render() - gegen Browser/Router Scroll-Restoration.
-       Mehrfach mit rAF + setTimeout, damit ein eventuelles spaeteres Restore
-       (z.B. durch Layout-JS) ueberschrieben wird. behavior:'auto' = instant. */
     hardScrollTop();
     if (typeof requestAnimationFrame === 'function') {
         requestAnimationFrame(function(){ hardScrollTop(); });
