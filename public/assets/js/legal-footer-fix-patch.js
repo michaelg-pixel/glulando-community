@@ -1,5 +1,9 @@
 /**
- * glulando — Legal Footer Fix Patch v1.0 (08.05.2026)
+ * glulando — Legal Footer Fix Patch v1.1 (15.05.2026)
+ *
+ * v1.1: CACHE_KEY auf v2 gebumpt — alte sessionStorage-Caches (mit leerer
+ *       Pages-Liste bei neuen Tenants) werden verworfen. Backend liefert
+ *       jetzt globale Pflichttexte als Fallback (routes-public.php v6.19).
  *
  * Zwei Probleme gleichzeitig gefixt:
  *
@@ -17,15 +21,15 @@
  *    - Fix: Legal-Links werden direkt UNTERHALB der .ap-card im Auth-Page-
  *      Wrapper gerendert (innerhalb .ap-page, nach .ap-card).
  *
- * Quelle: /api/v1/legal (gleicher Cache-Key wie community-footer.js).
- * Auf Tenant-Subdomains liefert API die published Pages der Webapp.
+ * Quelle: /api/v1/legal — liefert eigene Pages der Webapp + globalen
+ * Plattform-Fallback (routes-public.php v6.19).
  */
 (function () {
     'use strict';
 
     var MID_ID = 'gl-community-footer';
     var AUTH_ID = 'gl-auth-footer';
-    var CACHE_KEY = 'gl_legal_pages_v1';
+    var CACHE_KEY = 'gl_legal_pages_v2';
     var CACHE_TTL = 5 * 60 * 1000;
 
     var AUTH_PATHS = ['/login', '/register', '/forgot-password', '/reset-password', '/signup'];
@@ -47,10 +51,11 @@
         if (el && el.parentNode) el.parentNode.removeChild(el);
     }
 
-    // Permanent killen + GLCommunityFooter API neutralisieren
     function neutralizeCommunityFooter() {
         try {
-            sessionStorage.removeItem(CACHE_KEY); // optional, klein halten
+            // v1.1: alten v1-Cache mit-killen
+            sessionStorage.removeItem('gl_legal_pages_v1');
+            sessionStorage.removeItem(CACHE_KEY);
         } catch (e) {}
         if (window.GLCommunityFooter) {
             window.GLCommunityFooter.refresh = killMidFooter;
@@ -170,7 +175,6 @@
 
     function tick() {
         killMidFooter();
-        // Auth-Footer bei jeder Tick refreshen falls er fehlt
         if (isAuthPath() && !document.getElementById(AUTH_ID)) {
             refreshAuthFooter();
         } else if (!isAuthPath()) {
@@ -179,7 +183,6 @@
         }
     }
 
-    // MutationObserver: gegen Re-Inject von community-footer.js
     var obs = new MutationObserver(function (muts) {
         for (var i = 0; i < muts.length; i++) {
             var added = muts[i].addedNodes;
@@ -200,16 +203,13 @@
         neutralizeCommunityFooter();
         try { obs.observe(document.body, { childList: true, subtree: true }); } catch (e) {}
         tick();
-        // Bei Auth-Page beim Resize neu rendern (Mobile/Desktop-Layout)
         window.addEventListener('resize', function () {
             if (isAuthPath()) refreshAuthFooter();
         });
-        // Bei SPA-Navigation
         window.addEventListener('popstate', function () { setTimeout(tick, 80); });
         if (window.Router && typeof Router.afterEach === 'function') {
             Router.afterEach(function () { setTimeout(tick, 80); });
         }
-        // Periodischer Sicherheits-Tick gegen alte Patches
         setInterval(tick, 1000);
     }
 
