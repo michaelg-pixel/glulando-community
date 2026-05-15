@@ -1,5 +1,12 @@
 /**
- * glulando — Member Register Consent Upgrade v1.6
+ * glulando — Member Register Consent Upgrade v1.7
+ * v1.7 (20260515): Hardcoded Legal-Footer-Block am Ende des Markups entfernt.
+ *                  Auf /register wurden zwei Footer-Menues angezeigt — der
+ *                  hardcoded Block (Impressum/Datenschutz/AGB statisch) und
+ *                  der dynamische #gl-legal-footer aus legal-footer.js +
+ *                  legal-footer-tenant-patch.js. Jetzt: nur der dynamische
+ *                  Footer aus /api/v1/legal bleibt — multi-tenant-faehig,
+ *                  inkl. Widerrufsbelehrung wenn vorhanden.
  * v1.6 (20260509): Branding IMMER laden (auch auf Hauptdomain glulando.de
  *                  und app.glulando.de). Frueher: nur bei Subdomain. Folge:
  *                  /register zeigte Default "glulando"-Text statt Community-Logo.
@@ -130,14 +137,9 @@ async function PageRegisterV2(_, el) {
         '<p style="text-align:center;margin-top:16px;font-size:13px;"><a href="/login' + (redir ? '?redirect=' + encodeURIComponent(redir) : '') + '" data-link style="color:' + brandColor + ';">Bereits ein Konto? Anmelden</a></p>' +
         '</div>' +
 
-        '<div style="margin-top:20px;padding:12px 16px;text-align:center;font-size:12px;color:#9ca3af;">' +
-        '<a href="/legal/impressum" data-link style="color:#9ca3af;text-decoration:none;margin:0 8px;">Impressum</a>' +
-        '<span style="color:#d1d5db;">|</span>' +
-        '<a href="/legal/datenschutz" data-link style="color:#9ca3af;text-decoration:none;margin:0 8px;">Datenschutz</a>' +
-        '<span style="color:#d1d5db;">|</span>' +
-        '<a href="/legal/agb" data-link style="color:#9ca3af;text-decoration:none;margin:0 8px;">AGB</a>' +
-        '<div style="margin-top:6px;font-size:11px;color:#d1d5db;">\u00a9 ' + new Date().getFullYear() + ' Glulando &mdash; Powered by glulando</div>' +
-        '</div>' +
+        // v1.7: hardcoded Legal-Footer entfernt. Footer wird jetzt dynamisch
+        // von legal-footer.js + legal-footer-tenant-patch.js aus /api/v1/legal
+        // injiziert (#gl-legal-footer) — multi-tenant-faehig, inkl. Widerruf.
 
         '</div>';
 
