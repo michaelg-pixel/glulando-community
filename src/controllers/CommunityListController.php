@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando — Community List Controller v2.4
+ * glulando — Community List Controller v2.5
+ * v2.5: SECURITY-FIX — list()-Fallback prueft tenants.owner_user_id (kein Cross-Tenant-Leak mehr)
+ *       + delete() loescht zugehoerige user_community_memberships (keine Geister-Eintraege mehr)
  * v2.4: + is_system_protected im list()-Response + delete()-Guard (403 bei Schutz)
  * v2.3: Auto-Bunny-Provisioning bei create() + Deprovisioning bei delete()
  * v2.2: create() wechselt NICHT mehr active_webapp_id + legt community_ai_config an
@@ -96,11 +98,19 @@ class CommunityListController
                 $communities = $this->db->query("SELECT id, name, emoji, subdomain, logo_url, primary_color, secondary_color, accent_color, status, visibility, join_price_eur, stripe_price_id, digistore_product_id, payment_type, is_system_protected FROM webapps WHERE status = 'active' ORDER BY id ASC");
             } elseif ($userId) {
                 $communities = $this->db->query("SELECT w.id, w.name, w.emoji, w.subdomain, w.logo_url, w.primary_color, w.secondary_color, w.accent_color, w.status, w.visibility, w.join_price_eur, w.stripe_price_id, w.digistore_product_id, w.payment_type, w.is_system_protected FROM webapps w JOIN user_community_memberships ucm ON ucm.webapp_id = w.id WHERE ucm.user_id = ? AND ucm.role = 'moderator' AND w.status = 'active' ORDER BY w.id ASC", [$userId]);
+
+                // v2.5 SECURITY: Fallback NUR fuer eigene Tenants (owner_user_id = $userId).
+                // Vorher: jeder mit gleicher tenant_id konnte fremde Communities sehen/uebernehmen.
                 if (empty($communities)) {
                     $tenantId = is_object($user) ? (int)($user->tenant_id ?? 0) : 0;
                     if ($tenantId) {
-                        $communities = $this->db->query("SELECT id, name, emoji, subdomain, logo_url, primary_color, secondary_color, accent_color, status, visibility, join_price_eur, stripe_price_id, digistore_product_id, payment_type, is_system_protected FROM webapps WHERE tenant_id = ? AND status = 'active' ORDER BY id ASC", [$tenantId]);
-                        foreach ($communities as $c) { $this->db->execute("INSERT IGNORE INTO user_community_memberships (user_id, webapp_id, role, joined_at) VALUES (?, ?, 'moderator', NOW())", [$userId, $c->id]); }
+                        $ownTenant = $this->db->queryOne("SELECT id FROM tenants WHERE id = ? AND owner_user_id = ?", [$tenantId, $userId]);
+                        if ($ownTenant) {
+                            $communities = $this->db->query("SELECT id, name, emoji, subdomain, logo_url, primary_color, secondary_color, accent_color, status, visibility, join_price_eur, stripe_price_id, digistore_product_id, payment_type, is_system_protected FROM webapps WHERE tenant_id = ? AND status = 'active' ORDER BY id ASC", [$tenantId]);
+                            foreach ($communities as $c) {
+                                $this->db->execute("INSERT IGNORE INTO user_community_memberships (user_id, webapp_id, role, joined_at) VALUES (?, ?, 'moderator', NOW())", [$userId, $c->id]);
+                            }
+                        }
                     }
                 }
             } else {
@@ -220,7 +230,7 @@ class CommunityListController
         Response::success(['community' => $c]);
     }
 
-    /** v2.4: System-Protection-Guard + Auto-Bunny-Deprovisioning */
+    /** v2.5: Memberships werden mitgeloescht; v2.4: System-Protection-Guard + Auto-Bunny-Deprovisioning */
     public function delete(array $params = []): void
     {
         $userId = $this->getUserId();
@@ -254,6 +264,10 @@ class CommunityListController
         try {
             $this->autoDeprovisionBunny($id);
             $this->db->execute("UPDATE webapps SET status = 'deleted' WHERE id = ?", [$id]);
+
+            // v2.5: Alle Memberships fuer diese Webapp aufraeumen (keine Geister-Eintraege mehr)
+            $this->db->execute("DELETE FROM user_community_memberships WHERE webapp_id = ?", [$id]);
+
             $u = $this->db->queryOne("SELECT active_webapp_id FROM users WHERE id = ?", [$userId]);
             if ((int)($u->active_webapp_id ?? 0) === $id) {
                 $other = $this->db->queryOne("SELECT w.id FROM webapps w JOIN user_community_memberships ucm ON ucm.webapp_id = w.id WHERE ucm.user_id = ? AND ucm.role = 'moderator' AND w.status = 'active' AND w.id != ? LIMIT 1", [$userId, $id]);
