@@ -1,6 +1,13 @@
 <?php
 /**
- * glulando — Community List Controller v2.5
+ * glulando — Community List Controller v2.6
+ * v2.6 15.05.2026: create() — niche aus Payload uebernehmen (max 200 Zeichen,
+ *       mind. 3) + KiExpertSeedingService und ContentCalendarSeedingService
+ *       asynchron via register_shutdown_function triggern (analog
+ *       AuthController::signupAdmin). Damit bekommt jede neu erstellte
+ *       2./3. Community automatisch 10 KI-Experten + 30 Tage Posts + KI-Coach.
+ *       Vorher: 2./3. Community blieb leer, Admin musste manuell ueber das
+ *       AutoPost-Modal seeden.
  * v2.5: SECURITY-FIX — list()-Fallback prueft tenants.owner_user_id (kein Cross-Tenant-Leak mehr)
  *       + delete() loescht zugehoerige user_community_memberships (keine Geister-Eintraege mehr)
  * v2.4: + is_system_protected im list()-Response + delete()-Guard (403 bei Schutz)
@@ -14,6 +21,8 @@ namespace Glulando\Controllers;
 use Glulando\Core\Database;
 use Glulando\Core\Response;
 use Glulando\Services\BunnyProvisionService;
+use Glulando\Services\KiExpertSeedingService;
+use Glulando\Services\ContentCalendarSeedingService;
 
 class CommunityListController
 {
@@ -100,7 +109,6 @@ class CommunityListController
                 $communities = $this->db->query("SELECT w.id, w.name, w.emoji, w.subdomain, w.logo_url, w.primary_color, w.secondary_color, w.accent_color, w.status, w.visibility, w.join_price_eur, w.stripe_price_id, w.digistore_product_id, w.payment_type, w.is_system_protected FROM webapps w JOIN user_community_memberships ucm ON ucm.webapp_id = w.id WHERE ucm.user_id = ? AND ucm.role = 'moderator' AND w.status = 'active' ORDER BY w.id ASC", [$userId]);
 
                 // v2.5 SECURITY: Fallback NUR fuer eigene Tenants (owner_user_id = $userId).
-                // Vorher: jeder mit gleicher tenant_id konnte fremde Communities sehen/uebernehmen.
                 if (empty($communities)) {
                     $tenantId = is_object($user) ? (int)($user->tenant_id ?? 0) : 0;
                     if ($tenantId) {
@@ -136,7 +144,7 @@ class CommunityListController
         }
     }
 
-    /** v2.3: + Auto-Bunny-Provisioning */
+    /** v2.6: + niche + KI-Seeding (Experten + Calendar) async; v2.3: + Bunny */
     public function create(array $params = []): void
     {
         $userId = $this->getUserId();
@@ -148,6 +156,11 @@ class CommunityListController
         if (strlen($subdomain) < 3) { Response::error('Subdomain min. 3 Zeichen.', 422); return; }
         $exists = $this->db->queryOne("SELECT id FROM webapps WHERE subdomain = ?", [$subdomain]);
         if ($exists) { Response::error('Subdomain vergeben.', 409); return; }
+
+        // v2.6: Niche-Validierung. Frontend erzwingt mind. 3 Zeichen, hier defensiv.
+        $niche = trim((string)($d['niche'] ?? ''));
+        $niche = mb_substr($niche, 0, 200);
+        if (mb_strlen($niche) < 3) { Response::error('Nische erforderlich (mind. 3 Zeichen).', 422); return; }
 
         $visibility = in_array($d['visibility'] ?? '', ['public','paid','secret']) ? $d['visibility'] : 'public';
         $vf = $this->visibilityFields($visibility);
@@ -162,19 +175,42 @@ class CommunityListController
 
         try {
             $tenantId = $this->db->insert("INSERT INTO tenants (owner_user_id, name, subdomain, status, plan, created_at) VALUES (?, ?, ?, 'active', 'starter', NOW())", [$userId, $name, $subdomain]);
+            // v2.6: niche-Spalte mit befuellen
             $webappId = $this->db->insert(
-                "INSERT INTO webapps (tenant_id, name, emoji, subdomain, logo_url, primary_color, secondary_color, accent_color, visibility, is_discoverable, join_type, join_price_eur, stripe_price_id, digistore_product_id, payment_type, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', NOW())",
-                [$tenantId, $name, trim($d['emoji'] ?? '') ?: null, $subdomain, $d['logo_url'] ?? null, $d['primary_color'] ?? '#0d9488', $d['secondary_color'] ?? '#64748b', $d['accent_color'] ?? '#f59e0b', $visibility, $vf['is_discoverable'], $vf['join_type'], $joinPrice, $stripePriceId, $digistoreProductId, $paymentType]
+                "INSERT INTO webapps (tenant_id, name, emoji, subdomain, niche, logo_url, primary_color, secondary_color, accent_color, visibility, is_discoverable, join_type, join_price_eur, stripe_price_id, digistore_product_id, payment_type, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', NOW())",
+                [$tenantId, $name, trim($d['emoji'] ?? '') ?: null, $subdomain, $niche, $d['logo_url'] ?? null, $d['primary_color'] ?? '#0d9488', $d['secondary_color'] ?? '#64748b', $d['accent_color'] ?? '#f59e0b', $visibility, $vf['is_discoverable'], $vf['join_type'], $joinPrice, $stripePriceId, $digistoreProductId, $paymentType]
             );
             $this->db->insert("INSERT INTO user_community_memberships (user_id, webapp_id, role, joined_at) VALUES (?, ?, 'moderator', NOW())", [$userId, $webappId]);
             $this->db->execute("INSERT IGNORE INTO webapp_credits (webapp_id, balance) VALUES (?, 0)", [$webappId]);
             $this->db->execute("INSERT IGNORE INTO community_ai_config (webapp_id, fake_members_enabled, fake_members_count, fake_members_auto_retire, created_at, updated_at) VALUES (?, 0, 5, 1, NOW(), NOW())", [$webappId]);
             $this->autoProvisionBunny((int)$webappId);
 
+            // v2.6: KI-Seeding asynchron nach fastcgi_finish_request
+            $seedWid = (int)$webappId;
+            $seedNiche = $niche;
+            $seedCom = $name;
+            register_shutdown_function(function () use ($seedWid, $seedNiche, $seedCom) {
+                if (function_exists('fastcgi_finish_request')) { @fastcgi_finish_request(); }
+                @ignore_user_abort(true);
+                @set_time_limit(180);
+                try {
+                    KiExpertSeedingService::seedFromNiche($seedWid, $seedNiche, $seedCom);
+                } catch (\Throwable $e) {
+                    error_log("[CommunityCreate] Expert seeding failed wid={$seedWid}: " . $e->getMessage());
+                }
+                try {
+                    ContentCalendarSeedingService::seedForWebapp($seedWid, $seedNiche, $seedCom);
+                } catch (\Throwable $e) {
+                    error_log("[CommunityCreate] Calendar seeding failed wid={$seedWid}: " . $e->getMessage());
+                }
+            });
+
             $responseData = [
                 'webapp_id' => $webappId,
                 'subdomain' => $subdomain . '.glulando.de',
                 'visibility' => $visibility,
+                'niche' => $niche,
+                'seeding_started' => true,
             ];
             if ($visibility === 'paid') {
                 $responseData['payment'] = [
@@ -244,7 +280,6 @@ class CommunityListController
         $webapp = $this->db->queryOne("SELECT id, name, tenant_id, is_system_protected FROM webapps WHERE id = ? AND status = 'active'", [$id]);
         if (!$webapp) { Response::error('Community nicht gefunden.', 404); return; }
 
-        // v2.4: System-Schutz greift fuer ALLE Rollen (auch SuperAdmin)
         if ((int)($webapp->is_system_protected ?? 0) === 1) {
             Response::error("Diese System-Community ist gesch\u{00fc}tzt und kann nicht gel\u{00f6}scht werden.", 403);
             return;
@@ -264,8 +299,6 @@ class CommunityListController
         try {
             $this->autoDeprovisionBunny($id);
             $this->db->execute("UPDATE webapps SET status = 'deleted' WHERE id = ?", [$id]);
-
-            // v2.5: Alle Memberships fuer diese Webapp aufraeumen (keine Geister-Eintraege mehr)
             $this->db->execute("DELETE FROM user_community_memberships WHERE webapp_id = ?", [$id]);
 
             $u = $this->db->queryOne("SELECT active_webapp_id FROM users WHERE id = ?", [$userId]);
