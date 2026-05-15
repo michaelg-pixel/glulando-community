@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — API Integration Controller
+ * glulando.de — API Integration Controller v3.6
+ * UPD 15.05.2026: + update() propagiert Master-Key bei SuperAdmin-Saves
+ *                 automatisch an alle auto_provisioned=1 Kopien. Verhindert
+ *                 Drift wenn Master-Key aktualisiert wird (neuer Token,
+ *                 abgelaufener Key etc.) und Sub-Communities noch alten haben.
  * UPD 11.05.2026: index() zeigt KEINE Platform-Shared SuperAdmin-Keys mehr.
  *                 Frische Tenants sahen Anthropic/OpenAI/Gemini als "verfuegbar"
  *                 obwohl es Plattform-Fallback war — Verwirrung beim Onboarding.
@@ -21,6 +25,7 @@ use Glulando\Core\Database;
 use Glulando\Core\Response;
 use Glulando\Services\EncryptionService;
 use Glulando\Services\BunnyProvisionService;
+use Glulando\Services\ApiKeyInheritanceService;
 
 class ApiIntegrationController
 {
@@ -177,7 +182,26 @@ class ApiIntegrationController
         if (empty($sets)) { Response::error('Keine Aenderungen.', 422); return; }
         $vals[] = $id; $vals[] = $webappId;
         $this->db->execute("UPDATE webapp_api_integrations SET " . implode(', ', $sets) . " WHERE id = ? AND webapp_id = ?", $vals);
-        Response::success(['message' => 'Integration aktualisiert.']);
+
+        // UPD 15.05.2026: Master-Slave-Sync. Wenn SuperAdmin seinen share_with_tenant=1 Key
+        // aendert (Key oder Endpoint), propagieren an alle auto_provisioned=1 Kopien.
+        $syncedCount = 0;
+        try {
+            $keyChanged = isset($data['api_key']) && !str_contains((string)$data['api_key'], '●');
+            $endpointChanged = isset($data['api_endpoint']);
+            $configChanged = isset($data['config_json']);
+            if ($keyChanged || $endpointChanged || $configChanged) {
+                $r = ApiKeyInheritanceService::propagateMasterKey($id);
+                $syncedCount = (int)($r['synced'] ?? 0);
+            }
+        } catch (\Throwable $e) {
+            error_log("[ApiIntegration::update] propagateMasterKey failed id={$id}: " . $e->getMessage());
+        }
+
+        Response::success([
+            'message' => 'Integration aktualisiert.' . ($syncedCount > 0 ? " ({$syncedCount} Sub-Communities synchronisiert)" : ''),
+            'synced_subcommunities' => $syncedCount,
+        ]);
     }
 
     public function delete(array $params = []): void
