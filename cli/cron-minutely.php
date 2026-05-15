@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Cron: Minutely v1.7
+ * glulando.de — Cron: Minutely v1.8
+ * v1.8: + BoostCleanup (abgelaufene Post-Boosts is_pinned=0 / boost_until=NULL)
  * v1.7: + EventReminders (60min/15min/start Push fuer RSVP=going)
  * v1.6: FIX — register() entfernt (existierte nicht, crashte den gesamten Cron)
  * v1.5: + FakeMemberLangPatch registrieren (EN-Communities posten auf Englisch)
@@ -41,3 +42,7 @@ runBulkAvatarQueue();
 // v1.7: Event-Reminder Pushes (60min / 15min / Start)
 require_once __DIR__ . '/../src/cron/event-reminders-runner.php';
 runEventReminders();
+
+// v1.8: Boost-Cleanup (abgelaufene Post-Boosts wieder einsortieren)
+require_once __DIR__ . '/../src/cron/boost-cleanup-runner.php';
+runBoostCleanup();
