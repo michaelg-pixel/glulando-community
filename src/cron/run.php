@@ -1,6 +1,16 @@
 <?php
 /**
- * glulando.de — Cron Runner v6.3
+ * glulando.de — Cron Runner v6.4
+ * v6.4 15.05.2026: RACE-CONDITION-FIX in publishScheduledPosts.
+ *      Problem (Bug 14.05.2026): scheduled_post 82 wurde 2x als Post 1323+1324
+ *      veroeffentlicht, weil minutely+hourly Cron parallel/ueberlappend liefen.
+ *      Alter Code: SELECT(scheduled) -> INSERT(posts) -> UPDATE(status=published).
+ *      Zeitfenster zwischen SELECT und UPDATE -> zweiter Worker sieht Post noch
+ *      als 'scheduled' und publiziert ihn ein zweites Mal.
+ *      Fix: 1) File-Lock (flock) verhindert Parallel-Ausfuehrung der Funktion,
+ *           2) Atomic Claim: UPDATE status='published' WHERE id=? AND status='scheduled'
+ *              VOR dem INSERT — affected_rows=0 -> Race verloren, skip.
+ *      Defense-in-Depth: selbst wenn Lock versagt, faengt der Claim das Duplikat.
  * v6.3 11.05.2026: publishScheduledPosts uebernimmt is_ai_generated,
  *      fake_member_id, display_name_override, avatar_url_override aus
  *      scheduled_posts (fuer 🤖-KI-Badge im Feed). Welcome-Posts der
@@ -187,40 +197,65 @@ function runFunnelTrafficBilling(): void { try { $db = Database::getInstance(); 
 function runFunnelAnalysis(): void { try { $svc = new \Glulando\Services\FunnelAnalysisCronService(); $stats = $svc->run(); echo "  Funnel-Analyse: {$stats['analyzed']} analysiert, {$stats['pushed']} Alerts, {$stats['failed']} Fehler\n"; } catch (\Throwable $e) { echo "  Funnel-Analyse Error: " . $e->getMessage() . "\n"; } }
 function runBehavioralEngine(): void { try { $engine = new \Glulando\Services\BehavioralEngineService(); $stats = $engine->run(); echo "  Behavioral: {$stats['sent']} sent, {$stats['skipped']} skip, {$stats['failed']} fail\n"; } catch (\Throwable $e) { echo "  Behavioral Error: " . $e->getMessage() . "\n"; } }
 function processAutoReplyQueue(Database $db): void { processAutoReplyQueueV3($db); }
-/* v6.3: + is_ai_generated/fake_member_id/display_name_override/avatar_url_override
-        + auto-pin Welcome (seeding_source='signup_30day_seed_welcome') fuer 7 Tage.
-   v6.1: media_type-Normalisierung; v5.7: buildPublishMetadata + CTA-Override */
+
+/* v6.4 RACE-CONDITION-FIX: File-Lock + Atomic Claim.
+   - File-Lock (flock LOCK_EX|LOCK_NB) verhindert, dass minutely+hourly Cron
+     gleichzeitig in die Funktion laufen.
+   - Atomic Claim: UPDATE scheduled_posts SET status='published' WHERE id=? AND
+     status='scheduled' VOR dem INSERT. Affected-Rows=0 -> Race verloren -> skip.
+     Damit selbst bei Lock-Versagen (z.B. anderer Mount, anderer Server) keine
+     Duplikat-Posts mehr moeglich.
+   - published_post_id wird NACH dem INSERT separat geschrieben (Reihenfolge egal,
+     da Status bereits geclaimt). */
 function publishScheduledPosts(Database $db): void {
-    $pending = $db->query("SELECT * FROM scheduled_posts WHERE status = 'scheduled' AND scheduled_at <= NOW() ORDER BY scheduled_at ASC LIMIT 50");
-    if (empty($pending)) return;
-    $published = 0;
-    foreach ($pending as $sp) {
-        try {
-            $meta = \Glulando\Controllers\ScheduledPostController::buildPublishMetadata($sp);
-            $linkedType = !empty($sp->cta_url) ? null : ($sp->linked_type ?? null);
-            $linkedId   = !empty($sp->cta_url) ? null : ($sp->linked_id ?? null);
-            $mediaType  = \Glulando\Controllers\ScheduledPostController::normalizeMediaType($sp->media_type);
-            $isAi       = (int)($sp->is_ai_generated ?? 0);
-            $fakeMid    = $sp->fake_member_id ?? null;
-            $nameOv     = $sp->display_name_override ?? null;
-            $avatarOv   = $sp->avatar_url_override ?? null;
-            $isWelcome  = ($sp->seeding_source ?? '') === 'signup_30day_seed_welcome';
-            $isPinned   = $isWelcome ? 1 : 0;
-            $boostUntil = $isWelcome ? gmdate('Y-m-d H:i:s', time() + 7*86400) : null;
-            $postId = $db->insert(
-                "INSERT INTO posts (webapp_id, user_id, content, media_url, media_type, image_url, likes_count, comments_count, is_pinned, boost_until, is_ai_generated, fake_member_id, display_name_override, avatar_url_override, linked_type, linked_id, metadata, created_at, last_activity_at) VALUES (?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())",
-                [$sp->webapp_id, $sp->user_id, $sp->content, $sp->media_url, $mediaType, $sp->image_url ?? null, $isPinned, $boostUntil, $isAi, $fakeMid, $nameOv, $avatarOv, $linkedType, $linkedId, $meta]
-            );
-            $db->execute("UPDATE scheduled_posts SET status = 'published', published_post_id = ? WHERE id = ?", [$postId, $sp->id]);
-            try { \Glulando\Controllers\ScheduledPostController::sendPublishPush((int)$sp->webapp_id, (int)$postId, (string)$sp->content); } catch (\Throwable $e) {}
-            $published++;
-        } catch (\Throwable $e) {
-            error_log("[ScheduledPost #{$sp->id}] publish failed: " . $e->getMessage());
-            $db->execute("UPDATE scheduled_posts SET status = 'failed' WHERE id = ?", [$sp->id]);
-        }
+    $lockFile = sys_get_temp_dir() . '/glulando_publish_scheduled.lock';
+    $fp = @fopen($lockFile, 'c');
+    if (!$fp || !flock($fp, LOCK_EX | LOCK_NB)) {
+        if ($fp) fclose($fp);
+        return; // anderer Worker laeuft bereits
     }
-    echo "  Scheduled Posts: {$published} veroeffentlicht\n";
+    try {
+        $pending = $db->query("SELECT * FROM scheduled_posts WHERE status = 'scheduled' AND scheduled_at <= NOW() ORDER BY scheduled_at ASC LIMIT 50");
+        if (empty($pending)) return;
+        $published = 0;
+        foreach ($pending as $sp) {
+            // Atomic Claim: nur ein Worker bekommt diese Zeile.
+            $claimed = $db->execute(
+                "UPDATE scheduled_posts SET status = 'published' WHERE id = ? AND status = 'scheduled'",
+                [$sp->id]
+            );
+            if ($claimed !== 1) continue; // Race verloren
+            try {
+                $meta = \Glulando\Controllers\ScheduledPostController::buildPublishMetadata($sp);
+                $linkedType = !empty($sp->cta_url) ? null : ($sp->linked_type ?? null);
+                $linkedId   = !empty($sp->cta_url) ? null : ($sp->linked_id ?? null);
+                $mediaType  = \Glulando\Controllers\ScheduledPostController::normalizeMediaType($sp->media_type);
+                $isAi       = (int)($sp->is_ai_generated ?? 0);
+                $fakeMid    = $sp->fake_member_id ?? null;
+                $nameOv     = $sp->display_name_override ?? null;
+                $avatarOv   = $sp->avatar_url_override ?? null;
+                $isWelcome  = ($sp->seeding_source ?? '') === 'signup_30day_seed_welcome';
+                $isPinned   = $isWelcome ? 1 : 0;
+                $boostUntil = $isWelcome ? gmdate('Y-m-d H:i:s', time() + 7*86400) : null;
+                $postId = $db->insert(
+                    "INSERT INTO posts (webapp_id, user_id, content, media_url, media_type, image_url, likes_count, comments_count, is_pinned, boost_until, is_ai_generated, fake_member_id, display_name_override, avatar_url_override, linked_type, linked_id, metadata, created_at, last_activity_at) VALUES (?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())",
+                    [$sp->webapp_id, $sp->user_id, $sp->content, $sp->media_url, $mediaType, $sp->image_url ?? null, $isPinned, $boostUntil, $isAi, $fakeMid, $nameOv, $avatarOv, $linkedType, $linkedId, $meta]
+                );
+                $db->execute("UPDATE scheduled_posts SET published_post_id = ? WHERE id = ?", [$postId, $sp->id]);
+                try { \Glulando\Controllers\ScheduledPostController::sendPublishPush((int)$sp->webapp_id, (int)$postId, (string)$sp->content); } catch (\Throwable $e) {}
+                $published++;
+            } catch (\Throwable $e) {
+                error_log("[ScheduledPost #{$sp->id}] publish failed: " . $e->getMessage());
+                $db->execute("UPDATE scheduled_posts SET status = 'failed', published_post_id = NULL WHERE id = ?", [$sp->id]);
+            }
+        }
+        if ($published > 0) echo "  Scheduled Posts: {$published} veroeffentlicht\n";
+    } finally {
+        flock($fp, LOCK_UN);
+        fclose($fp);
+    }
 }
+
 function processScheduledCalls(Database $db): void { $pEnabled = $db->queryOne("SELECT `value` FROM platform_settings WHERE `key`='telephony_enabled'"); if (!$pEnabled || $pEnabled->value !== 'true') { echo "  Telefonie: nicht aktiv\n"; return; } $pProvider = $db->queryOne("SELECT `value` FROM platform_settings WHERE `key`='telephony_provider'"); $pKeyEnc = $db->queryOne("SELECT `value` FROM platform_settings WHERE `key`='telephony_api_key_enc'"); $provider = $pProvider->value ?? ''; $apiKey = !empty($pKeyEnc->value) ? base64_decode($pKeyEnc->value) : ''; if (empty($provider) || empty($apiKey)) { echo "  Telefonie: Kein Provider/Key\n"; return; } $pending = $db->query("SELECT sc.* FROM telephony_scheduled_calls sc WHERE sc.status = 'pending' AND sc.scheduled_at <= NOW() AND sc.retry_count < 3 ORDER BY sc.scheduled_at ASC LIMIT 20"); if (empty($pending)) { echo "  Telefonie: Keine pending Calls\n"; return; } $adapter = match($provider) { 'retell'=>new \Glulando\Services\Adapters\RetellAdapter($apiKey), 'vapi'=>new \Glulando\Services\Adapters\VapiAdapter($apiKey), 'bland'=>new \Glulando\Services\Adapters\BlandAdapter($apiKey), default=>null }; if (!$adapter) { echo "  Telefonie: Unbekannter Provider\n"; return; } $processed = 0; $failed = 0; foreach ($pending as $call) { $consentType = match($call->call_type) { 'reminder'=>'outbound_reminder', 'followup','webinar_followup'=>'outbound_followup', 'sales','lead_qualify'=>'outbound_sales', 'accountability'=>'outbound_accountability', default=>'outbound_followup' }; $consent = $db->queryOne("SELECT id FROM telephony_consents WHERE user_id=? AND webapp_id=? AND consent_type=? AND granted=1 AND revoked_at IS NULL", [$call->user_id, $call->webapp_id, $consentType]); if (!$consent) { $db->execute("UPDATE telephony_scheduled_calls SET status='no_consent' WHERE id=?", [$call->id]); continue; } try { $credits = new \Glulando\Services\CreditService(); $balance = $credits->getBalance($call->user_id, $call->webapp_id); if ($balance < 5) { $db->execute("UPDATE telephony_scheduled_calls SET status='failed',retry_count=retry_count+1 WHERE id=?", [$call->id]); $failed++; continue; } $result = $adapter->createCall(['to_number'=>$call->phone_number,'context'=>$call->script_prompt??'','purpose'=>$call->call_type]); $db->execute("INSERT INTO telephony_calls (webapp_id,user_id,call_id,to_number,purpose,status,credits_used,provider,direction,call_type,consent_verified,created_at) VALUES (?,?,?,?,?,'initiated',5,?,'outbound',?,1,NOW())", [$call->webapp_id,$call->user_id,$result['call_id']??'',$call->phone_number,$call->call_type,$provider,$call->call_type]); $credits->deduct($call->user_id, $call->webapp_id, 5, 'phone_scheduled', "Scheduled: {$call->call_type}"); $db->execute("UPDATE telephony_scheduled_calls SET status='executed' WHERE id=?", [$call->id]); $processed++; } catch (\Throwable $e) { $db->execute("UPDATE telephony_scheduled_calls SET retry_count=retry_count+1 WHERE id=?", [$call->id]); $failed++; } usleep(500000); } $db->execute("UPDATE telephony_scheduled_calls SET status='failed' WHERE status='pending' AND retry_count>=3"); echo "  Telefonie: {$processed} ok, {$failed} failed\n"; }
 function cleanupTelephonyData(Database $db): void { $rec = $db->execute("UPDATE telephony_calls SET recording_url=NULL WHERE recording_url IS NOT NULL AND created_at<DATE_SUB(NOW(),INTERVAL 30 DAY)"); $tr = $db->execute("UPDATE telephony_calls SET transcript=NULL WHERE transcript IS NOT NULL AND created_at<DATE_SUB(NOW(),INTERVAL 90 DAY)"); echo "  DSGVO: {$rec} Recordings, {$tr} Transkripte\n"; $revoked = $db->query("SELECT DISTINCT user_id,webapp_id FROM telephony_consents WHERE consent_type IN ('call_recording','call_transcript') AND revoked_at IS NOT NULL AND revoked_at>DATE_SUB(NOW(),INTERVAL 1 DAY)"); foreach ($revoked as $r) { $db->execute("UPDATE telephony_calls SET recording_url=NULL,transcript=NULL WHERE user_id=? AND webapp_id=?", [$r->user_id, $r->webapp_id]); } echo "  DSGVO: " . count($revoked) . " widerrufen\n"; }
 function syncStripePayoutFees(Database $db): void { $pending = $db->query("SELECT id,stripe_payout_id,amount_cents,lexoffice_status FROM stripe_payouts WHERE fee_cents=0 AND status='paid' ORDER BY created_at DESC LIMIT 20"); if (empty($pending)) { echo "  Stripe: Keine\n"; return; } $row = $db->queryOne("SELECT `value` FROM platform_settings WHERE `key`='stripe_secret_key'"); $sk = $row->value ?? (getenv('STRIPE_SECRET_KEY') ?: ''); if (empty($sk)) { echo "  Stripe: Kein Key\n"; return; } foreach ($pending as $p) { $fees = fetchPayoutFees($sk, $p->stripe_payout_id); if ($fees === null) continue; $net = $p->amount_cents - $fees; $db->execute("UPDATE stripe_payouts SET fee_cents=?,net_cents=?,updated_at=NOW() WHERE id=?", [$fees,$net,$p->id]); if ($p->lexoffice_status === 'pending' && $fees > 0) createLexofficeBelege($db, $p, $fees, $net); usleep(200000); } }
