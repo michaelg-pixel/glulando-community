@@ -1,14 +1,18 @@
 <?php
 /**
- * glulando.de — Compliance Controller v1.9
+ * glulando.de — Compliance Controller v1.10
+ * v1.10 15.05.2026: legalPage() Plattform-Fallback (webapp_id IS NULL) gilt
+ *   jetzt fuer ALLE Communities (nicht nur PLATFORM_WEBAPP_ID=1). Neue Tenants
+ *   ohne eigene legal_pages liefern damit die globalen Pflichttexte aus
+ *   /legal/{type} — passend zum /api/v1/legal-Footer (routes-public.php v6.19).
+ *   adminLegalPages() bleibt v1.9: Tenants bekommen Plattform-Texte NICHT als
+ *   Wizard-Vorlage (DSGVO — falsche Anbieterdaten in Kunden-Communities).
  * v1.9 13.05.2026: adminLegalPages() liefert keine Plattform-Default-Texte
  *   (webapp_id IS NULL) mehr an Tenants. Neu angelegte Communities sahen
  *   sonst Michaels Plattform-Impressum/Datenschutz/AGB als "Vorlage" und
  *   konnten diese versehentlich uebernehmen — DSGVO-Risiko + falsche
  *   Anbieterdaten in Kunden-Communities. platform_pages bleibt als Key im
  *   Response (=[]) fuer Backward-Compat mit dem Frontend (admin-legal-wizard).
- *   Public legalPage() bleibt unveraendert — Plattform-Fallback nur fuer
- *   die Haupt-WebApp (PLATFORM_WEBAPP_ID).
  * v1.8 06.05.2026: FIX executeDataDeletion() — password_hash existiert nicht.
  *   Spalte heisst 'password'. Vorher schlug die Datenloeschung mit SQL-Error
  *   ab → User-Anonymisierung wurde nie durchgefuehrt → DSGVO Art. 17 Verletzung.
@@ -121,18 +125,18 @@ class ComplianceController
             }
         }
 
-        // Plattform-Default NUR fuer Haupt-WebApp glulando.de (oeffentlich)
-        if ($webappId === self::PLATFORM_WEBAPP_ID) {
-            $result = $this->db->query(
-                "SELECT title, content, version, updated_at FROM legal_pages
-                 WHERE webapp_id IS NULL AND page_type = ? AND published = TRUE",
-                [$type]
-            );
-            if (!empty($result)) {
-                $page = $result[0];
-                Response::success(['type' => $type, 'title' => $page->title, 'content' => $page->content, 'version' => $page->version, 'updated_at' => $page->updated_at]);
-                return;
-            }
+        // v1.10: Plattform-Default-Fallback (webapp_id IS NULL) fuer ALLE Tenants.
+        // Vorher: Nur fuer PLATFORM_WEBAPP_ID=1. Neue Tenants ohne eigene Pages
+        // bekamen 404 → Footer-Links waren tot. Konsistent zu /api/v1/legal v6.19.
+        $result = $this->db->query(
+            "SELECT title, content, version, updated_at FROM legal_pages
+             WHERE webapp_id IS NULL AND page_type = ? AND published = TRUE",
+            [$type]
+        );
+        if (!empty($result)) {
+            $page = $result[0];
+            Response::success(['type' => $type, 'title' => $page->title, 'content' => $page->content, 'version' => $page->version, 'updated_at' => $page->updated_at, 'source_webapp_id' => null]);
+            return;
         }
 
         Response::error('Seite nicht gefunden.', 404);
