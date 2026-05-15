@@ -1,5 +1,8 @@
 /**
- * community-widgets-sidebar.js v3.8
+ * community-widgets-sidebar.js v3.9
+ * v3.9: Empfehlungs-Bild (.cw-rec-img) nicht mehr croppen.
+ *       object-fit:cover + festes 16:9 hat Produktbilder oben/unten abgeschnitten.
+ *       Jetzt: object-fit:contain + max-height 280px + heller Letterbox-BG.
  * v3.8: Bugfix renderMyReferral - effective_points wird auch dann angezeigt
  *       wenn nur eine Campaign aktiv ist (kein User-Boost). Vorher fiel der
  *       Renderer auf base zurueck wenn boost=false, obwohl eff > base war.
@@ -90,7 +93,7 @@ function injectCSS(){
         '.cw-row .cw-meta{font-size:10px;color:#94a3b8;flex-shrink:0}',
         '.cw-bar{height:6px;background:#e2e8f0;border-radius:3px;overflow:hidden;margin-top:6px}',
         '.cw-bar-fill{height:100%;background:linear-gradient(90deg,#00a884,#22d3ee);transition:width .3s}',
-        '.cw-rec-img{width:100%;border-radius:8px;margin-bottom:8px;aspect-ratio:16/9;object-fit:cover;background:#e2e8f0}',
+        '.cw-rec-img{width:100%;height:auto;max-height:280px;object-fit:contain;border-radius:8px;margin-bottom:8px;background:#f8fafc;display:block}',
         '.cw-cta{display:block;width:100%;padding:8px;background:#00a884;color:#fff;border-radius:8px;text-align:center;text-decoration:none;font-size:12px;font-weight:600;margin-top:8px;border:none;cursor:pointer}',
         '.cw-online-dot{width:7px;height:7px;border-radius:50%;background:#22c55e;flex-shrink:0;display:inline-block;margin-right:4px}',
         '.cw-empty{text-align:center;padding:12px 10px;color:#94a3b8;font-size:11px}',
