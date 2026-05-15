@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando.de — Auth Controller v6.5 (LITE)
+ * glulando.de — Auth Controller v6.6 (LITE)
+ * v6.6 15.05.2026: signupAdmin() — ApiKeyInheritanceService synchron im
+ *      register_shutdown_function-Block. Neu angelegte Admin-Communities
+ *      bekommen automatisch die share_with_tenant=1 Master-Keys (Whitelist:
+ *      platform_settings.platform_admin_emails). Fremdkunden bekommen nichts
+ *      uebertragen — Kostenschutz.
  * v6.5 15.05.2026: SECURITY — login() vergibt moderator-Membership nur an
  *      Tenant-Owner; sonst member. Vorher: Admin-Login auf fremder Subdomain
  *      hat moderator-Rechte fuer fremde Community angelegt (Cross-Tenant-Leak).
@@ -50,6 +55,7 @@ use Glulando\Services\PartnerReferralService;
 use Glulando\Services\PendingFeaturePurchaseResolver;
 use Glulando\Services\KiExpertSeedingService;
 use Glulando\Services\ContentCalendarSeedingService;
+use Glulando\Services\ApiKeyInheritanceService;
 use Glulando\Services\MailRateLimiter;
 use Glulando\Services\TurnstileVerifier;
 use Glulando\Helpers\ContractHelper;
@@ -405,6 +411,13 @@ class AuthController
         try { ContractHelper::createSignupContracts($tenantId, $userId); } catch (\Exception $e) { error_log("Contract creation failed: " . $e->getMessage()); }
 
         try { PendingFeaturePurchaseResolver::resolveForEmail($email); } catch (\Throwable $e) { error_log("[SignupAdmin] PendingResolver: " . $e->getMessage()); }
+
+        // v6.6: API-Keys vererben — synchron (schnell, idempotent). Nur fuer Plattform-Admins.
+        try {
+            ApiKeyInheritanceService::inheritForWebapp((int)$webappId, (int)$userId);
+        } catch (\Throwable $e) {
+            error_log("[SignupAdmin] ApiKeyInheritance failed wid={$webappId}: " . $e->getMessage());
+        }
 
         $seedWid = (int)$webappId;
         $seedNiche = $niche;
