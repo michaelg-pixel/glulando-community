@@ -1,6 +1,12 @@
 /**
- * glulando — Member Course Player v3.3
+ * glulando — Member Course Player v3.4
  *
+ * v3.4: Bugfix "Grüner Button erst nach Refresh sichtbar".
+ *       Bei In-App-Navigation (z.B. von /courses/{slug} -> /learn) blieb
+ *       die Scroll-Position der Vorgängerseite erhalten -> der Button
+ *       unter Video + Titel-Block war out-of-viewport. F5-Refresh setzt
+ *       Scroll auf 0,0 und das Problem verschwand. Fix: scrollTo(0,0)
+ *       beim Page-Init, identisch zu Browser-Refresh-Verhalten.
  * v3.3: Bugfix Zurueck-Button. Hash-Links (#/courses/...) aenderten nur den
  *       Fragment-Identifier, nicht den Pfad /learn -> Router triggerte nicht
  *       und die Seite blieb auf der Lern-Ansicht.
@@ -42,6 +48,8 @@ function escapeHtml(s) {
 
 async function PageCoursePlayer(params, el) {
     try { Layout && Layout.setTitle && Layout.setTitle('Lernen'); } catch (e) {}
+    /* v3.4: Scroll-Reset beim Init, damit Top of Page (Video + Buttons) immer sichtbar ist */
+    try { window.scrollTo(0, 0); } catch (e) {}
     el.innerHTML = '<div style="padding:40px;text-align:center;color:' + C.muted + '">Lade Kurs…</div>';
 
     const slug = encodeURIComponent(params.slug);
