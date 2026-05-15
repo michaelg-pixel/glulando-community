@@ -1,6 +1,14 @@
 /**
- * glulando — Member Course Player v3.4
+ * glulando — Member Course Player v3.5
  *
+ * v3.5: Bugfix Scroll-Reset wirkt auch bei Navigation aus dem Space-Feed.
+ *       v3.4 setzte scrollTo(0,0) nur VOR dem fetch (waehrend "Lade Kurs..."
+ *       angezeigt wurde). Wenn der User aus einem Space/Community-Feed kam,
+ *       restaurierte der Browser (oder Router) die Scroll-Position NACH
+ *       dem render() -> "Weiter"-Button war wieder out-of-viewport.
+ *       Fix: zusaetzlicher scrollTo(0,0) im rAF nach dem ersten render(),
+ *       mit behavior:'auto' (instant) + documentElement+body als Fallback.
+ *       Identische Wirkung wie F5-Refresh, ohne Layout-Aenderung.
  * v3.4: Bugfix "Grüner Button erst nach Refresh sichtbar".
  *       Bei In-App-Navigation (z.B. von /courses/{slug} -> /learn) blieb
  *       die Scroll-Position der Vorgängerseite erhalten -> der Button
@@ -36,6 +44,15 @@ const C = {
 
 const AUTOPLAY_KEY = 'gl_course_autoplay';
 
+/* v3.5: harter Scroll-Reset (instant, alle scrollables) */
+function hardScrollTop() {
+    try { window.scrollTo({ top: 0, left: 0, behavior: 'auto' }); } catch (e) {
+        try { window.scrollTo(0, 0); } catch (e2) {}
+    }
+    try { if (document.documentElement) document.documentElement.scrollTop = 0; } catch (e) {}
+    try { if (document.body) document.body.scrollTop = 0; } catch (e) {}
+}
+
 function bootRoute() {
     if (typeof Router === 'undefined' || !Router.add) return setTimeout(bootRoute, 100);
     Router.add('/courses/:slug/learn', PageCoursePlayer, { auth: true });
@@ -48,8 +65,8 @@ function escapeHtml(s) {
 
 async function PageCoursePlayer(params, el) {
     try { Layout && Layout.setTitle && Layout.setTitle('Lernen'); } catch (e) {}
-    /* v3.4: Scroll-Reset beim Init, damit Top of Page (Video + Buttons) immer sichtbar ist */
-    try { window.scrollTo(0, 0); } catch (e) {}
+    /* v3.4: Scroll-Reset beim Init (instant) */
+    hardScrollTop();
     el.innerHTML = '<div style="padding:40px;text-align:center;color:' + C.muted + '">Lade Kurs…</div>';
 
     const slug = encodeURIComponent(params.slug);
@@ -314,6 +331,16 @@ async function PageCoursePlayer(params, el) {
     window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { drawerOpen = !isMobile(); render(); }, 180); });
 
     render();
+
+    /* v3.5: Scroll-Reset NACH render() - gegen Browser/Router Scroll-Restoration.
+       Mehrfach mit rAF + setTimeout, damit ein eventuelles spaeteres Restore
+       (z.B. durch Layout-JS) ueberschrieben wird. behavior:'auto' = instant. */
+    hardScrollTop();
+    if (typeof requestAnimationFrame === 'function') {
+        requestAnimationFrame(function(){ hardScrollTop(); });
+    }
+    setTimeout(hardScrollTop, 0);
+    setTimeout(hardScrollTop, 120);
 }
 
 })();
