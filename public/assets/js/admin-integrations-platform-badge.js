@@ -1,11 +1,11 @@
 /**
- * glulando.de — Auto-Provisioned Integration Badge v1.1
+ * glulando.de — Auto-Provisioned Integration Badge v1.2
  *
+ * v1.2 15.05.2026: + Unterstuetzung fuer is_platform_shared (read-only SuperAdmin-
+ *                  Keys die als Plattform-Fallback fuer Sub-Communities aktiv sind).
+ *                  Eigene InfoBox + Edit/Test/Delete versteckt analog auto_provisioned.
  * v1.1: + "Auf Platform-Library umstellen"-Button fuer Bunny-Karten ohne auto_provisioned
- *       (existierende manuelle Eintraege koennen migriert werden ohne Console-Hack)
  * v1.0: Phase 3 — Platform-Badge + Hinweisbox + read-only fuer auto_provisioned=1
- *
- * Ergaenzt admin-integrations-bunny-patch.js und admin-integrations-share-patch.js.
  */
 (function () {
     'use strict';
@@ -29,8 +29,16 @@
             .platform-locked-info strong{color:var(--text);font-weight:600;display:block;
                 margin-bottom:2px;font-size:12px;}
             .platform-locked-info-icon{flex-shrink:0;font-size:16px;line-height:1;}
-            .card[data-auto-provisioned="1"] .del-int{display:none !important;}
-            .card[data-auto-provisioned="1"] .int-share-row{display:none !important;}
+            .card[data-auto-provisioned="1"] .del-int,
+            .card[data-platform-shared="1"] .del-int,
+            .card[data-platform-shared="1"] .edit-int,
+            .card[data-platform-shared="1"] .test-int,
+            .card[data-platform-shared="1"] .analyze-int{display:none !important;}
+            .card[data-auto-provisioned="1"] .int-share-row,
+            .card[data-platform-shared="1"] .int-share-row{display:none !important;}
+            .card[data-platform-shared="1"]{opacity:.92;border-left-color:#0d9488 !important;}
+            .platform-shared-cta{margin-top:8px;}
+            .platform-shared-cta button{font-size:11px;padding:6px 10px;}
             .platform-migrate-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;
                 margin-top:10px;padding:10px 12px;border-radius:8px;
                 background:rgba(245,158,11,.08);border:1px dashed rgba(245,158,11,.4);
@@ -91,31 +99,38 @@
 
         const isBunny = (item.slug === 'bunny') || /Bunny\.net/i.test(item.name || '');
 
+        // v1.2: Platform-Shared SuperAdmin-Key (Sub-Community sieht Plattform-Fallback)
+        if (item.is_platform_shared) {
+            card.setAttribute('data-platform-shared', '1');
+            addBadge(card, '🏛️ Plattform-Fallback');
+            addPlatformSharedInfo(card);
+            return;
+        }
+
         if (item.auto_provisioned) {
-            // Auto-provisioniert -> Platform-Badge + Hinweis + read-only
             card.setAttribute('data-auto-provisioned', '1');
-            addBadge(card);
+            addBadge(card, '🏛️ Platform');
             addInfoBox(card, item);
             wireEditOverride(card, id);
             return;
         }
 
-        // v1.1: Manuelle Bunny-Karte -> "Auf Platform-Library umstellen"-Button anbieten
         if (isBunny) {
             addMigrateBox(card, id);
         }
     }
 
-    function addBadge(card) {
+    function addBadge(card, label) {
         const titleNode = card.querySelector('h3, h4, .font-bold, .int-name')
-            || card.querySelector('.card-header, .card-title, .int-card-title');
+            || card.querySelector('.card-header, .card-title, .int-card-title')
+            || card.querySelector('.font-semibold');
         if (!titleNode) return;
         if (titleNode.querySelector('.platform-badge')) return;
 
         const badge = document.createElement('span');
         badge.className = 'platform-badge';
         badge.title = 'Diese Integration wird von der Plattform bereitgestellt.';
-        badge.innerHTML = '\ud83c\udfdb\ufe0f Platform';
+        badge.textContent = label || '🏛️ Platform';
         titleNode.appendChild(badge);
     }
 
@@ -140,9 +155,39 @@
     }
 
     /**
-     * v1.1: Migrations-Box fuer manuelle Bunny-Karten (auto_provisioned=0).
-     * Erlaubt 1-Klick-Migration auf Platform-Library.
+     * v1.2: Info-Box fuer Platform-Shared Keys (Sub-Community Sicht).
+     * Zeigt: "Wird von Glulando bereitgestellt" + Hinweis dass eigener Key moeglich ist.
      */
+    function addPlatformSharedInfo(card) {
+        const body = card.querySelector('.card-body');
+        if (!body) return;
+        if (body.querySelector('.platform-locked-info')) return;
+
+        const box = document.createElement('div');
+        box.className = 'platform-locked-info';
+        box.innerHTML = `
+            <span class="platform-locked-info-icon">\ud83c\udfdb\ufe0f</span>
+            <div>
+                <strong>Pl\u00e4ttform-Fallback aktiv</strong>
+                Dieser API-Provider wird f\u00fcr deine Community von Glulando bereitgestellt \u2014 du musst nichts tun.
+                Wenn du <strong>mehr Kontrolle und h\u00f6here Limits</strong> willst, kannst du im Katalog deinen eigenen API-Key hinterlegen.
+                <div class="platform-shared-cta">
+                    <button class="btn btn-ghost btn-sm" data-action="open-catalog">\u2192 Eigenen Key hinterlegen</button>
+                </div>
+            </div>
+        `;
+        body.appendChild(box);
+
+        const btn = box.querySelector('[data-action="open-catalog"]');
+        if (btn) {
+            btn.addEventListener('click', (e) => {
+                e.preventDefault();
+                const catalogTab = document.querySelector('#int-tabs .tab[data-tab="catalog"]');
+                if (catalogTab) catalogTab.click();
+            });
+        }
+    }
+
     function addMigrateBox(card, id) {
         const body = card.querySelector('.card-body');
         if (!body) return;
@@ -183,11 +228,7 @@
                 } else {
                     btn.disabled = false;
                     btn.textContent = oldText;
-                    if (typeof Toast !== 'undefined' && !res) {
-                        // Wenn Response null -> Toast wurde schon vom API-Helper gezeigt
-                    } else if (typeof Toast !== 'undefined') {
-                        Toast.error('Provisioning fehlgeschlagen.');
-                    }
+                    if (typeof Toast !== 'undefined' && res) Toast.error('Provisioning fehlgeschlagen.');
                 }
             } catch (err) {
                 btn.disabled = false;
@@ -254,7 +295,7 @@
         window.addEventListener('popstate', () => { cachedData = null; setTimeout(scan, 200); });
         setTimeout(scan, 600);
         setTimeout(scan, 1500);
-        console.log('[PlatformBadge] v1.1 ready');
+        console.log('[PlatformBadge] v1.2 ready');
     }
 
     if (document.readyState === 'loading') {
