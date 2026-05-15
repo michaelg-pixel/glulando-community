@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando — Public Routes v6.18
+ * glulando — Public Routes v6.19
+ * v6.19 15.05.2026: /api/v1/legal Plattform-Fallback (webapp_id IS NULL) gilt
+ *        jetzt fuer ALLE Communities (nicht nur webapp_id=1). Neue Tenants ohne
+ *        eigene legal_pages zeigen damit im Footer (Login/Register/Public-Pages)
+ *        die globalen Pflichttexte. Admin kann sie nachtraeglich ueber den
+ *        Legal-Wizard ueberschreiben. AVV bleibt ausgeschlossen.
  * v6.18 05.05.2026: VARIANTE A — webapps.footer_links Override entfernt.
  *        /api/v1/legal liefert ausschliesslich aus legal_pages (Wizard /admin/legal).
  *        Fuer webapp_id=1 (Plattform-Community) werden globale Plattform-Pages
@@ -130,10 +135,11 @@ return function ($router) {
     $router->get('/api/v1/internal/domain-lookup', [CustomDomainController::class, 'lookup']);
 
     /**
-     * v6.18 — Single Source of Truth: legal_pages (Wizard /admin/legal)
+     * v6.19 — Single Source of Truth: legal_pages (Wizard /admin/legal)
      * - Eigene published Pages der webapp_id
-     * - Fuer webapp_id=1: globale Plattform-Pages (webapp_id IS NULL) als
-     *   Fallback fuer fehlende Page-Types
+     * - Globale Plattform-Pages (webapp_id IS NULL) als Fallback fuer fehlende
+     *   Page-Types — gilt fuer ALLE Communities, damit neue Tenants ohne
+     *   eigene Pages im Footer trotzdem die Pflichttexte verlinken.
      * - AVV wird NICHT zurueckgegeben (interner Vertrag, nicht im Footer)
      */
     $router->get('/api/v1/legal', function () {
@@ -149,13 +155,12 @@ return function ($router) {
         $byType = [];
         foreach ($rows as $r) $byType[$r->page_type] = $r;
 
-        if ((int)$webappId === 1) {
-            $globals = $db->query(
-                "SELECT page_type, title FROM legal_pages WHERE webapp_id IS NULL AND published = 1"
-            );
-            foreach ($globals as $g) {
-                if (!isset($byType[$g->page_type])) $byType[$g->page_type] = $g;
-            }
+        // v6.19: Plattform-Fallback fuer ALLE Communities (nicht nur webapp_id=1)
+        $globals = $db->query(
+            "SELECT page_type, title FROM legal_pages WHERE webapp_id IS NULL AND published = 1"
+        );
+        foreach ($globals as $g) {
+            if (!isset($byType[$g->page_type])) $byType[$g->page_type] = $g;
         }
 
         // AVV bleibt absichtlich aussen vor (interner Vertrag, eigene Route /api/v1/admin/legal/avv-view)
