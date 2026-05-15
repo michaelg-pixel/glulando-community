@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — Branding Controller v1.8 (Lite)
+ * glulando.de — Branding Controller v1.9 (Lite)
+ * v1.9 15.05.2026: isValidMediaUrl() akzeptiert jetzt auch /assets/...
+ *       (Default-Plattform-Assets wie /assets/img/default-logo.png).
+ *       Vorher: Beim Speichern wurde der Default-Favicon-Wert als ungueltig
+ *       abgelehnt und blockierte gleichzeitige andere Aenderungen.
  * v1.8: + autoGenerate() — Trigger fuer BrandingAutoGenService.
  *       Body: {niche: string, community_name?: string}
  *       Generiert Logo (fal.ai) + Slogan + Farben (AI) und speichert direkt.
@@ -199,10 +203,15 @@ class BrandingController
         Response::success(['message' => 'Branding gespeichert.']);
     }
 
+    /**
+     * v1.9: Akzeptiert: vollstaendige URLs, /uploads/..., /assets/...
+     * /assets/ sind statische Plattform-Default-Assets (default-logo.png etc.)
+     */
     private function isValidMediaUrl(string $v): bool
     {
         if (filter_var($v, FILTER_VALIDATE_URL)) return true;
         if (preg_match('#^/uploads/[a-zA-Z0-9_./-]+$#', $v)) return true;
+        if (preg_match('#^/assets/[a-zA-Z0-9_./-]+$#', $v)) return true;
         return false;
     }
 }
