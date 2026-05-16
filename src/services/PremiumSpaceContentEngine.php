@@ -1,6 +1,12 @@
 <?php
 /**
- * glulando.de — PremiumSpaceContentEngine v1.1
+ * glulando.de — PremiumSpaceContentEngine v1.2
+ * v1.2 (2026-05-16): Modal-Kopplung — respektiert community_space_ai_config:
+ *      - autopost_enabled muss 1 sein (sonst skip)
+ *      - autopost_frequency wird als Mindestabstand (168/freq h) respektiert
+ *      - autopost_last_run wird nach jedem Post aktualisiert
+ *        → geteiltes Limit mit SpaceAutoPostService, keine doppelten Quellen mehr.
+ *      - MAX_POSTS_PER_DAY entfernt (durch Frequency-Limit obsolet).
  * v1.1: + Push-Benachrichtigung an Space-Members nach jedem Post
  * v1.0: Auto KI-Posts + Videos fuer Paid Spaces
  */
@@ -11,36 +17,86 @@ use Glulando\Core\Database;
 class PremiumSpaceContentEngine
 {
     private Database $db;
-    private const MAX_POSTS_PER_DAY = 2;
     private const VIDEO_CHANCE = 30;
+    private const HOUR_START = 8;
+    private const HOUR_END = 21;
 
     public function __construct() { $this->db = Database::getInstance(); }
 
     public function run(): array
     {
         $stats = ['text_posts' => 0, 'video_posts' => 0, 'skipped' => 0];
+
+        // Tageszeit-Filter (Berlin) — vor DB-Query, spart Calls
+        $hour = (int)(new \DateTime('now', new \DateTimeZone('Europe/Berlin')))->format('H');
+        if ($hour < self::HOUR_START || $hour > self::HOUR_END) {
+            return $stats;
+        }
+
+        // v1.2: Nur Spaces mit aktivem Modal-Setting (autopost_enabled=1)
         $spaces = $this->db->query(
-            "SELECT s.*, w.id as webapp_id, w.name as webapp_name, w.subdomain
-             FROM community_spaces s JOIN webapps w ON w.id = s.webapp_id
-             WHERE s.access_type IN ('paid','credits') AND s.status = 'active' AND s.is_archived = 0 AND w.status = 'active'"
+            "SELECT s.*, w.id as webapp_id, w.name as webapp_name, w.subdomain,
+                    sc.autopost_frequency, sc.autopost_last_run
+             FROM community_spaces s
+             JOIN webapps w ON w.id = s.webapp_id
+             JOIN community_space_ai_config sc ON sc.space_id = s.id
+             WHERE s.access_type IN ('paid','credits')
+               AND s.status = 'active'
+               AND COALESCE(s.is_archived, 0) = 0
+               AND w.status = 'active'
+               AND sc.autopost_enabled = 1"
         );
 
         foreach ($spaces as $space) {
             $wid = (int)$space->webapp_id; $sid = (int)$space->id;
-            $todayCount = $this->db->queryOne("SELECT COUNT(*) as c FROM posts WHERE space_id = ? AND webapp_id = ? AND is_ai_generated = 1 AND created_at > CURDATE()", [$sid, $wid]);
-            if ((int)($todayCount->c ?? 0) >= self::MAX_POSTS_PER_DAY) { $stats['skipped']++; continue; }
-            $hour = (int)(new \DateTime('now', new \DateTimeZone('Europe/Berlin')))->format('H');
-            if ($hour < 8 || $hour > 21) { $stats['skipped']++; continue; }
+
+            // v1.2: Frequency-Limit (geteilt mit SpaceAutoPostService)
+            if (!$this->isDue($space)) { $stats['skipped']++; continue; }
             if (rand(1, 100) > 50) { $stats['skipped']++; continue; }
+
             $adminId = $this->getAdminId($wid);
             if (!$adminId) { $stats['skipped']++; continue; }
 
             $doVideo = rand(1, 100) <= self::VIDEO_CHANCE;
-            if ($doVideo) { $ok = $this->createVideoPost($wid, $sid, $space, $adminId); if ($ok) { $stats['video_posts']++; continue; } }
+            if ($doVideo) {
+                $ok = $this->createVideoPost($wid, $sid, $space, $adminId);
+                if ($ok) { $this->markPosted($sid); $stats['video_posts']++; continue; }
+            }
             $ok = $this->createTextPost($wid, $sid, $space, $adminId);
-            if ($ok) $stats['text_posts']++; else $stats['skipped']++;
+            if ($ok) { $this->markPosted($sid); $stats['text_posts']++; }
+            else $stats['skipped']++;
         }
         return $stats;
+    }
+
+    /**
+     * v1.2: Gleiche Logik wie SpaceAutoPostService::isDue()
+     * frequency = Posts pro Woche → Mindestabstand = 168/freq Stunden
+     */
+    private function isDue(object $space): bool
+    {
+        $freq = max(1, min(7, (int)($space->autopost_frequency ?? 3)));
+        $minHours = (int)floor(168 / $freq);
+        if (empty($space->autopost_last_run)) return true;
+        $lastTs = strtotime($space->autopost_last_run);
+        if (!$lastTs) return true;
+        return (time() - $lastTs) >= ($minHours * 3600);
+    }
+
+    /**
+     * v1.2: Geteilter Marker mit SpaceAutoPostService.
+     * Nach erfolgreichem Post → autopost_last_run = NOW()
+     */
+    private function markPosted(int $sid): void
+    {
+        try {
+            $this->db->execute(
+                "UPDATE community_space_ai_config SET autopost_last_run = NOW() WHERE space_id = ?",
+                [$sid]
+            );
+        } catch (\Throwable $e) {
+            error_log("[PremiumContent] markPosted err: " . $e->getMessage());
+        }
     }
 
     private function createTextPost(int $wid, int $sid, object $space, int $adminId): bool
