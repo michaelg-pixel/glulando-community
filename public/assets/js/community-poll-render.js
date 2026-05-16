@@ -1,5 +1,6 @@
 /**
- * community-poll-render.js v1.0
+ * community-poll-render.js v1.1
+ * v1.1: Admin sieht Ergebnisse IMMER live (auch ohne eigenen Vote)
  * Rendert Umfragen in Posts (anhand posts.metadata.poll), holt Live-Counts vom Server
  * und behandelt Votes. Funktioniert mit allen Feed-Layouts:
  *   - .cf-card (community-feed-cards.js)
@@ -12,6 +13,10 @@
 
 var _cache = {}; // post_id → {options, counts, total, my_vote, expired, expires_at, question}
 var _seen = {};  // post_id → true (Renderer schon gelaufen)
+
+function isAdmin(){
+    try { var r = (State && State.user && State.user.role) || ''; return r === 'admin' || r === 'superadmin'; } catch(e){ return false; }
+}
 
 if (!document.getElementById('app-pollr-css')) {
     var s = document.createElement('style'); s.id = 'app-pollr-css';
@@ -33,26 +38,22 @@ if (!document.getElementById('app-pollr-css')) {
         '.poll-box .poll-meta{margin-top:8px;font-size:11px;color:#6b7280;display:flex;justify-content:space-between;flex-wrap:wrap;gap:4px}'+
         '.poll-box.dark .poll-meta{color:#a78bfa}'+
         '.poll-box .poll-expired{color:#dc2626;font-weight:600}'+
+        '.poll-box .poll-admin-badge{font-size:10px;background:rgba(124,58,237,.15);color:#6d28d9;padding:1px 6px;border-radius:6px;font-weight:600;margin-left:auto}'+
         '@media(max-width:480px){.poll-box{margin:10px 8px;padding:10px}}';
     document.head.appendChild(s);
 }
 
 function isDarkContext(node){
-    // Heuristik: in wa-bubble-wrap → dunkler Hintergrund
     return !!(node && node.closest && node.closest('.wa-bubble-wrap'));
 }
 
-function pct(part, total){
-    if (!total) return 0;
-    return Math.round((part / total) * 100);
-}
+function pct(part, total){ if (!total) return 0; return Math.round((part / total) * 100); }
 
 function fmtExpiry(iso){
     if (!iso) return '';
     var d = new Date(iso);
     if (isNaN(d.getTime())) return '';
-    var now = Date.now();
-    var diff = d.getTime() - now;
+    var diff = d.getTime() - Date.now();
     if (diff < 0) return 'abgelaufen';
     var days = Math.floor(diff / 86400000);
     var hours = Math.floor((diff % 86400000) / 3600000);
@@ -69,7 +70,6 @@ function esc(s){
 }
 
 function renderInto(card, postId, data){
-    // Bestehende Poll-Box entfernen (Re-Render)
     var old = card.querySelector('.poll-box[data-post-id="'+postId+'"]');
     if (old) old.remove();
 
@@ -80,7 +80,9 @@ function renderInto(card, postId, data){
     var total = data.total || 0;
     var hasVoted = data.my_vote != null;
     var canVote = !data.expired;
-    var showResults = hasVoted || data.expired;
+    var admin = isAdmin();
+    // Admins sehen Ergebnisse immer live; Member erst nach eigenem Vote oder bei Ablauf
+    var showResults = hasVoted || data.expired || admin;
 
     var optsHtml = (data.options || []).map(function(o, i){
         var count = (data.counts || [])[i] || 0;
@@ -97,19 +99,18 @@ function renderInto(card, postId, data){
     }).join('');
 
     var expiryText = data.expired ? '<span class="poll-expired">Umfrage abgelaufen</span>' : (fmtExpiry(data.expires_at) || '');
+    var adminBadge = (admin && !hasVoted && !data.expired) ? '<span class="poll-admin-badge">Live</span>' : '';
 
     box.innerHTML =
-        '<div class="poll-q">📊 '+esc(data.question || 'Umfrage')+'</div>'+
+        '<div class="poll-q">📊 '+esc(data.question || 'Umfrage')+adminBadge+'</div>'+
         '<div class="poll-opts">'+optsHtml+'</div>'+
         '<div class="poll-meta"><span>'+total+' Stimme'+(total===1?'':'n')+'</span><span>'+expiryText+'</span></div>';
 
-    // Voting-Handler
     if (canVote) {
         box.querySelectorAll('.poll-opt').forEach(function(el){
             el.addEventListener('click', function(){
                 var idx = parseInt(el.dataset.idx, 10);
                 if (isNaN(idx)) return;
-                // Optimistic: visuell sperren
                 box.querySelectorAll('.poll-opt').forEach(function(x){ x.classList.add('disabled'); });
                 API.post('/community/polls/'+postId+'/vote', { option_idx: idx }).then(function(res){
                     if (!res) {
@@ -130,7 +131,6 @@ function renderInto(card, postId, data){
         });
     }
 
-    // Einfüge-Strategie: nach Content-Bereich, vor Actions/Stats
     var anchor = card.querySelector('.cf-card-stats')
               || card.querySelector('.wa-meta')
               || card.querySelector('.cf-card-actions')
@@ -143,10 +143,7 @@ function renderInto(card, postId, data){
 }
 
 function loadAndRender(card, postId){
-    if (_cache[postId]) {
-        renderInto(card, postId, _cache[postId]);
-        return;
-    }
+    if (_cache[postId]) { renderInto(card, postId, _cache[postId]); return; }
     API.get('/community/polls/'+postId).then(function(d){
         if (!d || !d.options) return;
         _cache[postId] = d;
@@ -154,28 +151,37 @@ function loadAndRender(card, postId){
     }).catch(function(){ /* kein Poll oder Fehler — egal */ });
 }
 
-/* ─── Scanner: findet neue Cards mit data-poll-needed ─── */
+/* Admin-Auto-Refresh: für sichtbare Polls alle 20s Counts neu laden */
+function refreshAdminLive(){
+    if (!isAdmin()) return;
+    var boxes = document.querySelectorAll('.poll-box[data-post-id]');
+    boxes.forEach(function(box){
+        var pid = parseInt(box.dataset.postId, 10); if (!pid) return;
+        var card = box.closest('[data-post-id]'); if (!card) return;
+        var rect = box.getBoundingClientRect();
+        if (rect.bottom < 0 || rect.top > window.innerHeight) return; // nur sichtbare
+        API.get('/community/polls/'+pid).then(function(d){
+            if (!d || !d.options) return;
+            _cache[pid] = d;
+            renderInto(card, pid, d);
+        }).catch(function(){});
+    });
+}
+setInterval(refreshAdminLive, 20000);
+
 function scan(){
-    // Cards mit data-post-id, die noch nicht gescannt wurden
     var cards = document.querySelectorAll('[data-post-id]');
     cards.forEach(function(card){
         var pid = parseInt(card.dataset.postId, 10);
         if (!pid || _seen[pid]) return;
-        // Markieren als gescannt
         _seen[pid] = true;
-        // Nur wenn wir nicht schon wissen, dass kein Poll → API-Call lohnt nur bei Hinweis
-        // Hinweis: wir prüfen, ob im Card-Content schon ein Poll-Marker steckt — wenn nicht, dennoch fragen
-        // (sparsamer Modus: nur bei Sichtbarkeit anfragen)
         observeVisibility(card, pid);
     });
 }
 
 var _io = null;
 function observeVisibility(card, pid){
-    if (!('IntersectionObserver' in window)) {
-        loadAndRender(card, pid);
-        return;
-    }
+    if (!('IntersectionObserver' in window)) { loadAndRender(card, pid); return; }
     if (!_io) {
         _io = new IntersectionObserver(function(entries){
             entries.forEach(function(en){
@@ -191,14 +197,12 @@ function observeVisibility(card, pid){
     _io.observe(card);
 }
 
-/* Auf Feed-Reload (z.B. Router.navigate) Cache leeren */
 function resetSeen(){ _seen = {}; }
 
 var _obs = new MutationObserver(function(){ scan(); });
 _obs.observe(document.body, { childList: true, subtree: true });
 setTimeout(scan, 600);
 
-// Path-Wechsel → Seen-Cache leeren (sonst werden re-renderte Posts nicht erneut gescannt)
 var _lastPath = location.pathname;
 setInterval(function(){
     if (location.pathname !== _lastPath) {
@@ -207,5 +211,5 @@ setInterval(function(){
     }
 }, 800);
 
-console.log('[poll-render] v1.0 ready');
+console.log('[poll-render] v1.1 ready');
 })();
