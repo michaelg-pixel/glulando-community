@@ -1,15 +1,18 @@
 <?php
 /**
- * glulando.de — Billing Controller v3.5
+ * glulando.de — Billing Controller v3.6
+ * v3.6 16.05.2026: + CommunityAccessPaymentHandler-Hook als ERSTER Step
+ *       in handleDigistorePayment + handleDigistoreRefund. Pay-First-
+ *       Community-Käufe (member_paid_enabled=1 + member_digistore_product_id)
+ *       wurden bisher nur erkannt, wenn DS24 die IPN an /webhooks/digistore24
+ *       (MemberDigistoreController) schickte. Bei /api/webhooks/digistore24
+ *       (BillingController-Pfad) liefen sie durch alle Steps durch und endeten
+ *       im PendingPlanPurchaseHelper — User wurde nie angelegt, keine Mail.
+ *       Fix: Beide URLs funktionieren jetzt identisch.
  * v3.5: + CoursePaymentService-Hook im handleDigistorePayment +
- *       handleDigistoreRefund. Routet Kurs/Bundle-Kaeufe (courses bzw.
- *       course_bundles mit digistore_product_id) analog zu Space-Payment.
- *       Refund setzt course_enrollments.status = 'revoked'.
+ *       handleDigistoreRefund.
  * v3.4: 685858 (Founders Lifetime / Launch-Angebot) setzt jetzt
- *       tenants.lifetime_upgrades=1 (existing + neuer Customer). Damit
- *       greift FeatureService::rolloutLaunch() automatisch fuer diese
- *       Tenants bei kuenftigen Cohort-Releases (= 688674-Effekt ohne
- *       separates Produkt). Refund 685858 setzt das Flag zurueck auf 0.
+ *       tenants.lifetime_upgrades=1.
  * v3.3: Addon-Community-Upsell jetzt staffelbar (3/5/10 Slots).
  * v3.2: + CommunityAffiliateConversionTracker-Hook im digistore24Webhook.
  * v3.1: + Addon-Community-Upsell-Hook im handleDigistorePayment.
@@ -216,9 +219,10 @@ class BillingController
     }
 
     /**
-     * v3.5: Routing-Reihenfolge:
+     * v3.6: Routing-Reihenfolge:
+     *   0. Pay-First-Community-Access (NEU) — VOR allen anderen Steps
      *   1. Space-Kauf
-     *   2. Kurs/Bundle-Kauf (NEU)
+     *   2. Kurs/Bundle-Kauf
      *   3. Founders Lifetime
      *   4. Platform-Feature
      *   5. Addon-Community-Upsell
@@ -232,6 +236,18 @@ class BillingController
         $amount    = (float)($data['billing_amount'] ?? 0);
         if ($email === '' || $productId === '') return;
 
+        // 0. Pay-First-Community-Access (v3.6)
+        // Pruefe webapp_access_settings.member_digistore_product_id - falls match,
+        // User in der jeweiligen Community anlegen + Welcome-Mail mit Zugangsdaten.
+        try {
+            $caSvc = new \Glulando\Services\CommunityAccessPaymentHandler();
+            if ($caSvc->activateFromDs24($data)) {
+                error_log("[Billing] DS24 → Pay-First-Community aktiviert (Order {$orderId})");
+                if (!empty($data['affiliate'])) { $this->trackAffiliateConversion($data['affiliate'], $orderId, $productId, $amount); }
+                return;
+            }
+        } catch (\Throwable $e) { error_log("[Billing] Community-Access Fehler: " . $e->getMessage()); }
+
         // 1. Space-Kauf
         try {
             $spaceSvc = new \Glulando\Services\SpacePaymentService();
@@ -242,7 +258,7 @@ class BillingController
             }
         } catch (\Throwable $e) { error_log("[Billing] Space-Aktivierung Fehler: " . $e->getMessage()); }
 
-        // 2. Kurs / Bundle-Kauf (v3.5)
+        // 2. Kurs / Bundle-Kauf
         try {
             $courseSvc = new \Glulando\Services\CoursePaymentService();
             if ($courseSvc->activateFromDs24($data)) {
@@ -442,20 +458,29 @@ class BillingController
     }
 
     /**
-     * v3.5: Refund-Reihenfolge:
+     * v3.6: Refund-Reihenfolge:
+     *   0. Pay-First-Community-Access (NEU) — VOR allen anderen Steps
      *   1. Space-Refund
-     *   2. Kurs/Bundle-Refund (NEU)
+     *   2. Kurs/Bundle-Refund
      *   3. Addon-Refund
      *   4. Founders / Plan
      */
     private function handleDigistoreRefund(array $data): void
     {
+        // 0. Pay-First-Community-Access (v3.6)
+        try {
+            $caSvc = new \Glulando\Services\CommunityAccessPaymentHandler();
+            if ($caSvc->cancelFromDs24Refund($data)) {
+                error_log("[Billing] DS24 Refund → Pay-First-Community suspended");
+                return;
+            }
+        } catch (\Throwable $e) { error_log("[Billing] Community-Access Refund Fehler: " . $e->getMessage()); }
+
         try {
             $svc = new \Glulando\Services\SpacePaymentService();
             if ($svc->cancelFromDs24Refund($data)) return;
         } catch (\Throwable $e) { error_log("[Billing] Space-Refund Fehler: " . $e->getMessage()); }
 
-        // v3.5: Kurs/Bundle-Refund
         try {
             $courseSvc = new \Glulando\Services\CoursePaymentService();
             if ($courseSvc->cancelFromDs24Refund($data)) return;
