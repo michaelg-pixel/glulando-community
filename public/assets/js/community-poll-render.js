@@ -1,18 +1,15 @@
 /**
- * community-poll-render.js v1.1
- * v1.1: Admin sieht Ergebnisse IMMER live (auch ohne eigenen Vote)
- * Rendert Umfragen in Posts (anhand posts.metadata.poll), holt Live-Counts vom Server
- * und behandelt Votes. Funktioniert mit allen Feed-Layouts:
- *   - .cf-card (community-feed-cards.js)
- *   - .wa-bubble-wrap (community-wa-feed.js)
- *   - .feed-post (allgemein)
- * Suchpattern: data-post-id Attribut.
+ * community-poll-render.js v1.2
+ * v1.2: BUGFIX — Feed-Reload Re-Render: bei vorhandenem _cache[pid] re-rendern,
+ *       statt _seen-Flag blind zu prüfen. Verhindert verschwindende Polls nach Feed-Reload.
+ * v1.1: Admin sieht Ergebnisse IMMER live + Auto-Refresh alle 20s
+ * v1.0: Renderer für Polls in Posts
  */
 (function(){
 'use strict';
 
-var _cache = {}; // post_id → {options, counts, total, my_vote, expired, expires_at, question}
-var _seen = {};  // post_id → true (Renderer schon gelaufen)
+var _cache = {};   // post_id → Daten (gibt es ein Poll, dann Daten; gibt es keins, dann false)
+var _checking = {};// post_id → true (aktuell laufender API-Call, verhindert Doppelanfragen)
 
 function isAdmin(){
     try { var r = (State && State.user && State.user.role) || ''; return r === 'admin' || r === 'superadmin'; } catch(e){ return false; }
@@ -81,7 +78,6 @@ function renderInto(card, postId, data){
     var hasVoted = data.my_vote != null;
     var canVote = !data.expired;
     var admin = isAdmin();
-    // Admins sehen Ergebnisse immer live; Member erst nach eigenem Vote oder bei Ablauf
     var showResults = hasVoted || data.expired || admin;
 
     var optsHtml = (data.options || []).map(function(o, i){
@@ -143,12 +139,23 @@ function renderInto(card, postId, data){
 }
 
 function loadAndRender(card, postId){
-    if (_cache[postId]) { renderInto(card, postId, _cache[postId]); return; }
+    // Aus Cache
+    if (_cache[postId] && _cache[postId] !== false) {
+        renderInto(card, postId, _cache[postId]);
+        return;
+    }
+    // Bereits negativ gecached oder gerade in flight
+    if (_cache[postId] === false || _checking[postId]) return;
+    _checking[postId] = true;
     API.get('/community/polls/'+postId).then(function(d){
-        if (!d || !d.options) return;
+        delete _checking[postId];
+        if (!d || !d.options) { _cache[postId] = false; return; }
         _cache[postId] = d;
         renderInto(card, postId, d);
-    }).catch(function(){ /* kein Poll oder Fehler — egal */ });
+    }).catch(function(){
+        delete _checking[postId];
+        _cache[postId] = false; // 404 / kein Poll → negativ cachen
+    });
 }
 
 /* Admin-Auto-Refresh: für sichtbare Polls alle 20s Counts neu laden */
@@ -159,7 +166,7 @@ function refreshAdminLive(){
         var pid = parseInt(box.dataset.postId, 10); if (!pid) return;
         var card = box.closest('[data-post-id]'); if (!card) return;
         var rect = box.getBoundingClientRect();
-        if (rect.bottom < 0 || rect.top > window.innerHeight) return; // nur sichtbare
+        if (rect.bottom < 0 || rect.top > window.innerHeight) return;
         API.get('/community/polls/'+pid).then(function(d){
             if (!d || !d.options) return;
             _cache[pid] = d;
@@ -169,17 +176,28 @@ function refreshAdminLive(){
 }
 setInterval(refreshAdminLive, 20000);
 
+/* v1.2: Re-Render bei Feed-Reload via _cache statt _seen */
 function scan(){
     var cards = document.querySelectorAll('[data-post-id]');
     cards.forEach(function(card){
         var pid = parseInt(card.dataset.postId, 10);
-        if (!pid || _seen[pid]) return;
-        _seen[pid] = true;
+        if (!pid) return;
+        // Schon Poll-Box vorhanden? → skip
+        if (card.querySelector('.poll-box[data-post-id="'+pid+'"]')) return;
+        // Cache positiv → sofort re-rendern (Feed-Reload-Case)
+        if (_cache[pid] && _cache[pid] !== false) {
+            renderInto(card, pid, _cache[pid]);
+            return;
+        }
+        // Cache negativ → skip (kein Poll, keine API-Anfrage)
+        if (_cache[pid] === false) return;
+        // Noch nicht geprüft → lazy laden bei Sichtbarkeit
         observeVisibility(card, pid);
     });
 }
 
 var _io = null;
+var _ioObserved = new WeakSet(); // verhindert mehrfaches observe pro Card-Knoten
 function observeVisibility(card, pid){
     if (!('IntersectionObserver' in window)) { loadAndRender(card, pid); return; }
     if (!_io) {
@@ -194,22 +212,25 @@ function observeVisibility(card, pid){
             });
         }, { rootMargin: '200px' });
     }
+    if (_ioObserved.has(card)) return;
+    _ioObserved.add(card);
     _io.observe(card);
 }
-
-function resetSeen(){ _seen = {}; }
 
 var _obs = new MutationObserver(function(){ scan(); });
 _obs.observe(document.body, { childList: true, subtree: true });
 setTimeout(scan, 600);
 
+// Route-Wechsel → Cache leeren, neue Tenant-Daten holen
 var _lastPath = location.pathname;
 setInterval(function(){
     if (location.pathname !== _lastPath) {
         _lastPath = location.pathname;
-        resetSeen();
+        _cache = {};
+        _checking = {};
+        _ioObserved = new WeakSet();
     }
 }, 800);
 
-console.log('[poll-render] v1.1 ready');
+console.log('[poll-render] v1.2 ready');
 })();
