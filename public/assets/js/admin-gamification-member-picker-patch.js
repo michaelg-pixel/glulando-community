@@ -1,5 +1,5 @@
 /**
- * admin-gamification-member-picker-patch.js v1.0 — 2026-05-16
+ * admin-gamification-member-picker-patch.js v1.1 — 2026-05-16
  *
  * Ersetzt im Tab "Manuell vergeben" (/admin/gamification) das nackte
  * User-ID Number-Input durch einen Live-Search Member-Picker
@@ -7,6 +7,13 @@
  *
  * Nutzt bestehenden Endpunkt: GET /api/v1/admin/members?search=...
  * Lässt #aw-user als hidden input bestehen -> kein Backend-Change nötig.
+ *
+ * v1.1 Bugfixes:
+ *  - Dropdown-Positioning robust (eigener relative-Wrapper, top:100%)
+ *  - Race-Condition (Sequenz-Token, stale Responses verworfen)
+ *  - Doppelte document-click-Listener vermieden (Module-Scope)
+ *  - Avatar-URL CSS-injection-safe
+ *  - initials() vereinfacht
  */
 (function () {
     'use strict';
@@ -43,12 +50,18 @@
             .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
     }
 
+    // CSS-url() safe: nur harmlose URL-Zeichen durchlassen
+    function safeCssUrl(u) {
+        if (!u) return '';
+        return String(u).replace(/[^a-zA-Z0-9:/_.\-?=&%@~]/g, '');
+    }
+
     function initials(name, email) {
         const src = String(name || email || '?').trim();
         const parts = src.split(/[\s@.]+/).filter(Boolean);
-        return ((parts[0] && parts[0][0]) || '' ) + ((parts[1] && parts[1][0]) || '')
-            ? (((parts[0] && parts[0][0]) || '') + ((parts[1] && parts[1][0]) || '')).toUpperCase()
-            : '?';
+        const a = (parts[0] && parts[0][0]) || '';
+        const b = (parts[1] && parts[1][0]) || '';
+        return ((a + b).toUpperCase()) || '?';
     }
 
     function displayName(m) {
@@ -70,11 +83,13 @@
 
         const wrap = document.createElement('div');
         wrap.id = 'aw-picker-wrap';
-        wrap.style.cssText = 'position:relative;';
         wrap.innerHTML = `
-            <input type="search" class="form-input" id="aw-picker-search"
-                   placeholder="Name oder E-Mail eingeben…" autocomplete="off"
-                   inputmode="search" style="width:100%;">
+            <div id="aw-picker-search-wrap" style="position:relative;">
+                <input type="search" class="form-input" id="aw-picker-search"
+                       placeholder="Name oder E-Mail eingeben…" autocomplete="off"
+                       inputmode="search" style="width:100%;">
+                <div id="aw-picker-results" style="display:none;position:absolute;top:100%;left:0;right:0;margin-top:4px;max-height:320px;overflow-y:auto;background:#fff;border:1px solid var(--border,#e5e7eb);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.12);z-index:1000;-webkit-overflow-scrolling:touch;"></div>
+            </div>
             <div id="aw-picker-selected" style="display:none;margin-top:8px;padding:10px 12px;background:var(--bg-secondary,#f8fafc);border:1px solid var(--border,#e5e7eb);border-radius:8px;align-items:center;gap:10px;">
                 <div id="aw-picker-avatar" style="width:36px;height:36px;border-radius:50%;background:#00a884;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;flex-shrink:0;font-size:14px;background-size:cover;background-position:center;"></div>
                 <div style="flex:1;min-width:0;">
@@ -84,7 +99,6 @@
                 <button type="button" id="aw-picker-clear" class="btn btn-ghost btn-sm" style="flex-shrink:0;padding:6px 10px;min-height:36px;" title="Auswahl entfernen">✕</button>
             </div>
             <div id="aw-picker-hint" style="margin-top:6px;font-size:12px;color:var(--text-muted,#6b7280);">Mind. 2 Zeichen tippen.</div>
-            <div id="aw-picker-results" style="display:none;position:absolute;top:42px;left:0;right:0;max-height:320px;overflow-y:auto;background:#fff;border:1px solid var(--border,#e5e7eb);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.12);z-index:1000;-webkit-overflow-scrolling:touch;"></div>
         `;
         input.parentNode.insertBefore(wrap, input.nextSibling);
 
@@ -96,6 +110,7 @@
 
         let debounceTimer = null;
         let lastQ = '';
+        let searchSeq = 0;     // Race-Schutz
 
         function showResults(html) { results.innerHTML = html; results.style.display = 'block'; }
         function hideResults()     { results.style.display = 'none'; }
@@ -104,15 +119,16 @@
             input.value = m.id;
             const name = displayName(m);
             const av = wrap.querySelector('#aw-picker-avatar');
-            if (m.avatar_url) {
-                av.style.backgroundImage = `url("${m.avatar_url}")`;
+            const safeUrl = safeCssUrl(m.avatar_url);
+            if (safeUrl) {
+                av.style.backgroundImage = `url("${safeUrl}")`;
                 av.textContent = '';
             } else {
                 av.style.backgroundImage = '';
                 av.textContent = initials(name, m.email);
             }
             wrap.querySelector('#aw-picker-name').textContent = name;
-            wrap.querySelector('#aw-picker-meta').textContent = `${m.email} · ID ${m.id}`;
+            wrap.querySelector('#aw-picker-meta').textContent = `${m.email || ''} · ID ${m.id}`;
             selBox.style.display = 'flex';
             search.style.display = 'none';
             hint.style.display = 'none';
@@ -131,9 +147,11 @@
 
         async function runSearch(q) {
             if (!q || q.length < 2) { hideResults(); return; }
+            const seq = ++searchSeq;
             showResults('<div style="padding:14px;text-align:center;color:var(--text-muted,#6b7280);font-size:13px;">Suche…</div>');
             try {
                 const res = await API.get(`/admin/members?search=${encodeURIComponent(q)}&page=1`);
+                if (seq !== searchSeq) return; // stale -> verwerfen
                 const members = (res && res.members) ? res.members : [];
                 if (!members.length) {
                     showResults('<div style="padding:14px;text-align:center;color:var(--text-muted,#6b7280);font-size:14px;">Keine Mitglieder gefunden.</div>');
@@ -142,9 +160,10 @@
                 const rows = members.slice(0, 20).map(m => {
                     const name = displayName(m);
                     const ini  = initials(name, m.email);
-                    const sn = esc(name), se = esc(m.email);
-                    const avatar = m.avatar_url
-                        ? `<div style="width:34px;height:34px;border-radius:50%;background:url('${esc(m.avatar_url)}') center/cover no-repeat;flex-shrink:0;"></div>`
+                    const sn = esc(name), se = esc(m.email || '');
+                    const safeUrl = safeCssUrl(m.avatar_url);
+                    const avatar = safeUrl
+                        ? `<div style="width:34px;height:34px;border-radius:50%;background-image:url(&quot;${safeUrl}&quot;);background-size:cover;background-position:center;flex-shrink:0;"></div>`
                         : `<div style="width:34px;height:34px;border-radius:50%;background:#00a884;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:12px;flex-shrink:0;">${ini}</div>`;
                     return `<div class="aw-picker-row" data-id="${m.id}" role="button" tabindex="0" style="display:flex;align-items:center;gap:10px;padding:12px;cursor:pointer;border-bottom:1px solid var(--border,#f1f5f9);min-height:54px;">
                         ${avatar}
@@ -163,6 +182,7 @@
                     });
                 });
             } catch (e) {
+                if (seq !== searchSeq) return;
                 showResults('<div style="padding:14px;text-align:center;color:#dc2626;font-size:14px;">Suche fehlgeschlagen.</div>');
             }
         }
@@ -178,10 +198,15 @@
             const q = search.value.trim();
             if (q.length >= 2) runSearch(q);
         });
-        document.addEventListener('click', (e) => {
-            if (!wrap.contains(e.target)) hideResults();
-        });
     }
+
+    // Module-Scope: ein einziger Outside-Click-Handler, statt pro upgrade()
+    document.addEventListener('click', (e) => {
+        const wrap = document.getElementById('aw-picker-wrap');
+        const results = document.getElementById('aw-picker-results');
+        if (!wrap || !results) return;
+        if (!wrap.contains(e.target)) results.style.display = 'none';
+    });
 
     const schedule = () => setTimeout(attach, 60);
     window.addEventListener('hashchange', schedule);
