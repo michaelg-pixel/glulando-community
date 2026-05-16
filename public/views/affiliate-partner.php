@@ -1,4 +1,5 @@
 <?php
+// v3.9: H1 entscharft - "Lifetime First-ID" raus (DS24-Setting nicht im IPN sichtbar, rechtlich angreifbar). Jetzt "30% auf den kompletten Funnel" - stimmt immer.
 // v3.8: Repositionierung "KI-Community" → "KI-Verkaufsmaschine" (Webinar-Titel, Hero-Sub, alle 6 Mails, Quick-Share).
 // v3.7: Direkten DS24-Checkout-Promolink aus UI entfernt. Mails 5 + 6 nutzen ebenfalls Webinar-Link statt {PROMO}. Partner teilt durchgehend nur den getrackten Webinar-Link.
 // v3.6: Vimeo-Video (1191083759) unter Countdown im Hero eingefügt.
@@ -170,7 +171,7 @@ function unlockGate(){try{localStorage.setItem('magnodesign_unlocked','1');}catc
 
 <div class="hero">
   <div class="badge"><span class="dot"></span> Launch &middot; 11. Juni 2026 &middot; 20:00 Uhr</div>
-  <h1>Verdiene bis zu <span>477&euro;</span> pro K&auml;ufer &mdash; Lifetime First-ID.</h1>
+  <h1>Verdiene bis zu <span>477&euro;</span> pro K&auml;ufer &mdash; 30% auf den kompletten Funnel.</h1>
   <p class="sub">30% Provision auf Hauptprodukt + 3 Upsells. Trag deine Digistore24-ID ein und du bekommst sofort deinen pers&ouml;nlichen Webinar-Link plus eine fertige 6-teilige Mail-Sequenz f&uuml;r die <b style="color:#e8c97a">KI-Verkaufsmaschine</b>, die rund um die Uhr f&uuml;r deine Empf&auml;nger arbeitet.</p>
 
   <div class="cd" id="cd">
