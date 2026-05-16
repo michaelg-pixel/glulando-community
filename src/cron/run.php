@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — Cron Runner v6.4
+ * glulando.de — Cron Runner v6.5
+ * v6.5 16.05.2026: + runDsgvoAutoDelete() (daily) — automatische
+ *      Datenloeschung nach 7-Tage-Cooling-Off (DSGVO Art. 17).
+ *      Ersetzt manuelle SuperAdmin-Bearbeitung. Verwendet
+ *      Glulando\Services\DsgvoAutoDeleteService::executePending().
  * v6.4 15.05.2026: RACE-CONDITION-FIX in publishScheduledPosts.
  *      Problem (Bug 14.05.2026): scheduled_post 82 wurde 2x als Post 1323+1324
  *      veroeffentlicht, weil minutely+hourly Cron parallel/ueberlappend liefen.
@@ -61,6 +65,7 @@ require_once __DIR__ . '/support-ai-cron.php';
 require_once __DIR__ . '/challenge-evaluator-runner.php';
 require_once __DIR__ . '/catalog-enrich-runner.php';
 require_once __DIR__ . '/ai-label-backfill.php';
+require_once __DIR__ . '/dsgvo-auto-delete-runner.php';
 
 use Glulando\Core\Database;
 
@@ -140,6 +145,7 @@ if ($mode === 'daily') {
     runApiSuggestionsScan();
     runApiBudgetTracker();
     runApiAutoApply();
+    runDsgvoAutoDelete();
     $cleaned = $db->execute("DELETE FROM comment_auto_reply_queue WHERE created_at < DATE_SUB(NOW(), INTERVAL 7 DAY) AND status IN ('done','skipped','failed')");
     echo "  Auto-Reply Queue: {$cleaned} alte Eintraege\n";
     $bClean = $db->execute("DELETE FROM behavioral_notifications_sent WHERE sent_at < DATE_SUB(NOW(), INTERVAL 90 DAY)");
