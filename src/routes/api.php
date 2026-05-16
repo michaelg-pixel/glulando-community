@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Route Loader v10.12 (Lite)
+ * glulando.de — Route Loader v10.13 (Lite)
+ * v10.13: + routes-poll-posts.php (Umfragen in Posts)
  * v10.12: + routes-feature-thanks.php (DS24-Dankesseite pro Platform-Feature)
  * v10.11: + routes-testimonials.php (Public /testimonials Page + SuperAdmin CRUD)
  * v10.10: + routes-certificate-public.php (Public /zertifikat/{number} Print-View)
@@ -46,6 +47,7 @@ return function (\Glulando\Core\Router $router) {
     (require $dir . '/routes-community-intel-member.php')($router);
     (require $dir . '/routes-community-schedule.php')($router);
     (require $dir . '/routes-countdown-posts.php')($router);
+    (require $dir . '/routes-poll-posts.php')($router);
     (require $dir . '/routes-comment-feedback.php')($router);
     (require $dir . '/routes-gamification-earn.php')($router);
     (require $dir . '/routes-hub.php')($router);
