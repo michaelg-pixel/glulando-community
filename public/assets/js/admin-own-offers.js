@@ -1,12 +1,16 @@
 /**
- * glulando — Admin Own Offers v1.0 (Lite)
+ * glulando — Admin Own Offers v1.1 (Lite)
  *
- * Verwaltung eigener Angebote (Coachings, eigene Produkte).
- * Schreibt in product_catalog mit category='product'/'coaching', source='manual'.
+ * Verwaltung eigener Angebote (nur Coachings).
+ * Schreibt in product_catalog mit category='coaching', source='manual'.
  * Die KI nutzt diese Liste automatisch in Replies (OfferContextHelper).
  *
  * Route: /admin/own-offers
  * Mobile-optimiert
+ *
+ * v1.1: Produkt-Anlage entfernt — nur noch Coaching-Angebote anlegbar.
+ *       Existierende Produkt-Einträge in product_catalog werden weiterhin
+ *       korrekt gerendert (Card-Anzeige unverändert).
  */
 
 Router.add('/admin/own-offers', async function PageAdminOwnOffers(_, el) {
@@ -22,7 +26,7 @@ Router.add('/admin/own-offers', async function PageAdminOwnOffers(_, el) {
             <div class="flex justify-between items-center mb-3" style="flex-wrap:wrap;gap:8px;">
                 <div>
                     <h1 class="page-title" style="margin:0">💼 Eigene Angebote</h1>
-                    <p class="text-sm text-muted" style="margin:4px 0 0">Coachings, eigene Produkte, Kurse — KI empfiehlt sie automatisch im Feed</p>
+                    <p class="text-sm text-muted" style="margin:4px 0 0">Coachings — KI empfiehlt sie automatisch im Feed</p>
                 </div>
                 <div style="display:flex;gap:8px;flex-wrap:wrap">
                     <a href="/admin/affiliate-products" class="btn btn-ghost" style="font-size:13px;padding:8px 12px">🔗 Affiliate-Produkte</a>
@@ -31,7 +35,7 @@ Router.add('/admin/own-offers', async function PageAdminOwnOffers(_, el) {
             </div>
 
             <div class="card mb-4" style="border-left:4px solid var(--primary)"><div class="card-body" style="padding:12px 16px">
-                <p class="text-sm" style="margin:0">💡 Trage hier deine eigenen Coaching-Angebote oder Produkte ein. Die KI-Experten und der KI-Coach empfehlen sie automatisch wenn passende Fragen kommen.</p>
+                <p class="text-sm" style="margin:0">💡 Trage hier deine eigenen Coaching-Angebote ein. Die KI-Experten und der KI-Coach empfehlen sie automatisch wenn passende Fragen kommen.</p>
             </div></div>
 
             <div id="oo-list">
@@ -39,7 +43,7 @@ Router.add('/admin/own-offers', async function PageAdminOwnOffers(_, el) {
                     <div class="card"><div class="card-body" style="text-align:center;padding:40px 20px">
                         <div style="font-size:42px;margin-bottom:8px">💼</div>
                         <h3 style="margin:0 0 6px">Noch keine Angebote</h3>
-                        <p class="text-sm text-muted" style="margin:0 0 16px">Lege dein erstes Coaching oder Produkt an — die KI empfiehlt es ab dann automatisch.</p>
+                        <p class="text-sm text-muted" style="margin:0 0 16px">Lege dein erstes Coaching an — die KI empfiehlt es ab dann automatisch.</p>
                         <button class="btn btn-primary" id="oo-add-empty">＋ Erstes Angebot anlegen</button>
                     </div></div>
                 ` : items.map(renderCard).join('')}
@@ -109,20 +113,7 @@ Router.add('/admin/own-offers', async function PageAdminOwnOffers(_, el) {
         m.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px;overflow-y:auto';
         m.innerHTML = `
         <div style="background:var(--bg);border-radius:12px;max-width:560px;width:100%;max-height:90vh;overflow-y:auto;padding:20px">
-            <h3 style="margin:0 0 12px">${isEdit ? '✏️ Angebot bearbeiten' : '＋ Neues Angebot'}</h3>
-            <div class="form-group">
-                <label class="form-label">Kategorie</label>
-                <div style="display:flex;gap:8px">
-                    <label style="flex:1;padding:10px 12px;border:2px solid var(--border);border-radius:8px;cursor:pointer;text-align:center" class="oo-cat-pick">
-                        <input type="radio" name="oo-cat" value="coaching" ${(item?.category || 'coaching') === 'coaching' ? 'checked' : ''} style="display:none">
-                        🎯 Coaching
-                    </label>
-                    <label style="flex:1;padding:10px 12px;border:2px solid var(--border);border-radius:8px;cursor:pointer;text-align:center" class="oo-cat-pick">
-                        <input type="radio" name="oo-cat" value="product" ${item?.category === 'product' ? 'checked' : ''} style="display:none">
-                        📦 Produkt
-                    </label>
-                </div>
-            </div>
+            <h3 style="margin:0 0 12px">${isEdit ? '✏️ Coaching bearbeiten' : '＋ Neues Coaching-Angebot'}</h3>
             <div class="form-group"><label class="form-label">Name *</label>
                 <input class="form-input" id="oo-name" value="${H.esc(item?.name || '')}" placeholder="z.B. 1:1 Strategie-Call (60 Min.)" maxlength="255"></div>
             <div class="form-group"><label class="form-label">Kurzbeschreibung</label>
@@ -160,20 +151,6 @@ Router.add('/admin/own-offers', async function PageAdminOwnOffers(_, el) {
         </div>`;
         document.body.appendChild(m);
 
-        const updateCatStyle = () => {
-            m.querySelectorAll('.oo-cat-pick').forEach(l => {
-                const checked = l.querySelector('input').checked;
-                l.style.borderColor = checked ? 'var(--primary)' : 'var(--border)';
-                l.style.background = checked ? 'var(--primary-bg)' : 'transparent';
-            });
-        };
-        updateCatStyle();
-        m.querySelectorAll('.oo-cat-pick input').forEach(i => i.onchange = updateCatStyle);
-        m.querySelectorAll('.oo-cat-pick').forEach(l => l.onclick = e => {
-            l.querySelector('input').checked = true;
-            updateCatStyle();
-        });
-
         document.getElementById('oo-billing').onchange = e => {
             document.getElementById('oo-interval-group').style.display = e.target.value === 'recurring' ? 'block' : 'none';
         };
@@ -182,7 +159,9 @@ Router.add('/admin/own-offers', async function PageAdminOwnOffers(_, el) {
         m.onclick = e => { if (e.target === m) m.remove(); };
 
         document.getElementById('oo-save').onclick = async () => {
-            const cat = m.querySelector('input[name="oo-cat"]:checked')?.value || 'coaching';
+            // Bei Edit: ursprüngliche Kategorie beibehalten (für alte Produkt-Einträge).
+            // Bei Neuanlage: immer coaching (Produkt-Anlage wurde entfernt).
+            const cat = isEdit ? (item?.category || 'coaching') : 'coaching';
             const payload = {
                 category: cat,
                 name: document.getElementById('oo-name').value.trim(),
