@@ -1,16 +1,17 @@
 <?php
 /**
- * glulando — DSGVO Auto-Delete Service v1.0 (2026-05-16)
+ * glulando — DSGVO Auto-Delete Service v1.1 (2026-05-16)
+ *
+ * v1.1: + Stuck-Recovery in executePending() (faengt Cron-Crashes ab)
+ *       + cancelByUserId() — eingeloggte User koennen ohne Email-Token stornieren
+ *         (Workaround fuer unsubscribed User, die keine Bestaetigungsmail bekommen)
  *
  * Vollautomatische Datenloeschung mit 7-Tage-Cooling-Off:
  *   - User beantragt Loeschung → Eintrag mit deletion_scheduled_at = NOW + 7d
- *   - Bestaetigungs-Email mit Cancel-Link wird verschickt
- *   - User kann ueber Token-Link stornieren (status='cancelled')
- *   - Cron laeuft taeglich → loescht alle fuer 'pending' und scheduled_at <= NOW()
+ *   - Bestaetigungs-Email mit Cancel-Link wird verschickt (falls nicht unsubscribed)
+ *   - User kann ueber Token-Link ODER /profile → Datenschutz stornieren
+ *   - Cron laeuft taeglich → loescht alle 'pending' mit scheduled_at <= NOW()
  *   - Final-Email "Daten wurden geloescht" geht raus
- *
- * Loeschlogik 1:1 uebernommen aus ComplianceController::executeDataDeletion()
- * v1.8 — damit beide Pfade (SuperAdmin-Manual + Cron-Auto) identisch loeschen.
  *
  * Aufbewahrungspflichten (10 Jahre §147 AO):
  *   - digistore_purchases, stripe_payments → NICHT angefasst (Buchhaltung)
@@ -35,17 +36,16 @@ class DsgvoAutoDeleteService
     {
         $db = Database::getInstance();
 
-        // Doppel-Anfrage verhindern
         $existing = $db->queryOne(
             "SELECT id FROM data_deletion_requests WHERE user_id = ? AND status IN ('pending','processing') LIMIT 1",
             [$userId]
         );
         if ($existing) return null;
 
-        $token = bin2hex(random_bytes(24)); // 48 Zeichen, URL-safe
+        $token = bin2hex(random_bytes(24));
         $scheduledAt = date('Y-m-d H:i:s', time() + self::COOLING_OFF_DAYS * 86400);
 
-        $db->query(
+        $db->execute(
             "INSERT INTO data_deletion_requests
               (user_id, tenant_id, reason, deletion_scheduled_at, cancel_token, status)
              VALUES (?, ?, ?, ?, ?, 'pending')",
@@ -53,7 +53,6 @@ class DsgvoAutoDeleteService
         );
         $requestId = (int)$db->lastInsertId();
 
-        // Bestaetigungs-Email mit Cancel-Link
         $user = $db->queryOne("SELECT email, first_name, last_name FROM users WHERE id = ? LIMIT 1", [$userId]);
         if ($user && !empty($user->email)) {
             self::sendConfirmationEmail(
@@ -72,8 +71,7 @@ class DsgvoAutoDeleteService
     }
 
     /**
-     * Cancel-Link aus Email → Anfrage stornieren.
-     * @return array{ok:bool,message:string}
+     * Cancel-Link aus Email (token-basiert).
      */
     public static function cancelByToken(string $token): array
     {
@@ -89,7 +87,7 @@ class DsgvoAutoDeleteService
             return ['ok' => false, 'message' => 'Anfrage wurde bereits ' . $row->status . '.'];
         }
 
-        $db->query(
+        $db->execute(
             "UPDATE data_deletion_requests
              SET status = 'cancelled', cancelled_at = NOW(), cancel_token = NULL
              WHERE id = ?",
@@ -99,12 +97,49 @@ class DsgvoAutoDeleteService
     }
 
     /**
+     * v1.1: Cancel-Methode fuer eingeloggte User (ohne Token).
+     * Workaround fuer User, die sich vom Newsletter abgemeldet haben und
+     * deshalb keine Bestaetigungsmail mit Cancel-Link bekommen.
+     */
+    public static function cancelByUserId(int $userId): array
+    {
+        $db = Database::getInstance();
+        $row = $db->queryOne(
+            "SELECT id FROM data_deletion_requests WHERE user_id = ? AND status = 'pending' LIMIT 1",
+            [$userId]
+        );
+        if (!$row) return ['ok' => false, 'message' => 'Keine offene L\u{00f6}schanfrage gefunden.'];
+
+        $db->execute(
+            "UPDATE data_deletion_requests
+             SET status = 'cancelled', cancelled_at = NOW(), cancel_token = NULL
+             WHERE id = ?",
+            [$row->id]
+        );
+        return ['ok' => true, 'message' => 'Deine L\u{00f6}schanfrage wurde storniert.'];
+    }
+
+    /**
      * Cron-Einstieg: alle faelligen Anfragen ausfuehren.
-     * @return array{processed:int,failed:int}
      */
     public static function executePending(): array
     {
         $db = Database::getInstance();
+
+        // v1.1: Stuck-Recovery — Eintraege laenger als 1h auf 'processing'
+        // (Cron-Crash, OOM, Server-Restart) zuruecksetzen auf 'pending'.
+        // Anonymisierung ist idempotent, ein erneuter Lauf ist sicher.
+        $stuck = $db->execute(
+            "UPDATE data_deletion_requests
+             SET status = 'pending'
+             WHERE status = 'processing'
+               AND processed_at IS NULL
+               AND deletion_scheduled_at <= DATE_SUB(NOW(), INTERVAL 1 HOUR)"
+        );
+        if ($stuck > 0) {
+            error_log("[DsgvoAutoDelete] Stuck recovery: {$stuck} requests reset to 'pending'");
+        }
+
         $due = $db->query(
             "SELECT id, user_id, tenant_id FROM data_deletion_requests
              WHERE status = 'pending'
@@ -115,7 +150,14 @@ class DsgvoAutoDeleteService
         );
         $ok = 0; $fail = 0;
         foreach ($due as $r) {
-            $db->query("UPDATE data_deletion_requests SET status = 'processing' WHERE id = ?", [$r->id]);
+            // Atomic Claim: nur dieser Worker bekommt die Zeile.
+            $claimed = $db->execute(
+                "UPDATE data_deletion_requests SET status = 'processing'
+                 WHERE id = ? AND status = 'pending'",
+                [$r->id]
+            );
+            if ($claimed !== 1) continue;
+
             try {
                 $user = $db->queryOne("SELECT email, first_name FROM users WHERE id = ? LIMIT 1", [$r->user_id]);
                 $email = $user->email ?? null;
@@ -123,7 +165,7 @@ class DsgvoAutoDeleteService
 
                 self::executeDeletion((int)$r->user_id);
 
-                $db->query(
+                $db->execute(
                     "UPDATE data_deletion_requests
                      SET status = 'completed', processed_at = NOW(), cancel_token = NULL,
                          deletion_log = ?
@@ -137,7 +179,7 @@ class DsgvoAutoDeleteService
                 $ok++;
             } catch (\Throwable $e) {
                 error_log("[DsgvoAutoDelete #{$r->id}] " . $e->getMessage());
-                $db->query("UPDATE data_deletion_requests SET status = 'pending' WHERE id = ?", [$r->id]);
+                $db->execute("UPDATE data_deletion_requests SET status = 'pending' WHERE id = ?", [$r->id]);
                 $fail++;
             }
         }
@@ -145,25 +187,25 @@ class DsgvoAutoDeleteService
     }
 
     /**
-     * Die eigentliche Loeschlogik — 1:1 aus ComplianceController v1.8 (password-Fix).
+     * Die eigentliche Loeschlogik. Idempotent — kann mehrfach ausgefuehrt werden.
      * Aufbewahrungspflichtige Tabellen (digistore_purchases etc.) werden NICHT angefasst.
      */
     public static function executeDeletion(int $userId): void
     {
         $db = Database::getInstance();
-        $db->query("DELETE FROM chat_messages WHERE user_id = ?", [$userId]);
-        $db->query("DELETE FROM coach_memory WHERE user_id = ?", [$userId]);
-        $db->query("UPDATE support_messages SET message = '[gel\u{00f6}scht]', sender_id = NULL, media_url = NULL WHERE sender_id = ? AND sender_type = 'user'", [$userId]);
-        $db->query("UPDATE support_tickets SET user_id = NULL, satisfaction_comment = NULL WHERE user_id = ?", [$userId]);
-        $db->query("UPDATE posts SET content = '[gel\u{00f6}scht]', user_id = NULL, media_url = NULL WHERE user_id = ?", [$userId]);
-        $db->query("UPDATE comments SET content = '[gel\u{00f6}scht]', user_id = NULL WHERE user_id = ?", [$userId]);
-        $db->query("DELETE FROM likes WHERE user_id = ?", [$userId]);
-        $db->query("DELETE FROM notifications WHERE user_id = ?", [$userId]);
-        $db->query("DELETE FROM push_subscriptions WHERE user_id = ?", [$userId]);
-        $db->query("DELETE FROM course_progress WHERE user_id = ?", [$userId]);
-        $db->query("DELETE FROM user_intent_profiles WHERE user_id = ?", [$userId]);
-        $db->query("DELETE FROM cookie_consents WHERE user_id = ?", [$userId]);
-        $db->query(
+        $db->execute("DELETE FROM chat_messages WHERE user_id = ?", [$userId]);
+        $db->execute("DELETE FROM coach_memory WHERE user_id = ?", [$userId]);
+        $db->execute("UPDATE support_messages SET message = '[gel\u{00f6}scht]', sender_id = NULL, media_url = NULL WHERE sender_id = ? AND sender_type = 'user'", [$userId]);
+        $db->execute("UPDATE support_tickets SET user_id = NULL, satisfaction_comment = NULL WHERE user_id = ?", [$userId]);
+        $db->execute("UPDATE posts SET content = '[gel\u{00f6}scht]', user_id = NULL, media_url = NULL WHERE user_id = ?", [$userId]);
+        $db->execute("UPDATE comments SET content = '[gel\u{00f6}scht]', user_id = NULL WHERE user_id = ?", [$userId]);
+        $db->execute("DELETE FROM likes WHERE user_id = ?", [$userId]);
+        $db->execute("DELETE FROM notifications WHERE user_id = ?", [$userId]);
+        $db->execute("DELETE FROM push_subscriptions WHERE user_id = ?", [$userId]);
+        $db->execute("DELETE FROM course_progress WHERE user_id = ?", [$userId]);
+        $db->execute("DELETE FROM user_intent_profiles WHERE user_id = ?", [$userId]);
+        $db->execute("DELETE FROM cookie_consents WHERE user_id = ?", [$userId]);
+        $db->execute(
             "UPDATE users SET email = CONCAT('deleted_', id, '@anonymized.local'),
              first_name = 'Gel\u{00f6}scht', last_name = 'DSGVO', password = '',
              avatar_url = NULL, status = 'deleted' WHERE id = ?",
@@ -193,7 +235,8 @@ class DsgvoAutoDeleteService
                   . '<table cellspacing="0" cellpadding="0" style="margin:24px auto;"><tr><td style="background:#4f46e5;border-radius:8px;padding:14px 28px;">'
                   . '<a href="' . $cancelUrl . '" style="color:#fff;text-decoration:none;font-weight:600;font-size:16px;">L\u{00f6}schanfrage stornieren</a>'
                   . '</td></tr></table>'
-                  . '<p style="font-size:13px;color:#94a3b8;">Was wird gel\u{00f6}scht: Posts, Kommentare, Chat-Verl\u{00e4}ufe, Profil und alle pers\u{00f6}nlichen Daten. '
+                  . '<p style="font-size:13px;color:#94a3b8;">Du kannst die Anfrage auch jederzeit im Profil → Datenschutz stornieren. '
+                  . 'Was wird gel\u{00f6}scht: Posts, Kommentare, Chat-Verl\u{00e4}ufe, Profil und alle pers\u{00f6}nlichen Daten. '
                   . 'Steuerlich relevante Daten (Rechnungen) werden gem\u{00e4}\u{00df} \u{00a7}147 AO 10 Jahre aufbewahrt.</p>'
                   . '</td></tr></table></body></html>';
             $mail->sendRaw($email, $name, $subject, $html);
