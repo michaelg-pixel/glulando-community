@@ -1,8 +1,8 @@
 <?php
 /**
- * Poll Post Controller v1.0
- * Speichert Umfrage-Daten in posts.metadata.poll
- * Votes in separater Tabelle post_poll_votes
+ * Poll Post Controller v1.1
+ * v1.1: BUGFIX — Tenant-Isolation in get() und vote() (Cross-Tenant Lese-/Vote-Schutz)
+ * v1.0: Speichert Umfrage-Daten in posts.metadata.poll, Votes in post_poll_votes
  */
 
 namespace Glulando\Controllers;
@@ -23,11 +23,16 @@ class PollPostController
     public function get(array $params = []): void
     {
         $user = $this->getAuthUser();
+        $webapp = $this->getWebApp($user);
         $postId = (int)($params['id'] ?? 0);
         $post = $this->db->queryOne(
             "SELECT id, webapp_id, metadata FROM posts WHERE id = ?", [$postId]
         );
         if (!$post) { Response::error('Post nicht gefunden.', 404); return; }
+        // v1.1: Tenant-Isolation
+        if ((int)$post->webapp_id !== (int)$webapp->id) {
+            Response::error('Kein Zugang.', 403); return;
+        }
 
         $meta = $post->metadata ? json_decode($post->metadata, true) : [];
         if (empty($meta['poll'])) { Response::error('Keine Umfrage.', 404); return; }
@@ -71,14 +76,19 @@ class PollPostController
     public function vote(array $params = []): void
     {
         $user = $this->getAuthUser();
+        $webapp = $this->getWebApp($user);
         $postId = (int)($params['id'] ?? 0);
         $input = json_decode(file_get_contents('php://input'), true) ?: [];
         $optIdx = isset($input['option_idx']) ? (int)$input['option_idx'] : -1;
 
         $post = $this->db->queryOne(
-            "SELECT id, metadata FROM posts WHERE id = ?", [$postId]
+            "SELECT id, webapp_id, metadata FROM posts WHERE id = ?", [$postId]
         );
         if (!$post) { Response::error('Post nicht gefunden.', 404); return; }
+        // v1.1: Tenant-Isolation — Member darf nur in eigener Webapp voten
+        if ((int)$post->webapp_id !== (int)$webapp->id) {
+            Response::error('Kein Zugang.', 403); return;
+        }
 
         $meta = $post->metadata ? json_decode($post->metadata, true) : [];
         $poll = $meta['poll'] ?? null;
@@ -94,7 +104,7 @@ class PollPostController
             Response::error('Ungültige Option.', 422); return;
         }
 
-        // Upsert Vote (ein Vote pro User pro Post)
+        // Upsert Vote (ein Vote pro User pro Post, Stimmwechsel erlaubt)
         $this->db->execute(
             "INSERT INTO post_poll_votes (post_id, user_id, option_idx) VALUES (?, ?, ?)
              ON DUPLICATE KEY UPDATE option_idx = VALUES(option_idx), created_at = CURRENT_TIMESTAMP",
