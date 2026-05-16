@@ -1,6 +1,9 @@
 <?php
 /**
- * glulando.de — Compliance Controller v1.11
+ * glulando.de — Compliance Controller v1.12
+ * v1.12 16.05.2026: + cancelMyDeletion() — eingeloggte User koennen Anfrage
+ *   ohne Email-Token stornieren (Workaround fuer Unsubscribed-Users, die
+ *   keine Bestaetigungsmail bekommen wegen MailService UnsubscribeService-Check).
  * v1.11 16.05.2026: Auto-Delete-Integration via DsgvoAutoDeleteService.
  *   - requestDeletion() schreibt jetzt deletion_scheduled_at = NOW+7d
  *     und sendet Bestaetigungsmail mit Cancel-Link.
@@ -9,29 +12,11 @@
  *   - executeDataDeletion() delegiert an DsgvoAutoDeleteService::executeDeletion
  *     (gleiche Logik, jetzt zentral) — Cron + SuperAdmin-Manual nutzen denselben Pfad.
  * v1.10 15.05.2026: legalPage() Plattform-Fallback (webapp_id IS NULL) gilt
- *   jetzt fuer ALLE Communities (nicht nur PLATFORM_WEBAPP_ID=1). Neue Tenants
- *   ohne eigene legal_pages liefern damit die globalen Pflichttexte aus
- *   /legal/{type} — passend zum /api/v1/legal-Footer (routes-public.php v6.19).
- *   adminLegalPages() bleibt v1.9: Tenants bekommen Plattform-Texte NICHT als
- *   Wizard-Vorlage (DSGVO — falsche Anbieterdaten in Kunden-Communities).
+ *   jetzt fuer ALLE Communities (nicht nur PLATFORM_WEBAPP_ID=1).
  * v1.9 13.05.2026: adminLegalPages() liefert keine Plattform-Default-Texte
- *   (webapp_id IS NULL) mehr an Tenants. Neu angelegte Communities sahen
- *   sonst Michaels Plattform-Impressum/Datenschutz/AGB als "Vorlage" und
- *   konnten diese versehentlich uebernehmen — DSGVO-Risiko + falsche
- *   Anbieterdaten in Kunden-Communities. platform_pages bleibt als Key im
- *   Response (=[]) fuer Backward-Compat mit dem Frontend (admin-legal-wizard).
+ *   (webapp_id IS NULL) mehr an Tenants.
  * v1.8 06.05.2026: FIX executeDataDeletion() — password_hash existiert nicht.
- *   Spalte heisst 'password'. Vorher schlug die Datenloeschung mit SQL-Error
- *   ab → User-Anonymisierung wurde nie durchgefuehrt → DSGVO Art. 17 Verletzung.
- *   ENUM users.status wurde zudem um 'deleted' erweitert (DB-Migration).
- * v1.7 05.05.2026: Plattform-Default-Texte (webapp_id IS NULL) in
- *   adminLegalPages() zurueckgegeben — wieder entfernt in v1.9.
- * v1.6: + Owner-Fallback + Bug-Fix effectiveLegalWebappId
- * v1.5: Legal-Vererbung primary↔additional Tenants
- * v1.4: Router-Kompatibilitaet array $params
- * v1.3: Multi-Tenant-Trennung
- * v1.2: legalPage() prueft landing_pages
- * v1.1: + ai_disclosure consent_type
+ * v1.7–v1.1: siehe Git-History.
  */
 
 namespace Glulando\Controllers;
@@ -44,7 +29,6 @@ class ComplianceController
 {
     private Database $db;
 
-    /** v1.3: Plattform-Default-Fallback gilt fuer oeffentliche legalPage nur fuer diese WebApp-ID. */
     private const PLATFORM_WEBAPP_ID = 1;
 
     public function __construct()
@@ -133,7 +117,6 @@ class ComplianceController
             }
         }
 
-        // v1.10: Plattform-Default-Fallback (webapp_id IS NULL) fuer ALLE Tenants.
         $result = $this->db->query(
             "SELECT title, content, version, updated_at FROM legal_pages
              WHERE webapp_id IS NULL AND page_type = ? AND published = TRUE",
@@ -203,12 +186,6 @@ class ComplianceController
         Response::success(['export_date' => date('c'), 'dsgvo_article' => 'Art. 20 DSGVO', 'user_profile' => $user[0] ?? null, 'intent_profile' => $intent[0] ?? null, 'posts' => $posts, 'comments' => $comments, 'chat_messages' => $chats, 'coach_memory' => $memory, 'course_progress' => $progress, 'support_tickets' => $tickets, 'credit_history' => $credits, 'consents' => $consents, 'notifications' => $notifications]);
     }
 
-    /**
-     * v1.11: Auto-Delete mit 7-Tage-Cooling-Off.
-     * Logik komplett im DsgvoAutoDeleteService — setzt scheduled_at, cancel_token
-     * und sendet Bestaetigungsmail mit Cancel-Link.
-     * Cron loescht automatisch wenn scheduled_at erreicht und nicht cancelled.
-     */
     public function requestDeletion(): void
     {
         $userId = (int)$GLOBALS['user_id']; $tenantId = (int)$GLOBALS['tenant_id'];
@@ -221,7 +198,6 @@ class ComplianceController
             return;
         }
 
-        // SuperAdmin-Benachrichtigung (in-app) bleibt erhalten — als Audit-Trail
         $superadmins = $this->db->query("SELECT id FROM users WHERE role = 'superadmin'");
         foreach ($superadmins as $admin) {
             $this->db->query(
@@ -238,9 +214,21 @@ class ComplianceController
     }
 
     /**
-     * v1.11: Cancel-Link aus Bestaetigungs-Email. Public Route (Token-basiert).
-     * Liefert HTML-Bestaetigungsseite (kein JSON), weil User aus Mail klickt.
+     * v1.12: Eingeloggter User storniert eigene offene Loeschanfrage
+     * (umgeht Mail-Bug fuer unsubscribed Users).
      */
+    public function cancelMyDeletion(): void
+    {
+        $userId = (int)($GLOBALS['user_id'] ?? 0);
+        if ($userId <= 0) { Response::error('Nicht angemeldet.', 401); return; }
+        $result = DsgvoAutoDeleteService::cancelByUserId($userId);
+        if (!($result['ok'] ?? false)) {
+            Response::error($result['message'] ?? 'Storno fehlgeschlagen.', 404);
+            return;
+        }
+        Response::success(['message' => $result['message']]);
+    }
+
     public function cancelDeletionByToken(array $params): void
     {
         $token = (string)($params['token'] ?? '');
@@ -462,10 +450,6 @@ class ComplianceController
         $this->db->query("INSERT INTO consent_log (user_id, tenant_id, consent_type, version, action, ip_address, user_agent) VALUES (?, ?, ?, ?, ?, ?, ?)", [$userId, $tenantId, $type, $version, $action, $_SERVER['REMOTE_ADDR'] ?? null, mb_substr($_SERVER['HTTP_USER_AGENT'] ?? '', 0, 500)]);
     }
 
-    /**
-     * v1.11: Delegiert an DsgvoAutoDeleteService::executeDeletion()
-     * Cron-Auto-Delete und SuperAdmin-Manual-Delete nutzen denselben Pfad.
-     */
     private function executeDataDeletion(int $userId, int $tenantId): void
     {
         DsgvoAutoDeleteService::executeDeletion($userId);
