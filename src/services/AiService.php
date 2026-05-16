@@ -1,6 +1,12 @@
 <?php
 /**
- * glulando.de — AiService v2.7
+ * glulando.de — AiService v2.8
+ * v2.8 (2026-05-16): FIX Gemini 2.5 Truncation — thinkingBudget explizit auf 0.
+ *                  Gemini 2.5 Flash/Pro hat Thinking standardmaessig aktiv;
+ *                  interne Reasoning-Tokens werden vom maxOutputTokens-Budget
+ *                  abgezogen → Antwort wurde mid-sentence abgeschnitten
+ *                  (z.B. SpaceAutoReplyService bei max_tokens=220).
+ *                  Greift nur fuer Modelle die mit "gemini-2.5" beginnen.
  * v2.7 (20260503): Default-Model auf claude-haiku-4-5 statt gemini-2.5-flash-lite
  *                  + Fallback-Chain reordered: Claude/OpenAI vor Gemini
  *                  Grund: Anthropic + OpenAI haben automatischen DPA via Commercial Terms.
@@ -188,10 +194,19 @@ class AiService
             $role = ($m['role'] === 'assistant') ? 'model' : 'user';
             $contents[] = ['role' => $role, 'parts' => [['text' => $m['content']]]];
         }
+
+        // v2.8: Generation-Config inkl. thinkingBudget=0 fuer Gemini 2.5.
+        // Gemini 2.5 Flash/Pro hat Thinking standardmaessig aktiv und zieht
+        // Reasoning-Tokens vom Output-Budget ab → Truncation mid-sentence.
+        $genConfig = ['temperature' => $temp, 'maxOutputTokens' => $max];
+        if (str_starts_with($model, 'gemini-2.5')) {
+            $genConfig['thinkingConfig'] = ['thinkingBudget' => 0];
+        }
+
         $payload = [
             'systemInstruction' => ['parts' => [['text' => $system]]],
             'contents' => $contents,
-            'generationConfig' => ['temperature' => $temp, 'maxOutputTokens' => $max],
+            'generationConfig' => $genConfig,
         ];
         $url  = "https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent?key={$key}";
         $body = $this->curlPost($url, $payload);
