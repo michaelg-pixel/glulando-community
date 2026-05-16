@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — Member Routes v8.6 (Lite)
+ * glulando — Member Routes v8.7 (Lite)
+ * v8.7 16.05.2026: + POST /chat-rooms/{id}/pin — Toggle Pin pro Mitglied
  * v8.6 16.05.2026: + POST /privacy/delete-cancel — eingeloggte User koennen
  *      offene DSGVO-Loeschanfrage stornieren ohne Email-Token (Workaround
  *      fuer Unsubscribed-Users, die keine Bestaetigungsmail bekommen).
@@ -157,6 +158,7 @@ return function ($router) {
         $r->post('/chat-rooms/{id}/members', [ChatRoomMessageController::class, 'addMember']);
         $r->delete('/chat-rooms/{id}/members/{uid}', [ChatRoomMessageController::class, 'removeMember']);
         $r->patch('/chat-rooms/{id}/mute', [ChatRoomMessageController::class, 'mute']);
+        $r->post('/chat-rooms/{id}/pin', [ChatRoomController::class, 'togglePin']);
         $r->post('/chat-rooms/{id}/read', [ChatRoomMessageController::class, 'markRead']);
         $r->patch('/chat-rooms/{id}', [ChatRoomController::class, 'update']);
         $r->delete('/chat-rooms/{id}', [ChatRoomController::class, 'leave']);
