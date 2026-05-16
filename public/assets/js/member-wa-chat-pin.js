@@ -1,5 +1,9 @@
 /**
- * member-wa-chat-pin.js v1.0 (16.05.2026)
+ * member-wa-chat-pin.js v1.1 (16.05.2026)
+ * v1.1: Ghost-Click-Suppression nach Long-Press
+ *       MutationObserver fuer robustes markPinnedItems
+ * v1.0: Long-Press / Rechts-Klick → Pin/Unpin Action-Sheet
+ *
  * Long-Press (Mobile) / Rechts-Klick (Desktop) auf Chat-Items oeffnet
  * Action-Sheet mit Pin/Unpin-Option. Gepinnte Chats stehen oben (Backend ORDER BY).
  *
@@ -36,8 +40,6 @@
     }
 
     function markPinnedItems() {
-        // member-wa-chats-improve.js patcht is_pinned in den /chat-rooms-Response.
-        // Wir lesen es aus dem Cache, weil DOM-Items das Flag nicht direkt tragen.
         var items = document.querySelectorAll('#wa-items .wa-it[data-id^="rm-"]');
         items.forEach(function (el) {
             var id = el.dataset.id.replace('rm-', '');
@@ -84,13 +86,12 @@
             togglePin(roomId, !isPinned);
         });
 
-        // Esc
         document.addEventListener('keydown', function onKey(e) {
             if (e.key === 'Escape') { close(); document.removeEventListener('keydown', onKey); }
         });
     }
 
-    function togglePin(roomId, expectedNewState) {
+    function togglePin(roomId) {
         if (typeof API === 'undefined' || !API.post) return;
         API.post('/chat-rooms/' + roomId + '/pin').then(function (res) {
             if (!res) {
@@ -100,9 +101,7 @@
             if (typeof Toast !== 'undefined') {
                 Toast.success(res.is_pinned ? 'Angepinnt' : 'L\u00f6sgepinnt');
             }
-            // Cache aktualisieren
             if (_roomCache[roomId]) _roomCache[roomId].is_pinned = !!res.is_pinned;
-            // Liste neu laden fuer Reorder
             setTimeout(function () {
                 if (window.WaDash && typeof WaDash.switchSection === 'function') {
                     WaDash.switchSection('chats');
@@ -149,7 +148,6 @@
                                     };
                                 }
                             });
-                            // Async DOM-Update nach kurzer Verzoegerung
                             requestAnimationFrame(markPinnedItems);
                         }
                     } catch (e) { /* silent */ }
@@ -164,6 +162,7 @@
     var _pressTarget = null;
     var _moved = false;
     var _startX = 0, _startY = 0;
+    var _suppressClickUntil = 0; // v1.1: Ghost-Click-Suppression
 
     function getRoomItem(target) {
         var el = target && target.closest && target.closest('.wa-it[data-id^="rm-"]');
@@ -181,11 +180,12 @@
         clearTimeout(_pressTimer);
         _pressTimer = setTimeout(function () {
             if (_moved || !_pressTarget) return;
-            // Long-Press triggert Sheet
             if (navigator.vibrate) try { navigator.vibrate(20); } catch (e2) {}
             var id = _pressTarget.dataset.id.replace('rm-', '');
             showActionSheet(id, _roomCache[id]);
-            _pressTarget = null; // verhindert dass Click danach auch fired
+            // v1.1: Click in den naechsten 700ms unterdruecken (Ghost-Click)
+            _suppressClickUntil = Date.now() + 700;
+            _pressTarget = null;
         }, LONG_PRESS_MS);
     }, { passive: true });
 
@@ -208,6 +208,14 @@
     document.addEventListener('touchend', cancelPress, { passive: true });
     document.addEventListener('touchcancel', cancelPress, { passive: true });
 
+    // v1.1: Capture-Phase Click-Blocker fuer Ghost-Clicks nach Long-Press
+    document.addEventListener('click', function (e) {
+        if (Date.now() < _suppressClickUntil && getRoomItem(e.target)) {
+            e.stopPropagation();
+            e.preventDefault();
+        }
+    }, true);
+
     // Rechts-Klick auf Desktop
     document.addEventListener('contextmenu', function (e) {
         var item = getRoomItem(e.target);
@@ -217,7 +225,24 @@
         showActionSheet(id, _roomCache[id]);
     });
 
-    // Initial-Setup nach Mount
+    // v1.1: MutationObserver fuer robustes markPinnedItems beim Re-Render
+    function watchItems() {
+        var box = document.getElementById('wa-items');
+        if (!box || box._pinObserved) return false;
+        box._pinObserved = true;
+        var mo = new MutationObserver(function () {
+            if (box._pinTick) return;
+            box._pinTick = true;
+            requestAnimationFrame(function () {
+                box._pinTick = false;
+                markPinnedItems();
+            });
+        });
+        mo.observe(box, { childList: true, subtree: false });
+        markPinnedItems();
+        return true;
+    }
+
     var bootTries = 0;
     var bootPoll = setInterval(function () {
         if (location.pathname !== '/dashboard') return;
@@ -226,6 +251,6 @@
             return;
         }
         injectCSS();
-        markPinnedItems();
+        watchItems();
     }, 300);
 })();
