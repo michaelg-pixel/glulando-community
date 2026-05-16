@@ -1,8 +1,11 @@
 <?php
 /**
- * glulando — Member Routes v8.5 (Lite)
+ * glulando — Member Routes v8.6 (Lite)
+ * v8.6 16.05.2026: + POST /privacy/delete-cancel — eingeloggte User koennen
+ *      offene DSGVO-Loeschanfrage stornieren ohne Email-Token (Workaround
+ *      fuer Unsubscribed-Users, die keine Bestaetigungsmail bekommen).
  * v8.5: + PATCH /users/me/password — dedizierte Passwort-Änderung mit Session-Revoke
- * v8.4: + GET /gamification/perks (eigene aktive Perks) + GET /gamification/perks/public (Badges/Frames anderer User)
+ * v8.4: + GET /gamification/perks (eigene aktive Perks) + GET /gamification/perks/public
  * v8.3: + POST /posts/{id}/rsvp  + GET /posts/{id}/rsvps (Event-Posts)
  * v8.2: + GET/POST/PATCH/DELETE /me/widgets — User-eigene Widgets
  * v8.1: + GET /community/widgets — Member Widget-Sidebar
@@ -203,6 +206,8 @@ return function ($router) {
         // === DSGVO / PRIVACY ===
         $r->get('/privacy/my-data', [ComplianceController::class, 'exportMyData']);
         $r->post('/privacy/delete-request', [ComplianceController::class, 'requestDeletion']);
+        // v8.6: Eingeloggter Cancel (umgeht Mail-Bug fuer unsubscribed Users)
+        $r->post('/privacy/delete-cancel', [ComplianceController::class, 'cancelMyDeletion']);
         $r->get('/privacy/delete-status', [ComplianceController::class, 'deletionStatus']);
         $r->get('/privacy/consents', [ComplianceController::class, 'myConsents']);
         $r->post('/privacy/consents', [ComplianceController::class, 'updateConsent']);
