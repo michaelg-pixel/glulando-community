@@ -1,24 +1,25 @@
 /**
- * glulando — Member Profile Tabs Patch v2.0
+ * glulando — Member Profile Tabs Patch v2.1
  *
- * v2.0 (2026-05-16): Konsolidierung — /profile ist jetzt die einzige
- *      Einstellungsseite. Dashboard-Settings-Items werden hier als Tabs
- *      abgebildet: Profil | Sicherheit | Push | Gemerkt | Medien |
- *      Support | Datenschutz. Neue Cards (bookmarks/media/support)
- *      werden lazy beim ersten Tab-Klick befuellt.
+ * v2.1 (2026-05-16): BUGFIX — categorizeCard nutzt jetzt eindeutige
+ *      Form-IDs (#save-profile, #save-pw, #export-data) statt Text-Match.
+ *      Die Profil-Card enthielt kein "Mein Profil" als Text (nur in h1
+ *      außerhalb der Card) → wurde nie versteckt.
+ * v2.0: Konsolidierung 7-Tab-System (Profil/Sicherheit/Push/Gemerkt/
+ *      Medien/Support/Datenschutz).
  * v1.0: Initial 4-Tab-System.
  */
 (function(){
 'use strict';
 
 var TABS = [
-  { id:'profile',   icon:'\uD83D\uDC64',           label:'Profil',              match:['Mein Profil'] },
-  { id:'security',  icon:'\uD83D\uDD12',           label:'Sicherheit',          match:['Passwort'] },
-  { id:'notif',     icon:'\uD83D\uDD14',           label:'Push',                match:['Push-Benachrichtigungen'] },
-  { id:'bookmarks', icon:'\uD83D\uDD16',           label:'Gemerkt',             match:['Gemerkte Beitr'] },
-  { id:'media',     icon:'\uD83D\uDCF7',           label:'Medien',              match:['Meine Medien'] },
-  { id:'support',   icon:'\uD83D\uDCAC',           label:'Support',             match:['Hilfe & Support'] },
-  { id:'privacy',   icon:'\uD83D\uDEE1\uFE0F',     label:'Datenschutz',         match:['Datenschutz'] }
+  { id:'profile',   icon:'\uD83D\uDC64',           label:'Profil' },
+  { id:'security',  icon:'\uD83D\uDD12',           label:'Sicherheit' },
+  { id:'notif',     icon:'\uD83D\uDD14',           label:'Push' },
+  { id:'bookmarks', icon:'\uD83D\uDD16',           label:'Gemerkt' },
+  { id:'media',     icon:'\uD83D\uDCF7',           label:'Medien' },
+  { id:'support',   icon:'\uD83D\uDCAC',           label:'Support' },
+  { id:'privacy',   icon:'\uD83D\uDEE1\uFE0F',     label:'Datenschutz' }
 ];
 
 var STATE_KEY = 'gl_profile_tab';
@@ -106,18 +107,27 @@ function ensureExtraCards(){
   }
 }
 
+/**
+ * v2.1: Eindeutige Erkennung über Form-IDs (zuverlässig).
+ * Die alte Text-Match-Logik scheiterte an der Profil-Card, weil ihr
+ * Heading "Mein Profil" als <h1> AUSSERHALB der Card liegt.
+ */
 function categorizeCard(card){
   if(card.id === 'push-settings-card') return 'notif';
   if(card.id === 'mpt-card-bookmarks') return 'bookmarks';
   if(card.id === 'mpt-card-media') return 'media';
   if(card.id === 'mpt-card-support') return 'support';
+  // Profil-Card: enthält den Speichern-Button mit ID #save-profile
+  if(card.querySelector('#save-profile') || card.querySelector('#p-first') || card.querySelector('#pp-av-file')) return 'profile';
+  // Passwort-Card: #save-pw / #p-pw-old
+  if(card.querySelector('#save-pw') || card.querySelector('#p-pw-old')) return 'security';
+  // Datenschutz-Card: #export-data / #delete-data
+  if(card.querySelector('#export-data') || card.querySelector('#delete-data')) return 'privacy';
+  // Fallback: Text-Match (legacy)
   var txt = (card.textContent || '').slice(0, 200);
-  for(var i=0;i<TABS.length;i++){
-    var t = TABS[i];
-    for(var j=0;j<t.match.length;j++){
-      if(txt.indexOf(t.match[j]) >= 0) return t.id;
-    }
-  }
+  if(txt.indexOf('Push-Benachrichtigungen') >= 0) return 'notif';
+  if(txt.indexOf('Datenschutz') >= 0) return 'privacy';
+  if(txt.indexOf('Passwort') >= 0) return 'security';
   return null;
 }
 
