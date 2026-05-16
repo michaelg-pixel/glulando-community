@@ -1,11 +1,9 @@
 /**
- * admin-poll-post-btn.js v1.0
- * Admin-only: Umfrage-Button im Composer + Modal zum Erstellen
- * Nutzt das gleiche Pattern wie admin-composer-extras.js / member-wa-composer-extras.js:
- *  1. Button neben Bild/Video-Link/Geplant/KI einfügen
- *  2. Modal mit Frage + 2-6 Optionen + Ablaufdatum
- *  3. Nach erfolgreichem Post: API-Call /community/polls/{id}/set
- * Speichert poll in posts.metadata.poll - kein Eingriff in /posts-Endpoint nötig.
+ * admin-poll-post-btn.js v1.1
+ * v1.1: BUGFIX — _pending wird bei Route-Wechsel + Modal-Close zurückgesetzt,
+ *       damit Polls nicht versehentlich an Posts in anderer Community hängen.
+ * v1.0: Admin-only Umfrage-Button im Composer + Modal
+ * Pattern wie admin-composer-extras.js: Button-Inject, Modal, API.post-Hook
  */
 (function(){
 'use strict';
@@ -14,6 +12,11 @@ var _pending = null; // {question, options, expires_at}
 
 function isAdmin(){
     try { var r = (State && State.user && State.user.role) || ''; return r === 'admin' || r === 'superadmin'; } catch(e){ return false; }
+}
+
+function clearPending(){
+    _pending = null;
+    markBtnActive(false);
 }
 
 /* ─── CSS einmalig ─── */
@@ -35,6 +38,7 @@ if (!document.getElementById('app-poll-css')) {
         '.app-poll-add:hover{background:#e5e7eb}'+
         '.app-poll-submit{margin-top:14px;width:100%;padding:12px;background:#7c3aed;color:#fff;border:none;border-radius:10px;font-size:15px;font-weight:600;cursor:pointer;font-family:inherit}'+
         '.app-poll-submit:disabled{opacity:.5;cursor:not-allowed}'+
+        '.app-poll-clear{margin-top:8px;width:100%;padding:9px;background:transparent;border:1px solid #e5e7eb;color:#6b7280;border-radius:10px;font-size:13px;cursor:pointer;font-family:inherit}'+
         '.app-poll-hint{font-size:11px;color:#9ca3af;margin-top:2px}'+
         '@media(min-width:560px){.app-poll-ov{align-items:center}.app-poll-modal{border-radius:16px;max-height:80vh}}';
     document.head.appendChild(s);
@@ -60,6 +64,7 @@ function openModal(){
     var ov = document.createElement('div');
     ov.id = 'app-poll-ov';
     ov.className = 'app-poll-ov';
+    var clearBtn = _pending ? '<button class="app-poll-clear" id="app-poll-clear-btn">✕ Vorgemerkte Umfrage entfernen</button>' : '';
     ov.innerHTML =
         '<div class="app-poll-modal">'+
             '<h3>📊 Umfrage erstellen <button id="app-poll-x" style="background:none;border:none;font-size:22px;cursor:pointer;color:#54656f">✕</button></h3>'+
@@ -72,6 +77,7 @@ function openModal(){
             '<input type="datetime-local" id="app-poll-exp">'+
             '<div class="app-poll-hint">Nach Ablauf können keine neuen Stimmen mehr abgegeben werden.</div>'+
             '<button class="app-poll-submit" id="app-poll-save">📊 Übernehmen</button>'+
+            clearBtn+
         '</div>';
     document.body.appendChild(ov);
 
@@ -87,6 +93,12 @@ function openModal(){
         cur.push(''); renderOpts(cur);
     };
     document.getElementById('app-poll-save').onclick = saveModal;
+    var cb = document.getElementById('app-poll-clear-btn');
+    if (cb) cb.onclick = function(){
+        clearPending();
+        ov.remove();
+        if (typeof Toast !== 'undefined') Toast.info('Vorgemerkte Umfrage entfernt');
+    };
 }
 
 function renderOpts(opts){
@@ -159,14 +171,13 @@ function markBtnActive(active){
         var promise = orig(path, body, opts);
         if (isPost && _pending) {
             var poll = _pending;
-            // _pending sofort zurücksetzen, falls Re-Hooks feuern
             _pending = null;
             Promise.resolve(promise).then(function(res){
-                // Letzten Post finden und Poll anhängen
+                if (!res) { markBtnActive(false); return; }
                 setTimeout(function(){
                     API.get('/feed?limit=1').then(function(r){
                         var ps = (r && r.posts) || [];
-                        if (!ps.length) return;
+                        if (!ps.length) { markBtnActive(false); return; }
                         API.post('/community/polls/'+ps[0].id+'/set', poll).then(function(){
                             if (typeof Toast !== 'undefined') Toast.info('📊 Umfrage angehängt');
                             markBtnActive(false);
@@ -182,12 +193,10 @@ function markBtnActive(active){
     };
 })();
 
-/* ─── Inject-Loop: Button neben anderen Composer-Buttons platzieren ─── */
+/* ─── Inject-Loop: Button neben Composer-Buttons platzieren ─── */
 function findAnchor(){
-    // Bevorzugt: bestehender wce-Button (Video-Link / Geplant) — dann direkt daneben
     var wce = document.querySelector('.wce-btn[data-wce-pos="left"]');
     if (wce && wce.offsetParent) return wce;
-    // Fallback: Counter / CTA / Countdown
     var ids = ['wfc-counter-btn', 'wfc-cd-btn', 'wfc-cta-btn'];
     for (var i = 0; i < ids.length; i++) {
         var el = document.getElementById(ids[i]);
@@ -200,15 +209,13 @@ function tryInject(){
     if (!isAdmin()) return;
     var existing = document.querySelector('button[data-app-poll]');
     if (existing && existing.offsetParent) return;
-
     var anchor = findAnchor();
     if (!anchor || !anchor.parentNode) return;
-
-    // Doppelte entfernen
     document.querySelectorAll('button[data-app-poll]').forEach(function(b){ b.remove(); });
-
     var btn = makeBtn();
     anchor.parentNode.insertBefore(btn, anchor.nextSibling);
+    // Wenn _pending aktiv ist (z.B. nach Wiedereinblendung Composer), Button-State syncen
+    if (_pending) markBtnActive(true);
 }
 
 var _obs = new MutationObserver(function(){ tryInject(); });
@@ -216,5 +223,14 @@ _obs.observe(document.body, { childList: true, subtree: true });
 setTimeout(tryInject, 600);
 setTimeout(tryInject, 1800);
 
-console.log('[app-poll] v1.0 ready');
+/* v1.1: Route-Wechsel → _pending leeren (sonst falsche Community-Zuordnung) */
+var _lastPath = location.pathname;
+setInterval(function(){
+    if (location.pathname !== _lastPath) {
+        _lastPath = location.pathname;
+        if (_pending) clearPending();
+    }
+}, 600);
+
+console.log('[app-poll] v1.1 ready');
 })();
