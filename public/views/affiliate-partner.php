@@ -1,4 +1,5 @@
 <?php
+// v3.10: Headline-Hook ergänzt - "Die erste KI-Software, die 24/7 für dich verkauft" macht Affiliates selbst neugierig auf das Produkt.
 // v3.9: H1 entscharft - "Lifetime First-ID" raus (DS24-Setting nicht im IPN sichtbar, rechtlich angreifbar). Jetzt "30% auf den kompletten Funnel" - stimmt immer.
 // v3.8: Repositionierung "KI-Community" → "KI-Verkaufsmaschine" (Webinar-Titel, Hero-Sub, alle 6 Mails, Quick-Share).
 // v3.7: Direkten DS24-Checkout-Promolink aus UI entfernt. Mails 5 + 6 nutzen ebenfalls Webinar-Link statt {PROMO}. Partner teilt durchgehend nur den getrackten Webinar-Link.
@@ -41,6 +42,7 @@ a{color:#e8c97a;text-underline-offset:3px}
 @keyframes pulse{0%,100%{opacity:1}50%{opacity:.4}}
 h1{font-size:clamp(28px,6vw,44px);font-weight:900;line-height:1.1;letter-spacing:-.5px;color:#f0ede8;margin-bottom:14px}
 h1 span{color:#e8c97a}
+h1 .h1-lead{display:block;font-size:clamp(14px,3.4vw,18px);color:#e8c97a;font-weight:700;letter-spacing:.3px;line-height:1.4;margin-bottom:12px;text-transform:uppercase}
 .sub{font-size:16px;color:#c0c0c0;line-height:1.6;max-width:520px;margin-bottom:24px}
 .cd{background:linear-gradient(135deg,#e8c97a28,#e8c97a0a);border:1px solid #e8c97a80;border-radius:14px;padding:18px 16px;margin:0 0 22px;text-align:center;animation:cdGlow 3s ease-in-out infinite}
 @keyframes cdGlow{0%,100%{box-shadow:0 0 0 1px #e8c97a25,0 8px 32px -8px #e8c97a50}50%{box-shadow:0 0 0 1px #e8c97a60,0 8px 44px -4px #e8c97a90}}
@@ -171,7 +173,7 @@ function unlockGate(){try{localStorage.setItem('magnodesign_unlocked','1');}catc
 
 <div class="hero">
   <div class="badge"><span class="dot"></span> Launch &middot; 11. Juni 2026 &middot; 20:00 Uhr</div>
-  <h1>Verdiene bis zu <span>477&euro;</span> pro K&auml;ufer &mdash; 30% auf den kompletten Funnel.</h1>
+  <h1><span class="h1-lead">Die erste KI-Software, die 24/7 f&uuml;r dich verkauft</span>Verdiene bis zu <span>477&euro;</span> pro K&auml;ufer &mdash; 30% auf den kompletten Funnel.</h1>
   <p class="sub">30% Provision auf Hauptprodukt + 3 Upsells. Trag deine Digistore24-ID ein und du bekommst sofort deinen pers&ouml;nlichen Webinar-Link plus eine fertige 6-teilige Mail-Sequenz f&uuml;r die <b style="color:#e8c97a">KI-Verkaufsmaschine</b>, die rund um die Uhr f&uuml;r deine Empf&auml;nger arbeitet.</p>
 
   <div class="cd" id="cd">
