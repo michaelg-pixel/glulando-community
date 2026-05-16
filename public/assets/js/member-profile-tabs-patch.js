@@ -1,29 +1,31 @@
 /**
- * glulando — Member Profile Tabs Patch v1.0
+ * glulando — Member Profile Tabs Patch v2.0
  *
- * /profile hat 4 lange Sektionen: Profil + Passwort + Push + Datenschutz.
- * Das ist auf Mobile zu lang → User kann nicht sauber navigieren.
- *
- * Dieses Patch baut eine Tab-Bar am Top der Seite. Klick auf Tab versteckt
- * alle anderen Karten und zeigt nur die ausgewählte → kurze Sektion,
- * Mobile-friendly, kein "Verlieren" in der Liste.
- *
- * Push-Card wird asynchron von member-push-settings.js eingefügt (setTimeout 800ms)
- * → wir beobachten via MutationObserver und ordnen sie dynamisch zu.
+ * v2.0 (2026-05-16): Konsolidierung — /profile ist jetzt die einzige
+ *      Einstellungsseite. Dashboard-Settings-Items werden hier als Tabs
+ *      abgebildet: Profil | Sicherheit | Push | Gemerkt | Medien |
+ *      Support | Datenschutz. Neue Cards (bookmarks/media/support)
+ *      werden lazy beim ersten Tab-Klick befuellt.
+ * v1.0: Initial 4-Tab-System.
  */
 (function(){
 'use strict';
 
 var TABS = [
-  { id: 'profile',  icon: '\uD83D\uDC64', label: 'Profil',         match: ['Mein Profil'] },
-  { id: 'security', icon: '\uD83D\uDD12', label: 'Sicherheit',     match: ['Passwort'] },
-  { id: 'notif',    icon: '\uD83D\uDD14', label: 'Benachrichtigungen', match: ['Push-Benachrichtigungen'] },
-  { id: 'privacy',  icon: '\uD83D\uDEE1\uFE0F', label: 'Datenschutz', match: ['Datenschutz'] }
+  { id:'profile',   icon:'\uD83D\uDC64',           label:'Profil',              match:['Mein Profil'] },
+  { id:'security',  icon:'\uD83D\uDD12',           label:'Sicherheit',          match:['Passwort'] },
+  { id:'notif',     icon:'\uD83D\uDD14',           label:'Push',                match:['Push-Benachrichtigungen'] },
+  { id:'bookmarks', icon:'\uD83D\uDD16',           label:'Gemerkt',             match:['Gemerkte Beitr'] },
+  { id:'media',     icon:'\uD83D\uDCF7',           label:'Medien',              match:['Meine Medien'] },
+  { id:'support',   icon:'\uD83D\uDCAC',           label:'Support',             match:['Hilfe & Support'] },
+  { id:'privacy',   icon:'\uD83D\uDEE1\uFE0F',     label:'Datenschutz',         match:['Datenschutz'] }
 ];
 
 var STATE_KEY = 'gl_profile_tab';
+var _loaded = { bookmarks:false, media:false };
 
 function isProfilePage(){ return location.pathname === '/profile'; }
+function findContainer(){ return document.getElementById('page-content') || document.querySelector('.page-content'); }
 
 function addStyles(){
   if(document.getElementById('mpt-style')) return;
@@ -31,38 +33,88 @@ function addStyles(){
   s.id = 'mpt-style';
   s.textContent =
     '#mpt-tabs{display:flex;gap:4px;overflow-x:auto;-webkit-overflow-scrolling:touch;'+
-      'padding:6px;margin:0 0 16px;background:var(--bg-secondary,#f1f5f9);border-radius:12px;'+
-      'scrollbar-width:none;}'+
+      'padding:6px;margin:0 0 16px;background:var(--bg-secondary,#f1f5f9);border-radius:12px;scrollbar-width:none;}'+
     '#mpt-tabs::-webkit-scrollbar{display:none;}'+
     '.dark #mpt-tabs{background:rgba(255,255,255,.05);}'+
-    '.mpt-tab{flex:1;min-width:max-content;padding:10px 14px;border-radius:9px;'+
-      'background:transparent;border:none;cursor:pointer;font-size:14px;font-weight:600;'+
-      'color:var(--text-muted,#64748b);white-space:nowrap;transition:all .15s;'+
+    '.mpt-tab{flex:0 0 auto;padding:10px 14px;border-radius:9px;background:transparent;border:none;cursor:pointer;'+
+      'font-size:14px;font-weight:600;color:var(--text-muted,#64748b);white-space:nowrap;transition:all .15s;'+
       'display:flex;align-items:center;justify-content:center;gap:6px;font-family:inherit;}'+
     '.mpt-tab:hover{background:rgba(0,0,0,.04);color:var(--text,#1e293b);}'+
     '.dark .mpt-tab:hover{background:rgba(255,255,255,.06);color:#e2e8f0;}'+
     '.mpt-tab.active{background:var(--primary,#3b82f6);color:#fff;box-shadow:0 1px 3px rgba(0,0,0,.1);}'+
     '.mpt-tab.active:hover{background:var(--primary,#3b82f6);color:#fff;}'+
     '.mpt-tab-icon{font-size:16px;line-height:1;}'+
-    '@media(max-width:520px){.mpt-tab{padding:9px 12px;font-size:13px;}'+
+    '@media(max-width:520px){.mpt-tab{padding:9px 11px;font-size:13px;}'+
       '.mpt-tab-label{display:none;}.mpt-tab.active .mpt-tab-label{display:inline;}}'+
-    '.mpt-hidden{display:none !important;}';
+    '.mpt-hidden{display:none !important;}'+
+    '.mpt-bm-item,.mpt-media-grid{margin-top:8px;}'+
+    '.mpt-bm-item{display:flex;gap:10px;padding:10px;border:1px solid var(--border,#e5e7eb);border-radius:10px;margin-bottom:8px;}'+
+    '.mpt-bm-av{width:36px;height:36px;border-radius:50%;flex-shrink:0;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:700;font-size:13px;background:#6366f1;}'+
+    '.mpt-bm-body{flex:1;min-width:0;}'+
+    '.mpt-bm-name{font-weight:700;font-size:13px;}'+
+    '.mpt-bm-text{font-size:13px;line-height:1.4;color:var(--text,#111);white-space:pre-wrap;word-break:break-word;margin-top:2px;}'+
+    '.mpt-bm-rm{background:none;border:none;cursor:pointer;font-size:16px;color:#00a884;padding:4px;flex-shrink:0;}'+
+    '.mpt-media-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;}'+
+    '.mpt-media-cell{position:relative;aspect-ratio:1;border-radius:8px;overflow:hidden;background:#f0f2f5;cursor:pointer;}'+
+    '.mpt-media-cell img,.mpt-media-cell video{width:100%;height:100%;object-fit:cover;display:block;}'+
+    '.mpt-empty{text-align:center;padding:28px 16px;color:var(--text-muted,#8696a0);font-size:13px;}'+
+    '.mpt-empty-icon{font-size:36px;margin-bottom:8px;opacity:.7;}';
   document.head.appendChild(s);
 }
 
-function findContainer(){
-  // Finde den .page-content der die Karten enthält
-  return document.getElementById('page-content') || document.querySelector('.page-content');
+function ensureExtraCards(){
+  var c = findContainer();
+  if(!c) return;
+
+  if(!document.getElementById('mpt-card-bookmarks')){
+    var b = document.createElement('div');
+    b.className = 'card mt-4';
+    b.id = 'mpt-card-bookmarks';
+    b.innerHTML = '<div class="card-header"><h3>\uD83D\uDD16 Gemerkte Beitr&auml;ge</h3></div>'+
+      '<div class="card-body"><div id="mpt-bm-content" class="mpt-empty">Wird geladen...</div></div>';
+    c.appendChild(b);
+  }
+  if(!document.getElementById('mpt-card-media')){
+    var m = document.createElement('div');
+    m.className = 'card mt-4';
+    m.id = 'mpt-card-media';
+    m.innerHTML = '<div class="card-header"><h3>\uD83D\uDCF7 Meine Medien</h3></div>'+
+      '<div class="card-body"><div id="mpt-media-content" class="mpt-empty">Wird geladen...</div></div>';
+    c.appendChild(m);
+  }
+  if(!document.getElementById('mpt-card-support')){
+    var s = document.createElement('div');
+    s.className = 'card mt-4';
+    s.id = 'mpt-card-support';
+    s.innerHTML = '<div class="card-header"><h3>\uD83D\uDCAC Hilfe &amp; Support</h3></div>'+
+      '<div class="card-body">'+
+        '<p style="font-size:14px;color:var(--text-muted,#64748b);margin-top:0;">Brauchst du Hilfe? \u00d6ffne ein Support-Ticket oder schreibe uns direkt.</p>'+
+        '<div style="display:flex;gap:8px;flex-wrap:wrap;">'+
+          '<button class="btn btn-primary" id="mpt-sup-open">\uD83D\uDCAC Support-Center \u00f6ffnen</button>'+
+          '<button class="btn btn-ghost" id="mpt-sup-logout">\uD83D\uDEAA Abmelden</button>'+
+        '</div>'+
+      '</div>';
+    c.appendChild(s);
+    document.getElementById('mpt-sup-open')?.addEventListener('click', function(){
+      if(typeof Router !== 'undefined') Router.navigate('/support');
+    });
+    document.getElementById('mpt-sup-logout')?.addEventListener('click', function(){
+      if(!confirm('Wirklich abmelden?')) return;
+      if(typeof Auth !== 'undefined' && Auth.logout) Auth.logout();
+      else if(typeof State !== 'undefined'){ try{ localStorage.removeItem('token'); }catch(e){} location.href='/login'; }
+    });
+  }
 }
 
 function categorizeCard(card){
-  var txt = (card.textContent || '').slice(0, 200);
-  // ID-basierte Matches (zuverlässiger)
   if(card.id === 'push-settings-card') return 'notif';
-  // Heading-basierte Matches
-  for(var i = 0; i < TABS.length; i++){
+  if(card.id === 'mpt-card-bookmarks') return 'bookmarks';
+  if(card.id === 'mpt-card-media') return 'media';
+  if(card.id === 'mpt-card-support') return 'support';
+  var txt = (card.textContent || '').slice(0, 200);
+  for(var i=0;i<TABS.length;i++){
     var t = TABS[i];
-    for(var j = 0; j < t.match.length; j++){
+    for(var j=0;j<t.match.length;j++){
       if(txt.indexOf(t.match[j]) >= 0) return t.id;
     }
   }
@@ -72,36 +124,30 @@ function categorizeCard(card){
 function collectCards(){
   var container = findContainer();
   if(!container) return [];
-  // Alle direkten .card Kinder + Karten in der page (außer Modal-Overlays)
   var cards = container.querySelectorAll('.card');
   return Array.prototype.filter.call(cards, function(c){
-    // Modals/Overlays ausschließen
     if(c.closest('.mp-overlay, .mpd-overlay')) return false;
     return true;
   });
 }
 
-function getActiveTab(){
-  return sessionStorage.getItem(STATE_KEY) || 'profile';
-}
-
+function getActiveTab(){ return sessionStorage.getItem(STATE_KEY) || 'profile'; }
 function setActiveTab(id){
   sessionStorage.setItem(STATE_KEY, id);
   applyVisibility();
+  if(id === 'bookmarks' && !_loaded.bookmarks) loadBookmarks();
+  if(id === 'media' && !_loaded.media) loadMedia();
 }
 
 function applyVisibility(){
   var active = getActiveTab();
-  var cards = collectCards();
-  cards.forEach(function(c){
+  collectCards().forEach(function(c){
     var cat = categorizeCard(c);
-    if(!cat) return; // unbekannte Karten unverändert lassen
+    if(!cat) return;
     if(cat === active) c.classList.remove('mpt-hidden');
     else c.classList.add('mpt-hidden');
   });
-  // Tab-Buttons aktiv markieren
-  var tabs = document.querySelectorAll('.mpt-tab');
-  tabs.forEach(function(b){
+  document.querySelectorAll('.mpt-tab').forEach(function(b){
     if(b.dataset.tab === active) b.classList.add('active');
     else b.classList.remove('active');
   });
@@ -111,7 +157,6 @@ function buildTabBar(){
   if(document.getElementById('mpt-tabs')) return;
   var container = findContainer();
   if(!container) return;
-  // Tab-Bar nach dem h1.page-title einfügen (oder am Top)
   var pageTitle = container.querySelector('h1.page-title');
   var bar = document.createElement('div');
   bar.id = 'mpt-tabs';
@@ -122,51 +167,126 @@ function buildTabBar(){
       '<span class="mpt-tab-label">'+t.label+'</span>'+
     '</button>';
   }).join('');
-  if(pageTitle && pageTitle.nextSibling){
-    pageTitle.parentNode.insertBefore(bar, pageTitle.nextSibling);
-  } else {
-    container.insertBefore(bar, container.firstChild);
-  }
-  // Click-Handler
+  if(pageTitle && pageTitle.nextSibling) pageTitle.parentNode.insertBefore(bar, pageTitle.nextSibling);
+  else container.insertBefore(bar, container.firstChild);
   bar.addEventListener('click', function(e){
     var btn = e.target.closest('.mpt-tab');
     if(!btn) return;
     setActiveTab(btn.dataset.tab);
-    // Smooth scroll to top of content
-    var c = findContainer();
-    if(c){ try { c.scrollTo({top:0,behavior:'smooth'}); } catch(_){ c.scrollTop = 0; } }
+    try { findContainer()?.scrollTo({top:0,behavior:'smooth'}); } catch(_){}
     window.scrollTo({top:0,behavior:'smooth'});
   });
+}
+
+/* Lazy-Loader: Bookmarks */
+async function loadBookmarks(){
+  var box = document.getElementById('mpt-bm-content');
+  if(!box) return;
+  _loaded.bookmarks = true;
+  try{
+    var r = await API.get('/bookmarks?limit=50');
+    if(r === null){ box.innerHTML = '<div class="mpt-empty"><div class="mpt-empty-icon">\u26A0\uFE0F</div>Konnte nicht laden.</div>'; return; }
+    var posts = (r && r.posts) || [];
+    if(!posts.length){
+      box.innerHTML = '<div class="mpt-empty"><div class="mpt-empty-icon">\uD83D\uDD16</div>'+
+        '<strong>Noch nichts gemerkt</strong><br><span style="font-size:12px;">Tippe das F\u00e4hnchen bei einem Beitrag, um ihn hier zu speichern.</span></div>';
+      return;
+    }
+    box.innerHTML = posts.map(function(p){
+      var name = (p.author && p.author.name) || 'Unbekannt';
+      var ini = (name[0]||'?').toUpperCase();
+      var av = (p.author && p.author.avatar) ? '<img src="'+H.esc(p.author.avatar)+'" style="width:100%;height:100%;border-radius:50%;object-fit:cover;">' : ini;
+      var content = (p.content||'').slice(0,200);
+      return '<div class="mpt-bm-item">'+
+        '<div class="mpt-bm-av">'+av+'</div>'+
+        '<div class="mpt-bm-body"><div class="mpt-bm-name">'+H.esc(name)+'</div>'+
+          '<div class="mpt-bm-text">'+H.esc(content).replace(/\n/g,'<br>')+'</div></div>'+
+        '<button class="mpt-bm-rm" data-id="'+p.id+'" title="Lesezeichen entfernen">\uD83D\uDD16</button>'+
+      '</div>';
+    }).join('');
+    box.querySelectorAll('.mpt-bm-rm').forEach(function(btn){
+      btn.addEventListener('click', async function(){
+        try{ await API.post('/posts/'+btn.dataset.id+'/bookmark'); btn.closest('.mpt-bm-item').remove();
+          if(typeof Toast !== 'undefined') Toast.success('Entfernt');
+          if(!box.querySelector('.mpt-bm-item')) box.innerHTML = '<div class="mpt-empty"><div class="mpt-empty-icon">\uD83D\uDD16</div>Keine gemerkten Beitr&auml;ge mehr</div>';
+        }catch(e){ if(typeof Toast !== 'undefined') Toast.error('Fehler'); }
+      });
+    });
+  }catch(e){
+    box.innerHTML = '<div class="mpt-empty"><div class="mpt-empty-icon">\u26A0\uFE0F</div>Fehler beim Laden</div>';
+  }
+}
+
+/* Lazy-Loader: Medien (eigene) */
+async function loadMedia(){
+  var box = document.getElementById('mpt-media-content');
+  if(!box) return;
+  _loaded.media = true;
+  try{
+    var r = await API.get('/feed?limit=100');
+    var posts = (r && r.posts) || [];
+    var myUid = (typeof State !== 'undefined' && State.user) ? State.user.id : null;
+    var media = posts.filter(function(p){
+      if(!(p.media_url || p.image_url)) return false;
+      return p.is_mine || (p.author && String(p.author.id) === String(myUid));
+    });
+    if(!media.length){
+      box.innerHTML = '<div class="mpt-empty"><div class="mpt-empty-icon">\uD83D\uDCF7</div>'+
+        '<strong>Keine Medien</strong><br><span style="font-size:12px;">Lade Bilder/Videos in deinen Posts hoch.</span></div>';
+      return;
+    }
+    box.innerHTML = '<div class="mpt-media-grid">'+ media.map(function(p){
+      var url = p.image_url || p.media_url;
+      var isVid = p.media_type === 'video' || /\.(mp4|webm|mov)/i.test(url || '');
+      var inner = isVid
+        ? '<video src="'+H.esc(url)+'" preload="metadata" muted></video>'
+        : '<img src="'+H.esc(url)+'" loading="lazy">';
+      return '<div class="mpt-media-cell" data-url="'+H.esc(url)+'" data-type="'+(isVid?'video':'image')+'">'+inner+'</div>';
+    }).join('') +'</div>';
+    box.querySelectorAll('.mpt-media-cell').forEach(function(el){
+      el.addEventListener('click', function(){
+        var ov = document.createElement('div');
+        ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.9);display:flex;align-items:center;justify-content:center;z-index:9999;cursor:zoom-out;padding:16px;';
+        var u = el.dataset.url, t = el.dataset.type;
+        ov.innerHTML = t === 'video'
+          ? '<video src="'+H.esc(u)+'" controls autoplay style="max-width:95%;max-height:90vh;border-radius:8px;"></video>'
+          : '<img src="'+H.esc(u)+'" style="max-width:95%;max-height:90vh;border-radius:8px;object-fit:contain;">';
+        ov.addEventListener('click', function(e){ if(e.target === ov) ov.remove(); });
+        document.body.appendChild(ov);
+      });
+    });
+  }catch(e){
+    box.innerHTML = '<div class="mpt-empty"><div class="mpt-empty-icon">\u26A0\uFE0F</div>Fehler beim Laden</div>';
+  }
 }
 
 function applyAll(){
   if(!isProfilePage()) return;
   if(!findContainer()) return;
   addStyles();
+  ensureExtraCards();
   buildTabBar();
   applyVisibility();
+  var active = getActiveTab();
+  if(active === 'bookmarks' && !_loaded.bookmarks) loadBookmarks();
+  if(active === 'media' && !_loaded.media) loadMedia();
 }
 
 function cleanup(){
   var bar = document.getElementById('mpt-tabs');
   if(bar) bar.remove();
-  // Alle versteckten Karten wieder zeigen
-  document.querySelectorAll('.mpt-hidden').forEach(function(c){
-    c.classList.remove('mpt-hidden');
+  ['mpt-card-bookmarks','mpt-card-media','mpt-card-support'].forEach(function(id){
+    var el = document.getElementById(id); if(el) el.remove();
   });
+  document.querySelectorAll('.mpt-hidden').forEach(function(c){ c.classList.remove('mpt-hidden'); });
+  _loaded.bookmarks = false; _loaded.media = false;
 }
 
-// Polling — beobachtet Route-Wechsel + async injizierte Push-Card
 setInterval(function(){
-  if(isProfilePage()){
-    applyAll();
-  } else {
-    // Andere Seite → Tabs entfernen, Hidden-Klassen aufräumen
-    if(document.getElementById('mpt-tabs')) cleanup();
-  }
+  if(isProfilePage()) applyAll();
+  else if(document.getElementById('mpt-tabs')) cleanup();
 }, 600);
 
-// Initial
 if(document.readyState === 'loading'){
   document.addEventListener('DOMContentLoaded', function(){ setTimeout(applyAll, 400); });
 } else {
