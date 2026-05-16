@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando.de — Community Access Payment Handler v1.0
+ * glulando.de — Community Access Payment Handler v1.1
+ *
+ * v1.1 16.05.2026: Fix INSERT — signup_source_id aus INSERT-Liste entfernt.
+ *       Die Spalte ist bigint, der DS24 order_id-String (z.B. "CR3AXL2J")
+ *       hat dort nicht reingepasst → SQL-Truncate → ganzes INSERT schlug fehl.
+ *       Tracking läuft eh über audit_log + DigistoreTrackingService.
  *
  * Pay-First-Community-Aktivierung aus DS24-IPN (BillingController-Pfad).
  * Sicherstellt, dass Pay-First-Community-Käufe auch dann verarbeitet werden,
@@ -61,10 +66,11 @@ class CommunityAccessPaymentHandler
             $tempPassword = $this->generatePassword();
             $fullName = trim("{$firstName} {$lastName}") ?: 'Neues Mitglied';
 
+            // v1.1: signup_source_id (bigint) raus — Order-ID-String passt nicht rein.
             $userId = $this->db->insert(
-                "INSERT INTO users (tenant_id, email, password, name, first_name, last_name, role, access_level, status, signup_source_type, signup_source_id, email_verified_at, created_at)
-                 VALUES (?, ?, ?, ?, ?, ?, 'member', 'member', 'active', 'digistore24', ?, NOW(), NOW())",
-                [$tenantId, $email, password_hash($tempPassword, PASSWORD_ARGON2ID), $fullName, $firstName, $lastName, $orderId]
+                "INSERT INTO users (tenant_id, email, password, name, first_name, last_name, role, access_level, status, signup_source_type, email_verified_at, created_at)
+                 VALUES (?, ?, ?, ?, ?, ?, 'member', 'member', 'active', 'digistore24', NOW(), NOW())",
+                [$tenantId, $email, password_hash($tempPassword, PASSWORD_ARGON2ID), $fullName, $firstName, $lastName]
             );
             $user = (object)['id' => $userId, 'email' => $email, 'name' => $fullName];
 
