@@ -1,22 +1,16 @@
 <?php
 /**
- * glulando.de — Compliance Controller v1.12
- * v1.12 16.05.2026: + cancelMyDeletion() — eingeloggte User koennen Anfrage
- *   ohne Email-Token stornieren (Workaround fuer Unsubscribed-Users, die
- *   keine Bestaetigungsmail bekommen wegen MailService UnsubscribeService-Check).
- * v1.11 16.05.2026: Auto-Delete-Integration via DsgvoAutoDeleteService.
- *   - requestDeletion() schreibt jetzt deletion_scheduled_at = NOW+7d
- *     und sendet Bestaetigungsmail mit Cancel-Link.
- *   - Neue Methode cancelDeletionByToken() liefert HTML-Bestaetigungsseite.
- *   - deletionStatus() liefert zusaetzlich scheduled_at + cancelled_at.
- *   - executeDataDeletion() delegiert an DsgvoAutoDeleteService::executeDeletion
- *     (gleiche Logik, jetzt zentral) — Cron + SuperAdmin-Manual nutzen denselben Pfad.
- * v1.10 15.05.2026: legalPage() Plattform-Fallback (webapp_id IS NULL) gilt
- *   jetzt fuer ALLE Communities (nicht nur PLATFORM_WEBAPP_ID=1).
- * v1.9 13.05.2026: adminLegalPages() liefert keine Plattform-Default-Texte
- *   (webapp_id IS NULL) mehr an Tenants.
- * v1.8 06.05.2026: FIX executeDataDeletion() — password_hash existiert nicht.
- * v1.7–v1.1: siehe Git-History.
+ * glulando.de — Compliance Controller v1.13
+ * v1.13 16.05.2026: SCHEMA-FIXES in exportMyData() + requestDeletion():
+ *   - chat_messages: 'agent_type' → 'agent_key' (Spalte existierte nie, Export crashte mit 500)
+ *   - notifications: 'body' → 'message' (Spalte heisst 'message')
+ *   Beide Bugs liefen seit Genesis unbemerkt, da exportMyData kaum genutzt
+ *   und der notifications-INSERT eine try/catch-Schicht hatte. Mit Auto-Delete
+ *   wird beides jetzt aktiv getriggert.
+ * v1.12: + cancelMyDeletion()
+ * v1.11: Auto-Delete-Integration via DsgvoAutoDeleteService
+ * v1.10: legalPage() Plattform-Fallback fuer ALLE Communities
+ * v1.9–v1.1: siehe Git-History.
  */
 
 namespace Glulando\Controllers;
@@ -176,13 +170,15 @@ class ComplianceController
         $intent = $this->db->query("SELECT * FROM user_intent_profiles WHERE user_id = ?", [$userId]);
         $posts = $this->db->query("SELECT id, content, media_url, created_at FROM posts WHERE user_id = ? ORDER BY created_at DESC", [$userId]);
         $comments = $this->db->query("SELECT id, post_id, content, created_at FROM comments WHERE user_id = ? ORDER BY created_at DESC", [$userId]);
-        $chats = $this->db->query("SELECT id, role, content, agent_type, created_at FROM chat_messages WHERE user_id = ? ORDER BY created_at DESC LIMIT 500", [$userId]);
+        // v1.13: agent_type → agent_key (Spalte heisst korrekt agent_key)
+        $chats = $this->db->query("SELECT id, role, content, agent_key, created_at FROM chat_messages WHERE user_id = ? ORDER BY created_at DESC LIMIT 500", [$userId]);
         $memory = $this->db->query("SELECT memory_key, memory_value, created_at FROM coach_memory WHERE user_id = ?", [$userId]);
         $progress = $this->db->query("SELECT cp.course_id, c.title, cp.video_id, cp.completed, cp.progress_seconds FROM course_progress cp JOIN courses c ON c.id = cp.course_id WHERE cp.user_id = ?", [$userId]);
         $tickets = $this->db->query("SELECT id, subject, status, created_at FROM support_tickets WHERE user_id = ?", [$userId]);
         $credits = $this->db->query("SELECT type, amount, description, created_at FROM credit_transactions WHERE user_id = ? ORDER BY created_at DESC LIMIT 200", [$userId]);
         $consents = $this->db->query("SELECT consent_type, version, action, created_at FROM consent_log WHERE user_id = ? ORDER BY created_at DESC", [$userId]);
-        $notifications = $this->db->query("SELECT type, title, body, is_read, created_at FROM notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT 100", [$userId]);
+        // v1.13: body → message (Spalte heisst korrekt message)
+        $notifications = $this->db->query("SELECT type, title, message, is_read, created_at FROM notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT 100", [$userId]);
         Response::success(['export_date' => date('c'), 'dsgvo_article' => 'Art. 20 DSGVO', 'user_profile' => $user[0] ?? null, 'intent_profile' => $intent[0] ?? null, 'posts' => $posts, 'comments' => $comments, 'chat_messages' => $chats, 'coach_memory' => $memory, 'course_progress' => $progress, 'support_tickets' => $tickets, 'credit_history' => $credits, 'consents' => $consents, 'notifications' => $notifications]);
     }
 
@@ -198,12 +194,18 @@ class ComplianceController
             return;
         }
 
-        $superadmins = $this->db->query("SELECT id FROM users WHERE role = 'superadmin'");
-        foreach ($superadmins as $admin) {
-            $this->db->query(
-                "INSERT INTO notifications (user_id, webapp_id, type, title, body, link) VALUES (?, NULL, 'dsgvo_deletion', 'DSGVO-L\u{00f6}schanfrage', ?, ?)",
-                [$admin->id, "User #{$userId} hat Datenl\u{00f6}schung beantragt. Auto-Loeschung in 7 Tagen.", "/superadmin/compliance/deletions/{$result['request_id']}"]
-            );
+        // v1.13: body → message. try/catch damit DSGVO-Anfrage nicht durch
+        // einen Notifications-Insert-Fehler komplett crasht.
+        try {
+            $superadmins = $this->db->query("SELECT id FROM users WHERE role = 'superadmin'");
+            foreach ($superadmins as $admin) {
+                $this->db->query(
+                    "INSERT INTO notifications (user_id, webapp_id, type, title, message, link) VALUES (?, NULL, 'dsgvo_deletion', 'DSGVO-L\u{00f6}schanfrage', ?, ?)",
+                    [$admin->id, "User #{$userId} hat Datenl\u{00f6}schung beantragt. Auto-Loeschung in 7 Tagen.", "/superadmin/compliance/deletions/{$result['request_id']}"]
+                );
+            }
+        } catch (\Throwable $e) {
+            error_log('[Compliance] SuperAdmin-Notification fehlgeschlagen: ' . $e->getMessage());
         }
 
         Response::success([
@@ -213,10 +215,6 @@ class ComplianceController
         ], 201);
     }
 
-    /**
-     * v1.12: Eingeloggter User storniert eigene offene Loeschanfrage
-     * (umgeht Mail-Bug fuer unsubscribed Users).
-     */
     public function cancelMyDeletion(): void
     {
         $userId = (int)($GLOBALS['user_id'] ?? 0);
