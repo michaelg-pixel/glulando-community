@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando — Public Routes v6.20
+ * glulando — Public Routes v6.21
+ * v6.21 16.05.2026: + GET /api/v1/privacy/delete-cancel/{token} —
+ *        Token-basierter Cancel-Link aus DSGVO-Bestaetigungsmail.
+ *        Public (kein Auth), weil User aus Email klickt.
+ *        Liefert HTML-Bestaetigungsseite via ComplianceController::cancelDeletionByToken().
  * v6.20 15.05.2026: /api/v1/platform/info liefert jetzt zusaetzlich
  *        webapp_name, logo_url, primary_color, favicon_url aus der
  *        webapps-Tabelle (basierend auf $GLOBALS['webapp_id'] vom
@@ -144,11 +148,6 @@ return function ($router) {
 
     /**
      * v6.19 — Single Source of Truth: legal_pages (Wizard /admin/legal)
-     * - Eigene published Pages der webapp_id
-     * - Globale Plattform-Pages (webapp_id IS NULL) als Fallback fuer fehlende
-     *   Page-Types — gilt fuer ALLE Communities, damit neue Tenants ohne
-     *   eigene Pages im Footer trotzdem die Pflichttexte verlinken.
-     * - AVV wird NICHT zurueckgegeben (interner Vertrag, nicht im Footer)
      */
     $router->get('/api/v1/legal', function () {
         $webappId = $GLOBALS['webapp_id'] ?? null;
@@ -163,7 +162,6 @@ return function ($router) {
         $byType = [];
         foreach ($rows as $r) $byType[$r->page_type] = $r;
 
-        // v6.19: Plattform-Fallback fuer ALLE Communities (nicht nur webapp_id=1)
         $globals = $db->query(
             "SELECT page_type, title FROM legal_pages WHERE webapp_id IS NULL AND published = 1"
         );
@@ -171,7 +169,6 @@ return function ($router) {
             if (!isset($byType[$g->page_type])) $byType[$g->page_type] = $g;
         }
 
-        // AVV bleibt absichtlich aussen vor (interner Vertrag, eigene Route /api/v1/admin/legal/avv-view)
         foreach (['impressum','datenschutz','agb','widerrufsbelehrung'] as $t) {
             if (isset($byType[$t])) {
                 $out[] = [
@@ -187,6 +184,8 @@ return function ($router) {
     $router->get('/api/v1/legal/{type}', [ComplianceController::class, 'legalPage']);
     $router->post('/api/v1/cookie-consent', [ComplianceController::class, 'cookieConsent']);
     $router->get('/api/v1/email/confirm/{token}', [ComplianceController::class, 'confirmOptIn']);
+    // v6.21: DSGVO Auto-Delete Cancel-Link (Token-basiert, kein Auth)
+    $router->get('/api/v1/privacy/delete-cancel/{token}', [ComplianceController::class, 'cancelDeletionByToken']);
     $router->get('/api/v1/launch/health', [ComplianceController::class, 'healthCheck']);
 
     $router->get('/api/v1/p/{slug}', [LandingPageController::class, 'showPublic']);
@@ -270,8 +269,6 @@ return function ($router) {
     $router->get('/api/v1/health', function () { \Glulando\Core\Response::success(['status'=>'ok','version'=>'4.2.0','time'=>date('c')]); });
 
     // v6.20: + webapp_name, logo_url, primary_color, favicon_url
-    // Fix fuer /register auf Tenant-Subdomains (member-register-consent.js v1.6
-    // erwartete diese Felder, wurden aber nie geliefert).
     $router->get('/api/v1/platform/info', function () {
         $db=\Glulando\Core\Database::getInstance();
         $s=$db->query("SELECT `key`,`value` FROM platform_settings WHERE `key` IN ('platform_version','maintenance_mode','signup_credits')");
