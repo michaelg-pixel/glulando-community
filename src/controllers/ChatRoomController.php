@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — ChatRoom Controller v1.8
+ * glulando — ChatRoom Controller v1.9
+ * v1.9: togglePin() + index() liefert is_pinned, ORDER BY is_pinned DESC zuerst
  * v1.8: leave() deaktiviert DMs bei <=1 Mitglied (kein Partner mehr → sinnlos)
  * v1.7: generate invite_token on group create, return invite_link for secret groups
  * v1.6: deleteGroup() — eigener Endpoint ohne Body-Parsing
@@ -31,9 +32,10 @@ class ChatRoomController
         $u = $this->auth();
         $wid = $this->webappId();
 
+        // v1.9: is_pinned in SELECT + ORDER BY priorisiert
         $rooms = $this->db->query(
             "SELECT cr.id, cr.type, cr.name, cr.avatar_emoji, cr.avatar_url, cr.is_public, cr.max_members, cr.last_message_at,
-                    crm2.last_read_at, crm2.is_muted,
+                    crm2.last_read_at, crm2.is_muted, crm2.is_pinned,
                     (SELECT COUNT(*) FROM chat_room_messages m
                      WHERE m.room_id = cr.id AND m.created_at > COALESCE(crm2.last_read_at, '1970-01-01')
                      AND m.sender_id != ? AND m.is_deleted = 0) as unread,
@@ -48,7 +50,10 @@ class ChatRoomController
              FROM chat_rooms cr
              JOIN chat_room_members crm2 ON crm2.room_id = cr.id AND crm2.user_id = ?
              WHERE cr.webapp_id = ? AND cr.is_active = 1
-             ORDER BY CASE WHEN cr.last_message_at IS NULL THEN 1 ELSE 0 END, cr.last_message_at DESC, cr.created_at DESC",
+             ORDER BY crm2.is_pinned DESC,
+                      CASE WHEN cr.last_message_at IS NULL THEN 1 ELSE 0 END,
+                      cr.last_message_at DESC,
+                      cr.created_at DESC",
             [$u->sub, $u->sub, $wid]
         );
 
@@ -60,6 +65,7 @@ class ChatRoomController
                 'is_public' => (bool) ($r->is_public ?? 0),
                 'unread' => (int) $r->unread,
                 'is_muted' => (bool) $r->is_muted,
+                'is_pinned' => (bool) ($r->is_pinned ?? 0),
                 'member_count' => (int) $r->member_count,
                 'last_message' => $r->last_msg ? mb_substr($r->last_msg, 0, 80) : null,
                 'last_sender' => $r->last_sender,
@@ -108,7 +114,6 @@ class ChatRoomController
             $isPublic    = !empty($in['is_public']) ? 1 : 0;
             $maxM        = min(max((int) ($in['max_members'] ?? 20), 3), self::MAX_GROUP);
 
-            // v1.7: Generate invite_token for all groups
             $inviteToken = bin2hex(random_bytes(16));
 
             $roomId = $this->db->insert(
@@ -124,7 +129,6 @@ class ChatRoomController
             );
             $this->inviteMembers($roomId, $wid, $u->sub, $in['member_ids'] ?? []);
 
-            // v1.7: Build invite link for secret groups
             $inviteLink = null;
             if (!$isPublic) {
                 $host = $_SERVER['HTTP_HOST'] ?? 'glulando.de';
@@ -214,9 +218,7 @@ class ChatRoomController
             [$roomId, $u->sub, ($userName->name ?? 'Jemand') . ' hat den Raum verlassen']
         );
 
-        // v1.8: DMs werden bei <=1 verbleibendem Mitglied sofort deaktiviert
-        // (ohne Partner = keine sinnvolle Konversation moeglich).
-        // Gruppen erst bei 0 Mitgliedern.
+        // v1.8: DMs werden bei <=1 verbleibendem Mitglied sofort deaktiviert.
         $remaining = $this->db->queryOne("SELECT COUNT(*) as c FROM chat_room_members WHERE room_id = ?", [$roomId]);
         $cnt = (int) ($remaining->c ?? 0);
         $threshold = ($room->type === 'dm') ? 1 : 0;
@@ -239,6 +241,31 @@ class ChatRoomController
         $this->db->execute("DELETE FROM chat_room_members WHERE room_id = ?", [$roomId]);
         $this->db->execute("UPDATE chat_rooms SET is_active = 0 WHERE id = ?", [$roomId]);
         Response::success(['deleted' => true], 'Gruppe geloescht.');
+    }
+
+    /**
+     * v1.9: POST /chat-rooms/{id}/pin — Toggle is_pinned fuer aktuellen User.
+     * Pin ist personal (pro Mitgliedschaft), nicht global pro Raum.
+     */
+    public function togglePin(array $params = []): void
+    {
+        $u = $this->auth();
+        $roomId = (int) ($params['id'] ?? 0);
+        if ($roomId <= 0) { Response::error('Ungueltige Raum-ID', 422); return; }
+
+        $m = $this->db->queryOne(
+            "SELECT id, is_pinned FROM chat_room_members WHERE room_id = ? AND user_id = ?",
+            [$roomId, $u->sub]
+        );
+        if (!$m) { Response::error('Kein Zugriff auf diesen Raum', 403); return; }
+
+        $newVal = ((int) ($m->is_pinned ?? 0)) ? 0 : 1;
+        $this->db->execute(
+            "UPDATE chat_room_members SET is_pinned = ? WHERE id = ?",
+            [$newVal, $m->id]
+        );
+
+        Response::success(['is_pinned' => (bool) $newVal], $newVal ? 'Angepinnt' : 'Loesgepinnt');
     }
 
     /** GET /chat-rooms/unread-count */
