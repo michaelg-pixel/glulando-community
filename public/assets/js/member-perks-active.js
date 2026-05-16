@@ -1,5 +1,9 @@
 /**
- * member-perks-active.js v1.3
+ * member-perks-active.js v1.4
+ * v1.4: Race-Condition-Fix beim ersten /dashboard-Mount.
+ *       WaContent.open() ueberschreibt #wa-ct.innerHTML komplett → entfernt die Pills.
+ *       Loesung: Hook in WaContent.open + Initial-Retries beim init.
+ *       Exposed window._renderActivePerks() fuer externe Trigger.
  * v1.3: Selector um .wfc-actions erweitert (member-wa-feed-cards-patch v6.2 Layout).
  *       Das ist der tatsaechlich aktive Card-Renderer im Lite-Feed.
  * v1.2: Selector erweitert um Card-Feed (.cf-card-actions)
@@ -15,6 +19,7 @@ var superLikeCount = 0;
 var lastFetch = 0;
 var booted = false;
 var statusBar = null;
+var waOpenHooked = false;
 
 function isMember(){
     return typeof State!=='undefined' && State.user && State.user.role==='member';
@@ -32,7 +37,6 @@ function injectCSS(){
         '.m-pa-pill-ref{background:linear-gradient(135deg,#10B981,#06B6D4)}',
         '.m-pa-pill .m-pa-ico{font-size:13px}',
         '.m-pa-pill .m-pa-time{opacity:.85;font-weight:500;font-size:11px}',
-        // Card-Feed (.wfc-actions / .cf-card-actions): goldener Pill am Ende der Action-Reihe
         '.wfc-actions .m-pa-super,.cf-card-actions .m-pa-super{',
         'flex:0 0 auto !important;display:inline-flex;align-items:center;gap:5px;',
         'padding:6px 12px;margin:4px 0 4px 6px;background:linear-gradient(135deg,#FFD700,#FF6B35) !important;',
@@ -41,7 +45,6 @@ function injectCSS(){
         'transition:transform .15s ease}',
         '.wfc-actions .m-pa-super:hover,.cf-card-actions .m-pa-super:hover{transform:translateY(-1px);color:#fff !important}',
         '.wfc-actions .m-pa-super:active,.cf-card-actions .m-pa-super:active{transform:scale(.95)}',
-        // WA-Feed Variante
         '.wa-reactions .m-pa-super,.wa-msg-actions .m-pa-super,.post-actions .m-pa-super{',
         'display:inline-flex;align-items:center;gap:4px;padding:4px 9px;',
         'background:linear-gradient(135deg,#FFD700,#FF6B35);color:#fff;border:none;',
@@ -78,7 +81,7 @@ async function refreshPerks(force){
             }
         });
         var sl = perks.filter(function(p){ return p.perk_type === 'super_like_voucher'; }).length;
-        superLikeCount = sl;  // Primaerquelle
+        superLikeCount = sl;
         renderStatus();
     } catch(e){}
 
@@ -129,7 +132,6 @@ function injectSuperLikeButtons(){
     var posts = document.querySelectorAll('[data-post-id]:not([data-super-checked])');
     posts.forEach(function(p){
         p.setAttribute('data-super-checked','1');
-        // Aktiv genutzt: .wfc-actions (member-wa-feed-cards-patch v6.2)
         var slot = p.querySelector('.wfc-actions') ||
                    p.querySelector('.cf-card-actions') ||
                    p.querySelector('.wa-reactions') ||
@@ -168,6 +170,20 @@ function injectSuperLikeButtons(){
     });
 }
 
+// v1.4: Hook in WaContent.open — re-render Pills nach Slot-Wechsel
+function hookWaContent(){
+    if(waOpenHooked) return;
+    if(typeof window.WaContent === 'undefined' || !window.WaContent.open) return;
+    waOpenHooked = true;
+    var origOpen = window.WaContent.open;
+    window.WaContent.open = function(){
+        var r = origOpen.apply(this, arguments);
+        setTimeout(function(){ renderStatus(); injectSuperLikeButtons(); }, 80);
+        setTimeout(function(){ renderStatus(); injectSuperLikeButtons(); }, 400);
+        return r;
+    };
+}
+
 function init(){
     if(booted) return;
     if(!isMember()) return;
@@ -179,6 +195,21 @@ function init(){
         renderStatus();
         injectSuperLikeButtons();
     }, 1500);
+
+    // v1.4: Initial-Retries beim Dashboard-Mount (Race-Condition mit WaContent.open)
+    [300, 700, 1200, 2000].forEach(function(t){
+        setTimeout(function(){ renderStatus(); injectSuperLikeButtons(); }, t);
+    });
+
+    // v1.4: WaContent-Hook installieren (mit Retry falls WaContent noch nicht da)
+    hookWaContent();
+    if(!waOpenHooked){
+        var hookIv = setInterval(function(){
+            hookWaContent();
+            if(waOpenHooked) clearInterval(hookIv);
+        }, 200);
+        setTimeout(function(){ clearInterval(hookIv); }, 10000);
+    }
 
     if(typeof window.API !== 'undefined' && window.API.post){
         var origPost = window.API.post;
@@ -206,5 +237,8 @@ var bootInt = setInterval(function(){
         init();
     }
 }, 500);
+
+// v1.4: Exposed fuer externe Trigger (z.B. nach Redemption / Navigation)
+window._renderActivePerks = function(){ renderStatus(); injectSuperLikeButtons(); };
 
 })();
