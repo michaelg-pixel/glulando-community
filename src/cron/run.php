@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando.de — Cron Runner v6.5
+ * glulando.de — Cron Runner v6.6
+ * v6.6 16.05.2026: + runSpaceAutoPost() (hourly) — KI-Posts pro Space
+ *      via SpaceAutoPostService::cronRun(). Wird je Space anhand
+ *      autopost_frequency (1-7/Woche) faellig, postet themenspezifisch
+ *      mit korrekter space_id. Admin-UI: 🤖-Button pro Space-Card
+ *      (admin-spaces-autopost-patch.js, schon in scripts.json).
  * v6.5 16.05.2026: + runDsgvoAutoDelete() (daily) — automatische
  *      Datenloeschung nach 7-Tage-Cooling-Off (DSGVO Art. 17).
  *      Ersetzt manuelle SuperAdmin-Bearbeitung. Verwendet
@@ -66,6 +71,7 @@ require_once __DIR__ . '/challenge-evaluator-runner.php';
 require_once __DIR__ . '/catalog-enrich-runner.php';
 require_once __DIR__ . '/ai-label-backfill.php';
 require_once __DIR__ . '/dsgvo-auto-delete-runner.php';
+require_once __DIR__ . '/space-autopost-runner.php';
 
 use Glulando\Core\Database;
 
@@ -121,6 +127,7 @@ if ($mode === 'hourly') {
     runContentNotifications();
     runWebinarReminders();
     runCommunityAutoPost();
+    runSpaceAutoPost();
     runChallengeEvaluation();
     runFakeMemberMaintenance();
     runReferralFraudCheck();
