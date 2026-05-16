@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — Member Routes v8.4 (Lite)
+ * glulando — Member Routes v8.5 (Lite)
+ * v8.5: + PATCH /users/me/password — dedizierte Passwort-Änderung mit Session-Revoke
  * v8.4: + GET /gamification/perks (eigene aktive Perks) + GET /gamification/perks/public (Badges/Frames anderer User)
  * v8.3: + POST /posts/{id}/rsvp  + GET /posts/{id}/rsvps (Event-Posts)
  * v8.2: + GET/POST/PATCH/DELETE /me/widgets — User-eigene Widgets
@@ -9,6 +10,7 @@
 
 use Glulando\Controllers\AuthController;
 use Glulando\Controllers\UserController;
+use Glulando\Controllers\PasswordController;
 use Glulando\Controllers\WebAppController;
 use Glulando\Controllers\BrandingPublicController;
 use Glulando\Controllers\FeatureController;
@@ -51,6 +53,7 @@ return function ($router) {
         $r->patch('/profile', [UserController::class, 'updateProfile']);
         $r->get('/users/me', [AuthController::class, 'me']);
         $r->patch('/users/me', [AuthController::class, 'updateMe']);
+        $r->patch('/users/me/password', [PasswordController::class, 'change']);
         $r->get('/members/search', [UserController::class, 'searchMembers']);
         $r->get('/users', [UserController::class, 'index']);
         $r->get('/users/{id}/public-profile', [UserController::class, 'publicProfile']);
