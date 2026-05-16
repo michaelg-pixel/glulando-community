@@ -1,0 +1,220 @@
+/**
+ * admin-poll-post-btn.js v1.0
+ * Admin-only: Umfrage-Button im Composer + Modal zum Erstellen
+ * Nutzt das gleiche Pattern wie admin-composer-extras.js / member-wa-composer-extras.js:
+ *  1. Button neben Bild/Video-Link/Geplant/KI einfügen
+ *  2. Modal mit Frage + 2-6 Optionen + Ablaufdatum
+ *  3. Nach erfolgreichem Post: API-Call /community/polls/{id}/set
+ * Speichert poll in posts.metadata.poll - kein Eingriff in /posts-Endpoint nötig.
+ */
+(function(){
+'use strict';
+
+var _pending = null; // {question, options, expires_at}
+
+function isAdmin(){
+    try { var r = (State && State.user && State.user.role) || ''; return r === 'admin' || r === 'superadmin'; } catch(e){ return false; }
+}
+
+/* ─── CSS einmalig ─── */
+if (!document.getElementById('app-poll-css')) {
+    var s = document.createElement('style'); s.id = 'app-poll-css';
+    s.textContent =
+        '.app-poll-btn{background:#f3f4f6;border:none;border-radius:8px;padding:6px 12px;cursor:pointer;font-size:13px;display:inline-flex;align-items:center;gap:6px;color:#374151;font-family:inherit;font-weight:500;line-height:1;height:32px;white-space:nowrap}'+
+        '.app-poll-btn:hover{background:#e5e7eb}'+
+        '.app-poll-btn.active{background:#ede9fe;color:#6d28d9}'+
+        '.app-poll-ov{position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:99999;display:flex;align-items:flex-end;justify-content:center}'+
+        '.app-poll-modal{background:#fff;border-radius:16px 16px 0 0;padding:18px 16px 24px;width:100%;max-width:520px;max-height:90vh;overflow-y:auto;-webkit-overflow-scrolling:touch}'+
+        '.app-poll-modal h3{margin:0 0 12px;font-size:16px;color:#111b21;display:flex;justify-content:space-between;align-items:center}'+
+        '.app-poll-modal label{display:block;font-size:12px;font-weight:600;color:#6b7280;margin:10px 0 4px}'+
+        '.app-poll-modal input[type=text],.app-poll-modal input[type=datetime-local]{width:100%;padding:10px 12px;border:1.5px solid #d1d7db;border-radius:10px;font-size:14px;box-sizing:border-box;background:#fff;color:#111b21;font-family:inherit}'+
+        '.app-poll-opt{display:flex;gap:6px;margin-bottom:6px;align-items:center}'+
+        '.app-poll-opt input{flex:1}'+
+        '.app-poll-opt button{background:#fee2e2;color:#991b1b;border:none;border-radius:8px;width:36px;height:36px;font-size:16px;cursor:pointer;flex-shrink:0}'+
+        '.app-poll-add{background:#f3f4f6;border:1px dashed #d1d7db;color:#374151;border-radius:10px;padding:10px;width:100%;cursor:pointer;font-size:13px;font-family:inherit;margin-top:4px}'+
+        '.app-poll-add:hover{background:#e5e7eb}'+
+        '.app-poll-submit{margin-top:14px;width:100%;padding:12px;background:#7c3aed;color:#fff;border:none;border-radius:10px;font-size:15px;font-weight:600;cursor:pointer;font-family:inherit}'+
+        '.app-poll-submit:disabled{opacity:.5;cursor:not-allowed}'+
+        '.app-poll-hint{font-size:11px;color:#9ca3af;margin-top:2px}'+
+        '@media(min-width:560px){.app-poll-ov{align-items:center}.app-poll-modal{border-radius:16px;max-height:80vh}}';
+    document.head.appendChild(s);
+}
+
+/* ─── Button-Factory ─── */
+function makeBtn(){
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'app-poll-btn wce-btn';
+    b.title = 'Umfrage erstellen';
+    b.dataset.appPoll = '1';
+    b.innerHTML = '<span style="font-size:15px;line-height:1">📊</span><span>Umfrage</span>';
+    b.onclick = function(e){ e.preventDefault(); e.stopPropagation(); openModal(); };
+    return b;
+}
+
+/* ─── Modal ─── */
+function openModal(){
+    var old = document.getElementById('app-poll-ov'); if (old) { old.remove(); return; }
+    var def = _pending || { question:'', options:['',''], expires_at: defaultExpiry() };
+
+    var ov = document.createElement('div');
+    ov.id = 'app-poll-ov';
+    ov.className = 'app-poll-ov';
+    ov.innerHTML =
+        '<div class="app-poll-modal">'+
+            '<h3>📊 Umfrage erstellen <button id="app-poll-x" style="background:none;border:none;font-size:22px;cursor:pointer;color:#54656f">✕</button></h3>'+
+            '<label>Frage</label>'+
+            '<input type="text" id="app-poll-q" maxlength="200" placeholder="z.B. Welches Thema interessiert dich am meisten?">'+
+            '<label>Antwortmöglichkeiten (2–6)</label>'+
+            '<div id="app-poll-opts"></div>'+
+            '<button class="app-poll-add" id="app-poll-add-opt">+ Option hinzufügen</button>'+
+            '<label>Ablaufdatum</label>'+
+            '<input type="datetime-local" id="app-poll-exp">'+
+            '<div class="app-poll-hint">Nach Ablauf können keine neuen Stimmen mehr abgegeben werden.</div>'+
+            '<button class="app-poll-submit" id="app-poll-save">📊 Übernehmen</button>'+
+        '</div>';
+    document.body.appendChild(ov);
+
+    document.getElementById('app-poll-q').value = def.question || '';
+    document.getElementById('app-poll-exp').value = def.expires_at || defaultExpiry();
+    renderOpts(def.options && def.options.length ? def.options : ['','']);
+
+    ov.querySelector('#app-poll-x').onclick = function(){ ov.remove(); };
+    ov.addEventListener('click', function(e){ if (e.target === ov) ov.remove(); });
+    document.getElementById('app-poll-add-opt').onclick = function(){
+        var cur = collectOpts();
+        if (cur.length >= 6) { if (typeof Toast !== 'undefined') Toast.error('Max. 6 Optionen'); return; }
+        cur.push(''); renderOpts(cur);
+    };
+    document.getElementById('app-poll-save').onclick = saveModal;
+}
+
+function renderOpts(opts){
+    var c = document.getElementById('app-poll-opts'); if (!c) return;
+    c.innerHTML = opts.map(function(v, i){
+        return '<div class="app-poll-opt">'+
+            '<input type="text" maxlength="100" placeholder="Option '+(i+1)+'" value="'+(v||'').replace(/"/g,'&quot;')+'">'+
+            (opts.length > 2 ? '<button type="button" data-rm="'+i+'" title="Entfernen">✕</button>' : '')+
+        '</div>';
+    }).join('');
+    c.querySelectorAll('[data-rm]').forEach(function(b){
+        b.onclick = function(){
+            var idx = parseInt(b.dataset.rm, 10);
+            var cur = collectOpts();
+            cur.splice(idx, 1);
+            renderOpts(cur);
+        };
+    });
+}
+
+function collectOpts(){
+    var inputs = document.querySelectorAll('#app-poll-opts input');
+    var out = [];
+    inputs.forEach(function(inp){ out.push(inp.value); });
+    return out;
+}
+
+function defaultExpiry(){
+    var d = new Date(); d.setDate(d.getDate() + 7);
+    function pad(n){ return n < 10 ? '0'+n : n; }
+    return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())+'T'+pad(d.getHours())+':'+pad(d.getMinutes());
+}
+
+function saveModal(){
+    var q = (document.getElementById('app-poll-q').value || '').trim();
+    var exp = document.getElementById('app-poll-exp').value;
+    var rawOpts = collectOpts();
+    var opts = [];
+    rawOpts.forEach(function(o){ var t = (o||'').trim(); if (t) opts.push(t); });
+
+    if (!q) { if (typeof Toast !== 'undefined') Toast.error('Bitte Frage eingeben'); return; }
+    if (opts.length < 2) { if (typeof Toast !== 'undefined') Toast.error('Mindestens 2 Optionen'); return; }
+    if (exp && new Date(exp).getTime() < Date.now() + 60000) {
+        if (typeof Toast !== 'undefined') Toast.error('Ablauf muss in der Zukunft liegen'); return;
+    }
+
+    _pending = {
+        question: q,
+        options: opts,
+        expires_at: exp ? new Date(exp).toISOString() : null,
+    };
+    var ov = document.getElementById('app-poll-ov'); if (ov) ov.remove();
+    markBtnActive(true);
+    if (typeof Toast !== 'undefined') Toast.success('Umfrage bereit – jetzt "Posten" drücken');
+}
+
+function markBtnActive(active){
+    document.querySelectorAll('.app-poll-btn').forEach(function(b){
+        if (active) b.classList.add('active'); else b.classList.remove('active');
+    });
+}
+
+/* ─── API-Hook: nach erfolgreichem POST /posts → poll setzen ─── */
+(function hookAPI(){
+    if (typeof API === 'undefined' || !API.post) { setTimeout(hookAPI, 200); return; }
+    if (API._appPollHooked) return; API._appPollHooked = true;
+    var orig = API.post.bind(API);
+    API.post = function(path, body, opts){
+        var isPost = (path === '/posts' || path === 'posts');
+        var promise = orig(path, body, opts);
+        if (isPost && _pending) {
+            var poll = _pending;
+            // _pending sofort zurücksetzen, falls Re-Hooks feuern
+            _pending = null;
+            Promise.resolve(promise).then(function(res){
+                // Letzten Post finden und Poll anhängen
+                setTimeout(function(){
+                    API.get('/feed?limit=1').then(function(r){
+                        var ps = (r && r.posts) || [];
+                        if (!ps.length) return;
+                        API.post('/community/polls/'+ps[0].id+'/set', poll).then(function(){
+                            if (typeof Toast !== 'undefined') Toast.info('📊 Umfrage angehängt');
+                            markBtnActive(false);
+                        }).catch(function(){
+                            if (typeof Toast !== 'undefined') Toast.error('Umfrage-Fehler');
+                            markBtnActive(false);
+                        });
+                    });
+                }, 800);
+            }).catch(function(){ markBtnActive(false); });
+        }
+        return promise;
+    };
+})();
+
+/* ─── Inject-Loop: Button neben anderen Composer-Buttons platzieren ─── */
+function findAnchor(){
+    // Bevorzugt: bestehender wce-Button (Video-Link / Geplant) — dann direkt daneben
+    var wce = document.querySelector('.wce-btn[data-wce-pos="left"]');
+    if (wce && wce.offsetParent) return wce;
+    // Fallback: Counter / CTA / Countdown
+    var ids = ['wfc-counter-btn', 'wfc-cd-btn', 'wfc-cta-btn'];
+    for (var i = 0; i < ids.length; i++) {
+        var el = document.getElementById(ids[i]);
+        if (el && el.offsetParent) return el;
+    }
+    return null;
+}
+
+function tryInject(){
+    if (!isAdmin()) return;
+    var existing = document.querySelector('button[data-app-poll]');
+    if (existing && existing.offsetParent) return;
+
+    var anchor = findAnchor();
+    if (!anchor || !anchor.parentNode) return;
+
+    // Doppelte entfernen
+    document.querySelectorAll('button[data-app-poll]').forEach(function(b){ b.remove(); });
+
+    var btn = makeBtn();
+    anchor.parentNode.insertBefore(btn, anchor.nextSibling);
+}
+
+var _obs = new MutationObserver(function(){ tryInject(); });
+_obs.observe(document.body, { childList: true, subtree: true });
+setTimeout(tryInject, 600);
+setTimeout(tryInject, 1800);
+
+console.log('[app-poll] v1.0 ready');
+})();
