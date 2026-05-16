@@ -1,14 +1,18 @@
 /**
- * member-perks-active.js v1.4
- * v1.4: Race-Condition-Fix beim ersten /dashboard-Mount.
- *       WaContent.open() ueberschreibt #wa-ct.innerHTML komplett → entfernt die Pills.
- *       Loesung: Hook in WaContent.open + Initial-Retries beim init.
- *       Exposed window._renderActivePerks() fuer externe Trigger.
- * v1.3: Selector um .wfc-actions erweitert (member-wa-feed-cards-patch v6.2 Layout).
- *       Das ist der tatsaechlich aktive Card-Renderer im Lite-Feed.
- * v1.2: Selector erweitert um Card-Feed (.cf-card-actions)
- * v1.1: Selector-Fix WA-Feed (.wa-reactions) + Voucher-Fallback aus /perks
- * v1.0: Sichtbar machen aktiver Boost-Perks + Super-Like-Aktion.
+ * member-perks-active.js v1.5
+ * v1.5: Fix Login→Dashboard-Szenario (Pills erscheinen erst nach manuellem Refresh).
+ *       1. bootInt: clearInterval erst wenn isMember() true (vorher clearte es zu frueh,
+ *          wenn State.user zwar gesetzt aber role noch nicht propagiert war → init()
+ *          returnte ohne booted=true, kein erneuter Versuch mehr).
+ *       2. refreshPerks: lastFetch nur nach Erfolg setzen (vorher: bei Fehler 60s
+ *          Retry-Sperre → Pills nie geladen wenn erste API-Call schief ging).
+ *       3. Initial-Retries verlaengert auf [300,700,1300,2200,3500,5500]ms.
+ *       4. Safety-Cap: bootInt clearInterval nach 30s.
+ * v1.4: Race-Condition-Fix beim ersten /dashboard-Mount (WaContent.open Hook).
+ * v1.3: Selector um .wfc-actions erweitert.
+ * v1.2: Selector erweitert um Card-Feed (.cf-card-actions).
+ * v1.1: Selector-Fix WA-Feed + Voucher-Fallback.
+ * v1.0: Initial.
  */
 (function(){
 'use strict';
@@ -67,7 +71,9 @@ function daysLeft(expiresAt){
 async function refreshPerks(force){
     var now = Date.now();
     if(!force && now - lastFetch < 60000) return;
+    var prevLastFetch = lastFetch;
     lastFetch = now;
+    var success = false;
     try{
         var data = await API.get('/gamification/perks');
         var perks = (data && data.perks) || [];
@@ -82,13 +88,19 @@ async function refreshPerks(force){
         });
         var sl = perks.filter(function(p){ return p.perk_type === 'super_like_voucher'; }).length;
         superLikeCount = sl;
+        success = true;
         renderStatus();
-    } catch(e){}
+    } catch(e){
+        // v1.5: Bei Fehler lastFetch zuruecksetzen damit naechster Aufruf wieder versucht
+        lastFetch = prevLastFetch;
+    }
 
-    try{
-        var sd = await API.get('/me/super-like-status');
-        if(sd && typeof sd.available_vouchers === 'number') superLikeCount = sd.available_vouchers;
-    } catch(e){}
+    if(success){
+        try{
+            var sd = await API.get('/me/super-like-status');
+            if(sd && typeof sd.available_vouchers === 'number') superLikeCount = sd.available_vouchers;
+        } catch(e){}
+    }
 }
 
 function renderStatus(){
@@ -196,12 +208,20 @@ function init(){
         injectSuperLikeButtons();
     }, 1500);
 
-    // v1.4: Initial-Retries beim Dashboard-Mount (Race-Condition mit WaContent.open)
-    [300, 700, 1200, 2000].forEach(function(t){
+    // v1.5: Initial-Retries verlaengert (Dashboard kann spaet mounten bei Login→Redirect)
+    [300, 700, 1300, 2200, 3500, 5500].forEach(function(t){
         setTimeout(function(){ renderStatus(); injectSuperLikeButtons(); }, t);
     });
 
-    // v1.4: WaContent-Hook installieren (mit Retry falls WaContent noch nicht da)
+    // v1.5: Falls erste refreshPerks fehlschlug → extra Retries
+    setTimeout(function(){
+        if(!activePerks.multiplier && !activePerks.referral_boost) refreshPerks(true);
+    }, 1500);
+    setTimeout(function(){
+        if(!activePerks.multiplier && !activePerks.referral_boost) refreshPerks(true);
+    }, 4000);
+
+    // WaContent-Hook installieren (mit Retry falls WaContent noch nicht da)
     hookWaContent();
     if(!waOpenHooked){
         var hookIv = setInterval(function(){
@@ -231,14 +251,17 @@ function init(){
     });
 }
 
+// v1.5: bootInt prueft jetzt isMember() (statt nur State.user) → wartet auf role-Propagation
 var bootInt = setInterval(function(){
-    if(typeof State!=='undefined' && State.user){
+    if(isMember()){
         clearInterval(bootInt);
         init();
     }
-}, 500);
+}, 400);
+// Safety: nach 30s aufhoeren zu pollen (verhindert endless poll bei Nicht-Members)
+setTimeout(function(){ clearInterval(bootInt); }, 30000);
 
-// v1.4: Exposed fuer externe Trigger (z.B. nach Redemption / Navigation)
+// Exposed fuer externe Trigger
 window._renderActivePerks = function(){ renderStatus(); injectSuperLikeButtons(); };
 
 })();
