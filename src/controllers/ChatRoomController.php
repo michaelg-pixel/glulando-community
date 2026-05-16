@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando — ChatRoom Controller v1.7
+ * glulando — ChatRoom Controller v1.8
+ * v1.8: leave() deaktiviert DMs bei <=1 Mitglied (kein Partner mehr → sinnlos)
  * v1.7: generate invite_token on group create, return invite_link for secret groups
  * v1.6: deleteGroup() — eigener Endpoint ohne Body-Parsing
  * v1.4: create()/update() — description, is_public, avatar_url
@@ -212,8 +213,14 @@ class ChatRoomController
             "INSERT INTO chat_room_messages (room_id, sender_id, content, message_type) VALUES (?,?,?,'system')",
             [$roomId, $u->sub, ($userName->name ?? 'Jemand') . ' hat den Raum verlassen']
         );
+
+        // v1.8: DMs werden bei <=1 verbleibendem Mitglied sofort deaktiviert
+        // (ohne Partner = keine sinnvolle Konversation moeglich).
+        // Gruppen erst bei 0 Mitgliedern.
         $remaining = $this->db->queryOne("SELECT COUNT(*) as c FROM chat_room_members WHERE room_id = ?", [$roomId]);
-        if (((int) ($remaining->c ?? 0)) === 0) {
+        $cnt = (int) ($remaining->c ?? 0);
+        $threshold = ($room->type === 'dm') ? 1 : 0;
+        if ($cnt <= $threshold) {
             $this->db->execute("UPDATE chat_rooms SET is_active = 0 WHERE id = ?", [$roomId]);
         }
         Response::success(null, 'Raum verlassen.');
