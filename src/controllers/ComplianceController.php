@@ -1,6 +1,13 @@
 <?php
 /**
- * glulando.de — Compliance Controller v1.10
+ * glulando.de — Compliance Controller v1.11
+ * v1.11 16.05.2026: Auto-Delete-Integration via DsgvoAutoDeleteService.
+ *   - requestDeletion() schreibt jetzt deletion_scheduled_at = NOW+7d
+ *     und sendet Bestaetigungsmail mit Cancel-Link.
+ *   - Neue Methode cancelDeletionByToken() liefert HTML-Bestaetigungsseite.
+ *   - deletionStatus() liefert zusaetzlich scheduled_at + cancelled_at.
+ *   - executeDataDeletion() delegiert an DsgvoAutoDeleteService::executeDeletion
+ *     (gleiche Logik, jetzt zentral) — Cron + SuperAdmin-Manual nutzen denselben Pfad.
  * v1.10 15.05.2026: legalPage() Plattform-Fallback (webapp_id IS NULL) gilt
  *   jetzt fuer ALLE Communities (nicht nur PLATFORM_WEBAPP_ID=1). Neue Tenants
  *   ohne eigene legal_pages liefern damit die globalen Pflichttexte aus
@@ -31,6 +38,7 @@ namespace Glulando\Controllers;
 
 use Glulando\Core\Database;
 use Glulando\Core\Response;
+use Glulando\Services\DsgvoAutoDeleteService;
 
 class ComplianceController
 {
@@ -126,8 +134,6 @@ class ComplianceController
         }
 
         // v1.10: Plattform-Default-Fallback (webapp_id IS NULL) fuer ALLE Tenants.
-        // Vorher: Nur fuer PLATFORM_WEBAPP_ID=1. Neue Tenants ohne eigene Pages
-        // bekamen 404 → Footer-Links waren tot. Konsistent zu /api/v1/legal v6.19.
         $result = $this->db->query(
             "SELECT title, content, version, updated_at FROM legal_pages
              WHERE webapp_id IS NULL AND page_type = ? AND published = TRUE",
@@ -197,24 +203,79 @@ class ComplianceController
         Response::success(['export_date' => date('c'), 'dsgvo_article' => 'Art. 20 DSGVO', 'user_profile' => $user[0] ?? null, 'intent_profile' => $intent[0] ?? null, 'posts' => $posts, 'comments' => $comments, 'chat_messages' => $chats, 'coach_memory' => $memory, 'course_progress' => $progress, 'support_tickets' => $tickets, 'credit_history' => $credits, 'consents' => $consents, 'notifications' => $notifications]);
     }
 
+    /**
+     * v1.11: Auto-Delete mit 7-Tage-Cooling-Off.
+     * Logik komplett im DsgvoAutoDeleteService — setzt scheduled_at, cancel_token
+     * und sendet Bestaetigungsmail mit Cancel-Link.
+     * Cron loescht automatisch wenn scheduled_at erreicht und nicht cancelled.
+     */
     public function requestDeletion(): void
     {
-        $userId = $GLOBALS['user_id']; $tenantId = $GLOBALS['tenant_id'];
+        $userId = (int)$GLOBALS['user_id']; $tenantId = (int)$GLOBALS['tenant_id'];
         $data = json_decode(file_get_contents('php://input'), true);
         $reason = $data['reason'] ?? null;
-        $existing = $this->db->query("SELECT id FROM data_deletion_requests WHERE user_id = ? AND status IN ('pending','processing')", [$userId]);
-        if (!empty($existing)) { Response::error('Es liegt bereits eine offene L\u{00f6}schanfrage vor.', 409); return; }
-        $this->db->query("INSERT INTO data_deletion_requests (user_id, tenant_id, reason) VALUES (?, ?, ?)", [$userId, $tenantId, $reason]);
-        $requestId = $this->db->lastInsertId();
+
+        $result = DsgvoAutoDeleteService::requestDeletion($userId, $tenantId, $reason);
+        if ($result === null) {
+            Response::error('Es liegt bereits eine offene L\u{00f6}schanfrage vor.', 409);
+            return;
+        }
+
+        // SuperAdmin-Benachrichtigung (in-app) bleibt erhalten — als Audit-Trail
         $superadmins = $this->db->query("SELECT id FROM users WHERE role = 'superadmin'");
-        foreach ($superadmins as $admin) { $this->db->query("INSERT INTO notifications (user_id, webapp_id, type, title, body, link) VALUES (?, NULL, 'dsgvo_deletion', 'DSGVO-L\u{00f6}schanfrage', ?, ?)", [$admin->id, "User #{$userId} hat Datenl\u{00f6}schung beantragt.", "/superadmin/compliance/deletions/{$requestId}"]); }
-        Response::success(['request_id' => $requestId, 'message' => 'L\u{00f6}schanfrage eingegangen. Wird innerhalb von 30 Tagen bearbeitet (DSGVO Art. 17).'], 201);
+        foreach ($superadmins as $admin) {
+            $this->db->query(
+                "INSERT INTO notifications (user_id, webapp_id, type, title, body, link) VALUES (?, NULL, 'dsgvo_deletion', 'DSGVO-L\u{00f6}schanfrage', ?, ?)",
+                [$admin->id, "User #{$userId} hat Datenl\u{00f6}schung beantragt. Auto-Loeschung in 7 Tagen.", "/superadmin/compliance/deletions/{$result['request_id']}"]
+            );
+        }
+
+        Response::success([
+            'request_id'   => $result['request_id'],
+            'scheduled_at' => $result['scheduled_at'],
+            'message'      => 'L\u{00f6}schanfrage eingegangen. Die L\u{00f6}schung erfolgt automatisch am ' . date('d.m.Y', strtotime($result['scheduled_at'])) . '. Du erh\u{00e4}ltst eine Best\u{00e4}tigungs-Email mit Cancel-Link.',
+        ], 201);
+    }
+
+    /**
+     * v1.11: Cancel-Link aus Bestaetigungs-Email. Public Route (Token-basiert).
+     * Liefert HTML-Bestaetigungsseite (kein JSON), weil User aus Mail klickt.
+     */
+    public function cancelDeletionByToken(array $params): void
+    {
+        $token = (string)($params['token'] ?? '');
+        $result = DsgvoAutoDeleteService::cancelByToken($token);
+
+        $isOk = $result['ok'] ?? false;
+        $message = htmlspecialchars($result['message'] ?? '', ENT_QUOTES, 'UTF-8');
+        $color = $isOk ? '#16a34a' : '#dc2626';
+        $icon = $isOk ? "\u{2713}" : "\u{26A0}";
+        $title = $isOk ? 'Storniert' : 'Fehler';
+
+        header('Content-Type: text/html; charset=utf-8');
+        echo '<!DOCTYPE html><html lang="de"><head><meta charset="utf-8"><title>DSGVO-Anfrage</title>'
+           . '<meta name="viewport" content="width=device-width,initial-scale=1">'
+           . '<style>body{font-family:-apple-system,BlinkMacSystemFont,sans-serif;background:#f4f4f5;margin:0;padding:32px 16px;}'
+           . '.box{max-width:480px;margin:60px auto;background:#fff;border-radius:12px;padding:40px 32px;text-align:center;box-shadow:0 4px 16px rgba(0,0,0,.06);}'
+           . '.icon{font-size:48px;color:' . $color . ';margin-bottom:8px;}'
+           . 'h1{color:' . $color . ';margin:0 0 16px;font-size:24px;}'
+           . 'p{color:#475569;line-height:1.6;font-size:15px;}'
+           . 'a{display:inline-block;margin-top:24px;padding:12px 24px;background:#4f46e5;color:#fff;text-decoration:none;border-radius:8px;font-weight:600;}</style></head>'
+           . '<body><div class="box"><div class="icon">' . $icon . '</div><h1>' . $title . '</h1>'
+           . '<p>' . $message . '</p>'
+           . '<a href="https://glulando.de">Zur\u{00fc}ck zur Startseite</a></div></body></html>';
+        exit;
     }
 
     public function deletionStatus(): void
     {
         $userId = $GLOBALS['user_id'];
-        $requests = $this->db->query("SELECT id, status, reason, requested_at, processed_at FROM data_deletion_requests WHERE user_id = ? ORDER BY requested_at DESC", [$userId]);
+        $requests = $this->db->query(
+            "SELECT id, status, reason, requested_at, processed_at, deletion_scheduled_at, cancelled_at
+             FROM data_deletion_requests
+             WHERE user_id = ? ORDER BY requested_at DESC",
+            [$userId]
+        );
         Response::success(['requests' => $requests]);
     }
 
@@ -241,14 +302,6 @@ class ComplianceController
         Response::success(['message' => "Einwilligung '{$type}' wurde {$action}."]);
     }
 
-    /**
-     * v1.9: Liefert eigene + Owner-vererbte Pages.
-     * - own: legal_pages WHERE webapp_id = effective_webapp_id
-     * - inherited: legal_pages aus anderen Webapps des selben Owners (Owner-Fallback)
-     * - platform_pages: IMMER [] — Tenants sollen Michaels Plattform-Texte
-     *   NICHT als Vorlage sehen (DSGVO + falsche Anbieterdaten in Kunden-Communities).
-     *   Key bleibt im Response fuer Backward-Compat (admin-legal-wizard.js).
-     */
     public function adminLegalPages(): void
     {
         $webappId  = (int)($GLOBALS['webapp_id'] ?? 0);
@@ -277,7 +330,7 @@ class ComplianceController
 
         Response::success([
             'webapp_pages' => array_merge($own, $inherited),
-            'platform_pages' => [], // v1.9: KEINE Plattform-Default-Texte mehr fuer Tenants
+            'platform_pages' => [],
             'effective_webapp_id' => $effective,
             'inherited_from_parent' => ($effective !== $webappId),
             'shared_across_communities' => true,
@@ -410,24 +463,11 @@ class ComplianceController
     }
 
     /**
-     * v1.8 FIX: password_hash existiert nicht, Spalte heisst 'password'.
-     * Vorher: SQL-Error → User-Anonymisierung schlug fehl → DSGVO-Verletzung.
-     * status='deleted' nun gueltig (ENUM um 'deleted' erweitert).
+     * v1.11: Delegiert an DsgvoAutoDeleteService::executeDeletion()
+     * Cron-Auto-Delete und SuperAdmin-Manual-Delete nutzen denselben Pfad.
      */
     private function executeDataDeletion(int $userId, int $tenantId): void
     {
-        $this->db->query("DELETE FROM chat_messages WHERE user_id = ?", [$userId]);
-        $this->db->query("DELETE FROM coach_memory WHERE user_id = ?", [$userId]);
-        $this->db->query("UPDATE support_messages SET message = '[gel\u{00f6}scht]', sender_id = NULL, media_url = NULL WHERE sender_id = ? AND sender_type = 'user'", [$userId]);
-        $this->db->query("UPDATE support_tickets SET user_id = NULL, satisfaction_comment = NULL WHERE user_id = ?", [$userId]);
-        $this->db->query("UPDATE posts SET content = '[gel\u{00f6}scht]', user_id = NULL, media_url = NULL WHERE user_id = ?", [$userId]);
-        $this->db->query("UPDATE comments SET content = '[gel\u{00f6}scht]', user_id = NULL WHERE user_id = ?", [$userId]);
-        $this->db->query("DELETE FROM likes WHERE user_id = ?", [$userId]);
-        $this->db->query("DELETE FROM notifications WHERE user_id = ?", [$userId]);
-        $this->db->query("DELETE FROM push_subscriptions WHERE user_id = ?", [$userId]);
-        $this->db->query("DELETE FROM course_progress WHERE user_id = ?", [$userId]);
-        $this->db->query("DELETE FROM user_intent_profiles WHERE user_id = ?", [$userId]);
-        $this->db->query("DELETE FROM cookie_consents WHERE user_id = ?", [$userId]);
-        $this->db->query("UPDATE users SET email = CONCAT('deleted_', id, '@anonymized.local'), first_name = 'Gel\u{00f6}scht', last_name = 'DSGVO', password = '', avatar_url = NULL, status = 'deleted' WHERE id = ?", [$userId]);
+        DsgvoAutoDeleteService::executeDeletion($userId);
     }
 }
