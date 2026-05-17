@@ -1,30 +1,30 @@
 /**
- * community-poll-render.js v2.0 (17.05.2026)
+ * community-poll-render.js v2.1 (17.05.2026)
  *
- * Renderer fuer Umfragen in Posts. Ablöst v1.4 (deaktiviert wegen
- * Dashboard-Freeze durch globalen MutationObserver auf document.body).
+ * v2.1: + #wa-msgs als Feed-Container erkennen (WA-Feed)
+ *       + findFeedContainers() returnt ALLE matchenden (mehrere Feeds gleichzeitig moeglich)
+ * v2.0: Ablöst v1.4 — Observer nur auf Feed-Container statt document.body
  *
- * Architektur v2.0:
- *  - Observer NUR auf #cf-feed-list / .wa-feed-body, NICHT document.body
- *  - Debounce 200ms + Filter auf neue feed-card Knoten
+ * Architektur:
+ *  - Observer NUR auf Feed-Container (#cf-feed-list, #wa-msgs, etc.), NICHT document.body
+ *  - Debounce 200ms + Filter auf neue Card-Knoten mit data-post-id
  *  - IntersectionObserver fuer lazy Poll-API-Calls pro Card
  *  - Route-Wechsel: Cache-Reset + Re-Attach
  *  - Admin-Live-Refresh nur fuer sichtbare Polls (20s)
  *
- * Renderziel: posts mit metadata.poll → Klick-bare Optionen + Live-Counts
- *
- * Backend-Endpoints (unveraendert):
+ * Backend (unveraendert):
  *  GET    /api/v1/community/polls/{id}      → Poll-Daten + Counts
  *  POST   /api/v1/community/polls/{id}/vote → Stimme abgeben
  */
 (function(){
 'use strict';
 
-var _cache = {};         // postId → poll-data | false (= no poll)
-var _checking = {};      // postId → true waehrend API-Call laeuft
+var _cache = {};
+var _checking = {};
 var _ioObserved = new WeakSet();
 var _io = null;
-var _attached = new WeakSet(); // Feed-Container die schon Observer haben
+var _attached = new WeakSet();
+var FEED_SELECTORS = '#cf-feed-list,#wa-msgs,.cf-feed-list,.feed-list,.wa-feed-body,.wa-msgs';
 
 function isAdmin(){
     try { var r = (State && State.user && State.user.role) || ''; return r === 'admin' || r === 'superadmin'; } catch(e){ return false; }
@@ -134,10 +134,11 @@ function renderInto(card, postId, data){
         });
     }
 
-    var anchor = card.querySelector('.cf-card-stats')
-              || card.querySelector('.wa-meta')
-              || card.querySelector('.cf-card-actions')
-              || card.querySelector('.wa-reactions');
+    // Anker je nach Feed-Variante (WA oder cf-card)
+    var anchor = card.querySelector('.wa-meta')
+              || card.querySelector('.wa-reactions')
+              || card.querySelector('.cf-card-stats')
+              || card.querySelector('.cf-card-actions');
     if (anchor && anchor.parentNode) anchor.parentNode.insertBefore(box, anchor);
     else card.appendChild(box);
 }
@@ -191,41 +192,44 @@ function scanContainer(container, eager){
     });
 }
 
-function findFeedContainer(){
-    return document.querySelector('#cf-feed-list')
-        || document.querySelector('.cf-feed-list')
-        || document.querySelector('.feed-list')
-        || document.querySelector('.wa-feed-body');
+function findFeedContainers(){
+    return Array.from(document.querySelectorAll(FEED_SELECTORS));
 }
 
-function attachFeedObserver(){
-    var feed = findFeedContainer();
-    if (!feed) return null;
-    if (_attached.has(feed)) return feed;
-    var debounceTimer = null;
-    var obs = new MutationObserver(function(muts){
-        var hasNewCard = muts.some(function(m){
-            return Array.from(m.addedNodes).some(function(n){
-                if (n.nodeType !== 1) return false;
-                if (n.dataset && n.dataset.postId) return true;
-                if (n.querySelector && n.querySelector('[data-post-id]')) return true;
-                return false;
+function attachFeedObservers(){
+    var feeds = findFeedContainers();
+    if (!feeds.length) return null;
+    feeds.forEach(function(feed){
+        if (_attached.has(feed)) return;
+        var debounceTimer = null;
+        var obs = new MutationObserver(function(muts){
+            var hasNewCard = muts.some(function(m){
+                return Array.from(m.addedNodes).some(function(n){
+                    if (n.nodeType !== 1) return false;
+                    if (n.dataset && n.dataset.postId) return true;
+                    if (n.querySelector && n.querySelector('[data-post-id]')) return true;
+                    return false;
+                });
             });
+            if (!hasNewCard) return;
+            clearTimeout(debounceTimer);
+            debounceTimer = setTimeout(function(){ scanContainer(feed, false); }, 200);
         });
-        if (!hasNewCard) return;
-        clearTimeout(debounceTimer);
-        debounceTimer = setTimeout(function(){ scanContainer(feed, false); }, 200);
+        obs.observe(feed, { childList: true, subtree: true });
+        _attached.add(feed);
     });
-    obs.observe(feed, { childList: true, subtree: true });
-    _attached.add(feed);
-    return feed;
+    return feeds;
 }
 
 /* ─── Boot: attach + initial scan ─── */
 var _bootAttempts = 0;
 function bootAttach(){
-    var feed = attachFeedObserver();
-    if (feed) { scanContainer(feed, true); return; }
+    var feeds = attachFeedObservers();
+    if (feeds && feeds.length) {
+        feeds.forEach(function(f){ scanContainer(f, true); });
+        console.log('[poll-render] attached to', feeds.length, 'feed container(s)');
+        return;
+    }
     if (++_bootAttempts < 30) setTimeout(bootAttach, 250);
 }
 bootAttach();
@@ -258,5 +262,5 @@ setInterval(function(){
     });
 }, 20000);
 
-console.log('[poll-render] v2.0 ready');
+console.log('[poll-render] v2.1 ready');
 })();
