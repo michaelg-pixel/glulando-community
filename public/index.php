@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando.de — Application Entry Point v3.21
+ * glulando.de — Application Entry Point v3.22
+ * v3.22 17.05.2026: + /sale Marketing-Route (KI-Verkaufsmaschine Sales-Page,
+ *         post-launch, einmal 599€). Ergänzt in $marketingMap.
  * v3.21 13.05.2026: + Public Dispatch fuer /kurs/danke/{slug} (DS24
  *         Thank-You-URL fuer Kurs- und Bundle-Kaeufe, analog zu
  *         /danke/space/ und /danke/feature/). Vorher fiel
@@ -238,6 +240,7 @@ if ($host === 'glulando.de' || $host === 'www.glulando.de') {
         '/preise'   => 'pricing.php',
         '/ki-coach' => 'ki-coach.php',
         '/demo'     => 'demo.php',
+        '/sale'     => 'sale.php',
     ];
     if (isset($marketingMap[$path])) {
         header('Cache-Control: public, max-age=300, s-maxage=600');
