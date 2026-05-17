@@ -1,5 +1,6 @@
 /**
- * member-dashboard-wa.js v3.2 — WhatsApp Desktop+Mobile Layout
+ * member-dashboard-wa.js v3.3 — WhatsApp Desktop+Mobile Layout
+ * v3.3: FIX endless _waitBA polling — BubbleAgent ist in Lite entfernt → max 50 tries dann abort
  * v3.2: KI-Coach aus Nav entfernt — BubbleAgent übernimmt
  * v3.1: Affiliate → Freunde einladen (Punkte-Belohnung), nav /referral
  * v3.0: FIX chatItemHtml + renderFeed — author ID for profile click
@@ -113,6 +114,13 @@ function filterItems(q){if(!q){renderItems();return;}q=q.toLowerCase();document.
 
 var _wasDash=false;setInterval(function(){var on=location.pathname==='/dashboard';if(!on&&_wasDash){restoreDarkMode();['sidebar','topbar'].forEach(function(c){var e=document.querySelector('.'+c);if(e)e.style.display='';});var pc=document.getElementById('page-content');if(pc)pc.style.padding='';var fw=document.getElementById('ba-feature-wrap');if(fw)fw.style.display='';var fab=document.getElementById('wa-fab');if(fab)fab.remove();}_wasDash=on;},400);
 
-var _waitBA=setInterval(function(){if(typeof BubbleAgent==='undefined')return;clearInterval(_waitBA);var _o=BubbleAgent.isHomePage;BubbleAgent.isHomePage=function(){if(location.pathname==='/dashboard')return false;return _o.call(this);};},50);
+/* v3.3 FIX: max-tries fuer BubbleAgent (in Lite entfernt → sonst Endlos-Polling 20×/Sek) */
+var _waitBATries=0,_waitBA=setInterval(function(){
+ _waitBATries++;
+ if(typeof BubbleAgent==='undefined'){if(_waitBATries>50){clearInterval(_waitBA);}return;}
+ clearInterval(_waitBA);
+ var _o=BubbleAgent.isHomePage;
+ BubbleAgent.isHomePage=function(){if(location.pathname==='/dashboard')return false;return _o.call(this);};
+},50);
 window.WaDash={switchSection:switchSection,selectItem:selectItem};
 })();
