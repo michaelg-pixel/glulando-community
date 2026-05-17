@@ -1,22 +1,10 @@
 <?php
 /**
- * glulando.de - SuperAdminPlatformCoursesController v1.0
+ * glulando.de - SuperAdminPlatformCoursesController v1.1 (2026-05-17)
  *
- * Verwaltung der globalen Plattform-Kurse, die der SuperAdmin (Michael)
- * via Digistore24 an alle (oder ausgewaehlte) Tenants verkauft.
- *
- * Bietet komplettes CRUD + Sichtbarkeit pro Tenant.
- *
- * Endpoints (alle unter /api/v1/superadmin/platform-courses):
- *   GET    /                 - Liste aller Plattform-Kurse
- *   POST   /                 - Neuen Plattform-Kurs anlegen
- *   GET    /{id}             - Details + Visibility-Liste
- *   PATCH  /{id}             - Update Plattform-Kurs
- *   DELETE /{id}             - Loeschen
- *   POST   /{id}/visibility  - Tenants ein-/ausschalten
- *   GET    /stats            - Verkaufs-Stats (Enrollments + Revenue)
- *
- * Zugang: nur via RoleMiddleware::superadmin().
+ * v1.1: Bugfix - stats() schaut jetzt in platform_course_enrollments
+ *       (war faelschlich auf course_enrollments)
+ * v1.0: Initial
  */
 
 namespace Glulando\Controllers;
@@ -42,7 +30,9 @@ class SuperAdminPlatformCoursesController
                     pc.status, pc.visible_to_all_tenants, pc.sort_order,
                     pc.created_at,
                     (SELECT COUNT(*) FROM platform_course_visibility
-                     WHERE platform_course_id = pc.id AND enabled = 1) AS tenant_count
+                     WHERE platform_course_id = pc.id AND enabled = 1) AS tenant_count,
+                    (SELECT COUNT(*) FROM platform_course_enrollments
+                     WHERE platform_course_id = pc.id AND status = 'active') AS active_enrollments
              FROM platform_courses pc
              ORDER BY pc.sort_order ASC, pc.created_at DESC"
         );
@@ -176,21 +166,24 @@ class SuperAdminPlatformCoursesController
         Response::success(['inserted' => $inserted], 'Sichtbarkeit aktualisiert');
     }
 
+    /**
+     * v1.1: schaut jetzt in platform_course_enrollments (war faelschlich course_enrollments).
+     */
     public function stats(array $params): void
     {
         $rows = $this->db->query(
             "SELECT pc.id, pc.title, pc.price, pc.billing_type,
                     pc.digistore_product_id,
-                    (SELECT COUNT(*) FROM course_enrollments ce
-                     WHERE ce.order_id IS NOT NULL
-                       AND ce.source = 'digistore24'
-                       AND ce.course_id IN (
-                           SELECT c.id FROM courses c
-                           WHERE c.digistore_product_id = pc.digistore_product_id
-                       )
-                    ) AS enrollment_count
+                    (SELECT COUNT(*) FROM platform_course_enrollments pce
+                     WHERE pce.platform_course_id = pc.id
+                       AND pce.status = 'active') AS enrollment_count,
+                    (SELECT COUNT(*) FROM platform_course_enrollments pce
+                     WHERE pce.platform_course_id = pc.id
+                       AND pce.subscription_status = 'active') AS active_subscriptions,
+                    (SELECT COUNT(*) FROM platform_course_enrollments pce
+                     WHERE pce.platform_course_id = pc.id
+                       AND pce.subscription_status = 'cancelled') AS cancelled_subscriptions
              FROM platform_courses pc
-             WHERE pc.digistore_product_id IS NOT NULL AND pc.digistore_product_id != ''
              ORDER BY pc.sort_order ASC"
         );
         Response::success(['stats' => $rows]);
