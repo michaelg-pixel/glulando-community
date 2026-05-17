@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Route Loader v10.13 (Lite)
+ * glulando.de — Route Loader v10.14 (Lite)
+ * v10.14 17.05.2026: + routes-superadmin-platform-courses.php (Globale Plattform-Kurse).
  * v10.13: + routes-poll-posts.php (Umfragen in Posts)
  * v10.12: + routes-feature-thanks.php (DS24-Dankesseite pro Platform-Feature)
  * v10.11: + routes-testimonials.php (Public /testimonials Page + SuperAdmin CRUD)
@@ -81,6 +82,7 @@ return function (\Glulando\Core\Router $router) {
     (require $dir . '/routes-admin-platform-support.php')($router);
     (require $dir . '/routes-admin-compliance.php')($router);
     (require $dir . '/routes-superadmin.php')($router);
+    (require $dir . '/routes-superadmin-platform-courses.php')($router);
 
     // === UPLOADS ===
     (require $dir . '/routes-avatar.php')($router);
