@@ -286,4 +286,5 @@ $ds24Url = 'https://www.digistore24.com/product/685858'; // TODO: finale DS24-UR
   <a href="<?= htmlspecialchars($ds24Url) ?>" class="btn btn-primary">Sichern →</a>
 </div>
 
+<?php require __DIR__.'/_exit-popup.php'; ?>
 <?php require __DIR__.'/_layout-end.php'; ?>
