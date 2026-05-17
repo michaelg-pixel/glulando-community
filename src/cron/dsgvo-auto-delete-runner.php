@@ -1,10 +1,9 @@
 <?php
 /**
- * glulando — DSGVO Auto-Delete Runner v1.1 (2026-05-17)
+ * glulando — DSGVO Auto-Delete Runner v1.2 (2026-05-17)
  *
- * v1.1: + Ruft am Ende CourseSubscriptionService::expireOverdue() auf,
- *       um abgelaufene Kurs-Abos zu revoken (piggyback, kein separater
- *       Crontab-Eintrag noetig).
+ * v1.2: + Platform-Course-Expire (zusaetzlicher Piggyback fuer globale Kurse)
+ * v1.1: + Course-Subscription-Expire piggyback
  * v1.0: Initial - taeglich von run.php (mode='daily') aufgerufen.
  *
  * Cron-Setup: laeuft bereits via existierendem daily-Cron-Job
@@ -22,7 +21,7 @@ function runDsgvoAutoDelete(): void
         echo "  DSGVO Auto-Delete Error: " . $e->getMessage() . "\n";
     }
 
-    // v1.1: Course-Subscription-Expire (piggyback)
+    // v1.1: Course-Subscription-Expire (Tenant-Kurse)
     try {
         $expired = (new \Glulando\Services\CourseSubscriptionService())->expireOverdue(0);
         if ($expired > 0) {
@@ -30,5 +29,15 @@ function runDsgvoAutoDelete(): void
         }
     } catch (\Throwable $e) {
         echo "  Course-Subscription-Expire Error: " . $e->getMessage() . "\n";
+    }
+
+    // v1.2: Platform-Course-Expire (Globale Kurse)
+    try {
+        $expired = (new \Glulando\Services\PlatformCourseService())->expireOverdue();
+        if ($expired > 0) {
+            echo "  Platform-Course-Expire: {$expired} enrollments revoked\n";
+        }
+    } catch (\Throwable $e) {
+        echo "  Platform-Course-Expire Error: " . $e->getMessage() . "\n";
     }
 }
