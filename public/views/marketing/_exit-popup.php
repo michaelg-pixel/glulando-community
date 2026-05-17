@@ -2,7 +2,7 @@
 /**
  * Exit-Intent Popup für /sale
  * Lockt austrittswillige User in die kostenlose Community.
- * v1.2 — Test-Modus via ?popup=1, Tab-Switch-Trigger, kürzerer Mobile-Timer
+ * v1.3 — kompletter Header-Titel in Gold-Gradient
  */
 $communityUrl = 'https://community.glulando.de/register?ref=sale_exit';
 ?>
@@ -18,8 +18,8 @@ $communityUrl = 'https://community.glulando.de/register?ref=sale_exit';
 .gx-pop-eye{display:inline-flex;align-items:center;gap:6px;font-size:11px;letter-spacing:1.5px;text-transform:uppercase;font-weight:800;color:#e8c97a;margin-bottom:10px;position:relative}
 .gx-pop-eye::before{content:"";width:6px;height:6px;border-radius:50%;background:#e8c97a;box-shadow:0 0 0 0 #e8c97a;animation:gxPulse 1.6s infinite}
 @keyframes gxPulse{0%{box-shadow:0 0 0 0 rgba(232,201,122,.6)}70%{box-shadow:0 0 0 8px rgba(232,201,122,0)}100%{box-shadow:0 0 0 0 rgba(232,201,122,0)}}
-.gx-pop-hd h3{font-size:24px;line-height:1.2;margin:0;font-weight:900;letter-spacing:-.5px;position:relative}
-.gx-pop-hd h3 b{background:linear-gradient(135deg,#b88a30,#e8c97a 60%,#f3d98e);background-clip:text;-webkit-background-clip:text;-webkit-text-fill-color:transparent}
+.gx-pop-hd h3{font-size:24px;line-height:1.2;margin:0;font-weight:900;letter-spacing:-.5px;position:relative;background:linear-gradient(135deg,#b88a30,#e8c97a 60%,#f3d98e);background-clip:text;-webkit-background-clip:text;-webkit-text-fill-color:transparent;color:transparent}
+.gx-pop-hd h3 b{font-weight:900}
 .gx-pop-bd{padding:24px 28px 26px}
 .gx-pop-sub{color:#555;font-size:15px;line-height:1.55;margin:0 0 18px;text-align:center}
 .gx-pop-list{list-style:none;padding:0;margin:0 0 20px;display:flex;flex-direction:column;gap:10px}
@@ -72,8 +72,6 @@ $communityUrl = 'https://community.glulando.de/register?ref=sale_exit';
 <script>
 (function(){
   var KEY='gx_exit_pop_v1', COOLDOWN=7*24*3600*1000;
-
-  // TEST-MODUS: ?popup=1 zeigt sofort, ignoriert Cooldown
   var isTest = /[?&]popup=1\b/.test(location.search);
 
   if(!isTest){
@@ -104,7 +102,7 @@ $communityUrl = 'https://community.glulando.de/register?ref=sale_exit';
   }
 
   function dismiss(){
-    if(isTest) return; // im Test-Modus keinen Cooldown setzen
+    if(isTest) return;
     try{ localStorage.setItem(KEY, String(Date.now())); }catch(e){}
   }
   function show(src){
@@ -133,27 +131,22 @@ $communityUrl = 'https://community.glulando.de/register?ref=sale_exit';
     if(e.key==='Escape' && shown) hide('escape');
   });
 
-  // TEST-MODUS: sofort zeigen
   if(isTest){
     armed=true;
     setTimeout(function(){ show('test_param'); }, 300);
     return;
   }
 
-  // Erst nach 6 Sek scharfstellen
   setTimeout(function(){ armed=true; }, 6000);
 
-  // DESKTOP: mouseleave nach oben (Toleranz 5px für unzuverlässige Browser)
   document.addEventListener('mouseleave', function(e){
     if(!armed || shown) return;
     if(e.clientY <= 5) show('mouseleave_top');
   });
 
-  // TAB-SWITCH / Browser-Wechsel = klares Exit-Signal
   document.addEventListener('visibilitychange', function(){
     if(!armed || shown) return;
     if(document.visibilityState === 'hidden'){
-      // Beim Zurückkommen zeigen (sonst sieht User es nicht)
       var once = function(){
         if(document.visibilityState === 'visible' && !shown){
           show('tab_switch');
@@ -164,7 +157,6 @@ $communityUrl = 'https://community.glulando.de/register?ref=sale_exit';
     }
   });
 
-  // MOBILE: schneller Scroll-Hoch + 25-Sek-Fallback
   var isTouch = ('ontouchstart' in window) || navigator.maxTouchPoints>0;
   if(isTouch){
     var lastY=window.scrollY, lastT=Date.now();
@@ -181,7 +173,6 @@ $communityUrl = 'https://community.glulando.de/register?ref=sale_exit';
     }, 25000);
   }
 
-  // Back-Button-Trigger
   try{
     if(history && history.pushState){
       history.pushState({gx:1}, '', location.href);
