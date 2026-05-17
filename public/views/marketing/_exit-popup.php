@@ -3,7 +3,7 @@
  * Exit-Intent Popup für /sale
  * Lockt austrittswillige User in die kostenlose Community.
  * Desktop: mouseleave oben. Mobile: Scroll-Up-Geste + Zeit-Fallback.
- * v1.0
+ * v1.1 — realistische Counter, EU-Server-Hinweis, Analytics-Events
  */
 $communityUrl = 'https://community.glulando.de/register?ref=sale_exit';
 ?>
@@ -66,7 +66,7 @@ $communityUrl = 'https://community.glulando.de/register?ref=sale_exit';
       Jetzt GRATIS beitreten →
       <small>Kein Abo · Keine Kreditkarte · Sofort-Zugang</small>
     </a>
-    <p class="gx-pop-meta">Bereits <b id="gxPopCount">2.847</b> Mitglieder · Server in Deutschland · DSGVO-konform</p>
+    <p class="gx-pop-meta">Bereits <b id="gxPopCount">287</b> Insider dabei · Server in EU · DSGVO-konform</p>
   </div>
 </div>
 
@@ -80,44 +80,62 @@ $communityUrl = 'https://community.glulando.de/register?ref=sale_exit';
       closeBtn=document.getElementById('gxPopClose'),
       cta=document.getElementById('gxPopCta'),
       countEl=document.getElementById('gxPopCount'),
-      shown=false, armed=false;
+      shown=false, armed=false, triggerSrc='';
 
-  // Mini-Counter-Anmutung (jitter)
+  // Realistischer Counter-Jitter (Basis 287, +0..14)
   if(countEl){
-    var base=2847+Math.floor(Math.random()*40);
+    var base=287+Math.floor(Math.random()*15);
     countEl.textContent=base.toLocaleString('de-DE');
+  }
+
+  // Analytics-Helfer: GA4 dataLayer + Plausible
+  function track(event, extra){
+    try{
+      var payload=Object.assign({event:event, popup_id:'sale_exit_v1', trigger:triggerSrc||'unknown'}, extra||{});
+      window.dataLayer=window.dataLayer||[];
+      window.dataLayer.push(payload);
+      if(typeof window.plausible==='function'){
+        window.plausible(event,{props:{trigger:triggerSrc||'unknown'}});
+      }
+    }catch(e){}
   }
 
   function dismiss(){
     try{ localStorage.setItem(KEY, String(Date.now())); }catch(e){}
   }
-  function show(){
-    if(shown) return; shown=true;
+  function show(src){
+    if(shown) return;
+    shown=true; triggerSrc=src||'unknown';
     pop.classList.add('on'); back.classList.add('on');
     pop.setAttribute('aria-hidden','false');
     document.body.style.overflow='hidden';
+    track('exit_popup_shown');
   }
-  function hide(){
+  function hide(reason){
     pop.classList.remove('on'); back.classList.remove('on');
     pop.setAttribute('aria-hidden','true');
     document.body.style.overflow='';
     dismiss();
+    track('exit_popup_dismissed',{reason:reason||'unknown'});
   }
 
-  closeBtn.addEventListener('click', hide);
-  back.addEventListener('click', hide);
-  cta.addEventListener('click', function(){ dismiss(); });
+  closeBtn.addEventListener('click', function(){ hide('close_btn'); });
+  back.addEventListener('click', function(){ hide('backdrop'); });
+  cta.addEventListener('click', function(){
+    dismiss();
+    track('exit_popup_cta_click',{href:cta.getAttribute('href')});
+  });
   document.addEventListener('keydown', function(e){
-    if(e.key==='Escape' && shown) hide();
+    if(e.key==='Escape' && shown) hide('escape');
   });
 
-  // Erst nach 6 Sekunden Verweildauer scharfstellen (vermeidet Bounce-Doppel-Trigger)
+  // Erst nach 6 Sekunden Verweildauer scharfstellen
   setTimeout(function(){ armed=true; }, 6000);
 
   // DESKTOP: mouseleave nach oben
   document.addEventListener('mouseleave', function(e){
     if(!armed || shown) return;
-    if(e.clientY <= 0) show();
+    if(e.clientY <= 0) show('mouseleave_top');
   });
 
   // MOBILE: schneller Scroll-Hoch + Zeit-Fallback
@@ -127,25 +145,23 @@ $communityUrl = 'https://community.glulando.de/register?ref=sale_exit';
     window.addEventListener('scroll', function(){
       if(!armed || shown) return;
       var y=window.scrollY, t=Date.now(), dy=lastY-y, dt=t-lastT;
-      // Schnelles Hoch-Scrollen nach min. 30% Seite => Verlassen-Geste
       if(y>200 && dy>180 && dt<400 && y < (document.body.scrollHeight*0.6)){
-        show();
+        show('mobile_scrollup');
       }
       lastY=y; lastT=t;
     }, {passive:true});
-    // Fallback: 40 Sek auf der Seite + min. einmal gescrollt
     setTimeout(function(){
-      if(!shown && armed && window.scrollY>100) show();
+      if(!shown && armed && window.scrollY>100) show('mobile_timer');
     }, 40000);
   }
 
-  // Back-Button (history-Hack als zusätzlicher Trigger)
+  // Back-Button-Trigger
   try{
     if(history && history.pushState){
       history.pushState({gx:1}, '', location.href);
       window.addEventListener('popstate', function(){
         if(armed && !shown){
-          show();
+          show('back_button');
           history.pushState({gx:1}, '', location.href);
         }
       });
