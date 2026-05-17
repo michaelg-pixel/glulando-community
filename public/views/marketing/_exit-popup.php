@@ -2,8 +2,7 @@
 /**
  * Exit-Intent Popup für /sale
  * Lockt austrittswillige User in die kostenlose Community.
- * Desktop: mouseleave oben. Mobile: Scroll-Up-Geste + Zeit-Fallback.
- * v1.1 — realistische Counter, EU-Server-Hinweis, Analytics-Events
+ * v1.2 — Test-Modus via ?popup=1, Tab-Switch-Trigger, kürzerer Mobile-Timer
  */
 $communityUrl = 'https://community.glulando.de/register?ref=sale_exit';
 ?>
@@ -73,7 +72,13 @@ $communityUrl = 'https://community.glulando.de/register?ref=sale_exit';
 <script>
 (function(){
   var KEY='gx_exit_pop_v1', COOLDOWN=7*24*3600*1000;
-  try{ var t=parseInt(localStorage.getItem(KEY)||'0',10); if(t && (Date.now()-t)<COOLDOWN) return; }catch(e){}
+
+  // TEST-MODUS: ?popup=1 zeigt sofort, ignoriert Cooldown
+  var isTest = /[?&]popup=1\b/.test(location.search);
+
+  if(!isTest){
+    try{ var t=parseInt(localStorage.getItem(KEY)||'0',10); if(t && (Date.now()-t)<COOLDOWN) return; }catch(e){}
+  }
 
   var back=document.getElementById('gxPopBack'),
       pop=document.getElementById('gxPop'),
@@ -82,13 +87,11 @@ $communityUrl = 'https://community.glulando.de/register?ref=sale_exit';
       countEl=document.getElementById('gxPopCount'),
       shown=false, armed=false, triggerSrc='';
 
-  // Realistischer Counter-Jitter (Basis 287, +0..14)
   if(countEl){
     var base=287+Math.floor(Math.random()*15);
     countEl.textContent=base.toLocaleString('de-DE');
   }
 
-  // Analytics-Helfer: GA4 dataLayer + Plausible
   function track(event, extra){
     try{
       var payload=Object.assign({event:event, popup_id:'sale_exit_v1', trigger:triggerSrc||'unknown'}, extra||{});
@@ -101,6 +104,7 @@ $communityUrl = 'https://community.glulando.de/register?ref=sale_exit';
   }
 
   function dismiss(){
+    if(isTest) return; // im Test-Modus keinen Cooldown setzen
     try{ localStorage.setItem(KEY, String(Date.now())); }catch(e){}
   }
   function show(src){
@@ -129,16 +133,38 @@ $communityUrl = 'https://community.glulando.de/register?ref=sale_exit';
     if(e.key==='Escape' && shown) hide('escape');
   });
 
-  // Erst nach 6 Sekunden Verweildauer scharfstellen
+  // TEST-MODUS: sofort zeigen
+  if(isTest){
+    armed=true;
+    setTimeout(function(){ show('test_param'); }, 300);
+    return;
+  }
+
+  // Erst nach 6 Sek scharfstellen
   setTimeout(function(){ armed=true; }, 6000);
 
-  // DESKTOP: mouseleave nach oben
+  // DESKTOP: mouseleave nach oben (Toleranz 5px für unzuverlässige Browser)
   document.addEventListener('mouseleave', function(e){
     if(!armed || shown) return;
-    if(e.clientY <= 0) show('mouseleave_top');
+    if(e.clientY <= 5) show('mouseleave_top');
   });
 
-  // MOBILE: schneller Scroll-Hoch + Zeit-Fallback
+  // TAB-SWITCH / Browser-Wechsel = klares Exit-Signal
+  document.addEventListener('visibilitychange', function(){
+    if(!armed || shown) return;
+    if(document.visibilityState === 'hidden'){
+      // Beim Zurückkommen zeigen (sonst sieht User es nicht)
+      var once = function(){
+        if(document.visibilityState === 'visible' && !shown){
+          show('tab_switch');
+        }
+        document.removeEventListener('visibilitychange', once);
+      };
+      document.addEventListener('visibilitychange', once);
+    }
+  });
+
+  // MOBILE: schneller Scroll-Hoch + 25-Sek-Fallback
   var isTouch = ('ontouchstart' in window) || navigator.maxTouchPoints>0;
   if(isTouch){
     var lastY=window.scrollY, lastT=Date.now();
@@ -152,7 +178,7 @@ $communityUrl = 'https://community.glulando.de/register?ref=sale_exit';
     }, {passive:true});
     setTimeout(function(){
       if(!shown && armed && window.scrollY>100) show('mobile_timer');
-    }, 40000);
+    }, 25000);
   }
 
   // Back-Button-Trigger
