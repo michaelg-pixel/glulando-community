@@ -1,19 +1,15 @@
 /**
- * community-poll-render.js v1.3
- * v1.3: CRITICAL FIX — MutationObserver Endlos-Loop behoben
- *       - Debounce 250ms statt sofortiger scan()-Aufrufe
- *       - Ignoriert eigene .poll-box Einfügungen (verhinderte Self-Trigger)
- *       - subtree:true bleibt, aber gefiltert auf relevante DOM-Änderungen
+ * community-poll-render.js v1.2
  * v1.2: BUGFIX — Feed-Reload Re-Render: bei vorhandenem _cache[pid] re-rendern,
- *       statt _seen-Flag blind zu prüfen.
+ *       statt _seen-Flag blind zu prüfen. Verhindert verschwindende Polls nach Feed-Reload.
  * v1.1: Admin sieht Ergebnisse IMMER live + Auto-Refresh alle 20s
  * v1.0: Renderer für Polls in Posts
  */
 (function(){
 'use strict';
 
-var _cache = {};
-var _checking = {};
+var _cache = {};   // post_id → Daten (gibt es ein Poll, dann Daten; gibt es keins, dann false)
+var _checking = {};// post_id → true (aktuell laufender API-Call, verhindert Doppelanfragen)
 
 function isAdmin(){
     try { var r = (State && State.user && State.user.role) || ''; return r === 'admin' || r === 'superadmin'; } catch(e){ return false; }
@@ -143,10 +139,12 @@ function renderInto(card, postId, data){
 }
 
 function loadAndRender(card, postId){
+    // Aus Cache
     if (_cache[postId] && _cache[postId] !== false) {
         renderInto(card, postId, _cache[postId]);
         return;
     }
+    // Bereits negativ gecached oder gerade in flight
     if (_cache[postId] === false || _checking[postId]) return;
     _checking[postId] = true;
     API.get('/community/polls/'+postId).then(function(d){
@@ -156,10 +154,11 @@ function loadAndRender(card, postId){
         renderInto(card, postId, d);
     }).catch(function(){
         delete _checking[postId];
-        _cache[postId] = false;
+        _cache[postId] = false; // 404 / kein Poll → negativ cachen
     });
 }
 
+/* Admin-Auto-Refresh: für sichtbare Polls alle 20s Counts neu laden */
 function refreshAdminLive(){
     if (!isAdmin()) return;
     var boxes = document.querySelectorAll('.poll-box[data-post-id]');
@@ -177,23 +176,28 @@ function refreshAdminLive(){
 }
 setInterval(refreshAdminLive, 20000);
 
+/* v1.2: Re-Render bei Feed-Reload via _cache statt _seen */
 function scan(){
     var cards = document.querySelectorAll('[data-post-id]');
     cards.forEach(function(card){
         var pid = parseInt(card.dataset.postId, 10);
         if (!pid) return;
+        // Schon Poll-Box vorhanden? → skip
         if (card.querySelector('.poll-box[data-post-id="'+pid+'"]')) return;
+        // Cache positiv → sofort re-rendern (Feed-Reload-Case)
         if (_cache[pid] && _cache[pid] !== false) {
             renderInto(card, pid, _cache[pid]);
             return;
         }
+        // Cache negativ → skip (kein Poll, keine API-Anfrage)
         if (_cache[pid] === false) return;
+        // Noch nicht geprüft → lazy laden bei Sichtbarkeit
         observeVisibility(card, pid);
     });
 }
 
 var _io = null;
-var _ioObserved = new WeakSet();
+var _ioObserved = new WeakSet(); // verhindert mehrfaches observe pro Card-Knoten
 function observeVisibility(card, pid){
     if (!('IntersectionObserver' in window)) { loadAndRender(card, pid); return; }
     if (!_io) {
@@ -213,34 +217,11 @@ function observeVisibility(card, pid){
     _io.observe(card);
 }
 
-/* v1.3 CRITICAL FIX: Debounce + Self-Insert-Filter */
-var _scanTimer = null;
-function scheduleScan(){
-    if (_scanTimer) return;
-    _scanTimer = setTimeout(function(){ _scanTimer = null; scan(); }, 250);
-}
-
-var _obs = new MutationObserver(function(muts){
-    /* Ignoriere eigene .poll-box / .poll-opt Mutations (verhinderte Self-Trigger-Loop) */
-    for (var i = 0; i < muts.length; i++) {
-        var nodes = muts[i].addedNodes;
-        for (var j = 0; j < nodes.length; j++) {
-            var n = nodes[j];
-            if (n.nodeType !== 1) continue;
-            var cls = n.className || '';
-            if (typeof cls === 'string' && (cls.indexOf('poll-') === 0 || cls.indexOf('glc-counter') === 0)) continue;
-            /* Nur scannen wenn Post-Card oder Container hinzugefügt wurde */
-            if ((n.matches && n.matches('[data-post-id]'))
-                || (n.querySelector && n.querySelector('[data-post-id]'))) {
-                scheduleScan();
-                return;
-            }
-        }
-    }
-});
+var _obs = new MutationObserver(function(){ scan(); });
 _obs.observe(document.body, { childList: true, subtree: true });
 setTimeout(scan, 600);
 
+// Route-Wechsel → Cache leeren, neue Tenant-Daten holen
 var _lastPath = location.pathname;
 setInterval(function(){
     if (location.pathname !== _lastPath) {
@@ -251,5 +232,5 @@ setInterval(function(){
     }
 }, 800);
 
-console.log('[poll-render] v1.3 ready (loop-fixed)');
+console.log('[poll-render] v1.2 ready');
 })();
