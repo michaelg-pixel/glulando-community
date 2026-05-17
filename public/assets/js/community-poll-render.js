@@ -1,44 +1,36 @@
 /**
- * community-poll-render.js — DEAKTIVIERT (Stand 17.05.2026)
+ * community-poll-render.js v2.0 (17.05.2026)
  *
- * ⚠️  NICHT IN scripts.json EINTRAGEN ohne Rewrite!
+ * Renderer fuer Umfragen in Posts. Ablöst v1.4 (deaktiviert wegen
+ * Dashboard-Freeze durch globalen MutationObserver auf document.body).
  *
- * Grund: Die v1.4 (unten) nutzt einen globalen MutationObserver auf
- * document.body mit subtree:true OHNE Debounce und OHNE Filter. Jede DOM-
- * Mutation (Reaction, Live-Render, Tastendruck) triggert einen vollen
- * QuerySelector-Scan → Main-Thread blockiert → /dashboard friert ein,
- * Chrome stuerzt teilweise ab.
+ * Architektur v2.0:
+ *  - Observer NUR auf #cf-feed-list / .wa-feed-body, NICHT document.body
+ *  - Debounce 200ms + Filter auf neue feed-card Knoten
+ *  - IntersectionObserver fuer lazy Poll-API-Calls pro Card
+ *  - Route-Wechsel: Cache-Reset + Re-Attach
+ *  - Admin-Live-Refresh nur fuer sichtbare Polls (20s)
  *
- * Vorfaelle: 17.05.2026 12:57 (Dashboard-Freeze, dokumentiert in
- * docs/DASHBOARD_FIX_17_05_2026.md) → File deaktiviert.
- * 17.05.2026 13:10 → versehentlich in scripts.json v2441 reaktiviert
- * → erneuter Dashboard-Freeze → v2442 wieder raus.
+ * Renderziel: posts mit metadata.poll → Klick-bare Optionen + Live-Counts
  *
- * Bevor das File wieder in scripts.json kommt, muss es neu gebaut werden:
- *   1. KEIN globaler MutationObserver auf document.body
- *   2. Stattdessen Hook in community-feed-cards.js#renderCard ODER
- *      API-Response-Hook (wie community-cta-render.js)
- *   3. Falls Observer noetig: nur auf #cf-feed-list, mit Debounce >= 150ms
- *      und Filter auf added feed-post Nodes
- *
- * Daten in posts.metadata.poll bleiben unveraendert in der DB, Polls werden
- * lediglich nicht angezeigt bis v2.0 fertig ist.
- *
- * — Bisheriger Code unten als Referenz auskommentiert —
+ * Backend-Endpoints (unveraendert):
+ *  GET    /api/v1/community/polls/{id}      → Poll-Daten + Counts
+ *  POST   /api/v1/community/polls/{id}/vote → Stimme abgeben
  */
-
-/* v1.4 ARCHIVIERT — bitte nicht reaktivieren, siehe Warnung oben.
 (function(){
 'use strict';
 
-var DBG = function(){ try { console.log.apply(console, ['[poll-render]'].concat([].slice.call(arguments))); } catch(e){} };
-var _cache = {};
-var _checking = {};
+var _cache = {};         // postId → poll-data | false (= no poll)
+var _checking = {};      // postId → true waehrend API-Call laeuft
+var _ioObserved = new WeakSet();
+var _io = null;
+var _attached = new WeakSet(); // Feed-Container die schon Observer haben
 
 function isAdmin(){
     try { var r = (State && State.user && State.user.role) || ''; return r === 'admin' || r === 'superadmin'; } catch(e){ return false; }
 }
 
+/* ─── CSS ─── */
 if (!document.getElementById('app-pollr-css')) {
     var s = document.createElement('style'); s.id = 'app-pollr-css';
     s.textContent =
@@ -64,16 +56,13 @@ if (!document.getElementById('app-pollr-css')) {
     document.head.appendChild(s);
 }
 
-function isDarkContext(node){
-    return !!(node && node.closest && node.closest('.wa-bubble-wrap'));
-}
-
+function isDarkContext(node){ return !!(node && node.closest && node.closest('.wa-bubble-wrap')); }
 function pct(part, total){ if (!total) return 0; return Math.round((part / total) * 100); }
+function esc(s){ return (s == null ? '' : String(s)).replace(/[<>&"']/g, function(c){ return {'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;',"'":'&#39;'}[c]; }); }
 
 function fmtExpiry(iso){
     if (!iso) return '';
-    var d = new Date(iso);
-    if (isNaN(d.getTime())) return '';
+    var d = new Date(iso); if (isNaN(d.getTime())) return '';
     var diff = d.getTime() - Date.now();
     if (diff < 0) return 'abgelaufen';
     var days = Math.floor(diff / 86400000);
@@ -82,12 +71,6 @@ function fmtExpiry(iso){
     if (hours > 0) return 'läuft in ' + hours + ' Std.';
     var mins = Math.floor(diff / 60000);
     return 'läuft in ' + Math.max(1, mins) + ' Min.';
-}
-
-function esc(s){
-    return (s == null ? '' : String(s)).replace(/[<>&"']/g, function(c){
-        return {'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;',"'":'&#39;'}[c];
-    });
 }
 
 function renderInto(card, postId, data){
@@ -155,22 +138,15 @@ function renderInto(card, postId, data){
               || card.querySelector('.wa-meta')
               || card.querySelector('.cf-card-actions')
               || card.querySelector('.wa-reactions');
-    if (anchor && anchor.parentNode) {
-        anchor.parentNode.insertBefore(box, anchor);
-    } else {
-        card.appendChild(box);
-    }
-    DBG('Rendered poll for post', postId, '(anchor:', anchor ? anchor.className : 'none', ')');
+    if (anchor && anchor.parentNode) anchor.parentNode.insertBefore(box, anchor);
+    else card.appendChild(box);
 }
 
 function loadAndRender(card, postId){
-    if (_cache[postId] && _cache[postId] !== false) {
-        renderInto(card, postId, _cache[postId]);
-        return;
-    }
+    if (_cache[postId] && _cache[postId] !== false) { renderInto(card, postId, _cache[postId]); return; }
     if (_cache[postId] === false || _checking[postId]) return;
+    if (typeof API === 'undefined' || !API.get) return;
     _checking[postId] = true;
-    if (typeof API === 'undefined' || !API.get) { delete _checking[postId]; return; }
     API.get('/community/polls/'+postId).then(function(d){
         delete _checking[postId];
         if (!d || !d.options) { _cache[postId] = false; return; }
@@ -182,28 +158,6 @@ function loadAndRender(card, postId){
     });
 }
 
-function scan(eager){
-    var cards = document.querySelectorAll('.cf-card[data-post-id],.feed-post[data-post-id],.wfc-card[data-post-id],.wa-bubble-wrap[data-post-id]');
-    if (cards.length) DBG('Scan: found', cards.length, 'cards, eager=', !!eager);
-    cards.forEach(function(card){
-        var pid = parseInt(card.dataset.postId, 10);
-        if (!pid) return;
-        if (card.querySelector('.poll-box[data-post-id="'+pid+'"]')) return;
-        if (_cache[pid] && _cache[pid] !== false) {
-            renderInto(card, pid, _cache[pid]);
-            return;
-        }
-        if (_cache[pid] === false) return;
-        if (eager) {
-            loadAndRender(card, pid);
-        } else {
-            observeVisibility(card, pid);
-        }
-    });
-}
-
-var _io = null;
-var _ioObserved = new WeakSet();
 function observeVisibility(card, pid){
     if (!('IntersectionObserver' in window)) { loadAndRender(card, pid); return; }
     if (!_io) {
@@ -223,43 +177,86 @@ function observeVisibility(card, pid){
     _io.observe(card);
 }
 
-function refreshAdminLive(){
+function scanContainer(container, eager){
+    if (!container) return;
+    var cards = container.querySelectorAll('[data-post-id]');
+    cards.forEach(function(card){
+        var pid = parseInt(card.dataset.postId, 10);
+        if (!pid) return;
+        if (card.querySelector('.poll-box[data-post-id="'+pid+'"]')) return;
+        if (_cache[pid] && _cache[pid] !== false) { renderInto(card, pid, _cache[pid]); return; }
+        if (_cache[pid] === false) return;
+        if (eager) loadAndRender(card, pid);
+        else observeVisibility(card, pid);
+    });
+}
+
+function findFeedContainer(){
+    return document.querySelector('#cf-feed-list')
+        || document.querySelector('.cf-feed-list')
+        || document.querySelector('.feed-list')
+        || document.querySelector('.wa-feed-body');
+}
+
+function attachFeedObserver(){
+    var feed = findFeedContainer();
+    if (!feed) return null;
+    if (_attached.has(feed)) return feed;
+    var debounceTimer = null;
+    var obs = new MutationObserver(function(muts){
+        var hasNewCard = muts.some(function(m){
+            return Array.from(m.addedNodes).some(function(n){
+                if (n.nodeType !== 1) return false;
+                if (n.dataset && n.dataset.postId) return true;
+                if (n.querySelector && n.querySelector('[data-post-id]')) return true;
+                return false;
+            });
+        });
+        if (!hasNewCard) return;
+        clearTimeout(debounceTimer);
+        debounceTimer = setTimeout(function(){ scanContainer(feed, false); }, 200);
+    });
+    obs.observe(feed, { childList: true, subtree: true });
+    _attached.add(feed);
+    return feed;
+}
+
+/* ─── Boot: attach + initial scan ─── */
+var _bootAttempts = 0;
+function bootAttach(){
+    var feed = attachFeedObserver();
+    if (feed) { scanContainer(feed, true); return; }
+    if (++_bootAttempts < 30) setTimeout(bootAttach, 250);
+}
+bootAttach();
+
+/* ─── Route-Wechsel: Cache leeren + neu attachen ─── */
+var _lastPath = location.pathname;
+setInterval(function(){
+    if (location.pathname === _lastPath) return;
+    _lastPath = location.pathname;
+    _cache = {}; _checking = {}; _ioObserved = new WeakSet();
+    _bootAttempts = 0;
+    setTimeout(bootAttach, 500);
+}, 800);
+
+/* ─── Admin-Live-Refresh: nur sichtbare Poll-Boxen, alle 20s ─── */
+setInterval(function(){
     if (!isAdmin()) return;
+    if (typeof API === 'undefined' || !API.get) return;
     var boxes = document.querySelectorAll('.poll-box[data-post-id]');
     boxes.forEach(function(box){
         var pid = parseInt(box.dataset.postId, 10); if (!pid) return;
         var card = box.closest('[data-post-id]'); if (!card) return;
         var rect = box.getBoundingClientRect();
         if (rect.bottom < 0 || rect.top > window.innerHeight) return;
-        if (typeof API === 'undefined' || !API.get) return;
         API.get('/community/polls/'+pid).then(function(d){
             if (!d || !d.options) return;
             _cache[pid] = d;
             renderInto(card, pid, d);
         }).catch(function(){});
     });
-}
-setInterval(refreshAdminLive, 20000);
+}, 20000);
 
-// ⚠️ PROBLEMSTELLE: globaler MutationObserver auf document.body
-// Genau das blockiert den Main-Thread und friert /dashboard ein.
-var _obs = new MutationObserver(function(){ scan(false); });
-_obs.observe(document.body, { childList: true, subtree: true });
-setTimeout(function(){ scan(true); }, 600);
-setTimeout(function(){ scan(true); }, 1800);
-setTimeout(function(){ scan(true); }, 3500);
-
-var _lastPath = location.pathname;
-setInterval(function(){
-    if (location.pathname !== _lastPath) {
-        _lastPath = location.pathname;
-        _cache = {};
-        _checking = {};
-        _ioObserved = new WeakSet();
-        setTimeout(function(){ scan(true); }, 800);
-    }
-}, 800);
-
-DBG('v1.4 ready');
+console.log('[poll-render] v2.0 ready');
 })();
-*/
