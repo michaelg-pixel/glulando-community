@@ -1,16 +1,13 @@
 /**
- * community-poll-render.js v2.1 (17.05.2026)
+ * community-poll-render.js v2.2 (17.05.2026)
  *
- * v2.1: + #wa-msgs als Feed-Container erkennen (WA-Feed)
- *       + findFeedContainers() returnt ALLE matchenden (mehrere Feeds gleichzeitig moeglich)
- * v2.0: Ablöst v1.4 — Observer nur auf Feed-Container statt document.body
- *
- * Architektur:
- *  - Observer NUR auf Feed-Container (#cf-feed-list, #wa-msgs, etc.), NICHT document.body
- *  - Debounce 200ms + Filter auf neue Card-Knoten mit data-post-id
- *  - IntersectionObserver fuer lazy Poll-API-Calls pro Card
- *  - Route-Wechsel: Cache-Reset + Re-Attach
- *  - Admin-Live-Refresh nur fuer sichtbare Polls (20s)
+ * v2.2: Architektur-Wechsel — KEIN MutationObserver mehr. Stattdessen:
+ *       1. Hook in API.get fuer /feed und /posts/{id} → triggert Scan nach Response
+ *       2. Globaler scan(document) ohne Container-Suche (robust gegen Feed-Varianten)
+ *       3. Initial-Scan + setInterval(3s) als Boot-Fallback (sehr leichtgewichtig)
+ *       Behebt: Container-Selektor griff auf /dashboard nicht.
+ * v2.1: + #wa-msgs Selektor (nicht ausreichend, /dashboard hat anderen Container)
+ * v2.0: Ablöst v1.4 — body-MutationObserver entfernt
  *
  * Backend (unveraendert):
  *  GET    /api/v1/community/polls/{id}      → Poll-Daten + Counts
@@ -19,12 +16,10 @@
 (function(){
 'use strict';
 
-var _cache = {};
+var _cache = {};         // postId → poll-data | false (= no poll)
 var _checking = {};
 var _ioObserved = new WeakSet();
 var _io = null;
-var _attached = new WeakSet();
-var FEED_SELECTORS = '#cf-feed-list,#wa-msgs,.cf-feed-list,.feed-list,.wa-feed-body,.wa-msgs';
 
 function isAdmin(){
     try { var r = (State && State.user && State.user.role) || ''; return r === 'admin' || r === 'superadmin'; } catch(e){ return false; }
@@ -55,6 +50,8 @@ if (!document.getElementById('app-pollr-css')) {
         '@media(max-width:480px){.poll-box{margin:10px 8px;padding:10px}}';
     document.head.appendChild(s);
 }
+
+console.log('[poll-render] v2.2 loaded');
 
 function isDarkContext(node){ return !!(node && node.closest && node.closest('.wa-bubble-wrap')); }
 function pct(part, total){ if (!total) return 0; return Math.round((part / total) * 100); }
@@ -134,11 +131,12 @@ function renderInto(card, postId, data){
         });
     }
 
-    // Anker je nach Feed-Variante (WA oder cf-card)
+    // Anker je nach Feed-Variante
     var anchor = card.querySelector('.wa-meta')
               || card.querySelector('.wa-reactions')
               || card.querySelector('.cf-card-stats')
-              || card.querySelector('.cf-card-actions');
+              || card.querySelector('.cf-card-actions')
+              || card.querySelector('.post-actions');
     if (anchor && anchor.parentNode) anchor.parentNode.insertBefore(box, anchor);
     else card.appendChild(box);
 }
@@ -178,71 +176,60 @@ function observeVisibility(card, pid){
     _io.observe(card);
 }
 
-function scanContainer(container, eager){
-    if (!container) return;
-    var cards = container.querySelectorAll('[data-post-id]');
+/* ─── Globaler Scan: findet ALLE Cards mit data-post-id, egal welcher Container ─── */
+function scan(eager){
+    var cards = document.querySelectorAll('[data-post-id]');
+    if (!cards.length) return 0;
+    var processed = 0;
     cards.forEach(function(card){
         var pid = parseInt(card.dataset.postId, 10);
         if (!pid) return;
         if (card.querySelector('.poll-box[data-post-id="'+pid+'"]')) return;
-        if (_cache[pid] && _cache[pid] !== false) { renderInto(card, pid, _cache[pid]); return; }
         if (_cache[pid] === false) return;
+        if (_cache[pid]) { renderInto(card, pid, _cache[pid]); processed++; return; }
         if (eager) loadAndRender(card, pid);
         else observeVisibility(card, pid);
+        processed++;
     });
+    return processed;
 }
 
-function findFeedContainers(){
-    return Array.from(document.querySelectorAll(FEED_SELECTORS));
-}
+/* ─── Hook in API.get: nach jedem /feed oder /posts/{id} Response → scan ─── */
+(function hookAPI(){
+    if (typeof API === 'undefined' || !API.get) { setTimeout(hookAPI, 200); return; }
+    if (API._pollScanHooked) return;
+    API._pollScanHooked = true;
+    var orig = API.get.bind(API);
+    API.get = function(path){
+        var p = orig.apply(null, arguments);
+        if (typeof path === 'string' && (path.indexOf('/feed') === 0 || /^\/posts\/\d+$/.test(path))) {
+            Promise.resolve(p).then(function(){
+                setTimeout(function(){ scan(true); }, 50);
+                setTimeout(function(){ scan(true); }, 400);
+            }).catch(function(){});
+        }
+        return p;
+    };
+    console.log('[poll-render] API.get hooked');
+})();
 
-function attachFeedObservers(){
-    var feeds = findFeedContainers();
-    if (!feeds.length) return null;
-    feeds.forEach(function(feed){
-        if (_attached.has(feed)) return;
-        var debounceTimer = null;
-        var obs = new MutationObserver(function(muts){
-            var hasNewCard = muts.some(function(m){
-                return Array.from(m.addedNodes).some(function(n){
-                    if (n.nodeType !== 1) return false;
-                    if (n.dataset && n.dataset.postId) return true;
-                    if (n.querySelector && n.querySelector('[data-post-id]')) return true;
-                    return false;
-                });
-            });
-            if (!hasNewCard) return;
-            clearTimeout(debounceTimer);
-            debounceTimer = setTimeout(function(){ scanContainer(feed, false); }, 200);
-        });
-        obs.observe(feed, { childList: true, subtree: true });
-        _attached.add(feed);
-    });
-    return feeds;
-}
+/* ─── Boot: gestaffelte Initial-Scans ─── */
+setTimeout(function(){ scan(true); }, 600);
+setTimeout(function(){ scan(true); }, 1800);
+setTimeout(function(){ scan(true); }, 3500);
 
-/* ─── Boot: attach + initial scan ─── */
-var _bootAttempts = 0;
-function bootAttach(){
-    var feeds = attachFeedObservers();
-    if (feeds && feeds.length) {
-        feeds.forEach(function(f){ scanContainer(f, true); });
-        console.log('[poll-render] attached to', feeds.length, 'feed container(s)');
-        return;
-    }
-    if (++_bootAttempts < 30) setTimeout(bootAttach, 250);
-}
-bootAttach();
-
-/* ─── Route-Wechsel: Cache leeren + neu attachen ─── */
+/* ─── Route-Wechsel: Cache leeren + neu scannen ─── */
 var _lastPath = location.pathname;
 setInterval(function(){
     if (location.pathname === _lastPath) return;
     _lastPath = location.pathname;
     _cache = {}; _checking = {}; _ioObserved = new WeakSet();
-    _bootAttempts = 0;
-    setTimeout(bootAttach, 500);
+    setTimeout(function(){ scan(true); }, 500);
+    setTimeout(function(){ scan(true); }, 1500);
 }, 800);
+
+/* ─── Periodischer Fallback-Scan: alle 3s, sehr leichtgewichtig ─── */
+setInterval(function(){ scan(false); }, 3000);
 
 /* ─── Admin-Live-Refresh: nur sichtbare Poll-Boxen, alle 20s ─── */
 setInterval(function(){
@@ -262,5 +249,5 @@ setInterval(function(){
     });
 }, 20000);
 
-console.log('[poll-render] v2.1 ready');
+console.log('[poll-render] v2.2 ready');
 })();
