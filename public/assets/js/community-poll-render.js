@@ -1,16 +1,33 @@
 /**
- * community-poll-render.js v1.4
- * v1.4: + Eager-Scan beim Boot ohne IntersectionObserver-Gate (zuverlaessig
- *         bei initialem Feed-Render). + Explizite Card-Selektoren (.cf-card,
- *         .feed-post, .wfc-card, .wa-bubble-wrap) statt generisches
- *         [data-post-id]. + Debug-Logs unter [poll-render] fuer leichteres
- *         Troubleshooting. Behebt: Polls erscheinen nicht im Feed obwohl
- *         metadata.poll im Backend gespeichert ist.
- * v1.3: Cache-Reset bei Route-Wechsel
- * v1.2: Re-Render bei Feed-Reload via _cache
- * v1.1: Admin sieht Ergebnisse IMMER live + Auto-Refresh
- * v1.0: Renderer fuer Polls in Posts
+ * community-poll-render.js — DEAKTIVIERT (Stand 17.05.2026)
+ *
+ * ⚠️  NICHT IN scripts.json EINTRAGEN ohne Rewrite!
+ *
+ * Grund: Die v1.4 (unten) nutzt einen globalen MutationObserver auf
+ * document.body mit subtree:true OHNE Debounce und OHNE Filter. Jede DOM-
+ * Mutation (Reaction, Live-Render, Tastendruck) triggert einen vollen
+ * QuerySelector-Scan → Main-Thread blockiert → /dashboard friert ein,
+ * Chrome stuerzt teilweise ab.
+ *
+ * Vorfaelle: 17.05.2026 12:57 (Dashboard-Freeze, dokumentiert in
+ * docs/DASHBOARD_FIX_17_05_2026.md) → File deaktiviert.
+ * 17.05.2026 13:10 → versehentlich in scripts.json v2441 reaktiviert
+ * → erneuter Dashboard-Freeze → v2442 wieder raus.
+ *
+ * Bevor das File wieder in scripts.json kommt, muss es neu gebaut werden:
+ *   1. KEIN globaler MutationObserver auf document.body
+ *   2. Stattdessen Hook in community-feed-cards.js#renderCard ODER
+ *      API-Response-Hook (wie community-cta-render.js)
+ *   3. Falls Observer noetig: nur auf #cf-feed-list, mit Debounce >= 150ms
+ *      und Filter auf added feed-post Nodes
+ *
+ * Daten in posts.metadata.poll bleiben unveraendert in der DB, Polls werden
+ * lediglich nicht angezeigt bis v2.0 fertig ist.
+ *
+ * — Bisheriger Code unten als Referenz auskommentiert —
  */
+
+/* v1.4 ARCHIVIERT — bitte nicht reaktivieren, siehe Warnung oben.
 (function(){
 'use strict';
 
@@ -165,9 +182,7 @@ function loadAndRender(card, postId){
     });
 }
 
-/* v1.4: Eager-Scan ohne IntersectionObserver-Gate beim ersten Lauf */
 function scan(eager){
-    // v1.4: explizite Card-Selektoren (statt generisches [data-post-id])
     var cards = document.querySelectorAll('.cf-card[data-post-id],.feed-post[data-post-id],.wfc-card[data-post-id],.wa-bubble-wrap[data-post-id]');
     if (cards.length) DBG('Scan: found', cards.length, 'cards, eager=', !!eager);
     cards.forEach(function(card){
@@ -179,8 +194,6 @@ function scan(eager){
             return;
         }
         if (_cache[pid] === false) return;
-        // v1.4: Eager → sofort API-Call (zuverlaessig fuer Initial-Render).
-        // Spaeter (MutationObserver) → IntersectionObserver fuer Performance.
         if (eager) {
             loadAndRender(card, pid);
         } else {
@@ -210,7 +223,6 @@ function observeVisibility(card, pid){
     _io.observe(card);
 }
 
-/* Admin-Auto-Refresh */
 function refreshAdminLive(){
     if (!isAdmin()) return;
     var boxes = document.querySelectorAll('.poll-box[data-post-id]');
@@ -229,14 +241,14 @@ function refreshAdminLive(){
 }
 setInterval(refreshAdminLive, 20000);
 
-/* v1.4: gestaffelter Eager-Scan fuer Initial-Render + MutationObserver fuer Folge-Cards */
+// ⚠️ PROBLEMSTELLE: globaler MutationObserver auf document.body
+// Genau das blockiert den Main-Thread und friert /dashboard ein.
 var _obs = new MutationObserver(function(){ scan(false); });
 _obs.observe(document.body, { childList: true, subtree: true });
 setTimeout(function(){ scan(true); }, 600);
 setTimeout(function(){ scan(true); }, 1800);
 setTimeout(function(){ scan(true); }, 3500);
 
-// Route-Wechsel → Cache leeren
 var _lastPath = location.pathname;
 setInterval(function(){
     if (location.pathname !== _lastPath) {
@@ -250,3 +262,4 @@ setInterval(function(){
 
 DBG('v1.4 ready');
 })();
+*/
