@@ -1,6 +1,8 @@
 <?php
 /**
- * Poll Post Controller v1.1
+ * Poll Post Controller v1.2
+ * v1.2: color-Feld für Umfragen (whitelist purple|blue|green|pink|orange|teal),
+ *       Default purple, abwärtskompatibel (alte Polls ohne color rendern lila).
  * v1.1: BUGFIX — Tenant-Isolation in get() und vote() (Cross-Tenant Lese-/Vote-Schutz)
  * v1.0: Speichert Umfrage-Daten in posts.metadata.poll, Votes in post_poll_votes
  */
@@ -14,11 +16,14 @@ class PollPostController
 {
     private Database $db;
 
+    /** v1.2: Whitelist erlaubter Farb-Keys. JS-Renderer kennt die Mapping-Tabelle. */
+    private const ALLOWED_COLORS = ['purple','blue','green','pink','orange','teal'];
+
     public function __construct() { $this->db = Database::getInstance(); }
 
     /**
      * GET /api/v1/community/polls/{id}
-     * Liefert Poll-Daten + Vote-Counts + my_vote
+     * Liefert Poll-Daten + Vote-Counts + my_vote + color
      */
     public function get(array $params = []): void
     {
@@ -29,7 +34,6 @@ class PollPostController
             "SELECT id, webapp_id, metadata FROM posts WHERE id = ?", [$postId]
         );
         if (!$post) { Response::error('Post nicht gefunden.', 404); return; }
-        // v1.1: Tenant-Isolation
         if ((int)$post->webapp_id !== (int)$webapp->id) {
             Response::error('Kein Zugang.', 403); return;
         }
@@ -58,6 +62,10 @@ class PollPostController
         $total = array_sum($counts);
         $expired = !empty($poll['expires_at']) && strtotime($poll['expires_at']) < time();
 
+        // v1.2: color zurückgeben (Default 'purple' falls nicht gesetzt)
+        $color = (isset($poll['color']) && in_array($poll['color'], self::ALLOWED_COLORS, true))
+            ? $poll['color'] : 'purple';
+
         Response::success([
             'question'   => $poll['question'] ?? '',
             'options'    => $poll['options'] ?? [],
@@ -66,6 +74,7 @@ class PollPostController
             'total'      => $total,
             'my_vote'    => $myVote ? (int)$myVote->option_idx : null,
             'expired'    => $expired,
+            'color'      => $color,
         ]);
     }
 
@@ -85,7 +94,6 @@ class PollPostController
             "SELECT id, webapp_id, metadata FROM posts WHERE id = ?", [$postId]
         );
         if (!$post) { Response::error('Post nicht gefunden.', 404); return; }
-        // v1.1: Tenant-Isolation — Member darf nur in eigener Webapp voten
         if ((int)$post->webapp_id !== (int)$webapp->id) {
             Response::error('Kein Zugang.', 403); return;
         }
@@ -94,7 +102,6 @@ class PollPostController
         $poll = $meta['poll'] ?? null;
         if (!$poll) { Response::error('Keine Umfrage.', 404); return; }
 
-        // Ablauf prüfen
         if (!empty($poll['expires_at']) && strtotime($poll['expires_at']) < time()) {
             Response::error('Umfrage abgelaufen.', 410); return;
         }
@@ -104,14 +111,12 @@ class PollPostController
             Response::error('Ungültige Option.', 422); return;
         }
 
-        // Upsert Vote (ein Vote pro User pro Post, Stimmwechsel erlaubt)
         $this->db->execute(
             "INSERT INTO post_poll_votes (post_id, user_id, option_idx) VALUES (?, ?, ?)
              ON DUPLICATE KEY UPDATE option_idx = VALUES(option_idx), created_at = CURRENT_TIMESTAMP",
             [$postId, $user->sub, $optIdx]
         );
 
-        // Aktuelle Counts zurückgeben
         $counts = array_fill(0, $optCount, 0);
         $rows = $this->db->query(
             "SELECT option_idx, COUNT(*) AS c FROM post_poll_votes WHERE post_id = ? GROUP BY option_idx",
@@ -132,7 +137,7 @@ class PollPostController
     /**
      * POST /api/v1/community/polls/{id}/set
      * Admin-only: Poll an bestehenden Post anhängen
-     * Body: { question, options[], expires_at }
+     * Body: { question, options[], expires_at, color }
      */
     public function set(array $params = []): void
     {
@@ -151,6 +156,9 @@ class PollPostController
         $question = trim($input['question'] ?? '');
         $options = $input['options'] ?? [];
         $expiresAt = trim($input['expires_at'] ?? '');
+        // v1.2: color (whitelisted, Default 'purple')
+        $colorRaw = trim((string)($input['color'] ?? 'purple'));
+        $color = in_array($colorRaw, self::ALLOWED_COLORS, true) ? $colorRaw : 'purple';
 
         if ($question === '') { Response::error('Frage fehlt.', 422); return; }
         if (!is_array($options) || count($options) < 2 || count($options) > 6) {
@@ -172,6 +180,7 @@ class PollPostController
             'question'   => mb_substr($question, 0, 200),
             'options'    => array_values($clean),
             'expires_at' => $expiresAt !== '' ? date('c', strtotime($expiresAt)) : null,
+            'color'      => $color,
         ];
 
         $this->db->execute(
