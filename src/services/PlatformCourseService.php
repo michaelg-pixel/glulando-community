@@ -1,24 +1,18 @@
 <?php
 /**
- * glulando.de - PlatformCourseService v1.0
+ * glulando.de - PlatformCourseService v1.1 (2026-05-17)
+ *
+ * v1.1: + Bugfix: MailService korrekt importiert (war fatal error)
+ *       + Bugfix: hasAccess matched zusaetzlich via Email -> Cross-Tenant-Zugriff
+ * v1.0: Initial
  *
  * Service-Klasse fuer Plattform-Kurse-Logik (globale Kurse).
- *
- * Funktionen:
- *  - isPlatformCourseProduct(productId): Erkennt DS24-Produkt-IDs
- *  - findByProductId(productId): Findet platform_course-Record
- *  - enrollFromIpn(...): Anlegt/Aktualisiert Enrollment + ggf. User
- *  - recordPayment(orderId, billingType): Subscription-Refresh
- *  - cancelSubscription(orderId): Markiert gekuendigt
- *  - markPastDue(orderId): Zahlung fehlgeschlagen
- *  - revoke(orderId): Refund - Zugang sofort entziehen
- *  - expireOverdue(): Cron - abgelaufene Subs revoken
- *  - hasAccess(userId, courseId): Pruefung fuer Member-UI
  */
 
 namespace Glulando\Services;
 
 use Glulando\Core\Database;
+use Glulando\Services\MailService;
 
 class PlatformCourseService
 {
@@ -80,6 +74,7 @@ class PlatformCourseService
         $userId = $user ? (int)$user->id : null;
         $tempPassword = null;
         $masterWebapp = null;
+        $isNewUser = false;
 
         // Wenn kein User: Anlage in Master-Webapp
         if (!$userId) {
@@ -106,6 +101,7 @@ class PlatformCourseService
                     $fullName, $firstName, $lastName, $orderId
                 ]
             );
+            $isNewUser = true;
         }
 
         $billingType = $course->billing_type ?: 'one_time';
@@ -151,9 +147,9 @@ class PlatformCourseService
             );
         }
 
-        // Welcome-Mail mit Zugang
+        // Welcome-Mail nur bei neuem User mit Passwort, oder Zugangs-Mail bei existing User
         try {
-            $this->sendWelcomeMail($email, $firstName, $lastName, $course, $tempPassword);
+            $this->sendWelcomeMail($email, $firstName, $lastName, $course, $tempPassword, $isNewUser);
         } catch (\Throwable $e) {
             error_log("[PlatformCourse] Welcome-Mail-Fehler: " . $e->getMessage());
         }
@@ -239,13 +235,26 @@ class PlatformCourseService
         return $count;
     }
 
+    /**
+     * v1.1: Cross-Tenant-faehig.
+     * Pruefung erfolgt zusaetzlich via Email - so dass User auch in anderen
+     * Tenants auf den globalen Kurs zugreifen kann (gleicher Email-Account).
+     */
     public function hasAccess(int $userId, int $courseId): bool
     {
         if ($userId <= 0 || $courseId <= 0) return false;
+
+        // User-Email holen fuer Cross-Tenant-Lookup
+        $u = $this->db->queryOne("SELECT email FROM users WHERE id = ? LIMIT 1", [$userId]);
+        if (!$u) return false;
+        $email = strtolower(trim((string)$u->email));
+
         $row = $this->db->queryOne(
             "SELECT id FROM platform_course_enrollments
-             WHERE user_id = ? AND platform_course_id = ? AND status = 'active' LIMIT 1",
-            [$userId, $courseId]
+             WHERE platform_course_id = ? AND status = 'active'
+               AND (user_id = ? OR email = ?)
+             LIMIT 1",
+            [$courseId, $userId, $email]
         );
         return !!$row;
     }
@@ -265,19 +274,28 @@ class PlatformCourseService
         return $pw;
     }
 
-    private function sendWelcomeMail(string $email, string $firstName, string $lastName, object $course, ?string $tempPassword): void
-    {
-        $name    = trim("{$firstName} {$lastName}") ?: 'Hallo';
-        $subject = "Dein Zugang zu: {$course->title}";
+    private function sendWelcomeMail(
+        string $email, string $firstName, string $lastName,
+        object $course, ?string $tempPassword, bool $isNewUser = false
+    ): void {
+        $name     = trim("{$firstName} {$lastName}") ?: 'Hallo';
         $loginUrl = "https://glulando.de/login";
 
-        $body  = "Hallo {$name},\n\n";
-        $body .= "willkommen! Dein Zugang zum Kurs \"{$course->title}\" wurde freigeschaltet.\n\n";
-        $body .= "Login: {$loginUrl}\nE-Mail: {$email}\n";
-        if ($tempPassword) {
-            $body .= "Passwort: {$tempPassword}\n\nBitte aendere dein Passwort nach dem ersten Login.\n";
+        if ($isNewUser && $tempPassword) {
+            $subject = "Dein Zugang zu: {$course->title}";
+            $body  = "Hallo {$name},\n\n";
+            $body .= "willkommen! Dein Zugang zum Kurs \"{$course->title}\" wurde freigeschaltet.\n\n";
+            $body .= "Login: {$loginUrl}\nE-Mail: {$email}\nPasswort: {$tempPassword}\n\n";
+            $body .= "Bitte aendere dein Passwort nach dem ersten Login.\n\n";
+            $body .= "Dein Glulando-Team";
+        } else {
+            $subject = "Neuer Kurs freigeschaltet: {$course->title}";
+            $body  = "Hallo {$name},\n\n";
+            $body .= "wir haben dir den Kurs \"{$course->title}\" freigeschaltet. ";
+            $body .= "Du kannst ihn ab sofort in deinem Glulando-Account ansehen.\n\n";
+            $body .= "Login: {$loginUrl}\n\n";
+            $body .= "Dein Glulando-Team";
         }
-        $body .= "\nDein Glulando-Team";
 
         $bodyHtml = nl2br(htmlspecialchars($body, ENT_QUOTES, 'UTF-8'));
 
