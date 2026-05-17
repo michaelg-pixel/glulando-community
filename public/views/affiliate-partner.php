@@ -1,4 +1,5 @@
 <?php
+// v3.12: Badge auf "ACHTUNG: Großer Software Launch 31.05.-21.06.2026" geändert + FAQ "Was kostet mich die Partnerschaft?" entfernt.
 // v3.11: Neuer DS24-Content-Link (Produkt 693089, Content-ID 27046). Launch-Story + Zeitplan-Sections eingefügt (Henry+Michael Intro, Webinar-Termine).
 // v3.10: Headline-Hook ergänzt - "Die erste KI-Software, die 24/7 für dich verkauft" macht Affiliates selbst neugierig auf das Produkt.
 // v3.9: H1 entscharft - "Lifetime First-ID" raus (DS24-Setting nicht im IPN sichtbar, rechtlich angreifbar). Jetzt "30% auf den kompletten Funnel" - stimmt immer.
@@ -39,8 +40,8 @@ a{color:#e8c97a;text-underline-offset:3px}
 .wrap{max-width:640px;margin:0 auto;padding:0 20px}
 .hero{padding:36px 0 0;text-align:center}
 .hero .badge,.hero .sub{margin-left:auto;margin-right:auto}
-.badge{display:inline-flex;align-items:center;gap:6px;background:#1a1a1a;border:1px solid #2e2e2e;border-radius:20px;padding:5px 12px 5px 8px;font-size:12px;color:#e8c97a;font-weight:600;letter-spacing:.3px;margin-bottom:22px}
-.badge .dot{width:7px;height:7px;background:#e8c97a;border-radius:50%;animation:pulse 1.8s ease infinite}
+.badge{display:inline-flex;align-items:center;gap:6px;background:#1a1a1a;border:1px solid #2e2e2e;border-radius:20px;padding:5px 12px 5px 8px;font-size:12px;color:#e8c97a;font-weight:600;letter-spacing:.3px;margin-bottom:22px;max-width:100%;text-align:center;line-height:1.3}
+.badge .dot{width:7px;height:7px;background:#e8c97a;border-radius:50%;animation:pulse 1.8s ease infinite;flex-shrink:0}
 @keyframes pulse{0%,100%{opacity:1}50%{opacity:.4}}
 h1{font-size:clamp(28px,6vw,44px);font-weight:900;line-height:1.1;letter-spacing:-.5px;color:#f0ede8;margin-bottom:14px}
 h1 span{color:#e8c97a}
@@ -141,7 +142,7 @@ footer a:hover{color:#e8c97a}
 .c-acc{background:#e8c97a;color:#0f0f0f}
 .c-rej{background:#2e2e2e;color:#f0ede8}
 @media(min-width:600px){.cookie-btns button{flex:initial}}
-@media(max-width:400px){.stats{grid-template-columns:1fr 1fr}.stats .stat:last-child{grid-column:span 2}h1{font-size:26px}.upsell-r strong{font-size:15px}.upsell-r{min-width:78px}.cd-c strong{font-size:19px}}
+@media(max-width:400px){.stats{grid-template-columns:1fr 1fr}.stats .stat:last-child{grid-column:span 2}h1{font-size:26px}.upsell-r strong{font-size:15px}.upsell-r{min-width:78px}.cd-c strong{font-size:19px}.badge{font-size:11px;padding:5px 10px 5px 8px}}
 body.gate-on{overflow:hidden;height:100vh}
 body.gate-on .hdr,body.gate-on .wrap,body.gate-on footer{filter:blur(8px);pointer-events:none;opacity:.35;user-select:none}
 .gate{position:fixed;inset:0;background:rgba(15,15,15,.92);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);z-index:1000;display:flex;align-items:center;justify-content:center;padding:20px;overflow-y:auto}
@@ -178,7 +179,7 @@ function unlockGate(){try{localStorage.setItem('magnodesign_unlocked','1');}catc
 <div class="wrap">
 
 <div class="hero">
-  <div class="badge"><span class="dot"></span> Launch &middot; 11. Juni 2026 &middot; 20:00 Uhr</div>
+  <div class="badge"><span class="dot"></span> ACHTUNG: Gro&szlig;er Software Launch vom 31.05.2026 &mdash; 21.06.2026</div>
   <h1><span class="h1-lead">Die erste KI-Software, die 24/7 f&uuml;r dich verkauft</span>Verdiene bis zu <span>477&euro;</span> pro K&auml;ufer &mdash; 30% auf den kompletten Funnel.</h1>
   <p class="sub">30% Provision auf Hauptprodukt + 3 Upsells. Trag deine Digistore24-ID ein und du bekommst sofort deinen pers&ouml;nlichen Webinar-Link plus eine fertige 6-teilige Mail-Sequenz f&uuml;r die <b style="color:#e8c97a">KI-Verkaufsmaschine</b>, die rund um die Uhr f&uuml;r deine Empf&auml;nger arbeitet.</p>
 
@@ -296,7 +297,6 @@ function unlockGate(){try{localStorage.setItem('magnodesign_unlocked','1');}catc
   <div class="faqs">
     <details class="faq"><summary>Wie funktioniert das DS24 Content-Link-Tracking?</summary><div class="faq-body" style="font-size:13px;color:#b4b4b4;line-height:1.6">Du erstellst in DS24 unter <b style="color:#e8c97a">Affiliate &rarr; Content-Links</b> einen Link f&uuml;r die Webinar-URL. DS24 generiert eine Content-Link-ID. Damit wird deine Affiliate-ID automatisch mitgef&uuml;hrt.</div></details>
     <details class="faq"><summary>Wieso nur den Webinar-Link &mdash; nicht direkt zum Checkout?</summary><div class="faq-body" style="font-size:13px;color:#b4b4b4;line-height:1.6">Direkter Checkout-Link konvertiert deutlich schlechter. Das Webinar &uuml;bernimmt den Pre-Sell und f&uuml;hrt die Interessenten zum richtigen Zeitpunkt zum Kauf. Deine Affiliate-ID bleibt durch DS24-Tracking erhalten &mdash; auch beim sp&auml;teren Kauf der Upsells.</div></details>
-    <details class="faq"><summary>Was kostet mich die Partnerschaft?</summary><div class="faq-body" style="font-size:13px;color:#b4b4b4;line-height:1.6"><b style="color:#e8c97a">Nichts.</b> Keine Geb&uuml;hr, kein Abo, kein Mindestumsatz.</div></details>
     <details class="faq"><summary>Wann werde ich ausgezahlt?</summary><div class="faq-body" style="font-size:13px;color:#b4b4b4;line-height:1.6">Direkt &uuml;ber <b style="color:#e8c97a">Digistore24</b> &mdash; automatisch nach Auszahlungsplan.</div></details>
   </div>
 </div>
