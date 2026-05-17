@@ -1,6 +1,9 @@
 <?php
 /**
- * glulando.de — Member Course Routes v2.2
+ * glulando.de — Member Course Routes v2.3
+ * v2.3 17.05.2026: + Subscription-Status-Endpoints
+ *      GET /courses/my/subscriptions       (Liste aller Enrollments)
+ *      GET /courses/my/subscriptions/{id}  (Details ein Kurs)
  * v2.2: + POST /courses/{slug}/enroll (Self-Service Auto-Enroll fuer Gratis-Kurse)
  * v2.1: + POST /courses/{slug}/certificate (Zertifikat ausstellen)
  * v2.0: Echte Course-Endpoints (ersetzt Lite-Stub)
@@ -8,6 +11,7 @@
 
 use Glulando\Controllers\MemberCourseController;
 use Glulando\Controllers\MemberCourseEnrollController;
+use Glulando\Controllers\MemberSubscriptionController;
 use Glulando\Controllers\CourseCertificateController;
 use Glulando\Middleware\AuthMiddleware;
 
@@ -16,6 +20,8 @@ return function ($router) {
         // Statische Routen ZUERST (vor /{slug}-Wildcard)
         $r->get('/courses',                  [MemberCourseController::class, 'listCourses']);
         $r->get('/courses/my/progress',      [MemberCourseController::class, 'myProgress']);
+        $r->get('/courses/my/subscriptions', [MemberSubscriptionController::class, 'list']);
+        $r->get('/courses/my/subscriptions/{course_id}', [MemberSubscriptionController::class, 'detail']);
         $r->post('/courses/lessons/{id}/complete',   [MemberCourseController::class, 'markComplete']);
         $r->post('/courses/lessons/{id}/uncomplete', [MemberCourseController::class, 'markIncomplete']);
 
