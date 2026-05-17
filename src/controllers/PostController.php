@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando.de — Post Controller v4.11
+ * glulando.de — Post Controller v4.12
+ * v4.12 (2026-05-17): resolveSalespageUrls() — Course-Fallback nutzt jetzt c.slug
+ *      statt (int)id. Vorher wurde "/courses/47" generiert → SPA-Route /courses/:slug
+ *      erwartet aber String-Slug, API.get('/courses/47') liefert 404.
+ *      Neue Logik: 1) landing_page.slug (/p/{lp_slug}) wenn vorhanden,
+ *      2) course.slug (/courses/{slug}), 3) Fallback /courses/{id}.
  * v4.11 (2026-05-11): Event-Spaces nur fuer Admins postbar. Members bekommen 403
  *      beim POST in einen space_type='event'. Zusaetzlich: buildEventMetadata()
  *      wird nur fuer Admins ausgewertet (verhindert event-Daten von Members
@@ -210,6 +215,12 @@ class PostController
         Response::success(['posts' => $items, 'is_admin' => $isAdmin, 'is_founder' => $isFounder, 'search' => $search, 'pagination' => ['page' => $page, 'limit' => $limit, 'total' => (int) $total->cnt, 'total_pages' => ceil((int) $total->cnt / $limit)]]);
     }
 
+    /**
+     * v4.12: Course-Fallback nutzt jetzt course.slug statt numerischer ID.
+     * Prioritaet: 1) landing_page.slug (alte Salespages /p/{slug}),
+     *             2) course.slug (/courses/{slug}, matched SPA-Route),
+     *             3) Fallback /courses/{id} (nur falls Kurs geloescht).
+     */
     private function resolveSalespageUrls(array $posts, int $webappId): array
     {
         $urls = []; $courseIds = []; $webinarIds = [];
@@ -222,7 +233,17 @@ class PostController
             if ($lt === 'course')  $courseIds[]  = (int)$li;
             if ($lt === 'webinar') $webinarIds[] = (int)$li;
         }
-        if (!empty($courseIds)) { $ph = implode(',', array_fill(0, count($courseIds), '?')); $rows = $this->db->query("SELECT c.id, lp.slug FROM courses c LEFT JOIN landing_pages lp ON lp.id = c.salespage_id WHERE c.id IN ({$ph}) AND c.webapp_id = ?", array_merge($courseIds, [$webappId])); foreach ($rows as $r) { if ($r->slug) $urls['course:' . $r->id] = '/p/' . $r->slug; } }
+        if (!empty($courseIds)) {
+            $ph = implode(',', array_fill(0, count($courseIds), '?'));
+            $rows = $this->db->query("SELECT c.id, c.slug AS course_slug, lp.slug AS lp_slug FROM courses c LEFT JOIN landing_pages lp ON lp.id = c.salespage_id WHERE c.id IN ({$ph}) AND c.webapp_id = ?", array_merge($courseIds, [$webappId]));
+            foreach ($rows as $r) {
+                if (!empty($r->lp_slug)) {
+                    $urls['course:' . $r->id] = '/p/' . $r->lp_slug;
+                } elseif (!empty($r->course_slug)) {
+                    $urls['course:' . $r->id] = '/courses/' . $r->course_slug;
+                }
+            }
+        }
         if (!empty($webinarIds)) { $ph = implode(',', array_fill(0, count($webinarIds), '?')); $rows = $this->db->query("SELECT id, slug FROM webinars WHERE id IN ({$ph}) AND webapp_id = ?", array_merge($webinarIds, [$webappId])); foreach ($rows as $r) { if ($r->slug) $urls['webinar:' . $r->id] = '/webinar/' . $r->slug; } }
         return $urls;
     }
