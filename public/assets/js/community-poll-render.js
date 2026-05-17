@@ -1,12 +1,11 @@
 /**
- * community-poll-render.js v2.2 (17.05.2026)
+ * community-poll-render.js v2.3 (17.05.2026)
  *
- * v2.2: Architektur-Wechsel — KEIN MutationObserver mehr. Stattdessen:
- *       1. Hook in API.get fuer /feed und /posts/{id} → triggert Scan nach Response
- *       2. Globaler scan(document) ohne Container-Suche (robust gegen Feed-Varianten)
- *       3. Initial-Scan + setInterval(3s) als Boot-Fallback (sehr leichtgewichtig)
- *       Behebt: Container-Selektor griff auf /dashboard nicht.
- * v2.1: + #wa-msgs Selektor (nicht ausreichend, /dashboard hat anderen Container)
+ * v2.3: Fix Duplikate-Rendering — wenn DOM mehrere [data-post-id] Wrapper mit
+ *       gleicher pid hat (Card + nested Reactions-Bar etc.), wurde Poll mehrfach
+ *       gerendert. Jetzt: globaler Dup-Check + Self-Healing-Cleanup-Pass.
+ * v2.2: API.get-Hook + globaler scan(document) statt Container-MutationObserver
+ * v2.1: + #wa-msgs Selektor
  * v2.0: Ablöst v1.4 — body-MutationObserver entfernt
  *
  * Backend (unveraendert):
@@ -16,7 +15,7 @@
 (function(){
 'use strict';
 
-var _cache = {};         // postId → poll-data | false (= no poll)
+var _cache = {};
 var _checking = {};
 var _ioObserved = new WeakSet();
 var _io = null;
@@ -51,7 +50,7 @@ if (!document.getElementById('app-pollr-css')) {
     document.head.appendChild(s);
 }
 
-console.log('[poll-render] v2.2 loaded');
+console.log('[poll-render] v2.3 loaded');
 
 function isDarkContext(node){ return !!(node && node.closest && node.closest('.wa-bubble-wrap')); }
 function pct(part, total){ if (!total) return 0; return Math.round((part / total) * 100); }
@@ -131,7 +130,6 @@ function renderInto(card, postId, data){
         });
     }
 
-    // Anker je nach Feed-Variante
     var anchor = card.querySelector('.wa-meta')
               || card.querySelector('.wa-reactions')
               || card.querySelector('.cf-card-stats')
@@ -176,15 +174,29 @@ function observeVisibility(card, pid){
     _io.observe(card);
 }
 
-/* ─── Globaler Scan: findet ALLE Cards mit data-post-id, egal welcher Container ─── */
+/* ─── Self-Healing: existierende Duplikate aufraeumen ─── */
+function dedupeBoxes(){
+    var seen = {};
+    document.querySelectorAll('.poll-box[data-post-id]').forEach(function(box){
+        var pid = box.dataset.postId;
+        if (seen[pid]) { box.remove(); return; }
+        seen[pid] = box;
+    });
+}
+
+/* ─── Globaler Scan: outermost Card pro pid + globaler Dup-Check ─── */
 function scan(eager){
+    dedupeBoxes();
     var cards = document.querySelectorAll('[data-post-id]');
     if (!cards.length) return 0;
+    var seenPids = {};
     var processed = 0;
     cards.forEach(function(card){
         var pid = parseInt(card.dataset.postId, 10);
         if (!pid) return;
-        if (card.querySelector('.poll-box[data-post-id="'+pid+'"]')) return;
+        if (seenPids[pid]) return;
+        seenPids[pid] = true;
+        if (document.querySelector('.poll-box[data-post-id="'+pid+'"]')) return;
         if (_cache[pid] === false) return;
         if (_cache[pid]) { renderInto(card, pid, _cache[pid]); processed++; return; }
         if (eager) loadAndRender(card, pid);
@@ -194,7 +206,7 @@ function scan(eager){
     return processed;
 }
 
-/* ─── Hook in API.get: nach jedem /feed oder /posts/{id} Response → scan ─── */
+/* ─── Hook in API.get ─── */
 (function hookAPI(){
     if (typeof API === 'undefined' || !API.get) { setTimeout(hookAPI, 200); return; }
     if (API._pollScanHooked) return;
@@ -228,13 +240,14 @@ setInterval(function(){
     setTimeout(function(){ scan(true); }, 1500);
 }, 800);
 
-/* ─── Periodischer Fallback-Scan: alle 3s, sehr leichtgewichtig ─── */
+/* ─── Periodischer Fallback-Scan: alle 3s ─── */
 setInterval(function(){ scan(false); }, 3000);
 
-/* ─── Admin-Live-Refresh: nur sichtbare Poll-Boxen, alle 20s ─── */
+/* ─── Admin-Live-Refresh: nur sichtbare, dedupliziert, alle 20s ─── */
 setInterval(function(){
     if (!isAdmin()) return;
     if (typeof API === 'undefined' || !API.get) return;
+    dedupeBoxes();
     var boxes = document.querySelectorAll('.poll-box[data-post-id]');
     boxes.forEach(function(box){
         var pid = parseInt(box.dataset.postId, 10); if (!pid) return;
@@ -249,5 +262,5 @@ setInterval(function(){
     });
 }, 20000);
 
-console.log('[poll-render] v2.2 ready');
+console.log('[poll-render] v2.3 ready');
 })();
