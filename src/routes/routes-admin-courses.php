@@ -1,6 +1,9 @@
 <?php
 /**
- * glulando.de — Admin Course Routes v1.6
+ * glulando.de — Admin Course Routes v1.7
+ * v1.7 17.05.2026: + Billing-Endpoints (Recurring-Abo fuer Kurse/Bundles).
+ *      GET/POST /{id}/billing + /bundles/{id}/billing via
+ *      AdminCourseBillingController.
  * v1.6: + /cover-generate + /cover-options (3D-Box + KI-Cover für Modal)
  * v1.5: + /ai-generate (KI-Verkaufstext + Bullets im Modal)
  * v1.4: + /{id}/promote-by-expert (KI-Experte empfiehlt Kurs/Bundle)
@@ -10,6 +13,7 @@
  */
 
 use Glulando\Controllers\AdminCourseController;
+use Glulando\Controllers\AdminCourseBillingController;
 use Glulando\Controllers\AdminCoursePromoController;
 use Glulando\Controllers\CourseAiAssistController;
 use Glulando\Controllers\CourseCertificateController;
@@ -40,6 +44,10 @@ return function ($router) {
         $r->patch('/lessons/{id}',        [AdminCourseController::class, 'updateLesson']);
         $r->delete('/lessons/{id}',       [AdminCourseController::class, 'deleteLesson']);
 
+        // Bundle-Billing zuerst (spezifischer Pfad vor /{id}/billing wildcard)
+        $r->get('/bundles/{id}/billing',  [AdminCourseBillingController::class, 'getBundleBilling']);
+        $r->post('/bundles/{id}/billing', [AdminCourseBillingController::class, 'setBundleBilling']);
+
         $r->post('/bundles',         [AdminCourseController::class, 'createBundle']);
         $r->patch('/bundles/{id}',   [AdminCourseController::class, 'updateBundle']);
         $r->delete('/bundles/{id}',  [AdminCourseController::class, 'deleteBundle']);
@@ -51,6 +59,10 @@ return function ($router) {
         // Promote by KI-Experte (v1.4)
         $r->post('/{id}/promote-by-expert',         [AdminCoursePromoController::class, 'promoteCourseByExpert']);
         $r->post('/bundles/{id}/promote-by-expert', [AdminCoursePromoController::class, 'promoteBundleByExpert']);
+
+        // Course-Billing (v1.7) - nach allen statischen Routen
+        $r->get('/{id}/billing',  [AdminCourseBillingController::class, 'getCourseBilling']);
+        $r->post('/{id}/billing', [AdminCourseBillingController::class, 'setCourseBilling']);
 
         // Certificate-Config
         $r->get('/{id}/certificate', [CourseCertificateController::class, 'getConfig']);
