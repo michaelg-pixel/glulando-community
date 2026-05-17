@@ -1,5 +1,8 @@
 /**
- * community-event-admin-only-patch.js v1.0 (2026-05-11)
+ * community-event-admin-only-patch.js v1.1 (2026-05-17)
+ * v1.1 FIX: isAdmin() - State ist const im app.js script-scope, NICHT window.State.
+ *          window.State war immer undefined => isAdmin() returned IMMER false
+ *          => auch echte Admins haben den Composer nicht gesehen.
  * Event-Spaces sind read-only fuer Members.
  * Nur Admin/SuperAdmin koennen Termine anlegen.
  * Patcht GLEventUI.onSpaceOpen + GLEventUI.onComposerToggle.
@@ -9,7 +12,7 @@
 
 function isAdmin(){
   try {
-    var r = (window.State && State.user && State.user.role) || '';
+    var r = (typeof State !== 'undefined' && State && State.user && State.user.role) || '';
     return r === 'admin' || r === 'superadmin';
   } catch(e){ return false; }
 }
