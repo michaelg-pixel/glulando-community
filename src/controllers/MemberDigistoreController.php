@@ -268,7 +268,7 @@ class MemberDigistoreController
                 "INSERT INTO users (tenant_id, email, password, name, first_name, last_name, role, access_level, status, signup_source_type, signup_source_id, email_verified_at, created_at) VALUES (?, ?, ?, ?, ?, ?, 'member', 'member', 'active', 'digistore24', ?, NOW(), NOW())",
                 [$tenantId, $email, password_hash($tempPassword, PASSWORD_ARGON2ID), $fullName, $firstName, $lastName, $orderId]
             );
-            $user = (object)['id' => $userId, 'email' => $email, 'name' => $fullName};
+            $user = (object)['id' => $userId, 'email' => $email, 'name' => $fullName];
 
             try { DigistoreTrackingService::confirmDelivery($orderId, $webappId); } catch (\Throwable $e) { error_log("[MemberDS24] Delivery-Confirm Fehler: " . $e->getMessage()); }
         } else {
