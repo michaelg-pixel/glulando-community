@@ -1,9 +1,12 @@
 /**
- * admin-poll-post-btn.js v1.1
- * v1.1: BUGFIX — _pending wird bei Route-Wechsel + Modal-Close zurückgesetzt,
- *       damit Polls nicht versehentlich an Posts in anderer Community hängen.
+ * admin-poll-post-btn.js v1.3
+ * v1.3: BUGFIX — Post-ID direkt aus POST-Response (res.post.id) statt
+ *       Umweg ueber GET /feed?limit=1, der bei gepinnten oder gleichzeitig
+ *       erzeugten AI-Posts den falschen Post traf → Poll nicht gespeichert.
+ *       Fallback auf /feed bleibt erhalten falls Response-Struktur abweicht.
+ * v1.2: Hook-Resilienz fuer await API.post — Promise-Auswertung sauberer
+ * v1.1: BUGFIX — _pending bei Route-Wechsel + Modal-Close zuruecksetzen
  * v1.0: Admin-only Umfrage-Button im Composer + Modal
- * Pattern wie admin-composer-extras.js: Button-Inject, Modal, API.post-Hook
  */
 (function(){
 'use strict';
@@ -161,6 +164,22 @@ function markBtnActive(active){
     });
 }
 
+/* ─── Poll an Post anhaengen (extrahiert aus Hook fuer Wiederverwendung) ─── */
+function attachPoll(postId, poll){
+    return API.post('/community/polls/'+postId+'/set', poll).then(function(r){
+        if (r === null) {
+            if (typeof Toast !== 'undefined') Toast.error('Umfrage konnte nicht gesetzt werden');
+            markBtnActive(false);
+            return;
+        }
+        if (typeof Toast !== 'undefined') Toast.info('📊 Umfrage angehängt');
+        markBtnActive(false);
+    }).catch(function(){
+        if (typeof Toast !== 'undefined') Toast.error('Umfrage-Fehler');
+        markBtnActive(false);
+    });
+}
+
 /* ─── API-Hook: nach erfolgreichem POST /posts → poll setzen ─── */
 (function hookAPI(){
     if (typeof API === 'undefined' || !API.post) { setTimeout(hookAPI, 200); return; }
@@ -174,17 +193,19 @@ function markBtnActive(active){
             _pending = null;
             Promise.resolve(promise).then(function(res){
                 if (!res) { markBtnActive(false); return; }
+                // v1.3: Post-ID direkt aus Response — robuster Weg
+                var directId = null;
+                if (res && res.post && res.post.id) directId = res.post.id;
+                else if (res && res.id) directId = res.id;
+                if (directId) { attachPoll(directId, poll); return; }
+                // Fallback v1.2 (alte Logik) — sollte nie greifen, aber sicher ist sicher
                 setTimeout(function(){
                     API.get('/feed?limit=1').then(function(r){
                         var ps = (r && r.posts) || [];
                         if (!ps.length) { markBtnActive(false); return; }
-                        API.post('/community/polls/'+ps[0].id+'/set', poll).then(function(){
-                            if (typeof Toast !== 'undefined') Toast.info('📊 Umfrage angehängt');
-                            markBtnActive(false);
-                        }).catch(function(){
-                            if (typeof Toast !== 'undefined') Toast.error('Umfrage-Fehler');
-                            markBtnActive(false);
-                        });
+                        // is_pinned filtern, da Feed nach pinned sortiert
+                        var target = ps.find(function(p){ return !p.is_pinned; }) || ps[0];
+                        attachPoll(target.id, poll);
                     });
                 }, 800);
             }).catch(function(){ markBtnActive(false); });
@@ -214,7 +235,6 @@ function tryInject(){
     document.querySelectorAll('button[data-app-poll]').forEach(function(b){ b.remove(); });
     var btn = makeBtn();
     anchor.parentNode.insertBefore(btn, anchor.nextSibling);
-    // Wenn _pending aktiv ist (z.B. nach Wiedereinblendung Composer), Button-State syncen
     if (_pending) markBtnActive(true);
 }
 
@@ -223,7 +243,7 @@ _obs.observe(document.body, { childList: true, subtree: true });
 setTimeout(tryInject, 600);
 setTimeout(tryInject, 1800);
 
-/* v1.1: Route-Wechsel → _pending leeren (sonst falsche Community-Zuordnung) */
+/* Route-Wechsel → _pending leeren */
 var _lastPath = location.pathname;
 setInterval(function(){
     if (location.pathname !== _lastPath) {
@@ -232,5 +252,5 @@ setInterval(function(){
     }
 }, 600);
 
-console.log('[app-poll] v1.1 ready');
+console.log('[app-poll] v1.3 ready');
 })();
