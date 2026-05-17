@@ -1,4 +1,5 @@
 <?php
+// v3.13: Vimeo-Video im Hero auf 1192964568 aktualisiert.
 // v3.12: Badge auf "ACHTUNG: Großer Software Launch 31.05.-21.06.2026" geändert + FAQ "Was kostet mich die Partnerschaft?" entfernt.
 // v3.11: Neuer DS24-Content-Link (Produkt 693089, Content-ID 27046). Launch-Story + Zeitplan-Sections eingefügt (Henry+Michael Intro, Webinar-Termine).
 // v3.10: Headline-Hook ergänzt - "Die erste KI-Software, die 24/7 für dich verkauft" macht Affiliates selbst neugierig auf das Produkt.
@@ -195,7 +196,7 @@ function unlockGate(){try{localStorage.setItem('magnodesign_unlocked','1');}catc
   </div>
 
   <div class="hero-video">
-    <iframe src="https://player.vimeo.com/video/1191083759?title=0&amp;byline=0&amp;portrait=0&amp;dnt=1" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen loading="lazy" title="Glulando Partner Video"></iframe>
+    <iframe src="https://player.vimeo.com/video/1192964568?title=0&amp;byline=0&amp;portrait=0&amp;dnt=1" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen loading="lazy" title="Glulando Partner Video"></iframe>
   </div>
 
   <div class="stats">
