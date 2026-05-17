@@ -1,13 +1,13 @@
 <?php
 /**
- * glulando.de — Member Digistore24 Webhook Controller v3.6
- * v3.6 16.05.2026: Fix sendCommunityWelcomeMail + sendCommunityRefundMail:
- *       MailService::send() Signatur ist (toEmail, toName, subject, htmlBody, textBody).
- *       Bisher wurden nur 3 Params uebergeben → $subject landete als $toName,
- *       $body als $subject, htmlBody war leer → Member bekam leere Mail.
- *       Fix: 5 Params korrekt, body via nl2br/htmlspecialchars als HTML.
- *       (sendAccessEmail + handleCreditPurchase haben gleichen Bug — bleiben
- *       erstmal unveraendert, gehoeren zum Course-Flow, separater Fix.)
+ * glulando.de — Member Digistore24 Webhook Controller v3.7
+ * v3.7 17.05.2026: + Recurring-Subscription-Tracking via CourseSubscriptionService:
+ *       - subscription_payment ruft recordPayment() -> setzt next_billing_at
+ *       - rebilling_cancelled / subscription_cancelled -> cancelSubscription()
+ *       - payment_missed -> markPastDue()
+ *       Zugang laeuft bis next_billing_at, dann Cron expireOverdue() revoked.
+ *       Backwards-kompatibel: bestehende one_time-Kaeufe unveraendert.
+ * v3.6 16.05.2026: Fix sendCommunityWelcomeMail + sendCommunityRefundMail.
  * v3.5 05.05.2026: handleRefund sendet Refund-Mail via sendCommunityRefundMail().
  * v3.4: + Community-Access-Match (Lite Pay-First-Flow)
  * v3.3: handleRefund triggert RefundDisputeService::disputeAdminProductRefund
@@ -31,6 +31,7 @@ use Glulando\Services\DigistoreTrackingService;
 use Glulando\Services\LearningPathPaymentHandler;
 use Glulando\Services\EncryptionService;
 use Glulando\Services\RefundDisputeService;
+use Glulando\Services\CourseSubscriptionService;
 use Glulando\Helpers\DigistoreCheckoutHelper;
 
 class MemberDigistoreController
@@ -76,9 +77,22 @@ class MemberDigistoreController
 
         match ($event) {
             'payment', 'subscription_payment' => $this->handlePayment($data, $webappId),
+            'rebilling_cancelled', 'subscription_cancelled' => $this->handleSubscriptionCancel($data, $webappId),
+            'payment_missed' => $this->handlePaymentMissed($data, $webappId),
             'refund' => $this->handleRefund($data, $webappId),
             default => error_log("[MemberDS24] Unbehandelter Event: {$event}"),
         };
+
+        // v3.7: Recurring-Subscription-Tracking nach erfolgreichem Payment
+        if (in_array($event, ['payment', 'subscription_payment'], true) && !empty($orderId) && !empty($productId)) {
+            try {
+                $subSvc = new CourseSubscriptionService();
+                $billingType = $subSvc->resolveBillingType($webappId, 0, (string)$productId);
+                $subSvc->recordPayment($webappId, (string)$orderId, $billingType);
+            } catch (\Throwable $e) {
+                error_log("[MemberDS24] Subscription-Tracking Fehler: " . $e->getMessage());
+            }
+        }
 
         if (in_array($event, ['payment', 'subscription_payment'], true)) {
             $urlAffiliate  = trim((string)($data['affiliate'] ?? ''));
@@ -166,6 +180,36 @@ class MemberDigistoreController
         $this->enrollMember($email, $firstName, $lastName, $orderId, $course, $webappId, $mapping);
     }
 
+    /**
+     * v3.7: Subscription wurde gekuendigt (rebilling_cancelled / subscription_cancelled).
+     * Zugang bleibt bis next_billing_at aktiv, dann revoked Cron.
+     */
+    private function handleSubscriptionCancel(array $data, int $webappId): void
+    {
+        $orderId = (string)($data['order_id'] ?? '');
+        if (empty($orderId)) return;
+        try {
+            (new CourseSubscriptionService())->cancelSubscription($webappId, $orderId);
+        } catch (\Throwable $e) {
+            error_log("[MemberDS24] handleSubscriptionCancel Fehler: " . $e->getMessage());
+        }
+    }
+
+    /**
+     * v3.7: Wiederkehrende Zahlung fehlgeschlagen (payment_missed).
+     * Markiert Subscription als past_due (Grace-Period 3 Tage).
+     */
+    private function handlePaymentMissed(array $data, int $webappId): void
+    {
+        $orderId = (string)($data['order_id'] ?? '');
+        if (empty($orderId)) return;
+        try {
+            (new CourseSubscriptionService())->markPastDue($webappId, $orderId);
+        } catch (\Throwable $e) {
+            error_log("[MemberDS24] handlePaymentMissed Fehler: " . $e->getMessage());
+        }
+    }
+
     private function enrollMember(string $email, string $firstName, string $lastName, string $orderId, ?object $course, int $webappId, ?object $mapping = null): void
     {
         $webapp = $this->db->queryOne("SELECT tenant_id, subdomain, name FROM webapps WHERE id = ?", [$webappId]);
@@ -224,7 +268,7 @@ class MemberDigistoreController
                 "INSERT INTO users (tenant_id, email, password, name, first_name, last_name, role, access_level, status, signup_source_type, signup_source_id, email_verified_at, created_at) VALUES (?, ?, ?, ?, ?, ?, 'member', 'member', 'active', 'digistore24', ?, NOW(), NOW())",
                 [$tenantId, $email, password_hash($tempPassword, PASSWORD_ARGON2ID), $fullName, $firstName, $lastName, $orderId]
             );
-            $user = (object)['id' => $userId, 'email' => $email, 'name' => $fullName];
+            $user = (object)['id' => $userId, 'email' => $email, 'name' => $fullName};
 
             try { DigistoreTrackingService::confirmDelivery($orderId, $webappId); } catch (\Throwable $e) { error_log("[MemberDS24] Delivery-Confirm Fehler: " . $e->getMessage()); }
         } else {
