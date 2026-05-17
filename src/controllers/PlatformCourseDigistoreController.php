@@ -1,22 +1,15 @@
 <?php
 /**
- * glulando.de - PlatformCourseDigistoreController v1.0
+ * glulando.de - PlatformCourseDigistoreController v1.1 (2026-05-17)
+ *
+ * v1.1: Bugfix - Dedup-Key enthaelt jetzt pay_sequence_no.
+ *       Vorher: subscription_payment Folge-IPNs mit gleicher order_id
+ *       wurden faelschlich als Duplikat verworfen.
+ * v1.0: Initial
  *
  * Webhook fuer Plattform-Kurse (globale Kurse, von Michael verkauft).
  *
- * Eigene URL: POST /api/webhooks/digistore24/platform-courses
- * Diese URL wird in DS24 fuer alle Platform-Course-Produkte hinterlegt.
- *
- * Vorteile gegenueber Integration in MemberDigistoreController:
- *  - Keine Modifikation eines kritischen bestehenden Controllers
- *  - Klare Trennung: Tenant-Kaeufe vs. Plattform-Kaeufe
- *  - Eigene IPN-Passphrase pro Endpoint moeglich
- *
- * Events:
- *  - payment / subscription_payment -> Enrollment anlegen/refresh
- *  - rebilling_cancelled / subscription_cancelled -> cancelSubscription
- *  - payment_missed -> markPastDue
- *  - refund -> revoke
+ * URL: POST /api/webhooks/digistore24/platform-courses
  */
 
 namespace Glulando\Controllers;
@@ -52,8 +45,9 @@ class PlatformCourseDigistoreController
         $email     = strtolower(trim($data['email'] ?? ''));
         $productId = (string)($data['product_id'] ?? '');
         $orderId   = (string)($data['order_id']   ?? '');
+        $paySeq    = (string)($data['pay_sequence_no'] ?? '');
 
-        error_log("[PlatformCourseDS24] Event: {$event}, Product: {$productId}, Email: {$email}, Order: {$orderId}");
+        error_log("[PlatformCourseDS24] Event: {$event}, Product: {$productId}, Email: {$email}, Order: {$orderId}, Seq: {$paySeq}");
 
         // Nur platform_course-Produkte verarbeiten
         if (!$this->svc->isPlatformCourseProduct($productId)) {
@@ -62,15 +56,16 @@ class PlatformCourseDigistoreController
             return;
         }
 
-        // Dedup
-        $dedupKey = "{$event}:{$orderId}:{$productId}";
+        // v1.1: Dedup-Key enthaelt pay_sequence_no, damit Abo-Folge-Zahlungen
+        // mit identischer order_id nicht faelschlich als Duplikat erkannt werden.
+        $dedupKey = "{$event}:{$orderId}:{$productId}:{$paySeq}";
         if ($orderId) {
             $dup = $this->db->queryOne(
                 "SELECT id FROM audit_log WHERE action = 'platform_course_ds24_ipn' AND old_value = ?",
                 [$dedupKey]
             );
             if ($dup) {
-                Response::success(['status' => 'duplicate', 'order_id' => $orderId]);
+                Response::success(['status' => 'duplicate', 'order_id' => $orderId, 'seq' => $paySeq]);
                 return;
             }
         }
@@ -94,7 +89,8 @@ class PlatformCourseDigistoreController
                 $dedupKey,
                 json_encode([
                     'event' => $event, 'product_id' => $productId,
-                    'email' => $email, 'result' => $result
+                    'email' => $email, 'pay_sequence_no' => $paySeq,
+                    'result' => $result
                 ]),
                 $_SERVER['REMOTE_ADDR'] ?? ''
             ]
@@ -114,13 +110,11 @@ class PlatformCourseDigistoreController
             return ['status' => 'failed', 'reason' => 'enrollment_failed'];
         }
 
-        // Recurring-Tracking refresh
         $course = $this->svc->findByProductId($productId);
         if ($course) {
             $this->svc->recordPayment($orderId, $course->billing_type ?: 'one_time');
         }
 
-        // Delivery-Bestaetigung
         try {
             DigistoreTrackingService::confirmDelivery($orderId, self::MASTER_WEBAPP_ID);
         } catch (\Throwable $e) {
@@ -154,7 +148,6 @@ class PlatformCourseDigistoreController
 
     private function verifyIpn(array $data): bool
     {
-        // IPN-Passphrase aus webapp_api_configs der Master-Webapp
         $ipnPassword = '';
         try {
             $row = $this->db->queryOne(
