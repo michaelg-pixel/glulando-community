@@ -1,17 +1,13 @@
 <?php
 /**
- * glulando.de - CourseSubscriptionService v1.0
+ * glulando.de - CourseSubscriptionService v1.1 (2026-05-17)
+ *
+ * v1.1: Bugfix - resolveBillingType findet billing_type aus courses
+ *       auch via digistore_product_id (vorher nur via courseId)
+ * v1.0: Initial
  *
  * Verwaltet Recurring-Subscription-Status fuer Kurs-Enrollments
  * (Digistore24 Abo-Produkte mit monatlicher/jaehrlicher Abrechnung).
- *
- * Wird aufgerufen aus MemberDigistoreController bei:
- *   - subscription_payment   -> recordPayment (initial + recurring)
- *   - rebilling_cancelled    -> cancelSubscription (Zugang laeuft bis Periodenende)
- *   - payment_missed         -> markPastDue
- *
- * Datenbasis: course_enrollments (subscription_status, next_billing_at,
- * last_payment_at, cancelled_at, billing_type).
  */
 
 namespace Glulando\Services;
@@ -29,16 +25,10 @@ class CourseSubscriptionService
 
     /**
      * Wird bei jedem erfolgreichen Payment-IPN aufgerufen (initial + recurring).
-     * Setzt subscription_status='active' und berechnet next_billing_at.
-     *
-     * @param int    $webappId
-     * @param string $orderId
-     * @param string $billingType  one_time | monthly | yearly | lifetime
      */
     public function recordPayment(int $webappId, string $orderId, string $billingType): void
     {
         if (empty($orderId) || $billingType === 'one_time' || $billingType === 'lifetime') {
-            // Bei Einmalkauf/Lifetime nur last_payment_at setzen, kein Recurring-Tracking
             $this->db->execute(
                 "UPDATE course_enrollments
                  SET last_payment_at = NOW(), billing_type = ?
@@ -63,10 +53,6 @@ class CourseSubscriptionService
         error_log("[CourseSubscription] recordPayment: order={$orderId}, type={$billingType}, next={$nextBilling}");
     }
 
-    /**
-     * Wird bei rebilling_cancelled / subscription_cancelled IPN aufgerufen.
-     * Markiert Subscription als cancelled - Zugang laeuft bis next_billing_at.
-     */
     public function cancelSubscription(int $webappId, string $orderId): void
     {
         if (empty($orderId)) return;
@@ -82,10 +68,6 @@ class CourseSubscriptionService
         error_log("[CourseSubscription] cancelSubscription: order={$orderId} (Zugang bis next_billing_at)");
     }
 
-    /**
-     * Wird bei payment_missed IPN aufgerufen - Zahlung fehlgeschlagen.
-     * Status past_due, Zugang bleibt erstmal aktiv (Grace-Period 3 Tage).
-     */
     public function markPastDue(int $webappId, string $orderId): void
     {
         if (empty($orderId)) return;
@@ -100,15 +82,6 @@ class CourseSubscriptionService
         error_log("[CourseSubscription] markPastDue: order={$orderId}");
     }
 
-    /**
-     * Cron-Helper: Findet alle abgelaufenen Subscriptions und revoked den Kurs-Zugang.
-     * Bedingung: subscription_status='cancelled' AND next_billing_at < NOW()
-     *            ODER subscription_status='past_due' AND last_payment_at < NOW() - 3 Tage
-     *
-     * Aufruf via Cron: $service->expireOverdue($webappId);
-     *
-     * @return int Anzahl revoked enrollments
-     */
     public function expireOverdue(int $webappId = 0): int
     {
         $where  = "(subscription_status = 'cancelled' AND next_billing_at < NOW())";
@@ -140,9 +113,6 @@ class CourseSubscriptionService
         return $count;
     }
 
-    /**
-     * Liefert Subscription-Info fuer User+Kurs (UI/API).
-     */
     public function getStatus(int $userId, int $courseId): ?object
     {
         return $this->db->queryOne(
@@ -156,10 +126,19 @@ class CourseSubscriptionService
     }
 
     /**
-     * Loest billing_type des Kurses auf - mit Fallback auf digistore_product_mappings.
+     * v1.1: Loest billing_type auf - mit 3 Fallbacks:
+     *   1. courses.billing_type via courseId (wenn > 0)
+     *   2. courses.billing_type via digistore_product_id (NEU - wichtig wenn courseId=0)
+     *   3. digistore_product_mappings.billing_type
+     *   4. 'one_time' (default)
+     *
+     * Wichtig: Schritt 2 wurde vorher uebersprungen -> Admin-Kurs mit
+     * billing_type='monthly' wurde nicht erkannt wenn aus Webhook-Context
+     * heraus aufgerufen (courseId nicht bekannt).
      */
     public function resolveBillingType(int $webappId, int $courseId, string $productId): string
     {
+        // 1. Direct via courseId
         if ($courseId > 0) {
             $c = $this->db->queryOne(
                 "SELECT billing_type FROM courses WHERE id = ? AND webapp_id = ?",
@@ -168,6 +147,27 @@ class CourseSubscriptionService
             if ($c && !empty($c->billing_type)) return (string)$c->billing_type;
         }
 
+        // 2. NEU: via courses.digistore_product_id (vorher uebersprungen)
+        if (!empty($productId)) {
+            $c = $this->db->queryOne(
+                "SELECT billing_type FROM courses
+                 WHERE webapp_id = ? AND digistore_product_id = ? AND billing_type IS NOT NULL
+                 ORDER BY id DESC LIMIT 1",
+                [$webappId, $productId]
+            );
+            if ($c && !empty($c->billing_type)) return (string)$c->billing_type;
+
+            // Auch in course_bundles checken
+            $b = $this->db->queryOne(
+                "SELECT billing_type FROM course_bundles
+                 WHERE webapp_id = ? AND digistore_product_id = ? AND billing_type IS NOT NULL
+                 ORDER BY id DESC LIMIT 1",
+                [$webappId, $productId]
+            );
+            if ($b && !empty($b->billing_type)) return (string)$b->billing_type;
+        }
+
+        // 3. digistore_product_mappings (Legacy)
         if (!empty($productId)) {
             $m = $this->db->queryOne(
                 "SELECT billing_type FROM digistore_product_mappings
@@ -175,7 +175,6 @@ class CourseSubscriptionService
                 [$webappId, $productId]
             );
             if ($m && !empty($m->billing_type)) {
-                // Map alte ENUM-Werte (monthly/yearly/lifetime/one_time) - sind kompatibel
                 return (string)$m->billing_type;
             }
         }
@@ -183,9 +182,6 @@ class CourseSubscriptionService
         return 'one_time';
     }
 
-    /**
-     * Berechnet next_billing_at basierend auf billing_type.
-     */
     private function calculateNextBilling(string $billingType): string
     {
         $interval = match ($billingType) {
