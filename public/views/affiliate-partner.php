@@ -1,4 +1,5 @@
 <?php
+// v3.11: Neuer DS24-Content-Link (Produkt 693089, Content-ID 27046). Launch-Story + Zeitplan-Sections eingefügt (Henry+Michael Intro, Webinar-Termine).
 // v3.10: Headline-Hook ergänzt - "Die erste KI-Software, die 24/7 für dich verkauft" macht Affiliates selbst neugierig auf das Produkt.
 // v3.9: H1 entscharft - "Lifetime First-ID" raus (DS24-Setting nicht im IPN sichtbar, rechtlich angreifbar). Jetzt "30% auf den kompletten Funnel" - stimmt immer.
 // v3.8: Repositionierung "KI-Community" → "KI-Verkaufsmaschine" (Webinar-Titel, Hero-Sub, alle 6 Mails, Quick-Share).
@@ -14,10 +15,11 @@ $magnodesignPartnerName = $magnodesignPartnerName ?? 'Dein Partner';
 
 // WEBINAR-KONFIGURATION
 $webinarTitel   = 'Wie du mit einer KI-Verkaufsmaschine online Geld verdienst - ohne eigenes Produkt';
-$webinarDatum   = ''; // z.B. "Donnerstag, 11. Juni 2026"
+$webinarDatum   = 'Donnerstag, 11. Juni 2026';
 $webinarUhrzeit = '20:00 Uhr';
 $webinarUrl     = ''; // Webinar-Anmeldeseite
-$ds24ContentId  = '55172'; // DS24 Content-Link-ID (Affiliate -> Content-Links) - Produkt 685858
+$ds24ProductId  = '693089'; // DS24 Produkt-ID (neu, Launch 06/2026)
+$ds24ContentId  = '27046';  // DS24 Content-Link-ID (Affiliate -> Content-Links)
 ?>
 <!DOCTYPE html>
 <html lang="de">
@@ -63,6 +65,10 @@ h1 .h1-lead{display:block;font-size:clamp(14px,3.4vw,18px);color:#e8c97a;font-we
 .sec-lbl{display:inline-block;font-size:11px;font-weight:800;color:#e8c97a;letter-spacing:1.2px;text-transform:uppercase;margin-bottom:10px}
 .sec h2{font-size:clamp(22px,4.8vw,28px);font-weight:900;color:#f0ede8;margin-bottom:8px;letter-spacing:-.3px;line-height:1.2}
 .sec .lead{font-size:14px;color:#b4b4b4;margin-bottom:22px;line-height:1.6}
+.story p{font-size:14.5px;color:#c8c8c8;line-height:1.75;margin-bottom:14px}
+.story p b{color:#f0ede8}
+.story p .gold{color:#e8c97a}
+.story .sig{font-style:italic;color:#a8a8a8;margin-top:18px;border-top:1px solid #2e2e2e;padding-top:14px}
 .upsells{display:flex;flex-direction:column;gap:8px;margin-bottom:14px}
 .upsell{background:#161616;border:1px solid #2e2e2e;border-radius:12px;padding:14px 16px;display:flex;justify-content:space-between;align-items:center;gap:12px}
 .upsell.main{background:linear-gradient(135deg,#e8c97a18,#e8c97a05);border-color:#e8c97a60}
@@ -213,6 +219,37 @@ function unlockGate(){try{localStorage.setItem('magnodesign_unlocked','1');}catc
   <div class="upsell-sum">Maximum pro K&auml;ufer (alle Upsells)<b>477,00&euro;</b><small>1.590&euro; VK &middot; 30% Provision</small></div>
 </div>
 
+<div class="sec story">
+  <span class="sec-lbl">Von Henry &amp; Michael</span>
+  <h2>Hallo Ihr Lieben &mdash; es ist wieder soweit.</h2>
+  <p>Wir launchen unsere neue KI-Software <b class="gold">Glulando</b>. Und eins kann ich euch versprechen: das ist ein absolut krasses Ding, das wir da gebaut haben.</p>
+  <p><b>Glulando ist die erste KI-Software im DACH-Raum, die 24/7 vollautomatisch verkauft &mdash; in jeder Nische.</b></p>
+  <p>Glulando vereint drei Dinge in einem System &mdash; ohne dass du online sein musst:</p>
+  <div class="upsells" style="margin-top:14px;margin-bottom:18px">
+    <div class="upsell"><div class="upsell-l"><b>&#10003; T&auml;gliche Content-Produktion</b><span>KI-Experten posten automatisch im Feed</span></div></div>
+    <div class="upsell"><div class="upsell-l"><b>&#10003; Kunden- &amp; Interessentenbetreuung rund um die Uhr</b><span>KI beantwortet 24/7 ohne dein Zutun</span></div></div>
+    <div class="upsell"><div class="upsell-l"><b>&#10003; Kaufsignale werden automatisch erkannt</b><span>Produkte werden im richtigen Moment empfohlen</span></div></div>
+  </div>
+  <p>Du kannst Affiliate-Produkte oder eigene Produkte in der Software hinterlegen &mdash; die KI &uuml;bernimmt den Verkauf.</p>
+  <p><b class="gold">Deine Konditionen:</b> 30% Provision auf das Hauptprodukt und alle Upsells. Je nach K&auml;ufer sind dadurch bis zu <b class="gold">477&euro;</b> Provision m&ouml;glich.</p>
+  <p>Glulando trifft den Schmerz, den jeder Online-Marketer kennt: tote Listen, kein Engagement, ausbleibende Verk&auml;ufe. Hei&szlig;t: <b>deine Einladung schreibt sich fast von selbst.</b></p>
+  <p>Den Zeitplan, deinen Promolink sowie alle Vorlagen findest du hier auf dieser Seite. Verkauft wird &uuml;ber ein Webinar &mdash; schnapp dir deinen Webinar-Link und bereite alles vor. Wir sind uns sicher, dass unsere Software extrem begehrt sein wird.</p>
+  <p class="sig">Vielen Dank schon jetzt f&uuml;r deine Unterst&uuml;tzung beim Launch.<br><b style="color:#f0ede8;font-style:normal">&mdash; Henry &amp; Michael</b></p>
+</div>
+
+<div class="sec">
+  <span class="sec-lbl">Launch-Zeitplan</span>
+  <h2>Einmaliger Lifetime Webinar-Sonderdeal.</h2>
+  <p class="lead">Es wird ein Sonderdeal f&uuml;r den Launchzeitraum als reduzierte Einmalzahlung geben. Danach wird die Software nur noch als deutlich teureres Abo angeboten.</p>
+  <div class="upsells">
+    <div class="upsell"><div class="upsell-l"><b>Einladephase startet</b><span>Sonntag, 31.05.2026 &middot; 10:00 Uhr</span></div></div>
+    <div class="upsell main"><div class="upsell-l"><b>&#127897; Webinar-Haupttermin &mdash; Verkaufsstart</b><span>Donnerstag, 11.06.2026 &middot; 20:00 Uhr</span></div></div>
+    <div class="upsell"><div class="upsell-l"><b>&#127897; Webinar-Wiederholung</b><span>Sonntag, 14.06.2026 &middot; 19:00 Uhr</span></div></div>
+    <div class="upsell"><div class="upsell-l"><b>Salespage + Replay</b><span>ab Montag, 15.06.2026</span></div></div>
+    <div class="upsell"><div class="upsell-l"><b>Launch-Ende</b><span>Sonntag, 21.06.2026 &middot; 23:59 Uhr</span></div></div>
+  </div>
+</div>
+
 <div class="gen" id="gen">
   <h2>Webinar-Link + Mail-Sequenz holen</h2>
   <p class="hint">Trag deine Digistore24-ID ein &mdash; Webinar-Link und 6 fertige Mails werden sofort generiert.</p>
@@ -312,6 +349,7 @@ function copyText(t,btn){
 }
 function copy(id,evt){var el=document.getElementById(id);copyText(el.innerText||el.textContent,(evt&&evt.target)||null);}
 
+var DS24_PRODUCT_ID=<?= json_encode($ds24ProductId) ?>;
 var DS24_CONTENT_ID=<?= json_encode($ds24ContentId) ?>;
 var WEBINAR_URL=<?= json_encode($webinarUrl) ?>;
 
@@ -345,9 +383,9 @@ function doGen(){
   if(!dsid||dsid.length<3)return showErr('Bitte g\u00fcltige Digistore24-ID eingeben (mind. 3 Zeichen).');
 
   var wLink;
-  if(DS24_CONTENT_ID){
+  if(DS24_CONTENT_ID&&DS24_PRODUCT_ID){
     // DS24 Content-Link Format: digistore24.com/content/{PRODUCT_ID}/{CONTENT_ID}/{AFFILIATE}/{CAMPAIGN}
-    wLink='https://www.digistore24.com/content/685858/'+DS24_CONTENT_ID+'/'+dsid+(camp?'/'+camp:'');
+    wLink='https://www.digistore24.com/content/'+DS24_PRODUCT_ID+'/'+DS24_CONTENT_ID+'/'+dsid+(camp?'/'+camp:'');
   } else if(WEBINAR_URL){
     wLink=WEBINAR_URL+(WEBINAR_URL.indexOf('?')>=0?'&':'?')+'aff='+encodeURIComponent(dsid)+(camp?'&c='+encodeURIComponent(camp):'');
   } else {
