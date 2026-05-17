@@ -1,20 +1,25 @@
 /**
- * superadmin-platform-courses-visibility-patch.js v1.0
+ * superadmin-platform-courses-visibility-patch.js v1.1
+ *
+ * v1.1: Bugfix - 'pc-edit' Selektor war zu generisch und injizierte das
+ *       Auge auch auf anderen Admin-Seiten (z.B. Affiliate-Produkte).
+ *       Jetzt strikt: URL muss '/superadmin/platform-courses' enthalten
+ *       UND Button muss im '#pc-list'-Container liegen.
+ * v1.0: Initial
  *
  * Ergaenzt die "Globale Kurse"-Seite um einen "Sichtbarkeit"-Button
  * pro Kurs-Karte + Modal zum Auswaehlen welche Tenants den Kurs sehen.
- *
- * Backend:
- *   GET  /api/v1/superadmin/platform-courses/{id}  -> course + visibility[]
- *   PATCH /api/v1/superadmin/platform-courses/{id} -> visible_to_all_tenants
- *   POST  /api/v1/superadmin/platform-courses/{id}/visibility -> tenants[]
- *   GET  /api/v1/superadmin/webapps                -> alle Tenants
  */
 
 (function () {
   'use strict';
   if (window.__GL_PC_VIS_PATCH__) return;
   window.__GL_PC_VIS_PATCH__ = true;
+
+  function isOnPlatformCoursesPage() {
+    const h = (location.hash + location.pathname).toLowerCase();
+    return h.includes('/superadmin/platform-courses');
+  }
 
   function injectStyle() {
     if (document.getElementById('gl-pcv-style')) return;
@@ -209,13 +214,11 @@
     const btn = document.querySelector('#gl-pcv-overlay .gl-pcv-save');
     btn.disabled = true; btn.textContent = 'Speichert...';
     try {
-      // 1. visible_to_all_tenants togglen
       await fetch(`/api/v1/superadmin/platform-courses/${currentCourseId}`, {
         method: 'PATCH', credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ visible_to_all_tenants: allTenantsToggle ? 1 : 0 }),
       });
-      // 2. Tenant-Liste setzen (nur wenn nicht "alle")
       if (!allTenantsToggle) {
         const tenants = allWebapps
           .filter(w => visibleMap[w.id])
@@ -228,10 +231,8 @@
       }
       if (window.Toast?.success) Toast.success('Sichtbarkeit gespeichert');
       close();
-      // Liste neu laden falls Funktion existiert
       const reload = document.querySelector('#pc-add');
       if (reload) reload.dispatchEvent(new Event('reload-list', { bubbles: true }));
-      // Fallback: Page reload trigger
       window.dispatchEvent(new HashChangeEvent('hashchange'));
     } catch (e) {
       if (window.Toast?.error) Toast.error('Fehler beim Speichern');
@@ -246,9 +247,19 @@
   }
   function escAttr(s) { return escHtml(s); }
 
-  // Buttons in vorhandene Karten injizieren
+  /**
+   * v1.1: STRIKTER Selektor.
+   * 1. URL muss /superadmin/platform-courses enthalten
+   * 2. Buttons muessen INNERHALB des #pc-list Containers liegen
+   *    (der existiert nur auf der Platform-Courses-Page)
+   */
   function injectButtons() {
-    document.querySelectorAll('.card .pc-edit').forEach(editBtn => {
+    if (!isOnPlatformCoursesPage()) return;
+
+    const list = document.getElementById('pc-list');
+    if (!list) return;
+
+    list.querySelectorAll('.pc-edit').forEach(editBtn => {
       const card = editBtn.closest('.card');
       if (!card || card.querySelector('.gl-pcv-btn')) return;
       const courseId = editBtn.dataset.id;
@@ -265,11 +276,32 @@
     });
   }
 
+  /**
+   * Cleanup-Funktion: entfernt Auge-Buttons auf anderen Seiten
+   * (falls beim Wechsel zwischen Tabs vergessene Buttons stehen).
+   */
+  function cleanupIfWrongPage() {
+    if (isOnPlatformCoursesPage()) return;
+    document.querySelectorAll('.gl-pcv-btn').forEach(b => b.remove());
+  }
+
   function init() {
     injectButtons();
+    cleanupIfWrongPage();
+    window.addEventListener('hashchange', () => {
+      cleanupIfWrongPage();
+      setTimeout(injectButtons, 100);
+    });
+    window.addEventListener('popstate', () => {
+      cleanupIfWrongPage();
+      setTimeout(injectButtons, 100);
+    });
     const mo = new MutationObserver(() => {
       clearTimeout(window.__GL_PCV_T__);
-      window.__GL_PCV_T__ = setTimeout(injectButtons, 200);
+      window.__GL_PCV_T__ = setTimeout(() => {
+        cleanupIfWrongPage();
+        injectButtons();
+      }, 200);
     });
     mo.observe(document.body, { childList: true, subtree: true });
   }
