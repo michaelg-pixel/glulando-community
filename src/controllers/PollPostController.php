@@ -1,6 +1,9 @@
 <?php
 /**
- * Poll Post Controller v1.2
+ * Poll Post Controller v1.3
+ * v1.3: get() — wenn kein Poll am Post: 200 + {has_poll:false} statt 404
+ *       → stoppt Console-Spam beim Feed-Scan (Frontend prüft d.options und cached)
+ *       Backward-compatible: Frontend-Check `if (!d || !d.options)` greift weiter
  * v1.2: color-Feld für Umfragen (whitelist purple|blue|green|pink|orange|teal),
  *       Default purple, abwärtskompatibel (alte Polls ohne color rendern lila).
  * v1.1: BUGFIX — Tenant-Isolation in get() und vote() (Cross-Tenant Lese-/Vote-Schutz)
@@ -24,6 +27,8 @@ class PollPostController
     /**
      * GET /api/v1/community/polls/{id}
      * Liefert Poll-Daten + Vote-Counts + my_vote + color
+     * v1.3: Statt 404 bei "keine Umfrage" wird 200 + {has_poll:false} zurückgegeben,
+     *       um Console- und Server-Log-Spam beim Feed-Scan zu vermeiden.
      */
     public function get(array $params = []): void
     {
@@ -33,13 +38,13 @@ class PollPostController
         $post = $this->db->queryOne(
             "SELECT id, webapp_id, metadata FROM posts WHERE id = ?", [$postId]
         );
-        if (!$post) { Response::error('Post nicht gefunden.', 404); return; }
+        if (!$post) { Response::success(['has_poll' => false]); return; }
         if ((int)$post->webapp_id !== (int)$webapp->id) {
             Response::error('Kein Zugang.', 403); return;
         }
 
         $meta = $post->metadata ? json_decode($post->metadata, true) : [];
-        if (empty($meta['poll'])) { Response::error('Keine Umfrage.', 404); return; }
+        if (empty($meta['poll'])) { Response::success(['has_poll' => false]); return; }
 
         $poll = $meta['poll'];
         $optCount = count($poll['options'] ?? []);
