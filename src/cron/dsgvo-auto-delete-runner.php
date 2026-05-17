@@ -1,9 +1,11 @@
 <?php
 /**
- * glulando — DSGVO Auto-Delete Runner v1.0 (2026-05-16)
+ * glulando — DSGVO Auto-Delete Runner v1.1 (2026-05-17)
  *
- * Wird taeglich von run.php (mode='daily') aufgerufen.
- * Loescht alle Anfragen mit deletion_scheduled_at <= NOW() und status='pending'.
+ * v1.1: + Ruft am Ende CourseSubscriptionService::expireOverdue() auf,
+ *       um abgelaufene Kurs-Abos zu revoken (piggyback, kein separater
+ *       Crontab-Eintrag noetig).
+ * v1.0: Initial - taeglich von run.php (mode='daily') aufgerufen.
  *
  * Cron-Setup: laeuft bereits via existierendem daily-Cron-Job
  *   /usr/bin/php /home/glulando/htdocs/glulando.de/src/cron/run.php daily
@@ -18,5 +20,15 @@ function runDsgvoAutoDelete(): void
         }
     } catch (\Throwable $e) {
         echo "  DSGVO Auto-Delete Error: " . $e->getMessage() . "\n";
+    }
+
+    // v1.1: Course-Subscription-Expire (piggyback)
+    try {
+        $expired = (new \Glulando\Services\CourseSubscriptionService())->expireOverdue(0);
+        if ($expired > 0) {
+            echo "  Course-Subscription-Expire: {$expired} enrollments revoked\n";
+        }
+    } catch (\Throwable $e) {
+        echo "  Course-Subscription-Expire Error: " . $e->getMessage() . "\n";
     }
 }
