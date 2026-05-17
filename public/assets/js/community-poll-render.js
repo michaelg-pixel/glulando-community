@@ -1,15 +1,14 @@
 /**
- * community-poll-render.js v2.3 (17.05.2026)
+ * community-poll-render.js v2.4 (17.05.2026)
  *
- * v2.3: Fix Duplikate-Rendering — wenn DOM mehrere [data-post-id] Wrapper mit
- *       gleicher pid hat (Card + nested Reactions-Bar etc.), wurde Poll mehrfach
- *       gerendert. Jetzt: globaler Dup-Check + Self-Healing-Cleanup-Pass.
- * v2.2: API.get-Hook + globaler scan(document) statt Container-MutationObserver
- * v2.1: + #wa-msgs Selektor
- * v2.0: Ablöst v1.4 — body-MutationObserver entfernt
+ * v2.4: CSS-Variablen für Farb-Theming. Backend liefert data.color (purple|blue|
+ *       green|pink|orange|teal). Inline-Style auf .poll-box überschreibt CSS-Vars.
+ *       Defaults bleiben lila → abwärtskompatibel.
+ * v2.3: Fix Duplikate-Rendering
+ * v2.2: API.get-Hook + globaler scan(document)
  *
  * Backend (unveraendert):
- *  GET    /api/v1/community/polls/{id}      → Poll-Daten + Counts
+ *  GET    /api/v1/community/polls/{id}      → Poll-Daten + Counts + color
  *  POST   /api/v1/community/polls/{id}/vote → Stimme abgeben
  */
 (function(){
@@ -20,37 +19,48 @@ var _checking = {};
 var _ioObserved = new WeakSet();
 var _io = null;
 
+/* v2.4: Farb-Themes – matcht Backend-Whitelist */
+var COLOR_THEMES = {
+    purple: { accent:'#7c3aed', dark:'#6d28d9', bg:'#faf5ff', border:'#e9d5ff', hover:'#ede9fe', fill:'rgba(124,58,237,.18)', badge:'rgba(124,58,237,.15)' },
+    blue:   { accent:'#2563eb', dark:'#1d4ed8', bg:'#eff6ff', border:'#bfdbfe', hover:'#dbeafe', fill:'rgba(37,99,235,.18)',  badge:'rgba(37,99,235,.15)'  },
+    green:  { accent:'#059669', dark:'#047857', bg:'#ecfdf5', border:'#a7f3d0', hover:'#d1fae5', fill:'rgba(5,150,105,.18)',  badge:'rgba(5,150,105,.15)'  },
+    pink:   { accent:'#db2777', dark:'#be185d', bg:'#fdf2f8', border:'#fbcfe8', hover:'#fce7f3', fill:'rgba(219,39,119,.18)', badge:'rgba(219,39,119,.15)' },
+    orange: { accent:'#ea580c', dark:'#c2410c', bg:'#fff7ed', border:'#fed7aa', hover:'#ffedd5', fill:'rgba(234,88,12,.18)',  badge:'rgba(234,88,12,.15)'  },
+    teal:   { accent:'#0891b2', dark:'#0e7490', bg:'#ecfeff', border:'#a5f3fc', hover:'#cffafe', fill:'rgba(8,145,178,.18)',  badge:'rgba(8,145,178,.15)'  }
+};
+
 function isAdmin(){
     try { var r = (State && State.user && State.user.role) || ''; return r === 'admin' || r === 'superadmin'; } catch(e){ return false; }
 }
 
-/* ─── CSS ─── */
+/* ─── CSS via CSS-Variablen ─── */
 if (!document.getElementById('app-pollr-css')) {
     var s = document.createElement('style'); s.id = 'app-pollr-css';
     s.textContent =
-        '.poll-box{background:#faf5ff;border:1px solid #e9d5ff;border-radius:12px;padding:12px;margin:10px 16px;font-size:13px;color:#111}'+
+        '.poll-box{--poll-accent:#7c3aed;--poll-dark:#6d28d9;--poll-bg:#faf5ff;--poll-border:#e9d5ff;--poll-hover:#ede9fe;--poll-fill:rgba(124,58,237,.18);--poll-badge:rgba(124,58,237,.15);'+
+            'background:var(--poll-bg);border:1px solid var(--poll-border);border-radius:12px;padding:12px;margin:10px 16px;font-size:13px;color:#111}'+
         '.poll-box.dark{background:#1e1b3a;border-color:#4c3a8a;color:#e9d5ff}'+
         '.poll-box .poll-q{font-weight:700;font-size:14px;margin-bottom:8px;display:flex;align-items:center;gap:6px}'+
-        '.poll-box .poll-opt{position:relative;margin:5px 0;padding:8px 10px;background:#fff;border:1px solid #e9d5ff;border-radius:8px;cursor:pointer;overflow:hidden;transition:transform .1s,border-color .1s;-webkit-tap-highlight-color:transparent}'+
+        '.poll-box .poll-opt{position:relative;margin:5px 0;padding:8px 10px;background:#fff;border:1px solid var(--poll-border);border-radius:8px;cursor:pointer;overflow:hidden;transition:transform .1s,border-color .1s;-webkit-tap-highlight-color:transparent}'+
         '.poll-box.dark .poll-opt{background:#2a2552;border-color:#4c3a8a}'+
-        '.poll-box .poll-opt:hover:not(.disabled){border-color:#7c3aed;transform:translateY(-1px)}'+
-        '.poll-box .poll-opt.voted{border-color:#7c3aed;background:#ede9fe}'+
+        '.poll-box .poll-opt:hover:not(.disabled){border-color:var(--poll-accent);transform:translateY(-1px)}'+
+        '.poll-box .poll-opt.voted{border-color:var(--poll-accent);background:var(--poll-hover)}'+
         '.poll-box.dark .poll-opt.voted{background:#3a2f6e}'+
         '.poll-box .poll-opt.disabled{cursor:default;opacity:.85}'+
-        '.poll-box .poll-fill{position:absolute;left:0;top:0;bottom:0;background:rgba(124,58,237,.18);transition:width .4s ease;z-index:0}'+
+        '.poll-box .poll-fill{position:absolute;left:0;top:0;bottom:0;background:var(--poll-fill);transition:width .4s ease;z-index:0}'+
         '.poll-box .poll-opt-row{position:relative;z-index:1;display:flex;justify-content:space-between;align-items:center;gap:8px}'+
         '.poll-box .poll-opt-label{flex:1;word-break:break-word;min-width:0}'+
-        '.poll-box .poll-opt-pct{font-weight:700;color:#6d28d9;font-size:12px;flex-shrink:0}'+
+        '.poll-box .poll-opt-pct{font-weight:700;color:var(--poll-dark);font-size:12px;flex-shrink:0}'+
         '.poll-box.dark .poll-opt-pct{color:#c4b5fd}'+
         '.poll-box .poll-meta{margin-top:8px;font-size:11px;color:#6b7280;display:flex;justify-content:space-between;flex-wrap:wrap;gap:4px}'+
         '.poll-box.dark .poll-meta{color:#a78bfa}'+
         '.poll-box .poll-expired{color:#dc2626;font-weight:600}'+
-        '.poll-box .poll-admin-badge{font-size:10px;background:rgba(124,58,237,.15);color:#6d28d9;padding:1px 6px;border-radius:6px;font-weight:600;margin-left:auto}'+
+        '.poll-box .poll-admin-badge{font-size:10px;background:var(--poll-badge);color:var(--poll-dark);padding:1px 6px;border-radius:6px;font-weight:600;margin-left:auto}'+
         '@media(max-width:480px){.poll-box{margin:10px 8px;padding:10px}}';
     document.head.appendChild(s);
 }
 
-console.log('[poll-render] v2.3 loaded');
+console.log('[poll-render] v2.4 loaded');
 
 function isDarkContext(node){ return !!(node && node.closest && node.closest('.wa-bubble-wrap')); }
 function pct(part, total){ if (!total) return 0; return Math.round((part / total) * 100); }
@@ -69,6 +79,18 @@ function fmtExpiry(iso){
     return 'läuft in ' + Math.max(1, mins) + ' Min.';
 }
 
+/* v2.4: Theme als Inline-Style auf .poll-box anwenden */
+function applyColorTheme(box, colorKey){
+    var t = COLOR_THEMES[colorKey] || COLOR_THEMES.purple;
+    box.style.setProperty('--poll-accent', t.accent);
+    box.style.setProperty('--poll-dark', t.dark);
+    box.style.setProperty('--poll-bg', t.bg);
+    box.style.setProperty('--poll-border', t.border);
+    box.style.setProperty('--poll-hover', t.hover);
+    box.style.setProperty('--poll-fill', t.fill);
+    box.style.setProperty('--poll-badge', t.badge);
+}
+
 function renderInto(card, postId, data){
     var old = card.querySelector('.poll-box[data-post-id="'+postId+'"]');
     if (old) old.remove();
@@ -76,6 +98,7 @@ function renderInto(card, postId, data){
     var box = document.createElement('div');
     box.className = 'poll-box' + (isDarkContext(card) ? ' dark' : '');
     box.dataset.postId = postId;
+    applyColorTheme(box, data.color || 'purple');
 
     var total = data.total || 0;
     var hasVoted = data.my_vote != null;
@@ -174,7 +197,6 @@ function observeVisibility(card, pid){
     _io.observe(card);
 }
 
-/* ─── Self-Healing: existierende Duplikate aufraeumen ─── */
 function dedupeBoxes(){
     var seen = {};
     document.querySelectorAll('.poll-box[data-post-id]').forEach(function(box){
@@ -184,7 +206,6 @@ function dedupeBoxes(){
     });
 }
 
-/* ─── Globaler Scan: outermost Card pro pid + globaler Dup-Check ─── */
 function scan(eager){
     dedupeBoxes();
     var cards = document.querySelectorAll('[data-post-id]');
@@ -206,7 +227,6 @@ function scan(eager){
     return processed;
 }
 
-/* ─── Hook in API.get ─── */
 (function hookAPI(){
     if (typeof API === 'undefined' || !API.get) { setTimeout(hookAPI, 200); return; }
     if (API._pollScanHooked) return;
@@ -225,12 +245,10 @@ function scan(eager){
     console.log('[poll-render] API.get hooked');
 })();
 
-/* ─── Boot: gestaffelte Initial-Scans ─── */
 setTimeout(function(){ scan(true); }, 600);
 setTimeout(function(){ scan(true); }, 1800);
 setTimeout(function(){ scan(true); }, 3500);
 
-/* ─── Route-Wechsel: Cache leeren + neu scannen ─── */
 var _lastPath = location.pathname;
 setInterval(function(){
     if (location.pathname === _lastPath) return;
@@ -240,10 +258,8 @@ setInterval(function(){
     setTimeout(function(){ scan(true); }, 1500);
 }, 800);
 
-/* ─── Periodischer Fallback-Scan: alle 3s ─── */
 setInterval(function(){ scan(false); }, 3000);
 
-/* ─── Admin-Live-Refresh: nur sichtbare, dedupliziert, alle 20s ─── */
 setInterval(function(){
     if (!isAdmin()) return;
     if (typeof API === 'undefined' || !API.get) return;
@@ -262,5 +278,5 @@ setInterval(function(){
     });
 }, 20000);
 
-console.log('[poll-render] v2.3 ready');
+console.log('[poll-render] v2.4 ready');
 })();
