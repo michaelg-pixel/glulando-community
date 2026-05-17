@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — CommunityPushService v1.3 (Lite)
+ * glulando.de — CommunityPushService v1.4 (Lite)
+ * v1.4: Typo-Fix "Pinke" -> "Punkte" in Push-Title und -Body (Gamification).
  * v1.3: Feature-Gate fuer Upsell 'unlimited_push_notifications' (DS24 Produkt
  *       690169). Wenn aktiv -> alreadyPushedToday() liefert false, d.h. das
  *       1-Push-pro-Tag-pro-Eventtyp-Limit ist aufgehoben. Cache pro Service-
@@ -123,8 +124,8 @@ class CommunityPushService
 
             try {
                 $r = $this->push->sendToUser($uid, $wid, [
-                    'title' => "+{$p->points} Pinke verdient! \xF0\x9F\x8E\x89",
-                    'body' => "{$reason} — Du hast jetzt {$totalPts} Pinke insgesamt!",
+                    'title' => "+{$p->points} Punkte verdient! \xF0\x9F\x8E\x89",
+                    'body' => "{$reason} — Du hast jetzt {$totalPts} Punkte insgesamt!",
                     'icon' => $this->getIcon($wid),
                     'tag' => 'points-' . date('Ymd'),
                     'data' => ['url' => '/rewards'],
