@@ -1,26 +1,31 @@
 /**
- * admin-poll-post-btn.js v1.3
- * v1.3: BUGFIX — Post-ID direkt aus POST-Response (res.post.id) statt
- *       Umweg ueber GET /feed?limit=1, der bei gepinnten oder gleichzeitig
- *       erzeugten AI-Posts den falschen Post traf → Poll nicht gespeichert.
- *       Fallback auf /feed bleibt erhalten falls Response-Struktur abweicht.
- * v1.2: Hook-Resilienz fuer await API.post — Promise-Auswertung sauberer
+ * admin-poll-post-btn.js v1.4
+ * v1.4: Farb-Picker im Modal (6 Presets), color in _pending + set()-Payload
+ * v1.3: BUGFIX — Post-ID direkt aus POST-Response (res.post.id) statt Umweg
+ * v1.2: Hook-Resilienz fuer await API.post
  * v1.1: BUGFIX — _pending bei Route-Wechsel + Modal-Close zuruecksetzen
  * v1.0: Admin-only Umfrage-Button im Composer + Modal
  */
 (function(){
 'use strict';
 
-var _pending = null; // {question, options, expires_at}
+var _pending = null; // {question, options, expires_at, color}
+
+/* v1.4: Farb-Presets – Keys müssen mit Backend-Whitelist matchen */
+var COLORS = {
+    purple: { label:'Lila',    swatch:'#7c3aed' },
+    blue:   { label:'Blau',    swatch:'#2563eb' },
+    green:  { label:'Grün',    swatch:'#059669' },
+    pink:   { label:'Pink',    swatch:'#db2777' },
+    orange: { label:'Orange',  swatch:'#ea580c' },
+    teal:   { label:'Türkis',  swatch:'#0891b2' }
+};
 
 function isAdmin(){
     try { var r = (State && State.user && State.user.role) || ''; return r === 'admin' || r === 'superadmin'; } catch(e){ return false; }
 }
 
-function clearPending(){
-    _pending = null;
-    markBtnActive(false);
-}
+function clearPending(){ _pending = null; markBtnActive(false); }
 
 /* ─── CSS einmalig ─── */
 if (!document.getElementById('app-poll-css')) {
@@ -39,6 +44,12 @@ if (!document.getElementById('app-poll-css')) {
         '.app-poll-opt button{background:#fee2e2;color:#991b1b;border:none;border-radius:8px;width:36px;height:36px;font-size:16px;cursor:pointer;flex-shrink:0}'+
         '.app-poll-add{background:#f3f4f6;border:1px dashed #d1d7db;color:#374151;border-radius:10px;padding:10px;width:100%;cursor:pointer;font-size:13px;font-family:inherit;margin-top:4px}'+
         '.app-poll-add:hover{background:#e5e7eb}'+
+        /* v1.4: Farb-Picker */
+        '.app-poll-colors{display:flex;gap:8px;flex-wrap:wrap;margin-top:2px}'+
+        '.app-poll-color{width:36px;height:36px;border-radius:50%;cursor:pointer;border:3px solid transparent;transition:transform .1s,border-color .15s;position:relative;flex-shrink:0;-webkit-tap-highlight-color:transparent}'+
+        '.app-poll-color:hover{transform:scale(1.08)}'+
+        '.app-poll-color.selected{border-color:#111b21}'+
+        '.app-poll-color.selected::after{content:"✓";position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#fff;font-size:16px;font-weight:700;text-shadow:0 1px 2px rgba(0,0,0,.3)}'+
         '.app-poll-submit{margin-top:14px;width:100%;padding:12px;background:#7c3aed;color:#fff;border:none;border-radius:10px;font-size:15px;font-weight:600;cursor:pointer;font-family:inherit}'+
         '.app-poll-submit:disabled{opacity:.5;cursor:not-allowed}'+
         '.app-poll-clear{margin-top:8px;width:100%;padding:9px;background:transparent;border:1px solid #e5e7eb;color:#6b7280;border-radius:10px;font-size:13px;cursor:pointer;font-family:inherit}'+
@@ -47,7 +58,6 @@ if (!document.getElementById('app-poll-css')) {
     document.head.appendChild(s);
 }
 
-/* ─── Button-Factory ─── */
 function makeBtn(){
     var b = document.createElement('button');
     b.type = 'button';
@@ -59,10 +69,20 @@ function makeBtn(){
     return b;
 }
 
-/* ─── Modal ─── */
+function colorSwatchesHtml(selected){
+    var html = '<div class="app-poll-colors" id="app-poll-colors">';
+    Object.keys(COLORS).forEach(function(k){
+        var c = COLORS[k];
+        var sel = (k === selected) ? ' selected' : '';
+        html += '<div class="app-poll-color'+sel+'" data-color="'+k+'" title="'+c.label+'" style="background:'+c.swatch+'"></div>';
+    });
+    return html + '</div>';
+}
+
 function openModal(){
     var old = document.getElementById('app-poll-ov'); if (old) { old.remove(); return; }
-    var def = _pending || { question:'', options:['',''], expires_at: defaultExpiry() };
+    var def = _pending || { question:'', options:['',''], expires_at: defaultExpiry(), color:'purple' };
+    if (!def.color) def.color = 'purple';
 
     var ov = document.createElement('div');
     ov.id = 'app-poll-ov';
@@ -76,6 +96,8 @@ function openModal(){
             '<label>Antwortmöglichkeiten (2–6)</label>'+
             '<div id="app-poll-opts"></div>'+
             '<button class="app-poll-add" id="app-poll-add-opt">+ Option hinzufügen</button>'+
+            '<label>Farbe</label>'+
+            colorSwatchesHtml(def.color)+
             '<label>Ablaufdatum</label>'+
             '<input type="datetime-local" id="app-poll-exp">'+
             '<div class="app-poll-hint">Nach Ablauf können keine neuen Stimmen mehr abgegeben werden.</div>'+
@@ -88,6 +110,14 @@ function openModal(){
     document.getElementById('app-poll-exp').value = def.expires_at || defaultExpiry();
     renderOpts(def.options && def.options.length ? def.options : ['','']);
 
+    /* Farb-Picker Click-Handler */
+    document.querySelectorAll('#app-poll-colors .app-poll-color').forEach(function(el){
+        el.onclick = function(){
+            document.querySelectorAll('#app-poll-colors .app-poll-color').forEach(function(x){ x.classList.remove('selected'); });
+            el.classList.add('selected');
+        };
+    });
+
     ov.querySelector('#app-poll-x').onclick = function(){ ov.remove(); };
     ov.addEventListener('click', function(e){ if (e.target === ov) ov.remove(); });
     document.getElementById('app-poll-add-opt').onclick = function(){
@@ -98,8 +128,7 @@ function openModal(){
     document.getElementById('app-poll-save').onclick = saveModal;
     var cb = document.getElementById('app-poll-clear-btn');
     if (cb) cb.onclick = function(){
-        clearPending();
-        ov.remove();
+        clearPending(); ov.remove();
         if (typeof Toast !== 'undefined') Toast.info('Vorgemerkte Umfrage entfernt');
     };
 }
@@ -124,9 +153,14 @@ function renderOpts(opts){
 
 function collectOpts(){
     var inputs = document.querySelectorAll('#app-poll-opts input');
-    var out = [];
-    inputs.forEach(function(inp){ out.push(inp.value); });
+    var out = []; inputs.forEach(function(inp){ out.push(inp.value); });
     return out;
+}
+
+function getSelectedColor(){
+    var sel = document.querySelector('#app-poll-colors .app-poll-color.selected');
+    var c = sel && sel.dataset.color;
+    return COLORS[c] ? c : 'purple';
 }
 
 function defaultExpiry(){
@@ -152,6 +186,7 @@ function saveModal(){
         question: q,
         options: opts,
         expires_at: exp ? new Date(exp).toISOString() : null,
+        color: getSelectedColor()
     };
     var ov = document.getElementById('app-poll-ov'); if (ov) ov.remove();
     markBtnActive(true);
@@ -164,13 +199,11 @@ function markBtnActive(active){
     });
 }
 
-/* ─── Poll an Post anhaengen (extrahiert aus Hook fuer Wiederverwendung) ─── */
 function attachPoll(postId, poll){
     return API.post('/community/polls/'+postId+'/set', poll).then(function(r){
         if (r === null) {
             if (typeof Toast !== 'undefined') Toast.error('Umfrage konnte nicht gesetzt werden');
-            markBtnActive(false);
-            return;
+            markBtnActive(false); return;
         }
         if (typeof Toast !== 'undefined') Toast.info('📊 Umfrage angehängt');
         markBtnActive(false);
@@ -180,7 +213,6 @@ function attachPoll(postId, poll){
     });
 }
 
-/* ─── API-Hook: nach erfolgreichem POST /posts → poll setzen ─── */
 (function hookAPI(){
     if (typeof API === 'undefined' || !API.post) { setTimeout(hookAPI, 200); return; }
     if (API._appPollHooked) return; API._appPollHooked = true;
@@ -193,17 +225,14 @@ function attachPoll(postId, poll){
             _pending = null;
             Promise.resolve(promise).then(function(res){
                 if (!res) { markBtnActive(false); return; }
-                // v1.3: Post-ID direkt aus Response — robuster Weg
                 var directId = null;
                 if (res && res.post && res.post.id) directId = res.post.id;
                 else if (res && res.id) directId = res.id;
                 if (directId) { attachPoll(directId, poll); return; }
-                // Fallback v1.2 (alte Logik) — sollte nie greifen, aber sicher ist sicher
                 setTimeout(function(){
                     API.get('/feed?limit=1').then(function(r){
                         var ps = (r && r.posts) || [];
                         if (!ps.length) { markBtnActive(false); return; }
-                        // is_pinned filtern, da Feed nach pinned sortiert
                         var target = ps.find(function(p){ return !p.is_pinned; }) || ps[0];
                         attachPoll(target.id, poll);
                     });
@@ -214,7 +243,6 @@ function attachPoll(postId, poll){
     };
 })();
 
-/* ─── Inject-Loop: Button neben Composer-Buttons platzieren ─── */
 function findAnchor(){
     var wce = document.querySelector('.wce-btn[data-wce-pos="left"]');
     if (wce && wce.offsetParent) return wce;
@@ -243,7 +271,6 @@ _obs.observe(document.body, { childList: true, subtree: true });
 setTimeout(tryInject, 600);
 setTimeout(tryInject, 1800);
 
-/* Route-Wechsel → _pending leeren */
 var _lastPath = location.pathname;
 setInterval(function(){
     if (location.pathname !== _lastPath) {
@@ -252,5 +279,5 @@ setInterval(function(){
     }
 }, 600);
 
-console.log('[app-poll] v1.3 ready');
+console.log('[app-poll] v1.4 ready');
 })();
