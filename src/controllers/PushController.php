@@ -1,11 +1,11 @@
 <?php
 /**
- * glulando.de — Push Controller v2.6 (Lite)
- * v2.6: generateImage gibt jetzt $imgService->lastError an Frontend zurueck
- *       (statt generischem "Bildgenerierung fehlgeschlagen") — bessere Diagnose.
+ * glulando.de — Push Controller v2.7 (Lite)
+ * v2.7: generateImage uebergibt $watermark=true an ImageService — Push-Bilder
+ *       bekommen jetzt automatisch das Roboter-Badge "KI generiert".
+ * v2.6: generateImage gibt $imgService->lastError an Frontend zurueck (Diagnose).
  * v2.5: broadcast() respektiert User-Push-Preferences via trigger 'admin_pushes'.
- *        testPush + inviteNotify bleiben ohne Trigger (sollen IMMER zugestellt werden).
- * v2.4: + push_send_log Tracking (sent/failed/delivered/clicked) + analytics() + trackOpen/trackClick
+ * v2.4: + push_send_log Tracking + analytics() + trackOpen/trackClick
  * v2.3: + DSGVO consent_log bei Push-Subscribe
  * v2.2: + subscriberCount endpoint for social proof
  * v2.1: + generateImage endpoint for AI push images
@@ -311,7 +311,8 @@ class PushController
         $prompt = "Eye-catching notification banner image for: {$context}. Modern, vibrant, clean design with subtle gradients. No text in the image.";
         try {
             $imgService = new ImageService();
-            $url = $imgService->generate($webappId, $prompt, 'landscape_16_9');
+            // watermark=true -> Roboter-Badge "KI generiert" unten rechts (EU AI Act Art. 50)
+            $url = $imgService->generate($webappId, $prompt, 'landscape_16_9', true);
             if (!$url) {
                 $diag = $imgService->lastError ?: 'Unbekannter Fehler';
                 Response::error('KI-Bild: ' . $diag, 500);
