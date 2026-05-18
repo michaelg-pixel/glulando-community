@@ -1,10 +1,9 @@
 /**
- * community-affiliate-button.js v1.2 (Compliance Update)
- * v1.2: + UWG §5a Werbe-Kennzeichnung
- *       - Header: "Anzeige · Affiliate" statt "Empfehlung"
- *       - Provisionshinweis als Footer im Button (Pflichtangabe)
- *       - rel="sponsored noopener nofollow" (vorhanden)
- *       Schliesst Abmahnrisiko Schleichwerbung.
+ * community-affiliate-button.js v1.3 (Dedup-Fix)
+ * v1.3: + Dedup-Schutz — Banner wird NIE zweimal im selben Post gerendert.
+ *       Verhindert Doppelanzeige bei Re-Renders (z.B. nach Poll-Load oder
+ *       Card-Reflow durch MutationObserver anderer Module).
+ * v1.2: UWG §5a Werbe-Kennzeichnung
  * v1.1: Bulk-Meta-Endpoint /api/v1/community/affiliate-feed-meta.
  * v1.0: Erste Version.
  */
@@ -43,14 +42,15 @@ function buildButton(productData, ctx) {
         ? '<img src="' + escAttr(productData.image_url) + '" alt="" style="width:48px;height:48px;border-radius:8px;object-fit:cover;flex-shrink:0;background:rgba(255,255,255,.15)">'
         : '<div style="width:48px;height:48px;border-radius:8px;background:rgba(255,255,255,.15);display:flex;align-items:center;justify-content:center;font-size:22px;flex-shrink:0">\uD83D\uDED2</div>';
 
-    // v1.2: UWG §5a Werbe-Label statt "Empfehlung"
     var adLabel = '\uD83D\uDCE2 Anzeige \u00B7 Affiliate';
-    // v1.2: Pflicht-Disclosure (Provisionshinweis)
     var disclosure = 'Provisionslink \u2014 bei Kauf erhalten Coach und Plattform eine Verg\u00FCtung. Kein Aufpreis f\u00FCr dich.';
 
     var box = document.createElement('div');
     box.className = 'community-aff-btn';
     box.setAttribute('data-ad', '1');
+    /* v1.3: Markierung für Dedup */
+    if (ctx.postId)    box.setAttribute('data-post-id', String(ctx.postId));
+    if (ctx.commentId) box.setAttribute('data-comment-id', String(ctx.commentId));
     box.style.cssText = 'margin:10px 12px 6px;padding:14px 16px 10px;background:linear-gradient(135deg,#10b981,#059669);border-radius:14px;color:#fff;box-shadow:0 4px 14px rgba(16,185,129,.25)';
     box.innerHTML =
         '<div style="display:flex;align-items:center;gap:12px">' +
@@ -66,7 +66,6 @@ function buildButton(productData, ctx) {
                escHtml(btnLabel) + ' \u2192' +
             '</a>' +
         '</div>' +
-        // v1.2: Pflicht-Disclosure-Footer
         '<div style="font-size:10.5px;line-height:1.4;opacity:.85;margin-top:8px;padding-top:8px;border-top:1px solid rgba(255,255,255,.18)">\u2139\uFE0F ' + escHtml(disclosure) + '</div>';
     return box;
 }
@@ -80,6 +79,8 @@ function injectIntoPosts() {
         if (!pid) return;
         var d = meta.posts[String(pid)];
         if (!d) return;
+        /* v1.3: Hartes Dedup — Banner für diesen Post existiert bereits irgendwo in der Card → skip */
+        if (el.querySelector('.community-aff-btn[data-post-id="' + pid + '"]')) return;
         var btn = buildButton(d, {
             source: 'autopost',
             postId: pid,
@@ -96,6 +97,8 @@ function injectIntoPosts() {
         if (!cid) return;
         var d = meta.comments[String(cid)];
         if (!d) return;
+        /* v1.3: Hartes Dedup */
+        if (el.querySelector('.community-aff-btn[data-comment-id="' + cid + '"]')) return;
         var btn = buildButton(d, {
             source: 'context_reply',
             commentId: cid
@@ -122,8 +125,8 @@ async function init() {
 window.reinitAffiliateButtons = function() {
     document.querySelectorAll('[data-aff-injected]').forEach(function(el) {
         delete el.dataset.affInjected;
-        var existing = el.querySelector(':scope > .community-aff-btn');
-        if (existing) existing.remove();
+        /* v1.3: alle inneren Banner sauber entfernen (nicht nur direkte Kinder) */
+        el.querySelectorAll('.community-aff-btn').forEach(function(b) { b.remove(); });
     });
     loaded = false;
     setTimeout(init, 300);
