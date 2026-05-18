@@ -1,8 +1,14 @@
 <?php
 /**
- * glulando.de — Cross-Community Funnel Controller v1.1
+ * glulando.de — Cross-Community Funnel Controller v1.2
+ * v1.2 18.05.2026: SECURITY — joinRecommended() + joinAll() respektieren
+ *      jetzt visibility='paid'. Vorher konnten Member \u{00fc}ber das
+ *      Discover-Overlay (/api/v1/cross-community/join/{wid}) kostenpflichtige
+ *      Communities ohne Bezahlung beitreten. Jetzt: 402 Payment Required
+ *      mit buy_url, der das Frontend auf die /join-Sales-Seite leitet.
+ *      joinAll() \u{00fc}berspringt paid Communities komplett.
  * v1.1: i18n — Email + Match-Reasons sprachgesteuert via webapps.language
- * 
+ *
  * Flow: Ad -> Landing -> Registration -> KI empfiehlt 5 Communities -> Auto-Join
  */
 
@@ -29,6 +35,7 @@ class CrossCommunityFunnelController
             'email_cta'       => 'Jetzt entdecken &rarr;',
             'email_footer'    => 'Mit einem Klick bist du dabei \u{2014} kostenlos und unverbindlich.',
             'welcome'         => 'Willkommen bei %s!',
+            'paid_required'   => 'Diese Community ist kostenpflichtig. Bitte schliesse zuerst deinen Kauf ab.',
         ],
         'en' => [
             'match_interest'  => 'Matches your interest in %s',
@@ -42,6 +49,7 @@ class CrossCommunityFunnelController
             'email_cta'       => 'Discover now &rarr;',
             'email_footer'    => 'Join with one click \u{2014} free and no commitment.',
             'welcome'         => 'Welcome to %s!',
+            'paid_required'   => 'This community is paid. Please complete your purchase first.',
         ],
     ];
 
@@ -73,8 +81,44 @@ class CrossCommunityFunnelController
     }
 
     /**
-     * GET /api/v1/cross-community/recommendations
+     * v1.2: Pr\u{00fc}ft ob eine Community paid ist + ob der User die
+     * Membership-Bedingungen erf\u{00fc}llt. Liest aus webapps.* (visibility,
+     * digistore_product_id) UND aus webapp_access_settings (alte Quelle) damit
+     * beide Datenmodelle abgedeckt sind.
      */
+    private function isPaidCommunity(int $wid): array
+    {
+        $wa = $this->db->queryOne(
+            "SELECT visibility, join_price_eur, digistore_product_id, payment_type, subdomain, name FROM webapps WHERE id = ?",
+            [$wid]
+        );
+        if (!$wa) return ['paid' => false];
+
+        $isPaid = ($wa->visibility ?? '') === 'paid' && !empty($wa->digistore_product_id);
+        if (!$isPaid) {
+            $acc = $this->db->queryOne(
+                "SELECT member_paid_enabled, member_digistore_product_id, member_price_monthly FROM webapp_access_settings WHERE webapp_id = ?",
+                [$wid]
+            );
+            if ($acc && (int)$acc->member_paid_enabled === 1 && !empty($acc->member_digistore_product_id)) {
+                $isPaid = true;
+                $wa->digistore_product_id = $acc->member_digistore_product_id;
+                $wa->join_price_eur = $wa->join_price_eur ?? $acc->member_price_monthly;
+            }
+        }
+
+        if (!$isPaid) return ['paid' => false];
+
+        return [
+            'paid' => true,
+            'price_eur' => $wa->join_price_eur,
+            'payment_type' => $wa->payment_type ?? 'recurring',
+            'buy_url' => 'https://' . $wa->subdomain . '.glulando.de/join',
+            'subdomain' => $wa->subdomain,
+            'name' => $wa->name,
+        ];
+    }
+
     public function recommendations(array $params = []): void
     {
         $userId = $this->getUserId();
@@ -85,7 +129,7 @@ class CrossCommunityFunnelController
 
         $existing = $this->db->query(
             "SELECT r.*, w.name, w.emoji, w.logo_url, w.subdomain, w.primary_color,
-                    w.description, w.niche, w.cover_image_url,
+                    w.description, w.niche, w.cover_image_url, w.visibility, w.join_price_eur,
                     w.members_count + COALESCE((SELECT COUNT(*) FROM fake_community_members f WHERE f.webapp_id = w.id AND f.is_active = 1), 0) as member_count
              FROM cross_community_recommendations r
              JOIN webapps w ON w.id = r.target_webapp_id
@@ -123,7 +167,7 @@ class CrossCommunityFunnelController
 
         $candidates = $this->db->query(
             "SELECT w.id, w.name, w.emoji, w.logo_url, w.subdomain, w.primary_color,
-                    w.description, w.niche, w.cover_image_url, w.language,
+                    w.description, w.niche, w.cover_image_url, w.language, w.visibility, w.join_price_eur,
                     w.members_count + COALESCE((SELECT COUNT(*) FROM fake_community_members f WHERE f.webapp_id = w.id AND f.is_active = 1), 0) as member_count
              FROM webapps w
              WHERE w.status = 'active' AND w.is_discoverable = 1 AND w.visibility != 'secret'
@@ -147,7 +191,7 @@ class CrossCommunityFunnelController
         foreach ($top as $item) {
             $c = $item['community'];
             $this->db->execute(
-                "INSERT INTO cross_community_recommendations 
+                "INSERT INTO cross_community_recommendations
                  (user_id, source_webapp_id, target_webapp_id, match_score, match_reason, status, created_at)
                  VALUES (?, ?, ?, ?, ?, 'shown', NOW())
                  ON DUPLICATE KEY UPDATE match_score = VALUES(match_score), match_reason = VALUES(match_reason), status = 'shown', shown_at = NOW()",
@@ -168,6 +212,10 @@ class CrossCommunityFunnelController
             $rec->niche = $c->niche;
             $rec->cover_image_url = $c->cover_image_url;
             $rec->member_count = (int)$c->member_count;
+            /* v1.2: Paid-Flag damit Frontend Button-Text anpassen kann */
+            $rec->visibility = $c->visibility ?? 'public';
+            $rec->is_paid = ($c->visibility ?? '') === 'paid';
+            $rec->join_price_eur = $c->join_price_eur ?? null;
             $results[] = $rec;
         }
 
@@ -198,7 +246,9 @@ class CrossCommunityFunnelController
         return $niche ? self::t($lang, 'match_topic', $niche) : self::t($lang, 'match_default');
     }
 
-    /** POST /api/v1/cross-community/join/{webappId} */
+    /** POST /api/v1/cross-community/join/{webappId}
+     *  v1.2: SECURITY — paid Communities blockieren + buy_url zurueckgeben.
+     */
     public function joinRecommended(array $params = []): void
     {
         $userId = $this->getUserId();
@@ -206,9 +256,25 @@ class CrossCommunityFunnelController
         $wid = (int)($params['webappId'] ?? 0);
         if (!$wid) { Response::error('webapp_id fehlt.', 422); return; }
 
-        $wa = $this->db->queryOne("SELECT id, name, visibility FROM webapps WHERE id = ? AND status = 'active'", [$wid]);
+        $wa = $this->db->queryOne("SELECT id, name, visibility, subdomain FROM webapps WHERE id = ? AND status = 'active'", [$wid]);
         if (!$wa) { Response::error('Community nicht gefunden.', 404); return; }
         if (($wa->visibility ?? '') === 'secret') { Response::error('Nicht verf\u{00fc}gbar.', 403); return; }
+
+        $lang = $this->getWebappLang((int)($GLOBALS['webapp_id'] ?? 0));
+
+        /* v1.2: Paid-Community? -> kein Auto-Join, sondern Buy-URL zurueck */
+        $paid = $this->isPaidCommunity($wid);
+        if ($paid['paid']) {
+            Response::error(self::t($lang, 'paid_required'), 402, [
+                'paid_community'  => true,
+                'webapp_id'       => $wid,
+                'name'            => $paid['name'],
+                'price_eur'       => $paid['price_eur'],
+                'payment_type'    => $paid['payment_type'],
+                'buy_url'         => $paid['buy_url'],
+            ]);
+            return;
+        }
 
         $ex = $this->db->queryOne("SELECT id FROM user_community_memberships WHERE user_id = ? AND webapp_id = ?", [$userId, $wid]);
         if ($ex) {
@@ -221,26 +287,40 @@ class CrossCommunityFunnelController
         $this->db->execute("UPDATE webapps SET members_count = members_count + 1 WHERE id = ?", [$wid]);
         $this->db->execute("UPDATE cross_community_recommendations SET status = 'joined', acted_at = NOW() WHERE user_id = ? AND target_webapp_id = ?", [$userId, $wid]);
 
-        $lang = $this->getWebappLang((int)($GLOBALS['webapp_id'] ?? 0));
         Response::success(['webapp_id' => $wid, 'name' => $wa->name], self::t($lang, 'welcome', $wa->name));
     }
 
-    /** POST /api/v1/cross-community/join-all */
+    /** POST /api/v1/cross-community/join-all
+     *  v1.2: SECURITY — paid Communities werden \u{00fc}bersprungen.
+     */
     public function joinAll(array $params = []): void
     {
         $userId = $this->getUserId();
         if (!$userId) { Response::error('Nicht authentifiziert.', 401); return; }
 
         $recs = $this->db->query(
-            "SELECT r.target_webapp_id, w.name FROM cross_community_recommendations r
+            "SELECT r.target_webapp_id, w.name, w.visibility, w.digistore_product_id, w.subdomain
+             FROM cross_community_recommendations r
              JOIN webapps w ON w.id = r.target_webapp_id
              WHERE r.user_id = ? AND r.status IN ('pending','shown') AND w.status = 'active' AND w.visibility != 'secret'",
             [$userId]
         );
 
         $joined = [];
+        $skippedPaid = [];
         foreach ($recs ?: [] as $r) {
             $wid = (int)$r->target_webapp_id;
+
+            /* v1.2: Paid \u{00fc}berspringen — User muss explizit kaufen */
+            if (($r->visibility ?? '') === 'paid' || $this->isPaidCommunity($wid)['paid']) {
+                $skippedPaid[] = [
+                    'webapp_id' => $wid,
+                    'name'      => $r->name,
+                    'buy_url'   => 'https://' . $r->subdomain . '.glulando.de/join',
+                ];
+                continue;
+            }
+
             $ex = $this->db->queryOne("SELECT id FROM user_community_memberships WHERE user_id = ? AND webapp_id = ?", [$userId, $wid]);
             if (!$ex) {
                 $this->db->insert("INSERT INTO user_community_memberships (user_id, webapp_id, role, joined_at) VALUES (?, ?, 'member', NOW())", [$userId, $wid]);
@@ -250,7 +330,11 @@ class CrossCommunityFunnelController
             $joined[] = ['webapp_id' => $wid, 'name' => $r->name];
         }
 
-        Response::success(['joined' => $joined, 'count' => count($joined)]);
+        Response::success([
+            'joined'       => $joined,
+            'count'        => count($joined),
+            'skipped_paid' => $skippedPaid,
+        ]);
     }
 
     /** POST /api/v1/cross-community/dismiss/{webappId} */
