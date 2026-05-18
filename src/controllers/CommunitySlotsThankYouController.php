@@ -1,17 +1,20 @@
 <?php
 /**
- * glulando.de — Community Slots Thank You Controller v1.0
+ * glulando.de — Community Slots Thank You Controller v1.1
+ *
+ * v1.1 18.05.2026: FIX Unicode-Escapes — PHP Heredoc interpretiert nur
+ *      \u{XXXX} mit geschweiften Klammern (PHP 7+). \uXXXX ohne
+ *      Klammern + UTF-16 Surrogate Pairs (\uD83C\uDFE2) wurden literal
+ *      ausgegeben. Jetzt alle Unicode-Punkte korrekt als \u{XXXX} oder
+ *      HTML-Entities.
  *
  * Oeffentliche DS24-Dankesseite nach Kauf eines Community-Slot-Pakets.
  * URL: https://glulando.de/danke/slots/{pack}
  *
- * Pack-IDs (aus admin-home-coms-plus-btn.js + platform_settings.lite_addon_community_slots_map):
+ * Pack-IDs (aus admin-home-coms-plus-btn.js):
  *   3   -> DS24-Produkt 690165 (+3 Communities)
  *   5   -> DS24-Produkt 690166 (+5 Communities)
  *   10  -> DS24-Produkt 690168 (+10 Communities)
- *
- * Keine Auth-Middleware — oeffentlich (DS24 leitet hier hin nach Kauf).
- * Footer: Impressum, Datenschutz, AGB, Widerruf (analog FeatureThankYouController).
  */
 
 namespace Glulando\Controllers;
@@ -19,9 +22,9 @@ namespace Glulando\Controllers;
 class CommunitySlotsThankYouController
 {
     private const PACKS = [
-        '3'  => ['slots' => 3,  'label' => 'Starter-Paket',    'price' => '49 \u20AC', 'productId' => '690165'],
-        '5'  => ['slots' => 5,  'label' => 'Wachstums-Paket',  'price' => '79 \u20AC', 'productId' => '690166'],
-        '10' => ['slots' => 10, 'label' => 'Profi-Paket',      'price' => '149 \u20AC','productId' => '690168'],
+        '3'  => ['slots' => 3,  'label' => 'Starter-Paket',   'productId' => '690165'],
+        '5'  => ['slots' => 5,  'label' => 'Wachstums-Paket', 'productId' => '690166'],
+        '10' => ['slots' => 10, 'label' => 'Profi-Paket',     'productId' => '690168'],
     ];
 
     public function show(array $params): void
@@ -41,7 +44,6 @@ class CommunitySlotsThankYouController
     {
         $slots = (int)$pack['slots'];
         $label = htmlspecialchars($pack['label']);
-        $price = htmlspecialchars($pack['price']);
 
         http_response_code(200);
         header('Content-Type: text/html; charset=utf-8');
@@ -53,7 +55,7 @@ class CommunitySlotsThankYouController
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
-<title>Kauf erfolgreich — +{$slots} Community-Slots</title>
+<title>Kauf erfolgreich \u{2014} +{$slots} Community-Slots</title>
 <style>
 *{box-sizing:border-box}
 body{margin:0;background:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#1e293b;-webkit-font-smoothing:antialiased;line-height:1.5}
@@ -87,51 +89,51 @@ h1{margin:0 0 6px;font-size:22px;color:#0f172a}
 <body>
 <div class="wrap">
   <div class="card">
-    <div class="icon">\u2795</div>
+    <div class="icon">\u{2795}</div>
     <h1>Kauf erfolgreich!</h1>
-    <p class="subtitle">Deine zus\u00e4tzlichen Community-Slots sind freigeschaltet.</p>
+    <p class="subtitle">Deine zus\u{00e4}tzlichen Community-Slots sind freigeschaltet.</p>
 
     <div class="feature-box">
       <span class="small">Dein Paket</span>
-      <span class="name">\uD83C\uDFE2 +{$slots} Communities &middot; {$label}</span>
-      <span class="desc">Du kannst jetzt {$slots} weitere eigenst\u00e4ndige Communities mit eigener Subdomain anlegen.</span>
+      <span class="name">\u{1F3E2} +{$slots} Communities &middot; {$label}</span>
+      <span class="desc">Du kannst jetzt {$slots} weitere eigenst\u{00e4}ndige Communities mit eigener Subdomain anlegen.</span>
     </div>
 
     <ol class="steps">
       <li>
-        <strong>\uD83D\uDCE7 Best\u00e4tigungsmail pr\u00fcfen</strong>
-        <small>Du erh\u00e4ltst in den n\u00e4chsten Minuten eine Email von Digistore24 mit der Kaufbest\u00e4tigung.</small>
+        <strong>\u{1F4E7} Best\u{00e4}tigungsmail pr\u{00fc}fen</strong>
+        <small>Du erh\u{00e4}ltst in den n\u{00e4}chsten Minuten eine Email von Digistore24 mit der Kaufbest\u{00e4}tigung.</small>
       </li>
       <li>
-        <strong>\uD83D\uDD11 Ins Admin-Dashboard einloggen</strong>
+        <strong>\u{1F511} Ins Admin-Dashboard einloggen</strong>
         <small>Mit deinen bekannten Zugangsdaten unter app.glulando.de/login.</small>
       </li>
       <li>
-        <strong>\u2795 Neue Community anlegen</strong>
-        <small>Klicke auf das + neben deinen Communities. Name, Nische, Subdomain und Sichtbarkeit (kostenlos / kostenpflichtig / geheim) w\u00e4hlen \u2014 fertig.</small>
+        <strong>\u{2795} Neue Community anlegen</strong>
+        <small>Klicke auf das + neben deinen Communities. Name, Nische, Subdomain und Sichtbarkeit (kostenlos / kostenpflichtig / geheim) w\u{00e4}hlen \u{2014} fertig.</small>
       </li>
     </ol>
 
     <div class="ds24-hint">
-      \uD83D\uDCB3 Abbuchung erfolgt durch <strong>Digistore24 GmbH</strong>
+      \u{1F4B3} Abbuchung erfolgt durch <strong>Digistore24 GmbH</strong>
     </div>
 
-    <a class="cta" href="https://app.glulando.de/admin/home">Jetzt Community anlegen \u2192</a>
+    <a class="cta" href="https://app.glulando.de/admin/home">Jetzt Community anlegen \u{2192}</a>
 
     <div class="support">
-      Slots noch nicht sichtbar? Bitte 1\u20132 Minuten warten und Seite neu laden. Bei Problemen: <a href="mailto:support@glulando.de">support@glulando.de</a>
+      Slots noch nicht sichtbar? Bitte 1\u{2013}2 Minuten warten und Seite neu laden. Bei Problemen: <a href="mailto:support@glulando.de">support@glulando.de</a>
     </div>
   </div>
 
   <div class="footer">
     <a href="/legal/impressum">Impressum</a>
-    <span class="sep">\u00b7</span>
+    <span class="sep">\u{00b7}</span>
     <a href="/legal/datenschutz">Datenschutz</a>
-    <span class="sep">\u00b7</span>
+    <span class="sep">\u{00b7}</span>
     <a href="/legal/agb">AGB</a>
-    <span class="sep">\u00b7</span>
+    <span class="sep">\u{00b7}</span>
     <a href="/legal/widerrufsbelehrung">Widerruf</a>
-    <div style="margin-top:8px">\u00a9 glulando.de</div>
+    <div style="margin-top:8px">\u{00a9} glulando.de</div>
   </div>
 </div>
 </body>
