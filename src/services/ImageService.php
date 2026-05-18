@@ -1,10 +1,12 @@
 <?php
 /**
- * glulando.de — ImageService v1.2
- * v1.2: Watermark optional ($watermark Param in generate()) — Default off
- *       um Landing-Page-Bilder nicht zu stoeren. PushController setzt es explizit auf true.
- * v1.1: + applyAiWatermark() stempelt Roboter-Kopf + "KI generiert"-Badge.
- *       + $lastError Property fuer bessere Frontend-Diagnose.
+ * glulando.de — ImageService v1.3
+ * v1.3: + Multi-Modell-Fallbacks analog zu BrandingAutoGenService v1.6:
+ *         Fal: flux/schnell -> recraft-v3 (bei 401/403/Tier-Fehlern)
+ *         OpenAI: dall-e-3 -> dall-e-2 (bei "does not exist"/"do not have access")
+ *       lastError sammelt jetzt alle Versuche zur besseren Diagnose.
+ * v1.2: Watermark optional via $watermark Param.
+ * v1.1: + applyAiWatermark() (Roboter-Badge) + $lastError Property.
  * v1.0: Generiert Bilder via Fal.ai (Flux Schnell), Fallback OpenAI DALL-E 3.
  */
 
@@ -22,33 +24,29 @@ class ImageService
         $this->db = Database::getInstance();
     }
 
-    /**
-     * Generiert ein Bild passend zum Kontext und speichert es lokal.
-     * @param bool $watermark Wenn true, wird ein "KI generiert"-Badge unten rechts gestempelt.
-     * @return string|null  URL zum gespeicherten Bild oder null bei Fehler
-     */
     public function generate(int $wid, string $prompt, string $size = 'landscape_16_9', bool $watermark = false): ?string
     {
         $this->lastError = '';
+        $errors = [];
         $keys = AiKeyResolver::resolve($wid);
-
         $fullPrompt = "Professional high-quality stock photo, modern and clean aesthetic, soft lighting, no text overlays. Subject: {$prompt}";
 
         $imageUrl = null;
 
         if (!empty($keys->fal_api_key)) {
             $imageUrl = $this->generateFal($keys->fal_api_key, $fullPrompt, $size);
-        } else {
-            $this->lastError = 'Kein Fal.ai-Key';
+            if (!$imageUrl && $this->lastError) $errors[] = $this->lastError;
         }
 
         if (!$imageUrl && !empty($keys->openai_api_key)) {
-            $this->lastError = '';
             $imageUrl = $this->generateDalle($keys->openai_api_key, $fullPrompt, $size);
+            if (!$imageUrl && $this->lastError) $errors[] = $this->lastError;
         }
 
         if (!$imageUrl) {
-            if (!$this->lastError) $this->lastError = 'Keine KI-API verfuegbar (Fal/OpenAI Key fehlt)';
+            $this->lastError = $errors
+                ? implode(' | ', $errors)
+                : 'Keine KI-API verfuegbar (Fal/OpenAI Key fehlt)';
             error_log("[ImageService] Kein Bild generiert: " . $this->lastError);
             return null;
         }
@@ -68,7 +66,7 @@ class ImageService
         return $map[$sectionType] ?? "Modern business scene related to: {$adminContext}";
     }
 
-    /* ── Fal.ai (Flux Schnell) ─────────────────────────────── */
+    /* ── Fal.ai (Flux Schnell -> recraft-v3) ───────────────── */
 
     private function generateFal(string $key, string $prompt, string $size): ?string
     {
@@ -80,66 +78,95 @@ class ImageService
             'portrait_4_3'   => 'portrait_4_3',
         ];
         $falSize = $sizeMap[$size] ?? 'landscape_16_9';
+        $models = ['fal-ai/flux/schnell', 'fal-ai/recraft-v3'];
 
-        $payload = [
-            'prompt'     => $prompt,
-            'image_size' => $falSize,
-            'num_images' => 1,
-            'num_inference_steps' => 4,
-            'enable_safety_checker' => true,
-        ];
-
-        try {
-            $body = $this->curlPost(
-                'https://fal.run/fal-ai/flux/schnell',
-                $payload,
-                ["Authorization: Key {$key}", 'Content-Type: application/json']
-            );
-            $data = json_decode($body, true);
-            if (!empty($data['images'][0]['url'])) return $data['images'][0]['url'];
-            $msg = $data['detail'] ?? $data['error'] ?? substr($body, 0, 200);
-            $this->lastError = 'Fal.ai: ' . (is_string($msg) ? $msg : json_encode($msg));
-            error_log("[ImageService] " . $this->lastError);
-        } catch (\Throwable $e) {
-            $this->lastError = 'Fal.ai Exception: ' . $e->getMessage();
-            error_log("[ImageService] " . $this->lastError);
+        $lastErr = '';
+        foreach ($models as $model) {
+            $payload = [
+                'prompt'              => $prompt,
+                'image_size'          => $falSize,
+                'num_images'          => 1,
+                'num_inference_steps' => 4,
+                'enable_safety_checker' => true,
+            ];
+            try {
+                $body = $this->curlPost(
+                    "https://fal.run/{$model}",
+                    $payload,
+                    ["Authorization: Key {$key}", 'Content-Type: application/json']
+                );
+                $data = json_decode($body, true);
+                if (!empty($data['images'][0]['url'])) {
+                    $this->lastError = '';
+                    return $data['images'][0]['url'];
+                }
+                $msg = $data['detail'] ?? $data['error'] ?? substr($body, 0, 200);
+                if (is_array($msg)) $msg = json_encode($msg);
+                $lastErr = "Fal {$model}: " . $msg;
+                error_log("[ImageService] " . $lastErr);
+                // Bei 401/403/Tier -> nächstes Modell. Bei anderen Fehlern abbrechen.
+                if (stripos((string)$msg, '401') === false
+                    && stripos((string)$msg, '403') === false
+                    && stripos((string)$msg, 'access') === false
+                    && stripos((string)$msg, 'tier') === false
+                    && stripos((string)$msg, 'forbidden') === false) {
+                    break;
+                }
+            } catch (\Throwable $e) {
+                $lastErr = "Fal {$model} Exception: " . $e->getMessage();
+                error_log("[ImageService] " . $lastErr);
+            }
         }
+        $this->lastError = $lastErr ?: 'Fal alle Modelle fehlgeschlagen';
         return null;
     }
 
-    /* ── OpenAI DALL-E 3 (Fallback) ────────────────────────── */
+    /* ── OpenAI DALL-E (dall-e-3 -> dall-e-2 Fallback) ─────── */
 
     private function generateDalle(string $key, string $prompt, string $size): ?string
     {
-        $dalleSize = match ($size) {
+        $sizeFor3 = match ($size) {
             'square', 'square_hd' => '1024x1024',
             'portrait_4_3'        => '1024x1792',
             default               => '1792x1024',
         };
 
-        $payload = [
-            'model'  => 'dall-e-3',
-            'prompt' => $prompt,
-            'n'      => 1,
-            'size'   => $dalleSize,
-            'quality' => 'standard',
-        ];
+        $lastErr = '';
+        foreach (['dall-e-3', 'dall-e-2'] as $model) {
+            $payload = [
+                'model'  => $model,
+                'prompt' => $prompt,
+                'n'      => 1,
+                'size'   => $model === 'dall-e-3' ? $sizeFor3 : '1024x1024', // dall-e-2 nur Squares
+            ];
+            if ($model === 'dall-e-3') $payload['quality'] = 'standard';
 
-        try {
-            $body = $this->curlPost(
-                'https://api.openai.com/v1/images/generations',
-                $payload,
-                ["Authorization: Bearer {$key}", 'Content-Type: application/json']
-            );
-            $data = json_decode($body, true);
-            if (!empty($data['data'][0]['url'])) return $data['data'][0]['url'];
-            $msg = $data['error']['message'] ?? substr($body, 0, 200);
-            $this->lastError = 'OpenAI: ' . $msg;
-            error_log("[ImageService] " . $this->lastError);
-        } catch (\Throwable $e) {
-            $this->lastError = 'OpenAI Exception: ' . $e->getMessage();
-            error_log("[ImageService] " . $this->lastError);
+            try {
+                $body = $this->curlPost(
+                    'https://api.openai.com/v1/images/generations',
+                    $payload,
+                    ["Authorization: Bearer {$key}", 'Content-Type: application/json']
+                );
+                $data = json_decode($body, true);
+                if (!empty($data['data'][0]['url'])) {
+                    $this->lastError = '';
+                    return $data['data'][0]['url'];
+                }
+                $msg = $data['error']['message'] ?? substr($body, 0, 200);
+                $lastErr = "OpenAI {$model}: " . $msg;
+                error_log("[ImageService] " . $lastErr);
+                // Bei Modell-Zugriff-Problem -> nächstes Modell, sonst abbrechen
+                if (stripos($msg, 'does not exist') === false
+                    && stripos($msg, 'do not have access') === false
+                    && stripos($msg, 'model_not_found') === false) {
+                    break;
+                }
+            } catch (\Throwable $e) {
+                $lastErr = "OpenAI {$model} Exception: " . $e->getMessage();
+                error_log("[ImageService] " . $lastErr);
+            }
         }
+        $this->lastError = $lastErr ?: 'OpenAI alle Modelle fehlgeschlagen';
         return null;
     }
 
@@ -195,16 +222,10 @@ class ImageService
         }
     }
 
-    /**
-     * Stempelt einen Roboter-Kopf + "KI generiert"-Badge unten rechts auf das Bild.
-     * EU AI Act Art. 50 Transparenz-Kennzeichnung.
-     */
+    /** Stempelt Roboter-Kopf + "KI generiert"-Badge unten rechts. */
     private function applyAiWatermark(string $path, string $ext): void
     {
-        if (!function_exists('imagecreatefromjpeg')) {
-            error_log("[ImageService] GD nicht verfuegbar — Watermark uebersprungen");
-            return;
-        }
+        if (!function_exists('imagecreatefromjpeg')) return;
 
         try {
             $src = match ($ext) {
@@ -220,13 +241,12 @@ class ImageService
             $w = imagesx($src);
             $h = imagesy($src);
             $scale = max(1.0, $w / 800);
-            $bw    = (int)(160 * $scale);
-            $bh    = (int)(44 * $scale);
-            $pad   = (int)(14 * $scale);
-            $bx    = $w - $bw - $pad;
-            $by    = $h - $bh - $pad;
+            $bw = (int)(160 * $scale);
+            $bh = (int)(44 * $scale);
+            $pad = (int)(14 * $scale);
+            $bx = $w - $bw - $pad;
+            $by = $h - $bh - $pad;
 
-            // Halb-transparente Box
             $bg = imagecolorallocatealpha($src, 17, 24, 39, 40);
             imagefilledrectangle($src, $bx, $by, $bx + $bw, $by + $bh, $bg);
 
@@ -234,9 +254,8 @@ class ImageService
             $black  = imagecolorallocate($src, 17, 24, 39);
             $accent = imagecolorallocate($src, 139, 92, 246);
 
-            // Roboter-Kopf
             $hx = $bx + (int)(10 * $scale);
-            $hy = $by + (int)(8  * $scale);
+            $hy = $by + (int)(8 * $scale);
             $hs = (int)(28 * $scale);
 
             imagesetthickness($src, max(2, (int)(2 * $scale)));
@@ -252,7 +271,6 @@ class ImageService
             $mY = $hy + (int)(22 * $scale);
             imagefilledrectangle($src, $hx + (int)(6*$scale), $mY, $hx + $hs - (int)(6*$scale), $mY + (int)(3*$scale), $black);
 
-            // Text "KI generiert"
             $tx = $hx + $hs + (int)(10 * $scale);
             $ty = $by + (int)(14 * $scale);
             $fontSize = $scale >= 1.5 ? 5 : 4;
@@ -271,8 +289,6 @@ class ImageService
             error_log("[ImageService] Watermark fehlgeschlagen: " . $e->getMessage());
         }
     }
-
-    /* ── cURL Helper ───────────────────────────────────────── */
 
     private function curlPost(string $url, array $payload, array $headers): string
     {
