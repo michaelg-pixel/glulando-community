@@ -1,13 +1,19 @@
 /**
- * glulando — Admin Home Communities Plus Button v3 (DS24-Direct + SuperAdmin-Skip)
- * v3 05.05.2026:
- *  - SuperAdmin (quota.unlimited === true) → direkt openCreate(), kein Modal
- *  - Upsell-Modal: 3 separate Pakete (3/5/10 Communities) mit DIREKTEN
- *    DS24-Checkout-Links (690165 / 690166 / 690168) statt Sammel-Link
- *    auf nicht existierendes /upsell.
- * v2: Quota-Check vor Modal-Open. Wenn Slots verfuegbar → Addon-Modal,
- *     sonst Upsell-Modal (Bridge: window.glAddonBanner).
- * v1: Injizierte den vollen 3-Step-Wizard ohne Quota-Check.
+ * glulando — Admin Home Communities Plus Button v4 (Desktop = Mobile Sync)
+ * v4 18.05.2026:
+ *  - Statt bridge.openCreate() (einfaches 2-Feld-Modal) wird jetzt
+ *    window.__ahcOpenCreate() aufgerufen — das volle 3-Step-Modal mit
+ *    Niche, Visibility (oeffentlich/kostenpflichtig/geheim), Payment-
+ *    Feldern (Preis, Stripe ID, Digistore ID, einmalig/Abo) und
+ *    Branding (Logo, Farbschemas). Damit ist Desktop-Verhalten 1:1
+ *    identisch mit dem Mobile-Bottom-Sheet (admin-home-community-mobile.js).
+ *  - Quota-Check (verfuegbare Slots / unlimited fuer SuperAdmin) bleibt.
+ *    Bei 0 Slots: weiterhin Upsell-Modal mit DS24-Packs.
+ *  - Nach Create: bridge.fetchQuota() refresht den Slot-Counter +
+ *    __ahcReload() laedt die Community-Liste neu.
+ * v3 05.05.2026: SuperAdmin-Skip + DS24-Direct-Pack-Links.
+ * v2: Quota-Check vor Modal-Open.
+ * v1: Initial.
  */
 (function(){
 'use strict';
@@ -19,6 +25,22 @@ var DS24_PACKS = [
     { slots: 10, productId: '690168', popular: false }
 ];
 var DS24_BASE = 'https://www.digistore24.com/product/';
+
+function openFullCreate(){
+    if(typeof window.__ahcOpenCreate !== 'function'){
+        if(typeof Toast !== 'undefined') Toast.error('Community-Erstellung nicht verf\u00fcgbar');
+        return;
+    }
+    window.__ahcOpenCreate(function(){
+        try { window.glAddonBanner && window.glAddonBanner.fetchQuota && window.glAddonBanner.fetchQuota(); } catch(_){}
+        var tries = 0;
+        var reload = function(){
+            if(typeof window.__ahcReload === 'function'){ window.__ahcReload(); return; }
+            if(++tries < 5) setTimeout(reload, 300);
+        };
+        reload();
+    });
+}
 
 function injectPlusBtn(){
     if(location.pathname !== '/admin/home') return;
@@ -46,26 +68,27 @@ function injectPlusBtn(){
         e.stopPropagation();
 
         var bridge = window.glAddonBanner;
-        if (!bridge || typeof bridge.openCreate !== 'function') {
-            if(typeof Toast !== 'undefined') Toast.error('Community-Erstellung nicht verf\u00fcgbar');
-            return;
-        }
-
-        /* Quota frisch holen damit unlimited-Flag aktuell ist */
-        var quota = bridge.getQuota && bridge.getQuota();
-        if (!quota) {
+        var quota = bridge && bridge.getQuota && bridge.getQuota();
+        if (!quota && bridge && bridge.fetchQuota) {
             try { quota = await bridge.fetchQuota(); } catch(_){}
         }
 
-        /* v3: SuperAdmin-Skip */
+        /* SuperAdmin / unlimited */
         if (quota && quota.unlimited === true) {
-            bridge.openCreate();
+            openFullCreate();
             return;
         }
 
-        var available = parseInt(quota && quota.available || 0);
+        /* Wenn Quota gar nicht ermittelbar (z.B. Endpoint-Fehler): trotzdem oeffnen.
+           Backend wird ggf. mit 402 abweisen. Besser als komplett blockieren. */
+        if (!quota) {
+            openFullCreate();
+            return;
+        }
+
+        var available = parseInt(quota.available || 0);
         if (available > 0) {
-            bridge.openCreate();
+            openFullCreate();
         } else {
             showUpsellHint(quota);
         }
@@ -125,14 +148,12 @@ function showUpsellHint(quota){
     document.getElementById('glu-close').addEventListener('click', close);
     modal.addEventListener('click', function(e){ if(e.target===modal) close(); });
 
-    /* Hover-Effekte */
     modal.querySelectorAll('.gl-pack').forEach(function(el){
         el.addEventListener('mouseenter', function(){ el.style.transform='translateY(-1px)'; el.style.boxShadow='0 4px 12px rgba(0,0,0,.08)'; });
         el.addEventListener('mouseleave', function(){ el.style.transform=''; el.style.boxShadow=''; });
     });
 }
 
-/* Watch — inject whenever #ask-coms erscheint */
 new MutationObserver(function(){
     if(location.pathname === '/admin/home') injectPlusBtn();
 }).observe(document.body, {childList:true, subtree:true});
