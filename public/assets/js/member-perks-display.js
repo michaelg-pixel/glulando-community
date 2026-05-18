@@ -1,6 +1,11 @@
 /**
- * member-perks-display.js v1.0
- * Rendert eingeloeste Perks (Badge, Avatar-Frame) im UI.
+ * member-perks-display.js v1.1
+ * v1.1: + window.RefreshPerksOnDom = applyToDom (Race-Fix beim First-Login).
+ *       Erlaubt es community-avatar-userid-patch.js, Perks-Display direkt
+ *       nach dem data-user-id-Mapping zu triggern, statt auf den naechsten
+ *       1.2s-Interval-Tick zu warten. Vorher: Badges erschienen erst nach
+ *       Page-Refresh.
+ * v1.0: Rendert eingeloeste Perks (Badge, Avatar-Frame) im UI.
  * - Eigene Perks: holt /gamification/perks bei Login + nach Redemption
  * - Fremde Perks: holt /gamification/perks/public on-demand fuer Feed-User
  * - DOM-Observer fuegt Badge/Frame an Avatars + Username hinzu (idempotent)
@@ -219,7 +224,11 @@ var bootInt = setInterval(function(){
     }
 }, 500);
 
-// Globale Trigger-Funktion fuer andere Patches
+// Globale Trigger-Funktionen fuer andere Patches
 window.RefreshMyPerks = refreshAfterRedemption;
+// v1.1: Direkter DOM-Trigger ohne Re-Fetch (genutzt von community-avatar-userid-patch.js
+// nach Mapping data-author-id → data-user-id, damit Badges sofort beim First-Login
+// erscheinen statt erst beim naechsten 1.2s-Interval-Tick)
+window.RefreshPerksOnDom = applyToDom;
 
 })();
