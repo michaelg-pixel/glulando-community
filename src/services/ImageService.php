@@ -1,8 +1,10 @@
 <?php
 /**
- * glulando.de — ImageService v1.0
- * Generiert Bilder via Fal.ai (Flux Schnell) und speichert lokal
- * Fallback: OpenAI DALL-E 3 wenn kein Fal-Key vorhanden
+ * glulando.de — ImageService v1.1
+ * v1.1: + applyAiWatermark() stempelt Roboter-Kopf + "KI generiert"-Badge
+ *         unten rechts auf jedes generierte Bild (EU AI Act Art. 50 Transparenz).
+ *       + $lastError Property fuer bessere Frontend-Diagnose.
+ * v1.0: Generiert Bilder via Fal.ai (Flux Schnell), Fallback OpenAI DALL-E 3.
  */
 
 namespace Glulando\Services;
@@ -12,6 +14,7 @@ use Glulando\Core\Database;
 class ImageService
 {
     private Database $db;
+    public string $lastError = '';
 
     public function __construct()
     {
@@ -24,35 +27,33 @@ class ImageService
      */
     public function generate(int $wid, string $prompt, string $size = 'landscape_16_9'): ?string
     {
+        $this->lastError = '';
         $keys = AiKeyResolver::resolve($wid);
 
-        // Prompt immer auf Englisch + Foto-Stil
         $fullPrompt = "Professional high-quality stock photo, modern and clean aesthetic, soft lighting, no text overlays. Subject: {$prompt}";
 
         $imageUrl = null;
 
-        // 1) Fal.ai (Flux Schnell) — bevorzugt
         if (!empty($keys->fal_api_key)) {
             $imageUrl = $this->generateFal($keys->fal_api_key, $fullPrompt, $size);
+        } else {
+            $this->lastError = 'Kein Fal.ai-Key';
         }
 
-        // 2) Fallback: OpenAI DALL-E 3
         if (!$imageUrl && !empty($keys->openai_api_key)) {
+            $this->lastError = '';
             $imageUrl = $this->generateDalle($keys->openai_api_key, $fullPrompt, $size);
         }
 
         if (!$imageUrl) {
-            error_log("[ImageService] Kein Bild generiert — keine API-Keys oder Fehler");
+            if (!$this->lastError) $this->lastError = 'Keine KI-API verfuegbar (Fal/OpenAI Key fehlt)';
+            error_log("[ImageService] Kein Bild generiert: " . $this->lastError);
             return null;
         }
 
-        // Bild herunterladen und lokal speichern
         return $this->downloadAndStore($imageUrl, $wid);
     }
 
-    /**
-     * Generiert einen Bild-Prompt basierend auf Section-Typ und Admin-Kontext
-     */
     public function buildPromptForSection(string $sectionType, string $adminContext): string
     {
         $map = [
@@ -62,7 +63,6 @@ class ImageService
             'products'  => "Clean product display or service visualization for: {$adminContext}",
             'cases'     => "Successful person celebrating achievement in context of: {$adminContext}",
         ];
-
         return $map[$sectionType] ?? "Modern business scene related to: {$adminContext}";
     }
 
@@ -70,7 +70,6 @@ class ImageService
 
     private function generateFal(string $key, string $prompt, string $size): ?string
     {
-        // Fal.ai Flux size mapping
         $sizeMap = [
             'landscape_16_9' => 'landscape_16_9',
             'landscape_4_3'  => 'landscape_4_3',
@@ -95,16 +94,14 @@ class ImageService
                 ["Authorization: Key {$key}", 'Content-Type: application/json']
             );
             $data = json_decode($body, true);
-
-            if (!empty($data['images'][0]['url'])) {
-                return $data['images'][0]['url'];
-            }
-
-            error_log("[ImageService] Fal.ai Fehler: " . substr($body, 0, 300));
+            if (!empty($data['images'][0]['url'])) return $data['images'][0]['url'];
+            $msg = $data['detail'] ?? $data['error'] ?? substr($body, 0, 200);
+            $this->lastError = 'Fal.ai: ' . (is_string($msg) ? $msg : json_encode($msg));
+            error_log("[ImageService] " . $this->lastError);
         } catch (\Throwable $e) {
-            error_log("[ImageService] Fal.ai Exception: " . $e->getMessage());
+            $this->lastError = 'Fal.ai Exception: ' . $e->getMessage();
+            error_log("[ImageService] " . $this->lastError);
         }
-
         return null;
     }
 
@@ -133,25 +130,29 @@ class ImageService
                 ["Authorization: Bearer {$key}", 'Content-Type: application/json']
             );
             $data = json_decode($body, true);
-
-            if (!empty($data['data'][0]['url'])) {
-                return $data['data'][0]['url'];
-            }
-
-            error_log("[ImageService] DALL-E Fehler: " . substr($body, 0, 300));
+            if (!empty($data['data'][0]['url'])) return $data['data'][0]['url'];
+            $msg = $data['error']['message'] ?? substr($body, 0, 200);
+            $this->lastError = 'OpenAI: ' . $msg;
+            error_log("[ImageService] " . $this->lastError);
         } catch (\Throwable $e) {
-            error_log("[ImageService] DALL-E Exception: " . $e->getMessage());
+            $this->lastError = 'OpenAI Exception: ' . $e->getMessage();
+            error_log("[ImageService] " . $this->lastError);
         }
-
         return null;
     }
 
-    /* ── Download + lokaler Speicher ───────────────────────── */
+    /* ── Download + lokaler Speicher + Watermark ───────────── */
 
     private function downloadAndStore(string $url, int $wid): ?string
     {
         $uploadDir = $_SERVER['DOCUMENT_ROOT'] . "/uploads/{$wid}/ki-images";
-        if (!is_dir($uploadDir)) mkdir($uploadDir, 0755, true);
+        if (!is_dir($uploadDir)) {
+            if (!@mkdir($uploadDir, 0755, true) && !is_dir($uploadDir)) {
+                $this->lastError = 'Upload-Verzeichnis nicht erstellbar';
+                error_log("[ImageService] " . $this->lastError . ": {$uploadDir}");
+                return null;
+            }
+        }
 
         try {
             $ch = curl_init($url);
@@ -167,11 +168,11 @@ class ImageService
             curl_close($ch);
 
             if ($httpCode !== 200 || empty($imageData)) {
-                error_log("[ImageService] Download fehlgeschlagen: HTTP {$httpCode}");
+                $this->lastError = "Download fehlgeschlagen (HTTP {$httpCode})";
+                error_log("[ImageService] " . $this->lastError);
                 return null;
             }
 
-            // Extension aus Content-Type
             $ext = match (true) {
                 str_contains($contentType, 'png')  => 'png',
                 str_contains($contentType, 'webp') => 'webp',
@@ -182,10 +183,102 @@ class ImageService
             $path = "{$uploadDir}/{$filename}";
             file_put_contents($path, $imageData);
 
+            // KI-Watermark drauf stempeln
+            $this->applyAiWatermark($path, $ext);
+
             return "/uploads/{$wid}/ki-images/{$filename}";
         } catch (\Throwable $e) {
-            error_log("[ImageService] Download Exception: " . $e->getMessage());
+            $this->lastError = 'Speicher-Exception: ' . $e->getMessage();
+            error_log("[ImageService] " . $this->lastError);
             return null;
+        }
+    }
+
+    /**
+     * Stempelt einen Roboter-Kopf + "KI generiert"-Badge unten rechts auf das Bild.
+     * EU AI Act Art. 50 Transparenz-Kennzeichnung.
+     */
+    private function applyAiWatermark(string $path, string $ext): void
+    {
+        if (!function_exists('imagecreatefromjpeg')) {
+            error_log("[ImageService] GD nicht verfuegbar — Watermark uebersprungen");
+            return;
+        }
+
+        try {
+            $src = match ($ext) {
+                'png'  => @imagecreatefrompng($path),
+                'webp' => function_exists('imagecreatefromwebp') ? @imagecreatefromwebp($path) : null,
+                default => @imagecreatefromjpeg($path),
+            };
+            if (!$src) return;
+
+            imagealphablending($src, true);
+            imagesavealpha($src, true);
+
+            $w = imagesx($src);
+            $h = imagesy($src);
+
+            // Badge-Box (skaliert leicht mit Bildbreite)
+            $scale = max(1.0, $w / 800);
+            $bw    = (int)(160 * $scale);
+            $bh    = (int)(44 * $scale);
+            $pad   = (int)(14 * $scale);
+            $bx    = $w - $bw - $pad;
+            $by    = $h - $bh - $pad;
+
+            // Halb-transparenter dunkler Hintergrund mit Rundung-Andeutung
+            $bg = imagecolorallocatealpha($src, 17, 24, 39, 40); // dunkelgrau, ~70% opak
+            imagefilledrectangle($src, $bx, $by, $bx + $bw, $by + $bh, $bg);
+
+            $white = imagecolorallocate($src, 255, 255, 255);
+            $black = imagecolorallocate($src, 17, 24, 39);
+            $accent = imagecolorallocate($src, 139, 92, 246); // lila Akzent
+
+            // Roboter-Kopf links im Badge
+            $hx = $bx + (int)(10 * $scale);
+            $hy = $by + (int)(8  * $scale);
+            $hs = (int)(28 * $scale); // head size
+
+            // Antenne
+            imagesetthickness($src, max(2, (int)(2 * $scale)));
+            imageline($src, $hx + (int)($hs/2), $hy - (int)(6*$scale), $hx + (int)($hs/2), $hy + (int)(2*$scale), $white);
+            imagefilledellipse($src, $hx + (int)($hs/2), $hy - (int)(7*$scale), (int)(6*$scale), (int)(6*$scale), $accent);
+
+            // Kopf (rechteckig mit Pseudo-Rundung)
+            imagefilledrectangle($src, $hx, $hy + (int)(2*$scale), $hx + $hs, $hy + $hs + (int)(2*$scale), $white);
+
+            // Augen
+            $eyeY = $hy + (int)(12 * $scale);
+            $eyeR = (int)(4 * $scale);
+            imagefilledellipse($src, $hx + (int)(8 * $scale),  $eyeY, $eyeR, $eyeR, $black);
+            imagefilledellipse($src, $hx + (int)(20 * $scale), $eyeY, $eyeR, $eyeR, $black);
+
+            // Mund (Linie)
+            $mY = $hy + (int)(22 * $scale);
+            imagefilledrectangle($src, $hx + (int)(6*$scale), $mY, $hx + $hs - (int)(6*$scale), $mY + (int)(3*$scale), $black);
+
+            // Text "KI generiert"
+            $tx = $hx + $hs + (int)(10 * $scale);
+            $ty = $by + (int)(14 * $scale);
+            $fontSize = $scale >= 1.5 ? 5 : 4;
+            imagestring($src, $fontSize, $tx, $ty, 'KI generiert', $white);
+
+            // Speichern
+            switch ($ext) {
+                case 'png':
+                    imagepng($src, $path);
+                    break;
+                case 'webp':
+                    if (function_exists('imagewebp')) imagewebp($src, $path, 90);
+                    else imagejpeg($src, $path, 90);
+                    break;
+                default:
+                    imagejpeg($src, $path, 90);
+            }
+            imagedestroy($src);
+        } catch (\Throwable $e) {
+            error_log("[ImageService] Watermark fehlgeschlagen: " . $e->getMessage());
         }
     }
 
@@ -205,7 +298,6 @@ class ImageService
         $body = curl_exec($ch);
         $err = curl_error($ch);
         curl_close($ch);
-
         if ($body === false) throw new \RuntimeException('cURL: ' . $err);
         return $body;
     }
