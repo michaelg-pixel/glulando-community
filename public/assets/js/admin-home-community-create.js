@@ -1,9 +1,11 @@
 /**
- * glulando — Admin Home Community Create Modal v1.5
- * v1.5 15.05.2026: + Niche-Feld in Step 1 (freie Eingabe + 8 Preset-Chips).
- *      Backend triggert mit niche das KI-Experten-Seeding (10 Experten) und
- *      ContentCalendarSeedingService (30 Tage Posts + KI-Coach). Ohne Niche
- *      laeuft beim Anlegen einer 2./3. Community kein automatisches Seeding.
+ * glulando — Admin Home Community Create Modal v1.6
+ * v1.6 18.05.2026: Step 3 zeigt bei kostenpflichtigen Communities die
+ *      Thank-You-URL + Join-URL aus der Backend-Response. Admin muss die
+ *      Thank-You-URL in seinem DS24-Produkt als Danke-Seite hinterlegen,
+ *      sonst landen Käufer nach dem Bezahlen im DS24-Default ohne Zugang
+ *      zur Community. Beide URLs mit Copy-Button. Mobile-first Layout.
+ * v1.5: + Niche-Feld in Step 1 (freie Eingabe + 8 Preset-Chips).
  * v1.4: + Payment-Felder bei Kostenpflichtig (Preis, Stripe/Digistore ID)
  * v1.3: + Visibility selection (public/paid/secret) in Step 1
  * 3-Step Flow: Grundinfo → Branding → Fertig
@@ -25,7 +27,6 @@ var VIS_OPTS = [
     {key:'paid',   ico:'\uD83D\uDCB0', title:'Kostenpflichtig',  desc:'Sichtbar, aber Beitritt kostet Geld.'},
     {key:'secret', ico:'\uD83D\uDD12', title:'Geheim',           desc:'Unsichtbar f\u00fcr andere. Nur per Einladung.'}
 ];
-/* v1.5: Niche-Presets (analog AutoPost-Modal) */
 var NICHE_PRESETS = [
     {emo:'\uD83D\uDCAA', label:'Fitness & Abnehmen'},
     {emo:'\uD83C\uDFAF', label:'Online-Marketing'},
@@ -42,11 +43,27 @@ function toSlug(str) {
 }
 function isValidSub(s) { return /^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/.test(s) || /^[a-z0-9]{3,40}$/.test(s); }
 
+function copyToClipboard(text, btn) {
+    try {
+        navigator.clipboard.writeText(text).then(function(){
+            if (btn) {
+                var orig = btn.innerHTML;
+                btn.innerHTML = '\u2705 Kopiert';
+                setTimeout(function(){ btn.innerHTML = orig; }, 1500);
+            }
+            if (typeof Toast !== 'undefined') Toast.success('In Zwischenablage kopiert');
+        });
+    } catch(e) {
+        if (typeof Toast !== 'undefined') Toast.error('Kopieren fehlgeschlagen');
+    }
+}
+
 window.__ahcOpenCreate = function(onDone) {
     if (document.getElementById('ahc-create-modal')) return;
     var st = {step:1, emoji:'', name:'', niche:'', sub:'', vis:'public', scheme:null,
         pri:'#0d9488', sec:'#64748b', acc:'#f59e0b', logoUrl:null,
-        price:'', stripePriceId:'', digistoreProductId:'', paymentType:'one_time'};
+        price:'', stripePriceId:'', digistoreProductId:'', paymentType:'one_time',
+        thankYouUrl:'', joinUrl:''};
 
     var ov = document.createElement('div');
     ov.id = 'ahc-create-modal'; ov.className = 'modal-overlay';
@@ -96,7 +113,6 @@ window.__ahcOpenCreate = function(onDone) {
         var h = '<div class="form-group"><label class="form-label">Community-Name</label>' +
             '<input class="form-input" id="ahcc-name" value="' + H.esc(st.name) + '" placeholder="z.B. Yoga &amp; Breathwork" maxlength="100" autocomplete="off"></div>';
 
-        /* v1.5: Niche-Feld */
         h += '<div class="form-group"><label class="form-label">Nische <span style="color:#ef4444">*</span></label>' +
             '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px">' +
             NICHE_PRESETS.map(function(p){
@@ -141,12 +157,11 @@ window.__ahcOpenCreate = function(onDone) {
                 '<select class="form-select" id="ahcc-pay-type" style="font-size:13px">' +
                 '<option value="one_time"' + (st.paymentType==='one_time'?' selected':'') + '>Einmalig</option>' +
                 '<option value="recurring"' + (st.paymentType==='recurring'?' selected':'') + '>Abo (monatl.)</option></select></div></div>' +
-                '<div style="margin-top:10px"><label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px">Stripe Price ID <span style="font-weight:400;color:var(--text-muted)">(optional)</span></label>' +
-                '<input class="form-input" id="ahcc-stripe-id" placeholder="price_..." value="' + H.esc(st.stripePriceId) + '" style="font-size:13px"></div>' +
-                '<div style="margin-top:8px"><label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px">Digistore24 Produkt-ID <span style="font-weight:400;color:var(--text-muted)">(optional)</span></label>' +
+                '<div style="margin-top:10px"><label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px">Digistore24 Produkt-ID <span style="color:#ef4444">*</span></label>' +
                 '<input class="form-input" id="ahcc-ds-id" placeholder="z.B. 123456" value="' + H.esc(st.digistoreProductId) + '" style="font-size:13px"></div>' +
-                '<div style="font-size:11px;color:var(--text-muted);margin-top:8px">\uD83D\uDD11 Stripe/Digistore24 Keys hinterlegst du unter ' +
-                '<a href="/admin/settings#payment" data-link style="color:#f59e0b;font-weight:600">Einstellungen \u2192 Payment</a></div></div>';
+                '<div style="margin-top:8px"><label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px">Stripe Price ID <span style="font-weight:400;color:var(--text-muted)">(alternativ)</span></label>' +
+                '<input class="form-input" id="ahcc-stripe-id" placeholder="price_..." value="' + H.esc(st.stripePriceId) + '" style="font-size:13px"></div>' +
+                '<div style="font-size:11px;color:var(--text-muted);margin-top:8px">\uD83D\uDD11 Mind. eine Produkt-ID ist Pflicht — sonst k\u00F6nnen sich Member ohne Bezahlung registrieren.</div></div>';
         }
 
         h += '<button class="btn btn-primary" id="ahcc-next1" style="width:100%;margin-top:8px">Weiter &rarr; Branding</button>';
@@ -200,37 +215,56 @@ window.__ahcOpenCreate = function(onDone) {
 
     function step3() {
         var visLabel = {public:'\u00D6ffentlich',paid:'Kostenpflichtig',secret:'Geheim'}[st.vis]||st.vis;
-        var h = '<div style="text-align:center;padding:16px 0">' +
-            '<div style="font-size:48px;margin-bottom:12px">&#x1F389;</div>' +
-            '<div style="font-size:18px;font-weight:800;margin-bottom:6px">Community erstellt!</div>' +
-            '<div style="font-size:14px;color:var(--text-muted);margin-bottom:6px"><strong>' + H.esc(st.sub) + '.glulando.de</strong> ist live.</div>' +
-            '<div style="display:inline-flex;align-items:center;gap:6px;padding:4px 12px;border-radius:20px;font-size:12px;font-weight:600;background:rgba(34,197,94,0.1);color:#16a34a;margin-bottom:12px">' + visLabel + '</div>';
+        var h = '<div style="text-align:center;padding:8px 0 4px">' +
+            '<div style="font-size:48px;margin-bottom:8px">&#x1F389;</div>' +
+            '<div style="font-size:18px;font-weight:800;margin-bottom:4px">Community erstellt!</div>' +
+            '<div style="font-size:13px;color:var(--text-muted);margin-bottom:6px"><strong>' + H.esc(st.sub) + '.glulando.de</strong> ist live.</div>' +
+            '<div style="display:inline-flex;align-items:center;gap:6px;padding:4px 12px;border-radius:20px;font-size:12px;font-weight:600;background:rgba(34,197,94,0.1);color:#16a34a;margin-bottom:10px">' + visLabel + '</div></div>';
 
-        /* v1.5: Niche-Info im Erfolgs-Screen */
         if (st.niche) {
-            h += '<div style="text-align:left;padding:10px 14px;border-radius:10px;background:rgba(139,92,246,0.08);border:1px solid rgba(139,92,246,0.2);margin-bottom:12px;font-size:12px;line-height:1.5">' +
-                '<div style="font-weight:700;margin-bottom:4px">\u2728 Nische: ' + H.esc(st.niche) + '</div>' +
-                '<div style="color:var(--text-muted)">10 KI-Experten und 30 Tage Auto-Posts werden im Hintergrund erstellt (~1\u20132 Minuten).</div></div>';
+            h += '<div style="text-align:left;padding:10px 14px;border-radius:10px;background:rgba(139,92,246,0.08);border:1px solid rgba(139,92,246,0.2);margin-bottom:10px;font-size:12px;line-height:1.5">' +
+                '<div style="font-weight:700;margin-bottom:2px">\u2728 Nische: ' + H.esc(st.niche) + '</div>' +
+                '<div style="color:var(--text-muted)">10 KI-Experten und 30 Tage Auto-Posts werden im Hintergrund erstellt (~1\u20132 Min).</div></div>';
         }
 
-        if (st.vis === 'paid') {
+        /* v1.6: Bei Paid die Thank-You-URL als Pflicht-Step zeigen */
+        if (st.vis === 'paid' && st.thankYouUrl) {
+            h += '<div style="text-align:left;padding:12px 14px;border-radius:10px;background:#fef3c7;border:2px solid #f59e0b;margin-bottom:10px">' +
+                '<div style="font-weight:700;font-size:13px;margin-bottom:6px;color:#92400e">\u26A0\uFE0F Wichtig: DS24-Danke-Seite hinterlegen</div>' +
+                '<div style="font-size:12px;color:#78350f;line-height:1.5;margin-bottom:10px">Trage diese URL in deinem Digistore24-Produkt unter <strong>"Danke-Seite"</strong> ein. Sonst landen K\u00E4ufer nach dem Bezahlen nicht in der Community.</div>' +
+
+                '<div style="background:#fff;border-radius:8px;padding:8px 10px;border:1px solid #fbbf24">' +
+                '<div style="font-size:10px;font-weight:700;color:#92400e;text-transform:uppercase;letter-spacing:.5px;margin-bottom:4px">Danke-Seite (in DS24 eintragen)</div>' +
+                '<div style="display:flex;gap:6px;align-items:center">' +
+                '<code id="ahcc-thx-url" style="flex:1;font-size:11px;background:transparent;padding:0;word-break:break-all;color:#1e293b">' + H.esc(st.thankYouUrl) + '</code>' +
+                '<button class="btn btn-secondary btn-sm" id="ahcc-copy-thx" style="font-size:11px;padding:5px 10px;flex-shrink:0">\uD83D\uDCCB Kopieren</button>' +
+                '</div></div>' +
+
+                '<div style="background:#fff;border-radius:8px;padding:8px 10px;border:1px solid #fbbf24;margin-top:8px">' +
+                '<div style="font-size:10px;font-weight:700;color:#92400e;text-transform:uppercase;letter-spacing:.5px;margin-bottom:4px">Verkaufsseite (an Kunden weitergeben)</div>' +
+                '<div style="display:flex;gap:6px;align-items:center">' +
+                '<code id="ahcc-join-url" style="flex:1;font-size:11px;background:transparent;padding:0;word-break:break-all;color:#1e293b">' + H.esc(st.joinUrl) + '</code>' +
+                '<button class="btn btn-secondary btn-sm" id="ahcc-copy-join" style="font-size:11px;padding:5px 10px;flex-shrink:0">\uD83D\uDCCB Kopieren</button>' +
+                '</div></div>' +
+
+                '</div>';
+
             var parts = [];
             if (st.price) parts.push(parseFloat(st.price).toFixed(2) + ' \u20AC ' + (st.paymentType==='recurring'?'/ Monat':'einmalig'));
+            if (st.digistoreProductId) parts.push('DS24: ' + st.digistoreProductId);
             if (st.stripePriceId) parts.push('Stripe: ' + st.stripePriceId);
-            if (st.digistoreProductId) parts.push('Digistore: ' + st.digistoreProductId);
             if (parts.length) {
-                h += '<div style="text-align:left;padding:10px 14px;border-radius:10px;background:#f59e0b0a;border:1px solid #f59e0b33;margin-bottom:12px;font-size:12px;line-height:1.7">' +
-                    '<div style="font-weight:700;margin-bottom:4px">\uD83D\uDCB3 Payment konfiguriert</div>' +
-                    parts.map(function(p){ return '<div>\u2022 ' + H.esc(p) + '</div>'; }).join('') + '</div>';
-            } else {
-                h += '<div style="padding:10px 14px;border-radius:10px;background:#fef2f2;border:1px solid #fecaca;margin-bottom:12px;font-size:12px;color:#b91c1c">' +
-                    '\u26A0\uFE0F Noch kein Preis / Produkt-ID hinterlegt. ' +
-                    'Konfiguriere unter <a href="/admin/settings#payment" data-link style="color:#b91c1c;font-weight:600">Einstellungen \u2192 Payment</a>.</div>';
+                h += '<div style="text-align:left;padding:8px 12px;border-radius:8px;background:rgba(16,185,129,0.08);border:1px solid rgba(16,185,129,0.25);margin-bottom:10px;font-size:11.5px;line-height:1.5">' +
+                    '<div style="font-weight:700;margin-bottom:2px;color:#047857">\u2705 Payment konfiguriert</div>' +
+                    '<div style="color:var(--text-muted)">' + parts.map(H.esc).join(' \u00B7 ') + '</div></div>';
             }
+        } else if (st.vis === 'paid') {
+            h += '<div style="padding:10px 14px;border-radius:10px;background:#fef2f2;border:1px solid #fecaca;margin-bottom:10px;font-size:12px;color:#b91c1c">' +
+                '\u26A0\uFE0F Keine Payment-Daten vom Server erhalten. Konfiguriere unter <a href="/admin/settings#payment" data-link style="color:#b91c1c;font-weight:600">Einstellungen \u2192 Payment</a>.</div>';
         }
 
-        h += '<div style="font-size:13px;color:var(--text-muted);line-height:1.6;margin-bottom:16px">Sichtbarkeit + Payment-Einstellungen k\u00F6nnen sp\u00E4ter ge\u00E4ndert werden.</div>' +
-            '<button class="btn btn-primary" id="ahcc-done" style="width:100%">Los geht\'s &rarr;</button></div>';
+        h += '<div style="font-size:11.5px;color:var(--text-muted);line-height:1.5;margin-bottom:14px;text-align:center">Sichtbarkeit + Payment-Einstellungen k\u00F6nnen sp\u00E4ter ge\u00E4ndert werden.</div>' +
+            '<button class="btn btn-primary" id="ahcc-done" style="width:100%">Los geht\'s &rarr;</button>';
         return h;
     }
 
@@ -252,7 +286,6 @@ window.__ahcOpenCreate = function(onDone) {
                 var v = subInp.value.replace(/[^a-z0-9-]/g,'').replace(/-+/g,'-');
                 if (v !== subInp.value) subInp.value = v;
             });
-            /* v1.5: Niche-Preset-Klicks */
             ov.querySelectorAll('.ahcc-niche-preset').forEach(function(b){
                 b.addEventListener('click', function(){
                     saveStep1Fields();
@@ -280,8 +313,11 @@ window.__ahcOpenCreate = function(onDone) {
                 if (!st.niche || st.niche.length < 3) { Toast.error('Nische eingeben (mind. 3 Zeichen)'); return; }
                 if (!st.sub || st.sub.length < 3) { Toast.error('Subdomain mind. 3 Zeichen'); return; }
                 if (!isValidSub(st.sub)) { Toast.error('Nur a-z, 0-9 und Bindestriche erlaubt'); return; }
-                if (st.vis === 'paid' && !st.price && !st.stripePriceId && !st.digistoreProductId) {
-                    Toast.error('Bitte Preis oder Produkt-ID angeben'); return;
+                if (st.vis === 'paid') {
+                    if (!st.price) { Toast.error('Bei Kostenpflichtig: Preis eingeben'); return; }
+                    if (!st.stripePriceId && !st.digistoreProductId) {
+                        Toast.error('Bei Kostenpflichtig: DS24-Produkt-ID oder Stripe-Price-ID Pflicht'); return;
+                    }
                 }
                 st.step = 2; render();
             });
@@ -329,13 +365,26 @@ window.__ahcOpenCreate = function(onDone) {
                         payload.payment_type = st.paymentType;
                     }
                     var res = await API.post('/admin/communities', payload);
-                    if (res?.webapp_id || res?.id) { st.step = 3; render(); }
+                    if (res?.webapp_id || res?.id) {
+                        /* v1.6: Payment-URLs aus Response uebernehmen */
+                        if (res.payment) {
+                            st.thankYouUrl = res.payment.thank_you_url || '';
+                            st.joinUrl = res.payment.join_url || '';
+                        }
+                        st.step = 3; render();
+                    }
                     else { Toast.error(res?.message || 'Erstellen fehlgeschlagen'); btn.disabled = false; btn.textContent = 'Community erstellen \u2713'; }
                 } catch(e) { Toast.error(e?.message || 'Server-Fehler'); btn.disabled = false; btn.textContent = 'Community erstellen \u2713'; }
             });
         }
 
         if (st.step === 3) {
+            document.getElementById('ahcc-copy-thx')?.addEventListener('click', function(){
+                copyToClipboard(st.thankYouUrl, this);
+            });
+            document.getElementById('ahcc-copy-join')?.addEventListener('click', function(){
+                copyToClipboard(st.joinUrl, this);
+            });
             document.getElementById('ahcc-done')?.addEventListener('click', function(){
                 ov.remove();
                 if (typeof onDone === 'function') onDone();
