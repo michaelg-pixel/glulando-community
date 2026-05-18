@@ -1,12 +1,13 @@
 /**
- * community-widgets-extras-patch.js v1.2
- * v1.2: Tagesdeal-Card komplett ausblenden bei abgelaufenem Counter
- *       (vorher: nur "Abgelaufen" angezeigt, Card blieb sichtbar).
- * v1.1: Bug-Fixes
- *  - Initial Race: Wenn loadCommunity() VOR API-Hook lief und Cache leer ist,
- *    triggert patchEmptyCards einmalig einen aktiven Reload (mit Mutex).
- *  - Carousel: mouseleave-Event resumiert Auto-Switch (vorher dauerhaft pausiert).
- *  - Cleanup: dead code (head/body Variablen) entfernt.
+ * community-widgets-extras-patch.js v1.3
+ * v1.3: Tagesdeal-Widget (deal_of_the_day) springt nicht mehr.
+ *       - renderDealOfTheDay() gibt Affiliate-Badge + Info-Text + sponsored-rel
+ *         direkt im initialen HTML aus -> ad-disclosure-patch findet alles vor.
+ *       - startCountdowns() nutzt jetzt firstChild.nodeValue statt textContent
+ *         beim Tick -> characterData-Mutation statt childList -> kein Trigger
+ *         des MutationObservers aus ad-disclosure-patch jede Sekunde.
+ * v1.2: Tagesdeal-Card komplett ausblenden bei abgelaufenem Counter.
+ * v1.1: Bug-Fixes (Initial Race, Carousel resume, Cleanup).
  * v1.0: Renderer + Click-Tracking + Carousel + Countdown.
  *
  * Renderer fuer 5 neue Widget-Typen + Click-Tracking auf Affiliate-CTAs.
@@ -36,19 +37,27 @@ function renderBestsellers(d){
     }).join('');
 }
 
+/**
+ * v1.3: Badge oben + Info unter CTA + sponsored-rel direkt im HTML.
+ *       ad-disclosure-patch findet alles vor -> keine DOM-Mutation -> kein Springen.
+ */
 function renderDealOfTheDay(d){
     if(!d || !d.name) return '<div class="cw-empty">Kein Deal heute</div>';
     var price = fmtPrice(d.price, d.currency);
+    var adBadge = '<div class="cw-ad-disclosure" title="Wir erhalten ggf. eine Provision wenn du ueber diesen Link kaufst.">Werbung \u00b7 Affiliate</div>';
     var img = d.image ? '<img class="cw-rec-img" src="'+esc(d.image)+'">' : '';
-    var badge = d.discount_pct
+    var discountBadge = d.discount_pct
         ? '<span style="position:absolute;top:6px;right:6px;background:#ef4444;color:#fff;font-size:10px;font-weight:800;padding:3px 7px;border-radius:6px">-'+d.discount_pct+'%</span>'
         : '';
     var endsAt = (d.ends_at || 0) * 1000;
-    var cta = '<a class="cw-cta" data-track-pid="'+d.id+'" data-track-type="deal_of_the_day" href="'+esc(d.url||'#')+'" target="_blank" rel="noopener">Sichern'+(price?' &middot; '+price:'')+'</a>';
-    return '<div style="position:relative">'+img+badge+'</div>' +
+    /* v1.3: span im Countdown-Div damit firstChild.nodeValue beim Tick verwendet werden kann */
+    var cd = '<div class="cw-deal-cd" data-ends="'+endsAt+'" style="font-size:11px;color:#ef4444;font-weight:700;margin-top:4px;font-variant-numeric:tabular-nums">\u23F1 --:--:--</div>';
+    var cta = '<a class="cw-cta" data-track-pid="'+d.id+'" data-track-type="deal_of_the_day" href="'+esc(d.url||'#')+'" target="_blank" rel="sponsored nofollow noopener">Sichern'+(price?' &middot; '+price:'')+'</a>';
+    var info = d.url ? '<div class="cw-ad-disclosure-info">Affiliate-Link \u2013 wir erhalten ggf. eine Provision.</div>' : '';
+    return adBadge +
+        '<div style="position:relative">'+img+discountBadge+'</div>' +
         '<div style="font-weight:700;font-size:12px;line-height:1.3;margin-top:6px">'+esc((d.name||'').substring(0,60))+'</div>' +
-        '<div class="cw-deal-cd" data-ends="'+endsAt+'" style="font-size:11px;color:#ef4444;font-weight:700;margin-top:4px;font-variant-numeric:tabular-nums"></div>' +
-        cta;
+        cd + cta + info;
 }
 
 function renderRecCarousel(d){
@@ -128,8 +137,6 @@ function patchEmptyCards(scope){
         bindCarousel(card);
     });
 
-    // v1.1 Fix: Wenn empty Cards mit Extra-Types vorhanden sind, aber Cache
-    // leer/unvollstaendig ist -> einmaligen aktiven Reload triggern
     if(emptyCardsWithExtraTypes && !_refetchInFlight && typeof API !== 'undefined' && API.get){
         var cache = window.__cwLatestWidgets || [];
         var hasMatch = false;
@@ -179,7 +186,6 @@ function bindCarousel(scope){
         function stop(){ if(auto){ clearInterval(auto); auto = null; } }
 
         start();
-        // v1.1 Fix: mouseleave resumiert (vorher dauerhaft pausiert)
         wrap.addEventListener('mouseenter', stop);
         wrap.addEventListener('mouseleave', start);
 
@@ -195,12 +201,26 @@ function bindCarousel(scope){
     });
 }
 
+/**
+ * v1.3: firstChild.nodeValue statt textContent
+ *       -> characterData-Mutation auf bestehendem Text-Node
+ *       -> kein childList-Trigger des ad-disclosure MutationObservers
+ *       -> kein Springen mehr durch Sekundentick.
+ */
+function setCdText(el, txt){
+    var t = el.firstChild;
+    if(t && t.nodeType === 3){
+        t.nodeValue = txt;
+    } else {
+        el.textContent = txt;
+    }
+}
+
 function startCountdowns(){
     setInterval(function(){
         document.querySelectorAll('.cw-deal-cd').forEach(function(el){
             var ends = parseInt(el.dataset.ends,10) || 0;
             var diff = ends - Date.now();
-            // v1.2: Bei Ablauf komplette Tagesdeal-Card ausblenden statt nur Counter-Text aendern
             if(diff <= 0){
                 var card = el.closest('.cw-card');
                 if(card) card.style.display = 'none';
@@ -210,7 +230,7 @@ function startCountdowns(){
             var m = Math.floor((diff%3600000)/60000);
             var s = Math.floor((diff%60000)/1000);
             var pad = function(n){ return n<10?'0'+n:n; };
-            el.textContent = '\u23F1 ' + pad(h)+':'+pad(m)+':'+pad(s);
+            setCdText(el, '\u23F1 ' + pad(h)+':'+pad(m)+':'+pad(s));
         });
     }, 1000);
 }
