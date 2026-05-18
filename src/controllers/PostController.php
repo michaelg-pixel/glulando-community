@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando.de — Post Controller v4.12
+ * glulando.de — Post Controller v4.13
+ * v4.13 (2026-05-18): feed() — Events aus Event-Spaces werden jetzt auch im
+ *      Hauptfeed angezeigt (zusaetzlich zum Event-Space). Vorher: harter Filter
+ *      p.space_id IS NULL hat alle Event-Posts (z.B. space_id=34) versteckt.
+ *      Neu: p.space_id IS NULL OR space_type='event'. bookmarks() unveraendert
+ *      (keine space_id-Filter dort).
  * v4.12 (2026-05-17): resolveSalespageUrls() — Course-Fallback nutzt jetzt c.slug
  *      statt (int)id. Vorher wurde "/courses/47" generiert → SPA-Route /courses/:slug
  *      erwartet aber String-Slug, API.get('/courses/47') liefert 404.
@@ -163,7 +168,9 @@ class PostController
         $offset = ($page - 1) * $limit;
         $search = trim($_GET['search'] ?? '');
 
-        $where = 'p.webapp_id = ? AND p.space_id IS NULL AND p.chat_room_id IS NULL AND p.archived_at IS NULL'; $binds = [$webapp->id];
+        // v4.13: Hauptfeed zeigt jetzt zusaetzlich Posts aus Event-Spaces.
+        $where = "p.webapp_id = ? AND (p.space_id IS NULL OR p.space_id IN (SELECT id FROM community_spaces WHERE webapp_id = ? AND space_type = 'event' AND status = 'active')) AND p.chat_room_id IS NULL AND p.archived_at IS NULL";
+        $binds = [$webapp->id, $webapp->id];
         if ($search !== '') { $where .= ' AND p.content LIKE ?'; $binds[] = '%' . $search . '%'; }
 
         $total = $this->db->queryOne("SELECT COUNT(*) as cnt FROM posts p WHERE {$where}", $binds);
