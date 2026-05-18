@@ -1,9 +1,11 @@
 /**
- * community-affiliate-button.js v1.3 (Dedup-Fix)
- * v1.3: + Dedup-Schutz — Banner wird NIE zweimal im selben Post gerendert.
- *       Verhindert Doppelanzeige bei Re-Renders (z.B. nach Poll-Load oder
- *       Card-Reflow durch MutationObserver anderer Module).
- * v1.2: UWG §5a Werbe-Kennzeichnung
+ * community-affiliate-button.js v1.4 (Hotfix Endlos-Loop)
+ * v1.4: HOTFIX — data-post-id auf Banner umbenannt zu data-aff-pid.
+ *       v1.3 hatte einen rekursiven MutationObserver-Loop: der Banner selbst
+ *       trug data-post-id, der Observer scannte ihn als "neuer Post" und
+ *       rendert immer mehr Banner ineinander → Browser-Freeze.
+ * v1.3: Dedup-Schutz (verursachte Loop, siehe v1.4).
+ * v1.2: UWG §5a Werbe-Kennzeichnung.
  * v1.1: Bulk-Meta-Endpoint /api/v1/community/affiliate-feed-meta.
  * v1.0: Erste Version.
  */
@@ -48,9 +50,9 @@ function buildButton(productData, ctx) {
     var box = document.createElement('div');
     box.className = 'community-aff-btn';
     box.setAttribute('data-ad', '1');
-    /* v1.3: Markierung für Dedup */
-    if (ctx.postId)    box.setAttribute('data-post-id', String(ctx.postId));
-    if (ctx.commentId) box.setAttribute('data-comment-id', String(ctx.commentId));
+    /* v1.4: eigenes Attribut — NICHT data-post-id (sonst Observer-Loop) */
+    if (ctx.postId)    box.setAttribute('data-aff-pid', String(ctx.postId));
+    if (ctx.commentId) box.setAttribute('data-aff-cid', String(ctx.commentId));
     box.style.cssText = 'margin:10px 12px 6px;padding:14px 16px 10px;background:linear-gradient(135deg,#10b981,#059669);border-radius:14px;color:#fff;box-shadow:0 4px 14px rgba(16,185,129,.25)';
     box.innerHTML =
         '<div style="display:flex;align-items:center;gap:12px">' +
@@ -73,14 +75,15 @@ function buildButton(productData, ctx) {
 function injectIntoPosts() {
     if (!meta || (!Object.keys(meta.posts).length && !Object.keys(meta.comments).length)) return;
 
-    document.querySelectorAll('[data-post-id]:not([data-aff-injected])').forEach(function(el) {
+    /* v1.4: explizit .community-aff-btn ausschliessen — Banner selbst hat data-aff-pid, nicht data-post-id, aber doppelter Schutz schadet nicht */
+    document.querySelectorAll('[data-post-id]:not([data-aff-injected]):not(.community-aff-btn)').forEach(function(el) {
         el.dataset.affInjected = '1';
         var pid = parseInt(el.dataset.postId, 10);
         if (!pid) return;
         var d = meta.posts[String(pid)];
         if (!d) return;
-        /* v1.3: Hartes Dedup — Banner für diesen Post existiert bereits irgendwo in der Card → skip */
-        if (el.querySelector('.community-aff-btn[data-post-id="' + pid + '"]')) return;
+        /* Dedup: existiert bereits ein Banner für diesen Post in der Card → skip */
+        if (el.querySelector('.community-aff-btn[data-aff-pid="' + pid + '"]')) return;
         var btn = buildButton(d, {
             source: 'autopost',
             postId: pid,
@@ -91,14 +94,13 @@ function injectIntoPosts() {
         else el.appendChild(btn);
     });
 
-    document.querySelectorAll('[data-comment-id]:not([data-aff-injected])').forEach(function(el) {
+    document.querySelectorAll('[data-comment-id]:not([data-aff-injected]):not(.community-aff-btn)').forEach(function(el) {
         el.dataset.affInjected = '1';
         var cid = parseInt(el.dataset.commentId, 10);
         if (!cid) return;
         var d = meta.comments[String(cid)];
         if (!d) return;
-        /* v1.3: Hartes Dedup */
-        if (el.querySelector('.community-aff-btn[data-comment-id="' + cid + '"]')) return;
+        if (el.querySelector('.community-aff-btn[data-aff-cid="' + cid + '"]')) return;
         var btn = buildButton(d, {
             source: 'context_reply',
             commentId: cid
@@ -125,7 +127,6 @@ async function init() {
 window.reinitAffiliateButtons = function() {
     document.querySelectorAll('[data-aff-injected]').forEach(function(el) {
         delete el.dataset.affInjected;
-        /* v1.3: alle inneren Banner sauber entfernen (nicht nur direkte Kinder) */
         el.querySelectorAll('.community-aff-btn').forEach(function(b) { b.remove(); });
     });
     loaded = false;
