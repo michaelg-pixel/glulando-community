@@ -1,12 +1,13 @@
 <?php
 /**
- * glulando.de — Join Page Controller v1.6 (LITE)
- * v1.6 08.05.2026: Sales-Seite vereinfacht.
- *       - KI-Hinweis-Banner entfernt: Pflichtaufklärung gehört dort hin, wo
- *         der User mit dem KI-System interagiert (Registrierungs-Checkbox +
- *         erstes Login-Modal), nicht auf den Sales-Pitch ohne Checkbox.
- *       - Member-Count entfernt: bei neuer Community immer 0, wirkt unprofessionell.
- *       - Kurse-Count bleibt (nur wenn >0).
+ * glulando.de — Join Page Controller v1.7 (LITE)
+ * v1.7 18.05.2026: Bug 2 — nutzt jetzt PaidCommunityCheckService statt
+ *       direkter webapp_access_settings-Query. Damit werden auch
+ *       Communities erkannt die nur in webapps.* als paid markiert sind
+ *       (Sync-Fallback). Stripe-Price-ID wird beruecksichtigt
+ *       (vorher nur DS24). Payment-Type ('one_time' vs 'recurring')
+ *       wird im Preis-Label korrekt angezeigt.
+ * v1.6: Sales-Seite vereinfacht (KI-Hinweis-Banner + Member-Count entfernt).
  * v1.5: Danke-State (?danke=1) + DS24-Reseller-Hinweis.
  * v1.4: Legal-Footer.
  * v1.3: BUGFIX webapp_branding existiert nicht.
@@ -15,6 +16,7 @@
 namespace Glulando\Controllers;
 
 use Glulando\Core\Database;
+use Glulando\Services\PaidCommunityCheckService;
 
 class JoinController
 {
@@ -55,7 +57,6 @@ class JoinController
             return;
         }
 
-        // v1.6: Member-Count entfernt
         $courseCount = null;
         try {
             $courseCount = $this->db->queryOne(
@@ -64,28 +65,27 @@ class JoinController
             );
         } catch (\Throwable $e) {}
 
-        $access = null;
-        try {
-            $access = $this->db->queryOne(
-                "SELECT member_paid_enabled, member_digistore_product_id, member_price_monthly
-                 FROM webapp_access_settings WHERE webapp_id = ?",
-                [$webapp->id]
-            );
-        } catch (\Throwable $e) {}
+        // v1.7: Single-Source-of-Truth via PaidCommunityCheckService
+        $check = PaidCommunityCheckService::check((int)$webapp->id);
+        $isPaid = $check['paid'];
 
         $desc = $webapp->description ?: "Werde Teil von {$name}";
         $niche = $webapp->niche ?: '';
         $courses = (int)($courseCount->cnt ?? 0);
 
-        $isPaid = $access
-            && (int)($access->member_paid_enabled ?? 0) === 1
-            && !empty($access->member_digistore_product_id);
         $priceLabel = '';
         $btnUrl = '/register';
         if ($isPaid) {
-            $btnUrl = 'https://www.digistore24.com/product/' . urlencode((string)$access->member_digistore_product_id);
-            if (!empty($access->member_price_monthly)) {
-                $priceLabel = "\u{20AC}" . number_format((float)$access->member_price_monthly, 2, ',', '') . '/Monat';
+            if (!empty($check['digistore_product_id'])) {
+                $btnUrl = 'https://www.digistore24.com/product/' . urlencode((string)$check['digistore_product_id']);
+            } elseif (!empty($check['stripe_price_id'])) {
+                // Stripe-Checkout — wenn Stripe-Route nicht existiert, bleibt
+                // der Buy-Button auf /register und der Register-Gate blockt.
+                $btnUrl = '/api/v1/checkout/stripe/' . urlencode((string)$check['stripe_price_id']);
+            }
+            if ($check['price_eur'] !== null) {
+                $suffix = $check['payment_type'] === 'one_time' ? ' einmalig' : '/Monat';
+                $priceLabel = "\u{20AC}" . number_format((float)$check['price_eur'], 2, ',', '') . $suffix;
             }
         }
 
@@ -147,7 +147,6 @@ class JoinController
         echo '<p class="desc">' . $e($desc) . '</p>';
         if ($niche) echo '<span class="niche">' . $e($niche) . '</span>';
 
-        // v1.6: Nur noch Kurse-Count, wenn >0
         if ($courses > 0) {
             $courseLabel = $courses === 1 ? '1 Kurs' : "{$courses} Kurse";
             echo '<div class="stats"><div><div class="stat-val">' . $courseLabel . '</div><div class="stat-lbl">Lerninhalte</div></div></div>';
@@ -163,7 +162,6 @@ class JoinController
         echo '</body></html>';
     }
 
-    /** Danke-State nach DS24-Kauf (Thank-You-URL: /join?danke=1) */
     private function renderThankYou(string $name, string $color, string $logo, string $emoji, string $subdomain, array $legal): void
     {
         $e = fn($s) => htmlspecialchars($s, ENT_QUOTES, 'UTF-8');
