@@ -1,12 +1,17 @@
 <?php
 /**
- * glulando.de — Community Additional Controller v1.4
+ * glulando.de — Community Additional Controller v1.5
+ *
+ * v1.5 18.05.2026: + inheritGlobalsFromParent() — Beim Anlegen einer neuen
+ *      Community werden automatisch vom Parent-Tenant kopiert:
+ *        - Rechtstexte (impressum, datenschutz, agb, widerrufsbelehrung)
+ *        - AVV-Vertrag (data_processing, signed_at-Eintrag)
+ *        - DS24-Vendor-ID (webapp_api_configs.digistore_vendor_id)
+ *      Affiliate-Produkte + Branding/Logo bleiben strikt community-spezifisch.
+ *      Damit erscheinen nach Anlegen nur noch Branding + Affiliate-Produkte
+ *      im "Pflicht-Schritte"-Block.
  *
  * v1.4 05.05.2026: + user_community_memberships (Owner als moderator).
- *      Bisher fehlte dieser Eintrag → neue Community erschien NICHT in
- *      der Liste auf /admin/home (CommunityListController filtert ueber
- *      memberships). Jetzt wird der Owner direkt eingetragen.
- *      + INSERT IGNORE webapp_credits (analog Bulk-Controller).
  * v1.3 05.05.2026: ASYNC SEEDING via fastcgi_finish_request().
  * v1.2 05.05.2026: SuperAdmin-Bypass.
  * v1.1: + Auto-Seeding KI-Experten.
@@ -160,6 +165,9 @@ class CommunityAdditionalController
                 [$ownerId, $webappId]
             );
             $this->db->execute("INSERT IGNORE INTO webapp_credits (webapp_id, balance) VALUES (?, 0)", [$webappId]);
+
+            // v1.5: Globale Pflicht-Items vom Parent vererben (best-effort).
+            $this->inheritGlobalsFromParent((int)$parentId, (int)$tenantId, (int)$webappId, (int)$ownerId);
         } catch (\Throwable $e) {
             if (!$isSuper) {
                 $this->db->execute(
@@ -197,6 +205,84 @@ class CommunityAdditionalController
         }
 
         $this->runAsyncSeeding((int)$webappId, $niche, $name);
+    }
+
+    /**
+     * v1.5: Kopiert globale Pflicht-Items vom Parent-Tenant zur neuen Community.
+     * Best-effort — Fehler werden geloggt aber nicht zurueckgegeben, weil die
+     * Community ansonsten erfolgreich angelegt wurde.
+     */
+    private function inheritGlobalsFromParent(int $parentTid, int $newTid, int $newWid, int $ownerId): void
+    {
+        try {
+            // Parent-Webapp ermitteln
+            $pw = $this->db->queryOne(
+                "SELECT id FROM webapps WHERE tenant_id = ? AND status = 'active' ORDER BY id LIMIT 1",
+                [$parentTid]
+            );
+            $parentWid = $pw ? (int)$pw->id : 0;
+            if ($parentWid <= 0) return;
+
+            // 1) Rechtstexte (impressum, datenschutz, agb, widerrufsbelehrung) kopieren.
+            //    Nur einfuegen wenn fuer den page_type noch nichts existiert.
+            $this->db->execute(
+                "INSERT INTO legal_pages (webapp_id, page_type, title, content, version, published, published_at, created_at, updated_at)
+                 SELECT ?, lp.page_type, lp.title, lp.content, lp.version, lp.published, lp.published_at, NOW(), NOW()
+                 FROM legal_pages lp
+                 WHERE lp.webapp_id = ?
+                   AND lp.published = 1
+                   AND NOT EXISTS (
+                       SELECT 1 FROM legal_pages lp2
+                       WHERE lp2.webapp_id = ? AND lp2.page_type = lp.page_type
+                   )",
+                [$newWid, $parentWid, $newWid]
+            );
+
+            // 2) AVV-Vertrag uebernehmen (signed_at vom Parent).
+            $this->db->execute(
+                "INSERT INTO contracts (tenant_id, type, version, signed_at, signed_by_user_id, ip_address, user_agent, created_at)
+                 SELECT ?, c.type, c.version, c.signed_at, c.signed_by_user_id, c.ip_address, c.user_agent, NOW()
+                 FROM contracts c
+                 WHERE c.tenant_id = ?
+                   AND c.type = 'data_processing'
+                   AND c.signed_at IS NOT NULL
+                   AND NOT EXISTS (
+                       SELECT 1 FROM contracts c2
+                       WHERE c2.tenant_id = ? AND c2.type = 'data_processing' AND c2.signed_at IS NOT NULL
+                   )
+                 LIMIT 1",
+                [$newTid, $parentTid, $newTid]
+            );
+
+            // 3) DS24-Vendor-ID kopieren (webapp_api_configs.digistore_vendor_id).
+            $parentCfg = $this->db->queryOne(
+                "SELECT digistore_vendor_id FROM webapp_api_configs
+                 WHERE webapp_id = ? AND digistore_vendor_id IS NOT NULL AND digistore_vendor_id != '' LIMIT 1",
+                [$parentWid]
+            );
+            $vendorId = $parentCfg ? trim((string)$parentCfg->digistore_vendor_id) : '';
+            if ($vendorId !== '') {
+                $this->db->execute(
+                    "INSERT INTO webapp_api_configs (webapp_id, digistore_vendor_id, created_at, updated_at)
+                     VALUES (?, ?, NOW(), NOW())
+                     ON DUPLICATE KEY UPDATE digistore_vendor_id = VALUES(digistore_vendor_id), updated_at = NOW()",
+                    [$newWid, $vendorId]
+                );
+            }
+
+            // 4) tenants.ds24_affiliate_id (falls am Parent gesetzt) ebenfalls uebernehmen.
+            $this->db->execute(
+                "UPDATE tenants t1
+                 JOIN tenants t2 ON t2.id = ?
+                 SET t1.ds24_affiliate_id = t2.ds24_affiliate_id
+                 WHERE t1.id = ?
+                   AND (t1.ds24_affiliate_id IS NULL OR t1.ds24_affiliate_id = '')
+                   AND t2.ds24_affiliate_id IS NOT NULL AND t2.ds24_affiliate_id != ''",
+                [$parentTid, $newTid]
+            );
+        } catch (\Throwable $e) {
+            error_log("[CommunityAdditional] inheritGlobalsFromParent failed parent={$parentTid} new={$newTid}: " . $e->getMessage());
+        }
     }
 
     private function runAsyncSeeding(int $webappId, string $niche, string $name): void
