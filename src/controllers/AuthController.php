@@ -1,33 +1,20 @@
 <?php
 /**
- * glulando.de — Auth Controller v6.6 (LITE)
+ * glulando.de — Auth Controller v6.7 (LITE)
+ * v6.7 18.05.2026: Bug 2 — register() nutzt PaidCommunityCheckService statt
+ *      direkte webapp_access_settings-Query. Erkennt jetzt auch Communities
+ *      die nur in webapps.* als paid markiert sind (Defense-in-Depth fuer
+ *      den Fall dass syncAccessSettings ausgefallen ist). Stripe + DS24
+ *      werden beide unterstuetzt; payment_type (one_time vs recurring) im
+ *      Preis-Label korrekt.
  * v6.6 15.05.2026: signupAdmin() — ApiKeyInheritanceService synchron im
- *      register_shutdown_function-Block. Neu angelegte Admin-Communities
- *      bekommen automatisch die share_with_tenant=1 Master-Keys (Whitelist:
- *      platform_settings.platform_admin_emails). Fremdkunden bekommen nichts
- *      uebertragen — Kostenschutz.
+ *      register_shutdown_function-Block.
  * v6.5 15.05.2026: SECURITY — login() vergibt moderator-Membership nur an
- *      Tenant-Owner; sonst member. Vorher: Admin-Login auf fremder Subdomain
- *      hat moderator-Rechte fuer fremde Community angelegt (Cross-Tenant-Leak).
- *      me() — INSERT IGNORE durch SELECT-then-INSERT ersetzt; spart DB-Writes
- *      bei jedem Page-Load und reduziert Auto-Membership-Risiko.
+ *      Tenant-Owner; sonst member. me() — INSERT IGNORE durch SELECT-then-INSERT.
  * v6.4 12.05.2026: signupAdmin() — withdrawal_waiver verarbeiten.
- *      Speichert withdrawal_waiver_at + IP in tenants und loggt
- *      consent_type='withdrawal_waiver' in consent_log. Erforderlich nach
- *      § 356 Abs. 5 BGB damit das 14-tägige Widerrufsrecht beim sofortigen
- *      Provisioning wirksam erlischt. Frontend admin-signup-page.js v1.5
- *      sendet das Flag jetzt mit; Pflichtangabe (eigene Checkbox).
- * v6.3 11.05.2026: signupAdmin() — ContentCalendarSeedingService-Hook
- *      Nach KiExpertSeedingService (10 Experten) laeuft jetzt auch
- *      ContentCalendarSeedingService (1 KI-Coach + 30 vorgeplante Posts in
- *      scheduled_posts mit Wochen-Story-Struktur + 60/40 Mix).
- * v6.2 11.05.2026: me() — daily_login wird jetzt SYNCHRON vergeben (statt
- *      via register_shutdown_function). Vorher: Shutdown-Callback war
- *      unreliable, daily_login wurde an manchen Tagen nicht vergeben.
- *      DS24-Tracking laeuft weiterhin nicht-blockierend (jetzt via
- *      MemberActivityHooks::onDailyLogin selbst).
- * v6.1 06.05.2026: signupAdmin() — loggt ai_disclosure + ai_profiling in
- *       consent_log wenn ai_consent im Payload (EU AI Act Art. 50 + UWG §5a).
+ * v6.3 11.05.2026: signupAdmin() — ContentCalendarSeedingService-Hook.
+ * v6.2 11.05.2026: me() — daily_login synchron.
+ * v6.1 06.05.2026: signupAdmin() — ai_disclosure + ai_profiling consent_log.
  * v6.0 05.05.2026: register() — Pay-First-Gate fuer kostenpflichtige Communities.
  * v5.9: me() — addon_slots + child_tenants fuer admin/superadmin
  * v5.8: signupAdmin() — FIX user_community_memberships moderator-Eintrag
@@ -58,6 +45,7 @@ use Glulando\Services\ContentCalendarSeedingService;
 use Glulando\Services\ApiKeyInheritanceService;
 use Glulando\Services\MailRateLimiter;
 use Glulando\Services\TurnstileVerifier;
+use Glulando\Services\PaidCommunityCheckService;
 use Glulando\Helpers\ContractHelper;
 use Glulando\Helpers\AuthCookieHelper;
 
@@ -94,17 +82,22 @@ class AuthController
         $webapp = $this->auth->resolveTenant($host);
         if (!$webapp) Response::error('WebApp nicht gefunden', 404);
 
-        $access = $this->db->queryOne(
-            "SELECT member_paid_enabled, member_digistore_product_id, member_price_monthly FROM webapp_access_settings WHERE webapp_id = ?",
-            [$webapp->id]
-        );
-        if ($access && (int)$access->member_paid_enabled === 1 && !empty($access->member_digistore_product_id)) {
-            $price = $access->member_price_monthly ? number_format((float)$access->member_price_monthly, 2, ',', '') : null;
-            $buyUrl = 'https://www.digistore24.com/product/' . urlencode((string)$access->member_digistore_product_id);
-            $msg = $price
-                ? "Diese Community ist kostenpflichtig (\u{20AC}{$price}/Monat). Bitte schliesse zuerst deinen Kauf \u{00fc}ber Digistore24 ab. Dein Zugang wird automatisch nach Zahlungseingang freigeschaltet."
-                : "Diese Community ist kostenpflichtig. Bitte schliesse zuerst deinen Kauf \u{00fc}ber Digistore24 ab.";
-            Response::error($msg, 403, ['paid_community' => true, 'price_monthly' => $price, 'buy_url' => $buyUrl]);
+        // v6.7: Pay-First-Gate via PaidCommunityCheckService (single source of truth).
+        // Vorher: nur webapp_access_settings — konnte umgangen werden wenn nur
+        // webapps.* als paid markiert war.
+        $paidCheck = PaidCommunityCheckService::check((int)$webapp->id);
+        if ($paidCheck['paid']) {
+            $payload = PaidCommunityCheckService::buildPaidErrorPayload($paidCheck, 'de');
+            $buyUrl = !empty($paidCheck['digistore_product_id'])
+                ? 'https://www.digistore24.com/product/' . urlencode((string)$paidCheck['digistore_product_id'])
+                : $paidCheck['buy_url'];
+            Response::error($payload['message'], 403, [
+                'paid_community' => true,
+                'price_monthly'  => $payload['price_monthly'],
+                'price_eur'      => $payload['price_eur'],
+                'payment_type'   => $payload['payment_type'],
+                'buy_url'        => $buyUrl,
+            ]);
         }
 
         $regIp = $_SERVER['REMOTE_ADDR'] ?? null;
@@ -217,7 +210,6 @@ class AuthController
         $this->db->execute("UPDATE users SET last_login_at = NOW() WHERE id = ?", [$user->id]);
 
         // v6.5 SECURITY: moderator-Membership nur fuer Tenant-Owner.
-        // Vorher: Admin-Login auf fremder Subdomain hat Cross-Tenant-moderator angelegt.
         $defaultRole = 'member';
         if (in_array($user->role ?? '', ['admin', 'superadmin'], true)) {
             $isOwner = $this->db->queryOne(
@@ -349,7 +341,6 @@ class AuthController
         if (in_array($subdomain, $this->getReservedSubdomains())) $errors[] = 'Diese Subdomain ist reserviert';
         if (!in_array($plan, ['starter', 'pro', 'business', 'enterprise'])) $errors[] = "Ung\xC3\xBCltiger Plan";
         if (empty($input['tos_accepted'])) $errors[] = "AGB m\xC3\xBCssen akzeptiert werden";
-        // v6.4: Widerrufsverzicht ist Pflicht (§ 356 Abs. 5 BGB).
         if (empty($input['withdrawal_waiver'])) $errors[] = "Widerrufsverzicht muss best\xC3\xA4tigt werden (sofortige Bereitstellung)";
         if ($errors) Response::error('Validierungsfehler', 422, $errors);
         if ($this->db->queryOne("SELECT id FROM tenants WHERE subdomain = ?", [$subdomain]) || $this->db->queryOne("SELECT id FROM webapps WHERE subdomain = ?", [$subdomain])) Response::error('Diese Subdomain ist bereits vergeben', 409);
@@ -366,7 +357,6 @@ class AuthController
         $adIp = $_SERVER['REMOTE_ADDR'] ?? null;
         $adUa = mb_substr($_SERVER['HTTP_USER_AGENT'] ?? '', 0, 500);
 
-        // v6.4: withdrawal_waiver_at + IP direkt in tenants speichern
         $tenantId = $this->db->insert(
             "INSERT INTO tenants (name, subdomain, plan, plan_billing, status, primary_color, ds24_affiliate_id, tos_accepted_at, tos_version, withdrawal_waiver_at, withdrawal_waiver_ip, created_at) VALUES (?, ?, ?, 'monthly', 'active', '#1E40AF', ?, NOW(), '1.0', NOW(), ?, NOW())",
             [$communityName, $subdomain, $plan, $ds24AffiliateId, $adIp]
@@ -385,7 +375,6 @@ class AuthController
             $this->db->insert("INSERT INTO consent_log (user_id, tenant_id, consent_type, version, action, ip_address, user_agent) VALUES (?, ?, 'ai_disclosure', '1.0', 'accepted', ?, ?)", [$userId, $tenantId, $adIp, $adUa]);
             $this->db->insert("INSERT INTO consent_log (user_id, tenant_id, consent_type, version, action, ip_address, user_agent) VALUES (?, ?, 'ai_profiling', '1.0', 'accepted', ?, ?)", [$userId, $tenantId, $adIp, $adUa]);
         }
-        // v6.4: Widerrufsverzicht im Audit-Log
         $this->db->insert("INSERT INTO consent_log (user_id, tenant_id, consent_type, version, action, ip_address, user_agent) VALUES (?, ?, 'withdrawal_waiver', '2.0', 'accepted', ?, ?)", [$userId, $tenantId, $adIp, $adUa]);
         if (!empty($input['marketing_optin']) || !empty($input['newsletter'])) {
             $this->db->insert("INSERT INTO consent_log (user_id, tenant_id, consent_type, version, action, ip_address, user_agent) VALUES (?, ?, 'marketing_email', '1.0', 'accepted', ?, ?)", [$userId, $tenantId, $adIp, $adUa]);
@@ -412,7 +401,6 @@ class AuthController
 
         try { PendingFeaturePurchaseResolver::resolveForEmail($email); } catch (\Throwable $e) { error_log("[SignupAdmin] PendingResolver: " . $e->getMessage()); }
 
-        // v6.6: API-Keys vererben — synchron (schnell, idempotent). Nur fuer Plattform-Admins.
         try {
             ApiKeyInheritanceService::inheritForWebapp((int)$webappId, (int)$userId);
         } catch (\Throwable $e) {
@@ -454,8 +442,6 @@ class AuthController
         $tenant = $this->db->queryOne("SELECT id, name, subdomain, plan, status, primary_color, logo_url, dark_mode_default, addon_communities_purchased, addon_communities_available, tenant_type, parent_tenant_id FROM tenants WHERE id = ?", [$user->tenant_id]);
         $webapp = $this->db->queryOne("SELECT id, name, subdomain, niche, language, logo_url, primary_color, status FROM webapps WHERE tenant_id = ? AND status = 'active' LIMIT 1", [$user->tenant_id]);
 
-        // v6.5: SELECT-then-INSERT statt INSERT IGNORE bei jedem /me-Call.
-        // Keine DB-Writes mehr wenn Membership bereits existiert.
         if ($webapp && in_array($user->role, ['free', 'member'])) {
             $exists = $this->db->queryOne(
                 "SELECT id FROM user_community_memberships WHERE user_id = ? AND webapp_id = ? LIMIT 1",
