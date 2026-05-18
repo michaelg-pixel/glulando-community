@@ -1,7 +1,8 @@
 /**
- * glulando — Admin Push Notifications UI v2.3 (Lite)
+ * glulando — Admin Push Notifications UI v2.4 (Lite)
+ * v2.4: KI-Bild-Fehlermeldung zeigt jetzt echte API-Diagnose (z.B. "Fal.ai: 401")
+ *        statt generischem "KI-Bild Fehler" — Backend liefert lastError in json.message.
  * v2.3: Push-URLs auf /dashboard — echte Community mit Kommentaren.
- *        /feed ist nur Skeleton ohne WaContent, redirect via feed-to-dashboard-redirect.js.
  * v2.2: FIX — Templates füllen jetzt auch Haupt-Link (push-url).
  * v2.1: Fix Light-Theme — CSS-Fallbacks auf Hell (Plattform ist Light-Mode)
  * v2.0: Tabs Senden/Analytics + KPI-Cards + Recent + Top + Vorschlaege
@@ -119,9 +120,9 @@ async function PageAdminPush(_, el) {
                         <input type="file" id="push-img-file" accept="image/jpeg,image/png,image/webp" style="display:none">
                         <div style="display:flex;gap:8px;flex-wrap:wrap;">
                             <button class="btn btn-secondary btn-sm" id="push-img-btn" type="button">📤 Hochladen</button>
-                            <button class="btn btn-sm" id="push-ai-img-btn" type="button" style="background:linear-gradient(135deg,#8b5cf6,#6366f1);color:#fff;border:none;">✨ KI-Bild</button>
+                            <button class="btn btn-sm" id="push-ai-img-btn" type="button" style="background:linear-gradient(135deg,#8b5cf6,#6366f1);color:#fff;border:none;">🤖 KI-Bild</button>
                         </div>
-                        <div class="text-sm text-muted mt-1">JPG/PNG/WebP, ideal 720×480, max 2 MB.</div>
+                        <div class="text-sm text-muted mt-1">JPG/PNG/WebP, ideal 720×480, max 2 MB. KI-Bilder werden automatisch mit „KI generiert" gekennzeichnet.</div>
                     </div>
                     <div id="push-img-preview" style="display:none;margin-top:8px;">
                         <div style="position:relative;display:inline-block;max-width:280px;border-radius:8px;overflow:hidden;border:1px solid #e5e7eb;">
@@ -212,10 +213,10 @@ async function PageAdminPush(_, el) {
                 });
                 const json = await res.json();
                 const url = json?.data?.url;
-                if (!url) throw new Error('Fehler');
-                showImage(url); Toast.success('KI-Bild generiert!');
-            } catch(e){ Toast.error('KI-Bild Fehler'); }
-            btn.disabled = false; btn.textContent = '✨ KI-Bild';
+                if (!url) throw new Error(json?.message || 'KI-Bild fehlgeschlagen');
+                showImage(url); Toast.success('KI-Bild generiert (inkl. „KI generiert"-Badge)');
+            } catch(e){ Toast.error(e.message || 'KI-Bild Fehler'); }
+            btn.disabled = false; btn.textContent = '🤖 KI-Bild';
         });
 
         document.getElementById('push-toggle-actions').addEventListener('click', () => {
