@@ -1,14 +1,16 @@
 /**
- * glulando — Admin Home Community Create Modal v1.6
- * v1.6 18.05.2026: Step 3 zeigt bei kostenpflichtigen Communities die
- *      Thank-You-URL + Join-URL aus der Backend-Response. Admin muss die
- *      Thank-You-URL in seinem DS24-Produkt als Danke-Seite hinterlegen,
- *      sonst landen Käufer nach dem Bezahlen im DS24-Default ohne Zugang
- *      zur Community. Beide URLs mit Copy-Button. Mobile-first Layout.
- * v1.5: + Niche-Feld in Step 1 (freie Eingabe + 8 Preset-Chips).
- * v1.4: + Payment-Felder bei Kostenpflichtig (Preis, Stripe/Digistore ID)
- * v1.3: + Visibility selection (public/paid/secret) in Step 1
- * 3-Step Flow: Grundinfo → Branding → Fertig
+ * glulando — Admin Home Community Create Modal v1.7
+ * v1.7 18.05.2026: Step 3 zeigt jetzt 3 URLs bei kostenpflichtigen Communities:
+ *      1) Danke-Seite (DS24 -> Danke-URL)
+ *      2) IPN-URL (DS24 -> Erweitert -> IPN URL) — NEU
+ *      3) Verkaufsseite (an Kunden weitergeben)
+ *      Jede mit Copy-Button. IPN-URL wird im Frontend aus der Subdomain
+ *      zusammengebaut. Hinweis dass IPN Pflicht ist, sonst keine Auto-
+ *      Freischaltung nach Kauf.
+ * v1.6: Step 3 zeigt Thank-You-URL + Join-URL aus Backend-Response.
+ * v1.5: + Niche-Feld in Step 1.
+ * v1.4: + Payment-Felder bei Kostenpflichtig.
+ * v1.3: + Visibility selection (public/paid/secret) in Step 1.
  */
 (function() {
 'use strict';
@@ -58,12 +60,22 @@ function copyToClipboard(text, btn) {
     }
 }
 
+/* v1.7: Compact URL-Row Helper — beide Mobile + Desktop kompatibel */
+function urlRow(labelTxt, url, id, btnId) {
+    return '<div style="background:#fff;border-radius:8px;padding:8px 10px;border:1px solid #fbbf24;margin-top:8px">' +
+        '<div style="font-size:10px;font-weight:700;color:#92400e;text-transform:uppercase;letter-spacing:.5px;margin-bottom:4px">' + labelTxt + '</div>' +
+        '<div style="display:flex;gap:6px;align-items:center">' +
+        '<code id="' + id + '" style="flex:1;font-size:11px;background:transparent;padding:0;word-break:break-all;color:#1e293b">' + H.esc(url) + '</code>' +
+        '<button class="btn btn-secondary btn-sm" id="' + btnId + '" style="font-size:11px;padding:5px 10px;flex-shrink:0">\uD83D\uDCCB Kopieren</button>' +
+        '</div></div>';
+}
+
 window.__ahcOpenCreate = function(onDone) {
     if (document.getElementById('ahc-create-modal')) return;
     var st = {step:1, emoji:'', name:'', niche:'', sub:'', vis:'public', scheme:null,
         pri:'#0d9488', sec:'#64748b', acc:'#f59e0b', logoUrl:null,
         price:'', stripePriceId:'', digistoreProductId:'', paymentType:'one_time',
-        thankYouUrl:'', joinUrl:''};
+        thankYouUrl:'', joinUrl:'', ipnUrl:''};
 
     var ov = document.createElement('div');
     ov.id = 'ahc-create-modal'; ov.className = 'modal-overlay';
@@ -227,25 +239,19 @@ window.__ahcOpenCreate = function(onDone) {
                 '<div style="color:var(--text-muted)">10 KI-Experten und 30 Tage Auto-Posts werden im Hintergrund erstellt (~1\u20132 Min).</div></div>';
         }
 
-        /* v1.6: Bei Paid die Thank-You-URL als Pflicht-Step zeigen */
+        /* v1.7: Bei Paid alle 3 URLs als Pflicht-Setup zeigen */
         if (st.vis === 'paid' && st.thankYouUrl) {
             h += '<div style="text-align:left;padding:12px 14px;border-radius:10px;background:#fef3c7;border:2px solid #f59e0b;margin-bottom:10px">' +
-                '<div style="font-weight:700;font-size:13px;margin-bottom:6px;color:#92400e">\u26A0\uFE0F Wichtig: DS24-Danke-Seite hinterlegen</div>' +
-                '<div style="font-size:12px;color:#78350f;line-height:1.5;margin-bottom:10px">Trage diese URL in deinem Digistore24-Produkt unter <strong>"Danke-Seite"</strong> ein. Sonst landen K\u00E4ufer nach dem Bezahlen nicht in der Community.</div>' +
+                '<div style="font-weight:700;font-size:13px;margin-bottom:6px;color:#92400e">\u26A0\uFE0F DS24-Setup: 2 URLs eintragen</div>' +
+                '<div style="font-size:12px;color:#78350f;line-height:1.5;margin-bottom:4px">Hinterlege diese 2 URLs in deinem DS24-Produkt. <strong>Ohne IPN-URL wird nach dem Kauf NICHTS automatisch freigeschaltet.</strong></div>' +
 
-                '<div style="background:#fff;border-radius:8px;padding:8px 10px;border:1px solid #fbbf24">' +
-                '<div style="font-size:10px;font-weight:700;color:#92400e;text-transform:uppercase;letter-spacing:.5px;margin-bottom:4px">Danke-Seite (in DS24 eintragen)</div>' +
-                '<div style="display:flex;gap:6px;align-items:center">' +
-                '<code id="ahcc-thx-url" style="flex:1;font-size:11px;background:transparent;padding:0;word-break:break-all;color:#1e293b">' + H.esc(st.thankYouUrl) + '</code>' +
-                '<button class="btn btn-secondary btn-sm" id="ahcc-copy-thx" style="font-size:11px;padding:5px 10px;flex-shrink:0">\uD83D\uDCCB Kopieren</button>' +
-                '</div></div>' +
+                urlRow('1. Danke-Seite (DS24: \u201EDanke-Seite\u201C)', st.thankYouUrl, 'ahcc-thx-url', 'ahcc-copy-thx') +
+                urlRow('2. IPN-URL (DS24: \u201EErweitert \u2192 IPN URL\u201C)', st.ipnUrl, 'ahcc-ipn-url', 'ahcc-copy-ipn') +
 
-                '<div style="background:#fff;border-radius:8px;padding:8px 10px;border:1px solid #fbbf24;margin-top:8px">' +
-                '<div style="font-size:10px;font-weight:700;color:#92400e;text-transform:uppercase;letter-spacing:.5px;margin-bottom:4px">Verkaufsseite (an Kunden weitergeben)</div>' +
-                '<div style="display:flex;gap:6px;align-items:center">' +
-                '<code id="ahcc-join-url" style="flex:1;font-size:11px;background:transparent;padding:0;word-break:break-all;color:#1e293b">' + H.esc(st.joinUrl) + '</code>' +
-                '<button class="btn btn-secondary btn-sm" id="ahcc-copy-join" style="font-size:11px;padding:5px 10px;flex-shrink:0">\uD83D\uDCCB Kopieren</button>' +
-                '</div></div>' +
+                '<div style="margin-top:10px;padding-top:8px;border-top:1px dashed #fbbf24">' +
+                '<div style="font-size:12px;color:#78350f;line-height:1.5;margin-bottom:4px"><strong>Verkaufsseite</strong> \u2014 diese URL gibst du an Kunden weiter (Werbung, Social Media):</div>' +
+                urlRow('Verkaufsseite (an Kunden)', st.joinUrl, 'ahcc-join-url', 'ahcc-copy-join') +
+                '</div>' +
 
                 '</div>';
 
@@ -263,7 +269,7 @@ window.__ahcOpenCreate = function(onDone) {
                 '\u26A0\uFE0F Keine Payment-Daten vom Server erhalten. Konfiguriere unter <a href="/admin/settings#payment" data-link style="color:#b91c1c;font-weight:600">Einstellungen \u2192 Payment</a>.</div>';
         }
 
-        h += '<div style="font-size:11.5px;color:var(--text-muted);line-height:1.5;margin-bottom:14px;text-align:center">Sichtbarkeit + Payment-Einstellungen k\u00F6nnen sp\u00E4ter ge\u00E4ndert werden.</div>' +
+        h += '<div style="font-size:11.5px;color:var(--text-muted);line-height:1.5;margin-bottom:14px;text-align:center">URLs findest du sp\u00E4ter unter <strong>Einstellungen \u2192 Payment</strong>.</div>' +
             '<button class="btn btn-primary" id="ahcc-done" style="width:100%">Los geht\'s &rarr;</button>';
         return h;
     }
@@ -366,11 +372,12 @@ window.__ahcOpenCreate = function(onDone) {
                     }
                     var res = await API.post('/admin/communities', payload);
                     if (res?.webapp_id || res?.id) {
-                        /* v1.6: Payment-URLs aus Response uebernehmen */
                         if (res.payment) {
                             st.thankYouUrl = res.payment.thank_you_url || '';
                             st.joinUrl = res.payment.join_url || '';
                         }
+                        /* v1.7: IPN-URL aus Subdomain bauen (kein extra Backend-Call) */
+                        st.ipnUrl = 'https://' + st.sub + '.glulando.de/api/v1/webhooks/digistore24/member';
                         st.step = 3; render();
                     }
                     else { Toast.error(res?.message || 'Erstellen fehlgeschlagen'); btn.disabled = false; btn.textContent = 'Community erstellen \u2713'; }
@@ -381,6 +388,9 @@ window.__ahcOpenCreate = function(onDone) {
         if (st.step === 3) {
             document.getElementById('ahcc-copy-thx')?.addEventListener('click', function(){
                 copyToClipboard(st.thankYouUrl, this);
+            });
+            document.getElementById('ahcc-copy-ipn')?.addEventListener('click', function(){
+                copyToClipboard(st.ipnUrl, this);
             });
             document.getElementById('ahcc-copy-join')?.addEventListener('click', function(){
                 copyToClipboard(st.joinUrl, this);
