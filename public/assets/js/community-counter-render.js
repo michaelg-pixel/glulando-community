@@ -1,5 +1,7 @@
 /**
- * community-counter-render.js v2.1
+ * community-counter-render.js v2.2
+ * v2.2: + Auth-Guard: kein API-Call wenn State.token fehlt
+ *         (verhindert 401 auf /community/countdown-posts im Inkognito/Logout)
  * v2.1: + Backwards-Compat: [live-counter] ohne Werte → 100/0 Default
  *         + Selektor .wfc-card (Member-Dashboard /dashboard nutzt wfc-Layout)
  *         + Debug-Logs (console)
@@ -52,8 +54,19 @@ function parseDate(s){
     return isNaN(t) ? 0 : t;
 }
 
+function hasAuthToken(){
+    try { return typeof State !== 'undefined' && !!State.token; }
+    catch(e){ return false; }
+}
+
 function loadCountdowns(){
     if (cdFetching || cdFetched || typeof API === 'undefined' || !API.get) return Promise.resolve();
+    // v2.2: Auth-Guard — ohne Token gar nicht erst feuern (verhindert 401 im Inkognito/Logout)
+    if (!hasAuthToken()) {
+        cdFetched = true;
+        DBG('Kein Auth-Token \u2014 Countdown-Load uebersprungen');
+        return Promise.resolve();
+    }
     cdFetching = true;
     return API.get('/community/countdown-posts').then(function(r){
         var list = (r && r.countdowns) || (r && r.data && r.data.countdowns) || [];
@@ -230,11 +243,16 @@ var mo = new MutationObserver(function(muts){
 
 function boot(){
     if (!document.body) { setTimeout(boot, 100); return; }
-    DBG('Boot v2.1');
+    DBG('Boot v2.2');
     loadCountdowns().then(scan);
     mo.observe(document.body, { childList: true, subtree: true });
     setInterval(tick, 5000);
-    setInterval(function(){ cdFetched = false; loadCountdowns().then(scan); }, 60000);
+    setInterval(function(){
+        // v2.2: Refresh-Loop respektiert ebenfalls Auth-Status
+        if (!hasAuthToken()) return;
+        cdFetched = false;
+        loadCountdowns().then(scan);
+    }, 60000);
 }
 boot();
 })();
