@@ -1,8 +1,9 @@
 <?php
 /**
- * glulando.de — ImageService v1.1
- * v1.1: + applyAiWatermark() stempelt Roboter-Kopf + "KI generiert"-Badge
- *         unten rechts auf jedes generierte Bild (EU AI Act Art. 50 Transparenz).
+ * glulando.de — ImageService v1.2
+ * v1.2: Watermark optional ($watermark Param in generate()) — Default off
+ *       um Landing-Page-Bilder nicht zu stoeren. PushController setzt es explizit auf true.
+ * v1.1: + applyAiWatermark() stempelt Roboter-Kopf + "KI generiert"-Badge.
  *       + $lastError Property fuer bessere Frontend-Diagnose.
  * v1.0: Generiert Bilder via Fal.ai (Flux Schnell), Fallback OpenAI DALL-E 3.
  */
@@ -23,9 +24,10 @@ class ImageService
 
     /**
      * Generiert ein Bild passend zum Kontext und speichert es lokal.
+     * @param bool $watermark Wenn true, wird ein "KI generiert"-Badge unten rechts gestempelt.
      * @return string|null  URL zum gespeicherten Bild oder null bei Fehler
      */
-    public function generate(int $wid, string $prompt, string $size = 'landscape_16_9'): ?string
+    public function generate(int $wid, string $prompt, string $size = 'landscape_16_9', bool $watermark = false): ?string
     {
         $this->lastError = '';
         $keys = AiKeyResolver::resolve($wid);
@@ -51,7 +53,7 @@ class ImageService
             return null;
         }
 
-        return $this->downloadAndStore($imageUrl, $wid);
+        return $this->downloadAndStore($imageUrl, $wid, $watermark);
     }
 
     public function buildPromptForSection(string $sectionType, string $adminContext): string
@@ -141,9 +143,9 @@ class ImageService
         return null;
     }
 
-    /* ── Download + lokaler Speicher + Watermark ───────────── */
+    /* ── Download + lokaler Speicher + optionales Watermark ── */
 
-    private function downloadAndStore(string $url, int $wid): ?string
+    private function downloadAndStore(string $url, int $wid, bool $watermark = false): ?string
     {
         $uploadDir = $_SERVER['DOCUMENT_ROOT'] . "/uploads/{$wid}/ki-images";
         if (!is_dir($uploadDir)) {
@@ -183,8 +185,7 @@ class ImageService
             $path = "{$uploadDir}/{$filename}";
             file_put_contents($path, $imageData);
 
-            // KI-Watermark drauf stempeln
-            $this->applyAiWatermark($path, $ext);
+            if ($watermark) $this->applyAiWatermark($path, $ext);
 
             return "/uploads/{$wid}/ki-images/{$filename}";
         } catch (\Throwable $e) {
@@ -218,8 +219,6 @@ class ImageService
 
             $w = imagesx($src);
             $h = imagesy($src);
-
-            // Badge-Box (skaliert leicht mit Bildbreite)
             $scale = max(1.0, $w / 800);
             $bw    = (int)(160 * $scale);
             $bh    = (int)(44 * $scale);
@@ -227,34 +226,29 @@ class ImageService
             $bx    = $w - $bw - $pad;
             $by    = $h - $bh - $pad;
 
-            // Halb-transparenter dunkler Hintergrund mit Rundung-Andeutung
-            $bg = imagecolorallocatealpha($src, 17, 24, 39, 40); // dunkelgrau, ~70% opak
+            // Halb-transparente Box
+            $bg = imagecolorallocatealpha($src, 17, 24, 39, 40);
             imagefilledrectangle($src, $bx, $by, $bx + $bw, $by + $bh, $bg);
 
-            $white = imagecolorallocate($src, 255, 255, 255);
-            $black = imagecolorallocate($src, 17, 24, 39);
-            $accent = imagecolorallocate($src, 139, 92, 246); // lila Akzent
+            $white  = imagecolorallocate($src, 255, 255, 255);
+            $black  = imagecolorallocate($src, 17, 24, 39);
+            $accent = imagecolorallocate($src, 139, 92, 246);
 
-            // Roboter-Kopf links im Badge
+            // Roboter-Kopf
             $hx = $bx + (int)(10 * $scale);
             $hy = $by + (int)(8  * $scale);
-            $hs = (int)(28 * $scale); // head size
+            $hs = (int)(28 * $scale);
 
-            // Antenne
             imagesetthickness($src, max(2, (int)(2 * $scale)));
             imageline($src, $hx + (int)($hs/2), $hy - (int)(6*$scale), $hx + (int)($hs/2), $hy + (int)(2*$scale), $white);
             imagefilledellipse($src, $hx + (int)($hs/2), $hy - (int)(7*$scale), (int)(6*$scale), (int)(6*$scale), $accent);
-
-            // Kopf (rechteckig mit Pseudo-Rundung)
             imagefilledrectangle($src, $hx, $hy + (int)(2*$scale), $hx + $hs, $hy + $hs + (int)(2*$scale), $white);
 
-            // Augen
             $eyeY = $hy + (int)(12 * $scale);
             $eyeR = (int)(4 * $scale);
             imagefilledellipse($src, $hx + (int)(8 * $scale),  $eyeY, $eyeR, $eyeR, $black);
             imagefilledellipse($src, $hx + (int)(20 * $scale), $eyeY, $eyeR, $eyeR, $black);
 
-            // Mund (Linie)
             $mY = $hy + (int)(22 * $scale);
             imagefilledrectangle($src, $hx + (int)(6*$scale), $mY, $hx + $hs - (int)(6*$scale), $mY + (int)(3*$scale), $black);
 
@@ -264,17 +258,13 @@ class ImageService
             $fontSize = $scale >= 1.5 ? 5 : 4;
             imagestring($src, $fontSize, $tx, $ty, 'KI generiert', $white);
 
-            // Speichern
             switch ($ext) {
-                case 'png':
-                    imagepng($src, $path);
-                    break;
+                case 'png':  imagepng($src, $path); break;
                 case 'webp':
                     if (function_exists('imagewebp')) imagewebp($src, $path, 90);
                     else imagejpeg($src, $path, 90);
                     break;
-                default:
-                    imagejpeg($src, $path, 90);
+                default: imagejpeg($src, $path, 90);
             }
             imagedestroy($src);
         } catch (\Throwable $e) {
