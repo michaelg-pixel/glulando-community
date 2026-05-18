@@ -1,36 +1,22 @@
 <?php
 /**
- * glulando.de — Application Entry Point v3.22
+ * glulando.de — Application Entry Point v3.23
+ * v3.23 18.05.2026: + Public Dispatch fuer /danke/slots/{pack} (DS24
+ *         Thank-You-URL fuer Community-Slot-Pakete — Produkte
+ *         690165/690166/690168). Analog zu /danke/space/, /danke/feature/
+ *         und /kurs/danke/. Vorher fiel /danke/slots/5 in den SPA-Fallback
+ *         (app.php), der ohne Auth zur /login weiterleitete.
  * v3.22 17.05.2026: + /sale Marketing-Route (KI-Verkaufsmaschine Sales-Page,
  *         post-launch, einmal 599€). Ergänzt in $marketingMap.
  * v3.21 13.05.2026: + Public Dispatch fuer /kurs/danke/{slug} (DS24
  *         Thank-You-URL fuer Kurs- und Bundle-Kaeufe, analog zu
- *         /danke/space/ und /danke/feature/). Vorher fiel
- *         /kurs/danke/abnehmen in den SPA-Fallback (app.php), der ohne
- *         Auth zur /login weiterleitete — obwohl die Route in
- *         routes-course-thanks.php registriert ist und der
- *         CourseThankYouController public HTML rendert.
- * v3.20 12.05.2026: + /legal/widerrufsbelehrung im legalMap (passend zu
- *         neuer View legal-widerrufsbelehrung.php). Fix fuer Footer-Links
- *         der DS24-Danke-Seiten, die vorher in den SPA-Fallback fielen.
- * v3.19 12.05.2026: + Public Dispatch fuer /danke/feature/{feature_key}
- *         (DS24 Thank-You-URL pro Platform-Feature, analog zu /danke/space/).
- *         Vorher fiel /danke/feature/... in den SPA-Fallback (app.php),
- *         der ohne Auth zur /login weiterleitete. Jetzt dispatched der
- *         Router direkt an FeatureThankYouController::show().
+ *         /danke/space/ und /danke/feature/).
+ * v3.20 12.05.2026: + /legal/widerrufsbelehrung im legalMap.
+ * v3.19 12.05.2026: + Public Dispatch fuer /danke/feature/{feature_key}.
  * v3.18 12.05.2026: + /testimonials Public Page (Marketing-Domain only).
- *         Standalone-View public/views/testimonials.php mit Upload-Form +
- *         5 Script-Vorlagen + Einwilligung. POST geht an
- *         /api/v1/testimonials/submit (routes-testimonials.php).
  * v3.17 10.05.2026: + /ref/{code} host-agnostischer Affiliate-Klick-Redirect.
- *         Vorher fiel /ref/... in den SPA-Fallback (Router dispatched nur
- *         /api/-Pfade), SPA leitete unbekannte Pfade zur /login. Der
- *         Member-Werbe-Link aus dem "Mein Werbelink"-Widget war damit
- *         funktionslos auf community.glulando.de und allen Tenant-Subdomains.
- *         Jetzt: AffiliateController::trackClick() wird direkt aufgerufen —
- *         analog zum bestehenden /r/{dsid} Block, aber host-agnostisch.
- * v3.16 09.05.2026: + Public Dispatch fuer /danke/space/{slug} (DS24 Thank-You-URL).
- * v3.15 05.05.2026: + /unsubscribe Standalone-Endpoint (vor /api/-Router).
+ * v3.16 09.05.2026: + Public Dispatch fuer /danke/space/{slug}.
+ * v3.15 05.05.2026: + /unsubscribe Standalone-Endpoint.
  * v3.14: FIX Legal-Pages Tenant-Routing.
  * v3.13: Lite Cleanup — /signup ist nur auf app.glulando.de gültig.
  */
@@ -210,8 +196,6 @@ if (($host === 'glulando.de' || $host === 'www.glulando.de') && $path === '/magn
 
 // ══════════════════════════════════════════════════════════════════
 // v3.18 — TESTIMONIALS Public Page (nur Marketing-Domain glulando.de)
-// Standalone-View, lädt Marketing-Layout + 5 Script-Vorlagen + Upload-Form.
-// POST geht via fetch an /api/v1/testimonials/submit (routes-testimonials.php).
 // ══════════════════════════════════════════════════════════════════
 if (($host === 'glulando.de' || $host === 'www.glulando.de') && $path === '/testimonials') {
     require __DIR__ . '/views/testimonials.php'; exit;
@@ -329,6 +313,11 @@ if (preg_match('#^/danke/feature/[a-z0-9][a-z0-9\-_]*$#i', $requestPath)) {
 
 // v3.21: Public Danke-Seite nach DS24-Kurs- oder Bundle-Kauf
 if (preg_match('#^/kurs/danke/[a-z0-9][a-z0-9\-_]*$#i', $requestPath)) {
+    $router->dispatch($method, $uri); exit;
+}
+
+// v3.23: Public Danke-Seite nach DS24-Community-Slot-Paket-Kauf
+if (preg_match('#^/danke/slots/[0-9]+$#i', $requestPath)) {
     $router->dispatch($method, $uri); exit;
 }
 
