@@ -1,11 +1,12 @@
 <?php
 /**
- * glulando.de — Community AutoPost Controller v8.0 (LITE Phase 3.6)
- * v8.0 (2026-05-11): Fix affiliate toggle: saveConfig() setzt compliance_opt_in=1
- *      automatisch wenn autopost_allow_affiliate aktiviert wird (Admin-Toggle = Opt-in).
- *      COMPLIANCE_GATED_FIELDS entfernt autopost_allow_affiliate — kein separates
- *      SuperAdmin-Gate nötig in Lite. canEnrichWithAffiliate() in generatePostContent()
- *      bleibt als Runtime-Guard (liest nun den vom Admin gesetzten compliance_opt_in).
+ * glulando.de — Community AutoPost Controller v8.1 (LITE Phase 3.6)
+ * v8.1 (2026-05-18): + Poll-Insight-Block — letzte 7 Tage Polls mit >=3 Stimmen
+ *      werden ausgewertet, Mehrheitsmeinung wird in den AI-Prompt eingespielt.
+ *      KI kann sich darauf beziehen ("Viele von euch sagten ...").
+ *      Macht Polls erstmals zu einem Signal statt nur Engagement-Schmuck.
+ * v8.0: Fix affiliate toggle: saveConfig() setzt compliance_opt_in=1
+ *      automatisch wenn autopost_allow_affiliate aktiviert wird.
  * v7.9: + AdvertLabelEnforcer auf finalem Post-Content (UWG §5a Abs. 4).
  * v7.8: saveConfig() prueft AiSellingComplianceGuard (Compliance-Gate).
  * v7.7: + AiComplianceTextRules am Ende des System-Prompts.
@@ -110,7 +111,6 @@ class CommunityAutoPostController
         if (empty($sets)) { Response::error('Keine Felder.', 422); return; }
 
         // v8.0: Affiliate aktivieren = impliziter Compliance-Opt-in (Admin entscheidet selbst).
-        // compliance_opt_in folgt autopost_allow_affiliate — kein separates SuperAdmin-Gate in Lite.
         if (isset($input['autopost_allow_affiliate'])) {
             $sets[] = 'compliance_opt_in = ?';
             $vals[] = (int)$input['autopost_allow_affiliate'] === 1 ? 1 : 0;
@@ -237,6 +237,8 @@ class CommunityAutoPostController
         $allowChall     = (int)($cfg?->autopost_allow_challenges ?? 0);
         $courseBlock    = ($useCourses || $useProducts) ? $this->buildCourseBlock($wid, (bool)$useCourses, (bool)$useProducts) : '';
         $affiliateBlock = $allowAffiliate ? $this->buildAffiliateBlock($wid) : '';
+        // v8.1: Poll-Insights nur sinnvoll wenn Polls erlaubt sind (sonst nichts zum auswerten)
+        $pollInsight    = $allowPolls ? $this->buildPollInsightBlock($wid) : '';
 
         $sys  = "Du bist {$coachName}, Coach dieser Community. Schreibe einen authentischen Community-Post auf Deutsch.";
         $sys .= "\n\nKAMPAGNEN-MODUS: {$campDesc}";
@@ -244,6 +246,7 @@ class CommunityAutoPostController
         $sys .= "\nTHEMA: {$topics}";
         if ($courseBlock)    $sys .= "\n\n{$courseBlock}";
         if ($affiliateBlock) $sys .= "\n\n{$affiliateBlock}";
+        if ($pollInsight)    $sys .= "\n\n{$pollInsight}";
         $sys .= "\n\nREGELN: Max 800 Zeichen. Max 2 Emojis. Duzen. NUR Post-Text, keine Ueberschrift, kein Label, keine Markdown-Sterne.";
         $sys .= "\n\nFORMAT (PFLICHT — wirkt wie ein echter Social-Media-Post):";
         $sys .= "\n1. HOOK: Starte mit 1 kurzem Satz der neugierig macht oder ein Problem benennt.";
@@ -403,6 +406,56 @@ class CommunityAutoPostController
             $lines[] = $line;
         }
         return implode("\n", $lines);
+    }
+
+    /**
+     * v8.1: Liest die letzten Polls der Community aus und ermittelt pro Poll
+     * die Mehrheits-Antwort. Damit kann die KI im naechsten Post darauf
+     * Bezug nehmen ("Viele von euch sagten ..."). Nur Polls mit >=3 Stimmen
+     * werden beruecksichtigt — alles darunter ist statistisches Rauschen.
+     */
+    private function buildPollInsightBlock(int $wid): string
+    {
+        try {
+            $rows = $this->db->query(
+                "SELECT p.id, p.metadata,
+                        (SELECT option_idx FROM post_poll_votes
+                         WHERE post_id = p.id
+                         GROUP BY option_idx ORDER BY COUNT(*) DESC LIMIT 1) AS top_opt,
+                        (SELECT COUNT(*) FROM post_poll_votes WHERE post_id = p.id) AS total_votes
+                 FROM posts p
+                 WHERE p.webapp_id = ? AND p.is_ai_generated = 1
+                   AND p.created_at >= DATE_SUB(NOW(), INTERVAL 7 DAY)
+                   AND JSON_EXTRACT(p.metadata, '$.poll') IS NOT NULL
+                 ORDER BY p.created_at DESC LIMIT 6",
+                [$wid]
+            );
+        } catch (\Throwable $e) {
+            error_log("[AutoPost] PollInsight err: " . $e->getMessage());
+            return '';
+        }
+        if (empty($rows)) return '';
+
+        $insights = [];
+        foreach ($rows as $r) {
+            if ((int)$r->total_votes < 3) continue;
+            $meta = is_string($r->metadata) ? json_decode($r->metadata, true) : (array)$r->metadata;
+            $poll = $meta['poll'] ?? null;
+            if (!$poll || empty($poll['question']) || empty($poll['options'])) continue;
+            $opts = is_array($poll['options']) ? $poll['options'] : [];
+            $topOption = $opts[(int)$r->top_opt] ?? null;
+            if (!$topOption) continue;
+            $insights[] = "- \"" . mb_substr((string)$poll['question'], 0, 80) . "\""
+                        . " \u{2192} Mehrheit (" . (int)$r->total_votes . " Stimmen) w\u{00e4}hlte: \""
+                        . mb_substr((string)$topOption, 0, 50) . "\"";
+            if (count($insights) >= 3) break;
+        }
+        if (empty($insights)) return '';
+
+        return "LETZTE COMMUNITY-UMFRAGEN (Mehrheits-Antworten der letzten 7 Tage):\n"
+             . implode("\n", $insights)
+             . "\nBeziehe dich gelegentlich darauf — z.B. \"Viele von euch sagten ...\", \""
+             . "Eure letzte Umfrage hat gezeigt ...\". Nicht in jeden Post zwingen, nur wenn es thematisch passt.";
     }
 
     private function insertPost(int $wid, int $userId, array $result): int
