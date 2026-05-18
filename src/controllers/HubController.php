@@ -1,6 +1,16 @@
 <?php
 /**
- * glulando — Hub Controller v1.8
+ * glulando — Hub Controller v1.9
+ * v1.9: discover() — Tenant-Cluster-Geschwister werden bevorzugt angezeigt.
+ *       Ein User der Mitglied in webapp X (Tenant T) ist, sieht im Discover-Tab
+ *       jetzt automatisch alle Geschwister-Communities aus dem gleichen
+ *       Owner-Cluster (primary T + alle additional Tenants mit parent_tenant_id=T),
+ *       auch wenn deren is_discoverable=0 ist. Damit kann ein Admin mehrere
+ *       Communities betreiben und seine Mitglieder zwischen ihnen wechseln,
+ *       ohne dass die Communities plattformweit oeffentlich werden muessen.
+ *       Klassisch discoverable (is_discoverable=1) Communities bleiben als
+ *       Sekundaer-Quelle erhalten, Duplikate werden gefiltert. Limit erhoeht
+ *       auf max. 50 (30 Cluster + 20 Public).
  * v1.8: FIX unread_count — Fake-Member-Posts zaehlen als "von anderen"
  * v1.7: secret community isolation
  * v1.6: member_count includes active fake members
@@ -167,19 +177,65 @@ class HubController
         Response::success(['communities' => $coms, 'is_secret' => $isSecret]);
     }
 
+    /**
+     * v1.9: Tenant-Cluster-Geschwister zuerst, dann klassisch discoverable.
+     * Cluster-Root eines Tenants = parent_tenant_id (fuer additional) ODER id (fuer primary).
+     * Zeigt fuer jeden Cluster-Root des Users alle Webapps deren Tenants den
+     * gleichen Cluster-Root teilen, exklusive bereits beigetretener Communities
+     * und secret-visibility. is_discoverable wird fuer Cluster-Mitglieder ignoriert.
+     */
     public function discover(array $params = []): void
     {
         $userId = $this->getUserId();
+        if (!$userId) { Response::success(['communities' => []]); return; }
 
         if ($this->isInSecretCommunity($userId)) {
             Response::success(['communities' => []]);
             return;
         }
 
-        $coms = $this->db->query(
+        // 1. Cluster-Roots des Users ermitteln (aus seinen Memberships)
+        $clusterRows = $this->db->query(
+            "SELECT DISTINCT COALESCE(t.parent_tenant_id, t.id) AS root_id
+             FROM tenants t
+             JOIN webapps w ON w.tenant_id = t.id
+             JOIN user_community_memberships ucm ON ucm.webapp_id = w.id
+             WHERE ucm.user_id = ? AND w.status = 'active'",
+            [$userId]
+        );
+        $rootIds = [];
+        foreach ($clusterRows ?: [] as $r) {
+            $rid = (int)($r->root_id ?? 0);
+            if ($rid > 0) $rootIds[] = $rid;
+        }
+
+        // 2. Cluster-Geschwister (priorisiert, ohne is_discoverable-Filter)
+        $clusterComs = [];
+        if (!empty($rootIds)) {
+            $placeholders = implode(',', $rootIds); // alle (int), SQL-safe
+            $clusterComs = $this->db->query(
+                "SELECT w.id as webapp_id, w.name, w.emoji, w.logo_url, w.subdomain,
+                        w.primary_color, w.description, w.niche, w.cover_image_url,
+                        w.members_count + COALESCE((SELECT COUNT(*) FROM fake_community_members fcm WHERE fcm.webapp_id = w.id AND fcm.is_active = 1), 0) as member_count,
+                        1 as is_cluster_sibling
+                 FROM webapps w
+                 JOIN tenants t ON t.id = w.tenant_id
+                 WHERE w.status = 'active'
+                   AND w.visibility != 'secret'
+                   AND w.id NOT IN (SELECT ucm.webapp_id FROM user_community_memberships ucm WHERE ucm.user_id = ?)
+                   AND COALESCE(t.parent_tenant_id, t.id) IN ({$placeholders})
+                 ORDER BY w.created_at DESC
+                 LIMIT 30",
+                [$userId]
+            ) ?: [];
+        }
+
+        // 3. Klassisch discoverable Communities (Sekundaer-Quelle)
+        $publicComs = $this->db->query(
             "SELECT w.id as webapp_id, w.name, w.emoji, w.logo_url, w.subdomain,
                     w.primary_color, w.description, w.niche, w.cover_image_url,
-                    w.members_count + COALESCE((SELECT COUNT(*) FROM fake_community_members fcm WHERE fcm.webapp_id = w.id AND fcm.is_active = 1), 0) as member_count
+                    w.members_count + COALESCE((SELECT COUNT(*) FROM fake_community_members fcm WHERE fcm.webapp_id = w.id AND fcm.is_active = 1), 0) as member_count,
+                    0 as is_cluster_sibling
              FROM webapps w
              WHERE w.status = 'active'
                AND w.is_discoverable = 1
@@ -188,8 +244,21 @@ class HubController
              ORDER BY w.members_count DESC
              LIMIT 20",
             [$userId]
-        );
-        Response::success(['communities' => $coms ?: []]);
+        ) ?: [];
+
+        // 4. Merge ohne Duplikate, Cluster zuerst
+        $seen = [];
+        $merged = [];
+        foreach ($clusterComs as $c) {
+            $wid = (int)$c->webapp_id;
+            if (!isset($seen[$wid])) { $seen[$wid] = true; $merged[] = $c; }
+        }
+        foreach ($publicComs as $c) {
+            $wid = (int)$c->webapp_id;
+            if (!isset($seen[$wid])) { $seen[$wid] = true; $merged[] = $c; }
+        }
+
+        Response::success(['communities' => $merged]);
     }
 
     public function join(array $params = []): void
