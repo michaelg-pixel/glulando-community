@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando.de — Push Controller v2.5 (Lite)
+ * glulando.de — Push Controller v2.6 (Lite)
+ * v2.6: generateImage gibt jetzt $imgService->lastError an Frontend zurueck
+ *       (statt generischem "Bildgenerierung fehlgeschlagen") — bessere Diagnose.
  * v2.5: broadcast() respektiert User-Push-Preferences via trigger 'admin_pushes'.
  *        testPush + inviteNotify bleiben ohne Trigger (sollen IMMER zugestellt werden).
  * v2.4: + push_send_log Tracking (sent/failed/delivered/clicked) + analytics() + trackOpen/trackClick
@@ -167,7 +169,6 @@ class PushController
         $payload = $this->buildPayload($data, ['title' => 'Test Push', 'body' => 'Push-Benachrichtigung funktioniert!'], $webappId);
         $logId = $this->logSendStart($webappId, $userId, 'self', $payload);
         if ($logId) $payload['send_log_id'] = $logId;
-        // Test-Push: KEIN Trigger -> umgeht Preferences (User soll Test immer kriegen)
         $result = $this->push->sendToUser($userId, $webappId, $payload);
         $this->logSendComplete($logId, $result);
         $result['send_log_id'] = $logId;
@@ -183,7 +184,6 @@ class PushController
         $payload = $this->buildPayload($data, [], $webappId);
         $logId = $this->logSendStart($webappId, $userId, 'broadcast', $payload);
         if ($logId) $payload['send_log_id'] = $logId;
-        // v2.5: Trigger 'admin_pushes' -> Member-Preferences werden respektiert
         $result = $this->push->sendToWebApp($webappId, $payload, 'admin_pushes');
         $this->logSendComplete($logId, $result);
         $result['send_log_id'] = $logId;
@@ -312,7 +312,11 @@ class PushController
         try {
             $imgService = new ImageService();
             $url = $imgService->generate($webappId, $prompt, 'landscape_16_9');
-            if (!$url) { Response::error('Bildgenerierung fehlgeschlagen.', 500); return; }
+            if (!$url) {
+                $diag = $imgService->lastError ?: 'Unbekannter Fehler';
+                Response::error('KI-Bild: ' . $diag, 500);
+                return;
+            }
             Response::success(['url' => $url], 'Bild generiert');
         } catch (\Throwable $e) {
             error_log('[PushController] generateImage error: ' . $e->getMessage());
@@ -342,7 +346,6 @@ class PushController
             'actions' => [['action' => 'join', 'title' => 'Beitreten']],
             'actionUrls' => ['join' => $inviteLink],
         ], [], $webappId);
-        // Direkte Einladung -> kein Trigger (umgeht Preferences)
         $result = $this->push->sendToUser($targetId, $webappId, $payload);
         echo json_encode($result);
     }
