@@ -1,19 +1,16 @@
 /**
- * glulando — Admin Home Communities Plus Button v4 (Desktop = Mobile Sync)
- * v4 18.05.2026:
- *  - Statt bridge.openCreate() (einfaches 2-Feld-Modal) wird jetzt
- *    window.__ahcOpenCreate() aufgerufen — das volle 3-Step-Modal mit
- *    Niche, Visibility (oeffentlich/kostenpflichtig/geheim), Payment-
- *    Feldern (Preis, Stripe ID, Digistore ID, einmalig/Abo) und
- *    Branding (Logo, Farbschemas). Damit ist Desktop-Verhalten 1:1
- *    identisch mit dem Mobile-Bottom-Sheet (admin-home-community-mobile.js).
- *  - Quota-Check (verfuegbare Slots / unlimited fuer SuperAdmin) bleibt.
- *    Bei 0 Slots: weiterhin Upsell-Modal mit DS24-Packs.
- *  - Nach Create: bridge.fetchQuota() refresht den Slot-Counter +
- *    __ahcReload() laedt die Community-Liste neu.
- * v3 05.05.2026: SuperAdmin-Skip + DS24-Direct-Pack-Links.
+ * glulando — Admin Home Communities Plus Button v5 (Desktop-only + Sync)
+ * v5 18.05.2026:
+ *  - injectPlusBtn() skippt jetzt bei innerWidth <= 768. Damit ist auf
+ *    Mobile NUR noch der .ahc-mob-add Button (aus admin-home-community-
+ *    mobile.js) sichtbar. Vorher: 2 Plus-Buttons nebeneinander im Header.
+ *  - Bei Resize von Mobile -> Desktop wird beim naechsten MutationObserver-
+ *    Tick injiziert. Bei Desktop -> Mobile wird der vorhandene Button NICHT
+ *    automatisch entfernt (Edge-Case, irrelevant da User selten resized).
+ * v4: Statt bridge.openCreate() (simples Modal) -> __ahcOpenCreate() (volles
+ *     3-Step-Modal mit Niche, Visibility, Payment, Branding).
+ * v3: SuperAdmin-Skip + DS24-Direct-Pack-Links.
  * v2: Quota-Check vor Modal-Open.
- * v1: Initial.
  */
 (function(){
 'use strict';
@@ -44,6 +41,8 @@ function openFullCreate(){
 
 function injectPlusBtn(){
     if(location.pathname !== '/admin/home') return;
+    /* v5: Mobile-Skip — Mobile hat eigenen ahc-mob-add Button */
+    if(window.innerWidth <= 768) return;
     var header = document.querySelector('#ask-coms .ask-bh');
     if(!header || header.querySelector('.ahc-desk-add')) return;
 
