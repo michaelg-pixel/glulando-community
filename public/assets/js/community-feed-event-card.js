@@ -1,9 +1,15 @@
 /**
- * glulando — Community Feed Event Card v1.0 (2026-05-18)
+ * glulando — Community Feed Event Card v1.1 (2026-05-18)
  *
  * Rendert Event-Box (Datum + Ort + RSVP-Buttons) im Hauptfeed unter dem
  * Post-Content. Pendant zu community-event-rsvp-patch.js (das nur auf
  * /posts/{id} wirkt).
+ *
+ * v1.1: + WhatsApp-Feed (.wfc-card.feed-post / .wfc-stats) zusaetzlich zu
+ *        Card-Feed (.cf-card.feed-post / .cf-card-stats) unterstuetzt.
+ *        Selektor jetzt nur noch .feed-post[data-post-id], Anchor wird
+ *        zur Laufzeit anhand der vorhandenen Stats-Klasse aufgeloest.
+ * v1.0: Initial.
  *
  * Datenquelle:
  *  1) API.get('/feed') Response wird gehookt -> Event-Daten in EVT_CACHE
@@ -11,7 +17,7 @@
  *
  * RSVP-Action: POST /posts/{id}/rsvp { status: going|maybe|declined|cancel }
  *
- * Greift NICHT in community-feed-cards.js ein. Insert vor .cf-card-stats.
+ * Greift NICHT in community-feed-cards.js / member-wa-feed-cards-patch.js ein.
  */
 (function(){
 'use strict';
@@ -24,11 +30,11 @@ function injectCSS(){
     if(document.getElementById('cf-ev-css')) return;
     var s = document.createElement('style'); s.id = 'cf-ev-css';
     s.textContent = [
-        '.cf-ev-box{margin:10px 16px 0;padding:12px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px}',
-        '.cf-ev-meta{display:flex;align-items:center;gap:10px;margin-bottom:10px;font-size:13px;color:#1e293b}',
-        '.cf-ev-ic{font-size:18px;flex-shrink:0;line-height:1}',
+        '.cf-ev-box{margin:10px 12px 0;padding:12px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px}',
+        '.cf-ev-meta{display:flex;align-items:flex-start;gap:10px;margin-bottom:10px;font-size:13px;color:#1e293b}',
+        '.cf-ev-ic{font-size:18px;flex-shrink:0;line-height:1.2}',
         '.cf-ev-when{font-weight:700;line-height:1.2}',
-        '.cf-ev-loc{color:#64748b;font-size:12px;margin-top:1px;word-break:break-all}',
+        '.cf-ev-loc{color:#64748b;font-size:12px;margin-top:2px;word-break:break-word}',
         '.cf-ev-bar{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}',
         '.cf-ev-btn{min-height:42px;padding:8px 6px;border:1.5px solid #e2e8f0;background:#fff;border-radius:9px;cursor:pointer;font-size:12px;font-weight:600;color:#475569;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;line-height:1.15;transition:all .12s;-webkit-tap-highlight-color:transparent;font-family:inherit}',
         '.cf-ev-btn:hover{border-color:#cbd5e1;background:#f1f5f9}',
@@ -40,7 +46,7 @@ function injectCSS(){
         '.cf-ev-btn[data-rsvp="going"].on{background:#10b981}',
         '.cf-ev-btn[data-rsvp="maybe"].on{background:#f59e0b}',
         '.cf-ev-btn[data-rsvp="declined"].on{background:#94a3b8}',
-        '@media(max-width:640px){.cf-ev-box{margin:8px 12px 0;padding:10px}.cf-ev-btn{font-size:11px;padding:7px 4px}}',
+        '@media(max-width:640px){.cf-ev-box{margin:8px 10px 0;padding:10px}.cf-ev-btn{font-size:11px;padding:7px 4px}}',
     ].join('\n');
     document.head.appendChild(s);
 }
@@ -121,11 +127,18 @@ function bindClicks(box, postId, ev){
     });
 }
 
+/* v1.1: Anchor flexibel - Card-Feed nutzt .cf-card-stats, WA-Feed nutzt .wfc-stats */
+function findAnchor(card){
+    return card.querySelector(':scope > .cf-card-stats')
+        || card.querySelector(':scope > .wfc-stats')
+        || null;
+}
+
 function inject(card, postId, ev){
     if(MOUNTED[postId]) return;
     if(!ev || !ev.starts_at) return;
     if(card.querySelector(':scope > [data-cf-ev="1"]')) { MOUNTED[postId] = true; return; }
-    var anchor = card.querySelector(':scope > .cf-card-stats');
+    var anchor = findAnchor(card);
     var holder = document.createElement('div');
     holder.innerHTML = renderBox(ev);
     var box = holder.firstChild;
@@ -147,13 +160,13 @@ async function fetchEvent(postId){
 }
 
 function scan(root){
-    var cards = (root || document).querySelectorAll('.cf-card.feed-post[data-post-id]');
+    /* v1.1: matched .cf-card.feed-post UND .wfc-card.feed-post */
+    var cards = (root || document).querySelectorAll('.feed-post[data-post-id]');
     cards.forEach(function(card){
         var pid = parseInt(card.getAttribute('data-post-id'), 10) || 0;
         if(!pid || MOUNTED[pid]) return;
         var ev = EVT_CACHE[pid];
         if(ev){ inject(card, pid, ev); return; }
-        // Fallback: kein Cache-Hit -> /posts/{id} lazy laden
         fetchEvent(pid).then(function(fresh){
             if(!fresh) return;
             EVT_CACHE[pid] = fresh;
@@ -173,8 +186,9 @@ function hookFeedAPI(){
                 posts.forEach(function(post){
                     if(post && post.event && post.id) EVT_CACHE[post.id] = post.event;
                 });
-                setTimeout(scan, 50);  // gibt Renderer Zeit das DOM zu bauen
-                setTimeout(scan, 250); // zweiter Pass falls Render verzoegert
+                setTimeout(scan, 50);
+                setTimeout(scan, 250);
+                setTimeout(scan, 800);
             }).catch(function(){});
         }
         return p;
