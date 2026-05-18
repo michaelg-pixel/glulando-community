@@ -1,11 +1,14 @@
 /**
- * community-widgets-sidebar.js v3.9
+ * community-widgets-sidebar.js v4.0
+ * v4.0: renderRecommendation() gibt Affiliate-Badge + Info-Text + sponsored-rel
+ *       direkt im initialen HTML aus. Damit findet community-widget-ad-disclosure-patch.js
+ *       beim idempotent-Check (querySelector .cw-ad-disclosure / .cw-ad-disclosure-info)
+ *       bereits alles vor und macht KEINE nachtraegliche DOM-Mutation mehr auf der
+ *       Tagesdeal-Card -> kein sichtbares Springen mehr durch Re-Inject nach refreshAll.
+ *       Bestseller (.cw-bs-item) & andere CTAs werden vom Patch weiterhin gepatcht.
  * v3.9: Empfehlungs-Bild (.cw-rec-img) nicht mehr croppen.
- *       object-fit:cover + festes 16:9 hat Produktbilder oben/unten abgeschnitten.
- *       Jetzt: object-fit:contain + max-height 280px + heller Letterbox-BG.
  * v3.8: Bugfix renderMyReferral - effective_points wird auch dann angezeigt
- *       wenn nur eine Campaign aktiv ist (kein User-Boost). Vorher fiel der
- *       Renderer auf base zurueck wenn boost=false, obwohl eff > base war.
+ *       wenn nur eine Campaign aktiv ist (kein User-Boost).
  * v3.7: Boost-Badge + Live-Countdown
  * v3.6: next_events Click bleibt im Feed
  * v3.5: next_events Widget mit Bild + Datum
@@ -200,12 +203,19 @@ function renderOnlineNow(d){
             return '<div class="cw-row"><span class="cw-av">'+av+'</span><span class="cw-name">'+esc(m.name)+'</span></div>';
         }).join('');
 }
+/**
+ * v4.0: Badge oben + Info-Text unter CTA + rel="sponsored nofollow noopener"
+ *       direkt im initialen HTML. ad-disclosure-patch findet alles vor und
+ *       macht keine nachtraegliche DOM-Mutation mehr -> kein Springen.
+ */
 function renderRecommendation(d){
     if(!d || !d.name) return '<div class="cw-empty">Keine Empfehlung</div>';
+    var badge = '<div class="cw-ad-disclosure" title="Wir erhalten ggf. eine Provision wenn du ueber diesen Link kaufst.">Werbung \u00b7 Affiliate</div>';
     var img = d.image ? '<img class="cw-rec-img" src="'+esc(d.image)+'">' : '';
     var price = d.price>0 ? Math.round(d.price)+' '+(d.currency||'EUR').toUpperCase() : '';
-    var url = d.url ? '<a class="cw-cta" href="'+esc(d.url)+'" target="_blank" rel="noopener">Anschauen'+(price?' &middot; '+price:'')+'</a>' : '';
-    return img + '<div style="font-weight:700;font-size:12px;line-height:1.3">'+esc(d.name.substring(0,60))+'</div>' + url;
+    var cta = d.url ? '<a class="cw-cta" href="'+esc(d.url)+'" target="_blank" rel="sponsored nofollow noopener">Anschauen'+(price?' &middot; '+price:'')+'</a>' : '';
+    var info = d.url ? '<div class="cw-ad-disclosure-info">Affiliate-Link \u2013 wir erhalten ggf. eine Provision.</div>' : '';
+    return badge + img + '<div style="font-weight:700;font-size:12px;line-height:1.3">'+esc(d.name.substring(0,60))+'</div>' + cta + info;
 }
 function renderNextEvents(d){
     var ev = d.events || [];
@@ -281,13 +291,6 @@ function renderMyStreak(w){
     var s = d.streak_days || 0;
     return '<div style="text-align:center;padding:4px 0"><div style="font-size:28px">&#128293;</div><div style="font-size:22px;font-weight:800;margin-top:2px">'+s+'</div><div style="font-size:10px;color:#64748b">Tage in Folge</div></div>';
 }
-/**
- * v3.8: Bugfix - effective_points wird auch bei aktiver Campaign ohne User-Boost
- *       angezeigt. Drei Faelle:
- *       a) boost && eff>base    -> "+eff Punkte" mit durchgestrichener Basis + Badge
- *       b) eff > base (Campaign)-> "+eff Punkte" + Campaign-Tag (kein durchstreichen)
- *       c) sonst                -> "+base Punkte"
- */
 function renderMyReferral(w){
     var d = w.data || {};
     if(!d.url) return '<div class="cw-empty">Kein Referral-Link</div>';
@@ -310,13 +313,10 @@ function renderMyReferral(w){
 
     var ptsLine = '';
     if(boost && eff > base){
-        // a) User-Boost (ggf. + Campaign)
         ptsLine = '<div class="cw-ref-pts">Pro Beitritt: <strong>+'+eff+' Punkte</strong> <span class="cw-old-pts">+'+base+'</span></div>';
     } else if(eff > base){
-        // b) Nur Community-Campaign
         ptsLine = '<div class="cw-ref-pts">Pro Beitritt: <strong>+'+eff+' Punkte</strong> <span class="cw-campaign-tag">Aktion</span></div>';
     } else if(base > 0){
-        // c) Normal
         ptsLine = '<div class="cw-ref-pts">Pro Beitritt: <strong>+'+base+' Punkte</strong></div>';
     }
 
