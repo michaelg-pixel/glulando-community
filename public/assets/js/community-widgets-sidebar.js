@@ -1,20 +1,16 @@
 /**
- * community-widgets-sidebar.js v4.0
- * v4.0: renderRecommendation() gibt Affiliate-Badge + Info-Text + sponsored-rel
- *       direkt im initialen HTML aus. Damit findet community-widget-ad-disclosure-patch.js
- *       beim idempotent-Check (querySelector .cw-ad-disclosure / .cw-ad-disclosure-info)
- *       bereits alles vor und macht KEINE nachtraegliche DOM-Mutation mehr auf der
- *       Tagesdeal-Card -> kein sichtbares Springen mehr durch Re-Inject nach refreshAll.
- *       Bestseller (.cw-bs-item) & andere CTAs werden vom Patch weiterhin gepatcht.
- * v3.9: Empfehlungs-Bild (.cw-rec-img) nicht mehr croppen.
- * v3.8: Bugfix renderMyReferral - effective_points wird auch dann angezeigt
- *       wenn nur eine Campaign aktiv ist (kein User-Boost).
- * v3.7: Boost-Badge + Live-Countdown
- * v3.6: next_events Click bleibt im Feed
- * v3.5: next_events Widget mit Bild + Datum
- * v3.4: Catalogs neu laden
- * v3.3: Layout-Fix Dashboard
- * v3.2: Drag&Drop Sortierung
+ * community-widgets-sidebar.js v4.1
+ * v4.1: tickBoostCountdowns() Endlosschleife gestoppt.
+ *       Wenn boost_expires_at NULL/ungueltig/abgelaufen war, lief jede Sekunde
+ *       loadUserWidgets() + refreshAll() -> Sidebar wurde komplett neu gerendert
+ *       -> Tagesdeal-Card (und alle anderen) sprangen jede Sekunde.
+ *       Fix:
+ *       - exp <= 0 (ungueltiges Datum) wird ignoriert, kein Reload
+ *       - Rate-Limit: max 1 reload pro 5 Minuten
+ *       - firstChild.nodeValue statt textContent (kein childList-Trigger)
+ * v4.0: renderRecommendation() Affiliate-Badge inline.
+ * v3.9: Empfehlungs-Bild nicht mehr croppen.
+ * v3.8-3.2: aeltere Versionen.
  */
 (function(){
 'use strict';
@@ -203,11 +199,6 @@ function renderOnlineNow(d){
             return '<div class="cw-row"><span class="cw-av">'+av+'</span><span class="cw-name">'+esc(m.name)+'</span></div>';
         }).join('');
 }
-/**
- * v4.0: Badge oben + Info-Text unter CTA + rel="sponsored nofollow noopener"
- *       direkt im initialen HTML. ad-disclosure-patch findet alles vor und
- *       macht keine nachtraegliche DOM-Mutation mehr -> kein Springen.
- */
 function renderRecommendation(d){
     if(!d || !d.name) return '<div class="cw-empty">Keine Empfehlung</div>';
     var badge = '<div class="cw-ad-disclosure" title="Wir erhalten ggf. eine Provision wenn du ueber diesen Link kaufst.">Werbung \u00b7 Affiliate</div>';
@@ -345,7 +336,23 @@ function fmtCountdown(ms){
     if(h > 0) return h+'h '+(m<10?'0':'')+m+'m';
     return m+'m '+(s<10?'0':'')+s+'s';
 }
+
+/* v4.1: characterData-Mutation statt childList (kein Observer-Trigger) */
+function setCdText(el, txt){
+    var t = el.firstChild;
+    if(t && t.nodeType === 3) t.nodeValue = txt;
+    else el.textContent = txt;
+}
+
+/**
+ * v4.1: BUGFIX Endlosschleife.
+ * Vorher: rem<=0 -> anyExpired=true -> refreshAll() JEDE SEKUNDE wenn
+ *         boost_expires_at NULL/ungueltig/bereits abgelaufen war.
+ * Jetzt: exp<=0 (ungueltig) wird ignoriert. Reload nur 1x pro 5 Minuten.
+ */
 var _reloadingForExpiredBoost = false;
+var _lastBoostReload = 0;
+var BOOST_RELOAD_COOLDOWN_MS = 5 * 60 * 1000;
 function tickBoostCountdowns(){
     if(_reloadingForExpiredBoost) return;
     var badges = document.querySelectorAll('.cw-boost-badge[data-boost-expires]');
@@ -354,12 +361,14 @@ function tickBoostCountdowns(){
     var anyExpired = false;
     badges.forEach(function(b){
         var exp = parseInt(b.getAttribute('data-boost-expires'), 10) || 0;
+        if(exp <= 0) return; // v4.1: ungueltiges Datum ignorieren
         var rem = exp - now;
         var cd = b.querySelector('.cw-boost-cd');
-        if(cd) cd.textContent = fmtCountdown(rem);
+        if(cd) setCdText(cd, fmtCountdown(rem));
         if(rem <= 0) anyExpired = true;
     });
-    if(anyExpired){
+    if(anyExpired && (now - _lastBoostReload) > BOOST_RELOAD_COOLDOWN_MS){
+        _lastBoostReload = now;
         _reloadingForExpiredBoost = true;
         (async function(){
             try{ await loadUserWidgets(); refreshAll(); }
