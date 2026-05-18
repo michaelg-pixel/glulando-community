@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando.de — Route Loader v10.14 (Lite)
+ * glulando.de — Route Loader v10.15 (Lite)
+ * v10.15 18.05.2026: + routes-community-slots-thanks.php (DS24-Dankesseite
+ *         pro Community-Slot-Paket — Produkte 690165/690166/690168).
  * v10.14 17.05.2026: + routes-superadmin-platform-courses.php (Globale Plattform-Kurse).
  * v10.13: + routes-poll-posts.php (Umfragen in Posts)
  * v10.12: + routes-feature-thanks.php (DS24-Dankesseite pro Platform-Feature)
@@ -31,6 +33,7 @@ return function (\Glulando\Core\Router $router) {
     (require $dir . '/routes-space-thanks.php')($router);
     (require $dir . '/routes-course-thanks.php')($router);
     (require $dir . '/routes-feature-thanks.php')($router);
+    (require $dir . '/routes-community-slots-thanks.php')($router);
     (require $dir . '/routes-certificate-public.php')($router);
 
     // === STATISCHE POST-ROUTEN ===
