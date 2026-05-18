@@ -1,6 +1,10 @@
 <?php
 /**
- * CommunityWidgetController v1.8
+ * CommunityWidgetController v1.9
+ * v1.9: wNextEvents - laufende Events bleiben jetzt sichtbar bis starts_at + duration.
+ *       Vorher: Event verschwand exakt zum Startzeitpunkt aus dem Widget. Default-
+ *       Dauer 60 Min wenn duration_min nicht gesetzt ist (sonst kippt Termin
+ *       sofort bei Beginn raus).
  * v1.8: next_events liefert image + post_url damit Widget Bild + Klick-zum-Post anzeigt
  * v1.7: next_events liefert formatiertes 'date'-Feld (Frontend-Renderer erwartet e.date)
  * v1.6: next_events Widget liest Events aus posts.metadata.event (statt leerem Array)
@@ -250,6 +254,8 @@ class CommunityWidgetController
      * v1.7: 'date'-Feld (kompakt formatiert) fuer Frontend-Renderer.
      * v1.8: + image (aus media_url wenn media_type='image' / image_url Fallback)
      *       + post_url damit Widget-Eintrag direkt zum Post fuehrt.
+     * v1.9: Cutoff = starts_at + duration_min (Default 60 Min). Vorher: Event
+     *       verschwand exakt zum Startzeitpunkt - laufende Termine waren unsichtbar.
      */
     private function wNextEvents(int $wid, int $limit): array
     {
@@ -277,7 +283,11 @@ class CommunityWidgetController
             $e = $m['event'] ?? null;
             if (!$e || empty($e['starts_at'])) continue;
             $ts = strtotime($e['starts_at']);
-            if ($ts === false || $ts < $now) continue; // nur zukuenftige
+            if ($ts === false) continue;
+            // v1.9: Event ist erst vorbei wenn starts_at + duration in der Vergangenheit liegt.
+            $durMin = isset($e['duration_min']) && (int)$e['duration_min'] > 0 ? (int)$e['duration_min'] : 60;
+            $endTs = $ts + ($durMin * 60);
+            if ($endTs < $now) continue;
             $rawTitle = trim((string)($r->content ?? ''));
             $title = $rawTitle !== '' ? mb_substr($rawTitle, 0, 60) : (trim((string)($r->space_name ?? '')) ?: 'Termin');
             // v1.8: Bild ermitteln (media_url wenn Bild, sonst image_url Fallback)
