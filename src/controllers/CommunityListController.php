@@ -1,18 +1,16 @@
 <?php
 /**
- * glulando — Community List Controller v2.9
- * v2.9 18.05.2026: create() — Bei visibility='paid' wird zusaetzlich
- *       webapp_access_settings befuellt (member_paid_enabled=1, price,
- *       provider, digistore/stripe ID). Damit greifen JoinController
- *       (Buy-Button + Thank-You) und AuthController::register (Pay-First-Gate)
- *       SOFORT bei neuen kostenpflichtigen Communities — vorher waren die
- *       Daten nur in webapps.* aber die o.g. Reader checken
- *       webapp_access_settings. Beide Systeme bleiben in Sync.
- *       Gleicher Sync auch in updateVisibility() bei Umstellung auf 'paid'
- *       (und Deaktivierung bei 'public'/'secret').
+ * glulando — Community List Controller v2.10
+ * v2.10 18.05.2026: Bug-Fix updateVisibility() — bei Wechsel auf 'paid'
+ *       OHNE Payment-IDs (weder im Request noch in der DB) wird jetzt mit
+ *       422 abgelehnt statt einen kaputten Half-Paid-State zu erzeugen
+ *       (member_paid_enabled=1 mit NULL Provider-IDs). Auch
+ *       syncAccessSettings() ueberspringt jetzt defensiv den Insert wenn
+ *       paid ohne Provider gesetzt waere.
+ * v2.9 18.05.2026: create() + updateVisibility() syncen webapp_access_settings.
  * v2.8 15.05.2026: SECURITY — list() liest role + tenant_id frisch aus der DB.
- * v2.7 15.05.2026: create() — ApiKeyInheritanceService aufrufen.
- * v2.6 15.05.2026: create() — niche + KI-Seeding async.
+ * v2.7: create() — ApiKeyInheritanceService aufrufen.
+ * v2.6: create() — niche + KI-Seeding async.
  * v2.5: SECURITY-FIX — list()-Fallback prueft tenants.owner_user_id.
  * v2.4: + is_system_protected im list()-Response + delete()-Guard.
  * v2.3: Auto-Bunny-Provisioning bei create() + Deprovisioning bei delete().
@@ -67,14 +65,19 @@ class CommunityListController
     }
 
     /**
-     * v2.9: webapp_access_settings als Single-Source-of-Truth fuer Reader
-     * (JoinController, AuthController::register) synchron halten.
+     * v2.10: Defensive Validierung — paid ohne Provider-ID ist nie ein
+     * valider State. In dem Fall wird der Insert/Update uebersprungen und
+     * eine Warnung geloggt. Aufrufer muss vorher selbst validieren.
      */
     private function syncAccessSettings(int $webappId, string $visibility, ?float $joinPrice, ?string $stripeId, ?string $ds24Id): void
     {
         try {
             if ($visibility === 'paid') {
-                $provider = !empty($ds24Id) ? 'digistore24' : (!empty($stripeId) ? 'stripe' : null);
+                if (empty($ds24Id) && empty($stripeId)) {
+                    error_log("[CommunityList] syncAccessSettings wid={$webappId} SKIP: paid ohne Provider-ID (would create half-paid state).");
+                    return;
+                }
+                $provider = !empty($ds24Id) ? 'digistore24' : 'stripe';
                 $this->db->execute(
                     "INSERT INTO webapp_access_settings
                         (webapp_id, registration_mode, member_paid_enabled,
@@ -92,8 +95,6 @@ class CommunityListController
                     [$webappId, $joinPrice, $provider, $ds24Id, $stripeId]
                 );
             } else {
-                // Bei Umstellung auf public/secret: Paid-Flag deaktivieren,
-                // Daten bleiben fuer Audit erhalten.
                 $this->db->execute(
                     "UPDATE webapp_access_settings SET member_paid_enabled = 0, updated_at = NOW() WHERE webapp_id = ?",
                     [$webappId]
@@ -193,7 +194,6 @@ class CommunityListController
         }
     }
 
-    /** v2.9: + syncAccessSettings; v2.7: + ApiKeyInheritance; v2.6: + niche + KI-Seeding; v2.3: + Bunny */
     public function create(array $params = []): void
     {
         $userId = $this->getUserId();
@@ -219,10 +219,6 @@ class CommunityListController
             $stripePriceId = !empty($d['stripe_price_id']) ? trim($d['stripe_price_id']) : null;
             $digistoreProductId = !empty($d['digistore_product_id']) ? trim($d['digistore_product_id']) : null;
             $paymentType = in_array($d['payment_type'] ?? '', ['one_time','recurring']) ? $d['payment_type'] : 'one_time';
-            // v2.9: Defensiv — bei paid muss mindestens ein Provider-ID gesetzt sein.
-            // Frontend prueft das schon (admin-home-community-create.js Step 1),
-            // hier doppelt absichern damit weder JoinController noch register-Gate
-            // versehentlich eine paid-Community als "frei" durchlassen.
             if (empty($stripePriceId) && empty($digistoreProductId)) {
                 Response::error("F\u{00fc}r kostenpflichtige Communities ist eine Stripe-Price-ID oder Digistore24-Produkt-ID Pflicht.", 422);
                 return;
@@ -239,12 +235,7 @@ class CommunityListController
             $this->db->execute("INSERT IGNORE INTO webapp_credits (webapp_id, balance) VALUES (?, 0)", [$webappId]);
             $this->db->execute("INSERT IGNORE INTO community_ai_config (webapp_id, fake_members_enabled, fake_members_count, fake_members_auto_retire, created_at, updated_at) VALUES (?, 0, 5, 1, NOW(), NOW())", [$webappId]);
 
-            // v2.9: Sync mit webapp_access_settings — sofort wirksam fuer
-            // JoinController (Buy-Button + DS24-Link) und AuthController::register
-            // (Pay-First-Gate). Verhindert dass Member sich bei paid Communities
-            // ohne Bezahlung registrieren koennen.
             $this->syncAccessSettings((int)$webappId, $visibility, $joinPrice, $stripePriceId, $digistoreProductId);
-
             $this->autoProvisionBunny((int)$webappId);
 
             $inheritResult = ['copied' => 0, 'skipped' => 0];
@@ -282,10 +273,9 @@ class CommunityListController
                 'api_keys_inherited' => (int)($inheritResult['copied'] ?? 0),
             ];
             if ($visibility === 'paid') {
-                // v2.9: Thank-You-URL fuer DS24 zurueckgeben — Admin muss diese
-                // URL in seinem DS24-Produkt als Danke-Seite hinterlegen.
                 $thankYouUrl = "https://{$subdomain}.glulando.de/join?danke=1";
                 $joinUrl = "https://{$subdomain}.glulando.de/join";
+                $ipnUrl = "https://{$subdomain}.glulando.de/api/v1/webhooks/digistore24/member";
                 $responseData['payment'] = [
                     'price_eur' => $joinPrice,
                     'stripe_price_id' => $stripePriceId,
@@ -293,12 +283,14 @@ class CommunityListController
                     'payment_type' => $paymentType,
                     'thank_you_url' => $thankYouUrl,
                     'join_url' => $joinUrl,
+                    'ipn_url' => $ipnUrl,
                 ];
             }
             Response::success($responseData, 'Community erstellt!', 201);
         } catch (\Throwable $e) { Response::error('Fehler: ' . $e->getMessage(), 500); }
     }
 
+    /** v2.10: Bei paid ohne IDs (weder Request noch DB) -> 422 Sackgasse-Schutz */
     public function updateVisibility(array $params = []): void
     {
         $userId = $this->getUserId();
@@ -316,11 +308,25 @@ class CommunityListController
         $visibility = in_array($d['visibility'] ?? '', ['public','paid','secret']) ? $d['visibility'] : null;
         if (!$visibility) { Response::error('Ungueltige Visibility.', 422); return; }
 
+        // v2.10: Bei Wechsel auf paid pruefen ob mindestens eine ID verfuegbar
+        // sein wird (Request ODER bereits in DB). Sonst entstehen Half-Paid-States.
+        if ($visibility === 'paid') {
+            $reqStripe = !empty($d['stripe_price_id']) ? trim($d['stripe_price_id']) : null;
+            $reqDs24 = !empty($d['digistore_product_id']) ? trim($d['digistore_product_id']) : null;
+            if (empty($reqStripe) && empty($reqDs24)) {
+                $existing = $this->db->queryOne("SELECT stripe_price_id, digistore_product_id FROM webapps WHERE id = ?", [$id]);
+                $hasExisting = $existing && (!empty($existing->stripe_price_id) || !empty($existing->digistore_product_id));
+                if (!$hasExisting) {
+                    Response::error("F\u{00fc}r kostenpflichtige Communities ist eine Stripe-Price-ID oder Digistore24-Produkt-ID Pflicht. Bitte trage sie im Payment-Tab ein bevor du auf 'paid' wechselst.", 422);
+                    return;
+                }
+            }
+        }
+
         $vf = $this->visibilityFields($visibility);
         $updates = "visibility = ?, is_discoverable = ?, join_type = ?";
         $params_arr = [$visibility, $vf['is_discoverable'], $vf['join_type']];
 
-        // Payment-Felder fuer Sync sammeln
         $newPrice = null; $newStripe = null; $newDs24 = null;
         if ($visibility === 'paid') {
             if (isset($d['join_price_eur'])) { $newPrice = round((float)$d['join_price_eur'], 2); $updates .= ", join_price_eur = ?"; $params_arr[] = $newPrice; }
@@ -332,7 +338,6 @@ class CommunityListController
         $params_arr[] = $id;
         $this->db->execute("UPDATE webapps SET {$updates} WHERE id = ?", $params_arr);
 
-        // v2.9: Wenn die Update-Daten unvollstaendig sind, aus DB nachladen
         if ($visibility === 'paid' && ($newPrice === null || (empty($newStripe) && empty($newDs24)))) {
             $row = $this->db->queryOne("SELECT join_price_eur, stripe_price_id, digistore_product_id FROM webapps WHERE id = ?", [$id]);
             if ($row) {
@@ -354,7 +359,6 @@ class CommunityListController
         Response::success(['community' => $c]);
     }
 
-    /** v2.5: Memberships werden mitgeloescht; v2.4: System-Protection-Guard + Auto-Bunny-Deprovisioning */
     public function delete(array $params = []): void
     {
         $userId = $this->getUserId();
