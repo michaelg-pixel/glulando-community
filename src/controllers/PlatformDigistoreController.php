@@ -1,33 +1,26 @@
 <?php
 /**
- * glulando.de - Platform Digistore24 Webhook v1.9
+ * glulando.de - Platform Digistore24 Webhook v2.0
+ *
+ * v2.0: FIX amount_eur war immer 0 in feature_purchases.
+ *       DS24 sendet im IPN-Payload NICHT 'amount', sondern 'amount_netto'
+ *       (Preis ohne MwSt) und 'amount_brutto' (mit MwSt). Beide Felder
+ *       jetzt mit Fallback-Kette ausgewertet, sodass der Netto-Umsatz
+ *       korrekt in feature_purchases.amount_eur landet.
+ *       Backfill der bestehenden Eintraege bereits per SQL erfolgt.
  *
  * v1.9: handleRefund - Spezialbehandlung fuer feature_key='lifetime_future_upgrades':
  *       Setzt tenants.lifetime_upgrades=0 und laesst ALLE feature_flags mit
  *       source='lifetime' fuer den Tenant in der Grace-Period (+7 Tage) ablaufen.
- *       Vorher: Refund von 688674 hatte praktisch keine Wirkung, weil
- *       'lifetime_future_upgrades' selbst nie als feature_flag gesetzt wird
- *       (is_meta=1) - die durch grantLifetime() aktivierten Features blieben
- *       ewig aktiv.
  *
  * v1.8: handleRefund ruft RefundDisputeService::disputePlatformRefund
  *       fuer automatische §356 Abs. 5 BGB Einspruchs-Mail an Michael
  *       (TO) + Digistore24-Support (BCC) bei jedem Refund-IPN.
  *
  * v1.7: HTML-Mail-Logik nach PlatformPurchaseMailService ausgelagert.
- *       + Pending-Mail wird jetzt direkt nach IPN-Eingang gesendet
- *         ("Kauf erhalten, Account einrichten") - bisher fehlte das.
- *       + Upsell-Mail (sofortige Aktivierung bei bestehendem Admin)
- *         nutzt jetzt MailService::sendActivationConfirmed (§356).
- *
- * v1.6: Bugfixes nach Bug-Check:
- *       (A) handlePayment akzeptiert jetzt auch role='superadmin' als Owner-User.
- *       (B) Email wird durchgaengig strtolower-normalisiert.
- *
- * v1.5: handlePayment - User-Lookup via tenants.owner_user_id (Upsell vs.
- *       pending_signup-Trennung).
- *
- * v1.4: §356 BGB rechtssichere HTML-Bestaetigungsmail (jetzt im Service).
+ * v1.6: handlePayment akzeptiert auch role='superadmin'. Email strtolower.
+ * v1.5: handlePayment - User-Lookup via tenants.owner_user_id.
+ * v1.4: §356 BGB rechtssichere HTML-Bestaetigungsmail.
  * v1.3: + Erkennt auch digistore_product_id_upgrade bei Feature-Lookup.
  * v1.2: + handleDelegated() als oeffentliche Methode fuer Option A.
  * v1.1: IPN-Passphrase aus webapp_api_configs statt .env
@@ -83,6 +76,23 @@ class PlatformDigistoreController
         return !!$row;
     }
 
+    /**
+     * v2.0: Zentrale Extraktion des Netto-Umsatzes aus DS24-IPN-Payload.
+     * DS24 sendet 'amount_netto' (ohne MwSt) und 'amount_brutto' (mit MwSt).
+     * Wir speichern Netto, weil das der Produktpreis ist.
+     */
+    private function extractAmount(array $data): float
+    {
+        $candidates = ['amount_netto', 'amount_brutto', 'billing_amount', 'amount'];
+        foreach ($candidates as $key) {
+            if (isset($data[$key]) && $data[$key] !== '' && $data[$key] !== null) {
+                $val = (float)$data[$key];
+                if ($val > 0) return $val;
+            }
+        }
+        return 0.0;
+    }
+
     // ═══════════════════════════════════════════════════
     // INTERNAL EVENT DISPATCH
     // ═══════════════════════════════════════════════════
@@ -129,7 +139,8 @@ class PlatformDigistoreController
         $email     = strtolower(trim($data['email']     ?? ''));
         $productId = (string)($data['product_id'] ?? '');
         $orderId   = (string)($data['order_id']   ?? '');
-        $amount    = (float)($data['amount']      ?? 0);
+        // v2.0: amount_netto/amount_brutto statt nicht-existierendem 'amount'
+        $amount    = $this->extractAmount($data);
 
         if (!$email || !$productId) return ['status' => 'invalid', 'reason' => 'missing_email_or_product'];
 
@@ -179,7 +190,7 @@ class PlatformDigistoreController
                 $orderId, $productId, $amount, $data
             );
 
-            error_log("[PlatformDS24] " . ($isUpgrade ? 'UPGRADE' : 'REGULAR') . " Feature '{$feature->feature_key}' fuer User {$user->id} / Webapp {$webappId} aktiviert (Order: {$orderId})");
+            error_log("[PlatformDS24] " . ($isUpgrade ? 'UPGRADE' : 'REGULAR') . " Feature '{$feature->feature_key}' fuer User {$user->id} / Webapp {$webappId} aktiviert (Order: {$orderId}, Amount: {$amount}\u{20AC})");
 
             $this->mailer->sendActivationConfirmed($user, $feature, $orderId, $amount);
 
@@ -189,6 +200,7 @@ class PlatformDigistoreController
                 'purchase_type' => $isUpgrade ? 'upgrade' : 'regular',
                 'user_id'       => (int)$user->id,
                 'webapp_id'     => $webappId,
+                'amount_eur'    => $amount,
                 'service'       => $res,
             ];
         } catch (\Throwable $e) {
@@ -224,9 +236,7 @@ class PlatformDigistoreController
 
         error_log("[PlatformDS24] Refund: Feature '{$purchase->feature_key}' bei Webapp {$purchase->webapp_id} laeuft ab am {$graceEnd}");
 
-        // v1.9: Lifetime-Refund (Produkt 688674 / lifetime_future_upgrades) -
-        // alle durch grantLifetime() aktivierten Features ablaufen lassen
-        // und Lifetime-Marker am Tenant zuruecksetzen.
+        // v1.9: Lifetime-Refund - alle feature_flags mit source='lifetime' ablaufen lassen
         if ($purchase->feature_key === 'lifetime_future_upgrades' && (int)$purchase->tenant_id > 0) {
             $this->db->execute(
                 "UPDATE tenants SET lifetime_upgrades = 0 WHERE id = ?",
@@ -249,7 +259,7 @@ class PlatformDigistoreController
             error_log("[PlatformDS24] Lifetime-Refund: Tenant {$purchase->tenant_id} - lifetime_upgrades=0, source='lifetime' Flags ({$expired}) laufen ab am {$graceEnd}");
         }
 
-        // v1.8: Auto-Dispute mit allen Beweisen an Michael + DS24-Support waehrend der Grace-Period
+        // v1.8: Auto-Dispute mit allen Beweisen
         try {
             (new RefundDisputeService())->disputePlatformRefund($orderId);
         } catch (\Throwable $e) {
@@ -269,7 +279,7 @@ class PlatformDigistoreController
                  VALUES (0, 0, ?, ?, ?, ?, 'pending_signup', NOW(), ?, ?)",
                 [$feature->feature_key, $orderId, $productId, $amount, json_encode($raw), $email]
             );
-            error_log("[PlatformDS24] Pending-Purchase angelegt fuer {$email} (Feature: {$feature->feature_key})");
+            error_log("[PlatformDS24] Pending-Purchase angelegt fuer {$email} (Feature: {$feature->feature_key}, Amount: {$amount}\u{20AC})");
 
             $this->mailer->sendPendingActivation($email, $feature, $orderId, $amount);
         } catch (\Throwable $e) {
