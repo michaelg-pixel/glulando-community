@@ -1,16 +1,15 @@
 /**
- * community-widgets-extras-patch.js v1.3
- * v1.3: Tagesdeal-Widget (deal_of_the_day) springt nicht mehr.
- *       - renderDealOfTheDay() gibt Affiliate-Badge + Info-Text + sponsored-rel
- *         direkt im initialen HTML aus -> ad-disclosure-patch findet alles vor.
- *       - startCountdowns() nutzt jetzt firstChild.nodeValue statt textContent
- *         beim Tick -> characterData-Mutation statt childList -> kein Trigger
- *         des MutationObservers aus ad-disclosure-patch jede Sekunde.
- * v1.2: Tagesdeal-Card komplett ausblenden bei abgelaufenem Counter.
+ * community-widgets-extras-patch.js v1.4
+ * v1.4: KEIN display:none mehr auf die Card im Countdown-Tick.
+ *       Wenn ends_at fehlt/0 ist oder bereits abgelaufen, zeigt der Counter
+ *       "Abgelaufen" - Card bleibt sichtbar. Verhindert das jede-Sekunde-
+ *       Springen wenn aus irgendeinem Grund refreshAll/attachToPage die
+ *       Card wieder sichtbar macht (display reset) und der naechste Tick
+ *       sie sofort wieder versteckt.
+ * v1.3: Tagesdeal-Widget Badge inline + firstChild.nodeValue im Countdown.
+ * v1.2: Tagesdeal-Card komplett ausblenden bei abgelaufenem Counter (entfernt in v1.4).
  * v1.1: Bug-Fixes (Initial Race, Carousel resume, Cleanup).
  * v1.0: Renderer + Click-Tracking + Carousel + Countdown.
- *
- * Renderer fuer 5 neue Widget-Typen + Click-Tracking auf Affiliate-CTAs.
  */
 (function(){
 'use strict';
@@ -20,7 +19,6 @@ var EXTRA_TYPES = ['bestsellers','deal_of_the_day','recommendation_carousel','pa
 function esc(s){ return !s?'':String(s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
 function fmtPrice(p, cur){ if(!p || p<=0) return ''; return Math.round(p) + ' ' + (cur||'EUR').toUpperCase(); }
 
-/* ── Renderer ────────────────────────────────────────────────── */
 function renderBestsellers(d){
     var items = (d && d.items) || [];
     if(!items.length) return '<div class="cw-empty">Noch keine Bestseller</div>';
@@ -38,8 +36,7 @@ function renderBestsellers(d){
 }
 
 /**
- * v1.3: Badge oben + Info unter CTA + sponsored-rel direkt im HTML.
- *       ad-disclosure-patch findet alles vor -> keine DOM-Mutation -> kein Springen.
+ * v1.4: Countdown-Div nur ausgeben wenn ends_at > 0. Kein display:none Falle.
  */
 function renderDealOfTheDay(d){
     if(!d || !d.name) return '<div class="cw-empty">Kein Deal heute</div>';
@@ -49,9 +46,11 @@ function renderDealOfTheDay(d){
     var discountBadge = d.discount_pct
         ? '<span style="position:absolute;top:6px;right:6px;background:#ef4444;color:#fff;font-size:10px;font-weight:800;padding:3px 7px;border-radius:6px">-'+d.discount_pct+'%</span>'
         : '';
-    var endsAt = (d.ends_at || 0) * 1000;
-    /* v1.3: span im Countdown-Div damit firstChild.nodeValue beim Tick verwendet werden kann */
-    var cd = '<div class="cw-deal-cd" data-ends="'+endsAt+'" style="font-size:11px;color:#ef4444;font-weight:700;margin-top:4px;font-variant-numeric:tabular-nums">\u23F1 --:--:--</div>';
+    var endsRaw = parseInt(d.ends_at, 10);
+    var endsAt = isFinite(endsRaw) && endsRaw > 0 ? endsRaw * 1000 : 0;
+    var cd = endsAt > 0
+        ? '<div class="cw-deal-cd" data-ends="'+endsAt+'" style="font-size:11px;color:#ef4444;font-weight:700;margin-top:4px;font-variant-numeric:tabular-nums">\u23F1 --:--:--</div>'
+        : '';
     var cta = '<a class="cw-cta" data-track-pid="'+d.id+'" data-track-type="deal_of_the_day" href="'+esc(d.url||'#')+'" target="_blank" rel="sponsored nofollow noopener">Sichern'+(price?' &middot; '+price:'')+'</a>';
     var info = d.url ? '<div class="cw-ad-disclosure-info">Affiliate-Link \u2013 wir erhalten ggf. eine Provision.</div>' : '';
     return adBadge +
@@ -115,7 +114,6 @@ var RENDERERS = {
     trending_posts: renderTrending,
 };
 
-/* ── Patch in den Sidebar-Renderer einklinken ─────────────────── */
 var _refetchInFlight = false;
 
 function patchEmptyCards(scope){
@@ -134,6 +132,8 @@ function patchEmptyCards(scope){
         var fn = RENDERERS[w.type];
         if(!fn) return;
         emptyHook.outerHTML = fn(w.data || {});
+        /* v1.4: Falls eine vorherige Version display:none gesetzt hatte, ruecksetzen */
+        if(card.style.display === 'none') card.style.display = '';
         bindCarousel(card);
     });
 
@@ -201,12 +201,6 @@ function bindCarousel(scope){
     });
 }
 
-/**
- * v1.3: firstChild.nodeValue statt textContent
- *       -> characterData-Mutation auf bestehendem Text-Node
- *       -> kein childList-Trigger des ad-disclosure MutationObservers
- *       -> kein Springen mehr durch Sekundentick.
- */
 function setCdText(el, txt){
     var t = el.firstChild;
     if(t && t.nodeType === 3){
@@ -216,14 +210,21 @@ function setCdText(el, txt){
     }
 }
 
+/**
+ * v1.4: KEIN display:none mehr. Bei Ablauf nur Counter-Text auf "Abgelaufen".
+ *       firstChild.nodeValue verhindert weiterhin childList-Trigger.
+ */
 function startCountdowns(){
     setInterval(function(){
         document.querySelectorAll('.cw-deal-cd').forEach(function(el){
             var ends = parseInt(el.dataset.ends,10) || 0;
+            if(ends <= 0){
+                setCdText(el, '\u23F1 --:--:--');
+                return;
+            }
             var diff = ends - Date.now();
             if(diff <= 0){
-                var card = el.closest('.cw-card');
-                if(card) card.style.display = 'none';
+                setCdText(el, 'Abgelaufen');
                 return;
             }
             var h = Math.floor(diff/3600000);
@@ -235,7 +236,6 @@ function startCountdowns(){
     }, 1000);
 }
 
-/* ── API-Wrap fuer Daten-Cache ─────────────────────────────────── */
 function hookApi(){
     if(typeof API === 'undefined' || !API.get || API.__cwExtrasHooked) return false;
     var orig = API.get.bind(API);
@@ -254,7 +254,6 @@ function hookApi(){
     return true;
 }
 
-/* ── Click-Tracking (delegiert) ────────────────────────────────── */
 document.addEventListener('click', function(e){
     var el = e.target.closest('[data-track-pid]');
     if(!el) return;
@@ -268,7 +267,6 @@ document.addEventListener('click', function(e){
     } catch(_){}
 }, true);
 
-/* ── Boot ─────────────────────────────────────────────────────── */
 var attempts = 0;
 var iv = setInterval(function(){
     attempts++;
