@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — Auth Controller v6.7 (LITE)
+ * glulando.de — Auth Controller v6.8 (LITE)
+ * v6.8 19.05.2026: signupAdmin() — + ResourceLibraryService::seedForWebapp()
+ *      im register_shutdown_function-Block. Erzeugt automatisch 5 echte
+ *      KI-generierte Resources (Checklisten/Templates/Guides) passend zur
+ *      Nische damit AntiHallucinationGuard ab Tag 1 echte Links hat.
  * v6.7 18.05.2026: Bug 2 — register() nutzt PaidCommunityCheckService statt
  *      direkte webapp_access_settings-Query. Erkennt jetzt auch Communities
  *      die nur in webapps.* als paid markiert sind (Defense-in-Depth fuer
@@ -42,6 +46,7 @@ use Glulando\Services\PartnerReferralService;
 use Glulando\Services\PendingFeaturePurchaseResolver;
 use Glulando\Services\KiExpertSeedingService;
 use Glulando\Services\ContentCalendarSeedingService;
+use Glulando\Services\ResourceLibraryService;
 use Glulando\Services\ApiKeyInheritanceService;
 use Glulando\Services\MailRateLimiter;
 use Glulando\Services\TurnstileVerifier;
@@ -82,9 +87,6 @@ class AuthController
         $webapp = $this->auth->resolveTenant($host);
         if (!$webapp) Response::error('WebApp nicht gefunden', 404);
 
-        // v6.7: Pay-First-Gate via PaidCommunityCheckService (single source of truth).
-        // Vorher: nur webapp_access_settings — konnte umgangen werden wenn nur
-        // webapps.* als paid markiert war.
         $paidCheck = PaidCommunityCheckService::check((int)$webapp->id);
         if ($paidCheck['paid']) {
             $payload = PaidCommunityCheckService::buildPaidErrorPayload($paidCheck, 'de');
@@ -183,7 +185,7 @@ class AuthController
             [$userId, $userId, $regIp]
         );
 
-        $rateLimiter->record($regIp, (int)$webapp->id, $email, 'register');
+        $rateLimiter.record($regIp, (int)$webapp->id, $email, 'register');
 
         Response::success([
             'status' => 'pending_verification', 'email' => $email, 'mail_sent' => $mailSent,
@@ -209,7 +211,6 @@ class AuthController
 
         $this->db->execute("UPDATE users SET last_login_at = NOW() WHERE id = ?", [$user->id]);
 
-        // v6.5 SECURITY: moderator-Membership nur fuer Tenant-Owner.
         $defaultRole = 'member';
         if (in_array($user->role ?? '', ['admin', 'superadmin'], true)) {
             $isOwner = $this->db->queryOne(
@@ -413,7 +414,7 @@ class AuthController
         register_shutdown_function(function () use ($seedWid, $seedNiche, $seedCom) {
             if (function_exists('fastcgi_finish_request')) { @fastcgi_finish_request(); }
             @ignore_user_abort(true);
-            @set_time_limit(180);
+            @set_time_limit(240);
             try {
                 KiExpertSeedingService::seedFromNiche($seedWid, $seedNiche, $seedCom);
             } catch (\Throwable $e) {
@@ -423,6 +424,14 @@ class AuthController
                 ContentCalendarSeedingService::seedForWebapp($seedWid, $seedNiche, $seedCom);
             } catch (\Throwable $e) {
                 error_log("[SignupAdmin] Calendar seeding failed wid={$seedWid}: " . $e->getMessage());
+            }
+            // v6.8: Resources-Library Seeding (5 KI-Checklisten/Templates)
+            // Wichtig: AnFANG NACH den anderen Seedings, damit der Coach-Account
+            // schon Experten + Auto-Posts hat falls etwas crashed.
+            try {
+                ResourceLibraryService::seedForWebapp($seedWid, $seedNiche);
+            } catch (\Throwable $e) {
+                error_log("[SignupAdmin] Resource seeding failed wid={$seedWid}: " . $e->getMessage());
             }
         });
 
