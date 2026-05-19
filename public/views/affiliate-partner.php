@@ -1,27 +1,19 @@
 <?php
+// v3.14: Counter auf 31.05.26 10 Uhr, Upsells 1-3 entfernt, Story entfernt, Webinar-Termine angepasst, PDF-Button hinzugefügt.
 // v3.13: Vimeo-Video im Hero auf 1192964568 aktualisiert.
-// v3.12: Badge auf "ACHTUNG: Großer Software Launch 31.05.-21.06.2026" geändert + FAQ "Was kostet mich die Partnerschaft?" entfernt.
-// v3.11: Neuer DS24-Content-Link (Produkt 693089, Content-ID 27046). Launch-Story + Zeitplan-Sections eingefügt (Henry+Michael Intro, Webinar-Termine).
-// v3.10: Headline-Hook ergänzt - "Die erste KI-Software, die 24/7 für dich verkauft" macht Affiliates selbst neugierig auf das Produkt.
-// v3.9: H1 entscharft - "Lifetime First-ID" raus (DS24-Setting nicht im IPN sichtbar, rechtlich angreifbar). Jetzt "30% auf den kompletten Funnel" - stimmt immer.
-// v3.8: Repositionierung "KI-Community" → "KI-Verkaufsmaschine" (Webinar-Titel, Hero-Sub, alle 6 Mails, Quick-Share).
-// v3.7: Direkten DS24-Checkout-Promolink aus UI entfernt. Mails 5 + 6 nutzen ebenfalls Webinar-Link statt {PROMO}. Partner teilt durchgehend nur den getrackten Webinar-Link.
-// v3.6: Vimeo-Video (1191083759) unter Countdown im Hero eingefügt.
-// v3.5: Launch-Datum auf 11.06.2026 20:00 Uhr aktualisiert.
-// v3.4: DS24 Content-Link 55172 aktiv. URL-Format: digistore24.com/content/685858/{ID}/{AFF}/{CAMP}.
-// v3.3: Webinar statt 5er-Videoserie. DS24 Content-Link-Support.
-//        Quick-Share: Set-and-forget, kein Gesicht, jede Branche, besser als E-Mail-Liste.
+// v3.12: Badge auf "ACHTUNG: Großer Software Launch 31.05.-21.06.2026" geändert + FAQ entfernt.
+// v3.11: Neuer DS24-Content-Link (Produkt 693089, Content-ID 27046). Launch-Story + Zeitplan-Sections eingefügt.
 $magnodesignMode        = $magnodesignMode        ?? false;
 $magnodesignDs24Link    = $magnodesignDs24Link    ?? '#';
 $magnodesignPartnerName = $magnodesignPartnerName ?? 'Dein Partner';
 
 // WEBINAR-KONFIGURATION
 $webinarTitel   = 'Wie du mit einer KI-Verkaufsmaschine online Geld verdienst - ohne eigenes Produkt';
-$webinarDatum   = 'Donnerstag, 11. Juni 2026';
+$webinarDatum   = 'Mittwoch, 10. Juni 2026';
 $webinarUhrzeit = '20:00 Uhr';
 $webinarUrl     = ''; // Webinar-Anmeldeseite
-$ds24ProductId  = '693089'; // DS24 Produkt-ID (neu, Launch 06/2026)
-$ds24ContentId  = '27046';  // DS24 Content-Link-ID (Affiliate -> Content-Links)
+$ds24ProductId  = '693089';
+$ds24ContentId  = '27046';
 ?>
 <!DOCTYPE html>
 <html lang="de">
@@ -48,6 +40,9 @@ h1{font-size:clamp(28px,6vw,44px);font-weight:900;line-height:1.1;letter-spacing
 h1 span{color:#e8c97a}
 h1 .h1-lead{display:block;font-size:clamp(14px,3.4vw,18px);color:#e8c97a;font-weight:700;letter-spacing:.3px;line-height:1.4;margin-bottom:12px;text-transform:uppercase}
 .sub{font-size:16px;color:#c0c0c0;line-height:1.6;max-width:520px;margin-bottom:24px}
+.pdf-btn{display:block;width:100%;padding:14px 16px;background:linear-gradient(135deg,#e8c97a,#d4b565);color:#0f0f0f;font-size:15px;font-weight:800;border-radius:12px;text-align:center;text-decoration:none;margin-bottom:16px;box-shadow:0 4px 20px rgba(232,201,122,.4);letter-spacing:.2px;transition:opacity .15s,transform .1s}
+.pdf-btn:hover{opacity:.9;color:#0f0f0f}
+.pdf-btn:active{transform:scale(.99)}
 .cd{background:linear-gradient(135deg,#e8c97a28,#e8c97a0a);border:1px solid #e8c97a80;border-radius:14px;padding:18px 16px;margin:0 0 22px;text-align:center;animation:cdGlow 3s ease-in-out infinite}
 @keyframes cdGlow{0%,100%{box-shadow:0 0 0 1px #e8c97a25,0 8px 32px -8px #e8c97a50}50%{box-shadow:0 0 0 1px #e8c97a60,0 8px 44px -4px #e8c97a90}}
 .cd-lbl{font-size:10.5px;font-weight:800;color:#e8c97a;letter-spacing:1.3px;text-transform:uppercase;margin-bottom:10px}
@@ -67,10 +62,6 @@ h1 .h1-lead{display:block;font-size:clamp(14px,3.4vw,18px);color:#e8c97a;font-we
 .sec-lbl{display:inline-block;font-size:11px;font-weight:800;color:#e8c97a;letter-spacing:1.2px;text-transform:uppercase;margin-bottom:10px}
 .sec h2{font-size:clamp(22px,4.8vw,28px);font-weight:900;color:#f0ede8;margin-bottom:8px;letter-spacing:-.3px;line-height:1.2}
 .sec .lead{font-size:14px;color:#b4b4b4;margin-bottom:22px;line-height:1.6}
-.story p{font-size:14.5px;color:#c8c8c8;line-height:1.75;margin-bottom:14px}
-.story p b{color:#f0ede8}
-.story p .gold{color:#e8c97a}
-.story .sig{font-style:italic;color:#a8a8a8;margin-top:18px;border-top:1px solid #2e2e2e;padding-top:14px}
 .upsells{display:flex;flex-direction:column;gap:8px;margin-bottom:14px}
 .upsell{background:#161616;border:1px solid #2e2e2e;border-radius:12px;padding:14px 16px;display:flex;justify-content:space-between;align-items:center;gap:12px}
 .upsell.main{background:linear-gradient(135deg,#e8c97a18,#e8c97a05);border-color:#e8c97a60}
@@ -181,8 +172,10 @@ function unlockGate(){try{localStorage.setItem('magnodesign_unlocked','1');}catc
 
 <div class="hero">
   <div class="badge"><span class="dot"></span> ACHTUNG: Gro&szlig;er Software Launch vom 31.05.2026 &mdash; 21.06.2026</div>
-  <h1><span class="h1-lead">Die erste KI-Software, die 24/7 f&uuml;r dich verkauft</span>Verdiene bis zu <span>477&euro;</span> pro K&auml;ufer &mdash; 30% auf den kompletten Funnel.</h1>
-  <p class="sub">30% Provision auf Hauptprodukt + 3 Upsells. Trag deine Digistore24-ID ein und du bekommst sofort deinen pers&ouml;nlichen Webinar-Link plus eine fertige 6-teilige Mail-Sequenz f&uuml;r die <b style="color:#e8c97a">KI-Verkaufsmaschine</b>, die rund um die Uhr f&uuml;r deine Empf&auml;nger arbeitet.</p>
+  <h1><span class="h1-lead">Die erste KI-Software, die 24/7 f&uuml;r dich verkauft</span>Verdiene bis zu <span>477&euro;</span> pro K&auml;ufer</h1>
+  <p class="sub">30% Provision auf Hauptprodukt + alle Upsells. Trag deine Digistore24-ID ein und du bekommst sofort deinen pers&ouml;nlichen Webinar-Link plus eine fertige 6-teilige Mail-Sequenz f&uuml;r die <b style="color:#e8c97a">KI-Verkaufsmaschine</b>, die rund um die Uhr f&uuml;r deine Empf&auml;nger arbeitet.</p>
+
+  <a href="https://docs.google.com/document/d/1GybRDjTEaKv19ucyFvmHGlVecHJFUS55/edit?usp=sharing&ouid=106218641994311741893&rtpof=true&sd=true" target="_blank" rel="noopener" class="pdf-btn">&#128196; PDF &ndash; Glulando in 60 Sekunden erkl&auml;rt</a>
 
   <div class="cd" id="cd">
     <div class="cd-lbl">Launch-Start in</div>
@@ -210,33 +203,12 @@ function unlockGate(){try{localStorage.setItem('magnodesign_unlocked','1');}catc
 
 <div class="sec">
   <span class="sec-lbl">Deine Provisionen</span>
-  <h2>Hauptprodukt + 3 Upsells.</h2>
-  <p class="lead"><strong style="color:#e8c97a">30% auf alles</strong> &mdash; Hauptprodukt und alle 3 Upsells direkt im DS24-Checkout-Flow:</p>
+  <h2>Hauptprodukt &mdash; 30% Provision.</h2>
+  <p class="lead"><strong style="color:#e8c97a">30% auf das Hauptprodukt</strong> direkt im DS24-Checkout-Flow:</p>
   <div class="upsells">
-    <div class="upsell main"><div class="upsell-l"><b>Hauptprodukt &mdash; Glulando Lite Lifetime</b><span>Setup + Lifetime-Plattform-Zugang</span></div><div class="upsell-r"><span class="vk">599&euro;</span><strong>179,70&euro;</strong><em>einmalig</em></div></div>
-    <div class="upsell"><div class="upsell-l"><b>Upsell 1 &mdash; Dauerhafte Neuerungen</b><span>Lifetime auf alle k&uuml;nftigen Features</span></div><div class="upsell-r"><span class="vk">197&euro;</span><strong>59,10&euro;</strong><em>einmalig</em></div></div>
-    <div class="upsell"><div class="upsell-l"><b>Upsell 2 &mdash; 5 zus&auml;tzliche Verkaufsmaschinen</b><span>Mehr Subdomains, mehr Nischen</span></div><div class="upsell-r"><span class="vk">497&euro;</span><strong>149,10&euro;</strong><em>einmalig</em></div></div>
-    <div class="upsell"><div class="upsell-l"><b>Upsell 3 &mdash; Unlimited Push-Nachrichten</b><span>Kein Tageslimit f&uuml;r KI-Pushes</span></div><div class="upsell-r"><span class="vk">297&euro;</span><strong>89,10&euro;</strong><em>einmalig</em></div></div>
+    <div class="upsell main"><div class="upsell-l"><b>Hauptprodukt &mdash; Glulando Lifetime Zugang</b><span>Setup + Plattform-Zugang Verkaufspreis 599&euro;</span></div><div class="upsell-r"><span class="vk">599&euro;</span><strong>179,70&euro;</strong><em>einmalig</em></div></div>
   </div>
-  <div class="upsell-sum">Maximum pro K&auml;ufer (alle Upsells)<b>477,00&euro;</b><small>1.590&euro; VK &middot; 30% Provision</small></div>
-</div>
-
-<div class="sec story">
-  <span class="sec-lbl">Von Henry &amp; Michael</span>
-  <h2>Hallo Ihr Lieben &mdash; es ist wieder soweit.</h2>
-  <p>Wir launchen unsere neue KI-Software <b class="gold">Glulando</b>. Und eins kann ich euch versprechen: das ist ein absolut krasses Ding, das wir da gebaut haben.</p>
-  <p><b>Glulando ist die erste KI-Software im DACH-Raum, die 24/7 vollautomatisch verkauft &mdash; in jeder Nische.</b></p>
-  <p>Glulando vereint drei Dinge in einem System &mdash; ohne dass du online sein musst:</p>
-  <div class="upsells" style="margin-top:14px;margin-bottom:18px">
-    <div class="upsell"><div class="upsell-l"><b>&#10003; T&auml;gliche Content-Produktion</b><span>KI-Experten posten automatisch im Feed</span></div></div>
-    <div class="upsell"><div class="upsell-l"><b>&#10003; Kunden- &amp; Interessentenbetreuung rund um die Uhr</b><span>KI beantwortet 24/7 ohne dein Zutun</span></div></div>
-    <div class="upsell"><div class="upsell-l"><b>&#10003; Kaufsignale werden automatisch erkannt</b><span>Produkte werden im richtigen Moment empfohlen</span></div></div>
-  </div>
-  <p>Du kannst Affiliate-Produkte oder eigene Produkte in der Software hinterlegen &mdash; die KI &uuml;bernimmt den Verkauf.</p>
-  <p><b class="gold">Deine Konditionen:</b> 30% Provision auf das Hauptprodukt und alle Upsells. Je nach K&auml;ufer sind dadurch bis zu <b class="gold">477&euro;</b> Provision m&ouml;glich.</p>
-  <p>Glulando trifft den Schmerz, den jeder Online-Marketer kennt: tote Listen, kein Engagement, ausbleibende Verk&auml;ufe. Hei&szlig;t: <b>deine Einladung schreibt sich fast von selbst.</b></p>
-  <p>Den Zeitplan, deinen Promolink sowie alle Vorlagen findest du hier auf dieser Seite. Verkauft wird &uuml;ber ein Webinar &mdash; schnapp dir deinen Webinar-Link und bereite alles vor. Wir sind uns sicher, dass unsere Software extrem begehrt sein wird.</p>
-  <p class="sig">Vielen Dank schon jetzt f&uuml;r deine Unterst&uuml;tzung beim Launch.<br><b style="color:#f0ede8;font-style:normal">&mdash; Henry &amp; Michael</b></p>
+  <div class="upsell-sum">Maximum pro K&auml;ufer<b>477,00&euro;</b><small>inkl. aller Upsells &middot; 30% Provision</small></div>
 </div>
 
 <div class="sec">
@@ -245,9 +217,10 @@ function unlockGate(){try{localStorage.setItem('magnodesign_unlocked','1');}catc
   <p class="lead">Es wird ein Sonderdeal f&uuml;r den Launchzeitraum als reduzierte Einmalzahlung geben. Danach wird die Software nur noch als deutlich teureres Abo angeboten.</p>
   <div class="upsells">
     <div class="upsell"><div class="upsell-l"><b>Einladephase startet</b><span>Sonntag, 31.05.2026 &middot; 10:00 Uhr</span></div></div>
-    <div class="upsell main"><div class="upsell-l"><b>&#127897; Webinar-Haupttermin &mdash; Verkaufsstart</b><span>Donnerstag, 11.06.2026 &middot; 20:00 Uhr</span></div></div>
-    <div class="upsell"><div class="upsell-l"><b>&#127897; Webinar-Wiederholung</b><span>Sonntag, 14.06.2026 &middot; 19:00 Uhr</span></div></div>
-    <div class="upsell"><div class="upsell-l"><b>Salespage + Replay</b><span>ab Montag, 15.06.2026</span></div></div>
+    <div class="upsell main"><div class="upsell-l"><b>&#127897; Webinar-Haupttermin &mdash; Verkaufsstart</b><span>Mittwoch, 10.06.2026 &middot; 20:00 Uhr</span></div></div>
+    <div class="upsell"><div class="upsell-l"><b>&#127897; 1. Webinar-Wiederholung</b><span>Samstag, 13.06.2026 &middot; 19:00 Uhr</span></div></div>
+    <div class="upsell"><div class="upsell-l"><b>&#127897; 2. Webinar-Wiederholung</b><span>Donnerstag, 18.06.2026 &middot; 20:00 Uhr</span></div></div>
+    <div class="upsell"><div class="upsell-l"><b>Salespage + Replay</b><span>ab Freitag, 19.06.2026</span></div></div>
     <div class="upsell"><div class="upsell-l"><b>Launch-Ende</b><span>Sonntag, 21.06.2026 &middot; 23:59 Uhr</span></div></div>
   </div>
 </div>
@@ -272,7 +245,7 @@ function unlockGate(){try{localStorage.setItem('magnodesign_unlocked','1');}catc
       <?php if ($webinarDatum): ?><div class="wb-meta"><?= htmlspecialchars($webinarDatum) ?> &middot; <?= htmlspecialchars($webinarUhrzeit) ?></div><?php endif; ?>
     </div>
     <div class="link-box"><span id="webinarLink"></span><button class="copy-btn gold" onclick="copy('webinarLink',event)">Kopieren</button></div>
-    <p class="link-note"><b>Dein pers&ouml;nlicher Webinar-Link mit Affiliate-Tracking.</b> DS24 trackt automatisch &mdash; wenn jemand &uuml;ber diesen Link ins Webinar kommt und sp&auml;ter kauft, bekommst du die Provision auf Hauptprodukt + alle Upsells.</p>
+    <p class="link-note"><b>Dein pers&ouml;nlicher Webinar-Link mit Affiliate-Tracking.</b> DS24 trackt automatisch &mdash; wenn jemand &uuml;ber diesen Link ins Webinar kommt und sp&auml;ter kauft, bekommst du die Provision.</p>
   </div>
 
   <div class="sec">
@@ -323,7 +296,7 @@ function unlockGate(){try{localStorage.setItem('magnodesign_unlocked','1');}catc
 </div>
 
 <script>
-var LAUNCH_DATE='2026-06-11T20:00:00+02:00';
+var LAUNCH_DATE='2026-05-31T10:00:00+02:00';
 function pad(x){return x<10?'0'+x:''+x;}
 function tick(){
   var now=new Date(),end=new Date(LAUNCH_DATE);
@@ -334,7 +307,7 @@ function tick(){
   if(el=document.getElementById('cdH'))el.textContent=pad(h);
   if(el=document.getElementById('cdM'))el.textContent=pad(m);
   if(el=document.getElementById('cdS'))el.textContent=pad(s);
-  if(el=document.getElementById('cdNext'))el.innerHTML='Glulando Lite &middot; <b>11.06.2026 &middot; 20:00 Uhr</b>';
+  if(el=document.getElementById('cdNext'))el.innerHTML='Glulando &middot; <b>Start Sonntag 31.05.26 10 Uhr</b>';
 }
 tick();setInterval(tick,1000);
 
@@ -368,10 +341,10 @@ body:"Hi,\n\nheute Abend geht es los.\n\nHier der direkte Zugang zum Webinar:\n\
 body:"Hi,\n\nfalls du gestern nicht beim Webinar dabei sein konntest \u2013 hier ist der Replay-Link:\n\u2192 {WLINK}\n\nDer Replay l\u00e4uft noch f\u00fcr begrenzte Zeit. Wenn du dir das Modell ansehen willst, tu es jetzt.\n\nZur Zusammenfassung f\u00fcr die, die dabei waren:\n\u2022 Die Plattform hei\u00dft Glulando \u2013 KI-Verkaufsmaschinen, einsatzbereit in 60 Sekunden\n\u2022 10 KI-Verkaufsagenten und ein KI-Coach posten, beraten und empfehlen autonom\n\u2022 Geld kommt \u00fcber Affiliate-Provisionen \u2013 die KI verkauft die passenden Produkte f\u00fcr dich\n\u2022 Setup in unter einer Minute \u2013 live gezeigt im Webinar\n\nMorgen schicke ich dir die Details zum Angebot, das im Webinar vorgestellt wurde.\n\nBis morgen,\n[Dein Name]"},
 
 {n:5,subj:"Das Angebot aus dem Webinar \u2013 l\u00e4uft bald ab",meta:"Sales Conversion \u2013 Pitch + Stack + Verknappung",
-body:"Hi,\n\nhier noch mal das Angebot, das im Webinar vorgestellt wurde.\n\nGlulando Lite ist jetzt verf\u00fcgbar \u2013 zum Lifetime-Preis, der nur w\u00e4hrend dieser Woche gilt.\n\nWas du bekommst (einmalig zahlen, lebenslanger Zugang):\n\n\u2022 Deine eigene KI-Verkaufsmaschine mit eigener Subdomain\n\u2022 10 KI-Verkaufsagenten + 1 KI-Coach \u2013 posten und empfehlen autonom\n\u2022 KI-Support \u2013 beantwortet 95% der Anfragen ohne dich\n\u2022 KI-Verkaufslogik \u2013 empfiehlt automatisch Digistore24-Produkte oder deine eigenen\n\u2022 Launch-System mit Counter, Countdown und Verknappung\n\u2022 AI-Branding \u2013 Logo, Farben, Slogan automatisch generiert\n\u2022 Mobile-First Feed mit Push-Nachrichten als Verkaufskanal\n\nZus\u00e4tzlich gibt es im Checkout 3 optionale Upsells (Dauerhafte Updates, 5 weitere Verkaufsmaschinen, Unlimited Push).\n\nDie Details und das gesamte Angebot siehst du noch einmal im Webinar-Replay:\n\u2192 {WLINK}\n\nBei Fragen einfach kurz antworten.\n\n[Dein Name]\n\nPS: Der Lifetime-Preis gilt nur diese Woche. Danach geht es in den monatlichen Tarif \u00fcber."},
+body:"Hi,\n\nhier noch mal das Angebot, das im Webinar vorgestellt wurde.\n\nGlulando ist jetzt verf\u00fcgbar \u2013 zum Lifetime-Preis, der nur w\u00e4hrend dieser Woche gilt.\n\nWas du bekommst (einmalig zahlen, lebenslanger Zugang):\n\n\u2022 Deine eigene KI-Verkaufsmaschine mit eigener Subdomain\n\u2022 10 KI-Verkaufsagenten + 1 KI-Coach \u2013 posten und empfehlen autonom\n\u2022 KI-Support \u2013 beantwortet 95% der Anfragen ohne dich\n\u2022 KI-Verkaufslogik \u2013 empfiehlt automatisch Digistore24-Produkte oder deine eigenen\n\u2022 AI-Branding \u2013 Logo, Farben, Slogan automatisch generiert\n\u2022 Mobile-First Feed mit Push-Nachrichten als Verkaufskanal\n\nDie Details und das gesamte Angebot siehst du noch einmal im Webinar-Replay:\n\u2192 {WLINK}\n\nBei Fragen einfach kurz antworten.\n\n[Dein Name]\n\nPS: Der Lifetime-Preis gilt nur diese Woche. Danach geht es in den monatlichen Tarif \u00fcber."},
 
 {n:6,subj:"Letzte Chance \u2013 Lifetime-Deal l\u00e4uft heute ab",meta:"Last-Chance-Reminder",
-body:"Hi,\n\nkurze letzte Erinnerung \u2013 heute l\u00e4uft der Lifetime-Deal f\u00fcr Glulando Lite ab.\n\nNach heute:\n\u2022 Kein Lifetime mehr in dieser Form\n\u2022 Plattform wechselt in den monatlichen Tarif\n\nWas das Modell nochmal kurz zusammengefasst:\nDu baust eine KI-Verkaufsmaschine in einer Nische deiner Wahl. Die KI postet, empfiehlt Produkte und verkauft 24/7 f\u00fcr dich. Du verdienst \u00fcber Affiliate-Provisionen. Kein eigenes Produkt, kein Fachwissen, Setup in 60 Sekunden.\n\nAlle Details im Webinar-Replay (letzter Tag):\n\u2192 {WLINK}\n\nFalls du dich dagegen entscheidest \u2013 alles gut.\n\n[Dein Name]"}
+body:"Hi,\n\nkurze letzte Erinnerung \u2013 heute l\u00e4uft der Lifetime-Deal f\u00fcr Glulando ab.\n\nNach heute:\n\u2022 Kein Lifetime mehr in dieser Form\n\u2022 Plattform wechselt in den monatlichen Tarif\n\nWas das Modell nochmal kurz zusammengefasst:\nDu baust eine KI-Verkaufsmaschine in einer Nische deiner Wahl. Die KI postet, empfiehlt Produkte und verkauft 24/7 f\u00fcr dich. Du verdienst \u00fcber Affiliate-Provisionen. Kein eigenes Produkt, kein Fachwissen, Setup in 60 Sekunden.\n\nAlle Details im Webinar-Replay (letzter Tag):\n\u2192 {WLINK}\n\nFalls du dich dagegen entscheidest \u2013 alles gut.\n\n[Dein Name]"}
 ];
 
 function showErr(m){var e=document.getElementById('errBox');e.textContent=m;e.className='err show';}
@@ -385,7 +358,6 @@ function doGen(){
 
   var wLink;
   if(DS24_CONTENT_ID&&DS24_PRODUCT_ID){
-    // DS24 Content-Link Format: digistore24.com/content/{PRODUCT_ID}/{CONTENT_ID}/{AFFILIATE}/{CAMPAIGN}
     wLink='https://www.digistore24.com/content/'+DS24_PRODUCT_ID+'/'+DS24_CONTENT_ID+'/'+dsid+(camp?'/'+camp:'');
   } else if(WEBINAR_URL){
     wLink=WEBINAR_URL+(WEBINAR_URL.indexOf('?')>=0?'&':'?')+'aff='+encodeURIComponent(dsid)+(camp?'&c='+encodeURIComponent(camp):'');
