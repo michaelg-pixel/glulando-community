@@ -1,21 +1,14 @@
 <?php
 /**
- * glulando.de — ResourceLibraryService v1.0
+ * glulando.de — ResourceLibraryService v1.1
  *
- * Erstellt professionelle Checklisten/Templates/Guides als echte PDFs.
- *
- * Strategie:
- *   1. KI generiert strukturiertes JSON (titel, sections, items)
- *   2. Service rendert HTML mit Markenstyling (print-optimiert)
- *   3. wkhtmltopdf konvertiert HTML -> PDF (falls verfuegbar)
- *      Fallback: HTML wird gespeichert + per Browser-Print zu PDF
- *   4. PDF/HTML landet in storage/resources/{webapp_id}/
- *   5. DB-Eintrag in pdf_resources (is_public=1, space_id=...)
- *
- * Aufruf:
- *   $svc = new ResourceLibraryService();
- *   $svc->generateForNiche($webappId, 'yoga', 5);  // 5 Resources fuer Yoga
- *   $svc->generateOne($webappId, $title, $description);
+ * v1.1 19.05.2026: + statische seedForWebapp() — wird vom signupAdmin-
+ *      register_shutdown_function aufgerufen. Atomarer Lock via
+ *      feature_flags(resources_seeded) gegen Doppel-Seeding (analog
+ *      KiExpertSeedingService v1.4). SuperAdmin-Schutz (wid > 1).
+ *      Min-Niche-Length 3.
+ * v1.0: generateForNiche/generateOne, KI-JSON->HTML->PDF-Konvertierung
+ *      via wkhtmltopdf falls verfuegbar.
  */
 
 namespace Glulando\Services;
@@ -24,9 +17,72 @@ use Glulando\Core\Database;
 
 class ResourceLibraryService
 {
+    private const PLATFORM_WEBAPP_ID = 1;
+    private const MIN_NICHE_LEN = 3;
+    private const DEFAULT_SEED_COUNT = 5;
+
     private Database $db;
 
     public function __construct() { $this->db = Database::getInstance(); }
+
+    /**
+     * Onboarding-Hook: einmaliges Seeding von Default-Resources beim Admin-Signup.
+     * Atomarer Lock verhindert Doppel-Aufruf (analog KiExpertSeedingService).
+     */
+    public static function seedForWebapp(int $webappId, string $niche, int $count = self::DEFAULT_SEED_COUNT): array
+    {
+        if ($webappId <= self::PLATFORM_WEBAPP_ID) {
+            error_log("[ResLib] REFUSED wid={$webappId} reason=superadmin_protected");
+            return ['created' => 0, 'errors' => ['superadmin_protected']];
+        }
+        $niche = trim(mb_substr($niche, 0, 400));
+        if (mb_strlen($niche) < self::MIN_NICHE_LEN) {
+            error_log("[ResLib] skip wid={$webappId} reason=niche_too_short");
+            return ['created' => 0, 'errors' => ['niche_too_short']];
+        }
+        $db = Database::getInstance();
+        try {
+            $locked = $db->execute(
+                "INSERT IGNORE INTO feature_flags (webapp_id, feature, enabled, source, activated_at)
+                 VALUES (?, 'resources_seeded', 1, 'superadmin', NOW())",
+                [$webappId]
+            );
+            if ($locked === 0) {
+                error_log("[ResLib] LOCKED wid={$webappId} reason=already_seeded");
+                return ['created' => 0, 'errors' => ['already_seeded']];
+            }
+        } catch (\Throwable $e) {
+            error_log("[ResLib] lock_insert_fail wid={$webappId}: " . $e->getMessage());
+            return ['created' => 0, 'errors' => ['lock_failed']];
+        }
+
+        // Belt-and-suspenders: falls schon Resources existieren (manueller Run), abbrechen.
+        $existing = $db->queryOne(
+            "SELECT COUNT(*) AS cnt FROM pdf_resources WHERE webapp_id = ? AND is_public = 1 AND ai_generated = 1",
+            [$webappId]
+        );
+        if ((int)($existing->cnt ?? 0) > 0) {
+            error_log("[ResLib] skip wid={$webappId} reason=already_has_resources");
+            return ['created' => 0, 'errors' => ['already_has_resources']];
+        }
+
+        try {
+            $svc = new self();
+            $ids = $svc->generateForNiche($webappId, $niche, max(1, min(10, $count)));
+            if (empty($ids)) {
+                // Lock zuruecksetzen damit ein spaeterer Retry moeglich ist
+                $db->execute("UPDATE feature_flags SET enabled = 0 WHERE webapp_id = ? AND feature = 'resources_seeded'", [$webappId]);
+                error_log("[ResLib] no_resources_created wid={$webappId} niche={$niche}");
+                return ['created' => 0, 'errors' => ['ai_failed']];
+            }
+            error_log("[ResLib] done wid={$webappId} created=" . count($ids) . " niche={$niche}");
+            return ['created' => count($ids), 'ids' => $ids];
+        } catch (\Throwable $e) {
+            $db->execute("UPDATE feature_flags SET enabled = 0 WHERE webapp_id = ? AND feature = 'resources_seeded'", [$webappId]);
+            error_log("[ResLib] seed_exception wid={$webappId}: " . $e->getMessage());
+            return ['created' => 0, 'errors' => [$e->getMessage()]];
+        }
+    }
 
     /** Erstellt N nischen-passende Resources auf einen Schlag. */
     public function generateForNiche(int $webappId, string $niche, int $count = 5): array
@@ -35,7 +91,7 @@ class ResourceLibraryService
         $created = [];
         foreach ($titles as $t) {
             try {
-                $id = $this->generateOne($webappId, $t['title'], $t['description'] ?? '', $t['icon'] ?? '\u{1f4cb}');
+                $id = $this->generateOne($webappId, $t['title'], $t['description'] ?? '', $t['icon'] ?? "\u{1f4cb}");
                 if ($id) $created[] = $id;
             } catch (\Throwable $e) {
                 error_log("[ResLib] generateOne err: " . $e->getMessage());
@@ -46,15 +102,13 @@ class ResourceLibraryService
     }
 
     /** Erstellt eine einzelne Resource. Liefert die DB-ID oder null. */
-    public function generateOne(int $webappId, string $title, string $description = '', string $icon = '\u{1f4cb}'): ?int
+    public function generateOne(int $webappId, string $title, string $description = '', string $icon = "\u{1f4cb}"): ?int
     {
         $data = $this->aiGenerateContent($webappId, $title, $description);
         if (!$data) return null;
 
         $html = $this->renderHtml($webappId, $title, $description, $data);
         $spaceId = $this->resolveResourcesSpaceId($webappId);
-
-        // Versuche PDF zu rendern (wkhtmltopdf), Fallback HTML
         $paths = $this->writeFiles($webappId, $title, $html);
 
         $sql = "INSERT INTO pdf_resources
@@ -230,7 +284,6 @@ HTML;
         $publicRel = 'public/uploads/resources/' . $webappId . '/' . $slug . '.html';
         $size = @filesize($htmlPath) ?: 0;
 
-        // Optional: PDF via wkhtmltopdf falls verfuegbar
         $wkhtml = trim((string)@shell_exec('command -v wkhtmltopdf 2>/dev/null'));
         if ($wkhtml !== '') {
             $pdfPath = $publicDir . '/' . $slug . '.pdf';
