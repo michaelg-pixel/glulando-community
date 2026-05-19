@@ -1,16 +1,14 @@
 <?php
 /**
- * glulando.de — Agent System Prompt Builder v2.8.1
- * v2.8.1 (2026-05-09): Bugfix — resolveCoachName mit Nullsafe-Operator,
- *       falls webapp_id keinen DB-Treffer hat (verhindert PHP-Warning
- *       "Attempt to read property 'coach_name' on null").
+ * glulando.de — Agent System Prompt Builder v2.9
+ * v2.9 (2026-05-19): + AntiHallucinationGuard ALS LETZTES — verhindert
+ *       erfundene Templates/Checklisten/PDFs und bindet die KI an
+ *       echte, in der DB vorhandene Resources/Kurse/Affiliate-Produkte.
+ * v2.8.1 (2026-05-09): Bugfix — resolveCoachName mit Nullsafe-Operator.
  * v2.8: + AiComplianceTextRules ALS LETZTES im System-Prompt.
- *       EU KI-VO Art. 50 + UWG: Identitaetsklarstellung, Werbe-
- *       kennzeichnung Affiliate-Links, vorsichtige Preisaussagen.
  * v2.7: + Compliance-Klausel via AiSellingComplianceGuard.
  * v2.6: + SalesChatHook Protokoll-Block bei sales-Agent (Tool-Call-Format)
- * v2.5: + Sales-Agent: DB-System-Prompt aus ai_agents nutzen,
- *         + SalesAgentContext fuer Produktkatalog/Member-History
+ * v2.5: + Sales-Agent: DB-System-Prompt aus ai_agents nutzen.
  * v2.4: + LearningPathAgentContext (AI-kuratierte Lernpfade)
  * v2.3: i18n — Sprache aus coaching_agent_config.language / webapps.language
  * v2.2: + SpaceRecommendationContext
@@ -50,7 +48,6 @@ class AgentSystemPromptBuilder
              WHERE w.id = ? LIMIT 1",
             [$webappId]
         );
-        // v2.8.1: Nullsafe-Operator falls $row null ist (webapp existiert nicht)
         return trim((string)($row?->coach_name ?? ''));
     }
 
@@ -94,8 +91,6 @@ class AgentSystemPromptBuilder
         try { $prompt .= SpaceRecommendationContext::forAgent($webappId, $userId); } catch (\Throwable $e) { error_log("SpaceRecommendation Error: " . $e->getMessage()); }
         try { $prompt .= LearningPathAgentContext::build($webappId, $userId ?? 0); } catch (\Throwable $e) { error_log("LearningPath Error: " . $e->getMessage()); }
 
-        // v2.5: Sales-Agent bekommt zusaetzlichen Produkt-/Member-Kontext
-        // v2.6: + Tool-Call-Protokoll
         if ($agentType === 'sales') {
             try { $prompt .= SalesAgentContext::forAgent($webappId, $userId); }
             catch (\Throwable $e) { error_log("SalesAgentContext Error: " . $e->getMessage()); }
@@ -103,17 +98,12 @@ class AgentSystemPromptBuilder
             catch (\Throwable $e) { error_log("SalesChatHook Error: " . $e->getMessage()); }
         }
 
-        // v2.7: Compliance-Klausel ANS ENDE haengen — ueberschreibt damit
-        // alle vorherigen Sales-/Affiliate-Hinweise. Bei sales-Agent mit
-        // Opt-in liefert der Guard einen leeren String zurueck.
         try {
             $prompt .= AiSellingComplianceGuard::systemPromptCompliance($webappId);
         } catch (\Throwable $e) {
             error_log("ComplianceGuard Prompt Error: " . $e->getMessage());
         }
 
-        // v2.8: AiComplianceTextRules ALS LETZTES — Identitaet, Werbung, Preise.
-        // Steht nach Compliance-Guard, damit es die finale Anweisung vor dem AI-Call ist.
         try {
             $coachName = $this->resolveCoachName($webappId);
             $personaType = match ($agentType) {
@@ -124,6 +114,14 @@ class AgentSystemPromptBuilder
             $prompt .= AiComplianceTextRules::block($personaType, $coachName, $lang === 'de');
         } catch (\Throwable $e) {
             error_log("AiComplianceTextRules Error: " . $e->getMessage());
+        }
+
+        // v2.9: AntiHallucinationGuard — VERHINDERT erfundene Templates/Checklisten/PDFs.
+        // Steht NACH AiComplianceTextRules damit es die allerletzte Anweisung ist.
+        try {
+            $prompt .= AntiHallucinationGuard::block($webappId, $lang === 'de');
+        } catch (\Throwable $e) {
+            error_log("AntiHallucinationGuard Error: " . $e->getMessage());
         }
 
         return $prompt;
@@ -179,7 +177,6 @@ class AgentSystemPromptBuilder
         $skillBlock = SkillPromptHelper::forAgent($webappId);
         $langInstr = $lang === 'en' ? 'Respond in English.' : 'Antworte auf Deutsch.';
 
-        // v2.5: Fuer Sales-Agent: DB-Prompt aus ai_agents nutzen (falls gesetzt)
         if ($agentType === 'sales') {
             $dbAgent = $this->db->queryOne(
                 "SELECT system_prompt FROM ai_agents WHERE webapp_id = ? AND agent_key = 'sales' AND active = 1",
