@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando.de — Auth Controller v6.8 (LITE)
+ * glulando.de — Auth Controller v6.8.1 (LITE)
+ * v6.8.1 19.05.2026: HOTFIX register() — typo $rateLimiter.record(...)
+ *      auf $rateLimiter->record(...) korrigiert (entstanden in v6.8).
  * v6.8 19.05.2026: signupAdmin() — + ResourceLibraryService::seedForWebapp()
  *      im register_shutdown_function-Block. Erzeugt automatisch 5 echte
  *      KI-generierte Resources (Checklisten/Templates/Guides) passend zur
@@ -185,7 +187,7 @@ class AuthController
             [$userId, $userId, $regIp]
         );
 
-        $rateLimiter.record($regIp, (int)$webapp->id, $email, 'register');
+        $rateLimiter->record($regIp, (int)$webapp->id, $email, 'register');
 
         Response::success([
             'status' => 'pending_verification', 'email' => $email, 'mail_sent' => $mailSent,
@@ -426,8 +428,8 @@ class AuthController
                 error_log("[SignupAdmin] Calendar seeding failed wid={$seedWid}: " . $e->getMessage());
             }
             // v6.8: Resources-Library Seeding (5 KI-Checklisten/Templates)
-            // Wichtig: AnFANG NACH den anderen Seedings, damit der Coach-Account
-            // schon Experten + Auto-Posts hat falls etwas crashed.
+            // Erfolgt nach den anderen Seedings damit der Coach-Account
+            // schon Experten + Auto-Posts hat falls hier etwas crashed.
             try {
                 ResourceLibraryService::seedForWebapp($seedWid, $seedNiche);
             } catch (\Throwable $e) {
