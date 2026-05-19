@@ -1,5 +1,12 @@
 /**
- * admin-composer-extras.js v5.8
+ * admin-composer-extras.js v5.9
+ * v5.9 (19.05.2026): Countdown-Setzung nutzt jetzt die echte Post-ID aus der
+ *      POST /posts-Response statt blind den ersten Post aus /feed?limit=1.
+ *      Vorher: gepinnte Member-Posts wurden zuerst sortiert (is_pinned DESC),
+ *              Backend (CountdownPostController v1.4) blockte mit 403
+ *              "Countdown nur auf eigenen Posts erlaubt".
+ *      Jetzt: API.post-Hook merkt sich _lastCreatedPostId, Toast.success
+ *             nutzt diese ID direkt. Fallback: /feed?limit=10 + is_mine-Filter.
  * v5.8: + Banner-Farbauswahl im Countdown-Panel (6 Presets, default green)
  *         Wert wandert via API als countdown_banner_color in posts.metadata.
  * v5.7: Counter-Lite — Werte (total:sold) werden inline im Token gespeichert
@@ -14,6 +21,7 @@
 var _cdTarget=null,_cdLabel='',_cdEmoji='\ud83d\ude80',_cdUrl='',_cdCtaExp='',_cdExpText='',_cdBannerColor='green';
 var _ctaUrl='',_ctaText='Jetzt sichern';
 var _cta2Url='',_cta2Text='Bestandskunden';
+var _lastCreatedPostId=0; /* v5.9: ID des zuletzt erstellten Posts via API.post-Hook */
 
 if(!document.getElementById('ace-css')){
  var s=document.createElement('style');s.id='ace-css';
@@ -192,19 +200,30 @@ document.addEventListener('click',function(e){
  p.querySelector('.ace-cta-t2').oninput=function(){_cta2Text=this.value.trim()||'Bestandskunden';};
 });
 
-/* v5.6: CTA via API-Metadata senden */
+/* v5.6/v5.9: CTA via API-Metadata senden + Post-ID fuer Countdown abfangen */
 (function hookAPI(){
  if(typeof API==='undefined'||!API.post){setTimeout(hookAPI,200);return;}
  if(API._aceCtaHooked)return;API._aceCtaHooked=true;
  var _orig=API.post.bind(API);
  API.post=function(path,body,opts){
-  if((path==='/posts'||path==='posts')&&(_ctaUrl||_cta2Url)){
+  var isCreatePost=(path==='/posts'||path==='posts');
+  if(isCreatePost&&(_ctaUrl||_cta2Url)){
    body=body||{};
    if(_ctaUrl){body.cta_primary_url=_ctaUrl;body.cta_primary_text=_ctaText||'Jetzt sichern';}
    if(_cta2Url){body.cta_founder_url=_cta2Url;body.cta_founder_text=_cta2Text||'Bestandskunden';}
   }
   var p=_orig(path,body,opts);
-  if((path==='/posts'||path==='posts')&&(_ctaUrl||_cta2Url)){
+  if(isCreatePost){
+   /* v5.9: Echte Post-ID aus Response merken (fuer Countdown). Response-Form:
+      {post:{id:X,...},credits_used:N} ODER {data:{post:{id:X,...},...}} je nach API-Wrapper. */
+   Promise.resolve(p).then(function(r){
+    var pid=0;
+    if(r&&r.post&&r.post.id)pid=r.post.id;
+    else if(r&&r.data&&r.data.post&&r.data.post.id)pid=r.data.post.id;
+    if(pid)_lastCreatedPostId=pid;
+   }).catch(function(){});
+  }
+  if(isCreatePost&&(_ctaUrl||_cta2Url)){
    Promise.resolve(p).finally(function(){
     _ctaUrl='';_cta2Url='';
     var pp=document.querySelector('.ace-cta-panel');if(pp)pp.remove();
@@ -215,7 +234,22 @@ document.addEventListener('click',function(e){
  };
 })();
 
-/* Countdown: after post success */
+/* Countdown: nach erfolgreichem Post auf neue Post-ID anwenden */
+function _applyCountdown(postId,t,l,em,u,ce,et,bc){
+ if(!postId||!t)return;
+ API.post('/community/countdown-posts/'+postId,{
+  countdown_target:t,countdown_label:l||'Launch Countdown',countdown_emoji:em||'\ud83d\ude80',
+  countdown_url:u||'',countdown_cta_expires:ce||'',countdown_expired_text:et||'',
+  countdown_banner_color:bc||'green'
+ }).then(function(){
+  Toast.info('\u23f0 Countdown gesetzt!');
+  if(typeof reinitCountdowns==='function')reinitCountdowns();
+ }).catch(function(e){
+  var m=String(e?.message||'');
+  if(typeof Toast!=='undefined')Toast.error(m.indexOf('eigenen')!==-1?'Countdown nur auf eigenen Posts erlaubt':'Countdown konnte nicht gesetzt werden');
+ });
+}
+
 var _th=false;
 (function hookT(){
  if(typeof Toast==='undefined'){setTimeout(hookT,300);return;}
@@ -234,16 +268,25 @@ var _th=false;
   var bE=document.querySelector('.ace-cd-bg');if(bE)bc=bE.value||'green';
   _cdTarget=null;_cdUrl='';_cdCtaExp='';_cdExpText='';_cdBannerColor='green';
   var pp=document.querySelector('.ace-cd-panel');if(pp)pp.remove();
-  document.getElementById('wfc-cd-btn')?.style&&(document.getElementById('wfc-cd-btn').style.background='');
+  var cdBtn=document.getElementById('wfc-cd-btn');if(cdBtn)cdBtn.style.background='';
+
+  /* v5.9: Echte Post-ID aus API.post-Hook nutzen, NICHT mehr /feed?limit=1
+     (gepinnte Member-Posts sortieren dort zuerst und triggern 403). */
   setTimeout(function(){
-   API.get('/feed?limit=1').then(function(r){
-    var ps=r?.posts||[];if(!ps.length)return;
-    API.post('/community/countdown-posts/'+ps[0].id,{
-     countdown_target:t,countdown_label:l||'Launch Countdown',countdown_emoji:em||'\ud83d\ude80',
-     countdown_url:u||'',countdown_cta_expires:ce||'',countdown_expired_text:et||'',
-     countdown_banner_color:bc||'green'
-    }).then(function(){Toast.info('\u23f0 Countdown gesetzt!');if(typeof reinitCountdowns==='function')reinitCountdowns();});
-   });
+   var pid=_lastCreatedPostId;
+   _lastCreatedPostId=0;
+   if(pid){
+    _applyCountdown(pid,t,l,em,u,ce,et,bc);
+    return;
+   }
+   /* Fallback: Hook hat keine ID geliefert -> Feed mit is_mine-Filter abfragen */
+   API.get('/feed?limit=10').then(function(r){
+    var ps=r?.posts||[];
+    var mine=null;
+    for(var i=0;i<ps.length;i++){if(ps[i].is_mine===true){mine=ps[i];break;}}
+    if(!mine){if(typeof Toast!=='undefined')Toast.error('Eigener Post nicht gefunden f\u00fcr Countdown');return;}
+    _applyCountdown(mine.id,t,l,em,u,ce,et,bc);
+   }).catch(function(){});
   },1200);
  };
 })();
