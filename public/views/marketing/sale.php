@@ -2,11 +2,11 @@
 /**
  * /sale — Sales-Page (Post-Launch, KI-Verkaufsmaschine Positionierung)
  * Fokus: Affiliates + Vendoren, NICHT Community.
- * Keine 14-Tage-Garantie. 599€ Lifetime. v1.0
+ * Keine 14-Tage-Garantie. 599 EUR Lifetime. v1.1 (Encoding-Fix: HTML-Entities)
  */
 $meta=[
-  'title'=>'Glulando — Die KI-Verkaufsmaschine. Verkauft digitale Produkte 24/7.',
-  'description'=>'Deine KI verkauft Affiliate- und eigene digitale Produkte rund um die Uhr — automatisch, ohne dass du online sein musst. 599€ einmalig, Lifetime.',
+  'title'=>'Glulando &mdash; Die KI-Verkaufsmaschine. Verkauft digitale Produkte 24/7.',
+  'description'=>'Deine KI verkauft Affiliate- und eigene digitale Produkte rund um die Uhr - automatisch, ohne dass du online sein musst. 599 EUR einmalig, Lifetime.',
   'canonical'=>'https://glulando.de/sale',
   'active'=>'sale'
 ];
@@ -18,7 +18,7 @@ $ds24Url = 'https://www.digistore24.com/product/693089';
 .sale-hero{padding:80px 0 50px;position:relative}
 .sale-trust{display:flex;flex-wrap:wrap;justify-content:center;gap:18px;margin-top:24px;color:var(--mute);font-size:13.5px;font-weight:500}
 .sale-trust span{display:inline-flex;align-items:center;gap:6px}
-.sale-trust span::before{content:"✓";color:var(--accent);font-weight:900}
+.sale-trust span::before{content:"\2713";color:var(--accent);font-weight:900}
 .sale-step{background:#fff;border:1px solid var(--border);border-radius:14px;padding:28px 22px;position:relative;transition:transform .25s,box-shadow .25s}
 .sale-step:hover{transform:translateY(-3px);box-shadow:var(--shadow)}
 .sale-step .num{position:absolute;top:-16px;left:22px;background:var(--ink);color:var(--gold);width:36px;height:36px;border-radius:50%;display:grid;place-items:center;font-weight:900;font-size:16px;box-shadow:0 4px 12px rgba(15,15,15,.2)}
@@ -75,12 +75,12 @@ $ds24Url = 'https://www.digistore24.com/product/693089';
   <div class="mesh"></div>
   <div class="container" style="position:relative;z-index:2">
     <div style="max-width:880px;margin:0 auto;text-align:center">
-      <span class="eyebrow" data-reveal><span class="dot"></span>KI-Verkaufsmaschine \u00b7 Lifetime \u00b7 599\u20ac einmalig</span>
-      <h1 data-reveal data-reveal-delay="1">Deine KI verkauft digitale Produkte. <span class="sale-mark">24/7. Auch wenn du schl\u00e4fst.</span></h1>
-      <p class="lead" data-reveal data-reveal-delay="2" style="margin:24px auto 0">Glulando ist die KI-Plattform f\u00fcr <strong>Affiliates und Vendoren</strong>, die digitale Produkte automatisch verkaufen wollen \u2014 ohne Funnel-Tools, ohne t\u00e4gliches Posten, ohne 30 Abos. Die KI macht den Verkauf. Du kassierst.</p>
+      <span class="eyebrow" data-reveal><span class="dot"></span>KI-Verkaufsmaschine &middot; Lifetime &middot; 599&euro; einmalig</span>
+      <h1 data-reveal data-reveal-delay="1">Deine KI verkauft digitale Produkte. <span class="sale-mark">24/7. Auch wenn du schl&auml;fst.</span></h1>
+      <p class="lead" data-reveal data-reveal-delay="2" style="margin:24px auto 0">Glulando ist die KI-Plattform f&uuml;r <strong>Affiliates und Vendoren</strong>, die digitale Produkte automatisch verkaufen wollen &mdash; ohne Funnel-Tools, ohne t&auml;gliches Posten, ohne 30 Abos. Die KI macht den Verkauf. Du kassierst.</p>
       <div data-reveal data-reveal-delay="3" style="margin-top:34px">
-        <a href="<?= htmlspecialchars($ds24Url) ?>" class="btn btn-primary" style="padding:18px 36px;font-size:16px">Jetzt f\u00fcr 599\u20ac sichern \u2192</a>
-        <div style="font-size:12.5px;color:var(--mute);margin-top:10px">Einmalzahlung \u00fcber Digistore24 \u00b7 Sofort-Zugang</div>
+        <a href="<?= htmlspecialchars($ds24Url) ?>" class="btn btn-primary" style="padding:18px 36px;font-size:16px">Jetzt f&uuml;r 599&euro; sichern &rarr;</a>
+        <div style="font-size:12.5px;color:var(--mute);margin-top:10px">Einmalzahlung &uuml;ber Digistore24 &middot; Sofort-Zugang</div>
       </div>
       <div data-reveal data-reveal-delay="4" class="sale-trust">
         <span>Lifetime-Lizenz</span><span>Kein Abo</span><span>DSGVO-konform</span><span>Server in DE</span>
@@ -97,9 +97,9 @@ $ds24Url = 'https://www.digistore24.com/product/693089';
       <h2 data-reveal data-reveal-delay="1">3 Schritte. 60 Sekunden. <span class="gold-grad">Dann verkauft die KI.</span></h2>
     </div>
     <div class="grid grid-3">
-      <div class="sale-step" data-reveal><span class="num">1</span><h3>Setup in 60 Sek</h3><p>Nische w\u00e4hlen, DS24-ID eintragen, eigene Subdomain ist live. AI-Branding, 10 KI-Verk\u00e4ufer und 30 Tage Verkaufs-Posts werden automatisch generiert.</p></div>
-      <div class="sale-step" data-reveal data-reveal-delay="1"><span class="num">2</span><h3>KI verkauft autonom</h3><p>KI-Verk\u00e4ufer posten t\u00e4glich Empfehlungen, beantworten Fragen und triggern K\u00e4ufe per Push. Jeder Affiliate-Link mit deiner DS24-ID \u2014 du musst nichts tun.</p></div>
-      <div class="sale-step" data-reveal data-reveal-delay="2"><span class="num">3</span><h3>Du kassierst</h3><p>Digistore24 zahlt die Provisionen aus. Eigene Produkte werden direkt \u00fcber deine Subdomain verkauft. Dashboard zeigt: wer kauft, wann, wieviel.</p></div>
+      <div class="sale-step" data-reveal><span class="num">1</span><h3>Setup in 60 Sek</h3><p>Nische w&auml;hlen, DS24-ID eintragen, eigene Subdomain ist live. AI-Branding, 10 KI-Verk&auml;ufer und 30 Tage Verkaufs-Posts werden automatisch generiert.</p></div>
+      <div class="sale-step" data-reveal data-reveal-delay="1"><span class="num">2</span><h3>KI verkauft autonom</h3><p>KI-Verk&auml;ufer posten t&auml;glich Empfehlungen, beantworten Fragen und triggern K&auml;ufe per Push. Jeder Affiliate-Link mit deiner DS24-ID &mdash; du musst nichts tun.</p></div>
+      <div class="sale-step" data-reveal data-reveal-delay="2"><span class="num">3</span><h3>Du kassierst</h3><p>Digistore24 zahlt die Provisionen aus. Eigene Produkte werden direkt &uuml;ber deine Subdomain verkauft. Dashboard zeigt: wer kauft, wann, wieviel.</p></div>
     </div>
   </div>
 </section>
@@ -108,30 +108,30 @@ $ds24Url = 'https://www.digistore24.com/product/693089';
 <section>
   <div class="container">
     <div class="text-center" style="max-width:720px;margin:0 auto 48px">
-      <span class="chip chip-gold mb-12" data-reveal>F\u00fcr wen</span>
+      <span class="chip chip-gold mb-12" data-reveal>F&uuml;r wen</span>
       <h2 data-reveal data-reveal-delay="1">Zwei Wege, mit Glulando zu verdienen.</h2>
     </div>
     <div class="grid grid-2" style="max-width:980px;margin:0 auto">
       <div class="sale-target" data-reveal>
-        <span class="tag">F\u00dcR AFFILIATES</span>
+        <span class="tag">F&Uuml;R AFFILIATES</span>
         <h3>Du verkaufst Produkte anderer Anbieter</h3>
         <ul>
           <li>KI verlinkt Digistore24-Produkte automatisch</li>
           <li>Jede Empfehlung mit deiner DS24-ID getrackt</li>
-          <li>30 Tage Verkaufs-Posts ab Tag 1 vorbef\u00fcllt</li>
+          <li>30 Tage Verkaufs-Posts ab Tag 1 vorbef&uuml;llt</li>
           <li>Nischenpassender Produkt-Pool automatisch geladen</li>
-          <li>Push-Notifications triggern K\u00e4ufe direkt aufs Handy</li>
+          <li>Push-Notifications triggern K&auml;ufe direkt aufs Handy</li>
         </ul>
       </div>
       <div class="sale-target" data-reveal data-reveal-delay="1">
-        <span class="tag">F\u00dcR VENDOREN</span>
+        <span class="tag">F&Uuml;R VENDOREN</span>
         <h3>Du verkaufst eigene digitale Produkte</h3>
         <ul>
           <li>Eigene Kurse, Ebooks, Tools direkt einbinden</li>
-          <li>KI-Verk\u00e4ufer pitchen deine Produkte organisch</li>
-          <li>Eigene Subdomain als Verkaufsb\u00fchne</li>
-          <li>Affiliates k\u00f6nnen dein Produkt mitverkaufen</li>
-          <li>Stripe / DS24 Anbindung \u2014 Auszahlung direkt an dich</li>
+          <li>KI-Verk&auml;ufer pitchen deine Produkte organisch</li>
+          <li>Eigene Subdomain als Verkaufsb&uuml;hne</li>
+          <li>Affiliates k&ouml;nnen dein Produkt mitverkaufen</li>
+          <li>Stripe / DS24 Anbindung &mdash; Auszahlung direkt an dich</li>
         </ul>
       </div>
     </div>
@@ -144,30 +144,30 @@ $ds24Url = 'https://www.digistore24.com/product/693089';
     <div class="text-center" style="max-width:720px;margin:0 auto 44px">
       <span class="chip" data-reveal style="background:#fee2e2;color:#dc2626;border:1px solid #fecaca">Das Problem</span>
       <h2 data-reveal data-reveal-delay="1" style="margin-top:14px">Du verkaufst nicht genug. <span style="color:#dc2626">Weil du nicht skalieren kannst.</span></h2>
-      <p class="lead" data-reveal data-reveal-delay="2" style="margin:14px auto 0">Du kennst es: Links posten, Funnel basteln, Mails schreiben \u2014 und du verkaufst nur, wenn du arbeitest. Sobald du offline bist, steht der Umsatz still.</p>
+      <p class="lead" data-reveal data-reveal-delay="2" style="margin:14px auto 0">Du kennst es: Links posten, Funnel basteln, Mails schreiben &mdash; und du verkaufst nur, wenn du arbeitest. Sobald du offline bist, steht der Umsatz still.</p>
     </div>
     <div class="sale-pain">
-      <div class="sale-pain-card" data-reveal><div class="x">\u2715</div><h3>Du verkaufst nur, wenn du online bist</h3><p>Posts, DMs, Stories \u2014 alles manuell. Urlaub, krank, Kinder? Umsatz = 0.</p></div>
-      <div class="sale-pain-card" data-reveal data-reveal-delay="1"><div class="x">\u2715</div><h3>Funnel-Tools fressen 300\u20ac/Monat</h3><p>ClickFunnels, ActiveCampaign, ChatGPT Plus \u2014 schnell 4.000\u20ac/Jahr Fixkosten, bevor du den ersten Euro verdienst.</p></div>
-      <div class="sale-pain-card" data-reveal><div class="x">\u2715</div><h3>Skalierung scheitert an dir</h3><p>Mehr Produkte verkaufen hei\u00dft mehr Content. Du bist der Flaschenhals.</p></div>
-      <div class="sale-pain-card" data-reveal data-reveal-delay="1"><div class="x">\u2715</div><h3>Affiliate-Sales sind unzuverl\u00e4ssig</h3><p>Heute 200\u20ac, morgen 0\u20ac. Kein System, nur Gl\u00fcck und Reichweite.</p></div>
+      <div class="sale-pain-card" data-reveal><div class="x">&#10005;</div><h3>Du verkaufst nur, wenn du online bist</h3><p>Posts, DMs, Stories &mdash; alles manuell. Urlaub, krank, Kinder? Umsatz = 0.</p></div>
+      <div class="sale-pain-card" data-reveal data-reveal-delay="1"><div class="x">&#10005;</div><h3>Funnel-Tools fressen 300&euro;/Monat</h3><p>ClickFunnels, ActiveCampaign, ChatGPT Plus &mdash; schnell 4.000&euro;/Jahr Fixkosten, bevor du den ersten Euro verdienst.</p></div>
+      <div class="sale-pain-card" data-reveal><div class="x">&#10005;</div><h3>Skalierung scheitert an dir</h3><p>Mehr Produkte verkaufen hei&szlig;t mehr Content. Du bist der Flaschenhals.</p></div>
+      <div class="sale-pain-card" data-reveal data-reveal-delay="1"><div class="x">&#10005;</div><h3>Affiliate-Sales sind unzuverl&auml;ssig</h3><p>Heute 200&euro;, morgen 0&euro;. Kein System, nur Gl&uuml;ck und Reichweite.</p></div>
     </div>
   </div>
 </section>
 
-<!-- L\u00d6SUNG -->
+<!-- LOESUNG -->
 <section>
   <div class="container">
     <div class="text-center mb-60" style="max-width:720px;margin:0 auto 56px">
-      <span class="chip chip-gold mb-12" data-reveal>Die L\u00f6sung</span>
-      <h2 data-reveal data-reveal-delay="1">Eine KI, die nie schl\u00e4ft. <span class="gold-grad">Verkauft, w\u00e4hrend du lebst.</span></h2>
+      <span class="chip chip-gold mb-12" data-reveal>Die L&ouml;sung</span>
+      <h2 data-reveal data-reveal-delay="1">Eine KI, die nie schl&auml;ft. <span class="gold-grad">Verkauft, w&auml;hrend du lebst.</span></h2>
     </div>
     <div class="grid grid-3">
-      <div class="card" data-reveal><div class="card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="7" r="4"/><path d="M16 21v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2"/><path d="M22 11h-6M19 8v6"/></svg></div><h3>10 KI-Verk\u00e4ufer</h3><p style="color:var(--mute);font-size:14.5px">Nischenpassend generiert. Posten t\u00e4glich Empfehlungen mit deinem Affiliate-Link. 24/7 aktiv.</p></div>
-      <div class="card" data-reveal data-reveal-delay="1"><div class="card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg></div><h3>30 Tage Verkaufs-Posts</h3><p style="color:var(--mute);font-size:14.5px">Ab Tag 1 vorbef\u00fcllt. Mix aus Mehrwert und Verkaufs-Triggern \u2014 automatisch geplant.</p></div>
-      <div class="card" data-reveal data-reveal-delay="2"><div class="card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M16 8l-8 8M8 8l8 8"/></svg></div><h3>Affiliate-Autopilot</h3><p style="color:var(--mute);font-size:14.5px">DS24-Produkte werden automatisch in Posts verlinkt \u2014 mit deiner ID. Sales laufen ohne dein Zutun.</p></div>
-      <div class="card" data-reveal><div class="card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 01-3.46 0"/></svg></div><h3>Push als Verkaufskanal</h3><p style="color:var(--mute);font-size:14.5px">Posts gehen direkt aufs Handy deiner K\u00e4ufer. H\u00f6here Open-Rates als E-Mail.</p></div>
-      <div class="card" data-reveal data-reveal-delay="1"><div class="card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="13.5" cy="6.5" r="1.5" fill="currentColor"/><circle cx="17.5" cy="10.5" r="1.5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c1.1 0 2-.9 2-2v-.09c0-.9.7-1.6 1.5-1.6.4 0 .8.2 1.1.5A2 2 0 0020 20.5 10 10 0 0012 2z"/></svg></div><h3>Eigene Subdomain</h3><p style="color:var(--mute);font-size:14.5px">White-Label. Deine Marke, deine URL \u2014 keine Plattform-Abh\u00e4ngigkeit.</p></div>
+      <div class="card" data-reveal><div class="card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="7" r="4"/><path d="M16 21v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2"/><path d="M22 11h-6M19 8v6"/></svg></div><h3>10 KI-Verk&auml;ufer</h3><p style="color:var(--mute);font-size:14.5px">Nischenpassend generiert. Posten t&auml;glich Empfehlungen mit deinem Affiliate-Link. 24/7 aktiv.</p></div>
+      <div class="card" data-reveal data-reveal-delay="1"><div class="card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg></div><h3>30 Tage Verkaufs-Posts</h3><p style="color:var(--mute);font-size:14.5px">Ab Tag 1 vorbef&uuml;llt. Mix aus Mehrwert und Verkaufs-Triggern &mdash; automatisch geplant.</p></div>
+      <div class="card" data-reveal data-reveal-delay="2"><div class="card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M16 8l-8 8M8 8l8 8"/></svg></div><h3>Affiliate-Autopilot</h3><p style="color:var(--mute);font-size:14.5px">DS24-Produkte werden automatisch in Posts verlinkt &mdash; mit deiner ID. Sales laufen ohne dein Zutun.</p></div>
+      <div class="card" data-reveal><div class="card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 01-3.46 0"/></svg></div><h3>Push als Verkaufskanal</h3><p style="color:var(--mute);font-size:14.5px">Posts gehen direkt aufs Handy deiner K&auml;ufer. H&ouml;here Open-Rates als E-Mail.</p></div>
+      <div class="card" data-reveal data-reveal-delay="1"><div class="card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="13.5" cy="6.5" r="1.5" fill="currentColor"/><circle cx="17.5" cy="10.5" r="1.5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c1.1 0 2-.9 2-2v-.09c0-.9.7-1.6 1.5-1.6.4 0 .8.2 1.1.5A2 2 0 0020 20.5 10 10 0 0012 2z"/></svg></div><h3>Eigene Subdomain</h3><p style="color:var(--mute);font-size:14.5px">White-Label. Deine Marke, deine URL &mdash; keine Plattform-Abh&auml;ngigkeit.</p></div>
       <div class="card" data-reveal data-reveal-delay="2"><div class="card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 01-2 2H5a2 2 0 01-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg></div><h3>Vendor-Modul</h3><p style="color:var(--mute);font-size:14.5px">Eigene digitale Produkte direkt einbinden. Stripe/DS24-Anbindung. Sofort verkaufsbereit.</p></div>
     </div>
   </div>
@@ -179,18 +179,18 @@ $ds24Url = 'https://www.digistore24.com/product/693089';
     <div class="text-center" style="max-width:720px;margin:0 auto 32px">
       <span class="chip chip-gold mb-12" data-reveal>Was du sparst</span>
       <h2 data-reveal data-reveal-delay="1">Glulando ersetzt 5 Tools.</h2>
-      <p class="lead" data-reveal data-reveal-delay="2" style="margin:14px auto 0">Statt monatlicher Abos \u2014 einmal zahlen, f\u00fcr immer nutzen.</p>
+      <p class="lead" data-reveal data-reveal-delay="2" style="margin:14px auto 0">Statt monatlicher Abos &mdash; einmal zahlen, f&uuml;r immer nutzen.</p>
     </div>
     <div style="max-width:780px;margin:0 auto" data-reveal data-reveal-delay="3">
       <table class="sale-compare">
         <thead><tr><th>Tool</th><th>Kosten/Jahr</th><th>Glulando</th></tr></thead>
         <tbody>
-          <tr><td>Funnel-Builder (ClickFunnels)</td><td>1.188\u20ac</td><td class="yes">\u2713 inklusive</td></tr>
-          <tr><td>E-Mail-Tool (ActiveCampaign)</td><td>588\u20ac</td><td class="yes">\u2713 Push statt Mail</td></tr>
-          <tr><td>Content-Scheduler (Buffer)</td><td>180\u20ac</td><td class="yes">\u2713 inklusive</td></tr>
-          <tr><td>KI-Abo (ChatGPT Plus)</td><td>240\u20ac</td><td class="yes">\u2713 dein Key</td></tr>
-          <tr><td>Branding-Setup (Designer)</td><td>500\u20ac</td><td class="yes">\u2713 AI-generiert</td></tr>
-          <tr><th>Summe/Jahr</th><th>~2.696\u20ac</th><th class="yes">599\u20ac Lifetime</th></tr>
+          <tr><td>Funnel-Builder (ClickFunnels)</td><td>1.188&euro;</td><td class="yes">&check; inklusive</td></tr>
+          <tr><td>E-Mail-Tool (ActiveCampaign)</td><td>588&euro;</td><td class="yes">&check; Push statt Mail</td></tr>
+          <tr><td>Content-Scheduler (Buffer)</td><td>180&euro;</td><td class="yes">&check; inklusive</td></tr>
+          <tr><td>KI-Abo (ChatGPT Plus)</td><td>240&euro;</td><td class="yes">&check; dein Key</td></tr>
+          <tr><td>Branding-Setup (Designer)</td><td>500&euro;</td><td class="yes">&check; AI-generiert</td></tr>
+          <tr><th>Summe/Jahr</th><th>~2.696&euro;</th><th class="yes">599&euro; Lifetime</th></tr>
         </tbody>
       </table>
     </div>
@@ -207,14 +207,14 @@ $ds24Url = 'https://www.digistore24.com/product/693089';
     </div>
     <div style="max-width:720px;margin:0 auto">
       <div class="sale-bonus" data-reveal>
-        <span class="tag">KURS 1</span><span class="val">Wert 497\u20ac</span>
+        <span class="tag">KURS 1</span><span class="val">Wert 497&euro;</span>
         <h3>KI-Verkaufsmaschine Business System</h3>
-        <p>6 Module \u00b7 ~4 Stunden. Von Nischenwahl bis zum ersten 5-stelligen Affiliate-Monat. Inkl. Landingpage-Templates f\u00fcr 10 Nischen.</p>
+        <p>6 Module &middot; ~4 Stunden. Von Nischenwahl bis zum ersten 5-stelligen Affiliate-Monat. Inkl. Landingpage-Templates f&uuml;r 10 Nischen.</p>
       </div>
       <div class="sale-bonus" data-reveal data-reveal-delay="1">
-        <span class="tag">KURS 2</span><span class="val">Wert 297\u20ac</span>
+        <span class="tag">KURS 2</span><span class="val">Wert 297&euro;</span>
         <h3>Traffic-Blueprint 2026</h3>
-        <p>Organic + Meta Ads Schritt f\u00fcr Schritt. Instagram Reels, TikTok, YouTube Shorts. Content einmal erstellen, drei Kan\u00e4le bef\u00fcllen.</p>
+        <p>Organic + Meta Ads Schritt f&uuml;r Schritt. Instagram Reels, TikTok, YouTube Shorts. Content einmal erstellen, drei Kan&auml;le bef&uuml;llen.</p>
       </div>
     </div>
   </div>
@@ -225,15 +225,15 @@ $ds24Url = 'https://www.digistore24.com/product/693089';
   <div class="container">
     <div class="text-center" style="max-width:720px;margin:0 auto 36px">
       <span class="chip chip-gold mb-12" data-reveal>Lifetime-Lizenz</span>
-      <h2 data-reveal data-reveal-delay="1">Einmal zahlen. <span class="gold-grad">F\u00fcr immer verkaufen.</span></h2>
+      <h2 data-reveal data-reveal-delay="1">Einmal zahlen. <span class="gold-grad">F&uuml;r immer verkaufen.</span></h2>
     </div>
     <div data-reveal data-reveal-delay="2">
       <div class="sale-pricebox">
         <div class="label">Vollzugang</div>
-        <div class="price">599\u20ac<small>einmalig \u00b7 kein Abo \u00b7 Lifetime</small></div>
+        <div class="price">599&euro;<small>einmalig &middot; kein Abo &middot; Lifetime</small></div>
         <ul>
-          <li>Glulando-Plattform \u00b7 Lifetime</li>
-          <li>10 KI-Verk\u00e4ufer + KI-Coach</li>
+          <li>Glulando-Plattform &middot; Lifetime</li>
+          <li>10 KI-Verk&auml;ufer + KI-Coach</li>
           <li>30 Tage Verkaufs-Post-Kalender</li>
           <li>Affiliate-Autopilot (Digistore24)</li>
           <li>Vendor-Modul (eigene Produkte verkaufen)</li>
@@ -242,8 +242,8 @@ $ds24Url = 'https://www.digistore24.com/product/693089';
           <li><b>+ KI-Verkaufsmaschine Business System</b></li>
           <li><b>+ Traffic-Blueprint 2026</b></li>
         </ul>
-        <a href="<?= htmlspecialchars($ds24Url) ?>" class="btn btn-primary">Jetzt f\u00fcr 599\u20ac sichern \u2192</a>
-        <div class="pay-meta">\u00dcber Digistore24 \u00b7 SEPA, Kreditkarte, PayPal</div>
+        <a href="<?= htmlspecialchars($ds24Url) ?>" class="btn btn-primary">Jetzt f&uuml;r 599&euro; sichern &rarr;</a>
+        <div class="pay-meta">&Uuml;ber Digistore24 &middot; SEPA, Kreditkarte, PayPal</div>
       </div>
     </div>
   </div>
@@ -254,16 +254,16 @@ $ds24Url = 'https://www.digistore24.com/product/693089';
   <div class="container">
     <div class="text-center" style="max-width:720px;margin:0 auto 36px">
       <span class="chip chip-gold mb-12" data-reveal>FAQ</span>
-      <h2 data-reveal data-reveal-delay="1">H\u00e4ufige Fragen.</h2>
+      <h2 data-reveal data-reveal-delay="1">H&auml;ufige Fragen.</h2>
     </div>
     <div class="sale-faq" style="max-width:780px;margin:0 auto" data-reveal>
-      <details><summary>Muss ich technisch begabt sein?</summary><p>Nein. Du registrierst dich, gibst deine Nische und DS24-ID ein, deine Subdomain ist 60 Sekunden sp\u00e4ter live. Kein Code, kein Hosting, nichts zu installieren.</p></details>
-      <details><summary>Brauche ich eigene Produkte?</summary><p>Nein. Als Affiliate verkaufst du Digistore24-Produkte mit deiner ID \u2014 die KI sucht passende Produkte automatisch aus. Wenn du eigene Produkte hast, kannst du sie zus\u00e4tzlich einbinden.</p></details>
-      <details><summary>Was kostet die KI nach dem Kauf?</summary><p>Du hinterlegst deinen eigenen API-Key (Claude, OpenAI oder Gemini). Echte AI-Kosten zahlst du direkt beim Anbieter \u2014 meist 5\u201320\u20ac/Monat. An Glulando zahlst du nach dem Kauf nichts mehr.</p></details>
-      <details><summary>Wie schnell kommen die ersten Sales?</summary><p>Das h\u00e4ngt vom Traffic ab. Glulando ist die Verkaufsmaschine \u2014 du brauchst Besucher (organic \u00fcber TikTok/Instagram oder Ads). Der mitgelieferte Traffic-Blueprint zeigt beides.</p></details>
-      <details><summary>Was unterscheidet Glulando von Skool oder Circle?</summary><p>Skool und Circle sind Community-Tools \u2014 du musst posten und moderieren. Glulando ist eine Verkaufsmaschine \u2014 die KI postet und verkauft autonom. Plus: kein 99\u20ac/Monat-Abo, sondern einmalig 599\u20ac.</p></details>
-      <details><summary>Ist das DSGVO-konform?</summary><p>Ja. KI-Posts sind als \u201e\ud83e\udd16 KI\u201c gekennzeichnet (EU KI-VO Art. 50), Affiliate-Links als \u201e\ud83d\udce2 Anzeige\u201c (UWG \u00a7 5a). Server in Deutschland.</p></details>
-      <details><summary>Kann ich Glulando weiterverkaufen?</summary><p>Ja, \u00fcber das Partner-Programm. 30% Provision auf jeden Verkauf, den du vermittelst.</p></details>
+      <details><summary>Muss ich technisch begabt sein?</summary><p>Nein. Du registrierst dich, gibst deine Nische und DS24-ID ein, deine Subdomain ist 60 Sekunden sp&auml;ter live. Kein Code, kein Hosting, nichts zu installieren.</p></details>
+      <details><summary>Brauche ich eigene Produkte?</summary><p>Nein. Als Affiliate verkaufst du Digistore24-Produkte mit deiner ID &mdash; die KI sucht passende Produkte automatisch aus. Wenn du eigene Produkte hast, kannst du sie zus&auml;tzlich einbinden.</p></details>
+      <details><summary>Was kostet die KI nach dem Kauf?</summary><p>Du hinterlegst deinen eigenen API-Key (Claude, OpenAI oder Gemini). Echte AI-Kosten zahlst du direkt beim Anbieter &mdash; meist 5&ndash;20&euro;/Monat. An Glulando zahlst du nach dem Kauf nichts mehr.</p></details>
+      <details><summary>Wie schnell kommen die ersten Sales?</summary><p>Das h&auml;ngt vom Traffic ab. Glulando ist die Verkaufsmaschine &mdash; du brauchst Besucher (organic &uuml;ber TikTok/Instagram oder Ads). Der mitgelieferte Traffic-Blueprint zeigt beides.</p></details>
+      <details><summary>Was unterscheidet Glulando von Skool oder Circle?</summary><p>Skool und Circle sind Community-Tools &mdash; du musst posten und moderieren. Glulando ist eine Verkaufsmaschine &mdash; die KI postet und verkauft autonom. Plus: kein 99&euro;/Monat-Abo, sondern einmalig 599&euro;.</p></details>
+      <details><summary>Ist das DSGVO-konform?</summary><p>Ja. KI-Posts sind als &bdquo;&#129302; KI&ldquo; gekennzeichnet (EU KI-VO Art. 50), Affiliate-Links als &bdquo;&#128226; Anzeige&ldquo; (UWG &sect; 5a). Server in Deutschland.</p></details>
+      <details><summary>Kann ich Glulando weiterverkaufen?</summary><p>Ja, &uuml;ber das Partner-Programm. 30% Provision auf jeden Verkauf, den du vermittelst.</p></details>
     </div>
   </div>
 </section>
@@ -273,17 +273,17 @@ $ds24Url = 'https://www.digistore24.com/product/693089';
   <div class="mesh"></div>
   <div class="container" style="position:relative;z-index:2">
     <div style="max-width:680px;margin:0 auto;text-align:center">
-      <h2 data-reveal>Bereit, die KI f\u00fcr dich <span class="gold-grad">verkaufen zu lassen?</span></h2>
-      <p class="lead" data-reveal data-reveal-delay="1" style="margin:18px auto 28px">599\u20ac einmalig \u00b7 Lifetime \u00b7 Sofort-Zugang</p>
-      <a href="<?= htmlspecialchars($ds24Url) ?>" class="btn btn-primary" data-reveal data-reveal-delay="2" style="padding:18px 36px;font-size:16px">Jetzt sichern \u2192</a>
+      <h2 data-reveal>Bereit, die KI f&uuml;r dich <span class="gold-grad">verkaufen zu lassen?</span></h2>
+      <p class="lead" data-reveal data-reveal-delay="1" style="margin:18px auto 28px">599&euro; einmalig &middot; Lifetime &middot; Sofort-Zugang</p>
+      <a href="<?= htmlspecialchars($ds24Url) ?>" class="btn btn-primary" data-reveal data-reveal-delay="2" style="padding:18px 36px;font-size:16px">Jetzt sichern &rarr;</a>
     </div>
   </div>
 </section>
 
 <!-- STICKY MOBILE CTA -->
 <div class="sale-sticky">
-  <div class="p">599\u20ac Lifetime<small>einmalig \u00b7 kein Abo</small></div>
-  <a href="<?= htmlspecialchars($ds24Url) ?>" class="btn btn-primary">Sichern \u2192</a>
+  <div class="p">599&euro; Lifetime<small>einmalig &middot; kein Abo</small></div>
+  <a href="<?= htmlspecialchars($ds24Url) ?>" class="btn btn-primary">Sichern &rarr;</a>
 </div>
 
 <?php require __DIR__.'/_exit-popup.php'; ?>
