@@ -1,6 +1,11 @@
 <?php
 /**
- * glulando.de - KiExpertSeedingService v1.5 (LITE)
+ * glulando.de - KiExpertSeedingService v1.6 (LITE)
+ * v1.6 19.05.2026: + LinkValidatorService-Filter in insertExpert().
+ *       Broken Links (4xx/5xx/DNS-Fail) werden VOR dem DB-Insert entfernt.
+ *       Timeout pro Link 2s. Bei Service-Crash bleibt das alte Verhalten
+ *       erhalten (try/catch -> failsafe). Loest das halluzinierte-URL-Problem
+ *       der KI beim Seeding ohne den kritischen Onboarding-Pfad zu gefaehrden.
  * v1.5 15.05.2026: BUGFIX min-niche-length 5 -> 3. "Yoga" (4 Zeichen),
  *       "SEO" (3), "Keto" (4) wurden vorher mit niche_too_short geblockt
  *       und das Seeding lief nicht. Folge: Tenant hatte nur den KI-Coach
@@ -31,6 +36,7 @@ class KiExpertSeedingService
     private const PLATFORM_WEBAPP_ID = 1;
     private const DICEBEAR_STYLES = ['adventurer-neutral','avataaars-neutral','notionists-neutral','personas','lorelei-neutral','big-smile','micah'];
     private const VALID_TIMES = ['morning','afternoon','evening','mixed'];
+    private const LINK_CHECK_TIMEOUT = 2;
 
     /**
      * Seedet bis zu 10 KI-Experten in fake_community_members des frisch erstellten Tenants.
@@ -59,9 +65,6 @@ class KiExpertSeedingService
         $db = Database::getInstance();
 
         // v1.4: ATOMARER LOCK gegen Doppel-Seeding.
-        // Unique Index (webapp_id, feature) garantiert dass nur EIN Aufruf affectedRows=1 bekommt.
-        // Alle Folge-Aufrufe (Doppel-Submit, parallele shutdown_functions, Page-Reload waehrend Onboarding)
-        // bekommen affectedRows=0 und brechen sofort ab.
         try {
             $locked = $db->execute(
                 "INSERT IGNORE INTO feature_flags (webapp_id, feature, enabled, source, activated_at)
@@ -77,7 +80,6 @@ class KiExpertSeedingService
             return ['created' => 0, 'requested' => 0, 'errors' => ['lock_failed']];
         }
 
-        // Belt-and-suspenders: Falls Lock-Eintrag fehlt (manuell geloescht?), zusaetzlich Bestand pruefen.
         $existing = $db->queryOne(
             "SELECT COUNT(*) AS cnt FROM fake_community_members WHERE webapp_id = ? AND specialty IS NOT NULL",
             [$newWebappId]
@@ -90,7 +92,6 @@ class KiExpertSeedingService
         $experts = self::generateExpertsConfig($niche, $tone, $communityName, $freeSlots);
         if (!$experts) {
             error_log("[ExpertSeeding] ai_failed wid={$newWebappId} niche={$niche}");
-            // v1.4: Lock auf enabled=0 zuruecksetzen damit Retry moeglich ist
             $db->execute(
                 "UPDATE feature_flags SET enabled = 0 WHERE webapp_id = ? AND feature = 'experts_seeded'",
                 [$newWebappId]
@@ -110,7 +111,6 @@ class KiExpertSeedingService
             }
         }
 
-        // v1.1: Hard-Disable Plattform-Fallback nach erfolgreichem Seeding.
         if ($created > 0) {
             try {
                 self::lockPlatformFallback($db, $newWebappId);
@@ -118,7 +118,6 @@ class KiExpertSeedingService
                 error_log("[ExpertSeeding] lock_fail wid={$newWebappId}: " . $e->getMessage());
             }
         } else {
-            // Kein Insert geklappt -> Lock zuruecksetzen fuer Retry
             $db->execute(
                 "UPDATE feature_flags SET enabled = 0 WHERE webapp_id = ? AND feature = 'experts_seeded'",
                 [$newWebappId]
@@ -185,7 +184,10 @@ class KiExpertSeedingService
               . "- Mische Geschlechter realistisch (ca. 50/50)\n"
               . "- Realistische deutsche Vor- und Nachnamen\n"
               . "- Verteile preferred_time: ca. 1/3 morning, 1/3 afternoon, 1/3 evening\n"
-              . "- ca. 40% mit can_generate_images=1 (visuelle Themen)\n\n"
+              . "- ca. 40% mit can_generate_images=1 (visuelle Themen)\n"
+              . "- WICHTIG: resource_links nur ECHTE, ERREICHBARE URLs - keine erfundenen Domains!\n"
+              . "  Nutze nur etablierte deutsche Seiten (z.B. wikipedia.org, bekannte Magazine, Behoerden).\n"
+              . "  Im Zweifel weniger Links angeben als erfundene.\n\n"
               . "JSON-Array mit genau {$count} Objekten, jedes:\n"
               . '{"display_name":"Vor Nachname","specialty":"max 40 Zeichen","bio":"max 120 Zeichen","expertise_prompt":"800-1500 Zeichen Rolle/Frameworks/Verhalten","trigger_keywords":["10-15 deutsche keywords kleingeschrieben"],"frameworks":["3-5 Methoden"],"resource_links":[{"title":"Titel","url":"https://...","description":"kurz"}],"specialty_topics":["5-8 Unterthemen"],"preferred_time":"morning|afternoon|evening","can_generate_images":0}';
 
@@ -226,6 +228,7 @@ class KiExpertSeedingService
         $frameworks = is_array($e['frameworks'] ?? null) ? array_slice(array_values($e['frameworks']), 0, 10) : [];
         $topics = is_array($e['specialty_topics'] ?? null) ? array_slice(array_values($e['specialty_topics']), 0, 15) : [];
 
+        // Schritt 1: Format-Filter (wie bisher)
         $links = [];
         if (is_array($e['resource_links'] ?? null)) {
             foreach ($e['resource_links'] as $l) {
@@ -238,6 +241,22 @@ class KiExpertSeedingService
                     'description' => trim(mb_substr((string)($l['description'] ?? ''), 0, 200)),
                 ];
                 if (count($links) >= 10) break;
+            }
+        }
+
+        // v1.6: Schritt 2: Reachability-Filter (broken Links raus).
+        // FAILSAFE: bei Service-Crash bleiben die Links wie nach Schritt 1.
+        if (!empty($links)) {
+            try {
+                $linksFiltered = LinkValidatorService::filterReachable($links, self::LINK_CHECK_TIMEOUT);
+                $removed = count($links) - count($linksFiltered);
+                if ($removed > 0) {
+                    error_log("[ExpertSeeding] wid={$wid} {$name}: removed {$removed} broken links");
+                }
+                $links = $linksFiltered;
+            } catch (\Throwable $ex) {
+                error_log("[ExpertSeeding] link_validation_skipped wid={$wid}: " . $ex->getMessage());
+                // links bleiben unveraendert -> failsafe
             }
         }
 
