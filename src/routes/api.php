@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando.de — Route Loader v10.16 (Lite)
+ * glulando.de — Route Loader v10.17 (Lite)
+ * v10.17 19.05.2026: + routes-admin-link-validator.php (KI-Experten Link-Check
+ *         gegen halluzinierte URLs).
  * v10.16 19.05.2026: + routes-resources.php (KI-generierte Resource-Library,
  *         public-list + view + admin-generate fuer Anti-Halluzinations-Konzept).
  * v10.15 18.05.2026: + routes-community-slots-thanks.php
@@ -86,6 +88,7 @@ return function (\Glulando\Core\Router $router) {
     (require $dir . '/routes-admin-audit-pdf.php')($router);
     (require $dir . '/routes-admin-platform-support.php')($router);
     (require $dir . '/routes-admin-compliance.php')($router);
+    (require $dir . '/routes-admin-link-validator.php')($router);
     (require $dir . '/routes-superadmin.php')($router);
     (require $dir . '/routes-superadmin-platform-courses.php')($router);
 
