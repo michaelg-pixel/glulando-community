@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — Community AutoPost Controller v8.3 (LITE Phase 3.6)
+ * glulando.de — Community AutoPost Controller v8.4 (LITE Phase 3.6)
+ * v8.4 (2026-05-19): + ResourceUsageTracker::track() am Ende von insertPost()
+ *      (Stufe 3 Smart-Rotation). Jeder KI-Auto-Post der einen /resources/{id}
+ *      Link enthaelt aktualisiert last_linked_at -> AntiHallucinationGuard
+ *      bevorzugt beim naechsten Call andere Resources.
  * v8.3 (2026-05-19): + AntiHallucinationGuard im System-Prompt aktiviert.
  *      KI darf nur noch ECHTE pdf_resources, courses und affiliate-products
  *      verlinken. Bei leerer Library: KI postet reinen Wissens-Content ohne
@@ -44,6 +48,7 @@ use Glulando\Services\AiService;
 use Glulando\Services\AiErrorHelper;
 use Glulando\Services\AntiHallucinationGuard;
 use Glulando\Services\ChallengeEvaluatorService;
+use Glulando\Services\ResourceUsageTracker;
 
 class CommunityAutoPostController
 {
@@ -128,7 +133,6 @@ class CommunityAutoPostController
         }
         if (empty($sets)) { Response::error('Keine Felder.', 422); return; }
 
-        // v8.0: Affiliate aktivieren = impliziter Compliance-Opt-in (Admin entscheidet selbst).
         if (isset($input['autopost_allow_affiliate'])) {
             $sets[] = 'compliance_opt_in = ?';
             $vals[] = (int)$input['autopost_allow_affiliate'] === 1 ? 1 : 0;
@@ -195,6 +199,8 @@ class CommunityAutoPostController
                 [$wid, $userId, $result['content'], $schedAt]
             );
             $posts[] = ['id' => $spId, 'content' => $result['content'], 'scheduled_at' => $schedAt];
+            // v8.4: Track-Usage auch fuer scheduled_posts (Stufe 3)
+            ResourceUsageTracker::track($wid, $result['content']);
         }
         if (empty($posts)) {
             if ($this->lastErrorWasMissingKey) { AiErrorHelper::respondMissingKey(); return; }
@@ -222,7 +228,6 @@ class CommunityAutoPostController
             $tEnd   = $row->autopost_time_end ?: '20:00';
             if ($now < $tStart || $now > $tEnd) continue;
 
-            // v8.2: Frequency-Check anhand tatsaechlicher Posts heute
             $todayRow = $db->queryOne(
                 "SELECT COUNT(*) AS c FROM posts
                  WHERE webapp_id = ? AND is_ai_generated = 1
@@ -233,12 +238,10 @@ class CommunityAutoPostController
             $todayPosted = $todayRow ? (int)$todayRow->c : 0;
             if ($todayPosted >= $freq) continue;
 
-            // v8.2: Min-Abstand zwischen Posts (Tagesfenster gleichmaessig teilen)
             $winSec = max(3600, strtotime($tEnd) - strtotime($tStart));
             $gapSec = (int)floor($winSec / $freq);
             if ($row->autopost_last_run) {
                 $sinceLast = time() - strtotime($row->autopost_last_run);
-                // 10% Toleranz, damit stuendlicher Cron nicht knapp verfehlt
                 if ($sinceLast < (int)($gapSec * 0.9)) continue;
             }
 
@@ -265,11 +268,6 @@ class CommunityAutoPostController
         return $count;
     }
 
-    /**
-     * v8.2: Zentrales Fehler-Logging fuer den AutoPost-Cron.
-     * Schreibt in error_log (fuer ops/tail) UND in autopilot_log (sichtbar
-     * im SuperAdmin-Dashboard). Logging-Fehler werden geschluckt.
-     */
     private static function logCronError(Database $db, int $wid, string $msg): void
     {
         error_log("[AutoPost-Cron] wid={$wid}: {$msg}");
@@ -301,7 +299,6 @@ class CommunityAutoPostController
         $allowChall     = (int)($cfg?->autopost_allow_challenges ?? 0);
         $courseBlock    = ($useCourses || $useProducts) ? $this->buildCourseBlock($wid, (bool)$useCourses, (bool)$useProducts) : '';
         $affiliateBlock = $allowAffiliate ? $this->buildAffiliateBlock($wid) : '';
-        // v8.1: Poll-Insights nur sinnvoll wenn Polls erlaubt sind (sonst nichts zum auswerten)
         $pollInsight    = $allowPolls ? $this->buildPollInsightBlock($wid) : '';
 
         $sys  = "Du bist {$coachName}, Coach dieser Community. Schreibe einen authentischen Community-Post auf Deutsch.";
@@ -341,9 +338,7 @@ class CommunityAutoPostController
             $sys .= "\nAm ENDE schreiben: CHALLENGE:1 (oder CHALLENGE:0 wenn keine)";
         }
 
-        // v8.3: AntiHallucinationGuard - KI darf nur ECHTE Resources/Kurse/Affiliates verlinken
         try { $sys .= AntiHallucinationGuard::block($wid, true); } catch (\Throwable $e) {}
-
         try { $sys .= AiComplianceTextRules::block('auto_post', $coachName, true); } catch (\Throwable $e) {}
 
         try {
@@ -475,12 +470,6 @@ class CommunityAutoPostController
         return implode("\n", $lines);
     }
 
-    /**
-     * v8.1: Liest die letzten Polls der Community aus und ermittelt pro Poll
-     * die Mehrheits-Antwort. Damit kann die KI im naechsten Post darauf
-     * Bezug nehmen ("Viele von euch sagten ..."). Nur Polls mit >=3 Stimmen
-     * werden beruecksichtigt — alles darunter ist statistisches Rauschen.
-     */
     private function buildPollInsightBlock(int $wid): string
     {
         try {
@@ -564,6 +553,8 @@ class CommunityAutoPostController
             try { ChallengeEvaluatorService::forceTrackChallenge($wid, $postId); }
             catch (\Throwable $e) { error_log("[AutoPost] Challenge track: " . $e->getMessage()); }
         }
+        // v8.4: Resource-Usage-Tracking (Stufe 3 Smart-Rotation)
+        ResourceUsageTracker::track($wid, (string)$result['content']);
         return (int)$postId;
     }
 
