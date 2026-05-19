@@ -1,16 +1,18 @@
 /**
- * admin-composer-extras.js v5.9
- * v5.9 (19.05.2026): Countdown-Setzung nutzt jetzt die echte Post-ID aus der
- *      POST /posts-Response statt blind den ersten Post aus /feed?limit=1.
- *      Vorher: gepinnte Member-Posts wurden zuerst sortiert (is_pinned DESC),
- *              Backend (CountdownPostController v1.4) blockte mit 403
- *              "Countdown nur auf eigenen Posts erlaubt".
- *      Jetzt: API.post-Hook merkt sich _lastCreatedPostId, Toast.success
- *             nutzt diese ID direkt. Fallback: /feed?limit=10 + is_mine-Filter.
+ * admin-composer-extras.js v5.10
+ * v5.10 (19.05.2026): Robustness-Fixes
+ *  - Toast-Hook triggert nur wenn echter Post in den letzten 5 Sek erstellt
+ *    wurde (_lastCreatedAt Timestamp). Verhindert false-positives wenn ein
+ *    anderer Patch ebenfalls "Gepostet" als Toast-Text verwendet.
+ *  - Bei API.post-Fehler (r === null) wird _cdTarget genullt, damit der
+ *    naechste erfolgreiche Post nicht ungewollt mit Stale-Countdown landet.
+ *  - _lastCreatedAt wird nach jedem Toast-Trigger zurueckgesetzt (verhindert
+ *    Doppel-Trigger bei Race-Condition mit nachfolgenden "Gepostet"-Toasts).
+ * v5.9: Countdown-Setzung nutzt echte Post-ID aus POST /posts-Response
+ *       (Fix: gepinnte Member-Posts triggerten 403)
  * v5.8: + Banner-Farbauswahl im Countdown-Panel (6 Presets, default green)
- *         Wert wandert via API als countdown_banner_color in posts.metadata.
  * v5.7: Counter-Lite — Werte (total:sold) werden inline im Token gespeichert
- * v5.6: CTA wird als Post-Metadata gesendet (cta_primary_url/text, cta_founder_url/text)
+ * v5.6: CTA wird als Post-Metadata gesendet
  * v5.5: CTA-Panel responsive: Desktop 2-spaltig, mobil untereinander.
  * v5.4: + Zweiter optionaler CTA-Button (fuer Bestandskunden-Link).
  * v5.3: + CTA expiry date + expired text in countdown panel
@@ -21,7 +23,8 @@
 var _cdTarget=null,_cdLabel='',_cdEmoji='\ud83d\ude80',_cdUrl='',_cdCtaExp='',_cdExpText='',_cdBannerColor='green';
 var _ctaUrl='',_ctaText='Jetzt sichern';
 var _cta2Url='',_cta2Text='Bestandskunden';
-var _lastCreatedPostId=0; /* v5.9: ID des zuletzt erstellten Posts via API.post-Hook */
+var _lastCreatedPostId=0;  /* v5.9: ID des zuletzt erstellten Posts via API.post-Hook */
+var _lastCreatedAt=0;      /* v5.10: Timestamp fuer Trigger-Korrelation (Anti-False-Positive) */
 
 if(!document.getElementById('ace-css')){
  var s=document.createElement('style');s.id='ace-css';
@@ -200,7 +203,7 @@ document.addEventListener('click',function(e){
  p.querySelector('.ace-cta-t2').oninput=function(){_cta2Text=this.value.trim()||'Bestandskunden';};
 });
 
-/* v5.6/v5.9: CTA via API-Metadata senden + Post-ID fuer Countdown abfangen */
+/* v5.6/v5.9/v5.10: CTA via API-Metadata + Post-ID-Tracking + Stale-State-Cleanup */
 (function hookAPI(){
  if(typeof API==='undefined'||!API.post){setTimeout(hookAPI,200);return;}
  if(API._aceCtaHooked)return;API._aceCtaHooked=true;
@@ -214,14 +217,26 @@ document.addEventListener('click',function(e){
   }
   var p=_orig(path,body,opts);
   if(isCreatePost){
-   /* v5.9: Echte Post-ID aus Response merken (fuer Countdown). Response-Form:
-      {post:{id:X,...},credits_used:N} ODER {data:{post:{id:X,...},...}} je nach API-Wrapper. */
+   /* v5.9/v5.10: Post-ID + Timestamp aus Response merken. Response-Form:
+      {post:{id:X,...},credits_used:N} ODER {data:{post:{id:X,...},...}}.
+      Bei Fehler returnt API.post null -> CD-State clearen damit der naechste
+      Post nicht mit veralteten Countdown-Daten landet. */
    Promise.resolve(p).then(function(r){
+    if(r===null||r===undefined){
+     /* v5.10: Post fehlgeschlagen -> Stale-State verhindern */
+     _cdTarget=null;_lastCreatedPostId=0;_lastCreatedAt=0;
+     return;
+    }
     var pid=0;
     if(r&&r.post&&r.post.id)pid=r.post.id;
     else if(r&&r.data&&r.data.post&&r.data.post.id)pid=r.data.post.id;
-    if(pid)_lastCreatedPostId=pid;
-   }).catch(function(){});
+    if(pid){
+     _lastCreatedPostId=pid;
+     _lastCreatedAt=Date.now();
+    }
+   }).catch(function(){
+    _cdTarget=null;_lastCreatedPostId=0;_lastCreatedAt=0;
+   });
   }
   if(isCreatePost&&(_ctaUrl||_cta2Url)){
    Promise.resolve(p).finally(function(){
@@ -258,6 +273,11 @@ var _th=false;
  Toast.success=function(m){
   _o.call(Toast,m);
   if(!_cdTarget||typeof m!=='string'||m.indexOf('Gepostet')===-1)return;
+
+  /* v5.10: Anti-False-Positive — nur triggern wenn echter Post in letzten 5 Sek
+     erstellt wurde. Schuetzt vor anderen "Gepostet"-Toasts ohne Post-Creation. */
+  if(!_lastCreatedAt||(Date.now()-_lastCreatedAt)>5000)return;
+
   var t=_cdTarget,l=_cdLabel,em=_cdEmoji,u=_cdUrl,ce=_cdCtaExp,et=_cdExpText,bc=_cdBannerColor;
   var el=document.querySelector('.ace-cd-t');if(el)t=el.value;
   var lE=document.querySelector('.ace-cd-l');if(lE)l=lE.value||l;
@@ -270,11 +290,12 @@ var _th=false;
   var pp=document.querySelector('.ace-cd-panel');if(pp)pp.remove();
   var cdBtn=document.getElementById('wfc-cd-btn');if(cdBtn)cdBtn.style.background='';
 
-  /* v5.9: Echte Post-ID aus API.post-Hook nutzen, NICHT mehr /feed?limit=1
-     (gepinnte Member-Posts sortieren dort zuerst und triggern 403). */
+  /* v5.9: Echte Post-ID aus API.post-Hook nutzen (gepinnte Member-Posts
+     wuerden sonst zuerst im Feed sortiert und triggerten 403). */
   setTimeout(function(){
    var pid=_lastCreatedPostId;
-   _lastCreatedPostId=0;
+   /* v5.10: Trigger nach Verbrauch zuruecksetzen (verhindert Doppel-Trigger) */
+   _lastCreatedPostId=0;_lastCreatedAt=0;
    if(pid){
     _applyCountdown(pid,t,l,em,u,ce,et,bc);
     return;
