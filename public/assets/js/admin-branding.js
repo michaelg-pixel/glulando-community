@@ -1,7 +1,7 @@
 /**
- * glulando — Admin Branding v4.0 (Lite)
- * v4.0: Lite-Variante: 4 Tabs (Design / Push-Banner / Login / Texte). Raus: E-Mail-Tab, Advanced-Tab (Domain + Custom-CSS).
- * 20260501-v2020
+ * glulando — Admin Branding v4.1 (Lite)
+ * v4.1: Tabs Login-Seite + Texte/Onboarding entfernt. Nur noch Design + Push-Banner.
+ * 20260519-v2021
  */
 (function(){
 if(typeof Router!=='undefined') Router.add('/admin/branding',PageAdminBranding,{auth:true,admin:true});
@@ -87,8 +87,6 @@ el.innerHTML=`
 <div class="br-tabs">
   <div class="br-tab active" data-tab="design">Design</div>
   <div class="br-tab" data-tab="push">Push-Banner</div>
-  <div class="br-tab" data-tab="login">Login-Seite</div>
-  <div class="br-tab" data-tab="content">Texte &amp; Onboarding</div>
 </div>
 <!-- TAB: Design -->
 <div class="br-tab-content active" data-tab="design"><div class="br-grid"><div>
@@ -171,29 +169,6 @@ el.innerHTML=`
 </div>
 <div><div class="card br-sticky" style="position:sticky;top:80px;"><div class="card-header"><h3>Banner-Vorschau</h3></div><div class="card-body" style="padding:0;"><div id="pb-preview" style="border-radius:0 0 12px 12px;overflow:hidden;"></div></div></div></div>
 </div></div>
-
-<!-- TAB: Login -->
-<div class="br-tab-content" data-tab="login"><div class="br-grid"><div>
-  <div class="card mb-4 br-section"><div class="card-header"><h3>Login-Seite</h3></div><div class="card-body">
-    <div class="form-group"><label class="form-label">Hintergrundbild</label><div class="br-upload-area"><input class="form-input" id="br-loginbg" value="${H.esc(b.login_bg_url||'')}" placeholder="https://... oder Upload"><button class="btn btn-secondary btn-sm br-upload" data-field="loginbg">Upload</button></div>
-    <p class="text-sm text-muted" style="margin-top:4px;">Empfohlen: 1920x1080, dunkles Bild funktioniert am besten.</p></div>
-    <button class="btn btn-primary btn-sm section-save">Speichern</button>
-  </div></div>
-</div><div><div class="card"><div class="card-header"><h3>Login-Vorschau</h3></div><div class="card-body" style="padding:0;"><div id="br-login-preview" style="border-radius:0 0 10px 10px;overflow:hidden;"></div></div></div></div></div></div>
-
-<!-- TAB: Content -->
-<div class="br-tab-content" data-tab="content"><div style="max-width:700px;">
-  <div class="card mb-4 br-section"><div class="card-header"><h3>Willkommensnachricht</h3></div><div class="card-body">
-    <div class="form-group"><label class="form-label">Text im Member-Dashboard</label><input class="form-input" id="br-welcome" value="${H.esc(b.welcome_message||'')}" placeholder="Willkommen in deiner Community, {name}!" maxlength="500"></div>
-    <p class="text-sm text-muted">Platzhalter: <code>{name}</code> = Vorname des Members</p>
-    <button class="btn btn-primary btn-sm section-save">Speichern</button>
-  </div></div>
-  <div class="card mb-4 br-section"><div class="card-header"><h3>Onboarding-Text</h3></div><div class="card-body">
-    <div class="form-group"><label class="form-label">Was neue Members nach der Anmeldung sehen</label><textarea class="form-input" id="br-onboarding" rows="4" placeholder="Schoen, dass du dabei bist! Starte am besten mit...">${H.esc(b.onboarding_text||'')}</textarea></div>
-    <p class="text-sm text-muted">Wird beim ersten Login angezeigt. Platzhalter: <code>{name}</code></p>
-    <button class="btn btn-primary btn-sm section-save">Speichern</button>
-  </div></div>
-</div></div>
 `;
 
 // ── Tabs ──
@@ -201,7 +176,6 @@ el.querySelectorAll('.br-tab').forEach(tab=>{tab.addEventListener('click',()=>{
   el.querySelectorAll('.br-tab').forEach(t=>t.classList.remove('active'));
   el.querySelectorAll('.br-tab-content').forEach(c=>c.classList.remove('active'));
   tab.classList.add('active');el.querySelector('.br-tab-content[data-tab="'+tab.dataset.tab+'"]').classList.add('active');
-  if(tab.dataset.tab==='login')updateLoginPreview();
   if(tab.dataset.tab==='push')updatePushPreview();
 });});
 
@@ -274,11 +248,8 @@ el.querySelectorAll('.br-preset').forEach(p=>{p.addEventListener('click',()=>{co
 
 // ── Uploads ──
 el.querySelectorAll('.br-upload').forEach(btn=>{btn.addEventListener('click',()=>{const field=btn.dataset.field,inp=document.createElement('input');inp.type='file';inp.accept='image/*';inp.onchange=async()=>{const file=inp.files[0];if(!file)return;const fd=new FormData();fd.append('file',file);fd.append('purpose','branding');btn.disabled=true;btn.textContent='...';const res=await fetch(API.base+'/admin/upload/image',{method:'POST',headers:{'Authorization':'Bearer '+State.token},body:fd});const d=await res.json();btn.disabled=false;btn.textContent='Upload';if(d?.data?.url){
-  let target;
-  if(field==='loginbg')target='br-loginbg';
-  else if(field==='pb-image')target='pb-image-url';
-  else target='br-'+field;
-  $('#'+target).value=d.data.url;Toast.success('Hochgeladen!');updatePreview();updateLoginPreview();updatePushPreview();
+  const target=(field==='pb-image')?'pb-image-url':'br-'+field;
+  $('#'+target).value=d.data.url;Toast.success('Hochgeladen!');updatePreview();updatePushPreview();
 }else Toast.error(d?.error||'Upload fehlgeschlagen');};inp.click();});});
 
 // ── Footer links ──
@@ -291,34 +262,13 @@ function updatePreview(){const pc=$('#br-primary')?.value||'#1E40AF',sc=$('#br-s
 ['br-logo','br-name'].forEach(id=>$('#'+id)?.addEventListener('input',updatePreview));
 updatePreview();
 
-// ── Login Preview ──
-function updateLoginPreview(){
-  const bg=$('#br-loginbg')?.value,pc=$('#br-primary')?.value||'#1E40AF',name=$('#br-name')?.value||'Community',logo=$('#br-logo')?.value,prev=$('#br-login-preview');
-  if(!prev)return;
-  const bgStyle=bg?'background-image:url(\''+H.esc(bg)+'\');background-size:cover;background-position:center;':'background:#1e293b;';
-  prev.innerHTML='<div style="position:relative;min-height:340px;display:flex;align-items:center;justify-content:center;'+bgStyle+'">'
-    +(bg?'<div style="position:absolute;inset:0;background:rgba(0,0,0,.35);"></div>':'')
-    +'<div style="position:relative;z-index:1;background:rgba(255,255,255,.95);border-radius:14px;padding:28px 24px;width:240px;text-align:center;box-shadow:0 8px 32px rgba(0,0,0,.25);">'
-    +(logo?'<img src="'+H.esc(logo)+'" style="height:36px;margin-bottom:10px;">':'')
-    +'<div style="font-weight:700;font-size:15px;margin-bottom:14px;color:#1e293b;">'+H.esc(name)+'</div>'
-    +'<div style="background:#e2e8f0;height:36px;border-radius:8px;margin-bottom:10px;"></div>'
-    +'<div style="background:#e2e8f0;height:36px;border-radius:8px;margin-bottom:14px;"></div>'
-    +'<div style="background:'+pc+';color:#fff;padding:10px;border-radius:8px;font-size:14px;font-weight:600;cursor:default;">Anmelden</div>'
-    +'</div></div>';
-}
-$('#br-loginbg')?.addEventListener('input',updateLoginPreview);
-updateLoginPreview();
-
 // ── Save (collect ALL fields) ──
 function collectBrPayload(){
   const sd={};['instagram','youtube','tiktok','facebook','linkedin','twitter','website'].forEach(s=>{const v=$('#br-social-'+s)?.value.trim();if(v)sd[s]=v;});
   return{
     name:$('#br-name')?.value.trim(),
-    welcome_message:$('#br-welcome')?.value.trim(),
-    onboarding_text:$('#br-onboarding')?.value.trim(),
     logo_url:$('#br-logo')?.value.trim(),
     favicon_url:$('#br-favicon')?.value.trim(),
-    login_bg_url:$('#br-loginbg')?.value.trim(),
     primary_color:$('#br-primary')?.value,
     secondary_color:$('#br-secondary')?.value,
     accent_color:$('#br-accent')?.value,
