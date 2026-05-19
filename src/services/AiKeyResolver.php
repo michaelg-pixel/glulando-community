@@ -4,21 +4,21 @@
  * Reihenfolge: webapp_api_configs → webapp_api_integrations (verschluesselt) →
  *              Owner-Fallback (andere Webapps des Users) →
  *              Platform-Fallback (SuperAdmin-geteilte Keys, share_with_tenant=1) →
- *              platform_settings → .env
- * v1.5.1 — Defense-in-Depth: Block-Check skipt webapp_id <= 1 (SuperAdmin selbst).
- *          Konsistent mit IntegrationKeyHelper v3.3. Schuetzt davor dass eine
- *          irrtuemliche feature_flags-Zeile fuer wid=1 den SuperAdmin lahmlegt.
- * v1.5 — BLOCK-CHECK: feature_flags.platform_ai_fallback_blocked=1 deaktiviert
- *        Platform-Fallback fuer den Tenant. Wird vom KiExpertSeedingService
- *        nach erfolgreichem Onboarding-Seeding gesetzt → laufender Betrieb
- *        laeuft ueber Tenant-eigenen Key, nicht ueber SuperAdmin (Kostenschutz).
- * v1.4 — Platform-Fallback: SuperAdmin-geteilte Keys gelten plattformweit
- *        fuer alle Communities, unabhaengig vom eingeloggten User.
- * v1.3 — Owner-Fallback: Wenn die Ziel-Webapp keine Keys hat, suche Keys
- *        aus anderen Webapps, auf die der eingeloggte User Zugriff hat.
- * v1.2 — + DeepSeek, Mistral, Groq Keys (OpenAI-API-kompatibel)
- * v1.1 — .env als finaler Fallback
- * v1.0 — 2026-03-06
+ *              platform_settings
+ *
+ * v1.6 (19.05.2026): .env-Fallback ENTFERNT. Design ist DB-only (Admin
+ *        hinterlegt Keys ausschliesslich ueber /admin/integrations).
+ *        Behebt CLI-Bug: CLI hatte $GLOBALS['auth_user']=null, dadurch fielen
+ *        Owner-/Platform-Fallback durch und der Resolver griff still auf einen
+ *        veralteten .env-OPENAI_API_KEY zurueck — obwohl in DB ein valider
+ *        SuperAdmin-Key (share_with_tenant=1) lag. Platform-Fallback findet
+ *        diesen jetzt ohne $authUid-Bedingung (war bereits so im Code, aber
+ *        .env-Fallback ueberschrieb in seltenen Faellen).
+ * v1.5.1: Defense-in-Depth: Block-Check skipt webapp_id <= 1.
+ * v1.5: BLOCK-CHECK platform_ai_fallback_blocked.
+ * v1.4: Platform-Fallback fuer alle Communities.
+ * v1.3: Owner-Fallback.
+ * v1.2: + DeepSeek, Mistral, Groq.
  */
 
 namespace Glulando\Services;
@@ -53,7 +53,7 @@ class AiKeyResolver
             'groq'      => 'groq_api_key',
         ];
 
-        // 1) webapp_api_configs (Klartext-Keys, legacy)
+        // 1) webapp_api_configs (Klartext-Keys, legacy — sollte leer sein)
         try {
             $cfg = $db->queryOne(
                 "SELECT * FROM webapp_api_configs WHERE webapp_id = ?",
@@ -71,16 +71,15 @@ class AiKeyResolver
         // 2) webapp_api_integrations (Direct-Lookup, verschluesselt)
         self::loadFromIntegrations($db, $webappId, $slugMap, $result, 'direct');
 
-        // 2b) v1.3: Owner-Fallback fuer noch fehlende Keys
+        // 2b) Owner-Fallback fuer noch fehlende Keys
         $authUid = isset($GLOBALS['auth_user']->sub) ? (int)$GLOBALS['auth_user']->sub : 0;
         if ($authUid > 0 && !empty(self::missingKeys($result, $allKeys))) {
             self::loadFromIntegrations($db, $webappId, $slugMap, $result, 'owner', $authUid);
         }
 
-        // 2c) v1.5: Platform-Fallback (SuperAdmin-geteilte Keys)
+        // 2c) Platform-Fallback (SuperAdmin-geteilte Keys)
         //    BLOCK-CHECK: feature_flags.platform_ai_fallback_blocked=1 deaktiviert
-        //    diesen Fallback fuer den Tenant nach Onboarding. Schutz vor
-        //    Dauerbetrieb gegen SuperAdmin-Key (Kostenrisiko).
+        //    diesen Fallback fuer den Tenant nach Onboarding.
         $platformBlocked = self::isPlatformFallbackBlocked($db, $webappId);
         if (!$platformBlocked && !empty(self::missingKeys($result, $allKeys))) {
             self::loadFromIntegrations($db, $webappId, $slugMap, $result, 'platform');
@@ -101,39 +100,21 @@ class AiKeyResolver
             }
         }
 
-        // 4) .env Fallback
-        $envMap = [
-            'gemini_api_key'   => ['GEMINI_API_KEY'],
-            'openai_api_key'   => ['OPENAI_API_KEY'],
-            'claude_api_key'   => ['CLAUDE_API_KEY', 'ANTHROPIC_API_KEY'],
-            'fal_api_key'      => ['FAL_API_KEY'],
-            'deepseek_api_key' => ['DEEPSEEK_API_KEY'],
-            'mistral_api_key'  => ['MISTRAL_API_KEY'],
-            'groq_api_key'     => ['GROQ_API_KEY'],
-        ];
-        foreach ($envMap as $prop => $envKeys) {
-            if (!empty($result->$prop)) continue;
-            foreach ($envKeys as $envKey) {
-                $val = getenv($envKey);
-                if ($val && strlen($val) > 10) {
-                    $result->$prop = $val;
-                    break;
-                }
-            }
-        }
+        // v1.6: .env-Fallback ENTFERNT. Admin hinterlegt Keys ausschliesslich
+        // ueber /admin/integrations → webapp_api_integrations-Tabelle. Sonst
+        // konnten veraltete .env-Keys still aktive DB-Keys ueberschreiben
+        // (passiert besonders bei CLI-Aufrufen ohne $GLOBALS['auth_user']).
 
         return $result;
     }
 
     /**
-     * v1.5: Prueft ob der Tenant von Platform-Fallback ausgeschlossen ist.
-     * KiExpertSeedingService setzt das Flag nach erfolgreichem Onboarding-Seeding.
-     * v1.5.1: webapp_id <= 1 (SuperAdmin) wird NIE blockiert (Defense-in-Depth,
-     *         konsistent mit IntegrationKeyHelper::isPlatformAiBlocked).
+     * Prueft ob der Tenant von Platform-Fallback ausgeschlossen ist.
+     * webapp_id <= 1 (SuperAdmin) wird NIE blockiert.
      */
     private static function isPlatformFallbackBlocked(Database $db, int $webappId): bool
     {
-        if ($webappId <= 1) return false; // SuperAdmin selbst nie blocken
+        if ($webappId <= 1) return false;
         try {
             $row = $db->queryOne(
                 "SELECT 1 AS blk FROM feature_flags
@@ -158,9 +139,6 @@ class AiKeyResolver
 
     /**
      * Mode: 'direct' | 'owner' | 'platform'
-     *  - direct:   Lookup auf Ziel-Webapp
-     *  - owner:    Andere Webapps des eingeloggten Users (share_with_tenant=1)
-     *  - platform: SuperAdmin-geteilte Keys (share_with_tenant=1, plattformweit)
      */
     private static function loadFromIntegrations(
         Database $db, int $webappId, array $slugMap, object $result,
