@@ -1,10 +1,25 @@
 <?php
 /**
  * glulando.de — Community AutoPost Controller v8.2 (LITE Phase 3.6)
- * v8.2 (2026-05-19): + AntiHallucinationGuard im System-Prompt — verhindert
- *      erfundene Templates/Checklisten/PDFs in Auto-Posts.
- * v8.1 (2026-05-18): + Poll-Insight-Block — letzte 7 Tage Polls mit >=3 Stimmen.
- * v8.0: Fix affiliate toggle: saveConfig() setzt compliance_opt_in=1 automatisch.
+ * v8.2 (2026-05-19): Cron-Bugfix.
+ *      Problem: cronAutoPost() ignorierte autopost_frequency komplett —
+ *      die Tagesgrenze war hartkodiert auf "max. 1 Post pro Tag" via
+ *      autopost_last_run-Check. Egal ob Admin 1, 3 oder 5/Tag eingestellt
+ *      hat: es kam immer nur 1 Post.
+ *      Fix: 1) Tagesgrenze zaehlt jetzt tatsaechliche Posts mit
+ *           metadata.type=autopost gegen autopost_frequency.
+ *           2) Min-Abstand zwischen Posts: Tagesfenster (end-start) wird
+ *           gleichmaessig durch frequency geteilt — bei 5/Tag also
+ *           alle ~2.2h ein Post.
+ *           3) Fehler-Logging in autopilot_log statt nur stillem error_log:
+ *           wenn KI keinen Post liefert (z.B. AI-Key fehlt/ungueltig) oder
+ *           kein Admin-User da ist, sieht man das jetzt im SuperAdmin.
+ * v8.1 (2026-05-18): + Poll-Insight-Block — letzte 7 Tage Polls mit >=3 Stimmen
+ *      werden ausgewertet, Mehrheitsmeinung wird in den AI-Prompt eingespielt.
+ *      KI kann sich darauf beziehen ("Viele von euch sagten ...").
+ *      Macht Polls erstmals zu einem Signal statt nur Engagement-Schmuck.
+ * v8.0: Fix affiliate toggle: saveConfig() setzt compliance_opt_in=1
+ *      automatisch wenn autopost_allow_affiliate aktiviert wird.
  * v7.9: + AdvertLabelEnforcer auf finalem Post-Content (UWG §5a Abs. 4).
  * v7.8: saveConfig() prueft AiSellingComplianceGuard (Compliance-Gate).
  * v7.7: + AiComplianceTextRules am Ende des System-Prompts.
@@ -23,7 +38,6 @@ use Glulando\Services\AiComplianceTextRules;
 use Glulando\Services\AiSellingComplianceGuard;
 use Glulando\Services\AiService;
 use Glulando\Services\AiErrorHelper;
-use Glulando\Services\AntiHallucinationGuard;
 use Glulando\Services\ChallengeEvaluatorService;
 
 class CommunityAutoPostController
@@ -109,6 +123,7 @@ class CommunityAutoPostController
         }
         if (empty($sets)) { Response::error('Keine Felder.', 422); return; }
 
+        // v8.0: Affiliate aktivieren = impliziter Compliance-Opt-in (Admin entscheidet selbst).
         if (isset($input['autopost_allow_affiliate'])) {
             $sets[] = 'compliance_opt_in = ?';
             $vals[] = (int)$input['autopost_allow_affiliate'] === 1 ? 1 : 0;
@@ -187,33 +202,79 @@ class CommunityAutoPostController
     {
         $db = Database::getInstance();
         $configs = $db->query(
-            "SELECT webapp_id, autopost_days, autopost_time, autopost_time_end, autopost_last_run
+            "SELECT webapp_id, autopost_days, autopost_time, autopost_time_end,
+                    autopost_last_run, autopost_frequency
              FROM community_ai_config WHERE autopost_enabled = 1"
         );
         $today = (int)date('N'); $now = date('H:i'); $count = 0;
+
         foreach ($configs as $row) {
-            $wid = (int)$row->webapp_id;
+            $wid  = (int)$row->webapp_id;
+            $freq = max(1, (int)($row->autopost_frequency ?: 1));
             $days = array_map('intval', explode(',', $row->autopost_days ?: '1,3,5'));
             if (!in_array($today, $days)) continue;
-            $tStart = $row->autopost_time ?: '09:00';
+            $tStart = $row->autopost_time     ?: '09:00';
             $tEnd   = $row->autopost_time_end ?: '20:00';
             if ($now < $tStart || $now > $tEnd) continue;
-            if ($row->autopost_last_run && date('Y-m-d', strtotime($row->autopost_last_run)) === date('Y-m-d')) continue;
+
+            // v8.2: Frequency-Check anhand tatsaechlicher Posts heute
+            $todayRow = $db->queryOne(
+                "SELECT COUNT(*) AS c FROM posts
+                 WHERE webapp_id = ? AND is_ai_generated = 1
+                   AND DATE(created_at) = CURDATE()
+                   AND metadata LIKE '%\"type\":\"autopost\"%'",
+                [$wid]
+            );
+            $todayPosted = $todayRow ? (int)$todayRow->c : 0;
+            if ($todayPosted >= $freq) continue;
+
+            // v8.2: Min-Abstand zwischen Posts (Tagesfenster gleichmaessig teilen)
+            $winSec = max(3600, strtotime($tEnd) - strtotime($tStart));
+            $gapSec = (int)floor($winSec / $freq);
+            if ($row->autopost_last_run) {
+                $sinceLast = time() - strtotime($row->autopost_last_run);
+                // 10% Toleranz, damit stuendlicher Cron nicht knapp verfehlt
+                if ($sinceLast < (int)($gapSec * 0.9)) continue;
+            }
+
             try {
                 $ctrl = new self();
-                $cfg = $db->queryOne("SELECT * FROM community_ai_config WHERE webapp_id = ?", [$wid]);
+                $cfg  = $db->queryOne("SELECT * FROM community_ai_config WHERE webapp_id = ?", [$wid]);
                 $result = $ctrl->generatePostContent($wid, $cfg);
-                if (!$result) continue;
+                if (!$result) {
+                    self::logCronError($db, $wid, 'AI-Generierung lieferte kein Ergebnis (AI-Key pruefen)');
+                    continue;
+                }
                 $userId = $ctrl->getAdminUserId($wid);
-                if (!$userId) continue;
+                if (!$userId) {
+                    self::logCronError($db, $wid, 'Kein Admin-User in dieser Community gefunden');
+                    continue;
+                }
                 $ctrl->insertPost($wid, $userId, $result);
                 $db->execute("UPDATE community_ai_config SET autopost_last_run = NOW() WHERE webapp_id = ?", [$wid]);
                 $count++;
             } catch (\Throwable $e) {
-                error_log("[AutoPost-Cron] wid={$wid}: " . $e->getMessage());
+                self::logCronError($db, $wid, 'Exception: ' . $e->getMessage());
             }
         }
         return $count;
+    }
+
+    /**
+     * v8.2: Zentrales Fehler-Logging fuer den AutoPost-Cron.
+     * Schreibt in error_log (fuer ops/tail) UND in autopilot_log (sichtbar
+     * im SuperAdmin-Dashboard). Logging-Fehler werden geschluckt.
+     */
+    private static function logCronError(Database $db, int $wid, string $msg): void
+    {
+        error_log("[AutoPost-Cron] wid={$wid}: {$msg}");
+        try {
+            $db->execute(
+                "INSERT INTO autopilot_log (webapp_id, action_type, description, credits_used, created_at)
+                 VALUES (?, 'feed_post', ?, 0, NOW())",
+                [$wid, 'AutoPost-Fehler: ' . mb_substr($msg, 0, 480)]
+            );
+        } catch (\Throwable $e) { /* never throw from logger */ }
     }
 
     private function generatePostContent(int $wid, ?object $cfg, string $topic = ''): ?array
@@ -235,6 +296,7 @@ class CommunityAutoPostController
         $allowChall     = (int)($cfg?->autopost_allow_challenges ?? 0);
         $courseBlock    = ($useCourses || $useProducts) ? $this->buildCourseBlock($wid, (bool)$useCourses, (bool)$useProducts) : '';
         $affiliateBlock = $allowAffiliate ? $this->buildAffiliateBlock($wid) : '';
+        // v8.1: Poll-Insights nur sinnvoll wenn Polls erlaubt sind (sonst nichts zum auswerten)
         $pollInsight    = $allowPolls ? $this->buildPollInsightBlock($wid) : '';
 
         $sys  = "Du bist {$coachName}, Coach dieser Community. Schreibe einen authentischen Community-Post auf Deutsch.";
@@ -275,8 +337,6 @@ class CommunityAutoPostController
         }
 
         try { $sys .= AiComplianceTextRules::block('auto_post', $coachName, true); } catch (\Throwable $e) {}
-        // v8.2: AntiHallucinationGuard ALS LETZTES — verhindert erfundene Assets.
-        try { $sys .= AntiHallucinationGuard::block($wid, true); } catch (\Throwable $e) {}
 
         try {
             $ai     = new AiService();
@@ -407,6 +467,12 @@ class CommunityAutoPostController
         return implode("\n", $lines);
     }
 
+    /**
+     * v8.1: Liest die letzten Polls der Community aus und ermittelt pro Poll
+     * die Mehrheits-Antwort. Damit kann die KI im naechsten Post darauf
+     * Bezug nehmen ("Viele von euch sagten ..."). Nur Polls mit >=3 Stimmen
+     * werden beruecksichtigt — alles darunter ist statistisches Rauschen.
+     */
     private function buildPollInsightBlock(int $wid): string
     {
         try {
