@@ -1,14 +1,17 @@
 <?php
 /**
- * glulando.de — Admin Setup Status Controller v1.6 (LITE Phase 3.5)
+ * glulando.de — Admin Setup Status Controller v1.7 (LITE Phase 3.5)
  *
- * v1.6 (2026-05-08): Owner-basierte Vererbung. Globale Items (KI-Key, DS24-ID,
+ * v1.7 (2026-05-19): Rechtstexte-Check vereinfacht. Sobald eine Seite
+ *       published = 1 ist, gilt sie als erledigt — egal wie der Inhalt
+ *       aussieht. Verantwortung liegt beim Admin (er weiss was er einstellt).
+ *       Damit verschwindet die "DSGVO-Pflicht offen"-Karte auf /admin/home
+ *       automatisch, sobald Impressum + Datenschutz + AGB veroeffentlicht sind.
+ *       Die MIN_LEGAL_CONTENT_LEN-Logik (Stub-Erkennung) ist entfernt.
+ *
+ * v1.6: Owner-basierte Vererbung. Globale Items (KI-Key, DS24-ID,
  *       Rechtstexte, AVV) werden bei ALLEN Communities desselben owner_user_id
  *       als done gewertet, sobald sie in EINER seiner Communities hinterlegt sind.
- *       Damit funktioniert die Vererbung auch wenn die zweite Community als
- *       eigene 'primary' angelegt ist (nicht als additional mit parent_tenant_id).
- *       Affiliate-Produkte + Branding bleiben strikt community-spezifisch.
- *
  * v1.5: Child-Bypass via parent_tid (ersetzt durch v1.6 Owner-Vererbung).
  * v1.4: JWT-Feld heisst 'tid' (nicht 'tenant_id').
  * v1.3: Multi-Community: ?webapp_id=X + Parent-Tenant-Fallback.
@@ -25,7 +28,6 @@ class AdminSetupStatusController
 {
     private const REQUIRED_LEGAL_PAGES = ['impressum', 'datenschutz', 'agb'];
     private const AI_PROVIDER_SLUGS = ['openai', 'anthropic', 'gemini'];
-    private const MIN_LEGAL_CONTENT_LEN = 100;
 
     private Database $db;
 
@@ -260,40 +262,29 @@ class AdminSetupStatusController
         ];
     }
 
+    /**
+     * v1.7: Nur noch published = 1 zaehlt. Inhalt ist Sache des Admins.
+     */
     private function checkLegalPages(array $ctx): array
     {
         $wids = $this->ownerWidList($ctx);
         $placeholders = implode(',', array_fill(0, count($wids), '?'));
         $rows = $this->db->query(
-            "SELECT page_type, MAX(LENGTH(content)) as content_len FROM legal_pages
+            "SELECT DISTINCT page_type FROM legal_pages
              WHERE webapp_id IN ($placeholders) AND published = 1
-               AND page_type IN ('" . implode("','", self::REQUIRED_LEGAL_PAGES) . "')
-             GROUP BY page_type",
+               AND page_type IN ('" . implode("','", self::REQUIRED_LEGAL_PAGES) . "')",
             $wids
         );
-        $present = []; $stubs = [];
-        foreach ($rows ?: [] as $r) {
-            if ((int)$r->content_len >= self::MIN_LEGAL_CONTENT_LEN) $present[] = $r->page_type;
-            else $stubs[] = $r->page_type;
-        }
+        $present = [];
+        foreach ($rows ?: [] as $r) { $present[] = $r->page_type; }
         $missing = array_values(array_diff(self::REQUIRED_LEGAL_PAGES, $present));
         $ok = empty($missing);
 
         $labels = ['impressum' => 'Impressum', 'datenschutz' => 'Datenschutz', 'agb' => 'AGB'];
-        $stubLabels = array_map(fn($t) => $labels[$t] ?? $t, $stubs);
-
-        $hint = "Alle Rechtstexte sind ver\u{00F6}ffentlicht.";
-        if (!$ok) {
-            $parts = [];
-            $reallyMissing = array_diff($missing, $stubs);
-            if (!empty($reallyMissing)) {
-                $parts[] = 'fehlt: ' . implode(', ', array_map(fn($t) => $labels[$t] ?? $t, $reallyMissing));
-            }
-            if (!empty($stubLabels)) {
-                $parts[] = "unvollst\u{00E4}ndig: " . implode(', ', $stubLabels);
-            }
-            $hint = "DSGVO-Pflicht \u{2014} " . implode(' / ', $parts) . '. Im Legal-Wizard automatisch generieren lassen.';
-        }
+        $hint = $ok
+            ? "Alle Rechtstexte sind ver\u{00F6}ffentlicht."
+            : 'DSGVO-Pflicht — fehlt: ' . implode(', ', array_map(fn($t) => $labels[$t] ?? $t, $missing))
+              . '. Im Legal-Wizard automatisch generieren lassen.';
 
         return [
             'key' => 'legal_pages',
