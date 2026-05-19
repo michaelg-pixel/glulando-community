@@ -1,13 +1,14 @@
 <?php
 /**
- * glulando.de — Route Loader v10.15 (Lite)
- * v10.15 18.05.2026: + routes-community-slots-thanks.php (DS24-Dankesseite
- *         pro Community-Slot-Paket — Produkte 690165/690166/690168).
- * v10.14 17.05.2026: + routes-superadmin-platform-courses.php (Globale Plattform-Kurse).
- * v10.13: + routes-poll-posts.php (Umfragen in Posts)
- * v10.12: + routes-feature-thanks.php (DS24-Dankesseite pro Platform-Feature)
- * v10.11: + routes-testimonials.php (Public /testimonials Page + SuperAdmin CRUD)
- * v10.10: + routes-certificate-public.php (Public /zertifikat/{number} Print-View)
+ * glulando.de — Route Loader v10.16 (Lite)
+ * v10.16 19.05.2026: + routes-resources.php (KI-generierte Resource-Library,
+ *         public-list + view + admin-generate fuer Anti-Halluzinations-Konzept).
+ * v10.15 18.05.2026: + routes-community-slots-thanks.php
+ * v10.14 17.05.2026: + routes-superadmin-platform-courses.php
+ * v10.13: + routes-poll-posts.php
+ * v10.12: + routes-feature-thanks.php
+ * v10.11: + routes-testimonials.php
+ * v10.10: + routes-certificate-public.php
  * v10.9: + routes-course-thanks.php
  * v10.8: + routes-admin-courses.php
  * v10.7: + routes-community-schedule.php
@@ -35,6 +36,7 @@ return function (\Glulando\Core\Router $router) {
     (require $dir . '/routes-feature-thanks.php')($router);
     (require $dir . '/routes-community-slots-thanks.php')($router);
     (require $dir . '/routes-certificate-public.php')($router);
+    (require $dir . '/routes-resources.php')($router);
 
     // === STATISCHE POST-ROUTEN ===
     (require $dir . '/routes-post-boost.php')($router);
