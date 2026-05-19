@@ -1,19 +1,24 @@
 <?php
 /**
- * glulando.de — PDF Resource Controller
- * Member sehen ihre freigeschalteten PDFs und koennen sie herunterladen.
- *
- * PDFs werden in der pdf_resources-Tabelle vom Admin gepflegt
- * (Upload-UI fuer Admin folgt spaeter — vorerst direkt via DB-Insert).
+ * glulando.de — PDF Resource Controller v2.0
+ * v2.0 (2026-05-19): + publicList() / view() / adminGenerate() — Community-weite
+ *      Resources (is_public=1) zugaenglich fuer alle Member. KI-Generierung
+ *      via ResourceLibraryService (kein Halluzinations-Risiko mehr).
+ * v1.0: Erste Version (perk-gated Downloads via user_perks).
  *
  * Endpoints:
- *  GET   /api/v1/pdf-resources/my       — meine freigeschalteten PDFs
- *  GET   /api/v1/pdf-resources/{id}/download — Download (mit ACL-Check)
+ *  GET   /api/v1/pdf-resources/my       — meine perk-freigeschalteten PDFs
+ *  GET   /api/v1/pdf-resources/{id}/download — Download (Perk-Gated)
+ *  GET   /api/v1/resources              — public list (is_public=1) fuer Member
+ *  GET   /resources/{id}                — printbare HTML/PDF-Seite (auth optional)
+ *  POST  /api/v1/admin/resources/generate — Admin: KI generiert N Resources
  */
 namespace Glulando\Controllers;
 
 use Glulando\Core\Database;
 use Glulando\Core\Response;
+use Glulando\Services\ResourceLibraryService;
+use Glulando\Services\AntiHallucinationGuard;
 
 class PdfResourceController
 {
@@ -21,7 +26,7 @@ class PdfResourceController
 
     public function __construct() { $this->db = Database::getInstance(); }
 
-    // ─── Meine freigeschalteten PDFs ───────────────────────
+    /** GET /api/v1/pdf-resources/my — Perk-gated User-PDFs (alte Logik). */
     public function myList(array $params): void
     {
         [$user, $webapp] = $this->auth();
@@ -40,13 +45,64 @@ class PdfResourceController
         Response::success(['pdfs' => $rows]);
     }
 
-    // ─── Download (ACL-Check via user_perks + Path-Traversal-Schutz) ───
+    /** GET /api/v1/resources — Public Community-Resources fuer alle Member. */
+    public function publicList(array $params = []): void
+    {
+        [$user, $webapp] = $this->auth();
+        $rows = $this->db->query(
+            "SELECT id, title, description, icon, file_size, ai_generated, created_at
+             FROM pdf_resources
+             WHERE webapp_id = ? AND is_public = 1 AND status = 'active'
+             ORDER BY id DESC",
+            [$webapp->id]
+        );
+        Response::success(['resources' => $rows ?: []]);
+    }
+
+    /**
+     * GET /resources/{id}
+     * Liefert die HTML-Print-Seite direkt aus content_html (kein Filesystem-Zugriff,
+     * kein Path-Traversal-Risiko). Bei PDF (file_path endet auf .pdf): Redirect dorthin.
+     */
+    public function view(array $params): void
+    {
+        $id = (int)($params['id'] ?? 0);
+        $r = $this->db->queryOne(
+            "SELECT id, webapp_id, title, file_path, content_html FROM pdf_resources
+             WHERE id = ? AND is_public = 1 AND status = 'active' LIMIT 1",
+            [$id]
+        );
+        if (!$r) { http_response_code(404); echo 'Resource nicht gefunden.'; return; }
+
+        // Wenn echte PDF existiert: direkt redirecten (Browser downloaded PDF)
+        if ($r->file_path && str_ends_with(strtolower((string)$r->file_path), '.pdf')) {
+            $root = realpath(__DIR__ . '/../../');
+            $abs = $root ? realpath($root . '/' . ltrim((string)$r->file_path, '/')) : null;
+            if ($abs && is_readable($abs)) {
+                $clean = preg_replace('/[^a-zA-Z0-9._-]+/', '_', (string)$r->title) . '.pdf';
+                header('Content-Type: application/pdf');
+                header('Content-Disposition: attachment; filename="' . $clean . '"');
+                header('Content-Length: ' . filesize($abs));
+                header('X-Content-Type-Options: nosniff');
+                header('Cache-Control: private, max-age=3600');
+                readfile($abs);
+                return;
+            }
+        }
+
+        // Sonst: HTML-Seite servieren (mit Auto-Print-Option)
+        if (!$r->content_html) { http_response_code(410); echo 'Inhalt nicht verfuegbar.'; return; }
+        header('Content-Type: text/html; charset=utf-8');
+        header('Cache-Control: private, max-age=3600');
+        echo $r->content_html;
+    }
+
+    /** GET /api/v1/pdf-resources/{id}/download — Perk-gated Download (alte Logik). */
     public function download(array $params): void
     {
         [$user, $webapp] = $this->auth();
         $pdfId = (int)($params['id'] ?? 0);
 
-        // ACL: hat User diesen PDF freigeschaltet?
         $perk = $this->db->queryOne(
             "SELECT id FROM user_perks
              WHERE user_id = ? AND webapp_id = ?
@@ -61,52 +117,59 @@ class PdfResourceController
             [$pdfId, $webapp->id]
         );
         if (!$pdf) Response::error('PDF nicht gefunden.', 404);
+        if (!$pdf->file_path) Response::error('Datei nicht verfuegbar.', 410);
 
-        // Erlaubte Storage-Roots — alles ausserhalb wird abgewiesen (Path-Traversal-Schutz)
         $projectRoot = realpath(__DIR__ . '/../../');
         if (!$projectRoot) Response::error('Server-Konfiguration fehlerhaft.', 500);
-        $allowedBases = [
+        $allowedBases = array_values(array_filter([
             realpath($projectRoot . '/storage/pdfs'),
             realpath($projectRoot . '/public/uploads/pdfs'),
-        ];
-        $allowedBases = array_values(array_filter($allowedBases));
+            realpath($projectRoot . '/public/uploads/resources'),
+        ]));
         if (empty($allowedBases)) Response::error('PDF-Storage nicht konfiguriert.', 500);
 
-        // Pfad relativ zu projectRoot aufloesen
         $candidate = $projectRoot . '/' . ltrim($pdf->file_path, '/');
         $abs = realpath($candidate);
-        if ($abs === false || !is_readable($abs)) {
-            error_log('[PDF] Datei fehlt oder nicht lesbar: ' . $candidate);
-            Response::error('Datei nicht verfuegbar.', 410);
-        }
+        if ($abs === false || !is_readable($abs)) Response::error('Datei nicht verfuegbar.', 410);
 
-        // Path-Traversal-Schutz: aufgeloester Pfad MUSS unter einem allowedBase liegen
         $insideAllowed = false;
         foreach ($allowedBases as $base) {
-            if (strpos($abs, $base . DIRECTORY_SEPARATOR) === 0 || $abs === $base) {
-                $insideAllowed = true;
-                break;
-            }
+            if (strpos($abs, $base . DIRECTORY_SEPARATOR) === 0 || $abs === $base) { $insideAllowed = true; break; }
         }
-        if (!$insideAllowed) {
-            error_log('[PDF] Path-Traversal-Versuch blockiert: ' . $abs);
-            Response::error('Ungueltiger Pfad.', 403);
-        }
+        if (!$insideAllowed) Response::error('Ungueltiger Pfad.', 403);
 
-        // MIME-Pruefung — nur PDF erlaubt
         $ext = strtolower(pathinfo($abs, PATHINFO_EXTENSION));
-        if ($ext !== 'pdf') Response::error('Ungueltiger Dateityp.', 415);
+        if (!in_array($ext, ['pdf', 'html'], true)) Response::error('Ungueltiger Dateityp.', 415);
+        $cleanName = preg_replace('/[^a-zA-Z0-9._-]+/', '_', $pdf->title) . '.' . $ext;
 
-        // Sichere Filename-Bereinigung
-        $cleanName = preg_replace('/[^a-zA-Z0-9._-]+/', '_', $pdf->title) . '.pdf';
-
-        header('Content-Type: application/pdf');
+        header('Content-Type: ' . ($ext === 'pdf' ? 'application/pdf' : 'text/html; charset=utf-8'));
         header('Content-Disposition: attachment; filename="' . $cleanName . '"');
         header('Content-Length: ' . filesize($abs));
         header('X-Content-Type-Options: nosniff');
         header('Cache-Control: private, no-store');
         readfile($abs);
         exit;
+    }
+
+    /** POST /api/v1/admin/resources/generate — Admin laesst KI Resources erstellen. */
+    public function adminGenerate(array $params = []): void
+    {
+        [$user, $webapp] = $this->auth();
+        $role = strtolower((string)($user->role ?? ''));
+        if (!in_array($role, ['admin','superadmin'], true)) Response::error('Forbidden', 403);
+
+        $input = json_decode(file_get_contents('php://input'), true) ?: [];
+        $count = max(1, min(10, (int)($input['count'] ?? 5)));
+        $niche = trim((string)($input['niche'] ?? ''));
+        if ($niche === '') {
+            $w = $this->db->queryOne("SELECT niche FROM webapps WHERE id = ?", [$webapp->id]);
+            $niche = trim((string)($w->niche ?? '')) ?: 'allgemein';
+        }
+
+        $svc = new ResourceLibraryService();
+        $ids = $svc->generateForNiche($webapp->id, $niche, $count);
+        AntiHallucinationGuard::clearCache($webapp->id);
+        Response::success(['created' => $ids, 'count' => count($ids)], count($ids) . ' Resources erstellt.');
     }
 
     private function auth(): array
