@@ -1,6 +1,10 @@
 <?php
 /**
- * Countdown Post Controller v1.4
+ * Countdown Post Controller v1.5
+ * v1.5 19.05.2026: getWebApp() nutzt jetzt zuerst active_webapp_id (konsistent
+ *                  mit PostController v4.9). Verhindert dass bei Multi-Webapp-
+ *                  Tenants die falsche WebApp geprueft wird (LIMIT 1 ohne
+ *                  Priorisierung war undeterministisch).
  * v1.4 19.05.2026: HARDENING - set() + remove() pruefen jetzt zusaetzlich,
  *                  dass der Admin auch der Author des Posts ist.
  *                  Verhindert dass ein Admin den Countdown auf Member-Posts
@@ -118,6 +122,23 @@ class CountdownPostController
     }
 
     private function getAuthUser(): object { $u = $GLOBALS['auth_user'] ?? null; if (!$u) { Response::error('Nicht autorisiert', 401); exit; } return $u; }
-    private function getWebApp(object $user): object { $w = $this->db->queryOne("SELECT w.id, w.tenant_id FROM webapps w JOIN users u ON u.tenant_id = w.tenant_id WHERE u.id = ? AND w.status = 'active' LIMIT 1", [$user->sub]); if (!$w) { Response::error('Keine aktive WebApp.', 404); exit; } return $w; }
+
+    /**
+     * v1.5: Konsistent mit PostController v4.9 - active_webapp_id zuerst,
+     *       dann Fallback ueber tenant_id (LIMIT 1). Verhindert dass bei
+     *       Multi-Webapp-Tenants die falsche WebApp geprueft wird.
+     */
+    private function getWebApp(object $user): object
+    {
+        $u = $this->db->queryOne("SELECT active_webapp_id FROM users WHERE id = ?", [$user->sub]);
+        if ($u && $u->active_webapp_id) {
+            $w = $this->db->queryOne("SELECT id, tenant_id FROM webapps WHERE id = ? AND status = 'active'", [$u->active_webapp_id]);
+            if ($w) return $w;
+        }
+        $w = $this->db->queryOne("SELECT w.id, w.tenant_id FROM webapps w JOIN users u ON u.tenant_id = w.tenant_id WHERE u.id = ? AND w.status = 'active' LIMIT 1", [$user->sub]);
+        if (!$w) { Response::error('Keine aktive WebApp.', 404); exit; }
+        return $w;
+    }
+
     private function requireAdmin(object $user): void { $u = $this->db->queryOne("SELECT role FROM users WHERE id = ?", [$user->sub]); if (!in_array($u->role ?? '', ['admin', 'superadmin'])) { Response::error('Nur Admins.', 403); exit; } }
 }
