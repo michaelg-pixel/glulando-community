@@ -1,6 +1,10 @@
 <?php
 /**
- * Countdown Post Controller v1.3
+ * Countdown Post Controller v1.4
+ * v1.4 19.05.2026: HARDENING - set() + remove() pruefen jetzt zusaetzlich,
+ *                  dass der Admin auch der Author des Posts ist.
+ *                  Verhindert dass ein Admin den Countdown auf Member-Posts
+ *                  setzt (Frontend-v1.1 hatte das nur clientseitig blockiert).
  * v1.3: + countdown_banner_color (Banner-Farbauswahl: green|blue|purple|red|orange|dark)
  * v1.2: + countdown_cta_expires, countdown_expired_text
  */
@@ -55,9 +59,13 @@ class CountdownPostController
         $this->requireAdmin($user);
         $webapp = $this->getWebApp($user);
         $postId = (int)($params['id'] ?? 0);
-        $post = $this->db->queryOne("SELECT id, webapp_id, metadata FROM posts WHERE id = ?", [$postId]);
+        $post = $this->db->queryOne("SELECT id, webapp_id, user_id, metadata FROM posts WHERE id = ?", [$postId]);
         if (!$post) { Response::error('Post nicht gefunden.', 404); return; }
         if ((int)$post->webapp_id !== (int)$webapp->id) { Response::error('Kein Zugang.', 403); return; }
+        /* v1.4: Admin darf Countdown NUR auf eigenen Posts setzen */
+        if ((int)$post->user_id !== (int)$user->sub) {
+            Response::error('Countdown nur auf eigenen Posts erlaubt.', 403); return;
+        }
 
         $input = json_decode(file_get_contents('php://input'), true) ?: [];
         $target = $input['countdown_target'] ?? null;
@@ -87,9 +95,13 @@ class CountdownPostController
         $this->requireAdmin($user);
         $webapp = $this->getWebApp($user);
         $postId = (int)($params['id'] ?? 0);
-        $post = $this->db->queryOne("SELECT id, webapp_id, metadata FROM posts WHERE id = ?", [$postId]);
+        $post = $this->db->queryOne("SELECT id, webapp_id, user_id, metadata FROM posts WHERE id = ?", [$postId]);
         if (!$post) { Response::error('Post nicht gefunden.', 404); return; }
         if ((int)$post->webapp_id !== (int)$webapp->id) { Response::error('Kein Zugang.', 403); return; }
+        /* v1.4: Admin darf Countdown NUR auf eigenen Posts entfernen */
+        if ((int)$post->user_id !== (int)$user->sub) {
+            Response::error('Countdown nur auf eigenen Posts erlaubt.', 403); return;
+        }
         $meta = $post->metadata ? json_decode($post->metadata, true) : [];
         unset(
             $meta['countdown_target'],
