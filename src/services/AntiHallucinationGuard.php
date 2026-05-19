@@ -1,18 +1,14 @@
 <?php
 /**
- * glulando.de — AntiHallucinationGuard v1.0
+ * glulando.de — AntiHallucinationGuard v1.1
  *
- * Verhindert dass die KI Downloads, Templates, Checklisten, PDFs oder
- * Bonusmaterial erfindet. Liefert stattdessen eine Liste echter, in der
- * DB existierender Resources (PDFs, Kurse, Affiliate-Produkte) und einen
- * harten Prompt-Block der die KI an genau diese Liste bindet.
- *
- * Wird ans Ende von System-Prompts gehaengt:
- *   - AgentSystemPromptBuilder (alle Agents)
- *   - CommunityAutoPostController (Auto-Posts vom Coach)
- *   - FakeMember-Services (Posts/Comments der KI-Experten)
- *
- * Keine externe Abhaengigkeit, idempotent, in-process Cache pro Webapp.
+ * v1.1 19.05.2026: Stufe-3 Smart-Rotation.
+ *   - loadResources() sortiert nach least-recently-linked (last_linked_at ASC)
+ *     damit die KI bevorzugt SELTEN verlinkte Resources sieht.
+ *   - + recordUsageInText() regex-scannt einen generierten Text auf
+ *     /resources/{id} und updated last_linked_at + link_count.
+ *     Wird von Post-/Kommentar-Save-Hooks aufgerufen.
+ * v1.0: Pflicht-Block fuer System-Prompts, Liste echter Resources/Courses/Affiliates.
  */
 
 namespace Glulando\Services;
@@ -23,33 +19,26 @@ class AntiHallucinationGuard
 {
     private static array $cache = [];
 
-    /**
-     * Hauptmethode: liefert den vollstaendigen Block fuer den System-Prompt.
-     *
-     * @param int  $webappId
-     * @param bool $isDE
-     * @return string
-     */
     public static function block(int $webappId, bool $isDE = true): string
     {
         $resources = self::loadResources($webappId);
-
-        // Wenn KEINE echten Assets existieren -> hartes Verbot mit Hinweis auf Wissens-Content
         if (empty($resources['pdfs']) && empty($resources['courses']) && empty($resources['affiliates'])) {
             return self::emptyLibraryBlock($isDE);
         }
-
         return self::libraryBlock($resources, $isDE);
     }
 
-    /** Loescht den Cache (nach Updates an pdf_resources / courses / product_catalog). */
     public static function clearCache(?int $webappId = null): void
     {
         if ($webappId === null) { self::$cache = []; return; }
         unset(self::$cache[$webappId]);
     }
 
-    /** Liefert die Resource-Liste fuer Skripte (z.B. PdfResourceController). */
+    /**
+     * Stufe 3: Sortierung nach last_linked_at (NULL first, dann ASC).
+     * → Resources die nie verlinkt wurden gewinnen, dann die laengst zurueck
+     *   verlinkten. Resources die gerade benutzt wurden, wandern nach unten.
+     */
     public static function loadResources(int $webappId): array
     {
         if (isset(self::$cache[$webappId])) return self::$cache[$webappId];
@@ -65,7 +54,8 @@ class AntiHallucinationGuard
         $pdfs = $db->query(
             "SELECT id, title, description, icon FROM pdf_resources
              WHERE webapp_id = ? AND status = 'active' AND is_public = 1
-             ORDER BY id DESC LIMIT 30",
+             ORDER BY (last_linked_at IS NULL) DESC, last_linked_at ASC, id DESC
+             LIMIT 30",
             [$webappId]
         ) ?: [];
 
@@ -88,7 +78,40 @@ class AntiHallucinationGuard
         return $out;
     }
 
-    /** Block wenn echte Resources vorhanden sind. */
+    /**
+     * Stufe 3: Scannt einen Text (Post-Content, Kommentar) nach /resources/{id}
+     * Links und updated last_linked_at + link_count auf den getroffenen Resources.
+     * Idempotent: kann beliebig oft aufgerufen werden.
+     *
+     * @return int Anzahl der aktualisierten Resources
+     */
+    public static function recordUsageInText(int $webappId, string $text): int
+    {
+        if ($text === '' || $webappId <= 0) return 0;
+        if (!preg_match_all('#/resources/(\d+)#', $text, $m)) return 0;
+        $ids = array_unique(array_map('intval', $m[1]));
+        if (empty($ids)) return 0;
+
+        $db = Database::getInstance();
+        $placeholders = implode(',', array_fill(0, count($ids), '?'));
+        $params = $ids;
+        $params[] = $webappId;
+        try {
+            $db->execute(
+                "UPDATE pdf_resources
+                 SET last_linked_at = NOW(), link_count = link_count + 1
+                 WHERE id IN ({$placeholders}) AND webapp_id = ?",
+                $params
+            );
+            // Cache invalidieren damit neue Sortierung beim naechsten Call greift
+            self::clearCache($webappId);
+            return count($ids);
+        } catch (\Throwable $e) {
+            error_log("[AntiHalluc] recordUsageInText err wid={$webappId}: " . $e->getMessage());
+            return 0;
+        }
+    }
+
     private static function libraryBlock(array $r, bool $isDE): string
     {
         $base = $r['base'];
@@ -100,7 +123,7 @@ class AntiHallucinationGuard
                  . "reinen Wissens-/Erfahrungs-Content OHNE Link und OHNE CTA auf ein Asset.\n\n";
 
             if (!empty($r['pdfs'])) {
-                $out .= "ECHTE RESOURCES (PDFs / Checklisten / Templates) - frei verfuegbar fuer Member:\n";
+                $out .= "ECHTE RESOURCES (Reihenfolge: zuerst selten/nie verlinkte - bevorzuge diese!):\n";
                 foreach ($r['pdfs'] as $p) {
                     $desc = trim((string)($p->description ?? '')) !== ''
                         ? ' \u{2014} ' . mb_substr((string)$p->description, 0, 120)
@@ -143,7 +166,7 @@ class AntiHallucinationGuard
              . "etc. Only link to the REAL items listed below. If nothing fits thematically:\n"
              . "write pure knowledge/experience content WITHOUT a link and WITHOUT any asset CTA.\n\n";
         if (!empty($r['pdfs'])) {
-            $out .= "REAL RESOURCES (PDFs / Checklists / Templates) - free for members:\n";
+            $out .= "REAL RESOURCES (order: rarely/never linked first - prefer these!):\n";
             foreach ($r['pdfs'] as $p) {
                 $out .= "- \"" . $p->title . "\"\n  Link: {$base}/resources/{$p->id}\n";
             }
@@ -164,7 +187,6 @@ class AntiHallucinationGuard
         return $out;
     }
 
-    /** Block wenn NICHTS in der DB existiert -> KI darf NICHTS empfehlen. */
     private static function emptyLibraryBlock(bool $isDE): string
     {
         if ($isDE) {
