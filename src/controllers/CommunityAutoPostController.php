@@ -1,12 +1,10 @@
 <?php
 /**
- * glulando.de — Community AutoPost Controller v8.1 (LITE Phase 3.6)
- * v8.1 (2026-05-18): + Poll-Insight-Block — letzte 7 Tage Polls mit >=3 Stimmen
- *      werden ausgewertet, Mehrheitsmeinung wird in den AI-Prompt eingespielt.
- *      KI kann sich darauf beziehen ("Viele von euch sagten ...").
- *      Macht Polls erstmals zu einem Signal statt nur Engagement-Schmuck.
- * v8.0: Fix affiliate toggle: saveConfig() setzt compliance_opt_in=1
- *      automatisch wenn autopost_allow_affiliate aktiviert wird.
+ * glulando.de — Community AutoPost Controller v8.2 (LITE Phase 3.6)
+ * v8.2 (2026-05-19): + AntiHallucinationGuard im System-Prompt — verhindert
+ *      erfundene Templates/Checklisten/PDFs in Auto-Posts.
+ * v8.1 (2026-05-18): + Poll-Insight-Block — letzte 7 Tage Polls mit >=3 Stimmen.
+ * v8.0: Fix affiliate toggle: saveConfig() setzt compliance_opt_in=1 automatisch.
  * v7.9: + AdvertLabelEnforcer auf finalem Post-Content (UWG §5a Abs. 4).
  * v7.8: saveConfig() prueft AiSellingComplianceGuard (Compliance-Gate).
  * v7.7: + AiComplianceTextRules am Ende des System-Prompts.
@@ -25,6 +23,7 @@ use Glulando\Services\AiComplianceTextRules;
 use Glulando\Services\AiSellingComplianceGuard;
 use Glulando\Services\AiService;
 use Glulando\Services\AiErrorHelper;
+use Glulando\Services\AntiHallucinationGuard;
 use Glulando\Services\ChallengeEvaluatorService;
 
 class CommunityAutoPostController
@@ -110,7 +109,6 @@ class CommunityAutoPostController
         }
         if (empty($sets)) { Response::error('Keine Felder.', 422); return; }
 
-        // v8.0: Affiliate aktivieren = impliziter Compliance-Opt-in (Admin entscheidet selbst).
         if (isset($input['autopost_allow_affiliate'])) {
             $sets[] = 'compliance_opt_in = ?';
             $vals[] = (int)$input['autopost_allow_affiliate'] === 1 ? 1 : 0;
@@ -237,7 +235,6 @@ class CommunityAutoPostController
         $allowChall     = (int)($cfg?->autopost_allow_challenges ?? 0);
         $courseBlock    = ($useCourses || $useProducts) ? $this->buildCourseBlock($wid, (bool)$useCourses, (bool)$useProducts) : '';
         $affiliateBlock = $allowAffiliate ? $this->buildAffiliateBlock($wid) : '';
-        // v8.1: Poll-Insights nur sinnvoll wenn Polls erlaubt sind (sonst nichts zum auswerten)
         $pollInsight    = $allowPolls ? $this->buildPollInsightBlock($wid) : '';
 
         $sys  = "Du bist {$coachName}, Coach dieser Community. Schreibe einen authentischen Community-Post auf Deutsch.";
@@ -278,6 +275,8 @@ class CommunityAutoPostController
         }
 
         try { $sys .= AiComplianceTextRules::block('auto_post', $coachName, true); } catch (\Throwable $e) {}
+        // v8.2: AntiHallucinationGuard ALS LETZTES — verhindert erfundene Assets.
+        try { $sys .= AntiHallucinationGuard::block($wid, true); } catch (\Throwable $e) {}
 
         try {
             $ai     = new AiService();
@@ -408,12 +407,6 @@ class CommunityAutoPostController
         return implode("\n", $lines);
     }
 
-    /**
-     * v8.1: Liest die letzten Polls der Community aus und ermittelt pro Poll
-     * die Mehrheits-Antwort. Damit kann die KI im naechsten Post darauf
-     * Bezug nehmen ("Viele von euch sagten ..."). Nur Polls mit >=3 Stimmen
-     * werden beruecksichtigt — alles darunter ist statistisches Rauschen.
-     */
     private function buildPollInsightBlock(int $wid): string
     {
         try {
