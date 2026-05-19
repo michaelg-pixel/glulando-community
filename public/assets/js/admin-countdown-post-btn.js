@@ -1,7 +1,8 @@
 /**
- * admin-countdown-post-btn.js v1.0
- * Fügt einen ⏰-Button ins Post-Menü (nur Admins).
- * Öffnet ein Mini-Modal zum Setzen/Entfernen eines Countdowns.
+ * admin-countdown-post-btn.js v1.1
+ * v1.1 FIX: Button erscheint NUR noch auf eigenen Admin-Posts.
+ *   Verhindert versehentliches Setzen eines Countdowns auf Member-Posts.
+ *   Zusätzlich: post-id-Re-Lookup direkt im Click-Handler (gegen stale closure).
  */
 (function(){
 'use strict';
@@ -12,10 +13,11 @@ if(!document.getElementById('cd-btn-css')){
 .cd-modal-bg{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px}
 .cd-modal{background:var(--bg-card,#fff);border-radius:16px;width:100%;max-width:380px;padding:24px;box-shadow:0 12px 40px rgba(0,0,0,.2)}
 .cd-modal h3{margin:0 0 16px;font-size:16px;font-weight:700}
+.cd-modal .cd-post-ref{font-size:12px;color:var(--text-muted,#64748b);background:var(--bg,#f5f6f8);border-radius:8px;padding:8px 10px;margin-bottom:14px;line-height:1.4;border:1px solid var(--border,#e5e7eb)}
 .cd-modal label{display:block;font-size:13px;font-weight:600;color:var(--text-muted);margin-bottom:4px}
 .cd-modal input,.cd-modal select{width:100%;padding:9px 12px;border:1px solid var(--border);border-radius:10px;font-size:14px;font-family:inherit;background:var(--bg,#f5f6f8);color:var(--text);margin-bottom:12px;box-sizing:border-box}
-.cd-modal-btns{display:flex;gap:8px;margin-top:4px}
-.cd-modal-btns button{flex:1;padding:10px;border:none;border-radius:10px;font-size:14px;font-weight:600;cursor:pointer;font-family:inherit}
+.cd-modal-btns{display:flex;gap:8px;margin-top:4px;flex-wrap:wrap}
+.cd-modal-btns button{flex:1;min-width:90px;padding:10px;border:none;border-radius:10px;font-size:14px;font-weight:600;cursor:pointer;font-family:inherit}
 .cd-btn-save{background:var(--primary,#1a9e7a);color:#fff}
 .cd-btn-remove{background:#fef2f2;color:#ef4444}
 .cd-btn-cancel{background:var(--bg,#f5f6f8);color:var(--text)}
@@ -28,11 +30,15 @@ function isAdmin(){
  return r==='admin'||r==='superadmin';
 }
 
-function showModal(postId, existingTarget){
+function currentUserId(){
+ var u=window.State?.user;
+ return u?(String(u.id||u.user_id||'')):'';
+}
+
+function showModal(postId, existingTarget, postPreview){
  var bg=document.createElement('div');
  bg.className='cd-modal-bg';
 
- // Default: 60 Tage ab jetzt
  var def=existingTarget||'';
  if(!def){
   var d=new Date();d.setDate(d.getDate()+60);
@@ -40,10 +46,12 @@ function showModal(postId, existingTarget){
  }
 
  var hasExisting=!!existingTarget;
+ var ref=postPreview?'<div class="cd-post-ref"><strong>Post #'+postId+':</strong> '+postPreview+'</div>':'';
 
  bg.innerHTML=
   '<div class="cd-modal">'+
    '<h3>\u23f0 Countdown setzen</h3>'+
+   ref+
    '<label>Zieldatum & Uhrzeit</label>'+
    '<input type="datetime-local" id="cd-target" value="'+def+'">'+
    '<label>Label (optional)</label>'+
@@ -91,14 +99,28 @@ function showModal(postId, existingTarget){
     countdown_emoji:emoji
    });
    Toast.success('Countdown gesetzt!');
-   // Seite neu laden damit Widget erscheint
    setTimeout(function(){location.reload();},600);
   }catch(e){Toast.error('Fehler beim Speichern');}
   bg.remove();
  };
 }
 
-// ⏰-Button in Post-Menüs injizieren
+/* v1.1: Nur eigene Posts bekommen den Button */
+function isOwnPost(card){
+ var authorId=card.dataset?.authorId||card.getAttribute('data-author-id')||'';
+ var uid=currentUserId();
+ if(!uid||!authorId) return false;
+ return String(authorId)===String(uid);
+}
+
+function getPreview(card){
+ var b=card.querySelector('.post-content,.wfc-body');
+ if(!b) return '';
+ var t=(b.textContent||'').trim().replace(/\s+/g,' ');
+ if(t.length>60) t=t.slice(0,60)+'\u2026';
+ var div=document.createElement('div');div.textContent=t;return div.innerHTML;
+}
+
 function inject(){
  if(!isAdmin()) return;
  document.querySelectorAll('.cf-menu-actions, .wfc-actions').forEach(function(menu){
@@ -108,6 +130,9 @@ function inject(){
   var postId=card.dataset?.postId||card.getAttribute('data-post-id');
   if(!postId) return;
 
+  /* v1.1: Nur eigene Posts */
+  if(!isOwnPost(card)) return;
+
   var btn=document.createElement('button');
   btn.className='btn btn-ghost btn-sm cd-timer-btn';
   btn.dataset.id=postId;
@@ -116,15 +141,19 @@ function inject(){
   btn.textContent='\u23f0';
   btn.onclick=function(e){
    e.stopPropagation();
-   // Prüfen ob schon ein Countdown existiert
-   var widget=card.querySelector('.cd-countdown-widget');
-   showModal(postId, widget?'':'');
+   /* v1.1: post_id NEU aus der Karte lesen (gegen stale closure) */
+   var freshCard=btn.closest('[data-post-id]')||btn.closest('.cf-card')||btn.closest('.wfc-card');
+   var freshId=freshCard?(freshCard.dataset?.postId||freshCard.getAttribute('data-post-id')):postId;
+   if(!freshId){Toast.error('Post nicht gefunden');return;}
+   if(freshCard && !isOwnPost(freshCard)){Toast.error('Countdown nur auf eigenen Posts');return;}
+   var widget=freshCard?freshCard.querySelector('.cd-countdown-widget'):null;
+   var preview=freshCard?getPreview(freshCard):'';
+   showModal(freshId, widget?'':'', preview);
   };
   menu.appendChild(btn);
  });
 }
 
-// Observer
 var obs=new MutationObserver(function(){inject();});
 
 function init(){
