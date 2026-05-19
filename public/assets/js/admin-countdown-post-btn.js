@@ -1,8 +1,11 @@
 /**
- * admin-countdown-post-btn.js v1.1
- * v1.1 FIX: Button erscheint NUR noch auf eigenen Admin-Posts.
- *   Verhindert versehentliches Setzen eines Countdowns auf Member-Posts.
- *   Zusätzlich: post-id-Re-Lookup direkt im Click-Handler (gegen stale closure).
+ * admin-countdown-post-btn.js v1.2
+ * v1.2 (19.05.2026): isOwnPost erkennt KI-Experten-Posts (data-author-id >= 900000)
+ *   ebenfalls als eigene Admin-Posts. Hintergrund: PostController::formatPost()
+ *   gibt fuer fake_member_id-Posts author.id = 900000 + fake_member_id zurueck,
+ *   waehrend die echte user_id immer der Admin bleibt. Verhindert dass der
+ *   Countdown-Button auf eigenen KI-Experten-Posts fehlt.
+ * v1.1: Button erscheint NUR noch auf eigenen Admin-Posts. Re-Lookup im Click-Handler.
  */
 (function(){
 'use strict';
@@ -32,7 +35,7 @@ function isAdmin(){
 
 function currentUserId(){
  var u=window.State?.user;
- return u?(String(u.id||u.user_id||'')):'';
+ return u?(String(u.id||u.user_id||u.sub||'')):'';
 }
 
 function showModal(postId, existingTarget, postPreview){
@@ -105,11 +108,13 @@ function showModal(postId, existingTarget, postPreview){
  };
 }
 
-/* v1.1: Nur eigene Posts bekommen den Button */
+/* v1.2: KI-Experten-Posts (fake IDs >= 900000) sind auch eigene Admin-Posts,
+   weil deren echte user_id immer der eingeloggte Admin ist. */
 function isOwnPost(card){
  var authorId=card.dataset?.authorId||card.getAttribute('data-author-id')||'';
  var uid=currentUserId();
  if(!uid||!authorId) return false;
+ if (parseInt(authorId, 10) >= 900000) return true;
  return String(authorId)===String(uid);
 }
 
@@ -130,7 +135,6 @@ function inject(){
   var postId=card.dataset?.postId||card.getAttribute('data-post-id');
   if(!postId) return;
 
-  /* v1.1: Nur eigene Posts */
   if(!isOwnPost(card)) return;
 
   var btn=document.createElement('button');
@@ -141,7 +145,6 @@ function inject(){
   btn.textContent='\u23f0';
   btn.onclick=function(e){
    e.stopPropagation();
-   /* v1.1: post_id NEU aus der Karte lesen (gegen stale closure) */
    var freshCard=btn.closest('[data-post-id]')||btn.closest('.cf-card')||btn.closest('.wfc-card');
    var freshId=freshCard?(freshCard.dataset?.postId||freshCard.getAttribute('data-post-id')):postId;
    if(!freshId){Toast.error('Post nicht gefunden');return;}
