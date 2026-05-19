@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — Community AutoPost Controller v8.2 (LITE Phase 3.6)
+ * glulando.de — Community AutoPost Controller v8.3 (LITE Phase 3.6)
+ * v8.3 (2026-05-19): + AntiHallucinationGuard im System-Prompt aktiviert.
+ *      KI darf nur noch ECHTE pdf_resources, courses und affiliate-products
+ *      verlinken. Bei leerer Library: KI postet reinen Wissens-Content ohne
+ *      jeden CTA. Verhindert "lade meine Checkliste"-Halluzinationen.
  * v8.2 (2026-05-19): Cron-Bugfix.
  *      Problem: cronAutoPost() ignorierte autopost_frequency komplett —
  *      die Tagesgrenze war hartkodiert auf "max. 1 Post pro Tag" via
@@ -38,6 +42,7 @@ use Glulando\Services\AiComplianceTextRules;
 use Glulando\Services\AiSellingComplianceGuard;
 use Glulando\Services\AiService;
 use Glulando\Services\AiErrorHelper;
+use Glulando\Services\AntiHallucinationGuard;
 use Glulando\Services\ChallengeEvaluatorService;
 
 class CommunityAutoPostController
@@ -335,6 +340,9 @@ class CommunityAutoPostController
             $sys .= "\nFordere zur Teilnahme im Kommentarbereich auf. Sieger erhalten {$cw} Punkte, Deadline 5 Tage.";
             $sys .= "\nAm ENDE schreiben: CHALLENGE:1 (oder CHALLENGE:0 wenn keine)";
         }
+
+        // v8.3: AntiHallucinationGuard - KI darf nur ECHTE Resources/Kurse/Affiliates verlinken
+        try { $sys .= AntiHallucinationGuard::block($wid, true); } catch (\Throwable $e) {}
 
         try { $sys .= AiComplianceTextRules::block('auto_post', $coachName, true); } catch (\Throwable $e) {}
 
