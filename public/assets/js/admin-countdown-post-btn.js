@@ -1,11 +1,15 @@
 /**
- * admin-countdown-post-btn.js v1.2
- * v1.2 (19.05.2026): isOwnPost erkennt KI-Experten-Posts (data-author-id >= 900000)
- *   ebenfalls als eigene Admin-Posts. Hintergrund: PostController::formatPost()
- *   gibt fuer fake_member_id-Posts author.id = 900000 + fake_member_id zurueck,
- *   waehrend die echte user_id immer der Admin bleibt. Verhindert dass der
- *   Countdown-Button auf eigenen KI-Experten-Posts fehlt.
- * v1.1: Button erscheint NUR noch auf eigenen Admin-Posts. Re-Lookup im Click-Handler.
+ * admin-countdown-post-btn.js v1.3
+ * v1.3 (19.05.2026): Frontend-isOwnPost-Check ENTFERNT — Backend
+ *   (CountdownPostController v1.4) ist die einzige Wahrheit.
+ *   Backend erlaubt Countdown nur wenn $post->user_id === $user->sub,
+ *   also automatisch nur auf eigenen Admin-Posts (inkl. KI-Experten-Posts,
+ *   weil dort user_id immer der Admin ist) und blockt Member-Posts mit 403.
+ *   Vorteil: Robust gegen Renderer die kein data-author-id setzen oder
+ *   bei KI-Posts fake-IDs (900xxx) eintragen.
+ *   Bei 403 vom Backend: spezifische Toast-Meldung.
+ * v1.2: KI-Experten-Posts (fake IDs >= 900000) als eigene Posts erkannt.
+ * v1.1: Button nur auf eigenen Posts + Re-Lookup im Click-Handler.
  */
 (function(){
 'use strict';
@@ -31,11 +35,6 @@ if(!document.getElementById('cd-btn-css')){
 function isAdmin(){
  var r=window.State?.user?.role||'';
  return r==='admin'||r==='superadmin';
-}
-
-function currentUserId(){
- var u=window.State?.user;
- return u?(String(u.id||u.user_id||u.sub||'')):'';
 }
 
 function showModal(postId, existingTarget, postPreview){
@@ -85,7 +84,10 @@ function showModal(postId, existingTarget, postPreview){
    try{
     await API.delete('/community/countdown-posts/'+postId);
     Toast.success('Countdown entfernt');
-   }catch(e){Toast.error('Fehler');}
+   }catch(e){
+    var m=String(e?.message||'');
+    Toast.error(m.indexOf('eigenen')!==-1?'Countdown nur auf eigenen Posts erlaubt':'Fehler');
+   }
    bg.remove();
   };
  }
@@ -103,19 +105,12 @@ function showModal(postId, existingTarget, postPreview){
    });
    Toast.success('Countdown gesetzt!');
    setTimeout(function(){location.reload();},600);
-  }catch(e){Toast.error('Fehler beim Speichern');}
+  }catch(e){
+   var m=String(e?.message||'');
+   Toast.error(m.indexOf('eigenen')!==-1?'Countdown nur auf eigenen Posts erlaubt':'Fehler beim Speichern');
+  }
   bg.remove();
  };
-}
-
-/* v1.2: KI-Experten-Posts (fake IDs >= 900000) sind auch eigene Admin-Posts,
-   weil deren echte user_id immer der eingeloggte Admin ist. */
-function isOwnPost(card){
- var authorId=card.dataset?.authorId||card.getAttribute('data-author-id')||'';
- var uid=currentUserId();
- if(!uid||!authorId) return false;
- if (parseInt(authorId, 10) >= 900000) return true;
- return String(authorId)===String(uid);
 }
 
 function getPreview(card){
@@ -126,6 +121,8 @@ function getPreview(card){
  var div=document.createElement('div');div.textContent=t;return div.innerHTML;
 }
 
+/* v1.3: kein isOwnPost-Check mehr — Backend (v1.4) ist die Wahrheit.
+   Backend prueft user_id === auth_user.sub und blockt Member-Posts mit 403. */
 function inject(){
  if(!isAdmin()) return;
  document.querySelectorAll('.cf-menu-actions, .wfc-actions').forEach(function(menu){
@@ -134,8 +131,6 @@ function inject(){
   if(!card) return;
   var postId=card.dataset?.postId||card.getAttribute('data-post-id');
   if(!postId) return;
-
-  if(!isOwnPost(card)) return;
 
   var btn=document.createElement('button');
   btn.className='btn btn-ghost btn-sm cd-timer-btn';
@@ -148,7 +143,6 @@ function inject(){
    var freshCard=btn.closest('[data-post-id]')||btn.closest('.cf-card')||btn.closest('.wfc-card');
    var freshId=freshCard?(freshCard.dataset?.postId||freshCard.getAttribute('data-post-id')):postId;
    if(!freshId){Toast.error('Post nicht gefunden');return;}
-   if(freshCard && !isOwnPost(freshCard)){Toast.error('Countdown nur auf eigenen Posts');return;}
    var widget=freshCard?freshCard.querySelector('.cd-countdown-widget'):null;
    var preview=freshCard?getPreview(freshCard):'';
    showModal(freshId, widget?'':'', preview);
