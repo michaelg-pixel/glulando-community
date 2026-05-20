@@ -1,14 +1,15 @@
 <?php
 /**
- * glulando - SuperAdmin Routes v18.0
- * v18.0 20.05.2026: + WP-Plugin Trial-Endpoint (POST /wp-plugins/licenses/trial)
- * v17.9 20.05.2026: + WP-Plugin Phase 3 — Lizenz-Uebersicht + Analytics.
+ * glulando - SuperAdmin Routes v18.1
+ * v18.1 20.05.2026: + GET /wp-plugins/spaces-available (Q&A-Spaces fuer Plugin-Verknuepfung)
+ * v18.0: + WP-Plugin Trial-Endpoint
+ * v17.9: + WP-Plugin Phase 3 — Lizenz-Uebersicht + Analytics.
  *       Static routes (/licenses, /analytics, /checks) VOR /wp-plugins/{id}.
- * v17.8 20.05.2026: + POST /wp-plugins/{id}/generate-cover (KI-3D-Cover via fal.ai/Gemini/GPT-Image-1).
- * v17.7 20.05.2026: + WP-Plugin-Manager Routes (Phase 1)
- * v17.6 05.05.2026: + POST /tenants/{id}/grant-slots (manuelle Slot-Vergabe ohne DS24)
- * v17.5 04.05.2026: + Upsell-Verwaltung (SuperAdminUpsellController)
- * v17.4 03.05.2026: + GET /mail-stats (SuperAdminMailStatsController)
+ * v17.8: + POST /wp-plugins/{id}/generate-cover
+ * v17.7: + WP-Plugin-Manager Routes (Phase 1)
+ * v17.6: + POST /tenants/{id}/grant-slots
+ * v17.5: + Upsell-Verwaltung
+ * v17.4: + GET /mail-stats
  * v17.3: + POST /tenants/{id}/additional
  * v17.2: + Billing-Ext Routes
  * v17.1: Affiliate-Pool-Routes ENTFERNT
@@ -169,29 +170,32 @@ return function ($router) {
         $r->delete('/tutorial-videos/{page_key}', [TutorialVideoController::class, 'delete']);
         $r->patch('/tutorial-videos/{id}/toggle', [TutorialVideoController::class, 'toggle']);
 
-        // ── WP-Plugin-Manager (Phase 1 + 3) ─────────────────────────
-        // KRITISCH: Static-Pfade VOR /wp-plugins/{id} sonst Wildcard frisst sie.
+        // ── WP-Plugin-Manager ───────────────────────────────────────
+        // KRITISCH: ALLE Static-Pfade VOR /wp-plugins/{id} sonst Wildcard frisst sie.
 
-        // Phase 3 (v17.9): Lizenz-Uebersicht + Analytics + Verify-Checks
+        // Phase 3: Lizenz-Uebersicht + Analytics + Verify-Checks
         $r->get('/wp-plugins/licenses',                  [WpPluginLicenseAdminController::class, 'index']);
         $r->get('/wp-plugins/analytics',                 [WpPluginLicenseAdminController::class, 'analytics']);
         $r->get('/wp-plugins/checks',                    [WpPluginLicenseAdminController::class, 'checks']);
 
-        // v18.0: Trial-Lizenz manuell vergeben (STATIC, vor /licenses/{id})
+        // v18.0: Trial-Lizenz manuell vergeben
         $r->post('/wp-plugins/licenses/trial',           [WpPluginTrialController::class, 'adminCreate']);
 
         $r->get('/wp-plugins/licenses/{id}',             [WpPluginLicenseAdminController::class, 'show']);
         $r->patch('/wp-plugins/licenses/{id}',           [WpPluginLicenseAdminController::class, 'update']);
         $r->delete('/wp-plugins/licenses/{id}/domain',   [WpPluginLicenseAdminController::class, 'removeDomain']);
 
-        // Phase 1 (v17.7): Plugin-Katalog
+        // Phase 1: Plugin-Katalog
         $r->get('/wp-plugins',                           [WpPluginController::class, 'index']);
         $r->post('/wp-plugins',                          [WpPluginController::class, 'create']);
         $r->get('/wp-plugins/courses-available',         [WpPluginController::class, 'availableCourses']);
+
+        // v18.1: Support-Spaces fuer Plugin-Verknuepfung
+        $r->get('/wp-plugins/spaces-available',          [WpPluginController::class, 'availableSpaces']);
+
         $r->get('/wp-plugins/{id}',                      [WpPluginController::class, 'show']);
         $r->patch('/wp-plugins/{id}',                    [WpPluginController::class, 'update']);
         $r->delete('/wp-plugins/{id}',                   [WpPluginController::class, 'destroy']);
-        // v17.8: KI-Cover-Generierung
         $r->post('/wp-plugins/{id}/generate-cover',      [WpPluginController::class, 'generateCover']);
 
     }, [new AuthMiddleware(), RoleMiddleware::superadmin()]);
