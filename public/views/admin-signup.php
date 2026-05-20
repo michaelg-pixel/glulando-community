@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando — Admin-Signup Standalone Page v1.8 (LITE)
+ * glulando — Admin-Signup Standalone Page v1.9 (LITE)
+ * v1.9 20.05.2026: + Email-Prefill via ?email= URL-Parameter (fuer externe
+ *       Mitgliederbereich-Software, die spaeter zum Signup verlinkt).
+ *       Email bleibt editierbar; Hinweis-Text empfiehlt DS24-Buyer-Email.
+ *       Server-side: htmlspecialchars + filter_var(EMAIL) gegen XSS.
  * v1.8 12.05.2026: + Widerrufsverzicht-Checkbox (eigene Box, prominent, getrennt von AGB).
  *       Erforderlich nach § 356 Abs. 5 BGB damit das Widerrufsrecht beim digitalen
  *       Inhalt (sofortiges Provisioning) wirksam erlischt. Backend speichert
@@ -14,6 +18,17 @@
  *          GET  /api/v1/auth/check-subdomain?subdomain=xxx
  */
 $csrf = $_COOKIE['gl_csrf'] ?? '';
+
+// v1.9: Email-Prefill aus URL (z.B. von externer Mitgliederbereich-Software).
+// Validierung server-side, damit XSS ausgeschlossen ist.
+$prefillEmail = '';
+if (!empty($_GET['email'])) {
+    $raw = trim((string)$_GET['email']);
+    if (strlen($raw) <= 254 && filter_var($raw, FILTER_VALIDATE_EMAIL)) {
+        $prefillEmail = strtolower($raw);
+    }
+}
+$emailAttr = htmlspecialchars($prefillEmail, ENT_QUOTES, 'UTF-8');
 ?>
 <!DOCTYPE html>
 <html lang="de">
@@ -78,6 +93,9 @@ h2{font-size:26px;font-weight:800;margin:0 0 8px;letter-spacing:-.4px}
 .ai-notice b{font-weight:700}
 .payinfo{font-size:12px;color:#6b7280;text-align:center;margin:10px 0 0;line-height:1.5}
 .payinfo a{color:#6b7280;text-decoration:underline}
+/* v1.9: Prefill-Hinweis unter Email-Feld */
+.email-hint{font-size:12px;color:#137f3b;margin:-4px 0 10px;padding:0 4px;display:flex;align-items:center;gap:6px}
+.email-hint::before{content:"\2713";font-weight:700}
 /* Footer */
 .gl-footer{background:#0b0b0b;color:#c9c9c9;padding:36px 22px 24px;margin-top:auto}
 .gl-footer-inner{max-width:700px;margin:0 auto}
@@ -189,8 +207,14 @@ h2{font-size:26px;font-weight:800;margin:0 0 8px;letter-spacing:-.4px}
     </div>
 
     <div class="fld">
-      <input type="email" name="email" placeholder="E-Mail-Adresse" autocomplete="email" required>
+      <input type="email" name="email" id="email-input" placeholder="E-Mail-Adresse" autocomplete="email" required value="<?= $emailAttr ?>">
     </div>
+    <?php if ($prefillEmail !== ''): ?>
+      <div class="email-hint">Aus deinem Kauf &uuml;bernommen. Bitte unver&auml;ndert lassen, sonst kann dein Kauf nicht zugeordnet werden.</div>
+    <?php else: ?>
+      <div class="sd-status">Bitte die <b>gleiche E-Mail</b> wie beim Digistore24-Kauf verwenden.</div>
+    <?php endif; ?>
+
     <div class="fld">
       <input type="password" name="password" placeholder="Passwort (mind. 8 Zeichen)" autocomplete="new-password" minlength="8" required>
     </div>
@@ -257,6 +281,6 @@ h2{font-size:26px;font-weight:800;margin:0 0 8px;letter-spacing:-.4px}
   </div>
 </footer>
 
-<script src="/assets/js/admin-signup-page.js?v=20260512-v007" defer></script>
+<script src="/assets/js/admin-signup-page.js?v=20260520-v008" defer></script>
 </body>
 </html>
