@@ -1,9 +1,14 @@
 <?php
 /**
- * WpPluginController v1.0
+ * WpPluginController v1.1
  *
  * SuperAdmin-CRUD für den WP-Plugin-Katalog (Phase 1).
  * Doku: docs/WP_PLUGIN_MANAGER.md
+ *
+ * v1.1 (20.05.2026):
+ *   - + cover_url + thank_you_text Felder (DS24-Danke-Seite Support)
+ *   - + generateCover-Endpoint (POST /superadmin/wp-plugins/{id}/generate-cover)
+ *     → nutzt AiCoverGeneratorService mit Plattform-API-Keys (webapp_id=1)
  *
  * Endpoints (Auth + Superadmin via Routes-Group):
  *   GET    /superadmin/wp-plugins
@@ -12,12 +17,14 @@
  *   GET    /superadmin/wp-plugins/{id}
  *   PATCH  /superadmin/wp-plugins/{id}
  *   DELETE /superadmin/wp-plugins/{id}
+ *   POST   /superadmin/wp-plugins/{id}/generate-cover   (v1.1)
  */
 
 namespace Glulando\Controllers;
 
 use Glulando\Core\Database;
 use Glulando\Core\Response;
+use Glulando\Services\AiCoverGeneratorService;
 
 class WpPluginController
 {
@@ -90,8 +97,9 @@ class WpPluginController
         $this->db->insert(
             "INSERT INTO wp_plugins
                 (slug, name, description, current_version,
-                 ds24_product_id, linked_course_id, plans, status)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                 ds24_product_id, linked_course_id, plans,
+                 cover_url, thank_you_text, status)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             [
                 $payload['slug'],
                 $payload['name'],
@@ -100,6 +108,8 @@ class WpPluginController
                 $payload['ds24_product_id'],
                 $payload['linked_course_id'],
                 $payload['plans'] !== null ? json_encode($payload['plans']) : null,
+                $payload['cover_url'],
+                $payload['thank_you_text'],
                 $payload['status'],
             ]
         );
@@ -130,7 +140,8 @@ class WpPluginController
         $set = [];
         $vals = [];
         foreach (['slug','name','description','current_version',
-                  'ds24_product_id','linked_course_id','status'] as $f) {
+                  'ds24_product_id','linked_course_id','status',
+                  'cover_url','thank_you_text'] as $f) {
             if (array_key_exists($f, $data)) {
                 $set[] = "$f = ?";
                 $vals[] = $payload[$f];
@@ -205,6 +216,58 @@ class WpPluginController
     }
 
     /* ────────────────────────────────────────────────────────────────
+       GENERATE COVER (v1.1)
+       3D-Produktbox via AiCoverGeneratorService.
+       Nutzt Plattform-API-Keys (webapp_id=1 → SuperAdmin-Keys aus
+       community.glulando.de Integrations).
+       ──────────────────────────────────────────────────────────────── */
+    public function generateCover(array $params): void
+    {
+        $id = (int)($params['id'] ?? 0);
+        if (!$id) { Response::error('ID fehlt', 400); return; }
+
+        $plugin = $this->db->queryOne("SELECT id, name, description FROM wp_plugins WHERE id = ?", [$id]);
+        if (!$plugin) { Response::error('Plugin nicht gefunden', 404); return; }
+
+        $in    = $this->readJson();
+        $style = trim((string)($in['style'] ?? 'modern_tech'));
+        $topic = trim((string)($in['topic'] ?? 'tech'));
+
+        try {
+            $result = AiCoverGeneratorService::generate(
+                self::PLATFORM_WEBAPP_ID,
+                (string)$plugin->name,
+                (string)($plugin->description ?? ''),
+                $style,
+                'WordPress plugin product box, professional digital product packaging design',
+                false,
+                $topic
+            );
+
+            if (empty($result['success']) || empty($result['url'])) {
+                Response::error('KI-Cover fehlgeschlagen: ' . ($result['error'] ?? 'unbekannt') . '. Pruefe ob ein Gemini-/OpenAI-/fal.ai-Key in community.glulando.de Integrations hinterlegt ist.', 500);
+                return;
+            }
+
+            // Speichere die URL in wp_plugins.cover_url
+            $this->db->execute(
+                "UPDATE wp_plugins SET cover_url = ? WHERE id = ?",
+                [$result['url'], $id]
+            );
+
+            Response::success([
+                'cover_url'       => $result['url'],
+                'cover_url_small' => $result['url_small'] ?? $result['url'],
+                'style'           => $style,
+                'message'         => 'Cover generiert',
+            ]);
+        } catch (\Throwable $e) {
+            error_log('[WpPluginCoverGen] ' . $e->getMessage());
+            Response::error('Cover-Generierung fehlgeschlagen: ' . $e->getMessage(), 500);
+        }
+    }
+
+    /* ────────────────────────────────────────────────────────────────
        HELPERS
        ──────────────────────────────────────────────────────────────── */
     private function readJson(): array
@@ -257,6 +320,22 @@ class WpPluginController
             }
         }
 
+        // cover_url validieren (optional, max 500 chars)
+        $coverUrl = null;
+        if (array_key_exists('cover_url', $data) && $data['cover_url'] !== null) {
+            $coverUrl = trim((string)$data['cover_url']);
+            if ($coverUrl === '') $coverUrl = null;
+            elseif (strlen($coverUrl) > 500) return ['cover_url zu lang (max. 500 Zeichen)', []];
+        }
+
+        // thank_you_text validieren (optional, max 5000 chars)
+        $thankYou = null;
+        if (array_key_exists('thank_you_text', $data) && $data['thank_you_text'] !== null) {
+            $thankYou = trim((string)$data['thank_you_text']);
+            if ($thankYou === '') $thankYou = null;
+            elseif (strlen($thankYou) > 5000) return ['thank_you_text zu lang (max. 5000 Zeichen)', []];
+        }
+
         return [null, [
             'slug'              => $slug,
             'name'              => $name,
@@ -266,6 +345,8 @@ class WpPluginController
             'linked_course_id'  => $courseId,
             'plans'             => $plans,
             'status'            => $status,
+            'cover_url'         => $coverUrl,
+            'thank_you_text'    => $thankYou,
         ]];
     }
 
@@ -284,6 +365,8 @@ class WpPluginController
             'linked_course_id'    => $row->linked_course_id !== null ? (int)$row->linked_course_id : null,
             'linked_course_title' => $row->linked_course_title ?? null,
             'plans'               => $row->plans ? json_decode($row->plans, true) : null,
+            'cover_url'           => $row->cover_url ?? null,
+            'thank_you_text'      => $row->thank_you_text ?? null,
             'status'              => $row->status,
             'license_count'       => isset($row->license_count) ? (int)$row->license_count : 0,
             'active_license_count'=> isset($row->active_license_count) ? (int)$row->active_license_count : 0,
