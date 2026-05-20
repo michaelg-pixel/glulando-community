@@ -1,26 +1,12 @@
 <?php
 /**
- * glulando.de — WpPluginOnboardingService v1.1 (20.05.2026)
+ * glulando.de — WpPluginOnboardingService v1.2 (20.05.2026)
  *
- * v1.1 Bugfix:
- *   - LIMIT mit Parameter ist unsicher (MySQL Native-Prepared lehnt String-LIMIT ab).
- *     Jetzt: Inline-Integer nach Validation + Cap auf 200.
- *
- * Onboarding-Email-Sequenz nach Plugin-Kauf:
- *   Day 1  -> "Bist du losgekommen?" (Erste Hilfe)
- *   Day 3  -> "Brauchst du Hilfe?" (Q&A-Space CTA)
- *   Day 7  -> "Review/Feedback erbeten" (Trustbuilder)
- *   Day 14 -> "Andere Plugins entdecken" (Cross-Sell)
- *
- * Trigger: WpPluginLicenseService -> scheduleSequence($licenseId)
- * Worker:  Stuendlicher Cron -> processPending()
- *
- * Verhalten:
- *   - Trial-Lizenzen: KEINE Sequence
- *   - Bundle: 1 Sequence pro Bundle (nicht pro Item)
- *   - Refund: alle pending Steps -> cancelled
- *
- * Race-Safe: Cron-Hourly hat exklusiven Lock-File.
+ * v1.2 (20.05.2026): Day-14-Mail mit Affiliate-CTA
+ *   - processPending() JOIN auf wp_plugin_affiliates fuer share_token
+ *   - tplDay14() bekommt Token -> One-Click Affiliate-Signup-Link
+ * v1.1 Bugfix: LIMIT inline statt Parameter
+ * v1.0: Day 1/3/7/14 Sequence
  */
 
 namespace Glulando\Services;
@@ -79,19 +65,21 @@ class WpPluginOnboardingService
 
     public function processPending(int $limit = 50): array
     {
-        // v1.1 BUGFIX: LIMIT muss inline sein (kein PDO-Parameter).
-        // Strenge Validation + Cap als Sicherheits-Schutz.
         $limit = max(1, min(200, (int)$limit));
 
+        // v1.2: + LEFT JOIN wp_plugin_affiliates fuer share_token (Day-14 CTA)
         $due = $this->db->query(
             "SELECT o.id AS onb_id, o.step, o.license_id,
                     l.customer_email, l.license_key, l.plan,
                     l.ds24_order_id,
                     p.id AS plugin_id, p.name AS plugin_name, p.slug AS plugin_slug,
-                    p.support_space_id, p.current_version
+                    p.support_space_id, p.current_version,
+                    a.share_token AS affiliate_token,
+                    a.ds24_affiliate_id AS affiliate_ds24_id
                FROM wp_plugin_onboarding_emails o
                JOIN wp_plugin_licenses l ON l.id = o.license_id
                JOIN wp_plugins p ON p.id = l.plugin_id
+          LEFT JOIN wp_plugin_affiliates a ON a.license_id = l.id
               WHERE o.status = 'pending'
                 AND o.scheduled_at <= NOW()
                 AND l.status = 'active'
@@ -103,13 +91,18 @@ class WpPluginOnboardingService
         foreach ($due as $row) {
             if ($row->plan !== 'trial' && !empty($row->customer_email)) {
                 $supportLink = $this->buildSupportLink($row->support_space_id);
+                $affiliateToken = (string)($row->affiliate_token ?? '');
+                $affiliateAlreadyActive = !empty($row->affiliate_ds24_id);
+
                 $ok = $this->sendStepEmail(
                     (string)$row->step,
                     (string)$row->customer_email,
                     (string)$row->plugin_name,
                     (string)$row->plugin_slug,
                     (string)$row->license_key,
-                    $supportLink
+                    $supportLink,
+                    $affiliateToken,
+                    $affiliateAlreadyActive
                 );
 
                 if ($ok) {
@@ -160,13 +153,16 @@ class WpPluginOnboardingService
 
     private function sendStepEmail(string $step, string $email, string $pluginName,
                                     string $pluginSlug, string $licenseKey,
-                                    ?string $supportLink): bool
+                                    ?string $supportLink,
+                                    string $affiliateToken = '',
+                                    bool $affiliateActive = false): bool
     {
         try {
             $ms = new \Glulando\Services\MailService();
             if (!$ms->isConfigured()) return false;
 
-            $template = $this->renderTemplate($step, $pluginName, $pluginSlug, $licenseKey, $supportLink);
+            $template = $this->renderTemplate($step, $pluginName, $pluginSlug, $licenseKey,
+                $supportLink, $affiliateToken, $affiliateActive);
             if (!$template) return false;
 
             return $ms->send($email, 'Hallo', $template['subject'], $template['html']);
@@ -177,7 +173,9 @@ class WpPluginOnboardingService
     }
 
     private function renderTemplate(string $step, string $pluginName, string $pluginSlug,
-                                     string $licenseKey, ?string $supportLink): ?array
+                                     string $licenseKey, ?string $supportLink,
+                                     string $affiliateToken,
+                                     bool $affiliateActive): ?array
     {
         $pluginEsc = htmlspecialchars($pluginName, ENT_QUOTES, 'UTF-8');
         $slugEsc   = htmlspecialchars($pluginSlug, ENT_QUOTES, 'UTF-8');
@@ -191,7 +189,7 @@ class WpPluginOnboardingService
             'day1'  => $this->tplDay1($pluginEsc, $keyEsc, $supportBtn),
             'day3'  => $this->tplDay3($pluginEsc, $supportBtn),
             'day7'  => $this->tplDay7($pluginEsc, $slugEsc),
-            'day14' => $this->tplDay14($pluginEsc),
+            'day14' => $this->tplDay14($pluginEsc, $affiliateToken, $affiliateActive),
             default => null,
         };
     }
@@ -251,22 +249,50 @@ class WpPluginOnboardingService
             . "<div style='text-align:center;margin:18px 0'>"
             . "<a href='https://glulando.de/plugin/{$slugEsc}#review' style='display:inline-block;background:#f59e0b;color:#fff;text-decoration:none;font-weight:600;font-size:14px;padding:10px 22px;border-radius:6px'>"
             . "\u2B50\u2B50\u2B50\u2B50\u2B50 Jetzt bewerten</a></div>"
-            . "<p style='font-size:13px;color:#64748b'>Auch konstruktive Kritik ist willkommen \u2014 ich nutze jedes Feedback f\u00fcr's n\u00e4chste Update.</p>";
+            . "<p style='font-size:13px;color:#64748b'>Auch konstruktive Kritik ist willkommen.</p>";
         $r = $this->wrap('Tag 7 - Dein Feedback?', '#f59e0b', $body);
         return ['subject' => $subject, 'html' => $r['html']];
     }
 
-    private function tplDay14(string $pluginEsc): array
+    /**
+     * v1.2: Day 14 mit Affiliate-CTA.
+     * Wenn affiliateToken vorhanden: One-Click Signup-Link.
+     * Wenn bereits aktiv: Link zum Affiliate-Dashboard.
+     */
+    private function tplDay14(string $pluginEsc, string $affiliateToken, bool $affiliateActive): array
     {
-        $subject = "\u{1F381} Weitere Plugins die zu {$pluginEsc} passen";
-        $body = "<h2 style='margin:0 0 14px;font-size:20px;color:#1e293b'>Du sparst Zeit. Wir bauen weiter.</h2>"
-            . "<p>Du nutzt <strong>{$pluginEsc}</strong> seit 2 Wochen \u2014 vermutlich hat es sich schon "
-            . "amortisiert. F\u00fcr K\u00e4ufer wie dich gibt es spezielle Bundle-Angebote auf weitere Plugins.</p>"
-            . "<div style='text-align:center;margin:20px 0'>"
+        $subject = "\u{1F4B0} Verdiene 30% Provision \u2014 {$pluginEsc}";
+
+        $affiliateBlock = '';
+        if ($affiliateToken !== '') {
+            $tokEsc = htmlspecialchars($affiliateToken, ENT_QUOTES, 'UTF-8');
+            if ($affiliateActive) {
+                // Bereits aktiviert -> direkt zum Dashboard
+                $affiliateBlock = "<div style='background:#f0fdf4;border:2px solid #10b981;border-radius:10px;padding:18px;margin:18px 0;text-align:center'>"
+                    . "<div style='font-size:16px;font-weight:700;color:#065f46;margin-bottom:6px'>\u2713 Du bist Affiliate-Partner</div>"
+                    . "<div style='font-size:13px;color:#065f46;margin-bottom:14px'>Sieh deine Affiliate-Links \u00fcber alle Plugins.</div>"
+                    . "<a href='https://glulando.de/affiliate-dashboard?t={$tokEsc}' style='display:inline-block;background:#10b981;color:#fff;text-decoration:none;font-weight:600;font-size:14px;padding:11px 24px;border-radius:6px'>"
+                    . "\u{1F517} Affiliate-Links anzeigen</a></div>";
+            } else {
+                // Noch nicht aktiviert -> One-Click Signup
+                $affiliateBlock = "<div style='background:#fdf4ff;border:2px solid #a855f7;border-radius:10px;padding:18px;margin:18px 0;text-align:center'>"
+                    . "<div style='font-size:18px;font-weight:700;color:#7e22ce;margin-bottom:8px'>\u{1F4B0} Werde Affiliate</div>"
+                    . "<div style='font-size:14px;color:#7e22ce;margin-bottom:14px;line-height:1.5'>"
+                    . "30% Provision auf alle Plugin-Verk\u00e4ufe \u00fcber deinen Link.<br>"
+                    . "<strong>1 Klick \u2014 sofort startbereit.</strong></div>"
+                    . "<a href='https://glulando.de/affiliate-signup?t={$tokEsc}' style='display:inline-block;background:#a855f7;color:#fff;text-decoration:none;font-weight:600;font-size:15px;padding:12px 28px;border-radius:6px'>"
+                    . "\u26A1 Jetzt Affiliate werden</a></div>";
+            }
+        }
+
+        $body = "<h2 style='margin:0 0 14px;font-size:20px;color:#1e293b'>Du sparst Zeit. Verdiene mit.</h2>"
+            . "<p>Du nutzt <strong>{$pluginEsc}</strong> seit 2 Wochen \u2014 vermutlich hat es sich schon amortisiert.</p>"
+            . "<p>Hier ist der schnellste Weg mehr daraus zu machen: <strong>Empfiehl unsere Plugins und verdiene 30% Provision</strong> auf jeden Verkauf.</p>"
+            . $affiliateBlock
+            . "<div style='text-align:center;margin:14px 0'>"
             . "<a href='https://glulando.de/wp-plugins' style='display:inline-block;background:#8b5cf6;color:#fff;text-decoration:none;font-weight:600;font-size:14px;padding:11px 24px;border-radius:6px'>"
-            . "\u{1F50C} Plugin-Katalog ansehen</a></div>"
-            . "<p style='font-size:13px;color:#64748b'>Als K\u00e4ufer bekommst du automatisch 30% Affiliate-Provision wenn du andere Plugins weiterempfiehlst.</p>";
-        $r = $this->wrap('Tag 14 - Mehr Tools?', '#8b5cf6', $body);
+            . "\u{1F50C} Plugin-Katalog ansehen</a></div>";
+        $r = $this->wrap('Tag 14 - Werde Affiliate', '#a855f7', $body);
         return ['subject' => $subject, 'html' => $r['html']];
     }
 }
