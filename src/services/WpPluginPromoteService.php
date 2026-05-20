@@ -1,15 +1,13 @@
 <?php
 /**
- * glulando.de — WpPluginPromoteService v1.0 (20.05.2026)
+ * glulando.de — WpPluginPromoteService v1.1 (20.05.2026)
+ *
+ * v1.1 Bugfix:
+ *   - community_spaces hat KEIN is_active / position. Korrekte Spalten:
+ *     status='active' + sort_order + is_archived=0
  *
  * Generiert organische Community-Posts ueber WP-Plugins im Stil
  * eines zufaelligen KI-Experten der jeweiligen Community.
- *
- * Use-Case: Admin bewirbt WP-Plugin in seiner Community.
- * Output: Draft-Eintrag in scheduled_posts (Admin reviewt + published).
- *
- * Affiliate-Link: nutzt tenants.ds24_affiliate_id falls vorhanden,
- * sonst neutraler Plugin-Link.
  */
 
 namespace Glulando\Services;
@@ -27,15 +25,6 @@ class WpPluginPromoteService
         $this->ai = new AiService();
     }
 
-    /**
-     * Erzeugt einen Post-Draft fuer ein Plugin in der Community.
-     *
-     * @param int  $webappId   Community
-     * @param int  $pluginId   Plugin
-     * @param ?int $expertId   Optional: bestimmter KI-Experte. null = Zufall.
-     * @param ?int $spaceId    Optional: bestimmter Space. null = Default-Feed.
-     * @return array{success:bool, draft_id?:int, content?:string, expert?:array, error?:string}
-     */
     public function createDraft(int $webappId, int $pluginId, ?int $expertId = null, ?int $spaceId = null): array
     {
         if ($webappId <= 0 || $pluginId <= 0) {
@@ -49,7 +38,6 @@ class WpPluginPromoteService
         );
         if (!$plugin) return ['success' => false, 'error' => 'Plugin nicht gefunden oder deaktiviert'];
 
-        // Affiliate-ID des Tenants holen (fuer ref-Param)
         $tenant = $this->db->queryOne(
             "SELECT t.ds24_affiliate_id, w.niche, w.name AS community_name
                FROM webapps w
@@ -61,7 +49,6 @@ class WpPluginPromoteService
         $expert = $this->pickExpert($webappId, $expertId);
         if (!$expert) return ['success' => false, 'error' => 'Kein aktiver KI-Experte in dieser Community'];
 
-        // KI-Post generieren
         try {
             $postText = $this->generatePostText($plugin, $expert, $tenant);
         } catch (\Throwable $e) {
@@ -69,26 +56,25 @@ class WpPluginPromoteService
             return ['success' => false, 'error' => 'KI-Generierung fehlgeschlagen: ' . $e->getMessage()];
         }
 
-        // Affiliate-Link bauen
+        // Affiliate-Link
         $refId = $tenant && !empty($tenant->ds24_affiliate_id) ? (string)$tenant->ds24_affiliate_id : '';
         $ctaUrl = 'https://glulando.de/plugin/' . urlencode($plugin->slug);
         if ($refId !== '') $ctaUrl .= '?ref=' . urlencode($refId);
 
-        // Owner-User (Admin) fuer scheduled_posts.user_id
         $ownerId = $this->resolveOwnerUserId($webappId);
         if (!$ownerId) return ['success' => false, 'error' => 'Kein Admin-User in dieser Community'];
 
-        // Default Space falls keiner uebergeben
+        // v1.1: korrekte Spalten — status='active', sort_order, is_archived=0
         if (!$spaceId) {
             $defaultSpace = $this->db->queryOne(
-                "SELECT id FROM community_spaces WHERE webapp_id = ? AND is_active = 1
-                  ORDER BY position ASC LIMIT 1",
+                "SELECT id FROM community_spaces
+                  WHERE webapp_id = ? AND status = 'active' AND (is_archived = 0 OR is_archived IS NULL)
+               ORDER BY sort_order ASC, id ASC LIMIT 1",
                 [$webappId]
             );
             $spaceId = $defaultSpace ? (int)$defaultSpace->id : null;
         }
 
-        // Draft in scheduled_posts speichern (status='draft', kein Auto-Publish!)
         $draftId = $this->db->insert(
             "INSERT INTO scheduled_posts
                 (webapp_id, user_id, space_id, content, status,
@@ -125,9 +111,6 @@ class WpPluginPromoteService
         ];
     }
 
-    /**
-     * Liste der verfuegbaren (aktiven) Plugins fuer den Admin.
-     */
     public function listAvailablePlugins(int $webappId): array
     {
         $rows = $this->db->query(
@@ -137,13 +120,13 @@ class WpPluginPromoteService
            ORDER BY is_bundle DESC, name ASC"
         );
         return array_map(fn($r) => [
-            'id'              => (int)$r->id,
-            'slug'            => $r->slug,
-            'name'            => $r->name,
-            'description'     => $r->description,
-            'cover_url'       => $r->cover_url,
-            'is_bundle'       => (bool)$r->is_bundle,
-            'has_ds24_id'     => !empty($r->ds24_product_id),
+            'id'          => (int)$r->id,
+            'slug'        => $r->slug,
+            'name'        => $r->name,
+            'description' => $r->description,
+            'cover_url'   => $r->cover_url,
+            'is_bundle'   => (bool)$r->is_bundle,
+            'has_ds24_id' => !empty($r->ds24_product_id),
         ], $rows);
     }
 
@@ -159,7 +142,6 @@ class WpPluginPromoteService
             );
             if ($e) return $e;
         }
-        // Zufaelliger aktiver Experte (Persona = expert/storyteller bevorzugt)
         return $this->db->queryOne(
             "SELECT id, display_name, avatar_url, persona_type, specialty, expertise_prompt, writing_tone
                FROM fake_community_members
@@ -208,13 +190,11 @@ class WpPluginPromoteService
             . "Plugin-Beschreibung: {$pluginDesc}\n"
             . "Schreibe jetzt den Post.";
 
-        $model = $this->ai->resolveModel(1, 'coaching'); // Plattform-webapp_id=1 fuer eigene Keys
+        $model = $this->ai->resolveModel(1, 'coaching');
         $result = $this->ai->chat($system, [['role' => 'user', 'content' => $user]], $model, 1, 0.85, 600);
 
         $text = trim((string)($result['content'] ?? ''));
         if ($text === '') throw new \RuntimeException('Leere AI-Antwort');
-
-        // KI-Disclosure-Hinweis ist via fake_member_id automatisch durch member-ai-label.js erkennbar
         return $text;
     }
 }
