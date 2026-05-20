@@ -1,14 +1,13 @@
 <?php
 /**
- * glulando.de — WP-Plugin Payment Service v1.0 (20.05.2026)
+ * glulando.de — WP-Plugin Payment Service v1.1 (20.05.2026)
+ *
+ * v1.1 Bugfix (BUG #8): Wenn Plugin-Match gefunden ist, gibt activateFromDs24
+ * IMMER true zurueck — auch wenn die Lizenz-Erstellung scheitert. Verhindert,
+ * dass andere Payment-Handler (Founders/Plan/Addon) versuchen, denselben Kauf
+ * nochmal zu verarbeiten. Fehler werden geloggt, NICHT escaliert.
  *
  * IPN-Delegate fuer WordPress-Plugin-Kaeufe via DS24.
- * Pattern: identisch zu SpacePaymentService / CoursePaymentService.
- *
- * Wird vom BillingController::handleDigistorePayment aufgerufen:
- *   - activateFromDs24($data) → erkennt WP-Plugin-Produkt-IDs, erstellt Lizenz,
- *     versendet Mail. Gibt true zurueck wenn verarbeitet.
- *   - cancelFromDs24Refund($data) → markiert Lizenz als refunded.
  */
 
 namespace Glulando\Services;
@@ -22,8 +21,9 @@ class WpPluginPaymentService
     public function __construct() { $this->db = Database::getInstance(); }
 
     /**
-     * Verarbeitet einen DS24-Kauf-IPN.
-     * @return bool true wenn WP-Plugin erkannt und Lizenz erstellt.
+     * @return bool true wenn product_id zu einem WP-Plugin gehoert (mit oder
+     *              ohne erfolgreiche Lizenz-Erstellung). false nur wenn KEIN
+     *              WP-Plugin gemeint war.
      */
     public function activateFromDs24(array $data): bool
     {
@@ -31,7 +31,7 @@ class WpPluginPaymentService
         $email     = strtolower(trim((string)($data['email'] ?? '')));
         $orderId   = (string)($data['order_id'] ?? '');
 
-        if ($productId === '' || $email === '') return false;
+        if ($productId === '') return false;
 
         // WP-Plugin zur Produkt-ID finden
         $plugin = $this->db->queryOne(
@@ -43,29 +43,43 @@ class WpPluginPaymentService
 
         if (!$plugin) return false; // Kein WP-Plugin → andere Handler probieren lassen
 
-        // Lizenz erstellen + Mail senden
-        $svc = new WpPluginLicenseService();
-        $result = $svc->createLicense((int)$plugin->id, $email, $orderId, $data);
+        // Ab hier: WP-Plugin-Kauf identifiziert — IMMER true zurueck
 
-        if (!$result['success']) {
-            error_log("[WpPluginPayment] Lizenz-Erstellung fehlgeschlagen: " . ($result['error'] ?? 'unknown'));
-            return false;
+        if ($email === '') {
+            error_log("[WpPluginPayment] Plugin '{$plugin->slug}' gefunden aber Email fehlt (Order {$orderId})");
+            return true;
         }
 
-        error_log("[WpPluginPayment] DS24 → WP-Plugin '{$plugin->slug}' aktiviert (Order {$orderId}, License {$result['license_key']})");
+        try {
+            $svc = new WpPluginLicenseService();
+            $result = $svc->createLicense((int)$plugin->id, $email, $orderId, $data);
+
+            if ($result['success']) {
+                error_log("[WpPluginPayment] DS24 → WP-Plugin '{$plugin->slug}' aktiviert (Order {$orderId}, License {$result['license_key']})");
+            } else {
+                error_log("[WpPluginPayment] Lizenz-Erstellung fehlgeschlagen fuer Plugin '{$plugin->slug}' (Order {$orderId}): " . ($result['error'] ?? 'unknown'));
+            }
+        } catch (\Throwable $e) {
+            error_log("[WpPluginPayment] Exception bei Lizenz-Erstellung: " . $e->getMessage());
+        }
+
         return true;
     }
 
     /**
      * Refund-Handler: Markiert Lizenz als refunded.
-     * @return bool true wenn refunded.
      */
     public function cancelFromDs24Refund(array $data): bool
     {
         $orderId = (string)($data['order_id'] ?? '');
         if ($orderId === '') return false;
 
-        $svc = new WpPluginLicenseService();
-        return $svc->refundByOrderId($orderId);
+        try {
+            $svc = new WpPluginLicenseService();
+            return $svc->refundByOrderId($orderId);
+        } catch (\Throwable $e) {
+            error_log("[WpPluginPayment] Refund-Fehler: " . $e->getMessage());
+            return false;
+        }
     }
 }
