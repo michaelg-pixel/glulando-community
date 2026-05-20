@@ -1,10 +1,12 @@
 <?php
 /**
- * glulando.de — WP-Plugin License Service v1.4.1 (20.05.2026)
+ * glulando.de — WP-Plugin License Service v1.5 (20.05.2026)
  *
- * v1.4.1 Bugfix:
- *   - sendBundleEmail: \u{1F4AC} stand in SINGLE-quoted String und wurde literal
- *     ausgegeben (statt 💬 Emoji). Jetzt double-quoted Concat-Segment.
+ * v1.5 (20.05.2026): + Onboarding-Sequence Hook
+ *   - Nach erfolgreicher License-Mail wird Day-1/3/7/14 Sequence geschedult
+ *   - Bei Bundle: nur 1 Sequence (auf erste Item-Lizenz) statt N×4 Mails
+ *   - Bei Refund: Sequence-Steps werden cancelled
+ * v1.4.1 Bugfix: \u{1F4AC} in double-quoted Segment
  * v1.4: + Support-Space-Link in allen 3 Mail-Varianten
  * v1.3: + Bundle-Support
  * v1.2: + createTrial() + sendTrialEmail()
@@ -94,6 +96,13 @@ class WpPluginLicenseService
             $licenseKey, (string)($plugin->current_version ?? '1.0.0'),
             (string)($ipnData['address_first_name'] ?? ''), $supportLink);
 
+        // v1.5: Onboarding-Sequence schedulen (Day 1/3/7/14)
+        try {
+            (new WpPluginOnboardingService())->scheduleSequence((int)$licenseId);
+        } catch (\Throwable $e) {
+            error_log("[WpPluginLicense] Onboarding-Schedule-Fehler: " . $e->getMessage());
+        }
+
         return ['success' => true, 'license_key' => $licenseKey,
                 'license_id' => (int)$licenseId, 'was_new' => true];
     }
@@ -128,6 +137,7 @@ class WpPluginLicenseService
 
         $plan = mb_substr((string)($ipnData['product_name_intern'] ?? $ipnData['product_name'] ?? 'bundle'), 0, 50);
         $createdLicenses = [];
+        $firstLicenseId = null;
         $idx = 0;
 
         foreach ($items as $item) {
@@ -136,13 +146,14 @@ class WpPluginLicenseService
             $subOrderId = $orderId !== '' ? ($orderId . '-b' . $idx) : '';
 
             try {
-                $this->db->insert(
+                $licId = $this->db->insert(
                     "INSERT INTO wp_plugin_licenses
                         (plugin_id, license_key, user_id, customer_email, plan,
                          max_domains, ds24_order_id, status, purchased_at, activated_at)
                      VALUES (?, ?, ?, ?, ?, 1, ?, 'active', NOW(), NOW())",
                     [(int)$item->id, $licenseKey, $userId, $email, $plan, $subOrderId]
                 );
+                if ($firstLicenseId === null) $firstLicenseId = (int)$licId;
             } catch (\PDOException $e) {
                 error_log("[WpPluginLicense] Bundle-Item-DB-Fehler ({$item->slug}): " . $e->getMessage());
                 continue;
@@ -163,6 +174,15 @@ class WpPluginLicenseService
 
         $this->sendBundleEmail($email, (string)$bundle->name, $createdLicenses,
             (string)($ipnData['address_first_name'] ?? ''));
+
+        // v1.5: Onboarding-Sequence NUR EINMAL pro Bundle (auf erste Item-Lizenz)
+        if ($firstLicenseId) {
+            try {
+                (new WpPluginOnboardingService())->scheduleSequence($firstLicenseId);
+            } catch (\Throwable $e) {
+                error_log("[WpPluginLicense] Onboarding-Schedule-Fehler (Bundle): " . $e->getMessage());
+            }
+        }
 
         error_log("[WpPluginLicense] Bundle '{$bundle->slug}' ({$idx} Lizenzen) fuer {$email}");
         return ['success' => true, 'was_new' => true, 'bundle' => true,
@@ -226,6 +246,8 @@ class WpPluginLicenseService
         $this->sendTrialEmail($email, (string)$plugin->name, (string)$plugin->slug,
             $licenseKey, (string)($plugin->current_version ?? '1.0.0'), $expiresAt, $supportLink);
 
+        // v1.5: Trial bekommt KEINE Onboarding-Sequence (eigener Trial-Flow)
+
         return ['success' => true, 'license_key' => $licenseKey,
                 'license_id' => (int)$licenseId, 'expires_at' => $expiresAt];
     }
@@ -239,8 +261,12 @@ class WpPluginLicenseService
             [$orderId, $orderId . '-b%']
         );
         if (empty($rows)) return false;
+
+        $onbSvc = new WpPluginOnboardingService();
         foreach ($rows as $r) {
             $this->db->execute("UPDATE wp_plugin_licenses SET status = 'refunded' WHERE id = ?", [(int)$r->id]);
+            // v1.5: pending Onboarding-Steps cancellen
+            try { $onbSvc->cancelSequence((int)$r->id); } catch (\Throwable $e) {}
         }
         error_log("[WpPluginLicense] " . count($rows) . " Lizenz(en) (Order {$orderId}) refunded");
         return true;
@@ -345,8 +371,6 @@ class WpPluginLicenseService
             $count      = count($licenses);
             $subject    = "\u{1F389} {$count} Lizenzen \u2014 " . str_replace(["\r","\n"], '', $bundleName);
 
-            // v1.4.1 BUGFIX: \u{1F4AC} muss in double-quoted Segment stehen
-            // (sonst literal '\u{1F4AC}' im Output statt 💬)
             $rows = '';
             $hasAnySupport = false;
             foreach ($licenses as $l) {
