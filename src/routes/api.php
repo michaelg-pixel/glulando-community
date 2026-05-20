@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando.de — Route Loader v10.18 (Lite)
+ * glulando.de — Route Loader v10.19 (Lite)
+ * v10.19 20.05.2026: + routes-wp-plugin-verify.php (Public-API fuer WP-Plugin-
+ *         Lizenz-Verifikation, wird von WordPress-Installationen aufgerufen).
  * v10.18 20.05.2026: + routes-wp-plugin-thanks.php (DS24 Thank-You fuer WP-Plugins).
  * v10.17 19.05.2026: + routes-admin-link-validator.php (KI-Experten Link-Check
  *         gegen halluzinierte URLs).
@@ -39,6 +41,7 @@ return function (\Glulando\Core\Router $router) {
     (require $dir . '/routes-feature-thanks.php')($router);
     (require $dir . '/routes-community-slots-thanks.php')($router);
     (require $dir . '/routes-wp-plugin-thanks.php')($router);
+    (require $dir . '/routes-wp-plugin-verify.php')($router);
     (require $dir . '/routes-certificate-public.php')($router);
     (require $dir . '/routes-resources.php')($router);
 
