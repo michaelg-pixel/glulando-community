@@ -1,20 +1,19 @@
 <?php
 /**
- * glulando — Admin Routes Loader v6.2
- * v6.2: routes-admin-content.php entfernt — referenzierte tote Lite-Controller
- *       (CourseController, WebinarController, VslController, LandingPageController)
- *       und blockierte echte /admin/courses-Routes via /courses/{id}-Wildcard.
- * v6.1: + routes-admin-widgets.php (Community-Widget CRUD)
- * v6.0: + routes-admin-gc-ext.php (DELETE Group Coaching Räume)
- * v5.9: + routes-launches.php (KI-Launch-Mail-Engine Admin)
- * v5.8: + routes-scheduled-posts.php (Post-Kalender / Launch-Planung)
- * v5.7: + FeatureMiddleware — schuetzt gated Admin-Routes gegen URL-Hack (Phase 5)
- * v5.6: + routes-admin-api-suggestions.php (API-Alternativen-Vorschlaege im Home)
- * v5.5: + routes-admin-repurpose.php (Content Upload & KI-Repurposing)
- * v5.4: + routes-admin-pptx-course.php (PPTX-Upload Kurs-Wizard)
- * v5.3: + routes-admin-communities.php (Community-Panel fuer Admin Home)
- * v5.2: + routes-admin-community-intel.php (Community Intelligence 8 KI-Features)
- * v5.1: + routes-admin-funnels.php (Funnel Builder 3.0)
+ * glulando — Admin Routes Loader v6.3
+ * v6.3 (20.05.2026): + routes-admin-wp-plugin-promote.php (KI-Experten-Plugin-Posts)
+ * v6.2: routes-admin-content.php entfernt
+ * v6.1: + routes-admin-widgets.php
+ * v6.0: + routes-admin-gc-ext.php
+ * v5.9: + routes-launches.php
+ * v5.8: + routes-scheduled-posts.php
+ * v5.7: + FeatureMiddleware
+ * v5.6: + routes-admin-api-suggestions.php
+ * v5.5: + routes-admin-repurpose.php
+ * v5.4: + routes-admin-pptx-course.php
+ * v5.3: + routes-admin-communities.php
+ * v5.2: + routes-admin-community-intel.php
+ * v5.1: + routes-admin-funnels.php
  */
 
 use Glulando\Middleware\AuthMiddleware;
@@ -39,5 +38,6 @@ return function ($router) {
         (require $dir . '/routes-scheduled-posts.php')($r);
         (require $dir . '/routes-launches.php')($r);
         (require $dir . '/routes-admin-gc-ext.php')($r);
+        (require $dir . '/routes-admin-wp-plugin-promote.php')($r); // v6.3
     }, [new AuthMiddleware(), RoleMiddleware::admin(), new FeatureMiddleware()]);
 };
