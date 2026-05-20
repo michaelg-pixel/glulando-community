@@ -1,11 +1,11 @@
 <?php
 /**
- * glulando.de — WP-Plugin License Service v1.4 (20.05.2026)
+ * glulando.de — WP-Plugin License Service v1.4.1 (20.05.2026)
  *
- * v1.4 (20.05.2026): + Support-Space-Link in allen 3 Mail-Varianten
- *                    (License/Bundle/Trial). Pluging mit support_space_id
- *                    gesetzt -> Kaeufer bekommt Link zu Q&A-Space wo
- *                    KI-Coach Plugin-spezifische Fragen beantwortet.
+ * v1.4.1 Bugfix:
+ *   - sendBundleEmail: \u{1F4AC} stand in SINGLE-quoted String und wurde literal
+ *     ausgegeben (statt 💬 Emoji). Jetzt double-quoted Concat-Segment.
+ * v1.4: + Support-Space-Link in allen 3 Mail-Varianten
  * v1.3: + Bundle-Support
  * v1.2: + createTrial() + sendTrialEmail()
  * v1.1: htmlspecialchars + Race-Condition-Schutz
@@ -246,9 +246,6 @@ class WpPluginLicenseService
         return true;
     }
 
-    /**
-     * v1.4: Baut den Q&A-Space-Link wenn support_space_id gesetzt UND Space existiert + aktiv.
-     */
     private function buildSupportLink($spaceId): ?string
     {
         if (!$spaceId) return null;
@@ -267,9 +264,6 @@ class WpPluginLicenseService
         return self::COMMUNITY_BASE_URL . '/spaces/' . $spaceId;
     }
 
-    /**
-     * v1.4: HTML-Block fuer Q&A-Space-CTA in der Mail.
-     */
     private function renderSupportBlock(?string $url): string
     {
         if (!$url) return '';
@@ -351,15 +345,20 @@ class WpPluginLicenseService
             $count      = count($licenses);
             $subject    = "\u{1F389} {$count} Lizenzen \u2014 " . str_replace(["\r","\n"], '', $bundleName);
 
-            // Plugin-Rows mit individuellem Support-Link je Item
+            // v1.4.1 BUGFIX: \u{1F4AC} muss in double-quoted Segment stehen
+            // (sonst literal '\u{1F4AC}' im Output statt 💬)
             $rows = '';
             $hasAnySupport = false;
             foreach ($licenses as $l) {
                 $pn = htmlspecialchars($l['plugin_name'], ENT_QUOTES, 'UTF-8');
                 $pk = htmlspecialchars($l['license_key'], ENT_QUOTES, 'UTF-8');
                 $supLink = $l['support_link'] ?? null;
-                $supLink2 = $supLink ? '<a href="' . htmlspecialchars($supLink, ENT_QUOTES, 'UTF-8') . '" style="font-size:11px;color:#4f46e5;text-decoration:none">\u{1F4AC} Q&amp;A</a>' : '';
-                if ($supLink) $hasAnySupport = true;
+                $supLink2 = '';
+                if ($supLink) {
+                    $supUrlEsc = htmlspecialchars($supLink, ENT_QUOTES, 'UTF-8');
+                    $supLink2 = "<a href=\"{$supUrlEsc}\" style=\"font-size:11px;color:#4f46e5;text-decoration:none\">\u{1F4AC} Q&amp;A</a>";
+                    $hasAnySupport = true;
+                }
                 $rows .= "<div style='background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:12px;margin:8px 0'>"
                        . "<div style='display:flex;justify-content:space-between;align-items:center;margin-bottom:4px'>"
                        . "<div style='font-weight:600;font-size:14px;color:#1e293b'>{$pn}</div>"
