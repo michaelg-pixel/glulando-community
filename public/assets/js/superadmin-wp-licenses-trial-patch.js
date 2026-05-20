@@ -1,34 +1,41 @@
 /**
- * superadmin-wp-licenses-trial-patch.js v1.0 (20.05.2026)
+ * superadmin-wp-licenses-trial-patch.js v1.1 (20.05.2026)
+ *
+ * v1.1 Bugfixes:
+ *   - BUG #1: MutationObserver mit subtree:true auf body war Performance-Killer.
+ *             Ersetzt durch gezieltes Polling (max 5s) + Tab-Click-Listener.
+ *   - BUG #2: Server-Fehler-Messages wurden geschluckt. Jetzt: direkter fetch
+ *             mit Body-Parse, zeigt z.B. "Trial bereits vergeben" exakt an.
  *
  * Patch: Erweitert die WP-Plugin-Lizenz-Liste um einen
- *        "Trial vergeben"-Button. Vergibt manuell eine 7-Tage Trial-Lizenz
- *        (z.B. fuer Influencer, Tester, Outreach).
+ *        "Trial vergeben"-Button (vergibt manuell 7-Tage Trial-Lizenz).
  *
  * Endpoint: POST /api/v1/superadmin/wp-plugins/licenses/trial
  *           { plugin_id, email }
- *
- * Beobachtet wann #wppl-toolbar im DOM erscheint und injiziert den Button.
  */
 
 (function () {
   'use strict';
 
-  const BTN_ID = 'wppl-trial-btn';
-  const MODAL_ID = 'wppl-trial-modal';
+  const BTN_ID    = 'wppl-trial-btn';
+  const MODAL_ID  = 'wppl-trial-modal';
+  const SELF_PATH = '/superadmin/wp-plugin-licenses';
   let plugins = [];
 
   function injectButton() {
     const toolbar = document.getElementById('wppl-toolbar');
-    if (!toolbar || document.getElementById(BTN_ID)) return;
+    if (!toolbar) return false;
+    if (document.getElementById(BTN_ID)) return true;
 
     const btn = document.createElement('button');
     btn.id = BTN_ID;
-    btn.className = 'btn btn-secondary';
-    btn.style.cssText = 'background:#10b981;color:#fff;border:none;font-size:13px;padding:8px 14px';
+    btn.type = 'button';
+    btn.className = 'btn btn-primary';
+    btn.style.cssText = 'background:#10b981;border-color:#10b981;color:#fff;font-size:13px;padding:8px 14px';
     btn.innerHTML = '\u{1F381} Trial vergeben';
     btn.onclick = openModal;
     toolbar.appendChild(btn);
+    return true;
   }
 
   function ensureModal() {
@@ -44,11 +51,11 @@
         </div>
         <div class="modal-body" style="display:flex;flex-direction:column;gap:12px">
           <div style="background:#fef3c7;border-left:3px solid #f59e0b;padding:10px 12px;border-radius:6px;font-size:13px;color:#92400e">
-            User erhaelt automatisch eine Mail mit Lizenz-Key. Trial laeuft nach 7 Tagen ab.
+            User erh\u00e4lt automatisch eine Mail mit Lizenz-Key. Trial l\u00e4uft nach 7 Tagen ab.
           </div>
           <div class="form-group">
             <label class="form-label">Plugin *</label>
-            <select id="wppl-trial-plugin" class="form-input"><option value="">\u2014 Bitte waehlen \u2014</option></select>
+            <select id="wppl-trial-plugin" class="form-input"><option value="">\u2014 Bitte w\u00e4hlen \u2014</option></select>
           </div>
           <div class="form-group">
             <label class="form-label">Email *</label>
@@ -73,7 +80,6 @@
     ensureModal();
     document.getElementById('wppl-trial-email').value = '';
 
-    // Plugin-Liste laden (cachen)
     if (plugins.length === 0) {
       try {
         const r = await API.get('/superadmin/wp-plugins');
@@ -81,7 +87,7 @@
       } catch (e) { plugins = []; }
     }
     const sel = document.getElementById('wppl-trial-plugin');
-    sel.innerHTML = '<option value="">\u2014 Bitte waehlen \u2014</option>' +
+    sel.innerHTML = '<option value="">\u2014 Bitte w\u00e4hlen \u2014</option>' +
       plugins.map(p => `<option value="${p.id}">${H.esc(p.name)} (${H.esc(p.slug)})</option>`).join('');
     sel.value = '';
 
@@ -93,11 +99,15 @@
     document.getElementById(MODAL_ID).classList.add('hidden');
   }
 
+  /**
+   * BUG #2 Fix: Direkter fetch mit Body-Parse, damit Server-Fehler
+   * (z.B. "Trial bereits vergeben") exakt angezeigt werden.
+   */
   async function saveTrial() {
     const pluginId = parseInt(document.getElementById('wppl-trial-plugin').value, 10);
     const email    = document.getElementById('wppl-trial-email').value.trim();
 
-    if (!pluginId)               { Toast.error('Bitte Plugin waehlen'); return; }
+    if (!pluginId)               { Toast.error('Bitte Plugin w\u00e4hlen'); return; }
     if (!email)                  { Toast.error('Email erforderlich'); return; }
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
       Toast.error('Ung\u00fcltige Email-Adresse'); return;
@@ -107,51 +117,73 @@
     btn.disabled = true; btn.textContent = 'Erstellt...';
 
     try {
-      const r = await API.post('/superadmin/wp-plugins/licenses/trial', {
-        plugin_id: pluginId, email: email
+      const token = (typeof State !== 'undefined' && State.token) ? State.token : '';
+      const base  = (typeof API !== 'undefined' && API.base) ? API.base : '/api/v1';
+      const headers = { 'Content-Type': 'application/json', 'Accept': 'application/json' };
+      if (token) headers['Authorization'] = 'Bearer ' + token;
+
+      const res = await fetch(base + '/superadmin/wp-plugins/licenses/trial', {
+        method: 'POST', headers, credentials: 'include',
+        body: JSON.stringify({ plugin_id: pluginId, email: email }),
       });
-      if (r && r.success !== false) {
-        Toast.success('Trial vergeben + Mail gesendet \u2713');
-        closeModal();
-        // Lizenz-Liste neu laden falls aktiv
-        const tableWrap = document.getElementById('wppl-table-wrap');
-        if (tableWrap && typeof window.dispatchEvent === 'function') {
-          // Trigger Refresh via Re-Click auf "alle Status"
-          const statusSel = document.getElementById('wppl-status');
-          if (statusSel) statusSel.dispatchEvent(new Event('change'));
-        }
+
+      let body = null;
+      try { body = await res.json(); } catch (e) {}
+
+      if (!res.ok) {
+        const msg = (body && (body.message || body.error)) || 'Trial konnte nicht erstellt werden';
+        Toast.error(msg);
+        return;
       }
+
+      Toast.success('Trial vergeben + Mail gesendet \u2713');
+      closeModal();
+
+      // Lizenz-Liste refresh: Status-Dropdown auf "all" triggert reloadLicenseTable
+      const statusSel = document.getElementById('wppl-status');
+      if (statusSel) statusSel.dispatchEvent(new Event('change'));
     } catch (e) {
       console.error('[wppl-trial]', e);
-      Toast.error('Trial konnte nicht erstellt werden');
+      Toast.error('Netzwerk-Fehler: ' + (e.message || 'unbekannt'));
     } finally {
       btn.disabled = false;
       btn.textContent = 'Trial erstellen & Mail senden';
     }
   }
 
-  // ── DOM-Observer: Toolbar erscheint dynamisch nach Tab-Render ─────
-  function watch() {
-    injectButton();
-    const mo = new MutationObserver(() => injectButton());
-    mo.observe(document.body, { childList: true, subtree: true });
-    // Safety: nach 30s aufhoeren um Performance-Drift zu vermeiden
-    setTimeout(() => mo.disconnect(), 30000);
+  /**
+   * BUG #1 Fix: Statt MutationObserver auf body → gezieltes Polling.
+   * Toolbar ist meistens binnen <500ms da. Max 5s, dann aufhoeren.
+   */
+  function tryInjectWithPolling(maxAttempts) {
+    maxAttempts = maxAttempts || 25; // 25 * 200ms = 5s
+    if (location.pathname !== SELF_PATH) return;
+    let attempts = 0;
+    const tick = () => {
+      if (injectButton()) return;
+      if (++attempts < maxAttempts) setTimeout(tick, 200);
+    };
+    tick();
   }
 
-  // Initial + bei jedem Route-Hit
+  // Initial-Versuch
   if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', watch);
+    document.addEventListener('DOMContentLoaded', () => tryInjectWithPolling());
   } else {
-    watch();
+    tryInjectWithPolling();
   }
-  // Bei SPA-Navigation neu observen
-  window.addEventListener('popstate', () => setTimeout(watch, 100));
+
+  // SPA-Navigation: bei popstate und bei Sidebar-Click neu versuchen
+  window.addEventListener('popstate', () => setTimeout(() => tryInjectWithPolling(), 100));
   document.addEventListener('click', (e) => {
     if (e.target.closest && e.target.closest('a[data-link]')) {
-      setTimeout(watch, 100);
+      setTimeout(() => tryInjectWithPolling(), 100);
+    }
+    // Tab-Wechsel innerhalb der Lizenz-Page: Toolbar wird neu gerendert
+    if (e.target.classList && e.target.classList.contains('wppl-tab')) {
+      setTimeout(() => tryInjectWithPolling(15), 50);
     }
   }, true);
 
-  console.log('[wppl-trial-patch v1.0] loaded');
+  console.log('[wppl-trial-patch v1.1] loaded');
 })();
