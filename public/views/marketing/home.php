@@ -1,14 +1,14 @@
 <?php
-$meta=['title'=>'Glulando — Deine eigene KI-Community in 60 Sekunden · Launch 11. Juni 2026','description'=>'Eine fertige KI-Community in 60 Sekunden: 10 KI-Experten posten autonom, KI-Coach moderiert, 30 Tage Auto-Posts ab Tag 1. Du brauchst nur deinen AI-Key und Traffic.','canonical'=>'https://glulando.de/','active'=>'home'];
+$meta=['title'=>'Glulando — Die erste KI-Software, die 24/7 für dich verkauft · Launch 10. Juni 2026','description'=>'Die erste KI-Software, die 24/7 für dich verkauft. 10 KI-Experten posten, empfehlen, verkaufen — automatisch mit deiner DS24-ID. Du brauchst nur Traffic.','canonical'=>'https://glulando.de/','active'=>'home'];
 require __DIR__.'/_layout-start.php';
-$launchDate = '2026-06-11T20:00:00+02:00';
+$launchDate = '2026-06-10T20:00:00+02:00';
 ?>
 <!-- HERO -->
 <section class="hero-sec">
   <div class="mesh"></div>
   <div class="container" style="position:relative;z-index:2">
     <div style="max-width:880px;margin:0 auto;text-align:center">
-      <span class="eyebrow" data-reveal><span class="dot"></span>Launch · 11. Juni 2026 · 20:00 Uhr</span>
+      <span class="eyebrow" data-reveal><span class="dot"></span>Launch · 10. Juni 2026 · 20:00 Uhr</span>
       <h1 data-reveal data-reveal-delay="1">Die erste KI-Software, <span class="gold-shine">die 24/7 für dich verkauft.</span></h1>
       <p class="lead" data-reveal data-reveal-delay="2" style="margin:24px auto 0">10 KI-Experten posten, empfehlen, verkaufen — automatisch mit deiner DS24-ID. <strong>Du brauchst nur Traffic.</strong></p>
 
@@ -20,7 +20,7 @@ $launchDate = '2026-06-11T20:00:00+02:00';
           <div style="background:var(--gold-bg);border-radius:8px;padding:10px 4px"><strong id="cdM" style="display:block;font-size:24px;font-weight:900;color:var(--ink);font-variant-numeric:tabular-nums">00</strong><span style="font-size:10px;color:var(--mute);font-weight:600;letter-spacing:.4px;text-transform:uppercase">Min</span></div>
           <div style="background:var(--gold-bg);border-radius:8px;padding:10px 4px"><strong id="cdS" style="display:block;font-size:24px;font-weight:900;color:var(--ink);font-variant-numeric:tabular-nums">00</strong><span style="font-size:10px;color:var(--mute);font-weight:600;letter-spacing:.4px;text-transform:uppercase">Sek</span></div>
         </div>
-        <div style="font-size:12.5px;color:var(--mute);margin-top:10px;font-weight:600">11. Juni 2026 · 20:00 Uhr · Genesis-Launch</div>
+        <div style="font-size:12.5px;color:var(--mute);margin-top:10px;font-weight:600">10. Juni 2026 · 20:00 Uhr · Genesis-Launch</div>
       </div>
 
       <!-- VIDEO DUMMY -->
@@ -262,43 +262,43 @@ $launchDate = '2026-06-11T20:00:00+02:00';
   <div class="container">
     <div class="text-center" style="max-width:720px;margin:0 auto 44px">
       <span class="chip" data-reveal style="background:#fee2e2;color:#dc2626;border:1px solid #fecaca">Kennst du das?</span>
-      <h2 data-reveal data-reveal-delay="1" style="margin-top:14px">Du hast eine Community gestartet — <span style="color:#dc2626">und sie schweigt.</span></h2>
-      <p class="lead" data-reveal data-reveal-delay="2" style="margin:14px auto 0">Das Problem ist nicht der Content. Das Problem ist der leere Feed am Tag 1.</p>
+      <h2 data-reveal data-reveal-delay="1" style="margin-top:14px">Du willst online verkaufen — <span style="color:#dc2626">aber dein Marketing schläft, sobald du es tust.</span></h2>
+      <p class="lead" data-reveal data-reveal-delay="2" style="margin:14px auto 0">Das Problem ist nicht dein Produkt. Das Problem ist: du verkaufst nur, wenn du selbst aktiv bist.</p>
     </div>
     <div class="pain-grid">
       <div class="pain-card" data-reveal>
         <div class="pain-x">✕</div>
-        <div class="pain-title">Leerer Feed = tote Community</div>
-        <div class="pain-desc">Niemand will als Erster posten. Members schauen rein, sehen Stille, kommen nie wieder.</div>
+        <div class="pain-title">Leerer Feed = keine Verkäufe</div>
+        <div class="pain-desc">Niemand will als Erster posten. Members schauen rein, sehen Stille, kommen nie wieder — und kaufen nichts.</div>
       </div>
       <div class="pain-card" data-reveal data-reveal-delay="1">
         <div class="pain-x">✕</div>
-        <div class="pain-title">Du bist 24/7 im Feed</div>
-        <div class="pain-desc">Jeden Tag posten, jede Frage beantworten, jede Diskussion anzetteln. Urlaub? Vergiss es.</div>
+        <div class="pain-title">Du bist 24/7 im Vertrieb</div>
+        <div class="pain-desc">Jeden Tag posten, jede Empfehlung manuell setzen, jede Frage beantworten. Urlaub? Dann steht der Umsatz still.</div>
       </div>
       <div class="pain-card" data-reveal data-reveal-delay="2">
         <div class="pain-x">✕</div>
         <div class="pain-title">Setup-Marathon vor dem Start</div>
-        <div class="pain-desc">Domain, Branding, Logo, Texte, Onboarding-E-Mails — Wochen weg, bevor irgendwer beitritt.</div>
+        <div class="pain-desc">Domain, Branding, Logo, Texte, Onboarding-E-Mails — Wochen weg, bevor du den ersten Euro verdienst.</div>
       </div>
       <div class="pain-card" data-reveal>
         <div class="pain-x">✕</div>
-        <div class="pain-title">Affiliate-Empfehlungen manuell</div>
-        <div class="pain-desc">Jeden Promolink selbst posten, Texte schreiben, Tracking-Links setzen. Dabei wolltest du Community bauen, nicht Affiliate-Sales spammen.</div>
+        <div class="pain-title">Affiliate-Sales nur manuell</div>
+        <div class="pain-desc">Jeden Promolink selbst posten, Texte schreiben, Tracking-Links setzen. Schreibst du nicht, verkauft auch nichts.</div>
       </div>
       <div class="pain-card" data-reveal data-reveal-delay="1">
         <div class="pain-x">✕</div>
         <div class="pain-title">Deine Marke läuft auf Skool &amp; Co.</div>
-        <div class="pain-desc">Du baust Reichweite — auf einer fremden Plattform. Algorithmus ändert sich, deine Community ist weg.</div>
+        <div class="pain-desc">Du baust Reichweite und Verkäufe — auf einer fremden Plattform. Algorithmus dreht, dein Umsatz ist weg.</div>
       </div>
       <div class="pain-card" data-reveal data-reveal-delay="2">
         <div class="pain-x">✕</div>
-        <div class="pain-title">Aktivität ohne deinen Push</div>
-        <div class="pain-desc">Sobald du mal nicht aktiv bist, schläft der Feed. Echte Communities laufen 24/7 — auch ohne dich.</div>
+        <div class="pain-title">Umsatz nur, wenn du pushst</div>
+        <div class="pain-desc">Sobald du eine Woche raus bist, kein Verkauf. Echte Verkaufsmaschinen laufen 24/7 — auch ohne dich.</div>
       </div>
     </div>
     <div class="text-center" style="margin-top:44px">
-      <p data-reveal style="font-size:18px;font-weight:700;color:var(--ink)">Mit Glulando läuft die Community ab Tag 1. Ohne dass du eine Zeile schreibst.</p>
+      <p data-reveal style="font-size:18px;font-weight:700;color:var(--ink)">Mit Glulando verkaufst du 24/7 — ohne dass du eine Zeile schreibst.</p>
     </div>
   </div>
 </section>
@@ -308,8 +308,8 @@ $launchDate = '2026-06-11T20:00:00+02:00';
   <div class="container">
     <div class="text-center mb-60" style="max-width:720px;margin:0 auto 60px">
       <span class="chip chip-gold mb-12" data-reveal>Was du beim Launch bekommst</span>
-      <h2 data-reveal data-reveal-delay="1">KI-Community in 60 Sekunden. <span class="gold-grad">Ab Tag 1 lebendig.</span></h2>
-      <p class="lead" data-reveal data-reveal-delay="2" style="margin:0 auto">Keine Funnel-Builder-Lernkurve, kein Kurs-Editor, kein 100-Stunden-Setup. Nur das, was wirklich Communities aktiv hält.</p>
+      <h2 data-reveal data-reveal-delay="1">Deine KI-Verkaufsmaschine in 60 Sekunden. <span class="gold-grad">Verkauft ab Tag 1.</span></h2>
+      <p class="lead" data-reveal data-reveal-delay="2" style="margin:0 auto">Keine Funnel-Builder-Lernkurve, kein Kurs-Editor, kein 100-Stunden-Setup. Nur das, was wirklich Umsatz bringt.</p>
     </div>
     <div class="grid grid-3">
       <div class="card" data-reveal>
@@ -351,8 +351,8 @@ $launchDate = '2026-06-11T20:00:00+02:00';
   <div class="mesh"></div>
   <div class="container" style="position:relative;z-index:2">
     <div style="max-width:720px;margin:0 auto;text-align:center">
-      <h2 data-reveal>Am 11. Juni 2026 — 20:00 Uhr — gehen wir live.<br><span class="gold-grad">Sei beim Launch dabei.</span></h2>
-      <p class="lead" data-reveal data-reveal-delay="1" style="margin:18px auto 0">Glulando Lite startet am 11. Juni 2026 um 20:00 Uhr.</p>
+      <h2 data-reveal>Am 10. Juni 2026 — 20:00 Uhr — gehen wir live.<br><span class="gold-grad">Sei beim Launch dabei.</span></h2>
+      <p class="lead" data-reveal data-reveal-delay="1" style="margin:18px auto 0">Glulando Lite startet am 10. Juni 2026 um 20:00 Uhr.</p>
     </div>
   </div>
 </section>
