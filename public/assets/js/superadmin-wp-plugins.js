@@ -1,5 +1,7 @@
 /**
- * superadmin-wp-plugins.js v1.0 — Phase 1
+ * superadmin-wp-plugins.js v1.1 — Phase 1
+ * v1.1: Router-Conditional fix (window.Router → typeof Router) + Sidebar-Inject
+ *       passt sich an echte nav.sidebar Struktur an.
  *
  * SuperAdmin: WP-Plugin-Katalog (CRUD)
  * Route:   /superadmin/wp-plugins
@@ -8,7 +10,7 @@
  */
 
 async function PageSuperAdminWpPlugins(_, el) {
-  if (window.Layout && Layout.setTitle) Layout.setTitle('WP-Plugins');
+  if (typeof Layout !== 'undefined' && Layout.setTitle) Layout.setTitle('WP-Plugins');
 
   el.innerHTML = `
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:20px;gap:8px;flex-wrap:wrap">
@@ -80,7 +82,6 @@ async function PageSuperAdminWpPlugins(_, el) {
   let editingId = null;
   let coursesCache = [];
 
-  // ── Kurs-Dropdown einmal laden ─────────────────────────────────────
   async function loadCourses() {
     const r = await API.get('/superadmin/wp-plugins/courses-available');
     coursesCache = (r && r.courses) ? r.courses : [];
@@ -93,7 +94,6 @@ async function PageSuperAdminWpPlugins(_, el) {
       }).join('');
   }
 
-  // ── Liste laden ─────────────────────────────────────────────────────
   async function load() {
     const r = await API.get('/superadmin/wp-plugins');
     const list = document.getElementById('wpp-list');
@@ -157,7 +157,6 @@ async function PageSuperAdminWpPlugins(_, el) {
       </div>`;
   }
 
-  // ── Modal: Anlegen / Bearbeiten ─────────────────────────────────────
   function resetModal() {
     ['name','slug','description','version','ds24','plans'].forEach(k =>
       document.getElementById('wpp-' + k).value = ''
@@ -195,7 +194,7 @@ async function PageSuperAdminWpPlugins(_, el) {
     let plansParsed = null;
     if (plansRaw) {
       try { plansParsed = JSON.parse(plansRaw); }
-      catch (e) { Toast.error('Pläne: JSON ungültig'); return; }
+      catch (e) { Toast.error('Pl\u00e4ne: JSON ung\u00fcltig'); return; }
     }
     const courseVal = document.getElementById('wpp-course').value;
 
@@ -226,12 +225,11 @@ async function PageSuperAdminWpPlugins(_, el) {
   }
 
   async function doDelete(id, name) {
-    if (!confirm(`Plugin "${name}" wirklich löschen?`)) return;
+    if (!confirm(`Plugin "${name}" wirklich l\u00f6schen?`)) return;
     const r = await API.del('/superadmin/wp-plugins/' + id);
-    if (r) { Toast.success('Gelöscht'); load(); }
+    if (r) { Toast.success('Gel\u00f6scht'); load(); }
   }
 
-  // ── Modal-Handler ────────────────────────────────────────────────────
   document.getElementById('wpp-add').onclick          = openAdd;
   document.getElementById('wpp-modal-close').onclick  = () => document.getElementById('wpp-modal').classList.add('hidden');
   document.getElementById('wpp-modal-cancel').onclick = () => document.getElementById('wpp-modal').classList.add('hidden');
@@ -240,13 +238,12 @@ async function PageSuperAdminWpPlugins(_, el) {
     if (e.target.id === 'wpp-modal') document.getElementById('wpp-modal').classList.add('hidden');
   };
 
-  // Auto-Slug aus Name generieren
   document.getElementById('wpp-name').addEventListener('blur', () => {
     const slugEl = document.getElementById('wpp-slug');
     if (slugEl.value.trim()) return;
     const v = document.getElementById('wpp-name').value
       .toLowerCase()
-      .replace(/[\u00e4]/g, 'ae').replace(/[\u00f6]/g, 'oe').replace(/[\u00fc]/g, 'ue').replace(/[\u00df]/g, 'ss')
+      .replace(/\u00e4/g, 'ae').replace(/\u00f6/g, 'oe').replace(/\u00fc/g, 'ue').replace(/\u00df/g, 'ss')
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/^-|-$/g, '');
     slugEl.value = v;
@@ -256,30 +253,40 @@ async function PageSuperAdminWpPlugins(_, el) {
   load();
 }
 
-// ── Route registrieren ─────────────────────────────────────────────────
-if (window.Router && Router.add) {
+// ── Route registrieren (Pattern wie superadmin-tenants.js) ─────────────
+if (typeof Router !== 'undefined' && Router.add) {
   Router.add('/superadmin/wp-plugins', PageSuperAdminWpPlugins, { auth: true, superadmin: true });
+  console.log('[sa-wp-plugins v1.1] Route registered');
+} else {
+  console.error('[sa-wp-plugins v1.1] Router not available!');
 }
 
-// ── Sidebar-Link injizieren (analog zu superadmin-platform-courses.js) ─
+// ── Sidebar-Link injizieren (persistent via MutationObserver, da
+//    Layout.shell bei jedem Page-Switch die Sidebar neu rendert) ────────
 (function ensureSidebarLink() {
-  function tryInject() {
-    if (document.getElementById('sa-link-wp-plugins')) return true;
-    const sidebar = document.querySelector('#superadmin-sidebar, [data-superadmin-sidebar], aside.superadmin-nav');
-    if (!sidebar) return false;
-    const refLink = sidebar.querySelector('a[href*="/superadmin/platform-courses"], a[href*="/superadmin/tutorial-videos"], a[href*="/superadmin/features"]');
-    if (!refLink) return false;
-    const link = refLink.cloneNode(true);
+  const PLUG_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:18px;height:18px;"><path d="M12 22c5.523 0 10-4.477 10-10S17.523 2 12 2 2 6.477 2 12s4.477 10 10 10z"/><path d="M8 12h8M12 8v8"/></svg>';
+
+  function inject() {
+    // Nur fuer SuperAdmin, und nur wenn Sidebar gerendert ist
+    if (typeof State === 'undefined' || State.user?.role !== 'superadmin') return;
+    if (document.getElementById('sa-link-wp-plugins')) return;
+
+    // Referenz-Link: Tutorial-Videos (gleicher Bereich)
+    const refLink = document.querySelector('nav.sidebar a[href="/superadmin/tutorial-videos"][data-link]');
+    if (!refLink) return;
+
+    const link = document.createElement('a');
     link.id = 'sa-link-wp-plugins';
-    link.setAttribute('href', '#/superadmin/wp-plugins');
-    const textNode = Array.from(link.childNodes).find(n => n.nodeType === 3 && n.textContent.trim());
-    if (textNode) textNode.textContent = ' WP-Plugins ';
-    const span = link.querySelector('span');
-    if (span) span.textContent = '🔌 WP-Plugins';
+    link.href = '/superadmin/wp-plugins';
+    link.setAttribute('data-link', '');
+    link.innerHTML = '<span class="icon">' + PLUG_SVG + '</span> WP-Plugins';
+
     refLink.parentNode.insertBefore(link, refLink.nextSibling);
-    return true;
   }
-  if (tryInject()) return;
-  const mo = new MutationObserver(() => { if (tryInject()) mo.disconnect(); });
+
+  // Persistenter Observer: feuert bei jedem Layout-Rebuild neu
+  const mo = new MutationObserver(inject);
   mo.observe(document.body, { childList: true, subtree: true });
+  // Initial-Versuch falls Sidebar schon da
+  inject();
 })();
