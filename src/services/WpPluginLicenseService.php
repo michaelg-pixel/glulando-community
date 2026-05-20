@@ -1,15 +1,14 @@
 <?php
 /**
- * glulando.de — WP-Plugin License Service v1.3 (20.05.2026)
+ * glulando.de — WP-Plugin License Service v1.4 (20.05.2026)
  *
- * v1.3 (20.05.2026): + Bundle-Support
- *                    createLicense() erkennt is_bundle=1 und erstellt
- *                    Lizenzen fuer ALLE enthaltenen Plugins (ds24_order_id
- *                    bekommt Suffix '-b{n}' fuer Eindeutigkeit).
- *                    + sendBundleEmail() — 1 Mail mit allen Keys.
- *                    + refundByOrderId() refunded auch Bundle-Items.
- * v1.2: + createTrial() + sendTrialEmail() — 7-Tage Trial.
- * v1.1: htmlspecialchars + Race-Condition-Schutz fuer ds24_order_id.
+ * v1.4 (20.05.2026): + Support-Space-Link in allen 3 Mail-Varianten
+ *                    (License/Bundle/Trial). Pluging mit support_space_id
+ *                    gesetzt -> Kaeufer bekommt Link zu Q&A-Space wo
+ *                    KI-Coach Plugin-spezifische Fragen beantwortet.
+ * v1.3: + Bundle-Support
+ * v1.2: + createTrial() + sendTrialEmail()
+ * v1.1: htmlspecialchars + Race-Condition-Schutz
  */
 
 namespace Glulando\Services;
@@ -18,13 +17,12 @@ use Glulando\Core\Database;
 
 class WpPluginLicenseService
 {
+    private const COMMUNITY_BASE_URL = 'https://community.glulando.de';
+
     private Database $db;
 
     public function __construct() { $this->db = Database::getInstance(); }
 
-    /* ────────────────────────────────────────────────────────────────
-       DISPATCHER — Single oder Bundle?
-       ──────────────────────────────────────────────────────────────── */
     public function createLicense(int $pluginId, string $email, string $orderId, array $ipnData = []): array
     {
         if ($pluginId <= 0 || $email === '') {
@@ -32,7 +30,7 @@ class WpPluginLicenseService
         }
 
         $plugin = $this->db->queryOne(
-            "SELECT id, slug, name, current_version, is_bundle, bundled_plugin_ids
+            "SELECT id, slug, name, current_version, is_bundle, bundled_plugin_ids, support_space_id
                FROM wp_plugins WHERE id = ?",
             [$pluginId]
         );
@@ -49,9 +47,6 @@ class WpPluginLicenseService
         return $this->createSingleLicense($plugin, $email, $orderId, $ipnData);
     }
 
-    /* ────────────────────────────────────────────────────────────────
-       SINGLE-PLUGIN-LIZENZ
-       ──────────────────────────────────────────────────────────────── */
     private function createSingleLicense(object $plugin, string $email, string $orderId, array $ipnData): array
     {
         if ($orderId !== '') {
@@ -93,24 +88,19 @@ class WpPluginLicenseService
             return ['success' => false, 'error' => 'DB-Fehler bei Lizenz-Erstellung'];
         }
 
+        $supportLink = $this->buildSupportLink($plugin->support_space_id ?? null);
+
         $this->sendLicenseEmail($email, (string)$plugin->name, (string)$plugin->slug,
             $licenseKey, (string)($plugin->current_version ?? '1.0.0'),
-            (string)($ipnData['address_first_name'] ?? ''));
+            (string)($ipnData['address_first_name'] ?? ''), $supportLink);
 
         return ['success' => true, 'license_key' => $licenseKey,
                 'license_id' => (int)$licenseId, 'was_new' => true];
     }
 
-    /* ────────────────────────────────────────────────────────────────
-       BUNDLE-LIZENZEN (v1.3)
-       Erstellt fuer jedes bundle-item eine eigene Lizenz mit
-       ds24_order_id = '{orderId}-b{idx}' (Eindeutigkeit + Refund-tracing).
-       Sendet 1 zusammenfassende Mail mit allen Keys.
-       ──────────────────────────────────────────────────────────────── */
     private function createBundleLicenses(object $bundle, array $itemIds, string $email,
                                             string $orderId, array $ipnData): array
     {
-        // Idempotenz: existierende Bundle-Lizenzen fuer diese order_id
         if ($orderId !== '') {
             $existing = $this->db->query(
                 "SELECT id, license_key FROM wp_plugin_licenses
@@ -118,17 +108,15 @@ class WpPluginLicenseService
                 [$orderId . '-b%']
             );
             if (!empty($existing)) {
-                return ['success' => true, 'was_new' => false,
-                        'bundle' => true,
+                return ['success' => true, 'was_new' => false, 'bundle' => true,
                         'license_keys' => array_map(fn($e) => $e->license_key, $existing),
                         'count' => count($existing)];
             }
         }
 
-        // Plugins laden
         $placeholders = implode(',', array_fill(0, count($itemIds), '?'));
         $items = $this->db->query(
-            "SELECT id, slug, name, current_version FROM wp_plugins
+            "SELECT id, slug, name, current_version, support_space_id FROM wp_plugins
               WHERE id IN ($placeholders)",
             $itemIds
         );
@@ -139,7 +127,7 @@ class WpPluginLicenseService
         if ($user) $userId = (int)$user->id;
 
         $plan = mb_substr((string)($ipnData['product_name_intern'] ?? $ipnData['product_name'] ?? 'bundle'), 0, 50);
-        $createdLicenses = []; // [{plugin_name, license_key}, ...]
+        $createdLicenses = [];
         $idx = 0;
 
         foreach ($items as $item) {
@@ -161,10 +149,11 @@ class WpPluginLicenseService
             }
 
             $createdLicenses[] = [
-                'plugin_name' => (string)$item->name,
-                'plugin_slug' => (string)$item->slug,
-                'license_key' => $licenseKey,
-                'version'     => (string)($item->current_version ?? '1.0.0'),
+                'plugin_name'  => (string)$item->name,
+                'plugin_slug'  => (string)$item->slug,
+                'license_key'  => $licenseKey,
+                'version'      => (string)($item->current_version ?? '1.0.0'),
+                'support_link' => $this->buildSupportLink($item->support_space_id ?? null),
             ];
         }
 
@@ -181,9 +170,6 @@ class WpPluginLicenseService
                 'count' => count($createdLicenses)];
     }
 
-    /* ────────────────────────────────────────────────────────────────
-       TRIAL-LIZENZ (v1.2) — Bundles bekommen KEINE Trial
-       ──────────────────────────────────────────────────────────────── */
     public function createTrial(int $pluginId, string $email): array
     {
         $email = strtolower(trim($email));
@@ -192,7 +178,8 @@ class WpPluginLicenseService
         }
 
         $plugin = $this->db->queryOne(
-            "SELECT id, slug, name, current_version, is_bundle FROM wp_plugins WHERE id = ?",
+            "SELECT id, slug, name, current_version, is_bundle, support_space_id
+               FROM wp_plugins WHERE id = ?",
             [$pluginId]
         );
         if (!$plugin) return ['success' => false, 'error' => 'Plugin nicht gefunden'];
@@ -234,16 +221,15 @@ class WpPluginLicenseService
         }
 
         $expiresAt = date('Y-m-d H:i:s', strtotime('+7 days'));
+        $supportLink = $this->buildSupportLink($plugin->support_space_id ?? null);
+
         $this->sendTrialEmail($email, (string)$plugin->name, (string)$plugin->slug,
-            $licenseKey, (string)($plugin->current_version ?? '1.0.0'), $expiresAt);
+            $licenseKey, (string)($plugin->current_version ?? '1.0.0'), $expiresAt, $supportLink);
 
         return ['success' => true, 'license_key' => $licenseKey,
                 'license_id' => (int)$licenseId, 'expires_at' => $expiresAt];
     }
 
-    /* ────────────────────────────────────────────────────────────────
-       REFUND — v1.3: refunded auch Bundle-Items
-       ──────────────────────────────────────────────────────────────── */
     public function refundByOrderId(string $orderId): bool
     {
         if ($orderId === '') return false;
@@ -260,9 +246,44 @@ class WpPluginLicenseService
         return true;
     }
 
-    /* ────────────────────────────────────────────────────────────────
-       KEY-GENERATOR + MAIL-VERSAND
-       ──────────────────────────────────────────────────────────────── */
+    /**
+     * v1.4: Baut den Q&A-Space-Link wenn support_space_id gesetzt UND Space existiert + aktiv.
+     */
+    private function buildSupportLink($spaceId): ?string
+    {
+        if (!$spaceId) return null;
+        $spaceId = (int)$spaceId;
+        if ($spaceId <= 0) return null;
+
+        $row = $this->db->queryOne(
+            "SELECT id FROM community_spaces
+              WHERE id = ? AND status = 'active'
+                AND (is_archived = 0 OR is_archived IS NULL)
+              LIMIT 1",
+            [$spaceId]
+        );
+        if (!$row) return null;
+
+        return self::COMMUNITY_BASE_URL . '/spaces/' . $spaceId;
+    }
+
+    /**
+     * v1.4: HTML-Block fuer Q&A-Space-CTA in der Mail.
+     */
+    private function renderSupportBlock(?string $url): string
+    {
+        if (!$url) return '';
+        $urlEsc = htmlspecialchars($url, ENT_QUOTES, 'UTF-8');
+        return "<div style='background:#eef2ff;border:1px solid #c7d2fe;border-radius:8px;padding:14px;margin:16px 0;text-align:center'>"
+             . "<div style='font-size:13px;color:#3730a3;margin-bottom:8px;line-height:1.5'>"
+             . "\u{1F4AC} <strong>Fragen?</strong> Stelle sie im exklusiven Plugin-Q&amp;A-Bereich. "
+             . "KI-Coach antwortet innerhalb von Minuten."
+             . "</div>"
+             . "<a href='{$urlEsc}' style='display:inline-block;background:#4f46e5;color:#fff;text-decoration:none;font-weight:600;font-size:14px;padding:9px 18px;border-radius:6px'>"
+             . "Zum Q&amp;A-Bereich \u{2192}</a>"
+             . "</div>";
+    }
+
     private function generateUniqueLicenseKey(): string
     {
         $chars  = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -282,7 +303,8 @@ class WpPluginLicenseService
     }
 
     private function sendLicenseEmail(string $email, string $pluginName, string $pluginSlug,
-                                       string $licenseKey, string $version, string $firstName): bool
+                                       string $licenseKey, string $version, string $firstName,
+                                       ?string $supportLink = null): bool
     {
         try {
             $ms = new \Glulando\Services\MailService();
@@ -293,6 +315,7 @@ class WpPluginLicenseService
             $pluginEsc = htmlspecialchars($pluginName, ENT_QUOTES, 'UTF-8');
             $keyEsc    = htmlspecialchars($licenseKey, ENT_QUOTES, 'UTF-8');
             $subject = "\u{1F511} Deine Lizenz fuer " . str_replace(["\r","\n"], '', $pluginName);
+            $supportBlock = $this->renderSupportBlock($supportLink);
 
             $html = "<!DOCTYPE html><html><body style='margin:0;background:#f4f4f5;font-family:sans-serif;'>"
                 . "<table width='100%' style='background:#f4f4f5;padding:32px 16px'><tr><td align='center'>"
@@ -304,7 +327,9 @@ class WpPluginLicenseService
                 . "<div style='background:#f8fafc;border:2px solid #1E40AF;border-radius:8px;padding:16px;margin:20px 0;text-align:center'>"
                 . "<div style='font-size:11px;color:#94a3b8;text-transform:uppercase'>Dein Lizenz-Key</div>"
                 . "<code style='font-size:18px;font-weight:700;color:#1e293b;font-family:monospace'>{$keyEsc}</code></div>"
-                . "<p style='font-size:13px;color:#64748b'>WordPress \u2192 Plugin installieren \u2192 Key in Settings einfuegen. Fragen? <a href='mailto:support@glulando.de'>support@glulando.de</a></p>"
+                . "<p style='font-size:13px;color:#64748b'>WordPress \u2192 Plugin installieren \u2192 Key in Settings einfuegen.</p>"
+                . $supportBlock
+                . "<p style='font-size:13px;color:#64748b'>Bei technischen Problemen: <a href='mailto:support@glulando.de'>support@glulando.de</a></p>"
                 . "</td></tr></table></td></tr></table></body></html>";
 
             return $ms->send($email, $nameRaw, $subject, $html);
@@ -314,9 +339,6 @@ class WpPluginLicenseService
         }
     }
 
-    /**
-     * v1.3: Bundle-Mail — 1 Mail mit allen Keys auf einen Blick
-     */
     private function sendBundleEmail(string $email, string $bundleName, array $licenses, string $firstName): bool
     {
         try {
@@ -329,14 +351,25 @@ class WpPluginLicenseService
             $count      = count($licenses);
             $subject    = "\u{1F389} {$count} Lizenzen \u2014 " . str_replace(["\r","\n"], '', $bundleName);
 
+            // Plugin-Rows mit individuellem Support-Link je Item
             $rows = '';
+            $hasAnySupport = false;
             foreach ($licenses as $l) {
                 $pn = htmlspecialchars($l['plugin_name'], ENT_QUOTES, 'UTF-8');
                 $pk = htmlspecialchars($l['license_key'], ENT_QUOTES, 'UTF-8');
+                $supLink = $l['support_link'] ?? null;
+                $supLink2 = $supLink ? '<a href="' . htmlspecialchars($supLink, ENT_QUOTES, 'UTF-8') . '" style="font-size:11px;color:#4f46e5;text-decoration:none">\u{1F4AC} Q&amp;A</a>' : '';
+                if ($supLink) $hasAnySupport = true;
                 $rows .= "<div style='background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:12px;margin:8px 0'>"
-                       . "<div style='font-weight:600;font-size:14px;color:#1e293b;margin-bottom:4px'>{$pn}</div>"
+                       . "<div style='display:flex;justify-content:space-between;align-items:center;margin-bottom:4px'>"
+                       . "<div style='font-weight:600;font-size:14px;color:#1e293b'>{$pn}</div>"
+                       . "<div>{$supLink2}</div></div>"
                        . "<code style='font-size:14px;color:#1E40AF;font-family:monospace'>{$pk}</code></div>";
             }
+
+            $supportHint = $hasAnySupport
+                ? "<p style='font-size:13px;color:#64748b;margin-top:14px'>\u{1F4AC} <strong>Fragen?</strong> Jedes Plugin hat einen eigenen Q&amp;A-Bereich \u2014 klicke auf den Link rechts neben dem Plugin-Namen.</p>"
+                : '';
 
             $html = "<!DOCTYPE html><html><body style='margin:0;background:#f4f4f5;font-family:sans-serif;'>"
                 . "<table width='100%' style='background:#f4f4f5;padding:32px 16px'><tr><td align='center'>"
@@ -344,10 +377,11 @@ class WpPluginLicenseService
                 . "<tr><td style='background:#8b5cf6;padding:20px 24px;color:#fff;font-size:20px;font-weight:700'>\u{1F389} {$bundleEsc}</td></tr>"
                 . "<tr><td style='padding:32px 24px;font-size:15px;line-height:1.6;color:#475569'>"
                 . "<p>Hallo {$nameEsc},</p>"
-                . "<p>vielen Dank fuer deinen Bundle-Kauf! Du erh\u00e4ltst <strong>{$count} Lizenzen</strong> in einem Paket:</p>"
+                . "<p>vielen Dank fuer deinen Bundle-Kauf! Du erh\u00e4ltst <strong>{$count} Lizenzen</strong>:</p>"
                 . "<div style='margin:18px 0'>{$rows}</div>"
-                . "<p style='font-size:13px;color:#64748b'>Jede Lizenz funktioniert eigenstaendig in WordPress. Plugin installieren \u2192 jeweiligen Key in Settings einfuegen.</p>"
-                . "<p style='font-size:13px;color:#64748b'>Fragen? <a href='mailto:support@glulando.de'>support@glulando.de</a></p>"
+                . "<p style='font-size:13px;color:#64748b'>Jede Lizenz funktioniert eigenstaendig in WordPress.</p>"
+                . $supportHint
+                . "<p style='font-size:13px;color:#64748b;margin-top:14px'>Bei technischen Problemen: <a href='mailto:support@glulando.de'>support@glulando.de</a></p>"
                 . "</td></tr></table></td></tr></table></body></html>";
 
             return $ms->send($email, $nameRaw, $subject, $html);
@@ -358,7 +392,8 @@ class WpPluginLicenseService
     }
 
     private function sendTrialEmail(string $email, string $pluginName, string $pluginSlug,
-                                     string $licenseKey, string $version, string $expiresAt): bool
+                                     string $licenseKey, string $version, string $expiresAt,
+                                     ?string $supportLink = null): bool
     {
         try {
             $ms = new \Glulando\Services\MailService();
@@ -368,6 +403,7 @@ class WpPluginLicenseService
             $keyEsc    = htmlspecialchars($licenseKey, ENT_QUOTES, 'UTF-8');
             $expiresFmt = date('d.m.Y H:i', strtotime($expiresAt));
             $subject = "\u{1F381} 7-Tage Test gestartet: " . str_replace(["\r","\n"], '', $pluginName);
+            $supportBlock = $this->renderSupportBlock($supportLink);
 
             $html = "<!DOCTYPE html><html><body style='margin:0;background:#f4f4f5;font-family:sans-serif;'>"
                 . "<table width='100%' style='background:#f4f4f5;padding:32px 16px'><tr><td align='center'>"
@@ -380,6 +416,7 @@ class WpPluginLicenseService
                 . "<code style='font-size:18px;font-weight:700;color:#1e293b;font-family:monospace'>{$keyEsc}</code></div>"
                 . "<p style='background:#fef3c7;border-left:3px solid #f59e0b;padding:10px 14px;font-size:14px;color:#92400e'>"
                 . "\u{23F0} <strong>Laeuft ab:</strong> {$expiresFmt}</p>"
+                . $supportBlock
                 . "<p style='font-size:14px'>Gefaellt es dir? <a href='https://glulando.de/plugin/{$pluginSlug}' style='color:#10b981;font-weight:600'>Jetzt Vollversion sichern \u{2192}</a></p>"
                 . "</td></tr></table></td></tr></table></body></html>";
 
