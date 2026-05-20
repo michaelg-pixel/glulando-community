@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — Billing Controller v3.7
+ * glulando.de — Billing Controller v3.8
+ * v3.8 20.05.2026: + WpPluginPaymentService-Hook (WP-Plugin-Verkauf via DS24)
+ *       in handleDigistorePayment (zwischen Kurs/Bundle und Founders) und
+ *       handleDigistoreRefund (zwischen Course-Refund und Plan-Refund).
+ *       Erstellt Lizenz in wp_plugin_licenses + sendet Lizenz-Mail.
  * v3.7 20.05.2026: + CommunityAccessPaymentHandler-Hook in
  *       handleDigistoreSubscriptionCancelled (Pay-First-Community-Abo).
  *       Bei Monatsabo-Kündigung wird Zugang NICHT sofort gesperrt,
@@ -218,10 +222,11 @@ class BillingController
     }
 
     /**
-     * v3.6: Routing-Reihenfolge:
-     *   0. Pay-First-Community-Access (NEU) — VOR allen anderen Steps
+     * v3.8: Routing-Reihenfolge:
+     *   0. Pay-First-Community-Access
      *   1. Space-Kauf
      *   2. Kurs/Bundle-Kauf
+     *   2b. WP-Plugin-Kauf (NEU v3.8) — Lizenz + Mail
      *   3. Founders Lifetime
      *   4. Platform-Feature
      *   5. Addon-Community-Upsell
@@ -264,6 +269,16 @@ class BillingController
                 return;
             }
         } catch (\Throwable $e) { error_log("[Billing] Course-Aktivierung Fehler: " . $e->getMessage()); }
+
+        // 2b. WP-Plugin-Kauf (v3.8) — WordPress-Plugin-Verkauf via DS24
+        try {
+            $wpPluginSvc = new \Glulando\Services\WpPluginPaymentService();
+            if ($wpPluginSvc->activateFromDs24($data)) {
+                error_log("[Billing] DS24 → WP-Plugin-Kauf aktiviert (Order {$orderId})");
+                if (!empty($data['affiliate'])) { $this->trackAffiliateConversion($data['affiliate'], $orderId, $productId, $amount); }
+                return;
+            }
+        } catch (\Throwable $e) { error_log("[Billing] WpPlugin-Aktivierung Fehler: " . $e->getMessage()); }
 
         // 3. Founders Lifetime Deal
         if ($this->isFoundersDealProduct($productId)) {
@@ -472,10 +487,11 @@ class BillingController
     }
 
     /**
-     * v3.6: Refund-Reihenfolge:
-     *   0. Pay-First-Community-Access (NEU) — VOR allen anderen Steps
+     * v3.8: Refund-Reihenfolge:
+     *   0. Pay-First-Community-Access
      *   1. Space-Refund
      *   2. Kurs/Bundle-Refund
+     *   2b. WP-Plugin-Refund (NEU v3.8)
      *   3. Addon-Refund
      *   4. Founders / Plan
      */
@@ -499,6 +515,15 @@ class BillingController
             $courseSvc = new \Glulando\Services\CoursePaymentService();
             if ($courseSvc->cancelFromDs24Refund($data)) return;
         } catch (\Throwable $e) { error_log("[Billing] Course-Refund Fehler: " . $e->getMessage()); }
+
+        // 2b. WP-Plugin-Refund (v3.8)
+        try {
+            $wpPluginSvc = new \Glulando\Services\WpPluginPaymentService();
+            if ($wpPluginSvc->cancelFromDs24Refund($data)) {
+                error_log("[Billing] DS24 Refund → WP-Plugin-Lizenz refunded");
+                return;
+            }
+        } catch (\Throwable $e) { error_log("[Billing] WpPlugin-Refund Fehler: " . $e->getMessage()); }
 
         $email=$data['email']??''; $productId=$data['product_id']??'';
         $user=$this->db->queryOne("SELECT * FROM users WHERE email=?",[$email]); if(!$user)return;
