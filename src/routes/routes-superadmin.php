@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando - SuperAdmin Routes v17.6
+ * glulando - SuperAdmin Routes v17.7
+ * v17.7 20.05.2026: + WP-Plugin-Manager Routes (Phase 1)
  * v17.6 05.05.2026: + POST /tenants/{id}/grant-slots (manuelle Slot-Vergabe ohne DS24)
  * v17.5 04.05.2026: + Upsell-Verwaltung (SuperAdminUpsellController)
  * v17.4 03.05.2026: + GET /mail-stats (SuperAdminMailStatsController)
@@ -32,6 +33,7 @@ use Glulando\Controllers\FeatureLaunchController;
 use Glulando\Controllers\PartnerReferralMapController;
 use Glulando\Controllers\SuperAdminTenantPanelController;
 use Glulando\Controllers\SuperAdminPartnerController;
+use Glulando\Controllers\WpPluginController;
 use Glulando\Middleware\AuthMiddleware;
 use Glulando\Middleware\RoleMiddleware;
 
@@ -161,6 +163,15 @@ return function ($router) {
         $r->post('/tutorial-videos', [TutorialVideoController::class, 'upsert']);
         $r->delete('/tutorial-videos/{page_key}', [TutorialVideoController::class, 'delete']);
         $r->patch('/tutorial-videos/{id}/toggle', [TutorialVideoController::class, 'toggle']);
+
+        // v17.7: WP-Plugin-Manager (Phase 1)
+        // Static routes MÜSSEN vor Wildcards stehen → courses-available zuerst.
+        $r->get('/wp-plugins',                   [WpPluginController::class, 'index']);
+        $r->post('/wp-plugins',                  [WpPluginController::class, 'create']);
+        $r->get('/wp-plugins/courses-available', [WpPluginController::class, 'availableCourses']);
+        $r->get('/wp-plugins/{id}',              [WpPluginController::class, 'show']);
+        $r->patch('/wp-plugins/{id}',            [WpPluginController::class, 'update']);
+        $r->delete('/wp-plugins/{id}',           [WpPluginController::class, 'destroy']);
 
     }, [new AuthMiddleware(), RoleMiddleware::superadmin()]);
 };
