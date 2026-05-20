@@ -1,11 +1,12 @@
 <?php
 /**
- * glulando.de — Cron: Hourly v2.0
- * v2.0: + Archive-Countdown-Runner (Posts 24h nach CTA-Ablauf archivieren)
- * v1.9: + Space Auto-Post (KI-Posts in Spaces inkl. Paid-Spaces)
- * v1.8: + LaunchMailEngine (KI-personalisierte Launch-Mails)
+ * glulando.de — Cron: Hourly v2.1
+ * v2.1 (20.05.2026): + WP-Plugin Onboarding Mails (Day 1/3/7/14)
+ * v2.0: + Archive-Countdown-Runner
+ * v1.9: + Space Auto-Post
+ * v1.8: + LaunchMailEngine
  * v1.7: + Cross-Community Discovery Emails
- * v1.6: + Email Sequence Queue (Growth Features)
+ * v1.6: + Email Sequence Queue
  * v1.5: + PremiumSpaceContentEngine
  *
  * CloudPanel Crontab (jede Stunde):
@@ -56,3 +57,7 @@ runSpaceAutoPost();
 // v2.0: Archive Countdown-Posts (24h nach CTA-Ablauf)
 require_once __DIR__ . '/../src/cron/archive-countdown-runner.php';
 runArchiveCountdown();
+
+// v2.1: WP-Plugin Onboarding-Mails (Day 1/3/7/14)
+require_once __DIR__ . '/../src/cron/wp-plugin-onboarding-runner.php';
+runWpPluginOnboarding();
