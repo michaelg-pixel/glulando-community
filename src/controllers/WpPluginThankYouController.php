@@ -1,18 +1,19 @@
 <?php
 /**
- * glulando.de — WP-Plugin Thank-You Controller v1.0 (20.05.2026)
+ * glulando.de — WP-Plugin Thank-You Controller v1.1 (20.05.2026)
+ *
+ * v1.1: Cover-Block angepasst fuer transparente PNGs:
+ *       - Kein Border-Radius/Box-Shadow am Bild (zerschneidet sonst die Transparenz)
+ *       - drop-shadow filter statt box-shadow (folgt der Alpha-Kontur)
+ *       - kein eigener Hintergrund am Container
  *
  * Oeffentliche Dankesseite nach DS24-Kauf eines WordPress-Plugins.
  *  - URL: https://glulando.de/plugin/danke/{slug}
  *  - Nutzt das Marketing-Layout (_layout-start.php / _layout-end.php)
  *    → identischer Header + Footer wie glulando.de Hauptseite
- *  - Zeigt: 3D-Cover, Plugin-Name, Beschreibung, Lizenz-Hinweis,
+ *  - Zeigt: 3D-Cover (transparent), Plugin-Name, Beschreibung, Lizenz-Hinweis,
  *    DS24-Pflichthinweis "Abbuchung durch Digistore24 GmbH"
  *  - Optional: custom thank_you_text vom SuperAdmin
- *
- * Token-Logik bewusst NICHT vorhanden — Lizenz-Key kommt per Mail,
- * Plugin-Download erfolgt im Login-Bereich. Diese Seite ist Bestaetigung
- * + Branding, kein Auto-Login.
  */
 namespace Glulando\Controllers;
 
@@ -62,9 +63,10 @@ class WpPluginThankYouController
             ? '<div style="margin:18px 0;padding:14px 18px;background:var(--surface);border:1px solid var(--border);border-radius:10px;font-size:14.5px;color:var(--ink-2);line-height:1.6">' . nl2br(htmlspecialchars((string)$p->thank_you_text, ENT_QUOTES)) . '</div>'
             : '';
 
+        // v1.1: drop-shadow statt box-shadow (folgt der Alpha-Kontur transparenter PNGs)
         $coverBlock = $cover
-            ? '<div style="margin:0 auto 28px;max-width:280px"><img src="' . $cover . '" alt="' . $name . '" style="width:100%;height:auto;border-radius:14px;box-shadow:0 24px 60px -16px rgba(15,15,15,.25);display:block" loading="eager"></div>'
-            : '<div style="margin:0 auto 28px;width:280px;height:380px;background:linear-gradient(135deg,#1E3A8A,#1E40AF);border-radius:14px;display:flex;align-items:center;justify-content:center;font-size:96px">&#128268;</div>';
+            ? '<div style="margin:0 auto 32px;max-width:300px;text-align:center"><img src="' . $cover . '" alt="' . $name . '" style="width:100%;height:auto;display:block;filter:drop-shadow(0 24px 40px rgba(15,15,15,.18)) drop-shadow(0 6px 12px rgba(15,15,15,.08))" loading="eager"></div>'
+            : '<div style="margin:0 auto 32px;width:240px;height:320px;background:linear-gradient(135deg,#dbeafe,#e0e7ff);border-radius:14px;display:flex;align-items:center;justify-content:center;font-size:80px">&#128268;</div>';
 
         $loginUrl = 'https://app.glulando.de/login';
 
