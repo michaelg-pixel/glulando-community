@@ -1,13 +1,18 @@
 <?php
 /**
- * glulando.de — WpPluginPromoteController v1.0 (20.05.2026)
+ * glulando.de — WpPluginPromoteController v1.1 (20.05.2026)
+ *
+ * v1.1 Bugfix:
+ *   - getWebappId() liest jetzt aus $GLOBALS['auth_user'] (JWT) statt $_SESSION.
+ *     Die Plattform nutzt JWT via AuthMiddleware, NIEMALS Sessions.
+ *   - users hat KEINE webapp_id, nur tenant_id. Webapp wird via
+ *     $GLOBALS['webapp_id'] (ContextSwitch) ODER tenants->webapps abgeleitet.
  *
  * Admin-Endpoints fuer KI-Experten-Plugin-Promo:
- *   GET  /admin/wp-plugins/available         — Liste verfuegbarer Plugins
- *   POST /admin/wp-plugins/{id}/generate-post — Generiert Post-Draft
+ *   GET  /admin/wp-plugins/available
+ *   POST /admin/wp-plugins/{id}/generate-post
  *
- * Rate-Limit: max. 5 Draft-Generierungen pro Webapp pro Stunde
- * (verhindert AI-Spam wenn Admin versehentlich Loop triggert).
+ * Rate-Limit: max. 5 Draft-Generierungen pro Webapp pro Stunde.
  */
 
 namespace Glulando\Controllers;
@@ -42,7 +47,6 @@ class WpPluginPromoteController
         $webappId = $this->getWebappId();
         if (!$webappId) { Response::error('Keine Community gefunden', 400); return; }
 
-        // Rate-Limit
         if ($this->isRateLimited($webappId)) {
             Response::error('Limit erreicht (max. 5 Generierungen/h). Bitte spaeter erneut.', 429);
             return;
@@ -63,15 +67,54 @@ class WpPluginPromoteController
         Response::success($result);
     }
 
+    /**
+     * v1.1: Reihenfolge der Webapp-Aufloesung:
+     *   1. $GLOBALS['webapp_id'] (ContextSwitch durch AuthMiddleware gesetzt)
+     *   2. Erste aktive Webapp des Tenant-Owners
+     */
     private function getWebappId(): int
     {
-        $uid = $_SESSION['user_id'] ?? null;
-        if (!$uid) return 0;
+        if (!empty($GLOBALS['webapp_id'])) {
+            return (int)$GLOBALS['webapp_id'];
+        }
+
+        $authUser = $GLOBALS['auth_user'] ?? null;
+        if (!$authUser) return 0;
+
+        $userId = $this->extractUserId($authUser);
+        if (!$userId) return 0;
+
+        // Tenant-Owner -> erste Webapp
         $row = $this->db->queryOne(
-            "SELECT webapp_id FROM users WHERE id = ? LIMIT 1",
-            [(int)$uid]
+            "SELECT w.id
+               FROM users u
+               JOIN tenants t ON t.owner_user_id = u.id
+               JOIN webapps w ON w.tenant_id = t.id
+              WHERE u.id = ? AND w.status = 'active'
+           ORDER BY w.id ASC LIMIT 1",
+            [$userId]
+        );
+        if ($row) return (int)$row->id;
+
+        // Fallback: User ist Moderator irgendeiner Webapp
+        $row = $this->db->queryOne(
+            "SELECT webapp_id FROM user_community_memberships
+              WHERE user_id = ? AND role IN ('moderator','admin')
+           ORDER BY id ASC LIMIT 1",
+            [$userId]
         );
         return $row ? (int)$row->webapp_id : 0;
+    }
+
+    private function extractUserId($payload): int
+    {
+        if (is_object($payload)) {
+            return (int)($payload->id ?? $payload->sub ?? 0);
+        }
+        if (is_array($payload)) {
+            return (int)($payload['id'] ?? $payload['sub'] ?? 0);
+        }
+        return 0;
     }
 
     private function isRateLimited(int $webappId): bool
