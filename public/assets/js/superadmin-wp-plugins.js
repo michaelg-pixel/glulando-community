@@ -1,9 +1,12 @@
 /**
- * superadmin-wp-plugins.js v1.6 — Plan-Builder UI
- * v1.6 (20.05.2026): JSON-Textfeld fuer Plaene ersetzt durch User-Friendly Builder
- *                    (Name + Preis + Billing-Dropdown: einmalig/monatlich/jaehrlich).
- *                    Mobile-optimiert via flex-wrap.
- * v1.5: heller Cover-Style + transparenter Hintergrund + Checkerboard-Preview.
+ * superadmin-wp-plugins.js v1.7 — Plan-Builder Bugfixes
+ * v1.7 (20.05.2026): - Komma als Dezimaltrenner akzeptieren (47,50 -> 47.5)
+ *                    - Doppelte Plan-Namen erzeugen eindeutige Keys (pro, pro-2)
+ *                    - Umlaute im Key korrekt mappen (ae/oe/ue/ss)
+ *                    - NaN-Schutz beim Preis
+ *                    - input type=text + inputmode=decimal (mobile Keyboard ok)
+ * v1.6: JSON-Textfeld -> User-Friendly Plan-Builder
+ * v1.5: heller Cover-Style + Checkerboard-Preview
  * v1.4: 401 fix — State.token + API.base + credentials:include
  * v1.3: direkter fetch ohne Retry (150s Timeout) + Hochformat 3:4 + DS24-Download
  * v1.2: KI-Cover-Generator + Thank-You-Text + Danke-URL-Copy
@@ -107,7 +110,7 @@ async function PageSuperAdminWpPlugins(_, el) {
             </div>
           </div>
 
-          <!-- Plan-Builder (ersetzt JSON-Textarea) -->
+          <!-- Plan-Builder -->
           <div class="form-group">
             <label class="form-label">Pl\u00e4ne</label>
             <div id="wpp-plans-list" style="display:flex;flex-direction:column;gap:8px"></div>
@@ -127,14 +130,24 @@ async function PageSuperAdminWpPlugins(_, el) {
   let coursesCache = [];
 
   // ── Plan-Builder ────────────────────────────────────────────────
+  function makePlanKey(name) {
+    return name.toLowerCase()
+      .replace(/\u00e4/g, 'ae').replace(/\u00f6/g, 'oe')
+      .replace(/\u00fc/g, 'ue').replace(/\u00df/g, 'ss')
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '');
+  }
+
   function addPlanRow(data) {
     data = data || {};
     const row = document.createElement('div');
     row.className = 'wpp-plan-row';
     row.style.cssText = 'display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:8px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px';
+    const priceParsed = parseFloat(data.price);
+    const priceVal = !isNaN(priceParsed) ? priceParsed : '';
     row.innerHTML = `
       <input type="text" class="form-input wpp-plan-name" placeholder="Name (z.B. Starter)" value="${H.esc(data.name || '')}" style="flex:1;min-width:120px;font-size:13px">
-      <input type="number" class="form-input wpp-plan-price" placeholder="Preis" value="${data.price != null ? data.price : ''}" min="0" step="0.01" style="width:100px;font-size:13px">
+      <input type="text" inputmode="decimal" class="form-input wpp-plan-price" placeholder="Preis" value="${priceVal}" style="width:100px;font-size:13px">
       <select class="form-input wpp-plan-billing" style="width:130px;font-size:13px">
         <option value="once">einmalig</option>
         <option value="monthly">monatlich</option>
@@ -151,14 +164,24 @@ async function PageSuperAdminWpPlugins(_, el) {
     const out = {};
     document.querySelectorAll('#wpp-plans-list .wpp-plan-row').forEach(r => {
       const name = r.querySelector('.wpp-plan-name').value.trim();
-      const priceRaw = r.querySelector('.wpp-plan-price').value.trim();
+      // Komma -> Punkt fuer deutsche Eingaben
+      const priceRaw = r.querySelector('.wpp-plan-price').value.trim().replace(',', '.');
       const billing = r.querySelector('.wpp-plan-billing').value;
       if (!name) return;
-      const key = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || name.toLowerCase();
-      const plan = {};
-      if (priceRaw !== '') plan.price = parseFloat(priceRaw);
+
+      // Eindeutigen Key generieren (verhindert dass doppelte Namen sich ueberschreiben)
+      const baseKey = makePlanKey(name) || 'plan';
+      let key = baseKey;
+      let i = 2;
+      while (out[key]) { key = baseKey + '-' + i; i++; }
+
+      const plan = { label: name };
+      if (priceRaw !== '') {
+        const price = parseFloat(priceRaw);
+        if (!isNaN(price) && price >= 0) plan.price = price;
+      }
       if (billing && billing !== 'once') plan.billing = billing;
-      plan.label = name; // Original-Anzeigename behalten
+
       out[key] = plan;
     });
     return Object.keys(out).length ? out : null;
@@ -470,9 +493,9 @@ async function PageSuperAdminWpPlugins(_, el) {
 // ── Route registrieren ─────────────────────────────────────────────
 if (typeof Router !== 'undefined' && Router.add) {
   Router.add('/superadmin/wp-plugins', PageSuperAdminWpPlugins, { auth: true, superadmin: true });
-  console.log('[sa-wp-plugins v1.6] Route registered');
+  console.log('[sa-wp-plugins v1.7] Route registered');
 } else {
-  console.error('[sa-wp-plugins v1.6] Router not available!');
+  console.error('[sa-wp-plugins v1.7] Router not available!');
 }
 
 // ── Sidebar-Link injizieren ────────────────────────────────────────
