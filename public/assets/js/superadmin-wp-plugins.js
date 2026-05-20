@@ -1,14 +1,19 @@
 /**
- * superadmin-wp-plugins.js v1.4 — Phase 1 + Cover/Thank-You
- * v1.4 (20.05.2026): FIX 401 — Token aus State.token + API.base + credentials:'include'
- *                    (statt nicht-existierender API.getToken())
- * v1.3: direkter fetch ohne Retry (150s Timeout) + Hochformat-Preview 3:4 + DS24-Download
+ * superadmin-wp-plugins.js v1.5 — Phase 1 + Cover/Thank-You
+ * v1.5 (20.05.2026): heller Cover-Style + transparenter Hintergrund.
+ *                    Checkerboard-Pattern hinter Vorschau (zeigt Transparenz).
+ *                    Download-Label: PNG statt JPG.
+ * v1.4: 401 fix — State.token + API.base + credentials:include
+ * v1.3: direkter fetch ohne Retry (150s Timeout) + Hochformat 3:4 + DS24-Download
  * v1.2: KI-Cover-Generator + Thank-You-Text + Danke-URL-Copy
  * v1.1: Router-Conditional fix + Sidebar-Inject
  */
 
 async function PageSuperAdminWpPlugins(_, el) {
   if (typeof Layout !== 'undefined' && Layout.setTitle) Layout.setTitle('WP-Plugins');
+
+  // Checkerboard-Pattern als Data-URI (zeigt Transparenz wie Photoshop)
+  const CHECKER_BG = "background-image:linear-gradient(45deg,#e2e8f0 25%,transparent 25%),linear-gradient(-45deg,#e2e8f0 25%,transparent 25%),linear-gradient(45deg,transparent 75%,#e2e8f0 75%),linear-gradient(-45deg,transparent 75%,#e2e8f0 75%);background-size:14px 14px;background-position:0 0,0 7px,7px -7px,-7px 0px;background-color:#fff;";
 
   el.innerHTML = `
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:20px;gap:8px;flex-wrap:wrap">
@@ -72,15 +77,15 @@ async function PageSuperAdminWpPlugins(_, el) {
             </div>
 
             <div class="form-group" style="margin-bottom:10px">
-              <label class="form-label">3D-Produktcover (Hochformat)</label>
+              <label class="form-label">3D-Produktcover (Hochformat, transparent)</label>
               <div id="wpp-cover-wrap" style="display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap">
-                <div id="wpp-cover-preview" style="width:135px;height:180px;background:#f1f5f9;border:1px dashed #cbd5e1;border-radius:10px;display:flex;align-items:center;justify-content:center;color:#94a3b8;font-size:11px;text-align:center;padding:8px;flex-shrink:0">Kein Cover</div>
+                <div id="wpp-cover-preview" data-empty="1" style="width:135px;height:180px;background:#f1f5f9;border:1px dashed #cbd5e1;border-radius:10px;display:flex;align-items:center;justify-content:center;color:#94a3b8;font-size:11px;text-align:center;padding:8px;flex-shrink:0">Kein Cover</div>
                 <div style="flex:1;min-width:200px;display:flex;flex-direction:column;gap:8px">
                   <button type="button" class="btn btn-secondary btn-sm" id="wpp-cover-gen">🎨 KI-Cover generieren</button>
-                  <a id="wpp-cover-dl-ds24" class="btn btn-primary btn-sm" download style="display:none;text-align:center;font-size:12px">⬇ Download für DS24 (500×667)</a>
-                  <a id="wpp-cover-dl-full" class="btn btn-ghost btn-sm" download style="display:none;text-align:center;font-size:12px">⬇ Original (768×1024)</a>
+                  <a id="wpp-cover-dl-ds24" class="btn btn-primary btn-sm" download style="display:none;text-align:center;font-size:12px">⬇ Download für DS24 (500×667 PNG)</a>
+                  <a id="wpp-cover-dl-full" class="btn btn-ghost btn-sm" download style="display:none;text-align:center;font-size:12px">⬇ Original (768×1024 PNG)</a>
                   <div class="text-sm text-muted" style="font-size:11.5px;line-height:1.4">
-                    Hochformat 3:4. KI-Generierung dauert ~20-60 Sek. Nutzt deine API-Keys aus community.glulando.de.
+                    Hochformat 3:4, hell & freundlich, <strong>transparenter Hintergrund</strong>. KI-Generierung ~30-60 Sek über deine API-Keys.
                   </div>
                 </div>
               </div>
@@ -172,9 +177,10 @@ async function PageSuperAdminWpPlugins(_, el) {
     const coverBadge = p.cover_url ? '<span class="badge" style="background:#10b981;color:#fff">🎨 Cover</span>' : '';
     const licenses = `<span class="text-sm" style="color:var(--muted,#666)">${p.active_license_count}/${p.license_count} Lizenzen aktiv</span>`;
 
+    // Thumbnail im Hochformat 3:4 mit hellem Hintergrund (zeigt transparente Covers)
     const thumb = p.cover_url
-      ? `<img src="${H.esc(p.cover_url)}" alt="" style="width:48px;height:64px;object-fit:cover;border-radius:8px;flex-shrink:0">`
-      : '<div style="width:48px;height:64px;background:linear-gradient(135deg,#1E3A8A,#1E40AF);border-radius:8px;flex-shrink:0;display:flex;align-items:center;justify-content:center;font-size:22px">🔌</div>';
+      ? `<img src="${H.esc(p.cover_url)}" alt="" style="width:48px;height:64px;object-fit:contain;border-radius:8px;flex-shrink:0;background:#f8fafc;padding:2px">`
+      : '<div style="width:48px;height:64px;background:linear-gradient(135deg,#dbeafe,#e0e7ff);border-radius:8px;flex-shrink:0;display:flex;align-items:center;justify-content:center;font-size:22px">🔌</div>';
 
     return `
       <div class="card" style="padding:14px;display:flex;gap:12px;align-items:center;flex-wrap:wrap">
@@ -211,19 +217,16 @@ async function PageSuperAdminWpPlugins(_, el) {
     const dlDs24 = document.getElementById('wpp-cover-dl-ds24');
     const dlFull = document.getElementById('wpp-cover-dl-full');
     if (url) {
-      wrap.innerHTML = `<img src="${H.esc(url)}" alt="Cover" style="width:100%;height:100%;object-fit:cover;border-radius:10px">`;
-      wrap.style.padding = '0';
-      wrap.style.background = 'transparent';
-      wrap.style.border = 'none';
+      wrap.innerHTML = `<img src="${H.esc(url)}" alt="Cover" style="width:100%;height:100%;object-fit:contain;border-radius:10px">`;
+      // Checkerboard-Pattern damit Transparenz sichtbar wird
+      wrap.style.cssText = `width:135px;height:180px;border-radius:10px;flex-shrink:0;padding:4px;border:1px solid #e2e8f0;${CHECKER_BG}`;
       dlDs24.href = urlDs24 || url;
       dlDs24.style.display = 'inline-flex';
       dlFull.href = url;
       dlFull.style.display = 'inline-flex';
     } else {
       wrap.innerHTML = 'Kein Cover';
-      wrap.style.padding = '8px';
-      wrap.style.background = '#f1f5f9';
-      wrap.style.border = '1px dashed #cbd5e1';
+      wrap.style.cssText = 'width:135px;height:180px;background:#f1f5f9;border:1px dashed #cbd5e1;border-radius:10px;display:flex;align-items:center;justify-content:center;color:#94a3b8;font-size:11px;text-align:center;padding:8px;flex-shrink:0';
       dlDs24.style.display = 'none';
       dlDs24.href = '#';
       dlFull.style.display = 'none';
@@ -315,11 +318,7 @@ async function PageSuperAdminWpPlugins(_, el) {
   }
 
   /**
-   * v1.4: Direkter fetch mit korrektem Token-Handling.
-   * Token: State.token (gleiche Quelle wie API.request).
-   * Base:  API.base (z.B. /api/v1).
-   * credentials:'include' damit Session-Cookie mitgeht.
-   * Timeout 150s — kein Retry-Loop.
+   * v1.4+: Direkter fetch — Token aus State.token, Base aus API.base.
    */
   async function generateCover() {
     if (!editingId) {
@@ -434,9 +433,9 @@ async function PageSuperAdminWpPlugins(_, el) {
 // ── Route registrieren ─────────────────────────────────────────────
 if (typeof Router !== 'undefined' && Router.add) {
   Router.add('/superadmin/wp-plugins', PageSuperAdminWpPlugins, { auth: true, superadmin: true });
-  console.log('[sa-wp-plugins v1.4] Route registered');
+  console.log('[sa-wp-plugins v1.5] Route registered');
 } else {
-  console.error('[sa-wp-plugins v1.4] Router not available!');
+  console.error('[sa-wp-plugins v1.5] Router not available!');
 }
 
 // ── Sidebar-Link injizieren ────────────────────────────────────────
