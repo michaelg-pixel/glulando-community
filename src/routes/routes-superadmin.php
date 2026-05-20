@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando - SuperAdmin Routes v17.9
+ * glulando - SuperAdmin Routes v18.0
+ * v18.0 20.05.2026: + WP-Plugin Trial-Endpoint (POST /wp-plugins/licenses/trial)
  * v17.9 20.05.2026: + WP-Plugin Phase 3 — Lizenz-Uebersicht + Analytics.
  *       Static routes (/licenses, /analytics, /checks) VOR /wp-plugins/{id}.
  * v17.8 20.05.2026: + POST /wp-plugins/{id}/generate-cover (KI-3D-Cover via fal.ai/Gemini/GPT-Image-1).
@@ -38,6 +39,7 @@ use Glulando\Controllers\SuperAdminTenantPanelController;
 use Glulando\Controllers\SuperAdminPartnerController;
 use Glulando\Controllers\WpPluginController;
 use Glulando\Controllers\WpPluginLicenseAdminController;
+use Glulando\Controllers\WpPluginTrialController;
 use Glulando\Middleware\AuthMiddleware;
 use Glulando\Middleware\RoleMiddleware;
 
@@ -174,6 +176,10 @@ return function ($router) {
         $r->get('/wp-plugins/licenses',                  [WpPluginLicenseAdminController::class, 'index']);
         $r->get('/wp-plugins/analytics',                 [WpPluginLicenseAdminController::class, 'analytics']);
         $r->get('/wp-plugins/checks',                    [WpPluginLicenseAdminController::class, 'checks']);
+
+        // v18.0: Trial-Lizenz manuell vergeben (STATIC, vor /licenses/{id})
+        $r->post('/wp-plugins/licenses/trial',           [WpPluginTrialController::class, 'adminCreate']);
+
         $r->get('/wp-plugins/licenses/{id}',             [WpPluginLicenseAdminController::class, 'show']);
         $r->patch('/wp-plugins/licenses/{id}',           [WpPluginLicenseAdminController::class, 'update']);
         $r->delete('/wp-plugins/licenses/{id}/domain',   [WpPluginLicenseAdminController::class, 'removeDomain']);
