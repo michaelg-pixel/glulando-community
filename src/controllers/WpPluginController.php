@@ -1,16 +1,12 @@
 <?php
 /**
- * WpPluginController v1.3 (20.05.2026)
+ * WpPluginController v1.3.1 (20.05.2026)
  *
- * SuperAdmin-CRUD für den WP-Plugin-Katalog.
- * Doku: docs/WP_PLUGIN_MANAGER.md
- *
- * v1.3 (20.05.2026):
- *   - + is_bundle / bundled_plugin_ids (Bundle-Logik).
- *   - Validation: Bundle darf kein anderes Bundle enthalten (kein Nested).
- *   - Validation: alle bundle-items muessen existieren + nicht disabled sein.
- *   - normalize() liefert auch Bundle-Item-Details (Namen) zurueck.
- * v1.2: generateCover nutzt WpPluginCoverService (768x1024 + DS24 500x667).
+ * v1.3.1 Bugfix:
+ *   - JSON_CONTAINS erwartet JSON-encoded value (json_encode($id) statt (string)$id),
+ *     sonst matcht "3" nicht gegen 3 im JSON-Array.
+ * v1.3: + is_bundle / bundled_plugin_ids (Bundle-Logik) + Anti-Nested-Validation.
+ * v1.2: generateCover nutzt WpPluginCoverService.
  * v1.1: + cover_url + thank_you_text + generateCover-Endpoint.
  */
 
@@ -161,13 +157,14 @@ class WpPluginController
             return;
         }
 
-        // Wenn Plugin in einem Bundle enthalten ist, blockieren
+        // v1.3.1 BUGFIX: JSON_CONTAINS braucht JSON-encoded value (3 statt "3"),
+        // sonst matcht der String-Vergleich nicht gegen Numbers im JSON-Array.
         $usedInBundle = $this->db->queryOne(
             "SELECT id, name FROM wp_plugins
               WHERE is_bundle = 1
                 AND JSON_CONTAINS(bundled_plugin_ids, ?, '$')
               LIMIT 1",
-            [(string)$id]
+            [json_encode($id)]
         );
         if ($usedInBundle) {
             Response::error(
@@ -255,9 +252,6 @@ class WpPluginController
         return is_array($data) ? $data : [];
     }
 
-    /**
-     * @return array{0:?string,1:array} [errorMessage, normalizedPayload]
-     */
     private function validate(array $data, bool $isPatch, int $existingId = 0): array
     {
         $slug = isset($data['slug']) ? trim((string)$data['slug']) : null;
@@ -312,7 +306,7 @@ class WpPluginController
             elseif (strlen($thankYou) > 5000) return ['thank_you_text zu lang (max. 5000 Zeichen)', []];
         }
 
-        // ── Bundle-Logik (v1.3) ──────────────────────────────────────
+        // ── Bundle-Logik ─────────────────────────────────────────────
         $isBundle = !empty($data['is_bundle']);
         $bundleIds = null;
 
@@ -321,7 +315,6 @@ class WpPluginController
             if (is_string($raw)) $raw = json_decode($raw, true);
             if (!is_array($raw)) return ['bundled_plugin_ids muss Array sein', []];
 
-            // Numerisch + eindeutig + nicht das Plugin selbst
             $bundleIds = [];
             foreach ($raw as $pid) {
                 $pid = (int)$pid;
@@ -350,11 +343,9 @@ class WpPluginController
             }
         }
 
-        // Wenn is_bundle gesetzt aber keine Items -> Fehler
-        if ($isBundle && (empty($bundleIds))) {
+        if ($isBundle && empty($bundleIds)) {
             return ['Bundle muss mindestens 1 Plugin enthalten', []];
         }
-        // Wenn Items vorhanden aber is_bundle=false -> auto-set
         if (!$isBundle && !empty($bundleIds)) {
             $isBundle = true;
         }
@@ -388,7 +379,6 @@ class WpPluginController
             }
         }
 
-        // Bundle-Item-Details (Namen) auflösen
         $bundleItems = [];
         if (!empty($bundleIds)) {
             $placeholders = implode(',', array_fill(0, count($bundleIds), '?'));
