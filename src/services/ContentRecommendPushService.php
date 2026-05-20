@@ -1,8 +1,12 @@
 <?php
 /**
- * ContentRecommendPushService v2.0
+ * ContentRecommendPushService v2.1
  * KI-gesteuerte Kurs/Webinar-Empfehlungen via Push.
  *
+ * v2.1: FIX - URLs als Slug bauen statt numerischer ID.
+ *       SPA-Route ist /courses/:slug; bei /courses/47 lieferte API 404.
+ *       Push-Klick landete daher auf "Kurs nicht gefunden". Slug aus
+ *       courses.slug genutzt; Fallback auf ID wenn slug leer.
  * v2.0: KI-personalisierte Push-Texte fuer course_new + course_continue
  *       via PushTextPersonalizer (Gemini Flash). Fallback auf Templates.
  * v1.0: Regelbasiert, statische Templates.
@@ -56,8 +60,9 @@ class ContentRecommendPushService
         $wid = (int)$wa->id;
         $coachName = $wa->bubble_coach_name ?: $wa->name ?: 'Dein Coach';
 
+        // v2.1: slug mitselektieren fuer Push-URL-Aufbau
         $courses = $this->db->query(
-            "SELECT id, title, description FROM courses
+            "SELECT id, title, description, slug FROM courses
              WHERE webapp_id = ? AND status = 'published'
              ORDER BY created_at DESC LIMIT 30", [$wid]
         );
@@ -159,6 +164,23 @@ class ContentRecommendPushService
         return $result;
     }
 
+    /**
+     * v2.1: Helper - baut Kurs-URL aus Slug (Fallback ID), URL-encoded.
+     */
+    private function courseUrl($course): string
+    {
+        $slug = '';
+        if (is_object($course)) {
+            $slug = trim((string)($course->slug ?? ''));
+            $id   = (int)($course->course_id ?? $course->id ?? 0);
+        } else {
+            $slug = trim((string)($course['slug'] ?? ''));
+            $id   = (int)($course['course_id'] ?? $course['id'] ?? 0);
+        }
+        if ($slug !== '') return '/courses/' . rawurlencode($slug);
+        return '/courses/' . $id;
+    }
+
     private function findBestRecommendation(
         int $wid, int $userId, array $courses, array $webinars
     ): ?array {
@@ -168,8 +190,9 @@ class ContentRecommendPushService
         );
         $completedIds = array_map(fn($r) => (int)$r->course_id, $completed);
 
+        // v2.1: slug mitselektieren fuer course_continue-URL
         $inProgress = $this->db->query(
-            "SELECT cp.course_id, cp.progress_percent, c.title
+            "SELECT cp.course_id, cp.progress_percent, c.title, c.slug
              FROM course_progress cp
              JOIN courses c ON c.id = cp.course_id
              WHERE cp.user_id = ? AND cp.completed = 0
@@ -191,7 +214,7 @@ class ContentRecommendPushService
                 'id'       => (int)$ip->course_id,
                 'title'    => $ip->title,
                 'progress' => (int)$ip->progress_percent,
-                'url'      => '/courses/' . $ip->course_id,
+                'url'      => $this->courseUrl($ip),
             ];
         }
 
@@ -232,7 +255,7 @@ class ContentRecommendPushService
                     'id'        => (int)$c->id,
                     'title'     => $c->title,
                     'relevance' => $relevance,
-                    'url'       => '/courses/' . $c->id,
+                    'url'       => $this->courseUrl($c),
                 ];
             }
         }
