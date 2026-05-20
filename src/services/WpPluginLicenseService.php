@@ -1,13 +1,19 @@
 <?php
 /**
- * glulando.de — WP-Plugin License Service v1.0 (20.05.2026)
+ * glulando.de — WP-Plugin License Service v1.1 (20.05.2026)
+ *
+ * v1.1 Bugfixes:
+ *  - BUG #3: htmlspecialchars fuer alle dynamischen Felder im Mail-HTML
+ *  - BUG #9: Race-Condition-Schutz via INSERT ... ON DUPLICATE KEY (nutzt
+ *    den neuen UNIQUE-Index uniq_ds24_order auf ds24_order_id)
+ *  - Mail-Versand laeuft nur bei NEU erstellter Lizenz, nicht bei doppeltem IPN
  *
  * Erzeugt Lizenz-Keys fuer WordPress-Plugins nach DS24-Kauf und
  * versendet Lizenz-Mail (Mailjet) an den Kaeufer.
  *
- *  - Lizenz-Key Format: GLPL-XXXX-XXXX-XXXX-XXXX (24 Zeichen mit Dashes)
+ *  - Lizenz-Key Format: GLPL-XXXX-XXXX-XXXX-XXXX
  *  - Schreibt in wp_plugin_licenses (status='active')
- *  - Sendet Mail mit Lizenz-Key, Download-Link, Anleitung
+ *  - Sendet Mail mit Lizenz-Key, Anleitung
  *  - Idempotent: existierende Lizenz fuer ds24_order_id wird nicht doppelt erstellt
  */
 
@@ -22,8 +28,7 @@ class WpPluginLicenseService
     public function __construct() { $this->db = Database::getInstance(); }
 
     /**
-     * Erzeugt eine Lizenz fuer einen WP-Plugin-Kauf.
-     * @return array{success:bool, license_key?:string, license_id?:int, error?:string}
+     * @return array{success:bool, license_key?:string, license_id?:int, was_new?:bool, error?:string}
      */
     public function createLicense(int $pluginId, string $email, string $orderId, array $ipnData = []): array
     {
@@ -31,18 +36,19 @@ class WpPluginLicenseService
             return ['success' => false, 'error' => 'pluginId/email fehlt'];
         }
 
-        // Idempotenz: existierende Lizenz fuer diese order_id
+        // Idempotenz: existierende Lizenz fuer diese order_id (v1.1: UNIQUE-Index schuetzt)
         if ($orderId !== '') {
             $existing = $this->db->queryOne(
                 "SELECT id, license_key FROM wp_plugin_licenses WHERE ds24_order_id = ? LIMIT 1",
                 [$orderId]
             );
             if ($existing) {
-                error_log("[WpPluginLicense] Lizenz existiert bereits fuer Order {$orderId}");
+                error_log("[WpPluginLicense] Lizenz existiert bereits fuer Order {$orderId} — kein erneuter Mail-Versand");
                 return [
-                    'success' => true,
+                    'success'     => true,
                     'license_key' => $existing->license_key,
-                    'license_id' => (int)$existing->id,
+                    'license_id'  => (int)$existing->id,
+                    'was_new'     => false,
                 ];
             }
         }
@@ -61,40 +67,66 @@ class WpPluginLicenseService
         $user = $this->db->queryOne("SELECT id FROM users WHERE email = ? LIMIT 1", [$email]);
         if ($user) $userId = (int)$user->id;
 
-        // Plan aus IPN ableiten (optional)
+        // Plan aus IPN ableiten
         $plan = (string)($ipnData['product_name_intern'] ?? $ipnData['product_name'] ?? 'standard');
         $plan = mb_substr($plan, 0, 50);
 
-        // Lizenz-Key generieren (24 Zeichen, 4-Blocks, kollisionsfest)
         $licenseKey = $this->generateUniqueLicenseKey();
 
-        $licenseId = $this->db->insert(
-            "INSERT INTO wp_plugin_licenses
-                (plugin_id, license_key, user_id, customer_email, plan,
-                 max_domains, ds24_order_id, status, purchased_at, activated_at)
-             VALUES (?, ?, ?, ?, ?, 1, ?, 'active', NOW(), NOW())",
-            [$pluginId, $licenseKey, $userId, $email, $plan, $orderId]
-        );
+        // v1.1: Race-Condition-Schutz — falls 2 parallele IPNs derselben order_id
+        // gleichzeitig durchlaufen, gewinnt der erste via UNIQUE-Index.
+        try {
+            $licenseId = $this->db->insert(
+                "INSERT INTO wp_plugin_licenses
+                    (plugin_id, license_key, user_id, customer_email, plan,
+                     max_domains, ds24_order_id, status, purchased_at, activated_at)
+                 VALUES (?, ?, ?, ?, ?, 1, ?, 'active', NOW(), NOW())",
+                [$pluginId, $licenseKey, $userId, $email, $plan, $orderId]
+            );
+        } catch (\PDOException $e) {
+            // Race-Condition: andere Session hat in der Zwischenzeit eingefuegt
+            if ($e->getCode() === '23000' || str_contains($e->getMessage(), 'Duplicate')) {
+                $existing = $this->db->queryOne(
+                    "SELECT id, license_key FROM wp_plugin_licenses WHERE ds24_order_id = ? LIMIT 1",
+                    [$orderId]
+                );
+                if ($existing) {
+                    error_log("[WpPluginLicense] Race-Condition abgefangen fuer Order {$orderId}");
+                    return [
+                        'success'     => true,
+                        'license_key' => $existing->license_key,
+                        'license_id'  => (int)$existing->id,
+                        'was_new'     => false,
+                    ];
+                }
+            }
+            error_log("[WpPluginLicense] DB-Fehler: " . $e->getMessage());
+            return ['success' => false, 'error' => 'DB-Fehler bei Lizenz-Erstellung'];
+        }
 
-        // Mail versenden
-        $mailSent = $this->sendLicenseEmail($email, (string)$plugin->name, (string)$plugin->slug,
-                                            $licenseKey, (string)($plugin->current_version ?? '1.0.0'),
-                                            (string)($ipnData['address_first_name'] ?? ''));
+        // Mail nur bei NEU erstellter Lizenz
+        $mailSent = $this->sendLicenseEmail(
+            $email,
+            (string)$plugin->name,
+            (string)$plugin->slug,
+            $licenseKey,
+            (string)($plugin->current_version ?? '1.0.0'),
+            (string)($ipnData['address_first_name'] ?? '')
+        );
 
         error_log("[WpPluginLicense] Lizenz #{$licenseId} fuer {$email} (Plugin {$plugin->slug}, Order {$orderId}) " . ($mailSent ? 'OK' : 'mail-failed'));
 
         return [
-            'success' => true,
+            'success'     => true,
             'license_key' => $licenseKey,
-            'license_id' => (int)$licenseId,
+            'license_id'  => (int)$licenseId,
+            'was_new'     => true,
         ];
     }
 
     private function generateUniqueLicenseKey(): string
     {
-        // Format: GLPL-XXXX-XXXX-XXXX-XXXX (24 Zeichen)
-        // Charset ohne Verwechselungen (kein 0/O, 1/I)
-        $chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+        $chars  = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
         $maxLen = strlen($chars);
 
         for ($attempt = 0; $attempt < 5; $attempt++) {
@@ -109,10 +141,12 @@ class WpPluginLicenseService
             $exists = $this->db->queryOne("SELECT id FROM wp_plugin_licenses WHERE license_key = ?", [$key]);
             if (!$exists) return $key;
         }
-        // Fallback: timestamp-suffix
         return 'GLPL-' . substr(md5(microtime(true) . random_bytes(8)), 0, 19);
     }
 
+    /**
+     * v1.1: alle dynamischen Werte mit htmlspecialchars escaped (XSS-Schutz im Mail-HTML)
+     */
     private function sendLicenseEmail(string $email, string $pluginName, string $pluginSlug,
                                        string $licenseKey, string $version, string $firstName): bool
     {
@@ -123,11 +157,15 @@ class WpPluginLicenseService
                 return false;
             }
 
-            $name = trim($firstName) ?: 'Hallo';
-            $loginUrl = 'https://app.glulando.de/login';
-            $dankeUrl = 'https://glulando.de/plugin/danke/' . urlencode($pluginSlug);
+            $nameRaw   = trim($firstName) ?: 'Hallo';
+            $nameEsc   = htmlspecialchars($nameRaw, ENT_QUOTES, 'UTF-8');
+            $pluginEsc = htmlspecialchars($pluginName, ENT_QUOTES, 'UTF-8');
+            $versionEsc= htmlspecialchars($version, ENT_QUOTES, 'UTF-8');
+            $keyEsc    = htmlspecialchars($licenseKey, ENT_QUOTES, 'UTF-8');
+            $loginUrl  = 'https://app.glulando.de/login';
 
-            $subject = "\u{1F511} Deine Lizenz fuer {$pluginName}";
+            // Subject: Plugin-Name escaped (verhindert Header-Injection)
+            $subject = "\u{1F511} Deine Lizenz fuer " . str_replace(["\r", "\n"], '', $pluginName);
 
             $html = "<!DOCTYPE html><html><head><meta charset='utf-8'></head>"
                 . "<body style='margin:0;padding:0;background:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,sans-serif;'>"
@@ -136,14 +174,14 @@ class WpPluginLicenseService
                 . "<tr><td style='background:#1E40AF;padding:20px 24px;'>"
                 . "<span style='color:#fff;font-size:20px;font-weight:700;'>glulando</span></td></tr>"
                 . "<tr><td style='padding:32px 24px;'>"
-                . "<h1 style='margin:0 0 8px;font-size:22px;color:#1e293b;'>" . htmlspecialchars($pluginName) . "</h1>"
-                . "<p style='margin:0 0 24px;font-size:14px;color:#64748b;'>Version " . htmlspecialchars($version) . "</p>"
+                . "<h1 style='margin:0 0 8px;font-size:22px;color:#1e293b;'>{$pluginEsc}</h1>"
+                . "<p style='margin:0 0 24px;font-size:14px;color:#64748b;'>Version {$versionEsc}</p>"
                 . "<div style='font-size:15px;line-height:1.6;color:#475569;'>"
-                . "<p>Hallo {$name},</p>"
+                . "<p>Hallo {$nameEsc},</p>"
                 . "<p>vielen Dank fuer deinen Kauf! Hier ist dein Lizenz-Key:</p>"
                 . "<div style='background:#f8fafc;border:2px solid #1E40AF;border-radius:8px;padding:16px;margin:20px 0;text-align:center;'>"
                 . "<div style='font-size:11px;color:#94a3b8;text-transform:uppercase;letter-spacing:.5px;margin-bottom:6px;'>Dein Lizenz-Key</div>"
-                . "<code style='font-size:18px;font-weight:700;color:#1e293b;letter-spacing:1px;font-family:monospace;'>{$licenseKey}</code>"
+                . "<code style='font-size:18px;font-weight:700;color:#1e293b;letter-spacing:1px;font-family:monospace;'>{$keyEsc}</code>"
                 . "</div>"
                 . "<p><strong>So aktivierst du das Plugin:</strong></p>"
                 . "<ol style='margin:8px 0 16px 20px;padding:0;'>"
@@ -161,16 +199,13 @@ class WpPluginLicenseService
                 . "</td></tr>"
                 . "</table></td></tr></table></body></html>";
 
-            return $ms->send($email, $name, $subject, $html);
+            return $ms->send($email, $nameRaw, $subject, $html);
         } catch (\Throwable $e) {
             error_log("[WpPluginLicense] Mail-Fehler: " . $e->getMessage());
             return false;
         }
     }
 
-    /**
-     * Suspended/refunded markieren (fuer Refund-IPN)
-     */
     public function refundByOrderId(string $orderId): bool
     {
         if ($orderId === '') return false;
