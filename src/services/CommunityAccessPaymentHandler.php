@@ -1,13 +1,13 @@
 <?php
 /**
- * glulando.de — Community Access Payment Handler v1.2
+ * glulando.de — Community Access Payment Handler v1.3
  *
+ * v1.3 20.05.2026: Fix parseAccessUntil — Fallback +1 Tag statt +30 Tage,
+ *       um nicht versehentlich zusätzliche bezahlte Zeit zu schenken,
+ *       wenn DS24 next_payment_at fehlt oder in der Vergangenheit liegt.
  * v1.2 20.05.2026: + cancelFromDs24Subscription() — bei Monatsabo-Kündigung
- *       (DS24 Event subscription_cancelled) wird NICHT sofort gesperrt,
- *       sondern users.paid_access_until = next_payment_at gesetzt.
- *       Der tägliche Cron sperrt erst nach Ablauf der bezahlten Periode.
- *       activateFromDs24 räumt paid_access_until bei Reaktivierung (Re-Pay).
- * v1.1 16.05.2026: Fix INSERT — signup_source_id aus INSERT-Liste entfernt.
+ *       wird users.paid_access_until = next_payment_at gesetzt.
+ * v1.1 16.05.2026: Fix INSERT — signup_source_id raus.
  *
  * Pay-First-Community-Aktivierung/Kündigung aus DS24-IPN.
  * Lookup: webapp_access_settings.member_digistore_product_id (member_paid_enabled=1)
@@ -65,14 +65,12 @@ class CommunityAccessPaymentHandler
             try { DigistoreTrackingService::confirmDelivery($orderId, $webappId); }
             catch (\Throwable $e) { error_log("[CommunityAccess] Delivery-Confirm Fehler: " . $e->getMessage()); }
         } else {
-            // v1.2: Reaktivierung räumt paid_access_until + setzt status=active
             if (($user->status ?? '') !== 'active') {
                 $this->db->execute(
                     "UPDATE users SET status = 'active', paid_access_until = NULL WHERE id = ?",
                     [$user->id]
                 );
             } else {
-                // User noch aktiv (z.B. Re-Pay vor Ablauf der gekündigten Periode) — Frist löschen
                 $this->db->execute("UPDATE users SET paid_access_until = NULL WHERE id = ?", [$user->id]);
             }
         }
@@ -83,11 +81,6 @@ class CommunityAccessPaymentHandler
         return true;
     }
 
-    /**
-     * v1.2: Monatsabo-Kündigung — Zugang läuft bis Periodenende.
-     * Setzt users.paid_access_until auf das nächste geplante Abbuchungsdatum.
-     * Der tägliche Cron (UserAccessExpiryRunner) sperrt erst nach Ablauf.
-     */
     public function cancelFromDs24Subscription(array $data): bool
     {
         $productId = trim((string)($data['product_id'] ?? ''));
@@ -104,8 +97,6 @@ class CommunityAccessPaymentHandler
         );
         if (!$user) return true;
 
-        // DS24 liefert üblicherweise next_payment_at (Y-m-d) oder pay_date_next.
-        // Fallback: +30 Tage ab jetzt.
         $accessUntil = $this->parseAccessUntil($data);
 
         $this->db->execute(
@@ -135,7 +126,6 @@ class CommunityAccessPaymentHandler
         );
         if (!$user) return true;
 
-        // Refund = sofortige Sperre (kein Zugang bis Periodenende)
         $this->db->execute(
             "UPDATE users SET status = 'suspended', paid_access_until = NULL WHERE id = ?",
             [$user->id]
@@ -146,6 +136,11 @@ class CommunityAccessPaymentHandler
         return true;
     }
 
+    /**
+     * v1.3: Fallback nur +1 Tag (Gnadenfrist).
+     * Wenn DS24 next_payment_at sendet UND in der Zukunft liegt → das nehmen.
+     * Sonst: knapper Default, damit kein versehentlicher Gratis-Monat entsteht.
+     */
     private function parseAccessUntil(array $data): string
     {
         $candidates = ['next_payment_at', 'pay_date_next', 'next_renewal_at', 'rebill_date'];
@@ -157,7 +152,8 @@ class CommunityAccessPaymentHandler
                 return date('Y-m-d H:i:s', $ts);
             }
         }
-        return date('Y-m-d H:i:s', strtotime('+30 days'));
+        error_log("[CommunityAccess] WARN parseAccessUntil: kein gueltiges next_payment_at — Fallback +1 Tag");
+        return date('Y-m-d H:i:s', strtotime('+1 day'));
     }
 
     private function resolveWebapp(string $productId): ?object
