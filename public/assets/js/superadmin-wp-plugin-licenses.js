@@ -1,11 +1,16 @@
 /**
- * superadmin-wp-plugin-licenses.js v1.0 (20.05.2026) — Phase 3
+ * superadmin-wp-plugin-licenses.js v1.1 (20.05.2026) — Phase 3 Bugfixes
+ *
+ * v1.1 Bugfixes:
+ *  - BUG #1: API.del() ignoriert Body → Domain als Query-Param
+ *  - BUG #8: loadLicenses() rendert nicht mehr die ganze Toolbar neu
+ *    (Fokus blieb nicht im Suchfeld). Toolbar wird 1× gemountet, nur Tabelle aktualisiert.
+ *  - openLicenseDetail erst nach erfolgreichem Load anzeigen (sonst Flash)
  *
  * SuperAdmin-Page: WP-Plugin Lizenzen + Analytics.
  * Route: /superadmin/wp-plugin-licenses
  *
  * 3 Tabs: Lizenzen | Analytics | Verify-Checks
- * Mobile-first, identisches Look-&-Feel wie superadmin-wp-plugins.js
  */
 
 async function PageSuperAdminWpPluginLicenses(_, el) {
@@ -36,17 +41,18 @@ async function PageSuperAdminWpPluginLicenses(_, el) {
     </div>
   `;
 
-  let activeTab = 'licenses';
   let filters = { q: '', status: 'all', plugin_id: 0 };
+  let licensesToolbarMounted = false;
 
   function switchTab(name) {
-    activeTab = name;
     document.querySelectorAll('.wppl-tab').forEach(b => {
       const active = b.dataset.tab === name;
       b.style.color = active ? '#1e293b' : '#64748b';
       b.style.borderBottom = active ? '2px solid #1E40AF' : 'none';
       b.style.fontWeight = active ? '600' : '400';
     });
+    // Toolbar muss bei Tab-Wechsel neu gemountet werden
+    licensesToolbarMounted = false;
     if (name === 'licenses') loadLicenses();
     if (name === 'analytics') loadAnalytics();
     if (name === 'checks') loadChecks();
@@ -55,37 +61,86 @@ async function PageSuperAdminWpPluginLicenses(_, el) {
   el.querySelectorAll('.wppl-tab').forEach(b => b.onclick = () => switchTab(b.dataset.tab));
 
   // ═══════════════════ TAB 1: LIZENZEN ═══════════════════
+  /**
+   * v1.1: Toolbar wird 1× gerendert. Nur tbody wird neu gerendert
+   * → Fokus bleibt im Suchfeld erhalten.
+   */
   async function loadLicenses() {
     const content = document.getElementById('wppl-content');
-    content.innerHTML = '<div class="skeleton" style="height:280px;border-radius:12px"></div>';
 
+    if (!licensesToolbarMounted) {
+      content.innerHTML = `
+        <div id="wppl-toolbar" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;align-items:center">
+          <input id="wppl-q" class="form-input" type="text" placeholder="🔍 Key / Email / Order-ID" style="flex:1;min-width:200px;max-width:300px">
+          <select id="wppl-status" class="form-input" style="width:auto">
+            <option value="all">Alle Status</option>
+            <option value="active">Aktiv</option>
+            <option value="pending">Pending</option>
+            <option value="suspended">Suspended</option>
+            <option value="expired">Expired</option>
+            <option value="refunded">Refunded</option>
+          </select>
+          <select id="wppl-plugin" class="form-input" style="width:auto"><option value="0">Lade Plugins...</option></select>
+          <span id="wppl-count" class="text-sm text-muted"></span>
+        </div>
+        <div id="wppl-table-wrap"><div class="skeleton" style="height:200px"></div></div>
+      `;
+
+      // Filter-Bindings (einmalig)
+      document.getElementById('wppl-q').oninput = debounce((e) => {
+        filters.q = e.target.value.trim();
+        reloadLicenseTable();
+      }, 300);
+      document.getElementById('wppl-status').onchange = (e) => {
+        filters.status = e.target.value;
+        reloadLicenseTable();
+      };
+      document.getElementById('wppl-plugin').onchange = (e) => {
+        filters.plugin_id = parseInt(e.target.value);
+        reloadLicenseTable();
+      };
+
+      // Filter-Werte aus state setzen
+      document.getElementById('wppl-q').value = filters.q;
+      document.getElementById('wppl-status').value = filters.status;
+
+      licensesToolbarMounted = true;
+    }
+
+    await reloadLicenseTable();
+  }
+
+  async function reloadLicenseTable() {
     const qs = new URLSearchParams();
     if (filters.q) qs.set('q', filters.q);
     if (filters.status !== 'all') qs.set('status', filters.status);
     if (filters.plugin_id) qs.set('plugin_id', filters.plugin_id);
 
+    const tableWrap = document.getElementById('wppl-table-wrap');
+    if (!tableWrap) return;
+    tableWrap.innerHTML = '<div class="skeleton" style="height:200px"></div>';
+
     const r = await API.get('/superadmin/wp-plugins/licenses' + (qs.toString() ? '?' + qs : ''));
-    if (!r || !r.licenses) { content.innerHTML = '<div class="text-sm text-muted">Konnte Lizenzen nicht laden.</div>'; return; }
+    if (!r || !r.licenses) {
+      tableWrap.innerHTML = '<div class="text-sm text-muted">Konnte Lizenzen nicht laden.</div>';
+      return;
+    }
 
-    const pluginOpts = '<option value="0">Alle Plugins</option>' +
-      r.plugins.map(p => `<option value="${p.id}" ${filters.plugin_id == p.id ? 'selected' : ''}>${H.esc(p.name)}</option>`).join('');
+    // Plugin-Dropdown füllen (nur wenn Optionen noch fehlen)
+    const pluginSel = document.getElementById('wppl-plugin');
+    if (pluginSel && pluginSel.options.length <= 1) {
+      pluginSel.innerHTML = '<option value="0">Alle Plugins</option>' +
+        r.plugins.map(p => `<option value="${p.id}" ${filters.plugin_id == p.id ? 'selected' : ''}>${H.esc(p.name)}</option>`).join('');
+    }
 
-    content.innerHTML = `
-      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;align-items:center">
-        <input id="wppl-q" class="form-input" type="text" placeholder="🔍 Key / Email / Order-ID" value="${H.esc(filters.q)}" style="flex:1;min-width:200px;max-width:300px">
-        <select id="wppl-status" class="form-input" style="width:auto">
-          <option value="all">Alle Status</option>
-          <option value="active" ${filters.status === 'active' ? 'selected' : ''}>Aktiv</option>
-          <option value="pending" ${filters.status === 'pending' ? 'selected' : ''}>Pending</option>
-          <option value="suspended" ${filters.status === 'suspended' ? 'selected' : ''}>Suspended</option>
-          <option value="expired" ${filters.status === 'expired' ? 'selected' : ''}>Expired</option>
-          <option value="refunded" ${filters.status === 'refunded' ? 'selected' : ''}>Refunded</option>
-        </select>
-        <select id="wppl-plugin" class="form-input" style="width:auto">${pluginOpts}</select>
-        <span class="text-sm text-muted">${r.total} Lizenz(en)</span>
-      </div>
+    document.getElementById('wppl-count').textContent = `${r.total} Lizenz(en)`;
 
-      ${r.licenses.length === 0 ? '<div class="card" style="padding:32px;text-align:center;color:#888">Keine Lizenzen gefunden.</div>' : `
+    if (r.licenses.length === 0) {
+      tableWrap.innerHTML = '<div class="card" style="padding:32px;text-align:center;color:#888">Keine Lizenzen gefunden.</div>';
+      return;
+    }
+
+    tableWrap.innerHTML = `
       <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:13px">
         <thead><tr style="background:#f8fafc;border-bottom:1px solid #e2e8f0">
           <th style="text-align:left;padding:10px 8px">Key</th>
@@ -96,16 +151,13 @@ async function PageSuperAdminWpPluginLicenses(_, el) {
           <th style="text-align:left;padding:10px 8px">Kauf</th>
           <th></th>
         </tr></thead>
-        <tbody>
-          ${r.licenses.map(l => renderLicenseRow(l)).join('')}
-        </tbody>
-      </table></div>`}
+        <tbody>${r.licenses.map(l => renderLicenseRow(l)).join('')}</tbody>
+      </table></div>
     `;
 
-    document.getElementById('wppl-q').oninput = debounce((e) => { filters.q = e.target.value.trim(); loadLicenses(); }, 300);
-    document.getElementById('wppl-status').onchange = (e) => { filters.status = e.target.value; loadLicenses(); };
-    document.getElementById('wppl-plugin').onchange = (e) => { filters.plugin_id = parseInt(e.target.value); loadLicenses(); };
-    content.querySelectorAll('.wppl-row-open').forEach(b => b.onclick = () => openLicenseDetail(parseInt(b.dataset.id)));
+    tableWrap.querySelectorAll('.wppl-row-open').forEach(b =>
+      b.onclick = () => openLicenseDetail(parseInt(b.dataset.id))
+    );
   }
 
   function renderLicenseRow(l) {
@@ -200,12 +252,17 @@ async function PageSuperAdminWpPluginLicenses(_, el) {
         max_domains: parseInt(document.getElementById('wppl-edit-max').value) || 1,
       };
       const res = await API.patch('/superadmin/wp-plugins/licenses/' + id, payload);
-      if (res) { Toast.success('Aktualisiert'); modal.classList.add('hidden'); loadLicenses(); }
+      if (res) { Toast.success('Aktualisiert'); modal.classList.add('hidden'); reloadLicenseTable(); }
     };
+
+    /**
+     * v1.1 BUG #1 FIX: API.del() nimmt KEINEN body — Domain via Query-String.
+     */
     body.querySelectorAll('.wppl-rm-domain').forEach(b => {
       b.onclick = async () => {
         if (!confirm(`Domain "${b.dataset.domain}" entfernen?`)) return;
-        const res = await API.del('/superadmin/wp-plugins/licenses/' + id + '/domain', { domain: b.dataset.domain });
+        const url = '/superadmin/wp-plugins/licenses/' + id + '/domain?domain=' + encodeURIComponent(b.dataset.domain);
+        const res = await API.del(url);
         if (res) { Toast.success('Domain entfernt'); openLicenseDetail(id); }
       };
     });
@@ -359,7 +416,7 @@ async function PageSuperAdminWpPluginLicenses(_, el) {
 // ── Route registrieren ─────────────────────────────────────────────
 if (typeof Router !== 'undefined' && Router.add) {
   Router.add('/superadmin/wp-plugin-licenses', PageSuperAdminWpPluginLicenses, { auth: true, superadmin: true });
-  console.log('[sa-wp-plugin-licenses v1.0] Route registered');
+  console.log('[sa-wp-plugin-licenses v1.1] Route registered');
 }
 
 // ── Sidebar-Link injizieren ────────────────────────────────────────
