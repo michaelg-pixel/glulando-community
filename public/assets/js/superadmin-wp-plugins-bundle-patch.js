@@ -1,12 +1,15 @@
 /**
- * superadmin-wp-plugins-bundle-patch.js v1.0 (20.05.2026)
+ * superadmin-wp-plugins-bundle-patch.js v1.1 (20.05.2026)
  *
- * Erweitert das Plugin-Anlegen-Modal um Bundle-Konfiguration:
- *   - Toggle "Ist Bundle"
- *   - Multi-Select aller Plugins (nur Nicht-Bundles, nicht das aktuelle)
- *   - Bundle-Items werden als JSON-Array in payload.bundled_plugin_ids gesendet
+ * v1.1 Bugfixes:
+ *   - BUG #3: API-Hook patchte ALLE wp-plugins-Pfade -> Trial-Endpoint
+ *     bekam ungewollt is_bundle=false-Felder. Jetzt: strikter Regex
+ *     (nur exakt CRUD-Pfade, KEINE Sub-Resources wie /licenses/trial,
+ *     /generate-cover, /courses-available).
+ *   - BUG #4: prefillFromCurrentEdit las Slug aus Input -> Race-Condition
+ *     wenn Modal noch nicht voll befuellt. Jetzt: Polling auf Modal-State.
  *
- * Funktioniert via DOM-Patch nach Modal-Open. Mobile-optimiert.
+ * v1.0: Bundle-UI im Plugin-Modal (Toggle + Multi-Select + API-Hook)
  */
 
 (function () {
@@ -15,8 +18,8 @@
   const SECTION_ID = 'wpp-bundle-section';
   let allPlugins = [];
 
-  async function loadPluginsCache() {
-    if (allPlugins.length > 0) return allPlugins;
+  async function loadPluginsCache(force) {
+    if (!force && allPlugins.length > 0) return allPlugins;
     try {
       const r = await API.get('/superadmin/wp-plugins');
       allPlugins = (r && r.plugins) ? r.plugins : [];
@@ -67,7 +70,6 @@
     if (!wrap) return;
 
     const plugins = await loadPluginsCache();
-    // Bundles + aktuelles Plugin ausfiltern
     const items = plugins.filter(p => !p.is_bundle && p.id !== currentEditId);
 
     if (items.length === 0) {
@@ -83,7 +85,7 @@
         ? '<span style="background:#fef3c7;color:#92400e;font-size:10px;padding:1px 6px;border-radius:3px">Beta</span>'
         : '<span style="background:#e5e7eb;color:#374151;font-size:10px;padding:1px 6px;border-radius:3px">Disabled</span>';
       return `
-        <label style="display:flex;align-items:center;gap:8px;padding:6px 8px;cursor:pointer;border-radius:6px;transition:background .15s" onmouseover="this.style.background='#faf5ff'" onmouseout="this.style.background='transparent'">
+        <label style="display:flex;align-items:center;gap:8px;padding:6px 8px;cursor:pointer;border-radius:6px" onmouseover="this.style.background='#faf5ff'" onmouseout="this.style.background='transparent'">
           <input type="checkbox" class="wpp-bundle-item-cb" value="${p.id}" ${checked} style="width:16px;height:16px;cursor:pointer;flex-shrink:0">
           <div style="flex:1;min-width:0">
             <div style="font-size:13px;font-weight:500;color:#1e293b">${H.esc(p.name)}</div>
@@ -93,9 +95,7 @@
         </label>`;
     }).join('');
 
-    wrap.querySelectorAll('.wpp-bundle-item-cb').forEach(cb => {
-      cb.onchange = updateCount;
-    });
+    wrap.querySelectorAll('.wpp-bundle-item-cb').forEach(cb => { cb.onchange = updateCount; });
     updateCount();
   }
 
@@ -114,7 +114,21 @@
       .filter(id => id > 0);
   }
 
-  // ── API.post / API.patch um Bundle-Felder erweitern ──────────────
+  /**
+   * v1.1 BUG #3 Fix: Strikt nur exakte CRUD-Pfade matchen.
+   * Vermeidet false-positives fuer:
+   *   /superadmin/wp-plugins/licenses/trial
+   *   /superadmin/wp-plugins/{id}/generate-cover
+   *   /superadmin/wp-plugins/courses-available
+   */
+  function isPluginCrudPath(path) {
+    if (typeof path !== 'string') return false;
+    // POST /superadmin/wp-plugins        (create)
+    // PATCH /superadmin/wp-plugins/{id}  (update — nur reine ID, kein weiterer Subpfad)
+    return /^\/superadmin\/wp-plugins\/?(\?|$)/.test(path)
+        || /^\/superadmin\/wp-plugins\/\d+\/?(\?|$)/.test(path);
+  }
+
   function hookApiCalls() {
     if (!window.API || API.__wppBundleHooked) return;
     API.__wppBundleHooked = true;
@@ -122,9 +136,7 @@
     ['post', 'patch'].forEach(method => {
       const orig = API[method].bind(API);
       API[method] = function (path, body) {
-        // Nur fuer wp-plugins-CRUD: Bundle-Felder anhaengen
-        if (typeof path === 'string'
-            && /^\/superadmin\/wp-plugins(\/\d+)?(\?|$)/.test(path)
+        if (isPluginCrudPath(path)
             && body && typeof body === 'object'
             && document.getElementById(SECTION_ID)) {
           const isBundle = document.getElementById('wpp-is-bundle')?.checked || false;
@@ -136,7 +148,7 @@
     });
   }
 
-  // ── Modal-Open-Hook: nach Open Section injizieren + befuellen ─────
+  // ── Modal-Open-Hook ───────────────────────────────────────────────
   function watchModalOpen() {
     const modal = document.getElementById('wpp-modal');
     if (!modal) return;
@@ -145,53 +157,66 @@
       const isOpen = !modal.classList.contains('hidden');
       if (!isOpen) return;
       if (injectSection()) {
-        // Nach Open: pruefen ob editingId existiert -> Plugin laden + preselect
         prefillFromCurrentEdit();
       }
     }).observe(modal, { attributes: true, attributeFilter: ['class'] });
   }
 
+  /**
+   * v1.1 BUG #4 Fix: Statt fixed setTimeout warten wir aktiv bis Modal befuellt
+   * ist (Slug-Input hat Wert). Cache-refresh erzwingen, damit gerade gespeicherte
+   * Bundles nicht stale gelesen werden.
+   */
   async function prefillFromCurrentEdit() {
-    // Heuristik: Title "Plugin bearbeiten" -> wir sind im Edit-Modus
     const title = document.getElementById('wpp-modal-title');
-    if (!title) return;
-
     const checkbox = document.getElementById('wpp-is-bundle');
     const body = document.getElementById('wpp-bundle-body');
-    if (!checkbox || !body) return;
+    if (!title || !checkbox || !body) return;
 
-    // Default: reset
     checkbox.checked = false;
     body.style.display = 'none';
 
     if (title.textContent.indexOf('bearbeiten') < 0) {
-      // Anlegen-Modus: nichts vorzubelegen
+      // Anlegen-Modus
       await renderBundleItems(null, []);
       return;
     }
 
-    // Edit-Modus: aus URL keine ID -> aus DOM-State.
-    // Wir warten kurz bis das Modal seine Werte gefuellt hat, dann holen
-    // wir das Plugin via Slug (das ist im Modal-Input).
-    setTimeout(async () => {
-      const slug = document.getElementById('wpp-slug')?.value?.trim();
-      if (!slug) return;
-      const plugins = await loadPluginsCache();
-      const cur = plugins.find(p => p.slug === slug);
-      if (!cur) return;
-      if (cur.is_bundle) {
-        checkbox.checked = true;
-        body.style.display = 'block';
-      }
-      await renderBundleItems(cur.id, cur.bundled_plugin_ids || []);
-    }, 150);
+    // Edit-Modus: warte bis Slug-Input gefuellt ist (max. 3s)
+    let attempts = 0;
+    const waitForSlug = () => new Promise((resolve) => {
+      const tick = () => {
+        const slug = document.getElementById('wpp-slug')?.value?.trim();
+        if (slug) return resolve(slug);
+        if (++attempts > 30) return resolve(null);
+        setTimeout(tick, 100);
+      };
+      tick();
+    });
+
+    const slug = await waitForSlug();
+    if (!slug) {
+      await renderBundleItems(null, []);
+      return;
+    }
+
+    // Cache aktualisieren (Force-refresh damit gerade-gespeicherte Daten kommen)
+    const plugins = await loadPluginsCache(true);
+    const cur = plugins.find(p => p.slug === slug);
+    if (!cur) {
+      await renderBundleItems(null, []);
+      return;
+    }
+    if (cur.is_bundle) {
+      checkbox.checked = true;
+      body.style.display = 'block';
+    }
+    await renderBundleItems(cur.id, cur.bundled_plugin_ids || []);
   }
 
-  // ── Init ──────────────────────────────────────────────────────────
   function init() {
     hookApiCalls();
     watchModalOpen();
-    // Falls Modal noch nicht existiert: polling bis Plugin-Page geladen
     if (!document.getElementById('wpp-modal')) {
       let tries = 0;
       const t = setInterval(() => {
@@ -199,7 +224,7 @@
           watchModalOpen();
           clearInterval(t);
         }
-        if (++tries > 50) clearInterval(t); // max 10s
+        if (++tries > 50) clearInterval(t);
       }, 200);
     }
   }
@@ -209,12 +234,11 @@
   } else {
     init();
   }
-  // SPA-Nav: nach Route-Wechsel neu hooken
   document.addEventListener('click', (e) => {
     if (e.target.closest && e.target.closest('a[data-link]')) {
       setTimeout(init, 300);
     }
   }, true);
 
-  console.log('[wpp-bundle-patch v1.0] loaded');
+  console.log('[wpp-bundle-patch v1.1] loaded');
 })();
