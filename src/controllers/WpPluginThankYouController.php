@@ -2,18 +2,11 @@
 /**
  * glulando.de — WP-Plugin Thank-You Controller v1.1 (20.05.2026)
  *
- * v1.1: Cover-Block angepasst fuer transparente PNGs:
- *       - Kein Border-Radius/Box-Shadow am Bild (zerschneidet sonst die Transparenz)
- *       - drop-shadow filter statt box-shadow (folgt der Alpha-Kontur)
- *       - kein eigener Hintergrund am Container
- *
- * Oeffentliche Dankesseite nach DS24-Kauf eines WordPress-Plugins.
- *  - URL: https://glulando.de/plugin/danke/{slug}
- *  - Nutzt das Marketing-Layout (_layout-start.php / _layout-end.php)
- *    → identischer Header + Footer wie glulando.de Hauptseite
- *  - Zeigt: 3D-Cover (transparent), Plugin-Name, Beschreibung, Lizenz-Hinweis,
- *    DS24-Pflichthinweis "Abbuchung durch Digistore24 GmbH"
- *  - Optional: custom thank_you_text vom SuperAdmin
+ * v1.1 20.05.2026: CTA auf /register (statt /login) — DSGVO-konformer
+ *       Doppel-Opt-In-Flow: Kaeufer erstellt aktiv seinen Account mit
+ *       der Kauf-Email. Plus deutlicher Anleitungs-Block "So findest
+ *       du dein Plugin in der Community" direkt auf der Seite.
+ * v1.0 20.05.2026: Initial.
  */
 namespace Glulando\Controllers;
 
@@ -43,14 +36,22 @@ class WpPluginThankYouController
 
         if (!$plugin) { $this->renderError('Plugin nicht gefunden'); return; }
 
-        $this->renderPage($plugin);
+        // DS24 reicht die Kauf-Email als Query-Parameter "email" durch
+        // (Thank-You-URL kann z.B. mit ?email=[email] konfiguriert werden).
+        $buyerEmail = '';
+        if (!empty($_GET['email'])) {
+            $candidate = filter_var(trim((string)$_GET['email']), FILTER_VALIDATE_EMAIL);
+            if ($candidate) $buyerEmail = $candidate;
+        }
+
+        $this->renderPage($plugin, $buyerEmail);
     }
 
-    private function renderPage(object $p): void
+    private function renderPage(object $p, string $buyerEmail = ''): void
     {
         $meta = [
             'title'       => 'Kauf erfolgreich — ' . $p->name . ' | Glulando',
-            'description' => 'Vielen Dank fuer deinen Kauf. Deine Lizenz-Daten kommen in den naechsten Minuten per E-Mail.',
+            'description' => 'Vielen Dank fuer deinen Kauf. Erstelle jetzt deinen Account, um dein Plugin abzurufen.',
             'canonical'   => 'https://glulando.de/plugin/danke/' . urlencode($p->slug),
             'active'      => '',
         ];
@@ -63,12 +64,20 @@ class WpPluginThankYouController
             ? '<div style="margin:18px 0;padding:14px 18px;background:var(--surface);border:1px solid var(--border);border-radius:10px;font-size:14.5px;color:var(--ink-2);line-height:1.6">' . nl2br(htmlspecialchars((string)$p->thank_you_text, ENT_QUOTES)) . '</div>'
             : '';
 
-        // v1.1: drop-shadow statt box-shadow (folgt der Alpha-Kontur transparenter PNGs)
         $coverBlock = $cover
-            ? '<div style="margin:0 auto 32px;max-width:300px;text-align:center"><img src="' . $cover . '" alt="' . $name . '" style="width:100%;height:auto;display:block;filter:drop-shadow(0 24px 40px rgba(15,15,15,.18)) drop-shadow(0 6px 12px rgba(15,15,15,.08))" loading="eager"></div>'
-            : '<div style="margin:0 auto 32px;width:240px;height:320px;background:linear-gradient(135deg,#dbeafe,#e0e7ff);border-radius:14px;display:flex;align-items:center;justify-content:center;font-size:80px">&#128268;</div>';
+            ? '<div style="margin:0 auto 28px;max-width:280px"><img src="' . $cover . '" alt="' . $name . '" style="width:100%;height:auto;border-radius:14px;box-shadow:0 24px 60px -16px rgba(15,15,15,.25);display:block" loading="eager"></div>'
+            : '<div style="margin:0 auto 28px;width:280px;height:380px;background:linear-gradient(135deg,#1E3A8A,#1E40AF);border-radius:14px;display:flex;align-items:center;justify-content:center;font-size:96px">&#128268;</div>';
 
-        $loginUrl = 'https://app.glulando.de/login';
+        // Register-Flow statt Login — DSGVO-konformer Account-Aufbau.
+        // Email-Vorbefuellung wenn DS24 sie als Query-Parameter mitgibt.
+        $registerUrl = 'https://app.glulando.de/register';
+        if ($buyerEmail !== '') {
+            $registerUrl .= '?email=' . urlencode($buyerEmail);
+        }
+        $registerUrlEsc = htmlspecialchars($registerUrl, ENT_QUOTES);
+        $emailHint = $buyerEmail !== ''
+            ? '<div style="margin-top:10px;font-size:12.5px;color:var(--mute)">Wir haben deine Kauf-Adresse vorausgefuellt: <strong style="color:var(--ink-2)">' . htmlspecialchars($buyerEmail, ENT_QUOTES) . '</strong></div>'
+            : '<div style="margin-top:10px;font-size:12.5px;color:var(--mute)">Wichtig: Verwende dieselbe E-Mail-Adresse wie beim Kauf &mdash; nur so wird dein Plugin automatisch deinem Account zugeordnet.</div>';
 
         require __DIR__ . '/../../public/views/marketing/_layout-start.php';
         ?>
@@ -98,18 +107,39 @@ class WpPluginThankYouController
 
               <?= $custom ?>
 
-              <div style="background:var(--gold-bg);border:1px solid var(--gold);border-radius:10px;padding:18px 22px;margin:24px 0;text-align:left">
-                <div style="font-weight:700;font-size:14px;color:#8a6a1f;margin-bottom:8px">
-                  &#128231; Deine Lizenz-Daten kommen per E-Mail
+              <!-- Schritt 1: Account erstellen -->
+              <div style="background:#eef2ff;border:1px solid #c7d2fe;border-radius:10px;padding:18px 22px;margin:24px 0 18px;text-align:left">
+                <div style="font-weight:700;font-size:14px;color:#3730a3;margin-bottom:8px">
+                  &#128272; Schritt 1: Erstelle deinen kostenlosen Account
                 </div>
                 <p style="font-size:13.5px;color:var(--ink-2);line-height:1.6;margin:0">
-                  In den naechsten Minuten erhaeltst du eine E-Mail mit deinem Lizenz-Key und dem Plugin-Download. Pruefe auch deinen Spam-Ordner. Login &amp; Verwaltung erfolgen ueber dein Glulando-Dashboard.
+                  Damit du dein Plugin abrufen kannst, brauchst du einen Glulando-Account. Das geht in 30 Sekunden &mdash; ganz ohne weitere Kosten.
                 </p>
               </div>
 
-              <a href="<?= $loginUrl ?>" class="btn btn-primary" style="width:100%;max-width:320px;margin:0 auto;display:inline-flex">
-                Zum Login &rarr;
+              <a href="<?= $registerUrlEsc ?>" class="btn btn-primary" style="width:100%;max-width:360px;margin:0 auto;display:inline-flex">
+                Jetzt Account erstellen &rarr;
               </a>
+              <?= $emailHint ?>
+
+              <!-- Schritt 2: Wo finde ich mein Plugin -->
+              <div style="background:#f0fdf4;border:1px solid #86efac;border-radius:10px;padding:18px 22px;margin:28px 0 18px;text-align:left">
+                <div style="font-weight:700;font-size:14px;color:#15803d;margin-bottom:10px">
+                  &#128221; Schritt 2: So findest du dein Plugin
+                </div>
+                <ol style="margin:0;padding-left:20px;font-size:13.5px;color:var(--ink-2);line-height:1.7">
+                  <li>Nach dem Login &ouml;ffnest du <strong>Mein Bereich &rarr; Meine Plugins</strong></li>
+                  <li>Dort findest du deinen <strong>Lizenz-Schl&uuml;ssel</strong> sowie den Download-Link</li>
+                  <li>WordPress-Installation: <em>Plugins &rarr; Neu hinzuf&uuml;gen &rarr; Plugin hochladen</em></li>
+                  <li>Nach Aktivierung deinen Lizenz-Schl&uuml;ssel in den Plugin-Einstellungen eintragen</li>
+                </ol>
+              </div>
+
+              <div style="background:var(--gold-bg);border:1px solid var(--gold);border-radius:10px;padding:14px 20px;margin:18px 0 0;text-align:left">
+                <p style="font-size:13px;color:var(--ink-2);line-height:1.55;margin:0">
+                  &#128231; Du bekommst zus&auml;tzlich eine Best&auml;tigungs-E-Mail von <strong>Digistore24</strong> mit deiner Rechnung. Pr&uuml;fe auch den Spam-Ordner.
+                </p>
+              </div>
 
               <div style="margin-top:24px;padding-top:18px;border-top:1px solid var(--border);font-size:12.5px;color:var(--mute);line-height:1.5">
                 &#128179; Abbuchung erfolgt durch <strong style="color:var(--ink-2)">Digistore24 GmbH</strong>
