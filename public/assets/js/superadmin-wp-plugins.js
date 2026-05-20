@@ -1,9 +1,8 @@
 /**
- * superadmin-wp-plugins.js v1.3 — Phase 1 + Cover/Thank-You
- * v1.3 (20.05.2026):
- *   - Cover-Generierung via direktem fetch (kein API-Retry, 120s Timeout)
- *   - Hochformat-Preview (3:4 Aspect-Ratio)
- *   - Separate Download-Buttons: Original (768x1024) + DS24 (500x667)
+ * superadmin-wp-plugins.js v1.4 — Phase 1 + Cover/Thank-You
+ * v1.4 (20.05.2026): FIX 401 — Token aus State.token + API.base + credentials:'include'
+ *                    (statt nicht-existierender API.getToken())
+ * v1.3: direkter fetch ohne Retry (150s Timeout) + Hochformat-Preview 3:4 + DS24-Download
  * v1.2: KI-Cover-Generator + Thank-You-Text + Danke-URL-Copy
  * v1.1: Router-Conditional fix + Sidebar-Inject
  */
@@ -173,7 +172,6 @@ async function PageSuperAdminWpPlugins(_, el) {
     const coverBadge = p.cover_url ? '<span class="badge" style="background:#10b981;color:#fff">🎨 Cover</span>' : '';
     const licenses = `<span class="text-sm" style="color:var(--muted,#666)">${p.active_license_count}/${p.license_count} Lizenzen aktiv</span>`;
 
-    // Thumbnail im Hochformat 3:4
     const thumb = p.cover_url
       ? `<img src="${H.esc(p.cover_url)}" alt="" style="width:48px;height:64px;object-fit:cover;border-radius:8px;flex-shrink:0">`
       : '<div style="width:48px;height:64px;background:linear-gradient(135deg,#1E3A8A,#1E40AF);border-radius:8px;flex-shrink:0;display:flex;align-items:center;justify-content:center;font-size:22px">🔌</div>';
@@ -217,7 +215,6 @@ async function PageSuperAdminWpPlugins(_, el) {
       wrap.style.padding = '0';
       wrap.style.background = 'transparent';
       wrap.style.border = 'none';
-      // DS24-Download bevorzugt
       dlDs24.href = urlDs24 || url;
       dlDs24.style.display = 'inline-flex';
       dlFull.href = url;
@@ -318,8 +315,11 @@ async function PageSuperAdminWpPlugins(_, el) {
   }
 
   /**
-   * v1.3: Direkter fetch — KEIN API-Retry-Wrapper, langer Timeout (120s)
-   * AbortController stoppt nicht vor 120 Sek, damit fal.ai/Gemini Zeit hat.
+   * v1.4: Direkter fetch mit korrektem Token-Handling.
+   * Token: State.token (gleiche Quelle wie API.request).
+   * Base:  API.base (z.B. /api/v1).
+   * credentials:'include' damit Session-Cookie mitgeht.
+   * Timeout 150s — kein Retry-Loop.
    */
   async function generateCover() {
     if (!editingId) {
@@ -331,19 +331,22 @@ async function PageSuperAdminWpPlugins(_, el) {
     btn.textContent = '🎨 Generiert... (~30s, bitte warten)';
 
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 150000); // 150 Sek
+    const timeoutId = setTimeout(() => controller.abort(), 150000);
 
     try {
-      // Token aus aktuellem API-Helper holen
-      const token = (typeof API !== 'undefined' && API.getToken) ? API.getToken() :
-                    (localStorage.getItem('auth_token') || localStorage.getItem('access_token') || '');
+      const token = (typeof State !== 'undefined' && State.token) ? State.token : '';
+      const base  = (typeof API !== 'undefined' && API.base) ? API.base : '/api/v1';
 
-      const r = await fetch(`/api/v1/superadmin/wp-plugins/${editingId}/generate-cover`, {
+      const headers = {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+      };
+      if (token) headers['Authorization'] = 'Bearer ' + token;
+
+      const r = await fetch(base + `/superadmin/wp-plugins/${editingId}/generate-cover`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': token ? ('Bearer ' + token) : '',
-        },
+        headers: headers,
+        credentials: 'include',
         body: JSON.stringify({}),
         signal: controller.signal,
       });
@@ -351,7 +354,7 @@ async function PageSuperAdminWpPlugins(_, el) {
       clearTimeout(timeoutId);
 
       if (!r.ok) {
-        let msg = 'Cover-Generierung fehlgeschlagen';
+        let msg = 'Cover-Generierung fehlgeschlagen (HTTP ' + r.status + ')';
         try {
           const err = await r.json();
           msg = err.message || err.error || msg;
@@ -361,8 +364,9 @@ async function PageSuperAdminWpPlugins(_, el) {
       }
 
       const data = await r.json();
-      const url = data?.data?.cover_url || data?.cover_url;
-      const urlDs24 = data?.data?.cover_url_ds24 || data?.cover_url_ds24;
+      const payload = data?.data || data;
+      const url = payload?.cover_url;
+      const urlDs24 = payload?.cover_url_ds24;
 
       if (url) {
         document.getElementById('wpp-cover-url').value = url;
@@ -430,9 +434,9 @@ async function PageSuperAdminWpPlugins(_, el) {
 // ── Route registrieren ─────────────────────────────────────────────
 if (typeof Router !== 'undefined' && Router.add) {
   Router.add('/superadmin/wp-plugins', PageSuperAdminWpPlugins, { auth: true, superadmin: true });
-  console.log('[sa-wp-plugins v1.3] Route registered');
+  console.log('[sa-wp-plugins v1.4] Route registered');
 } else {
-  console.error('[sa-wp-plugins v1.3] Router not available!');
+  console.error('[sa-wp-plugins v1.4] Router not available!');
 }
 
 // ── Sidebar-Link injizieren ────────────────────────────────────────
