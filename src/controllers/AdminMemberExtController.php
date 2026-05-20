@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Admin Member Extensions v3
+ * glulando.de — Admin Member Extensions v4
+ * v4 20.05.2026: + paid_access_until im SELECT (Sub-Cancel-Anzeige in der Liste)
  * v3: AVV entfernt, registration_ip hinzugefügt
  * v2: SuperAdmin sieht alle Members cross-tenant + Subdomain-Spalte
  */
@@ -66,9 +67,10 @@ class AdminMemberExtController
 
         $creditParams = $isSuperAdmin ? [] : [$webappId];
 
+        // v4: + u.paid_access_until
         $sql = "SELECT u.id, u.email, u.name, u.first_name, u.last_name,
                     u.access_level, u.status, u.last_login_at, u.created_at,
-                    u.avatar_url, u.registration_ip,
+                    u.avatar_url, u.registration_ip, u.paid_access_until,
                     COALESCE(uc.balance, 0) AS credit_balance,
                     w.subdomain,
                     w.name AS community_name
