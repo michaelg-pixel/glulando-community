@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando.de — Route Loader v10.17 (Lite)
+ * glulando.de — Route Loader v10.18 (Lite)
+ * v10.18 20.05.2026: + routes-wp-plugin-thanks.php (DS24 Thank-You fuer WP-Plugins).
  * v10.17 19.05.2026: + routes-admin-link-validator.php (KI-Experten Link-Check
  *         gegen halluzinierte URLs).
  * v10.16 19.05.2026: + routes-resources.php (KI-generierte Resource-Library,
@@ -37,6 +38,7 @@ return function (\Glulando\Core\Router $router) {
     (require $dir . '/routes-course-thanks.php')($router);
     (require $dir . '/routes-feature-thanks.php')($router);
     (require $dir . '/routes-community-slots-thanks.php')($router);
+    (require $dir . '/routes-wp-plugin-thanks.php')($router);
     (require $dir . '/routes-certificate-public.php')($router);
     (require $dir . '/routes-resources.php')($router);
 
