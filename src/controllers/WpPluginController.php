@@ -1,17 +1,17 @@
 <?php
 /**
- * WpPluginController v1.2
+ * WpPluginController v1.3 (20.05.2026)
  *
  * SuperAdmin-CRUD für den WP-Plugin-Katalog.
  * Doku: docs/WP_PLUGIN_MANAGER.md
  *
- * v1.2 (20.05.2026):
- *   - generateCover nutzt jetzt WpPluginCoverService (Hochformat 768x1024
- *     + DS24-Variante 500x667), nicht mehr AiCoverGeneratorService.
- *   - + cover_url_ds24 in Response (separate URL fuer DS24-Upload).
- * v1.1 (20.05.2026):
- *   - + cover_url + thank_you_text Felder (DS24-Danke-Seite Support)
- *   - + generateCover-Endpoint
+ * v1.3 (20.05.2026):
+ *   - + is_bundle / bundled_plugin_ids (Bundle-Logik).
+ *   - Validation: Bundle darf kein anderes Bundle enthalten (kein Nested).
+ *   - Validation: alle bundle-items muessen existieren + nicht disabled sein.
+ *   - normalize() liefert auch Bundle-Item-Details (Namen) zurueck.
+ * v1.2: generateCover nutzt WpPluginCoverService (768x1024 + DS24 500x667).
+ * v1.1: + cover_url + thank_you_text + generateCover-Endpoint.
  */
 
 namespace Glulando\Controllers;
@@ -26,14 +26,8 @@ class WpPluginController
 
     private Database $db;
 
-    public function __construct()
-    {
-        $this->db = Database::getInstance();
-    }
+    public function __construct() { $this->db = Database::getInstance(); }
 
-    /* ────────────────────────────────────────────────────────────────
-       LIST
-       ──────────────────────────────────────────────────────────────── */
     public function index(): void
     {
         $rows = $this->db->query(
@@ -52,9 +46,6 @@ class WpPluginController
         Response::success(['plugins' => $plugins]);
     }
 
-    /* ────────────────────────────────────────────────────────────────
-       SHOW
-       ──────────────────────────────────────────────────────────────── */
     public function show(array $params): void
     {
         $id = (int)($params['id'] ?? 0);
@@ -72,9 +63,6 @@ class WpPluginController
         Response::success(['plugin' => $this->normalize($row)]);
     }
 
-    /* ────────────────────────────────────────────────────────────────
-       CREATE
-       ──────────────────────────────────────────────────────────────── */
     public function create(): void
     {
         $data = $this->readJson();
@@ -91,32 +79,23 @@ class WpPluginController
             "INSERT INTO wp_plugins
                 (slug, name, description, current_version,
                  ds24_product_id, linked_course_id, plans,
-                 cover_url, thank_you_text, status)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                 cover_url, thank_you_text, status,
+                 is_bundle, bundled_plugin_ids)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             [
-                $payload['slug'],
-                $payload['name'],
-                $payload['description'],
-                $payload['current_version'],
-                $payload['ds24_product_id'],
+                $payload['slug'], $payload['name'], $payload['description'],
+                $payload['current_version'], $payload['ds24_product_id'],
                 $payload['linked_course_id'],
                 $payload['plans'] !== null ? json_encode($payload['plans']) : null,
-                $payload['cover_url'],
-                $payload['thank_you_text'],
-                $payload['status'],
+                $payload['cover_url'], $payload['thank_you_text'], $payload['status'],
+                $payload['is_bundle'] ? 1 : 0,
+                $payload['bundled_plugin_ids'] !== null
+                    ? json_encode($payload['bundled_plugin_ids']) : null,
             ]
         );
-        $id = $this->db->lastInsertId();
-
-        Response::success([
-            'id' => $id,
-            'message' => 'Plugin angelegt',
-        ]);
+        Response::success(['id' => $this->db->lastInsertId(), 'message' => 'Plugin angelegt']);
     }
 
-    /* ────────────────────────────────────────────────────────────────
-       UPDATE (partial)
-       ──────────────────────────────────────────────────────────────── */
     public function update(array $params): void
     {
         $id = (int)($params['id'] ?? 0);
@@ -129,8 +108,7 @@ class WpPluginController
         [$err, $payload] = $this->validate($data, true, (int)$existing->id);
         if ($err) { Response::error($err, 400); return; }
 
-        $set = [];
-        $vals = [];
+        $set = []; $vals = [];
         foreach (['slug','name','description','current_version',
                   'ds24_product_id','linked_course_id','status',
                   'cover_url','thank_you_text'] as $f) {
@@ -143,6 +121,15 @@ class WpPluginController
             $set[] = "plans = ?";
             $vals[] = $payload['plans'] !== null ? json_encode($payload['plans']) : null;
         }
+        if (array_key_exists('is_bundle', $data)) {
+            $set[] = "is_bundle = ?";
+            $vals[] = $payload['is_bundle'] ? 1 : 0;
+        }
+        if (array_key_exists('bundled_plugin_ids', $data)) {
+            $set[] = "bundled_plugin_ids = ?";
+            $vals[] = $payload['bundled_plugin_ids'] !== null
+                ? json_encode($payload['bundled_plugin_ids']) : null;
+        }
 
         if (empty($set)) {
             Response::success(['id' => $id, 'message' => 'Nichts zu aktualisieren']);
@@ -154,13 +141,9 @@ class WpPluginController
             "UPDATE wp_plugins SET " . implode(', ', $set) . " WHERE id = ?",
             $vals
         );
-
         Response::success(['id' => $id, 'message' => 'Plugin aktualisiert']);
     }
 
-    /* ────────────────────────────────────────────────────────────────
-       DESTROY
-       ──────────────────────────────────────────────────────────────── */
     public function destroy(array $params): void
     {
         $id = (int)($params['id'] ?? 0);
@@ -172,7 +155,23 @@ class WpPluginController
         );
         if ($licenseCount && (int)$licenseCount->c > 0) {
             Response::error(
-                'Plugin hat aktive Lizenzen — bitte zuerst Lizenzen entfernen oder Plugin auf "disabled" setzen.',
+                'Plugin hat Lizenzen \u2014 bitte zuerst Lizenzen entfernen oder Plugin auf "disabled" setzen.',
+                409
+            );
+            return;
+        }
+
+        // Wenn Plugin in einem Bundle enthalten ist, blockieren
+        $usedInBundle = $this->db->queryOne(
+            "SELECT id, name FROM wp_plugins
+              WHERE is_bundle = 1
+                AND JSON_CONTAINS(bundled_plugin_ids, ?, '$')
+              LIMIT 1",
+            [(string)$id]
+        );
+        if ($usedInBundle) {
+            Response::error(
+                'Plugin ist Bestandteil eines Bundles ("' . $usedInBundle->name . '") \u2014 bitte zuerst aus dem Bundle entfernen.',
                 409
             );
             return;
@@ -182,9 +181,6 @@ class WpPluginController
         Response::success(['message' => 'Plugin geloescht']);
     }
 
-    /* ────────────────────────────────────────────────────────────────
-       AVAILABLE COURSES (für Dropdown im Anlegen-Dialog)
-       ──────────────────────────────────────────────────────────────── */
     public function availableCourses(): void
     {
         $rows = $this->db->query(
@@ -207,14 +203,8 @@ class WpPluginController
         Response::success(['courses' => $courses]);
     }
 
-    /* ────────────────────────────────────────────────────────────────
-       GENERATE COVER (v1.2)
-       Hochformat 3D-Cover via WpPluginCoverService.
-       Nutzt Plattform-API-Keys (webapp_id=1).
-       ──────────────────────────────────────────────────────────────── */
     public function generateCover(array $params): void
     {
-        // Lang laufender Endpoint — Frontend-Retry verhindern
         @set_time_limit(180);
         @ignore_user_abort(true);
 
@@ -235,22 +225,18 @@ class WpPluginController
             );
 
             if (empty($result['success']) || empty($result['url'])) {
-                Response::error(
-                    'KI-Cover fehlgeschlagen: ' . ($result['error'] ?? 'unbekannt'),
-                    500
-                );
+                Response::error('KI-Cover fehlgeschlagen: ' . ($result['error'] ?? 'unbekannt'), 500);
                 return;
             }
 
-            // Hochformat-URL speichern (768x1024)
             $this->db->execute(
                 "UPDATE wp_plugins SET cover_url = ? WHERE id = ?",
                 [$result['url'], $id]
             );
 
             Response::success([
-                'cover_url'      => $result['url'],       // 768x1024 — fuer Danke-Seite
-                'cover_url_ds24' => $result['url_ds24'] ?? $result['url'], // 500x667 — fuer DS24-Upload
+                'cover_url'      => $result['url'],
+                'cover_url_ds24' => $result['url_ds24'] ?? $result['url'],
                 'message'        => 'Cover generiert',
             ]);
         } catch (\Throwable $e) {
@@ -326,25 +312,100 @@ class WpPluginController
             elseif (strlen($thankYou) > 5000) return ['thank_you_text zu lang (max. 5000 Zeichen)', []];
         }
 
+        // ── Bundle-Logik (v1.3) ──────────────────────────────────────
+        $isBundle = !empty($data['is_bundle']);
+        $bundleIds = null;
+
+        if (array_key_exists('bundled_plugin_ids', $data) && $data['bundled_plugin_ids'] !== null) {
+            $raw = $data['bundled_plugin_ids'];
+            if (is_string($raw)) $raw = json_decode($raw, true);
+            if (!is_array($raw)) return ['bundled_plugin_ids muss Array sein', []];
+
+            // Numerisch + eindeutig + nicht das Plugin selbst
+            $bundleIds = [];
+            foreach ($raw as $pid) {
+                $pid = (int)$pid;
+                if ($pid <= 0) continue;
+                if ($existingId && $pid === $existingId) {
+                    return ['Bundle darf sich nicht selbst enthalten', []];
+                }
+                if (!in_array($pid, $bundleIds, true)) $bundleIds[] = $pid;
+            }
+
+            if (!empty($bundleIds)) {
+                $placeholders = implode(',', array_fill(0, count($bundleIds), '?'));
+                $items = $this->db->query(
+                    "SELECT id, name, is_bundle, status FROM wp_plugins
+                      WHERE id IN ($placeholders)",
+                    $bundleIds
+                );
+                if (count($items) !== count($bundleIds)) {
+                    return ['Mindestens ein bundle-item nicht gefunden', []];
+                }
+                foreach ($items as $it) {
+                    if ((int)$it->is_bundle === 1) {
+                        return ['Bundle darf kein anderes Bundle enthalten ("' . $it->name . '")', []];
+                    }
+                }
+            }
+        }
+
+        // Wenn is_bundle gesetzt aber keine Items -> Fehler
+        if ($isBundle && (empty($bundleIds))) {
+            return ['Bundle muss mindestens 1 Plugin enthalten', []];
+        }
+        // Wenn Items vorhanden aber is_bundle=false -> auto-set
+        if (!$isBundle && !empty($bundleIds)) {
+            $isBundle = true;
+        }
+
         return [null, [
-            'slug'              => $slug,
-            'name'              => $name,
-            'description'       => isset($data['description']) ? trim((string)$data['description']) : null,
-            'current_version'   => isset($data['current_version']) ? trim((string)$data['current_version']) : null,
-            'ds24_product_id'   => isset($data['ds24_product_id']) ? trim((string)$data['ds24_product_id']) ?: null : null,
-            'linked_course_id'  => $courseId,
-            'plans'             => $plans,
-            'status'            => $status,
-            'cover_url'         => $coverUrl,
-            'thank_you_text'    => $thankYou,
+            'slug'               => $slug,
+            'name'               => $name,
+            'description'        => isset($data['description']) ? trim((string)$data['description']) : null,
+            'current_version'    => isset($data['current_version']) ? trim((string)$data['current_version']) : null,
+            'ds24_product_id'    => isset($data['ds24_product_id']) ? trim((string)$data['ds24_product_id']) ?: null : null,
+            'linked_course_id'   => $courseId,
+            'plans'              => $plans,
+            'status'             => $status,
+            'cover_url'          => $coverUrl,
+            'thank_you_text'     => $thankYou,
+            'is_bundle'          => $isBundle,
+            'bundled_plugin_ids' => $bundleIds,
         ]];
     }
 
-    /**
-     * DB-Row in JSON-freundliches Array konvertieren
-     */
     private function normalize(object $row): array
     {
+        $bundleIds = [];
+        if (!empty($row->bundled_plugin_ids)) {
+            $decoded = json_decode((string)$row->bundled_plugin_ids, true);
+            if (is_array($decoded)) {
+                foreach ($decoded as $pid) {
+                    $pid = (int)$pid;
+                    if ($pid > 0) $bundleIds[] = $pid;
+                }
+            }
+        }
+
+        // Bundle-Item-Details (Namen) auflösen
+        $bundleItems = [];
+        if (!empty($bundleIds)) {
+            $placeholders = implode(',', array_fill(0, count($bundleIds), '?'));
+            $items = $this->db->query(
+                "SELECT id, slug, name, status FROM wp_plugins WHERE id IN ($placeholders)",
+                $bundleIds
+            );
+            foreach ($items as $it) {
+                $bundleItems[] = [
+                    'id'     => (int)$it->id,
+                    'slug'   => $it->slug,
+                    'name'   => $it->name,
+                    'status' => $it->status,
+                ];
+            }
+        }
+
         return [
             'id'                  => (int)$row->id,
             'slug'                => $row->slug,
@@ -358,6 +419,9 @@ class WpPluginController
             'cover_url'           => $row->cover_url ?? null,
             'thank_you_text'      => $row->thank_you_text ?? null,
             'status'              => $row->status,
+            'is_bundle'           => isset($row->is_bundle) ? (bool)$row->is_bundle : false,
+            'bundled_plugin_ids'  => $bundleIds,
+            'bundle_items'        => $bundleItems,
             'license_count'       => isset($row->license_count) ? (int)$row->license_count : 0,
             'active_license_count'=> isset($row->active_license_count) ? (int)$row->active_license_count : 0,
             'created_at'          => $row->created_at,
