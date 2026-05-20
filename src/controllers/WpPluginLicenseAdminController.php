@@ -1,6 +1,9 @@
 <?php
 /**
- * glulando.de — WP-Plugin License Admin Controller v1.0 (20.05.2026)
+ * glulando.de — WP-Plugin License Admin Controller v1.1 (20.05.2026)
+ *
+ * v1.1 Bugfix: removeDomain liest `domain` jetzt aus Query-String UND Body
+ * (frontend API.del() unterstützt kein Body → Query-String).
  *
  * SuperAdmin-Endpoints fuer Lizenz-Uebersicht + Analytics.
  *
@@ -8,7 +11,7 @@
  *   GET    /superadmin/wp-plugins/licenses                   — Liste mit Filter
  *   GET    /superadmin/wp-plugins/licenses/{id}              — Detail incl. Check-Log
  *   PATCH  /superadmin/wp-plugins/licenses/{id}              — Status/max_domains aendern
- *   DELETE /superadmin/wp-plugins/licenses/{id}/domain       — Einzelne Domain freigeben
+ *   DELETE /superadmin/wp-plugins/licenses/{id}/domain?domain=X — Einzelne Domain freigeben
  *   GET    /superadmin/wp-plugins/analytics                  — Dashboard-Stats
  *   GET    /superadmin/wp-plugins/checks                     — Letzte Verify-Calls (Debug)
  */
@@ -73,10 +76,7 @@ class WpPluginLicenseAdminController
 
         $licenses = array_map([$this, 'normalizeLicense'], $rows);
 
-        // Plugin-Liste fuer Filter-Dropdown
-        $plugins = $this->db->query(
-            "SELECT id, slug, name FROM wp_plugins ORDER BY name ASC"
-        );
+        $plugins = $this->db->query("SELECT id, slug, name FROM wp_plugins ORDER BY name ASC");
 
         Response::success([
             'licenses' => $licenses,
@@ -84,9 +84,7 @@ class WpPluginLicenseAdminController
             'limit'    => $limit,
             'offset'   => $offset,
             'plugins'  => array_map(fn($p) => [
-                'id'   => (int)$p->id,
-                'slug' => $p->slug,
-                'name' => $p->name,
+                'id' => (int)$p->id, 'slug' => $p->slug, 'name' => $p->name,
             ], $plugins),
         ]);
     }
@@ -131,7 +129,7 @@ class WpPluginLicenseAdminController
     }
 
     /* ────────────────────────────────────────────────────────────────
-       LIZENZ AKTUALISIEREN (status, max_domains)
+       LIZENZ AKTUALISIEREN (status, max_domains, expires_at)
        ──────────────────────────────────────────────────────────────── */
     public function update(array $params): void
     {
@@ -181,15 +179,22 @@ class WpPluginLicenseAdminController
 
     /* ────────────────────────────────────────────────────────────────
        EINZELNE DOMAIN AUS LIZENZ ENTFERNEN
+       v1.1: liest 'domain' aus Query-String ODER Body (Frontend nutzt
+             Query-String weil API.del() keinen Body unterstuetzt)
        ──────────────────────────────────────────────────────────────── */
     public function removeDomain(array $params): void
     {
         $id = (int)($params['id'] ?? 0);
         if (!$id) { Response::error('ID fehlt', 400); return; }
 
-        $raw = file_get_contents('php://input') ?: '';
-        $data = json_decode($raw, true) ?: [];
-        $domain = strtolower(trim((string)($data['domain'] ?? '')));
+        // Domain aus Query-String ODER JSON-Body lesen
+        $domain = (string)($_GET['domain'] ?? '');
+        if ($domain === '') {
+            $raw = file_get_contents('php://input') ?: '';
+            $data = json_decode($raw, true) ?: [];
+            $domain = (string)($data['domain'] ?? '');
+        }
+        $domain = strtolower(trim($domain));
         if ($domain === '') { Response::error('domain fehlt', 400); return; }
 
         $license = $this->db->queryOne("SELECT id, domains FROM wp_plugin_licenses WHERE id = ?", [$id]);
@@ -215,7 +220,6 @@ class WpPluginLicenseAdminController
        ──────────────────────────────────────────────────────────────── */
     public function analytics(): void
     {
-        // Gesamt-Zahlen
         $totals = $this->db->queryOne(
             "SELECT
                 COUNT(*) AS total_licenses,
@@ -227,7 +231,6 @@ class WpPluginLicenseAdminController
              FROM wp_plugin_licenses"
         );
 
-        // Letzte 30 Tage Verkäufe
         $sales30d = (int)($this->db->queryOne(
             "SELECT COUNT(*) AS c FROM wp_plugin_licenses
               WHERE purchased_at >= DATE_SUB(NOW(), INTERVAL 30 DAY)"
@@ -237,7 +240,6 @@ class WpPluginLicenseAdminController
               WHERE purchased_at >= DATE_SUB(NOW(), INTERVAL 7 DAY)"
         )->c ?? 0);
 
-        // Top Plugins (nach Lizenz-Count)
         $topPlugins = $this->db->query(
             "SELECT p.id, p.slug, p.name,
                     COUNT(l.id) AS total,
@@ -250,7 +252,6 @@ class WpPluginLicenseAdminController
               LIMIT 10"
         );
 
-        // Verkäufe pro Tag (30d Chart)
         $chartRows = $this->db->query(
             "SELECT DATE(purchased_at) AS d, COUNT(*) AS c
                FROM wp_plugin_licenses
@@ -265,7 +266,6 @@ class WpPluginLicenseAdminController
             $chart[] = ['date' => $d, 'count' => $byDay[$d] ?? 0];
         }
 
-        // Check-Aktivitaet (24h)
         $checks24h = $this->db->queryOne(
             "SELECT
                 COUNT(*) AS total,
@@ -278,7 +278,7 @@ class WpPluginLicenseAdminController
         );
 
         Response::success([
-            'totals'         => [
+            'totals' => [
                 'total_licenses' => (int)($totals->total_licenses ?? 0),
                 'active'         => (int)($totals->active ?? 0),
                 'refunded'       => (int)($totals->refunded ?? 0),
@@ -286,9 +286,9 @@ class WpPluginLicenseAdminController
                 'expired'        => (int)($totals->expired ?? 0),
                 'pending'        => (int)($totals->pending ?? 0),
             ],
-            'sales_7d'       => $sales7d,
-            'sales_30d'      => $sales30d,
-            'top_plugins'    => array_map(fn($p) => [
+            'sales_7d'    => $sales7d,
+            'sales_30d'   => $sales30d,
+            'top_plugins' => array_map(fn($p) => [
                 'id'       => (int)$p->id,
                 'slug'     => $p->slug,
                 'name'     => $p->name,
@@ -296,8 +296,8 @@ class WpPluginLicenseAdminController
                 'active'   => (int)($p->active ?? 0),
                 'refunded' => (int)($p->refunded ?? 0),
             ], $topPlugins),
-            'chart_30d'      => $chart,
-            'checks_24h'     => [
+            'chart_30d'  => $chart,
+            'checks_24h' => [
                 'total'   => (int)($checks24h->total ?? 0),
                 'valid'   => (int)($checks24h->valid ?? 0),
                 'invalid' => (int)($checks24h->invalid ?? 0),
