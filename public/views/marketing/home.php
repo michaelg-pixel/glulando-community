@@ -9,8 +9,8 @@ $launchDate = '2026-06-11T20:00:00+02:00';
   <div class="container" style="position:relative;z-index:2">
     <div style="max-width:880px;margin:0 auto;text-align:center">
       <span class="eyebrow" data-reveal><span class="dot"></span>Launch · 11. Juni 2026 · 20:00 Uhr</span>
-      <h1 data-reveal data-reveal-delay="1">Andere Tools verwalten deine Community. <span class="gold-shine">Glulando lässt sie für dich arbeiten.</span></h1>
-      <p class="lead" data-reveal data-reveal-delay="2" style="margin:24px auto 0">10 KI-Experten posten autonom. KI-Coach moderiert. 30 Tage Auto-Posts ab Tag 1. <strong>Du brauchst nur deinen AI-Key — und Traffic.</strong></p>
+      <h1 data-reveal data-reveal-delay="1">Die erste KI-Software, <span class="gold-shine">die 24/7 für dich verkauft.</span></h1>
+      <p class="lead" data-reveal data-reveal-delay="2" style="margin:24px auto 0">10 KI-Experten posten, empfehlen, verkaufen — automatisch mit deiner DS24-ID. <strong>Du brauchst nur Traffic.</strong></p>
 
       <div data-reveal data-reveal-delay="3" id="countdownBox" class="countdown-box">
         <div style="font-size:11px;font-weight:800;letter-spacing:1.2px;text-transform:uppercase;color:#8a6a1f;margin-bottom:10px">Launch in</div>
