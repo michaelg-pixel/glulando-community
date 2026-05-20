@@ -2,7 +2,7 @@
 
 > Status: Planungsphase
 > Erstellt: 2026-05-20
-> Letzte Aktualisierung: 2026-05-20
+> Letzte Aktualisierung: 2026-05-20 (v2 — Setup-Token-Flow + Kurs-Verknüpfung)
 
 ## 1. Vision
 
@@ -13,8 +13,9 @@ KI-Verkaufsseiten-Generator).
 Alle Plugins:
 - Werden über Glulando-Superadmin verwaltet (kein eigener Lizenzserver, keine Subdomain)
 - Validieren sich gegen `glulando.de/api/v1/wp-plugin/validate`
-- Werden über Digistore24 (glulando.de) verkauft
-- Lizenzkeys werden automatisch bei Kauf generiert + per Mailjet versendet
+- Werden über Digistore24 verkauft
+- Lizenzkeys werden **erst nach vollständiger Community-Registrierung + Consent** aktiviert (DSGVO-konform)
+- Käufer erhalten zusätzlich Zugang zu einem **verknüpften Videokurs** in der Community
 - Updates erfolgen über Glulando (kein WordPress.org, kein GitHub)
 
 ---
@@ -22,25 +23,26 @@ Alle Plugins:
 ## 2. Architektur-Übersicht
 
 ```
-┌─────────────────────────────────────────┐
-│  glulando.de/superadmin                 │
-│  ─────────────────                      │
-│  • Plugin-Manager (NEU)                 │
-│    → Plugins anlegen, Versionen, Pläne  │
-│  • Lizenz-Manager (NEU)                 │
-│    → Keys generieren, Status, Domains   │
-└──────────────┬──────────────────────────┘
+┌──────────────────────────────────────────────┐
+│  glulando.de/superadmin                      │
+│  ────────────────                            │
+│  • Plugin-Manager (NEU)                      │
+│    → Plugin anlegen, DS24-ID, verknüpfter    │
+│      Kurs aus Community auswählen            │
+│  • Lizenz-Manager (NEU)                      │
+│    → Keys generieren, Status, Domains        │
+└──────────────┬───────────────────────────────┘
                │
                │ /api/v1/wp-plugin/*
                ▼
-┌─────────────────────────────────────────┐
-│  Kunden WordPress-Installation          │
-│  ─────────────────────                  │
-│  • Plugin als .zip installiert          │
-│  • Lizenzkey + eigene KI-API-Keys       │
-│  • Validiert täglich gegen Glulando     │
-│  • Updates via Glulando Update-Server   │
-└─────────────────────────────────────────┘
+┌──────────────────────────────────────────────┐
+│  Kunden WordPress-Installation               │
+│  ─────────────────────                       │
+│  • Plugin als .zip installiert               │
+│  • Lizenzkey + eigene KI-API-Keys            │
+│  • Validiert täglich gegen Glulando          │
+│  • Updates via Glulando Update-Server        │
+└──────────────────────────────────────────────┘
 ```
 
 ---
@@ -74,14 +76,32 @@ Early-Bird-Strategie: 197€ Lifetime zum Launch.
 
 ## 4. Wiederverwendung bestehender Glulando-Infrastruktur
 
-Großer Vorteil: Wir nutzen ca. 80% bestehender Komponenten.
+Großer Vorteil: Wir nutzen ca. 90% bestehender Komponenten.
+
+### Bereits vorhandene DB-Tabellen — direkt nutzbar
+- `courses` — Videokurse mit DS24-ID + Preis (du verwaltest sie weiterhin in der Community)
+- `course_enrollments` mit `source='digistore24'` — automatische Freischaltung
+- `pending_purchases` mit `setup_token` — DSGVO-konformer Onboarding-Flow
+- `consent_log` — Vollständige Consent-Dokumentation (tos, datenschutz, ai_profiling, push, marketing, withdrawal_waiver)
+- `users` / `tenants` — Käufer-Accounts
+- `digistore_product_mappings` — DS24-Verknüpfung
+- `audit_log` — Lizenz-Aktivitäten
+- `feature_purchases` — Käufe
+
+### Bereits vorhandene Services — wiederverwendet
+- **Digistore24 Webhook-System** → automatische pending_purchase-Erstellung
+- **DoubleOptinService** → E-Mail-Bestätigung
+- **PendingFeaturePurchaseResolver / PendingPlanPurchaseHelper** → Setup-Token-Auflösung
+- **Mailjet Integration** → alle Mails (Setup-Link, Lizenzkey, Erinnerungen)
+- **EncryptionService** → verschlüsselte Speicherung
+- **OnboardingController + OnboardingSequenceService** → Registrierungs-Flow
+- **AuthMiddleware + RoleMiddleware::superadmin()** → Schutz der Verwaltungsroutes
 
 ### Bereits vorhandene Routes unter `/api/v1/superadmin/`
 - Dashboard, Tenants, Partners, Affiliates
-- Platform Features Catalog (analog für Plugins nutzbar)
+- Platform Features Catalog
 - Contracts, Credits, Billing, Payouts
 - Mailjet, Compliance, Support, Domains
-- Provider Routing, API Intelligence
 
 ### Bereits vorhandene Controllers
 - `SuperAdminController`
@@ -89,63 +109,175 @@ Großer Vorteil: Wir nutzen ca. 80% bestehender Komponenten.
 - `FeatureLaunchController`
 - `SuperAdminMailjetController`
 - `BillingController`
+- `OnboardingController`
 
 ### Bereits vorhandene Frontend-JS
 - `superadmin-core.js`
 - `superadmin-sidebar-v2.js`
 - `superadmin-features-catalog.js`
 - `superadmin-dashboard-v2.js`
-
-### Bereits nutzbare DB-Tabellen
-- `tenants` / `users` — Plugin-Käufer
-- `digistore_product_mappings` — DS24-Verknüpfung
-- `audit_log` — Lizenz-Aktivitäten
-- `feature_purchases` — analog für Plugin-Käufe nutzbar
-
-### Wiederverwendete Services
-- **Digistore24 Webhook-System** → automatischer Key-Versand bei Kauf
-- **Mailjet Integration** → Lizenz-Mails
-- **EncryptionService** → verschlüsselte Speicherung
-- **AuthMiddleware** + `RoleMiddleware::superadmin()` → Schutz der Verwaltungsroutes
+- `member-register-consent.js`
 
 ---
 
-## 5. Was neu gebaut wird
+## 5. Der DSGVO-konforme Kaufprozess
 
-### 5.1 Neue DB-Tabellen
+### Kern-Idee: Setup-Token statt Auto-Login
+
+Bei Kauf wird **noch keine Lizenz und kein Enrollment** angelegt. Stattdessen:
+ein `pending_purchase` mit Setup-Token. Erst wenn der Käufer sich vollständig
+registriert hat und alle Consents akzeptiert hat, wird die Lizenz aktiviert.
+
+### Ablauf
+
+```
+1. Kunde kauft Plugin auf glulando.de (Digistore24)
+   ↓
+2. DS24-Webhook → erkennt: ds24_product_id gehört zu einem wp_plugin
+   ↓
+3. Eintrag in pending_purchases:
+   - setup_token (64 Zeichen, unique)
+   - buyer_email, digistore_order_id
+   - expires_at = +30 Tage
+   - plan_key (z.B. 'pro')
+   ↓
+4. E-Mail an Käufer (via Mailjet):
+   "Du hast DigitalVault AI gekauft.
+    Schließe deine Anmeldung ab:
+    https://glulando.de/setup-plugin?token=XXX"
+   ↓
+5. Kunde klickt → Setup-Seite zeigt Kauf-Info + Registrierungsformular
+   ↓
+6. Kunde durchläuft KOMPLETTE Registrierung mit allen Consents:
+   ☐ E-Mail + Passwort
+   ☐ Datenschutz                → consent_log (datenschutz)
+   ☐ AGB                        → consent_log (tos)
+   ☐ KI-Profilbildung           → consent_log (ai_profiling)
+   ☐ KI-Offenlegung             → consent_log (ai_disclosure)
+   ☐ Push-Nachrichten           → consent_log (push)
+   ☐ Marketing-E-Mails (opt.)   → consent_log (marketing_email)
+   ☐ Widerrufsverzicht          → consent_log (withdrawal_waiver)
+   ↓
+7. Double-Opt-In E-Mail-Bestätigung (DoubleOptinService)
+   ↓
+8. Nach Bestätigung wird automatisch ausgelöst:
+   ✅ pending_purchase.used_at gesetzt
+   ✅ User in users-Tabelle angelegt
+   ✅ Lizenz in wp_plugin_licenses aktiviert
+   ✅ Enrollment in course_enrollments (für linked_course_id)
+   ✅ Welcome-Mail mit:
+       • Lizenzkey
+       • Link zum Schulungs-Videokurs
+       • Plugin .zip Download-Link
+   ↓
+9. Kunde landet im Community-Dashboard:
+   • Sieht Lizenzkey
+   • Sieht den verknüpften Videokurs
+   • Kann Plugin .zip herunterladen
+```
+
+### DSGVO-Nachweis
+
+Für jeden Käufer ist im `consent_log` dokumentiert:
+
+| Feld | Wert |
+|------|------|
+| user_id | 12345 |
+| consent_type | `ai_profiling` |
+| version | `2.1` |
+| action | `accepted` |
+| ip_address | `217.x.x.x` |
+| user_agent | `Mozilla/5.0...` |
+| created_at | `2026-05-20 14:23:01` |
+
+Bei Streit kannst du jederzeit nachweisen: *„Der Kunde hat am Datum X von IP Y
+die Version 2.1 der KI-Profiling-Einwilligung akzeptiert."*
+
+### Edge Cases
+
+- **Kunde registriert sich nicht**: `pending_purchases.expires_at` läuft nach 30 Tagen ab. Erinnerungs-Mails nach 7 / 14 / 21 Tagen.
+- **Refund vor Registrierung**: pending_purchase wird gelöscht, nie eine Lizenz erstellt.
+- **Refund nach Registrierung**: Lizenz wird auf `status='refunded'` gesetzt, Plugin deaktiviert sich beim nächsten Validate-Call. Course-Enrollment bleibt (oder wird optional widerrufen).
+- **Kunde existiert bereits in Community**: Setup-Flow erkennt das, fragt nur fehlende Consents ab, gleicher User-Account.
+
+---
+
+## 6. Verknüpfung Plugin ↔ Videokurs
+
+### Konzept
+
+Du legst Videokurse weiterhin in deiner Community (glulando.de) an —
+über das bestehende Kurs-System in der `courses`-Tabelle.
+
+Im Plugin-Manager wählst du dann beim Anlegen eines neuen Plugins
+**aus der Liste deiner existierenden Kurse** den Schulungs-/Bonus-Kurs aus,
+der dazu passt. Dieser wird im Feld `wp_plugins.linked_course_id` gespeichert.
+
+### Vorteile
+
+- Du nutzt dein bestehendes Kurs-Tooling (Lektionen, Videos, Drip, etc.)
+- Kein doppeltes System
+- Ein Kurs kann zu mehreren Plugins gehören (z.B. allgemeiner „Marketing-Basics"-Kurs)
+- Plugin-Lizenz und Kurs-Zugang sind aber separat verwaltbar
+
+### Im Superadmin-UI
+
+```
+[ + Neues WP-Plugin anlegen ]
+
+Name:             [ DigitalVault AI                  ]
+Slug:             [ digitalvault-ai                  ]
+DS24 Produkt-ID:  [ 567890                           ]
+Verknüpfter Kurs: [ ▼ Beziehungen ab 80 (id: 63)     ]
+                    aus deiner Community auswählen
+Pläne:            [ Starter 47€ ] [ Pro 97€ ]
+Aktuelle Version: [ 1.0.0                            ]
+```
+
+---
+
+## 7. Was neu gebaut wird
+
+### 7.1 Neue DB-Tabellen
 
 ```sql
 -- Plugin-Katalog
 CREATE TABLE wp_plugins (
   id INT AUTO_INCREMENT PRIMARY KEY,
-  slug VARCHAR(100) UNIQUE,           -- 'digitalvault-ai'
-  name VARCHAR(255),                  -- 'DigitalVault AI'
+  slug VARCHAR(100) UNIQUE,             -- 'digitalvault-ai'
+  name VARCHAR(255),                    -- 'DigitalVault AI'
   description TEXT,
   current_version VARCHAR(20),
-  ds24_product_id VARCHAR(100),
-  plans JSON,                         -- {"starter":{price:47}, "pro":{price:97}}
+  ds24_product_id VARCHAR(100),         -- für Plugin-Verkauf
+  linked_course_id BIGINT NULL,         -- FK zu courses.id (Schulungs-/Bonus-Kurs)
+  plans JSON,                           -- {"starter":{price:47}, "pro":{price:97,billing:'yearly'}}
   status ENUM('active','disabled','beta') DEFAULT 'beta',
   created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-  updated_at DATETIME ON UPDATE CURRENT_TIMESTAMP
+  updated_at DATETIME ON UPDATE CURRENT_TIMESTAMP,
+  INDEX(ds24_product_id),
+  INDEX(linked_course_id)
 );
 
--- Lizenzen
+-- Lizenzen (erst aktiv nach Setup-Token-Auflösung)
 CREATE TABLE wp_plugin_licenses (
   id INT AUTO_INCREMENT PRIMARY KEY,
   plugin_id INT,
-  license_key VARCHAR(64) UNIQUE,     -- 'DVAI-XXXX-XXXX-XXXX'
-  user_id BIGINT,                     -- FK zu users
+  license_key VARCHAR(64) UNIQUE,       -- 'DVAI-XXXX-XXXX-XXXX'
+  user_id BIGINT,                       -- FK zu users (NULL solange pending)
+  pending_purchase_id BIGINT NULL,      -- FK zu pending_purchases (während Setup)
   customer_email VARCHAR(255),
   plan VARCHAR(50),
   max_domains INT DEFAULT 1,
-  domains JSON,                       -- registrierte Domains
+  domains JSON,                         -- registrierte Domains
   ds24_order_id VARCHAR(100),
-  status ENUM('active','suspended','expired','refunded') DEFAULT 'active',
+  status ENUM('pending','active','suspended','expired','refunded') DEFAULT 'pending',
   purchased_at DATETIME,
-  expires_at DATETIME NULL,           -- NULL = Lifetime
+  activated_at DATETIME NULL,           -- wenn Setup abgeschlossen
+  expires_at DATETIME NULL,             -- NULL = Lifetime
   last_check_at DATETIME,
   INDEX(license_key),
   INDEX(user_id),
+  INDEX(pending_purchase_id),
   FOREIGN KEY (plugin_id) REFERENCES wp_plugins(id)
 );
 
@@ -156,7 +288,7 @@ CREATE TABLE wp_plugin_license_checks (
   domain VARCHAR(255),
   ip VARCHAR(45),
   plugin_version VARCHAR(20),
-  result ENUM('valid','invalid','expired','revoked'),
+  result ENUM('valid','invalid','expired','revoked','pending'),
   checked_at DATETIME DEFAULT CURRENT_TIMESTAMP,
   INDEX(license_key),
   INDEX(checked_at)
@@ -168,7 +300,7 @@ CREATE TABLE wp_plugin_versions (
   plugin_id INT,
   version VARCHAR(20),
   changelog TEXT,
-  file_path VARCHAR(500),             -- Server-Pfad zur .zip
+  file_path VARCHAR(500),               -- Server-Pfad zur .zip
   is_stable TINYINT(1) DEFAULT 1,
   min_wp_version VARCHAR(20),
   min_php_version VARCHAR(20),
@@ -190,15 +322,16 @@ CREATE TABLE wp_plugin_downloads (
 );
 ```
 
-### 5.2 Neue Controller
+### 7.2 Neue Controller
 
 | Controller | Zweck |
 |-----------|-------|
-| `WpPluginController` | Superadmin: Plugins CRUD, Versionen hochladen |
-| `WpLicenseController` | Superadmin: Lizenz-Liste, manuell Key generieren, sperren |
+| `WpPluginController` | Superadmin: Plugins CRUD, Versionen hochladen, Kurs verknüpfen |
+| `WpLicenseController` | Superadmin: Lizenz-Liste, manuell anlegen, sperren |
 | `WpPluginPublicController` | Public API: validate, update-check, download |
+| `WpPluginSetupController` | Setup-Token-Auflösung nach Registrierung (Lizenz + Enrollment aktivieren) |
 
-### 5.3 Neue Routes
+### 7.3 Neue Routes
 
 ```php
 // Superadmin (geschützt)
@@ -208,6 +341,9 @@ $r->group('/api/v1/superadmin/wp-plugins', function ($r) {
     $r->get('/{id}',            [WpPluginController::class, 'show']);
     $r->patch('/{id}',          [WpPluginController::class, 'update']);
     $r->delete('/{id}',         [WpPluginController::class, 'destroy']);
+
+    // Hilfsroute: Kurse für Dropdown laden
+    $r->get('/courses-available', [WpPluginController::class, 'availableCourses']);
 
     // Versionen
     $r->post('/{id}/versions',  [WpPluginController::class, 'uploadVersion']);
@@ -229,24 +365,26 @@ $r->group('/api/v1/wp-plugin', function ($r) {
     $r->get('/download/{key}',    [WpPluginPublicController::class, 'download']);
 });
 
-// Webhook (Erweiterung des bestehenden DS24-Handlers)
-// In DigistoreLegalHelper o.ä. integriert:
-// → erkennt Plugin-Käufe anhand wp_plugins.ds24_product_id
-// → erstellt Lizenz-Key
-// → versendet Mail mit Key + Download-Link
+// Setup-Flow (Public, aber tokenbasiert)
+$r->get('/setup-plugin',          [WpPluginSetupController::class, 'showSetup']);
+$r->post('/setup-plugin/complete', [WpPluginSetupController::class, 'completeSetup']);
+
+// DS24-Webhook wird in bestehendem Webhook-Handler erweitert
+// → erkennt anhand ds24_product_id ob Plugin-Kauf
+// → erstellt pending_purchase + sendet Setup-Mail
 ```
 
-### 5.4 Neue Superadmin-Frontend-JS
+### 7.4 Neue Superadmin-Frontend-JS
 
 | Datei | Zweck |
 |-------|-------|
 | `superadmin-wp-plugins.js` | Plugin-Liste, neuer Plugin-Dialog |
-| `superadmin-wp-plugin-detail.js` | Detail-View: Versionen, Stats |
+| `superadmin-wp-plugin-detail.js` | Detail-View: Versionen, Stats, Lizenzen |
 | `superadmin-wp-licenses.js` | Lizenz-Liste, Suche, manuell anlegen |
 
-### 5.5 Sidebar-Erweiterung
+### 7.5 Sidebar-Erweiterung
 
-Neuer Menüpunkt **"WP-Plugins"** in `public/assets/js/superadmin-sidebar-v2.js`:
+Neuer Menüpunkt **„WP-Plugins"** in `public/assets/js/superadmin-sidebar-v2.js`:
 ```
 🔌 WP Plugins
    ├── Plugin-Katalog
@@ -256,7 +394,7 @@ Neuer Menüpunkt **"WP-Plugins"** in `public/assets/js/superadmin-sidebar-v2.js`
 
 ---
 
-## 6. Public-API-Spezifikation (für WordPress-Plugins)
+## 8. Public-API-Spezifikation (für WordPress-Plugins)
 
 ### POST `/api/v1/wp-plugin/validate`
 
@@ -284,6 +422,16 @@ Plugin meldet sich täglich für Lizenz-Validierung.
 }
 ```
 
+**Response (Setup nicht abgeschlossen):**
+```json
+{
+  "valid": false,
+  "reason": "pending_setup",
+  "message": "Bitte schließe zuerst deine Anmeldung in der Glulando-Community ab.",
+  "setup_url": "https://glulando.de/setup-plugin?token=XXX"
+}
+```
+
 **Response (invalid):**
 ```json
 {
@@ -300,11 +448,6 @@ Erste Aktivierung — registriert Domain in `domains` JSON-Feld.
 ### GET `/api/v1/wp-plugin/update-check`
 
 Prüft ob neuere Version verfügbar.
-
-**Query-Parameter:**
-- `license_key`
-- `plugin_slug`
-- `current_version`
 
 **Response:**
 ```json
@@ -325,7 +468,7 @@ Liefert direkt die Datei, prüft Lizenz vor Auslieferung.
 
 ---
 
-## 7. WordPress-Plugin-Seite (digitalvault-ai)
+## 9. WordPress-Plugin (digitalvault-ai)
 
 Das eigentliche WP-Plugin als .zip mit folgender Struktur:
 
@@ -375,24 +518,30 @@ WP-Admin → DigitalVault AI → Einstellungen
 
 ---
 
-## 8. Umsetzungsphasen
+## 10. Umsetzungsphasen
 
 ### Phase 1 — DB + Plugin-Katalog (1–2 Tage)
 - Migration: 5 neue Tabellen anlegen
 - `WpPluginController` CRUD
-- Superadmin-UI: Plugin-Liste + Anlegen-Dialog
-- Sidebar-Eintrag "WP Plugins"
+- Endpoint `/courses-available` für Kurs-Dropdown
+- Superadmin-UI: Plugin-Liste + Anlegen-Dialog mit Kurs-Auswahl
+- Sidebar-Eintrag „WP Plugins"
 
-### Phase 2 — Lizenz-System (2–3 Tage)
+### Phase 2 — Lizenz-System + DS24-Integration (2–3 Tage)
 - `WpLicenseController` + Key-Generator
-- DS24-Webhook erweitern (erkennt Plugin-Käufe via `wp_plugins.ds24_product_id`)
+- DS24-Webhook erweitern: erkennt Plugin-Käufe via `wp_plugins.ds24_product_id` → erstellt `pending_purchase`
+- Mailjet-Template für Setup-Mail
+- `WpPluginSetupController` (Setup-Token-Auflösung)
+  - Aktiviert Lizenz
+  - Legt Course-Enrollment an (für `linked_course_id`)
+  - Speichert alle Consents in `consent_log`
 - Public API: `/validate`, `/activate`
-- Mailjet-Template für Lizenz-Mail
 
 ### Phase 3 — Update- & Download-System (1–2 Tage)
 - Versions-Upload via Superadmin (.zip-Upload)
 - Lizenz-geschützter Download-Endpoint
 - `/update-check` API
+- Erinnerungs-Mails bei `pending_purchase` (nach 7/14/21 Tagen)
 
 ### Phase 4 — DigitalVault AI Plugin (2–3 Wochen)
 - WordPress-Plugin als .zip:
@@ -402,10 +551,11 @@ WP-Admin → DigitalVault AI → Einstellungen
   - Member-Bereich + Zugriffsschutz
   - KI Launch Wizard (Verkaufsseite + Dankeseite)
   - Cover-Generator (DALL-E)
-  - DS24-Webhook für Kundenzugang
+  - DS24-Webhook für Kundenzugang (für die Endkunden des Plugin-Käufers)
 
 ### Phase 5 — Launch (1 Woche)
 - Verkaufsseite auf glulando.de/digitalvault-ai
+- Verknüpfter Schulungs-Videokurs in der Community erstellen
 - Early-Bird-Aktion (197€ Lifetime)
 - Dokumentation (PDF + Video-Walkthrough)
 - Onboarding-E-Mail-Sequenz
@@ -414,33 +564,40 @@ WP-Admin → DigitalVault AI → Einstellungen
 
 ---
 
-## 9. Skalierung — Plugin #2, #3, …
+## 11. Skalierung — Plugin #2, #3, …
 
 Die Architektur ist von Anfang an für mehrere Plugins ausgelegt:
 - `wp_plugins` Tabelle hält beliebig viele Plugins
 - Eine Public-API für alle Plugins (`/api/v1/wp-plugin/*`)
 - Ein DS24-Webhook erkennt automatisch welches Plugin gekauft wurde
+- Ein Setup-Flow für alle Plugins
 - Plugin #2 erfordert nur:
   - Neuen Eintrag in `wp_plugins`
   - Neue .zip-Datei
   - DS24-Produkt anlegen + verknüpfen
+  - Optional: zugehörigen Schulungs-Kurs in Community erstellen
 
 → **Glulando wird zur Plugin-Publishing-Plattform**.
 
 ---
 
-## 10. Offene Entscheidungen
+## 12. Offene Entscheidungen
 
 - [ ] Pluginname final (DigitalVault AI?)
 - [ ] Early-Bird-Preis final festlegen (197€ Lifetime vorgeschlagen)
 - [ ] Cover-Generator: nur DALL-E oder auch Stable Diffusion / Fal.ai?
 - [ ] Gutenberg-only oder Classic Editor auch unterstützen?
 - [ ] WooCommerce-Fallback für Agency-Plan?
+- [ ] Welche Webapp/Community-Tenant ID nutzen wir für die WP-Plugin-Käufer? (vermutlich Haupt-Community von Glulando)
+- [ ] Setup-Token-Gültigkeit: 30 Tage Standard ok?
 
 ---
 
-## 11. Nächster Schritt
+## 13. Nächster Schritt
 
-**Phase 1 starten:** DB-Migration + `WpPluginController` + Superadmin-UI für Plugin-Katalog.
-Sobald die Plugin-Verwaltung im Superadmin steht, können wir Lizenzen anlegen
-und das eigentliche WordPress-Plugin gegen die API entwickeln.
+**Phase 1 starten:** DB-Migration + `WpPluginController` + Superadmin-UI für Plugin-Katalog
+mit Kurs-Dropdown.
+
+Sobald die Plugin-Verwaltung im Superadmin steht, gehen wir zu Phase 2 (Lizenz-System
++ DSGVO-konformer Setup-Token-Flow) und können das eigentliche WordPress-Plugin
+gegen die API entwickeln.
