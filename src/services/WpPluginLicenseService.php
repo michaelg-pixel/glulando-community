@@ -1,11 +1,11 @@
 <?php
 /**
- * glulando.de — WP-Plugin License Service v1.5 (20.05.2026)
+ * glulando.de — WP-Plugin License Service v1.6 (20.05.2026)
  *
- * v1.5 (20.05.2026): + Onboarding-Sequence Hook
- *   - Nach erfolgreicher License-Mail wird Day-1/3/7/14 Sequence geschedult
- *   - Bei Bundle: nur 1 Sequence (auf erste Item-Lizenz) statt N×4 Mails
- *   - Bei Refund: Sequence-Steps werden cancelled
+ * v1.6 (20.05.2026): + Auto-Affiliate-Profil bei License-Create
+ *   - getOrCreateProfile() wird nach Onboarding-Schedule aufgerufen
+ *   - share_token verfuegbar fuer One-Click Affiliate-Signup
+ * v1.5: + Onboarding-Sequence Hook
  * v1.4.1 Bugfix: \u{1F4AC} in double-quoted Segment
  * v1.4: + Support-Space-Link in allen 3 Mail-Varianten
  * v1.3: + Bundle-Support
@@ -96,12 +96,13 @@ class WpPluginLicenseService
             $licenseKey, (string)($plugin->current_version ?? '1.0.0'),
             (string)($ipnData['address_first_name'] ?? ''), $supportLink);
 
-        // v1.5: Onboarding-Sequence schedulen (Day 1/3/7/14)
-        try {
-            (new WpPluginOnboardingService())->scheduleSequence((int)$licenseId);
-        } catch (\Throwable $e) {
-            error_log("[WpPluginLicense] Onboarding-Schedule-Fehler: " . $e->getMessage());
-        }
+        // v1.5: Onboarding-Sequence schedulen
+        try { (new WpPluginOnboardingService())->scheduleSequence((int)$licenseId); }
+        catch (\Throwable $e) { error_log("[WpPluginLicense] Onboarding-Schedule-Fehler: " . $e->getMessage()); }
+
+        // v1.6: Auto-Affiliate-Profil anlegen (One-Click Affiliate)
+        try { (new WpPluginAffiliateService())->getOrCreateProfile((int)$licenseId, $email); }
+        catch (\Throwable $e) { error_log("[WpPluginLicense] Affiliate-Profile-Fehler: " . $e->getMessage()); }
 
         return ['success' => true, 'license_key' => $licenseKey,
                 'license_id' => (int)$licenseId, 'was_new' => true];
@@ -175,13 +176,14 @@ class WpPluginLicenseService
         $this->sendBundleEmail($email, (string)$bundle->name, $createdLicenses,
             (string)($ipnData['address_first_name'] ?? ''));
 
-        // v1.5: Onboarding-Sequence NUR EINMAL pro Bundle (auf erste Item-Lizenz)
         if ($firstLicenseId) {
-            try {
-                (new WpPluginOnboardingService())->scheduleSequence($firstLicenseId);
-            } catch (\Throwable $e) {
-                error_log("[WpPluginLicense] Onboarding-Schedule-Fehler (Bundle): " . $e->getMessage());
-            }
+            // v1.5: Onboarding-Sequence NUR EINMAL pro Bundle
+            try { (new WpPluginOnboardingService())->scheduleSequence($firstLicenseId); }
+            catch (\Throwable $e) { error_log("[WpPluginLicense] Onboarding-Schedule-Fehler (Bundle): " . $e->getMessage()); }
+
+            // v1.6: Auto-Affiliate-Profil auf erste Bundle-Item-Lizenz
+            try { (new WpPluginAffiliateService())->getOrCreateProfile($firstLicenseId, $email); }
+            catch (\Throwable $e) { error_log("[WpPluginLicense] Affiliate-Profile-Fehler (Bundle): " . $e->getMessage()); }
         }
 
         error_log("[WpPluginLicense] Bundle '{$bundle->slug}' ({$idx} Lizenzen) fuer {$email}");
@@ -246,7 +248,7 @@ class WpPluginLicenseService
         $this->sendTrialEmail($email, (string)$plugin->name, (string)$plugin->slug,
             $licenseKey, (string)($plugin->current_version ?? '1.0.0'), $expiresAt, $supportLink);
 
-        // v1.5: Trial bekommt KEINE Onboarding-Sequence (eigener Trial-Flow)
+        // Trial bekommt KEINE Onboarding-Sequence und KEIN Affiliate-Profil
 
         return ['success' => true, 'license_key' => $licenseKey,
                 'license_id' => (int)$licenseId, 'expires_at' => $expiresAt];
@@ -265,7 +267,6 @@ class WpPluginLicenseService
         $onbSvc = new WpPluginOnboardingService();
         foreach ($rows as $r) {
             $this->db->execute("UPDATE wp_plugin_licenses SET status = 'refunded' WHERE id = ?", [(int)$r->id]);
-            // v1.5: pending Onboarding-Steps cancellen
             try { $onbSvc->cancelSequence((int)$r->id); } catch (\Throwable $e) {}
         }
         error_log("[WpPluginLicense] " . count($rows) . " Lizenz(en) (Order {$orderId}) refunded");
@@ -281,8 +282,7 @@ class WpPluginLicenseService
         $row = $this->db->queryOne(
             "SELECT id FROM community_spaces
               WHERE id = ? AND status = 'active'
-                AND (is_archived = 0 OR is_archived IS NULL)
-              LIMIT 1",
+                AND (is_archived = 0 OR is_archived IS NULL) LIMIT 1",
             [$spaceId]
         );
         if (!$row) return null;
