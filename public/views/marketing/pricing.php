@@ -1,5 +1,5 @@
 <?php
-$meta=['title'=>'Preise — Werden zum Launch am 11. Juni 2026 freigeschaltet','description'=>'Glulando launcht am 11. Juni 2026. Bis dahin findest du hier alle Infos zum Lite-Plan.','canonical'=>'https://glulando.de/preise','active'=>'pricing'];
+$meta=['title'=>'Preise — Werden zum Launch am 10. Juni 2026 freigeschaltet','description'=>'Glulando launcht am 10. Juni 2026 um 20:00 Uhr. Bis dahin findest du hier alle Infos zum Lite-Plan.','canonical'=>'https://glulando.de/preise','active'=>'pricing'];
 require __DIR__.'/_layout-start.php';
 ?>
 <style>
@@ -14,7 +14,7 @@ require __DIR__.'/_layout-start.php';
   <div class="mesh"></div>
   <div class="container" style="position:relative;z-index:2;text-align:center;max-width:720px;margin:0 auto">
     <span class="eyebrow" data-reveal><span class="dot"></span>Preise werden zum Launch freigeschaltet</span>
-    <h1 data-reveal data-reveal-delay="1">Glulando launcht am <span class="gold-grad">11. Juni 2026</span>.</h1>
+    <h1 data-reveal data-reveal-delay="1">Glulando launcht am <span class="gold-grad">10. Juni 2026 um 20:00 Uhr</span>.</h1>
     <p class="lead" data-reveal data-reveal-delay="2" style="margin:24px auto 0">Die Preise und der Setup-Flow werden am Launch-Tag freigeschaltet. Bis dahin findest du hier alle Infos zum Lite-Plan.</p>
 
     <div data-reveal data-reveal-delay="3" class="card pri-card">
@@ -29,7 +29,7 @@ require __DIR__.'/_layout-start.php';
         <li>DS24-Affiliate-Empfehlungen integriert</li>
         <li>Push-Notifications &amp; Mobile-First</li>
       </ul>
-      <p style="font-size:13px;color:var(--mute);margin:0">Preise und Setup-Flow gehen am 11. Juni 2026 um 20:00 Uhr live.</p>
+      <p style="font-size:13px;color:var(--mute);margin:0">Preise und Setup-Flow gehen am 10. Juni 2026 um 20:00 Uhr live.</p>
     </div>
 
     <p data-reveal data-reveal-delay="4" style="margin-top:32px;font-size:13px;color:var(--mute)">Erst neugierig? <a href="/features" style="color:#8a6a1f;font-weight:600">Schau dir alle Features an →</a></p>
