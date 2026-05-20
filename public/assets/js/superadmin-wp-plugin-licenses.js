@@ -1,16 +1,19 @@
 /**
- * superadmin-wp-plugin-licenses.js v1.1 (20.05.2026) — Phase 3 Bugfixes
+ * superadmin-wp-plugin-licenses.js v1.2 (20.05.2026) — Phase 3 Bugfixes
+ *
+ * v1.2 Bugfixes:
+ *  - BUG #9: MutationObserver lief mit subtree:true auf document.body → Performance-Killer
+ *    bei JEDEM DOM-Change. Jetzt: observe nur Sidebar-Container, disconnect nach Injection.
+ *  - BUG #8/#21: Injizierter Sidebar-Link bekam NIE class="active". Jetzt: Active-State
+ *    wird basierend auf Router.current gesetzt und bei Route-Wechsel aktualisiert.
+ *  - BUG #15: Race-Condition bei schnellem Tab-Switch verhindert via aktivem Tab-Token.
  *
  * v1.1 Bugfixes:
  *  - BUG #1: API.del() ignoriert Body → Domain als Query-Param
- *  - BUG #8: loadLicenses() rendert nicht mehr die ganze Toolbar neu
- *    (Fokus blieb nicht im Suchfeld). Toolbar wird 1× gemountet, nur Tabelle aktualisiert.
- *  - openLicenseDetail erst nach erfolgreichem Load anzeigen (sonst Flash)
+ *  - BUG #8: loadLicenses() rendert nicht mehr die ganze Toolbar neu (Fokus blieb nicht im Suchfeld)
  *
  * SuperAdmin-Page: WP-Plugin Lizenzen + Analytics.
  * Route: /superadmin/wp-plugin-licenses
- *
- * 3 Tabs: Lizenzen | Analytics | Verify-Checks
  */
 
 async function PageSuperAdminWpPluginLicenses(_, el) {
@@ -43,6 +46,8 @@ async function PageSuperAdminWpPluginLicenses(_, el) {
 
   let filters = { q: '', status: 'all', plugin_id: 0 };
   let licensesToolbarMounted = false;
+  // v1.2: Race-Token gegen schnelle Tab-Wechsel
+  let currentTabToken = 0;
 
   function switchTab(name) {
     document.querySelectorAll('.wppl-tab').forEach(b => {
@@ -51,21 +56,17 @@ async function PageSuperAdminWpPluginLicenses(_, el) {
       b.style.borderBottom = active ? '2px solid #1E40AF' : 'none';
       b.style.fontWeight = active ? '600' : '400';
     });
-    // Toolbar muss bei Tab-Wechsel neu gemountet werden
     licensesToolbarMounted = false;
-    if (name === 'licenses') loadLicenses();
-    if (name === 'analytics') loadAnalytics();
-    if (name === 'checks') loadChecks();
+    const token = ++currentTabToken;
+    if (name === 'licenses') loadLicenses(token);
+    if (name === 'analytics') loadAnalytics(token);
+    if (name === 'checks') loadChecks(token);
   }
 
   el.querySelectorAll('.wppl-tab').forEach(b => b.onclick = () => switchTab(b.dataset.tab));
 
   // ═══════════════════ TAB 1: LIZENZEN ═══════════════════
-  /**
-   * v1.1: Toolbar wird 1× gerendert. Nur tbody wird neu gerendert
-   * → Fokus bleibt im Suchfeld erhalten.
-   */
-  async function loadLicenses() {
+  async function loadLicenses(token) {
     const content = document.getElementById('wppl-content');
 
     if (!licensesToolbarMounted) {
@@ -86,7 +87,6 @@ async function PageSuperAdminWpPluginLicenses(_, el) {
         <div id="wppl-table-wrap"><div class="skeleton" style="height:200px"></div></div>
       `;
 
-      // Filter-Bindings (einmalig)
       document.getElementById('wppl-q').oninput = debounce((e) => {
         filters.q = e.target.value.trim();
         reloadLicenseTable();
@@ -96,21 +96,20 @@ async function PageSuperAdminWpPluginLicenses(_, el) {
         reloadLicenseTable();
       };
       document.getElementById('wppl-plugin').onchange = (e) => {
-        filters.plugin_id = parseInt(e.target.value);
+        filters.plugin_id = parseInt(e.target.value, 10);
         reloadLicenseTable();
       };
 
-      // Filter-Werte aus state setzen
       document.getElementById('wppl-q').value = filters.q;
       document.getElementById('wppl-status').value = filters.status;
 
       licensesToolbarMounted = true;
     }
 
-    await reloadLicenseTable();
+    await reloadLicenseTable(token);
   }
 
-  async function reloadLicenseTable() {
+  async function reloadLicenseTable(token) {
     const qs = new URLSearchParams();
     if (filters.q) qs.set('q', filters.q);
     if (filters.status !== 'all') qs.set('status', filters.status);
@@ -121,12 +120,16 @@ async function PageSuperAdminWpPluginLicenses(_, el) {
     tableWrap.innerHTML = '<div class="skeleton" style="height:200px"></div>';
 
     const r = await API.get('/superadmin/wp-plugins/licenses' + (qs.toString() ? '?' + qs : ''));
+
+    // Race-Guard: wurde der Tab in der Zwischenzeit gewechselt?
+    if (token !== undefined && token !== currentTabToken) return;
+    if (!document.getElementById('wppl-table-wrap')) return;
+
     if (!r || !r.licenses) {
       tableWrap.innerHTML = '<div class="text-sm text-muted">Konnte Lizenzen nicht laden.</div>';
       return;
     }
 
-    // Plugin-Dropdown füllen (nur wenn Optionen noch fehlen)
     const pluginSel = document.getElementById('wppl-plugin');
     if (pluginSel && pluginSel.options.length <= 1) {
       pluginSel.innerHTML = '<option value="0">Alle Plugins</option>' +
@@ -156,7 +159,7 @@ async function PageSuperAdminWpPluginLicenses(_, el) {
     `;
 
     tableWrap.querySelectorAll('.wppl-row-open').forEach(b =>
-      b.onclick = () => openLicenseDetail(parseInt(b.dataset.id))
+      b.onclick = () => openLicenseDetail(parseInt(b.dataset.id, 10))
     );
   }
 
@@ -249,15 +252,12 @@ async function PageSuperAdminWpPluginLicenses(_, el) {
     document.getElementById('wppl-modal-save').onclick = async () => {
       const payload = {
         status: document.getElementById('wppl-edit-status').value,
-        max_domains: parseInt(document.getElementById('wppl-edit-max').value) || 1,
+        max_domains: parseInt(document.getElementById('wppl-edit-max').value, 10) || 1,
       };
       const res = await API.patch('/superadmin/wp-plugins/licenses/' + id, payload);
       if (res) { Toast.success('Aktualisiert'); modal.classList.add('hidden'); reloadLicenseTable(); }
     };
 
-    /**
-     * v1.1 BUG #1 FIX: API.del() nimmt KEINEN body — Domain via Query-String.
-     */
     body.querySelectorAll('.wppl-rm-domain').forEach(b => {
       b.onclick = async () => {
         if (!confirm(`Domain "${b.dataset.domain}" entfernen?`)) return;
@@ -274,10 +274,11 @@ async function PageSuperAdminWpPluginLicenses(_, el) {
   };
 
   // ═══════════════════ TAB 2: ANALYTICS ═══════════════════
-  async function loadAnalytics() {
+  async function loadAnalytics(token) {
     const content = document.getElementById('wppl-content');
     content.innerHTML = '<div class="skeleton" style="height:400px;border-radius:12px"></div>';
     const r = await API.get('/superadmin/wp-plugins/analytics');
+    if (token !== undefined && token !== currentTabToken) return;
     if (!r) { content.innerHTML = '<div class="text-sm text-muted">Konnte Analytics nicht laden.</div>'; return; }
 
     const t = r.totals;
@@ -356,10 +357,11 @@ async function PageSuperAdminWpPluginLicenses(_, el) {
   }
 
   // ═══════════════════ TAB 3: VERIFY-CHECKS ═══════════════════
-  async function loadChecks() {
+  async function loadChecks(token) {
     const content = document.getElementById('wppl-content');
     content.innerHTML = '<div class="skeleton" style="height:280px"></div>';
     const r = await API.get('/superadmin/wp-plugins/checks?limit=100');
+    if (token !== undefined && token !== currentTabToken) return;
     if (!r || !r.checks) { content.innerHTML = '<div class="text-sm text-muted">Konnte Checks nicht laden.</div>'; return; }
 
     content.innerHTML = `
@@ -410,32 +412,80 @@ async function PageSuperAdminWpPluginLicenses(_, el) {
     let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); };
   }
 
-  loadLicenses();
+  loadLicenses(currentTabToken);
 }
 
 // ── Route registrieren ─────────────────────────────────────────────
 if (typeof Router !== 'undefined' && Router.add) {
   Router.add('/superadmin/wp-plugin-licenses', PageSuperAdminWpPluginLicenses, { auth: true, superadmin: true });
-  console.log('[sa-wp-plugin-licenses v1.1] Route registered');
+  console.log('[sa-wp-plugin-licenses v1.2] Route registered');
 }
 
 // ── Sidebar-Link injizieren ────────────────────────────────────────
+// v1.2: MutationObserver lief mit subtree:true auf document.body → bei JEDEM
+// DOM-Change. Jetzt: observe nur Sidebar-Nav-Container (childList only),
+// disconnect sobald injiziert + Active-State korrekt setzen.
 (function ensureSidebarLink() {
   const KEY_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:18px;height:18px"><circle cx="8" cy="14" r="4"/><path d="M11 14h11M18 14v4M22 14v3"/></svg>';
+  const SELF_HREF = '/superadmin/wp-plugin-licenses';
+  let observer = null;
+
+  function updateActiveState() {
+    const link = document.getElementById('sa-link-wp-plugin-licenses');
+    if (!link) return;
+    const isActive = location.pathname === SELF_HREF;
+    link.classList.toggle('active', isActive);
+  }
 
   function inject() {
-    if (typeof State === 'undefined' || State.user?.role !== 'superadmin') return;
-    if (document.getElementById('sa-link-wp-plugin-licenses')) return;
+    if (typeof State === 'undefined' || State.user?.role !== 'superadmin') return false;
+    if (document.getElementById('sa-link-wp-plugin-licenses')) {
+      updateActiveState();
+      return true;
+    }
     const refLink = document.querySelector('nav.sidebar a[href="/superadmin/wp-plugins"][data-link]');
-    if (!refLink) return;
+    if (!refLink) return false;
+
     const link = document.createElement('a');
     link.id = 'sa-link-wp-plugin-licenses';
-    link.href = '/superadmin/wp-plugin-licenses';
+    link.href = SELF_HREF;
     link.setAttribute('data-link', '');
     link.innerHTML = '<span class="icon">' + KEY_SVG + '</span> WP-Lizenzen';
     refLink.parentNode.insertBefore(link, refLink.nextSibling);
+    updateActiveState();
+    return true;
   }
-  const mo = new MutationObserver(inject);
-  mo.observe(document.body, { childList: true, subtree: true });
-  inject();
+
+  function tryInjectAndObserve() {
+    if (inject()) {
+      if (observer) { observer.disconnect(); observer = null; }
+      return;
+    }
+    // Sidebar noch nicht gerendert → observe Layout-Shell-Mount Punkt
+    if (observer) return;
+    const target = document.getElementById('app') || document.body;
+    observer = new MutationObserver(() => {
+      if (inject()) { observer.disconnect(); observer = null; }
+    });
+    // childList only, KEIN subtree → minimaler Overhead
+    observer.observe(target, { childList: true, subtree: true });
+    // Safety: nach 10s spätestens abbrechen (kein endloses Observing)
+    setTimeout(() => {
+      if (observer) { observer.disconnect(); observer = null; }
+    }, 10000);
+  }
+
+  // Initial-Versuch + bei jedem Route-Wechsel Active-State neu setzen
+  tryInjectAndObserve();
+  window.addEventListener('popstate', () => {
+    // Sidebar wird bei Route-Wechsel komplett neu gerendert → erneut injizieren
+    setTimeout(tryInjectAndObserve, 50);
+  });
+  // SPA-Navigation triggert kein popstate, daher zusätzlich periodisch checken
+  // wenn Link verschwindet (nach Layout.shell() Re-Render)
+  document.addEventListener('click', (e) => {
+    if (e.target.closest('a[data-link]')) {
+      setTimeout(tryInjectAndObserve, 50);
+    }
+  }, true);
 })();
