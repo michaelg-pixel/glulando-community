@@ -1,30 +1,24 @@
 <?php
 /**
- * WpPluginController v1.1
+ * WpPluginController v1.2
  *
- * SuperAdmin-CRUD für den WP-Plugin-Katalog (Phase 1).
+ * SuperAdmin-CRUD für den WP-Plugin-Katalog.
  * Doku: docs/WP_PLUGIN_MANAGER.md
  *
+ * v1.2 (20.05.2026):
+ *   - generateCover nutzt jetzt WpPluginCoverService (Hochformat 768x1024
+ *     + DS24-Variante 500x667), nicht mehr AiCoverGeneratorService.
+ *   - + cover_url_ds24 in Response (separate URL fuer DS24-Upload).
  * v1.1 (20.05.2026):
  *   - + cover_url + thank_you_text Felder (DS24-Danke-Seite Support)
- *   - + generateCover-Endpoint (POST /superadmin/wp-plugins/{id}/generate-cover)
- *     → nutzt AiCoverGeneratorService mit Plattform-API-Keys (webapp_id=1)
- *
- * Endpoints (Auth + Superadmin via Routes-Group):
- *   GET    /superadmin/wp-plugins
- *   POST   /superadmin/wp-plugins
- *   GET    /superadmin/wp-plugins/courses-available
- *   GET    /superadmin/wp-plugins/{id}
- *   PATCH  /superadmin/wp-plugins/{id}
- *   DELETE /superadmin/wp-plugins/{id}
- *   POST   /superadmin/wp-plugins/{id}/generate-cover   (v1.1)
+ *   - + generateCover-Endpoint
  */
 
 namespace Glulando\Controllers;
 
 use Glulando\Core\Database;
 use Glulando\Core\Response;
-use Glulando\Services\AiCoverGeneratorService;
+use Glulando\Services\WpPluginCoverService;
 
 class WpPluginController
 {
@@ -87,7 +81,6 @@ class WpPluginController
         [$err, $payload] = $this->validate($data, false);
         if ($err) { Response::error($err, 400); return; }
 
-        // Slug-Unique-Check
         $existing = $this->db->queryOne(
             "SELECT id FROM wp_plugins WHERE slug = ? LIMIT 1",
             [$payload['slug']]
@@ -136,7 +129,6 @@ class WpPluginController
         [$err, $payload] = $this->validate($data, true, (int)$existing->id);
         if ($err) { Response::error($err, 400); return; }
 
-        // Nur gesendete Felder updaten — partial PATCH
         $set = [];
         $vals = [];
         foreach (['slug','name','description','current_version',
@@ -216,50 +208,50 @@ class WpPluginController
     }
 
     /* ────────────────────────────────────────────────────────────────
-       GENERATE COVER (v1.1)
-       3D-Produktbox via AiCoverGeneratorService.
-       Nutzt Plattform-API-Keys (webapp_id=1 → SuperAdmin-Keys aus
-       community.glulando.de Integrations).
+       GENERATE COVER (v1.2)
+       Hochformat 3D-Cover via WpPluginCoverService.
+       Nutzt Plattform-API-Keys (webapp_id=1).
        ──────────────────────────────────────────────────────────────── */
     public function generateCover(array $params): void
     {
+        // Lang laufender Endpoint — Frontend-Retry verhindern
+        @set_time_limit(180);
+        @ignore_user_abort(true);
+
         $id = (int)($params['id'] ?? 0);
         if (!$id) { Response::error('ID fehlt', 400); return; }
 
-        $plugin = $this->db->queryOne("SELECT id, name, description FROM wp_plugins WHERE id = ?", [$id]);
+        $plugin = $this->db->queryOne(
+            "SELECT id, slug, name, description FROM wp_plugins WHERE id = ?",
+            [$id]
+        );
         if (!$plugin) { Response::error('Plugin nicht gefunden', 404); return; }
 
-        $in    = $this->readJson();
-        $style = trim((string)($in['style'] ?? 'modern_tech'));
-        $topic = trim((string)($in['topic'] ?? 'tech'));
-
         try {
-            $result = AiCoverGeneratorService::generate(
-                self::PLATFORM_WEBAPP_ID,
+            $result = WpPluginCoverService::generate(
+                (string)$plugin->slug,
                 (string)$plugin->name,
-                (string)($plugin->description ?? ''),
-                $style,
-                'WordPress plugin product box, professional digital product packaging design',
-                false,
-                $topic
+                (string)($plugin->description ?? '')
             );
 
             if (empty($result['success']) || empty($result['url'])) {
-                Response::error('KI-Cover fehlgeschlagen: ' . ($result['error'] ?? 'unbekannt') . '. Pruefe ob ein Gemini-/OpenAI-/fal.ai-Key in community.glulando.de Integrations hinterlegt ist.', 500);
+                Response::error(
+                    'KI-Cover fehlgeschlagen: ' . ($result['error'] ?? 'unbekannt'),
+                    500
+                );
                 return;
             }
 
-            // Speichere die URL in wp_plugins.cover_url
+            // Hochformat-URL speichern (768x1024)
             $this->db->execute(
                 "UPDATE wp_plugins SET cover_url = ? WHERE id = ?",
                 [$result['url'], $id]
             );
 
             Response::success([
-                'cover_url'       => $result['url'],
-                'cover_url_small' => $result['url_small'] ?? $result['url'],
-                'style'           => $style,
-                'message'         => 'Cover generiert',
+                'cover_url'      => $result['url'],       // 768x1024 — fuer Danke-Seite
+                'cover_url_ds24' => $result['url_ds24'] ?? $result['url'], // 500x667 — fuer DS24-Upload
+                'message'        => 'Cover generiert',
             ]);
         } catch (\Throwable $e) {
             error_log('[WpPluginCoverGen] ' . $e->getMessage());
@@ -320,7 +312,6 @@ class WpPluginController
             }
         }
 
-        // cover_url validieren (optional, max 500 chars)
         $coverUrl = null;
         if (array_key_exists('cover_url', $data) && $data['cover_url'] !== null) {
             $coverUrl = trim((string)$data['cover_url']);
@@ -328,7 +319,6 @@ class WpPluginController
             elseif (strlen($coverUrl) > 500) return ['cover_url zu lang (max. 500 Zeichen)', []];
         }
 
-        // thank_you_text validieren (optional, max 5000 chars)
         $thankYou = null;
         if (array_key_exists('thank_you_text', $data) && $data['thank_you_text'] !== null) {
             $thankYou = trim((string)$data['thank_you_text']);
