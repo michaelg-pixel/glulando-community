@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando.de — Application Entry Point v3.23
+ * glulando.de — Application Entry Point v3.24
+ * v3.24 20.05.2026: + Public Dispatch fuer /plugin/danke/{slug} (DS24
+ *         Thank-You-URL fuer WordPress-Plugin-Kaeufe).
  * v3.23 18.05.2026: + Public Dispatch fuer /danke/slots/{pack} (DS24
  *         Thank-You-URL fuer Community-Slot-Pakete — Produkte
  *         690165/690166/690168). Analog zu /danke/space/, /danke/feature/
@@ -318,6 +320,11 @@ if (preg_match('#^/kurs/danke/[a-z0-9][a-z0-9\-_]*$#i', $requestPath)) {
 
 // v3.23: Public Danke-Seite nach DS24-Community-Slot-Paket-Kauf
 if (preg_match('#^/danke/slots/[0-9]+$#i', $requestPath)) {
+    $router->dispatch($method, $uri); exit;
+}
+
+// v3.24: Public Danke-Seite nach DS24-WP-Plugin-Kauf
+if (preg_match('#^/plugin/danke/[a-z0-9][a-z0-9\-_]*$#i', $requestPath)) {
     $router->dispatch($method, $uri); exit;
 }
 
