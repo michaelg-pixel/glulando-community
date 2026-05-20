@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — WpPluginOnboardingService v1.0 (20.05.2026)
+ * glulando.de — WpPluginOnboardingService v1.1 (20.05.2026)
+ *
+ * v1.1 Bugfix:
+ *   - LIMIT mit Parameter ist unsicher (MySQL Native-Prepared lehnt String-LIMIT ab).
+ *     Jetzt: Inline-Integer nach Validation + Cap auf 200.
  *
  * Onboarding-Email-Sequenz nach Plugin-Kauf:
  *   Day 1  -> "Bist du losgekommen?" (Erste Hilfe)
@@ -14,10 +18,9 @@
  * Verhalten:
  *   - Trial-Lizenzen: KEINE Sequence
  *   - Bundle: 1 Sequence pro Bundle (nicht pro Item)
- *     -> getriggert auf 1. Bundle-Lizenz, andere bekommen skipped
  *   - Refund: alle pending Steps -> cancelled
  *
- * Idempotenz: UNIQUE(license_id, step) verhindert Doppel-Eintraege.
+ * Race-Safe: Cron-Hourly hat exklusiven Lock-File.
  */
 
 namespace Glulando\Services;
@@ -32,10 +35,6 @@ class WpPluginOnboardingService
 
     public function __construct() { $this->db = Database::getInstance(); }
 
-    /**
-     * Schedulet alle 4 Onboarding-Mails fuer eine Lizenz.
-     * Trial-Lizenzen werden uebersprungen.
-     */
     public function scheduleSequence(int $licenseId): bool
     {
         if ($licenseId <= 0) return false;
@@ -59,7 +58,6 @@ class WpPluginOnboardingService
                     [$licenseId, $step, $sendAt]
                 );
             } catch (\PDOException $e) {
-                // UNIQUE-Duplikat -> bereits gescheduled, ignorieren
                 if ($e->getCode() !== '23000') {
                     error_log("[WpPluginOnboarding] Schedule-Fehler: " . $e->getMessage());
                 }
@@ -68,9 +66,6 @@ class WpPluginOnboardingService
         return true;
     }
 
-    /**
-     * Cancelt alle pending Steps einer Lizenz (z.B. bei Refund).
-     */
     public function cancelSequence(int $licenseId): int
     {
         if ($licenseId <= 0) return 0;
@@ -82,12 +77,12 @@ class WpPluginOnboardingService
         );
     }
 
-    /**
-     * Cron-Methode: holt faellige Mails + sendet sie.
-     * Stuendlicher Cron via cli/cron-hourly.php aufrufen.
-     */
     public function processPending(int $limit = 50): array
     {
+        // v1.1 BUGFIX: LIMIT muss inline sein (kein PDO-Parameter).
+        // Strenge Validation + Cap als Sicherheits-Schutz.
+        $limit = max(1, min(200, (int)$limit));
+
         $due = $this->db->query(
             "SELECT o.id AS onb_id, o.step, o.license_id,
                     l.customer_email, l.license_key, l.plan,
@@ -101,14 +96,12 @@ class WpPluginOnboardingService
                 AND o.scheduled_at <= NOW()
                 AND l.status = 'active'
            ORDER BY o.scheduled_at ASC
-              LIMIT ?",
-            [$limit]
+              LIMIT {$limit}"
         );
 
         $sent = 0; $failed = 0; $skipped = 0;
         foreach ($due as $row) {
-            // Skip wenn Lizenz gleichzeitig refunded/expired wurde
-            if (!in_array($row->plan, ['trial']) && !empty($row->customer_email)) {
+            if ($row->plan !== 'trial' && !empty($row->customer_email)) {
                 $supportLink = $this->buildSupportLink($row->support_space_id);
                 $ok = $this->sendStepEmail(
                     (string)$row->step,
