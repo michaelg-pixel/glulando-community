@@ -1,5 +1,8 @@
 /**
- * glulando SPA — Admin Members v3.3
+ * glulando SPA — Admin Members v3.4
+ * v3.4 20.05.2026: + Sub-Cancel-Badge in Status-Spalte (paid_access_until)
+ *      Zeigt sofort "Gekündigt · bis dd.mm.yyyy" wenn Member sein Monatsabo
+ *      gekündigt hat — Admin sieht das ohne tiefer zu klicken.
  * v3.3: Force-Override fuer helle Input-Styles via !important CSS
  */
 (function() {
@@ -7,8 +10,21 @@
 let membersData = [], searchTerm = '', levelFilter = '', subdomainFilter = '', availableSubdomains = [];
 const isSA = () => State.user?.role === 'superadmin';
 function fmtDate(d) { return d ? new Date(d).toLocaleString('de-DE', { day:'2-digit', month:'2-digit', year:'numeric', hour:'2-digit', minute:'2-digit' }) : '\u2013'; }
+function fmtDay(d) { return d ? new Date(d).toLocaleDateString('de-DE', { day:'2-digit', month:'2-digit', year:'numeric' }) : ''; }
 
-// CSS fuer helle Modal-Inputs — mit !important gegen globale Dark-Mode Regeln
+// v3.4: Status-Badge mit Sub-Cancel-Hinweis
+function renderStatusBadge(m) {
+    if (m.status === 'active' && m.paid_access_until) {
+        var until = new Date(m.paid_access_until);
+        if (until > new Date()) {
+            var d = fmtDay(m.paid_access_until);
+            return '<span class="badge badge-warning" title="Monatsabo gek\u00fcndigt \u2014 Zugang l\u00e4uft bis ' + d + '" style="white-space:nowrap;">\u26A0 Gek\u00fcndigt \u00b7 bis ' + d + '</span>';
+        }
+    }
+    var cls = m.status === 'active' ? 'badge-success' : (m.status === 'banned' ? 'badge-danger' : 'badge-warning');
+    return '<span class="badge ' + cls + '">' + (m.status || 'active') + '</span>';
+}
+
 function injectAddModalCSS() {
     if (document.getElementById('add-modal-css')) return;
     var s = document.createElement('style'); s.id = 'add-modal-css';
@@ -68,7 +84,7 @@ function renderTable(data) {
                 '<option value="free"' + (m.access_level === 'free' ? ' selected' : '') + '>Free</option>' +
                 '<option value="member"' + (m.access_level === 'member' ? ' selected' : '') + '>Member</option>' +
                 '<option value="premium"' + (m.access_level === 'premium' ? ' selected' : '') + '>Premium</option></select></td>' +
-            '<td><span class="badge ' + (m.status === 'active' ? 'badge-success' : m.status === 'banned' ? 'badge-danger' : 'badge-warning') + '">' + (m.status || 'active') + '</span></td>' +
+            '<td>' + renderStatusBadge(m) + '</td>' +
             '<td class="hide-mobile text-sm text-muted" style="font-family:monospace;font-size:11px;">' + H.esc(m.registration_ip || '\u2013') + '</td>' +
             '<td class="hide-mobile text-sm text-muted">' + fmtDate(m.created_at) + '</td>' +
             '<td><div class="flex gap-1">' +
