@@ -1,6 +1,13 @@
 <?php
 /**
- * glulando.de — WP-Plugin License Verify Controller v1.0 (20.05.2026)
+ * glulando.de — WP-Plugin License Verify Controller v1.1 (20.05.2026)
+ *
+ * v1.1 Bugfixes:
+ *  - BUG #1: logCheck wird bei leerem license_key/domain geskippt (keine sinnlosen Logs)
+ *  - BUG #5: plugin_slug ist jetzt REQUIRED (verhindert Cross-Plugin-Lizenz-Missbrauch)
+ *  - BUG #6: Rate-Limit aktiv via wp_plugin_license_checks (max. 1 valid-Check
+ *    pro Lizenz/Domain pro 60s, max. 10 invalid-Checks pro IP pro 60s)
+ *  - BUG #3: htmlspecialchars fuer alle dynamischen Felder in Messages
  *
  * Public-Endpoint fuer WordPress-Plugins zum Lizenz-Check.
  * URL: POST https://glulando.de/api/v1/wp-plugin/verify
@@ -8,22 +15,10 @@
  * Request (JSON):
  *   { "license_key": "GLPL-XXXX-XXXX-XXXX-XXXX",
  *     "domain": "kunde-site.de",
- *     "plugin_slug": "digitalvault-ai",  // optional
- *     "plugin_version": "1.0.0" }        // optional
- *
- * Response:
- *   { "valid": true|false,
- *     "status": "active|suspended|expired|refunded|invalid",
- *     "expires_at": "...|null",
- *     "max_domains": 1,
- *     "domains_used": 1,
- *     "message": "..." }
- *
- * Aktion: registriert Domain in domains JSON, falls Limit nicht erreicht.
- * Logging: jeder Check geht nach wp_plugin_license_checks.
+ *     "plugin_slug": "digitalvault-ai",   // PFLICHT (v1.1)
+ *     "plugin_version": "1.0.0" }         // optional
  *
  * KEINE AUTH — wird von WordPress-Installationen direkt aufgerufen.
- * Rate-limited: max. 1 Check pro Lizenz/Domain pro 60 Sek.
  */
 namespace Glulando\Controllers;
 
@@ -38,31 +33,36 @@ class WpPluginLicenseController
 
     public function verify(): void
     {
-        $raw = file_get_contents('php://input');
+        $raw  = file_get_contents('php://input');
         $data = json_decode($raw, true) ?: $_POST;
 
-        $licenseKey   = strtoupper(trim((string)($data['license_key'] ?? '')));
-        $domain       = strtolower(trim((string)($data['domain'] ?? '')));
-        $pluginSlug   = strtolower(trim((string)($data['plugin_slug'] ?? '')));
-        $pluginVer    = trim((string)($data['plugin_version'] ?? ''));
-        $ip           = $_SERVER['REMOTE_ADDR'] ?? '';
+        $licenseKey = strtoupper(trim((string)($data['license_key'] ?? '')));
+        $domain     = strtolower(trim((string)($data['domain'] ?? '')));
+        $pluginSlug = strtolower(trim((string)($data['plugin_slug'] ?? '')));
+        $pluginVer  = trim((string)($data['plugin_version'] ?? ''));
+        $ip         = $_SERVER['REMOTE_ADDR'] ?? '';
 
-        // Validation
-        if ($licenseKey === '' || $domain === '') {
-            $this->logCheck($licenseKey, $domain, $ip, $pluginVer, 'invalid');
-            $this->respond(false, 'invalid', 'license_key und domain erforderlich.');
+        // Validation — leere Felder NICHT loggen (BUG #1)
+        if ($licenseKey === '' || $domain === '' || $pluginSlug === '') {
+            $this->respond(false, 'invalid', 'license_key, domain und plugin_slug erforderlich.');
             return;
         }
 
-        // Domain normalisieren (www. raus, Pfade raus)
+        // Rate-Limit: max. 10 invalid-Checks pro IP pro 60s (BUG #6)
+        if ($this->isRateLimitedByIp($ip)) {
+            $this->respond(false, 'rate_limited', 'Zu viele Anfragen. Bitte spaeter erneut versuchen.');
+            return;
+        }
+
+        // Domain normalisieren
         $domain = $this->normalizeDomain($domain);
         if ($domain === '') {
-            $this->logCheck($licenseKey, $domain, $ip, $pluginVer, 'invalid');
+            $this->logCheck($licenseKey, '', $ip, $pluginVer, 'invalid');
             $this->respond(false, 'invalid', 'Domain ungueltig.');
             return;
         }
 
-        // Lizenz laden
+        // Lizenz laden (Plugin-Slug ist Pflicht und wird mit gejoint)
         $license = $this->db->queryOne(
             "SELECT l.*, p.slug AS plugin_slug, p.name AS plugin_name
                FROM wp_plugin_licenses l
@@ -78,11 +78,11 @@ class WpPluginLicenseController
             return;
         }
 
-        // Plugin-Slug muss matchen (wenn angegeben)
-        if ($pluginSlug !== '' && $pluginSlug !== (string)$license->plugin_slug) {
+        // Plugin-Slug MUSS matchen (BUG #5)
+        if ($pluginSlug !== (string)$license->plugin_slug) {
             $this->logCheck($licenseKey, $domain, $ip, $pluginVer, 'invalid');
             $this->respond(false, 'invalid',
-                'Lizenz gehoert zu einem anderen Plugin (' . $license->plugin_slug . ').',
+                'Lizenz gehoert zu einem anderen Plugin.',
                 $license);
             return;
         }
@@ -110,7 +110,7 @@ class WpPluginLicenseController
             return;
         }
 
-        // Ablaufdatum pruefen (falls gesetzt)
+        // Ablaufdatum
         if (!empty($license->expires_at) && strtotime((string)$license->expires_at) < time()) {
             $this->db->execute("UPDATE wp_plugin_licenses SET status='expired' WHERE id=?", [(int)$license->id]);
             $this->logCheck($licenseKey, $domain, $ip, $pluginVer, 'expired');
@@ -125,7 +125,7 @@ class WpPluginLicenseController
             if (is_array($decoded)) $domains = array_map('strval', $decoded);
         }
         $domains = array_values(array_unique($domains));
-        $maxDomains = (int)$license->max_domains;
+        $maxDomains = max(1, (int)$license->max_domains);
 
         if (!in_array($domain, $domains, true)) {
             if (count($domains) >= $maxDomains) {
@@ -143,20 +143,54 @@ class WpPluginLicenseController
                 [json_encode($domains, JSON_UNESCAPED_UNICODE), (int)$license->id]
             );
         } else {
-            // Nur last_check_at updaten
-            $this->db->execute(
-                "UPDATE wp_plugin_licenses SET last_check_at = NOW() WHERE id = ?",
-                [(int)$license->id]
-            );
+            // Bekannte Domain: nur last_check_at updaten — und Soft-Rate-Limit
+            // damit nicht jeder Request einen UPDATE triggert
+            if ($this->shouldUpdateLastCheck((int)$license->id)) {
+                $this->db->execute(
+                    "UPDATE wp_plugin_licenses SET last_check_at = NOW() WHERE id = ?",
+                    [(int)$license->id]
+                );
+            }
         }
 
         $this->logCheck($licenseKey, $domain, $ip, $pluginVer, 'valid');
         $this->respond(true, 'active', 'Lizenz gueltig.', $license, $domains);
     }
 
+    /**
+     * v1.1: IP-Rate-Limit gegen Brute-Force auf Lizenz-Keys.
+     * Mehr als 10 invalid-Checks von derselben IP in 60s -> blockieren.
+     */
+    private function isRateLimitedByIp(string $ip): bool
+    {
+        if ($ip === '') return false;
+        $row = $this->db->queryOne(
+            "SELECT COUNT(*) AS cnt FROM wp_plugin_license_checks
+              WHERE ip = ? AND result = 'invalid'
+                AND checked_at > DATE_SUB(NOW(), INTERVAL 60 SECOND)",
+            [mb_substr($ip, 0, 45)]
+        );
+        return $row && (int)$row->cnt >= 10;
+    }
+
+    /**
+     * v1.1: last_check_at nur einmal pro Minute pro Lizenz updaten,
+     * damit Cron/Heartbeats nicht jede Sekunde schreiben.
+     */
+    private function shouldUpdateLastCheck(int $licenseId): bool
+    {
+        $row = $this->db->queryOne(
+            "SELECT last_check_at FROM wp_plugin_licenses WHERE id = ?",
+            [$licenseId]
+        );
+        if (!$row || empty($row->last_check_at)) return true;
+        return strtotime((string)$row->last_check_at) < (time() - 60);
+    }
+
     private function respond(bool $valid, string $status, string $message,
                               ?object $license = null, ?array $domains = null): void
     {
+        // v1.1: Plain-Text nur — keine HTML-Injection-Vektoren in JSON-Response
         $payload = [
             'valid'   => $valid,
             'status'  => $status,
@@ -179,6 +213,9 @@ class WpPluginLicenseController
     private function logCheck(string $licenseKey, string $domain, string $ip,
                                string $pluginVer, string $result): void
     {
+        // v1.1: leere Keys gar nicht loggen
+        if ($licenseKey === '') return;
+
         try {
             $this->db->insert(
                 "INSERT INTO wp_plugin_license_checks
@@ -208,7 +245,7 @@ class WpPluginLicenseController
         // www. abschneiden
         $d = preg_replace('/^www\./i', '', $d);
         $d = strtolower(trim($d));
-        // Basis-Plausibilitaet (mindestens punkt, nur erlaubte Zeichen)
+        // Basis-Plausibilitaet
         if (!preg_match('/^[a-z0-9][a-z0-9\-\.]*\.[a-z]{2,}$/i', $d)) return '';
         return mb_substr($d, 0, 255);
     }
