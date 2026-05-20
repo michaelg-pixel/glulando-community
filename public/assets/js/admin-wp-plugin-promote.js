@@ -1,9 +1,12 @@
 /**
- * admin-wp-plugin-promote.js v1.0 (20.05.2026)
+ * admin-wp-plugin-promote.js v1.1 (20.05.2026)
+ *
+ * v1.1 Bugfix:
+ *   - + Sidebar-Link Injection (Page war sonst nur per Direkt-URL erreichbar)
  *
  * Admin-Page: KI-Experte schreibt organischen Post ueber WP-Plugin im Feed.
- *
  * Route: /admin/wp-plugin-promote
+ *
  * Flow:
  *   1. Plugin-Karten anzeigen (verfuegbare Plugins)
  *   2. Klick "Post generieren" -> KI erzeugt Draft in scheduled_posts
@@ -130,7 +133,6 @@ async function PageAdminWpPluginPromote(_, el) {
 
     const expert = data.expert || {};
     const ctaUrl = data.cta_url || '';
-    const draftId = data.draft_id || 0;
     const hasAff = !!data.has_affiliate_id;
 
     const modal = document.createElement('div');
@@ -180,7 +182,6 @@ async function PageAdminWpPluginPromote(_, el) {
 
     document.getElementById('wpp-promo-open-cal').onclick = () => {
       close();
-      // Auto-Post-Kalender oeffnen (existierende Route)
       if (typeof Router !== 'undefined' && Router.navigate) {
         Router.navigate('/admin/community-calendar');
       } else {
@@ -195,5 +196,60 @@ async function PageAdminWpPluginPromote(_, el) {
 // ── Route registrieren ─────────────────────────────────────────────
 if (typeof Router !== 'undefined' && Router.add) {
   Router.add('/admin/wp-plugin-promote', PageAdminWpPluginPromote, { auth: true, admin: true });
-  console.log('[admin-wp-plugin-promote v1.0] Route registered');
+  console.log('[admin-wp-plugin-promote v1.1] Route registered');
 }
+
+// ── Sidebar-Link injizieren (v1.1) ─────────────────────────────────
+(function ensureSidebarLink() {
+  const SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:18px;height:18px"><path d="M12 2l2.4 7.4H22l-6.2 4.5L18.2 22 12 17.5 5.8 22l2.4-8.1L2 9.4h7.6z"/></svg>';
+  const SELF_HREF = '/admin/wp-plugin-promote';
+  let observer = null;
+
+  function updateActiveState() {
+    const link = document.getElementById('admin-link-wp-plugin-promote');
+    if (!link) return;
+    link.classList.toggle('active', location.pathname === SELF_HREF);
+  }
+
+  function inject() {
+    if (typeof State === 'undefined' || State.user?.role !== 'admin') return false;
+    if (document.getElementById('admin-link-wp-plugin-promote')) {
+      updateActiveState();
+      return true;
+    }
+    // Anker: bevorzugt unter "Affiliate-Produkte", sonst Calendar, sonst beliebiger Admin-Link
+    const refLink = document.querySelector('nav.sidebar a[href="/admin/affiliate-products"][data-link]')
+                 || document.querySelector('nav.sidebar a[href="/admin/community-calendar"][data-link]')
+                 || document.querySelector('nav.sidebar a[href*="/admin/"][data-link]');
+    if (!refLink) return false;
+
+    const link = document.createElement('a');
+    link.id = 'admin-link-wp-plugin-promote';
+    link.href = SELF_HREF;
+    link.setAttribute('data-link', '');
+    link.innerHTML = '<span class="icon">' + SVG + '</span> Plugin-Promo';
+    refLink.parentNode.insertBefore(link, refLink.nextSibling);
+    updateActiveState();
+    return true;
+  }
+
+  function tryInject() {
+    if (inject()) {
+      if (observer) { observer.disconnect(); observer = null; }
+      return;
+    }
+    if (observer) return;
+    const target = document.getElementById('app') || document.body;
+    observer = new MutationObserver(() => {
+      if (inject()) { observer.disconnect(); observer = null; }
+    });
+    observer.observe(target, { childList: true, subtree: true });
+    setTimeout(() => { if (observer) { observer.disconnect(); observer = null; } }, 10000);
+  }
+
+  tryInject();
+  window.addEventListener('popstate', () => setTimeout(tryInject, 50));
+  document.addEventListener('click', (e) => {
+    if (e.target.closest && e.target.closest('a[data-link]')) setTimeout(tryInject, 50);
+  }, true);
+})();
