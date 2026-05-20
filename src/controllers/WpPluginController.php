@@ -1,13 +1,14 @@
 <?php
 /**
- * WpPluginController v1.3.1 (20.05.2026)
+ * WpPluginController v1.4 (20.05.2026)
  *
- * v1.3.1 Bugfix:
- *   - JSON_CONTAINS erwartet JSON-encoded value (json_encode($id) statt (string)$id),
- *     sonst matcht "3" nicht gegen 3 im JSON-Array.
- * v1.3: + is_bundle / bundled_plugin_ids (Bundle-Logik) + Anti-Nested-Validation.
- * v1.2: generateCover nutzt WpPluginCoverService.
- * v1.1: + cover_url + thank_you_text + generateCover-Endpoint.
+ * v1.4 (20.05.2026):
+ *   - + support_space_id (Verknuepfung zu Q&A-Space in Plattform-Community).
+ *   - + availableSpaces() Endpoint: Liste der Q&A-Spaces in webapp_id=1.
+ * v1.3.1: JSON_CONTAINS Bugfix.
+ * v1.3: + is_bundle / bundled_plugin_ids.
+ * v1.2: generateCover via WpPluginCoverService.
+ * v1.1: + cover_url + thank_you_text + generateCover.
  */
 
 namespace Glulando\Controllers;
@@ -29,12 +30,14 @@ class WpPluginController
         $rows = $this->db->query(
             "SELECT p.*,
                     c.title AS linked_course_title,
+                    s.name  AS support_space_name,
                     (SELECT COUNT(*) FROM wp_plugin_licenses l
                        WHERE l.plugin_id = p.id) AS license_count,
                     (SELECT COUNT(*) FROM wp_plugin_licenses l
                        WHERE l.plugin_id = p.id AND l.status = 'active') AS active_license_count
                FROM wp_plugins p
           LEFT JOIN courses c ON c.id = p.linked_course_id
+          LEFT JOIN community_spaces s ON s.id = p.support_space_id
            ORDER BY p.created_at DESC"
         );
 
@@ -48,9 +51,10 @@ class WpPluginController
         if (!$id) { Response::error('ID fehlt', 400); return; }
 
         $row = $this->db->queryOne(
-            "SELECT p.*, c.title AS linked_course_title
+            "SELECT p.*, c.title AS linked_course_title, s.name AS support_space_name
                FROM wp_plugins p
           LEFT JOIN courses c ON c.id = p.linked_course_id
+          LEFT JOIN community_spaces s ON s.id = p.support_space_id
               WHERE p.id = ?",
             [$id]
         );
@@ -74,14 +78,14 @@ class WpPluginController
         $this->db->insert(
             "INSERT INTO wp_plugins
                 (slug, name, description, current_version,
-                 ds24_product_id, linked_course_id, plans,
+                 ds24_product_id, linked_course_id, support_space_id, plans,
                  cover_url, thank_you_text, status,
                  is_bundle, bundled_plugin_ids)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             [
                 $payload['slug'], $payload['name'], $payload['description'],
                 $payload['current_version'], $payload['ds24_product_id'],
-                $payload['linked_course_id'],
+                $payload['linked_course_id'], $payload['support_space_id'],
                 $payload['plans'] !== null ? json_encode($payload['plans']) : null,
                 $payload['cover_url'], $payload['thank_you_text'], $payload['status'],
                 $payload['is_bundle'] ? 1 : 0,
@@ -106,8 +110,8 @@ class WpPluginController
 
         $set = []; $vals = [];
         foreach (['slug','name','description','current_version',
-                  'ds24_product_id','linked_course_id','status',
-                  'cover_url','thank_you_text'] as $f) {
+                  'ds24_product_id','linked_course_id','support_space_id',
+                  'status','cover_url','thank_you_text'] as $f) {
             if (array_key_exists($f, $data)) {
                 $set[] = "$f = ?";
                 $vals[] = $payload[$f];
@@ -150,15 +154,10 @@ class WpPluginController
             [$id]
         );
         if ($licenseCount && (int)$licenseCount->c > 0) {
-            Response::error(
-                'Plugin hat Lizenzen \u2014 bitte zuerst Lizenzen entfernen oder Plugin auf "disabled" setzen.',
-                409
-            );
+            Response::error('Plugin hat Lizenzen \u2014 bitte zuerst entfernen oder deaktivieren.', 409);
             return;
         }
 
-        // v1.3.1 BUGFIX: JSON_CONTAINS braucht JSON-encoded value (3 statt "3"),
-        // sonst matcht der String-Vergleich nicht gegen Numbers im JSON-Array.
         $usedInBundle = $this->db->queryOne(
             "SELECT id, name FROM wp_plugins
               WHERE is_bundle = 1
@@ -167,10 +166,7 @@ class WpPluginController
             [json_encode($id)]
         );
         if ($usedInBundle) {
-            Response::error(
-                'Plugin ist Bestandteil eines Bundles ("' . $usedInBundle->name . '") \u2014 bitte zuerst aus dem Bundle entfernen.',
-                409
-            );
+            Response::error('Plugin ist Bestandteil eines Bundles ("' . $usedInBundle->name . '") \u2014 bitte zuerst entfernen.', 409);
             return;
         }
 
@@ -183,21 +179,43 @@ class WpPluginController
         $rows = $this->db->query(
             "SELECT id, title, status, category
                FROM courses
-              WHERE webapp_id = ?
-                AND status IN ('draft','published')
-           ORDER BY status = 'published' DESC, id DESC
-              LIMIT 200",
+              WHERE webapp_id = ? AND status IN ('draft','published')
+           ORDER BY status = 'published' DESC, id DESC LIMIT 200",
             [self::PLATFORM_WEBAPP_ID]
         );
-
         $courses = array_map(fn($r) => [
             'id'       => (int)$r->id,
             'title'    => $r->title ?? ('Kurs #' . $r->id),
             'status'   => $r->status,
             'category' => $r->category,
         ], $rows);
-
         Response::success(['courses' => $courses]);
+    }
+
+    /**
+     * v1.4: Verfuegbare Spaces der Plattform-Community fuer Plugin-Verknuepfung.
+     * Bevorzugt q&a-Type Spaces, aber alle aktiven werden gelistet.
+     */
+    public function availableSpaces(): void
+    {
+        $rows = $this->db->query(
+            "SELECT id, name, slug, space_type, icon
+               FROM community_spaces
+              WHERE webapp_id = ?
+                AND status = 'active'
+                AND (is_archived = 0 OR is_archived IS NULL)
+           ORDER BY space_type = 'qa' DESC, sort_order ASC, name ASC
+              LIMIT 100",
+            [self::PLATFORM_WEBAPP_ID]
+        );
+        $spaces = array_map(fn($r) => [
+            'id'         => (int)$r->id,
+            'name'       => $r->name,
+            'slug'       => $r->slug,
+            'space_type' => $r->space_type,
+            'icon'       => $r->icon,
+        ], $rows);
+        Response::success(['spaces' => $spaces]);
     }
 
     public function generateCover(array $params): void
@@ -216,21 +234,14 @@ class WpPluginController
 
         try {
             $result = WpPluginCoverService::generate(
-                (string)$plugin->slug,
-                (string)$plugin->name,
+                (string)$plugin->slug, (string)$plugin->name,
                 (string)($plugin->description ?? '')
             );
-
             if (empty($result['success']) || empty($result['url'])) {
                 Response::error('KI-Cover fehlgeschlagen: ' . ($result['error'] ?? 'unbekannt'), 500);
                 return;
             }
-
-            $this->db->execute(
-                "UPDATE wp_plugins SET cover_url = ? WHERE id = ?",
-                [$result['url'], $id]
-            );
-
+            $this->db->execute("UPDATE wp_plugins SET cover_url = ? WHERE id = ?", [$result['url'], $id]);
             Response::success([
                 'cover_url'      => $result['url'],
                 'cover_url_ds24' => $result['url_ds24'] ?? $result['url'],
@@ -242,9 +253,7 @@ class WpPluginController
         }
     }
 
-    /* ────────────────────────────────────────────────────────────────
-       HELPERS
-       ──────────────────────────────────────────────────────────────── */
+    /* ── HELPERS ──────────────────────────────────────────────────── */
     private function readJson(): array
     {
         $raw = file_get_contents('php://input') ?: '';
@@ -280,36 +289,41 @@ class WpPluginController
             if (!$exists) return ['Verknuepfter Kurs nicht gefunden', []];
         }
 
+        // v1.4: Support-Space-Validierung (nur Spaces in Plattform-Community)
+        $spaceId = null;
+        if (array_key_exists('support_space_id', $data) && $data['support_space_id'] !== null && $data['support_space_id'] !== '') {
+            $spaceId = (int)$data['support_space_id'];
+            $exists = $this->db->queryOne(
+                "SELECT id FROM community_spaces WHERE id = ? AND webapp_id = ? LIMIT 1",
+                [$spaceId, self::PLATFORM_WEBAPP_ID]
+            );
+            if (!$exists) return ['Support-Space nicht gefunden (muss in Plattform-Community sein)', []];
+        }
+
         $plans = null;
         if (array_key_exists('plans', $data) && $data['plans'] !== null && $data['plans'] !== '') {
-            if (is_string($data['plans'])) {
-                $plans = json_decode($data['plans'], true);
-            } elseif (is_array($data['plans'])) {
-                $plans = $data['plans'];
-            }
-            if ($plans !== null && !is_array($plans)) {
-                return ['Plans muss JSON-Objekt sein', []];
-            }
+            if (is_string($data['plans'])) $plans = json_decode($data['plans'], true);
+            elseif (is_array($data['plans'])) $plans = $data['plans'];
+            if ($plans !== null && !is_array($plans)) return ['Plans muss JSON-Objekt sein', []];
         }
 
         $coverUrl = null;
         if (array_key_exists('cover_url', $data) && $data['cover_url'] !== null) {
             $coverUrl = trim((string)$data['cover_url']);
             if ($coverUrl === '') $coverUrl = null;
-            elseif (strlen($coverUrl) > 500) return ['cover_url zu lang (max. 500 Zeichen)', []];
+            elseif (strlen($coverUrl) > 500) return ['cover_url zu lang', []];
         }
 
         $thankYou = null;
         if (array_key_exists('thank_you_text', $data) && $data['thank_you_text'] !== null) {
             $thankYou = trim((string)$data['thank_you_text']);
             if ($thankYou === '') $thankYou = null;
-            elseif (strlen($thankYou) > 5000) return ['thank_you_text zu lang (max. 5000 Zeichen)', []];
+            elseif (strlen($thankYou) > 5000) return ['thank_you_text zu lang', []];
         }
 
-        // ── Bundle-Logik ─────────────────────────────────────────────
+        // Bundle-Logik
         $isBundle = !empty($data['is_bundle']);
         $bundleIds = null;
-
         if (array_key_exists('bundled_plugin_ids', $data) && $data['bundled_plugin_ids'] !== null) {
             $raw = $data['bundled_plugin_ids'];
             if (is_string($raw)) $raw = json_decode($raw, true);
@@ -319,36 +333,23 @@ class WpPluginController
             foreach ($raw as $pid) {
                 $pid = (int)$pid;
                 if ($pid <= 0) continue;
-                if ($existingId && $pid === $existingId) {
-                    return ['Bundle darf sich nicht selbst enthalten', []];
-                }
+                if ($existingId && $pid === $existingId) return ['Bundle darf sich nicht selbst enthalten', []];
                 if (!in_array($pid, $bundleIds, true)) $bundleIds[] = $pid;
             }
-
             if (!empty($bundleIds)) {
                 $placeholders = implode(',', array_fill(0, count($bundleIds), '?'));
                 $items = $this->db->query(
-                    "SELECT id, name, is_bundle, status FROM wp_plugins
-                      WHERE id IN ($placeholders)",
+                    "SELECT id, name, is_bundle FROM wp_plugins WHERE id IN ($placeholders)",
                     $bundleIds
                 );
-                if (count($items) !== count($bundleIds)) {
-                    return ['Mindestens ein bundle-item nicht gefunden', []];
-                }
+                if (count($items) !== count($bundleIds)) return ['Mindestens ein bundle-item nicht gefunden', []];
                 foreach ($items as $it) {
-                    if ((int)$it->is_bundle === 1) {
-                        return ['Bundle darf kein anderes Bundle enthalten ("' . $it->name . '")', []];
-                    }
+                    if ((int)$it->is_bundle === 1) return ['Bundle darf kein anderes Bundle enthalten ("' . $it->name . '")', []];
                 }
             }
         }
-
-        if ($isBundle && empty($bundleIds)) {
-            return ['Bundle muss mindestens 1 Plugin enthalten', []];
-        }
-        if (!$isBundle && !empty($bundleIds)) {
-            $isBundle = true;
-        }
+        if ($isBundle && empty($bundleIds)) return ['Bundle muss mindestens 1 Plugin enthalten', []];
+        if (!$isBundle && !empty($bundleIds)) $isBundle = true;
 
         return [null, [
             'slug'               => $slug,
@@ -357,6 +358,7 @@ class WpPluginController
             'current_version'    => isset($data['current_version']) ? trim((string)$data['current_version']) : null,
             'ds24_product_id'    => isset($data['ds24_product_id']) ? trim((string)$data['ds24_product_id']) ?: null : null,
             'linked_course_id'   => $courseId,
+            'support_space_id'   => $spaceId,
             'plans'              => $plans,
             'status'             => $status,
             'cover_url'          => $coverUrl,
@@ -378,7 +380,6 @@ class WpPluginController
                 }
             }
         }
-
         $bundleItems = [];
         if (!empty($bundleIds)) {
             $placeholders = implode(',', array_fill(0, count($bundleIds), '?'));
@@ -388,10 +389,8 @@ class WpPluginController
             );
             foreach ($items as $it) {
                 $bundleItems[] = [
-                    'id'     => (int)$it->id,
-                    'slug'   => $it->slug,
-                    'name'   => $it->name,
-                    'status' => $it->status,
+                    'id' => (int)$it->id, 'slug' => $it->slug,
+                    'name' => $it->name, 'status' => $it->status,
                 ];
             }
         }
@@ -405,6 +404,8 @@ class WpPluginController
             'ds24_product_id'     => $row->ds24_product_id,
             'linked_course_id'    => $row->linked_course_id !== null ? (int)$row->linked_course_id : null,
             'linked_course_title' => $row->linked_course_title ?? null,
+            'support_space_id'    => $row->support_space_id !== null ? (int)$row->support_space_id : null,
+            'support_space_name'  => $row->support_space_name ?? null,
             'plans'               => $row->plans ? json_decode($row->plans, true) : null,
             'cover_url'           => $row->cover_url ?? null,
             'thank_you_text'      => $row->thank_you_text ?? null,
