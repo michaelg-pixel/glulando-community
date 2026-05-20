@@ -1,11 +1,11 @@
 /**
- * superadmin-wp-plugins.js v1.2 — Phase 1 + Cover/Thank-You
- * v1.2 (20.05.2026): + KI-Cover-Generator + Thank-You-Text + Danke-URL-Copy
+ * superadmin-wp-plugins.js v1.3 — Phase 1 + Cover/Thank-You
+ * v1.3 (20.05.2026):
+ *   - Cover-Generierung via direktem fetch (kein API-Retry, 120s Timeout)
+ *   - Hochformat-Preview (3:4 Aspect-Ratio)
+ *   - Separate Download-Buttons: Original (768x1024) + DS24 (500x667)
+ * v1.2: KI-Cover-Generator + Thank-You-Text + Danke-URL-Copy
  * v1.1: Router-Conditional fix + Sidebar-Inject
- *
- * SuperAdmin: WP-Plugin-Katalog (CRUD)
- * Route:   /superadmin/wp-plugins
- * API:     /api/v1/superadmin/wp-plugins/*
  */
 
 async function PageSuperAdminWpPlugins(_, el) {
@@ -22,7 +22,7 @@ async function PageSuperAdminWpPlugins(_, el) {
     <div id="wpp-list"><div class="skeleton" style="height:240px;border-radius:12px"></div></div>
 
     <div id="wpp-modal" class="modal-backdrop hidden">
-      <div class="modal-content" style="max-width:640px">
+      <div class="modal-content" style="max-width:660px">
         <div class="modal-header">
           <h3 id="wpp-modal-title">Plugin anlegen</h3>
           <button class="btn btn-ghost btn-sm" id="wpp-modal-close">×</button>
@@ -73,18 +73,20 @@ async function PageSuperAdminWpPlugins(_, el) {
             </div>
 
             <div class="form-group" style="margin-bottom:10px">
-              <label class="form-label">3D-Produktcover</label>
-              <div id="wpp-cover-wrap" style="display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap">
-                <div id="wpp-cover-preview" style="width:120px;min-height:160px;background:#f1f5f9;border:1px dashed #cbd5e1;border-radius:10px;display:flex;align-items:center;justify-content:center;color:#94a3b8;font-size:11px;text-align:center;padding:8px">Kein Cover</div>
+              <label class="form-label">3D-Produktcover (Hochformat)</label>
+              <div id="wpp-cover-wrap" style="display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap">
+                <div id="wpp-cover-preview" style="width:135px;height:180px;background:#f1f5f9;border:1px dashed #cbd5e1;border-radius:10px;display:flex;align-items:center;justify-content:center;color:#94a3b8;font-size:11px;text-align:center;padding:8px;flex-shrink:0">Kein Cover</div>
                 <div style="flex:1;min-width:200px;display:flex;flex-direction:column;gap:8px">
                   <button type="button" class="btn btn-secondary btn-sm" id="wpp-cover-gen">🎨 KI-Cover generieren</button>
-                  <a id="wpp-cover-download" class="btn btn-ghost btn-sm" download style="display:none;text-align:center">⬇ Download (DS24-Format)</a>
-                  <div class="text-sm text-muted" style="font-size:12px;line-height:1.4">
-                    Wird über deine API-Keys aus community.glulando.de generiert (Gemini / OpenAI / fal.ai). Format: 3D-Produktbox, geeignet für DS24-Produktboxen (100-500px breit).
+                  <a id="wpp-cover-dl-ds24" class="btn btn-primary btn-sm" download style="display:none;text-align:center;font-size:12px">⬇ Download für DS24 (500×667)</a>
+                  <a id="wpp-cover-dl-full" class="btn btn-ghost btn-sm" download style="display:none;text-align:center;font-size:12px">⬇ Original (768×1024)</a>
+                  <div class="text-sm text-muted" style="font-size:11.5px;line-height:1.4">
+                    Hochformat 3:4. KI-Generierung dauert ~20-60 Sek. Nutzt deine API-Keys aus community.glulando.de.
                   </div>
                 </div>
               </div>
               <input type="hidden" id="wpp-cover-url">
+              <input type="hidden" id="wpp-cover-url-ds24">
             </div>
 
             <div class="form-group" style="margin-bottom:0">
@@ -167,21 +169,14 @@ async function PageSuperAdminWpPlugins(_, el) {
       ? `<span class="badge" style="background:#8b5cf6;color:#fff">📚 ${H.esc(p.linked_course_title || ('Kurs #' + p.linked_course_id))}</span>`
       : '<span class="badge badge-neutral">Kein Kurs</span>';
 
-    const version = p.current_version
-      ? `<span class="badge">v${H.esc(p.current_version)}</span>`
-      : '';
+    const version = p.current_version ? `<span class="badge">v${H.esc(p.current_version)}</span>` : '';
+    const coverBadge = p.cover_url ? '<span class="badge" style="background:#10b981;color:#fff">🎨 Cover</span>' : '';
+    const licenses = `<span class="text-sm" style="color:var(--muted,#666)">${p.active_license_count}/${p.license_count} Lizenzen aktiv</span>`;
 
-    const coverBadge = p.cover_url
-      ? '<span class="badge" style="background:#10b981;color:#fff">🎨 Cover</span>'
-      : '';
-
-    const licenses = `<span class="text-sm" style="color:var(--muted,#666)">
-      ${p.active_license_count}/${p.license_count} Lizenzen aktiv
-    </span>`;
-
+    // Thumbnail im Hochformat 3:4
     const thumb = p.cover_url
-      ? `<img src="${H.esc(p.cover_url)}" alt="" style="width:54px;height:54px;object-fit:cover;border-radius:10px;flex-shrink:0">`
-      : '<div style="width:54px;height:54px;background:linear-gradient(135deg,#1E3A8A,#1E40AF);border-radius:10px;flex-shrink:0;display:flex;align-items:center;justify-content:center;font-size:22px">🔌</div>';
+      ? `<img src="${H.esc(p.cover_url)}" alt="" style="width:48px;height:64px;object-fit:cover;border-radius:8px;flex-shrink:0">`
+      : '<div style="width:48px;height:64px;background:linear-gradient(135deg,#1E3A8A,#1E40AF);border-radius:8px;flex-shrink:0;display:flex;align-items:center;justify-content:center;font-size:22px">🔌</div>';
 
     return `
       <div class="card" style="padding:14px;display:flex;gap:12px;align-items:center;flex-wrap:wrap">
@@ -208,27 +203,34 @@ async function PageSuperAdminWpPlugins(_, el) {
     document.getElementById('wpp-status').value = 'beta';
     document.getElementById('wpp-course').value = '';
     document.getElementById('wpp-cover-url').value = '';
-    renderCoverPreview('');
+    document.getElementById('wpp-cover-url-ds24').value = '';
+    renderCoverPreview('', '');
     document.getElementById('wpp-danke-link-wrap').style.display = 'none';
   }
 
-  function renderCoverPreview(url) {
+  function renderCoverPreview(url, urlDs24) {
     const wrap = document.getElementById('wpp-cover-preview');
-    const dl = document.getElementById('wpp-cover-download');
+    const dlDs24 = document.getElementById('wpp-cover-dl-ds24');
+    const dlFull = document.getElementById('wpp-cover-dl-full');
     if (url) {
-      wrap.innerHTML = `<img src="${H.esc(url)}" alt="Cover" style="width:100%;height:auto;max-height:200px;object-fit:cover;border-radius:10px">`;
+      wrap.innerHTML = `<img src="${H.esc(url)}" alt="Cover" style="width:100%;height:100%;object-fit:cover;border-radius:10px">`;
       wrap.style.padding = '0';
       wrap.style.background = 'transparent';
       wrap.style.border = 'none';
-      dl.href = url;
-      dl.style.display = 'inline-flex';
+      // DS24-Download bevorzugt
+      dlDs24.href = urlDs24 || url;
+      dlDs24.style.display = 'inline-flex';
+      dlFull.href = url;
+      dlFull.style.display = 'inline-flex';
     } else {
       wrap.innerHTML = 'Kein Cover';
       wrap.style.padding = '8px';
       wrap.style.background = '#f1f5f9';
       wrap.style.border = '1px dashed #cbd5e1';
-      dl.style.display = 'none';
-      dl.href = '#';
+      dlDs24.style.display = 'none';
+      dlDs24.href = '#';
+      dlFull.style.display = 'none';
+      dlFull.href = '#';
     }
   }
 
@@ -265,8 +267,9 @@ async function PageSuperAdminWpPlugins(_, el) {
     document.getElementById('wpp-course').value         = p.linked_course_id || '';
     document.getElementById('wpp-plans').value          = p.plans ? JSON.stringify(p.plans, null, 2) : '';
     document.getElementById('wpp-cover-url').value      = p.cover_url || '';
+    document.getElementById('wpp-cover-url-ds24').value = '';
     document.getElementById('wpp-thank-you-text').value = p.thank_you_text || '';
-    renderCoverPreview(p.cover_url || '');
+    renderCoverPreview(p.cover_url || '', '');
     updateDankeLink(p.slug || '');
     document.getElementById('wpp-modal').classList.remove('hidden');
   }
@@ -314,6 +317,10 @@ async function PageSuperAdminWpPlugins(_, el) {
     if (r) { Toast.success('Gel\u00f6scht'); load(); }
   }
 
+  /**
+   * v1.3: Direkter fetch — KEIN API-Retry-Wrapper, langer Timeout (120s)
+   * AbortController stoppt nicht vor 120 Sek, damit fal.ai/Gemini Zeit hat.
+   */
   async function generateCover() {
     if (!editingId) {
       Toast.error('Bitte zuerst Plugin speichern, dann Cover generieren');
@@ -321,19 +328,58 @@ async function PageSuperAdminWpPlugins(_, el) {
     }
     const btn = document.getElementById('wpp-cover-gen');
     btn.disabled = true;
-    btn.textContent = '🎨 Generiert... (~20 Sek)';
+    btn.textContent = '🎨 Generiert... (~30s, bitte warten)';
+
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 150000); // 150 Sek
+
     try {
-      const r = await API.post(`/superadmin/wp-plugins/${editingId}/generate-cover`, {
-        style: 'modern_tech',
-        topic: 'tech',
+      // Token aus aktuellem API-Helper holen
+      const token = (typeof API !== 'undefined' && API.getToken) ? API.getToken() :
+                    (localStorage.getItem('auth_token') || localStorage.getItem('access_token') || '');
+
+      const r = await fetch(`/api/v1/superadmin/wp-plugins/${editingId}/generate-cover`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': token ? ('Bearer ' + token) : '',
+        },
+        body: JSON.stringify({}),
+        signal: controller.signal,
       });
-      if (r && r.cover_url) {
-        document.getElementById('wpp-cover-url').value = r.cover_url;
-        renderCoverPreview(r.cover_url);
-        Toast.success('Cover generiert');
+
+      clearTimeout(timeoutId);
+
+      if (!r.ok) {
+        let msg = 'Cover-Generierung fehlgeschlagen';
+        try {
+          const err = await r.json();
+          msg = err.message || err.error || msg;
+        } catch (e) {}
+        Toast.error(msg);
+        return;
+      }
+
+      const data = await r.json();
+      const url = data?.data?.cover_url || data?.cover_url;
+      const urlDs24 = data?.data?.cover_url_ds24 || data?.cover_url_ds24;
+
+      if (url) {
+        document.getElementById('wpp-cover-url').value = url;
+        document.getElementById('wpp-cover-url-ds24').value = urlDs24 || '';
+        renderCoverPreview(url, urlDs24);
+        Toast.success('Cover generiert ✓');
+      } else {
+        Toast.error('Cover wurde generiert aber keine URL erhalten');
       }
     } catch (e) {
-      Toast.error('Cover-Generierung fehlgeschlagen');
+      clearTimeout(timeoutId);
+      if (e.name === 'AbortError') {
+        Toast.error('Cover-Generierung Timeout (>150s). Bitte erneut versuchen.');
+      } else {
+        console.error('[wpp-cover-gen]', e);
+        Toast.error('Cover-Generierung fehlgeschlagen: ' + e.message);
+      }
     } finally {
       btn.disabled = false;
       btn.textContent = '🎨 KI-Cover generieren';
@@ -373,7 +419,6 @@ async function PageSuperAdminWpPlugins(_, el) {
     updateDankeLink(v);
   });
 
-  // Auch wenn der Slug direkt eingegeben wird → Danke-Link aktualisieren
   document.getElementById('wpp-slug').addEventListener('input', (e) => {
     updateDankeLink(e.target.value.trim().toLowerCase());
   });
@@ -382,15 +427,15 @@ async function PageSuperAdminWpPlugins(_, el) {
   load();
 }
 
-// ── Route registrieren (Pattern wie superadmin-tenants.js) ─────────────
+// ── Route registrieren ─────────────────────────────────────────────
 if (typeof Router !== 'undefined' && Router.add) {
   Router.add('/superadmin/wp-plugins', PageSuperAdminWpPlugins, { auth: true, superadmin: true });
-  console.log('[sa-wp-plugins v1.2] Route registered');
+  console.log('[sa-wp-plugins v1.3] Route registered');
 } else {
-  console.error('[sa-wp-plugins v1.2] Router not available!');
+  console.error('[sa-wp-plugins v1.3] Router not available!');
 }
 
-// ── Sidebar-Link injizieren (persistent via MutationObserver) ─────────
+// ── Sidebar-Link injizieren ────────────────────────────────────────
 (function ensureSidebarLink() {
   const PLUG_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:18px;height:18px;"><path d="M12 22c5.523 0 10-4.477 10-10S17.523 2 12 2 2 6.477 2 12s4.477 10 10 10z"/><path d="M8 12h8M12 8v8"/></svg>';
 
