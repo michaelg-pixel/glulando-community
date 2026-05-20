@@ -1,15 +1,16 @@
 <?php
 /**
- * glulando.de — WP-Plugin License Verify Routes v1.0 (20.05.2026)
+ * glulando.de — WP-Plugin License Verify Routes v1.1 (20.05.2026)
  *
- * Public-API-Endpoint fuer WordPress-Plugin-Lizenz-Checks.
- *   POST /api/v1/wp-plugin/verify
+ * v1.1: + POST /wp-plugin/trial (public Trial-Request mit Rate-Limit)
+ * v1.0: POST /wp-plugin/verify
  *
- * Keine Auth — wird direkt von WP-Plugins per HTTP-POST aufgerufen.
- * Rate-Limiting + Validierung im Controller.
+ * Keine Auth — direkt von WP-Plugins / Public-Landingpages aufrufbar.
  */
 use Glulando\Controllers\WpPluginLicenseController;
+use Glulando\Controllers\WpPluginTrialController;
 
 return function ($router) {
     $router->post('/wp-plugin/verify', [WpPluginLicenseController::class, 'verify']);
+    $router->post('/wp-plugin/trial',  [WpPluginTrialController::class,  'publicRequest']);
 };
