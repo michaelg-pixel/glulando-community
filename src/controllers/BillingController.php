@@ -1,14 +1,13 @@
 <?php
 /**
- * glulando.de — Billing Controller v3.6
+ * glulando.de — Billing Controller v3.7
+ * v3.7 20.05.2026: + CommunityAccessPaymentHandler-Hook in
+ *       handleDigistoreSubscriptionCancelled (Pay-First-Community-Abo).
+ *       Bei Monatsabo-Kündigung wird Zugang NICHT sofort gesperrt,
+ *       sondern users.paid_access_until = next_payment_at gesetzt.
+ *       Cron sperrt nach Periodenende.
  * v3.6 16.05.2026: + CommunityAccessPaymentHandler-Hook als ERSTER Step
- *       in handleDigistorePayment + handleDigistoreRefund. Pay-First-
- *       Community-Käufe (member_paid_enabled=1 + member_digistore_product_id)
- *       wurden bisher nur erkannt, wenn DS24 die IPN an /webhooks/digistore24
- *       (MemberDigistoreController) schickte. Bei /api/webhooks/digistore24
- *       (BillingController-Pfad) liefen sie durch alle Steps durch und endeten
- *       im PendingPlanPurchaseHelper — User wurde nie angelegt, keine Mail.
- *       Fix: Beide URLs funktionieren jetzt identisch.
+ *       in handleDigistorePayment + handleDigistoreRefund.
  * v3.5: + CoursePaymentService-Hook im handleDigistorePayment +
  *       handleDigistoreRefund.
  * v3.4: 685858 (Founders Lifetime / Launch-Angebot) setzt jetzt
@@ -237,8 +236,6 @@ class BillingController
         if ($email === '' || $productId === '') return;
 
         // 0. Pay-First-Community-Access (v3.6)
-        // Pruefe webapp_access_settings.member_digistore_product_id - falls match,
-        // User in der jeweiligen Community anlegen + Welcome-Mail mit Zugangsdaten.
         try {
             $caSvc = new \Glulando\Services\CommunityAccessPaymentHandler();
             if ($caSvc->activateFromDs24($data)) {
@@ -445,13 +442,30 @@ class BillingController
         $this->db->execute("UPDATE tenants SET subscription_status='active',next_billing_date=DATE_ADD(NOW(),INTERVAL 30 DAY) WHERE id=?",[$tenant->id]);
     }
 
+    /**
+     * v3.7: Reihenfolge bei subscription_cancelled-IPN:
+     *   0. Pay-First-Community-Access (NEU) — setzt users.paid_access_until = next_payment_at
+     *   1. Space-Subscription
+     *   2. Plan-Subscription (Tenant)
+     */
     private function handleDigistoreSubscriptionCancelled(array $data): void
     {
+        // 0. Pay-First-Community-Access (v3.7)
+        try {
+            $caSvc = new \Glulando\Services\CommunityAccessPaymentHandler();
+            if ($caSvc->cancelFromDs24Subscription($data)) {
+                error_log("[Billing] DS24 Sub-Cancel → Pay-First-Community: Zugang bis Periodenende");
+                return;
+            }
+        } catch (\Throwable $e) { error_log("[Billing] Community-Access Sub-Cancel Fehler: " . $e->getMessage()); }
+
+        // 1. Space-Subscription
         try {
             $svc = new \Glulando\Services\SpacePaymentService();
             if ($svc->cancelFromDs24Subscription($data)) return;
         } catch (\Throwable $e) { error_log("[Billing] Space-Sub-Cancel Fehler: " . $e->getMessage()); }
 
+        // 2. Plan-Subscription (Tenant-Abo)
         $email=$data['email']??''; $user=$this->db->queryOne("SELECT * FROM users WHERE email=?",[$email]); if(!$user)return;
         $tenant=$this->db->queryOne("SELECT * FROM tenants WHERE owner_user_id=?",[$user->id]); if(!$tenant)return;
         $this->db->execute("UPDATE tenants SET subscription_status='cancelled' WHERE id=?",[$tenant->id]);
