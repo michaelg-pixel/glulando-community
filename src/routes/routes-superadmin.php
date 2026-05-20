@@ -1,12 +1,12 @@
 <?php
 /**
- * glulando - SuperAdmin Routes v18.1
- * v18.1 20.05.2026: + GET /wp-plugins/spaces-available (Q&A-Spaces fuer Plugin-Verknuepfung)
+ * glulando - SuperAdmin Routes v18.2
+ * v18.2 20.05.2026: + POST /wp-plugins/{id}/release (Plugin-Update mit Push + Feed-Post)
+ * v18.1: + GET /wp-plugins/spaces-available
  * v18.0: + WP-Plugin Trial-Endpoint
- * v17.9: + WP-Plugin Phase 3 — Lizenz-Uebersicht + Analytics.
- *       Static routes (/licenses, /analytics, /checks) VOR /wp-plugins/{id}.
+ * v17.9: + WP-Plugin Phase 3
  * v17.8: + POST /wp-plugins/{id}/generate-cover
- * v17.7: + WP-Plugin-Manager Routes (Phase 1)
+ * v17.7: + WP-Plugin-Manager Routes
  * v17.6: + POST /tenants/{id}/grant-slots
  * v17.5: + Upsell-Verwaltung
  * v17.4: + GET /mail-stats
@@ -41,6 +41,7 @@ use Glulando\Controllers\SuperAdminPartnerController;
 use Glulando\Controllers\WpPluginController;
 use Glulando\Controllers\WpPluginLicenseAdminController;
 use Glulando\Controllers\WpPluginTrialController;
+use Glulando\Controllers\WpPluginReleaseController;
 use Glulando\Middleware\AuthMiddleware;
 use Glulando\Middleware\RoleMiddleware;
 
@@ -197,6 +198,9 @@ return function ($router) {
         $r->patch('/wp-plugins/{id}',                    [WpPluginController::class, 'update']);
         $r->delete('/wp-plugins/{id}',                   [WpPluginController::class, 'destroy']);
         $r->post('/wp-plugins/{id}/generate-cover',      [WpPluginController::class, 'generateCover']);
+
+        // v18.2: Plugin-Release mit Push + Feed-Post
+        $r->post('/wp-plugins/{id}/release',             [WpPluginReleaseController::class, 'release']);
 
     }, [new AuthMiddleware(), RoleMiddleware::superadmin()]);
 };
