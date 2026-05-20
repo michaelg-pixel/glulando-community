@@ -1,6 +1,7 @@
 <?php
 /**
- * glulando - SuperAdmin Routes v17.7
+ * glulando - SuperAdmin Routes v17.8
+ * v17.8 20.05.2026: + POST /wp-plugins/{id}/generate-cover (KI-3D-Cover via fal.ai/Gemini/GPT-Image-1).
  * v17.7 20.05.2026: + WP-Plugin-Manager Routes (Phase 1)
  * v17.6 05.05.2026: + POST /tenants/{id}/grant-slots (manuelle Slot-Vergabe ohne DS24)
  * v17.5 04.05.2026: + Upsell-Verwaltung (SuperAdminUpsellController)
@@ -172,6 +173,8 @@ return function ($router) {
         $r->get('/wp-plugins/{id}',              [WpPluginController::class, 'show']);
         $r->patch('/wp-plugins/{id}',            [WpPluginController::class, 'update']);
         $r->delete('/wp-plugins/{id}',           [WpPluginController::class, 'destroy']);
+        // v17.8: KI-Cover-Generierung
+        $r->post('/wp-plugins/{id}/generate-cover', [WpPluginController::class, 'generateCover']);
 
     }, [new AuthMiddleware(), RoleMiddleware::superadmin()]);
 };
