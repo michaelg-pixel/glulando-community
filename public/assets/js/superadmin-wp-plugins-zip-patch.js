@@ -1,19 +1,14 @@
 /**
- * superadmin-wp-plugins-zip-patch.js v1.2 (21.05.2026)
+ * superadmin-wp-plugins-zip-patch.js v1.3 (21.05.2026)
  *
- * v1.2: UX-Fix. Der gruene "Datei vorhanden"-Badge zeigt nur die BEREITS
- *       gespeicherte Datei. Nutzer dachten faelschlich, damit sei schon
- *       etwas zum Hochladen gewaehlt, klickten "Hochladen" ohne neue Datei
- *       -> Backend meldete korrekt "Keine Datei empfangen".
- *       Loesung: "Hochladen" ist deaktiviert bis eine neue .zip gewaehlt
- *       wird; gewaehlter Dateiname wird angezeigt; Button-Text passt sich an
- *       (Ersetzen vs. Hochladen).
+ * v1.3: Popup schliesst nach erfolgreichem Upload automatisch (mit Toast).
+ *       Status/Links werden vorab aktualisiert -> beim erneuten Oeffnen ist
+ *       die Datei sichtbar und der Kaeufer-Download-Link kopierbar.
+ * v1.2: UX-Fix. "Hochladen" deaktiviert bis neue .zip gewaehlt; gewaehlter
+ *       Dateiname wird angezeigt; Button-Text Ersetzen vs. Hochladen.
  * v1.1: Limit auf 90 MB (Headroom unter Cloudflares 100-MB-Cap).
  *
  * Ergaenzt den WP-Plugin-Manager um den Upload der eigentlichen Plugin-.zip.
- * Entkoppelt vom Haupt-File: haengt einen "Datei (.zip)"-Button an jede
- * Plugin-Karte und oeffnet ein eigenstaendiges, mobil-optimiertes Modal.
- *
  * Backend:
  *   POST /superadmin/wp-plugins/{id}/upload-zip   (multipart "file")
  *   GET  /superadmin/wp-plugins/{id}/download-zip (Test-Download)
@@ -46,6 +41,10 @@
   var hasExisting = false; // ob bereits eine Datei gespeichert ist
 
   function uploadBtn() { return document.getElementById('wpp-zip-upload'); }
+  function closeModal() {
+    var m = document.getElementById('wpp-zip-modal');
+    if (m) m.classList.add('hidden');
+  }
 
   // Button-Status + Text je nach Auswahl/Bestand setzen
   function syncUploadState() {
@@ -101,10 +100,9 @@
       '</div>';
     document.body.appendChild(m);
 
-    var close = function () { m.classList.add('hidden'); };
-    document.getElementById('wpp-zip-close').onclick = close;
-    document.getElementById('wpp-zip-cancel').onclick = close;
-    m.onclick = function (e) { if (e.target === m) close(); };
+    document.getElementById('wpp-zip-close').onclick = closeModal;
+    document.getElementById('wpp-zip-cancel').onclick = closeModal;
+    m.onclick = function (e) { if (e.target === m) closeModal(); };
     document.getElementById('wpp-zip-upload').onclick = doUpload;
     document.getElementById('wpp-zip-file').addEventListener('change', syncUploadState);
   }
@@ -184,6 +182,7 @@
     var headers = { 'Accept': 'application/json' };
     var t = token(); if (t) headers['Authorization'] = 'Bearer ' + t;
 
+    var ok = false;
     try {
       var res = await fetch(apiBase() + '/superadmin/wp-plugins/' + curId + '/upload-zip', {
         method: 'POST', headers: headers, credentials: 'include', body: fd
@@ -195,16 +194,19 @@
         toastErr(msg);
         return;
       }
-      toastOk('Plugin-Datei hochgeladen \u2713');
+      ok = true;
       var p = (data && data.data) ? data.data : data;
       fileInput.value = '';
+      // Status/Links vorab aktualisieren (fuer naechstes Oeffnen), dann schliessen
       setStatus({ id: curId, has_zip: true, zip_filename: p.zip_filename, zip_size: p.zip_size, zip_uploaded_at: p.zip_uploaded_at });
+      toastOk('Plugin-Datei hochgeladen \u2713');
     } catch (e) {
       toastErr('Upload-Fehler: ' + e.message);
     } finally {
       var b2 = uploadBtn();
       if (b2) { b2.textContent = hasExisting ? 'Ersetzen' : 'Hochladen'; }
       syncUploadState();
+      if (ok) closeModal();
     }
   }
 
@@ -250,5 +252,5 @@
   mo.observe(document.body, { childList: true, subtree: true });
   injectButtons();
 
-  console.log('[sa-wp-plugins-zip v1.2] ready');
+  console.log('[sa-wp-plugins-zip v1.3] ready');
 })();
