@@ -1,7 +1,12 @@
 <?php
 /**
- * glulando.de — Community Access Payment Handler v1.3
+ * glulando.de — Community Access Payment Handler v1.4
  *
+ * v1.4 21.05.2026: FIX — activateFromDs24() legte NIE einen
+ *       user_community_memberships-Eintrag an -> gekaufte Community erschien
+ *       nicht im Dashboard ("kein Zugang"). Jetzt via ensureCommunityMembership().
+ *       + Cross-Community-Support: custom=cjoin_{uid} verknuepft den BESTEHENDEN
+ *       (eingeloggten) Account statt einen Doppel-Account anzulegen.
  * v1.3 20.05.2026: Fix parseAccessUntil — Fallback +1 Tag statt +30 Tage,
  *       um nicht versehentlich zusätzliche bezahlte Zeit zu schenken,
  *       wenn DS24 next_payment_at fehlt oder in der Vergangenheit liegt.
@@ -42,6 +47,26 @@ class CommunityAccessPaymentHandler
         $webappId  = (int)$row->id;
         $tenantId  = (int)$row->tenant_id;
 
+        // v1.4: Cross-Community — eingeloggter Member kauft (custom=cjoin_{uid}).
+        // Bestehenden Account verknuepfen statt Doppel-Account anlegen.
+        // Versendet bewusst KEINE Zugangsdaten-Mail (User hat bereits ein Konto).
+        $custom = (string)($data['custom'] ?? '');
+        if (str_starts_with($custom, 'cjoin_')) {
+            $cjoinUid = (int)substr($custom, 6);
+            if ($cjoinUid > 0) {
+                $ex = $this->db->queryOne("SELECT id, email, name, status FROM users WHERE id = ?", [$cjoinUid]);
+                if ($ex) {
+                    if (($ex->status ?? '') !== 'active') {
+                        $this->db->execute("UPDATE users SET status = 'active' WHERE id = ?", [$ex->id]);
+                    }
+                    $this->ensureCommunityMembership((int)$ex->id, $webappId);
+                    try { DigistoreTrackingService::confirmDelivery($orderId, $webappId); } catch (\Throwable $e) {}
+                    error_log("[CommunityAccess] cjoin: bestehender User {$ex->id} -> Webapp {$webappId} (Order {$orderId}) — keine neue Zugangsdaten-Mail");
+                    return true;
+                }
+            }
+        }
+
         $user = $this->db->queryOne(
             "SELECT id, email, name, status FROM users WHERE email = ? AND tenant_id = ?",
             [$email, $tenantId]
@@ -74,6 +99,10 @@ class CommunityAccessPaymentHandler
                 $this->db->execute("UPDATE users SET paid_access_until = NULL WHERE id = ?", [$user->id]);
             }
         }
+
+        // v1.4: Membership-Eintrag sicherstellen — sonst erscheint die
+        // gekaufte Community NICHT im Dashboard ("kein Zugang").
+        $this->ensureCommunityMembership((int)$user->id, $webappId);
 
         $this->sendWelcomeMail($user, $row, $tempPassword, $isNew);
 
@@ -134,6 +163,25 @@ class CommunityAccessPaymentHandler
 
         error_log("[CommunityAccess] REFUND User {$user->id} suspended (Webapp {$row->id})");
         return true;
+    }
+
+    /**
+     * v1.4: Stellt sicher, dass ein user_community_memberships-Eintrag fuer
+     * (user, webapp) existiert. Inkrementiert members_count beim Neuanlegen.
+     */
+    private function ensureCommunityMembership(int $userId, int $webappId): void
+    {
+        if ($userId <= 0 || $webappId <= 0) return;
+        $ex = $this->db->queryOne(
+            "SELECT id FROM user_community_memberships WHERE user_id = ? AND webapp_id = ?",
+            [$userId, $webappId]
+        );
+        if ($ex) return;
+        $this->db->insert(
+            "INSERT INTO user_community_memberships (user_id, webapp_id, role, joined_at) VALUES (?, ?, 'member', NOW())",
+            [$userId, $webappId]
+        );
+        $this->db->execute("UPDATE webapps SET members_count = members_count + 1 WHERE id = ?", [$webappId]);
     }
 
     /**
