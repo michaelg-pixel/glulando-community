@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando.de — Route Loader v10.20 (Lite)
+ * glulando.de — Route Loader v10.21 (Lite)
+ * v10.21 21.05.2026: + routes-wp-plugin-member.php (eingeloggter Kaeufer:
+ *         eigene Plugin-Lizenzen + Download "Meine Plugins").
  * v10.20 20.05.2026: + routes-wp-plugin-affiliate.php (One-Click Affiliate
  *         fuer Plugin-Kaeufer mit share_token-Auth).
  * v10.19: + routes-wp-plugin-verify.php
@@ -55,6 +57,7 @@ return function (\Glulando\Core\Router $router) {
     (require $dir . '/routes-member-upload.php')($router);
     (require $dir . '/routes-member-actions.php')($router);
     (require $dir . '/routes-rewards-batch4.php')($router);
+    (require $dir . '/routes-wp-plugin-member.php')($router); // v10.21
 
     // === COMMUNITY ===
     (require $dir . '/routes-community-intel-member.php')($router);
