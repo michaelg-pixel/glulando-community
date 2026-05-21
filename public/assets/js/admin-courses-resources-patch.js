@@ -1,20 +1,22 @@
 /**
- * glulando — Admin Courses: Ressourcen-Patch v1.0 (Lite, Option A)
+ * glulando — Admin Courses: Ressourcen-Patch v1.1 (Lite, Option A + B)
  *
  * Haengt einen Ressourcen-Block (KI-Checklisten/Guides) unter die Kursliste der
  * Kurse-Admin-Seite (/admin/courses). Diese Library ist genau das, woraus
  * KI-Experten im Feed verlinken DUERFEN (AntiHallucinationGuard) — ohne
  * Eintraege bleibt sie leer und Experten posten reinen Wissens-Content.
  *
+ * v1.1 (2026-05-21): + manueller PDF-Upload (Option B), Button + Modal.
+ *
  * Backend (bereits fertig):
  *   GET  /api/v1/resources                 -> publicList()
  *   POST /api/v1/admin/resources/generate  -> adminGenerate() (ResourceLibraryService)
+ *   POST /api/v1/admin/resources/upload    -> upload() (PDF, max 20 MB)
  *   GET  /resources/{id}                    -> view() (HTML/PDF)
  *
  * Verdrahtung: defensiver Inject (Observer + Intervall), ueberlebt Re-Renders.
  * HINWEIS: Kurse-Seite ist hinter dem video_courses-Add-On — der Block
  * erscheint daher nur wenn das Kurs-Modul aktiv ist (Kursliste #c-list da).
- * Bei Bedarf entkoppeln (eigene Seite / KI-Settings).
  * Mobile-optimiert.
  */
 (function () {
@@ -27,6 +29,16 @@
     function onCoursesPage() {
         const cur = (window.Router && Router.current) || location.pathname;
         return cur === '/admin/courses';
+    }
+
+    function authHeaders() {
+        const h = {};
+        try {
+            const t = (typeof State !== 'undefined' && (State.token || State.jwt))
+                || localStorage.getItem('jwt') || localStorage.getItem('token') || localStorage.getItem('access_token');
+            if (t) h['Authorization'] = 'Bearer ' + t;
+        } catch (e) { /* ignore */ }
+        return h;
     }
 
     function inject() {
@@ -44,13 +56,18 @@
                     <h2 style="margin:0;font-size:18px">📋 Ressourcen</h2>
                     <p class="text-sm text-muted" style="margin:4px 0 0">Checklisten &amp; Guides — KI-Experten verlinken sie automatisch im Feed</p>
                 </div>
-                <button class="btn btn-primary" id="res-gen-open" style="padding:9px 14px">🤖 KI erstellen lassen</button>
+                <div style="display:flex;gap:8px;flex-wrap:wrap">
+                    <button class="btn btn-ghost" id="res-up-open" style="padding:9px 14px">📤 Hochladen</button>
+                    <button class="btn btn-primary" id="res-gen-open" style="padding:9px 14px">🤖 KI erstellen lassen</button>
+                </div>
             </div>
             <div id="res-inline"><div class="skeleton" style="height:80px"></div></div>`;
         list.parentNode.insertBefore(sec, list.nextSibling);
 
-        const btn = document.getElementById('res-gen-open');
-        if (btn) btn.onclick = openGenModal;
+        const gen = document.getElementById('res-gen-open');
+        if (gen) gen.onclick = openGenModal;
+        const up = document.getElementById('res-up-open');
+        if (up) up.onclick = openUploadModal;
         loadInline();
     }
 
@@ -64,7 +81,7 @@
         if (!items.length) {
             host.innerHTML = `<div class="card"><div class="card-body" style="text-align:center;padding:24px 16px">
                 <div style="font-size:32px;margin-bottom:6px">📋</div>
-                <p class="text-sm text-muted" style="margin:0">Noch keine Ressourcen. Lass die KI welche erstellen — danach verlinken deine Experten sie automatisch im Feed.</p>
+                <p class="text-sm text-muted" style="margin:0">Noch keine Ressourcen. Lade eine PDF hoch oder lass die KI welche erstellen — danach verlinken deine Experten sie automatisch im Feed.</p>
             </div></div>`;
             return;
         }
@@ -87,11 +104,18 @@
         </div></div>`;
     }
 
-    function openGenModal() {
-        const defNiche = (typeof State !== 'undefined' && State.webapp && State.webapp.niche) || '';
+    function modalShell(innerHtml) {
         const m = document.createElement('div');
         m.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:9999;display:flex;align-items:flex-start;justify-content:center;padding:16px;overflow-y:auto';
-        m.innerHTML = `<div style="background:var(--bg);border-radius:12px;max-width:480px;width:100%;margin:20px 0;padding:20px">
+        m.innerHTML = `<div style="background:var(--bg);border-radius:12px;max-width:480px;width:100%;margin:20px 0;padding:20px">${innerHtml}</div>`;
+        document.body.appendChild(m);
+        m.onclick = e => { if (e.target === m) m.remove(); };
+        return m;
+    }
+
+    function openGenModal() {
+        const defNiche = (typeof State !== 'undefined' && State.webapp && State.webapp.niche) || '';
+        const m = modalShell(`
             <h3 style="margin:0 0 6px">🤖 KI-Ressourcen erstellen</h3>
             <p class="text-sm text-muted" style="margin:0 0 14px">Die KI erstellt fertige Checklisten/Guides als druckbare Seiten. Sie erscheinen sofort hier in der Liste.</p>
             <div class="form-group"><label class="form-label">Thema / Nische</label>
@@ -106,9 +130,7 @@
             <div style="display:flex;gap:8px;margin-top:16px;flex-wrap:wrap">
                 <button class="btn btn-primary" id="resm-go" style="flex:1;min-width:140px">✨ Erstellen</button>
                 <button class="btn btn-ghost" id="resm-cancel" style="flex:1;min-width:100px">Abbrechen</button>
-            </div></div>`;
-        document.body.appendChild(m);
-        m.onclick = e => { if (e.target === m) m.remove(); };
+            </div>`);
         document.getElementById('resm-cancel').onclick = () => m.remove();
 
         document.getElementById('resm-go').onclick = async () => {
@@ -119,7 +141,7 @@
             btn.innerHTML = '⏳ KI arbeitet… (~20s)';
             let res = null;
             try { res = await API.post('/admin/resources/generate', { niche, count }); }
-            catch (e) { /* fällt unten in Fehlerzweig */ }
+            catch (e) { /* Fehlerzweig unten */ }
             if (res && typeof res.count !== 'undefined') {
                 Toast.success(res.count + ' Ressourcen erstellt');
                 m.remove();
@@ -128,6 +150,61 @@
                 btn.disabled = false;
                 btn.innerHTML = '✨ Erstellen';
                 Toast.error('Erstellung fehlgeschlagen');
+            }
+        };
+    }
+
+    function openUploadModal() {
+        const m = modalShell(`
+            <h3 style="margin:0 0 6px">📤 PDF hochladen</h3>
+            <p class="text-sm text-muted" style="margin:0 0 14px">Lade eine eigene Checkliste/PDF hoch (max. 20 MB). Sie erscheint sofort in der Liste und KI-Experten dürfen sie im Feed verlinken.</p>
+            <div class="form-group"><label class="form-label">Titel</label>
+                <input class="form-input" id="resu-title" placeholder="z.B. Keto-Einkaufsliste" maxlength="255"></div>
+            <div class="form-group"><label class="form-label">Beschreibung <span class="text-xs text-muted">(optional)</span></label>
+                <textarea class="form-textarea" id="resu-desc" rows="2" placeholder="Worum geht's? 1 Satz." maxlength="1000"></textarea></div>
+            <div class="form-group"><label class="form-label">PDF-Datei *</label>
+                <input class="form-input" type="file" id="resu-file" accept="application/pdf,.pdf"></div>
+            <div style="display:flex;gap:8px;margin-top:16px;flex-wrap:wrap">
+                <button class="btn btn-primary" id="resu-go" style="flex:1;min-width:140px">⬆️ Hochladen</button>
+                <button class="btn btn-ghost" id="resu-cancel" style="flex:1;min-width:100px">Abbrechen</button>
+            </div>`);
+        document.getElementById('resu-cancel').onclick = () => m.remove();
+
+        document.getElementById('resu-go').onclick = async () => {
+            const fileInput = document.getElementById('resu-file');
+            const f = fileInput.files && fileInput.files[0];
+            if (!f) { Toast.error('Bitte PDF auswählen'); return; }
+            if (!/\.pdf$/i.test(f.name)) { Toast.error('Nur PDF-Dateien erlaubt'); return; }
+            if (f.size > 20 * 1024 * 1024) { Toast.error('Datei zu groß (max. 20 MB)'); return; }
+
+            const fd = new FormData();
+            fd.append('file', f);
+            fd.append('title', document.getElementById('resu-title').value.trim());
+            fd.append('description', document.getElementById('resu-desc').value.trim());
+
+            const btn = document.getElementById('resu-go');
+            btn.disabled = true;
+            btn.innerHTML = '⏳ Lädt hoch…';
+            let ok = false;
+            try {
+                const r = await fetch('/api/v1/admin/resources/upload', {
+                    method: 'POST',
+                    credentials: 'include',
+                    headers: authHeaders(),   // KEIN Content-Type setzen — Browser setzt multipart-boundary
+                    body: fd
+                });
+                const j = await r.json().catch(() => ({}));
+                ok = r.ok && j && j.success !== false;
+            } catch (e) { /* Fehlerzweig unten */ }
+
+            if (ok) {
+                Toast.success('Hochgeladen');
+                m.remove();
+                loadInline();
+            } else {
+                btn.disabled = false;
+                btn.innerHTML = '⬆️ Hochladen';
+                Toast.error('Upload fehlgeschlagen');
             }
         };
     }
