@@ -1,6 +1,9 @@
 /**
- * member-wa-space-points-paywall.js v1.1
+ * member-wa-space-points-paywall.js v1.2
  *
+ * v1.2: Nach erfolgreichem Punkte-Eintausch wird Event 'gulu:points-changed'
+ *       gefeuert -> der Punkte-Chip (member-wa-mobile-rewards-chip.js) aktualisiert
+ *       den angezeigten Punktestand SOFORT (statt erst beim 20s-Poll).
  * v1.1: FIX leere Feeds — modulweite _prevOpen-Variable verursachte zusammen mit
  *       der Paid-Paywall (gegenseitiges Re-Wrapping per Interval) einen Zyklus in
  *       WaContent.open -> Endlos-Rekursion -> Feed blieb bei ALLEN Spaces leer.
@@ -115,9 +118,10 @@ async function doRedeem(s, btn){
   var d=j.data||j;
   if(res.ok && (d.space_id||j.success)){
    if(typeof Toast!=='undefined') Toast.success('Space freigeschaltet! \uD83C\uDF89');
-   // Cache + Strip aktualisieren, dann echten Feed oeffnen
-   s.has_access=true;
+   // Punkte-Chip + Strip sofort aktualisieren, dann echten Feed oeffnen
+   try{ window.dispatchEvent(new Event('gulu:points-changed')); }catch(e){}
    try{ if(typeof window.refreshSpacesStrip==='function') window.refreshSpacesStrip(); }catch(e){}
+   s.has_access=true;
    reopenFeed(s);
    return;
   }
