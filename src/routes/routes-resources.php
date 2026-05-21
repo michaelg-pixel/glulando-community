@@ -1,9 +1,11 @@
 <?php
 /**
- * glulando.de — Resource Library Routes v1.0
+ * glulando.de — Resource Library Routes v1.1
+ * v1.1 (2026-05-21): + POST /api/v1/admin/resources/upload — manueller PDF-Upload.
  * Public View (kein Auth):  GET /resources/{id}        — HTML/PDF aufrufen
  * Member (Auth):            GET /api/v1/resources      — Liste public Resources
  * Admin (Auth+Role):        POST /api/v1/admin/resources/generate — KI generiert
+ * Admin (Auth+Role):        POST /api/v1/admin/resources/upload   — PDF hochladen
  */
 
 use Glulando\Controllers\PdfResourceController;
@@ -19,8 +21,9 @@ return function ($router) {
         $r->get('/resources', [PdfResourceController::class, 'publicList']);
     }, [new AuthMiddleware()]);
 
-    // Admin: KI generiert Resources
+    // Admin: KI generiert Resources + manueller Upload
     $router->group('/api/v1/admin', function ($r) {
         $r->post('/resources/generate', [PdfResourceController::class, 'adminGenerate']);
+        $r->post('/resources/upload', [PdfResourceController::class, 'upload']);
     }, [new AuthMiddleware(), RoleMiddleware::admin()]);
 };
