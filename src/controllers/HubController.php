@@ -1,6 +1,15 @@
 <?php
 /**
- * glulando — Hub Controller v1.9
+ * glulando — Hub Controller v2.0
+ * v2.0 21.05.2026: SECURITY — join() blockiert jetzt kostenpflichtige
+ *       Communities (visibility='paid' o. webapp_access_settings). Vorher
+ *       konnten Member ueber den "Entdecken"-Tab (POST /api/v1/hub/join/{id})
+ *       gratis einer paid-Community beitreten — selbe Luecke wie zuvor im
+ *       Cross-Community-Funnel. Jetzt: 402 Payment Required + buy_url (zur
+ *       /join Sales-Seite). discover() liefert pro Community is_paid +
+ *       price_eur + buy_url, damit das Frontend einen "Kaufen"-Button
+ *       statt "Beitreten" rendern kann. Nutzt PaidCommunityCheckService
+ *       (Single-Source-of-Truth, wie register() + JoinController).
  * v1.9: discover() — Tenant-Cluster-Geschwister werden bevorzugt angezeigt.
  *       Ein User der Mitglied in webapp X (Tenant T) ist, sieht im Discover-Tab
  *       jetzt automatisch alle Geschwister-Communities aus dem gleichen
@@ -20,6 +29,7 @@ namespace Glulando\Controllers;
 
 use Glulando\Core\Database;
 use Glulando\Core\Response;
+use Glulando\Services\PaidCommunityCheckService;
 
 class HubController
 {
@@ -178,11 +188,10 @@ class HubController
     }
 
     /**
+     * v2.0: + visibility/join_price_eur/digistore_product_id selektiert und
+     *       pro Community is_paid/price_eur/buy_url berechnet (Frontend rendert
+     *       "Kaufen"-Button statt "Beitreten").
      * v1.9: Tenant-Cluster-Geschwister zuerst, dann klassisch discoverable.
-     * Cluster-Root eines Tenants = parent_tenant_id (fuer additional) ODER id (fuer primary).
-     * Zeigt fuer jeden Cluster-Root des Users alle Webapps deren Tenants den
-     * gleichen Cluster-Root teilen, exklusive bereits beigetretener Communities
-     * und secret-visibility. is_discoverable wird fuer Cluster-Mitglieder ignoriert.
      */
     public function discover(array $params = []): void
     {
@@ -216,6 +225,7 @@ class HubController
             $clusterComs = $this->db->query(
                 "SELECT w.id as webapp_id, w.name, w.emoji, w.logo_url, w.subdomain,
                         w.primary_color, w.description, w.niche, w.cover_image_url,
+                        w.visibility, w.join_price_eur, w.digistore_product_id, w.payment_type,
                         w.members_count + COALESCE((SELECT COUNT(*) FROM fake_community_members fcm WHERE fcm.webapp_id = w.id AND fcm.is_active = 1), 0) as member_count,
                         1 as is_cluster_sibling
                  FROM webapps w
@@ -234,6 +244,7 @@ class HubController
         $publicComs = $this->db->query(
             "SELECT w.id as webapp_id, w.name, w.emoji, w.logo_url, w.subdomain,
                     w.primary_color, w.description, w.niche, w.cover_image_url,
+                    w.visibility, w.join_price_eur, w.digistore_product_id, w.payment_type,
                     w.members_count + COALESCE((SELECT COUNT(*) FROM fake_community_members fcm WHERE fcm.webapp_id = w.id AND fcm.is_active = 1), 0) as member_count,
                     0 as is_cluster_sibling
              FROM webapps w
@@ -246,16 +257,24 @@ class HubController
             [$userId]
         ) ?: [];
 
-        // 4. Merge ohne Duplikate, Cluster zuerst
+        // 4. Merge ohne Duplikate, Cluster zuerst + Paid-Flags annotieren
         $seen = [];
         $merged = [];
+        $annotate = function ($c) {
+            $isPaid = (($c->visibility ?? '') === 'paid' && !empty($c->digistore_product_id));
+            $c->is_paid = $isPaid;
+            $c->price_eur = ($isPaid && $c->join_price_eur !== null) ? (float)$c->join_price_eur : null;
+            $c->payment_type = $c->payment_type ?? 'one_time';
+            $c->buy_url = $isPaid ? ('https://' . $c->subdomain . '.glulando.de/join') : null;
+            return $c;
+        };
         foreach ($clusterComs as $c) {
             $wid = (int)$c->webapp_id;
-            if (!isset($seen[$wid])) { $seen[$wid] = true; $merged[] = $c; }
+            if (!isset($seen[$wid])) { $seen[$wid] = true; $merged[] = $annotate($c); }
         }
         foreach ($publicComs as $c) {
             $wid = (int)$c->webapp_id;
-            if (!isset($seen[$wid])) { $seen[$wid] = true; $merged[] = $c; }
+            if (!isset($seen[$wid])) { $seen[$wid] = true; $merged[] = $annotate($c); }
         }
 
         Response::success(['communities' => $merged]);
@@ -272,6 +291,22 @@ class HubController
             Response::error('Diese Community ist nur per Einladung erreichbar.', 403);
             return;
         }
+
+        // v2.0 SECURITY: Paid-Community? -> kein Gratis-Join. 402 + Buy-URL.
+        $paid = PaidCommunityCheckService::check($wid);
+        if ($paid['paid']) {
+            $payload = PaidCommunityCheckService::buildPaidErrorPayload($paid, 'de');
+            Response::error($payload['message'], 402, [
+                'paid_community' => true,
+                'webapp_id'      => $wid,
+                'name'           => $paid['name'],
+                'price_eur'      => $paid['price_eur'],
+                'payment_type'   => $paid['payment_type'],
+                'buy_url'        => $paid['buy_url'],
+            ]);
+            return;
+        }
+
         $ex = $this->db->queryOne("SELECT id FROM user_community_memberships WHERE user_id = ? AND webapp_id = ?", [$userId, $wid]);
         if ($ex) { Response::error('Bereits beigetreten.', 409); return; }
         $this->db->insert("INSERT INTO user_community_memberships (user_id, webapp_id, role, joined_at) VALUES (?, ?, 'member', NOW())", [$userId, $wid]);
