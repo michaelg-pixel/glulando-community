@@ -1,19 +1,20 @@
 /**
- * member-wa-space-paywall.js v1.0
+ * member-wa-space-paywall.js v2.0
+ * v2.0: Redesign (zentrierte Karte, Desktop+Mobile), Checkout via raw fetch mit
+ *       echter Backend-Fehlermeldung, kein /preview-Call mehr (Daten aus item.raw).
+ * v1.0: Erste Paywall.
+ *
  * Zeigt im wa-Space-Feed eine grafische Paywall (Teaser + Benefits + Preis +
  * Digistore24-Checkout) wenn ein Member einen kostenpflichtigen Space oeffnet,
  * den er noch nicht freigeschaltet hat. Nach Kauf (DS24-IPN) -> Zugang.
- *
  * Greift NUR bei access_type='paid' & has_access!==true & kein Admin.
- * Umschliesst WaContent.open (re-assert, damit es ausserhalb wa-space-feed bleibt).
  * Aendert keine bestehende Datei. Abhaengig von: member-wa-space-feed.js, community-helpers.js
  */
 (function(){
 'use strict';
 
-var CROWN='<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M2.5 19h19v2h-19zM22 7l-5 5-5-7-5 7-5-5 2.5 12h15z"/></svg>';
-var LOCK='<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>';
-var CHECK='<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="20 6 9 17 4 12"/></svg>';
+var CROWN='<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M2.5 19h19v2h-19zM22 7l-5 5-5-7-5 7-5-5 2.5 12h15z"/></svg>';
+var CHECK='<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="20 6 9 17 4 12"/></svg>';
 
 function isAdmin(){
  return typeof State!=='undefined' && State.user && (State.user.role==='admin' || State.user.role==='superadmin');
@@ -25,71 +26,83 @@ function refId(){
   return (localStorage.getItem('gl_aff_ref')||'').trim();
  }catch(e){ return ''; }
 }
-function priceLabel(s){
+function priceTxt(s){
+ var p=parseFloat(s.price_eur||0);
+ if(!p) return '';
  var iv={monthly:'/ Monat',yearly:'/ Jahr',once:'einmalig'};
- return parseFloat(s.price_eur||0).toFixed(2).replace('.',',')+' \u20AC '+(iv[s.price_interval]||'');
+ return p.toFixed(2).replace('.',',')+' \u20AC '+(iv[s.price_interval]||'');
 }
-function thumb(s){
+function thumb(s,sz){
  var col=s.color||'#6366F1';
- if(s.image_url) return '<img src="'+H.esc(s.image_url)+'" style="width:44px;height:44px;border-radius:12px;object-fit:cover;flex-shrink:0">';
- return '<div style="flex-shrink:0;width:44px;height:44px;border-radius:12px;background:'+col+'18;display:flex;align-items:center;justify-content:center;font-size:22px">'+H.esc(s.icon||'\uD83D\uDCAC')+'</div>';
+ if(s.image_url) return '<img src="'+H.esc(s.image_url)+'" style="width:'+sz+'px;height:'+sz+'px;border-radius:16px;object-fit:cover">';
+ return '<div style="width:'+sz+'px;height:'+sz+'px;border-radius:16px;background:'+col+'1a;display:flex;align-items:center;justify-content:center;font-size:'+Math.round(sz*0.5)+'px">'+H.esc(s.icon||'\uD83D\uDCAC')+'</div>';
 }
 function av(url,name){
- if(url) return '<img src="'+H.esc(url)+'" style="width:24px;height:24px;border-radius:50%;object-fit:cover;border:2px solid #fff;margin-left:-6px">';
- return '<div style="width:24px;height:24px;border-radius:50%;background:#6366f1;color:#fff;display:flex;align-items:center;justify-content:center;font-size:10px;border:2px solid #fff;margin-left:-6px">'+((name||'?')[0]||'?').toUpperCase()+'</div>';
+ if(url) return '<img src="'+H.esc(url)+'" style="width:26px;height:26px;border-radius:50%;object-fit:cover;border:2px solid #fff;margin-left:-7px">';
+ return '<div style="width:26px;height:26px;border-radius:50%;background:#6366f1;color:#fff;display:flex;align-items:center;justify-content:center;font-size:11px;border:2px solid #fff;margin-left:-7px">'+((name||'?')[0]||'?').toUpperCase()+'</div>';
 }
 
-async function renderPaywall(s){
+function renderPaywall(s){
  var ct=document.getElementById('wa-ct'); if(!ct) return;
  var w=document.getElementById('wa-welcome'); if(w) w.style.display='none';
 
- ct.innerHTML='<div class="wa-ct-head"><button class="wa-back" id="pw-back">&#8592;</button>'+
-  thumb(s)+'<div class="wa-ct-head-info" style="margin-left:10px"><div class="wa-ct-head-name">'+H.esc(s.name||'Space')+'</div>'+
-  '<div class="wa-ct-head-sub">Premium-Space</div></div></div>'+
-  '<div class="wa-ct-body wfc-scroll" id="pw-body" style="padding:14px 12px"><div style="text-align:center;padding:30px;opacity:.4">Lade...</div></div>';
+ var benefits=s.teaser_benefits||[];
+ if(typeof benefits==='string'){ try{benefits=JSON.parse(benefits);}catch(e){benefits=[];} }
+ var members=(s.preview_members||[]);
+ var isSub=s.price_interval==='monthly'||s.price_interval==='yearly';
+ var price=priceTxt(s);
+ var ctaTxt=isSub?'Jetzt abonnieren':'Jetzt freischalten';
+ var ring=members.slice(0,6).map(function(m){return av(m.avatar_url,m.first_name||m.name);}).join('');
+ var teaser=s.teaser_text||s.description||'Schalte diesen Space frei und erhalte Zugang zu exklusiven Inhalten deines Coaches.';
+
+ ct.innerHTML=''+
+  '<div class="wa-ct-head"><button class="wa-back" id="pw-back">&#8592;</button>'+
+   '<div style="display:flex;align-items:center;gap:10px;margin-left:4px">'+thumb(s,38)+
+   '<div class="wa-ct-head-info"><div class="wa-ct-head-name">'+H.esc(s.name||'Space')+'</div>'+
+   '<div class="wa-ct-head-sub">Premium-Space</div></div></div></div>'+
+  '<div class="wa-ct-body wfc-scroll" style="padding:24px 16px;display:flex;justify-content:center">'+
+   '<div style="width:100%;max-width:480px">'+
+    '<div style="background:#fff;border:1px solid #ececec;border-radius:20px;box-shadow:0 6px 24px rgba(0,0,0,.06);overflow:hidden">'+
+     '<div style="background:linear-gradient(135deg,#FEF3C7,#FDE68A);padding:22px 20px 18px;text-align:center">'+
+      '<div style="display:inline-flex;align-items:center;gap:5px;background:linear-gradient(135deg,#F59E0B,#D97706);color:#fff;font-size:11px;font-weight:700;padding:4px 11px;border-radius:20px;letter-spacing:.3px;margin-bottom:12px">'+CROWN+' PREMIUM</div>'+
+      '<div style="display:flex;justify-content:center;margin-bottom:10px">'+thumb(s,64)+'</div>'+
+      '<div style="font-size:19px;font-weight:800;color:#1f2937">'+H.esc(s.name||'Space')+'</div>'+
+     '</div>'+
+     '<div style="padding:20px">'+
+      '<p style="font-size:14px;line-height:1.6;color:#4b5563;margin:0 0 16px;text-align:center">'+H.esc(teaser)+'</p>'+
+      (benefits.length?'<div style="margin-bottom:18px">'+benefits.map(function(b){return '<div style="display:flex;align-items:flex-start;gap:9px;margin-bottom:9px"><span style="display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;background:#10B98115;color:#10B981;flex-shrink:0">'+CHECK+'</span><span style="font-size:14px;color:#374151;line-height:1.4;padding-top:1px">'+H.esc(b)+'</span></div>';}).join('')+'</div>':'')+
+      (ring?'<div style="display:flex;align-items:center;justify-content:center;margin-bottom:18px;padding-left:7px">'+ring+'<span style="margin-left:12px;font-size:13px;color:#6b7280">'+(s.member_count||0)+' Mitglieder dabei</span></div>':'')+
+      (price?'<div style="text-align:center;margin-bottom:14px"><div style="font-size:24px;font-weight:800;color:#D97706">'+price+'</div>'+(isSub?'<div style="font-size:12px;color:#9ca3af">Jederzeit k\u00FCndbar</div>':'')+'</div>':'')+
+      '<button id="pw-cta" style="width:100%;background:linear-gradient(135deg,#F59E0B,#D97706);border:none;color:#fff;font-weight:700;padding:14px;border-radius:12px;cursor:pointer;font-size:15px;font-family:inherit;box-shadow:0 4px 12px rgba(217,119,6,.3)">'+ctaTxt+'</button>'+
+      '<p style="font-size:11px;color:#9ca3af;text-align:center;margin:12px 0 0;display:flex;align-items:center;justify-content:center;gap:5px">\uD83D\uDD12 Sichere Zahlung \u00FCber Digistore24 \u00B7 Zugang sofort nach Kauf</p>'+
+     '</div>'+
+    '</div>'+
+   '</div>'+
+  '</div>';
+
  document.getElementById('pw-back')?.addEventListener('click',function(){
   document.getElementById('wa-shell')?.classList.remove('wa-show-ct');
  });
 
- var sid=s.id, data=null;
- try{ data=await API.get('/spaces/'+sid+'/preview'); }catch(e){}
- var sp=(data&&data.space)?data.space:s;
- var members=(data&&data.members)?data.members:(s.preview_members||[]);
- var benefits=sp.teaser_benefits||[];
- if(typeof benefits==='string'){ try{benefits=JSON.parse(benefits);}catch(e){benefits=[];} }
- var isSub=sp.price_interval==='monthly'||sp.price_interval==='yearly';
- var cta=sp.access_type==='paid'?(isSub?'Jetzt abonnieren':'Jetzt freischalten'):'Jetzt freischalten';
-
- var ring=members.slice(0,6).map(function(m){return av(m.avatar_url,m.first_name||m.name);}).join('');
- var body=document.getElementById('pw-body'); if(!body) return;
- body.innerHTML=''+
-  '<div style="display:flex;align-items:center;gap:8px;margin-bottom:12px">'+
-   '<span style="display:inline-flex;align-items:center;gap:4px;background:linear-gradient(135deg,#F59E0B,#D97706);color:#fff;font-size:11px;font-weight:700;padding:4px 10px;border-radius:12px">'+CROWN+' Premium-Inhalt</span>'+
-  '</div>'+
-  '<div style="border:1.5px solid #F59E0B40;border-radius:14px;background:linear-gradient(135deg,#FEF9C320,#FDE68A10);padding:16px">'+
-   '<div style="display:flex;align-items:flex-start;gap:8px;margin-bottom:10px">'+LOCK_BIG()+
-    '<p style="font-size:14px;line-height:1.6;margin:0">'+H.esc(sp.teaser_text||sp.description||'Schalte diesen Space frei und erhalte Zugang zu exklusiven Inhalten deines Coaches.')+'</p></div>'+
-   (benefits.length?'<div style="margin:12px 0">'+benefits.map(function(b){return '<div style="display:flex;align-items:flex-start;gap:8px;margin-bottom:6px"><span style="color:#10B981;flex-shrink:0;margin-top:2px">'+CHECK+'</span><span style="font-size:14px">'+H.esc(b)+'</span></div>';}).join('')+'</div>':'')+
-   (ring?'<div style="display:flex;align-items:center;margin:10px 0 4px;padding-left:6px">'+ring+'<span style="margin-left:10px;font-size:13px;color:#6b7280">'+(sp.member_count||0)+' Mitglieder</span></div>':'')+
-   '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding-top:12px;margin-top:8px;border-top:1px solid #F59E0B30;flex-wrap:wrap">'+
-    '<div><div style="font-size:20px;font-weight:800;color:#D97706">'+priceLabel(sp)+'</div>'+(isSub?'<div style="font-size:12px;color:#6b7280">Jederzeit k\u00FCndbar</div>':'')+'</div>'+
-    '<button id="pw-cta" style="background:linear-gradient(135deg,#F59E0B,#D97706);border:none;color:#fff;font-weight:700;padding:11px 22px;border-radius:10px;cursor:pointer;font-size:14px;font-family:inherit;flex:1;min-width:160px">'+cta+'</button>'+
-   '</div>'+
-  '</div>'+
-  '<p style="font-size:11px;color:#9ca3af;text-align:center;margin-top:12px">Sichere Zahlung \u00FCber Digistore24 \u00B7 Zugang sofort nach Kauf</p>';
-
- document.getElementById('pw-cta')?.addEventListener('click',async function(){
-  var btn=this; btn.disabled=true; var orig=btn.textContent; btn.textContent='Wird geladen...';
-  try{
-   var ref=refId(), payload=ref?{ref:ref}:{};
-   var r=await API.post('/spaces/'+sid+'/checkout',payload);
-   if(r&&r.checkout_url){ window.location.href=r.checkout_url; return; }
-   Toast.error((r&&r.message)||'Checkout nicht verf\u00FCgbar'); btn.disabled=false; btn.textContent=orig;
-  }catch(e){ Toast.error((e&&e.message)||'Fehler beim Checkout'); btn.disabled=false; btn.textContent=orig; }
- });
+ document.getElementById('pw-cta')?.addEventListener('click',function(){ doCheckout(s.id, this); });
 }
-function LOCK_BIG(){
- return '<span style="flex-shrink:0;color:#D97706">'+'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>'+'</span>';
+
+async function doCheckout(sid, btn){
+ var orig=btn.textContent; btn.disabled=true; btn.textContent='Wird geladen...';
+ try{
+  var ref=refId();
+  var res=await fetch(API.base+'/spaces/'+sid+'/checkout',{
+   method:'POST',
+   headers:{'Content-Type':'application/json','Authorization':'Bearer '+(typeof State!=='undefined'?State.token:'')},
+   credentials:'include',
+   body:JSON.stringify(ref?{ref:ref}:{})
+  });
+  var j={}; try{ j=await res.json(); }catch(e){}
+  var url=j.checkout_url||(j.data&&j.data.checkout_url);
+  if(res.ok && url){ window.location.href=url; return; }
+  var msg=j.message||j.error||(res.status===403?'Du bist kein Mitglied dieser Community.':'Checkout nicht verf\u00FCgbar.');
+  Toast.error(msg); btn.disabled=false; btn.textContent=orig;
+ }catch(e){ Toast.error('Verbindungsfehler beim Checkout.'); btn.disabled=false; btn.textContent=orig; }
 }
 
 /* --- WaContent.open umschliessen + re-assert (bleibt aussen) --- */
@@ -99,8 +112,8 @@ function shouldPaywall(item){
  return s.access_type==='paid' && s.has_access!==true && !isAdmin();
 }
 function wrap(){
- if(typeof WaContent==='undefined'||!WaContent.open) return false;
- if(WaContent.open.__pwWrapped) return true;
+ if(typeof WaContent==='undefined'||!WaContent.open) return;
+ if(WaContent.open.__pwWrapped) return;
  var prev=WaContent.open;
  var fn=function(item){
   if(shouldPaywall(item)){ renderPaywall(item.raw||{}); return; }
@@ -108,12 +121,7 @@ function wrap(){
  };
  fn.__pwWrapped=true;
  WaContent.open=fn;
- return true;
 }
 var tries=0;
-var iv=setInterval(function(){
- tries++;
- wrap();
- if(tries>30) clearInterval(iv);
-},250);
+var iv=setInterval(function(){ tries++; wrap(); if(tries>30) clearInterval(iv); },250);
 })();
