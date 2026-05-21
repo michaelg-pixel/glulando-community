@@ -1,5 +1,11 @@
 /**
- * member-wa-space-points-paywall.js v1.0
+ * member-wa-space-points-paywall.js v1.1
+ *
+ * v1.1: FIX leere Feeds — modulweite _prevOpen-Variable verursachte zusammen mit
+ *       der Paid-Paywall (gegenseitiges Re-Wrapping per Interval) einen Zyklus in
+ *       WaContent.open -> Endlos-Rekursion -> Feed blieb bei ALLEN Spaces leer.
+ *       Jetzt: closure-lokales prev, nur EINMAL wrappen, Reopen ohne _prevOpen.
+ * v1.0: Erste Punkte-Paywall.
  *
  * Zeigt im wa-Space-Feed eine Punkte-Paywall wenn ein Member einen
  * Space mit access_type='credits' (Punkte-Eintausch) oeffnet, den er
@@ -124,33 +130,40 @@ async function doRedeem(s, btn){
  }
 }
 
-/* Nach Unlock echten Space-Feed oeffnen (umgeht die Paywall via has_access=true) */
+/* Nach Unlock echten Space-Feed oeffnen. has_access ist jetzt true -> shouldPaywall
+ * liefert false -> der Aufruf faellt durch die Wrapper-Kette bis zu openSpaceFeed. */
 function reopenFeed(s){
  try{
-  if(_prevOpen){ _prevOpen.call(WaContent,{type:'space',id:s.id,raw:s}); return; }
+  if(typeof WaContent!=='undefined' && WaContent.open){
+   WaContent.open({type:'space',id:s.id,raw:s});
+   return;
+  }
  }catch(e){}
- // Fallback: Seite neu laden
  setTimeout(function(){ location.reload(); }, 300);
 }
 
-/* --- WaContent.open umschliessen --- */
-var _prevOpen=null;
+/* --- WaContent.open umschliessen ---
+ * WICHTIG: closure-lokales prev (kein geteiltes Modul-Var!) und nur EINMAL wrappen,
+ * sonst Zyklus/Rekursion durch gegenseitiges Re-Wrapping mit der Paid-Paywall. */
+var _wrapped=false;
 function shouldPaywall(item){
  if(!item||item.type!=='space') return false;
  var s=item.raw||{};
  return s.access_type==='credits' && s.has_access!==true && !isAdmin();
 }
 function wrap(){
+ if(_wrapped) return;
  if(typeof WaContent==='undefined'||!WaContent.open) return;
- if(WaContent.open.__ppWrapped) return;
- _prevOpen=WaContent.open;
+ if(WaContent.open.__ppWrapped){ _wrapped=true; return; }
+ var prev=WaContent.open;
  var fn=function(item){
   if(shouldPaywall(item)){ renderPaywall(item.raw||{}); return; }
-  return _prevOpen.call(WaContent,item);
+  return prev.call(WaContent,item);
  };
  fn.__ppWrapped=true;
  WaContent.open=fn;
+ _wrapped=true;
 }
 var tries=0;
-var iv=setInterval(function(){ tries++; wrap(); if(tries>40) clearInterval(iv); },250);
+var iv=setInterval(function(){ tries++; wrap(); if(_wrapped||tries>40) clearInterval(iv); },250);
 })();
