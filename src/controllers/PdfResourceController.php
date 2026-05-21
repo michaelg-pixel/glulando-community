@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — PDF Resource Controller v2.0
+ * glulando.de — PDF Resource Controller v2.1
+ * v2.1 (2026-05-21): + upload() — manueller PDF-Upload durch Admin. Speichert
+ *      unter public/uploads/resources/{wid}/ (von view()/download() erlaubt),
+ *      legt pdf_resources-Zeile an (is_public=1, ai_generated=0). Danach
+ *      AntiHallucinationGuard-Cache leeren, damit KI die Resource kennt.
  * v2.0 (2026-05-19): + publicList() / view() / adminGenerate() — Community-weite
  *      Resources (is_public=1) zugaenglich fuer alle Member. KI-Generierung
  *      via ResourceLibraryService (kein Halluzinations-Risiko mehr).
@@ -12,6 +16,7 @@
  *  GET   /api/v1/resources              — public list (is_public=1) fuer Member
  *  GET   /resources/{id}                — printbare HTML/PDF-Seite (auth optional)
  *  POST  /api/v1/admin/resources/generate — Admin: KI generiert N Resources
+ *  POST  /api/v1/admin/resources/upload   — Admin: PDF manuell hochladen
  */
 namespace Glulando\Controllers;
 
@@ -170,6 +175,58 @@ class PdfResourceController
         $ids = $svc->generateForNiche($webapp->id, $niche, $count);
         AntiHallucinationGuard::clearCache($webapp->id);
         Response::success(['created' => $ids, 'count' => count($ids)], count($ids) . ' Resources erstellt.');
+    }
+
+    /**
+     * POST /api/v1/admin/resources/upload — Admin laedt eine PDF manuell hoch.
+     * Multipart: file (PDF, max 20 MB), title?, description?
+     * Speicherort public/uploads/resources/{wid}/ — wird von view()/download()
+     * akzeptiert. file_path wird projekt-root-relativ gespeichert.
+     */
+    public function upload(array $params = []): void
+    {
+        [$user, $webapp] = $this->auth();
+        $role = strtolower((string)($user->role ?? ''));
+        if (!in_array($role, ['admin','superadmin'], true)) Response::error('Forbidden', 403);
+
+        if (empty($_FILES['file']) || (int)($_FILES['file']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
+            Response::error('Keine Datei.', 422);
+        }
+        $file = $_FILES['file'];
+
+        // Validierung: max 20 MB, Endung .pdf UND PDF-Magic-Bytes (%PDF)
+        if ((int)$file['size'] > 20 * 1024 * 1024) Response::error('Datei zu gross (max. 20 MB).', 422);
+        $ext = strtolower(pathinfo((string)$file['name'], PATHINFO_EXTENSION));
+        $head = '';
+        $fh = @fopen((string)$file['tmp_name'], 'rb');
+        if ($fh) { $head = (string)fread($fh, 5); fclose($fh); }
+        if ($ext !== 'pdf' || strpos($head, '%PDF') !== 0) Response::error('Nur PDF-Dateien erlaubt.', 422);
+
+        $title = trim((string)($_POST['title'] ?? ''));
+        if ($title === '') $title = preg_replace('/\.[a-z0-9]+$/i', '', (string)$file['name']);
+        $title = mb_substr($title !== '' ? $title : 'Ressource', 0, 255);
+        $descRaw = trim((string)($_POST['description'] ?? ''));
+        $desc = $descRaw !== '' ? mb_substr($descRaw, 0, 1000) : null;
+
+        // Zielverzeichnis: public/uploads/resources/{wid}
+        $docRoot = rtrim((string)($_SERVER['DOCUMENT_ROOT'] ?? ''), '/');
+        if ($docRoot === '') $docRoot = (string)(realpath(__DIR__ . '/../../public') ?: '');
+        $wid = (int)$webapp->id;
+        $dir = $docRoot . '/uploads/resources/' . $wid;
+        if (!is_dir($dir) && !mkdir($dir, 0755, true) && !is_dir($dir)) Response::error('Speicher nicht verfuegbar.', 500);
+
+        $filename = 'res_' . time() . '_' . bin2hex(random_bytes(4)) . '.pdf';
+        $target = $dir . '/' . $filename;
+        if (!move_uploaded_file($file['tmp_name'], $target)) Response::error('Speichern fehlgeschlagen.', 500);
+
+        $filePath = 'public/uploads/resources/' . $wid . '/' . $filename; // projekt-root-relativ
+        $id = $this->db->insert(
+            "INSERT INTO pdf_resources (webapp_id, title, description, file_path, file_size, status, is_public, ai_generated, icon, created_at)
+             VALUES (?,?,?,?,?,'active',1,0,?,NOW())",
+            [$wid, $title, $desc, $filePath, (int)$file['size'], "\u{1F4C4}"]
+        );
+        AntiHallucinationGuard::clearCache($wid);
+        Response::success(['id' => (int)$id, 'title' => $title], 'Hochgeladen.');
     }
 
     private function auth(): array
