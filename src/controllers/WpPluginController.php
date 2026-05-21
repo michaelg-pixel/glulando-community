@@ -1,7 +1,10 @@
 <?php
 /**
- * WpPluginController v1.4 (20.05.2026)
+ * WpPluginController v1.5 (21.05.2026)
  *
+ * v1.5 (21.05.2026):
+ *   - normalize() exponiert zip-Status (has_zip, zip_filename, zip_size,
+ *     zip_uploaded_at) fuer den .zip-Upload-Patch. zip_path bleibt intern.
  * v1.4 (20.05.2026):
  *   - + support_space_id (Verknuepfung zu Q&A-Space in Plattform-Community).
  *   - + availableSpaces() Endpoint: Liste der Q&A-Spaces in webapp_id=1.
@@ -413,6 +416,10 @@ class WpPluginController
             'is_bundle'           => isset($row->is_bundle) ? (bool)$row->is_bundle : false,
             'bundled_plugin_ids'  => $bundleIds,
             'bundle_items'        => $bundleItems,
+            'has_zip'             => !empty($row->zip_path),
+            'zip_filename'        => $row->zip_filename ?? null,
+            'zip_size'            => isset($row->zip_size) && $row->zip_size !== null ? (int)$row->zip_size : null,
+            'zip_uploaded_at'     => $row->zip_uploaded_at ?? null,
             'license_count'       => isset($row->license_count) ? (int)$row->license_count : 0,
             'active_license_count'=> isset($row->active_license_count) ? (int)$row->active_license_count : 0,
             'created_at'          => $row->created_at,
