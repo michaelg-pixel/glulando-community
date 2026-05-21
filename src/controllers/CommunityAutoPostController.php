@@ -1,6 +1,14 @@
 <?php
 /**
- * glulando.de — Community AutoPost Controller v8.4 (LITE Phase 3.6)
+ * glulando.de — Community AutoPost Controller v8.5 (LITE Phase 3.6)
+ * v8.5 (2026-05-21): FIX Additional Communities. getAdminUserId() und die
+ *      Coach-Namen-Abfrage in generatePostContent() loesten den Admin ueber
+ *      users.tenant_id = webapp.tenant_id auf. Bei Additional Communities
+ *      (ein Admin besitzt mehrere Tenants/Webapps) hat der Owner-User aber
+ *      einen ANDEREN tenant_id -> Join leer -> Cron loggte "Kein Admin-User"
+ *      und postete nie. Fix: zuerst ueber tenants.owner_user_id aufloesen,
+ *      Fallback bleibt die alte tenant_id-Logik. Betraf alle Kaeufer mit
+ *      mehr als einer Community.
  * v8.4 (2026-05-19): + ResourceUsageTracker::track() am Ende von insertPost()
  *      (Stufe 3 Smart-Rotation). Jeder KI-Auto-Post der einen /resources/{id}
  *      Link enthaelt aktualisiert last_linked_at -> AntiHallucinationGuard
@@ -287,9 +295,19 @@ class CommunityAutoPostController
         $topics   = trim($topic ?: ($cfg?->autopost_topics ?? '')) ?: 'allgemeine Community-Themen';
         $campDesc = self::$CAMPAIGNS[$campaign] ?? self::$CAMPAIGNS['mixed'];
 
-        $adminRow  = $this->db->queryOne(
-            "SELECT u.name, u.first_name FROM users u JOIN webapps w ON w.tenant_id = u.tenant_id WHERE w.id = ? AND u.role = 'admin' LIMIT 1", [$wid]
+        // v8.5: Coach-Name ueber tenants.owner_user_id aufloesen (Additional
+        // Communities). Fallback: Admin-User mit gleichem tenant_id.
+        $adminRow = $this->db->queryOne(
+            "SELECT u.name, u.first_name FROM users u
+             JOIN tenants t ON t.owner_user_id = u.id
+             JOIN webapps w ON w.tenant_id = t.id
+             WHERE w.id = ? LIMIT 1", [$wid]
         );
+        if (!$adminRow) {
+            $adminRow = $this->db->queryOne(
+                "SELECT u.name, u.first_name FROM users u JOIN webapps w ON w.tenant_id = u.tenant_id WHERE w.id = ? AND u.role = 'admin' LIMIT 1", [$wid]
+            );
+        }
         $coachName = trim(($adminRow->first_name ?? '') ?: ($adminRow->name ?? 'Coach'));
 
         $useCourses     = (int)($cfg?->autopost_use_courses ?? 0) && AiSellingComplianceGuard::canReferenceOwnProducts($wid) ? 1 : 0;
@@ -560,6 +578,14 @@ class CommunityAutoPostController
 
     private function getAdminUserId(int $wid): int
     {
+        // v8.5: Zuerst den Owner ueber tenants.owner_user_id aufloesen — das
+        // funktioniert auch fuer Additional Communities, bei denen der Admin
+        // einen anderen tenant_id hat als die Webapp.
+        $row = $this->db->queryOne(
+            "SELECT t.owner_user_id AS id FROM webapps w JOIN tenants t ON t.id = w.tenant_id WHERE w.id = ? AND t.owner_user_id IS NOT NULL LIMIT 1", [$wid]
+        );
+        if ($row && (int)$row->id) return (int)$row->id;
+        // Fallback: Admin/Superadmin-User mit gleichem tenant_id wie die Webapp.
         $row = $this->db->queryOne(
             "SELECT u.id FROM users u JOIN webapps w ON w.tenant_id = u.tenant_id WHERE w.id = ? AND u.role IN ('admin','superadmin') LIMIT 1", [$wid]
         );
