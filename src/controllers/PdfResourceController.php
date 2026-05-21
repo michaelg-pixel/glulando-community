@@ -1,6 +1,8 @@
 <?php
 /**
- * glulando.de — PDF Resource Controller v2.1
+ * glulando.de — PDF Resource Controller v2.2
+ * v2.2 (2026-05-21): + deleteResource() — Admin loescht Resource (Datei + Zeile,
+ *      Path-Traversal-geschuetzt, verwaiste Perks aufgeraeumt, Cache geleert).
  * v2.1 (2026-05-21): + upload() — manueller PDF-Upload durch Admin. Speichert
  *      unter public/uploads/resources/{wid}/ (von view()/download() erlaubt),
  *      legt pdf_resources-Zeile an (is_public=1, ai_generated=0). Danach
@@ -11,12 +13,13 @@
  * v1.0: Erste Version (perk-gated Downloads via user_perks).
  *
  * Endpoints:
- *  GET   /api/v1/pdf-resources/my       — meine perk-freigeschalteten PDFs
- *  GET   /api/v1/pdf-resources/{id}/download — Download (Perk-Gated)
- *  GET   /api/v1/resources              — public list (is_public=1) fuer Member
- *  GET   /resources/{id}                — printbare HTML/PDF-Seite (auth optional)
- *  POST  /api/v1/admin/resources/generate — Admin: KI generiert N Resources
- *  POST  /api/v1/admin/resources/upload   — Admin: PDF manuell hochladen
+ *  GET    /api/v1/pdf-resources/my       — meine perk-freigeschalteten PDFs
+ *  GET    /api/v1/pdf-resources/{id}/download — Download (Perk-Gated)
+ *  GET    /api/v1/resources              — public list (is_public=1) fuer Member
+ *  GET    /resources/{id}                — printbare HTML/PDF-Seite (auth optional)
+ *  POST   /api/v1/admin/resources/generate — Admin: KI generiert N Resources
+ *  POST   /api/v1/admin/resources/upload   — Admin: PDF manuell hochladen
+ *  DELETE /api/v1/admin/resources/{id}     — Admin: Resource loeschen
  */
 namespace Glulando\Controllers;
 
@@ -219,7 +222,13 @@ class PdfResourceController
         $target = $dir . '/' . $filename;
         if (!move_uploaded_file($file['tmp_name'], $target)) Response::error('Speichern fehlgeschlagen.', 500);
 
-        $filePath = 'public/uploads/resources/' . $wid . '/' . $filename; // projekt-root-relativ
+        // file_path projekt-root-relativ ableiten (robust ggue. DocRoot-Layout)
+        $projectRoot = realpath(__DIR__ . '/../../');
+        $absTarget   = realpath($target);
+        $filePath = ($projectRoot && $absTarget && strpos($absTarget, $projectRoot) === 0)
+            ? ltrim(substr($absTarget, strlen($projectRoot)), '/\\')
+            : ('public/uploads/resources/' . $wid . '/' . $filename);
+
         $id = $this->db->insert(
             "INSERT INTO pdf_resources (webapp_id, title, description, file_path, file_size, status, is_public, ai_generated, icon, created_at)
              VALUES (?,?,?,?,?,'active',1,0,?,NOW())",
@@ -227,6 +236,50 @@ class PdfResourceController
         );
         AntiHallucinationGuard::clearCache($wid);
         Response::success(['id' => (int)$id, 'title' => $title], 'Hochgeladen.');
+    }
+
+    /** DELETE /api/v1/admin/resources/{id} — Admin loescht eine Resource. */
+    public function deleteResource(array $params = []): void
+    {
+        [$user, $webapp] = $this->auth();
+        $role = strtolower((string)($user->role ?? ''));
+        if (!in_array($role, ['admin','superadmin'], true)) Response::error('Forbidden', 403);
+
+        $id = (int)($params['id'] ?? 0);
+        if (!$id) Response::error('ID fehlt.', 422);
+
+        $r = $this->db->queryOne(
+            "SELECT id, file_path FROM pdf_resources WHERE id = ? AND webapp_id = ? LIMIT 1",
+            [$id, $webapp->id]
+        );
+        if (!$r) Response::error('Resource nicht gefunden.', 404);
+
+        // Physische Datei loeschen — nur innerhalb erlaubter Verzeichnisse (Path-Traversal-Schutz)
+        if (!empty($r->file_path)) {
+            $projectRoot = realpath(__DIR__ . '/../../');
+            $abs = $projectRoot ? realpath($projectRoot . '/' . ltrim((string)$r->file_path, '/')) : false;
+            if ($abs && $projectRoot) {
+                $allowed = array_values(array_filter([
+                    realpath($projectRoot . '/storage/pdfs'),
+                    realpath($projectRoot . '/public/uploads/pdfs'),
+                    realpath($projectRoot . '/public/uploads/resources'),
+                ]));
+                foreach ($allowed as $base) {
+                    if (strpos($abs, $base . DIRECTORY_SEPARATOR) === 0) { @unlink($abs); break; }
+                }
+            }
+        }
+
+        $this->db->execute("DELETE FROM pdf_resources WHERE id = ? AND webapp_id = ?", [$id, $webapp->id]);
+        // Verwaiste Perks der alten perk-gated Logik aufraeumen (best effort)
+        try {
+            $this->db->execute(
+                "DELETE FROM user_perks WHERE webapp_id = ? AND perk_type = 'pdf_unlock' AND perk_value = ?",
+                [$webapp->id, (string)$id]
+            );
+        } catch (\Throwable $e) { /* ignore */ }
+        AntiHallucinationGuard::clearCache($webapp->id);
+        Response::success(['deleted' => $id], 'Geloescht.');
     }
 
     private function auth(): array
