@@ -1,6 +1,10 @@
 <?php
 /**
- * glulando.de — WpPluginZipController v1.0 (21.05.2026)
+ * glulando.de — WpPluginZipController v1.1 (21.05.2026)
+ *
+ * v1.1: Limit auf 90 MB erhoeht (Headroom unter Cloudflares 100-MB-Cap),
+ *       klarere Upload-Fehlermeldungen (INI/FORM-Size, post_max_size).
+ * v1.0: Initial.
  *
  * Verwaltet die eigentliche Plugin-.zip-Datei (Upload + Download).
  * Speicherung NICHT-oeffentlich unter storage/wp-plugins/{id}/ — Download
@@ -11,6 +15,9 @@
  *   GET  /api/v1/superadmin/wp-plugins/{id}/download-zip  (SuperAdmin, Test-Download)
  *   GET  /api/v1/wp-plugin/download/{id}?k={license_key}  (public, lizenzgebunden)
  *        -> einsetzbar in Community-UI UND in E-Mails (?k=LIZENZSCHLUESSEL)
+ *
+ * Limit-Kette (niedrigstes gewinnt): Code 90 MB < PHP 200 MB < Cloudflare 100 MB.
+ * Ueber 100 MB blockt Cloudflare (Free/Pro) den Upload vor dem Server.
  */
 
 namespace Glulando\Controllers;
@@ -20,7 +27,7 @@ use Glulando\Core\Response;
 
 class WpPluginZipController
 {
-    private const MAX_SIZE = 64 * 1024 * 1024; // 64 MB
+    private const MAX_SIZE = 90 * 1024 * 1024; // 90 MB — Headroom unter Cloudflare 100 MB
 
     private Database $db;
 
@@ -37,13 +44,22 @@ class WpPluginZipController
         $plugin = $this->db->queryOne("SELECT id, slug, zip_path FROM wp_plugins WHERE id = ?", [$id]);
         if (!$plugin) { Response::error('Plugin nicht gefunden', 404); return; }
 
-        if (empty($_FILES['file']) || ($_FILES['file']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
-            Response::error('Keine Datei oder Upload-Fehler.', 422); return;
+        // Upload-Fehler klar unterscheiden (sonst irrefuehrend bei zu grossen Dateien)
+        $err = (int)($_FILES['file']['error'] ?? UPLOAD_ERR_NO_FILE);
+        if (empty($_FILES['file']) || $err === UPLOAD_ERR_NO_FILE) {
+            Response::error('Keine Datei empfangen. Hinweis: ueber 100 MB blockiert Cloudflare den Upload bereits vor dem Server.', 422);
+            return;
+        }
+        if ($err === UPLOAD_ERR_INI_SIZE || $err === UPLOAD_ERR_FORM_SIZE) {
+            Response::error('Datei ueberschreitet das Server-Upload-Limit.', 422); return;
+        }
+        if ($err !== UPLOAD_ERR_OK) {
+            Response::error('Upload-Fehler (Code ' . $err . ').', 422); return;
         }
         $file = $_FILES['file'];
 
         if ((int)$file['size'] <= 0) { Response::error('Datei ist leer.', 422); return; }
-        if ((int)$file['size'] > self::MAX_SIZE) { Response::error('Datei zu gross (max. 64 MB).', 422); return; }
+        if ((int)$file['size'] > self::MAX_SIZE) { Response::error('Datei zu gross (max. 90 MB).', 422); return; }
 
         $ext = strtolower((string)pathinfo((string)$file['name'], PATHINFO_EXTENSION));
         if ($ext !== 'zip') { Response::error('Nur .zip-Dateien erlaubt.', 422); return; }
