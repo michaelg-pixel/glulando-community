@@ -1,6 +1,13 @@
 <?php
 /**
- * glulando.de — Community Additional Controller v1.5
+ * glulando.de — Community Additional Controller v1.6
+ *
+ * v1.6 21.05.2026: + ensureAiConfig() — legt community_ai_config beim Anlegen
+ *      an und setzt enabled=1 + auto_comment=1 + autopost_enabled=1. Vorher
+ *      wurde die Zeile gar nicht angelegt -> jede neue Community startete mit
+ *      ausgeschalteter KI (enabled=0), AutoPost + Experten-Replies liefen nicht
+ *      bis der Admin manuell speicherte. Frequenz/Tage/Zeiten kommen aus den
+ *      Spalten-Defaults. Betraf alle ueber den +Button erstellten Communities.
  *
  * v1.5 18.05.2026: + inheritGlobalsFromParent() — Beim Anlegen einer neuen
  *      Community werden automatisch vom Parent-Tenant kopiert:
@@ -23,6 +30,7 @@ namespace Glulando\Controllers;
 use Glulando\Core\Database;
 use Glulando\Core\Response;
 use Glulando\Services\KiExpertSeedingService;
+use Glulando\Services\ContentCalendarSeedingService;
 
 class CommunityAdditionalController
 {
@@ -166,6 +174,12 @@ class CommunityAdditionalController
             );
             $this->db->execute("INSERT IGNORE INTO webapp_credits (webapp_id, balance) VALUES (?, 0)", [$webappId]);
 
+            // v1.6: Community-KI direkt scharf schalten (enabled=1) + AutoPost an.
+            // Sonst startet jede neue Community mit ausgeschalteter KI und der
+            // Admin muesste erst manuell speichern. Frequenz/Tage/Zeiten kommen
+            // aus den Spalten-Defaults der Tabelle.
+            $this->ensureAiConfig((int)$webappId);
+
             // v1.5: Globale Pflicht-Items vom Parent vererben (best-effort).
             $this->inheritGlobalsFromParent((int)$parentId, (int)$tenantId, (int)$webappId, (int)$ownerId);
         } catch (\Throwable $e) {
@@ -205,6 +219,31 @@ class CommunityAdditionalController
         }
 
         $this->runAsyncSeeding((int)$webappId, $niche, $name);
+    }
+
+    /**
+     * v1.6: Legt community_ai_config an (falls noch nicht vorhanden) und
+     * schaltet die Community-KI scharf. Idempotent dank INSERT IGNORE +
+     * gezieltem UPDATE. Frequenz/Tage/Zeiten = Spalten-Defaults
+     * (3x/Woche, Mo/Mi/Fr, 09:00-20:00).
+     */
+    private function ensureAiConfig(int $webappId): void
+    {
+        if ($webappId <= 1) return;
+        try {
+            $this->db->execute(
+                "INSERT IGNORE INTO community_ai_config (webapp_id) VALUES (?)",
+                [$webappId]
+            );
+            $this->db->execute(
+                "UPDATE community_ai_config
+                 SET enabled = 1, auto_comment = 1, autopost_enabled = 1, updated_at = NOW()
+                 WHERE webapp_id = ?",
+                [$webappId]
+            );
+        } catch (\Throwable $e) {
+            error_log("[CommunityAdditional] ensureAiConfig failed wid={$webappId}: " . $e->getMessage());
+        }
     }
 
     /**
@@ -285,6 +324,11 @@ class CommunityAdditionalController
         }
     }
 
+    /**
+     * v1.6: Seedet KI-Experten UND 30-Tage-Content-Kalender (inkl. KI-Coach).
+     * Vorher fehlte der ContentCalendar-Aufruf -> neue Communities hatten
+     * keine vorgeplanten Posts und keinen Welcome-Coach.
+     */
     private function runAsyncSeeding(int $webappId, string $niche, string $name): void
     {
         @set_time_limit(180);
@@ -292,7 +336,12 @@ class CommunityAdditionalController
         try {
             KiExpertSeedingService::seedFromNiche($webappId, $niche, $name, 'professional');
         } catch (\Throwable $e) {
-            error_log("[CommunityAdditional] Async seeding failed wid={$webappId}: " . $e->getMessage());
+            error_log("[CommunityAdditional] Async expert seeding failed wid={$webappId}: " . $e->getMessage());
+        }
+        try {
+            ContentCalendarSeedingService::seedForWebapp($webappId, $niche, $name, 'friendly');
+        } catch (\Throwable $e) {
+            error_log("[CommunityAdditional] Async calendar seeding failed wid={$webappId}: " . $e->getMessage());
         }
     }
 
